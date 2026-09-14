@@ -27,23 +27,23 @@ export const dynamic = "force-dynamic";
 //
 // `display` 始终返回**真实配置值**,不随请求者变化 —— 它描述的是「这套部署
 // 此刻对外展示什么」这一事实,只有一个真相源。管理令牌影响的只有上面那条
-// 「剥不剥」。
+// 「剥不剥」,以及它自己的回执 `admin`。
+//
+// 这两个字段的分工要记牢(2026-09-14 管理预览那轮定的):
+//   · `display` = 配置事实。管理预览页的横幅要靠它说「公众此刻看到的是什么」,
+//     所以它绝不能被 admin 身份改写 —— 否则预览页会照着自己的视角报告别人
+//     的视角,那正是预览最不该出的错。
+//   · `admin`   = 这次响应是不是全量。前端据此决定预览门开不开(见
+//     app/follow/previewMode.ts),而不是去猜「参数在不在里面」。
 
-/**
- * 响应里的渲染开关投影。
- *
- * showParams 刻意**不是**配置值的直接转发,而是 `admin || 配置值` —— 这条
- * 契约必须自洽:`display.showParams === true` 当且仅当 `params` 里真有阈值。
- * 否则带令牌预览时会出现「flag 说别画、但数据明明在」的错位,前端两边都对
- * 不上。四个模块开关没有这个问题(它们不剥数据),原样转发。
- */
-function displayFlags(s: FollowDisplaySettings, admin: boolean) {
+/** 渲染开关投影 —— 原样转发配置,不掺任何请求者身份。 */
+function displayFlags(s: FollowDisplaySettings) {
   return {
     cards: s.cards,
     curve: s.curve,
     matrix: s.matrix,
     positions: s.positions,
-    showParams: admin || s.showParams,
+    showParams: s.showParams,
   };
 }
 
@@ -169,7 +169,13 @@ export async function GET(req: Request) {
       const admin = checkWriteAccess(req).ok;
       const payload = admin ? out : toPublicFollowStrategies(out, settings);
       return Response.json(
-        { strategies: payload, display: displayFlags(settings, admin) },
+        {
+          strategies: payload,
+          display: displayFlags(settings),
+          // 服务端给的事实,不是前端的猜测:true ⟺ strategies 是未经投影的
+          // 全量(全档 + 完整 params)。管理预览的门只认它。
+          admin,
+        },
         { headers },
       );
     } finally {
@@ -187,7 +193,10 @@ export async function GET(req: Request) {
       {
         strategies: [],
         error: message,
-        display: displayFlags(DEFAULT_FOLLOW_DISPLAY, false),
+        display: displayFlags(DEFAULT_FOLLOW_DISPLAY),
+        // 库都打不开就无从判定身份,一律按非全量报 —— 预览门宁可关着,
+        // 也不要在一份空 payload 上说「这是全量」。
+        admin: false,
       },
       { headers },
     );

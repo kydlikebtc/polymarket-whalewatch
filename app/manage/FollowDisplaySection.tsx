@@ -7,6 +7,7 @@ import {
   paramsHint,
   type ParamsView,
 } from "../../lib/followParamsHint";
+import { PREVIEW_HREF } from "../follow/previewMode";
 import { Tag } from "../ui";
 import { SectionHead } from "./bits";
 import { authHeaders } from "./shared";
@@ -476,6 +477,29 @@ export default function FollowDisplaySection({ token }: { token: string }) {
         {note && <span className="ds-hint">{note}</span>}
         <span className="ds-hint">
           改动要点「保存」才生效;前台下一次拉数即按新配置渲染。
+        </span>
+      </div>
+
+      {/* 全量预览入口。刻意**只在这里**存在 —— /follow 页面上不挂任何预览
+          按钮或提示,免得把「还有一个管理视角」这件事白送给访客(与 /manage
+          整页藏在令牌门后是同一条纪律)。
+          进去要令牌:预览把本浏览器 localStorage 里的管理令牌发给
+          /api/follow,服务端只认这个头;没验证过或已失效时那边给一道明确的
+          门,而不是退回公众视图装作没事(见 app/follow/previewMode.ts)。
+          新窗口打开:运营通常是「改一版 → 看一眼 → 回来再改」,不该把
+          /manage 这一页顶掉。 */}
+      <div className="filter-row" style={{ marginTop: "var(--s-3)" }}>
+        <a
+          className="ds-btn"
+          href={PREVIEW_HREF}
+          target="_blank"
+          rel="noopener"
+          title="以管理身份打开策略中心:忽略上面四个模块开关、显示全部档位与完整参数。需要本浏览器已验证过管理令牌"
+        >
+          全量预览策略中心 ↗
+        </a>
+        <span className="ds-hint">
+          所见即所得地看前台那四块;预览页会同时标出公众此刻看到的是什么。
         </span>
       </div>
     </section>

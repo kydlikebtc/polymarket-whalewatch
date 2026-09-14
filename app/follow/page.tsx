@@ -9,6 +9,7 @@
 // (同屏叠画档数多时仅线型不够用,颜色也要真正承担区分职责,组合表见
 // lib/followCardView.ts 的 STRATEGY_STROKES,容量与超限报警见其字段注释)。
 
+import Link from "next/link";
 import {
   createContext,
   useCallback,
@@ -31,6 +32,14 @@ import {
   paramsHint,
   type TFn,
 } from "../../lib/followParamsHint";
+import {
+  DISPLAY_FALLBACK,
+  effectiveDisplay,
+  isPreviewRequested,
+  previewGate,
+  type DisplayFlags,
+  type PreviewGate,
+} from "./previewMode";
 // BUCKET_LOW_SAMPLE_N 不再在本页出现:优势矩阵的「淡显格 = <N 仓」读法只由
 // EdgeMatrixTable 表下那一条琥珀说明,矩阵上方的图例行不再重复一遍阈值。
 import { useCurrentPrices } from "../useCurrentPrices";
@@ -193,31 +202,12 @@ type FollowStrategyView = {
   settled: FollowPositionRow[];
 };
 
-/**
- * 展示面开关(服务端 lib/followDisplaySettings → /api/follow 的 `display`)。
- *
- * 四个模块开关只影响**画不画**:未露出的档已经在服务端整条剔除,而这四个
- * 开关管的是「这批数据要不要铺成这一块」。showParams 则与数据强绑定 ——
- * API 保证 `showParams === true` 当且仅当 params 里真有阈值。
- */
-type DisplayFlags = {
-  cards: boolean;
-  curve: boolean;
-  matrix: boolean;
-  positions: boolean;
-  showParams: boolean;
-};
-
-// 旧响应(没有 display 字段)按「全开 + 不显示参数」兜底:四块照画保持既有
-// 观感,参数不画则与这一轮的默认配置一致 —— 兜底绝不能比配置更宽松,否则
-// 一次响应降级就会把刚藏起来的阈值又画出来。
-const DISPLAY_FALLBACK: DisplayFlags = {
-  cards: true,
-  curve: true,
-  matrix: true,
-  positions: true,
-  showParams: false,
-};
+// 展示面开关(服务端 lib/followDisplaySettings → /api/follow 的 `display`)与
+// 管理预览门都住在 ./previewMode.ts —— 那边是纯逻辑、有单测,这里只消费。
+//
+// 四个模块开关只影响**画不画**:未露出的档已经在服务端整条剔除,而这四个
+// 开关管的是「这批数据要不要铺成这一块」。showParams 与数据强绑定:
+// `display.showParams === false` 时 params 里根本没有阈值可画。
 
 // 用 context 而不是逐层 prop:消费点有三处(卡片门槛条、详情弹窗完整参数、
 // 列表行 title),分别埋在 StrategyCard / StrategyDetailDialog / StrategyListRow
@@ -232,6 +222,8 @@ function useDisplay(): DisplayFlags {
 type FollowResponse = {
   strategies: FollowStrategyView[];
   display?: DisplayFlags;
+  /** 这次响应是不是未经投影的全量(服务端认了管理令牌)。 */
+  admin?: boolean;
   error?: string;
 };
 
@@ -3918,6 +3910,14 @@ export default function FollowPage() {
   // 面板内会声明重复下注口径)。每档策略自己的深度分析在详情弹窗的
   // 「深度分析」tab,两个入口共用同一个 DeepAnalysisPanel 组件。
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  // 管理预览(?preview=admin,入口只在 /manage,页面上不对外露出任何提示)。
+  // 初值恒 false、挂载后才读 URL —— 与本页 viewMode 读 localStorage 同一条
+  // 纪律:服务端渲染时没有 window,首屏若与客户端首次渲染不一致就是
+  // hydration mismatch。false 也是更安全的那一边(先当普通访客)。
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    setPreview(isPreviewRequested(window.location.search));
+  }, []);
   // 三个数据区的副 tab,默认净值曲线(保持旧版首屏第一眼不变)。
   // 2026-09-14:曲线可能被运营关掉,届时 centerTab 由 effCenterTab 改读第一个
   // 还开着的块 —— 不改这个 state 本身(用户手选过的偏好要留着,万一那块又被
@@ -3960,7 +3960,16 @@ export default function FollowPage() {
     const reqId = ++activeReq.current;
     setLoading(true);
     try {
-      const res = await fetch("/api/follow", { cache: "no-store" });
+      // 管理预览:只有显式请求了 ?preview=admin 才把令牌发出去。普通访客的
+      // 每一次请求都是干净的,页面也不会因为浏览器里存着令牌就偷偷变成
+      // 管理视角 —— 那会让运营分不清自己在看谁的页面。
+      // 令牌与 /manage 共用 localStorage 的 adminToken(用户在那边验证过)。
+      const headers: Record<string, string> = {};
+      if (preview) {
+        const tok = window.localStorage.getItem("adminToken") ?? "";
+        if (tok) headers["x-admin-token"] = tok;
+      }
+      const res = await fetch("/api/follow", { cache: "no-store", headers });
       const json = (await res.json()) as FollowResponse;
       if (reqId !== activeReq.current) return;
       setData(json);
@@ -3976,7 +3985,7 @@ export default function FollowPage() {
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
-  }, []);
+  }, [preview]);
 
   useEffect(() => {
     load();
@@ -3993,8 +4002,16 @@ export default function FollowPage() {
   // 一遍 —— 客户端过滤挡不住 curl,真相只能有一处。
   const shown = (data?.strategies ?? []).filter((s) => s.enabled);
 
-  // 展示面开关。旧响应(无 display)按 DISPLAY_FALLBACK 兜底,见其注释。
-  const display = data?.display ?? DISPLAY_FALLBACK;
+  // 展示面开关。`configured` 是**公众此刻看到的配置**(服务端事实,不随
+  // 请求者变化),预览横幅要靠它说真话;`display` 才是这一屏实际按什么渲染。
+  // 旧响应(无 display)按 DISPLAY_FALLBACK 兜底,见其注释。
+  const configured = data?.display ?? DISPLAY_FALLBACK;
+  // 预览门:请求了预览但服务端没认令牌 → denied,页面给一道门而不是退回
+  // 公开视图装作没事(见 previewMode.ts 顶注)。响应还没回来时不判 denied,
+  // 否则加载过程中会闪一下门。
+  const gate: PreviewGate =
+    data == null ? "off" : previewGate(preview, data.admin === true);
+  const display = effectiveDisplay(configured, gate);
   // 三个数据区里还开着的那些,按固定顺序 —— 副 tab 的选项表与"默认停在哪"
   // 都由它派生。
   const openCenterTabs = (
@@ -4220,7 +4237,30 @@ export default function FollowPage() {
           </div>
         ) : null}
 
-        {!data ? (
+        {/* 预览生效时**不加任何横幅**(2026-09-14 用户定向)。此处曾有一条
+            「已忽略全部展示开关 · 公众此刻看到的是…」的琥珀条,已按要求去掉
+            —— 预览页因此与公众页在版式上完全一致,这正是「所见即所得」要的
+            效果。代价是页面本身不再自报视角:进预览的唯一入口在 /manage 那枚
+            按钮上(它的 title 写明了这是管理视角),当前对外配置去那张表看。
+            `configured` 因此只用于渲染判据(effectiveDisplay),不再有展示位。 */}
+
+        {gate === "denied" ? (
+          // 明确拒绝,不退回公开视图装作没事(2026-09-14 用户定向)。整页
+          // 内容不渲染 —— 否则运营会把公众视角误当成预览结果。
+          <div className="ds-empty">
+            <b>{t("🔒 管理预览需要有效令牌")}</b>
+            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+              {t(
+                "这个浏览器里没有已验证的管理令牌,或它已失效。去运营管理页验证后再从那里进入预览。",
+              )}
+            </div>
+            <div style={{ marginTop: "var(--s-3)" }}>
+              <Link className="ds-btn" href="/manage">
+                {t("去运营管理页 →")}
+              </Link>
+            </div>
+          </div>
+        ) : !data ? (
           <div className="ds-empty">⏳ {t("正在加载策略中心战绩…")}</div>
         ) : shown.length === 0 ? (
           <div className="ds-empty">
