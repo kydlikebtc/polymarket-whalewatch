@@ -10,7 +10,9 @@
 // lib/followCardView.ts 的 STRATEGY_STROKES,容量与超限报警见其字段注释)。
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -23,6 +25,12 @@ import { DeepAnalysisPanel, EdgeMatrixTable } from "./DeepAnalysis";
 import type { DecayVerdict } from "../../lib/decaySentinel";
 import type { ExitCounterfactualSummary } from "../../lib/exitCounterfactual";
 import { buildEdgeMatrix } from "../../lib/followInsights";
+import {
+  cardParamsHint,
+  fmtUsd0,
+  paramsHint,
+  type TFn,
+} from "../../lib/followParamsHint";
 // BUCKET_LOW_SAMPLE_N 不再在本页出现:优势矩阵的「淡显格 = <N 仓」读法只由
 // EdgeMatrixTable 表下那一条琥珀说明,矩阵上方的图例行不再重复一遍阈值。
 import { useCurrentPrices } from "../useCurrentPrices";
@@ -148,10 +156,14 @@ type FollowStrategyView = {
   /** 衰变哨兵(服务端序贯监控;缺失 = 现算降级,徽章与哨兵 Metric 省略)。 */
   decay?: DecayVerdict | null;
   params: {
-    minWallets: number;
-    minPerWalletUsd: number;
-    sizeUsd: number;
-    exitRule: string;
+    // ⚠️ 这四个 2026-09-14 起是**可选**的:展示面可配置后,无管理令牌的请求
+    // 拿到的是剥过的 params(只剩 source/reverse,见 lib/followPublicView)——
+    // 阈值字段是整个键都不存在,不是值为 0。判据统一用 display.showParams
+    // (API 契约保证 flag 为真 ⟺ 数据在),不要靠这几个字段自己判空。
+    minWallets?: number;
+    minPerWalletUsd?: number;
+    sizeUsd?: number;
+    exitRule?: string;
     // 进场价偏离护栏(¢)。server 侧 parseParamsView 恒有值(默认 10);类型上留
     // 可选以对旧响应宽容,展示时按 10 兜底。
     maxEntryDeviationCents?: number;
@@ -181,8 +193,45 @@ type FollowStrategyView = {
   settled: FollowPositionRow[];
 };
 
+/**
+ * 展示面开关(服务端 lib/followDisplaySettings → /api/follow 的 `display`)。
+ *
+ * 四个模块开关只影响**画不画**:未露出的档已经在服务端整条剔除,而这四个
+ * 开关管的是「这批数据要不要铺成这一块」。showParams 则与数据强绑定 ——
+ * API 保证 `showParams === true` 当且仅当 params 里真有阈值。
+ */
+type DisplayFlags = {
+  cards: boolean;
+  curve: boolean;
+  matrix: boolean;
+  positions: boolean;
+  showParams: boolean;
+};
+
+// 旧响应(没有 display 字段)按「全开 + 不显示参数」兜底:四块照画保持既有
+// 观感,参数不画则与这一轮的默认配置一致 —— 兜底绝不能比配置更宽松,否则
+// 一次响应降级就会把刚藏起来的阈值又画出来。
+const DISPLAY_FALLBACK: DisplayFlags = {
+  cards: true,
+  curve: true,
+  matrix: true,
+  positions: true,
+  showParams: false,
+};
+
+// 用 context 而不是逐层 prop:消费点有三处(卡片门槛条、详情弹窗完整参数、
+// 列表行 title),分别埋在 StrategyCard / StrategyDetailDialog / StrategyListRow
+// 里,而后两者是从 CardActions 与 StrategyListView 里挂起来的 —— 穿 prop 要
+// 过四层,且以后任何新的参数展示点都可能忘记接上。本页已有 useLang 的
+// context 先例,同一套姿态。
+const DisplayCtx = createContext<DisplayFlags>(DISPLAY_FALLBACK);
+function useDisplay(): DisplayFlags {
+  return useContext(DisplayCtx);
+}
+
 type FollowResponse = {
   strategies: FollowStrategyView[];
+  display?: DisplayFlags;
   error?: string;
 };
 
@@ -208,14 +257,11 @@ type CenterTab = "curve" | "matrix" | "positions";
 
 const MINUS = "−"; // U+2212,与 ui.tsx fmtSignedUsdCompact 一致(不用 ASCII 连字符)
 
-// useLang().t 的签名别名:组件外辅助函数(fmtHold/paramsHint 一族)经参数
-// 接收 t,由渲染它们的组件把上下文里的 t 传进来 —— 模块层函数自己不能调
-// hook,而把中文串上移到调用方会把拼接逻辑拆散在两处。
-type TFn = (zh: string, params?: Record<string, string | number>) => string;
-
-function fmtUsd0(n: number): string {
-  return Math.round(n).toLocaleString("en-US");
-}
+// TFn(useLang().t 的签名别名)与 fmtUsd0 都从 lib/followParamsHint 来 ——
+// 它们是参数提示那一族函数的公共依赖,2026-09-14 随那族函数一起提到 lib
+// (同一句门槛描述现在要在 /follow 与 /manage 两处渲染,留在本文件就会出现
+// 两份实现)。组件外辅助函数经参数接收 t:模块层函数自己不能调 hook,而把
+// 中文串上移到调用方会把拼接逻辑拆散在两处。
 
 // 带符号美元:+$1,234 / −$1,234。0 记为 +$0。
 function fmtSignedUsd(n: number): string {
@@ -514,145 +560,6 @@ const STRATEGY_EMOJI: Record<string, string> = {
 // 空字符串(不显示图标,而不是显示一个可能撞语义的占位符号)。
 function strategyEmoji(name: string): string {
   return STRATEGY_EMOJI[name] ?? "";
-}
-
-/* --------------------------------------------------------- params 展示口径 */
-// 与 lib/follow.ts(DEFAULT_FRESH_SEC/DEFAULT_MAX_PRICE,均未导出)、
-// lib/disagreement.ts(DEFAULT_DISAGREEMENT.lopsidedTiltPct)同步的展示侧
-// 默认值。客户端刻意不 import 这些 server 侧模块(见文件顶部注释:避免把
-// better-sqlite3 依赖链拖进浏览器 bundle),故在此镜像字面量——与既有的
-// `maxEntryDeviationCents ?? 10` 同一约定,三侧改动需要同步维护。
-const DEFAULT_FRESH_SEC_DISPLAY = 900;
-const DEFAULT_MAX_PRICE_DISPLAY = 0.95;
-const DEFAULT_LOPSIDED_TILT_PCT_DISPLAY = 0.7;
-
-// 家族专属半句:不同 source 读的是完全不同的门槛字段,硬套「≥N 钱包」的共识
-// 话术会把 7/12 档显示成「≥0 钱包 · 每钱包 ≥$0」——这几个字段在非 consensus
-// 策略的 params_json 里压根不存在,是 parseParamsView 的展示占位,不是"这一
-// 档真的门槛是 0"。minWalletScore/minTotalNetUsd/minSingleFillUsd/
-// minTiltPct/minNetUsd 这五个新参数也是在这里第一次被渲染出来(复审发现此前
-// 完全没有 UI 消费它们)。
-function sourceCoreHint(p: FollowStrategyView["params"], t: TFn): string {
-  const source = p.source ?? "consensus";
-  // 反向对照档:门槛半句与正向档完全相同(检测参数逐字节镜像,种子红线),
-  // 只追加"买对面"的方向说明 —— 放在这里而不是各 case 里,卡片提示
-  // (cardParamsHint)与弹窗完整参数(paramsHint)两个调用方一次全覆盖。
-  if (p.reverse === true) {
-    return `${sourceCoreHintBase(p, source, t)}${t(" · 信号触发时买对面(反向对照)")}`;
-  }
-  return sourceCoreHintBase(p, source, t);
-}
-
-function sourceCoreHintBase(
-  p: FollowStrategyView["params"],
-  source: string,
-  t: TFn,
-): string {
-  switch (source) {
-    case "consensus": {
-      const parts = [
-        t("≥{n} 钱包", { n: p.minWallets }),
-        t("每钱包 ≥${v}", { v: fmtUsd0(p.minPerWalletUsd) }),
-      ];
-      if (p.minWalletScore != null)
-        parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
-      // 重仓共识(A4)最容易被望文生义的地方:"重仓"说的是触发信号的那批
-      // 聪明钱自己的总净买规模,不是我们自己的仓位——我们的仓位统一是下面
-      // 「$X/信号」那一句(12 档 sizeUsd 全是 $500)。两句故意分开写、用词
-      // 也刻意不同("总投入" vs "/信号"),不让读者把两个数字看成同一件事。
-      if (p.minTotalNetUsd != null)
-        parts.push(t("聪明钱总投入 ≥${v}", { v: fmtUsd0(p.minTotalNetUsd) }));
-      return parts.join(" · ");
-    }
-    case "heavy": {
-      const parts = [t("单笔 ≥${v}", { v: fmtUsd0(p.minSingleFillUsd ?? 0) })];
-      if (p.minWalletScore != null)
-        parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
-      return parts.join(" · ");
-    }
-    case "lopsided": {
-      // minTiltPct 是 C1(detectLopsidedCandidates)真会读的开关——
-      // `params.minTiltPct ?? DEFAULT_DISAGREEMENT.lopsidedTiltPct`,不是像
-      // minPerSideUsd 那样的纯文档字段。缺省时展示侧按同一个默认值(0.7)
-      // 兜底,与实际生效值保持一致(见 DEFAULT_LOPSIDED_TILT_PCT_DISPLAY)。
-      const pct = Math.round(
-        (p.minTiltPct ?? DEFAULT_LOPSIDED_TILT_PCT_DISPLAY) * 100,
-      );
-      return t("一边倒分歧 · 主导边占比≥{pct}%", { pct });
-    }
-    case "resolved":
-      // C2 没有任何逐策略可调阈值——detectResolvedCandidates 只看上一轮
-      // 分歧快照 + 本轮现金流是否"认输"(isCapitulating),不读 params 的
-      // 任何字段(minPerSideUsd 与 C1 一样是纯文档字段,两个 detector 都不
-      // 读它)。如实描述触发条件,不假装存在一个可调数字。
-      return t("分歧解除 · 少数边由净买转净卖");
-    case "lone_wolf": {
-      const parts = [t("单钱包信号")];
-      if (p.minWalletScore != null)
-        parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
-      if (p.minNetUsd != null)
-        parts.push(t("净买≥${v}", { v: fmtUsd0(p.minNetUsd) }));
-      return parts.join(" · ");
-    }
-    case "early_winner": {
-      const parts = [t("早期赢家渠道钱包")];
-      if (p.minNetUsd != null)
-        parts.push(t("净买≥${v}", { v: fmtUsd0(p.minNetUsd) }));
-      return parts.join(" · ");
-    }
-    default:
-      // 未知 source:不假装认识它的专属字段,只把原始值报出来——提醒这张卡
-      // 需要有人回来给 sourceCoreHint/familyOf 补一支,而不是编造一句看似
-      // 正常、实则杜撰的门槛描述。
-      return t("source={s}(未接入展示层)", { s: source });
-  }
-}
-
-function paramsHint(p: FollowStrategyView["params"], t: TFn): string {
-  const exit = p.exitRule === "settlement" ? t("持有到结算") : p.exitRule;
-  // 偏离护栏:字段缺失(旧响应)按 10 兜底,与 lib/follow 开仓侧默认一致。
-  const maxDev = p.maxEntryDeviationCents ?? 10;
-  const freshSec = p.freshSec ?? DEFAULT_FRESH_SEC_DISPLAY;
-  const maxPrice = p.maxPrice ?? DEFAULT_MAX_PRICE_DISPLAY;
-  const parts = [
-    sourceCoreHint(p, t),
-    t("${v}/信号", { v: fmtUsd0(p.sizeUsd) }),
-    t("偏离≤{n}¢", { n: maxDev }),
-  ];
-  // 新鲜度/价格上限是全局护栏,12 档目前只有「首发共识」把新鲜度收紧到 5
-  // 分钟——只在偏离默认值时才画出来,避免其余 11 张卡都重复同一句无差别
-  // 信息(价格上限当前没有任何一档覆盖默认值,但未来若加专项价格带档位,
-  // 这里已经能正确画出来)。
-  if (freshSec !== DEFAULT_FRESH_SEC_DISPLAY) {
-    parts.push(t("新鲜度≤{n}分", { n: Math.round(freshSec / 60) }));
-  }
-  if (maxPrice !== DEFAULT_MAX_PRICE_DISPLAY) {
-    parts.push(t("价格≤{n}¢", { n: Math.round(maxPrice * 100) }));
-  }
-  parts.push(exit);
-  return parts.join(" · ");
-}
-
-// 卡片用的精简参数提示:只留跨档差异化的门槛(sourceCoreHint)+ 偏离默认值
-// 的护栏覆盖(新鲜度/价格上限,与 paramsHint 同一套判断,重复写一遍是因为
-// 只有两个廉价的 !== 比较,不值得为此把 paramsHint 拆成"核心部分+统一部分"
-// 两段——那样反而会改变 paramsHint 现有的拼接顺序,给一个已经在跑的函数
-// 引入不必要的风险)。丢掉的是 12 档全都一样的三项:$/信号、偏离护栏本身
-// 的数值、持有到结算——那三项要么已经在页面顶部说过一次("固定 $/信号 ·
-// 持有到结算"),要么完整版 paramsHint 原样搬进了详情弹窗(见
-// StrategyDetailDialog),不是丢了,只是卡片不重复。目标 1 行,而不是原来
-// 320px 卡宽下常见的 3 行。
-function cardParamsHint(p: FollowStrategyView["params"], t: TFn): string {
-  const freshSec = p.freshSec ?? DEFAULT_FRESH_SEC_DISPLAY;
-  const maxPrice = p.maxPrice ?? DEFAULT_MAX_PRICE_DISPLAY;
-  const parts = [sourceCoreHint(p, t)];
-  if (freshSec !== DEFAULT_FRESH_SEC_DISPLAY) {
-    parts.push(t("新鲜度≤{n}分", { n: Math.round(freshSec / 60) }));
-  }
-  if (maxPrice !== DEFAULT_MAX_PRICE_DISPLAY) {
-    parts.push(t("价格≤{n}¢", { n: Math.round(maxPrice * 100) }));
-  }
-  return parts.join(" · ");
 }
 
 // 市场展示名:优先 title,回退到 event_slug / condition_id。
@@ -1567,6 +1474,7 @@ function StrategyCard({
   leading: boolean;
 }) {
   const { t } = useLang();
+  const { showParams } = useDisplay();
   const m = s.metrics;
   const fund = s.fund; // 旧响应可能缺失 → 档案各项显示「—」
   const state = classifyCardState(m);
@@ -1662,19 +1570,23 @@ function StrategyCard({
       </div>
       {/* 门槛条(见 cardParamsHint 注释):只留跨档差异化门槛 —— 12 档统一的
           三项(单价/偏离护栏/退出规则)挪进了详情弹窗,不是丢了。门槛说明
-          永不截断,超长换行(overflowWrap:anywhere)。 */}
-      <div
-        style={{
-          padding: "var(--s-2) var(--s-3)",
-          borderBottom: "1px solid var(--ww-border)",
-          fontSize: "var(--t-sm)",
-          lineHeight: 1.5,
-          color: "var(--ww-text-muted)",
-          overflowWrap: "anywhere",
-        }}
-      >
-        {cardParamsHint(s.params, t)}
-      </div>
+          永不截断,超长换行(overflowWrap:anywhere)。
+          2026-09-14:整条受 display.showParams 管 —— 关掉时连同它的边框一起
+          不渲染(而不是渲染一个空条),卡片在视觉上就像从来没有这一行。 */}
+      {showParams ? (
+        <div
+          style={{
+            padding: "var(--s-2) var(--s-3)",
+            borderBottom: "1px solid var(--ww-border)",
+            fontSize: "var(--t-sm)",
+            lineHeight: 1.5,
+            color: "var(--ww-text-muted)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {cardParamsHint(s.params, t)}
+        </div>
+      ) : null}
       {empty ? (
         // 空档:新档刚上线时全是这个状态。六个指标位**不摊成六个「—」**——
         // 沿用正常卡样式会显示一堆写满「—」的同样大小的卡,容易被误判成
@@ -2936,6 +2848,7 @@ function StrategyDetailDialog({
 }) {
   const [tab, setTab] = useState<DetailTab>("overview");
   const { t } = useLang();
+  const { showParams } = useDisplay();
   // 仓位明细 tab 内部的二级切换(已结算/持有中),与首页同名 state
   // (posTab/PosTab)是同一个概念在不同作用域的两份独立状态——特意不提到
   // FollowPage 层通过 prop 共享:那样会把"在详情弹窗里切了一下 tab"和
@@ -3015,18 +2928,22 @@ function StrategyDetailDialog({
       {/* 完整参数提示(paramsHint 全量版本,一字不改):卡片紧凑化那轮把
           12 档统一的三项(单价/偏离护栏/退出规则)从卡上拿掉了,不是丢掉——
           详情弹窗承接完整版,读者想看这档的确切规则,点开详情就有。门槛说明
-          永不截断,超长换行。 */}
-      <div
-        style={{
-          fontSize: "var(--t-base)",
-          lineHeight: "var(--lh-note)",
-          color: "var(--ww-text-muted)",
-          overflowWrap: "anywhere",
-          marginBottom: "var(--s-4)",
-        }}
-      >
-        {paramsHint(s.params, t)}
-      </div>
+          永不截断,超长换行。
+          2026-09-14:参数隐藏后这一块整段不渲染 —— 详情弹窗从「战绩 + 规则」
+          变成纯战绩,其余六个 tab 一个不少。 */}
+      {showParams ? (
+        <div
+          style={{
+            fontSize: "var(--t-base)",
+            lineHeight: "var(--lh-note)",
+            color: "var(--ww-text-muted)",
+            overflowWrap: "anywhere",
+            marginBottom: "var(--s-4)",
+          }}
+        >
+          {paramsHint(s.params, t)}
+        </div>
+      ) : null}
 
       {/* tab 切换:复用页面上"卡片/列表"视图切换同一个 Segmented 组件,不
           新造 tab 组件。className="ds-segmented--wrap" 是防御性的——六个
@@ -3327,6 +3244,7 @@ function StrategyListRow({
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const { t } = useLang();
+  const { showParams } = useDisplay();
   const m = s.metrics;
   const fund = s.fund;
   const acct = s.account;
@@ -3340,8 +3258,13 @@ function StrategyListRow({
           任何让单行变两行的东西都在削它的功能。所以:
           不加 .cell-wrap(它会逼这一格换行)、名字与标签横向并排、
           样本不足只在胜率格里用 ⚠ 标一次(不再额外挂一枚标签,那会把标签
-          挤到第二行)、门槛说明只进 title。 */}
-      <td data-label={t("策略")} title={cardParamsHint(s.params, t)}>
+          挤到第二行)、门槛说明只进 title。
+          2026-09-14:参数隐藏时连 title 一起不给 —— 悬停提示同样是对外展示,
+          漏掉它就等于「页面上看不见但鼠标一停就有」。 */}
+      <td
+        data-label={t("策略")}
+        title={showParams ? cardParamsHint(s.params, t) : undefined}
+      >
         <span
           style={{
             display: "inline-flex",
@@ -3432,7 +3355,10 @@ function StrategyListRow({
           <td
             className="is-right"
             data-label={t("胜率")}
-            title={[t("盈利仓 ÷(盈利+亏损)仓;平局不计入分母"), winRateCILabel(m)]
+            title={[
+              t("盈利仓 ÷(盈利+亏损)仓;平局不计入分母"),
+              winRateCILabel(m),
+            ]
               .filter(Boolean)
               .join(" · ")}
           >
@@ -3440,7 +3366,11 @@ function StrategyListRow({
               <>
                 {Math.round(m.winRate * 100)}%{" "}
                 <span className="muted">
-                  ({state === "low_sample" ? `⚠ ${m.settledCount}` : m.settledCount})
+                  (
+                  {state === "low_sample"
+                    ? `⚠ ${m.settledCount}`
+                    : m.settledCount}
+                  )
                 </span>
               </>
             ) : (
@@ -3989,6 +3919,9 @@ export default function FollowPage() {
   // 「深度分析」tab,两个入口共用同一个 DeepAnalysisPanel 组件。
   const [analysisOpen, setAnalysisOpen] = useState(false);
   // 三个数据区的副 tab,默认净值曲线(保持旧版首屏第一眼不变)。
+  // 2026-09-14:曲线可能被运营关掉,届时 centerTab 由 effCenterTab 改读第一个
+  // 还开着的块 —— 不改这个 state 本身(用户手选过的偏好要留着,万一那块又被
+  // 开回来,他回到的还是自己选的那一个)。
   const [centerTab, setCenterTab] = useState<CenterTab>("curve");
   // 结算净值曲线的族开关(改版 Task 4):默认全开。FamilyKey 是固定的小
   // 枚举,不像 stratFilter 那样需要在渲染期核对"选中的还存在吗"——某族
@@ -4056,7 +3989,31 @@ export default function FollowPage() {
   }, [autoRefresh, load]);
 
   // 只展示启用中的策略;整页(卡片/曲线/表)都从这份集合派生,保持一致。
+  // 逐档露出的过滤在**服务端**做(未露出的档整条不在响应里),这里不再滤
+  // 一遍 —— 客户端过滤挡不住 curl,真相只能有一处。
   const shown = (data?.strategies ?? []).filter((s) => s.enabled);
+
+  // 展示面开关。旧响应(无 display)按 DISPLAY_FALLBACK 兜底,见其注释。
+  const display = data?.display ?? DISPLAY_FALLBACK;
+  // 三个数据区里还开着的那些,按固定顺序 —— 副 tab 的选项表与"默认停在哪"
+  // 都由它派生。
+  const openCenterTabs = (
+    [
+      ["curve", display.curve],
+      ["matrix", display.matrix],
+      ["positions", display.positions],
+    ] as const
+  )
+    .filter(([, on]) => on)
+    .map(([k]) => k as CenterTab);
+  // 用户选中的那块被关掉时退到第一个还开着的块。三块全关则为 null,整个
+  // 数据区连同 Segmented 一起不渲染。
+  const effCenterTab: CenterTab | null = openCenterTabs.includes(centerTab)
+    ? centerTab
+    : (openCenterTabs[0] ?? null);
+  // 四块全关 —— 有数据但一块都不画。单独识别出来是为了给一句兜底文案,
+  // 否则页面会在有策略的情况下渲染出一片空白,读起来像挂了。
+  const allHidden = !display.cards && effCenterTab == null;
 
   // 领先策略:净值最高者,仅在有 ≥2 张卡且严格领先(不并列)时高亮,避免任意高亮。
   const ranked = [...shown].sort(
@@ -4140,133 +4097,144 @@ export default function FollowPage() {
   })).filter((g) => g.items.length > 0);
 
   return (
-    <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          {/* 12px 大写小标 + emoji 前缀:产品名从「纸面跟单」改成「策略中心」
+    // 展示面开关经 context 下发:三个参数展示点(卡片门槛条 / 详情弹窗完整
+    // 参数 / 列表行 title)分别埋在三层组件里,穿 prop 要过四层且以后新增
+    // 展示点容易漏接。Provider 包住整页,包括弹窗(它们渲染在这棵树里)。
+    <DisplayCtx.Provider value={display}>
+      <main className="ds-main">
+        <header className="page-head">
+          <div style={{ minWidth: 0 }}>
+            {/* 12px 大写小标 + emoji 前缀:产品名从「纸面跟单」改成「策略中心」
               后,「纸面」二字自带的"不动真金"含义从名字里消失了——这层意思
               必须在标题之前就被读到,否则「策略中心」读起来像是在做真实交易。
               下面两个 Tag 是同一件事的第二层(可悬停看细节)。 */}
-          <div className="page-head__eyebrow">
-            {t("📈 模拟策略 · 不动真金")}
-          </div>
-          <h1 className="page-head__title">{t("策略中心")}</h1>
-          {/* 一句话说清「这页是什么」。族序/反向对照/跨档相加三段口径不在这里
+            <div className="page-head__eyebrow">
+              {t("📈 模拟策略 · 不动真金")}
+            </div>
+            <h1 className="page-head__title">{t("策略中心")}</h1>
+            {/* 一句话说清「这页是什么」。族序/反向对照/跨档相加三段口径不在这里
               重复:族说明收在卡片视图族名的 (?) 与族开关按钮的悬停里,反向档
-              的读法在同一份族说明里,跨档相加的告诫在下方那条唯一的琥珀条上。 */}
-          <p className="page-head__desc">
-            {t(
-              "各档纸面策略的战绩:现价进场 · 持有到结算 · 固定 $/信号 · 仅结算盈亏(不做浮盈)。",
-            )}
-          </p>
-          <div
-            style={{
-              display: "flex",
-              gap: "var(--s-2)",
-              flexWrap: "wrap",
-              marginTop: "var(--s-3)",
-            }}
-          >
-            {/* 灰底名称标签 = 这是什么(不表示状态);琥珀 = 需留神的口径。
+              的读法在同一份族说明里,跨档相加的告诫在下方那条唯一的琥珀条上。
+              2026-09-14:原句里的「持有到结算 · 固定 $/信号」是**策略参数**,
+              随参数隐藏一并去掉。留下的两项是**读数口径**(进场价怎么取、
+              盈亏怎么算)—— 不读就会把数字读错,与参数是两回事,不能一起删。
+              这句是页面级固定文案、不随 showParams 变:让它有两个版本等于
+              多养一份要同步的文案,而完整参数在详情弹窗里本来就有。 */}
+            <p className="page-head__desc">
+              {t("各档纸面策略的战绩:现价进场 · 仅结算盈亏(不做浮盈)。")}
+            </p>
+            <div
+              style={{
+                display: "flex",
+                gap: "var(--s-2)",
+                flexWrap: "wrap",
+                marginTop: "var(--s-3)",
+              }}
+            >
+              {/* 灰底名称标签 = 这是什么(不表示状态);琥珀 = 需留神的口径。
                 真实数据不该用蓝(蓝在这套皮里是"可点/当前选中"),也不该用绿
                 (绿是"买入/盈利"这个不相干的金融含义)。 */}
-            <Tag>
-              <Icon
-                s={t("📡 真实数据")}
-                title={t(
-                  "真实市场行情 · 真实聪明钱成交 · 真实结算价——策略吃的是市场当时的真实报价,不是模拟盘口",
-                )}
-              />
-            </Tag>
-            <Tag variant="warn">
-              <Icon
-                s={t("🧪 模拟策略")}
-                title={t(
-                  "策略本身不动真金:按报价快照纸面成交,不产生真实订单,用来检验「跟着信号买」这套策略有没有 alpha",
-                )}
-              />
-            </Tag>
+              <Tag>
+                <Icon
+                  s={t("📡 真实数据")}
+                  title={t(
+                    "真实市场行情 · 真实聪明钱成交 · 真实结算价——策略吃的是市场当时的真实报价,不是模拟盘口",
+                  )}
+                />
+              </Tag>
+              <Tag variant="warn">
+                <Icon
+                  s={t("🧪 模拟策略")}
+                  title={t(
+                    "策略本身不动真金:按报价快照纸面成交,不产生真实订单,用来检验「跟着信号买」这套策略有没有 alpha",
+                  )}
+                />
+              </Tag>
+            </div>
           </div>
-        </div>
-        {/* 页头右侧动作区:刷新是本页唯一的主按钮(每屏至多一个),自动刷新
+          {/* 页头右侧动作区:刷新是本页唯一的主按钮(每屏至多一个),自动刷新
             与两个状态文字跟着它同组 —— 它们是同一件事的动作和状态。 */}
-        <div className="page-head__actions">
-          <button
-            type="button"
-            className="ds-btn ds-btn--primary"
-            onClick={() => load()}
-          >
-            {t("刷新")}
-          </button>
-          <label
-            className="ds-btn"
-            style={{ cursor: "pointer", fontWeight: 400 }}
-          >
-            <input
-              type="checkbox"
-              checked={autoRefresh}
-              onChange={(e) => setAutoRefresh(e.target.checked)}
-            />
-            {t("自动刷新 30s")}
-          </label>
-          {lastRefreshed ? (
-            <span className="ds-hint" style={{ whiteSpace: "nowrap" }}>
-              {t("最后刷新 {time}", { time: lastRefreshed })}
-            </span>
-          ) : null}
-          {loading ? (
-            <span
-              className="ds-hint"
-              style={{ color: "var(--ww-warn)", whiteSpace: "nowrap" }}
+          <div className="page-head__actions">
+            <button
+              type="button"
+              className="ds-btn ds-btn--primary"
+              onClick={() => load()}
             >
-              {t("加载中…")}
-            </span>
-          ) : null}
-        </div>
-      </header>
+              {t("刷新")}
+            </button>
+            <label
+              className="ds-btn"
+              style={{ cursor: "pointer", fontWeight: 400 }}
+            >
+              <input
+                type="checkbox"
+                checked={autoRefresh}
+                onChange={(e) => setAutoRefresh(e.target.checked)}
+              />
+              {t("自动刷新 30s")}
+            </label>
+            {lastRefreshed ? (
+              <span className="ds-hint" style={{ whiteSpace: "nowrap" }}>
+                {t("最后刷新 {time}", { time: lastRefreshed })}
+              </span>
+            ) : null}
+            {loading ? (
+              <span
+                className="ds-hint"
+                style={{ color: "var(--ww-warn)", whiteSpace: "nowrap" }}
+              >
+                {t("加载中…")}
+              </span>
+            ) : null}
+          </div>
+        </header>
 
-      {/* 全页唯一一条琥珀口径条 —— 统计声明放在数据「前面」,不放脚注。只留
+        {/* 全页唯一一条琥珀口径条 —— 统计声明放在数据「前面」,不放脚注。只留
           「不读就会把数字读错」的两句:盈亏偏乐观、不可跨档相加(后者的完整
           论证收在它自己的悬停里,原来常驻在筛选条右端的那份已并进这里)。
           新鲜度窗口是参数不是读数口径,已在各档门槛提示/详情里,不占这条。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-4)" }}
-      >
-        {t(
-          "⚠️ 纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。",
-        )}
-        {shown.length >= 2 ? (
-          <>
-            {" "}
-            <Icon
-              s={t("各档持仓重叠,战绩不可跨档相加")}
-              title={t(CROSS_TIER_CAVEAT)}
-            />
-          </>
-        ) : null}
-      </div>
-
-      {data?.error ? (
         <div
-          className="ds-callout ds-callout--error"
+          className="ds-callout ds-callout--warn"
           style={{ marginBottom: "var(--s-4)" }}
         >
-          {t("加载失败: {msg}", { msg: data.error })}
-        </div>
-      ) : null}
-
-      {!data ? (
-        <div className="ds-empty">⏳ {t("正在加载策略中心战绩…")}</div>
-      ) : shown.length === 0 ? (
-        <div className="ds-empty">
           {t(
-            "暂无启用中的跟单策略 — 引擎播种聪明钱白名单并跑通一轮跟单后,这里会按信号族出现各档的纸面战绩",
+            "⚠️ 纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。",
           )}
+          {shown.length >= 2 ? (
+            <>
+              {" "}
+              <Icon
+                s={t("各档持仓重叠,战绩不可跨档相加")}
+                title={t(CROSS_TIER_CAVEAT)}
+              />
+            </>
+          ) : null}
         </div>
-      ) : (
-        <>
-          {/* 筛选条:一排 32px 控件,直接躺在页面底上(不套卡)—— 它是主表卡
+
+        {data?.error ? (
+          <div
+            className="ds-callout ds-callout--error"
+            style={{ marginBottom: "var(--s-4)" }}
+          >
+            {t("加载失败: {msg}", { msg: data.error })}
+          </div>
+        ) : null}
+
+        {!data ? (
+          <div className="ds-empty">⏳ {t("正在加载策略中心战绩…")}</div>
+        ) : shown.length === 0 ? (
+          <div className="ds-empty">
+            {t(
+              "暂无启用中的跟单策略 — 引擎播种聪明钱白名单并跑通一轮跟单后,这里会按信号族出现各档的纸面战绩",
+            )}
+          </div>
+        ) : allHidden ? (
+          // 四块全关:不让页面变成一片空白(那会被当成挂了),但也不说「被藏了」
+          // —— 那句话本身就是情报。与 /manage 未验证时整页不渲染同一条纪律。
+          <div className="ds-empty">{t("策略中心暂未开放")}</div>
+        ) : (
+          <>
+            {/* 筛选条:一排 32px 控件,直接躺在页面底上(不套卡)—— 它是主表卡
               的参数,不是与主表并列的第二块内容。
 
               卡片/列表切换用 Segmented(互斥语义:同一时刻只能看一种视图),
@@ -4275,134 +4243,154 @@ export default function FollowPage() {
               changeViewMode)。
 
               「不可跨档相加」的声明原本挂在这一行右端,现已并进页头那条唯一的
-              琥珀口径条 —— 两种视图消费同一份 shown/groups,声明只需要一处。 */}
-          <div className="filter-bar">
-            <Segmented<ViewMode>
-              ariaLabel={t("展示方式")}
-              options={[
-                { label: t("列表"), value: "list" },
-                { label: t("卡片"), value: "card" },
-              ]}
-              value={viewMode}
-              onChange={changeViewMode}
-            />
-          </div>
+              琥珀口径条 —— 两种视图消费同一份 shown/groups,声明只需要一处。
 
-          {viewMode === "card" ? (
-            // 策略卡:按信号族分组(共识 → 异常大额 → 分歧 → 钱包画像,按
-            // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序)。族标题行只留
-            // 「族名 + 档数 + (?)」——"这一族在回答什么"那几句(含反向对照档
-            // 怎么成对读)收进 (?) 的悬停,不占正文;与族开关按钮的 title 是
-            // 同一份 blurb,不写第二套。
-            groups.map((g) => (
-              <section key={g.key} style={{ marginBottom: "var(--s-5)" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "baseline",
-                    gap: "var(--s-3)",
-                    flexWrap: "wrap",
-                    paddingBottom: "10px",
-                  }}
-                >
-                  <span style={{ fontSize: "var(--t-lg)", fontWeight: 600 }}>
-                    {t(g.meta.title)}
-                  </span>
-                  <span className="ds-hint">
-                    {t("{n} 档", { n: g.items.length })}
-                  </span>
-                  <span
-                    className="ds-hint"
-                    style={{ color: "var(--ww-text-faint)" }}
+              2026-09-14:卡片区关掉时这条切换器也一起收起 —— 它切的就是卡片
+              /列表两种**策略卡**视图,没有卡片可切时留着它是个空旋钮。 */}
+            {display.cards ? (
+              <div className="filter-bar">
+                <Segmented<ViewMode>
+                  ariaLabel={t("展示方式")}
+                  options={[
+                    { label: t("列表"), value: "list" },
+                    { label: t("卡片"), value: "card" },
+                  ]}
+                  value={viewMode}
+                  onChange={changeViewMode}
+                />
+              </div>
+            ) : null}
+
+            {!display.cards ? null : viewMode === "card" ? (
+              // 策略卡:按信号族分组(共识 → 异常大额 → 分歧 → 钱包画像,按
+              // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序)。族标题行只留
+              // 「族名 + 档数 + (?)」——"这一族在回答什么"那几句(含反向对照档
+              // 怎么成对读)收进 (?) 的悬停,不占正文;与族开关按钮的 title 是
+              // 同一份 blurb,不写第二套。
+              groups.map((g) => (
+                <section key={g.key} style={{ marginBottom: "var(--s-5)" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "baseline",
+                      gap: "var(--s-3)",
+                      flexWrap: "wrap",
+                      paddingBottom: "10px",
+                    }}
                   >
-                    <Icon s="(?)" title={t(g.meta.blurb)} />
-                  </span>
-                </div>
-                {/* 卡宽固定 320px、左对齐平铺(见 StrategyCard 顶部注释):
+                    <span style={{ fontSize: "var(--t-lg)", fontWeight: 600 }}>
+                      {t(g.meta.title)}
+                    </span>
+                    <span className="ds-hint">
+                      {t("{n} 档", { n: g.items.length })}
+                    </span>
+                    <span
+                      className="ds-hint"
+                      style={{ color: "var(--ww-text-faint)" }}
+                    >
+                      <Icon s="(?)" title={t(g.meta.blurb)} />
+                    </span>
+                  </div>
+                  {/* 卡宽固定 320px、左对齐平铺(见 StrategyCard 顶部注释):
                     用 flex-wrap 而不是 grid —— 卡宽本来就固定,grid 的列
                     轨道在这里只会多出一层"某族卡片填不满一行时空轨道怎么
                     折叠"的行为要推演,平铺没有这个问题。 */}
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "var(--s-4)",
-                  }}
-                >
-                  {g.items.map((s) => (
-                    <StrategyCard
-                      key={s.id}
-                      s={s}
-                      leading={s.id === leaderId}
-                    />
-                  ))}
-                </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "var(--s-4)",
+                    }}
+                  >
+                    {g.items.map((s) => (
+                      <StrategyCard
+                        key={s.id}
+                        s={s}
+                        leading={s.id === leaderId}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))
+            ) : (
+              // 列表:全部档位一张整表,不按族分小节(见 StrategyListView 顶部
+              // 注释)。行序仍按信号族分组(与卡片视图共用同一份 groups),族名
+              // 以灰底标签跟在策略名后。
+              <section style={{ marginBottom: "var(--s-5)" }}>
+                <StrategyListView groups={groups} leaderId={leaderId} />
               </section>
-            ))
-          ) : (
-            // 列表:全部档位一张整表,不按族分小节(见 StrategyListView 顶部
-            // 注释)。行序仍按信号族分组(与卡片视图共用同一份 groups),族名
-            // 以灰底标签跟在策略名后。
-            <section style={{ marginBottom: "var(--s-5)" }}>
-              <StrategyListView groups={groups} leaderId={leaderId} />
-            </section>
-          )}
+            )}
 
-          {/* 三个数据区(净值曲线/优势矩阵/仓位明细)收敛为副 tab
+            {/* 三个数据区(净值曲线/优势矩阵/仓位明细)收敛为副 tab
               (2026-08-13,用户定向):此前三块纵向堆叠,首屏要滚很久才到
               仓位明细;三块回答的是同一批仓位的三个视角(走势/赛道透视/
               原始行),互斥切换比并排铺开更贴合阅读方式。默认停在净值
               曲线 —— 保持旧版首屏第一眼看到的东西不变。tab 状态不持久化:
               这是"本次会话看到哪了",不是长期偏好(与详情弹窗 tab 同一
-              裁决,区别于卡片/列表视图的 localStorage)。 */}
-          <section>
-            <Segmented<CenterTab>
-              ariaLabel={t("数据区切换")}
-              className="ds-segmented--wrap"
-              options={[
-                { label: t("结算净值曲线"), value: "curve" },
-                { label: t("赛道 × 策略优势矩阵"), value: "matrix" },
-                {
-                  label: t("仓位明细({n})", {
-                    n: shownSettled.length + shownOpen.length,
-                  }),
-                  value: "positions",
-                },
-              ]}
-              value={centerTab}
-              onChange={setCenterTab}
-            />
-            <div style={{ marginTop: "var(--s-3)" }}>
-              {centerTab === "curve" ? (
-                <>
-                  {/* 结算净值阶梯曲线:族开关放卡片外(既有约定),曲线卡片
-                      本身只管画图。原区块标题降级为 hint —— tab 标签已经
-                      承担了"这是什么"的职责。 */}
-                  <div
-                    className="ds-hint"
-                    style={{ marginBottom: "var(--s-2)" }}
-                  >
-                    {t("累计已实现盈亏 · 实线/虚线区分策略")}
-                  </div>
-                  <FamilyToggles
-                    groups={groups}
-                    active={activeFamilies}
-                    onToggle={toggleFamily}
+              裁决,区别于卡片/列表视图的 localStorage)。
+
+              2026-09-14:选项表由 openCenterTabs 派生 —— 关掉的块连它的
+              tab 标签一起不出现(而不是标签还在、点进去是空的),页面读不出
+              曾经有过这一块。只剩一块时索性连 Segmented 也不画:一个只有
+              一个选项的切换器是纯噪音。 */}
+            {effCenterTab != null ? (
+              <section>
+                {openCenterTabs.length >= 2 ? (
+                  <Segmented<CenterTab>
+                    ariaLabel={t("数据区切换")}
+                    className="ds-segmented--wrap"
+                    options={openCenterTabs.map((k) =>
+                      k === "curve"
+                        ? { label: t("结算净值曲线"), value: k }
+                        : k === "matrix"
+                          ? { label: t("赛道 × 策略优势矩阵"), value: k }
+                          : {
+                              label: t("仓位明细({n})", {
+                                n: shownSettled.length + shownOpen.length,
+                              }),
+                              value: k,
+                            },
+                    )}
+                    value={effCenterTab}
+                    onChange={setCenterTab}
                   />
-                  <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-                    <EquityCurve series={visibleSeries} />
-                  </div>
-                </>
-              ) : centerTab === "matrix" ? (
-                <EdgeMatrixBody shown={shown} />
-              ) : (
-                <PositionsTabBody />
-              )}
-            </div>
-          </section>
-        </>
-      )}
-    </main>
+                ) : null}
+                <div style={{ marginTop: "var(--s-3)" }}>
+                  {effCenterTab === "curve" ? (
+                    <>
+                      {/* 结算净值阶梯曲线:族开关放卡片外(既有约定),曲线卡片
+                        本身只管画图。原区块标题降级为 hint —— tab 标签已经
+                        承担了"这是什么"的职责。 */}
+                      <div
+                        className="ds-hint"
+                        style={{ marginBottom: "var(--s-2)" }}
+                      >
+                        {t("累计已实现盈亏 · 实线/虚线区分策略")}
+                      </div>
+                      <FamilyToggles
+                        groups={groups}
+                        active={activeFamilies}
+                        onToggle={toggleFamily}
+                      />
+                      <div
+                        className="ds-card"
+                        style={{ padding: "var(--s-4)" }}
+                      >
+                        <EquityCurve series={visibleSeries} />
+                      </div>
+                    </>
+                  ) : effCenterTab === "matrix" ? (
+                    <EdgeMatrixBody shown={shown} />
+                  ) : (
+                    <PositionsTabBody />
+                  )}
+                </div>
+              </section>
+            ) : null}
+          </>
+        )}
+      </main>
+    </DisplayCtx.Provider>
   );
 
   // 仓位明细 tab 体:已结算/持有中切换 + 按策略筛选 + 深度分析入口。

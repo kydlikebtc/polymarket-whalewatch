@@ -1,6 +1,13 @@
+import { checkWriteAccess } from "../../../lib/apiGuard";
 import { openDb } from "../../../lib/db";
 import { decayVerdict } from "../../../lib/decaySentinel";
 import { withExitCounterfactual } from "../../../lib/exitCounterfactual";
+import {
+  DEFAULT_FOLLOW_DISPLAY,
+  getFollowDisplaySettings,
+  type FollowDisplaySettings,
+} from "../../../lib/followDisplaySettings";
+import { toPublicFollowStrategies } from "../../../lib/followPublicView";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
 import {
   buildFollowView,
@@ -10,6 +17,35 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// 展示面配置(lib/followDisplaySettings)在这条路由上有两个作用层次,别混:
+//   · visibleCodes / showParams —— **在这里真剥离**。未露出的档整条不进
+//     响应,参数阈值一个键都不下发。/api/follow 无鉴权,只改 UI 等于没藏。
+//   · cards/curve/matrix/positions —— 只是**转发给前端的渲染开关**
+//     (`display`),数据照给。因为优势矩阵与仓位明细吃的是同一份
+//     open[]/settled[],按模块剥数据会互相打死(见 followDisplaySettings 顶注)。
+//
+// `display` 始终返回**真实配置值**,不随请求者变化 —— 它描述的是「这套部署
+// 此刻对外展示什么」这一事实,只有一个真相源。管理令牌影响的只有上面那条
+// 「剥不剥」。
+
+/**
+ * 响应里的渲染开关投影。
+ *
+ * showParams 刻意**不是**配置值的直接转发,而是 `admin || 配置值` —— 这条
+ * 契约必须自洽:`display.showParams === true` 当且仅当 `params` 里真有阈值。
+ * 否则带令牌预览时会出现「flag 说别画、但数据明明在」的错位,前端两边都对
+ * 不上。四个模块开关没有这个问题(它们不剥数据),原样转发。
+ */
+function displayFlags(s: FollowDisplaySettings, admin: boolean) {
+  return {
+    cards: s.cards,
+    curve: s.curve,
+    matrix: s.matrix,
+    positions: s.positions,
+    showParams: admin || s.showParams,
+  };
+}
 
 // One follow_strategies row as read for the view (params_json parsed in
 // buildFollowView; enabled is 0/1; created_at feeds the fund profile — 成立/
@@ -55,7 +91,11 @@ type PositionRow = FollowPositionRow & {
 
 // Read-only: strategies + their paper positions + per-strategy metrics. No live
 // upstream fetch except the (cached, degradable) event-category enrichment.
-export async function GET() {
+export async function GET(req: Request) {
+  // 响应随 x-admin-token 变化。force-dynamic 已让 Next 发 private/no-store
+  // (中间缓存因此本来就不该存它),Vary 是把这件事**显式写进契约**:任何
+  // 将来被塞到这条路由前面的缓存层,都不该把一份全量响应发给公众。
+  const headers = { Vary: "x-admin-token" };
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
@@ -122,7 +162,16 @@ export async function GET() {
       } catch (e) {
         console.warn("[/api/follow] 衰变哨兵现算失败,降级省略:", e);
       }
-      return Response.json({ strategies: out });
+      // 对外投影(2026-09-14 展示面可配置):带有效管理令牌拿全量,否则按
+      // 白名单过滤档位、剥掉参数阈值。checkWriteAccess 在非公开部署恒放行
+      // ——本地开发看到的一直是全量,与其余 admin 面同一姿态,零摩擦。
+      const settings = getFollowDisplaySettings(db);
+      const admin = checkWriteAccess(req).ok;
+      const payload = admin ? out : toPublicFollowStrategies(out, settings);
+      return Response.json(
+        { strategies: payload, display: displayFlags(settings, admin) },
+        { headers },
+      );
     } finally {
       db.close();
     }
@@ -132,6 +181,15 @@ export async function GET() {
     // Degrade to HTTP 200 + { strategies: [], error } like every other read-only
     // route (consensus/accumulation): the page reads the body's error field and
     // renders a graceful callout instead of a hard fetch rejection on a 500.
-    return Response.json({ strategies: [], error: message });
+    // display 给默认值:库都打不开就读不到配置,而此时页面要渲染的是错误
+    // 提示,给一份「四块全开」的默认不会泄露任何东西(strategies 是空的)。
+    return Response.json(
+      {
+        strategies: [],
+        error: message,
+        display: displayFlags(DEFAULT_FOLLOW_DISPLAY, false),
+      },
+      { headers },
+    );
   }
 }

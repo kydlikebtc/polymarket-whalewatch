@@ -1,0 +1,166 @@
+import { describe, it, expect } from "vitest";
+import { DEFAULT_FOLLOW_DISPLAY } from "./followDisplaySettings";
+import { toPublicFollowStrategies } from "./followPublicView";
+
+// 投影只读 name + params,其余字段原样透传 —— 夹具按这个最小面构造。
+type Fixture = {
+  id: number;
+  name: string;
+  enabled: boolean;
+  params: Record<string, unknown>;
+  metrics: { realized: number };
+  open: unknown[];
+  settled: unknown[];
+};
+
+function strat(name: string, extra: Record<string, unknown> = {}): Fixture {
+  return {
+    id: 1,
+    name,
+    enabled: true,
+    params: {
+      minWallets: 3,
+      minPerWalletUsd: 10_000,
+      sizeUsd: 500,
+      exitRule: "settlement",
+      maxEntryDeviationCents: 10,
+      source: "consensus",
+      maxPrice: 0.95,
+      freshSec: 900,
+      minWalletScore: 80,
+      minTotalNetUsd: 100_000,
+      minSingleFillUsd: 50_000,
+      minTiltPct: 0.7,
+      minNetUsd: 10_000,
+      reverse: false,
+      ...extra,
+    },
+    metrics: { realized: 123 },
+    open: [{ id: 9 }],
+    settled: [{ id: 8 }],
+  };
+}
+
+// 这 11 个字段就是「≥3 钱包 · 每钱包 ≥$10,000 · $500/信号 · 偏离≤10¢ ·
+// 持有到结算」那句话的全部原料。断言它们**一个键都不出现**,而不是断言
+// 值为 undefined —— undefined 的键在 JSON.stringify 后确实会消失,但
+// Object.keys 能看见它,漏判会让「已经藏了」的结论建立在序列化副作用上。
+const SECRET_KEYS = [
+  "minWallets",
+  "minPerWalletUsd",
+  "sizeUsd",
+  "exitRule",
+  "maxEntryDeviationCents",
+  "maxPrice",
+  "freshSec",
+  "minWalletScore",
+  "minTotalNetUsd",
+  "minSingleFillUsd",
+  "minTiltPct",
+  "minNetUsd",
+];
+
+describe("toPublicFollowStrategies · 参数剥离", () => {
+  it("showParams=false:阈值字段一个键都不出现在公开响应里", () => {
+    const out = toPublicFollowStrategies([strat("保守")], {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: false,
+    });
+    const keys = Object.keys(out[0].params);
+    for (const k of SECRET_KEYS) expect(keys).not.toContain(k);
+  });
+
+  it("showParams=false:JSON 里也搜不到那几个数 —— curl 拿不到才算藏住", () => {
+    // UI 不渲染 ≠ 藏住:/api/follow 是公开无鉴权路由,真正的判据是序列化
+    // 之后的字节里没有这些值。
+    const json = JSON.stringify(
+      toPublicFollowStrategies([strat("保守")], {
+        ...DEFAULT_FOLLOW_DISPLAY,
+        showParams: false,
+      }),
+    );
+    expect(json).not.toContain("10000");
+    expect(json).not.toContain("minWallets");
+    expect(json).not.toContain("settlement");
+  });
+
+  it("source 与 reverse 必须留下 —— 分族与「反向对照」标签要用", () => {
+    // 这两个不是阈值,是档位的身份:source 决定它画在哪个信号族下
+    // (familyOf),reverse 决定要不要挂「反向对照」Tag。剥掉它们会让
+    // 页面把所有档堆进同一族、并且认不出对照档。
+    const out = toPublicFollowStrategies([strat("反巨鲸", { reverse: true })], {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: false,
+    });
+    expect(out[0].params.source).toBe("consensus");
+    expect(out[0].params.reverse).toBe(true);
+  });
+
+  it("showParams=true:参数原样下发(管理预览与「想公开就公开」两用)", () => {
+    const out = toPublicFollowStrategies([strat("保守")], {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: true,
+    });
+    expect(out[0].params.minWallets).toBe(3);
+    expect(out[0].params.minPerWalletUsd).toBe(10_000);
+    expect(out[0].params.exitRule).toBe("settlement");
+  });
+
+  it("参数以外的字段原样透传 —— 战绩/仓位不受参数开关影响", () => {
+    const out = toPublicFollowStrategies([strat("保守")], {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: false,
+    });
+    expect(out[0].metrics).toEqual({ realized: 123 });
+    expect(out[0].open).toEqual([{ id: 9 }]);
+    expect(out[0].settled).toEqual([{ id: 8 }]);
+    expect(out[0].name).toBe("保守");
+  });
+
+  it("不修改入参 —— 同一份视图还要喂给管理面", () => {
+    const input = [strat("保守")];
+    toPublicFollowStrategies(input, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: false,
+    });
+    expect(input[0].params.minWallets).toBe(3);
+  });
+});
+
+describe("toPublicFollowStrategies · 逐档露出", () => {
+  const all = [strat("巨鲸"), strat("超级巨鲸"), strat("保守")];
+
+  it("visibleCodes=null:全档露出", () => {
+    const out = toPublicFollowStrategies(all, DEFAULT_FOLLOW_DISPLAY);
+    expect(out.map((s) => s.name)).toEqual(["巨鲸", "超级巨鲸", "保守"]);
+  });
+
+  it("白名单按 code 过滤,未露出的档整条不出现", () => {
+    // 整条剔除(而不是只藏卡片)是四块内容一致的关键:曲线、矩阵、仓位
+    // 都是从 strategies[] 派生的,源头拿掉就不会出现「卡片没了但曲线里
+    // 还有它那条线」。
+    const out = toPublicFollowStrategies(all, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      visibleCodes: ["whale_follow", "conservative_consensus"],
+    });
+    expect(out.map((s) => s.name)).toEqual(["巨鲸", "保守"]);
+  });
+
+  it("白名单空数组:一档都不露出", () => {
+    const out = toPublicFollowStrategies(all, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      visibleCodes: [],
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("过滤与剥参数同时生效", () => {
+    const out = toPublicFollowStrategies(all, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      visibleCodes: ["whale_follow"],
+      showParams: false,
+    });
+    expect(out).toHaveLength(1);
+    expect(Object.keys(out[0].params)).not.toContain("minSingleFillUsd");
+  });
+});

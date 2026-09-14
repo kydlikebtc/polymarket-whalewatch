@@ -99,7 +99,9 @@ export default function GlossaryPage() {
     {
       symbol: "🐳",
       name: t("巨鲸单"),
-      sub: t("单笔 ≥$50k"),
+      // 与术语表词条同步去掉门槛金额(见 app/glossary.ts 该词条注释):
+      // heavy 族策略按同一个数字开仓,留着它就是被藏起来的策略门槛的对照表。
+      sub: t("顶级档位"),
       tone: "var(--ww-text-muted)",
     },
     {
