@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLang } from "../i18n";
+import { Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
 
@@ -24,6 +25,9 @@ const PLAN_LABEL: Record<Plan, string> = {
 //
 // ⚠️ 这里只是不渲染。真闸在服务端:clampKindsForPlan 管 ops 与免费白名单,
 // clampStrategyKeys 管档位 —— 绕过前端提交别的 kind 仍会被裁掉。
+
+/** 分区。免费档只有 signals（其余两块服务端 403，不给空 tab）。 */
+type MeTab = "signals" | "keys" | "webhooks";
 
 interface SubState {
   kinds: TgKinds;
@@ -93,6 +97,7 @@ export default function MeView({
   const [hookUrl, setHookUrl] = useState("");
   const [hookKeyId, setHookKeyId] = useState<number | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [tab, setTab] = useState<MeTab>("signals");
 
   const load = useCallback(async () => {
     try {
@@ -253,6 +258,25 @@ export default function MeView({
   const canSubscribe = plan !== "free" || (sub?.freeTierOpen ?? false);
   const activeKeys = (keys ?? []).filter((k) => !k.revokedAt);
 
+  /**
+   * 可见分区。免费档没有 key 与 webhook（服务端 403），所以不给它们留空 tab
+   * —— 一个点进去只写着「你没有权限」的分区比没有这个分区更糟。
+   */
+  const tabs = (
+    [
+      { value: "signals" as const, label: "信号订阅" },
+      ...(plan === "free"
+        ? []
+        : [
+            { value: "keys" as const, label: "API key" },
+            { value: "webhooks" as const, label: "Webhook" },
+          ]),
+    ] satisfies { value: MeTab; label: string }[]
+  ).map((x) => ({ value: x.value, label: t(x.label) }));
+
+  // 档位被降级时（付费 → 免费）当前 tab 可能已经不存在，落回第一个。
+  const activeTab = tabs.some((x) => x.value === tab) ? tab : "signals";
+
   return (
     <main className="ds-main">
       <header className="page-head">
@@ -279,158 +303,165 @@ export default function MeView({
         </div>
       </header>
 
+      {/* 身份与这句自查**不进 tab**：分区是给「我来做某件事」用的，而
+          「这是不是我的账号」是每一屏都该看得见的前提。反向登录流程的镜像
+          风险（有人把自己的登录链接发给你）全靠它被发现。 */}
       <div className="ds-callout">
         {t("如果上面显示的不是你本人的 Telegram 账号，请立即退出登录。")}
       </div>
 
+      {/* 反馈条同样常驻：在 A 区触发的错误，不该因为切到 B 区就消失。 */}
       {msg ? (
         <div className="ds-callout ds-callout--warn" role="alert">
           {msg}
         </div>
       ) : null}
 
-      <h2 className="ds-label" style={{ marginTop: "var(--s-5)" }}>
-        {t("信号订阅")}
-      </h2>
-
-      {canSubscribe ? (
-        <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-          <p className="ds-hint" style={{ marginBottom: "var(--s-3)" }}>
-            {t("第一期私聊只推策略信号。大额成交、聪明钱共识等仍在公开频道照常发布。")}
-          </p>
-
-          {(sub?.availableStrategies ?? []).length === 0 ? (
-            <p className="ds-empty">
-              {t("当前没有对外开放的策略档。")}
-            </p>
-          ) : (
-            (sub?.availableStrategies ?? []).map((st) => (
-              <label
-                key={st.key}
-                style={{ display: "block", marginBottom: "var(--s-2)" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={tierChecked(st.key)}
-                  disabled={saving || !sub}
-                  onChange={() => void toggleTier(st.key)}
-                />{" "}
-                {st.name}
-                <span className="ds-hint" style={{ marginLeft: "var(--s-2)" }}>
-                  {st.key}
-                </span>
-              </label>
-            ))
-          )}
-        </div>
-      ) : (
-        // 免费层白名单为空(默认态):不渲染一排点不动的勾选框,直接给频道入口。
-        <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-          <p>{t("免费档通过公开频道接收信号，无需逐条订阅。")}</p>
-          <p>
-            <a className="ds-btn" href={channelUrl} rel="noreferrer">
-              {t("加入公开频道")}
-            </a>
-          </p>
-          <p className="ds-hint">
-            {t("升级后可开启零延迟私聊推送，并自选接收哪些类型。")}
-          </p>
-        </div>
-      )}
-
-      <h2 className="ds-label" style={{ marginTop: "var(--s-5)" }}>
-        {t("API key")}
-      </h2>
-
-      {newKey ? (
-        <div className="ds-callout ds-callout--warn">
-          {t("请立即保存，这串明文只显示这一次：")}
-          <code className="doc-code" style={{ display: "block" }}>
-            {newKey}
-          </code>
+      {tabs.length > 1 ? (
+        <div style={{ margin: "var(--s-4) 0 var(--s-3)" }}>
+          <Segmented
+            options={tabs}
+            value={activeTab}
+            onChange={setTab}
+            ariaLabel={t("账号分区")}
+          />
         </div>
       ) : null}
 
-      <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-        {activeKeys.length > 0 ? (
-          activeKeys.map((k) => (
-            <div key={k.id} style={{ marginBottom: "var(--s-2)" }}>
-              <code className="doc-code">{k.label}</code>{" "}
-              <span className="ds-hint">
-                {k.tier} ·{" "}
-                {k.busTypes === null
-                  ? t("全部范围")
-                  : k.busTypes.map((x) => t(scopeShort(x))).join("、")}
-              </span>{" "}
-              <button
-                className="ds-btn ds-btn--sm"
-                onClick={() => void revoke(k.id)}
-              >
-                {t("吊销")}
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="ds-empty">{t("还没有 API key。")}</p>
-        )}
+      {/* ---- 信号订阅 --------------------------------------------------- */}
+      {activeTab === "signals" ? (
+        canSubscribe ? (
+          <div className="ds-card" style={{ padding: "var(--s-4)" }}>
+            <p className="ds-hint" style={{ marginBottom: "var(--s-3)" }}>
+              {t(
+                "第一期私聊只推策略信号。大额成交、聪明钱共识等仍在公开频道照常发布。",
+              )}
+            </p>
 
-        {/* 免费档不提供 key。这里只是藏表单 —— 真闸在 POST /api/me/keys
-            (免费档 403),绕过前端直接请求同样被拒。
-            已有的存量 key 仍然列出并可吊销:不主动打断可能在用的人。 */}
-        {plan === "free" ? (
-          <p className="ds-hint">
-            {t("免费档不提供 API key，升级后可领取。")}
-          </p>
-        ) : (
-          <div style={{ marginTop: "var(--s-3)" }}>
-            <input
-              className="ds-input"
-              placeholder={t("给这把 key 起个名字，如 my-bot")}
-              value={keyLabel}
-              onChange={(e) => setKeyLabel(e.target.value)}
-            />
-            <div style={{ margin: "var(--s-2) 0" }}>
-              {SELF_SCOPES.map((sc) => (
+            {(sub?.availableStrategies ?? []).length === 0 ? (
+              <p className="ds-empty">{t("当前没有对外开放的策略档。")}</p>
+            ) : (
+              (sub?.availableStrategies ?? []).map((st) => (
                 <label
-                  key={sc.type}
-                  style={{ marginRight: "var(--s-3)", display: "inline-block" }}
+                  key={st.key}
+                  style={{ display: "block", marginBottom: "var(--s-2)" }}
                 >
                   <input
                     type="checkbox"
-                    checked={keyScopes.includes(sc.type)}
-                    onChange={(e) =>
-                      setKeyScopes((prev) =>
-                        e.target.checked
-                          ? [...prev, sc.type]
-                          : prev.filter((x) => x !== sc.type),
-                      )
-                    }
+                    checked={tierChecked(st.key)}
+                    disabled={saving || !sub}
+                    onChange={() => void toggleTier(st.key)}
                   />{" "}
-                  {t(sc.label)}
+                  {st.name}
+                  <span className="ds-hint" style={{ marginLeft: "var(--s-2)" }}>
+                    {st.key}
+                  </span>
                 </label>
-              ))}
-            </div>
-            <p className="ds-hint">
-              {t("不勾选 = 全部范围。市场深度卡需单独申请（它会消耗上游配额）。")}
-            </p>
-            <button
-              className="ds-btn ds-btn--sm"
-              disabled={!keyLabel.trim()}
-              onClick={() => void issueKey()}
-            >
-              {t("签发新 key")}
-            </button>
+              ))
+            )}
           </div>
-        )}
-      </div>
+        ) : (
+          // 免费层白名单为空(默认态):不渲染一排点不动的勾选框,直接给频道入口。
+          <div className="ds-card" style={{ padding: "var(--s-4)" }}>
+            <p>{t("免费档通过公开频道接收信号，无需逐条订阅。")}</p>
+            <p>
+              <a className="ds-btn" href={channelUrl} rel="noreferrer">
+                {t("加入公开频道")}
+              </a>
+            </p>
+            <p className="ds-hint">
+              {t("升级后可开启零延迟私聊推送，并自选接收哪些类型。")}
+            </p>
+          </div>
+        )
+      ) : null}
 
-      {/* --- Webhook ------------------------------------------------------ */}
-      {plan !== "free" ? (
+      {/* ---- API key ----------------------------------------------------- */}
+      {activeTab === "keys" ? (
         <>
-          <h2 className="ds-label" style={{ marginTop: "var(--s-5)" }}>
-            {t("Webhook 推送")}
-          </h2>
+          {newKey ? (
+            <div className="ds-callout ds-callout--warn">
+              {t("请立即保存，这串明文只显示这一次：")}
+              <code className="doc-code" style={{ display: "block" }}>
+                {newKey}
+              </code>
+            </div>
+          ) : null}
 
+          <div className="ds-card" style={{ padding: "var(--s-4)" }}>
+            {activeKeys.length > 0 ? (
+              activeKeys.map((k) => (
+                <div key={k.id} style={{ marginBottom: "var(--s-2)" }}>
+                  <code className="doc-code">{k.label}</code>{" "}
+                  <span className="ds-hint">
+                    {k.tier} ·{" "}
+                    {k.busTypes === null
+                      ? t("全部范围")
+                      : k.busTypes.map((x) => t(scopeShort(x))).join("、")}
+                  </span>{" "}
+                  <button
+                    className="ds-btn ds-btn--sm"
+                    onClick={() => void revoke(k.id)}
+                  >
+                    {t("吊销")}
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="ds-empty">{t("还没有 API key。")}</p>
+            )}
+
+            <div style={{ marginTop: "var(--s-3)" }}>
+              <input
+                className="ds-input"
+                placeholder={t("给这把 key 起个名字，如 my-bot")}
+                value={keyLabel}
+                onChange={(e) => setKeyLabel(e.target.value)}
+              />
+              <div style={{ margin: "var(--s-2) 0" }}>
+                {SELF_SCOPES.map((sc) => (
+                  <label
+                    key={sc.type}
+                    style={{
+                      marginRight: "var(--s-3)",
+                      display: "inline-block",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={keyScopes.includes(sc.type)}
+                      onChange={(e) =>
+                        setKeyScopes((prev) =>
+                          e.target.checked
+                            ? [...prev, sc.type]
+                            : prev.filter((x) => x !== sc.type),
+                        )
+                      }
+                    />{" "}
+                    {t(sc.label)}
+                  </label>
+                ))}
+              </div>
+              <p className="ds-hint">
+                {t(
+                  "不勾选 = 全部范围。市场深度卡需单独申请（它会消耗上游配额）。",
+                )}
+              </p>
+              <button
+                className="ds-btn ds-btn--sm"
+                disabled={!keyLabel.trim()}
+                onClick={() => void issueKey()}
+              >
+                {t("签发新 key")}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* ---- Webhook ----------------------------------------------------- */}
+      {activeTab === "webhooks" ? (
+        <>
           {newSecret ? (
             <div className="ds-callout ds-callout--warn">
               {t("签名密钥只显示这一次，请立即保存：")}
@@ -446,8 +477,7 @@ export default function MeView({
                 <div key={w.id} style={{ marginBottom: "var(--s-2)" }}>
                   <code className="doc-code">{w.url}</code>{" "}
                   <span className="ds-hint">
-                    {w.keyLabel} ·{" "}
-                    {w.active ? t("启用中") : t("已停用")}
+                    {w.keyLabel} · {w.active ? t("启用中") : t("已停用")}
                     {w.consecutiveFailures > 0
                       ? ` · ${t("连续失败 {n} 次", { n: w.consecutiveFailures })}`
                       : ""}
