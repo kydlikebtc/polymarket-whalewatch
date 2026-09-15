@@ -14,25 +14,24 @@ const PLAN_LABEL: Record<Plan, string> = {
   dev: "开发者",
 };
 
-/** 展示名镜像 lib/tgTargets.TG_KINDS,但**不含 ops** —— 它对任何 plan 都封禁。 */
-const KIND_LABEL: { kind: keyof TgKinds; label: string; hint: string }[] = [
-  { kind: "large", label: "🐳 大额成交", hint: "单笔达阈值的大单/巨鲸/聪明钱" },
-  { kind: "consensus", label: "🔥 聪明钱共识", hint: "多个白名单钱包同向买入" },
-  {
-    kind: "cohort",
-    label: "🐣 同批新钱包",
-    hint: "几乎同时出生的新钱包同向买入",
-  },
-  { kind: "strategy", label: "📡 策略信号", hint: "策略档位的进出场信号" },
-  { kind: "pulse", label: "📊 市场脉搏日榜", hint: "每日一条市场汇总" },
-  { kind: "scorecard", label: "📋 每日战报", hint: "昨日结算的告警,赢输都列" },
-  { kind: "weekly", label: "📊 周报成绩单", hint: "每周一条近 7 天纸面战绩" },
-];
+// 第一期私聊只推**策略信号**(2026-09-15 产品决定)。
+//
+// 其余六类(大额成交/聪明钱共识/同批新钱包/市场脉搏/每日战报/周报)在 /me
+// **完全隐藏** —— 它们仍照常进公开频道,那边扇出成本恒为 1;搬进私聊则是
+// 每人一条,量最大的「大额成交」会直接吃掉单 bot 的消息配额。
+//
+// ops 在任何 plan 下都不可选(运维通知含自检细节与熔断状态)。
+//
+// ⚠️ 这里只是不渲染。真闸在服务端:clampKindsForPlan 管 ops 与免费白名单,
+// clampStrategyKeys 管档位 —— 绕过前端提交别的 kind 仍会被裁掉。
 
 interface SubState {
   kinds: TgKinds;
   active: boolean;
   freeTierOpen: boolean;
+  availableStrategies: { key: string; name: string }[];
+  /** null = 全部已开放的档；[] = 一档都不收。两者不可混同。 */
+  strategyKeys: string[] | null;
 }
 
 interface KeyRow {
@@ -128,24 +127,44 @@ export default function MeView({
     }
   }
 
-  async function toggle(kind: keyof TgKinds) {
+  /** null 白名单 = 收全部已开放的档，所以未设置时每一档都是勾上的。 */
+  function tierChecked(key: string): boolean {
+    if (!sub) return false;
+    return sub.strategyKeys === null || sub.strategyKeys.includes(key);
+  }
+
+  async function toggleTier(key: string) {
     if (!sub) return;
-    const next = { ...sub.kinds, [kind]: !sub.kinds[kind] };
-    setSub({ ...sub, kinds: next });
+    // null（=全部）展开成具体清单再做增删 —— 否则「取消一档」无从表达。
+    const base =
+      sub.strategyKeys ?? sub.availableStrategies.map((x) => x.key);
+    const next = base.includes(key)
+      ? base.filter((x) => x !== key)
+      : [...base, key];
+
+    setSub({ ...sub, strategyKeys: next });
     setSaving(true);
     setMsg(null);
     try {
       const r = await fetch("/api/me/subscription", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kinds: next }),
+        // kinds 固定只开 strategy：第一期私聊不推其余类型。
+        body: JSON.stringify({
+          kinds: { strategy: next.length > 0 },
+          strategyKeys: next,
+        }),
       });
       const j = await r.json();
       if (!r.ok) {
         setMsg(j.error ?? t("保存失败"));
         await load(); // 回到服务端认定的状态,不让界面停在乐观更新上
       } else {
-        setSub((s) => (s ? { ...s, kinds: j.kinds, active: true } : s));
+        setSub((s) =>
+          s
+            ? { ...s, kinds: j.kinds, strategyKeys: j.strategyKeys, active: true }
+            : s,
+        );
       }
     } catch (e) {
       console.error("[me] save failed:", e);
@@ -276,23 +295,33 @@ export default function MeView({
 
       {canSubscribe ? (
         <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-          {KIND_LABEL.map((k) => (
-            <label
-              key={k.kind}
-              style={{ display: "block", marginBottom: "var(--s-2)" }}
-            >
-              <input
-                type="checkbox"
-                checked={sub?.kinds[k.kind] ?? false}
-                disabled={saving || !sub}
-                onChange={() => void toggle(k.kind)}
-              />{" "}
-              {t(k.label)}
-              <span className="ds-hint" style={{ marginLeft: "var(--s-2)" }}>
-                {t(k.hint)}
-              </span>
-            </label>
-          ))}
+          <p className="ds-hint" style={{ marginBottom: "var(--s-3)" }}>
+            {t("第一期私聊只推策略信号。大额成交、聪明钱共识等仍在公开频道照常发布。")}
+          </p>
+
+          {(sub?.availableStrategies ?? []).length === 0 ? (
+            <p className="ds-empty">
+              {t("当前没有对外开放的策略档。")}
+            </p>
+          ) : (
+            (sub?.availableStrategies ?? []).map((st) => (
+              <label
+                key={st.key}
+                style={{ display: "block", marginBottom: "var(--s-2)" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={tierChecked(st.key)}
+                  disabled={saving || !sub}
+                  onChange={() => void toggleTier(st.key)}
+                />{" "}
+                {st.name}
+                <span className="ds-hint" style={{ marginLeft: "var(--s-2)" }}>
+                  {st.key}
+                </span>
+              </label>
+            ))
+          )}
         </div>
       ) : (
         // 免费层白名单为空(默认态):不渲染一排点不动的勾选框,直接给频道入口。

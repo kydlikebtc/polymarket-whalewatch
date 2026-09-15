@@ -125,6 +125,12 @@ export interface ResolvedTarget {
   /** NULL = 广播频道(一对多,不属于任何人);非空 = 该用户的私聊。 */
   ownerUserId: number | null;
   /**
+   * 逐档订阅白名单,元素是 strategyKey()。
+   * **null = 全部已开启对外投递的档**(现网广播频道的值,行为与加列前一致);
+   * [] = 一档都不收。只影响 `strategy` 这一类,其余 kind 不受它约束。
+   */
+  strategyKeys: string[] | null;
+  /**
    * 投递台账(signal_deliveries)的 channel 键 —— **改动它等于重投**。
    *
    * 主键是 (signal_id, event, channel):换一个键,历史上已投过的信号会被
@@ -133,6 +139,24 @@ export interface ResolvedTarget {
    * tg:<id> 生成。
    */
   deliveryKey: string;
+}
+
+/**
+ * 逐档订阅白名单的解析。
+ *
+ * null / 坏 JSON / 非数组 一律读作 **null(= 全部)** —— 与 kinds 的处置相反
+ * (那边坏值回落到 DEFAULT_TG_KINDS)。理由:这一列是 2026-09-15 才加的,
+ * 所有既有行都是 NULL,把"读不懂"当成"全部"才能让加列这件事本身零行为变化。
+ */
+export function parseStrategyCodes(raw: string | null): string[] | null {
+  if (!raw) return null;
+  try {
+    const p: unknown = JSON.parse(raw);
+    if (!Array.isArray(p)) return null;
+    return p.filter((x): x is string => typeof x === "string");
+  } catch {
+    return null;
+  }
 }
 
 function parseKinds(raw: string | null): TgKinds {
@@ -172,11 +196,13 @@ interface Row {
   consecutive_failures: number;
   owner_user_id: number | null;
   delivery_key: string | null;
+  strategy_codes: string | null;
 }
 
 const SELECT = `SELECT id, label, bot_token, chat_id, kinds, delay_min, paused,
                        created_at, last_ok_at, last_error, last_error_at,
-                       consecutive_failures, owner_user_id, delivery_key
+                       consecutive_failures, owner_user_id, delivery_key,
+                       strategy_codes
                   FROM tg_targets ORDER BY id ASC`;
 
 export function listTargets(db: DB): TgTargetRow[] {
@@ -414,6 +440,7 @@ export function resolveTargets(
       kinds: parseKinds(r.kinds),
       delayMin: r.delay_min,
       ownerUserId: r.owner_user_id,
+      strategyKeys: parseStrategyCodes(r.strategy_codes),
       deliveryKey: r.delivery_key ?? `tg:${r.id}`,
     }));
 }

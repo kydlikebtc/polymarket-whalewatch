@@ -95,6 +95,21 @@ export function openDb(path = "data.sqlite") {
   } catch {
     // column already present
   }
+  // 逐档订阅(2026-09-15):JSON 数组,元素是 followDisplaySettings.strategyKey()
+  // (= 对外稳定档位码,手工档回退档名)。
+  //
+  //   NULL = 收**全部已开启对外投递的档**(push_enabled=1)。现网两条广播频道
+  //     保持这个值,行为与加列前逐字一致 —— 加一列不该改变任何既有投递。
+  //   []   = 一档都不收(合法状态:用户取消了所有勾选)。
+  //
+  // ⚠️ 存 code 不存 id:follow_strategies.id 是自增行号,同一档在新库是 7、
+  // 在从 v1 升上来的库里是 9(见 lib/strategyCodes.ts 头注)。存 id 会在换一台
+  // 部署时静默指向另一档 —— 那是「以为订了 A,其实收到 B」。
+  try {
+    db.prepare("ALTER TABLE tg_targets ADD COLUMN strategy_codes TEXT").run();
+  } catch {
+    // column already present
+  }
   // api_keys 认主(2026-09-15 批次 3 迁移后恒非空)。存量 key 迁到 dev 用户名下,
   // 消除「NULL = 运营者手工发的」这一隐式语义 —— 留着它,每处查询都得写
   // `IS NULL OR = ?`,漏一处就是越权或漏查。

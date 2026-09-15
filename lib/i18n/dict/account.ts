@@ -73,6 +73,11 @@ export const DICT_ACCOUNT: Record<string, string> = {
   保存失败: "Save failed",
   签发失败: "Failed to issue key",
 
+  // -------- /me 逐档订阅
+  "第一期私聊只推策略信号。大额成交、聪明钱共识等仍在公开频道照常发布。":
+    "Phase one delivers strategy signals only by direct message. Whale trades, smart-money consensus and the rest continue to publish in the public channel.",
+  "当前没有对外开放的策略档。": "No strategy tiers are open for delivery yet.",
+
   // -------- /me API key 表单与范围
   "给这把 key 起个名字，如 my-bot": "Name this key, e.g. my-bot",
   全部范围: "all scopes",

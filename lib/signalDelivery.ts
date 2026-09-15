@@ -7,6 +7,7 @@ import {
 import type { SignalRecord } from "./signalRecord";
 import { sourceOf } from "./strategyFeed";
 import { strategyRecord30d } from "./strategySignals";
+import { strategyKey } from "./followDisplaySettings";
 import { isPermanentSendError } from "./telegram";
 
 // 对外信号批次 1:投递总线(第七个 worker 循环的循环体)。
@@ -28,6 +29,20 @@ import { isPermanentSendError } from "./telegram";
 //   - 健康冻结:引擎有循环停跳时本轮零动作 —— docs/signals-api.md「安静和
 //     死了不长得一样」铁律在推送侧的对应物。
 
+/**
+ * 这条信号属不属于该通道订阅的档。
+ *
+ * 白名单为 null → 放行(不过滤)。空数组 → 一条都不放 —— 「用户取消了所有
+ * 勾选」与「没设置过」必须是两件事,把空数组当成 null 会让退订静默失效。
+ */
+export function channelWantsStrategy(
+  strategyKeys: string[] | null | undefined,
+  signalKey: string,
+): boolean {
+  if (strategyKeys == null) return true;
+  return strategyKeys.includes(signalKey);
+}
+
 /** entry 到点后仍未投出的最大补发窗口;更旧 = skipped_stale。 */
 export const ENTRY_MAX_AGE_SEC = 6 * 3600;
 /** settle(认账)的最大补发窗口 —— 认账晚点无妨,7 天后的旧账是噪音。 */
@@ -42,6 +57,15 @@ export interface DeliveryChannel {
   key: string;
   /** entry 必须至少这么旧才可从本通道发出(延迟分层)。 */
   minEmitAgeSec: number;
+  /**
+   * 逐档订阅白名单(2026-09-15),元素是 followDisplaySettings.strategyKey()。
+   * **null = 不过滤**,收全部 push_enabled 的档 —— 这是既有通道(两条广播频道、
+   * 所有 webhook)的值,加这个字段不改变它们的任何行为。
+   *
+   * 它是 push_enabled 的**子集过滤器**,不是旁路:运营者关掉的档,用户勾了也
+   * 收不到。两道闸的顺序是「运营先决定哪些档对外,用户再在其中挑」。
+   */
+  strategyKeys?: string[] | null;
   /** 文本通道(TG):收合并后的 HTML 消息。 */
   send?: (html: string) => Promise<void>;
   /**
@@ -197,16 +221,26 @@ export async function runDeliveryCycle(
     let budget = maxSendsPerCycle;
 
     // ---- entry ---------------------------------------------------------
-    const entryRows = db
-      .prepare(
-        `SELECT s.* FROM strategy_signals s
+    //
+    // 逐档订阅只在**这里**过滤,settle 段刻意不过滤 —— 那边 JOIN 了「本通道
+    // 发过 entry 且 sent」,所以被这里挡掉的信号自然不会有认账消息;而已经
+    // 发布过开仓的信号,即便用户事后退订了该档也**必须**认账,否则他手上会
+    // 留一条永远没有结果的信号。这是「没发布过开仓就没有认账义务」的对偶:
+    // 发布过就有义务。
+    const entryRows = (
+      db
+        .prepare(
+          `SELECT s.*, st.name AS strategy_name FROM strategy_signals s
          JOIN follow_strategies st ON st.id = s.strategy_id
          WHERE st.push_enabled = 1
            AND NOT EXISTS (SELECT 1 FROM signal_deliveries d
                            WHERE d.signal_id = s.id AND d.event = 'entry' AND d.channel = ?)
          ORDER BY s.emitted_at ASC`,
-      )
-      .all(ch.key) as PushSignalRow[];
+        )
+        .all(ch.key) as (PushSignalRow & { strategy_name: string })[]
+    ).filter((r) =>
+      channelWantsStrategy(ch.strategyKeys, strategyKey(r.strategy_name)),
+    );
     const dueBefore = nowSec - ch.minEmitAgeSec;
     const staleBefore = dueBefore - ENTRY_MAX_AGE_SEC;
     const due: PushSignalRow[] = [];

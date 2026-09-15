@@ -14,6 +14,20 @@ import { DEFAULT_TG_KINDS, type TgKind, type TgKinds } from "./tgTargets";
 
 const CONFIG_KEY = "free_plan_kinds";
 
+/**
+ * 第一期**私聊**只推策略信号(2026-09-15 产品决定)。
+ *
+ * 其余六类(大额成交/聪明钱共识/同批新钱包/市场脉搏/每日战报/周报)仍照常进
+ * 公开频道 —— 那边一条消息覆盖所有人,扇出成本恒为 1;搬进私聊则是每人一条,
+ * 量最大的「大额成交」会直接吃掉单 bot 的消息配额(Telegram 约 30 条/秒)。
+ *
+ * ⚠️ 只约束**用户自助订阅**(clampKindsForPlan 只被 lib/meSubscription 调用)。
+ * 运营者在 /manage 给广播频道配 kinds 走的是另一条路径,不受此限。
+ *
+ * 放开某一类时改这里即可 —— 前端 /me 的渲染读的是同一份判断。
+ */
+export const DM_ENABLED_KINDS: readonly TgKind[] = ["strategy"];
+
 /** 全 false 的一份 —— 免费层的出厂状态。 */
 function allOff(): TgKinds {
   const out = {} as TgKinds;
@@ -77,6 +91,13 @@ export function clampKindsForPlan(
   requested: TgKinds,
 ): TgKinds {
   const out = { ...requested, ops: false };
+
+  // 第一期私聊只推策略信号。页面已经不渲染其余选项，但请求体可以伪造 ——
+  // 真闸必须在这里，否则一个 curl 就能让自己进入大额成交的私聊扇出。
+  for (const k of Object.keys(out) as TgKind[]) {
+    if (!DM_ENABLED_KINDS.includes(k)) out[k] = false;
+  }
+
   if (plan !== "free") return out;
 
   const allowed = getFreePlanKinds(db);

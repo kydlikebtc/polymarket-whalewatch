@@ -899,6 +899,9 @@ export function startAlertEngine(): void {
         .map((t) => ({
           key: t.deliveryKey,
           minEmitAgeSec: t.delayMin * 60,
+          // 逐档订阅(2026-09-15):null = 收全部已开启对外投递的档,
+          // 现网两条广播频道就是这个值。
+          strategyKeys: t.strategyKeys,
           send: async (html: string) => {
             try {
               await sendMessage(t.creds, html);

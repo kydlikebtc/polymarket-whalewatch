@@ -1,7 +1,13 @@
 import type { DB } from "./db";
 import { clampKindsForPlan, freePlanHasAnyKind } from "./freePlanKinds";
 import { getUser } from "./users";
-import { DEFAULT_TG_KINDS, type TgKind, type TgKinds } from "./tgTargets";
+import {
+  DEFAULT_TG_KINDS,
+  parseStrategyCodes,
+  type TgKind,
+  type TgKinds,
+} from "./tgTargets";
+import { strategyKey } from "./followDisplaySettings";
 
 // 「我的订阅」的纯逻辑层(2026-09-15 批次 3)。路由只做 HTTP 的事,判断全在这里
 // —— 于是越权与白名单这两条红线可以被单测直接钉住,不必起服务器。
@@ -10,6 +16,12 @@ import { DEFAULT_TG_KINDS, type TgKind, type TgKinds } from "./tgTargets";
 // 本模块的函数签名都把 userId 放在第二位且必填,调用方无从省略;路由层
 // 永不接受请求体里传来的 id。
 
+export interface StrategyOption {
+  /** 对外稳定档位码(手工档回退档名) —— 认档用它,不用自增 id。 */
+  key: string;
+  name: string;
+}
+
 export interface MySubscription {
   /** 当前已订阅的类型;没有私聊行时是全 false。 */
   kinds: TgKinds;
@@ -17,6 +29,44 @@ export interface MySubscription {
   active: boolean;
   /** 免费层当前是否开放了自助订阅 —— 页面据此决定渲染勾选框还是频道提示。 */
   freeTierOpen: boolean;
+  /**
+   * 当前可订阅的策略档 = `push_enabled = 1` 的那些。
+   *
+   * 这是运营者的闸(在 /manage 的策略中心开关),用户只能在其中挑 ——
+   * 关掉的档勾了也收不到(投递侧 `WHERE st.push_enabled = 1` 先过一道)。
+   */
+  availableStrategies: StrategyOption[];
+  /**
+   * 已勾选的档位码。**null = 全部**(未设置过,等同收所有已开启的档);
+   * [] = 一档都不收。两者不可混同 —— 见 signalDelivery.channelWantsStrategy。
+   */
+  strategyKeys: string[] | null;
+}
+
+/**
+ * 把请求的档位白名单裁剪到**当前对外开放**的档。
+ *
+ * null（= 全部）原样透传。其余情况取交集：运营者关掉某档后，用户存量订阅里
+ * 那个 code 会被自动清掉 —— 留着它会让用户以为还订着一个早已停发的档。
+ */
+export function clampStrategyKeys(
+  db: DB,
+  requested: string[] | null,
+): string[] | null {
+  if (requested === null) return null;
+  const open = new Set(listAvailableStrategies(db).map((s) => s.key));
+  return requested.filter((k) => open.has(k));
+}
+
+/** 当前对外开放的策略档。顺序即 UI 展示顺序（按 id，与 /manage 一致）。 */
+export function listAvailableStrategies(db: DB): StrategyOption[] {
+  return (
+    db
+      .prepare(
+        "SELECT name FROM follow_strategies WHERE push_enabled = 1 ORDER BY id",
+      )
+      .all() as { name: string }[]
+  ).map((r) => ({ key: strategyKey(r.name), name: r.name }));
 }
 
 const allOff = (): TgKinds => {
@@ -42,17 +92,23 @@ function parseKinds(raw: string | null): TgKinds {
 
 export function getMySubscription(db: DB, userId: number): MySubscription {
   const row = db
-    .prepare("SELECT kinds FROM tg_targets WHERE owner_user_id = ?")
-    .get(userId) as { kinds: string | null } | undefined;
+    .prepare(
+      "SELECT kinds, strategy_codes FROM tg_targets WHERE owner_user_id = ?",
+    )
+    .get(userId) as
+    | { kinds: string | null; strategy_codes: string | null }
+    | undefined;
   return {
     kinds: row ? parseKinds(row.kinds) : allOff(),
     active: !!row,
     freeTierOpen: freePlanHasAnyKind(db),
+    availableStrategies: listAvailableStrategies(db),
+    strategyKeys: row ? parseStrategyCodes(row.strategy_codes) : null,
   };
 }
 
 export type SaveResult =
-  | { ok: true; kinds: TgKinds }
+  | { ok: true; kinds: TgKinds; strategyKeys: string[] | null }
   | { ok: false; status: 402 | 404; error: string };
 
 /**
@@ -70,6 +126,7 @@ export function saveMySubscription(
   userId: number,
   requested: TgKinds,
   nowSec: number = Math.floor(Date.now() / 1000),
+  requestedStrategyKeys?: string[] | null,
 ): SaveResult {
   const user = getUser(db, userId);
   if (!user) return { ok: false, status: 404, error: "用户不存在" };
@@ -93,10 +150,32 @@ export function saveMySubscription(
     };
   }
 
+  // 逐档白名单同样要在服务端裁剪到「当前对外开放的档」—— 前端只渲染这些,
+  // 但请求体可以伪造;而且运营者随时可能关掉某档,存着一个已关闭的 code
+  // 会让用户以为还订着。undefined = 本次不改动该列。
+  const strategyCodes =
+    requestedStrategyKeys === undefined
+      ? undefined
+      : clampStrategyKeys(db, requestedStrategyKeys);
+
   const json = JSON.stringify(kinds);
-  const upd = db
-    .prepare("UPDATE tg_targets SET kinds = ? WHERE owner_user_id = ?")
-    .run(json, userId);
+  const codesJson =
+    strategyCodes === undefined
+      ? undefined
+      : strategyCodes === null
+        ? null
+        : JSON.stringify(strategyCodes);
+
+  const upd =
+    codesJson === undefined
+      ? db
+          .prepare("UPDATE tg_targets SET kinds = ? WHERE owner_user_id = ?")
+          .run(json, userId)
+      : db
+          .prepare(
+            "UPDATE tg_targets SET kinds = ?, strategy_codes = ? WHERE owner_user_id = ?",
+          )
+          .run(json, codesJson, userId);
   if (upd.changes === 0) {
     // bot_token 存空串 → resolveTargets 解析时回退官方 token(用户不可能自建 bot)。
     db.prepare(
@@ -111,8 +190,13 @@ export function saveMySubscription(
       nowSec,
       userId,
     );
+    if (codesJson !== undefined) {
+      db.prepare(
+        "UPDATE tg_targets SET strategy_codes = ? WHERE owner_user_id = ?",
+      ).run(codesJson, userId);
+    }
   }
-  return { ok: true, kinds };
+  return { ok: true, kinds, strategyKeys: strategyCodes ?? null };
 }
 
 /** 退订:删掉私聊行。幂等 —— 没有行也返回成功。 */

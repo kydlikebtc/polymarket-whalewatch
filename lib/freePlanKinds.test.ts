@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "./db";
 import {
+  DM_ENABLED_KINDS,
   clampKindsForPlan,
   freePlanHasAnyKind,
   getFreePlanKinds,
@@ -63,12 +64,13 @@ describe("免费层白名单", () => {
 
 describe("clampKindsForPlan —— 唯一裁剪入口", () => {
   it("免费用户提交白名单外的项被静默丢弃", () => {
+    // 用 strategy 做样本：第一期私聊闸只放行它，白名单是它之后的第二道。
     const db = openDb(":memory:");
-    setFreePlanKinds(db, { large: true }, NOW);
+    setFreePlanKinds(db, { strategy: true }, NOW);
     const got = clampKindsForPlan(db, "free", all(true));
-    expect(got.large).toBe(true);
+    expect(got.strategy).toBe(true);
     expect(got.consensus).toBe(false);
-    expect(got.strategy).toBe(false);
+    expect(got.large).toBe(false);
   });
 
   it("白名单为空时免费用户什么都订不到", () => {
@@ -78,13 +80,14 @@ describe("clampKindsForPlan —— 唯一裁剪入口", () => {
     ).toBe(false);
   });
 
-  it("付费与 dev 不受白名单约束", () => {
+  it("付费与 dev 不受白名单约束（但仍受第一期私聊闸约束）", () => {
     const db = openDb(":memory:");
     for (const plan of ["paid", "dev"] as const) {
       const got = clampKindsForPlan(db, plan, all(true));
-      expect(got.large).toBe(true);
-      expect(got.consensus).toBe(true);
+      // 白名单为空也放行 strategy —— 证明白名单没在管付费/dev。
       expect(got.strategy).toBe(true);
+      // 其余被第一期闸剥掉，与白名单无关。
+      expect(got.large).toBe(false);
     }
   });
 
@@ -102,5 +105,40 @@ describe("clampKindsForPlan —— 唯一裁剪入口", () => {
     const req = all(true);
     clampKindsForPlan(db, "free", req);
     expect(req.large).toBe(true);
+  });
+});
+
+// --- 第一期私聊只推策略信号(2026-09-15)-----------------------------------
+describe("私聊类型闸", () => {
+  it("DM_ENABLED_KINDS 第一期只含 strategy", () => {
+    expect([...DM_ENABLED_KINDS]).toEqual(["strategy"]);
+  });
+
+  // 页面已经不渲染其余选项，但请求体可以伪造 —— 一个 curl 就能让自己进入
+  // 大额成交的私聊扇出，而那正是第一期要避开的量。
+  it("⚠️ 伪造请求带上其余类型，一律被剥掉", () => {
+    const db = openDb(":memory:");
+    const got = clampKindsForPlan(db, "paid", all(true));
+    expect(got.strategy).toBe(true);
+    expect(got.large).toBe(false);
+    expect(got.consensus).toBe(false);
+    expect(got.cohort).toBe(false);
+    expect(got.pulse).toBe(false);
+    expect(got.scorecard).toBe(false);
+    expect(got.weekly).toBe(false);
+    expect(got.ops).toBe(false);
+  });
+
+  it("dev 也不例外", () => {
+    const db = openDb(":memory:");
+    expect(clampKindsForPlan(db, "dev", all(true)).large).toBe(false);
+  });
+
+  // 免费白名单是「第一期闸」之后的第二道：即便运营者把 large 放进免费白名单，
+  // 第一期闸也会先把它剥掉。两道闸串联，顺序不可颠倒。
+  it("免费白名单开了 large，仍被私聊闸挡住", () => {
+    const db = openDb(":memory:");
+    setFreePlanKinds(db, { large: true }, NOW);
+    expect(clampKindsForPlan(db, "free", all(true)).large).toBe(false);
   });
 });

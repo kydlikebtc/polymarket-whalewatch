@@ -10,6 +10,7 @@ import {
   ENTRY_MAX_AGE_SEC,
   runDeliveryCycle,
   type DeliveryChannel,
+  channelWantsStrategy,
 } from "./signalDelivery";
 import { recordStrategySignal } from "./strategySignals";
 import { TelegramPermanentError } from "./telegram";
@@ -434,5 +435,31 @@ describe("health — delivery 条件循环", () => {
       0,
     );
     expect(report.staleLoops).toContain("delivery");
+  });
+});
+
+// --- 逐档订阅(2026-09-15)-------------------------------------------------
+describe("channelWantsStrategy · 逐档订阅闸", () => {
+  it("白名单为 null → 放行（既有通道的值，加这个字段不改变它们的行为）", () => {
+    expect(channelWantsStrategy(null, "conservative_consensus")).toBe(true);
+    expect(channelWantsStrategy(undefined, "任何档")).toBe(true);
+  });
+
+  it("在白名单内 → 放行", () => {
+    expect(
+      channelWantsStrategy(["conservative_consensus", "heavy"], "heavy"),
+    ).toBe(true);
+  });
+
+  it("不在白名单内 → 拦下", () => {
+    expect(channelWantsStrategy(["heavy"], "conservative_consensus")).toBe(
+      false,
+    );
+  });
+
+  // 「用户取消了所有勾选」与「没设置过」必须是两件事 —— 把空数组当成 null
+  // 会让退订静默失效：用户以为退订了，信号照发。
+  it("⚠️ 空数组 ≠ null：一条都不放", () => {
+    expect(channelWantsStrategy([], "conservative_consensus")).toBe(false);
   });
 });

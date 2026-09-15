@@ -67,7 +67,13 @@ describe("我的 webhook · 列表与归属", () => {
       NOW,
     );
 
-    const row = listMyWebhooks(db, u.id)[0] as Record<string, unknown>;
+    // 经 unknown 中转:MyWebhookRow 本来就没有 secret 字段,直接断言
+    // row.secret 会被类型系统判成不可能 —— 而这里要验的正是**运行时**
+    // 确实没有它(SELECT 漏写一列就会把它带出来)。
+    const row = listMyWebhooks(db, u.id)[0] as unknown as Record<
+      string,
+      unknown
+    >;
     expect(JSON.stringify(row)).not.toContain("超级机密");
     expect(row.secret).toBeUndefined();
   });

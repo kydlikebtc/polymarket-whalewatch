@@ -21,6 +21,11 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 
 const KindsBody = z.object({
   kinds: z.record(z.string(), z.boolean()),
+  /**
+   * 逐档订阅白名单。省略 = 不改动该列；null = 全部已开放的档；
+   * [] = 一档都不收（三态各不相同，见 lib/meSubscription）。
+   */
+  strategyKeys: z.array(z.string()).nullable().optional(),
 });
 
 function normalizeKinds(raw: Record<string, boolean>): TgKinds {
@@ -60,9 +65,19 @@ export async function PUT(req: Request) {
       );
     }
 
-    const r = saveMySubscription(db, userId, normalizeKinds(body.kinds));
+    const r = saveMySubscription(
+      db,
+      userId,
+      normalizeKinds(body.kinds),
+      undefined,
+      body.strategyKeys,
+    );
     if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
-    return Response.json({ ok: true, kinds: r.kinds });
+    return Response.json({
+      ok: true,
+      kinds: r.kinds,
+      strategyKeys: r.strategyKeys,
+    });
   } finally {
     db.close();
   }
