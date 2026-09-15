@@ -99,27 +99,37 @@ code **明文存库** —— 与 `api_keys` 的 sha256 纪律不同，理由：�
 - Test: `lib/users.test.ts`（承 Task 1.1）
 
 ```ts
-export type Plan = "free" | "paid";
+export type Plan = "free" | "paid" | "dev";
 export type UserStatus = "active" | "suspended";
 export interface UserRow {
   id: number;
-  tgChatId: string;
+  tgChatId: string | null; // dev 用户无 Telegram
   tgUsername: string | null;
+  label: string | null; // dev 用户的可读名
   plan: Plan;
   status: UserStatus;
   createdAt: number;
   lastLoginAt: number | null;
 }
-export function upsertUserByTgChat(db, tg, nowSec): UserRow; // 登录即注册
+
+/** 登录即注册。⚠️ 永远只产出 plan='free'，且二次登录不得改动既有 plan/status。 */
+export function upsertUserByTgChat(db, tg, nowSec): UserRow;
+
+/** 仅 admin 可调（调用方须已校验 Actor.kind === 'admin'）。 */
+export function createDevUser(db, label: string, nowSec): UserRow;
+
 export function getUser(db, id): UserRow | null;
 export function listUsers(db): UserRow[]; // /manage 用
-export function setPlan(db, id, plan): boolean;
-export function setStatus(db, id, status): boolean;
-export function isDeliverable(db, id): boolean; // status=active && plan=paid
+export function setPlan(db, id, plan): boolean; // 仅 admin
+export function setStatus(db, id, status): boolean; // 仅 admin
+export function isDeliverable(db, id): boolean; // status=active && plan !== 'free'
 ```
 
-测试：首次 upsert 建行且 `plan='free'`；二次 upsert 更新 `last_login_at` 与
-`tg_username` 但**不重置** plan/status；`isDeliverable` 的四种组合。
+测试（含 T9）：首次 upsert 建行且 `plan='free'`；二次 upsert 更新 `last_login_at`
+与 `tg_username` 但**不重置** plan/status；**已是 `paid` 的用户再次 TG 登录不被降级，
+已是 `free` 的用户再次登录也不被提升**；`createDevUser` 产出 `plan='dev'`、
+`tg_chat_id IS NULL`、`label` 已设；多个 dev 用户共存（验证 `UNIQUE` 不约束 NULL）；
+`isDeliverable` 对 free/paid/dev × active/suspended 六种组合的真值表。
 
 ### Task 1.4 `lib/sessions.ts` —— 会话
 
@@ -318,38 +328,83 @@ T7 断言：既有 39 个调用点的 `if (!access.ok)` 行为逐一不变；
 
 ### Task 3.2 `api_keys` 加 owner
 
-- Modify: `lib/apiKeys.ts`（`issueApiKey` 增 `ownerUserId?`，`listApiKeys` 增筛选）
+- Modify: `lib/apiKeys.ts`（`issueApiKey` 增 `ownerUserId`（**必填**），`listApiKeys` 增按 owner 筛选）
 - Test: `lib/apiKeys.test.ts`
 
-存量行保持 `owner_user_id IS NULL`（= 运营者手工发的 key），不迁移。
+`ownerUserId` 设为必填而非可选：迁移后**每个 key 必有主**，可选参数会留下
+重新引入 NULL 的口子。
+
 `webhook_endpoints` 侧**零改动** —— 它已 JOIN `api_keys`。
 
-### Task 3.3 self 路由
+### Task 3.3 存量 key → dev 用户迁移
+
+- Create: `scripts/migrate-keys-to-dev-users.mjs`
+- Test: `lib/apiKeys.test.ts` 内以纯函数形式测迁移逻辑（T11）
+
+对每个 `owner_user_id IS NULL` 的存量 key：`createDevUser(db, key.label)` →
+回写 `api_keys.owner_user_id`。**一个 key 一个 dev 用户**（设计 §3.2：
+保留按消费者粒度封禁的能力）。
+
+**幂等**：只处理 `owner_user_id IS NULL` 的行；重复执行时该集合为空，无副作用。
+若同 label 的 dev 用户已存在（上一次跑到一半中断），复用它而非新建。
+
+迁移后断言：`SELECT COUNT(*) FROM api_keys WHERE owner_user_id IS NULL` = 0。
+**这条断言要进脚本本身**，不只在测试里 —— 迁移没跑干净必须当场可见。
+
+### Task 3.4 免费层白名单
+
+- Create: `lib/freePlanKinds.ts`（读写 `config.free_plan_kinds`）
+- Test: `lib/freePlanKinds.test.ts`（T10）
+
+```ts
+export function getFreePlanKinds(db: DB): TgKinds; // 默认全 false
+export function setFreePlanKinds(db: DB, kinds: Partial<TgKinds>): void;
+/** 免费用户提交的 kinds ∩ 白名单；paid/dev 原样返回。ops 在任何 plan 下都被剔除。 */
+export function clampKindsForPlan(
+  db: DB,
+  plan: Plan,
+  requested: TgKinds,
+): TgKinds;
+```
+
+`clampKindsForPlan` 是**唯一**的裁剪入口 —— 所有写订阅的路径都必须过它，
+避免「某条路径忘了校验」（这正是 `config` 表 69 处裸 SQL 的教训）。
+读写 `config` 沿用既有裸 SQL 形状，**并写 `config_history`**（与
+`lib/alertConditions.ts:77` 的审计纪律一致）。
+
+### Task 3.5 self 路由
 
 - Create: `app/api/me/subscription/route.ts`（GET/PUT 订阅 kinds）
   `app/api/me/keys/route.ts`（GET/POST/DELETE）
 - Test: `lib/meRoutes.test.ts`（新，纯逻辑层）
 
-**越权红线（T4/T5）**：所有查询强制 `WHERE owner_user_id = ?`，
+**越权红线（T4/T5/T10）**：所有查询强制 `WHERE owner_user_id = ?`，
 其中 `?` 只来自 session，**永不接受请求体传入的 id**；
-写入端对 `ops` 再校验一次并强制置 false（不信任前端）。
+写入端一律经 `clampKindsForPlan`（同时兜住 `ops` 与免费白名单）。
 
-免费用户 PUT 订阅 → 返回 402 + 公开频道链接，不写 `tg_targets`。
+免费用户 PUT 订阅：白名单为空时返回 402 + 公开频道链接，不写 `tg_targets`；
+白名单非空时按交集写入。
 
 **同步 `docs/api-access.md` 三处**。
 
-### Task 3.4 订阅页
+### Task 3.6 订阅页
 
 - Modify: `app/me/page.tsx`（批次 1 Task 1.8 已建骨架，此处填充功能）
 - Test: 由 build 兜底
 
-在骨架的身份展示之下，增加：`TG_KINDS` 复选框（**过滤掉 `ops`**）、当前 plan、
-公开频道链接（免费）或私聊状态（付费）、API key 列表与领取/吊销。文案全过 `t()`。
+在骨架的身份展示之下，增加：当前 plan、`TG_KINDS` 复选框、公开频道链接（免费）
+或私聊状态（付费/dev）、API key 列表与领取/吊销。文案全过 `t()`。
 
-### Task 3.5 批次收尾
+复选框的可选集由 `clampKindsForPlan` 的同源规则决定（`ops` 恒不显示；
+免费用户只显示白名单内的）。**白名单为空时**（默认态）不渲染空列表，
+改为展示「当前免费层未开放自助订阅，可加入公开频道」+ 频道链接。
+
+### Task 3.7 批次收尾
 
 `npm run test` + `npm run build:webpack` →
-commit `feat: 用户体系批次3 —— 自助订阅页与 API key 领取`。
+跑 `scripts/migrate-keys-to-dev-users.mjs` 的演练（对 `data.sqlite` 副本执行两遍，
+断言幂等且无 NULL 残留）→
+commit `feat: 用户体系批次3 —— 自助订阅页、API key 领取与存量 key 迁移`。
 
 ---
 
@@ -359,21 +414,44 @@ commit `feat: 用户体系批次3 —— 自助订阅页与 API key 领取`。
 
 - Create: `app/manage/UsersSection.tsx`
 - Modify: `app/manage/page.tsx`、`lib/adminOverview.ts`
+- Create: `app/api/admin/users/route.ts`
 - Test: `lib/adminOverview.test.ts`
 
-列表（注册时间、plan、status、私聊是否活跃、最近登录）+ 改 plan + 封禁/解封。
-**这一步是「完成」的定义的一部分**：没有它，`setPlan`/`setStatus` 不可达。
+四项能力，缺一则对应的 lib 函数不可达：
 
-### Task 4.2 健康与文档
+| 能力              | 对应函数                        |
+| ----------------- | ------------------------------- |
+| 用户列表          | `listUsers`                     |
+| 改 plan（三档）   | `setPlan`                       |
+| 封禁 / 解封       | `setStatus`                     |
+| **创建 dev 用户** | `createDevUser`（本期唯一入口） |
 
-- Modify: `app/api/health/route.ts`（`TELEGRAM_BOT_USERNAME` 未配置时标注登录不可用）
+列表列：注册时间、`plan`、`status`、`label`（dev）或 `@username`（TG 用户）、
+私聊是否活跃、最近登录、名下 key 数。
+
+路由须校验 `Actor.kind === 'admin'`（T9 提权红线）。
+
+### Task 4.2 `/manage` 免费层白名单区
+
+- Modify: `app/manage/` 的相应 Section（与 Task 4.1 同页或相邻）
+- Test: `lib/freePlanKinds.test.ts` 已覆盖逻辑
+
+渲染 `TG_KINDS` 复选框写 `free_plan_kinds`，**`ops` 不出现在此处**。
+旁注说明「默认全关；打开某类即允许免费用户在 /me 自助订阅它」。
+
+**没有这个区块，Task 3.4 的配置项永远只能是默认值** —— 属于
+「改动必须同步 /manage」纪律的直接适用场景。
+
+### Task 4.3 健康与文档
+
+- Modify: `app/api/health/route.ts`（`TELEGRAM_BOT_USERNAME` 未配置时标注深链不可用）
 - Modify: `docs/api-access.md`（三处）、`README.md` / `README.zh-CN.md` 功能矩阵
 - Test: `lib/apiDocsContract.test.ts` 若有端点契约断言需同步
 
-### Task 4.3 批次收尾
+### Task 4.4 批次收尾
 
 `npm run test` + `npm run build:webpack` →
-commit `feat: 用户体系批次4 —— 运营视图与文档同步`。
+commit `feat: 用户体系批次4 —— 运营视图、免费层白名单与文档同步`。
 
 ---
 
@@ -394,11 +472,14 @@ commit `feat: 用户体系批次4 —— 运营视图与文档同步`。
 - [ ] 陌生人能完成注册登录：`/login` 点深链（或在 TG 直接发 `/login`）→ 点 bot 回复的链接 → 落到 `/me`
 - [ ] `/me` 显著展示当前登录的 `@username`（钓鱼自查面）
 - [ ] 现网 `tg_public` / `tg_paid` 两条频道在迁移前后推送未中断，`deliveryKey` 未变
-- [ ] 付费用户勾选 kinds 后能在私聊收到，免费用户不能
+- [ ] 付费 / dev 用户勾选 kinds 后能在私聊收到，免费用户不能
+- [ ] 免费层白名单默认为空 → `/me` 展示频道链接而非空复选框；`/manage` 打开某类后免费用户即可勾选它
 - [ ] 用户 A 无法读写用户 B 的任何数据（T4 全绿）
-- [ ] `ops` 类在用户侧完全不可达（T5 全绿）
+- [ ] `ops` 类在**所有** plan（含 dev）的用户侧完全不可达（T5 全绿）
 - [ ] session 校验不产生写事务（T6 全绿）
-- [ ] `/manage` 能看到用户列表并改 plan / 封禁
+- [ ] TG 登录路径无论如何都只产出 `plan='free'`（T9 全绿）
+- [ ] 存量 key 已全部迁到 dev 用户，`api_keys.owner_user_id` **无 NULL 残留**（T11 全绿）
+- [ ] `/manage` 能看到用户列表、改 plan（三档）、封禁、**创建 dev 用户**、配免费层白名单
 - [ ] `docs/api-access.md` 三处均已同步
 - [ ] 中英两种语言下无裸露的未翻译文案
 - [ ] `npm run test` 全绿、`npm run build:webpack` 通过
