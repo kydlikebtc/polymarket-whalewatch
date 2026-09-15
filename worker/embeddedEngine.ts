@@ -2,6 +2,8 @@ import { parseConfig } from "../lib/config";
 import { openDb, type DB } from "../lib/db";
 import { getLargeTrades, getTradesWindowDeep } from "../lib/polymarket";
 import { maybePruneSeen, seenKeySet } from "../lib/seen";
+import { pruneLoginCodes } from "../lib/linkCodes";
+import { pruneSessions } from "../lib/sessions";
 import { prunePersistedWindows } from "../lib/marketWindowStore";
 import { runCohortCycle } from "../lib/cohortBirth";
 import { dedupKey } from "../lib/trades";
@@ -317,6 +319,18 @@ export function startAlertEngine(): void {
       // pays for it. 7d retention dwarfs every fetch window (see
       // maybePruneSeen), so this can never resurrect a duplicate alert.
       maybePruneSeen(db);
+
+      // 用户体系的两张短命表(2026-09-15)。挂在这里而不是新起一个循环:
+      // 单容器单进程是部署硬约束,新增常驻逻辑一律做成既有循环的一部分。
+      // 两者都只删「已经没用的行」(过期会话 / 过期或已消费的登录码),
+      // 与上面的 seen 保留期同属一类清理;失败不该影响告警主链路,故吞掉。
+      try {
+        const nowSec = Math.floor(Date.now() / 1000);
+        pruneSessions(db, nowSec);
+        pruneLoginCodes(db, nowSec);
+      } catch (e) {
+        console.error("[engine] user-system prune failed:", e);
+      }
 
       const conditions = getAlertConditions(db);
       const fired = await runAlertCycle({

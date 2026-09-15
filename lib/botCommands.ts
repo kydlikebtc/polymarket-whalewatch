@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { issueLoginCode } from "./linkCodes";
 import { foldAlertEscalations } from "./outcomeStats";
 import { cents, esc, usd, urlSeg } from "./tgFormat";
 import type { MarketCard } from "./marketCard";
@@ -18,6 +19,9 @@ export interface BotUpdate {
   update_id: number;
   message?: {
     chat?: { id: number; type?: string };
+    // Telegram puts the sender's @username here, NOT on `chat` — needed so a
+    // logged-in user can eyeball which account they landed in (design §4.1).
+    from?: { username?: string };
     text?: string;
   };
 }
@@ -28,12 +32,68 @@ export const BOT_HELP_HTML =
   "· Polymarket 市场链接（https://polymarket.com/event/…）\n" +
   "· market slug（如 fed-september-2026）\n" +
   "· conditionId（0x…64 位）\n" +
-  "返回该市场的共识/分歧状态、聪明钱留存敞口、拆单累计、新钱包异常流与本工具告警战绩。";
+  "返回该市场的共识/分歧状态、聪明钱留存敞口、拆单累计、新钱包异常流与本工具告警战绩。\n\n" +
+  "🔑 发送 /login 获取网页登录链接。";
 
 // The 🎯 menu command's reply: a prompt, not a state machine — ANY next text
 // message is already treated as a query, so the prompt is the whole flow.
 export const BOT_CARD_PROMPT_HTML =
   "🎯 把 Polymarket <b>市场链接</b> / <b>market slug</b> / <b>conditionId</b> 发给我，立刻返回该市场的信号卡。";
+
+// --- 登录码签发(2026-09-15 用户体系批次 1)--------------------------------
+//
+// **方向是安全设计的核心**:码由 bot 签发(此刻 chat_id 已经确定),网页只负责
+// 消费。反过来做 —— 网页签发码、用户拿去 Telegram —— 会引入会话固定攻击:
+// 攻击者签发码、把深链伪装成「点此领取信号」发给受害者,受害者一点击就把自己
+// 的 chat_id 绑到攻击者的码上,攻击者随即换出受害者的 session。
+// 详见 docs/plans/2026-09-15-user-system-design.md §4.1 与 lib/linkCodes.ts。
+//
+// 签发挂在这里而不是新起一个消费者,是硬约束:Telegram 对一个 bot token 只允许
+// 一个 getUpdates 消费者(见文件头 Single-poller constraint)。
+
+const LOGIN_UNAVAILABLE_HTML =
+  "🔑 登录暂不可用：站点地址未配置。请联系管理员设置 PUBLIC_URL 后重试。";
+
+const LOGIN_FAILED_HTML = "🔑 登录码签发失败，请稍后再发一次 /login。";
+
+function loginReplyHtml(url: string): string {
+  return (
+    "🔑 <b>登录 WhaleWatch</b>\n" +
+    `点此登录：${esc(url)}\n\n` +
+    "有效期 <b>10 分钟</b>，用过即失效。\n" +
+    "⚠️ <b>请勿转发此链接</b> —— 拿到它的人可以登入你的账号。"
+  );
+}
+
+/**
+ * 签发登录码并组出回复。
+ *
+ * 两种失败都**不抛**:未配 publicUrl → 明说不可用(fail-closed,绝不吐一个点了
+ * 会 404 的半截链接);签发异常 → 记日志 + 通用失败文案。让异常冒到 runBotCycle
+ * 的 catch 也能工作(offset 照样前进),但用户就收不到任何回复了 —— 宁可多花
+ * 一层 try 换一句人话。
+ */
+function buildLoginReply(
+  db: DB,
+  chatId: number,
+  username: string | undefined,
+  publicUrl: string | undefined,
+  nowSec: number,
+): string {
+  const base = (publicUrl ?? "").trim().replace(/\/+$/, "");
+  if (!base) return LOGIN_UNAVAILABLE_HTML;
+  try {
+    const code = issueLoginCode(
+      db,
+      { chatId: String(chatId), username },
+      nowSec,
+    );
+    return loginReplyHtml(`${base}/api/auth/login?c=${code}`);
+  } catch (e) {
+    console.error("[bot] issueLoginCode failed:", e);
+    return LOGIN_FAILED_HTML;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Sectioned TG rendering of a MarketCard. Layout principles (born from a live
@@ -190,8 +250,11 @@ export interface BotCycleDeps {
   // Excess queries are NOT dropped: the offset stops before them, so the next
   // cycle picks them up.
   maxCards?: number;
-  // Deployed dashboard base URL → the reply's 完整信号卡 deep link.
+  // Deployed dashboard base URL → the reply's 完整信号卡 deep link, and the
+  // base of the /login?c=<code> link handed out by /login.
   publicUrl?: string;
+  // Injection point for tests; defaults to wall clock.
+  nowSec?: () => number;
 }
 
 export async function runBotCycle(
@@ -200,6 +263,7 @@ export async function runBotCycle(
 ): Promise<{ processed: number; cards: number }> {
   const { getUpdatesFn, send, buildCard, resolve } = deps;
   const maxCards = deps.maxCards ?? DEFAULT_MAX_CARDS;
+  const now = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
   const stored = db
     .prepare("SELECT value FROM config WHERE key = ?")
     .get(OFFSET_KEY) as { value: string | null } | undefined;
@@ -221,7 +285,10 @@ export async function runBotCycle(
       processed++;
       continue;
     }
-    const isCommand = /^\/(start|help|card)\b/.test(text);
+    const isCommand = /^\/(start|login|help|card)\b/.test(text);
+    // `/login` and `/start login` are the same action — the latter is what
+    // Telegram emits when someone taps the web page's t.me deep link.
+    const isLogin = /^\/login\b/.test(text) || /^\/start\s+login\b/.test(text);
     if (!isCommand && cards >= maxCards) {
       // Budget spent: leave THIS update (and everything after) for the next
       // cycle by pointing the offset at it.
@@ -233,10 +300,21 @@ export async function runBotCycle(
     // simply re-ask.
     try {
       if (isCommand) {
-        await send(
-          chatId,
-          /^\/card\b/.test(text) ? BOT_CARD_PROMPT_HTML : BOT_HELP_HTML,
-        );
+        let reply: string;
+        if (isLogin) {
+          reply = buildLoginReply(
+            db,
+            chatId,
+            u.message?.from?.username,
+            deps.publicUrl,
+            now(),
+          );
+        } else if (/^\/card\b/.test(text)) {
+          reply = BOT_CARD_PROMPT_HTML;
+        } else {
+          reply = BOT_HELP_HTML;
+        }
+        await send(chatId, reply);
       } else {
         const r = await resolve(text);
         if (r.kind === "cid") {

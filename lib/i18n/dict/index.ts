@@ -17,6 +17,7 @@ import { DICT_PULSE } from "./pulse";
 import { DICT_CALIBRATION } from "./calibration";
 import { DICT_SELFTEST } from "./selftest";
 import { DICT_GUIDE } from "./guide";
+import { DICT_ACCOUNT } from "./account";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -36,4 +37,5 @@ export const DICT: Record<string, string> = {
   ...DICT_CALIBRATION,
   ...DICT_SELFTEST,
   ...DICT_GUIDE,
+  ...DICT_ACCOUNT,
 };

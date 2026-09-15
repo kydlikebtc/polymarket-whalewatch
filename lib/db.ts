@@ -54,7 +54,26 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_candidates_evidence_ts ON wallet_candidates(evidence_ts);
     CREATE INDEX IF NOT EXISTS idx_market_tilt_history_ts ON market_tilt_history(ts);
     CREATE INDEX IF NOT EXISTS idx_upstream_calls_bucket ON upstream_calls(bucket);
+    CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, tg_chat_id TEXT UNIQUE, tg_username TEXT, label TEXT, plan TEXT NOT NULL DEFAULT 'free', status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, last_login_at INTEGER);
+    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS tg_link_codes (code TEXT PRIMARY KEY, tg_chat_id TEXT NOT NULL, tg_username TEXT, created_at INTEGER NOT NULL, consumed_at INTEGER);
+    CREATE INDEX IF NOT EXISTS idx_link_codes_created ON tg_link_codes(created_at);
   `);
+  // 用户体系三表(2026-09-15,docs/plans/2026-09-15-user-system-design.md)。
+  // 两处列约束是设计结论而非笔误,改之前请先读设计文档:
+  //
+  //   users.tg_chat_id **可空** —— dev 用户由 admin 在 /manage 创建、没有
+  //     Telegram(它存在的意义是持有 API key)。SQLite 的 UNIQUE 不把 NULL 之间
+  //     视作相等,多个 dev 用户因而天然共存;「必须有 chat_id」的约束下沉到
+  //     登录路径(只有 upsertUserByTgChat 写这一列),不放在表结构上。
+  //
+  //   tg_link_codes.tg_chat_id **非空** —— 登录码由 bot 签发,签发那一刻归属
+  //     就已确定,不存在「已签发但未认领」的中间态。正是这个中间态让反过来的
+  //     流程(网页签发、任意点击者认领)可被会话固定攻击:攻击者签发码、诱导
+  //     受害者点击,即可拿到受害者的 session。列上的 NOT NULL 是那条结论在
+  //     schema 层的落点。
   // wallet_stats gained markets_traded (the high-frequency market-maker
   // classifier) after the table already shipped; add it to pre-existing DBs.
   // Harmless "duplicate column" on fresh DBs where CREATE TABLE already has it.

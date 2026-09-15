@@ -351,3 +351,149 @@ describe("runBotCycle", () => {
     ).toBeUndefined();
   });
 });
+
+// --- /login 登录码签发(2026-09-15 用户体系批次 1)------------------------
+//
+// 方向提醒:码由 **bot** 签发(此刻 chat_id 已确定),网页只消费。反过来做会
+// 引入会话固定攻击,详见 docs/plans/2026-09-15-user-system-design.md §4.1。
+describe("runBotCycle · /login", () => {
+  const loginDeps = (over: Record<string, unknown> = {}) =>
+    cycleDeps({ publicUrl: "https://whalewatch.example", ...over });
+
+  const sentText = (deps: ReturnType<typeof cycleDeps>, i = 0) =>
+    (deps.send.mock.calls[i] as unknown[])[1] as string;
+
+  it("/login → 签发码并回带码的登录链接", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/login", 777)]),
+    });
+    await runBotCycle(db, deps);
+
+    const row = db
+      .prepare("SELECT code, tg_chat_id FROM tg_link_codes")
+      .get() as { code: string; tg_chat_id: string };
+    expect(row.tg_chat_id).toBe("777");
+    expect(sentText(deps)).toContain(
+      `https://whalewatch.example/api/auth/login?c=${row.code}`,
+    );
+  });
+
+  it("/start login（网页深链走的就是这条）→ 与 /login 等价", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/start login", 888)]),
+    });
+    await runBotCycle(db, deps);
+
+    const row = db.prepare("SELECT tg_chat_id FROM tg_link_codes").get() as {
+      tg_chat_id: string;
+    };
+    expect(row.tg_chat_id).toBe("888");
+    expect(sentText(deps)).toContain("/api/auth/login?c=");
+  });
+
+  it("回复里带有效期与「勿转发」警示", async () => {
+    // 码是持有即凭证的,转发出去等于把账号给人。文案是唯一的防线。
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/login")]),
+    });
+    await runBotCycle(db, deps);
+    expect(sentText(deps)).toContain("10 分钟");
+    expect(sentText(deps)).toContain("勿转发");
+  });
+
+  it("记录 @username,供登录后自查身份用", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [
+        {
+          update_id: 1,
+          message: {
+            chat: { id: 42, type: "private" },
+            from: { username: "alice" },
+            text: "/login",
+          },
+        } as BotUpdate,
+      ]),
+    });
+    await runBotCycle(db, deps);
+    const row = db.prepare("SELECT tg_username FROM tg_link_codes").get() as {
+      tg_username: string | null;
+    };
+    expect(row.tg_username).toBe("alice");
+  });
+
+  it("再次 /login 使旧码失效 —— 私聊里不堆一串可用凭证", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi
+        .fn()
+        .mockResolvedValueOnce([upd(1, "/login", 777)])
+        .mockResolvedValueOnce([upd(2, "/login", 777)]),
+    });
+    await runBotCycle(db, deps);
+    await runBotCycle(db, deps);
+
+    const rows = db.prepare("SELECT code FROM tg_link_codes").all();
+    expect(rows).toHaveLength(1);
+  });
+
+  it("未配 publicUrl → 明说暂不可用,不吐半截链接", async () => {
+    // fail-closed:宁可告诉用户「现在不能登录」,也不能发一个点了会 404 的链接。
+    const db = openDb(":memory:");
+    const deps = cycleDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/login")]),
+    });
+    await runBotCycle(db, deps);
+    expect(sentText(deps)).not.toContain("/api/auth/login?c=");
+    expect(db.prepare("SELECT code FROM tg_link_codes").all()).toHaveLength(0);
+  });
+
+  it("签发抛错也不卡住 offset —— 否则 bot 会永远重放这条消息", async () => {
+    const db = openDb(":memory:");
+    // 删表制造签发失败。
+    db.prepare("DROP TABLE tg_link_codes").run();
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(5, "/login")]),
+    });
+    await runBotCycle(db, deps);
+
+    const off = db
+      .prepare("SELECT value FROM config WHERE key='bot_updates_offset'")
+      .get() as { value: string };
+    expect(off.value).toBe("6");
+  });
+
+  it("裸 /start 仍回帮助文案,不签发码", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/start")]),
+    });
+    await runBotCycle(db, deps);
+    expect(sentText(deps)).toContain("市场信号卡");
+    expect(db.prepare("SELECT code FROM tg_link_codes").all()).toHaveLength(0);
+  });
+
+  it("/help 与 /card 行为不变", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "/help"), upd(2, "/card")]),
+    });
+    await runBotCycle(db, deps);
+    expect(sentText(deps, 0)).toContain("市场信号卡");
+    expect(sentText(deps, 1)).toContain("发给我");
+    expect(db.prepare("SELECT code FROM tg_link_codes").all()).toHaveLength(0);
+  });
+
+  it("非命令文本仍走 conditionId 解析 —— 登录分支没有抢走查询", async () => {
+    const db = openDb(":memory:");
+    const deps = loginDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, "fed-september")]),
+    });
+    const r = await runBotCycle(db, deps);
+    expect(deps.resolve).toHaveBeenCalledWith("fed-september");
+    expect(r.cards).toBe(1);
+  });
+});

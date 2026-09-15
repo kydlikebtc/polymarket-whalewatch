@@ -179,36 +179,40 @@ export function pruneSessions(db, nowSec): number;
 
 ### Task 1.6 登录消费与登出路由
 
+- Create: `app/api/auth/login/route.ts`（GET，消费 code + 置 cookie + 302 到 `/me`）
 - Create: `app/api/auth/logout/route.ts`（POST，清 cookie + `revokeSession`）
 - Test: `lib/linkCodes.test.ts` / `lib/sessions.test.ts` 覆盖纯逻辑
 
 **没有 `/api/auth/link` 与 `link-status`** —— 反向流程下网页不签发 code、无需轮询。
-消费动作直接落在 Task 1.7 的页面路由里（`GET /login?c=<code>` 是 Server Component，
-消费后 302，不需要独立 API 端点）。
 
-Cookie 置位规则：`ww_session=…; HttpOnly; SameSite=Lax; Path=/`，
+> **实现修正（2026-09-15，落地时发现）**：原计划让 `GET /login?c=<code>` 这个
+> Server Component 直接消费并置 cookie。**Next App Router 不允许 Server Component
+> 写 cookie**（只有 Route Handler / Server Action / Proxy 能写），照原计划会运行时抛错。
+> 故消费改为独立的 `GET /api/auth/login?c=<code>`，bot 发出的链接相应指向它。
+
+Cookie 置位规则：`ww_session=…; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000`，
 `Secure` **仅在 `isPublicDeployment()` 为真时添加**（否则本地 http 下浏览器丢弃 cookie）。
 
-**同步 `docs/api-access.md` 三处**（`/api/auth/logout` 是新公开端点）。
+失败一律 302 回 `/login?e=<reason>`，四种：`missing` / `unknown` / `expired` / `consumed`。
+URL 里不回带任何 code。
 
-### Task 1.7 登录页（兼消费入口）
+**同步 `docs/api-access.md` 三处**（两个端点都是新公开端点）。
 
-- Create: `app/login/page.tsx`（Server Component）
+### Task 1.7 登录入口页
+
+- Create: `app/login/page.tsx`（Client Component）
 - Test: 无单测（消费逻辑已由 T1 覆盖）；由批次收尾的 `build:webpack` 兜底
 
-两种渲染态：
+**这一页只负责把人送去 Telegram**，不签发也不消费任何码（见 Task 1.6 的实现修正）：
+渲染「用 Telegram 登录」按钮指向深链 `https://t.me/<BOT_USERNAME>?start=login`，
+外加兜底提示「也可直接在 Telegram 里对 bot 发送 `/login`」与「勿转发链接」警示。
+`?e=<reason>` 存在时在顶部渲染对应的人话（四种 reason 各自指向不同的下一步动作）。
 
-- **带 `?c=<code>`**：服务端 `consumeLoginCode` → `upsertUserByTgChat` →
-  `issueSession` → 置 cookie → `redirect("/me")`。失败（过期/已用/未知）→
-  渲染错误态并提示「回到 Telegram 重新发送 /login」。
-- **无 `?c=`**：渲染「用 Telegram 登录」按钮，指向深链
-  `https://t.me/<BOT_USERNAME>?start=login` + 二维码（桌面扫码）+ 兜底提示
-  「也可直接在 Telegram 里对 bot 发送 `/login`」。
+需新增 env `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`（客户端拼深链，故须 `NEXT_PUBLIC_` 前缀；
+缺失时**不阻断登录** —— 隐藏深链按钮，只留「在 Telegram 里发送 /login」的兜底路径）。
 
-需新增 env `TELEGRAM_BOT_USERNAME`（仅用于拼深链；缺失时**不阻断登录** ——
-隐藏深链按钮，只展示「在 Telegram 里发送 /login」的兜底路径，并在 `/api/health` 标注）。
-
-**所有文案过 `t()`**。
+**所有文案过 `t()`**，译文放 `lib/i18n/dict/account.ts`（新分片，需在 `dict/index.ts` 注册）。
+标点也要进模板：`t("当前档位：{plan}")` 而不是把全角「：」硬编码在 JSX 里。
 
 ### Task 1.8 `/me` 落地页骨架
 
@@ -223,16 +227,44 @@ Cookie 置位规则：`ww_session=…; HttpOnly; SameSite=Lax; Path=/`，
 
 未登录访问 `/me` → `redirect("/login")`。
 
-### Task 1.9 过期清理接入
+### Task 1.9 登录态快速路径（`proxy.ts`）
+
+- Create: `proxy.ts`、`lib/sessionCookie.ts`
+- Test: 端到端 curl 验证（307 直跳 + 伪造 cookie 不泄露）
+
+> **实现新增（2026-09-15，落地时发现）**：项目有全局 `app/loading.tsx`，
+> 每个页面都被 Suspense 包住流式渲染，于是 Server Component 里的 `redirect()`
+> 只能降级成 `<meta http-equiv="refresh" content="1;url=/login">` —— 未登录的人
+> 要盯着骨架屏一秒才跳走（**dev 与 prod 均如此**，实测确认）。安全上无碍
+> （响应体只有骨架，零用户数据），但 cookie 过期是常见路径，不该这么难看。
+
+分层：
+
+| 层                | 判据            | 覆盖                        | 开销     |
+| ----------------- | --------------- | --------------------------- | -------- |
+| `proxy.ts`        | cookie 在不在   | 未登录访问的绝大多数        | 零 DB    |
+| `app/me/page.tsx` | `verifySession` | cookie 存在但过期/吊销/封禁 | 一次点查 |
+
+`proxy.ts` **不能** import `lib/sessions.ts`（会把 better-sqlite3 拖进它的 bundle），
+故 cookie 名单独放 `lib/sessionCookie.ts`（零依赖），`lib/sessions.ts` re-export 它，
+保持单一事实源。
+
+用 `proxy.ts` 而非 `middleware.ts`：Next 16 起后者已弃用（构建会告警）。
+导出为 `export default function proxy`。
+
+安全性**不依赖**这一层：伪造 cookie 只会让人走到页面层被 `verifySession` 拒掉。
+
+### Task 1.10 过期清理接入
 
 - Modify: `worker/embeddedEngine.ts`（在既有 `maybePruneSeen` 调用处同节奏加两行）
 - Test: `lib/sessions.test.ts` / `lib/linkCodes.test.ts` 的 prune 用例已覆盖
 
 **不新增循环**（部署硬约束 1）。
 
-### Task 1.10 批次收尾
+### Task 1.11 批次收尾
 
-`npm run test` 全绿 + `npm run build:webpack` →
+`npm run test` 全绿 + `npm run build:webpack` + 端到端冒烟（隔离的 `DASH_DB`：
+四条失败路径、登录→`/me`→登出全链路、伪造 cookie 不泄露、中英双语）→
 commit `feat: 用户体系批次1 —— Telegram 登录与 session 底座`。
 
 ---
