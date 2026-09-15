@@ -5,6 +5,21 @@
 // 动作(重发 /login vs 换个链接),译文把动作说清比说得漂亮更要紧;
 // 「请勿转发」与「不是你本人请立即退出」是安全提示,两种语言都必须同样硬。
 export const DICT_ACCOUNT: Record<string, string> = {
+  // -------- 顶栏账号入口
+  登录: "Sign in",
+
+  // -------- 策略中心详情的登录门
+  查看详情需要登录: "Sign in to view details",
+  "策略详情包含净值走势、战绩全景、成本分解与仓位明细，登录后即可查看。":
+    "Strategy details include the equity curve, full track record, cost breakdown and position list — all available once you sign in.",
+  "用 Telegram 登录，无需密码，几秒完成。":
+    "Sign in with Telegram — no password, takes seconds.",
+  去登录: "Sign in",
+
+  // -------- /me API key 档位限制
+  "免费档不提供 API key，升级后可领取。":
+    "API keys are not available on the free tier — upgrade to get one.",
+
   // -------- /login
   "登录 WhaleWatch": "Sign in to WhaleWatch",
   无需密码: "No password needed",

@@ -4,8 +4,11 @@ import { cookies, headers } from "next/headers";
 import "./globals.css";
 import { TopNav } from "./ui";
 import { LangProvider } from "./i18n";
+import { SessionProvider } from "./session";
 import { LANG_COOKIE, pickLang } from "../lib/i18n/core";
 import { siteBase } from "../lib/seo";
+import { openDb } from "../lib/db";
+import { SESSION_COOKIE, verifySession } from "../lib/sessions";
 
 const BASE = siteBase();
 
@@ -66,10 +69,26 @@ export default async function RootLayout({
 }) {
   // 语言判定在服务端完成(cookie 优先、首访看 Accept-Language),Provider
   // 初始值与 <html lang> 同源 → SSR 首帧与客户端一致,零水合错位。
+  const jar = await cookies();
   const lang = pickLang(
-    (await cookies()).get(LANG_COOKIE)?.value,
+    jar.get(LANG_COOKIE)?.value,
     (await headers()).get("accept-language"),
   );
+  // 登录态同样在服务端解出 —— 顶栏首帧即正确,不闪。verifySession 是只读的
+  // (lib/sessions.ts 有测试锁死它不产生写事务),每次渲染多一次 SQLite 点查。
+  let signedInAs: string | null = null;
+  try {
+    const db = openDb(process.env.DASH_DB || "data.sqlite");
+    const u = verifySession(
+      db,
+      jar.get(SESSION_COOKIE)?.value ?? "",
+      Math.floor(Date.now() / 1000),
+    );
+    signedInAs = u ? (u.tgUsername ? `@${u.tgUsername}` : (u.label ?? "我的")) : null;
+  } catch (e) {
+    // 登录态拿不到不该整站白屏 —— 降级成「未登录」。
+    console.error("[layout] session lookup failed:", e);
+  }
   return (
     <html lang={lang === "en" ? "en" : "zh-CN"}>
       <head>
@@ -94,10 +113,12 @@ export default async function RootLayout({
         <script type="application/ld+json">{JSON_LD}</script>
       </head>
       <body>
-        <LangProvider initial={lang}>
-          <TopNav />
-          {children}
-        </LangProvider>
+        <SessionProvider identity={signedInAs}>
+          <LangProvider initial={lang}>
+            <TopNav />
+            {children}
+          </LangProvider>
+        </SessionProvider>
       </body>
     </html>
   );

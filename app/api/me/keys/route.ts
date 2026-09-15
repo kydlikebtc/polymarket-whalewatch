@@ -18,14 +18,13 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 // **越权红线**:列表、签发、吊销三条路径的 owner 都来自 session,不接受请求体
 // 传入。吊销时先按 owner 查一遍归属 —— 否则知道别人的 key id 就能替人吊销。
 //
-// tier 不由用户自选:免费/付费决定它。用户能选的只有 label。
+// **免费档不能签发 key**(2026-09-15 需求):服务端是唯一真闸 —— 页面藏掉按钮
+// 只是体验,绕过前端直接 POST 必须同样被拒。
+//
+// 已签发的存量 key **不吊销**:免费用户可能已经在用,主动打断没必要;
+// 「不能新建」已经达成目的。降级同理 —— key 留着,tier 不动。
 
 const IssueBody = z.object({ label: z.string().min(1).max(64) });
-
-/** 用户的 key 一律 delayed;realtime 是付费/dev 的待遇。 */
-function tierFor(plan: string): "realtime" | "delayed" {
-  return plan === "free" ? "delayed" : "realtime";
-}
 
 export async function GET(req: Request) {
   const db = openDb(DB_PATH);
@@ -60,6 +59,13 @@ export async function POST(req: Request) {
     const user = getUser(db, userId);
     if (!user) return Response.json({ error: "用户不存在" }, { status: 404 });
 
+    if (user.plan === "free") {
+      return Response.json(
+        { error: "免费档不提供 API key，升级后可领取" },
+        { status: 403 },
+      );
+    }
+
     // 每人上限,防一个账号刷爆 key 表。
     const existing = listApiKeys(db, userId).filter((k) => !k.revokedAt);
     if (existing.length >= 5) {
@@ -69,15 +75,16 @@ export async function POST(req: Request) {
       );
     }
 
+    // 到这里 plan 必为 paid / dev —— 两者都是 realtime。
     const issued = issueApiKey(db, {
       label: body.label,
-      tier: tierFor(user.plan),
+      tier: "realtime",
       ownerUserId: userId,
     });
     return Response.json({
       id: issued.id,
       key: issued.key,
-      tier: tierFor(user.plan),
+      tier: "realtime",
       notice: "明文 key 只显示这一次,库中仅存哈希 — 请立即保存",
     });
   } finally {

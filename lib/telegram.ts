@@ -51,9 +51,23 @@ export const stripHtml = (s: string): string =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&");
 
-// Injectable for tests only — production callers never pass this.
+/** Telegram inline keyboard 的 URL 按钮（一行一个）。 */
+export interface TgUrlButton {
+  text: string;
+  url: string;
+}
+
 export interface TgSendOpts {
+  // Injectable for tests only — production callers never pass this.
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * 附在消息下方的 URL 按钮。用于「点一下就开浏览器」这类动作 ——
+   * 比让用户去点一串长 URL 文本可靠得多（长链接在 TG 里会折行、易误触）。
+   *
+   * 注意：**纯文本降级路径也会带上它**。按钮不属于 parse_mode 的范畴，
+   * HTML 解析失败时按钮依然有效，丢掉它会让降级后的消息失去唯一的动作入口。
+   */
+  buttons?: TgUrlButton[];
 }
 
 const defaultSleep = (ms: number) =>
@@ -119,6 +133,13 @@ async function postWithRetry(
             text,
             ...(htmlMode ? { parse_mode: "HTML" } : {}),
             disable_web_page_preview: true,
+            ...(opts.buttons && opts.buttons.length > 0
+              ? {
+                  reply_markup: {
+                    inline_keyboard: opts.buttons.map((b) => [b]),
+                  },
+                }
+              : {}),
           }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },

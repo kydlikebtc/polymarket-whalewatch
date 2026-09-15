@@ -363,6 +363,12 @@ describe("runBotCycle · /login", () => {
   const sentText = (deps: ReturnType<typeof cycleDeps>, i = 0) =>
     (deps.send.mock.calls[i] as unknown[])[1] as string;
 
+  /** 第三个实参 = inline URL 按钮。登录链接在按钮里，不在正文。 */
+  const sentButtons = (deps: ReturnType<typeof cycleDeps>, i = 0) =>
+    (deps.send.mock.calls[i] as unknown[])[2] as
+      | { text: string; url: string }[]
+      | undefined;
+
   it("/login → 签发码并回带码的登录链接", async () => {
     const db = openDb(":memory:");
     const deps = loginDeps({
@@ -374,9 +380,15 @@ describe("runBotCycle · /login", () => {
       .prepare("SELECT code, tg_chat_id FROM tg_link_codes")
       .get() as { code: string; tg_chat_id: string };
     expect(row.tg_chat_id).toBe("777");
-    expect(sentText(deps)).toContain(
+
+    // 链接在 inline 按钮里 —— 长 URL 放正文会折行、难点中，还可能被客户端截断。
+    const btns = sentButtons(deps);
+    expect(btns).toHaveLength(1);
+    expect(btns![0].url).toBe(
       `https://whalewatch.example/api/auth/login?c=${row.code}`,
     );
+    // 正文不该再带裸链接（否则等于给了两个入口，其中一个还是难点的那个）。
+    expect(sentText(deps)).not.toContain("http");
   });
 
   it("/start login（网页深链走的就是这条）→ 与 /login 等价", async () => {
@@ -390,7 +402,7 @@ describe("runBotCycle · /login", () => {
       tg_chat_id: string;
     };
     expect(row.tg_chat_id).toBe("888");
-    expect(sentText(deps)).toContain("/api/auth/login?c=");
+    expect(sentButtons(deps)![0].url).toContain("/api/auth/login?c=");
   });
 
   it("回复里带有效期与「勿转发」警示", async () => {
@@ -447,7 +459,7 @@ describe("runBotCycle · /login", () => {
       getUpdatesFn: vi.fn(async () => [upd(1, "/login")]),
     });
     await runBotCycle(db, deps);
-    expect(sentText(deps)).not.toContain("/api/auth/login?c=");
+    expect(sentButtons(deps)).toBeUndefined();
     expect(db.prepare("SELECT code FROM tg_link_codes").all()).toHaveLength(0);
   });
 
@@ -473,6 +485,7 @@ describe("runBotCycle · /login", () => {
     });
     await runBotCycle(db, deps);
     expect(sentText(deps)).toContain("市场信号卡");
+    expect(sentButtons(deps)).toBeUndefined();
     expect(db.prepare("SELECT code FROM tg_link_codes").all()).toHaveLength(0);
   });
 

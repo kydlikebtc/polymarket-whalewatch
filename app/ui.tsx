@@ -21,6 +21,7 @@ import { formatAge, type AgeTone } from "./ageFormat";
 import { NAV, type NavEntry, type NavItem } from "./nav";
 import { iconTip } from "./glossary";
 import { useLang } from "./i18n";
+import { useSession } from "./session";
 import type { MarketPos } from "./useMarketPositions";
 
 /* --------------------------------------------------------------- tip-pop */
@@ -176,6 +177,9 @@ function LiveClock() {
 
 export function TopNav() {
   const pathname = usePathname();
+  // 登录态来自 layout 在服务端解出的 context(app/session.tsx):SSR 首帧即正确,
+  // 不会先渲染「登录」再跳成用户名。
+  const { identity: signedInAs } = useSession();
   const router = useRouter();
   const { lang, setLang, t } = useLang();
   // 分组下拉带来的性能退化补偿:<Link> 的自动预取靠「进入视口」触发,而
@@ -252,6 +256,16 @@ export function TopNav() {
               那套语义 —— 读者得先判断这个 emoji 是「有含义」还是「只是好看」。 */}
           {t("TG 频道")}
         </a>
+        {/* 账号入口(2026-09-15)。未登录 → /login;已登录 → /me 并显示身份,
+            身份摆在顶栏也是**钓鱼自查面**:反向登录流程的镜像风险是有人把自己
+            的登录链接发给你,你点了会登进他的账号 —— 名字常驻可见才发现得了。 */}
+        <Link
+          className="nav-btn"
+          href={signedInAs ? "/me" : "/login"}
+          title={signedInAs ? t("我的账号") : t("用 Telegram 登录")}
+        >
+          {signedInAs ?? t("登录")}
+        </Link>
         {/* 语言切换:显示的是「切过去」的目标语言。 */}
         <button
           type="button"

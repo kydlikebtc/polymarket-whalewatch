@@ -238,7 +238,7 @@ export default function MeView({
       ) : null}
 
       <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-        {keys && keys.length > 0 ? (
+        {keys && keys.filter((k) => !k.revokedAt).length > 0 ? (
           keys
             .filter((k) => !k.revokedAt)
             .map((k) => (
@@ -256,9 +256,19 @@ export default function MeView({
         ) : (
           <p className="ds-empty">{t("还没有 API key。")}</p>
         )}
-        <button className="ds-btn ds-btn--sm" onClick={() => void issueKey()}>
-          {t("签发新 key")}
-        </button>
+
+        {/* 免费档不提供 key。这里只是藏按钮 —— 真闸在 POST /api/me/keys
+            (免费档 403),绕过前端直接请求同样被拒。
+            已有的存量 key 仍然列出并可吊销:不主动打断可能在用的人。 */}
+        {plan === "free" ? (
+          <p className="ds-hint">
+            {t("免费档不提供 API key，升级后可领取。")}
+          </p>
+        ) : (
+          <button className="ds-btn ds-btn--sm" onClick={() => void issueKey()}>
+            {t("签发新 key")}
+          </button>
+        )}
       </div>
     </main>
   );

@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import { issueLoginCode } from "./linkCodes";
+import type { TgUrlButton } from "./telegram";
 import { foldAlertEscalations } from "./outcomeStats";
 import { cents, esc, usd, urlSeg } from "./tgFormat";
 import type { MarketCard } from "./marketCard";
@@ -56,12 +57,14 @@ const LOGIN_UNAVAILABLE_HTML =
 
 const LOGIN_FAILED_HTML = "🔑 登录码签发失败，请稍后再发一次 /login。";
 
-function loginReplyHtml(url: string): string {
+function loginReplyHtml(): string {
+  // URL 不进正文 —— 它在下方的 inline 按钮里。长链接在 TG 正文里会折行、
+  // 难点中，还会被某些客户端截断；按钮是一次可靠的点击。
   return (
     "🔑 <b>登录 WhaleWatch</b>\n" +
-    `点此登录：${esc(url)}\n\n` +
+    "点下方按钮完成登录。\n\n" +
     "有效期 <b>10 分钟</b>，用过即失效。\n" +
-    "⚠️ <b>请勿转发此链接</b> —— 拿到它的人可以登入你的账号。"
+    "⚠️ <b>请勿转发此消息</b> —— 拿到这个链接的人可以登入你的账号。"
   );
 }
 
@@ -73,25 +76,35 @@ function loginReplyHtml(url: string): string {
  * 的 catch 也能工作(offset 照样前进),但用户就收不到任何回复了 —— 宁可多花
  * 一层 try 换一句人话。
  */
+interface BotReply {
+  html: string;
+  buttons?: TgUrlButton[];
+}
+
 function buildLoginReply(
   db: DB,
   chatId: number,
   username: string | undefined,
   publicUrl: string | undefined,
   nowSec: number,
-): string {
+): BotReply {
   const base = (publicUrl ?? "").trim().replace(/\/+$/, "");
-  if (!base) return LOGIN_UNAVAILABLE_HTML;
+  if (!base) return { html: LOGIN_UNAVAILABLE_HTML };
   try {
     const code = issueLoginCode(
       db,
       { chatId: String(chatId), username },
       nowSec,
     );
-    return loginReplyHtml(`${base}/api/auth/login?c=${code}`);
+    return {
+      html: loginReplyHtml(),
+      buttons: [
+        { text: "🔑 点此登录", url: `${base}/api/auth/login?c=${code}` },
+      ],
+    };
   } catch (e) {
     console.error("[bot] issueLoginCode failed:", e);
-    return LOGIN_FAILED_HTML;
+    return { html: LOGIN_FAILED_HTML };
   }
 }
 
@@ -243,7 +256,11 @@ const DEFAULT_MAX_CARDS = 3;
 
 export interface BotCycleDeps {
   getUpdatesFn: (offset: number) => Promise<BotUpdate[]>;
-  send: (chatId: number, html: string) => Promise<void>;
+  send: (
+    chatId: number,
+    html: string,
+    buttons?: TgUrlButton[],
+  ) => Promise<void>;
   buildCard: (conditionId: string) => Promise<MarketCard>;
   resolve: (input: string) => Promise<ResolveResult>;
   // Per-cycle ceiling on card builds (each costs a market-window fetch).
@@ -300,7 +317,7 @@ export async function runBotCycle(
     // simply re-ask.
     try {
       if (isCommand) {
-        let reply: string;
+        let reply: BotReply;
         if (isLogin) {
           reply = buildLoginReply(
             db,
@@ -310,11 +327,11 @@ export async function runBotCycle(
             now(),
           );
         } else if (/^\/card\b/.test(text)) {
-          reply = BOT_CARD_PROMPT_HTML;
+          reply = { html: BOT_CARD_PROMPT_HTML };
         } else {
-          reply = BOT_HELP_HTML;
+          reply = { html: BOT_HELP_HTML };
         }
-        await send(chatId, reply);
+        await send(chatId, reply.html, reply.buttons);
       } else {
         const r = await resolve(text);
         if (r.kind === "cid") {

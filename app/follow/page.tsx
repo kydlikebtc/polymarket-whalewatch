@@ -22,6 +22,7 @@ import {
 } from "react";
 import { Icon, Modal, Segmented, Tag } from "../ui";
 import { useLang } from "../i18n";
+import { useSession } from "../session";
 import { DeepAnalysisPanel, EdgeMatrixTable } from "./DeepAnalysis";
 import type { DecayVerdict } from "../../lib/decaySentinel";
 import type { ExitCounterfactualSummary } from "../../lib/exitCounterfactual";
@@ -2841,6 +2842,14 @@ function StrategyDetailDialog({
   const [tab, setTab] = useState<DetailTab>("overview");
   const { t } = useLang();
   const { showParams } = useDisplay();
+  // 详情要登录才能看(2026-09-15)。门放在**弹窗内部**而不是两个入口按钮上 ——
+  // CardActions(卡片)与 StrategyListRow(列表行)各有一个入口,挡在这里两处
+  // 自动覆盖,不会有一处漏改。同一思路见 lib/freePlanKinds.clampKindsForPlan。
+  //
+  // 这是**展示层**的门,不是访问控制:数据本来就在 /api/follow 的响应里,
+  // 决心绕过的人读 network 面板即可。它的作用是把「看详情」变成注册转化点,
+  // 以及给匿名访客一个明确的下一步 —— 真正的数据分级要在 API 侧做。
+  const { signedIn } = useSession();
   // 仓位明细 tab 内部的二级切换(已结算/持有中),与首页同名 state
   // (posTab/PosTab)是同一个概念在不同作用域的两份独立状态——特意不提到
   // FollowPage 层通过 prop 共享:那样会把"在详情弹窗里切了一下 tab"和
@@ -2868,6 +2877,28 @@ function StrategyDetailDialog({
   // delayExec、拼一遍 allPos。上面两个 useState 必须留在这行之前——Hooks
   // 规则要求每次渲染都无条件调用,不能被这个提前 return 跳过。
   if (!open) return null;
+
+  if (!signedIn) {
+    return (
+      <Modal open={open} onClose={onClose} title={t("查看详情需要登录")}>
+        <div style={{ padding: "var(--s-4)" }}>
+          <p>
+            {t(
+              "策略详情包含净值走势、战绩全景、成本分解与仓位明细，登录后即可查看。",
+            )}
+          </p>
+          <p className="ds-hint">
+            {t("用 Telegram 登录，无需密码，几秒完成。")}
+          </p>
+          <p style={{ marginTop: "var(--s-4)" }}>
+            <a className="ds-btn ds-btn--primary" href="/login">
+              {t("去登录")}
+            </a>
+          </p>
+        </div>
+      </Modal>
+    );
+  }
 
   const m = s.metrics;
   const allPos = [...s.open, ...s.settled];

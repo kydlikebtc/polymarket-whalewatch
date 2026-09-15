@@ -649,11 +649,18 @@ export function startAlertEngine(): void {
     // Register the bot's menu commands (the ☰ button next to the input box)
     // — idempotent, fire-and-forget: a registration failure only costs the
     // menu, DM'ing the bot still works.
+    //
+    // /login 排第一(2026-09-15):它是这条链路体验上唯一能优化的一环 ——
+    // Telegram 不允许 bot 主动给未交互过的用户发消息,而深链 ?start= 的 payload
+    // 只在「首次打开该 bot」时自动发送,老用户点深链只会进到聊天界面。所以必须
+    // 由用户在 TG 侧发起一次动作,菜单把那次动作从「打字」压到「点一下」。
+    // (让网页自动完成登录不行 —— 会把会话固定攻击放回来,见 lib/linkCodes.ts。)
     fetch(`https://api.telegram.org/bot${cfg.telegramBotToken}/setMyCommands`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         commands: [
+          { command: "login", description: "🔑 获取网页登录链接" },
           { command: "card", description: "🎯 市场信号卡：查询任意市场" },
           { command: "help", description: "使用说明" },
         ],
@@ -662,7 +669,7 @@ export function startAlertEngine(): void {
     })
       .then((r) => {
         if (!r.ok) throw new Error(`setMyCommands ${r.status}`);
-        console.log("[bot] menu commands registered (/card /help)");
+        console.log("[bot] menu commands registered (/login /card /help)");
       })
       .catch((e) => console.error("[bot] setMyCommands failed:", e));
     const getUpdatesFn = async (offset: number): Promise<BotUpdate[]> => {
@@ -680,10 +687,11 @@ export function startAlertEngine(): void {
           getUpdatesFn,
           // Reply goes to the ASKING chat, not the alert channel — fresh
           // creds per send with the chat id swapped in.
-          send: (chatId, html) =>
+          send: (chatId, html, buttons) =>
             sendMessage(
               { botToken: cfg.telegramBotToken, chatId: String(chatId) },
               html,
+              buttons ? { buttons } : {},
             ),
           buildCard: (cid) => buildMarketCard(db, cid),
           resolve: (input) => resolveMarketInput(input),
