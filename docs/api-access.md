@@ -20,6 +20,7 @@
 | `/api/calibration`              | `GET`  | 无（公开）    | 600s | 市场校准研究（§13）                        |
 | `/embed/record` `/embed/status` | `GET`  | 无（公开）    | 60s  | 可嵌入 HTML 卡片：战绩卡 / 状态徽章（§13） |
 | `/api/auth/login`               | `GET`  | 一次性登录码  | 无   | 消费 Telegram bot 签发的登录码，置会话（§17） |
+| `/api/auth/telegram`            | `GET`  | HMAC 签名验证 | 无   | Telegram Login Widget 回调（§17）          |
 | `/api/auth/logout`              | `POST` | 会话 cookie   | 无   | 登出：吊销会话并清 cookie（§17）           |
 | `/api/me/subscription`          | `GET` `PUT` `DELETE` | 会话 cookie | 无 | 读写「我的」信号订阅（§17）        |
 | `/api/me/keys`                  | `GET` `POST` `DELETE` | 会话 cookie | 无 | 自助领取 / 吊销 API key（§17）     |
@@ -31,7 +32,7 @@
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | **信号**     | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动 |
 | **按需查询** | `/api/market-card/{cid}`                                                                                                                    | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响      |
-| **账号**     | `/api/auth/login`、`/api/auth/logout`、`/api/me/subscription`、`/api/me/keys`                                                                 | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据            |
+| **账号**     | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/subscription`、`/api/me/keys`                                            | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据            |
 
 深度卡不是信号：它没有事件 id、不可被推送、也不是任何事件的折叠。它是你点名一个
 市场、我们现算一份答案。接入前请读完 §14。
@@ -1150,6 +1151,8 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-09-15** 新增 `/api/auth/telegram`（§17）：Telegram Login Widget 回调，网页端一次点击即可登录，不必切到 Telegram。**bot 的 `/login` 命令保留**为兜底（Widget 被扩展拦截、域名未绑、或用户本就在 Telegram 里时）。两条路径共用同一落点，同一个 Telegram 账号不会分裂成两个用户。
+
 - **2026-09-15** 新增 self 端点 `/api/me/subscription`、`/api/me/keys`（§17）。订阅者用户体系批次 3：自助订阅与 API key 领取。**存量 key 的 tier、范围与行为均未变**，只是在库里多认了一个归属（迁到同名的开发者账号名下）。
 
 - **2026-09-15** 新增账号端点 `/api/auth/login`、`/api/auth/logout`（§17）。订阅者用户体系批次 1：Telegram 登录。二者都不返回信号数据，现有 API key 鉴权与所有既有端点**行为不变**。
@@ -1234,4 +1237,28 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 `POST` 返回的明文 `key` **只显示这一次**。`DELETE?id=` 只能吊销自己名下的 key，
 不属于自己时返回 `404`（不泄露「这个 id 存在」）。
+
+### `GET /api/auth/telegram`
+
+[Telegram Login Widget](https://core.telegram.org/widgets/login) 的回调端点。
+用户在网页上点击授权 → Telegram 把带签名的参数重定向到这里 → 验签通过即置会话
+cookie 并 `302` 到 `/me`。
+
+**与 bot 发码是两条并存路径，不是替换**：
+
+| 路径 | 适用 | 特点 |
+| --- | --- | --- |
+| Login Widget | 生产（域名已在 BotFather `/setdomain` 绑定） | 全程不离开浏览器，一次点击 |
+| bot `/login` | 本地开发、Widget 被扩展拦截、用户本就在 Telegram 里 | 需在 TG 内点一次命令 |
+
+两者共用 `upsertUserByTgChat` —— 回调里的 `id` 就是 `tg_chat_id`，同一个 Telegram
+账号无论从哪条路径进来都是同一个用户。
+
+验签遵循官方算法（`SHA256(bot_token)` 作密钥对排序后的字段串做 HMAC），并额外
+要求 `auth_date` 在 **5 分钟**内。官方示例用 24 小时，那是给"验证身份"的宽松场景；
+这里是登录，回调 URL 带着完整签名，会落进浏览器历史与日志，放一天等于给了一天的
+重放窗口。
+
+失败一律 `302` 回 `/login?e=…`，且只区分 `expired`（可重试）与 `unknown`——
+不向可能的攻击者反馈"你差在哪一步"。
 

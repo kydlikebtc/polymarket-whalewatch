@@ -57,15 +57,52 @@ const LOGIN_UNAVAILABLE_HTML =
 
 const LOGIN_FAILED_HTML = "🔑 登录码签发失败，请稍后再发一次 /login。";
 
-function loginReplyHtml(): string {
-  // URL 不进正文 —— 它在下方的 inline 按钮里。长链接在 TG 正文里会折行、
-  // 难点中，还会被某些客户端截断；按钮是一次可靠的点击。
+/**
+ * @param fallbackUrl 非 null = **没有**按钮，URL 必须写进正文；
+ *                    null = 有按钮，正文不带 URL。
+ */
+function loginReplyHtml(fallbackUrl: string | null): string {
+  // 有按钮时 URL 不进正文（长链接会折行、难点中、可能被客户端截断）；
+  // 没按钮时必须进正文，否则这条消息就没有任何可点的东西了。
+  const action = fallbackUrl
+    ? `点此登录：${esc(fallbackUrl)}`
+    : "点下方按钮完成登录。";
   return (
     "🔑 <b>登录 WhaleWatch</b>\n" +
-    "点下方按钮完成登录。\n\n" +
+    `${action}\n\n` +
     "有效期 <b>10 分钟</b>，用过即失效。\n" +
     "⚠️ <b>请勿转发此消息</b> —— 拿到这个链接的人可以登入你的账号。"
   );
+}
+
+/**
+ * Telegram 会**校验 inline 按钮的 URL**，localhost / 私有网段 / 无点主机名
+ * 一律回 400 `Wrong HTTP URL`，而且那是 permanent error —— 整条消息被丢弃，
+ * 用户什么都收不到（不是"只少个按钮"）。正文里的链接则不受此校验。
+ *
+ * 所以本地开发（PUBLIC_URL=http://localhost:3456）必须退回正文链接，
+ * 否则 bot 在开发环境下完全哑掉。这条判断就是那道分界。
+ */
+export function telegramAcceptsButtonUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const h = u.hostname.toLowerCase();
+  if (h === "localhost" || h.endsWith(".localhost")) return false;
+  if (h === "127.0.0.1" || h === "::1" || h === "[::1]") return false;
+  if (
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  ) {
+    return false;
+  }
+  // 无点主机名（如 "myhost"）Telegram 同样不接受。
+  return h.includes(".");
 }
 
 /**
@@ -96,12 +133,10 @@ function buildLoginReply(
       { chatId: String(chatId), username },
       nowSec,
     );
-    return {
-      html: loginReplyHtml(),
-      buttons: [
-        { text: "🔑 点此登录", url: `${base}/api/auth/login?c=${code}` },
-      ],
-    };
+    const url = `${base}/api/auth/login?c=${code}`;
+    return telegramAcceptsButtonUrl(url)
+      ? { html: loginReplyHtml(null), buttons: [{ text: "🔑 点此登录", url }] }
+      : { html: loginReplyHtml(url) };
   } catch (e) {
     console.error("[bot] issueLoginCode failed:", e);
     return { html: LOGIN_FAILED_HTML };

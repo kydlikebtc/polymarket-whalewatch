@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useLang } from "../i18n";
+import TelegramWidget from "./TelegramWidget";
 
 // 登录入口页(2026-09-15 用户体系批次 1)。
 //
@@ -63,25 +64,38 @@ function LoginBody() {
       ) : null}
 
       <div className="ds-card">
-        {BOT_USERNAME ? (
-          <p>
-            <a
-              className="ds-btn ds-btn--primary"
-              href={`https://t.me/${BOT_USERNAME}?start=login`}
-              rel="noreferrer"
-            >
-              {t("用 Telegram 登录")}
-            </a>
-          </p>
-        ) : null}
+        {/* 主路径:Login Widget —— 全程不离开浏览器,一次点击。
+            localhost 下它自己不渲染(Telegram 不接受 localhost 作为
+            /setdomain 的域名),于是本地开发自然落到下面的兜底路径。 */}
+        <TelegramWidget />
 
-        {/* 兜底路径:没配 bot 用户名时深链拼不出来,但用户仍可自己在 TG 里发
-            命令 —— 所以这句无论如何都显示,不随按钮一起消失。 */}
-        <p className="ds-hint">
-          {t(
-            "也可以直接在 Telegram 里给机器人发送 /login，它会回你一条登录链接。",
-          )}
-        </p>
+        {/* 兜底路径,**永远存在**:Widget 可能被浏览器扩展拦掉、可能因域名未绑
+            而不渲染,本地开发更是只有这一条。而且对本来就在 Telegram 里的频道
+            用户,发条命令比切回浏览器更近。
+            收进 <details>:它是次要路径,摊开会和主按钮抢注意力。 */}
+        <details style={{ marginTop: "var(--s-3)" }}>
+          <summary className="ds-hint" style={{ cursor: "pointer" }}>
+            {t("或者：在 Telegram 里登录")}
+          </summary>
+          <div style={{ marginTop: "var(--s-2)" }}>
+            {BOT_USERNAME ? (
+              <p>
+                <a
+                  className="ds-btn"
+                  href={`https://t.me/${BOT_USERNAME}?start=login`}
+                  rel="noreferrer"
+                >
+                  {t("打开 Telegram")}
+                </a>
+              </p>
+            ) : null}
+            <p className="ds-hint">
+              {t(
+                "也可以直接在 Telegram 里给机器人发送 /login，它会回你一条登录链接。",
+              )}
+            </p>
+          </div>
+        </details>
       </div>
 
       <div className="ds-callout">

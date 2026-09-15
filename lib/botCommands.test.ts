@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { openDb } from "./db";
-import { formatMarketCardTg, runBotCycle, type BotUpdate } from "./botCommands";
+import {
+  formatMarketCardTg,
+  runBotCycle,
+  telegramAcceptsButtonUrl,
+  type BotUpdate,
+} from "./botCommands";
 import type { MarketCard } from "./marketCard";
 
 const card = (over: Partial<MarketCard> = {}): MarketCard => ({
@@ -368,6 +373,53 @@ describe("runBotCycle · /login", () => {
     (deps.send.mock.calls[i] as unknown[])[2] as
       | { text: string; url: string }[]
       | undefined;
+
+  // ⚠️ 这一组锁住的是一个**真机才暴露**的回归:Telegram 会校验 inline 按钮的
+  // URL，localhost / 私有网段一律回 400 Wrong HTTP URL，且被归为 permanent
+  // error —— 整条消息被丢弃，用户发 /login 什么都收不到。单测的 send 是
+  // mock 的，不校验 URL，所以这个洞只有跑起来才看得见。
+  describe("按钮 URL 的可用性判断", () => {
+    it("公网 https 用按钮", () => {
+      expect(
+        telegramAcceptsButtonUrl("https://whalewatch.wired.fund/api/auth/login?c=x"),
+      ).toBe(true);
+    });
+
+    it.each([
+      ["localhost", "http://localhost:3456/api/auth/login?c=x"],
+      ["127.0.0.1", "http://127.0.0.1:3456/x"],
+      ["10.x 私有段", "http://10.0.0.5/x"],
+      ["192.168.x 私有段", "http://192.168.1.9/x"],
+      ["172.16-31.x 私有段", "http://172.20.0.1/x"],
+      ["无点主机名", "http://myhost/x"],
+      ["非 http 协议", "ftp://example.com/x"],
+      ["不是 URL", "随便写的"],
+    ])("%s 不用按钮", (_label, url) => {
+      expect(telegramAcceptsButtonUrl(url)).toBe(false);
+    });
+
+    it("172.15 / 172.32 不在私有段内，仍可用按钮", () => {
+      expect(telegramAcceptsButtonUrl("http://172.15.0.1/x")).toBe(true);
+      expect(telegramAcceptsButtonUrl("http://172.32.0.1/x")).toBe(true);
+    });
+  });
+
+  it("本地开发（localhost）退回正文链接，且不带按钮 —— 否则 bot 整个哑掉", async () => {
+    const db = openDb(":memory:");
+    const deps = cycleDeps({
+      publicUrl: "http://localhost:3456",
+      getUpdatesFn: vi.fn(async () => [upd(1, "/login", 777)]),
+    });
+    await runBotCycle(db, deps);
+
+    const row = db.prepare("SELECT code FROM tg_link_codes").get() as {
+      code: string;
+    };
+    expect(sentButtons(deps)).toBeUndefined();
+    expect(sentText(deps)).toContain(
+      `http://localhost:3456/api/auth/login?c=${row.code}`,
+    );
+  });
 
   it("/login → 签发码并回带码的登录链接", async () => {
     const db = openDb(":memory:");
