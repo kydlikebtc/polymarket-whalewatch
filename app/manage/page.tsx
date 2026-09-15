@@ -13,6 +13,7 @@ import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
 import SignalsSection from "./SignalsSection";
 import MarketCardSection from "./MarketCardSection";
+import FollowDisplaySection from "./FollowDisplaySection";
 import WalkforwardSection from "./WalkforwardSection";
 import StatusStrip from "./StatusStrip";
 import {
@@ -81,6 +82,7 @@ const SECTION_TAB: Record<string, TabId> = {
   events: "lines",
   signals: "lines",
   views: "lines",
+  followdisplay: "lines",
   // 旧区块 id 的兼容映射(StatusStrip 仍发 "signals" 等)。
   bus: "lines",
   moves: "lines",
@@ -103,6 +105,10 @@ const LINE_SUBS = [
   { id: "events", label: "① 原始事件信号" },
   { id: "signals", label: "② 策略信号" },
   { id: "views", label: "👁 视图(非信号)" },
+  // 📈 策略中心(展示面)挂在「对外产出」而不是「下游管线」:它管的是
+  // /follow 这张公开页面**对外露出什么**,与 ② 的推送开关是同一类决定
+  // (都在回答「公众看得到哪些档」),只是一个走投递、一个走页面。
+  { id: "followdisplay", label: "📈 策略中心(展示)" },
 ] as const;
 const PIPE_SUBS = [
   { id: "tg", label: "🅐 Telegram" },
@@ -528,6 +534,9 @@ export default function ManagePage() {
             />
           )}
           {lineSub === "views" && <ViewsSection />}
+          {lineSub === "followdisplay" && (
+            <FollowDisplaySection token={token} />
+          )}
         </>
       )}
       {tab === "pipes" && (

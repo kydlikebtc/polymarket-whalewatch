@@ -43,7 +43,7 @@ export const DICT_GLOSSARY: Record<string, string> = {
     "· ranks how much extra attention something deserves, not hit rate (for that, see the signal record page)",
   "单笔达阈值（默认 ≥$10k）":
     "Single fill hits the threshold (≥$10k by default)",
-  "单笔 ≥$50k": "Single fill ≥$50k",
+  顶级档位: "Top tier",
   多笔小额累积净买入: "Net buy accumulated from many small fills",
   白名单钱包在场: "A whitelisted wallet is in it",
   "≥2 个白名单同向": "≥2 whitelisted wallets on the same side",
@@ -57,10 +57,10 @@ export const DICT_GLOSSARY: Record<string, string> = {
     "A fill whose notional amount (shares × price) reaches the alert threshold, ≥$10,000 by default. The most basic signal layer: a big order a wallet fires in one shot.",
   // 🐳
   巨鲸单: "Whale fill",
-  "巨鲸单：单笔 ≥$50k 的顶级大额成交":
-    "Whale fill: a top-tier large trade of ≥$50k in a single fill",
-  "单笔 ≥$50,000 的成交，大额成交里的顶级档位。档位按成交额固定判定（看板与 Telegram 推送一致），不随告警阈值配置变化——调低 minUsd 不会让小单变 🐳，调高也不会让每条都是 💰。":
-    "A single fill of ≥$50,000 — the top tier of large trades. Tiers are fixed by fill size (dashboard and Telegram pushes agree) and never move with the alert-threshold config: lowering minUsd will not turn small fills into 🐳, and raising it will not make every alert a 💰.",
+  "巨鲸单：大额成交里的顶级档位":
+    "Whale fill: the top tier of large trades",
+  "大额成交里的顶级档位。档位按成交额固定判定（看板与 Telegram 推送一致），不随告警阈值配置变化——调低 minUsd 不会让小单变 🐳，调高也不会让每条都是 💰。":
+    "The top tier of large trades. Tiers are fixed by fill size (dashboard and Telegram pushes agree) and never move with the alert-threshold config: lowering minUsd will not turn small fills into 🐳, and raising it will not make every alert a 💰.",
   // 🧩 (名称「拆单累计」已在 common 分片)
   "拆单累计：多笔小单累积出的净买入（每笔都低于大单阈值）":
     "Split-buy accumulation: a net buy-in built up from many small orders (each below the large-trade threshold)",
@@ -209,8 +209,8 @@ export const DICT_GLOSSARY: Record<string, string> = {
   "全站统一：绿色 = 买入 / 上涨 / 盈利，红色 = 卖出 / 下跌 / 亏损，琥珀色 = 赔率与警示信息。":
     "Sitewide convention: green = buy / rising / profit, red = sell / falling / loss, amber = odds and warnings.",
   "策略中心（原「纸面跟单」）": "Strategy Center (formerly 'paper following')",
-  "不动真金的模拟跟单：只跟 15 分钟内新形成的共识（新鲜度按「形成时刻」锚定，不被后续加仓/卖单续命），以当时现价、按固定 $/信号纸面买入，持有到市场结算才平仓——只结算真实盈亏，期间不计浮盈。⚠️ 「当时现价」是 CLOB 最近成交价快照，非盘口可成交价：买卖价差、盘口深度等执行成本未建模，纸面盈亏相对实盘系统性偏乐观。分歧市场（聪明钱两边都买）不跟——与共识/分歧看板的市场级互斥口径一致。用来诚实检验「跟着共识买」这套策略在本窗口到底赚不赚钱，而无需真的下注。/follow 看板每张策略卡即一组阈值（≥N 钱包 · 每钱包 ≥$X · $Y/信号）的独立纸面战绩。":
-    "Paper following with zero real money: it only follows consensus newly formed within 15 minutes (freshness anchored to the 'formation time', never kept alive by later add-ons or sells), buys on paper at the then-current price for a fixed $/signal, and holds to market settlement before closing — only real P&L is settled, no unrealized gains along the way. ⚠️ The 'then-current price' is a CLOB last-trade snapshot, not an executable book price: execution costs such as the bid-ask spread and book depth are unmodeled, so paper P&L is systematically optimistic versus live trading. Split markets (smart money buying both sides) are not followed — consistent with the market-level mutual exclusion on the consensus/split board. It exists to honestly test whether 'buy what the consensus buys' actually makes money in this window, without placing a single bet. On the /follow board each strategy card is the independent paper record of one threshold set (≥N wallets · ≥$X per wallet · $Y/signal).",
+  "不动真金的模拟跟单：只跟新形成不久的共识（新鲜度按「形成时刻」锚定，不被后续加仓/卖单续命），以当时现价纸面买入——只结算真实盈亏，期间不计浮盈。⚠️ 「当时现价」是 CLOB 最近成交价快照，非盘口可成交价：买卖价差、盘口深度等执行成本未建模，纸面盈亏相对实盘系统性偏乐观。分歧市场（聪明钱两边都买）不跟——与共识/分歧看板的市场级互斥口径一致。用来诚实检验「跟着共识买」这套策略在本窗口到底赚不赚钱，而无需真的下注。/follow 看板每张策略卡是一档策略的独立纸面战绩。":
+    "Paper following with zero real money: it only follows consensus formed recently (freshness anchored to the 'formation time', never kept alive by later add-ons or sells), and buys on paper at the then-current price — only real P&L is settled, no unrealized gains along the way. ⚠️ The 'then-current price' is a CLOB last-trade snapshot, not an executable book price: execution costs such as the bid-ask spread and book depth are unmodeled, so paper P&L is systematically optimistic versus live trading. Split markets (smart money buying both sides) are not followed — consistent with the market-level mutual exclusion on the consensus/split board. It exists to honestly test whether 'buy what the consensus buys' actually makes money in this window, without placing a single bet. On the /follow board each strategy card is the independent paper record of one strategy tier.",
   "形成时刻 / 形成价": "Formation time / formation price",
   "形成时刻 = 第 N 个白名单钱包净买入最后一次跨过策略门槛的那一刻——共识从「不成立」变「成立」的瞬间；形成价 = 那一刻的市场价。跟单的新鲜度闸门（15 分钟内新形成才跟）与进场偏离护栏（|进场价 − 形成价| 超阈不跟）都锚定于形成时刻/形成价，不会被后续加仓或卖单「续命」成新鲜。形成价只用于归因展示（延迟成本、markout），绝不参与盈亏计算。":
     "Formation time = the moment the Nth whitelist wallet's net buy last crossed the strategy threshold — the instant the consensus flips from 'not holding' to 'holding'; formation price = the market price at that moment. The follow engine's freshness gate (only follow consensus formed within 15 minutes) and entry-deviation guardrail (skip when |entry price − formation price| exceeds the bound) are both anchored to formation time/price, and later add-ons or sells can never 'revive' it back to fresh. The formation price is used for attribution display only (latency cost, markout) and never enters P&L calculation.",

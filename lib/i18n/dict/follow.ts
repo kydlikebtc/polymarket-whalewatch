@@ -356,8 +356,17 @@ export const DICT_FOLLOW: Record<string, string> = {
   // 换皮那一轮新增的文案(页头小标 / 卡内标题条的口径半句 / 卡底说明条 /
   // 徽章与空态)。键=中文原文,与 app/follow/page.tsx 的 t() 字面量逐字一致。
   "📈 模拟策略 · 不动真金": "📈 Simulated strategies · no real money",
-  "各档纸面策略的战绩:现价进场 · 持有到结算 · 固定 $/信号 · 仅结算盈亏(不做浮盈)。":
-    "Every tier's paper record: enters at market · holds to settlement · fixed $/signal · settled P&L only (no unrealized).",
+  "各档纸面策略的战绩:现价进场 · 仅结算盈亏(不做浮盈)。":
+    "Every tier's paper record: enters at market · settled P&L only (no unrealized).",
+  // 四块展示模块被运营全部关掉时的兜底句(2026-09-14)。刻意不说「被隐藏
+  // 了」——那句话本身就是情报,与 /manage 未验证时整页不渲染同一条纪律。
+  策略中心暂未开放: "The Strategy Center is not open yet",
+  // 管理预览的令牌门(?preview=admin,入口只在 /manage)。公众永远看不到 ——
+  // 只有带着无效/缺失令牌闯进预览的运营者会遇到;双语仍照补。
+  "🔒 管理预览需要有效令牌": "🔒 Admin preview requires a valid token",
+  "这个浏览器里没有已验证的管理令牌,或它已失效。去运营管理页验证后再从那里进入预览。":
+    "This browser has no verified admin token, or it has expired. Verify on the admin page and enter the preview from there.",
+  "去运营管理页 →": "Go to the admin page →",
   "⚠️ 纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。":
     "⚠️ Paper fills exclude book execution cost (spread / depth), so P&L reads optimistic — the measured estimate is in the 「Execution slippage」 column.",
   "族序 = 信息强度递减 · 可多选叠画":
