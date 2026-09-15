@@ -1,0 +1,404 @@
+# 订阅者用户体系 · 批次 1-4 实施计划
+
+> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** 让外部订阅者能用 Telegram 一键登录、自选订阅粒度、绑定自己的投递通道与 API key；
+同时拆除 `resolveTargets` 在多租户下会静默打断现网推送的语义地雷。
+
+**Architecture:** 设计已批：`docs/plans/2026-09-15-user-system-design.md`（方案 C
+「tg_targets 加 owner + env 通道迁移成真实行 + 删除回退分支」）。身份与投递解耦：
+`users` 只记身份事实，`tg_targets.owner_user_id` 决定扇出对象，投递管线（claim-then-send、
+熔断、失败隔离）**全部复用现有实现**。免费层走公开频道（扇出成本恒为 1），
+付费层走私聊；首版几十人内测，**不做投递并发化**。
+
+**Tech Stack:** TypeScript · better-sqlite3（唯一存储，零新组件、零 migration 框架）·
+vitest（TDD，`openDb(":memory:")`）· 复用 `lib/apiGuard.ts`(tokenMatches) /
+`lib/apiKeys.ts`(sha256 存储范式) / `lib/botCommands.ts`(runBotCycle) /
+`lib/tgTargets.ts`(TG_KINDS、makeKindSender) / `lib/i18n`。
+
+---
+
+## 纪律（每个任务都适用）
+
+- **TDD**：先写失败测试 → 实现 → 全绿。跑法 `npx vitest run lib/<file>.test.ts`，
+  收尾 `npm run test`。
+- **构建自查用 webpack**：`npm run build:webpack`。Turbopack 抓不到非法路由导出。
+- **Node 内置模块用裸名**（`crypto` 而非 `node:crypto`，`next.config.mjs` 约定）。
+- **i18n**：新页面**所有**用户可见文案必须过 `t("中文原文")`（以中文为 key，
+  模板用 `t("{n} 个", { n })`）。漏包的文案在英文界面会裸露中文。
+- **同步 `/manage`**：任何新增的运营能力（封禁、改 plan、看用户列表）没有进
+  `/manage` 就不算完成 —— 否则新能力不可达。
+- **同步 `docs/api-access.md` 三处**：新增对外端点必须改**端点总览表**、
+  **可靠性承诺表**、**§16 变更记录**。只改正文会漏前两处。
+- **fail-closed**：未配置 / 未登录 / 越权 → 静默关闭该出口，绝不降级放行。
+- **凭据不回显**：`bot_token`、webhook `secret`、session 原文、API key 原文
+  一律不进任何响应体（沿用 `lib/tgTargets.ts:99 TgTargetRow` 的既有纪律）。
+- 每批次一个 commit（`feat: 用户体系批次N —— …`）。
+
+**worktree 注意**：测试走 `node node_modules/vitest/vitest.mjs`；
+`better-sqlite3` binding 需对齐本机默认 node，否则整批 `ERR_DLOPEN_FAILED`。
+验证「无令牌剥字段」类行为必须带 `PUBLIC_READONLY=1`，否则本地恒走 admin 分支。
+
+---
+
+## 批次 1 · 身份底座
+
+目标：能用 Telegram 登录并拿到 session。**不含**任何订阅功能，可独立上线。
+
+### Task 1.1 三张表
+
+- Modify: `lib/db.ts`（`db.exec()` 块尾部追加）
+- Test: `lib/users.test.ts`（新）先断言三表存在、`users.tg_chat_id` UNIQUE 生效、
+  `sessions` 两个索引存在
+
+DDL 见设计 §3.1，原样照抄。**不要**加 `FOREIGN KEY` 约束 —— 全库现有表均未使用，
+保持一致（SQLite 默认不强制外键，加了反而造成"有些表强制有些不强制"的错觉）。
+
+### Task 1.2 `lib/linkCodes.ts` —— 登录码生命周期
+
+- Create: `lib/linkCodes.ts`
+- Test: `lib/linkCodes.test.ts`
+
+> **方向很要紧**：code 由 **bot 签发**（此刻 chat_id 已确定），网页只负责消费。
+> 反过来做会引入会话固定攻击 —— 理由见设计 §4.1，不要"优化"回去。
+
+```ts
+export const LOGIN_CODE_TTL_SEC = 600;
+
+/** bot 侧：/login 或 /start login 收到时签发。同一 chat 的旧码即刻作废。 */
+export function issueLoginCode(
+  db: DB,
+  tg: { chatId: string; username?: string },
+  nowSec: number,
+): string; // 16 字符 base64url
+
+/** 网页侧：GET /login?c=<code> 一次性消费。 */
+export function consumeLoginCode(
+  db: DB,
+  code: string,
+  nowSec: number,
+):
+  | { ok: true; chatId: string; username: string | null }
+  | { ok: false; reason: "unknown" | "expired" | "consumed" };
+
+export function pruneLoginCodes(db: DB, nowSec: number): number;
+```
+
+测试（T1）：签发→消费换 session 全链路；过期码拒（`reason:"expired"`）；
+已消费的码二次消费拒（`reason:"consumed"`）；未知 code 拒（`reason:"unknown"`）；
+**同一 chat 第二次 `issueLoginCode` 使第一个码失效**（防私聊里堆积多个可用码）；
+`pruneLoginCodes` 只删过期行。
+
+熵与存储：`crypto.randomBytes(12).toString("base64url")`（裸名 import，见纪律）。
+code **明文存库** —— 与 `api_keys` 的 sha256 纪律不同，理由：它是 10 分钟一次性凭证，
+且消费端需按明文主键查找；明文存储换来的是更简单的消费路径，风险由 TTL 与一次性兜住。
+
+### Task 1.3 `lib/users.ts` —— 用户事实
+
+- Create: `lib/users.ts`
+- Test: `lib/users.test.ts`（承 Task 1.1）
+
+```ts
+export type Plan = "free" | "paid";
+export type UserStatus = "active" | "suspended";
+export interface UserRow {
+  id: number;
+  tgChatId: string;
+  tgUsername: string | null;
+  plan: Plan;
+  status: UserStatus;
+  createdAt: number;
+  lastLoginAt: number | null;
+}
+export function upsertUserByTgChat(db, tg, nowSec): UserRow; // 登录即注册
+export function getUser(db, id): UserRow | null;
+export function listUsers(db): UserRow[]; // /manage 用
+export function setPlan(db, id, plan): boolean;
+export function setStatus(db, id, status): boolean;
+export function isDeliverable(db, id): boolean; // status=active && plan=paid
+```
+
+测试：首次 upsert 建行且 `plan='free'`；二次 upsert 更新 `last_login_at` 与
+`tg_username` 但**不重置** plan/status；`isDeliverable` 的四种组合。
+
+### Task 1.4 `lib/sessions.ts` —— 会话
+
+- Create: `lib/sessions.ts`
+- Test: `lib/sessions.test.ts`
+
+```ts
+export const SESSION_TTL_SEC = 30 * 86_400;
+export const SESSION_COOKIE = "ww_session";
+export function issueSession(db, userId, nowSec): string; // 返回原文，只此一次
+export function verifySession(db, raw, nowSec): UserRow | null; // ⚠️ 只读，不写
+export function revokeSession(db, raw): void;
+export function pruneSessions(db, nowSec): number;
+```
+
+存储照抄 `lib/apiKeys.ts`：sha256(raw) 入库，比较走 `tokenMatches`
+（`lib/apiGuard.ts:35`）。
+
+**测试 T6 是本任务的重点**：断言 `verifySession` 命中时**不产生任何写事务**
+（以 spy 包住 `db.prepare` 统计 `INSERT|UPDATE|DELETE`，断言为 0）。
+这条纪律刻意区别于 `verifyApiKey` 的 `last_used_at` 更新 —— session 是每请求校验，
+每次写会把页面浏览变成 WAL 写。注释里写明这个 why。
+
+### Task 1.5 `runBotCycle` 的 `/login` 签发分支
+
+- Modify: `lib/botCommands.ts`（正则 + `isCommand` 分支内）、`BOT_HELP_HTML`
+- Test: `lib/botCommands.test.ts`（补用例）
+
+正则从 `/^\/(start|help|card)\b/` 扩为 `/^\/(start|login|help|card)\b/`。
+分支逻辑：
+
+| 输入              | 行为                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| `/login`          | `issueLoginCode(chatId)` → 回 `https://<site>/login?c=<code>` |
+| `/start login`    | 同上（网页深链入口，Telegram 自动发出这条）                   |
+| `/start`（裸）    | 维持现有 `BOT_HELP_HTML` 不变                                 |
+| `/help` / `/card` | 完全不变                                                      |
+
+回复文案须含：有效期 10 分钟、**「请勿转发此链接」**（设计 §5）。
+站点 URL 取自既有 `deps.publicUrl`（`runBotCycle` 已有此依赖，无需新增 env）。
+
+测试 T8：`/login` 与 `/start login` 均签发并回链接；裸 `/start` 仍回 help；
+`/help`、`/card` 行为不变；**非命令文本的 conditionId 解析分支不受影响**（回归断言）。
+
+失败隔离：`issueLoginCode` 抛错只 warn + 回通用失败文案，
+**绝不让 offset 停止推进**（否则 bot 卡死重放该条消息）。
+
+### Task 1.6 登录消费与登出路由
+
+- Create: `app/api/auth/logout/route.ts`（POST，清 cookie + `revokeSession`）
+- Test: `lib/linkCodes.test.ts` / `lib/sessions.test.ts` 覆盖纯逻辑
+
+**没有 `/api/auth/link` 与 `link-status`** —— 反向流程下网页不签发 code、无需轮询。
+消费动作直接落在 Task 1.7 的页面路由里（`GET /login?c=<code>` 是 Server Component，
+消费后 302，不需要独立 API 端点）。
+
+Cookie 置位规则：`ww_session=…; HttpOnly; SameSite=Lax; Path=/`，
+`Secure` **仅在 `isPublicDeployment()` 为真时添加**（否则本地 http 下浏览器丢弃 cookie）。
+
+**同步 `docs/api-access.md` 三处**（`/api/auth/logout` 是新公开端点）。
+
+### Task 1.7 登录页（兼消费入口）
+
+- Create: `app/login/page.tsx`（Server Component）
+- Test: 无单测（消费逻辑已由 T1 覆盖）；由批次收尾的 `build:webpack` 兜底
+
+两种渲染态：
+
+- **带 `?c=<code>`**：服务端 `consumeLoginCode` → `upsertUserByTgChat` →
+  `issueSession` → 置 cookie → `redirect("/me")`。失败（过期/已用/未知）→
+  渲染错误态并提示「回到 Telegram 重新发送 /login」。
+- **无 `?c=`**：渲染「用 Telegram 登录」按钮，指向深链
+  `https://t.me/<BOT_USERNAME>?start=login` + 二维码（桌面扫码）+ 兜底提示
+  「也可直接在 Telegram 里对 bot 发送 `/login`」。
+
+需新增 env `TELEGRAM_BOT_USERNAME`（仅用于拼深链；缺失时**不阻断登录** ——
+隐藏深链按钮，只展示「在 Telegram 里发送 /login」的兜底路径，并在 `/api/health` 标注）。
+
+**所有文案过 `t()`**。
+
+### Task 1.8 `/me` 落地页骨架
+
+- Create: `app/me/page.tsx`（本批次只做骨架，批次 3 填充订阅功能）
+- Test: 由 `build:webpack` 兜底
+
+批次 1 必须建这个页面，否则 Task 1.7 的 `redirect("/me")` 在本批次独立上线时 404。
+
+骨架内容：**显著展示当前登录身份 `@username` / chat id** + 登出按钮 + 一句
+「订阅设置即将开放」。展示身份不只是占位 —— 它是设计 §4.1 反向流程镜像风险
+（受害者被钓鱼登入攻击者账号）的自查手段，**不可省略**。
+
+未登录访问 `/me` → `redirect("/login")`。
+
+### Task 1.9 过期清理接入
+
+- Modify: `worker/embeddedEngine.ts`（在既有 `maybePruneSeen` 调用处同节奏加两行）
+- Test: `lib/sessions.test.ts` / `lib/linkCodes.test.ts` 的 prune 用例已覆盖
+
+**不新增循环**（部署硬约束 1）。
+
+### Task 1.10 批次收尾
+
+`npm run test` 全绿 + `npm run build:webpack` →
+commit `feat: 用户体系批次1 —— Telegram 登录与 session 底座`。
+
+---
+
+## 批次 2 · 投递多租户 + 拆除地雷
+
+目标：`tg_targets` 支持 owner，且**现网两条频道在迁移前后推送不中断**。
+
+> ⚠️ 本批次触碰生产投递路径。Task 2.2 的迁移脚本必须幂等，
+> 且 Task 2.5 的回归测试必须先于 Task 2.3 的删除动作写出来。
+
+### Task 2.1 列与索引
+
+- Modify: `lib/db.ts`（ALTER 块，try/catch 吞 duplicate column）
+- Test: `lib/tgTargets.test.ts`（补断言列与索引存在）
+
+见设计 §3.2。`UNIQUE(bot_token, chat_id)` **保持不变**（理由见设计 §3.2）。
+
+### Task 2.2 env 通道迁移脚本
+
+- Create: `scripts/migrate-tg-env-targets.mjs`
+- Test: `lib/tgTargets.test.ts` 内以纯函数形式测迁移逻辑
+  （脚本只做 `openDb` + 调用该函数）
+
+逻辑：若 `tg_targets` 中不存在 `deliveryKey` 对应的行，则按 `resolveTargets` **当前**
+的 env 回退分支（`lib/tgTargets.ts:319-375`）**逐字段**建出两行，
+`owner_user_id = NULL`，`bot_token = ` env 的 token，
+`label` 保持「告警频道(env)」「策略信号频道(env)」。
+
+**幂等**：以 `(bot_token, chat_id)` 的既有 UNIQUE 做 `INSERT OR IGNORE`，重复执行无副作用。
+
+**历史 deliveryKey 不可变**：现网这两条通道的 `deliveryKey` 是 `tg_public` / `tg_paid`
+（`lib/tgTargets.ts:350/372` 注释明写「不能改」），但 DB 行的 key 规则是 `tg:${id}`。
+迁移必须保留旧 key，否则 `signal_deliveries` 台账断代、已投递的信号会重推一遍。
+**处置**：`tg_targets` 增加一列 `delivery_key TEXT`（NULL = 按 `tg:${id}` 生成），
+迁移时对这两行显式写入 `tg_public` / `tg_paid`。
+
+### Task 2.3 `resolveTargets` 改造
+
+- Modify: `lib/tgTargets.ts`（`resolveTargets` + `makeKindSender` 签名）
+- Test: `lib/tgTargets.test.ts`
+
+删除 env 回退分支与 `hasAnyRow` 判断，改为设计 §4.3 的形态：
+
+- owner 过滤：`owner_user_id == null || isDeliverable(db, owner_user_id)`
+- `bot_token === ""` → 回退官方 token（新 env `TELEGRAM_BOT_TOKEN` 已存在）
+- `deliveryKey`：`r.delivery_key ?? \`tg:${r.id}\``
+
+签名从 `resolveTargets(db, env)` 变为 `resolveTargets(db)`；`TgEnvFallback` 类型删除。
+
+### Task 2.4 调用点更新
+
+- Modify: `worker/embeddedEngine.ts`（`makeKindSender` / `resolveTargets` 调用处）
+- Test: 由 T2/T3 覆盖
+
+### Task 2.5 地雷回归测试（最高优先，先写）
+
+- Test: `lib/tgTargets.test.ts` 新增 describe「多租户下现网频道不中断」
+
+断言（设计 §7 的 T2/T3）：
+
+1. 迁移后 `resolveTargets` 返回两条 `owner_user_id IS NULL` 的行，`deliveryKey`
+   分别为 `tg_public` / `tg_paid`。
+2. **插入一个 `owner_user_id` 非空的用户 target 后，上面两条仍在结果中**
+   —— 这条就是地雷的回归锁。
+3. env 变量清空后结果不变（证明已不依赖 env）。
+4. `plan='free'` / `status='suspended'` 的用户行不出现在结果中，但行仍在库里。
+
+### Task 2.6 批次收尾
+
+跑迁移脚本的**演练**（对 `data.sqlite` 的副本执行两遍，断言幂等）→
+`npm run test` + `npm run build:webpack` →
+commit `feat: 用户体系批次2 —— 投递多租户与 env 回退分支拆除`。
+
+**上线顺序（写进 commit body）**：先部署代码 → 再跑迁移脚本 → 验证 `/api/health`
+与一条真实推送 → 才可删除 env 中的 `TELEGRAM_CHANNEL_ID` 等变量。
+
+---
+
+## 批次 3 · 订阅页 + API key 自助
+
+### Task 3.1 `WriteAccess` 扩展出 actor
+
+- Modify: `lib/apiGuard.ts`
+- Test: `lib/apiGuard.test.ts`（T7）
+
+见设计 §2.4。新增 `checkActor(req, db, env): Actor | null`
+（先看 `x-admin-token` → admin；再看 session cookie → user）。
+`checkWriteAccess` 返回值加 `actor` 字段。
+
+T7 断言：既有 39 个调用点的 `if (!access.ok)` 行为逐一不变；
+**session 永不产生 `kind:"admin"`**（提权红线）。
+
+### Task 3.2 `api_keys` 加 owner
+
+- Modify: `lib/apiKeys.ts`（`issueApiKey` 增 `ownerUserId?`，`listApiKeys` 增筛选）
+- Test: `lib/apiKeys.test.ts`
+
+存量行保持 `owner_user_id IS NULL`（= 运营者手工发的 key），不迁移。
+`webhook_endpoints` 侧**零改动** —— 它已 JOIN `api_keys`。
+
+### Task 3.3 self 路由
+
+- Create: `app/api/me/subscription/route.ts`（GET/PUT 订阅 kinds）
+  `app/api/me/keys/route.ts`（GET/POST/DELETE）
+- Test: `lib/meRoutes.test.ts`（新，纯逻辑层）
+
+**越权红线（T4/T5）**：所有查询强制 `WHERE owner_user_id = ?`，
+其中 `?` 只来自 session，**永不接受请求体传入的 id**；
+写入端对 `ops` 再校验一次并强制置 false（不信任前端）。
+
+免费用户 PUT 订阅 → 返回 402 + 公开频道链接，不写 `tg_targets`。
+
+**同步 `docs/api-access.md` 三处**。
+
+### Task 3.4 订阅页
+
+- Modify: `app/me/page.tsx`（批次 1 Task 1.8 已建骨架，此处填充功能）
+- Test: 由 build 兜底
+
+在骨架的身份展示之下，增加：`TG_KINDS` 复选框（**过滤掉 `ops`**）、当前 plan、
+公开频道链接（免费）或私聊状态（付费）、API key 列表与领取/吊销。文案全过 `t()`。
+
+### Task 3.5 批次收尾
+
+`npm run test` + `npm run build:webpack` →
+commit `feat: 用户体系批次3 —— 自助订阅页与 API key 领取`。
+
+---
+
+## 批次 4 · 运营视图
+
+### Task 4.1 `/manage` 用户区
+
+- Create: `app/manage/UsersSection.tsx`
+- Modify: `app/manage/page.tsx`、`lib/adminOverview.ts`
+- Test: `lib/adminOverview.test.ts`
+
+列表（注册时间、plan、status、私聊是否活跃、最近登录）+ 改 plan + 封禁/解封。
+**这一步是「完成」的定义的一部分**：没有它，`setPlan`/`setStatus` 不可达。
+
+### Task 4.2 健康与文档
+
+- Modify: `app/api/health/route.ts`（`TELEGRAM_BOT_USERNAME` 未配置时标注登录不可用）
+- Modify: `docs/api-access.md`（三处）、`README.md` / `README.zh-CN.md` 功能矩阵
+- Test: `lib/apiDocsContract.test.ts` 若有端点契约断言需同步
+
+### Task 4.3 批次收尾
+
+`npm run test` + `npm run build:webpack` →
+commit `feat: 用户体系批次4 —— 运营视图与文档同步`。
+
+---
+
+## 批次 5 · 投递并发化（触发式，非本期）
+
+**不要在没有触发条件时启动。** 触发条件（任一满足，见设计 §2.3）：
+付费私聊目标数 > 30 ／ 单条扇出 > 30 秒 ／ 出现 Telegram 429 `retry_after`。
+
+做法已定：把 `makeKindSender` 收敛到 `lib/signalDelivery.ts` 的 `DeliveryChannel`
+范式（claim-then-send + `SEND_GAP_MS` + `MAX_SENDS_PER_CYCLE` + 顺延不丢失），
+**不新建队列表**。同时规划 `signal_deliveries` 的保留窗口与清理
+（它是唯一随用户数线性膨胀的表）。
+
+---
+
+## 验收清单（全批次完成后）
+
+- [ ] 陌生人能完成注册登录：`/login` 点深链（或在 TG 直接发 `/login`）→ 点 bot 回复的链接 → 落到 `/me`
+- [ ] `/me` 显著展示当前登录的 `@username`（钓鱼自查面）
+- [ ] 现网 `tg_public` / `tg_paid` 两条频道在迁移前后推送未中断，`deliveryKey` 未变
+- [ ] 付费用户勾选 kinds 后能在私聊收到，免费用户不能
+- [ ] 用户 A 无法读写用户 B 的任何数据（T4 全绿）
+- [ ] `ops` 类在用户侧完全不可达（T5 全绿）
+- [ ] session 校验不产生写事务（T6 全绿）
+- [ ] `/manage` 能看到用户列表并改 plan / 封禁
+- [ ] `docs/api-access.md` 三处均已同步
+- [ ] 中英两种语言下无裸露的未翻译文案
+- [ ] `npm run test` 全绿、`npm run build:webpack` 通过
