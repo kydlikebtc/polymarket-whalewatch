@@ -381,8 +381,13 @@ T7 断言：既有 39 个调用点的 `if (!access.ok)` 行为逐一不变；
 
 ### Task 3.3 存量 key → dev 用户迁移
 
-- Create: `scripts/migrate-keys-to-dev-users.mjs`
-- Test: `lib/apiKeys.test.ts` 内以纯函数形式测迁移逻辑（T11）
+- Modify: `lib/apiKeys.ts`（`migrateKeysToDevUsers` + `countOwnerlessKeys`）、
+  `worker/embeddedEngine.ts`
+- Test: `lib/apiKeys.test.ts`（T11）
+
+> **实现修正（2026-09-15）**：与批次 2 同理，改为**引擎启动时自动执行**而非
+> 独立脚本。手工脚本会留下「代码已部署但迁移没跑」的窗口，那期间所有存量 key
+> 在 `/api/me/keys` 与运营列表里都是无主状态。
 
 对每个 `owner_user_id IS NULL` 的存量 key：`createDevUser(db, key.label)` →
 回写 `api_keys.owner_user_id`。**一个 key 一个 dev 用户**（设计 §3.2：
@@ -391,8 +396,12 @@ T7 断言：既有 39 个调用点的 `if (!access.ok)` 行为逐一不变；
 **幂等**：只处理 `owner_user_id IS NULL` 的行；重复执行时该集合为空，无副作用。
 若同 label 的 dev 用户已存在（上一次跑到一半中断），复用它而非新建。
 
-迁移后断言：`SELECT COUNT(*) FROM api_keys WHERE owner_user_id IS NULL` = 0。
-**这条断言要进脚本本身**，不只在测试里 —— 迁移没跑干净必须当场可见。
+迁移后断言：`countOwnerlessKeys(db) === 0`。**这条断言在运行时跑**（启动日志里
+`⚠️ 仍有 N 把无主 API key`），不只在测试里 —— 迁移没跑干净是静默的。
+
+`ensureDevUser`（`lib/users.ts`）是「按 label 取/建 dev 用户」的唯一入口，
+迁移、`/api/admin/keys`、`scripts/issue-key.ts` 三处共用它 —— 否则它们会对
+「同一个 label 该不该复用同一账号」给出不同答案。
 
 ### Task 3.4 免费层白名单
 
@@ -455,10 +464,12 @@ commit `feat: 用户体系批次3 —— 自助订阅页、API key 领取与存�
 
 ### Task 4.1 `/manage` 用户区
 
-- Create: `app/manage/UsersSection.tsx`
-- Modify: `app/manage/page.tsx`、`lib/adminOverview.ts`
-- Create: `app/api/admin/users/route.ts`
-- Test: `lib/adminOverview.test.ts`
+- Create: `app/manage/UsersSection.tsx`、`app/api/admin/users/route.ts`
+- Modify: `app/manage/page.tsx`（挂进「02 🚚 下游管线」的子 tab）
+- Test: 端到端 curl（17 条断言，见 Task 4.4）
+
+放在「下游管线」而非「对外产出」：它管的是「谁在收」，与 🅐/🅑 的「往哪儿发」
+是同一类决定。
 
 四项能力，缺一则对应的 lib 函数不可达：
 
@@ -476,7 +487,7 @@ commit `feat: 用户体系批次3 —— 自助订阅页、API key 领取与存�
 
 ### Task 4.2 `/manage` 免费层白名单区
 
-- Modify: `app/manage/` 的相应 Section（与 Task 4.1 同页或相邻）
+- Modify: `app/manage/UsersSection.tsx`（与用户列表同区，不另起 Section）
 - Test: `lib/freePlanKinds.test.ts` 已覆盖逻辑
 
 渲染 `TG_KINDS` 复选框写 `free_plan_kinds`，**`ops` 不出现在此处**。

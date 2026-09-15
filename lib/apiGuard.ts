@@ -38,8 +38,20 @@ export function tokenMatches(provided: string, expected: string): boolean {
   return timingSafeEqual(h(provided), h(expected));
 }
 
+/**
+ * 谁在调这个接口。
+ *
+ * **session 永不产出 `admin`** —— admin 只能由 ADMIN_TOKEN 换来。这是提权红线:
+ * 一旦网页会话能变成 admin,任何能登录的人就能改阈值、改别人的 plan。
+ * 用户身份的解析在 lib/actor.ts(那里要碰 db,本模块刻意保持无 db 依赖)。
+ */
+export type Actor =
+  | { kind: "admin" }
+  | { kind: "user"; userId: number; plan: "free" | "paid" | "dev" };
+
 export type WriteAccess =
-  { ok: true } | { ok: false; status: 401 | 403; error: string };
+  | { ok: true; actor: Actor }
+  | { ok: false; status: 401 | 403; error: string };
 
 /**
  * Gate for mutating routes (config writes). In a public deployment the caller
@@ -50,7 +62,8 @@ export function checkWriteAccess(
   req: Request,
   env: EnvLike = process.env,
 ): WriteAccess {
-  if (!isPublicDeployment(env)) return { ok: true };
+  // 本地开发等同 admin:没有公开部署就没有令牌这回事,友好度优先。
+  if (!isPublicDeployment(env)) return { ok: true, actor: { kind: "admin" } };
   const expected = (env.ADMIN_TOKEN ?? "").trim();
   if (!expected) {
     return {
@@ -61,7 +74,9 @@ export function checkWriteAccess(
     };
   }
   const provided = req.headers.get("x-admin-token") ?? "";
-  if (tokenMatches(provided, expected)) return { ok: true };
+  if (tokenMatches(provided, expected)) {
+    return { ok: true, actor: { kind: "admin" } };
+  }
   return {
     ok: false,
     status: 401,

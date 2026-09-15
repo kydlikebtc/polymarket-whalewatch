@@ -33,5 +33,51 @@ export const DICT_ACCOUNT: Record<string, string> = {
   "退出中…": "Signing out…",
   "如果上面显示的不是你本人的 Telegram 账号，请立即退出登录。":
     "If the Telegram account shown above is not yours, sign out immediately.",
-  "订阅设置即将开放。": "Subscription settings coming soon.",
+
+  // -------- /me 订阅区
+  信号订阅: "Signal subscriptions",
+  "免费档通过公开频道接收信号，无需逐条订阅。":
+    "The free tier receives signals through the public channel — no per-type subscription needed.",
+  加入公开频道: "Join the public channel",
+  "升级后可开启零延迟私聊推送，并自选接收哪些类型。":
+    "Upgrade to enable zero-delay direct messages and choose which types you receive.",
+
+  // -------- /me API key 区
+  "请立即保存，这串明文只显示这一次：":
+    "Save this now — the plaintext key is shown only once:",
+  吊销: "Revoke",
+  "还没有 API key。": "No API keys yet.",
+  "签发新 key": "Issue a new key",
+
+  // -------- 通用反馈
+  "加载失败，请刷新重试": "Failed to load — please refresh and try again",
+  保存失败: "Save failed",
+  签发失败: "Failed to issue key",
+
+  // -------- 订阅类型的名称与说明
+  //
+  // ⚠️ 这一组是 **i18n 覆盖闸查不到的盲区**:MeView 里写的是 `t(k.label)`
+  // ——变量不是字面量,coverage.test.ts 只扫 t("字面量") 的形式,漏译不会
+  // 报红,只会在英文界面裸露中文。改 KIND_LABEL 时必须手工同步这里。
+  //
+  // 文案是 lib/tgTargets.TG_KINDS 的简化版(那边带编号分组,是数据层视角;
+  // 这里面向订阅者要短),所以不能直接复用那边的键。
+  "🐳 大额成交": "🐳 Whale trades",
+  "单笔达阈值的大单/巨鲸/聪明钱":
+    "Single fills above threshold — large orders, whales, smart money",
+  "🔥 聪明钱共识": "🔥 Smart-money consensus",
+  多个白名单钱包同向买入:
+    "Multiple whitelisted wallets buying the same outcome",
+  几乎同时出生的新钱包同向买入:
+    "Freshly created wallets buying the same outcome at nearly the same time",
+  "📡 策略信号": "📡 Strategy signals",
+  策略档位的进出场信号: "Entry and exit signals from the strategy tiers",
+  "📊 市场脉搏日榜": "📊 Daily market pulse",
+  每日一条市场汇总: "One market summary per day",
+  "📋 每日战报": "📋 Daily scorecard",
+  "昨日结算的告警,赢输都列":
+    "Yesterday's settled alerts — both wins and losses",
+  "📊 周报成绩单": "📊 Weekly report card",
+  "每周一条近 7 天纸面战绩":
+    "One per week: paper track record over the last 7 days",
 };

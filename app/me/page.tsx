@@ -11,6 +11,12 @@ export const dynamic = "force-dynamic";
 
 const DB_PATH = process.env.DASH_DB || "data.sqlite";
 
+// 免费档的信号入口。与 app/ui.tsx 顶栏的「TG 频道」同一个地址 ——
+// 频道是广播,扇出成本恒为 1,所以免费层不需要(也拿不到)私聊投递。
+const PUBLIC_CHANNEL_URL =
+  process.env.NEXT_PUBLIC_TG_CHANNEL_URL ??
+  "https://t.me/Polymarket_WhaleWatch";
+
 // 「我的」页(2026-09-15 用户体系批次 1:骨架)。
 //
 // 本批次只做身份展示 + 登出;订阅勾选与 API key 自助领取在批次 3 填进来。
@@ -38,6 +44,7 @@ export default async function MePage() {
       identity={user.tgUsername ? `@${user.tgUsername}` : (user.label ?? "—")}
       chatId={user.tgChatId}
       plan={user.plan}
+      channelUrl={PUBLIC_CHANNEL_URL}
     />
   );
 }

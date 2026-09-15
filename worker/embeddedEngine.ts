@@ -62,6 +62,10 @@ import {
 } from "../lib/webhookDelivery";
 import { runBusWebhookCycle } from "../lib/busWebhook";
 import { runBotCycle, type BotUpdate } from "../lib/botCommands";
+import {
+  countOwnerlessKeys,
+  migrateKeysToDevUsers,
+} from "../lib/apiKeys";
 import { buildMarketCard, resolveMarketInput } from "../lib/marketCard";
 import { createXClient } from "../lib/xPublisher";
 import { markPosted, resolveXCreds } from "../lib/xAccounts";
@@ -183,6 +187,22 @@ export function startAlertEngine(): void {
     }
   } catch (e) {
     console.error("[engine] TG env 通道迁移失败:", e);
+  }
+  // 存量 api_keys 认主(2026-09-15 批次 3,幂等):一个 key 一个同名 dev 用户。
+  // 同样挂在启动而不是手工脚本 —— 否则会留下「代码已部署但迁移没跑」的窗口,
+  // 那期间所有存量 key 在 /api/me/keys 与运营列表里都是无主状态。
+  try {
+    const moved = migrateKeysToDevUsers(db, Math.floor(Date.now() / 1000));
+    if (moved > 0) {
+      console.log(`[engine] 已把 ${moved} 把存量 API key 收编到 dev 用户名下`);
+    }
+    // 断言留在运行时:迁移没跑干净是静默的,必须当场可见。
+    const left = countOwnerlessKeys(db);
+    if (left > 0) {
+      console.error(`[engine] ⚠️ 仍有 ${left} 把无主 API key —— 迁移未跑干净`);
+    }
+  } catch (e) {
+    console.error("[engine] API key 认主迁移失败:", e);
   }
   // 按类型建 sender:每类只发给勾选了它的目标,一个频道挂了不拖累其他。
   // 每次调用重新解析,所以后台改完开关下一条消息就生效,无需重启。

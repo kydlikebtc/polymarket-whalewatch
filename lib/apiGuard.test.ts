@@ -97,7 +97,28 @@ describe("checkWriteAccess", () => {
   it("allows with the correct token", () => {
     expect(checkWriteAccess(req({ "x-admin-token": "s3cret" }), PROD)).toEqual({
       ok: true,
+      actor: { kind: "admin" },
     });
+  });
+
+  // T7:actor 是**纯增量**扩展 —— 既有的 39 处调用点只判断 .ok,加一个字段
+  // 不会改变它们的行为。这两条锁住「不变的部分确实没变」。
+  it("既有调用点的 if (!access.ok) 判据不受 actor 影响", () => {
+    const allowed = checkWriteAccess(req({ "x-admin-token": "s3cret" }), PROD);
+    const denied = checkWriteAccess(req({}), PROD);
+    expect(allowed.ok).toBe(true);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.status).toBe(401);
+  });
+
+  it("⚠️ 提权红线:ADMIN_TOKEN 是 admin 的唯一来源", () => {
+    // 本模块不看 cookie,也就不可能从会话里变出 admin。用户身份的解析在
+    // lib/actor.ts,那里对 session 只发 kind:"user"。
+    const withCookie = checkWriteAccess(
+      req({ cookie: "ww_session=whatever" }),
+      PROD,
+    );
+    expect(withCookie.ok).toBe(false);
   });
 });
 

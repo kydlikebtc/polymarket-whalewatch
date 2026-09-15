@@ -127,6 +127,19 @@ export function createDevUser(db: DB, label: string, nowSec: number): UserRow {
   return getUser(db, Number(res.lastInsertRowid))!;
 }
 
+/**
+ * 按 label 取 dev 用户,没有就建 —— 「发一把 key 给某个消费者」的唯一入口。
+ *
+ * admin 手工发 key 与存量 key 迁移共用它,于是两条路径不会对「同一个 label
+ * 该不该复用同一个账号」给出不同答案。
+ */
+export function ensureDevUser(db: DB, label: string, nowSec: number): UserRow {
+  const existing = db
+    .prepare(`${SELECT} WHERE plan = 'dev' AND label = ?`)
+    .get(label) as Row | undefined;
+  return existing ? toUser(existing) : createDevUser(db, label, nowSec);
+}
+
 /** 仅 admin。返回 false = 目标用户不存在。 */
 export function setPlan(db: DB, id: number, plan: Plan): boolean {
   return (

@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { openDb } from "./db";
+import { openDb, type DB } from "./db";
+import { createDevUser, listUsers } from "./users";
 import {
+  countOwnerlessKeys,
+  migrateKeysToDevUsers,
   issueApiKey,
   listApiKeys,
   revokeApiKey,
@@ -160,5 +163,72 @@ describe("权限域", () => {
       "large",
       "strategy",
     ]);
+  });
+});
+
+// --- T11 存量 key 收编到 dev 用户(2026-09-15 批次 3)----------------------
+describe("存量 key 迁移到 dev 用户", () => {
+  const seedOrphan = (db: DB, label: string) =>
+    db
+      .prepare(
+        "INSERT INTO api_keys (key_hash, label, tier, created_at) VALUES (?, ?, 'realtime', 1)",
+      )
+      .run(`hash_${label}`, label);
+
+  it("每个存量 key 迁出一个同名 dev 用户", () => {
+    const db = openDb(":memory:");
+    seedOrphan(db, "mm-mobile");
+    seedOrphan(db, "另一个消费者");
+
+    expect(migrateKeysToDevUsers(db, 1_800_000_000)).toBe(2);
+
+    const users = listUsers(db);
+    expect(users).toHaveLength(2);
+    expect(users.every((u) => u.plan === "dev")).toBe(true);
+    expect(users.map((u) => u.label).sort()).toEqual(
+      ["mm-mobile", "另一个消费者"].sort(),
+    );
+  });
+
+  it("迁移后没有无主 key —— 这条断言也在运行时跑", () => {
+    const db = openDb(":memory:");
+    seedOrphan(db, "mm-mobile");
+    migrateKeysToDevUsers(db, 1_800_000_000);
+    expect(countOwnerlessKeys(db)).toBe(0);
+  });
+
+  it("幂等:重复执行不再产生新用户", () => {
+    const db = openDb(":memory:");
+    seedOrphan(db, "mm-mobile");
+    migrateKeysToDevUsers(db, 1_800_000_000);
+    expect(migrateKeysToDevUsers(db, 1_800_000_000)).toBe(0);
+    expect(listUsers(db)).toHaveLength(1);
+  });
+
+  it("上次跑到一半中断:同 label 的 dev 用户被复用,不建第二个", () => {
+    const db = openDb(":memory:");
+    seedOrphan(db, "mm-mobile");
+    migrateKeysToDevUsers(db, 1_800_000_000);
+    // 再来一个同 label 的存量 key（同一消费者换发的新 key）
+    db.prepare(
+      "INSERT INTO api_keys (key_hash, label, tier, created_at) VALUES ('h2', 'mm-mobile', 'realtime', 1)",
+    ).run();
+    migrateKeysToDevUsers(db, 1_800_000_000);
+    expect(listUsers(db)).toHaveLength(1);
+    expect(countOwnerlessKeys(db)).toBe(0);
+  });
+
+  it("空库是 no-op", () => {
+    const db = openDb(":memory:");
+    expect(migrateKeysToDevUsers(db, 1_800_000_000)).toBe(0);
+  });
+
+  it("新签发的 key 必须带 owner —— 迁移后不再有无主 key 的入口", () => {
+    const db = openDb(":memory:");
+    const dev = createDevUser(db, "新消费者", 1_800_000_000);
+    issueApiKey(db, { label: "k", tier: "realtime", ownerUserId: dev.id });
+    expect(countOwnerlessKeys(db)).toBe(0);
+    expect(listApiKeys(db, dev.id)).toHaveLength(1);
+    expect(listApiKeys(db, 999)).toHaveLength(0);
   });
 });

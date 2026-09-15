@@ -5,6 +5,7 @@
 import "dotenv/config";
 import { issueApiKey } from "../lib/apiKeys";
 import { openDb } from "../lib/db";
+import { ensureDevUser } from "../lib/users";
 
 const [label, tierRaw] = process.argv.slice(2);
 if (!label) {
@@ -20,8 +21,13 @@ if (tierRaw && tierRaw !== "realtime" && tierRaw !== "delayed") {
 
 const db = openDb(process.env.DASH_DB ?? "data.sqlite");
 try {
-  const issued = issueApiKey(db, { label, tier });
-  console.log(`✅ 已签发 #${issued.id} · ${label} · ${tier}`);
+  // 每个 key 必有主(2026-09-15 批次 3):按 label 取/建一个 dev 用户。
+  // 与 /api/admin/keys 和存量迁移共用 ensureDevUser —— 同 label 复用同一账号。
+  const owner = ensureDevUser(db, label, Math.floor(Date.now() / 1000));
+  const issued = issueApiKey(db, { label, tier, ownerUserId: owner.id });
+  console.log(
+    `✅ 已签发 #${issued.id} · ${label} · ${tier} · 归属 dev 用户 #${owner.id}`,
+  );
   console.log(`   ${issued.key}`);
   console.log("   明文只显示这一次,库中仅存 sha256 — 请立即保存并交付订户。");
   console.log("   吊销: DELETE /api/admin/keys?id=" + issued.id);

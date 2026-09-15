@@ -9,6 +9,7 @@ import EventsSection from "./EventsSection";
 import ViewsSection from "./ViewsSection";
 import HealthSection, { type HealthReport } from "./HealthSection";
 import KeysSection from "./KeysSection";
+import UsersSection from "./UsersSection";
 import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
 import SignalsSection from "./SignalsSection";
@@ -114,6 +115,9 @@ const PIPE_SUBS = [
   { id: "tg", label: "🅐 Telegram" },
   { id: "keys", label: "🅑 API key + webhook" },
   { id: "x", label: "🅒 𝕏 播报" },
+  // 订阅者(2026-09-15):放在「下游管线」而非「对外产出」—— 它管的是
+  // 「谁在收」,与 🅐/🅑 的「往哪儿发」是同一类决定。
+  { id: "users", label: "👤 订阅者" },
   // 深度卡是管线而非信号线:它不产出事件,它是一条**按需**对外供数的通道,
   // 而且是全站唯一会打上游的那条 —— 预算与背压的旋钮该和其它对外通道放一起。
   { id: "card", label: "🎯 市场深度卡" },
@@ -553,6 +557,7 @@ export default function ManagePage() {
             </>
           )}
           {pipeSub === "keys" && <KeysSection token={token} />}
+          {pipeSub === "users" && <UsersSection token={token} />}
           {pipeSub === "x" && <XAccountsSection token={token} />}
         </>
       )}

@@ -6,6 +6,7 @@ import {
   revokeApiKey,
 } from "../../../../lib/apiKeys";
 import { openDb } from "../../../../lib/db";
+import { ensureDevUser } from "../../../../lib/users";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,12 +47,17 @@ export async function POST(req: Request) {
   }
   const db = openDash();
   try {
-    const issued = issueApiKey(db, body);
+    // 每个 key 必有主(2026-09-15 批次 3)。admin 手工发 key = 发给某个程序化
+    // 消费者,于是按 label 取/建一个 dev 用户作为归属 —— 与存量 key 迁移
+    // 共用 ensureDevUser,两条路径对「同 label 是否复用同一账号」答案一致。
+    const owner = ensureDevUser(db, body.label, Math.floor(Date.now() / 1000));
+    const issued = issueApiKey(db, { ...body, ownerUserId: owner.id });
     return Response.json({
       id: issued.id,
       key: issued.key,
       label: body.label,
       tier: body.tier,
+      ownerUserId: owner.id,
       busTypes: body.busTypes?.length ? body.busTypes : null,
       notice: "明文 key 只显示这一次,库中仅存哈希 — 请立即保存",
     });

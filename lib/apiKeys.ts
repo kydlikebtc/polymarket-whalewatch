@@ -2,6 +2,7 @@
 // 不了 "node:" scheme,裸内置名在 webpack 与 turbopack 都工作。
 import { createHash, randomBytes } from "crypto";
 import type { DB } from "./db";
+import { ensureDevUser } from "./users";
 
 // 对外信号批次 2:多租户只读密钥。
 // 与 SIGNAL_FEED_TOKEN(env 单 token)的关系:env token 保留为 mm-mobile
@@ -30,6 +31,15 @@ export function issueApiKey(
      * 省略/空数组 = 全部 —— 既有 key 与不关心分类的订阅方语义不变。
      */
     busTypes?: string[] | null;
+    /**
+     * key 的主人。**必填** —— 迁移后每个 key 都有主(存量 key 在
+     * migrateKeysToDevUsers 里被收编到 dev 用户名下)。
+     *
+     * 设成必填而不是可选,是为了不留重新引入 NULL 的口子:一旦允许省略,
+     * 查询就得重新写成 `owner_user_id IS NULL OR = ?`,而漏写任何一处
+     * 都是越权或漏查。
+     */
+    ownerUserId: number;
   },
   nowSec: number = Math.floor(Date.now() / 1000),
 ): IssuedKey {
@@ -38,7 +48,7 @@ export function issueApiKey(
   const key = `wlk_${randomBytes(24).toString("base64url")}`;
   const res = db
     .prepare(
-      "INSERT INTO api_keys (key_hash, label, tier, created_at, bus_types) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO api_keys (key_hash, label, tier, created_at, bus_types, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .run(
       hashKey(key),
@@ -50,6 +60,7 @@ export function issueApiKey(
       opts.busTypes && opts.busTypes.length > 0
         ? JSON.stringify(opts.busTypes)
         : null,
+      opts.ownerUserId,
     );
   return { id: Number(res.lastInsertRowid), key };
 }
@@ -171,16 +182,24 @@ export interface ApiKeyRow {
   createdAt: number;
   revokedAt: number | null;
   lastUsedAt: number | null;
+  ownerUserId: number | null;
 }
 
-/** 管理列表:无明文无 hash(hash 也是秘密的影子,列表用不着它)。 */
-export function listApiKeys(db: DB): ApiKeyRow[] {
+/**
+ * 管理列表:无明文无 hash(hash 也是秘密的影子,列表用不着它)。
+ *
+ * 传 ownerUserId 则只列这个人的 —— /api/me/keys 走这条,且那个 id **只能
+ * 来自 session**,永不接受请求体传入(越权红线)。
+ */
+export function listApiKeys(db: DB, ownerUserId?: number): ApiKeyRow[] {
+  const where = ownerUserId == null ? "" : " WHERE owner_user_id = ?";
+  const args = ownerUserId == null ? [] : [ownerUserId];
   return (
     db
       .prepare(
-        "SELECT id, label, tier, created_at, revoked_at, last_used_at, bus_types FROM api_keys ORDER BY id",
+        `SELECT id, label, tier, created_at, revoked_at, last_used_at, bus_types, owner_user_id FROM api_keys${where} ORDER BY id`,
       )
-      .all() as {
+      .all(...args) as {
       id: number;
       label: string;
       tier: string;
@@ -188,6 +207,7 @@ export function listApiKeys(db: DB): ApiKeyRow[] {
       revoked_at: number | null;
       last_used_at: number | null;
       bus_types: string | null;
+      owner_user_id: number | null;
     }[]
   ).map((r) => ({
     id: r.id,
@@ -197,5 +217,53 @@ export function listApiKeys(db: DB): ApiKeyRow[] {
     revokedAt: r.revoked_at,
     lastUsedAt: r.last_used_at,
     busTypes: parseBusTypes(r.bus_types),
+    ownerUserId: r.owner_user_id,
   }));
+}
+
+/**
+ * 把存量 api_keys 收编到 dev 用户名下(2026-09-15 批次 3,一次性、幂等)。
+ *
+ * 为什么不让 owner_user_id 保持 NULL 表示「运营者手工发的 key」—— 那是**隐式
+ * 语义**:NULL 同时意味着「没有主人」和「主人是运营者」,于是每处查询都得写
+ * `WHERE owner_user_id IS NULL OR owner_user_id = ?`,漏写任何一处就是越权或
+ * 漏查。收编之后所有查询统一成 `WHERE owner_user_id = ?`,那个口子从根上消失。
+ *
+ * **一个 key 一个 dev 用户**(而非全部塞进一个「运营者」账号):保留按消费者
+ * 粒度封禁/降级/看用量的能力。合并成单账号会让「封一个」变成「封一片」。
+ *
+ * 幂等:只处理 owner_user_id IS NULL 的行;同 label 的 dev 用户已存在时复用
+ * (上一次跑到一半中断的情形),不重复建。
+ */
+export function migrateKeysToDevUsers(db: DB, nowSec: number): number {
+  const orphans = db
+    .prepare(
+      "SELECT id, label FROM api_keys WHERE owner_user_id IS NULL ORDER BY id",
+    )
+    .all() as { id: number; label: string }[];
+  if (orphans.length === 0) return 0;
+
+  const setOwner = db.prepare(
+    "UPDATE api_keys SET owner_user_id = ? WHERE id = ?",
+  );
+
+  let n = 0;
+  for (const k of orphans) {
+    setOwner.run(ensureDevUser(db, k.label, nowSec).id, k.id);
+    n++;
+  }
+  return n;
+}
+
+/**
+ * 迁移是否跑干净了。**断言留在运行时而不只在测试里** —— 迁移没跑完的后果
+ * (owner 为空的 key 在 self 路由里谁都查不到、在 admin 列表里没有归属)
+ * 是静默的,必须当场可见。
+ */
+export function countOwnerlessKeys(db: DB): number {
+  return (
+    db
+      .prepare("SELECT COUNT(*) AS n FROM api_keys WHERE owner_user_id IS NULL")
+      .get() as { n: number }
+  ).n;
 }
