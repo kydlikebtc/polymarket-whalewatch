@@ -11,6 +11,7 @@ import { sendMessage } from "../lib/telegram";
 import {
   makeKindSender,
   markSendResult,
+  migrateEnvTargets,
   resolveTargets,
   type TgKind,
 } from "../lib/tgTargets";
@@ -162,21 +163,33 @@ export function startAlertEngine(): void {
   const cfg = parseConfig(process.env);
   const dbPath = process.env.DASH_DB || "data.sqlite";
   const db: DB = openDb(dbPath);
-  // TG 投递目标:后台可管理的「bot + 频道」行,库里一行都没有时回退到
-  // env 的 TELEGRAM_BOT_TOKEN/CHANNEL_ID(见 lib/tgTargets.resolveTargets
-  // —— 这条回退是生产安全线,升级不能让现网静默停推)。
-  const tgEnv = {
-    botToken: cfg.telegramBotToken,
-    alertChatId: cfg.telegramChannelId,
-    signalChatId: cfg.telegramSignalChannelId,
-    publicDelayMin: cfg.signalPublicDelayMin,
-  };
+  // TG 投递目标:全部是库行。env 的 TELEGRAM_BOT_TOKEN/CHANNEL_ID 在启动时
+  // **一次性迁成真实行**(幂等),之后 resolveTargets 不再看 env ——
+  // 旧的「库里没行才回退 env」语义在多租户下会反转成事故:第一个用户注册
+  // 插入一行,现网两条频道当场静默停推。详见 lib/tgTargets.migrateEnvTargets。
+  try {
+    const migrated = migrateEnvTargets(
+      db,
+      {
+        botToken: cfg.telegramBotToken,
+        alertChatId: cfg.telegramChannelId,
+        signalChatId: cfg.telegramSignalChannelId,
+        publicDelayMin: cfg.signalPublicDelayMin,
+      },
+      Math.floor(Date.now() / 1000),
+    );
+    if (migrated > 0) {
+      console.log(`[engine] 已把 ${migrated} 条 env TG 通道迁成库行`);
+    }
+  } catch (e) {
+    console.error("[engine] TG env 通道迁移失败:", e);
+  }
   // 按类型建 sender:每类只发给勾选了它的目标,一个频道挂了不拖累其他。
   // 每次调用重新解析,所以后台改完开关下一条消息就生效,无需重启。
   // undefined = 当前没有目标要这一类 → 调用方整段跳过(沿用既有的
   // `send?: ...` 可选语义)。
   const kindSender = (kind: TgKind) => {
-    const raw = makeKindSender(db, tgEnv, kind);
+    const raw = makeKindSender(db, kind);
     // Health-instrumented:连续失败计数落 config 表(/api/alerts →
     // alerts 页红条),超阈值推一条自诊断。错误原样 rethrow,claim 回滚 /
     // 毒帖语义不变 —— 见 lib/telegramHealth。
@@ -850,10 +863,10 @@ export function startAlertEngine(): void {
     // 实时发 VIP 群、又延迟 15 分钟发公开频道,后台随时改。
     //
     // ⚠️ key 取 target.deliveryKey 而不是现编:signal_deliveries 主键含
-    // channel,换键会把历史上投过的信号全部重投一遍。env 回退目标因此
-    // 沿用现网原键(tg_paid / tg_public),详见 lib/tgTargets。
+    // channel,换键会把历史上投过的信号全部重投一遍。从 env 迁过来的两行因此
+    // 在 delivery_key 列里保留了现网原键(tg_paid / tg_public),详见 lib/tgTargets。
     const buildTgChannels = (): DeliveryChannel[] =>
-      resolveTargets(db, tgEnv)
+      resolveTargets(db)
         .filter((t) => t.kinds.strategy)
         .map((t) => ({
           key: t.deliveryKey,

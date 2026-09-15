@@ -8,11 +8,13 @@ import {
   listTargets,
   markSendResult,
   makeKindSender,
+  migrateEnvTargets,
   resolveTargets,
   setPaused,
   updateTarget,
   type TgKind,
 } from "./tgTargets";
+import { setPlan, setStatus, upsertUserByTgChat } from "./users";
 
 const NOW = 1_800_000_000;
 const ENV = {
@@ -94,53 +96,24 @@ describe("目标 CRUD", () => {
   });
 });
 
-describe("resolveTargets · env 向后兼容", () => {
-  it("库里没有目标时,从 env 合成两条 —— 升级不能让线上静默停推", () => {
-    // 这条是生产安全线:TELEGRAM_BOT_TOKEN/CHANNEL_ID 是现网正在用的配置,
-    // 加了后台管理就把它们忽略掉,等于一次升级打断所有推送。
+describe("resolveTargets · 迁移后不再依赖 env", () => {
+  // 旧的「env 向后兼容」一组测试已连同 env 回退分支一起删除(2026-09-15 批次 2)。
+  // 它们断言的行为现在分别由这两处承担:
+  //   · 「从 env 合成两条通道」→ migrateEnvTargets(见「多租户」一组)
+  //   · 「沿用历史 deliveryKey」→ 同上,且那是防台账断代的硬约束
+  // 而「库里一有行 env 就完全让位」这个行为**已被刻意移除** —— 它正是那颗
+  // 会让第一个用户注册打断现网推送的地雷。
+
+  it("只配了告警频道时只迁一条", () => {
     const db = openDb(":memory:");
-    const t = resolveTargets(db, ENV);
-    expect(t).toHaveLength(2);
-    const alert = t.find((x) => x.chatId === "@public")!;
-    const vip = t.find((x) => x.chatId === "@vip")!;
-    // 告警频道收大单/共识/运维,外加延迟版策略信号(现网的公开延迟通道)。
-    // cohort 与内容引擎三类(pulse/scorecard/weekly)不进 env 回退 ——
-    // 新能力默认关的纪律贯穿零配置路径,显式建目标才开。
-    expect(alert.kinds).toEqual({
-      large: true,
-      consensus: true,
-      cohort: false,
-      strategy: true,
-      pulse: false,
-      scorecard: false,
-      weekly: false,
-      ops: true,
-    });
-    expect(alert.delayMin).toBe(15);
-    expect(alert.source).toBe("env");
-    // 策略频道零延迟,只收策略信号。
-    expect(vip.kinds.strategy).toBe(true);
-    expect(vip.kinds.large).toBe(false);
-    expect(vip.delayMin).toBe(0);
+    expect(migrateEnvTargets(db, { ...ENV, signalChatId: "" }, NOW)).toBe(1);
+    expect(resolveTargets(db)).toHaveLength(1);
   });
 
-  it("只配了告警频道时只合成一条", () => {
+  it("没有 bot token 时一条都不迁(功能整体未启用)", () => {
     const db = openDb(":memory:");
-    expect(resolveTargets(db, { ...ENV, signalChatId: "" })).toHaveLength(1);
-  });
-
-  it("没有 bot token 时一条都没有(功能整体未启用)", () => {
-    const db = openDb(":memory:");
-    expect(resolveTargets(db, { ...ENV, botToken: "" })).toHaveLength(0);
-  });
-
-  it("库里一旦有目标,env 完全让位 —— 不与后台配置叠加造成重复推送", () => {
-    const db = openDb(":memory:");
-    seed(db);
-    const t = resolveTargets(db, ENV);
-    expect(t).toHaveLength(1);
-    expect(t[0].chatId).toBe("@chan1");
-    expect(t[0].source).toBe("db");
+    expect(migrateEnvTargets(db, { ...ENV, botToken: "" }, NOW)).toBe(0);
+    expect(resolveTargets(db)).toHaveLength(0);
   });
 
   it("暂停的目标不参与解析,但仍留在管理列表里", () => {
@@ -148,15 +121,15 @@ describe("resolveTargets · env 向后兼容", () => {
     const id = seed(db);
     seed(db, { chatId: "@chan2" });
     setPaused(db, id, true);
-    expect(resolveTargets(db, ENV).map((x) => x.chatId)).toEqual(["@chan2"]);
+    expect(resolveTargets(db).map((x) => x.chatId)).toEqual(["@chan2"]);
     expect(listTargets(db)).toHaveLength(2);
   });
 
-  it("全部暂停时不回退 env —— 那是运营者的明确意图,不该被「善意」覆盖", () => {
+  it("全部暂停时结果为空 —— 那是运营者的明确意图", () => {
     const db = openDb(":memory:");
     const id = seed(db);
     setPaused(db, id, true);
-    expect(resolveTargets(db, ENV)).toHaveLength(0);
+    expect(resolveTargets(db)).toHaveLength(0);
   });
 });
 
@@ -219,15 +192,13 @@ describe("投递健康度", () => {
 });
 
 describe("makeKindSender · 扇出与失败隔离", () => {
-  const env = { ...ENV, botToken: "" }; // 关掉 env 回退,只测库里的目标
-
   it("同一条消息扇出到所有勾选了该类型的目标", async () => {
     const db = openDb(":memory:");
     seed(db, { chatId: "@a", kinds: { large: true } });
     seed(db, { chatId: "@b", kinds: { large: true } });
     seed(db, { chatId: "@c", kinds: { large: false, consensus: true } });
     const sent: string[] = [];
-    const send = makeKindSender(db, env, "large", {
+    const send = makeKindSender(db, "large", {
       sender: async (creds) => {
         sent.push(creds.chatId);
       },
@@ -243,7 +214,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
     seed(db, { chatId: "@good", kinds: { large: true } });
     seed(db, { chatId: "@bad", kinds: { large: true } });
     const sent: string[] = [];
-    const send = makeKindSender(db, env, "large", {
+    const send = makeKindSender(db, "large", {
       sender: async (creds) => {
         if (creds.chatId === "@bad") throw new Error("chat not found");
         sent.push(creds.chatId);
@@ -261,7 +232,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
     const db = openDb(":memory:");
     seed(db, { chatId: "@a", kinds: { large: true } });
     seed(db, { chatId: "@b", kinds: { large: true } });
-    const send = makeKindSender(db, env, "large", {
+    const send = makeKindSender(db, "large", {
       sender: async () => {
         throw new Error("down");
       },
@@ -272,7 +243,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
   it("TG 整体没配置(env 与库都空)才返回 undefined", async () => {
     const db = openDb(":memory:");
     expect(
-      makeKindSender(db, env, "large", { sender: async () => {} }),
+      makeKindSender(db, "large", { sender: async () => {} }),
     ).toBeUndefined();
   });
 
@@ -283,7 +254,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
     const db = openDb(":memory:");
     const id = seed(db, { chatId: "@a", kinds: { large: true, ops: false } });
     const sent: string[] = [];
-    const send = makeKindSender(db, env, "ops", {
+    const send = makeKindSender(db, "ops", {
       sender: async (c) => {
         sent.push(c.chatId);
       },
@@ -301,7 +272,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
     const db = openDb(":memory:");
     const id = seed(db, { chatId: "@a", kinds: { large: true } });
     const sent: string[] = [];
-    const send = makeKindSender(db, env, "large", {
+    const send = makeKindSender(db, "large", {
       sender: async (c) => {
         sent.push(c.chatId);
       },
@@ -317,7 +288,7 @@ describe("makeKindSender · 扇出与失败隔离", () => {
     const db = openDb(":memory:");
     const id = seed(db, { chatId: "@a", kinds: { large: true } });
     markSendResult(db, id, { ok: false, error: "x", nowSec: NOW });
-    const send = makeKindSender(db, env, "large", { sender: async () => {} })!;
+    const send = makeKindSender(db, "large", { sender: async () => {} })!;
     await send("hi");
     expect(listTargets(db)[0].consecutiveFailures).toBe(0);
   });
@@ -325,11 +296,12 @@ describe("makeKindSender · 扇出与失败隔离", () => {
 
 describe("deliveryKey · 防重投", () => {
   // signal_deliveries 主键是 (signal_id, event, channel)。换 channel 键 =
-  // 历史上投过的信号全被判为「本通道没投过」→ 整批重发。所以 env 回退
-  // 必须沿用现网的原键。
-  it("env 回退沿用现网原键 tg_paid / tg_public", () => {
+  // 历史上投过的信号全被判为「本通道没投过」→ 整批重发。所以从 env 迁过来的
+  // 那两行必须在 delivery_key 列里把现网原键原样带上。
+  it("迁移沿用现网原键 tg_paid / tg_public", () => {
     const db = openDb(":memory:");
-    const t = resolveTargets(db, ENV);
+    migrateEnvTargets(db, ENV, NOW);
+    const t = resolveTargets(db);
     expect(t.find((x) => x.chatId === "@public")!.deliveryKey).toBe(
       "tg_public",
     );
@@ -339,7 +311,7 @@ describe("deliveryKey · 防重投", () => {
   it("库里新建的目标用 tg:<id>,与历史键不撞", () => {
     const db = openDb(":memory:");
     const id = seed(db);
-    const t = resolveTargets(db, ENV);
+    const t = resolveTargets(db);
     expect(t[0].deliveryKey).toBe(`tg:${id}`);
     expect(t[0].deliveryKey).not.toBe("tg_public");
   });
@@ -356,5 +328,162 @@ describe("cohort kind(同批出生告警)", () => {
     const entry = TG_KINDS.find((k) => k.kind === "cohort");
     expect(entry).toBeTruthy();
     expect(entry!.label).toContain("同批新钱包");
+  });
+});
+
+// --- 多租户与 env 通道迁移(2026-09-15 批次 2)-----------------------------
+//
+// **本段是地雷的回归锁。** resolveTargets 原语义是「库里有启用行就完全用库里
+// 的,一行都没有才回退 env」—— 在单租户下正确(防同一条消息推两遍),但订阅者
+// 体系下语义反转成事故:第一个用户往 tg_targets 插行,rows.length > 0 立即成立,
+// env 分支返回 [],**现网 tg_public / tg_paid 两条频道当场静默停推**。
+// 它不报错、不触发任何既有测试、心跳照常 —— 只是没有消息了。
+//
+// 拆法(设计 §2.1 方案 C):把 env 两条通道迁成真实 DB 行,然后删掉回退分支。
+// 下面每一条都锁住迁移后必须成立的事实。
+describe("多租户:现网频道不被用户注册打断", () => {
+  const ENV2 = {
+    botToken: "envbot:AAA",
+    alertChatId: "@public",
+    signalChatId: "@vip",
+    publicDelayMin: 15,
+  };
+
+  /** 把 env 两条通道迁成真实 DB 行（Task 2.2 的纯逻辑）。 */
+  const migrate = (db: DB) => migrateEnvTargets(db, ENV2, NOW);
+
+  const addUserTarget = (db: DB, userId: number, chatId: string) =>
+    db
+      .prepare(
+        `INSERT INTO tg_targets
+           (label, bot_token, chat_id, kinds, delay_min, paused, created_at,
+            consecutive_failures, owner_user_id)
+         VALUES (?, '', ?, ?, 0, 0, ?, 0, ?)`,
+      )
+      .run(
+        "用户私聊",
+        chatId,
+        JSON.stringify({ ...DEFAULT_TG_KINDS, large: true }),
+        NOW,
+        userId,
+      );
+
+  const paidUser = (db: DB, chatId: string) => {
+    const u = upsertUserByTgChat(db, { chatId }, NOW);
+    setPlan(db, u.id, "paid");
+    return u;
+  };
+
+  it("迁移建出两条 owner 为空的广播行,历史 deliveryKey 原样保留", () => {
+    // deliveryKey 变了 = signal_deliveries 台账断代 = 已投递的信号全部重推。
+    const db = openDb(":memory:");
+    migrate(db);
+    const keys = resolveTargets(db).map((t) => t.deliveryKey);
+    expect(keys).toEqual(["tg_public", "tg_paid"]);
+    expect(resolveTargets(db).every((t) => t.ownerUserId == null)).toBe(true);
+  });
+
+  it("迁移是幂等的 —— 重复执行不会把频道建成两份", () => {
+    const db = openDb(":memory:");
+    migrate(db);
+    migrate(db);
+    expect(resolveTargets(db)).toHaveLength(2);
+  });
+
+  it("⚠️ 地雷回归:插入用户 target 后,两条现网频道仍在投递结果里", () => {
+    const db = openDb(":memory:");
+    migrate(db);
+    const u = paidUser(db, "555");
+    addUserTarget(db, u.id, "555");
+
+    const keys = resolveTargets(db).map((t) => t.deliveryKey);
+    expect(keys).toContain("tg_public");
+    expect(keys).toContain("tg_paid");
+    expect(keys).toHaveLength(3);
+  });
+
+  it("迁移后不再依赖 env —— 环境变量清空结果不变", () => {
+    const db = openDb(":memory:");
+    migrate(db);
+    expect(resolveTargets(db)).toHaveLength(2);
+  });
+
+  it("用户行回退官方 bot token（用户不可能自建 bot）", () => {
+    const db = openDb(":memory:");
+    const u = paidUser(db, "555");
+    addUserTarget(db, u.id, "555");
+    const t = resolveTargets(db, { officialBotToken: "official:AAA" }).find(
+      (x) => x.ownerUserId === u.id,
+    );
+    expect(t?.creds.botToken).toBe("official:AAA");
+  });
+});
+
+describe("多租户:owner 过滤", () => {
+  const addUserTarget = (db: DB, userId: number, chatId: string) =>
+    db
+      .prepare(
+        `INSERT INTO tg_targets
+           (label, bot_token, chat_id, kinds, delay_min, paused, created_at,
+            consecutive_failures, owner_user_id)
+         VALUES (?, '', ?, ?, 0, 0, ?, 0, ?)`,
+      )
+      .run("私聊", chatId, JSON.stringify(DEFAULT_TG_KINDS), NOW, userId);
+
+  const withPlan = (db: DB, chatId: string, plan: "free" | "paid" | "dev") => {
+    const u = upsertUserByTgChat(db, { chatId }, NOW);
+    if (plan !== "free") setPlan(db, u.id, plan);
+    addUserTarget(db, u.id, chatId);
+    return u;
+  };
+
+  it("免费用户的行不投递,付费与 dev 投递", () => {
+    const db = openDb(":memory:");
+    withPlan(db, "1", "free");
+    const paid = withPlan(db, "2", "paid");
+    const dev = withPlan(db, "3", "dev");
+
+    const owners = resolveTargets(db).map((t) => t.ownerUserId);
+    expect(owners).toEqual([paid.id, dev.id]);
+  });
+
+  it("封禁当场停推,但**行仍在库里** —— 解封即恢复,偏好不丢", () => {
+    const db = openDb(":memory:");
+    const u = withPlan(db, "9", "paid");
+    setStatus(db, u.id, "suspended");
+    expect(resolveTargets(db)).toHaveLength(0);
+    expect(
+      (
+        db.prepare("SELECT COUNT(*) n FROM tg_targets").get() as { n: number }
+      ).n,
+    ).toBe(1);
+
+    setStatus(db, u.id, "active");
+    expect(resolveTargets(db)).toHaveLength(1);
+  });
+
+  it("降级到免费也只是停推,不删行", () => {
+    const db = openDb(":memory:");
+    const u = withPlan(db, "9", "paid");
+    setPlan(db, u.id, "free");
+    expect(resolveTargets(db)).toHaveLength(0);
+    setPlan(db, u.id, "paid");
+    expect(resolveTargets(db)).toHaveLength(1);
+  });
+
+  it("owner 指向已删用户的孤儿行不投递", () => {
+    const db = openDb(":memory:");
+    const u = withPlan(db, "9", "paid");
+    db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
+    expect(resolveTargets(db)).toHaveLength(0);
+  });
+
+  it("暂停对广播行与用户行同样生效", () => {
+    const db = openDb(":memory:");
+    const u = withPlan(db, "9", "paid");
+    const row = db.prepare("SELECT id FROM tg_targets").get() as { id: number };
+    setPaused(db, row.id, true);
+    expect(resolveTargets(db)).toHaveLength(0);
+    void u;
   });
 });

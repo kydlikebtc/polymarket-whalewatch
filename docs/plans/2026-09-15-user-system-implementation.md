@@ -283,24 +283,22 @@ commit `feat: 用户体系批次1 —— Telegram 登录与 session 底座`。
 
 见设计 §3.2。`UNIQUE(bot_token, chat_id)` **保持不变**（理由见设计 §3.2）。
 
-### Task 2.2 env 通道迁移脚本
+### Task 2.2 env 通道迁移
 
-- Create: `scripts/migrate-tg-env-targets.mjs`
-- Test: `lib/tgTargets.test.ts` 内以纯函数形式测迁移逻辑
-  （脚本只做 `openDb` + 调用该函数）
+- Modify: `lib/tgTargets.ts`（新增 `migrateEnvTargets`）、`worker/embeddedEngine.ts`
+- Test: `lib/tgTargets.test.ts`（幂等 + 历史键保留）
 
-逻辑：若 `tg_targets` 中不存在 `deliveryKey` 对应的行，则按 `resolveTargets` **当前**
-的 env 回退分支（`lib/tgTargets.ts:319-375`）**逐字段**建出两行，
-`owner_user_id = NULL`，`bot_token = ` env 的 token，
-`label` 保持「告警频道(env)」「策略信号频道(env)」。
+> **实现修正（2026-09-15）**：原计划写一个独立脚本 `scripts/migrate-tg-env-targets.mjs`
+> 由运维手工执行。改为**引擎启动时自动迁移**（`startAlertEngine` 里调一次，幂等）。
+> 理由：手工脚本会留下「代码已部署但迁移没跑」的窗口，而那个窗口里
+> `resolveTargets` 已经不看 env 了 —— 现网两条频道会静默停推，正是这批要拆的雷。
+> 自动迁移让「部署」和「迁移」变成同一个原子动作。
 
-**幂等**：以 `(bot_token, chat_id)` 的既有 UNIQUE 做 `INSERT OR IGNORE`，重复执行无副作用。
+逻辑：按 `resolveTargets` 原 env 回退分支逐字段建出两行，`owner_user_id = NULL`，
+`delivery_key` 显式写入历史键 `tg_public` / `tg_paid`。
 
-**历史 deliveryKey 不可变**：现网这两条通道的 `deliveryKey` 是 `tg_public` / `tg_paid`
-（`lib/tgTargets.ts:350/372` 注释明写「不能改」），但 DB 行的 key 规则是 `tg:${id}`。
-迁移必须保留旧 key，否则 `signal_deliveries` 台账断代、已投递的信号会重推一遍。
-**处置**：`tg_targets` 增加一列 `delivery_key TEXT`（NULL = 按 `tg:${id}` 生成），
-迁移时对这两行显式写入 `tg_public` / `tg_paid`。
+**幂等**：靠 `(bot_token, chat_id)` 的既有 UNIQUE 做 `INSERT OR IGNORE`。
+**历史键不可变**：换键 = `signal_deliveries` 台账断代 = 已投递信号全部重推。
 
 ### Task 2.3 `resolveTargets` 改造
 
@@ -333,14 +331,27 @@ commit `feat: 用户体系批次1 —— Telegram 登录与 session 底座`。
 3. env 变量清空后结果不变（证明已不依赖 env）。
 4. `plan='free'` / `status='suspended'` 的用户行不出现在结果中，但行仍在库里。
 
-### Task 2.6 批次收尾
+### Task 2.6 `/manage` 同步
 
-跑迁移脚本的**演练**（对 `data.sqlite` 的副本执行两遍，断言幂等）→
-`npm run test` + `npm run build:webpack` →
+- Modify: `app/api/admin/tg-targets/route.ts`、`app/manage/TgTargetsSection.tsx`
+
+`source: "db" | "env"` 字段随 env 回退一起消失，改为 `ownerUserId`。
+运营页原本那条「当前仍在使用 .env 配置」的警告条已无意义（env 通道现在就是普通库行），
+替换为「N 条生效目标中有 M 条是订阅者私聊」的说明 —— 那部分不由运营者维护，
+随用户升降级自动进出。
+
+### Task 2.7 批次收尾
+
+`npm run test` + `npm run build:webpack`（**必须**：类型检查会抓到 `source` 字段的
+残留消费方，测试抓不到）+ 端到端冒烟（隔离 `DASH_DB`，模拟现网两条 env 通道：
+引擎启动自动迁移 → 插入用户订阅 → 断言两条频道仍在 `active[]` → 降级/封禁的
+停推不删行）→
 commit `feat: 用户体系批次2 —— 投递多租户与 env 回退分支拆除`。
 
-**上线顺序（写进 commit body）**：先部署代码 → 再跑迁移脚本 → 验证 `/api/health`
-与一条真实推送 → 才可删除 env 中的 `TELEGRAM_CHANNEL_ID` 等变量。
+**上线顺序**：直接部署即可 —— 迁移随引擎启动自动执行且幂等。
+部署后验证 `/manage` 的「TG 推送」区能看到两条频道且 `deliveryKey` 未变，
+再观察一条真实推送落地，**之后才可**从 env 删除 `TELEGRAM_CHANNEL_ID` 等变量
+（删早了迁移就没有源数据了）。
 
 ---
 

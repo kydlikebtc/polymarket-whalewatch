@@ -74,6 +74,39 @@ export function openDb(path = "data.sqlite") {
   //     流程(网页签发、任意点击者认领)可被会话固定攻击:攻击者签发码、诱导
   //     受害者点击,即可拿到受害者的 session。列上的 NOT NULL 是那条结论在
   //     schema 层的落点。
+
+  // tg_targets 多租户化(2026-09-15 批次 2)。
+  //
+  //   owner_user_id —— NULL 表示**广播频道**(一对多,不属于任何人),这是正常
+  //     状态,不是待填。用户私聊行才带 owner。注意与 api_keys 的刻意不对称:
+  //     那边迁移后恒非空(每个 key 必有主),因为个人凭证和广播通道性质不同。
+  //
+  //   delivery_key —— NULL 表示按 `tg:${id}` 生成。现网两条 env 通道的历史键
+  //     是 tg_public / tg_paid(lib/tgTargets.ts 注释写明「不能改」);批次 2
+  //     把它们迁成真实 DB 行时必须保留旧键,否则 signal_deliveries 台账断代,
+  //     所有已投递过的信号会被判成「未投递」而**重推一遍**。
+  try {
+    db.prepare("ALTER TABLE tg_targets ADD COLUMN owner_user_id INTEGER").run();
+  } catch {
+    // column already present
+  }
+  try {
+    db.prepare("ALTER TABLE tg_targets ADD COLUMN delivery_key TEXT").run();
+  } catch {
+    // column already present
+  }
+  // api_keys 认主(2026-09-15 批次 3 迁移后恒非空)。存量 key 迁到 dev 用户名下,
+  // 消除「NULL = 运营者手工发的」这一隐式语义 —— 留着它,每处查询都得写
+  // `IS NULL OR = ?`,漏一处就是越权或漏查。
+  try {
+    db.prepare("ALTER TABLE api_keys ADD COLUMN owner_user_id INTEGER").run();
+  } catch {
+    // column already present
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_tg_targets_owner ON tg_targets(owner_user_id);
+    CREATE INDEX IF NOT EXISTS idx_api_keys_owner ON api_keys(owner_user_id);
+  `);
   // wallet_stats gained markets_traded (the high-frequency market-maker
   // classifier) after the table already shipped; add it to pre-existing DBs.
   // Harmless "duplicate column" on fresh DBs where CREATE TABLE already has it.

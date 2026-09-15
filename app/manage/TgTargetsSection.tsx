@@ -38,9 +38,9 @@ interface Payload {
     chatId: string;
     kinds: TgKinds;
     delayMin: number;
-    source: "db" | "env";
+    /** 空 = 广播频道；非空 = 该用户的私聊订阅。 */
+    ownerUserId: number | null;
   }[];
-  envConfigured: boolean;
 }
 
 // 展示名镜像 lib/tgTargets.TG_KINDS(那边的标签带编号分组,给的是数据层视角;
@@ -171,24 +171,19 @@ export default function TgTargetsSection({ token }: { token: string }) {
         </div>
       ) : null}
 
-      {/* 当前实际生效的解析结果 —— 库里没有行时会回退到 .env 的配置,
-          必须让运营者一眼看出「现在到底在往哪儿发」,而不是看到空列表
-          误以为没在推。 */}
-      {data && data.active.some((a) => a.source === "env") ? (
+      {/* 当前实际生效的解析结果。迁移后 .env 的两条通道已是普通库行
+          （lib/tgTargets.migrateEnvTargets），不再有「回退」这回事；这里改为
+          点出其中有多少条是用户自助订阅来的私聊 —— 那部分不由运营者维护，
+          随用户升降级自动进出。 */}
+      {data && data.active.some((a) => a.ownerUserId != null) ? (
         <div
-          className="ds-callout ds-callout--warn"
+          className="ds-callout"
           style={{ marginBottom: "var(--s-3)" }}
         >
-          当前仍在使用 <code className="doc-code">.env</code> 里的 TG
-          配置（下方尚无目标）：
-          {data.active.map((a) => (
-            <div key={a.chatId} style={{ marginTop: 4 }}>
-              {a.chatId} · {a.delayMin > 0 ? `延迟 ${a.delayMin} 分钟` : "实时"}
-            </div>
-          ))}
-          <div style={{ marginTop: 6 }}>
-            新增任意目标后 <b>.env 配置完全让位</b>（不叠加）。
-          </div>
+          当前生效的 {data.active.length} 条投递目标中，有{" "}
+          <b>{data.active.filter((a) => a.ownerUserId != null).length}</b>{" "}
+          条是订阅者的私聊（付费 / dev 用户自助勾选，降级或封禁后自动停推，
+          行仍保留）。下方列表可管理的是运营者建的广播频道。
         </div>
       ) : null}
 

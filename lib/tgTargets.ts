@@ -25,6 +25,7 @@
 // 让「不小心渲染到前端」在类型层就不可能。
 import type { DB } from "./db";
 import { sendMessage, type TgCreds } from "./telegram";
+import { isDeliverable } from "./users";
 
 export type TgKind =
   | "large"
@@ -115,20 +116,21 @@ export interface TgTargetRow {
 
 /** 引擎发送时用的解析结果 —— 这里才带凭据。 */
 export interface ResolvedTarget {
-  /** db 行 id;env 回退时为 null(没有对应行可更新健康度)。 */
-  id: number | null;
+  id: number;
   label: string;
   creds: TgCreds;
   chatId: string;
   kinds: TgKinds;
   delayMin: number;
-  source: "db" | "env";
+  /** NULL = 广播频道(一对多,不属于任何人);非空 = 该用户的私聊。 */
+  ownerUserId: number | null;
   /**
    * 投递台账(signal_deliveries)的 channel 键 —— **改动它等于重投**。
    *
    * 主键是 (signal_id, event, channel):换一个键,历史上已投过的信号会被
-   * 判定为「本通道没投过」而全部重发一遍。所以 env 回退目标必须沿用现网
-   * 的原键(tg_paid / tg_public),只有库里新建的目标才用 tg:<id>。
+   * 判定为「本通道没投过」而全部重发一遍。所以从 env 迁过来的那两行在
+   * delivery_key 列里显式保存了历史键(tg_public / tg_paid),其余行按
+   * tg:<id> 生成。
    */
   deliveryKey: string;
 }
@@ -168,11 +170,13 @@ interface Row {
   last_error: string | null;
   last_error_at: number | null;
   consecutive_failures: number;
+  owner_user_id: number | null;
+  delivery_key: string | null;
 }
 
 const SELECT = `SELECT id, label, bot_token, chat_id, kinds, delay_min, paused,
                        created_at, last_ok_at, last_error, last_error_at,
-                       consecutive_failures
+                       consecutive_failures, owner_user_id, delivery_key
                   FROM tg_targets ORDER BY id ASC`;
 
 export function listTargets(db: DB): TgTargetRow[] {
@@ -291,50 +295,49 @@ export interface TgEnvFallback {
 }
 
 /**
- * 引擎每轮调用:解出当前该往哪些目标发。
+ * 迁移:把 env 的两条现网通道写成真实 DB 行(2026-09-15 批次 2,一次性)。
  *
- * **env 向后兼容是生产安全线**:TELEGRAM_BOT_TOKEN / CHANNEL_ID 是现网正在
- * 用的配置,加了后台管理就忽略它们,等于一次升级打断所有推送。规则是
- * 「库里有启用行就完全用库里的,一行都没有才回退 env」—— 不叠加,否则同一
- * 条消息会推两遍。
+ * 为什么必须做而不是继续留着 env 回退分支 —— 那条分支的规则是「库里有启用行
+ * 就完全用库里的,一行都没有才回退 env」。单租户下这是对的(防同一条消息推两
+ * 遍);订阅者体系下它**反转成事故**:第一个用户注册往 tg_targets 插一行,
+ * rows.length > 0 立即成立,env 分支再也不会被走到,现网 tg_public / tg_paid
+ * 两条频道**当场静默停推** —— 不报错、不触发任何既有测试、心跳照常。
  *
- * 全部被暂停时**不回退 env**:那是运营者的明确意图,不该被「善意」覆盖。
+ * 迁完之后 resolveTargets 退化成一句普通查询,那个反转语义连同它的三种边界
+ * 情况一起消失(见设计 §2.1 方案 C)。
+ *
+ * **幂等**:靠 (bot_token, chat_id) 的既有 UNIQUE 做 INSERT OR IGNORE,
+ * 重复执行无副作用。
+ *
+ * **历史 deliveryKey 必须原样保留**:换键 = signal_deliveries 台账断代 =
+ * 已投递过的信号被判成没投过而全部重推一遍。
  */
-export function resolveTargets(db: DB, env: TgEnvFallback): ResolvedTarget[] {
-  const rows = (db.prepare(SELECT).all() as Row[]).filter(
-    (r) => r.paused !== 1,
-  );
-  if (rows.length > 0) {
-    return rows.map((r) => ({
-      id: r.id,
-      label: r.label,
-      creds: { botToken: r.bot_token, chatId: r.chat_id },
-      chatId: r.chat_id,
-      kinds: parseKinds(r.kinds),
-      delayMin: r.delay_min,
-      source: "db" as const,
-      deliveryKey: `tg:${r.id}`,
-    }));
-  }
-  // 库里一行都没有(不是「都暂停了」)→ 复刻现网的两条通道。
-  const hasAnyRow =
-    (db.prepare("SELECT COUNT(*) AS n FROM tg_targets").get() as { n: number })
-      .n > 0;
-  if (hasAnyRow) return [];
+export function migrateEnvTargets(
+  db: DB,
+  env: TgEnvFallback,
+  nowSec: number,
+): number {
   const token = env.botToken.trim();
-  if (!token) return [];
-  const out: ResolvedTarget[] = [];
-  if (env.alertChatId.trim()) {
-    out.push({
-      id: null,
-      label: "告警频道(env)",
-      creds: { botToken: token, chatId: env.alertChatId.trim() },
-      chatId: env.alertChatId.trim(),
-      // 现网语义:告警频道收大单/共识/运维,外加延迟版的策略信号
-      // (tg_public —— 免费层靠延迟而非阉割字段)。
-      // cohort 与内容引擎三类不进 env 回退:默认关的纪律贯穿到零配置路径,
-      // 显式建目标才开。
-      kinds: {
+  if (!token) return 0;
+
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO tg_targets
+       (label, bot_token, chat_id, kinds, delay_min, paused, created_at,
+        consecutive_failures, owner_user_id, delivery_key)
+     VALUES (?, ?, ?, ?, ?, 0, ?, 0, NULL, ?)`,
+  );
+
+  let n = 0;
+  const alert = env.alertChatId.trim();
+  if (alert) {
+    // 现网语义:告警频道收大单/共识/运维,外加延迟版的策略信号
+    // (tg_public —— 免费层靠延迟而非阉割字段)。cohort 与内容引擎三类不进,
+    // 「新能力一律默认关」的纪律贯穿到这条迁移。
+    n += ins.run(
+      "告警频道",
+      token,
+      alert,
+      JSON.stringify({
         large: true,
         consensus: true,
         cohort: false,
@@ -343,21 +346,20 @@ export function resolveTargets(db: DB, env: TgEnvFallback): ResolvedTarget[] {
         scorecard: false,
         weekly: false,
         ops: true,
-      },
-      delayMin: env.publicDelayMin,
-      source: "env",
-      // 现网这条通道的历史键就是 tg_public,不能改。
-      deliveryKey: "tg_public",
-    });
+      }),
+      env.publicDelayMin,
+      nowSec,
+      "tg_public",
+    ).changes;
   }
-  if (env.signalChatId.trim()) {
-    out.push({
-      id: null,
-      label: "策略信号频道(env)",
-      creds: { botToken: token, chatId: env.signalChatId.trim() },
-      chatId: env.signalChatId.trim(),
-      // tg_paid:零延迟,只收策略信号。
-      kinds: {
+  const signal = env.signalChatId.trim();
+  if (signal) {
+    // tg_paid:零延迟,只收策略信号。
+    n += ins.run(
+      "策略信号频道",
+      token,
+      signal,
+      JSON.stringify({
         large: false,
         consensus: false,
         cohort: false,
@@ -366,13 +368,54 @@ export function resolveTargets(db: DB, env: TgEnvFallback): ResolvedTarget[] {
         scorecard: false,
         weekly: false,
         ops: false,
-      },
-      delayMin: 0,
-      source: "env",
-      deliveryKey: "tg_paid",
-    });
+      }),
+      0,
+      nowSec,
+      "tg_paid",
+    ).changes;
   }
-  return out;
+  return n;
+}
+
+/**
+ * 引擎每轮调用:解出当前该往哪些目标发。
+ *
+ * 迁移完成后这里**没有 env 回退分支了**(见 migrateEnvTargets 的头注):
+ * 广播频道与用户私聊都是普通的库行,区别只在 owner_user_id 是否为空。
+ *
+ * 两条过滤:
+ *   paused —— 运营者/用户的明确意图。
+ *   owner  —— 广播行(owner 为空)恒投;用户行要求该用户 isDeliverable
+ *             (active 且非 free)。降级/封禁**只停推、不删行**,偏好留着,
+ *             复购或解封即恢复。
+ */
+export function resolveTargets(
+  db: DB,
+  opts: { officialBotToken?: string } = {},
+): ResolvedTarget[] {
+  // 用户私聊行的 bot_token 存空串:用户不可能自建 bot,一律走官方那只。
+  const official = (
+    opts.officialBotToken ??
+    process.env.TELEGRAM_BOT_TOKEN ??
+    ""
+  ).trim();
+
+  return (db.prepare(SELECT).all() as Row[])
+    .filter((r) => r.paused !== 1)
+    .filter((r) => r.owner_user_id == null || isDeliverable(db, r.owner_user_id))
+    .map((r) => ({
+      id: r.id,
+      label: r.label,
+      creds: {
+        botToken: r.bot_token ? r.bot_token : official,
+        chatId: r.chat_id,
+      },
+      chatId: r.chat_id,
+      kinds: parseKinds(r.kinds),
+      delayMin: r.delay_min,
+      ownerUserId: r.owner_user_id,
+      deliveryKey: r.delivery_key ?? `tg:${r.id}`,
+    }));
 }
 
 /**
@@ -393,7 +436,6 @@ export function resolveTargets(db: DB, env: TgEnvFallback): ResolvedTarget[] {
  */
 export function makeKindSender(
   db: DB,
-  env: TgEnvFallback,
   kind: TgKind,
   opts: {
     /** 注入点:测试替身 / 未来换传输层。默认走真实 Telegram API。 */
@@ -411,10 +453,10 @@ export function makeKindSender(
   // 目标也不会生效,除非重启 —— 与「改完下一轮生效、无需重启」的承诺
   // 直接冲突。所以这里只做「有没有任何目标」的判断,具体某类有没有订阅者
   // 留到每次调用时再解析。
-  if (resolveTargets(db, env).length === 0) return undefined;
+  if (resolveTargets(db).length === 0) return undefined;
 
   return async (html: string) => {
-    const targets = resolveTargets(db, env).filter((t) => t.kinds[kind]);
+    const targets = resolveTargets(db).filter((t) => t.kinds[kind]);
     if (targets.length === 0) return;
     const errors: unknown[] = [];
     let ok = 0;
@@ -422,13 +464,11 @@ export function makeKindSender(
       try {
         await send(t.creds, html);
         ok++;
-        if (t.id != null) markSendResult(db, t.id, { ok: true, nowSec: now() });
+        markSendResult(db, t.id, { ok: true, nowSec: now() });
       } catch (e) {
         errors.push(e);
         const msg = e instanceof Error ? e.message : String(e);
-        if (t.id != null) {
-          markSendResult(db, t.id, { ok: false, error: msg, nowSec: now() });
-        }
+        markSendResult(db, t.id, { ok: false, error: msg, nowSec: now() });
         console.error(
           `[tg] send failed for target ${t.label} (${t.chatId}) kind=${kind}: ${msg}`,
         );

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { checkWriteAccess, guardExpensive } from "../../../../lib/apiGuard";
-import { parseConfig } from "../../../../lib/config";
 import { openDb } from "../../../../lib/db";
 import { sendMessage } from "../../../../lib/telegram";
 import {
@@ -67,28 +66,18 @@ export async function GET(req: Request) {
   }
   const db = openDash();
   try {
-    const cfg = parseConfig(process.env);
     const targets = listTargets(db);
-    // 当前实际生效的解析结果:库里没有行时会回退 env,后台要能一眼看出
-    // 「现在到底在往哪儿发」,而不是看到空列表以为没在推。
-    const active = resolveTargets(db, {
-      botToken: cfg.telegramBotToken,
-      alertChatId: cfg.telegramChannelId,
-      signalChatId: cfg.telegramSignalChannelId,
-      publicDelayMin: cfg.signalPublicDelayMin,
-    }).map((t) => ({
+    // 当前实际生效的解析结果。ownerUserId 区分两类:空 = 广播频道(运营者建的,
+    // 一对多),非空 = 某个付费/dev 用户的私聊 —— 后台要能一眼看出「现在到底在
+    // 往哪儿发」,以及其中有多少是用户自助订阅来的。
+    const active = resolveTargets(db).map((t) => ({
       label: t.label,
       chatId: t.chatId,
       kinds: t.kinds,
       delayMin: t.delayMin,
-      source: t.source,
+      ownerUserId: t.ownerUserId,
     }));
-    return Response.json({
-      targets,
-      active,
-      // env 回退是否可用(库里清空后会落到它)。
-      envConfigured: !!(cfg.telegramBotToken && cfg.telegramChannelId),
-    });
+    return Response.json({ targets, active });
   } finally {
     db.close();
   }
@@ -150,13 +139,9 @@ export async function POST(req: Request) {
         : Response.json({ error: "目标不存在" }, { status: 404 });
     }
     if (body.action === "test") {
-      const cfg = parseConfig(process.env);
-      const target = resolveTargets(db, {
-        botToken: cfg.telegramBotToken,
-        alertChatId: cfg.telegramChannelId,
-        signalChatId: cfg.telegramSignalChannelId,
-        publicDelayMin: cfg.signalPublicDelayMin,
-      }).find((t) => t.id === body.id);
+      // creds 已由 resolveTargets 解好（用户私聊行回退官方 bot token），
+      // 这里不再需要自己读 env。
+      const target = resolveTargets(db).find((t) => t.id === body.id);
       if (!target) {
         return Response.json(
           { error: "目标不存在或已暂停(暂停中的目标不发测试消息)" },
