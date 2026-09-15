@@ -101,6 +101,7 @@ function seed(opts: { scopes?: string[] | null } = {}) {
       label: "测试订户",
       tier: "delayed",
       busTypes: opts.scopes ?? null,
+      ownerUserId: 1,
     });
   } finally {
     db.close();
@@ -186,11 +187,13 @@ describe("GET /api/signals/list", () => {
         label: "全量",
         tier: "delayed",
         busTypes: null,
+        ownerUserId: 1,
       });
       limited = issueApiKey(db, {
         label: "只订 large",
         tier: "delayed",
         busTypes: ["large"],
+        ownerUserId: 1,
       });
     } finally {
       db.close();

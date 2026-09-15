@@ -21,7 +21,7 @@ import {
 describe("apiKeys — 签发/校验/吊销", () => {
   it("签发返回明文一次,verify 往返成功并更新 last_used_at", () => {
     const db = openDb(":memory:");
-    const issued = issueApiKey(db, { label: "订户A", tier: "realtime" }, 1000);
+    const issued = issueApiKey(db, { label: "订户A", tier: "realtime", ownerUserId: 1 }, 1000);
     expect(issued.key).toMatch(/^wlk_/);
     const info = verifyApiKey(db, issued.key, 2000);
     // 未指定订阅范围 = 不限(busTypes: null)。
@@ -43,8 +43,8 @@ describe("apiKeys — 签发/校验/吊销", () => {
 
   it("错 token / 空 token → null;两次签发的 key 互不相同", () => {
     const db = openDb(":memory:");
-    const a = issueApiKey(db, { label: "a", tier: "delayed" }, 1000);
-    const b = issueApiKey(db, { label: "b", tier: "delayed" }, 1000);
+    const a = issueApiKey(db, { label: "a", tier: "delayed", ownerUserId: 1 }, 1000);
+    const b = issueApiKey(db, { label: "b", tier: "delayed", ownerUserId: 1 }, 1000);
     expect(a.key).not.toBe(b.key);
     expect(verifyApiKey(db, "wlk_不存在", 2000)).toBeNull();
     expect(verifyApiKey(db, "", 2000)).toBeNull();
@@ -53,7 +53,7 @@ describe("apiKeys — 签发/校验/吊销", () => {
 
   it("吊销即失效;重复吊销/未知 id 返回 false", () => {
     const db = openDb(":memory:");
-    const issued = issueApiKey(db, { label: "a", tier: "delayed" }, 1000);
+    const issued = issueApiKey(db, { label: "a", tier: "delayed", ownerUserId: 1 }, 1000);
     expect(verifyApiKey(db, issued.key, 1500)).not.toBeNull();
     expect(revokeApiKey(db, issued.id, 2000)).toBe(true);
     expect(verifyApiKey(db, issued.key, 2500)).toBeNull();
@@ -64,7 +64,7 @@ describe("apiKeys — 签发/校验/吊销", () => {
 
   it("未知 tier 值按 delayed 兜底(宁降级不越权)", () => {
     const db = openDb(":memory:");
-    const issued = issueApiKey(db, { label: "a", tier: "realtime" }, 1000);
+    const issued = issueApiKey(db, { label: "a", tier: "realtime", ownerUserId: 1 }, 1000);
     db.prepare("UPDATE api_keys SET tier = 'vip???' WHERE id = ?").run(
       issued.id,
     );
@@ -74,8 +74,8 @@ describe("apiKeys — 签发/校验/吊销", () => {
 
   it("listApiKeys:无明文无 hash,含 tier/吊销态/使用时间", () => {
     const db = openDb(":memory:");
-    const a = issueApiKey(db, { label: "a", tier: "realtime" }, 1000);
-    issueApiKey(db, { label: "b", tier: "delayed" }, 1100);
+    const a = issueApiKey(db, { label: "a", tier: "realtime", ownerUserId: 1 }, 1000);
+    issueApiKey(db, { label: "b", tier: "delayed", ownerUserId: 1 }, 1100);
     revokeApiKey(db, a.id, 1200);
     const rows = listApiKeys(db);
     expect(rows).toHaveLength(2);
@@ -98,14 +98,15 @@ describe("订阅范围(bus_types)", () => {
       label: "只要大单和共识",
       tier: "realtime",
       busTypes: ["large", "consensus"],
+      ownerUserId: 1,
     });
     expect(verifyApiKey(db, k.key)?.busTypes).toEqual(["large", "consensus"]);
   });
 
   it("不指定 / 空数组 = 不限(既有 key 升级后语义不变)", () => {
     const db = openDb(":memory:");
-    const a = issueApiKey(db, { label: "全量", tier: "realtime" });
-    const b = issueApiKey(db, { label: "空数组", tier: "delayed", busTypes: [] });
+    const a = issueApiKey(db, { label: "全量", tier: "realtime", ownerUserId: 1 });
+    const b = issueApiKey(db, { label: "空数组", tier: "delayed", busTypes: [], ownerUserId: 1 });
     expect(verifyApiKey(db, a.key)?.busTypes).toBeNull();
     // 「没勾任何类型」只能理解为「不限」——存成空数组会变成什么都收不到。
     expect(verifyApiKey(db, b.key)?.busTypes).toBeNull();

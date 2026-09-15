@@ -145,7 +145,7 @@ describe("按类型筛选", () => {
       kinds: { large: false, consensus: true, strategy: true, ops: true },
     });
     const pick = (k: TgKind) =>
-      resolveTargets(db, ENV)
+      resolveTargets(db)
         .filter((t) => t.kinds[k])
         .map((t) => t.chatId);
     expect(pick("large")).toEqual(["@a"]);

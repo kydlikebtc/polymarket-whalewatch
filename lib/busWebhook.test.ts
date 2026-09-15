@@ -15,7 +15,7 @@ const NOW = 1_790_000_000;
 function seedKey(db: DB, busTypes?: string[]) {
   return issueApiKey(
     db,
-    { label: "订户", tier: "realtime", busTypes },
+    { label: "订户", tier: "realtime", busTypes, ownerUserId: 1 },
     NOW - 100,
   ).id;
 }

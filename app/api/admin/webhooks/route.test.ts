@@ -53,7 +53,7 @@ function seed(opts: { revoked?: boolean; tier?: ApiKeyTier } = {}) {
   const db = openDb(process.env.DASH_DB!);
   const key = issueApiKey(
     db,
-    { label: "订户", tier: opts.tier ?? "realtime" },
+    { label: "订户", tier: opts.tier ?? "realtime", ownerUserId: 1 },
     1000,
   );
   if (opts.revoked) revokeApiKey(db, key.id, 1500);
@@ -103,7 +103,7 @@ async function post(body: unknown) {
 describe("向后兼容", () => {
   it("不传 action 仍是「登记端点」—— 已发布的老契约不能被 action 化改掉", async () => {
     const db = openDb(process.env.DASH_DB!);
-    const key = issueApiKey(db, { label: "老脚本", tier: "realtime" }, 1000);
+    const key = issueApiKey(db, { label: "老脚本", tier: "realtime", ownerUserId: 1 }, 1000);
     db.close();
     const { res, body } = await post({
       apiKeyId: key.id,
@@ -250,7 +250,7 @@ describe("action=delete", () => {
 describe("登记时勾选推送类型(2026-08-19)", () => {
   it("busTypes 持久化并回显;省略 = NULL(仅策略的历史默认)", async () => {
     const db0 = openDb(process.env.DASH_DB!);
-    const key = issueApiKey(db0, { label: "订户B", tier: "realtime" }, 1000);
+    const key = issueApiKey(db0, { label: "订户B", tier: "realtime", ownerUserId: 1 }, 1000);
     db0.close();
     const { res, body } = await post({
       apiKeyId: key.id,
@@ -272,7 +272,7 @@ describe("登记时勾选推送类型(2026-08-19)", () => {
     const db0 = openDb(process.env.DASH_DB!);
     const key = issueApiKey(
       db0,
-      { label: "只订策略", tier: "realtime", busTypes: ["strategy"] },
+      { label: "只订策略", tier: "realtime", busTypes: ["strategy"], ownerUserId: 1 },
       1000,
     );
     db0.close();
@@ -288,7 +288,7 @@ describe("登记时勾选推送类型(2026-08-19)", () => {
 
   it("未知类型名被枚举挡住(400),不静默入库", async () => {
     const db0 = openDb(process.env.DASH_DB!);
-    const key = issueApiKey(db0, { label: "订户C", tier: "realtime" }, 1000);
+    const key = issueApiKey(db0, { label: "订户C", tier: "realtime", ownerUserId: 1 }, 1000);
     db0.close();
     const { res } = await post({
       apiKeyId: key.id,

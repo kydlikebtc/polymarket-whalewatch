@@ -156,9 +156,9 @@ describe("postSignalEvent — 状态分类", () => {
 describe("registerWebhook / listActiveWebhooks / 熔断", () => {
   it("只列 active=1 且 api_key 未吊销且 tier=realtime 的端点", () => {
     const db = openDb(":memory:");
-    const rt = issueApiKey(db, { label: "rt", tier: "realtime" }, 1000);
-    const dl = issueApiKey(db, { label: "dl", tier: "delayed" }, 1000);
-    const revoked = issueApiKey(db, { label: "rv", tier: "realtime" }, 1000);
+    const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
+    const dl = issueApiKey(db, { label: "dl", tier: "delayed", ownerUserId: 1 }, 1000);
+    const revoked = issueApiKey(db, { label: "rv", tier: "realtime", ownerUserId: 1 }, 1000);
     revokeApiKey(db, revoked.id, 1500);
     registerWebhook(db, {
       apiKeyId: rt.id,
@@ -183,7 +183,7 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
   it("连续失败达阈值自动 active=0;一次成功清零计数", () => {
     const db = openDb(":memory:");
-    const rt = issueApiKey(db, { label: "rt", tier: "realtime" }, 1000);
+    const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
     const id = registerWebhook(db, {
       apiKeyId: rt.id,
       url: "https://a.com/h",
@@ -222,7 +222,7 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
   it("makeWebhookChannel:permanent 抛 permanent 标记错误(投递循环据此保留 claim)", async () => {
     const db = openDb(":memory:");
-    const rt = issueApiKey(db, { label: "rt", tier: "realtime" }, 1000);
+    const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
     const id = registerWebhook(db, {
       apiKeyId: rt.id,
       url: "https://a.com/h",
@@ -253,7 +253,7 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
 function seedEndpoint() {
   const db = openDb(":memory:");
-  const rt = issueApiKey(db, { label: "rt", tier: "realtime" }, 1000);
+  const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
   const id = registerWebhook(db, {
     apiKeyId: rt.id,
     url: "https://a.com/h",
@@ -477,7 +477,7 @@ describe("buildTestEvent / postTestEvent", () => {
 describe("端点推送类型(2026-08-19)", () => {
   it("registerWebhook 持久化勾选,listActiveWebhooks 原样返回(含 createdAt)", () => {
     const db = openDb(":memory:");
-    const key = issueApiKey(db, { label: "订户", tier: "realtime" }, 1000);
+    const key = issueApiKey(db, { label: "订户", tier: "realtime", ownerUserId: 1 }, 1000);
     registerWebhook(
       db,
       {
@@ -495,7 +495,7 @@ describe("端点推送类型(2026-08-19)", () => {
 
   it("省略勾选 → 存 NULL(仅策略信号的历史默认)", () => {
     const db = openDb(":memory:");
-    const key = issueApiKey(db, { label: "订户", tier: "realtime" }, 1000);
+    const key = issueApiKey(db, { label: "订户", tier: "realtime", ownerUserId: 1 }, 1000);
     registerWebhook(
       db,
       { apiKeyId: key.id, url: "https://a/h", secret: "s".repeat(16) },

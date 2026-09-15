@@ -40,10 +40,10 @@ describe("checkFeedAccess", () => {
 
   it("api_keys 命中 → 按 key 的 tier;吊销后回 401(还有别的活跃凭证时)", () => {
     const db = openDb(":memory:");
-    const issued = issueApiKey(db, { label: "订户", tier: "delayed" }, 1000);
+    const issued = issueApiKey(db, { label: "订户", tier: "delayed", ownerUserId: 1 }, 1000);
     // 第二把活跃 key:生产常态(mm-mobile env token 或其他订户)。吊销一个
     // 订户不应让整个 feed 显示「未开放」。
-    issueApiKey(db, { label: "另一订户", tier: "realtime" }, 1000);
+    issueApiKey(db, { label: "另一订户", tier: "realtime", ownerUserId: 1 }, 1000);
     const ok = checkFeedAccess(
       reqWith({ "x-feed-token": issued.key }),
       db,
@@ -64,7 +64,7 @@ describe("checkFeedAccess", () => {
 
   it("最后一把 key 吊销后回到 fail-closed 403(feed 等价于未配置)", () => {
     const db = openDb(":memory:");
-    const only = issueApiKey(db, { label: "唯一", tier: "delayed" }, 1000);
+    const only = issueApiKey(db, { label: "唯一", tier: "delayed", ownerUserId: 1 }, 1000);
     revokeApiKey(db, only.id, 2000);
     const r = checkFeedAccess(reqWith({ "x-feed-token": only.key }), db, PROD);
     expect(!r.ok && r.status).toBe(403);
@@ -75,7 +75,7 @@ describe("checkFeedAccess", () => {
     const db = openDb(":memory:");
     const closed = checkFeedAccess(reqWith({ "x-feed-token": "x" }), db, PROD);
     expect(!closed.ok && closed.status).toBe(403);
-    issueApiKey(db, { label: "a", tier: "delayed" }, 1000);
+    issueApiKey(db, { label: "a", tier: "delayed", ownerUserId: 1 }, 1000);
     const wrong = checkFeedAccess(reqWith({ "x-feed-token": "x" }), db, PROD);
     expect(!wrong.ok && wrong.status).toBe(401);
     const noToken = checkFeedAccess(reqWith(), db, PROD);
