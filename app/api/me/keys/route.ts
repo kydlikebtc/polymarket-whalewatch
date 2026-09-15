@@ -7,6 +7,7 @@ import {
   revokeApiKey,
 } from "../../../../lib/apiKeys";
 import { getUser } from "../../../../lib/users";
+import { clampSelfServeScopes } from "../../../../lib/selfServeKeys";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,11 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 // 已签发的存量 key **不吊销**:免费用户可能已经在用,主动打断没必要;
 // 「不能新建」已经达成目的。降级同理 —— key 留着,tier 不动。
 
-const IssueBody = z.object({ label: z.string().min(1).max(64) });
+const IssueBody = z.object({
+  label: z.string().min(1).max(64),
+  /** 省略 = 全部自助范围。越界项由 clampSelfServeScopes 静默丢弃。 */
+  scopes: z.array(z.string()).optional(),
+});
 
 export async function GET(req: Request) {
   const db = openDb(DB_PATH);
@@ -75,16 +80,30 @@ export async function POST(req: Request) {
       );
     }
 
+    // **范围必须显式裁剪**。此前这里不传 busTypes，落库成 NULL，而
+    // api_keys.bus_types 的既有语义是「NULL = 全部」—— 对存量 admin 发的 key
+    // 那是向后兼容，对自助领的新 key 就成了默认全开，连唯一会打上游的
+    // `market` 也一并给出去了。见 lib/selfServeKeys.ts 头注。
+    const scopes = clampSelfServeScopes(body.scopes);
+    if (!scopes) {
+      return Response.json(
+        { error: "请至少选择一个可自助订阅的信号类型" },
+        { status: 400 },
+      );
+    }
+
     // 到这里 plan 必为 paid / dev —— 两者都是 realtime。
     const issued = issueApiKey(db, {
       label: body.label,
       tier: "realtime",
       ownerUserId: userId,
+      busTypes: scopes,
     });
     return Response.json({
       id: issued.id,
       key: issued.key,
       tier: "realtime",
+      scopes,
       notice: "明文 key 只显示这一次,库中仅存哈希 — 请立即保存",
     });
   } finally {

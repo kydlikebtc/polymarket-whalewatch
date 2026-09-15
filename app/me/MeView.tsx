@@ -40,6 +40,34 @@ interface KeyRow {
   label: string;
   tier: string;
   revokedAt: number | null;
+  busTypes: string[] | null;
+}
+
+/**
+ * key 可自助授予的范围。**镜像 lib/selfServeKeys.SELF_SERVE_SCOPES**，
+ * 但不 import 它 —— 那条链会把碰 DB 的模块拖进客户端 bundle。
+ * 服务端仍会用 clampSelfServeScopes 兜底，这里少一项只是少个选项、不会漏权。
+ * 刻意不含 market：它是唯一会打上游的能力，只能由 admin 显式发放。
+ */
+const SELF_SCOPES = [
+  { type: "strategy", label: "策略信号" },
+  { type: "large", label: "大额成交" },
+  { type: "consensus", label: "聪明钱共识" },
+  { type: "discovery", label: "聪明钱发现" },
+] as const;
+
+const scopeShort = (t: string): string =>
+  SELF_SCOPES.find((s) => s.type === t)?.label ?? t;
+
+interface WebhookRow {
+  id: number;
+  apiKeyId: number;
+  keyLabel: string;
+  url: string;
+  active: boolean;
+  consecutiveFailures: number;
+  lastError: string | null;
+  busTypes: string[] | null;
 }
 
 export default function MeView({
@@ -60,15 +88,23 @@ export default function MeView({
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [keyLabel, setKeyLabel] = useState("");
+  const [keyScopes, setKeyScopes] = useState<string[]>([]);
+  const [hooks, setHooks] = useState<WebhookRow[] | null>(null);
+  const [hookUrl, setHookUrl] = useState("");
+  const [hookKeyId, setHookKeyId] = useState<number | null>(null);
+  const [newSecret, setNewSecret] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, k] = await Promise.all([
+      const [s, k, w] = await Promise.all([
         fetch("/api/me/subscription").then((r) => r.json()),
         fetch("/api/me/keys").then((r) => r.json()),
+        fetch("/api/me/webhooks").then((r) => r.json()),
       ]);
       if (!s.error) setSub(s);
       if (!k.error) setKeys(k.keys);
+      if (!w.error) setHooks(w.webhooks);
     } catch (e) {
       console.error("[me] load failed:", e);
       setMsg(t("加载失败，请刷新重试"));
@@ -126,15 +162,63 @@ export default function MeView({
       const r = await fetch("/api/me/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: `key-${Date.now() % 100000}` }),
+        body: JSON.stringify({
+          label: keyLabel.trim(),
+          // 空 = 全部自助范围（服务端裁剪，market 永不自助发放）
+          scopes: keyScopes.length > 0 ? keyScopes : undefined,
+        }),
       });
       const j = await r.json();
       if (!r.ok) return setMsg(j.error ?? t("签发失败"));
       setNewKey(j.key);
+      setKeyLabel("");
+      setKeyScopes([]);
       await load();
     } catch (e) {
       console.error("[me] issue key failed:", e);
       setMsg(t("签发失败"));
+    }
+  }
+
+  async function addHook() {
+    setMsg(null);
+    if (hookKeyId == null) return setMsg(t("请先选择一把 key"));
+    try {
+      const r = await fetch("/api/me/webhooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKeyId: hookKeyId, url: hookUrl.trim() }),
+      });
+      const j = await r.json();
+      if (!r.ok) return setMsg(j.error ?? t("登记失败"));
+      setNewSecret(j.secret);
+      setHookUrl("");
+      await load();
+    } catch (e) {
+      console.error("[me] add webhook failed:", e);
+      setMsg(t("登记失败"));
+    }
+  }
+
+  async function hookAction(id: number, action: "enable" | "disable") {
+    try {
+      await fetch("/api/me/webhooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, id }),
+      });
+      await load();
+    } catch (e) {
+      console.error("[me] webhook action failed:", e);
+    }
+  }
+
+  async function delHook(id: number) {
+    try {
+      await fetch(`/api/me/webhooks?id=${id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      console.error("[me] delete webhook failed:", e);
     }
   }
 
@@ -148,6 +232,7 @@ export default function MeView({
   }
 
   const canSubscribe = plan !== "free" || (sub?.freeTierOpen ?? false);
+  const activeKeys = (keys ?? []).filter((k) => !k.revokedAt);
 
   return (
     <main className="ds-main">
@@ -238,26 +323,29 @@ export default function MeView({
       ) : null}
 
       <div className="ds-card" style={{ padding: "var(--s-4)" }}>
-        {keys && keys.filter((k) => !k.revokedAt).length > 0 ? (
-          keys
-            .filter((k) => !k.revokedAt)
-            .map((k) => (
-              <div key={k.id} style={{ marginBottom: "var(--s-2)" }}>
-                <code className="doc-code">{k.label}</code>{" "}
-                <span className="ds-hint">{k.tier}</span>{" "}
-                <button
-                  className="ds-btn ds-btn--sm"
-                  onClick={() => void revoke(k.id)}
-                >
-                  {t("吊销")}
-                </button>
-              </div>
-            ))
+        {activeKeys.length > 0 ? (
+          activeKeys.map((k) => (
+            <div key={k.id} style={{ marginBottom: "var(--s-2)" }}>
+              <code className="doc-code">{k.label}</code>{" "}
+              <span className="ds-hint">
+                {k.tier} ·{" "}
+                {k.busTypes === null
+                  ? t("全部范围")
+                  : k.busTypes.map((x) => t(scopeShort(x))).join("、")}
+              </span>{" "}
+              <button
+                className="ds-btn ds-btn--sm"
+                onClick={() => void revoke(k.id)}
+              >
+                {t("吊销")}
+              </button>
+            </div>
+          ))
         ) : (
           <p className="ds-empty">{t("还没有 API key。")}</p>
         )}
 
-        {/* 免费档不提供 key。这里只是藏按钮 —— 真闸在 POST /api/me/keys
+        {/* 免费档不提供 key。这里只是藏表单 —— 真闸在 POST /api/me/keys
             (免费档 403),绕过前端直接请求同样被拒。
             已有的存量 key 仍然列出并可吊销:不主动打断可能在用的人。 */}
         {plan === "free" ? (
@@ -265,11 +353,137 @@ export default function MeView({
             {t("免费档不提供 API key，升级后可领取。")}
           </p>
         ) : (
-          <button className="ds-btn ds-btn--sm" onClick={() => void issueKey()}>
-            {t("签发新 key")}
-          </button>
+          <div style={{ marginTop: "var(--s-3)" }}>
+            <input
+              className="ds-input"
+              placeholder={t("给这把 key 起个名字，如 my-bot")}
+              value={keyLabel}
+              onChange={(e) => setKeyLabel(e.target.value)}
+            />
+            <div style={{ margin: "var(--s-2) 0" }}>
+              {SELF_SCOPES.map((sc) => (
+                <label
+                  key={sc.type}
+                  style={{ marginRight: "var(--s-3)", display: "inline-block" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={keyScopes.includes(sc.type)}
+                    onChange={(e) =>
+                      setKeyScopes((prev) =>
+                        e.target.checked
+                          ? [...prev, sc.type]
+                          : prev.filter((x) => x !== sc.type),
+                      )
+                    }
+                  />{" "}
+                  {t(sc.label)}
+                </label>
+              ))}
+            </div>
+            <p className="ds-hint">
+              {t("不勾选 = 全部范围。市场深度卡需单独申请（它会消耗上游配额）。")}
+            </p>
+            <button
+              className="ds-btn ds-btn--sm"
+              disabled={!keyLabel.trim()}
+              onClick={() => void issueKey()}
+            >
+              {t("签发新 key")}
+            </button>
+          </div>
         )}
       </div>
+
+      {/* --- Webhook ------------------------------------------------------ */}
+      {plan !== "free" ? (
+        <>
+          <h2 className="ds-label" style={{ marginTop: "var(--s-5)" }}>
+            {t("Webhook 推送")}
+          </h2>
+
+          {newSecret ? (
+            <div className="ds-callout ds-callout--warn">
+              {t("签名密钥只显示这一次，请立即保存：")}
+              <code className="doc-code" style={{ display: "block" }}>
+                {newSecret}
+              </code>
+            </div>
+          ) : null}
+
+          <div className="ds-card" style={{ padding: "var(--s-4)" }}>
+            {hooks && hooks.length > 0 ? (
+              hooks.map((w) => (
+                <div key={w.id} style={{ marginBottom: "var(--s-2)" }}>
+                  <code className="doc-code">{w.url}</code>{" "}
+                  <span className="ds-hint">
+                    {w.keyLabel} ·{" "}
+                    {w.active ? t("启用中") : t("已停用")}
+                    {w.consecutiveFailures > 0
+                      ? ` · ${t("连续失败 {n} 次", { n: w.consecutiveFailures })}`
+                      : ""}
+                  </span>{" "}
+                  <button
+                    className="ds-btn ds-btn--sm"
+                    onClick={() =>
+                      void hookAction(w.id, w.active ? "disable" : "enable")
+                    }
+                  >
+                    {w.active ? t("停用") : t("启用")}
+                  </button>{" "}
+                  <button
+                    className="ds-btn ds-btn--sm"
+                    onClick={() => void delHook(w.id)}
+                  >
+                    {t("删除")}
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="ds-empty">{t("还没有 webhook 端点。")}</p>
+            )}
+
+            {activeKeys.length === 0 ? (
+              <p className="ds-hint">
+                {t("Webhook 挂在 API key 上 —— 先签发一把 key。")}
+              </p>
+            ) : (
+              <div style={{ marginTop: "var(--s-3)" }}>
+                <select
+                  className="ds-input"
+                  value={hookKeyId ?? ""}
+                  onChange={(e) =>
+                    setHookKeyId(e.target.value ? Number(e.target.value) : null)
+                  }
+                >
+                  <option value="">{t("选择一把 key")}</option>
+                  {activeKeys.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>{" "}
+                <input
+                  className="ds-input"
+                  placeholder="https://your.server/hook"
+                  value={hookUrl}
+                  onChange={(e) => setHookUrl(e.target.value)}
+                />{" "}
+                <button
+                  className="ds-btn ds-btn--sm"
+                  disabled={!hookUrl.trim() || hookKeyId == null}
+                  onClick={() => void addHook()}
+                >
+                  {t("登记端点")}
+                </button>
+                <p className="ds-hint">
+                  {t("必须是 https —— 事件体含市场、钱包与金额，不走明文。")}
+                </p>
+              </div>
+            )}
+          </div>
+        </>
+      ) : null}
     </main>
   );
 }

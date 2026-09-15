@@ -73,6 +73,34 @@ export const DICT_ACCOUNT: Record<string, string> = {
   保存失败: "Save failed",
   签发失败: "Failed to issue key",
 
+  // -------- /me API key 表单与范围
+  "给这把 key 起个名字，如 my-bot": "Name this key, e.g. my-bot",
+  全部范围: "all scopes",
+  "不勾选 = 全部范围。市场深度卡需单独申请（它会消耗上游配额）。":
+    "Leave unchecked for all scopes. Market depth cards must be requested separately — they consume the shared upstream quota.",
+  策略信号: "Strategy signals",
+  大额成交: "Whale trades",
+  聪明钱共识: "Smart-money consensus",
+  聪明钱发现: "Smart-money discovery",
+
+  // -------- /me Webhook
+  "Webhook 推送": "Webhook delivery",
+  "还没有 webhook 端点。": "No webhook endpoints yet.",
+  "Webhook 挂在 API key 上 —— 先签发一把 key。":
+    "Webhooks attach to an API key — issue one first.",
+  "选择一把 key": "Choose a key",
+  登记端点: "Register endpoint",
+  登记失败: "Failed to register endpoint",
+  "请先选择一把 key": "Choose a key first",
+  "签名密钥只显示这一次，请立即保存：":
+    "The signing secret is shown only once — save it now:",
+  "必须是 https —— 事件体含市场、钱包与金额，不走明文。":
+    "Must be https — the event body carries markets, wallets and amounts; it does not travel in the clear.",
+  启用中: "active",
+  停用: "Disable",
+  删除: "Delete",
+  "连续失败 {n} 次": "{n} consecutive failures",
+
   // -------- 订阅类型的名称与说明
   //
   // ⚠️ 这一组是 **i18n 覆盖闸查不到的盲区**:MeView 里写的是 `t(k.label)`

@@ -69,11 +69,15 @@ const TOKEN_DEBOUNCE_MS = 400;
 const TABS = [
   { id: "lines", label: "01 🧭 对外产出" },
   { id: "pipes", label: "02 🚚 下游管线" },
+  // 👤 订阅者独立成 tab(2026-09-15):用户体系上线后它是一等公民 ——
+  // 改档位、封禁、建 dev 账号、配免费层白名单都在这里,而此前它是
+  // 「下游管线」的第四个子 tab,埋两层点不到(用户实测反馈找不到)。
+  { id: "users", label: "03 👤 订阅者" },
   // 🧪 阈值重推独立成 tab(2026-08-28):它既不是信号线也不是管线,是月度
   // 参数体检 —— 有自己的动作(跑/下载)与整页报告,挤在 ② 底部会被 19 档
   // 大表推到三屏之外。
-  { id: "wf", label: "03 🧪 阈值重推" },
-  { id: "health", label: "04 🩺 健康度" },
+  { id: "wf", label: "04 🧪 阈值重推" },
+  { id: "health", label: "05 🩺 健康度" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -115,9 +119,6 @@ const PIPE_SUBS = [
   { id: "tg", label: "🅐 Telegram" },
   { id: "keys", label: "🅑 API key + webhook" },
   { id: "x", label: "🅒 𝕏 播报" },
-  // 订阅者(2026-09-15):放在「下游管线」而非「对外产出」—— 它管的是
-  // 「谁在收」,与 🅐/🅑 的「往哪儿发」是同一类决定。
-  { id: "users", label: "👤 订阅者" },
   // 深度卡是管线而非信号线:它不产出事件,它是一条**按需**对外供数的通道,
   // 而且是全站唯一会打上游的那条 —— 预算与背压的旋钮该和其它对外通道放一起。
   { id: "card", label: "🎯 市场深度卡" },
@@ -557,10 +558,10 @@ export default function ManagePage() {
             </>
           )}
           {pipeSub === "keys" && <KeysSection token={token} />}
-          {pipeSub === "users" && <UsersSection token={token} />}
           {pipeSub === "x" && <XAccountsSection token={token} />}
         </>
       )}
+      {tab === "users" && <UsersSection token={token} />}
       {tab === "wf" && <WalkforwardSection token={token} />}
       {tab === "health" && (
         <HealthSection health={health} ops={overview?.ops ?? null} />
