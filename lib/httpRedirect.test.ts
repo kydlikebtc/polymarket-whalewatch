@@ -119,33 +119,58 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
   return acc;
 }
 
+/** app/ 与 lib/ 下的源文件；lib/httpRedirect.ts 是唯一允许写 Location 的地方。 */
+function guardedFiles(selfPath: string): { root: string; files: string[] } {
+  const root = path.resolve(__dirname, "..");
+  const allowed = new Set([
+    path.resolve(selfPath),
+    path.resolve(__dirname, "httpRedirect.ts"),
+  ]);
+  const files = [
+    ...sourceFiles(path.join(root, "app")),
+    ...sourceFiles(path.join(root, "lib")),
+  ].filter((f) => !allowed.has(path.resolve(f)));
+  return { root, files };
+}
+
+/** 逐行扫源码，跳过注释行。 */
+function scan(
+  files: string[],
+  root: string,
+  hit: (line: string) => boolean,
+): string[] {
+  const offenders: string[] = [];
+  for (const f of files) {
+    for (const [i, line] of fs.readFileSync(f, "utf8").split("\n").entries()) {
+      const code = line.trim();
+      if (code.startsWith("//") || code.startsWith("*")) continue;
+      if (hit(line)) {
+        offenders.push(
+          `${path.relative(root, f)}:${i + 1}: ${code.slice(0, 80)}`,
+        );
+      }
+    }
+  }
+  return offenders;
+}
+
 describe("重定向基址守卫", () => {
   // 机器闸，不是提醒：这个 bug 的全部特征是「单元测试全绿、类型检查全绿、
   // 本地跑也对」—— 本地没有反向代理，req.url 恰好就是外部地址。只有真机
   // 才会暴露。所以必须在源码层面禁掉这种写法。
-  it("⚠️ 没有任何 Location 由 req.url 派生", () => {
-    const root = path.resolve(__dirname, "..");
-    const self = path.resolve(__filename);
-    const files = [
-      ...sourceFiles(path.join(root, "app")),
-      ...sourceFiles(path.join(root, "lib")),
-    ].filter((f) => path.resolve(f) !== self);
-
-    const offenders: string[] = [];
-    for (const f of files) {
-      const src = fs.readFileSync(f, "utf8");
-      for (const [i, line] of src.split("\n").entries()) {
-        const code = line.trim();
-        if (code.startsWith("//") || code.startsWith("*")) continue;
-        // 同一行里既提 Location 又提 req.url = 拿请求自身当基址。
-        if (/Location/.test(line) && /req\.url/.test(line)) {
-          offenders.push(
-            `${path.relative(root, f)}:${i + 1}: ${code.slice(0, 80)}`,
-          );
-        }
-      }
-    }
-
+  //
+  // 闸设在 **Location 这个头本身**，而不是「Location 加 req.url」：
+  // 第一版只抓 req.url，于是抓不到 `Location: ${publicUrl}/manage`
+  // （x-callback 的原写法）。那种拼法同样会错 —— 它把正确性绑在
+  // 「PUBLIC_URL 配得对不对」上，本地不配就把人送去线上域名，而 cookie
+  // 还留在 localhost。两种拼法的共同点是**服务端在猜外部地址**，
+  // 所以直接禁掉手写 Location：站内 302 一律走 redirectLocal。
+  it("⚠️ 除 lib/httpRedirect.ts 外没有任何代码手写 Location 头", () => {
+    const { root, files } = guardedFiles(__filename);
+    // `Location:` 或 `"Location"` / `'Location'` / `` `Location` `` 作为 header key。
+    const offenders = scan(files, root, (line) =>
+      /(^|[{,\s])["'`]?Location["'`]?\s*:/.test(line),
+    );
     expect(offenders).toEqual([]);
   });
 
@@ -153,27 +178,32 @@ describe("重定向基址守卫", () => {
   // 要从某处拼出主机名，而在代理后面那个主机名只能靠猜。禁掉入口，
   // 比逐个 review 拼法更可靠。
   it("⚠️ 没有任何代码用 Response.redirect()", () => {
-    const root = path.resolve(__dirname, "..");
-    const self = path.resolve(__filename);
-    const files = [
-      ...sourceFiles(path.join(root, "app")),
-      ...sourceFiles(path.join(root, "lib")),
-    ].filter((f) => path.resolve(f) !== self);
-
-    const offenders: string[] = [];
-    for (const f of files) {
-      const src = fs.readFileSync(f, "utf8");
-      for (const [i, line] of src.split("\n").entries()) {
-        const code = line.trim();
-        if (code.startsWith("//") || code.startsWith("*")) continue;
-        if (/\bResponse\.redirect\s*\(/.test(line)) {
-          offenders.push(
-            `${path.relative(root, f)}:${i + 1}: ${code.slice(0, 80)}`,
-          );
-        }
-      }
-    }
-
+    const { root, files } = guardedFiles(__filename);
+    const offenders = scan(files, root, (line) =>
+      /\bResponse\.redirect\s*\(/.test(line),
+    );
     expect(offenders).toEqual([]);
+  });
+
+  // 守卫自身的守卫：确认它真的会响。上面两条都是「扫不到东西就绿」的
+  // 形态，正则写错（或被后续重构改废）时会**静默常绿** —— 那就成了一个
+  // 看着在保护、实则什么都不管的摆设。
+  it("⚠️ 守卫正则确实能抓到那两种历史写法", () => {
+    const locationGuard = (line: string) =>
+      /(^|[{,\s])["'`]?Location["'`]?\s*:/.test(line);
+
+    // 事故原型：拿请求自身当基址。
+    expect(locationGuard('Location: new URL("/me", req.url).toString(),')).toBe(
+      true,
+    );
+    // x-callback 原写法：拿 PUBLIC_URL 拼，配错就把人送去别的域名。
+    expect(
+      locationGuard("headers: { Location: `${publicUrl}/manage?${q}` },"),
+    ).toBe(true);
+    expect(locationGuard('"Location": "/me",')).toBe(true);
+
+    // 不该误伤：注释、变量名里含 Location、以及正常代码。
+    expect(locationGuard("const userLocation = getLocation();")).toBe(false);
+    expect(locationGuard("return redirectLocal('/me');")).toBe(false);
   });
 });

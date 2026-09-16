@@ -1,5 +1,6 @@
 import { parseConfig } from "../../../lib/config";
 import { openDb } from "../../../lib/db";
+import { redirectLocal } from "../../../lib/httpRedirect";
 import { consumePending, upsertAccount } from "../../../lib/xAccounts";
 import { completeAuth } from "../../../lib/xOauth";
 
@@ -16,14 +17,10 @@ export const dynamic = "force-dynamic";
 //   2. 取出即删除,同一个回调重放第二次必然失败;
 //   3. 15 分钟 TTL。
 // 成功/失败都 302 回 /manage 带上结果参数,运营者在页面上看到反馈。
-
-function redirect(publicUrl: string, params: Record<string, string>): Response {
-  const q = new URLSearchParams(params).toString();
-  return new Response(null, {
-    status: 302,
-    headers: { Location: `${publicUrl}/manage?${q}` },
-  });
-}
+//
+// 被 X 平台规格约束的只有**它跳来我们这里**那一跳(callback URL 要在 X 应用
+// 设置里逐字登记);从这里再跳回 /manage 是我们自己发的 302,与 X 无关,
+// 所以和 /api/auth/* 一样走相对 Location(见 lib/httpRedirect.ts 头注)。
 
 export async function GET(req: Request) {
   const cfg = parseConfig(process.env);
@@ -32,10 +29,10 @@ export async function GET(req: Request) {
   const verifier = url.searchParams.get("oauth_verifier");
   // 运营者在授权页点了「取消」:X 带 denied 回来,不是错误,静默返回。
   if (url.searchParams.get("denied")) {
-    return redirect(cfg.publicUrl, { x_auth: "denied" });
+    return redirectLocal("/manage", { x_auth: "denied" });
   }
   if (!oauthToken || !verifier) {
-    return redirect(cfg.publicUrl, { x_auth: "bad_request" });
+    return redirectLocal("/manage", { x_auth: "bad_request" });
   }
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
@@ -46,7 +43,7 @@ export async function GET(req: Request) {
     );
     if (!secret) {
       // 未知/已用过/过期 —— 三种都归一为「请重新发起授权」。
-      return redirect(cfg.publicUrl, { x_auth: "expired" });
+      return redirectLocal("/manage", { x_auth: "expired" });
     }
     const acc = await completeAuth(
       { apiKey: cfg.xApiKey, apiSecret: cfg.xApiSecret },
@@ -62,10 +59,10 @@ export async function GET(req: Request) {
       nowSec: Math.floor(Date.now() / 1000),
     });
     console.log(`[x-oauth] 账号授权成功:@${acc.screenName} (${acc.userId})`);
-    return redirect(cfg.publicUrl, { x_auth: "ok", handle: acc.screenName });
+    return redirectLocal("/manage", { x_auth: "ok", handle: acc.screenName });
   } catch (e) {
     console.error("[x-oauth] 换取 access token 失败:", e);
-    return redirect(cfg.publicUrl, { x_auth: "failed" });
+    return redirectLocal("/manage", { x_auth: "failed" });
   } finally {
     db.close();
   }
