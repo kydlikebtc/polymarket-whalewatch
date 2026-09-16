@@ -15,8 +15,10 @@ import { useLang } from "../i18n";
 //    SSR 期）是因为服务端不知道浏览器地址栏里是什么。
 //
 // 未渲染时本组件什么都不画 —— 登录页的 bot 深链兜底始终在，不依赖它。
-
-const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? "";
+//
+// ⚠️ botUsername 由服务端父组件注入，**不要**改成在这里读
+// `process.env.NEXT_PUBLIC_*`：那是构建时内联的，而本项目 env 走 compose 的
+// env_file（运行时），线上会恒为空串。详见 app/login/page.tsx 的注释。
 
 /** Telegram 不接受 localhost / 私有地址作为 widget 域名。 */
 function widgetUsable(hostname: string): boolean {
@@ -33,14 +35,18 @@ function widgetUsable(hostname: string): boolean {
   return h.includes(".");
 }
 
-export default function TelegramWidget() {
+export default function TelegramWidget({
+  botUsername,
+}: {
+  botUsername: string;
+}) {
   const { t } = useLang();
   const host = useRef<HTMLDivElement>(null);
   const [usable, setUsable] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setUsable(widgetUsable(window.location.hostname) && !!BOT_USERNAME);
-  }, []);
+    setUsable(widgetUsable(window.location.hostname) && !!botUsername);
+  }, [botUsername]);
 
   useEffect(() => {
     if (usable !== true || !host.current) return;
@@ -50,7 +56,7 @@ export default function TelegramWidget() {
     const s = document.createElement("script");
     s.src = "https://telegram.org/js/telegram-widget.js?22";
     s.async = true;
-    s.setAttribute("data-telegram-login", BOT_USERNAME);
+    s.setAttribute("data-telegram-login", botUsername);
     s.setAttribute("data-size", "large");
     s.setAttribute("data-radius", "6");
     // 服务端回调：Telegram 把签名参数拼进 query 重定向过来，那条路由验签后
@@ -63,7 +69,7 @@ export default function TelegramWidget() {
     // 不申请写权限：本站从不代用户发消息。
     s.setAttribute("data-request-access", "");
     host.current.appendChild(s);
-  }, [usable]);
+  }, [usable, botUsername]);
 
   if (usable !== true) return null;
 

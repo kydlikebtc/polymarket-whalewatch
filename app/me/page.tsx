@@ -13,9 +13,12 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 
 // 免费档的信号入口。与 app/ui.tsx 顶栏的「TG 频道」同一个地址 ——
 // 频道是广播,扇出成本恒为 1,所以免费层不需要(也拿不到)私聊投递。
+// 本页是 Server Component，所以这里读的是**运行时**环境（改 .env 重启即生效）。
+// 变量名刻意不带 NEXT_PUBLIC_ 前缀：那个前缀意味着构建时内联，而本项目的
+// env 走 docker-compose 的 env_file（运行时），构建时根本读不到。
+// 同一个坑在 /login 上已经炸过一次，见 app/login/page.tsx 的注释。
 const PUBLIC_CHANNEL_URL =
-  process.env.NEXT_PUBLIC_TG_CHANNEL_URL ??
-  "https://t.me/Polymarket_WhaleWatch";
+  process.env.TG_CHANNEL_URL?.trim() || "https://t.me/Polymarket_WhaleWatch";
 
 // 「我的」页(2026-09-15 用户体系批次 1:骨架)。
 //
