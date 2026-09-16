@@ -18,9 +18,26 @@
 // 为什么不用 `Response.redirect()`：那是 WHATWG fetch 规范，强制要求绝对
 // URL（传相对值直接抛 TypeError）。HTTP 本身没这个限制，所以手工构造 Response。
 //
-// 既有的 app/api/x-callback/route.ts 用 `${publicUrl}/manage` 是另一回事：
-// 那条回调的地址必须与在 X 平台登记的 callback 逐字一致，绝对 URL 是**规格
-// 要求**而非选择。站内跳转没有这个约束。
+// ---------------------------------------------------------------------------
+// 什么时候该用绝对 URL（`cfg.publicUrl` / `siteBase()`）而不是本模块？
+//
+// 判据只有一条：**这个 URL 要离开本次请求、交给别的系统吗？**
+//
+//   要 → 绝对。解析方那时早已不在我们的请求里，没有可参照的基址：
+//        · bot 发的登录链接（贴进 Telegram 消息，由 TG 客户端打开）
+//        · sitemap / canonical / llms.txt / embed 基址（交给爬虫）
+//        · `${cfg.publicUrl}/api/x-callback`（要在 X 应用设置里逐字登记，
+//          见 app/api/admin/x-accounts/route.ts —— 这才是真正的规格要求）
+//        · X_OG_ORIGIN（worker 自己发 HTTP 请求取图卡，没有"当前页面"）
+//
+//   不要 → 相对，用本模块。我们自己发的 302，解析方是浏览器，它就在这次
+//          请求里，有地址栏。
+//
+// 拿 `${publicUrl}` 去拼**站内** 302 和拿 `req.url` 拼是同一类错误：都把
+// 正确性绑在"配置对不对"上。实测本地不配 PUBLIC_URL 时它拼出
+// `https://whalewatch.wired.fund/me`，而 cookie 刚落在 localhost:3457 ——
+// 人被送去线上、没有 cookie、又弹回 /login。x-callback 曾是这么写的，
+// 2026-09-16 一并改了。
 
 /**
  * 站内路径必须是**单个** `/` 开头的绝对路径。
