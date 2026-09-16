@@ -26,10 +26,12 @@ export const DICT_ACCOUNT: Record<string, string> = {
   "用 Telegram 登录，随后即可管理你的信号订阅与 API key。":
     "Sign in with Telegram, then manage your signal subscriptions and API keys.",
   "用 Telegram 登录": "Sign in with Telegram",
-  "点上方按钮授权，完成后自动返回本页面。":
-    "Authorize with the button above — you'll be returned here automatically.",
-  "或者：在 Telegram 里登录": "Or: sign in from inside Telegram",
+  // 2026-09-16 移除 Telegram Login Widget，这里成为唯一登录路径。
+  // 「点上方按钮授权…」「或者：在 Telegram 里登录」两条随 widget 一并删除。
+  "在 Telegram 里登录": "Sign in from Telegram",
   "打开 Telegram": "Open Telegram",
+  "登录暂不可用：站点未配置机器人用户名。请联系管理员设置 TELEGRAM_BOT_USERNAME 后重试。":
+    "Sign-in is unavailable: the bot username is not configured. Ask an administrator to set TELEGRAM_BOT_USERNAME.",
   "也可以直接在 Telegram 里给机器人发送 /login，它会回你一条登录链接。":
     "You can also message the bot /login directly on Telegram and it will reply with a sign-in link.",
   "⚠️ 机器人发来的登录链接请勿转发 —— 拿到它的人可以登入你的账号。":

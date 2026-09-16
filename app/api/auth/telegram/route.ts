@@ -12,6 +12,13 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 
 // Telegram Login Widget 的回调端点(2026-09-15)。
 //
+// ⚠️ **2026-09-16 起本端点没有站内入口**:登录页的 Login Widget 已按产品
+// 决定移除(app/login/LoginView.tsx),而 Widget 是唯一会把浏览器带到这里的
+// 东西。保留它是因为 HMAC 验签那套(lib/telegramLogin.ts + 测试)完整可用,
+// 想恢复 Widget 时只要把组件加回去;没有入口也不构成风险 —— 没有 Telegram
+// 的有效签名,本端点只会 302 回 /login。
+// 要彻底下线的话,连 lib/telegramLogin.ts 及其测试一起删。
+//
 // 与 /api/auth/login(bot 发码)是两条并存路径,**共用同一个落点**:
 // upsertUserByTgChat + issueSession。Widget 回调里的 `id` 就是 tg_chat_id,
 // 于是同一个人无论从哪条路径进来都是同一个账号,不会分裂成两个。

@@ -3,7 +3,6 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useLang } from "../i18n";
-import TelegramWidget from "./TelegramWidget";
 
 // 登录入口页(2026-09-15 用户体系批次 1)。
 //
@@ -61,39 +60,43 @@ function LoginBody({ botUsername }: { botUsername: string }) {
         </div>
       ) : null}
 
+      {/* 唯一登录路径(2026-09-16 起):去 Telegram,由 bot 发登录链接。
+          此前还并排放着 Telegram Login Widget,已按产品决定移除。
+          它原本收在 <details> 里当兜底,现在是主路径,所以摊开。 */}
       <div className="ds-card">
-        {/* 主路径:Login Widget —— 全程不离开浏览器,一次点击。
-            localhost 下它自己不渲染(Telegram 不接受 localhost 作为
-            /setdomain 的域名),于是本地开发自然落到下面的兜底路径。 */}
-        <TelegramWidget botUsername={botUsername} />
-
-        {/* 兜底路径,**永远存在**:Widget 可能被浏览器扩展拦掉、可能因域名未绑
-            而不渲染,本地开发更是只有这一条。而且对本来就在 Telegram 里的频道
-            用户,发条命令比切回浏览器更近。
-            收进 <details>:它是次要路径,摊开会和主按钮抢注意力。 */}
-        <details style={{ marginTop: "var(--s-3)" }}>
-          <summary className="ds-hint" style={{ cursor: "pointer" }}>
-            {t("或者：在 Telegram 里登录")}
-          </summary>
-          <div style={{ marginTop: "var(--s-2)" }}>
-            {botUsername ? (
-              <p>
-                <a
-                  className="ds-btn"
-                  href={`https://t.me/${botUsername}?start=login`}
-                  rel="noreferrer"
-                >
-                  {t("打开 Telegram")}
-                </a>
-              </p>
-            ) : null}
+        <p>{t("在 Telegram 里登录")}</p>
+        {botUsername ? (
+          <>
+            <p style={{ marginTop: "var(--s-2)" }}>
+              <a
+                className="ds-btn ds-btn--primary"
+                href={`https://t.me/${botUsername}?start=login`}
+                rel="noreferrer"
+              >
+                {t("打开 Telegram")}
+              </a>
+            </p>
             <p className="ds-hint">
               {t(
                 "也可以直接在 Telegram 里给机器人发送 /login，它会回你一条登录链接。",
               )}
             </p>
+          </>
+        ) : (
+          /* 没配 TELEGRAM_BOT_USERNAME 时**说出来**,而不是少画一个按钮。
+             这条路径现在是唯一的,静默失败会让整页变成一张没有出口的白卡 ——
+             上一次 NEXT_PUBLIC_* 事故正是"按钮无声消失、无人知道为什么"
+             (见 app/login/page.tsx 头注)。 */
+          <div
+            className="ds-callout ds-callout--warn"
+            role="alert"
+            style={{ marginTop: "var(--s-2)" }}
+          >
+            {t(
+              "登录暂不可用：站点未配置机器人用户名。请联系管理员设置 TELEGRAM_BOT_USERNAME 后重试。",
+            )}
           </div>
-        </details>
+        )}
       </div>
 
       <div className="ds-callout">
