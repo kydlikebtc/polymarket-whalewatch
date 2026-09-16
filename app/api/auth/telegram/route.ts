@@ -1,4 +1,5 @@
 import { openDb } from "../../../../lib/db";
+import { redirectLocal } from "../../../../lib/httpRedirect";
 import { verifyTelegramLogin } from "../../../../lib/telegramLogin";
 import { SESSION_COOKIE, issueSession } from "../../../../lib/sessions";
 import { upsertUserByTgChat } from "../../../../lib/users";
@@ -18,10 +19,8 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 // 提权红线同样适用:这条路径也**只产出 plan='free'**(由 upsertUserByTgChat
 // 保证,它从不碰既有行的 plan/status)。
 
-function fail(req: Request, reason: string): Response {
-  const url = new URL("/login", req.url);
-  url.searchParams.set("e", reason);
-  return Response.redirect(url, 302);
+function fail(reason: string): Response {
+  return redirectLocal("/login", { e: reason });
 }
 
 export async function GET(req: Request) {
@@ -42,7 +41,7 @@ export async function GET(req: Request) {
     // 校验失败的四种原因里,只有 expired 对用户是可行动的("重试一次")。
     // 其余(伪造签名/字段残缺/未配置)都归到通用无效 —— 不向可能的攻击者
     // 反馈"你差在哪一步"。
-    return fail(req, r.reason === "expired" ? "expired" : "unknown");
+    return fail(r.reason === "expired" ? "expired" : "unknown");
   }
 
   const db = openDb(DB_PATH);
@@ -63,13 +62,7 @@ export async function GET(req: Request) {
     ];
     if (isPublicDeployment()) parts.push("Secure");
 
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: new URL("/me", req.url).toString(),
-        "Set-Cookie": parts.join("; "),
-      },
-    });
+    return redirectLocal("/me", undefined, { "Set-Cookie": parts.join("; ") });
   } finally {
     db.close();
   }

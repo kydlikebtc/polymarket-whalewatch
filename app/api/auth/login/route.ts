@@ -1,4 +1,5 @@
 import { openDb } from "../../../../lib/db";
+import { redirectLocal } from "../../../../lib/httpRedirect";
 import { consumeLoginCode } from "../../../../lib/linkCodes";
 import { SESSION_COOKIE, issueSession } from "../../../../lib/sessions";
 import { upsertUserByTgChat } from "../../../../lib/users";
@@ -23,21 +24,19 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 // 会话固定攻击无处落脚的原因。
 
 /** 失败一律回 /login 并带上原因,由页面渲染人话 —— 不在 URL 里带任何码。 */
-function fail(req: Request, reason: string): Response {
-  const url = new URL("/login", req.url);
-  url.searchParams.set("e", reason);
-  return Response.redirect(url, 302);
+function fail(reason: string): Response {
+  return redirectLocal("/login", { e: reason });
 }
 
 export async function GET(req: Request) {
   const code = new URL(req.url).searchParams.get("c") ?? "";
-  if (!code) return fail(req, "missing");
+  if (!code) return fail("missing");
 
   const db = openDb(DB_PATH);
   const nowSec = Math.floor(Date.now() / 1000);
 
   const consumed = consumeLoginCode(db, code, nowSec);
-  if (!consumed.ok) return fail(req, consumed.reason);
+  if (!consumed.ok) return fail(consumed.reason);
 
   // 登录即注册。plan 恒为 free —— 这条路径**永远**不能产出 paid/dev,
   // 否则任何能登录的人都能给自己升级(见 lib/users.ts 的提权红线)。
@@ -59,11 +58,5 @@ export async function GET(req: Request) {
   // 于是开发时永远登不进去。
   if (isPublicDeployment()) parts.push("Secure");
 
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: new URL("/me", req.url).toString(),
-      "Set-Cookie": parts.join("; "),
-    },
-  });
+  return redirectLocal("/me", undefined, { "Set-Cookie": parts.join("; ") });
 }

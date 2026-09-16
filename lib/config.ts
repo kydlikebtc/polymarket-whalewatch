@@ -35,8 +35,11 @@ const Env = z.object({
   // Telegram tiers: X quota is ~28 posts/day, TG has no such scarcity.
   X_MIN_TRADE_USD: z.string().default(""),
   // Origin the worker fetches its own /api/og/weekly card from (weekly report
-  // post). Defaults to the embedded-engine case (same process serves Next).
-  X_OG_ORIGIN: z.string().default("http://127.0.0.1:3000"),
+  // post). Empty = derive it from PORT; see resolveOgOrigin.
+  X_OG_ORIGIN: z.string().default(""),
+  // Not used to bind anything (scripts/dev-server.mjs and the container do
+  // that) — read here only so X_OG_ORIGIN's default can follow the real port.
+  PORT: z.string().default(""),
   // 对外信号付费频道(批次 1):策略信号实时推送的目的频道。与告警频道
   // (TELEGRAM_CHANNEL_ID)刻意分开 —— 告警频道是公开的,策略信号实时版
   // 是付费墙内的。空 = 该通道关闭(fail-closed)。
@@ -117,6 +120,33 @@ function parseBoolEnv(raw: string): boolean {
   return TRUTHY.has(raw.trim().toLowerCase());
 }
 
+/** Fallback when neither X_OG_ORIGIN nor PORT is set. */
+const DEFAULT_PORT = "3000";
+
+/**
+ * Where the worker fetches its own OG card from.
+ *
+ * The default **follows PORT** instead of hardcoding 3000. The embedded engine
+ * lives in the same process that serves Next, so "our own origin" is by
+ * definition `127.0.0.1:<the port we are listening on>` — writing 3000 there
+ * silently pointed the worker at whatever else happened to own that port
+ * (observed locally: an unrelated `workerd`, which answers 404, so the weekly
+ * card just came back broken with no clue why).
+ *
+ * 127.0.0.1 rather than localhost is deliberate: it skips DNS entirely and
+ * cannot resolve to ::1 on a stack where we are only bound to IPv4.
+ */
+function resolveOgOrigin(raw: string, port: string): string {
+  const explicit = raw.trim();
+  if (explicit !== "") return explicit.replace(/\/+$/, "");
+
+  const p = port.trim();
+  // A non-numeric PORT is scripts/dev-server.mjs's problem to report; here we
+  // just refuse to build a nonsense URL out of it.
+  const usable = /^\d+$/.test(p) ? p : DEFAULT_PORT;
+  return `http://127.0.0.1:${usable}`;
+}
+
 // Positive-finite USD env with warn-and-default (same 7×24 posture as the
 // interval parser): a NaN budget would poison every `spent >= budget`
 // comparison and silently DISABLE the spend fuse — the one failure mode a
@@ -166,7 +196,7 @@ export function parseConfig(raw: Record<string, string | undefined>) {
       "X_MONTHLY_BUDGET_USD",
     ),
     xMinTradeUsd: parseUsdEnv(e.X_MIN_TRADE_USD, 50_000, "X_MIN_TRADE_USD"),
-    xOgOrigin: e.X_OG_ORIGIN.replace(/\/+$/, ""),
+    xOgOrigin: resolveOgOrigin(e.X_OG_ORIGIN, e.PORT),
     telegramSignalChannelId: e.TELEGRAM_SIGNAL_CHANNEL_ID.trim(),
     signalPublicDelayMin: parseSignalPublicDelayMin(e.SIGNAL_PUBLIC_DELAY_MIN),
   };

@@ -152,4 +152,35 @@ describe("parseConfig", () => {
       "http://web:3000",
     );
   });
+
+  // 内嵌引擎与 Next 同进程,"我们自己的 origin"按定义就是**我们正在监听的那个
+  // 端口**。写死 3000 会让 worker 去打占着 3000 的任意别家服务 —— 本地实测撞上
+  // 一个无关的 workerd,它回 404,于是周报图卡拿回一张坏图且毫无线索。
+  it("⚠️ 未显式配置时 X_OG_ORIGIN 跟随 PORT，而不是写死 3000", () => {
+    expect(parseConfig({ PORT: "3457" }).xOgOrigin).toBe(
+      "http://127.0.0.1:3457",
+    );
+  });
+
+  it("显式 X_OG_ORIGIN 优先于 PORT —— 分离部署时 worker 要打的是别的主机", () => {
+    expect(
+      parseConfig({ PORT: "3457", X_OG_ORIGIN: "http://web:3000" }).xOgOrigin,
+    ).toBe("http://web:3000");
+  });
+
+  it("PORT 缺失或非数字时退回 3000，不拼出畸形 URL", () => {
+    expect(parseConfig({}).xOgOrigin).toBe("http://127.0.0.1:3000");
+    expect(parseConfig({ PORT: "" }).xOgOrigin).toBe("http://127.0.0.1:3000");
+    expect(parseConfig({ PORT: "abc" }).xOgOrigin).toBe(
+      "http://127.0.0.1:3000",
+    );
+    expect(parseConfig({ PORT: "3000 " }).xOgOrigin).toBe(
+      "http://127.0.0.1:3000",
+    );
+  });
+
+  // 127.0.0.1 而非 localhost:跳过 DNS,也不会在只绑了 IPv4 的栈上解析到 ::1。
+  it("⚠️ 用 127.0.0.1 而不是 localhost", () => {
+    expect(parseConfig({ PORT: "3457" }).xOgOrigin).not.toContain("localhost");
+  });
 });
