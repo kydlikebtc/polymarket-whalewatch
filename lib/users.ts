@@ -168,24 +168,44 @@ const INSERT_GRANT = `INSERT INTO plan_grants
  *
  * 续费**叠加**:同档且未到期时从原到期时刻续算,不吞掉剩余天数。换档从
  * now 起算。free 永不带到期 —— 它是「没有权益」的状态,到期对它没有意义。
- * days = null 表示不到期(dev 用户、手工授予的长期档)。
+ * days = null 表示不到期(dev 用户、手工授予的长期档) —— 这是运营者的
+ * 主动选择,与下面 keepUntilIfSamePlan 的「没有到期意图」不是一回事。
+ *
+ * keepUntilIfSamePlan 仅供 setPlan 这类不携带到期意图的旧调用方使用:同档
+ * 且未到期时原样保留 cur.planUntil,不按 days 重新计算(2026-09-17 修复,
+ * 详见 setPlan 头注)。其余情况(换档/已过期/首次)它不生效,按 days 走
+ * 原语义 —— 该字段不是公开 API 的一部分,新代码不要传它,直接传 days。
  */
 export function grantPlan(
   db: DB,
-  input: { id: number; plan: Plan; days: number | null; note?: string | null },
+  input: {
+    id: number;
+    plan: Plan;
+    days: number | null;
+    note?: string | null;
+    keepUntilIfSamePlan?: boolean;
+  },
   nowSec: number,
 ): UserRow | null {
   const cur = getUser(db, input.id);
   if (!cur) return null;
   const days = input.plan === "free" ? null : input.days;
   let until: number | null = null;
-  if (days != null) {
-    const d = Math.max(1, Math.floor(days));
-    const base =
-      cur.plan === input.plan && cur.planUntil != null && cur.planUntil > nowSec
-        ? cur.planUntil
-        : nowSec;
-    until = base + d * 86_400;
+  if (
+    cur.plan === input.plan &&
+    cur.planUntil != null &&
+    cur.planUntil > nowSec
+  ) {
+    // 同档且未到期:keepUntilIfSamePlan 时原样保留 cur.planUntil;否则续费
+    // 叠加 —— 从原到期时刻续算,不吞掉剩余天数。
+    const curUntil = cur.planUntil;
+    if (input.keepUntilIfSamePlan) {
+      until = curUntil;
+    } else if (days != null) {
+      until = curUntil + Math.max(1, Math.floor(days)) * 86_400;
+    }
+  } else if (days != null) {
+    until = nowSec + Math.max(1, Math.floor(days)) * 86_400;
   }
   db.transaction(() => {
     db.prepare("UPDATE users SET plan = ?, plan_until = ? WHERE id = ?").run(
@@ -210,13 +230,23 @@ export function grantPlan(
 }
 
 /**
- * 兼容包装:不带到期的授予。保留是因为四个测试文件与旧调用方仍用这个签名;
- * 新代码请直接用 grantPlan(它能表达到期与备注)。
+ * 兼容包装:三个参数,不表达任何到期意图。保留是因为四个测试文件与旧调用方
+ * 仍用这个签名;新代码请直接用 grantPlan(它能表达到期与备注)。
+ *
+ * 修复(2026-09-17):目标档位与当前档位相同且尚未到期时,保留现有
+ * plan_until 不动。三参数调用方**早于「到期」概念存在**,调用它不代表
+ * 「运营者主动选择了无到期」——按旧实现,对一个「paid 剩 30 天」的用户
+ * 再调一次 setPlan(db, id, "paid") 会把 plan_until 静默清成 NULL,等于
+ * 白送一个永不到期的 paid,方向是多发权益,违反本批次的 fail-closed 原则。
+ * 其余情况(新用户、换档、已过期、原本就无到期)行为不变:按无到期授予。
  */
 export function setPlan(db: DB, id: number, plan: Plan): boolean {
   return (
-    grantPlan(db, { id, plan, days: null }, Math.floor(Date.now() / 1000)) !=
-    null
+    grantPlan(
+      db,
+      { id, plan, days: null, keepUntilIfSamePlan: true },
+      Math.floor(Date.now() / 1000),
+    ) != null
   );
 }
 

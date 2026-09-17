@@ -322,6 +322,27 @@ describe("grantPlan · 授予与续费(M2)", () => {
     expect(listGrants(db, u.id)).toHaveLength(1);
     expect(setPlan(db, 999, "paid")).toBe(false);
   });
+
+  // 修复(2026-09-17,fix round 1):旧实现里 setPlan 恒以 days:null 转调
+  // grantPlan,对一个「同档且未到期」的用户会把 plan_until 静默清成 NULL ——
+  // 即「paid 剩 30 天」被 setPlan(db, id, "paid") 白白续成永不到期,方向是
+  // 多发权益,违反 fail-closed。这里锚定真实 Date.now(),不用文件顶部的
+  // 固定 NOW:setPlan 内部按 Date.now() 取 nowSec、签名不接受注入时间,
+  // 用固定的 NOW 常量会让「是否未到期」这条判断在未来某天翻面。
+  it("setPlan 对同档未到期的用户保留 plan_until;换档场景仍照旧清空", () => {
+    const db = openDb(":memory:");
+    const nowSec = Math.floor(Date.now() / 1000);
+    const u = upsertUserByTgChat(db, { chatId: "1" }, nowSec);
+    grantPlan(db, { id: u.id, plan: "paid", days: 30 }, nowSec);
+
+    expect(setPlan(db, u.id, "paid")).toBe(true);
+    expect(getUser(db, u.id)?.planUntil).toBe(nowSec + 30 * 86_400);
+
+    // 保留规则不能过度生效:换档必须仍然清空到期,否则「保留」会变成
+    // 「只要调过 setPlan 就永远带着上一档的到期时刻」这种更隐蔽的错误。
+    expect(setPlan(db, u.id, "dev")).toBe(true);
+    expect(getUser(db, u.id)?.planUntil).toBeNull();
+  });
 });
 
 describe("expirePlans · 到期扫描(M3)", () => {
