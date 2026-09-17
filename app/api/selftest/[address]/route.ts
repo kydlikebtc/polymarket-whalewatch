@@ -67,9 +67,9 @@ export async function GET(
       return Response.json(hit);
     }
 
-    // 与 /api/wallet/[address] **同一个桶**:自测触发的就是同一个
-    // getWalletStats 扇出(冷地址 ~42 次上游调用),单独开桶等于给枚举者
-    // 一条绕开钱包档案预算的新路。cost 3 同款。
+    // 与 /api/wallet/[address] 和 /api/wallet-stats **同一个桶**:三条路由
+    // 触发的都是同一个 getWalletStats 扇出(冷地址 ~42 次上游调用),单独
+    // 开桶等于给枚举者一条绕开钱包档案预算的新路。cost 3 同款。
     const limited = guardExpensive(
       req,
       "wallet-profile",

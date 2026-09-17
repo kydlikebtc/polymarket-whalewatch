@@ -28,8 +28,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 展示面配置(lib/followDisplaySettings)在这条路由上有两个作用层次,别混:
-//   · visibleCodes / showParams —— **在这里真剥离**。未露出的档整条不进
-//     响应,参数阈值一个键都不下发。/api/follow 无鉴权,只改 UI 等于没藏。
+//   · visibleCodes / showParams —— **在这里真剥离**(非 admin 请求;admin
+//     走全量,与历史行为一致)。未露出的档整条不进响应,参数阈值一个键都
+//     不下发 —— 阈值是配方,不能指望客户端替它保密,只改 UI 等于没藏。
+//     2026-09-17 起,本路由已经不是"不管谁来问都返回同一份响应"的无鉴权
+//     路由了:它仍不要求任何登录凭证就能访问,但会用 resolveActor 解出的
+//     身份决定返回多少(见下方"对外投影"注释与 applyHistoryDepth) ——
+//     "剥参数"与"按身份裁剪历史"是两条不同的投影规则,都在服务端做完。
 //   · cards/curve/matrix/positions —— 只是**转发给前端的渲染开关**
 //     (`display`),数据照给。因为优势矩阵与仓位明细吃的是同一份
 //     open[]/settled[],按模块剥数据会互相打死(见 followDisplaySettings 顶注)。

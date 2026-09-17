@@ -74,8 +74,8 @@ describe("toPublicFollowStrategies · 参数剥离", () => {
   });
 
   it("showParams=false:JSON 里也搜不到那几个数 —— curl 拿不到才算藏住", () => {
-    // UI 不渲染 ≠ 藏住:/api/follow 是公开无鉴权路由,真正的判据是序列化
-    // 之后的字节里没有这些值。
+    // UI 不渲染 ≠ 藏住:剥参数必须在服务端做完,不能指望客户端替它保密,
+    // 真正的判据是序列化之后的字节里没有这些值。
     const json = JSON.stringify(
       toPublicFollowStrategies([strat("保守")], {
         ...DEFAULT_FOLLOW_DISPLAY,

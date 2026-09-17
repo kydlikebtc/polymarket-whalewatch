@@ -2878,9 +2878,12 @@ function StrategyDetailDialog({
   // CardActions(卡片)与 StrategyListRow(列表行)各有一个入口,挡在这里两处
   // 自动覆盖,不会有一处漏改。同一思路见 lib/freePlanKinds.clampKindsForPlan。
   //
-  // 这是**展示层**的门,不是访问控制:数据本来就在 /api/follow 的响应里,
-  // 决心绕过的人读 network 面板即可。它的作用是把「看详情」变成注册转化点,
-  // 以及给匿名访客一个明确的下一步 —— 真正的数据分级要在 API 侧做。
+  // 这是**展示层**的门,不是访问控制:对已登录用户(free/paid),数据本来
+  // 就在 /api/follow 的响应里,决心绕过的人读 network 面板即可 —— 这里的
+  // 作用是把「看详情」变成注册转化点。对匿名访客,这层展示门之下已经有了
+  // 一层真实的数据边界(2026-09-17 加的 applyHistoryDepth):匿名响应的
+  // open[]/settled[] 本身就是空数组,不是"数据都在,只是弹窗不给看" ——
+  // 数据分级已经在 API 侧做完,不再是留给下一个读者去办的事。
   const { signedIn } = useSession();
   // 仓位明细 tab 内部的二级切换(已结算/持有中),与首页同名 state
   // (posTab/PosTab)是同一个概念在不同作用域的两份独立状态——特意不提到
