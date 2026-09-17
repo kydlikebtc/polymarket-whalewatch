@@ -36,18 +36,24 @@ export async function POST(req: Request) {
       raw.map((s) => String(s).toLowerCase()).filter((s) => ADDRESS_RE.test(s)),
     ),
   ].slice(0, MAX);
-  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+  // guard 前置需要 db(subjectFor 要查 sessions 表定身份),所以 openDb 与
+  // guardExpensive/subjectFor 都挪进了这个 try —— catch 覆盖的范围因此比
+  // "只包 getWalletStats" 更宽,与分支前(db 在 guard 之后开)结构不同,但
+  // 降级封套逐字节不变:openDb、subjectFor 或查询任何一环抛错,都不该漏成
+  // 框架 500(2026-09-17 最终评审 F4:此前 db 提到 try 外、外层只剩
+  // finally 没有 catch,subjectFor 抛错会直接击穿)。
   try {
-    const limited = guardExpensive(
-      req,
-      "wallet-profile",
-      { ...LIMITS, cost: wallets.length },
-      { stats: {}, smart: {} },
-      undefined,
-      subjectFor(req, db, LIMITS),
-    );
-    if (limited) return limited;
+    const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
+      const limited = guardExpensive(
+        req,
+        "wallet-profile",
+        { ...LIMITS, cost: wallets.length },
+        { stats: {}, smart: {} },
+        undefined,
+        subjectFor(req, db, LIMITS),
+      );
+      if (limited) return limited;
       const stats: Record<string, WalletStats | null> = await getWalletStats(
         db,
         wallets,
@@ -70,18 +76,18 @@ export async function POST(req: Request) {
         }
       }
       return Response.json({ stats, smart });
-    } catch (e) {
-      console.error("[/api/wallet-stats] lookup failed:", e);
-      return Response.json(
-        {
-          stats: {},
-          smart: {},
-          error: e instanceof Error ? e.message : String(e),
-        },
-        { status: 200 },
-      );
+    } finally {
+      db.close();
     }
-  } finally {
-    db.close();
+  } catch (e) {
+    console.error("[/api/wallet-stats] lookup failed:", e);
+    return Response.json(
+      {
+        stats: {},
+        smart: {},
+        error: e instanceof Error ? e.message : String(e),
+      },
+      { status: 200 },
+    );
   }
 }

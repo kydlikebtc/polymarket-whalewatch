@@ -32,18 +32,23 @@ export async function GET(
   if (!CID_RE.test(conditionId)) {
     return Response.json({ error: "bad conditionId" }, { status: 400 });
   }
-  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+  // guard 前置需要 db(subjectFor 要查 sessions 表定身份),所以 openDb 与
+  // guardExpensive/subjectFor 都挪进了这个 try —— 与 /api/wallet-stats 同一
+  // 处修复(2026-09-17 最终评审 F4):此前 db 提到 try 外、外层只剩 finally
+  // 没有 catch,openDb 或 subjectFor 任一环抛错都会漏成框架 500,而不是这条
+  // 路由自己的降级封套。
   try {
-    const limited = guardExpensive(
-      req,
-      "market-replay",
-      LIMITS,
-      {},
-      undefined,
-      subjectFor(req, db, LIMITS),
-    );
-    if (limited) return limited;
+    const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
+      const limited = guardExpensive(
+        req,
+        "market-replay",
+        LIMITS,
+        {},
+        undefined,
+        subjectFor(req, db, LIMITS),
+      );
+      if (limited) return limited;
       const nowSec = Math.floor(Date.now() / 1000);
       const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
       const token = meta?.clobTokenIds?.[0] ?? null;
@@ -86,14 +91,14 @@ export async function GET(
         },
         { headers: { "Cache-Control": "public, max-age=300" } },
       );
-    } catch (error) {
-      console.error("[/api/market/replay] failed:", error);
-      return Response.json(
-        { error: error instanceof Error ? error.message : String(error) },
-        { status: 500 },
-      );
+    } finally {
+      db.close();
     }
-  } finally {
-    db.close();
+  } catch (error) {
+    console.error("[/api/market/replay] failed:", error);
+    return Response.json(
+      { error: error instanceof Error ? error.message : String(error) },
+      { status: 500 },
+    );
   }
 }
