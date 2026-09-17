@@ -3,18 +3,31 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TgKinds } from "../../lib/tgTargets";
 import type { Plan, UserStatus } from "../../lib/users";
+import type {
+  Entitlement,
+  PlanEntitlements,
+  ViewerTier,
+} from "../../lib/planEntitlements";
 import { SectionHead } from "./bits";
 import { authHeaders, timeText } from "./shared";
 import { clipError, sectionView } from "./sectionGate";
 
-// 区块:👤 订阅者(2026-09-15 用户体系批次 4)。
+// 区块:👤 订阅者(2026-09-15 用户体系批次 4;2026-09-17 批次 1 加授予表单、
+// 到期列与档位权益编辑)。
 //
-// **没有这个区块,批次 1-3 的三个能力就不可达**:createDevUser 没有入口、
-// plan 与 status 改不动、免费层白名单永远停在默认的「全关」。
-// 「改动必须同步 /manage」这条纪律说的正是这种情况。
+// **没有这个区块,相应批次的能力就不可达**:createDevUser 没有入口、grant
+// 与 status 改不动、免费层白名单永远停在默认的「全关」、entitlements 配额表
+// 改不动。「改动必须同步 /manage」这条纪律说的正是这种情况 —— 一条已经写好、
+// 测过、部署了的能力,没有勾选框或表单就等于运营者摸不到它。
 //
 // 三档 plan 的来源刻意不同:free 只能由 TG 登录自助产生;paid / dev 只能从
 // 这里写入。页面上因此没有「新建免费用户」这种按钮 —— 那条路径不该存在。
+//
+// 档位权益(keyLimit / webhookLimit / historyDays / budgetMultiplier)是四档
+// 独立的配额表,写入口是 setEntitlements,与 grantPlan(改单个用户的档位)是
+// 两件事:前者回答「paid 档整体能拿多少」,后者回答「这个用户现在是不是
+// paid」。批次 1 之前两者都只能改代码常量再发版 —— 这正是策略页给免费用户
+// 的提示、以及本批次文档里「运营可以不发版撤销配额」这句承诺所依赖的入口。
 
 interface UserRow {
   id: number;
@@ -26,11 +39,22 @@ interface UserRow {
   createdAt: number;
   lastLoginAt: number | null;
   keyCount: number;
+  /** 到期时刻(秒)。NULL = 不到期;plan 为 free 时恒 NULL。 */
+  planUntil: number | null;
+  /** 最近一次授予/到期台账行。note 可能含付款凭据,仅这条 admin 路由返回。 */
+  lastGrant: {
+    action: "grant" | "expire";
+    toPlan: Plan;
+    untilTs: number | null;
+    note: string | null;
+    createdAt: number;
+  } | null;
 }
 
 interface Payload {
   users: UserRow[];
   freeKinds: TgKinds;
+  entitlements: PlanEntitlements;
 }
 
 /** 免费层白名单里可勾的类型。ops 不在此列 —— 它对任何 plan 都封禁。 */
@@ -50,12 +74,45 @@ const PLAN_TEXT: Record<Plan, string> = {
   dev: "开发者",
 };
 
+/** 授予时长选项。null = 不到期(dev 与手工长期档)。 */
+const GRANT_DAYS: { value: number | null; label: string }[] = [
+  { value: 30, label: "30 天" },
+  { value: 90, label: "90 天" },
+  { value: 365, label: "365 天" },
+  { value: null, label: "不到期" },
+];
+
+/** 档位权益编辑器的行序与中文标签。tier 字面量是 entitlementsParity 的判定材料 —— 四档缺一,守卫测试就红。 */
+const TIER_ROWS: { tier: ViewerTier; label: string }[] = [
+  { tier: "anon", label: "匿名" },
+  { tier: "free", label: "免费" },
+  { tier: "paid", label: "付费" },
+  { tier: "dev", label: "开发者 / 商用" },
+];
+
+const ENT_FIELDS: {
+  key: keyof Entitlement;
+  label: string;
+  nullable?: boolean;
+}[] = [
+  { key: "keyLimit", label: "key 上限" },
+  { key: "webhookLimit", label: "端点上限" },
+  { key: "historyDays", label: "仓位历史(天,空=全量)", nullable: true },
+  { key: "budgetMultiplier", label: "预算倍率" },
+];
+
 export default function UsersSection({ token }: { token: string }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [devLabel, setDevLabel] = useState("");
+  // 每个用户一份待提交的授予草稿,键是 user id —— 没编辑过的用户不占状态。
+  const [grant, setGrant] = useState<
+    Record<number, { plan: Plan; days: number | null; note: string }>
+  >({});
+  // 档位权益的编辑草稿;null = 还没从服务端拿到过。
+  const [ent, setEnt] = useState<PlanEntitlements | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -65,6 +122,7 @@ export default function UsersSection({ token }: { token: string }) {
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       setData(j);
+      setEnt(j.entitlements);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -187,7 +245,8 @@ export default function UsersSection({ token }: { token: string }) {
                 <tr>
                   <th>#</th>
                   <th>身份</th>
-                  <th>档位</th>
+                  <th>授予</th>
+                  <th>到期</th>
                   <th>状态</th>
                   <th>key</th>
                   <th>注册</th>
@@ -198,7 +257,7 @@ export default function UsersSection({ token }: { token: string }) {
               <tbody>
                 {view.data.users.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="ds-empty">
+                    <td colSpan={9} className="ds-empty">
                       还没有订阅者
                     </td>
                   </tr>
@@ -211,27 +270,105 @@ export default function UsersSection({ token }: { token: string }) {
                         {u.tgChatId ? (
                           <div className="ds-hint">chat {u.tgChatId}</div>
                         ) : null}
+                        <div className="ds-hint">当前：{PLAN_TEXT[u.plan]}</div>
                       </td>
                       <td>
-                        <select
-                          className="ds-input"
-                          value={u.plan}
-                          disabled={busy}
-                          onChange={(e) =>
-                            void post(
-                              {
-                                action: "plan",
-                                id: u.id,
-                                plan: e.target.value,
-                              },
-                              `#${u.id} 档位已改为 ${PLAN_TEXT[e.target.value as Plan]}`,
-                            )
-                          }
-                        >
-                          <option value="free">免费</option>
-                          <option value="paid">付费</option>
-                          <option value="dev">开发者</option>
-                        </select>
+                        {(() => {
+                          const g = grant[u.id] ?? {
+                            plan: u.plan,
+                            days: 30,
+                            note: "",
+                          };
+                          const set = (patch: Partial<typeof g>) =>
+                            setGrant((prev) => ({
+                              ...prev,
+                              [u.id]: { ...g, ...patch },
+                            }));
+                          return (
+                            <div>
+                              <select
+                                className="ds-input"
+                                value={g.plan}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  set({ plan: e.target.value as Plan })
+                                }
+                              >
+                                <option value="free">免费</option>
+                                <option value="paid">付费</option>
+                                <option value="dev">开发者</option>
+                              </select>{" "}
+                              <select
+                                className="ds-input"
+                                value={g.days ?? "none"}
+                                disabled={busy || g.plan === "free"}
+                                onChange={(e) =>
+                                  set({
+                                    days:
+                                      e.target.value === "none"
+                                        ? null
+                                        : Number(e.target.value),
+                                  })
+                                }
+                              >
+                                {GRANT_DAYS.map((d) => (
+                                  <option
+                                    key={d.label}
+                                    value={d.value ?? "none"}
+                                  >
+                                    {d.label}
+                                  </option>
+                                ))}
+                              </select>{" "}
+                              <input
+                                className="ds-input"
+                                placeholder="备注/付款凭据"
+                                value={g.note}
+                                disabled={busy}
+                                onChange={(e) => set({ note: e.target.value })}
+                              />{" "}
+                              <button
+                                className="ds-btn ds-btn--sm"
+                                disabled={busy}
+                                onClick={() =>
+                                  void post(
+                                    {
+                                      action: "grant",
+                                      id: u.id,
+                                      plan: g.plan,
+                                      days: g.plan === "free" ? null : g.days,
+                                      note: g.note || undefined,
+                                    },
+                                    `#${u.id} 已授予 ${PLAN_TEXT[g.plan]}${
+                                      g.plan !== "free" && g.days
+                                        ? `，${g.days} 天`
+                                        : ""
+                                    }`,
+                                  )
+                                }
+                              >
+                                授予
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="ds-hint">
+                        {u.plan === "free"
+                          ? "—"
+                          : u.planUntil
+                            ? timeText(u.planUntil)
+                            : "不到期"}
+                        {u.lastGrant ? (
+                          <div>
+                            {u.lastGrant.action === "expire"
+                              ? "到期降级"
+                              : `授予 ${PLAN_TEXT[u.lastGrant.toPlan]}`}
+                            {" · "}
+                            {timeText(u.lastGrant.createdAt)}
+                            {u.lastGrant.note ? ` · ${u.lastGrant.note}` : ""}
+                          </div>
+                        ) : null}
                       </td>
                       <td>{u.status === "active" ? "正常" : "已封禁"}</td>
                       <td>{u.keyCount}</td>
@@ -271,6 +408,74 @@ export default function UsersSection({ token }: { token: string }) {
           <p className="ds-hint">
             封禁与降级只停推，不删订阅偏好 —— 解封或复购后原样恢复。
           </p>
+
+          {/* --- 档位权益 ------------------------------------------------ */}
+          <div
+            className="ds-card"
+            style={{ padding: "var(--s-4)", marginTop: "var(--s-4)" }}
+          >
+            <div className="ds-label">档位权益</div>
+            <p className="ds-hint">
+              改动立即生效，不用重新部署。出厂值与上线前的常量相同（免费不发
+              key、付费 5 把、端点 5）。仓位历史留空 = 全量；匿名 0 = 不给数组。
+            </p>
+            {ent ? (
+              <table className="ds-table ds-table--compact">
+                <thead>
+                  <tr>
+                    <th>档位</th>
+                    {ENT_FIELDS.map((f) => (
+                      <th key={f.key}>{f.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {TIER_ROWS.map((row) => (
+                    <tr key={row.tier}>
+                      <td>{row.label}</td>
+                      {ENT_FIELDS.map((f) => (
+                        <td key={f.key}>
+                          <input
+                            className="ds-input"
+                            type="number"
+                            step={f.key === "budgetMultiplier" ? 0.1 : 1}
+                            value={ent[row.tier][f.key] ?? ""}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const v =
+                                raw === ""
+                                  ? f.nullable
+                                    ? null
+                                    : 0
+                                  : Number(raw);
+                              setEnt({
+                                ...ent,
+                                [row.tier]: { ...ent[row.tier], [f.key]: v },
+                              });
+                            }}
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
+            <button
+              className="ds-btn ds-btn--sm"
+              disabled={busy || !ent}
+              style={{ marginTop: "var(--s-3)" }}
+              onClick={() =>
+                void post(
+                  { action: "entitlements", entitlements: ent },
+                  "档位权益已保存",
+                )
+              }
+            >
+              保存权益
+            </button>
+          </div>
         </>
       )}
     </section>
