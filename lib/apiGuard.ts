@@ -111,6 +111,21 @@ interface Bucket {
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 4096;
 
+/**
+ * 429 日志里的 subject 值(2026-09-17 最终评审 M1)。匿名时它直接来自
+ * cf-connecting-ip / x-forwarded-for,只做过 trim() 与逗号切分,长度与内容
+ * 都不设限 —— 这条日志此前只有 route/subjectOk 这类固定形状的字段,
+ * subjectFor 把身份主体接上来之后,第一次有客户端可控的自由文本流进
+ * console.log。Node 会拒绝含裸换行的头(伪造整行日志不可行),但仍不该把
+ * 一个精心构造的超长或含控制字符的头原样写进运维日志 —— 这里只清洗日志
+ * 展示,不改变实际限流用的桶键(guardExpensive 别处仍用未清洗的 subjectKey
+ * 计费,语义不变)。
+ */
+function sanitizeSubjectForLog(s: string): string {
+  // eslint-disable-next-line no-control-regex -- 正是要剥离控制字符
+  return s.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64);
+}
+
 export function clientIp(req: Request): string {
   const cf = req.headers.get("cf-connecting-ip");
   if (cf) return cf.trim();
@@ -217,7 +232,7 @@ export function guardExpensive(
   );
   if (subjectOk && globalOk) return null;
   console.log(
-    `[apiGuard] 429 route=${route} subject=${subjectKey} subjectOk=${subjectOk} globalOk=${globalOk} cost=${cost}`,
+    `[apiGuard] 429 route=${route} subject=${sanitizeSubjectForLog(subjectKey)} subjectOk=${subjectOk} globalOk=${globalOk} cost=${cost}`,
   );
   return Response.json(
     { ...bodyShape, error: "rate limited — retry in a minute" },

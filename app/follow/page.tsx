@@ -4540,9 +4540,18 @@ export default function FollowPage() {
                         : k === "matrix"
                           ? { label: t("赛道 × 策略优势矩阵"), value: k }
                           : {
-                              label: t("仓位明细({n})", {
-                                n: shownSettled.length + shownOpen.length,
-                              }),
+                              // 深度受限时不显示计数(2026-09-17 最终评审
+                              // M4):depthLimited 为真时这里的计数只是
+                              // "服务端按档位裁剪之后剩下几条",不是这档
+                              // 的真实仓位数——匿名恒为 0,读起来像"没有
+                              // 仓位"而不是"被隐藏了"。tab 体本身已经在
+                              // depthLimited 时换成升级提示,标题不再需要
+                              // 数字来解释里面有什么。
+                              label: depthLimited
+                                ? t("仓位明细")
+                                : t("仓位明细({n})", {
+                                    n: shownSettled.length + shownOpen.length,
+                                  }),
                               value: k,
                             },
                     )}

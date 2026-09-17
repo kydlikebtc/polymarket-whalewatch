@@ -147,7 +147,14 @@ export default function UsersSection({ token }: { token: string }) {
     void load();
   }, [load]);
 
-  const post = async (body: Record<string, unknown>, okMsg?: string) => {
+  // 返回是否成功(2026-09-17 最终评审 M2):授予表单要在成功后清空该用户的
+  // 草稿(note 可能是付款凭据,续费是叠加的,留着误点第二次会多算天数、多
+  // 写一行台账),但失败时必须原样保留草稿供重试——不能像 createDev 那样
+  // 用"then 无条件清空"应付,那样连失败也会清掉输入,逼人重打一遍。
+  const post = async (
+    body: Record<string, unknown>,
+    okMsg?: string,
+  ): Promise<boolean> => {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -161,8 +168,10 @@ export default function UsersSection({ token }: { token: string }) {
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (okMsg) setNotice(okMsg);
       await load();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -364,7 +373,19 @@ export default function UsersSection({ token }: { token: string }) {
                                         ? `，${g.days} 天`
                                         : ""
                                     }`,
-                                  )
+                                  ).then((ok) => {
+                                    // 仅成功时清草稿(M2):note 可能是付款
+                                    // 凭据,续费是叠加的,留着误点第二次会
+                                    // 多算天数、多写一行台账;失败时保留,
+                                    // 不然要重打一遍备注才能重试。
+                                    if (ok) {
+                                      setGrant((prev) => {
+                                        const next = { ...prev };
+                                        delete next[u.id];
+                                        return next;
+                                      });
+                                    }
+                                  })
                                 }
                               >
                                 授予
