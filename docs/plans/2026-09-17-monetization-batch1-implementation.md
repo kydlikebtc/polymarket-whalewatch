@@ -1003,7 +1003,12 @@ git commit -m "feat: 档位到期扫描挂进引擎清理槽 —— 每条到期
 **Interfaces:**
 
 - Consumes: `entitlementFor`、`quotaVerdict`（Task 3）、`getUser`。
-- 行为：出厂配置下与今天逐字节等价（free 403、paid/dev 第 6 把 409、端点第 6 个 409）。
+- 行为：出厂配置下与今天逐字节等价（free 403、paid/dev 第 6 把 409、端点第 6 个 409），
+  **唯一例外**（2026-09-17 fix round 1 审出）：改动前 webhook 端点上限是不看 plan 的
+  一刀切 5 个，出厂 `free.webhookLimit=0` 之后，「曾是 paid、自助领过 realtime key、
+  后被降档（key 不吊销）」的用户会从"能注册新端点"变成 403；其已有端点不受影响，
+  投递查询不看 plan。已在 `app/api/me/webhooks/route.ts` 行内注释与
+  `app/api/me/webhooks/route.test.ts` 钉住，运营可用 `free.webhookLimit` 调回。
 
 - [ ] **Step 1: 改 keys 路由**
 

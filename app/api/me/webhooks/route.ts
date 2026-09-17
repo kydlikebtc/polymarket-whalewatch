@@ -90,6 +90,17 @@ export async function POST(req: Request) {
     const user = getUser(db, userId);
     if (!user) return Response.json({ error: "用户不存在" }, { status: 404 });
     // 端点上限来自档位权益表(2026-09-17),与 key 上限同一张表。
+    //
+    // ⚠️ 排查工单「我明明有 key,却注册不了新 webhook」先看这段(2026-09-17
+    // fix round 1)：这是本次改动唯一一处不是「零行为变化」的地方。改动前
+    // 这里是不看 plan 的一刀切 5 个;现在 free 出厂 webhookLimit=0。于是
+    // 「曾是 paid、自助领过 realtime key、后来被降档(到期扫描或人工降级都
+    // 不吊销 key —— 降级本就是为了保留资源等复购)」的用户,从"能注册新端点"
+    // 变成了 403。如果这个人当前 plan 是 free,这就是预期行为,不是 bug。
+    // 他已有的端点完全不受影响、照常投递 —— lib/webhookDelivery.ts 的
+    // listActiveWebhooks 只按 active/revoked_at/tier 过滤,从不看 plan。
+    // 要临时放开,去 /manage 把 free.webhookLimit 调到大于 0 即可,
+    // entitlementFor 是运行时读表,不用发版立即生效。
     const ent = entitlementFor(db, user.plan);
     const endpoints = listMyWebhooks(db, userId);
     const verdict = quotaVerdict(ent.webhookLimit, endpoints.length, {
