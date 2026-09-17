@@ -423,13 +423,17 @@ export const DICT_FOLLOW: Record<string, string> = {
   "登录后可查看最近 30 天的仓位；付费档解锁全量历史、优势矩阵与仓位明细。":
     "Sign in to see the last 30 days of positions; paid tiers unlock the full history, the edge matrix and the position list.",
   查看我的档位: "View my tier",
-  // 2026-09-18 二次改稿:第一版按 tab 归类("成本分解只覆盖最近 N 天")是
-  // 假话——成本分解里的追价成本/协议费/净盈亏、深度分析里的反事实退出,
-  // 读的都是服务端全历史聚合(s.metrics / s.exitCounterfactual),混在
-  // 同一个 tab 里跟窗口内数字并排。改按"数字算自哪里"分两句话说,不再
-  // 提任何 tab 名字,见 StrategyDetailDialog 里这条提示上方的注释。旧词条
-  // (无论是最初的"仅显示最近 N 天"还是第一次改稿的按 tab 归类版本)整条
-  // 被下面这条替换,不是新增。
-  "净盈亏、ROI、胜率、成本合计与反事实退出合计,是服务端按完整历史算好的战绩汇总数字,不受档位影响。延迟与滑点均值、仓位行、操作历史,以及深度分析里的逐仓图表,是现场从仓位表算出来的,仅覆盖最近 {n} 天。":
-    "Net P&L, ROI, hit rate, the cost totals and the counterfactual-exit totals are server-computed record aggregates over the strategy's full history, unaffected by tier. The delay/slippage averages, the position rows, the operation history and the per-position charts in deep analysis are computed on the spot from the position table and cover only the last {n} days.",
+  // 2026-09-18 三次改稿。规则不是"提示里不能出现 tab 名字",而是"分界看
+  // 这个数字算自哪里——tab 名字只能用来限定到它内部的具体一块,不能用来
+  // 断言整个 tab 属于哪一侧"。二版曾写"不再提任何 tab 名字",那句话是假的
+  // ——下面这条词条本身就点了"深度分析"的名,而且点得对:它限定的是"深度
+  // 分析里的逐仓图表"这一个具体部分,不是整个 tab,该 tab 里全历史的那部分
+  // (反事实退出)已经写进第一句。真正需要改的是二版的"操作历史"——那是
+  // 拿整个 tab 的名字断言"它整个都是窗口内",此刻恰好为真(那个 tab 目前
+  // 100% 现场算),但真假系于这个 tab 以后永远不会被加一个全历史数字,
+  // 而不是数字本身的来源,所以改成直接描述那些行是什么(买入/兑现记录)。
+  // 见 StrategyDetailDialog 里这条提示上方的注释。旧词条(最初版、第一次
+  // 改稿、第二次改稿)整条被下面这条替换,不是新增。
+  "净盈亏、ROI、胜率、成本合计与反事实退出合计,是服务端按完整历史算好的战绩汇总数字,不受档位影响。延迟与滑点均值、仓位行、买入/兑现记录,以及深度分析里的逐仓图表,是现场从仓位表算出来的,仅覆盖最近 {n} 天。":
+    "Net P&L, ROI, hit rate, the cost totals and the counterfactual-exit totals are server-computed record aggregates over the strategy's full history, unaffected by tier. The delay/slippage averages, the position rows, the buy/settle records, and the per-position charts in deep analysis are computed on the spot from the position table and cover only the last {n} days.",
 };
