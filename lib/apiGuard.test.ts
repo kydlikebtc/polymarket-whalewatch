@@ -275,3 +275,41 @@ describe("guardExpensive", () => {
     expect(guardExpensive(a, "wallet-profile", limits, {}, env)).not.toBeNull();
   });
 });
+
+describe("guardExpensive · 主体覆盖(M6)", () => {
+  const PUB = { NODE_ENV: "production" } as const;
+  beforeEach(() => resetRateLimiter());
+
+  it("不传主体时按 IP 计,行为不变", () => {
+    const r = req({ "x-forwarded-for": "1.1.1.1" });
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 10 }, {}, PUB),
+    ).toBeNull();
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 10 }, {}, PUB)?.status,
+    ).toBe(429);
+  });
+
+  it("传主体时 per-IP 层换成主体键与主体上限;不同 IP 同一主体共用一个桶", () => {
+    const a = req({ "x-forwarded-for": "1.1.1.1" });
+    const b = req({ "x-forwarded-for": "2.2.2.2" });
+    const sub = { key: "user:7", limit: 1 };
+    expect(
+      guardExpensive(a, "t", { perIp: 100, global: 10 }, {}, PUB, sub),
+    ).toBeNull();
+    expect(
+      guardExpensive(b, "t", { perIp: 100, global: 10 }, {}, PUB, sub)?.status,
+    ).toBe(429);
+  });
+
+  it("主体上限无穷时 per 层放行,但 global 层照样计费", () => {
+    const r = req();
+    const sub = { key: "admin", limit: Number.POSITIVE_INFINITY };
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 1 }, {}, PUB, sub),
+    ).toBeNull();
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 1 }, {}, PUB, sub)?.status,
+    ).toBe(429);
+  });
+});

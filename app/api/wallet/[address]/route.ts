@@ -8,6 +8,7 @@ import {
 import { getWalletAges } from "../../../../lib/walletAge";
 import { getWalletStats } from "../../../../lib/walletStats";
 import { guardExpensive } from "../../../../lib/apiGuard";
+import { subjectFor } from "../../../../lib/actorGuard";
 import { createBoundedCache } from "../../../../lib/boundedCache";
 import { fetchPusdBalance } from "../../../../lib/pusdBalance";
 import { getSmartTags } from "../../../../lib/smartWallets";
@@ -261,6 +262,8 @@ async function localOnlyDossier(
   });
 }
 
+const WALLET_LIMITS = { perIp: 120, global: 400, cost: 3 };
+
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ address: string }> },
@@ -280,8 +283,10 @@ export async function GET(
     const limited = guardExpensive(
       req,
       "wallet-profile",
-      { perIp: 120, global: 400, cost: 3 },
+      WALLET_LIMITS,
       { error: "rate limited" },
+      undefined,
+      subjectFor(req, db, WALLET_LIMITS),
     );
     if (limited) {
       // 限流 ≠ 无数据:计费照收(枚举者刷不动上游 —— 他们只能反复拿到

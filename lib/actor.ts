@@ -1,4 +1,4 @@
-import type { Actor } from "./apiGuard";
+import type { Actor, EnvLike } from "./apiGuard";
 import { checkWriteAccess } from "./apiGuard";
 import type { DB } from "./db";
 import { SESSION_COOKIE, verifySession } from "./sessions";
@@ -34,8 +34,9 @@ export function resolveActor(
   req: Request,
   db: DB,
   nowSec: number = Math.floor(Date.now() / 1000),
+  env: EnvLike = process.env,
 ): Actor | null {
-  const admin = checkWriteAccess(req);
+  const admin = checkWriteAccess(req, env);
   if (admin.ok) return admin.actor;
 
   const user = verifySession(db, readSessionCookie(req), nowSec);

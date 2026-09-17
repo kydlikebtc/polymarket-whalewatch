@@ -169,6 +169,17 @@ export interface ExpensiveLimits {
 }
 
 /**
+ * 限流主体(2026-09-17):默认按客户端 IP,但登录用户应按 user id 计 ——
+ * 一是 NAT 后的多个免费用户不再挤同一个桶,二是付费档可以拿更高的倍率。
+ * 解析主体要查 sessions 表,放在 lib/actorGuard.ts(本模块刻意无 db 依赖)。
+ */
+export interface RateSubject {
+  key: string;
+  /** 该主体每分钟的预算。Infinity = 主体层放行,global 层仍计费。 */
+  limit: number;
+}
+
+/**
  * Gate for expensive (upstream-fanout) routes. Returns a 429 Response to send
  * back, or null to proceed. No-op outside public deployments so local dev and
  * tests never trip it. `bodyShape` keeps each route's error envelope intact so
@@ -180,16 +191,19 @@ export function guardExpensive(
   limits: ExpensiveLimits,
   bodyShape: Record<string, unknown>,
   env: EnvLike = process.env,
+  subject?: RateSubject,
 ): Response | null {
   if (!isPublicDeployment(env)) return null;
   const cost = Math.max(1, Math.floor(limits.cost ?? 1));
   const nowMs = Date.now();
+  const subjectKey = subject ? subject.key : clientIp(req);
+  const subjectLimit = subject ? subject.limit : limits.perIp;
   // Charge BOTH tiers on every call (no short-circuit): the global ceiling
-  // must see the work even when the per-IP tier already rejected it, or a
+  // must see the work even when the per-subject tier already rejected it, or a
   // rotating attacker's spend would be invisible to the tier that stops them.
-  const ipOk = rateLimit(
-    `${route}:${clientIp(req)}`,
-    limits.perIp,
+  const subjectOk = rateLimit(
+    `${route}:${subjectKey}`,
+    subjectLimit,
     60_000,
     nowMs,
     cost,
@@ -201,7 +215,10 @@ export function guardExpensive(
     nowMs,
     cost,
   );
-  if (ipOk && globalOk) return null;
+  if (subjectOk && globalOk) return null;
+  console.log(
+    `[apiGuard] 429 route=${route} subject=${subjectKey} subjectOk=${subjectOk} globalOk=${globalOk} cost=${cost}`,
+  );
   return Response.json(
     { ...bodyShape, error: "rate limited — retry in a minute" },
     { status: 429 },

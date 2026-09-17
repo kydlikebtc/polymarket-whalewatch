@@ -13,6 +13,7 @@ import { join } from "path";
 import { openDb } from "../../../../lib/db";
 import { recordAlert } from "../../../../lib/seen";
 import { guardExpensive, resetRateLimiter } from "../../../../lib/apiGuard";
+import { subjectFor } from "../../../../lib/actorGuard";
 import type { ActivityTrade } from "../../../../lib/walletProfile";
 
 // /api/wallet/[address] 的降级语义。钉三件事:
@@ -160,15 +161,24 @@ async function get(address: string) {
   };
 }
 
-// 灌满 "wallet-profile" 池(与 route 同一 limiter 模块实例、同一
-// "unattributed" IP 桶):40 × cost3 = 120 = perIp 上限,下一次必拒。
+// 灌满 "wallet-profile" 池(与 route 同一 limiter 模块实例、同一匿名主体
+// 桶):route 自 M6 起按 subjectFor 解析的主体计费(匿名 → ip:<ip>,上限
+// perIp × anon 倍率,出厂 0.5 → 120 × 0.5 = 60),这里必须算出同一个主体键
+// 灌同一个桶,否则灌的是一个真实请求永远不会再命中的旧桶。40 × cost3 = 120
+// 远超 60,下一次必拒。
 function exhaustBudget() {
+  const probe = new Request("http://localhost/x");
+  const db = openDb(process.env.DASH_DB!);
+  const sub = subjectFor(probe, db, { perIp: 120, global: 400, cost: 3 });
+  db.close();
   for (let i = 0; i < 40; i++) {
     guardExpensive(
       new Request("http://localhost/x"),
       "wallet-profile",
       { perIp: 120, global: 400, cost: 3 },
       {},
+      undefined,
+      sub,
     );
   }
 }

@@ -1,4 +1,5 @@
 import { guardExpensive } from "../../../../../lib/apiGuard";
+import { subjectFor } from "../../../../../lib/actorGuard";
 import { openDb } from "../../../../../lib/db";
 import { getMarketMeta } from "../../../../../lib/gamma";
 import {
@@ -31,10 +32,17 @@ export async function GET(
   if (!CID_RE.test(conditionId)) {
     return Response.json({ error: "bad conditionId" }, { status: 400 });
   }
-  const limited = guardExpensive(req, "market-replay", LIMITS, {});
-  if (limited) return limited;
+  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
-    const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+    const limited = guardExpensive(
+      req,
+      "market-replay",
+      LIMITS,
+      {},
+      undefined,
+      subjectFor(req, db, LIMITS),
+    );
+    if (limited) return limited;
     try {
       const nowSec = Math.floor(Date.now() / 1000);
       const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
@@ -78,14 +86,14 @@ export async function GET(
         },
         { headers: { "Cache-Control": "public, max-age=300" } },
       );
-    } finally {
-      db.close();
+    } catch (error) {
+      console.error("[/api/market/replay] failed:", error);
+      return Response.json(
+        { error: error instanceof Error ? error.message : String(error) },
+        { status: 500 },
+      );
     }
-  } catch (error) {
-    console.error("[/api/market/replay] failed:", error);
-    return Response.json(
-      { error: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+  } finally {
+    db.close();
   }
 }

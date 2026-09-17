@@ -1,5 +1,6 @@
 import { openDb } from "../../../../lib/db";
 import { guardExpensive } from "../../../../lib/apiGuard";
+import { subjectFor } from "../../../../lib/actorGuard";
 import { budgetFor, takeCardToken } from "../../../../lib/cardBudget";
 import { getCardSettings } from "../../../../lib/cardSettings";
 import { serveMarketCard } from "../../../../lib/marketCardService";
@@ -39,12 +40,17 @@ export async function GET(
   if (!/^0x[0-9a-fA-F]{64}$/.test(conditionId)) {
     return Response.json({ error: "invalid conditionId" }, { status: 400 });
   }
-  const limited = guardExpensive(req, "market-card", LIMITS, {
-    error: "rate limited",
-  });
-  if (limited) return limited;
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
+    const limited = guardExpensive(
+      req,
+      "market-card",
+      LIMITS,
+      { error: "rate limited" },
+      undefined,
+      subjectFor(req, db, LIMITS),
+    );
+    if (limited) return limited;
     const nowSec = Math.floor(Date.now() / 1000);
     const health = evaluateHealth(
       getHeartbeats(db),
