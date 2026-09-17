@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { TgKinds } from "../../lib/tgTargets";
 import type { Plan, UserStatus } from "../../lib/users";
 import type {
@@ -8,7 +8,7 @@ import type {
   PlanEntitlements,
   ViewerTier,
 } from "../../lib/planEntitlements";
-import { SectionHead } from "./bits";
+import { Dot, SectionHead } from "./bits";
 import { authHeaders, timeText } from "./shared";
 import { clipError, sectionView } from "./sectionGate";
 
@@ -113,6 +113,9 @@ export default function UsersSection({ token }: { token: string }) {
   >({});
   // 档位权益的编辑草稿;null = 还没从服务端拿到过。
   const [ent, setEnt] = useState<PlanEntitlements | null>(null);
+  // ent 的种子快照(模式同 XAccountsSection 的 seededFrom):记的是「上一次
+  // 真正被拿来播种 ent 的服务端值」,不是「上一次收到的响应」。
+  const seededEnt = useRef<string>("");
 
   const load = useCallback(async () => {
     try {
@@ -122,7 +125,18 @@ export default function UsersSection({ token }: { token: string }) {
       const j = await res.json();
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       setData(j);
-      setEnt(j.entitlements);
+      // 授予、封禁/解封、freeKinds 勾选……本区块几乎每个操作都经同一个
+      // post() 收尾调 load() 刷新整页,权益编辑器对此一无所知。如果这里
+      // 无条件 setEnt(j.entitlements),运营者刚在权益表里改了一个数字、
+      // 还没点「保存权益」,楼下随手点一次「授予」就会把这份草稿静默替换
+      // 成服务端旧值,而且不会留下任何痕迹——这正是本轮要堵的洞。只有
+      // 服务端值相对上次播种的快照真的变了(保存成功、或另一个操作员改过)
+      // 才重新播种;草稿脏着的时候,这次刷新只更新页面其余部分,不碰 ent。
+      const ej = JSON.stringify(j.entitlements);
+      if (seededEnt.current !== ej) {
+        seededEnt.current = ej;
+        setEnt(j.entitlements);
+      }
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -155,6 +169,12 @@ export default function UsersSection({ token }: { token: string }) {
   };
 
   const view = sectionView(data, error);
+  // 有未保存改动才提示:草稿和「服务端最近一次返回的值」不一致就是脏 ——
+  // 与 load() 里挡刷新用的判据同源,这里只用来点亮下面那颗提示点。
+  const entDirty =
+    !!data &&
+    !!ent &&
+    JSON.stringify(ent) !== JSON.stringify(data.entitlements);
 
   return (
     <section>
@@ -474,7 +494,12 @@ export default function UsersSection({ token }: { token: string }) {
               }
             >
               保存权益
-            </button>
+            </button>{" "}
+            {/* 唯一的「未保存」信号:load() 那边已经护住了草稿不被冲掉,
+                但运营者要能不看代码就知道这份改动还没落盘。 */}
+            {entDirty ? (
+              <Dot tone="warn">有未保存的改动，尚未点击「保存权益」</Dot>
+            ) : null}
           </div>
         </>
       )}
