@@ -1,4 +1,4 @@
-import { checkWriteAccess } from "../../../lib/apiGuard";
+import { resolveActor } from "../../../lib/actor";
 import { openDb } from "../../../lib/db";
 import { decayVerdict } from "../../../lib/decaySentinel";
 import { withExitCounterfactual } from "../../../lib/exitCounterfactual";
@@ -7,8 +7,12 @@ import {
   getFollowDisplaySettings,
   type FollowDisplaySettings,
 } from "../../../lib/followDisplaySettings";
-import { toPublicFollowStrategies } from "../../../lib/followPublicView";
+import {
+  applyHistoryDepth,
+  toPublicFollowStrategies,
+} from "../../../lib/followPublicView";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
+import { entitlementFor, viewerTier } from "../../../lib/planEntitlements";
 import {
   buildFollowView,
   type FollowPositionRow,
@@ -95,7 +99,8 @@ export async function GET(req: Request) {
   // 响应随 x-admin-token 变化。force-dynamic 已让 Next 发 private/no-store
   // (中间缓存因此本来就不该存它),Vary 是把这件事**显式写进契约**:任何
   // 将来被塞到这条路由前面的缓存层,都不该把一份全量响应发给公众。
-  const headers = { Vary: "x-admin-token" };
+  // 2026-09-17 起响应还随会话 cookie 变(历史深度按档位裁剪),中间缓存不得跨身份复用。
+  const headers = { Vary: "x-admin-token, cookie" };
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
@@ -162,12 +167,24 @@ export async function GET(req: Request) {
       } catch (e) {
         console.warn("[/api/follow] 衰变哨兵现算失败,降级省略:", e);
       }
-      // 对外投影(2026-09-14 展示面可配置):带有效管理令牌拿全量,否则按
-      // 白名单过滤档位、剥掉参数阈值。checkWriteAccess 在非公开部署恒放行
-      // ——本地开发看到的一直是全量,与其余 admin 面同一姿态,零摩擦。
+      // 对外投影(2026-09-14 展示面可配置 + 2026-09-17 历史深度):
+      //   admin(管理令牌)→ 全量,与从前一致;
+      //   其余 → 先按白名单过滤档位、剥参数阈值,再按 viewer 档位裁剪仓位
+      //          历史(匿名 0 天、免费 30 天、付费全量,出厂值见
+      //          lib/planEntitlements)。
+      // resolveActor 在非公开部署恒回 admin —— 本地开发看到的一直是全量。
+      const nowSec = Math.floor(Date.now() / 1000);
       const settings = getFollowDisplaySettings(db);
-      const admin = checkWriteAccess(req).ok;
-      const payload = admin ? out : toPublicFollowStrategies(out, settings);
+      const tier = viewerTier(resolveActor(req, db, nowSec));
+      const admin = tier === "admin";
+      const historyDays = admin ? null : entitlementFor(db, tier).historyDays;
+      const payload = admin
+        ? out
+        : applyHistoryDepth(
+            toPublicFollowStrategies(out, settings),
+            historyDays,
+            nowSec,
+          );
       return Response.json(
         {
           strategies: payload,
@@ -175,6 +192,9 @@ export async function GET(req: Request) {
           // 服务端给的事实,不是前端的猜测:true ⟺ strategies 是未经投影的
           // 全量(全档 + 完整 params)。管理预览的门只认它。
           admin,
+          // 这一屏是按谁的档位投影的。depthLimited=true 时页面不渲染优势矩阵
+          // 与仓位明细(半份数据算出的统计是错的),改给升级提示。
+          viewer: { tier, historyDays, depthLimited: historyDays !== null },
         },
         { headers },
       );

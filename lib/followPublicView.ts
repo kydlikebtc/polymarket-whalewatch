@@ -76,3 +76,36 @@ export function toPublicFollowStrategies<T extends StrategyLike>(
         : stripParams(s.params),
     }));
 }
+
+type DepthLike = {
+  open: unknown[];
+  settled: { exit_ts: number | null }[];
+};
+
+/**
+ * 历史深度投影(2026-09-17,设计 §5.6):按 viewer 档位裁剪仓位历史。
+ *
+ *   null → 不动(付费全量,返回同一引用,便于测试断言「真的没碰」)。
+ *   0    → open 与 settled 皆空(匿名)。
+ *   N    → settled 只留 exit_ts 在最近 N 天内的行;open 是当前状态,不是历史,
+ *          保留。
+ *
+ * 这是**数据层**的裁剪,不是渲染开关:优势矩阵与仓位明细吃的就是这两个数组,
+ * 只关渲染对登录用户是安全剧场。卡片与净值曲线读 metrics,不受影响。
+ * 与 toPublicFollowStrategies 一样返回新数组新对象,入参不动。
+ */
+export function applyHistoryDepth<T extends DepthLike>(
+  strategies: T[],
+  historyDays: number | null,
+  nowSec: number,
+): T[] {
+  if (historyDays === null) return strategies;
+  if (historyDays <= 0) {
+    return strategies.map((s) => ({ ...s, open: [], settled: [] }));
+  }
+  const floor = nowSec - historyDays * 86_400;
+  return strategies.map((s) => ({
+    ...s,
+    settled: s.settled.filter((p) => p.exit_ts != null && p.exit_ts >= floor),
+  }));
+}

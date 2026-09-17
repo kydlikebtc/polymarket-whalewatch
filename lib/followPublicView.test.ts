@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { DEFAULT_FOLLOW_DISPLAY } from "./followDisplaySettings";
-import { toPublicFollowStrategies } from "./followPublicView";
+import {
+  applyHistoryDepth,
+  toPublicFollowStrategies,
+} from "./followPublicView";
 
 // 投影只读 name + params,其余字段原样透传 —— 夹具按这个最小面构造。
 type Fixture = {
@@ -162,5 +165,42 @@ describe("toPublicFollowStrategies · 逐档露出", () => {
     });
     expect(out).toHaveLength(1);
     expect(Object.keys(out[0].params)).not.toContain("minSingleFillUsd");
+  });
+});
+
+describe("applyHistoryDepth · 历史深度投影(M7)", () => {
+  const NOW = 1_800_000_000;
+  const DAY = 86_400;
+  const fx = () => [
+    {
+      id: 1,
+      name: "巨鲸跟单",
+      open: [{ id: 1, exit_ts: null }],
+      settled: [
+        { id: 2, exit_ts: NOW - 5 * DAY },
+        { id: 3, exit_ts: NOW - 40 * DAY },
+        { id: 4, exit_ts: null },
+      ],
+    },
+  ];
+
+  it("null = 不动(付费全量)", () => {
+    const input = fx();
+    expect(applyHistoryDepth(input, null, NOW)).toBe(input);
+  });
+
+  it("0 = 两数组皆空(匿名),入参不动", () => {
+    const input = fx();
+    const out = applyHistoryDepth(input, 0, NOW);
+    expect(out[0].open).toEqual([]);
+    expect(out[0].settled).toEqual([]);
+    expect(input[0].settled).toHaveLength(3);
+  });
+
+  it("N 天只留窗口内的已结算行,open 不动,序列化后没有窗口外的 exit_ts", () => {
+    const out = applyHistoryDepth(fx(), 30, NOW);
+    expect(out[0].open).toHaveLength(1);
+    expect(out[0].settled.map((p) => p.id)).toEqual([2]);
+    expect(JSON.stringify(out)).not.toContain(String(NOW - 40 * DAY));
   });
 });
