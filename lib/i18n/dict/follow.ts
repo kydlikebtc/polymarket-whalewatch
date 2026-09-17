@@ -416,4 +416,13 @@ export const DICT_FOLLOW: Record<string, string> = {
     "Winning positions ÷ (winning + losing); ties are excluded from the denominator",
   "盈利仓 ÷(盈利+亏损)仓,括号内为已结算样本量(样本不足前面加 ⚠);平局不计入分母。Wilson 95% 置信区间在「详情」里 —— 区间文本挤不进表格一行":
     "Winning positions ÷ (winning + losing); the number in parentheses is the settled sample size (prefixed with ⚠ when the sample is small). Ties are excluded from the denominator. The Wilson 95% interval lives in Details — the interval text does not fit on one table row",
+  // -------- 2026-09-17 历史深度受限提示
+  "该视图需要完整的仓位历史。": "This view needs the full position history.",
+  "当前档位只包含最近 {n} 天的已结算仓位，升级后可查看全量并解锁优势矩阵与仓位明细。":
+    "Your tier includes only the last {n} days of settled positions. Upgrade to see the full history and unlock the edge matrix and position list.",
+  "登录后可查看最近 30 天的仓位；付费档解锁全量历史、优势矩阵与仓位明细。":
+    "Sign in to see the last 30 days of positions; paid tiers unlock the full history, the edge matrix and the position list.",
+  "查看我的档位": "View my tier",
+  "仅显示最近 {n} 天的已结算仓位；升级后可查看全量历史。":
+    "Showing only the last {n} days of settled positions; upgrade for the full history.",
 };
