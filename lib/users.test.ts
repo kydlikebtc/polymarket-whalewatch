@@ -230,3 +230,20 @@ describe("isDeliverable 真值表", () => {
     expect(isDeliverable(db, 999)).toBe(false);
   });
 });
+
+describe("档位到期与授予台账建表(2026-09-17)", () => {
+  it("users.plan_until 存在且默认 NULL", () => {
+    const db = openDb(":memory:");
+    insertUser(db);
+    const row = db.prepare("SELECT plan_until FROM users").get() as {
+      plan_until: number | null;
+    };
+    expect(row.plan_until).toBeNull();
+  });
+
+  it("plan_grants 表与索引存在", () => {
+    const db = openDb(":memory:");
+    expect(hasTable(db, "plan_grants")).toBe(true);
+    expect(hasIndex(db, "idx_plan_grants_owner")).toBe(true);
+  });
+});
