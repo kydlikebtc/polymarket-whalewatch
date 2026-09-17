@@ -422,7 +422,11 @@ export const DICT_FOLLOW: Record<string, string> = {
     "Your tier includes only the last {n} days of settled positions. Upgrade to see the full history and unlock the edge matrix and position list.",
   "登录后可查看最近 30 天的仓位；付费档解锁全量历史、优势矩阵与仓位明细。":
     "Sign in to see the last 30 days of positions; paid tiers unlock the full history, the edge matrix and the position list.",
-  "查看我的档位": "View my tier",
-  "仅显示最近 {n} 天的已结算仓位；升级后可查看全量历史。":
-    "Showing only the last {n} days of settled positions; upgrade for the full history.",
+  查看我的档位: "View my tier",
+  // 2026-09-18 改稿:详情弹窗的深度提示原文只说"仅显示最近 N 天",没说清楚
+  // 弹窗里其实混了两套口径(战绩数字是全历史、仓位明细系的内容是裁剪窗口)——
+  // 见 StrategyDetailDialog 里这条提示上方的注释。旧词条整条被下面这条替换,
+  // 不是新增。
+  "净值、ROI、胜率等战绩数字按完整历史计算；延迟与滑点均值、深度分析、成本分解、操作历史与仓位明细,仅覆盖最近 {n} 天。":
+    "Headline figures such as equity, ROI and win rate cover the strategy's full history; the delay/slippage averages, deep analysis, cost breakdown, operation history and position list cover only the last {n} days.",
 };
