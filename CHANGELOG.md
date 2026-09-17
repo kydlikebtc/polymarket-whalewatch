@@ -39,8 +39,8 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ### 2026-09-17 — Paid-tier plumbing, batch 1: expiry, ledger, entitlements — and the strategy centre starts checking who's asking
 
-This is not invisible infrastructure. Three things change for real users the moment it ships
-(`docs/plans/2026-09-17-monetization-design.md` §8), and all three are reversible from `/manage`
+This is not invisible infrastructure. Four things change for real users the moment it ships
+(`docs/plans/2026-09-17-monetization-design.md` §8), and all four are reversible from `/manage`
 without a redeploy:
 
 - **Anonymous visitors lose the edge matrix and the position list on the strategy centre.**
@@ -59,9 +59,19 @@ without a redeploy:
   the new entitlements table's factory `free.webhookLimit` is 0, so anyone already sitting in that
   state — demoted by hand, or now by expiry — gets a 403 on the next attempt. Already-registered
   endpoints keep delivering: the delivery query only reads endpoint and key status, never plan. An
-  operator lifts this per subscriber by raising `free.webhookLimit` or granting the plan back.
+  operator restores it for that one subscriber by upgrading or renewing their plan; raising
+  `free.webhookLimit` is a separate, global knob that lifts the cap for every free-tier subscriber
+  at once, not just this one.
+- **Anonymous visitors get half the old per-IP budget on the four upstream-heavy routes** — wallet
+  profile (the bucket the wallet-stats batch endpoint also shares), self-test, the market-card web
+  view, and the replay time machine. The old limiter gave anonymous callers the same per-IP
+  ceiling as everyone else; identity-keyed limiting now treats anonymous as its own tier at half
+  that ceiling, while signed-in free readers keep the old ceiling and paid/dev accounts get
+  double. Using wallet profile as the example (`perIp: 120`, `cost: 3`), an anonymous visitor's
+  wallet-profile lookups drop from 40/minute to 20/minute. An operator restores the old ceiling by
+  setting `anon.budgetMultiplier` back to 1.
 
-The infrastructure behind those three, and the rest of what a paywall will need:
+The infrastructure behind those four, and the rest of what a paywall will need:
 
 - **Plans can expire.** `users.plan_until` plus an `expirePlans` sweep riding the engine's
   existing prune slot (next to `pruneSessions`) writes expired `paid`/`dev` rows back to `free`
