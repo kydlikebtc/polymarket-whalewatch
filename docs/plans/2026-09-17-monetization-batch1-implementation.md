@@ -996,6 +996,9 @@ git commit -m "feat: 档位到期扫描挂进引擎清理槽 —— 每条到期
 
 - Modify: `app/api/me/keys/route.ts`（`if (user.plan === "free")` 到 `existing.length >= 5` 那两段）
 - Modify: `app/api/me/webhooks/route.ts`（`MAX_ENDPOINTS` 常量与它的两处使用）
+- Test: `app/api/me/keys/route.test.ts`（路由级权限闸测试；此前只有 Task 3 对
+  `quotaVerdict` 的纯函数单测,没有测试真的穿过
+  `requireUserId → getUser → entitlementFor → quotaVerdict` 这条链路）
 
 **Interfaces:**
 
@@ -1059,7 +1062,13 @@ if (!verdict.ok) {
 }
 ```
 
-- [ ] **Step 3: 类型检查 + 真机核对**
+- [ ] **Step 3: 路由测试 + 类型检查 + 真机核对**
+
+Run: `node node_modules/vitest/vitest.mjs run app/api/me/keys/route.test.ts`
+Expected: 5 条全绿，尤其是最后一条——`setEntitlements(db, { free: { keyLimit: 1 } })`
+之后，**同一个**在第一条里被拒的 free 用户不重启、不重新登录就能通过。这条测试
+先跑必须红（对着改动前的路由，配置表放开了也还是 403），改完路由后才能绿；
+前四条对着改动前的路由原样跑就是绿的，是既有行为的回归钉子，不是新增能力。
 
 Run: `npm run typecheck`
 Expected: 0 错。
@@ -1070,7 +1079,7 @@ Expected: 0 错。
 curl -s -X POST http://localhost:3457/api/me/keys -H "cookie: ww_session=<free>" -H "content-type: application/json" -d '{"label":"x"}'
 ```
 
-Expected: `403` 且 error 为「本档位不提供 API key，升级后可领取」。paid 用户第 6 次 POST 返 `409`。
+Expected: `403` 且 error 为「本档位不提供 API key，升级后可领取」。paid 用户第 6 次 POST 返 `409`。真机验证的是端到端接线（真实会话 cookie → 路由 → config 表全部是同一份真实部署，不是测试种的临时库）；上面的路由测试才是第一手证据，真机是复核，不是唯一证据。
 
 - [ ] **Step 4: Commit**
 
@@ -2259,17 +2268,17 @@ git commit -m "docs: 付费基础设施批次 1 —— 契约同步档位到期�
 
 ## 自检（写完计划后对照设计 §9）
 
-| 测试                    | 任务                                                 |
-| ----------------------- | ---------------------------------------------------- |
-| M1 建表                 | Task 1                                               |
-| M2 grantPlan            | Task 2                                               |
-| M3 expirePlans          | Task 2                                               |
-| M4 isDeliverable 双保险 | Task 2                                               |
-| M5 权益配置             | Task 3                                               |
-| M6 按身份限流           | Task 6                                               |
-| M7 历史深度             | Task 7                                               |
-| M8 自助配额             | Task 3（`quotaVerdict` 纯函数）+ Task 5 真机         |
-| M9 运营页与引擎守卫     | Task 4、Task 9                                       |
-| M10 提权红线回归        | Task 2（登录路径不碰 plan_until；既有 T7/T9 不变红） |
+| 测试                    | 任务                                                           |
+| ----------------------- | -------------------------------------------------------------- |
+| M1 建表                 | Task 1                                                         |
+| M2 grantPlan            | Task 2                                                         |
+| M3 expirePlans          | Task 2                                                         |
+| M4 isDeliverable 双保险 | Task 2                                                         |
+| M5 权益配置             | Task 3                                                         |
+| M6 按身份限流           | Task 6                                                         |
+| M7 历史深度             | Task 7                                                         |
+| M8 自助配额             | Task 3（`quotaVerdict` 纯函数）+ Task 5 `route.test.ts` + 真机 |
+| M9 运营页与引擎守卫     | Task 4、Task 9                                                 |
+| M10 提权红线回归        | Task 2（登录路径不碰 plan_until；既有 T7/T9 不变红）           |
 
 设计 §7 安全边界逐条对应：`grantPlan` 只在 `requireAdmin` 后调（Task 9）；扫描失败双保险（Task 2）；`free` 强制无到期（Task 2）；权益坏值回最小权限（Task 3）；投影唯一入口与序列化断言（Task 7）；`Vary: cookie`（Task 7）；主体只来自会话（Task 6）；台账只 INSERT（Task 1/2）。

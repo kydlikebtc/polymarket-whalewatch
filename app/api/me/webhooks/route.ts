@@ -14,6 +14,8 @@ import {
   registerWebhook,
   setWebhookActive,
 } from "../../../../lib/webhookDelivery";
+import { getUser } from "../../../../lib/users";
+import { entitlementFor, quotaVerdict } from "../../../../lib/planEntitlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,9 +29,6 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 //
 // **越权红线**:端点挂在 key 上而不是用户上,所以每个动作都要顺
 // 「端点 → key → owner_user_id」查回去。那条链收在 lib/meWebhooks,本文件只调用。
-//
-// 每人端点上限与 key 上限同量级:防一个账号把投递循环撑爆。
-const MAX_ENDPOINTS = 5;
 
 const RegisterBody = z.object({
   apiKeyId: z.number().int(),
@@ -88,10 +87,23 @@ export async function POST(req: Request) {
       return Response.json({ error: "回调地址必须是 https" }, { status: 400 });
     }
 
-    if (listMyWebhooks(db, userId).length >= MAX_ENDPOINTS) {
+    const user = getUser(db, userId);
+    if (!user) return Response.json({ error: "用户不存在" }, { status: 404 });
+    // 端点上限来自档位权益表(2026-09-17),与 key 上限同一张表。
+    const ent = entitlementFor(db, user.plan);
+    const endpoints = listMyWebhooks(db, userId);
+    const verdict = quotaVerdict(ent.webhookLimit, endpoints.length, {
+      none: "本档位不提供 webhook 端点，升级后可登记",
+      full: (n) => `最多 ${n} 个端点，请先删除不用的`,
+    });
+    if (!verdict.ok) {
+      // 与 /api/me/keys 同一条日志纪律:被拒时留够信息回答"为什么拒"。
+      console.log(
+        `[/api/me/webhooks] refused user #${userId} plan=${user.plan} endpoints=${endpoints.length} limit=${ent.webhookLimit} → ${verdict.status}`,
+      );
       return Response.json(
-        { error: `最多 ${MAX_ENDPOINTS} 个端点，请先删除不用的` },
-        { status: 409 },
+        { error: verdict.error },
+        { status: verdict.status },
       );
     }
 
