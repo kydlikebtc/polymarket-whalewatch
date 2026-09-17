@@ -23,6 +23,28 @@ import { join } from "node:path";
 // 独立的时间判断(不经 effectiveTierFor),语义是"投递侧的双保险",详见
 // 该函数头注与 lib/users.test.ts 里 M4 的测试。
 
+// 剥掉整行注释再匹配(模式同 worker/planExpiry.test.ts):自查时发现只
+// 匹配裸字符串 `effectiveTierFor(` 会被"提到这个函数名但没有真的调用"的
+// 注释骗过——本文件五处调用点的头注全都写了"tier 过 effectiveTierFor(...)"
+// 这样的句子,如果有人把真正的调用改回 user.plan/actor.plan 但忘了删注释
+// (或者反过来,注释先改、代码没跟上),裸字符串匹配对两种情况都会误判为
+// "仍在调用"。只删整行注释(行首是 //、*、/*、*/),不做通用注释删除,因为
+// 源码里可能有 https:// 这类 URL,通用删除会吃掉同行的代码。
+function stripFullLineComments(src: string): string {
+  return src
+    .split("\n")
+    .filter((line) => {
+      const trimmed = line.trim();
+      return !(
+        trimmed.startsWith("//") ||
+        trimmed.startsWith("*") ||
+        trimmed.startsWith("/*") ||
+        trimmed.startsWith("*/")
+      );
+    })
+    .join("\n");
+}
+
 const CALL_SITES = [
   "app/api/me/keys/route.ts",
   "app/api/me/webhooks/route.ts",
@@ -33,9 +55,23 @@ const CALL_SITES = [
 
 describe("effectiveTierFor · 五个推导点的调用守卫", () => {
   for (const rel of CALL_SITES) {
-    it(`${rel} 调用了 effectiveTierFor(...)`, () => {
+    it(`${rel} 调用了 effectiveTierFor(...)(剥离注释后仍能匹配到)`, () => {
       const src = readFileSync(join(process.cwd(), ...rel.split("/")), "utf8");
-      expect(src).toMatch(/effectiveTierFor\(/);
+      expect(stripFullLineComments(src)).toMatch(/effectiveTierFor\(/);
     });
   }
+
+  it("硬化验证:只在注释里提及 effectiveTierFor、代码里没有真的调用,应该被抓到", () => {
+    // 直接证明"剥注释"这一步确实在起作用,而不是碰巧每处都是整行注释、
+    // 从来没被用到过——构造一份只在注释里提到函数名的假源码,断言剥离后
+    // 匹配不到,再断言剥离前(裸字符串匹配)反而会被这份假源码骗过。
+    const fakeSrcWithOnlyCommentMention = [
+      "// tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan",
+      "const ent = entitlementFor(db, user.plan);",
+    ].join("\n");
+    expect(stripFullLineComments(fakeSrcWithOnlyCommentMention)).not.toMatch(
+      /effectiveTierFor\(/,
+    );
+    expect(fakeSrcWithOnlyCommentMention).toMatch(/effectiveTierFor\(/);
+  });
 });
