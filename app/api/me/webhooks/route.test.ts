@@ -61,6 +61,37 @@ function postWebhook(sessionRaw: string, body: unknown) {
   );
 }
 
+describe("/api/me/webhooks POST · plan 到期但清理槽未跑(F1 最终评审)", () => {
+  it("plan 列仍是 paid 但 planUntil 已过期 —— 视同 free,登记新端点仍被拒 403", async () => {
+    // 与 /api/me/keys 的 F1 用例同一种构造:grantPlan 用一个过去的 nowSec,
+    // 制造"到期扫描从未跑过/持续失败"时库里会长期停留的状态 —— plan 列
+    // 写着 paid,planUntil 早已过去。会话本身用真实 NOW 签发,保持有效。
+    const db = openDb(process.env.DASH_DB!);
+    const past = NOW - 60 * 86_400;
+    const user = upsertUserByTgChat(db, { chatId: "tg-lapsed-wh-1" }, past);
+    grantPlan(db, { id: user.id, plan: "paid", days: 1 }, past);
+    const key = issueApiKey(
+      db,
+      { label: "到期前领的", tier: "realtime", ownerUserId: user.id },
+      past,
+    );
+    const raw = issueSession(db, user.id, NOW);
+    db.close();
+
+    const res = await postWebhook(raw, {
+      apiKeyId: key.id,
+      url: "https://lapsed.test/hook",
+    });
+    const body = (await res.json()) as { error?: string };
+    expect(res.status).toBe(403);
+    expect(body.error).toContain("不提供 webhook 端点");
+
+    const check = openDb(process.env.DASH_DB!);
+    expect(listMyWebhooks(check, user.id)).toHaveLength(0);
+    check.close();
+  });
+});
+
 describe("/api/me/webhooks POST · 降档后仍持有未吊销 key(Task 5 fix round 1)", () => {
   it("曾是 paid 并领过 realtime key,后被降为 free —— key 未吊销,但登记新端点仍被拒 403", async () => {
     const db = openDb(process.env.DASH_DB!);

@@ -15,7 +15,11 @@ import {
   setWebhookActive,
 } from "../../../../lib/webhookDelivery";
 import { getUser } from "../../../../lib/users";
-import { entitlementFor, quotaVerdict } from "../../../../lib/planEntitlements";
+import {
+  effectiveTierFor,
+  entitlementFor,
+  quotaVerdict,
+} from "../../../../lib/planEntitlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -101,7 +105,13 @@ export async function POST(req: Request) {
     // listActiveWebhooks 只按 active/revoked_at/tier 过滤,从不看 plan。
     // 要临时放开,去 /manage 把 free.webhookLimit 调到大于 0 即可,
     // entitlementFor 是运行时读表,不用发版立即生效。
-    const ent = entitlementFor(db, user.plan);
+    //
+    // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
+    // 理由与 /api/me/keys 同一处注释 —— 到期扫描一旦没跑起来,plan 列会
+    // 继续显示 paid/dev,这里额外核对 planUntil,fail closed 到 free。
+    const nowSec = Math.floor(Date.now() / 1000);
+    const tier = effectiveTierFor(user, nowSec);
+    const ent = entitlementFor(db, tier);
     const endpoints = listMyWebhooks(db, userId);
     const verdict = quotaVerdict(ent.webhookLimit, endpoints.length, {
       none: "本档位不提供 webhook 端点，升级后可登记",
@@ -110,7 +120,7 @@ export async function POST(req: Request) {
     if (!verdict.ok) {
       // 与 /api/me/keys 同一条日志纪律:被拒时留够信息回答"为什么拒"。
       console.log(
-        `[/api/me/webhooks] refused user #${userId} plan=${user.plan} endpoints=${endpoints.length} limit=${ent.webhookLimit} → ${verdict.status}`,
+        `[/api/me/webhooks] refused user #${userId} plan=${user.plan} effectiveTier=${tier} endpoints=${endpoints.length} limit=${ent.webhookLimit} → ${verdict.status}`,
       );
       return Response.json(
         { error: verdict.error },

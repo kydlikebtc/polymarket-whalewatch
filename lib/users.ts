@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { effectiveTierFor } from "./planEntitlements";
 
 // 订阅者身份(2026-09-15,docs/plans/2026-09-15-user-system-design.md)。
 //
@@ -331,12 +332,19 @@ export function setStatus(db: DB, id: number, status: UserStatus): boolean {
 /**
  * 能不能往这个用户的私聊投递。
  *
- * 写成 `plan !== "free"` 而不是枚举 paid/dev 是有意的:**免费是唯一需要被
- * 排除的状态**,再加付费档时投递侧无需改动。
+ * 写成 `effectiveTierFor(u, nowSec) !== "free"` 而不是直接判 `u.plan` 是
+ * 有意的:**免费是唯一需要被排除的状态**,再加付费档时投递侧无需改动,
+ * 这条注释与函数名此前就是这个意思 —— 2026-09-17 最终评审 F1 把它落到
+ * 了实处,让 isDeliverable 与其余五个"档位推导点"共享同一条到期判断,
+ * 而不是自己再拼一遍等价的时间比较。
  *
- * 到期核对是**双保险**:到期扫描(expirePlans)会把 plan 写回 free,但它挂在
- * 引擎清理槽里、异常被吞掉;扫描一旦失败,这里仍不会给到期用户发私聊。
- * 「不确定时不投递」。
+ * 到期核对因此是**双保险**:到期扫描(expirePlans)会把 plan 写回 free,但它
+ * 挂在引擎清理槽里、异常被吞掉;扫描一旦失败,effectiveTierFor 在这里仍会
+ * 把到期用户算作 free,不会给他发私聊。「不确定时不投递」。
+ *
+ * 行为与改动前逐位等价:`effectiveTierFor(u, nowSec) !== "free"` 展开后就是
+ * `u.plan !== "free" && (u.planUntil == null || u.planUntil > nowSec)` ——
+ * lib/users.test.ts 的 M4 用例原样保留,钉住这一点没有变。
  */
 export function isDeliverable(
   db: DB,
@@ -345,9 +353,6 @@ export function isDeliverable(
 ): boolean {
   const u = getUser(db, id);
   return (
-    u != null &&
-    u.status === "active" &&
-    u.plan !== "free" &&
-    (u.planUntil == null || u.planUntil > nowSec)
+    u != null && u.status === "active" && effectiveTierFor(u, nowSec) !== "free"
   );
 }

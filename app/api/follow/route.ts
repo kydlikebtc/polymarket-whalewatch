@@ -12,7 +12,12 @@ import {
   toPublicFollowStrategies,
 } from "../../../lib/followPublicView";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
-import { entitlementFor, viewerTier } from "../../../lib/planEntitlements";
+import {
+  effectiveTierFor,
+  entitlementFor,
+  viewerTier,
+} from "../../../lib/planEntitlements";
+import { getUser } from "../../../lib/users";
 import {
   buildFollowView,
   type FollowPositionRow,
@@ -175,7 +180,22 @@ export async function GET(req: Request) {
       // resolveActor 在非公开部署恒回 admin —— 本地开发看到的一直是全量。
       const nowSec = Math.floor(Date.now() / 1000);
       const settings = getFollowDisplaySettings(db);
-      const tier = viewerTier(resolveActor(req, db, nowSec));
+      const actor = resolveActor(req, db, nowSec);
+      // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用
+      // actor.plan:resolveActor 给的 Actor 只带 plan,不带 planUntil ——
+      // 到期扫描一旦没跑起来,plan 会继续显示 paid/dev,匿名/admin 分支不
+      // 受影响(它们没有到期这回事)。用户分支补查一次用户行,fail closed
+      // 到 free 的历史深度 —— 用户在两次查询之间被删的极端情况同样按 free。
+      const tier =
+        actor?.kind === "user"
+          ? effectiveTierFor(
+              getUser(db, actor.userId) ?? {
+                plan: "free" as const,
+                planUntil: null,
+              },
+              nowSec,
+            )
+          : viewerTier(actor);
       const admin = tier === "admin";
       const historyDays = admin ? null : entitlementFor(db, tier).historyDays;
       const payload = admin

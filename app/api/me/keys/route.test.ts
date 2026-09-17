@@ -178,6 +178,30 @@ describe("/api/me/keys POST · 配额改读档位权益表(Task 5)", () => {
     expect(all.filter((k) => !k.revokedAt)).toHaveLength(1);
   });
 
+  it("F1:plan 列仍是 paid 但 planUntil 已过期 —— 视同 free,403(到期扫描失败/未跑时的状态)", async () => {
+    // 用一个「过去的 nowSec」授予,制造出「清理槽从未跑过/持续失败」会
+    // 长期停留的库状态:plan 列写着 paid,planUntil 早已在过去。真实请求
+    // 用的是路由内部的 Date.now(),必然晚于这个过去的到期时刻。
+    const db = openDb(process.env.DASH_DB!);
+    const past = NOW - 60 * 86_400;
+    const user = upsertUserByTgChat(db, { chatId: "tg-lapsed-1" }, past);
+    grantPlan(db, { id: user.id, plan: "paid", days: 1 }, past); // until = past+86400,仍远早于真实 now
+    // 会话本身要新鲜(用真实 NOW 签发),否则 verifySession 会先因为会话过期
+    // 而返回 401 —— 这条用例要测的是"会话有效、plan 列过期"这一种状态,
+    // 不是"会话本身也过期了"。
+    const raw = issueSession(db, user.id, NOW);
+    db.close();
+
+    const res = await postKeys(raw);
+    const body = (await res.json()) as { error?: string };
+    expect(res.status).toBe(403);
+    expect(body.error).toContain("不提供 API key");
+
+    const check = openDb(process.env.DASH_DB!);
+    expect(listApiKeys(check, user.id)).toHaveLength(0);
+    check.close();
+  });
+
   it("放开配置后,同一个此前被拒的 free 用户无需重启即可通过 —— 常量做不到这件事", async () => {
     // 复用 case 1 的用户与会话 token:中间只改了配置表,没有重新登录。
     const db = openDb(process.env.DASH_DB!);

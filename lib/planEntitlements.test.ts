@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { openDb } from "./db";
 import {
   DEFAULT_ENTITLEMENTS,
+  effectiveTierFor,
   entitlementFor,
   getEntitlements,
   normalizeEntitlements,
@@ -103,6 +104,56 @@ describe("档位权益 · 默认与读写(M5)", () => {
     const actual = entitlementFor(db, "paid").historyDays;
     expect(actual).toBeNull();
     expect(actual).not.toBe(0);
+  });
+});
+
+describe("effectiveTierFor · 到期感知的有效档位(F1 最终评审)", () => {
+  const DAY = 86_400;
+
+  it("free 恒为 free —— 即便脏数据带了到期值也不看它", () => {
+    expect(effectiveTierFor({ plan: "free", planUntil: null }, NOW)).toBe(
+      "free",
+    );
+    // grantPlan 对 free 强制 planUntil=NULL,这里防御性覆盖"万一库里有脏
+    // 数据"的情况:free 不存在"到期"这个概念,不该因为一个杂散的未来时刻
+    // 而走到期分支(那本来也到不了,因为分支条件已排除 plan==='free')。
+    expect(effectiveTierFor({ plan: "free", planUntil: NOW + DAY }, NOW)).toBe(
+      "free",
+    );
+  });
+
+  it("未到期的 paid/dev 返回原档", () => {
+    expect(effectiveTierFor({ plan: "paid", planUntil: NOW + DAY }, NOW)).toBe(
+      "paid",
+    );
+    expect(effectiveTierFor({ plan: "dev", planUntil: NOW + DAY }, NOW)).toBe(
+      "dev",
+    );
+  });
+
+  it("planUntil 为 null 的 paid/dev(手工不到期授予)返回原档", () => {
+    expect(effectiveTierFor({ plan: "paid", planUntil: null }, NOW)).toBe(
+      "paid",
+    );
+    expect(effectiveTierFor({ plan: "dev", planUntil: null }, NOW)).toBe("dev");
+  });
+
+  it("已过期的非 free 档 fail-closed 为 free —— 这是本条修复要堵的洞", () => {
+    // 这正是清理槽扫描失败/未跑时库里会长期停留的状态:plan 列仍写着
+    // paid/dev,只有 planUntil 早已过去。六个推导点里此前只有 isDeliverable
+    // 会拦住这种用户,其余五处照单全收。
+    expect(effectiveTierFor({ plan: "paid", planUntil: NOW - 1 }, NOW)).toBe(
+      "free",
+    );
+    expect(effectiveTierFor({ plan: "dev", planUntil: NOW - DAY }, NOW)).toBe(
+      "free",
+    );
+  });
+
+  it("边界:planUntil 恰等于 nowSec 视为已过期 —— 与 expirePlans 的 SQL(<=)、isDeliverable 的判据同一边界", () => {
+    expect(effectiveTierFor({ plan: "paid", planUntil: NOW }, NOW)).toBe(
+      "free",
+    );
   });
 });
 

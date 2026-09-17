@@ -6,7 +6,8 @@ import {
   type RateSubject,
 } from "./apiGuard";
 import type { DB } from "./db";
-import { entitlementFor } from "./planEntitlements";
+import { effectiveTierFor, entitlementFor } from "./planEntitlements";
+import { getUser } from "./users";
 
 // 昂贵路由的限流主体(2026-09-17,设计 §5.5)。
 //
@@ -35,7 +36,16 @@ export function subjectFor(
     return { key: "admin", limit: Number.POSITIVE_INFINITY };
   }
   if (actor?.kind === "user") {
-    const m = entitlementFor(db, actor.plan).budgetMultiplier;
+    // tier 过 effectiveTierFor(2026-09-17 最终评审 F1):resolveActor 给的
+    // Actor 只带 plan,不带 planUntil —— 到期扫描一旦没跑起来,plan 会继续
+    // 显示 paid/dev。这里补查一次用户行,fail closed 到 free 的倍率。这次
+    // 查询与 resolveActor 内部的 verifySession 重复,但换来的是不用把
+    // planUntil 塞进 Actor 的公共形状(它被大量路由引用,见 lib/apiGuard.ts
+    // 头注);用户在两次查询之间被删的极端情况按 free 处理,同一条
+    // fail-closed 纪律。
+    const user = getUser(db, actor.userId);
+    const tier = user ? effectiveTierFor(user, nowSec) : "free";
+    const m = entitlementFor(db, tier).budgetMultiplier;
     return { key: `user:${actor.userId}`, limit: scaled(limits.perIp, m) };
   }
   const m = entitlementFor(db, "anon").budgetMultiplier;

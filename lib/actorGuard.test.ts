@@ -66,6 +66,26 @@ describe("subjectFor · 限流主体(M6)", () => {
     ).toBe(1);
   });
 
+  it("F1:plan 列仍是 paid 但 planUntil 已过期 —— 按 free 倍率算上限,不是 paid 的倍率", () => {
+    // 到期扫描挂在引擎清理槽里、异常被吞掉;一旦它没跑起来,plan 列会继续
+    // 显示 paid,resolveActor 给出的 Actor.plan 也照单全收。subjectFor 必须
+    // 自己再核一次 planUntil,fail closed 到 free 的预算倍率(出厂 1 倍),
+    // 而不是沿用过期的 paid 倍率(出厂 2 倍)。
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    const past = NOW - 60 * 86_400;
+    grantPlan(db, { id: u.id, plan: "paid", days: 1 }, past); // until = past+86400,早于 NOW
+    const raw = issueSession(db, u.id, NOW);
+    const s = subjectFor(
+      reqWith({ cookie: `ww_session=${raw}` }),
+      db,
+      LIMITS,
+      NOW,
+      PUB,
+    );
+    expect(s).toEqual({ key: `user:${u.id}`, limit: 120 }); // free 倍率 1 → 120,不是 paid 倍率 2 → 240
+  });
+
   it("admin → 无穷上限(global 仍兜底)", () => {
     const db = openDb(":memory:");
     const s = subjectFor(

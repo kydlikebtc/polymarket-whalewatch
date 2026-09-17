@@ -181,6 +181,41 @@ export function viewerTier(actor: Actor | null): ViewerTier | "admin" {
   return actor.kind === "admin" ? "admin" : actor.plan;
 }
 
+/**
+ * 到期感知的有效档位(2026-09-17 最终评审 F1)。
+ *
+ * **本文件之外任何地方要判断"这个用户现在算哪一档",都必须过这个函数**,
+ * 不再各自拼 `plan !== 'free' && planUntil > now` 这类判断 —— 全仓审计发现
+ * 这条规则此前有六种写法,其中五处（/api/me/keys、/api/me/webhooks、
+ * actorGuard.subjectFor、/api/follow、/me 页头）直接把 `plan` 列的原始值
+ * 喂给 entitlementFor,完全不看 planUntil。
+ *
+ * 到期扫描(expirePlans)本该把过期行写回 free,但它挂在引擎清理槽里、异常
+ * 被 `console.error` 吞掉;若扫描连续失败,或某个部署只跑 web 不跑引擎,
+ * `plan` 列本身会撒谎(仍显示 paid/dev)。这个函数是所有读取点共同的第二道
+ * 防线 —— fail closed:已到期的非 free 档一律按 free 处理,而不是照着库里
+ * 过期的旧值放行。边界与 expirePlans 的 SQL(`plan_until <= ?`)、
+ * isDeliverable 的判据保持一致:`planUntil` 恰等于 nowSec 也算已过期。
+ *
+ * 入参类型限定 plan: Plan(不含 "anon")—— 本函数只回答"一个已登录用户
+ * 现在算不算数",匿名访客的 "anon" 档不经过这里,它在 viewerTier 里直接
+ * 由 actor === null 决定。返回类型是 ViewerTier(Plan 的超集)只是为了能
+ * 直接喂给 entitlementFor(db, tier: ViewerTier),不代表本函数会产出 "anon"。
+ */
+export function effectiveTierFor(
+  user: { plan: Plan; planUntil: number | null },
+  nowSec: number,
+): ViewerTier {
+  if (
+    user.plan !== "free" &&
+    user.planUntil != null &&
+    user.planUntil <= nowSec
+  ) {
+    return "free";
+  }
+  return user.plan;
+}
+
 export type QuotaVerdict =
   { ok: true } | { ok: false; status: 403 | 409; error: string };
 
