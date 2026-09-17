@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect } from "vitest";
 import { openDb } from "./db";
 import { issueSession } from "./sessions";
 import { grantPlan, upsertUserByTgChat } from "./users";
 import { setEntitlements } from "./planEntitlements";
 import { subjectFor } from "./actorGuard";
+import { guardExpensive, resetRateLimiter } from "./apiGuard";
 
 const NOW = 1_800_000_000;
 const PUB = { NODE_ENV: "production", ADMIN_TOKEN: "secret" };
@@ -76,5 +77,49 @@ describe("subjectFor · 限流主体(M6)", () => {
     );
     expect(s.key).toBe("admin");
     expect(s.limit).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("subjectFor + guardExpensive · 两个真实登录用户各自独立计费(M6 fix-1)", () => {
+  beforeEach(() => resetRateLimiter());
+
+  // 头条主张的直接证明:不是从"匿名→ip 桶"和"登录→user 桶"两条分别验证过的
+  // 事实里推出来的,而是真的建两个有真实 session 的用户,让 A 把自己的主体
+  // 预算刷穿,看 B 是否还能过 —— 同时证明两人仍在共同消耗同一个 global 天花板
+  // (含 A 被拒的那一次:guardExpensive 的"两层都无条件计费"对身份维度同样成立)。
+  it("A 刷穿自己的主体预算不影响 B;两人的调用仍共同计入 global 层", () => {
+    const db = openDb(":memory:");
+    const a = upsertUserByTgChat(db, { chatId: "user-a" }, NOW);
+    const b = upsertUserByTgChat(db, { chatId: "user-b" }, NOW);
+    const rawA = issueSession(db, a.id, NOW);
+    const rawB = issueSession(db, b.id, NOW);
+    const reqA = reqWith({ cookie: `ww_session=${rawA}` });
+    const reqB = reqWith({ cookie: `ww_session=${rawB}` });
+    // 两人都是刚登录的 free 档(倍率出厂 1),perIp=2 → 各自主体上限恰好 2,
+    // global=4 小到能在两人身上都各打一次 429,数字选得便于手算验证。
+    const SMALL_LIMITS = { perIp: 2, global: 4 };
+    const subA = subjectFor(reqA, db, SMALL_LIMITS, NOW, PUB);
+    const subB = subjectFor(reqB, db, SMALL_LIMITS, NOW, PUB);
+    expect(subA).toEqual({ key: `user:${a.id}`, limit: 2 });
+    expect(subB).toEqual({ key: `user:${b.id}`, limit: 2 });
+
+    // A 用满自己的 2 份配额;第 3 次被主体层拒 —— global 层此时累计到 3
+    // (含这一次被拒的调用:两层都无条件计费,没有短路)。
+    expect(guardExpensive(reqA, "t", SMALL_LIMITS, {}, PUB, subA)).toBeNull();
+    expect(guardExpensive(reqA, "t", SMALL_LIMITS, {}, PUB, subA)).toBeNull();
+    expect(guardExpensive(reqA, "t", SMALL_LIMITS, {}, PUB, subA)?.status).toBe(
+      429,
+    );
+
+    // B 是独立的桶:A 耗尽自己的主体预算,完全不影响 B 的第一次调用 ——
+    // 这正是本轮要补的头条证明。此时 global 层累计到 4,刚好打满(仍放行)。
+    expect(guardExpensive(reqB, "t", SMALL_LIMITS, {}, PUB, subB)).toBeNull();
+
+    // B 自己的主体预算还有余量(2 份里只用了 1 份,第 2 次本该放行),但
+    // global 层已经被 A(含被拒的那次)与 B 的第一次共同耗尽到 4 —— 第二次
+    // 因 global 层被拒,证明两个不同用户真的在共用同一个 global 天花板。
+    expect(guardExpensive(reqB, "t", SMALL_LIMITS, {}, PUB, subB)?.status).toBe(
+      429,
+    );
   });
 });

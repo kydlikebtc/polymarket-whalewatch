@@ -1,6 +1,7 @@
 import { openDb } from "../../../lib/db";
 import { getWalletStats, type WalletStats } from "../../../lib/walletStats";
 import { guardExpensive } from "../../../lib/apiGuard";
+import { subjectFor } from "../../../lib/actorGuard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,8 +21,11 @@ type SmartInfo = { score: number | null; isWhitelist: boolean };
 // Public-deployment abuse cap, charged in WALLETS: this is the heaviest fanout
 // route (a cold wallet paginates closed + open positions plus a pnl call), so
 // its budget is the tightest. Shares the "wallet-profile" bucket with
-// /api/wallet/[address], which drives the same getWalletStats fanout — one
-// budget, so neither route can be used to bypass the other's ceiling.
+// /api/wallet/[address] and /api/selftest/[address], which drive the same
+// getWalletStats fanout — one budget across all three, so none of them can be
+// used to bypass another's ceiling. The bucket is keyed by identity
+// (subjectFor): signed-in callers get their own "user:<id>" bucket, anonymous
+// callers share "ip:<ip>".
 const LIMITS = { perIp: 120, global: 400 };
 
 export async function POST(req: Request) {
@@ -32,15 +36,17 @@ export async function POST(req: Request) {
       raw.map((s) => String(s).toLowerCase()).filter((s) => ADDRESS_RE.test(s)),
     ),
   ].slice(0, MAX);
-  const limited = guardExpensive(
-    req,
-    "wallet-profile",
-    { ...LIMITS, cost: wallets.length },
-    { stats: {}, smart: {} },
-  );
-  if (limited) return limited;
+  const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
-    const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+    const limited = guardExpensive(
+      req,
+      "wallet-profile",
+      { ...LIMITS, cost: wallets.length },
+      { stats: {}, smart: {} },
+      undefined,
+      subjectFor(req, db, LIMITS),
+    );
+    if (limited) return limited;
     try {
       const stats: Record<string, WalletStats | null> = await getWalletStats(
         db,
@@ -64,18 +70,18 @@ export async function POST(req: Request) {
         }
       }
       return Response.json({ stats, smart });
-    } finally {
-      db.close();
+    } catch (e) {
+      console.error("[/api/wallet-stats] lookup failed:", e);
+      return Response.json(
+        {
+          stats: {},
+          smart: {},
+          error: e instanceof Error ? e.message : String(e),
+        },
+        { status: 200 },
+      );
     }
-  } catch (e) {
-    console.error("[/api/wallet-stats] lookup failed:", e);
-    return Response.json(
-      {
-        stats: {},
-        smart: {},
-        error: e instanceof Error ? e.message : String(e),
-      },
-      { status: 200 },
-    );
+  } finally {
+    db.close();
   }
 }

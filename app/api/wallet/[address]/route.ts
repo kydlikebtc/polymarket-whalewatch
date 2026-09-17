@@ -276,10 +276,14 @@ export async function GET(
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
     // Same getWalletStats fanout as POST /api/wallet-stats (plus activity
-    // pages, holdings and an RPC call), so it shares that route's
+    // pages, holdings and an RPC call) and the same fanout GET
+    // /api/selftest/[address] triggers, so all three share the
     // "wallet-profile" budget — otherwise enumerating public leaderboard
-    // addresses one GET at a time would walk straight around the batch route's
-    // ceiling. Cost 3: a cold profile is worth several batch wallets.
+    // addresses through whichever of the three is least guarded would walk
+    // straight around the others' ceiling. The bucket is keyed by identity
+    // (subjectFor): signed-in callers get their own "user:<id>" bucket,
+    // anonymous callers share "ip:<ip>". Cost 3: a cold profile is worth
+    // several batch wallets.
     const limited = guardExpensive(
       req,
       "wallet-profile",
