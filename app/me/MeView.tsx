@@ -90,7 +90,7 @@ export default function MeView({
   webhookLimit: number;
   channelUrl: string;
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [loggingOut, setLoggingOut] = useState(false);
   const [sub, setSub] = useState<SubState | null>(null);
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
@@ -297,9 +297,10 @@ export default function MeView({
           <h1 className="page-head__title">{identity}</h1>
           <p className="page-head__desc">
             {t("当前档位：{plan}", { plan: t(PLAN_LABEL[plan]) })}
+            {/* 显式传递 locale 而非依赖隐式的机器默认值,避免出现中文句子里的 US 日期格式(如 9/25/2026) */}
             {plan !== "free"
               ? planUntil
-                ? ` · ${t("到期：{date}", { date: new Date(planUntil * 1000).toLocaleDateString() })}`
+                ? ` · ${t("到期：{date}", { date: new Date(planUntil * 1000).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") })}`
                 : ` · ${t("不到期")}`
               : ""}
             {chatId ? ` · Telegram chat ${chatId}` : ""}
