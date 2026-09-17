@@ -34,8 +34,8 @@ describe("档位权益 · 默认与读写(M5)", () => {
         budgetMultiplier: 2,
       },
       dev: {
-        keyLimit: 10,
-        webhookLimit: 10,
+        keyLimit: 5,
+        webhookLimit: 5,
         historyDays: null,
         budgetMultiplier: 2,
       },
@@ -90,6 +90,19 @@ describe("档位权益 · 默认与读写(M5)", () => {
       budgetMultiplier: 0.1,
     });
     expect(out.free.historyDays).toBeNull();
+  });
+
+  it("historyDays null 通过数据库 round-trip", () => {
+    const db = openDb(":memory:");
+    // 先写一个数字值
+    setEntitlements(db, { paid: { historyDays: 30 } }, NOW);
+    expect(entitlementFor(db, "paid").historyDays).toBe(30);
+    // 然后改写成 null
+    setEntitlements(db, { paid: { historyDays: null } }, NOW + 1);
+    // 验证读回的是 null，不是 0，不是默认值
+    const actual = entitlementFor(db, "paid").historyDays;
+    expect(actual).toBeNull();
+    expect(actual).not.toBe(0);
   });
 });
 

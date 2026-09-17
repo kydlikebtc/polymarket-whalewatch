@@ -587,8 +587,8 @@ describe("档位权益 · 默认与读写(M5)", () => {
         budgetMultiplier: 2,
       },
       dev: {
-        keyLimit: 10,
-        webhookLimit: 10,
+        keyLimit: 5,
+        webhookLimit: 5,
         historyDays: null,
         budgetMultiplier: 2,
       },
@@ -728,8 +728,8 @@ export const DEFAULT_ENTITLEMENTS: PlanEntitlements = {
     budgetMultiplier: 2,
   },
   dev: {
-    keyLimit: 10,
-    webhookLimit: 10,
+    keyLimit: 5,
+    webhookLimit: 5,
     historyDays: null,
     budgetMultiplier: 2,
   },

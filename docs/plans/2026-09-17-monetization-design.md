@@ -190,7 +190,7 @@ export interface Entitlement {
 | `anon` | 0        | 0            | 0           | 0.5              |
 | `free` | 0        | 0            | 30          | 1                |
 | `paid` | 5        | 5            | null        | 2                |
-| `dev`  | 10       | 10           | null        | 2                |
+| `dev`  | 5        | 5            | null        | 2                |
 
 夹取区间：`keyLimit` 与 `webhookLimit` 0 到 50；`historyDays` 0 到 3650 或 null；`budgetMultiplier` 0.1 到 10。
 
