@@ -82,9 +82,11 @@ The infrastructure behind those four, and the rest of what a paywall will need:
   switching plans starts the clock from now; `free` is never given an expiry.
 - **Per-tier quotas moved from hardcoded constants into a `plan_entitlements` config row** — key
   limit, webhook limit, strategy-history depth, and a rate-limit budget multiplier, all editable
-  on `/manage` with no redeploy. Factory values equal the constants they replace (`paid`/`dev`: 5
-  keys and 5 webhooks each; `free`: 0 of both), so the self-serve key and webhook routes enforce
-  the same numbers as before, just read from a table instead of a literal.
+  on `/manage` with no redeploy. Key-limit factory values equal the constants they replace on all
+  three tiers. Webhook-limit factory values equal the old constant only on `paid`/`dev` (5 each):
+  the code they replace enforced a single flat cap of 5 for every tier with no plan check at all,
+  so `free`'s factory value of 0 is a real drop from that flat 5 — the downgraded-holder effect
+  already described above, not a re-encoding of unchanged behavior.
 - **Wallet profile, self-test and the wallet-stats batch endpoint now share one identity-keyed
   rate-limit budget**, and the market-card web view and the replay time machine each get their
   own. All three of the first group drive the same expensive per-wallet upstream fanout, so
@@ -99,7 +101,9 @@ tier receives a `delayed`-tier key. It never has — free-tier key issuance has 
 before this batch — and the check now reads the entitlements table instead of testing the plan
 name, so the wording needed fixing either way.
 
-2390 tests across 183 files (`npm test`).
+60 tests added (2350 → 2410 across 185 files) — 2350 is this branch's own base (`3d44146`), not
+the previous entry's closing figure; the subscriber-user-system batches landed on main between
+them have no changelog entry of their own yet.
 
 ### 2026-09-07 — Four debts paid: the meter, the heartbeat, the verifier, and the channel that was never used
 

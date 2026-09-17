@@ -175,7 +175,19 @@ export function entitlementFor(db: DB, tier: ViewerTier): Entitlement {
   return getEntitlements(db)[tier];
 }
 
-/** 把身份解析结果映射成 viewer 档。admin 不是档位,单独返回。 */
+/**
+ * 把身份解析结果映射成 viewer 档。admin 不是档位,单独返回。
+ *
+ * ⚠️ 不看到期:`actor.kind === "user"` 时这里直接返回 `actor.plan`,不核对
+ * `planUntil`——它是 Actor → tier 的第二条路径,与 effectiveTierFor 各自
+ * 独立、互不调用。今天全仓唯一的生产调用点(app/api/follow/route.ts)只在
+ * actor 不是 "user" 的分支(匿名或 admin)用它,所以现在没有实际问题;但
+ * 一旦有代码在 `actor.kind === "user"` 时也拿这个函数的返回值当"这个用户
+ * 现在算哪一档",就会原样复活 2026-09-17 最终评审 F1 刚刚堵上的那个洞——
+ * 到期扫描一旦没跑起来,会把已到期的 paid/dev 继续当真的 paid/dev。
+ * **判断一个用户的有效档位,请用 effectiveTierFor(user, nowSec),不是
+ * 这个函数。**
+ */
 export function viewerTier(actor: Actor | null): ViewerTier | "admin" {
   if (!actor) return "anon";
   return actor.kind === "admin" ? "admin" : actor.plan;

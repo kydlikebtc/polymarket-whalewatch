@@ -19,9 +19,14 @@ import { join } from "node:path";
 // 调用点悄悄改回直接读 user.plan / actor.plan(比如"顺手重构"时把中间变量
 // 内联掉,不小心内联回了没有到期检查的版本)。
 //
-// 第六个推导点 lib/users.ts 的 isDeliverable 不在这份名单里:它保留了自己
-// 独立的时间判断(不经 effectiveTierFor),语义是"投递侧的双保险",详见
-// 该函数头注与 lib/users.test.ts 里 M4 的测试。
+// 第六个推导点 lib/users.ts 的 isDeliverable 现在也共享同一个
+// effectiveTierFor(2026-09-17 最终评审 F1 顺带把它重写成建立在
+// effectiveTierFor 之上,与原实现逐位等价)——它不是"独立于"这条规则,只是
+// 在投递路径上继续担着自己的双保险角色:到期扫描失败时,它仍是唯一直接
+// 挡在"往这个人私聊里发东西"这一步之前的复核。它不在上面这份源码扫描
+// 名单里,是因为它的行为已经被 lib/users.test.ts 里 M4 那组测试直接钉住
+// (到期但扫描未跑的 paid 返回 false、不到期的 paid/dev 返回 true),不需要
+// 再加一条只查"是否调用了 effectiveTierFor"的源码扫描去覆盖同一件事。
 
 // 剥掉整行注释再匹配(模式同 worker/planExpiry.test.ts):自查时发现只
 // 匹配裸字符串 `effectiveTierFor(` 会被"提到这个函数名但没有真的调用"的

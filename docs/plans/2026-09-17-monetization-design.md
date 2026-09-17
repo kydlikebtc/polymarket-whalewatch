@@ -194,7 +194,7 @@ export interface Entitlement {
 
 夹取区间：`keyLimit` 与 `webhookLimit` 0 到 50；`historyDays` 0 到 3650 或 null；`budgetMultiplier` 0.1 到 10。
 
-`free.keyLimit = 0` 保持 2026-09-15 的现状；批次 2 把它翻成 1 并加 `delayed` tier 逻辑。key/端点两项的出厂值与旧常量相等；历史深度与预算倍率是本批有意引入的行为变化（2026-09-17 最终评审 F5 订正：早先「批次 1 不改行为，只把常量搬进配置」这句话对这两项不成立）。
+`free.keyLimit = 0` 保持 2026-09-15 的现状；批次 2 把它翻成 1 并加 `delayed` tier 逻辑。keyLimit 的出厂值在 free/paid/dev 三档上都与旧常量相等；webhookLimit 只在 paid/dev 两档与旧常量相等——旧代码是不分档位的一刀切 `MAX_ENDPOINTS = 5`，新表把 free 的端点上限设成 0，是相对那个一刀切 5 个的真实下降（用户可见效果见 §8 批次 1 行「降档后仍持有未吊销 key 的用户无法再注册新 webhook 端点」）；历史深度与预算倍率同样是本批有意引入的行为变化（2026-09-18 复核订正：早先这句话把 webhookLimit 也算进「与旧常量相等」，对 free 档不成立；2026-09-17 F5 那版订正针对的是「批次 1 不改行为，只把常量搬进配置」这句更早的措辞）。
 
 **唯一读取入口** `entitlementFor(db, tier)`，同 `clampKindsForPlan` 的纪律：分散读取只要漏一处，整道闸就等于没有。
 
