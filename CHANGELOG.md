@@ -37,6 +37,60 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-09-17 — Paid-tier plumbing, batch 1: expiry, ledger, entitlements — and the strategy centre starts checking who's asking
+
+This is not invisible infrastructure. Three things change for real users the moment it ships
+(`docs/plans/2026-09-17-monetization-design.md` §8), and all three are reversible from `/manage`
+without a redeploy:
+
+- **Anonymous visitors lose the edge matrix and the position list on the strategy centre.**
+  `/api/follow` used to serve every strategy's full position history with no authentication; an
+  anonymous caller's `open[]`/`settled[]` arrays are now empty, and the page swaps those two
+  panels for an upgrade notice. This is the largest visible change in the batch. An operator
+  undoes it by setting `anon.historyDays` back to unlimited.
+- **Signed-in free-tier readers keep those two panels but lose history past 30 days.** The
+  strategy detail dialog now explains the split: net P&L, ROI, win rate, cost totals and
+  counterfactual-exit totals are server-aggregated over the full history and unaffected by the
+  window; the delay/slippage averages, the position rows, the entry/exit records and the
+  depth-analysis tab's per-position chart are computed live off the trimmed arrays and only cover
+  the last 30 days. An operator widens or removes the window via `free.historyDays`.
+- **A subscriber downgraded to free while still holding an unrevoked API key can no longer
+  register a new webhook endpoint.** Registration used to be a flat cap of 5 regardless of plan;
+  the new entitlements table's factory `free.webhookLimit` is 0, so anyone already sitting in that
+  state — demoted by hand, or now by expiry — gets a 403 on the next attempt. Already-registered
+  endpoints keep delivering: the delivery query only reads endpoint and key status, never plan. An
+  operator lifts this per subscriber by raising `free.webhookLimit` or granting the plan back.
+
+The infrastructure behind those three, and the rest of what a paywall will need:
+
+- **Plans can expire.** `users.plan_until` plus an `expirePlans` sweep riding the engine's
+  existing prune slot (next to `pruneSessions`) writes expired `paid`/`dev` rows back to `free`
+  and logs each one; `isDeliverable` independently re-checks the timestamp, so a sweep that throws
+  (caught, logged, non-fatal) still can't let delivery reach an expired user.
+- **Every plan change is a ledger row** (`plan_grants`, insert-only, `grantPlan` the one write
+  path). Renewing an unexpired plan extends the existing expiry instead of overwriting it;
+  switching plans starts the clock from now; `free` is never given an expiry.
+- **Per-tier quotas moved from hardcoded constants into a `plan_entitlements` config row** — key
+  limit, webhook limit, strategy-history depth, and a rate-limit budget multiplier, all editable
+  on `/manage` with no redeploy. Factory values equal the constants they replace (`paid`/`dev`: 5
+  keys and 5 webhooks each; `free`: 0 of both), so the self-serve key and webhook routes enforce
+  the same numbers as before, just read from a table instead of a literal.
+- **Wallet profile, self-test and the wallet-stats batch endpoint now share one identity-keyed
+  rate-limit budget**, and the market-card web view and the replay time machine each get their
+  own. All three of the first group drive the same expensive per-wallet upstream fanout, so
+  leaving any one of them on the old IP-only limiter would have let a caller dodge the other two's
+  ceiling by hitting it instead — a gap a follow-up commit closed after review caught it. Anonymous
+  callers are keyed by IP at half the old per-IP budget; signed-in callers by user id at the budget
+  the old flat limit gave everyone; paid/dev accounts get double. The global per-route ceiling is
+  untouched.
+
+Documentation drift closed alongside this: `docs/api-access.md` §17 told subscribers the free
+tier receives a `delayed`-tier key. It never has — free-tier key issuance has returned 403 since
+before this batch — and the check now reads the entitlements table instead of testing the plan
+name, so the wording needed fixing either way.
+
+2390 tests across 183 files (`npm test`).
+
 ### 2026-09-07 — Four debts paid: the meter, the heartbeat, the verifier, and the channel that was never used
 
 Not features — four things the project had already promised, or already depended on, without the tooling
@@ -44,7 +98,7 @@ to back them up. Picked out of a fresh audit of the code against the deployment
 (`docs/plans/2026-09-07-iteration-brainstorm-round4.md`).
 
 - **The scarcest resource finally has a gauge** (`lib/upstreamMeter.ts`). Rate limiting has always been
-  denominated in *upstream requests* rather than HTTP requests — `guardExpensive` charges batch size
+  denominated in _upstream requests_ rather than HTTP requests — `guardExpensive` charges batch size
   because one wallet-stats lookup costs ~42 calls. That "~42" had been an estimate since July, and every
   "should this ship with a budget gate" decision cited it. `fetchWithRetry` now records every **attempt**
   (retries included — they are what actually spends the budget) into an in-memory counter keyed by minute
@@ -55,7 +109,7 @@ to back them up. Picked out of a fresh audit of the code against the deployment
   engine flushes, so a standalone `npm run worker` deployment does not meter its separate Next process.
 - **`market_daily` was the one loop that could die silently.** It is the sole base for `/pulse`, the
   conviction index and the daily pulse posts, and it shipped in August with a comment explaining why it
-  deliberately did *not* beat: "a daily cadence against a 1h default threshold would false-alarm". That
+  deliberately did _not_ beat: "a daily cadence against a 1h default threshold would false-alarm". That
   reasoning read `beat()` as "the aggregation ran" when it means "a cycle completed" — and cycles are the
   30-minute polls. It now beats on any cycle that did not throw, with a 3h threshold (six missed polls),
   so repeated aggregation failure turns `/api/health` red instead of leaving `/pulse` quietly frozen on an
