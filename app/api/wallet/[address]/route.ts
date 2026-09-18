@@ -8,6 +8,7 @@ import {
 import { getWalletAges } from "../../../../lib/walletAge";
 import { getWalletStats } from "../../../../lib/walletStats";
 import { guardExpensive } from "../../../../lib/apiGuard";
+import { subjectFor } from "../../../../lib/actorGuard";
 import { createBoundedCache } from "../../../../lib/boundedCache";
 import { fetchPusdBalance } from "../../../../lib/pusdBalance";
 import { getSmartTags } from "../../../../lib/smartWallets";
@@ -261,6 +262,8 @@ async function localOnlyDossier(
   });
 }
 
+const WALLET_LIMITS = { perIp: 120, global: 400, cost: 3 };
+
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ address: string }> },
@@ -273,15 +276,21 @@ export async function GET(
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
     // Same getWalletStats fanout as POST /api/wallet-stats (plus activity
-    // pages, holdings and an RPC call), so it shares that route's
+    // pages, holdings and an RPC call) and the same fanout GET
+    // /api/selftest/[address] triggers, so all three share the
     // "wallet-profile" budget — otherwise enumerating public leaderboard
-    // addresses one GET at a time would walk straight around the batch route's
-    // ceiling. Cost 3: a cold profile is worth several batch wallets.
+    // addresses through whichever of the three is least guarded would walk
+    // straight around the others' ceiling. The bucket is keyed by identity
+    // (subjectFor): signed-in callers get their own "user:<id>" bucket,
+    // anonymous callers share "ip:<ip>". Cost 3: a cold profile is worth
+    // several batch wallets.
     const limited = guardExpensive(
       req,
       "wallet-profile",
-      { perIp: 120, global: 400, cost: 3 },
+      WALLET_LIMITS,
       { error: "rate limited" },
+      undefined,
+      subjectFor(req, db, WALLET_LIMITS),
     );
     if (limited) {
       // 限流 ≠ 无数据:计费照收(枚举者刷不动上游 —— 他们只能反复拿到

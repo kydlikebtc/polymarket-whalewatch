@@ -113,6 +113,10 @@ export const DICT_ACCOUNT: Record<string, string> = {
   删除: "Delete",
   "连续失败 {n} 次": "{n} consecutive failures",
 
+  // -------- 2026-09-17 档位到期
+  "到期：{date}": "Expires: {date}",
+  不到期: "No expiry",
+
   // -------- 订阅类型的名称与说明
   //
   // ⚠️ 这一组是 **i18n 覆盖闸查不到的盲区**:MeView 里写的是 `t(k.label)`

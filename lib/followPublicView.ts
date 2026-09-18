@@ -8,9 +8,14 @@ import {
 // 与 cardPublicView 的分档不同,这里**是保密,不是契约稳定性** —— 策略参数
 // (≥N 钱包 · 每钱包 ≥$X · $Y/信号 · 偏离≤N¢ · 持有到结算)是这套系统的配方,
 // 运营决定不再对外公开它。所以判据不是「页面不渲染」而是「序列化之后的字节
-// 里没有这些值」:/api/follow 是公开无鉴权路由,只改 UI 等于安全剧场。
+// 里没有这些值」:剥参数不能指望客户端替它保密,只改 UI 等于安全剧场,必须
+// 在服务端做完。
 //
 // 带有效管理令牌的请求不走这个函数,直接拿全量(见 app/api/follow/route.ts)。
+// 对其余请求者,2026-09-17 起 /api/follow 还会在这一步之后按 viewer 档位
+// (resolveActor 解出的身份)追加一层历史深度裁剪(见本文件下方
+// applyHistoryDepth)—— 剥参数这条规则与按身份裁剪历史是两回事,别混:
+// 前者对所有非 admin 身份一视同仁,后者才随身份变化。
 
 /**
  * 公开面保留的两个参数字段。
@@ -75,4 +80,37 @@ export function toPublicFollowStrategies<T extends StrategyLike>(
         ? ({ ...s.params } as PublicParams)
         : stripParams(s.params),
     }));
+}
+
+type DepthLike = {
+  open: unknown[];
+  settled: { exit_ts: number | null }[];
+};
+
+/**
+ * 历史深度投影(2026-09-17,设计 §5.6):按 viewer 档位裁剪仓位历史。
+ *
+ *   null → 不动(付费全量,返回同一引用,便于测试断言「真的没碰」)。
+ *   0    → open 与 settled 皆空(匿名)。
+ *   N    → settled 只留 exit_ts 在最近 N 天内的行;open 是当前状态,不是历史,
+ *          保留。
+ *
+ * 这是**数据层**的裁剪,不是渲染开关:优势矩阵与仓位明细吃的就是这两个数组,
+ * 只关渲染对登录用户是安全剧场。卡片与净值曲线读 metrics,不受影响。
+ * 与 toPublicFollowStrategies 一样返回新数组新对象,入参不动。
+ */
+export function applyHistoryDepth<T extends DepthLike>(
+  strategies: T[],
+  historyDays: number | null,
+  nowSec: number,
+): T[] {
+  if (historyDays === null) return strategies;
+  if (historyDays <= 0) {
+    return strategies.map((s) => ({ ...s, open: [], settled: [] }));
+  }
+  const floor = nowSec - historyDays * 86_400;
+  return strategies.map((s) => ({
+    ...s,
+    settled: s.settled.filter((p) => p.exit_ts != null && p.exit_ts >= floor),
+  }));
 }

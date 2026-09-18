@@ -1,4 +1,5 @@
 import { guardExpensive } from "../../../../../lib/apiGuard";
+import { subjectFor } from "../../../../../lib/actorGuard";
 import { openDb } from "../../../../../lib/db";
 import { getMarketMeta } from "../../../../../lib/gamma";
 import {
@@ -31,11 +32,23 @@ export async function GET(
   if (!CID_RE.test(conditionId)) {
     return Response.json({ error: "bad conditionId" }, { status: 400 });
   }
-  const limited = guardExpensive(req, "market-replay", LIMITS, {});
-  if (limited) return limited;
+  // guard 前置需要 db(subjectFor 要查 sessions 表定身份),所以 openDb 与
+  // guardExpensive/subjectFor 都挪进了这个 try —— 与 /api/wallet-stats 同一
+  // 处修复(2026-09-17 最终评审 F4):此前 db 提到 try 外、外层只剩 finally
+  // 没有 catch,openDb 或 subjectFor 任一环抛错都会漏成框架 500,而不是这条
+  // 路由自己的降级封套。
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
+      const limited = guardExpensive(
+        req,
+        "market-replay",
+        LIMITS,
+        {},
+        undefined,
+        subjectFor(req, db, LIMITS),
+      );
+      if (limited) return limited;
       const nowSec = Math.floor(Date.now() / 1000);
       const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
       const token = meta?.clobTokenIds?.[0] ?? null;

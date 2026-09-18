@@ -14,6 +14,12 @@ import {
   registerWebhook,
   setWebhookActive,
 } from "../../../../lib/webhookDelivery";
+import { getUser } from "../../../../lib/users";
+import {
+  effectiveTierFor,
+  entitlementFor,
+  quotaVerdict,
+} from "../../../../lib/planEntitlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,9 +33,6 @@ const DB_PATH = process.env.DASH_DB || "data.sqlite";
 //
 // **越权红线**:端点挂在 key 上而不是用户上,所以每个动作都要顺
 // 「端点 → key → owner_user_id」查回去。那条链收在 lib/meWebhooks,本文件只调用。
-//
-// 每人端点上限与 key 上限同量级:防一个账号把投递循环撑爆。
-const MAX_ENDPOINTS = 5;
 
 const RegisterBody = z.object({
   apiKeyId: z.number().int(),
@@ -88,10 +91,40 @@ export async function POST(req: Request) {
       return Response.json({ error: "回调地址必须是 https" }, { status: 400 });
     }
 
-    if (listMyWebhooks(db, userId).length >= MAX_ENDPOINTS) {
+    const user = getUser(db, userId);
+    if (!user) return Response.json({ error: "用户不存在" }, { status: 404 });
+    // 端点上限来自档位权益表(2026-09-17),与 key 上限同一张表。
+    //
+    // ⚠️ 排查工单「我明明有 key,却注册不了新 webhook」先看这段(2026-09-17
+    // fix round 1)：这是本次改动唯一一处不是「零行为变化」的地方。改动前
+    // 这里是不看 plan 的一刀切 5 个;现在 free 出厂 webhookLimit=0。于是
+    // 「曾是 paid、自助领过 realtime key、后来被降档(到期扫描或人工降级都
+    // 不吊销 key —— 降级本就是为了保留资源等复购)」的用户,从"能注册新端点"
+    // 变成了 403。如果这个人当前 plan 是 free,这就是预期行为,不是 bug。
+    // 他已有的端点完全不受影响、照常投递 —— lib/webhookDelivery.ts 的
+    // listActiveWebhooks 只按 active/revoked_at/tier 过滤,从不看 plan。
+    // 要临时放开,去 /manage 把 free.webhookLimit 调到大于 0 即可,
+    // entitlementFor 是运行时读表,不用发版立即生效。
+    //
+    // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
+    // 理由与 /api/me/keys 同一处注释 —— 到期扫描一旦没跑起来,plan 列会
+    // 继续显示 paid/dev,这里额外核对 planUntil,fail closed 到 free。
+    const nowSec = Math.floor(Date.now() / 1000);
+    const tier = effectiveTierFor(user, nowSec);
+    const ent = entitlementFor(db, tier);
+    const endpoints = listMyWebhooks(db, userId);
+    const verdict = quotaVerdict(ent.webhookLimit, endpoints.length, {
+      none: "本档位不提供 webhook 端点，升级后可登记",
+      full: (n) => `最多 ${n} 个端点，请先删除不用的`,
+    });
+    if (!verdict.ok) {
+      // 与 /api/me/keys 同一条日志纪律:被拒时留够信息回答"为什么拒"。
+      console.log(
+        `[/api/me/webhooks] refused user #${userId} plan=${user.plan} effectiveTier=${tier} endpoints=${endpoints.length} limit=${ent.webhookLimit} → ${verdict.status}`,
+      );
       return Response.json(
-        { error: `最多 ${MAX_ENDPOINTS} 个端点，请先删除不用的` },
-        { status: 409 },
+        { error: verdict.error },
+        { status: verdict.status },
       );
     }
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkWriteAccess,
   clientIp,
@@ -265,13 +265,77 @@ describe("guardExpensive", () => {
   });
 
   it("routes sharing a budget name share the ceiling", () => {
-    // /api/wallet-stats and /api/wallet/[address] both drive getWalletStats,
-    // so they pass the same route name — neither can be used to walk around
-    // the other's limit.
+    // /api/wallet-stats, /api/wallet/[address] AND /api/selftest/[address]
+    // all drive the same getWalletStats fanout, so all three pass the same
+    // route name — none of them can be used to walk around the other two's
+    // limit.
     const limits = { perIp: 2, global: 1000 };
     const a = req({ "cf-connecting-ip": "1.1.1.1" });
     expect(guardExpensive(a, "wallet-profile", limits, {}, env)).toBeNull();
     expect(guardExpensive(a, "wallet-profile", limits, {}, env)).toBeNull();
     expect(guardExpensive(a, "wallet-profile", limits, {}, env)).not.toBeNull();
+  });
+
+  it("M1:429 日志截断超长 subject 并剥掉不可打印字符,不把客户端字符串原样写进运维日志", () => {
+    // subject 在匿名时直接来自 cf-connecting-ip / x-forwarded-for(clientIp
+    // 只做 trim() 与逗号切分,长度与内容都不设限)。此前 clientIp 只进限流
+    // 键、从不进日志;subjectFor 把它接上日志之后,一个精心构造的超长或
+    // 含控制字符的头会被原样打进运维日志。
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    // Header 值受 ByteString(Latin1)限制,用可表达为单字节的控制字符
+    // (\x07 响铃、\x1b ESC)模拟"内容不设限"的那一半,长度用重复 A 模拟
+    // "长度不设限"的那一半。
+    const hostile = "A".repeat(200) + "\x07\x1bBAD";
+    const r = req({ "x-forwarded-for": hostile });
+    // perIp: 0 → 第一次调用就必然 429,触发日志。
+    guardExpensive(r, "m1-log-test", { perIp: 0, global: 10 }, {}, env);
+    const call = spy.mock.calls.find((c) =>
+      String(c[0]).includes("[apiGuard] 429"),
+    );
+    expect(call).toBeDefined();
+    const line = String(call![0]);
+    expect(line).not.toContain(hostile);
+    expect(line.length).toBeLessThan(300);
+    // eslint-disable-next-line no-control-regex -- 正是要断言日志行里没有控制字符
+    expect(/[\x00-\x1f]/.test(line)).toBe(false);
+    spy.mockRestore();
+  });
+});
+
+describe("guardExpensive · 主体覆盖(M6)", () => {
+  const PUB = { NODE_ENV: "production" } as const;
+  beforeEach(() => resetRateLimiter());
+
+  it("不传主体时按 IP 计,行为不变", () => {
+    const r = req({ "x-forwarded-for": "1.1.1.1" });
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 10 }, {}, PUB),
+    ).toBeNull();
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 10 }, {}, PUB)?.status,
+    ).toBe(429);
+  });
+
+  it("传主体时 per-IP 层换成主体键与主体上限;不同 IP 同一主体共用一个桶", () => {
+    const a = req({ "x-forwarded-for": "1.1.1.1" });
+    const b = req({ "x-forwarded-for": "2.2.2.2" });
+    const sub = { key: "user:7", limit: 1 };
+    expect(
+      guardExpensive(a, "t", { perIp: 100, global: 10 }, {}, PUB, sub),
+    ).toBeNull();
+    expect(
+      guardExpensive(b, "t", { perIp: 100, global: 10 }, {}, PUB, sub)?.status,
+    ).toBe(429);
+  });
+
+  it("主体上限无穷时 per 层放行,但 global 层照样计费", () => {
+    const r = req();
+    const sub = { key: "admin", limit: Number.POSITIVE_INFINITY };
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 1 }, {}, PUB, sub),
+    ).toBeNull();
+    expect(
+      guardExpensive(r, "t", { perIp: 1, global: 1 }, {}, PUB, sub)?.status,
+    ).toBe(429);
   });
 });

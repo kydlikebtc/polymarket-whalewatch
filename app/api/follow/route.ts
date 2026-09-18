@@ -1,4 +1,4 @@
-import { checkWriteAccess } from "../../../lib/apiGuard";
+import { resolveActor } from "../../../lib/actor";
 import { openDb } from "../../../lib/db";
 import { decayVerdict } from "../../../lib/decaySentinel";
 import { withExitCounterfactual } from "../../../lib/exitCounterfactual";
@@ -7,8 +7,17 @@ import {
   getFollowDisplaySettings,
   type FollowDisplaySettings,
 } from "../../../lib/followDisplaySettings";
-import { toPublicFollowStrategies } from "../../../lib/followPublicView";
+import {
+  applyHistoryDepth,
+  toPublicFollowStrategies,
+} from "../../../lib/followPublicView";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
+import {
+  effectiveTierFor,
+  entitlementFor,
+  viewerTier,
+} from "../../../lib/planEntitlements";
+import { getUser } from "../../../lib/users";
 import {
   buildFollowView,
   type FollowPositionRow,
@@ -19,8 +28,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 展示面配置(lib/followDisplaySettings)在这条路由上有两个作用层次,别混:
-//   · visibleCodes / showParams —— **在这里真剥离**。未露出的档整条不进
-//     响应,参数阈值一个键都不下发。/api/follow 无鉴权,只改 UI 等于没藏。
+//   · visibleCodes / showParams —— **在这里真剥离**(非 admin 请求;admin
+//     走全量,与历史行为一致)。未露出的档整条不进响应,参数阈值一个键都
+//     不下发 —— 阈值是配方,不能指望客户端替它保密,只改 UI 等于没藏。
+//     2026-09-17 起,本路由已经不是"不管谁来问都返回同一份响应"的无鉴权
+//     路由了:它仍不要求任何登录凭证就能访问,但会用 resolveActor 解出的
+//     身份决定返回多少(见下方"对外投影"注释与 applyHistoryDepth) ——
+//     "剥参数"与"按身份裁剪历史"是两条不同的投影规则,都在服务端做完。
 //   · cards/curve/matrix/positions —— 只是**转发给前端的渲染开关**
 //     (`display`),数据照给。因为优势矩阵与仓位明细吃的是同一份
 //     open[]/settled[],按模块剥数据会互相打死(见 followDisplaySettings 顶注)。
@@ -95,7 +109,8 @@ export async function GET(req: Request) {
   // 响应随 x-admin-token 变化。force-dynamic 已让 Next 发 private/no-store
   // (中间缓存因此本来就不该存它),Vary 是把这件事**显式写进契约**:任何
   // 将来被塞到这条路由前面的缓存层,都不该把一份全量响应发给公众。
-  const headers = { Vary: "x-admin-token" };
+  // 2026-09-17 起响应还随会话 cookie 变(历史深度按档位裁剪),中间缓存不得跨身份复用。
+  const headers = { Vary: "x-admin-token, cookie" };
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
@@ -162,12 +177,39 @@ export async function GET(req: Request) {
       } catch (e) {
         console.warn("[/api/follow] 衰变哨兵现算失败,降级省略:", e);
       }
-      // 对外投影(2026-09-14 展示面可配置):带有效管理令牌拿全量,否则按
-      // 白名单过滤档位、剥掉参数阈值。checkWriteAccess 在非公开部署恒放行
-      // ——本地开发看到的一直是全量,与其余 admin 面同一姿态,零摩擦。
+      // 对外投影(2026-09-14 展示面可配置 + 2026-09-17 历史深度):
+      //   admin(管理令牌)→ 全量,与从前一致;
+      //   其余 → 先按白名单过滤档位、剥参数阈值,再按 viewer 档位裁剪仓位
+      //          历史(匿名 0 天、免费 30 天、付费全量,出厂值见
+      //          lib/planEntitlements)。
+      // resolveActor 在非公开部署恒回 admin —— 本地开发看到的一直是全量。
+      const nowSec = Math.floor(Date.now() / 1000);
       const settings = getFollowDisplaySettings(db);
-      const admin = checkWriteAccess(req).ok;
-      const payload = admin ? out : toPublicFollowStrategies(out, settings);
+      const actor = resolveActor(req, db, nowSec);
+      // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用
+      // actor.plan:resolveActor 给的 Actor 只带 plan,不带 planUntil ——
+      // 到期扫描一旦没跑起来,plan 会继续显示 paid/dev,匿名/admin 分支不
+      // 受影响(它们没有到期这回事)。用户分支补查一次用户行,fail closed
+      // 到 free 的历史深度 —— 用户在两次查询之间被删的极端情况同样按 free。
+      const tier =
+        actor?.kind === "user"
+          ? effectiveTierFor(
+              getUser(db, actor.userId) ?? {
+                plan: "free" as const,
+                planUntil: null,
+              },
+              nowSec,
+            )
+          : viewerTier(actor);
+      const admin = tier === "admin";
+      const historyDays = admin ? null : entitlementFor(db, tier).historyDays;
+      const payload = admin
+        ? out
+        : applyHistoryDepth(
+            toPublicFollowStrategies(out, settings),
+            historyDays,
+            nowSec,
+          );
       return Response.json(
         {
           strategies: payload,
@@ -175,6 +217,9 @@ export async function GET(req: Request) {
           // 服务端给的事实,不是前端的猜测:true ⟺ strategies 是未经投影的
           // 全量(全档 + 完整 params)。管理预览的门只认它。
           admin,
+          // 这一屏是按谁的档位投影的。depthLimited=true 时页面不渲染优势矩阵
+          // 与仓位明细(半份数据算出的统计是错的),改给升级提示。
+          viewer: { tier, historyDays, depthLimited: historyDays !== null },
         },
         { headers },
       );

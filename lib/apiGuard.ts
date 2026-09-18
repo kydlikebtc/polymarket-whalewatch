@@ -111,6 +111,21 @@ interface Bucket {
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 4096;
 
+/**
+ * 429 日志里的 subject 值(2026-09-17 最终评审 M1)。匿名时它直接来自
+ * cf-connecting-ip / x-forwarded-for,只做过 trim() 与逗号切分,长度与内容
+ * 都不设限 —— 这条日志此前只有 route/subjectOk 这类固定形状的字段,
+ * subjectFor 把身份主体接上来之后,第一次有客户端可控的自由文本流进
+ * console.log。Node 会拒绝含裸换行的头(伪造整行日志不可行),但仍不该把
+ * 一个精心构造的超长或含控制字符的头原样写进运维日志 —— 这里只清洗日志
+ * 展示,不改变实际限流用的桶键(guardExpensive 别处仍用未清洗的 subjectKey
+ * 计费,语义不变)。
+ */
+function sanitizeSubjectForLog(s: string): string {
+  // eslint-disable-next-line no-control-regex -- 正是要剥离控制字符
+  return s.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64);
+}
+
 export function clientIp(req: Request): string {
   const cf = req.headers.get("cf-connecting-ip");
   if (cf) return cf.trim();
@@ -169,6 +184,17 @@ export interface ExpensiveLimits {
 }
 
 /**
+ * 限流主体(2026-09-17):默认按客户端 IP,但登录用户应按 user id 计 ——
+ * 一是 NAT 后的多个免费用户不再挤同一个桶,二是付费档可以拿更高的倍率。
+ * 解析主体要查 sessions 表,放在 lib/actorGuard.ts(本模块刻意无 db 依赖)。
+ */
+export interface RateSubject {
+  key: string;
+  /** 该主体每分钟的预算。Infinity = 主体层放行,global 层仍计费。 */
+  limit: number;
+}
+
+/**
  * Gate for expensive (upstream-fanout) routes. Returns a 429 Response to send
  * back, or null to proceed. No-op outside public deployments so local dev and
  * tests never trip it. `bodyShape` keeps each route's error envelope intact so
@@ -180,16 +206,19 @@ export function guardExpensive(
   limits: ExpensiveLimits,
   bodyShape: Record<string, unknown>,
   env: EnvLike = process.env,
+  subject?: RateSubject,
 ): Response | null {
   if (!isPublicDeployment(env)) return null;
   const cost = Math.max(1, Math.floor(limits.cost ?? 1));
   const nowMs = Date.now();
+  const subjectKey = subject ? subject.key : clientIp(req);
+  const subjectLimit = subject ? subject.limit : limits.perIp;
   // Charge BOTH tiers on every call (no short-circuit): the global ceiling
-  // must see the work even when the per-IP tier already rejected it, or a
+  // must see the work even when the per-subject tier already rejected it, or a
   // rotating attacker's spend would be invisible to the tier that stops them.
-  const ipOk = rateLimit(
-    `${route}:${clientIp(req)}`,
-    limits.perIp,
+  const subjectOk = rateLimit(
+    `${route}:${subjectKey}`,
+    subjectLimit,
     60_000,
     nowMs,
     cost,
@@ -201,7 +230,10 @@ export function guardExpensive(
     nowMs,
     cost,
   );
-  if (ipOk && globalOk) return null;
+  if (subjectOk && globalOk) return null;
+  console.log(
+    `[apiGuard] 429 route=${route} subject=${sanitizeSubjectForLog(subjectKey)} subjectOk=${subjectOk} globalOk=${globalOk} cost=${cost}`,
+  );
   return Response.json(
     { ...bodyShape, error: "rate limited — retry in a minute" },
     { status: 429 },

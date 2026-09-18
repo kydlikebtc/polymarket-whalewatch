@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { openDb } from "../../lib/db";
 import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
+import { effectiveTierFor, entitlementFor } from "../../lib/planEntitlements";
 import MeView from "./MeView";
 
 // Node runtime: better-sqlite3 is a native module (no Edge). force-dynamic
@@ -32,14 +33,17 @@ const PUBLIC_CHANNEL_URL =
 // 「这不是我」。详见设计 §4.1。
 export default async function MePage() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
-  const user = verifySession(
-    openDb(DB_PATH),
-    token,
-    Math.floor(Date.now() / 1000),
-  );
+  const db = openDb(DB_PATH);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const user = verifySession(db, token, nowSec);
   // 未登录、已过期、已吊销、已封禁 —— verifySession 一律回 null,这里统一送去
   // 登录页,不区分原因(区分等于告诉未认证的人「这个会话曾经存在」)。
   if (!user) redirect("/login");
+
+  // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
+  // 到期扫描挂在引擎清理槽里、异常被吞掉,一旦它没跑起来,plan 列会继续
+  // 显示 paid/dev 很久 —— 用户会在自己的账号页看到与实际不符的档位与配额。
+  const ent = entitlementFor(db, effectiveTierFor(user, nowSec));
 
   // 只把渲染要用的字段交给客户端组件,不整行 UserRow 往下传。
   return (
@@ -47,6 +51,9 @@ export default async function MePage() {
       identity={user.tgUsername ? `@${user.tgUsername}` : (user.label ?? "—")}
       chatId={user.tgChatId}
       plan={user.plan}
+      planUntil={user.planUntil}
+      keyLimit={ent.keyLimit}
+      webhookLimit={ent.webhookLimit}
       channelUrl={PUBLIC_CHANNEL_URL}
     />
   );

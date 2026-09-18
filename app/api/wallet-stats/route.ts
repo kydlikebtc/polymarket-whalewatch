@@ -1,6 +1,7 @@
 import { openDb } from "../../../lib/db";
 import { getWalletStats, type WalletStats } from "../../../lib/walletStats";
 import { guardExpensive } from "../../../lib/apiGuard";
+import { subjectFor } from "../../../lib/actorGuard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,8 +21,11 @@ type SmartInfo = { score: number | null; isWhitelist: boolean };
 // Public-deployment abuse cap, charged in WALLETS: this is the heaviest fanout
 // route (a cold wallet paginates closed + open positions plus a pnl call), so
 // its budget is the tightest. Shares the "wallet-profile" bucket with
-// /api/wallet/[address], which drives the same getWalletStats fanout — one
-// budget, so neither route can be used to bypass the other's ceiling.
+// /api/wallet/[address] and /api/selftest/[address], which drive the same
+// getWalletStats fanout — one budget across all three, so none of them can be
+// used to bypass another's ceiling. The bucket is keyed by identity
+// (subjectFor): signed-in callers get their own "user:<id>" bucket, anonymous
+// callers share "ip:<ip>".
 const LIMITS = { perIp: 120, global: 400 };
 
 export async function POST(req: Request) {
@@ -32,16 +36,24 @@ export async function POST(req: Request) {
       raw.map((s) => String(s).toLowerCase()).filter((s) => ADDRESS_RE.test(s)),
     ),
   ].slice(0, MAX);
-  const limited = guardExpensive(
-    req,
-    "wallet-profile",
-    { ...LIMITS, cost: wallets.length },
-    { stats: {}, smart: {} },
-  );
-  if (limited) return limited;
+  // guard 前置需要 db(subjectFor 要查 sessions 表定身份),所以 openDb 与
+  // guardExpensive/subjectFor 都挪进了这个 try —— catch 覆盖的范围因此比
+  // "只包 getWalletStats" 更宽,与分支前(db 在 guard 之后开)结构不同,但
+  // 降级封套逐字节不变:openDb、subjectFor 或查询任何一环抛错,都不该漏成
+  // 框架 500(2026-09-17 最终评审 F4:此前 db 提到 try 外、外层只剩
+  // finally 没有 catch,subjectFor 抛错会直接击穿)。
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
+      const limited = guardExpensive(
+        req,
+        "wallet-profile",
+        { ...LIMITS, cost: wallets.length },
+        { stats: {}, smart: {} },
+        undefined,
+        subjectFor(req, db, LIMITS),
+      );
+      if (limited) return limited;
       const stats: Record<string, WalletStats | null> = await getWalletStats(
         db,
         wallets,

@@ -2,8 +2,11 @@ import { describe, it, expect } from "vitest";
 import { openDb, type DB } from "./db";
 import {
   createDevUser,
+  expirePlans,
   getUser,
+  grantPlan,
   isDeliverable,
+  listGrants,
   listUsers,
   setPlan,
   setStatus,
@@ -228,5 +231,174 @@ describe("isDeliverable 真值表", () => {
   it("不存在的用户不可投递", () => {
     const db = openDb(":memory:");
     expect(isDeliverable(db, 999)).toBe(false);
+  });
+});
+
+describe("档位到期与授予台账建表(2026-09-17)", () => {
+  it("users.plan_until 存在且默认 NULL", () => {
+    const db = openDb(":memory:");
+    insertUser(db);
+    const row = db.prepare("SELECT plan_until FROM users").get() as {
+      plan_until: number | null;
+    };
+    expect(row.plan_until).toBeNull();
+  });
+
+  it("plan_grants 表与索引存在", () => {
+    const db = openDb(":memory:");
+    expect(hasTable(db, "plan_grants")).toBe(true);
+    expect(hasIndex(db, "idx_plan_grants_owner")).toBe(true);
+  });
+});
+
+describe("grantPlan · 授予与续费(M2)", () => {
+  it("写 plan 与 plan_until,并留一行 grant 台账", () => {
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    const out = grantPlan(
+      db,
+      { id: u.id, plan: "paid", days: 30, note: "tx#1" },
+      NOW,
+    );
+    expect(out?.plan).toBe("paid");
+    expect(out?.planUntil).toBe(NOW + 30 * 86_400);
+    const g = listGrants(db, u.id);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({
+      action: "grant",
+      fromPlan: "free",
+      toPlan: "paid",
+      untilTs: NOW + 30 * 86_400,
+      note: "tx#1",
+    });
+  });
+
+  it("同档未到期续费从原到期时刻叠加,不吞掉剩余天数", () => {
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    grantPlan(db, { id: u.id, plan: "paid", days: 30 }, NOW);
+    const out = grantPlan(
+      db,
+      { id: u.id, plan: "paid", days: 30 },
+      NOW + 10 * 86_400,
+    );
+    expect(out?.planUntil).toBe(NOW + 60 * 86_400);
+  });
+
+  it("换档从 now 起算;free 强制不带到期", () => {
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    grantPlan(db, { id: u.id, plan: "paid", days: 30 }, NOW);
+    const dev = grantPlan(
+      db,
+      { id: u.id, plan: "dev", days: 10 },
+      NOW + 5 * 86_400,
+    );
+    expect(dev?.planUntil).toBe(NOW + 15 * 86_400);
+    const free = grantPlan(
+      db,
+      { id: u.id, plan: "free", days: 99 },
+      NOW + 6 * 86_400,
+    );
+    expect(free?.plan).toBe("free");
+    expect(free?.planUntil).toBeNull();
+  });
+
+  it("days=null 表示不到期;未知 id 返 null 且不写台账", () => {
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    expect(
+      grantPlan(db, { id: u.id, plan: "dev", days: null }, NOW)?.planUntil,
+    ).toBeNull();
+    expect(grantPlan(db, { id: 999, plan: "paid", days: 30 }, NOW)).toBeNull();
+    expect(listGrants(db, 999)).toHaveLength(0);
+  });
+
+  it("setPlan 仍可用,等价于不带到期的授予,且也留台账", () => {
+    const db = openDb(":memory:");
+    const u = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    expect(setPlan(db, u.id, "paid")).toBe(true);
+    expect(getUser(db, u.id)?.planUntil).toBeNull();
+    expect(listGrants(db, u.id)).toHaveLength(1);
+    expect(setPlan(db, 999, "paid")).toBe(false);
+  });
+
+  // 修复(2026-09-17,fix round 1):旧实现里 setPlan 恒以 days:null 转调
+  // grantPlan,对一个「同档且未到期」的用户会把 plan_until 静默清成 NULL ——
+  // 即「paid 剩 30 天」被 setPlan(db, id, "paid") 白白续成永不到期,方向是
+  // 多发权益,违反 fail-closed。这里锚定真实 Date.now(),不用文件顶部的
+  // 固定 NOW:setPlan 内部按 Date.now() 取 nowSec、签名不接受注入时间,
+  // 用固定的 NOW 常量会让「是否未到期」这条判断在未来某天翻面。
+  it("setPlan 对同档未到期的用户保留 plan_until;换档场景仍照旧清空", () => {
+    const db = openDb(":memory:");
+    const nowSec = Math.floor(Date.now() / 1000);
+    const u = upsertUserByTgChat(db, { chatId: "1" }, nowSec);
+    grantPlan(db, { id: u.id, plan: "paid", days: 30 }, nowSec);
+
+    expect(setPlan(db, u.id, "paid")).toBe(true);
+    expect(getUser(db, u.id)?.planUntil).toBe(nowSec + 30 * 86_400);
+
+    // 保留规则不能过度生效:换档必须仍然清空到期,否则「保留」会变成
+    // 「只要调过 setPlan 就永远带着上一档的到期时刻」这种更隐蔽的错误。
+    expect(setPlan(db, u.id, "dev")).toBe(true);
+    expect(getUser(db, u.id)?.planUntil).toBeNull();
+  });
+});
+
+describe("expirePlans · 到期扫描(M3)", () => {
+  it("到期行降为 free 并清空到期;写 expire 台账带原到期时刻;二次执行为空", () => {
+    const db = openDb(":memory:");
+    const a = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    const b = upsertUserByTgChat(db, { chatId: "2" }, NOW);
+    const c = createDevUser(db, "mm", NOW);
+    grantPlan(db, { id: a.id, plan: "paid", days: 1 }, NOW);
+    grantPlan(db, { id: b.id, plan: "paid", days: 30 }, NOW);
+    // c 是 dev,不带到期
+
+    const expired = expirePlans(db, NOW + 86_400);
+    expect(expired).toEqual([
+      { id: a.id, fromPlan: "paid", untilTs: NOW + 86_400 },
+    ]);
+    expect(getUser(db, a.id)).toMatchObject({ plan: "free", planUntil: null });
+    expect(getUser(db, b.id)).toMatchObject({
+      plan: "paid",
+      planUntil: NOW + 30 * 86_400,
+    });
+    expect(getUser(db, c.id)).toMatchObject({ plan: "dev", planUntil: null });
+
+    const ga = listGrants(db, a.id);
+    expect(ga[0]).toMatchObject({
+      action: "expire",
+      fromPlan: "paid",
+      toPlan: "free",
+      untilTs: NOW + 86_400,
+      note: null,
+    });
+
+    expect(expirePlans(db, NOW + 86_400)).toEqual([]);
+  });
+});
+
+describe("isDeliverable · 到期双保险(M4)", () => {
+  it("到期但扫描未跑的 paid 不投递;不到期的 paid/dev 投递", () => {
+    const db = openDb(":memory:");
+    const a = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    grantPlan(db, { id: a.id, plan: "paid", days: 1 }, NOW);
+    expect(isDeliverable(db, a.id, NOW + 100)).toBe(true);
+    expect(isDeliverable(db, a.id, NOW + 86_400)).toBe(false);
+    const d = createDevUser(db, "mm", NOW);
+    expect(isDeliverable(db, d.id, NOW + 10 * 365 * 86_400)).toBe(true);
+  });
+
+  it("登录路径不碰 plan_until(提权红线回归,M10)", () => {
+    const db = openDb(":memory:");
+    const a = upsertUserByTgChat(db, { chatId: "1" }, NOW);
+    grantPlan(db, { id: a.id, plan: "paid", days: 30 }, NOW);
+    const again = upsertUserByTgChat(
+      db,
+      { chatId: "1", username: "x" },
+      NOW + 1,
+    );
+    expect(again).toMatchObject({ plan: "paid", planUntil: NOW + 30 * 86_400 });
   });
 });

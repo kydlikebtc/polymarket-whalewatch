@@ -77,14 +77,20 @@ export default function MeView({
   identity,
   chatId,
   plan,
+  planUntil,
+  keyLimit,
+  webhookLimit,
   channelUrl,
 }: {
   identity: string;
   chatId: string | null;
   plan: Plan;
+  planUntil: number | null;
+  keyLimit: number;
+  webhookLimit: number;
   channelUrl: string;
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [loggingOut, setLoggingOut] = useState(false);
   const [sub, setSub] = useState<SubState | null>(null);
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
@@ -141,8 +147,7 @@ export default function MeView({
   async function toggleTier(key: string) {
     if (!sub) return;
     // null（=全部）展开成具体清单再做增删 —— 否则「取消一档」无从表达。
-    const base =
-      sub.strategyKeys ?? sub.availableStrategies.map((x) => x.key);
+    const base = sub.strategyKeys ?? sub.availableStrategies.map((x) => x.key);
     const next = base.includes(key)
       ? base.filter((x) => x !== key)
       : [...base, key];
@@ -167,7 +172,12 @@ export default function MeView({
       } else {
         setSub((s) =>
           s
-            ? { ...s, kinds: j.kinds, strategyKeys: j.strategyKeys, active: true }
+            ? {
+                ...s,
+                kinds: j.kinds,
+                strategyKeys: j.strategyKeys,
+                active: true,
+              }
             : s,
         );
       }
@@ -259,18 +269,16 @@ export default function MeView({
   const activeKeys = (keys ?? []).filter((k) => !k.revokedAt);
 
   /**
-   * 可见分区。免费档没有 key 与 webhook（服务端 403），所以不给它们留空 tab
+   * 可见分区。权益表决定了各区可用性，所以不给它们留空 tab
    * —— 一个点进去只写着「你没有权限」的分区比没有这个分区更糟。
    */
   const tabs = (
     [
       { value: "signals" as const, label: "信号订阅" },
-      ...(plan === "free"
-        ? []
-        : [
-            { value: "keys" as const, label: "API key" },
-            { value: "webhooks" as const, label: "Webhook" },
-          ]),
+      ...(keyLimit > 0 ? [{ value: "keys" as const, label: "API key" }] : []),
+      ...(webhookLimit > 0
+        ? [{ value: "webhooks" as const, label: "Webhook" }]
+        : []),
     ] satisfies { value: MeTab; label: string }[]
   ).map((x) => ({ value: x.value, label: t(x.label) }));
 
@@ -289,6 +297,12 @@ export default function MeView({
           <h1 className="page-head__title">{identity}</h1>
           <p className="page-head__desc">
             {t("当前档位：{plan}", { plan: t(PLAN_LABEL[plan]) })}
+            {/* 显式传递 locale 而非依赖隐式的机器默认值,避免出现中文句子里的 US 日期格式(如 9/25/2026) */}
+            {plan !== "free"
+              ? planUntil
+                ? ` · ${t("到期：{date}", { date: new Date(planUntil * 1000).toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US") })}`
+                : ` · ${t("不到期")}`
+              : ""}
             {chatId ? ` · Telegram chat ${chatId}` : ""}
           </p>
         </div>
@@ -353,7 +367,10 @@ export default function MeView({
                     onChange={() => void toggleTier(st.key)}
                   />{" "}
                   {st.name}
-                  <span className="ds-hint" style={{ marginLeft: "var(--s-2)" }}>
+                  <span
+                    className="ds-hint"
+                    style={{ marginLeft: "var(--s-2)" }}
+                  >
                     {st.key}
                   </span>
                 </label>

@@ -4,6 +4,7 @@ import { getLargeTrades, getTradesWindowDeep } from "../lib/polymarket";
 import { maybePruneSeen, seenKeySet } from "../lib/seen";
 import { pruneLoginCodes } from "../lib/linkCodes";
 import { pruneSessions } from "../lib/sessions";
+import { expirePlans } from "../lib/users";
 import { prunePersistedWindows } from "../lib/marketWindowStore";
 import { runCohortCycle } from "../lib/cohortBirth";
 import { dedupKey } from "../lib/trades";
@@ -361,6 +362,14 @@ export function startAlertEngine(): void {
         const nowSec = Math.floor(Date.now() / 1000);
         pruneSessions(db, nowSec);
         pruneLoginCodes(db, nowSec);
+        // 档位到期(2026-09-17):到期行写回 free 并记台账。放在同一清理槽,
+        // 不新增循环。每条到期都留一行日志 —— 「付了钱怎么突然收不到」这类
+        // 工单,第一手证据就是它。
+        for (const e of expirePlans(db, nowSec)) {
+          console.log(
+            `[engine] plan expired: user #${e.id} ${e.fromPlan} → free (until=${new Date(e.untilTs * 1000).toISOString()})`,
+          );
+        }
       } catch (e) {
         console.error("[engine] user-system prune failed:", e);
       }

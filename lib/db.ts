@@ -122,6 +122,21 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_tg_targets_owner ON tg_targets(owner_user_id);
     CREATE INDEX IF NOT EXISTS idx_api_keys_owner ON api_keys(owner_user_id);
   `);
+  // 档位到期(2026-09-17,docs/plans/2026-09-17-monetization-design.md §5.2)。
+  //   NULL = 不到期。free 恒为 NULL;paid/dev 由 grantPlan 写入。到期扫描
+  //   (lib/users.ts expirePlans)挂在引擎清理槽,把到期行写回 free 并记台账。
+  try {
+    db.prepare("ALTER TABLE users ADD COLUMN plan_until INTEGER").run();
+  } catch {
+    // column already present
+  }
+  // 授予台账:只 INSERT,没有 UPDATE/DELETE 路径 —— 对账依据不能被改写。
+  // 外键命名沿用 owner_user_id(2026-09-15 §3.3:x_accounts.user_id 是 X 平台
+  // 的 uid,裸 user_id 会让读代码的人误判)。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS plan_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, action TEXT NOT NULL, from_plan TEXT NOT NULL, to_plan TEXT NOT NULL, until_ts INTEGER, note TEXT, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_plan_grants_owner ON plan_grants(owner_user_id, id);
+  `);
   // wallet_stats gained markets_traded (the high-frequency market-maker
   // classifier) after the table already shipped; add it to pre-existing DBs.
   // Harmless "duplicate column" on fresh DBs where CREATE TABLE already has it.

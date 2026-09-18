@@ -225,6 +225,12 @@ type FollowResponse = {
   display?: DisplayFlags;
   /** 这次响应是不是未经投影的全量(服务端认了管理令牌)。 */
   admin?: boolean;
+  /** 2026-09-17:这一屏按谁的档位投影。旧响应无此字段 → 视为不受限(数据已由服务端裁过)。 */
+  viewer?: {
+    tier: "anon" | "free" | "paid" | "dev" | "admin";
+    historyDays: number | null;
+    depthLimited: boolean;
+  };
   error?: string;
 };
 
@@ -1462,9 +1468,14 @@ const CARD_MIN_HEIGHT = 350;
 function StrategyCard({
   s,
   leading,
+  depthLimited,
+  historyDays,
 }: {
   s: FollowStrategyView;
   leading: boolean;
+  // 2026-09-17:详情弹窗深度提示要用,一路从 FollowPage 传下来(见调用处)。
+  depthLimited: boolean;
+  historyDays: number | null;
 }) {
   const { t } = useLang();
   const { showParams } = useDisplay();
@@ -1755,7 +1766,11 @@ function StrategyCard({
               })}
         </div>
       ) : null}
-      <CardActions s={s} />
+      <CardActions
+        s={s}
+        depthLimited={depthLimited}
+        historyDays={historyDays}
+      />
     </div>
   );
 }
@@ -2309,7 +2324,15 @@ function CostChain({
 // 解锁了恒有内容的「总览」tab(战绩全景部分)——哪怕 0 仓位,策略的创建
 // 日期/运行天数依然有值(见 lib/follow.ts computeFundMetrics 的 startTs
 // ?? firstEntryTs),所以这里不整行隐藏。
-function CardActions({ s }: { s: FollowStrategyView }) {
+function CardActions({
+  s,
+  depthLimited,
+  historyDays,
+}: {
+  s: FollowStrategyView;
+  depthLimited: boolean;
+  historyDays: number | null;
+}) {
   const [detailOpen, setDetailOpen] = useState(false);
   const { t } = useLang();
   return (
@@ -2346,6 +2369,8 @@ function CardActions({ s }: { s: FollowStrategyView }) {
         s={s}
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
+        depthLimited={depthLimited}
+        historyDays={historyDays}
       />
     </div>
   );
@@ -2834,10 +2859,17 @@ function StrategyDetailDialog({
   s,
   open,
   onClose,
+  depthLimited,
+  historyDays,
 }: {
   s: FollowStrategyView;
   open: boolean;
   onClose: () => void;
+  // 2026-09-17:历史深度受限时,正文顶部加一行提示(见下方渲染处)——两个
+  // 入口 CardActions 与 StrategyListRow 都要传,漏一个就会有一半入口看到
+  // 半份仓位历史却没有任何提示。
+  depthLimited: boolean;
+  historyDays: number | null;
 }) {
   const [tab, setTab] = useState<DetailTab>("overview");
   const { t } = useLang();
@@ -2846,9 +2878,12 @@ function StrategyDetailDialog({
   // CardActions(卡片)与 StrategyListRow(列表行)各有一个入口,挡在这里两处
   // 自动覆盖,不会有一处漏改。同一思路见 lib/freePlanKinds.clampKindsForPlan。
   //
-  // 这是**展示层**的门,不是访问控制:数据本来就在 /api/follow 的响应里,
-  // 决心绕过的人读 network 面板即可。它的作用是把「看详情」变成注册转化点,
-  // 以及给匿名访客一个明确的下一步 —— 真正的数据分级要在 API 侧做。
+  // 这是**展示层**的门,不是访问控制:对已登录用户(free/paid),数据本来
+  // 就在 /api/follow 的响应里,决心绕过的人读 network 面板即可 —— 这里的
+  // 作用是把「看详情」变成注册转化点。对匿名访客,这层展示门之下已经有了
+  // 一层真实的数据边界(2026-09-17 加的 applyHistoryDepth):匿名响应的
+  // open[]/settled[] 本身就是空数组,不是"数据都在,只是弹窗不给看" ——
+  // 数据分级已经在 API 侧做完,不再是留给下一个读者去办的事。
   const { signedIn } = useSession();
   // 仓位明细 tab 内部的二级切换(已结算/持有中),与首页同名 state
   // (posTab/PosTab)是同一个概念在不同作用域的两份独立状态——特意不提到
@@ -2948,6 +2983,37 @@ function StrategyDetailDialog({
       }
       width={DETAIL_DIALOG_WIDTH}
     >
+      {/* 历史深度受限提示(2026-09-17,历经 2026-09-18 三次改稿)。这条线
+          必须按"数字从哪来"画,不能按"在哪个 tab"画——第一次改稿试过按 tab
+          归类("成本分解只覆盖最近 N 天"),结果是一句假话:成本分解里的
+          追价成本/协议费/净盈亏三项读的是 s.metrics,深度分析里的反事实
+          退出读的是 s.exitCounterfactual,两者都在 /api/follow 里于
+          buildFollowView/withExitCounterfactual 阶段算好、早于 applyHistoryDepth
+          裁剪,是全历史聚合,不受档位影响;同一个 tab 里另一些数字——
+          延迟/滑点均值、仓位行、买入/兑现记录、深度分析的逐仓图表——却是
+          拿裁剪后的 s.open/s.settled 现场算的,只覆盖窗口内。好几个 tab
+          因此天然混着两种口径,按 tab 归类第一次就撞上了这个事实。改按
+          "这个数字算自服务端聚合、还是现场从仓位表算出来"分两句话说,这
+          条线不会因为以后有人往某个 tab 里加一个新指标就变假。
+          第三次改稿:第二版把"操作历史"当整个 tab 的名字点了进去——这句
+          话此刻恰好为真(那个 tab 目前 100% 是拿 allPos 现场算的,见
+          HistoryDialog/buildHistory),但真假系于"以后永远不会有人往那个
+          tab 加一个全历史数字"这个偶然事实,不是数字本身的来源,所以改成
+          直接说这些行是什么——每仓一条「买入」(entry_ts)、已结算再加一条
+          「兑现」(exit_ts)。"深度分析里的逐仓图表"不受影响、原样保留——
+          它没有断言整个 tab 是哪一种,只是限定到 tab 内一个具体部分(逐仓
+          图表),该 tab 里全历史的那部分(反事实退出)已经写进第一句,两句
+          话对同一个 tab 的不同部分各自归对了边;tab 名字只能用来限定到它
+          内部的具体一块,不能用来断言整个 tab 属于哪一侧。账户推演 tab 读
+          的是 s.account,不在这两类里,不受影响,不提及。 */}
+      {depthLimited ? (
+        <p className="ds-hint">
+          {t(
+            "净盈亏、ROI、胜率、成本合计与反事实退出合计,是服务端按完整历史算好的战绩汇总数字,不受档位影响。延迟与滑点均值、仓位行、买入/兑现记录,以及深度分析里的逐仓图表,是现场从仓位表算出来的,仅覆盖最近 {n} 天。",
+            { n: historyDays ?? 0 },
+          )}
+        </p>
+      ) : null}
       {/* 完整参数提示(paramsHint 全量版本,一字不改):卡片紧凑化那轮把
           12 档统一的三项(单价/偏离护栏/退出规则)从卡上拿掉了,不是丢掉——
           详情弹窗承接完整版,读者想看这档的确切规则,点开详情就有。门槛说明
@@ -3159,9 +3225,14 @@ function StrategyDetailDialog({
 function StrategyListView({
   groups,
   leaderId,
+  depthLimited,
+  historyDays,
 }: {
   groups: FamilyGroup[];
   leaderId: number | null;
+  // 2026-09-17:详情弹窗深度提示要用,一路从 FollowPage 传下来(见调用处)。
+  depthLimited: boolean;
+  historyDays: number | null;
 }) {
   const { t } = useLang();
   const rows = groups.flatMap((g) =>
@@ -3236,6 +3307,8 @@ function StrategyListView({
               s={s}
               familyTitle={familyTitle}
               leading={s.id === leaderId}
+              depthLimited={depthLimited}
+              historyDays={historyDays}
             />
           ))}
         </tbody>
@@ -3260,10 +3333,14 @@ function StrategyListRow({
   s,
   familyTitle,
   leading,
+  depthLimited,
+  historyDays,
 }: {
   s: FollowStrategyView;
   familyTitle: string;
   leading: boolean;
+  depthLimited: boolean;
+  historyDays: number | null;
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const { t } = useLang();
@@ -3446,6 +3523,8 @@ function StrategyListRow({
           s={s}
           open={detailOpen}
           onClose={() => setDetailOpen(false)}
+          depthLimited={depthLimited}
+          historyDays={historyDays}
         />
       </td>
     </tr>
@@ -3878,6 +3957,39 @@ const CROSS_TIER_CAVEAT =
 /* ---------------------------------------------------- edge matrix */
 
 /**
+ * 深度受限提示(2026-09-17)。优势矩阵与仓位明细吃的是完整仓位历史,匿名与
+ * 免费档拿到的是裁剪后的数组(服务端 applyHistoryDepth),在半份数据上算出
+ * 的统计是错的 —— 所以整块不渲染,给出下一步。文案区分「先登录」与「升级」。
+ */
+function DepthLimitedNote({
+  historyDays,
+  signedIn,
+}: {
+  historyDays: number | null;
+  signedIn: boolean;
+}) {
+  const { t } = useLang();
+  return (
+    <div className="ds-callout">
+      <p>{t("该视图需要完整的仓位历史。")}</p>
+      <p className="ds-hint">
+        {signedIn
+          ? t(
+              "当前档位只包含最近 {n} 天的已结算仓位，升级后可查看全量并解锁优势矩阵与仓位明细。",
+              { n: historyDays ?? 0 },
+            )
+          : t(
+              "登录后可查看最近 30 天的仓位；付费档解锁全量历史、优势矩阵与仓位明细。",
+            )}
+      </p>
+      <a className="ds-btn ds-btn--sm" href={signedIn ? "/me" : "/login"}>
+        {signedIn ? t("查看我的档位") : t("去登录")}
+      </a>
+    </div>
+  );
+}
+
+/**
  * 「优势矩阵」副 tab 的内容体(表格本身在 app/follow/DeepAnalysis.tsx 的
  * EdgeMatrixTable —— 详情弹窗「赛道 edge 对照」块与此共用同一份呈现)。
  * 行 = 「全部(聚合)」+ 有结算仓的策略;列 = 细赛道按全体样本数降序 ——
@@ -3929,6 +4041,9 @@ function EdgeMatrixBody({ shown }: { shown: FollowStrategyView[] }) {
 
 export default function FollowPage() {
   const { t } = useLang();
+  // 2026-09-17:历史深度受限提示要区分「先登录」与「升级」文案 —— 只用来
+  // 挑文案,不是权限判断(真正的裁剪已经在服务端按 viewer 完成)。
+  const { signedIn } = useSession();
   const [data, setData] = useState<FollowResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
@@ -4042,6 +4157,8 @@ export default function FollowPage() {
   // 否则加载过程中会闪一下门。
   const gate: PreviewGate =
     data == null ? "off" : previewGate(preview, data.admin === true);
+  const viewer = data?.viewer;
+  const depthLimited = viewer?.depthLimited === true && gate !== "granted";
   const display = effectiveDisplay(configured, gate);
   // 三个数据区里还开着的那些,按固定顺序 —— 副 tab 的选项表与"默认停在哪"
   // 都由它派生。
@@ -4378,6 +4495,8 @@ export default function FollowPage() {
                         key={s.id}
                         s={s}
                         leading={s.id === leaderId}
+                        depthLimited={depthLimited}
+                        historyDays={viewer?.historyDays ?? 0}
                       />
                     ))}
                   </div>
@@ -4388,7 +4507,12 @@ export default function FollowPage() {
               // 注释)。行序仍按信号族分组(与卡片视图共用同一份 groups),族名
               // 以灰底标签跟在策略名后。
               <section style={{ marginBottom: "var(--s-5)" }}>
-                <StrategyListView groups={groups} leaderId={leaderId} />
+                <StrategyListView
+                  groups={groups}
+                  leaderId={leaderId}
+                  depthLimited={depthLimited}
+                  historyDays={viewer?.historyDays ?? 0}
+                />
               </section>
             )}
 
@@ -4416,9 +4540,18 @@ export default function FollowPage() {
                         : k === "matrix"
                           ? { label: t("赛道 × 策略优势矩阵"), value: k }
                           : {
-                              label: t("仓位明细({n})", {
-                                n: shownSettled.length + shownOpen.length,
-                              }),
+                              // 深度受限时不显示计数(2026-09-17 最终评审
+                              // M4):depthLimited 为真时这里的计数只是
+                              // "服务端按档位裁剪之后剩下几条",不是这档
+                              // 的真实仓位数——匿名恒为 0,读起来像"没有
+                              // 仓位"而不是"被隐藏了"。tab 体本身已经在
+                              // depthLimited 时换成升级提示,标题不再需要
+                              // 数字来解释里面有什么。
+                              label: depthLimited
+                                ? t("仓位明细")
+                                : t("仓位明细({n})", {
+                                    n: shownSettled.length + shownOpen.length,
+                                  }),
                               value: k,
                             },
                     )}
@@ -4451,7 +4584,19 @@ export default function FollowPage() {
                       </div>
                     </>
                   ) : effCenterTab === "matrix" ? (
-                    <EdgeMatrixBody shown={shown} />
+                    depthLimited ? (
+                      <DepthLimitedNote
+                        historyDays={viewer?.historyDays ?? 0}
+                        signedIn={signedIn}
+                      />
+                    ) : (
+                      <EdgeMatrixBody shown={shown} />
+                    )
+                  ) : depthLimited ? (
+                    <DepthLimitedNote
+                      historyDays={viewer?.historyDays ?? 0}
+                      signedIn={signedIn}
+                    />
                   ) : (
                     <PositionsTabBody />
                   )}

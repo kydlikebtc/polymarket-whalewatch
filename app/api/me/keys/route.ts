@@ -8,6 +8,11 @@ import {
 } from "../../../../lib/apiKeys";
 import { getUser } from "../../../../lib/users";
 import { clampSelfServeScopes } from "../../../../lib/selfServeKeys";
+import {
+  effectiveTierFor,
+  entitlementFor,
+  quotaVerdict,
+} from "../../../../lib/planEntitlements";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,19 +69,27 @@ export async function POST(req: Request) {
     const user = getUser(db, userId);
     if (!user) return Response.json({ error: "用户不存在" }, { status: 404 });
 
-    if (user.plan === "free") {
-      return Response.json(
-        { error: "免费档不提供 API key，升级后可领取" },
-        { status: 403 },
-      );
-    }
-
-    // 每人上限,防一个账号刷爆 key 表。
+    // 配额来自档位权益表(2026-09-17):出厂 free=0(不发)、paid=5、dev=5。
+    // 改配置立即生效,不用重新部署。真闸在服务端,页面藏按钮只是体验。
+    //
+    // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
+    // 到期扫描挂在引擎清理槽里、异常被吞掉,一旦它没跑起来,plan 列会继续
+    // 显示 paid/dev 很久。这里额外核对 planUntil,fail closed 到 free。
+    const nowSec = Math.floor(Date.now() / 1000);
+    const tier = effectiveTierFor(user, nowSec);
+    const ent = entitlementFor(db, tier);
     const existing = listApiKeys(db, userId).filter((k) => !k.revokedAt);
-    if (existing.length >= 5) {
+    const verdict = quotaVerdict(ent.keyLimit, existing.length, {
+      none: "本档位不提供 API key，升级后可领取",
+      full: (n) => `最多同时持有 ${n} 把有效 key，请先吊销不用的`,
+    });
+    if (!verdict.ok) {
+      console.log(
+        `[/api/me/keys] refused user #${userId} plan=${user.plan} effectiveTier=${tier} keys=${existing.length} limit=${ent.keyLimit} → ${verdict.status}`,
+      );
       return Response.json(
-        { error: "最多同时持有 5 把有效 key,请先吊销不用的" },
-        { status: 409 },
+        { error: verdict.error },
+        { status: verdict.status },
       );
     }
 
@@ -92,7 +105,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // 到这里 plan 必为 paid / dev —— 两者都是 realtime。
+    // 到这里 keyLimit > 0。出厂配置下只有 paid / dev 满足，两者都是 realtime；
+    // 批次 2 放开 free 的 delayed key 时在此按档位选 tier。
     const issued = issueApiKey(db, {
       label: body.label,
       tier: "realtime",
