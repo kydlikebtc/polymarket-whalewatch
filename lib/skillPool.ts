@@ -130,7 +130,15 @@ export function maybeComputeSkillPool(
   if (nowSec - dayStart < SKILL_COMPUTE_AFTER_SEC) return null;
   if (readSkillPoolMeta(db)?.day === day) return null;
 
-  const rows = opts.loadRows ? opts.loadRows() : loadScorecardRows(db).rows;
+  const all = opts.loadRows ? opts.loadRows() : loadScorecardRows(db).rows;
+  // 已离池钱包(记分卡把 smart_wallets 里 join 不到的归入 "departed")不进
+  // 快照:设计 §5.1 的口径是「当前聪明钱池里的每个非做市钱包」。实时投票本来
+  // 就经 skillSmartFrom 与当前池取交集、不受影响,但不在这里剔掉,候选数/达标
+  // 数、skill_pool_daily 行和 /manage 技能池卡「达标不足 10 个」的告警都会被
+  // 永远投不了票的离池钱包撑大(终审 I-3)。剔除只放在这里、computeSkillStats
+  // 本身不动:上线前回放脚本(scripts/skill-consensus-replay.ts)直接调它重建
+  // 历史上的池子,「今天已离池」不等于「当时不在池」,那里不能按今天的标签剔。
+  const rows = all.filter((r) => r.channel !== "departed");
   const stats = computeSkillStats(rows);
   const meta: SkillPoolMeta = {
     day,
@@ -162,7 +170,8 @@ export function maybeComputeSkillPool(
     );
   })();
   console.log(
-    `[skillPool] ${day} 快照:候选 ${meta.candidates} 个钱包,达标 ${meta.eligible} 个`,
+    `[skillPool] ${day} 快照:候选 ${meta.candidates} 个钱包,达标 ${meta.eligible} 个` +
+      `(已剔除离池钱包的告警行 ${all.length - rows.length} 行)`,
   );
   return meta;
 }

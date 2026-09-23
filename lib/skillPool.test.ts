@@ -129,6 +129,24 @@ describe("maybeComputeSkillPool / readSkillPool(设计 §5.3–5.5)", () => {
     );
     db.close();
   });
+
+  it("已离池钱包(channel=departed)战绩再好也不进候选、不算达标、不落快照行(设计 §5.1)", () => {
+    const db = openDb(":memory:");
+    const m = maybeComputeSkillPool(db, {
+      nowSec: day0 + 2400,
+      // d:20 个市场赢 18 个,收缩后 ≈ +0.27,远超门槛 —— 但它已不在聪明钱池。
+      loadRows: () => [
+        ...loadRows(),
+        ...markets("d", 20, 18, { channel: "departed" }),
+      ],
+    });
+    expect(m).toMatchObject({ candidates: 2, eligible: 1 });
+    const wallets = db
+      .prepare("SELECT wallet FROM skill_pool_daily ORDER BY wallet")
+      .all() as { wallet: string }[];
+    expect(wallets.map((w) => w.wallet)).toEqual(["a", "b"]);
+    db.close();
+  });
 });
 
 describe("skillSmartFrom(设计 §4.3/§5.2)", () => {
