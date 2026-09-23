@@ -823,7 +823,7 @@ export interface WeeklyPostInput {
  *
  *   📊 WEEKLY REPORT · Aug 10–16
  *
- *   19 paper strategies tracking Polymarket smart money
+ *   25 paper strategies tracking Polymarket smart money
  *
  *   ✅ 42 settled · 55% win rate
  *   💰 PnL +$1.2K
@@ -859,7 +859,7 @@ export function composeWeeklyPost(i: WeeklyPostInput): string {
   }
   return (
     `📊 WEEKLY REPORT · ${i.weekLabel}\n\n` +
-    `19 paper strategies tracking Polymarket smart money\n\n` +
+    `25 paper strategies tracking Polymarket smart money\n\n` +
     `${settledLine}\n` +
     `💰 PnL ${pnl}\n` +
     `🏆 Best: ${strategyEn(i.bestName)} ${roi} ROI\n\n` +

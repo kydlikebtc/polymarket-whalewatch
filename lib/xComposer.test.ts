@@ -756,7 +756,7 @@ describe("composeWeeklyPost", () => {
     });
     expect(t).toBe(
       "📊 WEEKLY REPORT · Aug 10–16\n\n" +
-        "19 paper strategies tracking Polymarket smart money\n\n" +
+        "25 paper strategies tracking Polymarket smart money\n\n" +
         "✅ 42 settled · 55% win rate\n" +
         "💰 PnL +$1.2K\n" +
         "🏆 Best: Mega Whale +12.3% ROI\n\n" +
