@@ -6,8 +6,9 @@ import {
 } from "./followCandidate";
 
 describe("FollowCandidate 契约", () => {
-  it("六个 source kind 全部登记", () => {
+  it("七个 source kind 全部登记", () => {
     expect([...FOLLOW_SOURCE_KINDS].sort()).toEqual([
+      "cohort_follow",
       "consensus",
       "early_winner",
       "heavy",
