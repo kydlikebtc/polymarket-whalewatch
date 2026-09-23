@@ -424,6 +424,10 @@ function winRateCILabel(m: StrategyMetrics): string | null {
 // 分歧(聪明钱不合但有主导边)→ 钱包画像(单钱包的历史身份撑腰)。每族一句
 // 话回答"这一族在验证什么假设",与 docs/plans/2026-08-11-follow-strategy-
 // tiers-design.md §9.1(战绩不可跨档相加)是同一处设计决策的两个呈现面。
+// 「共振」(第五批,2026-09-23)追加在这四族之后:它不是自成一类的信号,而是
+// 上面几族"是否同时指向同一边"这件事本身,所以不参与"信息强度递减"这把
+// 排序尺——它排在钱包画像之后,只是因为在这四族的判定都做完之后才谈得上
+// "是否共振"。
 type FamilyKey =
   "consensus" | "heavy" | "disagreement" | "wallet" | "confluence" | "other";
 
@@ -4498,7 +4502,9 @@ export default function FollowPage() {
 
             {!display.cards ? null : viewMode === "card" ? (
               // 策略卡:按信号族分组(共识 → 异常大额 → 分歧 → 钱包画像,按
-              // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序)。族标题行只留
+              // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序;「共振」排在
+              // 这四族之后,因为它不是自成一类的信号,而是这四族"是否同时
+              // 指向同一边"本身,不参与信息强度这把排序尺)。族标题行只留
               // 「族名 + 档数 + (?)」——"这一族在回答什么"那几句(含反向对照档
               // 怎么成对读)收进 (?) 的悬停,不占正文;与族开关按钮的 title 是
               // 同一份 blurb,不写第二套。

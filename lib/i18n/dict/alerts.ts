@@ -61,8 +61,13 @@ export const DICT_ALERTS: Record<string, string> = {
   "条件在运营页配置；放宽金额门槛（如 ≥$5,000）可提高命中频率。":
     "Conditions are set on the ops page; loosening the amount floor (to ≥$5,000, say) raises the hit rate.",
 
-  // 行内信号类型名称标签（其余名称的译文在 glossary / market 分片）
-  同批新钱包: "New-wallet cohort",
+  // 行内信号类型名称标签（其余名称的译文在 glossary / market 分片）。
+  // 2026-09-23 controller 裁决:统一改为 "Fresh-Wallet Cohort",与
+  // lib/xComposer.ts STRATEGY_EN、代码里的 fresh_wallet_cohort 同名 ——
+  // 这个告警类型与「同批新钱包」跟单档说的是同一件事,一个中文串只配一个
+  // 英文名,不能告警侧一个、策略侧另一个(见 lib/i18n/dict/follow.ts 里
+  // 「策略名」区块旁的说明)。
+  同批新钱包: "Fresh-Wallet Cohort",
   // 结算判定徽章
   命中: "Hit",
   未中: "Miss",

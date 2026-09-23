@@ -339,17 +339,8 @@ export const DICT_FOLLOW: Record<string, string> = {
     "Do signals from different sources that point at the same side deserve more trust than any single source — Signal Confluence needs at least two distinct detector families and at least two distinct wallets on the same side.",
   相对冲击: "Relative Impact",
   信号共振: "Signal Confluence",
-  // 「同批新钱包」的英译本条刻意不登记:该键已被 alerts.ts 占用(同批新钱包 →
-  // "New-wallet cohort",告警类型/TG 推送种类/市场卡标签三处共用同一个键),
-  // 而这一档需要的是与 lib/xComposer.ts STRATEGY_EN 一致的 "Fresh-Wallet
-  // Cohort"——两个译文不同,写进来会被 lib/i18n/dict.test.ts 的跨分片撞车闸
-  // 拦下(已按本文件顶部注释的流程先 grep 过 alerts.ts:是异值冲突,不是可以
-  // 安全去重的同值重复,故没有静默二选一,留给人工裁决)。现状:/follow 页
-  // t("同批新钱包")(卡片/列表 t(s.name) 调用)会取到 alerts.ts 的
-  // "New-wallet cohort",与 𝕏 播报用的 "Fresh-Wallet Cohort" 不一致 ——
-  // 需要人工决定统一到哪个译名(建议统一改 alerts.ts,因为这两处指的本就是
-  // 同一个"同批新钱包"概念,见 app/follow/page.tsx STRATEGY_EMOJI 注释里
-  // "deliberate reuse"的说明),再回来补上这一条。详见 task-11-report.md。
+  // 「同批新钱包」的英译不在本分片登记:与告警类型共用同一个键,译文
+  // "Fresh-Wallet Cohort" 登记在 lib/i18n/dict/alerts.ts。
   赛前巨鲸: "Pre-game Whale",
   滚球巨鲸: "In-play Whale",
   技能共识: "Skill Consensus",
