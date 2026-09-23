@@ -1270,8 +1270,48 @@ describe("parseStrategy — 第五批通用参数(设计 §4)", () => {
     ["minPrice", 1],
     ["minImpact24h", 30],
     ["minImpact24h", 0],
+    // 共振的两个门槛(终审 M-11):必须是 ≥2 的整数。写成 1 共振就退化了
+    // (单族即开 / 一个钱包说两遍也算),小数/字符串是配置手滑 —— 都整条跳过。
+    ["minFamilies", 1],
+    ["minFamilies", 0],
+    ["minFamilies", 2.5],
+    ["minFamilies", "2"],
+    ["minFamilies", null],
+    ["minDistinctWallets", 1],
+    ["minDistinctWallets", -2],
+    ["minDistinctWallets", 2.5],
+    ["minDistinctWallets", "2"],
   ])("%s=%j 显式非法 → 整条策略跳过(不退化成另一个档)", (k, v) => {
     expect(parseStrategyForTest(3, heavy({ [k]: v }))).toBeNull();
+  });
+
+  it("共振门槛非法 → 整条跳过并留痕;≥2 的整数照常生效", () => {
+    const confluence = (extra: Record<string, unknown>) =>
+      JSON.stringify({
+        source: "confluence",
+        minFamilies: 2,
+        minDistinctWallets: 2,
+        minPrice: 0.05,
+        sizeUsd: 500,
+        ...extra,
+      });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(
+        parseStrategyForTest(6, confluence({ minFamilies: 1 })),
+      ).toBeNull();
+      expect(
+        warnSpy.mock.calls.some((a) => String(a[0]).includes("minFamilies=1")),
+      ).toBe(true);
+      expect(
+        parseStrategyForTest(
+          6,
+          confluence({ minFamilies: 3, minDistinctWallets: 4 }),
+        ),
+      ).toMatchObject({ minFamilies: 3, minDistinctWallets: 4 });
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("族专属数值字段原样透传(非数值 → undefined)", () => {
@@ -1292,8 +1332,10 @@ describe("parseStrategy — 第五批通用参数(设计 §4)", () => {
       birthSpanHours: 48,
       minTotalUsd: 10000,
     });
+    // minFamilies/minDistinctWallets 非法已改为整条跳过(见上);同批族的数值
+    // 字段仍是「非数值 → undefined,由 detector 退 DEFAULT_COHORT」。
     expect(
-      parseStrategyForTest(5, heavy({ minFamilies: "2" }))!.minFamilies,
+      parseStrategyForTest(5, heavy({ maxAgeDays: "7" }))!.maxAgeDays,
     ).toBeUndefined();
   });
 });

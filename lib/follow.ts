@@ -456,6 +456,19 @@ function parseStrategy(
     );
     return null;
   }
+  // 共振的两个门槛(终审 M-11):同一条 fail-closed 纪律。它们是「共振」这一档
+  // 的定义本身 —— minFamilies 写成 1 就退化成「任一族单独命中就开」,
+  // minDistinctWallets 写成 1 就把「一个钱包说了两遍」也算成共振;小数/字符串
+  // 是配置手滑。都不能悄悄落回 detector 里的缺省 2。缺失仍静默(detector 退 2)。
+  for (const k of ["minFamilies", "minDistinctWallets"] as const) {
+    const v = p[k];
+    if (v !== undefined && !(Number.isInteger(v) && (v as number) >= 2)) {
+      console.warn(
+        `[follow] strategy ${id}: ${k}=${JSON.stringify(v)} 非法(需 ≥2 的整数),跳过整条策略`,
+      );
+      return null;
+    }
+  }
 
   return {
     id,
