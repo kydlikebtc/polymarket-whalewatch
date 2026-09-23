@@ -19,6 +19,8 @@ const SOURCE_LABEL: Record<string, string> = {
   resolved: "分歧解除",
   lone_wolf: "独狼",
   early_winner: "早期赢家",
+  confluence: "信号共振",
+  cohort_follow: "同批新钱包",
 };
 
 const CH_LABEL: Record<string, string> = {
