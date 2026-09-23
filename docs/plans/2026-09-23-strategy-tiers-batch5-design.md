@@ -166,6 +166,16 @@ Relative Impact / Signal Confluence / Fresh-Wallet Cohort / Pre-game Whale / In-
 - 子 detector 的新鲜度用 6h（整个窗口）回看；共振自身的新鲜度（freshSec 900）按成立时刻判断。
   所以部署后第一轮不会给 6 小时前就已成立的共振补开仓。
 
+（实施修正 2026-09-24：「按各族 formationTs 排序」有三族不成立——巨鲸的 formationTs 是金额最大那笔、
+分歧解除恒为本轮、同批是组员最后一笔成交（买卖都算），都可能晚于该族条件首次成立的时刻，终审复审实测会把
+早已成立的共振续成新鲜并开仓。实现改为：共振里每族的「到场时刻」一律取该族条件在窗口内首次成立时刻的
+**下界**，按到场时刻排序，补齐那一族的到场时刻即共振的 formationTs。consensus / lopsided / lone_wolf /
+early_winner 沿用 formationTs（本来就是跨线 / 形成时刻）；heavy 取最早一笔达标成交；resolved 取上轮分歧
+快照（`ctx.prevTilt`）的 ts，缺快照 → 该候选不计票；cohort_follow 取组员里第 minWallets 个「首笔 BUY」的
+时刻，凑不齐 → 不计票。这样新鲜度闸门只会错杀新鲜的共振，不会放行早已成立的共振。改写只在共振内部，
+巨鲸 / 分歧解除 / 同批新钱包各档与告警链路不变；每个成立的共振记一行构成日志（各族到场时刻、补齐族、
+补齐时刻）。）
+
 **已知结构**：consensus 与 lopsided 在分歧市场互斥（ctx.contested），不会同时命中；预计最常见的组合是
 heavy + consensus、heavy + lopsided、任一族 + cohort_follow。
 
