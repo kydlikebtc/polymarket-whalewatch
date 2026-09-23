@@ -1182,3 +1182,75 @@ describe("parseStrategy — source/maxPrice/freshSec 扩展", () => {
     warnSpy.mockRestore();
   });
 });
+
+describe("parseStrategy — 第五批通用参数(设计 §4)", () => {
+  const heavy = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      source: "heavy",
+      minSingleFillUsd: 50000,
+      sizeUsd: 500,
+      ...extra,
+    });
+
+  it("缺失 = 不启用:原档解析结果不带任何新字段", () => {
+    const s = parseStrategyForTest(1, heavy())!;
+    expect(s.minPrice).toBeUndefined();
+    expect(s.phase).toBeUndefined();
+    expect(s.pool).toBeUndefined();
+    expect(s.minImpact24h).toBeUndefined();
+  });
+
+  it("合法值生效", () => {
+    const s = parseStrategyForTest(
+      2,
+      heavy({
+        minPrice: 0.05,
+        phase: "pregame",
+        pool: "skill",
+        minImpact24h: 0.3,
+      }),
+    )!;
+    expect(s).toMatchObject({
+      minPrice: 0.05,
+      phase: "pregame",
+      pool: "skill",
+      minImpact24h: 0.3,
+    });
+  });
+
+  it.each([
+    ["phase", "live"],
+    ["phase", 1],
+    ["pool", "elite"],
+    ["minPrice", 5],
+    ["minPrice", 0],
+    ["minPrice", 1],
+    ["minImpact24h", 30],
+    ["minImpact24h", 0],
+  ])("%s=%j 显式非法 → 整条策略跳过(不退化成另一个档)", (k, v) => {
+    expect(parseStrategyForTest(3, heavy({ [k]: v }))).toBeNull();
+  });
+
+  it("族专属数值字段原样透传(非数值 → undefined)", () => {
+    const s = parseStrategyForTest(
+      4,
+      heavy({
+        minFamilies: 2,
+        minDistinctWallets: 2,
+        maxAgeDays: 7,
+        birthSpanHours: 48,
+        minTotalUsd: 10000,
+      }),
+    )!;
+    expect(s).toMatchObject({
+      minFamilies: 2,
+      minDistinctWallets: 2,
+      maxAgeDays: 7,
+      birthSpanHours: 48,
+      minTotalUsd: 10000,
+    });
+    expect(
+      parseStrategyForTest(5, heavy({ minFamilies: "2" }))!.minFamilies,
+    ).toBeUndefined();
+  });
+});

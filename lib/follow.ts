@@ -415,6 +415,45 @@ function parseStrategy(
     );
   }
 
+  // ---- 第五批通用参数(设计 §4)。与 side/reverse 的纪律有一处刻意不同:
+  // 「显式写了但非法」不退默认,而是整条策略跳过并留痕 —— 这四个字段定义的是
+  // 档的身份或核心门槛,静默退默认会让档悄悄变成另一个档(非法 phase 退默认,
+  // 「赛前巨鲸」就成了「巨鲸」;非法 minImpact24h 退默认,「相对冲击」就成了
+  // 「单笔 $5k 就跟」)。与「未知 source 整条跳过」同一理由:宁可少一档,不要
+  // 影子策略。缺失仍是正常情况(原 19 档都没有),静默不启用。
+  const minPriceRaw = numOr(p.minPrice);
+  if (
+    p.minPrice !== undefined &&
+    !(minPriceRaw != null && minPriceRaw > 0 && minPriceRaw < 1)
+  ) {
+    console.warn(
+      `[follow] strategy ${id}: minPrice=${JSON.stringify(p.minPrice)} 非法(需 0<x<1 的小数),跳过整条策略`,
+    );
+    return null;
+  }
+  if (p.phase !== undefined && p.phase !== "pregame" && p.phase !== "inplay") {
+    console.warn(
+      `[follow] strategy ${id}: phase=${JSON.stringify(p.phase)} 非法(需 "pregame" 或 "inplay"),跳过整条策略`,
+    );
+    return null;
+  }
+  if (p.pool !== undefined && p.pool !== "default" && p.pool !== "skill") {
+    console.warn(
+      `[follow] strategy ${id}: pool=${JSON.stringify(p.pool)} 非法(需 "default" 或 "skill"),跳过整条策略`,
+    );
+    return null;
+  }
+  const impactRaw = numOr(p.minImpact24h);
+  if (
+    p.minImpact24h !== undefined &&
+    !(impactRaw != null && impactRaw > 0 && impactRaw <= 1)
+  ) {
+    console.warn(
+      `[follow] strategy ${id}: minImpact24h=${JSON.stringify(p.minImpact24h)} 非法(需 0<x<=1),跳过整条策略`,
+    );
+    return null;
+  }
+
   return {
     id,
     source: rawSource,
@@ -438,6 +477,15 @@ function parseStrategy(
     side: sideValid ? (p.side as "lead" | "minor") : "lead",
     reverse: reverseValid ? (p.reverse as boolean) : false,
     minNetUsd: numOr(p.minNetUsd) ?? undefined,
+    minPrice: minPriceRaw ?? undefined,
+    phase: p.phase as "pregame" | "inplay" | undefined,
+    pool: p.pool as "default" | "skill" | undefined,
+    minImpact24h: impactRaw ?? undefined,
+    minFamilies: numOr(p.minFamilies) ?? undefined,
+    minDistinctWallets: numOr(p.minDistinctWallets) ?? undefined,
+    maxAgeDays: numOr(p.maxAgeDays) ?? undefined,
+    birthSpanHours: numOr(p.birthSpanHours) ?? undefined,
+    minTotalUsd: numOr(p.minTotalUsd) ?? undefined,
   };
 }
 

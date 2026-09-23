@@ -187,6 +187,26 @@ export interface StrategyParams {
   // token 要靠开仓前才取到的 MarketMeta.clobTokenIds 定位)。缺省/非法都退
   // false —— 既有 13 条策略的 params_json 都没有这个字段,零迁移保持现状。
   reverse?: boolean;
+  // ---- 第五批(2026-09-23,设计 docs/plans/2026-09-23-strategy-tiers-batch5-
+  // design.md §4)通用参数:缺失 = 不启用 —— 原 19 档 params_json 都没有这些
+  // 字段,行为逐字节不变。「显式但非法」由 parseStrategy 整条跳过(不退化成
+  // 另一个档,见那里的注释)。
+  /** 最低入场价(0-1 小数,开区间):entry < minPrice 跳过。与 maxPrice 对称。 */
+  minPrice?: number;
+  /** 赛前/滚球,按 gameStartTime 判(不是 lib/xPregame.ts 的 endDate 口径)。 */
+  phase?: "pregame" | "inplay";
+  /** 聪明钱标签表:缺失/"default" = 当前池;"skill" = 当前池 ∩ 技能池达标。 */
+  pool?: "default" | "skill";
+  /** 触发成交额 ÷ gamma volume24hr 的下限(0,1],与告警卡 impact24h 同口径。 */
+  minImpact24h?: number;
+  // confluence 专属
+  minFamilies?: number;
+  minDistinctWallets?: number;
+  // cohort_follow 专属(与 lib/cohortBirth.ts CohortOptions 同名同义;
+  // minWallets / minPerWalletUsd 复用上面 consensus 的同名字段)
+  maxAgeDays?: number;
+  birthSpanHours?: number;
+  minTotalUsd?: number;
 }
 
 /**
