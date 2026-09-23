@@ -36,7 +36,7 @@ if (!strat) {
 
 const rows = db
   .prepare(
-    `SELECT p.condition_id, p.entry_ts, p.entry_price, p.shares, p.realized_pnl, p.fee_usd,
+    `SELECT p.condition_id, p.entry_ts, p.shares, p.realized_pnl, p.fee_usd,
             ss.wallets_json
        FROM follow_positions p
        JOIN strategy_signals ss ON ss.position_id = p.id
@@ -46,7 +46,6 @@ const rows = db
   .all(strat.id, SINCE) as {
   condition_id: string;
   entry_ts: number;
-  entry_price: number;
   shares: number;
   realized_pnl: number;
   fee_usd: number;
