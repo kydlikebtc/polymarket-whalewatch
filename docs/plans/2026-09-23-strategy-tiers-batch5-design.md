@@ -59,10 +59,12 @@
 | ---------- | ---------------------- | ----- | ------------------------- | -------------- | -------- | -------------------------- |
 | 相对冲击   | `relative_impact`      | 🪨    | `heavy`（既有）           | 异常大额       | 新假设   | 巨鲸（绝对金额 $50k）      |
 | 信号共振   | `signal_confluence`    | 🎼    | `confluence`（**新**）    | 共振（**新**） | 新假设   | 参与共振的各族单档         |
-| 同批新钱包 | `cohort_follow`        | 🐣    | `cohort_follow`（**新**） | 钱包画像       | 新假设   | 零（价格校准后的零 edge）  |
+| 同批新钱包 | `fresh_wallet_cohort`  | 🐣    | `cohort_follow`（**新**） | 钱包画像       | 新假设   | 零（价格校准后的零 edge）  |
 | 赛前巨鲸   | `whale_follow_pregame` | 🌅    | `heavy`（既有）           | 异常大额       | 切分对照 | 滚球巨鲸、巨鲸             |
 | 滚球巨鲸   | `whale_follow_inplay`  | 📺    | `heavy`（既有）           | 异常大额       | 切分对照 | 赛前巨鲸、巨鲸             |
 | 技能共识   | `skill_consensus`      | 🎓    | `consensus`（既有）       | 共识           | 池子对照 | 激进（同规则、原聪明钱池） |
+
+（实施修正 2026-09-23：档位码不得与族名相同——`lib/strategyCodes.test.ts` 钉死的不变量——故同批新钱包的 code 取 `fresh_wallet_cohort`；族名 / `source` 仍为 `cohort_follow`。）
 
 六档全部是**正向**档（不配反向对照，见 §10）；全部**推送关、公开页不露出**。
 

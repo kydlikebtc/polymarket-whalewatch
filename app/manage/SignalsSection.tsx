@@ -139,7 +139,7 @@ export default function SignalsSection({
       }}
     >
       <SectionHead
-        title="② 策略信号（19 档 · 买入/结算事件）"
+        title="② 策略信号（25 档 · 买入/结算事件）"
         aside={
           overview && (
             <span className="ds-hint">

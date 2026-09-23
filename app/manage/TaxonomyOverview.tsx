@@ -47,7 +47,7 @@ export function SignalLinesOverview({
     {
       no: "②",
       name: "策略信号",
-      what: "19 档纸面策略的买入/结算事件(strategy_signals 台账)",
+      what: "25 档纸面策略的买入/结算事件(strategy_signals 台账)",
       manage: "逐档推送开关(默认全关,按战绩放开)",
       dest: "TG 信号频道(付费+公开延迟) · API strategies 段 · webhook · 𝕏 战报",
       status:

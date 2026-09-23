@@ -343,7 +343,7 @@ export function llmsTxt(db: DB, base: string): string {
 ## Key pages
 
 - [Dashboard](${base}/): 24h large-trade scanner with odds, wallet-age and track-record badges
-- [Strategy Center](${base}/follow): 19 paper-trading strategies with verified equity curves, drawdowns and per-track edge analysis (real data, simulated execution)
+- [Strategy Center](${base}/follow): 25 paper-trading strategies with verified equity curves, drawdowns and per-track edge analysis (real data, simulated execution)
 - [Consensus](${base}/consensus): markets where ≥2 whitelisted smart-money wallets bought the same outcome, plus disagreement detection
 - [Accumulation](${base}/accumulation): split-buy positions built from many small orders
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel

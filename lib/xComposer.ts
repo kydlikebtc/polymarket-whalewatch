@@ -980,7 +980,7 @@ export function composeScorecardPost(i: ScorecardPostInput): string {
   return build(0, false);
 }
 
-// 19 档种子名 → 英文(与 lib/db.ts seeds v4 一一对应;新档缺映射时回退原名,
+// 全部档种子名 → 英文(与 lib/db.ts seeds 一一对应;新档缺映射时回退原名,
 // 宁可中文名出现在英文帖里也不显示错误翻译)。
 // ---- 市场脉搏日帖(内容引擎,2026-08-27) ------------------------------------
 

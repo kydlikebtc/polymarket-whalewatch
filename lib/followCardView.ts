@@ -367,9 +367,10 @@ export function strokeFor(i: number): {
 }
 
 /**
- * 超出 STRATEGY_STROKES 容量的策略数——第 17 档及以后会与更早的策略共用
- * 同一条线型+颜色,图上视觉不可区分。调用方据此决定要不要 console.warn
- * (见 STRATEGY_STROKES 字段注释)。未超容量返回 0。
+ * 超出 STRATEGY_STROKES 容量的策略数——容量 26 档,当前 25 档,只剩 1 格
+ * 余量,一旦超出会与更早的策略共用同一条线型+颜色,图上视觉不可区分。
+ * 调用方据此决定要不要 console.warn(见 STRATEGY_STROKES 字段注释)。
+ * 未超容量返回 0。
  */
 export function strokeOverflowCount(totalStrategies: number): number {
   return Math.max(0, totalStrategies - STRATEGY_STROKES.length);

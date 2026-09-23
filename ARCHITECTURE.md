@@ -158,14 +158,25 @@ off" from "our thresholds drifted".
 `sourceResolved.ts` · `sourceWallet.ts` · `reverse.ts` · `followAnalysis.ts` · `followInsights.ts` ·
 `followCardView.ts` · `exitCounterfactual.ts` · `fees.ts`
 
-The largest subsystem, and the one the README under-describes. 19 seeded strategies open paper positions
+The largest subsystem, and the one the README under-describes. 25 seeded strategies open paper positions
 when their detector fires and hold to settlement. `followCandidate.DETECTORS` is a registry mapping a
-strategy's `source` field to one of six pure detector functions (`consensus`, `heavy`, `lopsided`,
-`resolved`, `lone_wolf`, `early_winner`); adding a signal source is one function plus one registry line,
-with zero changes to the entry/guard/fee/execution code. Six of the 19 are **reverse controls**:
-`reverse.ts` flips a candidate to the opposite binary outcome (using `MarketMeta.clobTokenIds`) so a
-negative-EV tier gets a same-signal, buy-the-other-side mirror. That exists because several tiers measured
-negative, and "would fading this have worked?" is otherwise unanswerable.
+strategy's `source` field to one of eight pure detector functions (`consensus`, `heavy`, `lopsided`,
+`resolved`, `lone_wolf`, `early_winner`, `confluence`, `cohort_follow`); adding a signal source is one
+function plus one registry line, with zero changes to the entry/guard/fee/execution code. Six of the 25
+are **reverse controls**: `reverse.ts` flips a candidate to the opposite binary outcome (using
+`MarketMeta.clobTokenIds`) so a negative-EV tier gets a same-signal, buy-the-other-side mirror. That
+exists because several tiers measured negative, and "would fading this have worked?" is otherwise
+unanswerable.
+
+Batch 5 (2026-09-23) added four generic strategy params, all no-ops when absent so the original 19
+rows are unchanged: `phase` (`pregame`/`inplay` by gamma `gameStartTime`) and `minImpact24h` (trigger
+notional ÷ gamma `volume24hr`, the same ratio the alert cards show) are checked in the entry loop right
+after market meta is fetched and before any price fetch; `minPrice` (entry floor) is checked beside
+`maxPrice`, against the fetched entry price rather than before it. `pool: "skill"` swaps `ctx.smart` for
+the daily skill-pool snapshot (`lib/skillPool.ts`, table `skill_pool_daily`: current pool ∩ wallets whose
+fee-adjusted, price-calibrated edge survives shrinkage). `confluence` re-runs the other families'
+detectors with frozen reference params instead of reading `strategy_signals`, because signals blocked by
+a tier's own guards never reach that table.
 
 `fees.ts` is where an early assumption got falsified. "Polymarket has no fees" was true when this project
 started and is not true now — verified live against gamma on the top 100 markets by 24h volume: 72 carry
@@ -284,17 +295,17 @@ All nine loops in `worker/embeddedEngine.ts` self-schedule with `setTimeout` (no
 slow cycle delays the next one instead of stacking. First runs are staggered to avoid a startup thundering
 herd against the shared upstream budget.
 
-| Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                     | Heartbeat          |
-| :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
-| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                           | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by four consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 19 strategies open/settle), and `projectBusSignals`.                                                                                                             | `consensus`        |
-| `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                         | none               |
-| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                              | `outcome_backfill` |
-| `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                   | none               |
-| `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                      | `x_broadcast`      |
-| `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.        | `market_daily`     |
+| Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
+| :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
+| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by four consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), and `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
+| `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
+| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
+| `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
+| `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
+| `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
-| `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                 | none               |
+| `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
 
 On startup the engine resumes from `MAX(seen_trades.ts)` clamped to at most 30 minutes back
 (`BACKFILL_CAP_SEC`): a restart gap is backfilled, but a long outage does not replay hours of history and
@@ -330,8 +341,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   subscriber assets. Losing them means re-issuing to every subscriber and re-authorizing every X account.
 - `config` — user-edited settings plus day-gate markers plus migration version markers; `config_history`
   is the change audit trail that makes "the thresholds were not quietly moved mid-record" checkable.
-- `follow_strategies` — the 19 strategy definitions. Seeds are version-gated and only ever `INSERT`, never
+- `follow_strategies` — the 25 strategy definitions. Seeds are version-gated and only ever `INSERT`, never
   `UPDATE`, because each tier's historical record is bound to the exact parameters that produced it.
+- `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

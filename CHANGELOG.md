@@ -37,6 +37,31 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-09-23 — Strategy centre batch 5: six new tiers (19 → 25), two new detector families, a skill pool
+
+Six paper tiers join the strategy centre, each built to answer one question the 2026-09-23 public-data
+review left open: does _relative_ size matter when absolute size does not (Relative Impact)? Are two
+independent sources agreeing better than one (Signal Confluence)? Do wallets born together and betting
+together carry information (Fresh-Wallet Cohort)? Does the whale family's edge come from before or after
+kick-off (Pre-game / In-play Whale)? Does picking wallets by price-calibrated skill beat picking them by
+P&L (Skill Consensus)? Design: `docs/plans/2026-09-23-strategy-tiers-batch5-design.md`.
+
+What changes for real users:
+
+- **Nothing on the public `/follow` page.** All six tiers ship with push off and outside the saved
+  visibility whitelist; `/manage` and the admin preview show all 25. Exposing them is a `/manage` toggle.
+- **API: `strategy.source` gains two values, `confluence` and `cohort_follow`.** Additive, but clients
+  that hard-code the source enum must allow them. Public `params` may now carry two identity fields,
+  `phase` and `pool`, on the tiers that use them.
+- **The daily params digest changes once, on deploy day.** It fingerprints every strategy row, so six new
+  rows change it even though none of the original 19 rows changed by a byte.
+- **One-time gamma refetch.** `META_V` 3 → 4 adds kick-off times; every cached market is refetched once
+  when next touched, then cached as before.
+- **`/manage` health page gains a skill-pool card**, red when the snapshot is older than 48 hours (the
+  Skill Consensus tier stops opening positions at that point).
+
+Commits: (filled in at merge)
+
 ### 2026-09-17 — Paid-tier plumbing, batch 1: expiry, ledger, entitlements — and the strategy centre starts checking who's asking
 
 This is not invisible infrastructure. Four things change for real users the moment it ships

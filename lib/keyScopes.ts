@@ -19,7 +19,7 @@ export interface ScopeMeta {
 
 /** 可经 webhook 推送的事件类型。顺序即 UI 展示顺序。 */
 export const PUSHABLE_SCOPES: readonly ScopeMeta[] = [
-  { type: "strategy", label: "② 策略信号(19 档)" },
+  { type: "strategy", label: "② 策略信号(25 档)" },
   { type: "large", label: "① 🐳 大额成交" },
   { type: "consensus", label: "① 🔥 聪明钱共识" },
   { type: "discovery", label: "① 🔭 聪明钱发现" },
