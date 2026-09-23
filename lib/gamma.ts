@@ -42,7 +42,10 @@ export interface MarketMeta {
   /**
    * 开赛时刻原样字符串(2026-09-23 实测 gamma /markets 同一响应自带,零新增
    * 上游):gameStartTime 是 "YYYY-MM-DD HH:MM:SS+00"(空格分隔、非 ISO),
-   * eventStartTime 是 ISO。非体育市场通常两者皆无 → null。解析一律走
+   * eventStartTime 是 ISO。字段缺失 → null。它们**不是体育专属**:2026-09-24
+   * 抽样头部 500 个活跃市场,有 38 个非体育市场也带 gameStartTime —— 所以赛前/
+   * 滚球巨鲸会把这类「窗口进行中」的非体育市场一并切进去,读这两档要配
+   * walk-forward 的体育切分(设计 §2.3 实施修正)。解析一律走
    * parseGammaTs / marketStartTs。第五批赛前/滚球巨鲸 phase 护栏的唯一依据
    * —— 与 lib/xPregame.ts 按 endDate 定义的「赛前」(距计划结束 1–6h)不是一回事。
    */

@@ -475,10 +475,13 @@ interface StrategyFeed {
 | `skill_consensus`              | 技能共识     | `consensus`     | —    |
 
 各档的**具体触发阈值不对外公开**（2026-09-14 起）。`source` 说明这一档属于
-哪个检测器族、`reverse` 说明它是不是对照档；2026-09-23 起，个别档还会带两个
-身份字段：`phase`（`pregame` 开赛前 / `inplay` 滚球，按开赛时间切分）与
-`pool`（`skill` = 只数技能池钱包）。这些足够你把信号归类、把正向档与它的
+哪个检测器族、`reverse` 说明它是不是对照档。这些足够你把信号归类、把正向档与它的
 对照档配对读；逐档门槛的确切数值不在对外契约内，也不会出现在任何响应里。
+2026-09-23 新增的赛前 / 滚球巨鲸与技能共识各有一个身份字段——`phase`（`pregame`
+开赛前 / `inplay` 滚球，按开赛时间切分）与 `pool`（`skill` = 只数技能池钱包）——
+但 `phase` / `pool` **只出现在站内 `/api/follow` 的 `params` 里（不在本契约内）**；
+契约消费方请用 `code`（`whale_follow_pregame` / `whale_follow_inplay` /
+`skill_consensus`）识别这几档。
 
 `反向 = ✓` 的档与被它镜像的那档**共用同一套检测参数**，只是信号触发时买相反
 一边——所以两者必须成对读：正向档显著而对照档不显著，结论才立得住。
@@ -1165,9 +1168,10 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 - **2026-09-23** 策略中心第五批（19 → 25 档）：新增 6 档（`relative_impact` /
   `signal_confluence` / `fresh_wallet_cohort` / `whale_follow_pregame` /
   `whale_follow_inplay` / `skill_consensus`），全部推送关、公开页默认不露出。
-  对外可见的变化只有两处，均为 additive：① `strategy.source` 新增两个取值
-  `confluence`、`cohort_follow`——按枚举写死 `source` 的客户端需要放行；②
-  公开的 `params` 在对应档上多出 `phase` / `pool` 两个身份字段。原有档位参数
+  本契约内可见的变化只有一处，为 additive：`strategy.source` 新增两个取值
+  `confluence`、`cohort_follow`——按枚举写死 `source` 的客户端需要放行。
+  `phase` / `pool` 两个身份字段只出现在站内 `/api/follow` 的 `params` 里（不在
+  本契约内）；契约消费方请用 `code` 识别这几档。原有档位参数
   一个字节未改；但参数指纹（`/api/record` 的 `paramsDigest`）是对全部档的
   全局指纹，部署当天会与前一天不同——这表示「这一天新增了档」，不是老档被改了。
 

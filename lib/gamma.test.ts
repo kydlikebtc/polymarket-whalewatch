@@ -147,7 +147,7 @@ describe("fetchMarketMeta", () => {
     expect(m.feesEnabled).toBe(false);
     expect(m.feeSchedule).toBeNull();
     expect(m.umaDisputed).toBeNull(); // 字段缺席 = 未知,不是"没争议"
-    // 非体育市场通常两者皆无(gammaRow 默认行不带这两个字段)→ null。
+    // 字段缺席(gammaRow 默认行不带这两个字段)→ null。
     expect(m.gameStartTime).toBeNull();
     expect(m.eventStartTime).toBeNull();
   });

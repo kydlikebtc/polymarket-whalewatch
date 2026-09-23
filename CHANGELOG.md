@@ -48,11 +48,14 @@ P&L (Skill Consensus)? Design: `docs/plans/2026-09-23-strategy-tiers-batch5-desi
 
 What changes for real users:
 
-- **Nothing on the public `/follow` page.** All six tiers ship with push off and outside the saved
-  visibility whitelist; `/manage` and the admin preview show all 25. Exposing them is a `/manage` toggle.
+- **No new cards, curves, params or positions on the public `/follow` page.** All six tiers ship with
+  push off and outside the saved visibility whitelist; `/manage` and the admin preview show all 25.
+  Exposing them is a `/manage` toggle. The public family descriptions do mention the new tiers by name,
+  as they already do for the hidden reverse-control tiers.
 - **API: `strategy.source` gains two values, `confluence` and `cohort_follow`.** Additive, but clients
-  that hard-code the source enum must allow them. Public `params` may now carry two identity fields,
-  `phase` and `pool`, on the tiers that use them.
+  that hard-code the source enum must allow them. The two new identity fields, `phase` and `pool`, appear
+  only in the `params` of the site-internal `/api/follow`, which is outside the API contract; contract
+  consumers should identify those tiers by `code`.
 - **The weekly report now counts only tiers shown on the public `/follow` page.** The OG weekly card,
   the TG weekly and the X weekly all read one aggregate, which used to include every tier — so a hidden
   tier could be named publicly ("Best: Fresh-Wallet Cohort") next to a `/follow` link that doesn't show

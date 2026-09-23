@@ -46,6 +46,10 @@ const SOURCE_LABEL: Record<string, string> = {
   resolved: "分歧解除",
   lone_wolf: "独狼",
   early_winner: "早期赢家",
+  // 第五批两个新族(与 /manage 推送表 SignalsSection 同名)。本页只列推送过的
+  // 档,新档推送关时不会出现;补上是为了开推送那天不回落成英文族名。
+  confluence: "信号共振",
+  cohort_follow: "同批新钱包",
 };
 
 function StrategyCard({ s }: { s: RecordFeedStrategy }) {
