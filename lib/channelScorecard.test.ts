@@ -240,3 +240,36 @@ describe("computeChannelScorecard — 分组统计", () => {
     expect(sc.groupCount).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("loadScorecardRows — asOfSec(第五批回放用)", () => {
+  it("只取截至日之前创建、且截至日之前已检查结算的行", () => {
+    const db = openDb(":memory:");
+    seedWallet(db, "0xa", "leaderboard");
+    seedMeta(db, "m1", { feesEnabled: false });
+    seedMeta(db, "m2", { feesEnabled: false });
+    const put = (cid: string, createdAt: number, checkedAt: number) => {
+      const res = db
+        .prepare(
+          "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('smart', ?, ?, ?)",
+        )
+        .run(
+          `asof-${cid}`,
+          JSON.stringify(smartPayload("0xa", cid)),
+          createdAt,
+        );
+      db.prepare(
+        "INSERT INTO alert_outcomes (alert_id, resolved, resolution_price, won, checked_at) VALUES (?, 1, 1, 1, ?)",
+      ).run(Number(res.lastInsertRowid), checkedAt);
+    };
+    put("m1", 100, 200);
+    put("m2", 100, 500);
+    const cids = (o?: { asOfSec?: number }) =>
+      loadScorecardRows(db, o)
+        .rows.map((r) => r.conditionId)
+        .sort();
+    expect(cids()).toEqual(["m1", "m2"]);
+    expect(cids({ asOfSec: 300 })).toEqual(["m1"]);
+    expect(cids({ asOfSec: 50 })).toEqual([]);
+    db.close();
+  });
+});

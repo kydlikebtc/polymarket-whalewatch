@@ -171,20 +171,33 @@ function buildRow(
   };
 }
 
-export function loadScorecardRows(db: DB): {
+/**
+ * asOfSec:历史回放用(第五批「技能共识」上线前一次性回放脚本,scripts/
+ * skill-consensus-replay.ts 用它重建「截至某日」的记分卡);checked_at 取
+ * MAX(lib/alertOutcomes.ts:150-163),只会晚于真实结算,按它过滤只少算不
+ * 前视。但注意:本函数内渠道归因(smart_wallets)与做市商剔除(wallet_stats)
+ * 仍按查询当下的快照读,不随 asOfSec 回退——重建的「截至日」池子成员构成
+ * 本身有轻微前视,调用方据此得到的结论只能是描述性的,不能当因果结论用。
+ */
+export function loadScorecardRows(
+  db: DB,
+  opts: { asOfSec?: number } = {},
+): {
   rows: ScorecardRow[];
   gradedAlerts: number;
   feeUnknownDropped: number;
   malformedDropped: number;
 } {
+  const asOf = opts.asOfSec ?? null;
   const alerts = db
     .prepare(
       `SELECT a.id, a.created_at, a.type, a.payload, o.won, o.resolution_price
          FROM alerts a
          JOIN alert_outcomes o ON o.alert_id = a.id
-        WHERE a.type IN ('smart', 'consensus') AND o.resolved = 1`,
+        WHERE a.type IN ('smart', 'consensus') AND o.resolved = 1
+          AND (@asOf IS NULL OR (a.created_at < @asOf AND o.checked_at <= @asOf))`,
     )
-    .all() as RawAlert[];
+    .all({ asOf }) as RawAlert[];
 
   const pool = new Map<string, { channel: string }>();
   for (const w of db
