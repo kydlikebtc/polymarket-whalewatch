@@ -192,4 +192,91 @@ describe("makeConfluenceDetector(注入参考族)", () => {
     expect(c.walletCount).toBe(2);
     expect(c.totalNetUsd).toBe(350);
   });
+
+  // 钉住 fix round 1 的裁决语义:resolved 的 formationTs 恒为 ctx.nowSec(见
+  // lib/sourceResolved.ts),补齐时刻却仍然诚实 —— 它只在自己新增的钱包让
+  // 并集首次凑够 minDistinctWallets 时才会成为 completing(本轮真实发生的
+  // 补齐),不会把一个早就已经用其它族凑够两项条件的旧共振偷偷续成新鲜。
+  it("由分歧解除在本轮补齐 → 成立,formationTs = 本轮", () => {
+    const det = makeConfluenceDetector([
+      ref(
+        "heavy",
+        fixed(
+          cand({
+            formationTs: NOW - 7200,
+            wallets: [{ wallet: "a", netUsd: 1000, score: 80 }],
+          }),
+        ),
+      ),
+      // 与 heavy 同一个钱包 "a":2 个族命中,但并集仍只有 1 个不同钱包,不够。
+      ref(
+        "lone_wolf",
+        fixed(
+          cand({
+            sourceKind: "lone_wolf",
+            formationTs: NOW - 7200,
+            wallets: [{ wallet: "a", netUsd: 1000, score: 80 }],
+          }),
+        ),
+      ),
+      // resolved 本轮(formationTs = NOW)带来新钱包 "b" → 并集首次凑够 2 个
+      // 不同钱包,是它把共振真正补齐的。
+      ref(
+        "resolved",
+        fixed(
+          cand({
+            sourceKind: "resolved",
+            formationTs: NOW,
+            wallets: [{ wallet: "b", netUsd: 500, score: 60 }],
+          }),
+        ),
+      ),
+    ]);
+    const out = det([], params(), ctx());
+    expect(out).toHaveLength(1);
+    expect(out[0].formationTs).toBe(NOW);
+    expect(out[0].walletCount).toBe(2);
+  });
+
+  it("更早已补齐的共振不被后来的分歧解除改写 → 过期不开", () => {
+    const det = makeConfluenceDetector([
+      ref(
+        "heavy",
+        fixed(
+          cand({
+            formationTs: NOW - 7200,
+            wallets: [{ wallet: "a", netUsd: 1000, score: 80 }],
+          }),
+        ),
+      ),
+      // consensus 在 NOW-7000 就已经带来第二个不同钱包 "b" → 共振在这一刻
+      // (i=1)就已经锁定 completing,距 NOW 达 7000s,远超 freshSec=900。
+      ref(
+        "consensus",
+        fixed(
+          cand({
+            sourceKind: "consensus",
+            formationTs: NOW - 7000,
+            wallets: [
+              { wallet: "a", netUsd: 1000, score: 80 },
+              { wallet: "b", netUsd: 500, score: 60 },
+            ],
+          }),
+        ),
+      ),
+      // resolved 本轮(formationTs = NOW)带来第三个钱包 "c";它到达得比
+      // completing 晚,并集继续合并但不会把已经锁定的成立时刻推迟到 NOW。
+      ref(
+        "resolved",
+        fixed(
+          cand({
+            sourceKind: "resolved",
+            formationTs: NOW,
+            wallets: [{ wallet: "c", netUsd: 700, score: 50 }],
+          }),
+        ),
+      ),
+    ]);
+    expect(det([], params(), ctx())).toEqual([]);
+  });
 });

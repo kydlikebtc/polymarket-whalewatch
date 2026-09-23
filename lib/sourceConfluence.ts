@@ -137,12 +137,31 @@ export function makeConfluenceDetector(
       let completing: FollowCandidate | null = null;
       for (let i = 0; i < ordered.length; i++) {
         const c = ordered[i];
+        // 并集在补齐之后仍会继续合并:这个内层循环不会因为 completing 已经
+        // 锁定(见下面)就提前退出,晚于补齐时刻才到位的族照样并入 wallets。
+        // 这只影响 walletCount/totalNetUsd/wallets 三个纯归因字段,判定本身
+        // 不读这里累加的后续结果。confluence 这一档的种子参数没配
+        // minImpact24h(设计文档 §2.2,只有「相对冲击」配了),当前 totalNetUsd
+        // 不驱动任何开仓判定 —— 但 minImpact24h 护栏(lib/follow.ts
+        // runFollowCycle)按 source 泛读 totalNetUsd、不特判 confluence,这不
+        // 是这段代码的强保证,只是本批种子配置的事实。
         for (const w of c.wallets ?? []) {
           const k = w.wallet.toLowerCase();
           const prev = wallets.get(k);
           if (!prev || w.netUsd > prev.netUsd)
             wallets.set(k, { ...w, wallet: k });
         }
+        // 补齐时刻在这里锁定,且只锁一次:族数(i+1)与不同钱包数
+        // (wallets.size)"同时"达标的第一个下标(按 formationTs 升序)= 成立
+        // 时刻,!completing 一旦为真,后续 i 都不会再改写。resolved 的
+        // formationTs 恒为 ctx.nowSec(分歧解除是本轮才观察到的事件,没有
+        // 更早的"形成时刻",见 lib/sourceResolved.ts 该函数头注释),排序后
+        // 天然排在 ordered 最后 —— 但这不是"作弊补新鲜度"的后门:resolved
+        // 只有在它新增的钱包让并集首次凑够 minDistinctWallets 时才会成为
+        // completing,那一刻是本轮真实发生的补齐(分歧就是这一刻解除的),
+        // 不是给一个早就该判定"钱包数不够、尚未成立"的旧组合套一个新时间戳
+        // 续命。一个更早就已经用其它族同时凑够两项条件的共振也不会被它推迟
+        // 或改写 —— completing 已锁定,新鲜度只看那个更早锁定的 formationTs。
         if (
           !completing &&
           i + 1 >= minFamilies &&
