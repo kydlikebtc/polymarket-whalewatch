@@ -15,6 +15,7 @@ import {
   randomizationP,
   runWalkforward,
   subsetOf,
+  type WfPosition,
 } from "./walkforward";
 
 /** 造一份最小 StrategyParams(通用字段全给默认,专属字段按测试覆写)。 */
@@ -91,7 +92,7 @@ describe("折切分", () => {
 });
 
 describe("网格生成", () => {
-  it("heavy 三维阶梯:基线+2+2+2=7 入场变体,×3 赛道 ×10 退出 = 210 格", () => {
+  it("heavy 四维阶梯:基线+2+2+2+minPrice=8 入场变体,×3 赛道 ×10 退出 = 240 格", () => {
     const p = params({
       source: "heavy",
       minSingleFillUsd: 50_000,
@@ -99,15 +100,17 @@ describe("网格生成", () => {
       maxEntryDeviationCents: 10,
     });
     const entries = buildEntryVariants(p);
-    expect(entries).toHaveLength(7);
+    expect(entries).toHaveLength(8);
     expect(entries.filter((e) => e.dim === "base")).toHaveLength(1);
     expect(entries.filter((e) => e.dim === "minSingleFillUsd")).toHaveLength(2);
     expect(entries.filter((e) => e.dim === "maxPrice")).toHaveLength(2);
     expect(
       entries.filter((e) => e.dim === "maxEntryDeviationCents"),
     ).toHaveLength(2);
+    // 第五批:未带 minPrice 的档都补一个全族收紧变体(见「网格生成」新增 describe)。
+    expect(entries.filter((e) => e.dim === "minPrice")).toHaveLength(1);
     const cells = buildGrid(p);
-    expect(cells).toHaveLength(7 * 3 * 10);
+    expect(cells).toHaveLength(8 * 3 * 10);
     // key 全网格唯一(报告/管理页按 key 认格)。
     expect(new Set(cells.map((c) => c.key)).size).toBe(cells.length);
     // 恰好一个纯基线格(当前参数×全赛道×hold)。
@@ -176,10 +179,12 @@ describe("网格生成", () => {
       minWalletScore: 60,
     });
     const entries = buildEntryVariants(p);
+    // 第五批:全族追加的 minPrice 收紧变体也在(见「网格生成」新增 describe)。
     expect(entries.map((e) => e.dim).sort()).toEqual([
       "base",
       "minNetUsd",
       "minNetUsd",
+      "minPrice",
     ]);
     expect(entries.some((e) => e.dim.toLowerCase().includes("score"))).toBe(
       false,
@@ -497,9 +502,7 @@ function tierPos(
     category: "Sports",
     walletCount: 2,
     tiltPct: null,
-    exitSims: Object.fromEntries(
-      RULE_IDS.map((r) => [r, { exited: 0, pnl }]),
-    ),
+    exitSims: Object.fromEntries(RULE_IDS.map((r) => [r, { exited: 0, pnl }])),
     ...over,
   });
 }
@@ -553,7 +556,12 @@ function mkThinTier() {
   }
   return tierInput(
     "首发共识",
-    params({ id: 7, source: "consensus", minWallets: 2, minPerWalletUsd: 5_000 }),
+    params({
+      id: 7,
+      source: "consensus",
+      minWallets: 2,
+      minPerWalletUsd: 5_000,
+    }),
     positions,
   );
 }
@@ -577,18 +585,17 @@ describe("walk-forward 评估管线", () => {
     // 让 sports 子集 ≡ all,与基线打平的其它维度全部 train 落选)。
     expect(heavy.candidates).toHaveLength(40);
     expect(report.scoredCells).toBe(41);
-    expect(report.zBonf).toBeCloseTo(
-      normalQuantile(1 - 0.05 / 41 / 2),
-      6,
-    );
-    expect(report.gridTotal).toBe(210); // 薄档的 180 格不计
+    expect(report.zBonf).toBeCloseTo(normalQuantile(1 - 0.05 / 41 / 2), 6);
+    // 第五批:每族都多一个 minPrice 变体,heavy 210→240(薄档的 consensus 网格
+    // 同样 180→210,但薄档整档 gridCells 记 0,不进 gridTotal)。
+    expect(report.gridTotal).toBe(240); // 薄档的 210 格不计
     expect(report.gateStart).toBe(GATE);
   });
 
   it("train 打平的变体落选:连 validate 数字都不发布", () => {
-    expect(
-      heavy.candidates.some((c) => c.key.startsWith("maxPrice:")),
-    ).toBe(false);
+    expect(heavy.candidates.some((c) => c.key.startsWith("maxPrice:"))).toBe(
+      false,
+    );
     expect(heavy.trainRejected).toBeGreaterThan(0);
   });
 
@@ -690,7 +697,10 @@ describe("walk-forward 评估管线", () => {
     for (let i = 0; i < 20; i++) {
       positions.push(tierPos(F1, i, i % 2 === 0, { totalNetUsd: 60_000 }));
     }
-    for (const [i, win] of Array.from({ length: 12 }, (_, i) => [i, true] as const)) {
+    for (const [i, win] of Array.from(
+      { length: 12 },
+      (_, i) => [i, true] as const,
+    )) {
       positions.push(tierPos(F2, i, win, { totalNetUsd: 120_000 }));
     }
     for (let i = 12; i < 24; i++) {
@@ -806,5 +816,73 @@ describe("反事实校验(设计 §9:校准错了整份报告失效)", () => {
     );
     expect(r.tiers[0].thin).toBe(false);
     expect(r.tiers[0].survivors).toHaveLength(0);
+  });
+});
+
+describe("第五批:minPrice 变体与新族分支", () => {
+  const P = (o: Partial<StrategyParams>): StrategyParams => ({
+    id: 1,
+    source: "heavy",
+    sizeUsd: 500,
+    exitRule: "settlement",
+    maxEntryDeviationCents: 10,
+    maxPrice: 0.95,
+    freshSec: 900,
+    ...o,
+  });
+  const keys = (p: StrategyParams) =>
+    buildEntryVariants(p).map((v) => v.entryKey);
+
+  it("所有族都有 minPrice:0.05 收紧变体", () => {
+    expect(keys(P({ source: "heavy", minSingleFillUsd: 50000 }))).toContain(
+      "minPrice:0.05",
+    );
+    expect(
+      keys(P({ source: "consensus", minWallets: 2, minPerWalletUsd: 5000 })),
+    ).toContain("minPrice:0.05");
+    expect(keys(P({ source: "lone_wolf", minNetUsd: 10000 }))).toContain(
+      "minPrice:0.05",
+    );
+  });
+  it("已经带 minPrice ≥ 0.05 的档不再生成同一变体", () => {
+    expect(
+      keys(P({ source: "heavy", minSingleFillUsd: 5000, minPrice: 0.05 })),
+    ).not.toContain("minPrice:0.05");
+  });
+  it("confluence:钱包数 + 1,不被兜进 minNetUsd 分支", () => {
+    const k = keys(
+      P({
+        source: "confluence",
+        minFamilies: 2,
+        minDistinctWallets: 2,
+        minPrice: 0.05,
+      }),
+    );
+    expect(k).toContain("minWallets:3");
+    expect(k.some((x) => x.startsWith("minNetUsd:"))).toBe(false);
+  });
+  it("cohort_follow:钱包数 + 1 与每钱包均值 ×1.5/×2", () => {
+    const k = keys(
+      P({
+        source: "cohort_follow",
+        minWallets: 3,
+        minPerWalletUsd: 2000,
+        minTotalUsd: 10000,
+        minPrice: 0.05,
+      }),
+    );
+    expect(k).toContain("minWallets:4");
+    expect(k).toContain("minAvgPerWalletUsd:3000");
+    expect(k).toContain("minAvgPerWalletUsd:4000");
+  });
+  it("entryMatches:minPrice 按入场价判", () => {
+    const pos = { entryPrice: 0.04 } as WfPosition;
+    expect(entryMatches({ kind: "minPrice", min: 0.05 }, pos)).toBe(false);
+    expect(
+      entryMatches(
+        { kind: "minPrice", min: 0.05 },
+        { ...pos, entryPrice: 0.06 },
+      ),
+    ).toBe(true);
   });
 });

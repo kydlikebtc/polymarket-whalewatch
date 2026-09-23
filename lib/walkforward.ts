@@ -72,7 +72,9 @@ export type EntrySpec =
   | { kind: "maxStalenessSec"; max: number }
   | { kind: "minTiltPct"; min: number }
   /** 钱包族净买下限 —— 顶替不可回放的 score 维(仓位未记录触发钱包与彼时评分)。 */
-  | { kind: "minNetUsd"; min: number };
+  | { kind: "minNetUsd"; min: number }
+  /** 第五批:最低入场价收紧(entry ≥ min)。入场价逐仓落库,可回放 —— 原 19 档「加最低价会怎样」的正规答案(设计 D2)。 */
+  | { kind: "minPrice"; min: number };
 
 export type WfCategory = "all" | "sports" | "nonsports";
 
@@ -172,9 +174,34 @@ export function buildEntryVariants(p: StrategyParams): WfEntryVariant[] {
         `倾斜下限 ≥${Math.round(v * 100)}%(+10pp)`,
       );
     }
+  } else if (p.source === "confluence") {
+    // 命中族数开仓时未落库、不可回放;不同钱包数记在 strategy_signals.wallet_count。
+    const cur = p.minDistinctWallets ?? 2;
+    push(
+      "minDistinctWallets",
+      { kind: "minWallets", min: cur + 1 },
+      `不同钱包 ≥${cur + 1}(+1)`,
+    );
+  } else if (p.source === "cohort_follow") {
+    const cur = p.minWallets ?? 3;
+    push(
+      "minWallets",
+      { kind: "minWallets", min: cur + 1 },
+      `同批钱包 ≥${cur + 1}(+1)`,
+    );
+    scaled(
+      "minPerWalletUsd",
+      p.minPerWalletUsd,
+      "minAvgPerWalletUsd",
+      "每钱包(均值口径)",
+    );
   } else {
     // lone_wolf / early_winner
     scaled("minNetUsd", p.minNetUsd, "minNetUsd", "净买下限");
+  }
+  // 第五批:全族最低入场价收紧变体(已带 ≥0.05 的档不重复)。
+  if (!(p.minPrice != null && p.minPrice >= 0.05)) {
+    push("minPrice", { kind: "minPrice", min: 0.05 }, "最低入场价 5¢");
   }
   return out;
 }
@@ -255,6 +282,8 @@ export function entryMatches(spec: EntrySpec, p: WfPosition): boolean | null {
       return p.entryTs - p.formationTs <= spec.max;
     case "minTiltPct":
       return p.tiltPct == null ? null : p.tiltPct >= spec.min;
+    case "minPrice":
+      return p.entryPrice >= spec.min;
   }
 }
 
