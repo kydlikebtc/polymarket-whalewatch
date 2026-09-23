@@ -65,7 +65,9 @@ export interface FollowCandidate {
   // consensus 用多钱包加权均价、heavy 用那一笔的价、lopsided 用主导边加权均价 ——
   // 来源不同但跟单语义相同,统一成一个字段后 positionSlippage 与进场护栏一行不改。
   referencePrice: number;
-  // —— 归因(仅日志与展示,不参与任何开仓判定)
+  // —— 归因(仅日志与展示,不参与任何开仓判定)。第五批 minImpact24h 护栏
+  // (lib/follow.ts runFollowCycle)读取 totalNetUsd 作为触发成交额(heavy 族候选里
+  // 它就是那一笔的成交额,lib/sourceHeavy.ts),除此之外仍不参与任何开仓判定。
   sourceKind: FollowSourceKind;
   walletCount: number;
   totalNetUsd: number;
