@@ -57,6 +57,8 @@ const ctx = (over: Partial<DetectorCtx> = {}): DetectorCtx => ({
   contested: [],
   earlyWinnerWallets: new Set(),
   prevTilt: new Map(),
+  skillSmart: new Map(),
+  walletAges: {},
   ...over,
 });
 
@@ -580,7 +582,7 @@ describe("detectLopsidedCandidates — wallets 快照(向前落库)", () => {
     );
   });
 
-  it('minor(逆势少数边档):记的是所选边(少数边)的钱包,不是主导边', () => {
+  it("minor(逆势少数边档):记的是所选边(少数边)的钱包,不是主导边", () => {
     const trades = lopsidedTrades();
     const smart = smartMap({ "0xa": 80, "0xb": 80, "0xc": 80 });
     const contested = detectDisagreement(trades, smart, DEFAULT_DISAGREEMENT);

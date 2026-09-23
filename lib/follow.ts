@@ -1,3 +1,4 @@
+import { readCachedAges } from "./cohortBirth";
 import type { ConsensusGroup, ConsensusOptions } from "./consensus";
 import type { DB } from "./db";
 import {
@@ -20,6 +21,7 @@ import { simulateBookBuy, bookCapacityUsd } from "./orderBook";
 import { wilsonInterval } from "./outcomeStats";
 import { createPromiseCache } from "./promiseCache";
 import { reverseCandidate } from "./reverse";
+import { readSkillPool, skillSmartFrom } from "./skillPool";
 import type { SmartTag } from "./smartWallets";
 import {
   backfillSignalSettlement,
@@ -669,16 +671,38 @@ export async function runFollowCycle(
     } catch (e) {
       console.warn("[follow] early_winner 钱包预取失败,D2 本轮无候选:", e);
     }
+    // 技能池(第五批,设计 §4.3/§5):每轮读一次最新快照,只读库。快照缺失/
+    // 过期 → 空表 → pool=skill 的档本轮无候选(fail-closed),其它档不受影响。
+    let skillSmart = new Map<string, SmartTag>();
+    try {
+      skillSmart = skillSmartFrom(smart, readSkillPool(db, nowSec));
+    } catch (e) {
+      console.warn("[follow] 技能池读取失败,pool=skill 的档本轮无候选:", e);
+    }
+    // 钱包年龄(第五批 cohort_follow 用):只读 wallet_age 缓存,不探测上游。
+    let walletAges: Record<string, number> = {};
+    try {
+      walletAges = readCachedAges(db, [
+        ...new Set(trades.map((t) => t.proxyWallet.toLowerCase())),
+      ]);
+    } catch (e) {
+      console.warn("[follow] 钱包年龄预取失败,cohort_follow 本轮无候选:", e);
+    }
     const ctx: DetectorCtx = {
       smart,
       nowSec,
       contested,
       earlyWinnerWallets,
       prevTilt,
+      skillSmart,
+      walletAges,
     };
     for (const s of strategies) {
+      // pool=skill:只把聪明钱标签表换成技能池子表,detector 零改动(设计 §4.3)。
+      const sctx: DetectorCtx =
+        s.pool === "skill" ? { ...ctx, smart: ctx.skillSmart } : ctx;
       try {
-        candidatesByStrategy.set(s.id, DETECTORS[s.source](trades, s, ctx));
+        candidatesByStrategy.set(s.id, DETECTORS[s.source](trades, s, sctx));
       } catch (e) {
         // 单个 detector 的异常只该影响这一条策略,杀不死其它策略与后面的结算段。
         console.warn(

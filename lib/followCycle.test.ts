@@ -2657,3 +2657,87 @@ describe("第五批护栏:phase / minImpact24h / minPrice(设计 §4)", () => {
     );
   });
 });
+
+describe("pool=skill:只数技能池钱包(设计 §4.3)", () => {
+  const seedSkill = (
+    db: DB,
+    day: string,
+    computedAt: number,
+    eligible: string[],
+  ) => {
+    for (const w of eligible) {
+      db.prepare(
+        "INSERT INTO skill_pool_daily (day, wallet, nc, n_rows, edge, shrunk, eligible, computed_at) VALUES (?, ?, 10, 10, 0.1, 0.05, 1, ?)",
+      ).run(day, w, computedAt);
+    }
+    db.prepare(
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('skill_pool_meta', ?)",
+    ).run(
+      JSON.stringify({
+        day,
+        computedAt,
+        candidates: eligible.length,
+        eligible: eligible.length,
+      }),
+    );
+  };
+  const skillParams = {
+    source: "consensus",
+    minWallets: 2,
+    minPerWalletUsd: 5000,
+    pool: "skill",
+    sizeUsd: 500,
+  };
+  // w1、w2 各净买 $6k 同向 → 激进规则下成共识
+  const pair = [
+    trade({
+      proxyWallet: "w1",
+      transactionHash: "h1",
+      size: 10000,
+      price: 0.6,
+    }),
+    trade({
+      proxyWallet: "w2",
+      transactionHash: "h2",
+      size: 10000,
+      price: 0.6,
+    }),
+  ];
+  const go = async (setup: (db: DB) => void) => {
+    const db = openDb(":memory:");
+    db.prepare("UPDATE follow_strategies SET enabled = 0").run();
+    db.prepare(
+      "INSERT INTO follow_strategies (name, enabled, params_json, created_at) VALUES ('技能测试档', 1, ?, 0)",
+    ).run(JSON.stringify(skillParams));
+    setup(db);
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades: pair }),
+      getSmart: smart,
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: 1800,
+    });
+    db.close();
+    return r.opened;
+  };
+
+  it("两个钱包都在技能池 → 开", async () => {
+    expect(
+      await go((db) => seedSkill(db, "1970-01-01", 1700, ["w1", "w2"])),
+    ).toBe(1);
+  });
+  it("只有一个在技能池 → 不够 2 个 → 不开", async () => {
+    expect(await go((db) => seedSkill(db, "1970-01-01", 1700, ["w1"]))).toBe(0);
+  });
+  it("快照超过 48 小时 → 不开(fail-closed)", async () => {
+    expect(
+      await go((db) =>
+        seedSkill(db, "1970-01-01", 1800 - 49 * 3600, ["w1", "w2"]),
+      ),
+    ).toBe(0);
+  });
+  it("从未算过技能池 → 不开", async () => {
+    expect(await go(() => {})).toBe(0);
+  });
+});

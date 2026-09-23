@@ -48,6 +48,8 @@ const ctx = (over: Partial<DetectorCtx> = {}): DetectorCtx => ({
   contested: [],
   earlyWinnerWallets: new Set(),
   prevTilt: new Map(),
+  skillSmart: new Map(),
+  walletAges: {},
   ...over,
 });
 
@@ -271,9 +273,10 @@ describe("detectConsensusCandidates — wallets 快照(向前落库)", () => {
     expect(c.wallets!).toHaveLength(c.walletCount);
     expect(c.wallets!.map((w) => w.wallet)).toEqual(["0xa", "0xb"]);
     expect(c.wallets!.map((w) => w.netUsd)).toEqual([12_000, 8_000]);
-    expect(
-      c.wallets!.reduce((s, w) => s + w.netUsd, 0),
-    ).toBeCloseTo(c.totalNetUsd, 6);
+    expect(c.wallets!.reduce((s, w) => s + w.netUsd, 0)).toBeCloseTo(
+      c.totalNetUsd,
+      6,
+    );
     expect(c.wallets![0].score).toBe(80);
   });
 

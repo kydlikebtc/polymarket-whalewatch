@@ -48,6 +48,8 @@ const ctx = (over: Partial<DetectorCtx> = {}): DetectorCtx => ({
   contested: [],
   earlyWinnerWallets: new Set(),
   prevTilt: new Map(),
+  skillSmart: new Map(),
+  walletAges: {},
   ...over,
 });
 

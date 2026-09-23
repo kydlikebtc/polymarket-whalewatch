@@ -75,7 +75,8 @@ export interface FollowCandidate {
    * 触发钱包快照(2026-08-28 向前落库,设计见 docs/plans/
    * 2026-08-28-signal-forward-facts-design.md):地址 + 逐钱包净买 + 检测时
    * 可见的评分(ctx.smart 本轮预取值;null=当时无分,诚实透传)。可选 ——
-   * 与 walletCount/totalNetUsd 同一条纪律:纯归因,绝不参与开仓判定;
+   * wallets 本身纯归因,绝不作为开仓判定的输入(totalNetUsd 第五批起有一处
+   * 例外,见上方该字段注释;与 wallets 无关,这里仍是零例外);
    * 落进 strategy_signals.wallets_json 供未来 walk-forward 回放 score 维
    * 与真逐钱包阈值(这两样无法回填,只能从记录之日起向前攒)。
    */
@@ -112,6 +113,18 @@ export interface DetectorCtx {
   earlyWinnerWallets: Set<string>;
   /** 上一轮各市场的 tilt 快照,C2 判定「少数边转净卖」用。 */
   prevTilt: Map<string, MarketTiltSnapshot>;
+  /**
+   * 技能池标签表(第五批,lib/skillPool.ts):当前池 ∩ 技能池达标、做市商除外;
+   * 快照缺失/过期时为空表。pool="skill" 的档由 runFollowCycle 用它替换 smart
+   * 后再调 detector —— detector 本身不读这个字段,保持零改动。
+   */
+  skillSmart: Map<string, SmartTag>;
+  /**
+   * 钱包年龄(小写地址 → 已验证 first_ts):cohort_follow 用。只读 wallet_age
+   * 缓存、不探测上游(与 lib/cohortBirth.ts readCachedAges 同口径)——覆盖约
+   * 43% 且不随机,年龄未知的钱包不进同批集合。
+   */
+  walletAges: Record<string, number>;
 }
 
 /** 一个市场在某一时刻的分歧快照(落在 market_tilt_history 表)。 */
