@@ -1166,6 +1166,12 @@ export const STRATEGY_EN: Record<string, string> = {
   反分歧解除: "Inverse Standoff Resolved",
   反高分独狼: "Inverse Lone Wolf",
   反早期赢家: "Inverse Early Winner",
+  相对冲击: "Relative Impact",
+  信号共振: "Signal Confluence",
+  同批新钱包: "Fresh-Wallet Cohort",
+  赛前巨鲸: "Pre-game Whale",
+  滚球巨鲸: "In-play Whale",
+  技能共识: "Skill Consensus",
 };
 
 export function strategyEn(name: string): string {

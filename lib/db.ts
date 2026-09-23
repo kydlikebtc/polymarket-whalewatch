@@ -516,8 +516,17 @@ export function openDb(path = "data.sqlite") {
   // 6 条的检测参数必须与被镜像档逐字节相同(仅多 reverse:true)—— 参数分叉
   // 的"对照"不是对照,follow.db.test.ts 的配对测试直接断言这条。
   //
-  // 门控条件从 !== "2" 改成 !== "3" 再到 !== "4"(单个 if 块继续整体加宽,与 v1→v2 同一
-  // 手法),而不是在这个 if 块后面另开一个并列的 `if (!== "3")`:
+  // v5(第五批 6 个新档,2026-09-23,设计见 docs/plans/2026-09-23-strategy-
+  // tiers-batch5-design.md §2):三个"既有信号加通用门槛"档(相对冲击 = 巨鲸
+  // + minImpact24h、赛前/滚球巨鲸 = 巨鲸 + phase)+ 两个复用 Task 6/7 新检测
+  // 族的档(信号共振 = confluence、同批新钱包 = cohort_follow)+ 一个复用
+  // consensus 但换钱包池的档(技能共识 = consensus + pool:"skill")。红线
+  // 不变:v5 只 INSERT 这 6 条,既有 19 条一个字段都不动;INSERT 不带
+  // push_enabled → 表默认 0(推送关),enabled 默认 1。
+  //
+  // 门控条件从 !== "2" 改成 !== "3" 再到 !== "4" 再到 !== "5"(单个 if 块
+  // 继续整体加宽,与 v1→v2 同一手法),而不是在这个 if 块后面另开一个并列的
+  // `if (!== "3")`:
   //   1. 并列写法会有两个问题 —— 语法上 `ins` 是块作用域 const,第二个 if 块
   //      看不见第一个块里声明的 `ins`,会需要重复 db.prepare 或直接报错;
   //      语义上更隐蔽的坑是,若把原 `!== "1"` 条件原样留在第一个 if 里,
@@ -530,13 +539,15 @@ export function openDb(path = "data.sqlite") {
   //      no-op —— INSERT OR IGNORE + name 的 UNIQUE 约束保证:名字已存在时,
   //      SQLite 连新值都不看就跳过整条 INSERT,既有行(含 params_json)不会
   //      被触碰,更不会被覆盖。这也是下面几条路径都成立的原因:
-  //        - 全新库(marker 不存在):表是空的,19 条(v1 的 2 条 + v2 的
-  //          10 条 + v3 的 1 条 + v4 的 6 条)全部真实插入。
+  //        - 全新库(marker 不存在):表是空的,25 条(v1 的 2 条 + v2 的
+  //          10 条 + v3 的 1 条 + v4 的 6 条 + v5 的 6 条)全部真实插入。
   //        - 既有 v1 库(marker="1",只有保守/激进):这两条 INSERT 命中
-  //          UNIQUE 静默跳过;其余 17 条全部真实插入。
-  //        - 既有 v2 库(marker="2",已有 12 条):前 12 条静默跳过,v3+v4
-  //          共 7 条真实插入。
-  //        - 既有 v3 库(marker="3",已有 13 条):前 13 条静默跳过,只有 v4
+  //          UNIQUE 静默跳过;其余 23 条全部真实插入。
+  //        - 既有 v2 库(marker="2",已有 12 条):前 12 条静默跳过,v3+v4+v5
+  //          共 13 条真实插入。
+  //        - 既有 v3 库(marker="3",已有 13 条):前 13 条静默跳过,v4+v5
+  //          共 12 条真实插入。
+  //        - 既有 v4 库(marker="4",已有 19 条):前 19 条静默跳过,只有 v5
   //          的 6 条真实插入 —— 这是当前生产库会走的路径。
   //   同样的 OR IGNORE 语义也覆盖了另一种情况:如果运维手工改过某条策略的
   //   名字、或手工加过同名策略,这里会静默跳过 —— 这是期望行为(不覆盖用户
@@ -544,7 +555,7 @@ export function openDb(path = "data.sqlite") {
   const followVer = db
     .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
     .get() as { value: string | null } | undefined;
-  if (followVer?.value !== "4") {
+  if (followVer?.value !== "5") {
     const ins = db.prepare(
       "INSERT OR IGNORE INTO follow_strategies (name, enabled, params_json, created_at) VALUES (?,1,?,?)",
     );
@@ -761,12 +772,80 @@ export function openDb(path = "data.sqlite") {
           sizeUsd: 500,
         },
       ],
+      // ---- v5 第五批(2026-09-23,设计 docs/plans/2026-09-23-strategy-tiers-
+      // batch5-design.md §2):6 个新档,全部正向;INSERT 不带 push_enabled →
+      // 表默认 0(推送关);线上已保存的 visibleCodes 白名单不含新 code → 公开页
+      // 不露出。前 19 行逐字节不动(红线同 v2–v4)。
+      // 对照档只差一个维度:赛前/滚球巨鲸 = 巨鲸逐字节 + phase;技能共识 =
+      // 激进的检测字段 + pool —— 所以这三档不加 minPrice;三个新假设档统一
+      // minPrice 0.05(与 maxPrice 0.95 对称,杜绝近零入场的份额失真)。
+      [
+        "相对冲击",
+        {
+          source: "heavy",
+          minSingleFillUsd: 5000,
+          minImpact24h: 0.3,
+          minPrice: 0.05,
+          sizeUsd: 500,
+        },
+      ],
+      [
+        "信号共振",
+        {
+          source: "confluence",
+          minFamilies: 2,
+          minDistinctWallets: 2,
+          minPrice: 0.05,
+          sizeUsd: 500,
+        },
+      ],
+      [
+        "同批新钱包",
+        {
+          source: "cohort_follow",
+          maxAgeDays: 7,
+          birthSpanHours: 48,
+          minWallets: 3,
+          minPerWalletUsd: 2000,
+          minTotalUsd: 10000,
+          minPrice: 0.05,
+          sizeUsd: 500,
+        },
+      ],
+      [
+        "赛前巨鲸",
+        {
+          source: "heavy",
+          minSingleFillUsd: 50000,
+          phase: "pregame",
+          sizeUsd: 500,
+        },
+      ],
+      [
+        "滚球巨鲸",
+        {
+          source: "heavy",
+          minSingleFillUsd: 50000,
+          phase: "inplay",
+          sizeUsd: 500,
+        },
+      ],
+      [
+        "技能共识",
+        {
+          source: "consensus",
+          minWallets: 2,
+          minPerWalletUsd: 5000,
+          pool: "skill",
+          sizeUsd: 500,
+        },
+      ],
     ];
     for (const [name, params] of seeds) {
       ins.run(name, JSON.stringify(params), now);
     }
     db.prepare(
-      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '4')",
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
     ).run();
   }
   return db;

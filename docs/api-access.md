@@ -225,7 +225,7 @@ key 形如 `wlk_` + 32 字符 base64url。
 | 字段           | 归类                                                                         | 内容                             | 详见 |
 | -------------- | ---------------------------------------------------------------------------- | -------------------------------- | ---- |
 | `bus[]`        | 信号 · ① 原始事件                                                            | 大额成交 / 聪明钱共识 / 钱包发现 | §7   |
-| `strategies`   | 信号 · ② 策略事件（`events`）+ 视图（`active`/`settled`/`recordByStrategy`） | 19 档买入/兑现动作流             | §8   |
+| `strategies`   | 信号 · ② 策略事件（`events`）+ 视图（`active`/`settled`/`recordByStrategy`） | 25 档买入/兑现动作流             | §8   |
 | `active[]`     | 视图                                                                         | ① 大额/共识事件按市场×方向折叠   | §9.1 |
 | `settled[]`    | 视图                                                                         | 已结算折叠条目（与 active 同构） | §9.2 |
 | `record30d`    | 视图                                                                         | ① 已结算事件的 30 天战绩汇总     | §9.3 |
@@ -361,7 +361,7 @@ interface BusSignal {
 
 ## 8. 信号 · ② 策略事件（`strategies`）
 
-19 档纸面策略的买入/兑现动作。需 key 范围含 `strategy`。
+25 档纸面策略的买入/兑现动作。需 key 范围含 `strategy`。
 
 **只轮询的消费方请以 `events[]` 为事件源**（§8.4）：买入（`entry`）与兑现
 （`settle`）在里面是一等对称动作，逐条与 webhook 推送体同构。`active[]`/
@@ -431,7 +431,7 @@ interface StrategyFeed {
 **纸面口径**：以上是模拟跟单数字（真实数据 · 模拟策略），展示必须携带
 「研究用途模拟信号 · 非投资建议 · 只读非托管」。
 
-### 8.3 检测器族与 19 档
+### 8.3 检测器族与 25 档
 
 `strategy.source` = 档位所属检测器族：
 
@@ -444,27 +444,33 @@ interface StrategyFeed {
 | `lone_wolf`    | 高分独狼   | 高评分钱包净买达标          | 净买跨线时刻       |
 | `early_winner` | 早期赢家   | 早期赢家渠道钱包净买达标    | 净买跨线时刻       |
 
-| `code`（认档用它）             | 档名         | source         | 反向 |
-| ------------------------------ | ------------ | -------------- | ---- |
-| `conservative_consensus`       | 保守         | `consensus`    | —    |
-| `aggressive_consensus`         | 激进         | `consensus`    | —    |
-| `elite_consensus`              | 精英共识     | `consensus`    | —    |
-| `heavy_consensus`              | 重仓共识     | `consensus`    | —    |
-| `first_mover_consensus`        | 首发共识     | `consensus`    | —    |
-| `whale_follow`                 | 巨鲸         | `heavy`        | —    |
-| `mega_whale`                   | 超级巨鲸     | `heavy`        | —    |
-| `elite_whale`                  | 巨鲸精英     | `heavy`        | —    |
-| `lopsided_majority`            | 一边倒分歧   | `lopsided`     | —    |
-| `standoff_resolved`            | 分歧解除     | `resolved`     | —    |
-| `high_score_lone_wolf`         | 高分独狼     | `lone_wolf`    | —    |
-| `early_winner_follow`          | 早期赢家跟投 | `early_winner` | —    |
-| `contrarian_minority`          | 逆势少数边   | `lopsided`     | 对照 |
-| `inverse_whale_follow`         | 反巨鲸       | `heavy`        | ✓    |
-| `inverse_mega_whale`           | 反超级巨鲸   | `heavy`        | ✓    |
-| `inverse_elite_whale`          | 反巨鲸精英   | `heavy`        | ✓    |
-| `inverse_standoff_resolved`    | 反分歧解除   | `resolved`     | ✓    |
-| `inverse_high_score_lone_wolf` | 反高分独狼   | `lone_wolf`    | ✓    |
-| `inverse_early_winner_follow`  | 反早期赢家   | `early_winner` | ✓    |
+| `code`（认档用它）             | 档名         | source          | 反向 |
+| ------------------------------ | ------------ | --------------- | ---- |
+| `conservative_consensus`       | 保守         | `consensus`     | —    |
+| `aggressive_consensus`         | 激进         | `consensus`     | —    |
+| `elite_consensus`              | 精英共识     | `consensus`     | —    |
+| `heavy_consensus`              | 重仓共识     | `consensus`     | —    |
+| `first_mover_consensus`        | 首发共识     | `consensus`     | —    |
+| `whale_follow`                 | 巨鲸         | `heavy`         | —    |
+| `mega_whale`                   | 超级巨鲸     | `heavy`         | —    |
+| `elite_whale`                  | 巨鲸精英     | `heavy`         | —    |
+| `lopsided_majority`            | 一边倒分歧   | `lopsided`      | —    |
+| `standoff_resolved`            | 分歧解除     | `resolved`      | —    |
+| `high_score_lone_wolf`         | 高分独狼     | `lone_wolf`     | —    |
+| `early_winner_follow`          | 早期赢家跟投 | `early_winner`  | —    |
+| `contrarian_minority`          | 逆势少数边   | `lopsided`      | 对照 |
+| `inverse_whale_follow`         | 反巨鲸       | `heavy`         | ✓    |
+| `inverse_mega_whale`           | 反超级巨鲸   | `heavy`         | ✓    |
+| `inverse_elite_whale`          | 反巨鲸精英   | `heavy`         | ✓    |
+| `inverse_standoff_resolved`    | 反分歧解除   | `resolved`      | ✓    |
+| `inverse_high_score_lone_wolf` | 反高分独狼   | `lone_wolf`     | ✓    |
+| `inverse_early_winner_follow`  | 反早期赢家   | `early_winner`  | ✓    |
+| `relative_impact`              | 相对冲击     | `heavy`         | —    |
+| `signal_confluence`            | 信号共振     | `confluence`    | —    |
+| `fresh_wallet_cohort`          | 同批新钱包   | `cohort_follow` | —    |
+| `whale_follow_pregame`         | 赛前巨鲸     | `heavy`         | —    |
+| `whale_follow_inplay`          | 滚球巨鲸     | `heavy`         | —    |
+| `skill_consensus`              | 技能共识     | `consensus`     | —    |
 
 各档的**具体触发阈值不对外公开**（2026-09-14 起）。`source` 说明这一档属于
 哪个检测器族、`reverse` 说明它是不是对照档，这两项足够你把信号归类、把正向档
@@ -497,7 +503,7 @@ interface StrategyFeed {
 它）；出了这次响应就别留着它。
 
 `code` 可能为 `null`——那是运营手工建的、尚未登记档位码的档。此时只能退回
-`name` 认，或干脆跳过：上表 19 档都有 `code`。
+`name` 认，或干脆跳过：上表 25 档都有 `code`。
 
 下面这张表是本部署此刻的 `id` ↔ `code` ↔ 档名对照，`/api-docs` 页面按当前库
 实时生成（源文件里为空）。排查「我收到的 id 是哪一档」时看它：
@@ -1171,7 +1177,7 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 | 日期       | 变更                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-09-14 | **§8.3 的 19 档表删去「触发条件」列**：各档的具体触发阈值（钱包数 / 每钱包金额 / 单笔门槛 / 主导边占比 / $ per signal / 偏离护栏 / 退出规则）不再对外公开。同批把 `source` 表里「主导边占比 ≥70%」改为不含数值的描述。**对外字段与端点零变更**——本文件此前也从未在任何响应里下发这些阈值（`/api/signals`、`/api/record`、`/api/signals/list` 只从 `params_json` 取 `source`，每日参数指纹 `paramsDigest` 只发 sha256、不发原文），所以这一条只影响**文档可读到的内容**，不影响任何消费方的解析。归类与配对读法照旧靠 `source` + `reverse`，两者都保留                                                                     |
+| 2026-09-14 | **§8.3 的档位表删去「触发条件」列**：各档的具体触发阈值（钱包数 / 每钱包金额 / 单笔门槛 / 主导边占比 / $ per signal / 偏离护栏 / 退出规则）不再对外公开。同批把 `source` 表里「主导边占比 ≥70%」改为不含数值的描述。**对外字段与端点零变更**——本文件此前也从未在任何响应里下发这些阈值（`/api/signals`、`/api/record`、`/api/signals/list` 只从 `params_json` 取 `source`，每日参数指纹 `paramsDigest` 只发 sha256、不发原文），所以这一条只影响**文档可读到的内容**，不影响任何消费方的解析。归类与配对读法照旧靠 `source` + `reverse`，两者都保留                                                                       |
 | 2026-09-07 | `GET /api/record` 追加 `digests[]`（§13）：逐日存证行（day/digest/prev/count/paramsDigest），最近 30 天。additive、零上游。配合同批给 `/api/dataset/record.csv` 末尾追加的 `signal_id` 列，「按 id 升序复算 sha256 即可验证」这句承诺**第一次可被执行**——此前公开导出里没有 id，历史摘要也只存在于 TG 频道消息里。同批把摘要结算时刻从 UTC 零点推迟到 **06:00**（过 entry 补发窗口，昨日成员集结构上冻结，复算才确定）。老消费方零影响                                                                                                                                                                                    |
 | 2026-09-07 | `GET /api/dataset/record.csv` 末尾追加 `signal_id` 列（§13）：additive，列序不变，按列名解析的消费方零影响                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 2026-09-04 | `GET /api/record` 的 `strategies[]` 追加 `realizedPnl`（§13）：该档 30d 窗内**已发布且已结算**信号的纸面盈亏合计（美元）。additive、零上游（与 `record` 同一条 SQL、同一批行取出）。⚠️ 口径咬死 `record`：同样只含有入场价的行（无价=无基准=不可评级，两边账都不进），所以它与 `record.wins/settled` 永远同分母。`null` = **判不了不是 0**——行集合为空，或其中任一行缺 `realized_pnl`；少一行的和是错的和，不是部分的和。老消费方零影响                                                                                                                                                                                   |

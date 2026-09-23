@@ -56,6 +56,18 @@ export const STRATEGY_CODE: Record<string, string> = {
   反分歧解除: "inverse_standoff_resolved",
   反高分独狼: "inverse_high_score_lone_wolf",
   反早期赢家: "inverse_early_winner_follow",
+  // 第五批(2026-09-23):发布即冻结,改名只改 name、code 永不变。
+  相对冲击: "relative_impact",
+  信号共振: "signal_confluence",
+  // ⚠️ 与设计稿 §2.2 字面量不同:设计稿写的是 "cohort_follow",与这一档
+  // 自己的 source 取值撞车(同批新钱包 params.source === "cohort_follow")
+  // —— 命名规则 2(见文件头)明确禁止这种写法,strategyCodes.test.ts「不与
+  // 任何 source 取值撞车」会当场判这条红。改用从 STRATEGY_EN 英文名
+  // "Fresh-Wallet Cohort" 派生的 fresh_wallet_cohort,规避撞车,语意不变。
+  同批新钱包: "fresh_wallet_cohort",
+  赛前巨鲸: "whale_follow_pregame",
+  滚球巨鲸: "whale_follow_inplay",
+  技能共识: "skill_consensus",
 };
 
 /**

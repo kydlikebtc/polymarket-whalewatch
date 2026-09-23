@@ -143,6 +143,12 @@ describe("冻结快照 —— 改任何一个 code 都会在这里红", () => {
       反分歧解除: "inverse_standoff_resolved",
       反高分独狼: "inverse_high_score_lone_wolf",
       反早期赢家: "inverse_early_winner_follow",
+      相对冲击: "relative_impact",
+      信号共振: "signal_confluence",
+      同批新钱包: "fresh_wallet_cohort",
+      赛前巨鲸: "whale_follow_pregame",
+      滚球巨鲸: "whale_follow_inplay",
+      技能共识: "skill_consensus",
     });
   });
 });
