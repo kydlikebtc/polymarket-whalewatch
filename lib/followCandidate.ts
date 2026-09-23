@@ -28,6 +28,12 @@ import {
 // 值导入,同上方六个 detector 的单向值依赖论证:sourceCohortFollow.ts 顶部对本
 // 文件的 import 全部是 `import type`,不构成运行时环。
 import { detectCohortFollowCandidates } from "./sourceCohortFollow";
+// 值导入,同上方七个 detector 的单向值依赖论证:sourceConfluence.ts 顶部对本
+// 文件的 import 全部是 `import type`,不构成运行时环。confluence 自己内部又
+// 直接从各族自己的文件导入 detector(不经这里的 DETECTORS),避免
+// followCandidate → sourceConfluence → followCandidate 的运行时环,见
+// sourceConfluence.ts 文件头注释。
+import { detectConfluenceCandidates } from "./sourceConfluence";
 import type { Trade } from "./types";
 
 // 纸面跟单的统一候选契约。所有信号源产出这一个结构,开仓循环只认它 ——
@@ -42,6 +48,7 @@ export const FOLLOW_SOURCE_KINDS = [
   "lone_wolf", // D1:高分单钱包
   "early_winner", // D2:early_winner 渠道钱包
   "cohort_follow", // 第五批:同批新钱包(复用 cohortBirth 检测)
+  "confluence", // 第五批:信号共振(≥2 检测族 + ≥2 不同钱包)
 ] as const;
 
 export type FollowSourceKind = (typeof FOLLOW_SOURCE_KINDS)[number];
@@ -233,12 +240,14 @@ export interface StrategyParams {
  * 不再 if/else 硬编码族。新增信号源 = 写一个纯函数(签名同 Detector)+ 在这里
  * 加一行,开仓代码(runFollowCycle 的护栏/查重/费用/执行层那一大段)零改动。
  *
- * 七个源(含第五批 cohort_follow)至此全部接线完毕:consensus(Task 2)、heavy
- * (Task 6)、lopsided(Task 8)、resolved(Task 9)、lone_wolf(Task 10)、
- * early_winner(Task 11)、cohort_follow(第五批,复用 cohortBirth 检测)。
- * 种子(Task 12)落地前不会有策略实际使用 lone_wolf/early_winner,但两者已是
- * 真实实现,不是占位 —— 空候选来自它们各自的判据(净买/评分/渠道成员未达标),
- * 不是「未接入」。
+ * 八个源(含第五批 cohort_follow、confluence)至此全部接线完毕:consensus
+ * (Task 2)、heavy(Task 6)、lopsided(Task 8)、resolved(Task 9)、lone_wolf
+ * (Task 10)、early_winner(Task 11)、cohort_follow(第五批,复用 cohortBirth
+ * 检测)、confluence(第五批,信号共振)。种子(Task 12)落地前不会有策略实际
+ * 使用 lone_wolf/early_winner,但两者已是真实实现,不是占位 —— 空候选来自
+ * 它们各自的判据(净买/评分/渠道成员未达标),不是「未接入」。第五批新增
+ * cohort_follow 与 confluence(设计 docs/plans/2026-09-23-strategy-tiers-batch5-
+ * design.md §3)。
  */
 export const DETECTORS: Record<FollowSourceKind, Detector> = {
   consensus: detectConsensusCandidates,
@@ -248,4 +257,5 @@ export const DETECTORS: Record<FollowSourceKind, Detector> = {
   lone_wolf: detectLoneWolfCandidates,
   early_winner: detectEarlyWinnerCandidates,
   cohort_follow: detectCohortFollowCandidates,
+  confluence: detectConfluenceCandidates,
 };
