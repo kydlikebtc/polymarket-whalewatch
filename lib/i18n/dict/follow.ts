@@ -4,7 +4,7 @@
 // 账户推演/操作历史/仓位明细)。
 //
 // 三类"数据即键"也收在此片(渲染处 t() 回查):
-//   · 19 档策略名 —— 英文名与 lib/xComposer.ts STRATEGY_EN 逐字一致,
+//   · 策略名 —— 英文名与 lib/xComposer.ts STRATEGY_EN 逐字一致,
 //     𝕏 播报与网页不能出现两套译名;
 //   · 信号族 FAMILY_META 的 title/blurb(blurb 是源码里多段字符串拼接后的
 //     整串,键必须是拼接结果);
@@ -297,23 +297,23 @@ export const DICT_FOLLOW: Record<string, string> = {
     "Strategy “{name}” currently holds no open paper positions",
 
   // --------------------------------- 信号族 FAMILY_META(title + 拼接 blurb)
-  "N 个聪明钱同时看多同一边,值不值得跟。":
-    "N smart-money wallets take the same side at once — is that worth following.",
+  "N 个聪明钱同时看多同一边,值不值得跟。「技能共识」与「激进」规则相同,只是计票的钱包换成技能池(按「在买入价基础上多赢了多少」选出)——两档成对读,差异就是选人方法的价值。":
+    "N smart-money wallets take the same side at once — is that worth following. Skill Consensus uses the same rules as Aggressive Consensus but only counts skill-pool wallets (picked by how much they beat their entry price) — read the two as a pair; the gap is what the picking method is worth.",
   异常大额: "Outsized fills",
-  "一笔巨额单本身算不算信号(不等第 N 人到位)。「反巨鲸」「反超级巨鲸」「反巨鲸精英」是对应正向档的反向对照:同一笔单、同一时刻买对面 —— 正向档持续亏而反向档持续赢,说明巨鲸大单在这个市场结构里更像流动性需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。":
-    "Is one huge fill a signal on its own, without waiting for an Nth wallet. Inverse Whale, Inverse Mega Whale and Inverse Elite Whale are the inverse controls of the matching forward tiers: same fill, same moment, opposite side. If the forward tier keeps losing while the inverse keeps winning, whale-sized orders in this market structure behave more like liquidity demand than information and should be read backwards; if both sides lose, execution cost is eating both.",
+  "一笔巨额单本身算不算信号(不等第 N 人到位)。「反巨鲸」「反超级巨鲸」「反巨鲸精英」是对应正向档的反向对照:同一笔单、同一时刻买对面 —— 正向档持续亏而反向档持续赢,说明巨鲸大单在这个市场结构里更像流动性需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。「赛前巨鲸」「滚球巨鲸」把「巨鲸」按开赛时间一分为二,看它的钱来自开赛前还是开赛后;「相对冲击」不看绝对金额,看这一笔占该市场 24 小时成交量的比例。":
+    "Is one huge fill a signal on its own, without waiting for an Nth wallet. Inverse Whale, Inverse Mega Whale and Inverse Elite Whale are the inverse controls of the matching forward tiers: same fill, same moment, opposite side. If the forward tier keeps losing while the inverse keeps winning, whale-sized orders in this market structure behave more like liquidity demand than information and should be read backwards; if both sides lose, execution cost is eating both. Pre-game Whale and In-play Whale split Whale Follow by kick-off time, to show whether its edge comes before or after the start; Relative Impact ignores absolute size and looks at the fill's share of the market's 24-hour volume.",
   '聪明钱意见不一致时,跟主导边还是少数边——「一边倒分歧」跟多数、「逆势少数边」跟少数,同一批市场、同一个形成时刻的一组对照,不是两个独立策略:主导边持续赢说明质量权重判据有效,少数边持续赢则提示评分体系可能有盲区,或少数派掌握了权重算法看不见的信息。「反分歧解除」(v4)同理是「分歧解除」的镜像:少数边认输时,正向跟主导边,反向买被放弃的那一边 —— 验证"认输"到底是趋势确认还是底部信号。':
     "When smart money disagrees, follow the dominant side or the minority. Lopsided Majority follows the majority, Contrarian Minority follows the minority — the same markets at the same formation moment, one control pair rather than two independent strategies. If the dominant side keeps winning, the quality-weighting criterion works; if the minority keeps winning, the scoring system may have a blind spot, or the minority holds information the weighting algorithm cannot see. Inverse Standoff Resolved (v4) mirrors Standoff Resolved the same way: when the minority capitulates, the forward tier follows the dominant side while the inverse buys the abandoned one — testing whether capitulation confirms the trend or marks the bottom.",
   钱包画像: "Wallet profile",
-  "一个足够好的钱包,一个人说了算吗。「反高分独狼」「反早期赢家」是对应正向档的反向对照:同一个钱包信号、同一时刻买对面 —— 画像档持续亏而反向档持续赢,说明该画像筛出的是反向指标人群,信号仍有价值,只是方向用反了。":
-    "Can one good enough wallet call it alone. Inverse Lone Wolf and Inverse Early Winner are the inverse controls of the matching forward tiers: same wallet signal, same moment, opposite side. If the profile tier keeps losing while the inverse keeps winning, the profile is selecting a contrarian-indicator crowd — the signal still has value, it was just pointed the wrong way.",
+  "一个足够好的钱包,一个人说了算吗。「反高分独狼」「反早期赢家」是对应正向档的反向对照:同一个钱包信号、同一时刻买对面 —— 画像档持续亏而反向档持续赢,说明该画像筛出的是反向指标人群,信号仍有价值,只是方向用反了。「同批新钱包」看的是一群几乎同时出生的新钱包同向重仓——画像是「新」而不是「好」;只能看到年龄已缓存的钱包(约四成,且不随机)。":
+    'Can one good enough wallet call it alone. Inverse Lone Wolf and Inverse Early Winner are the inverse controls of the matching forward tiers: same wallet signal, same moment, opposite side. If the profile tier keeps losing while the inverse keeps winning, the profile is selecting a contrarian-indicator crowd — the signal still has value, it was just pointed the wrong way. Fresh-Wallet Cohort follows a group of wallets born at almost the same time loading the same side — the profile is "new", not "good"; it only sees wallets whose age is cached (about 40%, and not at random).',
   其它: "Other",
-  "尚未归入以上四族的信号源。":
-    "Signal sources not yet assigned to the four families above.",
-  "各档持仓存在重叠(同一市场可能同时命中多个信号源——例如「激进」的持仓是「保守」的超集、「巨鲸精英」是「巨鲸」的子集)。每一档的战绩都是「只跟这一档」的独立假设下算出的,不可跨档相加;同理,每张卡的「建议跟单额度」也是单档口径——12 档一起跟所需的总资金,不是 12 个峰值之和。":
-    "Tiers hold overlapping positions — one market can trigger several signal sources at once (Aggressive Consensus is a superset of Conservative Consensus, Elite Whale a subset of Whale Follow). Every tier's record is computed under the standalone assumption of following that tier only, so records cannot be summed across tiers. The same goes for each card's Suggested copy size: it is a single-tier figure, and the bankroll needed to run all 12 tiers together is not the sum of 12 peaks.",
+  "尚未归入以上各族的信号源。":
+    "Signal sources not yet assigned to the families above.",
+  "各档持仓存在重叠(同一市场可能同时命中多个信号源——例如「激进」的持仓是「保守」的超集、「巨鲸精英」是「巨鲸」的子集)。每一档的战绩都是「只跟这一档」的独立假设下算出的,不可跨档相加;同理,每张卡的「建议跟单额度」也是单档口径——所有档一起跟所需的总资金,不是各档峰值之和。":
+    "Tiers hold overlapping positions — one market can trigger several signal sources at once (Aggressive Consensus is a superset of Conservative Consensus, Elite Whale a subset of Whale Follow). Every tier's record is computed under the standalone assumption of following that tier only, so records cannot be summed across tiers. The same goes for each card's Suggested copy size: it is a single-tier figure, and the capital needed to follow all tiers at once is not the sum of their individual peaks.",
 
-  // ------------------- 19 档策略名(与 lib/xComposer.ts STRATEGY_EN 一致)
+  // ------------------- 策略名(与 lib/xComposer.ts STRATEGY_EN 一致)
   保守: "Conservative Consensus",
   激进: "Aggressive Consensus",
   精英共识: "Elite Consensus",
@@ -333,6 +333,37 @@ export const DICT_FOLLOW: Record<string, string> = {
   反分歧解除: "Inverse Standoff Resolved",
   反高分独狼: "Inverse Lone Wolf",
   反早期赢家: "Inverse Early Winner",
+  // --------------------------------- 第五批(2026-09-23)
+  共振: "Confluence",
+  "不同来源的信号先后指向同一边,是否比单一来源更可信——「信号共振」要求至少两个不同检测族、至少两个不同钱包看多同一边。":
+    "Do signals from different sources that point at the same side deserve more trust than any single source — Signal Confluence needs at least two distinct detector families and at least two distinct wallets on the same side.",
+  相对冲击: "Relative Impact",
+  信号共振: "Signal Confluence",
+  // 「同批新钱包」的英译本条刻意不登记:该键已被 alerts.ts 占用(同批新钱包 →
+  // "New-wallet cohort",告警类型/TG 推送种类/市场卡标签三处共用同一个键),
+  // 而这一档需要的是与 lib/xComposer.ts STRATEGY_EN 一致的 "Fresh-Wallet
+  // Cohort"——两个译文不同,写进来会被 lib/i18n/dict.test.ts 的跨分片撞车闸
+  // 拦下(已按本文件顶部注释的流程先 grep 过 alerts.ts:是异值冲突,不是可以
+  // 安全去重的同值重复,故没有静默二选一,留给人工裁决)。现状:/follow 页
+  // t("同批新钱包")(卡片/列表 t(s.name) 调用)会取到 alerts.ts 的
+  // "New-wallet cohort",与 𝕏 播报用的 "Fresh-Wallet Cohort" 不一致 ——
+  // 需要人工决定统一到哪个译名(建议统一改 alerts.ts,因为这两处指的本就是
+  // 同一个"同批新钱包"概念,见 app/follow/page.tsx STRATEGY_EMOJI 注释里
+  // "deliberate reuse"的说明),再回来补上这一条。详见 task-11-report.md。
+  赛前巨鲸: "Pre-game Whale",
+  滚球巨鲸: "In-play Whale",
+  技能共识: "Skill Consensus",
+  仅开赛前: "pre-game only",
+  "仅滚球(开赛后)": "in-play only (after start)",
+  仅技能池钱包计票: "skill-pool wallets only",
+  "入场价≥{n}¢": "entry ≥{n}¢",
+  "占 24h 成交量 ≥{pct}%": "≥{pct}% of 24h volume",
+  "≥{n} 个检测族 · ≥{m} 个不同钱包同向":
+    "≥{n} detector families · ≥{m} distinct wallets on the same side",
+  "≥{n} 个 ≤{d} 天新钱包 · {h} 小时内出生":
+    "≥{n} wallets ≤{d} days old · born within {h}h",
+  "每个净买 ≥${v}": "each net buy ≥${v}",
+  "合计 ≥${v}": "total ≥${v}",
   // 容量标尺(第一梯队五件套,2026-08-28)
   "容量(+1¢) ~${a}": "Depth(+1¢) ~${a}",
   "容量(+1¢ · +3¢)": "Capacity (+1¢ · +3¢)",
