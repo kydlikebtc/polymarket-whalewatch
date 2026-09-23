@@ -73,7 +73,7 @@ What changes for real users:
 Commits: `1f8b576`, `458e647`, `db8bcdf`, `e9b3b71`, `d3fd8be`, `b58dbd1`, `979d993`, `b177957`,
 `322445e`, `53f76df`, `937172a`, `483d61b`, `3ff09e2`, `26147ba`, `3c2f914`, `ed199bb`, `2a384ca`,
 `51a3cc5`, `3eb1551`, `d31e2d1`, `932a94c`, `c38ac2e`, `1abf2b5`, `4f5fe28`, `c3b2dc5`, `ddaefa8`,
-`c2adfbc`, `0149e60`, `b8e5590`, plus the wrap-up commit.
+`c2adfbc`, `0149e60`, `b8e5590`, `e573859`, `d1a9900`.
 
 ### 2026-09-17 — Paid-tier plumbing, batch 1: expiry, ledger, entitlements — and the strategy centre starts checking who's asking
 
