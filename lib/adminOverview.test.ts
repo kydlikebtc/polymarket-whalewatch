@@ -200,6 +200,31 @@ describe("buildAdminSignalOverview", () => {
     db.close();
   });
 
+  it("ops.skillPool:从未计算为 null;算过后带出人数与是否过期", () => {
+    const db = openDb(":memory:");
+    expect(
+      buildAdminSignalOverview(db, { nowSec: 1000 }).ops.skillPool,
+    ).toBeNull();
+    db.prepare(
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('skill_pool_meta', ?)",
+    ).run(
+      JSON.stringify({
+        day: "2026-09-23",
+        computedAt: 1000,
+        candidates: 40,
+        eligible: 12,
+      }),
+    );
+    const sp = buildAdminSignalOverview(db, { nowSec: 1060 }).ops.skillPool;
+    expect(sp).toEqual({
+      day: "2026-09-23",
+      computedAt: 1000,
+      candidates: 40,
+      eligible: 12,
+      stale: false,
+    });
+  });
+
   it("通道积压:与投递循环同口径 —— 到点未投计入,未到点/已过期/已投递不计", () => {
     const db = openDb(":memory:");
     const sid = idOf(db, "巨鲸");

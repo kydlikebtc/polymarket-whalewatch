@@ -39,6 +39,18 @@ export interface MarketMeta {
    * as final. Also free on the same response.
    */
   umaDisputed: boolean | null;
+  /**
+   * 开赛时刻原样字符串(2026-09-23 实测 gamma /markets 同一响应自带,零新增
+   * 上游):gameStartTime 是 "YYYY-MM-DD HH:MM:SS+00"(空格分隔、非 ISO),
+   * eventStartTime 是 ISO。字段缺失 → null。它们**不是体育专属**:2026-09-24
+   * 抽样头部 500 个活跃市场,有 38 个非体育市场也带 gameStartTime —— 所以赛前/
+   * 滚球巨鲸会把这类「窗口进行中」的非体育市场一并切进去,读这两档要配
+   * walk-forward 的体育切分(设计 §2.3 实施修正)。解析一律走
+   * parseGammaTs / marketStartTs。第五批赛前/滚球巨鲸 phase 护栏的唯一依据
+   * —— 与 lib/xPregame.ts 按 endDate 定义的「赛前」(距计划结束 1–6h)不是一回事。
+   */
+  gameStartTime: string | null;
+  eventStartTime: string | null;
 }
 
 /**
@@ -142,6 +154,33 @@ const jsonArr = (v: unknown): unknown[] => {
   return [];
 };
 
+/**
+ * gamma 时间字段有两种格式:closedTime / gameStartTime 是
+ * "YYYY-MM-DD HH:MM:SS+00"(空格分隔、"+00" 结尾,Date.parse 直接吃会失败),
+ * eventStartTime / endDate 是 ISO。统一解析成秒;坏值 → null。
+ * 从 lib/earlyWinner.ts 的 parseClosedTime 原样上提(那里改为委托本函数),
+ * 两处格式问题只修一处。
+ */
+export function parseGammaTs(s: string | null | undefined): number | null {
+  if (!s) return null;
+  let iso = s.trim().replace(" ", "T");
+  // "+00" / "+0000" → "+00:00" so Date.parse treats it as a proper offset.
+  const m = iso.match(/([+-]\d{2})(\d{2})?$/);
+  if (m && !iso.endsWith("Z") && !/[+-]\d{2}:\d{2}$/.test(iso)) {
+    iso = iso.slice(0, -m[0].length) + m[1] + ":" + (m[2] ?? "00");
+  }
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+/** 开赛时刻(秒):gameStartTime 优先(市场级),缺失退 eventStartTime;都缺 → null。 */
+export function marketStartTs(
+  meta: Pick<MarketMeta, "gameStartTime" | "eventStartTime"> | null | undefined,
+): number | null {
+  if (!meta) return null;
+  return parseGammaTs(meta.gameStartTime) ?? parseGammaTs(meta.eventStartTime);
+}
+
 // Lenient row normalization — gamma rows vary across market types, so missing
 // fields degrade to null instead of dropping the whole market.
 function normalize(row: Record<string, unknown>): MarketMeta | null {
@@ -167,6 +206,10 @@ function normalize(row: Record<string, unknown>): MarketMeta | null {
       row.umaResolutionStatus,
       row.umaResolutionStatuses,
     ),
+    gameStartTime:
+      typeof row.gameStartTime === "string" ? row.gameStartTime : null,
+    eventStartTime:
+      typeof row.eventStartTime === "string" ? row.eventStartTime : null,
   };
 }
 
@@ -239,7 +282,8 @@ const DEFAULT_TTL_SEC = 3600;
 // every stale-shaped row a cache miss exactly once.
 //   1 → 2: feesEnabled / feeType / feeSchedule / umaDisputed
 //   2 → 3: clobTokenIds(反向对照档翻边定位对面 token 用)
-const META_V = 3;
+//   3 → 4: gameStartTime / eventStartTime(第五批赛前/滚球巨鲸 phase 护栏用)
+const META_V = 4;
 
 // A closed-but-DISPUTED market is not final — UMA can overturn it — so it must
 // keep refreshing instead of inheriting the permanent-cache rule.

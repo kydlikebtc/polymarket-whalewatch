@@ -92,8 +92,8 @@ describe("fitPost", () => {
 });
 
 describe("STRATEGY_EN", () => {
-  it("covers all 19 seed tiers and falls back to the original name", () => {
-    expect(Object.keys(STRATEGY_EN)).toHaveLength(19);
+  it("covers all 25 seed tiers and falls back to the original name", () => {
+    expect(Object.keys(STRATEGY_EN)).toHaveLength(25);
     expect(strategyEn("反巨鲸")).toBe("Inverse Whale");
     expect(strategyEn("一边倒分歧")).toBe("Lopsided Majority");
     expect(strategyEn("未知新档")).toBe("未知新档");
@@ -756,7 +756,7 @@ describe("composeWeeklyPost", () => {
     });
     expect(t).toBe(
       "📊 WEEKLY REPORT · Aug 10–16\n\n" +
-        "19 paper strategies tracking Polymarket smart money\n\n" +
+        "Paper strategies tracking Polymarket smart money\n\n" +
         "✅ 42 settled · 55% win rate\n" +
         "💰 PnL +$1.2K\n" +
         "🏆 Best: Mega Whale +12.3% ROI\n\n" +

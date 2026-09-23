@@ -823,7 +823,7 @@ export interface WeeklyPostInput {
  *
  *   📊 WEEKLY REPORT · Aug 10–16
  *
- *   19 paper strategies tracking Polymarket smart money
+ *   Paper strategies tracking Polymarket smart money
  *
  *   ✅ 42 settled · 55% win rate
  *   💰 PnL +$1.2K
@@ -859,7 +859,7 @@ export function composeWeeklyPost(i: WeeklyPostInput): string {
   }
   return (
     `📊 WEEKLY REPORT · ${i.weekLabel}\n\n` +
-    `19 paper strategies tracking Polymarket smart money\n\n` +
+    `Paper strategies tracking Polymarket smart money\n\n` +
     `${settledLine}\n` +
     `💰 PnL ${pnl}\n` +
     `🏆 Best: ${strategyEn(i.bestName)} ${roi} ROI\n\n` +
@@ -980,7 +980,7 @@ export function composeScorecardPost(i: ScorecardPostInput): string {
   return build(0, false);
 }
 
-// 19 档种子名 → 英文(与 lib/db.ts seeds v4 一一对应;新档缺映射时回退原名,
+// 全部档种子名 → 英文(与 lib/db.ts seeds 一一对应;新档缺映射时回退原名,
 // 宁可中文名出现在英文帖里也不显示错误翻译)。
 // ---- 市场脉搏日帖(内容引擎,2026-08-27) ------------------------------------
 
@@ -1166,6 +1166,12 @@ export const STRATEGY_EN: Record<string, string> = {
   反分歧解除: "Inverse Standoff Resolved",
   反高分独狼: "Inverse Lone Wolf",
   反早期赢家: "Inverse Early Winner",
+  相对冲击: "Relative Impact",
+  信号共振: "Signal Confluence",
+  同批新钱包: "Fresh-Wallet Cohort",
+  赛前巨鲸: "Pre-game Whale",
+  滚球巨鲸: "In-play Whale",
+  技能共识: "Skill Consensus",
 };
 
 export function strategyEn(name: string): string {

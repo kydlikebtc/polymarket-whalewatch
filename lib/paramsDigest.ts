@@ -57,7 +57,7 @@ function stableStringify(v: unknown): string {
 /**
  * 当前规则集的完整快照。三个来源,合起来就是「信号为什么会长成这样」:
  *
- *  1. `follow_strategies` —— 19 档的检测参数、启停、是否进对外投递;
+ *  1. `follow_strategies` —— 全部档的检测参数、启停、是否进对外投递;
  *  2. `bus_defs` —— ① 原始事件线的阈值档(large/consensus/discovery);
  *  3. `config` 里**曾经出现在 config_history 的每一个键**的当前值。
  *

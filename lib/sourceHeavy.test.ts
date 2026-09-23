@@ -48,6 +48,8 @@ const ctx = (over: Partial<DetectorCtx> = {}): DetectorCtx => ({
   contested: [],
   earlyWinnerWallets: new Set(),
   prevTilt: new Map(),
+  skillSmart: new Map(),
+  walletAges: {},
   ...over,
 });
 
@@ -289,5 +291,87 @@ describe("detectHeavyCandidates — wallets 快照(向前落库)", () => {
       { wallet: "0xa", netUsd: c.totalNetUsd, score: 80 },
     ]);
     expect(c.totalNetUsd).toBe(80_000);
+  });
+});
+
+describe("detectHeavyCandidates — earliestArrival(只给信号共振用)", () => {
+  // 同一 (市场,方向):最早达标的一笔(1100,$60k)≠ 金额最大的一笔(1400,
+  // $100k)。另有三笔「更早但不该算」的成交,专门拆穿「最早」取错范围的实现:
+  // 1000 那笔金额不够、1050 那笔是 SELL、500 那笔已出新鲜度窗口(nowSec 1500,
+  // freshSec 900)。
+  const trades = [
+    mk({
+      proxyWallet: "0xA",
+      transactionHash: "0x1",
+      size: 120_000,
+      price: 0.5,
+      timestamp: 1100,
+    }),
+    mk({
+      proxyWallet: "0xB",
+      transactionHash: "0x2",
+      size: 200_000,
+      price: 0.5,
+      timestamp: 1400,
+    }),
+    mk({
+      proxyWallet: "0xA",
+      transactionHash: "0x3",
+      size: 40_000,
+      price: 0.5,
+      timestamp: 1000,
+    }),
+    mk({
+      proxyWallet: "0xB",
+      transactionHash: "0x4",
+      side: "SELL",
+      size: 400_000,
+      price: 0.5,
+      timestamp: 1050,
+    }),
+    mk({
+      proxyWallet: "0xA",
+      transactionHash: "0x5",
+      size: 200_000,
+      price: 0.5,
+      timestamp: 500,
+    }),
+  ];
+
+  it("缺省(不传 / {} / earliestArrival:false)输出逐字段相同 —— 巨鲸各档行为不变", () => {
+    const base = detectHeavyCandidates(trades, params(), ctx());
+    // 钉死巨鲸档的既有输出:折叠取金额最大那笔,formationTs 是那一笔的 ts。
+    expect(base).toEqual([
+      {
+        conditionId: "0xc",
+        outcome: "Yes",
+        outcomeIndex: 0,
+        asset: "asset1",
+        title: "Market Title",
+        slug: "market-slug",
+        eventSlug: "event-slug",
+        formationTs: 1400,
+        referencePrice: 0.5,
+        sourceKind: "heavy",
+        walletCount: 1,
+        totalNetUsd: 100_000,
+        wallets: [{ wallet: "0xb", netUsd: 100_000, score: 80 }],
+      },
+    ]);
+    expect(detectHeavyCandidates(trades, params(), ctx(), {})).toEqual(base);
+    expect(
+      detectHeavyCandidates(trades, params(), ctx(), {
+        earliestArrival: false,
+      }),
+    ).toEqual(base);
+  });
+
+  it("earliestArrival:formationTs = 最早一笔达标成交的 ts,其余字段仍取最大那笔", () => {
+    const [base] = detectHeavyCandidates(trades, params(), ctx());
+    const [early] = detectHeavyCandidates(trades, params(), ctx(), {
+      earliestArrival: true,
+    });
+    expect(early.formationTs).toBe(1100);
+    expect({ ...early, formationTs: base.formationTs }).toEqual(base);
   });
 });

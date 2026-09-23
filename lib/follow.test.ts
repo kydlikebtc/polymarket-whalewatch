@@ -460,6 +460,49 @@ describe("buildFollowView", () => {
     expect(dirty.strategies[0].params.reverse).toBe(false);
   });
 
+  it("第五批字段透出到展示参数;缺失为 undefined;pool=default 视为未设", () => {
+    const { strategies } = buildFollowView(
+      [
+        strat({
+          id: 21,
+          name: "滚球巨鲸",
+          params_json: JSON.stringify({
+            source: "heavy",
+            minSingleFillUsd: 5000,
+            phase: "inplay",
+            pool: "skill",
+            minImpact24h: 0.3,
+            minPrice: 0.05,
+            sizeUsd: 500,
+          }),
+        }),
+        strat({
+          id: 22,
+          name: "巨鲸",
+          params_json: JSON.stringify({
+            source: "heavy",
+            minSingleFillUsd: 50000,
+            pool: "default",
+            sizeUsd: 500,
+          }),
+        }),
+      ],
+      [],
+      {},
+    );
+    const [a, b] = strategies.map((s) => s.params);
+    expect(a).toMatchObject({
+      phase: "inplay",
+      pool: "skill",
+      minImpact24h: 0.3,
+      minPrice: 0.05,
+    });
+    expect(b.phase).toBeUndefined();
+    expect(b.pool).toBeUndefined();
+    expect(b.minImpact24h).toBeUndefined();
+    expect(b.minPrice).toBeUndefined();
+  });
+
   it("params_json 损坏/为空/缺字段 → 安全默认,不抛", () => {
     const { strategies } = buildFollowView(
       [
@@ -1180,5 +1223,119 @@ describe("parseStrategy — source/maxPrice/freshSec 扩展", () => {
     expect(s!.reverse).toBe(false);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("reverse"));
     warnSpy.mockRestore();
+  });
+});
+
+describe("parseStrategy — 第五批通用参数(设计 §4)", () => {
+  const heavy = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      source: "heavy",
+      minSingleFillUsd: 50000,
+      sizeUsd: 500,
+      ...extra,
+    });
+
+  it("缺失 = 不启用:原档解析结果不带任何新字段", () => {
+    const s = parseStrategyForTest(1, heavy())!;
+    expect(s.minPrice).toBeUndefined();
+    expect(s.phase).toBeUndefined();
+    expect(s.pool).toBeUndefined();
+    expect(s.minImpact24h).toBeUndefined();
+  });
+
+  it("合法值生效", () => {
+    const s = parseStrategyForTest(
+      2,
+      heavy({
+        minPrice: 0.05,
+        phase: "pregame",
+        pool: "skill",
+        minImpact24h: 0.3,
+      }),
+    )!;
+    expect(s).toMatchObject({
+      minPrice: 0.05,
+      phase: "pregame",
+      pool: "skill",
+      minImpact24h: 0.3,
+    });
+  });
+
+  it.each([
+    ["phase", "live"],
+    ["phase", 1],
+    ["pool", "elite"],
+    ["minPrice", 5],
+    ["minPrice", 0],
+    ["minPrice", 1],
+    ["minImpact24h", 30],
+    ["minImpact24h", 0],
+    // 共振的两个门槛(终审 M-11):必须是 ≥2 的整数。写成 1 共振就退化了
+    // (单族即开 / 一个钱包说两遍也算),小数/字符串是配置手滑 —— 都整条跳过。
+    ["minFamilies", 1],
+    ["minFamilies", 0],
+    ["minFamilies", 2.5],
+    ["minFamilies", "2"],
+    ["minFamilies", null],
+    ["minDistinctWallets", 1],
+    ["minDistinctWallets", -2],
+    ["minDistinctWallets", 2.5],
+    ["minDistinctWallets", "2"],
+  ])("%s=%j 显式非法 → 整条策略跳过(不退化成另一个档)", (k, v) => {
+    expect(parseStrategyForTest(3, heavy({ [k]: v }))).toBeNull();
+  });
+
+  it("共振门槛非法 → 整条跳过并留痕;≥2 的整数照常生效", () => {
+    const confluence = (extra: Record<string, unknown>) =>
+      JSON.stringify({
+        source: "confluence",
+        minFamilies: 2,
+        minDistinctWallets: 2,
+        minPrice: 0.05,
+        sizeUsd: 500,
+        ...extra,
+      });
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(
+        parseStrategyForTest(6, confluence({ minFamilies: 1 })),
+      ).toBeNull();
+      expect(
+        warnSpy.mock.calls.some((a) => String(a[0]).includes("minFamilies=1")),
+      ).toBe(true);
+      expect(
+        parseStrategyForTest(
+          6,
+          confluence({ minFamilies: 3, minDistinctWallets: 4 }),
+        ),
+      ).toMatchObject({ minFamilies: 3, minDistinctWallets: 4 });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("族专属数值字段原样透传(非数值 → undefined)", () => {
+    const s = parseStrategyForTest(
+      4,
+      heavy({
+        minFamilies: 2,
+        minDistinctWallets: 2,
+        maxAgeDays: 7,
+        birthSpanHours: 48,
+        minTotalUsd: 10000,
+      }),
+    )!;
+    expect(s).toMatchObject({
+      minFamilies: 2,
+      minDistinctWallets: 2,
+      maxAgeDays: 7,
+      birthSpanHours: 48,
+      minTotalUsd: 10000,
+    });
+    // minFamilies/minDistinctWallets 非法已改为整条跳过(见上);同批族的数值
+    // 字段仍是「非数值 → undefined,由 detector 退 DEFAULT_COHORT」。
+    expect(
+      parseStrategyForTest(5, heavy({ maxAgeDays: "7" }))!.maxAgeDays,
+    ).toBeUndefined();
   });
 });

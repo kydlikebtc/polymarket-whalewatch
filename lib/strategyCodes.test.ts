@@ -119,7 +119,7 @@ describe("档位码的命名规则", () => {
 });
 
 describe("冻结快照 —— 改任何一个 code 都会在这里红", () => {
-  it("19 档的 code 逐条钉死", () => {
+  it("25 档的 code 逐条钉死", () => {
     // ⚠️ 这份快照红了不是"更新期望值"就完事:code 一旦发布,订阅方已经把它
     // 写进代码和配置,改名等于**静默破坏所有下游**。真要改,先走契约变更
     // 流程(docs/api-access.md §16 记一笔 + 通知订阅方 + 给过渡期)。
@@ -143,6 +143,12 @@ describe("冻结快照 —— 改任何一个 code 都会在这里红", () => {
       反分歧解除: "inverse_standoff_resolved",
       反高分独狼: "inverse_high_score_lone_wolf",
       反早期赢家: "inverse_early_winner_follow",
+      相对冲击: "relative_impact",
+      信号共振: "signal_confluence",
+      同批新钱包: "fresh_wallet_cohort",
+      赛前巨鲸: "whale_follow_pregame",
+      滚球巨鲸: "whale_follow_inplay",
+      技能共识: "skill_consensus",
     });
   });
 });

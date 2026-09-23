@@ -304,6 +304,39 @@ export default function HealthSection({
               </>
             )}
           </StatCard>
+          <StatCard label="技能池(技能共识计票)" icon="🎓">
+            {ops.skillPool ? (
+              <>
+                <div className="kpi-value">
+                  {ops.skillPool.eligible} / {ops.skillPool.candidates}
+                </div>
+                <div className="kpi-sub">
+                  达标 / 候选钱包 · {ops.skillPool.day} 快照 ·{" "}
+                  {agoText(ops.skillPool.computedAt)}
+                </div>
+                {ops.skillPool.stale && (
+                  <Tag variant="down">已超 48h,技能共识停开</Tag>
+                )}
+                {!ops.skillPool.stale && ops.skillPool.eligible < 10 && (
+                  <div className="kpi-sub">
+                    达标不足 10 个,技能共识几乎开不出仓
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div
+                  className="kpi-value"
+                  style={{ color: "var(--ww-text-faint)" }}
+                >
+                  尚未计算
+                </div>
+                <div className="kpi-sub">
+                  每个 UTC 日 00:30 后首轮共识循环计算
+                </div>
+              </>
+            )}
+          </StatCard>
           <StatCard label="SQLite 每日快照" icon="💾">
             {ops.backupDay ? (
               <div className="kpi-value">{ops.backupDay}</div>

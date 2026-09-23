@@ -18,16 +18,18 @@ import {
 // 前者对所有非 admin 身份一视同仁,后者才随身份变化。
 
 /**
- * 公开面保留的两个参数字段。
+ * 公开面保留的四个参数字段。
  *
  * 它们不是阈值,是档位的**身份**:source 决定这一档画在哪个信号族下
  * (app/follow/page.tsx 的 familyOf),reverse 决定要不要挂「反向对照」标签。
- * 一并剥掉会让页面把 19 档全堆进同一族、并且认不出对照档 —— 那是功能损坏,
+ * 一并剥掉会让页面把所有档全堆进同一族、并且认不出对照档 —— 那是功能损坏,
  * 不是信息收窄。两者都不泄露任何门槛数值。
  */
 export type PublicParams = {
   source?: string;
   reverse?: boolean;
+  phase?: string;
+  pool?: string;
   /**
    * showParams=true 时其余参数字段原样透传,false 时这里一个键都没有。
    *
@@ -58,6 +60,10 @@ function stripParams(params: Record<string, unknown>): PublicParams {
   const out: PublicParams = {};
   if (typeof params.source === "string") out.source = params.source;
   if (typeof params.reverse === "boolean") out.reverse = params.reverse;
+  // 第五批(设计 D3):phase / pool 同 source / reverse 一样是档位身份 ——
+  // 档名「赛前巨鲸」「技能共识」本身已说明,不泄露任何门槛数值。
+  if (typeof params.phase === "string") out.phase = params.phase;
+  if (typeof params.pool === "string") out.pool = params.pool;
   return out;
 }
 

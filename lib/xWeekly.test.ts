@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { openDb, type DB } from "./db";
+import {
+  DEFAULT_FOLLOW_DISPLAY,
+  setFollowDisplaySettings,
+} from "./followDisplaySettings";
 import { buildWeeklyReport, maybeWeeklyPost } from "./xWeekly";
 import type { XClient } from "./xPublisher";
 
@@ -91,6 +95,70 @@ describe("buildWeeklyReport", () => {
       (2 / 3) * 100,
       6,
     );
+  });
+});
+
+describe("buildWeeklyReport 只统计公开页露出的档(终审 I-2,真剥离)", () => {
+  // 周报喂 OG 图卡、TG 周报、X 周报三处公开出口:未露出的档连同它的仓位
+  // 在周报里必须不存在 —— 行里没有,合计(结算数/胜负/盈亏)里也没有。
+  const seedMixed = (db: DB) => {
+    seedPosition(db, "巨鲸", 100, MONDAY_13 - 86400); // whale_follow,露出
+    seedPosition(db, "同批新钱包", 500, MONDAY_13 - 2 * 86400); // 未露出
+    seedPosition(db, "相对冲击", -40, MONDAY_13 - 3 * 86400); // 未露出
+  };
+  const onlyWhaleVisible = (db: DB) =>
+    setFollowDisplaySettings(db, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      visibleCodes: ["whale_follow"],
+    });
+
+  it("有已保存白名单:未露出档的仓位既不进 rows,也不进合计", () => {
+    const db = openDb(":memory:");
+    seedMixed(db);
+    onlyWhaleVisible(db);
+    const r = buildWeeklyReport(db, MONDAY_13);
+    expect(r.rows.map((x) => x.name)).toEqual(["巨鲸"]);
+    expect(r.settled).toBe(1);
+    expect(r.wins).toBe(1);
+    expect(r.losses).toBe(0);
+    expect(r.pnlUsd).toBeCloseTo(100, 6);
+    expect(r.winRatePct).toBeCloseTo(100, 6);
+  });
+
+  it("visibleCodes = null(从未保存,或显式存成全露出)→ 与今天一致,全档计入", () => {
+    const db = openDb(":memory:");
+    seedMixed(db);
+    const before = buildWeeklyReport(db, MONDAY_13);
+    expect(before.settled).toBe(3);
+    expect(before.pnlUsd).toBeCloseTo(560, 6);
+    expect(before.rows.map((x) => x.name)).toEqual([
+      "同批新钱包",
+      "巨鲸",
+      "相对冲击",
+    ]);
+    setFollowDisplaySettings(db, {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      visibleCodes: null,
+    });
+    expect(buildWeeklyReport(db, MONDAY_13)).toEqual(before);
+  });
+
+  it("X 周报的 Best 不会点名未露出的档;全部结算都在未露出档 → 当空周不发", async () => {
+    const db = openDb(":memory:");
+    seedMixed(db);
+    onlyWhaleVisible(db);
+    const client = fakeClient();
+    expect(await maybeWeeklyPost(deps(db, client))).toBe(true);
+    // 同批新钱包的周 ROI(+100%)最高,但它不在公开页 —— Best 只能是巨鲸。
+    expect(client.pngPosts[0].text).toContain("Best: Whale Follow");
+    expect(client.pngPosts[0].text).not.toContain("Fresh-Wallet Cohort");
+
+    const db2 = openDb(":memory:");
+    seedPosition(db2, "同批新钱包", 500, MONDAY_13 - 86400);
+    onlyWhaleVisible(db2);
+    const client2 = fakeClient();
+    expect(await maybeWeeklyPost(deps(db2, client2))).toBe(false);
+    expect(client2.pngPosts).toHaveLength(0);
   });
 });
 

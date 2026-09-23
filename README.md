@@ -43,7 +43,7 @@ A whale on Polymarket rarely announces themselves. They split a big position int
 | ⚖️  | **Disagreement detection** | Smart money split across OPPOSING outcomes — a quality-weighted balance                          |
 | 📈  | **Track records**          | Settled win-rate · authoritative net PnL on every wallet, plus a full dossier                    |
 | 📐  | **Validation loop**        | 1h/24h follow-through + settlement result on **every** alert it fired                            |
-| 🧾  | **Strategy centre**        | 19 paper strategies incl. 6 reverse controls, executed against real order books                  |
+| 🧾  | **Strategy centre**        | 25 paper strategies incl. 6 reverse controls, executed against real order books                  |
 | 📜  | **Public scorecard**       | Signals actually published, hashed into a daily append-only digest chain                         |
 | 🔌  | **Signals API**            | Machine feed with realtime/delayed tiers, per-key scoping, HMAC webhooks                         |
 |  𝕏  | **Auto-broadcast**         | Whale fills, consensus, pre-game roundups, a daily settlement card and a weekly report card to X |
@@ -70,7 +70,7 @@ A whale on Polymarket rarely announces themselves. They split a big position int
 - **Consensus** (`/consensus`) — a 5-minute loop scans a 6h window and fires `🔥 聪明钱共识` when ≥N whitelist wallets each net-buy ≥$X of the same outcome, alerting only on **formation and escalation**, never on repeats.
 - **Disagreement** — when smart money piles into _opposing_ outcomes, the naive view reports two contradictory "consensuses". Disagreement detection collapses that into one honest signal: a **quality-weighted balance** (net buy × wallet score) that leans 一边倒 or 势均力敌. Same-wallet-both-sides hedgers are dropped as fake opposition, and the two states are **mutually exclusive** — a contested market can never masquerade as consensus.
 - **Validation loop** (📐) — every fired alert gets its 1h/24h price follow-through and final settlement result backfilled on a 10-minute cadence, whether or not anyone looked at it. Confidence intervals are computed **per market, not per alert**, because many alerts in one market are copies of a single random outcome.
-- **Strategy centre** (`/follow`) — 19 paper strategies across 6 detector families, including **6 reverse controls** that take the opposite side of the same signal. Entry uses a real CLOB order-book snapshot walked level by level, so modelled slippage is execution cost rather than a guess, and protocol taker fees are charged (Polymarket is _not_ fee-free: 72 of the top 100 markets have fees enabled, covering 57.8% of 24h volume). Zero real capital, at every step.
+- **Strategy centre** (`/follow`) — 25 paper strategies across 8 detector families, including **6 reverse controls** that take the opposite side of the same signal. Entry uses a real CLOB order-book snapshot walked level by level, so modelled slippage is execution cost rather than a guess, and protocol taker fees are charged (Polymarket is _not_ fee-free: 72 of the top 100 markets have fees enabled, covering 57.8% of 24h volume). Zero real capital, at every step.
 - **Public scorecard** (`/record`) — only counts signals that were actually **published** through a delivery channel, not the full paper history. Each UTC day of published signals is hashed into an append-only digest chain posted to the public Telegram channel, so the record cannot be quietly edited after the fact.
 
 ### Layer 4 — getting signals out
@@ -225,7 +225,7 @@ State lives in one SQLite file (38 tables). Most of it is **rebuildable cache** 
 - [x] Discovery channels behind a recurrence + track-record admission gate
 - [x] Wallet dossier with live holdings, odds-band histogram and on-chain idle cash
 - [x] Validation loop: 1h/24h follow-through + settlement backfill on every alert
-- [x] Strategy centre: 19 tiers, order-book execution modelling, protocol fees, 6 reverse controls
+- [x] Strategy centre: 25 tiers, order-book execution modelling, protocol fees, 6 reverse controls
 - [x] Event sub-categories (sports drilled to league level)
 - [x] Deep analysis panel + track×strategy edge matrix + exit counterfactuals
 - [x] Signal bus, subscriber API keys, HMAC webhooks, daily digest chain, public scorecard

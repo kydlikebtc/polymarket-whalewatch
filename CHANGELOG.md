@@ -37,6 +37,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-09-23 — Strategy centre batch 5: six new tiers (19 → 25), two new detector families, a skill pool
+
+Six paper tiers join the strategy centre, each built to answer one question the 2026-09-23 public-data
+review left open: does _relative_ size matter when absolute size does not (Relative Impact)? Are two
+independent sources agreeing better than one (Signal Confluence)? Do wallets born together and betting
+together carry information (Fresh-Wallet Cohort)? Does the whale family's edge come from before or after
+kick-off (Pre-game / In-play Whale)? Does picking wallets by price-calibrated skill beat picking them by
+P&L (Skill Consensus)? Design: `docs/plans/2026-09-23-strategy-tiers-batch5-design.md`.
+
+What changes for real users:
+
+- **No new cards, curves, params or positions on the public `/follow` page.** All six tiers ship with
+  push off and outside the saved visibility whitelist; `/manage` and the admin preview show all 25.
+  Exposing them is a `/manage` toggle. The public family descriptions do mention the new tiers by name,
+  as they already do for the hidden reverse-control tiers.
+- **API: `strategy.source` gains two values, `confluence` and `cohort_follow`.** Additive, but clients
+  that hard-code the source enum must allow them. The two new identity fields, `phase` and `pool`, appear
+  only in the `params` of the site-internal `/api/follow`, which is outside the API contract; contract
+  consumers should identify those tiers by `code`.
+- **The weekly report now counts only tiers shown on the public `/follow` page.** The OG weekly card,
+  the TG weekly and the X weekly all read one aggregate, which used to include every tier — so a hidden
+  tier could be named publicly ("Best: Fresh-Wallet Cohort") next to a `/follow` link that doesn't show
+  it. It now uses the same visibility whitelist as the public page and drops hidden tiers from both the
+  per-tier rows and the headline totals (settled, wins/losses, P&L). This also removes the tiers that
+  were already hidden in production before this batch, so from the first weekly after deploy the totals
+  cover the visible tiers only and are not comparable with earlier weeks' posts.
+- **The daily params digest changes once, on deploy day.** It fingerprints every strategy row, so six new
+  rows change it even though none of the original 19 rows changed by a byte.
+- **One-time gamma refetch.** `META_V` 3 → 4 adds kick-off times; every cached market is refetched once
+  when next touched, then cached as before.
+- **`/manage` health page gains a skill-pool card**, red when the snapshot is older than 48 hours (the
+  Skill Consensus tier stops opening positions at that point).
+
+Commits: `1f8b576`, `458e647`, `db8bcdf`, `e9b3b71`, `d3fd8be`, `b58dbd1`, `979d993`, `b177957`,
+`322445e`, `53f76df`, `937172a`, `483d61b`, `3ff09e2`, `26147ba`, `3c2f914`, `ed199bb`, `2a384ca`,
+`51a3cc5`, `3eb1551`, `d31e2d1`, `932a94c`, `c38ac2e`, `1abf2b5`, `4f5fe28`, `c3b2dc5`, `ddaefa8`,
+`c2adfbc`, `0149e60`, `b8e5590`, `e573859`, `d1a9900`.
+
 ### 2026-09-17 — Paid-tier plumbing, batch 1: expiry, ledger, entitlements — and the strategy centre starts checking who's asking
 
 This is not invisible infrastructure. Four things change for real users the moment it ships

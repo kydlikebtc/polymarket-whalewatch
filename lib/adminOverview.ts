@@ -2,6 +2,7 @@ import type { DB } from "./db";
 import { ENTRY_MAX_AGE_SEC } from "./signalDelivery";
 import { DIGEST_DAY_KEY, DIGEST_PREV_KEY } from "./signalDigest";
 import type { SignalRecord } from "./signalRecord";
+import { readSkillPoolMeta, SKILL_MAX_AGE_SEC } from "./skillPool";
 import { strategyCode } from "./strategyCodes";
 import { sourceOf } from "./strategyFeed";
 import { countStraySettlements, strategyRecord30d } from "./strategySignals";
@@ -352,6 +353,17 @@ export interface AdminSignalOverview {
      * 带闸上线」的每次裁决都引用那个估算。
      */
     upstream: UpstreamStats;
+    /**
+     * 技能池快照(第五批,lib/skillPool.ts):技能共识靠它计票。null = 从未计算;
+     * stale = 超过 48h,此时技能共识 fail-closed 不开仓 —— 运营者要能一眼看见。
+     */
+    skillPool: {
+      day: string;
+      computedAt: number;
+      candidates: number;
+      eligible: number;
+      stale: boolean;
+    } | null;
   };
 }
 
@@ -553,6 +565,12 @@ export function buildAdminSignalOverview(
       channels,
       settlementReconcile,
       upstream: readUpstreamStats(db, { nowSec }),
+      skillPool: (() => {
+        const m = readSkillPoolMeta(db);
+        return m
+          ? { ...m, stale: nowSec - m.computedAt > SKILL_MAX_AGE_SEC }
+          : null;
+      })(),
     },
   };
 }

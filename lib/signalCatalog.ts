@@ -36,7 +36,7 @@ export interface BusCatalogEntry {
 export interface StrategyCatalogEntry {
   /** 跨部署稳定的档位码(§8.3「认档用它」);null = 运营手工建、未登记码。 */
   code: string | null;
-  /** 检测器族:heavy / consensus / lopsided / resolved / lone_wolf / early_winner。 */
+  /** 检测器族:heavy / consensus / lopsided / resolved / lone_wolf / early_winner / confluence / cohort_follow。 */
   source: string;
   /**
    * 该档会发出的事件种类(2026-08-31)。买入(entry)与兑现(settle)是

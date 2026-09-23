@@ -177,7 +177,7 @@ type FollowStrategyView = {
     // 进场价偏离护栏(¢)。server 侧 parseParamsView 恒有值(默认 10);类型上留
     // 可选以对旧响应宽容,展示时按 10 兜底。
     maxEntryDeviationCents?: number;
-    // 12 档扩充(Task 13):source 决定这一档属于哪个信号族(见 familyOf);
+    // 全部档扩充(Task 13):source 决定这一档属于哪个信号族(见 familyOf);
     // maxPrice/freshSec 是全局护栏,server 侧 parseParamsView 恒有值,可选只
     // 为兼容旧响应。其余五个是各信号族的专属阈值——只有对应 source 的策略
     // 才会有值,其它策略里恒为 undefined(不是"阈值 0","缺失"与"阈值为 0"
@@ -194,6 +194,18 @@ type FollowStrategyView = {
     // parseParamsView 恒有值(缺失/脏值 → false),类型可选仅为兼容旧响应,
     // 展示按 === true 判断(方向开关绝不能被脏值悄悄置真)。
     reverse?: boolean;
+    // 第五批(lib/follow.ts FollowStrategyView.params 同步镜像,见本文件顶部
+    // 注释「这份镜像是刻意重复」):phase/pool 是档位身份,公开面也保留
+    // (D3);其余七个是阈值,showParams=false 时公开响应里整个键都不存在。
+    phase?: "pregame" | "inplay";
+    pool?: "skill";
+    minPrice?: number;
+    minImpact24h?: number;
+    minFamilies?: number;
+    minDistinctWallets?: number;
+    maxAgeDays?: number;
+    birthSpanHours?: number;
+    minTotalUsd?: number;
   };
   metrics: StrategyMetrics;
   // 基金式档案与账户推演:新响应恒有;类型可选以对旧响应宽容,缺失时不渲染/显示「—」。
@@ -406,18 +418,26 @@ function winRateCILabel(m: StrategyMetrics): string | null {
   return `95%CI ${lo}–${hi}%`;
 }
 
-/* ------------------------------------------------------- 12 档 · 信号族分类 */
+/* ------------------------------------------------------- 全部档 · 信号族分类 */
 // source → 信号族的分组呈现(Task 13)。四族按"信息强度递减"排序,也是各族
 // 内部实现的顺序:共识(多人独立同向)→ 异常大额(单笔巨量本身即信号)→
 // 分歧(聪明钱不合但有主导边)→ 钱包画像(单钱包的历史身份撑腰)。每族一句
 // 话回答"这一族在验证什么假设",与 docs/plans/2026-08-11-follow-strategy-
 // tiers-design.md §9.1(战绩不可跨档相加)是同一处设计决策的两个呈现面。
-type FamilyKey = "consensus" | "heavy" | "disagreement" | "wallet" | "other";
+// 「共振」(第五批,2026-09-23)追加在这四族之后:它不是自成一类的信号,而是
+// 上面几族"是否同时指向同一边"这件事本身,所以不参与"信息强度递减"这把
+// 排序尺——它排在钱包画像之后,只是因为在这四族的判定都做完之后才谈得上
+// "是否共振"。
+type FamilyKey =
+  "consensus" | "heavy" | "disagreement" | "wallet" | "confluence" | "other";
 
 const FAMILY_META: Record<FamilyKey, { title: string; blurb: string }> = {
   consensus: {
     title: "共识",
-    blurb: "N 个聪明钱同时看多同一边,值不值得跟。",
+    blurb:
+      "N 个聪明钱同时看多同一边,值不值得跟。" +
+      "「技能共识」与「激进」规则相同,只是计票的钱包换成技能池(按「在买入价" +
+      "基础上多赢了多少」选出)——两档成对读,差异就是选人方法的价值。",
   },
   heavy: {
     title: "异常大额",
@@ -428,7 +448,10 @@ const FAMILY_META: Record<FamilyKey, { title: string; blurb: string }> = {
       "一笔巨额单本身算不算信号(不等第 N 人到位)。「反巨鲸」「反超级巨鲸」" +
       "「反巨鲸精英」是对应正向档的反向对照:同一笔单、同一时刻买对面 —— " +
       "正向档持续亏而反向档持续赢,说明巨鲸大单在这个市场结构里更像流动性" +
-      "需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。",
+      "需求方而非信息方,该反着用;两边都亏,则是执行成本在吃双边。" +
+      "「赛前巨鲸」「滚球巨鲸」把「巨鲸」按开赛时间一分为二,看它的钱来自" +
+      "开赛前还是开赛后;「相对冲击」不看绝对金额,看这一笔占该市场 24 小时" +
+      "成交量的比例。",
   },
   disagreement: {
     title: "分歧",
@@ -451,15 +474,24 @@ const FAMILY_META: Record<FamilyKey, { title: string; blurb: string }> = {
       "一个足够好的钱包,一个人说了算吗。「反高分独狼」「反早期赢家」是对应" +
       "正向档的反向对照:同一个钱包信号、同一时刻买对面 —— 画像档持续亏而" +
       "反向档持续赢,说明该画像筛出的是反向指标人群,信号仍有价值,只是方向" +
-      "用反了。",
+      "用反了。「同批新钱包」看的是一群几乎同时出生的新钱包同向重仓——画像" +
+      "是「新」而不是「好」;只能看到年龄已缓存的钱包(约四成,且不随机)。",
   },
-  // 兜底组:未来新增 source 但还没来得及接进上面四族时,不能让那张策略卡从
+  // 第五批(2026-09-23):信号共振单独成族 —— 它不是某一类信号,而是「多类信号
+  // 同时指向同一边」本身,放进任何既有族都会被误读成那一族的变体。
+  confluence: {
+    title: "共振",
+    blurb:
+      "不同来源的信号先后指向同一边,是否比单一来源更可信——「信号共振」要求" +
+      "至少两个不同检测族、至少两个不同钱包看多同一边。",
+  },
+  // 兜底组:未来新增 source 但还没来得及接进上面各族时,不能让那张策略卡从
   // 页面上消失——消失比归类不准更危险(会被误读成"这条策略被停用/没生效"),
   // 卡片本身的指标/仓位渲染跟 source 无关,照样能完整展示。命中这一组本身
   // 就是一个待办信号,提醒开发者回来给新 source 在 familyOf 里分类。
   other: {
     title: "其它",
-    blurb: "尚未归入以上四族的信号源。",
+    blurb: "尚未归入以上各族的信号源。",
   },
 };
 
@@ -468,6 +500,7 @@ const FAMILY_ORDER: FamilyKey[] = [
   "heavy",
   "disagreement",
   "wallet",
+  "confluence",
   "other",
 ];
 
@@ -480,8 +513,8 @@ type FamilyGroup = {
   items: FollowStrategyView[];
 };
 
-// source → 信号族。与 lib/followCandidate.ts 的 FOLLOW_SOURCE_KINDS 六个值
-// 一一对应;任何不在这六种里的字符串(含 undefined,调用处已兜到 "consensus")
+// source → 信号族。与 lib/followCandidate.ts 的 FOLLOW_SOURCE_KINDS 八个值
+// 一一对应;任何不在这八种里的字符串(含 undefined,调用处已兜到 "consensus")
 // 都归入 "other",绝不抛错或让卡片消失。
 function familyOf(source: string): FamilyKey {
   switch (source) {
@@ -494,6 +527,10 @@ function familyOf(source: string): FamilyKey {
       return "disagreement";
     case "lone_wolf":
     case "early_winner":
+      return "wallet";
+    case "confluence":
+      return "confluence";
+    case "cohort_follow":
       return "wallet";
     default:
       return "other";
@@ -554,6 +591,20 @@ const STRATEGY_EMOJI: Record<string, string> = {
   反分歧解除: "🏴",
   反高分独狼: "🐑",
   反早期赢家: "🍂",
+  // ---- 第五批(2026-09-23):均已 grep 核实选择理由 ——
+  //   🪨 石头 = 相对冲击:小池塘里扔进大石头(相对规模),延续巨鲸族「水」的意象。
+  //   🎼 乐谱 = 信号共振:多个声部奏同一个音。
+  //   🐣 小鸡 = 同批新钱包:**有意复用** —— 全站 11 处都用它表示「同批新钱包」
+  //       这同一个概念(告警类型、TG 推送种类、市场卡标签),这一档跟的正是它。
+  //   🌅 海上日出 = 赛前巨鲸:开赛之前;📺 电视 = 滚球巨鲸:直播中。
+  //   🎓 学位帽 = 技能共识:按技能选人。
+  //   弃用:🔗(存证链 16 处)、🎯(55 处)、⏳(加载态 22 处)、🏟️(钱包档案 1 处)。
+  相对冲击: "🪨",
+  信号共振: "🎼",
+  同批新钱包: "🐣",
+  赛前巨鲸: "🌅",
+  滚球巨鲸: "📺",
+  技能共识: "🎓",
 };
 // 兜底:未来加新档、来不及补映射时不能让页面报 undefined 或崩掉——退回
 // 空字符串(不显示图标,而不是显示一个可能撞语义的占位符号)。
@@ -595,7 +646,7 @@ const axisFmt = formatAxisUsd;
 
 function EquityCurve({ series }: { series: CurveSeries[] }) {
   // hover 高亮(改版 Task 4):悬停/聚焦某条图例时,该线加粗、其余线连同
-  // 结算点一起降到 20% 透明度,帮读者从 12 档同屏叠画里挑出一条线看。放在
+  // 结算点一起降到 20% 透明度,帮读者从全部档同屏叠画里挑出一条线看。放在
   // 最前面、任何 early return 之前——Hooks 规则要求每次渲染都无条件调用,
   // 不能被下面「暂无已结算仓位」的提前 return 跳过。
   const [hoverId, setHoverId] = useState<number | null>(null);
@@ -1572,7 +1623,7 @@ function StrategyCard({
           <Tag variant="warn">{t("衰变观察")}</Tag>
         ) : null}
       </div>
-      {/* 门槛条(见 cardParamsHint 注释):只留跨档差异化门槛 —— 12 档统一的
+      {/* 门槛条(见 cardParamsHint 注释):只留跨档差异化门槛 —— 全部档统一的
           三项(单价/偏离护栏/退出规则)挪进了详情弹窗,不是丢了。门槛说明
           永不截断,超长换行(overflowWrap:anywhere)。
           2026-09-14:整条受 display.showParams 管 —— 关掉时连同它的边框一起
@@ -3015,7 +3066,7 @@ function StrategyDetailDialog({
         </p>
       ) : null}
       {/* 完整参数提示(paramsHint 全量版本,一字不改):卡片紧凑化那轮把
-          12 档统一的三项(单价/偏离护栏/退出规则)从卡上拿掉了,不是丢掉——
+          全部档统一的三项(单价/偏离护栏/退出规则)从卡上拿掉了,不是丢掉——
           详情弹窗承接完整版,读者想看这档的确切规则,点开详情就有。门槛说明
           永不截断,超长换行。
           2026-09-14:参数隐藏后这一块整段不渲染 —— 详情弹窗从「战绩 + 规则」
@@ -3213,7 +3264,7 @@ function StrategyDetailDialog({
 // 后面,不独占一列(实测过:族独立成列要额外吃一份列内边距,而族名最多 4 字,
 // 并进策略格更省宽度)。
 //
-// 为什么不切成"一族一张卡":列表视图存在的意义就是"12 档并排横向对比"。
+// 为什么不切成"一族一张卡":列表视图存在的意义就是"全部档并排横向对比"。
 // 一旦按族切成四张卡,每张卡自带一份表头,同一列在四张卡里各自算列宽,
 // 结算净值/ROI/胜率这些数就不再上下对齐 —— 横向对比这件事当场作废,
 // 那正是卡片视图已经在做的事,两种视图会退化成同一种。这条已裁决过一次
@@ -3354,7 +3405,7 @@ function StrategyListRow({
   const dash = <span className="muted">—</span>;
   return (
     <tr className={empty ? "muted" : undefined}>
-      {/* 一档一行,行高就是一行 —— 这张表存在的理由是「19 档并排横向对比」,
+      {/* 一档一行,行高就是一行 —— 这张表存在的理由是「全部档并排横向对比」,
           任何让单行变两行的东西都在削它的功能。所以:
           不加 .cell-wrap(它会逼这一格换行)、名字与标签横向并排、
           样本不足只在胜率格里用 ⚠ 标一次(不再额外挂一枚标签,那会把标签
@@ -3398,7 +3449,7 @@ function StrategyListRow({
       </td>
       {empty ? (
         // 六个战绩列各给一个「—」,不合成跨列的一句话:跨列会把这一行的
-        // 列对齐整个撕开,而「19 档同列上下对齐」正是这张表存在的理由。
+        // 列对齐整个撕开,而「全部档同列上下对齐」正是这张表存在的理由。
         // 「—」是判不了不是零 —— 成因由名字后面那枚「等待命中 / 等待结算」
         // 标签承担,整行再走 tr.muted 降一档,读者不会误以为跑了没赚到。
         <>
@@ -3450,7 +3501,7 @@ function StrategyListRow({
           {/* 胜率一格一行:百分数 + 括号里的已结算样本量,样本不足前面加 ⚠。
               **Wilson 95% 区间不放这张表** —— 这是原版就裁决过的口径:区间
               文本("95%CI 53–78%")挤不进一行,硬塞就得多起一层副行,而多一层
-              副行 × 19 行 = 这张表少一半可视档位。区间留在「详情」弹窗,
+              副行会让这张表可视档位少一半。区间留在「详情」弹窗,
               悬停本格 title 也能读到。 */}
           <td
             className="is-right"
@@ -3533,7 +3584,7 @@ function StrategyListRow({
 
 /* --------------------------------------------------------------- tables */
 
-// 策略归属小标签(合并表里标注该行来自哪条策略)。策略名是数据值,但 19 档
+// 策略归属小标签(合并表里标注该行来自哪条策略)。策略名是数据值,但全部档
 // 名称在字典里有官方英文名(与 lib/xComposer.ts STRATEGY_EN 一致),t() 缺译
 // 回退原文,不会出现空洞。
 function StratChip({ name }: { name: string }) {
@@ -3952,7 +4003,7 @@ function OpenTable({
 // <strong> 强调)拍平成纯文本——data-tip/title 都只能渲染纯文本,拍平后的
 // 唯一代价是丢掉"不可跨档相加"六个字的加粗强调,信息本身一字不少。
 const CROSS_TIER_CAVEAT =
-  "各档持仓存在重叠(同一市场可能同时命中多个信号源——例如「激进」的持仓是「保守」的超集、「巨鲸精英」是「巨鲸」的子集)。每一档的战绩都是「只跟这一档」的独立假设下算出的,不可跨档相加;同理,每张卡的「建议跟单额度」也是单档口径——12 档一起跟所需的总资金,不是 12 个峰值之和。";
+  "各档持仓存在重叠(同一市场可能同时命中多个信号源——例如「激进」的持仓是「保守」的超集、「巨鲸精英」是「巨鲸」的子集)。每一档的战绩都是「只跟这一档」的独立假设下算出的,不可跨档相加;同理,每张卡的「建议跟单额度」也是单档口径——所有档一起跟所需的总资金,不是各档峰值之和。";
 
 /* ---------------------------------------------------- edge matrix */
 
@@ -4248,10 +4299,10 @@ export default function FollowPage() {
       ? null
       : (shown.find((s) => s.id === effFilter)?.name ?? null);
 
-  // 12 档扩充(Task 13):按 source 分成信号族分组呈现(未知/缺失 source 落
+  // 全部档扩充(Task 13):按 source 分成信号族分组呈现(未知/缺失 source 落
   // 「其它」兜底组,见 FAMILY_ORDER/familyOf),每族内部顺序沿用 shown 的原有
-  // 顺序(即 API 返回的 id 升序)。空族被 filter 掉不占页面——已上线的六种
-  // source 目前恰好落进四族,不会出现「其它」组,直到未来有新 source 上线还
+  // 顺序(即 API 返回的 id 升序)。空族被 filter 掉不占页面——已上线的八种
+  // source 目前恰好落进五族,不会出现「其它」组,直到未来有新 source 上线还
   // 没接进 familyOf 的窗口期。
   const groups = FAMILY_ORDER.map((key) => ({
     key,
@@ -4451,7 +4502,9 @@ export default function FollowPage() {
 
             {!display.cards ? null : viewMode === "card" ? (
               // 策略卡:按信号族分组(共识 → 异常大额 → 分歧 → 钱包画像,按
-              // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序)。族标题行只留
+              // 信息强度递减排列,也是 FAMILY_ORDER 的实现顺序;「共振」排在
+              // 这四族之后,因为它不是自成一类的信号,而是这四族"是否同时
+              // 指向同一边"本身,不参与信息强度这把排序尺)。族标题行只留
               // 「族名 + 档数 + (?)」——"这一族在回答什么"那几句(含反向对照档
               // 怎么成对读)收进 (?) 的悬停,不占正文;与族开关按钮的 title 是
               // 同一份 blurb,不写第二套。

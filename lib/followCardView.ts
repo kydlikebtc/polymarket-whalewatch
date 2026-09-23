@@ -341,8 +341,8 @@ export const STRATEGY_COLORS = [
 /**
  * 线型 × 颜色的完整组合表,**线型外层、颜色内层**展开(`DASHES.flatMap(dash
  * => COLORS.map(color => ...))`,2026-08-13 与旧版相反)—— 这个展开顺序的
- * 直接后果:前 13 条(= 当前全部策略)全部实线、各占独立色相,色相是第一
- * 区分通道;第 14 条起色相从头回用、换成虚线兜底(同色的两条相距
+ * 直接后果:前 13 条全部实线、各占独立色相,色相是第一区分通道;第 14 条
+ * 起(当前 25 档里的第 14–25 条)色相从头回用、换成虚线兜底(同色的两条相距
  * COLORS.length,线型必不同)。旧版「相邻下标线型必不同」的色盲策略随之
  * 换成「同色必不同线型」:13 个色相里刻意混入近黑/灰蓝/棕等靠明度彩度
  * 区分的条目,色觉差异读者仍有抓手,而普通读者不再面对 4 条黑灰线打结。
@@ -367,9 +367,10 @@ export function strokeFor(i: number): {
 }
 
 /**
- * 超出 STRATEGY_STROKES 容量的策略数——第 17 档及以后会与更早的策略共用
- * 同一条线型+颜色,图上视觉不可区分。调用方据此决定要不要 console.warn
- * (见 STRATEGY_STROKES 字段注释)。未超容量返回 0。
+ * 超出 STRATEGY_STROKES 容量的策略数——容量 26 档,当前 25 档,只剩 1 格
+ * 余量,一旦超出会与更早的策略共用同一条线型+颜色,图上视觉不可区分。
+ * 调用方据此决定要不要 console.warn(见 STRATEGY_STROKES 字段注释)。
+ * 未超容量返回 0。
  */
 export function strokeOverflowCount(totalStrategies: number): number {
   return Math.max(0, totalStrategies - STRATEGY_STROKES.length);

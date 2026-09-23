@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { openDb } from "./db";
-import { readMarketTiltSnapshots, runFollowCycle } from "./follow";
+import { openDb, type DB } from "./db";
+import {
+  phaseVerdict,
+  readMarketTiltSnapshots,
+  runFollowCycle,
+} from "./follow";
 import { recordStrategySignal } from "./strategySignals";
 import type { SmartTag } from "./smartWallets";
 import type { MarketMeta } from "./gamma";
@@ -98,6 +102,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
         rebateRate: 0.2,
       },
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     await runFollowCycle({
       db,
@@ -204,6 +210,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: true,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -241,6 +249,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -273,6 +283,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: null,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -312,6 +324,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -366,6 +380,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -405,6 +421,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -467,6 +485,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -589,6 +609,8 @@ describe("runFollowCycle 新鲜度闸门 + 跳过已结算市场", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -2164,6 +2186,8 @@ describe("runFollowCycle 反向对照档", () => {
     feeType: null,
     feeSchedule: null,
     umaDisputed: false,
+    gameStartTime: null,
+    eventStartTime: null,
     ...over,
   });
 
@@ -2453,5 +2477,427 @@ describe("runFollowCycle 返回值 sigReconciled(结算对账补齐行数)", () 
       warn.mockRestore();
       db.close();
     }
+  });
+});
+
+describe("第五批护栏:phase / minImpact24h / minPrice(设计 §4)", () => {
+  // 关掉种子档、只留一条测试档:护栏要单独观察,不能被其它档的开仓混淆。
+  const onlyStrategy = (db: DB, params: Record<string, unknown>) => {
+    db.prepare("UPDATE follow_strategies SET enabled = 0").run();
+    db.prepare(
+      "INSERT INTO follow_strategies (name, enabled, params_json, created_at) VALUES ('测试档', 1, ?, 0)",
+    ).run(JSON.stringify(params));
+  };
+  const iso = (sec: number) => new Date(sec * 1000).toISOString();
+  const metaOf = (o: Partial<MarketMeta> = {}): MarketMeta => ({
+    conditionId: "c1",
+    volume24hr: 1_000_000,
+    liquidity: null,
+    endDate: null,
+    closed: false,
+    category: null,
+    outcomes: ["Yes", "No"],
+    outcomePrices: [0.6, 0.4],
+    clobTokenIds: ["tok", "tok-no"],
+    feesEnabled: false,
+    feeType: null,
+    feeSchedule: null,
+    umaDisputed: null,
+    gameStartTime: null,
+    eventStartTime: null,
+    ...o,
+  });
+  const run = async (
+    params: Record<string, unknown>,
+    o: { trades: Trade[]; meta: MarketMeta | null; price: number },
+  ) => {
+    const db = openDb(":memory:");
+    onlyStrategy(db, params);
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades: o.trades }),
+      getSmart: smart,
+      fetchPrice: async () => o.price,
+      // 显式标注返回类型:o.meta 为 null 时三元表达式退空对象,TS 在
+      // Record<string, MarketMeta> 语境下无法从三元两分支推出索引签名兼容的
+      // 联合类型(纯类型层问题,不影响运行时——已用独立 tsc 复现验证过)。
+      getMeta: async (): Promise<Record<string, MarketMeta>> =>
+        o.meta ? { c1: o.meta } : {},
+      nowSec: 1800,
+    });
+    db.close();
+    return r.opened;
+  };
+  // w1 单笔 $60k @0.60,formationTs=1000;nowSec=1800(新鲜度 800s ≤ 900)。
+  const whale = [
+    trade({ proxyWallet: "w1", size: 100000, price: 0.6, timestamp: 1000 }),
+  ];
+  const heavy50k = { source: "heavy", minSingleFillUsd: 50000, sizeUsd: 500 };
+
+  it("phaseVerdict 四种情况", () => {
+    expect(phaseVerdict("pregame", null, 1000, 1800)).toBe("no_start");
+    expect(phaseVerdict("pregame", 2000, 1000, 1800)).toBe("ok");
+    expect(phaseVerdict("inplay", 2000, 1000, 1800)).toBe("formed_other_phase");
+    expect(phaseVerdict("pregame", 1500, 1000, 1800)).toBe("entry_other_phase");
+    expect(phaseVerdict("inplay", 500, 1000, 1800)).toBe("ok");
+  });
+
+  it("pregame:形成与开仓都在开赛前才开;缺开赛时间不开", async () => {
+    const pre = { ...heavy50k, phase: "pregame" };
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(2000) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(1500) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(await run(pre, { trades: whale, meta: metaOf(), price: 0.6 })).toBe(
+      0,
+    );
+    expect(await run(pre, { trades: whale, meta: null, price: 0.6 })).toBe(0);
+  });
+
+  it("inplay:形成与开仓都在开赛后才开", async () => {
+    const live = { ...heavy50k, phase: "inplay" };
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ eventStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(2000) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+  });
+
+  it("minImpact24h:触发额 ÷ volume24hr 达标才开;量缺失不开", async () => {
+    // w1 单笔 $6k(size 10000 @0.60)
+    const small = [
+      trade({ proxyWallet: "w1", size: 10000, price: 0.6, timestamp: 1000 }),
+    ];
+    const impact = {
+      source: "heavy",
+      minSingleFillUsd: 5000,
+      minImpact24h: 0.3,
+      sizeUsd: 500,
+    };
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: 10_000 }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: 100_000 }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: null }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(await run(impact, { trades: small, meta: null, price: 0.6 })).toBe(
+      0,
+    );
+  });
+
+  it("minPrice:现价低于下限不开", async () => {
+    const at = (p: number) => [
+      trade({
+        proxyWallet: "w1",
+        size: Math.round(60000 / p),
+        price: p,
+        timestamp: 1000,
+      }),
+    ];
+    const floor = { ...heavy50k, minPrice: 0.05 };
+    expect(
+      await run(floor, { trades: at(0.04), meta: metaOf(), price: 0.04 }),
+    ).toBe(0);
+    expect(
+      await run(floor, { trades: at(0.06), meta: metaOf(), price: 0.06 }),
+    ).toBe(1);
+  });
+
+  it("三个参数都缺失时行为不变(原档口径)", async () => {
+    expect(await run(heavy50k, { trades: whale, meta: null, price: 0.6 })).toBe(
+      1,
+    );
+  });
+
+  it("第五批档每轮一行护栏汇总(设计 §9.4):候选数、phase 判定分布、冲击/最低价拦截数、开仓数;新护栏不再逐条打日志", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const lines = () => spy.mock.calls.map((a) => String(a[0]));
+    try {
+      const pre = { ...heavy50k, phase: "pregame" };
+      // 开赛 500 < 形成 1000 → 赛前档判 formed_other_phase,拦下。
+      expect(
+        await run(pre, {
+          trades: whale,
+          meta: metaOf({ gameStartTime: iso(500) }),
+          price: 0.6,
+        }),
+      ).toBe(0);
+      const blocked = lines().filter((l) => l.includes("第五批护栏汇总"));
+      expect(blocked).toHaveLength(1);
+      expect(blocked[0]).toContain("测试档");
+      expect(blocked[0]).toContain("候选 1");
+      expect(blocked[0]).toContain(
+        "phase 拦 1(no_start 0 / formed_other_phase 1 / entry_other_phase 0)",
+      );
+      expect(blocked[0]).toContain("minImpact24h —");
+      expect(blocked[0]).toContain("minPrice —");
+      expect(blocked[0]).toContain("开仓 0");
+      // 三道新护栏的逐条日志已被汇总行取代。
+      expect(lines().some((l) => l.includes("护栏 phase="))).toBe(false);
+
+      spy.mockClear();
+      // 开赛 2000:形成与开仓都在赛前 → 开仓。
+      expect(
+        await run(pre, {
+          trades: whale,
+          meta: metaOf({ gameStartTime: iso(2000) }),
+          price: 0.6,
+        }),
+      ).toBe(1);
+      const ok = lines().filter((l) => l.includes("第五批护栏汇总"));
+      expect(ok).toHaveLength(1);
+      expect(ok[0]).toContain("phase 拦 0");
+      expect(ok[0]).toContain("开仓 1");
+
+      spy.mockClear();
+      // 原档(不带任何第五批参数)不打汇总行 —— 日志与改动前一致。
+      expect(
+        await run(heavy50k, { trades: whale, meta: null, price: 0.6 }),
+      ).toBe(1);
+      expect(lines().some((l) => l.includes("第五批护栏汇总"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("pool=skill:只数技能池钱包(设计 §4.3)", () => {
+  const seedSkill = (
+    db: DB,
+    day: string,
+    computedAt: number,
+    eligible: string[],
+  ) => {
+    for (const w of eligible) {
+      db.prepare(
+        "INSERT INTO skill_pool_daily (day, wallet, nc, n_rows, edge, shrunk, eligible, computed_at) VALUES (?, ?, 10, 10, 0.1, 0.05, 1, ?)",
+      ).run(day, w, computedAt);
+    }
+    db.prepare(
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('skill_pool_meta', ?)",
+    ).run(
+      JSON.stringify({
+        day,
+        computedAt,
+        candidates: eligible.length,
+        eligible: eligible.length,
+      }),
+    );
+  };
+  const skillParams = {
+    source: "consensus",
+    minWallets: 2,
+    minPerWalletUsd: 5000,
+    pool: "skill",
+    sizeUsd: 500,
+  };
+  // w1、w2 各净买 $6k 同向 → 激进规则下成共识
+  const pair = [
+    trade({
+      proxyWallet: "w1",
+      transactionHash: "h1",
+      size: 10000,
+      price: 0.6,
+    }),
+    trade({
+      proxyWallet: "w2",
+      transactionHash: "h2",
+      size: 10000,
+      price: 0.6,
+    }),
+  ];
+  const go = async (setup: (db: DB) => void) => {
+    const db = openDb(":memory:");
+    db.prepare("UPDATE follow_strategies SET enabled = 0").run();
+    db.prepare(
+      "INSERT INTO follow_strategies (name, enabled, params_json, created_at) VALUES ('技能测试档', 1, ?, 0)",
+    ).run(JSON.stringify(skillParams));
+    setup(db);
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades: pair }),
+      getSmart: smart,
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: 1800,
+    });
+    db.close();
+    return r.opened;
+  };
+
+  it("两个钱包都在技能池 → 开", async () => {
+    expect(
+      await go((db) => seedSkill(db, "1970-01-01", 1700, ["w1", "w2"])),
+    ).toBe(1);
+  });
+  it("只有一个在技能池 → 不够 2 个 → 不开", async () => {
+    expect(await go((db) => seedSkill(db, "1970-01-01", 1700, ["w1"]))).toBe(0);
+  });
+  it("快照超过 48 小时 → 不开(fail-closed)", async () => {
+    expect(
+      await go((db) =>
+        seedSkill(db, "1970-01-01", 1800 - 49 * 3600, ["w1", "w2"]),
+      ),
+    ).toBe(0);
+  });
+  it("从未算过技能池 → 不开", async () => {
+    expect(await go(() => {})).toBe(0);
+  });
+});
+
+describe("第五批两个新族端到端:种子档经 runFollowCycle 开仓(终审 M-9)", () => {
+  const NOW = 1_000_000;
+  // 只留一个种子档:其余 24 档关掉,开出来的仓只可能是它的。
+  const onlySeeded = (db: DB, name: string) =>
+    db
+      .prepare(
+        "UPDATE follow_strategies SET enabled = CASE WHEN name = ? THEN 1 ELSE 0 END",
+      )
+      .run(name);
+  const positions = (db: DB) =>
+    db
+      .prepare(
+        `SELECT s.name AS name, p.condition_id AS cid, p.outcome AS outcome,
+                p.formation_ts AS formationTs
+           FROM follow_positions p JOIN follow_strategies s ON s.id = p.strategy_id`,
+      )
+      .all() as {
+      name: string;
+      cid: string;
+      outcome: string;
+      formationTs: number;
+    }[];
+
+  it("同批新钱包:3 个 wallet_age 已缓存的新钱包同向各买 $3.6k → 开 1 仓(成交地址大小写混写)", async () => {
+    const db = openDb(":memory:");
+    onlySeeded(db, "同批新钱包");
+    // 成交里的地址大小写混写;wallet_age 按生产写入方(lib/walletAge.ts
+    // getWalletAges)的口径一律小写落库。钉住的是 runFollowCycle 预取年龄前
+    // 的小写化:少了它,IN 查询按原样地址查不到任何一行,这一档永远没候选。
+    const members = [
+      "0xAbC0000000000000000000000000000000000001",
+      "0xDEF0000000000000000000000000000000000002",
+      "0x0aB0000000000000000000000000000000000003",
+    ];
+    const born = NOW - 2 * 86400;
+    members.forEach((w, i) =>
+      db
+        .prepare(
+          "INSERT INTO wallet_age (wallet, first_ts, fetched_at) VALUES (?, ?, ?)",
+        )
+        .run(w.toLowerCase(), born + i * 3600, NOW),
+    );
+    const trades = members.map((w, i) =>
+      trade({
+        proxyWallet: w,
+        transactionHash: `hc${i}`,
+        size: 6000,
+        price: 0.6,
+        timestamp: NOW - 600 + i * 100,
+      }),
+    );
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades }),
+      // 白名单不能为空(空表会短路整轮);同批钱包本身不需要在池里。
+      getSmart: smart,
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: NOW,
+    });
+    expect(r.opened).toBe(1);
+    expect(positions(db)).toEqual([
+      // formationTs = 组内最后一笔成交(同批档自己的口径,未被共振改写)。
+      { name: "同批新钱包", cid: "c1", outcome: "Yes", formationTs: NOW - 400 },
+    ]);
+    db.close();
+  });
+
+  it("信号共振:巨鲸 + 高分独狼(同一钱包)+ 共识补齐第二个钱包 → 开 1 仓,formationTs = 补齐时刻", async () => {
+    const db = openDb(":memory:");
+    onlySeeded(db, "信号共振");
+    const trades = [
+      // w1(95 分)单笔 $60k:巨鲸 + 高分独狼,但只有 1 个钱包。
+      trade({
+        proxyWallet: "w1",
+        transactionHash: "hw1",
+        size: 100000,
+        price: 0.6,
+        timestamp: NOW - 700,
+      }),
+      // w2 $6k:与 w1 凑成共识,第二个不同钱包到位 → 共振在 NOW-500 补齐。
+      trade({
+        proxyWallet: "w2",
+        transactionHash: "hw2",
+        size: 10000,
+        price: 0.6,
+        timestamp: NOW - 500,
+      }),
+    ];
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades }),
+      getSmart: () =>
+        new Map([
+          ["w1", { score: 95, winRate: 0.7, netPnl: 1, isWhitelist: true }],
+          ["w2", { score: 80, winRate: 0.65, netPnl: 1, isWhitelist: true }],
+        ]),
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: NOW,
+    });
+    expect(r.opened).toBe(1);
+    expect(positions(db)).toEqual([
+      { name: "信号共振", cid: "c1", outcome: "Yes", formationTs: NOW - 500 },
+    ]);
+    db.close();
   });
 });

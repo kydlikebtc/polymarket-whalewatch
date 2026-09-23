@@ -185,7 +185,7 @@ export const DICT_MARKET: Record<string, string> = {
   拉一次价格曲线: "Fetch the price curve once",
   "点一下才拉曲线 —— 这页对上游仍是零请求":
     "Nothing is fetched until you click — this page stays at zero upstream requests",
-  "🐣 同批新钱包": "🐣 Fresh-wallet cohort",
+  "🐣 同批新钱包": "🐣 Fresh-Wallet Cohort",
   "曲线为第一结果一侧 · 另一侧按 1−p 映射（标记带 ↔）":
     "Curve shows the first outcome's side · the other side maps via 1−p (markers carry ↔)",
 

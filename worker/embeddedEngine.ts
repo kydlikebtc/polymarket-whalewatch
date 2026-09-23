@@ -34,6 +34,7 @@ import {
 } from "../lib/discovery";
 import { maybeDailyDiscovery } from "../lib/admission";
 import { runFollowCycle, type FollowCycleResult } from "../lib/follow";
+import { maybeComputeSkillPool } from "../lib/skillPool";
 import { fetchAskBook } from "../lib/orderBook";
 import { fetchPriceAt, fetchPriceSeries } from "../lib/priceHistory";
 import { runExitSimBackfill } from "../lib/exitCounterfactual";
@@ -63,10 +64,7 @@ import {
 } from "../lib/webhookDelivery";
 import { runBusWebhookCycle } from "../lib/busWebhook";
 import { runBotCycle, type BotUpdate } from "../lib/botCommands";
-import {
-  countOwnerlessKeys,
-  migrateKeysToDevUsers,
-} from "../lib/apiKeys";
+import { countOwnerlessKeys, migrateKeysToDevUsers } from "../lib/apiKeys";
 import { buildMarketCard, resolveMarketInput } from "../lib/marketCard";
 import { createXClient } from "../lib/xPublisher";
 import { markPosted, resolveXCreds } from "../lib/xAccounts";
@@ -453,6 +451,13 @@ export function startAlertEngine(): void {
       // an untrustworthy (shortened) window. Own try/catch: a follow failure
       // must never disturb the consensus cadence either.
       try {
+        // 技能池每日快照(第五批):纯 SQL + 纯函数、零上游,每个 UTC 日 00:30
+        // 后首轮算一次;失败只记日志 —— 技能档沿用旧快照,超 48h 自动停开。
+        try {
+          maybeComputeSkillPool(db);
+        } catch (e) {
+          console.warn("[engine] 技能池计算失败(技能档沿用旧快照):", e);
+        }
         const followResult = await runFollowCycle({
           db,
           fetchWindow: async () => ({

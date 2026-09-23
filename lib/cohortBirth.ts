@@ -311,8 +311,16 @@ export interface CohortCycleDeps {
 
 const IN_CHUNK = 900; // SQLite 变量上限之下(seen.ts 同款)
 
-/** wallet_age 缓存裸读:只认数值 first_ts(NULL=「已验证无活动」不认)。 */
-function readCachedAges(db: DB, wallets: string[]): Record<string, number> {
+/**
+ * wallet_age 缓存裸读:只认数值 first_ts(NULL=「已验证无活动」不认)。
+ * 第五批(设计 §4.3)导出:lib/follow.ts runFollowCycle 复用同一份缓存裸读
+ * 逻辑给 cohort_follow 用,不重复实现一套(同一张表、同一条「只读缓存不探测
+ * 上游」纪律)。
+ */
+export function readCachedAges(
+  db: DB,
+  wallets: string[],
+): Record<string, number> {
   const out: Record<string, number> = {};
   for (let i = 0; i < wallets.length; i += IN_CHUNK) {
     const chunk = wallets.slice(i, i + IN_CHUNK);

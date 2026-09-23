@@ -240,3 +240,44 @@ describe("computeChannelScorecard — 分组统计", () => {
     expect(sc.groupCount).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("loadScorecardRows — asOfSec(第五批回放用)", () => {
+  it("只取截至日之前创建、且截至日之前已检查结算的行", () => {
+    const db = openDb(":memory:");
+    seedWallet(db, "0xa", "leaderboard");
+    seedMeta(db, "m1", { feesEnabled: false });
+    seedMeta(db, "m2", { feesEnabled: false });
+    seedMeta(db, "m3", { feesEnabled: false });
+    const put = (cid: string, createdAt: number, checkedAt: number) => {
+      const res = db
+        .prepare(
+          "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('smart', ?, ?, ?)",
+        )
+        .run(
+          `asof-${cid}`,
+          JSON.stringify(smartPayload("0xa", cid)),
+          createdAt,
+        );
+      db.prepare(
+        "INSERT INTO alert_outcomes (alert_id, resolved, resolution_price, won, checked_at) VALUES (?, 1, 1, 1, ?)",
+      ).run(Number(res.lastInsertRowid), checkedAt);
+    };
+    put("m1", 100, 200);
+    put("m2", 100, 500);
+    // m3:created_at 卡在 asOf(300)本身、checked_at(100)远早于 asOf —— 若
+    // created_at < asOf 这半条件被删掉或误写成 <=,光靠 checked_at 单独就会
+    // 放行 m3,借此把两半条件都钉住,顺带覆盖 created_at 相等应被排除的
+    // 严格小于边界。checked_at(100) < created_at(300) 是刻意构造的极端
+    // 组合,生产不会出现(checked_at 恒 ≥ created_at,写入用 MAX,见
+    // lib/alertOutcomes.ts:150-163),这里只用来隔离验证 SQL 谓词本身。
+    put("m3", 300, 100);
+    const cids = (o?: { asOfSec?: number }) =>
+      loadScorecardRows(db, o)
+        .rows.map((r) => r.conditionId)
+        .sort();
+    expect(cids()).toEqual(["m1", "m2", "m3"]);
+    expect(cids({ asOfSec: 300 })).toEqual(["m1"]);
+    expect(cids({ asOfSec: 50 })).toEqual([]);
+    db.close();
+  });
+});

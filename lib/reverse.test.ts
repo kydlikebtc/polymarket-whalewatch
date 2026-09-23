@@ -34,6 +34,8 @@ const meta = (over: Partial<MarketMeta> = {}): MarketMeta => ({
   feeType: null,
   feeSchedule: null,
   umaDisputed: null,
+  gameStartTime: null,
+  eventStartTime: null,
   ...over,
 });
 

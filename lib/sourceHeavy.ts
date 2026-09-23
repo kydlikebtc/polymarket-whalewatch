@@ -24,10 +24,27 @@ import type { Trade } from "./types";
  * formationTs = 那一笔的 timestamp(单笔信号,无"形成过程",天然精确)。
  * referencePrice = 那一笔的成交价。
  */
+export interface HeavyDetectOptions {
+  /**
+   * 只给信号共振(lib/sourceConfluence.ts)用,巨鲸各档永远走缺省 false。
+   * true 时每个 (市场,方向) 候选的 formationTs 改为「最早一笔达标成交」的
+   * ts,其余字段(referencePrice/金额/钱包)仍取金额最大那笔。
+   *
+   * 为什么共振不能用缺省的 formationTs:折叠取的是金额最大那笔,6h 回看窗口里
+   * 它常常晚于首笔达标 —— 共振拿它当「巨鲸族到场时刻」,会把早已成立的共振
+   * 看成新鲜(复审实测:T−3h 就成立的共振,因同一钱包 T−5min 又加了一笔更大
+   * 的单而被开仓)。共振要的是这一族条件首次成立时刻的下界,见
+   * sourceConfluence.ts 文件头。巨鲸档自己仍取最大那笔:那是它的开仓时机与
+   * 护栏基准,不能动。
+   */
+  earliestArrival?: boolean;
+}
+
 export function detectHeavyCandidates(
   trades: Trade[],
   params: StrategyParams,
   ctx: DetectorCtx,
+  opts: HeavyDetectOptions = {},
 ): FollowCandidate[] {
   const floor = params.minSingleFillUsd;
   if (floor == null || floor <= 0) {
@@ -40,6 +57,10 @@ export function detectHeavyCandidates(
   // 同一 (市场,方向) 折叠成一个候选,取 notional 最大的那笔 —— 一个方向只开一仓,
   // 多笔达标时最大那笔是最强的证据,它的 ts/price 即候选的 formationTs/referencePrice。
   const byKey = new Map<string, FollowCandidate>();
+  // 每个 (市场,方向) 最早一笔达标成交的 ts(earliestArrival 用)。每一笔过了
+  // 全部判据的成交都要记,不受下面「只留最大那笔」折叠的影响;缺省路径只记
+  // 不用,输出不变。
+  const firstQualifiedTs = new Map<string, number>();
   // B3 质量门槛(minWalletScore)的剔除计数。这是本函数里唯一一个从「候选数 vs
   // 输入笔数」反推不出效果的决策点(BUY/白名单/MM/新鲜度的效果多少能从笔数变化
   // 估出来),不单独计数就没法回答调试时最常问的问题:这一轮没候选,到底是没
@@ -72,6 +93,9 @@ export function detectHeavyCandidates(
     if (ctx.nowSec - t.timestamp > params.freshSec) continue;
 
     const key = `${t.conditionId}|${t.outcome}`;
+    const first = firstQualifiedTs.get(key);
+    if (first == null || t.timestamp < first)
+      firstQualifiedTs.set(key, t.timestamp);
     const prev = byKey.get(key);
     if (prev && prev.totalNetUsd >= usd) continue;
     byKey.set(key, {
@@ -97,5 +121,12 @@ export function detectHeavyCandidates(
         `(score>=${params.minWalletScore} 不达标)`,
     );
   }
-  return [...byKey.values()];
+  const out = [...byKey.values()];
+  if (!opts.earliestArrival) return out;
+  // 候选那一笔本身就达标,firstQualifiedTs 必有这个键;?? 只是给类型系统看的。
+  return out.map((c) => ({
+    ...c,
+    formationTs:
+      firstQualifiedTs.get(`${c.conditionId}|${c.outcome}`) ?? c.formationTs,
+  }));
 }

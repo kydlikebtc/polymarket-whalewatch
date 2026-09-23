@@ -41,6 +41,8 @@ function meta(
     clobTokenIds: ["t1", "t2"],
     feesEnabled: false,
     feeType: null,
+    gameStartTime: null,
+    eventStartTime: null,
     ...over,
   } as MarketMeta;
 }

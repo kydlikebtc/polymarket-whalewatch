@@ -22,6 +22,8 @@ const card = (over: Partial<MarketCard> = {}): MarketCard => ({
     feeType: null,
     feeSchedule: null,
     umaDisputed: false,
+    gameStartTime: null,
+    eventStartTime: null,
     outcomes: ["Yes", "No"],
     clobTokenIds: ["tok-a", "tok-b"],
     outcomePrices: [0.4, 0.6],
@@ -371,8 +373,7 @@ describe("runBotCycle · /login", () => {
   /** 第三个实参 = inline URL 按钮。登录链接在按钮里，不在正文。 */
   const sentButtons = (deps: ReturnType<typeof cycleDeps>, i = 0) =>
     (deps.send.mock.calls[i] as unknown[])[2] as
-      | { text: string; url: string }[]
-      | undefined;
+      { text: string; url: string }[] | undefined;
 
   // ⚠️ 这一组锁住的是一个**真机才暴露**的回归:Telegram 会校验 inline 按钮的
   // URL，localhost / 私有网段一律回 400 Wrong HTTP URL，且被归为 permanent
@@ -381,7 +382,9 @@ describe("runBotCycle · /login", () => {
   describe("按钮 URL 的可用性判断", () => {
     it("公网 https 用按钮", () => {
       expect(
-        telegramAcceptsButtonUrl("https://whalewatch.wired.fund/api/auth/login?c=x"),
+        telegramAcceptsButtonUrl(
+          "https://whalewatch.wired.fund/api/auth/login?c=x",
+        ),
       ).toBe(true);
     });
 

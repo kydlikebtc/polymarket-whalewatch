@@ -11,6 +11,10 @@ import { isPermanentXError } from "./xPublisher";
 import { composeWeeklyPost, strategyEn } from "./xComposer";
 import { costOf, quotaDecision } from "./xQuota";
 import { utcWeekStart } from "./followAnalysis";
+import {
+  getFollowDisplaySettings,
+  isStrategyVisible,
+} from "./followDisplaySettings";
 
 const WEEK_SEC = 7 * 86400;
 // 周一 13:00 UTC ≈ 美东早 9 点/欧洲下午 —— 英文受众的高峰时段前沿。
@@ -57,10 +61,17 @@ function dayLabel(sec: number): string {
 /**
  * 近 7 天已结算仓位按策略聚合。胜率口径与全站一致:realized_pnl===0 视作
  * 平局(push),不进胜率分母;ROI = pnl / 投入本金(size_usd 合计)。
+ *
+ * 只统计公开页 /follow 露出的档:白名单与公开页同一份(followDisplaySettings
+ * 的 visibleCodes;null = 全露出,输出与不加过滤逐字节相同)。周报的三个出口
+ * (OG 图卡、TG 周报、X 周报)都是公开的,按「真剥离」处理 —— 未露出的档在
+ * 周报里不存在:行里没有,结算数/胜负/盈亏合计里也没有。否则会出现「Best:
+ * 某隐藏档」再配一条点进去看不到该档的 /follow 链接(终审 I-2)。
  */
 export function buildWeeklyReport(db: DB, nowSec: number): WeeklyReport {
   const from = nowSec - WEEK_SEC;
-  const rows = db
+  const { visibleCodes } = getFollowDisplaySettings(db);
+  const all = db
     .prepare(
       `SELECT s.name AS name,
               COUNT(*) AS n,
@@ -82,6 +93,16 @@ export function buildWeeklyReport(db: DB, nowSec: number): WeeklyReport {
     pnl: number;
     staked: number;
   }[];
+  const rows = all.filter((r) => isStrategyVisible(r.name, visibleCodes));
+  const hidden = all
+    .filter((r) => !isStrategyVisible(r.name, visibleCodes))
+    .map((r) => r.name);
+  if (hidden.length > 0) {
+    // 调试时最常问的就是「这档本周明明有结算,周报里怎么没有」—— 答案在这里。
+    console.log(
+      `[xWeekly] 周报只计公开页露出的档:剔除 ${hidden.length} 个未露出档(${hidden.join("、")})`,
+    );
+  }
   const settled = rows.reduce((a, r) => a + r.n, 0);
   const wins = rows.reduce((a, r) => a + r.wins, 0);
   const losses = rows.reduce((a, r) => a + r.losses, 0);
