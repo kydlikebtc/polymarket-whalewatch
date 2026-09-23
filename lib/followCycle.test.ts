@@ -2792,3 +2792,112 @@ describe("pool=skill:只数技能池钱包(设计 §4.3)", () => {
     expect(await go(() => {})).toBe(0);
   });
 });
+
+describe("第五批两个新族端到端:种子档经 runFollowCycle 开仓(终审 M-9)", () => {
+  const NOW = 1_000_000;
+  // 只留一个种子档:其余 24 档关掉,开出来的仓只可能是它的。
+  const onlySeeded = (db: DB, name: string) =>
+    db
+      .prepare(
+        "UPDATE follow_strategies SET enabled = CASE WHEN name = ? THEN 1 ELSE 0 END",
+      )
+      .run(name);
+  const positions = (db: DB) =>
+    db
+      .prepare(
+        `SELECT s.name AS name, p.condition_id AS cid, p.outcome AS outcome,
+                p.formation_ts AS formationTs
+           FROM follow_positions p JOIN follow_strategies s ON s.id = p.strategy_id`,
+      )
+      .all() as {
+      name: string;
+      cid: string;
+      outcome: string;
+      formationTs: number;
+    }[];
+
+  it("同批新钱包:3 个 wallet_age 已缓存的新钱包同向各买 $3.6k → 开 1 仓(成交地址大小写混写)", async () => {
+    const db = openDb(":memory:");
+    onlySeeded(db, "同批新钱包");
+    // 成交里的地址大小写混写;wallet_age 按生产写入方(lib/walletAge.ts
+    // getWalletAges)的口径一律小写落库。钉住的是 runFollowCycle 预取年龄前
+    // 的小写化:少了它,IN 查询按原样地址查不到任何一行,这一档永远没候选。
+    const members = [
+      "0xAbC0000000000000000000000000000000000001",
+      "0xDEF0000000000000000000000000000000000002",
+      "0x0aB0000000000000000000000000000000000003",
+    ];
+    const born = NOW - 2 * 86400;
+    members.forEach((w, i) =>
+      db
+        .prepare(
+          "INSERT INTO wallet_age (wallet, first_ts, fetched_at) VALUES (?, ?, ?)",
+        )
+        .run(w.toLowerCase(), born + i * 3600, NOW),
+    );
+    const trades = members.map((w, i) =>
+      trade({
+        proxyWallet: w,
+        transactionHash: `hc${i}`,
+        size: 6000,
+        price: 0.6,
+        timestamp: NOW - 600 + i * 100,
+      }),
+    );
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades }),
+      // 白名单不能为空(空表会短路整轮);同批钱包本身不需要在池里。
+      getSmart: smart,
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: NOW,
+    });
+    expect(r.opened).toBe(1);
+    expect(positions(db)).toEqual([
+      // formationTs = 组内最后一笔成交(同批档自己的口径,未被共振改写)。
+      { name: "同批新钱包", cid: "c1", outcome: "Yes", formationTs: NOW - 400 },
+    ]);
+    db.close();
+  });
+
+  it("信号共振:巨鲸 + 高分独狼(同一钱包)+ 共识补齐第二个钱包 → 开 1 仓,formationTs = 补齐时刻", async () => {
+    const db = openDb(":memory:");
+    onlySeeded(db, "信号共振");
+    const trades = [
+      // w1(95 分)单笔 $60k:巨鲸 + 高分独狼,但只有 1 个钱包。
+      trade({
+        proxyWallet: "w1",
+        transactionHash: "hw1",
+        size: 100000,
+        price: 0.6,
+        timestamp: NOW - 700,
+      }),
+      // w2 $6k:与 w1 凑成共识,第二个不同钱包到位 → 共振在 NOW-500 补齐。
+      trade({
+        proxyWallet: "w2",
+        transactionHash: "hw2",
+        size: 10000,
+        price: 0.6,
+        timestamp: NOW - 500,
+      }),
+    ];
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades }),
+      getSmart: () =>
+        new Map([
+          ["w1", { score: 95, winRate: 0.7, netPnl: 1, isWhitelist: true }],
+          ["w2", { score: 80, winRate: 0.65, netPnl: 1, isWhitelist: true }],
+        ]),
+      fetchPrice: async () => 0.6,
+      getMeta: async () => ({}),
+      nowSec: NOW,
+    });
+    expect(r.opened).toBe(1);
+    expect(positions(db)).toEqual([
+      { name: "信号共振", cid: "c1", outcome: "Yes", formationTs: NOW - 500 },
+    ]);
+    db.close();
+  });
+});
