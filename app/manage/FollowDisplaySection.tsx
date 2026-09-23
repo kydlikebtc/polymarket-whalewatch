@@ -245,7 +245,7 @@ export default function FollowDisplaySection({ token }: { token: string }) {
             露出 {allVisible ? total : visibleCount} / {total} 档
           </span>
         }
-        hint="管的是 /follow 对公众显示什么;本区块自己始终显示全量。"
+        hint="管的是 /follow 对公众显示什么,露出白名单同时决定公开周报(X / TG / 图卡)统计哪些档;本区块自己始终显示全量。"
       />
 
       {loadErr && (
@@ -268,7 +268,7 @@ export default function FollowDisplaySection({ token }: { token: string }) {
         }
         <b>模块开关只管页面画不画</b>
         {
-          "：数据照常下发（优势矩阵与仓位明细吃同一份仓位数组，按模块剥数据会互相打死）。"
+          "：数据照常下发（优势矩阵与仓位明细吃同一份仓位数组，按模块剥数据会互相打死）。未露出的档也不计入公开周报(X / TG / 图卡)的逐档行与合计。"
         }
       </div>
 

@@ -37,7 +37,7 @@ import type { Trade } from "./types";
  * 这一族条件在窗口内首次成立的真实时刻只会比它晚、不会比它早。共振的成立时刻
  * 由各族到场时刻排出来,于是新鲜度闸门只可能错杀一个新鲜的共振,不可能放行
  * 一个早已成立的共振(设计承诺「部署后第一轮不会给 6 小时前就已成立的共振
- * 补开仓」靠的就是这一条)。逐族:
+ * 补开仓」靠的就是这一条)(以本轮窗口所见为准;窄残余见设计 §3.1 实施修正)。逐族:
  *   - consensus / lopsided / lone_wolf / early_winner:detector 的 formationTs
  *     本来就是跨线/形成时刻,直接用;
  *   - heavy:最早一笔达标成交(detectHeavyCandidates 的 earliestArrival)——

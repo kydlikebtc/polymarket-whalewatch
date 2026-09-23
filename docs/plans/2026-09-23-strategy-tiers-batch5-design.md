@@ -177,7 +177,7 @@ Relative Impact / Signal Confluence / Fresh-Wallet Cohort / Pre-game Whale / In-
 **下界**，按到场时刻排序，补齐那一族的到场时刻即共振的 formationTs。consensus / lopsided / lone_wolf /
 early_winner 沿用 formationTs（本来就是跨线 / 形成时刻）；heavy 取最早一笔达标成交；resolved 取上轮分歧
 快照（`ctx.prevTilt`）的 ts，缺快照 → 该候选不计票；cohort_follow 取组员里第 minWallets 个「首笔 BUY」的
-时刻，凑不齐 → 不计票。这样新鲜度闸门只会错杀新鲜的共振，不会放行早已成立的共振。改写只在共振内部，
+时刻，凑不齐 → 不计票。这样（以本轮 6h 窗口所见为准）新鲜度闸门只会错杀新鲜的共振，不会放行早已成立的共振；已知窄残余：某族在窗口里消失后重现、heavy 最早与最大两笔来自不同钱包、同批组员中途换人，这几种情况下「下界」可能不严格。改写只在共振内部，
 巨鲸 / 分歧解除 / 同批新钱包各档与告警链路不变；每个成立的共振记一行构成日志（各族到场时刻、补齐族、
 补齐时刻）。）
 
