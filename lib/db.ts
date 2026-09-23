@@ -50,6 +50,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS walkforward_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, window_from INTEGER NOT NULL, window_to INTEGER NOT NULL, grid_size INTEGER NOT NULL, config_json TEXT NOT NULL, report_json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upstream_calls (bucket INTEGER NOT NULL, label TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, transient INTEGER NOT NULL DEFAULT 0, rate_limited INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, label));
     CREATE TABLE IF NOT EXISTS signal_digests (day TEXT PRIMARY KEY, digest TEXT NOT NULL, prev TEXT NOT NULL, count INTEGER NOT NULL, params_digest TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS skill_pool_daily (day TEXT NOT NULL, wallet TEXT NOT NULL, nc INTEGER NOT NULL, n_rows INTEGER NOT NULL, edge REAL NOT NULL, shrunk REAL NOT NULL, eligible INTEGER NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (day, wallet));
     CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at);
     CREATE INDEX IF NOT EXISTS idx_candidates_evidence_ts ON wallet_candidates(evidence_ts);
     CREATE INDEX IF NOT EXISTS idx_market_tilt_history_ts ON market_tilt_history(ts);
