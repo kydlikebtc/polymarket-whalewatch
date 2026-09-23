@@ -7,6 +7,8 @@ import {
   readEventCategories,
   getMarketMeta,
   isSettled,
+  marketStartTs,
+  parseGammaTs,
   parseUmaDisputed,
   tradeMarketContext,
   type MarketMeta,
@@ -42,6 +44,8 @@ const meta = (cid: string, over: Partial<MarketMeta> = {}): MarketMeta => ({
   feeType: null,
   feeSchedule: null,
   umaDisputed: false,
+  gameStartTime: null,
+  eventStartTime: null,
   ...over,
 });
 
@@ -76,9 +80,18 @@ describe("isSettled", () => {
 
 describe("fetchMarketMeta", () => {
   it("normalizes live field shapes (string liquidity, stringified arrays)", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => [gammaRow("0xc1")] });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        gammaRow("0xc1", {
+          // 第五批赛前/滚球巨鲸 phase 护栏的原始字段形状:gameStartTime 空格
+          // 分隔 + "+00"、eventStartTime 标准 ISO —— 原样保留,不在 normalize
+          // 里解析(解析统一走 parseGammaTs/marketStartTs)。
+          gameStartTime: "2026-09-23 08:00:00+00",
+          eventStartTime: "2026-09-23T08:00:00Z",
+        }),
+      ],
+    });
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(["0xc1"]);
     const m = out["0xc1"];
@@ -89,6 +102,8 @@ describe("fetchMarketMeta", () => {
     // 同一响应、同一对齐,零新增上游调用。
     expect(m.clobTokenIds).toEqual(["111000111", "222000222"]);
     expect(m.closed).toBe(false);
+    expect(m.gameStartTime).toBe("2026-09-23 08:00:00+00");
+    expect(m.eventStartTime).toBe("2026-09-23T08:00:00Z");
     expect(fetchMock.mock.calls[0][0]).toContain("condition_ids=0xc1");
   });
 
@@ -132,6 +147,9 @@ describe("fetchMarketMeta", () => {
     expect(m.feesEnabled).toBe(false);
     expect(m.feeSchedule).toBeNull();
     expect(m.umaDisputed).toBeNull(); // 字段缺席 = 未知,不是"没争议"
+    // 非体育市场通常两者皆无(gammaRow 默认行不带这两个字段)→ null。
+    expect(m.gameStartTime).toBeNull();
+    expect(m.eventStartTime).toBeNull();
   });
 
   it("clobTokenIds 缺失/坏形状 → [](反向翻转侧按元素数校验,fail-closed)", async () => {
@@ -295,6 +313,32 @@ describe("getMarketMeta", () => {
     expect(out["0xold"].clobTokenIds).toEqual(["tok-yes", "tok-no"]);
     // 重取后落 v:3,下一次命中永久缓存。
     await getMarketMeta(db, ["0xold"], { fetcher, nowSec: 1200 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("META_V=3 的老缓存行(含 closed 永久缓存)因开赛时间升版重抓一次", async () => {
+    // 赛前/滚球巨鲸的 phase 护栏只认 gameStartTime / eventStartTime;closed 行
+    // 缓存永不过期,不 bump 老行上这两个字段永远缺失 —— 钉死 3→4 这次升版。
+    const db = openDb(":memory:");
+    db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    ).run(
+      "0xold3",
+      JSON.stringify({ conditionId: "0xold3", closed: true, v: 3 }),
+      1000,
+    );
+    const fetcher = vi.fn(async (ids: string[]) =>
+      Object.fromEntries(
+        ids.map((c) => [
+          c,
+          meta(c, { closed: true, gameStartTime: "2026-09-23 08:00:00+00" }),
+        ]),
+      ),
+    );
+    const out = await getMarketMeta(db, ["0xold3"], { fetcher, nowSec: 1100 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(out["0xold3"].gameStartTime).toBe("2026-09-23 08:00:00+00");
+    await getMarketMeta(db, ["0xold3"], { fetcher, nowSec: 1200 });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -615,5 +659,39 @@ describe("readEventCategories(只读)", () => {
     const db = openDb(":memory:");
     const out = readEventCategories(db, ["", "ev-a", "ev-a"]);
     expect(Object.keys(out)).toEqual(["ev-a"]);
+  });
+});
+
+describe("parseGammaTs / marketStartTs(第五批:赛前/滚球按开赛时间)", () => {
+  const T = Date.UTC(2026, 8, 23, 8, 0, 0) / 1000;
+  it("解析 gamma 空格分隔、+00 结尾的格式", () => {
+    expect(parseGammaTs("2026-09-23 08:00:00+00")).toBe(T);
+  });
+  it("解析标准 ISO", () => {
+    expect(parseGammaTs("2026-09-23T08:00:00Z")).toBe(T);
+  });
+  it("空/坏值 → null", () => {
+    expect(parseGammaTs(null)).toBeNull();
+    expect(parseGammaTs(undefined)).toBeNull();
+    expect(parseGammaTs("")).toBeNull();
+    expect(parseGammaTs("not a date")).toBeNull();
+  });
+  it("gameStartTime 优先,缺失退 eventStartTime,都缺 → null", () => {
+    expect(
+      marketStartTs({
+        gameStartTime: "2026-09-23 08:00:00+00",
+        eventStartTime: "2026-09-23T09:00:00Z",
+      }),
+    ).toBe(T);
+    expect(
+      marketStartTs({
+        gameStartTime: null,
+        eventStartTime: "2026-09-23T09:00:00Z",
+      }),
+    ).toBe(T + 3600);
+    expect(
+      marketStartTs({ gameStartTime: null, eventStartTime: null }),
+    ).toBeNull();
+    expect(marketStartTs(undefined)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import { fetchWithRetry } from "./fetchWithRetry";
 import { dedupKey, notionalUsd } from "./trades";
 import { mapLimit } from "./mapLimit";
 import { recordEvidence, type CandidateEvidence } from "./discovery";
+import { parseGammaTs } from "./gamma";
 
 // ---------------------------------------------------------------------------
 // Early-winner discovery (channel 'early_winner'): in freshly-settled markets,
@@ -37,17 +38,13 @@ export const EW_MIN_TOTAL_USD = 500;
 export const EW_MIN_MARKET_VOLUME = 10_000;
 export const EW_TRADE_FETCH_MIN_USD = 500;
 
-/** gamma closedTime arrives as "YYYY-MM-DD HH:MM:SS+00" (not ISO); normalize. */
+/**
+ * gamma closedTime arrives as "YYYY-MM-DD HH:MM:SS+00" (not ISO); normalize.
+ * 实现已上提到 lib/gamma.ts parseGammaTs(第五批 gameStartTime 同格式共用),
+ * 保留本导出名是为了不动既有调用方与测试。
+ */
 export function parseClosedTime(s: string | null | undefined): number | null {
-  if (!s) return null;
-  let iso = s.trim().replace(" ", "T");
-  // "+00" / "+0000" → "+00:00" so Date.parse treats it as a proper offset.
-  const m = iso.match(/([+-]\d{2})(\d{2})?$/);
-  if (m && !iso.endsWith("Z") && !/[+-]\d{2}:\d{2}$/.test(iso)) {
-    iso = iso.slice(0, -m[0].length) + m[1] + ":" + (m[2] ?? "00");
-  }
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+  return parseGammaTs(s);
 }
 
 export interface ClosedMarket {

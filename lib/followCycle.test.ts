@@ -98,6 +98,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
         rebateRate: 0.2,
       },
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     await runFollowCycle({
       db,
@@ -204,6 +206,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: true,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -241,6 +245,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -273,6 +279,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: null,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -312,6 +320,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -366,6 +376,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -405,6 +417,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -467,6 +481,8 @@ describe("runFollowCycle 开仓/结算/幂等", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -589,6 +605,8 @@ describe("runFollowCycle 新鲜度闸门 + 跳过已结算市场", () => {
       feeType: null,
       feeSchedule: null,
       umaDisputed: false,
+      gameStartTime: null,
+      eventStartTime: null,
     };
     const r = await runFollowCycle({
       db,
@@ -2164,6 +2182,8 @@ describe("runFollowCycle 反向对照档", () => {
     feeType: null,
     feeSchedule: null,
     umaDisputed: false,
+    gameStartTime: null,
+    eventStartTime: null,
     ...over,
   });
 

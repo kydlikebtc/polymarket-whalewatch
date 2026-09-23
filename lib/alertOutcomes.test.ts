@@ -44,6 +44,8 @@ const meta = (over: Partial<MarketMeta> = {}): MarketMeta => ({
   outcomes: ["Yes", "No"],
   clobTokenIds: ["tok-a", "tok-b"],
   outcomePrices: [1, 0],
+  gameStartTime: null,
+  eventStartTime: null,
   ...over,
 });
 

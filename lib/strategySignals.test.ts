@@ -701,6 +701,8 @@ describe("runFollowCycle × strategy_signals 接线", () => {
           feeType: null,
           feeSchedule: null,
           umaDisputed: false,
+          gameStartTime: null,
+          eventStartTime: null,
         },
       }),
       nowSec: 3600,
@@ -793,6 +795,8 @@ describe("runFollowCycle × strategy_signals 接线", () => {
             feeType: null,
             feeSchedule: null,
             umaDisputed: false,
+            gameStartTime: null,
+            eventStartTime: null,
           },
         }),
         nowSec: 3600,
@@ -864,8 +868,18 @@ describe("runFollowCycle × wallets_json 接线(向前落库)", () => {
       db,
       fetchWindow: async () => ({
         trades: [
-          trade({ proxyWallet: "w1", transactionHash: "h1", size: 10_000, price: 0.6 }),
-          trade({ proxyWallet: "w2", transactionHash: "h2", size: 10_000, price: 0.6 }),
+          trade({
+            proxyWallet: "w1",
+            transactionHash: "h1",
+            size: 10_000,
+            price: 0.6,
+          }),
+          trade({
+            proxyWallet: "w2",
+            transactionHash: "h2",
+            size: 10_000,
+            price: 0.6,
+          }),
         ],
       }),
       getSmart: smart,
@@ -886,8 +900,16 @@ describe("runFollowCycle × wallets_json 接线(向前落库)", () => {
       }[];
       expect(wallets.map((w) => w.wallet).sort()).toEqual(["w1", "w2"]);
       const byWallet = new Map(wallets.map((w) => [w.wallet, w]));
-      expect(byWallet.get("w1")).toEqual({ wallet: "w1", netUsd: 6_000, score: 80 });
-      expect(byWallet.get("w2")).toEqual({ wallet: "w2", netUsd: 6_000, score: 75 });
+      expect(byWallet.get("w1")).toEqual({
+        wallet: "w1",
+        netUsd: 6_000,
+        score: 80,
+      });
+      expect(byWallet.get("w2")).toEqual({
+        wallet: "w2",
+        netUsd: 6_000,
+        score: 75,
+      });
     }
   });
 });
