@@ -194,6 +194,18 @@ type FollowStrategyView = {
     // parseParamsView 恒有值(缺失/脏值 → false),类型可选仅为兼容旧响应,
     // 展示按 === true 判断(方向开关绝不能被脏值悄悄置真)。
     reverse?: boolean;
+    // 第五批(lib/follow.ts FollowStrategyView.params 同步镜像,见本文件顶部
+    // 注释「这份镜像是刻意重复」):phase/pool 是档位身份,公开面也保留
+    // (D3);其余七个是阈值,showParams=false 时公开响应里整个键都不存在。
+    phase?: "pregame" | "inplay";
+    pool?: "skill";
+    minPrice?: number;
+    minImpact24h?: number;
+    minFamilies?: number;
+    minDistinctWallets?: number;
+    maxAgeDays?: number;
+    birthSpanHours?: number;
+    minTotalUsd?: number;
   };
   metrics: StrategyMetrics;
   // 基金式档案与账户推演:新响应恒有;类型可选以对旧响应宽容,缺失时不渲染/显示「—」。

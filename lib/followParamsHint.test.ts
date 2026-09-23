@@ -51,6 +51,67 @@ describe("sourceCoreHint · 按信号族读不同字段", () => {
   it("未知 source 如实报出,不编造门槛", () => {
     expect(sourceCoreHint({ source: "brand_new" }, t)).toContain("brand_new");
   });
+
+  it("confluence / cohort_follow 有专属门槛半句,不落进「未接入展示层」兜底", () => {
+    expect(
+      sourceCoreHint(
+        { source: "confluence", minFamilies: 2, minDistinctWallets: 2 },
+        t,
+      ),
+    ).toBe("≥2 个检测族 · ≥2 个不同钱包同向");
+    expect(
+      sourceCoreHint(
+        {
+          source: "cohort_follow",
+          minWallets: 3,
+          maxAgeDays: 7,
+          birthSpanHours: 48,
+          minPerWalletUsd: 2000,
+          minTotalUsd: 10000,
+        },
+        t,
+      ),
+    ).toBe(
+      "≥3 个 ≤7 天新钱包 · 48 小时内出生 · 每个净买 ≥$2,000 · 合计 ≥$10,000",
+    );
+  });
+
+  it("相对冲击、phase、pool、minPrice 各有半句", () => {
+    expect(
+      sourceCoreHint(
+        {
+          source: "heavy",
+          minSingleFillUsd: 5000,
+          minImpact24h: 0.3,
+          minPrice: 0.05,
+        },
+        t,
+      ),
+    ).toBe("单笔 ≥$5,000 · 占 24h 成交量 ≥30% · 入场价≥5¢");
+    expect(
+      sourceCoreHint(
+        { source: "heavy", minSingleFillUsd: 50000, phase: "pregame" },
+        t,
+      ),
+    ).toBe("单笔 ≥$50,000 · 仅开赛前");
+    expect(
+      sourceCoreHint(
+        { source: "heavy", minSingleFillUsd: 50000, phase: "inplay" },
+        t,
+      ),
+    ).toBe("单笔 ≥$50,000 · 仅滚球(开赛后)");
+    expect(
+      sourceCoreHint(
+        {
+          source: "consensus",
+          minWallets: 2,
+          minPerWalletUsd: 5000,
+          pool: "skill",
+        },
+        t,
+      ),
+    ).toBe("≥2 钱包 · 每钱包 ≥$5,000 · 仅技能池钱包计票");
+  });
 });
 
 describe("paramsHint · 完整描述", () => {

@@ -36,6 +36,16 @@ function strat(name: string, extra: Record<string, unknown> = {}): Fixture {
       minTiltPct: 0.7,
       minNetUsd: 10_000,
       reverse: false,
+      // 第五批(设计 §4)新增的七个阈值字段:必须给出真实值,否则下面
+      // SECRET_KEYS 的「不出现」断言会在「本来就没有」和「剥掉了」之间
+      // 混淆,验证不到真正的剥离行为。
+      minPrice: 0.05,
+      minImpact24h: 0.3,
+      minFamilies: 2,
+      minDistinctWallets: 2,
+      maxAgeDays: 7,
+      birthSpanHours: 48,
+      minTotalUsd: 10_000,
       ...extra,
     },
     metrics: { realized: 123 },
@@ -61,6 +71,15 @@ const SECRET_KEYS = [
   "minSingleFillUsd",
   "minTiltPct",
   "minNetUsd",
+  // 第五批(设计 D3):这七个是阈值,不是身份 —— 与 phase/pool 的区别见下面
+  // 「phase / pool 是档位身份」用例。
+  "minPrice",
+  "minImpact24h",
+  "minFamilies",
+  "minDistinctWallets",
+  "maxAgeDays",
+  "birthSpanHours",
+  "minTotalUsd",
 ];
 
 describe("toPublicFollowStrategies · 参数剥离", () => {
@@ -97,6 +116,32 @@ describe("toPublicFollowStrategies · 参数剥离", () => {
     });
     expect(out[0].params.source).toBe("consensus");
     expect(out[0].params.reverse).toBe(true);
+  });
+
+  it("phase / pool 是档位身份:showParams=false 时保留(设计 D3)", () => {
+    // 与上一条「source 与 reverse 必须留下」同一组:第五批新增的 phase/pool
+    // 同样是身份(档名「赛前巨鲸」「技能共识」本身已说明),七个阈值字段
+    // (minImpact24h/minPrice 等)必须被剥 —— 用它俩做反例,证明不是整批
+    // 新字段都被放行。
+    const s = strat("赛前巨鲸", {
+      source: "heavy",
+      reverse: false,
+      phase: "pregame",
+      pool: "skill",
+      minImpact24h: 0.3,
+      minPrice: 0.05,
+    });
+    const [pub] = toPublicFollowStrategies([s], {
+      ...DEFAULT_FOLLOW_DISPLAY,
+      showParams: false,
+      visibleCodes: null,
+    });
+    expect(pub.params).toEqual({
+      source: "heavy",
+      reverse: false,
+      phase: "pregame",
+      pool: "skill",
+    });
   });
 
   it("showParams=true:参数原样下发(管理预览与「想公开就公开」两用)", () => {

@@ -45,6 +45,20 @@ export type ParamsView = {
   minTiltPct?: number;
   minNetUsd?: number;
   reverse?: boolean;
+  // 第五批(设计 §4):phase/pool 是档位身份(见 lib/follow.ts
+  // FollowStrategyView.params 同名字段注释),这里用宽类型 string 而不是字面量
+  // 联合 —— 本模块既接住 server 侧全量 params(窄类型),也接住公开响应剥离后
+  // 的 PublicParams(lib/followPublicView.ts 里就是 string),窄类型会在后者
+  // 上报类型错误。其余七个是阈值,与上面几个字段同一套「缺失≠阈值为 0」纪律。
+  phase?: string;
+  pool?: string;
+  minPrice?: number;
+  minImpact24h?: number;
+  minFamilies?: number;
+  minDistinctWallets?: number;
+  maxAgeDays?: number;
+  birthSpanHours?: number;
+  minTotalUsd?: number;
 };
 
 /**
@@ -76,13 +90,22 @@ export function fmtUsd0(n: number): string {
 // minTiltPct/minNetUsd 这五个参数也是在这里第一次被渲染出来。
 export function sourceCoreHint(p: ParamsView, t: TFn): string {
   const source = p.source ?? "consensus";
-  // 反向对照档:门槛半句与正向档完全相同(检测参数逐字节镜像,种子红线),
-  // 只追加"买对面"的方向说明 —— 放在这里而不是各 case 里,卡片提示
-  // (cardParamsHint)与弹窗完整参数(paramsHint)两个调用方一次全覆盖。
-  if (p.reverse === true) {
-    return `${sourceCoreHintBase(p, source, t)}${t(" · 信号触发时买对面(反向对照)")}`;
+  // 第五批通用参数的半句(phase / pool / minPrice):跨族通用,放在这里而不是
+  // 各 case 里 —— 卡片提示与弹窗完整参数两个调用方一次全覆盖(同 reverse)。
+  const extra: string[] = [];
+  if (p.phase === "pregame") extra.push(t("仅开赛前"));
+  else if (p.phase === "inplay") extra.push(t("仅滚球(开赛后)"));
+  if (p.pool === "skill") extra.push(t("仅技能池钱包计票"));
+  if (p.minPrice != null) {
+    extra.push(t("入场价≥{n}¢", { n: Math.round(p.minPrice * 100) }));
   }
-  return sourceCoreHintBase(p, source, t);
+  const core = [sourceCoreHintBase(p, source, t), ...extra].join(" · ");
+  // 反向对照档:门槛半句与正向档完全相同(检测参数逐字节镜像,种子红线),
+  // 只追加"买对面"的方向说明。
+  if (p.reverse === true) {
+    return `${core}${t(" · 信号触发时买对面(反向对照)")}`;
+  }
+  return core;
 }
 
 function sourceCoreHintBase(p: ParamsView, source: string, t: TFn): string {
@@ -111,6 +134,11 @@ function sourceCoreHintBase(p: ParamsView, source: string, t: TFn): string {
       const parts = [t("单笔 ≥${v}", { v: fmtUsd0(p.minSingleFillUsd ?? 0) })];
       if (p.minWalletScore != null)
         parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
+      // 第五批「相对冲击」:看这一笔占该市场 24h 成交量的比例,不看绝对金额。
+      if (p.minImpact24h != null)
+        parts.push(
+          t("占 24h 成交量 ≥{pct}%", { pct: Math.round(p.minImpact24h * 100) }),
+        );
       return parts.join(" · ");
     }
     case "lopsided": {
@@ -143,6 +171,26 @@ function sourceCoreHintBase(p: ParamsView, source: string, t: TFn): string {
         parts.push(t("净买≥${v}", { v: fmtUsd0(p.minNetUsd) }));
       return parts.join(" · ");
     }
+    case "confluence":
+      // 第五批:≥N 个不同检测族、≥M 个不同钱包先后看多同一边(设计 §3.1)。
+      return t("≥{n} 个检测族 · ≥{m} 个不同钱包同向", {
+        n: p.minFamilies ?? 2,
+        m: p.minDistinctWallets ?? 2,
+      });
+    case "cohort_follow": {
+      // 第五批:同批新钱包(设计 §3.2)。门槛与同批出生告警 DEFAULT_COHORT 同源。
+      const parts = [
+        t("≥{n} 个 ≤{d} 天新钱包 · {h} 小时内出生", {
+          n: p.minWallets ?? 0,
+          d: p.maxAgeDays ?? 0,
+          h: p.birthSpanHours ?? 0,
+        }),
+        t("每个净买 ≥${v}", { v: fmtUsd0(p.minPerWalletUsd ?? 0) }),
+      ];
+      if (p.minTotalUsd != null)
+        parts.push(t("合计 ≥${v}", { v: fmtUsd0(p.minTotalUsd) }));
+      return parts.join(" · ");
+    }
     default:
       // 未知 source:不假装认识它的专属字段,只把原始值报出来——提醒这张卡
       // 需要有人回来给 sourceCoreHint/familyOf 补一支,而不是编造一句看似
@@ -168,7 +216,7 @@ export function paramsHint(p: ParamsView, t: TFn): string {
     t("${v}/信号", { v: fmtUsd0(p.sizeUsd ?? 0) }),
     t("偏离≤{n}¢", { n: maxDev }),
   ];
-  // 新鲜度/价格上限是全局护栏,19 档目前只有「首发共识」把新鲜度收紧到 5
+  // 新鲜度/价格上限是全局护栏,目前只有「首发共识」把新鲜度收紧到 5
   // 分钟——只在偏离默认值时才画出来,避免其余各卡都重复同一句无差别信息
   // (价格上限当前没有任何一档覆盖默认值,但未来若加专项价格带档位,这里
   // 已经能正确画出来)。

@@ -460,6 +460,49 @@ describe("buildFollowView", () => {
     expect(dirty.strategies[0].params.reverse).toBe(false);
   });
 
+  it("第五批字段透出到展示参数;缺失为 undefined;pool=default 视为未设", () => {
+    const { strategies } = buildFollowView(
+      [
+        strat({
+          id: 21,
+          name: "滚球巨鲸",
+          params_json: JSON.stringify({
+            source: "heavy",
+            minSingleFillUsd: 5000,
+            phase: "inplay",
+            pool: "skill",
+            minImpact24h: 0.3,
+            minPrice: 0.05,
+            sizeUsd: 500,
+          }),
+        }),
+        strat({
+          id: 22,
+          name: "巨鲸",
+          params_json: JSON.stringify({
+            source: "heavy",
+            minSingleFillUsd: 50000,
+            pool: "default",
+            sizeUsd: 500,
+          }),
+        }),
+      ],
+      [],
+      {},
+    );
+    const [a, b] = strategies.map((s) => s.params);
+    expect(a).toMatchObject({
+      phase: "inplay",
+      pool: "skill",
+      minImpact24h: 0.3,
+      minPrice: 0.05,
+    });
+    expect(b.phase).toBeUndefined();
+    expect(b.pool).toBeUndefined();
+    expect(b.minImpact24h).toBeUndefined();
+    expect(b.minPrice).toBeUndefined();
+  });
+
   it("params_json 损坏/为空/缺字段 → 安全默认,不抛", () => {
     const { strategies } = buildFollowView(
       [

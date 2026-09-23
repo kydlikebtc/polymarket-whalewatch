@@ -1701,6 +1701,20 @@ export interface FollowStrategyView {
      * 开关的展示绝不能与实际开仓行为对不上。
      */
     reverse: boolean;
+    /**
+     * 第五批(设计 §4):phase / pool 是档位**身份**(公开面保留,D3);其余是
+     * 阈值(showParams=false 时被 followPublicView 剥离)。缺失 = 不启用,与开仓
+     * 侧同默认;pool 只有 "skill" 才有值("default" 与缺失同义,不展示)。
+     */
+    phase?: "pregame" | "inplay";
+    pool?: "skill";
+    minPrice?: number;
+    minImpact24h?: number;
+    minFamilies?: number;
+    minDistinctWallets?: number;
+    maxAgeDays?: number;
+    birthSpanHours?: number;
+    minTotalUsd?: number;
   };
   metrics: StrategyMetrics;
   fund: FundMetrics; // 基金式档案:成立/运行/峰值占用/年化(仅展示,不参与任何决策)
@@ -1808,6 +1822,15 @@ function parseParamsView(
     // 严格 === true:方向开关被脏值悄悄置真会把整档展示成反向,展示与开仓
     // (parseStrategy 的 reverse 消毒)必须落到同一个答案。
     reverse: p.reverse === true,
+    phase: p.phase === "pregame" || p.phase === "inplay" ? p.phase : undefined,
+    pool: p.pool === "skill" ? "skill" : undefined,
+    minPrice: numOrUndef(p.minPrice),
+    minImpact24h: numOrUndef(p.minImpact24h),
+    minFamilies: numOrUndef(p.minFamilies),
+    minDistinctWallets: numOrUndef(p.minDistinctWallets),
+    maxAgeDays: numOrUndef(p.maxAgeDays),
+    birthSpanHours: numOrUndef(p.birthSpanHours),
+    minTotalUsd: numOrUndef(p.minTotalUsd),
   };
 }
 
