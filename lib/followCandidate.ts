@@ -25,6 +25,9 @@ import {
   detectEarlyWinnerCandidates,
   detectLoneWolfCandidates,
 } from "./sourceWallet";
+// 值导入,同上方六个 detector 的单向值依赖论证:sourceCohortFollow.ts 顶部对本
+// 文件的 import 全部是 `import type`,不构成运行时环。
+import { detectCohortFollowCandidates } from "./sourceCohortFollow";
 import type { Trade } from "./types";
 
 // 纸面跟单的统一候选契约。所有信号源产出这一个结构,开仓循环只认它 ——
@@ -38,6 +41,7 @@ export const FOLLOW_SOURCE_KINDS = [
   "resolved", // C2:分歧解除(少数边转净卖)
   "lone_wolf", // D1:高分单钱包
   "early_winner", // D2:early_winner 渠道钱包
+  "cohort_follow", // 第五批:同批新钱包(复用 cohortBirth 检测)
 ] as const;
 
 export type FollowSourceKind = (typeof FOLLOW_SOURCE_KINDS)[number];
@@ -229,8 +233,9 @@ export interface StrategyParams {
  * 不再 if/else 硬编码族。新增信号源 = 写一个纯函数(签名同 Detector)+ 在这里
  * 加一行,开仓代码(runFollowCycle 的护栏/查重/费用/执行层那一大段)零改动。
  *
- * 六个源至此全部接线完毕:consensus(Task 2)、heavy(Task 6)、lopsided
- * (Task 8)、resolved(Task 9)、lone_wolf(Task 10)、early_winner(Task 11)。
+ * 七个源(含第五批 cohort_follow)至此全部接线完毕:consensus(Task 2)、heavy
+ * (Task 6)、lopsided(Task 8)、resolved(Task 9)、lone_wolf(Task 10)、
+ * early_winner(Task 11)、cohort_follow(第五批,复用 cohortBirth 检测)。
  * 种子(Task 12)落地前不会有策略实际使用 lone_wolf/early_winner,但两者已是
  * 真实实现,不是占位 —— 空候选来自它们各自的判据(净买/评分/渠道成员未达标),
  * 不是「未接入」。
@@ -242,4 +247,5 @@ export const DETECTORS: Record<FollowSourceKind, Detector> = {
   resolved: detectResolvedCandidates,
   lone_wolf: detectLoneWolfCandidates,
   early_winner: detectEarlyWinnerCandidates,
+  cohort_follow: detectCohortFollowCandidates,
 };
