@@ -53,6 +53,13 @@ What changes for real users:
 - **API: `strategy.source` gains two values, `confluence` and `cohort_follow`.** Additive, but clients
   that hard-code the source enum must allow them. Public `params` may now carry two identity fields,
   `phase` and `pool`, on the tiers that use them.
+- **The weekly report now counts only tiers shown on the public `/follow` page.** The OG weekly card,
+  the TG weekly and the X weekly all read one aggregate, which used to include every tier — so a hidden
+  tier could be named publicly ("Best: Fresh-Wallet Cohort") next to a `/follow` link that doesn't show
+  it. It now uses the same visibility whitelist as the public page and drops hidden tiers from both the
+  per-tier rows and the headline totals (settled, wins/losses, P&L). This also removes the tiers that
+  were already hidden in production before this batch, so from the first weekly after deploy the totals
+  cover the visible tiers only and are not comparable with earlier weeks' posts.
 - **The daily params digest changes once, on deploy day.** It fingerprints every strategy row, so six new
   rows change it even though none of the original 19 rows changed by a byte.
 - **One-time gamma refetch.** `META_V` 3 → 4 adds kick-off times; every cached market is refetched once

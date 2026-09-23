@@ -509,6 +509,13 @@ CREATE TABLE IF NOT EXISTS skill_pool_daily (
 不进每日存证、公开数据集、X、TG。strategy_signals 仍会记录新档的开仓事实（对每档无差别写入，
 `lib/follow.ts:850-886`），将来开推送时不需要补数据。
 
+（实施修正 2026-09-24：「不进 X、TG」对周报原本不成立——`lib/xWeekly.ts` 的 `buildWeeklyReport`
+不看 push_enabled、按全部档聚合，同时喂给 OG 周报图卡、TG 周报与 X 周报，新档（以及线上已隐藏的老档）
+会在公开周报里被点名（如「Best: Fresh-Wallet Cohort」），旁边却是一条点进去看不到该档的 /follow
+链接。现改为只统计公开页 /follow 露出的档（与公开页同一份 `visibleCodes`，null = 全部露出），
+逐档行与合计（结算数、胜负、盈亏）一起剥离。连带效果是有意的：线上当前已隐藏的老档也从周报里消失，
+周报合计的口径从「全部档」变成「公开页露出的档」。）
+
 **参数指纹部署当天会变**：`lib/paramsDigest.ts` 对全部 follow_strategies 行做一个全局指纹
 （`:71-122, 140-142`），加 6 行后，部署当天的指纹与前一天不同。这是设计上的刻意行为（它只表达
 「这一天规则动过」），但 CHANGELOG 与 api-access §16 要写明「新增 6 档，原 19 档参数未变」，
