@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { openDb } from "./db";
-import { readMarketTiltSnapshots, runFollowCycle } from "./follow";
+import { openDb, type DB } from "./db";
+import {
+  phaseVerdict,
+  readMarketTiltSnapshots,
+  runFollowCycle,
+} from "./follow";
 import { recordStrategySignal } from "./strategySignals";
 import type { SmartTag } from "./smartWallets";
 import type { MarketMeta } from "./gamma";
@@ -2473,5 +2477,183 @@ describe("runFollowCycle 返回值 sigReconciled(结算对账补齐行数)", () 
       warn.mockRestore();
       db.close();
     }
+  });
+});
+
+describe("第五批护栏:phase / minImpact24h / minPrice(设计 §4)", () => {
+  // 关掉种子档、只留一条测试档:护栏要单独观察,不能被其它档的开仓混淆。
+  const onlyStrategy = (db: DB, params: Record<string, unknown>) => {
+    db.prepare("UPDATE follow_strategies SET enabled = 0").run();
+    db.prepare(
+      "INSERT INTO follow_strategies (name, enabled, params_json, created_at) VALUES ('测试档', 1, ?, 0)",
+    ).run(JSON.stringify(params));
+  };
+  const iso = (sec: number) => new Date(sec * 1000).toISOString();
+  const metaOf = (o: Partial<MarketMeta> = {}): MarketMeta => ({
+    conditionId: "c1",
+    volume24hr: 1_000_000,
+    liquidity: null,
+    endDate: null,
+    closed: false,
+    category: null,
+    outcomes: ["Yes", "No"],
+    outcomePrices: [0.6, 0.4],
+    clobTokenIds: ["tok", "tok-no"],
+    feesEnabled: false,
+    feeType: null,
+    feeSchedule: null,
+    umaDisputed: null,
+    gameStartTime: null,
+    eventStartTime: null,
+    ...o,
+  });
+  const run = async (
+    params: Record<string, unknown>,
+    o: { trades: Trade[]; meta: MarketMeta | null; price: number },
+  ) => {
+    const db = openDb(":memory:");
+    onlyStrategy(db, params);
+    const r = await runFollowCycle({
+      db,
+      fetchWindow: async () => ({ trades: o.trades }),
+      getSmart: smart,
+      fetchPrice: async () => o.price,
+      // 显式标注返回类型:o.meta 为 null 时三元表达式退空对象,TS 在
+      // Record<string, MarketMeta> 语境下无法从三元两分支推出索引签名兼容的
+      // 联合类型(纯类型层问题,不影响运行时——已用独立 tsc 复现验证过)。
+      getMeta: async (): Promise<Record<string, MarketMeta>> =>
+        o.meta ? { c1: o.meta } : {},
+      nowSec: 1800,
+    });
+    db.close();
+    return r.opened;
+  };
+  // w1 单笔 $60k @0.60,formationTs=1000;nowSec=1800(新鲜度 800s ≤ 900)。
+  const whale = [
+    trade({ proxyWallet: "w1", size: 100000, price: 0.6, timestamp: 1000 }),
+  ];
+  const heavy50k = { source: "heavy", minSingleFillUsd: 50000, sizeUsd: 500 };
+
+  it("phaseVerdict 四种情况", () => {
+    expect(phaseVerdict("pregame", null, 1000, 1800)).toBe("no_start");
+    expect(phaseVerdict("pregame", 2000, 1000, 1800)).toBe("ok");
+    expect(phaseVerdict("inplay", 2000, 1000, 1800)).toBe("formed_other_phase");
+    expect(phaseVerdict("pregame", 1500, 1000, 1800)).toBe("entry_other_phase");
+    expect(phaseVerdict("inplay", 500, 1000, 1800)).toBe("ok");
+  });
+
+  it("pregame:形成与开仓都在开赛前才开;缺开赛时间不开", async () => {
+    const pre = { ...heavy50k, phase: "pregame" };
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(2000) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(
+      await run(pre, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(1500) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(await run(pre, { trades: whale, meta: metaOf(), price: 0.6 })).toBe(
+      0,
+    );
+    expect(await run(pre, { trades: whale, meta: null, price: 0.6 })).toBe(0);
+  });
+
+  it("inplay:形成与开仓都在开赛后才开", async () => {
+    const live = { ...heavy50k, phase: "inplay" };
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ eventStartTime: iso(500) }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(live, {
+        trades: whale,
+        meta: metaOf({ gameStartTime: iso(2000) }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+  });
+
+  it("minImpact24h:触发额 ÷ volume24hr 达标才开;量缺失不开", async () => {
+    // w1 单笔 $6k(size 10000 @0.60)
+    const small = [
+      trade({ proxyWallet: "w1", size: 10000, price: 0.6, timestamp: 1000 }),
+    ];
+    const impact = {
+      source: "heavy",
+      minSingleFillUsd: 5000,
+      minImpact24h: 0.3,
+      sizeUsd: 500,
+    };
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: 10_000 }),
+        price: 0.6,
+      }),
+    ).toBe(1);
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: 100_000 }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(
+      await run(impact, {
+        trades: small,
+        meta: metaOf({ volume24hr: null }),
+        price: 0.6,
+      }),
+    ).toBe(0);
+    expect(await run(impact, { trades: small, meta: null, price: 0.6 })).toBe(
+      0,
+    );
+  });
+
+  it("minPrice:现价低于下限不开", async () => {
+    const at = (p: number) => [
+      trade({
+        proxyWallet: "w1",
+        size: Math.round(60000 / p),
+        price: p,
+        timestamp: 1000,
+      }),
+    ];
+    const floor = { ...heavy50k, minPrice: 0.05 };
+    expect(
+      await run(floor, { trades: at(0.04), meta: metaOf(), price: 0.04 }),
+    ).toBe(0);
+    expect(
+      await run(floor, { trades: at(0.06), meta: metaOf(), price: 0.06 }),
+    ).toBe(1);
+  });
+
+  it("三个参数都缺失时行为不变(原档口径)", async () => {
+    expect(await run(heavy50k, { trades: whale, meta: null, price: 0.6 })).toBe(
+      1,
+    );
   });
 });

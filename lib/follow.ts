@@ -14,6 +14,7 @@ import type {
   StrategyParams,
 } from "./followCandidate";
 import type { MarketMeta } from "./gamma";
+import { marketStartTs } from "./gamma";
 import type { AskBook } from "./orderBook";
 import { simulateBookBuy, bookCapacityUsd } from "./orderBook";
 import { wilsonInterval } from "./outcomeStats";
@@ -494,6 +495,28 @@ function parseStrategy(
 export const parseStrategyForTest = parseStrategy;
 
 /**
+ * 第五批 phase 护栏的纯判定(设计 §4.2)。形成时刻(鲸鱼成交)与开仓时刻都要
+ * 落在同一相位:赛前形成、却因取价失败拖到开赛后才开的仓,赛前档跳过 ——
+ * 否则赛前档会混进滚球价格,切分就不干净了。startTs 缺失 → no_start(fail-closed)。
+ */
+export type PhaseVerdict =
+  "ok" | "no_start" | "formed_other_phase" | "entry_other_phase";
+export function phaseVerdict(
+  phase: "pregame" | "inplay",
+  startTs: number | null,
+  formationTs: number,
+  nowSec: number,
+): PhaseVerdict {
+  if (startTs == null) return "no_start";
+  const wantPre = phase === "pregame";
+  const formedPre = formationTs < startTs;
+  const entryPre = nowSec < startTs;
+  if (formedPre !== wantPre) return "formed_other_phase";
+  if (entryPre !== wantPre) return "entry_other_phase";
+  return "ok";
+}
+
+/**
  * runFollowCycle 的轮次结果(内部契约,不是对外 API 字段)。sigReconciled 是
  * 结算对账(reconcileSignalSettlements)本轮补齐的台账行数 —— 它持续非零是
  * 「结算回填路径正在坏(SQLITE_BUSY/磁盘)」的唯一信号,此前只藏在
@@ -744,6 +767,40 @@ export async function runFollowCycle(
           );
           continue;
         }
+        // ---- 第五批护栏(设计 §4.5):放在「拿到 meta 之后、取价之前」——
+        // 不合格的候选没必要再花一次上游取价。meta 缺失在这里是 fail-closed
+        // (与上面 closed 判定「缺失≠已结算、照开」刻意相反):phase 与冲击比例
+        // 是这一档的身份条件,不知道就不能开。
+        if (s.phase) {
+          const verdict = phaseVerdict(
+            s.phase,
+            marketStartTs(meta[c.conditionId]),
+            c.formationTs,
+            nowSec,
+          );
+          if (verdict !== "ok") {
+            console.log(
+              `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: pregame(by gameStartTime) 护栏 phase=${s.phase} 不符(${verdict}),跳过开仓`,
+            );
+            continue;
+          }
+        }
+        if (s.minImpact24h != null) {
+          // 与告警卡 impact24h 同口径(lib/gamma.ts tradeMarketContext):触发额 ÷
+          // gamma volume24hr。heavy 族候选的 totalNetUsd 就是那一笔的成交额。
+          const vol = meta[c.conditionId]?.volume24hr ?? null;
+          const impact = vol != null && vol > 0 ? c.totalNetUsd / vol : null;
+          if (impact == null || impact < s.minImpact24h) {
+            console.log(
+              `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: 冲击 ${
+                impact == null
+                  ? "未知(缺 volume24hr)"
+                  : `${(impact * 100).toFixed(1)}%`
+              } < ${(s.minImpact24h * 100).toFixed(0)}%,跳过开仓`,
+            );
+            continue;
+          }
+        }
         // 真实注入的 fetchPriceAt 在 CLOB 非 ok 时 throw —— 必须兜住,否则一次 5xx
         // 会 reject 整轮,连带跳过后面独立的结算阶段(参考 computeAlertOutcomes)。
         // 价格抖动只该影响这一仓的开仓,杀不死结算与其它组。轮内缓存:同一 asset
@@ -775,6 +832,16 @@ export async function runFollowCycle(
           console.log(
             `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: 现价 ${(entry * 100).toFixed(1)}¢ ` +
               `> 价格上限 ${(s.maxPrice * 100).toFixed(1)}¢(近确定结果的结算清扫,零信息量),跳过开仓`,
+          );
+          continue;
+        }
+        // 第五批:最低入场价,与 maxPrice 对称(设计 §4.4)。近零入场会让
+        // 份额 = sizeUsd / entry 放大到百万级 —— 一笔若赢就记入近百万美元的
+        // 纸面盈利,淹没整档战绩。缺失 = 不启用(原 19 档)。
+        if (s.minPrice != null && entry < s.minPrice) {
+          console.log(
+            `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: 现价 ${(entry * 100).toFixed(1)}¢ ` +
+              `< 最低入场价 ${(s.minPrice * 100).toFixed(1)}¢,跳过开仓`,
           );
           continue;
         }
