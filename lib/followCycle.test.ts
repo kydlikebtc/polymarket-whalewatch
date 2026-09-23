@@ -2656,6 +2656,57 @@ describe("第五批护栏:phase / minImpact24h / minPrice(设计 §4)", () => {
       1,
     );
   });
+
+  it("第五批档每轮一行护栏汇总(设计 §9.4):候选数、phase 判定分布、冲击/最低价拦截数、开仓数;新护栏不再逐条打日志", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const lines = () => spy.mock.calls.map((a) => String(a[0]));
+    try {
+      const pre = { ...heavy50k, phase: "pregame" };
+      // 开赛 500 < 形成 1000 → 赛前档判 formed_other_phase,拦下。
+      expect(
+        await run(pre, {
+          trades: whale,
+          meta: metaOf({ gameStartTime: iso(500) }),
+          price: 0.6,
+        }),
+      ).toBe(0);
+      const blocked = lines().filter((l) => l.includes("第五批护栏汇总"));
+      expect(blocked).toHaveLength(1);
+      expect(blocked[0]).toContain("测试档");
+      expect(blocked[0]).toContain("候选 1");
+      expect(blocked[0]).toContain(
+        "phase 拦 1(no_start 0 / formed_other_phase 1 / entry_other_phase 0)",
+      );
+      expect(blocked[0]).toContain("minImpact24h —");
+      expect(blocked[0]).toContain("minPrice —");
+      expect(blocked[0]).toContain("开仓 0");
+      // 三道新护栏的逐条日志已被汇总行取代。
+      expect(lines().some((l) => l.includes("护栏 phase="))).toBe(false);
+
+      spy.mockClear();
+      // 开赛 2000:形成与开仓都在赛前 → 开仓。
+      expect(
+        await run(pre, {
+          trades: whale,
+          meta: metaOf({ gameStartTime: iso(2000) }),
+          price: 0.6,
+        }),
+      ).toBe(1);
+      const ok = lines().filter((l) => l.includes("第五批护栏汇总"));
+      expect(ok).toHaveLength(1);
+      expect(ok[0]).toContain("phase 拦 0");
+      expect(ok[0]).toContain("开仓 1");
+
+      spy.mockClear();
+      // 原档(不带任何第五批参数)不打汇总行 —— 日志与改动前一致。
+      expect(
+        await run(heavy50k, { trades: whale, meta: null, price: 0.6 }),
+      ).toBe(1);
+      expect(lines().some((l) => l.includes("第五批护栏汇总"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("pool=skill:只数技能池钱包(设计 §4.3)", () => {

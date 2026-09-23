@@ -519,6 +519,77 @@ export function phaseVerdict(
 }
 
 /**
+ * 第五批档的每轮护栏计数(设计 §9.4 第一周验证日志)。三道新护栏(phase /
+ * minImpact24h / minPrice)不逐条打日志,改为按原因计数、每档每轮汇总一行:
+ * 第一周要回答的是「每个新档每轮有几个候选、各被哪道新护栏拦了多少、开了几
+ * 仓」,25 档 × 每 5 分钟的逐条日志读不出这个分布。既有护栏(maxPrice、偏离
+ * 护栏……)的逐条日志不变。
+ */
+interface Batch5Tally {
+  phase: Record<Exclude<PhaseVerdict, "ok">, number>;
+  /** minImpact24h:volume24hr 缺失/为 0(冲击未知,fail-closed)。 */
+  impactUnknown: number;
+  /** minImpact24h:冲击已知但不足门槛。 */
+  impactBelow: number;
+  minPrice: number;
+  /** 已持有同一 (档,市场,方向) —— 静默跳过的那一类,汇总里单独点出。 */
+  held: number;
+  opened: number;
+}
+
+const newBatch5Tally = (): Batch5Tally => ({
+  phase: { no_start: 0, formed_other_phase: 0, entry_other_phase: 0 },
+  impactUnknown: 0,
+  impactBelow: 0,
+  minPrice: 0,
+  held: 0,
+  opened: 0,
+});
+
+/** 用了任一第五批通用参数或新检测族的档。原 19 档都不是 —— 它们的日志不变。 */
+function usesBatch5(s: StrategyParams): boolean {
+  return (
+    s.phase != null ||
+    s.minImpact24h != null ||
+    s.minPrice != null ||
+    s.pool != null ||
+    s.source === "confluence" ||
+    s.source === "cohort_follow"
+  );
+}
+
+/**
+ * 汇总行。没配的护栏写「—」而不是 0:「没拦」与「没这道闸」是两回事。
+ * 「其它跳过」= 反向弃权 / 已结算 / 无现价 / maxPrice / 偏离护栏 / 并发撞键,
+ * 它们各自已有逐条日志,这里只补一个总数,让一行里的数能对上候选数。
+ */
+function batch5SummaryLine(
+  s: StrategyParams,
+  name: string,
+  candidates: number,
+  t: Batch5Tally,
+): string {
+  const p = t.phase;
+  const phaseN = p.no_start + p.formed_other_phase + p.entry_other_phase;
+  const impactN = t.impactUnknown + t.impactBelow;
+  const other = candidates - phaseN - impactN - t.minPrice - t.held - t.opened;
+  const phase =
+    s.phase == null
+      ? "phase —"
+      : `phase 拦 ${phaseN}(no_start ${p.no_start} / formed_other_phase ${p.formed_other_phase} / entry_other_phase ${p.entry_other_phase})`;
+  const impact =
+    s.minImpact24h == null
+      ? "minImpact24h —"
+      : `minImpact24h 拦 ${impactN}(缺 volume24hr ${t.impactUnknown} / 不足 ${t.impactBelow})`;
+  const minPrice =
+    s.minPrice == null ? "minPrice —" : `minPrice 拦 ${t.minPrice}`;
+  return (
+    `[follow] strategy ${s.id}(${name}) 第五批护栏汇总:候选 ${candidates} · ` +
+    `${phase} · ${impact} · ${minPrice} · 已持仓 ${t.held} · 其它跳过 ${other} · 开仓 ${t.opened}`
+  );
+}
+
+/**
  * runFollowCycle 的轮次结果(内部契约,不是对外 API 字段)。sigReconciled 是
  * 结算对账(reconcileSignalSettlements)本轮补齐的台账行数 —— 它持续非零是
  * 「结算回填路径正在坏(SQLITE_BUSY/磁盘)」的唯一信号,此前只藏在
@@ -600,11 +671,15 @@ export async function runFollowCycle(
   }
 
   const stratRows = db
-    .prepare("SELECT id, params_json FROM follow_strategies WHERE enabled = 1")
-    .all() as { id: number; params_json: string | null }[];
+    .prepare(
+      "SELECT id, name, params_json FROM follow_strategies WHERE enabled = 1",
+    )
+    .all() as { id: number; name: string; params_json: string | null }[];
   const strategies = stratRows
     .map((r) => parseStrategy(r.id, r.params_json))
     .filter((s): s is StrategyParams => s !== null);
+  // 档名只进第五批护栏汇总行(见 batch5SummaryLine),不参与任何判定。
+  const nameById = new Map(stratRows.map((r) => [r.id, r.name]));
 
   const { trades, truncated = false } = await fetchWindow();
   if (truncated) {
@@ -762,7 +837,11 @@ export async function runFollowCycle(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const s of strategies) {
-      for (const c0 of candidatesByStrategy.get(s.id) ?? []) {
+      const cands = candidatesByStrategy.get(s.id) ?? [];
+      // 第五批档的护栏计数,本档候选跑完后汇总成一行(见 batch5SummaryLine)。
+      // 对所有档都计,但只给第五批档打印 —— 原 19 档的日志一个字都不变。
+      const tally = newBatch5Tally();
+      for (const c0 of cands) {
         // 反向对照档:候选先经 reverseCandidate 翻到对面 outcome,再进下面的
         // 既有守卫链 —— 查重键、closed 判定、现价/形成价/盘口/费用、INSERT 全部
         // 消费翻转后的候选,下游零特判。必须放在守卫链最前(尤其查重之前):
@@ -782,7 +861,10 @@ export async function runFollowCycle(
           c = flipped.candidate;
         }
         // 先查重再取价:已持仓则跳过,避免对已开仓组做无谓的现价请求。
-        if (exists.get(s.id, c.conditionId, c.outcome)) continue;
+        if (exists.get(s.id, c.conditionId, c.outcome)) {
+          tally.held++;
+          continue;
+        }
         // 已结算市场不开仓:meta.closed===true 才跳过;meta 缺失(未知)≠已结算,仍照常
         // 开(严格 ===true,别把 undefined/false 误判成 closed)。
         if (meta[c.conditionId]?.closed === true) {
@@ -794,7 +876,8 @@ export async function runFollowCycle(
         // ---- 第五批护栏(设计 §4.5):放在「拿到 meta 之后、取价之前」——
         // 不合格的候选没必要再花一次上游取价。meta 缺失在这里是 fail-closed
         // (与上面 closed 判定「缺失≠已结算、照开」刻意相反):phase 与冲击比例
-        // 是这一档的身份条件,不知道就不能开。
+        // 是这一档的身份条件,不知道就不能开。这两道(连同下面的 minPrice)只
+        // 计数、不逐条打日志,拦截分布见本档候选跑完后的汇总行(设计 §9.4)。
         if (s.phase) {
           const verdict = phaseVerdict(
             s.phase,
@@ -803,9 +886,7 @@ export async function runFollowCycle(
             nowSec,
           );
           if (verdict !== "ok") {
-            console.log(
-              `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: pregame(by gameStartTime) 护栏 phase=${s.phase} 不符(${verdict}),跳过开仓`,
-            );
+            tally.phase[verdict]++;
             continue;
           }
         }
@@ -814,14 +895,12 @@ export async function runFollowCycle(
           // gamma volume24hr。heavy 族候选的 totalNetUsd 就是那一笔的成交额。
           const vol = meta[c.conditionId]?.volume24hr ?? null;
           const impact = vol != null && vol > 0 ? c.totalNetUsd / vol : null;
-          if (impact == null || impact < s.minImpact24h) {
-            console.log(
-              `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: 冲击 ${
-                impact == null
-                  ? "未知(缺 volume24hr)"
-                  : `${(impact * 100).toFixed(1)}%`
-              } < ${(s.minImpact24h * 100).toFixed(0)}%,跳过开仓`,
-            );
+          if (impact == null) {
+            tally.impactUnknown++;
+            continue;
+          }
+          if (impact < s.minImpact24h) {
+            tally.impactBelow++;
             continue;
           }
         }
@@ -861,12 +940,9 @@ export async function runFollowCycle(
         }
         // 第五批:最低入场价,与 maxPrice 对称(设计 §4.4)。近零入场会让
         // 份额 = sizeUsd / entry 放大到百万级 —— 一笔若赢就记入近百万美元的
-        // 纸面盈利,淹没整档战绩。缺失 = 不启用(原 19 档)。
+        // 纸面盈利,淹没整档战绩。缺失 = 不启用(原 19 档)。只计数,见汇总行。
         if (s.minPrice != null && entry < s.minPrice) {
-          console.log(
-            `[follow] strategy ${s.id} 组 ${c.conditionId}/${c.outcome}: 现价 ${(entry * 100).toFixed(1)}¢ ` +
-              `< 最低入场价 ${(s.minPrice * 100).toFixed(1)}¢,跳过开仓`,
-          );
+          tally.minPrice++;
           continue;
         }
         // 形成价:按 formationTs 回查彼时市价(atOrBefore 由注入方保证,防前视)。
@@ -989,6 +1065,7 @@ export async function runFollowCycle(
         // changes===0 说明 UNIQUE 命中(并发/竞态下已被开出),不重复计数。
         if (res.changes === 1) {
           opened++;
+          tally.opened++;
           // 对外信号台账接线(批次 0):开仓成功即落一条不可变信号事实,
           // position_id 是信号 → 仓位的因果链。台账是下游功能(投递总线/
           // API/存证都只消费它),故任何台账故障只 warn —— 绝不反向影响
@@ -1023,6 +1100,17 @@ export async function runFollowCycle(
             );
           }
         }
+      }
+      // 设计 §9.4 第一周验证日志:第五批档本轮有候选就汇总一行。
+      if (cands.length > 0 && usesBatch5(s)) {
+        console.log(
+          batch5SummaryLine(
+            s,
+            nameById.get(s.id) ?? `#${s.id}`,
+            cands.length,
+            tally,
+          ),
+        );
       }
     }
   }
