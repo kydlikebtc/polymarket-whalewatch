@@ -75,6 +75,8 @@ Not changed: settlement semantics for rows with a valid index; the UMA dispute g
 for closed markets. The root cause of the reported row is deliberately not guessed at — the audit output
 is the next step, and whichever branch it lands in is now visible.
 
+Commits: `2d096d9`.
+
 ### 2026-09-23 — Strategy centre batch 5: six new tiers (19 → 25), two new detector families, a skill pool
 
 Six paper tiers join the strategy centre, each built to answer one question the 2026-09-23 public-data
