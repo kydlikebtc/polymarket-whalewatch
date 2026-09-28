@@ -256,15 +256,16 @@ export default function HealthSection({
               {/* 对账补齐次数(sigReconciled)只活在 worker stdout;这里是能直接
                   查库的读数:仓位已结算而台账未回填的行数。非零即高亮,并直接
                   给出排查入口 —— 不让运营者再去猜该 grep 哪段日志。 */}
-              {/* 色由那个有测试的纯函数说了算(reconcileView.tone),这里只
-                  负责摆:红=漏网 · 琥珀=时间戳偏差 · 正常态中性(0 是个计数,
-                  不是一场胜利,不标绿)。 */}
+              {/* 主 KPI 是漏网数,只按自己着色:红=漏网 · 琥珀=时间戳偏差 ·
+                  正常态中性(0 是个计数,不是一场胜利,不标绿)。结算滞留另起
+                  一行自己标红 —— 否则滞留非零会把一个「0」染红,像是漏网数出了
+                  问题。说明句(sub)仍由 reconcileView 那个有测试的纯函数决定。 */}
               <div
                 className="kpi-value"
                 style={
-                  reconcile.tone === "down"
+                  ops.settlementReconcile.stray > 0
                     ? { color: "var(--ww-down)" }
-                    : reconcile.tone === "warn"
+                    : ops.settlementReconcile.tsMismatch7d > 0
                       ? { color: "var(--ww-warn)" }
                       : undefined
                 }
@@ -281,6 +282,20 @@ export default function HealthSection({
                 }
               >
                 近 7d 时间戳偏差 {ops.settlementReconcile.tsMismatch7d} 行
+              </div>
+              {/* 结算滞留:市场已终局(缓存 closed 且未争议)仓位却仍 open。
+                  应恒为 0;非零 = 那一行结算不了,日志「结算滞留」行 /
+                  scripts/settle-audit.ts 能直接给出仓 id 与原因。 */}
+              <div
+                className="kpi-sub"
+                style={
+                  ops.settlementReconcile.stuckOpen > 0
+                    ? { color: "var(--ww-down)" }
+                    : undefined
+                }
+              >
+                结算滞留(市场已终局仍 open) {ops.settlementReconcile.stuckOpen}{" "}
+                仓
               </div>
             </StatCard>
           )}

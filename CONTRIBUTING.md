@@ -73,6 +73,7 @@ noted):
 | `npx tsx scripts/test-telegram.ts`        | Sends one test message (needs `TELEGRAM_BOT_TOKEN` + `..._CHANNEL_ID`)                    |
 | `npx tsx scripts/edge-audit.ts`           | Offline edge audit over settled alerts (price-calibrated, fee-adjusted, market-clustered) |
 | `node scripts/preview-seed-positions.mjs` | Seeds mock `follow_positions` rows so strategy cards render locally                       |
+| `npx tsx scripts/settle-audit.ts`         | Read-only settlement audit: every open position's verdict (hold / stuck / settle) and why  |
 
 ## Tests
 
