@@ -282,6 +282,20 @@ export default function HealthSection({
               >
                 近 7d 时间戳偏差 {ops.settlementReconcile.tsMismatch7d} 行
               </div>
+              {/* 结算滞留:市场已终局(缓存 closed 且未争议)仓位却仍 open。
+                  应恒为 0;非零 = 那一行结算不了,日志「结算滞留」行 /
+                  scripts/settle-audit.ts 能直接给出仓 id 与原因。 */}
+              <div
+                className="kpi-sub"
+                style={
+                  ops.settlementReconcile.stuckOpen > 0
+                    ? { color: "var(--ww-down)" }
+                    : undefined
+                }
+              >
+                结算滞留(市场已终局仍 open) {ops.settlementReconcile.stuckOpen}{" "}
+                仓
+              </div>
             </StatCard>
           )}
           <StatCard label="存证链(每日 digest)" icon="🔗">

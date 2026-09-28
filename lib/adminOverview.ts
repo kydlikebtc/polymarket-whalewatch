@@ -325,6 +325,15 @@ export function buildBusLedger(db: DB, limit = 20): BusLedgerRow[] {
 export interface SettlementReconcile {
   stray: number;
   tsMismatch7d: number;
+  /**
+   * 结算滞留:所在市场的缓存 meta 已 closed 且未争议、仓位却仍 open 的行数。
+   * 结算循环每轮都会处理这些行,正常恒为 0(最多滞后一轮);持续 >0 = 那一行
+   * 结算不了(outcome_index 不可用 / outcomePrices 坏值),看 [follow] 日志的
+   * 「结算滞留」行或在容器里跑 `npx tsx scripts/settle-audit.ts` 逐仓核查。
+   * (2026-09-28 cs2-eye-k271:巨鲸档仓位在市场终局两天后仍 open,此前无任何
+   * 库内读数能暴露它。)只查缓存,零上游;gamma 查不到 meta 的仓不在此数。
+   */
+  stuckOpen: number;
 }
 
 export interface AdminSignalOverview {
@@ -532,6 +541,21 @@ export function buildAdminSignalOverview(
   // 结算时刻却有已结算的台账,是同一种口径漂移)。
   const settlementReconcile: SettlementReconcile = {
     stray: countStraySettlements(db),
+    // CASE 保证先 json_valid 再 json_extract(AND 的求值顺序 SQLite 不保证),
+    // 一行坏 JSON 不该把整张运营页打成 500。json 的 true 取出来是 1。
+    stuckOpen: (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM follow_positions p
+           JOIN market_meta m ON m.condition_id = p.condition_id
+           WHERE p.status = 'open'
+             AND CASE WHEN json_valid(m.meta_json)
+                      THEN json_extract(m.meta_json, '$.closed') END = 1
+             AND COALESCE(CASE WHEN json_valid(m.meta_json)
+                               THEN json_extract(m.meta_json, '$.umaDisputed') END, 0) <> 1`,
+        )
+        .get() as { n: number }
+    ).n,
     tsMismatch7d: (
       db
         .prepare(

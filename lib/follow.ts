@@ -21,6 +21,12 @@ import { simulateBookBuy, bookCapacityUsd } from "./orderBook";
 import { wilsonInterval } from "./outcomeStats";
 import { createPromiseCache } from "./promiseCache";
 import { reverseCandidate } from "./reverse";
+import {
+  formatMetaMissingLine,
+  formatSettlementStallLine,
+  resolveSettlementExit,
+  type SettlementStall,
+} from "./settlementExit";
 import { readSkillPool, skillSmartFrom } from "./skillPool";
 import type { SmartTag } from "./smartWallets";
 import {
@@ -612,6 +618,15 @@ export interface FollowCycleResult {
   opened: number;
   settled: number;
   sigReconciled: number;
+  /**
+   * 结算滞留:所在市场已终局(closed 且未争议)却结算不了的 open 仓数 ——
+   * outcome_index 不可用且按 outcome 名也对不上,或该位 outcomePrices 不是
+   * 有限数。正常恒为 0;非零同轮必有一行 `[follow] 结算滞留` 点名仓 id。
+   * (2026-09-28 cs2-eye-k271:此前这类仓在循环里被静默 continue,永久 open。)
+   */
+  stuck: number;
+  /** gamma 两遍扫描都查不到 meta 的 open 仓数(本轮无法判定,持续非零多半是组合盘)。 */
+  metaMissing: number;
 }
 
 /**
@@ -680,7 +695,13 @@ export async function runFollowCycle(
   if (smart.size === 0) {
     // 空白名单短路:同 runConsensusCycle —— 没有可信钱包就没有可跟的共识。
     console.warn("[follow] 白名单为空,本轮不开仓/结算(等待聪明钱种子完成)");
-    return { opened: 0, settled: 0, sigReconciled: 0 };
+    return {
+      opened: 0,
+      settled: 0,
+      sigReconciled: 0,
+      stuck: 0,
+      metaMissing: 0,
+    };
   }
 
   const stratRows = db
@@ -806,12 +827,13 @@ export async function runFollowCycle(
   // 开仓前已存在的 open 仓 —— 结算集(本轮新开的仓必落在非 closed 市场,不必纳入)。
   const openRows = db
     .prepare(
-      "SELECT id, condition_id, outcome_index, entry_price, size_usd FROM follow_positions WHERE status = 'open'",
+      "SELECT id, condition_id, outcome, outcome_index, entry_price, size_usd FROM follow_positions WHERE status = 'open'",
     )
     .all() as {
     id: number;
     condition_id: string;
-    outcome_index: number;
+    outcome: string | null;
+    outcome_index: number | null;
     entry_price: number;
     size_usd: number;
   }[];
@@ -1129,28 +1151,51 @@ export async function runFollowCycle(
   }
 
   // 结算:开仓前已存在的 open 仓,市场 closed 即按 outcomePrices 平仓(复用上面同一份 meta)。
+  // 判定逻辑在 lib/settlementExit(纯函数):
+  //   hold  —— meta 缺失 / 市场未 closed / UMA 争议中 → 下轮再试;
+  //   stuck —— 市场已终局却结算不了(outcome_index 不可用且按名对不上、或该位
+  //            价格不是有限数)→ 保持 open 下轮再试,但**必须点名进日志**;
+  //   settle —— 写 exit_price/realized_pnl。outcome_index 不可用时按 outcome
+  //            名兜底定位(note 进日志),不再永久静默卡住。
+  // UMA 争议门的理由不变:争议中的 closed 市场 outcomePrices 是「提案结果」不是
+  // 终局,而结算是一次性写入,按争议中的价格结算 = 把一个可能错的数字永久钉死。
+  // 严格 ===true:null(未知)照常结算,fail-open。
   let settled = 0;
+  const stalls: SettlementStall[] = [];
+  const metaMissingRows: { id: number; conditionId: string }[] = [];
   if (openRows.length > 0) {
     const upd = db.prepare(
       "UPDATE follow_positions SET status = 'settled', exit_ts = ?, exit_price = ?, realized_pnl = ? WHERE id = ?",
     );
     for (const row of openRows) {
-      const m = meta[row.condition_id];
-      if (!m || !m.closed) continue;
-      // UMA 争议门:争议中的 closed 市场,outcomePrices 是「提案结果」不是终局
-      // —— UMA 可以推翻它。而结算是一次性写入(写完 realized_pnl 就不再重算),
-      // 所以按争议中的价格结算 = 把一个可能错的数字永久钉死。保持 open 下轮
-      // 再试是唯一可回退的选择。严格 ===true:null(未知/上游没这个字段)照常
-      // 结算,fail-open —— 新字段拿不到不该冻结全局结算。
-      if (m.umaDisputed === true) {
-        console.log(
-          `[follow] ${row.condition_id}: UMA 争议中,暂缓结算(下轮再试)`,
-        );
+      const verdict = resolveSettlementExit(row, meta[row.condition_id]);
+      if (verdict.kind === "hold") {
+        if (verdict.reason === "meta_missing") {
+          metaMissingRows.push({ id: row.id, conditionId: row.condition_id });
+        } else if (verdict.reason === "uma_disputed") {
+          console.log(
+            `[follow] ${row.condition_id}: UMA 争议中,暂缓结算(下轮再试)`,
+          );
+        }
         continue;
       }
-      const exit = m.outcomePrices[row.outcome_index];
-      // outcomePrices 缺项/NaN(gamma 归一化对坏值填 NaN)→ 保持 open,下轮再试。
-      if (exit == null || !Number.isFinite(exit)) continue;
+      if (verdict.kind === "stuck") {
+        stalls.push({
+          id: row.id,
+          conditionId: row.condition_id,
+          outcome: row.outcome,
+          outcomeIndex: row.outcome_index,
+          reason: verdict.reason,
+          detail: verdict.detail,
+        });
+        continue;
+      }
+      if (verdict.note) {
+        console.warn(
+          `[follow] 仓 #${row.id} ${row.condition_id}: ${verdict.note}`,
+        );
+      }
+      const exit = verdict.exit;
       const realized = positionRealizedPnl(row.entry_price, exit, row.size_usd);
       upd.run(nowSec, exit, realized, row.id);
       settled++;
@@ -1170,6 +1215,12 @@ export async function runFollowCycle(
       }
     }
   }
+
+  // 滞留与 meta 缺失各一行汇总(无则不打)—— 运营者从日志就能拿到仓 id/cid/原因。
+  const stallLine = formatSettlementStallLine(stalls);
+  if (stallLine) console.warn(stallLine);
+  const missingLine = formatMetaMissingLine(metaMissingRows);
+  if (missingLine) console.warn(missingLine);
 
   // 结算对账兜底:上面的回填 try/catch 一旦真的吞了错,这个仓已经 settled、
   // 不会再进下一轮的 openRows,台账行就永久卡在 settled=0 —— active[] 要挂满
@@ -1260,9 +1311,15 @@ export async function runFollowCycle(
   const tiltPruned = pruneMarketTiltHistory(db, nowSec);
 
   console.log(
-    `[follow] cycle done · strategies=${strategies.length} · opened=${opened} · settled=${settled} · sigReconciled=${sigReconciled} · markouts=${markouts} · tiltSnapshots=${tiltWritten} · tiltPruned=${tiltPruned}`,
+    `[follow] cycle done · strategies=${strategies.length} · opened=${opened} · settled=${settled} · stuck=${stalls.length} · metaMissing=${metaMissingRows.length} · sigReconciled=${sigReconciled} · markouts=${markouts} · tiltSnapshots=${tiltWritten} · tiltPruned=${tiltPruned}`,
   );
-  return { opened, settled, sigReconciled };
+  return {
+    opened,
+    settled,
+    sigReconciled,
+    stuck: stalls.length,
+    metaMissing: metaMissingRows.length,
+  };
 }
 
 // ---------------------------------------------------------------------------

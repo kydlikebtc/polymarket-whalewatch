@@ -63,12 +63,24 @@ describe("followCycleSummary (engine-level follow cycle log line)", () => {
   // sign that the settlement backfill path is failing (SQLITE_BUSY / disk).
   it("an all-zero cycle stays silent (null) — nothing happened, nothing to log", () => {
     expect(
-      followCycleSummary({ opened: 0, settled: 0, sigReconciled: 0 }),
+      followCycleSummary({
+        opened: 0,
+        settled: 0,
+        sigReconciled: 0,
+        stuck: 0,
+        metaMissing: 0,
+      }),
     ).toBeNull();
   });
 
   it("opened/settled > 0 → one line carrying all three counters", () => {
-    const line = followCycleSummary({ opened: 2, settled: 1, sigReconciled: 0 });
+    const line = followCycleSummary({
+      opened: 2,
+      settled: 1,
+      sigReconciled: 0,
+      stuck: 0,
+      metaMissing: 0,
+    });
     expect(line).toContain("[engine] follow cycle");
     expect(line).toContain("opened 2");
     expect(line).toContain("settled 1");
@@ -76,8 +88,45 @@ describe("followCycleSummary (engine-level follow cycle log line)", () => {
   });
 
   it("a pure reconcile round (only sigReconciled > 0) is no longer silent and names the counter", () => {
-    const line = followCycleSummary({ opened: 0, settled: 0, sigReconciled: 3 });
+    const line = followCycleSummary({
+      opened: 0,
+      settled: 0,
+      sigReconciled: 3,
+      stuck: 0,
+      metaMissing: 0,
+    });
     expect(line).not.toBeNull();
     expect(line).toContain("sigReconciled 3");
+  });
+});
+
+describe("followCycleSummary — 结算滞留读数(stuck / metaMissing)", () => {
+  // 2026-09-26 cs2-eye-k271:仓位在市场终局后永久 open,而 engine 级日志对
+  // 「该结算却结算不了」零可见。滞留非零的轮次必须开口,并把两个计数带进
+  // 同一行 —— 运营者 grep 一次就能看到趋势。
+  it("stuck > 0 的轮次不再静默,并带上 stuck / metaMissing", () => {
+    const line = followCycleSummary({
+      opened: 0,
+      settled: 0,
+      sigReconciled: 0,
+      stuck: 2,
+      metaMissing: 1,
+    });
+    expect(line).not.toBeNull();
+    expect(line).toContain("stuck 2");
+    expect(line).toContain("metaMissing 1");
+    expect(line).toContain("结算滞留");
+  });
+
+  it("只有 metaMissing > 0 同样开口 —— gamma 查不到的市场(组合盘)永远结算不了", () => {
+    const line = followCycleSummary({
+      opened: 0,
+      settled: 0,
+      sigReconciled: 0,
+      stuck: 0,
+      metaMissing: 4,
+    });
+    expect(line).not.toBeNull();
+    expect(line).toContain("metaMissing 4");
   });
 });

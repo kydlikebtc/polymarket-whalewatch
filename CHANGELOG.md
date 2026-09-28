@@ -37,6 +37,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-09-28 — Settlement stalls made visible: closed-market positions can no longer sit open silently
+
+Reported on `cs2-eye-k271-2026-09-26` (Counter-Strike, EYEBALLERS vs K27): the whale tier's K27 position
+never settled, although the question had resolved on-chain at 14:45:48Z on the 26th, gamma and the local
+`market_meta` cache both carried `closed:true` with final payouts, and the early-winner tier's position on
+the _same_ market settled at 15:32:02Z that day. The public dataset (`/api/dataset/record.csv`) showed the
+same shape on ten more markets since 2026-08-27 (whale, mega-whale and early-winner signals on
+Alexandrova, Diamondbacks–Giants, Zverev, Nationals, …). The settlement loop had two `continue`s that
+discarded a row without a single log line — no meta, or an unusable `outcomePrices[outcome_index]` — so
+nothing in the logs, `/manage` or any API could say _why_ a position stayed open.
+
+What changes:
+
+- **Every non-settlement now has a named reason.** The per-row decision moved into a pure function
+  (`lib/settlementExit.resolveSettlementExit`): `hold` (no meta / market open / UMA dispute), `stuck`
+  (market closed but `outcome_index` unusable or the payout at that index is not a finite number) or
+  `settle`. A cycle with stuck rows prints one `[follow] 结算滞留` line naming position id, condition id,
+  index, outcome and the first detail; rows whose market gamma cannot return print one `[follow] meta 缺失`
+  line. Both are capped at eight ids per group so a bad day is one line, not a flood.
+- **`outcome_index` fallback by outcome name.** When the stored index is NULL or out of range, the outcome
+  string is looked up in gamma's `outcomes` and settlement proceeds on that index, with a warning naming
+  the position. A usable index still wins even if it disagrees with the name (a note is logged; the
+  existing semantics are unchanged).
+- **`FollowCycleResult` gains `stuck` and `metaMissing`**; the engine-level `[engine] follow cycle` line
+  now opens its mouth whenever either is non-zero, so a persistent stall shows up in a plain `grep`.
+- **`/manage` health: "结算对账" card gains a third reading, 结算滞留** — open positions whose cached
+  meta is closed and undisputed. It should be 0; red when it is not, with the log line and the audit
+  script named in the caption.
+- **New read-only audit, `scripts/settle-audit.ts`**: runs the same verdict over every open position and
+  prints the row (`outcome_index`, cached meta, verdict and reason). Inside the container:
+  `docker exec polymarket-whalewatch npx tsx scripts/settle-audit.ts` (`--all`, `--refresh`, `--cid`).
+  Also flags synthetic "A AND B" combo-market condition ids (`0x…0000000000`), which gamma never returns
+  and which therefore can never settle through this path.
+
+Not changed: settlement semantics for rows with a valid index; the UMA dispute gate; the permanent cache
+for closed markets. The root cause of the reported row is deliberately not guessed at — the audit output
+is the next step, and whichever branch it lands in is now visible.
+
 ### 2026-09-23 — Strategy centre batch 5: six new tiers (19 → 25), two new detector families, a skill pool
 
 Six paper tiers join the strategy centre, each built to answer one question the 2026-09-23 public-data

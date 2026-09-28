@@ -506,7 +506,11 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
   it("空库:两项都是 0", () => {
     const db = openDb(":memory:");
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 0, tsMismatch7d: 0 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 0,
+      tsMismatch7d: 0,
+      stuckOpen: 0,
+    });
     db.close();
   });
 
@@ -526,7 +530,11 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
       settledTs: NOW - 200,
     });
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 1, tsMismatch7d: 0 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 1,
+      tsMismatch7d: 0,
+      stuckOpen: 0,
+    });
     db.close();
   });
 
@@ -561,7 +569,56 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
       settledTs: NOW - 8 * 86_400,
     });
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 0, tsMismatch7d: 1 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 0,
+      tsMismatch7d: 1,
+      stuckOpen: 0,
+    });
+    db.close();
+  });
+
+  it("stuckOpen:缓存 meta 已 closed 且未争议、仓位仍 open 的行计入;未 closed / 争议中 / 无 meta / 已结算的不计", () => {
+    // 2026-09-26 cs2-eye-k271:市场终局、缓存终局,仓位却永久 open —— 这个读数
+    // 就是「该结算却没结算」的库内证据,应恒为 0;非零直接指向 settle-audit。
+    const db = openDb(":memory:");
+    position(db, { cid: "closed-open", status: "open" });
+    position(db, {
+      cid: "closed-settled",
+      status: "settled",
+      exitTs: NOW - 100,
+    });
+    position(db, { cid: "live", status: "open" });
+    position(db, { cid: "disputed", status: "open" });
+    position(db, { cid: "nometa", status: "open" });
+    const put = db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    );
+    put.run(
+      "closed-open",
+      JSON.stringify({ closed: true, umaDisputed: false, v: 4 }),
+      NOW,
+    );
+    put.run(
+      "closed-settled",
+      JSON.stringify({ closed: true, umaDisputed: false, v: 4 }),
+      NOW,
+    );
+    put.run(
+      "live",
+      JSON.stringify({ closed: false, umaDisputed: false, v: 4 }),
+      NOW,
+    );
+    put.run(
+      "disputed",
+      JSON.stringify({ closed: true, umaDisputed: true, v: 4 }),
+      NOW,
+    );
+    const o = buildAdminSignalOverview(db, { nowSec: NOW });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 0,
+      tsMismatch7d: 0,
+      stuckOpen: 1,
+    });
     db.close();
   });
 });

@@ -152,11 +152,28 @@ export function computeMinTimestamp(
  * lib/adminOverview.ts ops.settlementReconcile。
  */
 export function followCycleSummary(r: FollowCycleResult): string | null {
-  if (r.opened === 0 && r.settled === 0 && r.sigReconciled === 0) return null;
-  const base = `[engine] follow cycle: opened ${r.opened}, settled ${r.settled}, sigReconciled ${r.sigReconciled}`;
-  return r.sigReconciled > 0
-    ? `${base} (结算回填漏网已由对账补齐;持续非零 = 回填路径在坏,查 [follow] 日志的「对账补齐 / 对账写入失败」)`
-    : base;
+  if (
+    r.opened === 0 &&
+    r.settled === 0 &&
+    r.sigReconciled === 0 &&
+    r.stuck === 0 &&
+    r.metaMissing === 0
+  )
+    return null;
+  let line = `[engine] follow cycle: opened ${r.opened}, settled ${r.settled}, sigReconciled ${r.sigReconciled}`;
+  if (r.sigReconciled > 0) {
+    line +=
+      " (结算回填漏网已由对账补齐;持续非零 = 回填路径在坏,查 [follow] 日志的「对账补齐 / 对账写入失败」)";
+  }
+  // 结算滞留(2026-09-28 cs2-eye-k271):市场已终局却结算不了的仓、以及 gamma
+  // 查不到 meta 的仓,此前在 engine 级完全不可见。非零就开口,细节在同轮的
+  // [follow] 结算滞留 / meta 缺失 两行,逐仓核查用 scripts/settle-audit.ts。
+  if (r.stuck > 0 || r.metaMissing > 0) {
+    line +=
+      `, stuck ${r.stuck}, metaMissing ${r.metaMissing}` +
+      " (结算滞留:closed 市场仍 open 的仓 / gamma 查不到 meta 的仓,见同轮 [follow] 结算滞留 / meta 缺失 行;npx tsx scripts/settle-audit.ts 逐仓核查)";
+  }
+  return line;
 }
 
 export function startAlertEngine(): void {
