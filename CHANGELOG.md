@@ -86,7 +86,7 @@ for closed markets; `lib/alertOutcomes`, whose resolution gate has the same sile
 separate change. The root cause of the reported row is deliberately not guessed at — the audit output is
 the next step, and whichever branch it lands in is now visible.
 
-Commits: `2d096d9`.
+Commits: `2d096d9`, `8116810`.
 
 ### 2026-09-23 — Strategy centre batch 5: six new tiers (19 → 25), two new detector families, a skill pool
 
