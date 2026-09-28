@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import {
+  __resetFollowLogThrottles,
   phaseVerdict,
   readMarketTiltSnapshots,
   runFollowCycle,
@@ -2923,10 +2924,18 @@ describe("第五批两个新族端到端:种子档经 runFollowCycle 开仓(终�
 describe("runFollowCycle 结算滞留诊断 —— closed 市场未能平仓的仓位不再静默", () => {
   // 背景:2026-09-26 cs2-eye-k271(BO3)巨鲸档仓位在市场终局、缓存终局、同市场
   // 早期赢家档已结算的情况下仍永久 open。结算循环里 `exit == null` 与 `!m`
-  // 两处 continue 完全静默,线上日志推不出任何原因。这组用例钉死三件事:
-  //   1. outcome_index 不可用(NULL/越界)时按 outcome 名兜底结算,不再永久卡住;
+  // 两处 continue 完全静默,线上日志推不出任何原因。这组用例钉死:
+  //   1. outcome_index 不可用(NULL/越界)时按 outcome 名兜底结算,不再永久卡住,
+  //      台账回填照常;
   //   2. 真结算不了的行进 stuck 计数,并打一行可查库的汇总日志(仓 id/cid/原因);
-  //   3. meta 缺失单独计数(metaMissing),与「该结算却结算不了」分开。
+  //   3. meta 缺失单独计数(metaMissing),组合盘 cid 不计入、只限流点名;
+  //   4. 组合盘候选在开仓侧就被拦下。
+  const REAL_CID =
+    "0x0d97f8a6b6e969ea431887eb6dab52ae990de5fc133af551d841582d2b2648b6";
+  const REAL_CID_2 =
+    "0xabababababababababababababababababababababababababababababababab";
+  const COMBO_CID =
+    "0x03f2a12b109c4c051d6be42d16604a923b0000000000000000000000000000";
   const closedMeta = (
     cid: string,
     outcomes: string[],
@@ -2951,112 +2960,239 @@ describe("runFollowCycle 结算滞留诊断 —— closed 市场未能平仓的�
   const insertOpen = (
     db: DB,
     o: { cid: string; outcome: string; index: number | null },
+  ): number =>
+    Number(
+      db
+        .prepare(
+          "INSERT INTO follow_positions (strategy_id,condition_id,outcome,asset,outcome_index,entry_price,size_usd,shares,status) VALUES (8,?,?,'tok',?,0.665,1000,1503.76,'open')",
+        )
+        .run(o.cid, o.outcome, o.index).lastInsertRowid,
+    );
+  const cycle = (
+    db: DB,
+    metaMap: Record<string, MarketMeta>,
+    o: { nowSec?: number; trades?: Trade[]; price?: number | null } = {},
   ) =>
-    db
-      .prepare(
-        "INSERT INTO follow_positions (strategy_id,condition_id,outcome,asset,outcome_index,entry_price,size_usd,shares,status) VALUES (8,?,?,'tok',?,0.665,1000,1503.76,'open')",
-      )
-      .run(o.cid, o.outcome, o.index);
-  const cycle = (db: DB, metaMap: Record<string, MarketMeta>) =>
     runFollowCycle({
       db,
-      fetchWindow: async () => ({ trades: [] }),
+      fetchWindow: async () => ({ trades: o.trades ?? [] }),
       getSmart: smart,
-      fetchPrice: async () => null,
+      fetchPrice: async () => o.price ?? null,
       getMeta: async () => metaMap,
-      nowSec: 5000,
+      nowSec: o.nowSec ?? 5000,
     });
+  const saidBy = (spy: { mock: { calls: unknown[][] } }): string =>
+    spy.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
 
-  it("outcome_index 为 NULL 的仓:按 outcome 名定位结算价,照常结算,并 warn 说明兜底", async () => {
+  it("outcome_index 为 NULL 的仓:按 outcome 名定位结算价,照常结算并回填台账,warn 说明兜底", async () => {
     const db = openDb(":memory:");
-    insertOpen(db, { cid: "k27", outcome: "K27", index: null });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const r = await cycle(db, {
-      k27: closedMeta("k27", ["EYEBALLERS", "K27"], [0, 1]),
-    });
-    expect(r.settled).toBe(1);
-    expect(r.stuck).toBe(0);
-    const pos = db
-      .prepare("SELECT status, exit_price, realized_pnl FROM follow_positions")
-      .get() as { status: string; exit_price: number; realized_pnl: number };
-    expect(pos.status).toBe("settled");
-    expect(pos.exit_price).toBe(1);
-    expect(pos.realized_pnl).toBeCloseTo((1000 / 0.665) * (1 - 0.665), 6);
-    const said = warn.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
-    expect(said).toContain("outcome 名");
-    expect(said).toContain("k27");
-    warn.mockRestore();
-    db.close();
+    try {
+      const pid = insertOpen(db, {
+        cid: REAL_CID,
+        outcome: "K27",
+        index: null,
+      });
+      const sid = recordStrategySignal(db, {
+        strategyId: 8,
+        positionId: pid,
+        conditionId: REAL_CID,
+        outcome: "K27",
+        outcomeIndex: null as unknown as number,
+        asset: "tok",
+        title: "T",
+        slug: "s",
+        eventSlug: "e",
+        formationTs: 4000,
+        referencePrice: 0.66,
+        walletCount: 1,
+        totalNetUsd: 79200,
+        entryPrice: 0.665,
+        sizeUsd: 1000,
+        emittedAt: 4100,
+      });
+      const r = await cycle(db, {
+        [REAL_CID]: closedMeta(REAL_CID, ["EYEBALLERS", "K27"], [0, 1]),
+      });
+      expect(r.settled).toBe(1);
+      expect(r.stuck).toBe(0);
+      const pos = db
+        .prepare(
+          "SELECT status, exit_price, realized_pnl FROM follow_positions WHERE id = ?",
+        )
+        .get(pid) as {
+        status: string;
+        exit_price: number;
+        realized_pnl: number;
+      };
+      expect(pos.status).toBe("settled");
+      expect(pos.exit_price).toBe(1);
+      expect(pos.realized_pnl).toBeCloseTo((1000 / 0.665) * (1 - 0.665), 6);
+      // 台账回填走的是 position_id,与按 index 结算完全同一条路。
+      const sig = db
+        .prepare(
+          "SELECT settled, exit_price, won FROM strategy_signals WHERE id = ?",
+        )
+        .get(sid) as { settled: number; exit_price: number; won: number };
+      expect(sig).toEqual({ settled: 1, exit_price: 1, won: 1 });
+      const said = saidBy(warn);
+      expect(said).toContain("outcome 名");
+      expect(said).toContain(`#${pid}`);
+    } finally {
+      warn.mockRestore();
+      db.close();
+    }
   });
 
   it("outcome_index 越界且 outcome 名对不上:保持 open,stuck=1,汇总日志列出仓 id / cid / 原因", async () => {
     const db = openDb(":memory:");
-    const res = insertOpen(db, { cid: "k27", outcome: "Nobody", index: 5 });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const r = await cycle(db, {
-      k27: closedMeta("k27", ["EYEBALLERS", "K27"], [0, 1]),
-    });
-    expect(r.settled).toBe(0);
-    expect(r.stuck).toBe(1);
-    expect(r.metaMissing).toBe(0);
-    const pos = db.prepare("SELECT status FROM follow_positions").get() as {
-      status: string;
-    };
-    expect(pos.status).toBe("open");
-    const said = warn.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
-    expect(said).toContain("[follow] 结算滞留");
-    expect(said).toContain(`#${Number(res.lastInsertRowid)}`);
-    expect(said).toContain("k27");
-    expect(said).toContain("outcome_index_unusable");
-    warn.mockRestore();
-    db.close();
+    try {
+      const pid = insertOpen(db, {
+        cid: REAL_CID,
+        outcome: "Nobody",
+        index: 5,
+      });
+      const r = await cycle(db, {
+        [REAL_CID]: closedMeta(REAL_CID, ["EYEBALLERS", "K27"], [0, 1]),
+      });
+      expect(r).toMatchObject({ settled: 0, stuck: 1, metaMissing: 0 });
+      const pos = db
+        .prepare("SELECT status FROM follow_positions WHERE id = ?")
+        .get(pid) as { status: string };
+      expect(pos.status).toBe("open");
+      const said = saidBy(warn);
+      expect(said).toContain("[follow] 结算滞留");
+      expect(said).toContain(`#${pid}`);
+      expect(said).toContain("0x0d97f8a6b6");
+      expect(said).toContain("outcome_index_unusable");
+    } finally {
+      warn.mockRestore();
+      db.close();
+    }
   });
 
-  it("closed 市场 outcomePrices 缺项(NaN):保持 open,stuck=1,原因 price_unusable", async () => {
+  it("closed 市场 outcomePrices 缺项(NaN):保持 open,stuck=1,原因 price_unusable 并附处置办法", async () => {
     const db = openDb(":memory:");
-    insertOpen(db, { cid: "bad", outcome: "K27", index: 1 });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const r = await cycle(db, {
-      bad: closedMeta("bad", ["EYEBALLERS", "K27"], [0, NaN]),
-    });
-    expect(r.settled).toBe(0);
-    expect(r.stuck).toBe(1);
-    const said = warn.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
-    expect(said).toContain("price_unusable");
-    warn.mockRestore();
-    db.close();
+    try {
+      insertOpen(db, { cid: REAL_CID, outcome: "K27", index: 1 });
+      const r = await cycle(db, {
+        [REAL_CID]: closedMeta(REAL_CID, ["EYEBALLERS", "K27"], [0, NaN]),
+      });
+      expect(r).toMatchObject({ settled: 0, stuck: 1 });
+      const said = saidBy(warn);
+      expect(said).toContain("price_unusable");
+      expect(said).toContain("DELETE FROM market_meta");
+    } finally {
+      warn.mockRestore();
+      db.close();
+    }
   });
 
-  it("meta 缺失的 open 仓:metaMissing=1、不计 stuck,单独一行日志列出仓 id", async () => {
+  it("meta 缺失的 open 仓(真 cid,上游抖动):metaMissing=1、不计 stuck,单独一行日志列出仓 id", async () => {
     const db = openDb(":memory:");
-    const res = insertOpen(db, { cid: "0x03f2combo", outcome: "", index: 0 });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const r = await cycle(db, {});
-    expect(r.settled).toBe(0);
-    expect(r.stuck).toBe(0);
-    expect(r.metaMissing).toBe(1);
-    const said = warn.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
-    expect(said).toContain("[follow] meta 缺失");
-    expect(said).toContain(`#${Number(res.lastInsertRowid)}`);
-    warn.mockRestore();
-    db.close();
+    try {
+      const pid = insertOpen(db, { cid: REAL_CID_2, outcome: "Yes", index: 0 });
+      const r = await cycle(db, {});
+      expect(r).toMatchObject({ settled: 0, stuck: 0, metaMissing: 1 });
+      const said = saidBy(warn);
+      expect(said).toContain("[follow] meta 缺失");
+      expect(said).toContain(`#${pid}`);
+      expect(said).not.toContain("组合盘仓位");
+    } finally {
+      warn.mockRestore();
+      db.close();
+    }
+  });
+
+  it("组合盘存量仓(cid 形如 0x…000):不计 metaMissing,点名一行「组合盘仓位」,一小时内同一集合不再重复", async () => {
+    __resetFollowLogThrottles();
+    const db = openDb(":memory:");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const pid = insertOpen(db, { cid: COMBO_CID, outcome: "", index: 0 });
+      const r1 = await cycle(db, {}, { nowSec: 5000 });
+      expect(r1).toMatchObject({ settled: 0, stuck: 0, metaMissing: 0 });
+      const first = saidBy(warn);
+      expect(first).toContain("[follow] 组合盘仓位");
+      expect(first).toContain(`#${pid}`);
+      expect(first).not.toContain("[follow] meta 缺失");
+      warn.mockClear();
+      await cycle(db, {}, { nowSec: 5000 + 300 });
+      expect(saidBy(warn)).not.toContain("组合盘仓位");
+      await cycle(db, {}, { nowSec: 5000 + 3600 });
+      expect(saidBy(warn)).toContain("组合盘仓位");
+    } finally {
+      warn.mockRestore();
+      db.close();
+      __resetFollowLogThrottles();
+    }
+  });
+
+  it("组合盘候选在开仓侧被拦下:同样的两钱包共识若落在组合盘 cid 上,opened=0、不落任何仓", async () => {
+    __resetFollowLogThrottles();
+    const db = openDb(":memory:");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      // 时间戳贴着 nowSec(5000),否则先被新鲜度闸门丢掉,根本到不了组合盘守卫。
+      const mk = (cid: string): Trade[] => [
+        trade({
+          proxyWallet: "w1",
+          transactionHash: "h1",
+          size: 10000,
+          price: 0.6,
+          conditionId: cid,
+          timestamp: 4990,
+        }),
+        trade({
+          proxyWallet: "w2",
+          transactionHash: "h2",
+          size: 10000,
+          price: 0.6,
+          conditionId: cid,
+          timestamp: 4995,
+        }),
+      ];
+      const combo = await cycle(db, {}, { trades: mk(COMBO_CID), price: 0.63 });
+      expect(combo.opened).toBe(0);
+      expect(
+        (
+          db.prepare("SELECT COUNT(*) AS n FROM follow_positions").get() as {
+            n: number;
+          }
+        ).n,
+      ).toBe(0);
+      expect(saidBy(log)).toContain("组合盘候选");
+      // 对照:同一份成交落在真 cid 上照常开仓 —— 拦的是 cid,不是共识本身。
+      const real = await cycle(db, {}, { trades: mk(REAL_CID), price: 0.63 });
+      expect(real.opened).toBeGreaterThan(0);
+    } finally {
+      log.mockRestore();
+      db.close();
+      __resetFollowLogThrottles();
+    }
   });
 
   it("正常轮:未 closed 的持仓 → stuck=0、metaMissing=0,不打滞留日志", async () => {
     const db = openDb(":memory:");
-    insertOpen(db, { cid: "live", outcome: "K27", index: 1 });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const r = await cycle(db, {
-      live: {
-        ...closedMeta("live", ["EYEBALLERS", "K27"], [0.4, 0.6]),
-        closed: false,
-      },
-    });
-    expect(r).toMatchObject({ settled: 0, stuck: 0, metaMissing: 0 });
-    const said = warn.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
-    expect(said).not.toContain("结算滞留");
-    expect(said).not.toContain("meta 缺失");
-    warn.mockRestore();
-    db.close();
+    try {
+      insertOpen(db, { cid: REAL_CID, outcome: "K27", index: 1 });
+      const r = await cycle(db, {
+        [REAL_CID]: {
+          ...closedMeta(REAL_CID, ["EYEBALLERS", "K27"], [0.4, 0.6]),
+          closed: false,
+        },
+      });
+      expect(r).toMatchObject({ settled: 0, stuck: 0, metaMissing: 0 });
+      const said = saidBy(warn);
+      expect(said).not.toContain("结算滞留");
+      expect(said).not.toContain("meta 缺失");
+    } finally {
+      warn.mockRestore();
+      db.close();
+    }
   });
 });

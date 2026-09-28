@@ -151,6 +151,12 @@ export function computeMinTimestamp(
  * `[follow] cycle done` 里靠 grep 才看得到。运营页同一读数见
  * lib/adminOverview.ts ops.settlementReconcile。
  */
+/**
+ * engine 级的一行跟单周期汇总。全零轮返回 null(静默);opened / settled /
+ * sigReconciled 任一非零照旧开口;stuck(市场已终局却结算不了)或 metaMissing
+ * (gamma 查不到 meta)非零同样开口 —— 2026-09-28 之前这两种状态在 engine 级
+ * 完全不可见。组合盘存量不在这两个数里(它们是永久状态,[follow] 侧每小时一行)。
+ */
 export function followCycleSummary(r: FollowCycleResult): string | null {
   if (
     r.opened === 0 &&

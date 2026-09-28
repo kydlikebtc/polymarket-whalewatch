@@ -314,7 +314,7 @@ export function buildBusLedger(db: DB, limit = 20): BusLedgerRow[] {
 /**
  * 结算对账读数(strategy_signals × follow_positions)。对账补齐次数只活在 worker
  * stdout(`[engine] follow cycle … sigReconciled`),这里给的是能直接查库得到的
- * 两项,页面据此高亮:
+ * 三项,页面据此高亮:
  *   - stray:仓位已 settled 而台账仍 settled=0 的行数。对账每轮兜底,正常恒为 0;
  *     持续 >0 = 回填路径在坏(SQLITE_BUSY/磁盘)或有对账拒碰的自相矛盾行,
  *     看 [follow] 日志的「对账补齐 / 对账写入失败」。
@@ -332,6 +332,10 @@ export interface SettlementReconcile {
    * 「结算滞留」行或在容器里跑 `npx tsx scripts/settle-audit.ts` 逐仓核查。
    * (2026-09-28 cs2-eye-k271:巨鲸档仓位在市场终局两天后仍 open,此前无任何
    * 库内读数能暴露它。)只查缓存,零上游;gamma 查不到 meta 的仓不在此数。
+   * 宽限 15 分钟:写 market_meta 缓存的不止结算循环(告警 tick / 结果回填 /
+   * consensus 路由都会先把行翻成 closed),到下一轮 follow(5 分钟一轮)之前
+   * 仓位本来就还 open,不算滞留;closed 行永不刷新,fetched_at 即首次看到 closed
+   * 的时刻。
    */
   stuckOpen: number;
 }
@@ -380,6 +384,8 @@ const RECENT_LIMIT = 20;
 // 结算对账 tsMismatch 的窗口与容差:只盯最近 7 天的回填行为;两条回填路径都写
 // 仓位 exit_ts,300s 是给「同轮时钟差」留的余量,超过即口径漂移。
 const RECONCILE_WINDOW_SEC = 7 * 86_400;
+/** 结算滞留宽限:缓存翻成 closed 后留一轮 follow(5 分钟)的余量再计数。 */
+const STUCK_OPEN_GRACE_SEC = 15 * 60;
 const SETTLED_TS_TOLERANCE_SEC = 300;
 
 /** 推送开关(本页唯一的写操作)。未知 id 返回 false。 */
@@ -549,12 +555,13 @@ export function buildAdminSignalOverview(
           `SELECT COUNT(*) AS n FROM follow_positions p
            JOIN market_meta m ON m.condition_id = p.condition_id
            WHERE p.status = 'open'
+             AND m.fetched_at <= ?
              AND CASE WHEN json_valid(m.meta_json)
                       THEN json_extract(m.meta_json, '$.closed') END = 1
              AND COALESCE(CASE WHEN json_valid(m.meta_json)
                                THEN json_extract(m.meta_json, '$.umaDisputed') END, 0) <> 1`,
         )
-        .get() as { n: number }
+        .get(nowSec - STUCK_OPEN_GRACE_SEC) as { n: number }
     ).n,
     tsMismatch7d: (
       db
