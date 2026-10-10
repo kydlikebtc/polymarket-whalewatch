@@ -446,7 +446,7 @@ describe("buildEventLedger —— ① 原始事件线的统一台账", () => {
 
 describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcile)", () => {
   // 对账补齐次数(sigReconciled)只活在 worker stdout 里,靠 grep 太被动。运营页
-  // 要的是两个能直接查库得到的读数:
+  // 要的是能直接查库得到的读数(第三项 stuckOpen 见下面的用例):
   //   (a) stray —— 仓位 settled 而台账 settled=0 的 JOIN 计数。对账每轮兜底,
   //       正常恒为 0;持续 >0 = 回填路径在坏(SQLITE_BUSY/磁盘)。
   //   (b) tsMismatch7d —— 近 7d 已结算台账行里 settled_ts 与仓位 exit_ts 偏差
@@ -503,10 +503,14 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
     }
   };
 
-  it("空库:两项都是 0", () => {
+  it("空库:三项都是 0", () => {
     const db = openDb(":memory:");
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 0, tsMismatch7d: 0 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 0,
+      tsMismatch7d: 0,
+      stuckOpen: 0,
+    });
     db.close();
   });
 
@@ -526,7 +530,11 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
       settledTs: NOW - 200,
     });
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 1, tsMismatch7d: 0 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 1,
+      tsMismatch7d: 0,
+      stuckOpen: 0,
+    });
     db.close();
   });
 
@@ -561,7 +569,55 @@ describe("buildAdminSignalOverview — 结算对账读数(ops.settlementReconcil
       settledTs: NOW - 8 * 86_400,
     });
     const o = buildAdminSignalOverview(db, { nowSec: NOW });
-    expect(o.ops.settlementReconcile).toEqual({ stray: 0, tsMismatch7d: 1 });
+    expect(o.ops.settlementReconcile).toEqual({
+      stray: 0,
+      tsMismatch7d: 1,
+      stuckOpen: 0,
+    });
+    db.close();
+  });
+
+  it("stuckOpen:缓存 meta 已 closed 且未争议、fetched_at 已过 15 分钟宽限、仓位仍 open 的行计入;未 closed / 争议中 / 无 meta / 已结算 / 刚翻 closed 的不计", () => {
+    // 2026-09-26 cs2-eye-k271:市场终局、缓存终局,仓位却永久 open —— 这个读数
+    // 就是「该结算却没结算」的库内证据,应恒为 0;非零直接指向 settle-audit。
+    // 宽限:写缓存的不止结算循环,刚翻 closed 的行到下一轮 follow 前本来就还 open。
+    const db = openDb(":memory:");
+    position(db, { cid: "closed-open", status: "open" });
+    position(db, { cid: "closed-fresh", status: "open" });
+    position(db, { cid: "closed-settled", status: "settled", exitTs: NOW - 100 });
+    position(db, { cid: "live", status: "open" });
+    position(db, { cid: "disputed", status: "open" });
+    position(db, { cid: "dispute-unknown", status: "open" });
+    position(db, { cid: "nometa", status: "open" });
+    const put = db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    );
+    const closed = JSON.stringify({ closed: true, umaDisputed: false, v: 4 });
+    put.run("closed-open", closed, NOW - 1000);
+    put.run("closed-fresh", closed, NOW - 60);
+    put.run("closed-settled", closed, NOW - 1000);
+    put.run("live", JSON.stringify({ closed: false, umaDisputed: false, v: 4 }), NOW - 1000);
+    put.run("disputed", JSON.stringify({ closed: true, umaDisputed: true, v: 4 }), NOW - 1000);
+    // umaDisputed 为 null / 缺键 → 按未争议计(与 isSettled 的 fail-open 同口径)。
+    put.run("dispute-unknown", JSON.stringify({ closed: true, umaDisputed: null, v: 4 }), NOW - 1000);
+    const o = buildAdminSignalOverview(db, { nowSec: NOW });
+    expect(o.ops.settlementReconcile).toEqual({ stray: 0, tsMismatch7d: 0, stuckOpen: 2 });
+    db.close();
+  });
+
+  it("stuckOpen:meta_json 为 NULL / 空串 / 坏 JSON 的缓存行不计入,也不让整张运营页抛错", () => {
+    const db = openDb(":memory:");
+    position(db, { cid: "null-json", status: "open" });
+    position(db, { cid: "empty-json", status: "open" });
+    position(db, { cid: "bad-json", status: "open" });
+    const put = db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    );
+    put.run("null-json", null, NOW - 1000);
+    put.run("empty-json", "", NOW - 1000);
+    put.run("bad-json", "{closed: true", NOW - 1000);
+    const o = buildAdminSignalOverview(db, { nowSec: NOW });
+    expect(o.ops.settlementReconcile.stuckOpen).toBe(0);
     db.close();
   });
 });

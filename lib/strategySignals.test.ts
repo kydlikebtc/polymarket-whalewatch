@@ -803,7 +803,13 @@ describe("runFollowCycle × strategy_signals 接线", () => {
       });
       // 纸面结算是主流程:两处台账故障都杀不死它。对账本身抛错 → 补齐计数
       // 保持 0(不编造数字),故障由 warn 日志承担。
-      expect(r).toEqual({ opened: 0, settled: 1, sigReconciled: 0 });
+      expect(r).toEqual({
+        opened: 0,
+        settled: 1,
+        sigReconciled: 0,
+        stuck: 0,
+        metaMissing: 0,
+      });
       const pos = db
         .prepare(
           "SELECT status, realized_pnl FROM follow_positions WHERE condition_id='c1'",
