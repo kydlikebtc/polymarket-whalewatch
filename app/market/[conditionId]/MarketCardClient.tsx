@@ -1,4 +1,5 @@
 "use client";
+import { WatchButton } from "../../WatchButton";
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -281,6 +282,7 @@ export default function MarketCard() {
           <h1 className="page-head__title" style={{ overflowWrap: "anywhere" }}>
             {identity?.title ?? data.conditionId}
           </h1>
+          <WatchButton market={data.conditionId} />
           {/* 标签自成一行,不塞进 h1。h1 是 24px 字号,而 .ds-tag 固定 22px 高:
               塞进去就有三套并存的对齐上下文(裸 Tag 按基线、包裹层按
               vertical-align、tooltip 那层又按 flex item),实测垂直中心差 6.5px。

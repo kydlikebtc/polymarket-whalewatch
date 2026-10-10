@@ -5,6 +5,9 @@ import { maybePruneSeen, seenKeySet } from "../lib/seen";
 import { pruneLoginCodes } from "../lib/linkCodes";
 import { pruneSessions } from "../lib/sessions";
 import { expirePlans } from "../lib/users";
+import { reconcileBillingMemberships } from "../lib/billing";
+import { runDiscordCycle } from "../lib/discordDelivery";
+import { runNotificationsCycle } from "../lib/notificationDelivery";
 import { prunePersistedWindows } from "../lib/marketWindowStore";
 import { runCohortCycle } from "../lib/cohortBirth";
 import { dedupKey } from "../lib/trades";
@@ -160,12 +163,33 @@ export function followCycleSummary(r: FollowCycleResult): string | null {
 }
 
 export function startAlertEngine(): void {
+  if (process.env.WHALEWATCH_ENGINE_ENABLED === "0") return;
   if (started) return;
   started = true;
 
   const cfg = parseConfig(process.env);
   const dbPath = process.env.DASH_DB || "data.sqlite";
   const db: DB = openDb(dbPath);
+  // Membership and new delivery channels have their own loops. Slow provider
+  // requests must never hold the collection, Telegram or webhook polling cycle.
+  async function membershipLoop() {
+    try { reconcileBillingMemberships(db); }
+    catch { console.error("[membership] reconciliation failed; inspect billing audit"); }
+    setTimeout(membershipLoop, 30_000);
+  }
+  async function discordLoop() {
+    try { await runDiscordCycle(db); }
+    catch { console.error("[discord] cycle failed; inspect Discord delivery status"); }
+    setTimeout(discordLoop, 5_000);
+  }
+  async function notificationsLoop() {
+    try { await runNotificationsCycle(db); }
+    catch { console.error("[notifications] cycle failed; inspect delivery status"); }
+    setTimeout(notificationsLoop, 30_000);
+  }
+  setTimeout(membershipLoop, 1_000);
+  setTimeout(discordLoop, 10_000);
+  setTimeout(notificationsLoop, 50_000);
   // TG 投递目标:全部是库行。env 的 TELEGRAM_BOT_TOKEN/CHANNEL_ID 在启动时
   // **一次性迁成真实行**(幂等),之后 resolveTargets 不再看 env ——
   // 旧的「库里没行才回退 env」语义在多租户下会反转成事故:第一个用户注册
@@ -675,6 +699,7 @@ export function startAlertEngine(): void {
       body: JSON.stringify({
         commands: [
           { command: "login", description: "🔑 获取网页登录链接" },
+          { command: "connect", description: "连接 Telegram 到已登录的网站账户" },
           { command: "card", description: "🎯 市场信号卡：查询任意市场" },
           { command: "help", description: "使用说明" },
         ],
@@ -683,7 +708,7 @@ export function startAlertEngine(): void {
     })
       .then((r) => {
         if (!r.ok) throw new Error(`setMyCommands ${r.status}`);
-        console.log("[bot] menu commands registered (/login /card /help)");
+        console.log("[bot] menu commands registered (/login /connect /card /help)");
       })
       .catch((e) => console.error("[bot] setMyCommands failed:", e));
     const getUpdatesFn = async (offset: number): Promise<BotUpdate[]> => {

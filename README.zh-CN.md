@@ -200,7 +200,7 @@ lib/            90 个模块 —— 上游客户端、告警引擎、聪明钱�
 worker/         引擎 —— 8 条循环，可嵌入 Next 或独立运行
 app/            Next.js 看板：14 个页面、27 个 API 路由处理器
 scripts/        dry-run · edge-audit · watch · test-telegram · issue-key
-docs/           接口契约、24 份设计文档、截图  → docs/README.md
+docs/           接口契约、设计与实现文档、截图  → docs/README.md
 ```
 
 技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。105 个文件共 1346 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
@@ -277,9 +277,11 @@ docs/           接口契约、24 份设计文档、截图  → docs/README.md
 | [CHANGELOG.md](CHANGELOG.md)               | 什么时候上了什么——含那些改变了已公布数字的修正（英文）      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | 开发命令、测试约定、commit 格式、不接受什么（英文）         |
 | [SECURITY.md](SECURITY.md)                 | 私密报告渠道，以及 SQLite 里存了哪些机密（英文）            |
-| [docs/README.md](docs/README.md)           | docs 目录索引：24 份设计文档、截图、两份接口契约（中文）    |
+| [docs/README.md](docs/README.md)           | docs 目录索引：设计与实现文档、截图、两份接口契约（中文）    |
 | [docs/api-access.md](docs/api-access.md)   | 面向订阅方的信号 API 接入文档（站内 `/api-docs` 同源渲染）  |
 | [docs/signals-api.md](docs/signals-api.md) | `/api/signals` 内部契约——设计取舍与口径修订史               |
+| [docs/membership-services.md](docs/membership-services.md) | 统一会员、网站服务、个人通知和计费部署 |
+| [docs/discord-setup.md](docs/discord-setup.md) | Discord 应用、Bot、角色、频道、命令与推送接入 |
 
 ---
 

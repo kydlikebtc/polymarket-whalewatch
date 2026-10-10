@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { openDb } from "../../../../lib/db";
+import { ensureDevUser } from "../../../../lib/users";
 import { issueApiKey } from "../../../../lib/apiKeys";
 import { createBusDef } from "../../../../lib/busDefs";
 
@@ -101,7 +102,7 @@ function seed(opts: { scopes?: string[] | null } = {}) {
       label: "测试订户",
       tier: "delayed",
       busTypes: opts.scopes ?? null,
-      ownerUserId: 1,
+      ownerUserId: ensureDevUser(db, "test-consumer", 1000).id,
     });
   } finally {
     db.close();
@@ -187,13 +188,13 @@ describe("GET /api/signals/list", () => {
         label: "全量",
         tier: "delayed",
         busTypes: null,
-        ownerUserId: 1,
+        ownerUserId: ensureDevUser(db, "test-consumer", 1000).id,
       });
       limited = issueApiKey(db, {
         label: "只订 large",
         tier: "delayed",
         busTypes: ["large"],
-        ownerUserId: 1,
+        ownerUserId: ensureDevUser(db, "test-consumer", 1000).id,
       });
     } finally {
       db.close();

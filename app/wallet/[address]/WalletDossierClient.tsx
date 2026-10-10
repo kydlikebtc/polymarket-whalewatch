@@ -1,4 +1,5 @@
 "use client";
+import { WatchButton } from "../../WatchButton";
 
 import {
   useCallback,
@@ -708,6 +709,7 @@ export default function WalletPage() {
           ) : null}
         </div>
         <div className="page-head__actions">
+          <WatchButton wallet={address} />
           <a
             className="ds-btn"
             href={`https://polymarket.com/profile/${address}`}

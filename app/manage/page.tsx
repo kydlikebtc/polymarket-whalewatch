@@ -16,6 +16,8 @@ import SignalsSection from "./SignalsSection";
 import MarketCardSection from "./MarketCardSection";
 import FollowDisplaySection from "./FollowDisplaySection";
 import WalkforwardSection from "./WalkforwardSection";
+import DiscordSection from "./DiscordSection";
+import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
 import {
   PipelinesOverview,
@@ -78,6 +80,7 @@ const TABS = [
   // 大表推到三屏之外。
   { id: "wf", label: "04 🧪 阈值重推" },
   { id: "health", label: "05 🩺 健康度" },
+  { id: "billing", label: "06 会员账单" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -117,6 +120,7 @@ const LINE_SUBS = [
 ] as const;
 const PIPE_SUBS = [
   { id: "tg", label: "🅐 Telegram" },
+  { id: "discord", label: "Discord" },
   { id: "keys", label: "🅑 API key + webhook" },
   { id: "x", label: "🅒 𝕏 播报" },
   // 深度卡是管线而非信号线:它不产出事件,它是一条**按需**对外供数的通道,
@@ -546,6 +550,7 @@ export default function ManagePage() {
       )}
       {tab === "pipes" && (
         <>
+          {pipeSub === "discord" && <DiscordSection token={token} />}
           {pipeSub === "card" && <MarketCardSection token={token} />}
           {pipeSub === "tg" && (
             <>
@@ -562,6 +567,7 @@ export default function ManagePage() {
         </>
       )}
       {tab === "users" && <UsersSection token={token} />}
+      {tab === "billing" && <BillingSection token={token} />}
       {tab === "wf" && <WalkforwardSection token={token} />}
       {tab === "health" && (
         <HealthSection health={health} ops={overview?.ops ?? null} />

@@ -1,4 +1,5 @@
 "use client";
+import { WatchButton } from "../WatchButton";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -864,6 +865,7 @@ export default function DiscoveryPage() {
             「聪明钱发现」一节，页内不再复述（KPI 01–04 已给出四段形状）。
             站内跳转用 →，↗ 全站留给站外链接。 */}
         <div className="page-head__actions">
+          <WatchButton kind="discovery" />
           <Link className="ds-btn" href="/guide#discovery">
             {t("漏斗规则全文")} →
           </Link>

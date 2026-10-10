@@ -1,3 +1,4 @@
+import { ensureDevUser } from "./users";
 import { describe, it, expect, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import { issueApiKey } from "./apiKeys";
@@ -15,7 +16,7 @@ const NOW = 1_790_000_000;
 function seedKey(db: DB, busTypes?: string[]) {
   return issueApiKey(
     db,
-    { label: "订户", tier: "realtime", busTypes, ownerUserId: 1 },
+    { label: "订户", tier: "realtime", busTypes, ownerUserId: ensureDevUser(db, "test-consumer", NOW).id },
     NOW - 100,
   ).id;
 }
@@ -463,6 +464,27 @@ describe("webhook 的 bus 事件与拉取 API 的 bus[] 同形", () => {
     expect(ev.bus.netUsd).toBe(120_000);
     expect(ev.bus.avgPrice).toBe(0.62);
     expect(ev.bus.slug).toBe("chiefs");
+    db.close();
+  });
+});
+
+
+describe("bus webhook current authorization", () => {
+  it("stops the remaining batch when its owner is suspended during the first send", async () => {
+    const db = openDb(":memory:");
+    const keyId = seedKey(db);
+    registerWebhook(db, { apiKeyId: keyId, url: "https://example.test/hook", secret: "test", busTypes: ["large"] }, NOW - 100);
+    insertBus(db, { emittedAt: NOW - 40 });
+    insertBus(db, { emittedAt: NOW - 30 });
+    let sent = 0;
+    const result = await runBusWebhookCycle(db, { nowSec: NOW, fetchFn: async () => {
+      sent++;
+      db.prepare("UPDATE users SET status = 'suspended'").run();
+      return new Response("ok");
+    } });
+    expect(result.sent).toBe(1);
+    expect(sent).toBe(1);
+    expect(db.prepare("SELECT count(*) AS n FROM bus_deliveries").get()).toEqual({ n: 1 });
     db.close();
   });
 });

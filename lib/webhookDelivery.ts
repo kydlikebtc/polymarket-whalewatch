@@ -1,3 +1,6 @@
+import { getUser } from "./users";
+import { effectiveTierFor, entitlementFor } from "./planEntitlements";
+import { getApiKeyAccessById } from "./apiKeys";
 // Bare specifier(next.config.mjs 约定):webpack dev fallback 不解析 node: scheme。
 import { createHmac } from "crypto";
 import { z } from "zod";
@@ -441,40 +444,35 @@ export function deleteWebhook(db: DB, id: number): boolean {
   );
 }
 
-/** 可投递端点:active=1 ∧ api_key 未吊销 ∧ tier=realtime。 */
-export function listActiveWebhooks(db: DB): WebhookEndpoint[] {
-  return (
-    db
-      .prepare(
-        `SELECT w.id, w.api_key_id, w.url, w.secret, w.active, w.consecutive_failures,
-                w.bus_types AS ep_bus_types, w.created_at, k.bus_types
-         FROM webhook_endpoints w
-         JOIN api_keys k ON k.id = w.api_key_id
-         WHERE w.active = 1 AND k.revoked_at IS NULL AND k.tier = 'realtime'
-         ORDER BY w.id`,
-      )
-      .all() as {
-      id: number;
-      api_key_id: number;
-      url: string;
-      secret: string;
-      active: number;
-      consecutive_failures: number;
-      ep_bus_types: string | null;
-      created_at: number;
-      bus_types: string | null;
-    }[]
-  ).map((r) => ({
-    id: r.id,
-    apiKeyId: r.api_key_id,
-    url: r.url,
-    secret: r.secret,
-    active: r.active,
-    consecutiveFailures: r.consecutive_failures,
-    busTypes: parseBusTypes(r.bus_types),
-    selectedTypes: parseBusTypes(r.ep_bus_types),
-    createdAt: r.created_at,
-  }));
+/** Active endpoints are the intersection of key, current owner rights and routing. */
+function activeWebhooks(db: DB, nowSec: number, endpointId?: number): WebhookEndpoint[] {
+  const rows = db.prepare(`SELECT w.id, w.api_key_id, w.url, w.secret, w.active, w.consecutive_failures,
+      w.bus_types AS ep_bus_types, w.created_at, k.owner_user_id
+      FROM webhook_endpoints w JOIN api_keys k ON k.id = w.api_key_id
+      WHERE w.active = 1 AND k.revoked_at IS NULL AND k.tier = 'realtime'
+      ${endpointId == null ? "" : "AND w.id = ?"} ORDER BY w.id`).all(...(endpointId == null ? [] : [endpointId])) as {
+      id: number; api_key_id: number; url: string; secret: string; active: number;
+      consecutive_failures: number; ep_bus_types: string | null; created_at: number;
+      owner_user_id: number | null;
+    }[];
+  return rows.flatMap((r) => {
+    const access = getApiKeyAccessById(db, r.api_key_id, nowSec);
+    if (!access || access.tier !== "realtime" || r.owner_user_id == null) return [];
+    const owner = getUser(db, r.owner_user_id);
+    if (!owner || entitlementFor(db, effectiveTierFor(owner, nowSec)).webhookLimit <= 0) return [];
+    return [{ id: r.id, apiKeyId: r.api_key_id, url: r.url, secret: r.secret,
+      active: r.active, consecutiveFailures: r.consecutive_failures, busTypes: access.busTypes,
+      selectedTypes: parseBusTypes(r.ep_bus_types), createdAt: r.created_at }];
+  });
+}
+
+export function listActiveWebhooks(db: DB, nowSec: number = Math.floor(Date.now() / 1000)): WebhookEndpoint[] {
+  return activeWebhooks(db, nowSec);
+}
+
+/** Recheck after awaits: membership, key scopes and endpoint settings may have changed. */
+export function getActiveWebhook(db: DB, endpointId: number, nowSec: number = Math.floor(Date.now() / 1000)): WebhookEndpoint | null {
+  return activeWebhooks(db, nowSec, endpointId)[0] ?? null;
 }
 
 export type PostResult = "ok" | "transient" | "permanent";
@@ -588,6 +586,13 @@ export function makeWebhookChannel(
     minEmitAgeSec: 0,
     sendEvent: async (rows, event, ctx) => {
       for (const r of rows) {
+        const current = getActiveWebhook(db, endpoint.id);
+        if (!current || !webhookWantsType(current, "strategy")) {
+          // Transient refusal rolls back the delivery claim; credentials remain recoverable.
+          throw new Error("webhook_not_authorized");
+        }
+        const eventTs = event === "settle" ? (r.settled_ts ?? r.emitted_at) : r.emitted_at;
+        if (eventTs < current.createdAt) continue;
         const cat = ctx.category(r.event_slug);
         const ev = buildSignalEvent(r, event, {
           strategyName: ctx.strategyName(r.strategy_id),
@@ -596,7 +601,7 @@ export function makeWebhookChannel(
           category: cat.category,
           subcategory: cat.subcategory,
         });
-        const result = await postSignalEvent(endpoint, ev, {
+        const result = await postSignalEvent(current, ev, {
           fetchFn: deps.fetchFn,
         });
         if (result === "ok") {

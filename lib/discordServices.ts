@@ -1,0 +1,25 @@
+import { discordPublicUrl } from "./discordConfig";
+/** The command catalog describes actual capabilities; page-only tools are never presented as computed results. */
+export const DISCORD_SERVICES = [
+    { command: "scan", label: "24h 扫描", path: "/", mode: "summary", detail: "最近告警台账摘要；全市场筛选在网页" },
+    { command: "scan", label: "实时告警", path: "/alerts", mode: "summary", detail: "大额成交与聪明钱告警记录" },
+    { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
+    { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
+    { command: "pulse", label: "市场脉搏", path: "/pulse", mode: "summary", detail: "最近完整 UTC 日汇总" },
+    { command: "research", label: "市场校准与研究", path: "/calibration", mode: "summary", detail: "渠道战绩摘要；交互校准在网页" },
+    { command: "consensus", label: "聪明钱共识", path: "/consensus", mode: "summary", detail: "已落库共识摘要" },
+    { command: "disagreement", label: "聪明钱分歧", path: "/consensus?view=disagreement", mode: "cache", detail: "部分已缓存市场摘要" },
+    { command: "smart", label: "聪明钱发现", path: "/discovery", mode: "summary", detail: "发现漏斗和当前钱包池" },
+    { command: "selftest", label: "聪明钱自测", path: "/selftest", mode: "cache", detail: "提供地址读取缓存判决；完整刷新在网页" },
+    { command: "strategy", label: "策略中心", path: "/follow", mode: "summary", detail: "公开策略动态；参数、回测与研究在网页" },
+    { command: "record", label: "信号战绩", path: "/record", mode: "summary", detail: "已公开发布信号的结果" },
+    { command: "help", label: "说明与术语", path: "/glossary", mode: "link", detail: "页面入口" },
+    { command: "help", label: "使用指南", path: "/guide", mode: "link", detail: "页面入口" },
+    { command: "services", label: "API 与数据接入", path: "/api-docs", mode: "link", detail: "页面入口" },
+    { command: "account", label: "账户、会员与监控", path: "/me", mode: "link", detail: "页面入口" },
+    { command: "services", label: "系统状态", path: "/status", mode: "link", detail: "页面入口" },
+] as const;
+export function discordServicesMenu(): string {
+    const url = discordPublicUrl();
+    return ["**WhaleWatch 服务菜单**", "摘要 = Bot 返回真实数据；缓存摘要 = 只覆盖已有缓存；页面入口 = 到网站操作。", ...DISCORD_SERVICES.map(s => `/${s.command} · ${s.label}（${s.mode === "summary" ? "摘要" : s.mode === "cache" ? "缓存摘要" : "页面入口"}）\n${url}${s.path}`)].join("\n");
+}
