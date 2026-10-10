@@ -120,11 +120,34 @@ describe("Discord auth and connections routes", () => {
     const start = await GET(new Request("https://ww.example/api/auth/discord?mode=link", {headers:{cookie}}));
     const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
     const result = await callback(new Request(`https://ww.example/api/auth/discord/callback?state=${state}&code=valid`, {headers:{cookie:`${cookie}; ${stateCookie(start)}`}}));
-    expect(result.headers.get("location")).toBe("/me?connection=discord_linked");
+    expect(result.headers.get("location")).toBe("/me?tab=connections&connection=discord_linked");
     expect(result.headers.get("set-cookie")).not.toContain("ww_session=");
     const db = openDb(process.env.DASH_DB!);
     expect(getDiscordIdentity(db,userId)?.providerUserId).toBe("923456789012345678");
     db.close();
+  });
+
+  it("returns a canceled binding to Connections without replacing the current session", async () => {
+    const { userId, cookie } = seed();
+    const start = await GET(new Request("https://ww.example/api/auth/discord?mode=link", { headers: { cookie } }));
+    const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
+    const response = await callback(new Request(`https://ww.example/api/auth/discord/callback?state=${state}&error=access_denied`, { headers: { cookie: `${cookie}; ${stateCookie(start)}` } }));
+    expect(response.headers.get("location")).toBe("/me?tab=connections&connection_error=oauth_denied");
+    expect(response.headers.get("set-cookie")).not.toContain("ww_session=");
+    const db = openDb(process.env.DASH_DB!);
+    expect(getDiscordIdentity(db, userId)).toBeNull();
+    db.close();
+  });
+
+  it("keeps browser visitors on a usable page when OAuth is unavailable or they are already signed in", async () => {
+    const { cookie } = seed();
+    const signedIn = await GET(new Request("https://ww.example/api/auth/discord", { headers: { cookie, accept: "text/html" } }));
+    expect(signedIn.status).toBe(302);
+    expect(signedIn.headers.get("location")).toBe("/me?tab=connections");
+    vi.stubEnv("DISCORD_CLIENT_SECRET", "");
+    const unavailable = await GET(new Request("https://ww.example/api/auth/discord", { headers: { accept: "text/html" } }));
+    expect(unavailable.status).toBe(302);
+    expect(unavailable.headers.get("location")).toBe("/login?e=not_configured");
   });
 });
 

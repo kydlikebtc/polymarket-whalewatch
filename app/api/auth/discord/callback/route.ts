@@ -3,7 +3,7 @@ import { readSessionCookie } from "../../../../../lib/actor";
 import { isPublicDeployment } from "../../../../../lib/apiGuard";
 import { DiscordOAuthError, completeDiscordOAuth, discordOAuthCookie, readDiscordOAuthCookie } from "../../../../../lib/discordOAuth";
 import { IdentityError, getDiscordIdentity } from "../../../../../lib/userIdentities";
-import { issueSession, SESSION_COOKIE, SESSION_TTL_SEC } from "../../../../../lib/sessions";
+import { issueSession, SESSION_COOKIE, SESSION_TTL_SEC, verifySession } from "../../../../../lib/sessions";
 import { resetDiscordMemberAccess } from "../../../../../lib/discordRoles";
 
 export const runtime = "nodejs";
@@ -27,10 +27,13 @@ export async function GET(req: Request): Promise<Response> {
       const token = issueSession(db, result.user.id, Math.floor(Date.now() / 1000));
       headers.append("set-cookie", `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_SEC}${isPublicDeployment() ? "; Secure" : ""}`);
       headers.set("location", "/me");
-    } else headers.set("location", "/me?connection=discord_linked");
+    } else headers.set("location", "/me?tab=connections&connection=discord_linked");
   } catch (error) {
     const code = error instanceof DiscordOAuthError || error instanceof IdentityError ? error.code : "oauth_unavailable";
-    headers.set("location", `/login?e=${encodeURIComponent(code)}`);
+    const signedIn = verifySession(db, readSessionCookie(req), Math.floor(Date.now() / 1000));
+    headers.set("location", signedIn
+      ? `/me?tab=connections&connection_error=${encodeURIComponent(code)}`
+      : `/login?e=${encodeURIComponent(code)}`);
   } finally { db.close(); }
   return new Response(null, { status: 302, headers });
 }

@@ -7,6 +7,8 @@
 export const DICT_ACCOUNT: Record<string, string> = {
   // -------- 顶栏账号入口
   登录: "Sign in",
+  "用 Discord 或 Telegram 登录": "Sign in with Discord or Telegram",
+  "用 Discord 或 Telegram 登录，无需密码。": "Sign in with Discord or Telegram. No password needed.",
 
   // -------- 策略中心详情的登录门
   查看详情需要登录: "Sign in to view details",

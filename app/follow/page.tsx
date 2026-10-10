@@ -2974,7 +2974,7 @@ function StrategyDetailDialog({
             )}
           </p>
           <p className="ds-hint">
-            {t("用 Telegram 登录，无需密码，几秒完成。")}
+            {t("用 Discord 或 Telegram 登录，无需密码。")}
           </p>
           <p style={{ marginTop: "var(--s-4)" }}>
             <a className="ds-btn ds-btn--primary" href="/login">

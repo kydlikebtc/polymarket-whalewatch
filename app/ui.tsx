@@ -262,7 +262,7 @@ export function TopNav() {
         <Link
           className="nav-btn"
           href={signedInAs ? "/me" : "/login"}
-          title={signedInAs ? t("我的账号") : t("用 Telegram 登录")}
+          title={signedInAs ? t("我的账号") : t("用 Discord 或 Telegram 登录")}
         >
           {signedInAs ?? t("登录")}
         </Link>

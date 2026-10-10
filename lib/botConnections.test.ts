@@ -23,7 +23,7 @@ function update(text:string):BotUpdate {return {update_id:1,message:{chat:{id:77
 function extract(html:string){const raw=html.match(/wwtg_[A-Za-z0-9_-]{32}/)?.[0];expect(raw).toBeDefined();return raw!;}
 
 describe("Bot Telegram connection commands",()=>{
-  it.each(["/connect","/linkaccount"])("%s sends a bind-only proof to the actual private sender",async(command)=>{
+  it.each(["/connect","/linkaccount","/start connect","/start@WhaleWatchBot connect"])("%s sends a bind-only proof to the actual private sender",async(command)=>{
     const db=fresh();
     const {replies,result}=await run(db,[update(command)]);
     expect(result).toEqual({processed:1,cards:0});
@@ -40,7 +40,7 @@ describe("Bot Telegram connection commands",()=>{
 
   it("never emits a proof in a group, for another sender, or without a sender ID",async()=>{
     const db=fresh();
-    const group=update("/connect");group.message!.chat={id:-100,type:"group"};
+    const group=update("/start connect");group.message!.chat={id:-100,type:"group"};
     const mismatch=update("/linkaccount");mismatch.update_id=2;mismatch.message!.from={id:888};
     const missing=update("/connect");missing.update_id=3;missing.message!.from={username:"alice"};
     const {replies,result}=await run(db,[group,mismatch,missing]);
