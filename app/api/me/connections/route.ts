@@ -8,6 +8,8 @@ import { verifySession } from "../../../../lib/sessions";
 import { getUser } from "../../../../lib/users";
 import { consumeTelegramConnectionCode } from "../../../../lib/telegramConnections";
 import { revokeDiscordMemberAccess } from "../../../../lib/discordRoles";
+import { effectiveTierFor } from "../../../../lib/planEntitlements";
+import { telegramBotLink } from "../../../../lib/telegramBotLinks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,9 +38,11 @@ export async function GET(req: Request): Promise<Response> {
     const discord = getDiscordIdentity(db, userId);
     const roleSync = discord ? db.prepare("SELECT status, last_synced_at AS lastSyncedAt FROM discord_role_sync WHERE discord_user_id = ?").get(discord.providerUserId) as { status: string; lastSyncedAt: number | null } | undefined : undefined;
     return json({
+      account: { id: user.id, plan: effectiveTierFor(user, Math.floor(Date.now() / 1000)), planUntil: user.planUntil },
       telegram: user.tgChatId ? { connected: true, providerUserId: user.tgChatId, username: user.tgUsername } : { connected: false },
       discord: discord ? { connected: true, ...discord, canDisconnect: Boolean(user.tgChatId), roleSync: roleSync ?? { status: "pending", lastSyncedAt: null } } : { connected: false },
       communityUrl: communityUrl(),
+      telegramConnectUrl: telegramBotLink(process.env.TELEGRAM_BOT_USERNAME, "connect"),
       discordOAuth: getDiscordOAuthStatus(), loginUrl: "/api/auth/discord", linkUrl: "/api/auth/discord?mode=link",
     });
   } finally { db.close(); }

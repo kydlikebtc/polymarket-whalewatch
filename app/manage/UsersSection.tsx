@@ -189,7 +189,7 @@ export default function UsersSection({ token }: { token: string }) {
     <section>
       <SectionHead
         title="👤 订阅者"
-        hint="免费档只能由 Telegram 登录自助产生；付费与开发者档只能从这里写入。"
+        hint="用户可通过 Telegram 或 Discord 登录创建免费账户；会员权益由订单、兑换或管理员授予，并在绑定的平台间共用。"
       />
 
       {notice ? <div className="ds-callout">{notice}</div> : null}

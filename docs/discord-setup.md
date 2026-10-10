@@ -61,6 +61,9 @@ WHALEWATCH_ENGINE_ENABLED=1
 `DISCORD_CLIENT_SECRET` 用于网站 OAuth；`DISCORD_PUBLIC_KEY` 用于验证指令交互签名；两者不阻挡单向频道推送。`PUBLIC_URL` 是网站 origin，不带路径。Web 和引擎必须指向同一 SQLite 文件；多个进程须共享同一可写文件，不能各用临时磁盘。
 
 4. 在 Application 的 OAuth2 页面登记精确回调 `https://your-domain.example/api/auth/discord/callback`。网站入口是 `/api/auth/discord`；已有账户应在 `/me` 连接 Discord，避免另建账户。
+
+   WhaleWatch 正式域名使用 `https://whalewatch.wired.fund/api/auth/discord/callback`，`PUBLIC_URL=https://whalewatch.wired.fund`。网站登录还需 `DISCORD_CLIENT_SECRET`，不能用 Bot Token 代替。仅请求 `identify` 身份权限，不读取私信。配置后重启网站，先确认 `/login` 的 Discord 按钮可用，再用已有会员从「账号连接」授权，并核对账户编号、原套餐和到期时间保持一致。Telegram 登录与连接入口需配置 `TELEGRAM_BOT_USERNAME`，且运行中的 Bot 能接收 `/start login`、`/start connect` 和 `/connect`。
+
 5. 启动网站后，在 Application 的 General Information 中设置 Interactions Endpoint URL：`https://your-domain.example/api/discord/interactions`。Discord 会发签名 PING 验证；此路径必须可从公网访问，不能被反向代理的登录页拦截。请求正文必须原样到达服务端。
 6. 从 `/manage` 的 Discord 面板或初始化预览取得安装链接，授权 Bot 加入配置的服务器。链接使用 `bot` 和 `applications.commands` scope，以及 Manage Channels、Manage Roles、View Channel、Send Messages、Embed Links、Read Message History，权限整数 `268520464`，不请求 Administrator。
 7. 在服务器角色列表中，把 Bot 自己的角色放到 WhaleWatch Member / Dev / Staff 角色之上。无需开启 Message Content、Presence 或 Members 特权 Gateway Intent；此实现使用 HTTP Interactions 和 REST，不消费 Gateway 消息。

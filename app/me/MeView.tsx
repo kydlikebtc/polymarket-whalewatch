@@ -6,7 +6,8 @@ import { Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
 import ServiceCenter from "./ServiceCenter";
-import { useRouter } from "next/navigation";
+import ConnectionsPanel from "./ConnectionsPanel";
+import { useRouter, useSearchParams } from "next/navigation";
 import "./services.css";
 
 // /me 的渲染层。服务端组件只喂身份三件套(见 app/me/page.tsx),订阅与 key
@@ -95,6 +96,7 @@ export default function MeView({
 }) {
   const { t, lang } = useLang();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loggingOut, setLoggingOut] = useState(false);
   const [sub, setSub] = useState<SubState | null>(null);
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
@@ -109,12 +111,12 @@ export default function MeView({
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [tab, setTab] = useState<MeTab>("membership");
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("tab");
+    const requested = searchParams.get("tab");
     if (["membership", "connections", "monitoring", "inbox", "signals", "keys", "webhooks"].includes(requested || "")) setTab(requested as MeTab);
     const refresh = () => router.refresh();
     window.addEventListener("membership-updated", refresh);
     return () => window.removeEventListener("membership-updated", refresh);
-  }, [router]);
+  }, [router, searchParams]);
 
   const load = useCallback(async () => {
     try {
@@ -296,7 +298,7 @@ export default function MeView({
   // 档位被降级时（付费 → 免费）当前 tab 可能已经不存在，落回第一个。
   const serviceTabs = [
     { value: "membership" as const, label: lang === "zh" ? "会员与订单" : "Membership" },
-    { value: "connections" as const, label: lang === "zh" ? "平台连接" : "Connections" },
+    { value: "connections" as const, label: lang === "zh" ? "账号连接" : "Connections" },
     { value: "monitoring" as const, label: lang === "zh" ? "监控规则" : "Monitoring" },
     { value: "inbox" as const, label: lang === "zh" ? "通知中心" : "Inbox" },
   ];
@@ -354,13 +356,21 @@ export default function MeView({
           <Segmented
             options={allTabs}
             value={activeTab}
-            onChange={setTab}
+            onChange={(next) => {
+              setTab(next);
+              const params = new URLSearchParams(searchParams.toString());
+              params.set("tab", next);
+              params.delete("connection");
+              params.delete("connection_error");
+              router.replace(`/me?${params.toString()}`, { scroll: false });
+            }}
             ariaLabel={t("账号分区")}
           />
         </div>
       ) : null}
 
-      {(activeTab === "membership" || activeTab === "connections" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
+      {activeTab === "connections" && <ConnectionsPanel />}
+      {(activeTab === "membership" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
 
       {/* ---- 信号订阅 --------------------------------------------------- */}
       {activeTab === "signals" ? (

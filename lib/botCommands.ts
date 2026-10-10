@@ -374,7 +374,8 @@ export async function runBotCycle(
       continue;
     }
     const isCommand = /^\/(start|login|help|card|connect|linkaccount)\b/.test(text);
-    const isConnect = /^\/(connect|linkaccount)(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test(text);
+    const isConnect = /^\/(connect|linkaccount)(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test(text)
+      || /^\/start(?:@[A-Za-z0-9_]+)?\s+connect$/.test(text);
     // `/login` and `/start login` are the same action — the latter is what
     // Telegram emits when someone taps the web page's t.me deep link.
     const isLogin = /^\/login\b/.test(text) || /^\/start\s+login\b/.test(text);

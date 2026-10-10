@@ -5,7 +5,7 @@ import { join } from "path";
 import { openDb } from "../../../../lib/db";
 import { issueSession } from "../../../../lib/sessions";
 import { getUser, upsertUserByTgChat } from "../../../../lib/users";
-import { loginWithDiscordIdentity } from "../../../../lib/userIdentities";
+import { linkDiscordIdentity, loginWithDiscordIdentity } from "../../../../lib/userIdentities";
 import { issueTelegramConnectionCode } from "../../../../lib/telegramConnections";
 import { GET, POST } from "./route";
 const dir=mkdtempSync(join(tmpdir(),"telegram-connections-route-"));
@@ -27,6 +27,51 @@ function request(cookie:string,code:string,origin="https://ww.example"){
 }
 
 describe("Telegram connection API",()=>{
+  it("shows one membership and account ID through either linked login identity", async () => {
+    const { userId, cookie, code } = seed();
+    const db = openDb(process.env.DASH_DB!);
+    db.prepare("UPDATE users SET plan='paid',plan_until=? WHERE id=?").run(NOW + 86400, userId);
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "@WhaleWatchBot");
+    expect((await POST(request(cookie, code))).status).toBe(200);
+    const telegramUser = upsertUserByTgChat(db, { chatId: "777", username: "telegram-user" }, NOW + 1);
+    const discordUser = loginWithDiscordIdentity(db, { id: "923456789012345678", username: "discord-user" }, NOW + 1);
+    expect(telegramUser.id).toBe(userId);
+    expect(discordUser.id).toBe(userId);
+    for (const user of [telegramUser, discordUser]) {
+      const token = issueSession(db, user.id, NOW);
+      const response = await GET(new Request("https://ww.example/api/me/connections", { headers: { cookie: `ww_session=${token}` } }));
+      const body = await response.json();
+      expect(body.account).toEqual({ id: userId, plan: "paid", planUntil: NOW + 86400 });
+      expect(body.telegramConnectUrl).toBe("https://t.me/WhaleWatchBot?start=connect");
+      expect(body.telegram.connected).toBe(true);
+      expect(body.discord.connected).toBe(true);
+    }
+    expect(db.prepare("SELECT count(*) AS n FROM users").get()).toEqual({ n: 1 });
+    db.prepare("UPDATE users SET plan_until=? WHERE id=?").run(NOW - 1, userId);
+    const expired = await GET(new Request("https://ww.example/api/me/connections", { headers: { cookie } }));
+    expect((await expired.json()).account.plan).toBe("free");
+    db.close();
+  });
+
+  it("preserves an existing Telegram membership when Discord becomes a second login", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    const user = upsertUserByTgChat(db, { chatId: "888", username: "member" }, NOW);
+    db.prepare("UPDATE users SET plan='dev',plan_until=NULL WHERE id=?").run(user.id);
+    linkDiscordIdentity(db, user.id, { id: "823456789012345678", username: "member-dc" }, NOW);
+    const loggedIn = loginWithDiscordIdentity(db, { id: "823456789012345678", username: "renamed" }, NOW + 1);
+    const token = issueSession(db, loggedIn.id, NOW);
+    const response = await GET(new Request("https://ww.example/api/me/connections", { headers: { cookie: `ww_session=${token}` } }));
+    expect((await response.json()).account).toEqual({ id: user.id, plan: "dev", planUntil: null });
+    expect(db.prepare("SELECT count(*) AS n FROM users").get()).toEqual({ n: 1 });
+    db.close();
+  });
+
+  it("does not create a Telegram link from a malformed bot username", async () => {
+    const { cookie } = seed();
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "evil.example/path?start=login");
+    const response = await GET(new Request("https://ww.example/api/me/connections", { headers: { cookie } }));
+    expect((await response.json()).telegramConnectUrl).toBeNull();
+  });
   it("binds the session user and enables safe Discord unlink without creating a new account",async()=>{
     const {userId,cookie,code}=seed();
     const response=await POST(request(cookie,code));
