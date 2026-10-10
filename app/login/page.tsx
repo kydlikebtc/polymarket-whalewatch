@@ -1,4 +1,5 @@
 import LoginView from "./LoginView";
+import { getDiscordOAuthStatus } from "../../lib/discordOAuth";
 
 // Node runtime + 动态渲染：bot 用户名在**运行时**读，不能被预渲染进静态产物。
 export const runtime = "nodejs";
@@ -22,6 +23,6 @@ export const dynamic = "force-dynamic";
 // 服务端读还有个附带好处：换一只 bot 只要改 .env 重启，不必重建镜像。
 export default function LoginPage() {
   return (
-    <LoginView botUsername={process.env.TELEGRAM_BOT_USERNAME?.trim() ?? ""} />
+    <LoginView botUsername={process.env.TELEGRAM_BOT_USERNAME?.trim() ?? ""} discordConfigured={getDiscordOAuthStatus().configured} />
   );
 }

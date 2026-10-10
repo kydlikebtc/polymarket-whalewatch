@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import { issueLoginCode } from "./linkCodes";
+import { issueTelegramConnectionCode } from "./telegramConnections";
 import type { TgUrlButton } from "./telegram";
 import { foldAlertEscalations } from "./outcomeStats";
 import { cents, esc, usd, urlSeg } from "./tgFormat";
@@ -22,7 +23,7 @@ export interface BotUpdate {
     chat?: { id: number; type?: string };
     // Telegram puts the sender's @username here, NOT on `chat` — needed so a
     // logged-in user can eyeball which account they landed in (design §4.1).
-    from?: { username?: string };
+    from?: { id?: number; is_bot?: boolean; username?: string };
     text?: string;
   };
 }
@@ -34,7 +35,8 @@ export const BOT_HELP_HTML =
   "· market slug（如 fed-september-2026）\n" +
   "· conditionId（0x…64 位）\n" +
   "返回该市场的共识/分歧状态、聪明钱留存敞口、拆单累计、新钱包异常流与本工具告警战绩。\n\n" +
-  "🔑 发送 /login 获取网页登录链接。";
+  "🔑 发送 /login 获取网页登录链接。\n" +
+  "🔗 发送 /connect 获取绑定码，将 Telegram 绑定到已登录的网站账户。";
 
 // The 🎯 menu command's reply: a prompt, not a state machine — ANY next text
 // message is already treated as a query, so the prompt is the whole flow.
@@ -140,6 +142,40 @@ function buildLoginReply(
   } catch (e) {
     console.error("[bot] issueLoginCode failed:", e);
     return { html: LOGIN_FAILED_HTML };
+  }
+}
+
+/** Connection proofs are private and never authorize a login or contain a login URL. */
+function buildConnectionReply(
+  db: DB,
+  message: NonNullable<BotUpdate["message"]>,
+  nowSec: number,
+): BotReply {
+  try {
+    const result = issueTelegramConnectionCode(db, {
+      chatId: String(message.chat?.id ?? ""),
+      senderId: String(message.from?.id ?? ""),
+      chatType: message.chat?.type ?? "",
+      senderIsBot: message.from?.is_bot,
+      username: message.from?.username,
+    }, nowSec);
+    if (!result.ok) {
+      if (result.reason === "rate_limited") {
+        return { html: `🔗 请在 ${result.retryAfterSec} 秒后重新发送 /connect。` };
+      }
+      return { html: "🔗 请由本人在与此 Bot 的私聊中发送 /connect，群聊不能签发绑定码。" };
+    }
+    return { html:
+      "🔗 <b>绑定 Telegram 到 WhaleWatch 账户</b>\n\n" +
+      "在已登录的网站打开「账户连接」，粘贴以下代码：\n" +
+      `<code>${esc(result.code)}</code>\n\n` +
+      "有效期 <b>10 分钟</b>，仅能使用一次；只能绑定，不能用于登录。\n" +
+      "请核对网站当前登录账户。<b>请勿转发绑定码</b>。",
+    };
+  } catch {
+    // Even transport/SQLite errors must never include the generated proof in logs.
+    console.error("[bot] Telegram connection code issuance failed");
+    return { html: "🔗 绑定码暂时无法签发，请稍后重试 /connect。" };
   }
 }
 
@@ -337,7 +373,8 @@ export async function runBotCycle(
       processed++;
       continue;
     }
-    const isCommand = /^\/(start|login|help|card)\b/.test(text);
+    const isCommand = /^\/(start|login|help|card|connect|linkaccount)\b/.test(text);
+    const isConnect = /^\/(connect|linkaccount)(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test(text);
     // `/login` and `/start login` are the same action — the latter is what
     // Telegram emits when someone taps the web page's t.me deep link.
     const isLogin = /^\/login\b/.test(text) || /^\/start\s+login\b/.test(text);
@@ -353,7 +390,9 @@ export async function runBotCycle(
     try {
       if (isCommand) {
         let reply: BotReply;
-        if (isLogin) {
+        if (isConnect) {
+          reply = buildConnectionReply(db, u.message!, now());
+        } else if (isLogin) {
           reply = buildLoginReply(
             db,
             chatId,
@@ -394,7 +433,8 @@ export async function runBotCycle(
         }
       }
     } catch (e) {
-      console.error("[bot] reply failed:", e);
+      if (isConnect) console.error("[bot] Telegram connection reply failed");
+      else console.error("[bot] reply failed:", e);
     }
     nextOffset = u.update_id + 1;
     processed++;

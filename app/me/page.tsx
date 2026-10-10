@@ -4,6 +4,8 @@ import { openDb } from "../../lib/db";
 import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
 import { effectiveTierFor, entitlementFor } from "../../lib/planEntitlements";
 import MeView from "./MeView";
+import { getDiscordIdentity } from "../../lib/userIdentities";
+import { reconcileBillingMembership } from "../../lib/billing";
 
 // Node runtime: better-sqlite3 is a native module (no Edge). force-dynamic
 // because the page is per-user by definition — nothing here is cacheable.
@@ -38,20 +40,25 @@ export default async function MePage() {
   const user = verifySession(db, token, nowSec);
   // 未登录、已过期、已吊销、已封禁 —— verifySession 一律回 null,这里统一送去
   // 登录页,不区分原因(区分等于告诉未认证的人「这个会话曾经存在」)。
-  if (!user) redirect("/login");
+  if (!user) { db.close(); redirect("/login"); }
+  reconcileBillingMembership(db, user.id, nowSec);
+  const currentUser = verifySession(db, token, nowSec)!;
+  const discord = getDiscordIdentity(db, user.id);
 
   // tier 过 effectiveTierFor(2026-09-17 最终评审 F1),不直接用 user.plan:
   // 到期扫描挂在引擎清理槽里、异常被吞掉,一旦它没跑起来,plan 列会继续
   // 显示 paid/dev 很久 —— 用户会在自己的账号页看到与实际不符的档位与配额。
-  const ent = entitlementFor(db, effectiveTierFor(user, nowSec));
+  const tier = effectiveTierFor(currentUser, nowSec);
+  const ent = entitlementFor(db, tier);
+  db.close();
 
   // 只把渲染要用的字段交给客户端组件,不整行 UserRow 往下传。
   return (
     <MeView
-      identity={user.tgUsername ? `@${user.tgUsername}` : (user.label ?? "—")}
+      identity={user.tgUsername ? `@${user.tgUsername}` : discord?.username || user.label || `#${user.id}`}
       chatId={user.tgChatId}
-      plan={user.plan}
-      planUntil={user.planUntil}
+      plan={tier === "anon" ? "free" : tier}
+      planUntil={currentUser.planUntil}
       keyLimit={ent.keyLimit}
       webhookLimit={ent.webhookLimit}
       channelUrl={PUBLIC_CHANNEL_URL}

@@ -1,0 +1,156 @@
+import type { DB } from "./db";
+import { discordPublicUrl, type DiscordKind, type DiscordRoute } from "./discordConfig";
+import { buildPulse } from "./marketPulse";
+import { buildWeeklyReport } from "./xWeekly";
+import { composePulseMessage, composeScorecardMessage, composeWeeklyMessage, pickTgScorecardRows } from "./tgContent";
+import { SIGNAL_DISCLAIMER } from "./signalPush";
+export interface DiscordEvent {
+    eventKey: string;
+    kind: DiscordKind;
+    emittedAt: number;
+    title: string;
+    content: string;
+    url: string | null;
+    conditionId: string | null;
+    wallets: string[];
+    category: string | null;
+    usd: number | null;
+    walletCount: number | null;
+    strategyId: number | null;
+    signalId?: number;
+    signalEvent?: "entry" | "settle";
+}
+const str = (v: unknown): string | null => typeof v === "string" && v.length > 0 ? v : null;
+const num = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
+const money = (v: number | null) => v == null ? "未知" : `$${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const clean = (v: string) => v.replace(/[\\*_`~|<>]/g, "").slice(0, 240);
+const parse = (v: string): Record<string, unknown> => { try {
+    const p = JSON.parse(v);
+    return p && typeof p === "object" && !Array.isArray(p) ? p : {};
+}
+catch {
+    return {};
+} };
+const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单" };
+function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null): DiscordEvent {
+    const category = data.category ?? (eventSlug ? (db.prepare("SELECT category FROM event_category WHERE event_slug=?").get(eventSlug) as {
+        category: string | null;
+    } | undefined)?.category ?? null : null);
+    const conditionId = data.conditionId ?? null;
+    const url = data.url ?? (conditionId && discordPublicUrl() ? `${discordPublicUrl()}/market/${encodeURIComponent(conditionId)}` : null);
+    const title = data.title || labels[data.kind];
+    const out: DiscordEvent = { conditionId, wallets: [], usd: null, walletCount: null, strategyId: null, ...data, title, category, url, content: data.content ?? "" };
+    if (!out.content)
+        out.content = [`**${labels[out.kind]}** · ${clean(title)}`, out.usd == null ? null : `金额 ${money(out.usd)}${out.walletCount == null ? "" : ` · 钱包 ${out.walletCount}`}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+    // Preserve the as-of time, canonical link and disclaimer even for a long report.
+    const core = out.content.replaceAll(SIGNAL_DISCLAIMER, "").trim();
+    out.content = [core.slice(0, 1400), `事件时间 ${new Date(out.emittedAt * 1000).toISOString()}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+    return out;
+}
+/** Shared local projections. Facts honor the time window; today's reports stay eligible until ready. */
+export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): DiscordEvent[] {
+    const since = Math.max(Math.floor(sinceSec), nowSec - 7 * 86400);
+    if (since > nowSec)
+        return [];
+    const out = new Map<string, DiscordEvent>();
+    const add = (e: DiscordEvent) => { if (e.emittedAt >= since && e.emittedAt <= nowSec && !out.has(e.eventKey))
+        out.set(e.eventKey, e); };
+    const alerts = db.prepare("SELECT id,type,dedup_key,payload,created_at FROM alerts WHERE created_at>=? AND created_at<=? AND type IN ('large','smart','consensus','cohort') ORDER BY id").all(since, nowSec) as {
+        id: number;
+        type: string;
+        dedup_key: string;
+        payload: string;
+        created_at: number;
+    }[];
+    for (const a of alerts) {
+        const p = parse(a.payload);
+        const kind = a.type === "smart" ? "large" : a.type as DiscordKind;
+        const size = num(p.size), price = num(p.price);
+        const usd = num(p.totalNetUsd) ?? num(p.usd) ?? (size != null && price != null ? size * price : null);
+        const wallets = [str(p.proxyWallet), ...(Array.isArray(p.wallets) ? p.wallets.map(w => typeof w === "string" ? w : w && typeof w === "object" ? str((w as Record<string, unknown>).wallet) : null) : [])].filter((w): w is string => Boolean(w));
+        const side = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : kind === "large" ? "方向未知" : "净买入";
+        const quote = num(p.avgBuyPrice) ?? price;
+        const count = num(p.walletCount) ?? (kind === "large" ? 1 : wallets.length || null);
+        const content = [
+            `**${labels[kind]}** · ${clean(str(p.title) ?? "未知市场")}`,
+            `${side} ${clean(str(p.outcome) ?? "结果未知")}${quote == null ? "" : ` · ${kind === "large" ? "成交价" : "均价"} ${(quote * 100).toFixed(1)}¢`}`,
+            `金额 ${money(usd)}${count == null ? "" : ` · 钱包 ${count}`}`,
+            ...wallets.slice(0, 3).map(wallet => `钱包 ${clean(wallet)}`),
+            wallets.length > 3 ? `另有 ${wallets.length - 3} 个钱包，完整明细见网站。` : null,
+        ].filter(Boolean).join("\n");
+        // Consensus/cohort producers may delete and reinsert a row after a TG failure.
+        // The source identity survives that retry; the SQLite row id does not.
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug)));
+    }
+    // Admission writes ordinary aging members (is_whitelist=0), tagged discovered:<channel>.
+    // Manual whitelist additions remain supported; each wallet has one stable key per target.
+    const wallets = db.prepare("SELECT address,source,updated_at FROM smart_wallets WHERE (is_whitelist=1 OR source LIKE 'discovered:%') AND updated_at>=? AND updated_at<=?").all(since, nowSec) as {
+        address: string;
+        source: string | null;
+        updated_at: number;
+    }[];
+    for (const w of wallets)
+        add(event(db, { eventKey: `discovery:${w.address.toLowerCase()}`, kind: "discovery", emittedAt: w.updated_at, title: `钱包 ${w.address}`, wallets: [w.address], url: discordPublicUrl() ? `${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}` : null, content: `**聪明钱发现**\n${clean(w.address)}\n来源 ${clean(w.source ?? "未知")}\n${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}\n${SIGNAL_DISCLAIMER}` }));
+    const signals = db.prepare(`SELECT s.*,st.name AS strategy_name FROM strategy_signals s JOIN follow_strategies st ON st.id=s.strategy_id WHERE st.push_enabled=1 AND ((s.emitted_at>=? AND s.emitted_at<=?) OR (s.settled=1 AND s.settled_ts>=? AND s.settled_ts<=?)) ORDER BY s.id`).all(since, nowSec, since, nowSec) as Array<Record<string, unknown>>;
+    for (const s of signals)
+        for (const ev of ["entry", "settle"] as const) {
+            if (ev === "settle" && s.settled !== 1)
+                continue;
+            const ts = num(ev === "entry" ? s.emitted_at : s.settled_ts);
+            if (ts == null || ts < since || ts > nowSec)
+                continue;
+            const kind = ev === "entry" ? "strategy_entry" : "strategy_settle";
+            const cid = str(s.condition_id);
+            const url = cid && discordPublicUrl() ? `${discordPublicUrl()}/market/${encodeURIComponent(cid)}` : null;
+            let walletList: string[] = [];
+            try {
+                const p = JSON.parse(String(s.wallets_json ?? "[]"));
+                if (Array.isArray(p))
+                    walletList = p.map(w => str(w.wallet)).filter((w): w is string => Boolean(w));
+            }
+            catch { }
+            const content = [`**${labels[kind]}** · ${clean(str(s.strategy_name) ?? "")}`, clean(str(s.title) ?? "未知市场"), `方向 ${clean(str(s.outcome) ?? "未知")} · 模拟入场 ${num(s.entry_price) == null ? "未知" : `${(Number(s.entry_price) * 100).toFixed(1)}¢`}`, ev === "settle" ? `模拟盈亏 ${money(num(s.realized_pnl))} · ${s.won === 1 ? "命中" : s.won === 0 ? "未命中" : "结果未定"}` : `净买 ${money(num(s.total_net_usd))} · 钱包 ${num(s.wallet_count) ?? "未知"}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+            add(event(db, { eventKey: `strategy:${s.id}:${ev}`, kind, emittedAt: ts, title: str(s.title) ?? "", conditionId: cid, wallets: walletList, usd: num(s.total_net_usd), walletCount: num(s.wallet_count), strategyId: num(s.strategy_id), signalId: num(s.id)!, signalEvent: ev, content, url }, str(s.event_slug)));
+        }
+    // Content inputs may become ready after 14:00. Reoffer today's immutable key so a timestamp
+    // cursor cannot lose a late daily aggregation; each consumer's durable event key deduplicates it.
+    for (const e of discordContentEvents(db, since, nowSec))
+        out.set(e.eventKey, e);
+    return [...out.values()].sort((a, b) => a.emittedAt - b.emittedAt || a.eventKey.localeCompare(b.eventKey));
+}
+export function discordRouteMatches(route: DiscordRoute, e: DiscordEvent): boolean {
+    return route.enabled && route.kind === e.kind && (route.minUsd == null || (e.usd != null && e.usd >= route.minUsd)) && (route.minWallets == null || (e.walletCount != null && e.walletCount >= route.minWallets)) && (route.categories.length === 0 || (e.category != null && route.categories.includes(e.category))) && (route.strategyIds.length === 0 || (e.strategyId != null && route.strategyIds.includes(e.strategyId)));
+}
+/** Convert our trusted TG formatter output, retaining links and denominators. */
+export function discordFromHtml(html: string): string {
+    return html.replace(/<a href="([^"]+)">([^<]*)<\/a>/g, "$2 ($1)").replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[] {
+    const out: DiscordEvent[] = [];
+    const dayStart = Math.floor(now / 86400) * 86400;
+    const yesterday = new Date((dayStart - 86400) * 1000).toISOString().slice(0, 10);
+    const scheduled = dayStart + 14 * 3600;
+    const add = (kind: DiscordKind, key: string, ts: number, html: string, path: string) => out.push(event(db, { eventKey: `${kind}:${key}`, kind, emittedAt: ts, title: labels[kind], content: `${discordFromHtml(html)}\n${SIGNAL_DISCLAIMER}`, url: discordPublicUrl() ? `${discordPublicUrl()}${path}` : null }));
+    if (scheduled <= now) {
+        const pulse = buildPulse(db);
+        if (pulse.latestDay === yesterday && pulse.top.length)
+            add("pulse", yesterday, scheduled, composePulseMessage({ day: yesterday, top: pulse.top.slice(0, 5).map(m => ({ ...m, oneSidedPct: m.components.oneSided * 100 })), divergences: pulse.divergences.slice(0, 3), publicUrl: discordPublicUrl() }), "/pulse");
+        const rows = db.prepare("SELECT a.payload,a.type,o.won FROM alerts a JOIN alert_outcomes o ON o.alert_id=a.id WHERE a.type IN ('smart','consensus') AND o.resolved=1 AND o.won IS NOT NULL AND o.checked_at>=? AND o.checked_at<? ORDER BY o.checked_at").all(dayStart - 86400, dayStart) as {
+            payload: string;
+            type: string;
+            won: number;
+        }[];
+        if (rows.length) {
+            const display = rows.flatMap(r => { const p = parse(r.payload); const title = str(p.title); const price = num(r.type === "consensus" ? p.avgBuyPrice : p.price); return title ? [{ title, won: r.won === 1, entryPrice: price != null && price > 0 && price < 1 ? price : null }] : []; });
+            add("scorecard", yesterday, scheduled, composeScorecardMessage({ day: yesterday, settled: rows.length, wins: rows.filter(r => r.won === 1).length, rows: pickTgScorecardRows(display) }), "/record");
+        }
+    }
+    const weeklyAt = dayStart + 13 * 3600;
+    if (new Date(now * 1000).getUTCDay() === 1 && weeklyAt <= now) {
+        // Freeze the window at its scheduled publication time, so retries/restarts cannot change its meaning.
+        const report = buildWeeklyReport(db, weeklyAt);
+        if (report.settled > 0 && report.rows.length)
+            add("weekly", String(dayStart), weeklyAt, composeWeeklyMessage({ ...report, publicUrl: discordPublicUrl() }), "/follow");
+    }
+    return out;
+}

@@ -205,7 +205,7 @@ lib/           133 modules — upstream clients, alert engine, smart-money scori
 worker/         the engine — 9 loops, embedded in Next or standalone
 app/            Next.js dashboard: 14 pages, 27 API route handlers
 scripts/        dry-run · edge-audit · verify-digest · watch · test-telegram · issue-key
-docs/           API contracts, 24 design documents, screenshots  → docs/README.md
+docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
 ```
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 2114 tests across 163 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
@@ -282,9 +282,11 @@ State lives in one SQLite file (38 tables). Most of it is **rebuildable cache** 
 | [CHANGELOG.md](CHANGELOG.md)               | What shipped when — including the corrections that changed reported numbers |
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | Dev commands, test conventions, commit format, what is out of scope         |
 | [SECURITY.md](SECURITY.md)                 | Private reporting channel, and which secrets live in the SQLite file        |
-| [docs/README.md](docs/README.md)           | Index of 24 design documents, screenshots, and the two API contracts        |
+| [docs/README.md](docs/README.md)           | Index of design and implementation documents, screenshots, and the two API contracts        |
 | [docs/api-access.md](docs/api-access.md)   | Subscriber-facing Signals API reference (also served in-app at `/api-docs`) |
 | [docs/signals-api.md](docs/signals-api.md) | Internal contract for `/api/signals` — trade-offs and definition history    |
+| [docs/membership-services.md](docs/membership-services.md) | Unified membership, website services, billing and personal notifications |
+| [docs/discord-setup.md](docs/discord-setup.md) | Discord application, bot, roles, channels, commands and delivery setup |
 
 ---
 

@@ -1,2 +1,11 @@
 node_modules/
 .next/
+.git/
+.claude/
+.codex/
+.agents/
+.env*
+!.env.example
+*.sqlite*
+*.db
+reports/

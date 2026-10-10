@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { syncTelegramIdentity } from "./userIdentities";
 import { effectiveTierFor } from "./planEntitlements";
 
 // 订阅者身份(2026-09-15,docs/plans/2026-09-15-user-system-design.md)。
@@ -106,6 +107,7 @@ export function upsertUserByTgChat(
     db.prepare(
       "UPDATE users SET tg_username = ?, last_login_at = ? WHERE id = ?",
     ).run(tg.username ?? existing.tg_username, nowSec, existing.id);
+    syncTelegramIdentity(db, existing.id);
     return getUser(db, existing.id)!;
   }
 
@@ -114,6 +116,7 @@ export function upsertUserByTgChat(
       "INSERT INTO users (tg_chat_id, tg_username, plan, status, created_at, last_login_at) VALUES (?, ?, 'free', 'active', ?, ?)",
     )
     .run(tg.chatId, tg.username ?? null, nowSec, nowSec);
+  syncTelegramIdentity(db, Number(res.lastInsertRowid));
   return getUser(db, Number(res.lastInsertRowid))!;
 }
 
@@ -188,27 +191,27 @@ export function grantPlan(
   },
   nowSec: number,
 ): UserRow | null {
-  const cur = getUser(db, input.id);
-  if (!cur) return null;
-  const days = input.plan === "free" ? null : input.days;
-  let until: number | null = null;
-  if (
-    cur.plan === input.plan &&
-    cur.planUntil != null &&
-    cur.planUntil > nowSec
-  ) {
-    // 同档且未到期:keepUntilIfSamePlan 时原样保留 cur.planUntil;否则续费
-    // 叠加 —— 从原到期时刻续算,不吞掉剩余天数。
-    const curUntil = cur.planUntil;
-    if (input.keepUntilIfSamePlan) {
-      until = curUntil;
+  // Reserve the writer before reading. Otherwise a second connection can confirm
+  // payment after this read, then the stale manual calculation would shorten it.
+  return db.transaction(() => {
+    const cur = getUser(db, input.id);
+    if (!cur) return null;
+    const days = input.plan === "free" ? null : input.days;
+    let until: number | null = null;
+    if (
+      cur.plan === input.plan &&
+      cur.planUntil != null &&
+      cur.planUntil > nowSec
+    ) {
+      const curUntil = cur.planUntil;
+      if (input.keepUntilIfSamePlan) {
+        until = curUntil;
+      } else if (days != null) {
+        until = curUntil + Math.max(1, Math.floor(days)) * 86_400;
+      }
     } else if (days != null) {
-      until = curUntil + Math.max(1, Math.floor(days)) * 86_400;
+      until = nowSec + Math.max(1, Math.floor(days)) * 86_400;
     }
-  } else if (days != null) {
-    until = nowSec + Math.max(1, Math.floor(days)) * 86_400;
-  }
-  db.transaction(() => {
     db.prepare("UPDATE users SET plan = ?, plan_until = ? WHERE id = ?").run(
       input.plan,
       until,
@@ -223,11 +226,11 @@ export function grantPlan(
       input.note ?? null,
       nowSec,
     );
-  })();
-  console.log(
-    `[users] grant: user #${input.id} ${cur.plan} → ${input.plan} until=${until ?? "none"}`,
-  );
-  return getUser(db, input.id);
+    console.log(
+      `[users] grant: user #${input.id} ${cur.plan} → ${input.plan} until=${until ?? "none"}`,
+    );
+    return getUser(db, input.id);
+  }).immediate();
 }
 
 /**
@@ -260,13 +263,12 @@ export function expirePlans(
   db: DB,
   nowSec: number,
 ): { id: number; fromPlan: Plan; untilTs: number }[] {
-  const rows = db
-    .prepare(
-      "SELECT id, plan, plan_until FROM users WHERE plan != 'free' AND plan_until IS NOT NULL AND plan_until <= ? ORDER BY id",
-    )
-    .all(nowSec) as { id: number; plan: string; plan_until: number }[];
-  if (rows.length === 0) return [];
-  db.transaction(() => {
+  return db.transaction(() => {
+    const rows = db
+      .prepare(
+        "SELECT id, plan, plan_until FROM users WHERE plan != 'free' AND plan_until IS NOT NULL AND plan_until <= ? ORDER BY id",
+      )
+      .all(nowSec) as { id: number; plan: string; plan_until: number }[];
     for (const r of rows) {
       db.prepare(
         "UPDATE users SET plan = 'free', plan_until = NULL WHERE id = ?",
@@ -281,12 +283,12 @@ export function expirePlans(
         nowSec,
       );
     }
-  })();
-  return rows.map((r) => ({
-    id: r.id,
-    fromPlan: parsePlan(r.plan),
-    untilTs: r.plan_until,
-  }));
+    return rows.map((r) => ({
+      id: r.id,
+      fromPlan: parsePlan(r.plan),
+      untilTs: r.plan_until,
+    }));
+  }).immediate();
 }
 
 /** 最近的授予/到期记录,新的在前。/manage 用;self 路由不得返回它(note 可能含付款凭据)。 */

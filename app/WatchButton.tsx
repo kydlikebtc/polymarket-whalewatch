@@ -1,0 +1,14 @@
+"use client";
+import Link from "next/link";
+import { useLang } from "./i18n";
+/** A website selection becomes a prefilled rule; saving still requires a real user session. */
+export function WatchButton({ kind, wallet, market }: { kind?: string; wallet?: string; market?: string }) {
+  const { lang } = useLang();
+  const query = new URLSearchParams({ tab: "monitoring" });
+  if (kind) query.set("kind", kind);
+  if (wallet) query.set("wallet", wallet);
+  if (market) query.set("market", market);
+  return <Link className="ds-btn ds-btn--sm" href={`/me?${query}`}>
+    {lang === "zh" ? (wallet ? "关注钱包" : market ? "关注市场" : "订阅通知") : wallet ? "Watch wallet" : market ? "Watch market" : "Subscribe"}
+  </Link>;
+}

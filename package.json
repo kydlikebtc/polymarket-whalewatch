@@ -10,6 +10,8 @@
     "build:webpack": "next build --webpack",
     "start": "node scripts/dev-server.mjs start",
     "worker": "tsx worker/index.ts",
+    "discord:setup": "tsx scripts/discord-setup.ts",
+    "discord:check": "tsx scripts/discord-setup.ts --check",
     "mcp": "tsx mcp/server.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

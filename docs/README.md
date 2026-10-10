@@ -1,12 +1,13 @@
 # docs/ 目录索引
 
-本目录放三类东西，边界很清楚：
+本目录包含以下内容：
 
 | 位置                              | 内容                                    | 读者                       | 会不会过时                       |
 | --------------------------------- | --------------------------------------- | -------------------------- | -------------------------------- |
 | `api-access.md`、`signals-api.md` | 对外接口文档（2 份）                    | 订阅方 / 接口维护者        | 不允许过时，与实现同步校准       |
+| `membership-services.md`、`discord-setup.md` | 会员使用说明与 Discord 部署 | 运营者 / 维护者 | 与实现同步 |
 | `README.md`（本文件）             | docs 目录索引                           | 找文档的人                 | 新增文档时需同步                 |
-| `docs/plans/`                     | 设计文档与实现计划（53 份，按日期命名） | 想理解「为什么这么做」的人 | **刻意不更新**，是提案当时的快照 |
+| `docs/plans/`                     | 设计文档与实现计划（58 份，按日期命名） | 想理解「为什么这么做」的人 | **刻意不更新**，是提案当时的快照 |
 | `docs/*.png`、`docs/design/`      | 界面截图与高保真原型                    | README 配图 / 设计参考     | 会过时，各条目下已注明拍摄日期   |
 
 `docs/plans/` 是**历史档案**，不是使用手册。每份文档记录的是「那一天决定这么做、以及为什么」，包括被否决的方案与踩过的坑。实现落地后代码会继续演进，文档不回填——想知道现在代码长什么样，读代码；想知道当初为什么选这条路，读这里。
@@ -43,12 +44,22 @@
 
 ---
 
+## 服务与部署说明
+
+- [统一会员与跨平台通知](membership-services.md)：用户路径、管理入口、计费配置、推送运行规则。
+- [Discord 自营服务部署](discord-setup.md)：应用注册、Bot 安装、回调、初始化和真实联调。
+
 ## 设计文档索引
 
-`docs/plans/` 共 **53 份**，按日期倒序。同一主题的 design + implementation 相邻。
+`docs/plans/` 共 **58 份**，按日期倒序。同一主题的 design + implementation 相邻。
 
 | 日期       | 主题                                                                                     | 类型           | 一句话                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------- | ---------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-10-10 | [网站服务、会员与 Discord 一体化](plans/2026-10-10-unified-services-membership-discord-design.md) | design | 统一账户、权益、服务查询和推送；先自营社区，预留客户服务器扩展。 |
+| 2026-10-10 | [网站会员与 Discord · 实施计划](plans/2026-10-10-unified-discord-implementation.md) | implementation | 身份、计费、Bot、个人通知、管理页面和真实接入的分模块实施与验证。 |
+| 2026-10-10 | [统一身份 · 实现报告](plans/2026-10-10-identity-report.md) | report | Discord OAuth、Telegram 双向绑定、现有 API key 与 Webhook 当前权益校验。 |
+| 2026-10-10 | [会员账单 · 实现报告](plans/2026-10-10-billing-report.md) | report | 支付来源账本、订单、兑换、退款、Stripe 对账和管理接口。 |
+| 2026-10-10 | [Discord Bot · 实现报告](plans/2026-10-10-discord-report.md) | report | 签名交互、角色同步、频道初始化、网站服务命令、事件路由与投递校验。 |
 | 2026-09-23 | [策略中心第五批：6 个新档](plans/2026-09-23-strategy-tiers-batch5-design.md)             | design         | 19 → 25 档：相对冲击（heavy 族 + 单笔占 24h 成交量比例）、信号共振（新族：≥2 个检测族且 ≥2 个不同钱包同向）、同批新钱包（新族：复用同批出生检测）、赛前 / 滚球巨鲸（按 gameStartTime 切分巨鲸）、技能共识（激进的规则 + 按扣费后价格校准 edge 收缩选出的技能池）。4 个通用参数（minPrice / phase / pool / minImpact24h）默认值下原 19 档逐字节不变；META_V 3→4、种子 v5、新表 skill_pool_daily；新档全部推送关、公开页不露出；附全仓改动清单（引擎 / 测试 / 展示 / 运营页 / 多语言 / 文档）与 10 个决策点（用户已确认）。                                                   |
 | 2026-09-23 | [策略中心第五批 · 实施计划](plans/2026-09-23-strategy-tiers-batch5-implementation.md) | implementation | 15 个 Task：① 市场资料加开赛时间（META_V 3→4）② 四个通用参数解析（显式非法整条跳过）③ 开仓护栏 phase / minImpact24h / minPrice ④ 技能池模块与 skill_pool_daily ⑤ DetectorCtx 加技能池与钱包年龄、pool=skill 换表、引擎每日计算 ⑥ 新族 cohort_follow ⑦ 新族 confluence（可注入参考族的工厂）⑧ 种子 v5 与档位码 / 英文名 ⑨ walk-forward 全族最低价变体与新族分支（冲击比例与命中族数未落库、不做变体）⑩ 展示参数与公开剥离 ⑪ /follow 族与 emoji、多语言 ⑫ /manage 技能池卡 ⑬ 技能共识上线前回放脚本 ⑭ 文档同步 ⑮ 全量验证。 |
 | 2026-09-17 | [付费点与功能权限](plans/2026-09-17-monetization-design.md)                              | design         | 在 free/paid/dev 三档之上按资源画像划线：零成本面全部公开当信任资产、上游重的路由按身份给预算（匿名按 IP 减半、登录按用户、付费翻倍）、扇出为 N 的通道归付费且高频类只走扇出为 1 的私有频道、唯一打上游的 market 范围归商用档。不新增 plan 枚举，差异进 config 表的档位权益；策略中心按仓位历史深度分级（匿名 0 天 / 免费 30 天 / 付费全量）而非按模块开关；到期用 plan_until 列 + 引擎清理槽扫描写回 free + isDeliverable 双保险。两处反转 09-15 决定：免费恢复 1 把 delayed key、dev 升为商用档。价格锚点个人档 $9/月，商用档 $49/月起，收款首选 Telegram Stars。 |
@@ -103,7 +114,7 @@
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-design.md)         | design         | 两个核心目标（大额**成交**实时推送 + 聪明钱监控）；文中所有上游接口均经实测打通（HTTP 200 + 真实数据）后才写入。                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 2026-06-23 | [项目奠基：大额成交 & 聪明钱监控](plans/2026-06-23-polymarket-monitor-implementation.md) | implementation | 分阶段 TDD：单个 Next.js 工程，`lib/` 共享代码 + `worker/` 常驻轮询 + `app/` 只读看板，worker 与看板通过本地 SQLite 解耦；无需任何 Polymarket 鉴权。                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-> 计数说明：`docs/plans/` 下 53 份 markdown = 36 份 `-design.md` + 6 份 `-implementation.md` + 11 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同 `docs/api-access.md`、`docs/signals-api.md` 两份对外文档与本索引，`docs/` 全目录共 56 份 markdown。
+> 计数说明：`docs/plans/` 下 58 份 markdown = 37 份 `-design.md` + 7 份 `-implementation.md` + 14 份无后缀（其中 `2026-07-10-polymarket-monitor-strategic-roadmap` 是战略总纲、`2026-08-27-iteration-brainstorm-round2`、`2026-08-28-iteration-brainstorm-round3` 与 `2026-09-07-iteration-brainstorm-round4` 是脑暴快照；`follow-strategy-tiers` / `follow-page-card-redesign` / `reverse-control` / `x-broadcast-bot` / `x-post-copy-density` / `market-card-api` / `walkforward-rederivation` 正文自述为 Implementation Plan，上表按实际类型标注）。连同两份 API 文档、会员使用说明、Discord 部署说明与本索引，`docs/` 全目录共 63 份 markdown。
 
 ---
 

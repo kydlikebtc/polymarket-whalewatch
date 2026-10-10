@@ -1,3 +1,4 @@
+import { createDevUser } from "./users";
 import { describe, it, expect, vi } from "vitest";
 import { createHmac } from "crypto";
 import { openDb } from "./db";
@@ -156,6 +157,7 @@ describe("postSignalEvent — 状态分类", () => {
 describe("registerWebhook / listActiveWebhooks / 熔断", () => {
   it("只列 active=1 且 api_key 未吊销且 tier=realtime 的端点", () => {
     const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
     const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
     const dl = issueApiKey(db, { label: "dl", tier: "delayed", ownerUserId: 1 }, 1000);
     const revoked = issueApiKey(db, { label: "rv", tier: "realtime", ownerUserId: 1 }, 1000);
@@ -183,6 +185,7 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
   it("连续失败达阈值自动 active=0;一次成功清零计数", () => {
     const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
     const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
     const id = registerWebhook(db, {
       apiKeyId: rt.id,
@@ -222,12 +225,13 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
   it("makeWebhookChannel:permanent 抛 permanent 标记错误(投递循环据此保留 claim)", async () => {
     const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
     const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
     const id = registerWebhook(db, {
       apiKeyId: rt.id,
       url: "https://a.com/h",
       secret: "x".repeat(16),
-    });
+    }, 1000);
     const ep = listActiveWebhooks(db)[0];
     const ch = makeWebhookChannel(db, ep, {
       fetchFn: async () => new Response("", { status: 400 }),
@@ -253,6 +257,7 @@ describe("registerWebhook / listActiveWebhooks / 熔断", () => {
 
 function seedEndpoint() {
   const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
   const rt = issueApiKey(db, { label: "rt", tier: "realtime", ownerUserId: 1 }, 1000);
   const id = registerWebhook(db, {
     apiKeyId: rt.id,
@@ -477,6 +482,7 @@ describe("buildTestEvent / postTestEvent", () => {
 describe("端点推送类型(2026-08-19)", () => {
   it("registerWebhook 持久化勾选,listActiveWebhooks 原样返回(含 createdAt)", () => {
     const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
     const key = issueApiKey(db, { label: "订户", tier: "realtime", ownerUserId: 1 }, 1000);
     registerWebhook(
       db,
@@ -495,6 +501,7 @@ describe("端点推送类型(2026-08-19)", () => {
 
   it("省略勾选 → 存 NULL(仅策略信号的历史默认)", () => {
     const db = openDb(":memory:");
+    createDevUser(db, "test-consumer", 1000);
     const key = issueApiKey(db, { label: "订户", tier: "realtime", ownerUserId: 1 }, 1000);
     registerWebhook(
       db,
@@ -541,5 +548,24 @@ describe("wallets_json 惰性守卫(向前落库批次)", () => {
     const dumped = JSON.stringify(ev);
     expect(dumped).not.toContain("0xleakcheck");
     expect(dumped).not.toContain("wallets");
+  });
+});
+
+describe("new webhook history boundary", () => {
+  it("skips old strategy entries while delivering new entries and new settlements", async () => {
+    const db = openDb(":memory:");
+    const owner = createDevUser(db, "consumer", 1000);
+    const key = issueApiKey(db, {label:"consumer",tier:"realtime",ownerUserId:owner.id}, 1000);
+    registerWebhook(db, {apiKeyId:key.id,url:"https://example.test/hook",secret:"test"}, 1000);
+    const payloads: {id:number;event:string}[] = [];
+    const channel = makeWebhookChannel(db, listActiveWebhooks(db)[0], {fetchFn:async (_input,init) => {
+      payloads.push(JSON.parse(String(init?.body)));
+      return new Response("ok");
+    }});
+    const ctx = {strategyName:()=>"巨鲸",source:()=>"heavy",record:()=>null,category:()=>({category:null,subcategory:null})};
+    await channel.sendEvent([row({id:1,emitted_at:900}),row({id:2,emitted_at:1001})],"entry",ctx);
+    await channel.sendEvent([row({id:3,emitted_at:900,settled_ts:1100}),row({id:4,emitted_at:800,settled_ts:900})],"settle",ctx);
+    expect(payloads.map(p=>({id:p.id,event:p.event}))).toEqual([{id:2,event:"entry"},{id:3,event:"settle"}]);
+    db.close();
   });
 });

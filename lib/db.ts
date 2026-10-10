@@ -1,5 +1,9 @@
 import Database from "better-sqlite3";
 import { settleWon } from "./outcomeStats";
+import { initializeIdentitySchema } from "./identitySchema";
+import { initializeDiscordSchema } from "./discordSchema";
+import { initializeBillingSchema } from "./billingSchema";
+import { initializeNotificationsSchema } from "./notifications";
 export function openDb(path = "data.sqlite") {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
@@ -848,6 +852,10 @@ export function openDb(path = "data.sqlite") {
       "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
     ).run();
   }
+  initializeIdentitySchema(db);
+  initializeDiscordSchema(db);
+  initializeBillingSchema(db);
+  initializeNotificationsSchema(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;

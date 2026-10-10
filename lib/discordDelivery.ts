@@ -1,0 +1,196 @@
+import type { DB } from "./db";
+import { discordCredentials, discordPublicDelaySec, DiscordSnowflake, getDiscordSettings, listDiscordRoutes, listDiscordTargets, type DiscordTarget } from "./discordConfig";
+import { discordRouteMatches, listDiscordEvents, type DiscordEvent } from "./discordEvents";
+import { DiscordApiError, safeDiscordError, sendDiscordMessage, type DiscordClientDeps } from "./discordClient";
+import { assertDiscordTargetAccess } from "./discordSetup";
+import { syncDiscordRoles } from "./discordRoles";
+import { processDiscordQueries } from "./discordQueries";
+import { getEngineStart, getHeartbeats } from "./heartbeat";
+import { evaluateHealth } from "./health";
+function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
+    value: string;
+} | undefined)?.value ?? 0); }
+function setState(db: DB, key: string, value: number) { db.prepare("INSERT INTO discord_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, String(value)); }
+export function enqueueDiscordEvents(db: DB, events: DiscordEvent[], nowSec = Math.floor(Date.now() / 1000)): number {
+    const routes = listDiscordRoutes(db), targets = new Map(listDiscordTargets(db).map(t => [t.id, t]));
+    let inserted = 0;
+    return db.transaction(() => {
+        const stmt = db.prepare("INSERT OR IGNORE INTO discord_jobs(target_id,route_id,kind,event_key,event_json,due_at,created_at) VALUES(?,?,?,?,?,?,?)");
+        for (const route of routes) {
+            const target = targets.get(route.targetId);
+            if (!target || target.paused || target.guildId !== discordCredentials().guildId)
+                continue;
+            for (const event of events) {
+                if (event.emittedAt < Math.max(target.createdAt, route.createdAt) || !discordRouteMatches(route, event))
+                    continue;
+                inserted += stmt.run(target.id, route.id, event.kind, event.eventKey, JSON.stringify(event), event.emittedAt + route.delaySec, nowSec).changes;
+            }
+        }
+        return inserted;
+    })();
+}
+type Job = {
+    id: number;
+    target_id: number;
+    route_id: number | null;
+    kind: string;
+    event_key: string;
+    event_json: string;
+    attempts: number;
+    created_at: number;
+};
+function authorized(db: DB, job: Job, event: DiscordEvent, now: number): DiscordTarget | null {
+    if (!getDiscordSettings(db).enabled)
+        return null;
+    const target = listDiscordTargets(db).find(t => t.id === job.target_id);
+    const route = listDiscordRoutes(db).find(r => r.id === job.route_id);
+    if (!target || target.paused || target.guildId !== discordCredentials().guildId || !route || !discordRouteMatches(route, event) || event.emittedAt < Math.max(target.createdAt, route.createdAt))
+        return null;
+    if (target.audience === "public" && !["pulse", "scorecard", "weekly", "strategy_settle"].includes(event.kind) && route.delaySec < discordPublicDelaySec())
+        return null;
+    if (event.strategyId) {
+        const strategy = db.prepare("SELECT push_enabled FROM follow_strategies WHERE id=?").get(event.strategyId) as {
+            push_enabled: number;
+        } | undefined;
+        if (strategy?.push_enabled !== 1)
+            return null;
+    }
+    if (event.emittedAt + route.delaySec > now) {
+        db.prepare("UPDATE discord_jobs SET due_at=? WHERE id=?").run(event.emittedAt + route.delaySec, job.id);
+        return null;
+    }
+    return target;
+}
+/** Known refusals retry; ambiguous POST outcomes wait for reconciliation instead of silently duplicating. */
+export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps & {
+    nowSec?: number;
+    clock?: () => number;
+} = {}): Promise<number> {
+    const time = deps.clock ?? (() => deps.nowSec ?? Math.floor(Date.now() / 1000));
+    const now = time();
+    let sent = 0;
+    if (!getDiscordSettings(db).enabled || state(db, "global_retry_at") > now)
+        return 0;
+    db.prepare("UPDATE discord_jobs SET status='uncertain',last_error='Worker stopped during delivery; inspect channel before any manual resend' WHERE status='sending' AND locked_at<?").run(now - 120);
+    db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Delivery aged out after seven days' WHERE status='pending' AND created_at<?").run(now - 7 * 86400);
+    const healthy = evaluateHealth(getHeartbeats(db), now, getEngineStart(db)).ok;
+    // Filter temporarily blocked lanes before LIMIT so other channels/reports can progress.
+    const jobs = db.prepare(`SELECT j.* FROM discord_jobs j
+        WHERE j.status='pending' AND j.due_at<=?
+          AND COALESCE((SELECT CAST(value AS INTEGER) FROM discord_state WHERE key='channel_retry:' || j.target_id),0)<=?
+          AND (?=1 OR j.kind IN ('pulse','scorecard','weekly','strategy_settle'))
+        ORDER BY j.due_at,j.id LIMIT 10`).all(now, now, Number(healthy)) as Job[];
+    for (const job of jobs) {
+        let now = time();
+        if (state(db, "global_retry_at") > now)
+            break;
+        if (state(db, `channel_retry:${job.target_id}`) > now)
+            continue;
+        let attemptedPost = false;
+        try {
+            const event = JSON.parse(job.event_json) as DiscordEvent;
+            if (!["pulse", "scorecard", "weekly", "strategy_settle"].includes(event.kind) && !evaluateHealth(getHeartbeats(db), now, getEngineStart(db)).ok) {
+                db.prepare("UPDATE discord_jobs SET last_error='Awaiting healthy collection engine' WHERE id=? AND status='pending'").run(job.id);
+                continue;
+            }
+            let target = authorized(db, job, event, now);
+            if (!target) {
+                const due = (db.prepare("SELECT due_at FROM discord_jobs WHERE id=?").get(job.id) as {
+                    due_at: number;
+                }).due_at;
+                if (due <= now)
+                    db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Current route or target no longer permits delivery' WHERE id=? AND status='pending'").run(job.id);
+                continue;
+            }
+            if (!db.prepare("UPDATE discord_jobs SET status='sending',locked_at=?,attempts=attempts+1 WHERE id=? AND status='pending'").run(now, job.id).changes)
+                continue;
+            await assertDiscordTargetAccess(db, target, deps);
+            now = time();
+            if (!["pulse", "scorecard", "weekly", "strategy_settle"].includes(event.kind) && !evaluateHealth(getHeartbeats(db), now, getEngineStart(db)).ok) {
+                db.prepare("UPDATE discord_jobs SET status='pending',last_error='Awaiting healthy collection engine' WHERE id=?").run(job.id);
+                continue;
+            }
+            target = authorized(db, job, event, now);
+            if (!target) {
+                db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Permission changed during delivery' WHERE id=?").run(job.id);
+                continue;
+            }
+            attemptedPost = true;
+            const msg = await sendDiscordMessage(target.channelId, event.content, { ...deps, eventKey: event.eventKey });
+            now = time();
+            db.transaction(() => {
+                db.prepare("UPDATE discord_jobs SET status='sent',delivered_at=?,message_id=?,last_error=NULL WHERE id=?").run(now, msg.id, job.id);
+                db.prepare("UPDATE discord_targets SET last_ok_at=?,last_error=NULL WHERE id=?").run(now, target!.id);
+                if (event.signalId && event.signalEvent)
+                    db.prepare("INSERT INTO signal_deliveries(signal_id,event,channel,delivered_at,status) VALUES(?,?,?,?,'sent') ON CONFLICT(signal_id,event,channel) DO UPDATE SET status='sent',delivered_at=excluded.delivered_at").run(event.signalId, event.signalEvent, `discord:${target!.id}`, now);
+            })();
+            sent++;
+        }
+        catch (e) {
+            now = time();
+            const api = e instanceof DiscordApiError ? e : null;
+            const rateLimited = api?.status === 429;
+            const uncertain = attemptedPost && (api ? api.uncertain : true);
+            const retryable = rateLimited || (!attemptedPost && Boolean(api?.uncertain));
+            const retry = rateLimited ? api.retryAfterSec : Math.min(300, 5 * 2 ** job.attempts);
+            const error = safeDiscordError(e);
+            db.prepare("UPDATE discord_jobs SET status=?,due_at=?,last_error=? WHERE id=?").run(uncertain ? "uncertain" : retryable && job.attempts < 7 ? "pending" : "failed", now + retry, error, job.id);
+            db.prepare("UPDATE discord_targets SET last_error=? WHERE id=?").run(error, job.target_id);
+            if (rateLimited) {
+                setState(db, `channel_retry:${job.target_id}`, now + retry);
+                if (api.global) {
+                    setState(db, "global_retry_at", now + retry);
+                    break;
+                }
+            }
+        }
+    }
+    return sent;
+}
+export function retryDiscordJob(db: DB, id: number, nowSec = Math.floor(Date.now() / 1000)): boolean {
+    // 'uncertain' requires operator investigation; a blind retry cannot guarantee no duplicate message.
+    return db.prepare("UPDATE discord_jobs SET status='pending',attempts=0,due_at=?,last_error=NULL WHERE id=? AND status='failed'").run(nowSec, id).changes > 0;
+}
+export async function runDiscordCycle(db: DB, deps: {
+    nowSec?: number;
+    fetchFn?: typeof fetch;
+} = {}) {
+    const now = deps.nowSec ?? Math.floor(Date.now() / 1000);
+    const c = discordCredentials();
+    const disabled = { enabled: false, sent: 0, queued: 0, queries: 0, roles: 0 };
+    if (!getDiscordSettings(db).enabled)
+        return disabled;
+    if (!c.botToken || !DiscordSnowflake.safeParse(c.guildId).success || !DiscordSnowflake.safeParse(c.applicationId).success)
+        return { ...disabled, reason: "not_configured" };
+    if (state(db, "global_retry_at") > now)
+        return { enabled: true, sent: 0, queued: 0, queries: 0, roles: 0, rateLimited: true };
+    const cursor = state(db, "events_cursor") || now;
+    // Event time can precede DB insertion (backfill, slow enrichment, settlement repair).
+    // Reconcile the bounded retention window once per minute; durable event keys and
+    // target/route creation boundaries prevent historical replay and duplicate sends.
+    const reconcile = now - state(db, "events_reconciled_at") >= 60;
+    const events = listDiscordEvents(db, reconcile ? now - 7 * 86400 : Math.max(cursor - 120, now - 7 * 86400), now);
+    const queued = db.transaction(() => {
+        const n = enqueueDiscordEvents(db, events, now);
+        setState(db, "events_cursor", now);
+        if (reconcile) setState(db, "events_reconciled_at", now);
+        return n;
+    })();
+    // Independent work streams are contained; none can throw into the market collection engine.
+    const errors: string[] = [];
+    const safe = async (name: string, fn: () => Promise<number>) => { try {
+        return await fn();
+    }
+    catch (e) {
+        errors.push(`${name}: ${safeDiscordError(e)}`);
+        return 0;
+    } };
+    // Start interaction edits first and let them progress independently of a large/slow guild.
+    const [queries, roles, sent] = await Promise.all([
+        safe("queries", () => processDiscordQueries(db, deps)),
+        safe("roles", () => syncDiscordRoles(db, deps)),
+        safe("deliveries", () => processDiscordDeliveries(db, deps)),
+    ]);
+    setState(db, "last_cycle_at", now);
+    return { enabled: true, sent, queued, queries, roles, errors };
+}

@@ -11,6 +11,7 @@ import {
   postWebhookBody,
   recordWebhookResult,
   listActiveWebhooks,
+  getActiveWebhook,
   webhookWantsBusRow,
   webhookWantsType,
   type WebhookEndpoint,
@@ -96,7 +97,7 @@ export async function runBusWebhookCycle(
     return { sent: 0, failed: 0, frozen: true };
   }
   // 可能收 bus 事件的端点:订了任一类型,或订了任一 def:<id>(定义级)。
-  const endpoints = listActiveWebhooks(db).filter(
+  const endpoints = listActiveWebhooks(db, nowSec).filter(
     (ep) =>
       BUS_WEBHOOK_TYPES.some((t) => webhookWantsType(ep, t)) ||
       (ep.selectedTypes?.some((x) => x.startsWith("def:")) ?? false),
@@ -128,16 +129,18 @@ export async function runBusWebhookCycle(
     let n = 0;
     for (const row of rows) {
       if (n >= BUS_MAX_SENDS_PER_CYCLE) break;
+      const current = getActiveWebhook(db, ep.id, deps.nowSec ?? Math.floor(Date.now() / 1000));
+      if (!current) break;
       const defIds = matchedDefs(defs, row.sourceType, row.payload).map(
         (d) => d.id,
       );
-      if (!webhookWantsBusRow(ep, row, defIds)) continue;
-      if (row.emittedAt < ep.createdAt) continue; // 不回灌
+      if (!webhookWantsBusRow(current, row, defIds)) continue;
+      if (row.emittedAt < current.createdAt) continue; // 不回灌
       if (claim.run(row.id, channel, nowSec).changes !== 1) continue;
 
       const ev = buildBusEvent(row);
       const result = await postWebhookBody(
-        ep,
+        current,
         JSON.stringify(ev),
         { signalId: ev.id, event: "bus" },
         { fetchFn: deps.fetchFn },

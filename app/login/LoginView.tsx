@@ -35,9 +35,10 @@ function errorText(t: (zh: string) => string, code: string | null): string {
   }
 }
 
-function LoginBody({ botUsername }: { botUsername: string }) {
-  const { t } = useLang();
-  const err = errorText(t, useSearchParams().get("e"));
+function LoginBody({ botUsername, discordConfigured }: { botUsername: string; discordConfigured: boolean }) {
+  const { t, lang } = useLang();
+  const error = useSearchParams().get("e");
+  const err = errorText(t, error) || (error ? (lang === "zh" ? "Discord 授权未完成，请重新登录。已有账号请先登录，再到平台连接中绑定。" : "Discord authorization was not completed. Sign in again; link existing accounts from Connections.") : "");
 
   return (
     <main className="ds-main">
@@ -49,7 +50,7 @@ function LoginBody({ botUsername }: { botUsername: string }) {
           </div>
           <h1 className="page-head__title">{t("登录 WhaleWatch")}</h1>
           <p className="page-head__desc">
-            {t("用 Telegram 登录，随后即可管理你的信号订阅与 API key。")}
+            {lang === "zh" ? "登录后管理会员、网站服务、监控规则和跨平台推送。" : "Sign in to manage your membership, services, monitors and notifications."}
           </p>
         </div>
       </header>
@@ -60,9 +61,11 @@ function LoginBody({ botUsername }: { botUsername: string }) {
         </div>
       ) : null}
 
-      {/* 唯一登录路径(2026-09-16 起):去 Telegram,由 bot 发登录链接。
-          此前还并排放着 Telegram Login Widget,已按产品决定移除。
-          它原本收在 <details> 里当兜底,现在是主路径,所以摊开。 */}
+      <div className="ds-card" style={{ padding: "var(--s-4)", marginBottom: "var(--s-4)" }}>
+        <p>{lang === "zh" ? "使用 Discord 登录" : "Sign in with Discord"}</p>
+        {discordConfigured ? <a className="ds-btn ds-btn--primary" href="/api/auth/discord">{lang === "zh" ? "继续使用 Discord" : "Continue with Discord"}</a> : <p className="ds-hint">{lang === "zh" ? "Discord 登录正在准备中。" : "Discord sign-in is not available yet."}</p>}
+        <p className="ds-hint">{lang === "zh" ? "已有 Telegram 账户？请先用 Telegram 登录，再在“平台连接”中绑定 Discord，保留原有会员与订阅。" : "Already use Telegram? Sign in with Telegram first, then link Discord in Connections to retain your membership and subscriptions."}</p>
+      </div>
       <div className="ds-card">
         <p>{t("在 Telegram 里登录")}</p>
         {botUsername ? (
@@ -107,10 +110,10 @@ function LoginBody({ botUsername }: { botUsername: string }) {
 }
 
 // useSearchParams 要求包在 Suspense 里,否则整页被强制动态渲染。
-export default function LoginView({ botUsername }: { botUsername: string }) {
+export default function LoginView({ botUsername, discordConfigured = false }: { botUsername: string; discordConfigured?: boolean }) {
   return (
     <Suspense>
-      <LoginBody botUsername={botUsername} />
+      <LoginBody botUsername={botUsername} discordConfigured={discordConfigured} />
     </Suspense>
   );
 }

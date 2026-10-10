@@ -1,0 +1,179 @@
+import { z } from "zod";
+import type { DB } from "./db";
+import type { DiscordEvent } from "./discordEvents";
+import { getUser } from "./users";
+import { effectiveTierFor } from "./planEntitlements";
+import { getDiscordIdentity } from "./userIdentities";
+
+export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly"] as const;
+export const WatchRuleInput = z.object({
+  id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(80),
+  kinds: z.array(z.enum(NOTIFICATION_KINDS)).min(1).max(9),
+  categories: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
+  minUsd: z.number().finite().min(0).max(1e12).default(0),
+  minWallets: z.number().int().min(0).max(10000).default(0),
+  conditionId: z.string().trim().max(256).nullable().optional(),
+  wallet: z.string().trim().regex(/^0x[a-fA-F0-9]{40}$/).nullable().optional(),
+  strategyIds: z.array(z.number().int().positive()).max(100).default([]),
+  channels: z.array(z.enum(["inbox", "telegram", "discord"])).min(1).max(3),
+  active: z.boolean().default(true),
+});
+export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
+export type NotificationChannel = WatchRule["channels"][number];
+export interface Notice { id: number; eventKey: string; kind: string; title: string; content: string; url: string | null; emittedAt: number; availableAt: number; readAt: number | null }
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+export function initializeNotificationsSchema(db: DB) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS watch_rules(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, definition TEXT NOT NULL, active INTEGER NOT NULL, created_at INTEGER NOT NULL, starts_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_watch_rules_owner ON watch_rules(owner_user_id,id);
+    CREATE TABLE IF NOT EXISTS user_notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL, event_key TEXT NOT NULL, kind TEXT NOT NULL, event_json TEXT NOT NULL, emitted_at INTEGER NOT NULL, available_at INTEGER NOT NULL, read_at INTEGER, UNIQUE(owner_user_id,event_key));
+    CREATE INDEX IF NOT EXISTS idx_user_notifications_owner ON user_notifications(owner_user_id,available_at);
+    CREATE TABLE IF NOT EXISTS notification_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, notification_id INTEGER NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL, lease_until INTEGER, last_error TEXT, sent_at INTEGER, UNIQUE(notification_id,channel));
+    CREATE INDEX IF NOT EXISTS idx_notification_jobs_due ON notification_jobs(status,due_at);
+  `);
+}
+
+/** Separate from legacy API quotas so existing deployment overrides remain intact. */
+export function notificationLimits(db: DB, userId: number, nowSec = nowSeconds()) {
+  const user = getUser(db, userId);
+  const tier = user ? effectiveTierFor(user, nowSec) : "free";
+  const defaults = tier === "dev" ? { rules: 100, hourlyMessages: 120, delaySec: 0 } : tier === "paid" ? { rules: 20, hourlyMessages: 60, delaySec: 0 } : { rules: 3, hourlyMessages: 0, delaySec: 1800 };
+  let override: Record<string, unknown> = {};
+  try {
+    const row = db.prepare("SELECT value FROM config WHERE key='notification_limits'").get() as { value: string } | undefined;
+    const all = row ? JSON.parse(row.value) : {};
+    override = all[tier] ?? {};
+  } catch { /* Invalid configuration keeps conservative defaults. */ }
+  const number = (key: keyof typeof defaults, max: number) => typeof override[key] === "number" && Number.isFinite(override[key]) ? Math.max(0, Math.min(max, Math.floor(override[key] as number))) : defaults[key];
+  return { rules: number("rules", 100), hourlyMessages: tier === "free" ? 0 : number("hourlyMessages", 300), delaySec: number("delaySec", 86400), privateChannels: tier === "paid" || tier === "dev", tier };
+}
+
+function readRule(row: { id: number; owner_user_id: number; definition: string; active: number; created_at: number; starts_at: number }): WatchRule {
+  return { ...WatchRuleInput.parse(JSON.parse(row.definition)), id: row.id, active: !!row.active, ownerUserId: row.owner_user_id, createdAt: row.created_at, startsAt: row.starts_at };
+}
+export function listWatchRules(db: DB, userId: number): WatchRule[] {
+  return (db.prepare("SELECT * FROM watch_rules WHERE owner_user_id=? ORDER BY id").all(userId) as Parameters<typeof readRule>[0][]).map(readRule);
+}
+export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = nowSeconds()): WatchRule {
+  const value = WatchRuleInput.parse(input);
+  const user = getUser(db, userId);
+  if (!user || user.status !== "active") throw new Error("账户不可用");
+  const limits = notificationLimits(db, userId, nowSec);
+  if (value.active && value.channels.some(c => c !== "inbox") && !limits.privateChannels) throw new Error("个人外部推送需要有效会员");
+  if (value.active && value.channels.includes("telegram") && !user.tgChatId) throw new Error("请先绑定 Telegram");
+  if (value.active && value.channels.includes("discord") && !getDiscordIdentity(db, userId)) throw new Error("请先绑定 Discord");
+  const rules = listWatchRules(db, userId);
+  const previous = value.id ? rules.find(r => r.id === value.id) : null;
+  if (value.id && !previous) throw new Error("订阅不存在");
+  if (!previous && rules.length >= limits.rules) throw new Error(`最多可保存 ${limits.rules} 条监控规则`);
+  const definition = JSON.stringify(value);
+  let id = value.id;
+  if (id) db.prepare("UPDATE watch_rules SET definition=?,active=?,starts_at=? WHERE id=? AND owner_user_id=?").run(definition, +value.active, nowSec, id, userId);
+  else id = Number(db.prepare("INSERT INTO watch_rules(owner_user_id,definition,active,created_at,starts_at) VALUES(?,?,?,?,?)").run(userId, definition, +value.active, nowSec, nowSec).lastInsertRowid);
+  return listWatchRules(db, userId).find(r => r.id === id)!;
+}
+export function removeWatchRule(db: DB, userId: number, id: number) {
+  return db.prepare("DELETE FROM watch_rules WHERE id=? AND owner_user_id=?").run(id, userId).changes > 0;
+}
+export function matchWatchRule(rule: WatchRule, event: DiscordEvent) {
+  if (!rule.active || event.emittedAt <= rule.startsAt || !rule.kinds.includes(event.kind)) return false;
+  if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
+  if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
+  if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;
+  if (rule.conditionId && event.conditionId !== rule.conditionId) return false;
+  if (rule.wallet && !event.wallets.some(w => w.toLowerCase() === rule.wallet!.toLowerCase())) return false;
+  if (rule.strategyIds.length && (event.strategyId == null || !rule.strategyIds.includes(event.strategyId))) return false;
+  return true;
+}
+
+export function enqueueNotifications(db: DB, events: DiscordEvent[], nowSec = nowSeconds()) {
+  const owners = db.prepare("SELECT DISTINCT owner_user_id AS id FROM watch_rules WHERE active=1").all() as { id: number }[];
+  return db.transaction(() => {
+    let queued = 0;
+    for (const { id } of owners) {
+      const user = getUser(db, id);
+      if (!user || user.status !== "active") continue;
+      const limits = notificationLimits(db, id, nowSec);
+      const rules = listWatchRules(db, id).filter(r => r.active).slice(0, limits.rules);
+      for (const event of events) {
+        if (event.emittedAt > nowSec || event.emittedAt < nowSec - 7 * 86400) continue;
+        const matches = rules.filter(r => matchWatchRule(r, event));
+        if (!matches.length) continue;
+        const due = event.emittedAt + limits.delaySec;
+        queued += db.prepare("INSERT OR IGNORE INTO user_notifications(owner_user_id,event_key,kind,event_json,emitted_at,available_at) VALUES(?,?,?,?,?,?)").run(id, event.eventKey, event.kind, JSON.stringify(event), event.emittedAt, due).changes;
+        const notice = db.prepare("SELECT id FROM user_notifications WHERE owner_user_id=? AND event_key=?").get(id, event.eventKey) as { id: number };
+        const channels = new Set(matches.flatMap(r => r.channels));
+        if (limits.privateChannels) for (const channel of channels) {
+          if (channel === "inbox") continue;
+          db.prepare("INSERT OR IGNORE INTO notification_jobs(notification_id,channel,due_at) VALUES(?,?,?)").run(notice.id, channel, due);
+        }
+      }
+    }
+    return queued;
+  })();
+}
+export function listNotifications(db: DB, userId: number, nowSec = nowSeconds()): Notice[] {
+  const delay = notificationLimits(db, userId, nowSec).delaySec;
+  const rows = db.prepare("SELECT * FROM user_notifications WHERE owner_user_id=? AND available_at<=? AND emitted_at<=? ORDER BY emitted_at DESC,id DESC LIMIT 100").all(userId, nowSec, nowSec - delay) as { id: number; event_key: string; kind: string; event_json: string; emitted_at: number; available_at: number; read_at: number | null }[];
+  return rows.map(r => { const e = JSON.parse(r.event_json) as DiscordEvent; return { id: r.id, eventKey: r.event_key, kind: r.kind, title: e.title, content: e.content, url: e.url, emittedAt: r.emitted_at, availableAt: r.available_at, readAt: r.read_at }; });
+}
+export function markNotificationRead(db: DB, userId: number, id: number, nowSec = nowSeconds()) {
+  return db.prepare("UPDATE user_notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND owner_user_id=? AND available_at<=?").run(nowSec, id, userId, nowSec).changes > 0;
+}
+
+function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord", event: DiscordEvent, at: number): string | null {
+  const user = getUser(db, userId), limits = notificationLimits(db, userId, at);
+  if (!user || user.status !== "active" || !limits.privateChannels || event.emittedAt < at - 86400) return null;
+  if (event.strategyId != null) {
+    const strategy = db.prepare("SELECT push_enabled FROM follow_strategies WHERE id=?").get(event.strategyId) as { push_enabled: number } | undefined;
+    if (strategy?.push_enabled !== 1) return null;
+  }
+  if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>r.channels.includes(channel)&&matchWatchRule(r,event))) return null;
+  return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
+}
+export async function drainNotificationJobs(db: DB, send: (channel: "telegram" | "discord", recipientId: string, event: DiscordEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
+  const clock = typeof time === "function" ? time : () => time;
+  const startedAt = clock();
+  db.prepare("UPDATE notification_jobs SET status='uncertain',lease_until=NULL,last_error='Delivery outcome unknown; inspect destination before resending' WHERE status='sending' AND lease_until<=?").run(startedAt);
+  if (!enabledChannels.length) return { sent: 0 };
+  const jobs = db.prepare(`SELECT j.*,n.owner_user_id,n.event_json FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE j.status='pending' AND j.due_at<=? AND j.channel IN (${enabledChannels.map(()=>"?").join(",")}) ORDER BY j.id LIMIT 20`).all(startedAt,...enabledChannels) as { id: number; channel: "telegram" | "discord"; owner_user_id: number; event_json: string; attempts: number }[];
+  let sent = 0;
+  for (const job of jobs) {
+    const nowSec = clock();
+    if (!enabledChannels.includes(job.channel)) continue;
+    const user = getUser(db, job.owner_user_id);
+    const limits = notificationLimits(db, job.owner_user_id, nowSec);
+    const event = JSON.parse(job.event_json) as DiscordEvent;
+    const recipient = currentRecipient(db,job.owner_user_id,job.channel,event,nowSec);
+    if (!user || !recipient) {
+      db.prepare("UPDATE notification_jobs SET status='cancelled',last_error='Subscription or channel no longer eligible' WHERE id=?").run(job.id); continue;
+    }
+    const used = db.prepare("SELECT COUNT(*) AS n FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE n.owner_user_id=? AND j.status='sent' AND j.sent_at>?").get(user.id, nowSec - 3600) as { n: number };
+    if (used.n >= limits.hourlyMessages) { db.prepare("UPDATE notification_jobs SET due_at=? WHERE id=?").run(nowSec + 300, job.id); continue; }
+    if (!db.prepare("UPDATE notification_jobs SET status='sending',lease_until=?,attempts=attempts+1 WHERE id=? AND status='pending'").run(nowSec + 300, job.id).changes) continue;
+    let sentToProvider = false;
+    try {
+      const result = await send(job.channel, recipient, event, () => currentRecipient(db,job.owner_user_id,job.channel,event,clock()) === recipient);
+      sentToProvider = true;
+      if (result === "delegated") { db.prepare("UPDATE notification_jobs SET status='delegated',lease_until=NULL,last_error=NULL WHERE id=?").run(job.id); continue; }
+      db.prepare("UPDATE notification_jobs SET status='sent',sent_at=?,lease_until=NULL,last_error=NULL WHERE id=?").run(nowSec, job.id); sent++;
+    } catch (error) {
+      // Never persist raw transport errors: provider errors can contain credentials.
+      const failure = error && typeof error === "object" ? error as { uncertain?: boolean; retryAfterSec?: number; status?: number; permanent?: boolean; paused?: boolean } : {};
+      if (failure.paused && !sentToProvider && !failure.uncertain) {
+        db.prepare("UPDATE notification_jobs SET status='pending',attempts=MAX(0,attempts-1),due_at=?,lease_until=NULL,last_error='Delivery paused by channel configuration' WHERE id=?").run(clock()+30,job.id);
+        continue;
+      }
+      const retry = failure.retryAfterSec && Number.isFinite(failure.retryAfterSec) ? Math.max(1, Math.min(86400, Math.ceil(failure.retryAfterSec))) : Math.min(3600, 30 * 2 ** job.attempts);
+      const terminal = failure.permanent || (failure.status != null && failure.status >= 400 && failure.status < 500 && failure.status !== 429);
+      const status = sentToProvider || failure.uncertain ? "uncertain" : terminal || job.attempts >= 4 ? "failed" : "pending";
+      db.prepare("UPDATE notification_jobs SET status=?,due_at=?,lease_until=NULL,last_error=? WHERE id=?").run(status, nowSec + retry, status === "uncertain" ? "Delivery outcome unknown; inspect destination before resending" : "Delivery failed; check channel permissions", job.id);
+    }
+  }
+  return { sent };
+}
+
+export function notificationDeliveryStatus(db: DB, userId: number) {
+  return db.prepare("SELECT j.channel,j.status,COUNT(*) AS count FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE n.owner_user_id=? GROUP BY j.channel,j.status").all(userId);
+}

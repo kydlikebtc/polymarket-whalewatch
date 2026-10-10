@@ -5,6 +5,9 @@ import { useLang } from "../i18n";
 import { Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
+import ServiceCenter from "./ServiceCenter";
+import { useRouter } from "next/navigation";
+import "./services.css";
 
 // /me 的渲染层。服务端组件只喂身份三件套(见 app/me/page.tsx),订阅与 key
 // 都走 self API —— 那两条路由的 owner 一律取自 session,页面传什么 id 都没用。
@@ -27,7 +30,7 @@ const PLAN_LABEL: Record<Plan, string> = {
 // clampStrategyKeys 管档位 —— 绕过前端提交别的 kind 仍会被裁掉。
 
 /** 分区。免费档只有 signals（其余两块服务端 403，不给空 tab）。 */
-type MeTab = "signals" | "keys" | "webhooks";
+type MeTab = "membership" | "connections" | "monitoring" | "inbox" | "signals" | "keys" | "webhooks";
 
 interface SubState {
   kinds: TgKinds;
@@ -91,6 +94,7 @@ export default function MeView({
   channelUrl: string;
 }) {
   const { t, lang } = useLang();
+  const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
   const [sub, setSub] = useState<SubState | null>(null);
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
@@ -103,7 +107,14 @@ export default function MeView({
   const [hookUrl, setHookUrl] = useState("");
   const [hookKeyId, setHookKeyId] = useState<number | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
-  const [tab, setTab] = useState<MeTab>("signals");
+  const [tab, setTab] = useState<MeTab>("membership");
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (["membership", "connections", "monitoring", "inbox", "signals", "keys", "webhooks"].includes(requested || "")) setTab(requested as MeTab);
+    const refresh = () => router.refresh();
+    window.addEventListener("membership-updated", refresh);
+    return () => window.removeEventListener("membership-updated", refresh);
+  }, [router]);
 
   const load = useCallback(async () => {
     try {
@@ -283,7 +294,14 @@ export default function MeView({
   ).map((x) => ({ value: x.value, label: t(x.label) }));
 
   // 档位被降级时（付费 → 免费）当前 tab 可能已经不存在，落回第一个。
-  const activeTab = tabs.some((x) => x.value === tab) ? tab : "signals";
+  const serviceTabs = [
+    { value: "membership" as const, label: lang === "zh" ? "会员与订单" : "Membership" },
+    { value: "connections" as const, label: lang === "zh" ? "平台连接" : "Connections" },
+    { value: "monitoring" as const, label: lang === "zh" ? "监控规则" : "Monitoring" },
+    { value: "inbox" as const, label: lang === "zh" ? "通知中心" : "Inbox" },
+  ];
+  const allTabs = [...serviceTabs, ...tabs];
+  const activeTab = allTabs.some((x) => x.value === tab) ? tab : "membership";
 
   return (
     <main className="ds-main">
@@ -321,7 +339,7 @@ export default function MeView({
           「这是不是我的账号」是每一屏都该看得见的前提。反向登录流程的镜像
           风险（有人把自己的登录链接发给你）全靠它被发现。 */}
       <div className="ds-callout">
-        {t("如果上面显示的不是你本人的 Telegram 账号，请立即退出登录。")}
+        {lang === "zh" ? "如果上面显示的不是你本人的账号，请立即退出登录。" : "If this is not your account, sign out immediately."}
       </div>
 
       {/* 反馈条同样常驻：在 A 区触发的错误，不该因为切到 B 区就消失。 */}
@@ -331,10 +349,10 @@ export default function MeView({
         </div>
       ) : null}
 
-      {tabs.length > 1 ? (
+      {allTabs.length > 1 ? (
         <div style={{ margin: "var(--s-4) 0 var(--s-3)" }}>
           <Segmented
-            options={tabs}
+            options={allTabs}
             value={activeTab}
             onChange={setTab}
             ariaLabel={t("账号分区")}
@@ -342,14 +360,14 @@ export default function MeView({
         </div>
       ) : null}
 
+      {(activeTab === "membership" || activeTab === "connections" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
+
       {/* ---- 信号订阅 --------------------------------------------------- */}
       {activeTab === "signals" ? (
         canSubscribe ? (
           <div className="ds-card" style={{ padding: "var(--s-4)" }}>
             <p className="ds-hint" style={{ marginBottom: "var(--s-3)" }}>
-              {t(
-                "第一期私聊只推策略信号。大额成交、聪明钱共识等仍在公开频道照常发布。",
-              )}
+              {lang === "zh" ? "这里管理原有 Telegram 策略订阅。更多事件与 Discord 私信可在“监控规则”中设置。" : "Manage your existing Telegram strategy subscription here. Configure other events and Discord DMs in Monitoring."}
             </p>
 
             {(sub?.availableStrategies ?? []).length === 0 ? (

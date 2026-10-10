@@ -26,6 +26,7 @@ import {
   type DisagreementMarket,
 } from "../DisagreementSection";
 import { WhitelistDialog } from "../WhitelistDialog";
+import { WatchButton } from "../WatchButton";
 
 type ConsensusWallet = {
   wallet: string;
@@ -403,6 +404,7 @@ export default function ConsensusPage() {
           </p>
         </div>
         <div className="page-head__actions">
+          <WatchButton kind="consensus" />
           {lastRefreshed ? (
             <span className="ds-hint">
               {t("最后刷新 {time}", { time: lastRefreshed })}

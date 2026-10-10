@@ -5,7 +5,7 @@ import type { DB } from "./db";
 // 对外信号批次 2:/api/signals 鉴权(从 route 抽出以便测试)。
 // 两条并联的合法路径:
 //   1. env SIGNAL_FEED_TOKEN(v1 兼容,mm-mobile 的既有配置)→ 恒 realtime;
-//   2. api_keys 表(多租户)→ tier 按 key 分层(realtime / delayed)。
+//   2. api_keys 表(多租户)→ key 范围与所属用户当前有效权益的交集。
 // fail-closed 语义保持 v1:公开部署下两边都没配置 = feed 关闭(403);
 // 配置了但 token 不对 = 401。本地开发照旧全开(realtime)。
 
@@ -23,6 +23,7 @@ export function checkFeedAccess(
   req: Request,
   db: DB,
   env: EnvLike = process.env,
+  nowSec: number = Math.floor(Date.now() / 1000),
 ): FeedAccess {
   if (!isPublicDeployment(env)) return { ok: true, tier: "realtime" };
   const provided =
@@ -32,7 +33,7 @@ export function checkFeedAccess(
   if (envToken && provided && tokenMatches(provided, envToken)) {
     return { ok: true, tier: "realtime" };
   }
-  const viaKey = provided ? verifyApiKey(db, provided) : null;
+  const viaKey = provided ? verifyApiKey(db, provided, nowSec) : null;
   if (viaKey)
     return {
       ok: true,

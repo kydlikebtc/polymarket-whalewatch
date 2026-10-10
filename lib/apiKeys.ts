@@ -2,7 +2,8 @@
 // 不了 "node:" scheme,裸内置名在 webpack 与 turbopack 都工作。
 import { createHash, randomBytes } from "crypto";
 import type { DB } from "./db";
-import { ensureDevUser } from "./users";
+import { ensureDevUser, getUser } from "./users";
+import { effectiveTierFor, entitlementFor } from "./planEntitlements";
 
 // 对外信号批次 2:多租户只读密钥。
 // 与 SIGNAL_FEED_TOKEN(env 单 token)的关系:env token 保留为 mm-mobile
@@ -73,35 +74,40 @@ export interface ApiKeyInfo {
   busTypes: string[] | null;
 }
 
-/**
- * 校验 token:sha256 查表(hash 等值查找,不做明文比较)+ 吊销过滤。
- * 命中顺手更新 last_used_at(审计「这个 key 还活着吗」)。未知 tier 值按
- * delayed 兜底 —— 宁降级不越权。
- */
+/** Read current authorization without mutating audit timestamps. No implicit legacy migration. */
+export function getApiKeyAccessById(
+  db: DB,
+  id: number,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): ApiKeyInfo | null {
+  const row = db.prepare(
+    "SELECT id, label, tier, bus_types, owner_user_id FROM api_keys WHERE id = ? AND revoked_at IS NULL",
+  ).get(id) as { id: number; label: string; tier: string; bus_types: string | null; owner_user_id: number | null } | undefined;
+  if (!row || row.owner_user_id == null) return null;
+  const owner = getUser(db, row.owner_user_id);
+  if (!owner || owner.status !== "active") return null;
+  const tier = effectiveTierFor(owner, nowSec);
+  if (entitlementFor(db, tier).keyLimit <= 0) return null;
+  return {
+    id: row.id,
+    label: row.label,
+    tier: row.tier === "realtime" && tier !== "free" ? "realtime" : "delayed",
+    busTypes: parseBusTypes(row.bus_types),
+  };
+}
+
+/** Verify revocation, current owner status and current entitlement at every read. */
 export function verifyApiKey(
   db: DB,
   token: string,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): ApiKeyInfo | null {
   if (!token) return null;
-  const row = db
-    .prepare(
-      "SELECT id, label, tier, bus_types FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
-    )
-    .get(hashKey(token)) as
-    | { id: number; label: string; tier: string; bus_types: string | null }
-    | undefined;
-  if (!row) return null;
-  db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(
-    nowSec,
-    row.id,
-  );
-  return {
-    id: row.id,
-    label: row.label,
-    tier: row.tier === "realtime" ? "realtime" : "delayed",
-    busTypes: parseBusTypes(row.bus_types),
-  };
+  const row = db.prepare("SELECT id FROM api_keys WHERE key_hash = ?").get(hashKey(token)) as { id: number } | undefined;
+  const access = row ? getApiKeyAccessById(db, row.id, nowSec) : null;
+  if (!access) return null;
+  db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(nowSec, access.id);
+  return access;
 }
 
 /**
