@@ -19,6 +19,17 @@ import WalkforwardSection from "./WalkforwardSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
+import ManageNavigation, { ManageIcon } from "./ManageNavigation";
+import {
+  LINE_SUBS,
+  PIPE_SUBS,
+  SECTION_TAB,
+  TABS,
+  type LineSub,
+  type PipeSub,
+  type TabId,
+} from "./navigation";
+import "./manage.css";
 import {
   PipelinesOverview,
   RoutingMatrix,
@@ -61,74 +72,7 @@ const AUTO_REFRESH_MS = 60_000;
 // 探针上:一旦 429,运营者会被自己锁在门外,且提示还是「服务端异常」。
 const TOKEN_DEBOUNCE_MS = 400;
 
-// 信息架构(2026-08-19 重排):两步模型 —— 第一步「产什么信号」(三条线,
-// 与接入文档 §6.1 同一套分类),第二步「投给谁」(下游管线)。此前五个 tab
-// 把两层揉在一起,策略开关/总线开关/TG 告警条件同住一个 tab,而 TG 目标、
-// API key、𝕏 又各占一个 —— 没有一张图回答「这条信号最终到谁手里」。
-// 标签前的 01–04 是**顺序**不是分类(分类用 ①②/🅐🅑🅒):四个分区有先后 ——
-// 先看产出什么,再看投给谁,再体检参数,最后看引擎活没活。设计稿 19 的分区
-// 条就是这么编号的。
-const TABS = [
-  { id: "lines", label: "01 🧭 对外产出" },
-  { id: "pipes", label: "02 🚚 下游管线" },
-  // 👤 订阅者独立成 tab(2026-09-15):用户体系上线后它是一等公民 ——
-  // 改档位、封禁、建 dev 账号、配免费层白名单都在这里,而此前它是
-  // 「下游管线」的第四个子 tab,埋两层点不到(用户实测反馈找不到)。
-  { id: "users", label: "03 👤 订阅者" },
-  // 🧪 阈值重推独立成 tab(2026-08-28):它既不是信号线也不是管线,是月度
-  // 参数体检 —— 有自己的动作(跑/下载)与整页报告,挤在 ② 底部会被全部档
-  // 大表推到三屏之外。
-  { id: "wf", label: "04 🧪 阈值重推" },
-  { id: "health", label: "05 🩺 健康度" },
-  { id: "billing", label: "06 会员账单" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
-
-// StatusStrip 发出的是**区块** id(它不该知道 tab 怎么分组),这里把它映射
-// 到承载该区块的 tab —— 契约不变,StatusStrip 零改动。
-const SECTION_TAB: Record<string, TabId> = {
-  events: "lines",
-  signals: "lines",
-  views: "lines",
-  followdisplay: "lines",
-  // 旧区块 id 的兼容映射(StatusStrip 仍发 "signals" 等)。
-  bus: "lines",
-  moves: "lines",
-  // rules(告警触发条件)住在 🅐 Telegram 子模块。
-  rules: "pipes",
-  tg: "pipes",
-  keys: "pipes",
-  x: "pipes",
-  // 🎯 按需查询自成一类(非信号、无管线),但它的旋钮住在下游管线 tab ——
-  // 分类在总览表里说清楚,操作放在够得着的地方,与 rules 同一处理。
-  card: "pipes",
-  health: "health",
-};
-
-// 两个大 tab 内部各一层子 tab:每次只挂载一个子模块(此前三个区块纵向罗列,
-// 一页三张大表,找东西靠滚)。总览表留在子 tab 之上当地图 —— 点行即切子 tab。
-// 信号线只有两条(事件才是信号);「视图」是事件的折叠层,非信号、无管线,
-// 单独一个子 tab 讲清楚 —— 2026-08-19 概念重排,见 EventsSection 文件头。
-const LINE_SUBS = [
-  { id: "events", label: "① 原始事件信号" },
-  { id: "signals", label: "② 策略信号" },
-  { id: "views", label: "👁 视图(非信号)" },
-  // 📈 策略中心(展示面)挂在「对外产出」而不是「下游管线」:它管的是
-  // /follow 这张公开页面**对外露出什么**,与 ② 的推送开关是同一类决定
-  // (都在回答「公众看得到哪些档」),只是一个走投递、一个走页面。
-  { id: "followdisplay", label: "📈 策略中心(展示)" },
-] as const;
-const PIPE_SUBS = [
-  { id: "tg", label: "🅐 Telegram" },
-  { id: "discord", label: "Discord" },
-  { id: "keys", label: "🅑 API key + webhook" },
-  { id: "x", label: "🅒 𝕏 播报" },
-  // 深度卡是管线而非信号线:它不产出事件,它是一条**按需**对外供数的通道,
-  // 而且是全站唯一会打上游的那条 —— 预算与背压的旋钮该和其它对外通道放一起。
-  { id: "card", label: "🎯 市场深度卡" },
-] as const;
-type LineSub = (typeof LINE_SUBS)[number]["id"];
-type PipeSub = (typeof PIPE_SUBS)[number]["id"];
+// Parent sections and their submenus share one navigation model.
 const SUB_STORAGE_KEY = "manageSubTabs";
 
 const TAB_STORAGE_KEY = "manageTab";
@@ -151,12 +95,29 @@ export default function ManagePage() {
   // 水合后又解锁」的闪烁。
   const hydrated = useRef(false);
 
-  const [tab, setTab] = useState<TabId>("lines");
-  const [lineSub, setLineSub] = useState<LineSub>("events");
-  const [pipeSub, setPipeSub] = useState<PipeSub>("tg");
+  const [tab, setTab] = useState<TabId>("overview");
+  const [lineSub, setLineSub] = useState<LineSub>("line-overview");
+  const [pipeSub, setPipeSub] = useState<PipeSub>("pipe-overview");
   // 解锁后令牌框收起 —— 此时它唯一的用途是「换令牌」,却占着首屏一整张卡。
   // 锁定态不受这个开关影响(那时它是页面主角)。
   const [tokenOpen, setTokenOpen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const navigationChanged = useRef(false);
+
+  useEffect(() => {
+    if (!navigationChanged.current) return;
+    navigationChanged.current = false;
+    const frame = requestAnimationFrame(() => {
+      const content = contentRef.current;
+      if (!content) return;
+      content.focus({ preventScroll: true });
+      const top = content.getBoundingClientRect().top;
+      if (top < 80 || top > window.innerHeight / 2) {
+        content.scrollIntoView({ block: "start" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, lineSub, pipeSub]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("adminToken") ?? "";
@@ -189,7 +150,8 @@ export default function ManagePage() {
     return () => clearTimeout(timer);
   }, [token]);
 
-  const selectTab = (id: TabId) => {
+  const selectTab = (id: TabId, focusContent = true) => {
+    navigationChanged.current = id !== tab && focusContent;
     setTab(id);
     window.localStorage.setItem(TAB_STORAGE_KEY, id);
   };
@@ -272,10 +234,12 @@ export default function ManagePage() {
     }
   };
   const selectLineSub = (id: LineSub) => {
+    if (id !== lineSub) navigationChanged.current = true;
     setLineSub(id);
     persistSubs({ line: id });
   };
   const selectPipeSub = (id: PipeSub) => {
+    if (id !== pipeSub) navigationChanged.current = true;
     setPipeSub(id);
     persistSubs({ pipe: id });
   };
@@ -291,7 +255,8 @@ export default function ManagePage() {
 
   const tokenField = (
     <div style={{ flex: "1 1 320px", maxWidth: 480 }}>
-      <div
+      <label
+        htmlFor="manage-token"
         className="ds-label"
         style={{
           marginBottom: "var(--s-2)",
@@ -303,7 +268,7 @@ export default function ManagePage() {
         管理令牌(x-admin-token)
         {state === "unlocked" && <Tag variant="up">✅ 已验证</Tag>}
         {state === "locked" && <Tag variant="warn">🔒 已锁定</Tag>}
-      </div>
+      </label>
       <input
         id="manage-token"
         className="ds-input ds-input--mono"
@@ -373,207 +338,192 @@ export default function ManagePage() {
     );
   }
 
-  // 分区导航卡:主分区 tab → 地图(可折的总览条)→ 子分区 tab → 挂载说明。
-  // 四个分区是「同一个对象的多个侧面」,所以用 TabRow(蓝底胶囊)而不是
-  // Segmented —— Segmented 是互斥选择,TabRow 是换一面看。
-  const hasSub = tab === "lines" || tab === "pipes";
+  const currentTab = TABS.find((item) => item.id === tab)!;
+  const currentSub =
+    tab === "lines"
+      ? LINE_SUBS.find((item) => item.id === lineSub)
+      : tab === "pipes"
+        ? PIPE_SUBS.find((item) => item.id === pipeSub)
+        : null;
 
   return (
-    <main className="ds-main">
-      <div className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">🛠 运营内部 · 不在导航栏</div>
-          <h1 className="page-head__title">运营管理</h1>
-          {/* 描述只留一句身份说明。刷新节奏不写在这里 —— 右侧动作区已经有
-              「时间 · 每分钟自动」,导航卡底的说明条又讲了「切分区即重拉」,
-              同一件事说三遍会把页头撑成两行。 */}
-          <p className="page-head__desc">
-            令牌只存本浏览器,与 /alerts 配置面板共用。
-          </p>
-        </div>
-        <div className="page-head__actions">
-          {/* 令牌已验证时只留一枚可点的绿徽章 —— 要换令牌再展开那张卡。
-              徽章是状态,不是按钮,所以借 .ds-tag 的皮而不是 .ds-btn。 */}
-          <button
-            type="button"
-            className="ds-tag ds-tag--up"
-            aria-expanded={tokenOpen}
-            title="令牌已验证。需要更换时点开"
-            onClick={() => setTokenOpen((v) => !v)}
-            style={{ cursor: "pointer" }}
-          >
-            🔑 令牌已验证 {tokenOpen ? "▾" : "▸"}
-          </button>
-          {/* 全页唯一的主按钮。 */}
-          <button
-            className="ds-btn ds-btn--primary"
-            disabled={refreshing}
-            onClick={() => void loadAll()}
-          >
-            {refreshing ? "刷新中…" : "刷新"}
-          </button>
-          {refreshedAt != null && (
-            <span className="ds-hint">
-              {new Date(refreshedAt * 1000).toLocaleTimeString("zh-CN")} ·
-              每分钟自动
-            </span>
+    <main className="manage-shell">
+      <a className="manage-skip" href="#manage-content">
+        跳转到当前模块
+      </a>
+      <ManageNavigation
+        tab={tab}
+        lineSub={lineSub}
+        pipeSub={pipeSub}
+        onTab={selectTab}
+        onLineSub={selectLineSub}
+        onPipeSub={selectPipeSub}
+      />
+      <div className="manage-workspace">
+        <header className="manage-toolbar">
+          <nav aria-label="当前位置">
+            <ol className="manage-breadcrumb">
+              <li>管理后台</li>
+              <li aria-current={currentSub ? undefined : "page"}>
+                {currentTab.label}
+              </li>
+              {currentSub && <li aria-current="page">{currentSub.label}</li>}
+            </ol>
+          </nav>
+          <div className="manage-toolbar__actions">
+            {refreshedAt != null && (
+              <span className="manage-updated">
+                {new Date(refreshedAt * 1000).toLocaleTimeString("zh-CN")} 更新
+                · 每分钟自动
+              </span>
+            )}
+            <button
+              type="button"
+              className="manage-token-toggle"
+              aria-expanded={tokenOpen}
+              aria-controls="manage-token-panel"
+              title="管理令牌已验证，点击更换"
+              onClick={() => setTokenOpen((open) => !open)}
+            >
+              已验证<span aria-hidden="true">{tokenOpen ? "−" : "+"}</span>
+            </button>
+            <button
+              type="button"
+              className="ds-btn"
+              disabled={refreshing}
+              onClick={() => void loadAll()}
+            >
+              {refreshing ? "刷新中…" : "刷新总览"}
+            </button>
+          </div>
+        </header>
+
+        {tokenOpen && (
+          <div id="manage-token-panel" className="ds-card manage-token-panel">
+            {tokenField}
+          </div>
+        )}
+
+        <div
+          id="manage-content"
+          className="manage-content"
+          ref={contentRef}
+          tabIndex={-1}
+          role="region"
+          aria-label={currentSub?.label ?? currentTab.label}
+        >
+          {tab === "overview" && (
+            <>
+              <header className="manage-view-head">
+                <h2>运营总览</h2>
+                <p>集中查看系统运行与业务数据，点击状态卡可进入对应模块。</p>
+              </header>
+              <StatusStrip health={health} overview={overview} onJump={jump} />
+              <div className="manage-overview-section">
+                <h3>常用管理</h3>
+                <span>从业务目标进入配置</span>
+              </div>
+              <div className="manage-quicklinks">
+                {TABS.filter((item) => item.group === "业务管理").map(
+                  (item) => (
+                    <button
+                      className="manage-quicklink"
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectTab(item.id)}
+                    >
+                      <ManageIcon name={item.id} />
+                      <span>
+                        <strong>{item.label}</strong>
+                        <small>{item.description}</small>
+                      </span>
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  ),
+                )}
+              </div>
+            </>
+          )}
+
+          {tab === "lines" && (
+            <>
+              {lineSub === "line-overview" && (
+                <>
+                  <header className="manage-view-head">
+                    <h2>产出总览</h2>
+                    <p>{currentTab.description} 选择下方产出可进入相应配置。</p>
+                  </header>
+                  <div className="manage-map">
+                    <SignalLinesOverview overview={overview} onJump={jump} />
+                  </div>
+                </>
+              )}
+              {lineSub === "events" && <EventsSection token={token} />}
+              {lineSub === "signals" && (
+                <SignalsSection
+                  token={token}
+                  overview={overview}
+                  reload={loadAll}
+                />
+              )}
+              {lineSub === "views" && <ViewsSection />}
+              {lineSub === "followdisplay" && (
+                <FollowDisplaySection token={token} />
+              )}
+            </>
+          )}
+          {tab === "pipes" && (
+            <>
+              {pipeSub === "pipe-overview" && (
+                <>
+                  <header className="manage-view-head">
+                    <h2>管线总览</h2>
+                    <p>
+                      {currentTab.description}{" "}
+                      选择管线查看配置，或通过路由矩阵检查接线。
+                    </p>
+                  </header>
+                  <div className="manage-map">
+                    <PipelinesOverview overview={overview} onJump={jump} />
+                  </div>
+                </>
+              )}
+              {pipeSub === "routing" && (
+                <>
+                  <header className="manage-view-head">
+                    <h2>路由矩阵</h2>
+                    <p>查看信号与管线的连接状态，点击单元格进入对应开关。</p>
+                  </header>
+                  <div className="manage-map">
+                    <RoutingMatrix
+                      routing={routing}
+                      busDefs={busDefs}
+                      channels={overview?.ops.channels ?? null}
+                      onJump={jump}
+                    />
+                  </div>
+                </>
+              )}
+              {pipeSub === "discord" && <DiscordSection token={token} />}
+              {pipeSub === "card" && <MarketCardSection token={token} />}
+              {pipeSub === "tg" && (
+                <>
+                  <TgTargetsSection token={token} />
+                  <AlertRulesSection token={token} />
+                </>
+              )}
+              {pipeSub === "keys" && <KeysSection token={token} />}
+              {pipeSub === "x" && <XAccountsSection token={token} />}
+            </>
+          )}
+          {tab === "users" && <UsersSection token={token} />}
+          {tab === "billing" && <BillingSection token={token} />}
+          {tab === "wf" && <WalkforwardSection token={token} />}
+          {tab === "health" && (
+            <HealthSection health={health} ops={overview?.ops ?? null} />
           )}
         </div>
       </div>
-
-      <StatusStrip health={health} overview={overview} onJump={jump} />
-
-      {tokenOpen && (
-        <div
-          className="ds-card"
-          style={{
-            marginBottom: "var(--s-5)",
-            padding: "var(--s-4)",
-            display: "flex",
-            gap: "var(--s-4)",
-            flexWrap: "wrap",
-            alignItems: "flex-end",
-            justifyContent: "space-between",
-          }}
-        >
-          {tokenField}
-        </div>
-      )}
-
-      {/* 分区导航卡 —— 一张白卡装下「主分区 → 地图 → 子分区 → 挂载说明」,
-          四段之间靠 1px 分格线分层。此前它们是三块并列的独立元素(分段控件
-          + 一张总览卡 + 又一个分段控件),读起来像三件事,其实是一件。 */}
-      <section
-        className="ds-card"
-        style={{ overflow: "hidden", marginBottom: "var(--s-5)" }}
-      >
-        <div
-          className="ds-tabrow"
-          role="group"
-          aria-label="运营分区"
-          style={hasSub ? undefined : { borderBottom: "none" }}
-        >
-          {TABS.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              aria-pressed={tab === x.id}
-              onClick={() => selectTab(x.id)}
-            >
-              {x.label}
-            </button>
-          ))}
-        </div>
-        {tab === "lines" && (
-          <>
-            <SignalLinesOverview
-              overview={overview}
-              onJump={jump}
-              active={lineSub}
-            />
-            <div
-              className="ds-tabrow"
-              role="group"
-              aria-label="信号线子模块"
-              style={{ borderBottom: "none" }}
-            >
-              {LINE_SUBS.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  aria-pressed={lineSub === x.id}
-                  onClick={() => selectLineSub(x.id)}
-                >
-                  {x.label}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {tab === "pipes" && (
-          <>
-            <PipelinesOverview
-              overview={overview}
-              onJump={jump}
-              active={pipeSub}
-            />
-            <RoutingMatrix
-              routing={routing}
-              busDefs={busDefs}
-              channels={overview?.ops.channels ?? null}
-              onJump={jump}
-            />
-            <div
-              className="ds-tabrow"
-              role="group"
-              aria-label="下游管线子模块"
-              style={{ borderBottom: "none" }}
-            >
-              {PIPE_SUBS.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  aria-pressed={pipeSub === x.id}
-                  onClick={() => selectPipeSub(x.id)}
-                >
-                  {x.label}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {/* 中文长句写成字符串表达式:JSX 折行会渲染成一个空格,在汉字中间
-            夹出一道缝。 */}
-        <div className="note-strip">
-          {"每次只挂载一个子模块 · 分区记在本浏览器 · 切换即重新拉数。"}
-        </div>
-      </section>
-
-      {/* 每个 tab 只挂载自己的区块:各 Section 在挂载时拉取自己的数据,
-          切走即卸载,回来重新拉 —— 运营页的数据本来就要求新鲜,重挂载
-          顺带成了「切 tab 即刷新」。 */}
-      {tab === "lines" && (
-        <>
-          {lineSub === "events" && <EventsSection token={token} />}
-          {lineSub === "signals" && (
-            <SignalsSection
-              token={token}
-              overview={overview}
-              reload={loadAll}
-            />
-          )}
-          {lineSub === "views" && <ViewsSection />}
-          {lineSub === "followdisplay" && (
-            <FollowDisplaySection token={token} />
-          )}
-        </>
-      )}
-      {tab === "pipes" && (
-        <>
-          {pipeSub === "discord" && <DiscordSection token={token} />}
-          {pipeSub === "card" && <MarketCardSection token={token} />}
-          {pipeSub === "tg" && (
-            <>
-              <TgTargetsSection token={token} />
-              {/* 告警频道的触发条件归位于 TG 管线(2026-08-19):这套表单管的
-                  是「哪些成交进 alerts 台账并推 TG 告警」—— 它是 ① 的进料闸,
-                  但旋钮语义(推送总开关/冷却)是 TG 频道的,放在 ① 里会让人
-                  误以为在改 ① 的判据(那是固定规则)。 */}
-              <AlertRulesSection token={token} />
-            </>
-          )}
-          {pipeSub === "keys" && <KeysSection token={token} />}
-          {pipeSub === "x" && <XAccountsSection token={token} />}
-        </>
-      )}
-      {tab === "users" && <UsersSection token={token} />}
-      {tab === "billing" && <BillingSection token={token} />}
-      {tab === "wf" && <WalkforwardSection token={token} />}
-      {tab === "health" && (
-        <HealthSection health={health} ops={overview?.ops ?? null} />
-      )}
-
-      {exits}
     </main>
   );
 }
