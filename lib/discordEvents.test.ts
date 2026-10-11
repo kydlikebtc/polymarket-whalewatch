@@ -46,3 +46,95 @@ it("a report becoming ready after the normal cursor overlap is still offered on 
     expect(pulse?.emittedAt).toBe(NOW - 600);
     expect(pulse?.content).toContain("非投资建议");
 });
+
+it("gives Discord a compact sell headline and one market link while retaining the shared facts", () => {
+    const wallet = "0x" + "a".repeat(40);
+    db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES('large','dc-sell',?,?)").run(JSON.stringify({ title: "Market", conditionId: "market-a", outcome: "No", side: "SELL", price: 0.42, size: 100000, proxyWallet: wallet }), NOW - 1);
+    const e = listDiscordEvents(db, NOW - 2, NOW).find(e => e.kind === "large")!;
+    const copy = e.discordContent ?? "";
+    expect(copy.split("\n")[0]).toMatch(/卖出.*\$42K.*No.*42¢/);
+    expect(copy).not.toContain("看空");
+    expect(copy).toContain("[0xaaaa…aaaa](<https://example.com/wallet/" + wallet + ">)");
+    expect(copy.match(/https:\/\/example.com\/market\/market-a/g)).toHaveLength(1);
+    expect(copy).toContain(`<t:${NOW - 1}:f>`);
+    expect(e).toMatchObject({ eventKey: "large:dc-sell", usd: 42000, wallets: [wallet] });
+    expect(e.content).toContain("42.0¢"); // Existing TG/inbox content remains separate.
+});
+
+it("keeps consensus receipts and cohort age coverage readable without inventing missing fields", () => {
+    const insert = (type: string, p: unknown) => db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES(?,?,?,?)").run(type, type, JSON.stringify(p), NOW - 1);
+    insert("consensus", { title: "Consensus", outcome: "Yes", walletCount: 2, totalNetUsd: 33900, avgBuyPrice: 0.49, firstTs: NOW - 840, lastTs: NOW, wallets: [{ wallet: "0x1234567890", netUsd: 12500, avgBuyPrice: 0.64, winRate: 0.74 }, { wallet: "0xabcdef0123", netUsd: 21400, avgBuyPrice: 0.4, winRate: null }] });
+    insert("cohort", { title: "New wallets", outcome: "No", walletCount: 3, totalNetUsd: 18000, avgBuyPrice: 0.2, birthSpanHours: 12, youngestAgeDays: 0.2, oldestAgeDays: 0.7, ageKnown: 3, groupSize: 8 });
+    const events = listDiscordEvents(db, NOW - 2, NOW);
+    const consensus = events.find(e => e.kind === "consensus")?.discordContent ?? "";
+    expect(consensus).toContain("$33.9K");
+    expect(consensus).toContain("49¢");
+    expect(consensus).toContain("14 分钟");
+    expect(consensus).toContain("$12.5K");
+    expect(consensus).toContain("胜率 74%");
+    expect(consensus).not.toContain("胜率 0%");
+    const cohort = events.find(e => e.kind === "cohort")?.discordContent ?? "";
+    expect(cohort).toContain("年龄已知 3/8");
+    expect(cohort).toContain("未知不计");
+});
+
+it("does not turn absent trade facts into a buy at zero cents", () => {
+    db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES('large','missing','{}',?)").run(NOW - 1);
+    const copy = listDiscordEvents(db, NOW - 2, NOW).find(e => e.kind === "large")?.discordContent ?? "";
+    expect(copy).toContain("方向待确认");
+    expect(copy).not.toMatch(/买入|0¢|\$0|undefined|NaN/);
+});
+
+it("shows signed simulated settlement amounts without rounding a nonzero result to zero", () => {
+    db.prepare("INSERT INTO follow_strategies(id,name,push_enabled,params_json) VALUES(9999,'Test',1,'{}')").run();
+    for (const [i, pnl] of [-500, 294, -0.25].entries()) {
+        db.prepare("INSERT INTO strategy_signals(strategy_id,condition_id,outcome,formation_ts,emitted_at,settled,settled_ts,title,entry_price,exit_price,size_usd,won,realized_pnl) VALUES(9999,?,'Yes',?,?,1,?,'Market',0.4,0,500,0,?)").run(`settle-${i}`, NOW - 100, NOW - 90, NOW - 1, pnl);
+    }
+    const copies = listDiscordEvents(db, NOW - 2, NOW).filter(e => e.kind === "strategy_settle").map(e => e.discordContent ?? "");
+    expect(copies[0]).toContain("-$500");
+    expect(copies[1]).toContain("+$294");
+    expect(copies[2]).toContain("-$0.25");
+    expect(copies.every(c => c.includes("模拟") && c.includes("40¢ → 0¢"))).toBe(true);
+});
+
+it("keeps report denominators and disclosure after long rows are shortened", () => {
+    for (let i = 0; i < 8; i++) {
+        const id = db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES('smart',?,?,?)").run(`score-${i}`, JSON.stringify({ title: "Long market ".repeat(100), price: 0.4 }), NOW - 86400).lastInsertRowid;
+        db.prepare("INSERT INTO alert_outcomes(alert_id,resolved,won,checked_at) VALUES(?,1,?,?)").run(id, i % 2, NOW - 86400);
+    }
+    const copy = listDiscordEvents(db, NOW - 120, NOW).find(e => e.kind === "scorecard")?.discordContent ?? "";
+    expect(copy).toContain("4/8");
+    expect(copy).toContain("50%");
+    expect(copy).toContain("✅");
+    expect(copy).toContain("❌");
+    expect(copy).toContain("告警台账");
+    expect(copy).toContain("非策略纸面战绩");
+    expect(copy).toContain("非投资建议");
+    expect(copy.length).toBeLessThanOrEqual(1800);
+    expect(copy.match(/https:\/\/example.com\/record/g)).toHaveLength(1);
+});
+
+it("replaces internal discovery source codes with a readable reason", () => {
+    db.prepare("INSERT INTO smart_wallets(address,is_whitelist,updated_at,source) VALUES('0xauto',0,?,'discovered:echo')").run(NOW - 1);
+    const copy = listDiscordEvents(db, NOW - 2, NOW).find(e => e.kind === "discovery")?.discordContent ?? "";
+    expect(copy).toContain("共识同行");
+    expect(copy).not.toContain("discovered:");
+    expect(copy.match(/https:\/\/example.com\/wallet\/0xauto/g)).toHaveLength(1);
+});
+
+it("labels a settled sell alert's price as an alert quote, not a simulated entry", () => {
+    const id = db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES('smart','score-sell',?,?)").run(JSON.stringify({ title: "Sell market", side: "SELL", outcome: "Yes", price: 0.6 }), NOW - 86400).lastInsertRowid;
+    db.prepare("INSERT INTO alert_outcomes(alert_id,resolved,won,checked_at) VALUES(?,1,1,?)").run(id, NOW - 86400);
+    const copy = listDiscordEvents(db, NOW - 120, NOW).find(e => e.kind === "scorecard")?.discordContent ?? "";
+    expect(copy).toContain("✅ Sell market · 告警价 60¢");
+    expect(copy).not.toContain("入场");
+});
+
+it("does not label a cohort strategy's source amount as smart-money exposure", () => {
+    db.prepare("INSERT INTO follow_strategies(id,name,push_enabled,params_json) VALUES(9999,'同批新钱包测试',1,?)").run(JSON.stringify({ source: "cohort_follow" }));
+    db.prepare("INSERT INTO strategy_signals(strategy_id,condition_id,outcome,formation_ts,emitted_at,title,entry_price,reference_price,size_usd,total_net_usd,wallet_count) VALUES(9999,'cohort','Yes',?,?,'Cohort market',0.5,0.4,500,18000,3)").run(NOW - 60, NOW - 1);
+    const copy = listDiscordEvents(db, NOW - 2, NOW).find(e => e.kind === "strategy_entry")?.discordContent ?? "";
+    expect(copy).toContain("触发金额 $18K · 3 钱包");
+    expect(copy).toContain("参考价 40¢ · 入场价差 +10¢");
+    expect(copy).not.toContain("聪明钱");
+});

@@ -4,12 +4,15 @@ import { buildPulse } from "./marketPulse";
 import { buildWeeklyReport } from "./xWeekly";
 import { composePulseMessage, composeScorecardMessage, composeWeeklyMessage, pickTgScorecardRows } from "./tgContent";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
+import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, type DiscordMessageContext } from "./discordMessages";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
     emittedAt: number;
     title: string;
     content: string;
+    /** Discord-only rendering; optional so pre-upgrade queued events remain deliverable. */
+    discordContent?: string;
     url: string | null;
     conditionId: string | null;
     wallets: string[];
@@ -32,7 +35,7 @@ catch {
     return {};
 } };
 const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单" };
-function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null): DiscordEvent {
+function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null, render?: (ctx: DiscordMessageContext) => string): DiscordEvent {
     const category = data.category ?? (eventSlug ? (db.prepare("SELECT category FROM event_category WHERE event_slug=?").get(eventSlug) as {
         category: string | null;
     } | undefined)?.category ?? null : null);
@@ -45,6 +48,7 @@ function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKe
     // Preserve the as-of time, canonical link and disclaimer even for a long report.
     const core = out.content.replaceAll(SIGNAL_DISCLAIMER, "").trim();
     out.content = [core.slice(0, 1400), `事件时间 ${new Date(out.emittedAt * 1000).toISOString()}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+    if (render) out.discordContent = render({ emittedAt: out.emittedAt, url, publicUrl: discordPublicUrl() });
     return out;
 }
 /** Shared local projections. Facts honor the time window; today's reports stay eligible until ready. */
@@ -80,7 +84,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         ].filter(Boolean).join("\n");
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
-        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug)));
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets }, ctx)));
     }
     // Admission writes ordinary aging members (is_whitelist=0), tagged discovered:<channel>.
     // Manual whitelist additions remain supported; each wallet has one stable key per target.
@@ -90,7 +94,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         updated_at: number;
     }[];
     for (const w of wallets)
-        add(event(db, { eventKey: `discovery:${w.address.toLowerCase()}`, kind: "discovery", emittedAt: w.updated_at, title: `钱包 ${w.address}`, wallets: [w.address], url: discordPublicUrl() ? `${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}` : null, content: `**聪明钱发现**\n${clean(w.address)}\n来源 ${clean(w.source ?? "未知")}\n${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}\n${SIGNAL_DISCLAIMER}` }));
+        add(event(db, { eventKey: `discovery:${w.address.toLowerCase()}`, kind: "discovery", emittedAt: w.updated_at, title: `钱包 ${w.address}`, wallets: [w.address], url: discordPublicUrl() ? `${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}` : null, content: `**聪明钱发现**\n${clean(w.address)}\n来源 ${clean(w.source ?? "未知")}\n${discordPublicUrl()}/wallet/${encodeURIComponent(w.address)}\n${SIGNAL_DISCLAIMER}` }, null, ctx => composeDiscordDiscovery(w.address, w.source, ctx)));
     const signals = db.prepare(`SELECT s.*,st.name AS strategy_name FROM strategy_signals s JOIN follow_strategies st ON st.id=s.strategy_id WHERE st.push_enabled=1 AND ((s.emitted_at>=? AND s.emitted_at<=?) OR (s.settled=1 AND s.settled_ts>=? AND s.settled_ts<=?)) ORDER BY s.id`).all(since, nowSec, since, nowSec) as Array<Record<string, unknown>>;
     for (const s of signals)
         for (const ev of ["entry", "settle"] as const) {
@@ -110,7 +114,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
             }
             catch { }
             const content = [`**${labels[kind]}** · ${clean(str(s.strategy_name) ?? "")}`, clean(str(s.title) ?? "未知市场"), `方向 ${clean(str(s.outcome) ?? "未知")} · 模拟入场 ${num(s.entry_price) == null ? "未知" : `${(Number(s.entry_price) * 100).toFixed(1)}¢`}`, ev === "settle" ? `模拟盈亏 ${money(num(s.realized_pnl))} · ${s.won === 1 ? "命中" : s.won === 0 ? "未命中" : "结果未定"}` : `净买 ${money(num(s.total_net_usd))} · 钱包 ${num(s.wallet_count) ?? "未知"}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
-            add(event(db, { eventKey: `strategy:${s.id}:${ev}`, kind, emittedAt: ts, title: str(s.title) ?? "", conditionId: cid, wallets: walletList, usd: num(s.total_net_usd), walletCount: num(s.wallet_count), strategyId: num(s.strategy_id), signalId: num(s.id)!, signalEvent: ev, content, url }, str(s.event_slug)));
+            add(event(db, { eventKey: `strategy:${s.id}:${ev}`, kind, emittedAt: ts, title: str(s.title) ?? "", conditionId: cid, wallets: walletList, usd: num(s.total_net_usd), walletCount: num(s.wallet_count), strategyId: num(s.strategy_id), signalId: num(s.id)!, signalEvent: ev, content, url }, str(s.event_slug), ctx => composeDiscordStrategy(s, ev === "settle", ctx)));
         }
     // Content inputs may become ready after 14:00. Reoffer today's immutable key so a timestamp
     // cursor cannot lose a late daily aggregation; each consumer's durable event key deduplicates it.
@@ -130,11 +134,13 @@ function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[
     const dayStart = Math.floor(now / 86400) * 86400;
     const yesterday = new Date((dayStart - 86400) * 1000).toISOString().slice(0, 10);
     const scheduled = dayStart + 14 * 3600;
-    const add = (kind: DiscordKind, key: string, ts: number, html: string, path: string) => out.push(event(db, { eventKey: `${kind}:${key}`, kind, emittedAt: ts, title: labels[kind], content: `${discordFromHtml(html)}\n${SIGNAL_DISCLAIMER}`, url: discordPublicUrl() ? `${discordPublicUrl()}${path}` : null }));
+    const add = (kind: DiscordKind, key: string, ts: number, html: string, path: string, render: (ctx: DiscordMessageContext) => string) => out.push(event(db, { eventKey: `${kind}:${key}`, kind, emittedAt: ts, title: labels[kind], content: `${discordFromHtml(html)}\n${SIGNAL_DISCLAIMER}`, url: discordPublicUrl() ? `${discordPublicUrl()}${path}` : null }, null, render));
     if (scheduled <= now) {
         const pulse = buildPulse(db);
-        if (pulse.latestDay === yesterday && pulse.top.length)
-            add("pulse", yesterday, scheduled, composePulseMessage({ day: yesterday, top: pulse.top.slice(0, 5).map(m => ({ ...m, oneSidedPct: m.components.oneSided * 100 })), divergences: pulse.divergences.slice(0, 3), publicUrl: discordPublicUrl() }), "/pulse");
+        if (pulse.latestDay === yesterday && pulse.top.length) {
+            const input = { day: yesterday, top: pulse.top.slice(0, 5).map(m => ({ ...m, oneSidedPct: m.components.oneSided * 100 })), divergences: pulse.divergences.slice(0, 3), publicUrl: discordPublicUrl() };
+            add("pulse", yesterday, scheduled, composePulseMessage(input), "/pulse", ctx => composeDiscordPulse(input, ctx));
+        }
         const rows = db.prepare("SELECT a.payload,a.type,o.won FROM alerts a JOIN alert_outcomes o ON o.alert_id=a.id WHERE a.type IN ('smart','consensus') AND o.resolved=1 AND o.won IS NOT NULL AND o.checked_at>=? AND o.checked_at<? ORDER BY o.checked_at").all(dayStart - 86400, dayStart) as {
             payload: string;
             type: string;
@@ -142,7 +148,8 @@ function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[
         }[];
         if (rows.length) {
             const display = rows.flatMap(r => { const p = parse(r.payload); const title = str(p.title); const price = num(r.type === "consensus" ? p.avgBuyPrice : p.price); return title ? [{ title, won: r.won === 1, entryPrice: price != null && price > 0 && price < 1 ? price : null }] : []; });
-            add("scorecard", yesterday, scheduled, composeScorecardMessage({ day: yesterday, settled: rows.length, wins: rows.filter(r => r.won === 1).length, rows: pickTgScorecardRows(display) }), "/record");
+            const input = { day: yesterday, settled: rows.length, wins: rows.filter(r => r.won === 1).length, rows: pickTgScorecardRows(display) };
+            add("scorecard", yesterday, scheduled, composeScorecardMessage(input), "/record", ctx => composeDiscordScorecard(input, ctx));
         }
     }
     const weeklyAt = dayStart + 13 * 3600;
@@ -150,7 +157,7 @@ function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[
         // Freeze the window at its scheduled publication time, so retries/restarts cannot change its meaning.
         const report = buildWeeklyReport(db, weeklyAt);
         if (report.settled > 0 && report.rows.length)
-            add("weekly", String(dayStart), weeklyAt, composeWeeklyMessage({ ...report, publicUrl: discordPublicUrl() }), "/follow");
+            add("weekly", String(dayStart), weeklyAt, composeWeeklyMessage({ ...report, publicUrl: discordPublicUrl() }), "/follow", ctx => composeDiscordWeekly({ ...report, publicUrl: discordPublicUrl() }, ctx));
     }
     return out;
 }
