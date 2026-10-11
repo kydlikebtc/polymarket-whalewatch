@@ -116,7 +116,7 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
                 continue;
             }
             attemptedPost = true;
-            const msg = await sendDiscordMessage(target.channelId, event.content, { ...deps, eventKey: event.eventKey });
+            const msg = await sendDiscordMessage(target.channelId, event.discordContent ?? event.content, { ...deps, eventKey: event.eventKey });
             now = time();
             db.transaction(() => {
                 db.prepare("UPDATE discord_jobs SET status='sent',delivered_at=?,message_id=?,last_error=NULL WHERE id=?").run(now, msg.id, job.id);

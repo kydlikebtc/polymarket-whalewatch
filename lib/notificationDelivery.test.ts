@@ -10,6 +10,25 @@ let db:DB;
 beforeEach(()=>{db=openDb(":memory:");vi.stubEnv("TELEGRAM_BOT_TOKEN","");vi.stubEnv("DISCORD_BOT_TOKEN","");});
 afterEach(()=>{db.close();vi.unstubAllEnvs();});
 describe("website facts to personal delivery",()=>{
+  it("uses Discord presentation only for DMs, preserving Telegram and inbox content", async () => {
+    vi.stubEnv("DISCORD_BOT_TOKEN", "local-test-token");
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "local-telegram-token");
+    const u = upsertUserByTgChat(db, { chatId: "101" }, NOW);
+    grantPlan(db, { id: u.id, plan: "paid", days: 10 }, NOW);
+    linkDiscordIdentity(db, u.id, { id: "123456789012345678", username: "test" }, NOW);
+    saveWatchRule(db, u.id, { name: "Both", kinds: ["large"], channels: ["discord", "telegram", "inbox"] }, NOW);
+    setDiscordSettings(db, { enabled: true });
+    enqueueNotifications(db, [{ eventKey: "presentation", kind: "large", emittedAt: NOW + 1, title: "Trade", content: "Shared plain content", discordContent: "Discord formatted content", url: null, conditionId: null, wallets: [], category: null, usd: 20000, walletCount: 1, strategyId: null }], NOW + 2);
+    const sent: { url: string; body: any }[] = [];
+    const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return Response.json(String(url).includes("api.telegram.org") ? { ok: true } : { id: "223456789012345678" });
+    }) as typeof fetch;
+    expect((await runNotificationsCycle(db, { nowSec: NOW + 3, fetchFn, healthy: true })).sent).toBe(2);
+    expect(sent.find(s => s.url.endsWith("/messages"))?.body.content).toBe("Discord formatted content");
+    expect(sent.find(s => s.url.includes("api.telegram.org"))?.body.text).toBe("Shared plain content");
+    expect(listNotifications(db, u.id, NOW + 3)[0].content).toBe("Shared plain content");
+  });
   it("unconfigured providers make no external calls while real facts still reach the inbox",async()=>{
     const u=upsertUserByTgChat(db,{chatId:"101"},NOW);
     grantPlan(db,{id:u.id,plan:"paid",days:10},NOW);

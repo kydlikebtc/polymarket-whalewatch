@@ -41,7 +41,7 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
       if (!authorize()) throw Object.assign(new Error("Notification permission changed"), { permanent: true });
     };
     beforeSend();
-    if (channel === "discord") { await sendDiscordDirectMessage(id, event.content, { fetchFn: deps.fetchFn, eventKey: event.eventKey, beforeSend }); return; }
+    if (channel === "discord") { await sendDiscordDirectMessage(id, event.discordContent ?? event.content, { fetchFn: deps.fetchFn, eventKey: event.eventKey, beforeSend }); return; }
     // Existing Telegram strategy delivery owns this event when that subscription is active.
     // Let its original ledger handle retries, avoiding duplicate messages across old and new subscriptions.
     if (event.signalId && event.signalEvent) {

@@ -92,6 +92,16 @@ describe("Discord trust boundary", () => {
     });
 });
 describe("persistent official routes", () => {
+    it("sends the Discord presentation and falls back for already queued legacy events", async () => {
+        target();
+        insertAlert(NOW + 1);
+        const e = listDiscordEvents(db, NOW, NOW + 2)[0];
+        enqueueDiscordEvents(db, [{ ...e, discordContent: "Discord-specific presentation" }, { ...e, eventKey: "legacy", discordContent: undefined, content: "Legacy queued content" }], NOW + 2);
+        const network = responder();
+        expect(await processDiscordDeliveries(db, { nowSec: NOW + 3, fetchFn: network.fetchFn })).toBe(2);
+        expect(network.sent.map(s => s.body.content)).toEqual(["Discord-specific presentation", "Legacy queued content"]);
+        expect(network.sent.every(s => s.body.allowed_mentions.parse.length === 0)).toBe(true);
+    });
     it("reconciles late alerts, strategy entries/settlements and discovery without replaying old or sent facts",async()=>{
         const id=target();
         for(const kind of ['strategy_entry','strategy_settle','discovery'] as const)upsertDiscordRoute(db,{targetId:id,kind},NOW-1000);

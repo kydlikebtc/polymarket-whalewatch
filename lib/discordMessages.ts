@@ -1,0 +1,153 @@
+import { cents, durText, short } from "./tgFormat";
+import { SIGNAL_DISCLAIMER } from "./signalPush";
+import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
+
+// Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
+// Fit complete blocks before adding the footer: a long title must never remove the
+// denominator, source link or disclosure, or leave half a Markdown link behind.
+type Payload = Record<string, unknown>;
+export interface DiscordMessageContext {
+  emittedAt: number;
+  publicUrl: string;
+  url: string | null;
+  linkLabel?: string;
+}
+const number = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
+const string = (v: unknown): string => typeof v === "string" ? v : "";
+const record = (v: unknown): Payload => v != null && typeof v === "object" && !Array.isArray(v) ? v as Payload : {};
+const join = (parts: (string | null | false)[]) => parts.filter(Boolean).join(" · ");
+const price = (v: unknown): string | null => { const n = number(v); return n != null && n >= 0 && n <= 1 ? cents(n) : null; };
+
+function text(value: unknown, max = 160): string {
+  const plain = string(value).replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[链接省略]").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(plain);
+  return (chars.length > max ? chars.slice(0, max - 1).join("") + "…" : plain)
+    .replace(/[\\*_`~|<>\[\]()#]/g, "\\$&").replace(/@/g, "@\u200b");
+}
+
+function money(value: unknown, signed = false): string | null {
+  const n = number(value);
+  if (n == null) return null;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : signed && n > 0 ? "+" : "";
+  const compact = (amount: number) => amount.toFixed(1).replace(/\.0$/, "");
+  if (abs >= 999950) return `${sign}$${compact(abs / 1_000_000)}M`;
+  if (abs >= 1000) return `${sign}$${compact(abs / 1000)}K`;
+  if (abs > 0 && abs < 0.01) return `${sign}<$0.01`;
+  return `${sign}$${abs.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+function link(label: string, href: string | null): string {
+  if (!href || href.length > 400) return label;
+  try {
+    const url = new URL(href);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return label;
+    return `[${label}](<${url.href.replace(/[<>]/g, c => c === "<" ? "%3C" : "%3E")}>)`;
+  } catch { return label; }
+}
+const market = (ctx: DiscordMessageContext, id: string) => ctx.publicUrl && id ? `${ctx.publicUrl}/market/${encodeURIComponent(id)}` : null;
+const wallet = (ctx: DiscordMessageContext, address: string) => link(text(address.length > 12 ? short(address) : address, 32), ctx.publicUrl
+  ? `${ctx.publicUrl}/wallet/${encodeURIComponent(address)}` : `https://polymarket.com/profile/${encodeURIComponent(address)}`);
+const title = (value: unknown) => `**${text(value) || "未命名市场"}**`;
+
+function finish(blocks: string[], ctx: DiscordMessageContext, scope?: string): string {
+  const at = Number.isSafeInteger(ctx.emittedAt) && ctx.emittedAt >= 0 ? `记录 <t:${ctx.emittedAt}:f>` : null;
+  const footer = [scope ? `口径：${scope}` : null, join([ctx.url ? link(ctx.linkLabel ?? "查看市场", ctx.url) : null, at]), SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+  const budget = 1800 - footer.length - 2;
+  const body: string[] = [];
+  for (const block of blocks.filter(Boolean)) {
+    const next = [...body, block].join("\n\n");
+    if (next.length > budget - 24) { body.push("… 更多明细见详情"); break; }
+    body.push(block);
+  }
+  return `${body.join("\n\n")}\n\n${footer}`;
+}
+
+export function composeDiscordAlert(p: Payload, opts: {
+  kind: "large" | "consensus" | "cohort";
+  smart: boolean;
+  usd: number | null;
+  walletCount: number | null;
+  wallets: string[];
+}, ctx: DiscordMessageContext): string {
+  const outcome = text(p.outcome, 64);
+  const amount = money(opts.usd);
+  const quote = price(p.avgBuyPrice) ?? price(p.price);
+  if (opts.kind === "large") {
+    const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
+    const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
+    const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
+    const c = record(p.marketCtx);
+    const impact = number(c.impact24h), liquidity = money(c.liquidity), hours = number(c.hoursToEnd);
+    const facts = join([impact != null ? `占 24h 量 ${Math.round(impact * 100)}%` : null, liquidity ? `流动性 ${liquidity}` : null, hours != null && hours >= 0 ? `距结算 ${hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}天`}` : null]);
+    return finish([`${icon} **${head}**\n${title(p.title)}`, facts, opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+  }
+
+  const count = opts.walletCount;
+  const label = opts.kind === "consensus" ? "🔥 聪明钱共识" : "🐣 同批新钱包";
+  const head = `${label}${count != null ? ` · ${count} 钱包` : ""}${outcome ? `买入 ${outcome}` : ""}`;
+  const first = number(p.firstTs), last = number(p.lastTs);
+  const timing = first != null && last != null && last >= first ? `集中于 ${durText(last - first)}内` : null;
+  const facts = join([amount ? `净买 **${amount}**` : null, quote ? `均价 **${quote}**` : null, timing]);
+  const roster = Array.isArray(p.wallets) ? p.wallets.slice(0, 3).flatMap(w => {
+    const r = record(w), address = typeof w === "string" ? w : string(r.wallet);
+    if (!address) return [];
+    const net = money(r.netUsd), at = price(r.avgBuyPrice), winRate = number(r.winRate);
+    return [join([wallet(ctx, address), net ? `净买 ${net}${at ? ` @ ${at}` : ""}` : null, winRate != null && winRate >= 0 && winRate <= 1 ? `胜率 ${Math.round(winRate * 100)}%` : null])];
+  }) : [];
+  if (count != null && count > roster.length && roster.length) roster.push(`另有 ${count - roster.length} 个钱包，详见市场`);
+  let coverage: string | undefined;
+  let ages = "";
+  if (opts.kind === "cohort") {
+    const span = number(p.birthSpanHours), young = number(p.youngestAgeDays), old = number(p.oldestAgeDays);
+    ages = join([span != null ? `出生跨度 ${span.toFixed(1)}h` : null, young != null && old != null ? `钱包年龄 ${young.toFixed(1)}–${old.toFixed(1)} 天` : null]);
+    const known = number(p.ageKnown), total = number(p.groupSize);
+    coverage = known != null && total != null ? `年龄已知 ${known}/${total}（敞口过线钱包）；缓存覆盖，未知不计` : "钱包年龄来自缓存，未知不计";
+  }
+  return finish([`**${head}**\n${title(p.title)}`, facts, ages, ...roster], ctx, coverage);
+}
+
+export function composeDiscordDiscovery(address: string, source: string | null, ctx: DiscordMessageContext): string {
+  const reasons: Record<string, string> = { "discovered:echo": "共识同行", "discovered:splitter": "拆单建仓", "discovered:insider": "新钱包行为", "discovered:early_winner": "早期赢家" };
+  const reason = source && Object.hasOwn(reasons, source) ? reasons[source] : "钱包入池";
+  return finish([`🔭 **聪明钱发现 · ${reason}**`, `钱包 **${text(address.length > 12 ? short(address) : address, 32)}**`, "已加入观察池，可查看历史成交与持仓。"], { ...ctx, linkLabel: "查看钱包" });
+}
+
+export function composeDiscordStrategy(s: Payload, settled: boolean, ctx: DiscordMessageContext): string {
+  const outcome = text(s.outcome, 64) || "方向待确认";
+  const entry = price(s.entry_price), exit = price(s.exit_price), size = money(s.size_usd);
+  const strategy = text(s.strategy_name, 64);
+  if (settled) {
+    const pnl = money(s.realized_pnl, true);
+    const result = s.won === 1 ? "命中" : s.won === 0 ? "未命中" : number(s.realized_pnl) === 0 ? "持平" : "结果待确认";
+    const icon = s.won === 1 ? "✅" : s.won === 0 ? "❌" : "➖";
+    return finish([`${icon} **模拟结算 · ${result}${pnl ? ` · ${pnl}` : ""}**\n${title(s.title)}`, `策略 ${strategy || "未命名"}\n${outcome}${entry && exit ? ` · ${entry} → ${exit}` : entry ? ` · 入场 ${entry}` : ""}${size ? ` · 模拟本金 ${size}` : ""}`], ctx);
+  }
+  const ref = number(s.reference_price), emitted = number(s.emitted_at), formed = number(s.formation_ts);
+  const chase = ref != null && ref > 0 && ref <= 1 && number(s.entry_price) != null
+    ? `参考价 ${price(ref)} · 入场价差 ${Number(s.entry_price) >= ref ? "+" : "-"}${cents(Math.abs(Number(s.entry_price) - ref))}` : null;
+  return finish([`📡 **模拟入场${strategy ? ` · ${strategy}` : ""}**\n${title(s.title)}`, join([`买入 **${outcome}${entry ? ` @ ${entry}` : ""}**`, size ? `模拟本金 **${size}**` : null]), join([money(s.total_net_usd) ? `触发金额 ${money(s.total_net_usd)}` : null, number(s.wallet_count) != null ? `${s.wallet_count} 钱包` : null]), join([chase, emitted != null && formed != null && emitted >= formed ? `信号延迟 ${durText(emitted - formed)}` : null])], ctx);
+}
+
+type Pulse = Parameters<typeof composePulseMessage>[0];
+type Scorecard = Parameters<typeof composeScorecardMessage>[0];
+type Weekly = Parameters<typeof composeWeeklyMessage>[0];
+
+export function composeDiscordPulse(p: Pulse, ctx: DiscordMessageContext): string {
+  const rows = p.top.slice(0, 3).map((r, i) => `${i + 1}. ${link(text(r.title || r.conditionId, 90), market(ctx, r.conditionId))}\n${join([`异常分 ${Math.round(r.score)}`, `成交 ${money(r.volumeUsd)}`, r.volRatio != null ? `量能 ×${r.volRatio.toFixed(1)}` : null, `单边 ${Math.round(r.oneSidedPct)}%`])}`);
+  const divergence = p.divergences.slice(0, 2).map(r => `**小单 / 鲸鱼分歧**\n${text(r.title || r.conditionId, 90)}\n小单 ${text(r.smallTopOutcome, 48)} ${money(r.smallNetUsd)} · 鲸鱼 ${text(r.whaleTopOutcome, 48)} ${money(r.whaleNetUsd)}`);
+  return finish([`📊 **市场脉搏 · ${text(p.day)}（UTC 日）**\n异常市场 Top ${rows.length}`, ...rows, ...divergence], { ...ctx, linkLabel: "完整榜单" }, "已收盘 UTC 日汇总，非交易信号；小单 $2K–10K，鲸鱼 ≥$50K");
+}
+
+export function composeDiscordScorecard(p: Scorecard, ctx: DiscordMessageContext): string {
+  const rate = p.settled > 0 ? `${Math.round(p.wins / p.settled * 100)}%` : "—";
+  const rows = p.rows.slice(0, 6).map(r => `${r.won ? "✅" : "❌"} ${text(r.title, 110)}${price(r.entryPrice) ? ` · 告警价 ${price(r.entryPrice)}` : ""}`);
+  return finish([`📋 **每日战报 · ${text(p.day)}（UTC 日）**\n命中 **${p.wins}/${p.settled} · ${rate}**`, ...rows], { ...ctx, linkLabel: "查看战绩" }, "本站告警台账（大额/共识）昨日回填结算部分，非策略纸面战绩");
+}
+
+export function composeDiscordWeekly(p: Weekly, ctx: DiscordMessageContext): string {
+  const rate = p.winRatePct == null ? "—" : `${p.winRatePct.toFixed(0)}%`;
+  const draws = Math.max(0, p.settled - p.wins - p.losses);
+  const rows = p.rows.slice(0, 8).map(r => join([`**${text(r.name, 64)}**`, `${r.settled} 笔`, money(r.pnlUsd, true), r.roiPct != null ? `ROI ${r.roiPct > 0 ? "+" : ""}${r.roiPct.toFixed(1)}%` : null]));
+  return finish([`📊 **策略周报 · ${text(p.weekLabel)}**\n纸面盈亏 **${money(p.pnlUsd, true)}** · 胜率 **${rate}**\n${p.settled} 笔结算 · ${p.wins} 盈 / ${p.losses} 亏${draws ? ` / ${draws} 平` : ""}`, ...rows], { ...ctx, linkLabel: "策略战绩" }, "纸面模拟，零真实资金；含协议 taker 费与订单簿滑点建模；胜率剔除平局");
+}
