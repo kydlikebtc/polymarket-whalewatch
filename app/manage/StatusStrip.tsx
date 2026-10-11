@@ -4,15 +4,7 @@ import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { StatCard } from "../ui";
 import type { HealthReport } from "./HealthSection";
 
-// 顶部状态摘要:两张 KPI 分格卡(设计稿 19「令牌门 + 七读数」)。
-//
-//   第一排三格 = 现在有没有事(引擎 / TG 发送 / 投递积压);
-//   第二排四格 = 台账读数(24h 信号 / 推送档位 / 有效 key / 存证链)。
-//
-// 分排本身就是那句口径:上排出问题要立刻处理,下排只是「今天产了多少」。
-// 每格左侧是 20px emoji 图标位(承担语义),值 18px 常规字重、涨绿跌红只
-// 留给真状态,数字不加粗不放大 —— 层级来自 1px 分格线与 12px 大写小标。
-// 整格可点,跳到对应分区。
+// 运营总览的运行状态与业务读数，点击卡片进入对应管理模块。
 
 const CH_LABEL: Record<string, string> = {
   tg_paid: "付费",
@@ -38,18 +30,7 @@ function KpiCard({
   title?: string;
 }) {
   return (
-    <div
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (onClick && (e.key === "Enter" || e.key === " ")) onClick();
-      }}
-      title={title}
-      // grid 让内部 .kpi-card 在两个方向都撑满这一格:否则内容短的格子
-      // 底下会露出 .kpi 容器的边框色,变成一条灰带。
-      style={{ display: "grid", cursor: onClick ? "pointer" : undefined }}
-    >
+    <button type="button" onClick={onClick} title={title}>
       <StatCard label={label} icon={icon}>
         <div
           className="kpi-value"
@@ -59,7 +40,7 @@ function KpiCard({
         </div>
         {sub && <div className="kpi-sub">{sub}</div>}
       </StatCard>
-    </div>
+    </button>
   );
 }
 
@@ -100,8 +81,15 @@ export default function StatusStrip({
               .join(" · ");
 
   return (
-    <>
-      <section className="kpi" style={{ marginBottom: "var(--s-3)" }}>
+    <div className="manage-status">
+      <div className="manage-overview-section">
+        <h3 id="manage-health-title">运行状态</h3>
+        <span>引擎、发送与积压</span>
+      </div>
+      <section
+        className="kpi kpi--health"
+        aria-labelledby="manage-health-title"
+      >
         <KpiCard
           label="引擎"
           icon={health == null ? "🩺" : health.ok ? "✅" : "❌"}
@@ -115,7 +103,7 @@ export default function StatusStrip({
           }
           sub={
             health == null
-              ? "正在读取 /api/health"
+              ? "暂未获取运行状态"
               : health.ok
                 ? uptimeDays != null
                   ? `已运行 ${uptimeDays} 天`
@@ -165,7 +153,11 @@ export default function StatusStrip({
         />
       </section>
 
-      <section className="kpi">
+      <div className="manage-overview-section">
+        <h3 id="manage-metrics-title">业务数据</h3>
+        <span>信号产出与接入情况</span>
+      </div>
+      <section className="kpi" aria-labelledby="manage-metrics-title">
         <KpiCard
           label="24h 信号"
           icon="📜"
@@ -224,20 +216,6 @@ export default function StatusStrip({
           onClick={() => onJump("health")}
         />
       </section>
-
-      <div
-        className="ds-hint"
-        style={{
-          display: "flex",
-          gap: "var(--s-6)",
-          flexWrap: "wrap",
-          margin: "10px 0 var(--s-5)",
-        }}
-      >
-        <span>上排三格 = 现在有没有事</span>
-        <span>下排四格 = 台账读数</span>
-        <span style={{ marginLeft: "auto" }}>整格可点,跳到对应分区</span>
-      </div>
-    </>
+    </div>
   );
 }

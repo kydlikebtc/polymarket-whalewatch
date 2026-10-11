@@ -2,23 +2,29 @@
 
 import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { Tag } from "../ui";
-import { Foldable } from "./bits";
+import type { ReactNode } from "react";
 import { busTypeEnabled, type BusDefLike } from "./routing";
 
-// /manage 的两块「地图」面板 —— 信息架构重排(2026-08-19)的骨架:
-//
-//   第一步:产什么信号 —— 三条信号线(与 docs/api-access.md §6.1 同一套
-//           分类:聪明钱动向 / 策略买入信号 / 原始信号总线);
-//   第二步:投给谁 —— 下游管线(Telegram / API key + webhook / 𝕏 播报)。
-//
-// 此前五个 tab 把两层揉在一起:「推送与提醒」里同时住着策略开关、总线开关
-// 和 TG 告警条件,「接入」「TG 推送」「𝕏」又各自为政 —— 运营者没有一张图
-// 回答「这条信号最终会到谁手里」。这两块面板就是那张图:只做**分类 + 映射
-// + 跳转**,不搬任何管理控件(控件留在各区块,一处实现)。
-//
-// 映射表是**代码事实的转述**,不是愿景:每行「可达管线」都对应真实接线
-// (alertEngine→TG/𝕏、runDeliveryCycle→TG 信号频道+webhook、
-// runBusWebhookCycle→webhook、/api/signals→拉取)。改了接线要改这里。
+// Overview tables live on dedicated submenu pages; their content stays visible.
+function OverviewPanel({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <header className="manage-map__header">
+        <h3>{title}</h3>
+        <p>{hint}</p>
+      </header>
+      {children}
+    </section>
+  );
+}
 
 export function SignalLinesOverview({
   overview,
@@ -79,21 +85,10 @@ export function SignalLinesOverview({
     },
   ];
   return (
-    <Foldable
-      storageKey="manageGuideLines"
-      // 卡内标题条不放 emoji —— emoji 只住三个位置(灰底名称标签内 / KPI 图标位
-      // / 12px 小标前缀),而这条是 14/600 的标题条。分区语义的 🧭 已经由上方
-      // tab 承担,这里再写一次是重复。
-      title="对外产出 = 信号（两条线）+ 视图 + 按需查询"
-      // 「信号=事件 / 视图=折叠 / 按需查询=现算」这三句定义与卡底说明条逐字
-      // 重复,只留导航句;判据留在说明条里说一次。
-      hint="点行切换下方子 tab;接线管理在「下游管线」tab。"
-      summary={`① 原始事件(大额/共识/发现) · ② 策略 ${
-        pushed != null && total != null ? `推送中 ${pushed}/${total} 档` : "…"
-      } · 👁 视图 · 🎯 按需查询`}
+    <OverviewPanel
+      title="信号、视图与按需查询"
+      hint="选择产出查看详情；推送与接入配置位于左侧「下游管线」。"
     >
-      {/* 表格在导航卡内部,不再套 .ds-table-wrap 的边框+投影 —— 卡中卡会把
-          这张地图渲染成第二块内容,而它是同一张卡的一层。 */}
       <div style={{ overflowX: "auto" }}>
         <table className="ds-table">
           <thead>
@@ -115,7 +110,10 @@ export function SignalLinesOverview({
                 title="切换到该子模块"
                 onClick={() => onJump(l.jump)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") onJump(l.jump);
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onJump(l.jump);
+                  }
                 }}
               >
                 {/* 行级强调一律不要(没有整行染色、没有整行调暗、没有字号
@@ -154,7 +152,7 @@ export function SignalLinesOverview({
           ";视图是事件的折叠 —— 把每条共识升级事件当独立信号计数是唯一的坑,视图已替你折叠好。"
         }
       </div>
-    </Foldable>
+    </OverviewPanel>
   );
 }
 
@@ -190,6 +188,14 @@ export function PipelinesOverview({
       jump: "tg",
     },
     {
+      no: "D",
+      name: "Discord",
+      carries: "事件与策略信号、市场榜单、战报和周报，按频道规则投递",
+      manage: "频道、内容路由、会员角色与投递记录",
+      status: "在模块中查看",
+      jump: "discord",
+    },
+    {
       no: "🅑",
       name: "API key + webhook",
       carries:
@@ -207,21 +213,19 @@ export function PipelinesOverview({
       status: "见区块内",
       jump: "x",
     },
+    {
+      no: "🎯",
+      name: "市场深度卡",
+      carries: "按需读取市场全景与深度数据",
+      manage: "查询预算、新鲜期与工作集上限",
+      status: "按需查询",
+      jump: "card",
+    },
   ];
   return (
-    <Foldable
-      storageKey="manageGuidePipes"
-      title="下游管线"
-      // 「引擎改了接线这里要跟着改」是给维护者的,已写在本文件头的注释里,
-      // 不占页面正文。
-      hint="点行切换下方子 tab;「承载」列是当前真实接线。"
-      summary={`🅐 Telegram ${
-        tgOk == null
-          ? "无发送记录"
-          : tgOk.failing
-            ? `连败 ${tgOk.consecutiveSendFailures}`
-            : "正常"
-      } · 🅑 有效 key ${keys ?? "…"} · 🅒 𝕏 播报`}
+    <OverviewPanel
+      title="对外投递与接入"
+      hint="选择管线进入配置；各渠道的详细状态在对应模块中查看。"
     >
       <div style={{ overflowX: "auto" }}>
         <table className="ds-table">
@@ -243,7 +247,10 @@ export function PipelinesOverview({
                 title="切换到该子模块"
                 onClick={() => onJump(p.jump)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") onJump(p.jump);
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onJump(p.jump);
+                  }
                 }}
               >
                 <td style={{ whiteSpace: "nowrap" }}>
@@ -264,7 +271,7 @@ export function PipelinesOverview({
           </tbody>
         </table>
       </div>
-    </Foldable>
+    </OverviewPanel>
   );
 }
 
@@ -311,20 +318,19 @@ export function RoutingMatrix({
   // 卡片又突然长高一截。
   if (!routing) {
     return (
-      <Foldable
-        storageKey="manageGuideMatrix"
-        title="路由矩阵(事件类型 × 管线)"
-        hint="每格显示当前开关态,点击直达属主开关。"
-        summary="接线状态还没读到"
-        defaultOpen
+      <OverviewPanel
+        title="信号与管线连接"
+        hint="每格显示当前开关状态，点击进入对应配置。"
       >
         <div className="ds-empty">
           {"还没读到当前接线状态。"}
           <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
-            {"用页头「刷新」再取一次;取不到也不影响改开关,属主子模块照常可用。"}
+            {
+              "用页头「刷新总览」再取一次;取不到也不影响改开关,属主子模块照常可用。"
+            }
           </div>
         </div>
-      </Foldable>
+      </OverviewPanel>
     );
   }
   const on = (b: boolean) => (b ? "开" : "关");
@@ -399,13 +405,9 @@ export function RoutingMatrix({
     },
   ];
   return (
-    <Foldable
-      storageKey="manageGuideMatrix"
-      title="路由矩阵(事件类型 × 管线)"
-      hint="每格显示当前开关态,点击直达属主开关。"
-      summary="信号线 × 管线的当前接线一览"
-      // 它是状态仪表盘不是教学,默认展开;熟了的运营者可以自己收起来。
-      defaultOpen
+    <OverviewPanel
+      title="事件类型 × 管线"
+      hint="每格显示当前开关状态，点击进入对应配置。"
     >
       <div style={{ overflowX: "auto" }}>
         <table className="ds-table">
@@ -454,6 +456,6 @@ export function RoutingMatrix({
           "「不接」是设计如此,不是没配。矩阵不另存配置 —— 每个开关只有一个属主,格子点开即到。"
         }
       </div>
-    </Foldable>
+    </OverviewPanel>
   );
 }
