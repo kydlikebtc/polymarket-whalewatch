@@ -77,4 +77,14 @@ describe("GET /api/updown/cycle/[id]", () => {
     expect(adminControl.status).toBe(200);
     expect((await adminControl.json()).cycle).toMatchObject({ id: ids.stop10_cancel, variant: "stop10_cancel" });
   });
+
+  it("公开且打开 showControlGroup:匿名也看得到对照组轮", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, publicVisible: true, showControlGroup: true });
+    db.close();
+    const control = String(ids.stop10_cancel);
+    const res = await GET(new Request(`http://x/api/updown/cycle/${control}`), params(control));
+    expect(res.status).toBe(200);
+    expect((await res.json()).cycle.variant).toBe("stop10_cancel");
+  });
 });
