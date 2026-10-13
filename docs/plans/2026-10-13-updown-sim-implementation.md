@@ -6343,7 +6343,7 @@ EOF
 - **占位符**：无 TBD / TODO；每个代码步骤都给了完整代码。
 - **类型一致性**：`Fill` 字段 snake_case 贯穿 cycle / store / read / 页面；`Trigger {side, tsMs}` 在 cycle / store / read 一致；`SessionStatus.startedAtMs` 在 recorder 与 loop 测试的 FakeSession 一致；`settleMarket` 返回数；`endMarket` 的 `voidReason` 语义在 loop 三处调用一致；`CellStats.coin/duration` 在 `by="variant"` 时为 null，页面只在 `cells` 上按 coin 索引。
 
-## 执行期审查修订（Task 12–13，2026-10-14）
+## 执行期审查修订（Task 12–14，2026-10-14）
 
 执行时由任务审查发现、经裁决并入实现的偏离；正文代码块未逐一改写，以此节与实现为准。
 
@@ -6369,6 +6369,16 @@ EOF
 12. 剔除原因保留原始码（稳定标识符，运营页同码），不翻译。
 
 留给终审/二期：轮明细「首笔成交 vs 整轮合计」混排、曲线刻度本地时区 vs UTC 日点、「16 格总览」写死格数、页面层无 format 之外的测试。
+
+**Task 14（运营分区）**
+
+1. 文案按实现改正：会话「结束后 30 秒关闭」（`SESSION_LINGER_SEC`，brief 误写 5 秒）；「启用录制」管整条链路——关掉时在录窗口整窗剔除、结算停止，不只是 WebSocket；未关闭的会话行显示「未关闭」、计数「—」（计数只在连接关闭时落库）；publicVisible / showControlGroup / 发现停滞三处说明补全；保存失败行内提示。
+2. 状态卡按设计 §10 补列：最后消息距今（会话 `lastMsgMs` 最新值）、每分钟消息数（`msgsPerSec × 60`，页头 Tag 同单位）、`stuck` 数（`overview.byStatus.stuck`，> 0 标红）。
+3. 页头 Tag：`updatedAt` 超过 60 秒先判「状态陈旧」，再看 enabled；状态行为 null 显示「无状态」。
+4. 引擎重启扫尾：新增 `store.closeStaleSessions(db, nowSec, reason)`（`closed_at IS NULL` 的会话行统一写 `closed_at` + `error`），runner 第一拍不论开关执行一次（`sessions.size === 0` 守卫），日志 `[updown] closed N stale sessions (engine_restart)`；会话表对这类行标 `· engine_restart`。
+5. 会话行是否「计数未落库」按 `error === "engine_restart"` 判断，不按 error 真值。
+
+留给终审/二期：`writeStatus` 只累加仍在 Map 里的会话，旧窗口关闭那一拍 `msgsPerSec` 读 0（建议按会话增量）；运营页文案写死引擎常量（建议抽 `lib/updown/constants.ts` 或对表测试）；400 不指明字段、全角逗号、整数 step；分区不自动刷新。
 
 ## 压测结果（Task 0）
 
