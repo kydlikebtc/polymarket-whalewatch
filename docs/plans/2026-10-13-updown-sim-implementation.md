@@ -2531,8 +2531,9 @@ export function settleMarket(
         variant,
         coin: row.coin,
         duration: row.duration,
+        // 三个结局计数按标签记(每轮恰落一格);经济口径只影响 win/loss 两组均值与 n_unfilled_loss。
         no_trigger: r.scenario === "no_trigger" ? 1 : 0,
-        loser: isWin ? 1 : 0,
+        loser: r.scenario === "loser_stopped" ? 1 : 0,
         winner: r.scenario === "winner_stopped" ? 1 : 0,
         both: r.scenario === "both_stopped" ? 1 : 0,
         fills: r.fills.length,
