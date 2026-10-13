@@ -3544,7 +3544,7 @@ export class RecorderSession {
         for (const ch of changes as Record<string, unknown>[]) {
           const id = String(ch.asset_id ?? "");
           if (!id) continue;
-          const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, ch as PriceChange, tsMs);
+          const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, ch as unknown as PriceChange, tsMs);
           this.books.set(id, book);
           this.o.onBook(id, book, tsMs);
         }
@@ -3618,7 +3618,7 @@ class FakeSession implements SessionLike {
   start() { this.startedAtMs = this.nowMs(); }
   stop() { this.stopped = true; }
   status(): SessionStatus {
-    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: 0, reconnects: 0, errors: 0, lastMsgMs: null, startedAtMs: this.startedAtMs };
+    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: 0, reconnects: 0, errors: 0, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: null };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
     const start = this.startedAtMs ?? toMs;
