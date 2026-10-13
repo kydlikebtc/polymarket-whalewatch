@@ -47,6 +47,18 @@ describe("bookState", () => {
     expect(b1.bestBid).toBe(0.08);
   });
 
+  it("best_bid 显式为 0 = 买盘为空:买档清空、bestBid null;缺失则不动买档;best_ask 为 1 = 空卖盘", () => {
+    const b0 = fromSnapshot({ bids: [{ price: "0.35", size: "100" }, { price: "0.18", size: "50" }], asks: [{ price: "0.4", size: "1" }] });
+    const empty = applyPriceChange(b0, { price: "0.5", size: "0", side: "BUY", best_bid: "0", best_ask: "1" }, 1);
+    expect(empty.bids).toEqual([]);
+    expect(empty.bestBid).toBeNull();
+    expect(empty.asks).toEqual([]);
+    expect(empty.bestAsk).toBeNull();
+    const missing = applyPriceChange(b0, { price: "0.2", size: "5", side: "BUY" }, 2);
+    expect(missing.bids.map((l) => l.price)).toEqual([0.35, 0.2, 0.18]);
+    expect(missing.bestBid).toBe(0.35);
+  });
+
   it("SELL 侧改 asks,不碰 bids;非法 price_change 原样返回", () => {
     const b0 = fromSnapshot({ bids: [{ price: "0.1", size: "1" }], asks: [{ price: "0.2", size: "1" }] });
     const b1 = applyPriceChange(b0, { price: "0.15", size: "3", side: "SELL" }, 1);

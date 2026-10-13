@@ -93,17 +93,34 @@ export function applyPriceChange(
   levels.sort(isBid ? descending : ascending);
   let bids = isBid ? levels : book.bids;
   const asks = isBid ? book.asks : levels;
-  const bb = posOrNull(ch.best_bid);
-  const ba = posOrNull(ch.best_ask);
-  if (bb != null) bids = bids.filter((l) => l.price <= bb + 1e-9);
+  // best_bid / best_ask:缺失(undefined / null / 空串 / 非数)→ 回退本地首档;
+  // 显式给了 0(买盘为空)→ 买档整体清空;卖一不在 (0,1) 内(空卖盘哨兵)→ 卖档清空。
+  const bb = bestLevel(ch.best_bid, "bid");
+  const ba = bestLevel(ch.best_ask, "ask");
+  if (bb.kind === "empty") bids = [];
+  else if (bb.kind === "value") bids = bids.filter((l) => l.price <= bb.value + 1e-9);
+  let asks2 = asks;
+  if (ba.kind === "empty") asks2 = [];
   return {
     bids,
-    asks,
-    bestBid: bb ?? bids[0]?.price ?? null,
-    bestAsk: ba ?? asks[0]?.price ?? null,
+    asks: asks2,
+    bestBid: bb.kind === "value" ? bb.value : bb.kind === "empty" ? null : (bids[0]?.price ?? null),
+    bestAsk: ba.kind === "value" ? ba.value : ba.kind === "empty" ? null : (asks2[0]?.price ?? null),
     lastTrade: book.lastTrade,
     tsMs,
   };
+}
+
+type BestLevel = { kind: "missing" } | { kind: "empty" } | { kind: "value"; value: number };
+
+/** 消息里的 best_bid / best_ask 三态:缺失、空侧(bid ≤ 0;ask ≤ 0 或 ≥ 1)、有效值。 */
+function bestLevel(raw: unknown, side: "bid" | "ask"): BestLevel {
+  if (raw == null || raw === "") return { kind: "missing" };
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return { kind: "missing" };
+  if (n <= 0) return { kind: "empty" };
+  if (side === "ask" && n >= 1) return { kind: "empty" };
+  return { kind: "value", value: n };
 }
 
 export function applyLastTrade(
