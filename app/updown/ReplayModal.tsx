@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { CycleDetail } from "../../lib/updown/read";
 import { useLang } from "../i18n";
 import { Modal } from "../ui";
-import { fmtPrice, fmtSignedUsd } from "./format";
+import { fmtPrice, fmtSignedUsd, fmtUsd } from "./format";
 
 /** 单轮回放:买一路径(Up 实线 / Down 虚线)+ 止损线 + 成交点 + 成交明细。 */
 export function ReplayModal({
@@ -28,12 +28,21 @@ export function ReplayModal({
       const tok = window.localStorage.getItem("adminToken") ?? "";
       if (tok) headers["x-admin-token"] = tok;
     }
+    let cancelled = false;
     fetch(`/api/updown/cycle/${id}`, { cache: "no-store", headers })
       .then(async (r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        setDetail((await r.json()) as CycleDetail);
+        const json = (await r.json()) as CycleDetail;
+        if (cancelled) return;
+        setDetail(json);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [id, preview]);
 
   const W = 720;
@@ -171,9 +180,11 @@ export function ReplayModal({
                   <td className="is-right">
                     {fmtPrice(f.avg_price)} ×{f.shares_sold}
                   </td>
-                  <td className="is-right">{f.slippage_usd.toFixed(3)}</td>
                   <td className="is-right">
-                    {f.fee == null ? "—" : f.fee.toFixed(3)}
+                    {fmtSignedUsd(f.slippage_usd, 3)}
+                  </td>
+                  <td className="is-right">
+                    {f.fee == null ? "—" : fmtUsd(f.fee, 3)}
                   </td>
                 </tr>
               ))}

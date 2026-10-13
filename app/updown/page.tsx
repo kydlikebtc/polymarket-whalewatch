@@ -378,7 +378,7 @@ export default function UpdownPage() {
           >
             <h2 style={{ marginTop: 0 }}>{t("16 格总览")}</h2>
             <GridTable
-              cells={view.cells}
+              cells={view.cells.filter((c) => c.variant === view.query.variant)}
               coins={coins}
               metric={metric}
               selected={{ coin: filters.coin, duration: filters.duration }}
