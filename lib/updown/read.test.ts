@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
+import type { PathJson } from "./path";
 import { buildUpdownView, getCycleDetail, listCycles, parseUpdownQuery } from "./read";
 import { DEFAULT_UPDOWN_SETTINGS } from "./settings";
 import * as store from "./store";
@@ -75,6 +76,32 @@ describe("buildUpdownView / getCycleDetail", () => {
     expect(after.cells).toEqual(before.cells);
     expect(after.curves).toEqual(before.curves);
     expect(after.summary).toEqual(before.summary);
+    db.close();
+  });
+
+  it("getCycleDetail 解压 path_gz 还原出与写入逐字段相同的 PathJson;解不开的 path_gz 记一行 warn、按无路径返回", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, {
+      conditionId: "0xz1", slug: "sol-updown-15m-1800000000", coin: "sol", duration: "15m",
+      windowStart: T0, windowEnd: T0 + 900, upToken: "zu", downToken: "zd", feesEnabled: true, feeSchedule: null,
+    }, T0 - 100);
+    store.openCycles(db, store.getMarket(db, "0xz1")!, VARIANTS, 60, T0);
+    const path: PathJson = {
+      v: 1, t0: T0, n: 900,
+      up: { bb: Array.from({ length: 900 }, (_, i) => (i < 3 ? null : 500 + (i % 9))), ba: Array.from({ length: 900 }, () => 512), lt: Array.from({ length: 900 }, () => null) },
+      down: { bb: Array.from({ length: 900 }, (_, i) => 480 - (i % 11)), ba: Array.from({ length: 900 }, () => 490), lt: Array.from({ length: 900 }, () => 485) },
+      ladders: [{ t: T0 + 700, side: "down", bids: [[290, 1200.5], [280, 33], [270, 5.25]] }],
+    };
+    store.endMarket(db, "0xz1", { pathJson: JSON.stringify(path), msgCount: 2700, downtimeSec: 0, nowSec: T0 + 915, voidReason: null });
+    const id = store.listCyclesOf(db, "0xz1")[0].id;
+    expect(getCycleDetail(db, id)?.path).toEqual(path);
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    db.prepare("UPDATE updown_markets SET path_gz = ? WHERE condition_id = '0xz1'").run(Buffer.from("not gzip"));
+    expect(getCycleDetail(db, id)).toMatchObject({ path: null, market: { slug: "sol-updown-15m-1800000000" } });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toMatch(new RegExp(`^\\[updown\\] cycle ${id}: path_gz undecodable \\(8 bytes\\)`));
+    warn.mockRestore();
     db.close();
   });
 

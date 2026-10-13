@@ -147,14 +147,14 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 | 表 | 键 | 主要列 |
 | --- | --- | --- |
-| `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_json、resolved_at、discovered_at |
+| `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_gz（路径 JSON 的 gzip）、resolved_at、discovered_at |
 | `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at |
 | `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
 | `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、error |
 
 `fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, exec_ts_ms, exec_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, slippage_usd, levels, partial}`。
 
-`path_json`（版本 1）：
+路径 JSON（版本 1）按 gzip（level 6）压缩后存 `path_gz BLOB`（读侧 `getCycleDetail` 解压，页面与回放拿到的仍是下面这个对象；2026-10-14 终审修复波由 `path_json TEXT` 改来，本分支早期建出的 dev 库由建表守卫 `ADD COLUMN path_gz` 补列、旧列不删不读）：
 
 ```json
 {
@@ -173,11 +173,30 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 | 项目 | 每天 |
 | --- | --- |
-| 市场数 | 约 3072 |
+| 市场数 | 约 3072（2304 个 5m + 768 个 15m 窗口） |
 | 轮明细行（第一阶段 1 变体 / 第二阶段 8 变体） | 约 3072 / 24576 |
-| 路径体积 | 约 10 MB |
+| 路径体积（gzip 后，见下表） | 约 17–32 MB（低侧占比 50% 时约 24 MB）；未压缩约 76–132 MB |
 
-默认保留：路径 14 天，轮明细 90 天，日汇总永久。矩阵与曲线读 `updown_daily`，轮明细表才读 `updown_cycles`。
+路径体积实测（2026-10-14 终审修复波，替代初稿「约 10 MB/天」的估计）：抛弃式生成器（`/tmp/ww-updown-pathsize/gen.mts`，不入库）驱动真实的 `createPathBuilder`，每边每秒 3 次盘口更新，一侧买一 ≤ 0.30 占窗口 30% / 50% / 70%（这些秒每秒记一条 5 档阶梯），每格 20 个种子取均值；1 KB = 1000 字节、1 MB = 10^6 字节。阶梯每档份额每次随机抽取，而真实盘口相邻秒的阶梯多半不变，所以压缩比偏保守。
+
+| 窗口 | 低侧占比 | 原始 JSON（旧 `path_json`） | gzip level 6（`path_gz`） | 压缩比 |
+| --- | --- | --- | --- | --- |
+| 5m | 30% | 16.5 KB | 3.8 KB | 4.35× |
+| 5m | 50% | 22.6 KB | 5.5 KB | 4.12× |
+| 5m | 70% | 28.7 KB | 7.2 KB | 4.02× |
+| 15m | 30% | 49.3 KB | 10.4 KB | 4.72× |
+| 15m | 50% | 67.6 KB | 15.4 KB | 4.40× |
+| 15m | 70% | 86.0 KB | 20.1 KB | 4.28× |
+
+| 低侧占比 | 每天未压缩 | 每天 gzip | 旧默认（未压缩 × 14 天） | 新默认（gzip × 7 天） |
+| --- | --- | --- | --- | --- |
+| 30% | 75.9 MB | 16.8 MB | 1063 MB | 117 MB |
+| 50% | 104.1 MB | 24.4 MB | 1457 MB | 171 MB |
+| 70% | 132.3 MB | 31.9 MB | 1852 MB | 223 MB |
+
+路径与其它表同在 `data.sqlite`（`lib/dbBackup.ts` 每日快照），所以默认保留同时下调。`/manage` 涨跌模拟分区的录制器表显示「路径存储 N MB / M 市场」（`/api/admin/updown` 的 `overview.pathBytes` / `pathMarkets`），上线后以它校正上表。
+
+默认保留：路径 7 天（2026-10-14 由 14 天下调，见上表），轮明细 90 天，日汇总永久。矩阵与曲线读 `updown_daily`，轮明细表才读 `updown_cycles`。
 
 `config` 行 `updown_sim`：
 
@@ -187,7 +206,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
   "notional": { "5m": 20, "15m": 60 },
   "execDelayMs": 250,
   "publicVisible": false, "showControlGroup": false,
-  "pathRetentionDays": 14, "cycleRetentionDays": 90 }
+  "pathRetentionDays": 7, "cycleRetentionDays": 90 }
 ```
 
 本金改动只影响之后开的轮，每轮把自己的 notional 存在行里。
@@ -290,7 +309,7 @@ TDD 逐模块，先红后绿：
 | D7 | 分阶段：第一阶段只 `stop10_keep` × 16 市场类型；第二阶段全部变体 | 2026-10-13 |
 | D8 | 独立页面，不进顶部导航 | 2026-10-13 |
 
-设计者默认拍板、用户可推翻：执行延迟默认 250 毫秒；公开可见默认关；对照组默认折叠；止损严格「≤」；断线 2 秒即 `void`；路径保留 14 天（含 ≤ 0.30 的阶梯快照）、轮明细 90 天；文档放 `docs/plans/` 而非 superpowers 默认目录。
+设计者默认拍板、用户可推翻：执行延迟默认 250 毫秒；公开可见默认关；对照组默认折叠；止损严格「≤」；断线 2 秒即 `void`；路径保留 7 天（含 ≤ 0.30 的阶梯快照；初稿 14 天，2026-10-14 按 §7 实测体积下调）、轮明细 90 天；文档放 `docs/plans/` 而非 superpowers 默认目录。
 
 ## 15. 全仓改动清单（第一阶段）
 

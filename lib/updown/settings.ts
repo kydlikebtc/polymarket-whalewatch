@@ -19,7 +19,8 @@ export const DEFAULT_UPDOWN_SETTINGS: UpdownSettings = {
   execDelayMs: 250,
   publicVisible: false,
   showControlGroup: false,
-  pathRetentionDays: 14,
+  // 路径(含 ≤ 0.30 的阶梯快照)gzip 后实测约 17–32 MB/天,7 天稳态约 120–220 MB(设计 §7);轮明细不受影响。
+  pathRetentionDays: 7,
   cycleRetentionDays: 90,
 };
 

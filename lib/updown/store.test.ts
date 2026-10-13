@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../db";
 import type { CycleResult } from "./cycle";
@@ -107,6 +108,32 @@ describe("updown store", () => {
     db.close();
   });
 
+  it("endMarket 把路径 JSON 以 gzip 落 path_gz:gzip 魔数、比原文小、解压后与原文逐字节相同;pathJson 为 null 不存", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.upsertMarket(db, market({ conditionId: "0xc2", slug: "eth-updown-5m-1800000000", coin: "eth", upToken: "up2", downToken: "down2" }), 1);
+    for (const cid of ["0xc1", "0xc2"]) store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, T0);
+    const side = (base: number) => ({
+      bb: Array.from({ length: 300 }, (_, i) => base + (i % 7)),
+      ba: Array.from({ length: 300 }, (_, i) => base + 10 + (i % 5)),
+      lt: Array.from({ length: 300 }, (_, i) => (i < 20 ? null : base + 5)),
+    });
+    const path = {
+      v: 1, t0: T0, n: 300, up: side(880), down: side(90),
+      ladders: [{ t: T0 + 200, side: "down", bids: [[100, 798.4], [90, 644.9], [80, 12.5]] }],
+    };
+    const json = JSON.stringify(path);
+    store.endMarket(db, "0xc1", { pathJson: json, msgCount: 9, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+    store.endMarket(db, "0xc2", { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+    const gz = store.getMarket(db, "0xc1")!.path_gz!;
+    expect(Buffer.isBuffer(gz)).toBe(true);
+    expect([gz[0], gz[1]]).toEqual([0x1f, 0x8b]);
+    expect(gz.length).toBeLessThan(Buffer.byteLength(json));
+    expect(gunzipSync(gz).toString("utf8")).toBe(json);
+    expect(store.getMarket(db, "0xc2")!.path_gz).toBeNull();
+    db.close();
+  });
+
   it("markStuck 只动 ended;pruneRetention 删路径与到期轮,日汇总不动", () => {
     const db = openDb(":memory:");
     store.upsertMarket(db, market(), 1);
@@ -114,9 +141,12 @@ describe("updown store", () => {
     store.endMarket(db, "0xc1", { pathJson: "{}", msgCount: 1, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
     store.markStuck(db, "0xc1");
     expect(store.getMarket(db, "0xc1")!.status).toBe("stuck");
+    expect(store.getMarket(db, "0xc1")!.path_gz).not.toBeNull();
+    expect(store.pruneRetention(db, T0 + 300 + 13 * 86_400, { path: 14, cycle: 90 })).toMatchObject({ paths: 0 });
+    expect(store.getMarket(db, "0xc1")!.path_gz).not.toBeNull(); // 未到期的路径不动
     const r = store.pruneRetention(db, T0 + 300 + 15 * 86_400, { path: 14, cycle: 90 });
     expect(r).toMatchObject({ paths: 1, cycles: 0, markets: 0 });
-    expect(store.getMarket(db, "0xc1")!.path_json).toBeNull();
+    expect(store.getMarket(db, "0xc1")!.path_gz).toBeNull();
     const r2 = store.pruneRetention(db, T0 + 300 + 91 * 86_400, { path: 14, cycle: 90 });
     expect(r2).toMatchObject({ cycles: 1, markets: 1 });
     db.close();
@@ -265,7 +295,7 @@ describe("updown store:绑定规则", () => {
     store.endMarket(db, "0xc1", { pathJson: "{}", msgCount: 99, downtimeSec: 300, nowSec: T0 + 301, voidReason: "engine_restart" });
     const daily = () => db.prepare("SELECT n, n_void FROM updown_daily WHERE variant = 'stop10_keep'").get();
     expect(daily()).toEqual({ n: 0, n_void: 1 });
-    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "ended", path_json: null, msg_count: 7, downtime_sec: 30 });
+    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "ended", path_gz: null, msg_count: 7, downtime_sec: 30 });
     expect(store.listCyclesOf(db, "0xc1")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
     expect(store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400)).toBe(0);
     expect(daily()).toEqual({ n: 0, n_void: 1 });

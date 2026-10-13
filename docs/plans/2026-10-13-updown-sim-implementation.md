@@ -6322,13 +6322,13 @@ gh pr create --title "feat: 涨跌模拟单 /updown(加密 5m/15m 拆分+止损�
 - 设计:docs/plans/2026-10-13-updown-sim-design.md;计划:docs/plans/2026-10-13-updown-sim-implementation.md(含压测结果)。
 
 ## 合并前请确认
-- 可在 /manage 调的:执行延迟(默认 250ms)、每轮金额(5m $20 / 15m $60)、币种、公开可见 / 对照组开关、路径保留 14 天 / 轮明细 90 天。写死在代码里的:断线累计 > 2 秒整窗 void(`DOWNTIME_VOID_SEC`)、窗口开始 15 秒内触发打 `early_trigger`、发现停滞 600 秒扣心跳。
+- 可在 /manage 调的:执行延迟(默认 250ms)、每轮金额(5m $20 / 15m $60)、币种、公开可见 / 对照组开关、路径保留 7 天 / 轮明细 90 天。写死在代码里的:断线累计 > 2 秒整窗 void(`DOWNTIME_VOID_SEC`)、窗口开始 15 秒内触发打 `early_trigger`、发现停滞 600 秒扣心跳。
 - 页面馈送端点不进 api-access 契约(§16 已注明)。
 
 ## 部署后
 1. `/manage → 对外产出 → 涨跌模拟` 勾「启用录制」保存。
 2. `/status` 看 `updown_sim` 心跳;日志看 `[updown] session open / armed / fill / ended / settled`。
-3. 24 小时后看 `/manage → 对外产出 → 涨跌模拟` 的 void 计数、每分钟消息数、stuck 数,并在主机上看 sqlite 文件大小(站内不显示库大小);7 天后读 `/updown` 的 16 格。
+3. 24 小时后看 `/manage → 对外产出 → 涨跌模拟` 的 void 计数、每分钟消息数、stuck 数与录制器表的「路径存储 N MB / M 市场」(路径 gzip 后实测约 17–32 MB/天,7 天保留的稳态约 120–220 MB;明显偏大就调低「路径保留天」);7 天后读 `/updown` 的 16 格。
 
 ## 测试
 - `npm test` / `npm run typecheck` / `npm run build:webpack` 全绿(见 CI)。
@@ -6379,6 +6379,19 @@ EOF
 5. 会话行是否「计数未落库」按 `error === "engine_restart"` 判断，不按 error 真值。
 
 留给终审/二期：`writeStatus` 只累加仍在 Map 里的会话，旧窗口关闭那一拍 `msgsPerSec` 读 0（建议按会话增量）；运营页文案写死引擎常量（建议抽 `lib/updown/constants.ts` 或对表测试）；400 不指明字段、全角逗号、整数 step；分区不自动刷新。
+
+**终审修复波（整分支终审的 5 条 Important + 裁决并入的 minor，F1–F6，2026-10-14）**
+
+1. F1 结算拉取不再卡拍：`settle()` 每拍只取按 `window_end` 最早的 `SETTLE_BATCH_MAX = 40` 个待结算市场；meta 拉取改为与发现层同款的单次在飞 + `Promise.race` 预算（`SETTLE_WAIT_MS = 3000`）——超时本拍不结算、拉取继续在飞（返回时 `getMarketMeta` 已写进 `market_meta` 缓存，下一拍重新请求即命中），在飞期间不起第二次；`[updown] settlement meta fetch in flight (N pending, waited Xms)` 每分钟至多一行（N = 本拍要结算的市场数，X = 这次拉取已在飞的毫秒数）。设计 §6「结算每分钟至多 1 次分块请求」改写为实际行为（缓存 TTL 30 秒、closed 行永久缓存、每拍至多 40 个、每拍最多等 3 秒）。
+2. F2 stuck 不再是终态：`STUCK_RETRY_SEC = 3600`，每小时把 `window_end` 最早的至多 40 个 stuck 市场并进同一次 meta 拉取，终局可用即经同一路径 `settleMarket`（本就接受 stuck 行）；仍不可用的留在 stuck、不重标、不逐个再点名，每次复查一行 `[updown] stuck sweep: N retried, M settled`；拉取超时 / 在飞时这次复查不算做过（下一拍再试），runner 第一拍即复查。`price_unusable` 判 stuck 的 warn 附 `cid` 与 `PRICE_UNUSABLE_REMEDY`。设计 §3 同步。
+3. F3 路径压缩存储：`updown_markets.path_json TEXT` → `path_gz BLOB`（gzip level 6；`store.endMarket` 压缩、`read.getCycleDetail` 解压，`PathJson` 类型与页面 / 回放不变，解不开的记 warn 按无路径返回）；建表守卫对本分支早期建出的 dev 库 `ALTER TABLE updown_markets ADD COLUMN path_gz BLOB`（`PRAGMA table_info` 判断，幂等，从不删列）；`pruneRetention` 置空 `path_gz`；默认 `pathRetentionDays` 14 → 7（zod 区间不变）；`/api/admin/updown` 的 `overview` 加 `pathBytes`（`COALESCE(SUM(LENGTH(path_gz)), 0)`）与 `pathMarkets`（`COUNT(path_gz)`），`/manage` 录制器表加「路径存储 N MB / M 市场」列；下方 PR 正文「部署后」第 3 步与「合并前请确认」的保留天数同步。实测（设计 §7 两张表，抛弃式生成器复现了终审给出的原始体积）：
+
+   | 窗口 | 原始 JSON（低侧 30% / 50% / 70%） | gzip level 6 | 压缩比 |
+   | --- | --- | --- | --- |
+   | 5m | 16.5 / 22.6 / 28.7 KB | 3.8 / 5.5 / 7.2 KB | 4.0–4.4× |
+   | 15m | 49.3 / 67.6 / 86.0 KB | 10.4 / 15.4 / 20.1 KB | 4.3–4.7× |
+
+   每天（2304 个 5m + 768 个 15m 窗口）：未压缩 75.9 / 104.1 / 132.3 MB → gzip 16.8 / 24.4 / 31.9 MB；稳态由约 1.06–1.85 GB（未压缩 × 14 天）降到约 117–223 MB（gzip × 7 天）。偏离：brief 写的 `COUNT(path_gz IS NOT NULL)` 在 SQLite 里数的是全部行（该表达式恒为 0 / 1、从不为 NULL），实现取其本意用 `COUNT(path_gz)`（测试里 3 个市场 2 个有路径，字面写法会得 3）。
 
 ## 压测结果（Task 0）
 

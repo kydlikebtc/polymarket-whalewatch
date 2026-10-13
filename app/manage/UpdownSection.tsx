@@ -39,9 +39,18 @@ interface Payload {
     byStatus: Record<string, number>;
     settled24h: number;
     void24h: number;
+    /** 路径 gzip 后的总字节数 / 还存着路径的市场数(/api/admin/updown 的 overview)。 */
+    pathBytes: number;
+    pathMarkets: number;
     sessions: SessionRow[];
   };
 }
+
+/** 字节 → 「N MB」(1 MB = 10^6 字节,与设计 §7 实测表同一口径);不足 100 MB 保留两位小数。 */
+const fmtMB = (bytes: number): string => {
+  const mb = bytes / 1e6;
+  return `${mb >= 100 ? mb.toFixed(0) : mb.toFixed(2)} MB`;
+};
 
 export default function UpdownSection({ token }: { token: string }) {
   const [data, setData] = useState<Payload | null>(null);
@@ -408,6 +417,12 @@ export default function UpdownSection({ token }: { token: string }) {
               </th>
               <th className="is-right">市场状态计数</th>
               <th className="is-right">24h 结算 / 剔除</th>
+              <th
+                className="is-right"
+                title="库里每秒路径(gzip)的总体积 / 还存着路径的市场数;超过「路径保留天」的路径每小时裁剪"
+              >
+                路径存储
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -453,6 +468,10 @@ export default function UpdownSection({ token }: { token: string }) {
               </td>
               <td className="is-right" data-label="24h 结算 / 剔除">
                 {data.overview.settled24h} / {data.overview.void24h}
+              </td>
+              <td className="is-right" data-label="路径存储">
+                {fmtMB(data.overview.pathBytes ?? 0)} /{" "}
+                {data.overview.pathMarkets ?? 0} 市场
               </td>
             </tr>
           </tbody>

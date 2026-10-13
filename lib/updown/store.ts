@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import type { DB } from "../db";
 import { parseFeeSchedule } from "../fees";
 import type { CycleResult } from "./cycle";
@@ -28,7 +29,8 @@ export interface UpdownMarketRow {
   winner: number | null;
   downtime_sec: number;
   msg_count: number;
-  path_json: string | null;
+  /** 每秒路径 JSON(PathJson)的 gzip;null = 无路径(void / 已按保留期裁剪)。读侧见 read.getCycleDetail。 */
+  path_gz: Buffer | null;
   resolved_at: number | null;
   discovered_at: number;
 }
@@ -185,7 +187,14 @@ export function saveCycleProgress(
   ).run(JSON.stringify(fills), JSON.stringify(triggers), conditionId, variant);
 }
 
+/**
+ * 路径按 gzip level 6 落库(path_gz):原 JSON 实测 5m 窗口 16–29 KB、15m 窗口 49–86 KB,约 100 MB/天;
+ * 压缩 4.0–4.7 倍(设计 §7 实测表)。
+ */
+export const PATH_GZIP_LEVEL = 6;
+
 export interface EndMarketInput {
+  /** 路径 JSON 原文;endMarket 负责压缩进 path_gz。null = 不存路径。 */
   pathJson: string | null;
   msgCount: number;
   downtimeSec: number;
@@ -202,10 +211,11 @@ ON CONFLICT(day, variant, coin, duration) DO UPDATE SET n_void = n_void + 1, upd
 export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void {
   const row = getMarket(db, conditionId);
   if (!row) return;
+  const pathGz = p.pathJson == null ? null : gzipSync(p.pathJson, { level: PATH_GZIP_LEVEL });
   db.transaction(() => {
     db.prepare(
-      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ? AND status IN ('upcoming','live')",
-    ).run(p.pathJson, p.msgCount, p.downtimeSec, conditionId);
+      "UPDATE updown_markets SET status='ended', path_gz = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ? AND status IN ('upcoming','live')",
+    ).run(pathGz, p.msgCount, p.downtimeSec, conditionId);
     if (p.voidReason) {
       const vars = db
         .prepare("SELECT variant FROM updown_cycles WHERE condition_id = ? AND status = 'armed'")
@@ -385,7 +395,7 @@ export function pruneRetention(
   const pathBefore = nowSec - days.path * 86_400;
   const cycleBefore = nowSec - days.cycle * 86_400;
   const paths = db
-    .prepare("UPDATE updown_markets SET path_json = NULL WHERE path_json IS NOT NULL AND window_end < ?")
+    .prepare("UPDATE updown_markets SET path_gz = NULL WHERE path_gz IS NOT NULL AND window_end < ?")
     .run(pathBefore).changes;
   // 到期窗口的轮不论状态一起删(stuck 市场下永远 ended 的轮、从未挂起的 upcoming 市场都不能成为孤儿)。
   const cycles = db

@@ -15,6 +15,9 @@ afterAll(() => {
   process.env.ADMIN_TOKEN = saved.adminToken;
 });
 const { GET, POST } = await import("./route");
+const { openDb } = await import("../../../../lib/db");
+const store = await import("../../../../lib/updown/store");
+const { VARIANTS } = await import("../../../../lib/updown/variants");
 const ADMIN = { "x-admin-token": "test-admin-secret", "content-type": "application/json" };
 
 describe("/api/admin/updown", () => {
@@ -23,9 +26,33 @@ describe("/api/admin/updown", () => {
     const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
     expect(body.settings.enabled).toBe(false);
     expect(body.defaults.notional).toEqual({ "5m": 20, "15m": 60 });
+    expect(body.defaults.pathRetentionDays).toBe(7);
     expect(body.variants.map((v: { code: string }) => v.code)).toEqual(["stop10_keep"]);
     expect(body.status).toBeNull();
-    expect(body.overview).toMatchObject({ byStatus: {}, settled24h: 0, void24h: 0, sessions: [] });
+    expect(body.overview).toMatchObject({ byStatus: {}, settled24h: 0, void24h: 0, pathBytes: 0, pathMarkets: 0, sessions: [] });
+  });
+
+  it("overview 露出路径存储:pathBytes = 全部 path_gz 的字节和,pathMarkets = 还存着路径的市场数(无路径的不算)", async () => {
+    const T0 = 1_800_000_000;
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      const seed = (cid: string, coin: string, pathJson: string | null) => {
+        store.upsertMarket(db, { conditionId: cid, slug: `${coin}-updown-5m-${T0}`, coin, duration: "5m", windowStart: T0, windowEnd: T0 + 300, upToken: `${cid}u`, downToken: `${cid}d`, feesEnabled: true, feeSchedule: null }, T0 - 100);
+        store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, T0);
+        store.endMarket(db, cid, { pathJson, msgCount: 1, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+      };
+      seed("0xp1", "btc", JSON.stringify({ v: 1, t0: T0, n: 300, pad: "0123456789".repeat(400) }));
+      seed("0xp2", "eth", JSON.stringify({ v: 1, t0: T0, n: 300, pad: "abcdefghij".repeat(100) }));
+      seed("0xp3", "sol", null); // void / 无路径
+      const bytes = ["0xp1", "0xp2"].reduce((a, cid) => a + store.getMarket(db, cid)!.path_gz!.length, 0);
+      expect(bytes).toBeGreaterThan(0);
+      const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
+      expect(body.overview).toMatchObject({ pathBytes: bytes, pathMarkets: 2 });
+    } finally {
+      db.prepare("DELETE FROM updown_cycles").run();
+      db.prepare("DELETE FROM updown_markets").run();
+      db.close();
+    }
   });
 
   it("POST 归一化后落库并回读;坏体 400", async () => {

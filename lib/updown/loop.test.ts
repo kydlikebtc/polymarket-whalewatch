@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
 import type { MarketMeta } from "../gamma";
@@ -206,7 +207,7 @@ describe("createUpdownRunner", () => {
     const ended = store.getMarket(db, "btc-5m-1800000000")!;
     expect(ended.status).toBe("ended");
     expect(ended.downtime_sec).toBe(0);
-    const path = JSON.parse(ended.path_json!);
+    const path = JSON.parse(gunzipSync(ended.path_gz!).toString("utf8")); // 路径以 gzip 落 path_gz
     expect(path.down.bb[100]).toBe(90);
     expect(path.ladders.some((l: { side: string; t: number }) => l.side === "down" && l.t === T0 + 100)).toBe(true);
     expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
@@ -374,7 +375,7 @@ describe("createUpdownRunner", () => {
     expect(s.voided).toBe(1);
     expect(store.listCyclesOf(db, "missed")).toMatchObject([{ status: "void", void_reason: "not_recorded" }]);
     expect(db.prepare("SELECT n, n_void FROM updown_daily WHERE coin='btc' AND duration='5m'").get()).toEqual({ n: 0, n_void: 1 });
-    expect(store.getMarket(db, "missed")).toMatchObject({ status: "settled", winner: null, downtime_sec: 300, path_json: null });
+    expect(store.getMarket(db, "missed")).toMatchObject({ status: "settled", winner: null, downtime_sec: 300, path_gz: null });
     db.close();
   });
 

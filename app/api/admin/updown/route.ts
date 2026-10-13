@@ -40,10 +40,17 @@ function overview(db: ReturnType<typeof openDash>) {
   const byStatus = Object.fromEntries(
     (db.prepare("SELECT status, COUNT(*) AS n FROM updown_markets GROUP BY status").all() as { status: string; n: number }[]).map((r) => [r.status, r.n]),
   );
+  // 路径存储(gzip 后的字节数 / 还存着路径的市场数):部署后核对库增长不必上主机。
+  // COUNT(path_gz) 只数非 NULL;空表时 SUM 是 NULL → 0。
+  const path = db
+    .prepare("SELECT COALESCE(SUM(LENGTH(path_gz)), 0) AS bytes, COUNT(path_gz) AS markets FROM updown_markets")
+    .get() as { bytes: number; markets: number };
   return {
     byStatus,
     settled24h: count("SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'settled' AND settled_at >= ?", dayAgo),
     void24h: count("SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'void' AND window_start >= ?", dayAgo),
+    pathBytes: path.bytes,
+    pathMarkets: path.markets,
     sessions: db
       .prepare("SELECT id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error FROM updown_sessions ORDER BY id DESC LIMIT 10")
       .all(),

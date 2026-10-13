@@ -1,5 +1,23 @@
 import type { DB } from "../db";
 
+/**
+ * 建表之后才加的列:本分支早期建出的 dev 库里表已存在、CREATE TABLE IF NOT EXISTS 不会补列,
+ * 缺哪列就 ADD COLUMN 补哪列(幂等:列已在就跳过)。从不删列 —— 旧的 path_json 列留在旧库里不再读写。
+ */
+const ADDED_COLUMNS: readonly { table: string; column: string; decl: string }[] = [
+  // 路径改存 gzip(终审修复波 F3):原 path_json TEXT 实测约 100 MB/天,压缩后约 1/4。
+  { table: "updown_markets", column: "path_gz", decl: "BLOB" },
+];
+
+function addMissingColumns(db: DB): void {
+  for (const { table, column, decl } of ADDED_COLUMNS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (cols.length === 0 || cols.some((c) => c.name === column)) continue;
+    db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`).run();
+    console.log(`[updown] schema: added missing column ${table}.${column} (table predates it)`);
+  }
+}
+
 /** 幂等建表。设计 §7。全部 NOT NULL 计数列带 DEFAULT 0,便于日汇总用 upsert 局部写。 */
 export function initializeUpdownSchema(db: DB): void {
   db.exec(`
@@ -8,7 +26,7 @@ export function initializeUpdownSchema(db: DB): void {
       window_start INTEGER NOT NULL, window_end INTEGER NOT NULL, up_token TEXT NOT NULL, down_token TEXT NOT NULL,
       fees_enabled INTEGER NOT NULL DEFAULT 0, fee_json TEXT, status TEXT NOT NULL DEFAULT 'upcoming',
       winner INTEGER, downtime_sec REAL NOT NULL DEFAULT 0, msg_count INTEGER NOT NULL DEFAULT 0,
-      path_json TEXT, resolved_at INTEGER, discovered_at INTEGER NOT NULL
+      path_gz BLOB, resolved_at INTEGER, discovered_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_updown_markets_status ON updown_markets(status, window_end);
     CREATE INDEX IF NOT EXISTS idx_updown_markets_type ON updown_markets(coin, duration, window_start);
@@ -44,4 +62,5 @@ export function initializeUpdownSchema(db: DB): void {
       reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT
     );
   `);
+  addMissingColumns(db);
 }

@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
 import { initializeUpdownSchema } from "./schema";
+
+const columnsOf = (db: ReturnType<typeof openDb>, table: string): string[] =>
+  (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
 
 describe("updown schema", () => {
   it("openDb 建出四张表,重复 openDb 幂等", () => {
@@ -32,6 +35,48 @@ describe("updown schema", () => {
     expect(() => initializeUpdownSchema(db)).not.toThrow();
     const n = (db.prepare("SELECT COUNT(*) AS n FROM updown_cycles WHERE condition_id = 'c1' AND variant = 'stop10_keep'").get() as { n: number }).n;
     expect(n).toBe(1);
+    db.close();
+  });
+
+  it("新库建表就带 path_gz(路径 gzip)、不带 path_json,不走补列", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const db = openDb(":memory:");
+    expect(columnsOf(db, "updown_markets")).toContain("path_gz");
+    expect(columnsOf(db, "updown_markets")).not.toContain("path_json");
+    expect(log.mock.calls.filter(([m]) => String(m).includes("added missing column"))).toEqual([]);
+    log.mockRestore();
+    db.close();
+  });
+
+  it("本分支早期建的 dev 库(updown_markets 只有 path_json):补 path_gz 列一次,重跑幂等,从不删列,已有行原样", () => {
+    const db = openDb(":memory:");
+    // 换成旧版建表语句(当时的列,含 path_json、不含 path_gz)
+    db.exec(`DROP TABLE updown_markets;
+      CREATE TABLE updown_markets (
+        condition_id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, coin TEXT NOT NULL, duration TEXT NOT NULL,
+        window_start INTEGER NOT NULL, window_end INTEGER NOT NULL, up_token TEXT NOT NULL, down_token TEXT NOT NULL,
+        fees_enabled INTEGER NOT NULL DEFAULT 0, fee_json TEXT, status TEXT NOT NULL DEFAULT 'upcoming',
+        winner INTEGER, downtime_sec REAL NOT NULL DEFAULT 0, msg_count INTEGER NOT NULL DEFAULT 0,
+        path_json TEXT, resolved_at INTEGER, discovered_at INTEGER NOT NULL
+      );`);
+    db.prepare(
+      `INSERT INTO updown_markets (condition_id, slug, coin, duration, window_start, window_end, up_token, down_token, path_json, discovered_at)
+       VALUES ('c1', 'btc-updown-5m-1800000000', 'btc', '5m', 1800000000, 1800000300, 'u', 'd', '{"v":1}', 1)`,
+    ).run();
+    expect(columnsOf(db, "updown_markets")).not.toContain("path_gz");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    initializeUpdownSchema(db);
+    initializeUpdownSchema(db);
+    const cols = columnsOf(db, "updown_markets");
+    expect(cols.filter((c) => c === "path_gz")).toHaveLength(1);
+    expect(cols).toContain("path_json"); // 从不删列
+    expect(db.prepare("SELECT condition_id, path_json, path_gz FROM updown_markets").all()).toEqual([
+      { condition_id: "c1", path_json: '{"v":1}', path_gz: null },
+    ]);
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
+      "[updown] schema: added missing column updown_markets.path_gz (table predates it)",
+    ]);
+    log.mockRestore();
     db.close();
   });
 

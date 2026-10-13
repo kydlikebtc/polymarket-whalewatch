@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import type { DB } from "../db";
 import type { PathJson } from "./path";
 import type { UpdownSettings } from "./settings";
@@ -271,15 +272,28 @@ export interface CycleDetail {
   path: PathJson | null;
 }
 
+/** path_gz(store.endMarket 写入的 gzip)→ PathJson;解不开 / 不是 JSON 记一行警告并按「无路径」处理,不让回放 500。 */
+function decodePath(gz: Buffer | null, cycleId: number): PathJson | null {
+  if (gz == null) return null;
+  try {
+    return JSON.parse(gunzipSync(gz).toString("utf8")) as PathJson;
+  } catch (e) {
+    console.warn(
+      `[updown] cycle ${cycleId}: path_gz undecodable (${gz.length} bytes): ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return null;
+  }
+}
+
 /** allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null)。 */
 export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly string[]): CycleDetail | null {
   const r = db
     .prepare(
-      `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_json
+      `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_gz
          FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE c.id = ?`,
     )
     .get(id) as
-    | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_json: string | null })
+    | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_gz: Buffer | null })
     | undefined;
   if (!r) return null;
   if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
@@ -296,6 +310,6 @@ export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly strin
       downtimeSec: r.downtime_sec,
       msgCount: r.msg_count,
     },
-    path: r.path_json ? parseJson<PathJson | null>(r.path_json, null) : null,
+    path: decodePath(r.path_gz, r.id),
   };
 }

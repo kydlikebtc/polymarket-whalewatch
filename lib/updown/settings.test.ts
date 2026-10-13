@@ -5,7 +5,7 @@ import { DEFAULT_UPDOWN_SETTINGS, getUpdownSettings, setUpdownSettings } from ".
 describe("updown settings", () => {
   afterEach(vi.restoreAllMocks);
 
-  it("无配置行 → 默认:关、8 币、5m $20 / 15m $60、延迟 250ms、不公开、路径 14 天、轮 90 天", () => {
+  it("无配置行 → 默认:关、8 币、5m $20 / 15m $60、延迟 250ms、不公开、路径 7 天、轮 90 天", () => {
     const db = openDb(":memory:");
     expect(getUpdownSettings(db)).toEqual(DEFAULT_UPDOWN_SETTINGS);
     expect(DEFAULT_UPDOWN_SETTINGS).toMatchObject({
@@ -15,7 +15,7 @@ describe("updown settings", () => {
       execDelayMs: 250,
       publicVisible: false,
       showControlGroup: false,
-      pathRetentionDays: 14,
+      pathRetentionDays: 7,
       cycleRetentionDays: 90,
     });
     db.close();
@@ -72,7 +72,7 @@ describe("updown settings", () => {
       execDelayMs: 250,
       publicVisible: false,
       showControlGroup: false,
-      pathRetentionDays: 14,
+      pathRetentionDays: 7,
       cycleRetentionDays: 90,
     });
     db.close();
@@ -86,7 +86,7 @@ describe("updown settings", () => {
     const s = getUpdownSettings(db);
     expect(s.execDelayMs).toBe(250);
     expect(s.cycleRetentionDays).toBe(90);
-    expect(s.pathRetentionDays).toBe(14);
+    expect(s.pathRetentionDays).toBe(7);
     db.close();
   });
 
