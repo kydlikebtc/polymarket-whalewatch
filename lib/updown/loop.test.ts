@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
 import type { MarketMeta } from "../gamma";
+import { PRICE_UNUSABLE_REMEDY } from "../settlementExit";
 import { fromSnapshot, type AssetBook } from "./bookState";
 import type { DiscoveredMarket, DiscoveryTarget } from "./discovery";
 import {
@@ -9,6 +10,7 @@ import {
   DISCOVERY_STALL_RED_SEC,
   SETTLE_BATCH_MAX,
   SETTLE_WAIT_MS,
+  STUCK_RETRY_SEC,
   type RunnerDeps,
   type SessionLike,
   type TickSummary,
@@ -298,6 +300,9 @@ describe("createUpdownRunner", () => {
     const s = await tick(T0 + 320 + 86_400 + 100);
     expect(s.stuck).toBeGreaterThanOrEqual(1);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("stuck");
+    // 未终局(hold)超时判的 stuck 不是坏缓存:不附 market_meta 处置
+    const warn = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).find((m) => m.startsWith("[updown] stuck btc-updown-5m-1800000000"));
+    expect(warn).toBe("[updown] stuck btc-updown-5m-1800000000: unresolved after 24h (meta_missing)");
     db.close();
   });
 
@@ -709,6 +714,87 @@ describe("createUpdownRunner", () => {
     expect(metaCalls[1]).toEqual(oldestFirst.slice(40));
     expect(s2.settled).toBe(5);
     expect(store.listSettleable(db, T0)).toEqual([]);
+    db.close();
+  });
+
+  it("终局价不可用(price_unusable)→ 判 stuck,warn 附 cid 与 PRICE_UNUSABLE_REMEDY(closed 行缓存永不刷新,运营须知处置)", async () => {
+    const { db, tick } = setup(true, { metaFor: (m) => closedMeta(m, []) });
+    const ws = T0 - 3000;
+    const cid = seedEnded(db, "eth", ws);
+    const s = await tick(T0 - 100);
+    expect(s.stuck).toBe(1);
+    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+    const warns = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] stuck "));
+    expect(warns).toHaveLength(1);
+    expect(warns[0].startsWith(`[updown] stuck ${slugFor("eth", "5m", ws)}: gamma outcomePrices 为空`)).toBe(true);
+    expect(warns[0]).toContain(`cid=${cid}`);
+    expect(warns[0]).toContain(PRICE_UNUSABLE_REMEDY);
+    db.close();
+  });
+
+  it("stuck 每小时复查一次:首拍即复查,仍不可用留在 stuck 且不再逐个点名;一小时内不再复查;meta 变好后的下一次复查经同一结算路径结清", async () => {
+    expect(STUCK_RETRY_SEC).toBe(3600);
+    let good = false;
+    const { db, tick, metaCalls } = setup(true, { metaFor: (m) => closedMeta(m, good ? [1, 0] : []) });
+    const cid = seedEnded(db, "eth", T0 - 3000);
+    store.markStuck(db, cid); // 上个进程留下的 stuck(或早先判的)
+    const asked = () => metaCalls.filter((ids) => ids.includes(cid)).length;
+    const sweepLines = () => vi.mocked(console.log).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] stuck sweep"));
+    const stuckWarns = () => vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] stuck "));
+
+    const s1 = await tick(T0 - 100); // 第一拍即复查:终局价仍不可用
+    expect(asked()).toBe(1);
+    expect(s1).toMatchObject({ settled: 0, stuck: 0 });
+    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+    expect(sweepLines()).toEqual(["[updown] stuck sweep: 1 retried, 0 settled"]);
+    expect(stuckWarns()).toEqual([]); // 不重标、不逐个再点名
+
+    good = true; // gamma 修好了(或运营按处置删掉了坏缓存行)
+    await tick(T0 - 100 + STUCK_RETRY_SEC - 1); // 不满一小时:不复查
+    expect(asked()).toBe(1);
+    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+    expect(sweepLines()).toHaveLength(1);
+
+    const s3 = await tick(T0 - 100 + STUCK_RETRY_SEC); // 满一小时:复查 → 结清
+    expect(asked()).toBe(2);
+    expect(s3.settled).toBe(1);
+    expect(store.getMarket(db, cid)).toMatchObject({ status: "settled", winner: 0 });
+    expect(store.listCyclesOf(db, cid)[0]).toMatchObject({ status: "settled", scenario: "no_trigger" });
+    expect(db.prepare("SELECT n FROM updown_daily WHERE coin = 'eth' AND duration = '5m'").get()).toEqual({ n: 1 });
+    expect(sweepLines()).toEqual(["[updown] stuck sweep: 1 retried, 0 settled", "[updown] stuck sweep: 1 retried, 1 settled"]);
+    expect(stuckWarns()).toEqual([]);
+    db.close();
+  });
+
+  it("stuck 复查只在真拿到 meta 时才算做过:到点那拍拉取超时 → 不等一小时,下一拍再拉即结清", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let gated = true;
+    const { db, tick, metaCalls } = setup(true, {
+      metaDelay: () => (gated ? gate : Promise.resolve()),
+      metaFor: (m) => closedMeta(m),
+    });
+    const cid = seedEnded(db, "eth", T0 - 3000);
+    store.markStuck(db, cid);
+    const asked = () => metaCalls.filter((ids) => ids.includes(cid)).length;
+
+    const first = tick(T0 - 100); // 到点,复查拉取被卡住 → 预算到点返回
+    await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS);
+    expect(await first).toMatchObject({ settled: 0 });
+    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+
+    gated = false;
+    release();
+    await flush();
+    const s2 = await tick(T0 - 90); // 复查没算做过:本拍再拉 → 结清
+    expect(asked()).toBe(2);
+    expect(s2.settled).toBe(1);
+    expect(store.getMarket(db, cid)?.status).toBe("settled");
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith("[updown] stuck sweep: 1 retried, 1 settled");
     db.close();
   });
 });

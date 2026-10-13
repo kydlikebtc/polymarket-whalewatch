@@ -1,6 +1,6 @@
 import type { DB } from "../db";
 import { getMarketMeta, type MarketMeta } from "../gamma";
-import { resolveSettlementExit } from "../settlementExit";
+import { PRICE_UNUSABLE_REMEDY, resolveSettlementExit } from "../settlementExit";
 import type { AssetBook } from "./bookState";
 import {
   applyUpdate,
@@ -55,6 +55,11 @@ export const SETTLE_BATCH_MAX = 40;
 export const SETTLE_WAIT_MS = 3000;
 /** 结算 meta 在飞的等待日志每分钟至多一行。 */
 const SETTLE_WAIT_LOG_EVERY_SEC = 60;
+/**
+ * stuck 每小时复查一次(每次至多 SETTLE_BATCH_MAX 个):stuck 原先是终态(listSettleable 只列 ended),
+ * 市场永远不再被问,轮永远停在 ended、不进日汇总也不上 /updown;settleMarket 本就接受 stuck 行。
+ */
+export const STUCK_RETRY_SEC = 3600;
 /**
  * 录制启用时发现层「找不到任何市场」的停滞持续多少秒就扣心跳 → 再 300 秒后健康页判红。
  * 用墙钟而不是拍数:失败批次每个 slug 带重试要 2 秒以上、批次在飞时 tick 跳过发现,按批次计数在真实故障下要
@@ -148,6 +153,8 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let settleInFlight: Promise<Record<string, MarketMeta> | null> | null = null;
   let settleInFlightSinceMs = 0;
   let lastSettleWaitLogSec = Number.NEGATIVE_INFINITY;
+  /** 上一次 stuck 复查真正做完(拿到 meta 并逐个判过)的时刻;0 = 本 runner 还没做过,第一拍即复查。 */
+  let lastStuckSweepSec = 0;
 
   /** 等待日志限流:在飞期间每分钟至多一行(含首次超时那一拍)。 */
   function logSettleWait(n: number, nowSec: number): void {
@@ -382,46 +389,82 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     }
     // 每拍只取最早的 SETTLE_BATCH_MAX 个:积压再大,单拍请求也有上界。
     const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC, SETTLE_BATCH_MAX);
-    if (pending.length === 0) return { settled: 0, stuck: 0 };
-    const metas = await fetchSettleMetas(pending.map((p) => p.condition_id), nowSec);
+    // stuck 不是终态:每 STUCK_RETRY_SEC 复查一次 window_end 最早的至多 SETTLE_BATCH_MAX 个,与待结算合并成同一次拉取
+    // (首拍即到点:上个进程留下的 stuck 不必再等一小时)。
+    const sweepDue = nowSec - lastStuckSweepSec >= STUCK_RETRY_SEC;
+    const retry = sweepDue
+      ? store
+          .listMarketsByStatus(db, ["stuck"])
+          .sort((a, b) => a.window_end - b.window_end)
+          .slice(0, SETTLE_BATCH_MAX)
+      : [];
+    if (sweepDue && retry.length === 0) lastStuckSweepSec = nowSec; // 到点但没有 stuck 市场:这次复查就算做过了
+    if (pending.length === 0 && retry.length === 0) return { settled: 0, stuck: 0 };
+    const metas = await fetchSettleMetas([...pending, ...retry].map((p) => p.condition_id), nowSec);
+    // 拿不到 meta(在飞 / 超时 / 失败):本拍不结算;到点的复查也不记为做过,下一拍随结算一起再试。
     if (!metas) return { settled: 0, stuck: 0 };
     let settled = 0;
     let stuck = 0;
     for (const row of pending) {
-      const verdict = resolveSettlementExit(
-        { id: 0, condition_id: row.condition_id, outcome: "Up", outcome_index: 0 },
-        metas[row.condition_id],
-      );
+      const verdict = verdictOf(row, metas);
       if (verdict.kind === "settle") {
-        const winner: Side = verdict.exit >= 0.5 ? "up" : "down";
-        const results = store.listCyclesOf(db, row.condition_id, "ended").map((c) => ({
-          variant: c.variant,
-          result: settleFromFills(
-            {
-              shares: c.shares,
-              notional: c.notional,
-              fills: JSON.parse(c.fills_json) as Fill[],
-              triggers: JSON.parse(c.triggers_json) as Trigger[],
-              windowStartMs: row.window_start * 1000,
-            },
-            winner,
-          ),
-        }));
-        const n = store.settleMarket(db, row.condition_id, winner, results, nowSec);
-        if (n > 0) settled++;
-        console.log(
-          `[updown] settled ${row.slug} winner=${winner} ` +
-            results.map((r) => `${r.variant}:${r.result.scenario}:${r.result.pnlNet?.toFixed(3) ?? "?"}`).join(" "),
-        );
+        if (settleRow(row, verdict.exit, nowSec)) settled++;
       } else if (verdict.kind === "stuck" || nowSec - row.window_end > STUCK_AFTER_SEC) {
         store.markStuck(db, row.condition_id);
         stuck++;
+        // closed 行在 market_meta 里永久缓存:price_unusable 不会自愈,复查只会重读同一份坏缓存 —— 处置写进日志。
+        const remedy =
+          verdict.kind === "stuck" && verdict.reason === "price_unusable"
+            ? ` · cid=${row.condition_id} · ${PRICE_UNUSABLE_REMEDY}(stuck 每小时复查一次)`
+            : "";
         console.warn(
-          `[updown] stuck ${row.slug}: ${verdict.kind === "stuck" ? verdict.detail : `unresolved after 24h (${verdict.reason})`}`,
+          `[updown] stuck ${row.slug}: ${verdict.kind === "stuck" ? verdict.detail : `unresolved after 24h (${verdict.reason})`}${remedy}`,
         );
       }
     }
+    if (retry.length > 0) {
+      let recovered = 0;
+      for (const row of retry) {
+        // 仍无可用终局的留在 stuck:不重标、不逐个再点名(首次判 stuck 时已点过名),只记下面一行汇总。
+        const verdict = verdictOf(row, metas);
+        if (verdict.kind === "settle" && settleRow(row, verdict.exit, nowSec)) recovered++;
+      }
+      settled += recovered;
+      lastStuckSweepSec = nowSec;
+      console.log(`[updown] stuck sweep: ${retry.length} retried, ${recovered} settled`);
+    }
     return { settled, stuck };
+  }
+
+  function verdictOf(row: store.UpdownMarketRow, metas: Record<string, MarketMeta>) {
+    return resolveSettlementExit(
+      { id: 0, condition_id: row.condition_id, outcome: "Up", outcome_index: 0 },
+      metas[row.condition_id],
+    );
+  }
+
+  /** 按赢方一次结清该市场全部 ended 轮(ended 与 stuck 市场同一路径)。返回是否真的结了轮。 */
+  function settleRow(row: store.UpdownMarketRow, exit: number, nowSec: number): boolean {
+    const winner: Side = exit >= 0.5 ? "up" : "down";
+    const results = store.listCyclesOf(db, row.condition_id, "ended").map((c) => ({
+      variant: c.variant,
+      result: settleFromFills(
+        {
+          shares: c.shares,
+          notional: c.notional,
+          fills: JSON.parse(c.fills_json) as Fill[],
+          triggers: JSON.parse(c.triggers_json) as Trigger[],
+          windowStartMs: row.window_start * 1000,
+        },
+        winner,
+      ),
+    }));
+    const n = store.settleMarket(db, row.condition_id, winner, results, nowSec);
+    console.log(
+      `[updown] settled ${row.slug} winner=${winner} ` +
+        results.map((r) => `${r.variant}:${r.result.scenario}:${r.result.pnlNet?.toFixed(3) ?? "?"}`).join(" "),
+    );
+    return n > 0;
   }
 
   function voidAllLive(reason: string, nowSec: number): number {

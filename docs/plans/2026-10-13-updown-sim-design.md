@@ -83,7 +83,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 - 窗口内录制器连接中断累计超过 2 秒的轮标 `void`，默认剔除并单独计数（断线期间止损可能已该触发，不能假装没发生）。引擎重启让当窗所有轮 `void`。
 - 窗口开始 15 秒内触发的打 `early_trigger` 标记（开盘薄盘口可能让买一瞬间低于 L），统计默认包含、页面可筛。
 - 每笔成交记录触发时点差、买一档深度、吃到的档数，供日后判断成交价是否可信。
-- 结算沿用现有 `resolveSettlementExit` 的 hold / stuck 语义；窗口结束 24 小时仍未结算标 `stuck`。
+- 结算沿用现有 `resolveSettlementExit` 的 hold / stuck 语义；窗口结束 24 小时仍未结算标 `stuck`。`stuck` 不是终态：每小时复查一次（每次至多 40 个、按 `window_end` 最早的），终局价可用即按同一路径结清并进日汇总；`price_unusable` 的告警附处置（closed 行在 `market_meta` 永久缓存，删掉该行后下一次复查重拉）（2026-10-14 终审修复波）。
 
 **变体网格**（码冻结，ASCII snake_case，同 `lib/strategyCodes.ts` 的纪律）：
 
