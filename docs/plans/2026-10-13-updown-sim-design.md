@@ -49,7 +49,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 | 周期 | 本金 N | 止损 0.10 时要卖的股数 |
 | --- | --- | --- |
 | 5m | $20 | 200 |
-| 15m | $100 | 1000 |
+| 15m | $60 | 600 |
 
 1. **拆分**视为 T0 前完成，成本 N，零费零滑点。模拟不记录拆分时刻。
 2. **止损挂起**：T0 挂起两边，T1 撤销。触发条件：该边最优买价 ≤ 止损价 L（严格「≤」，与 0.01 档对齐）。只看最优买价，不看最新成交价与中间价。
@@ -182,7 +182,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 ```json
 { "enabled": false,
   "coins": ["btc","eth","sol","xrp","doge","bnb","hype","zec"],
-  "notional": { "5m": 20, "15m": 100 },
+  "notional": { "5m": 20, "15m": 60 },
   "publicVisible": false, "showControlGroup": false,
   "pathRetentionDays": 14, "cycleRetentionDays": 90 }
 ```
@@ -232,7 +232,7 @@ TDD 逐模块，先红后绿：
 | `slugs` | 300 / 900 秒对齐、slug 往返、15m 边界与每第三个 5m 边界重合 |
 | `bookState` | 快照重排（最优档在末尾）、增量更新、size 0 删档、0.001 档价格不丢精度 |
 | `fill` | 从买一向下逐档、部分成交、每档费用与 `takerFeeUsd` 闭式一致、`feesEnabled=false` 费 0 |
-| `stopEngine` / `cycle` | 只认买一不认最新价；T0 前 T1 后不触发；keep / cancel 两政策；四种结局分类；$20 / $100 的盈亏数值；`void` / `early_trigger` / `partial` 标记；重复更新幂等 |
+| `stopEngine` / `cycle` | 只认买一不认最新价；T0 前 T1 后不触发；keep / cancel 两政策；四种结局分类；$20 / $60 的盈亏数值；`void` / `early_trigger` / `partial` 标记；重复更新幂等 |
 | `stats` | 日汇总、反转率、盈亏平衡、Wilson 区间、回撤 |
 | `store`（`:memory:`） | 建表幂等、唯一约束、结算写日汇总、裁剪只删到期行 |
 | `recorder`（注入假 WebSocket） | 开关时机、重连退避、PING 判死、预筛不漏 ≤ 0.30 的买一、每秒线、会话行 |
@@ -280,6 +280,7 @@ TDD 逐模块，先红后绿：
 | D3 | 第二止损撤掉的变体作为次要对照组 | 2026-10-13 |
 | D4 | 变体网格按方案 B：4 个止损价 × 2 种政策 | 2026-10-13 |
 | D5 | 本金 5m 每轮 $20、15m 每轮 $100（5m 深度不够 $100） | 2026-10-13 |
+| D9 | 15m 本金由 $100 改为 $60（审阅设计稿时的修订） | 2026-10-13 |
 | D6 | 路线 A：WebSocket 实时录制 | 2026-10-13 |
 | D7 | 分阶段：第一阶段只 `stop10_keep` × 16 市场类型；第二阶段全部变体 | 2026-10-13 |
 | D8 | 独立页面，不进顶部导航 | 2026-10-13 |
