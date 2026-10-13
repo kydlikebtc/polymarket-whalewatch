@@ -4641,9 +4641,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { openDb } from "../../../../lib/db";
-import * as store from "../../../../lib/updown/store";
-import { VARIANTS } from "../../../../lib/updown/variants";
+import { openDb } from "../../../../../lib/db";
+import * as store from "../../../../../lib/updown/store";
+import { VARIANTS } from "../../../../../lib/updown/variants";
 
 const saved = { dashDb: process.env.DASH_DB, publicReadonly: process.env.PUBLIC_READONLY, adminToken: process.env.ADMIN_TOKEN };
 const dir = mkdtempSync(join(tmpdir(), "updown-cycle-route-"));
