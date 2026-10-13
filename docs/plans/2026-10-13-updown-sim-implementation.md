@@ -6002,3 +6002,58 @@ EOF
 - **规格覆盖**：设计 §3 语义 → Task 4/5；§5 架构 → Task 2/3/6/9/10；§6 数据流 → Task 10；§7 数据模型 → Task 7/8；§8 API → Task 12；§9 页面 → Task 13；§10 运营页 → Task 14；§11 测试 → 各任务 Step 1；§12 第一阶段第 1 步压测 → Task 0、第 5 步文档 → Task 15；§13 风险里的「增量语义 / PONG / 工作线程」三个分支 → Task 0 Step 3 表与 Task 3 / 9 / 11 的分支说明。
 - **占位符**：无 TBD / TODO；每个代码步骤都给了完整代码。
 - **类型一致性**：`Fill` 字段 snake_case 贯穿 cycle / store / read / 页面；`Trigger {side, tsMs}` 在 cycle / store / read 一致；`SessionStatus.startedAtMs` 在 recorder 与 loop 测试的 FakeSession 一致；`settleMarket` 返回数；`endMarket` 的 `voidReason` 语义在 loop 三处调用一致；`CellStats.coin/duration` 在 `by="variant"` 时为 null，页面只在 `cells` 上按 coin 索引。
+
+## 压测结果（Task 0）
+
+脚本即本 Task Step 1 原文（与 brief 逐字 `diff` 一致，未改动），放在仓库外 `/tmp/ww-updown-spike/spike.mjs`，`cd /tmp && node /tmp/ww-updown-spike/spike.mjs` 跑了两次：
+
+- 第 1 次：2026-10-13 10:17:56–10:18:58 UTC（5m 窗口 10:15:00 开盘后 2:56 起跑）。msgs=700 < 1000，判为退化，按规则重跑（原因见补充观测 1）。
+- 第 2 次：2026-10-13 10:23:06–10:24:08 UTC（5m 窗口 10:20:00 开盘后 3:06 起跑）。**下表判定以第 2 次为准。**
+
+第 1 次原始输出：
+
+```text
+assets 32 window5m 1791886500
+subscribed 30
+dynamic subscribe sent
+60s: msgs=700 (12/s) bytes=0.5MB parse=9ms (0.0% of one core) lagMax=11ms pongs=0
+byType { book: 38, price_change: 687, last_trade_price: 4 }
+price_change.size == next snapshot level size? { same: 120, diff: 0, samples: [] }
+dynamic subscribe delivered? [ false, false ]
+```
+
+第 2 次原始输出：
+
+```text
+assets 32 window5m 1791886800
+subscribed 30
+dynamic subscribe sent
+60s: msgs=102977 (1716/s) bytes=64.7MB parse=884ms (1.5% of one core) lagMax=7ms pongs=1
+byType { book: 716, price_change: 101945, last_trade_price: 343 }
+price_change.size == next snapshot level size? {
+  same: 12200,
+  diff: 14,
+  samples: [
+    { k: '305920706827', claimed: 1291.01, snapshot: '1266.01' },
+    { k: '305920706827', claimed: 650, snapshot: '625' },
+    { k: '305920706827', claimed: 1642, snapshot: '1617' },
+    { k: '305920706827', claimed: 113.53, snapshot: '108.53' },
+    { k: '305920706827', claimed: 70, snapshot: '65' }
+  ]
+}
+dynamic subscribe delivered? [ false, false ]
+```
+
+| 观测（第 2 次） | 分支 |
+| --- | --- |
+| parse=884ms（1.5% of one core）≤ 15%，lagMax=7ms ≤ 50ms（消息率 1716/s，64.7MB/分钟） | 录制器留在主线程：Task 9 / 11 按默认写法，不引入 `worker_threads`。 |
+| same=12200、diff=14（0.11%，same ≫ diff）；可见的 5 个 diff 样本都是快照比 price_change 少整 25 或 5 股，符合两者之间有成交吃掉部分档位 | `price_change.size` = 档位新总量：Task 3 的 `applyPriceChange` 按新总量写，不走「只信 best_bid/best_ask」分支。 |
+| pongs=1（第 1 次的 pongs=0 出自退化连接） | Task 9 保留每 10 秒 PING + 10 秒无任何消息判死，`deadAfterMs` 维持 10000，不走 20000 分支。 |
+| dynamic subscribe delivered? 两次均为 [false, false] | 「两个都 true」不成立：第一阶段照计划每窗口一条连接；第二阶段不能凭本次结果改单连接（同连接重发 `type:"market"` 握手无效，见补充观测 3）。 |
+
+补充观测（另写抛弃式诊断 `/tmp/ww-updown-spike/diag.mjs`、`diag2.mjs`，只用于解释上表，不参与判定）：
+
+1. **服务端会主动踢慢消费者**：10:25:44 UTC 起的一条 32 token 连接在打开后 3.0s 收到 close `1013 'slow consumer: send buffer full'`，此后零消息。第 1 次「700 条、pongs=0、追加订阅 false」与此形状一致，但 spike 不记 close 事件，无法直接证实。本机出网经本地代理（`ws-subscriptions-clob` 解析到 198.18.3.81 fake-ip，PONG 往返 306–459ms），带宽与延迟不代表线上主机；线上是否同样会被 1013 断开，**未验证**。
+2. PONG 是文本帧 `PONG`：10:28:32 UTC 起的一条连接每 10 秒 PING 一次，6/6 回 PONG。
+3. 同一连接重发 `{assets_ids, type:"market"}`，服务端回文本 `INVALID OPERATION`，该组（btc-5m）始终无推送；改发 `{assets_ids, operation:"subscribe"}` 后该组（btc-15m）有推送，但首条在发送 17s 后才到。该连接回包延迟递增（17s 时 PING→PONG 0.2s，32s 时回包 2.6s，47s 的 PING 到结束未回），疑似积压，**未干净验证**。
+4. 消息率随时段波动大：5 条连接依次约 12/s（退化）、约 1000/s（不含 btc 两盘）、1716/s、3.0s 被 1013 断开、约 150/s；本机链路还可能压低收到的速率。上表 CPU 判定取最忙的第 2 次，距 15% 阈值约 10 倍余量。
