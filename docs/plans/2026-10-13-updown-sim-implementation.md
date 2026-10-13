@@ -6322,13 +6322,13 @@ gh pr create --title "feat: 涨跌模拟单 /updown(加密 5m/15m 拆分+止损�
 - 设计:docs/plans/2026-10-13-updown-sim-design.md;计划:docs/plans/2026-10-13-updown-sim-implementation.md(含压测结果)。
 
 ## 合并前请确认
-- 执行延迟默认 250ms、断线 2 秒即 void、路径保留 14 天 / 轮明细 90 天(均可在 /manage 调)。
+- 可在 /manage 调的:执行延迟(默认 250ms)、每轮金额(5m $20 / 15m $60)、币种、公开可见 / 对照组开关、路径保留 14 天 / 轮明细 90 天。写死在代码里的:断线累计 > 2 秒整窗 void(`DOWNTIME_VOID_SEC`)、窗口开始 15 秒内触发打 `early_trigger`、发现停滞 600 秒扣心跳。
 - 页面馈送端点不进 api-access 契约(§16 已注明)。
 
 ## 部署后
 1. `/manage → 对外产出 → 涨跌模拟` 勾「启用录制」保存。
 2. `/status` 看 `updown_sim` 心跳;日志看 `[updown] session open / armed / fill / ended / settled`。
-3. 24 小时后看 `/updown?preview=admin` 的覆盖率(void 计数)、消息率与库增长;7 天后读 16 格。
+3. 24 小时后看 `/manage → 对外产出 → 涨跌模拟` 的 void 计数、每分钟消息数、stuck 数,并在主机上看 sqlite 文件大小(站内不显示库大小);7 天后读 `/updown` 的 16 格。
 
 ## 测试
 - `npm test` / `npm run typecheck` / `npm run build:webpack` 全绿(见 CI)。
