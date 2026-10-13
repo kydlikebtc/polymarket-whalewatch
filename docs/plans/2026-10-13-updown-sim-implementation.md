@@ -2647,6 +2647,8 @@ export interface RecorderStatus {
   liveMarkets: number;
   pendingSettlement: number;
   msgsPerSec: number;
+  /** 发现层连续没找到市场的拍数(可选:旧状态行没有)。 */
+  discoveryFailStreak?: number;
 }
 
 const STATUS_KEY = "updown_recorder_status";
@@ -3960,6 +3962,8 @@ export const END_GRACE_SEC = 15;
 /** 发现层最多等 3 秒:gamma 卡住时不拖住整拍,结果在后台落库;市场提前 24 小时建好,看前 2 个窗口足够。 */
 export const DISCOVER_WAIT_MS = 3000;
 export const DISCOVER_AHEAD_WINDOWS = 2;
+/** 录制启用时发现层连续多少拍一个市场都没找到(≈10 分钟)就扣心跳 → 300 秒后健康页判红。 */
+export const DISCOVERY_FAIL_RED_TICKS = 60;
 const PRUNE_EVERY_SEC = 3600;
 const CLOSED_SESSION_KEEP_SEC = 3600;
 
@@ -3980,6 +3984,13 @@ export interface RunnerDeps {
 
 export interface TickSummary {
   enabled: boolean;
+  /**
+   * false = 录制启用但发现层已连续 DISCOVERY_FAIL_RED_TICKS 拍没找到任何市场(gamma 持续故障),
+   * 引擎据此不打心跳,让 /api/health 在 300 秒后判红 —— 否则不开会话、不挂起的静默失效面永远是绿的。
+   * 未启用录制时恒 true:没有上游工作就没有可判红的故障。
+   */
+  healthy: boolean;
+  discoveryFailStreak: number;
   discovered: number;
   missing: number;
   sessions: number;
@@ -4028,12 +4039,23 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let prevMsgs = 0;
   let prevTickSec = 0;
   let discoverInFlight: Promise<void> | null = null;
+  let discoveryFailStreak = 0;
 
   /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
   async function runDiscovery(targets: DiscoveryTarget[], nowSec: number, sum: TickSummary): Promise<void> {
     if (discoverInFlight) return;
     const p = discover(targets)
       .then((r) => {
+        // discoverMarkets 从不抛(逐 slug 捕获):「一个都没找到」就是它的故障形态(市场提前 24 小时建好,
+        // 当前窗口正常情况下必有)。连续计数供健康判红;找到任何一个即清零。
+        if (r.found.length === 0) {
+          discoveryFailStreak++;
+          if (discoveryFailStreak === 1 || discoveryFailStreak % 30 === 0) {
+            console.warn(`[updown] discovery found nothing for ${targets.length} target(s), streak=${discoveryFailStreak}`);
+          }
+        } else {
+          discoveryFailStreak = 0;
+        }
         for (const m of r.found) if (store.upsertMarket(db, m, nowSec)) sum.discovered++;
         sum.missing = r.missing.length;
         for (const slug of r.missing) {
@@ -4043,7 +4065,10 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         }
         if (missingLogged.size > 500) missingLogged.clear();
       })
-      .catch((e) => console.warn(`[updown] discovery failed: ${e instanceof Error ? e.message : String(e)}`))
+      .catch((e) => {
+        discoveryFailStreak++;
+        console.warn(`[updown] discovery failed: ${e instanceof Error ? e.message : String(e)} streak=${discoveryFailStreak}`);
+      })
       .finally(() => {
         discoverInFlight = null;
       });
@@ -4277,16 +4302,18 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       liveMarkets: live.size,
       pendingSettlement,
       msgsPerSec: Math.round(msgsPerSec),
+      discoveryFailStreak,
     });
   }
 
   async function tick(nowSec: number): Promise<TickSummary> {
-    const sum: TickSummary = { enabled: true, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
+    const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
     const settings = getUpdownSettings(db);
     if (!settings.enabled) {
       for (const w of [...sessions.keys()]) closeSession(w, nowSec);
       sum.voided += voidAllLive("disabled", nowSec);
       sum.enabled = false;
+      discoveryFailStreak = 0;
       writeStatus(false, nowSec, 0);
       return sum;
     }
@@ -4373,6 +4400,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     if (sum.voided) parts.push(`void=${sum.voided}`);
     if (sum.settled) parts.push(`settled=${sum.settled}`);
     if (sum.stuck) parts.push(`stuck=${sum.stuck}`);
+    sum.discoveryFailStreak = discoveryFailStreak;
+    sum.healthy = discoveryFailStreak < DISCOVERY_FAIL_RED_TICKS;
+    if (!sum.healthy) parts.push(`UNHEALTHY discoveryFailStreak=${discoveryFailStreak}`);
     sum.line = parts.length ? `${parts.join(" ")} live=${live.size} sessions=${sessions.size}` : null;
     return sum;
   }
@@ -4432,17 +4462,27 @@ import { createUpdownRunner } from "../lib/updown/loop";
   // 每 10 秒一拍:发现下一窗口市场、按 5 分钟窗口开关 WebSocket 连接、挂起 /
   // 收尾各轮、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
   // 开不开连接 —— 所以它进 lib/health 的阈值表而不进 CONDITIONAL_LOOPS。
-  // beat 只在 tick 未抛时打:发现层 / 结算层连续失败必须能把这条循环判红。
+  // 判红的覆盖面(如实):① tick 抛出(库错 / 坏行 / 逻辑 bug)或卡死 → 不 beat;
+  // ② 录制启用且发现层连续 60 拍(≈10 分钟)一个市场都没找到(gamma 持续故障,
+  // 此时不开会话、不挂起)→ tick 返回 healthy=false,同样不 beat。gamma 的单次
+  // 失败与结算暂缺终局只打 [updown] warn / 进状态行,不判红。
   // 设计:docs/plans/2026-10-13-updown-sim-design.md
   const UPDOWN_INTERVAL_MS = 10_000;
   const updown = createUpdownRunner(db);
+  let updownFails = 0;
   async function updownLoop() {
     try {
       const s = await updown.tick(Math.floor(Date.now() / 1000));
       if (s.line) console.log(`[updown] ${s.line}`);
-      beat(db, "updown_sim");
+      if (s.healthy) {
+        updownFails = 0;
+        beat(db, "updown_sim");
+      } else {
+        console.warn(`[updown] unhealthy (discoveryFailStreak=${s.discoveryFailStreak}); withholding heartbeat`);
+      }
     } catch (e) {
-      console.error("[engine] updown sim cycle failed", e);
+      updownFails++;
+      console.error(`[engine] updown sim cycle failed (consecutive=${updownFails})`, e);
     }
     setTimeout(updownLoop, UPDOWN_INTERVAL_MS);
   }
