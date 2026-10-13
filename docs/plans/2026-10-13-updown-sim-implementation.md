@@ -3920,8 +3920,10 @@ export const STUCK_AFTER_SEC = 86_400;
 /** 提前 15 秒挂起:applyUpdate 本身会忽略 T0 之前的更新,提前挂只为不错过 T0 后前 10 秒。 */
 export const ARM_LEAD_SEC = 15;
 /**
- * 窗口结束后至少再等 15 秒才收尾评估覆盖率:录制器判死有最多 ping 间隔 + 判死阈值(10 + 10 秒)的延迟,
- * 尾部断线要等判死(或静默超过阈值)之后才会回溯入账;closeCycle 仍按 window_end 结算,只是落库晚一点。
+ * 窗口结束后至少再等 15 秒才收尾评估覆盖率。依据不是判死那一拍(最坏在最后一帧后 15–25 秒),而是
+ * 录制器「连接中静默超过 deadAfterMs(15 秒)即从最后一帧起临时计入断线」:评估时静默 = 15 秒 + 窗口内尾部
+ * 缺口 X,X > 0 即超阈值被计入。不变量:END_GRACE_SEC ≥ deadAfterMs / 1000。closeCycle 仍按 window_end 结算,
+ * 只是落库晚一点。
  */
 export const END_GRACE_SEC = 15;
 /** 发现层最多等 3 秒:gamma 卡住时不拖住整拍,结果在后台落库;市场提前 24 小时建好,看前 2 个窗口足够。 */
