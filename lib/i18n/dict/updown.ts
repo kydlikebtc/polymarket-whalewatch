@@ -1,0 +1,92 @@
+// /updown 涨跌模拟单字典分片 —— 键 = 中文原文,值 = 英文译文。
+// 覆盖 app/updown/*.tsx。「反转率」「净盈亏」等词若已在其它分片出现,英文必须逐字一致
+// (lib/i18n/dict.test.ts 跨分片撞车检查)。
+export const DICT_UPDOWN: Record<string, string> = {
+  "🧪 纸面模拟 · 加密涨跌 5m / 15m":
+    "🧪 Paper simulation · Crypto Up/Down 5m / 15m",
+  涨跌模拟单: "Up/Down Sim",
+  "窗口前拆分 → 买一 ≤ 止损价即市价卖出（真实盘口逐档撮合、扣吃单费）→ 结算赎回剩余 → 下一窗口重来。":
+    "Split before the window → sell at market once the best bid ≤ the stop (walking the real book, taker fee deducted) → redeem the rest at resolution → repeat next window.",
+  "🧪 纸面模拟单": "🧪 Paper sim",
+  刷新数据: "Refresh data",
+  "每 30 秒自动刷新": "auto-refreshes every 30s",
+  "更新于 {time}": "Updated {time}",
+  "读取中…": "Loading…",
+  "读取失败：{error}": "Failed to load: {error}",
+  预览需要管理令牌: "Preview requires the admin token",
+  "请先在 /manage 验证令牌，再从那里打开本页。":
+    "Verify the token in /manage first, then open this page from there.",
+  尚未公开: "Not public yet",
+  "这页的数据还没有对外开放。":
+    "This page's data is not open to the public yet.",
+  "全部为纸面模拟，不动真金。成交价来自触发后 {delay} 毫秒时的真实买盘逐档撮合并已扣吃单费；拆分视为窗口前完成；录制断线超过 2 秒的窗口已整窗剔除并单独计数；非投资建议。":
+    "Paper simulation only, no real money. Fills walk the real bid ladder {delay} ms after the trigger with the taker fee deducted; the split is assumed done before the window; windows with more than 2 s of recorder downtime are voided whole and counted separately; not investment advice.",
+  录制状态: "Recorder",
+  "在线 · {live} 个市场在录 · {mps} 条/秒":
+    "Online · recording {live} markets · {mps} msg/s",
+  "发现停滞 {sec} 秒（≥600 秒引擎扣心跳）":
+    "Discovery stalled for {sec} s (≥600 s withholds the heartbeat)",
+  离线: "Offline",
+  已停用: "Disabled",
+  已记录窗口: "Windows recorded",
+  已结算轮: "Cycles settled",
+  "剔除轮（断线）": "Voided cycles (downtime)",
+  "累计净盈亏 · {variant}": "Cumulative net PnL · {variant}",
+  反转率: "Reversal rate",
+  "触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}":
+    "{r} reversals in {n} triggered cycles · breakeven {be}",
+  "{n} 天": "{n} d",
+  "近 {days} 天": "Last {days} days",
+  净盈亏: "Net PnL",
+  触发率: "Trigger rate",
+  平均每轮: "Avg per cycle",
+  平均滑点: "Avg slippage",
+  "16 格总览": "16-cell overview",
+  "币种 \\ 周期": "Coin \\ duration",
+  "{n} 轮 · 剔除 {v}": "{n} cycles · {v} voided",
+  "格内数字后的「· n」是已结算轮数；反转率括号内是 Wilson 95% 区间。点格子即筛选下方曲线与轮明细。":
+    "The “· n” after each number is the settled cycle count; the bracket after a reversal rate is its Wilson 95% interval. Click a cell to filter the curve and cycle table below.",
+  "净值曲线（按日累计）": "Equity curve (daily cumulative)",
+  暂无已结算数据: "No settled data yet",
+  轮明细: "Cycle details",
+  全部币种: "All coins",
+  全部周期: "All durations",
+  全部结局: "All outcomes",
+  已结算: "Settled",
+  剔除: "Voided",
+  "已结算 + 剔除": "Settled + voided",
+  未触发: "No trigger",
+  止损打在输方: "Loser stopped",
+  "止损打在赢方（反转）": "Winner stopped (reversal)",
+  两边都触发: "Both stopped",
+  暂无轮次: "No cycles yet",
+  窗口: "Window",
+  市场: "Market",
+  触发: "Trigger",
+  触发买一: "Trigger bid",
+  执行买一: "Exec bid",
+  成交均价: "Avg fill",
+  滑点: "Slippage",
+  费: "Fee",
+  赎回: "Redeem",
+  结局: "Outcome",
+  标记: "Flags",
+  "剔除：{reason}": "Voided: {reason}",
+  "开盘 15 秒内触发": "Triggered within 15 s of open",
+  部分成交: "Partial fill",
+  触发未成交: "Triggered, unfilled",
+  回放: "Replay",
+  "触发列：边 + 窗口内秒偏移；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。":
+    "Trigger column: side + seconds into the window; avg fill is level-weighted; slippage = (stop − avg fill) × shares.",
+  上一页: "Prev",
+  "第 {page} 页 · 共 {total} 轮": "Page {page} · {total} cycles",
+  下一页: "Next",
+  "回放 · {slug}": "Replay · {slug}",
+  "结算：{winner} 胜 · 断线 {downtime}s · {msgs} 条消息":
+    "Resolved: {winner} won · {downtime}s downtime · {msgs} messages",
+  未结算: "Unsettled",
+  "路径已按保留期清理，只剩成交记录。":
+    "The path was pruned by retention; only fills remain.",
+  "买一价格路径：Up 实线、Down 虚线；横线为止损价；圆点为成交。":
+    "Best-bid paths: Up solid, Down dashed; the horizontal line is the stop; dots are fills.",
+};

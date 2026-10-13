@@ -1,0 +1,175 @@
+"use client";
+
+import type { CycleView } from "../../lib/updown/read";
+import type { Scenario } from "../../lib/updown/types";
+import { useLang } from "../i18n";
+import { Tag } from "../ui";
+import {
+  fmtPrice,
+  fmtSignedUsd,
+  fmtUsd,
+  fmtWindow,
+  polymarketHref,
+  toneOf,
+} from "./format";
+
+export function CyclesTable({
+  rows,
+  total,
+  page,
+  pageSize,
+  onPage,
+  onOpen,
+  scenarioLabel,
+}: {
+  rows: CycleView[];
+  total: number;
+  page: number;
+  pageSize: number;
+  onPage: (page: number) => void;
+  onOpen: (id: number) => void;
+  scenarioLabel: (s: Scenario | null) => string;
+}) {
+  const { t } = useLang();
+  const flagLabel = (f: string) =>
+    f === "early_trigger"
+      ? t("开盘 15 秒内触发")
+      : f === "partial"
+        ? t("部分成交")
+        : f === "unfilled"
+          ? t("触发未成交")
+          : f;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (rows.length === 0) return <div className="ds-empty">{t("暂无轮次")}</div>;
+  return (
+    <div className="ds-table-wrap">
+      <table className="ds-table">
+        <thead>
+          <tr>
+            <th>{t("窗口")}</th>
+            <th>{t("市场")}</th>
+            <th>{t("触发")}</th>
+            <th className="is-right">{t("触发买一")}</th>
+            <th className="is-right">{t("执行买一")}</th>
+            <th className="is-right">{t("成交均价")}</th>
+            <th className="is-right">{t("滑点")}</th>
+            <th className="is-right">{t("费")}</th>
+            <th className="is-right">{t("赎回")}</th>
+            <th className="is-right">{t("净盈亏")}</th>
+            <th>{t("结局")}</th>
+            <th>{t("标记")}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const first = r.fills[0];
+            const trig = r.triggers[0];
+            const outcome =
+              r.status === "void" ? (
+                <Tag variant="warn">
+                  {t("剔除：{reason}", { reason: r.voidReason ?? "" })}
+                </Tag>
+              ) : r.scenario === "loser_stopped" ? (
+                <Tag variant="up">{scenarioLabel(r.scenario)}</Tag>
+              ) : r.scenario === "winner_stopped" ||
+                r.scenario === "both_stopped" ? (
+                <Tag variant="down">{scenarioLabel(r.scenario)}</Tag>
+              ) : (
+                <Tag>{scenarioLabel(r.scenario)}</Tag>
+              );
+            return (
+              <tr key={r.id}>
+                <td data-label={t("窗口")} style={{ whiteSpace: "nowrap" }}>
+                  {fmtWindow(r.windowStart)}
+                </td>
+                <td data-label={t("市场")}>
+                  <a
+                    href={polymarketHref(r.slug)}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    {r.coin.toUpperCase()} {r.duration}
+                  </a>
+                </td>
+                <td data-label={t("触发")}>
+                  {trig
+                    ? `${trig.side} +${Math.round((trig.tsMs - r.windowStart * 1000) / 1000)}s`
+                    : "—"}
+                </td>
+                <td className="is-right" data-label={t("触发买一")}>
+                  {fmtPrice(first?.trigger_bid)}
+                </td>
+                <td className="is-right" data-label={t("执行买一")}>
+                  {fmtPrice(first?.exec_bid)}
+                </td>
+                <td className="is-right" data-label={t("成交均价")}>
+                  {fmtPrice(first?.avg_price)}
+                </td>
+                <td className="is-right" data-label={t("滑点")}>
+                  {r.fills.length ? fmtUsd(r.slippageUsd, 3) : "—"}
+                </td>
+                <td className="is-right" data-label={t("费")}>
+                  {r.feeUsd == null ? "—" : fmtUsd(r.feeUsd, 3)}
+                </td>
+                <td className="is-right" data-label={t("赎回")}>
+                  {r.redeemUsd == null ? "—" : fmtUsd(r.redeemUsd)}
+                </td>
+                <td className="is-right" data-label={t("净盈亏")}>
+                  {r.pnlNet == null ? (
+                    <span className="faint">—</span>
+                  ) : (
+                    <span className={toneOf(r.pnlNet)}>
+                      {fmtSignedUsd(r.pnlNet)}
+                    </span>
+                  )}
+                </td>
+                <td data-label={t("结局")}>{outcome}</td>
+                <td data-label={t("标记")}>
+                  {r.flags.map((f) => (
+                    <Tag key={f}>{flagLabel(f)}</Tag>
+                  ))}
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn--sm"
+                    onClick={() => onOpen(r.id)}
+                  >
+                    {t("回放")}
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="note-strip">
+        {t(
+          "触发列：边 + 窗口内秒偏移；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。",
+        )}
+      </div>
+      <div className="filter-row" style={{ marginTop: "var(--s-3)" }}>
+        <button
+          type="button"
+          className="ds-btn ds-btn--sm"
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          {t("上一页")}
+        </button>
+        <span className="ds-hint">
+          {t("第 {page} 页 · 共 {total} 轮", { page, total })}
+        </span>
+        <button
+          type="button"
+          className="ds-btn ds-btn--sm"
+          disabled={page >= pages}
+          onClick={() => onPage(page + 1)}
+        >
+          {t("下一页")}
+        </button>
+      </div>
+    </div>
+  );
+}
