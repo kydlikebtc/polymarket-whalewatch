@@ -3839,12 +3839,13 @@ describe("createUpdownRunner", () => {
     expect(path.ladders.some((l: { side: string; t: number }) => l.side === "down" && l.t === T0 + 100)).toBe(true);
     expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
 
-    // T0+400:gamma 已终局(Up 胜)→ 结算:输方 Down 被止损 = loser_stopped,净 +1.874,日汇总 n=1
+    // T0+400:gamma 已终局(Up 胜)→ 结算:输方 Down 按 0.09 被止损 = loser_stopped,
+    // 净 = 20×0.09 − 20×0.07×0.09×0.91 = 1.8 − 0.11466 = 1.68534,日汇总 n=1
     const s5 = await tick(T0 + 400);
     expect(s5.settled).toBe(1);
     const settled = store.listCyclesOf(db, "btc-5m-1800000000")[0];
     expect(settled).toMatchObject({ status: "settled", scenario: "loser_stopped" });
-    expect(settled.pnl_net).toBeCloseTo(1.874, 9);
+    expect(settled.pnl_net).toBeCloseTo(1.68534, 9);
     expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "settled", winner: 0 });
     const daily = db.prepare("SELECT n, n_loser_stopped FROM updown_daily WHERE coin='btc' AND duration='5m'").get();
     expect(daily).toEqual({ n: 1, n_loser_stopped: 1 });
