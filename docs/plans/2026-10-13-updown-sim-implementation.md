@@ -3022,6 +3022,10 @@ export interface RecorderStatusView {
   lastMsgAgeSec: number | null;
   pendingSettlement: number;
   stuck: number;
+  /** 发现层连续找不到市场的批次数(诊断)。 */
+  discoveryFailStreak: number;
+  /** 发现层停滞秒数;≥ 600 时引擎已扣心跳,/api/health 将判红。 */
+  discoveryStallSec: number;
 }
 
 export interface UpdownView {
@@ -3073,8 +3077,14 @@ export function buildUpdownView(
       liveMarkets: status?.liveMarkets ?? 0,
       msgsPerSec: status?.msgsPerSec ?? null,
       lastMsgAgeSec: lastMsgMs != null ? Math.max(0, nowSec - Math.floor(lastMsgMs / 1000)) : null,
-      pendingSettlement: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'ended'"),
+      // 与 store.listSettleable 同一谓词:只数还要去问 gamma 的市场(全 void 的不算)。
+      pendingSettlement: count(
+        `SELECT COUNT(*) AS n FROM updown_markets m WHERE m.status = 'ended'
+           AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')`,
+      ),
       stuck: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'stuck'"),
+      discoveryFailStreak: status?.discoveryFailStreak ?? 0,
+      discoveryStallSec: status?.discoveryStallSec ?? 0,
     },
     // 汇总与矩阵同源(日汇总),口径一致:已记录窗口 = 主变体的 结算 + 剔除 轮数(每个市场恰一轮)。
     summary: {
@@ -5665,6 +5675,9 @@ export default function UpdownPage() {
               ) : (
                 <span className="muted">{t("已停用")}</span>
               )}
+              {rec && rec.discoveryStallSec > 0 && (
+                <div className="ds-hint down">{t("发现停滞 {sec} 秒（≥600 秒引擎扣心跳）", { sec: rec.discoveryStallSec })}</div>
+              )}
             </StatCard>
             <StatCard label={t("已记录窗口")}>{view.summary.markets}</StatCard>
             <StatCard label={t("已结算轮")}>{view.summary.settledCycles}</StatCard>
@@ -5811,6 +5824,7 @@ export const DICT_UPDOWN: Record<string, string> = {
     "Paper simulation only, no real money. Fills walk the real bid ladder {delay} ms after the trigger with the taker fee deducted; the split is assumed done before the window; windows with more than 2 s of recorder downtime are voided whole and counted separately; not investment advice.",
   录制状态: "Recorder",
   "在线 · {live} 个市场在录 · {mps} 条/秒": "Online · recording {live} markets · {mps} msg/s",
+  "发现停滞 {sec} 秒（≥600 秒引擎扣心跳）": "Discovery stalled for {sec} s (≥600 s withholds the heartbeat)",
   离线: "Offline",
   已停用: "Disabled",
   已记录窗口: "Windows recorded",
@@ -6129,6 +6143,7 @@ export default function UpdownSection({ token }: { token: string }) {
               <th className="is-right">连接</th>
               <th className="is-right">在录市场</th>
               <th className="is-right">待结算</th>
+              <th className="is-right" title="发现层连续找不到市场的停滞秒数 / 批次数;停滞 ≥600 秒引擎扣心跳,健康页判红">发现停滞</th>
               <th className="is-right">市场状态计数</th>
               <th className="is-right">24h 结算 / 剔除</th>
             </tr>
@@ -6139,6 +6154,13 @@ export default function UpdownSection({ token }: { token: string }) {
               <td className="is-right" data-label="连接">{connected} / {st?.sessions.length ?? 0}</td>
               <td className="is-right" data-label="在录市场">{st?.liveMarkets ?? 0}</td>
               <td className="is-right" data-label="待结算">{st?.pendingSettlement ?? 0}</td>
+              <td className="is-right" data-label="发现停滞">
+                {(st?.discoveryStallSec ?? 0) > 0 ? (
+                  <span className="down">{st?.discoveryStallSec}s / {st?.discoveryFailStreak ?? 0} 批</span>
+                ) : (
+                  <span className="muted">正常</span>
+                )}
+              </td>
               <td className="is-right" data-label="市场状态计数">
                 {Object.entries(data.overview.byStatus).map(([k, n]) => `${k}:${n}`).join(" · ") || "—"}
               </td>
