@@ -6,7 +6,7 @@ import type { DiscoveredMarket, DiscoveryTarget } from "./discovery";
 import {
   createUpdownRunner,
   DISCOVER_WAIT_MS,
-  DISCOVERY_FAIL_RED_TICKS,
+  DISCOVERY_STALL_RED_SEC,
   type RunnerDeps,
   type SessionLike,
   type TickSummary,
@@ -408,79 +408,127 @@ describe("createUpdownRunner", () => {
   });
 
   // 判红覆盖面:gamma 持续故障时 runner 不开会话、不挂起,tick 却照常返回 —— 若照打心跳,
-  // /api/health 永远是绿的。连续 DISCOVERY_FAIL_RED_TICKS 拍一个市场都没找到 → healthy=false,
-  // 引擎据此扣心跳(worker/embeddedEngine.ts),300 秒后判红。
-  it("判红阈值钉死:60 拍 × 10 秒 ≈ 10 分钟", () => {
-    // 健康时的最长连续:某些币种 / 周期永久缺市场时每拍一批都找不到,但每 5 分钟(30 拍)新窗口
-    // 一上架就清零 —— 60 给出 2 倍余量;改它是有意的决定,不是顺手调参。
-    expect(DISCOVERY_FAIL_RED_TICKS).toBe(60);
+  // /api/health 永远是绿的。发现层停滞(持续一个市场都找不到)≥ DISCOVERY_STALL_RED_SEC 墙钟秒 →
+  // healthy=false,引擎据此扣心跳(worker/embeddedEngine.ts),再 300 秒判红。用墙钟而不是批次数:
+  // 真实故障里失败批次每个 slug 带重试要几秒、在飞时 tick 跳过发现,按批次计数要 90 分钟以上才判红。
+  it("判红阈值钉死:发现停滞 600 秒(墙钟)", () => {
+    // 健康时的最长停滞:某些币种 / 周期永久缺市场时每拍一批都找不到,但每 5 分钟新窗口一上架就清空 ——
+    // 约 300 秒封顶,600 给出 2 倍余量;改它是有意的决定,不是顺手调参。
+    expect(DISCOVERY_STALL_RED_SEC).toBe(600);
   });
 
-  it("发现层连续 60 拍一个市场都没找到 → 第 60 拍 healthy=false(第 59 拍仍 true),状态行带连续计数;找到任一市场即清零", async () => {
+  it("停滞按墙钟计,与批次数无关:s / s+590 健康,s+600 不健康(只失败了 3 批);s+700 找到市场即清零;状态行带两个字段", async () => {
     let fail = true;
     const discover = (targets: DiscoveryTarget[]) => (fail ? findNothing(targets) : fakeDiscover(targets));
     const { db, tick } = setup(true, { discover });
-    const start = T0 - 100;
-    const sums: TickSummary[] = [];
-    for (let i = 0; i < DISCOVERY_FAIL_RED_TICKS; i++) sums.push(await tick(start + 10 * i));
+    const s = T0 - 100;
 
-    const s59 = sums[DISCOVERY_FAIL_RED_TICKS - 2];
-    expect(s59).toMatchObject({ enabled: true, healthy: true, discoveryFailStreak: DISCOVERY_FAIL_RED_TICKS - 1 });
-    expect(s59.line ?? "").not.toContain("UNHEALTHY");
-    const s60 = sums[DISCOVERY_FAIL_RED_TICKS - 1];
-    expect(s60).toMatchObject({ enabled: true, healthy: false, discoveryFailStreak: DISCOVERY_FAIL_RED_TICKS });
-    expect(s60.line).toContain(`UNHEALTHY discoveryFailStreak=${DISCOVERY_FAIL_RED_TICKS}`);
+    expect(await tick(s)).toMatchObject({ enabled: true, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 1 });
+    const b = await tick(s + 590);
+    expect(b).toMatchObject({ healthy: true, discoveryStallSec: 590, discoveryFailStreak: 2 });
+    expect(b.line ?? "").not.toContain("UNHEALTHY");
+    const c = await tick(s + 600);
+    expect(c).toMatchObject({ enabled: true, healthy: false, discoveryStallSec: 600, discoveryFailStreak: 3 });
+    expect(c.line).toContain("UNHEALTHY discoveryStall=600s streak=3");
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, discoveryStallSec: 600, discoveryFailStreak: 3 });
     // 正是要堵的静默失效面:没有会话、没有市场,tick 照常返回
     expect(FakeSession.all).toHaveLength(0);
     expect(store.listMarketsByStatus(db, ["upcoming", "live"])).toHaveLength(0);
-    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, discoveryFailStreak: DISCOVERY_FAIL_RED_TICKS });
-    // 告警限频:第 1 拍与每 30 拍一行,不是每拍一行
+
+    // gamma 恢复:一批找到任一市场,停滞与批次计数一起清零,本拍即健康
+    fail = false;
+    const d = await tick(s + 700);
+    expect(d.discovered).toBeGreaterThan(0);
+    expect(d).toMatchObject({ enabled: true, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 0 });
+    expect(d.line ?? "").not.toContain("UNHEALTHY");
+    expect(store.getRecorderStatus(db)).toMatchObject({ discoveryStallSec: 0, discoveryFailStreak: 0 });
+    db.close();
+  });
+
+  it("10 秒节拍下批次再多也不提前判红:第 60 批(s+590)仍健康,s+600 才不健康;找不到的 warn 只在第 1 / 30 / 60 批", async () => {
+    const { db, tick } = setup(true, { discover: findNothing });
+    const s = T0 - 100;
+    const sums: TickSummary[] = [];
+    for (let i = 0; i <= 60; i++) sums.push(await tick(s + 10 * i)); // s … s+600,共 61 批
+    expect(sums.slice(0, 60).every((x) => x.healthy)).toBe(true);
+    expect(sums[59]).toMatchObject({ healthy: true, discoveryStallSec: 590, discoveryFailStreak: 60 });
+    expect(sums[60]).toMatchObject({ healthy: false, discoveryStallSec: 600, discoveryFailStreak: 61 });
     const nothingWarns = vi
       .mocked(console.warn)
       .mock.calls.map(([m]) => String(m))
       .filter((m) => m.startsWith("[updown] discovery found nothing"));
-    expect(nothingWarns).toEqual([1, 30, 60].map((n) => `[updown] discovery found nothing for 6 target(s), streak=${n}`));
-
-    // gamma 恢复:一批找到任一市场即清零,下一拍就重新健康
-    fail = false;
-    const s61 = await tick(start + 10 * DISCOVERY_FAIL_RED_TICKS);
-    expect(s61.discovered).toBeGreaterThan(0);
-    expect(s61).toMatchObject({ enabled: true, healthy: true, discoveryFailStreak: 0 });
-    expect(s61.line ?? "").not.toContain("UNHEALTHY");
-    expect(store.getRecorderStatus(db)?.discoveryFailStreak).toBe(0);
+    expect(nothingWarns).toEqual(
+      [1, 30, 60].map((n) => `[updown] discovery found nothing for 6 target(s), streak=${n} stallSince=${s}`),
+    );
     db.close();
   });
 
-  it("发现层抛错同样计入连续失败,warn 带连续计数", async () => {
+  it("慢的失败批次:停滞从批次开始那一拍算起,不是从完成时刻;在飞期间跳过发现、仍健康;等待计时器不残留", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r)); // 真 setImmediate:排空全部微任务
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let calls = 0;
+    const discover = async (targets: DiscoveryTarget[]) => {
+      calls++;
+      if (calls === 1) await gate; // 第一批:卡住,之后返回「一个都没找到」
+      return findNothing(targets);
+    };
+    const { db, tick } = setup(true, { discover });
+    const s = T0 - 100;
+
+    const first = tick(s); // 启动第一批,最多等 DISCOVER_WAIT_MS 就返回
+    await vi.advanceTimersByTimeAsync(DISCOVER_WAIT_MS);
+    expect(await first).toMatchObject({ healthy: true, discoveryStallSec: 0, discoveryFailStreak: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+
+    const b = await tick(s + 200); // 第一批还在飞:跳过发现
+    const c = await tick(s + 400);
+    expect(calls).toBe(1);
+    expect(b).toMatchObject({ healthy: true, discoveryStallSec: 0 });
+    expect(c).toMatchObject({ healthy: true, discoveryStallSec: 0 });
+
+    release(); // ≈ s+500 才完成:一个都没找到 → 停滞起点回记到它开始的 s
+    await flush();
+    const d = await tick(s + 610);
+    expect(calls).toBe(2);
+    expect(d).toMatchObject({ healthy: false, discoveryStallSec: 610, discoveryFailStreak: 2 });
+    expect(store.getRecorderStatus(db)).toMatchObject({ discoveryStallSec: 610, discoveryFailStreak: 2 });
+    expect(vi.getTimerCount()).toBe(0);
+    db.close();
+  });
+
+  it("发现层抛错同样起算停滞:s 抛错 → s+600 不健康;warn 带批次计数", async () => {
     const discover: RunnerDeps["discover"] = async () => {
       throw new Error("gamma 503");
     };
     const { db, tick } = setup(true, { discover });
-    const sums: TickSummary[] = [];
-    for (let i = 0; i < DISCOVERY_FAIL_RED_TICKS; i++) sums.push(await tick(T0 - 100 + 10 * i));
-    expect(sums[0]).toMatchObject({ healthy: true, discoveryFailStreak: 1 });
-    expect(sums[DISCOVERY_FAIL_RED_TICKS - 1]).toMatchObject({ healthy: false, discoveryFailStreak: DISCOVERY_FAIL_RED_TICKS });
+    const s = T0 - 100;
+    expect(await tick(s)).toMatchObject({ healthy: true, discoveryStallSec: 0, discoveryFailStreak: 1 });
+    expect(await tick(s + 600)).toMatchObject({ healthy: false, discoveryStallSec: 600, discoveryFailStreak: 2 });
     expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] discovery failed: gamma 503 streak=1");
-    expect(vi.mocked(console.warn)).toHaveBeenCalledWith(`[updown] discovery failed: gamma 503 streak=${DISCOVERY_FAIL_RED_TICKS}`);
+    expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] discovery failed: gamma 503 streak=2");
     db.close();
   });
 
-  it("停用录制 → healthy=true、连续计数清零(无论此前已多少拍),状态行同步;再启用从 1 重新计", async () => {
+  it("停用录制 → healthy=true、停滞与批次计数清零(无论此前停滞多久),状态行两个字段同步为 0;再启用从新起点计", async () => {
     const { db, tick } = setup(true, { discover: findNothing });
-    let last: TickSummary | undefined;
-    for (let i = 0; i < DISCOVERY_FAIL_RED_TICKS; i++) last = await tick(T0 - 100 + 10 * i);
-    expect(last).toMatchObject({ healthy: false, discoveryFailStreak: DISCOVERY_FAIL_RED_TICKS });
+    const s = T0 - 100;
+    await tick(s);
+    expect(await tick(s + 600)).toMatchObject({ healthy: false, discoveryStallSec: 600 });
 
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false, coins: ["btc"], execDelayMs: 0 });
-    const off = await tick(T0 + 500);
-    expect(off).toMatchObject({ enabled: false, healthy: true, discoveryFailStreak: 0 });
+    const off = await tick(s + 610);
+    expect(off).toMatchObject({ enabled: false, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 0 });
     expect(off.line).toBeNull();
-    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: false, discoveryFailStreak: 0 });
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: false, discoveryStallSec: 0, discoveryFailStreak: 0 });
 
-    // 清零的是 runner 内部计数,不只是这一拍的汇总字段
+    // 清空的是 runner 内部的停滞起点,不只是这一拍的汇总字段:原起点 s 早已过 600 秒,再启用后仍健康
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 0 });
-    const on = await tick(T0 + 510);
-    expect(on).toMatchObject({ enabled: true, healthy: true, discoveryFailStreak: 1 });
+    const on = await tick(s + 1300);
+    expect(on).toMatchObject({ enabled: true, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 1 });
     db.close();
   });
 });

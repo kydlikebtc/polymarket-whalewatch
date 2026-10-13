@@ -42,8 +42,12 @@ export const END_GRACE_SEC = 15;
 /** 发现层最多等 3 秒:gamma 卡住时不拖住整拍,结果在后台落库;市场提前 24 小时建好,看前 2 个窗口足够。 */
 export const DISCOVER_WAIT_MS = 3000;
 export const DISCOVER_AHEAD_WINDOWS = 2;
-/** 录制启用时发现层连续多少拍一个市场都没找到(≈10 分钟)就扣心跳 → 300 秒后健康页判红。 */
-export const DISCOVERY_FAIL_RED_TICKS = 60;
+/**
+ * 录制启用时发现层「找不到任何市场」的停滞持续多少秒就扣心跳 → 再 300 秒后健康页判红。
+ * 用墙钟而不是拍数:失败批次每个 slug 带重试要 2 秒以上、批次在飞时 tick 跳过发现,按批次计数在真实故障下要
+ * 90 分钟以上才判红(黑洞型故障 24 小时内不触发);停滞时刻取首个失败批次的开始时间。
+ */
+export const DISCOVERY_STALL_RED_SEC = 600;
 const PRUNE_EVERY_SEC = 3600;
 const CLOSED_SESSION_KEEP_SEC = 3600;
 
@@ -65,12 +69,15 @@ export interface RunnerDeps {
 export interface TickSummary {
   enabled: boolean;
   /**
-   * false = 录制启用但发现层已连续 DISCOVERY_FAIL_RED_TICKS 拍没找到任何市场(gamma 持续故障),
+   * false = 录制启用但发现层已停滞 ≥ DISCOVERY_STALL_RED_SEC(持续找不到任何市场:gamma 持续故障),
    * 引擎据此不打心跳,让 /api/health 在 300 秒后判红 —— 否则不开会话、不挂起的静默失效面永远是绿的。
    * 未启用录制时恒 true:没有上游工作就没有可判红的故障。
    */
   healthy: boolean;
+  /** 连续找不到市场的发现批次数(诊断用)。 */
   discoveryFailStreak: number;
+  /** 发现层停滞了多少秒(0 = 正常)。 */
+  discoveryStallSec: number;
   discovered: number;
   missing: number;
   sessions: number;
@@ -120,6 +127,8 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let prevTickSec = 0;
   let discoverInFlight: Promise<void> | null = null;
   let discoveryFailStreak = 0;
+  /** 首个「一个市场都没找到」的批次的开始时刻;任一批次找到市场即清空。 */
+  let discoveryStallSinceSec: number | null = null;
 
   /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
   async function runDiscovery(targets: DiscoveryTarget[], nowSec: number, sum: TickSummary): Promise<void> {
@@ -130,11 +139,13 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         // 当前窗口正常情况下必有)。连续计数供健康判红;找到任何一个即清零。
         if (r.found.length === 0) {
           discoveryFailStreak++;
+          if (discoveryStallSinceSec == null) discoveryStallSinceSec = nowSec;
           if (discoveryFailStreak === 1 || discoveryFailStreak % 30 === 0) {
-            console.warn(`[updown] discovery found nothing for ${targets.length} target(s), streak=${discoveryFailStreak}`);
+            console.warn(`[updown] discovery found nothing for ${targets.length} target(s), streak=${discoveryFailStreak} stallSince=${discoveryStallSinceSec}`);
           }
         } else {
           discoveryFailStreak = 0;
+          discoveryStallSinceSec = null;
         }
         for (const m of r.found) if (store.upsertMarket(db, m, nowSec)) sum.discovered++;
         sum.missing = r.missing.length;
@@ -147,6 +158,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       })
       .catch((e) => {
         discoveryFailStreak++;
+        if (discoveryStallSinceSec == null) discoveryStallSinceSec = nowSec;
         console.warn(`[updown] discovery failed: ${e instanceof Error ? e.message : String(e)} streak=${discoveryFailStreak}`);
       })
       .finally(() => {
@@ -383,17 +395,19 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       pendingSettlement,
       msgsPerSec: Math.round(msgsPerSec),
       discoveryFailStreak,
+      discoveryStallSec: discoveryStallSinceSec == null ? 0 : Math.max(0, nowSec - discoveryStallSinceSec),
     });
   }
 
   async function tick(nowSec: number): Promise<TickSummary> {
-    const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
+    const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discoveryStallSec: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
     const settings = getUpdownSettings(db);
     if (!settings.enabled) {
       for (const w of [...sessions.keys()]) closeSession(w, nowSec);
       sum.voided += voidAllLive("disabled", nowSec);
       sum.enabled = false;
       discoveryFailStreak = 0;
+      discoveryStallSinceSec = null;
       writeStatus(false, nowSec, 0);
       return sum;
     }
@@ -481,8 +495,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     if (sum.settled) parts.push(`settled=${sum.settled}`);
     if (sum.stuck) parts.push(`stuck=${sum.stuck}`);
     sum.discoveryFailStreak = discoveryFailStreak;
-    sum.healthy = discoveryFailStreak < DISCOVERY_FAIL_RED_TICKS;
-    if (!sum.healthy) parts.push(`UNHEALTHY discoveryFailStreak=${discoveryFailStreak}`);
+    sum.discoveryStallSec = discoveryStallSinceSec == null ? 0 : Math.max(0, nowSec - discoveryStallSinceSec);
+    sum.healthy = sum.discoveryStallSec < DISCOVERY_STALL_RED_SEC;
+    if (!sum.healthy) parts.push(`UNHEALTHY discoveryStall=${sum.discoveryStallSec}s streak=${discoveryFailStreak}`);
     sum.line = parts.length ? `${parts.join(" ")} live=${live.size} sessions=${sessions.size}` : null;
     return sum;
   }

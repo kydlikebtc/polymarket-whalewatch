@@ -704,9 +704,9 @@ export function startAlertEngine(): void {
   // 收尾各轮、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
   // 开不开连接 —— 所以它进 lib/health 的阈值表而不进 CONDITIONAL_LOOPS。
   // 判红的覆盖面(如实):① tick 抛出(库错 / 坏行 / 逻辑 bug)或卡死 → 不 beat;
-  // ② 录制启用且发现层连续 60 拍(≈10 分钟)一个市场都没找到(gamma 持续故障,
-  // 此时不开会话、不挂起)→ tick 返回 healthy=false,同样不 beat。gamma 的单次
-  // 失败与结算暂缺终局只打 [updown] warn / 进状态行,不判红。
+  // ② 录制启用且发现层已停滞 ≥ 600 秒墙钟(持续一个市场都没找到:gamma 持续故障,
+  // 此时不开会话、不挂起)→ tick 返回 healthy=false,同样不 beat(再 300 秒判红)。
+  // gamma 的单次失败与结算暂缺终局只打 [updown] warn / 进状态行,不判红。
   // 设计:docs/plans/2026-10-13-updown-sim-design.md
   const UPDOWN_INTERVAL_MS = 10_000;
   const updown = createUpdownRunner(db);
@@ -719,7 +719,7 @@ export function startAlertEngine(): void {
         updownFails = 0;
         beat(db, "updown_sim");
       } else {
-        console.warn(`[updown] unhealthy (discoveryFailStreak=${s.discoveryFailStreak}); withholding heartbeat`);
+        console.warn(`[updown] unhealthy (discovery stalled ${s.discoveryStallSec}s, streak=${s.discoveryFailStreak}); withholding heartbeat`);
       }
     } catch (e) {
       updownFails++;
