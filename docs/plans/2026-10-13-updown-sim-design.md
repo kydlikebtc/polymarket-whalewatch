@@ -53,7 +53,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 
 1. **拆分**视为 T0 前完成，成本 N，零费零滑点。模拟不记录拆分时刻。
 2. **止损挂起**：T0 挂起两边，T1 撤销。触发条件：该边最优买价 ≤ 止损价 L（严格「≤」，与 0.01 档对齐）。只看最优买价，不看最新成交价与中间价。
-3. **撮合**：触发即卖 S 股，从买一向下逐档吃单；每档费用 = 股数 × rate × p × (1 − p)，rate 取该市场自己的 `feeSchedule`；`feesEnabled=false` 费为 0，费率缺失则该轮费标 `unknown` 并从扣费口径剔除。买盘不足则部分成交，余股持有到结算，该笔打 `partial`。
+3. **撮合与滑点**：触发不等于成交。触发后经过执行延迟 `execDelayMs`（默认 250 毫秒，模拟真实机器人从看到买一到订单撮合的往返）在**当时的真实买盘阶梯**上卖 S 股，从买一向下逐档吃单，成交均价是各档加权均价，不是止损价、也不是触发时的买一；每档费用 = 股数 × rate × p × (1 − p)，rate 取该市场自己的 `feeSchedule`；`feesEnabled=false` 费为 0，费率缺失则该轮费标 `unknown` 并从扣费口径剔除。买盘不足则部分成交，余股持有到结算，该笔打 `partial`。每笔记录触发时买一、执行时买一、成交均价、吃到的档数，并单独记 `slippage_usd = (L − 成交均价) × 成交股数`，作为页面可见的独立指标。
 4. **第二止损政策** P：`keep` 第一边触发后另一边止损保留；`cancel` 第一边触发后立即撤掉另一边。
 5. **赎回**：结算后赎回剩余份额，赢方每股 $1、输方 $0。
 6. **盈亏**：`pnl_net = 卖出净收 + 赎回 − N`；`pnl_gross` 同式但不扣费。
@@ -115,7 +115,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `discovery.ts` | 按 slug 拉 gamma 事件，解析两边 token、窗口起止、费率，写 `updown_markets` | `fetchWithRetry`（标签 `updown_discovery`，计量）、`lib/fees.ts` |
 | `bookState.ts` | 由 `book` 全量快照 + `price_change` 增量维护每个 token 的买盘阶梯（上游最优档在数组末尾，须重排）；价格以 0.001 为单位存整数 | 无 |
 | `fill.ts` | 卖出逐档撮合 `simulateBookSell(bids, shares, fee)`，镜像 `simulateBookBuy`；每档费用调 `takerFeeUsd` | `lib/fees.ts` |
-| `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
+| `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 延迟执行 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
 | `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 5s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 10 秒无回应判死重连；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
 | `schema.ts` / `store.ts` | `initializeUpdownSchema(db)`（在 `openDb` 末尾调用，与 identity / billing 同款）；读写、结算、日汇总、裁剪 | `lib/db.ts` |
 | `stats.ts` | 由日汇总与轮明细算矩阵指标、净值曲线、Wilson 区间、回撤、反转率、盈亏平衡 | 无 |
@@ -150,7 +150,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
 | `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、error |
 
-`fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, levels, partial}`。
+`fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, exec_ts_ms, exec_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, slippage_usd, levels, partial}`。
 
 `path_json`（版本 1）：
 
@@ -183,6 +183,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 { "enabled": false,
   "coins": ["btc","eth","sol","xrp","doge","bnb","hype","zec"],
   "notional": { "5m": 20, "15m": 60 },
+  "execDelayMs": 250,
   "publicVisible": false, "showControlGroup": false,
   "pathRetentionDays": 14, "cycleRetentionDays": 90 }
 ```
@@ -206,9 +207,9 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 - **不进顶部导航**（同 `/status`、`/guide` 的先例），公开可见打开前也不进 `STATIC_PAGES` 与 llms.txt；入口是直接 URL 与 `/manage` 分区里的链接。`/guide` 章节在公开可见时再加。
 - 头部：eyebrow「纸面模拟 · 加密涨跌 5m / 15m」，标题「涨跌模拟单」；警示框写明：全部纸面；成交按当时买盘逐档撮合并扣吃单费；拆分视为窗口前完成；断线轮已剔除；非投资建议。
 - KPI 行：录制状态（连接 / 在跑市场 / 每秒消息）、已记录窗口、已结算轮、`void` 剔除数、`stop10_keep` 累计净盈亏与反转率。
-- 16 格总览：行 8 个币、列 5m / 15m，格内净盈亏与轮数；Segmented 切换指标为净盈亏 / 反转率 / 触发率 / 平均每轮；点格子即设定下方筛选。
+- 16 格总览：行 8 个币、列 5m / 15m，格内净盈亏与轮数；Segmented 切换指标为净盈亏 / 反转率 / 触发率 / 平均每轮 / 平均滑点；点格子即设定下方筛选。
 - 曲线：按 `updown_daily` 画日净值，16 条可选显示；用 `lib/followCardView.ts` 的纯绘图函数新写小组件，不改策略中心 4000 行页面。
-- 轮明细表：筛选币 / 周期 / 结局 / 日期 / 标记；列：窗口、触发边与秒偏移、触发买一、成交均价、费、赎回、净盈亏、结局；`capRows` 封顶；点行弹 Modal 回放路径并标触发点与结算结果。
+- 轮明细表：筛选币 / 周期 / 结局 / 日期 / 标记；列：窗口、触发边与秒偏移、触发买一、执行买一、成交均价、滑点、费、赎回、净盈亏、结局；`capRows` 封顶；点行弹 Modal 回放路径并标触发点与结算结果。
 - 公开访客在 `publicVisible` 关时看到「尚未公开」空态；管理员带令牌看全量。
 
 第二阶段的变化只有：总览从「8 币 × 2 周期」变成「变体 × 16 市场类型」的矩阵，加「显示对照组」开关；曲线多一个按变体切换的维度。
@@ -218,7 +219,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 在 `app/manage/navigation.ts` 注册子项、`page.tsx` 的 switch 加一行、新建 `UpdownSection.tsx`（`SectionHead` + `ds-card`，GET / POST `/api/admin/updown`，`authHeaders(token)`）。内容：
 
 - 开关：录制启用、公开可见、对照组公开可见。
-- 参数：币种列表、5m / 15m 本金、路径与轮明细保留天数。变体网格 v1 固定在代码里，只读展示。
+- 参数：币种列表、5m / 15m 本金、执行延迟毫秒、路径与轮明细保留天数。变体网格 v1 固定在代码里，只读展示。
 - 状态卡：近期连接会话、最后消息距今、每分钟消息数、待结算与 `stuck` 数、`void` 轮数；链接到 `/updown`。
 - 循环健康随 `LOOP_META` 自动出现在 `/status` 与 `/manage` 健康页；`lib/i18n/dict/status.ts` 补该循环的英文名。
 - `TaxonomyOverview` / 路由矩阵 / `KEY_SCOPES` 不动：本功能不是信号种类，不进推送与订阅范围。
@@ -231,8 +232,8 @@ TDD 逐模块，先红后绿：
 | --- | --- |
 | `slugs` | 300 / 900 秒对齐、slug 往返、15m 边界与每第三个 5m 边界重合 |
 | `bookState` | 快照重排（最优档在末尾）、增量更新、size 0 删档、0.001 档价格不丢精度 |
-| `fill` | 从买一向下逐档、部分成交、每档费用与 `takerFeeUsd` 闭式一致、`feesEnabled=false` 费 0 |
-| `stopEngine` / `cycle` | 只认买一不认最新价；T0 前 T1 后不触发；keep / cancel 两政策；四种结局分类；$20 / $60 的盈亏数值；`void` / `early_trigger` / `partial` 标记；重复更新幂等 |
+| `fill` | 从买一向下逐档、加权均价、部分成交、`slippage_usd` 相对止损价、每档费用与 `takerFeeUsd` 闭式一致、`feesEnabled=false` 费 0 |
+| `stopEngine` / `cycle` | 只认买一不认最新价；触发后按 `execDelayMs` 之后的阶梯成交（延迟 0 与延迟 250 两例，崩盘中延迟后成交更差）；T0 前 T1 后不触发；keep / cancel 两政策；四种结局分类；$20 / $60 的盈亏数值；`void` / `early_trigger` / `partial` 标记；重复更新幂等 |
 | `stats` | 日汇总、反转率、盈亏平衡、Wilson 区间、回撤 |
 | `store`（`:memory:`） | 建表幂等、唯一约束、结算写日汇总、裁剪只删到期行 |
 | `recorder`（注入假 WebSocket） | 开关时机、重连退避、PING 判死、预筛不漏 ≤ 0.30 的买一、每秒线、会话行 |
@@ -264,6 +265,7 @@ TDD 逐模块，先红后绿：
 ## 13. 风险与未验证项
 
 - 聚合消息压力未实测：第一阶段第 1 步解决，并给出主线程 / 工作线程的切换判据。
+- 阶梯保真度决定滑点保真度：执行时刻的阶梯来自最近一次 `book` 快照加其后的增量，两次快照之间的档位若有漏更新会让成交价偏乐观；压测要对照快照核验增量。
 - `price_change` 增量语义未验证：若不可靠，阶梯退化为只用 `book` 快照（单市场约每秒 24 次，仍远优于轮询）。
 - PING / PONG 未验证：若上游无应用层心跳，改为「窗口内 10 秒无任何消息且该市场上一分钟活跃」判死。
 - gamma 对新窗口 slug 偶发查不到：跳过该币该窗并记日志，不阻塞其它市场。
@@ -281,11 +283,12 @@ TDD 逐模块，先红后绿：
 | D4 | 变体网格按方案 B：4 个止损价 × 2 种政策 | 2026-10-13 |
 | D5 | 本金 5m 每轮 $20、15m 每轮 $100（5m 深度不够 $100） | 2026-10-13 |
 | D9 | 15m 本金由 $100 改为 $60（审阅设计稿时的修订） | 2026-10-13 |
+| D10 | 止损成交必须按真实盘口逐档撮合计滑点，滑点作为独立指标记录 | 2026-10-13 |
 | D6 | 路线 A：WebSocket 实时录制 | 2026-10-13 |
 | D7 | 分阶段：第一阶段只 `stop10_keep` × 16 市场类型；第二阶段全部变体 | 2026-10-13 |
 | D8 | 独立页面，不进顶部导航 | 2026-10-13 |
 
-设计者默认拍板、用户可推翻：公开可见默认关；对照组默认折叠；止损严格「≤」；断线 2 秒即 `void`；路径保留 14 天（含 ≤ 0.30 的阶梯快照）、轮明细 90 天；文档放 `docs/plans/` 而非 superpowers 默认目录。
+设计者默认拍板、用户可推翻：执行延迟默认 250 毫秒；公开可见默认关；对照组默认折叠；止损严格「≤」；断线 2 秒即 `void`；路径保留 14 天（含 ≤ 0.30 的阶梯快照）、轮明细 90 天；文档放 `docs/plans/` 而非 superpowers 默认目录。
 
 ## 15. 全仓改动清单（第一阶段）
 
