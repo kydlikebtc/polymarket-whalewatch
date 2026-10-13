@@ -6343,6 +6343,33 @@ EOF
 - **占位符**：无 TBD / TODO；每个代码步骤都给了完整代码。
 - **类型一致性**：`Fill` 字段 snake_case 贯穿 cycle / store / read / 页面；`Trigger {side, tsMs}` 在 cycle / store / read 一致；`SessionStatus.startedAtMs` 在 recorder 与 loop 测试的 FakeSession 一致；`settleMarket` 返回数；`endMarket` 的 `voidReason` 语义在 loop 三处调用一致；`CellStats.coin/duration` 在 `by="variant"` 时为 null，页面只在 `cells` 上按 coin 索引。
 
+## 执行期审查修订（Task 12–13，2026-10-14）
+
+执行时由任务审查发现、经裁决并入实现的偏离；正文代码块未逐一改写，以此节与实现为准。
+
+**Task 12（端点）**
+
+- `app/api/updown/cycle/[id]/route.test.ts` 补三条：对照轮用 `vi.mock` 把 `stop10_cancel` 注册进 `VARIANTS`（路由的放行集合只从注册表推导，未注册码连管理员也 404，所以「只往库里开一轮」测不到）；匿名 404 / 主组 200 / 管理员 200；`Vary` 在隐藏 404 与管理员 200 两处断言；`publicVisible` + `showControlGroup` 同开时匿名看对照轮 → 200。
+- `lib/updown/read.test.ts` 第二用例补 `pendingSettlement === 0`（钉住「ended 市场但轮全 void 不计」的 EXISTS 谓词）。
+- `UpdownView` 新增 `execDelayMs: number`（来自设置），供页面免责声明读当前执行延迟（见 Task 13 第 2 条）。
+
+**Task 13（页面）**
+
+1. 曲线：每个日点补画小圆点（`smoothCurvePath` n=1 只有 `M`，单日点序列原本不可见，上线首日必现）；`tMax === tMin` 时时间域 ±1 天，免得唯一刻度压到 y 轴标签。
+2. 免责声明的执行延迟读 `view.execDelayMs`，不再写死 250。
+3. 筛选状态按设计文档 §9 走 `app/urlQuery.ts`（`parseNumParam` / `parseChoiceParam` / `buildQueryString` / `replaceUrlQuery`），不再在 `page.tsx` 内联重写；hash 得以保留。
+4. 页面统一用 `view.query.variant`（格子过滤、曲线键、KPI 与头部标签），删掉写死的 `PRIMARY`。
+5. 回放止损线取 `variantByCode(code)?.stopPrice`，取不到不画（不再切字符串、不再静默回落 0.10）。
+6. 滑点三处（格子 / 轮明细 / 回放表）统一 `fmtUsd(x, 3)`：成本项不带 `+`，负值 U+2212。
+7. 刷新失败保留上一份视图，另起 `loadError` 提示条（30 秒自动刷新下一次抖动不再清空看板）。
+8. `page > 1` 且本页为空时仍渲染分页条（陈旧 `?page=N` 链接能回到第 1 页）。
+9. `<ReplayModal key={openId}>` 每次打开重新挂载；弹窗错误文案带「读取失败：」前缀；fetch 效果带 `cancelled` 标志防过期响应。
+10. `page.tsx` 用 `isPreviewRequested`（`app/follow/previewMode.ts`）判断 `?preview=admin`。
+11. 字典英文按跨分片撞车规则改 3 处（`auto-refreshes every 30s` / `{n} d` / `Net PnL`），并统一「Cumulative net PnL · {variant}」。
+12. 剔除原因保留原始码（稳定标识符，运营页同码），不翻译。
+
+留给终审/二期：轮明细「首笔成交 vs 整轮合计」混排、曲线刻度本地时区 vs UTC 日点、「16 格总览」写死格数、页面层无 format 之外的测试。
+
 ## 压测结果（Task 0）
 
 脚本即本 Task Step 1 原文（与 brief 逐字 `diff` 一致，未改动），放在仓库外 `/tmp/ww-updown-spike/spike.mjs`，`cd /tmp && node /tmp/ww-updown-spike/spike.mjs` 跑了两次：
