@@ -3,7 +3,7 @@ import { openDb } from "../db";
 import type { MarketMeta } from "../gamma";
 import { fromSnapshot, type AssetBook } from "./bookState";
 import type { DiscoveredMarket, DiscoveryTarget } from "./discovery";
-import { createUpdownRunner, type SessionLike } from "./loop";
+import { createUpdownRunner, DISCOVER_WAIT_MS, type RunnerDeps, type SessionLike } from "./loop";
 import type { SessionOpts, SessionStatus } from "./recorder";
 import { DEFAULT_UPDOWN_SETTINGS, setUpdownSettings } from "./settings";
 import * as store from "./store";
@@ -18,6 +18,8 @@ class FakeSession implements SessionLike {
   startedAtMs: number | null = null;
   stopped = false;
   msgs = 0;
+  /** 非 null 时 downtimeMsWithin 直接返回它(void 阈值用例)。 */
+  downtimeOverrideMs: number | null = null;
   constructor(readonly opts: SessionOpts, private readonly nowMs: () => number) {
     FakeSession.all.push(this);
   }
@@ -27,6 +29,7 @@ class FakeSession implements SessionLike {
     return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: 0, reconnects: 0, errors: 0, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: null };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
+    if (this.downtimeOverrideMs != null) return this.downtimeOverrideMs;
     const start = this.startedAtMs ?? toMs;
     return Math.max(0, Math.min(toMs, start) - fromMs);
   }
@@ -52,13 +55,15 @@ const fakeDiscover = async (targets: DiscoveryTarget[]) => ({
 const book = (bestBid: number): AssetBook =>
   fromSnapshot({ bids: [{ price: String(bestBid), size: "500" }, { price: "0.01", size: "9000" }], asks: [{ price: String(bestBid + 0.01), size: "500" }] });
 
-function setup(enabled = true, opts: { metaNever?: boolean } = {}) {
+function setup(enabled = true, opts: { metaNever?: boolean; discover?: RunnerDeps["discover"] } = {}) {
   const db = openDb(":memory:");
   setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled, coins: ["btc"], execDelayMs: 0 });
   let now = 0;
   const nowMs = () => now * 1000;
   let metaNow = 0;
+  const metaCalls: string[][] = [];
   const getMeta = async (ids: string[]) => {
+    metaCalls.push([...ids]);
     const out: Record<string, MarketMeta> = {};
     if (opts.metaNever) return out; // 模拟 gamma 永远查不到终局
     for (const id of ids) {
@@ -74,14 +79,21 @@ function setup(enabled = true, opts: { metaNever?: boolean } = {}) {
   };
   FakeSession.all = [];
   const runner = createUpdownRunner(db, {
-    discover: fakeDiscover,
+    discover: opts.discover ?? fakeDiscover,
     getMeta,
     createSession: (o) => new FakeSession(o, nowMs),
     nowMs,
   });
   const tick = async (sec: number) => { now = sec; metaNow = sec; return runner.tick(sec); };
-  return { db, runner, tick };
+  return { db, runner, tick, metaCalls };
 }
+
+/** 订阅了该 token 的那条假会话。 */
+const sessionOf = (token: string): FakeSession => {
+  const f = FakeSession.all.find((x) => x.opts.assets.includes(token));
+  if (!f) throw new Error(`no session subscribes ${token}`);
+  return f;
+};
 
 describe("createUpdownRunner", () => {
   beforeEach(() => {
@@ -90,6 +102,7 @@ describe("createUpdownRunner", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -125,7 +138,11 @@ describe("createUpdownRunner", () => {
     );
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("upcoming");
 
-    // T0+5:T0 市场挂起;上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
+    // T0−10:T0 的 5m + 15m 市场在窗口开始前挂起(ARM_LEAD_SEC 内);晚于 T0 才挂起会留下头部缺口 → 整窗 void
+    await tick(T0 - 10);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+
+    // T0+5:上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
     const s3 = await tick(T0 + 5);
     expect(s3.voided).toBe(0);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
@@ -189,12 +206,200 @@ describe("createUpdownRunner", () => {
     const { db, tick } = setup(true, { metaNever: true });
     await tick(T0 - 100);
     await tick(T0 - 20);
+    await tick(T0 - 10); // T0 市场在窗口开始前挂起(否则头部缺口 → void,轮不进结算也就无从 stuck)
     await tick(T0 + 5);
     await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
     const s = await tick(T0 + 320 + 86_400 + 100);
     expect(s.stuck).toBeGreaterThanOrEqual(1);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("stuck");
+    db.close();
+  });
+
+  it("收尾后迟到的消息不再路由:触发未成交的一边在 endLive 之后收到带买盘的帧 → 库不变、0 成交、无 fill 日志", async () => {
+    const { db, tick } = setup();
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 250 });
+    await tick(T0 - 20);
+    await tick(T0 - 10); // T0 市场在窗口开始前挂起
+    const sess = sessionOf("btc-5m-1800000000-down");
+    const emptyBids = fromSnapshot({ bids: [], asks: [{ price: "0.06", size: "500" }] });
+    sess.emit("btc-5m-1800000000-down", book(0.05), (T0 + 100) * 1000); // 触发,等 250 ms 再成交
+    sess.emit("btc-5m-1800000000-down", emptyBids, (T0 + 100) * 1000 + 300); // 到期时买盘为空:挂着未成交
+    const pending = store.listCyclesOf(db, "btc-5m-1800000000")[0];
+    expect(JSON.parse(pending.triggers_json)).toHaveLength(1);
+    expect(JSON.parse(pending.fills_json)).toHaveLength(0);
+
+    const s = await tick(T0 + 320);
+    expect(s.ended).toBe(1);
+    const warns = vi.mocked(console.warn).mock.calls.map(([m]) => String(m));
+    expect(warns.filter((m) => m.startsWith("[updown] unfilled at close"))).toEqual([
+      "[updown] unfilled at close btc-updown-5m-1800000000 stop10_keep down shares=20 bids=0",
+    ]);
+
+    // T0 会话要到 T0+330 才关:一帧仍落在窗口内、带买盘的迟到消息,若被路由就会成交
+    expect(sess.stopped).toBe(false);
+    const marketBefore = JSON.stringify(store.getMarket(db, "btc-5m-1800000000"));
+    const cyclesBefore = JSON.stringify(store.listCyclesOf(db, "btc-5m-1800000000"));
+    vi.mocked(console.log).mockClear();
+    sess.emit("btc-5m-1800000000-down", book(0.05), (T0 + 299) * 1000);
+    expect(JSON.stringify(store.getMarket(db, "btc-5m-1800000000"))).toBe(marketBefore);
+    expect(JSON.stringify(store.listCyclesOf(db, "btc-5m-1800000000"))).toBe(cyclesBefore);
+    expect(JSON.parse(store.listCyclesOf(db, "btc-5m-1800000000")[0].fills_json)).toHaveLength(0);
+    expect(vi.mocked(console.log).mock.calls.filter(([m]) => String(m).startsWith("[updown] fill"))).toEqual([]);
+    db.close();
+  });
+
+  it("晚挂起的头部缺口计入断线:连接 T0 前就开着,但 T0+5 才挂起 → downtime 5 秒 → 整窗 void", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20); // T0 会话提前开好;此刻还挂不上(T0 > now + ARM_LEAD_SEC)
+    await tick(T0 + 5); // 慢拍:T0+5 才挂起,前 5 秒没有状态机在跑
+    await tick(T0 + 320);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 5 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    db.close();
+  });
+
+  it("中途加币种:新币种市场晚挂起且没有任何会话订阅它 → 整窗 void(头部缺口 + 未订阅),进 n_void", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20);
+    await tick(T0 - 10);
+    await tick(T0 + 5);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc", "eth"], execDelayMs: 0 });
+    await tick(T0 + 60); // 发现并挂起 eth 的 T0 市场;T0 会话早在 T0−20 开好,只订阅了 btc
+    expect(store.getMarket(db, "eth-5m-1800000000")?.status).toBe("live");
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("eth-5m-1800000000-up"))).toBe(false);
+    await tick(T0 + 320);
+    // 头部缺口 60 秒(T0+60 才挂起)+ 没有会话订阅它的 240 秒(T0+60 → T0+300)= 整窗 300 秒
+    expect(store.getMarket(db, "eth-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 300 });
+    expect(store.listCyclesOf(db, "eth-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    // 同一条 T0 会话对 btc 市场是完好的:void 只因为没挂起 / 没订阅,不是连接问题
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 0 });
+    expect(db.prepare("SELECT n, n_void FROM updown_daily WHERE coin='eth' AND duration='5m'").get()).toEqual({ n: 0, n_void: 1 });
+    db.close();
+  });
+
+  it("停机期间整窗错过、从未挂起的 upcoming 市场 → 开轮即整窗 void(not_recorded),进 n_void,随后按全 void 收档", async () => {
+    const { db, tick } = setup();
+    const ws = T0 - 3000;
+    store.upsertMarket(db, { conditionId: "missed", slug: slugFor("btc", "5m", ws), coin: "btc", duration: "5m", windowStart: ws, windowEnd: ws + 300, upToken: "m-up", downToken: "m-down", feesEnabled: true, feeSchedule: FEE }, ws - 600);
+    const s = await tick(T0 - 100);
+    expect(s.voided).toBe(1);
+    expect(store.listCyclesOf(db, "missed")).toMatchObject([{ status: "void", void_reason: "not_recorded" }]);
+    expect(db.prepare("SELECT n, n_void FROM updown_daily WHERE coin='btc' AND duration='5m'").get()).toEqual({ n: 0, n_void: 1 });
+    expect(store.getMarket(db, "missed")).toMatchObject({ status: "settled", winner: null, downtime_sec: 300, path_json: null });
+    db.close();
+  });
+
+  it("全 void 的市场不查 gamma:直接收档为 settled、winner 留空,之后也不会被问", async () => {
+    const { db, tick, metaCalls } = setup();
+    await tick(T0 - 100); // 两个进行中的市场被挂起(连接中途才开,注定 void)
+    const s = await tick(T0 + 35);
+    expect(s.voided).toBe(2);
+    for (const cid of ["btc-5m-1799999700", "btc-15m-1799999100"]) {
+      expect(store.getMarket(db, cid)).toMatchObject({ status: "settled", winner: null, resolved_at: T0 + 35 });
+    }
+    await tick(T0 + 100); // 此时假 gamma 已能给出终局,也不该再被问到
+    expect(metaCalls).toEqual([]);
+    db.close();
+  });
+
+  it("没有会话记录的 5 分钟段整段算未覆盖:停拍跨过 T0+300 段,15m 市场 downtime = 该段 300 秒 + T0+600 段晚开的 20 秒", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20);
+    await tick(T0 - 10); // 15m T0 市场在窗口开始前挂起,T0 段会话已开
+    await tick(T0 + 620); // 停拍:T0+300 段从没开过会话;T0+600 段的会话 T0+620 才开
+    const windows = (db.prepare("SELECT window_start FROM updown_sessions").all() as { window_start: number }[]).map((r) => r.window_start);
+    expect(windows).not.toContain(T0 + 300);
+    await tick(T0 + 920);
+    expect(store.getMarket(db, "btc-15m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 320 });
+    expect(store.listCyclesOf(db, "btc-15m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    db.close();
+  });
+
+  it("启用 → 停用:关掉全部连接、live 市场整窗 void(disabled)、状态行 enabled=false", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20); // 两条连接(T0−300 与 T0)、两个进行中的市场 live
+    expect(FakeSession.all).toHaveLength(2);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false, coins: ["btc"], execDelayMs: 0 });
+    const s = await tick(T0 - 10);
+    expect(s).toMatchObject({ enabled: false, voided: 2 });
+    expect(FakeSession.all.every((f) => f.stopped)).toBe(true);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM updown_sessions WHERE closed_at IS NULL").get()).toEqual({ n: 0 });
+    for (const cid of ["btc-5m-1799999700", "btc-15m-1799999100"]) {
+      expect(store.listCyclesOf(db, cid)[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    }
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: false, liveMarkets: 0, sessions: [] });
+    expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] voiding 2 live market(s): disabled");
+    db.close();
+  });
+
+  it("stuck 下界:窗口结束 1 小时后 gamma 仍无终局 → 仍是 ended,不判 stuck", async () => {
+    const { db, tick } = setup(true, { metaNever: true });
+    await tick(T0 - 20);
+    await tick(T0 - 10);
+    await tick(T0 + 320);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
+    const s = await tick(T0 + 300 + 3600);
+    expect(s.stuck).toBe(0);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
+    db.close();
+  });
+
+  it("void 阈值:窗口内断线 1 秒仍有效(ended),3 秒 void(DOWNTIME_VOID_SEC = 2)", async () => {
+    for (const [ms, status, reason] of [[1000, "ended", null], [3000, "void", "downtime"]] as const) {
+      const { db, tick } = setup();
+      await tick(T0 - 20);
+      await tick(T0 - 10);
+      sessionOf("btc-5m-1800000000-up").downtimeOverrideMs = ms;
+      await tick(T0 + 320);
+      expect(store.getMarket(db, "btc-5m-1800000000")?.downtime_sec).toBe(ms / 1000);
+      expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status, void_reason: reason });
+      db.close();
+    }
+  });
+
+  it("慢发现:tick 最多等 3 秒就返回、在飞期间不重复发现、结果后台落库;等待计时器不残留", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r)); // 真 setImmediate:排空全部微任务
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let calls = 0;
+    const discover = async (targets: DiscoveryTarget[]) => {
+      calls++;
+      await gate;
+      return fakeDiscover(targets);
+    };
+    const { db, tick } = setup(true, { discover });
+
+    let done = false;
+    const first = tick(T0 - 100).then((r) => {
+      done = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(DISCOVER_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const s1 = await first; // tick 先于发现返回
+    expect(s1.discovered).toBe(0);
+    expect(store.listMarketsByStatus(db, ["upcoming", "live"])).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await tick(T0 - 90); // 第一批还在飞:不再调用 discover
+    expect(calls).toBe(1);
+
+    release();
+    await flush(); // 后台落库
+    expect(store.listMarketsByStatus(db, ["upcoming"])).toHaveLength(6);
+    const s3 = await tick(T0 - 80); // 下一拍看到这些市场:无须再发现,挂起进行中的两个
+    expect(calls).toBe(1);
+    expect(s3.armed).toBe(2);
+
+    const s4 = await tick(T0 + 5); // 有新目标且发现立即完成:等待计时器必须被清掉
+    expect(calls).toBe(2);
+    expect(s4.discovered).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
     db.close();
   });
 });

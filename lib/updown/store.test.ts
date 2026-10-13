@@ -289,4 +289,30 @@ describe("updown store:绑定规则", () => {
     expect(store.getRecorderStatus(db)).toEqual(direct);
     db.close();
   });
+
+  it("listSettleable 只列还有 ended 轮的已结束市场;全 void 的走 listVoidOnly → closeVoidMarket(winner 留空、只收 ended、重复调用返回 false)", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.upsertMarket(db, market({ conditionId: "0xc2", slug: "eth-updown-5m-1800000000", coin: "eth", upToken: "up2", downToken: "down2" }), 1);
+    store.upsertMarket(db, market({ conditionId: "0xc3", slug: "sol-updown-5m-1800000000", coin: "sol", upToken: "up3", downToken: "down3" }), 1);
+    for (const cid of ["0xc1", "0xc2", "0xc3"]) store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, T0);
+    store.endMarket(db, "0xc1", { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+    store.endMarket(db, "0xc2", { pathJson: null, msgCount: 0, downtimeSec: 300, nowSec: T0 + 315, voidReason: "downtime" });
+    // 0xc3 仍是 upcoming(未结束)
+    expect(store.listSettleable(db, T0 + 330).map((m) => m.condition_id)).toEqual(["0xc1"]);
+    expect(store.listVoidOnly(db, T0 + 330).map((m) => m.condition_id)).toEqual(["0xc2"]);
+    expect(store.listVoidOnly(db, T0 + 299)).toEqual([]);
+    expect(store.closeVoidMarket(db, "0xc3", T0 + 400)).toBe(false);
+    expect(store.getMarket(db, "0xc3")?.status).toBe("upcoming");
+    expect(store.closeVoidMarket(db, "0xc2", T0 + 400)).toBe(true);
+    expect(store.getMarket(db, "0xc2")).toMatchObject({ status: "settled", winner: null, resolved_at: T0 + 400 });
+    expect(store.listCyclesOf(db, "0xc2")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    expect(store.closeVoidMarket(db, "0xc2", T0 + 500)).toBe(false);
+    expect(store.getMarket(db, "0xc2")?.resolved_at).toBe(T0 + 400);
+    expect(store.listVoidOnly(db, T0 + 330)).toEqual([]);
+    expect(db.prepare("SELECT n, n_void FROM updown_daily WHERE coin = 'eth'").get()).toEqual({ n: 0, n_void: 1 });
+    store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400);
+    expect(store.listSettleable(db, T0 + 330)).toEqual([]);
+    db.close();
+  });
 });

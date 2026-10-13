@@ -74,12 +74,16 @@ interface LiveMarket {
   fee: FeeInfo;
   states: Map<string, CycleState>;
   path: PathBuilder;
+  /** 挂起时刻(秒):窗口开始到挂起之间没有状态机在跑,这段按未覆盖计。 */
+  armedAtSec: number;
 }
 
 interface SessionEntry {
   s: SessionLike;
   rowId: number;
   openedAt: number;
+  /** 这条连接订阅的 token:没订阅某市场的会话对该市场等于没有会话。 */
+  assets: Set<string>;
 }
 
 export interface UpdownRunner {
@@ -94,7 +98,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   const nowMs = deps.nowMs ?? (() => Date.now());
 
   const sessions = new Map<number, SessionEntry>();
-  const closedSessions = new Map<number, { s: SessionLike; closedAt: number }>();
+  const closedSessions = new Map<number, { s: SessionLike; closedAt: number; assets: Set<string> }>();
   const live = new Map<string, LiveMarket>();
   const assetIndex = new Map<string, { cid: string; side: Side }>();
   const missingLogged = new Set<string>();
@@ -159,7 +163,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     const s = createSession({ assets, onBook });
     const rowId = store.openSessionRow(db, { windowStart: w, openedAt: nowSec, assets: assets.length });
     s.start();
-    sessions.set(w, { s, rowId, openedAt: nowSec });
+    sessions.set(w, { s, rowId, openedAt: nowSec, assets: new Set(assets) });
     console.log(`[updown] session open window=${w} assets=${assets.length}`);
   }
 
@@ -176,19 +180,28 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       error: null,
     });
     sessions.delete(w);
-    closedSessions.set(w, { s: e.s, closedAt: nowSec });
+    closedSessions.set(w, { s: e.s, closedAt: nowSec, assets: e.assets });
     for (const [k, v] of closedSessions) if (nowSec - v.closedAt > CLOSED_SESSION_KEEP_SEC) closedSessions.delete(k);
     console.log(`[updown] session close window=${w} msgs=${st.msgs} reconnects=${st.reconnects}`);
   }
 
-  /** 市场窗口内没有任何连接覆盖的秒数:逐个 5 分钟窗口问当时的连接;没有连接记录 = 全部未覆盖。 */
-  function coverageDowntimeSec(startSec: number, endSec: number): number {
-    let ms = 0;
-    for (let w = windowStart(startSec, "5m"); w < endSec; w += 300) {
-      const a = Math.max(w, startSec) * 1000;
+  /**
+   * 市场窗口内没有被录到的秒数 = 挂起前的头部缺口 + 逐个 5 分钟窗口问当时的连接的断线时间;
+   * 没有连接记录、或该连接没订阅这个市场的 token,都等于整段未覆盖。
+   * 零数据的窗口(中途加币种 / 市场晚上架 / 慢拍迟挂起)必须 void,不能混成 no_trigger 样本。
+   */
+  function coverageDowntimeSec(lm: LiveMarket): number {
+    const startSec = lm.row.window_start;
+    const endSec = lm.row.window_end;
+    let ms = Math.max(0, Math.min(lm.armedAtSec, endSec) - startSec) * 1000;
+    const from = Math.max(startSec, lm.armedAtSec);
+    for (let w = windowStart(from, "5m"); w < endSec; w += 300) {
+      const a = Math.max(w, from) * 1000;
       const b = Math.min(w + 300, endSec) * 1000;
-      const rec = sessions.get(w)?.s ?? closedSessions.get(w)?.s;
-      ms += rec ? rec.downtimeMsWithin(a, b) : b - a;
+      if (b <= a) continue;
+      const rec = sessions.get(w) ?? closedSessions.get(w);
+      const subscribed = rec != null && rec.assets.has(lm.row.up_token) && rec.assets.has(lm.row.down_token);
+      ms += subscribed ? rec.s.downtimeMsWithin(a, b) : b - a;
     }
     return ms / 1000;
   }
@@ -216,6 +229,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       fee,
       states,
       path: createPathBuilder(row.window_start, row.window_end - row.window_start),
+      armedAtSec: nowSec,
     });
     assetIndex.set(row.up_token, { cid: row.condition_id, side: "up" });
     assetIndex.set(row.down_token, { cid: row.condition_id, side: "down" });
@@ -239,7 +253,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         console.warn(`[updown] unfilled at close ${lm.row.slug} ${code} ${t.side} shares=${c.state.shares} bids=${bids}`);
       }
     }
-    const downtimeSec = coverageDowntimeSec(lm.row.window_start, lm.row.window_end);
+    const downtimeSec = coverageDowntimeSec(lm);
     const voidReason = downtimeSec > DOWNTIME_VOID_SEC ? "downtime" : null;
     store.endMarket(db, cid, {
       pathJson: JSON.stringify(lm.path.build()),
@@ -258,6 +272,10 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   }
 
   async function settle(nowSec: number): Promise<{ settled: number; stuck: number }> {
+    // 全 void 的市场没有可结算的轮:直接收档,不查 gamma,也不会被判 stuck。
+    for (const row of store.listVoidOnly(db, nowSec - SETTLE_GRACE_SEC)) {
+      if (store.closeVoidMarket(db, row.condition_id, nowSec)) console.log(`[updown] closed void-only ${row.slug}`);
+    }
     const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC);
     if (pending.length === 0) return { settled: 0, stuck: 0 };
     let metas: Record<string, MarketMeta> = {};
@@ -308,6 +326,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
 
   function voidAllLive(reason: string, nowSec: number): number {
     let n = 0;
+    if (live.size > 0) console.warn(`[updown] voiding ${live.size} live market(s): ${reason}`);
     for (const [cid, lm] of [...live]) {
       store.endMarket(db, cid, { pathJson: null, msgCount: lm.path.msgCount(), downtimeSec: lm.row.window_end - lm.row.window_start, nowSec, voidReason: reason });
       live.delete(cid);
@@ -362,8 +381,17 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         sum.armed++;
       }
     }
+    // 1b. 停机期间整窗错过、从未挂起的市场:开轮再整窗 void(not_recorded),让缺口进 n_void 而不是永远躺在 upcoming。
+    for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
+      if (row.window_end + END_GRACE_SEC > nowSec) continue;
+      store.openCycles(db, row, VARIANTS, settings.notional[row.duration], nowSec);
+      store.setMarketLive(db, row.condition_id);
+      store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "not_recorded" });
+      sum.voided++;
+      console.warn(`[updown] void ${row.slug}: not_recorded (window passed before arming)`);
+    }
 
-    // 2. 发现:每个周期的当前窗口与下一窗口
+    // 2. 发现:每个周期的当前窗口与后 DISCOVER_AHEAD_WINDOWS 个窗口(最多等 3 秒,其余后台落库)
     const targets: DiscoveryTarget[] = [];
     for (const d of DURATIONS) {
       const ws = windowStart(nowSec, d);
@@ -384,7 +412,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       }
     }
 
-    // 4. 连接:当前 5 分钟窗口一条,下一窗口提前 30 秒开,上一窗口过 5 秒关
+    // 4. 连接:当前 5 分钟窗口一条,下一窗口提前 30 秒开,上一窗口过 SESSION_LINGER_SEC(30 秒)关
     const b = windowStart(nowSec, "5m");
     ensureSession(b, nowSec);
     if (nowSec >= b + 300 - SESSION_LEAD_SEC) ensureSession(b + 300, nowSec);

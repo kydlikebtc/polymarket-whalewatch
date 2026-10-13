@@ -224,10 +224,36 @@ export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void 
   })();
 }
 
+/** 待结算 = 已结束且至少还有一轮 ended(全 void 的市场走 closeVoidMarket,不去问 gamma)。 */
 export function listSettleable(db: DB, beforeSec: number): UpdownMarketRow[] {
   return db
-    .prepare("SELECT * FROM updown_markets WHERE status = 'ended' AND window_end <= ? ORDER BY window_end")
+    .prepare(
+      `SELECT m.* FROM updown_markets m
+        WHERE m.status = 'ended' AND m.window_end <= ?
+          AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')
+        ORDER BY m.window_end`,
+    )
     .all(beforeSec) as UpdownMarketRow[];
+}
+
+/** 已结束但没有任何 ended 轮(全部 void)的市场:直接收档,不查 gamma、不会被判 stuck。 */
+export function listVoidOnly(db: DB, beforeSec: number): UpdownMarketRow[] {
+  return db
+    .prepare(
+      `SELECT m.* FROM updown_markets m
+        WHERE m.status = 'ended' AND m.window_end <= ?
+          AND NOT EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')
+        ORDER BY m.window_end`,
+    )
+    .all(beforeSec) as UpdownMarketRow[];
+}
+
+export function closeVoidMarket(db: DB, conditionId: string, nowSec: number): boolean {
+  return (
+    db
+      .prepare("UPDATE updown_markets SET status='settled', resolved_at = ? WHERE condition_id = ? AND status = 'ended'")
+      .run(nowSec, conditionId).changes === 1
+  );
 }
 
 const SETTLE_CYCLE = `
