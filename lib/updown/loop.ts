@@ -129,7 +129,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let discoveryFailStreak = 0;
   /** 首个「一个市场都没找到」的批次的开始时刻;任一批次找到市场即清空。 */
   let discoveryStallSinceSec: number | null = null;
-  /** 上个进程遗留的未关闭会话行只扫一次:本 runner 第一次启用录制的那一拍(见 tick 第 1 步)。 */
+  /** 上个进程遗留的未关闭会话行只扫一次:本 runner 的第一拍,不论录制开没开(见 tick 开头)。 */
   let staleSessionsSwept = false;
 
   /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
@@ -404,6 +404,14 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   async function tick(nowSec: number): Promise<TickSummary> {
     const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discoveryStallSec: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
     const settings = getUpdownSettings(db);
+    // 0. 上个进程没关掉的会话行:本 runner 的第一拍就收尾,不论录制开没开。此刻本进程还没开过任何连接
+    // (连接只在启用分支的第 4 步开;停用分支每拍清空 sessions),而 closeStaleSessions 不分行是谁开的 ——
+    // 之后每拍都扫会把本进程在线的连接行也关掉。
+    if (!staleSessionsSwept && sessions.size === 0) {
+      const n = store.closeStaleSessions(db, nowSec, "engine_restart");
+      staleSessionsSwept = true;
+      if (n > 0) console.warn(`[updown] closed ${n} stale sessions (engine_restart)`);
+    }
     if (!settings.enabled) {
       for (const w of [...sessions.keys()]) closeSession(w, nowSec);
       sum.voided += voidAllLive("disabled", nowSec);
@@ -414,14 +422,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       return sum;
     }
 
-    // 1. 重启恢复:库里 live 但内存没有的市场;上个进程没关掉的会话行一并收尾。
-    // 会话扫尾只在本 runner 第一次启用录制的那一拍做:此刻本进程还没开过任何连接(连接只在第 4 步开),
-    // 而 closeStaleSessions 不分行是谁开的 —— 之后每拍都扫会把本进程在线的连接行也关掉。
-    if (!staleSessionsSwept && sessions.size === 0) {
-      const n = store.closeStaleSessions(db, nowSec, "engine_restart");
-      staleSessionsSwept = true;
-      if (n > 0) console.warn(`[updown] closed ${n} stale sessions (engine_restart)`);
-    }
+    // 1. 重启恢复:库里 live 但内存没有的市场
     for (const row of store.listMarketsByStatus(db, ["live"])) {
       if (live.has(row.condition_id)) continue;
       if (row.window_end <= nowSec) {

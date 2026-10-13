@@ -418,7 +418,7 @@ export function closeSessionRow(
 
 /**
  * 收尾上个引擎进程留下的未关闭会话行(引擎没有优雅退出钩子,进程一死行就停在 closed_at IS NULL)。
- * 不分行是谁开的:只能在本进程开出任何连接之前调用(runner 第一次启用录制的那一拍)。
+ * 不分行是谁开的:只能在本进程开出任何连接之前调用(runner 的第一拍,不论录制开没开)。
  * 计数列不动 —— 那些数从没落库,保持建表默认的 0;error 记原因,运营页据此把计数显示成「—」。
  */
 export function closeStaleSessions(db: DB, nowSec: number, reason: string): number {

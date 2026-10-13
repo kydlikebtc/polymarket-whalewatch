@@ -212,7 +212,7 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("引擎重启:上个进程没关掉的会话行在新 runner 第一次启用的那一拍收尾(engine_restart、计数不动);新 runner 自己开的连接行不受影响,之后也不再扫", async () => {
+  it("引擎重启:上个进程没关掉的会话行在新 runner 的第一拍收尾(engine_restart、计数不动);新 runner 自己开的连接行不受影响,之后也不再扫", async () => {
     const { db, tick } = setup();
     await tick(T0 - 28); // 旧进程:两条连接(T0−300 与 T0)在线,行未关闭
     const openIds = () =>
@@ -243,6 +243,23 @@ describe("createUpdownRunner", () => {
     expect(openIds()).toEqual(ownIds);
     const sweeps = vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] closed "));
     expect(sweeps).toHaveLength(1);
+    db.close();
+  });
+
+  it("引擎重启后的第一拍即使录制关着也收尾遗留会话行;下一拍不再扫", async () => {
+    const { db, tick } = setup(false);
+    const leftover = store.openSessionRow(db, { windowStart: T0 - 300, openedAt: T0 - 330, assets: 4 }); // 上个进程留下、没关
+    const s = await tick(T0 - 100);
+    expect(s.enabled).toBe(false);
+    expect(db.prepare("SELECT closed_at, error, msgs, reconnects, downtime_ms FROM updown_sessions WHERE id = ?").get(leftover)).toEqual({
+      closed_at: T0 - 100, error: "engine_restart", msgs: 0, reconnects: 0, downtime_ms: 0,
+    });
+    expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] closed 1 stale sessions (engine_restart)");
+    // 下一拍不再扫:之后才出现的未关闭行(本进程停用时不开连接,只可能是别的进程的在线连接)原样不动
+    const later = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 4 });
+    await tick(T0 - 90);
+    expect(db.prepare("SELECT closed_at, error FROM updown_sessions WHERE id = ?").get(later)).toEqual({ closed_at: null, error: null });
+    expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] closed "))).toHaveLength(1);
     db.close();
   });
 

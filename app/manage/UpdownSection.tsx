@@ -14,6 +14,9 @@ import { agoText, authHeaders, timeText } from "./shared";
 
 // 录制器每拍(10 秒)写一次状态行。超过 60 秒没更新 = 引擎没在跳(或这份快照读得太久),不能再报「录制中」。
 const STATUS_STALE_SEC = 60;
+// 重启扫尾写进会话行 error 的原因码(lib/updown/loop.ts 调 store.closeStaleSessions 时传的同一个字面量)。
+// 这类行的计数从没落库;closeSessionRow 允许 error 与真实计数同在,所以只认这个码,不看 error 是否为空。
+const RESTART_REASON = "engine_restart";
 
 interface SessionRow {
   id: number;
@@ -145,8 +148,9 @@ export default function UpdownSection({ token }: { token: string }) {
   ) => setDraft({ ...draft, [key]: Number(v) });
   // 会话行的消息 / 重连 / 断线只在关连接时写入(store.closeSessionRow),未关闭的行里还是建表默认的 0 ——
   // 直接显示会把每条在线连接读成「0 消息」。引擎没有优雅退出钩子,上个进程遗留的行由重启后的扫尾
-  // (store.closeStaleSessions)补上关闭时刻与 error,计数仍是从没落库的 0。error 只有这条路径会写
-  // (正常关连接恒写 null),所以「有 error」同样按计数未落库处理。
+  // (store.closeStaleSessions)补上关闭时刻与 error = engine_restart,计数仍是从没落库的 0。
+  const countsWritten = (s: SessionRow) =>
+    s.closed_at != null && s.error !== RESTART_REASON;
   const unwritten = (
     <span className="muted" title="连接关闭时才落库">
       —
@@ -166,10 +170,14 @@ export default function UpdownSection({ token }: { token: string }) {
       <SectionHead
         title="🧪 涨跌模拟单"
         aside={
-          st?.enabled ? (
-            stale ? (
-              <Tag variant="down">状态陈旧 · {agoText(st.updatedAt)}</Tag>
-            ) : connected > 0 ? (
+          // 先判陈旧再看 enabled:引擎在录制关着时死掉,运营勾「启用录制」保存后回包带回的还是那条
+          // 陈旧状态行 —— 先看 enabled 会让 Tag 永远停在「未启用」。没有状态行与「未启用」也分开说。
+          st == null ? (
+            <Tag>无状态</Tag>
+          ) : stale ? (
+            <Tag variant="down">状态陈旧 · {agoText(st.updatedAt)}</Tag>
+          ) : st.enabled ? (
+            connected > 0 ? (
               <Tag variant="up">
                 录制中 · {st.liveMarkets} 市场 · {msgsPerMin} 条/分
               </Tag>
@@ -265,6 +273,7 @@ export default function UpdownSection({ token }: { token: string }) {
             className="ds-input"
             type="number"
             min={1}
+            max={10000}
             style={{ marginLeft: 6, width: 90 }}
             value={draft.notional["5m"]}
             onChange={(e) =>
@@ -281,6 +290,7 @@ export default function UpdownSection({ token }: { token: string }) {
             className="ds-input"
             type="number"
             min={1}
+            max={10000}
             style={{ marginLeft: 6, width: 90 }}
             value={draft.notional["15m"]}
             onChange={(e) =>
@@ -372,7 +382,7 @@ export default function UpdownSection({ token }: { token: string }) {
               <th className="is-right">连接</th>
               <th
                 className="is-right"
-                title="在线连接里最近一帧的时间(取自状态行,引擎每拍写一次)"
+                title="当前会话里最近一帧的时间(状态行列出的全部会话,含暂时断线的;引擎每拍写一次)"
               >
                 最后消息
               </th>
@@ -474,10 +484,10 @@ export default function UpdownSection({ token }: { token: string }) {
                   {s.closed_at ? (
                     <>
                       {timeText(s.closed_at)}
-                      {s.error && (
+                      {s.error === RESTART_REASON && (
                         <span
                           className="muted"
-                          title="上个引擎进程没来得及关闭这条连接,由重启后录制启用的第一拍收尾;计数没有落库"
+                          title="上个引擎进程没来得及关闭这条连接,由引擎重启后的第一拍收尾;计数没有落库"
                         >
                           {" "}
                           · {s.error}
@@ -487,7 +497,7 @@ export default function UpdownSection({ token }: { token: string }) {
                   ) : (
                     <span
                       className="faint"
-                      title="连接还开着(上个引擎进程遗留的行会在重启后录制启用的第一拍收尾)"
+                      title="连接还开着(上个引擎进程遗留的行会在引擎重启后的第一拍收尾)"
                     >
                       未关闭
                     </span>
@@ -497,13 +507,13 @@ export default function UpdownSection({ token }: { token: string }) {
                   {s.assets}
                 </td>
                 <td className="is-right" data-label="消息">
-                  {s.closed_at && !s.error ? s.msgs : unwritten}
+                  {countsWritten(s) ? s.msgs : unwritten}
                 </td>
                 <td className="is-right" data-label="重连">
-                  {s.closed_at && !s.error ? s.reconnects : unwritten}
+                  {countsWritten(s) ? s.reconnects : unwritten}
                 </td>
                 <td className="is-right" data-label="断线 ms">
-                  {s.closed_at && !s.error ? s.downtime_ms : unwritten}
+                  {countsWritten(s) ? s.downtime_ms : unwritten}
                 </td>
               </tr>
             ))}
@@ -512,7 +522,7 @@ export default function UpdownSection({ token }: { token: string }) {
         <div className="note-strip">
           每个 5 分钟窗口一条连接,提前 30 秒打开、结束后 30 秒关闭;断线毫秒是该
           5 分钟窗口内没有可用连接的时间(静默超过 15 秒也算)。消息 / 重连 /
-          断线在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,重启后录制启用的第一拍把这些行收尾(关闭列标
+          断线在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,引擎重启后的第一拍把这些行收尾(关闭列标
           engine_restart),计数同样显示「—」。
         </div>
       </div>
