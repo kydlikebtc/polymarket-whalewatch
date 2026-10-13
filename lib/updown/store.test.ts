@@ -271,6 +271,52 @@ describe("updown store:结算经济口径按赢方是否卖出,结局计数仍�
   });
 });
 
+describe("updown store:pruneRetention 连带 market_meta", () => {
+  /** 一个已结算的旧市场(T0 窗口)+ 一个已结算的年轻市场(T0 + 1 天),各自在 market_meta 有一行 closed 缓存;再加一行非 updown 的缓存。 */
+  function seedTwo() {
+    const db = openDb(":memory:");
+    const young = market({ conditionId: "0xc2", slug: "eth-updown-5m-1800086400", coin: "eth", windowStart: T0 + 86_400, windowEnd: T0 + 86_700, upToken: "up2", downToken: "down2" });
+    for (const m of [market(), young]) {
+      store.upsertMarket(db, m, 1);
+      store.openCycles(db, store.getMarket(db, m.conditionId)!, VARIANTS, 20, m.windowStart);
+      store.endMarket(db, m.conditionId, { pathJson: "{}", msgCount: 1, downtimeSec: 0, nowSec: m.windowEnd + 15, voidReason: null });
+      store.settleMarket(db, m.conditionId, "up", [{ variant: "stop10_keep", result: result() }], m.windowEnd + 100);
+    }
+    const meta = db.prepare("INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)");
+    meta.run("0xc1", '{"closed":true}', T0 + 400);
+    meta.run("0xc2", '{"closed":true}', T0 + 86_800);
+    meta.run("0xfollow", '{"closed":true}', T0); // 跟单引擎等别的读者的缓存行,与 updown 无关
+    return db;
+  }
+  const metaIds = (db: ReturnType<typeof openDb>) =>
+    (db.prepare("SELECT condition_id FROM market_meta ORDER BY condition_id").all() as { condition_id: string }[]).map((r) => r.condition_id);
+  // 旧市场 window_end = T0+300 < now − 90 天 = T0+301 → 到期;年轻市场(T0+86_700)没到期
+  const NOW = T0 + 300 + 90 * 86_400 + 1;
+
+  it("到期市场带走它的 market_meta 行;年轻市场的留着;非 updown 的 condition_id 不碰;删除数进返回值", () => {
+    const db = seedTwo();
+    const r = store.pruneRetention(db, NOW, { path: 7, cycle: 90 });
+    expect(r).toEqual({ paths: 2, cycles: 1, markets: 1, metas: 1, sessions: 0 });
+    expect(metaIds(db)).toEqual(["0xc2", "0xfollow"]);
+    expect(store.getMarket(db, "0xc1")).toBeNull();
+    expect(store.getMarket(db, "0xc2")).not.toBeNull();
+    // 再跑一次:没有可删的了
+    expect(store.pruneRetention(db, NOW, { path: 7, cycle: 90 })).toEqual({ paths: 0, cycles: 0, markets: 0, metas: 0, sessions: 0 });
+    db.close();
+  });
+
+  it("整次裁剪在一个事务里:最后一步失败则前面的删除全部回滚", () => {
+    const db = seedTwo();
+    db.exec("DROP TABLE updown_sessions"); // 让最后一条 DELETE 抛错
+    expect(() => store.pruneRetention(db, NOW, { path: 7, cycle: 90 })).toThrow();
+    expect(store.getMarket(db, "0xc1")).not.toBeNull();
+    expect(store.getMarket(db, "0xc1")!.path_gz).not.toBeNull();
+    expect(store.listCyclesOf(db, "0xc1")).toHaveLength(1);
+    expect(metaIds(db)).toEqual(["0xc1", "0xc2", "0xfollow"]);
+    db.close();
+  });
+});
+
 describe("updown store:绑定规则", () => {
   it("pruneRetention 不碰 updown_daily:原始行删光后日汇总行原样还在", () => {
     const db = openDb(":memory:");

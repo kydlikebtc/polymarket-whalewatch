@@ -591,7 +591,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     if (nowSec - lastPruneSec >= PRUNE_EVERY_SEC) {
       lastPruneSec = nowSec;
       const p = store.pruneRetention(db, nowSec, { path: settings.pathRetentionDays, cycle: settings.cycleRetentionDays });
-      if (p.paths + p.cycles + p.markets > 0) console.log(`[updown] prune paths=${p.paths} cycles=${p.cycles} markets=${p.markets}`);
+      if (p.paths + p.cycles + p.markets + p.metas > 0) {
+        console.log(`[updown] prune paths=${p.paths} cycles=${p.cycles} markets=${p.markets} metas=${p.metas}`);
+      }
     }
 
     // 8. 状态

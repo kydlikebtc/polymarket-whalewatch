@@ -767,6 +767,17 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
+  it("每小时裁剪连带删到期市场的 market_meta 行,删除数与其它计数记在同一行 prune 日志里", async () => {
+    const { db, tick } = setup();
+    const cid = seedEnded(db, "eth", T0 - 100 * 86_400); // 早过 90 天轮明细保留期
+    db.prepare("INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, '{}', ?)").run(cid, T0 - 100 * 86_400);
+    await tick(T0 - 100); // 第一拍:先结算这个旧市场,再裁剪(每小时一次,首拍即跑)
+    expect(store.getMarket(db, cid)).toBeNull();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM market_meta WHERE condition_id = ?").get(cid)).toEqual({ n: 0 });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith("[updown] prune paths=0 cycles=1 markets=1 metas=1");
+    db.close();
+  });
+
   it("stuck 复查只在真拿到 meta 时才算做过:到点那拍拉取超时 → 不等一小时,下一拍再拉即结清", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const flush = () => new Promise<void>((r) => setImmediate(r));

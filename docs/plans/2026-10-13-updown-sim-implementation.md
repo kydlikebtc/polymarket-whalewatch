@@ -6392,6 +6392,7 @@ EOF
    | 15m | 49.3 / 67.6 / 86.0 KB | 10.4 / 15.4 / 20.1 KB | 4.3–4.7× |
 
    每天（2304 个 5m + 768 个 15m 窗口）：未压缩 75.9 / 104.1 / 132.3 MB → gzip 16.8 / 24.4 / 31.9 MB；稳态由约 1.06–1.85 GB（未压缩 × 14 天）降到约 117–223 MB（gzip × 7 天）。偏离：brief 写的 `COUNT(path_gz IS NOT NULL)` 在 SQLite 里数的是全部行（该表达式恒为 0 / 1、从不为 NULL），实现取其本意用 `COUNT(path_gz)`（测试里 3 个市场 2 个有路径，字面写法会得 3）。
+4. F4 `market_meta` 随市场裁剪：`store.pruneRetention` 整体包进 `db.transaction`，删到期 `updown_markets` 之前先 `DELETE FROM market_meta WHERE condition_id IN (SELECT condition_id FROM updown_markets WHERE window_end < ?)`（轮明细保留期的截止点）；返回值加 `metas`，`[updown] prune … metas=N` 与其它计数同一行。`market_meta` 是共享缓存，别的读者再要这些市场只是一次缓存未命中。设计 §6 第 7 步同步。
 
 ## 压测结果（Task 0）
 

@@ -391,22 +391,33 @@ export function pruneRetention(
   db: DB,
   nowSec: number,
   days: { path: number; cycle: number },
-): { paths: number; cycles: number; markets: number; sessions: number } {
+): { paths: number; cycles: number; markets: number; metas: number; sessions: number } {
   const pathBefore = nowSec - days.path * 86_400;
   const cycleBefore = nowSec - days.cycle * 86_400;
-  const paths = db
-    .prepare("UPDATE updown_markets SET path_gz = NULL WHERE path_gz IS NOT NULL AND window_end < ?")
-    .run(pathBefore).changes;
-  // 到期窗口的轮不论状态一起删(stuck 市场下永远 ended 的轮、从未挂起的 upcoming 市场都不能成为孤儿)。
-  const cycles = db
-    .prepare("DELETE FROM updown_cycles WHERE window_start < ?")
-    .run(cycleBefore).changes;
-  const markets = db
-    .prepare("DELETE FROM updown_markets WHERE window_end < ?")
-    .run(cycleBefore).changes;
-  const sessions = db.prepare("DELETE FROM updown_sessions WHERE opened_at < ?").run(nowSec - 7 * 86_400)
-    .changes;
-  return { paths, cycles, markets, sessions };
+  // 一个事务:中途失败不会留下「市场删了、轮还在」之类的半截状态。
+  return db.transaction(() => {
+    const paths = db
+      .prepare("UPDATE updown_markets SET path_gz = NULL WHERE path_gz IS NOT NULL AND window_end < ?")
+      .run(pathBefore).changes;
+    // 到期窗口的轮不论状态一起删(stuck 市场下永远 ended 的轮、从未挂起的 upcoming 市场都不能成为孤儿)。
+    const cycles = db
+      .prepare("DELETE FROM updown_cycles WHERE window_start < ?")
+      .run(cycleBefore).changes;
+    // 每次结算查询都给 market_meta 留一行永久缓存的 closed 行(lib/gamma getMarketMeta,约 3000 行/天),
+    // 没有别处会删:随到期市场一起删,必须在删 updown_markets 之前(子查询靠它找 condition_id)。
+    // market_meta 是共享缓存,别的读者再要这个市场只是缓存未命中、重拉一次。
+    const metas = db
+      .prepare(
+        "DELETE FROM market_meta WHERE condition_id IN (SELECT condition_id FROM updown_markets WHERE window_end < ?)",
+      )
+      .run(cycleBefore).changes;
+    const markets = db
+      .prepare("DELETE FROM updown_markets WHERE window_end < ?")
+      .run(cycleBefore).changes;
+    const sessions = db.prepare("DELETE FROM updown_sessions WHERE opened_at < ?").run(nowSec - 7 * 86_400)
+      .changes;
+    return { paths, cycles, markets, metas, sessions };
+  })();
 }
 
 export function openSessionRow(
