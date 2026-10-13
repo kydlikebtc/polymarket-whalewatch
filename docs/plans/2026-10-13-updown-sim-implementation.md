@@ -311,7 +311,7 @@ export interface Fill {
   proceeds: number;
   /** null = 费率未知(feeSchedule 缺失),该轮进 fee_known=0。 */
   fee: number | null;
-  /** (止损价 − 成交均价) × 成交股数,≥ 0。 */
+  /** (止损价 − 成交均价) × 成交股数。可为负:触发后延迟期内买盘反弹到止损价之上即价格改善,不 clamp。 */
   slippage_usd: number;
   levels: number;
   partial: boolean;
