@@ -52,6 +52,8 @@ export const DICT_UPDOWN: Record<string, string> = {
   全部币种: "All coins",
   全部周期: "All durations",
   全部结局: "All outcomes",
+  // 「标记」筛选的不限选项;与 home / alerts 分片同键同值(跨分片撞车规则)。
+  全部: "All",
   已结算: "Settled",
   剔除: "Voided",
   "已结算 + 剔除": "Settled + voided",

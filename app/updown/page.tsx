@@ -28,10 +28,13 @@ type Payload = Partial<UpdownView> & {
   error?: string;
 };
 type Status = "settled" | "void" | "all";
+/** 轮标记(lib/updown/cycle.ts 写进 flags_json;/api/updown 的 flag 参数按它筛,设计 §3 / §9)。 */
+type Flag = "early_trigger" | "partial" | "unfilled";
 interface Filters {
   coin: string | null;
   duration: Duration | null;
   scenario: Scenario | null;
+  flag: Flag | null;
   status: Status;
   days: number;
   page: number;
@@ -46,10 +49,13 @@ const SCENARIOS: Scenario[] = [
   "winner_stopped",
   "both_stopped",
 ];
+// 与 lib/updown/read.ts 的 FLAGS 同一组码;客户端页只引类型,不从 read.ts 取值(那边带服务端依赖)。
+const FLAGS: Flag[] = ["early_trigger", "partial", "unfilled"];
 const DEFAULT_FILTERS: Filters = {
   coin: null,
   duration: null,
   scenario: null,
+  flag: null,
   status: "settled",
   days: 30,
   page: 1,
@@ -63,6 +69,7 @@ function readFilters(search: string): Filters {
     coin: p.get("coin")?.toLowerCase() || null,
     duration: parseChoiceParam(p.get("duration"), DURATIONS),
     scenario: parseChoiceParam(p.get("scenario"), SCENARIOS),
+    flag: parseChoiceParam(p.get("flag"), FLAGS),
     status: parseChoiceParam(p.get("status"), STATUSES) ?? "settled",
     days:
       days != null && (DAYS as readonly number[]).includes(days) ? days : 30,
@@ -76,6 +83,7 @@ function filterEntries(f: Filters): Array<[string, string | null]> {
     ["coin", f.coin],
     ["duration", f.duration],
     ["scenario", f.scenario],
+    ["flag", f.flag],
     ["status", f.status === "settled" ? null : f.status],
     ["days", f.days === 30 ? null : String(f.days)],
     ["page", f.page === 1 ? null : String(f.page)],
@@ -178,6 +186,16 @@ export default function UpdownPage() {
             : s === "both_stopped"
               ? t("两边都触发")
               : "—",
+    [t],
+  );
+  // 与轮明细表的标记 Tag 同一组文案(CyclesTable.flagLabel)。
+  const flagLabel = useCallback(
+    (f: Flag): string =>
+      f === "early_trigger"
+        ? t("开盘 15 秒内触发")
+        : f === "partial"
+          ? t("部分成交")
+          : t("触发未成交"),
     [t],
   );
 
@@ -478,6 +496,18 @@ export default function UpdownPage() {
                 ]}
                 value={filters.status}
                 onChange={(v) => update({ status: v })}
+              />
+            </div>
+            <div className="filter-row" style={{ marginBottom: "var(--s-3)" }}>
+              <Segmented
+                options={[
+                  { value: "", label: t("全部") },
+                  ...FLAGS.map((f) => ({ value: f, label: flagLabel(f) })),
+                ]}
+                value={filters.flag ?? ""}
+                onChange={(v) => update({ flag: (v || null) as Flag | null })}
+                ariaLabel={t("标记")}
+                className="ds-segmented--wrap"
               />
             </div>
             <CyclesTable
