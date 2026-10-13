@@ -703,17 +703,27 @@ export function startAlertEngine(): void {
   // 每 10 秒一拍:发现下一窗口市场、按 5 分钟窗口开关 WebSocket 连接、挂起 /
   // 收尾各轮、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
   // 开不开连接 —— 所以它进 lib/health 的阈值表而不进 CONDITIONAL_LOOPS。
-  // beat 只在 tick 未抛时打:发现层 / 结算层连续失败必须能把这条循环判红。
+  // 判红的覆盖面(如实):① tick 抛出(库错 / 坏行 / 逻辑 bug)或卡死 → 不 beat;
+  // ② 录制启用且发现层连续 60 拍(≈10 分钟)一个市场都没找到(gamma 持续故障,
+  // 此时不开会话、不挂起)→ tick 返回 healthy=false,同样不 beat。gamma 的单次
+  // 失败与结算暂缺终局只打 [updown] warn / 进状态行,不判红。
   // 设计:docs/plans/2026-10-13-updown-sim-design.md
   const UPDOWN_INTERVAL_MS = 10_000;
   const updown = createUpdownRunner(db);
+  let updownFails = 0;
   async function updownLoop() {
     try {
       const s = await updown.tick(Math.floor(Date.now() / 1000));
       if (s.line) console.log(`[updown] ${s.line}`);
-      beat(db, "updown_sim");
+      if (s.healthy) {
+        updownFails = 0;
+        beat(db, "updown_sim");
+      } else {
+        console.warn(`[updown] unhealthy (discoveryFailStreak=${s.discoveryFailStreak}); withholding heartbeat`);
+      }
     } catch (e) {
-      console.error("[engine] updown sim cycle failed", e);
+      updownFails++;
+      console.error(`[engine] updown sim cycle failed (consecutive=${updownFails})`, e);
     }
     setTimeout(updownLoop, UPDOWN_INTERVAL_MS);
   }

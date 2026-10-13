@@ -430,6 +430,8 @@ export interface RecorderStatus {
   liveMarkets: number;
   pendingSettlement: number;
   msgsPerSec: number;
+  /** 发现层连续没找到市场的拍数(可选:旧状态行没有)。 */
+  discoveryFailStreak?: number;
 }
 
 const STATUS_KEY = "updown_recorder_status";
