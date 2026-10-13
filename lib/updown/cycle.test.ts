@@ -39,6 +39,15 @@ const book = (bestBid: number, opts: { size?: number; lastTrade?: number } = {})
     tsMs: 0,
   };
 };
+/** 手工盘口:bestBid 以 feed 为准,本地阶梯可以缺该档、各档量可以不同。 */
+const ladder = (bestBid: number | null, bids: AssetBook["bids"]): AssetBook => ({
+  bids,
+  asks: [],
+  bestBid,
+  bestAsk: null,
+  lastTrade: null,
+  tsMs: 0,
+});
 
 describe("cycle 状态机", () => {
   it("只认买一:最新成交 0.05 但买一 0.11 不触发;买一 0.10 触发(严格 ≤)", () => {
@@ -122,6 +131,84 @@ describe("cycle 状态机", () => {
     expect(closed2.fills).toHaveLength(0);
     expect(triggersOf(closed2.state)).toHaveLength(1);
   });
+
+  it("cancel + 延迟 250ms:一触发就撤对侧(不等成交);对侧随后跌穿也不触发;本侧延迟到期照常成交", () => {
+    const s0 = openCycle(cfg({ variant: CANCEL, execDelayMs: 250 }));
+    const r1 = applyUpdate(s0, "down", book(0.1), T0 + 100_000);
+    expect(r1.fill).toBeNull();
+    expect(r1.state.up.armed).toBe(false);
+    expect(r1.state.firstTrigger).toBe("down");
+    const r2 = applyUpdate(r1.state, "up", book(0.02), T0 + 100_100);
+    expect(r2.fill).toBeNull();
+    expect(triggersOf(r2.state)).toHaveLength(1);
+    const r3 = applyUpdate(r2.state, "down", book(0.07), T0 + 100_300);
+    expect(r3.fill?.side).toBe("down");
+    expect(r3.fill?.exec_bid).toBe(0.07);
+  });
+
+  it("closeCycle 按该边最后已知盘口成交(延迟期内新到的 0.07),不是触发时的 0.09", () => {
+    const s0 = openCycle(cfg({ execDelayMs: 250 }));
+    const r1 = applyUpdate(s0, "down", book(0.09), T0 + 299_900);
+    const r2 = applyUpdate(r1.state, "down", book(0.07), T0 + 299_950);
+    expect(r2.fill).toBeNull();
+    const closed = closeCycle(r2.state, T0 + 300_000);
+    expect(closed.fills).toHaveLength(1);
+    expect(closed.fills[0]).toMatchObject({
+      exec_bid: 0.07,
+      trigger_bid: 0.09,
+      exec_ts_ms: T0 + 300_000,
+    });
+    expect(closed.fills[0].avg_price).toBeCloseTo(0.07, 9);
+  });
+
+  it("空阶梯不放弃(延迟 0):触发那条买盘为空 → 挂起不成交;下一条有阶梯的更新照样成交", () => {
+    const s0 = openCycle(cfg());
+    const r1 = applyUpdate(s0, "down", ladder(0.09, []), T0 + 50_000);
+    expect(r1.fill).toBeNull();
+    expect(triggersOf(r1.state)).toHaveLength(1);
+    const r2 = applyUpdate(r1.state, "down", book(0.08), T0 + 50_200);
+    expect(r2.fill).toMatchObject({
+      trigger_bid: 0.09,
+      trigger_ts_ms: T0 + 50_000,
+      exec_bid: 0.08,
+    });
+  });
+
+  it("空阶梯不放弃(延迟 250ms):延迟到期那条买盘为空 → 继续挂起;再下一条有阶梯的更新成交", () => {
+    const s0 = openCycle(cfg({ execDelayMs: 250 }));
+    const r1 = applyUpdate(s0, "down", book(0.09), T0 + 100_000);
+    const r2 = applyUpdate(r1.state, "down", ladder(0.08, []), T0 + 100_300);
+    expect(r2.fill).toBeNull();
+    expect(r2.state.down.fill).toBeNull();
+    expect(r2.state.down.triggeredAtMs).toBe(T0 + 100_000);
+    const r3 = applyUpdate(r2.state, "down", book(0.07), T0 + 100_400);
+    expect(r3.fill).toMatchObject({ trigger_ts_ms: T0 + 100_000, exec_bid: 0.07 });
+  });
+
+  it("负滑点不 clamp:延迟期内买一反弹到 0.13 → 滑点 (0.10 − 0.13) × 20 = −0.6", () => {
+    const s0 = openCycle(cfg({ execDelayMs: 250 }));
+    const r1 = applyUpdate(s0, "down", book(0.1), T0 + 100_000);
+    const r2 = applyUpdate(r1.state, "down", book(0.13), T0 + 100_300);
+    expect(r2.fill!.avg_price).toBeCloseTo(0.13, 9);
+    expect(r2.fill!.slippage_usd).toBeCloseTo((0.1 - 0.13) * 20, 9);
+  });
+
+  it("depth_at_bid 取与 bestBid 同价档的量:阶梯缺该档 → 0(不取 bids[0]);有该档 → 该档量", () => {
+    const missing = ladder(0.1, [
+      { price: 0.09, size: 300 },
+      { price: 0.08, size: 100 },
+    ]);
+    const r1 = applyUpdate(openCycle(cfg()), "down", missing, T0 + 60_000);
+    expect(r1.fill).toMatchObject({ depth_at_bid: 0, exec_bid: 0.1 });
+    expect(r1.fill!.avg_price).toBeCloseTo(0.09, 9);
+
+    const present = ladder(0.1, [
+      { price: 0.1, size: 123 },
+      { price: 0.09, size: 456 },
+    ]);
+    const r2 = applyUpdate(openCycle(cfg()), "down", present, T0 + 60_000);
+    expect(r2.fill!.depth_at_bid).toBe(123);
+  });
 });
 
 describe("settleFromFills($20 本金、止损 0.10、费率 0.07)", () => {
@@ -178,5 +265,19 @@ describe("settleFromFills($20 本金、止损 0.10、费率 0.07)", () => {
     expect(r.feeUsd).toBeNull();
     expect(r.pnlNet).toBeNull();
     expect(r.pnlGross).toBeCloseTo(1 + 20 - 20, 9);
+    // 结局按触发数分类,不看成交数:2 触发 1 成交仍是 both_stopped
+    expect(r.scenario).toBe("both_stopped");
+  });
+
+  it("赢方部分卖出:剩下 10 股按 $1 赎回(不是全有或全无),结局 winner_stopped,标 partial", () => {
+    const partialUp = { ...fillUp, shares_sold: 10, proceeds: 1, fee: 0.063, partial: true };
+    const r = settleFromFills(
+      { ...base, fills: [partialUp], triggers: [{ side: "up", tsMs: T0 + 250_000 }] },
+      "up",
+    );
+    expect(r.redeemUsd).toBe(10);
+    expect(r.upSold).toBe(10);
+    expect(r.scenario).toBe("winner_stopped");
+    expect(r.flags).toContain("partial");
   });
 });
