@@ -6452,3 +6452,40 @@ dynamic subscribe delivered? [ false, false ]
 2. PONG 是文本帧 `PONG`：10:28:32 UTC 起的一条连接每 10 秒 PING 一次，6/6 回 PONG。
 3. 同一连接重发 `{assets_ids, type:"market"}`，服务端回文本 `INVALID OPERATION`，该组（btc-5m）始终无推送；改发 `{assets_ids, operation:"subscribe"}` 后该组（btc-15m）有推送，但首条在发送 17s 后才到。该连接回包延迟递增（17s 时 PING→PONG 0.2s，32s 时回包 2.6s，47s 的 PING 到结束未回），疑似积压，**未干净验证**。
 4. 消息率随时段波动大：5 条连接依次约 12/s（退化）、约 1000/s（不含 btc 两盘）、1716/s、3.0s 被 1013 断开、约 150/s；本机链路还可能压低收到的速率。上表 CPU 判定取最忙的第 2 次，距 15% 阈值约 10 倍余量。
+
+## 终审后遗留清单（执行期各任务记为 deferred 的小项，2026-10-14 汇总）
+
+下列均为审查判定「不阻塞合并」的小项，按任务归档，供二期或日常维护取用：
+
+- **Task 0**：文档 6010/6051/6054 舍弃第 1 次运行的措辞强于证据;6056「服务端会主动踢慢消费者」应写成「观测到 1 次」;6008 引用了未提交的过程文件;表格行缺 ①–④ 标号
+- **Task 1**：slugs.test 的 5m 断言全落在 900 倍数点、区分不出 5m/15m(建议补 windowStart(1791878770,"5m")=1791878700 与 parseSlug 5m-…700);variants.ts Object.freeze 只冻数组不冻条目、Variant 字段非 readonly;variants.test enabledVariants(false) 排除分支未验证;slugs.ts 正则 \d{9,11} 接受前导零(建议 [1-9]\d{9})
+- **Task 2**：discovery.ts:111 日志应拼 e.cause;测试里用 vi.spyOn 静音并断言日志;补 endDate 不符/15m/feesEnabled=false/slug 守卫/fetchEventBySlug 用例;jsonArr 与 GAMMA_API 与 lib/gamma.ts 重复、windowEnd 可复用 slugs.windowEnd;markets.find(slug) 加固;设计稿 §5 表「discovery 写 updown_markets」已由实现改为 runner 落库(文档漂移,终审勿误判)
+- **Task 2**：discovery.ts:97 注释「每轮最多 16 行」非硬上界(实际 32–48 target);非数组 2xx 响应仍静默;catch 路径的 discovery failed 不去重(gamma 宕机时每拍可刷 32 行);按 slug 去重会掩盖同一 slug 后续换原因的拒绝;固定 6 字段看不出缺 conditionId / token 空串
+- **Task 3**：AssetBook 注释应写明 bestBid 可与 bids[0] 分离;side 非 BUY/SELL 与 size null/"" 应原样返回;快照同价重复档策略;补深冻结输入/0.001 档/best_bid 缺失/SELL 带 best_bid/lastTrade 保留/无 timestamp 回退用例;EMPTY_BOOK 深冻结或 readonly;Task 9 对被拒绝的变化计数;PRICE_EPS 常量;parseLevels 与 lib/orderBook 解析循环重复
+- **Task 3**：bestLevel 用 Number() 把纯空白/false/[] 当 0 判空侧(保守);bid 侧 n≥1 当有效值;卖档不按 best_ask 裁剪陈旧档;补 ""/null/非数→missing、best_ask≤0、SELL 带 best_bid:"0" 用例;asks/asks2 命名
+- **Task 4**：补用例——跨档 fee null 粘滞 [{0.5,10},{1,10}]→null、冻结输入不抛错、零量档跳过 levels 计数、全零量→null、部分成交断言 fee/levels、负股数→null;fill.ts:34 `take<=0` 对 NaN 不安全(bookState 已挡);levels 语义注释(消耗的条目数);1e-9 两处互补阈值可抽 EPS
+- **Task 5**：T0 时刻/触发+延迟时刻/1e-9 容差/窗口外不写 lastBook 四条边界未钉;执行盘口「延迟后第一条更新」vs closeCycle「lastBook」两种口径(偏差上限=该边更新间隔,可由 exec_ts−trigger_ts 识别);flags 改联合类型
+- **Task 5**：spread=null(bestAsk 为 null)、bestBid=null 不触发、triggersOf/fillsOf 排序未钉;delay-250 空阶梯用例未单独断言 trigger_bid
+- **Task 6**：上述 8 条;建议 T10 在 build() 后打印非 null 的 bb 槽位数(时间戳单位错时可诊断)
+- **Task 6**：同秒 ba/lt「后到覆盖」未钉(只钉了 bb);1e-9 容差无覆盖
+- **Task 7**：corrupt JSON warn 应带原因并按原值去重(否则每 10s 一行);cloneDefaults() 抽取、DEFAULT 冻结;execDelayMs:0 往返/enabled 非布尔/retention 越界/notional 上下界用例;settings.test 一个 it 三件事
+- **Task 7**：schema.test:6 标题「重复 openDb 幂等」名实不符(已被 :26 取代)
+- **Task 8**：Wilson 断言空(应与 wilsonInterval(1,13) 比);「只写 armed」「只动 ended」标题未断言反面;intParam 空串无测试;会话保留 7 天写死;upsertMarket 只插不更(费率首次为空永不刷新)
+- **Task 8**：赢方方向只测了 up(建议镜像 winner=down);日汇总可见性过滤在有对照组场景未测(第二阶段加对照时补 buildUpdownView 匿名视图断言);触发了但两边都没卖的轮仍在反转率分母(真实盈亏平衡 = (1−z)·显示值,z 极小);enabledVariants 失去生产调用方;buildUpdownView 的 variants/主变体取全局 VARIANTS 而非注入池
+- **Task 9**：判死留下的 undici socket 停在 CLOSING 直到 TCP 放弃(只占 fd);CONNECTING 阶段无计时器;重连后的订阅未断言;用例 C 末尾空操作
+- **Task 9**：晚到帧补记缺口分支无日志(一次 18s 自愈停顿导致的 void 无 [updown] 线索,建议 warn `ws stall …ms recovered, counted as downtime`);测试标题「阈值内自愈」字面读反;≤15s 自愈静默永不入账与判死延迟 15–25s 为裁决接受的残余
+- **Task 10**：重启重挂用全新内存态会覆盖重启前已落库 fills(仅重启落在窗口头 2 秒内才丢数据);后台发现结果不进任何一拍汇总、持续缺失 slug 无负缓存;15m 市场在边界 60 秒双订阅 msg_count 虚高;exit 恰 0.5 按 Up;prune 日志无 sessions;关会话拍 msgsPerSec 归 0
+- **Task 10**：armedAtSec 取本拍名义秒(晚挂起时头部缺口少算 ≤3 秒,建议 nowMs()/1000);1b 对过去窗口的 void 轮用当前 notional/VARIANTS;msg_count 含窗口前 25 秒帧;read.ts pendingSettlement 仍按 status='ended' 全数(应与 listSettleable 谓词一致);loop.test:184 注释「T0+301」应为 T0+320;1b 只覆盖已发现的窗口(更长停机的缺口仍不可见);15m 边界 60 秒双投递
+- **Task 11**：引擎 consecutive 计数只在健康拍清零;不健康时每拍两行日志;引擎 beat 门控无自动化测试;所有币种只有 15m 市场时会周期性误报(默认币种含 btc 不触发)
+- **Task 11**：在飞批次完成前停滞钟不写入(冷启动黑洞约 39 分钟判红,有上界);所有币种仅 15m 市场时周期性误报(默认不触发);不健康期每拍两行日志
+- **Task 12**：上述 Minor 其余项
+- **Task 12**：route.test 用例 2/3 写共享库不复位、依赖文件内顺序(建议 beforeEach 复位);route.ts 400 与 not-found 404 的 Vary 无断言;pendingSettlement 正向分支(ended 市场 + ended 轮)无夹具
+- **Task 13**：剔除原因原始码未翻译;dict.test SHARDS 不含 account(既有缺口,本次人工核对 0 冲突)
+- **Task 13**：轮明细首笔/整轮混排(表设计问题,二期再议)、曲线刻度本地时区 vs UTC 日点(共享 computeTimeTicks 行为)、「16 格总览」写死格数、format.test 之外无页面测试、文案 auto-refreshes every 30s 撞车所迫
+- **Task 13**：read.test 只断言默认 250(写死也能过,需非默认 settings 钉透传);刷新失败保留旧视图时筛选控件与 URL 已是新值仅靠提示条区分;16 条序列第 13 起配色重复、单点圆点无虚线区分;止损线缺失时图例仍写「横线为止损价」(今日不可达);load 不查 res.ok(代理 5xx HTML 会显示 JSON 解析错误,修前已如此);computeTimeTicks 本地时区刻度与 UTC 日点错位(已知)
+- **Task 14**：分区不自动刷新;状态行 null 显示「未启用」;/updown 免责声明与页头用当前延迟/本金描述全部历史(建议加「当前设置」措辞,终审修复波处理);`[updown] session open` 需真网验证,留部署后运营步骤
+- **Task 14**：writeStatus 按会话增量算消息速率(每 5 分钟一拍读 0);文案写死引擎常量(建议 lib/updown/constants.ts 或对表测试);400 不指明字段、全角逗号、整数 step;分区不自动刷新且保存成功不清 loadErr
+- **Task 14**："engine_restart" 字面量在 UpdownSection 与 loop 重复无测试钉住;countsWritten 与关闭列对 closed_at 判空写法不一(仅 0 时不一致);app/manage 下无 UpdownSection 自动化测试(Tag 优先级/countsWritten 只有浏览器冒烟)
+- **Final review**：未知费率轮按毛利计入净值(加密市场不可达);book 帧 timestamp 为生成时间,重连首帧可能回溯 trigger_ts;/updown 预览令牌失效静默退回公开视图(二期对照组可见时才有感);recorder→loop 缝只经 FakeSession;公开路由把 error.message 返给匿名(同级路由同款)
+- **Final fix wave**：read.ts 待结算谓词与 countSettleable 重复;listVoidOnly 仍 SELECT m.*;24h 超时判 stuck 之后才出现坏终局价的市场不会打处置行;/manage stuck 提示未提每小时复查与处置方法
+
