@@ -1787,6 +1787,7 @@ export function initializeUpdownSchema(db: DB): void {
       n_no_trigger INTEGER NOT NULL DEFAULT 0, n_loser_stopped INTEGER NOT NULL DEFAULT 0,
       n_winner_stopped INTEGER NOT NULL DEFAULT 0, n_both_stopped INTEGER NOT NULL DEFAULT 0,
       n_fills INTEGER NOT NULL DEFAULT 0, n_fee_unknown INTEGER NOT NULL DEFAULT 0,
+      n_unfilled_loss INTEGER NOT NULL DEFAULT 0,
       pnl_net_sum REAL NOT NULL DEFAULT 0, pnl_gross_sum REAL NOT NULL DEFAULT 0, fee_sum REAL NOT NULL DEFAULT 0,
       slippage_sum REAL NOT NULL DEFAULT 0, win_sum REAL NOT NULL DEFAULT 0, n_win INTEGER NOT NULL DEFAULT 0,
       loss_sum REAL NOT NULL DEFAULT 0, n_loss INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
@@ -2080,7 +2081,7 @@ import { aggregateCells, breakevenReversal, cellKey, equitySeries, type DailyRow
 const row = (over: Partial<DailyRow>): DailyRow => ({
   day: "2026-10-13", variant: "stop10_keep", coin: "btc", duration: "5m",
   n: 0, n_void: 0, n_no_trigger: 0, n_loser_stopped: 0, n_winner_stopped: 0, n_both_stopped: 0,
-  n_fills: 0, n_fee_unknown: 0, pnl_net_sum: 0, pnl_gross_sum: 0, fee_sum: 0, slippage_sum: 0,
+  n_fills: 0, n_fee_unknown: 0, n_unfilled_loss: 0, pnl_net_sum: 0, pnl_gross_sum: 0, fee_sum: 0, slippage_sum: 0,
   win_sum: 0, n_win: 0, loss_sum: 0, n_loss: 0, ...over,
 });
 
@@ -2105,6 +2106,14 @@ describe("updown stats", () => {
     expect(c.avgWin).toBeCloseTo(1.874, 9);
     expect(c.avgLoss).toBeCloseTo(18.126, 9);
     expect(c.breakeven).toBeCloseTo(1.874 / (1.874 + 18.126), 9);
+  });
+
+  it("未成交的反转轮不计反转:winner_stopped=2 其中 1 轮 unfilled → reversals=1", () => {
+    const [c] = aggregateCells([row({ n: 4, n_loser_stopped: 2, n_winner_stopped: 2, n_unfilled_loss: 1, n_fills: 3 })]);
+    expect(c.nTrigger).toBe(4);
+    expect(c.reversals).toBe(1);
+    expect(c.nUnfilledLoss).toBe(1);
+    expect(c.reversalRate).toBeCloseTo(0.25, 9);
   });
 
   it("按变体汇总把 16 个市场类型折成一行;空样本的率为 null", () => {
@@ -2446,10 +2455,10 @@ WHERE condition_id = @cid AND variant = @variant AND status = 'ended'`;
 
 const SETTLE_DAILY = `
 INSERT INTO updown_daily (day, variant, coin, duration, n, n_no_trigger, n_loser_stopped, n_winner_stopped,
-  n_both_stopped, n_fills, n_fee_unknown, pnl_net_sum, pnl_gross_sum, fee_sum, slippage_sum,
+  n_both_stopped, n_fills, n_fee_unknown, n_unfilled_loss, pnl_net_sum, pnl_gross_sum, fee_sum, slippage_sum,
   win_sum, n_win, loss_sum, n_loss, updated_at)
 VALUES (@day, @variant, @coin, @duration, 1, @no_trigger, @loser, @winner, @both, @fills, @fee_unknown,
-  @pnl_net, @pnl_gross, @fee, @slip, @win, @n_win, @loss, @n_loss, @now)
+  @unfilled_loss, @pnl_net, @pnl_gross, @fee, @slip, @win, @n_win, @loss, @n_loss, @now)
 ON CONFLICT(day, variant, coin, duration) DO UPDATE SET
   n = n + 1,
   n_no_trigger = n_no_trigger + excluded.n_no_trigger,
@@ -2458,6 +2467,7 @@ ON CONFLICT(day, variant, coin, duration) DO UPDATE SET
   n_both_stopped = n_both_stopped + excluded.n_both_stopped,
   n_fills = n_fills + excluded.n_fills,
   n_fee_unknown = n_fee_unknown + excluded.n_fee_unknown,
+  n_unfilled_loss = n_unfilled_loss + excluded.n_unfilled_loss,
   pnl_net_sum = pnl_net_sum + excluded.pnl_net_sum,
   pnl_gross_sum = pnl_gross_sum + excluded.pnl_gross_sum,
   fee_sum = fee_sum + excluded.fee_sum,
@@ -2521,6 +2531,8 @@ export function settleMarket(
         both: r.scenario === "both_stopped" ? 1 : 0,
         fills: r.fills.length,
         fee_unknown: r.feeUsd == null ? 1 : 0,
+        // 触发了却始终没成交的「反转」轮:盈亏与持有到结算相同,不能算进反转率。
+        unfilled_loss: isLoss && r.flags.includes("unfilled") ? 1 : 0,
         pnl_net: pnlForSums,
         pnl_gross: r.pnlGross,
         fee: r.feeUsd ?? 0,
@@ -2643,6 +2655,8 @@ export interface DailyRow {
   n_both_stopped: number;
   n_fills: number;
   n_fee_unknown: number;
+  /** winner_stopped / both_stopped 里带 unfilled 标记的轮数:触发了却没成交,盈亏同持有到结算,不计反转。 */
+  n_unfilled_loss: number;
   pnl_net_sum: number;
   pnl_gross_sum: number;
   fee_sum: number;
@@ -2661,7 +2675,9 @@ export interface CellStats {
   n: number;
   nVoid: number;
   nTrigger: number;
+  /** = winner_stopped + both_stopped − 其中未成交的轮。 */
   reversals: number;
+  nUnfilledLoss: number;
   triggerRate: number | null;
   reversalRate: number | null;
   reversalLo: number | null;
@@ -2697,6 +2713,7 @@ interface Acc {
   loser: number;
   winner: number;
   both: number;
+  unfilledLoss: number;
   fills: number;
   pnlNet: number;
   pnlGross: number;
@@ -2716,7 +2733,7 @@ export function aggregateCells(rows: DailyRow[], by: "cell" | "variant" = "cell"
     const key = cellKey(r.variant, coin, duration);
     const a = acc.get(key) ?? {
       variant: r.variant, coin, duration, n: 0, nVoid: 0, noTrigger: 0, loser: 0, winner: 0, both: 0,
-      fills: 0, pnlNet: 0, pnlGross: 0, fee: 0, slip: 0, win: 0, nWin: 0, loss: 0, nLoss: 0,
+      unfilledLoss: 0, fills: 0, pnlNet: 0, pnlGross: 0, fee: 0, slip: 0, win: 0, nWin: 0, loss: 0, nLoss: 0,
     };
     a.n += r.n;
     a.nVoid += r.n_void;
@@ -2724,6 +2741,7 @@ export function aggregateCells(rows: DailyRow[], by: "cell" | "variant" = "cell"
     a.loser += r.n_loser_stopped;
     a.winner += r.n_winner_stopped;
     a.both += r.n_both_stopped;
+    a.unfilledLoss += r.n_unfilled_loss;
     a.fills += r.n_fills;
     a.pnlNet += r.pnl_net_sum;
     a.pnlGross += r.pnl_gross_sum;
@@ -2737,7 +2755,7 @@ export function aggregateCells(rows: DailyRow[], by: "cell" | "variant" = "cell"
   }
   return [...acc.entries()].map(([key, a]) => {
     const nTrigger = a.n - a.noTrigger;
-    const reversals = a.winner + a.both;
+    const reversals = Math.max(0, a.winner + a.both - a.unfilledLoss);
     const ci = nTrigger > 0 ? wilsonInterval(reversals, nTrigger) : null;
     const avgWin = a.nWin > 0 ? a.win / a.nWin : null;
     const avgLoss = a.nLoss > 0 ? -a.loss / a.nLoss : null;
@@ -2750,6 +2768,7 @@ export function aggregateCells(rows: DailyRow[], by: "cell" | "variant" = "cell"
       nVoid: a.nVoid,
       nTrigger,
       reversals,
+      nUnfilledLoss: a.unfilledLoss,
       triggerRate: a.n > 0 ? nTrigger / a.n : null,
       reversalRate: nTrigger > 0 ? reversals / nTrigger : null,
       reversalLo: ci?.lo ?? null,
@@ -3081,7 +3100,7 @@ export function getCycleDetail(db: DB, id: number): CycleDetail | null {
 - [ ] **Step 6: 跑测试确认通过**
 
 Run: `node node_modules/vitest/vitest.mjs run lib/updown/store.test.ts lib/updown/stats.test.ts lib/updown/read.test.ts`
-Expected: PASS（12 tests）
+Expected: PASS（13 tests）
 
 - [ ] **Step 7: 提交**
 
