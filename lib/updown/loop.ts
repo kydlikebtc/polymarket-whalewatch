@@ -26,8 +26,12 @@ export const SESSION_LEAD_SEC = 30;
 export const SESSION_LINGER_SEC = 30;
 export const SETTLE_GRACE_SEC = 30;
 export const STUCK_AFTER_SEC = 86_400;
-/** 提前 15 秒挂起:applyUpdate 本身会忽略 T0 之前的更新,提前挂只为不错过 T0 后前 10 秒。 */
-export const ARM_LEAD_SEC = 15;
+/**
+ * 提前 25 秒挂起:applyUpdate 与路径都忽略 T0 之前的更新,提前挂没有副作用;而挂起晚于 T0 的头部缺口按未覆盖计,
+ * 10 秒节拍 + 发现/结算可能的几秒延迟需要 ≥ 15 秒余量。不变量:ARM_LEAD_SEC < SESSION_LEAD_SEC(30),
+ * 挂起时该窗口的连接已在同一拍更早一步打开。
+ */
+export const ARM_LEAD_SEC = 25;
 /**
  * 窗口结束后至少再等 15 秒才收尾评估覆盖率。依据不是判死那一拍(最坏在最后一帧后 15–25 秒),而是
  * 录制器「连接中静默超过 deadAfterMs(15 秒)即从最后一帧起临时计入断线」:评估时静默 = 15 秒 + 窗口内尾部
@@ -419,7 +423,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     for (const w of [...sessions.keys()]) if (w + 300 + SESSION_LINGER_SEC <= nowSec) closeSession(w, nowSec);
     sum.sessions = sessions.size;
 
-    // 5. 挂起:窗口将在 15 秒内开始、尚未结束的 upcoming 市场
+    // 5. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场
     for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
       if (row.window_start <= nowSec + ARM_LEAD_SEC && nowSec < row.window_end) {
         arm(row, settings, nowSec);

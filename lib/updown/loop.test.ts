@@ -130,22 +130,18 @@ describe("createUpdownRunner", () => {
     );
     expect(store.getMarket(db, "btc-5m-1799999700")?.status).toBe("live");
 
-    // T0−20:下一窗口连接提前 30 秒打开,订阅 T0 的 5m + 15m 市场
+    // T0−20:下一窗口连接提前 30 秒打开,订阅 T0 的 5m + 15m 市场;T0 市场在 ARM_LEAD_SEC(25 秒)内 → 同拍挂起
+    // (挂起早于 T0 没有副作用;挂起晚于 T0 的头部缺口会按未覆盖计)
     await tick(T0 - 20);
     expect(FakeSession.all).toHaveLength(2);
     expect(FakeSession.all[1].opts.assets.sort()).toEqual(
       ["btc-15m-1800000000-down", "btc-15m-1800000000-up", "btc-5m-1800000000-down", "btc-5m-1800000000-up"],
     );
-    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("upcoming");
-
-    // T0−10:T0 的 5m + 15m 市场在窗口开始前挂起(ARM_LEAD_SEC 内);晚于 T0 才挂起会留下头部缺口 → 整窗 void
-    await tick(T0 - 10);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
 
     // T0+5:上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
     const s3 = await tick(T0 + 5);
     expect(s3.voided).toBe(0);
-    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
     expect(FakeSession.all[0].stopped).toBe(false);
 
     // T0+35:上一窗口两个市场收尾 → void(连接 T0−100 才开,覆盖不足);上一条连接过了 30 秒保留期关闭
@@ -175,7 +171,8 @@ describe("createUpdownRunner", () => {
     expect(path.ladders.some((l: { side: string; t: number }) => l.side === "down" && l.t === T0 + 100)).toBe(true);
     expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
 
-    // T0+400:gamma 已终局(Up 胜)→ 结算:输方 Down 被止损 = loser_stopped,净 +1.68534(20 股 @0.09 = $1.8 − 费 0.11466),日汇总 n=1
+    // T0+400:gamma 已终局(Up 胜)→ 结算:输方 Down 按 0.09 被止损 = loser_stopped,
+    // 净 = 20×0.09 − 20×0.07×0.09×0.91 = 1.8 − 0.11466 = 1.68534,日汇总 n=1
     const s5 = await tick(T0 + 400);
     expect(s5.settled).toBe(1);
     const settled = store.listCyclesOf(db, "btc-5m-1800000000")[0];
@@ -206,7 +203,6 @@ describe("createUpdownRunner", () => {
     const { db, tick } = setup(true, { metaNever: true });
     await tick(T0 - 100);
     await tick(T0 - 20);
-    await tick(T0 - 10); // T0 市场在窗口开始前挂起(否则头部缺口 → void,轮不进结算也就无从 stuck)
     await tick(T0 + 5);
     await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
@@ -219,8 +215,7 @@ describe("createUpdownRunner", () => {
   it("收尾后迟到的消息不再路由:触发未成交的一边在 endLive 之后收到带买盘的帧 → 库不变、0 成交、无 fill 日志", async () => {
     const { db, tick } = setup();
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 250 });
-    await tick(T0 - 20);
-    await tick(T0 - 10); // T0 市场在窗口开始前挂起
+    await tick(T0 - 20); // T0 会话已开,T0 市场同拍挂起(ARM_LEAD_SEC 25 秒)
     const sess = sessionOf("btc-5m-1800000000-down");
     const emptyBids = fromSnapshot({ bids: [], asks: [{ price: "0.06", size: "500" }] });
     sess.emit("btc-5m-1800000000-down", book(0.05), (T0 + 100) * 1000); // 触发,等 250 ms 再成交
@@ -249,10 +244,10 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("晚挂起的头部缺口计入断线:连接 T0 前就开着,但 T0+5 才挂起 → downtime 5 秒 → 整窗 void", async () => {
+  it("晚挂起的头部缺口计入断线:连接 T0 前就开着且已订阅,但 T0+5 才挂起 → downtime 5 秒 → 整窗 void", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 20); // T0 会话提前开好;此刻还挂不上(T0 > now + ARM_LEAD_SEC)
-    await tick(T0 + 5); // 慢拍:T0+5 才挂起,前 5 秒没有状态机在跑
+    await tick(T0 - 28); // 发现 T0 市场并开好 T0 会话(提前 30 秒内);此刻还挂不上(T0 > now + ARM_LEAD_SEC 25)
+    await tick(T0 + 5); // 慢拍:隔了 33 秒、跳过了整个挂起提前量 → T0+5 才挂起,前 5 秒没有状态机在跑
     await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 5 });
     expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
@@ -262,7 +257,6 @@ describe("createUpdownRunner", () => {
   it("中途加币种:新币种市场晚挂起且没有任何会话订阅它 → 整窗 void(头部缺口 + 未订阅),进 n_void", async () => {
     const { db, tick } = setup();
     await tick(T0 - 20);
-    await tick(T0 - 10);
     await tick(T0 + 5);
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc", "eth"], execDelayMs: 0 });
     await tick(T0 + 60); // 发现并挂起 eth 的 T0 市场;T0 会话早在 T0−20 开好,只订阅了 btc
@@ -305,8 +299,7 @@ describe("createUpdownRunner", () => {
 
   it("没有会话记录的 5 分钟段整段算未覆盖:停拍跨过 T0+300 段,15m 市场 downtime = 该段 300 秒 + T0+600 段晚开的 20 秒", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 20);
-    await tick(T0 - 10); // 15m T0 市场在窗口开始前挂起,T0 段会话已开
+    await tick(T0 - 20); // T0 段会话已开,15m T0 市场同拍挂起(ARM_LEAD_SEC 25 秒)
     await tick(T0 + 620); // 停拍:T0+300 段从没开过会话;T0+600 段的会话 T0+620 才开
     const windows = (db.prepare("SELECT window_start FROM updown_sessions").all() as { window_start: number }[]).map((r) => r.window_start);
     expect(windows).not.toContain(T0 + 300);
@@ -318,7 +311,7 @@ describe("createUpdownRunner", () => {
 
   it("启用 → 停用:关掉全部连接、live 市场整窗 void(disabled)、状态行 enabled=false", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 20); // 两条连接(T0−300 与 T0)、两个进行中的市场 live
+    await tick(T0 - 28); // 两条连接(T0−300 与 T0)、两个进行中的市场 live;T0 市场还在挂起提前量(25 秒)之外
     expect(FakeSession.all).toHaveLength(2);
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false, coins: ["btc"], execDelayMs: 0 });
     const s = await tick(T0 - 10);
@@ -336,7 +329,6 @@ describe("createUpdownRunner", () => {
   it("stuck 下界:窗口结束 1 小时后 gamma 仍无终局 → 仍是 ended,不判 stuck", async () => {
     const { db, tick } = setup(true, { metaNever: true });
     await tick(T0 - 20);
-    await tick(T0 - 10);
     await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
     const s = await tick(T0 + 300 + 3600);
@@ -349,7 +341,6 @@ describe("createUpdownRunner", () => {
     for (const [ms, status, reason] of [[1000, "ended", null], [3000, "void", "downtime"]] as const) {
       const { db, tick } = setup();
       await tick(T0 - 20);
-      await tick(T0 - 10);
       sessionOf("btc-5m-1800000000-up").downtimeOverrideMs = ms;
       await tick(T0 + 320);
       expect(store.getMarket(db, "btc-5m-1800000000")?.downtime_sec).toBe(ms / 1000);
