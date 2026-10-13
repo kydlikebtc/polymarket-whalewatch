@@ -895,7 +895,9 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("stuck 复查只在真拿到 meta 时才算做过:到点那拍拉取超时 → 不等一小时,下一拍再拉即结清", async () => {
+  // gamma 慢时(比如几十个永远命中不了缓存的 meta_missing stuck id),若复查只在拿到 meta 后才算做过,它就每拍都「到点」、
+  // 每拍唯一那次拉取都带着至多 40 个 stuck id,整批(含已能命中缓存的待结算)每拍一起超时。按派出计次:超时也等下一小时。
+  it("stuck 复查按派出时刻计次:到点那拍拉取超时 → 下一拍的拉取不再带 stuck id(待结算照常结);满一小时再复查即结清", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const flush = () => new Promise<void>((r) => setImmediate(r));
     let release!: () => void;
@@ -909,21 +911,63 @@ describe("createUpdownRunner", () => {
     });
     const cid = seedEnded(db, "eth", T0 - 3000);
     store.markStuck(db, cid);
+    const pend = seedEnded(db, "sol", T0 - 2400); // 一个普通待结算市场:看下一拍的拉取带了哪些 id
     const asked = () => metaCalls.filter((ids) => ids.includes(cid)).length;
 
-    const first = tick(T0 - 100); // 到点,复查拉取被卡住 → 预算到点返回
+    const first = tick(T0 - 100); // 到点:复查与待结算并进同一次拉取 → 卡住,预算到点返回
     await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS);
     expect(await first).toMatchObject({ settled: 0 });
-    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+    expect(metaCalls[0]).toEqual([pend, cid]);
 
     gated = false;
     release();
     await flush();
-    const s2 = await tick(T0 - 90); // 复查没算做过:本拍再拉 → 结清
-    expect(asked()).toBe(2);
+    const s2 = await tick(T0 - 90); // 复查已按派出计次:这一拍只拉待结算
+    expect(metaCalls[1]).toEqual([pend]);
     expect(s2.settled).toBe(1);
+    expect(store.getMarket(db, cid)?.status).toBe("stuck");
+
+    await tick(T0 - 100 + STUCK_RETRY_SEC - 1); // 离上次派出不满一小时:不复查
+    expect(asked()).toBe(1);
+    const s3 = await tick(T0 - 100 + STUCK_RETRY_SEC); // 满一小时:再派出 → 结清
+    expect(asked()).toBe(2);
+    expect(s3.settled).toBe(1);
     expect(store.getMarket(db, cid)?.status).toBe("settled");
     expect(vi.mocked(console.log)).toHaveBeenCalledWith("[updown] stuck sweep: 1 retried, 1 settled");
+    db.close();
+  });
+
+  it("stuck 复查到点时上一次拉取还在飞(没派出)不算复查过:在飞的返回后,下一拍随待结算一起派出复查", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let gated = true;
+    const { db, tick, metaCalls } = setup(true, {
+      metaDelay: () => (gated ? gate : Promise.resolve()),
+      metaFor: (m) => closedMeta(m),
+    });
+    const pend = seedEnded(db, "sol", T0 - 2400);
+    const first = tick(T0 - 100); // 首拍到点但没有 stuck(算复查过);待结算的拉取卡住、超时,继续在飞
+    await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS);
+    await first;
+    expect(metaCalls).toEqual([[pend]]);
+
+    const cid = seedEnded(db, "eth", T0 - 3000);
+    store.markStuck(db, cid);
+    await tick(T0 - 100 + STUCK_RETRY_SEC); // 复查到点,但上一次还在飞:不派出、不算复查过
+    expect(metaCalls).toHaveLength(1);
+
+    gated = false;
+    release();
+    await flush();
+    const s = await tick(T0 - 100 + STUCK_RETRY_SEC + 10); // 仍到点:随待结算一起派出 → 两个都结清
+    expect(metaCalls[1]).toEqual([pend, cid]);
+    expect(s.settled).toBe(2);
+    await tick(T0 - 100 + STUCK_RETRY_SEC + 20); // 刚派出过:不再复查(也没有别的待结算)
+    expect(metaCalls).toHaveLength(2);
     db.close();
   });
 });

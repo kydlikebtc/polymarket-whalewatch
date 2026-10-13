@@ -420,10 +420,19 @@ export function pruneRetention(
       .run(cycleBefore).changes;
     // 每次结算查询都给 market_meta 留一行永久缓存的 closed 行(lib/gamma getMarketMeta,约 3000 行/天),
     // 没有别处会删:随到期市场一起删,必须在删 updown_markets 之前(子查询靠它找 condition_id)。
-    // market_meta 是共享缓存,别的读者再要这个市场只是缓存未命中、重拉一次。
+    // 但 market_meta 是共享表,有读者直接读表、不会重拉:lib/channelScorecard.ts 全表读 meta、按告警
+    // payload.conditionId 关联费率(行没了那条告警就成 fee-unknown,永久剔出战绩),lib/seo.ts 按 condition_id
+    // 读单行 —— 所以被告警引用的 condition_id 一律保留。json_valid 先挡住坏 payload:json_extract 遇到非 JSON
+    // 直接抛 malformed JSON,一行坏数据就会让每小时的整次裁剪失败回滚(channelScorecard 本身也按坏 payload 防御)。
     const metas = db
       .prepare(
-        "DELETE FROM market_meta WHERE condition_id IN (SELECT condition_id FROM updown_markets WHERE window_end < ?)",
+        `DELETE FROM market_meta
+          WHERE condition_id IN (SELECT condition_id FROM updown_markets WHERE window_end < ?)
+            AND condition_id NOT IN (
+              SELECT cid FROM (
+                SELECT CASE WHEN json_valid(payload) THEN json_extract(payload, '$.conditionId') END AS cid FROM alerts
+              ) WHERE cid IS NOT NULL
+            )`,
       )
       .run(cycleBefore).changes;
     const markets = db

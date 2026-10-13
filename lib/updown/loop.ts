@@ -154,7 +154,10 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let settleInFlight: Promise<Record<string, MarketMeta> | null> | null = null;
   let settleInFlightSinceMs = 0;
   let lastSettleWaitLogSec = Number.NEGATIVE_INFINITY;
-  /** 上一次 stuck 复查真正做完(拿到 meta 并逐个判过)的时刻;0 = 本 runner 还没做过,第一拍即复查。 */
+  /**
+   * 上一次 stuck 复查派出(复查批次交给一次新的 meta 拉取)的时刻;0 = 本 runner 还没派过,第一拍即复查。
+   * 按派出而不是按拿到 meta 计次:拉取超时也要等下一小时(见 settle)。
+   */
   let lastStuckSweepSec = 0;
   /**
    * 每个待结算 / stuck 市场上次真拿到 meta 的时刻(选批轮转用,见 SETTLE_BATCH_MAX)。只存内存,重启清空 = 全部当作没查过、
@@ -429,8 +432,12 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     }
     if (pending.length === 0 && retry.length === 0) return { settled: 0, stuck: 0 };
     const batch = [...pending, ...retry];
+    // 复查按「派出」计次:复查批次真交给一次新拉取(此刻没有在飞的,fetchSettleMetas 才会派出)就算这小时复查过了,
+    // 拉取超时也等下一小时 —— 否则 gamma 慢时每拍都把至多 40 个 stuck id 塞进唯一那次拉取,拖着整批(含已能命中
+    // 缓存的待结算)一起超时。上一次还在飞、没派出的不算,下一拍再派。
+    if (retry.length > 0 && settleInFlight == null) lastStuckSweepSec = nowSec;
     const metas = await fetchSettleMetas(batch.map((p) => p.condition_id), nowSec);
-    // 拿不到 meta(在飞 / 超时 / 失败):本拍不结算、不记检查时刻;到点的复查也不记为做过,下一拍随结算一起再试。
+    // 拿不到 meta(在飞 / 超时 / 失败):本拍不结算、不记检查时刻。
     if (!metas) return { settled: 0, stuck: 0 };
     // 这一批真查过了:记下时刻,下一拍排到没查过的与更久没查的后面(结清的随即删掉)。
     for (const row of batch) lastCheckedSec.set(row.condition_id, nowSec);
@@ -461,7 +468,6 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         if (verdict.kind === "settle" && settleRow(row, verdict.exit, nowSec)) recovered++;
       }
       settled += recovered;
-      lastStuckSweepSec = nowSec;
       console.log(`[updown] stuck sweep: ${retry.length} retried, ${recovered} settled`);
     }
     return { settled, stuck };

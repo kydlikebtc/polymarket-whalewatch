@@ -306,6 +306,27 @@ describe("updown store:pruneRetention 连带 market_meta", () => {
     db.close();
   });
 
+  it("被告警 payload.conditionId 引用的 market_meta 行不删(channelScorecard / seo.ts 直接读表、不会重拉);没被引用的照删;坏 payload 不让裁剪抛错", () => {
+    const db = seedTwo();
+    // 再来一个同样到期、没有任何告警引用的旧市场
+    const other = market({ conditionId: "0xc5", slug: "doge-updown-5m-1800000000", coin: "doge", upToken: "up5", downToken: "down5" });
+    store.upsertMarket(db, other, 1);
+    store.openCycles(db, store.getMarket(db, "0xc5")!, VARIANTS, 20, T0);
+    store.endMarket(db, "0xc5", { pathJson: null, msgCount: 1, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+    store.settleMarket(db, "0xc5", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400);
+    db.prepare("INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES ('0xc5', '{\"closed\":true}', ?)").run(T0 + 400);
+    const alert = db.prepare("INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES (?, ?, ?, ?)");
+    alert.run("large", "k1", JSON.stringify({ conditionId: "0xc1", usd: 50_000 }), T0 + 100); // 引用旧市场 0xc1
+    alert.run("smart", "k2", "not json", T0 + 100); // 坏 payload:json_extract 会抛 malformed JSON
+    alert.run("consensus", "k3", JSON.stringify({ title: "no condition id" }), T0 + 100); // 没有 conditionId
+
+    const r = store.pruneRetention(db, NOW, { path: 7, cycle: 90 });
+    expect(r).toMatchObject({ markets: 2, metas: 1 }); // 0xc1 与 0xc5 都到期,但只删 0xc5 的 meta
+    expect(metaIds(db)).toEqual(["0xc1", "0xc2", "0xfollow"]);
+    expect(store.getMarket(db, "0xc1")).toBeNull(); // 市场行照删,只保留它的 meta 缓存
+    db.close();
+  });
+
   it("整次裁剪在一个事务里:最后一步失败则前面的删除全部回滚", () => {
     const db = seedTwo();
     db.exec("DROP TABLE updown_sessions"); // 让最后一条 DELETE 抛错
