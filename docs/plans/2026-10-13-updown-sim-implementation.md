@@ -3582,7 +3582,7 @@ const fakeDiscover = async (targets: DiscoveryTarget[]) => ({
 const book = (bestBid: number): AssetBook =>
   fromSnapshot({ bids: [{ price: String(bestBid), size: "500" }, { price: "0.01", size: "9000" }], asks: [{ price: String(bestBid + 0.01), size: "500" }] });
 
-function setup(enabled = true) {
+function setup(enabled = true, opts: { metaNever?: boolean } = {}) {
   const db = openDb(":memory:");
   setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled, coins: ["btc"], execDelayMs: 0 });
   let now = 0;
@@ -3590,6 +3590,7 @@ function setup(enabled = true) {
   let metaNow = 0;
   const getMeta = async (ids: string[]) => {
     const out: Record<string, MarketMeta> = {};
+    if (opts.metaNever) return out; // 模拟 gamma 永远查不到终局
     for (const id of ids) {
       const m = store.getMarket(db, id)!;
       if (metaNow < m.window_end + 60) continue; // 结算前 gamma 查不到终局
@@ -3682,7 +3683,8 @@ describe("createUpdownRunner", () => {
     expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "settled", winner: 0 });
     const daily = db.prepare("SELECT n, n_loser_stopped FROM updown_daily WHERE coin='btc' AND duration='5m'").get();
     expect(daily).toEqual({ n: 1, n_loser_stopped: 1 });
-    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, liveMarkets: 1 });
+    // 在录:15m T0 市场 + T0+301 挂起的 5m T0+300 市场
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, liveMarkets: 2 });
     db.close();
   });
 
@@ -3700,15 +3702,15 @@ describe("createUpdownRunner", () => {
   });
 
   it("24 小时仍未终局 → stuck", async () => {
-    const { db, tick } = setup();
+    const { db, tick } = setup(true, { metaNever: true });
     await tick(T0 - 100);
     await tick(T0 - 20);
     await tick(T0 + 5);
     await tick(T0 + 301);
-    // 让 getMeta 永远查不到终局:把窗口结束时间推到未来之外的办法是直接改行
-    db.prepare("UPDATE updown_markets SET window_end = window_end + 1000000 WHERE condition_id='btc-5m-1800000000'").run();
-    const s = await tick(T0 + 301 + 86_400 + 1_000_100);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
+    const s = await tick(T0 + 301 + 86_400 + 100);
     expect(s.stuck).toBeGreaterThanOrEqual(1);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("stuck");
     db.close();
   });
 });
@@ -3967,8 +3969,8 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
             winner,
           ),
         }));
-        store.settleMarket(db, row.condition_id, winner, results, nowSec);
-        settled++;
+        const n = store.settleMarket(db, row.condition_id, winner, results, nowSec);
+        if (n > 0) settled++;
         console.log(
           `[updown] settled ${row.slug} winner=${winner} ` +
             results.map((r) => `${r.variant}:${r.result.scenario}:${r.result.pnlNet?.toFixed(3) ?? "?"}`).join(" "),
@@ -5130,7 +5132,7 @@ export function ReplayModal({ id, preview, onClose }: { id: number | null; previ
 // 设计:docs/plans/2026-10-13-updown-sim-design.md
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CycleDetail, UpdownView } from "../../lib/updown/read";
+import type { UpdownView } from "../../lib/updown/read";
 import type { Duration, Scenario } from "../../lib/updown/types";
 import { useLang } from "../i18n";
 import { Icon, Segmented, StatCard, Tag } from "../ui";
@@ -5467,8 +5469,6 @@ export default function UpdownPage() {
   );
 }
 ```
-
-（`CycleDetail` 的 import 只给类型检查用，若 tsc 报未使用则删除该项。）
 
 - [ ] **Step 9: 写字典 `lib/i18n/dict/updown.ts` 并登记**
 
