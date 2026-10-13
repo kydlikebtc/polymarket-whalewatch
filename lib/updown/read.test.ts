@@ -63,6 +63,8 @@ describe("buildUpdownView / getCycleDetail", () => {
     store.endMarket(db, "0xc2", { pathJson: null, msgCount: 0, downtimeSec: 30, nowSec: T0 + 600, voidReason: "downtime" });
     const q = parseUpdownQuery(new URLSearchParams(""), { includeControlAllowed: false });
     const before = buildUpdownView(db, q, DEFAULT_UPDOWN_SETTINGS, T0 + 700);
+    // 0xc2 已 ended 但轮全 void:与 store.listSettleable 同一谓词,不算待结算(旧谓词会得 1)。
+    expect(before.recorder.pendingSettlement).toBe(0);
     expect(before.summary).toMatchObject({ markets: 2, settledCycles: 1, voidCycles: 1 });
     db.prepare("DELETE FROM updown_cycles").run();
     db.prepare("DELETE FROM updown_markets").run();
