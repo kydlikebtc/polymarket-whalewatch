@@ -19,6 +19,11 @@ The load-bearing architectural judgment is the split between **two paths that ne
   read routes may _read_ engine-populated caches (e.g. `/api/scan` opens the db only to look up the
   `event_category` taxonomy).
 
+`updown_sim` is the one loop that holds a long-lived upstream connection (the CLOB market WebSocket,
+one connection per 5-minute window, see `lib/updown/recorder.ts`); it still only ever talks to the
+dashboard through SQLite, and its live status is written to the `config` table each tick for the same
+reason.
+
 The two paths meet at exactly one place: **the SQLite file**. The worker writes it, the dashboard reads
 it. That is the whole coupling contract — there is no queue, no IPC, no shared in-process state. This is
 why the dashboard stays useful when the engine is dead (it just falls back to what is already on disk and
@@ -52,7 +57,7 @@ consumer per token, so run one or the other.
      ║  outcome-backfill 10m ── delivery 30s║        │   /wallet, /positions)     │
      ║  x-broadcast 60s ── bot 2s           ║        │  in-memory filtering,      │
      ║  evidence-backfill 6h ── health 60s  ║        │  short promise caches      │
-     ║  market-daily 30m                    ║        │                            │
+     ║  market-daily 30m ── updown-sim 10s  ║        │                            │
      ╚════════╤═════════════════════════════╝        └─────────┬──────────────────┘
               │ writes                                         │ reads (caches, records)
               ▼                                                ▼

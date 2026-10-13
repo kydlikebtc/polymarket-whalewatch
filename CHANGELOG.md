@@ -37,6 +37,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-10-13 — Up/Down sim (`/updown`): a paper batch-simulator for the crypto 5m / 15m "Up or Down" markets
+
+A new subsystem, deliberately separate from the strategy centre: it does not follow wallets. Every
+5-minute and 15-minute "Up or Down" window on eight coins (BTC/ETH/SOL/XRP/DOGE/BNB/HYPE/ZEC) is
+simulated as one cycle of a mechanical strategy — split a fixed notional into equal Up and Down shares
+before the window, arm a stop on each side at window start (best bid ≤ 0.10 ⇒ sell at market), redeem
+whatever is left at resolution, repeat. Fills walk the **real** bid ladder observed over the CLOB
+market WebSocket 250 ms (default, adjustable in `/manage`) after the trigger and pay the market's own
+`crypto_fees_v2` taker fee; slippage versus the stop price is recorded per fill. Windows with more than
+two seconds of recorder downtime are voided whole rather than guessed. Phase one runs the single
+variant `stop10_keep` (`$20` per 5m cycle, `$60` per 15m, both adjustable in `/manage`) and shows 16
+equity curves; the variant grid (four stop levels × keep/cancel second stop) is phase two. New loop
+`updown_sim` (10 s), four tables (`updown_markets` / `updown_cycles` / `updown_daily` /
+`updown_sessions`), page `/updown` (not in the nav, hidden from the public until the `/manage` toggle
+is flipped), `/manage → 对外产出 → 涨跌模拟`. Design: `docs/plans/2026-10-13-updown-sim-design.md`.
+
 ### 2026-09-28 — Settlement stalls made visible: closed-market positions can no longer sit open silently
 
 Reported on `cs2-eye-k271-2026-09-26` (Counter-Strike, EYEBALLERS vs K27): the whale tier's K27 position
