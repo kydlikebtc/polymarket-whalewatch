@@ -1,0 +1,435 @@
+import type { DB } from "../db";
+import { getMarketMeta, type MarketMeta } from "../gamma";
+import { resolveSettlementExit } from "../settlementExit";
+import type { AssetBook } from "./bookState";
+import {
+  applyUpdate,
+  closeCycle,
+  fillsOf,
+  openCycle,
+  settleFromFills,
+  triggersOf,
+  type CycleState,
+} from "./cycle";
+import { discoverMarkets, type DiscoveredMarket, type DiscoveryTarget } from "./discovery";
+import { createPathBuilder, type PathBuilder } from "./path";
+import { RecorderSession, type SessionOpts, type SessionStatus } from "./recorder";
+import { getUpdownSettings, type UpdownSettings } from "./settings";
+import { DURATIONS, DURATION_SEC, slugFor, windowStart } from "./slugs";
+import * as store from "./store";
+import type { FeeInfo, Fill, Side, Trigger } from "./types";
+import { VARIANTS } from "./variants";
+
+export const DOWNTIME_VOID_SEC = 2;
+export const SESSION_LEAD_SEC = 30;
+/** 会话在窗口结束后再保留 30 秒:收尾评估推迟到 END_GRACE_SEC 之后,评估时连接必须还在。 */
+export const SESSION_LINGER_SEC = 30;
+export const SETTLE_GRACE_SEC = 30;
+export const STUCK_AFTER_SEC = 86_400;
+/** 提前 15 秒挂起:applyUpdate 本身会忽略 T0 之前的更新,提前挂只为不错过 T0 后前 10 秒。 */
+export const ARM_LEAD_SEC = 15;
+/**
+ * 窗口结束后至少再等 15 秒才收尾评估覆盖率。依据不是判死那一拍(最坏在最后一帧后 15–25 秒),而是
+ * 录制器「连接中静默超过 deadAfterMs(15 秒)即从最后一帧起临时计入断线」:评估时静默 = 15 秒 + 窗口内尾部
+ * 缺口 X,X > 0 即超阈值被计入。不变量:END_GRACE_SEC ≥ deadAfterMs / 1000。closeCycle 仍按 window_end 结算,
+ * 只是落库晚一点。
+ */
+export const END_GRACE_SEC = 15;
+/** 发现层最多等 3 秒:gamma 卡住时不拖住整拍,结果在后台落库;市场提前 24 小时建好,看前 2 个窗口足够。 */
+export const DISCOVER_WAIT_MS = 3000;
+export const DISCOVER_AHEAD_WINDOWS = 2;
+const PRUNE_EVERY_SEC = 3600;
+const CLOSED_SESSION_KEEP_SEC = 3600;
+
+export interface SessionLike {
+  readonly books: ReadonlyMap<string, AssetBook>;
+  start(): void;
+  stop(): void;
+  status(): SessionStatus;
+  downtimeMsWithin(fromMs: number, toMs: number): number;
+}
+
+export interface RunnerDeps {
+  discover?: (targets: DiscoveryTarget[]) => Promise<{ found: DiscoveredMarket[]; missing: string[] }>;
+  getMeta?: (ids: string[]) => Promise<Record<string, MarketMeta>>;
+  createSession?: (opts: SessionOpts) => SessionLike;
+  nowMs?: () => number;
+}
+
+export interface TickSummary {
+  enabled: boolean;
+  discovered: number;
+  missing: number;
+  sessions: number;
+  armed: number;
+  ended: number;
+  voided: number;
+  settled: number;
+  stuck: number;
+  line: string | null;
+}
+
+interface LiveMarket {
+  row: store.UpdownMarketRow;
+  fee: FeeInfo;
+  states: Map<string, CycleState>;
+  path: PathBuilder;
+}
+
+interface SessionEntry {
+  s: SessionLike;
+  rowId: number;
+  openedAt: number;
+}
+
+export interface UpdownRunner {
+  tick(nowSec: number): Promise<TickSummary>;
+  shutdown(nowSec?: number): void;
+}
+
+export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner {
+  const discover = deps.discover ?? ((t) => discoverMarkets(t));
+  const getMeta = deps.getMeta ?? ((ids) => getMarketMeta(db, ids, { ttlSec: 30 }));
+  const createSession = deps.createSession ?? ((o) => new RecorderSession(o));
+  const nowMs = deps.nowMs ?? (() => Date.now());
+
+  const sessions = new Map<number, SessionEntry>();
+  const closedSessions = new Map<number, { s: SessionLike; closedAt: number }>();
+  const live = new Map<string, LiveMarket>();
+  const assetIndex = new Map<string, { cid: string; side: Side }>();
+  const missingLogged = new Set<string>();
+  let lastPruneSec = 0;
+  let prevMsgs = 0;
+  let prevTickSec = 0;
+  let discoverInFlight: Promise<void> | null = null;
+
+  /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
+  async function runDiscovery(targets: DiscoveryTarget[], nowSec: number, sum: TickSummary): Promise<void> {
+    if (discoverInFlight) return;
+    const p = discover(targets)
+      .then((r) => {
+        for (const m of r.found) if (store.upsertMarket(db, m, nowSec)) sum.discovered++;
+        sum.missing = r.missing.length;
+        for (const slug of r.missing) {
+          if (missingLogged.has(slug)) continue;
+          missingLogged.add(slug);
+          console.warn(`[updown] no market for ${slug} (skipped this window)`);
+        }
+        if (missingLogged.size > 500) missingLogged.clear();
+      })
+      .catch((e) => console.warn(`[updown] discovery failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => {
+        discoverInFlight = null;
+      });
+    discoverInFlight = p;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const wait = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, DISCOVER_WAIT_MS);
+    });
+    await Promise.race([p, wait]);
+    if (timer) clearTimeout(timer);
+  }
+
+  function onBook(assetId: string, book: AssetBook, tsMs: number): void {
+    const ref = assetIndex.get(assetId);
+    if (!ref) return;
+    const lm = live.get(ref.cid);
+    if (!lm) return;
+    lm.path.push(ref.side, book, tsMs);
+    for (const [code, st] of lm.states) {
+      const before = triggersOf(st).length;
+      const r = applyUpdate(st, ref.side, book, tsMs);
+      lm.states.set(code, r.state);
+      if (r.fill || triggersOf(r.state).length !== before) {
+        store.saveCycleProgress(db, ref.cid, code, fillsOf(r.state), triggersOf(r.state));
+        const f = r.fill;
+        console.log(
+          f
+            ? `[updown] fill ${lm.row.slug} ${code} ${f.side} ${f.shares_sold}@${f.avg_price.toFixed(4)} trig=${f.trigger_bid} exec=${f.exec_bid} slip=$${f.slippage_usd.toFixed(3)} fee=${f.fee?.toFixed(3) ?? "?"}`
+            : `[updown] trigger ${lm.row.slug} ${code} ${ref.side} bid=${book.bestBid}`,
+        );
+      }
+    }
+  }
+
+  function ensureSession(w: number, nowSec: number): void {
+    if (sessions.has(w)) return;
+    const assets = store.marketsForWindow(db, w).flatMap((m) => [m.up_token, m.down_token]);
+    if (assets.length === 0) return;
+    const s = createSession({ assets, onBook });
+    const rowId = store.openSessionRow(db, { windowStart: w, openedAt: nowSec, assets: assets.length });
+    s.start();
+    sessions.set(w, { s, rowId, openedAt: nowSec });
+    console.log(`[updown] session open window=${w} assets=${assets.length}`);
+  }
+
+  function closeSession(w: number, nowSec: number): void {
+    const e = sessions.get(w);
+    if (!e) return;
+    e.s.stop();
+    const st = e.s.status();
+    store.closeSessionRow(db, e.rowId, {
+      closedAt: nowSec,
+      msgs: st.msgs,
+      reconnects: st.reconnects,
+      downtimeMs: e.s.downtimeMsWithin(w * 1000, (w + 300) * 1000),
+      error: null,
+    });
+    sessions.delete(w);
+    closedSessions.set(w, { s: e.s, closedAt: nowSec });
+    for (const [k, v] of closedSessions) if (nowSec - v.closedAt > CLOSED_SESSION_KEEP_SEC) closedSessions.delete(k);
+    console.log(`[updown] session close window=${w} msgs=${st.msgs} reconnects=${st.reconnects}`);
+  }
+
+  /** 市场窗口内没有任何连接覆盖的秒数:逐个 5 分钟窗口问当时的连接;没有连接记录 = 全部未覆盖。 */
+  function coverageDowntimeSec(startSec: number, endSec: number): number {
+    let ms = 0;
+    for (let w = windowStart(startSec, "5m"); w < endSec; w += 300) {
+      const a = Math.max(w, startSec) * 1000;
+      const b = Math.min(w + 300, endSec) * 1000;
+      const rec = sessions.get(w)?.s ?? closedSessions.get(w)?.s;
+      ms += rec ? rec.downtimeMsWithin(a, b) : b - a;
+    }
+    return ms / 1000;
+  }
+
+  function arm(row: store.UpdownMarketRow, settings: UpdownSettings, nowSec: number): void {
+    const fee = store.feeInfoOf(row);
+    const notional = settings.notional[row.duration];
+    store.openCycles(db, row, VARIANTS, notional, nowSec);
+    store.setMarketLive(db, row.condition_id);
+    const states = new Map<string, CycleState>(
+      VARIANTS.map((v) => [
+        v.code,
+        openCycle({
+          variant: v,
+          notional,
+          execDelayMs: settings.execDelayMs,
+          windowStartMs: row.window_start * 1000,
+          windowEndMs: row.window_end * 1000,
+          fee,
+        }),
+      ]),
+    );
+    live.set(row.condition_id, {
+      row,
+      fee,
+      states,
+      path: createPathBuilder(row.window_start, row.window_end - row.window_start),
+    });
+    assetIndex.set(row.up_token, { cid: row.condition_id, side: "up" });
+    assetIndex.set(row.down_token, { cid: row.condition_id, side: "down" });
+    console.log(`[updown] armed ${row.slug} variants=${VARIANTS.length} notional=$${notional}`);
+  }
+
+  function endLive(cid: string, lm: LiveMarket, nowSec: number): "ended" | "void" {
+    const endMs = lm.row.window_end * 1000;
+    for (const [code, st] of lm.states) {
+      const c = closeCycle(st, endMs);
+      lm.states.set(code, c.state);
+      store.saveCycleProgress(db, cid, code, fillsOf(c.state), triggersOf(c.state));
+      for (const f of c.fills) {
+        console.log(`[updown] close-fill ${lm.row.slug} ${code} ${f.side} ${f.shares_sold}@${f.avg_price.toFixed(4)}`);
+      }
+      // 触发了却到收盘都没成交:唯一能判定「始终无买盘」的时刻,留一行可诊断。
+      const filled = new Set(fillsOf(c.state).map((f) => f.side));
+      for (const t of triggersOf(c.state)) {
+        if (filled.has(t.side)) continue;
+        const bids = c.state[t.side].lastBook?.bids.length ?? 0;
+        console.warn(`[updown] unfilled at close ${lm.row.slug} ${code} ${t.side} shares=${c.state.shares} bids=${bids}`);
+      }
+    }
+    const downtimeSec = coverageDowntimeSec(lm.row.window_start, lm.row.window_end);
+    const voidReason = downtimeSec > DOWNTIME_VOID_SEC ? "downtime" : null;
+    store.endMarket(db, cid, {
+      pathJson: JSON.stringify(lm.path.build()),
+      msgCount: lm.path.msgCount(),
+      downtimeSec,
+      nowSec,
+      voidReason,
+    });
+    live.delete(cid);
+    assetIndex.delete(lm.row.up_token);
+    assetIndex.delete(lm.row.down_token);
+    console.log(
+      `[updown] ended ${lm.row.slug} msgs=${lm.path.msgCount()} downtime=${downtimeSec.toFixed(1)}s${voidReason ? " VOID" : ""}`,
+    );
+    return voidReason ? "void" : "ended";
+  }
+
+  async function settle(nowSec: number): Promise<{ settled: number; stuck: number }> {
+    const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC);
+    if (pending.length === 0) return { settled: 0, stuck: 0 };
+    let metas: Record<string, MarketMeta> = {};
+    try {
+      metas = await getMeta(pending.map((p) => p.condition_id));
+    } catch (e) {
+      console.warn(`[updown] settlement meta fetch failed: ${e instanceof Error ? e.message : String(e)}`);
+      return { settled: 0, stuck: 0 };
+    }
+    let settled = 0;
+    let stuck = 0;
+    for (const row of pending) {
+      const verdict = resolveSettlementExit(
+        { id: 0, condition_id: row.condition_id, outcome: "Up", outcome_index: 0 },
+        metas[row.condition_id],
+      );
+      if (verdict.kind === "settle") {
+        const winner: Side = verdict.exit >= 0.5 ? "up" : "down";
+        const results = store.listCyclesOf(db, row.condition_id, "ended").map((c) => ({
+          variant: c.variant,
+          result: settleFromFills(
+            {
+              shares: c.shares,
+              notional: c.notional,
+              fills: JSON.parse(c.fills_json) as Fill[],
+              triggers: JSON.parse(c.triggers_json) as Trigger[],
+              windowStartMs: row.window_start * 1000,
+            },
+            winner,
+          ),
+        }));
+        const n = store.settleMarket(db, row.condition_id, winner, results, nowSec);
+        if (n > 0) settled++;
+        console.log(
+          `[updown] settled ${row.slug} winner=${winner} ` +
+            results.map((r) => `${r.variant}:${r.result.scenario}:${r.result.pnlNet?.toFixed(3) ?? "?"}`).join(" "),
+        );
+      } else if (verdict.kind === "stuck" || nowSec - row.window_end > STUCK_AFTER_SEC) {
+        store.markStuck(db, row.condition_id);
+        stuck++;
+        console.warn(
+          `[updown] stuck ${row.slug}: ${verdict.kind === "stuck" ? verdict.detail : `unresolved after 24h (${verdict.reason})`}`,
+        );
+      }
+    }
+    return { settled, stuck };
+  }
+
+  function voidAllLive(reason: string, nowSec: number): number {
+    let n = 0;
+    for (const [cid, lm] of [...live]) {
+      store.endMarket(db, cid, { pathJson: null, msgCount: lm.path.msgCount(), downtimeSec: lm.row.window_end - lm.row.window_start, nowSec, voidReason: reason });
+      live.delete(cid);
+      assetIndex.delete(lm.row.up_token);
+      assetIndex.delete(lm.row.down_token);
+      n++;
+    }
+    return n;
+  }
+
+  function writeStatus(enabled: boolean, nowSec: number, pendingSettlement: number): void {
+    const sess = [...sessions].map(([w, e]) => {
+      const st = e.s.status();
+      return { windowStart: w, connected: st.connected, msgs: st.msgs, reconnects: st.reconnects, lastMsgMs: st.lastMsgMs };
+    });
+    const total = sess.reduce((a, s) => a + s.msgs, 0);
+    const dt = prevTickSec > 0 ? nowSec - prevTickSec : 0;
+    const msgsPerSec = dt > 0 && total >= prevMsgs ? (total - prevMsgs) / dt : 0;
+    prevMsgs = total;
+    prevTickSec = nowSec;
+    store.setRecorderStatus(db, {
+      enabled,
+      updatedAt: nowSec,
+      lastTickSec: nowSec,
+      sessions: sess,
+      liveMarkets: live.size,
+      pendingSettlement,
+      msgsPerSec: Math.round(msgsPerSec),
+    });
+  }
+
+  async function tick(nowSec: number): Promise<TickSummary> {
+    const sum: TickSummary = { enabled: true, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
+    const settings = getUpdownSettings(db);
+    if (!settings.enabled) {
+      for (const w of [...sessions.keys()]) closeSession(w, nowSec);
+      sum.voided += voidAllLive("disabled", nowSec);
+      sum.enabled = false;
+      writeStatus(false, nowSec, 0);
+      return sum;
+    }
+
+    // 1. 重启恢复:库里 live 但内存没有的市场
+    for (const row of store.listMarketsByStatus(db, ["live"])) {
+      if (live.has(row.condition_id)) continue;
+      if (row.window_end <= nowSec) {
+        store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "engine_restart" });
+        sum.voided++;
+        console.warn(`[updown] void ${row.slug}: engine_restart`);
+      } else {
+        arm(row, settings, nowSec);
+        sum.armed++;
+      }
+    }
+
+    // 2. 发现:每个周期的当前窗口与下一窗口
+    const targets: DiscoveryTarget[] = [];
+    for (const d of DURATIONS) {
+      const ws = windowStart(nowSec, d);
+      for (let k = 0; k <= DISCOVER_AHEAD_WINDOWS; k++) {
+        const w = ws + k * DURATION_SEC[d];
+        for (const coin of settings.coins) {
+          if (!store.getMarketBySlug(db, slugFor(coin, d, w))) targets.push({ coin, duration: d, windowStart: w });
+        }
+      }
+    }
+    if (targets.length > 0) await runDiscovery(targets, nowSec, sum);
+
+    // 3. 结束(先于关连接,结束时要问连接要覆盖率;等 END_GRACE_SEC 让尾部断线有机会被判死入账)
+    for (const [cid, lm] of [...live]) {
+      if (lm.row.window_end + END_GRACE_SEC <= nowSec) {
+        if (endLive(cid, lm, nowSec) === "void") sum.voided++;
+        else sum.ended++;
+      }
+    }
+
+    // 4. 连接:当前 5 分钟窗口一条,下一窗口提前 30 秒开,上一窗口过 5 秒关
+    const b = windowStart(nowSec, "5m");
+    ensureSession(b, nowSec);
+    if (nowSec >= b + 300 - SESSION_LEAD_SEC) ensureSession(b + 300, nowSec);
+    for (const w of [...sessions.keys()]) if (w + 300 + SESSION_LINGER_SEC <= nowSec) closeSession(w, nowSec);
+    sum.sessions = sessions.size;
+
+    // 5. 挂起:窗口将在 15 秒内开始、尚未结束的 upcoming 市场
+    for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
+      if (row.window_start <= nowSec + ARM_LEAD_SEC && nowSec < row.window_end) {
+        arm(row, settings, nowSec);
+        sum.armed++;
+      }
+    }
+
+    // 6. 结算
+    const s = await settle(nowSec);
+    sum.settled = s.settled;
+    sum.stuck = s.stuck;
+
+    // 7. 裁剪(每小时)
+    if (nowSec - lastPruneSec >= PRUNE_EVERY_SEC) {
+      lastPruneSec = nowSec;
+      const p = store.pruneRetention(db, nowSec, { path: settings.pathRetentionDays, cycle: settings.cycleRetentionDays });
+      if (p.paths + p.cycles + p.markets > 0) console.log(`[updown] prune paths=${p.paths} cycles=${p.cycles} markets=${p.markets}`);
+    }
+
+    // 8. 状态
+    const pendingSettlement = store.listSettleable(db, nowSec).length;
+    writeStatus(true, nowSec, pendingSettlement);
+
+    const parts: string[] = [];
+    if (sum.discovered) parts.push(`discovered=${sum.discovered}`);
+    if (sum.missing) parts.push(`missing=${sum.missing}`);
+    if (sum.armed) parts.push(`armed=${sum.armed}`);
+    if (sum.ended) parts.push(`ended=${sum.ended}`);
+    if (sum.voided) parts.push(`void=${sum.voided}`);
+    if (sum.settled) parts.push(`settled=${sum.settled}`);
+    if (sum.stuck) parts.push(`stuck=${sum.stuck}`);
+    sum.line = parts.length ? `${parts.join(" ")} live=${live.size} sessions=${sessions.size}` : null;
+    return sum;
+  }
+
+  function shutdown(nowSec: number = Math.floor(nowMs() / 1000)): void {
+    for (const w of [...sessions.keys()]) closeSession(w, nowSec);
+  }
+
+  return { tick, shutdown };
+}
