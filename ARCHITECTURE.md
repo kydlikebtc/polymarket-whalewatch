@@ -260,7 +260,7 @@ posts with the settled result — wins and losses both.
 
 `beat(db, loop)` is called after a cycle _completes_, not when it is scheduled, and rolls counters by UTC
 day. `evaluateHealth` marks a loop stale past its own threshold (alert 300s, consensus 1200s,
-outcome_backfill 2100s, delivery 600s, market_daily 10800s, everything else 3600s) and — importantly — also fails when an
+outcome_backfill 2100s, delivery 600s, market_daily 10800s, updown_sim 300s, everything else 3600s) and — importantly — also fails when an
 expected loop has _never_ beaten and the process has been up longer than that loop's threshold. That third
 condition is the one that catches the worst failure mode: a loop that throws on every single pass writes
 no heartbeat row at all, so "the rows we have are fresh" would otherwise rate a total outage as healthy.
@@ -296,7 +296,7 @@ point.
 
 ## Worker loops
 
-All nine loops in `worker/embeddedEngine.ts` self-schedule with `setTimeout` (not `setInterval`), so a
+The loops in `worker/embeddedEngine.ts` self-schedule with `setTimeout` (not `setInterval`), so a
 slow cycle delays the next one instead of stacking. First runs are staggered to avoid a startup thundering
 herd against the shared upstream budget.
 
@@ -310,6 +310,7 @@ herd against the shared upstream budget.
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
+| `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per 5-minute window, run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
 
 On startup the engine resumes from `MAX(seen_trades.ts)` clamped to at most 30 minutes back

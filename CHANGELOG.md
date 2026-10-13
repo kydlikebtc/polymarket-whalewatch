@@ -40,7 +40,7 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 ### 2026-10-13 — Up/Down sim (`/updown`): a paper batch-simulator for the crypto 5m / 15m "Up or Down" markets
 
 A new subsystem, deliberately separate from the strategy centre: it does not follow wallets. Every
-5-minute and 15-minute "Up or Down" window on eight coins (BTC/ETH/SOL/XRP/DOGE/BNB/HYPE/ZEC) is
+5-minute and 15-minute "Up or Down" window on eight coins by default (BTC/ETH/SOL/XRP/DOGE/BNB/HYPE/ZEC, editable in `/manage`) is
 simulated as one cycle of a mechanical strategy — split a fixed notional into equal Up and Down shares
 before the window, arm a stop on each side at window start (best bid ≤ 0.10 ⇒ sell at market), redeem
 whatever is left at resolution, repeat. Fills walk the **real** bid ladder observed over the CLOB

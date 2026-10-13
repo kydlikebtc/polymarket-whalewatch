@@ -118,7 +118,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `bookState.ts` | 由 `book` 全量快照 + `price_change` 增量维护每个 token 的买盘阶梯（上游最优档在数组末尾，须重排）；价格以 0.001 为单位存整数 | 无 |
 | `fill.ts` | 卖出逐档撮合 `simulateBookSell(bids, shares, fee)`，镜像 `simulateBookBuy`；每档费用调 `takerFeeUsd` | `lib/fees.ts` |
 | `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 延迟执行 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
-| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 5s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
+| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 30s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
 | `schema.ts` / `store.ts` | `initializeUpdownSchema(db)`（在 `openDb` 末尾调用，与 identity / billing 同款）；读写、结算、日汇总、裁剪 | `lib/db.ts` |
 | `stats.ts` | 由日汇总与轮明细算矩阵指标、净值曲线、Wilson 区间、回撤、反转率、盈亏平衡 | 无 |
 | `settings.ts` | `config` 表的 `updown_sim` 行：get / set、逐字段校验回退、`config_history` 仅真变更才写（沿用 `followDisplaySettings` 模式） | `lib/db.ts` |
@@ -128,7 +128,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 **消息预筛**：`book` 与 `last_trade_price` 全量解析；`price_change` 先做字符串判断，只有 `best_bid` 落在 0.30 以下（含）才解析，其余只计数（前缀判断允许多解析一些，不允许少解析）。硬要求：任何「≤ 最高止损价 + 1 档」的买一变化不得漏；每秒线允许抽样。
 
-**连接生命周期**：下一条连接在 T1 − 30s 打开，上一条在 T1 + 5s 关闭，15m 市场跨越三个 5m 边界，由前后连接重叠覆盖；状态更新按（token，服务端时间戳）幂等，止损触发一次即终态。时间一律用服务端毫秒时间戳，不依赖本机时钟。
+**连接生命周期**：下一条连接在 T1 − 30s 打开，上一条在 T1 + 30s 关闭，15m 市场跨越三个 5m 边界，由前后连接重叠覆盖；状态更新按（token，服务端时间戳）幂等，止损触发一次即终态。时间一律用服务端毫秒时间戳，不依赖本机时钟。
 
 ## 6. 数据流（以一个 5m 窗口为例）
 
@@ -136,7 +136,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 2. T0 − 30s：打开本窗口连接，订阅上述 32 个 token；收到各 token 的首个 `book` 快照即初始化阶梯。
 3. T0：8 个 5m 市场各为每个已启用变体开一轮（第一阶段 1 轮）；15m 市场在自己的 T0 开（每三个边界一次）。
 4. 窗口内：每条更新先更新阶梯，再跑止损引擎；触发立即把成交写库（崩溃最多丢几秒）；每秒记一行 [买一, 卖一, 最新价] × 两边；买一 ≤ 0.30 的秒另记买盘前 5 档快照。
-5. T1：撤止损、轮转 `ended`、路径压成一条 JSON 落库；上一条连接 T1 + 5s 关闭。
+5. T1：撤止损、轮转 `ended`、路径压成一条 JSON 落库；上一条连接 T1 + 30s 关闭。
 6. 结算：每拍对 `ended` 且 T1 已过的市场调现有 `getMarketMeta`（短 TTL）+ `resolveSettlementExit`，拿到赢方后一次结清该市场全部变体、写 `updown_daily`。
 7. 裁剪：按保留天数删路径与轮明细，日汇总永久。
 8. 每拍把录制器状态（连接数、在跑市场、最近一分钟消息数、最后消息时间、重连数）写进 `config`，页面只读库、不读进程内存，遵守「两条路径只在 SQLite 相遇」的架构契约。
@@ -239,7 +239,7 @@ TDD 逐模块，先红后绿：
 | `stats` | 日汇总、反转率、盈亏平衡、Wilson 区间、回撤 |
 | `store`（`:memory:`） | 建表幂等、唯一约束、结算写日汇总、裁剪只删到期行 |
 | `recorder`（注入假 WebSocket） | 开关时机、重连退避、PING 判死、预筛不漏 ≤ 0.30 的买一、每秒线、会话行 |
-| `loop`（假依赖） | T0 − 90 发现、T0 − 30 开连接、T1 + 5 关、结算经假 `getMeta`、状态写 `config`、摘要 |
+| `loop`（假依赖） | T0 − 90 发现、T0 − 30 开连接、T1 + 30 关、结算经假 `getMeta`、状态写 `config`、摘要 |
 | 路由 | 公开 / 管理员投影、`visible:false`、写接口守门与 zod |
 
 仓库守卫测试必须全绿：`app/loopRegistry.test.ts`、`lib/i18n/coverage.test.ts`、`lib/i18n/dict.test.ts`（`SHARDS`）、`lib/docsPlansIndexParity.test.ts`；`npm run typecheck` 与 `npm run build:webpack`。
