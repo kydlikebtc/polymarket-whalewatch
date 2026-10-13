@@ -133,6 +133,24 @@ describe("updown store", () => {
     expect(store.getRecorderStatus(db)).toEqual(s);
     db.close();
   });
+
+  it("closeStaleSessions 只收尾 closed_at 为空的行:写入关闭时刻与原因、计数不动;正常关闭过的行原样不动", () => {
+    const db = openDb(":memory:");
+    const done = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 32 });
+    const stale = store.openSessionRow(db, { windowStart: T0 + 300, openedAt: T0 + 270, assets: 32 });
+    store.closeSessionRow(db, done, { closedAt: T0 + 330, msgs: 1234, reconnects: 1, downtimeMs: 800, error: null });
+    const row = (id: number) =>
+      db.prepare("SELECT window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error FROM updown_sessions WHERE id = ?").get(id);
+    const doneBefore = row(done);
+    expect(doneBefore).toEqual({ window_start: T0, opened_at: T0 - 30, closed_at: T0 + 330, assets: 32, msgs: 1234, reconnects: 1, downtime_ms: 800, error: null });
+    expect(store.closeStaleSessions(db, T0 + 1000, "engine_restart")).toBe(1);
+    expect(row(stale)).toEqual({ window_start: T0 + 300, opened_at: T0 + 270, closed_at: T0 + 1000, assets: 32, msgs: 0, reconnects: 0, downtime_ms: 0, error: "engine_restart" });
+    expect(row(done)).toEqual(doneBefore);
+    // 没有遗留行了:再扫一次什么都不动
+    expect(store.closeStaleSessions(db, T0 + 2000, "engine_restart")).toBe(0);
+    expect(row(stale)).toMatchObject({ closed_at: T0 + 1000 });
+    db.close();
+  });
 });
 
 const fill = (side: Side, over: Partial<Fill> = {}): Fill => ({

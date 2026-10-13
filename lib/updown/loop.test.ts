@@ -212,6 +212,40 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
+  it("引擎重启:上个进程没关掉的会话行在新 runner 第一次启用的那一拍收尾(engine_restart、计数不动);新 runner 自己开的连接行不受影响,之后也不再扫", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 28); // 旧进程:两条连接(T0−300 与 T0)在线,行未关闭
+    const openIds = () =>
+      (db.prepare("SELECT id FROM updown_sessions WHERE closed_at IS NULL ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+    const staleIds = openIds();
+    expect(staleIds).toHaveLength(2);
+    // 旧进程没有优雅退出(不调 shutdown);新进程在同一个库上起新 runner
+    let now = T0 - 20;
+    const fresh = createUpdownRunner(db, {
+      discover: fakeDiscover,
+      getMeta: async () => ({}),
+      createSession: (o) => new FakeSession(o, () => now * 1000),
+      nowMs: () => now * 1000,
+    });
+    await fresh.tick(now);
+    for (const id of staleIds) {
+      expect(db.prepare("SELECT closed_at, error, msgs, reconnects, downtime_ms FROM updown_sessions WHERE id = ?").get(id)).toEqual({
+        closed_at: T0 - 20, error: "engine_restart", msgs: 0, reconnects: 0, downtime_ms: 0,
+      });
+    }
+    expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] closed 2 stale sessions (engine_restart)");
+    // 新 runner 这一拍自己开的两条连接行仍在线;下一拍不再扫
+    const ownIds = openIds();
+    expect(ownIds).toHaveLength(2);
+    expect(ownIds.some((id) => staleIds.includes(id))).toBe(false);
+    now = T0 - 10;
+    await fresh.tick(now);
+    expect(openIds()).toEqual(ownIds);
+    const sweeps = vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] closed "));
+    expect(sweeps).toHaveLength(1);
+    db.close();
+  });
+
   it("24 小时仍未终局 → stuck", async () => {
     const { db, tick } = setup(true, { metaNever: true });
     await tick(T0 - 100);
