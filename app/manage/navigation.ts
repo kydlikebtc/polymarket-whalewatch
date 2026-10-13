@@ -50,6 +50,7 @@ export const LINE_SUBS = [
   { id: "signals", label: "策略信号" },
   { id: "views", label: "视图（非信号）" },
   { id: "followdisplay", label: "策略中心展示" },
+  { id: "updown", label: "涨跌模拟" },
 ] as const;
 
 export const PIPE_SUBS = [
