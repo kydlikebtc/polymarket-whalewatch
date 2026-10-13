@@ -39,10 +39,10 @@ function normalizeCoins(raw: unknown): string[] {
   return out.length > 0 ? out : [...DEFAULT_UPDOWN_SETTINGS.coins];
 }
 
+/** 只接受有限数字(JSON 里数值就是 number);null / "" / 布尔等一律回默认,不做 Number() 强转。 */
 function num(raw: unknown, lo: number, hi: number, dflt: number, integer = false): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < lo || n > hi) return dflt;
-  return integer ? Math.round(n) : n;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < lo || raw > hi) return dflt;
+  return integer ? Math.round(raw) : raw;
 }
 
 function normalize(parsed: Record<string, unknown>): UpdownSettings {
