@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   discoverMarkets,
   parseEventPayload,
@@ -87,5 +87,67 @@ describe("discoverMarkets", () => {
     ]);
     expect(r.found.map((m) => m.coin)).toEqual(["btc"]);
     expect(r.missing).toEqual(["eth-updown-5m-1791878400", "sol-updown-5m-1791878400"]);
+  });
+});
+
+describe("discoverMarkets 校验拒绝诊断", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // 去重表是模块级状态:btc 在本文件别处只走成功路径,xrp / doge 别处没用过 —— 用例之间互不干扰。
+  it("gamma 有回应但核对不过 → 恰好一行 warn,带 slug 与 gamma 实际字段", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const swapped = structuredClone(FIXTURE);
+    swapped[0].markets[0].outcomes = '["Down","Up"]';
+    const r = await discoverMarkets([TARGET], async () => swapped);
+    expect(r.missing).toEqual(["btc-updown-5m-1791878400"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toBe(
+      [
+        "[updown] discovery rejected slug=btc-updown-5m-1791878400",
+        "eventSlug=btc-updown-5m-1791878400",
+        "marketSlug=btc-updown-5m-1791878400",
+        "eventStartTime=2026-10-13T08:00:00Z",
+        "endDate=2026-10-13T08:05:00Z",
+        'outcomes=["Down","Up"]',
+        "tokens=2",
+      ].join(" "),
+    );
+  });
+
+  it("同一 slug 第二次被拒 → 不追加 warn(按 slug 去重);缺失字段打 ?", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const target: DiscoveryTarget = {
+      coin: "xrp",
+      duration: "5m",
+      windowStart: 1791878400,
+    };
+    // gamma 答了一个没有 markets 的事件:非空数组 → 算校验拒绝,不是「尚未上架」。
+    const fetcher = async () => [{ id: "1175999" }];
+    await discoverMarkets([target], fetcher);
+    await discoverMarkets([target], fetcher);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toBe(
+      [
+        "[updown] discovery rejected slug=xrp-updown-5m-1791878400",
+        "eventSlug=?",
+        "marketSlug=?",
+        "eventStartTime=?",
+        "endDate=?",
+        "outcomes=?",
+        "tokens=?",
+      ].join(" "),
+    );
+  });
+
+  it("空数组(尚未上架)→ 不打 warn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await discoverMarkets(
+      [{ coin: "doge", duration: "5m", windowStart: 1791878400 }],
+      async () => [],
+    );
+    expect(r.missing).toEqual(["doge-updown-5m-1791878400"]);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

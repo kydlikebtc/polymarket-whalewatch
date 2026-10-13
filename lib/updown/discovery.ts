@@ -94,6 +94,52 @@ export async function fetchEventBySlug(slug: string): Promise<unknown> {
   return res.json();
 }
 
+// 校验拒绝日志按 slug 去重:runner 每 10 s 重查 missing,不去重每轮最多 16 行。
+// 满 500 条先整表清空再加 —— 只为封顶内存,清空后同一 slug 最多再记一次。
+const REJECTED_LOG_CAP = 500;
+const rejectedLogged = new Set<string>();
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return v !== null && typeof v === "object"
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+/** 字符串原样打;缺失打 ?;不是字符串(形状变了)转 JSON,不吞掉。 */
+function field(v: unknown): string {
+  if (v === undefined || v === null) return "?";
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+/**
+ * gamma 实际返回了什么:取 raw[0] 与 raw[0].markets[0] 的关键字段,
+ * 用来分辨「形状变了」与「窗口没对上」。容错 —— 任何一层缺失只打 ?,不抛。
+ */
+function describePayload(raw: unknown): string {
+  const ev = Array.isArray(raw) ? asRecord(raw[0]) : null;
+  const markets = ev && Array.isArray(ev.markets) ? ev.markets : [];
+  const m = asRecord(markets[0]);
+  const tokens =
+    m && m.clobTokenIds != null ? String(jsonArr(m.clobTokenIds).length) : "?";
+  return [
+    `eventSlug=${field(ev?.slug)}`,
+    `marketSlug=${field(m?.slug)}`,
+    `eventStartTime=${field(m?.eventStartTime)}`,
+    `endDate=${field(m?.endDate)}`,
+    `outcomes=${field(m?.outcomes)}`,
+    `tokens=${tokens}`,
+  ].join(" ");
+}
+
+function warnRejected(slug: string, raw: unknown): void {
+  if (rejectedLogged.has(slug)) return;
+  if (rejectedLogged.size >= REJECTED_LOG_CAP) rejectedLogged.clear();
+  rejectedLogged.add(slug);
+  console.warn(
+    `[updown] discovery rejected slug=${slug} ${describePayload(raw)}`,
+  );
+}
+
 export async function discoverMarkets(
   targets: DiscoveryTarget[],
   fetcher: EventFetcher = fetchEventBySlug,
@@ -103,9 +149,15 @@ export async function discoverMarkets(
   for (const t of targets) {
     const slug = slugFor(t.coin, t.duration, t.windowStart);
     try {
-      const parsed = parseEventPayload(await fetcher(slug), t);
-      if (parsed) found.push(parsed);
-      else missing.push(slug);
+      const raw = await fetcher(slug);
+      const parsed = parseEventPayload(raw, t);
+      if (parsed) {
+        found.push(parsed);
+      } else {
+        // 空数组 = 尚未上架(正常,静默);非空 = gamma 答了、但我们的核对拒了。
+        if (Array.isArray(raw) && raw.length > 0) warnRejected(slug, raw);
+        missing.push(slug);
+      }
     } catch (e) {
       console.warn(
         `[updown] discovery failed slug=${slug}: ${e instanceof Error ? e.message : String(e)}`,
