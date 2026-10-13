@@ -84,7 +84,8 @@ export class RecorderSession {
       factory: opts.factory ?? defaultFactory,
       nowMs: opts.nowMs ?? (() => Date.now()),
       pingIntervalMs: opts.pingIntervalMs ?? 10_000,
-      deadAfterMs: opts.deadAfterMs ?? 10_000,
+      // 判死阈值 = 1.5 × ping 间隔:PONG 往返几百毫秒,10 秒阈值没有余量,RTT 抖动会制造假断线。
+      deadAfterMs: opts.deadAfterMs ?? 15_000,
       backoffMs: opts.backoffMs && opts.backoffMs.length > 0 ? opts.backoffMs : [500, 1000, 2000, 4000, 8000],
     };
   }
@@ -275,6 +276,10 @@ export class RecorderSession {
   private handle(data: unknown): void {
     this.msgs++;
     const now = this.o.nowMs();
+    // 超过判死阈值的静默在判死那一拍之前自愈:这段同样不可信,晚到的帧把缺口补记进断线区间。
+    if (this.downSince == null && this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs) {
+      this.downtime.push({ from: this.lastRxMs, to: now });
+    }
     this.lastMsgMs = now;
     this.lastRxMs = now;
     const s = typeof data === "string" ? data : String(data);

@@ -275,8 +275,8 @@ describe("RecorderSession", () => {
     hw.emit("PONG");
     vi.setSystemTime(t0 + 12_000);
     expect(healthy.downtimeMsWithin(t0, t0 + 12_000)).toBe(0);
-    vi.setSystemTime(t0 + 15_000);
-    expect(silent.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+    vi.setSystemTime(t0 + 20_000);
+    expect(silent.downtimeMsWithin(t0, t0 + 20_000)).toBe(20_000);
     silent.stop();
     healthy.stop();
   });
@@ -300,9 +300,9 @@ describe("RecorderSession", () => {
     vi.setSystemTime(t0 + 12_000);
     // 从 stop 那一刻(t0+10_000)算起,不是从最后一帧(t0+7_000)
     expect(healthy.downtimeMsWithin(t0, t0 + 12_000)).toBe(2_000);
-    vi.setSystemTime(t0 + 15_000);
+    vi.setSystemTime(t0 + 20_000);
     silent.stop();
-    expect(silent.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+    expect(silent.downtimeMsWithin(t0, t0 + 20_000)).toBe(20_000);
   });
 
   it("onclose 回溯:服务端关连接前已静默超过阈值,断线从最后一帧算起", () => {
@@ -312,10 +312,45 @@ describe("RecorderSession", () => {
     const ws = FakeWs.all[0];
     ws.open();
     ws.emit("PONG");
-    vi.setSystemTime(t0 + 15_000);
+    vi.setSystemTime(t0 + 20_000);
     ws.close();
     expect(s.status().reconnects).toBe(1);
-    expect(s.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+    expect(s.downtimeMsWithin(t0, t0 + 20_000)).toBe(20_000);
+    s.stop();
+  });
+
+  it("阈值内自愈的静默仍入账:超过判死阈值、在判死那一拍之前恢复的静默由晚到的帧补记", () => {
+    const t0 = 1_000_000;
+    const { s } = make();
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    ws.emit("PONG");
+    vi.setSystemTime(t0 + 18_500); // 只拨钟:判死那一拍没跑,连接仍在
+    ws.emit(BOOK);
+    expect(s.downtimeMsWithin(t0, t0 + 18_500)).toBe(18_500);
+    expect(s.status()).toMatchObject({ connected: true, reconnects: 0 });
+    vi.setSystemTime(t0 + 20_000);
+    expect(s.downtimeMsWithin(t0 + 18_500, t0 + 20_000)).toBe(0);
+    s.stop();
+  });
+
+  it("健康连接无余量假断线:每 10 秒 PING、PONG 往返 300–400ms,不计任何断线", () => {
+    const t0 = 1_000_000;
+    const { s } = make();
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    ws.emit("PONG"); // t0
+    vi.advanceTimersByTime(10_000); // t0+10_000 发 PING
+    vi.advanceTimersByTime(300);
+    ws.emit("PONG"); // t0+10_300
+    vi.advanceTimersByTime(9_700); // t0+20_000 发 PING
+    vi.advanceTimersByTime(400);
+    ws.emit("PONG"); // t0+20_400:与上一帧相隔 10_100ms
+    expect(ws.sent.filter((x) => x === "PING")).toHaveLength(2);
+    expect(s.downtimeMsWithin(t0, t0 + 20_400)).toBe(0);
+    expect(s.status().reconnects).toBe(0);
     s.stop();
   });
 });
