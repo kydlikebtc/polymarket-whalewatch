@@ -170,6 +170,10 @@ export interface RecorderStatusView {
   lastMsgAgeSec: number | null;
   pendingSettlement: number;
   stuck: number;
+  /** 发现层连续找不到市场的批次数(诊断)。 */
+  discoveryFailStreak: number;
+  /** 发现层停滞秒数;≥ 600 时引擎已扣心跳,/api/health 将判红。 */
+  discoveryStallSec: number;
 }
 
 export interface UpdownView {
@@ -221,8 +225,14 @@ export function buildUpdownView(
       liveMarkets: status?.liveMarkets ?? 0,
       msgsPerSec: status?.msgsPerSec ?? null,
       lastMsgAgeSec: lastMsgMs != null ? Math.max(0, nowSec - Math.floor(lastMsgMs / 1000)) : null,
-      pendingSettlement: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'ended'"),
+      // 与 store.listSettleable 同一谓词:只数还要去问 gamma 的市场(全 void 的不算)。
+      pendingSettlement: count(
+        `SELECT COUNT(*) AS n FROM updown_markets m WHERE m.status = 'ended'
+           AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')`,
+      ),
       stuck: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'stuck'"),
+      discoveryFailStreak: status?.discoveryFailStreak ?? 0,
+      discoveryStallSec: status?.discoveryStallSec ?? 0,
     },
     // 汇总与矩阵同源(日汇总),口径一致:已记录窗口 = 主变体的 结算 + 剔除 轮数(每个市场恰一轮)。
     summary: {

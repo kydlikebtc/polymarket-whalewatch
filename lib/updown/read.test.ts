@@ -41,6 +41,8 @@ describe("buildUpdownView / getCycleDetail", () => {
     expect(view.cycles.total).toBe(1);
     expect(view.cycles.rows[0]).toMatchObject({ slug: "btc-updown-5m-1800000000", scenario: "loser_stopped", winner: "up", fills: [{ side: "down" }] });
     expect(view.recorder).toMatchObject({ enabled: false, pendingSettlement: 0, stuck: 0 });
+    // 没有状态行时发现层诊断字段回 0(而不是 undefined),页面与运营页可直接渲染。
+    expect(view.recorder).toMatchObject({ discoveryStallSec: 0, discoveryFailStreak: 0 });
     expect(view.summary).toMatchObject({ markets: 1, settledCycles: 1, voidCycles: 0 });
     expect(view.notional).toEqual({ "5m": 20, "15m": 60 });
     const detail = getCycleDetail(db, view.cycles.rows[0].id)!;
