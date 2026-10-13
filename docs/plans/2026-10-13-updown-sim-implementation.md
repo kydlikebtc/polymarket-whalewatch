@@ -1848,10 +1848,10 @@ function normalizeCoins(raw: unknown): string[] {
   return out.length > 0 ? out : [...DEFAULT_UPDOWN_SETTINGS.coins];
 }
 
+/** 只接受有限数字(JSON 里数值就是 number);null / "" / 布尔等一律回默认,不做 Number() 强转。 */
 function num(raw: unknown, lo: number, hi: number, dflt: number, integer = false): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < lo || n > hi) return dflt;
-  return integer ? Math.round(n) : n;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < lo || raw > hi) return dflt;
+  return integer ? Math.round(raw) : raw;
 }
 
 function normalize(parsed: Record<string, unknown>): UpdownSettings {
@@ -4564,8 +4564,9 @@ export const dynamic = "force-dynamic";
 
 const Body = z.object({
   enabled: z.boolean(),
-  coins: z.array(z.string()).min(1).max(40),
-  notional: z.object({ "5m": z.number().positive(), "15m": z.number().positive() }),
+  coins: z.array(z.string().regex(/^[a-z0-9]{2,10}$/i)).min(1).max(40),
+  // 与 settings.normalize 的区间一致:越界在这里就 400,而不是落库时被静默重置。
+  notional: z.object({ "5m": z.number().min(1).max(10_000), "15m": z.number().min(1).max(10_000) }),
   execDelayMs: z.number().int().min(0).max(5000),
   publicVisible: z.boolean(),
   showControlGroup: z.boolean(),
