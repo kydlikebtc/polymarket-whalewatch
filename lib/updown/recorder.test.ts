@@ -256,4 +256,66 @@ describe("RecorderSession", () => {
     expect(s.status().msgs).toBe(msgs);
     expect(books).toHaveLength(1);
   });
+
+  it("连接中静默超过判死阈值即临时计入(判死那一拍还没到);健康连接不计", () => {
+    const t0 = 1_000_000;
+    const { s: silent } = make();
+    const { s: healthy } = make();
+    silent.start();
+    healthy.start();
+    const [sw, hw] = FakeWs.all;
+    sw.open();
+    hw.open();
+    sw.emit("PONG");
+    hw.emit("PONG");
+    // 只拨钟、不推进计时器:两边的 PING / 判死那一拍都不会跑
+    vi.setSystemTime(t0 + 5_000);
+    hw.emit("PONG");
+    vi.setSystemTime(t0 + 10_000);
+    hw.emit("PONG");
+    vi.setSystemTime(t0 + 12_000);
+    expect(healthy.downtimeMsWithin(t0, t0 + 12_000)).toBe(0);
+    vi.setSystemTime(t0 + 15_000);
+    expect(silent.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+    silent.stop();
+    healthy.stop();
+  });
+
+  it("stop 回溯:静默超过阈值时断线从最后一帧算起;健康连接只从 stop 那一刻算起", () => {
+    const t0 = 1_000_000;
+    const { s: silent } = make();
+    const { s: healthy } = make();
+    silent.start();
+    healthy.start();
+    const [sw, hw] = FakeWs.all;
+    sw.open();
+    hw.open();
+    sw.emit("PONG");
+    hw.emit("PONG");
+    vi.setSystemTime(t0 + 7_000);
+    hw.emit("PONG"); // 健康连接的最后一帧
+    vi.setSystemTime(t0 + 10_000); // 最后一帧之后 3 秒 stop
+    healthy.stop();
+    expect(healthy.downtimeMsWithin(t0, t0 + 10_000)).toBe(0);
+    vi.setSystemTime(t0 + 12_000);
+    // 从 stop 那一刻(t0+10_000)算起,不是从最后一帧(t0+7_000)
+    expect(healthy.downtimeMsWithin(t0, t0 + 12_000)).toBe(2_000);
+    vi.setSystemTime(t0 + 15_000);
+    silent.stop();
+    expect(silent.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+  });
+
+  it("onclose 回溯:服务端关连接前已静默超过阈值,断线从最后一帧算起", () => {
+    const t0 = 1_000_000;
+    const { s } = make();
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    ws.emit("PONG");
+    vi.setSystemTime(t0 + 15_000);
+    ws.close();
+    expect(s.status().reconnects).toBe(1);
+    expect(s.downtimeMsWithin(t0, t0 + 15_000)).toBe(15_000);
+    s.stop();
+  });
 });

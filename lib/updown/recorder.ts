@@ -108,8 +108,16 @@ export class RecorderSession {
     } catch {
       /* 已关或未开,忽略 */
     }
+    const at = this.silenceStart(this.o.nowMs());
     this.connected = false;
-    this.markDown(this.o.nowMs());
+    this.markDown(at);
+  }
+
+  /** 断线起点:连接中且静默已超过判死阈值 → 回溯到最后一帧;否则就是现在。 */
+  private silenceStart(now: number): number {
+    return this.connected && this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs
+      ? this.lastRxMs
+      : now;
   }
 
   status(): SessionStatus {
@@ -133,6 +141,8 @@ export class RecorderSession {
     if (this.startedAtMs == null) spans.push({ from: fromMs, to: toMs });
     else if (this.startedAtMs > fromMs) spans.push({ from: fromMs, to: this.startedAtMs });
     if (this.downSince != null) spans.push({ from: this.downSince, to: now });
+    // 连接中但静默已超过判死阈值(判死那一拍还没到):这段同样不可信,临时计入。
+    else if (this.silenceStart(now) !== now) spans.push({ from: this.lastRxMs as number, to: now });
     let sum = 0;
     for (const s of spans) sum += Math.max(0, Math.min(s.to, toMs) - Math.max(s.from, fromMs));
     return sum;
@@ -176,9 +186,10 @@ export class RecorderSession {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       const e = (ev ?? {}) as { code?: unknown; reason?: unknown };
+      // 服务端关连接之前可能已静默多时:断线起点同样回溯。
       this.teardown(
         { code: typeof e.code === "number" ? e.code : null, reason: typeof e.reason === "string" ? e.reason : "" },
-        this.o.nowMs(),
+        this.silenceStart(this.o.nowMs()),
       );
     };
   }
