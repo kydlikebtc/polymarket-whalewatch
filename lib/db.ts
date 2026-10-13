@@ -4,6 +4,7 @@ import { initializeIdentitySchema } from "./identitySchema";
 import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
+import { initializeUpdownSchema } from "./updown/schema";
 export function openDb(path = "data.sqlite") {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
@@ -856,6 +857,7 @@ export function openDb(path = "data.sqlite") {
   initializeDiscordSchema(db);
   initializeBillingSchema(db);
   initializeNotificationsSchema(db);
+  initializeUpdownSchema(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;
