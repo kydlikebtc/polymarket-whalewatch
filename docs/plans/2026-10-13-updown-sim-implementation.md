@@ -3709,7 +3709,7 @@ git commit -m "feat: 涨跌模拟单 WebSocket 录制会话(预筛/重连/判死
 
 **Interfaces:**
 - Consumes: 前面全部模块、`getMarketMeta`（`lib/gamma.ts`）、`resolveSettlementExit`（`lib/settlementExit.ts`）
-- Produces: `DOWNTIME_VOID_SEC = 2`、`SESSION_LEAD_SEC = 30`、`SESSION_LINGER_SEC = 30`、`SETTLE_GRACE_SEC = 30`、`STUCK_AFTER_SEC = 86400`、`ARM_LEAD_SEC = 15`、`END_GRACE_SEC = 15`、`DISCOVER_WAIT_MS = 3000`、`DISCOVER_AHEAD_WINDOWS = 2`、`SessionLike`、`RunnerDeps {discover?, getMeta?, createSession?, nowMs?}`、`TickSummary`、`UpdownRunner {tick(nowSec), shutdown(nowSec?)}`、`createUpdownRunner(db, deps?)`
+- Produces: `DOWNTIME_VOID_SEC = 2`、`SESSION_LEAD_SEC = 30`、`SESSION_LINGER_SEC = 30`、`SETTLE_GRACE_SEC = 30`、`STUCK_AFTER_SEC = 86400`、`ARM_LEAD_SEC = 25`、`END_GRACE_SEC = 15`、`DISCOVER_WAIT_MS = 3000`、`DISCOVER_AHEAD_WINDOWS = 2`、`SessionLike`、`RunnerDeps {discover?, getMeta?, createSession?, nowMs?}`、`TickSummary`、`UpdownRunner {tick(nowSec), shutdown(nowSec?)}`、`createUpdownRunner(db, deps?)`
 
 - [ ] **Step 1: 写失败测试**
 
@@ -3824,18 +3824,18 @@ describe("createUpdownRunner", () => {
     );
     expect(store.getMarket(db, "btc-5m-1799999700")?.status).toBe("live");
 
-    // T0−20:下一窗口连接提前 30 秒打开,订阅 T0 的 5m + 15m 市场
+    // T0−20:下一窗口连接提前 30 秒打开,订阅 T0 的 5m + 15m 市场;T0 市场在 ARM_LEAD_SEC(25 秒)内 → 同拍挂起
+    // (挂起早于 T0 没有副作用;挂起晚于 T0 的头部缺口会按未覆盖计)
     await tick(T0 - 20);
     expect(FakeSession.all).toHaveLength(2);
     expect(FakeSession.all[1].opts.assets.sort()).toEqual(
       ["btc-15m-1800000000-down", "btc-15m-1800000000-up", "btc-5m-1800000000-down", "btc-5m-1800000000-up"],
     );
-    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("upcoming");
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
 
-    // T0+5:T0 市场挂起;上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
+    // T0+5:上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
     const s3 = await tick(T0 + 5);
     expect(s3.voided).toBe(0);
-    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
     expect(FakeSession.all[0].stopped).toBe(false);
 
     // T0+35:上一窗口两个市场收尾 → void(连接 T0−100 才开,覆盖不足);上一条连接过了 30 秒保留期关闭
@@ -3944,8 +3944,12 @@ export const SESSION_LEAD_SEC = 30;
 export const SESSION_LINGER_SEC = 30;
 export const SETTLE_GRACE_SEC = 30;
 export const STUCK_AFTER_SEC = 86_400;
-/** 提前 15 秒挂起:applyUpdate 本身会忽略 T0 之前的更新,提前挂只为不错过 T0 后前 10 秒。 */
-export const ARM_LEAD_SEC = 15;
+/**
+ * 提前 25 秒挂起:applyUpdate 与路径都忽略 T0 之前的更新,提前挂没有副作用;而挂起晚于 T0 的头部缺口按未覆盖计,
+ * 10 秒节拍 + 发现/结算可能的几秒延迟需要 ≥ 15 秒余量。不变量:ARM_LEAD_SEC < SESSION_LEAD_SEC(30),
+ * 挂起时该窗口的连接已在同一拍更早一步打开。
+ */
+export const ARM_LEAD_SEC = 25;
 /**
  * 窗口结束后至少再等 15 秒才收尾评估覆盖率。依据不是判死那一拍(最坏在最后一帧后 15–25 秒),而是
  * 录制器「连接中静默超过 deadAfterMs(15 秒)即从最后一帧起临时计入断线」:评估时静默 = 15 秒 + 窗口内尾部
@@ -4337,7 +4341,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     for (const w of [...sessions.keys()]) if (w + 300 + SESSION_LINGER_SEC <= nowSec) closeSession(w, nowSec);
     sum.sessions = sessions.size;
 
-    // 5. 挂起:窗口将在 15 秒内开始、尚未结束的 upcoming 市场
+    // 5. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场
     for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
       if (row.window_start <= nowSec + ARM_LEAD_SEC && nowSec < row.window_end) {
         arm(row, settings, nowSec);
