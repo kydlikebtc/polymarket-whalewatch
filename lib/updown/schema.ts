@@ -7,6 +7,9 @@ import type { DB } from "../db";
 const ADDED_COLUMNS: readonly { table: string; column: string; decl: string }[] = [
   // 路径改存 gzip(终审修复波 F3):原 path_json TEXT 实测约 100 MB/天,压缩后约 1/4。
   { table: "updown_markets", column: "path_gz", decl: "BLOB" },
+  // 录制器的错误数 / 预筛跳过数在关连接时落库(终审修复波 F6),运营页会话表显示错误数。
+  { table: "updown_sessions", column: "errors", decl: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "updown_sessions", column: "skipped", decl: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 function addMissingColumns(db: DB): void {
@@ -59,7 +62,8 @@ export function initializeUpdownSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS updown_sessions (
       id INTEGER PRIMARY KEY AUTOINCREMENT, window_start INTEGER NOT NULL, opened_at INTEGER NOT NULL,
       closed_at INTEGER, assets INTEGER NOT NULL, msgs INTEGER NOT NULL DEFAULT 0,
-      reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT
+      reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT,
+      errors INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0
     );
   `);
   addMissingColumns(db);

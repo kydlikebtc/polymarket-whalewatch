@@ -28,6 +28,9 @@ export const MARKET_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/mark
 /** 允许多解析(0.31~0.39 不会命中,但 "0.3" 前缀的 0.3 / 0.30 / 0.300 命中),不允许少解析;"0"(买盘为空)必须命中。 */
 export const PRICE_CHANGE_PARSE_RE = /"best_bid":"0(?:\.(?:[012]\d*|30*))?"/;
 
+/** 同一类告警(连接失败 / 非 JSON 帧 / 消息处理失败)每 60 秒至多一行。 */
+export const WARN_THROTTLE_MS = 60_000;
+
 export interface SessionOpts {
   assets: string[];
   onBook: (assetId: string, book: AssetBook, tsMs: number) => void;
@@ -73,7 +76,8 @@ export class RecorderSession {
   private readonly downtime: { from: number; to: number }[] = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly warned = new Set<string>();
+  /** 告警节流状态(按 key):上次放行时刻与之后被压下的条数。 */
+  private readonly warnState = new Map<string, { lastMs: number; suppressed: number }>();
   private readonly o: Required<SessionOpts>;
 
   constructor(opts: SessionOpts) {
@@ -156,7 +160,7 @@ export class RecorderSession {
       ws = this.o.factory(MARKET_WS_URL);
     } catch (e) {
       this.errors++;
-      this.warnOnce("connect", `[updown] ws connect failed: ${errMsg(e)}`);
+      this.warnThrottled("connect", `[updown] ws connect failed: ${errMsg(e)}`);
       this.scheduleReconnect();
       return;
     }
@@ -267,10 +271,23 @@ export class RecorderSession {
     }
   }
 
-  private warnOnce(key: string, line: string): void {
-    if (this.warned.has(key)) return;
-    this.warned.add(key);
-    console.warn(line);
+  /**
+   * 同一 key 的告警每 WARN_THROTTLE_MS 至多放行一行(原先每 key 只记第一次:持续的落库失败在首行之后就看不见了)。
+   * 被压下的条数在下一次放行的那行末尾带出;errors 计数由调用方照常累加,不受节流影响。
+   */
+  private warnThrottled(key: string, line: string): void {
+    const now = this.o.nowMs();
+    const st = this.warnState.get(key);
+    if (st && now - st.lastMs < WARN_THROTTLE_MS) {
+      st.suppressed++;
+      return;
+    }
+    const tail =
+      st && st.suppressed > 0
+        ? ` (+${st.suppressed} suppressed in the last ${Math.round((now - st.lastMs) / 1000)}s)`
+        : "";
+    this.warnState.set(key, { lastMs: now, suppressed: 0 });
+    console.warn(`${line}${tail}`);
   }
 
   private handle(data: unknown): void {
@@ -293,7 +310,7 @@ export class RecorderSession {
       parsed = JSON.parse(s);
     } catch {
       this.errors++;
-      this.warnOnce("nonjson", `[updown] ws non-JSON frame: ${s.slice(0, 80)}`);
+      this.warnThrottled("nonjson", `[updown] ws non-JSON frame: ${s.slice(0, 80)}`);
       return;
     }
     this.parsed++;
@@ -303,9 +320,9 @@ export class RecorderSession {
       }
     } catch (e) {
       // 盘口状态或 onBook(含落库)抛错不能杀死宿主进程(WS 监听器里的异常会变成未捕获异常):
-      // 计数 + 去重告警,丢掉这一帧。
+      // 计数 + 节流告警(每 60 秒至多一行),丢掉这一帧。
       this.errors++;
-      this.warnOnce("apply", `[updown] ws message handling failed: ${errMsg(e)}`);
+      this.warnThrottled("apply", `[updown] ws message handling failed: ${errMsg(e)}`);
     }
   }
 

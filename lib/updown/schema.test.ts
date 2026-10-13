@@ -38,11 +38,12 @@ describe("updown schema", () => {
     db.close();
   });
 
-  it("新库建表就带 path_gz(路径 gzip)、不带 path_json,不走补列", () => {
+  it("新库建表就带 path_gz(路径 gzip)、不带 path_json,会话表带 errors / skipped,不走补列", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const db = openDb(":memory:");
     expect(columnsOf(db, "updown_markets")).toContain("path_gz");
     expect(columnsOf(db, "updown_markets")).not.toContain("path_json");
+    expect(columnsOf(db, "updown_sessions")).toEqual(expect.arrayContaining(["errors", "skipped"]));
     expect(log.mock.calls.filter(([m]) => String(m).includes("added missing column"))).toEqual([]);
     log.mockRestore();
     db.close();
@@ -75,6 +76,30 @@ describe("updown schema", () => {
     ]);
     expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
       "[updown] schema: added missing column updown_markets.path_gz (table predates it)",
+    ]);
+    log.mockRestore();
+    db.close();
+  });
+
+  it("本分支早期建的 dev 库(updown_sessions 没有 errors / skipped):补两列,旧行读出 0,重跑幂等", () => {
+    const db = openDb(":memory:");
+    db.exec(`DROP TABLE updown_sessions;
+      CREATE TABLE updown_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, window_start INTEGER NOT NULL, opened_at INTEGER NOT NULL,
+        closed_at INTEGER, assets INTEGER NOT NULL, msgs INTEGER NOT NULL DEFAULT 0,
+        reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT
+      );`);
+    db.prepare(
+      "INSERT INTO updown_sessions (window_start, opened_at, closed_at, assets, msgs) VALUES (1800000000, 1799999970, 1800000330, 32, 1234)",
+    ).run();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    initializeUpdownSchema(db);
+    initializeUpdownSchema(db);
+    expect(columnsOf(db, "updown_sessions").filter((c) => c === "errors" || c === "skipped")).toEqual(["errors", "skipped"]);
+    expect(db.prepare("SELECT msgs, errors, skipped FROM updown_sessions").get()).toEqual({ msgs: 1234, errors: 0, skipped: 0 });
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
+      "[updown] schema: added missing column updown_sessions.errors (table predates it)",
+      "[updown] schema: added missing column updown_sessions.skipped (table predates it)",
     ]);
     log.mockRestore();
     db.close();

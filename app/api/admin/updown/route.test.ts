@@ -55,6 +55,19 @@ describe("/api/admin/updown", () => {
     }
   });
 
+  it("overview.sessions 带录制器的 errors / skipped(运营页会话表显示错误数)", async () => {
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      const id = store.openSessionRow(db, { windowStart: 1_800_000_000, openedAt: 1_799_999_970, assets: 32 });
+      store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null });
+      const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
+      expect(body.overview.sessions[0]).toMatchObject({ id, msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 4, skipped: 999, error: null });
+    } finally {
+      db.prepare("DELETE FROM updown_sessions").run();
+      db.close();
+    }
+  });
+
   it("POST 归一化后落库并回读;坏体 400", async () => {
     const res = await POST(new Request("http://x/api/admin/updown", { method: "POST", headers: ADMIN, body: JSON.stringify({ enabled: true, coins: ["BTC", "eth"], notional: { "5m": 20, "15m": 60 }, execDelayMs: 300, publicVisible: false, showControlGroup: false, pathRetentionDays: 7, cycleRetentionDays: 30 }) }));
     expect(res.status).toBe(200);

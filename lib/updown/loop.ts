@@ -288,12 +288,16 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       msgs: st.msgs,
       reconnects: st.reconnects,
       downtimeMs: e.s.downtimeMsWithin(w * 1000, (w + 300) * 1000),
+      errors: st.errors,
+      skipped: st.skipped,
       error: null,
     });
     sessions.delete(w);
     closedSessions.set(w, { s: e.s, closedAt: nowSec, assets: e.assets });
     for (const [k, v] of closedSessions) if (nowSec - v.closedAt > CLOSED_SESSION_KEEP_SEC) closedSessions.delete(k);
-    console.log(`[updown] session close window=${w} msgs=${st.msgs} reconnects=${st.reconnects}`);
+    console.log(
+      `[updown] session close window=${w} msgs=${st.msgs} reconnects=${st.reconnects} errors=${st.errors} skipped=${st.skipped}`,
+    );
   }
 
   /**
@@ -345,6 +349,14 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     assetIndex.set(row.up_token, { cid: row.condition_id, side: "up" });
     assetIndex.set(row.down_token, { cid: row.condition_id, side: "down" });
     console.log(`[updown] armed ${row.slug} variants=${VARIANTS.length} notional=$${notional}`);
+    // 这个窗口的连接早已打开、却没订阅这个市场(市场在连接打开之后才被发现,如中途加币种):这一段对它等于没有连接,
+    // coverageDowntimeSec 按未覆盖计,窗口注定整窗 void —— 留一行,让这种 void 能从日志里解释。
+    // 连接还没开的(重启恢复时第 1 步先于第 4 步)不算:本拍稍后开的连接会把它订上。
+    const w = windowStart(Math.max(nowSec, row.window_start), "5m");
+    const sess = sessions.get(w);
+    if (sess && !(sess.assets.has(row.up_token) && sess.assets.has(row.down_token))) {
+      console.warn(`[updown] armed but unsubscribed ${row.slug} (window session already open)`);
+    }
   }
 
   function endLive(cid: string, lm: LiveMarket, nowSec: number): "ended" | "void" {

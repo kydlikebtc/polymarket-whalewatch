@@ -31,6 +31,9 @@ class FakeSession implements SessionLike {
   startedAtMs: number | null = null;
   stopped = false;
   msgs = 0;
+  /** 录制器的错误数 / 预筛跳过数(会话行落库用例)。 */
+  errors = 0;
+  skipped = 0;
   /** 非 null 时 downtimeMsWithin 直接返回它(void 阈值用例)。 */
   downtimeOverrideMs: number | null = null;
   constructor(readonly opts: SessionOpts, private readonly nowMs: () => number) {
@@ -39,7 +42,7 @@ class FakeSession implements SessionLike {
   start() { this.startedAtMs = this.nowMs(); }
   stop() { this.stopped = true; }
   status(): SessionStatus {
-    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: 0, reconnects: 0, errors: 0, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: null };
+    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: 0, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: null };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
     if (this.downtimeOverrideMs != null) return this.downtimeOverrideMs;
@@ -262,6 +265,8 @@ describe("createUpdownRunner", () => {
       });
     }
     expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] closed 2 stale sessions (engine_restart)");
+    // 重启恢复在第 1 步重新挂起 live 市场时本 runner 还没开连接(第 4 步才开,并会订上它们):不算「已开却没订阅」
+    expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] armed but unsubscribed"))).toEqual([]);
     // 新 runner 这一拍自己开的两条连接行仍在线;下一拍不再扫
     const ownIds = openIds();
     expect(ownIds).toHaveLength(2);
@@ -764,6 +769,46 @@ describe("createUpdownRunner", () => {
     expect(db.prepare("SELECT n FROM updown_daily WHERE coin = 'eth' AND duration = '5m'").get()).toEqual({ n: 1 });
     expect(sweepLines()).toEqual(["[updown] stuck sweep: 1 retried, 0 settled", "[updown] stuck sweep: 1 retried, 1 settled"]);
     expect(stuckWarns()).toEqual([]);
+    db.close();
+  });
+
+  it("关连接时把录制器的 errors / skipped 落进会话行(与消息 / 重连 / 断线同一时刻)", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20); // 两条连接:T0−300 与 T0
+    const prev = sessionOf("btc-5m-1799999700-up");
+    prev.msgs = 900;
+    prev.errors = 3;
+    prev.skipped = 12_345;
+    await tick(T0 + 35); // T0−300 那条过了 30 秒保留期关闭
+    expect(prev.stopped).toBe(true);
+    expect(
+      db.prepare("SELECT msgs, errors, skipped, error FROM updown_sessions WHERE window_start = ?").get(T0 - 300),
+    ).toEqual({ msgs: 900, errors: 3, skipped: 12_345, error: null });
+    // 仍开着的 T0 那条:计数要到关连接才落库,此刻是建表默认的 0
+    expect(db.prepare("SELECT closed_at, errors, skipped FROM updown_sessions WHERE window_start = ?").get(T0)).toEqual({
+      closed_at: null, errors: 0, skipped: 0,
+    });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(`[updown] session close window=${T0 - 300} msgs=900 reconnects=0 errors=3 skipped=12345`);
+    db.close();
+  });
+
+  it("窗口连接早已打开、却没订阅新发现的市场(中途加币种)→ 挂起时 warn 一次「armed but unsubscribed」,之后各拍不重复;正常挂起的不报", async () => {
+    const { db, tick } = setup();
+    const unsubscribed = () =>
+      vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] armed but unsubscribed"));
+    await tick(T0 - 20); // T0 会话只订阅 btc;btc 的 T0 市场同拍挂起(已订阅,不报)
+    await tick(T0 + 5);
+    expect(unsubscribed()).toEqual([]);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc", "eth"], execDelayMs: 0 });
+    await tick(T0 + 60); // 发现并挂起 eth 的 T0 5m / 15m 市场:T0 会话早已开着、没订阅它们
+    await tick(T0 + 70);
+    await tick(T0 + 320); // eth 的 T0+300 5m 市场由 T0+320 新开的连接订上,不报
+    expect([...unsubscribed()].sort()).toEqual([
+      "[updown] armed but unsubscribed eth-updown-15m-1800000000 (window session already open)",
+      "[updown] armed but unsubscribed eth-updown-5m-1800000000 (window session already open)",
+    ]);
+    // 这行解释的正是随后的整窗 void
+    expect(store.listCyclesOf(db, "eth-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
     db.close();
   });
 

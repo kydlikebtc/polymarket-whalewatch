@@ -52,7 +52,9 @@ function overview(db: ReturnType<typeof openDash>) {
     pathBytes: path.bytes,
     pathMarkets: path.markets,
     sessions: db
-      .prepare("SELECT id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error FROM updown_sessions ORDER BY id DESC LIMIT 10")
+      .prepare(
+        "SELECT id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error FROM updown_sessions ORDER BY id DESC LIMIT 10",
+      )
       .all(),
   };
 }

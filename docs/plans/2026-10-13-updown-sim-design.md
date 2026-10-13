@@ -150,7 +150,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_gz（路径 JSON 的 gzip）、resolved_at、discovered_at |
 | `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at |
 | `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
-| `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、error |
+| `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、downtime_ms、errors / skipped（录制器的错误数与预筛跳过数，与其它计数一样在关连接时落库；2026-10-14 终审修复波加列）、error |
 
 `fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, exec_ts_ms, exec_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, slippage_usd, levels, partial}`。
 

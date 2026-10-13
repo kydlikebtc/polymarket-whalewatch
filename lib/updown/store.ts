@@ -431,14 +431,23 @@ export function openSessionRow(
   );
 }
 
+/** 关连接时落库会话计数;errors / skipped 是录制器的错误数与预筛跳过数(RecorderSession.status())。 */
 export function closeSessionRow(
   db: DB,
   id: number,
-  p: { closedAt: number; msgs: number; reconnects: number; downtimeMs: number; error: string | null },
+  p: {
+    closedAt: number;
+    msgs: number;
+    reconnects: number;
+    downtimeMs: number;
+    errors: number;
+    skipped: number;
+    error: string | null;
+  },
 ): void {
   db.prepare(
-    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, error = ? WHERE id = ?",
-  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.error, id);
+    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ? WHERE id = ?",
+  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, id);
 }
 
 /**

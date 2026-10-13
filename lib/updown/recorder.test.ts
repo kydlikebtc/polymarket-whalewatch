@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetBook } from "./bookState";
-import { PRICE_CHANGE_PARSE_RE, RecorderSession, type WsLike } from "./recorder";
+import { PRICE_CHANGE_PARSE_RE, RecorderSession, WARN_THROTTLE_MS, type WsLike } from "./recorder";
 
 class FakeWs implements WsLike {
   static all: FakeWs[] = [];
@@ -239,6 +239,40 @@ describe("RecorderSession", () => {
     expect(calls).toBe(3);
     expect(s.books.get("A")?.bestBid).toBe(0.11);
     expect(s.status().errors).toBe(1);
+    s.stop();
+  });
+
+  it("持续的消息处理 / 落库失败:同类告警 60 秒内只记一行(errors 照常逐条累加),满 60 秒再记一行并带出压下的条数", () => {
+    expect(WARN_THROTTLE_MS).toBe(60_000);
+    const t0 = 1_000_000;
+    const { s } = make({
+      onBook: () => {
+        throw new Error("database is locked");
+      },
+    });
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    const warns = () =>
+      vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] ws message handling failed"));
+    ws.emit(BOOK); // t0:首条放行
+    vi.setSystemTime(t0 + 30_000);
+    ws.emit(BOOK);
+    vi.setSystemTime(t0 + 59_999);
+    ws.emit(BOOK); // 仍在 60 秒内:压下
+    expect(s.status().errors).toBe(3);
+    expect(warns()).toEqual(["[updown] ws message handling failed: database is locked"]);
+    vi.setSystemTime(t0 + 60_000);
+    ws.emit(BOOK); // 满 60 秒:再放行一行,带出压下的 2 条
+    expect(s.status().errors).toBe(4);
+    expect(warns()).toEqual([
+      "[updown] ws message handling failed: database is locked",
+      "[updown] ws message handling failed: database is locked (+2 suppressed in the last 60s)",
+    ]);
+    // 节流按 key 各算各的:另一类告警(非 JSON 帧)不被上面的窗口压住
+    ws.emit("not json");
+    expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] ws non-JSON frame: not json");
+    expect(s.status().errors).toBe(5);
     s.stop();
   });
 

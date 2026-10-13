@@ -152,11 +152,12 @@ describe("updown store", () => {
     db.close();
   });
 
-  it("会话行与录制器状态往返", () => {
+  it("会话行与录制器状态往返(含录制器的 errors / skipped 计数;新开的行两者为 0)", () => {
     const db = openDb(":memory:");
     const id = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 32 });
-    store.closeSessionRow(db, id, { closedAt: T0 + 305, msgs: 1234, reconnects: 1, downtimeMs: 800, error: null });
-    expect(db.prepare("SELECT msgs, reconnects, downtime_ms FROM updown_sessions WHERE id=?").get(id)).toEqual({ msgs: 1234, reconnects: 1, downtime_ms: 800 });
+    expect(db.prepare("SELECT errors, skipped FROM updown_sessions WHERE id=?").get(id)).toEqual({ errors: 0, skipped: 0 });
+    store.closeSessionRow(db, id, { closedAt: T0 + 305, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 7, skipped: 15_000, error: null });
+    expect(db.prepare("SELECT msgs, reconnects, downtime_ms, errors, skipped FROM updown_sessions WHERE id=?").get(id)).toEqual({ msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 7, skipped: 15_000 });
     expect(store.getRecorderStatus(db)).toBeNull();
     const s: store.RecorderStatus = { enabled: true, updatedAt: T0, lastTickSec: T0, sessions: [], liveMarkets: 16, pendingSettlement: 0, msgsPerSec: 123 };
     store.setRecorderStatus(db, s);
@@ -168,7 +169,7 @@ describe("updown store", () => {
     const db = openDb(":memory:");
     const done = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 32 });
     const stale = store.openSessionRow(db, { windowStart: T0 + 300, openedAt: T0 + 270, assets: 32 });
-    store.closeSessionRow(db, done, { closedAt: T0 + 330, msgs: 1234, reconnects: 1, downtimeMs: 800, error: null });
+    store.closeSessionRow(db, done, { closedAt: T0 + 330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 0, skipped: 0, error: null });
     const row = (id: number) =>
       db.prepare("SELECT window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error FROM updown_sessions WHERE id = ?").get(id);
     const doneBefore = row(done);

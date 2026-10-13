@@ -27,6 +27,9 @@ interface SessionRow {
   msgs: number;
   reconnects: number;
   downtime_ms: number;
+  /** 录制器错误数 / 预筛跳过数(关连接时落库;本分支早期的行与重启扫尾行为 0)。 */
+  errors: number;
+  skipped: number;
   error: string | null;
 }
 
@@ -46,9 +49,13 @@ interface Payload {
   };
 }
 
-/** 字节 → 「N MB」(1 MB = 10^6 字节,与设计 §7 实测表同一口径);不足 100 MB 保留两位小数。 */
+/**
+ * 字节 → 「N MB」(1 MB = 10^6 字节,与设计 §7 实测表同一口径);不足 100 MB 保留两位小数,
+ * 有数据但不足 0.01 MB 写「<0.01 MB」(刚启用录制的头几分钟不显示成「0.00」,免得读成没存)。
+ */
 const fmtMB = (bytes: number): string => {
   const mb = bytes / 1e6;
+  if (bytes > 0 && mb < 0.01) return "<0.01 MB";
   return `${mb >= 100 ? mb.toFixed(0) : mb.toFixed(2)} MB`;
 };
 
@@ -492,6 +499,12 @@ export default function UpdownSection({ token }: { token: string }) {
               <th className="is-right">消息</th>
               <th className="is-right">重连</th>
               <th className="is-right">断线 ms</th>
+              <th
+                className="is-right"
+                title="录制器在这条连接上计的错误数(连接失败、非 JSON 帧、消息处理 / 落库抛错);同类告警日志每 60 秒至多一行,这里是全数。非 0 去日志查 [updown] ws … 行"
+              >
+                错误
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -534,6 +547,15 @@ export default function UpdownSection({ token }: { token: string }) {
                 <td className="is-right" data-label="断线 ms">
                   {countsWritten(s) ? s.downtime_ms : unwritten}
                 </td>
+                <td className="is-right" data-label="错误">
+                  {!countsWritten(s) ? (
+                    unwritten
+                  ) : (s.errors ?? 0) > 0 ? (
+                    <span className="down">{s.errors}</span>
+                  ) : (
+                    <span className="muted">0</span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -541,7 +563,7 @@ export default function UpdownSection({ token }: { token: string }) {
         <div className="note-strip">
           每个 5 分钟窗口一条连接,提前 30 秒打开、结束后 30 秒关闭;断线毫秒是该
           5 分钟窗口内没有可用连接的时间(静默超过 15 秒也算)。消息 / 重连 /
-          断线在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,引擎重启后的第一拍把这些行收尾(关闭列标
+          断线 / 错误在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,引擎重启后的第一拍把这些行收尾(关闭列标
           engine_restart),计数同样显示「—」。
         </div>
       </div>
