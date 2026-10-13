@@ -4313,7 +4313,7 @@ git commit -m "feat: 引擎接入 updown_sim 循环并登记心跳、阈值与�
 - Test: `app/api/updown/route.test.ts`、`app/api/updown/cycle/[id]/route.test.ts`、`app/api/admin/updown/route.test.ts`
 
 **Interfaces:**
-- Consumes: `resolveActor`、`checkWriteAccess`、`guardExpensive`、`openDb`、`getUpdownSettings` / `setUpdownSettings` / `DEFAULT_UPDOWN_SETTINGS`、`parseUpdownQuery` / `buildUpdownView` / `getCycleDetail`、`getRecorderStatus`、`VARIANTS` / `variantByCode`
+- Consumes: `resolveActor`、`checkWriteAccess`、`guardExpensive`、`openDb`、`getUpdownSettings` / `setUpdownSettings` / `DEFAULT_UPDOWN_SETTINGS`、`parseUpdownQuery` / `buildUpdownView` / `getCycleDetail`、`getRecorderStatus`、`VARIANTS`
 - Produces: `GET /api/updown` → `{visible, admin, ...UpdownView}` 或 `{visible:false, admin:false}`；`GET /api/updown/cycle/[id]` → `{visible:true, cycle, market, path}`；`GET/POST /api/admin/updown` → `{settings, defaults, variants, status, overview}`
 
 - [ ] **Step 1: 写失败测试**
