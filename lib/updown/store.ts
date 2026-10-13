@@ -204,7 +204,7 @@ export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void 
   if (!row) return;
   db.transaction(() => {
     db.prepare(
-      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ?",
+      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ? AND status IN ('upcoming','live')",
     ).run(p.pathJson, p.msgCount, p.downtimeSec, conditionId);
     if (p.voidReason) {
       const vars = db
@@ -302,21 +302,27 @@ export function settleMarket(
       }).changes;
       if (changed !== 1) continue;
       settled++;
-      const isWin = r.scenario === "loser_stopped";
-      const isLoss = r.scenario === "winner_stopped" || r.scenario === "both_stopped";
+      // 经济口径按「赢方是否被卖出」而不是结局标签:赢方卖出 = 反转亏损(那些份额不再赎回);
+      // 赢方未卖、输方卖出 = 盈利(哪怕标签是 both_stopped);都没卖 = 与持有到结算相同。
+      const winnerSold = winner === "up" ? r.upSold : r.downSold;
+      const loserSold = winner === "up" ? r.downSold : r.upSold;
+      const isLoss = winnerSold > 0;
+      const isWin = !isLoss && loserSold > 0;
+      const lossScenario = r.scenario === "winner_stopped" || r.scenario === "both_stopped";
       daily.run({
         day,
         variant,
         coin: row.coin,
         duration: row.duration,
+        // 三个结局计数按标签记(与 n_no_trigger 一起恰好划分 n);盈亏两边才按赢方是否卖出。
         no_trigger: r.scenario === "no_trigger" ? 1 : 0,
-        loser: isWin ? 1 : 0,
+        loser: r.scenario === "loser_stopped" ? 1 : 0,
         winner: r.scenario === "winner_stopped" ? 1 : 0,
         both: r.scenario === "both_stopped" ? 1 : 0,
         fills: r.fills.length,
         fee_unknown: r.feeUsd == null ? 1 : 0,
-        // 触发了却始终没成交的「反转」轮:盈亏与持有到结算相同,不能算进反转率。
-        unfilled_loss: isLoss && r.flags.includes("unfilled") ? 1 : 0,
+        // 亏损结局里赢方始终没成交的轮:盈亏与持有到结算(或盈利)相同,不能算进反转率。
+        unfilled_loss: lossScenario && !isLoss ? 1 : 0,
         pnl_net: pnlForSums,
         pnl_gross: r.pnlGross,
         fee: r.feeUsd ?? 0,
@@ -329,7 +335,7 @@ export function settleMarket(
       });
     }
     db.prepare(
-      "UPDATE updown_markets SET status='settled', winner = ?, resolved_at = ? WHERE condition_id = ?",
+      "UPDATE updown_markets SET status='settled', winner = ?, resolved_at = ? WHERE condition_id = ? AND status IN ('ended','stuck')",
     ).run(winner === "up" ? 0 : 1, nowSec, conditionId);
   })();
   return settled;
@@ -351,11 +357,12 @@ export function pruneRetention(
   const paths = db
     .prepare("UPDATE updown_markets SET path_json = NULL WHERE path_json IS NOT NULL AND window_end < ?")
     .run(pathBefore).changes;
+  // 到期窗口的轮不论状态一起删(stuck 市场下永远 ended 的轮、从未挂起的 upcoming 市场都不能成为孤儿)。
   const cycles = db
-    .prepare("DELETE FROM updown_cycles WHERE window_start < ? AND status IN ('settled','void')")
+    .prepare("DELETE FROM updown_cycles WHERE window_start < ?")
     .run(cycleBefore).changes;
   const markets = db
-    .prepare("DELETE FROM updown_markets WHERE window_end < ? AND status IN ('settled','stuck')")
+    .prepare("DELETE FROM updown_markets WHERE window_end < ?")
     .run(cycleBefore).changes;
   const sessions = db.prepare("DELETE FROM updown_sessions WHERE opened_at < ?").run(nowSec - 7 * 86_400)
     .changes;

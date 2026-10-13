@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { openDb } from "../db";
-import { buildUpdownView, getCycleDetail, parseUpdownQuery } from "./read";
+import { buildUpdownView, getCycleDetail, listCycles, parseUpdownQuery } from "./read";
 import { DEFAULT_UPDOWN_SETTINGS } from "./settings";
 import * as store from "./store";
+import type { Variant } from "./types";
 import { VARIANTS } from "./variants";
 
 const T0 = 1_800_000_000;
@@ -46,6 +47,83 @@ describe("buildUpdownView / getCycleDetail", () => {
     expect(detail.path?.v).toBe(1);
     expect(detail.market).toMatchObject({ slug: "btc-updown-5m-1800000000", winner: "up", msgCount: 3 });
     expect(getCycleDetail(db, 999)).toBeNull();
+    db.close();
+  });
+
+  it("summary、矩阵与曲线只读日汇总:加一个 void 市场后删光原始轮与市场行,三者不变", () => {
+    const db = openDb(":memory:");
+    seed(db);
+    store.upsertMarket(db, {
+      conditionId: "0xc2", slug: "btc-updown-5m-1800000300", coin: "btc", duration: "5m",
+      windowStart: T0 + 300, windowEnd: T0 + 600, upToken: "u2", downToken: "d2", feesEnabled: true, feeSchedule: null,
+    }, T0 - 100);
+    store.openCycles(db, store.getMarket(db, "0xc2")!, VARIANTS, 20, T0 + 300);
+    store.endMarket(db, "0xc2", { pathJson: null, msgCount: 0, downtimeSec: 30, nowSec: T0 + 600, voidReason: "downtime" });
+    const q = parseUpdownQuery(new URLSearchParams(""), { includeControlAllowed: false });
+    const before = buildUpdownView(db, q, DEFAULT_UPDOWN_SETTINGS, T0 + 700);
+    expect(before.summary).toMatchObject({ markets: 2, settledCycles: 1, voidCycles: 1 });
+    db.prepare("DELETE FROM updown_cycles").run();
+    db.prepare("DELETE FROM updown_markets").run();
+    const after = buildUpdownView(db, q, DEFAULT_UPDOWN_SETTINGS, T0 + 700);
+    expect(after.cycles.total).toBe(0);
+    expect(after.cells).toEqual(before.cells);
+    expect(after.curves).toEqual(before.curves);
+    expect(after.summary).toEqual(before.summary);
+    db.close();
+  });
+
+  it("录制器状态行缺 sessions(旧版本或损坏)时视图照常生成", () => {
+    const db = openDb(":memory:");
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('updown_recorder_status', ?)").run(
+      JSON.stringify({ enabled: true, updatedAt: T0, liveMarkets: 3 }),
+    );
+    const view = buildUpdownView(db, parseUpdownQuery(new URLSearchParams(""), { includeControlAllowed: false }), DEFAULT_UPDOWN_SETTINGS, T0 + 500);
+    expect(view.recorder).toMatchObject({ enabled: true, updatedAt: T0, connected: 0, liveMarkets: 3, lastMsgAgeSec: null });
+    db.close();
+  });
+});
+
+const POOL: Variant[] = [
+  { code: "stop10_keep", stopPrice: 0.1, policy: "keep", primary: true },
+  { code: "stop10_cancel", stopPrice: 0.1, policy: "cancel", primary: false },
+];
+
+/** 一个市场,主组 + 对照组各一轮,都按「未触发」结清;返回 变体码 → 轮 id。 */
+function seedPool(db: ReturnType<typeof openDb>): Record<string, number> {
+  store.upsertMarket(db, {
+    conditionId: "0xp1", slug: "eth-updown-5m-1800000000", coin: "eth", duration: "5m",
+    windowStart: T0, windowEnd: T0 + 300, upToken: "pu", downToken: "pd", feesEnabled: true, feeSchedule: null,
+  }, T0 - 100);
+  store.openCycles(db, store.getMarket(db, "0xp1")!, POOL, 20, T0);
+  store.endMarket(db, "0xp1", { pathJson: null, msgCount: 1, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+  const noTrigger = { fills: [], triggers: [], upSold: 0, downSold: 0, proceeds: 0, feeUsd: 0, slippageUsd: 0, redeemUsd: 20, pnlGross: 0, pnlNet: 0, scenario: "no_trigger" as const, flags: [] };
+  store.settleMarket(db, "0xp1", "up", POOL.map((v) => ({ variant: v.code, result: noTrigger })), T0 + 400);
+  return Object.fromEntries(store.listCyclesOf(db, "0xp1").map((c) => [c.variant, c.id]));
+}
+
+describe("对照组可见性(注入变体池)", () => {
+  it("未授权:请求对照组回落主变体、allowedCodes 只含主组;授权且 control=1:两组可见并保留所请求变体", () => {
+    const anon = parseUpdownQuery(new URLSearchParams("variant=stop10_cancel"), { includeControlAllowed: false, variants: POOL });
+    expect(anon.variant).toBe("stop10_keep");
+    expect(anon.allowedCodes).toEqual(["stop10_keep"]);
+    const noFlag = parseUpdownQuery(new URLSearchParams("variant=stop10_cancel"), { includeControlAllowed: true, variants: POOL });
+    expect(noFlag).toMatchObject({ variant: "stop10_keep", includeControl: false, allowedCodes: ["stop10_keep"] });
+    const admin = parseUpdownQuery(new URLSearchParams("variant=stop10_cancel&control=1"), { includeControlAllowed: true, variants: POOL });
+    expect(admin).toMatchObject({ variant: "stop10_cancel", includeControl: true, allowedCodes: ["stop10_keep", "stop10_cancel"] });
+  });
+
+  it("listCycles 与 getCycleDetail 只在 allowedCodes 内取:改写过 variant 的查询也拿不到对照组", () => {
+    const db = openDb(":memory:");
+    const ids = seedPool(db);
+    const anon = parseUpdownQuery(new URLSearchParams(""), { includeControlAllowed: false, variants: POOL });
+    expect(listCycles(db, anon, 0).total).toBe(1);
+    expect(listCycles(db, { ...anon, variant: "stop10_cancel" }, 0).total).toBe(0);
+    const admin = parseUpdownQuery(new URLSearchParams("variant=stop10_cancel&control=1"), { includeControlAllowed: true, variants: POOL });
+    expect(listCycles(db, admin, 0).rows.map((r) => r.variant)).toEqual(["stop10_cancel"]);
+    expect(getCycleDetail(db, ids.stop10_cancel, anon.allowedCodes)).toBeNull();
+    expect(getCycleDetail(db, ids.stop10_cancel, admin.allowedCodes)?.cycle.variant).toBe("stop10_cancel");
+    expect(getCycleDetail(db, ids.stop10_keep, ["stop05_keep"])).toBeNull();
+    expect(getCycleDetail(db, ids.stop10_keep, ["stop10_keep"])?.cycle.id).toBe(ids.stop10_keep);
     db.close();
   });
 });

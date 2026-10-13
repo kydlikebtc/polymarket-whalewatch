@@ -15,7 +15,7 @@ export interface DailyRow {
   n_both_stopped: number;
   n_fills: number;
   n_fee_unknown: number;
-  /** winner_stopped / both_stopped 里带 unfilled 标记的轮数:触发了却没成交,盈亏同持有到结算,不计反转。 */
+  /** 亏损结局(winner_stopped / both_stopped)里赢方始终未成交的轮数:不计反转、不进亏损均值。 */
   n_unfilled_loss: number;
   pnl_net_sum: number;
   pnl_gross_sum: number;

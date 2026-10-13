@@ -3,6 +3,7 @@ import { openDb } from "../db";
 import type { CycleResult } from "./cycle";
 import type { DiscoveredMarket } from "./discovery";
 import * as store from "./store";
+import type { Fill, Side } from "./types";
 import { VARIANTS } from "./variants";
 
 const T0 = 1_800_000_000;
@@ -117,7 +118,7 @@ describe("updown store", () => {
     expect(r).toMatchObject({ paths: 1, cycles: 0, markets: 0 });
     expect(store.getMarket(db, "0xc1")!.path_json).toBeNull();
     const r2 = store.pruneRetention(db, T0 + 300 + 91 * 86_400, { path: 14, cycle: 90 });
-    expect(r2).toMatchObject({ cycles: 0, markets: 1 });
+    expect(r2).toMatchObject({ cycles: 1, markets: 1 });
     db.close();
   });
 
@@ -130,6 +131,162 @@ describe("updown store", () => {
     const s: store.RecorderStatus = { enabled: true, updatedAt: T0, lastTickSec: T0, sessions: [], liveMarkets: 16, pendingSettlement: 0, msgsPerSec: 123 };
     store.setRecorderStatus(db, s);
     expect(store.getRecorderStatus(db)).toEqual(s);
+    db.close();
+  });
+});
+
+const fill = (side: Side, over: Partial<Fill> = {}): Fill => ({
+  side,
+  trigger_ts_ms: (T0 + 100) * 1000,
+  trigger_bid: 0.1,
+  exec_ts_ms: (T0 + 100) * 1000,
+  exec_bid: 0.1,
+  spread: 0.01,
+  depth_at_bid: 500,
+  shares_sold: 20,
+  avg_price: 0.1,
+  proceeds: 2,
+  fee: 0.126,
+  slippage_usd: 0,
+  levels: 1,
+  partial: false,
+  ...over,
+});
+
+/** 单市场、主变体单轮结算后,取该变体日汇总的计数与求和列。 */
+function settleOneDaily(r: CycleResult, winner: Side = "up"): Record<string, number> {
+  const db = openDb(":memory:");
+  store.upsertMarket(db, market(), 1);
+  store.openCycles(db, store.getMarket(db, "0xc1")!, VARIANTS, 20, T0);
+  store.endMarket(db, "0xc1", { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+  expect(store.settleMarket(db, "0xc1", winner, [{ variant: "stop10_keep", result: r }], T0 + 400)).toBe(1);
+  const d = db
+    .prepare(
+      "SELECT n, n_loser_stopped, n_winner_stopped, n_both_stopped, n_unfilled_loss, n_win, win_sum, n_loss, loss_sum FROM updown_daily WHERE variant = 'stop10_keep'",
+    )
+    .get() as Record<string, number>;
+  db.close();
+  return d;
+}
+
+describe("updown store:结算经济口径按赢方是否卖出,结局计数仍按标签", () => {
+  it("both_stopped:赢方卖出 20 股、输方未成交 → 记一次亏损,不计 n_unfilled_loss", () => {
+    const d = settleOneDaily(
+      result({
+        fills: [fill("up")],
+        triggers: [{ side: "up", tsMs: (T0 + 100) * 1000 }, { side: "down", tsMs: (T0 + 250) * 1000 }],
+        upSold: 20,
+        downSold: 0,
+        redeemUsd: 0,
+        pnlGross: -18,
+        pnlNet: -18.126,
+        scenario: "both_stopped",
+        flags: ["unfilled"],
+      }),
+    );
+    expect(d).toMatchObject({ n: 1, n_both_stopped: 1, n_loss: 1, n_unfilled_loss: 0, n_win: 0 });
+    expect(d.loss_sum).toBeCloseTo(-18.126, 9);
+  });
+
+  it("winner_stopped:赢方始终未成交 → 不记盈也不记亏,计 n_unfilled_loss", () => {
+    const d = settleOneDaily(
+      result({
+        fills: [],
+        triggers: [{ side: "up", tsMs: (T0 + 100) * 1000 }],
+        upSold: 0,
+        downSold: 0,
+        proceeds: 0,
+        feeUsd: 0,
+        redeemUsd: 20,
+        pnlGross: 0,
+        pnlNet: 0,
+        scenario: "winner_stopped",
+        flags: ["unfilled"],
+      }),
+    );
+    expect(d).toMatchObject({ n: 1, n_winner_stopped: 1, n_loss: 0, n_win: 0, n_unfilled_loss: 1, loss_sum: 0 });
+  });
+
+  it("both_stopped:只有输方卖出 → 记一次盈利并计 n_unfilled_loss;n_loser_stopped 按标签不加", () => {
+    const d = settleOneDaily(
+      result({
+        fills: [fill("down")],
+        triggers: [{ side: "down", tsMs: (T0 + 100) * 1000 }, { side: "up", tsMs: (T0 + 250) * 1000 }],
+        upSold: 0,
+        downSold: 20,
+        scenario: "both_stopped",
+        flags: ["unfilled"],
+      }),
+    );
+    expect(d).toMatchObject({ n: 1, n_both_stopped: 1, n_loser_stopped: 0, n_win: 1, n_loss: 0, n_unfilled_loss: 1 });
+    expect(d.win_sum).toBeCloseTo(1.874, 9);
+  });
+});
+
+describe("updown store:绑定规则", () => {
+  it("pruneRetention 不碰 updown_daily:原始行删光后日汇总行原样还在", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.openCycles(db, store.getMarket(db, "0xc1")!, VARIANTS, 20, T0);
+    store.endMarket(db, "0xc1", { pathJson: "{}", msgCount: 1, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+    store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400);
+    const daily = () => db.prepare("SELECT * FROM updown_daily").all();
+    const before = daily();
+    expect(before).toHaveLength(1);
+    const r = store.pruneRetention(db, T0 + 10_000 * 86_400, { path: 1, cycle: 1 });
+    expect(r).toMatchObject({ paths: 1, cycles: 1, markets: 1 });
+    expect(daily()).toEqual(before);
+    db.close();
+  });
+
+  it("endMarket(void) 调两次只记一次 n_void、不改写已结束的市场行;void 之后 settleMarket 返回 0、n 仍为 0", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.openCycles(db, store.getMarket(db, "0xc1")!, VARIANTS, 20, T0);
+    store.endMarket(db, "0xc1", { pathJson: null, msgCount: 7, downtimeSec: 30, nowSec: T0 + 300, voidReason: "downtime" });
+    store.endMarket(db, "0xc1", { pathJson: "{}", msgCount: 99, downtimeSec: 300, nowSec: T0 + 301, voidReason: "engine_restart" });
+    const daily = () => db.prepare("SELECT n, n_void FROM updown_daily WHERE variant = 'stop10_keep'").get();
+    expect(daily()).toEqual({ n: 0, n_void: 1 });
+    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "ended", path_json: null, msg_count: 7, downtime_sec: 30 });
+    expect(store.listCyclesOf(db, "0xc1")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    expect(store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400)).toBe(0);
+    expect(daily()).toEqual({ n: 0, n_void: 1 });
+    db.close();
+  });
+
+  it("settleMarket 只结清 ended / stuck 市场:live 不动、stuck 可结清、重复调用不改写 winner / resolved_at", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.openCycles(db, store.getMarket(db, "0xc1")!, VARIANTS, 20, T0);
+    store.setMarketLive(db, "0xc1");
+    expect(store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 100)).toBe(0);
+    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "live", winner: null, resolved_at: null });
+    store.endMarket(db, "0xc1", { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+    store.markStuck(db, "0xc1");
+    expect(store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400)).toBe(1);
+    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "settled", winner: 0, resolved_at: T0 + 400 });
+    expect(store.settleMarket(db, "0xc1", "down", [{ variant: "stop10_keep", result: result() }], T0 + 500)).toBe(0);
+    expect(store.getMarket(db, "0xc1")).toMatchObject({ status: "settled", winner: 0, resolved_at: T0 + 400 });
+    db.close();
+  });
+
+  it("录制器状态存于 config 表 updown_recorder_status:写入后表里可读,表里直写的也能读回", () => {
+    const db = openDb(":memory:");
+    const s: store.RecorderStatus = {
+      enabled: true,
+      updatedAt: T0,
+      lastTickSec: T0,
+      sessions: [{ windowStart: T0, connected: true, msgs: 5, reconnects: 0, lastMsgMs: T0 * 1000 }],
+      liveMarkets: 2,
+      pendingSettlement: 1,
+      msgsPerSec: 9,
+    };
+    store.setRecorderStatus(db, s);
+    const raw = db.prepare("SELECT value FROM config WHERE key = 'updown_recorder_status'").get() as { value: string };
+    expect(JSON.parse(raw.value)).toEqual(s);
+    const direct: store.RecorderStatus = { ...s, enabled: false, sessions: [], liveMarkets: 0 };
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('updown_recorder_status', ?)").run(JSON.stringify(direct));
+    expect(store.getRecorderStatus(db)).toEqual(direct);
     db.close();
   });
 });

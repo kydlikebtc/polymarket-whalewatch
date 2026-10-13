@@ -25,6 +25,7 @@ export function initializeUpdownSchema(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS idx_updown_cycles_type ON updown_cycles(variant, coin, duration, window_start);
     CREATE INDEX IF NOT EXISTS idx_updown_cycles_status ON updown_cycles(status);
+    CREATE INDEX IF NOT EXISTS idx_updown_cycles_list ON updown_cycles(variant, status, window_start);
     CREATE TABLE IF NOT EXISTS updown_daily (
       day TEXT NOT NULL, variant TEXT NOT NULL, coin TEXT NOT NULL, duration TEXT NOT NULL,
       n INTEGER NOT NULL DEFAULT 0, n_void INTEGER NOT NULL DEFAULT 0,

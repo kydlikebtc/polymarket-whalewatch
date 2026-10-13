@@ -4,7 +4,7 @@ import type { UpdownSettings } from "./settings";
 import { aggregateCells, equitySeries, type CellStats, type DailyRow } from "./stats";
 import { getRecorderStatus, utcDay, type UpdownCycleRow } from "./store";
 import type { Duration, Fill, Scenario, Side, Trigger, Variant } from "./types";
-import { VARIANTS, enabledVariants } from "./variants";
+import { VARIANTS } from "./variants";
 
 export interface UpdownQuery {
   variant: string;
@@ -17,24 +17,31 @@ export interface UpdownQuery {
   page: number;
   pageSize: number;
   includeControl: boolean;
+  /** 本次请求可见的变体码(主组,或主组 + 对照组);轮明细与日汇总都只在这个集合内取。 */
+  allowedCodes: string[];
 }
 
 const SCENARIOS: Scenario[] = ["no_trigger", "loser_stopped", "winner_stopped", "both_stopped"];
 const FLAGS = ["early_trigger", "partial", "unfilled"];
 
 function intParam(v: string | null, dflt: number, lo: number, hi: number): number {
-  // 缺参 / 空串回默认:Number(null) 与 Number("") 都是 0(有限),不拦就被钳到下限。
-  const n = v == null || v.trim() === "" ? NaN : Number(v);
+  // Number(null) === 0,缺参会被钳到下限;缺参 / 空串必须回默认。
+  const n = v == null || v.trim() === "" ? Number.NaN : Number(v);
   if (!Number.isFinite(n)) return dflt;
   return Math.min(hi, Math.max(lo, Math.round(n)));
 }
 
 export function parseUpdownQuery(
   p: URLSearchParams,
-  opts: { includeControlAllowed: boolean },
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
 ): UpdownQuery {
-  const variantRaw = p.get("variant") ?? "stop10_keep";
-  const variant = VARIANTS.some((v) => v.code === variantRaw) ? variantRaw : "stop10_keep";
+  const pool = opts.variants ?? VARIANTS;
+  const includeControl = opts.includeControlAllowed && p.get("control") === "1";
+  const allowedCodes = pool.filter((v) => includeControl || v.primary).map((v) => v.code);
+  const primary = pool.find((v) => v.primary)?.code ?? "stop10_keep";
+  const variantRaw = p.get("variant") ?? primary;
+  // 不在可见集合里的变体(对照组对未授权访客)一律回落到主变体,而不是原样放行。
+  const variant = allowedCodes.includes(variantRaw) ? variantRaw : primary;
   const coinRaw = (p.get("coin") ?? "").trim().toLowerCase();
   const durRaw = p.get("duration");
   const scRaw = p.get("scenario");
@@ -50,7 +57,8 @@ export function parseUpdownQuery(
     days: intParam(p.get("days"), 30, 1, 365),
     page: intParam(p.get("page"), 1, 1, 100_000),
     pageSize: intParam(p.get("pageSize"), 50, 1, 200),
-    includeControl: opts.includeControlAllowed && p.get("control") === "1",
+    includeControl,
+    allowedCodes,
   };
 }
 
@@ -121,15 +129,11 @@ export function listCycles(
   q: UpdownQuery,
   sinceSec: number,
 ): { rows: CycleView[]; total: number } {
-  const where: string[] = ["c.window_start >= ?"];
-  const args: (string | number)[] = [sinceSec];
-  if (q.includeControl) {
-    where.push("c.variant = ?");
-    args.push(q.variant);
-  } else {
-    where.push("c.variant = ?");
-    args.push(q.variant);
-  }
+  const where: string[] = ["c.window_start >= ?", "c.variant = ?"];
+  const args: (string | number)[] = [sinceSec, q.variant];
+  // 兜底:哪怕 variant 被改成不可见的码,也只在可见集合内取。
+  where.push(`c.variant IN (${q.allowedCodes.map(() => "?").join(",")})`);
+  args.push(...q.allowedCodes);
   if (q.coin) {
     where.push("c.coin = ?");
     args.push(q.coin);
@@ -152,7 +156,7 @@ export function listCycles(
   const sql = `FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`;
   const total = (db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...args) as { n: number }).n;
   const rows = db
-    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant LIMIT ? OFFSET ?`)
+    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant, c.id DESC LIMIT ? OFFSET ?`)
     .all(...args, q.pageSize, (q.page - 1) * q.pageSize) as JoinedCycleRow[];
   return { rows: rows.map(rowToCycleView), total };
 }
@@ -189,8 +193,8 @@ export function buildUpdownView(
   nowSec: number = Math.floor(Date.now() / 1000),
 ): UpdownView {
   const sinceSec = nowSec - q.days * 86_400;
-  const variants = enabledVariants(q.includeControl);
-  const codes = variants.map((v) => v.code);
+  const codes = q.allowedCodes;
+  const variants = VARIANTS.filter((v) => codes.includes(v.code));
   const placeholders = codes.map(() => "?").join(",");
   const daily = db
     .prepare(`SELECT * FROM updown_daily WHERE day >= ? AND variant IN (${placeholders}) ORDER BY day`)
@@ -202,32 +206,30 @@ export function buildUpdownView(
   const status = getRecorderStatus(db);
   const count = (sql: string, ...args: (string | number)[]) =>
     (db.prepare(sql).get(...args) as { n: number }).n;
-  const lastMsgMs = status?.sessions.reduce<number | null>(
+  // 状态行可能来自旧版本引擎或损坏:缺 sessions 时按空处理,不让整个视图 500。
+  const sessions = Array.isArray(status?.sessions) ? status.sessions : [];
+  const lastMsgMs = sessions.reduce<number | null>(
     (m, s) => (s.lastMsgMs != null && (m == null || s.lastMsgMs > m) ? s.lastMsgMs : m),
     null,
   );
+  const primaryTotals = totals.find((t) => t.variant === (variants.find((v) => v.primary)?.code ?? "stop10_keep")) ?? null;
   return {
     recorder: {
       enabled: status?.enabled ?? false,
       updatedAt: status?.updatedAt ?? null,
-      connected: status?.sessions.filter((s) => s.connected).length ?? 0,
+      connected: sessions.filter((s) => s.connected).length,
       liveMarkets: status?.liveMarkets ?? 0,
       msgsPerSec: status?.msgsPerSec ?? null,
       lastMsgAgeSec: lastMsgMs != null ? Math.max(0, nowSec - Math.floor(lastMsgMs / 1000)) : null,
       pendingSettlement: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'ended'"),
       stuck: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'stuck'"),
     },
+    // 汇总与矩阵同源(日汇总),口径一致:已记录窗口 = 主变体的 结算 + 剔除 轮数(每个市场恰一轮)。
     summary: {
-      markets: count("SELECT COUNT(*) AS n FROM updown_markets WHERE window_start >= ?", sinceSec),
-      settledCycles: count(
-        "SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'settled' AND window_start >= ?",
-        sinceSec,
-      ),
-      voidCycles: count(
-        "SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'void' AND window_start >= ?",
-        sinceSec,
-      ),
-      primary: totals.find((t) => t.variant === "stop10_keep") ?? null,
+      markets: primaryTotals ? primaryTotals.n + primaryTotals.nVoid : 0,
+      settledCycles: totals.reduce((a, t) => a + t.n, 0),
+      voidCycles: totals.reduce((a, t) => a + t.nVoid, 0),
+      primary: primaryTotals,
     },
     cells,
     totals,
@@ -256,7 +258,8 @@ export interface CycleDetail {
   path: PathJson | null;
 }
 
-export function getCycleDetail(db: DB, id: number): CycleDetail | null {
+/** allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null)。 */
+export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly string[]): CycleDetail | null {
   const r = db
     .prepare(
       `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_json
@@ -266,6 +269,7 @@ export function getCycleDetail(db: DB, id: number): CycleDetail | null {
     | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_json: string | null })
     | undefined;
   if (!r) return null;
+  if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
   const cycle = rowToCycleView(r);
   return {
     cycle,
