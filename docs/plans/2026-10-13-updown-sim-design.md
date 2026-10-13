@@ -118,7 +118,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `bookState.ts` | 由 `book` 全量快照 + `price_change` 增量维护每个 token 的买盘阶梯（上游最优档在数组末尾，须重排）；价格以 0.001 为单位存整数 | 无 |
 | `fill.ts` | 卖出逐档撮合 `simulateBookSell(bids, shares, fee)`，镜像 `simulateBookBuy`；每档费用调 `takerFeeUsd` | `lib/fees.ts` |
 | `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 延迟执行 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
-| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 5s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 10 秒无回应判死重连；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
+| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 5s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
 | `schema.ts` / `store.ts` | `initializeUpdownSchema(db)`（在 `openDb` 末尾调用，与 identity / billing 同款）；读写、结算、日汇总、裁剪 | `lib/db.ts` |
 | `stats.ts` | 由日汇总与轮明细算矩阵指标、净值曲线、Wilson 区间、回撤、反转率、盈亏平衡 | 无 |
 | `settings.ts` | `config` 表的 `updown_sim` 行：get / set、逐字段校验回退、`config_history` 仅真变更才写（沿用 `followDisplaySettings` 模式） | `lib/db.ts` |
