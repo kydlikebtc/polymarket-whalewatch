@@ -110,10 +110,12 @@ describe("evaluateHealth", () => {
     });
 
     it("each absent loop uses its own threshold", () => {
-      // Past alert's 5min but inside consensus's 20min: only alert is stale.
+      // Past the 5min threshold shared by alert and updown_sim (2026-10-13),
+      // but inside outcome_backfill's 35min / market_daily's 3h: only the two
+      // 5min loops are stale.
       const startedAt = NOW - (LOOP_STALE_AFTER_SEC.alert + 1);
       const r = evaluateHealth([beatRow("consensus", 5)], NOW, startedAt);
-      expect(r.staleLoops).toEqual(["alert"]);
+      expect(r.staleLoops).toEqual(["alert", "updown_sim"]);
     });
   });
 });

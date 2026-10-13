@@ -24,6 +24,9 @@ export const LOOP_STALE_AFTER_SEC: Record<string, number> = {
   // 每一轮都失败 —— 连挂 6 轮 = 3 小时没聚合成功,那是真故障不是节拍。
   // 空窗代价具体:/pulse 五榜、确信指数、X/TG 日榜与分歧帖全部停更。
   market_daily: 3 * 3600,
+  // 10s cadence(涨跌模拟单录制与结算,2026-10-13)。30 拍没心跳 = 5 分钟,
+  // 刚好一个 5m 窗口整窗无人录制 —— 超过这个就不是慢,是停了。
+  updown_sim: 5 * 60,
 };
 export const DEFAULT_STALE_AFTER_SEC = 60 * 60;
 

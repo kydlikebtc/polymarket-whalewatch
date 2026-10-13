@@ -97,4 +97,8 @@ export const DICT_STATUS: Record<string, string> = {
   对外信号投递: "Outbound signal delivery",
   "每 30 秒": "every 30s",
   "频道与 webhook 收不到新信号": "Channels and webhooks receive no new signals",
+  涨跌模拟录制: "Up/Down sim recorder",
+  "每 10 秒": "every 10s",
+  "涨跌模拟单停止录制与结算,/updown 数据停在旧窗口":
+    "The Up/Down sim stops recording and settling; /updown freezes at its last window",
 };
