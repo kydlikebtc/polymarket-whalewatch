@@ -3415,8 +3415,16 @@ export class RecorderSession {
     } catch {
       /* 已关或未开,忽略 */
     }
+    const at = this.silenceStart(this.o.nowMs());
     this.connected = false;
-    this.markDown(this.o.nowMs());
+    this.markDown(at);
+  }
+
+  /** 断线起点:连接中且静默已超过判死阈值 → 回溯到最后一帧;否则就是现在。 */
+  private silenceStart(now: number): number {
+    return this.connected && this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs
+      ? this.lastRxMs
+      : now;
   }
 
   status(): SessionStatus {
@@ -3440,6 +3448,8 @@ export class RecorderSession {
     if (this.startedAtMs == null) spans.push({ from: fromMs, to: toMs });
     else if (this.startedAtMs > fromMs) spans.push({ from: fromMs, to: this.startedAtMs });
     if (this.downSince != null) spans.push({ from: this.downSince, to: now });
+    // 连接中但静默已超过判死阈值(判死那一拍还没到):这段同样不可信,临时计入。
+    else if (this.silenceStart(now) !== now) spans.push({ from: this.lastRxMs as number, to: now });
     let sum = 0;
     for (const s of spans) sum += Math.max(0, Math.min(s.to, toMs) - Math.max(s.from, fromMs));
     return sum;
@@ -3483,9 +3493,10 @@ export class RecorderSession {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       const e = (ev ?? {}) as { code?: unknown; reason?: unknown };
+      // 服务端关连接之前可能已静默多时:断线起点同样回溯。
       this.teardown(
         { code: typeof e.code === "number" ? e.code : null, reason: typeof e.reason === "string" ? e.reason : "" },
-        this.o.nowMs(),
+        this.silenceStart(this.o.nowMs()),
       );
     };
   }
@@ -3667,7 +3678,7 @@ git commit -m "feat: 涨跌模拟单 WebSocket 录制会话(预筛/重连/判死
 
 **Interfaces:**
 - Consumes: 前面全部模块、`getMarketMeta`（`lib/gamma.ts`）、`resolveSettlementExit`（`lib/settlementExit.ts`）
-- Produces: `DOWNTIME_VOID_SEC = 2`、`SESSION_LEAD_SEC = 30`、`SESSION_LINGER_SEC = 5`、`SETTLE_GRACE_SEC = 30`、`STUCK_AFTER_SEC = 86400`、`ARM_LEAD_SEC = 15`、`SessionLike`、`RunnerDeps {discover?, getMeta?, createSession?, nowMs?}`、`TickSummary`、`UpdownRunner {tick(nowSec), shutdown(nowSec?)}`、`createUpdownRunner(db, deps?)`
+- Produces: `DOWNTIME_VOID_SEC = 2`、`SESSION_LEAD_SEC = 30`、`SESSION_LINGER_SEC = 30`、`SETTLE_GRACE_SEC = 30`、`STUCK_AFTER_SEC = 86400`、`ARM_LEAD_SEC = 15`、`END_GRACE_SEC = 15`、`DISCOVER_WAIT_MS = 3000`、`DISCOVER_AHEAD_WINDOWS = 2`、`SessionLike`、`RunnerDeps {discover?, getMeta?, createSession?, nowMs?}`、`TickSummary`、`UpdownRunner {tick(nowSec), shutdown(nowSec?)}`、`createUpdownRunner(db, deps?)`
 
 - [ ] **Step 1: 写失败测试**
 
@@ -3771,11 +3782,11 @@ describe("createUpdownRunner", () => {
   it("一个完整窗口:发现 → 提前开连接 → 挂起 → 触发成交落库 → 结束落路径 → 结算写日汇总;窗口中途才开始录的市场整窗 void", async () => {
     const { db, tick } = setup();
 
-    // T0−100:发现当前窗口 + 下一窗口(5m:T0−300 与 T0;15m:T0−900 与 T0),为当前 5m 窗口开连接,
+    // T0−100:发现当前 + 后 2 个窗口(5m:T0−300/T0/T0+300;15m:T0−900/T0/T0+900),为当前 5m 窗口开连接,
     // 当前窗口已在进行中的两个市场被挂起(日后必然 void:连接是中途才开的)
     const s1 = await tick(T0 - 100);
-    expect(s1.discovered).toBe(4);
-    expect(store.listMarketsByStatus(db, ["upcoming", "live"])).toHaveLength(4);
+    expect(s1.discovered).toBe(6);
+    expect(store.listMarketsByStatus(db, ["upcoming", "live"])).toHaveLength(6);
     expect(FakeSession.all).toHaveLength(1);
     expect(JSON.parse(JSON.stringify(FakeSession.all[0].opts.assets)).sort()).toEqual(
       ["btc-15m-1799999100-down", "btc-15m-1799999100-up", "btc-5m-1799999700-down", "btc-5m-1799999700-up"],
@@ -3790,11 +3801,16 @@ describe("createUpdownRunner", () => {
     );
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("upcoming");
 
-    // T0+5:上一窗口两个市场结束 → void(连接 T0−100 才开,覆盖不足);T0 市场挂起;上一条连接关闭
+    // T0+5:T0 市场挂起;上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
     const s3 = await tick(T0 + 5);
-    expect(s3.voided).toBe(2);
-    expect(store.listCyclesOf(db, "btc-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    expect(s3.voided).toBe(0);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(FakeSession.all[0].stopped).toBe(false);
+
+    // T0+35:上一窗口两个市场收尾 → void(连接 T0−100 才开,覆盖不足);上一条连接过了 30 秒保留期关闭
+    const s3b = await tick(T0 + 35);
+    expect(s3b.voided).toBe(2);
+    expect(store.listCyclesOf(db, "btc-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
     expect(FakeSession.all[0].stopped).toBe(true);
     expect(FakeSession.all[1].stopped).toBe(false);
 
@@ -3807,8 +3823,8 @@ describe("createUpdownRunner", () => {
     expect(JSON.parse(armed.fills_json)).toHaveLength(1);
     expect(JSON.parse(armed.fills_json)[0]).toMatchObject({ side: "down", shares_sold: 20, trigger_bid: 0.09 });
 
-    // T0+301:5m 窗口结束 → ended,路径落库(第 100 秒 Down 买一 = 90 mills),15m 市场仍在跑
-    const s4 = await tick(T0 + 301);
+    // T0+320:5m 窗口结束且过了收尾宽限 → ended,路径落库(第 100 秒 Down 买一 = 90 mills),15m 市场仍在跑
+    const s4 = await tick(T0 + 320);
     expect(s4.ended).toBe(1);
     const ended = store.getMarket(db, "btc-5m-1800000000")!;
     expect(ended.status).toBe("ended");
@@ -3850,9 +3866,9 @@ describe("createUpdownRunner", () => {
     await tick(T0 - 100);
     await tick(T0 - 20);
     await tick(T0 + 5);
-    await tick(T0 + 301);
+    await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
-    const s = await tick(T0 + 301 + 86_400 + 100);
+    const s = await tick(T0 + 320 + 86_400 + 100);
     expect(s.stuck).toBeGreaterThanOrEqual(1);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("stuck");
     db.close();
@@ -3892,11 +3908,20 @@ import { VARIANTS } from "./variants";
 
 export const DOWNTIME_VOID_SEC = 2;
 export const SESSION_LEAD_SEC = 30;
-export const SESSION_LINGER_SEC = 5;
+/** 会话在窗口结束后再保留 30 秒:收尾评估推迟到 END_GRACE_SEC 之后,评估时连接必须还在。 */
+export const SESSION_LINGER_SEC = 30;
 export const SETTLE_GRACE_SEC = 30;
 export const STUCK_AFTER_SEC = 86_400;
 /** 提前 15 秒挂起:applyUpdate 本身会忽略 T0 之前的更新,提前挂只为不错过 T0 后前 10 秒。 */
 export const ARM_LEAD_SEC = 15;
+/**
+ * 窗口结束后至少再等 15 秒才收尾评估覆盖率:录制器判死有最多 ping 间隔 + 判死阈值(10 + 10 秒)的延迟,
+ * 尾部断线要等判死(或静默超过阈值)之后才会回溯入账;closeCycle 仍按 window_end 结算,只是落库晚一点。
+ */
+export const END_GRACE_SEC = 15;
+/** 发现层最多等 3 秒:gamma 卡住时不拖住整拍,结果在后台落库;市场提前 24 小时建好,看前 2 个窗口足够。 */
+export const DISCOVER_WAIT_MS = 3000;
+export const DISCOVER_AHEAD_WINDOWS = 2;
 const PRUNE_EVERY_SEC = 3600;
 const CLOSED_SESSION_KEEP_SEC = 3600;
 
@@ -3960,6 +3985,34 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let lastPruneSec = 0;
   let prevMsgs = 0;
   let prevTickSec = 0;
+  let discoverInFlight: Promise<void> | null = null;
+
+  /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
+  async function runDiscovery(targets: DiscoveryTarget[], nowSec: number, sum: TickSummary): Promise<void> {
+    if (discoverInFlight) return;
+    const p = discover(targets)
+      .then((r) => {
+        for (const m of r.found) if (store.upsertMarket(db, m, nowSec)) sum.discovered++;
+        sum.missing = r.missing.length;
+        for (const slug of r.missing) {
+          if (missingLogged.has(slug)) continue;
+          missingLogged.add(slug);
+          console.warn(`[updown] no market for ${slug} (skipped this window)`);
+        }
+        if (missingLogged.size > 500) missingLogged.clear();
+      })
+      .catch((e) => console.warn(`[updown] discovery failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => {
+        discoverInFlight = null;
+      });
+    discoverInFlight = p;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const wait = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, DISCOVER_WAIT_MS);
+    });
+    await Promise.race([p, wait]);
+    if (timer) clearTimeout(timer);
+  }
 
   function onBook(assetId: string, book: AssetBook, tsMs: number): void {
     const ref = assetIndex.get(assetId);
@@ -4061,6 +4114,13 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       store.saveCycleProgress(db, cid, code, fillsOf(c.state), triggersOf(c.state));
       for (const f of c.fills) {
         console.log(`[updown] close-fill ${lm.row.slug} ${code} ${f.side} ${f.shares_sold}@${f.avg_price.toFixed(4)}`);
+      }
+      // 触发了却到收盘都没成交:唯一能判定「始终无买盘」的时刻,留一行可诊断。
+      const filled = new Set(fillsOf(c.state).map((f) => f.side));
+      for (const t of triggersOf(c.state)) {
+        if (filled.has(t.side)) continue;
+        const bids = c.state[t.side].lastBook?.bids.length ?? 0;
+        console.warn(`[updown] unfilled at close ${lm.row.slug} ${code} ${t.side} shares=${c.state.shares} bids=${bids}`);
       }
     }
     const downtimeSec = coverageDowntimeSec(lm.row.window_start, lm.row.window_end);
@@ -4191,27 +4251,18 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     const targets: DiscoveryTarget[] = [];
     for (const d of DURATIONS) {
       const ws = windowStart(nowSec, d);
-      for (const w of [ws, ws + DURATION_SEC[d]]) {
+      for (let k = 0; k <= DISCOVER_AHEAD_WINDOWS; k++) {
+        const w = ws + k * DURATION_SEC[d];
         for (const coin of settings.coins) {
           if (!store.getMarketBySlug(db, slugFor(coin, d, w))) targets.push({ coin, duration: d, windowStart: w });
         }
       }
     }
-    if (targets.length > 0) {
-      const r = await discover(targets);
-      for (const m of r.found) if (store.upsertMarket(db, m, nowSec)) sum.discovered++;
-      sum.missing = r.missing.length;
-      for (const slug of r.missing) {
-        if (missingLogged.has(slug)) continue;
-        missingLogged.add(slug);
-        console.warn(`[updown] no market for ${slug} (skipped this window)`);
-      }
-      if (missingLogged.size > 500) missingLogged.clear();
-    }
+    if (targets.length > 0) await runDiscovery(targets, nowSec, sum);
 
-    // 3. 结束(先于关连接,结束时要问连接要覆盖率)
+    // 3. 结束(先于关连接,结束时要问连接要覆盖率;等 END_GRACE_SEC 让尾部断线有机会被判死入账)
     for (const [cid, lm] of [...live]) {
-      if (lm.row.window_end <= nowSec) {
+      if (lm.row.window_end + END_GRACE_SEC <= nowSec) {
         if (endLive(cid, lm, nowSec) === "void") sum.voided++;
         else sum.ended++;
       }
