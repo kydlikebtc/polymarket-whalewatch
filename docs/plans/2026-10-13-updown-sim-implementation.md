@@ -6046,7 +6046,9 @@ export default function UpdownSection({ token }: { token: string }) {
   }
 
   const st = data.status;
-  const connected = st?.sessions.filter((s) => s.connected).length ?? 0;
+  // 状态行可能来自旧版本引擎:sessions 不是数组时按空处理,别让运营页崩。
+  const sessions = Array.isArray(st?.sessions) ? st.sessions : [];
+  const connected = sessions.filter((s) => s.connected).length;
   const num = (key: "execDelayMs" | "pathRetentionDays" | "cycleRetentionDays", v: string) =>
     setDraft({ ...draft, [key]: Number(v) });
 
@@ -6151,7 +6153,7 @@ export default function UpdownSection({ token }: { token: string }) {
           <tbody>
             <tr>
               <td data-label="状态写入">{st ? agoText(st.updatedAt) : "—"}</td>
-              <td className="is-right" data-label="连接">{connected} / {st?.sessions.length ?? 0}</td>
+              <td className="is-right" data-label="连接">{connected} / {sessions.length}</td>
               <td className="is-right" data-label="在录市场">{st?.liveMarkets ?? 0}</td>
               <td className="is-right" data-label="待结算">{st?.pendingSettlement ?? 0}</td>
               <td className="is-right" data-label="发现停滞">
