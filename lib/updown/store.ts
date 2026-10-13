@@ -234,20 +234,35 @@ export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void 
   })();
 }
 
-/**
- * 待结算 = 已结束且至少还有一轮 ended(全 void 的市场走 closeVoidMarket,不去问 gamma)。按 window_end 升序;
- * 给 limit 只取最早的 limit 个(结算每拍的批次上限),不给取全部(状态行的待结算计数)。
- */
-export function listSettleable(db: DB, beforeSec: number, limit?: number): UpdownMarketRow[] {
-  const sql = `SELECT m.* FROM updown_markets m
-        WHERE m.status = 'ended' AND m.window_end <= ?
-          AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')
-        ORDER BY m.window_end`;
-  return (
-    limit == null
-      ? db.prepare(sql).all(beforeSec)
-      : db.prepare(`${sql} LIMIT ?`).all(beforeSec, limit)
-  ) as UpdownMarketRow[];
+/** 结算循环读到的列:待结算 / stuck 复查的候选行。不含 path_gz 等大字段 —— 积压上千个市场时每拍都要整表列一遍。 */
+export type SettleCandidate = Pick<
+  UpdownMarketRow,
+  "condition_id" | "slug" | "coin" | "duration" | "window_start" | "window_end" | "status"
+>;
+const CANDIDATE_COLS = "m.condition_id, m.slug, m.coin, m.duration, m.window_start, m.window_end, m.status";
+
+/** 待结算 = 已结束且至少还有一轮 ended(全 void 的市场走 closeVoidMarket,不去问 gamma)。listSettleable 与 countSettleable 共用。 */
+const SETTLEABLE_WHERE = `m.status = 'ended' AND m.window_end <= ?
+          AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')`;
+
+/** 全部待结算市场(只取 SettleCandidate 的列),按 window_end 升序;每拍取哪一批由 runner 按上次检查时间轮转决定。 */
+export function listSettleable(db: DB, beforeSec: number): SettleCandidate[] {
+  return db
+    .prepare(`SELECT ${CANDIDATE_COLS} FROM updown_markets m WHERE ${SETTLEABLE_WHERE} ORDER BY m.window_end`)
+    .all(beforeSec) as SettleCandidate[];
+}
+
+/** 待结算市场数(与 listSettleable 同一谓词,只数不取行):录制器状态行的「待结算」。 */
+export function countSettleable(db: DB, beforeSec: number): number {
+  return (db.prepare(`SELECT COUNT(*) AS n FROM updown_markets m WHERE ${SETTLEABLE_WHERE}`).get(beforeSec) as { n: number })
+    .n;
+}
+
+/** 全部 stuck 市场(列同 listSettleable,不读 path_gz),按 window_end 升序:每小时复查的候选。 */
+export function listStuck(db: DB): SettleCandidate[] {
+  return db
+    .prepare(`SELECT ${CANDIDATE_COLS} FROM updown_markets m WHERE m.status = 'stuck' ORDER BY m.window_end`)
+    .all() as SettleCandidate[];
 }
 
 /** 已结束但没有任何 ended 轮(全部 void)的市场:直接收档,不查 gamma、不会被判 stuck。 */

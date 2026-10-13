@@ -699,7 +699,7 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("积压超过 SETTLE_BATCH_MAX:每拍只拉取并结算按 window_end 最早的 40 个,下一拍接着结余下的", async () => {
+  it("积压超过 SETTLE_BATCH_MAX:每拍只拉取并结算 40 个(都没查过时取 window_end 最早的),下一拍接着结余下的", async () => {
     expect(SETTLE_BATCH_MAX).toBe(40);
     const { db, tick, metaCalls } = setup();
     // 越晚的窗口越先插、condition_id 字典序也与窗口先后相反:证明取的是 window_end 最早的,而不是插入顺序或主键顺序
@@ -720,6 +720,78 @@ describe("createUpdownRunner", () => {
     expect(metaCalls[1]).toEqual(oldestFirst.slice(40));
     expect(s2.settled).toBe(5);
     expect(store.listSettleable(db, T0)).toEqual([]);
+    db.close();
+  });
+
+  // 每拍固定取 window_end 最早的 40 个会队头阻塞:前 40 个一直拿不到终局(gamma 不给 / 未 closed),后面的要等它们
+  // 满 24 小时判 stuck 才轮得到。改为按上次真拿到 meta 的时刻轮转(从没查过的最先,同档按 window_end)。
+  it("结算批次按上次检查时间轮转:50 个拿不到终局的积压市场,第 2 拍先查第 41–50 个;刚查过的排在没查过的后面", async () => {
+    const { db, tick, metaCalls } = setup(true, { metaFor: () => null }); // gamma 一直查不到 → hold,24 小时内不判 stuck
+    const m: string[] = []; // m[0] 窗口最早 … m[49] 最晚
+    for (let k = 50; k >= 1; k--) m.push(seedEnded(db, "eth", T0 - 300 * (k + 10)));
+
+    await tick(T0 - 100);
+    expect(metaCalls[0]).toEqual(m.slice(0, 40)); // 都没查过:window_end 最早的 40 个
+    await tick(T0 - 90);
+    expect(metaCalls[1]).toHaveLength(40);
+    expect(metaCalls[1].slice(0, 10)).toEqual(m.slice(40, 50)); // 第 41–50 个没被饿死:没查过的最先
+    expect(metaCalls[1].slice(10)).toEqual(m.slice(0, 30)); // 其后是上一拍同一时刻查过的,按 window_end
+
+    // 新到一个待结算市场(窗口比积压里任何一个都晚):没查过,排在所有查过的前面;
+    // 再往后是最久没查的(只在第 1 拍查过的第 31–40 个)
+    const fresh = seedEnded(db, "eth", T0 - 1200);
+    await tick(T0 - 80);
+    expect(metaCalls[2]).toHaveLength(40);
+    expect(metaCalls[2][0]).toBe(fresh);
+    expect(metaCalls[2].slice(1, 11)).toEqual(m.slice(30, 40));
+    expect(store.countSettleable(db, T0)).toBe(51); // 一个都没结掉,也没判 stuck
+    db.close();
+  });
+
+  it("没真拿到 meta 的那批不记检查时刻:第 1 拍拉取超时 → 下一拍仍先查同一批最早的 40 个;它们真查过之后才轮到第 41–50 个", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let gated = true;
+    const { db, tick, metaCalls } = setup(true, { metaDelay: () => (gated ? gate : Promise.resolve()), metaFor: () => null });
+    const m: string[] = [];
+    for (let k = 50; k >= 1; k--) m.push(seedEnded(db, "eth", T0 - 300 * (k + 10)));
+
+    const first = tick(T0 - 100);
+    await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS); // 超时:本拍不结算、不记检查时刻
+    await first;
+    expect(metaCalls[0]).toEqual(m.slice(0, 40));
+    gated = false;
+    release();
+    await flush(); // 超时的那次在后台返回:同样不记
+    await tick(T0 - 90);
+    expect(metaCalls[1]).toEqual(m.slice(0, 40));
+    await tick(T0 - 80);
+    expect(metaCalls[2].slice(0, 10)).toEqual(m.slice(40, 50));
+    db.close();
+  });
+
+  it("stuck 复查同样按上次检查时间轮转:45 个 stuck,首次复查查最早的 40 个,一小时后的复查先查第 41–45 个", async () => {
+    const { db, tick, metaCalls } = setup(true, { metaFor: (mk) => closedMeta(mk, []) }); // 终局价一直不可用 → 留在 stuck
+    const s: string[] = []; // s[0] 窗口最早 … s[44] 最晚
+    for (let k = 45; k >= 1; k--) {
+      const cid = seedEnded(db, "eth", T0 - 300 * (k + 10));
+      store.markStuck(db, cid);
+      s.push(cid);
+    }
+    await tick(T0 - 100); // 首拍即复查
+    expect(metaCalls[0]).toEqual(s.slice(0, 40));
+    await tick(T0 - 100 + STUCK_RETRY_SEC);
+    expect(metaCalls[1]).toHaveLength(40);
+    expect(metaCalls[1].slice(0, 5)).toEqual(s.slice(40, 45));
+    expect(metaCalls[1].slice(5)).toEqual(s.slice(0, 35));
+    expect(vi.mocked(console.log).mock.calls.map(([x]) => String(x)).filter((x) => x.startsWith("[updown] stuck sweep"))).toEqual([
+      "[updown] stuck sweep: 40 retried, 0 settled",
+      "[updown] stuck sweep: 40 retried, 0 settled",
+    ]);
     db.close();
   });
 

@@ -385,6 +385,33 @@ describe("updown store:绑定规则", () => {
     db.close();
   });
 
+  it("listSettleable / listStuck 只取结算循环读的列(不读 path_gz);countSettleable 与 listSettleable 同一谓词、只数不取行", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1); // 0xc1:结束、有 ended 轮 → 待结算
+    store.upsertMarket(db, market({ conditionId: "0xc2", slug: "eth-updown-5m-1800000000", coin: "eth", upToken: "up2", downToken: "down2" }), 1); // 全 void
+    store.upsertMarket(db, market({ conditionId: "0xc3", slug: "sol-updown-5m-1800000000", coin: "sol", upToken: "up3", downToken: "down3" }), 1); // 还没结束
+    store.upsertMarket(db, market({ conditionId: "0xc4", slug: "xrp-updown-5m-1800000300", coin: "xrp", windowStart: T0 + 300, windowEnd: T0 + 600, upToken: "up4", downToken: "down4" }), 1); // 晚一个窗口
+    for (const cid of ["0xc1", "0xc2", "0xc3", "0xc4"]) store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, T0);
+    store.endMarket(db, "0xc1", { pathJson: '{"v":1}', msgCount: 1, downtimeSec: 0, nowSec: T0 + 315, voidReason: null });
+    store.endMarket(db, "0xc2", { pathJson: '{"v":1}', msgCount: 1, downtimeSec: 30, nowSec: T0 + 315, voidReason: "downtime" });
+    store.endMarket(db, "0xc4", { pathJson: '{"v":1}', msgCount: 1, downtimeSec: 0, nowSec: T0 + 615, voidReason: null });
+    // 只有这些列:path_gz 等大字段不在里面(toEqual 对多出的列会失败)
+    expect(store.listSettleable(db, T0 + 330)).toEqual([
+      { condition_id: "0xc1", slug: "btc-updown-5m-1800000000", coin: "btc", duration: "5m", window_start: T0, window_end: T0 + 300, status: "ended" },
+    ]);
+    expect(store.listSettleable(db, T0 + 630).map((r) => r.condition_id)).toEqual(["0xc1", "0xc4"]);
+    for (const [before, n] of [[T0 + 299, 0], [T0 + 330, 1], [T0 + 630, 2]] as const) {
+      expect(store.countSettleable(db, before)).toBe(n);
+      expect(store.countSettleable(db, before)).toBe(store.listSettleable(db, before).length);
+    }
+    store.markStuck(db, "0xc4");
+    expect(store.countSettleable(db, T0 + 630)).toBe(1); // stuck 不再算待结算
+    expect(store.listStuck(db)).toEqual([
+      { condition_id: "0xc4", slug: "xrp-updown-5m-1800000300", coin: "xrp", duration: "5m", window_start: T0 + 300, window_end: T0 + 600, status: "stuck" },
+    ]);
+    db.close();
+  });
+
   it("listSettleable 只列还有 ended 轮的已结束市场;全 void 的走 listVoidOnly → closeVoidMarket(winner 留空、只收 ended、重复调用返回 false)", () => {
     const db = openDb(":memory:");
     store.upsertMarket(db, market(), 1);

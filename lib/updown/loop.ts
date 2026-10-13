@@ -43,8 +43,9 @@ export const END_GRACE_SEC = 15;
 export const DISCOVER_WAIT_MS = 3000;
 export const DISCOVER_AHEAD_WINDOWS = 2;
 /**
- * 每拍最多结算按 window_end 最早的 40 个市场:gamma 故障期积压的市场恢复后按每拍 40 个消化(10 秒一拍 ≈ 每分钟 240 个),
- * 单拍的 meta 请求有上界。
+ * 每拍最多问 40 个市场(待结算与到点的 stuck 复查各至多 40 个),单拍的 meta 请求有上界。哪 40 个按上次检查时间轮转:
+ * 从没查过的最先,其余按上次检查时刻升序,同档按 window_end 升序 —— 积压超过一批时,前面一批一直拿不到终局也饿不死后面的。
+ * gamma 故障期的积压恢复后按每拍 40 个消化(10 秒一拍 ≈ 每分钟 240 个)。
  */
 export const SETTLE_BATCH_MAX = 40;
 /**
@@ -155,6 +156,19 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let lastSettleWaitLogSec = Number.NEGATIVE_INFINITY;
   /** 上一次 stuck 复查真正做完(拿到 meta 并逐个判过)的时刻;0 = 本 runner 还没做过,第一拍即复查。 */
   let lastStuckSweepSec = 0;
+  /**
+   * 每个待结算 / stuck 市场上次真拿到 meta 的时刻(选批轮转用,见 SETTLE_BATCH_MAX)。只存内存,重启清空 = 全部当作没查过、
+   * 从 window_end 最早的查起。结清即删;每小时复查时再清掉已离开两个集合(被裁剪)的市场,Map 不会无限长。
+   */
+  const lastCheckedSec = new Map<string, number>();
+
+  /** 按上次检查时间轮转选批:从没查过的(记 0)最先,其余按上次检查时刻升序,同档按 window_end 升序;取前 SETTLE_BATCH_MAX 个。 */
+  function pickBatch(rows: readonly store.SettleCandidate[]): store.SettleCandidate[] {
+    const checkedAt = (r: store.SettleCandidate) => lastCheckedSec.get(r.condition_id) ?? 0;
+    return [...rows]
+      .sort((a, b) => checkedAt(a) - checkedAt(b) || a.window_end - b.window_end)
+      .slice(0, SETTLE_BATCH_MAX);
+  }
 
   /** 等待日志限流:在飞期间每分钟至多一行(含首次超时那一拍)。 */
   function logSettleWait(n: number, nowSec: number): void {
@@ -399,22 +413,27 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     for (const row of store.listVoidOnly(db, nowSec - SETTLE_GRACE_SEC)) {
       if (store.closeVoidMarket(db, row.condition_id, nowSec)) console.log(`[updown] closed void-only ${row.slug}`);
     }
-    // 每拍只取最早的 SETTLE_BATCH_MAX 个:积压再大,单拍请求也有上界。
-    const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC, SETTLE_BATCH_MAX);
-    // stuck 不是终态:每 STUCK_RETRY_SEC 复查一次 window_end 最早的至多 SETTLE_BATCH_MAX 个,与待结算合并成同一次拉取
+    // 候选只取结算要读的列(不带 path_gz);每拍按上次检查时间轮转取至多 SETTLE_BATCH_MAX 个。
+    const pendingAll = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC);
+    const pending = pickBatch(pendingAll);
+    // stuck 不是终态:每 STUCK_RETRY_SEC 复查一次,同样轮转取至多 SETTLE_BATCH_MAX 个,与待结算合并成同一次拉取
     // (首拍即到点:上个进程留下的 stuck 不必再等一小时)。
     const sweepDue = nowSec - lastStuckSweepSec >= STUCK_RETRY_SEC;
-    const retry = sweepDue
-      ? store
-          .listMarketsByStatus(db, ["stuck"])
-          .sort((a, b) => a.window_end - b.window_end)
-          .slice(0, SETTLE_BATCH_MAX)
-      : [];
-    if (sweepDue && retry.length === 0) lastStuckSweepSec = nowSec; // 到点但没有 stuck 市场:这次复查就算做过了
+    const stuckAll = sweepDue ? store.listStuck(db) : [];
+    const retry = pickBatch(stuckAll);
+    if (sweepDue) {
+      // 两个集合此刻都在手:清掉已离开它们的市场(结清漏删的、被裁剪的)的检查记录。
+      const keep = new Set([...pendingAll, ...stuckAll].map((r) => r.condition_id));
+      for (const cid of lastCheckedSec.keys()) if (!keep.has(cid)) lastCheckedSec.delete(cid);
+      if (retry.length === 0) lastStuckSweepSec = nowSec; // 到点但没有 stuck 市场:这次复查就算做过了
+    }
     if (pending.length === 0 && retry.length === 0) return { settled: 0, stuck: 0 };
-    const metas = await fetchSettleMetas([...pending, ...retry].map((p) => p.condition_id), nowSec);
-    // 拿不到 meta(在飞 / 超时 / 失败):本拍不结算;到点的复查也不记为做过,下一拍随结算一起再试。
+    const batch = [...pending, ...retry];
+    const metas = await fetchSettleMetas(batch.map((p) => p.condition_id), nowSec);
+    // 拿不到 meta(在飞 / 超时 / 失败):本拍不结算、不记检查时刻;到点的复查也不记为做过,下一拍随结算一起再试。
     if (!metas) return { settled: 0, stuck: 0 };
+    // 这一批真查过了:记下时刻,下一拍排到没查过的与更久没查的后面(结清的随即删掉)。
+    for (const row of batch) lastCheckedSec.set(row.condition_id, nowSec);
     let settled = 0;
     let stuck = 0;
     for (const row of pending) {
@@ -448,15 +467,19 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     return { settled, stuck };
   }
 
-  function verdictOf(row: store.UpdownMarketRow, metas: Record<string, MarketMeta>) {
+  function verdictOf(row: store.SettleCandidate, metas: Record<string, MarketMeta>) {
     return resolveSettlementExit(
       { id: 0, condition_id: row.condition_id, outcome: "Up", outcome_index: 0 },
       metas[row.condition_id],
     );
   }
 
-  /** 按赢方一次结清该市场全部 ended 轮(ended 与 stuck 市场同一路径)。返回是否真的结了轮。 */
-  function settleRow(row: store.UpdownMarketRow, exit: number, nowSec: number): boolean {
+  /**
+   * 按赢方一次结清该市场全部 ended 轮(ended 与 stuck 市场同一路径)。返回是否真的结了轮。
+   * 结清后市场离开待结算 / stuck 集合,检查记录随即删掉。
+   */
+  function settleRow(row: store.SettleCandidate, exit: number, nowSec: number): boolean {
+    lastCheckedSec.delete(row.condition_id);
     const winner: Side = exit >= 0.5 ? "up" : "down";
     const results = store.listCyclesOf(db, row.condition_id, "ended").map((c) => ({
       variant: c.variant,
@@ -609,7 +632,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     }
 
     // 8. 状态
-    const pendingSettlement = store.listSettleable(db, nowSec).length;
+    const pendingSettlement = store.countSettleable(db, nowSec); // 只数不取行
     writeStatus(true, nowSec, pendingSettlement);
 
     const parts: string[] = [];
