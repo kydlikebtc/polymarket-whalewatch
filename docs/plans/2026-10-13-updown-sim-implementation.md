@@ -710,6 +710,18 @@ describe("bookState", () => {
     expect(b1.bestBid).toBe(0.08);
   });
 
+  it("best_bid 显式为 0 = 买盘为空:买档清空、bestBid null;缺失则不动买档;best_ask 为 1 = 空卖盘", () => {
+    const b0 = fromSnapshot({ bids: [{ price: "0.35", size: "100" }, { price: "0.18", size: "50" }], asks: [{ price: "0.4", size: "1" }] });
+    const empty = applyPriceChange(b0, { price: "0.5", size: "0", side: "BUY", best_bid: "0", best_ask: "1" }, 1);
+    expect(empty.bids).toEqual([]);
+    expect(empty.bestBid).toBeNull();
+    expect(empty.asks).toEqual([]);
+    expect(empty.bestAsk).toBeNull();
+    const missing = applyPriceChange(b0, { price: "0.2", size: "5", side: "BUY" }, 2);
+    expect(missing.bids.map((l) => l.price)).toEqual([0.35, 0.2, 0.18]);
+    expect(missing.bestBid).toBe(0.35);
+  });
+
   it("SELL 侧改 asks,不碰 bids;非法 price_change 原样返回", () => {
     const b0 = fromSnapshot({ bids: [{ price: "0.1", size: "1" }], asks: [{ price: "0.2", size: "1" }] });
     const b1 = applyPriceChange(b0, { price: "0.15", size: "3", side: "SELL" }, 1);
@@ -830,17 +842,34 @@ export function applyPriceChange(
   levels.sort(isBid ? descending : ascending);
   let bids = isBid ? levels : book.bids;
   const asks = isBid ? book.asks : levels;
-  const bb = posOrNull(ch.best_bid);
-  const ba = posOrNull(ch.best_ask);
-  if (bb != null) bids = bids.filter((l) => l.price <= bb + 1e-9);
+  // best_bid / best_ask:缺失(undefined / null / 空串 / 非数)→ 回退本地首档;
+  // 显式给了 0(买盘为空)→ 买档整体清空;卖一不在 (0,1) 内(空卖盘哨兵)→ 卖档清空。
+  const bb = bestLevel(ch.best_bid, "bid");
+  const ba = bestLevel(ch.best_ask, "ask");
+  if (bb.kind === "empty") bids = [];
+  else if (bb.kind === "value") bids = bids.filter((l) => l.price <= bb.value + 1e-9);
+  let asks2 = asks;
+  if (ba.kind === "empty") asks2 = [];
   return {
     bids,
-    asks,
-    bestBid: bb ?? bids[0]?.price ?? null,
-    bestAsk: ba ?? asks[0]?.price ?? null,
+    asks: asks2,
+    bestBid: bb.kind === "value" ? bb.value : bb.kind === "empty" ? null : (bids[0]?.price ?? null),
+    bestAsk: ba.kind === "value" ? ba.value : ba.kind === "empty" ? null : (asks2[0]?.price ?? null),
     lastTrade: book.lastTrade,
     tsMs,
   };
+}
+
+type BestLevel = { kind: "missing" } | { kind: "empty" } | { kind: "value"; value: number };
+
+/** 消息里的 best_bid / best_ask 三态:缺失、空侧(bid ≤ 0;ask ≤ 0 或 ≥ 1)、有效值。 */
+function bestLevel(raw: unknown, side: "bid" | "ask"): BestLevel {
+  if (raw == null || raw === "") return { kind: "missing" };
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return { kind: "missing" };
+  if (n <= 0) return { kind: "empty" };
+  if (side === "ask" && n >= 1) return { kind: "empty" };
+  return { kind: "value", value: n };
 }
 
 export function applyLastTrade(
@@ -857,7 +886,7 @@ export function applyLastTrade(
 - [ ] **Step 4: 跑测试确认通过**
 
 Run: `node node_modules/vitest/vitest.mjs run lib/updown/bookState.test.ts`
-Expected: PASS（6 tests）
+Expected: PASS（7 tests）
 
 - [ ] **Step 5: 提交**
 
@@ -1277,7 +1306,10 @@ function execute(state: CycleState, side: Side, book: AssetBook, tsMs: number): 
     exec_ts_ms: tsMs,
     exec_bid: book.bestBid,
     spread: book.bestAsk != null && book.bestBid != null ? book.bestAsk - book.bestBid : null,
-    depth_at_bid: book.bids[0]?.size ?? 0,
+    depth_at_bid:
+      book.bestBid == null
+        ? 0
+        : (book.bids.find((l) => Math.abs(l.price - (book.bestBid as number)) < 1e-9)?.size ?? 0),
     shares_sold: sell.sharesSold,
     avg_price: sell.avgPrice,
     proceeds: sell.proceeds,
@@ -3162,8 +3194,8 @@ describe("RecorderSession", () => {
     s.stop();
   });
 
-  it("预筛正则:0.30 及以下(含 0.3 / 0.300)匹配,0.31 以上不匹配,多资产消息任一命中即解析", () => {
-    for (const bb of ["0.01", "0.1", "0.2", "0.29", "0.3", "0.30", "0.300"]) {
+  it("预筛正则:0.30 及以下(含 0 / 0.3 / 0.300)匹配,0.31 以上不匹配,多资产消息任一命中即解析", () => {
+    for (const bb of ["0", "0.01", "0.1", "0.2", "0.29", "0.3", "0.30", "0.300"]) {
       expect(PRICE_CHANGE_PARSE_RE.test(`"best_bid":"${bb}"`), bb).toBe(true);
     }
     for (const bb of ["0.31", "0.4", "0.5", "0.86", "0.999"]) {
@@ -3268,8 +3300,8 @@ export type WsFactory = (url: string) => WsLike;
 
 export const MARKET_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
 
-/** 允许多解析(0.31~0.39 不会命中,但 "0.3" 前缀的 0.3 / 0.30 / 0.300 命中),不允许少解析。 */
-export const PRICE_CHANGE_PARSE_RE = /"best_bid":"0\.(?:[012]\d*|30*)"/;
+/** 允许多解析(0.31~0.39 不会命中,但 "0.3" 前缀的 0.3 / 0.30 / 0.300 命中),不允许少解析;"0"(买盘为空)必须命中。 */
+export const PRICE_CHANGE_PARSE_RE = /"best_bid":"0(?:\.(?:[012]\d*|30*))?"/;
 
 export interface SessionOpts {
   assets: string[];
