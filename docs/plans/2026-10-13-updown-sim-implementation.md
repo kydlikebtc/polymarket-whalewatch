@@ -1781,6 +1781,7 @@ export function initializeUpdownSchema(db: DB): void {
     );
     CREATE INDEX IF NOT EXISTS idx_updown_cycles_type ON updown_cycles(variant, coin, duration, window_start);
     CREATE INDEX IF NOT EXISTS idx_updown_cycles_status ON updown_cycles(status);
+    CREATE INDEX IF NOT EXISTS idx_updown_cycles_list ON updown_cycles(variant, status, window_start);
     CREATE TABLE IF NOT EXISTS updown_daily (
       day TEXT NOT NULL, variant TEXT NOT NULL, coin TEXT NOT NULL, duration TEXT NOT NULL,
       n INTEGER NOT NULL DEFAULT 0, n_void INTEGER NOT NULL DEFAULT 0,
@@ -2054,7 +2055,7 @@ describe("updown store", () => {
     expect(r).toMatchObject({ paths: 1, cycles: 0, markets: 0 });
     expect(store.getMarket(db, "0xc1")!.path_json).toBeNull();
     const r2 = store.pruneRetention(db, T0 + 300 + 91 * 86_400, { path: 14, cycle: 90 });
-    expect(r2).toMatchObject({ cycles: 0, markets: 1 });
+    expect(r2).toMatchObject({ cycles: 1, markets: 1 });
     db.close();
   });
 
@@ -2420,7 +2421,7 @@ export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void 
   if (!row) return;
   db.transaction(() => {
     db.prepare(
-      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ?",
+      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ? AND status IN ('upcoming','live')",
     ).run(p.pathJson, p.msgCount, p.downtimeSec, conditionId);
     if (p.voidReason) {
       const vars = db
@@ -2518,8 +2519,13 @@ export function settleMarket(
       }).changes;
       if (changed !== 1) continue;
       settled++;
-      const isWin = r.scenario === "loser_stopped";
-      const isLoss = r.scenario === "winner_stopped" || r.scenario === "both_stopped";
+      // 经济口径按「赢方是否被卖出」而不是结局标签:赢方卖出 = 反转亏损(那些份额不再赎回);
+      // 赢方未卖、输方卖出 = 盈利(哪怕标签是 both_stopped);都没卖 = 与持有到结算相同。
+      const winnerSold = winner === "up" ? r.upSold : r.downSold;
+      const loserSold = winner === "up" ? r.downSold : r.upSold;
+      const isLoss = winnerSold > 0;
+      const isWin = !isLoss && loserSold > 0;
+      const lossScenario = r.scenario === "winner_stopped" || r.scenario === "both_stopped";
       daily.run({
         day,
         variant,
@@ -2531,8 +2537,8 @@ export function settleMarket(
         both: r.scenario === "both_stopped" ? 1 : 0,
         fills: r.fills.length,
         fee_unknown: r.feeUsd == null ? 1 : 0,
-        // 触发了却始终没成交的「反转」轮:盈亏与持有到结算相同,不能算进反转率。
-        unfilled_loss: isLoss && r.flags.includes("unfilled") ? 1 : 0,
+        // 亏损结局里赢方始终没成交的轮:盈亏与持有到结算(或盈利)相同,不能算进反转率。
+        unfilled_loss: lossScenario && !isLoss ? 1 : 0,
         pnl_net: pnlForSums,
         pnl_gross: r.pnlGross,
         fee: r.feeUsd ?? 0,
@@ -2545,7 +2551,7 @@ export function settleMarket(
       });
     }
     db.prepare(
-      "UPDATE updown_markets SET status='settled', winner = ?, resolved_at = ? WHERE condition_id = ?",
+      "UPDATE updown_markets SET status='settled', winner = ?, resolved_at = ? WHERE condition_id = ? AND status IN ('ended','stuck')",
     ).run(winner === "up" ? 0 : 1, nowSec, conditionId);
   })();
   return settled;
@@ -2567,11 +2573,12 @@ export function pruneRetention(
   const paths = db
     .prepare("UPDATE updown_markets SET path_json = NULL WHERE path_json IS NOT NULL AND window_end < ?")
     .run(pathBefore).changes;
+  // 到期窗口的轮不论状态一起删(stuck 市场下永远 ended 的轮、从未挂起的 upcoming 市场都不能成为孤儿)。
   const cycles = db
-    .prepare("DELETE FROM updown_cycles WHERE window_start < ? AND status IN ('settled','void')")
+    .prepare("DELETE FROM updown_cycles WHERE window_start < ?")
     .run(cycleBefore).changes;
   const markets = db
-    .prepare("DELETE FROM updown_markets WHERE window_end < ? AND status IN ('settled','stuck')")
+    .prepare("DELETE FROM updown_markets WHERE window_end < ?")
     .run(cycleBefore).changes;
   const sessions = db.prepare("DELETE FROM updown_sessions WHERE opened_at < ?").run(nowSec - 7 * 86_400)
     .changes;
@@ -2655,7 +2662,7 @@ export interface DailyRow {
   n_both_stopped: number;
   n_fills: number;
   n_fee_unknown: number;
-  /** winner_stopped / both_stopped 里带 unfilled 标记的轮数:触发了却没成交,盈亏同持有到结算,不计反转。 */
+  /** 亏损结局(winner_stopped / both_stopped)里赢方始终未成交的轮数:不计反转、不进亏损均值。 */
   n_unfilled_loss: number;
   pnl_net_sum: number;
   pnl_gross_sum: number;
@@ -2818,7 +2825,7 @@ import type { UpdownSettings } from "./settings";
 import { aggregateCells, equitySeries, type CellStats, type DailyRow } from "./stats";
 import { getRecorderStatus, utcDay, type UpdownCycleRow } from "./store";
 import type { Duration, Fill, Scenario, Side, Trigger, Variant } from "./types";
-import { VARIANTS, enabledVariants } from "./variants";
+import { VARIANTS } from "./variants";
 
 export interface UpdownQuery {
   variant: string;
@@ -2831,6 +2838,8 @@ export interface UpdownQuery {
   page: number;
   pageSize: number;
   includeControl: boolean;
+  /** 本次请求可见的变体码(主组,或主组 + 对照组);轮明细与日汇总都只在这个集合内取。 */
+  allowedCodes: string[];
 }
 
 const SCENARIOS: Scenario[] = ["no_trigger", "loser_stopped", "winner_stopped", "both_stopped"];
@@ -2845,10 +2854,15 @@ function intParam(v: string | null, dflt: number, lo: number, hi: number): numbe
 
 export function parseUpdownQuery(
   p: URLSearchParams,
-  opts: { includeControlAllowed: boolean },
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
 ): UpdownQuery {
-  const variantRaw = p.get("variant") ?? "stop10_keep";
-  const variant = VARIANTS.some((v) => v.code === variantRaw) ? variantRaw : "stop10_keep";
+  const pool = opts.variants ?? VARIANTS;
+  const includeControl = opts.includeControlAllowed && p.get("control") === "1";
+  const allowedCodes = pool.filter((v) => includeControl || v.primary).map((v) => v.code);
+  const primary = pool.find((v) => v.primary)?.code ?? "stop10_keep";
+  const variantRaw = p.get("variant") ?? primary;
+  // 不在可见集合里的变体(对照组对未授权访客)一律回落到主变体,而不是原样放行。
+  const variant = allowedCodes.includes(variantRaw) ? variantRaw : primary;
   const coinRaw = (p.get("coin") ?? "").trim().toLowerCase();
   const durRaw = p.get("duration");
   const scRaw = p.get("scenario");
@@ -2864,7 +2878,8 @@ export function parseUpdownQuery(
     days: intParam(p.get("days"), 30, 1, 365),
     page: intParam(p.get("page"), 1, 1, 100_000),
     pageSize: intParam(p.get("pageSize"), 50, 1, 200),
-    includeControl: opts.includeControlAllowed && p.get("control") === "1",
+    includeControl,
+    allowedCodes,
   };
 }
 
@@ -2935,15 +2950,11 @@ export function listCycles(
   q: UpdownQuery,
   sinceSec: number,
 ): { rows: CycleView[]; total: number } {
-  const where: string[] = ["c.window_start >= ?"];
-  const args: (string | number)[] = [sinceSec];
-  if (q.includeControl) {
-    where.push("c.variant = ?");
-    args.push(q.variant);
-  } else {
-    where.push("c.variant = ?");
-    args.push(q.variant);
-  }
+  const where: string[] = ["c.window_start >= ?", "c.variant = ?"];
+  const args: (string | number)[] = [sinceSec, q.variant];
+  // 兜底:哪怕 variant 被改成不可见的码,也只在可见集合内取。
+  where.push(`c.variant IN (${q.allowedCodes.map(() => "?").join(",")})`);
+  args.push(...q.allowedCodes);
   if (q.coin) {
     where.push("c.coin = ?");
     args.push(q.coin);
@@ -2966,7 +2977,7 @@ export function listCycles(
   const sql = `FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`;
   const total = (db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...args) as { n: number }).n;
   const rows = db
-    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant LIMIT ? OFFSET ?`)
+    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant, c.id DESC LIMIT ? OFFSET ?`)
     .all(...args, q.pageSize, (q.page - 1) * q.pageSize) as JoinedCycleRow[];
   return { rows: rows.map(rowToCycleView), total };
 }
@@ -3003,8 +3014,8 @@ export function buildUpdownView(
   nowSec: number = Math.floor(Date.now() / 1000),
 ): UpdownView {
   const sinceSec = nowSec - q.days * 86_400;
-  const variants = enabledVariants(q.includeControl);
-  const codes = variants.map((v) => v.code);
+  const codes = q.allowedCodes;
+  const variants = VARIANTS.filter((v) => codes.includes(v.code));
   const placeholders = codes.map(() => "?").join(",");
   const daily = db
     .prepare(`SELECT * FROM updown_daily WHERE day >= ? AND variant IN (${placeholders}) ORDER BY day`)
@@ -3016,32 +3027,30 @@ export function buildUpdownView(
   const status = getRecorderStatus(db);
   const count = (sql: string, ...args: (string | number)[]) =>
     (db.prepare(sql).get(...args) as { n: number }).n;
-  const lastMsgMs = status?.sessions.reduce<number | null>(
+  // 状态行可能来自旧版本引擎或损坏:缺 sessions 时按空处理,不让整个视图 500。
+  const sessions = Array.isArray(status?.sessions) ? status.sessions : [];
+  const lastMsgMs = sessions.reduce<number | null>(
     (m, s) => (s.lastMsgMs != null && (m == null || s.lastMsgMs > m) ? s.lastMsgMs : m),
     null,
   );
+  const primaryTotals = totals.find((t) => t.variant === (variants.find((v) => v.primary)?.code ?? "stop10_keep")) ?? null;
   return {
     recorder: {
       enabled: status?.enabled ?? false,
       updatedAt: status?.updatedAt ?? null,
-      connected: status?.sessions.filter((s) => s.connected).length ?? 0,
+      connected: sessions.filter((s) => s.connected).length,
       liveMarkets: status?.liveMarkets ?? 0,
       msgsPerSec: status?.msgsPerSec ?? null,
       lastMsgAgeSec: lastMsgMs != null ? Math.max(0, nowSec - Math.floor(lastMsgMs / 1000)) : null,
       pendingSettlement: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'ended'"),
       stuck: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'stuck'"),
     },
+    // 汇总与矩阵同源(日汇总),口径一致:已记录窗口 = 主变体的 结算 + 剔除 轮数(每个市场恰一轮)。
     summary: {
-      markets: count("SELECT COUNT(*) AS n FROM updown_markets WHERE window_start >= ?", sinceSec),
-      settledCycles: count(
-        "SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'settled' AND window_start >= ?",
-        sinceSec,
-      ),
-      voidCycles: count(
-        "SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'void' AND window_start >= ?",
-        sinceSec,
-      ),
-      primary: totals.find((t) => t.variant === "stop10_keep") ?? null,
+      markets: primaryTotals ? primaryTotals.n + primaryTotals.nVoid : 0,
+      settledCycles: totals.reduce((a, t) => a + t.n, 0),
+      voidCycles: totals.reduce((a, t) => a + t.nVoid, 0),
+      primary: primaryTotals,
     },
     cells,
     totals,
@@ -3070,7 +3079,8 @@ export interface CycleDetail {
   path: PathJson | null;
 }
 
-export function getCycleDetail(db: DB, id: number): CycleDetail | null {
+/** allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null)。 */
+export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly string[]): CycleDetail | null {
   const r = db
     .prepare(
       `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_json
@@ -3080,6 +3090,7 @@ export function getCycleDetail(db: DB, id: number): CycleDetail | null {
     | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_json: string | null })
     | undefined;
   if (!r) return null;
+  if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
   const cycle = rowToCycleView(r);
   return {
     cycle,
@@ -4504,7 +4515,7 @@ import { resolveActor } from "../../../../../lib/actor";
 import { openDb } from "../../../../../lib/db";
 import { getCycleDetail } from "../../../../../lib/updown/read";
 import { getUpdownSettings } from "../../../../../lib/updown/settings";
-import { variantByCode } from "../../../../../lib/updown/variants";
+import { VARIANTS } from "../../../../../lib/updown/variants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -4525,12 +4536,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!settings.publicVisible && !admin) {
       return Response.json({ visible: false }, { status: 404, headers });
     }
-    const detail = getCycleDetail(db, id);
+    const allowed = VARIANTS.filter((v) => admin || settings.showControlGroup || v.primary).map((v) => v.code);
+    const detail = getCycleDetail(db, id, allowed);
     if (!detail) return Response.json({ error: "not found" }, { status: 404, headers });
-    const v = variantByCode(detail.cycle.variant);
-    if (v && !v.primary && !admin && !settings.showControlGroup) {
-      return Response.json({ error: "not found" }, { status: 404, headers });
-    }
     return Response.json({ visible: true, ...detail }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
