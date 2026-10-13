@@ -2837,7 +2837,8 @@ const SCENARIOS: Scenario[] = ["no_trigger", "loser_stopped", "winner_stopped", 
 const FLAGS = ["early_trigger", "partial", "unfilled"];
 
 function intParam(v: string | null, dflt: number, lo: number, hi: number): number {
-  const n = Number(v);
+  // Number(null) === 0,缺参会被钳到下限;缺参 / 空串必须回默认。
+  const n = v == null || v.trim() === "" ? Number.NaN : Number(v);
   if (!Number.isFinite(n)) return dflt;
   return Math.min(hi, Math.max(lo, Math.round(n)));
 }
