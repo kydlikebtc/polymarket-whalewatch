@@ -43,6 +43,19 @@ export const END_GRACE_SEC = 15;
 export const DISCOVER_WAIT_MS = 3000;
 export const DISCOVER_AHEAD_WINDOWS = 2;
 /**
+ * 每拍最多结算按 window_end 最早的 40 个市场:gamma 故障期积压的市场恢复后按每拍 40 个消化(10 秒一拍 ≈ 每分钟 240 个),
+ * 单拍的 meta 请求有上界。
+ */
+export const SETTLE_BATCH_MAX = 40;
+/**
+ * 结算 meta 最多等 3 秒(与发现层同款单次在飞):fetchWithRetry 每块 4 × 10 秒、两遍扫描,gamma 故障时一次拉取能卡几分钟 ——
+ * 卡住整拍就不开会话、窗口全 void、积压更大。超时本拍不结算,拉取继续在飞,返回时 getMarketMeta 已把结果写进
+ * market_meta(closed 行永久缓存),下一拍直接命中缓存。
+ */
+export const SETTLE_WAIT_MS = 3000;
+/** 结算 meta 在飞的等待日志每分钟至多一行。 */
+const SETTLE_WAIT_LOG_EVERY_SEC = 60;
+/**
  * 录制启用时发现层「找不到任何市场」的停滞持续多少秒就扣心跳 → 再 300 秒后健康页判红。
  * 用墙钟而不是拍数:失败批次每个 slug 带重试要 2 秒以上、批次在飞时 tick 跳过发现,按批次计数在真实故障下要
  * 90 分钟以上才判红(黑洞型故障 24 小时内不触发);停滞时刻取首个失败批次的开始时间。
@@ -131,6 +144,56 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   let discoveryStallSinceSec: number | null = null;
   /** 上个进程遗留的未关闭会话行只扫一次:本 runner 的第一拍,不论录制开没开(见 tick 开头)。 */
   let staleSessionsSwept = false;
+  /** 结算 meta 的单次在飞拉取(null = 没有在飞的);与开始时刻一起供等待日志报「已等多久」。 */
+  let settleInFlight: Promise<Record<string, MarketMeta> | null> | null = null;
+  let settleInFlightSinceMs = 0;
+  let lastSettleWaitLogSec = Number.NEGATIVE_INFINITY;
+
+  /** 等待日志限流:在飞期间每分钟至多一行(含首次超时那一拍)。 */
+  function logSettleWait(n: number, nowSec: number): void {
+    if (nowSec - lastSettleWaitLogSec < SETTLE_WAIT_LOG_EVERY_SEC) return;
+    lastSettleWaitLogSec = nowSec;
+    const waited = Math.max(0, nowMs() - settleInFlightSinceMs);
+    console.warn(`[updown] settlement meta fetch in flight (${n} pending, waited ${waited}ms)`);
+  }
+
+  /**
+   * 结算 meta:单次在飞、最多等 SETTLE_WAIT_MS(与 runDiscovery 同款)。返回 null = 本拍拿不到(上一次还在飞 / 超时 /
+   * 失败),本拍不结算。超时的那次不取消、也不再起第二次:它返回时结果已进 market_meta 缓存,下一拍重新请求即命中。
+   */
+  async function fetchSettleMetas(ids: string[], nowSec: number): Promise<Record<string, MarketMeta> | null> {
+    if (settleInFlight) {
+      logSettleWait(ids.length, nowSec);
+      return null;
+    }
+    let started: Promise<Record<string, MarketMeta>>;
+    try {
+      started = getMeta(ids);
+    } catch (e) {
+      started = Promise.reject(e);
+    }
+    const p = started
+      .catch((e: unknown) => {
+        console.warn(`[updown] settlement meta fetch failed: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      })
+      .finally(() => {
+        settleInFlight = null;
+      });
+    settleInFlight = p;
+    settleInFlightSinceMs = nowMs();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timedOut = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), SETTLE_WAIT_MS);
+    });
+    const r = await Promise.race([p, timedOut]);
+    if (timer) clearTimeout(timer);
+    if (r === "timeout") {
+      logSettleWait(ids.length, nowSec);
+      return null;
+    }
+    return r;
+  }
 
   /** 发现:单次在飞、最多等 DISCOVER_WAIT_MS,超时后结果在后台继续落库。 */
   async function runDiscovery(targets: DiscoveryTarget[], nowSec: number, sum: TickSummary): Promise<void> {
@@ -317,15 +380,11 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     for (const row of store.listVoidOnly(db, nowSec - SETTLE_GRACE_SEC)) {
       if (store.closeVoidMarket(db, row.condition_id, nowSec)) console.log(`[updown] closed void-only ${row.slug}`);
     }
-    const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC);
+    // 每拍只取最早的 SETTLE_BATCH_MAX 个:积压再大,单拍请求也有上界。
+    const pending = store.listSettleable(db, nowSec - SETTLE_GRACE_SEC, SETTLE_BATCH_MAX);
     if (pending.length === 0) return { settled: 0, stuck: 0 };
-    let metas: Record<string, MarketMeta> = {};
-    try {
-      metas = await getMeta(pending.map((p) => p.condition_id));
-    } catch (e) {
-      console.warn(`[updown] settlement meta fetch failed: ${e instanceof Error ? e.message : String(e)}`);
-      return { settled: 0, stuck: 0 };
-    }
+    const metas = await fetchSettleMetas(pending.map((p) => p.condition_id), nowSec);
+    if (!metas) return { settled: 0, stuck: 0 };
     let settled = 0;
     let stuck = 0;
     for (const row of pending) {

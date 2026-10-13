@@ -7,6 +7,8 @@ import {
   createUpdownRunner,
   DISCOVER_WAIT_MS,
   DISCOVERY_STALL_RED_SEC,
+  SETTLE_BATCH_MAX,
+  SETTLE_WAIT_MS,
   type RunnerDeps,
   type SessionLike,
   type TickSummary,
@@ -15,6 +17,7 @@ import type { SessionOpts, SessionStatus } from "./recorder";
 import { DEFAULT_UPDOWN_SETTINGS, setUpdownSettings } from "./settings";
 import * as store from "./store";
 import { DURATION_SEC, slugFor } from "./slugs";
+import { VARIANTS } from "./variants";
 
 const T0 = 1_800_000_000; // 同时是 5m 与 15m 边界
 const FEE = { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 };
@@ -68,7 +71,31 @@ const findNothing = async (targets: DiscoveryTarget[]) => ({
 const book = (bestBid: number): AssetBook =>
   fromSnapshot({ bids: [{ price: String(bestBid), size: "500" }, { price: "0.01", size: "9000" }], asks: [{ price: String(bestBid + 0.01), size: "500" }] });
 
-function setup(enabled = true, opts: { metaNever?: boolean; discover?: RunnerDeps["discover"] } = {}) {
+/** gamma 对一个已 closed 市场的 meta;outcomePrices 默认 [1, 0](Up 胜),[] = 终局价不可用(price_unusable)。 */
+const closedMeta = (m: store.UpdownMarketRow, outcomePrices: number[] = [1, 0]): MarketMeta => ({
+  conditionId: m.condition_id, volume24hr: null, liquidity: null, endDate: null, closed: true, category: "Crypto",
+  outcomes: ["Up", "Down"], outcomePrices, clobTokenIds: [m.up_token, m.down_token],
+  feesEnabled: true, feeType: "crypto_fees_v2", feeSchedule: FEE, umaDisputed: false, gameStartTime: null, eventStartTime: null,
+});
+
+interface SetupOpts {
+  metaNever?: boolean;
+  discover?: RunnerDeps["discover"];
+  /** 每次 getMeta 先等它返回(卡住 / 闸门用例)。 */
+  metaDelay?: () => Promise<void>;
+  /** 替代默认的「窗口结束 60 秒后 Up 胜」;返回 null = gamma 查不到这个市场。 */
+  metaFor?: (m: store.UpdownMarketRow, metaNowSec: number) => MarketMeta | null;
+}
+
+/** 在库里直接造一个已结束、有一轮 ended 的过去市场(不经 runner;coin 用 settings 之外的币,免得与发现撞车)。 */
+function seedEnded(db: ReturnType<typeof openDb>, coin: string, ws: number, cid = `${coin}-5m-${ws}`): string {
+  store.upsertMarket(db, { conditionId: cid, slug: slugFor(coin, "5m", ws), coin, duration: "5m", windowStart: ws, windowEnd: ws + 300, upToken: `${cid}-up`, downToken: `${cid}-down`, feesEnabled: true, feeSchedule: FEE }, ws - 600);
+  store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, ws);
+  store.endMarket(db, cid, { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: ws + 315, voidReason: null });
+  return cid;
+}
+
+function setup(enabled = true, opts: SetupOpts = {}) {
   const db = openDb(":memory:");
   setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled, coins: ["btc"], execDelayMs: 0 });
   let now = 0;
@@ -77,16 +104,14 @@ function setup(enabled = true, opts: { metaNever?: boolean; discover?: RunnerDep
   const metaCalls: string[][] = [];
   const getMeta = async (ids: string[]) => {
     metaCalls.push([...ids]);
+    if (opts.metaDelay) await opts.metaDelay();
     const out: Record<string, MarketMeta> = {};
     if (opts.metaNever) return out; // 模拟 gamma 永远查不到终局
     for (const id of ids) {
       const m = store.getMarket(db, id)!;
-      if (metaNow < m.window_end + 60) continue; // 结算前 gamma 查不到终局
-      out[id] = {
-        conditionId: id, volume24hr: null, liquidity: null, endDate: null, closed: true, category: "Crypto",
-        outcomes: ["Up", "Down"], outcomePrices: [1, 0], clobTokenIds: [m.up_token, m.down_token],
-        feesEnabled: true, feeType: "crypto_fees_v2", feeSchedule: FEE, umaDisputed: false, gameStartTime: null, eventStartTime: null,
-      };
+      // 默认:结算前(窗口结束 60 秒内)gamma 查不到终局
+      const meta = opts.metaFor ? opts.metaFor(m, metaNow) : metaNow < m.window_end + 60 ? null : closedMeta(m);
+      if (meta) out[id] = meta;
     }
     return out;
   };
@@ -580,6 +605,110 @@ describe("createUpdownRunner", () => {
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 0 });
     const on = await tick(s + 1300);
     expect(on).toMatchObject({ enabled: true, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 1 });
+    db.close();
+  });
+
+  // 结算 meta 拉取(fetchWithRetry 每块 4 × 10 秒、两遍扫描)在 gamma 故障时能卡几分钟:卡住整拍就不开会话、
+  // 窗口全 void、积压更大。与发现层同款:单次在飞、每拍最多等 SETTLE_WAIT_MS、每拍最多 SETTLE_BATCH_MAX 个。
+  it("结算 meta 卡住:tick 最多等 SETTLE_WAIT_MS 就返回、本拍不结算;下一拍不再拉取也不再等,照常开下一窗口连接并挂起", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r)); // 真 setImmediate:排空全部微任务
+    const { db, tick, metaCalls } = setup(true, { metaDelay: () => new Promise<void>(() => {}) }); // 永不返回
+    await tick(T0 - 20); // T0 会话已开,T0 市场同拍挂起
+    await tick(T0 + 320); // T0 5m 收尾为 ended,还没过结算宽限
+    expect(metaCalls).toEqual([]);
+
+    let done = false;
+    const first = tick(T0 + 340).then((r) => {
+      done = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const s1 = await first; // 预算到点即返回,拉取仍在飞
+    expect(s1.settled).toBe(0);
+    expect(metaCalls).toEqual([["btc-5m-1800000000"]]);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
+    expect(store.getRecorderStatus(db)).toMatchObject({ lastTickSec: T0 + 340, pendingSettlement: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+    const waits = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] settlement meta fetch in flight"));
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toMatch(/^\[updown\] settlement meta fetch in flight \(1 pending, waited \d+ms\)$/);
+
+    // T0+580:拉取仍在飞 → 不起第二次、不等预算(不推进假计时器也立即返回);T0+600 窗口的连接照常提前打开、
+    // T0+600 市场照常挂起
+    let done2 = false;
+    const second = tick(T0 + 580).then((r) => {
+      done2 = true;
+      return r;
+    });
+    await flush();
+    expect(done2).toBe(true);
+    const s2 = await second;
+    expect(metaCalls).toHaveLength(1);
+    expect(s2.armed).toBe(1);
+    expect(sessionOf("btc-5m-1800000600-up").stopped).toBe(false);
+    expect(store.getMarket(db, "btc-5m-1800000600")?.status).toBe("live");
+    expect(store.getRecorderStatus(db)).toMatchObject({ lastTickSec: T0 + 580 });
+    db.close();
+  });
+
+  it("结算拉取在飞时下一拍不起第二次;它返回后的下一拍重新请求即结算;等待日志每分钟至多一行,报在飞时长", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const flush = () => new Promise<void>((r) => setImmediate(r));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let gated = true;
+    const { db, tick, metaCalls } = setup(true, { metaDelay: () => (gated ? gate : Promise.resolve()) });
+    await tick(T0 - 20);
+    await tick(T0 + 320);
+
+    const first = tick(T0 + 340);
+    await vi.advanceTimersByTimeAsync(SETTLE_WAIT_MS);
+    expect((await first).settled).toBe(0);
+    expect(await tick(T0 + 350)).toMatchObject({ settled: 0 }); // 仍在飞:不起第二次,也不等预算
+    expect(await tick(T0 + 400)).toMatchObject({ settled: 0 });
+    expect(metaCalls).toEqual([["btc-5m-1800000000"]]);
+    const waits = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] settlement meta fetch in flight"));
+    // T0+340 超时记一行;T0+350 距上一行不到 60 秒不记;T0+400 满 60 秒再记一行,报从开始拉取算起的在飞时长
+    expect(waits).toHaveLength(2);
+    expect(waits[1]).toBe("[updown] settlement meta fetch in flight (1 pending, waited 60000ms)");
+
+    gated = false;
+    release();
+    await flush(); // 在飞的那次返回(本拍结果丢弃:生产里 getMarketMeta 已把它写进 market_meta 缓存)
+    const s = await tick(T0 + 410);
+    expect(metaCalls).toHaveLength(2);
+    expect(s.settled).toBe(1);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "settled", winner: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+    db.close();
+  });
+
+  it("积压超过 SETTLE_BATCH_MAX:每拍只拉取并结算按 window_end 最早的 40 个,下一拍接着结余下的", async () => {
+    expect(SETTLE_BATCH_MAX).toBe(40);
+    const { db, tick, metaCalls } = setup();
+    // 越晚的窗口越先插、condition_id 字典序也与窗口先后相反:证明取的是 window_end 最早的,而不是插入顺序或主键顺序
+    const cids: string[] = [];
+    for (let k = 1; k <= 45; k++) cids.push(seedEnded(db, "eth", T0 - 300 * (k + 10), `bk-${String(k).padStart(2, "0")}`));
+    const oldestFirst = [...cids].reverse();
+    expect(store.listSettleable(db, T0)).toHaveLength(45);
+
+    const s1 = await tick(T0 - 100);
+    expect(metaCalls).toEqual([oldestFirst.slice(0, 40)]);
+    expect(s1.settled).toBe(40);
+    for (const cid of oldestFirst.slice(0, 40)) expect(store.getMarket(db, cid)?.status).toBe("settled");
+    for (const cid of oldestFirst.slice(40)) expect(store.getMarket(db, cid)?.status).toBe("ended");
+    // 状态行的待结算计数仍是全量(不受批次上限截断)
+    expect(store.getRecorderStatus(db)).toMatchObject({ pendingSettlement: 5 });
+
+    const s2 = await tick(T0 - 90);
+    expect(metaCalls[1]).toEqual(oldestFirst.slice(40));
+    expect(s2.settled).toBe(5);
+    expect(store.listSettleable(db, T0)).toEqual([]);
     db.close();
   });
 });

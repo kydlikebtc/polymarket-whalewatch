@@ -224,16 +224,20 @@ export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void 
   })();
 }
 
-/** 待结算 = 已结束且至少还有一轮 ended(全 void 的市场走 closeVoidMarket,不去问 gamma)。 */
-export function listSettleable(db: DB, beforeSec: number): UpdownMarketRow[] {
-  return db
-    .prepare(
-      `SELECT m.* FROM updown_markets m
+/**
+ * 待结算 = 已结束且至少还有一轮 ended(全 void 的市场走 closeVoidMarket,不去问 gamma)。按 window_end 升序;
+ * 给 limit 只取最早的 limit 个(结算每拍的批次上限),不给取全部(状态行的待结算计数)。
+ */
+export function listSettleable(db: DB, beforeSec: number, limit?: number): UpdownMarketRow[] {
+  const sql = `SELECT m.* FROM updown_markets m
         WHERE m.status = 'ended' AND m.window_end <= ?
           AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')
-        ORDER BY m.window_end`,
-    )
-    .all(beforeSec) as UpdownMarketRow[];
+        ORDER BY m.window_end`;
+  return (
+    limit == null
+      ? db.prepare(sql).all(beforeSec)
+      : db.prepare(`${sql} LIMIT ?`).all(beforeSec, limit)
+  ) as UpdownMarketRow[];
 }
 
 /** 已结束但没有任何 ended 轮(全部 void)的市场:直接收档,不查 gamma、不会被判 stuck。 */
