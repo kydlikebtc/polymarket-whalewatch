@@ -1,0 +1,419 @@
+import type { DB } from "../db";
+import { parseFeeSchedule } from "../fees";
+import type { CycleResult } from "./cycle";
+import type { DiscoveredMarket } from "./discovery";
+import type {
+  CycleStatus,
+  Duration,
+  FeeInfo,
+  Fill,
+  MarketStatus,
+  Side,
+  Trigger,
+  Variant,
+} from "./types";
+
+export interface UpdownMarketRow {
+  condition_id: string;
+  slug: string;
+  coin: string;
+  duration: Duration;
+  window_start: number;
+  window_end: number;
+  up_token: string;
+  down_token: string;
+  fees_enabled: number;
+  fee_json: string | null;
+  status: MarketStatus;
+  winner: number | null;
+  downtime_sec: number;
+  msg_count: number;
+  path_json: string | null;
+  resolved_at: number | null;
+  discovered_at: number;
+}
+
+export interface UpdownCycleRow {
+  id: number;
+  condition_id: string;
+  variant: string;
+  coin: string;
+  duration: Duration;
+  window_start: number;
+  notional: number;
+  shares: number;
+  status: CycleStatus;
+  fills_json: string;
+  triggers_json: string;
+  up_sold: number;
+  down_sold: number;
+  proceeds: number;
+  fee_usd: number | null;
+  fee_known: number;
+  slippage_usd: number;
+  redeem_usd: number | null;
+  pnl_gross: number | null;
+  pnl_net: number | null;
+  scenario: string | null;
+  flags_json: string;
+  void_reason: string | null;
+  created_at: number;
+  settled_at: number | null;
+}
+
+export const utcDay = (sec: number): string =>
+  new Date(sec * 1000).toISOString().slice(0, 10);
+
+export function feeInfoOf(
+  row: Pick<UpdownMarketRow, "fees_enabled" | "fee_json">,
+): FeeInfo {
+  let schedule = null;
+  if (row.fee_json) {
+    try {
+      schedule = parseFeeSchedule(JSON.parse(row.fee_json));
+    } catch {
+      schedule = null;
+    }
+  }
+  return { feesEnabled: row.fees_enabled === 1, schedule };
+}
+
+export function upsertMarket(db: DB, m: DiscoveredMarket, nowSec: number): boolean {
+  const r = db
+    .prepare(
+      `INSERT OR IGNORE INTO updown_markets
+         (condition_id, slug, coin, duration, window_start, window_end, up_token, down_token,
+          fees_enabled, fee_json, status, discovered_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,'upcoming',?)`,
+    )
+    .run(
+      m.conditionId,
+      m.slug,
+      m.coin,
+      m.duration,
+      m.windowStart,
+      m.windowEnd,
+      m.upToken,
+      m.downToken,
+      m.feesEnabled ? 1 : 0,
+      m.feeSchedule ? JSON.stringify(m.feeSchedule) : null,
+      nowSec,
+    );
+  return r.changes === 1;
+}
+
+export function getMarket(db: DB, conditionId: string): UpdownMarketRow | null {
+  return (
+    (db.prepare("SELECT * FROM updown_markets WHERE condition_id = ?").get(conditionId) as
+      | UpdownMarketRow
+      | undefined) ?? null
+  );
+}
+
+export function getMarketBySlug(db: DB, slug: string): UpdownMarketRow | null {
+  return (
+    (db.prepare("SELECT * FROM updown_markets WHERE slug = ?").get(slug) as
+      | UpdownMarketRow
+      | undefined) ?? null
+  );
+}
+
+export function listMarketsByStatus(db: DB, statuses: MarketStatus[]): UpdownMarketRow[] {
+  if (statuses.length === 0) return [];
+  const q = statuses.map(() => "?").join(",");
+  return db
+    .prepare(`SELECT * FROM updown_markets WHERE status IN (${q}) ORDER BY window_start`)
+    .all(...statuses) as UpdownMarketRow[];
+}
+
+/** 与 [windowStart, windowStart+300) 相交、尚未结束的市场 —— 一条 5 分钟连接要订阅的 token 来源。 */
+export function marketsForWindow(db: DB, windowStart: number): UpdownMarketRow[] {
+  return db
+    .prepare(
+      `SELECT * FROM updown_markets
+        WHERE window_start < ? AND window_end > ? AND status IN ('upcoming','live')
+        ORDER BY window_start`,
+    )
+    .all(windowStart + 300, windowStart) as UpdownMarketRow[];
+}
+
+export function setMarketLive(db: DB, conditionId: string): void {
+  db.prepare("UPDATE updown_markets SET status='live' WHERE condition_id = ? AND status='upcoming'").run(
+    conditionId,
+  );
+}
+
+export function openCycles(
+  db: DB,
+  m: UpdownMarketRow,
+  variants: readonly Variant[],
+  notional: number,
+  nowSec: number,
+): void {
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO updown_cycles
+       (condition_id, variant, coin, duration, window_start, notional, shares, status, created_at)
+     VALUES (?,?,?,?,?,?,?,'armed',?)`,
+  );
+  db.transaction(() => {
+    for (const v of variants) {
+      ins.run(m.condition_id, v.code, m.coin, m.duration, m.window_start, notional, notional, nowSec);
+    }
+  })();
+}
+
+export function listCyclesOf(db: DB, conditionId: string, status?: CycleStatus): UpdownCycleRow[] {
+  return status
+    ? (db
+        .prepare("SELECT * FROM updown_cycles WHERE condition_id = ? AND status = ? ORDER BY variant")
+        .all(conditionId, status) as UpdownCycleRow[])
+    : (db
+        .prepare("SELECT * FROM updown_cycles WHERE condition_id = ? ORDER BY variant")
+        .all(conditionId) as UpdownCycleRow[]);
+}
+
+/** 触发/成交发生即落库(崩溃最多丢几秒);只写还在挂着的轮。 */
+export function saveCycleProgress(
+  db: DB,
+  conditionId: string,
+  variant: string,
+  fills: Fill[],
+  triggers: Trigger[],
+): void {
+  db.prepare(
+    "UPDATE updown_cycles SET fills_json = ?, triggers_json = ? WHERE condition_id = ? AND variant = ? AND status = 'armed'",
+  ).run(JSON.stringify(fills), JSON.stringify(triggers), conditionId, variant);
+}
+
+export interface EndMarketInput {
+  pathJson: string | null;
+  msgCount: number;
+  downtimeSec: number;
+  nowSec: number;
+  /** 非 null = 整窗所有轮 void(断线 / 引擎重启 / 停用)。 */
+  voidReason: string | null;
+}
+
+const VOID_DAILY = `
+INSERT INTO updown_daily (day, variant, coin, duration, n_void, updated_at)
+VALUES (?,?,?,?,1,?)
+ON CONFLICT(day, variant, coin, duration) DO UPDATE SET n_void = n_void + 1, updated_at = excluded.updated_at`;
+
+export function endMarket(db: DB, conditionId: string, p: EndMarketInput): void {
+  const row = getMarket(db, conditionId);
+  if (!row) return;
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE updown_markets SET status='ended', path_json = ?, msg_count = ?, downtime_sec = ? WHERE condition_id = ?",
+    ).run(p.pathJson, p.msgCount, p.downtimeSec, conditionId);
+    if (p.voidReason) {
+      const vars = db
+        .prepare("SELECT variant FROM updown_cycles WHERE condition_id = ? AND status = 'armed'")
+        .all(conditionId) as { variant: string }[];
+      db.prepare(
+        "UPDATE updown_cycles SET status='void', void_reason = ? WHERE condition_id = ? AND status = 'armed'",
+      ).run(p.voidReason, conditionId);
+      const bump = db.prepare(VOID_DAILY);
+      const day = utcDay(row.window_start);
+      for (const v of vars) bump.run(day, v.variant, row.coin, row.duration, p.nowSec);
+    } else {
+      db.prepare("UPDATE updown_cycles SET status='ended' WHERE condition_id = ? AND status = 'armed'").run(
+        conditionId,
+      );
+    }
+  })();
+}
+
+export function listSettleable(db: DB, beforeSec: number): UpdownMarketRow[] {
+  return db
+    .prepare("SELECT * FROM updown_markets WHERE status = 'ended' AND window_end <= ? ORDER BY window_end")
+    .all(beforeSec) as UpdownMarketRow[];
+}
+
+const SETTLE_CYCLE = `
+UPDATE updown_cycles SET status='settled', fills_json = @fills, triggers_json = @triggers,
+  up_sold = @up_sold, down_sold = @down_sold, proceeds = @proceeds, fee_usd = @fee_usd, fee_known = @fee_known,
+  slippage_usd = @slippage, redeem_usd = @redeem, pnl_gross = @pnl_gross, pnl_net = @pnl_net,
+  scenario = @scenario, flags_json = @flags, settled_at = @now
+WHERE condition_id = @cid AND variant = @variant AND status = 'ended'`;
+
+const SETTLE_DAILY = `
+INSERT INTO updown_daily (day, variant, coin, duration, n, n_no_trigger, n_loser_stopped, n_winner_stopped,
+  n_both_stopped, n_fills, n_fee_unknown, n_unfilled_loss, pnl_net_sum, pnl_gross_sum, fee_sum, slippage_sum,
+  win_sum, n_win, loss_sum, n_loss, updated_at)
+VALUES (@day, @variant, @coin, @duration, 1, @no_trigger, @loser, @winner, @both, @fills, @fee_unknown,
+  @unfilled_loss, @pnl_net, @pnl_gross, @fee, @slip, @win, @n_win, @loss, @n_loss, @now)
+ON CONFLICT(day, variant, coin, duration) DO UPDATE SET
+  n = n + 1,
+  n_no_trigger = n_no_trigger + excluded.n_no_trigger,
+  n_loser_stopped = n_loser_stopped + excluded.n_loser_stopped,
+  n_winner_stopped = n_winner_stopped + excluded.n_winner_stopped,
+  n_both_stopped = n_both_stopped + excluded.n_both_stopped,
+  n_fills = n_fills + excluded.n_fills,
+  n_fee_unknown = n_fee_unknown + excluded.n_fee_unknown,
+  n_unfilled_loss = n_unfilled_loss + excluded.n_unfilled_loss,
+  pnl_net_sum = pnl_net_sum + excluded.pnl_net_sum,
+  pnl_gross_sum = pnl_gross_sum + excluded.pnl_gross_sum,
+  fee_sum = fee_sum + excluded.fee_sum,
+  slippage_sum = slippage_sum + excluded.slippage_sum,
+  win_sum = win_sum + excluded.win_sum,
+  n_win = n_win + excluded.n_win,
+  loss_sum = loss_sum + excluded.loss_sum,
+  n_loss = n_loss + excluded.n_loss,
+  updated_at = excluded.updated_at`;
+
+/**
+ * 一次结清该市场全部 ended 轮。cycles 行 changes≠1 的(已结算 / void)跳过且不进日汇总
+ * —— 重复调用不会把日汇总累加两次。返回实际结算的轮数。
+ */
+export function settleMarket(
+  db: DB,
+  conditionId: string,
+  winner: Side,
+  results: { variant: string; result: CycleResult }[],
+  nowSec: number,
+): number {
+  const row = getMarket(db, conditionId);
+  if (!row) return 0;
+  const upd = db.prepare(SETTLE_CYCLE);
+  const daily = db.prepare(SETTLE_DAILY);
+  const day = utcDay(row.window_start);
+  let settled = 0;
+  db.transaction(() => {
+    for (const { variant, result: r } of results) {
+      const pnlForSums = r.pnlNet ?? r.pnlGross;
+      const changed = upd.run({
+        fills: JSON.stringify(r.fills),
+        triggers: JSON.stringify(r.triggers),
+        up_sold: r.upSold,
+        down_sold: r.downSold,
+        proceeds: r.proceeds,
+        fee_usd: r.feeUsd,
+        fee_known: r.feeUsd == null ? 0 : 1,
+        slippage: r.slippageUsd,
+        redeem: r.redeemUsd,
+        pnl_gross: r.pnlGross,
+        pnl_net: r.pnlNet,
+        scenario: r.scenario,
+        flags: JSON.stringify(r.flags),
+        now: nowSec,
+        cid: conditionId,
+        variant,
+      }).changes;
+      if (changed !== 1) continue;
+      settled++;
+      const isWin = r.scenario === "loser_stopped";
+      const isLoss = r.scenario === "winner_stopped" || r.scenario === "both_stopped";
+      daily.run({
+        day,
+        variant,
+        coin: row.coin,
+        duration: row.duration,
+        no_trigger: r.scenario === "no_trigger" ? 1 : 0,
+        loser: isWin ? 1 : 0,
+        winner: r.scenario === "winner_stopped" ? 1 : 0,
+        both: r.scenario === "both_stopped" ? 1 : 0,
+        fills: r.fills.length,
+        fee_unknown: r.feeUsd == null ? 1 : 0,
+        // 触发了却始终没成交的「反转」轮:盈亏与持有到结算相同,不能算进反转率。
+        unfilled_loss: isLoss && r.flags.includes("unfilled") ? 1 : 0,
+        pnl_net: pnlForSums,
+        pnl_gross: r.pnlGross,
+        fee: r.feeUsd ?? 0,
+        slip: r.slippageUsd,
+        win: isWin ? pnlForSums : 0,
+        n_win: isWin ? 1 : 0,
+        loss: isLoss ? pnlForSums : 0,
+        n_loss: isLoss ? 1 : 0,
+        now: nowSec,
+      });
+    }
+    db.prepare(
+      "UPDATE updown_markets SET status='settled', winner = ?, resolved_at = ? WHERE condition_id = ?",
+    ).run(winner === "up" ? 0 : 1, nowSec, conditionId);
+  })();
+  return settled;
+}
+
+export function markStuck(db: DB, conditionId: string): void {
+  db.prepare("UPDATE updown_markets SET status='stuck' WHERE condition_id = ? AND status='ended'").run(
+    conditionId,
+  );
+}
+
+export function pruneRetention(
+  db: DB,
+  nowSec: number,
+  days: { path: number; cycle: number },
+): { paths: number; cycles: number; markets: number; sessions: number } {
+  const pathBefore = nowSec - days.path * 86_400;
+  const cycleBefore = nowSec - days.cycle * 86_400;
+  const paths = db
+    .prepare("UPDATE updown_markets SET path_json = NULL WHERE path_json IS NOT NULL AND window_end < ?")
+    .run(pathBefore).changes;
+  const cycles = db
+    .prepare("DELETE FROM updown_cycles WHERE window_start < ? AND status IN ('settled','void')")
+    .run(cycleBefore).changes;
+  const markets = db
+    .prepare("DELETE FROM updown_markets WHERE window_end < ? AND status IN ('settled','stuck')")
+    .run(cycleBefore).changes;
+  const sessions = db.prepare("DELETE FROM updown_sessions WHERE opened_at < ?").run(nowSec - 7 * 86_400)
+    .changes;
+  return { paths, cycles, markets, sessions };
+}
+
+export function openSessionRow(
+  db: DB,
+  p: { windowStart: number; openedAt: number; assets: number },
+): number {
+  return Number(
+    db
+      .prepare("INSERT INTO updown_sessions (window_start, opened_at, assets) VALUES (?,?,?)")
+      .run(p.windowStart, p.openedAt, p.assets).lastInsertRowid,
+  );
+}
+
+export function closeSessionRow(
+  db: DB,
+  id: number,
+  p: { closedAt: number; msgs: number; reconnects: number; downtimeMs: number; error: string | null },
+): void {
+  db.prepare(
+    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, error = ? WHERE id = ?",
+  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.error, id);
+}
+
+export interface RecorderStatus {
+  enabled: boolean;
+  updatedAt: number;
+  lastTickSec: number;
+  sessions: {
+    windowStart: number;
+    connected: boolean;
+    msgs: number;
+    reconnects: number;
+    lastMsgMs: number | null;
+  }[];
+  liveMarkets: number;
+  pendingSettlement: number;
+  msgsPerSec: number;
+}
+
+const STATUS_KEY = "updown_recorder_status";
+
+/** 录制器实时状态走 config 表:页面只读库,不读进程内存(ARCHITECTURE「只在 SQLite 相遇」)。 */
+export function setRecorderStatus(db: DB, s: RecorderStatus): void {
+  db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(STATUS_KEY, JSON.stringify(s));
+}
+
+export function getRecorderStatus(db: DB): RecorderStatus | null {
+  const row = db.prepare("SELECT value FROM config WHERE key = ?").get(STATUS_KEY) as
+    | { value: string | null }
+    | undefined;
+  if (!row?.value) return null;
+  try {
+    return JSON.parse(row.value) as RecorderStatus;
+  } catch {
+    return null;
+  }
+}
