@@ -6,6 +6,8 @@ class FakeWs implements WsLike {
   static all: FakeWs[] = [];
   sent: string[] = [];
   closed = false;
+  /** 置 true 时 close() 不回调 onclose —— 模拟 Node/undici 遇到不回应的对端停在 CLOSING。 */
+  silentClose = false;
   onopen: ((ev: unknown) => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
@@ -19,7 +21,7 @@ class FakeWs implements WsLike {
   close(ev: { code?: number; reason?: string } = {}) {
     if (this.closed) return;
     this.closed = true;
-    this.onclose?.(ev);
+    if (!this.silentClose) this.onclose?.(ev);
   }
   open() {
     this.onopen?.({});
@@ -45,8 +47,9 @@ describe("RecorderSession", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
     FakeWs.all = [];
-    // 断线 / 判死 / 工厂抛错都会 warn:静音,需要时用 vi.mocked(console.warn) 断言
+    // 断线 / 判死 / 工厂抛错会 warn,open 会 log:静音,需要时用 vi.mocked(console.warn) 断言
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -159,5 +162,98 @@ describe("RecorderSession", () => {
     vi.advanceTimersByTime(50);
     expect(calls).toBe(2);
     t.stop();
+  });
+
+  it("判死即接管:close() 之后 onclose 不来也照样收尾重连,断线回溯到最后一帧", () => {
+    const { s } = make();
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    ws.emit("PONG");
+    ws.silentClose = true;
+    vi.advanceTimersByTime(20_000);
+    expect(s.status().connected).toBe(false);
+    expect(s.status().reconnects).toBe(1);
+    expect(s.status().lastClose).toEqual({ code: null, reason: "silent" });
+    expect(ws.closed).toBe(true);
+    vi.advanceTimersByTime(100);
+    expect(FakeWs.all).toHaveLength(2);
+    FakeWs.all[1].open();
+    // 最后一帧 1_000_000,判死 1_020_000,新连接 open 1_020_100:从最后一帧起整段计入未覆盖
+    expect(s.downtimeMsWithin(1_000_000, 1_020_100)).toBe(20_100);
+    s.stop();
+  });
+
+  it("首帧前判死:open 之后一帧都没收到,超过 deadAfterMs 同样判死重连", () => {
+    const { s } = make();
+    s.start();
+    FakeWs.all[0].open();
+    vi.advanceTimersByTime(20_000);
+    expect(s.status().reconnects).toBe(1);
+    s.stop();
+  });
+
+  it("被抛弃的旧 socket 迟到的事件不影响新连接", () => {
+    const { s } = make();
+    s.start();
+    const old = FakeWs.all[0];
+    old.open();
+    // 判死前先留住旧回调的引用:即使回调被摘除后仍有人调用,身份守卫也必须挡住
+    const late = { onopen: old.onopen, onmessage: old.onmessage, onerror: old.onerror, onclose: old.onclose };
+    old.silentClose = true;
+    vi.advanceTimersByTime(20_000);
+    vi.advanceTimersByTime(100);
+    FakeWs.all[1].open();
+    const before = s.status();
+    const oldSent = old.sent.length;
+    expect([old.onopen, old.onmessage, old.onerror, old.onclose]).toEqual([null, null, null, null]);
+    late.onopen?.({});
+    late.onmessage?.({ data: BOOK });
+    late.onerror?.({ message: "late" });
+    late.onclose?.({ code: 1006, reason: "" });
+    old.silentClose = false;
+    old.close();
+    expect(s.status()).toMatchObject({ connected: true, reconnects: 1, msgs: before.msgs, errors: before.errors });
+    expect(old.sent).toHaveLength(oldSent);
+    s.stop();
+  });
+
+  it("消息处理异常不外抛:onBook 抛错只计数、下一帧照常回调;price_changes 里的 null 条目跳过", () => {
+    let calls = 0;
+    const { s } = make({
+      onBook: () => {
+        calls++;
+        if (calls === 1) throw new Error("db locked");
+      },
+    });
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    expect(() => ws.emit(BOOK)).not.toThrow();
+    expect(s.status().errors).toBe(1);
+    ws.emit(BOOK);
+    expect(calls).toBe(2);
+    const PC_WITH_NULL = JSON.stringify({ event_type: "price_change", market: "0xm", timestamp: "1000900",
+      price_changes: [null, { asset_id: "A", price: "0.11", size: "3", side: "BUY", best_bid: "0.11", best_ask: "0.13" }] });
+    expect(() => ws.emit(PC_WITH_NULL)).not.toThrow();
+    expect(calls).toBe(3);
+    expect(s.books.get("A")?.bestBid).toBe(0.11);
+    expect(s.status().errors).toBe(1);
+    s.stop();
+  });
+
+  it("stop 收尾:connected 立即归 false,旧 socket 再来的消息不计数", () => {
+    const { s, books } = make();
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    ws.emit(BOOK);
+    ws.silentClose = true; // 真实 WebSocket 的 onclose 是异步的,对端不回应时甚至不来
+    s.stop();
+    expect(s.status().connected).toBe(false);
+    const msgs = s.status().msgs;
+    ws.emit(BOOK);
+    expect(s.status().msgs).toBe(msgs);
+    expect(books).toHaveLength(1);
   });
 });

@@ -47,7 +47,7 @@ export interface SessionStatus {
   errors: number;
   lastMsgMs: number | null;
   startedAtMs: number | null;
-  /** 最近一次 close 事件的 code / reason(Task 0 见过服务端以 1013 "slow consumer" 主动断开)。 */
+  /** 最近一次连接关闭的 code / reason(判死为 {code:null, reason:"silent"});服务端 1013「slow consumer」要靠它诊断。 */
   lastClose: { code: number | null; reason: string } | null;
 }
 
@@ -65,26 +65,33 @@ export class RecorderSession {
   private reconnects = 0;
   private errors = 0;
   private lastMsgMs: number | null = null;
+  /** 本条连接最近一次收到任何帧的时刻(open 时初始化):判死只看它,首帧之前同样可判死。 */
+  private lastRxMs: number | null = null;
   private startedAtMs: number | null = null;
-  private lastClose: SessionStatus["lastClose"] = null;
   private downSince: number | null = null;
+  private lastClose: { code: number | null; reason: string } | null = null;
   private readonly downtime: { from: number; to: number }[] = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly warned = new Set<string>();
   private readonly o: Required<SessionOpts>;
 
   constructor(opts: SessionOpts) {
+    // 逐字段 ??:显式传 undefined 不得把默认值冲成 undefined(1ms 心跳 / 重连风暴)。
     this.o = {
-      factory: defaultFactory,
-      nowMs: () => Date.now(),
-      pingIntervalMs: 10_000,
-      deadAfterMs: 10_000,
-      backoffMs: [500, 1000, 2000, 4000, 8000],
-      ...opts,
+      assets: opts.assets,
+      onBook: opts.onBook,
+      factory: opts.factory ?? defaultFactory,
+      nowMs: opts.nowMs ?? (() => Date.now()),
+      pingIntervalMs: opts.pingIntervalMs ?? 10_000,
+      deadAfterMs: opts.deadAfterMs ?? 10_000,
+      backoffMs: opts.backoffMs && opts.backoffMs.length > 0 ? opts.backoffMs : [500, 1000, 2000, 4000, 8000],
     };
   }
 
+  /** 幂等:第二次 start 不再开第二条连接。 */
   start(): void {
+    if (this.startedAtMs != null) return;
     this.startedAtMs = this.o.nowMs();
     this.downSince = this.startedAtMs;
     this.connect();
@@ -93,8 +100,16 @@ export class RecorderSession {
   stop(): void {
     this.stopped = true;
     this.clearTimers();
-    this.ws?.close();
-    this.markDown();
+    const ws = this.ws;
+    this.ws = null;
+    this.detach(ws);
+    try {
+      ws?.close();
+    } catch {
+      /* 已关或未开,忽略 */
+    }
+    this.connected = false;
+    this.markDown(this.o.nowMs());
   }
 
   status(): SessionStatus {
@@ -111,7 +126,7 @@ export class RecorderSession {
     };
   }
 
-  /** [fromMs, toMs) 内没有连接的毫秒数(含 start 之前)—— 轮 void 判定的依据。 */
+  /** [fromMs, toMs) 内没有连接的毫秒数(含 start 之前、判死回溯到最后一帧的静默期)—— 轮 void 判定的依据。 */
   downtimeMsWithin(fromMs: number, toMs: number): number {
     const now = this.o.nowMs();
     const spans = [...this.downtime];
@@ -130,38 +145,64 @@ export class RecorderSession {
       ws = this.o.factory(MARKET_WS_URL);
     } catch (e) {
       this.errors++;
-      console.warn(`[updown] ws connect failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.warnOnce("connect", `[updown] ws connect failed: ${errMsg(e)}`);
       this.scheduleReconnect();
       return;
     }
     this.ws = ws;
+    // 每个回调都带身份守卫:被判死抛弃的旧 socket 迟到的事件不得碰新连接的状态。
     ws.onopen = () => {
+      if (this.ws !== ws) return;
+      const now = this.o.nowMs();
+      const down = this.downSince != null ? now - this.downSince : 0;
       this.connected = true;
       this.attempt = 0;
-      this.markUp();
+      this.lastRxMs = now;
+      this.markUp(now);
+      console.log(`[updown] ws open assets=${this.o.assets.length} down=${down}ms reconnects=${this.reconnects}`);
       ws.send(JSON.stringify({ assets_ids: this.o.assets, type: "market" }));
       this.startPing();
     };
-    ws.onmessage = (ev) => this.handle(ev.data);
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
+      this.handle(ev.data);
+    };
     ws.onerror = (ev) => {
+      if (this.ws !== ws) return;
       this.errors++;
-      const message = (ev as { message?: unknown } | null | undefined)?.message;
-      console.warn(`[updown] ws error${typeof message === "string" && message ? `: ${message}` : ""}`);
+      const m = (ev as { message?: unknown } | null)?.message;
+      console.warn(`[updown] ws error${typeof m === "string" && m ? ` ${m}` : ""}`);
     };
     ws.onclose = (ev) => {
-      const { code, reason } = (ev ?? {}) as { code?: number; reason?: string };
-      this.lastClose = { code: code ?? null, reason: reason ?? "" };
-      this.connected = false;
-      this.markDown();
-      this.clearTimers();
-      if (!this.stopped) {
-        this.reconnects++;
-        console.warn(
-          `[updown] ws closed, reconnect #${this.reconnects} code=${this.lastClose.code} reason=${this.lastClose.reason}`,
-        );
-        this.scheduleReconnect();
-      }
+      if (this.ws !== ws) return;
+      const e = (ev ?? {}) as { code?: unknown; reason?: unknown };
+      this.teardown(
+        { code: typeof e.code === "number" ? e.code : null, reason: typeof e.reason === "string" ? e.reason : "" },
+        this.o.nowMs(),
+      );
     };
+  }
+
+  /** 连接失效的唯一收尾入口(onclose 与判死共用)。at = 断线起点(判死时回溯到最后一帧)。 */
+  private teardown(close: { code: number | null; reason: string }, at: number): void {
+    this.detach(this.ws);
+    this.ws = null;
+    this.connected = false;
+    this.lastClose = close;
+    this.clearTimers();
+    this.markDown(at);
+    if (this.stopped) return;
+    this.reconnects++;
+    console.warn(`[updown] ws closed code=${close.code ?? "-"} reason=${close.reason || "-"}, reconnect #${this.reconnects}`);
+    this.scheduleReconnect();
+  }
+
+  private detach(ws: WsLike | null): void {
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
   }
 
   private scheduleReconnect(): void {
@@ -173,13 +214,23 @@ export class RecorderSession {
   private startPing(): void {
     this.pingTimer = setInterval(() => {
       const now = this.o.nowMs();
-      if (this.lastMsgMs != null && now - this.lastMsgMs > this.o.deadAfterMs) {
-        console.warn(`[updown] ws silent ${now - this.lastMsgMs}ms, forcing reconnect`);
-        this.ws?.close();
+      const ws = this.ws;
+      if (!ws) return;
+      if (this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs) {
+        // 对端静默:不等 onclose(Node/undici 对不回应的对端不挂计时器,可能几十秒都不触发),
+        // 就地接管:摘回调、收尾、重连,并把断线起点回溯到最后一帧 —— 静默期的盘口已不可信。
+        const silentSince = this.lastRxMs;
+        console.warn(`[updown] ws silent ${now - silentSince}ms, forcing reconnect`);
+        this.teardown({ code: null, reason: "silent" }, silentSince);
+        try {
+          ws.close();
+        } catch {
+          /* 忽略 */
+        }
         return;
       }
       try {
-        this.ws?.send("PING");
+        ws.send("PING");
       } catch {
         this.errors++;
       }
@@ -193,21 +244,28 @@ export class RecorderSession {
     this.reconnectTimer = null;
   }
 
-  private markDown(): void {
-    if (this.downSince == null) this.downSince = this.o.nowMs();
+  private markDown(at: number): void {
+    if (this.downSince == null) this.downSince = at;
   }
 
-  private markUp(): void {
+  private markUp(now: number): void {
     if (this.downSince != null) {
-      this.downtime.push({ from: this.downSince, to: this.o.nowMs() });
+      this.downtime.push({ from: this.downSince, to: now });
       this.downSince = null;
     }
+  }
+
+  private warnOnce(key: string, line: string): void {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    console.warn(line);
   }
 
   private handle(data: unknown): void {
     this.msgs++;
     const now = this.o.nowMs();
     this.lastMsgMs = now;
+    this.lastRxMs = now;
     const s = typeof data === "string" ? data : String(data);
     if (s === "PONG") return;
     if (s.includes('"event_type":"price_change"') && !PRICE_CHANGE_PARSE_RE.test(s)) {
@@ -219,11 +277,19 @@ export class RecorderSession {
       parsed = JSON.parse(s);
     } catch {
       this.errors++;
+      this.warnOnce("nonjson", `[updown] ws non-JSON frame: ${s.slice(0, 80)}`);
       return;
     }
     this.parsed++;
-    for (const m of Array.isArray(parsed) ? parsed : [parsed]) {
-      if (m && typeof m === "object") this.apply(m as Record<string, unknown>, now);
+    try {
+      for (const m of Array.isArray(parsed) ? parsed : [parsed]) {
+        if (m && typeof m === "object") this.apply(m as Record<string, unknown>, now);
+      }
+    } catch (e) {
+      // 盘口状态或 onBook(含落库)抛错不能杀死宿主进程(WS 监听器里的异常会变成未捕获异常):
+      // 计数 + 去重告警,丢掉这一帧。
+      this.errors++;
+      this.warnOnce("apply", `[updown] ws message handling failed: ${errMsg(e)}`);
     }
   }
 
@@ -244,10 +310,12 @@ export class RecorderSession {
       }
       case "price_change": {
         const changes = Array.isArray(m.price_changes) ? m.price_changes : [];
-        for (const ch of changes as Record<string, unknown>[]) {
-          const id = String(ch.asset_id ?? "");
+        for (const ch of changes as unknown[]) {
+          if (!ch || typeof ch !== "object") continue;
+          const c = ch as Record<string, unknown>;
+          const id = String(c.asset_id ?? "");
           if (!id) continue;
-          const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, ch as unknown as PriceChange, tsMs);
+          const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, c as unknown as PriceChange, tsMs);
           this.books.set(id, book);
           this.o.onBook(id, book, tsMs);
         }
@@ -266,3 +334,5 @@ export class RecorderSession {
     }
   }
 }
+
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
