@@ -39,8 +39,12 @@ export function CurveChart({
   if (series.length === 0)
     return <div className="ds-empty">{t("暂无已结算数据")}</div>;
   const all = series.flatMap((s) => s.pts);
-  const tMin = Math.min(...all.map((p) => p.ts));
-  const tMax = Math.max(...all.map((p) => p.ts));
+  const tLo = Math.min(...all.map((p) => p.ts));
+  const tHi = Math.max(...all.map((p) => p.ts));
+  // 只有一个日点(上线首个 UTC 日必然如此)时时间域左右各扩一天:孤点落在图中间,
+  // 刻度也不会挤在 y 轴标签上。扩过之后 tMax > tMin 恒成立,sx 不再需要退化分支。
+  const tMin = tHi === tLo ? tLo - 86_400 : tLo;
+  const tMax = tHi === tLo ? tHi + 86_400 : tHi;
   const vMin = Math.min(0, ...all.map((p) => p.cum));
   const vMax = Math.max(0, ...all.map((p) => p.cum));
   const padL =
@@ -51,9 +55,7 @@ export function CurveChart({
       ),
     ) + 8;
   const sx = (ts: number) =>
-    tMax === tMin
-      ? padL
-      : padL + ((ts - tMin) / (tMax - tMin)) * (W - padL - padR);
+    padL + ((ts - tMin) / (tMax - tMin)) * (W - padL - padR);
   const sy = (v: number) =>
     vMax === vMin
       ? H / 2
@@ -118,6 +120,18 @@ export function CurveChart({
             strokeWidth={1.6}
           />
         ))}
+        {/* 每个日点一个小圆点:smoothCurvePath 单点只返回 M,光画路径时单日序列完全看不见。 */}
+        {series.flatMap((s) =>
+          s.pts.map((p) => (
+            <circle
+              key={`${s.k}-${p.ts}`}
+              cx={sx(p.ts)}
+              cy={sy(p.cum)}
+              r={2.5}
+              fill={s.stroke.color}
+            />
+          )),
+        )}
       </svg>
       <div className="filter-row" style={{ marginTop: "var(--s-2)" }}>
         {series.map((s) => (

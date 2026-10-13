@@ -12,7 +12,7 @@ export const DICT_UPDOWN: Record<string, string> = {
   "每 30 秒自动刷新": "auto-refreshes every 30s",
   "更新于 {time}": "Updated {time}",
   "读取中…": "Loading…",
-  "读取失败：{error}": "Failed to load: {error}",
+  "读取失败：{msg}": "Failed to load: {msg}",
   预览需要管理令牌: "Preview requires the admin token",
   "请先在 /manage 验证令牌，再从那里打开本页。":
     "Verify the token in /manage first, then open this page from there.",

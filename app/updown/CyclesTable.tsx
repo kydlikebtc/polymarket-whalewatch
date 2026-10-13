@@ -40,7 +40,38 @@ export function CyclesTable({
           ? t("触发未成交")
           : f;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (rows.length === 0) return <div className="ds-empty">{t("暂无轮次")}</div>;
+  const pager = (
+    <div className="filter-row" style={{ marginTop: "var(--s-3)" }}>
+      <button
+        type="button"
+        className="ds-btn ds-btn--sm"
+        disabled={page <= 1}
+        // 越界页(陈旧的 ?page=N)先夹回最后一个有数据的页;一轮都没有时即第 1 页。
+        onClick={() => onPage(Math.min(page - 1, pages))}
+      >
+        {t("上一页")}
+      </button>
+      <span className="ds-hint">
+        {t("第 {page} 页 · 共 {total} 轮", { page, total })}
+      </span>
+      <button
+        type="button"
+        className="ds-btn ds-btn--sm"
+        disabled={page >= pages}
+        onClick={() => onPage(page + 1)}
+      >
+        {t("下一页")}
+      </button>
+    </div>
+  );
+  if (rows.length === 0)
+    return (
+      <>
+        <div className="ds-empty">{t("暂无轮次")}</div>
+        {/* 本页为空但不是第 1 页 = 页码越界:仍给分页条,否则这条链接回不去。 */}
+        {page > 1 && pager}
+      </>
+    );
   return (
     <div className="ds-table-wrap">
       <table className="ds-table">
@@ -149,27 +180,7 @@ export function CyclesTable({
           "触发列：边 + 窗口内秒偏移；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。",
         )}
       </div>
-      <div className="filter-row" style={{ marginTop: "var(--s-3)" }}>
-        <button
-          type="button"
-          className="ds-btn ds-btn--sm"
-          disabled={page <= 1}
-          onClick={() => onPage(page - 1)}
-        >
-          {t("上一页")}
-        </button>
-        <span className="ds-hint">
-          {t("第 {page} 页 · 共 {total} 轮", { page, total })}
-        </span>
-        <button
-          type="button"
-          className="ds-btn ds-btn--sm"
-          disabled={page >= pages}
-          onClick={() => onPage(page + 1)}
-        >
-          {t("下一页")}
-        </button>
-      </div>
+      {pager}
     </div>
   );
 }

@@ -10,6 +10,12 @@ import type { Duration, Scenario } from "../../lib/updown/types";
 import { isPreviewRequested } from "../follow/previewMode";
 import { useLang } from "../i18n";
 import { Icon, Segmented, StatCard, Tag } from "../ui";
+import {
+  buildQueryString,
+  parseChoiceParam,
+  parseNumParam,
+  replaceUrlQuery,
+} from "../urlQuery";
 import { CurveChart } from "./CurveChart";
 import { CyclesTable } from "./CyclesTable";
 import { fmtPct, fmtSignedUsd, toneOf } from "./format";
@@ -31,8 +37,9 @@ interface Filters {
   page: number;
 }
 
-const PRIMARY = "stop10_keep";
 const DAYS = [7, 30, 90] as const;
+const DURATIONS: Duration[] = ["5m", "15m"];
+const STATUSES: Status[] = ["settled", "void", "all"];
 const SCENARIOS: Scenario[] = [
   "no_trigger",
   "loser_stopped",
@@ -48,33 +55,31 @@ const DEFAULT_FILTERS: Filters = {
   page: 1,
 };
 
+// URL ↔ 筛选走 app/urlQuery.ts(设计 §9):缺省 / 非法一律回默认,默认值不写进 URL。
 function readFilters(search: string): Filters {
   const p = new URLSearchParams(search);
-  const dur = p.get("duration");
-  const sc = p.get("scenario");
-  const st = p.get("status");
-  const days = Number(p.get("days"));
-  const page = Number(p.get("page"));
+  const days = parseNumParam(p.get("days"), { int: true });
   return {
     coin: p.get("coin")?.toLowerCase() || null,
-    duration: dur === "5m" || dur === "15m" ? dur : null,
-    scenario: SCENARIOS.includes(sc as Scenario) ? (sc as Scenario) : null,
-    status: st === "void" || st === "all" ? st : "settled",
-    days: (DAYS as readonly number[]).includes(days) ? days : 30,
-    page: Number.isInteger(page) && page > 0 ? page : 1,
+    duration: parseChoiceParam(p.get("duration"), DURATIONS),
+    scenario: parseChoiceParam(p.get("scenario"), SCENARIOS),
+    status: parseChoiceParam(p.get("status"), STATUSES) ?? "settled",
+    days:
+      days != null && (DAYS as readonly number[]).includes(days) ? days : 30,
+    page: parseNumParam(p.get("page"), { min: 1, int: true }) ?? 1,
   };
 }
 
-function queryOf(f: Filters): string {
-  const p = new URLSearchParams();
-  p.set("variant", PRIMARY);
-  if (f.coin) p.set("coin", f.coin);
-  if (f.duration) p.set("duration", f.duration);
-  if (f.scenario) p.set("scenario", f.scenario);
-  if (f.status !== "settled") p.set("status", f.status);
-  if (f.days !== 30) p.set("days", String(f.days));
-  if (f.page !== 1) p.set("page", String(f.page));
-  return p.toString();
+/** 筛选 → 查询串条目;处在默认值的给 null,由 buildQueryString 省略。 */
+function filterEntries(f: Filters): Array<[string, string | null]> {
+  return [
+    ["coin", f.coin],
+    ["duration", f.duration],
+    ["scenario", f.scenario],
+    ["status", f.status === "settled" ? null : f.status],
+    ["days", f.days === 30 ? null : String(f.days)],
+    ["page", f.page === 1 ? null : String(f.page)],
+  ];
 }
 
 export default function UpdownPage() {
@@ -88,6 +93,7 @@ export default function UpdownPage() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [mounted, setMounted] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const activeReq = useRef(0);
 
   // 初值恒默认、挂载后才读 URL / localStorage(与策略中心同一条 hydration 纪律)。
@@ -107,23 +113,31 @@ export default function UpdownPage() {
         const tok = window.localStorage.getItem("adminToken") ?? "";
         if (tok) headers["x-admin-token"] = tok;
       }
-      const res = await fetch(`/api/updown?${queryOf(filters)}`, {
-        cache: "no-store",
-        headers,
-      });
+      // 不带 variant:主变体由服务端注册表决定(页面一律读回 view.query.variant)。
+      const res = await fetch(
+        `/api/updown${buildQueryString(filterEntries(filters))}`,
+        { cache: "no-store", headers },
+      );
       const json = (await res.json()) as Payload;
+      // 服务端报错(HTTP 200 + error)与网络失败同一处理:都不清空手里的看板。
+      if (json.error && !json.visible) throw new Error(json.error);
       if (reqId !== activeReq.current) return;
       setData(json);
+      setLoadError(null);
       setLastRefreshed(
         new Date().toLocaleTimeString("zh-CN", { hour12: false }),
       );
     } catch (e) {
       if (reqId !== activeReq.current) return;
-      setData({
-        visible: false,
-        admin: false,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      const msg = e instanceof Error ? e.message : String(e);
+      // 刷新失败不清空看板:手里有视图就留着,只亮一行 loadError;首次加载
+      // (还没有可保留的视图)照旧走整页错误态。
+      setData((prev) =>
+        prev && !prev.error
+          ? prev
+          : { visible: false, admin: false, error: msg },
+      );
+      setLoadError(msg);
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
@@ -139,17 +153,14 @@ export default function UpdownPage() {
     return () => clearInterval(id);
   }, [autoRefresh, load]);
 
-  // 筛选写回 URL(replaceState,不进历史栈;preview 参数原样保留)。
+  // 筛选写回 URL(replaceUrlQuery:不进历史栈、保留 hash;preview 参数原样保留)。
   useEffect(() => {
     if (!mounted) return;
-    const p = new URLSearchParams(queryOf(filters));
-    p.delete("variant");
-    if (preview) p.set("preview", "admin");
-    const qs = p.toString();
-    window.history.replaceState(
-      null,
-      "",
-      qs ? `?${qs}` : window.location.pathname,
+    replaceUrlQuery(
+      buildQueryString([
+        ...filterEntries(filters),
+        ["preview", preview ? "admin" : null],
+      ]),
     );
   }, [filters, mounted, preview]);
 
@@ -172,13 +183,15 @@ export default function UpdownPage() {
 
   const view = data?.visible ? (data as Payload & UpdownView) : null;
   const coins = view?.coins ?? [];
+  const variant = view?.query.variant ?? null;
   const curveKeys = useMemo(() => {
+    if (!variant) return [];
     const durs: Duration[] = filters.duration
       ? [filters.duration]
       : ["5m", "15m"];
     const cs = filters.coin ? [filters.coin] : coins;
-    return durs.flatMap((d) => cs.map((c) => `${PRIMARY}|${c}|${d}`));
-  }, [coins, filters.coin, filters.duration]);
+    return durs.flatMap((d) => cs.map((c) => `${variant}|${c}|${d}`));
+  }, [coins, filters.coin, filters.duration, variant]);
   const curveLabels = useMemo(
     () =>
       Object.fromEntries(
@@ -219,7 +232,7 @@ export default function UpdownPage() {
             {view && (
               <Tag>
                 <Icon
-                  s={`${PRIMARY} · $${view.notional["5m"]} / $${view.notional["15m"]}`}
+                  s={`${view.query.variant} · $${view.notional["5m"]} / $${view.notional["15m"]}`}
                 />
               </Tag>
             )}
@@ -258,7 +271,16 @@ export default function UpdownPage() {
           className="ds-callout ds-callout--error"
           style={{ marginBottom: "var(--s-4)" }}
         >
-          {t("读取失败：{error}", { error: data.error })}
+          {t("读取失败：{msg}", { msg: data.error })}
+        </div>
+      )}
+
+      {loadError && data && !data.error && (
+        <div
+          className="note-strip note-strip--warn"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
+          {t("读取失败：{msg}", { msg: loadError })}
         </div>
       )}
 
@@ -283,7 +305,7 @@ export default function UpdownPage() {
           >
             {t(
               "全部为纸面模拟，不动真金。成交价来自触发后 {delay} 毫秒时的真实买盘逐档撮合并已扣吃单费；拆分视为窗口前完成；录制断线超过 2 秒的窗口已整窗剔除并单独计数；非投资建议。",
-              { delay: 250 },
+              { delay: view.execDelayMs },
             )}
           </div>
 
@@ -319,7 +341,9 @@ export default function UpdownPage() {
               {view.summary.voidCycles}
             </StatCard>
             <StatCard
-              label={t("累计净盈亏 · {variant}", { variant: PRIMARY })}
+              label={t("累计净盈亏 · {variant}", {
+                variant: view.query.variant,
+              })}
               icon="💰"
             >
               {primary ? (
@@ -470,6 +494,7 @@ export default function UpdownPage() {
       )}
 
       <ReplayModal
+        key={openId}
         id={openId}
         preview={preview}
         onClose={() => setOpenId(null)}

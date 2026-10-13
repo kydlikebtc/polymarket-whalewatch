@@ -186,6 +186,8 @@ export interface UpdownView {
   variants: Variant[];
   coins: string[];
   notional: Record<Duration, number>;
+  /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
+  execDelayMs: number;
   query: UpdownQuery;
   generatedAt: number;
 }
@@ -248,6 +250,7 @@ export function buildUpdownView(
     variants,
     coins: settings.coins,
     notional: settings.notional,
+    execDelayMs: settings.execDelayMs,
     query: q,
     generatedAt: nowSec,
   };

@@ -45,6 +45,8 @@ describe("buildUpdownView / getCycleDetail", () => {
     expect(view.recorder).toMatchObject({ discoveryStallSec: 0, discoveryFailStreak: 0 });
     expect(view.summary).toMatchObject({ markets: 1, settledCycles: 1, voidCycles: 0 });
     expect(view.notional).toEqual({ "5m": 20, "15m": 60 });
+    // 执行延迟是运营可改的设置,页面免责声明读它而不是写死 250。
+    expect(view.execDelayMs).toBe(250);
     const detail = getCycleDetail(db, view.cycles.rows[0].id)!;
     expect(detail.path?.v).toBe(1);
     expect(detail.market).toMatchObject({ slug: "btc-updown-5m-1800000000", winner: "up", msgCount: 3 });

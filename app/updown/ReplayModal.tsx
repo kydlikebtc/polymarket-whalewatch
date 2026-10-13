@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CycleDetail } from "../../lib/updown/read";
+import { variantByCode } from "../../lib/updown/variants";
 import { useLang } from "../i18n";
 import { Modal } from "../ui";
 import { fmtPrice, fmtSignedUsd, fmtUsd } from "./format";
@@ -54,7 +55,11 @@ export function ReplayModal({
 
   const body = () => {
     if (error)
-      return <div className="ds-callout ds-callout--error">{error}</div>;
+      return (
+        <div className="ds-callout ds-callout--error">
+          {t("读取失败：{msg}", { msg: error })}
+        </div>
+      );
     if (!detail) return <div className="ds-empty">{t("读取中…")}</div>;
     const { cycle, market, path } = detail;
     const n = market.windowEnd - market.windowStart;
@@ -69,7 +74,9 @@ export function ReplayModal({
       });
       return d;
     };
-    const stopMills = Number(cycle.variant.slice(4, 6)) * 10 || 100;
+    // 止损价取变体注册表;认不出的码就不画止损线(不切字符串,也不静默回落 0.10)。
+    const stopPrice = variantByCode(cycle.variant)?.stopPrice;
+    const stopMills = stopPrice == null ? null : Math.round(stopPrice * 1000);
     return (
       <>
         <p className="ds-hint">
@@ -110,14 +117,16 @@ export function ReplayModal({
                 </text>
               </g>
             ))}
-            <line
-              x1={padL}
-              x2={W - padR}
-              y1={sy(stopMills)}
-              y2={sy(stopMills)}
-              stroke="var(--ww-warn, #d97706)"
-              strokeDasharray="2 3"
-            />
+            {stopMills != null && (
+              <line
+                x1={padL}
+                x2={W - padR}
+                y1={sy(stopMills)}
+                y2={sy(stopMills)}
+                stroke="var(--ww-warn, #d97706)"
+                strokeDasharray="2 3"
+              />
+            )}
             <path
               d={line(path.up.bb)}
               fill="none"
@@ -180,9 +189,7 @@ export function ReplayModal({
                   <td className="is-right">
                     {fmtPrice(f.avg_price)} ×{f.shares_sold}
                   </td>
-                  <td className="is-right">
-                    {fmtSignedUsd(f.slippage_usd, 3)}
-                  </td>
+                  <td className="is-right">{fmtUsd(f.slippage_usd, 3)}</td>
                   <td className="is-right">
                     {f.fee == null ? "—" : fmtUsd(f.fee, 3)}
                   </td>
