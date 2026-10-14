@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  fmtClock,
+  fmtOffset,
   fmtPct,
   fmtPrice,
   fmtSignedUsd,
@@ -26,6 +28,20 @@ describe("updown format", () => {
     expect(toneOf(1)).toBe("up");
     expect(toneOf(-1)).toBe("down");
     expect(toneOf(null)).toBe("faint");
+  });
+  it("窗口内偏移:fmtClock 写刻度「m:ss」,fmtOffset 写触发列「+m:ss」;向下取整到秒(与止损时点分布的分桶一致)", () => {
+    expect([0, 30, 90, 300, 810, 900].map(fmtClock)).toEqual([
+      "0:00",
+      "0:30",
+      "1:30",
+      "5:00",
+      "13:30",
+      "15:00",
+    ]);
+    expect(fmtOffset(261.321)).toBe("+4:21");
+    expect(fmtOffset(29.999)).toBe("+0:29");
+    expect(fmtOffset(0)).toBe("+0:00");
+    expect(fmtOffset(-1.5)).toBe("−0:01");
   });
   it("Polymarket 事件链接", () => {
     expect(polymarketHref("btc-updown-5m-1791878400")).toBe(

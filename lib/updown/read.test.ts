@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
+import { settleFromFills } from "./cycle";
 import type { PathJson } from "./path";
 import { buildUpdownView, getCycleDetail, listCycles, parseUpdownQuery } from "./read";
 import { DEFAULT_UPDOWN_SETTINGS } from "./settings";
 import * as store from "./store";
-import type { Variant } from "./types";
+import type { Fill, Side, Variant } from "./types";
 import { VARIANTS } from "./variants";
 
 const T0 = 1_800_000_000;
@@ -161,6 +162,106 @@ describe("对照组可见性(注入变体池)", () => {
     expect(getCycleDetail(db, ids.stop10_cancel, admin.allowedCodes)?.cycle.variant).toBe("stop10_cancel");
     expect(getCycleDetail(db, ids.stop10_keep, ["stop05_keep"])).toBeNull();
     expect(getCycleDetail(db, ids.stop10_keep, ["stop10_keep"])?.cycle.id).toBe(ids.stop10_keep);
+    db.close();
+  });
+});
+
+describe("止损时点分布(UpdownView.triggerTiming)", () => {
+  const fillAt = (side: Side, tsMs: number): Fill => ({
+    side, trigger_ts_ms: tsMs, trigger_bid: 0.1, exec_ts_ms: tsMs + 250, exec_bid: 0.1, spread: 0.01, depth_at_bid: 500,
+    shares_sold: 20, avg_price: 0.1, proceeds: 2, fee: 0.126, slippage_usd: 0, levels: 1, partial: false,
+  });
+  /** btc 5m 第 i 个窗口(T0 + 300i)的一轮主变体:按给定触发 / 成交走真实的 settleFromFills 结清(或整窗剔除)。 */
+  function settleOne(db: ReturnType<typeof openDb>, i: number, winner: Side, trig: [Side, number][], filled: Side[], voided = false) {
+    const ws = T0 + 300 * i;
+    const cid = `0xt${i}`;
+    store.upsertMarket(db, {
+      conditionId: cid, slug: `btc-updown-5m-${ws}`, coin: "btc", duration: "5m", windowStart: ws, windowEnd: ws + 300,
+      upToken: `tu${i}`, downToken: `td${i}`, feesEnabled: true, feeSchedule: { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 },
+    }, ws - 100);
+    store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, ws);
+    const triggers = trig.map(([side, sec]) => ({ side, tsMs: (ws + sec) * 1000 }));
+    const fills = filled.map((side) => fillAt(side, triggers.find((t) => t.side === side)!.tsMs));
+    store.saveCycleProgress(db, cid, "stop10_keep", fills, triggers);
+    store.endMarket(db, cid, { pathJson: null, msgCount: 1, downtimeSec: voided ? 30 : 0, nowSec: ws + 300, voidReason: voided ? "downtime" : null });
+    if (voided) return;
+    const result = settleFromFills({ shares: 20, notional: 20, fills, triggers, windowStartMs: ws * 1000 }, winner);
+    store.settleMarket(db, cid, winner, [{ variant: "stop10_keep", result }], ws + 400);
+  }
+  function seedTiming(db: ReturnType<typeof openDb>) {
+    settleOne(db, 0, "up", [["down", 10]], ["down"]); // 打在输方 → 第 1 桶,+1.874
+    settleOne(db, 1, "up", [["up", 45]], ["up"]); // 打在赢方且卖出 = 反转 → 第 2 桶,−18.126
+    settleOne(db, 2, "up", [["up", 50], ["down", 250]], ["up"]); // 两边触发、赢方卖出、输方未成交:仍是反转 → 第 2 桶
+    settleOne(db, 3, "up", [["down", 100], ["up", 280]], ["down"]); // 两边触发、只有输方卖出:盈利 → 第 4 桶
+    settleOne(db, 4, "down", [["down", 299.5]], []); // 打在赢方但未成交:不计反转 → 末桶,0
+    settleOne(db, 5, "up", [["down", 10]], ["down"], true); // 剔除:不进分布
+    settleOne(db, 6, "up", [], []); // 未触发:不进分布
+  }
+  const q = (qs: string) => parseUpdownQuery(new URLSearchParams(qs), { includeControlAllowed: false });
+
+  it("查询同时带 coin 与 duration 才给 10 桶;只缺一个或都不带 → null", () => {
+    const db = openDb(":memory:");
+    seedTiming(db);
+    const now = T0 + 3000;
+    expect(buildUpdownView(db, q(""), DEFAULT_UPDOWN_SETTINGS, now).triggerTiming).toBeNull();
+    expect(buildUpdownView(db, q("coin=btc"), DEFAULT_UPDOWN_SETTINGS, now).triggerTiming).toBeNull();
+    expect(buildUpdownView(db, q("duration=5m"), DEFAULT_UPDOWN_SETTINGS, now).triggerTiming).toBeNull();
+    const b = buildUpdownView(db, q("coin=btc&duration=5m"), DEFAULT_UPDOWN_SETTINGS, now).triggerTiming!;
+    expect(b).toHaveLength(10);
+    expect(b.map((x) => x.n)).toEqual([1, 2, 0, 1, 0, 0, 0, 0, 0, 1]);
+    expect(b[0]).toMatchObject({ from: 0, to: 30, loserStopped: 1, reversals: 0 });
+    expect(b[1]).toMatchObject({ from: 30, to: 60, winnerStopped: 1, bothStopped: 1, reversals: 2, reversalRate: 1 });
+    expect(b[3]).toMatchObject({ bothStopped: 1, reversals: 0 });
+    expect(b[9]).toMatchObject({ from: 270, to: 300, winnerStopped: 1, reversals: 0, pnlNet: 0 });
+    expect(b[1].pnlNet).toBeCloseTo(-36.252, 9);
+    // 别的币种 / 周期没有轮:10 个空桶
+    expect(buildUpdownView(db, q("coin=eth&duration=5m"), DEFAULT_UPDOWN_SETTINGS, now).triggerTiming!.every((x) => x.n === 0)).toBe(true);
+    db.close();
+  });
+
+  it("与同一份视图的战绩全景对得上:Σn = 触发轮数、Σ反转 = reversals、Σ净盈亏 = pnlNet;不受轮明细的结局 / 状态 / 标记筛选与分页影响", () => {
+    const db = openDb(":memory:");
+    seedTiming(db);
+    const view = buildUpdownView(db, q("coin=btc&duration=5m&scenario=loser_stopped&status=void&flag=partial&page=3&pageSize=1"), DEFAULT_UPDOWN_SETTINGS, T0 + 3000);
+    const cell = view.cells.find((c) => c.coin === "btc" && c.duration === "5m")!;
+    const b = view.triggerTiming!;
+    expect(cell).toMatchObject({ n: 6, nTrigger: 5, reversals: 2 });
+    expect(b.reduce((a, x) => a + x.n, 0)).toBe(cell.nTrigger);
+    expect(b.reduce((a, x) => a + x.reversals, 0)).toBe(cell.reversals);
+    expect(b.reduce((a, x) => a + x.pnlNet, 0)).toBeCloseTo(cell.pnlNet, 9);
+    db.close();
+  });
+
+  it("时间窗按 UTC 日对齐(同日汇总):days 起点落在窗口当天中午时,轮明细已不含这些轮,分布与战绩全景仍含", () => {
+    const db = openDb(":memory:");
+    seedTiming(db); // 全在 T0(UTC 08:00)起的半小时内
+    // days=1、now = 次日 10:00 → since = 当天 10:00:按秒截的轮明细一轮不剩,按日对齐的日汇总整天都在
+    const view = buildUpdownView(db, q("coin=btc&duration=5m&days=1"), DEFAULT_UPDOWN_SETTINGS, T0 + 86_400 + 7_200);
+    expect(view.cycles.total).toBe(0);
+    const cell = view.cells.find((c) => c.coin === "btc" && c.duration === "5m")!;
+    expect(view.triggerTiming!.reduce((a, x) => a + x.n, 0)).toBe(cell.nTrigger);
+    expect(cell.nTrigger).toBe(5);
+    db.close();
+  });
+
+  it("只取所查变体、且只在 allowedCodes 内:改写过 variant 的匿名查询拿不到对照组的轮", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, {
+      conditionId: "0xp1", slug: "btc-updown-5m-1800000000", coin: "btc", duration: "5m",
+      windowStart: T0, windowEnd: T0 + 300, upToken: "pu", downToken: "pd", feesEnabled: true, feeSchedule: null,
+    }, T0 - 100);
+    store.openCycles(db, store.getMarket(db, "0xp1")!, POOL, 20, T0);
+    const triggers = [{ side: "down" as const, tsMs: (T0 + 10) * 1000 }];
+    for (const v of POOL) store.saveCycleProgress(db, "0xp1", v.code, [], triggers);
+    store.endMarket(db, "0xp1", { pathJson: null, msgCount: 1, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+    const result = settleFromFills({ shares: 20, notional: 20, fills: [], triggers, windowStartMs: T0 * 1000 }, "up");
+    store.settleMarket(db, "0xp1", "up", POOL.map((v) => ({ variant: v.code, result })), T0 + 400);
+    const anon = parseUpdownQuery(new URLSearchParams("coin=btc&duration=5m"), { includeControlAllowed: false, variants: POOL });
+    const total = (qq: typeof anon) => buildUpdownView(db, qq, DEFAULT_UPDOWN_SETTINGS, T0 + 500).triggerTiming!.reduce((a, x) => a + x.n, 0);
+    expect(total(anon)).toBe(1);
+    expect(total({ ...anon, variant: "stop10_cancel" })).toBe(0);
+    const admin = parseUpdownQuery(new URLSearchParams("coin=btc&duration=5m&variant=stop10_cancel&control=1"), { includeControlAllowed: true, variants: POOL });
+    expect(total(admin)).toBe(1);
     db.close();
   });
 });

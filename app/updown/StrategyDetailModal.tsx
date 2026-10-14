@@ -13,6 +13,7 @@ import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
 import { ReplayModal } from "./ReplayModal";
 import { Metric } from "./StrategyCards";
 import { StrategyTags } from "./StrategyList";
+import { TriggerTimingChart } from "./TriggerTimingChart";
 import {
   outcomeDistribution,
   reversalSub,
@@ -88,8 +89,8 @@ function DetailSection({
 }
 
 /**
- * 单条策略(币种 × 周期 × 变体)的详情弹窗:总览(净值曲线 + 战绩全景 + 结局分布)|
- * 轮明细(结局 / 状态 / 标记筛选 + 分页表,「回放」叠第二层弹窗)。
+ * 单条策略(币种 × 周期 × 变体)的详情弹窗:总览(净值曲线 + 战绩全景 + 结局分布 +
+ * 止损时点分布)| 轮明细(结局 / 状态 / 标记筛选 + 分页表,「回放」叠第二层弹窗)。
  *
  * 父级按 key={row.key} 挂载,每次打开都是新实例 —— tab 与筛选天然回到默认(总览 /
  * 已结算),不用像策略中心那样在渲染期比较 open 的变化。数据自取同一个 /api/updown
@@ -248,7 +249,7 @@ export function StrategyDetailModal({
   );
 }
 
-/** 总览:本策略的净值曲线 + 战绩全景 + 结局分布。 */
+/** 总览:本策略的净值曲线 + 战绩全景 + 结局分布 + 止损时点分布。 */
 function OverviewTab({
   row,
   view,
@@ -295,6 +296,16 @@ function OverviewTab({
             <div className="ds-empty">{t("等待首轮结算")}</div>
           </div>
         )}
+      </DetailSection>
+      {/* triggerTiming 只在请求带 coin + duration 时给(弹窗恒带);与结局分布
+          同一批轮(按 UTC 日对齐),不受轮明细的筛选与分页影响。 */}
+      <DetailSection
+        title={t("止损时点分布")}
+        meta={`· ${t("已结算且触发的轮 · 按窗口内秒数分 10 桶")}`}
+      >
+        <div style={{ padding: "14px var(--s-4)" }}>
+          <TriggerTimingChart buckets={view.triggerTiming ?? null} />
+        </div>
       </DetailSection>
     </>
   );

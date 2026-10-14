@@ -2,7 +2,15 @@ import { gunzipSync } from "node:zlib";
 import type { DB } from "../db";
 import type { PathJson } from "./path";
 import type { UpdownSettings } from "./settings";
-import { aggregateCells, equitySeries, type CellStats, type DailyRow } from "./stats";
+import { DURATION_SEC } from "./slugs";
+import {
+  aggregateCells,
+  equitySeries,
+  triggerTimingBuckets,
+  type CellStats,
+  type DailyRow,
+  type TimingBucket,
+} from "./stats";
 import { getRecorderStatus, utcDay, type UpdownCycleRow } from "./store";
 import type { Duration, Fill, Scenario, Side, Trigger, Variant } from "./types";
 import { VARIANTS } from "./variants";
@@ -192,8 +200,51 @@ export interface UpdownView {
   notional: Record<Duration, number>;
   /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
   execDelayMs: number;
+  /**
+   * 止损时点分布(10 桶,见 stats.triggerTimingBuckets):只在查询同时带 coin 与 duration 时给(详情弹窗),
+   * 否则 null。与 cells / curves 一样不受轮明细的结局 / 标记 / 状态筛选与分页影响。
+   */
+  triggerTiming: TimingBucket[] | null;
   query: UpdownQuery;
   generatedAt: number;
+}
+
+/**
+ * 止损时点分布:该变体 · 币种 · 周期、已结算且触发的轮(不分页,不读 fills / triggers JSON)。时间窗按 UTC 日对齐,
+ * 与日汇总(战绩全景 / 结局分布)同一批轮 —— 轮明细按秒截 since,首日会少半天,两边的触发轮数就对不上了。
+ * 轮明细只留 cycleRetentionDays(默认 90 天),days 超过保留期时这里只数得到还留着的轮。
+ */
+function triggerTimingOf(db: DB, q: UpdownQuery, sinceSec: number): TimingBucket[] | null {
+  if (!q.coin || !q.duration) return null;
+  const dayStartSec = Math.floor(sinceSec / 86_400) * 86_400;
+  const rows = db
+    .prepare(
+      `SELECT c.trigger_offset_sec, c.scenario, c.status, c.pnl_net, c.pnl_gross,
+              CASE m.winner WHEN 0 THEN c.up_sold WHEN 1 THEN c.down_sold ELSE 0 END AS winner_sold
+         FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id
+        WHERE c.variant = ? AND c.variant IN (${q.allowedCodes.map(() => "?").join(",")})
+          AND c.coin = ? AND c.duration = ? AND c.window_start >= ?
+          AND c.status = 'settled' AND c.trigger_offset_sec IS NOT NULL`,
+    )
+    .all(q.variant, ...q.allowedCodes, q.coin, q.duration, dayStartSec) as {
+    trigger_offset_sec: number | null;
+    scenario: Scenario | null;
+    status: string;
+    pnl_net: number | null;
+    pnl_gross: number | null;
+    winner_sold: number;
+  }[];
+  return triggerTimingBuckets(
+    rows.map((r) => ({
+      triggerOffsetSec: r.trigger_offset_sec,
+      scenario: r.scenario,
+      status: r.status,
+      pnlNet: r.pnl_net,
+      pnlGross: r.pnl_gross,
+      winnerSold: r.winner_sold,
+    })),
+    DURATION_SEC[q.duration],
+  );
 }
 
 export function buildUpdownView(
@@ -255,6 +306,7 @@ export function buildUpdownView(
     coins: settings.coins,
     notional: settings.notional,
     execDelayMs: settings.execDelayMs,
+    triggerTiming: triggerTimingOf(db, q, sinceSec),
     query: q,
     generatedAt: nowSec,
   };
