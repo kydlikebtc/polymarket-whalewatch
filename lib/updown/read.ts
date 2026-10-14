@@ -271,6 +271,11 @@ export interface UpdownView {
   /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
   execDelayMs: number;
   /**
+   * 单独关闭的策略键(settings.disabledKeys,如 `btc_5m`;[] = 全开),所有可见者都给:页面据此给这些策略挂
+   * 「已停用」、不让它们参与「领先」评定。总开关的状态在 recorder.enabled,不在这里。
+   */
+  disabledKeys: string[];
+  /**
    * 止损时点分布(10 桶,见 stats.triggerTimingBuckets):只在查询同时带 coin 与 duration 时给(详情弹窗),
    * 否则 null。与 cells / curves 一样不受轮明细的结局 / 标记 / 状态筛选与分页影响。
    */
@@ -377,6 +382,7 @@ export function buildUpdownView(
     coins: settings.coins,
     notional: settings.notional,
     execDelayMs: settings.execDelayMs,
+    disabledKeys: [...settings.disabledKeys],
     triggerTiming: triggerTimingOf(db, q, sinceSec),
     query: q,
     generatedAt: nowSec,

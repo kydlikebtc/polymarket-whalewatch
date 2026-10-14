@@ -115,6 +115,19 @@ describe("buildUpdownView / getCycleDetail", () => {
     db.close();
   });
 
+  it("disabledKeys(单独关闭的策略)来自设置原样带出:默认 [];与录制器状态行无关", () => {
+    const db = openDb(":memory:");
+    const q = parseUpdownQuery(new URLSearchParams(""), { includeControlAllowed: false });
+    expect(buildUpdownView(db, q, DEFAULT_UPDOWN_SETTINGS, T0 + 500).disabledKeys).toEqual([]);
+    const settings = { ...DEFAULT_UPDOWN_SETTINGS, disabledKeys: ["btc_5m", "eth_15m"] };
+    const view = buildUpdownView(db, q, settings, T0 + 500);
+    expect(view.disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+    // 视图里的是副本:改它不会改到设置对象
+    view.disabledKeys.push("sol_5m");
+    expect(settings.disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+    db.close();
+  });
+
   it("录制器状态行缺 sessions(旧版本或损坏)时视图照常生成", () => {
     const db = openDb(":memory:");
     db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('updown_recorder_status', ?)").run(

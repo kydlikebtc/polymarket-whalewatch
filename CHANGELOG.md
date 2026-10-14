@@ -37,6 +37,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-10-14 — Up/Down sim: every strategy gets its own switch
+
+Until now `/updown` recording had one switch and a coin list. The 5m and 15m strategies of a coin could
+not be separated, and there was no way to stop a single strategy — say the BTC 5m market the server kept
+dropping with `1013` — without stopping all sixteen. Each strategy (coin × duration) now has its own
+switch, and the existing switch stays on top as the master, the same shape as the strategy centre's
+per-tier enable.
+
+What changes:
+
+- **`disabledKeys` in the `updown_sim` config**: the strategies switched off, keyed `<coin>_<duration>`
+  (`btc_5m`); empty means all on. It is normalised on read and on write — lower-case, de-duplicated, only
+  keys whose coin is still in the coin list, stored in coins × [5m, 15m] order so re-saving the same set
+  is not an audit change — and config rows written before this change read as all on. With the master
+  switch off, everything stops whatever the per-strategy switches say.
+- **The engine honours it every tick.** A switched-off strategy is no longer discovered. Its windows that
+  were already discovered are closed out at arming time without opening cycles, so they do not count as
+  voided. A window it is recording right now has its connection closed and is voided whole as
+  `disabled`, exactly like turning the master switch off; other strategies are untouched. Switching it
+  back on needs nothing special: the next tick's discovery picks it up (a window already under way is
+  armed late and, as always, voided if more than 2 s of it was missed). Each change logs one line
+  (`[updown] strategy btc_5m disabled` / `enabled`), skips and voids log their own; the tick summary gains
+  `strategiesOff` and the status row `disabledKeys`. With every strategy switched off the discovery stall
+  resets, as with the master off, so a stale gamma outage cannot turn the loop red.
+- **`/api/admin/updown`** takes an optional `disabledKeys` (valid keys only, at most 80, otherwise 400).
+  Leaving it out keeps the stored value, so an older client cannot silently switch everything back on;
+  sending `[]` turns everything on.
+- **`/manage → 涨跌模拟`** has a "策略开关" matrix under the switches: one row per coin (it follows the coin
+  field as you type, and new coins start on), a 5m and a 15m checkbox, "全开 / 全关" per row, saved with
+  the existing button, and a note that says exactly what switching off does.
+- **`/updown`**: `GET /api/updown` carries `disabledKeys` for everyone who can see the page. A
+  switched-off strategy gets a grey "已停用" tag in the list, on its card and in the detail modal's title,
+  keeps its record, and no longer competes for "领先".
+
+After deploying: every strategy starts switched on, so nothing changes until a switch is flipped in
+`/manage`; the engine picks a change up on its next tick. Design:
+`docs/plans/2026-10-13-updown-sim-design.md` §18.
+
+Commits: `8c34d43`, `9b3f7b1`, `0f08f87`, plus the public-page and docs commit that adds this entry.
+
 ### 2026-10-14 — Up/Down sim: when the stop fired, as a statistic and as an export
 
 The reversal rate on `/updown` said how often the stop hit the eventual winner, but not *when* in the window

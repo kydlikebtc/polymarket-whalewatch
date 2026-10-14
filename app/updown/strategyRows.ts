@@ -4,6 +4,7 @@
 import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
 import type { TParams } from "../../lib/i18n/core";
 import type { CycleView, UpdownView } from "../../lib/updown/read";
+import { marketTypeKey } from "../../lib/updown/slugs";
 import type { CellStats, TimingBucket } from "../../lib/updown/stats";
 import type { Duration } from "../../lib/updown/types";
 import { fmtClock, fmtOffset } from "./format";
@@ -27,21 +28,25 @@ export type StrategyRow = {
   lowSample: boolean;
   /** n === 0:还没有一轮结算。 */
   empty: boolean;
-  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader。 */
+  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader;已停用的不参选。 */
   leading: boolean;
+  /** 运营在 /manage 单独关掉了这条策略(view.disabledKeys 里有它的 `${coin}_${duration}` 键)。 */
+  disabled: boolean;
   /** 变体不是主组(次要对照组)。 */
   control: boolean;
 };
 
 /**
- * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD 的行里比,净盈亏最高
+ * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD 且没有停用的行里比,净盈亏最高
  * 且**严格**高于第二名才标;候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格
- * 领先」,外加样本不足不参选)。按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,
+ * 领先」,外加样本不足与已停用不参选)。按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,
  * 本金不同,跨组比净盈亏永远偏向 15m。
  */
 function pickLeader(rows: readonly StrategyRow[]): string | null {
   const ranked = rows
-    .filter((r) => r.stats != null && r.n >= LOW_SAMPLE_THRESHOLD)
+    .filter(
+      (r) => r.stats != null && r.n >= LOW_SAMPLE_THRESHOLD && !r.disabled,
+    )
     .map((r) => ({ key: r.key, pnl: r.stats?.pnlNet ?? 0 }))
     .sort((a, b) => b.pnl - a.pnl);
   return ranked.length >= 2 && ranked[0].pnl > ranked[1].pnl
@@ -49,13 +54,18 @@ function pickLeader(rows: readonly StrategyRow[]): string | null {
     : null;
 }
 
-/** 本变体的全部策略行:每个币 × 周期恰好一行(没有日汇总就补空行),顺序 = coins × [5m, 15m]。 */
+/**
+ * 本变体的全部策略行:每个币 × 周期恰好一行(没有日汇总就补空行),顺序 = coins × [5m, 15m]。
+ * disabledKeys 缺失(字段还没有的响应)按全开处理。
+ */
 export function buildStrategyRows(
-  view: Pick<UpdownView, "cells" | "coins" | "variants">,
+  view: Pick<UpdownView, "cells" | "coins" | "variants"> &
+    Partial<Pick<UpdownView, "disabledKeys">>,
   variant: string,
 ): StrategyRow[] {
   const control =
     view.variants.find((v) => v.code === variant)?.primary === false;
+  const off = new Set(view.disabledKeys ?? []);
   const rows = view.coins.flatMap((coin) =>
     DURATIONS.map((duration): StrategyRow => {
       // 按字段匹配而不是拼键:不依赖 cellKey 的串格式(行键另由测试钉住与它一致)。
@@ -76,6 +86,7 @@ export function buildStrategyRows(
         lowSample: n > 0 && n < LOW_SAMPLE_THRESHOLD,
         empty: n === 0,
         leading: false,
+        disabled: off.has(marketTypeKey(coin, duration)),
         control,
       };
     }),

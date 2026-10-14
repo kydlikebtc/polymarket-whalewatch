@@ -215,6 +215,60 @@ describe("buildStrategyRows", () => {
   });
 });
 
+describe("buildStrategyRows · 已停用(view.disabledKeys)", () => {
+  it("disabledKeys 里的策略行标 disabled(键 = `${coin}_${duration}`),其余不标;lowSample / empty 照旧", () => {
+    const rows = buildStrategyRows(
+      {
+        ...view([cell({ coin: "btc", n: 3 })]),
+        disabledKeys: ["btc_5m", "eth_15m"],
+      },
+      PRIMARY.code,
+    );
+    expect(rows.map((r) => [r.key, r.disabled])).toEqual([
+      ["stop10_keep|btc|5m", true],
+      ["stop10_keep|btc|15m", false],
+      ["stop10_keep|eth|5m", false],
+      ["stop10_keep|eth|15m", true],
+    ]);
+    expect(rows[0]).toMatchObject({
+      disabled: true,
+      n: 3,
+      lowSample: true,
+      empty: false,
+    });
+    expect(rows[3]).toMatchObject({ disabled: true, n: 0, empty: true });
+  });
+
+  it("已停用的不参与领先评定:净盈亏最高的那条停用了,领先落到其余合格行里严格最高的;剩下的合格行不足两条就不标", () => {
+    const cells = [
+      // 停用:净盈亏再高也不参选,否则领先会是它。
+      cell({ coin: "btc", n: 20, pnlNet: 50 }),
+      cell({ coin: "eth", n: 20, pnlNet: 10 }),
+      cell({ coin: "sol", n: 20, pnlNet: 5 }),
+    ];
+    const coins = ["btc", "eth", "sol"];
+    const rows = buildStrategyRows(
+      { ...view(cells, coins), disabledKeys: ["btc_5m"] },
+      PRIMARY.code,
+    );
+    expect(rows.filter((r) => r.leading).map((r) => r.key)).toEqual([
+      "stop10_keep|eth|5m",
+    ]);
+    expect(rows[0]).toMatchObject({ disabled: true, leading: false });
+    // 再停一条:合格候选只剩 sol 一条 → 该组不标
+    const fewer = buildStrategyRows(
+      { ...view(cells, coins), disabledKeys: ["btc_5m", "eth_5m"] },
+      PRIMARY.code,
+    );
+    expect(fewer.some((r) => r.leading)).toBe(false);
+  });
+
+  it("响应里没有 disabledKeys(字段缺失)按全开处理", () => {
+    const rows = buildStrategyRows(view([cell({ n: 12 })]), PRIMARY.code);
+    expect(rows.every((r) => r.disabled === false)).toBe(true);
+  });
+});
+
 describe("groupByDuration", () => {
   it("恒为 5m、15m 两组,组内保持输入顺序(即 coins 顺序)", () => {
     const rows = buildStrategyRows(view([]), PRIMARY.code);
