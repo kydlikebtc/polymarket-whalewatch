@@ -35,7 +35,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 | 结果与 token | `outcomes = ["Up","Down"]`，`clobTokenIds[0]` 是 Up、`[1]` 是 Down |
 | 费率 | `feesEnabled=true`、`feeType=crypto_fees_v2`、`feeSchedule={exponent:1, rate:0.07, takerOnly:true, rebateRate:0.2}`；`lib/fees.ts` 的 `takerFeeUsd` 直接复用 |
 | 最小价位 | `orderPriceMinTickSize=0.01`、`orderMinSize=5`；价格越过 0.96 / 0.04 后 CLOB 会切到 0.001 档（WS 有 `tick_size_change` 事件；逐笔成交里见过 0.999） |
-| 结算 | Chainlink BTC/USD 60 秒 TWAP，窗口末 TWAP ≥ 窗口初价格判 Up（平局 Up 赢）；窗口结束约 1 分钟后链上结算，gamma `closed=true`、`outcomePrices=["1","0"]`、`umaResolutionStatus=resolved`；`/v2/resolutions?condition=` 亦可读 |
+| 结算 | Chainlink BTC/USD 60 秒 TWAP，窗口末 TWAP ≥ 窗口初价格判 Up（平局 Up 赢）；窗口结束后约 5–6 分钟才结算（2026-10-14 真网冒烟实测：runner 在窗口结束后 5 分 41 秒 / 5 分 38 秒才拿到终局，含 meta 缓存 30 秒 TTL 与 10 秒节拍的滞后；初稿记为「约 1 分钟」），gamma `closed=true`、`outcomePrices=["1","0"]`、`umaResolutionStatus=resolved`；`/v2/resolutions?condition=` 亦可读 |
 | 实时盘口 | `wss://ws-subscriptions-clob.polymarket.com/ws/market`，订阅消息 `{"assets_ids":[...],"type":"market"}`；Node 26 全局 `WebSocket` 可直接用。事件：`book`（全量买卖盘，时间戳毫秒）、`price_change`（逐档变化，带 `best_bid` / `best_ask`）、`last_trade_price`。单个 BTC 5m 市场 25 秒内收到 book 592 / price_change 14905 / last_trade_price 295 条 |
 | 买盘形状 | 0.01 到 0.14 每档数百到数千股的挂单常年存在（买彩票单），止损 0.10 附近深度以数百股计 |
 | 历史数据 | `/v2/prices-history` 对这类市场 404；`/v2/trades?condition=` 可翻出逐笔成交（秒级时间戳、含边与方向），无买盘，只能从最新往回翻页 |

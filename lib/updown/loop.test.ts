@@ -945,6 +945,38 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
+  it("收尾落库失败(endMarket 抛错一次)→ 该拍失败;下一拍重试沿用缓存的覆盖率(连接已关也不当整窗未覆盖)→ 照常 ended 并结算", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20);
+    await tick(T0 + 35); // 先让上一窗口的两个市场收尾,T0+320 那拍只有 T0 的 5m 市场要收尾
+    const sess = sessionOf("btc-5m-1800000000-up");
+    sess.downtimeOverrideMs = 1500; // 1.5 秒 < 2:有效窗口
+    const realEndMarket = store.endMarket;
+    let failed = false;
+    const spy = vi.spyOn(store, "endMarket").mockImplementation((...args: Parameters<typeof store.endMarket>) => {
+      if (!failed && args[1] === "btc-5m-1800000000") {
+        failed = true;
+        throw new Error("SQLITE_BUSY: database is locked");
+      }
+      return realEndMarket(...args);
+    });
+    await expect(tick(T0 + 320)).rejects.toThrow("SQLITE_BUSY");
+    // 覆盖率算完连接就关了、会话行已落;市场仍是 live,等下一拍重试
+    expect(sess.stopped).toBe(true);
+    expect(db.prepare("SELECT closed_at, downtime_ms FROM updown_sessions WHERE condition_id = ?").get("btc-5m-1800000000")).toEqual({
+      closed_at: T0 + 320, downtime_ms: 1500,
+    });
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    const s = await tick(T0 + 330); // 重试:沿用缓存的 1.5 秒,而不是「没有会话 = 整窗 300 秒」
+    expect(spy).toHaveBeenCalledTimes(2); // T0 市场失败一次 + 重试一次(上一窗口两个市场在 T0+35 收尾,早于 spy)
+    expect(s.ended).toBe(1);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 1.5 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    expect((await tick(T0 + 400)).settled).toBe(1);
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "settled", scenario: "no_trigger" });
+    db.close();
+  });
+
   it("状态行 sessions[] 每项带所属市场(conditionId / slug)与市场窗口起点;TickSummary.sessions = 在线会话数", async () => {
     const { db, tick } = setup();
     const s = await tick(T0 - 20);

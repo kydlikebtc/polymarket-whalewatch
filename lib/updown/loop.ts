@@ -117,6 +117,11 @@ interface LiveMarket {
   path: PathBuilder;
   /** 挂起时刻(秒):窗口开始到挂起之间没有状态机在跑,这段按未覆盖计。 */
   armedAtSec: number;
+  /**
+   * 收尾时算出的覆盖率(未覆盖秒数),在关连接之前缓存:收尾落库(endMarket)失败时下一拍重试沿用它 ——
+   * 连接那时已关,重算会把整窗当成未覆盖。
+   */
+  downtimeSec?: number;
 }
 
 /**
@@ -324,14 +329,14 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
 
   /**
    * 关一个市场的连接并落库会话行(断线毫秒按该市场窗口算,last_close = 最近一次断线)。
-   * 关闭前最后一段消息增量记进 closedDelta,由本拍的 writeStatus 计入速率。
+   * 会话行落库成功、移出会话表之后,才把关闭前最后一段消息增量记进 closedDelta(由本拍的 writeStatus 计入速率):
+   * 落库抛错时会话留在表里、下一拍重试,增量不会被记两次。
    */
   function closeSession(cid: string, nowSec: number): void {
     const e = sessions.get(cid);
     if (!e) return;
     e.s.stop();
     const st = e.s.status();
-    closedDelta += Math.max(0, st.msgs - e.prevMsgs);
     const downtimeMs = e.s.downtimeMsWithin(e.windowStart * 1000, e.windowEnd * 1000);
     const lastClose = store.lastCloseText(st.lastClose);
     store.closeSessionRow(db, e.rowId, {
@@ -345,6 +350,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       lastClose,
     });
     sessions.delete(cid);
+    closedDelta += Math.max(0, st.msgs - e.prevMsgs);
     console.log(
       `[updown] session close ${e.slug} msgs=${st.msgs} reconnects=${st.reconnects} downtime=${Math.round(downtimeMs)}ms errors=${st.errors} skipped=${st.skipped} lastClose=${lastClose ?? "-"}`,
     );
@@ -417,8 +423,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         console.warn(`[updown] unfilled at close ${lm.row.slug} ${code} ${t.side} shares=${c.state.shares} bids=${bids}`);
       }
     }
-    const downtimeSec = coverageDowntimeSec(lm);
-    // 覆盖率算完即关这个市场的连接(不再等 linger):评估只需要它到此刻的断线记录。
+    // 先算覆盖率并缓存在 lm 上,再关这个市场的连接(不再等 linger):评估只需要它到此刻的断线记录;
+    // 下面落库抛错时下一拍重试沿用缓存值,不会因为连接已关而把整窗当成未覆盖。
+    const downtimeSec = (lm.downtimeSec ??= coverageDowntimeSec(lm));
     closeSession(cid, nowSec);
     const voidReason = downtimeSec > DOWNTIME_VOID_SEC ? "downtime" : null;
     store.endMarket(db, cid, {

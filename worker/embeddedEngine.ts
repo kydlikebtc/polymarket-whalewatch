@@ -700,8 +700,8 @@ export function startAlertEngine(): void {
   setTimeout(marketDailyLoop, 150_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
-  // 每 10 秒一拍:发现下一窗口市场、按 5 分钟窗口开关 WebSocket 连接、挂起 /
-  // 收尾各轮、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
+  // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:
+  // 挂起时开、收尾评估完覆盖率后关)、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
   // 开不开连接 —— 所以它进 lib/health 的阈值表而不进 CONDITIONAL_LOOPS。
   // 判红的覆盖面(如实):① tick 抛出(库错 / 坏行 / 逻辑 bug)或卡死 → 不 beat;
   // ② 录制启用且发现层已停滞 ≥ 600 秒墙钟(持续一个市场都没找到:gamma 持续故障,
