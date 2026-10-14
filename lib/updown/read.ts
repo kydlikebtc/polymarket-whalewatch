@@ -162,15 +162,85 @@ export function listCycles(
     where.push("c.flags_json LIKE ?");
     args.push(`%"${q.flag}"%`);
   }
-  if (q.status === "settled") where.push("c.status = 'settled'");
-  else if (q.status === "void") where.push("c.status = 'void'");
-  else where.push("c.status IN ('settled','void')");
+  where.push(statusClause(q.status));
   const sql = `FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`;
   const total = (db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...args) as { n: number }).n;
   const rows = db
-    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant, c.id DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY ${CYCLE_ORDER} LIMIT ? OFFSET ?`)
     .all(...args, q.pageSize, (q.page - 1) * q.pageSize) as JoinedCycleRow[];
   return { rows: rows.map(rowToCycleView), total };
+}
+
+/** 轮明细与导出共用的状态条件:'all' = 已结算 + 剔除,不含还在进行的 armed / ended 轮。 */
+function statusClause(status: UpdownQuery["status"]): string {
+  if (status === "settled") return "c.status = 'settled'";
+  if (status === "void") return "c.status = 'void'";
+  return "c.status IN ('settled','void')";
+}
+
+/** 轮明细与导出同一个排序:新窗口在前,同窗口按变体码、再按 id 倒序。 */
+const CYCLE_ORDER = "c.window_start DESC, c.variant, c.id DESC";
+
+/** /api/updown/cycles.csv 单次最多导出的行数;超出时截断(取最新的),响应带 X-Truncated。 */
+export const CYCLES_EXPORT_MAX_ROWS = 50_000;
+
+export interface CyclesExportQuery {
+  /** 导出哪些变体:请求带了 variant → 只这一个(经 parseUpdownQuery 校验,不可见回落主变体);没带 → 本次全部可见变体。 */
+  codes: string[];
+  coin: string | null;
+  duration: Duration | null;
+  /** 默认 all(与 /api/updown 默认 settled 不同):导出要能看到哪些窗口被剔除了。 */
+  status: UpdownQuery["status"];
+  days: number;
+}
+
+/** 导出参数:coin / duration / days 的解析与可见变体集合(allowedCodes)全部复用 parseUpdownQuery。 */
+export function parseCyclesExportQuery(
+  p: URLSearchParams,
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
+): CyclesExportQuery {
+  const base = parseUpdownQuery(p, opts);
+  const st = p.get("status");
+  return {
+    codes: (p.get("variant") ?? "").trim() === "" ? base.allowedCodes : [base.variant],
+    coin: base.coin,
+    duration: base.duration,
+    status: st === "settled" || st === "void" ? st : "all",
+    days: base.days,
+  };
+}
+
+/**
+ * 导出用的轮列表:不分页,排序同轮明细(新的在前),最多 limit 行;多出来的截掉并报 truncated。
+ * since 与轮明细同口径(按秒,window_start ≥ sinceSec)。
+ */
+export function listCyclesForExport(
+  db: DB,
+  q: CyclesExportQuery,
+  sinceSec: number,
+  limit: number = CYCLES_EXPORT_MAX_ROWS,
+): { rows: CycleView[]; truncated: boolean } {
+  if (q.codes.length === 0) return { rows: [], truncated: false };
+  const where = [
+    "c.window_start >= ?",
+    `c.variant IN (${q.codes.map(() => "?").join(",")})`,
+    ...(q.coin ? ["c.coin = ?"] : []),
+    ...(q.duration ? ["c.duration = ?"] : []),
+    statusClause(q.status),
+  ];
+  const args: (string | number)[] = [
+    sinceSec,
+    ...q.codes,
+    ...(q.coin ? [q.coin] : []),
+    ...(q.duration ? [q.duration] : []),
+  ];
+  const rows = db
+    .prepare(
+      `SELECT c.*, m.slug, m.winner FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id
+        WHERE ${where.join(" AND ")} ORDER BY ${CYCLE_ORDER} LIMIT ?`,
+    )
+    .all(...args, limit + 1) as JoinedCycleRow[];
+  return { rows: rows.slice(0, limit).map(rowToCycleView), truncated: rows.length > limit };
 }
 
 export interface RecorderStatusView {

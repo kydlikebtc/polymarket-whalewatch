@@ -9,6 +9,7 @@ import { Modal, Segmented } from "../ui";
 import { buildQueryString } from "../urlQuery";
 import { CurveChart } from "./CurveChart";
 import { CyclesTable } from "./CyclesTable";
+import { ExportCsvLink } from "./ExportCsvLink";
 import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
 import { ReplayModal } from "./ReplayModal";
 import { Metric } from "./StrategyCards";
@@ -56,15 +57,18 @@ const DETAIL_TAB_MIN_HEIGHT = 440;
 // 响应 visible:false 且没带 error(运营刚关掉公开可见)时的占位;渲染时换成文案。
 const HIDDEN = "__hidden__";
 
-// 弹窗里的一个区块 = 一张白卡:卡内标题条(区块名 + muted 的一句口径)→ 内容
+// 弹窗里的一个区块 = 一张白卡:卡内标题条(区块名 + muted 的一句口径 + 可选的右侧操作)→ 内容
 // (同策略中心 DetailSection 的外壳,那边是模块私有,这里本地一份)。
 function DetailSection({
   title,
   meta,
+  action,
   children,
 }: {
   title: string;
   meta?: string;
+  /** 标题条右侧的操作(自带 marginLeft: auto 靠右),如轮明细的「导出 CSV」。 */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -82,6 +86,7 @@ function DetailSection({
             {meta}
           </span>
         ) : null}
+        {action}
       </div>
       {children}
     </section>
@@ -167,6 +172,15 @@ export function StrategyDetailModal({
 
   if (!row) return null;
 
+  // 「导出 CSV」带本弹窗的变体 / 币种 / 周期 / 天数;状态不带 = 已结算 + 剔除
+  // (与轮明细当前的状态筛选无关:导出要能看到哪些窗口被剔除了)。
+  const exportHref = `/api/updown/cycles.csv${buildQueryString([
+    ["variant", row.variant],
+    ["coin", row.coin],
+    ["duration", row.duration],
+    ["days", String(days)],
+  ])}`;
+
   const errorText =
     error == null
       ? null
@@ -234,6 +248,8 @@ export function StrategyDetailModal({
               filters={filters}
               onFilters={setFilters}
               onOpen={setOpenId}
+              exportHref={exportHref}
+              preview={preview}
             />
           )}
         </div>
@@ -311,19 +327,23 @@ function OverviewTab({
   );
 }
 
-/** 轮明细:结局 / 状态 / 标记三组筛选 + 分页表(表本身原样复用 CyclesTable,flush)。 */
+/** 轮明细:结局 / 状态 / 标记三组筛选 + 分页表(表本身原样复用 CyclesTable,flush)+ 右上「导出 CSV」。 */
 function CyclesTab({
   view,
   loading,
   filters,
   onFilters,
   onOpen,
+  exportHref,
+  preview,
 }: {
   view: UpdownView;
   loading: boolean;
   filters: CycleFilters;
   onFilters: (update: (f: CycleFilters) => CycleFilters) => void;
   onOpen: (id: number) => void;
+  exportHref: string;
+  preview: boolean;
 }) {
   const { t } = useLang();
   const scenarioLabel = (s: Scenario | null): string =>
@@ -356,6 +376,7 @@ function CyclesTab({
     <DetailSection
       title={t("轮明细")}
       meta={loading ? t("读取中…") : undefined}
+      action={<ExportCsvLink href={exportHref} preview={preview} />}
     >
       <div
         className="filter-row"

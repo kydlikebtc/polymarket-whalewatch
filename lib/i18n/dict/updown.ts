@@ -78,6 +78,9 @@ export const DICT_UPDOWN: Record<string, string> = {
     "X axis: when the first stop fired inside the window (m:ss); above each bar: cycles · reversal rate; {n} cycles in total.",
   暂无已结算数据: "No settled data yet",
   轮明细: "Cycle details",
+  // 轮明细标题条右侧的导出(/api/updown/cycles.csv)。
+  "导出 CSV": "Export CSV",
+  "导出失败：{msg}": "Export failed: {msg}",
   // 轮明细「结局」「标记」筛选的不限选项;与 home / alerts 分片同键同值(跨分片撞车规则)。
   全部: "All",
   已结算: "Settled",

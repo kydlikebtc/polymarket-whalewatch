@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
 import { settleFromFills } from "./cycle";
 import type { PathJson } from "./path";
-import { buildUpdownView, getCycleDetail, listCycles, parseUpdownQuery } from "./read";
+import {
+  buildUpdownView,
+  getCycleDetail,
+  listCycles,
+  listCyclesForExport,
+  parseCyclesExportQuery,
+  parseUpdownQuery,
+} from "./read";
 import { DEFAULT_UPDOWN_SETTINGS } from "./settings";
 import * as store from "./store";
 import type { Fill, Side, Variant } from "./types";
@@ -262,6 +269,64 @@ describe("止损时点分布(UpdownView.triggerTiming)", () => {
     expect(total({ ...anon, variant: "stop10_cancel" })).toBe(0);
     const admin = parseUpdownQuery(new URLSearchParams("coin=btc&duration=5m&variant=stop10_cancel&control=1"), { includeControlAllowed: true, variants: POOL });
     expect(total(admin)).toBe(1);
+    db.close();
+  });
+});
+
+describe("轮明细导出(parseCyclesExportQuery / listCyclesForExport)", () => {
+  const exportQuery = (qs: string, includeControlAllowed = false) =>
+    parseCyclesExportQuery(new URLSearchParams(qs), { includeControlAllowed, variants: POOL });
+
+  it("默认:全部可见变体、币种 / 周期不限、状态 all、30 天;带 variant 只导这一个(不可见回落主变体,空串当没带)", () => {
+    expect(exportQuery("")).toEqual({ codes: ["stop10_keep"], coin: null, duration: null, status: "all", days: 30 });
+    expect(exportQuery("control=1", true).codes).toEqual(["stop10_keep", "stop10_cancel"]);
+    expect(exportQuery("variant=stop10_cancel&control=1", true).codes).toEqual(["stop10_cancel"]);
+    expect(exportQuery("variant=stop10_cancel").codes).toEqual(["stop10_keep"]); // 未授权:回落主变体,同 /api/updown
+    expect(exportQuery("variant=&control=1", true).codes).toEqual(["stop10_keep", "stop10_cancel"]);
+    expect(exportQuery("coin=BTC&duration=15m&status=settled&days=999")).toMatchObject({ coin: "btc", duration: "15m", status: "settled", days: 365 });
+    expect(exportQuery("status=void&days=0").status).toBe("void");
+    expect(exportQuery("status=armed&duration=7m").status).toBe("all");
+    expect(exportQuery("days=0").days).toBe(1);
+  });
+
+  it("按变体集合 / 币种 / 周期 / 状态 / since 过滤;状态 all = 已结算 + 剔除(进行中的轮不导);新的在前;超过上限截断并标 truncated", () => {
+    const db = openDb(":memory:");
+    const mk = (cid: string, coin: string, duration: "5m" | "15m", ws: number) => {
+      store.upsertMarket(db, {
+        conditionId: cid, slug: `${coin}-updown-${duration}-${ws}`, coin, duration, windowStart: ws,
+        windowEnd: ws + (duration === "5m" ? 300 : 900), upToken: `${cid}u`, downToken: `${cid}d`, feesEnabled: true, feeSchedule: null,
+      }, ws - 100);
+      store.openCycles(db, store.getMarket(db, cid)!, POOL, 20, ws);
+    };
+    const noTrigger = { fills: [], triggers: [], upSold: 0, downSold: 0, proceeds: 0, feeUsd: 0, slippageUsd: 0, redeemUsd: 20, pnlGross: 0, pnlNet: 0, scenario: "no_trigger" as const, flags: [] };
+    const settle = (cid: string, ws: number) => {
+      store.endMarket(db, cid, { pathJson: null, msgCount: 1, downtimeSec: 0, nowSec: ws + 300, voidReason: null });
+      store.settleMarket(db, cid, "up", POOL.map((v) => ({ variant: v.code, result: noTrigger })), ws + 400);
+    };
+    mk("0xa", "btc", "5m", T0); settle("0xa", T0);
+    mk("0xb", "btc", "5m", T0 + 300); settle("0xb", T0 + 300);
+    mk("0xc", "eth", "15m", T0 + 900);
+    store.endMarket(db, "0xc", { pathJson: null, msgCount: 1, downtimeSec: 30, nowSec: T0 + 1800, voidReason: "downtime" });
+    mk("0xd", "btc", "5m", T0 + 1200); // 还挂着(armed):不导
+    const keys = (r: { rows: { conditionId: string; variant: string }[] }) => r.rows.map((c) => `${c.conditionId}:${c.variant}`);
+
+    const all = listCyclesForExport(db, exportQuery(""), 0);
+    expect(keys(all)).toEqual(["0xc:stop10_keep", "0xb:stop10_keep", "0xa:stop10_keep"]);
+    expect(all.truncated).toBe(false);
+    expect(keys(listCyclesForExport(db, exportQuery("control=1", true), 0))).toEqual([
+      "0xc:stop10_cancel", "0xc:stop10_keep", "0xb:stop10_cancel", "0xb:stop10_keep", "0xa:stop10_cancel", "0xa:stop10_keep",
+    ]);
+    expect(keys(listCyclesForExport(db, exportQuery("coin=btc&duration=5m"), 0))).toEqual(["0xb:stop10_keep", "0xa:stop10_keep"]);
+    expect(keys(listCyclesForExport(db, exportQuery("status=void"), 0))).toEqual(["0xc:stop10_keep"]);
+    expect(keys(listCyclesForExport(db, exportQuery("status=settled"), 0))).toEqual(["0xb:stop10_keep", "0xa:stop10_keep"]);
+    expect(keys(listCyclesForExport(db, exportQuery(""), T0 + 300))).toEqual(["0xc:stop10_keep", "0xb:stop10_keep"]);
+    // 改写成不可见的码:查询层兜底只认 codes(由 allowedCodes 推出)
+    expect(keys(listCyclesForExport(db, { ...exportQuery(""), codes: [] }, 0))).toEqual([]);
+    const capped = listCyclesForExport(db, exportQuery(""), 0, 2);
+    expect(keys(capped)).toEqual(["0xc:stop10_keep", "0xb:stop10_keep"]);
+    expect(capped.truncated).toBe(true);
+    // 行里带 CycleView 全部字段(含 slug / winner / triggerOffsetSec),供 buildCyclesCsv 直接用
+    expect(all.rows[1]).toMatchObject({ slug: "btc-updown-5m-1800000300", winner: "up", status: "settled", triggerOffsetSec: null });
     db.close();
   });
 });
