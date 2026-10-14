@@ -3,7 +3,7 @@
 import { useLang } from "../i18n";
 import { Tag } from "../ui";
 import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
-import { ciLabel, type StrategyRow } from "./strategyRows";
+import { reversalTooltip, type StrategyRow } from "./strategyRows";
 
 /**
  * 策略标签,列表 / 卡片 / 详情弹窗标题同一套。身份标签(对照组)在前、状态标签在后,
@@ -74,7 +74,6 @@ function StrategyListRow({
   // 整行降一档(同策略中心空档行)。「已结算 / 剔除」是运行状态,照常显示真实数字。
   const s = row.empty ? null : row.stats;
   const dash = <span className="muted">—</span>;
-  const ci = s ? ciLabel(s.reversalLo, s.reversalHi) : null;
   return (
     <tr className={row.empty ? "muted" : undefined}>
       <td data-label={t("策略")}>
@@ -98,15 +97,20 @@ function StrategyListRow({
           dash
         )}
       </td>
-      {/* 反转率一格一行:百分数 + 括号里的已结算轮数,样本不足前加 ⚠;Wilson 区间挤不进
-          一行,放 title(卡片与详情弹窗里有副行)。同策略中心胜率格的写法。 */}
-      <td className="is-right" data-label={t("反转率")} title={ci ?? undefined}>
+      {/* 反转率一格一行:百分数 + 括号里的触发轮数(反转率的分母,不是已结算轮数),
+          样本不足(按已结算轮数判)前加 ⚠;「触发 n 轮中反转 r · 95%CI」挤不进一行,放
+          title。同策略中心胜率格的写法。 */}
+      <td
+        className="is-right"
+        data-label={t("反转率")}
+        title={s ? (reversalTooltip(s, t) ?? undefined) : undefined}
+      >
         {s && s.reversalRate != null ? (
           // 包一层:窄屏 td 是 space-between 的 flex,文字与括号分成两个子项会被拉到两头。
           <span>
             {fmtPct(s.reversalRate)}{" "}
             <span className="muted">
-              ({row.lowSample ? `⚠ ${row.n}` : row.n})
+              ({row.lowSample ? `⚠ ${s.nTrigger}` : s.nTrigger})
             </span>
           </span>
         ) : (

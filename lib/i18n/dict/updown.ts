@@ -33,6 +33,8 @@ export const DICT_UPDOWN: Record<string, string> = {
   "剔除轮（断线）": "Voided cycles (downtime)",
   "累计净盈亏 · {variant}": "Cumulative net PnL · {variant}",
   反转率: "Reversal rate",
+  // 反转率格 / 卡的悬停说明前半句(后接「· 95%CI lo–hi」);分母是触发轮数。
+  "触发 {n} 轮中反转 {r}": "{r} reversals in {n} triggered cycles",
   "触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}":
     "{r} reversals in {n} triggered cycles · breakeven {be}",
   "{n} 天": "{n} d",

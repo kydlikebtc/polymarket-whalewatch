@@ -2,6 +2,7 @@
 // 列表、卡片、详情弹窗三处共用这里的行与标签判定 —— 与策略中心「卡态判定放 lib、
 // 不在两种视图里各写一份」同一条纪律。page.tsx 不能有命名导出,可测逻辑一律放这里。
 import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
+import type { TParams } from "../../lib/i18n/core";
 import type { UpdownView } from "../../lib/updown/read";
 import type { CellStats } from "../../lib/updown/stats";
 import type { Duration } from "../../lib/updown/types";
@@ -25,15 +26,17 @@ export type StrategyRow = {
   lowSample: boolean;
   /** n === 0:还没有一轮结算。 */
   empty: boolean;
-  /** 本变体内领先的那一条,规则见 pickLeader。 */
+  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader。 */
   leading: boolean;
   /** 变体不是主组(次要对照组)。 */
   control: boolean;
 };
 
 /**
- * 领先:只在 n ≥ LOW_SAMPLE_THRESHOLD 的行里比,净盈亏最高且**严格**高于第二名才标;
- * 候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格领先」,外加样本不足不参选)。
+ * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD 的行里比,净盈亏最高
+ * 且**严格**高于第二名才标;候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格
+ * 领先」,外加样本不足不参选)。按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,
+ * 本金不同,跨组比净盈亏永远偏向 15m。
  */
 function pickLeader(rows: readonly StrategyRow[]): string | null {
   const ranked = rows
@@ -76,10 +79,10 @@ export function buildStrategyRows(
       };
     }),
   );
-  const leader = pickLeader(rows);
-  return leader == null
-    ? rows
-    : rows.map((r) => (r.key === leader ? { ...r, leading: true } : r));
+  const leaders = new Set(
+    DURATIONS.map((d) => pickLeader(rows.filter((r) => r.duration === d))),
+  );
+  return rows.map((r) => (leaders.has(r.key) ? { ...r, leading: true } : r));
 }
 
 /** 按周期分组,恒为 5m、15m 两组;组内保持输入顺序。 */
@@ -105,6 +108,24 @@ export function outcomeDistribution(s: CellStats): {
     winnerStopped: s.nWinnerStopped,
     bothStopped: s.nBothStopped,
   };
+}
+
+/**
+ * 反转率格 / 卡的悬停说明:「触发 10 轮中反转 2 · 95%CI 5.7–51.0%」。分母是触发轮数
+ * (未触发的轮不进反转率),所以括号与这句都报 nTrigger,不报已结算轮数 n;没有触发轮
+ * (反转率为 null)→ null。t 由组件传入(模块层不能调 hook)。
+ */
+export function reversalTooltip(
+  s: CellStats,
+  t: (zh: string, params?: TParams) => string,
+): string | null {
+  if (s.reversalRate == null) return null;
+  return [
+    t("触发 {n} 轮中反转 {r}", { n: s.nTrigger, r: s.reversals }),
+    ciLabel(s.reversalLo, s.reversalHi),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**

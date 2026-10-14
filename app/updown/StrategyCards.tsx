@@ -5,14 +5,15 @@ import { useLang } from "../i18n";
 import { Tag } from "../ui";
 import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
 import { StrategyTags } from "./StrategyList";
-import { ciLabel, type StrategyRow } from "./strategyRows";
+import { ciLabel, reversalTooltip, type StrategyRow } from "./strategyRows";
 
 // 卡宽固定 320px、flex-wrap 左对齐平铺(同策略中心:1fr 列宽会让同一片卡在不同容器
-// 宽度下差出 100px)。minHeight 只是地板,取正常卡的实测高度(标题条 + 三行指标含
-// 反转率区间副行 + 动作行,1280 宽实测 284px),让空卡(虚线等待态)与正常卡同高、
-// 一排对齐;标题标签换行时卡自然长高而不裁内容。
+// 宽度下差出 100px)。minHeight 只是地板,取正常卡的实测高度:标题条 + 三行指标 + 动作行,
+// 反转率副行按两行计 —— 真实数据的触发轮数是三四位数,「(1234) · 95%CI 12.5–13.9%」在
+// 140px 的半列里必然折行(1280 宽实测:副行一行时 284px、两行时 302px)。取 302 让空卡
+// (虚线等待态)与正常卡无论副行几行都同高、一排对齐;标题标签换行时卡自然长高而不裁内容。
 const CARD_WIDTH = 320;
-const CARD_MIN_HEIGHT = 284;
+const CARD_MIN_HEIGHT = 302;
 
 /**
  * 单个指标块:12px 大写小标 · 15px 值 · 12px 副行(版式同策略中心的 Metric,那边是
@@ -22,13 +23,16 @@ export function Metric({
   label,
   value,
   sub,
+  title,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
+  /** 悬停说明(整块的 title)。 */
+  title?: string;
 }) {
   return (
-    <div style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0 }} title={title}>
       <div className="metric__label">
         <span
           style={{
@@ -156,10 +160,18 @@ function StrategyCard({
               <span className={toneOf(s.pnlNet)}>{fmtSignedUsd(s.pnlNet)}</span>
             }
           />
+          {/* 副行:括号里是触发轮数(反转率的分母)+ Wilson 区间;整句说明放 title。 */}
           <Metric
             label={t("反转率")}
             value={s.reversalRate == null ? dash : fmtPct(s.reversalRate)}
-            sub={ciLabel(s.reversalLo, s.reversalHi) ?? undefined}
+            sub={
+              s.reversalRate == null
+                ? undefined
+                : [`(${s.nTrigger})`, ciLabel(s.reversalLo, s.reversalHi)]
+                    .filter(Boolean)
+                    .join(" · ")
+            }
+            title={reversalTooltip(s, t) ?? undefined}
           />
           <Metric label={t("触发率")} value={fmtPct(s.triggerRate)} />
           <Metric

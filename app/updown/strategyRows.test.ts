@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { interpolate, type TParams } from "../../lib/i18n/core";
 import { cellKey, type CellStats } from "../../lib/updown/stats";
 import type { Variant } from "../../lib/updown/types";
 import {
@@ -6,6 +7,7 @@ import {
   ciLabel,
   groupByDuration,
   outcomeDistribution,
+  reversalTooltip,
 } from "./strategyRows";
 
 const PRIMARY: Variant = {
@@ -123,13 +125,45 @@ describe("buildStrategyRows", () => {
     ]);
   });
 
-  it("领先 = n ≥ 10 里净盈亏最高且严格高于第二名;样本不足的格不参选", () => {
+  it("领先 = 同一周期组内 n ≥ 10 里净盈亏最高且严格高于第二名;样本不足的格不参选", () => {
     const rows = buildStrategyRows(
       view([
         cell({ coin: "btc", n: 10, pnlNet: 5 }),
         cell({ coin: "eth", n: 40, pnlNet: 3 }),
         // 样本不足的格净盈亏再高也不参选。
         cell({ coin: "btc", duration: "15m", n: 9, pnlNet: 100 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.filter((r) => r.leading).map((r) => r.key)).toEqual([
+      "stop10_keep|btc|5m",
+    ]);
+  });
+
+  it("5m 与 15m 各评各的:两组可以同时有领先(跨组比净盈亏会永远偏向每轮 $60 的 15m)", () => {
+    const rows = buildStrategyRows(
+      view([
+        cell({ coin: "btc", n: 10, pnlNet: 5 }),
+        cell({ coin: "eth", n: 10, pnlNet: 3 }),
+        cell({ coin: "btc", duration: "15m", n: 10, pnlNet: 1 }),
+        cell({ coin: "eth", duration: "15m", n: 12, pnlNet: 20 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.filter((r) => r.leading).map((r) => r.key)).toEqual([
+      "stop10_keep|btc|5m",
+      "stop10_keep|eth|15m",
+    ]);
+  });
+
+  it("某一组只有一个合格候选时该组不标,另一组照常", () => {
+    const rows = buildStrategyRows(
+      view([
+        cell({ coin: "btc", n: 10, pnlNet: 5 }),
+        cell({ coin: "eth", n: 10, pnlNet: 3 }),
+        // 15m 组唯一的合格候选:净盈亏全场最高也不标(组内候选不足两条)。
+        cell({ coin: "btc", duration: "15m", n: 10, pnlNet: 100 }),
+        cell({ coin: "eth", duration: "15m", n: 5, pnlNet: 50 }),
       ]),
       PRIMARY.code,
     );
@@ -209,6 +243,25 @@ describe("outcomeDistribution", () => {
       winnerStopped: 2,
       bothStopped: 1,
     });
+  });
+});
+
+describe("reversalTooltip", () => {
+  // 假 t:只做插值(中文原样),钉住拼法与分母取 nTrigger。
+  const t = (zh: string, params?: TParams) => interpolate(zh, params);
+  it("触发轮数是分母:「触发 {nTrigger} 轮中反转 {reversals} · 95%CI lo–hi」", () => {
+    const s = cell({
+      n: 12,
+      nTrigger: 10,
+      reversals: 2,
+      reversalRate: 0.2,
+      reversalLo: 0.057,
+      reversalHi: 0.51,
+    });
+    expect(reversalTooltip(s, t)).toBe("触发 10 轮中反转 2 · 95%CI 5.7–51.0%");
+  });
+  it("没有触发轮(反转率为 null)→ null", () => {
+    expect(reversalTooltip(cell({ n: 3, nTrigger: 0 }), t)).toBeNull();
   });
 });
 
