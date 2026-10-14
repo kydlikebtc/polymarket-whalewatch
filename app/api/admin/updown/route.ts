@@ -5,6 +5,7 @@ import {
   DEFAULT_UPDOWN_SETTINGS,
   getUpdownSettings,
   setUpdownSettings,
+  STRATEGY_KEY_RE,
 } from "../../../../lib/updown/settings";
 import { getRecorderStatus } from "../../../../lib/updown/store";
 import { VARIANTS } from "../../../../lib/updown/variants";
@@ -26,6 +27,9 @@ const Body = z.object({
   showControlGroup: z.boolean(),
   pathRetentionDays: z.number().int().min(1).max(365),
   cycleRetentionDays: z.number().int().min(1).max(3650),
+  // 单独关闭的策略(键 = `${coin}_${duration}`,与 settings 归一化同一个正则);落库时只留币种在 coins 里的。
+  // 可选:不带的旧客户端沿用库里的值(见 POST),不会把单独关闭的策略悄悄全打开。
+  disabledKeys: z.array(z.string().regex(STRATEGY_KEY_RE)).max(80).optional(),
 });
 
 const LIMITS = { perIp: 60, global: 120 };
@@ -100,9 +104,15 @@ export async function POST(req: Request) {
   }
   const db = openDash();
   try {
-    setUpdownSettings(db, body);
-    console.log(`[updown] settings saved enabled=${body.enabled} coins=${body.coins.length} public=${body.publicVisible}`);
-    return Response.json(payload(db));
+    // 请求体不带 disabledKeys(旧客户端)= 沿用库里的值;带 [] 才是全开。
+    const disabledKeys = body.disabledKeys ?? getUpdownSettings(db).disabledKeys;
+    setUpdownSettings(db, { ...body, disabledKeys });
+    const out = payload(db);
+    const saved = out.settings; // 归一化后真正落库的值(键只留币种在 coins 里的)
+    console.log(
+      `[updown] settings saved enabled=${saved.enabled} coins=${saved.coins.length} public=${saved.publicVisible} disabled=[${saved.disabledKeys.join(",")}]${body.disabledKeys ? "" : " (disabledKeys kept)"}`,
+    );
+    return Response.json(out);
   } finally {
     db.close();
   }

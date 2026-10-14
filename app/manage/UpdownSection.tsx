@@ -1,13 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { UpdownSettings } from "../../lib/updown/settings";
+import {
+  allStrategiesOff,
+  type UpdownSettings,
+} from "../../lib/updown/settings";
 import type { RecorderStatus } from "../../lib/updown/store";
 import type { Variant } from "../../lib/updown/types";
 import { Tag } from "../ui";
 import { SectionHead } from "./bits";
 import { agoText, authHeaders, timeText } from "./shared";
 import { lastCloseView, sessionMarketName } from "./updownSessionView";
+import {
+  disabledKeysFor,
+  parseCoinsText,
+  setCoinSwitches,
+  switchMatrix,
+  switchSummary,
+  toggleSwitch,
+} from "./updownSwitchView";
 
 // 区块:涨跌模拟单(/updown)的录制开关、参数与录制器健康。
 // 配置本身走 /api/admin/updown;战绩不在这里再聚合 —— 「全量预览」按钮带令牌打开
@@ -103,14 +114,16 @@ export default function UpdownSection({ token }: { token: string }) {
     setSaving(true);
     setNote(null);
     try {
-      const coins = coinsText
-        .split(/[\s,]+/)
-        .map((c) => c.trim().toLowerCase())
-        .filter(Boolean);
+      // 币种与「策略开关」矩阵的行同一份解析;关掉的键只发还在币种列表里的(删掉的币,它的键随之丢掉)。
+      const coins = parseCoinsText(coinsText);
       const res = await fetch("/api/admin/updown", {
         method: "POST",
         headers: { ...authHeaders(token), "content-type": "application/json" },
-        body: JSON.stringify({ ...draft, coins }),
+        body: JSON.stringify({
+          ...draft,
+          coins,
+          disabledKeys: disabledKeysFor(coins, draft.disabledKeys),
+        }),
       });
       const body = (await res.json()) as Payload & { error?: string };
       if (!res.ok || !body.settings) {
@@ -170,6 +183,12 @@ export default function UpdownSection({ token }: { token: string }) {
     key: "execDelayMs" | "pathRetentionDays" | "cycleRetentionDays",
     v: string,
   ) => setDraft({ ...draft, [key]: Number(v) });
+  // 「策略开关」矩阵:行跟着币种输入框走(改币种不必先保存),新加的币默认启用;勾选只改草稿,随「保存」一起提交。
+  const switchCoins = parseCoinsText(coinsText);
+  const switchRows = switchMatrix(switchCoins, draft.disabledKeys);
+  const switchCount = switchSummary(switchCoins, draft.disabledKeys);
+  const setDisabledKeys = (disabledKeys: string[]) =>
+    setDraft({ ...draft, disabledKeys });
   // 会话行的消息 / 重连 / 断线只在关连接时写入(store.closeSessionRow),未关闭的行里还是建表默认的 0 ——
   // 直接显示会把每条在线连接读成「0 消息」。引擎没有优雅退出钩子,上个进程遗留的行由重启后的扫尾
   // (store.closeStaleSessions)补上关闭时刻与 error = engine_restart,计数仍是从没落库的 0。
@@ -244,6 +263,9 @@ export default function UpdownSection({ token }: { token: string }) {
               <Tag variant="up">
                 录制中 · {st.liveMarkets} 市场 · {msgsPerMin} 条/分
               </Tag>
+            ) : allStrategiesOff(data.settings) ? (
+              // 总开关开着、每条策略都单独关掉:合法状态,不是故障(引擎此时也不开任何连接)。
+              <Tag>全部策略已关闭</Tag>
             ) : (
               <Tag variant="down">已启用但无连接</Tag>
             )
@@ -308,6 +330,120 @@ export default function UpdownSection({ token }: { token: string }) {
             {label}
           </label>
         ))}
+      </div>
+
+      <div
+        className="filter-row"
+        style={{
+          marginBottom: "var(--s-2)",
+          justifyContent: "space-between",
+        }}
+      >
+        <span className="ds-label">策略开关（勾选 = 启用）</span>
+        <span className="ds-hint">
+          已关闭 {switchCount.off} / 共 {switchCount.total} 条
+        </span>
+      </div>
+      <div className="ds-hint" style={{ marginBottom: "var(--s-3)" }}>
+        关掉只停止该策略的发现、录制与开新轮，在跑窗口按 disabled
+        剔除；历史与统计保留。总开关关闭时全部停止。
+      </div>
+      <div className="ds-table-wrap" style={{ marginBottom: "var(--s-4)" }}>
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th title="行跟着下方「币种」输入框走;改了币种不必先保存">
+                币种
+              </th>
+              <th>5m</th>
+              <th>15m</th>
+            </tr>
+          </thead>
+          <tbody>
+            {switchRows.map((r) => (
+              <tr key={r.coin}>
+                <td data-label="币种">
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "var(--s-2)",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <b>{r.coin.toUpperCase()}</b>
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn--sm"
+                      onClick={() =>
+                        setDisabledKeys(
+                          setCoinSwitches(draft.disabledKeys, r.coin, true),
+                        )
+                      }
+                      title={`${r.coin.toUpperCase()} 的 5m 与 15m 都启用`}
+                    >
+                      全开
+                    </button>
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn--sm"
+                      onClick={() =>
+                        setDisabledKeys(
+                          setCoinSwitches(draft.disabledKeys, r.coin, false),
+                        )
+                      }
+                      title={`${r.coin.toUpperCase()} 的 5m 与 15m 都关掉`}
+                    >
+                      全关
+                    </button>
+                  </span>
+                </td>
+                {r.cells.map((c) => (
+                  <td key={c.key} data-label={c.duration}>
+                    <label
+                      style={{
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={c.on}
+                        aria-label={`${r.coin.toUpperCase()} ${c.duration} 启用`}
+                        onChange={(e) =>
+                          setDisabledKeys(
+                            toggleSwitch(
+                              draft.disabledKeys,
+                              c.key,
+                              e.target.checked,
+                            ),
+                          )
+                        }
+                      />
+                      {c.on ? (
+                        "启用"
+                      ) : (
+                        <span className="down">已关闭</span>
+                      )}
+                    </label>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="note-strip">
+          勾选只改草稿，随下方「保存」一起提交；保存后引擎下一拍（每 10
+          秒一拍）生效。生效那一拍，窗口还没结束的在跑市场（含已提前挂起、尚未开始的）整窗按
+          disabled 剔除、计入剔除；窗口已经结束、正在等收尾评估（结束后约 15–25
+          秒收尾）的照常收尾，按真实结果计入。关闭期间不再发现新窗口；关闭前已发现、还没开始的窗口（至多
+          2 个）到挂起时刻不挂起、不开轮、直接收档，不计入剔除。重新打开后，关闭期间已收档或已剔除的窗口不会补录：下一拍发现层只补还没发现过的窗口，录制从第一个没在关闭期间被收档或剔除的窗口恢复；当前窗口若是这时才补上的，会中途挂起，挂起前那段按断线计（超过
+          2 秒即整窗剔除），它之后的窗口完整录制。新加的币默认启用；从币种里删掉的币视同关闭（在跑窗口剔除、已发现的窗口到点收档），它的开关随之清掉，再加回来默认启用。/updown
+          上关掉的策略挂琥珀色「已停用」标签（与策略中心一致）、不参与「领先」评定，战绩照常显示；全部策略都关掉时，这里与
+          /updown 的录制状态显示「全部策略已关闭」，不再标红。
+        </div>
       </div>
 
       <div className="ds-label" style={{ marginBottom: "var(--s-3)" }}>

@@ -1137,3 +1137,273 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 });
+
+// 每条策略(币种 × 周期)单独开关(2026-10-14):总开关是主闸;单独关闭只停该策略的发现、挂起与开新轮,
+// 在跑窗口整窗按 disabled 剔除,其它策略不受影响;重新打开下一拍由发现层自然补上。
+describe("createUpdownRunner · 每条策略单独开关", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** 设置里只改币种与单独关闭的键(总开关开、延迟 0,同 setup)。 */
+  const switches = (db: ReturnType<typeof openDb>, disabledKeys: string[], coins = ["btc"]) =>
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins, execDelayMs: 0, disabledKeys });
+  /** 记下每一批发现目标的假发现层。 */
+  const recordingDiscover = () => {
+    const batches: DiscoveryTarget[][] = [];
+    const discover = async (t: DiscoveryTarget[]) => {
+      batches.push([...t]);
+      return fakeDiscover(t);
+    };
+    return { batches, discover };
+  };
+  const logs = () => vi.mocked(console.log).mock.calls.map(([m]) => String(m));
+  const warns = () => vi.mocked(console.warn).mock.calls.map(([m]) => String(m));
+  /** 开关变化日志(不含「disabled: void …」那种剔除行)。 */
+  const switchLines = () => logs().filter((m) => /^\[updown\] strategy \S+ (disabled|enabled|dropped: coin removed)$/.test(m));
+
+  it("关着的键不发现、不挂起:btc_5m 关 → 发现目标只有 btc 15m,只开 15m 的连接;状态行带 disabledKeys,TickSummary.strategiesOff = 1", async () => {
+    const { batches, discover } = recordingDiscover();
+    const { db, tick } = setup(true, { discover });
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 - 100);
+    expect(batches).toHaveLength(1);
+    expect(batches[0].map((t) => `${t.coin}_${t.duration}@${t.windowStart}`)).toEqual([
+      `btc_15m@${T0 - 900}`, `btc_15m@${T0}`, `btc_15m@${T0 + 900}`,
+    ]);
+    expect(store.listMarketsByStatus(db, ["upcoming", "live"]).map((m) => m.slug)).toEqual([
+      "btc-updown-15m-1799999100", "btc-updown-15m-1800000000", "btc-updown-15m-1800000900",
+    ]);
+    expect(assetsOf(FakeSession.all)).toEqual([["btc-15m-1799999100-up", "btc-15m-1799999100-down"]]);
+    expect(s).toMatchObject({ enabled: true, strategiesOff: 1, sessions: 1 });
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, disabledKeys: ["btc_5m"] });
+    // 新 runner 的第一拍把当前已关闭的键各报一行(当作从全开变过来)
+    expect(switchLines()).toEqual(["[updown] strategy btc_5m disabled"]);
+    db.close();
+  });
+
+  it("关闭前已发现的 upcoming 市场到挂起时刻不挂起:不开轮、不开连接、收档(disabled,不进 n_void),随后按全 void 收成 settled;还没到挂起时刻的留在 upcoming;15m 照常", async () => {
+    const { db, tick, metaCalls } = setup();
+    await tick(T0 - 100); // 全开:发现 6 个市场,挂起进行中的 5m(T0−300)与 15m(T0−900)
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 - 20);
+    // T0 的 btc 5m:到了挂起时刻但不挂起 —— 没有轮、没有连接,市场直接收档
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("ended");
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")).toEqual([]);
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("btc-5m-1800000000-up"))).toBe(false);
+    expect(logs()).toContain("[updown] skip btc-updown-5m-1800000000: strategy btc_5m disabled");
+    // 同拍:进行中的 btc 5m(T0−300)在跑 → 整窗 disabled 剔除;T0 的 15m 照常挂起并开连接
+    expect(store.listCyclesOf(db, "btc-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
+    expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
+    expect(s).toMatchObject({ armed: 1, voided: 1, strategiesOff: 1 });
+    // T0+300 的 btc 5m 还没到挂起时刻:留在 upcoming(这期间重新打开就照常挂起)
+    expect(store.getMarket(db, "btc-5m-1800000300")?.status).toBe("upcoming");
+    // n_void 只记被剔除的那个在跑窗口(收档的那个没开过轮)
+    expect(db.prepare("SELECT SUM(n_void) AS v, SUM(n) AS n FROM updown_daily WHERE coin='btc' AND duration='5m'").get()).toEqual({ v: 1, n: 0 });
+
+    await tick(T0 + 340); // 收档的市场按全 void 收成 settled、winner 留空,不去问 gamma
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "settled", winner: null });
+    expect(metaCalls.flat()).not.toContain("btc-5m-1800000000");
+    // T0+300 的 btc 5m 到了挂起时刻,同样不挂起
+    expect(store.listCyclesOf(db, "btc-5m-1800000300")).toEqual([]);
+    expect(logs()).toContain("[updown] skip btc-updown-5m-1800000300: strategy btc_5m disabled");
+    db.close();
+  });
+
+  it("在跑中途关闭:该市场关连接、会话行落库、整窗 disabled 剔除(进 n_void),日志点名;同周期别的币与同币另一周期不受影响,照常收尾", async () => {
+    const { db, tick } = setup();
+    switches(db, [], ["btc", "eth"]);
+    await tick(T0 - 20); // T0 的 btc / eth × 5m / 15m 各挂起、各一条连接(另有进行中的四个)
+    await tick(T0 + 35); // 上一窗口进行中的四个收尾(中途挂起,void downtime),只剩 T0 的四个
+    const btc5 = sessionOf("btc-5m-1800000000-up");
+    btc5.emit("btc-5m-1800000000-up", book(0.6), (T0 + 40) * 1000);
+    switches(db, ["btc_5m"], ["btc", "eth"]);
+    const s = await tick(T0 + 60);
+    expect(s).toMatchObject({ voided: 1, sessions: 3, strategiesOff: 1 });
+    expect(s.line).toMatch(/ off=1$/);
+    expect(btc5.stopped).toBe(true);
+    expect(db.prepare("SELECT closed_at, msgs FROM updown_sessions WHERE condition_id = ?").get("btc-5m-1800000000")).toEqual({ closed_at: T0 + 60, msgs: 1 });
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", path_gz: null, downtime_sec: 300 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(warns()).toContain("[updown] strategy btc_5m disabled: void btc-updown-5m-1800000000");
+    for (const cid of ["btc-15m-1800000000", "eth-5m-1800000000", "eth-15m-1800000000"]) {
+      expect(store.getMarket(db, cid)?.status).toBe("live");
+      expect(sessionOf(`${cid}-up`).stopped).toBe(false);
+    }
+    // 剔除后迟到的帧不再路由(不会给已 void 的轮记成交)
+    btc5.emit("btc-5m-1800000000-down", book(0.05), (T0 + 61) * 1000);
+    expect(JSON.parse(store.listCyclesOf(db, "btc-5m-1800000000")[0].fills_json)).toEqual([]);
+    // 已剔除的不会再被剔一次;eth 5m 照常收尾为 ended
+    const e = await tick(T0 + 320);
+    expect(e.voided).toBe(0);
+    expect(store.listCyclesOf(db, "eth-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    // 进 n_void:同一天 btc 5m 有两个剔除窗口 —— 上一窗口中途挂起的(downtime)与这次关闭剔除的(disabled)
+    expect(
+      db.prepare("SELECT void_reason, COUNT(*) AS n FROM updown_cycles WHERE coin='btc' AND duration='5m' AND status='void' GROUP BY void_reason ORDER BY void_reason").all(),
+    ).toEqual([{ void_reason: "disabled", n: 1 }, { void_reason: "downtime", n: 1 }]);
+    expect(db.prepare("SELECT n_void FROM updown_daily WHERE day = ? AND coin='btc' AND duration='5m'").get(store.utcDay(T0))).toEqual({ n_void: 2 });
+    expect(warns().filter((m) => m.startsWith("[updown] strategy btc_5m disabled: void"))).toHaveLength(1);
+    db.close();
+  });
+
+  it("收尾宽限内的窗口不因策略关闭被剔除:窗口已结束、还在等收尾评估的市场照常 ended(按真实覆盖率),连接到收尾才关;同键还在跑的窗口照样 disabled 剔除", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20); // T0 的 btc 5m / 15m 挂起、各开连接
+    await tick(T0 + 35); // 上一窗口的两个收尾
+    const t0 = sessionOf("btc-5m-1800000000-up");
+    t0.downtimeOverrideMs = 1500; // 真实覆盖率:1.5 秒 < 2 秒,有效窗口
+    await tick(T0 + 290); // T0+300 的 btc 5m 进入挂起提前量 → 挂起(它的窗口还没开始,但已在跑)
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 + 305); // T0 窗口已在 T0+300 结束,还在 15 秒收尾宽限里
+    // T0 的市场:不剔除,仍在等收尾,连接照开(收尾评估要用它的断线记录)
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(t0.stopped).toBe(false);
+    // 同键、窗口还没结束的 T0+300 市场:整窗 disabled 剔除
+    expect(store.listCyclesOf(db, "btc-5m-1800000300")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(sessionOf("btc-5m-1800000300-up").stopped).toBe(true);
+    expect(s.voided).toBe(1);
+    // 到收尾:照常 ended、按真实覆盖率记 1.5 秒,收尾后才关连接;它从没被当成 disabled 剔除
+    const e = await tick(T0 + 320);
+    expect(e).toMatchObject({ ended: 1, voided: 0 });
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 1.5 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    expect(t0.stopped).toBe(true);
+    expect(warns().filter((m) => m.startsWith("[updown] strategy btc_5m disabled: void"))).toEqual([
+      "[updown] strategy btc_5m disabled: void btc-updown-5m-1800000300",
+    ]);
+    // 随后照常结算,进日汇总的 n
+    expect((await tick(T0 + 400)).settled).toBe(1);
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "settled", scenario: "no_trigger" });
+    db.close();
+  });
+
+  it("删掉的币视为关闭:它留下的 upcoming 市场到挂起时刻不挂起(不开轮、不开连接、直接收档),在跑的整窗 disabled 剔除;留下的币照常", async () => {
+    const { db, tick } = setup();
+    switches(db, [], ["btc", "eth"]);
+    await tick(T0 - 100); // 发现 btc / eth 两币的当前 + 后 2 个窗口;进行中的四个(5m T0−300、15m T0−900)挂起
+    expect(store.getMarket(db, "eth-5m-1800000000")?.status).toBe("upcoming");
+    switches(db, [], ["btc"]); // 删掉 eth(disabledKeys 本来就空)
+    const s = await tick(T0 - 20);
+    // 挂起路径:eth 5m / 15m 的 T0 市场到了挂起时刻也不挂起 —— 没有轮、没有连接,直接收档
+    for (const cid of ["eth-5m-1800000000", "eth-15m-1800000000"]) {
+      expect(store.getMarket(db, cid)?.status).toBe("ended");
+      expect(store.listCyclesOf(db, cid)).toEqual([]);
+      expect(FakeSession.all.some((f) => f.opts.assets.includes(`${cid}-up`))).toBe(false);
+    }
+    expect(logs()).toContain("[updown] skip eth-updown-5m-1800000000: strategy eth_5m disabled");
+    // 在跑的 eth 市场同样按关闭剔除
+    expect(store.listCyclesOf(db, "eth-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(sessionOf("eth-5m-1799999700-up").stopped).toBe(true);
+    // btc 照常挂起 T0 的两个市场
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
+    expect(s).toMatchObject({ armed: 2, voided: 2, strategiesOff: 0 });
+    db.close();
+  });
+
+  it("重新打开不需要特殊处理:下一拍发现层补上该策略的市场,T0 窗口在开始前挂起、整窗录到、照常 ended", async () => {
+    const { batches, discover } = recordingDiscover();
+    const { db, tick } = setup(true, { discover });
+    switches(db, ["btc_5m"]);
+    await tick(T0 - 100);
+    expect(store.getMarketBySlug(db, "btc-updown-5m-1800000000")).toBeNull();
+    switches(db, []);
+    const s = await tick(T0 - 20);
+    expect(batches[1].map((t) => `${t.coin}_${t.duration}@${t.windowStart}`)).toEqual([
+      `btc_5m@${T0 - 300}`, `btc_5m@${T0}`, `btc_5m@${T0 + 300}`,
+    ]);
+    expect(s.strategiesOff).toBe(0);
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(sessionOf("btc-5m-1800000000-up").startedAtMs).toBe((T0 - 20) * 1000);
+    expect(store.getRecorderStatus(db)).toMatchObject({ disabledKeys: [] });
+    await tick(T0 + 320);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 0 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    db.close();
+  });
+
+  it("开关变化日志每次变化只打一行:关两条 → 各一行 disabled,之后的拍不重复;开一条 → 一行 enabled;币种删掉时它的键不报 enabled", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 100);
+    expect(switchLines()).toEqual([]);
+    switches(db, ["btc_5m", "btc_15m"]);
+    await tick(T0 - 90);
+    await tick(T0 - 80);
+    expect(switchLines()).toEqual(["[updown] strategy btc_5m disabled", "[updown] strategy btc_15m disabled"]);
+    switches(db, ["btc_15m"]);
+    await tick(T0 - 70);
+    await tick(T0 - 60);
+    expect(switchLines()).toEqual([
+      "[updown] strategy btc_5m disabled",
+      "[updown] strategy btc_15m disabled",
+      "[updown] strategy btc_5m enabled",
+    ]);
+    // btc 从币种里删掉:btc_15m 随之从 disabledKeys 消失,但它不是被「打开」了
+    switches(db, ["btc_15m"], ["eth"]);
+    await tick(T0 - 50);
+    expect(switchLines().slice(3)).toEqual(["[updown] strategy btc_15m dropped: coin removed"]);
+    db.close();
+  });
+
+  it("重启恢复:库里还在录(上个进程挂起的)但策略已关闭的市场不重新挂起、不开连接,整窗 disabled 剔除", async () => {
+    const { db, tick } = setup();
+    store.upsertMarket(db, { conditionId: "ghost5", slug: slugFor("btc", "5m", T0), coin: "btc", duration: "5m", windowStart: T0, windowEnd: T0 + 300, upToken: "g5-up", downToken: "g5-down", feesEnabled: true, feeSchedule: FEE }, T0 - 600);
+    store.openCycles(db, store.getMarket(db, "ghost5")!, VARIANTS, 20, T0 - 20);
+    store.setMarketLive(db, "ghost5");
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 + 30);
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("g5-up"))).toBe(false);
+    expect(store.getMarket(db, "ghost5")?.status).toBe("ended");
+    expect(store.listCyclesOf(db, "ghost5")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(warns()).toContain("[updown] strategy btc_5m disabled: void btc-updown-5m-1800000000");
+    expect(s.voided).toBe(1);
+    db.close();
+  });
+
+  it("停机期间整窗错过的 upcoming 市场若策略已关闭:按关闭收档(不开轮、不记 not_recorded、不进 n_void)", async () => {
+    const { db, tick } = setup();
+    const ws = T0 - 3000;
+    store.upsertMarket(db, { conditionId: "missed5", slug: slugFor("btc", "5m", ws), coin: "btc", duration: "5m", windowStart: ws, windowEnd: ws + 300, upToken: "m5-up", downToken: "m5-down", feesEnabled: true, feeSchedule: FEE }, ws - 600);
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 - 100);
+    expect(store.listCyclesOf(db, "missed5")).toEqual([]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM updown_daily WHERE coin='btc' AND duration='5m'").get()).toEqual({ n: 0 });
+    expect(store.getMarket(db, "missed5")).toMatchObject({ status: "settled", winner: null });
+    expect(logs()).toContain(`[updown] skip ${slugFor("btc", "5m", ws)}: strategy btc_5m disabled`);
+    expect(warns().some((m) => m.includes("not_recorded"))).toBe(false);
+    expect(s.voided).toBe(0);
+    db.close();
+  });
+
+  it("总开关是主闸:关着时照走停用分支(不发现、不开连接),状态行照样带 disabledKeys", async () => {
+    const { db, tick } = setup(false);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false, coins: ["btc"], disabledKeys: ["btc_5m"] });
+    const s = await tick(T0 - 100);
+    expect(s).toMatchObject({ enabled: false, strategiesOff: 1 });
+    expect(FakeSession.all).toHaveLength(0);
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: false, disabledKeys: ["btc_5m"] });
+    db.close();
+  });
+
+  it("每条策略都单独关着(总开关开)= 没有上游工作:不发现、不开连接,发现停滞清零、健康", async () => {
+    let calls = 0;
+    const discover = (t: DiscoveryTarget[]) => {
+      calls++;
+      return findNothing(t);
+    };
+    const { db, tick } = setup(true, { discover });
+    const s = T0 - 100;
+    expect(await tick(s)).toMatchObject({ healthy: true, discoveryFailStreak: 1 });
+    switches(db, ["btc_5m", "btc_15m"]);
+    const off = await tick(s + 610);
+    expect(off).toMatchObject({ enabled: true, healthy: true, discoveryStallSec: 0, discoveryFailStreak: 0, strategiesOff: 2, sessions: 0 });
+    expect(calls).toBe(1);
+    expect(store.getRecorderStatus(db)).toMatchObject({ enabled: true, discoveryStallSec: 0, discoveryFailStreak: 0 });
+    db.close();
+  });
+});

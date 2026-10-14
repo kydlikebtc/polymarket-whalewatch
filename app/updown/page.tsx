@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import type { UpdownView } from "../../lib/updown/read";
+import { allStrategiesOff } from "../../lib/updown/settings";
 import { isPreviewRequested } from "../follow/previewMode";
 import { useLang } from "../i18n";
 import { Icon, Segmented, StatCard, Tag } from "../ui";
@@ -314,6 +315,12 @@ export default function UpdownPage() {
                         mps: rec.msgsPerSec ?? 0,
                       })}
                     </span>
+                  ) : allStrategiesOff({
+                      coins: view.coins,
+                      disabledKeys: view.disabledKeys ?? [],
+                    }) ? (
+                    // 总开关开着、每条策略都单独关掉:合法状态,不是离线。
+                    <span className="muted">{t("全部策略已关闭")}</span>
                   ) : (
                     <span className="down">{t("离线")}</span>
                   )
@@ -338,7 +345,7 @@ export default function UpdownPage() {
               <StatCard label={t("已结算 · 剔除")}>
                 <span
                   title={t(
-                    "剔除 = 录制断线超过 2 秒的窗口，整窗剔除、不计入战绩",
+                    "剔除 = 未完整录到的窗口（断线超过 2 秒、引擎重启、策略关闭），整窗剔除、不计入战绩",
                   )}
                 >
                   {view.summary.settledCycles}{" "}

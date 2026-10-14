@@ -559,6 +559,8 @@ export interface RecorderStatus {
   discoveryFailStreak?: number;
   /** 发现层停滞秒数(0 = 正常;可选)。 */
   discoveryStallSec?: number;
+  /** 单独关闭的策略键(settings.disabledKeys,如 `btc_5m`;可选:2026-10-14 之前的状态行没有)。 */
+  disabledKeys?: string[];
 }
 
 const STATUS_KEY = "updown_recorder_status";

@@ -44,4 +44,14 @@ describe("GET /api/updown", () => {
     expect(body.query).toMatchObject({ coin: "btc", days: 7, includeControl: false });
     expect(body.recorder).toMatchObject({ enabled: false });
   });
+
+  it("disabledKeys 对所有可见者都给:公开时匿名与管理员拿到同一份(页面据此挂「已停用」)", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, publicVisible: true, disabledKeys: ["btc_5m"] });
+    db.close();
+    const anon = await (await GET(new Request("http://x/api/updown"))).json();
+    expect(anon).toMatchObject({ visible: true, admin: false, disabledKeys: ["btc_5m"] });
+    const admin = await (await GET(new Request("http://x/api/updown", { headers: ADMIN }))).json();
+    expect(admin).toMatchObject({ visible: true, admin: true, disabledKeys: ["btc_5m"] });
+  });
 });

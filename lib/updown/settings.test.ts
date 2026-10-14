@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
-import { DEFAULT_UPDOWN_SETTINGS, getUpdownSettings, setUpdownSettings } from "./settings";
+import {
+  allStrategiesOff,
+  DEFAULT_UPDOWN_SETTINGS,
+  getUpdownSettings,
+  isStrategyEnabled,
+  setUpdownSettings,
+  STRATEGY_KEY_RE,
+} from "./settings";
 
 describe("updown settings", () => {
   afterEach(vi.restoreAllMocks);
@@ -17,6 +24,7 @@ describe("updown settings", () => {
       showControlGroup: false,
       pathRetentionDays: 7,
       cycleRetentionDays: 90,
+      disabledKeys: [],
     });
     db.close();
   });
@@ -74,6 +82,7 @@ describe("updown settings", () => {
       showControlGroup: false,
       pathRetentionDays: 7,
       cycleRetentionDays: 90,
+      disabledKeys: [],
     });
     db.close();
   });
@@ -100,5 +109,128 @@ describe("updown settings", () => {
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false });
     expect(hist()).toBe(2);
     db.close();
+  });
+});
+
+describe("updown settings · 每条策略单独开关(disabledKeys)", () => {
+  /** 绕过 set 直接写进库的原始行(读侧归一化的用例)。 */
+  const rawRow = (value: Record<string, unknown>) => {
+    const db = openDb(":memory:");
+    db.prepare("INSERT INTO config (key, value) VALUES ('updown_sim', ?)").run(JSON.stringify(value));
+    return db;
+  };
+
+  it("向后兼容:加字段之前写下的旧配置行没有 disabledKeys → 读成 [](全开),其它字段照旧", () => {
+    const db = rawRow({ enabled: true, coins: ["btc", "eth"], notional: { "5m": 25, "15m": 60 } });
+    const s = getUpdownSettings(db);
+    expect(s.disabledKeys).toEqual([]);
+    expect(s).toMatchObject({ enabled: true, coins: ["btc", "eth"], notional: { "5m": 25, "15m": 60 } });
+    db.close();
+  });
+
+  it("非数组(字符串 / 对象 / null)→ []", () => {
+    for (const bad of ["btc_5m", { btc_5m: true }, null, 7]) {
+      const db = rawRow({ enabled: true, coins: ["btc"], disabledKeys: bad });
+      expect(getUpdownSettings(db).disabledKeys).toEqual([]);
+      db.close();
+    }
+  });
+
+  it("归一化:去空白、小写、去重;非字符串与格式不合法的键丢掉;只留币种在 coins 里的键", () => {
+    const db = openDb(":memory:");
+    setUpdownSettings(db, {
+      ...DEFAULT_UPDOWN_SETTINGS,
+      coins: ["btc", "eth", "sol"],
+      disabledKeys: [
+        " BTC_5m ", // 去空白 + 小写 → btc_5m
+        "btc_5m", // 重复
+        "eth_15M", // 小写 → eth_15m
+        "sol_1h", // 周期不合法
+        "sol-5m", // 分隔符不合法
+        "b_5m", // 币种太短
+        "doge_5m", // 币种不在 coins 里
+        42 as unknown as string, // 非字符串
+      ],
+    });
+    expect(getUpdownSettings(db).disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+    db.close();
+  });
+
+  it("按 coins × [5m, 15m] 的固定顺序落库:同一集合换个顺序保存不算变更,不写 config_history", () => {
+    const db = openDb(":memory:");
+    const hist = () => (db.prepare("SELECT COUNT(*) AS n FROM config_history WHERE key='updown_sim'").get() as { n: number }).n;
+    const base = { ...DEFAULT_UPDOWN_SETTINGS, coins: ["eth", "btc"] };
+    setUpdownSettings(db, { ...base, disabledKeys: ["btc_15m", "eth_5m", "btc_5m"] });
+    expect(getUpdownSettings(db).disabledKeys).toEqual(["eth_5m", "btc_5m", "btc_15m"]);
+    expect(hist()).toBe(1);
+    setUpdownSettings(db, { ...base, disabledKeys: ["btc_5m", "btc_15m", "eth_5m"] });
+    expect(hist()).toBe(1);
+    db.close();
+  });
+
+  it("币种从 coins 里删掉,它的键随之消失;再加回来默认是开着的", () => {
+    const db = openDb(":memory:");
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, coins: ["btc", "doge"], disabledKeys: ["doge_5m", "btc_15m"] });
+    expect(getUpdownSettings(db).disabledKeys).toEqual(["btc_15m", "doge_5m"]);
+    setUpdownSettings(db, { ...getUpdownSettings(db), coins: ["btc"] });
+    expect(getUpdownSettings(db).disabledKeys).toEqual(["btc_15m"]);
+    setUpdownSettings(db, { ...getUpdownSettings(db), coins: ["btc", "doge"] });
+    expect(getUpdownSettings(db).disabledKeys).toEqual(["btc_15m"]);
+    db.close();
+  });
+
+  it("默认值与读回的设置互不共享数组:改返回值不会改到 DEFAULT_UPDOWN_SETTINGS", () => {
+    const db = openDb(":memory:");
+    getUpdownSettings(db).disabledKeys.push("btc_5m");
+    expect(DEFAULT_UPDOWN_SETTINGS.disabledKeys).toEqual([]);
+    expect(getUpdownSettings(db).disabledKeys).toEqual([]);
+    db.close();
+  });
+
+  it("键格式 = slugs.marketTypeKey(`${coin}_${duration}`);管理 API 的 zod 与归一化共用同一个正则", () => {
+    expect(STRATEGY_KEY_RE.test("btc_5m")).toBe(true);
+    expect(STRATEGY_KEY_RE.test("hype_15m")).toBe(true);
+    for (const bad of ["BTC_5m", "btc_1h", "btc-5m", "b_5m", "abcdefghijk_5m", "btc_5m "]) {
+      expect(STRATEGY_KEY_RE.test(bad)).toBe(false);
+    }
+  });
+});
+
+describe("isStrategyEnabled", () => {
+  const on = { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, disabledKeys: ["btc_5m"] };
+
+  it("总开关开着:只有 disabledKeys 里的那条是关的,同币另一周期、别的币都开着", () => {
+    expect(isStrategyEnabled(on, "btc", "5m")).toBe(false);
+    expect(isStrategyEnabled(on, "btc", "15m")).toBe(true);
+    expect(isStrategyEnabled(on, "eth", "5m")).toBe(true);
+  });
+
+  it("总开关是主闸:关着时每条策略都是关的,不看 disabledKeys", () => {
+    const off = { ...on, enabled: false };
+    expect(isStrategyEnabled(off, "btc", "5m")).toBe(false);
+    expect(isStrategyEnabled(off, "eth", "15m")).toBe(false);
+    expect(isStrategyEnabled({ ...off, disabledKeys: [] }, "eth", "15m")).toBe(false);
+  });
+
+  it("删掉的币视为关闭:币种不在 coins 里 → false(它留下的 upcoming / 在跑市场按关闭处理)", () => {
+    const s = { ...on, coins: ["btc", "eth"], disabledKeys: [] };
+    expect(isStrategyEnabled(s, "eth", "5m")).toBe(true);
+    expect(isStrategyEnabled(s, "doge", "5m")).toBe(false);
+    expect(isStrategyEnabled(s, "doge", "15m")).toBe(false);
+  });
+});
+
+describe("allStrategiesOff", () => {
+  it("disabledKeys 覆盖全部 coins × [5m, 15m] 才算全部关闭(总开关开着时这是合法状态,不是故障)", () => {
+    const coins = ["btc", "eth"];
+    expect(allStrategiesOff({ coins, disabledKeys: ["btc_5m", "btc_15m", "eth_5m", "eth_15m"] })).toBe(true);
+    expect(allStrategiesOff({ coins, disabledKeys: ["btc_5m", "btc_15m", "eth_5m"] })).toBe(false);
+    expect(allStrategiesOff({ coins, disabledKeys: [] })).toBe(false);
+  });
+
+  it("币种为空不算全部关闭;不在 coins 里的键不参与判定", () => {
+    expect(allStrategiesOff({ coins: [], disabledKeys: [] })).toBe(false);
+    expect(allStrategiesOff({ coins: ["btc"], disabledKeys: ["btc_5m", "eth_15m"] })).toBe(false);
+    expect(allStrategiesOff({ coins: ["btc"], disabledKeys: ["btc_5m", "btc_15m", "eth_15m"] })).toBe(true);
   });
 });
