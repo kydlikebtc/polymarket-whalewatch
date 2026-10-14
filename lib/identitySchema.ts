@@ -57,9 +57,33 @@ export function initializeIdentitySchema(db: DB): void {
       window_start INTEGER NOT NULL,
       attempts INTEGER NOT NULL
     );
-    INSERT OR IGNORE INTO user_identities
-      (user_id, provider, provider_user_id, username, created_at, updated_at)
-      SELECT id, 'telegram', tg_chat_id, tg_username, created_at, COALESCE(last_login_at, created_at)
-      FROM users WHERE tg_chat_id IS NOT NULL AND tg_chat_id != '';
   `);
+  seedTelegramIdentities(db);
+}
+
+/**
+ * Telegram users the seed below would actually insert: the INSERT's own filter plus
+ * both UNIQUE constraints of user_identities, so the probe is true exactly when
+ * INSERT OR IGNORE would change at least one row. Shared by probe and INSERT so the
+ * two can never drift apart.
+ */
+const SEEDABLE_TELEGRAM_USERS = `FROM users u
+  WHERE u.tg_chat_id IS NOT NULL AND u.tg_chat_id != ''
+    AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.provider = 'telegram')
+    AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.provider = 'telegram' AND i.provider_user_id = u.tg_chat_id)`;
+
+/**
+ * Backfill identity rows for pre-identity-era users. openDb runs this on every API
+ * request and engine tick, and an INSERT that changes zero rows still takes the WAL
+ * write lock — behind any concurrent writer it waits out the 5 s busy timeout and
+ * throws SQLITE_BUSY. So probe read-only first and only write when there is work,
+ * the same way lib/updown/schema.ts probes before backfilling.
+ */
+function seedTelegramIdentities(db: DB): void {
+  if (!db.prepare(`SELECT 1 ${SEEDABLE_TELEGRAM_USERS} LIMIT 1`).get()) return;
+  const seeded = db.prepare(`INSERT OR IGNORE INTO user_identities
+      (user_id, provider, provider_user_id, username, created_at, updated_at)
+    SELECT u.id, 'telegram', u.tg_chat_id, u.tg_username, u.created_at, COALESCE(u.last_login_at, u.created_at)
+    ${SEEDABLE_TELEGRAM_USERS}`).run().changes;
+  console.log(`[identity] seeded ${seeded} telegram identity row(s) from users.tg_chat_id`);
 }
