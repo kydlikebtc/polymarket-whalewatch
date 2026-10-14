@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest";
+import { cellKey, type CellStats } from "../../lib/updown/stats";
+import type { Variant } from "../../lib/updown/types";
+import {
+  buildStrategyRows,
+  ciLabel,
+  groupByDuration,
+  outcomeDistribution,
+} from "./strategyRows";
+
+const PRIMARY: Variant = {
+  code: "stop10_keep",
+  stopPrice: 0.1,
+  policy: "keep",
+  primary: true,
+};
+const CONTROL: Variant = {
+  code: "stop10_cancel",
+  stopPrice: 0.1,
+  policy: "cancel",
+  primary: false,
+};
+
+/** 一格日汇总聚合;没给的字段一律 0 / null(只钉被测字段)。 */
+const cell = (over: Partial<CellStats>): CellStats => {
+  const variant = over.variant ?? PRIMARY.code;
+  const coin = over.coin ?? "btc";
+  const duration = over.duration ?? "5m";
+  return {
+    key: cellKey(variant, coin, duration),
+    variant,
+    coin,
+    duration,
+    n: 0,
+    nVoid: 0,
+    nTrigger: 0,
+    reversals: 0,
+    nUnfilledLoss: 0,
+    nNoTrigger: 0,
+    nLoserStopped: 0,
+    nWinnerStopped: 0,
+    nBothStopped: 0,
+    triggerRate: null,
+    reversalRate: null,
+    reversalLo: null,
+    reversalHi: null,
+    pnlNet: 0,
+    pnlGross: 0,
+    fee: 0,
+    avgPnl: null,
+    avgSlippage: null,
+    avgWin: null,
+    avgLoss: null,
+    breakeven: null,
+    ...over,
+  };
+};
+
+const view = (cells: CellStats[], coins = ["btc", "eth"]) => ({
+  cells,
+  coins,
+  variants: [PRIMARY, CONTROL],
+});
+
+describe("buildStrategyRows", () => {
+  it("每个币 × 周期恰好一行,顺序 = coins × [5m, 15m];没有日汇总的格补空行;别的变体不混进来", () => {
+    const btc5 = cell({ n: 12, pnlNet: 3 });
+    const rows = buildStrategyRows(
+      view([
+        btc5,
+        cell({ variant: CONTROL.code, coin: "btc", duration: "15m", n: 30 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.map((r) => r.key)).toEqual([
+      "stop10_keep|btc|5m",
+      "stop10_keep|btc|15m",
+      "stop10_keep|eth|5m",
+      "stop10_keep|eth|15m",
+    ]);
+    // 行键与日汇总 / 曲线的 cellKey 同一格式:详情弹窗用它取 curves[key]。
+    expect(rows.map((r) => r.key)).toEqual(
+      rows.map((r) => cellKey(r.variant, r.coin, r.duration)),
+    );
+    expect(rows[0]).toMatchObject({
+      variant: "stop10_keep",
+      coin: "btc",
+      duration: "5m",
+      n: 12,
+      control: false,
+    });
+    expect(rows[0].stats).toBe(btc5);
+    expect(rows[1]).toMatchObject({
+      coin: "btc",
+      duration: "15m",
+      stats: null,
+      n: 0,
+      nVoid: 0,
+      empty: true,
+      lowSample: false,
+      leading: false,
+    });
+  });
+
+  it("样本边界:n=0 空、n=9 样本不足、n=10 正常;n=0 的格照样带剔除数", () => {
+    const rows = buildStrategyRows(
+      view(
+        [
+          cell({ coin: "btc", n: 0, nVoid: 2 }),
+          cell({ coin: "eth", n: 9 }),
+          cell({ coin: "sol", n: 10 }),
+        ],
+        ["btc", "eth", "sol"],
+      ),
+      PRIMARY.code,
+    ).filter((r) => r.duration === "5m");
+    expect(
+      rows.map((r) => [r.coin, r.n, r.empty, r.lowSample, r.nVoid]),
+    ).toEqual([
+      ["btc", 0, true, false, 2],
+      ["eth", 9, false, true, 0],
+      ["sol", 10, false, false, 0],
+    ]);
+  });
+
+  it("领先 = n ≥ 10 里净盈亏最高且严格高于第二名;样本不足的格不参选", () => {
+    const rows = buildStrategyRows(
+      view([
+        cell({ coin: "btc", n: 10, pnlNet: 5 }),
+        cell({ coin: "eth", n: 40, pnlNet: 3 }),
+        // 样本不足的格净盈亏再高也不参选。
+        cell({ coin: "btc", duration: "15m", n: 9, pnlNet: 100 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.filter((r) => r.leading).map((r) => r.key)).toEqual([
+      "stop10_keep|btc|5m",
+    ]);
+  });
+
+  it("并列第一不标领先", () => {
+    const rows = buildStrategyRows(
+      view([
+        cell({ coin: "btc", n: 10, pnlNet: 5 }),
+        cell({ coin: "eth", n: 12, pnlNet: 5 }),
+        cell({ coin: "eth", duration: "15m", n: 20, pnlNet: 1 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.some((r) => r.leading)).toBe(false);
+  });
+
+  it("候选不足两条(其余都样本不足或为空)不标领先", () => {
+    const rows = buildStrategyRows(
+      view([
+        cell({ coin: "btc", n: 10, pnlNet: 5 }),
+        cell({ coin: "eth", n: 9, pnlNet: 1 }),
+      ]),
+      PRIMARY.code,
+    );
+    expect(rows.some((r) => r.leading)).toBe(false);
+  });
+
+  it("对照组:变体非 primary 时整组行标 control", () => {
+    const cells = [
+      cell({ variant: CONTROL.code, coin: "btc", n: 3 }),
+      cell({ coin: "btc", n: 3 }),
+    ];
+    const control = buildStrategyRows(view(cells), CONTROL.code);
+    expect(control.every((r) => r.control)).toBe(true);
+    expect(control[0]).toMatchObject({ key: "stop10_cancel|btc|5m", n: 3 });
+    expect(
+      buildStrategyRows(view(cells), PRIMARY.code).some((r) => r.control),
+    ).toBe(false);
+  });
+});
+
+describe("groupByDuration", () => {
+  it("恒为 5m、15m 两组,组内保持输入顺序(即 coins 顺序)", () => {
+    const rows = buildStrategyRows(view([]), PRIMARY.code);
+    const groups = groupByDuration([...rows].reverse());
+    expect(groups.map((g) => g.duration)).toEqual(["5m", "15m"]);
+    expect(groups.map((g) => g.rows.map((r) => r.coin))).toEqual([
+      ["eth", "btc"],
+      ["eth", "btc"],
+    ]);
+    expect(groupByDuration(rows).map((g) => g.rows.map((r) => r.coin))).toEqual(
+      [
+        ["btc", "eth"],
+        ["btc", "eth"],
+      ],
+    );
+  });
+});
+
+describe("outcomeDistribution", () => {
+  it("四个结局计数原样返回,和与 n 对不上也不归一、不修正", () => {
+    const s = cell({
+      n: 99,
+      nUnfilledLoss: 1,
+      nNoTrigger: 3,
+      nLoserStopped: 4,
+      nWinnerStopped: 2,
+      nBothStopped: 1,
+    });
+    expect(outcomeDistribution(s)).toEqual({
+      noTrigger: 3,
+      loserStopped: 4,
+      winnerStopped: 2,
+      bothStopped: 1,
+    });
+  });
+});
+
+describe("ciLabel", () => {
+  it("Wilson 区间一位小数;任一端缺失 → null", () => {
+    expect(ciLabel(0.031, 0.1254)).toBe("95%CI 3.1–12.5%");
+    expect(ciLabel(null, 0.2)).toBeNull();
+    expect(ciLabel(0.1, null)).toBeNull();
+  });
+});
