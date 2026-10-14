@@ -31,6 +31,18 @@ export const PRICE_CHANGE_PARSE_RE = /"best_bid":"0(?:\.(?:[012]\d*|30*))?"/;
 /** 同一类告警(连接失败 / 非 JSON 帧 / 消息处理失败)每 60 秒至多一行。 */
 export const WARN_THROTTLE_MS = 60_000;
 
+/**
+ * 默认重连退避(第 n 次连续重连取第 n 格,越界取末格)。首格 0 = 第一次立即重连:2026-10-14 线上事故里
+ * 每次断线的重连缺口就是覆盖率的主要损失(窗口内累计 > 2 秒即整窗 void)。
+ */
+export const DEFAULT_BACKOFF_MS: readonly number[] = Object.freeze([0, 500, 1000, 2000, 4000, 8000]);
+
+/**
+ * 一条连接从 open 到断线起点存活满这么久,断线时才把退避归零。原先 open 即归零:连上 3 秒就被服务端以
+ * 1013 踢掉的连接会以首格间隔无限重连;现在这种短命连接逐级退避,长寿连接偶发断开则立即重连。
+ */
+export const RESET_BACKOFF_AFTER_MS = 5000;
+
 export interface SessionOpts {
   assets: string[];
   onBook: (assetId: string, book: AssetBook, tsMs: number) => void;
@@ -38,7 +50,9 @@ export interface SessionOpts {
   nowMs?: () => number;
   pingIntervalMs?: number;
   deadAfterMs?: number;
-  backoffMs?: number[];
+  backoffMs?: readonly number[];
+  /** 只进日志的标识(每个市场一条连接时传市场 slug),让 ws open / closed / silent 等行能对上是哪条连接。 */
+  label?: string;
 }
 
 export interface SessionStatus {
@@ -71,6 +85,8 @@ export class RecorderSession {
   /** 本条连接最近一次收到任何帧的时刻(open 时初始化):判死只看它,首帧之前同样可判死。 */
   private lastRxMs: number | null = null;
   private startedAtMs: number | null = null;
+  /** 当前这条连接的 open 时刻(没 open 过为 null):断线时据此判断存活是否满 RESET_BACKOFF_AFTER_MS。 */
+  private openedAtMs: number | null = null;
   private downSince: number | null = null;
   private lastClose: { code: number | null; reason: string } | null = null;
   private readonly downtime: { from: number; to: number }[] = [];
@@ -90,8 +106,14 @@ export class RecorderSession {
       pingIntervalMs: opts.pingIntervalMs ?? 10_000,
       // 判死阈值 = 1.5 × ping 间隔:PONG 往返几百毫秒,10 秒阈值没有余量,RTT 抖动会制造假断线。
       deadAfterMs: opts.deadAfterMs ?? 15_000,
-      backoffMs: opts.backoffMs && opts.backoffMs.length > 0 ? opts.backoffMs : [500, 1000, 2000, 4000, 8000],
+      backoffMs: opts.backoffMs && opts.backoffMs.length > 0 ? opts.backoffMs : DEFAULT_BACKOFF_MS,
+      label: opts.label ?? "",
     };
+  }
+
+  /** 日志里的连接标识(有 label 时前置一个空格,没有时为空串:旧日志格式不变)。 */
+  private get tag(): string {
+    return this.o.label ? ` ${this.o.label}` : "";
   }
 
   /** 幂等:第二次 start 不再开第二条连接。 */
@@ -155,12 +177,13 @@ export class RecorderSession {
 
   private connect(): void {
     if (this.stopped) return;
+    this.openedAtMs = null;
     let ws: WsLike;
     try {
       ws = this.o.factory(MARKET_WS_URL);
     } catch (e) {
       this.errors++;
-      this.warnThrottled("connect", `[updown] ws connect failed: ${errMsg(e)}`);
+      this.warnThrottled("connect", `[updown] ws connect failed${this.tag}: ${errMsg(e)}`);
       this.scheduleReconnect();
       return;
     }
@@ -171,10 +194,11 @@ export class RecorderSession {
       const now = this.o.nowMs();
       const down = this.downSince != null ? now - this.downSince : 0;
       this.connected = true;
-      this.attempt = 0;
+      // 退避不在 open 时归零:要等这条连接存活满 RESET_BACKOFF_AFTER_MS(见 teardown)。
+      this.openedAtMs = now;
       this.lastRxMs = now;
       this.markUp(now);
-      console.log(`[updown] ws open assets=${this.o.assets.length} down=${down}ms reconnects=${this.reconnects}`);
+      console.log(`[updown] ws open${this.tag} assets=${this.o.assets.length} down=${down}ms reconnects=${this.reconnects}`);
       ws.send(JSON.stringify({ assets_ids: this.o.assets, type: "market" }));
       this.startPing();
     };
@@ -186,7 +210,7 @@ export class RecorderSession {
       if (this.ws !== ws) return;
       this.errors++;
       const m = (ev as { message?: unknown } | null)?.message;
-      console.warn(`[updown] ws error${typeof m === "string" && m ? ` ${m}` : ""}`);
+      console.warn(`[updown] ws error${this.tag}${typeof m === "string" && m ? ` ${m}` : ""}`);
     };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
@@ -207,10 +231,16 @@ export class RecorderSession {
     this.lastClose = close;
     this.clearTimers();
     this.markDown(at);
+    // 存活 = open 到断线起点(判死时是最后一帧):静默期不算活着。没 open 过(握手前失败)为 null,不重置。
+    const lived = this.openedAtMs != null ? Math.max(0, at - this.openedAtMs) : null;
+    this.openedAtMs = null;
+    if (lived != null && lived >= RESET_BACKOFF_AFTER_MS) this.attempt = 0;
     if (this.stopped) return;
     this.reconnects++;
-    console.warn(`[updown] ws closed code=${close.code ?? "-"} reason=${close.reason || "-"}, reconnect #${this.reconnects}`);
-    this.scheduleReconnect();
+    const delay = this.scheduleReconnect();
+    console.warn(
+      `[updown] ws closed${this.tag} code=${close.code ?? "-"} reason=${close.reason || "-"} lived=${lived == null ? "-" : `${lived}ms`}, reconnect #${this.reconnects} in ${delay}ms`,
+    );
   }
 
   private detach(ws: WsLike | null): void {
@@ -221,10 +251,12 @@ export class RecorderSession {
     ws.onclose = null;
   }
 
-  private scheduleReconnect(): void {
+  /** 按连续重连次数取退避格并排定重连;返回这次的延迟毫秒数(进 closed 日志)。 */
+  private scheduleReconnect(): number {
     const delay = this.o.backoffMs[Math.min(this.attempt, this.o.backoffMs.length - 1)];
     this.attempt++;
     this.reconnectTimer = setTimeout(() => this.connect(), delay);
+    return delay;
   }
 
   private startPing(): void {
@@ -236,7 +268,7 @@ export class RecorderSession {
         // 对端静默:不等 onclose(Node/undici 对不回应的对端不挂计时器,可能几十秒都不触发),
         // 就地接管:摘回调、收尾、重连,并把断线起点回溯到最后一帧 —— 静默期的盘口已不可信。
         const silentSince = this.lastRxMs;
-        console.warn(`[updown] ws silent ${now - silentSince}ms, forcing reconnect`);
+        console.warn(`[updown] ws silent${this.tag} ${now - silentSince}ms, forcing reconnect`);
         this.teardown({ code: null, reason: "silent" }, silentSince);
         try {
           ws.close();
@@ -310,7 +342,7 @@ export class RecorderSession {
       parsed = JSON.parse(s);
     } catch {
       this.errors++;
-      this.warnThrottled("nonjson", `[updown] ws non-JSON frame: ${s.slice(0, 80)}`);
+      this.warnThrottled("nonjson", `[updown] ws non-JSON frame${this.tag}: ${s.slice(0, 80)}`);
       return;
     }
     this.parsed++;
@@ -322,7 +354,7 @@ export class RecorderSession {
       // 盘口状态或 onBook(含落库)抛错不能杀死宿主进程(WS 监听器里的异常会变成未捕获异常):
       // 计数 + 节流告警(每 60 秒至多一行),丢掉这一帧。
       this.errors++;
-      this.warnThrottled("apply", `[updown] ws message handling failed: ${errMsg(e)}`);
+      this.warnThrottled("apply", `[updown] ws message handling failed${this.tag}: ${errMsg(e)}`);
     }
   }
 

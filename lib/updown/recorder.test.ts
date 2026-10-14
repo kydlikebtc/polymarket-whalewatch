@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetBook } from "./bookState";
-import { PRICE_CHANGE_PARSE_RE, RecorderSession, WARN_THROTTLE_MS, type WsLike } from "./recorder";
+import {
+  DEFAULT_BACKOFF_MS,
+  PRICE_CHANGE_PARSE_RE,
+  RESET_BACKOFF_AFTER_MS,
+  RecorderSession,
+  WARN_THROTTLE_MS,
+  type WsLike,
+} from "./recorder";
 
 class FakeWs implements WsLike {
   static all: FakeWs[] = [];
@@ -367,6 +374,105 @@ describe("RecorderSession", () => {
     vi.setSystemTime(t0 + 20_000);
     expect(s.downtimeMsWithin(t0 + 18_500, t0 + 20_000)).toBe(0);
     s.stop();
+  });
+
+  // 2026-10-14 线上事故:一条连接被服务端以 1013 slow consumer 反复踢掉,每次重连 ≈1 秒缺口。
+  // 默认退避改为首次立即重连;「连上不到 5 秒就被踢」才逐级退避,长寿连接偶发断开立即重连。
+  describe("默认退避(不传 backoffMs)", () => {
+    const makeDefault = (label?: string) =>
+      new RecorderSession({ assets: ["A", "B"], onBook: () => {}, factory: (url) => new FakeWs(url), label });
+    /** 打开第 i 条连接,存活 livedMs 后被服务端踢掉(1013)。 */
+    const kick = (i: number, livedMs: number) => {
+      FakeWs.all[i].open();
+      vi.advanceTimersByTime(livedMs);
+      FakeWs.all[i].close({ code: 1013, reason: "slow consumer" });
+    };
+
+    it("常量钉死:[0, 500, 1000, 2000, 4000, 8000],存活满 5 秒才重置", () => {
+      expect(DEFAULT_BACKOFF_MS).toEqual([0, 500, 1000, 2000, 4000, 8000]);
+      expect(RESET_BACKOFF_AFTER_MS).toBe(5000);
+    });
+
+    it("长寿连接(存活 ≥ 5 秒)断开 → 0 ms 立即重连", () => {
+      const s = makeDefault();
+      s.start();
+      kick(0, RESET_BACKOFF_AFTER_MS);
+      vi.advanceTimersByTime(0);
+      expect(FakeWs.all).toHaveLength(2);
+      s.stop();
+    });
+
+    it("短命连接(连上 3 秒就被踢)连续被踢 → 0 → 500 → 1000 ms 逐级退避;closed 日志带存活时长与下次重连延迟", () => {
+      const s = makeDefault("btc-updown-5m-1800000000");
+      s.start();
+      kick(0, 3000);
+      vi.advanceTimersByTime(0);
+      expect(FakeWs.all).toHaveLength(2); // 第一次重连立即
+      kick(1, 3000);
+      vi.advanceTimersByTime(499);
+      expect(FakeWs.all).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(FakeWs.all).toHaveLength(3); // 第二次 500 ms
+      kick(2, 3000);
+      vi.advanceTimersByTime(999);
+      expect(FakeWs.all).toHaveLength(3);
+      vi.advanceTimersByTime(1);
+      expect(FakeWs.all).toHaveLength(4); // 第三次 1000 ms
+      const closed = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] ws closed"));
+      expect(closed).toEqual([
+        "[updown] ws closed btc-updown-5m-1800000000 code=1013 reason=slow consumer lived=3000ms, reconnect #1 in 0ms",
+        "[updown] ws closed btc-updown-5m-1800000000 code=1013 reason=slow consumer lived=3000ms, reconnect #2 in 500ms",
+        "[updown] ws closed btc-updown-5m-1800000000 code=1013 reason=slow consumer lived=3000ms, reconnect #3 in 1000ms",
+      ]);
+      s.stop();
+    });
+
+    it("退避逐级之后,存活满 5 秒的连接断开即重置为立即重连;4999 ms 不算长寿;从没 open 过的连接同样逐级", () => {
+      const s = makeDefault();
+      s.start();
+      kick(0, 3000); // → 0 ms
+      vi.advanceTimersByTime(0);
+      kick(1, 4999); // 差 1 ms 不算长寿 → 500 ms
+      vi.advanceTimersByTime(500);
+      expect(FakeWs.all).toHaveLength(3);
+      kick(2, 5000); // 长寿:重置 → 0 ms
+      vi.advanceTimersByTime(0);
+      expect(FakeWs.all).toHaveLength(4);
+      kick(3, 1000); // 重置后再被踢:从 500 ms 起
+      vi.advanceTimersByTime(499);
+      expect(FakeWs.all).toHaveLength(4);
+      vi.advanceTimersByTime(1);
+      expect(FakeWs.all).toHaveLength(5);
+      FakeWs.all[4].close({ code: 1006, reason: "" }); // 握手前就失败:没有存活时长,不重置 → 1000 ms
+      vi.advanceTimersByTime(999);
+      expect(FakeWs.all).toHaveLength(5);
+      vi.advanceTimersByTime(1);
+      expect(FakeWs.all).toHaveLength(6);
+      s.stop();
+    });
+
+    it("判死的连接按最后一帧算存活:收帧 6 秒后静默被判死 → 重置立即重连;一帧都没收到就被判死 → 不重置", () => {
+      const s = makeDefault();
+      s.start();
+      kick(0, 3000); // attempt 已非 0:下一次不重置就是 500 ms
+      vi.advanceTimersByTime(0);
+      const healthy = FakeWs.all[1];
+      healthy.open();
+      vi.advanceTimersByTime(6000);
+      healthy.emit("PONG"); // 最后一帧:open 后 6 秒
+      vi.advanceTimersByTime(30_000); // 静默超过判死阈值,PING 计时器判死(断线起点回溯到最后一帧)
+      expect(s.status().lastClose).toEqual({ code: null, reason: "silent" });
+      expect(FakeWs.all).toHaveLength(3); // 存活 6 秒(到最后一帧)≥ 5 秒 → 0 ms 已重连
+      const mute = FakeWs.all[2];
+      mute.open(); // 一帧都不来
+      vi.advanceTimersByTime(20_000); // 判死:存活从 open 到最后一帧(= open)为 0
+      expect(s.status().reconnects).toBe(3);
+      vi.advanceTimersByTime(499);
+      expect(FakeWs.all).toHaveLength(3);
+      vi.advanceTimersByTime(1);
+      expect(FakeWs.all).toHaveLength(4);
+      s.stop();
+    });
   });
 
   it("健康连接无余量假断线:每 10 秒 PING、PONG 往返 300–400ms,不计任何断线", () => {
