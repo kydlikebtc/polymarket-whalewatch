@@ -12,6 +12,7 @@ import {
   SETTLE_BATCH_MAX,
   SETTLE_WAIT_MS,
   STUCK_RETRY_SEC,
+  WS_RATE_WARN_PER_SEC,
   type RunnerDeps,
   type SessionLike,
   type TickSummary,
@@ -27,22 +28,27 @@ const FEE = { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 };
 
 class FakeSession implements SessionLike {
   static all: FakeSession[] = [];
+  /** 非 null 时,订阅了这个 token 的会话在构造时抛错(开连接失败 → 没有会话记录的用例)。 */
+  static throwFor: string | null = null;
   readonly books = new Map<string, AssetBook>();
   startedAtMs: number | null = null;
   stopped = false;
   msgs = 0;
-  /** 录制器的错误数 / 预筛跳过数(会话行落库用例)。 */
+  /** 录制器的错误数 / 预筛跳过数 / 重连数 / 最近一次断线(会话行落库用例)。 */
   errors = 0;
   skipped = 0;
+  reconnects = 0;
+  lastClose: SessionStatus["lastClose"] = null;
   /** 非 null 时 downtimeMsWithin 直接返回它(void 阈值用例)。 */
   downtimeOverrideMs: number | null = null;
   constructor(readonly opts: SessionOpts, private readonly nowMs: () => number) {
+    if (FakeSession.throwFor != null && opts.assets.includes(FakeSession.throwFor)) throw new Error("ws unavailable");
     FakeSession.all.push(this);
   }
   start() { this.startedAtMs = this.nowMs(); }
   stop() { this.stopped = true; }
   status(): SessionStatus {
-    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: 0, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: null };
+    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: this.reconnects, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: this.lastClose };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
     if (this.downtimeOverrideMs != null) return this.downtimeOverrideMs;
@@ -122,6 +128,7 @@ function setup(enabled = true, opts: SetupOpts = {}) {
     return out;
   };
   FakeSession.all = [];
+  FakeSession.throwFor = null;
   const runner = createUpdownRunner(db, {
     discover: opts.discover ?? fakeDiscover,
     getMeta,
@@ -132,12 +139,15 @@ function setup(enabled = true, opts: SetupOpts = {}) {
   return { db, runner, tick, metaCalls };
 }
 
-/** 订阅了该 token 的那条假会话。 */
+/** 订阅了该 token 的那条假会话(每个市场一条连接:token 唯一对应一条)。 */
 const sessionOf = (token: string): FakeSession => {
   const f = FakeSession.all.find((x) => x.opts.assets.includes(token));
   if (!f) throw new Error(`no session subscribes ${token}`);
   return f;
 };
+
+/** 假会话订阅的 token 列表(按会话排序,便于与「每市场恰两个 token」对表)。 */
+const assetsOf = (fs: FakeSession[]): string[][] => fs.map((f) => [...f.opts.assets]).sort();
 
 describe("createUpdownRunner", () => {
   beforeEach(() => {
@@ -160,43 +170,47 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("一个完整窗口:发现 → 提前开连接 → 挂起 → 触发成交落库 → 结束落路径 → 结算写日汇总;窗口中途才开始录的市场整窗 void", async () => {
+  it("一个完整窗口:发现 → 挂起即开该市场自己的连接 → 触发成交落库 → 结束落路径并同拍关连接 → 结算写日汇总;窗口中途才挂起的市场整窗 void", async () => {
     const { db, tick } = setup();
 
-    // T0−100:发现当前 + 后 2 个窗口(5m:T0−300/T0/T0+300;15m:T0−900/T0/T0+900),为当前 5m 窗口开连接,
-    // 当前窗口已在进行中的两个市场被挂起(日后必然 void:连接是中途才开的)
+    // T0−100:发现当前 + 后 2 个窗口(5m:T0−300/T0/T0+300;15m:T0−900/T0/T0+900);当前窗口已在进行中的两个市场
+    // 被挂起,各开一条只订阅自己两个 token 的连接(日后必然 void:窗口中途才开始录)
     const s1 = await tick(T0 - 100);
     expect(s1.discovered).toBe(6);
+    expect(s1.sessions).toBe(2);
     expect(store.listMarketsByStatus(db, ["upcoming", "live"])).toHaveLength(6);
-    expect(FakeSession.all).toHaveLength(1);
-    expect(JSON.parse(JSON.stringify(FakeSession.all[0].opts.assets)).sort()).toEqual(
-      ["btc-15m-1799999100-down", "btc-15m-1799999100-up", "btc-5m-1799999700-down", "btc-5m-1799999700-up"],
-    );
+    expect(assetsOf(FakeSession.all)).toEqual([
+      ["btc-15m-1799999100-up", "btc-15m-1799999100-down"],
+      ["btc-5m-1799999700-up", "btc-5m-1799999700-down"],
+    ]);
     expect(store.getMarket(db, "btc-5m-1799999700")?.status).toBe("live");
 
-    // T0−20:下一窗口连接提前 30 秒打开,订阅 T0 的 5m + 15m 市场;T0 市场在 ARM_LEAD_SEC(25 秒)内 → 同拍挂起
+    // T0−20:T0 的 5m + 15m 市场在 ARM_LEAD_SEC(25 秒)内 → 同拍挂起,各开一条连接
     // (挂起早于 T0 没有副作用;挂起晚于 T0 的头部缺口会按未覆盖计)
     await tick(T0 - 20);
-    expect(FakeSession.all).toHaveLength(2);
-    expect(FakeSession.all[1].opts.assets.sort()).toEqual(
-      ["btc-15m-1800000000-down", "btc-15m-1800000000-up", "btc-5m-1800000000-down", "btc-5m-1800000000-up"],
-    );
+    expect(assetsOf(FakeSession.all.slice(2))).toEqual([
+      ["btc-15m-1800000000-up", "btc-15m-1800000000-down"],
+      ["btc-5m-1800000000-up", "btc-5m-1800000000-down"],
+    ]);
     expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
 
-    // T0+5:上一窗口的市场还没到收尾宽限(END_GRACE_SEC),连接也还保留着
+    // T0+5:上一窗口的市场还没到收尾宽限(END_GRACE_SEC),它们的连接也都还开着
     const s3 = await tick(T0 + 5);
     expect(s3.voided).toBe(0);
-    expect(FakeSession.all[0].stopped).toBe(false);
+    expect(FakeSession.all.every((f) => !f.stopped)).toBe(true);
 
-    // T0+35:上一窗口两个市场收尾 → void(连接 T0−100 才开,覆盖不足);上一条连接过了 30 秒保留期关闭
+    // T0+35:上一窗口两个市场收尾 → void(T0−100 才挂起,头部缺口);评估完覆盖率即关它们各自的连接,T0 的两条不动
     const s3b = await tick(T0 + 35);
     expect(s3b.voided).toBe(2);
     expect(store.listCyclesOf(db, "btc-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
-    expect(FakeSession.all[0].stopped).toBe(true);
-    expect(FakeSession.all[1].stopped).toBe(false);
+    expect(sessionOf("btc-5m-1799999700-up").stopped).toBe(true);
+    expect(sessionOf("btc-15m-1799999100-up").stopped).toBe(true);
+    expect(sessionOf("btc-5m-1800000000-up").stopped).toBe(false);
+    expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
+    expect(s3b.sessions).toBe(2);
 
     // 窗口内:Down 买一跌到 0.09 → 触发并成交,立即落库
-    const sess = FakeSession.all[1];
+    const sess = sessionOf("btc-5m-1800000000-up");
     sess.emit("btc-5m-1800000000-up", book(0.9), (T0 + 100) * 1000);
     sess.emit("btc-5m-1800000000-down", book(0.09), (T0 + 100) * 1000 + 10);
     const armed = store.listCyclesOf(db, "btc-5m-1800000000")[0];
@@ -204,9 +218,12 @@ describe("createUpdownRunner", () => {
     expect(JSON.parse(armed.fills_json)).toHaveLength(1);
     expect(JSON.parse(armed.fills_json)[0]).toMatchObject({ side: "down", shares_sold: 20, trigger_bid: 0.09 });
 
-    // T0+320:5m 窗口结束且过了收尾宽限 → ended,路径落库(第 100 秒 Down 买一 = 90 mills),15m 市场仍在跑
+    // T0+320:5m 窗口结束且过了收尾宽限 → ended,路径落库(第 100 秒 Down 买一 = 90 mills),它的连接同拍关闭;
+    // 15m 市场仍在跑,连接仍开着
     const s4 = await tick(T0 + 320);
     expect(s4.ended).toBe(1);
+    expect(sess.stopped).toBe(true);
+    expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
     const ended = store.getMarket(db, "btc-5m-1800000000")!;
     expect(ended.status).toBe("ended");
     expect(ended.downtime_sec).toBe(0);
@@ -243,13 +260,15 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("引擎重启:上个进程没关掉的会话行在新 runner 的第一拍收尾(engine_restart、计数不动);新 runner 自己开的连接行不受影响,之后也不再扫", async () => {
+  it("引擎重启:上个进程没关掉的会话行在新 runner 的第一拍收尾(engine_restart、计数不动);重启恢复为每个重新挂起的 live 市场开自己的连接,新行不受影响,之后也不再扫", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 28); // 旧进程:两条连接(T0−300 与 T0)在线,行未关闭
-    const openIds = () =>
-      (db.prepare("SELECT id FROM updown_sessions WHERE closed_at IS NULL ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+    await tick(T0 - 28); // 旧进程:两个进行中的市场(5m T0−300、15m T0−900)各一条连接在线,行未关闭
+    const openRows = () =>
+      db.prepare("SELECT id, condition_id FROM updown_sessions WHERE closed_at IS NULL ORDER BY id").all() as { id: number; condition_id: string }[];
+    const openIds = () => openRows().map((r) => r.id);
     const staleIds = openIds();
     expect(staleIds).toHaveLength(2);
+    const oldCount = FakeSession.all.length;
     // 旧进程没有优雅退出(不调 shutdown);新进程在同一个库上起新 runner
     let now = T0 - 20;
     const fresh = createUpdownRunner(db, {
@@ -265,11 +284,18 @@ describe("createUpdownRunner", () => {
       });
     }
     expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] closed 2 stale sessions (engine_restart)");
-    // 重启恢复在第 1 步重新挂起 live 市场时本 runner 还没开连接(第 4 步才开,并会订上它们):不算「已开却没订阅」
-    expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] armed but unsubscribed"))).toEqual([]);
-    // 新 runner 这一拍自己开的两条连接行仍在线;下一拍不再扫
+    // 第 1 步重新挂起库里仍 live 的两个市场,经 arm() 各开一条自己的连接(恰两个 token);同拍又挂起 T0 的 5m / 15m。
+    // 这四条连接行都在扫尾之后开,仍在线;下一拍不再扫
+    expect(assetsOf(FakeSession.all.slice(oldCount))).toEqual([
+      ["btc-15m-1799999100-up", "btc-15m-1799999100-down"],
+      ["btc-15m-1800000000-up", "btc-15m-1800000000-down"],
+      ["btc-5m-1799999700-up", "btc-5m-1799999700-down"],
+      ["btc-5m-1800000000-up", "btc-5m-1800000000-down"],
+    ]);
+    expect(openRows().map((r) => r.condition_id).sort()).toEqual([
+      "btc-15m-1799999100", "btc-15m-1800000000", "btc-5m-1799999700", "btc-5m-1800000000",
+    ]);
     const ownIds = openIds();
-    expect(ownIds).toHaveLength(2);
     expect(ownIds.some((id) => staleIds.includes(id))).toBe(false);
     now = T0 - 10;
     await fresh.tick(now);
@@ -281,7 +307,7 @@ describe("createUpdownRunner", () => {
 
   it("引擎重启后的第一拍即使录制关着也收尾遗留会话行;下一拍不再扫", async () => {
     const { db, tick } = setup(false);
-    const leftover = store.openSessionRow(db, { windowStart: T0 - 300, openedAt: T0 - 330, assets: 4 }); // 上个进程留下、没关
+    const leftover = store.openSessionRow(db, { conditionId: "btc-5m-1799999700", windowStart: T0 - 300, openedAt: T0 - 325, assets: 2 }); // 上个进程留下、没关
     const s = await tick(T0 - 100);
     expect(s.enabled).toBe(false);
     expect(db.prepare("SELECT closed_at, error, msgs, reconnects, downtime_ms FROM updown_sessions WHERE id = ?").get(leftover)).toEqual({
@@ -289,7 +315,7 @@ describe("createUpdownRunner", () => {
     });
     expect(vi.mocked(console.warn)).toHaveBeenCalledWith("[updown] closed 1 stale sessions (engine_restart)");
     // 下一拍不再扫:之后才出现的未关闭行(本进程停用时不开连接,只可能是别的进程的在线连接)原样不动
-    const later = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 4 });
+    const later = store.openSessionRow(db, { conditionId: "btc-5m-1800000000", windowStart: T0, openedAt: T0 - 25, assets: 2 });
     await tick(T0 - 90);
     expect(db.prepare("SELECT closed_at, error FROM updown_sessions WHERE id = ?").get(later)).toEqual({ closed_at: null, error: null });
     expect(vi.mocked(console.warn).mock.calls.filter(([m]) => String(m).startsWith("[updown] closed "))).toHaveLength(1);
@@ -315,7 +341,7 @@ describe("createUpdownRunner", () => {
   it("收尾后迟到的消息不再路由:触发未成交的一边在 endLive 之后收到带买盘的帧 → 库不变、0 成交、无 fill 日志", async () => {
     const { db, tick } = setup();
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 250 });
-    await tick(T0 - 20); // T0 会话已开,T0 市场同拍挂起(ARM_LEAD_SEC 25 秒)
+    await tick(T0 - 20); // T0 市场挂起(ARM_LEAD_SEC 25 秒),同拍开它自己的连接
     const sess = sessionOf("btc-5m-1800000000-down");
     const emptyBids = fromSnapshot({ bids: [], asks: [{ price: "0.06", size: "500" }] });
     sess.emit("btc-5m-1800000000-down", book(0.05), (T0 + 100) * 1000); // 触发,等 250 ms 再成交
@@ -331,8 +357,9 @@ describe("createUpdownRunner", () => {
       "[updown] unfilled at close btc-updown-5m-1800000000 stop10_keep down shares=20 bids=0",
     ]);
 
-    // T0 会话要到 T0+330 才关:一帧仍落在窗口内、带买盘的迟到消息,若被路由就会成交
-    expect(sess.stopped).toBe(false);
+    // 收尾评估完连接同拍就关(真实录制器 stop 即摘回调);路由守卫是第二道闸:假会话关了照样能把帧递进来 ——
+    // 一帧仍落在窗口内、带买盘的迟到消息,若被路由就会成交
+    expect(sess.stopped).toBe(true);
     const marketBefore = JSON.stringify(store.getMarket(db, "btc-5m-1800000000"));
     const cyclesBefore = JSON.stringify(store.listCyclesOf(db, "btc-5m-1800000000"));
     vi.mocked(console.log).mockClear();
@@ -344,29 +371,31 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("晚挂起的头部缺口计入断线:连接 T0 前就开着且已订阅,但 T0+5 才挂起 → downtime 5 秒 → 整窗 void", async () => {
+  it("晚挂起的头部缺口计入断线(armedAt > 窗口开始):T0+5 才挂起、连接也这时才开 → downtime 5 秒 → 整窗 void", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 28); // 发现 T0 市场并开好 T0 会话(提前 30 秒内);此刻还挂不上(T0 > now + ARM_LEAD_SEC 25)
-    await tick(T0 + 5); // 慢拍:隔了 33 秒、跳过了整个挂起提前量 → T0+5 才挂起,前 5 秒没有状态机在跑
+    await tick(T0 - 28); // 发现 T0 市场;此刻还挂不上(T0 > now + ARM_LEAD_SEC 25),也就还没有它的连接
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("btc-5m-1800000000-up"))).toBe(false);
+    await tick(T0 + 5); // 慢拍:隔了 33 秒、跳过了整个挂起提前量 → T0+5 才挂起并开连接,前 5 秒没有状态机在跑
+    expect(sessionOf("btc-5m-1800000000-up").startedAtMs).toBe((T0 + 5) * 1000);
     await tick(T0 + 320);
     expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 5 });
     expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
     db.close();
   });
 
-  it("中途加币种:新币种市场晚挂起且没有任何会话订阅它 → 整窗 void(头部缺口 + 未订阅),进 n_void", async () => {
+  it("中途加币种:新币种当前窗口的市场 T0+60 才被发现并挂起(它自己的连接同时才开)→ 头部缺口 60 秒 → 整窗 void,进 n_void;btc 不受影响", async () => {
     const { db, tick } = setup();
     await tick(T0 - 20);
     await tick(T0 + 5);
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc", "eth"], execDelayMs: 0 });
-    await tick(T0 + 60); // 发现并挂起 eth 的 T0 市场;T0 会话早在 T0−20 开好,只订阅了 btc
+    await tick(T0 + 60); // 发现并挂起 eth 的 T0 市场,同拍为它开一条只订阅它两个 token 的连接
     expect(store.getMarket(db, "eth-5m-1800000000")?.status).toBe("live");
-    expect(FakeSession.all.some((f) => f.opts.assets.includes("eth-5m-1800000000-up"))).toBe(false);
+    expect([...sessionOf("eth-5m-1800000000-up").opts.assets]).toEqual(["eth-5m-1800000000-up", "eth-5m-1800000000-down"]);
     await tick(T0 + 320);
-    // 头部缺口 60 秒(T0+60 才挂起)+ 没有会话订阅它的 240 秒(T0+60 → T0+300)= 整窗 300 秒
-    expect(store.getMarket(db, "eth-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 300 });
+    // 头部缺口 60 秒(T0+60 才挂起);它自己的连接从 T0+60 起一直在线 —— 不再有旧版「窗口连接没订阅它」的 240 秒
+    expect(store.getMarket(db, "eth-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 60 });
     expect(store.listCyclesOf(db, "eth-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
-    // 同一条 T0 会话对 btc 市场是完好的:void 只因为没挂起 / 没订阅,不是连接问题
+    // btc 市场有自己的连接,完好:void 只因为 eth 晚挂起,不是连接问题
     expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 0 });
     expect(db.prepare("SELECT n, n_void FROM updown_daily WHERE coin='eth' AND duration='5m'").get()).toEqual({ n: 0, n_void: 1 });
     db.close();
@@ -397,21 +426,37 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("没有会话记录的 5 分钟段整段算未覆盖:停拍跨过 T0+300 段,15m 市场 downtime = 该段 300 秒 + T0+600 段晚开的 20 秒", async () => {
+  it("覆盖率只看本市场自己的连接:15m 市场的连接断线 30 秒只让它自己 void,同窗口 5m 市场不受影响;节拍停顿本身不再造成未覆盖", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 20); // T0 段会话已开,15m T0 市场同拍挂起(ARM_LEAD_SEC 25 秒)
-    await tick(T0 + 620); // 停拍:T0+300 段从没开过会话;T0+600 段的会话 T0+620 才开
-    const windows = (db.prepare("SELECT window_start FROM updown_sessions").all() as { window_start: number }[]).map((r) => r.window_start);
-    expect(windows).not.toContain(T0 + 300);
+    await tick(T0 - 20); // T0 的 5m、15m 市场各挂起、各开一条连接
+    sessionOf("btc-15m-1800000000-up").downtimeOverrideMs = 30_000; // 只有 15m 那条断过线
+    await tick(T0 + 320); // 停拍 340 秒(旧版这会让没开出来的窗口连接整段未覆盖):5m 市场的连接一直开着
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 0 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
     await tick(T0 + 920);
-    expect(store.getMarket(db, "btc-15m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 320 });
+    expect(store.getMarket(db, "btc-15m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 30 });
     expect(store.listCyclesOf(db, "btc-15m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    db.close();
+  });
+
+  it("没有会话记录 → 整窗未覆盖:开连接抛错时该拍失败(引擎据此扣心跳),已挂起却没有连接的市场收尾时 downtime = 整窗、void", async () => {
+    const { db, tick } = setup();
+    FakeSession.throwFor = "btc-5m-1800000000-up";
+    await expect(tick(T0 - 20)).rejects.toThrow("ws unavailable");
+    FakeSession.throwFor = null;
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM updown_sessions WHERE condition_id = ?").get("btc-5m-1800000000")).toEqual({ n: 0 });
+    await tick(T0 - 10); // 下一拍照常跑(该拍没挂完的市场此时挂上);已挂起的不会再挂一次,也就没有连接
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("btc-5m-1800000000-up"))).toBe(false);
+    await tick(T0 + 320);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 300 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
     db.close();
   });
 
   it("启用 → 停用:关掉全部连接、live 市场整窗 void(disabled)、状态行 enabled=false", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 28); // 两条连接(T0−300 与 T0)、两个进行中的市场 live;T0 市场还在挂起提前量(25 秒)之外
+    await tick(T0 - 28); // 两个进行中的市场 live、各一条连接;T0 市场还在挂起提前量(25 秒)之外
     expect(FakeSession.all).toHaveLength(2);
     setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: false, coins: ["btc"], execDelayMs: 0 });
     const s = await tick(T0 - 10);
@@ -621,11 +666,11 @@ describe("createUpdownRunner", () => {
 
   // 结算 meta 拉取(fetchWithRetry 每块 4 × 10 秒、两遍扫描)在 gamma 故障时能卡几分钟:卡住整拍就不开会话、
   // 窗口全 void、积压更大。与发现层同款:单次在飞、每拍最多等 SETTLE_WAIT_MS、每拍最多 SETTLE_BATCH_MAX 个。
-  it("结算 meta 卡住:tick 最多等 SETTLE_WAIT_MS 就返回、本拍不结算;下一拍不再拉取也不再等,照常开下一窗口连接并挂起", async () => {
+  it("结算 meta 卡住:tick 最多等 SETTLE_WAIT_MS 就返回、本拍不结算;下一拍不再拉取也不再等,照常挂起下一窗口的市场并开它的连接", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const flush = () => new Promise<void>((r) => setImmediate(r)); // 真 setImmediate:排空全部微任务
     const { db, tick, metaCalls } = setup(true, { metaDelay: () => new Promise<void>(() => {}) }); // 永不返回
-    await tick(T0 - 20); // T0 会话已开,T0 市场同拍挂起
+    await tick(T0 - 20); // T0 市场挂起并开连接
     await tick(T0 + 320); // T0 5m 收尾为 ended,还没过结算宽限
     expect(metaCalls).toEqual([]);
 
@@ -647,8 +692,8 @@ describe("createUpdownRunner", () => {
     expect(waits).toHaveLength(1);
     expect(waits[0]).toMatch(/^\[updown\] settlement meta fetch in flight \(1 pending, waited \d+ms\)$/);
 
-    // T0+580:拉取仍在飞 → 不起第二次、不等预算(不推进假计时器也立即返回);T0+600 窗口的连接照常提前打开、
-    // T0+600 市场照常挂起
+    // T0+580:拉取仍在飞 → 不起第二次、不等预算(不推进假计时器也立即返回);T0+600 市场照常挂起、
+    // 照常开它自己的连接
     let done2 = false;
     const second = tick(T0 + 580).then((r) => {
       done2 = true;
@@ -844,43 +889,164 @@ describe("createUpdownRunner", () => {
     db.close();
   });
 
-  it("关连接时把录制器的 errors / skipped 落进会话行(与消息 / 重连 / 断线同一时刻)", async () => {
+  it("挂起即为该市场开一条自己的连接:恰订阅它的两个 token、带 slug 标识、会话行记市场与窗口;没到挂起提前量的市场没有连接", async () => {
     const { db, tick } = setup();
-    await tick(T0 - 20); // 两条连接:T0−300 与 T0
-    const prev = sessionOf("btc-5m-1799999700-up");
-    prev.msgs = 900;
-    prev.errors = 3;
-    prev.skipped = 12_345;
-    await tick(T0 + 35); // T0−300 那条过了 30 秒保留期关闭
-    expect(prev.stopped).toBe(true);
+    await tick(T0 - 28); // T0 市场已发现,但还在挂起提前量(25 秒)之外
+    expect(FakeSession.all.some((f) => f.opts.assets.includes("btc-5m-1800000000-up"))).toBe(false);
+    const s = await tick(T0 - 20);
+    const f = sessionOf("btc-5m-1800000000-up");
+    expect([...f.opts.assets]).toEqual(["btc-5m-1800000000-up", "btc-5m-1800000000-down"]);
+    expect(f.opts.label).toBe("btc-updown-5m-1800000000");
+    expect(f.startedAtMs).toBe((T0 - 20) * 1000);
     expect(
-      db.prepare("SELECT msgs, errors, skipped, error FROM updown_sessions WHERE window_start = ?").get(T0 - 300),
-    ).toEqual({ msgs: 900, errors: 3, skipped: 12_345, error: null });
-    // 仍开着的 T0 那条:计数要到关连接才落库,此刻是建表默认的 0
-    expect(db.prepare("SELECT closed_at, errors, skipped FROM updown_sessions WHERE window_start = ?").get(T0)).toEqual({
-      closed_at: null, errors: 0, skipped: 0,
-    });
-    expect(vi.mocked(console.log)).toHaveBeenCalledWith(`[updown] session close window=${T0 - 300} msgs=900 reconnects=0 errors=3 skipped=12345`);
+      db.prepare("SELECT window_start, opened_at, closed_at, assets FROM updown_sessions WHERE condition_id = ?").get("btc-5m-1800000000"),
+    ).toEqual({ window_start: T0, opened_at: T0 - 20, closed_at: null, assets: 2 });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith("[updown] session open btc-updown-5m-1800000000 assets=2");
+    // 在线会话数 = 进行中的两个市场 + T0 的 5m / 15m;T0+300 的市场还没到挂起提前量,没有连接
+    expect(s.sessions).toBe(4);
+    expect(FakeSession.all.some((x) => x.opts.assets.includes("btc-5m-1800000300-up"))).toBe(false);
     db.close();
   });
 
-  it("窗口连接早已打开、却没订阅新发现的市场(中途加币种)→ 挂起时 warn 一次「armed but unsubscribed」,之后各拍不重复;正常挂起的不报", async () => {
+  it("收尾评估完覆盖率即同拍关该市场的连接(不再保留 30 秒):会话行落消息 / 重连 / 断线 / errors / skipped / 最近一次断线,日志同带", async () => {
     const { db, tick } = setup();
-    const unsubscribed = () =>
-      vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] armed but unsubscribed"));
-    await tick(T0 - 20); // T0 会话只订阅 btc;btc 的 T0 市场同拍挂起(已订阅,不报)
-    await tick(T0 + 5);
-    expect(unsubscribed()).toEqual([]);
-    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc", "eth"], execDelayMs: 0 });
-    await tick(T0 + 60); // 发现并挂起 eth 的 T0 5m / 15m 市场:T0 会话早已开着、没订阅它们
-    await tick(T0 + 70);
-    await tick(T0 + 320); // eth 的 T0+300 5m 市场由 T0+320 新开的连接订上,不报
-    expect([...unsubscribed()].sort()).toEqual([
-      "[updown] armed but unsubscribed eth-updown-15m-1800000000 (window session already open)",
-      "[updown] armed but unsubscribed eth-updown-5m-1800000000 (window session already open)",
+    await tick(T0 - 20);
+    const sess = sessionOf("btc-5m-1800000000-up");
+    Object.assign(sess, { msgs: 900, errors: 3, skipped: 12_345, reconnects: 2, lastClose: { code: 1013, reason: "slow consumer" }, downtimeOverrideMs: 1500 });
+    const row = () =>
+      db
+        .prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error, last_close FROM updown_sessions WHERE condition_id = ?")
+        .get("btc-5m-1800000000");
+    // 开着的行:计数要到关连接才落库,此刻是建表默认值
+    expect(row()).toEqual({
+      condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: null, assets: 2,
+      msgs: 0, reconnects: 0, downtime_ms: 0, errors: 0, skipped: 0, error: null, last_close: null,
+    });
+    await tick(T0 + 315); // 窗口结束、刚到收尾宽限:评估覆盖率(1.5 秒 < 2,有效)后同拍关连接
+    expect(sess.stopped).toBe(true);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 1.5 });
+    expect(row()).toEqual({
+      condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: T0 + 315, assets: 2,
+      msgs: 900, reconnects: 2, downtime_ms: 1500, errors: 3, skipped: 12_345, error: null, last_close: "1013 slow consumer",
+    });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      "[updown] session close btc-updown-5m-1800000000 msgs=900 reconnects=2 downtime=1500ms errors=3 skipped=12345 lastClose=1013 slow consumer",
+    );
+    // 同窗口的 15m 市场还没结束:它的连接与会话行都还开着;整段没断过线的连接 lastClose 记为 -
+    expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
+    expect(db.prepare("SELECT closed_at FROM updown_sessions WHERE condition_id = ?").get("btc-15m-1800000000")).toEqual({ closed_at: null });
+    await tick(T0 + 915);
+    expect(db.prepare("SELECT closed_at, last_close FROM updown_sessions WHERE condition_id = ?").get("btc-15m-1800000000")).toEqual({
+      closed_at: T0 + 915, last_close: null,
+    });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      "[updown] session close btc-updown-15m-1800000000 msgs=0 reconnects=0 downtime=0ms errors=0 skipped=0 lastClose=-",
+    );
+    db.close();
+  });
+
+  it("收尾落库失败(endMarket 抛错一次)→ 该拍失败;下一拍重试沿用缓存的覆盖率(连接已关也不当整窗未覆盖)→ 照常 ended 并结算", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20);
+    await tick(T0 + 35); // 先让上一窗口的两个市场收尾,T0+320 那拍只有 T0 的 5m 市场要收尾
+    const sess = sessionOf("btc-5m-1800000000-up");
+    sess.downtimeOverrideMs = 1500; // 1.5 秒 < 2:有效窗口
+    const realEndMarket = store.endMarket;
+    let failed = false;
+    const spy = vi.spyOn(store, "endMarket").mockImplementation((...args: Parameters<typeof store.endMarket>) => {
+      if (!failed && args[1] === "btc-5m-1800000000") {
+        failed = true;
+        throw new Error("SQLITE_BUSY: database is locked");
+      }
+      return realEndMarket(...args);
+    });
+    await expect(tick(T0 + 320)).rejects.toThrow("SQLITE_BUSY");
+    // 覆盖率算完连接就关了、会话行已落;市场仍是 live,等下一拍重试
+    expect(sess.stopped).toBe(true);
+    expect(db.prepare("SELECT closed_at, downtime_ms FROM updown_sessions WHERE condition_id = ?").get("btc-5m-1800000000")).toEqual({
+      closed_at: T0 + 320, downtime_ms: 1500,
+    });
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    const s = await tick(T0 + 330); // 重试:沿用缓存的 1.5 秒,而不是「没有会话 = 整窗 300 秒」
+    expect(spy).toHaveBeenCalledTimes(2); // T0 市场失败一次 + 重试一次(上一窗口两个市场在 T0+35 收尾,早于 spy)
+    expect(s.ended).toBe(1);
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 1.5 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    expect((await tick(T0 + 400)).settled).toBe(1);
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "settled", scenario: "no_trigger" });
+    db.close();
+  });
+
+  it("状态行 sessions[] 每项带所属市场(conditionId / slug)与市场窗口起点;TickSummary.sessions = 在线会话数", async () => {
+    const { db, tick } = setup();
+    const s = await tick(T0 - 20);
+    expect(s.sessions).toBe(4);
+    const bySlug = [...store.getRecorderStatus(db)!.sessions].sort((a, b) => ((a.slug ?? "") < (b.slug ?? "") ? -1 : 1));
+    expect(bySlug).toEqual([
+      { conditionId: "btc-15m-1799999100", slug: "btc-updown-15m-1799999100", windowStart: T0 - 900, connected: true, msgs: 0, reconnects: 0, lastMsgMs: null },
+      { conditionId: "btc-15m-1800000000", slug: "btc-updown-15m-1800000000", windowStart: T0, connected: true, msgs: 0, reconnects: 0, lastMsgMs: null },
+      { conditionId: "btc-5m-1799999700", slug: "btc-updown-5m-1799999700", windowStart: T0 - 300, connected: true, msgs: 0, reconnects: 0, lastMsgMs: null },
+      { conditionId: "btc-5m-1800000000", slug: "btc-updown-5m-1800000000", windowStart: T0, connected: true, msgs: 0, reconnects: 0, lastMsgMs: null },
     ]);
-    // 这行解释的正是随后的整窗 void
-    expect(store.listCyclesOf(db, "eth-5m-1800000000")[0]).toMatchObject({ status: "void", void_reason: "downtime" });
+    db.close();
+  });
+
+  it("消息速率按每条连接的增量求和:新会话从 0 起;会话在本拍关闭时最后一段增量照样计入(旧版这一拍读 0),之后不重复计", async () => {
+    const { db, tick } = setup();
+    const rate = () => store.getRecorderStatus(db)?.msgsPerSec;
+    await tick(T0 - 20); // 第一拍:没有上一拍,速率 0
+    expect(rate()).toBe(0);
+    const prev5m = sessionOf("btc-5m-1799999700-up"); // 窗口在 T0 结束,T0+15 起可收尾
+    const cur5m = sessionOf("btc-5m-1800000000-up");
+    prev5m.msgs += 100;
+    cur5m.msgs += 50;
+    await tick(T0 - 10);
+    expect(rate()).toBe(15); // (100 + 50) / 10 秒
+    prev5m.msgs += 300; // 在它关闭的那一拍之前到达
+    cur5m.msgs += 600;
+    await tick(T0 + 20); // 上一窗口的两个市场收尾、连接关闭
+    expect(prev5m.stopped).toBe(true);
+    expect(rate()).toBe(30); // (300 + 600) / 30 秒:关闭那条的最后一段不丢
+    const sec = await tick(T0 + 30);
+    expect(rate()).toBe(0); // 没有新消息;已关闭的会话不会被重复计入
+    expect(sec.sessions).toBe(2);
+    db.close();
+  });
+
+  it("单条连接本拍速率 > WS_RATE_WARN_PER_SEC(1500/s)→ warn 一行带市场,每市场每 60 秒至多一行;各市场各算各的,恰好 1500/s 不报", async () => {
+    expect(WS_RATE_WARN_PER_SEC).toBe(1500);
+    const { tick } = setup();
+    const rateWarns = () => vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] ws rate"));
+    await tick(T0 - 20);
+    const a = sessionOf("btc-5m-1800000000-up");
+    const b = sessionOf("btc-15m-1800000000-up");
+    a.msgs += 16_000; // 10 秒 1600/s
+    b.msgs += 15_000; // 恰好 1500/s:不超
+    await tick(T0 - 10);
+    expect(rateWarns()).toEqual(["[updown] ws rate btc-updown-5m-1800000000 1600/s exceeds 1500/s (slow-consumer risk)"]);
+    for (const t of [T0, T0 + 10, T0 + 20, T0 + 30, T0 + 40]) {
+      a.msgs += 16_000;
+      await tick(t);
+    }
+    expect(rateWarns()).toHaveLength(1); // 上一行之后不满 60 秒:不重复
+    a.msgs += 16_000;
+    b.msgs += 20_000; // 2000/s:另一个市场自己的第一行
+    await tick(T0 + 50); // 距 a 的上一行满 60 秒
+    expect([...rateWarns()].sort()).toEqual([
+      "[updown] ws rate btc-updown-15m-1800000000 2000/s exceeds 1500/s (slow-consumer risk)",
+      "[updown] ws rate btc-updown-5m-1800000000 1600/s exceeds 1500/s (slow-consumer risk)",
+      "[updown] ws rate btc-updown-5m-1800000000 1600/s exceeds 1500/s (slow-consumer risk)",
+    ]);
+  });
+
+  it("shutdown 关掉全部连接并落库会话行", async () => {
+    const { db, runner, tick } = setup();
+    await tick(T0 - 20);
+    expect(FakeSession.all).toHaveLength(4);
+    runner.shutdown(T0 - 10);
+    expect(FakeSession.all.every((f) => f.stopped)).toBe(true);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM updown_sessions WHERE closed_at IS NULL").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT DISTINCT closed_at FROM updown_sessions").all()).toEqual([{ closed_at: T0 - 10 }]);
     db.close();
   });
 

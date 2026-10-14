@@ -38,17 +38,14 @@ const result = (over: Partial<CycleResult> = {}): CycleResult => ({
 });
 
 describe("updown store", () => {
-  it("upsertMarket 幂等;feeInfoOf 还原费率;marketsForWindow 取与 5 分钟窗口相交的未结束市场", () => {
+  it("upsertMarket 幂等;feeInfoOf 还原费率;getMarketBySlug 按 slug 取行", () => {
     const db = openDb(":memory:");
     expect(store.upsertMarket(db, market(), 1)).toBe(true);
     expect(store.upsertMarket(db, market(), 2)).toBe(false);
-    store.upsertMarket(db, market({ conditionId: "0xc2", slug: "btc-updown-15m-1799999100", duration: "15m", windowStart: T0 - 900, windowEnd: T0, upToken: "up2", downToken: "down2" }), 1);
     store.upsertMarket(db, market({ conditionId: "0xc3", slug: "btc-updown-5m-1800000300", windowStart: T0 + 300, windowEnd: T0 + 600, upToken: "up3", downToken: "down3" }), 1);
     const row = store.getMarket(db, "0xc1")!;
     expect(row.status).toBe("upcoming");
     expect(store.feeInfoOf(row)).toEqual({ feesEnabled: true, schedule: { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 } });
-    expect(store.marketsForWindow(db, T0).map((m) => m.condition_id)).toEqual(["0xc1"]);
-    expect(store.marketsForWindow(db, T0 - 300).map((m) => m.condition_id)).toEqual(["0xc2"]);
     expect(store.getMarketBySlug(db, "btc-updown-5m-1800000300")?.condition_id).toBe("0xc3");
     db.close();
   });
@@ -152,12 +149,20 @@ describe("updown store", () => {
     db.close();
   });
 
-  it("会话行与录制器状态往返(含录制器的 errors / skipped 计数;新开的行两者为 0)", () => {
+  it("会话行与录制器状态往返(含所属市场、最近一次断线、录制器的 errors / skipped 计数;新开的行计数为 0、last_close 为空)", () => {
     const db = openDb(":memory:");
-    const id = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 32 });
-    expect(db.prepare("SELECT errors, skipped FROM updown_sessions WHERE id=?").get(id)).toEqual({ errors: 0, skipped: 0 });
-    store.closeSessionRow(db, id, { closedAt: T0 + 305, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 7, skipped: 15_000, error: null });
-    expect(db.prepare("SELECT msgs, reconnects, downtime_ms, errors, skipped FROM updown_sessions WHERE id=?").get(id)).toEqual({ msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 7, skipped: 15_000 });
+    const id = store.openSessionRow(db, { conditionId: "0xc1", windowStart: T0, openedAt: T0 - 25, assets: 2 });
+    expect(db.prepare("SELECT condition_id, window_start, assets, errors, skipped, last_close FROM updown_sessions WHERE id=?").get(id)).toEqual({
+      condition_id: "0xc1", window_start: T0, assets: 2, errors: 0, skipped: 0, last_close: null,
+    });
+    store.closeSessionRow(db, id, { closedAt: T0 + 315, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 7, skipped: 15_000, error: null, lastClose: "1013 slow consumer" });
+    expect(db.prepare("SELECT msgs, reconnects, downtime_ms, errors, skipped, last_close FROM updown_sessions WHERE id=?").get(id)).toEqual({
+      msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 7, skipped: 15_000, last_close: "1013 slow consumer",
+    });
+    // 整段没断过线的连接:last_close 落 NULL
+    const clean = store.openSessionRow(db, { conditionId: "0xc2", windowStart: T0, openedAt: T0 - 25, assets: 2 });
+    store.closeSessionRow(db, clean, { closedAt: T0 + 315, msgs: 99, reconnects: 0, downtimeMs: 0, errors: 0, skipped: 0, error: null, lastClose: null });
+    expect(db.prepare("SELECT condition_id, last_close FROM updown_sessions WHERE id=?").get(clean)).toEqual({ condition_id: "0xc2", last_close: null });
     expect(store.getRecorderStatus(db)).toBeNull();
     const s: store.RecorderStatus = { enabled: true, updatedAt: T0, lastTickSec: T0, sessions: [], liveMarkets: 16, pendingSettlement: 0, msgsPerSec: 123 };
     store.setRecorderStatus(db, s);
@@ -165,17 +170,24 @@ describe("updown store", () => {
     db.close();
   });
 
-  it("closeStaleSessions 只收尾 closed_at 为空的行:写入关闭时刻与原因、计数不动;正常关闭过的行原样不动", () => {
+  it("lastCloseText:录制器的最近一次断线 → 「<code> <reason>」;判死(code 为 null)写 -,空 reason 写 -,从没断过为 null", () => {
+    expect(store.lastCloseText({ code: 1013, reason: "slow consumer: send buffer full" })).toBe("1013 slow consumer: send buffer full");
+    expect(store.lastCloseText({ code: null, reason: "silent" })).toBe("- silent");
+    expect(store.lastCloseText({ code: 1006, reason: "" })).toBe("1006 -");
+    expect(store.lastCloseText(null)).toBeNull();
+  });
+
+  it("closeStaleSessions 只收尾 closed_at 为空的行:写入关闭时刻与原因、计数与 last_close 不动;正常关闭过的行原样不动", () => {
     const db = openDb(":memory:");
-    const done = store.openSessionRow(db, { windowStart: T0, openedAt: T0 - 30, assets: 32 });
-    const stale = store.openSessionRow(db, { windowStart: T0 + 300, openedAt: T0 + 270, assets: 32 });
-    store.closeSessionRow(db, done, { closedAt: T0 + 330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 0, skipped: 0, error: null });
+    const done = store.openSessionRow(db, { conditionId: "0xc1", windowStart: T0, openedAt: T0 - 25, assets: 2 });
+    const stale = store.openSessionRow(db, { conditionId: "0xc3", windowStart: T0 + 300, openedAt: T0 + 275, assets: 2 });
+    store.closeSessionRow(db, done, { closedAt: T0 + 315, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 0, skipped: 0, error: null, lastClose: "- silent" });
     const row = (id: number) =>
-      db.prepare("SELECT window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error FROM updown_sessions WHERE id = ?").get(id);
+      db.prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, error, last_close FROM updown_sessions WHERE id = ?").get(id);
     const doneBefore = row(done);
-    expect(doneBefore).toEqual({ window_start: T0, opened_at: T0 - 30, closed_at: T0 + 330, assets: 32, msgs: 1234, reconnects: 1, downtime_ms: 800, error: null });
+    expect(doneBefore).toEqual({ condition_id: "0xc1", window_start: T0, opened_at: T0 - 25, closed_at: T0 + 315, assets: 2, msgs: 1234, reconnects: 1, downtime_ms: 800, error: null, last_close: "- silent" });
     expect(store.closeStaleSessions(db, T0 + 1000, "engine_restart")).toBe(1);
-    expect(row(stale)).toEqual({ window_start: T0 + 300, opened_at: T0 + 270, closed_at: T0 + 1000, assets: 32, msgs: 0, reconnects: 0, downtime_ms: 0, error: "engine_restart" });
+    expect(row(stale)).toEqual({ condition_id: "0xc3", window_start: T0 + 300, opened_at: T0 + 275, closed_at: T0 + 1000, assets: 2, msgs: 0, reconnects: 0, downtime_ms: 0, error: "engine_restart", last_close: null });
     expect(row(done)).toEqual(doneBefore);
     // 没有遗留行了:再扫一次什么都不动
     expect(store.closeStaleSessions(db, T0 + 2000, "engine_restart")).toBe(0);

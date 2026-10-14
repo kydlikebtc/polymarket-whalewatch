@@ -38,13 +38,42 @@ describe("updown schema", () => {
     db.close();
   });
 
-  it("新库建表就带 path_gz(路径 gzip)、不带 path_json,会话表带 errors / skipped,不走补列", () => {
+  it("新库建表就带 path_gz(路径 gzip)、不带 path_json,会话表带 errors / skipped / condition_id / last_close,不走补列", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const db = openDb(":memory:");
     expect(columnsOf(db, "updown_markets")).toContain("path_gz");
     expect(columnsOf(db, "updown_markets")).not.toContain("path_json");
-    expect(columnsOf(db, "updown_sessions")).toEqual(expect.arrayContaining(["errors", "skipped"]));
+    expect(columnsOf(db, "updown_sessions")).toEqual(expect.arrayContaining(["errors", "skipped", "condition_id", "last_close"]));
     expect(log.mock.calls.filter(([m]) => String(m).includes("added missing column"))).toEqual([]);
+    log.mockRestore();
+    db.close();
+  });
+
+  it("线上已有的库(会话表有 errors / skipped、没有 condition_id / last_close):补两列,旧行读出 NULL,重跑幂等", () => {
+    const db = openDb(":memory:");
+    // e25f0a0 线上的会话表:每个 5 分钟窗口一条连接,没有市场列
+    db.exec(`DROP TABLE updown_sessions;
+      CREATE TABLE updown_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, window_start INTEGER NOT NULL, opened_at INTEGER NOT NULL,
+        closed_at INTEGER, assets INTEGER NOT NULL, msgs INTEGER NOT NULL DEFAULT 0,
+        reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT,
+        errors INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0
+      );`);
+    db.prepare(
+      "INSERT INTO updown_sessions (window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms) VALUES (1800000000, 1799999970, 1800000330, 32, 750000, 9, 8200)",
+    ).run();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    initializeUpdownSchema(db);
+    initializeUpdownSchema(db);
+    const cols = columnsOf(db, "updown_sessions");
+    expect(cols.filter((c) => c === "condition_id" || c === "last_close")).toEqual(["condition_id", "last_close"]);
+    expect(db.prepare("SELECT assets, msgs, reconnects, downtime_ms, condition_id, last_close FROM updown_sessions").get()).toEqual({
+      assets: 32, msgs: 750000, reconnects: 9, downtime_ms: 8200, condition_id: null, last_close: null,
+    });
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
+      "[updown] schema: added missing column updown_sessions.condition_id (table predates it)",
+      "[updown] schema: added missing column updown_sessions.last_close (table predates it)",
+    ]);
     log.mockRestore();
     db.close();
   });
@@ -81,7 +110,7 @@ describe("updown schema", () => {
     db.close();
   });
 
-  it("本分支早期建的 dev 库(updown_sessions 没有 errors / skipped):补两列,旧行读出 0,重跑幂等", () => {
+  it("本分支早期建的 dev 库(updown_sessions 没有 errors / skipped,也没有后加的 condition_id / last_close):逐列补齐,旧行读出 0 / NULL,重跑幂等", () => {
     const db = openDb(":memory:");
     db.exec(`DROP TABLE updown_sessions;
       CREATE TABLE updown_sessions (
@@ -96,10 +125,14 @@ describe("updown schema", () => {
     initializeUpdownSchema(db);
     initializeUpdownSchema(db);
     expect(columnsOf(db, "updown_sessions").filter((c) => c === "errors" || c === "skipped")).toEqual(["errors", "skipped"]);
-    expect(db.prepare("SELECT msgs, errors, skipped FROM updown_sessions").get()).toEqual({ msgs: 1234, errors: 0, skipped: 0 });
+    expect(db.prepare("SELECT msgs, errors, skipped, condition_id, last_close FROM updown_sessions").get()).toEqual({
+      msgs: 1234, errors: 0, skipped: 0, condition_id: null, last_close: null,
+    });
     expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
       "[updown] schema: added missing column updown_sessions.errors (table predates it)",
       "[updown] schema: added missing column updown_sessions.skipped (table predates it)",
+      "[updown] schema: added missing column updown_sessions.condition_id (table predates it)",
+      "[updown] schema: added missing column updown_sessions.last_close (table predates it)",
     ]);
     log.mockRestore();
     db.close();

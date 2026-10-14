@@ -35,7 +35,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 | 结果与 token | `outcomes = ["Up","Down"]`，`clobTokenIds[0]` 是 Up、`[1]` 是 Down |
 | 费率 | `feesEnabled=true`、`feeType=crypto_fees_v2`、`feeSchedule={exponent:1, rate:0.07, takerOnly:true, rebateRate:0.2}`；`lib/fees.ts` 的 `takerFeeUsd` 直接复用 |
 | 最小价位 | `orderPriceMinTickSize=0.01`、`orderMinSize=5`；价格越过 0.96 / 0.04 后 CLOB 会切到 0.001 档（WS 有 `tick_size_change` 事件；逐笔成交里见过 0.999） |
-| 结算 | Chainlink BTC/USD 60 秒 TWAP，窗口末 TWAP ≥ 窗口初价格判 Up（平局 Up 赢）；窗口结束约 1 分钟后链上结算，gamma `closed=true`、`outcomePrices=["1","0"]`、`umaResolutionStatus=resolved`；`/v2/resolutions?condition=` 亦可读 |
+| 结算 | Chainlink BTC/USD 60 秒 TWAP，窗口末 TWAP ≥ 窗口初价格判 Up（平局 Up 赢）；窗口结束后约 5–6 分钟才结算（2026-10-14 真网冒烟实测：runner 在窗口结束后 5 分 41 秒 / 5 分 38 秒才拿到终局，含 meta 缓存 30 秒 TTL 与 10 秒节拍的滞后；初稿记为「约 1 分钟」），gamma `closed=true`、`outcomePrices=["1","0"]`、`umaResolutionStatus=resolved`；`/v2/resolutions?condition=` 亦可读 |
 | 实时盘口 | `wss://ws-subscriptions-clob.polymarket.com/ws/market`，订阅消息 `{"assets_ids":[...],"type":"market"}`；Node 26 全局 `WebSocket` 可直接用。事件：`book`（全量买卖盘，时间戳毫秒）、`price_change`（逐档变化，带 `best_bid` / `best_ask`）、`last_trade_price`。单个 BTC 5m 市场 25 秒内收到 book 592 / price_change 14905 / last_trade_price 295 条 |
 | 买盘形状 | 0.01 到 0.14 每档数百到数千股的挂单常年存在（买彩票单），止损 0.10 附近深度以数百股计 |
 | 历史数据 | `/v2/prices-history` 对这类市场 404；`/v2/trades?condition=` 可翻出逐笔成交（秒级时间戳、含边与方向），无买盘，只能从最新往回翻页 |
@@ -118,7 +118,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `bookState.ts` | 由 `book` 全量快照 + `price_change` 增量维护每个 token 的买盘阶梯（上游最优档在数组末尾，须重排）；价格以 0.001 为单位存整数 | 无 |
 | `fill.ts` | 卖出逐档撮合 `simulateBookSell(bids, shares, fee)`，镜像 `simulateBookBuy`；每档费用调 `takerFeeUsd` | `lib/fees.ts` |
 | `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 延迟执行 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
-| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 30s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
+| `recorder.ts` | WebSocket 客户端：每个市场一条连接（只订阅它的 Up / Down 两个 token；市场挂起时开、窗口结束评估完覆盖率后关，见 §16），连接期内断线首次立即重连、连上不满 5 秒又被断开才逐级退避（0.5 / 1 / 2 / 4 / 8 秒，存活满 5 秒的连接再断开又从立即重连开始）；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
 | `schema.ts` / `store.ts` | `initializeUpdownSchema(db)`（在 `openDb` 末尾调用，与 identity / billing 同款）；读写、结算、日汇总、裁剪 | `lib/db.ts` |
 | `stats.ts` | 由日汇总与轮明细算矩阵指标、净值曲线、Wilson 区间、回撤、反转率、盈亏平衡 | 无 |
 | `settings.ts` | `config` 表的 `updown_sim` 行：get / set、逐字段校验回退、`config_history` 仅真变更才写（沿用 `followDisplaySettings` 模式） | `lib/db.ts` |
@@ -128,18 +128,18 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 **消息预筛**：`book` 与 `last_trade_price` 全量解析；`price_change` 先做字符串判断，只有 `best_bid` 落在 0.30 以下（含）才解析，其余只计数（前缀判断允许多解析一些，不允许少解析）。硬要求：任何「≤ 最高止损价 + 1 档」的买一变化不得漏；每秒线允许抽样。
 
-**连接生命周期**：下一条连接在 T1 − 30s 打开，上一条在 T1 + 30s 关闭，15m 市场跨越三个 5m 边界，由前后连接重叠覆盖；状态更新按（token，服务端时间戳）幂等，止损触发一次即终态。时间一律用服务端毫秒时间戳，不依赖本机时钟。
+**连接生命周期**（2026-10-14 线上事故后改为每个市场一条连接，见 §16）：市场挂起时（窗口开始前 25 秒起的第一拍，`ARM_LEAD_SEC`）为它开一条连接，只订阅它自己的两个 token；窗口结束 15 秒（`END_GRACE_SEC`）后的第一拍评估完覆盖率即关闭这条连接。15m 市场由同一条连接贯穿整个 15 分钟窗口，不再由前后 5 分钟连接重叠接力；覆盖率只看本市场自己的连接，别的市场断线不影响它。录制器把「start 到首次 open」计为断线，连接没在 T0 前建好会自然计入覆盖率。状态更新按（token，服务端时间戳）幂等，止损触发一次即终态。时间一律用服务端毫秒时间戳，不依赖本机时钟。
 
 ## 6. 数据流（以一个 5m 窗口为例）
 
 1. T0 − 90s：发现层确保 8 个币的本窗口 5m 市场与包含 T0 的 15m 市场已在 `updown_markets`（slug 推算 → `/events?slug=` → 校验 `eventStartTime` 等于推算值；某币缺市场则跳过该币并记日志）。
-2. T0 − 30s：打开本窗口连接，订阅上述 32 个 token；收到各 token 的首个 `book` 快照即初始化阶梯。
+2. T0 − 25s 起的第一拍：挂起本窗口开始的 8 个 5m 市场（每第三个边界另有 8 个 15m 市场），同时为每个市场各开一条只订阅它自己 2 个 token 的连接；进行中的 15m 市场沿用它挂起时开的那条连接（任一时刻约 16 条连接；2026-10-14 前是每个窗口一条连接订阅全部 32 个 token，见 §16）；收到各 token 的首个 `book` 快照即初始化阶梯。
 3. T0：8 个 5m 市场各为每个已启用变体开一轮（第一阶段 1 轮）；15m 市场在自己的 T0 开（每三个边界一次）。
 4. 窗口内：每条更新先更新阶梯，再跑止损引擎；触发立即把成交写库（崩溃最多丢几秒）；每秒记一行 [买一, 卖一, 最新价] × 两边；买一 ≤ 0.30 的秒另记买盘前 5 档快照。
-5. T1：撤止损、轮转 `ended`、路径压成一条 JSON 落库；上一条连接 T1 + 30s 关闭。
+5. T1 + 15s 起的第一拍（`END_GRACE_SEC`）：撤止损、按该市场自己的连接评估覆盖率、轮转 `ended`、路径压成一条 JSON 落库；评估完立即关闭该市场的连接（不再保留 30 秒）。
 6. 结算：每拍对 `ended` 且 T1 已过的市场调现有 `getMarketMeta`（短 TTL）+ `resolveSettlementExit`，拿到赢方后一次结清该市场全部变体、写 `updown_daily`。
 7. 裁剪：按保留天数删路径与轮明细，日汇总永久；到期市场在 `market_meta` 里的缓存行（每次结算查询留下的永久 closed 行，约 3000 行/天）随市场一起删，但被告警 `payload.conditionId` 引用的保留（`lib/channelScorecard.ts` 与 `lib/seo.ts` 直接读这张表、不会重拉），整次裁剪在一个事务里。
-8. 每拍把录制器状态（连接数、在跑市场、最近一分钟消息数、最后消息时间、重连数）写进 `config`，页面只读库、不读进程内存，遵守「两条路径只在 SQLite 相遇」的架构契约。
+8. 每拍把录制器状态（每条在线连接一项并带所属市场 `conditionId` / `slug`、在跑市场、消息速率、最后消息时间、重连数）写进 `config`，页面只读库、不读进程内存，遵守「两条路径只在 SQLite 相遇」的架构契约。消息速率 = 各连接自上一拍以来的增量之和 + 本拍关闭的连接关闭前的最后一段，再除以两拍间隔（连接关闭那一拍不再读 0）；单条连接本拍超过 1500 条/秒记一行 `[updown] ws rate … (slow-consumer risk)`，每市场每 60 秒至多一行。
 
 上游调用量：发现每 5 分钟 16 次 gamma；结算每拍（10 秒）对至多 40 个待结算市场调一次 `getMarketMeta`（哪 40 个按上次真拿到 meta 的时刻轮转：从没查过的最先，其余按上次检查时刻升序，同档按 `window_end` 升序，所以积压超过一批时前面一批一直拿不到终局也饿不死后面的；候选列表只取结算要读的列、不读路径，待结算数用 `COUNT(*)`；经 `market_meta` 缓存：未终局的行 TTL 30 秒，closed 行永久缓存，所以一个市场终局后只真正请求一次），单次在飞、每拍最多等 3 秒，超时本拍不结算、拉取继续在飞，返回时结果已进缓存、下一拍直接命中（2026-10-14 终审修复波改为此实际行为，替代初稿「结算每分钟至多 1 次分块请求」）；全部经 `fetchWithRetry` 计量。盘口只走 WebSocket。
 
@@ -150,7 +150,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_gz（路径 JSON 的 gzip）、resolved_at、discovered_at |
 | `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at |
 | `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
-| `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、downtime_ms、errors / skipped（录制器的错误数与预筛跳过数，与其它计数一样在关连接时落库；2026-10-14 终审修复波加列）、error |
+| `updown_sessions` | 自增 | condition_id（所属市场；2026-10-14 起每个市场一条连接，此前按 5 分钟窗口开的旧行为 NULL）、opened_at、closed_at、window_start（所属市场的窗口起点）、assets（每市场 2）、msgs、reconnects、downtime_ms（该市场窗口内没有可用连接的毫秒数）、errors / skipped（录制器的错误数与预筛跳过数，与其它计数一样在关连接时落库；2026-10-14 终审修复波加列）、error、last_close（最近一次断线的 `<code> <reason>`，判死为 `- silent`，整段没断过线为 NULL；2026-10-14 线上事故修复加列）。两列新列由建表守卫 `ADD COLUMN` 补到已有的库；会话行保留 7 天 |
 
 `fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, exec_ts_ms, exec_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, slippage_usd, levels, partial}`。
 
@@ -248,7 +248,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 - 开关：录制启用、公开可见、对照组公开可见。
 - 参数：币种列表、5m / 15m 本金、执行延迟毫秒、路径与轮明细保留天数。变体网格 v1 固定在代码里，只读展示。
-- 状态卡：近期连接会话、最后消息距今、每分钟消息数、待结算与 `stuck` 数、`void` 轮数；链接到 `/updown`。
+- 状态卡：近期连接会话、最后消息距今、每分钟消息数、待结算与 `stuck` 数、`void` 轮数；链接到 `/updown`。会话表每行是一个市场的连接（2026-10-14 起）：第一列「市场」= 大写币种 + 周期 + 窗口时间（旧版按窗口开的行只显示窗口时间），列最近 40 条，「最近关闭」列显示这条连接最后一次被断开的 code 与原因（`1013` 开头标红、悬停「服务端判定慢消费者」）；说明条写明每个市场一条连接、挂起时开、结束评估后关、首次立即重连随后退避。「连接 x/y」与页头 Tag 口径不变（在线连接数 / 状态行列出的连接数）。
 - 循环健康随 `LOOP_META` 自动出现在 `/status` 与 `/manage` 健康页；`lib/i18n/dict/status.ts` 补该循环的英文名。
 - `TaxonomyOverview` / 路由矩阵 / `KEY_SCOPES` 不动：本功能不是信号种类，不进推送与订阅范围。
 
@@ -265,7 +265,7 @@ TDD 逐模块，先红后绿：
 | `stats` | 日汇总、反转率、盈亏平衡、Wilson 区间、回撤 |
 | `store`（`:memory:`） | 建表幂等、唯一约束、结算写日汇总、裁剪只删到期行 |
 | `recorder`（注入假 WebSocket） | 开关时机、重连退避、PING 判死、预筛不漏 ≤ 0.30 的买一、每秒线、会话行 |
-| `loop`（假依赖） | T0 − 90 发现、T0 − 30 开连接、T1 + 30 关、结算经假 `getMeta`、状态写 `config`、摘要 |
+| `loop`（假依赖） | T0 − 90 发现、挂起即开该市场的连接（恰 2 个 token）、收尾评估覆盖率后即关、覆盖率只取本市场连接、结算经假 `getMeta`、状态写 `config`（速率按连接增量）、摘要 |
 | 路由 | 公开 / 管理员投影、`visible:false`、写接口守门与 zod |
 
 仓库守卫测试必须全绿：`app/loopRegistry.test.ts`、`lib/i18n/coverage.test.ts`、`lib/i18n/dict.test.ts`（`SHARDS`）、`lib/docsPlansIndexParity.test.ts`；`npm run typecheck` 与 `npm run build:webpack`。
@@ -292,7 +292,7 @@ TDD 逐模块，先红后绿：
 
 ## 13. 风险与未验证项
 
-- 聚合消息压力未实测：第一阶段第 1 步解决，并给出主线程 / 工作线程的切换判据。
+- 聚合消息压力未实测：第一阶段第 1 步解决，并给出主线程 / 工作线程的切换判据。（2026-10-14 线上实测：16 个市场挤一条连接 ≈2,500 条/秒，被服务端以 `1013 slow consumer` 反复断开，已改为每个市场一条连接，见 §16。）
 - 阶梯保真度决定滑点保真度：执行时刻的阶梯来自最近一次 `book` 快照加其后的增量，两次快照之间的档位若有漏更新会让成交价偏乐观；压测要对照快照核验增量。
 - `price_change` 增量语义未验证：若不可靠，阶梯退化为只用 `book` 快照（单市场约每秒 24 次，仍远优于轮询）。
 - PING / PONG 未验证：若上游无应用层心跳，改为「窗口内 10 秒无任何消息且该市场上一分钟活跃」判死。
@@ -330,3 +330,20 @@ TDD 逐模块，先红后绿：
 | 运营页 | `app/manage/navigation.ts`、`app/manage/page.tsx`、`app/manage/UpdownSection.tsx` |
 | 文档 | 本文、`docs/README.md`、`CHANGELOG.md`、`docs/api-access.md` §16、`ARCHITECTURE.md` |
 | 抛弃式 | 压测脚本放 `scripts/` 之外的临时目录，不入库 |
+
+## 16. 2026-10-14 线上事故：单连接 2,500 条/秒被 1013 反复断开 → 改为每市场一条连接
+
+**现象**：线上按「每个 5 分钟窗口一条连接（T0 − 30s 开、T1 + 30s 关）」录制，一条 `/ws/market` 连接订阅 16 个市场的 32 个 token，消息约 2,500 条/秒、约 1 MB/秒，服务端反复以 `1013 slow consumer` 断开。每次重连约 1 秒缺口，每窗累计 4–20 秒，超过「窗口内断线累计 > 2 秒整窗剔除」的硬规则：7 天 328 窗只有 8 窗结算、320 窗 void（原因以 `downtime` 为主）。
+
+**证据**：同一窗口 8 个币的 `downtimeSec` 完全相同（它们共用一条连接）；路径逐秒数据里 BTC / ETH / SOL 在同一批秒同时无帧。官方文档 / AsyncAPI 合约与实测都表明订阅参数（`level` / `custom_feature_enabled` / `initial_dump`）不能减少消息量，拆连接是唯一手段；压测单连接 1,700 条/秒稳定，32 个 token 挤一条连接 3 秒即被踢（与 Task 0 压测补充观测 1 的 `1013 'slow consumer: send buffer full'` 同形）。
+
+**修法**（订阅帧与 PING / PONG 协议不变）：
+
+- **每个市场一条连接**（2 个 token），生命周期跟市场走：`arm()` 挂起时开（含重启恢复的重新挂起），`endLive()` 算完覆盖率即关（不再保留 30 秒），停用分支与 `shutdown()` 关全部；删除按 5 分钟窗口开关连接的那一步（`SESSION_LEAD_SEC` / `SESSION_LINGER_SEC` / 「armed but unsubscribed」告警随之删除）。同时在线的连接数 = 在录市场数（默认 8 币 × 2 周期 = 16 条），窗口边界前后约 30–50 秒新旧市场的连接并存（15m 边界最多 32 条）。
+- **覆盖率只看本市场的连接**：挂起前的头部缺口 + 该市场连接在 `[max(start, armedAt), end)` 内的断线；没有会话记录（开连接失败）= 整窗未覆盖。别的市场断线不再连坐。
+- **重连更快**：默认退避改为 `[0, 500, 1000, 2000, 4000, 8000]` 毫秒（第一次立即）；退避只在这条连接存活满 5 秒（open 到断线起点，判死时回溯到最后一帧）时归零 —— 「连上 3 秒就被踢」逐级退避，长寿连接偶发断开立即重连。
+- **可见性**：会话行加 `condition_id` / `last_close`（§7）；状态行 `sessions[]` 每项带 `conditionId` / `slug`；消息速率按连接增量求和（连接关闭那一拍不再读 0）；单条连接本拍超过 1500 条/秒记 `[updown] ws rate <slug> <n>/s exceeds 1500/s (slow-consumer risk)`（每市场每 60 秒至多一行）；`/manage` 会话表按市场显示并加「最近关闭」列（§10）。
+
+部署前真网冒烟（2026-10-14 04:41–05:04 UTC，本机经沙箱代理）：完整录到的 32 个市场窗口全部 downtime < 2 秒（29 个 0 秒，BTC 5m 三窗各约 1.1 秒），64 条连接共 3 次断线，全在 BTC 5m（`1013` ×2、`1006` ×1，各一次立即重连）；细节见实施计划「线上事故修复（2026-10-14）」。
+
+部署后核对：`/manage` 会话表的「最近关闭」不应再成片出现 `1013`；`/updown` 的剔除率应回落到「断线 > 2 秒」的真实少数；日志 `grep "ws closed"` 看 code 分布。

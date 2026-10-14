@@ -51,9 +51,14 @@ function overview(db: ReturnType<typeof openDash>) {
     void24h: count("SELECT COUNT(*) AS n FROM updown_cycles WHERE status = 'void' AND window_start >= ?", dayAgo),
     pathBytes: path.bytes,
     pathMarkets: path.markets,
+    // 每个市场一条连接(2026-10-14 起):一轮 5 分钟就有十几条,列最近 40 条。LEFT JOIN 取市场 slug ——
+    // 旧版按 5 分钟窗口开的行没有 condition_id,slug 为 null(运营页只显示窗口时间)。
     sessions: db
       .prepare(
-        "SELECT id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error FROM updown_sessions ORDER BY id DESC LIMIT 10",
+        `SELECT s.id, s.condition_id, m.slug, s.window_start, s.opened_at, s.closed_at, s.assets, s.msgs, s.reconnects,
+                s.downtime_ms, s.errors, s.skipped, s.error, s.last_close
+           FROM updown_sessions s LEFT JOIN updown_markets m ON m.condition_id = s.condition_id
+          ORDER BY s.id DESC LIMIT 40`,
       )
       .all(),
   };

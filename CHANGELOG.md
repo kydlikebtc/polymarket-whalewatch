@@ -37,6 +37,52 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-10-14 — Up/Down recorder: one WebSocket per market
+
+The first week of `/updown` recording in production was almost entirely voided: of 328 windows in seven
+days, 8 settled and 320 were voided, overwhelmingly for `downtime`. The recorder opened one CLOB market
+WebSocket per 5-minute window and subscribed all 16 live markets (32 tokens) on it — about 2,500
+messages and 1 MB per second — and the server kept dropping that connection with `1013 slow consumer`.
+Each reconnect left a gap of about a second, so a window collected 4–20 seconds of downtime, well past
+the 2-second rule that voids a window rather than guessing. The signature was unambiguous: the eight
+coins of one window always reported the _same_ `downtimeSec`, and the per-second paths of BTC, ETH and
+SOL went silent in the same seconds. The subscription parameters (`level`, `custom_feature_enabled`,
+`initial_dump`) do not reduce the volume, per the official docs, the AsyncAPI contract and our own
+measurements; splitting the connection is the only lever (a single connection held 1,700 msg/s in the
+stress test, while 32 tokens on one connection were kicked within 3 seconds).
+
+What changes:
+
+- **One connection per market (two tokens), living and dying with the market.** It opens when the
+  market is armed (≈25 s before its window, including re-arming after an engine restart) and closes as
+  soon as the window has been evaluated, instead of lingering 30 s; disabling recording and engine
+  shutdown close them all. Steady state is 16 connections (8 coins × 5m/15m), up to 32 for the 30–50 s
+  around a boundary where the outgoing and incoming markets overlap.
+- **Coverage only looks at the market's own connection**: the gap before it was armed plus that
+  connection's downtime inside the window. Another market's outage no longer voids it; a market with no
+  connection record is still voided whole.
+- **Faster reconnects.** The default backoff is now 0 / 0.5 / 1 / 2 / 4 / 8 s, so the first reconnect is
+  immediate, and the backoff only resets after a connection has stayed up for 5 seconds — a connection
+  that keeps getting kicked within seconds backs off, a long-lived one that drops once comes straight
+  back. The subscription frame and PING/PONG are unchanged.
+- **Visibility.** `updown_sessions` gains `condition_id` and `last_close` (`"<code> <reason>"`, `- silent`
+  for a silence timeout; added to existing databases by the column guard, old rows stay NULL). The
+  status row lists each connection with its market; the message rate now sums per-connection increments,
+  so the tick in which a connection closes no longer reads zero; a single connection above 1,500 msg/s
+  logs one `[updown] ws rate … (slow-consumer risk)` line per market per minute. `/manage → 涨跌模拟`
+  shows the last 40 sessions by market with a new "最近关闭" column (`1013` in red).
+
+A 23-minute real-network run before deploying (through a local proxy, so slower than the server)
+recorded 32 complete market windows, every one under 2 s of downtime: 29 at zero, and the three BTC 5m
+windows at about 1.1 s each from a single reconnect apiece (two `1013`, one `1006`) — the busiest market
+can still be kicked on its own, but the gap now costs about a second instead of the window.
+
+After deploying: the "最近关闭" column should no longer fill up with `1013`, the void rate on `/updown`
+should fall back to genuine >2 s outages, and `grep "ws closed"` in the logs shows the close-code mix.
+Design: `docs/plans/2026-10-13-updown-sim-design.md` §16.
+
+Commits: `c202de3`, `ec70a99`, `32eab63`, `b189418`.
+
 ### 2026-10-13 — Up/Down sim (`/updown`): a paper batch-simulator for the crypto 5m / 15m "Up or Down" markets
 
 A new subsystem, deliberately separate from the strategy centre: it does not follow wallets. Every

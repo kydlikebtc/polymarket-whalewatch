@@ -128,17 +128,6 @@ export function listMarketsByStatus(db: DB, statuses: MarketStatus[]): UpdownMar
     .all(...statuses) as UpdownMarketRow[];
 }
 
-/** 与 [windowStart, windowStart+300) 相交、尚未结束的市场 —— 一条 5 分钟连接要订阅的 token 来源。 */
-export function marketsForWindow(db: DB, windowStart: number): UpdownMarketRow[] {
-  return db
-    .prepare(
-      `SELECT * FROM updown_markets
-        WHERE window_start < ? AND window_end > ? AND status IN ('upcoming','live')
-        ORDER BY window_start`,
-    )
-    .all(windowStart + 300, windowStart) as UpdownMarketRow[];
-}
-
 export function setMarketLive(db: DB, conditionId: string): void {
   db.prepare("UPDATE updown_markets SET status='live' WHERE condition_id = ? AND status='upcoming'").run(
     conditionId,
@@ -444,18 +433,33 @@ export function pruneRetention(
   })();
 }
 
+/**
+ * 开连接时落一行会话。conditionId = 这条连接所属的市场(每个市场一条连接);windowStart = 该市场的窗口起点。
+ * 旧版(每 5 分钟窗口一条连接)留下的行 condition_id 为 NULL。
+ */
 export function openSessionRow(
   db: DB,
-  p: { windowStart: number; openedAt: number; assets: number },
+  p: { conditionId: string; windowStart: number; openedAt: number; assets: number },
 ): number {
   return Number(
     db
-      .prepare("INSERT INTO updown_sessions (window_start, opened_at, assets) VALUES (?,?,?)")
-      .run(p.windowStart, p.openedAt, p.assets).lastInsertRowid,
+      .prepare("INSERT INTO updown_sessions (condition_id, window_start, opened_at, assets) VALUES (?,?,?,?)")
+      .run(p.conditionId, p.windowStart, p.openedAt, p.assets).lastInsertRowid,
   );
 }
 
-/** 关连接时落库会话计数;errors / skipped 是录制器的错误数与预筛跳过数(RecorderSession.status())。 */
+/**
+ * 录制器最近一次断线(RecorderSession.status().lastClose)→ 会话行 last_close 的文本:「<code> <reason>」,
+ * 判死(code 为 null)与空 reason 都写成「-」,如 "1013 slow consumer"、"- silent";从没断过线为 null。
+ */
+export function lastCloseText(lc: { code: number | null; reason: string } | null): string | null {
+  return lc ? `${lc.code ?? "-"} ${lc.reason || "-"}` : null;
+}
+
+/**
+ * 关连接时落库会话计数;errors / skipped 是录制器的错误数与预筛跳过数(RecorderSession.status()),
+ * lastClose 是最近一次断线(lastCloseText 的格式;整段没断过线为 null)。
+ */
 export function closeSessionRow(
   db: DB,
   id: number,
@@ -467,11 +471,12 @@ export function closeSessionRow(
     errors: number;
     skipped: number;
     error: string | null;
+    lastClose: string | null;
   },
 ): void {
   db.prepare(
-    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ? WHERE id = ?",
-  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, id);
+    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ?, last_close = ? WHERE id = ?",
+  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, p.lastClose, id);
 }
 
 /**
@@ -489,8 +494,13 @@ export interface RecorderStatus {
   enabled: boolean;
   updatedAt: number;
   lastTickSec: number;
+  /** 在线连接,每个市场一条(2026-10-14 起;此前是每 5 分钟窗口一条)。 */
   sessions: {
+    /** 所属市场的窗口起点。 */
     windowStart: number;
+    /** 所属市场(可选:每 5 分钟窗口一条连接时的旧状态行没有)。 */
+    conditionId?: string;
+    slug?: string;
     connected: boolean;
     msgs: number;
     reconnects: number;

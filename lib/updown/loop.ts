@@ -21,15 +21,12 @@ import type { FeeInfo, Fill, Side, Trigger } from "./types";
 import { VARIANTS } from "./variants";
 
 export const DOWNTIME_VOID_SEC = 2;
-export const SESSION_LEAD_SEC = 30;
-/** 会话在窗口结束后再保留 30 秒:收尾评估推迟到 END_GRACE_SEC 之后,评估时连接必须还在。 */
-export const SESSION_LINGER_SEC = 30;
 export const SETTLE_GRACE_SEC = 30;
 export const STUCK_AFTER_SEC = 86_400;
 /**
  * 提前 25 秒挂起:applyUpdate 与路径都忽略 T0 之前的更新,提前挂没有副作用;而挂起晚于 T0 的头部缺口按未覆盖计,
- * 10 秒节拍 + 发现/结算可能的几秒延迟需要 ≥ 15 秒余量。不变量:ARM_LEAD_SEC < SESSION_LEAD_SEC(30),
- * 挂起时该窗口的连接已在同一拍更早一步打开。
+ * 10 秒节拍 + 发现/结算可能的几秒延迟需要 ≥ 15 秒余量。挂起时同时为该市场开它自己的连接(每个市场一条):
+ * 录制器把 start 到首次 open 之间计为断线,连接没在 T0 前建好会自然入账覆盖率。
  */
 export const ARM_LEAD_SEC = 25;
 /**
@@ -68,7 +65,12 @@ export const STUCK_RETRY_SEC = 3600;
  */
 export const DISCOVERY_STALL_RED_SEC = 600;
 const PRUNE_EVERY_SEC = 3600;
-const CLOSED_SESSION_KEEP_SEC = 3600;
+/**
+ * 单条连接(一个市场、两个 token)每秒消息数超过它就告警:2026-10-14 压测单连接 1,700 条/秒稳定,而 16 个市场
+ * 32 个 token 挤一条连接(≈2,500 条/秒)时服务端以 1013 slow consumer 反复断开。每市场每 60 秒至多一行。
+ */
+export const WS_RATE_WARN_PER_SEC = 1500;
+const WS_RATE_WARN_EVERY_SEC = 60;
 
 export interface SessionLike {
   readonly books: ReadonlyMap<string, AssetBook>;
@@ -115,14 +117,29 @@ interface LiveMarket {
   path: PathBuilder;
   /** 挂起时刻(秒):窗口开始到挂起之间没有状态机在跑,这段按未覆盖计。 */
   armedAtSec: number;
+  /**
+   * 收尾时算出的覆盖率(未覆盖秒数),在关连接之前缓存:收尾落库(endMarket)失败时下一拍重试沿用它 ——
+   * 连接那时已关,重算会把整窗当成未覆盖。
+   */
+  downtimeSec?: number;
 }
 
+/**
+ * 每个市场一条连接(2026-10-14 线上事故修复:16 个市场挤一条连接被服务端以 1013 slow consumer 反复断开):
+ * 挂起时开,收尾评估完覆盖率即关。
+ */
 interface SessionEntry {
   s: SessionLike;
   rowId: number;
   openedAt: number;
-  /** 这条连接订阅的 token:没订阅某市场的会话对该市场等于没有会话。 */
-  assets: Set<string>;
+  slug: string;
+  /** 所属市场的窗口 [windowStart, windowEnd):会话行的断线毫秒按它算。 */
+  windowStart: number;
+  windowEnd: number;
+  /** 上一拍状态行读到的累计消息数:速率按每条连接的增量求和(新会话从 0 起)。 */
+  prevMsgs: number;
+  /** 上次速率告警的时刻(秒):每市场每 WS_RATE_WARN_EVERY_SEC 至多一行。 */
+  lastRateWarnSec: number;
 }
 
 export interface UpdownRunner {
@@ -136,14 +153,15 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   const createSession = deps.createSession ?? ((o) => new RecorderSession(o));
   const nowMs = deps.nowMs ?? (() => Date.now());
 
-  const sessions = new Map<number, SessionEntry>();
-  const closedSessions = new Map<number, { s: SessionLike; closedAt: number; assets: Set<string> }>();
+  /** 在线连接,按市场 condition_id。 */
+  const sessions = new Map<string, SessionEntry>();
   const live = new Map<string, LiveMarket>();
   const assetIndex = new Map<string, { cid: string; side: Side }>();
   const missingLogged = new Set<string>();
   let lastPruneSec = 0;
-  let prevMsgs = 0;
   let prevTickSec = 0;
+  /** 本拍关闭的连接在关闭前最后一段的消息增量:由本拍的 writeStatus 计入速率后清零(关闭那一拍速率不再读 0)。 */
+  let closedDelta = 0;
   let discoverInFlight: Promise<void> | null = null;
   let discoveryFailStreak = 0;
   /** 首个「一个市场都没找到」的批次的开始时刻;任一批次找到市场即清空。 */
@@ -284,58 +302,75 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     }
   }
 
-  function ensureSession(w: number, nowSec: number): void {
-    if (sessions.has(w)) return;
-    const assets = store.marketsForWindow(db, w).flatMap((m) => [m.up_token, m.down_token]);
-    if (assets.length === 0) return;
-    const s = createSession({ assets, onBook });
-    const rowId = store.openSessionRow(db, { windowStart: w, openedAt: nowSec, assets: assets.length });
+  /** 为一个市场开它自己的连接(恰订阅它的两个 token);幂等。会话行记所属市场与窗口起点。 */
+  function openSession(row: store.UpdownMarketRow, nowSec: number): void {
+    if (sessions.has(row.condition_id)) return;
+    const assets = [row.up_token, row.down_token];
+    const s = createSession({ assets, onBook, label: row.slug });
+    const rowId = store.openSessionRow(db, {
+      conditionId: row.condition_id,
+      windowStart: row.window_start,
+      openedAt: nowSec,
+      assets: assets.length,
+    });
     s.start();
-    sessions.set(w, { s, rowId, openedAt: nowSec, assets: new Set(assets) });
-    console.log(`[updown] session open window=${w} assets=${assets.length}`);
+    sessions.set(row.condition_id, {
+      s,
+      rowId,
+      openedAt: nowSec,
+      slug: row.slug,
+      windowStart: row.window_start,
+      windowEnd: row.window_end,
+      prevMsgs: 0,
+      lastRateWarnSec: Number.NEGATIVE_INFINITY,
+    });
+    console.log(`[updown] session open ${row.slug} assets=${assets.length}`);
   }
 
-  function closeSession(w: number, nowSec: number): void {
-    const e = sessions.get(w);
+  /**
+   * 关一个市场的连接并落库会话行(断线毫秒按该市场窗口算,last_close = 最近一次断线)。
+   * 会话行落库成功、移出会话表之后,才把关闭前最后一段消息增量记进 closedDelta(由本拍的 writeStatus 计入速率):
+   * 落库抛错时会话留在表里、下一拍重试,增量不会被记两次。
+   */
+  function closeSession(cid: string, nowSec: number): void {
+    const e = sessions.get(cid);
     if (!e) return;
     e.s.stop();
     const st = e.s.status();
+    const downtimeMs = e.s.downtimeMsWithin(e.windowStart * 1000, e.windowEnd * 1000);
+    const lastClose = store.lastCloseText(st.lastClose);
     store.closeSessionRow(db, e.rowId, {
       closedAt: nowSec,
       msgs: st.msgs,
       reconnects: st.reconnects,
-      downtimeMs: e.s.downtimeMsWithin(w * 1000, (w + 300) * 1000),
+      downtimeMs,
       errors: st.errors,
       skipped: st.skipped,
       error: null,
+      lastClose,
     });
-    sessions.delete(w);
-    closedSessions.set(w, { s: e.s, closedAt: nowSec, assets: e.assets });
-    for (const [k, v] of closedSessions) if (nowSec - v.closedAt > CLOSED_SESSION_KEEP_SEC) closedSessions.delete(k);
+    sessions.delete(cid);
+    closedDelta += Math.max(0, st.msgs - e.prevMsgs);
     console.log(
-      `[updown] session close window=${w} msgs=${st.msgs} reconnects=${st.reconnects} errors=${st.errors} skipped=${st.skipped}`,
+      `[updown] session close ${e.slug} msgs=${st.msgs} reconnects=${st.reconnects} downtime=${Math.round(downtimeMs)}ms errors=${st.errors} skipped=${st.skipped} lastClose=${lastClose ?? "-"}`,
     );
   }
 
   /**
-   * 市场窗口内没有被录到的秒数 = 挂起前的头部缺口 + 逐个 5 分钟窗口问当时的连接的断线时间;
-   * 没有连接记录、或该连接没订阅这个市场的 token,都等于整段未覆盖。
+   * 市场窗口内没有被录到的秒数 = 挂起前的头部缺口 + 该市场自己那条连接从挂起(或窗口开始)到窗口结束的断线时间。
+   * 只看本市场的连接:别的市场断线不影响它。录制器把 start 到首次 open 之间计为断线,所以「连接没在 T0 前建好」
+   * 会自然入账;没有会话记录(开连接失败)= 整段未覆盖。
    * 零数据的窗口(中途加币种 / 市场晚上架 / 慢拍迟挂起)必须 void,不能混成 no_trigger 样本。
    */
   function coverageDowntimeSec(lm: LiveMarket): number {
     const startSec = lm.row.window_start;
     const endSec = lm.row.window_end;
-    let ms = Math.max(0, Math.min(lm.armedAtSec, endSec) - startSec) * 1000;
+    const headMs = Math.max(0, Math.min(lm.armedAtSec, endSec) - startSec) * 1000;
     const from = Math.max(startSec, lm.armedAtSec);
-    for (let w = windowStart(from, "5m"); w < endSec; w += 300) {
-      const a = Math.max(w, from) * 1000;
-      const b = Math.min(w + 300, endSec) * 1000;
-      if (b <= a) continue;
-      const rec = sessions.get(w) ?? closedSessions.get(w);
-      const subscribed = rec != null && rec.assets.has(lm.row.up_token) && rec.assets.has(lm.row.down_token);
-      ms += subscribed ? rec.s.downtimeMsWithin(a, b) : b - a;
-    }
-    return ms / 1000;
+    if (from >= endSec) return headMs / 1000;
+    const e = sessions.get(lm.row.condition_id);
+    const bodyMs = e ? e.s.downtimeMsWithin(from * 1000, endSec * 1000) : (endSec - from) * 1000;
+    return (headMs + bodyMs) / 1000;
   }
 
   function arm(row: store.UpdownMarketRow, settings: UpdownSettings, nowSec: number): void {
@@ -366,14 +401,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     assetIndex.set(row.up_token, { cid: row.condition_id, side: "up" });
     assetIndex.set(row.down_token, { cid: row.condition_id, side: "down" });
     console.log(`[updown] armed ${row.slug} variants=${VARIANTS.length} notional=$${notional}`);
-    // 这个窗口的连接早已打开、却没订阅这个市场(市场在连接打开之后才被发现,如中途加币种):这一段对它等于没有连接,
-    // coverageDowntimeSec 按未覆盖计,窗口注定整窗 void —— 留一行,让这种 void 能从日志里解释。
-    // 连接还没开的(重启恢复时第 1 步先于第 4 步)不算:本拍稍后开的连接会把它订上。
-    const w = windowStart(Math.max(nowSec, row.window_start), "5m");
-    const sess = sessions.get(w);
-    if (sess && !(sess.assets.has(row.up_token) && sess.assets.has(row.down_token))) {
-      console.warn(`[updown] armed but unsubscribed ${row.slug} (window session already open)`);
-    }
+    // 挂起即开这个市场自己的连接(重启恢复的第 1 步同样经这里)。放在最后:开连接抛错时市场已在 live 里、
+    // 没有会话记录,收尾按整窗未覆盖 void;这一拍随之失败,引擎不打心跳。
+    openSession(row, nowSec);
   }
 
   function endLive(cid: string, lm: LiveMarket, nowSec: number): "ended" | "void" {
@@ -393,7 +423,10 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         console.warn(`[updown] unfilled at close ${lm.row.slug} ${code} ${t.side} shares=${c.state.shares} bids=${bids}`);
       }
     }
-    const downtimeSec = coverageDowntimeSec(lm);
+    // 先算覆盖率并缓存在 lm 上,再关这个市场的连接(不再等 linger):评估只需要它到此刻的断线记录;
+    // 下面落库抛错时下一拍重试沿用缓存值,不会因为连接已关而把整窗当成未覆盖。
+    const downtimeSec = (lm.downtimeSec ??= coverageDowntimeSec(lm));
+    closeSession(cid, nowSec);
     const voidReason = downtimeSec > DOWNTIME_VOID_SEC ? "downtime" : null;
     store.endMarket(db, cid, {
       pathJson: JSON.stringify(lm.path.build()),
@@ -521,15 +554,41 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     return n;
   }
 
+  /** 单条连接本拍速率超过 WS_RATE_WARN_PER_SEC 时告警(每市场每 WS_RATE_WARN_EVERY_SEC 至多一行)。 */
+  function warnRate(e: SessionEntry, perSec: number, nowSec: number): void {
+    if (perSec <= WS_RATE_WARN_PER_SEC || nowSec - e.lastRateWarnSec < WS_RATE_WARN_EVERY_SEC) return;
+    e.lastRateWarnSec = nowSec;
+    console.warn(
+      `[updown] ws rate ${e.slug} ${Math.round(perSec)}/s exceeds ${WS_RATE_WARN_PER_SEC}/s (slow-consumer risk)`,
+    );
+  }
+
+  /**
+   * 状态行:每条在线连接一项(带所属市场);消息速率 = 各连接自上一拍以来的增量之和 + 本拍关闭的连接的最后一段
+   * (closedDelta),再除以两拍间隔 —— 连接在本拍关闭也不会让速率读 0。
+   */
   function writeStatus(enabled: boolean, nowSec: number, pendingSettlement: number): void {
-    const sess = [...sessions].map(([w, e]) => {
-      const st = e.s.status();
-      return { windowStart: w, connected: st.connected, msgs: st.msgs, reconnects: st.reconnects, lastMsgMs: st.lastMsgMs };
-    });
-    const total = sess.reduce((a, s) => a + s.msgs, 0);
     const dt = prevTickSec > 0 ? nowSec - prevTickSec : 0;
-    const msgsPerSec = dt > 0 && total >= prevMsgs ? (total - prevMsgs) / dt : 0;
-    prevMsgs = total;
+    let delta = closedDelta;
+    closedDelta = 0;
+    const sess: store.RecorderStatus["sessions"] = [];
+    for (const [cid, e] of sessions) {
+      const st = e.s.status();
+      const d = Math.max(0, st.msgs - e.prevMsgs);
+      e.prevMsgs = st.msgs;
+      delta += d;
+      if (dt > 0) warnRate(e, d / dt, nowSec);
+      sess.push({
+        conditionId: cid,
+        slug: e.slug,
+        windowStart: e.windowStart,
+        connected: st.connected,
+        msgs: st.msgs,
+        reconnects: st.reconnects,
+        lastMsgMs: st.lastMsgMs,
+      });
+    }
+    const msgsPerSec = dt > 0 ? delta / dt : 0;
     prevTickSec = nowSec;
     store.setRecorderStatus(db, {
       enabled,
@@ -548,15 +607,15 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discoveryStallSec: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
     const settings = getUpdownSettings(db);
     // 0. 上个进程没关掉的会话行:本 runner 的第一拍就收尾,不论录制开没开。此刻本进程还没开过任何连接
-    // (连接只在启用分支的第 4 步开;停用分支每拍清空 sessions),而 closeStaleSessions 不分行是谁开的 ——
-    // 之后每拍都扫会把本进程在线的连接行也关掉。
+    // (连接只在启用分支挂起市场时开 —— 第 1 步重启恢复与第 4 步;停用分支每拍清空 sessions),而 closeStaleSessions
+    // 不分行是谁开的 —— 之后每拍都扫会把本进程在线的连接行也关掉。
     if (!staleSessionsSwept && sessions.size === 0) {
       const n = store.closeStaleSessions(db, nowSec, "engine_restart");
       staleSessionsSwept = true;
       if (n > 0) console.warn(`[updown] closed ${n} stale sessions (engine_restart)`);
     }
     if (!settings.enabled) {
-      for (const w of [...sessions.keys()]) closeSession(w, nowSec);
+      for (const cid of [...sessions.keys()]) closeSession(cid, nowSec);
       sum.voided += voidAllLive("disabled", nowSec);
       sum.enabled = false;
       discoveryFailStreak = 0;
@@ -565,7 +624,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       return sum;
     }
 
-    // 1. 重启恢复:库里 live 但内存没有的市场
+    // 1. 重启恢复:库里 live 但内存没有的市场(重新挂起,经 arm() 开它自己的连接)
     for (const row of store.listMarketsByStatus(db, ["live"])) {
       if (live.has(row.condition_id)) continue;
       if (row.window_end <= nowSec) {
@@ -600,7 +659,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     }
     if (targets.length > 0) await runDiscovery(targets, nowSec, sum);
 
-    // 3. 结束(先于关连接,结束时要问连接要覆盖率;等 END_GRACE_SEC 让尾部断线有机会被判死入账)
+    // 3. 结束(等 END_GRACE_SEC 让尾部断线有机会被判死入账):问该市场自己的连接要覆盖率,评估完即关这条连接
     for (const [cid, lm] of [...live]) {
       if (lm.row.window_end + END_GRACE_SEC <= nowSec) {
         if (endLive(cid, lm, nowSec) === "void") sum.voided++;
@@ -608,27 +667,21 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       }
     }
 
-    // 4. 连接:当前 5 分钟窗口一条,下一窗口提前 30 秒开,上一窗口过 SESSION_LINGER_SEC(30 秒)关
-    const b = windowStart(nowSec, "5m");
-    ensureSession(b, nowSec);
-    if (nowSec >= b + 300 - SESSION_LEAD_SEC) ensureSession(b + 300, nowSec);
-    for (const w of [...sessions.keys()]) if (w + 300 + SESSION_LINGER_SEC <= nowSec) closeSession(w, nowSec);
-    sum.sessions = sessions.size;
-
-    // 5. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场
+    // 4. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场;每个市场挂起时开它自己的连接
     for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
       if (row.window_start <= nowSec + ARM_LEAD_SEC && nowSec < row.window_end) {
         arm(row, settings, nowSec);
         sum.armed++;
       }
     }
+    sum.sessions = sessions.size;
 
-    // 6. 结算
+    // 5. 结算
     const s = await settle(nowSec);
     sum.settled = s.settled;
     sum.stuck = s.stuck;
 
-    // 7. 裁剪(每小时)
+    // 6. 裁剪(每小时)
     if (nowSec - lastPruneSec >= PRUNE_EVERY_SEC) {
       lastPruneSec = nowSec;
       const p = store.pruneRetention(db, nowSec, { path: settings.pathRetentionDays, cycle: settings.cycleRetentionDays });
@@ -637,7 +690,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       }
     }
 
-    // 8. 状态
+    // 7. 状态
     const pendingSettlement = store.countSettleable(db, nowSec); // 只数不取行
     writeStatus(true, nowSec, pendingSettlement);
 
@@ -658,7 +711,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   }
 
   function shutdown(nowSec: number = Math.floor(nowMs() / 1000)): void {
-    for (const w of [...sessions.keys()]) closeSession(w, nowSec);
+    for (const cid of [...sessions.keys()]) closeSession(cid, nowSec);
   }
 
   return { tick, shutdown };

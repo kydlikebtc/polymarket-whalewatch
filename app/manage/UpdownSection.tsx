@@ -7,6 +7,7 @@ import type { Variant } from "../../lib/updown/types";
 import { Tag } from "../ui";
 import { SectionHead } from "./bits";
 import { agoText, authHeaders, timeText } from "./shared";
+import { lastCloseView, sessionMarketName } from "./updownSessionView";
 
 // 区块:涨跌模拟单(/updown)的录制开关、参数与录制器健康。
 // 配置本身走 /api/admin/updown;战绩不在这里再聚合 —— 「全量预览」按钮带令牌打开
@@ -20,6 +21,11 @@ const RESTART_REASON = "engine_restart";
 
 interface SessionRow {
   id: number;
+  /** 所属市场(每个市场一条连接);旧版按 5 分钟窗口开的行为 null。 */
+  condition_id: string | null;
+  /** 所属市场的 slug(LEFT JOIN updown_markets);旧版按窗口的行为 null。 */
+  slug: string | null;
+  /** 所属市场的窗口起点(旧版行是那个 5 分钟窗口的起点)。 */
   window_start: number;
   opened_at: number;
   closed_at: number | null;
@@ -31,6 +37,8 @@ interface SessionRow {
   errors: number;
   skipped: number;
   error: string | null;
+  /** 最近一次断线「<code> <reason>」(关连接时落库;整段没断过线、旧版行为 null)。 */
+  last_close: string | null;
 }
 
 interface Payload {
@@ -172,6 +180,45 @@ export default function UpdownSection({ token }: { token: string }) {
       —
     </span>
   );
+  // 每个市场一条连接(2026-10-14 起):「市场」列 = 币种 + 周期 + 窗口开始时间;旧版按窗口开的行只有窗口时间。
+  const marketCell = (s: SessionRow) => {
+    const market = sessionMarketName(s.slug);
+    return market ? (
+      <>
+        <b>{market}</b> · {timeText(s.window_start)}
+      </>
+    ) : (
+      <span title="旧版会话行(每 5 分钟窗口一条连接):只记了窗口开始时间">
+        {timeText(s.window_start)}
+      </span>
+    );
+  };
+  // 「最近关闭」= 这条连接最后一次被断开的 code 与原因,和其它计数一样关连接时才落库;1013 慢消费者标红。
+  const lastCloseCell = (s: SessionRow) => {
+    if (!countsWritten(s)) return unwritten;
+    if (s.condition_id == null) {
+      return (
+        <span className="muted" title="旧版会话行(每 5 分钟窗口一条连接)不记最近一次断线">
+          —
+        </span>
+      );
+    }
+    const lc = lastCloseView(s.last_close);
+    if (lc == null) {
+      return (
+        <span className="muted" title="这条连接整段没有断过线">
+          —
+        </span>
+      );
+    }
+    return lc.slowConsumer ? (
+      <span className="down" title="服务端判定慢消费者">
+        {lc.text}
+      </span>
+    ) : (
+      lc.text
+    );
+  };
 
   return (
     <section
@@ -492,7 +539,9 @@ export default function UpdownSection({ token }: { token: string }) {
         <table className="ds-table">
           <thead>
             <tr>
-              <th>窗口</th>
+              <th title="这条连接所属的市场(币种 + 周期)与该市场的窗口开始时间;旧版每 5 分钟窗口一条连接时的行只有窗口时间">
+                市场
+              </th>
               <th>打开</th>
               <th>关闭</th>
               <th className="is-right">订阅</th>
@@ -505,12 +554,15 @@ export default function UpdownSection({ token }: { token: string }) {
               >
                 错误
               </th>
+              <th title="这条连接最后一次被断开的 code 与原因(1013 = 服务端判定慢消费者,标红;- silent = 静默超过 15 秒判死);整段没断过线为「—」">
+                最近关闭
+              </th>
             </tr>
           </thead>
           <tbody>
             {data.overview.sessions.map((s) => (
               <tr key={s.id}>
-                <td data-label="窗口">{timeText(s.window_start)}</td>
+                <td data-label="市场">{marketCell(s)}</td>
                 <td data-label="打开">{timeText(s.opened_at)}</td>
                 <td data-label="关闭">
                   {s.closed_at ? (
@@ -556,15 +608,17 @@ export default function UpdownSection({ token }: { token: string }) {
                     <span className="muted">0</span>
                   )}
                 </td>
+                <td data-label="最近关闭">{lastCloseCell(s)}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <div className="note-strip">
-          每个 5 分钟窗口一条连接,提前 30 秒打开、结束后 30 秒关闭;断线毫秒是该
-          5 分钟窗口内没有可用连接的时间(静默超过 15 秒也算)。消息 / 重连 /
-          断线 / 错误在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,引擎重启后的第一拍把这些行收尾(关闭列标
-          engine_restart),计数同样显示「—」。
+          每个市场一条连接(只订阅它的 Up / Down 两个 token),挂起时开(窗口开始前约 15–25
+          秒)、结束评估后关(窗口结束后约 15–25 秒,评估完覆盖率即关);断线后第一次立即重连,每次连上不满
+          5 秒又被断开才逐级退避(0.5 → 1 → 2 → 4 → 8 秒),存活满 5 秒的连接再断开又从立即重连开始。断线毫秒是该市场窗口内没有可用连接的时间(静默超过
+          15 秒也算),窗口剔除只看这个市场自己的连接。消息 / 重连 / 断线 / 错误 / 最近关闭在连接关闭时才落库,未关闭的行显示「—」;引擎重启时上个进程开着的连接来不及落库,引擎重启后的第一拍把这些行收尾(关闭列标
+          engine_restart),计数同样显示「—」。表里列最近 40 条。
         </div>
       </div>
     </section>

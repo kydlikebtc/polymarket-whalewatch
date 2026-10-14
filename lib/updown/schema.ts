@@ -10,6 +10,10 @@ const ADDED_COLUMNS: readonly { table: string; column: string; decl: string }[] 
   // 录制器的错误数 / 预筛跳过数在关连接时落库(终审修复波 F6),运营页会话表显示错误数。
   { table: "updown_sessions", column: "errors", decl: "INTEGER NOT NULL DEFAULT 0" },
   { table: "updown_sessions", column: "skipped", decl: "INTEGER NOT NULL DEFAULT 0" },
+  // 每个市场一条连接(2026-10-14 线上事故修复):会话行记所属市场与最近一次断线的 code / reason。
+  // 线上已有的库(每 5 分钟窗口一条连接时建的)补列,旧行两列为 NULL。
+  { table: "updown_sessions", column: "condition_id", decl: "TEXT" },
+  { table: "updown_sessions", column: "last_close", decl: "TEXT" },
 ];
 
 function addMissingColumns(db: DB): void {
@@ -63,7 +67,8 @@ export function initializeUpdownSchema(db: DB): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT, window_start INTEGER NOT NULL, opened_at INTEGER NOT NULL,
       closed_at INTEGER, assets INTEGER NOT NULL, msgs INTEGER NOT NULL DEFAULT 0,
       reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT,
-      errors INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0
+      errors INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0,
+      condition_id TEXT, last_close TEXT
     );
   `);
   addMissingColumns(db);

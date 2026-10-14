@@ -58,10 +58,46 @@ describe("/api/admin/updown", () => {
   it("overview.sessions 带录制器的 errors / skipped(运营页会话表显示错误数)", async () => {
     const db = openDb(process.env.DASH_DB as string);
     try {
-      const id = store.openSessionRow(db, { windowStart: 1_800_000_000, openedAt: 1_799_999_970, assets: 32 });
-      store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null });
+      const id = store.openSessionRow(db, { conditionId: "0xs1", windowStart: 1_800_000_000, openedAt: 1_799_999_975, assets: 2 });
+      store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null, lastClose: null });
       const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
       expect(body.overview.sessions[0]).toMatchObject({ id, msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 4, skipped: 999, error: null });
+    } finally {
+      db.prepare("DELETE FROM updown_sessions").run();
+      db.close();
+    }
+  });
+
+  it("overview.sessions 每行带所属市场(condition_id + JOIN 出的 slug)与最近一次断线 last_close;旧版按窗口的行两者为 null", async () => {
+    const T0 = 1_800_000_000;
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      store.upsertMarket(db, { conditionId: "0xm5", slug: `btc-updown-5m-${T0}`, coin: "btc", duration: "5m", windowStart: T0, windowEnd: T0 + 300, upToken: "u5", downToken: "d5", feesEnabled: true, feeSchedule: null }, T0 - 100);
+      // 旧版(每 5 分钟窗口一条连接)留下的行:没有 condition_id、也没有 last_close
+      const legacy = Number(
+        db.prepare("INSERT INTO updown_sessions (window_start, opened_at, closed_at, assets, msgs) VALUES (?, ?, ?, 32, 750000)").run(T0 - 300, T0 - 330, T0 + 30).lastInsertRowid,
+      );
+      const id = store.openSessionRow(db, { conditionId: "0xm5", windowStart: T0, openedAt: T0 - 25, assets: 2 });
+      store.closeSessionRow(db, id, { closedAt: T0 + 315, msgs: 60_000, reconnects: 3, downtimeMs: 1200, errors: 0, skipped: 50_000, error: null, lastClose: "1013 slow consumer: send buffer full" });
+      const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
+      const byId = new Map((body.overview.sessions as { id: number }[]).map((s) => [s.id, s]));
+      expect(byId.get(id)).toMatchObject({ condition_id: "0xm5", slug: `btc-updown-5m-${T0}`, window_start: T0, assets: 2, last_close: "1013 slow consumer: send buffer full" });
+      expect(byId.get(legacy)).toMatchObject({ condition_id: null, slug: null, window_start: T0 - 300, assets: 32, last_close: null });
+      expect((body.overview.sessions as { id: number }[]).map((s) => s.id)).toEqual([id, legacy]); // 新的在前
+    } finally {
+      db.prepare("DELETE FROM updown_sessions").run();
+      db.prepare("DELETE FROM updown_markets").run();
+      db.close();
+    }
+  });
+
+  it("overview.sessions 列最近 40 条(每个市场一条连接后一轮 5 分钟就有 16 条),按 id 倒序", async () => {
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      const ids: number[] = [];
+      for (let k = 0; k < 45; k++) ids.push(store.openSessionRow(db, { conditionId: `0xk${k}`, windowStart: 1_800_000_000, openedAt: 1_799_999_975 + k, assets: 2 }));
+      const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
+      expect((body.overview.sessions as { id: number }[]).map((s) => s.id)).toEqual(ids.slice(5).reverse());
     } finally {
       db.prepare("DELETE FROM updown_sessions").run();
       db.close();
