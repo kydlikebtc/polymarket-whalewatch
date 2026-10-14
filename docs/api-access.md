@@ -1165,6 +1165,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-10-14** 涨跌模拟单新增站内导出 `GET /api/updown/cycles.csv`（逐轮明细 CSV，含首个止损触发在
+  窗口内的秒数 `trigger_offset_sec` 等 28 列；参数 `coin / duration / days / status / variant`，单次最多
+  50,000 行），同批 `GET /api/updown` 的响应追加 `triggerTiming`（止损时点分布：同时带 `coin` 与
+  `duration` 时为 10 桶数组，否则为 `null`）、轮明细行追加 `triggerOffsetSec`。三者都与 `/api/updown` 同款**不在本契约内**
+  （可见性随展示配置与管理令牌变化，不承诺列与字段稳定）。本契约内的端点与字段无任何变化。
+
 - **2026-10-13** 涨跌模拟单（`/updown`）上线。站内页面馈送 `GET /api/updown`、
   `GET /api/updown/cycle/[id]` 与运营接口 `/api/admin/updown` **不在本契约内**（与 `/api/follow`
   同款：随展示配置与管理令牌变化，不承诺字段稳定）。本契约内的端点与字段无任何变化。

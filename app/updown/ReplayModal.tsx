@@ -5,7 +5,7 @@ import type { CycleDetail } from "../../lib/updown/read";
 import { variantByCode } from "../../lib/updown/variants";
 import { useLang } from "../i18n";
 import { Modal } from "../ui";
-import { fmtPrice, fmtSignedUsd, fmtUsd } from "./format";
+import { fmtOffset, fmtPrice, fmtSignedUsd, fmtUsd } from "./format";
 
 /** 单轮回放:买一路径(Up 实线 / Down 虚线)+ 止损线 + 成交点 + 成交明细。 */
 export function ReplayModal({
@@ -177,12 +177,11 @@ export function ReplayModal({
             <tbody>
               {cycle.fills.map((f) => (
                 <tr key={`${f.side}-${f.exec_ts_ms}`}>
-                  <td>
-                    {f.side} +
-                    {Math.round(
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    {f.side}{" "}
+                    {fmtOffset(
                       (f.trigger_ts_ms - market.windowStart * 1000) / 1000,
                     )}
-                    s
                   </td>
                   <td className="is-right">{fmtPrice(f.trigger_bid)}</td>
                   <td className="is-right">{fmtPrice(f.exec_bid)}</td>

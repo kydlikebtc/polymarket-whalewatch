@@ -2,7 +2,15 @@ import { gunzipSync } from "node:zlib";
 import type { DB } from "../db";
 import type { PathJson } from "./path";
 import type { UpdownSettings } from "./settings";
-import { aggregateCells, equitySeries, type CellStats, type DailyRow } from "./stats";
+import { DURATION_SEC } from "./slugs";
+import {
+  aggregateCells,
+  equitySeries,
+  triggerTimingBuckets,
+  type CellStats,
+  type DailyRow,
+  type TimingBucket,
+} from "./stats";
 import { getRecorderStatus, utcDay, type UpdownCycleRow } from "./store";
 import type { Duration, Fill, Scenario, Side, Trigger, Variant } from "./types";
 import { VARIANTS } from "./variants";
@@ -78,6 +86,8 @@ export interface CycleView {
   flags: string[];
   fills: Fill[];
   triggers: Trigger[];
+  /** 首个止损触发距窗口起点的秒数(3 位小数,来自 trigger_offset_sec 列);null = 未触发。 */
+  triggerOffsetSec: number | null;
   proceeds: number;
   feeUsd: number | null;
   slippageUsd: number;
@@ -114,6 +124,7 @@ export function rowToCycleView(r: JoinedCycleRow): CycleView {
     flags: parseJson<string[]>(r.flags_json, []),
     fills: parseJson<Fill[]>(r.fills_json, []),
     triggers: parseJson<Trigger[]>(r.triggers_json, []),
+    triggerOffsetSec: r.trigger_offset_sec ?? null,
     proceeds: r.proceeds,
     feeUsd: r.fee_usd,
     slippageUsd: r.slippage_usd,
@@ -151,15 +162,85 @@ export function listCycles(
     where.push("c.flags_json LIKE ?");
     args.push(`%"${q.flag}"%`);
   }
-  if (q.status === "settled") where.push("c.status = 'settled'");
-  else if (q.status === "void") where.push("c.status = 'void'");
-  else where.push("c.status IN ('settled','void')");
+  where.push(statusClause(q.status));
   const sql = `FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`;
   const total = (db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...args) as { n: number }).n;
   const rows = db
-    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant, c.id DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY ${CYCLE_ORDER} LIMIT ? OFFSET ?`)
     .all(...args, q.pageSize, (q.page - 1) * q.pageSize) as JoinedCycleRow[];
   return { rows: rows.map(rowToCycleView), total };
+}
+
+/** 轮明细与导出共用的状态条件:'all' = 已结算 + 剔除,不含还在进行的 armed / ended 轮。 */
+function statusClause(status: UpdownQuery["status"]): string {
+  if (status === "settled") return "c.status = 'settled'";
+  if (status === "void") return "c.status = 'void'";
+  return "c.status IN ('settled','void')";
+}
+
+/** 轮明细与导出同一个排序:新窗口在前,同窗口按变体码、再按 id 倒序。 */
+const CYCLE_ORDER = "c.window_start DESC, c.variant, c.id DESC";
+
+/** /api/updown/cycles.csv 单次最多导出的行数;超出时截断(取最新的),响应带 X-Truncated。 */
+export const CYCLES_EXPORT_MAX_ROWS = 50_000;
+
+export interface CyclesExportQuery {
+  /** 导出哪些变体:请求带了 variant → 只这一个(经 parseUpdownQuery 校验,不可见回落主变体);没带 → 本次全部可见变体。 */
+  codes: string[];
+  coin: string | null;
+  duration: Duration | null;
+  /** 默认 all(与 /api/updown 默认 settled 不同):导出要能看到哪些窗口被剔除了。 */
+  status: UpdownQuery["status"];
+  days: number;
+}
+
+/** 导出参数:coin / duration / days 的解析与可见变体集合(allowedCodes)全部复用 parseUpdownQuery。 */
+export function parseCyclesExportQuery(
+  p: URLSearchParams,
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
+): CyclesExportQuery {
+  const base = parseUpdownQuery(p, opts);
+  const st = p.get("status");
+  return {
+    codes: (p.get("variant") ?? "").trim() === "" ? base.allowedCodes : [base.variant],
+    coin: base.coin,
+    duration: base.duration,
+    status: st === "settled" || st === "void" ? st : "all",
+    days: base.days,
+  };
+}
+
+/**
+ * 导出用的轮列表:不分页,排序同轮明细(新的在前),最多 limit 行;多出来的截掉并报 truncated。
+ * since 与轮明细同口径(按秒,window_start ≥ sinceSec)。
+ */
+export function listCyclesForExport(
+  db: DB,
+  q: CyclesExportQuery,
+  sinceSec: number,
+  limit: number = CYCLES_EXPORT_MAX_ROWS,
+): { rows: CycleView[]; truncated: boolean } {
+  if (q.codes.length === 0) return { rows: [], truncated: false };
+  const where = [
+    "c.window_start >= ?",
+    `c.variant IN (${q.codes.map(() => "?").join(",")})`,
+    ...(q.coin ? ["c.coin = ?"] : []),
+    ...(q.duration ? ["c.duration = ?"] : []),
+    statusClause(q.status),
+  ];
+  const args: (string | number)[] = [
+    sinceSec,
+    ...q.codes,
+    ...(q.coin ? [q.coin] : []),
+    ...(q.duration ? [q.duration] : []),
+  ];
+  const rows = db
+    .prepare(
+      `SELECT c.*, m.slug, m.winner FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id
+        WHERE ${where.join(" AND ")} ORDER BY ${CYCLE_ORDER} LIMIT ?`,
+    )
+    .all(...args, limit + 1) as JoinedCycleRow[];
+  return { rows: rows.slice(0, limit).map(rowToCycleView), truncated: rows.length > limit };
 }
 
 export interface RecorderStatusView {
@@ -189,8 +270,52 @@ export interface UpdownView {
   notional: Record<Duration, number>;
   /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
   execDelayMs: number;
+  /**
+   * 止损时点分布(10 桶,见 stats.triggerTimingBuckets):只在查询同时带 coin 与 duration 时给(详情弹窗),
+   * 否则 null。与 cells / curves 一样不受轮明细的结局 / 标记 / 状态筛选与分页影响。
+   */
+  triggerTiming: TimingBucket[] | null;
   query: UpdownQuery;
   generatedAt: number;
+}
+
+/**
+ * 止损时点分布:该变体 · 币种 · 周期、已结算且触发的轮(不分页,不读 fills / triggers JSON)。时间窗按 UTC 日对齐,
+ * 与日汇总(战绩全景 / 结局分布)同一批轮 —— 轮明细按秒截 since,首日会少半天,两边的触发轮数就对不上了。
+ * 轮明细只留 cycleRetentionDays(默认 90 天),而日汇总永久保留:窗口按 UTC 日对齐到 since 当天零点,
+ * days ≥ 保留期时首日不全(约 0.5–1%),这里只数得到还留着的轮。
+ */
+function triggerTimingOf(db: DB, q: UpdownQuery, sinceSec: number): TimingBucket[] | null {
+  if (!q.coin || !q.duration) return null;
+  const dayStartSec = Math.floor(sinceSec / 86_400) * 86_400;
+  const rows = db
+    .prepare(
+      `SELECT c.trigger_offset_sec, c.scenario, c.status, c.pnl_net, c.pnl_gross,
+              CASE m.winner WHEN 0 THEN c.up_sold WHEN 1 THEN c.down_sold ELSE 0 END AS winner_sold
+         FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id
+        WHERE c.variant = ? AND c.variant IN (${q.allowedCodes.map(() => "?").join(",")})
+          AND c.coin = ? AND c.duration = ? AND c.window_start >= ?
+          AND c.status = 'settled' AND c.trigger_offset_sec IS NOT NULL`,
+    )
+    .all(q.variant, ...q.allowedCodes, q.coin, q.duration, dayStartSec) as {
+    trigger_offset_sec: number | null;
+    scenario: Scenario | null;
+    status: string;
+    pnl_net: number | null;
+    pnl_gross: number | null;
+    winner_sold: number;
+  }[];
+  return triggerTimingBuckets(
+    rows.map((r) => ({
+      triggerOffsetSec: r.trigger_offset_sec,
+      scenario: r.scenario,
+      status: r.status,
+      pnlNet: r.pnl_net,
+      pnlGross: r.pnl_gross,
+      winnerSold: r.winner_sold,
+    })),
+    DURATION_SEC[q.duration],
+  );
 }
 
 export function buildUpdownView(
@@ -252,6 +377,7 @@ export function buildUpdownView(
     coins: settings.coins,
     notional: settings.notional,
     execDelayMs: settings.execDelayMs,
+    triggerTiming: triggerTimingOf(db, q, sinceSec),
     query: q,
     generatedAt: nowSec,
   };

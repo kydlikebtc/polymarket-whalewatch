@@ -12,6 +12,7 @@ import {
   polymarketHref,
   toneOf,
 } from "./format";
+import { triggerLabel } from "./strategyRows";
 
 export function CyclesTable({
   rows,
@@ -123,7 +124,6 @@ export function CyclesTable({
         <tbody>
           {rows.map((r) => {
             const first = r.fills[0];
-            const trig = r.triggers[0];
             const outcome =
               r.status === "void" ? (
                 <Tag variant="warn">
@@ -163,10 +163,8 @@ export function CyclesTable({
                     </a>
                   </td>
                 )}
-                <td data-label={t("触发")}>
-                  {trig
-                    ? `${trig.side} +${Math.round((trig.tsMs - r.windowStart * 1000) / 1000)}s`
-                    : "—"}
+                <td data-label={t("触发")} style={{ whiteSpace: "nowrap" }}>
+                  {triggerLabel(r)}
                 </td>
                 <td className="is-right" data-label={t("触发买一")}>
                   {fmtPrice(first?.trigger_bid)}
@@ -217,7 +215,7 @@ export function CyclesTable({
       </table>
       <div className="note-strip">
         {t(
-          "触发列：边 + 窗口内秒偏移；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。",
+          "触发列：首个止损触发的边 + 窗口内时刻（+分:秒）；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。",
         )}
       </div>
       {pager}

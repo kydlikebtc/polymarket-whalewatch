@@ -61,6 +61,11 @@ export interface UpdownCycleRow {
   void_reason: string | null;
   created_at: number;
   settled_at: number | null;
+  /**
+   * 首个止损触发距窗口起点的秒数(3 位小数);NULL = 未触发。saveCycleProgress / settleMarket 与 triggers_json
+   * 同步写,2026-10-14 加列之前的行由 backfillTriggerOffsets 回填。
+   */
+  trigger_offset_sec: number | null;
 }
 
 export const utcDay = (sec: number): string =>
@@ -163,7 +168,18 @@ export function listCyclesOf(db: DB, conditionId: string, status?: CycleStatus):
         .all(conditionId) as UpdownCycleRow[]);
 }
 
-/** 触发/成交发生即落库(崩溃最多丢几秒);只写还在挂着的轮。 */
+/**
+ * 首个触发距窗口起点的秒数(3 位小数)的 SQL 表达式;tsMsExpr 为 NULL 时整式为 NULL(= 未触发)。
+ * window_start 取被更新那一行自己的列。写入(saveCycleProgress / settleMarket)与回填(backfillTriggerOffsets)
+ * 共用这一个式子,两条路径算出的值逐位相同。
+ */
+const triggerOffsetSql = (tsMsExpr: string): string =>
+  `ROUND(((${tsMsExpr}) - window_start * 1000) / 1000.0, 3)`;
+
+/** 首个触发的毫秒时间戳;triggers 由 cycle.triggersOf 按时间升序产出,首个即最早。 */
+const firstTriggerMs = (triggers: readonly Trigger[]): number | null => triggers[0]?.tsMs ?? null;
+
+/** 触发/成交发生即落库(崩溃最多丢几秒);只写还在挂着的轮。trigger_offset_sec 与 triggers_json 同步写。 */
 export function saveCycleProgress(
   db: DB,
   conditionId: string,
@@ -172,8 +188,36 @@ export function saveCycleProgress(
   triggers: Trigger[],
 ): void {
   db.prepare(
-    "UPDATE updown_cycles SET fills_json = ?, triggers_json = ? WHERE condition_id = ? AND variant = ? AND status = 'armed'",
-  ).run(JSON.stringify(fills), JSON.stringify(triggers), conditionId, variant);
+    `UPDATE updown_cycles SET fills_json = ?, triggers_json = ?, trigger_offset_sec = ${triggerOffsetSql("?")}
+      WHERE condition_id = ? AND variant = ? AND status = 'armed'`,
+  ).run(JSON.stringify(fills), JSON.stringify(triggers), firstTriggerMs(triggers), conditionId, variant);
+}
+
+/**
+ * 待回填的行:trigger_offset_sec 为空而 triggers_json 非空,且首个触发带数值 tsMs。坏 JSON / 缺 tsMs 的行
+ * 不匹配、保持 NULL —— CASE 保证先 json_valid 再取值(json_extract / json_type 遇到非 JSON 直接抛
+ * malformed JSON,一行坏数据就会让 openDb 失败;AND 不保证求值顺序,所以不用 AND 短路)。
+ * 前两个条件与 schema.ts 的部分索引 idx_updown_cycles_offset_backfill 的 WHERE 逐字一致,查询计划才会走那个索引。
+ */
+const BACKFILL_WHERE = `trigger_offset_sec IS NULL AND triggers_json != '[]'
+   AND (CASE WHEN json_valid(triggers_json) THEN json_type(triggers_json, '$[0].tsMs') END) IN ('integer', 'real')`;
+
+/** 回填前的只读探测与回填语句本身(导出只为让测试钉住查询计划)。 */
+export const BACKFILL_PROBE_SQL = `SELECT 1 FROM updown_cycles WHERE ${BACKFILL_WHERE} LIMIT 1`;
+export const BACKFILL_TRIGGER_OFFSETS_SQL = `UPDATE updown_cycles
+   SET trigger_offset_sec = ${triggerOffsetSql("CASE WHEN json_valid(triggers_json) THEN json_extract(triggers_json, '$[0].tsMs') END")}
+ WHERE ${BACKFILL_WHERE}`;
+
+/**
+ * 一次性回填 2026-10-14 加列之前写下的轮(返回更新的行数)。幂等:补过的行不再匹配,再跑返回 0。
+ * initializeUpdownSchema 每次都调(即每次 openDb、每个 API 请求一次),所以稳态必须又快又不拿写锁:
+ * - 先只读探测 —— UPDATE 哪怕 0 行也要开写事务(WAL 写锁,与引擎的写事务互斥:对方持锁时等满 busy timeout
+ *   再抛 SQLITE_BUSY),没有待回填的行就不碰它;
+ * - 探测与 UPDATE 都走部分索引,无事可做时常数时间(30 万行轮表 —— 第一阶段 90 天保留量 —— 无索引整表扫实测约 27 ms)。
+ */
+export function backfillTriggerOffsets(db: DB): number {
+  if (db.prepare(BACKFILL_PROBE_SQL).get() === undefined) return 0;
+  return db.prepare(BACKFILL_TRIGGER_OFFSETS_SQL).run().changes;
 }
 
 /**
@@ -276,6 +320,7 @@ export function closeVoidMarket(db: DB, conditionId: string, nowSec: number): bo
 
 const SETTLE_CYCLE = `
 UPDATE updown_cycles SET status='settled', fills_json = @fills, triggers_json = @triggers,
+  trigger_offset_sec = ${triggerOffsetSql("@first_trigger_ms")},
   up_sold = @up_sold, down_sold = @down_sold, proceeds = @proceeds, fee_usd = @fee_usd, fee_known = @fee_known,
   slippage_usd = @slippage, redeem_usd = @redeem, pnl_gross = @pnl_gross, pnl_net = @pnl_net,
   scenario = @scenario, flags_json = @flags, settled_at = @now
@@ -329,6 +374,7 @@ export function settleMarket(
       const changed = upd.run({
         fills: JSON.stringify(r.fills),
         triggers: JSON.stringify(r.triggers),
+        first_trigger_ms: firstTriggerMs(r.triggers),
         up_sold: r.upSold,
         down_sold: r.downSold,
         proceeds: r.proceeds,

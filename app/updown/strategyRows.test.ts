@@ -9,6 +9,8 @@ import {
   outcomeDistribution,
   reversalSub,
   reversalTooltip,
+  timingAxisLabels,
+  triggerLabel,
 } from "./strategyRows";
 
 const PRIMARY: Variant = {
@@ -289,5 +291,62 @@ describe("ciLabel", () => {
     expect(ciLabel(0.031, 0.1254)).toBe("95%CI 3.1–12.5%");
     expect(ciLabel(null, 0.2)).toBeNull();
     expect(ciLabel(0.1, null)).toBeNull();
+  });
+});
+
+describe("止损时点:触发列与分布横轴", () => {
+  const T0 = 1_800_000_000;
+  it("triggerLabel:优先用 triggerOffsetSec 写「边 +m:ss」;列缺失时按首个触发时间戳算;未触发为「—」", () => {
+    expect(
+      triggerLabel({
+        windowStart: T0,
+        triggerOffsetSec: 261.321,
+        triggers: [{ side: "down", tsMs: (T0 + 261.321) * 1000 }],
+      }),
+    ).toBe("down +4:21");
+    // 列为空(旧数据未回填)时退回 triggers[0]
+    expect(
+      triggerLabel({
+        windowStart: T0,
+        triggerOffsetSec: null,
+        triggers: [
+          { side: "up", tsMs: (T0 + 75) * 1000 },
+          { side: "down", tsMs: (T0 + 200) * 1000 },
+        ],
+      }),
+    ).toBe("up +1:15");
+    expect(
+      triggerLabel({ windowStart: T0, triggerOffsetSec: null, triggers: [] }),
+    ).toBe("—");
+  });
+
+  it("timingAxisLabels:桶边界共 桶数+1 个,5m 为 0:00 / 0:30 / … / 5:00,15m 为 0:00 / 1:30 / … / 15:00", () => {
+    const buckets = (width: number) =>
+      Array.from({ length: 10 }, (_, i) => ({
+        from: i * width,
+        to: (i + 1) * width,
+      }));
+    expect(timingAxisLabels(buckets(30))).toEqual([
+      "0:00",
+      "0:30",
+      "1:00",
+      "1:30",
+      "2:00",
+      "2:30",
+      "3:00",
+      "3:30",
+      "4:00",
+      "4:30",
+      "5:00",
+    ]);
+    const m15 = timingAxisLabels(buckets(90));
+    expect(m15).toHaveLength(11);
+    expect([m15[0], m15[1], m15[9], m15[10]]).toEqual([
+      "0:00",
+      "1:30",
+      "13:30",
+      "15:00",
+    ]);
+    expect(timingAxisLabels([])).toEqual([]);
   });
 });

@@ -66,8 +66,21 @@ export const DICT_UPDOWN: Record<string, string> = {
   结局分布: "Outcome mix",
   打在赢方: "Winner stopped",
   "净值曲线（按日累计）": "Equity curve (daily cumulative)",
+  // 详情弹窗「止损时点分布」(2026-10-14):三段图例复用上方「止损打在输方」「打在赢方」「两边都触发」。
+  止损时点分布: "Stop timing",
+  "已结算且触发的轮 · 按窗口内秒数分 10 桶":
+    "Settled, triggered cycles · 10 buckets by seconds into the window",
+  暂无已触发的轮: "No triggered cycles yet",
+  "止损时点分布（按窗口内秒数）": "Stop timing by seconds into the window",
+  "{range} · {n} 轮：打在输方 {loser} · 打在赢方 {winner} · 两边都触发 {both} · 反转率 {rate} · 净盈亏 {pnl}":
+    "{range} · {n} cycles: loser stopped {loser} · winner stopped {winner} · both stopped {both} · reversal rate {rate} · net PnL {pnl}",
+  "横轴为首个止损触发在窗口内的时刻（分:秒）；柱顶为轮数 · 反转率；共 {n} 轮。":
+    "X axis: when the first stop fired inside the window (m:ss); above each bar: cycles · reversal rate; {n} cycles in total.",
   暂无已结算数据: "No settled data yet",
   轮明细: "Cycle details",
+  // 轮明细标题条右侧的导出(/api/updown/cycles.csv)。
+  "导出 CSV": "Export CSV",
+  "导出失败：{msg}": "Export failed: {msg}",
   // 轮明细「结局」「标记」筛选的不限选项;与 home / alerts 分片同键同值(跨分片撞车规则)。
   全部: "All",
   已结算: "Settled",
@@ -94,8 +107,8 @@ export const DICT_UPDOWN: Record<string, string> = {
   部分成交: "Partial fill",
   触发未成交: "Triggered, unfilled",
   回放: "Replay",
-  "触发列：边 + 窗口内秒偏移；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。":
-    "Trigger column: side + seconds into the window; avg fill is level-weighted; slippage = (stop − avg fill) × shares.",
+  "触发列：首个止损触发的边 + 窗口内时刻（+分:秒）；成交均价是逐档加权；滑点 = (止损价 − 成交均价) × 股数。":
+    "Trigger column: side of the first stop + time into the window (+m:ss); avg fill is level-weighted; slippage = (stop − avg fill) × shares.",
   上一页: "Prev",
   "第 {page} 页 · 共 {total} 轮": "Page {page} · {total} cycles",
   下一页: "Next",

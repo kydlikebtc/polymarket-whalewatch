@@ -22,6 +22,19 @@ export const fmtWindow = (sec: number): string =>
     hour12: false,
   });
 
+/**
+ * 窗口内偏移秒 → 「m:ss」(止损时点分布的横轴刻度)。向下取整到秒,与分桶一致:
+ * 29.999 秒写 0:29、落第一桶(0:00–0:30),不会四舍五入成 0:30。
+ */
+export const fmtClock = (sec: number): string => {
+  const s = Math.floor(Math.abs(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** 止损触发的窗口内偏移 → 「+m:ss」(轮明细与回放的触发列);负数理论上不出现,出现也用 U+2212。 */
+export const fmtOffset = (sec: number): string =>
+  `${sec < 0 ? MINUS : "+"}${fmtClock(sec)}`;
+
 /** 涨绿跌红只留给真正有方向的数;±0.5¢ 内记平推。 */
 export const toneOf = (
   n: number | null | undefined,

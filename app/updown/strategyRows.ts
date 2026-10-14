@@ -3,9 +3,10 @@
 // 不在两种视图里各写一份」同一条纪律。page.tsx 不能有命名导出,可测逻辑一律放这里。
 import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
 import type { TParams } from "../../lib/i18n/core";
-import type { UpdownView } from "../../lib/updown/read";
-import type { CellStats } from "../../lib/updown/stats";
+import type { CycleView, UpdownView } from "../../lib/updown/read";
+import type { CellStats, TimingBucket } from "../../lib/updown/stats";
 import type { Duration } from "../../lib/updown/types";
+import { fmtClock, fmtOffset } from "./format";
 
 /** 分组与组内行序的周期顺序。 */
 export const DURATIONS: readonly Duration[] = ["5m", "15m"];
@@ -147,4 +148,29 @@ export function reversalSub(s: CellStats): string | null {
 export function ciLabel(lo: number | null, hi: number | null): string | null {
   if (lo == null || hi == null) return null;
   return `95%CI ${(lo * 100).toFixed(1)}–${(hi * 100).toFixed(1)}%`;
+}
+
+/**
+ * 轮明细 / 导出口径的「触发」格:首个止损触发的边 + 窗口内偏移,如「down +4:21」;未触发「—」。
+ * 偏移优先取 trigger_offset_sec 列(CycleView.triggerOffsetSec),列为空(旧数据未回填)时按 triggers[0] 现算。
+ */
+export function triggerLabel(
+  c: Pick<CycleView, "triggers" | "triggerOffsetSec" | "windowStart">,
+): string {
+  const first = c.triggers[0];
+  if (!first) return "—";
+  const sec =
+    c.triggerOffsetSec ?? (first.tsMs - c.windowStart * 1000) / 1000;
+  return `${first.side} ${fmtOffset(sec)}`;
+}
+
+/**
+ * 止损时点分布的横轴刻度:首桶起点 + 每桶终点(共 桶数 + 1 个)写成「m:ss」——
+ * 5m 为 0:00 / 0:30 / … / 5:00,15m 为 0:00 / 1:30 / … / 15:00。没有桶 → []。
+ */
+export function timingAxisLabels(
+  buckets: readonly Pick<TimingBucket, "from" | "to">[],
+): string[] {
+  if (buckets.length === 0) return [];
+  return [buckets[0].from, ...buckets.map((b) => b.to)].map(fmtClock);
 }

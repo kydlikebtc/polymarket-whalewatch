@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { aggregateCells, breakevenReversal, cellKey, equitySeries, type DailyRow } from "./stats";
+import {
+  aggregateCells,
+  breakevenReversal,
+  cellKey,
+  equitySeries,
+  triggerTimingBuckets,
+  type DailyRow,
+  type TimingRow,
+} from "./stats";
 
 const row = (over: Partial<DailyRow>): DailyRow => ({
   day: "2026-10-13", variant: "stop10_keep", coin: "btc", duration: "5m",
@@ -84,5 +92,73 @@ describe("updown stats", () => {
     expect(breakevenReversal(1.874, 18.126)).toBeCloseTo(0.0937, 4);
     expect(breakevenReversal(null, 18)).toBeNull();
     expect(breakevenReversal(0, 18)).toBeNull();
+  });
+});
+
+const trow = (over: Partial<TimingRow>): TimingRow => ({
+  triggerOffsetSec: 10,
+  scenario: "loser_stopped",
+  status: "settled",
+  pnlNet: 1.874,
+  pnlGross: 2,
+  winnerSold: 0,
+  ...over,
+});
+
+describe("triggerTimingBuckets(止损时点分布)", () => {
+  it("5m 固定 10 桶、每桶 30 秒:0 与 29.999 归第一桶、30 归第二桶;≥ 周期秒数归末桶,负数归第一桶", () => {
+    const b = triggerTimingBuckets([0, 29.999, 30, 299.999, 300, 301.5, -2].map((s) => trow({ triggerOffsetSec: s })), 300);
+    expect(b.map((x) => [x.from, x.to])).toEqual([
+      [0, 30], [30, 60], [60, 90], [90, 120], [120, 150], [150, 180], [180, 210], [210, 240], [240, 270], [270, 300],
+    ]);
+    expect(b.map((x) => x.n)).toEqual([3, 1, 0, 0, 0, 0, 0, 0, 0, 3]);
+  });
+
+  it("15m 每桶 90 秒:89.999 / 90 / 899 分落第一、第二、末桶", () => {
+    const b = triggerTimingBuckets([89.999, 90, 899].map((s) => trow({ triggerOffsetSec: s })), 900);
+    expect(b).toHaveLength(10);
+    expect(b[0]).toMatchObject({ from: 0, to: 90, n: 1 });
+    expect(b[1]).toMatchObject({ from: 90, to: 180, n: 1 });
+    expect(b[9]).toMatchObject({ from: 810, to: 900, n: 1 });
+  });
+
+  it("反转按「赢方被卖出」判(与 aggregateCells / 日汇总 n_unfilled_loss 同一判据),三种结局按标签计", () => {
+    const [b] = triggerTimingBuckets(
+      [
+        trow({ scenario: "loser_stopped", winnerSold: 0 }), // 盈利轮
+        trow({ scenario: "winner_stopped", winnerSold: 20, pnlNet: -18.126 }), // 反转
+        trow({ scenario: "winner_stopped", winnerSold: 0, pnlNet: 0 }), // 赢方始终未成交:不计反转
+        // 赢方卖出、输方触发未成交(flags 带 unfilled)—— 照样是反转;只看 flags 会漏掉这一轮
+        trow({ scenario: "both_stopped", winnerSold: 20, pnlNet: -18.126 }),
+        trow({ scenario: "both_stopped", winnerSold: 0, pnlNet: 1.874 }), // 只有输方卖出:盈利,不计反转
+      ],
+      300,
+    );
+    expect(b).toMatchObject({ n: 5, loserStopped: 1, winnerStopped: 2, bothStopped: 2, reversals: 2 });
+    expect(b.reversalRate).toBeCloseTo(0.4, 9);
+    expect(b.pnlNet).toBeCloseTo(1.874 - 18.126 + 0 - 18.126 + 1.874, 9);
+  });
+
+  it("只统计已结算且触发的轮;费未知(pnlNet 为 null)按毛利计入净盈亏;没有轮的桶反转率为 null", () => {
+    const b = triggerTimingBuckets(
+      [
+        trow({ status: "void" }),
+        trow({ status: "ended" }),
+        trow({ triggerOffsetSec: null, scenario: "no_trigger" }),
+        trow({ scenario: "no_trigger" }), // 偏移与结局矛盾的脏行:不进分布,免得堆叠段与 n 对不上
+        trow({ scenario: null }),
+        trow({ pnlNet: null, pnlGross: 2 }),
+      ],
+      300,
+    );
+    expect(b[0]).toMatchObject({ n: 1, loserStopped: 1, winnerStopped: 0, bothStopped: 0, reversals: 0, reversalRate: 0, pnlNet: 2 });
+    expect(b.slice(1).every((x) => x.n === 0 && x.reversalRate === null && x.pnlNet === 0)).toBe(true);
+  });
+
+  it("空集给 10 个空桶;周期秒数非正给空数组(不产出 NaN 桶)", () => {
+    const b = triggerTimingBuckets([], 300);
+    expect(b).toHaveLength(10);
+    expect(b.every((x) => x.n === 0 && x.reversals === 0 && x.reversalRate === null && x.pnlNet === 0)).toBe(true);
+    expect(triggerTimingBuckets([trow({})], 0)).toEqual([]);
   });
 });
