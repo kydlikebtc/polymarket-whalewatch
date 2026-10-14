@@ -9,7 +9,10 @@ import {
 } from "../../lib/followCardView";
 import { useLang } from "../i18n";
 
-/** 按日累计净值,多条曲线共用坐标系;绘图数学复用策略中心的纯函数,不改那页。 */
+/**
+ * 按日累计净值,多条曲线共用坐标系;绘图数学复用策略中心的纯函数,不改那页。
+ * 只有一条曲线时(详情弹窗只画本策略)不出图例:弹窗标题已写明是哪一条。
+ */
 export function CurveChart({
   curves,
   keys,
@@ -133,28 +136,30 @@ export function CurveChart({
           )),
         )}
       </svg>
-      <div className="filter-row" style={{ marginTop: "var(--s-2)" }}>
-        {series.map((s) => (
-          <span
-            key={s.k}
-            className="ds-hint"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-          >
-            <svg width="18" height="6" aria-hidden>
-              <line
-                x1="0"
-                x2="18"
-                y1="3"
-                y2="3"
-                stroke={s.stroke.color}
-                strokeWidth="2"
-                strokeDasharray={s.stroke.dash}
-              />
-            </svg>
-            {labels[s.k] ?? s.k}
-          </span>
-        ))}
-      </div>
+      {series.length > 1 && (
+        <div className="filter-row" style={{ marginTop: "var(--s-2)" }}>
+          {series.map((s) => (
+            <span
+              key={s.k}
+              className="ds-hint"
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <svg width="18" height="6" aria-hidden>
+                <line
+                  x1="0"
+                  x2="18"
+                  y1="3"
+                  y2="3"
+                  stroke={s.stroke.color}
+                  strokeWidth="2"
+                  strokeDasharray={s.stroke.dash}
+                />
+              </svg>
+              {labels[s.k] ?? s.k}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

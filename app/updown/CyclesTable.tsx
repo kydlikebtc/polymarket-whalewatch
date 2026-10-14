@@ -21,6 +21,7 @@ export function CyclesTable({
   onPage,
   onOpen,
   scenarioLabel,
+  flush,
 }: {
   rows: CycleView[];
   total: number;
@@ -29,6 +30,11 @@ export function CyclesTable({
   onPage: (page: number) => void;
   onOpen: (id: number) => void;
   scenarioLabel: (s: Scenario | null) => string;
+  /**
+   * 纯呈现开关(不改列、不改内容):外层已有一张卡时(详情弹窗「轮明细」的区块卡)
+   * 把表自己的卡壳归零,避免卡中卡的双描边 + 双阴影(同策略中心 SettledTable)。
+   */
+  flush?: boolean;
 }) {
   const { t } = useLang();
   const flagLabel = (f: string) =>
@@ -66,14 +72,26 @@ export function CyclesTable({
   );
   if (rows.length === 0)
     return (
-      <>
+      <div style={flush ? { padding: "var(--s-4)" } : undefined}>
         <div className="ds-empty">{t("暂无轮次")}</div>
         {/* 本页为空但不是第 1 页 = 页码越界:仍给分页条,否则这条链接回不去。 */}
         {page > 1 && pager}
-      </>
+      </div>
     );
   return (
-    <div className="ds-table-wrap">
+    <div
+      className="ds-table-wrap"
+      style={
+        flush
+          ? {
+              border: 0,
+              borderRadius: 0,
+              boxShadow: "none",
+              background: "transparent",
+            }
+          : undefined
+      }
+    >
       <table className="ds-table">
         <thead>
           <tr>
