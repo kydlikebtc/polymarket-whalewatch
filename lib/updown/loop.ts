@@ -14,8 +14,8 @@ import {
 import { discoverMarkets, type DiscoveredMarket, type DiscoveryTarget } from "./discovery";
 import { createPathBuilder, type PathBuilder } from "./path";
 import { RecorderSession, type SessionOpts, type SessionStatus } from "./recorder";
-import { getUpdownSettings, type UpdownSettings } from "./settings";
-import { DURATIONS, DURATION_SEC, slugFor, windowStart } from "./slugs";
+import { getUpdownSettings, isStrategyEnabled, type UpdownSettings } from "./settings";
+import { DURATIONS, DURATION_SEC, marketTypeKey, slugFor, windowStart } from "./slugs";
 import * as store from "./store";
 import type { FeeInfo, Fill, Side, Trigger } from "./types";
 import { VARIANTS } from "./variants";
@@ -107,6 +107,8 @@ export interface TickSummary {
   voided: number;
   settled: number;
   stuck: number;
+  /** 单独关闭的策略条数(settings.disabledKeys 的长度,诊断用;不含总开关 —— 总开关关着时照报)。 */
+  strategiesOff: number;
   line: string | null;
 }
 
@@ -182,6 +184,11 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
    * 从 window_end 最早的查起。结清即删;每小时复查时再清掉已离开两个集合(被裁剪)的市场,Map 不会无限长。
    */
   const lastCheckedSec = new Map<string, number>();
+  /**
+   * 上一拍读到的单独关闭的策略键:每拍与它比,变化的键各打一行(同一变化只打一次)。初值为空集 ——
+   * 新 runner 的第一拍把当前已关闭的键各报一行,重启后日志里也看得到哪些策略关着。
+   */
+  let prevDisabledKeys: ReadonlySet<string> = new Set();
 
   /** 按上次检查时间轮转选批:从没查过的(记 0)最先,其余按上次检查时刻升序,同档按 window_end 升序;取前 SETTLE_BATCH_MAX 个。 */
   function pickBatch(rows: readonly store.SettleCandidate[]): store.SettleCandidate[] {
@@ -541,17 +548,51 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     return n > 0;
   }
 
+  /**
+   * 整窗剔除一个在跑市场:先关它的连接(会话行照常落库),再把在挂的轮全部按 reason void(进 n_void)、
+   * 移出内存与 token 路由(之后迟到的帧不再路由)。返回是否真有这个在跑市场。落库抛错时市场仍留在 live,
+   * 连接已关 —— 下一拍重试只差落库这一步(closeSession 对已关的连接是空操作)。
+   */
+  function voidLive(cid: string, reason: string, nowSec: number): boolean {
+    closeSession(cid, nowSec);
+    const lm = live.get(cid);
+    if (!lm) return false;
+    store.endMarket(db, cid, { pathJson: null, msgCount: lm.path.msgCount(), downtimeSec: lm.row.window_end - lm.row.window_start, nowSec, voidReason: reason });
+    live.delete(cid);
+    assetIndex.delete(lm.row.up_token);
+    assetIndex.delete(lm.row.down_token);
+    return true;
+  }
+
   function voidAllLive(reason: string, nowSec: number): number {
     let n = 0;
     if (live.size > 0) console.warn(`[updown] voiding ${live.size} live market(s): ${reason}`);
-    for (const [cid, lm] of [...live]) {
-      store.endMarket(db, cid, { pathJson: null, msgCount: lm.path.msgCount(), downtimeSec: lm.row.window_end - lm.row.window_start, nowSec, voidReason: reason });
-      live.delete(cid);
-      assetIndex.delete(lm.row.up_token);
-      assetIndex.delete(lm.row.down_token);
-      n++;
-    }
+    for (const cid of [...live.keys()]) if (voidLive(cid, reason, nowSec)) n++;
     return n;
+  }
+
+  /**
+   * 单独关闭的策略:到了挂起时刻(含停机期间已错过窗口)的 upcoming 市场不挂起、不开轮、不开连接,直接收档
+   * (void 原因 disabled,与总开关关闭同款)。没开过轮,所以不进 n_void;收档后由结算步按全 void 市场收成 settled。
+   */
+  function skipDisabled(row: store.UpdownMarketRow, nowSec: number): void {
+    store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "disabled" });
+    console.log(`[updown] skip ${row.slug}: strategy ${marketTypeKey(row.coin, row.duration)} disabled`);
+  }
+
+  /**
+   * 单独开关的变化:与上一拍的快照比,新关的键打 disabled、重新打开的打 enabled;键因币种被删掉而消失的
+   * 不是「打开」,打 dropped。每个变化只打一行。
+   */
+  function logSwitchChanges(settings: UpdownSettings): void {
+    const next = new Set(settings.disabledKeys);
+    for (const k of next) if (!prevDisabledKeys.has(k)) console.log(`[updown] strategy ${k} disabled`);
+    const configured = new Set(settings.coins.flatMap((c) => DURATIONS.map((d) => marketTypeKey(c, d))));
+    for (const k of prevDisabledKeys) {
+      if (next.has(k)) continue;
+      console.log(`[updown] strategy ${k} ${configured.has(k) ? "enabled" : "dropped: coin removed"}`);
+    }
+    prevDisabledKeys = next;
   }
 
   /** 单条连接本拍速率超过 WS_RATE_WARN_PER_SEC 时告警(每市场每 WS_RATE_WARN_EVERY_SEC 至多一行)。 */
@@ -567,7 +608,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
    * 状态行:每条在线连接一项(带所属市场);消息速率 = 各连接自上一拍以来的增量之和 + 本拍关闭的连接的最后一段
    * (closedDelta),再除以两拍间隔 —— 连接在本拍关闭也不会让速率读 0。
    */
-  function writeStatus(enabled: boolean, nowSec: number, pendingSettlement: number): void {
+  function writeStatus(enabled: boolean, nowSec: number, pendingSettlement: number, disabledKeys: string[]): void {
     const dt = prevTickSec > 0 ? nowSec - prevTickSec : 0;
     let delta = closedDelta;
     closedDelta = 0;
@@ -600,12 +641,16 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       msgsPerSec: Math.round(msgsPerSec),
       discoveryFailStreak,
       discoveryStallSec: discoveryStallSinceSec == null ? 0 : Math.max(0, nowSec - discoveryStallSinceSec),
+      disabledKeys: [...disabledKeys],
     });
   }
 
   async function tick(nowSec: number): Promise<TickSummary> {
-    const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discoveryStallSec: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, line: null };
+    const sum: TickSummary = { enabled: true, healthy: true, discoveryFailStreak: 0, discoveryStallSec: 0, discovered: 0, missing: 0, sessions: 0, armed: 0, ended: 0, voided: 0, settled: 0, stuck: 0, strategiesOff: 0, line: null };
     const settings = getUpdownSettings(db);
+    // 单独开关(两个分支都看):变化各打一行;诊断计数 = 单独关闭的条数。
+    logSwitchChanges(settings);
+    sum.strategiesOff = settings.disabledKeys.length;
     // 0. 上个进程没关掉的会话行:本 runner 的第一拍就收尾,不论录制开没开。此刻本进程还没开过任何连接
     // (连接只在启用分支挂起市场时开 —— 第 1 步重启恢复与第 4 步;停用分支每拍清空 sessions),而 closeStaleSessions
     // 不分行是谁开的 —— 之后每拍都扫会把本进程在线的连接行也关掉。
@@ -620,25 +665,43 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       sum.enabled = false;
       discoveryFailStreak = 0;
       discoveryStallSinceSec = null;
-      writeStatus(false, nowSec, 0);
+      writeStatus(false, nowSec, 0, settings.disabledKeys);
       return sum;
     }
 
-    // 1. 重启恢复:库里 live 但内存没有的市场(重新挂起,经 arm() 开它自己的连接)
+    // 0b. 单独关闭的策略:在跑的市场关连接、整窗按 disabled 剔除(与总开关关闭同款),其它策略不受影响。
+    for (const [cid, lm] of [...live]) {
+      if (isStrategyEnabled(settings, lm.row.coin, lm.row.duration)) continue;
+      if (voidLive(cid, "disabled", nowSec)) {
+        sum.voided++;
+        console.warn(`[updown] strategy ${marketTypeKey(lm.row.coin, lm.row.duration)} disabled: void ${lm.row.slug}`);
+      }
+    }
+
+    // 1. 重启恢复:库里 live 但内存没有的市场(重新挂起,经 arm() 开它自己的连接;策略已单独关闭的不挂起、整窗 disabled 剔除)
     for (const row of store.listMarketsByStatus(db, ["live"])) {
       if (live.has(row.condition_id)) continue;
       if (row.window_end <= nowSec) {
         store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "engine_restart" });
         sum.voided++;
         console.warn(`[updown] void ${row.slug}: engine_restart`);
+      } else if (!isStrategyEnabled(settings, row.coin, row.duration)) {
+        store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "disabled" });
+        sum.voided++;
+        console.warn(`[updown] strategy ${marketTypeKey(row.coin, row.duration)} disabled: void ${row.slug}`);
       } else {
         arm(row, settings, nowSec);
         sum.armed++;
       }
     }
     // 1b. 停机期间整窗错过、从未挂起的市场:开轮再整窗 void(not_recorded),让缺口进 n_void 而不是永远躺在 upcoming。
+    // 策略已单独关闭的按关闭收档(不开轮、不进 n_void),同第 4 步。
     for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
       if (row.window_end + END_GRACE_SEC > nowSec) continue;
+      if (!isStrategyEnabled(settings, row.coin, row.duration)) {
+        skipDisabled(row, nowSec);
+        continue;
+      }
       store.openCycles(db, row, VARIANTS, settings.notional[row.duration], nowSec);
       store.setMarketLive(db, row.condition_id);
       store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "not_recorded" });
@@ -646,18 +709,25 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       console.warn(`[updown] void ${row.slug}: not_recorded (window passed before arming)`);
     }
 
-    // 2. 发现:每个周期的当前窗口与后 DISCOVER_AHEAD_WINDOWS 个窗口(最多等 3 秒,其余后台落库)
+    // 2. 发现:每个周期的当前窗口与后 DISCOVER_AHEAD_WINDOWS 个窗口(最多等 3 秒,其余后台落库)。
+    // 单独关闭的策略不发现;重新打开后下一拍自然补上。
     const targets: DiscoveryTarget[] = [];
     for (const d of DURATIONS) {
       const ws = windowStart(nowSec, d);
       for (let k = 0; k <= DISCOVER_AHEAD_WINDOWS; k++) {
         const w = ws + k * DURATION_SEC[d];
         for (const coin of settings.coins) {
+          if (!isStrategyEnabled(settings, coin, d)) continue;
           if (!store.getMarketBySlug(db, slugFor(coin, d, w))) targets.push({ coin, duration: d, windowStart: w });
         }
       }
     }
     if (targets.length > 0) await runDiscovery(targets, nowSec, sum);
+    else if (settings.disabledKeys.length >= settings.coins.length * DURATIONS.length) {
+      // 每条策略都单独关着 = 没有上游工作(同总开关关闭):停滞清零,不让一次旧的停滞在这期间判红。
+      discoveryFailStreak = 0;
+      discoveryStallSinceSec = null;
+    }
 
     // 3. 结束(等 END_GRACE_SEC 让尾部断线有机会被判死入账):问该市场自己的连接要覆盖率,评估完即关这条连接
     for (const [cid, lm] of [...live]) {
@@ -667,9 +737,14 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       }
     }
 
-    // 4. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场;每个市场挂起时开它自己的连接
+    // 4. 挂起:窗口将在 ARM_LEAD_SEC(25 秒)内开始、尚未结束的 upcoming 市场;每个市场挂起时开它自己的连接。
+    // 策略已单独关闭的(关闭前已发现的,或在飞的发现批次晚到落库的)不挂起、直接收档(skipDisabled)。
     for (const row of store.listMarketsByStatus(db, ["upcoming"])) {
       if (row.window_start <= nowSec + ARM_LEAD_SEC && nowSec < row.window_end) {
+        if (!isStrategyEnabled(settings, row.coin, row.duration)) {
+          skipDisabled(row, nowSec);
+          continue;
+        }
         arm(row, settings, nowSec);
         sum.armed++;
       }
@@ -692,7 +767,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
 
     // 7. 状态
     const pendingSettlement = store.countSettleable(db, nowSec); // 只数不取行
-    writeStatus(true, nowSec, pendingSettlement);
+    writeStatus(true, nowSec, pendingSettlement, settings.disabledKeys);
 
     const parts: string[] = [];
     if (sum.discovered) parts.push(`discovered=${sum.discovered}`);
@@ -706,7 +781,9 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     sum.discoveryStallSec = discoveryStallSinceSec == null ? 0 : Math.max(0, nowSec - discoveryStallSinceSec);
     sum.healthy = sum.discoveryStallSec < DISCOVERY_STALL_RED_SEC;
     if (!sum.healthy) parts.push(`UNHEALTHY discoveryStall=${sum.discoveryStallSec}s streak=${discoveryFailStreak}`);
-    sum.line = parts.length ? `${parts.join(" ")} live=${live.size} sessions=${sessions.size}` : null;
+    sum.line = parts.length
+      ? `${parts.join(" ")} live=${live.size} sessions=${sessions.size}${sum.strategiesOff ? ` off=${sum.strategiesOff}` : ""}`
+      : null;
     return sum;
   }
 

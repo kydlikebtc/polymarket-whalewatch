@@ -100,7 +100,8 @@ export async function POST(req: Request) {
   }
   const db = openDash();
   try {
-    setUpdownSettings(db, body);
+    // 请求体还不带单独开关:沿用库里的值,不把单独关闭的策略悄悄全打开。
+    setUpdownSettings(db, { ...body, disabledKeys: getUpdownSettings(db).disabledKeys });
     console.log(`[updown] settings saved enabled=${body.enabled} coins=${body.coins.length} public=${body.publicVisible}`);
     return Response.json(payload(db));
   } finally {
