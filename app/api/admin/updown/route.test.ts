@@ -113,4 +113,56 @@ describe("/api/admin/updown", () => {
     expect(again.settings.coins).toEqual(["btc", "eth"]);
     expect((await POST(new Request("http://x/api/admin/updown", { method: "POST", headers: ADMIN, body: "{\"enabled\":\"yes\"}" }))).status).toBe(400);
   });
+
+  describe("每条策略单独开关 disabledKeys", () => {
+    const BASE = { enabled: true, coins: ["btc", "eth"], notional: { "5m": 20, "15m": 60 }, execDelayMs: 250, publicVisible: false, showControlGroup: false, pathRetentionDays: 7, cycleRetentionDays: 90 };
+    const post = (body: unknown) =>
+      POST(new Request("http://x/api/admin/updown", { method: "POST", headers: ADMIN, body: JSON.stringify(body) }));
+    const get = async () => (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
+
+    it("旧设置行(加字段之前写的)没有 disabledKeys → GET 给 [];defaults 也带 []", async () => {
+      const db = openDb(process.env.DASH_DB as string);
+      try {
+        db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('updown_sim', ?)").run(JSON.stringify(BASE));
+      } finally {
+        db.close();
+      }
+      const body = await get();
+      expect(body.settings).toMatchObject({ coins: ["btc", "eth"], disabledKeys: [] });
+      expect(body.defaults.disabledKeys).toEqual([]);
+    });
+
+    it("合法键经归一化落库并回读(按 coins × [5m, 15m] 排序;币种不在 coins 里的键丢掉)", async () => {
+      const res = await post({ ...BASE, disabledKeys: ["eth_15m", "btc_5m", "sol_5m"] });
+      expect(res.status).toBe(200);
+      expect((await res.json()).settings.disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+      expect((await get()).settings.disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+    });
+
+    it("非法键(周期 / 分隔符 / 大写 / 非字符串)或超过 80 个 → 400,库里的值不变", async () => {
+      await post({ ...BASE, disabledKeys: ["btc_5m"] });
+      for (const bad of [["btc_1h"], ["btc-5m"], ["BTC_5m"], [5], "btc_5m", Array.from({ length: 81 }, (_, i) => `c${i}_5m`)]) {
+        expect((await post({ ...BASE, disabledKeys: bad })).status).toBe(400);
+      }
+      expect((await get()).settings.disabledKeys).toEqual(["btc_5m"]);
+    });
+
+    it("请求体不带 disabledKeys(旧客户端)→ 沿用库里的值,不把单独关闭的策略悄悄全打开;带 [] 才是全开", async () => {
+      await post({ ...BASE, disabledKeys: ["eth_5m"] });
+      const res = await post({ ...BASE, execDelayMs: 300 });
+      expect(res.status).toBe(200);
+      expect((await res.json()).settings).toMatchObject({ execDelayMs: 300, disabledKeys: ["eth_5m"] });
+      expect((await (await post({ ...BASE, disabledKeys: [] })).json()).settings.disabledKeys).toEqual([]);
+    });
+
+    it("状态行里的 disabledKeys(引擎每拍写)原样带出", async () => {
+      const db = openDb(process.env.DASH_DB as string);
+      try {
+        store.setRecorderStatus(db, { enabled: true, updatedAt: 1, lastTickSec: 1, sessions: [], liveMarkets: 0, pendingSettlement: 0, msgsPerSec: 0, disabledKeys: ["btc_5m"] });
+      } finally {
+        db.close();
+      }
+      expect((await get()).status).toMatchObject({ enabled: true, disabledKeys: ["btc_5m"] });
+    });
+  });
 });
