@@ -88,13 +88,38 @@ export function initializeBillingSchema(db: DB): void {
     db.exec("ALTER TABLE billing_orders ADD COLUMN expires_at INTEGER");
     db.exec("UPDATE billing_orders SET expires_at=created_at+172800 WHERE expires_at IS NULL");
   }
-  db.exec(`INSERT OR IGNORE INTO billing_order_requests(owner_user_id,request_id,order_id)
-    SELECT owner_user_id,request_id,id FROM billing_orders`);
+  backfillOrderRequests(db);
+  seedMembershipBaselines(db);
+}
+
+// Both backfills below run on every openDb, i.e. every API request and engine tick.
+// An INSERT OR IGNORE … SELECT takes the WAL write lock even when it inserts nothing,
+// and BEGIN IMMEDIATE takes it up front — behind a concurrent writer either one waits
+// out the 5 s busy timeout and throws SQLITE_BUSY. So each probes read-only first and
+// only writes when a row is actually missing (same pattern as the Telegram identity
+// seed in lib/identitySchema.ts and the column backfill in lib/updown/schema.ts).
+
+/** Orders that predate billing_order_requests (the idempotency index) and still lack their row. */
+const ORDERS_WITHOUT_REQUEST = `FROM billing_orders o
+  WHERE NOT EXISTS (SELECT 1 FROM billing_order_requests r
+                    WHERE r.owner_user_id = o.owner_user_id AND r.request_id = o.request_id)`;
+
+function backfillOrderRequests(db: DB): void {
+  if (!db.prepare(`SELECT 1 ${ORDERS_WITHOUT_REQUEST} LIMIT 1`).get()) return;
+  const n = db.prepare(`INSERT OR IGNORE INTO billing_order_requests(owner_user_id,request_id,order_id)
+    SELECT o.owner_user_id, o.request_id, o.id ${ORDERS_WITHOUT_REQUEST}`).run().changes;
+  console.log(`[billing] schema: backfilled ${n} order request row(s) for orders that predate billing_order_requests`);
+}
+
+/** Users still carrying only legacy users.plan. LEFT JOIN means subsequent opens never regenerate a baseline after a refund. */
+const USERS_WITHOUT_BASELINE = `FROM users u LEFT JOIN billing_membership_state s ON s.owner_user_id=u.id
+  WHERE s.owner_user_id IS NULL`;
+
+function seedMembershipBaselines(db: DB): void {
+  if (!db.prepare(`SELECT 1 ${USERS_WITHOUT_BASELINE} LIMIT 1`).get()) return;
   db.transaction(() => {
-    // LEFT JOIN means subsequent opens never regenerate a baseline after a refund.
-    const users = db.prepare(`SELECT u.id, u.plan, u.plan_until, u.created_at
-      FROM users u LEFT JOIN billing_membership_state s ON s.owner_user_id=u.id
-      WHERE s.owner_user_id IS NULL`).all() as {
+    // Re-read under the immediate lock: another connection may have seeded meanwhile.
+    const users = db.prepare(`SELECT u.id, u.plan, u.plan_until, u.created_at ${USERS_WITHOUT_BASELINE}`).all() as {
         id: number; plan: string; plan_until: number | null; created_at: number;
       }[];
     for (const u of users) {
@@ -107,5 +132,6 @@ export function initializeBillingSchema(db: DB): void {
             `baseline:${u.id}`, u.created_at, u.plan_until, u.created_at);
       }
     }
+    if (users.length > 0) console.log(`[billing] schema: wrote ${users.length} membership baseline(s) from legacy users.plan`);
   }).immediate();
 }

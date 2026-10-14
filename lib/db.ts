@@ -853,6 +853,11 @@ export function openDb(path = "data.sqlite") {
       "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
     ).run();
   }
+  // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
+  // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
+  // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
+  // busy 超时抛 SQLITE_BUSY。identitySchema.test.ts / billingSchema.test.ts
+  // 各有一条「第二连接持写事务时打开不抛错」的测试守这条线。
   initializeIdentitySchema(db);
   initializeDiscordSchema(db);
   initializeBillingSchema(db);
