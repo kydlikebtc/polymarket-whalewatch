@@ -41,6 +41,8 @@ describe("buildUpdownView / getCycleDetail", () => {
     expect(view.curves["stop10_keep|btc|5m"]).toEqual([{ day: "2027-01-15", cum: 1.874 }]);
     expect(view.cycles.total).toBe(1);
     expect(view.cycles.rows[0]).toMatchObject({ slug: "btc-updown-5m-1800000000", scenario: "loser_stopped", winner: "up", fills: [{ side: "down" }] });
+    // 止损时点:来自 trigger_offset_sec 列(触发在 T0+200 秒)
+    expect(view.cycles.rows[0].triggerOffsetSec).toBe(200);
     expect(view.recorder).toMatchObject({ enabled: false, pendingSettlement: 0, stuck: 0 });
     // 没有状态行时发现层诊断字段回 0(而不是 undefined),页面与运营页可直接渲染。
     expect(view.recorder).toMatchObject({ discoveryStallSec: 0, discoveryFailStreak: 0 });
@@ -153,6 +155,8 @@ describe("对照组可见性(注入变体池)", () => {
     expect(listCycles(db, { ...anon, variant: "stop10_cancel" }, 0).total).toBe(0);
     const admin = parseUpdownQuery(new URLSearchParams("variant=stop10_cancel&control=1"), { includeControlAllowed: true, variants: POOL });
     expect(listCycles(db, admin, 0).rows.map((r) => r.variant)).toEqual(["stop10_cancel"]);
+    // 未触发的轮:trigger_offset_sec 为 NULL → triggerOffsetSec null
+    expect(listCycles(db, admin, 0).rows[0].triggerOffsetSec).toBeNull();
     expect(getCycleDetail(db, ids.stop10_cancel, anon.allowedCodes)).toBeNull();
     expect(getCycleDetail(db, ids.stop10_cancel, admin.allowedCodes)?.cycle.variant).toBe("stop10_cancel");
     expect(getCycleDetail(db, ids.stop10_keep, ["stop05_keep"])).toBeNull();

@@ -78,6 +78,8 @@ export interface CycleView {
   flags: string[];
   fills: Fill[];
   triggers: Trigger[];
+  /** 首个止损触发距窗口起点的秒数(3 位小数,来自 trigger_offset_sec 列);null = 未触发。 */
+  triggerOffsetSec: number | null;
   proceeds: number;
   feeUsd: number | null;
   slippageUsd: number;
@@ -114,6 +116,7 @@ export function rowToCycleView(r: JoinedCycleRow): CycleView {
     flags: parseJson<string[]>(r.flags_json, []),
     fills: parseJson<Fill[]>(r.fills_json, []),
     triggers: parseJson<Trigger[]>(r.triggers_json, []),
+    triggerOffsetSec: r.trigger_offset_sec ?? null,
     proceeds: r.proceeds,
     feeUsd: r.fee_usd,
     slippageUsd: r.slippage_usd,

@@ -138,6 +138,62 @@ describe("updown schema", () => {
     db.close();
   });
 
+  it("新库建表就带 trigger_offset_sec 与回填用的部分索引:不走补列、不打回填日志", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const db = openDb(":memory:");
+    expect(columnsOf(db, "updown_cycles")).toContain("trigger_offset_sec");
+    const idx = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_updown_cycles_offset_backfill'")
+      .get() as { sql: string } | undefined;
+    expect(idx?.sql).toMatch(/WHERE trigger_offset_sec IS NULL AND triggers_json != '\[\]'/);
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("trigger_offset_sec"))).toEqual([]);
+    log.mockRestore();
+    db.close();
+  });
+
+  it("线上已有的库(updown_cycles 没有 trigger_offset_sec):补列并从 triggers_json 回填旧行,补列 / 回填各一行日志;重跑幂等、不再打回填日志", () => {
+    const db = openDb(":memory:");
+    // 2026-10-14 之前的轮表:没有 trigger_offset_sec
+    db.exec(`DROP TABLE updown_cycles;
+      CREATE TABLE updown_cycles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, condition_id TEXT NOT NULL, variant TEXT NOT NULL,
+        coin TEXT NOT NULL, duration TEXT NOT NULL, window_start INTEGER NOT NULL,
+        notional REAL NOT NULL, shares REAL NOT NULL, status TEXT NOT NULL DEFAULT 'armed',
+        fills_json TEXT NOT NULL DEFAULT '[]', triggers_json TEXT NOT NULL DEFAULT '[]',
+        up_sold REAL NOT NULL DEFAULT 0, down_sold REAL NOT NULL DEFAULT 0, proceeds REAL NOT NULL DEFAULT 0,
+        fee_usd REAL, fee_known INTEGER NOT NULL DEFAULT 1, slippage_usd REAL NOT NULL DEFAULT 0,
+        redeem_usd REAL, pnl_gross REAL, pnl_net REAL, scenario TEXT, flags_json TEXT NOT NULL DEFAULT '[]',
+        void_reason TEXT, created_at INTEGER NOT NULL, settled_at INTEGER,
+        UNIQUE(condition_id, variant)
+      );`);
+    const T0 = 1_800_000_000;
+    const ins = db.prepare(
+      "INSERT INTO updown_cycles (condition_id, variant, coin, duration, window_start, notional, shares, status, triggers_json, created_at) VALUES (?, 'stop10_keep', 'btc', '5m', ?, 20, 20, ?, ?, 0)",
+    );
+    const trig = (...xs: [string, number][]) => JSON.stringify(xs.map(([side, sec]) => ({ side, tsMs: Math.round((T0 + sec) * 1000) })));
+    ins.run("c-loser", T0, "settled", trig(["down", 261.321]));
+    ins.run("c-both", T0, "settled", trig(["up", 12.5], ["down", 250])); // 两边:取首个(按时间升序落库)
+    ins.run("c-void", T0, "void", trig(["up", 0.999])); // 剔除轮照样回填(落库的触发是事实)
+    ins.run("c-none", T0, "settled", "[]");
+    ins.run("c-bad", T0, "settled", "not json"); // 坏 JSON:跳过,不能让 openDb 抛错
+    ins.run("c-notime", T0, "settled", '[{"side":"up"}]'); // 缺 tsMs:跳过
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    initializeUpdownSchema(db);
+    initializeUpdownSchema(db);
+    const offsets = Object.fromEntries(
+      (db.prepare("SELECT condition_id, trigger_offset_sec FROM updown_cycles").all() as { condition_id: string; trigger_offset_sec: number | null }[]).map(
+        (r) => [r.condition_id, r.trigger_offset_sec],
+      ),
+    );
+    expect(offsets).toEqual({ "c-loser": 261.321, "c-both": 12.5, "c-void": 0.999, "c-none": null, "c-bad": null, "c-notime": null });
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("trigger_offset_sec"))).toEqual([
+      "[updown] schema: added missing column updown_cycles.trigger_offset_sec (table predates it)",
+      "[updown] schema: backfilled trigger_offset_sec for 3 cycles",
+    ]);
+    log.mockRestore();
+    db.close();
+  });
+
   it("唯一键是 (condition_id, variant) 复合:同市场换变体、同变体换市场都能插,完全重复才被忽略", () => {
     const db = openDb(":memory:");
     const ins = db.prepare(

@@ -1,8 +1,13 @@
+import Database from "better-sqlite3";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../db";
 import type { CycleResult } from "./cycle";
 import type { DiscoveredMarket } from "./discovery";
+import { initializeUpdownSchema } from "./schema";
 import * as store from "./store";
 import type { Fill, Side } from "./types";
 import { VARIANTS } from "./variants";
@@ -469,5 +474,96 @@ describe("updown store:绑定规则", () => {
     store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result() }], T0 + 400);
     expect(store.listSettleable(db, T0 + 330)).toEqual([]);
     db.close();
+  });
+});
+
+describe("updown store:止损时点 trigger_offset_sec", () => {
+  const ms = (sec: number) => Math.round((T0 + sec) * 1000);
+  const offsetOf = (db: ReturnType<typeof openDb>, cid = "0xc1"): number | null =>
+    (db.prepare("SELECT trigger_offset_sec AS o FROM updown_cycles WHERE condition_id = ? AND variant = 'stop10_keep'").get(cid) as { o: number | null }).o;
+  /** 同一窗口不同币种的市场(各自一轮主变体),conditionId = 0xc<i>。 */
+  const marketN = (i: number) =>
+    market({ conditionId: `0xc${i}`, slug: `c${i}-updown-5m-1800000000`, coin: `c${i}`, upToken: `up${i}`, downToken: `down${i}` });
+
+  it("saveCycleProgress 按首个触发写偏移(秒,3 位小数);没有触发写 NULL;不再 armed 的行不动", () => {
+    const db = openDb(":memory:");
+    store.upsertMarket(db, market(), 1);
+    store.openCycles(db, store.getMarket(db, "0xc1")!, VARIANTS, 20, T0);
+    expect(offsetOf(db)).toBeNull(); // 刚挂起
+    store.saveCycleProgress(db, "0xc1", "stop10_keep", [], []);
+    expect(offsetOf(db)).toBeNull();
+    store.saveCycleProgress(db, "0xc1", "stop10_keep", [], [{ side: "down", tsMs: ms(261.321) }]);
+    expect(offsetOf(db)).toBe(261.321);
+    // 两边都触发:triggersOf 按时间升序落库,首个即最早
+    store.saveCycleProgress(db, "0xc1", "stop10_keep", [], [{ side: "up", tsMs: ms(12.5) }, { side: "down", tsMs: ms(261.321) }]);
+    expect(offsetOf(db)).toBe(12.5);
+    store.endMarket(db, "0xc1", { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+    store.saveCycleProgress(db, "0xc1", "stop10_keep", [], [{ side: "down", tsMs: ms(99) }]); // ended:不写
+    expect(offsetOf(db)).toBe(12.5);
+    db.close();
+  });
+
+  it("settleMarket 同步写偏移(与 saveCycleProgress 同一式子);未触发的轮结清为 NULL", () => {
+    const db = openDb(":memory:");
+    for (const i of [1, 2]) {
+      store.upsertMarket(db, marketN(i), 1);
+      store.openCycles(db, store.getMarket(db, `0xc${i}`)!, VARIANTS, 20, T0);
+      store.endMarket(db, `0xc${i}`, { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: T0 + 300, voidReason: null });
+    }
+    store.settleMarket(db, "0xc1", "up", [{ variant: "stop10_keep", result: result({ triggers: [{ side: "down", tsMs: ms(200) }] }) }], T0 + 400);
+    store.settleMarket(db, "0xc2", "up", [{ variant: "stop10_keep", result: result({ triggers: [], scenario: "no_trigger", downSold: 0 }) }], T0 + 400);
+    expect(offsetOf(db, "0xc1")).toBe(200);
+    expect(offsetOf(db, "0xc2")).toBeNull();
+    db.close();
+  });
+
+  it("backfillTriggerOffsets:只补「有触发、偏移为空」的旧行并返回行数,再跑返回 0;坏 JSON / 缺 tsMs 的行跳过且不抛;已有偏移的行不改", () => {
+    const db = openDb(":memory:");
+    for (const i of [1, 2, 3, 4, 5, 6]) {
+      store.upsertMarket(db, marketN(i), 1);
+      store.openCycles(db, store.getMarket(db, `0xc${i}`)!, VARIANTS, 20, T0);
+    }
+    store.saveCycleProgress(db, "0xc1", "stop10_keep", [], [{ side: "down", tsMs: ms(261.321) }]);
+    store.saveCycleProgress(db, "0xc2", "stop10_keep", [], [{ side: "up", tsMs: ms(0.999) }, { side: "down", tsMs: ms(250) }]);
+    store.saveCycleProgress(db, "0xc3", "stop10_keep", [], [{ side: "up", tsMs: ms(42) }]);
+    // 模拟加列之前写入的旧行:0xc1 / 0xc2 偏移为空;0xc3 已有偏移(故意写个不同的值,回填不能覆盖)
+    db.prepare("UPDATE updown_cycles SET trigger_offset_sec = NULL WHERE condition_id IN ('0xc1', '0xc2')").run();
+    db.prepare("UPDATE updown_cycles SET trigger_offset_sec = 41 WHERE condition_id = '0xc3'").run();
+    db.prepare("UPDATE updown_cycles SET triggers_json = 'not json' WHERE condition_id = '0xc5'").run();
+    db.prepare(`UPDATE updown_cycles SET triggers_json = '[{"side":"up"}]' WHERE condition_id = '0xc6'`).run();
+    expect(store.backfillTriggerOffsets(db)).toBe(2);
+    expect([1, 2, 3, 4, 5, 6].map((i) => offsetOf(db, `0xc${i}`))).toEqual([261.321, 0.999, 41, null, null, null]);
+    expect(store.backfillTriggerOffsets(db)).toBe(0);
+    db.close();
+  });
+
+  it("回填的只读探测与 UPDATE 都走部分索引 idx_updown_cycles_offset_backfill:每次 openDb 都会跑,无事可做时不能扫整表", () => {
+    const db = openDb(":memory:");
+    for (const sql of [store.BACKFILL_PROBE_SQL, store.BACKFILL_TRIGGER_OFFSETS_SQL]) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[];
+      expect(plan.map((p) => p.detail).join(" | ")).toContain("USING INDEX idx_updown_cycles_offset_backfill");
+    }
+    db.close();
+  });
+
+  it("稳态(没有待回填的行)只读、不拿写锁:另一连接正持有写事务时,回填与整个 initializeUpdownSchema 照样完成,不等 busy timeout、不抛 SQLITE_BUSY", () => {
+    // 每个请求的 openDb 都跑 initializeUpdownSchema;UPDATE 哪怕 0 行也要 WAL 写锁,会与引擎的写事务互斥。
+    const dir = mkdtempSync(join(tmpdir(), "updown-backfill-lock-"));
+    const path = join(dir, "t.sqlite");
+    const engine = openDb(path);
+    store.upsertMarket(engine, market(), 1);
+    store.openCycles(engine, store.getMarket(engine, "0xc1")!, VARIANTS, 20, T0);
+    store.saveCycleProgress(engine, "0xc1", "stop10_keep", [], [{ side: "down", tsMs: ms(10) }]); // 偏移已同步写,没有旧行
+    const probe = new Database(path, { timeout: 0 }); // 拿不到锁立刻报错,而不是等 5 秒
+    engine.exec("BEGIN IMMEDIATE"); // 模拟引擎正持有写事务(WAL 写锁)
+    try {
+      expect(store.backfillTriggerOffsets(probe)).toBe(0);
+      expect(() => initializeUpdownSchema(probe)).not.toThrow();
+    } finally {
+      engine.exec("ROLLBACK");
+      engine.close();
+      probe.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

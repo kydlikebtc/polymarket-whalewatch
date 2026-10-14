@@ -1,4 +1,5 @@
 import type { DB } from "../db";
+import { backfillTriggerOffsets } from "./store";
 
 /**
  * 建表之后才加的列:本分支早期建出的 dev 库里表已存在、CREATE TABLE IF NOT EXISTS 不会补列,
@@ -14,6 +15,9 @@ const ADDED_COLUMNS: readonly { table: string; column: string; decl: string }[] 
   // 线上已有的库(每 5 分钟窗口一条连接时建的)补列,旧行两列为 NULL。
   { table: "updown_sessions", column: "condition_id", decl: "TEXT" },
   { table: "updown_sessions", column: "last_close", decl: "TEXT" },
+  // 止损时点统计(2026-10-14):首个触发距窗口起点的秒数,NULL = 未触发。补列之后由
+  // store.backfillTriggerOffsets 从 triggers_json 回填旧行。
+  { table: "updown_cycles", column: "trigger_offset_sec", decl: "REAL" },
 ];
 
 function addMissingColumns(db: DB): void {
@@ -45,7 +49,7 @@ export function initializeUpdownSchema(db: DB): void {
       up_sold REAL NOT NULL DEFAULT 0, down_sold REAL NOT NULL DEFAULT 0, proceeds REAL NOT NULL DEFAULT 0,
       fee_usd REAL, fee_known INTEGER NOT NULL DEFAULT 1, slippage_usd REAL NOT NULL DEFAULT 0,
       redeem_usd REAL, pnl_gross REAL, pnl_net REAL, scenario TEXT, flags_json TEXT NOT NULL DEFAULT '[]',
-      void_reason TEXT, created_at INTEGER NOT NULL, settled_at INTEGER,
+      void_reason TEXT, created_at INTEGER NOT NULL, settled_at INTEGER, trigger_offset_sec REAL,
       UNIQUE(condition_id, variant)
     );
     CREATE INDEX IF NOT EXISTS idx_updown_cycles_type ON updown_cycles(variant, coin, duration, window_start);
@@ -72,4 +76,11 @@ export function initializeUpdownSchema(db: DB): void {
     );
   `);
   addMissingColumns(db);
+  // 部分索引只收「有触发、还没有偏移」的行 —— 写入时两列同写,正常为空 —— 让下面每次 openDb 都跑的回填
+  // 无事可做时是常数时间(30 万行轮表实测:整表扫约 27 ms,走这个索引 < 0.1 ms;回填先只读探测,稳态不拿写锁)。
+  // WHERE 必须与 store 回填条件的前两项逐字一致;引用了补列加的新列,所以放在补列之后。
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_updown_cycles_offset_backfill ON updown_cycles(id)
+    WHERE trigger_offset_sec IS NULL AND triggers_json != '[]'`);
+  const backfilled = backfillTriggerOffsets(db);
+  if (backfilled > 0) console.log(`[updown] schema: backfilled trigger_offset_sec for ${backfilled} cycles`);
 }
