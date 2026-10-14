@@ -1165,6 +1165,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-10-14** 涨跌模拟单每条策略露出开关：站内页面馈送 `GET /api/updown` 的响应追加 `visibleKeys`
+  （本次响应实际包含的策略键）与 `hiddenKeys`（未露出的策略键，只对管理员给真实值，匿名恒 `[]`）；非管理员的
+  `GET /api/updown`、`GET /api/updown/cycle/[id]` 与 `GET /api/updown/cycles.csv` 不再含未露出的策略（单轮详情
+  404、导出点名它 404）。运营接口 `/api/admin/updown` 的设置追加 `hiddenKeys`（POST 可选，不带沿用库里的值）。
+  四者与 `/api/updown` 同款**不在本契约内**。本契约内的端点与字段无任何变化。
+
 - **2026-10-14** 涨跌模拟单每条策略单独开关：站内页面馈送 `GET /api/updown` 的响应追加 `disabledKeys`
   （运营单独关闭的策略键，如 `btc_5m`；所有可见者都给），运营接口 `/api/admin/updown` 的设置追加同名字段
   （POST 可选，不带沿用库里的值）。二者与 `/api/updown` 同款**不在本契约内**。本契约内的端点与字段无任何变化。

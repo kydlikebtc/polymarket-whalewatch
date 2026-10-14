@@ -15,7 +15,6 @@ import {
   type ReactNode,
 } from "react";
 import type { UpdownView } from "../../lib/updown/read";
-import { allStrategiesOff } from "../../lib/updown/settings";
 import { isPreviewRequested } from "../follow/previewMode";
 import { useLang } from "../i18n";
 import { Icon, Segmented, StatCard, Tag } from "../ui";
@@ -24,7 +23,11 @@ import { fmtPct, fmtSignedUsd, toneOf } from "./format";
 import { StrategyCards } from "./StrategyCards";
 import { StrategyDetailModal } from "./StrategyDetailModal";
 import { StrategyList } from "./StrategyList";
-import { buildStrategyRows, groupByDuration } from "./strategyRows";
+import {
+  allRowsDisabled,
+  buildStrategyRows,
+  groupByDuration,
+} from "./strategyRows";
 
 type Payload = Partial<UpdownView> & {
   visible: boolean;
@@ -179,7 +182,11 @@ export default function UpdownPage() {
     () => (view && effVariant ? buildStrategyRows(view, effVariant) : []),
     [view, effVariant],
   );
-  const groups = useMemo(() => groupByDuration(rows), [rows]);
+  // 一组(同一周期)的策略全部未露出时,匿名响应里没有它们的行:整组不画,不留一个「0 条」的空组头。
+  const groups = useMemo(
+    () => groupByDuration(rows).filter((g) => g.rows.length > 0),
+    [rows],
+  );
   // 弹窗只记键、行每次从当前 rows 取:30 秒自动刷新后标题上的标签跟着数据走。
   const openRow = rows.find((r) => r.key === openKey) ?? null;
   // KPI 的累计净盈亏 / 反转率跟着当前变体走(第二阶段切变体时一起变);按变体汇总里
@@ -315,11 +322,9 @@ export default function UpdownPage() {
                         mps: rec.msgsPerSec ?? 0,
                       })}
                     </span>
-                  ) : allStrategiesOff({
-                      coins: view.coins,
-                      disabledKeys: view.disabledKeys ?? [],
-                    }) ? (
-                    // 总开关开着、每条策略都单独关掉:合法状态,不是离线。
+                  ) : allRowsDisabled(rows) ? (
+                    // 总开关开着、页面上的每条策略都单独关掉:合法状态,不是离线。按页面上的行判
+                    // (匿名时只含露出的策略),管理预览时与 settings.allStrategiesOff 等价。
                     <span className="muted">{t("全部策略已关闭")}</span>
                   ) : (
                     <span className="down">{t("离线")}</span>
@@ -419,6 +424,13 @@ export default function UpdownPage() {
               />
             </div>
           </div>
+
+          {/* 一条露出的策略都没有(运营在 /manage 把露出全关了):不画两个空组。 */}
+          {rows.length === 0 ? (
+            <div className="ds-empty" style={{ marginBottom: "var(--s-5)" }}>
+              {t("暂无公开的策略")}
+            </div>
+          ) : null}
 
           {groups.map((g) => (
             <section key={g.duration} style={{ marginBottom: "var(--s-5)" }}>

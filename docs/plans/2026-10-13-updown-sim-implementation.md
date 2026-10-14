@@ -6451,6 +6451,25 @@ EOF
 
 验证（最终，含两轮复审修复）：`vitest`（`--configLoader runner`）全量 236 文件 / 3017 条绿（基线 2975，本批新增 42 条：新文件 `app/manage/updownSwitchView.test.ts` 9 条，另在 settings 12 / loop 11 / 管理接口 5 / read 1 / 公开接口 1 / strategyRows 3；初版提交时 3012，`89d728f` 后 3013）；复审指定的范围（`lib/updown app/updown app/manage app/api lib/i18n`）48 文件 / 440 条绿；`tsc --noEmit` 静默；`npm run build:webpack` 成功（每个代码提交前各跑一次）。浏览器（worktree 的 3000 端口 dev server，库可随意）：`/manage` 矩阵 8 行 × 5m / 15m，BTC 行「全关」+ 单勾 ETH 15m 保存后 GET 回读 `["btc_5m","btc_15m","eth_15m"]`；改币种输入框行即时增减（去 ZEC 加 LINK、新币默认启用）；删掉 BTC 保存后它的两个键随之消失（`["eth_15m"]`、共 14 条），加回来默认启用；ETH「全开」保存回到 `[]`。`/updown` 用抛弃式种子（仓库外 `$TMPDIR/ww-updown-switch-seed/seed.mts`，走真实 store + `settleFromFills`）给 dev 库补 eth 5m（14 轮，+$23.59）与 sol 5m（11 轮，+$18.54）：全开时 5m 组领先 = ETH；关 `eth_5m` + `btc_15m` 后列表与卡片的 ETH 5m 挂「已停用」（初版灰色；`89d728f` 后复查为琥珀 `ds-tag--warn`）、战绩照常、卡片无领先描边，领先移到 SOL 5m，BTC 15m 同时挂「等待首轮」「已停用」，ETH 5m 详情弹窗标题同样带「已停用」；验证完设置复原为全开。dev server 里的嵌入引擎是改动前启动的（状态行刷新但没有 `disabledKeys` 字段，引擎不随 HMR 重载），引擎行为以 `loop.test` 的真实 runner + FakeSession 用例为准。
 
+**策略露出开关（2026-10-14，用户批准的增量功能）**
+
+简报 `.superpowers/updown-hidden/brief.md`：在「录制」之外给每条策略（币种 × 周期）一个独立的「露出」开关，照策略中心「逐档露出」——露出关掉的策略对公众整条消失，管理预览（`?preview=admin` + 令牌）全量并挂「未露出」，默认全部露出。四个提交：`57586c4` 设置 + 读模型 → `82363d3` 路由 → `bf437b1` 运营页 → 本节所在的公开页 + 文档提交。设计 §7 / §8 / §9 / §10 与 §18（拆成 18.1 录制、18.2 露出）已按实现写。以下是执行期相对简报的裁决与偏离：
+
+1. **匿名的 `coins` 不再是全集**（简报：「coins 列表保持全集」）：简报同时要求响应带 `visibleKeys`、匿名 `hiddenKeys` 给 `[]`「避免泄露藏了什么」——可 `coins × [5m, 15m]` 减去 `visibleKeys` 恰好就是藏了什么。改为匿名只列至少有一条露出策略的币（管理员仍是全集）；一个币只藏一条时页面按币 × 周期排布，缺的那条本就看得出来，无法也不必再藏。页面出行改用 `visibleKeys`，`coins` 只剩缺该字段的旧响应兜底，所以这条不影响页面。
+2. **匿名的 `disabledKeys` 只含露出的键**（简报未写）：既关录制又未露出的键照旧下发，就等于在匿名响应里点名一条未露出的策略。随之 `/updown`「全部策略已关闭」的判定从 `allStrategiesOff({ coins, disabledKeys })` 改为按页面上的行（`strategyRows.allRowsDisabled`），否则匿名在「部分未露出 + 其余全部停用」时会被判成红色「离线」；管理预览下两者等价。
+3. **未露出的不参与「领先」评定**（简报未写）：预览里若让它参选，领先可能落在公众看不到的那条上，预览就不再是公众视角的所见即所得。`strategyRows.test` 钉住预览与公开两份行的领先相同。
+4. **导出 404 的判据放在解析层**：`parseCyclesExportQuery` 带出 `keyNotVisible`（请求点名的 coin + duration 不在 allowedKeys 里），路由据此 404 `{visible:false}`。不存在的键与未露出的同形（都 404），不给人试探；只带 coin 或 duration 的照常导出其中露出的部分；匿名 404 不记导出日志（同整页隐藏）。`/api/updown` 照简报回落不限、不 404。
+5. **单轮详情的 404 形状**沿用路由既有的 `{error:"not found"}`（与不存在的 id、未授权的对照组同形），不是 `{visible:false}`。
+6. **删掉的币对公众不露出**：按简报的 `visibleStrategyKeys`（coins × 周期 − hiddenKeys），已从 `coins` 删掉的币不在 allowedKeys 里，它在日汇总里的历史不再计入匿名的 KPI 汇总与导出——此前公开 KPI 会算进它，页面上却没有它的行。管理员不受影响。运营页说明条、设计 §18.2、CHANGELOG 写明。
+7. **空组与空态**（简报只写「n 条随之变化」）：一组（同一周期）全部未露出时整组不画，不留一个「0 条」的空组头；一条露出的都没有时只剩一行「暂无公开的策略」（新词条）。
+8. **运营页文案的例外**：KPI「录制状态」（连接、在录市场、每秒消息）是录制器整体状态、不按策略拆，仍含未露出策略的市场。简报那句「KPI 汇总都不含它」照写在矩阵上方（另补「详情」），露出说明条写明这一例外并点名 KPI 汇总指哪四格。
+9. **中间态**：第一个提交（设置 + 读模型）里管理接口还不收 `hiddenKeys`，保存时沿用库里的值（`hiddenKeys: current.hiddenKeys`），让该提交自身通过类型检查；第二个提交补 zod 字段与日志。
+10. **`updownSwitchView` 泛化**：`switchMatrix(coins, disabledKeys, hiddenKeys)` 每格 `{ recording, visible }`（原 `on` 改名 `recording`）；`toggleSwitch` / `setCoinSwitches` / `switchSummary` 的参数改成通用的「关掉的键集合」，`disabledKeysFor` 改名 `offKeysFor`，两组键各调一次。单测补三条双向互转：键集合 → 矩阵 → 键集合、逐格开关后再画、整行按钮各管一列。
+11. 字典新增「未露出: Hidden」「暂无公开的策略: No public strategies yet」，两键在其它分片都不存在。
+12. `docs/api-access.md` §16 照前两批的先例登记字段追加（不在契约内）；`/guide` 仍没有涨跌章节，无需同步。
+
+验证：`vitest`（`--configLoader runner`）全量 236 文件 / 3054 条绿（基线 3017，本批新增 37 条：settings 12 / read 7 / 公开接口 3 / 单轮详情 1 / 导出 1 / 管理接口 4 / updownSwitchView 3 / strategyRows 6）；简报指定的范围（`lib/updown app/updown app/manage app/api lib/i18n`）48 文件 / 477 条绿；`tsc --noEmit` 静默；`npm run build:webpack` 成功（每个代码提交前各跑一次）。浏览器（worktree 的 3000 端口 dev server，本地恒 admin，库可随意）：`/manage` 矩阵 8 行、每格「录制 / 露出」两个复选框、行首四个按钮；BTC「露出全关」+ 取消 ETH 15m 露出 + 取消 SOL 5m 录制，计数「录制已关 1 · 未露出 3 / 共 16 条」，保存后 GET 回读 `disabledKeys ["sol_5m"]`、`hiddenKeys ["btc_5m","btc_15m","eth_15m"]`，服务端日志 `[updown] settings saved … disabled=[sol_5m] hidden=[btc_5m,btc_15m,eth_15m]`，刷新后矩阵按库里的值重画；币种输入框删掉 BTC 行即消失、保存后 `hiddenKeys ["eth_15m"]`，加回来 BTC 两个开关默认全开；「露出全开」「录制全开」清掉对应列。`/updown?preview=admin`（dev 库：btc 5m 61 轮 −$40.84、eth 5m 14 轮 +$23.59、sol 5m 11 轮 +$18.54、eth 15m 20 轮 −$80.84；全露出时 5m 领先 = ETH）：设 `hiddenKeys ["btc_15m","eth_5m"]` 后列表与卡片的 ETH 5m 挂灰色「未露出」、不再领先，领先移到 SOL 5m；BTC 15m 同时挂「等待首轮」「未露出」；两条的详情弹窗标题同样带「未露出」；新标签页里加载两页、勾选开关、打开弹窗，控制台零报错。验证完设置复原为全开 / 全露出。匿名路径（本地恒 admin，浏览器测不到）由路由测试钉住：`/api/updown` 匿名正文里不出现任何未露出的键、两条都藏的币不在 `coins` 里，单轮详情 404，导出点名它 404、默认只导露出的。
+
 ## 压测结果（Task 0）
 
 脚本即本 Task Step 1 原文（与 brief 逐字 `diff` 一致，未改动），放在仓库外 `/tmp/ww-updown-spike/spike.mjs`，`cd /tmp && node /tmp/ww-updown-spike/spike.mjs` 跑了两次：
