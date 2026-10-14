@@ -4,6 +4,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { resetRateLimiter } from "../../../../lib/apiGuard";
 import { openDb } from "../../../../lib/db";
+import { listCyclesForExport } from "../../../../lib/updown/read";
 import { DEFAULT_UPDOWN_SETTINGS, setUpdownSettings } from "../../../../lib/updown/settings";
 import * as store from "../../../../lib/updown/store";
 import { VARIANTS } from "../../../../lib/updown/variants";
@@ -13,6 +14,13 @@ const CONTROL = vi.hoisted(() => ({ code: "stop10_cancel", stopPrice: 0.1, polic
 vi.mock("../../../../lib/updown/variants", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../lib/updown/variants")>();
   return { ...actual, VARIANTS: Object.freeze([...actual.VARIANTS, CONTROL]) };
+});
+
+// 导出查询透传真实实现;截断用例用 mockImplementationOnce 把行数上限压到 1,钉住路由层的 X-Truncated
+// (真造 50,001 行太慢)。
+vi.mock("../../../../lib/updown/read", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../lib/updown/read")>();
+  return { ...actual, listCyclesForExport: vi.fn(actual.listCyclesForExport) };
 });
 
 // 与 app/api/updown/route.test.ts 同一套写法:env 在动态 import 路由之前以顶层语句落地。
@@ -134,6 +142,23 @@ describe("GET /api/updown/cycles.csv", () => {
     const anon = await GET(new Request("http://x/api/updown/cycles.csv?coin=btc&days=7&control=1&variant=stop10_cancel"));
     expect(anon.status).toBe(200);
     expect(rowsOf(await lines(anon))).toEqual(["btc-updown-5m:stop10_keep:settled"]);
+  });
+
+  it("超过行数上限:响应带 X-Truncated: 1,正文只留最新的那几行,日志标 TRUNCATED", async () => {
+    const actual = await vi.importActual<typeof import("../../../../lib/updown/read")>("../../../../lib/updown/read");
+    vi.mocked(listCyclesForExport).mockImplementationOnce((db, q, sinceSec) => actual.listCyclesForExport(db, q, sinceSec, 1));
+    const res = await GET(new Request("http://x/api/updown/cycles.csv", { headers: ADMIN }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-truncated")).toBe("1");
+    const ls = await lines(res);
+    expect(ls[0]).toBe(HEADER_LINE);
+    expect(rowsOf(ls)).toEqual(["eth-updown-15m:stop10_keep:void"]); // 3 行里最新的 1 行
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] cycles.csv"))).toEqual([
+      expect.stringMatching(/^\[updown\] cycles\.csv rows=1 TRUNCATED variants=stop10_keep /),
+    ]);
+    // 没截断时不带这个头(首个用例已断言 null);mockImplementationOnce 只作用这一次
+    const again = await GET(new Request("http://x/api/updown/cycles.csv", { headers: ADMIN }));
+    expect(again.headers.get("x-truncated")).toBeNull();
   });
 
   it("限流 updown-csv:同一来源每分钟 6 次,第 7 次 429(纯文本)", async () => {

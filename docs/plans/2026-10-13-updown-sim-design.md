@@ -78,7 +78,7 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 | 0.15 | 0.1411 | 14.1% |
 | 0.20 | 0.1888 | 18.9% |
 
-**止损时点**（2026-10-14 加，页面见 §9、导出见 §17）：每轮记 `trigger_offset_sec` = (首个止损触发的 `tsMs` − `window_start` · 1000) / 1000，单位秒、保留 3 位小数，`NULL` = 未触发。两边都触发时取更早的一边（`triggers[0]`，按时间升序落库）；记的是触发时刻，不是成交时刻（成交还要再等 `execDelayMs`）。止损时点分布把**已结算且触发**的轮按它分进固定 10 个等宽桶（5m 每桶 30 秒、15m 每桶 90 秒；`offset ≥ 周期秒数` 归末桶、`< 0` 归首桶，正常都不出现），每桶给：轮数 n、三种触发结局各自的轮数（按标签，三者之和恒等于 n）、反转数、反转率 = 反转数 / n（n = 0 为空）、净盈亏合计（费未知的轮按毛利，同日汇总）。反转判据与上面的反转率完全相同——**赢方被卖出**才算：「赢方卖出、输方触发未成交」的 `both_stopped` 带 `unfilled` 标记但仍是反转，「赢方始终未成交」的不算，所以不按标记判。时间窗按 UTC 日对齐、与日汇总同一批轮，各桶之和与战绩全景对得上：Σn = 触发轮数、Σ反转 = 反转数、Σ净盈亏 = 净盈亏（`days` 超过轮明细保留期时只数得到还留着的轮）。页面上的「m:ss」一律向下取整到秒（29.999 秒写 `0:29`、落第一桶）。
+**止损时点**（2026-10-14 加，页面见 §9、导出见 §17）：每轮记 `trigger_offset_sec` = (首个止损触发的 `tsMs` − `window_start` · 1000) / 1000，单位秒、保留 3 位小数，`NULL` = 未触发。两边都触发时取更早的一边（`triggers[0]`，按时间升序落库）；记的是触发时刻，不是成交时刻（成交还要再等 `execDelayMs`）。止损时点分布把**已结算且触发**的轮按它分进固定 10 个等宽桶（5m 每桶 30 秒、15m 每桶 90 秒；`offset ≥ 周期秒数` 归末桶、`< 0` 归首桶，正常都不出现），每桶给：轮数 n、三种触发结局各自的轮数（按标签，三者之和恒等于 n）、反转数、反转率 = 反转数 / n（n = 0 为空）、净盈亏合计（费未知的轮按毛利，同日汇总）。反转判据与上面的反转率完全相同——**赢方被卖出**才算：「赢方卖出、输方触发未成交」的 `both_stopped` 带 `unfilled` 标记但仍是反转，「赢方始终未成交」的不算，所以不按标记判。时间窗按 UTC 日对齐、与日汇总同一批轮，各桶之和与战绩全景对得上：Σn = 触发轮数、Σ反转 = 反转数、Σ净盈亏 = 净盈亏（窗口对齐到 since 当天零点，`days` ≥ 轮明细保留期（默认 90 天）时首日不全（约 0.5–1%），只数得到还留着的轮）。页面上的「m:ss」一律向下取整到秒（29.999 秒写 `0:29`、落第一桶）。
 
 **诚实性规则**：
 
@@ -217,7 +217,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 | 端点 | 鉴权 | 上游 | 用途 |
 | --- | --- | --- | --- |
-| `GET /api/updown` | 公开（`publicVisible` 关时非管理员得 `{visible:false}`）| 零 | 页面馈送：录制器状态、汇总、16 格指标、日净值曲线、分页轮明细、生效配置；同时带 `coin` 与 `duration` 时另给 `triggerTiming`（止损时点分布，§3） |
+| `GET /api/updown` | 公开（`publicVisible` 关时非管理员得 `{visible:false}`）| 零 | 页面馈送：录制器状态、汇总、16 格指标、日净值曲线、分页轮明细、生效配置；另有 `triggerTiming`（止损时点分布，§3；同时带 `coin` 与 `duration` 时为 10 桶数组，否则为 `null`） |
 | `GET /api/updown/cycle/[id]` | 同上 | 零 | 单轮含 fills 与路径，供回放 |
 | `GET /api/updown/cycles.csv` | 同上（隐藏态非管理员 404 `{visible:false}`）+ `guardExpensive` 每 IP 6 次 / 全局 30 次每分钟 | 零 | 轮明细 CSV 导出（§17） |
 | `GET/POST /api/admin/updown` | `checkWriteAccess` → `guardExpensive` → zod → `openDb` | 零 | 读写 `updown_sim` 配置 |
@@ -378,6 +378,6 @@ TDD 逐模块，先红后绿：
 | `winner` | 结算赢方 `up` / `down`（剔除轮为空） |
 
   剔除轮只记录触发与成交事实，金额列从未结算：`proceeds` / `slippage_usd` 为 0，`fee_usd` / `redeem_usd` / `pnl_gross` / `pnl_net` / `winner` 为空；分析时按 `status` 过滤。
-- **页面入口**：详情弹窗「轮明细」区块标题条右上「导出 CSV」（`app/updown/ExportCsvLink.tsx`），带本弹窗的 `variant / coin / duration / days`。它是普通链接（页面公开时浏览器按 `Content-Disposition` 直接下载）；预览模式（`?preview=admin`，页面未公开）下导出端点只认 `x-admin-token`、链接带不了请求头，点击时改为带令牌 fetch 再存成文件。
+- **页面入口**：详情弹窗「轮明细」区块标题条右上「导出 CSV」（`app/updown/ExportCsvLink.tsx`），带本弹窗的 `variant / coin / duration / days`。点击一律 fetch → blob 存成文件（文件名取 `Content-Disposition`），从不让浏览器直接导航到导出地址——429 / 404 / 500 不会顶掉 `/updown` 页面，失败时按钮旁一行「导出失败：…」；预览模式（`?preview=admin`，页面未公开）下请求带 `x-admin-token`（导出端点只认它）；下载在飞时按钮置灰，并用 ref 挡住同一帧里的连点。
 - **日志**：每次导出一行 `[updown] cycles.csv rows=N [TRUNCATED] variants=… coin=… duration=… days=… status=… admin=… Xms`，失败一行 `[updown] cycles.csv export failed: …`（返回 500 纯文本）。
 - 站内导出，与 `/api/updown` 同款不在 `docs/api-access.md` 的契约里，只在其 §16 变更记录登记。

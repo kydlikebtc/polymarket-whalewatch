@@ -282,7 +282,8 @@ export interface UpdownView {
 /**
  * 止损时点分布:该变体 · 币种 · 周期、已结算且触发的轮(不分页,不读 fills / triggers JSON)。时间窗按 UTC 日对齐,
  * 与日汇总(战绩全景 / 结局分布)同一批轮 —— 轮明细按秒截 since,首日会少半天,两边的触发轮数就对不上了。
- * 轮明细只留 cycleRetentionDays(默认 90 天),days 超过保留期时这里只数得到还留着的轮。
+ * 轮明细只留 cycleRetentionDays(默认 90 天),而日汇总永久保留:窗口按 UTC 日对齐到 since 当天零点,
+ * days ≥ 保留期时首日不全(约 0.5–1%),这里只数得到还留着的轮。
  */
 function triggerTimingOf(db: DB, q: UpdownQuery, sinceSec: number): TimingBucket[] | null {
   if (!q.coin || !q.duration) return null;

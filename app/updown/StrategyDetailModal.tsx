@@ -313,7 +313,7 @@ function OverviewTab({
           </div>
         )}
       </DetailSection>
-      {/* triggerTiming 只在请求带 coin + duration 时给(弹窗恒带);与结局分布
+      {/* triggerTiming 在请求带 coin + duration 时才有值(弹窗恒带,否则 null);与结局分布
           同一批轮(按 UTC 日对齐),不受轮明细的筛选与分页影响。 */}
       <DetailSection
         title={t("止损时点分布")}

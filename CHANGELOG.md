@@ -37,6 +37,43 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-10-14 — Up/Down sim: when the stop fired, as a statistic and as an export
+
+The reversal rate on `/updown` said how often the stop hit the eventual winner, but not *when* in the window
+stops fire — and the strategy question is exactly that: does a stop at 0:20 mean something different from
+one at 4:40? Every cycle now records the second inside its window at which its first stop triggered, and
+that number becomes a chart in the strategy detail modal and a column in a new CSV export.
+
+What changes:
+
+- **`trigger_offset_sec` on every cycle**: seconds from window start to the first stop trigger (three
+  decimals, NULL = never triggered; the trigger, not the fill, which comes `execDelayMs` later). It is
+  written together with the triggers; existing databases get the column from the column guard plus a
+  one-time backfill from the stored triggers on first open, logged as
+  `[updown] schema: backfilled trigger_offset_sec for N cycles`. Because that check runs on every
+  database open, a partial index and a read-only probe keep it constant-time and free of write locks.
+- **"止损时点分布" in the detail modal**: settled, triggered cycles in ten equal buckets (30 s each for 5m,
+  90 s for 15m), each bar stacked by outcome in the same colours as the outcome mix, with cycles ·
+  reversal rate on top and the counts and net P&L on hover. Reversals use the reversal rate's own rule —
+  the winner side was actually sold — and the window is aligned to UTC days like the daily rollups, so
+  the buckets add up to the card's triggered cycles, reversals and net P&L (once the window reaches the
+  90-day cycle retention, the oldest day is partly pruned: roughly 0.5–1% short).
+- **Trigger column as `side +m:ss`** (for example `down +4:21`) in the cycles table and in the replay's
+  fill table, floored to the second like the buckets, instead of rounded seconds.
+- **`GET /api/updown/cycles.csv`**: one row per cycle, 28 fixed columns (window, outcome, flags, the first
+  trigger's side and offset plus each side's own offset, the first fill's bids, price and shares, and the
+  cycle's slippage, fee, proceeds, redemption, gross and net P&L and winner). Filters `coin / duration /
+  days` (default 30, max 365) `/ status` (`settled|void|all`, default `all`) `/ variant`; at most 50,000
+  rows, newest first, with `X-Truncated: 1` when cut; same visibility rules as `/api/updown`; rate-limited
+  to 6 requests a minute per IP and 30 overall; plain numbers with an ASCII minus. The modal's cycles tab
+  has an "导出 CSV" button for the strategy on screen. It is a site export, not part of the API contract
+  (`docs/api-access.md` §16).
+
+After deploying: the first start logs the added column and the backfill count once; later starts log
+neither. Design: `docs/plans/2026-10-13-updown-sim-design.md` §3 and §17.
+
+Commits: `1a3c0c8`, `826e781`, `c399a01`, `2eb258e`.
+
 ### 2026-10-14 — Up/Down recorder: one WebSocket per market
 
 The first week of `/updown` recording in production was almost entirely voided: of 328 windows in seven

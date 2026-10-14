@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+import { useRef, useState } from "react";
 import { useLang } from "../i18n";
 
 /**
- * 详情弹窗「轮明细」标题条右侧的「导出 CSV」(/api/updown/cycles.csv)。本身是普通链接:页面公开时
- * 浏览器按 Content-Disposition 直接下载,也能右键另存 / 复制地址。预览模式(?preview=admin,页面还没
- * 公开)下导出端点只认 x-admin-token,而链接带不了请求头 —— 点击时改成带令牌 fetch、存成文件
- * (同 /manage 走查报告下载的写法),否则管理员看得到的数据却导不出来。
+ * 详情弹窗「轮明细」标题条右侧的「导出 CSV」(/api/updown/cycles.csv)。一律 fetch → blob 存文件,
+ * 从不让浏览器直接导航到导出地址:429(限流)/ 404(未公开)/ 500 的响应就不会顶掉 /updown 页面,
+ * 失败时按钮旁一行「导出失败:…」。预览模式(?preview=admin,页面还没公开)下请求带 x-admin-token ——
+ * 导出端点只认它(同 /manage 走查报告下载的写法)。下载在飞时按钮置灰,再用 ref 挡住同一帧里的连点
+ * (状态更新要等下一次渲染才生效),不会同时起两次下载。
  */
 export function ExportCsvLink({
   href,
@@ -19,19 +20,19 @@ export function ExportCsvLink({
   const { t } = useLang();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const onClick = async (e: MouseEvent<HTMLAnchorElement>) => {
-    const token = preview
-      ? (window.localStorage.getItem("adminToken") ?? "")
-      : "";
-    if (!token) return; // 公开访问:走浏览器默认下载
-    e.preventDefault();
-    setError(null);
+  const inFlight = useRef(false);
+  const download = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
+    setError(null);
     try {
-      const res = await fetch(href, {
-        cache: "no-store",
-        headers: { "x-admin-token": token },
-      });
+      const headers: Record<string, string> = {};
+      const token = preview
+        ? (window.localStorage.getItem("adminToken") ?? "")
+        : "";
+      if (token) headers["x-admin-token"] = token;
+      const res = await fetch(href, { cache: "no-store", headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const name =
@@ -47,6 +48,7 @@ export function ExportCsvLink({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -64,14 +66,15 @@ export function ExportCsvLink({
           {t("导出失败：{msg}", { msg: error })}
         </span>
       ) : null}
-      <a
+      <button
+        type="button"
         className="ds-btn ds-btn--sm"
-        href={href}
-        onClick={onClick}
+        onClick={() => void download()}
+        disabled={busy}
         aria-busy={busy}
       >
         {t("导出 CSV")}
-      </a>
+      </button>
     </span>
   );
 }
