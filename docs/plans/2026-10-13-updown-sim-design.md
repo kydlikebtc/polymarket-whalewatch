@@ -78,6 +78,8 @@ Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）�
 | 0.15 | 0.1411 | 14.1% |
 | 0.20 | 0.1888 | 18.9% |
 
+**止损时点**（2026-10-14 加，页面见 §9、导出见 §17）：每轮记 `trigger_offset_sec` = (首个止损触发的 `tsMs` − `window_start` · 1000) / 1000，单位秒、保留 3 位小数，`NULL` = 未触发。两边都触发时取更早的一边（`triggers[0]`，按时间升序落库）；记的是触发时刻，不是成交时刻（成交还要再等 `execDelayMs`）。止损时点分布把**已结算且触发**的轮按它分进固定 10 个等宽桶（5m 每桶 30 秒、15m 每桶 90 秒；`offset ≥ 周期秒数` 归末桶、`< 0` 归首桶，正常都不出现），每桶给：轮数 n、三种触发结局各自的轮数（按标签，三者之和恒等于 n）、反转数、反转率 = 反转数 / n（n = 0 为空）、净盈亏合计（费未知的轮按毛利，同日汇总）。反转判据与上面的反转率完全相同——**赢方被卖出**才算：「赢方卖出、输方触发未成交」的 `both_stopped` 带 `unfilled` 标记但仍是反转，「赢方始终未成交」的不算，所以不按标记判。时间窗按 UTC 日对齐、与日汇总同一批轮，各桶之和与战绩全景对得上：Σn = 触发轮数、Σ反转 = 反转数、Σ净盈亏 = 净盈亏（`days` 超过轮明细保留期时只数得到还留着的轮）。页面上的「m:ss」一律向下取整到秒（29.999 秒写 `0:29`、落第一桶）。
+
 **诚实性规则**：
 
 - 窗口内录制器连接中断累计超过 2 秒的轮标 `void`，默认剔除并单独计数（断线期间止损可能已该触发，不能假装没发生）。引擎重启让当窗所有轮 `void`。
@@ -148,7 +150,7 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 | 表 | 键 | 主要列 |
 | --- | --- | --- |
 | `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_gz（路径 JSON 的 gzip）、resolved_at、discovered_at |
-| `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at |
+| `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、triggers_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at、trigger_offset_sec（首个止损触发距窗口起点的秒数，3 位小数，NULL = 未触发，口径见 §3；2026-10-14 加列：`saveCycleProgress` / `settleMarket` 与 `triggers_json` 同步写，已有的库由建表守卫 `ADD COLUMN` 补列后按 `json_extract(triggers_json, '$[0].tsMs')` 一次性回填，坏 JSON / 缺 `tsMs` 的行跳过；回填每次 openDb 都跑：先只读探测、有待回填的行才 UPDATE（0 行的 UPDATE 也要 WAL 写锁），部分索引 `idx_updown_cycles_offset_backfill`（`WHERE trigger_offset_sec IS NULL AND triggers_json != '[]'`）正常为空，稳态常数时间、不拿写锁） |
 | `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
 | `updown_sessions` | 自增 | condition_id（所属市场；2026-10-14 起每个市场一条连接，此前按 5 分钟窗口开的旧行为 NULL）、opened_at、closed_at、window_start（所属市场的窗口起点）、assets（每市场 2）、msgs、reconnects、downtime_ms（该市场窗口内没有可用连接的毫秒数）、errors / skipped（录制器的错误数与预筛跳过数，与其它计数一样在关连接时落库；2026-10-14 终审修复波加列）、error、last_close（最近一次断线的 `<code> <reason>`，判死为 `- silent`，整段没断过线为 NULL；2026-10-14 线上事故修复加列）。两列新列由建表守卫 `ADD COLUMN` 补到已有的库；会话行保留 7 天 |
 
@@ -215,11 +217,12 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
 
 | 端点 | 鉴权 | 上游 | 用途 |
 | --- | --- | --- | --- |
-| `GET /api/updown` | 公开（`publicVisible` 关时非管理员得 `{visible:false}`）| 零 | 页面馈送：录制器状态、汇总、16 格指标、日净值曲线、分页轮明细、生效配置 |
+| `GET /api/updown` | 公开（`publicVisible` 关时非管理员得 `{visible:false}`）| 零 | 页面馈送：录制器状态、汇总、16 格指标、日净值曲线、分页轮明细、生效配置；同时带 `coin` 与 `duration` 时另给 `triggerTiming`（止损时点分布，§3） |
 | `GET /api/updown/cycle/[id]` | 同上 | 零 | 单轮含 fills 与路径，供回放 |
+| `GET /api/updown/cycles.csv` | 同上（隐藏态非管理员 404 `{visible:false}`）+ `guardExpensive` 每 IP 6 次 / 全局 30 次每分钟 | 零 | 轮明细 CSV 导出（§17） |
 | `GET/POST /api/admin/updown` | `checkWriteAccess` → `guardExpensive` → zod → `openDb` | 零 | 读写 `updown_sim` 配置 |
 
-管理员识别沿用策略中心页的 `x-admin-token` 机制，响应带 `Vary: x-admin-token, cookie`。这三个端点是页面馈送，不进 `docs/api-access.md` 的端点总览表与可靠性承诺表，只在 §16 变更记录加一行说明（与 `/api/follow` 的 2026-09-17 条目同款）。
+管理员识别沿用策略中心页的 `x-admin-token` 机制，响应带 `Vary: x-admin-token, cookie`。这四个端点是页面馈送 / 站内导出，不进 `docs/api-access.md` 的端点总览表与可靠性承诺表，只在 §16 变更记录加一行说明（与 `/api/follow` 的 2026-09-17 条目同款）。
 
 ## 9. 页面 `/updown`（第一阶段形态）
 
@@ -236,8 +239,8 @@ A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函�
   - **卡片**：320 宽平铺；标题条（币种 + 周期 + 标签）→ 六格指标（净盈亏、反转率（副行为「(触发轮数) · 95%CI」）、触发率、平均每轮、平均滑点、已结算 · 剔除）→ 右下「查看详情 →」。还没有一轮结算的卡换成虚线灰底的「等待首轮结算」，领先卡蓝描边 + 蓝调阴影。
   - **标签**（列表、卡片、弹窗标题同一套）：领先（5m、15m 两组各评、每组至多一个：组内只在 `n ≥ 10` 的策略里比，净盈亏最高且严格高于第二名才标，候选不足两条或并列第一都不标；按组评是因为两组每轮本金不同，跨组比净盈亏永远偏向 15m）、样本不足 · n 轮（`0 < n < 10`，阈值复用策略中心 `LOW_SAMPLE_THRESHOLD`）、等待首轮（`n = 0`）、对照组（变体非主组）。
 - **详情弹窗**（宽 `min(1200px, 92vw)`，标题「币种 · 周期 · 变体」+ 同一套标签；每次打开回到总览；弹窗里不写 URL）。数据自取同一个 `/api/updown?variant=&coin=&duration=&days=`，轮明细筛选变化时再带 `status / scenario / flag`（页码回 1）与 `page`：
-  - **总览**：净值曲线（按日累计，只画本策略一条；还没有一轮结算时显示「暂无已结算数据」）；战绩全景十二格（净盈亏 / 毛盈亏 / 费用 / 反转率含 95%CI / 盈亏平衡反转率 / 触发率 / 平均每轮 / 平均盈 / 平均亏 / 平均滑点 / 已结算 · 剔除 / 触发未成交的亏损轮）；结局分布四段比例条 + 图例（未触发 / 止损打在输方 / 打在赢方 / 两边都触发，计数来自 `CellStats` 的 `nNoTrigger / nLoserStopped / nWinnerStopped / nBothStopped`）。
-  - **轮明细**：筛选结局 / 状态（已结算 / 剔除 / 已结算 + 剔除）/ 标记（开盘 15 秒内触发 / 部分成交 / 触发未成交）；列：窗口（链到该轮的 Polymarket 页）、触发边与秒偏移、触发买一、执行买一、成交均价、滑点、费、赎回、净盈亏、结局、标记；弹窗里只看一个币种 × 周期，「市场」列逐行同值故隐去（`CyclesTable` 的 `hideMarket`，默认仍带这一列）；「回放」列吸附在表格右缘，表比弹窗内容区宽时横向滚动也始终可见；每页 50 轮分页；「回放」叠第二层弹窗画买一路径、止损线、成交点与结算结果（回放开着时 Esc 只关回放）。
+  - **总览**：净值曲线（按日累计，只画本策略一条；还没有一轮结算时显示「暂无已结算数据」）；战绩全景十二格（净盈亏 / 毛盈亏 / 费用 / 反转率含 95%CI / 盈亏平衡反转率 / 触发率 / 平均每轮 / 平均盈 / 平均亏 / 平均滑点 / 已结算 · 剔除 / 触发未成交的亏损轮）；结局分布四段比例条 + 图例（未触发 / 止损打在输方 / 打在赢方 / 两边都触发，计数来自 `CellStats` 的 `nNoTrigger / nLoserStopped / nWinnerStopped / nBothStopped`）；止损时点分布（2026-10-14，口径见 §3，数据为响应的 `triggerTiming`）：每桶一根堆叠柱（打在输方 / 打在赢方 / 两边都触发，配色与结局分布同一套），横轴 `0:00 / 0:30 / … / 5:00`（15m 为 `0:00 / 1:30 / … / 15:00`），柱顶「轮数 · 反转率」，悬停整格看三段计数、反转率与净盈亏；没有已触发的轮显示「暂无已触发的轮」（`app/updown/TriggerTimingChart.tsx`，纯 SVG）。
+  - **轮明细**：筛选结局 / 状态（已结算 / 剔除 / 已结算 + 剔除）/ 标记（开盘 15 秒内触发 / 部分成交 / 触发未成交）；列：窗口（链到该轮的 Polymarket 页）、触发（首个止损触发的边 + 窗口内时刻，如 `down +4:21`；优先读 `trigger_offset_sec`，为空时按 `triggers[0]` 现算；回放成交表的触发列同一写法）、触发买一、执行买一、成交均价、滑点、费、赎回、净盈亏、结局、标记；弹窗里只看一个币种 × 周期，「市场」列逐行同值故隐去（`CyclesTable` 的 `hideMarket`，默认仍带这一列）；「回放」列吸附在表格右缘，表比弹窗内容区宽时横向滚动也始终可见；每页 50 轮分页；「回放」叠第二层弹窗画买一路径、止损线、成交点与结算结果（回放开着时 Esc 只关回放）；区块标题条右上「导出 CSV」（§17，带本弹窗的变体 / 币种 / 周期 / 天数，与轮明细当前的状态筛选无关）。
 - 公开访客在 `publicVisible` 关时看到「尚未公开」空态；管理员带令牌看全量。
 
 第二阶段：注册表扩到多个变体后，筛选条的变体切换自动出现（一次看一个变体的 16 条策略），KPI 的累计净盈亏与反转率随之切到该变体；「显示对照组」开关（请求带 `control=1`）留待第二阶段，对照组的行挂「对照组」标签。
@@ -347,3 +350,34 @@ TDD 逐模块，先红后绿：
 部署前真网冒烟（2026-10-14 04:41–05:04 UTC，本机经沙箱代理）：完整录到的 32 个市场窗口全部 downtime < 2 秒（29 个 0 秒，BTC 5m 三窗各约 1.1 秒），64 条连接共 3 次断线，全在 BTC 5m（`1013` ×2、`1006` ×1，各一次立即重连）；细节见实施计划「线上事故修复（2026-10-14）」。
 
 部署后核对：`/manage` 会话表的「最近关闭」不应再成片出现 `1013`；`/updown` 的剔除率应回落到「断线 > 2 秒」的真实少数；日志 `grep "ws closed"` 看 code 分布。
+
+## 17. 导出：`GET /api/updown/cycles.csv`（2026-10-14）
+
+给策略优化拿去本地分析的逐轮明细，零上游、只读库。实现：路由 `app/api/updown/cycles.csv/route.ts`，纯函数 `lib/updown/csv.ts`（`buildCyclesCsv` / `cyclesCsvFilename`），查询 `lib/updown/read.ts`（`parseCyclesExportQuery` / `listCyclesForExport`）。
+
+- **可见性与限流**：与 `/api/updown` 一致——`publicVisible` 关时非管理员 404 `{visible:false}`；对照组码同 `parseUpdownQuery` 的 `allowedCodes`（管理员或 `showControlGroup`，且请求带 `control=1`）。`guardExpensive("updown-csv", { perIp: 6, global: 30 })`，超限 429 纯文本。响应带 `Vary: x-admin-token, cookie`、`Cache-Control: private, max-age=60`。
+- **参数**：`coin` / `duration`（不带 = 全部）；`days`（默认 30、上限 365，与轮明细同样按秒截 since）；`status`（`settled` / `void` / `all`，默认 `all` = 已结算 + 剔除，进行中的轮不导）；`variant`（不带或空串 = 本次全部可见变体；带了只导这一个，不可见回落主变体，同 `/api/updown`）。
+- **行数**：单次最多 50,000 行，排序同轮明细（新窗口在前，同窗口按变体码、再按 id 倒序）；超出时截掉最旧的、响应带 `X-Truncated: 1`。第一阶段不带币种与周期导 30 天约 9.2 万行会截断；页面链接恒带币种与周期（弹窗最多 90 天，约 2.6 万行）不会截断。
+- **文件**：`Content-Disposition: attachment; filename="updown-cycles-<coin|all>-<duration|all>-<days>d.csv"`。表头即首行（不加 `#` 注释行，pandas / Excel 直接读），`\n` 换行、末尾换行；数字不加引号、ASCII 负号（CSV 面向工具，不用页面的 U+2212）、最多 6 位小数（抹掉浮点尾巴）；字符串按 RFC 4180 转义（复用 `lib/datasetExport.ts` 的 `csvField`）；空值一律空串。
+- **列**（固定顺序，只许往末尾追加）：
+
+| 列 | 含义 |
+| --- | --- |
+| `cycle_id` | `updown_cycles.id` |
+| `variant` / `coin` / `duration` | 变体码 / 币种 / 周期 |
+| `window_start_utc` / `window_start_unix` | 窗口起点（ISO 8601 UTC / Unix 秒） |
+| `slug` | gamma 事件 slug |
+| `status` / `scenario` / `void_reason` | `settled` 或 `void`；结局标签（剔除轮为空）；剔除原因码 |
+| `flags` | 标记，多个用竖线连接（如 `early_trigger\|unfilled`） |
+| `notional` / `shares` | 本金 / 每边份额 |
+| `trigger_side` / `trigger_offset_sec` | 首个止损触发的边与窗口内秒数（§3；列为空时按 `triggers[0]` 现算） |
+| `trigger_up_offset_sec` / `trigger_down_offset_sec` | 两边各自的触发秒数（该边没触发为空） |
+| `exec_bid` / `trigger_bid` / `avg_price` / `shares_sold` | **首笔**成交（按成交时间）的执行买一 / 触发买一 / 成交均价 / 股数（没成交为空） |
+| `slippage_usd` / `fee_usd` / `proceeds` / `redeem_usd` | 整轮滑点 / 费（未知为空）/ 卖出收入 / 赎回 |
+| `pnl_gross` / `pnl_net` | 整轮毛 / 净盈亏 |
+| `winner` | 结算赢方 `up` / `down`（剔除轮为空） |
+
+  剔除轮只记录触发与成交事实，金额列从未结算：`proceeds` / `slippage_usd` 为 0，`fee_usd` / `redeem_usd` / `pnl_gross` / `pnl_net` / `winner` 为空；分析时按 `status` 过滤。
+- **页面入口**：详情弹窗「轮明细」区块标题条右上「导出 CSV」（`app/updown/ExportCsvLink.tsx`），带本弹窗的 `variant / coin / duration / days`。它是普通链接（页面公开时浏览器按 `Content-Disposition` 直接下载）；预览模式（`?preview=admin`，页面未公开）下导出端点只认 `x-admin-token`、链接带不了请求头，点击时改为带令牌 fetch 再存成文件。
+- **日志**：每次导出一行 `[updown] cycles.csv rows=N [TRUNCATED] variants=… coin=… duration=… days=… status=… admin=… Xms`，失败一行 `[updown] cycles.csv export failed: …`（返回 500 纯文本）。
+- 站内导出，与 `/api/updown` 同款不在 `docs/api-access.md` 的契约里，只在其 §16 变更记录登记。
