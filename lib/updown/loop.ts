@@ -669,9 +669,11 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       return sum;
     }
 
-    // 0b. 单独关闭的策略:在跑的市场关连接、整窗按 disabled 剔除(与总开关关闭同款),其它策略不受影响。
+    // 0b. 单独关闭的策略:窗口还没结束的在跑市场(含提前挂起、尚未开始的)关连接、整窗按 disabled 剔除,其它策略不受影响。
+    // 窗口已结束、还在收尾宽限(END_GRACE_SEC)里等尾部断线入账的不剔除:照常走第 3 步收尾,按真实覆盖率记结果
+    // (与总开关关闭不同 —— 那边在录市场一律剔除)。
     for (const [cid, lm] of [...live]) {
-      if (isStrategyEnabled(settings, lm.row.coin, lm.row.duration)) continue;
+      if (isStrategyEnabled(settings, lm.row.coin, lm.row.duration) || nowSec >= lm.row.window_end) continue;
       if (voidLive(cid, "disabled", nowSec)) {
         sum.voided++;
         console.warn(`[updown] strategy ${marketTypeKey(lm.row.coin, lm.row.duration)} disabled: void ${lm.row.slug}`);

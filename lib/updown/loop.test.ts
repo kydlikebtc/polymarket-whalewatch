@@ -1251,6 +1251,37 @@ describe("createUpdownRunner · 每条策略单独开关", () => {
     db.close();
   });
 
+  it("收尾宽限内的窗口不因策略关闭被剔除:窗口已结束、还在等收尾评估的市场照常 ended(按真实覆盖率),连接到收尾才关;同键还在跑的窗口照样 disabled 剔除", async () => {
+    const { db, tick } = setup();
+    await tick(T0 - 20); // T0 的 btc 5m / 15m 挂起、各开连接
+    await tick(T0 + 35); // 上一窗口的两个收尾
+    const t0 = sessionOf("btc-5m-1800000000-up");
+    t0.downtimeOverrideMs = 1500; // 真实覆盖率:1.5 秒 < 2 秒,有效窗口
+    await tick(T0 + 290); // T0+300 的 btc 5m 进入挂起提前量 → 挂起(它的窗口还没开始,但已在跑)
+    switches(db, ["btc_5m"]);
+    const s = await tick(T0 + 305); // T0 窗口已在 T0+300 结束,还在 15 秒收尾宽限里
+    // T0 的市场:不剔除,仍在等收尾,连接照开(收尾评估要用它的断线记录)
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(t0.stopped).toBe(false);
+    // 同键、窗口还没结束的 T0+300 市场:整窗 disabled 剔除
+    expect(store.listCyclesOf(db, "btc-5m-1800000300")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(sessionOf("btc-5m-1800000300-up").stopped).toBe(true);
+    expect(s.voided).toBe(1);
+    // 到收尾:照常 ended、按真实覆盖率记 1.5 秒,收尾后才关连接;它从没被当成 disabled 剔除
+    const e = await tick(T0 + 320);
+    expect(e).toMatchObject({ ended: 1, voided: 0 });
+    expect(store.getMarket(db, "btc-5m-1800000000")).toMatchObject({ status: "ended", downtime_sec: 1.5 });
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "ended", void_reason: null });
+    expect(t0.stopped).toBe(true);
+    expect(warns().filter((m) => m.startsWith("[updown] strategy btc_5m disabled: void"))).toEqual([
+      "[updown] strategy btc_5m disabled: void btc-updown-5m-1800000300",
+    ]);
+    // 随后照常结算,进日汇总的 n
+    expect((await tick(T0 + 400)).settled).toBe(1);
+    expect(store.listCyclesOf(db, "btc-5m-1800000000")[0]).toMatchObject({ status: "settled", scenario: "no_trigger" });
+    db.close();
+  });
+
   it("重新打开不需要特殊处理:下一拍发现层补上该策略的市场,T0 窗口在开始前挂起、整窗录到、照常 ended", async () => {
     const { batches, discover } = recordingDiscover();
     const { db, tick } = setup(true, { discover });
