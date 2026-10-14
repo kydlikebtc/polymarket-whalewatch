@@ -56,28 +56,34 @@ What changes:
   were already discovered are closed out at arming time without opening cycles, so they do not count as
   voided. A window it is still recording (including one armed just before it starts) has its connection
   closed and is voided whole as `disabled`, as with the master switch; a window that has already ended and
-  is only waiting out its 15-second tail check finishes normally and counts with its real coverage. Other
-  strategies are untouched. Switching it back on needs nothing special: the next tick's discovery picks it
-  up (a window already under way is armed late and, as always, voided if more than 2 s of it was missed).
-  Each change logs one line (`[updown] strategy btc_5m disabled` / `enabled`), skips and voids log their
-  own; the tick summary gains `strategiesOff` and the status row `disabledKeys`. With every strategy
-  switched off the discovery stall resets, as with the master off, so a stale gamma outage cannot turn the
-  loop red.
+  is only waiting out its tail check (15–25 s after the end) finishes normally and counts with its real
+  coverage. Other strategies are untouched, and a coin removed from the list counts as switched off.
+  Switching a strategy back on re-records nothing: windows closed out or voided while it was off stay that
+  way, the next tick's discovery adds the windows it never saw, and recording resumes from the first window
+  that was not closed out or voided (a window already under way is armed late and, as always, voided if
+  more than 2 s of it was missed). Each change logs one line (`[updown] strategy btc_5m disabled` /
+  `enabled`), skips and voids log their own; the tick summary gains `strategiesOff` and the status row
+  `disabledKeys`. With every strategy switched off the discovery stall resets, as with the master off, so a
+  stale gamma outage cannot turn the loop red.
 - **`/api/admin/updown`** takes an optional `disabledKeys` (valid keys only, at most 80, otherwise 400).
   Leaving it out keeps the stored value, so an older client cannot silently switch everything back on;
   sending `[]` turns everything on.
 - **`/manage → 涨跌模拟`** has a "策略开关" matrix under the switches: one row per coin (it follows the coin
   field as you type, and new coins start on), a 5m and a 15m checkbox, "全开 / 全关" per row, saved with
-  the existing button, and a note that says exactly what switching off does.
+  the existing button, and a note that says exactly what switching off does. With every strategy off
+  (master still on) the section header reads a neutral "全部策略已关闭" instead of the red "已启用但无连接".
 - **`/updown`**: `GET /api/updown` carries `disabledKeys` for everyone who can see the page. A
   switched-off strategy gets an amber "已停用" tag, as in the strategy centre, in the list, on its card
-  and in the detail modal's title, keeps its record, and no longer competes for "领先".
+  and in the detail modal's title, keeps its record, and no longer competes for "领先". With every strategy
+  off the recorder card says "全部策略已关闭" rather than "离线", and the "剔除" hover now names all three
+  causes: more than 2 s of downtime, an engine restart, or the strategy switched off.
 
 After deploying: every strategy starts switched on, so nothing changes until a switch is flipped in
 `/manage`; the engine picks a change up on its next tick. Design:
 `docs/plans/2026-10-13-updown-sim-design.md` §18.
 
-Commits: `8c34d43`, `9b3f7b1`, `0f08f87`, plus the public-page and docs commit that adds this entry.
+Commits: `8c34d43`, `9b3f7b1`, `0f08f87`, `a6ef908`, `89d728f`, plus the follow-up that aligns the copy
+with the behaviour.
 
 ### 2026-10-14 — Up/Down sim: when the stop fired, as a statistic and as an export
 

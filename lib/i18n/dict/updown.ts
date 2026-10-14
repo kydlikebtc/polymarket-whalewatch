@@ -27,11 +27,13 @@ export const DICT_UPDOWN: Record<string, string> = {
   "发现停滞 {sec} 秒（≥600 秒引擎扣心跳）":
     "Discovery stalled for {sec} s (≥600 s withholds the heartbeat)",
   离线: "Offline",
+  // 总开关开着、每条策略都在 /manage 单独关掉(合法状态,不是离线)。
+  全部策略已关闭: "All strategies switched off",
   已停用: "Disabled",
   已记录窗口: "Windows recorded",
   // KPI「已结算 · 剔除」一格的悬停说明(格名复用下方列表 / 卡片的「已结算 · 剔除」)。
-  "剔除 = 录制断线超过 2 秒的窗口，整窗剔除、不计入战绩":
-    "Voided = windows with more than 2 s of recorder downtime, voided whole and kept out of the record",
+  "剔除 = 未完整录到的窗口（断线超过 2 秒、引擎重启、策略关闭），整窗剔除、不计入战绩":
+    "Voided = windows not fully recorded (more than 2 s of downtime, an engine restart, or the strategy switched off), voided whole and kept out of the record",
   累计净盈亏: "Cumulative net PnL",
   反转率: "Reversal rate",
   // 反转率格 / 卡的悬停说明前半句(后接「· 95%CI lo–hi」);分母是触发轮数。

@@ -22,7 +22,7 @@ export type StrategyRow = {
   stats: CellStats | null;
   /** 已结算轮数。 */
   n: number;
-  /** 剔除(断线)轮数。 */
+  /** 剔除轮数:未完整录到的窗口(断线超过 2 秒、引擎重启、策略关闭)。 */
   nVoid: number;
   /** 0 < n < LOW_SAMPLE_THRESHOLD(与策略中心同一阈值)。 */
   lowSample: boolean;

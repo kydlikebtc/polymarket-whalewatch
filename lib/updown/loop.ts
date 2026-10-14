@@ -14,7 +14,7 @@ import {
 import { discoverMarkets, type DiscoveredMarket, type DiscoveryTarget } from "./discovery";
 import { createPathBuilder, type PathBuilder } from "./path";
 import { RecorderSession, type SessionOpts, type SessionStatus } from "./recorder";
-import { getUpdownSettings, isStrategyEnabled, type UpdownSettings } from "./settings";
+import { allStrategiesOff, getUpdownSettings, isStrategyEnabled, type UpdownSettings } from "./settings";
 import { DURATIONS, DURATION_SEC, marketTypeKey, slugFor, windowStart } from "./slugs";
 import * as store from "./store";
 import type { FeeInfo, Fill, Side, Trigger } from "./types";
@@ -725,7 +725,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       }
     }
     if (targets.length > 0) await runDiscovery(targets, nowSec, sum);
-    else if (settings.disabledKeys.length >= settings.coins.length * DURATIONS.length) {
+    else if (allStrategiesOff(settings)) {
       // 每条策略都单独关着 = 没有上游工作(同总开关关闭):停滞清零,不让一次旧的停滞在这期间判红。
       discoveryFailStreak = 0;
       discoveryStallSinceSec = null;

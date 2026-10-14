@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../db";
 import {
+  allStrategiesOff,
   DEFAULT_UPDOWN_SETTINGS,
   getUpdownSettings,
   isStrategyEnabled,
@@ -209,5 +210,27 @@ describe("isStrategyEnabled", () => {
     expect(isStrategyEnabled(off, "btc", "5m")).toBe(false);
     expect(isStrategyEnabled(off, "eth", "15m")).toBe(false);
     expect(isStrategyEnabled({ ...off, disabledKeys: [] }, "eth", "15m")).toBe(false);
+  });
+
+  it("删掉的币视为关闭:币种不在 coins 里 → false(它留下的 upcoming / 在跑市场按关闭处理)", () => {
+    const s = { ...on, coins: ["btc", "eth"], disabledKeys: [] };
+    expect(isStrategyEnabled(s, "eth", "5m")).toBe(true);
+    expect(isStrategyEnabled(s, "doge", "5m")).toBe(false);
+    expect(isStrategyEnabled(s, "doge", "15m")).toBe(false);
+  });
+});
+
+describe("allStrategiesOff", () => {
+  it("disabledKeys 覆盖全部 coins × [5m, 15m] 才算全部关闭(总开关开着时这是合法状态,不是故障)", () => {
+    const coins = ["btc", "eth"];
+    expect(allStrategiesOff({ coins, disabledKeys: ["btc_5m", "btc_15m", "eth_5m", "eth_15m"] })).toBe(true);
+    expect(allStrategiesOff({ coins, disabledKeys: ["btc_5m", "btc_15m", "eth_5m"] })).toBe(false);
+    expect(allStrategiesOff({ coins, disabledKeys: [] })).toBe(false);
+  });
+
+  it("币种为空不算全部关闭;不在 coins 里的键不参与判定", () => {
+    expect(allStrategiesOff({ coins: [], disabledKeys: [] })).toBe(false);
+    expect(allStrategiesOff({ coins: ["btc"], disabledKeys: ["btc_5m", "eth_15m"] })).toBe(false);
+    expect(allStrategiesOff({ coins: ["btc"], disabledKeys: ["btc_5m", "btc_15m", "eth_15m"] })).toBe(true);
   });
 });

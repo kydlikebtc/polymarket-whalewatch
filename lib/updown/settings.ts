@@ -72,13 +72,24 @@ function normalizeDisabledKeys(raw: unknown, coins: readonly string[]): string[]
   return coins.flatMap((c) => DURATIONS.map((d) => marketTypeKey(c, d))).filter((k) => wanted.has(k));
 }
 
-/** 一条策略(币种 × 周期)是否在跑:总开关是主闸,关着时恒 false;开着时看 disabledKeys。 */
+/**
+ * 一条策略(币种 × 周期)是否在跑:总开关是主闸,关着时恒 false;币种已从 coins 删掉的视为关闭(它留下的
+ * upcoming / 在跑市场按关闭处理);其余看 disabledKeys。
+ */
 export function isStrategyEnabled(
-  s: Pick<UpdownSettings, "enabled" | "disabledKeys">,
+  s: Pick<UpdownSettings, "enabled" | "coins" | "disabledKeys">,
   coin: string,
   duration: Duration,
 ): boolean {
-  return s.enabled && !s.disabledKeys.includes(marketTypeKey(coin, duration));
+  return s.enabled && s.coins.includes(coin) && !s.disabledKeys.includes(marketTypeKey(coin, duration));
+}
+
+/**
+ * 每条策略都单独关着:disabledKeys 覆盖全部 coins × [5m, 15m](币种为空不算)。总开关开着时这是合法状态、不是故障 ——
+ * 引擎据此清零发现停滞,运营页与 /updown 的录制状态显示中性的「全部策略已关闭」而不是红色。
+ */
+export function allStrategiesOff(s: Pick<UpdownSettings, "coins" | "disabledKeys">): boolean {
+  return s.coins.length > 0 && s.coins.every((c) => DURATIONS.every((d) => s.disabledKeys.includes(marketTypeKey(c, d))));
 }
 
 /** 只接受有限数字(JSON 里数值就是 number);null / "" / 布尔等一律回默认,不做 Number() 强转。 */

@@ -1282,6 +1282,30 @@ describe("createUpdownRunner · 每条策略单独开关", () => {
     db.close();
   });
 
+  it("删掉的币视为关闭:它留下的 upcoming 市场到挂起时刻不挂起(不开轮、不开连接、直接收档),在跑的整窗 disabled 剔除;留下的币照常", async () => {
+    const { db, tick } = setup();
+    switches(db, [], ["btc", "eth"]);
+    await tick(T0 - 100); // 发现 btc / eth 两币的当前 + 后 2 个窗口;进行中的四个(5m T0−300、15m T0−900)挂起
+    expect(store.getMarket(db, "eth-5m-1800000000")?.status).toBe("upcoming");
+    switches(db, [], ["btc"]); // 删掉 eth(disabledKeys 本来就空)
+    const s = await tick(T0 - 20);
+    // 挂起路径:eth 5m / 15m 的 T0 市场到了挂起时刻也不挂起 —— 没有轮、没有连接,直接收档
+    for (const cid of ["eth-5m-1800000000", "eth-15m-1800000000"]) {
+      expect(store.getMarket(db, cid)?.status).toBe("ended");
+      expect(store.listCyclesOf(db, cid)).toEqual([]);
+      expect(FakeSession.all.some((f) => f.opts.assets.includes(`${cid}-up`))).toBe(false);
+    }
+    expect(logs()).toContain("[updown] skip eth-updown-5m-1800000000: strategy eth_5m disabled");
+    // 在跑的 eth 市场同样按关闭剔除
+    expect(store.listCyclesOf(db, "eth-5m-1799999700")[0]).toMatchObject({ status: "void", void_reason: "disabled" });
+    expect(sessionOf("eth-5m-1799999700-up").stopped).toBe(true);
+    // btc 照常挂起 T0 的两个市场
+    expect(store.getMarket(db, "btc-5m-1800000000")?.status).toBe("live");
+    expect(store.getMarket(db, "btc-15m-1800000000")?.status).toBe("live");
+    expect(s).toMatchObject({ armed: 2, voided: 2, strategiesOff: 0 });
+    db.close();
+  });
+
   it("重新打开不需要特殊处理:下一拍发现层补上该策略的市场,T0 窗口在开始前挂起、整窗录到、照常 ended", async () => {
     const { batches, discover } = recordingDiscover();
     const { db, tick } = setup(true, { discover });

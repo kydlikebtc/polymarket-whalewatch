@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { UpdownSettings } from "../../lib/updown/settings";
+import {
+  allStrategiesOff,
+  type UpdownSettings,
+} from "../../lib/updown/settings";
 import type { RecorderStatus } from "../../lib/updown/store";
 import type { Variant } from "../../lib/updown/types";
 import { Tag } from "../ui";
@@ -260,6 +263,9 @@ export default function UpdownSection({ token }: { token: string }) {
               <Tag variant="up">
                 录制中 · {st.liveMarkets} 市场 · {msgsPerMin} 条/分
               </Tag>
+            ) : allStrategiesOff(data.settings) ? (
+              // 总开关开着、每条策略都单独关掉:合法状态,不是故障(引擎此时也不开任何连接)。
+              <Tag>全部策略已关闭</Tag>
             ) : (
               <Tag variant="down">已启用但无连接</Tag>
             )
@@ -430,8 +436,13 @@ export default function UpdownSection({ token }: { token: string }) {
         </table>
         <div className="note-strip">
           勾选只改草稿，随下方「保存」一起提交；保存后引擎下一拍（每 10
-          秒一拍）生效。生效那一拍，窗口还没结束的在跑市场（含已提前挂起、尚未开始的）整窗按 disabled 剔除、计入剔除；窗口已经结束、正在收尾评估（结束后约 15 秒内）的照常收尾，按真实结果计入。关闭前已发现、还没开始的窗口（至多 2
-          个）到挂起时刻不挂起、不开轮，不计入剔除。重新打开后下一拍由发现层补上；已经开始的当前窗口若被补上，会中途挂起，挂起前那段按断线计（超过 2 秒即整窗剔除），从下一个窗口起完整录制。新加的币默认启用；从币种里删掉的币，它的开关随之清掉。/updown 上关掉的策略挂琥珀色「已停用」标签（与策略中心一致）、不参与「领先」评定，战绩照常显示。
+          秒一拍）生效。生效那一拍，窗口还没结束的在跑市场（含已提前挂起、尚未开始的）整窗按
+          disabled 剔除、计入剔除；窗口已经结束、正在等收尾评估（结束后约 15–25
+          秒收尾）的照常收尾，按真实结果计入。关闭期间不再发现新窗口；关闭前已发现、还没开始的窗口（至多
+          2 个）到挂起时刻不挂起、不开轮、直接收档，不计入剔除。重新打开后，关闭期间已收档或已剔除的窗口不会补录：下一拍发现层只补还没发现过的窗口，录制从第一个没在关闭期间被收档或剔除的窗口恢复；当前窗口若是这时才补上的，会中途挂起，挂起前那段按断线计（超过
+          2 秒即整窗剔除），它之后的窗口完整录制。新加的币默认启用；从币种里删掉的币视同关闭（在跑窗口剔除、已发现的窗口到点收档），它的开关随之清掉，再加回来默认启用。/updown
+          上关掉的策略挂琥珀色「已停用」标签（与策略中心一致）、不参与「领先」评定，战绩照常显示；全部策略都关掉时，这里与
+          /updown 的录制状态显示「全部策略已关闭」，不再标红。
         </div>
       </div>
 
