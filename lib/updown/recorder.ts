@@ -1,0 +1,371 @@
+import {
+  EMPTY_BOOK,
+  applyLastTrade,
+  applyPriceChange,
+  fromSnapshot,
+  type AssetBook,
+  type PriceChange,
+} from "./bookState";
+
+// Polymarket 市场 WebSocket(2026-10-13 实测):订阅 {assets_ids, type:"market"},
+// 事件 book(全量)/ price_change(逐档 + best_bid/best_ask)/ last_trade_price /
+// tick_size_change。单个 BTC 5m 市场 25 秒 1.5 万条,所以 price_change 先做字符串
+// 预筛:买一 > 0.30 的变化与止损无关(第二阶段最高止损价 0.20),只计数不解析。
+
+export interface WsLike {
+  send(data: string): void;
+  close(): void;
+  onopen: ((ev: unknown) => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  onclose: ((ev: unknown) => void) | null;
+}
+
+export type WsFactory = (url: string) => WsLike;
+
+export const MARKET_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
+
+/** 允许多解析(0.31~0.39 不会命中,但 "0.3" 前缀的 0.3 / 0.30 / 0.300 命中),不允许少解析;"0"(买盘为空)必须命中。 */
+export const PRICE_CHANGE_PARSE_RE = /"best_bid":"0(?:\.(?:[012]\d*|30*))?"/;
+
+/** 同一类告警(连接失败 / 非 JSON 帧 / 消息处理失败)每 60 秒至多一行。 */
+export const WARN_THROTTLE_MS = 60_000;
+
+export interface SessionOpts {
+  assets: string[];
+  onBook: (assetId: string, book: AssetBook, tsMs: number) => void;
+  factory?: WsFactory;
+  nowMs?: () => number;
+  pingIntervalMs?: number;
+  deadAfterMs?: number;
+  backoffMs?: number[];
+}
+
+export interface SessionStatus {
+  connected: boolean;
+  msgs: number;
+  parsed: number;
+  skipped: number;
+  reconnects: number;
+  errors: number;
+  lastMsgMs: number | null;
+  startedAtMs: number | null;
+  /** 最近一次连接关闭的 code / reason(判死为 {code:null, reason:"silent"});服务端 1013「slow consumer」要靠它诊断。 */
+  lastClose: { code: number | null; reason: string } | null;
+}
+
+const defaultFactory: WsFactory = (url) => new WebSocket(url) as unknown as WsLike;
+
+export class RecorderSession {
+  readonly books = new Map<string, AssetBook>();
+  private ws: WsLike | null = null;
+  private stopped = false;
+  private connected = false;
+  private attempt = 0;
+  private msgs = 0;
+  private parsed = 0;
+  private skipped = 0;
+  private reconnects = 0;
+  private errors = 0;
+  private lastMsgMs: number | null = null;
+  /** 本条连接最近一次收到任何帧的时刻(open 时初始化):判死只看它,首帧之前同样可判死。 */
+  private lastRxMs: number | null = null;
+  private startedAtMs: number | null = null;
+  private downSince: number | null = null;
+  private lastClose: { code: number | null; reason: string } | null = null;
+  private readonly downtime: { from: number; to: number }[] = [];
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 告警节流状态(按 key):上次放行时刻与之后被压下的条数。 */
+  private readonly warnState = new Map<string, { lastMs: number; suppressed: number }>();
+  private readonly o: Required<SessionOpts>;
+
+  constructor(opts: SessionOpts) {
+    // 逐字段 ??:显式传 undefined 不得把默认值冲成 undefined(1ms 心跳 / 重连风暴)。
+    this.o = {
+      assets: opts.assets,
+      onBook: opts.onBook,
+      factory: opts.factory ?? defaultFactory,
+      nowMs: opts.nowMs ?? (() => Date.now()),
+      pingIntervalMs: opts.pingIntervalMs ?? 10_000,
+      // 判死阈值 = 1.5 × ping 间隔:PONG 往返几百毫秒,10 秒阈值没有余量,RTT 抖动会制造假断线。
+      deadAfterMs: opts.deadAfterMs ?? 15_000,
+      backoffMs: opts.backoffMs && opts.backoffMs.length > 0 ? opts.backoffMs : [500, 1000, 2000, 4000, 8000],
+    };
+  }
+
+  /** 幂等:第二次 start 不再开第二条连接。 */
+  start(): void {
+    if (this.startedAtMs != null) return;
+    this.startedAtMs = this.o.nowMs();
+    this.downSince = this.startedAtMs;
+    this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.clearTimers();
+    const ws = this.ws;
+    this.ws = null;
+    this.detach(ws);
+    try {
+      ws?.close();
+    } catch {
+      /* 已关或未开,忽略 */
+    }
+    const at = this.silenceStart(this.o.nowMs());
+    this.connected = false;
+    this.markDown(at);
+  }
+
+  /** 断线起点:连接中且静默已超过判死阈值 → 回溯到最后一帧;否则就是现在。 */
+  private silenceStart(now: number): number {
+    return this.connected && this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs
+      ? this.lastRxMs
+      : now;
+  }
+
+  status(): SessionStatus {
+    return {
+      connected: this.connected,
+      msgs: this.msgs,
+      parsed: this.parsed,
+      skipped: this.skipped,
+      reconnects: this.reconnects,
+      errors: this.errors,
+      lastMsgMs: this.lastMsgMs,
+      startedAtMs: this.startedAtMs,
+      lastClose: this.lastClose ? { ...this.lastClose } : null,
+    };
+  }
+
+  /** [fromMs, toMs) 内没有连接的毫秒数(含 start 之前、判死回溯到最后一帧的静默期)—— 轮 void 判定的依据。 */
+  downtimeMsWithin(fromMs: number, toMs: number): number {
+    const now = this.o.nowMs();
+    const spans = [...this.downtime];
+    if (this.startedAtMs == null) spans.push({ from: fromMs, to: toMs });
+    else if (this.startedAtMs > fromMs) spans.push({ from: fromMs, to: this.startedAtMs });
+    if (this.downSince != null) spans.push({ from: this.downSince, to: now });
+    // 连接中但静默已超过判死阈值(判死那一拍还没到):这段同样不可信,临时计入。
+    else if (this.silenceStart(now) !== now) spans.push({ from: this.lastRxMs as number, to: now });
+    let sum = 0;
+    for (const s of spans) sum += Math.max(0, Math.min(s.to, toMs) - Math.max(s.from, fromMs));
+    return sum;
+  }
+
+  private connect(): void {
+    if (this.stopped) return;
+    let ws: WsLike;
+    try {
+      ws = this.o.factory(MARKET_WS_URL);
+    } catch (e) {
+      this.errors++;
+      this.warnThrottled("connect", `[updown] ws connect failed: ${errMsg(e)}`);
+      this.scheduleReconnect();
+      return;
+    }
+    this.ws = ws;
+    // 每个回调都带身份守卫:被判死抛弃的旧 socket 迟到的事件不得碰新连接的状态。
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      const now = this.o.nowMs();
+      const down = this.downSince != null ? now - this.downSince : 0;
+      this.connected = true;
+      this.attempt = 0;
+      this.lastRxMs = now;
+      this.markUp(now);
+      console.log(`[updown] ws open assets=${this.o.assets.length} down=${down}ms reconnects=${this.reconnects}`);
+      ws.send(JSON.stringify({ assets_ids: this.o.assets, type: "market" }));
+      this.startPing();
+    };
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
+      this.handle(ev.data);
+    };
+    ws.onerror = (ev) => {
+      if (this.ws !== ws) return;
+      this.errors++;
+      const m = (ev as { message?: unknown } | null)?.message;
+      console.warn(`[updown] ws error${typeof m === "string" && m ? ` ${m}` : ""}`);
+    };
+    ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
+      const e = (ev ?? {}) as { code?: unknown; reason?: unknown };
+      // 服务端关连接之前可能已静默多时:断线起点同样回溯。
+      this.teardown(
+        { code: typeof e.code === "number" ? e.code : null, reason: typeof e.reason === "string" ? e.reason : "" },
+        this.silenceStart(this.o.nowMs()),
+      );
+    };
+  }
+
+  /** 连接失效的唯一收尾入口(onclose 与判死共用)。at = 断线起点(判死时回溯到最后一帧)。 */
+  private teardown(close: { code: number | null; reason: string }, at: number): void {
+    this.detach(this.ws);
+    this.ws = null;
+    this.connected = false;
+    this.lastClose = close;
+    this.clearTimers();
+    this.markDown(at);
+    if (this.stopped) return;
+    this.reconnects++;
+    console.warn(`[updown] ws closed code=${close.code ?? "-"} reason=${close.reason || "-"}, reconnect #${this.reconnects}`);
+    this.scheduleReconnect();
+  }
+
+  private detach(ws: WsLike | null): void {
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+  }
+
+  private scheduleReconnect(): void {
+    const delay = this.o.backoffMs[Math.min(this.attempt, this.o.backoffMs.length - 1)];
+    this.attempt++;
+    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+  }
+
+  private startPing(): void {
+    this.pingTimer = setInterval(() => {
+      const now = this.o.nowMs();
+      const ws = this.ws;
+      if (!ws) return;
+      if (this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs) {
+        // 对端静默:不等 onclose(Node/undici 对不回应的对端不挂计时器,可能几十秒都不触发),
+        // 就地接管:摘回调、收尾、重连,并把断线起点回溯到最后一帧 —— 静默期的盘口已不可信。
+        const silentSince = this.lastRxMs;
+        console.warn(`[updown] ws silent ${now - silentSince}ms, forcing reconnect`);
+        this.teardown({ code: null, reason: "silent" }, silentSince);
+        try {
+          ws.close();
+        } catch {
+          /* 忽略 */
+        }
+        return;
+      }
+      try {
+        ws.send("PING");
+      } catch {
+        this.errors++;
+      }
+    }, this.o.pingIntervalMs);
+  }
+
+  private clearTimers(): void {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
+
+  private markDown(at: number): void {
+    if (this.downSince == null) this.downSince = at;
+  }
+
+  private markUp(now: number): void {
+    if (this.downSince != null) {
+      this.downtime.push({ from: this.downSince, to: now });
+      this.downSince = null;
+    }
+  }
+
+  /**
+   * 同一 key 的告警每 WARN_THROTTLE_MS 至多放行一行(原先每 key 只记第一次:持续的落库失败在首行之后就看不见了)。
+   * 被压下的条数在下一次放行的那行末尾带出;errors 计数由调用方照常累加,不受节流影响。
+   */
+  private warnThrottled(key: string, line: string): void {
+    const now = this.o.nowMs();
+    const st = this.warnState.get(key);
+    if (st && now - st.lastMs < WARN_THROTTLE_MS) {
+      st.suppressed++;
+      return;
+    }
+    const tail =
+      st && st.suppressed > 0
+        ? ` (+${st.suppressed} suppressed in the last ${Math.round((now - st.lastMs) / 1000)}s)`
+        : "";
+    this.warnState.set(key, { lastMs: now, suppressed: 0 });
+    console.warn(`${line}${tail}`);
+  }
+
+  private handle(data: unknown): void {
+    this.msgs++;
+    const now = this.o.nowMs();
+    // 超过判死阈值的静默在判死那一拍之前自愈:这段同样不可信,晚到的帧把缺口补记进断线区间。
+    if (this.downSince == null && this.lastRxMs != null && now - this.lastRxMs > this.o.deadAfterMs) {
+      this.downtime.push({ from: this.lastRxMs, to: now });
+    }
+    this.lastMsgMs = now;
+    this.lastRxMs = now;
+    const s = typeof data === "string" ? data : String(data);
+    if (s === "PONG") return;
+    if (s.includes('"event_type":"price_change"') && !PRICE_CHANGE_PARSE_RE.test(s)) {
+      this.skipped++;
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(s);
+    } catch {
+      this.errors++;
+      this.warnThrottled("nonjson", `[updown] ws non-JSON frame: ${s.slice(0, 80)}`);
+      return;
+    }
+    this.parsed++;
+    try {
+      for (const m of Array.isArray(parsed) ? parsed : [parsed]) {
+        if (m && typeof m === "object") this.apply(m as Record<string, unknown>, now);
+      }
+    } catch (e) {
+      // 盘口状态或 onBook(含落库)抛错不能杀死宿主进程(WS 监听器里的异常会变成未捕获异常):
+      // 计数 + 节流告警(每 60 秒至多一行),丢掉这一帧。
+      this.errors++;
+      this.warnThrottled("apply", `[updown] ws message handling failed: ${errMsg(e)}`);
+    }
+  }
+
+  private apply(m: Record<string, unknown>, now: number): void {
+    const ts = Number(m.timestamp);
+    const tsMs = Number.isFinite(ts) && ts > 0 ? ts : now;
+    switch (m.event_type) {
+      case "book": {
+        const id = String(m.asset_id ?? "");
+        if (!id) return;
+        const book = fromSnapshot(
+          m as { bids?: unknown; asks?: unknown; timestamp?: unknown },
+          this.books.get(id) ?? EMPTY_BOOK,
+        );
+        this.books.set(id, book);
+        this.o.onBook(id, book, tsMs);
+        return;
+      }
+      case "price_change": {
+        const changes = Array.isArray(m.price_changes) ? m.price_changes : [];
+        for (const ch of changes as unknown[]) {
+          if (!ch || typeof ch !== "object") continue;
+          const c = ch as Record<string, unknown>;
+          const id = String(c.asset_id ?? "");
+          if (!id) continue;
+          const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, c as unknown as PriceChange, tsMs);
+          this.books.set(id, book);
+          this.o.onBook(id, book, tsMs);
+        }
+        return;
+      }
+      case "last_trade_price": {
+        const id = String(m.asset_id ?? "");
+        if (!id) return;
+        const book = applyLastTrade(this.books.get(id) ?? EMPTY_BOOK, m.price, tsMs);
+        this.books.set(id, book);
+        this.o.onBook(id, book, tsMs);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+}
+
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));

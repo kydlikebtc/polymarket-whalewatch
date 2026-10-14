@@ -202,7 +202,7 @@ lib/           133 modules — upstream clients, alert engine, smart-money scori
                 consensus/disagreement, strategy simulation, validation stats,
                 signal bus & delivery, Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
-worker/         the engine — 9 loops, embedded in Next or standalone
+worker/         the engine — self-scheduling loops, embedded in Next or standalone
 app/            Next.js dashboard: 14 pages, 27 API route handlers
 scripts/        dry-run · edge-audit · verify-digest · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md

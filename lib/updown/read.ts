@@ -1,0 +1,315 @@
+import { gunzipSync } from "node:zlib";
+import type { DB } from "../db";
+import type { PathJson } from "./path";
+import type { UpdownSettings } from "./settings";
+import { aggregateCells, equitySeries, type CellStats, type DailyRow } from "./stats";
+import { getRecorderStatus, utcDay, type UpdownCycleRow } from "./store";
+import type { Duration, Fill, Scenario, Side, Trigger, Variant } from "./types";
+import { VARIANTS } from "./variants";
+
+export interface UpdownQuery {
+  variant: string;
+  coin: string | null;
+  duration: Duration | null;
+  scenario: Scenario | null;
+  flag: string | null;
+  status: "settled" | "void" | "all";
+  days: number;
+  page: number;
+  pageSize: number;
+  includeControl: boolean;
+  /** 本次请求可见的变体码(主组,或主组 + 对照组);轮明细与日汇总都只在这个集合内取。 */
+  allowedCodes: string[];
+}
+
+const SCENARIOS: Scenario[] = ["no_trigger", "loser_stopped", "winner_stopped", "both_stopped"];
+const FLAGS = ["early_trigger", "partial", "unfilled"];
+
+function intParam(v: string | null, dflt: number, lo: number, hi: number): number {
+  // Number(null) === 0,缺参会被钳到下限;缺参 / 空串必须回默认。
+  const n = v == null || v.trim() === "" ? Number.NaN : Number(v);
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(hi, Math.max(lo, Math.round(n)));
+}
+
+export function parseUpdownQuery(
+  p: URLSearchParams,
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
+): UpdownQuery {
+  const pool = opts.variants ?? VARIANTS;
+  const includeControl = opts.includeControlAllowed && p.get("control") === "1";
+  const allowedCodes = pool.filter((v) => includeControl || v.primary).map((v) => v.code);
+  const primary = pool.find((v) => v.primary)?.code ?? "stop10_keep";
+  const variantRaw = p.get("variant") ?? primary;
+  // 不在可见集合里的变体(对照组对未授权访客)一律回落到主变体,而不是原样放行。
+  const variant = allowedCodes.includes(variantRaw) ? variantRaw : primary;
+  const coinRaw = (p.get("coin") ?? "").trim().toLowerCase();
+  const durRaw = p.get("duration");
+  const scRaw = p.get("scenario");
+  const flagRaw = p.get("flag");
+  const stRaw = p.get("status");
+  return {
+    variant,
+    coin: /^[a-z0-9]{2,10}$/.test(coinRaw) ? coinRaw : null,
+    duration: durRaw === "5m" || durRaw === "15m" ? durRaw : null,
+    scenario: SCENARIOS.includes(scRaw as Scenario) ? (scRaw as Scenario) : null,
+    flag: flagRaw && FLAGS.includes(flagRaw) ? flagRaw : null,
+    status: stRaw === "void" || stRaw === "all" ? stRaw : "settled",
+    days: intParam(p.get("days"), 30, 1, 365),
+    page: intParam(p.get("page"), 1, 1, 100_000),
+    pageSize: intParam(p.get("pageSize"), 50, 1, 200),
+    includeControl,
+    allowedCodes,
+  };
+}
+
+export interface CycleView {
+  id: number;
+  conditionId: string;
+  slug: string;
+  variant: string;
+  coin: string;
+  duration: Duration;
+  windowStart: number;
+  notional: number;
+  shares: number;
+  status: string;
+  scenario: Scenario | null;
+  flags: string[];
+  fills: Fill[];
+  triggers: Trigger[];
+  proceeds: number;
+  feeUsd: number | null;
+  slippageUsd: number;
+  redeemUsd: number | null;
+  pnlGross: number | null;
+  pnlNet: number | null;
+  winner: Side | null;
+  voidReason: string | null;
+}
+
+type JoinedCycleRow = UpdownCycleRow & { slug: string; winner: number | null };
+
+function parseJson<T>(s: string, fallback: T): T {
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function rowToCycleView(r: JoinedCycleRow): CycleView {
+  return {
+    id: r.id,
+    conditionId: r.condition_id,
+    slug: r.slug,
+    variant: r.variant,
+    coin: r.coin,
+    duration: r.duration,
+    windowStart: r.window_start,
+    notional: r.notional,
+    shares: r.shares,
+    status: r.status,
+    scenario: (r.scenario as Scenario | null) ?? null,
+    flags: parseJson<string[]>(r.flags_json, []),
+    fills: parseJson<Fill[]>(r.fills_json, []),
+    triggers: parseJson<Trigger[]>(r.triggers_json, []),
+    proceeds: r.proceeds,
+    feeUsd: r.fee_usd,
+    slippageUsd: r.slippage_usd,
+    redeemUsd: r.redeem_usd,
+    pnlGross: r.pnl_gross,
+    pnlNet: r.pnl_net,
+    winner: r.winner == null ? null : r.winner === 0 ? "up" : "down",
+    voidReason: r.void_reason,
+  };
+}
+
+export function listCycles(
+  db: DB,
+  q: UpdownQuery,
+  sinceSec: number,
+): { rows: CycleView[]; total: number } {
+  const where: string[] = ["c.window_start >= ?", "c.variant = ?"];
+  const args: (string | number)[] = [sinceSec, q.variant];
+  // 兜底:哪怕 variant 被改成不可见的码,也只在可见集合内取。
+  where.push(`c.variant IN (${q.allowedCodes.map(() => "?").join(",")})`);
+  args.push(...q.allowedCodes);
+  if (q.coin) {
+    where.push("c.coin = ?");
+    args.push(q.coin);
+  }
+  if (q.duration) {
+    where.push("c.duration = ?");
+    args.push(q.duration);
+  }
+  if (q.scenario) {
+    where.push("c.scenario = ?");
+    args.push(q.scenario);
+  }
+  if (q.flag) {
+    where.push("c.flags_json LIKE ?");
+    args.push(`%"${q.flag}"%`);
+  }
+  if (q.status === "settled") where.push("c.status = 'settled'");
+  else if (q.status === "void") where.push("c.status = 'void'");
+  else where.push("c.status IN ('settled','void')");
+  const sql = `FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`;
+  const total = (db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...args) as { n: number }).n;
+  const rows = db
+    .prepare(`SELECT c.*, m.slug, m.winner ${sql} ORDER BY c.window_start DESC, c.variant, c.id DESC LIMIT ? OFFSET ?`)
+    .all(...args, q.pageSize, (q.page - 1) * q.pageSize) as JoinedCycleRow[];
+  return { rows: rows.map(rowToCycleView), total };
+}
+
+export interface RecorderStatusView {
+  enabled: boolean;
+  updatedAt: number | null;
+  connected: number;
+  liveMarkets: number;
+  msgsPerSec: number | null;
+  lastMsgAgeSec: number | null;
+  pendingSettlement: number;
+  stuck: number;
+  /** 发现层连续找不到市场的批次数(诊断)。 */
+  discoveryFailStreak: number;
+  /** 发现层停滞秒数;≥ 600 时引擎已扣心跳,/api/health 将判红。 */
+  discoveryStallSec: number;
+}
+
+export interface UpdownView {
+  recorder: RecorderStatusView;
+  summary: { markets: number; settledCycles: number; voidCycles: number; primary: CellStats | null };
+  cells: CellStats[];
+  totals: CellStats[];
+  curves: Record<string, { day: string; cum: number }[]>;
+  cycles: { rows: CycleView[]; total: number; page: number; pageSize: number };
+  variants: Variant[];
+  coins: string[];
+  notional: Record<Duration, number>;
+  /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
+  execDelayMs: number;
+  query: UpdownQuery;
+  generatedAt: number;
+}
+
+export function buildUpdownView(
+  db: DB,
+  q: UpdownQuery,
+  settings: UpdownSettings,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): UpdownView {
+  const sinceSec = nowSec - q.days * 86_400;
+  const codes = q.allowedCodes;
+  const variants = VARIANTS.filter((v) => codes.includes(v.code));
+  const placeholders = codes.map(() => "?").join(",");
+  const daily = db
+    .prepare(`SELECT * FROM updown_daily WHERE day >= ? AND variant IN (${placeholders}) ORDER BY day`)
+    .all(utcDay(sinceSec), ...codes) as DailyRow[];
+  const cells = aggregateCells(daily, "cell");
+  const totals = aggregateCells(daily, "variant");
+  const curves: Record<string, { day: string; cum: number }[]> = {};
+  for (const [k, series] of equitySeries(daily.filter((r) => r.variant === q.variant))) curves[k] = series;
+  const status = getRecorderStatus(db);
+  const count = (sql: string, ...args: (string | number)[]) =>
+    (db.prepare(sql).get(...args) as { n: number }).n;
+  // 状态行可能来自旧版本引擎或损坏:缺 sessions 时按空处理,不让整个视图 500。
+  const sessions = Array.isArray(status?.sessions) ? status.sessions : [];
+  const lastMsgMs = sessions.reduce<number | null>(
+    (m, s) => (s.lastMsgMs != null && (m == null || s.lastMsgMs > m) ? s.lastMsgMs : m),
+    null,
+  );
+  const primaryTotals = totals.find((t) => t.variant === (variants.find((v) => v.primary)?.code ?? "stop10_keep")) ?? null;
+  return {
+    recorder: {
+      enabled: status?.enabled ?? false,
+      updatedAt: status?.updatedAt ?? null,
+      connected: sessions.filter((s) => s.connected).length,
+      liveMarkets: status?.liveMarkets ?? 0,
+      msgsPerSec: status?.msgsPerSec ?? null,
+      lastMsgAgeSec: lastMsgMs != null ? Math.max(0, nowSec - Math.floor(lastMsgMs / 1000)) : null,
+      // 与 store.listSettleable 同一谓词:只数还要去问 gamma 的市场(全 void 的不算)。
+      pendingSettlement: count(
+        `SELECT COUNT(*) AS n FROM updown_markets m WHERE m.status = 'ended'
+           AND EXISTS (SELECT 1 FROM updown_cycles c WHERE c.condition_id = m.condition_id AND c.status = 'ended')`,
+      ),
+      stuck: count("SELECT COUNT(*) AS n FROM updown_markets WHERE status = 'stuck'"),
+      discoveryFailStreak: status?.discoveryFailStreak ?? 0,
+      discoveryStallSec: status?.discoveryStallSec ?? 0,
+    },
+    // 汇总与矩阵同源(日汇总),口径一致:已记录窗口 = 主变体的 结算 + 剔除 轮数(每个市场恰一轮)。
+    summary: {
+      markets: primaryTotals ? primaryTotals.n + primaryTotals.nVoid : 0,
+      settledCycles: totals.reduce((a, t) => a + t.n, 0),
+      voidCycles: totals.reduce((a, t) => a + t.nVoid, 0),
+      primary: primaryTotals,
+    },
+    cells,
+    totals,
+    curves,
+    cycles: { ...listCycles(db, q, sinceSec), page: q.page, pageSize: q.pageSize },
+    variants,
+    coins: settings.coins,
+    notional: settings.notional,
+    execDelayMs: settings.execDelayMs,
+    query: q,
+    generatedAt: nowSec,
+  };
+}
+
+export interface CycleDetail {
+  cycle: CycleView;
+  market: {
+    slug: string;
+    coin: string;
+    duration: Duration;
+    windowStart: number;
+    windowEnd: number;
+    winner: Side | null;
+    downtimeSec: number;
+    msgCount: number;
+  };
+  path: PathJson | null;
+}
+
+/** path_gz(store.endMarket 写入的 gzip)→ PathJson;解不开 / 不是 JSON 记一行警告并按「无路径」处理,不让回放 500。 */
+function decodePath(gz: Buffer | null, cycleId: number): PathJson | null {
+  if (gz == null) return null;
+  try {
+    return JSON.parse(gunzipSync(gz).toString("utf8")) as PathJson;
+  } catch (e) {
+    console.warn(
+      `[updown] cycle ${cycleId}: path_gz undecodable (${gz.length} bytes): ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return null;
+  }
+}
+
+/** allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null)。 */
+export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly string[]): CycleDetail | null {
+  const r = db
+    .prepare(
+      `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_gz
+         FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE c.id = ?`,
+    )
+    .get(id) as
+    | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_gz: Buffer | null })
+    | undefined;
+  if (!r) return null;
+  if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
+  const cycle = rowToCycleView(r);
+  return {
+    cycle,
+    market: {
+      slug: r.slug,
+      coin: r.coin,
+      duration: r.duration,
+      windowStart: r.window_start,
+      windowEnd: r.window_end,
+      winner: cycle.winner,
+      downtimeSec: r.downtime_sec,
+      msgCount: r.msg_count,
+    },
+    path: decodePath(r.path_gz, r.id),
+  };
+}

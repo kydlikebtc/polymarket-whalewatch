@@ -15,6 +15,8 @@
 // .env's PORT, else 3000. Pass your own -p to override entirely.
 import "dotenv/config";
 import { spawn } from "node:child_process";
+import { lstatSync, realpathSync } from "node:fs";
+import path from "node:path";
 
 const DEFAULT_PORT = "3000";
 
@@ -27,15 +29,44 @@ function resolvePort() {
   return DEFAULT_PORT;
 }
 
+// Turbopack refuses a `node_modules` symlink that resolves outside the project
+// root ("Symlink [project]/node_modules is invalid, it points out of the
+// filesystem root") — which is exactly what a git worktree sharing another
+// checkout's install looks like. Webpack resolves through the link fine, so in
+// dev we fall back to it automatically unless the caller picked a bundler.
+function nodeModulesEscapesProject() {
+  try {
+    const nm = path.resolve("node_modules");
+    if (!lstatSync(nm).isSymbolicLink()) return false;
+    const target = realpathSync(nm);
+    const root = realpathSync(process.cwd());
+    return !target.startsWith(root + path.sep);
+  } catch {
+    return false; // no node_modules at all — let next report that itself
+  }
+}
+
 const mode = process.argv[2] === "start" ? "start" : "dev";
 const extra = process.argv.slice(3); // forwarded to next, e.g. --webpack
 const port = resolvePort();
+
+const bundlerChosen = extra.some(
+  (a) => a === "--webpack" || a === "--turbopack" || a === "--turbo",
+);
+const bundlerArgs =
+  mode === "dev" && !bundlerChosen && nodeModulesEscapesProject() ? ["--webpack"] : [];
+if (bundlerArgs.length > 0) {
+  console.log(
+    "[dev-server] node_modules is a symlink outside the project (git worktree?) — " +
+      "Turbopack rejects that, falling back to --webpack",
+  );
+}
 
 // Respect a caller-supplied -p/--port instead of double-adding one.
 const callerSetPort = extra.some(
   (a) => a === "-p" || a === "--port" || a.startsWith("--port="),
 );
-const args = ["next", mode, ...extra, ...(callerSetPort ? [] : ["-p", port])];
+const args = ["next", mode, ...bundlerArgs, ...extra, ...(callerSetPort ? [] : ["-p", port])];
 
 console.log(
   `[dev-server] next ${args.slice(1).join(" ")}` +

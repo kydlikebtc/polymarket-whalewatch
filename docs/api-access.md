@@ -1165,6 +1165,10 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-10-13** 涨跌模拟单（`/updown`）上线。站内页面馈送 `GET /api/updown`、
+  `GET /api/updown/cycle/[id]` 与运营接口 `/api/admin/updown` **不在本契约内**（与 `/api/follow`
+  同款：随展示配置与管理令牌变化，不承诺字段稳定）。本契约内的端点与字段无任何变化。
+
 - **2026-09-23** 策略中心第五批（19 → 25 档）：新增 6 档（`relative_impact` /
   `signal_confluence` / `fresh_wallet_cohort` / `whale_follow_pregame` /
   `whale_follow_inplay` / `skill_consensus`），全部推送关、目前未在公开页展示。

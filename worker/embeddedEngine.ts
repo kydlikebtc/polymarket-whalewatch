@@ -42,6 +42,7 @@ import { fetchAskBook } from "../lib/orderBook";
 import { fetchPriceAt, fetchPriceSeries } from "../lib/priceHistory";
 import { runExitSimBackfill } from "../lib/exitCounterfactual";
 import { runMarketDailyCycle, SMALL_MIN_USD } from "../lib/marketDaily";
+import { createUpdownRunner } from "../lib/updown/loop";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
   createBackfillState,
@@ -697,6 +698,37 @@ export function startAlertEngine(): void {
   }
   // 150s 首跑:错峰在共识(30s)/证据回填(60s)/结算回填(90s)之后。
   setTimeout(marketDailyLoop, 150_000);
+
+  // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
+  // 每 10 秒一拍:发现下一窗口市场、按 5 分钟窗口开关 WebSocket 连接、挂起 /
+  // 收尾各轮、经 gamma 结算、裁剪。循环**始终**跳动,settings.enabled 只决定
+  // 开不开连接 —— 所以它进 lib/health 的阈值表而不进 CONDITIONAL_LOOPS。
+  // 判红的覆盖面(如实):① tick 抛出(库错 / 坏行 / 逻辑 bug)或卡死 → 不 beat;
+  // ② 录制启用且发现层已停滞 ≥ 600 秒墙钟(持续一个市场都没找到:gamma 持续故障,
+  // 此时不开会话、不挂起)→ tick 返回 healthy=false,同样不 beat(再 300 秒判红)。
+  // gamma 的单次失败与结算暂缺终局只打 [updown] warn / 进状态行,不判红。
+  // 设计:docs/plans/2026-10-13-updown-sim-design.md
+  const UPDOWN_INTERVAL_MS = 10_000;
+  const updown = createUpdownRunner(db);
+  let updownFails = 0;
+  async function updownLoop() {
+    try {
+      const s = await updown.tick(Math.floor(Date.now() / 1000));
+      if (s.line) console.log(`[updown] ${s.line}`);
+      if (s.healthy) {
+        updownFails = 0;
+        beat(db, "updown_sim");
+      } else {
+        console.warn(`[updown] unhealthy (discovery stalled ${s.discoveryStallSec}s, streak=${s.discoveryFailStreak}); withholding heartbeat`);
+      }
+    } catch (e) {
+      updownFails++;
+      console.error(`[engine] updown sim cycle failed (consecutive=${updownFails})`, e);
+    }
+    setTimeout(updownLoop, UPDOWN_INTERVAL_MS);
+  }
+  // 20s 首跑:在告警(立即)之后、共识(30s)之前;发现层只打 gamma,不占成交流预算。
+  setTimeout(updownLoop, 20_000);
 
   // --- Bot query loop (🎯 市场信号卡) ------------------------------------
   // DM the bot a Polymarket link / slug / conditionId → the market signal

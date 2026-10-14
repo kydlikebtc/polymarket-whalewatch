@@ -15,6 +15,7 @@ import XAccountsSection from "./XAccountsSection";
 import SignalsSection from "./SignalsSection";
 import MarketCardSection from "./MarketCardSection";
 import FollowDisplaySection from "./FollowDisplaySection";
+import UpdownSection from "./UpdownSection";
 import WalkforwardSection from "./WalkforwardSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
@@ -470,6 +471,7 @@ export default function ManagePage() {
               {lineSub === "followdisplay" && (
                 <FollowDisplaySection token={token} />
               )}
+              {lineSub === "updown" && <UpdownSection token={token} />}
             </>
           )}
           {tab === "pipes" && (

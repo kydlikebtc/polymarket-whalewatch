@@ -1,0 +1,325 @@
+# 涨跌模拟单：加密 5m / 15m Up or Down「拆分 + 止损」纸面批量模拟设计
+
+- 日期：2026-10-13
+- 状态：设计稿，待用户审阅后进入实施计划
+- 分支：`claude/polymarket-strategy-simulator-93b3a7`（起点 main = 1a0e724）
+- 相关：`docs/plans/2026-09-23-strategy-tiers-batch5-design.md`（策略中心的纸面口径与运营页同步惯例）
+
+## 0. 一页摘要
+
+Polymarket 对 8 个币种（BTC / ETH / SOL / XRP / DOGE / BNB / HYPE / ZEC）各滚动开设 5 分钟与 15 分钟的「Up or Down」市场，窗口对齐到 unix 时间的 300 秒 / 900 秒整数倍。本设计在现有引擎里新增一条常驻循环与一个 WebSocket 录制器，对每一个窗口按下面的机械策略做**纸面**模拟，并把结果按「币种 × 周期 × 变体」批量归档到新页面 `/updown`：
+
+1. 窗口开始前把固定金额拆分成等量的 Up 与 Down 份额（拆分是合约原语：$1 恒换 1 Up + 1 Down，无费无滑点，时机不影响成本）。
+2. 窗口开始那一刻两边各挂一个止损：该边**最优买价 ≤ 止损价**即按市价卖出，按当时买盘逐档撮合并扣吃单费。
+3. 窗口结束等结算，赎回手里剩下的份额（赢方每股 $1，输方 $0）。
+4. 下一个窗口重来。
+
+第一阶段只跑一个变体 `stop10_keep`（止损 0.10、第一边触发后另一边止损保留），覆盖 8 币 × 2 周期共 16 条曲线；第二阶段把注册表扩到 4 个止损价 × 2 种第二止损政策共 8 个变体。数据模型、API、引擎从第一天起就带变体维度，第二阶段只加注册表条目与页面矩阵的行。
+
+页面不进顶部导航，入口是直接 URL 与 `/manage` 分区里的链接；公开可见默认关。
+
+## 1. 问题陈述
+
+用户要验证的是一个与现有「跟谁买」完全不同的机械策略：它不预测方向，赌的是「一边跌到 0.10 之后很少再翻回来」。盈亏结构是小赢大亏（止损 0.10 时一轮赢约 +9.4%、反转一轮亏约 −81% 到 −91%），所以它只有在**反转率**低于盈亏平衡点时才成立，而反转率只能靠大样本实测。这类市场每天约 3000 个窗口（8 币 × 288 个 5m + 8 币 × 96 个 15m），16 个市场类型每类每天约 190 轮，一周即可得到有统计力的样本。
+
+现有策略中心（`lib/follow.ts`）的结构是「检测族产出候选 → 按现价开仓 → 持有到结算」，没有任何实时卖出路径（止损只有离线的 10 分钟蜡烛反事实，`lib/exitCounterfactual.ts`），订单簿只解析卖盘（`lib/orderBook.ts`），上游全是 REST 轮询、无 WebSocket。5 分钟市场的最后几秒价格从 0.3 掉到 0.01 只要一两秒，1 秒以上的轮询粒度恰好在止损最关键的时刻失真，因此这是一个新子系统，而不是策略中心加一档。
+
+## 2. 上游事实（2026-10-13 实测，免鉴权）
+
+| 事实 | 取值 / 依据 |
+| --- | --- |
+| 事件 slug | `<coin>-updown-<5m\|15m>-<窗口起始 unix 秒>`，如 `btc-updown-5m-1791878400`；`gamma /events?slug=` 可直取 |
+| 系列 | `btc-up-or-down-5m`（series id 10684，2025-11-21 起）、`btc-up-or-down-15m`（id 10192，2025-08-09 起）；其余币同构 |
+| 窗口字段 | 市场级 `eventStartTime` = 窗口开始，`endDate` = 窗口结束；事件级 `startDate` 是建市时间（提前约 24 小时），不是窗口开始 |
+| 接单时间 | `acceptingOrdersTimestamp` 约在窗口前 24 小时，所以窗口前拆分在真实操作上可行；窗口前盘口极薄（liquidity 数千美元） |
+| 结果与 token | `outcomes = ["Up","Down"]`，`clobTokenIds[0]` 是 Up、`[1]` 是 Down |
+| 费率 | `feesEnabled=true`、`feeType=crypto_fees_v2`、`feeSchedule={exponent:1, rate:0.07, takerOnly:true, rebateRate:0.2}`；`lib/fees.ts` 的 `takerFeeUsd` 直接复用 |
+| 最小价位 | `orderPriceMinTickSize=0.01`、`orderMinSize=5`；价格越过 0.96 / 0.04 后 CLOB 会切到 0.001 档（WS 有 `tick_size_change` 事件；逐笔成交里见过 0.999） |
+| 结算 | Chainlink BTC/USD 60 秒 TWAP，窗口末 TWAP ≥ 窗口初价格判 Up（平局 Up 赢）；窗口结束约 1 分钟后链上结算，gamma `closed=true`、`outcomePrices=["1","0"]`、`umaResolutionStatus=resolved`；`/v2/resolutions?condition=` 亦可读 |
+| 实时盘口 | `wss://ws-subscriptions-clob.polymarket.com/ws/market`，订阅消息 `{"assets_ids":[...],"type":"market"}`；Node 26 全局 `WebSocket` 可直接用。事件：`book`（全量买卖盘，时间戳毫秒）、`price_change`（逐档变化，带 `best_bid` / `best_ask`）、`last_trade_price`。单个 BTC 5m 市场 25 秒内收到 book 592 / price_change 14905 / last_trade_price 295 条 |
+| 买盘形状 | 0.01 到 0.14 每档数百到数千股的挂单常年存在（买彩票单），止损 0.10 附近深度以数百股计 |
+| 历史数据 | `/v2/prices-history` 对这类市场 404；`/v2/trades?condition=` 可翻出逐笔成交（秒级时间戳、含边与方向），无买盘，只能从最新往回翻页 |
+
+未验证、留给实施第一步的只读压测：16 个市场同时订阅的总消息率与解析 CPU；`price_change` 的 `size` 是该档新总量还是增量；是否需要应用层 PING 以及 PONG 语义；同一连接能否追加订阅。
+
+## 3. 策略语义（冻结）
+
+记一个市场的窗口为 [T0, T1)，本金 N，份额 S = N（每股 Up 与每股 Down 各 S 股）。
+
+| 周期 | 本金 N | 每边份额 S（拆分 $1 = 1 Up + 1 Down） | 止损触发时要卖的股数 |
+| --- | --- | --- | --- |
+| 5m | $20 | 20 | 20 |
+| 15m | $60 | 60 | 60 |
+
+> 勘误（2026-10-13 写实施计划时发现）：本表初稿写成 200 / 600 股，那是「用 N 美元按 0.10 买入」的算法，不适用于拆分。拆分只换出 N 股每边，止损卖的也只有 N 股，相对实测每档数百股的买盘，深度压力远小于初稿所述；撮合仍逐档走真实盘口，口径不变。
+
+1. **拆分**视为 T0 前完成，成本 N，零费零滑点。模拟不记录拆分时刻。
+2. **止损挂起**：T0 挂起两边，T1 撤销。触发条件：该边最优买价 ≤ 止损价 L（严格「≤」，与 0.01 档对齐）。只看最优买价，不看最新成交价与中间价。
+3. **撮合与滑点**：触发不等于成交。触发后经过执行延迟 `execDelayMs`（默认 250 毫秒，模拟真实机器人从看到买一到订单撮合的往返）在**当时的真实买盘阶梯**上卖 S 股，从买一向下逐档吃单，成交均价是各档加权均价，不是止损价、也不是触发时的买一；每档费用 = 股数 × rate × p × (1 − p)，rate 取该市场自己的 `feeSchedule`；`feesEnabled=false` 费为 0，费率缺失则该轮费标 `unknown` 并从扣费口径剔除。买盘不足则部分成交，余股持有到结算，该笔打 `partial`。每笔记录触发时买一、执行时买一、成交均价、吃到的档数，并单独记 `slippage_usd = (L − 成交均价) × 成交股数`，作为页面可见的独立指标。
+4. **第二止损政策** P：`keep` 第一边触发后另一边止损保留；`cancel` 第一边触发后立即撤掉另一边。
+5. **赎回**：结算后赎回剩余份额，赢方每股 $1、输方 $0。
+6. **盈亏**：`pnl_net = 卖出净收 + 赎回 − N`；`pnl_gross` 同式但不扣费。
+
+**结局分类**（统计的基本单元）：
+
+| 结局 | 定义 | L = 0.10 时每 $100 的近似盈亏 |
+| --- | --- | --- |
+| `no_trigger` | 两边都未触发，持有到结算 | 0 |
+| `loser_stopped` | 只触发了输方 | +9.37 |
+| `winner_stopped` | 只触发了赢方（晚反转或结算意外，另一边来不及跌到 L） | −90.63 |
+| `both_stopped` | 两边都触发（`keep` 政策下的早反转） | −81.26 |
+
+反转率 = **赢方被卖出**的轮数 / 有触发的轮数（结局标签只用于计数；亏损结局里赢方始终未成交的轮盈亏与持有到结算相同，不计反转）。盈亏平衡反转率按变体的实际均值算：`avg(盈利轮净利) / (avg(盈利轮净利) + avg(反转轮净亏))`，盈利轮 = 赢方未卖且输方卖出的轮（含输方卖出、赢方未成交的 `both_stopped`）。此口径为实施期裁决（2026-10-13，见实施计划台账），替代初稿按结局标签的定义。理论参考值（rate 0.07）：
+
+| 止损价 L | 卖出每股净收 | 盈亏平衡反转率 |
+| --- | --- | --- |
+| 0.05 | 0.0467 | 4.7% |
+| 0.10 | 0.0937 | 9.4% |
+| 0.15 | 0.1411 | 14.1% |
+| 0.20 | 0.1888 | 18.9% |
+
+**诚实性规则**：
+
+- 窗口内录制器连接中断累计超过 2 秒的轮标 `void`，默认剔除并单独计数（断线期间止损可能已该触发，不能假装没发生）。引擎重启让当窗所有轮 `void`。
+- 窗口开始 15 秒内触发的打 `early_trigger` 标记（开盘薄盘口可能让买一瞬间低于 L），统计默认包含、页面可筛。
+- 每笔成交记录触发时点差、买一档深度、吃到的档数，供日后判断成交价是否可信。
+- 结算沿用现有 `resolveSettlementExit` 的 hold / stuck 语义；窗口结束 24 小时仍未结算标 `stuck`。`stuck` 不是终态：每小时复查一次（每次至多 40 个，与待结算同样按上次检查时间轮转；按派出计次，拉取超时也等下一小时），终局价可用即按同一路径结清并进日汇总；`price_unusable` 的告警附处置（closed 行在 `market_meta` 永久缓存，删掉该行后下一次复查重拉）（2026-10-14 终审修复波）。
+
+**变体网格**（码冻结，ASCII snake_case，同 `lib/strategyCodes.ts` 的纪律）：
+
+| 码 | L | P | 阶段 | 分组 |
+| --- | --- | --- | --- | --- |
+| `stop10_keep` | 0.10 | keep | 一 | 主组（用户原策略） |
+| `stop05_keep` / `stop15_keep` / `stop20_keep` | 0.05 / 0.15 / 0.20 | keep | 二 | 主组 |
+| `stop05_cancel` / `stop10_cancel` / `stop15_cancel` / `stop20_cancel` | 同上 | cancel | 二 | 次要对照组，默认折叠 |
+
+市场类型键 `<coin>_<duration>`，如 `btc_5m`，第一阶段 16 个。
+
+## 4. 方案对比
+
+| 路线 | 做法 | 结论 |
+| --- | --- | --- |
+| **A. WebSocket 实时录制 + 内存止损引擎 + 落盘路径（选定）** | 按窗口订阅在跑市场，每条更新即评估止损、按真实买盘撮合，窗口结束落盘每秒路径 | 亚秒精度、真实卖出成交价；每天约 3000 窗自然积累样本；代价是引擎首次引入长连接，聚合消息压力未实测 |
+| B. 每 1 到 2 秒轮询 32 个 token 的 `/book` | 延续纯轮询风格 | 持续每秒 16 到 32 次请求对 CLOB 过于粗暴且易限频；1 秒粒度恰在最后几秒失真，止损成交价系统性失准。否决 |
+| C. 用 `/v2/trades` 回翻逐笔做历史回测 | 立即拿到数月历史 | 无买盘，成交价只能用后续成交近似；每市场 3 到 10 页、无时间过滤；适合第二阶段的补充脚本而非核心。延后 |
+
+A 的关键设计约束：止损与撮合写成**不依赖 WebSocket 的纯函数**（输入一段盘口事件流，输出成交与盈亏），录制器只是事件来源之一。第二阶段的「从落盘路径重算新变体」与将来的「从逐笔回测」都只是换事件来源。
+
+## 5. 架构
+
+新代码集中在 `lib/updown/`，纯函数优先，录制器与循环只是薄壳：
+
+| 模块 | 职责 | 依赖 |
+| --- | --- | --- |
+| `types.ts` | Variant / MarketType / CycleState / Fill / PathPoint / BookState 类型 | 无 |
+| `variants.ts` | 变体注册表（第一阶段 1 条，第二阶段 8 条）、主组 / 对照组标记、码冻结 | 无 |
+| `slugs.ts` | 窗口对齐（300 / 900 秒整数倍）、slug 推算与解析、窗口起止 | 无 |
+| `discovery.ts` | 按 slug 拉 gamma 事件，解析两边 token、窗口起止、费率，写 `updown_markets` | `fetchWithRetry`（标签 `updown_discovery`，计量）、`lib/fees.ts` |
+| `bookState.ts` | 由 `book` 全量快照 + `price_change` 增量维护每个 token 的买盘阶梯（上游最优档在数组末尾，须重排）；价格以 0.001 为单位存整数 | 无 |
+| `fill.ts` | 卖出逐档撮合 `simulateBookSell(bids, shares, fee)`，镜像 `simulateBookBuy`；每档费用调 `takerFeeUsd` | `lib/fees.ts` |
+| `stopEngine.ts` / `cycle.ts` | 一轮的状态机：挂起 → 触发 → 延迟执行 → 成交 → 撤销 → 结算；结局分类；盈亏；`void` / `early_trigger` / `partial` 标记。不知道 WebSocket 存在 | `fill.ts` |
+| `recorder.ts` | WebSocket 客户端：每个 5 分钟边界一条连接（T0 − 30s 开、T1 + 30s 关），连接期内断线按退避重连；每 10 秒 PING，窗口内 15 秒无任何帧判死重连（判死即就地接管重连，断线起点回溯到最后一帧；实施期裁决）；消息预筛；每秒线；连接会话记录 | 全局 `WebSocket`（构造器可注入以便测试） |
+| `schema.ts` / `store.ts` | `initializeUpdownSchema(db)`（在 `openDb` 末尾调用，与 identity / billing 同款）；读写、结算、日汇总、裁剪 | `lib/db.ts` |
+| `stats.ts` | 由日汇总与轮明细算矩阵指标、净值曲线、Wilson 区间、回撤、反转率、盈亏平衡 | 无 |
+| `settings.ts` | `config` 表的 `updown_sim` 行：get / set、逐字段校验回退、`config_history` 仅真变更才写（沿用 `followDisplaySettings` 模式） | `lib/db.ts` |
+| `loop.ts` | `runUpdownCycle(db, deps, nowSec)`：补发现、开关连接、收尾已结束窗口、结算、裁剪、写录制器状态；返回摘要供日志 | 以上全部，均经 `deps` 注入 |
+
+**引擎接线**：`worker/embeddedEngine.ts` 新增循环 `updown_sim`，`setTimeout` 自调度、每 10 秒一拍、成功后 `beat(db, "updown_sim")`；`app/loopMeta.ts` 加条目；`lib/health.ts` 过期阈值 300 秒。循环**始终跳动**，`settings.enabled` 只决定是否开连接，因此不进 `CONDITIONAL_LOOPS`。遵守「一进程一容器」：录制器默认在主线程；压测若显示解析占用超过单核约 15% 或事件循环 p99 延迟超过 50ms，则把录制器放进 `worker_threads`，仍是一个进程。
+
+**消息预筛**：`book` 与 `last_trade_price` 全量解析；`price_change` 先做字符串判断，只有 `best_bid` 落在 0.30 以下（含）才解析，其余只计数（前缀判断允许多解析一些，不允许少解析）。硬要求：任何「≤ 最高止损价 + 1 档」的买一变化不得漏；每秒线允许抽样。
+
+**连接生命周期**：下一条连接在 T1 − 30s 打开，上一条在 T1 + 30s 关闭，15m 市场跨越三个 5m 边界，由前后连接重叠覆盖；状态更新按（token，服务端时间戳）幂等，止损触发一次即终态。时间一律用服务端毫秒时间戳，不依赖本机时钟。
+
+## 6. 数据流（以一个 5m 窗口为例）
+
+1. T0 − 90s：发现层确保 8 个币的本窗口 5m 市场与包含 T0 的 15m 市场已在 `updown_markets`（slug 推算 → `/events?slug=` → 校验 `eventStartTime` 等于推算值；某币缺市场则跳过该币并记日志）。
+2. T0 − 30s：打开本窗口连接，订阅上述 32 个 token；收到各 token 的首个 `book` 快照即初始化阶梯。
+3. T0：8 个 5m 市场各为每个已启用变体开一轮（第一阶段 1 轮）；15m 市场在自己的 T0 开（每三个边界一次）。
+4. 窗口内：每条更新先更新阶梯，再跑止损引擎；触发立即把成交写库（崩溃最多丢几秒）；每秒记一行 [买一, 卖一, 最新价] × 两边；买一 ≤ 0.30 的秒另记买盘前 5 档快照。
+5. T1：撤止损、轮转 `ended`、路径压成一条 JSON 落库；上一条连接 T1 + 30s 关闭。
+6. 结算：每拍对 `ended` 且 T1 已过的市场调现有 `getMarketMeta`（短 TTL）+ `resolveSettlementExit`，拿到赢方后一次结清该市场全部变体、写 `updown_daily`。
+7. 裁剪：按保留天数删路径与轮明细，日汇总永久；到期市场在 `market_meta` 里的缓存行（每次结算查询留下的永久 closed 行，约 3000 行/天）随市场一起删，但被告警 `payload.conditionId` 引用的保留（`lib/channelScorecard.ts` 与 `lib/seo.ts` 直接读这张表、不会重拉），整次裁剪在一个事务里。
+8. 每拍把录制器状态（连接数、在跑市场、最近一分钟消息数、最后消息时间、重连数）写进 `config`，页面只读库、不读进程内存，遵守「两条路径只在 SQLite 相遇」的架构契约。
+
+上游调用量：发现每 5 分钟 16 次 gamma；结算每拍（10 秒）对至多 40 个待结算市场调一次 `getMarketMeta`（哪 40 个按上次真拿到 meta 的时刻轮转：从没查过的最先，其余按上次检查时刻升序，同档按 `window_end` 升序，所以积压超过一批时前面一批一直拿不到终局也饿不死后面的；候选列表只取结算要读的列、不读路径，待结算数用 `COUNT(*)`；经 `market_meta` 缓存：未终局的行 TTL 30 秒，closed 行永久缓存，所以一个市场终局后只真正请求一次），单次在飞、每拍最多等 3 秒，超时本拍不结算、拉取继续在飞，返回时结果已进缓存、下一拍直接命中（2026-10-14 终审修复波改为此实际行为，替代初稿「结算每分钟至多 1 次分块请求」）；全部经 `fetchWithRetry` 计量。盘口只走 WebSocket。
+
+## 7. 数据模型
+
+| 表 | 键 | 主要列 |
+| --- | --- | --- |
+| `updown_markets` | `condition_id` 主键，`slug` 唯一 | coin、duration、window_start、window_end、up_token、down_token、fees_enabled、fee_json、status（upcoming / live / ended / settled / stuck）、winner（0 Up / 1 Down）、downtime_sec、msg_count、path_gz（路径 JSON 的 gzip）、resolved_at、discovered_at |
+| `updown_cycles` | `UNIQUE(condition_id, variant)` | coin、duration、window_start、notional、shares、status（armed / ended / settled / void）、fills_json、up_sold、down_sold、proceeds、fee_usd、fee_known、redeem_usd、pnl_gross、pnl_net、scenario、flags_json、settled_at |
+| `updown_daily` | `PRIMARY KEY(day, variant, coin, duration)` | n、n_void、各结局计数、pnl_net_sum、pnl_gross_sum、fee_sum、trigger_count |
+| `updown_sessions` | 自增 | opened_at、closed_at、window_start、assets、msgs、reconnects、downtime_ms、errors / skipped（录制器的错误数与预筛跳过数，与其它计数一样在关连接时落库；2026-10-14 终审修复波加列）、error |
+
+`fills_json` 每笔：`{side, trigger_ts_ms, trigger_bid, exec_ts_ms, exec_bid, spread, depth_at_bid, shares_sold, avg_price, proceeds, fee, slippage_usd, levels, partial}`。
+
+路径 JSON（版本 1）按 gzip（level 6）压缩后存 `path_gz BLOB`（读侧 `getCycleDetail` 解压，页面与回放拿到的仍是下面这个对象；2026-10-14 终审修复波由 `path_json TEXT` 改来，本分支早期建出的 dev 库由建表守卫 `ADD COLUMN path_gz` 补列、旧列不删不读）：
+
+```json
+{
+  "v": 1,
+  "t0": 1791878400,
+  "n": 300,
+  "up":   { "bb": [505, ...], "ba": [510, ...], "lt": [510, ...] },
+  "down": { "bb": [...],      "ba": [...],      "lt": [...] },
+  "ladders": [ { "t": 1791878688, "side": "down", "bids": [[100, 798.4], [90, 644.9], ...] } ]
+}
+```
+
+价格为 0.001 单位整数，缺数据的秒为 `null`。`ladders` 只在该边买一 ≤ 0.30 的秒记录前 5 档，使第二阶段能对保留期内的窗口以 1 秒粒度**近似**重算其它止损价的变体（标注为近似，不冒充实时结果）。
+
+体量估算（上线后实测校正）：
+
+| 项目 | 每天 |
+| --- | --- |
+| 市场数 | 约 3072（2304 个 5m + 768 个 15m 窗口） |
+| 轮明细行（第一阶段 1 变体 / 第二阶段 8 变体） | 约 3072 / 24576 |
+| 路径体积（gzip 后，见下表） | 约 17–32 MB（低侧占比 50% 时约 24 MB）；未压缩约 76–132 MB |
+
+路径体积实测（2026-10-14 终审修复波，替代初稿「约 10 MB/天」的估计）：抛弃式生成器（`/tmp/ww-updown-pathsize/gen.mts`，不入库）驱动真实的 `createPathBuilder`，每边每秒 3 次盘口更新，一侧买一 ≤ 0.30 占窗口 30% / 50% / 70%（这些秒每秒记一条 5 档阶梯），每格 20 个种子取均值；1 KB = 1000 字节、1 MB = 10^6 字节。阶梯每档份额每次随机抽取，而真实盘口相邻秒的阶梯多半不变，所以压缩比偏保守。
+
+| 窗口 | 低侧占比 | 原始 JSON（旧 `path_json`） | gzip level 6（`path_gz`） | 压缩比 |
+| --- | --- | --- | --- | --- |
+| 5m | 30% | 16.5 KB | 3.8 KB | 4.35× |
+| 5m | 50% | 22.6 KB | 5.5 KB | 4.12× |
+| 5m | 70% | 28.7 KB | 7.2 KB | 4.02× |
+| 15m | 30% | 49.3 KB | 10.4 KB | 4.72× |
+| 15m | 50% | 67.6 KB | 15.4 KB | 4.40× |
+| 15m | 70% | 86.0 KB | 20.1 KB | 4.28× |
+
+| 低侧占比 | 每天未压缩 | 每天 gzip | 旧默认（未压缩 × 14 天） | 新默认（gzip × 7 天） |
+| --- | --- | --- | --- | --- |
+| 30% | 75.9 MB | 16.8 MB | 1063 MB | 117 MB |
+| 50% | 104.1 MB | 24.4 MB | 1457 MB | 171 MB |
+| 70% | 132.3 MB | 31.9 MB | 1852 MB | 223 MB |
+
+路径与其它表同在 `data.sqlite`（`lib/dbBackup.ts` 每日快照），所以默认保留同时下调。`/manage` 涨跌模拟分区的录制器表显示「路径存储 N MB / M 市场」（`/api/admin/updown` 的 `overview.pathBytes` / `pathMarkets`），上线后以它校正上表。
+
+默认保留：路径 7 天（2026-10-14 由 14 天下调，见上表），轮明细 90 天，日汇总永久。矩阵与曲线读 `updown_daily`，轮明细表才读 `updown_cycles`。
+
+`config` 行 `updown_sim`：
+
+```json
+{ "enabled": false,
+  "coins": ["btc","eth","sol","xrp","doge","bnb","hype","zec"],
+  "notional": { "5m": 20, "15m": 60 },
+  "execDelayMs": 250,
+  "publicVisible": false, "showControlGroup": false,
+  "pathRetentionDays": 7, "cycleRetentionDays": 90 }
+```
+
+本金改动只影响之后开的轮，每轮把自己的 notional 存在行里。
+
+## 8. API
+
+| 端点 | 鉴权 | 上游 | 用途 |
+| --- | --- | --- | --- |
+| `GET /api/updown` | 公开（`publicVisible` 关时非管理员得 `{visible:false}`）| 零 | 页面馈送：录制器状态、汇总、16 格指标、日净值曲线、分页轮明细、生效配置 |
+| `GET /api/updown/cycle/[id]` | 同上 | 零 | 单轮含 fills 与路径，供回放 |
+| `GET/POST /api/admin/updown` | `checkWriteAccess` → `guardExpensive` → zod → `openDb` | 零 | 读写 `updown_sim` 配置 |
+
+管理员识别沿用策略中心页的 `x-admin-token` 机制，响应带 `Vary: x-admin-token, cookie`。这三个端点是页面馈送，不进 `docs/api-access.md` 的端点总览表与可靠性承诺表，只在 §16 变更记录加一行说明（与 `/api/follow` 的 2026-09-17 条目同款）。
+
+## 9. 页面 `/updown`（第一阶段形态）
+
+客户端页（`"use client"`），`fetch("/api/updown")` 加可选 30 秒自动刷新；筛选状态经 `app/urlQuery.ts` 写 URL；表格用 `div.ds-table-wrap > table.ds-table` 与 `data-label`；全部字面量走 `t()`，字典 `lib/i18n/dict/updown.ts` 并登记 `SHARDS` 与 `index.ts`。
+
+- **不进顶部导航**（同 `/status`、`/guide` 的先例），公开可见打开前也不进 `STATIC_PAGES` 与 llms.txt；入口是直接 URL 与 `/manage` 分区里的链接。`/guide` 章节在公开可见时再加。
+- 头部：eyebrow「纸面模拟 · 加密涨跌 5m / 15m」，标题「涨跌模拟单」；警示框写明：全部纸面；成交按当时买盘逐档撮合并扣吃单费；拆分视为窗口前完成；断线轮已剔除；非投资建议。
+- KPI 行：录制状态（连接 / 在跑市场 / 每秒消息）、已记录窗口、已结算轮、`void` 剔除数、`stop10_keep` 累计净盈亏与反转率。
+- 16 格总览：行 8 个币、列 5m / 15m，格内净盈亏与轮数；Segmented 切换指标为净盈亏 / 反转率 / 触发率 / 平均每轮 / 平均滑点；点格子即设定下方筛选。
+- 曲线：按 `updown_daily` 画日净值，16 条可选显示；用 `lib/followCardView.ts` 的纯绘图函数新写小组件，不改策略中心 4000 行页面。
+- 轮明细表：筛选币 / 周期 / 结局 / 日期 / 标记；列：窗口、触发边与秒偏移、触发买一、执行买一、成交均价、滑点、费、赎回、净盈亏、结局；`capRows` 封顶；点行弹 Modal 回放路径并标触发点与结算结果。
+- 公开访客在 `publicVisible` 关时看到「尚未公开」空态；管理员带令牌看全量。
+
+第二阶段的变化只有：总览从「8 币 × 2 周期」变成「变体 × 16 市场类型」的矩阵，加「显示对照组」开关；曲线多一个按变体切换的维度。
+
+## 10. `/manage` 分区「涨跌模拟」
+
+在 `app/manage/navigation.ts` 注册子项、`page.tsx` 的 switch 加一行、新建 `UpdownSection.tsx`（`SectionHead` + `ds-card`，GET / POST `/api/admin/updown`，`authHeaders(token)`）。内容：
+
+- 开关：录制启用、公开可见、对照组公开可见。
+- 参数：币种列表、5m / 15m 本金、执行延迟毫秒、路径与轮明细保留天数。变体网格 v1 固定在代码里，只读展示。
+- 状态卡：近期连接会话、最后消息距今、每分钟消息数、待结算与 `stuck` 数、`void` 轮数；链接到 `/updown`。
+- 循环健康随 `LOOP_META` 自动出现在 `/status` 与 `/manage` 健康页；`lib/i18n/dict/status.ts` 补该循环的英文名。
+- `TaxonomyOverview` / 路由矩阵 / `KEY_SCOPES` 不动：本功能不是信号种类，不进推送与订阅范围。
+
+## 11. 测试策略
+
+TDD 逐模块，先红后绿：
+
+| 模块 | 关键断言 |
+| --- | --- |
+| `slugs` | 300 / 900 秒对齐、slug 往返、15m 边界与每第三个 5m 边界重合 |
+| `bookState` | 快照重排（最优档在末尾）、增量更新、size 0 删档、0.001 档价格不丢精度 |
+| `fill` | 从买一向下逐档、加权均价、部分成交、`slippage_usd` 相对止损价、每档费用与 `takerFeeUsd` 闭式一致、`feesEnabled=false` 费 0 |
+| `stopEngine` / `cycle` | 只认买一不认最新价；触发后按 `execDelayMs` 之后的阶梯成交（延迟 0 与延迟 250 两例，崩盘中延迟后成交更差）；T0 前 T1 后不触发；keep / cancel 两政策；四种结局分类；$20 / $60 的盈亏数值；`void` / `early_trigger` / `partial` 标记；重复更新幂等 |
+| `stats` | 日汇总、反转率、盈亏平衡、Wilson 区间、回撤 |
+| `store`（`:memory:`） | 建表幂等、唯一约束、结算写日汇总、裁剪只删到期行 |
+| `recorder`（注入假 WebSocket） | 开关时机、重连退避、PING 判死、预筛不漏 ≤ 0.30 的买一、每秒线、会话行 |
+| `loop`（假依赖） | T0 − 90 发现、T0 − 30 开连接、T1 + 30 关、结算经假 `getMeta`、状态写 `config`、摘要 |
+| 路由 | 公开 / 管理员投影、`visible:false`、写接口守门与 zod |
+
+仓库守卫测试必须全绿：`app/loopRegistry.test.ts`、`lib/i18n/coverage.test.ts`、`lib/i18n/dict.test.ts`（`SHARDS`）、`lib/docsPlansIndexParity.test.ts`；`npm run typecheck` 与 `npm run build:webpack`。
+
+## 12. 分阶段交付
+
+**第一阶段（本设计对应的实施计划）**
+
+1. 只读压测（60 秒，抛弃式脚本）：全部在跑市场同时订阅，量总消息率、解析耗时、事件循环延迟；验证 PING / PONG、`price_change.size` 语义、追加订阅。据此定主线程还是 `worker_threads`。
+2. `lib/updown/*` 全部模块，变体注册表只含 `stop10_keep`。
+3. 引擎循环与三处注册、`/api/updown`、`/api/updown/cycle/[id]`、`/api/admin/updown`。
+4. `/updown` 页（16 格总览、曲线、轮明细、回放）、`/manage` 分区、i18n 字典。
+5. 文档：本设计、`docs/README.md` 索引、CHANGELOG、`api-access.md` §16 一行、ARCHITECTURE.md 数据流图加 `updown_sim 10s`。
+6. PR → CI 绿 → 部署重建 → `/manage` 打开录制 → 看 `/status` 与 `/api/health` → 24 小时后看覆盖率、消息率、库增长 → 7 天后读 16 格。
+
+**第二阶段**
+
+1. 注册表扩到 8 个变体（码已在本文冻结），引擎自动为新变体开轮。
+2. 页面矩阵加变体行与对照组开关。
+3. 可选：对保留期内的路径按 `ladders` 近似重算新变体，结果单独标注「回放近似」。
+4. 公开可见打开时：`/guide` 章节、`STATIC_PAGES`、llms.txt。
+
+**以后（不承诺）**：`/v2/trades` 历史回测脚本（换事件来源复用同一撮合核心）；币种自动发现；推送。
+
+## 13. 风险与未验证项
+
+- 聚合消息压力未实测：第一阶段第 1 步解决，并给出主线程 / 工作线程的切换判据。
+- 阶梯保真度决定滑点保真度：执行时刻的阶梯来自最近一次 `book` 快照加其后的增量，两次快照之间的档位若有漏更新会让成交价偏乐观；压测要对照快照核验增量。
+- `price_change` 增量语义未验证：若不可靠，阶梯退化为只用 `book` 快照（单市场约每秒 24 次，仍远优于轮询）。
+- PING / PONG 未验证：若上游无应用层心跳，改为「窗口内 10 秒无任何消息且该市场上一分钟活跃」判死。
+- gamma 对新窗口 slug 偶发查不到：跳过该币该窗并记日志，不阻塞其它市场。
+- 结算意外（盘口以为 Down 赢、TWAP 判 Up）是策略本身的风险而非系统缺陷，会体现在 `winner_stopped` 里。
+- 库增长：日汇总 + 两档保留期；上线 24 小时后用实测校正估算。
+- 引擎重启当窗全部 `void`：这是诚实而非缺陷；重启频率本身在 `/status` 可见。
+
+## 14. 用户裁决记录
+
+| # | 裁决 | 日期 |
+| --- | --- | --- |
+| D1 | 止损触发看最优买价，不看最新成交价 | 2026-10-13 |
+| D2 | 「领取两边」= 结算后赎回剩余持仓 | 2026-10-13 |
+| D3 | 第二止损撤掉的变体作为次要对照组 | 2026-10-13 |
+| D4 | 变体网格按方案 B：4 个止损价 × 2 种政策 | 2026-10-13 |
+| D5 | 本金 5m 每轮 $20、15m 每轮 $100（5m 深度不够 $100） | 2026-10-13 |
+| D9 | 15m 本金由 $100 改为 $60（审阅设计稿时的修订） | 2026-10-13 |
+| D10 | 止损成交必须按真实盘口逐档撮合计滑点，滑点作为独立指标记录 | 2026-10-13 |
+| D6 | 路线 A：WebSocket 实时录制 | 2026-10-13 |
+| D7 | 分阶段：第一阶段只 `stop10_keep` × 16 市场类型；第二阶段全部变体 | 2026-10-13 |
+| D8 | 独立页面，不进顶部导航 | 2026-10-13 |
+
+设计者默认拍板、用户可推翻：执行延迟默认 250 毫秒；公开可见默认关；对照组默认折叠；止损严格「≤」；断线 2 秒即 `void`；路径保留 7 天（含 ≤ 0.30 的阶梯快照；初稿 14 天，2026-10-14 按 §7 实测体积下调）、轮明细 90 天；文档放 `docs/plans/` 而非 superpowers 默认目录。
+
+## 15. 全仓改动清单（第一阶段）
+
+| 区域 | 文件 |
+| --- | --- |
+| 新模块 | `lib/updown/{types,variants,slugs,discovery,bookState,fill,stopEngine,cycle,recorder,schema,store,stats,settings,loop}.ts` 及同名 `.test.ts` |
+| 数据库 | `lib/db.ts` 末尾调用 `initializeUpdownSchema` |
+| 引擎 | `worker/embeddedEngine.ts`（循环 + `beat`）、`app/loopMeta.ts`、`lib/health.ts`、`lib/i18n/dict/status.ts` |
+| API | `app/api/updown/route.ts`、`app/api/updown/cycle/[id]/route.ts`、`app/api/admin/updown/route.ts` 及测试 |
+| 页面 | `app/updown/page.tsx`、`lib/i18n/dict/updown.ts`、`lib/i18n/dict/index.ts`、`lib/i18n/dict.test.ts` 的 `SHARDS` |
+| 运营页 | `app/manage/navigation.ts`、`app/manage/page.tsx`、`app/manage/UpdownSection.tsx` |
+| 文档 | 本文、`docs/README.md`、`CHANGELOG.md`、`docs/api-access.md` §16、`ARCHITECTURE.md` |
+| 抛弃式 | 压测脚本放 `scripts/` 之外的临时目录，不入库 |
