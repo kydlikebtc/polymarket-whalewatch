@@ -87,4 +87,26 @@ describe("GET /api/updown/cycle/[id]", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).cycle.variant).toBe("stop10_cancel");
   });
+
+  it("逐条露出:轮所属策略(btc_5m)未露出 → 匿名 404 not found(与不存在的 id 同形,带 Vary);管理员 200;藏的是别的策略不受影响", async () => {
+    const primary = String(ids.stop10_keep);
+    const setHidden = (hiddenKeys: string[]) => {
+      const db = openDb(process.env.DASH_DB!);
+      setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, publicVisible: true, showControlGroup: true, hiddenKeys });
+      db.close();
+    };
+    setHidden(["btc_5m"]);
+    const anon = await GET(new Request(`http://x/api/updown/cycle/${primary}`), params(primary));
+    expect(anon.status).toBe(404);
+    expect(anon.headers.get("vary")).toBe(VARY);
+    expect(await anon.json()).toEqual({ error: "not found" });
+    const control = String(ids.stop10_cancel); // 对照组公开也一样:看键,不看变体
+    expect((await GET(new Request(`http://x/api/updown/cycle/${control}`), params(control))).status).toBe(404);
+    const admin = await GET(new Request(`http://x/api/updown/cycle/${primary}`, { headers: ADMIN }), params(primary));
+    expect(admin.status).toBe(200);
+    expect((await admin.json()).cycle).toMatchObject({ id: ids.stop10_keep, coin: "btc", duration: "5m" });
+
+    setHidden(["btc_15m", "eth_5m"]);
+    expect((await GET(new Request(`http://x/api/updown/cycle/${primary}`), params(primary))).status).toBe(200);
+  });
 });

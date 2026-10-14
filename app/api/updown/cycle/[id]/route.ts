@@ -1,13 +1,16 @@
 import { resolveActor } from "../../../../../lib/actor";
 import { openDb } from "../../../../../lib/db";
 import { getCycleDetail } from "../../../../../lib/updown/read";
-import { getUpdownSettings } from "../../../../../lib/updown/settings";
+import { getUpdownSettings, visibleStrategyKeys } from "../../../../../lib/updown/settings";
 import { VARIANTS } from "../../../../../lib/updown/variants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 单轮详情(含该窗口价格路径)供回放弹窗。可见性规则与 /api/updown 一致。 */
+/**
+ * 单轮详情(含该窗口价格路径)供回放弹窗。可见性规则与 /api/updown 一致:轮所属策略未露出时
+ * 非管理员 404(与不存在的 id 同形),管理员照常。
+ */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { Vary: "x-admin-token, cookie" };
   const { id: raw } = await params;
@@ -24,7 +27,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return Response.json({ visible: false }, { status: 404, headers });
     }
     const allowed = VARIANTS.filter((v) => admin || settings.showControlGroup || v.primary).map((v) => v.code);
-    const detail = getCycleDetail(db, id, allowed);
+    const detail = getCycleDetail(db, id, allowed, admin ? null : visibleStrategyKeys(settings));
     if (!detail) return Response.json({ error: "not found" }, { status: 404, headers });
     return Response.json({ visible: true, ...detail }, { headers });
   } catch (error) {

@@ -30,6 +30,8 @@ const Body = z.object({
   // 单独关闭的策略(键 = `${coin}_${duration}`,与 settings 归一化同一个正则);落库时只留币种在 coins 里的。
   // 可选:不带的旧客户端沿用库里的值(见 POST),不会把单独关闭的策略悄悄全打开。
   disabledKeys: z.array(z.string().regex(STRATEGY_KEY_RE)).max(80).optional(),
+  // 不对公众露出的策略:键格式、上限与「不带 = 沿用、带 [] = 全露出」都同 disabledKeys,两组各管各的。
+  hiddenKeys: z.array(z.string().regex(STRATEGY_KEY_RE)).max(80).optional(),
 });
 
 const LIMITS = { perIp: 60, global: 120 };
@@ -104,14 +106,17 @@ export async function POST(req: Request) {
   }
   const db = openDash();
   try {
-    // 请求体不带 disabledKeys(旧客户端)= 沿用库里的值;带 [] 才是全开。
+    // 请求体不带 disabledKeys / hiddenKeys(旧客户端)= 沿用库里的值;带 [] 才是全开 / 全露出。
     const current = getUpdownSettings(db);
     const disabledKeys = body.disabledKeys ?? current.disabledKeys;
-    setUpdownSettings(db, { ...body, disabledKeys, hiddenKeys: current.hiddenKeys });
+    const hiddenKeys = body.hiddenKeys ?? current.hiddenKeys;
+    setUpdownSettings(db, { ...body, disabledKeys, hiddenKeys });
     const out = payload(db);
     const saved = out.settings; // 归一化后真正落库的值(键只留币种在 coins 里的)
     console.log(
-      `[updown] settings saved enabled=${saved.enabled} coins=${saved.coins.length} public=${saved.publicVisible} disabled=[${saved.disabledKeys.join(",")}]${body.disabledKeys ? "" : " (disabledKeys kept)"}`,
+      `[updown] settings saved enabled=${saved.enabled} coins=${saved.coins.length} public=${saved.publicVisible} ` +
+        `disabled=[${saved.disabledKeys.join(",")}] hidden=[${saved.hiddenKeys.join(",")}]` +
+        `${body.disabledKeys ? "" : " (disabledKeys kept)"}${body.hiddenKeys ? "" : " (hiddenKeys kept)"}`,
     );
     return Response.json(out);
   } finally {
