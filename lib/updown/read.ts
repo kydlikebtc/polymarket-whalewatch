@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import type { DB } from "../db";
 import type { PathJson } from "./path";
 import type { UpdownSettings } from "./settings";
-import { DURATION_SEC } from "./slugs";
+import { DURATION_SEC, DURATIONS, marketTypeKey } from "./slugs";
 import {
   aggregateCells,
   equitySeries,
@@ -28,6 +28,11 @@ export interface UpdownQuery {
   includeControl: boolean;
   /** 本次请求可见的变体码(主组,或主组 + 对照组);轮明细与日汇总都只在这个集合内取。 */
   allowedCodes: string[];
+  /**
+   * 本次请求可见的策略键(`${coin}_${duration}`,同 slugs.marketTypeKey):匿名 = settings.visibleStrategyKeys,
+   * 日汇总 / 曲线 / 轮明细 / 止损时点分布 / 导出都只在这个集合内取;null = 不限(管理员 / 管理预览)。
+   */
+  allowedKeys: string[] | null;
 }
 
 const SCENARIOS: Scenario[] = ["no_trigger", "loser_stopped", "winner_stopped", "both_stopped"];
@@ -40,9 +45,27 @@ function intParam(v: string | null, dflt: number, lo: number, hi: number): numbe
   return Math.min(hi, Math.max(lo, Math.round(n)));
 }
 
+/**
+ * 币种 / 周期筛选:格式不合法的回 null(不限)。coin 与 duration 都带、而它们拼成的键不在 allowedKeys 里
+ * (未露出,或根本没有这条策略 —— 两者同形,不让人借此试探藏了什么)→ 两者都回落不限,keyNotVisible = true。
+ */
+function parseStrategyFilter(
+  p: URLSearchParams,
+  allowedKeys: readonly string[] | null,
+): { coin: string | null; duration: Duration | null; keyNotVisible: boolean } {
+  const coinRaw = (p.get("coin") ?? "").trim().toLowerCase();
+  const durRaw = p.get("duration");
+  const coin = /^[a-z0-9]{2,10}$/.test(coinRaw) ? coinRaw : null;
+  const duration: Duration | null = durRaw === "5m" || durRaw === "15m" ? durRaw : null;
+  if (allowedKeys != null && coin != null && duration != null && !allowedKeys.includes(marketTypeKey(coin, duration))) {
+    return { coin: null, duration: null, keyNotVisible: true };
+  }
+  return { coin, duration, keyNotVisible: false };
+}
+
 export function parseUpdownQuery(
   p: URLSearchParams,
-  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[]; allowedKeys?: readonly string[] | null },
 ): UpdownQuery {
   const pool = opts.variants ?? VARIANTS;
   const includeControl = opts.includeControlAllowed && p.get("control") === "1";
@@ -51,15 +74,16 @@ export function parseUpdownQuery(
   const variantRaw = p.get("variant") ?? primary;
   // 不在可见集合里的变体(对照组对未授权访客)一律回落到主变体,而不是原样放行。
   const variant = allowedCodes.includes(variantRaw) ? variantRaw : primary;
-  const coinRaw = (p.get("coin") ?? "").trim().toLowerCase();
-  const durRaw = p.get("duration");
+  const allowedKeys = opts.allowedKeys == null ? null : [...opts.allowedKeys];
+  // 未露出的策略同理:点名它的 coin + duration 回落成不限(查询层另按 allowedKeys 兜底)。
+  const { coin, duration } = parseStrategyFilter(p, allowedKeys);
   const scRaw = p.get("scenario");
   const flagRaw = p.get("flag");
   const stRaw = p.get("status");
   return {
     variant,
-    coin: /^[a-z0-9]{2,10}$/.test(coinRaw) ? coinRaw : null,
-    duration: durRaw === "5m" || durRaw === "15m" ? durRaw : null,
+    coin,
+    duration,
     scenario: SCENARIOS.includes(scRaw as Scenario) ? (scRaw as Scenario) : null,
     flag: flagRaw && FLAGS.includes(flagRaw) ? flagRaw : null,
     status: stRaw === "void" || stRaw === "all" ? stRaw : "settled",
@@ -68,7 +92,14 @@ export function parseUpdownQuery(
     pageSize: intParam(p.get("pageSize"), 50, 1, 200),
     includeControl,
     allowedCodes,
+    allowedKeys,
   };
+}
+
+/** 策略键的 SQL 条件(轮表别名 c);allowedKeys 为 null(不限)时不加条件。空集由调用方先短路。 */
+function keyClause(allowedKeys: readonly string[] | null): { sql: string[]; args: string[] } {
+  if (allowedKeys == null) return { sql: [], args: [] };
+  return { sql: [`(c.coin || '_' || c.duration) IN (${allowedKeys.map(() => "?").join(",")})`], args: [...allowedKeys] };
 }
 
 export interface CycleView {
@@ -141,11 +172,17 @@ export function listCycles(
   q: UpdownQuery,
   sinceSec: number,
 ): { rows: CycleView[]; total: number } {
+  // 一条都不露出:不必查。
+  if (q.allowedKeys != null && q.allowedKeys.length === 0) return { rows: [], total: 0 };
   const where: string[] = ["c.window_start >= ?", "c.variant = ?"];
   const args: (string | number)[] = [sinceSec, q.variant];
   // 兜底:哪怕 variant 被改成不可见的码,也只在可见集合内取。
   where.push(`c.variant IN (${q.allowedCodes.map(() => "?").join(",")})`);
   args.push(...q.allowedCodes);
+  // 同理只在露出的策略里取(coin / duration 被改回未露出的键也拿不到)。
+  const keys = keyClause(q.allowedKeys);
+  where.push(...keys.sql);
+  args.push(...keys.args);
   if (q.coin) {
     where.push("c.coin = ?");
     args.push(q.coin);
@@ -192,12 +229,19 @@ export interface CyclesExportQuery {
   /** 默认 all(与 /api/updown 默认 settled 不同):导出要能看到哪些窗口被剔除了。 */
   status: UpdownQuery["status"];
   days: number;
+  /** 可导出的策略键(同 UpdownQuery.allowedKeys);null = 不限(管理员)。 */
+  allowedKeys: string[] | null;
+  /**
+   * 请求点名的 coin + duration 不在 allowedKeys 里(未露出,或没有这条策略)。coin / duration 已回落不限,
+   * 但把「不限」的全量当成所点名策略的导出是错的 —— 路由据此直接 404(与隐藏态同形)。管理员恒 false。
+   */
+  keyNotVisible: boolean;
 }
 
-/** 导出参数:coin / duration / days 的解析与可见变体集合(allowedCodes)全部复用 parseUpdownQuery。 */
+/** 导出参数:coin / duration / days 的解析与可见变体 / 策略集合(allowedCodes / allowedKeys)全部复用 parseUpdownQuery。 */
 export function parseCyclesExportQuery(
   p: URLSearchParams,
-  opts: { includeControlAllowed: boolean; variants?: readonly Variant[] },
+  opts: { includeControlAllowed: boolean; variants?: readonly Variant[]; allowedKeys?: readonly string[] | null },
 ): CyclesExportQuery {
   const base = parseUpdownQuery(p, opts);
   const st = p.get("status");
@@ -207,6 +251,8 @@ export function parseCyclesExportQuery(
     duration: base.duration,
     status: st === "settled" || st === "void" ? st : "all",
     days: base.days,
+    allowedKeys: base.allowedKeys,
+    keyNotVisible: parseStrategyFilter(p, base.allowedKeys).keyNotVisible,
   };
 }
 
@@ -221,9 +267,12 @@ export function listCyclesForExport(
   limit: number = CYCLES_EXPORT_MAX_ROWS,
 ): { rows: CycleView[]; truncated: boolean } {
   if (q.codes.length === 0) return { rows: [], truncated: false };
+  if (q.allowedKeys != null && q.allowedKeys.length === 0) return { rows: [], truncated: false };
+  const keys = keyClause(q.allowedKeys);
   const where = [
     "c.window_start >= ?",
     `c.variant IN (${q.codes.map(() => "?").join(",")})`,
+    ...keys.sql,
     ...(q.coin ? ["c.coin = ?"] : []),
     ...(q.duration ? ["c.duration = ?"] : []),
     statusClause(q.status),
@@ -231,6 +280,7 @@ export function listCyclesForExport(
   const args: (string | number)[] = [
     sinceSec,
     ...q.codes,
+    ...keys.args,
     ...(q.coin ? [q.coin] : []),
     ...(q.duration ? [q.duration] : []),
   ];
@@ -266,15 +316,30 @@ export interface UpdownView {
   curves: Record<string, { day: string; cum: number }[]>;
   cycles: { rows: CycleView[]; total: number; page: number; pageSize: number };
   variants: Variant[];
+  /**
+   * 币种(设置顺序)。管理员 = 全部配置的币;匿名只列至少有一条露出策略的币 —— 全集减去 visibleKeys 就能推出
+   * 藏了哪些,所以两条都未露出的币不出现。页面按 visibleKeys 出行,coins 只是缺该字段的旧响应的兜底。
+   */
   coins: string[];
   notional: Record<Duration, number>;
   /** 当前执行延迟设置(毫秒);页面免责声明照它写,运营改了就跟着变。 */
   execDelayMs: number;
   /**
-   * 单独关闭的策略键(settings.disabledKeys,如 `btc_5m`;[] = 全开),所有可见者都给:页面据此给这些策略挂
-   * 「已停用」、不让它们参与「领先」评定。总开关的状态在 recorder.enabled,不在这里。
+   * 单独关闭的策略键(settings.disabledKeys,如 `btc_5m`;[] = 全开):页面据此给这些策略挂「已停用」、
+   * 不让它们参与「领先」评定。所有可见者都给,但匿名只给露出的键(未露出的键一个都不出现)。
+   * 总开关的状态在 recorder.enabled,不在这里。
    */
   disabledKeys: string[];
+  /**
+   * 本次响应实际包含的策略键,按 coins × [5m, 15m] 的顺序:管理员 = 全部配置的策略,匿名 = 露出的策略。
+   * 页面的策略行按它生成(未露出的策略对匿名整条不出现)。
+   */
+  visibleKeys: string[];
+  /**
+   * 未露出的策略键(settings.hiddenKeys):只有不限可见范围的请求(管理员 / 管理预览,allowedKeys = null)
+   * 给真实值,页面据此挂「未露出」;匿名恒 [],不泄露藏了什么。
+   */
+  hiddenKeys: string[];
   /**
    * 止损时点分布(10 桶,见 stats.triggerTimingBuckets):只在查询同时带 coin 与 duration 时给(详情弹窗),
    * 否则 null。与 cells / curves 一样不受轮明细的结局 / 标记 / 状态筛选与分页影响。
@@ -292,6 +357,8 @@ export interface UpdownView {
  */
 function triggerTimingOf(db: DB, q: UpdownQuery, sinceSec: number): TimingBucket[] | null {
   if (!q.coin || !q.duration) return null;
+  // 未露出的策略没有分布(parseUpdownQuery 已把点名它的查询回落成不限;这里兜住改写过的查询)。
+  if (q.allowedKeys != null && !q.allowedKeys.includes(marketTypeKey(q.coin, q.duration))) return null;
   const dayStartSec = Math.floor(sinceSec / 86_400) * 86_400;
   const rows = db
     .prepare(
@@ -333,9 +400,15 @@ export function buildUpdownView(
   const codes = q.allowedCodes;
   const variants = VARIANTS.filter((v) => codes.includes(v.code));
   const placeholders = codes.map(() => "?").join(",");
-  const daily = db
-    .prepare(`SELECT * FROM updown_daily WHERE day >= ? AND variant IN (${placeholders}) ORDER BY day`)
-    .all(utcDay(sinceSec), ...codes) as DailyRow[];
+  // 逐条露出:日汇总在内存里按键过滤后再聚合,所以 cells / totals / summary(KPI)/ curves 都只含可见策略。
+  const allowed = q.allowedKeys == null ? null : new Set(q.allowedKeys);
+  const visible = (coin: string, d: Duration) => allowed == null || allowed.has(marketTypeKey(coin, d));
+  const daily = (
+    db
+      .prepare(`SELECT * FROM updown_daily WHERE day >= ? AND variant IN (${placeholders}) ORDER BY day`)
+      .all(utcDay(sinceSec), ...codes) as DailyRow[]
+  ).filter((r) => visible(r.coin, r.duration));
+  const visibleKeys = settings.coins.flatMap((c) => DURATIONS.filter((d) => visible(c, d)).map((d) => marketTypeKey(c, d)));
   const cells = aggregateCells(daily, "cell");
   const totals = aggregateCells(daily, "variant");
   const curves: Record<string, { day: string; cum: number }[]> = {};
@@ -379,10 +452,13 @@ export function buildUpdownView(
     curves,
     cycles: { ...listCycles(db, q, sinceSec), page: q.page, pageSize: q.pageSize },
     variants,
-    coins: settings.coins,
+    // 匿名:两条都未露出的币不列(见 UpdownView.coins);管理员全集。
+    coins: settings.coins.filter((c) => DURATIONS.some((d) => visible(c, d))),
     notional: settings.notional,
     execDelayMs: settings.execDelayMs,
-    disabledKeys: [...settings.disabledKeys],
+    disabledKeys: settings.disabledKeys.filter((k) => allowed == null || allowed.has(k)),
+    visibleKeys,
+    hiddenKeys: allowed == null ? [...settings.hiddenKeys] : [],
     triggerTiming: triggerTimingOf(db, q, sinceSec),
     query: q,
     generatedAt: nowSec,
@@ -417,8 +493,16 @@ function decodePath(gz: Buffer | null, cycleId: number): PathJson | null {
   }
 }
 
-/** allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null)。 */
-export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly string[]): CycleDetail | null {
+/**
+ * allowedCodes 给了就只放行可见变体的轮(对照组对未授权访客 → null);allowedKeys 给了(非 null)就只放行
+ * 露出策略的轮(未露出 → null,路由 404 与不存在的 id 同形)。
+ */
+export function getCycleDetail(
+  db: DB,
+  id: number,
+  allowedCodes?: readonly string[],
+  allowedKeys?: readonly string[] | null,
+): CycleDetail | null {
   const r = db
     .prepare(
       `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_gz
@@ -429,6 +513,7 @@ export function getCycleDetail(db: DB, id: number, allowedCodes?: readonly strin
     | undefined;
   if (!r) return null;
   if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
+  if (allowedKeys != null && !allowedKeys.includes(marketTypeKey(r.coin, r.duration))) return null;
   const cycle = rowToCycleView(r);
   return {
     cycle,

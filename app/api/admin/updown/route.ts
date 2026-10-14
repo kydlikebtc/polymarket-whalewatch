@@ -105,8 +105,9 @@ export async function POST(req: Request) {
   const db = openDash();
   try {
     // 请求体不带 disabledKeys(旧客户端)= 沿用库里的值;带 [] 才是全开。
-    const disabledKeys = body.disabledKeys ?? getUpdownSettings(db).disabledKeys;
-    setUpdownSettings(db, { ...body, disabledKeys });
+    const current = getUpdownSettings(db);
+    const disabledKeys = body.disabledKeys ?? current.disabledKeys;
+    setUpdownSettings(db, { ...body, disabledKeys, hiddenKeys: current.hiddenKeys });
     const out = payload(db);
     const saved = out.settings; // 归一化后真正落库的值(键只留币种在 coins 里的)
     console.log(
