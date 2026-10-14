@@ -58,7 +58,7 @@ describe("/api/admin/updown", () => {
   it("overview.sessions 带录制器的 errors / skipped(运营页会话表显示错误数)", async () => {
     const db = openDb(process.env.DASH_DB as string);
     try {
-      const id = store.openSessionRow(db, { windowStart: 1_800_000_000, openedAt: 1_799_999_970, assets: 32 });
+      const id = store.openSessionRow(db, { conditionId: "0xs1", windowStart: 1_800_000_000, openedAt: 1_799_999_975, assets: 2 });
       store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null, lastClose: null });
       const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
       expect(body.overview.sessions[0]).toMatchObject({ id, msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 4, skipped: 999, error: null });

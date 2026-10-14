@@ -128,17 +128,6 @@ export function listMarketsByStatus(db: DB, statuses: MarketStatus[]): UpdownMar
     .all(...statuses) as UpdownMarketRow[];
 }
 
-/** 与 [windowStart, windowStart+300) 相交、尚未结束的市场 —— 一条 5 分钟连接要订阅的 token 来源。 */
-export function marketsForWindow(db: DB, windowStart: number): UpdownMarketRow[] {
-  return db
-    .prepare(
-      `SELECT * FROM updown_markets
-        WHERE window_start < ? AND window_end > ? AND status IN ('upcoming','live')
-        ORDER BY window_start`,
-    )
-    .all(windowStart + 300, windowStart) as UpdownMarketRow[];
-}
-
 export function setMarketLive(db: DB, conditionId: string): void {
   db.prepare("UPDATE updown_markets SET status='live' WHERE condition_id = ? AND status='upcoming'").run(
     conditionId,
@@ -446,16 +435,16 @@ export function pruneRetention(
 
 /**
  * 开连接时落一行会话。conditionId = 这条连接所属的市场(每个市场一条连接);windowStart = 该市场的窗口起点。
- * 不传 conditionId 的行(旧版每 5 分钟窗口一条连接)该列为 NULL。
+ * 旧版(每 5 分钟窗口一条连接)留下的行 condition_id 为 NULL。
  */
 export function openSessionRow(
   db: DB,
-  p: { conditionId?: string | null; windowStart: number; openedAt: number; assets: number },
+  p: { conditionId: string; windowStart: number; openedAt: number; assets: number },
 ): number {
   return Number(
     db
       .prepare("INSERT INTO updown_sessions (condition_id, window_start, opened_at, assets) VALUES (?,?,?,?)")
-      .run(p.conditionId ?? null, p.windowStart, p.openedAt, p.assets).lastInsertRowid,
+      .run(p.conditionId, p.windowStart, p.openedAt, p.assets).lastInsertRowid,
   );
 }
 
@@ -505,8 +494,13 @@ export interface RecorderStatus {
   enabled: boolean;
   updatedAt: number;
   lastTickSec: number;
+  /** 在线连接,每个市场一条(2026-10-14 起;此前是每 5 分钟窗口一条)。 */
   sessions: {
+    /** 所属市场的窗口起点。 */
     windowStart: number;
+    /** 所属市场(可选:每 5 分钟窗口一条连接时的旧状态行没有)。 */
+    conditionId?: string;
+    slug?: string;
     connected: boolean;
     msgs: number;
     reconnects: number;

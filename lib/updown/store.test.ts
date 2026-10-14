@@ -38,17 +38,14 @@ const result = (over: Partial<CycleResult> = {}): CycleResult => ({
 });
 
 describe("updown store", () => {
-  it("upsertMarket 幂等;feeInfoOf 还原费率;marketsForWindow 取与 5 分钟窗口相交的未结束市场", () => {
+  it("upsertMarket 幂等;feeInfoOf 还原费率;getMarketBySlug 按 slug 取行", () => {
     const db = openDb(":memory:");
     expect(store.upsertMarket(db, market(), 1)).toBe(true);
     expect(store.upsertMarket(db, market(), 2)).toBe(false);
-    store.upsertMarket(db, market({ conditionId: "0xc2", slug: "btc-updown-15m-1799999100", duration: "15m", windowStart: T0 - 900, windowEnd: T0, upToken: "up2", downToken: "down2" }), 1);
     store.upsertMarket(db, market({ conditionId: "0xc3", slug: "btc-updown-5m-1800000300", windowStart: T0 + 300, windowEnd: T0 + 600, upToken: "up3", downToken: "down3" }), 1);
     const row = store.getMarket(db, "0xc1")!;
     expect(row.status).toBe("upcoming");
     expect(store.feeInfoOf(row)).toEqual({ feesEnabled: true, schedule: { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 } });
-    expect(store.marketsForWindow(db, T0).map((m) => m.condition_id)).toEqual(["0xc1"]);
-    expect(store.marketsForWindow(db, T0 - 300).map((m) => m.condition_id)).toEqual(["0xc2"]);
     expect(store.getMarketBySlug(db, "btc-updown-5m-1800000300")?.condition_id).toBe("0xc3");
     db.close();
   });
