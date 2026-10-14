@@ -59,7 +59,7 @@ describe("/api/admin/updown", () => {
     const db = openDb(process.env.DASH_DB as string);
     try {
       const id = store.openSessionRow(db, { windowStart: 1_800_000_000, openedAt: 1_799_999_970, assets: 32 });
-      store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null });
+      store.closeSessionRow(db, id, { closedAt: 1_800_000_330, msgs: 1234, reconnects: 1, downtimeMs: 800, errors: 4, skipped: 999, error: null, lastClose: null });
       const body = await (await GET(new Request("http://x/api/admin/updown", { headers: ADMIN }))).json();
       expect(body.overview.sessions[0]).toMatchObject({ id, msgs: 1234, reconnects: 1, downtime_ms: 800, errors: 4, skipped: 999, error: null });
     } finally {

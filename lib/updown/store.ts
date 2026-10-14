@@ -444,18 +444,33 @@ export function pruneRetention(
   })();
 }
 
+/**
+ * 开连接时落一行会话。conditionId = 这条连接所属的市场(每个市场一条连接);windowStart = 该市场的窗口起点。
+ * 不传 conditionId 的行(旧版每 5 分钟窗口一条连接)该列为 NULL。
+ */
 export function openSessionRow(
   db: DB,
-  p: { windowStart: number; openedAt: number; assets: number },
+  p: { conditionId?: string | null; windowStart: number; openedAt: number; assets: number },
 ): number {
   return Number(
     db
-      .prepare("INSERT INTO updown_sessions (window_start, opened_at, assets) VALUES (?,?,?)")
-      .run(p.windowStart, p.openedAt, p.assets).lastInsertRowid,
+      .prepare("INSERT INTO updown_sessions (condition_id, window_start, opened_at, assets) VALUES (?,?,?,?)")
+      .run(p.conditionId ?? null, p.windowStart, p.openedAt, p.assets).lastInsertRowid,
   );
 }
 
-/** 关连接时落库会话计数;errors / skipped 是录制器的错误数与预筛跳过数(RecorderSession.status())。 */
+/**
+ * 录制器最近一次断线(RecorderSession.status().lastClose)→ 会话行 last_close 的文本:「<code> <reason>」,
+ * 判死(code 为 null)与空 reason 都写成「-」,如 "1013 slow consumer"、"- silent";从没断过线为 null。
+ */
+export function lastCloseText(lc: { code: number | null; reason: string } | null): string | null {
+  return lc ? `${lc.code ?? "-"} ${lc.reason || "-"}` : null;
+}
+
+/**
+ * 关连接时落库会话计数;errors / skipped 是录制器的错误数与预筛跳过数(RecorderSession.status()),
+ * lastClose 是最近一次断线(lastCloseText 的格式;整段没断过线为 null)。
+ */
 export function closeSessionRow(
   db: DB,
   id: number,
@@ -467,11 +482,12 @@ export function closeSessionRow(
     errors: number;
     skipped: number;
     error: string | null;
+    lastClose: string | null;
   },
 ): void {
   db.prepare(
-    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ? WHERE id = ?",
-  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, id);
+    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ?, last_close = ? WHERE id = ?",
+  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, p.lastClose, id);
 }
 
 /**

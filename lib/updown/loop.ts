@@ -308,6 +308,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       errors: st.errors,
       skipped: st.skipped,
       error: null,
+      lastClose: store.lastCloseText(st.lastClose),
     });
     sessions.delete(w);
     closedSessions.set(w, { s: e.s, closedAt: nowSec, assets: e.assets });
