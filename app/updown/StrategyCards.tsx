@@ -5,7 +5,7 @@ import { useLang } from "../i18n";
 import { Tag } from "../ui";
 import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
 import { StrategyTags } from "./StrategyList";
-import { ciLabel, reversalTooltip, type StrategyRow } from "./strategyRows";
+import { reversalSub, reversalTooltip, type StrategyRow } from "./strategyRows";
 
 // 卡宽固定 320px、flex-wrap 左对齐平铺(同策略中心:1fr 列宽会让同一片卡在不同容器
 // 宽度下差出 100px)。minHeight 只是地板,取正常卡的实测高度:标题条 + 三行指标 + 动作行,
@@ -164,13 +164,7 @@ function StrategyCard({
           <Metric
             label={t("反转率")}
             value={s.reversalRate == null ? dash : fmtPct(s.reversalRate)}
-            sub={
-              s.reversalRate == null
-                ? undefined
-                : [`(${s.nTrigger})`, ciLabel(s.reversalLo, s.reversalHi)]
-                    .filter(Boolean)
-                    .join(" · ")
-            }
+            sub={reversalSub(s) ?? undefined}
             title={reversalTooltip(s, t) ?? undefined}
           />
           <Metric label={t("触发率")} value={fmtPct(s.triggerRate)} />

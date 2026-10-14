@@ -13,7 +13,12 @@ import { fmtPct, fmtSignedUsd, fmtUsd, toneOf } from "./format";
 import { ReplayModal } from "./ReplayModal";
 import { Metric } from "./StrategyCards";
 import { StrategyTags } from "./StrategyList";
-import { ciLabel, outcomeDistribution, type StrategyRow } from "./strategyRows";
+import {
+  outcomeDistribution,
+  reversalSub,
+  reversalTooltip,
+  type StrategyRow,
+} from "./strategyRows";
 
 type Payload = Partial<UpdownView> & {
   visible: boolean;
@@ -109,6 +114,8 @@ export function StrategyDetailModal({
   const [filters, setFilters] = useState<CycleFilters>(DEFAULT_CYCLE_FILTERS);
   const [view, setView] = useState<UpdownView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 一次取数在飞(打开、换筛选、翻页):轮明细在区块标题条写「读取中…」并把旧表压暗。
+  const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<number | null>(null);
   const variant = row?.variant ?? null;
   const coin = row?.coin ?? null;
@@ -133,6 +140,7 @@ export function StrategyDetailModal({
       ["page", filters.page === 1 ? null : String(filters.page)],
     ]);
     let cancelled = false;
+    setLoading(true);
     fetch(`/api/updown${qs}`, { cache: "no-store", headers })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -146,6 +154,10 @@ export function StrategyDetailModal({
         if (cancelled) return;
         // 刷新失败不清空手里的数据:有视图就留着,只亮一行提示(同首页)。
         setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        // 已被下一次取数取代的请求不动 loading,由最新那次收尾。
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -217,6 +229,7 @@ export function StrategyDetailModal({
           ) : (
             <CyclesTab
               view={view}
+              loading={loading}
               filters={filters}
               onFilters={setFilters}
               onOpen={setOpenId}
@@ -290,11 +303,13 @@ function OverviewTab({
 /** 轮明细:结局 / 状态 / 标记三组筛选 + 分页表(表本身原样复用 CyclesTable,flush)。 */
 function CyclesTab({
   view,
+  loading,
   filters,
   onFilters,
   onOpen,
 }: {
   view: UpdownView;
+  loading: boolean;
   filters: CycleFilters;
   onFilters: (update: (f: CycleFilters) => CycleFilters) => void;
   onOpen: (id: number) => void;
@@ -320,8 +335,17 @@ function CyclesTab({
   // 筛选一变页码回 1;翻页单独走 onPage。
   const update = (patch: Partial<CycleFilters>) =>
     onFilters((f) => ({ ...f, ...patch, page: 1 }));
+  // 小标与它的 Segmented 包成一组:换行时一起走,小标不会孤悬在上一行行尾。
+  const pair = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "var(--s-2)",
+  } as const;
   return (
-    <DetailSection title={t("轮明细")}>
+    <DetailSection
+      title={t("轮明细")}
+      meta={loading ? t("读取中…") : undefined}
+    >
       <div
         className="filter-row"
         style={{
@@ -329,51 +353,68 @@ function CyclesTab({
           borderBottom: "1px solid var(--ww-border)",
         }}
       >
-        <span className="filter-row__label">{t("结局")}</span>
-        <Segmented
-          ariaLabel={t("结局")}
-          className="ds-segmented--wrap"
-          options={[
-            { value: "", label: t("全部") },
-            ...SCENARIOS.map((s) => ({ value: s, label: scenarioLabel(s) })),
-          ]}
-          value={filters.scenario ?? ""}
-          onChange={(v) => update({ scenario: (v || null) as Scenario | null })}
-        />
-        <span className="filter-row__label">{t("状态")}</span>
-        <Segmented
-          ariaLabel={t("状态")}
-          options={[
-            { value: "settled" as Status, label: t("已结算") },
-            { value: "void" as Status, label: t("剔除") },
-            { value: "all" as Status, label: t("已结算 + 剔除") },
-          ]}
-          value={filters.status}
-          onChange={(v) => update({ status: v })}
-        />
-        <span className="filter-row__label">{t("标记")}</span>
-        <Segmented
-          ariaLabel={t("标记")}
-          className="ds-segmented--wrap"
-          options={[
-            { value: "", label: t("全部") },
-            ...FLAGS.map((f) => ({ value: f, label: flagLabel(f) })),
-          ]}
-          value={filters.flag ?? ""}
-          onChange={(v) => update({ flag: (v || null) as Flag | null })}
+        <span style={pair}>
+          <span className="filter-row__label">{t("结局")}</span>
+          <Segmented
+            ariaLabel={t("结局")}
+            className="ds-segmented--wrap"
+            options={[
+              { value: "", label: t("全部") },
+              ...SCENARIOS.map((s) => ({ value: s, label: scenarioLabel(s) })),
+            ]}
+            value={filters.scenario ?? ""}
+            onChange={(v) =>
+              update({ scenario: (v || null) as Scenario | null })
+            }
+          />
+        </span>
+        <span style={pair}>
+          <span className="filter-row__label">{t("状态")}</span>
+          <Segmented
+            ariaLabel={t("状态")}
+            options={[
+              { value: "settled" as Status, label: t("已结算") },
+              { value: "void" as Status, label: t("剔除") },
+              { value: "all" as Status, label: t("已结算 + 剔除") },
+            ]}
+            value={filters.status}
+            onChange={(v) => update({ status: v })}
+          />
+        </span>
+        <span style={pair}>
+          <span className="filter-row__label">{t("标记")}</span>
+          <Segmented
+            ariaLabel={t("标记")}
+            className="ds-segmented--wrap"
+            options={[
+              { value: "", label: t("全部") },
+              ...FLAGS.map((f) => ({ value: f, label: flagLabel(f) })),
+            ]}
+            value={filters.flag ?? ""}
+            onChange={(v) => update({ flag: (v || null) as Flag | null })}
+          />
+        </span>
+      </div>
+      {/* 换筛选 / 翻页的请求在飞时旧表压暗,回来再换成新表。 */}
+      <div
+        aria-busy={loading}
+        style={{
+          opacity: loading ? 0.5 : 1,
+          transition: "opacity var(--d-fast) var(--ease)",
+        }}
+      >
+        <CyclesTable
+          rows={view.cycles.rows}
+          total={view.cycles.total}
+          page={view.cycles.page}
+          pageSize={view.cycles.pageSize}
+          onPage={(page) => onFilters((f) => ({ ...f, page }))}
+          onOpen={onOpen}
+          scenarioLabel={scenarioLabel}
+          flush
+          hideMarket
         />
       </div>
-      <CyclesTable
-        rows={view.cycles.rows}
-        total={view.cycles.total}
-        page={view.cycles.page}
-        pageSize={view.cycles.pageSize}
-        onPage={(page) => onFilters((f) => ({ ...f, page }))}
-        onOpen={onOpen}
-        scenarioLabel={scenarioLabel}
-        flush
-        hideMarket
-      />
     </DetailSection>
   );
 }
@@ -392,7 +433,8 @@ function FullMetrics({ s }: { s: CellStats }) {
       <Metric
         label={t("反转率")}
         value={s.reversalRate == null ? dash : fmtPct(s.reversalRate)}
-        sub={ciLabel(s.reversalLo, s.reversalHi) ?? undefined}
+        sub={reversalSub(s) ?? undefined}
+        title={reversalTooltip(s, t) ?? undefined}
       />
       <Metric
         label={t("盈亏平衡反转率")}

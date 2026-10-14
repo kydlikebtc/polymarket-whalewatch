@@ -1,6 +1,5 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import type { CycleView } from "../../lib/updown/read";
 import type { Scenario } from "../../lib/updown/types";
 import { useLang } from "../i18n";
@@ -45,10 +44,9 @@ export function CyclesTable({
   hideMarket?: boolean;
 }) {
   const { t } = useLang();
-  // 白底盖住滚到下面的内容;窄屏表格折成卡片、不横向滚动,吸附不生效。
-  const actionCell: CSSProperties | undefined = hideMarket
-    ? { position: "sticky", right: 0, background: "var(--ww-surface)" }
-    : undefined;
+  // 吸附、白底、左缘边线与悬停底色都在 globals.css 的 .ds-sticky-end(窄屏折成卡片时复位):
+  // 内联背景压得过类选择器,悬停时会在整行灰底里留一块白,所以不写内联样式。
+  const actionCell = hideMarket ? "ds-sticky-end" : undefined;
   const flagLabel = (f: string) =>
     f === "early_trigger"
       ? t("开盘 15 秒内触发")
@@ -119,7 +117,7 @@ export function CyclesTable({
             <th className="is-right">{t("净盈亏")}</th>
             <th>{t("结局")}</th>
             <th>{t("标记")}</th>
-            <th style={actionCell} />
+            <th className={actionCell} />
           </tr>
         </thead>
         <tbody>
@@ -203,7 +201,7 @@ export function CyclesTable({
                     <Tag key={f}>{flagLabel(f)}</Tag>
                   ))}
                 </td>
-                <td style={actionCell}>
+                <td className={actionCell}>
                   <button
                     type="button"
                     className="ds-btn ds-btn--sm"

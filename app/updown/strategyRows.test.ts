@@ -7,6 +7,7 @@ import {
   ciLabel,
   groupByDuration,
   outcomeDistribution,
+  reversalSub,
   reversalTooltip,
 } from "./strategyRows";
 
@@ -127,12 +128,15 @@ describe("buildStrategyRows", () => {
 
   it("领先 = 同一周期组内 n ≥ 10 里净盈亏最高且严格高于第二名;样本不足的格不参选", () => {
     const rows = buildStrategyRows(
-      view([
-        cell({ coin: "btc", n: 10, pnlNet: 5 }),
-        cell({ coin: "eth", n: 40, pnlNet: 3 }),
-        // 样本不足的格净盈亏再高也不参选。
-        cell({ coin: "btc", duration: "15m", n: 9, pnlNet: 100 }),
-      ]),
+      view(
+        [
+          cell({ coin: "btc", n: 10, pnlNet: 5 }),
+          cell({ coin: "eth", n: 40, pnlNet: 3 }),
+          // 同组(5m)里样本不足的格:净盈亏再高也不参选,否则领先会是它。
+          cell({ coin: "sol", n: 9, pnlNet: 100 }),
+        ],
+        ["btc", "eth", "sol"],
+      ),
       PRIMARY.code,
     );
     expect(rows.filter((r) => r.leading).map((r) => r.key)).toEqual([
@@ -262,6 +266,21 @@ describe("reversalTooltip", () => {
   });
   it("没有触发轮(反转率为 null)→ null", () => {
     expect(reversalTooltip(cell({ n: 3, nTrigger: 0 }), t)).toBeNull();
+  });
+});
+
+describe("reversalSub", () => {
+  it("卡片 / 战绩全景的副行:「(触发轮数) · 95%CI lo–hi」;没有触发轮 → null", () => {
+    const s = cell({
+      n: 12,
+      nTrigger: 10,
+      reversals: 2,
+      reversalRate: 0.2,
+      reversalLo: 0.057,
+      reversalHi: 0.51,
+    });
+    expect(reversalSub(s)).toBe("(10) · 95%CI 5.7–51.0%");
+    expect(reversalSub(cell({ n: 3, nTrigger: 0 }))).toBeNull();
   });
 });
 

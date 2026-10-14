@@ -129,6 +129,17 @@ export function reversalTooltip(
 }
 
 /**
+ * 卡片与战绩全景里反转率的副行:「(10) · 95%CI 5.7–51.0%」—— 括号是触发轮数(分母),
+ * 与列表格的括号、reversalTooltip 同一口径;没有触发轮(反转率为 null)→ null。
+ */
+export function reversalSub(s: CellStats): string | null {
+  if (s.reversalRate == null) return null;
+  return [`(${s.nTrigger})`, ciLabel(s.reversalLo, s.reversalHi)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
  * 反转率的 Wilson 95% 区间展示串,如「95%CI 3.1–12.5%」;任一端缺失 → null。
  * 语言中立,不走 t()(同策略中心 winRateCILabel)。反转率本身是个位数百分比,
  * 取一位小数 —— 取整会把 3.1–12.5 抹成 3–13,和盈亏平衡点(约 9.4%)比不出高低。

@@ -54,13 +54,14 @@ function daysEntry(days: number): [string, string | null] {
 }
 
 /**
- * KPI 行里的一格(flex 项,基宽 170px、可伸缩)。本页把 .kpi 局部换成 flex-wrap(全局
+ * KPI 行里的一格(flex 项,基宽 150px、可伸缩)。本页把 .kpi 局部换成 flex-wrap(全局
  * .kpi 的 auto-fit 网格不动):桌面五格一行;窄屏两格一行时第五格自动撑满末行,不像
- * 网格那样留一格灰底空位。内层单格 grid 让 StatCard 撑满整格的宽高。
+ * 网格那样留一格灰底空位。基宽 150:360 宽(内宽 334)放得下两格(2 × 150 + 1),
+ * 768 宽 4 + 1,1120 宽五格一行。内层单格 grid 让 StatCard 撑满整格的宽高。
  */
 function KpiCell({ children }: { children: ReactNode }) {
   return (
-    <div style={{ flex: "1 1 170px", minWidth: 0, display: "grid" }}>
+    <div style={{ flex: "1 1 150px", minWidth: 0, display: "grid" }}>
       {children}
     </div>
   );
@@ -180,7 +181,12 @@ export default function UpdownPage() {
   const groups = useMemo(() => groupByDuration(rows), [rows]);
   // 弹窗只记键、行每次从当前 rows 取:30 秒自动刷新后标题上的标签跟着数据走。
   const openRow = rows.find((r) => r.key === openKey) ?? null;
-  const primary = view?.summary.primary ?? null;
+  // KPI 的累计净盈亏 / 反转率跟着当前变体走(第二阶段切变体时一起变);按变体汇总里
+  // 找不到时回落主变体汇总。
+  const kpiTotals =
+    view?.totals.find((c) => c.variant === effVariant) ??
+    view?.summary.primary ??
+    null;
   const rec = view?.recorder;
 
   return (
@@ -342,9 +348,9 @@ export default function UpdownPage() {
             </KpiCell>
             <KpiCell>
               <StatCard label={t("累计净盈亏")} icon="💰">
-                {primary ? (
-                  <span className={toneOf(primary.pnlNet)}>
-                    {fmtSignedUsd(primary.pnlNet)}
+                {kpiTotals ? (
+                  <span className={toneOf(kpiTotals.pnlNet)}>
+                    {fmtSignedUsd(kpiTotals.pnlNet)}
                   </span>
                 ) : (
                   "—"
@@ -353,14 +359,14 @@ export default function UpdownPage() {
             </KpiCell>
             <KpiCell>
               <StatCard label={t("反转率")} icon="🔁">
-                {primary && primary.reversalRate != null ? (
+                {kpiTotals && kpiTotals.reversalRate != null ? (
                   <>
-                    {fmtPct(primary.reversalRate)}
+                    {fmtPct(kpiTotals.reversalRate)}
                     <div className="ds-hint">
                       {t("触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}", {
-                        n: primary.nTrigger,
-                        r: primary.reversals,
-                        be: fmtPct(primary.breakeven),
+                        n: kpiTotals.nTrigger,
+                        r: kpiTotals.reversals,
+                        be: fmtPct(kpiTotals.breakeven),
                       })}
                     </div>
                   </>
