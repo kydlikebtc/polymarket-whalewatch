@@ -8,8 +8,9 @@ import { reversalTooltip, type StrategyRow } from "./strategyRows";
 /**
  * 策略标签,列表 / 卡片 / 详情弹窗标题同一套。身份标签(对照组)在前、状态标签在后,
  * 同策略中心「反向对照」先于「领先 / 样本不足」、「已停用」随后的顺序。领先与样本不足互斥(领先只在
- * n ≥ 10 里评),样本不足与等待首轮互斥(n > 0 才算样本不足),领先与已停用互斥(停用的不参选)。
+ * n ≥ 10 里评),样本不足与等待首轮互斥(n > 0 才算样本不足),领先与已停用、未露出都互斥(都不参选)。
  * 已停用 = 运营在 /manage 单独关掉了这条策略:词条与颜色都同策略中心(琥珀 warn —— 运行状态,不是名称)。
+ * 未露出 = 运营设为不对公众露出:只在管理预览里出现(匿名响应里这条策略整条不存在),灰色默认样式。
  */
 export function StrategyTags({ row }: { row: StrategyRow }) {
   const { t } = useLang();
@@ -22,6 +23,7 @@ export function StrategyTags({ row }: { row: StrategyRow }) {
       ) : null}
       {row.empty ? <Tag>{t("等待首轮")}</Tag> : null}
       {row.disabled ? <Tag variant="warn">{t("已停用")}</Tag> : null}
+      {row.hidden ? <Tag>{t("未露出")}</Tag> : null}
     </>
   );
 }

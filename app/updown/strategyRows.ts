@@ -3,7 +3,13 @@
 // 不在两种视图里各写一份」同一条纪律。page.tsx 不能有命名导出,可测逻辑一律放这里。
 import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
 import type { TParams } from "../../lib/i18n/core";
-import type { CycleView, UpdownView } from "../../lib/updown/read";
+import type {
+  CycleView,
+  RecorderStatusView,
+  UpdownQuery,
+  UpdownView,
+} from "../../lib/updown/read";
+import { STRATEGY_KEY_RE } from "../../lib/updown/settings";
 import { marketTypeKey } from "../../lib/updown/slugs";
 import type { CellStats, TimingBucket } from "../../lib/updown/stats";
 import type { Duration } from "../../lib/updown/types";
@@ -28,24 +34,33 @@ export type StrategyRow = {
   lowSample: boolean;
   /** n === 0:还没有一轮结算。 */
   empty: boolean;
-  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader;已停用的不参选。 */
+  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader;已停用、未露出的不参选。 */
   leading: boolean;
   /** 运营在 /manage 单独关掉了这条策略(view.disabledKeys 里有它的 `${coin}_${duration}` 键)。 */
   disabled: boolean;
+  /**
+   * 运营在 /manage 把这条策略设为不对公众露出(view.hiddenKeys 里有它的键)。只在管理预览里可能为 true:
+   * 匿名响应里未露出的策略整条不在 visibleKeys 中、hiddenKeys 恒为 []。
+   */
+  hidden: boolean;
   /** 变体不是主组(次要对照组)。 */
   control: boolean;
 };
 
 /**
- * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD 且没有停用的行里比,净盈亏最高
- * 且**严格**高于第二名才标;候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格
- * 领先」,外加样本不足与已停用不参选)。按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,
- * 本金不同,跨组比净盈亏永远偏向 15m。
+ * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD、没有停用也没有未露出的行里比,
+ * 净盈亏最高且**严格**高于第二名才标;候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格
+ * 领先」,外加样本不足、已停用不参选)。未露出的不参选,管理预览里的领先才与公众看到的是同一条。
+ * 按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,本金不同,跨组比净盈亏永远偏向 15m。
  */
 function pickLeader(rows: readonly StrategyRow[]): string | null {
   const ranked = rows
     .filter(
-      (r) => r.stats != null && r.n >= LOW_SAMPLE_THRESHOLD && !r.disabled,
+      (r) =>
+        r.stats != null &&
+        r.n >= LOW_SAMPLE_THRESHOLD &&
+        !r.disabled &&
+        !r.hidden,
     )
     .map((r) => ({ key: r.key, pnl: r.stats?.pnlNet ?? 0 }))
     .sort((a, b) => b.pnl - a.pnl);
@@ -54,28 +69,45 @@ function pickLeader(rows: readonly StrategyRow[]): string | null {
     : null;
 }
 
+/** 策略键 `${coin}_${duration}`(同 settings.STRATEGY_KEY_RE)→ 币种与周期;格式不对 → null。 */
+function parseStrategyKey(
+  key: string,
+): { coin: string; duration: Duration } | null {
+  if (!STRATEGY_KEY_RE.test(key)) return null;
+  const i = key.lastIndexOf("_");
+  return { coin: key.slice(0, i), duration: key.slice(i + 1) as Duration };
+}
+
 /**
- * 本变体的全部策略行:每个币 × 周期恰好一行(没有日汇总就补空行),顺序 = coins × [5m, 15m]。
- * disabledKeys 缺失(字段还没有的响应)按全开处理。
+ * 本变体的策略行:响应实际包含的每条策略(view.visibleKeys,顺序 = coins × [5m, 15m])恰好一行,
+ * 没有日汇总就补空行 —— 匿名时未露出的策略不在 visibleKeys 里,于是整条没有行。缺 visibleKeys 的旧响应
+ * 按 coins × [5m, 15m] 全集;disabledKeys / hiddenKeys 缺失按全开 / 全露出处理。
  */
 export function buildStrategyRows(
   view: Pick<UpdownView, "cells" | "coins" | "variants"> &
-    Partial<Pick<UpdownView, "disabledKeys">>,
+    Partial<Pick<UpdownView, "disabledKeys" | "hiddenKeys" | "visibleKeys">>,
   variant: string,
 ): StrategyRow[] {
   const control =
     view.variants.find((v) => v.code === variant)?.primary === false;
   const off = new Set(view.disabledKeys ?? []);
-  const rows = view.coins.flatMap((coin) =>
-    DURATIONS.map((duration): StrategyRow => {
-      // 按字段匹配而不是拼键:不依赖 cellKey 的串格式(行键另由测试钉住与它一致)。
-      const stats =
-        view.cells.find(
-          (c) =>
-            c.variant === variant && c.coin === coin && c.duration === duration,
-        ) ?? null;
-      const n = stats?.n ?? 0;
-      return {
+  const hidden = new Set(view.hiddenKeys ?? []);
+  const strategyKeys =
+    view.visibleKeys ??
+    view.coins.flatMap((coin) => DURATIONS.map((d) => marketTypeKey(coin, d)));
+  const rows = strategyKeys.flatMap((strategyKey): StrategyRow[] => {
+    const parsed = parseStrategyKey(strategyKey);
+    if (parsed == null) return [];
+    const { coin, duration } = parsed;
+    // 按字段匹配而不是拼键:不依赖 cellKey 的串格式(行键另由测试钉住与它一致)。
+    const stats =
+      view.cells.find(
+        (c) =>
+          c.variant === variant && c.coin === coin && c.duration === duration,
+      ) ?? null;
+    const n = stats?.n ?? 0;
+    return [
+      {
         key: `${variant}|${coin}|${duration}`,
         variant,
         coin,
@@ -86,15 +118,60 @@ export function buildStrategyRows(
         lowSample: n > 0 && n < LOW_SAMPLE_THRESHOLD,
         empty: n === 0,
         leading: false,
-        disabled: off.has(marketTypeKey(coin, duration)),
+        disabled: off.has(strategyKey),
+        hidden: hidden.has(strategyKey),
         control,
-      };
-    }),
-  );
+      },
+    ];
+  });
   const leaders = new Set(
     DURATIONS.map((d) => pickLeader(rows.filter((r) => r.duration === d))),
   );
   return rows.map((r) => (leaders.has(r.key) ? { ...r, leading: true } : r));
+}
+
+/**
+ * 页面上的每条策略都已单独停用(至少有一条):总开关开着、没有连接时,录制状态据此显示中性的
+ * 「全部策略已关闭」而不是红色「离线」。只看这份响应里的行 —— 匿名时未露出的策略不在其中(disabledKeys
+ * 也只含露出的键);管理预览时行 = 全部策略,与 settings.allStrategiesOff 等价。
+ */
+export function allRowsDisabled(rows: readonly StrategyRow[]): boolean {
+  return rows.length > 0 && rows.every((r) => r.disabled);
+}
+
+/** KPI「录制状态」一格显示哪一种(页面据此选文案与颜色)。 */
+export type RecorderState = "none" | "stopped" | "online" | "allOff" | "offline";
+
+/**
+ * KPI「录制状态」:
+ *  · none —— 页面上一条策略都没有(全部未露出):中性「—」。不报「全部策略已关闭」(等于告诉匿名访客藏起来的
+ *    也都停了)、不报红色「离线」,也不报在线连接数(那只可能是在录未露出的策略);
+ *  · stopped —— 总开关关着:「已停用」;
+ *  · online —— 有在线连接:「在线 · …」;
+ *  · allOff —— 总开关开、没有连接、页面上每条都已单独停用:中性「全部策略已关闭」;
+ *  · offline —— 其余:红色「离线」。
+ */
+export function recorderState(
+  rec: Pick<RecorderStatusView, "enabled" | "connected"> | undefined,
+  rows: readonly StrategyRow[],
+): RecorderState {
+  if (rows.length === 0) return "none";
+  if (!rec?.enabled) return "stopped";
+  if (rec.connected > 0) return "online";
+  return allRowsDisabled(rows) ? "allOff" : "offline";
+}
+
+/**
+ * 详情弹窗的回落守卫:弹窗按本策略的 coin + duration 取数,服务端对不露出(或不存在)的键会把两者回落成不限
+ * (read.parseUpdownQuery)。响应回显的 query 与弹窗所看的策略对不上 = 这条策略在页面加载之后被设为不露出:
+ * 弹窗按「未公开」处理,不把别的策略的轮明细画在这个标题下。
+ */
+export function queryMatchesStrategy(
+  query: Pick<UpdownQuery, "coin" | "duration"> | undefined,
+  coin: string,
+  duration: Duration,
+): boolean {
+  return query != null && query.coin === coin && query.duration === duration;
 }
 
 /** 按周期分组,恒为 5m、15m 两组;组内保持输入顺序。 */

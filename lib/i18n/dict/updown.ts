@@ -58,6 +58,10 @@ export const DICT_UPDOWN: Record<string, string> = {
   等待首轮: "Awaiting first cycle",
   等待首轮结算: "Awaiting the first settled cycle",
   对照组: "Control group",
+  // 管理预览里运营设为不对公众露出的策略(匿名响应里整条不存在,所以只有预览会显示)。
+  未露出: "Hidden",
+  // 一条露出的策略都没有时,首页代替两个分组的一行空态。
+  暂无公开的策略: "No public strategies yet",
   // 详情弹窗(「总览」「战绩全景」「净值曲线」「策略详情分区」「费用」「状态」复用别的分片)。
   "· 按日累计": "· daily cumulative",
   毛盈亏: "Gross PnL",

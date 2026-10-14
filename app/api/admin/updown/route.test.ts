@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -153,6 +153,56 @@ describe("/api/admin/updown", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).settings).toMatchObject({ execDelayMs: 300, disabledKeys: ["eth_5m"] });
       expect((await (await post({ ...BASE, disabledKeys: [] })).json()).settings.disabledKeys).toEqual([]);
+    });
+
+    describe("每条策略露出开关 hiddenKeys(语义同 disabledKeys,与它互相独立)", () => {
+      it("旧设置行(加字段之前写的)没有 hiddenKeys → GET 给 [];defaults 也带 []", async () => {
+        const db = openDb(process.env.DASH_DB as string);
+        try {
+          db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('updown_sim', ?)").run(JSON.stringify({ ...BASE, disabledKeys: ["btc_5m"] }));
+        } finally {
+          db.close();
+        }
+        const body = await get();
+        expect(body.settings).toMatchObject({ disabledKeys: ["btc_5m"], hiddenKeys: [] });
+        expect(body.defaults.hiddenKeys).toEqual([]);
+      });
+
+      it("合法键经归一化落库并回读(按 coins × [5m, 15m] 排序;币种不在 coins 里的键丢掉);非法键或超过 80 个 → 400,库里的值不变", async () => {
+        const res = await post({ ...BASE, hiddenKeys: ["eth_15m", "btc_5m", "sol_5m"] });
+        expect(res.status).toBe(200);
+        expect((await res.json()).settings.hiddenKeys).toEqual(["btc_5m", "eth_15m"]);
+        for (const bad of [["btc_1h"], ["BTC_5m"], [5], "btc_5m", Array.from({ length: 81 }, (_, i) => `c${i}_5m`)]) {
+          expect((await post({ ...BASE, hiddenKeys: bad })).status).toBe(400);
+        }
+        expect((await get()).settings.hiddenKeys).toEqual(["btc_5m", "eth_15m"]);
+      });
+
+      it("不带 hiddenKeys(旧客户端)→ 沿用库里的值;带 [] 才是全露出;两组键各管各的,只带一组另一组不动", async () => {
+        await post({ ...BASE, disabledKeys: ["eth_5m"], hiddenKeys: ["btc_15m"] });
+        const keepHidden = await (await post({ ...BASE, disabledKeys: [] })).json();
+        expect(keepHidden.settings).toMatchObject({ disabledKeys: [], hiddenKeys: ["btc_15m"] });
+        const keepDisabled = await (await post({ ...BASE, disabledKeys: ["eth_5m"] })).json();
+        expect(keepDisabled.settings).toMatchObject({ disabledKeys: ["eth_5m"], hiddenKeys: ["btc_15m"] });
+        const onlyHidden = await (await post({ ...BASE, hiddenKeys: ["eth_5m", "eth_15m"] })).json();
+        expect(onlyHidden.settings).toMatchObject({ disabledKeys: ["eth_5m"], hiddenKeys: ["eth_5m", "eth_15m"] });
+        expect((await (await post({ ...BASE, hiddenKeys: [] })).json()).settings).toMatchObject({ disabledKeys: ["eth_5m"], hiddenKeys: [] });
+      });
+
+      it("保存日志带 hidden=[…],没带该字段时注明 (hiddenKeys kept)", async () => {
+        const log = vi.spyOn(console, "log").mockImplementation(() => {});
+        try {
+          await post({ ...BASE, disabledKeys: ["btc_5m"], hiddenKeys: ["eth_15m"] });
+          await post({ ...BASE });
+          const lines = log.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] settings saved"));
+          expect(lines).toEqual([
+            "[updown] settings saved enabled=true coins=2 public=false disabled=[btc_5m] hidden=[eth_15m]",
+            "[updown] settings saved enabled=true coins=2 public=false disabled=[btc_5m] hidden=[eth_15m] (disabledKeys kept) (hiddenKeys kept)",
+          ]);
+        } finally {
+          log.mockRestore();
+        }
+      });
     });
 
     it("状态行里的 disabledKeys(引擎每拍写)原样带出", async () => {

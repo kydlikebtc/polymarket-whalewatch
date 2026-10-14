@@ -17,6 +17,12 @@ export interface UpdownSettings {
    * 2026-10-14 加字段:之前写下的配置行没有它,读成 [](向后兼容)。
    */
   disabledKeys: string[];
+  /**
+   * 不对公众露出的策略(键格式与归一化同 disabledKeys);[] = 全露出。只管 /updown 公开面:未露出的策略在匿名
+   * 响应里整条消失(行、格、曲线、轮明细、详情、导出、KPI 汇总),管理员 / 管理预览照常全量。与 disabledKeys
+   * (录制)互相独立,引擎不读它。2026-10-14 加字段:之前写下的配置行没有它,读成 [](向后兼容)。
+   */
+  hiddenKeys: string[];
 }
 
 export const DEFAULT_UPDOWN_SETTINGS: UpdownSettings = {
@@ -30,6 +36,7 @@ export const DEFAULT_UPDOWN_SETTINGS: UpdownSettings = {
   pathRetentionDays: 7,
   cycleRetentionDays: 90,
   disabledKeys: [],
+  hiddenKeys: [],
 };
 
 export const UPDOWN_CONFIG_KEY = "updown_sim";
@@ -41,7 +48,13 @@ export const STRATEGY_KEY_RE = /^[a-z0-9]{2,10}_(5m|15m)$/;
 /** 默认值的新副本(数组 / 对象不与 DEFAULT_UPDOWN_SETTINGS 共享引用)。 */
 function freshDefaults(): UpdownSettings {
   const d = DEFAULT_UPDOWN_SETTINGS;
-  return { ...d, coins: [...d.coins], notional: { ...d.notional }, disabledKeys: [...d.disabledKeys] };
+  return {
+    ...d,
+    coins: [...d.coins],
+    notional: { ...d.notional },
+    disabledKeys: [...d.disabledKeys],
+    hiddenKeys: [...d.hiddenKeys],
+  };
 }
 
 function normalizeCoins(raw: unknown): string[] {
@@ -56,12 +69,17 @@ function normalizeCoins(raw: unknown): string[] {
   return out.length > 0 ? out : [...DEFAULT_UPDOWN_SETTINGS.coins];
 }
 
+/** 全部策略键,按 coins × [5m, 15m] 的固定顺序。 */
+function strategyKeysOf(coins: readonly string[]): string[] {
+  return coins.flatMap((c) => DURATIONS.map((d) => marketTypeKey(c, d)));
+}
+
 /**
- * 单独关闭的策略键:去空白、小写、去重,只留格式合法且币种仍在 coins 里的;非数组 → [](全开)。
- * 按 coins × [5m, 15m] 的固定顺序输出:同一集合换个顺序保存写出同一串,config_history 不记假变更。
- * 币种从 coins 删掉时它的键随之消失,再加回来默认开着。
+ * 策略键集合的归一化,disabledKeys(录制)与 hiddenKeys(露出)共用:去空白、小写、去重,只留格式合法且币种
+ * 仍在 coins 里的;非数组 → [](全开 / 全露出)。按 coins × [5m, 15m] 的固定顺序输出:同一集合换个顺序保存写出
+ * 同一串,config_history 不记假变更。币种从 coins 删掉时它的键随之消失,再加回来回到默认(开着 / 露出)。
  */
-function normalizeDisabledKeys(raw: unknown, coins: readonly string[]): string[] {
+export function normalizeStrategyKeys(coins: readonly string[], raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const wanted = new Set<string>();
   for (const v of raw) {
@@ -69,7 +87,7 @@ function normalizeDisabledKeys(raw: unknown, coins: readonly string[]): string[]
     const k = v.trim().toLowerCase();
     if (STRATEGY_KEY_RE.test(k)) wanted.add(k);
   }
-  return coins.flatMap((c) => DURATIONS.map((d) => marketTypeKey(c, d))).filter((k) => wanted.has(k));
+  return strategyKeysOf(coins).filter((k) => wanted.has(k));
 }
 
 /**
@@ -90,6 +108,41 @@ export function isStrategyEnabled(
  */
 export function allStrategiesOff(s: Pick<UpdownSettings, "coins" | "disabledKeys">): boolean {
   return s.coins.length > 0 && s.coins.every((c) => DURATIONS.every((d) => s.disabledKeys.includes(marketTypeKey(c, d))));
+}
+
+/**
+ * 对公众露出的策略键:coins × [5m, 15m] 去掉 hiddenKeys,按 coins 顺序。公开路由把它当 allowedKeys 传给读模型
+ * (管理员传 null = 不限)。与录制开关、总开关、publicVisible 都无关 —— publicVisible 是整页的闸,这里是逐条的。
+ * 币种已从 coins 删掉的不在其中:它的历史对公众同样整条不出现。
+ */
+export function visibleStrategyKeys(s: Pick<UpdownSettings, "coins" | "hiddenKeys">): string[] {
+  const hidden = new Set(s.hiddenKeys);
+  return strategyKeysOf(s.coins).filter((k) => !hidden.has(k));
+}
+
+/** 一条策略是否对公众露出:与 visibleStrategyKeys 同一判定(币种不在 coins 里 → false)。 */
+export function isStrategyVisible(
+  s: Pick<UpdownSettings, "coins" | "hiddenKeys">,
+  coin: string,
+  duration: Duration,
+): boolean {
+  return s.coins.includes(coin) && !s.hiddenKeys.includes(marketTypeKey(coin, duration));
+}
+
+/**
+ * 读一组策略键字段。字段缺失(加字段之前写下的旧行)静默读成 [];存在却不是数组(null / 字符串 / 对象…)同样读成 [],
+ * 但记一行警告 —— 那是坏掉的配置,不是旧版本,读成全开 / 全露出之前要留下痕迹。
+ */
+function strategyKeysField(
+  parsed: Record<string, unknown>,
+  field: "disabledKeys" | "hiddenKeys",
+  coins: readonly string[],
+): string[] {
+  const raw = parsed[field];
+  if (raw !== undefined && !Array.isArray(raw)) {
+    console.warn(`[updown] settings: ${field} malformed, treating as []`);
+  }
+  return normalizeStrategyKeys(coins, raw);
 }
 
 /** 只接受有限数字(JSON 里数值就是 number);null / "" / 布尔等一律回默认,不做 Number() 强转。 */
@@ -114,7 +167,8 @@ function normalize(parsed: Record<string, unknown>): UpdownSettings {
     showControlGroup: parsed.showControlGroup === true,
     pathRetentionDays: num(parsed.pathRetentionDays, 1, 365, d.pathRetentionDays, true),
     cycleRetentionDays: num(parsed.cycleRetentionDays, 1, 3650, d.cycleRetentionDays, true),
-    disabledKeys: normalizeDisabledKeys(parsed.disabledKeys, coins),
+    disabledKeys: strategyKeysField(parsed, "disabledKeys", coins),
+    hiddenKeys: strategyKeysField(parsed, "hiddenKeys", coins),
   };
 }
 

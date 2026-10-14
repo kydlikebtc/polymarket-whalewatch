@@ -10,7 +10,7 @@ import {
   parseCyclesExportQuery,
   parseUpdownQuery,
 } from "./read";
-import { DEFAULT_UPDOWN_SETTINGS } from "./settings";
+import { DEFAULT_UPDOWN_SETTINGS, visibleStrategyKeys } from "./settings";
 import * as store from "./store";
 import type { Fill, Side, Variant } from "./types";
 import { VARIANTS } from "./variants";
@@ -36,6 +36,21 @@ describe("parseUpdownQuery", () => {
     const q2 = parseUpdownQuery(new URLSearchParams("variant=stop10_keep&coin=ETH&duration=15m&scenario=both_stopped&flag=partial&status=void&days=999&page=0&pageSize=9999&control=1"), { includeControlAllowed: true });
     expect(q2).toMatchObject({ coin: "eth", duration: "15m", scenario: "both_stopped", flag: "partial", status: "void", days: 365, page: 1, pageSize: 200, includeControl: true });
     expect(parseUpdownQuery(new URLSearchParams("control=1&duration=7m&scenario=nope"), { includeControlAllowed: false })).toMatchObject({ includeControl: false, duration: null, scenario: null });
+  });
+
+  it("allowedKeys:不传 = null(不限);传了原样带出;coin + duration 指向不在其中的键 → 两者都回落不限(同 allowedCodes 回落主变体)", () => {
+    const parse = (qs: string, allowedKeys?: string[] | null) =>
+      parseUpdownQuery(new URLSearchParams(qs), { includeControlAllowed: false, allowedKeys });
+    expect(parse("coin=eth&duration=15m").allowedKeys).toBeNull();
+    expect(parse("coin=eth&duration=15m", null)).toMatchObject({ coin: "eth", duration: "15m", allowedKeys: null });
+    const allowed = ["btc_5m", "btc_15m", "eth_5m"];
+    expect(parse("coin=ETH&duration=15m", allowed)).toMatchObject({ coin: null, duration: null, allowedKeys: allowed });
+    expect(parse("coin=btc&duration=5m", allowed)).toMatchObject({ coin: "btc", duration: "5m" });
+    // 只带一个维度不回落:那一维照常筛,其余由查询层按 allowedKeys 兜底
+    expect(parse("coin=eth", allowed)).toMatchObject({ coin: "eth", duration: null });
+    expect(parse("duration=15m", allowed)).toMatchObject({ coin: null, duration: "15m" });
+    // 一条都不露出:任何 coin + duration 都回落
+    expect(parse("coin=btc&duration=5m", [])).toMatchObject({ coin: null, duration: null, allowedKeys: [] });
   });
 });
 
@@ -291,7 +306,7 @@ describe("轮明细导出(parseCyclesExportQuery / listCyclesForExport)", () => 
     parseCyclesExportQuery(new URLSearchParams(qs), { includeControlAllowed, variants: POOL });
 
   it("默认:全部可见变体、币种 / 周期不限、状态 all、30 天;带 variant 只导这一个(不可见回落主变体,空串当没带)", () => {
-    expect(exportQuery("")).toEqual({ codes: ["stop10_keep"], coin: null, duration: null, status: "all", days: 30 });
+    expect(exportQuery("")).toEqual({ codes: ["stop10_keep"], coin: null, duration: null, status: "all", days: 30, allowedKeys: null, keyNotVisible: false });
     expect(exportQuery("control=1", true).codes).toEqual(["stop10_keep", "stop10_cancel"]);
     expect(exportQuery("variant=stop10_cancel&control=1", true).codes).toEqual(["stop10_cancel"]);
     expect(exportQuery("variant=stop10_cancel").codes).toEqual(["stop10_keep"]); // 未授权:回落主变体,同 /api/updown
@@ -340,6 +355,173 @@ describe("轮明细导出(parseCyclesExportQuery / listCyclesForExport)", () => 
     expect(capped.truncated).toBe(true);
     // 行里带 CycleView 全部字段(含 slug / winner / triggerOffsetSec),供 buildCyclesCsv 直接用
     expect(all.rows[1]).toMatchObject({ slug: "btc-updown-5m-1800000300", winner: "up", status: "settled", triggerOffsetSec: null });
+    db.close();
+  });
+});
+
+describe("逐条露出(allowedKeys):匿名只含露出的策略,管理员 null = 全量", () => {
+  const fillOf = (side: Side, tsMs: number, shares: number): Fill => ({
+    side, trigger_ts_ms: tsMs, trigger_bid: 0.1, exec_ts_ms: tsMs + 250, exec_bid: 0.1, spread: 0.01, depth_at_bid: 500,
+    shares_sold: shares, avg_price: 0.1, proceeds: shares * 0.1, fee: 0.126, slippage_usd: 0, levels: 1, partial: false,
+  });
+  /** 一个市场、主变体一轮(赢方 up):给了触发就在窗口内第 sec 秒触发并成交,走真实的 settleFromFills 结清;返回轮 id。 */
+  function settleStrategy(db: ReturnType<typeof openDb>, cid: string, coin: string, duration: "5m" | "15m", trig: [Side, number] | null): number {
+    const len = duration === "5m" ? 300 : 900;
+    const notional = duration === "5m" ? 20 : 60;
+    store.upsertMarket(db, {
+      conditionId: cid, slug: `${coin}-updown-${duration}-${T0}`, coin, duration, windowStart: T0, windowEnd: T0 + len,
+      upToken: `${cid}u`, downToken: `${cid}d`, feesEnabled: true, feeSchedule: { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 },
+    }, T0 - 100);
+    store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, notional, T0);
+    const triggers = trig ? [{ side: trig[0], tsMs: (T0 + trig[1]) * 1000 }] : [];
+    const fills = trig ? [fillOf(trig[0], (T0 + trig[1]) * 1000, notional)] : [];
+    store.saveCycleProgress(db, cid, "stop10_keep", fills, triggers);
+    store.endMarket(db, cid, { pathJson: null, msgCount: 1, downtimeSec: 0, nowSec: T0 + len, voidReason: null });
+    const result = settleFromFills({ shares: notional, notional, fills, triggers, windowStartMs: T0 * 1000 }, "up");
+    store.settleMarket(db, cid, "up", [{ variant: "stop10_keep", result }], T0 + len + 100);
+    return store.listCyclesOf(db, cid)[0].id;
+  }
+  /** btc 5m 止损打在输方(盈利)、btc 15m 未触发、eth 15m 止损打在赢方(反转亏损);eth 5m 没有数据。 */
+  function seedHidden(db: ReturnType<typeof openDb>): Record<string, number> {
+    return {
+      btc_5m: settleStrategy(db, "0xh1", "btc", "5m", ["down", 10]),
+      btc_15m: settleStrategy(db, "0xh2", "btc", "15m", null),
+      eth_15m: settleStrategy(db, "0xh3", "eth", "15m", ["up", 100]),
+    };
+  }
+  const NOW = T0 + 3000;
+  const SETTINGS = { ...DEFAULT_UPDOWN_SETTINGS, coins: ["btc", "eth"], hiddenKeys: ["eth_15m"], disabledKeys: ["btc_5m", "eth_15m"] };
+  const ANON_KEYS = visibleStrategyKeys(SETTINGS); // btc_5m / btc_15m / eth_5m
+  const parse = (qs: string, allowedKeys: string[] | null) =>
+    parseUpdownQuery(new URLSearchParams(qs), { includeControlAllowed: false, allowedKeys });
+  const cellKeys = (cells: { coin: string | null; duration: string | null }[]) => cells.map((c) => `${c.coin}_${c.duration}`).sort();
+
+  it("匿名:cells / totals / summary(KPI)/ curves / 轮明细都不含未露出的策略;管理员全量,KPI 汇总随之不同", () => {
+    const db = openDb(":memory:");
+    seedHidden(db);
+    expect(ANON_KEYS).toEqual(["btc_5m", "btc_15m", "eth_5m"]);
+    const anon = buildUpdownView(db, parse("", ANON_KEYS), SETTINGS, NOW);
+    const admin = buildUpdownView(db, parse("", null), SETTINGS, NOW);
+
+    expect(cellKeys(anon.cells)).toEqual(["btc_15m", "btc_5m"]);
+    expect(cellKeys(admin.cells)).toEqual(["btc_15m", "btc_5m", "eth_15m"]);
+    expect(Object.keys(anon.curves).sort()).toEqual(["stop10_keep|btc|15m", "stop10_keep|btc|5m"]);
+    expect(Object.keys(admin.curves)).toContain("stop10_keep|eth|15m");
+    expect(anon.cycles.total).toBe(2);
+    expect(anon.cycles.rows.map((r) => r.coin + "_" + r.duration).sort()).toEqual(["btc_15m", "btc_5m"]);
+    expect(admin.cycles.total).toBe(3);
+
+    // KPI 汇总:按变体汇总与 summary 都只算露出的策略
+    const anonTotal = anon.totals.find((t) => t.variant === "stop10_keep")!;
+    const adminTotal = admin.totals.find((t) => t.variant === "stop10_keep")!;
+    expect(anonTotal).toMatchObject({ n: 2, nTrigger: 1, reversals: 0 });
+    expect(adminTotal).toMatchObject({ n: 3, nTrigger: 2, reversals: 1 });
+    const btc5 = anon.cells.find((c) => c.coin === "btc" && c.duration === "5m")!;
+    const btc15 = anon.cells.find((c) => c.coin === "btc" && c.duration === "15m")!;
+    const eth15 = admin.cells.find((c) => c.coin === "eth" && c.duration === "15m")!;
+    expect(anonTotal.pnlNet).toBeCloseTo(btc5.pnlNet + btc15.pnlNet, 9);
+    expect(adminTotal.pnlNet).toBeCloseTo(anonTotal.pnlNet + eth15.pnlNet, 9);
+    expect(eth15.pnlNet).toBeLessThan(0);
+    expect(anon.summary).toMatchObject({ markets: 2, settledCycles: 2, voidCycles: 0 });
+    expect(anon.summary.primary).toEqual(anonTotal);
+    expect(admin.summary).toMatchObject({ markets: 3, settledCycles: 3, voidCycles: 0 });
+    db.close();
+  });
+
+  it("visibleKeys / hiddenKeys / disabledKeys / coins:匿名只给露出的键、hiddenKeys 恒 [](不泄露藏了什么);管理员给真实值", () => {
+    const db = openDb(":memory:");
+    const anon = buildUpdownView(db, parse("", ANON_KEYS), SETTINGS, NOW);
+    expect(anon.visibleKeys).toEqual(["btc_5m", "btc_15m", "eth_5m"]);
+    expect(anon.hiddenKeys).toEqual([]);
+    expect(anon.disabledKeys).toEqual(["btc_5m"]); // eth_15m 既关录制又未露出:匿名响应里不出现
+    expect(anon.coins).toEqual(["btc", "eth"]);
+    const admin = buildUpdownView(db, parse("", null), SETTINGS, NOW);
+    expect(admin.visibleKeys).toEqual(["btc_5m", "btc_15m", "eth_5m", "eth_15m"]);
+    expect(admin.hiddenKeys).toEqual(["eth_15m"]);
+    expect(admin.disabledKeys).toEqual(["btc_5m", "eth_15m"]);
+    expect(admin.coins).toEqual(["btc", "eth"]);
+    // 一个币的两条都未露出:匿名的 coins 里也没有它(coins 与 visibleKeys 相减推不出藏了什么)
+    const bothEth = { ...SETTINGS, hiddenKeys: ["eth_5m", "eth_15m"] };
+    const anon2 = buildUpdownView(db, parse("", visibleStrategyKeys(bothEth)), bothEth, NOW);
+    expect(anon2).toMatchObject({ coins: ["btc"], visibleKeys: ["btc_5m", "btc_15m"], hiddenKeys: [], disabledKeys: ["btc_5m"] });
+    expect(buildUpdownView(db, parse("", null), bothEth, NOW).coins).toEqual(["btc", "eth"]);
+    // 视图里的是副本:改它不会改到设置对象
+    admin.hiddenKeys.push("btc_5m");
+    expect(SETTINGS.hiddenKeys).toEqual(["eth_15m"]);
+    db.close();
+  });
+
+  it("止损时点分布:匿名点名未露出的 coin + duration → 回落不限、分布为 null;管理员照常;改写过的查询在读模型里同样拿不到", () => {
+    const db = openDb(":memory:");
+    seedHidden(db);
+    const anonHidden = buildUpdownView(db, parse("coin=eth&duration=15m", ANON_KEYS), SETTINGS, NOW);
+    expect(anonHidden.query).toMatchObject({ coin: null, duration: null });
+    expect(anonHidden.triggerTiming).toBeNull();
+    expect(anonHidden.cycles.total).toBe(2); // 回落成不限:只有露出的两条
+    const n = (b: { n: number }[] | null) => (b ?? []).reduce((a, x) => a + x.n, 0);
+    expect(n(buildUpdownView(db, parse("coin=btc&duration=5m", ANON_KEYS), SETTINGS, NOW).triggerTiming)).toBe(1);
+    expect(n(buildUpdownView(db, parse("coin=eth&duration=15m", null), SETTINGS, NOW).triggerTiming)).toBe(1);
+    // 兜底:绕过 parseUpdownQuery 把 coin / duration 改回未露出的键,读模型自己也不放行
+    const forged = { ...parse("", ANON_KEYS), coin: "eth", duration: "15m" as const };
+    const view = buildUpdownView(db, forged, SETTINGS, NOW);
+    expect(view.triggerTiming).toBeNull();
+    expect(view.cycles.total).toBe(0);
+    expect(listCycles(db, forged, 0).total).toBe(0);
+    db.close();
+  });
+
+  it("一条都不露出(allowedKeys = []):视图全空,轮明细 0;只带 coin 的查询也只在露出的键里取", () => {
+    const db = openDb(":memory:");
+    seedHidden(db);
+    const none = buildUpdownView(db, parse("", []), SETTINGS, NOW);
+    expect(none).toMatchObject({ cells: [], totals: [], curves: {}, visibleKeys: [], coins: [], disabledKeys: [] });
+    expect(none.summary).toMatchObject({ markets: 0, settledCycles: 0, voidCycles: 0, primary: null });
+    expect(none.cycles.total).toBe(0);
+    expect(listCycles(db, parse("coin=btc", ["btc_15m"]), 0).rows.map((r) => r.duration)).toEqual(["15m"]);
+    db.close();
+  });
+
+  it("getCycleDetail:轮所属的键不在 allowedKeys 里 → null(路由 404);null / 不传 = 不限;与 allowedCodes 同时生效", () => {
+    const db = openDb(":memory:");
+    const ids = seedHidden(db);
+    expect(getCycleDetail(db, ids.eth_15m, undefined, ANON_KEYS)).toBeNull();
+    expect(getCycleDetail(db, ids.btc_5m, undefined, ANON_KEYS)?.cycle.id).toBe(ids.btc_5m);
+    expect(getCycleDetail(db, ids.eth_15m, ["stop10_keep"], null)?.market.coin).toBe("eth");
+    expect(getCycleDetail(db, ids.eth_15m)?.cycle.id).toBe(ids.eth_15m);
+    expect(getCycleDetail(db, ids.btc_5m, ["stop05_keep"], ANON_KEYS)).toBeNull();
+    expect(getCycleDetail(db, ids.btc_5m, ["stop10_keep"], [])).toBeNull();
+    db.close();
+  });
+
+  it("getCycleDetail 的可见性下推进 SQL:未露出的轮与不存在的 id 一样查不到行(不为它读 path_gz),而不是查出来再在 JS 里丢", () => {
+    const db = openDb(":memory:");
+    const ids = seedHidden(db);
+    const prepare = vi.spyOn(db, "prepare");
+    expect(getCycleDetail(db, ids.eth_15m, ["stop10_keep"], ANON_KEYS)).toBeNull();
+    const sql = String(prepare.mock.calls.at(-1)?.[0]);
+    expect(sql).toContain("c.variant IN (?)");
+    expect(sql).toContain("(c.coin || '_' || c.duration) IN (?,?,?)");
+    expect(getCycleDetail(db, 999_999, ["stop10_keep"], ANON_KEYS)).toBeNull();
+    prepare.mockRestore();
+    db.close();
+  });
+
+  it("导出:parseCyclesExportQuery 带出 allowedKeys,点名不露出的 coin + duration 标 keyNotVisible(路由据此 404);listCyclesForExport 只导露出的键", () => {
+    const db = openDb(":memory:");
+    seedHidden(db);
+    const exportQ = (qs: string, allowedKeys: string[] | null) =>
+      parseCyclesExportQuery(new URLSearchParams(qs), { includeControlAllowed: false, allowedKeys });
+    expect(exportQ("coin=eth&duration=15m", ANON_KEYS)).toMatchObject({ keyNotVisible: true, coin: null, duration: null, allowedKeys: ANON_KEYS });
+    expect(exportQ("coin=xyz&duration=5m", ANON_KEYS).keyNotVisible).toBe(true); // 不存在的键与未露出的同形
+    expect(exportQ("coin=btc&duration=5m", ANON_KEYS)).toMatchObject({ keyNotVisible: false, coin: "btc", duration: "5m" });
+    expect(exportQ("coin=eth", ANON_KEYS).keyNotVisible).toBe(false);
+    expect(exportQ("coin=eth&duration=15m", null)).toMatchObject({ keyNotVisible: false, coin: "eth", duration: "15m", allowedKeys: null });
+
+    const keys = (r: { rows: { coin: string; duration: string }[] }) => r.rows.map((c) => `${c.coin}_${c.duration}`).sort();
+    expect(keys(listCyclesForExport(db, exportQ("", ANON_KEYS), 0))).toEqual(["btc_15m", "btc_5m"]);
+    expect(keys(listCyclesForExport(db, exportQ("", null), 0))).toEqual(["btc_15m", "btc_5m", "eth_15m"]);
+    expect(keys(listCyclesForExport(db, exportQ("coin=eth", ANON_KEYS), 0))).toEqual([]);
+    expect(keys(listCyclesForExport(db, exportQ("", []), 0))).toEqual([]);
     db.close();
   });
 });

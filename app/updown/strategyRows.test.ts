@@ -3,10 +3,13 @@ import { interpolate, type TParams } from "../../lib/i18n/core";
 import { cellKey, type CellStats } from "../../lib/updown/stats";
 import type { Variant } from "../../lib/updown/types";
 import {
+  allRowsDisabled,
   buildStrategyRows,
   ciLabel,
   groupByDuration,
   outcomeDistribution,
+  queryMatchesStrategy,
+  recorderState,
   reversalSub,
   reversalTooltip,
   timingAxisLabels,
@@ -266,6 +269,159 @@ describe("buildStrategyRows · 已停用(view.disabledKeys)", () => {
   it("响应里没有 disabledKeys(字段缺失)按全开处理", () => {
     const rows = buildStrategyRows(view([cell({ n: 12 })]), PRIMARY.code);
     expect(rows.every((r) => r.disabled === false)).toBe(true);
+  });
+});
+
+describe("buildStrategyRows · 逐条露出(view.visibleKeys / view.hiddenKeys)", () => {
+  it("行按 visibleKeys 生成(顺序同它),不再是 coins × [5m, 15m] 全集:匿名响应里没有的键就没有行", () => {
+    const rows = buildStrategyRows(
+      {
+        ...view([cell({ coin: "btc", n: 3 }), cell({ coin: "eth", duration: "15m", n: 7 })]),
+        visibleKeys: ["btc_5m", "eth_5m", "eth_15m"],
+      },
+      PRIMARY.code,
+    );
+    expect(rows.map((r) => r.key)).toEqual([
+      "stop10_keep|btc|5m",
+      "stop10_keep|eth|5m",
+      "stop10_keep|eth|15m",
+    ]);
+    expect(rows.map((r) => [r.coin, r.duration, r.n])).toEqual([
+      ["btc", "5m", 3],
+      ["eth", "5m", 0],
+      ["eth", "15m", 7],
+    ]);
+    // 分组头的「n 条」随之变化:5m 两条、15m 一条
+    expect(groupByDuration(rows).map((g) => g.rows.length)).toEqual([2, 1]);
+  });
+
+  it("visibleKeys 为空 → 没有行;格式不对的键跳过;缺该字段(旧响应)按 coins × [5m, 15m] 全集", () => {
+    expect(buildStrategyRows({ ...view([]), visibleKeys: [] }, PRIMARY.code)).toEqual([]);
+    expect(
+      buildStrategyRows(
+        { ...view([]), visibleKeys: ["btc_1h", "BTC_5m", "btc-15m", "eth_15m"] },
+        PRIMARY.code,
+      ).map((r) => r.key),
+    ).toEqual(["stop10_keep|eth|15m"]);
+    expect(buildStrategyRows(view([]), PRIMARY.code)).toHaveLength(4);
+  });
+
+  it("hiddenKeys 里的行标 hidden(只有管理预览会带真实值);缺字段 / 匿名的 [] → 全部不标", () => {
+    const admin = buildStrategyRows(
+      { ...view([]), hiddenKeys: ["btc_15m"] },
+      PRIMARY.code,
+    );
+    expect(admin.map((r) => [r.key, r.hidden])).toEqual([
+      ["stop10_keep|btc|5m", false],
+      ["stop10_keep|btc|15m", true],
+      ["stop10_keep|eth|5m", false],
+      ["stop10_keep|eth|15m", false],
+    ]);
+    expect(
+      buildStrategyRows({ ...view([]), hiddenKeys: [] }, PRIMARY.code).some(
+        (r) => r.hidden,
+      ),
+    ).toBe(false);
+    expect(
+      buildStrategyRows(view([]), PRIMARY.code).some((r) => r.hidden),
+    ).toBe(false);
+  });
+
+  it("未露出的不参与领先评定:管理预览里的领先与公众看到的那一份相同", () => {
+    const cells = [
+      // 未露出:净盈亏再高也不参选,否则预览里的领先会落在公众看不到的那条上。
+      cell({ coin: "btc", n: 20, pnlNet: 50 }),
+      cell({ coin: "eth", n: 20, pnlNet: 10 }),
+      cell({ coin: "sol", n: 20, pnlNet: 5 }),
+    ];
+    const coins = ["btc", "eth", "sol"];
+    const preview = buildStrategyRows(
+      { ...view(cells, coins), hiddenKeys: ["btc_5m"] },
+      PRIMARY.code,
+    );
+    const publicRows = buildStrategyRows(
+      {
+        ...view(cells, coins),
+        visibleKeys: ["btc_15m", "eth_5m", "eth_15m", "sol_5m", "sol_15m"],
+        hiddenKeys: [],
+      },
+      PRIMARY.code,
+    );
+    const leaders = (rows: { key: string; leading: boolean }[]) =>
+      rows.filter((r) => r.leading).map((r) => r.key);
+    expect(leaders(preview)).toEqual(["stop10_keep|eth|5m"]);
+    expect(leaders(publicRows)).toEqual(leaders(preview));
+    expect(preview[0]).toMatchObject({ hidden: true, leading: false });
+  });
+});
+
+describe("allRowsDisabled(录制状态「全部策略已关闭」的判定)", () => {
+  it("页面上的每一行都已停用才算;一行都没有不算", () => {
+    const rows = buildStrategyRows(
+      { ...view([]), disabledKeys: ["btc_5m", "btc_15m", "eth_5m"] },
+      PRIMARY.code,
+    );
+    expect(allRowsDisabled(rows)).toBe(false);
+    expect(
+      allRowsDisabled(
+        buildStrategyRows(
+          {
+            ...view([]),
+            disabledKeys: ["btc_5m", "btc_15m", "eth_5m", "eth_15m"],
+          },
+          PRIMARY.code,
+        ),
+      ),
+    ).toBe(true);
+    expect(allRowsDisabled([])).toBe(false);
+  });
+
+  it("recorderState:一行都没有(全部未露出)→ none(中性「—」),不论总开关与连接,绝不报 allOff / offline", () => {
+    const allOff = buildStrategyRows(
+      { ...view([]), disabledKeys: ["btc_5m", "btc_15m", "eth_5m", "eth_15m"] },
+      PRIMARY.code,
+    );
+    const someOn = buildStrategyRows(
+      { ...view([]), disabledKeys: ["btc_5m"] },
+      PRIMARY.code,
+    );
+    const on = { enabled: true, connected: 0 };
+    expect(recorderState(on, [])).toBe("none");
+    expect(recorderState({ enabled: true, connected: 3 }, [])).toBe("none");
+    expect(recorderState({ enabled: false, connected: 0 }, [])).toBe("none");
+    expect(recorderState(undefined, [])).toBe("none");
+    expect(recorderState({ enabled: false, connected: 0 }, someOn)).toBe("stopped");
+    expect(recorderState(undefined, someOn)).toBe("stopped");
+    expect(recorderState({ enabled: true, connected: 2 }, allOff)).toBe("online");
+    expect(recorderState(on, allOff)).toBe("allOff");
+    expect(recorderState(on, someOn)).toBe("offline");
+  });
+
+  it("只看响应里有的行:匿名看不到的那条(未露出)不影响判定,disabledKeys 本就只含露出的键", () => {
+    const anon = buildStrategyRows(
+      {
+        ...view([]),
+        visibleKeys: ["btc_5m", "btc_15m", "eth_5m"],
+        disabledKeys: ["btc_5m", "btc_15m", "eth_5m"],
+      },
+      PRIMARY.code,
+    );
+    expect(allRowsDisabled(anon)).toBe(true);
+  });
+});
+
+describe("queryMatchesStrategy(详情弹窗的回落守卫)", () => {
+  it("响应回显的 coin / duration 与弹窗所看的一致才算;被服务端回落成不限(策略在页面加载后被设为不露出)或缺 query → false", () => {
+    expect(
+      queryMatchesStrategy({ coin: "eth", duration: "15m" }, "eth", "15m"),
+    ).toBe(true);
+    expect(
+      queryMatchesStrategy({ coin: null, duration: null }, "eth", "15m"),
+    ).toBe(false);
+    expect(
+      queryMatchesStrategy({ coin: "eth", duration: "5m" }, "eth", "15m"),
+    ).toBe(false);
+    expect(queryMatchesStrategy(undefined, "eth", "15m")).toBe(false);
   });
 });
 

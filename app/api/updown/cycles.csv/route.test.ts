@@ -144,6 +144,32 @@ describe("GET /api/updown/cycles.csv", () => {
     expect(rowsOf(await lines(anon))).toEqual(["btc-updown-5m:stop10_keep:settled"]);
   });
 
+  it("逐条露出:匿名导出不含未露出的策略;点名未露出(或不存在)的 coin + duration → 404 {visible:false}(同隐藏态、不记日志);管理员照常导出", async () => {
+    const db = openDb(process.env.DASH_DB!);
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, publicVisible: true, hiddenKeys: ["eth_15m"] });
+    db.close();
+    const anon = await GET(new Request("http://x/api/updown/cycles.csv"));
+    expect(anon.status).toBe(200);
+    expect(rowsOf(await lines(anon))).toEqual(["btc-updown-5m:stop10_keep:settled", "btc-updown-5m:stop10_keep:settled"]);
+    for (const qs of ["coin=ETH&duration=15m", "coin=xyz&duration=5m"]) {
+      const res = await GET(new Request(`http://x/api/updown/cycles.csv?${qs}`));
+      expect(res.status).toBe(404);
+      expect(res.headers.get("vary")).toBe(VARY);
+      expect(await res.json()).toEqual({ visible: false });
+    }
+    // 只带 coin:只导这个币露出的部分(eth 只有未露出的 15m 有数据 → 只剩表头)
+    const ethOnly = await lines(await GET(new Request("http://x/api/updown/cycles.csv?coin=eth")));
+    expect(ethOnly).toEqual([HEADER_LINE]);
+    const admin = await GET(new Request("http://x/api/updown/cycles.csv?coin=eth&duration=15m", { headers: ADMIN }));
+    expect(admin.status).toBe(200);
+    expect(rowsOf(await lines(admin))).toEqual(["eth-updown-15m:stop10_keep:void"]);
+    expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith("[updown] cycles.csv"))).toEqual([
+      expect.stringMatching(/^\[updown\] cycles\.csv rows=2 variants=stop10_keep coin=all duration=all .* admin=false /),
+      expect.stringMatching(/^\[updown\] cycles\.csv rows=0 variants=stop10_keep coin=eth duration=all .* admin=false /),
+      expect.stringMatching(/^\[updown\] cycles\.csv rows=1 variants=stop10_keep coin=eth duration=15m .* admin=true /),
+    ]);
+  });
+
   it("超过行数上限:响应带 X-Truncated: 1,正文只留最新的那几行,日志标 TRUNCATED", async () => {
     const actual = await vi.importActual<typeof import("../../../../lib/updown/read")>("../../../../lib/updown/read");
     vi.mocked(listCyclesForExport).mockImplementationOnce((db, q, sinceSec) => actual.listCyclesForExport(db, q, sinceSec, 1));
