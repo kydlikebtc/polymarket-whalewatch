@@ -38,6 +38,11 @@ export interface CellStats {
   /** = winner_stopped + both_stopped − 其中未成交的轮。 */
   reversals: number;
   nUnfilledLoss: number;
+  /** 四种结局各自的轮数:日汇总按结局标签计,与 n 恰好划分(/updown 详情弹窗的结局分布)。 */
+  nNoTrigger: number;
+  nLoserStopped: number;
+  nWinnerStopped: number;
+  nBothStopped: number;
   triggerRate: number | null;
   reversalRate: number | null;
   reversalLo: number | null;
@@ -129,6 +134,10 @@ export function aggregateCells(rows: DailyRow[], by: "cell" | "variant" = "cell"
       nTrigger,
       reversals,
       nUnfilledLoss: a.unfilledLoss,
+      nNoTrigger: a.noTrigger,
+      nLoserStopped: a.loser,
+      nWinnerStopped: a.winner,
+      nBothStopped: a.both,
       triggerRate: a.n > 0 ? nTrigger / a.n : null,
       reversalRate: nTrigger > 0 ? reversals / nTrigger : null,
       reversalLo: ci?.lo ?? null,
