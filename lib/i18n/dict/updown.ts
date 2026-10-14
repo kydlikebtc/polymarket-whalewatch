@@ -29,9 +29,10 @@ export const DICT_UPDOWN: Record<string, string> = {
   离线: "Offline",
   已停用: "Disabled",
   已记录窗口: "Windows recorded",
-  已结算轮: "Cycles settled",
-  "剔除轮（断线）": "Voided cycles (downtime)",
-  "累计净盈亏 · {variant}": "Cumulative net PnL · {variant}",
+  // KPI「已结算 · 剔除」一格的悬停说明(格名复用下方列表 / 卡片的「已结算 · 剔除」)。
+  "剔除 = 录制断线超过 2 秒的窗口，整窗剔除、不计入战绩":
+    "Voided = windows with more than 2 s of recorder downtime, voided whole and kept out of the record",
+  累计净盈亏: "Cumulative net PnL",
   反转率: "Reversal rate",
   // 反转率格 / 卡的悬停说明前半句(后接「· 95%CI lo–hi」);分母是触发轮数。
   "触发 {n} 轮中反转 {r}": "{r} reversals in {n} triggered cycles",

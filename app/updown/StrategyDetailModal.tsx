@@ -372,6 +372,7 @@ function CyclesTab({
         onOpen={onOpen}
         scenarioLabel={scenarioLabel}
         flush
+        hideMarket
       />
     </DetailSection>
   );

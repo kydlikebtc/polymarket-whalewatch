@@ -6,7 +6,14 @@
 // 列表 / 卡片两种画法 + 详情弹窗(总览 / 轮明细);首页不再放矩阵与总曲线,URL 只剩 days。
 // 设计:docs/plans/2026-10-13-updown-sim-design.md §9
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { UpdownView } from "../../lib/updown/read";
 import { isPreviewRequested } from "../follow/previewMode";
 import { useLang } from "../i18n";
@@ -44,6 +51,19 @@ function readDays(search: string): number {
 /** 首页请求 / URL 的查询串条目;处在默认值的给 null,由 buildQueryString 省略。 */
 function daysEntry(days: number): [string, string | null] {
   return ["days", days === DEFAULT_DAYS ? null : String(days)];
+}
+
+/**
+ * KPI 行里的一格(flex 项,基宽 170px、可伸缩)。本页把 .kpi 局部换成 flex-wrap(全局
+ * .kpi 的 auto-fit 网格不动):桌面五格一行;窄屏两格一行时第五格自动撑满末行,不像
+ * 网格那样留一格灰底空位。内层单格 grid 让 StatCard 撑满整格的宽高。
+ */
+function KpiCell({ children }: { children: ReactNode }) {
+  return (
+    <div style={{ flex: "1 1 170px", minWidth: 0, display: "grid" }}>
+      {children}
+    </div>
+  );
 }
 
 export default function UpdownPage() {
@@ -267,67 +287,88 @@ export default function UpdownPage() {
             )}
           </div>
 
-          <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
-            <StatCard label={t("录制状态")} icon="📡">
-              {rec?.enabled ? (
-                rec.connected > 0 ? (
-                  <span className="up">
-                    {t("在线 · {live} 个市场在录 · {mps} 条/秒", {
-                      live: rec.liveMarkets,
-                      mps: rec.msgsPerSec ?? 0,
-                    })}
-                  </span>
+          {/* 五格(2026-10-14 收拢):六张 StatCard 在 1080px 内容宽里放不下(.kpi 每格下限 200px),
+              会折成 5 + 1 并留一大块灰底。已结算与剔除并成一格;累计净盈亏去掉变体后缀
+              (页头标签已写变体)。录制状态与反转率原样。 */}
+          <section
+            className="kpi"
+            style={{
+              marginBottom: "var(--s-4)",
+              display: "flex",
+              flexWrap: "wrap",
+            }}
+          >
+            <KpiCell>
+              <StatCard label={t("录制状态")} icon="📡">
+                {rec?.enabled ? (
+                  rec.connected > 0 ? (
+                    <span className="up">
+                      {t("在线 · {live} 个市场在录 · {mps} 条/秒", {
+                        live: rec.liveMarkets,
+                        mps: rec.msgsPerSec ?? 0,
+                      })}
+                    </span>
+                  ) : (
+                    <span className="down">{t("离线")}</span>
+                  )
                 ) : (
-                  <span className="down">{t("离线")}</span>
-                )
-              ) : (
-                <span className="muted">{t("已停用")}</span>
-              )}
-              {rec && rec.discoveryStallSec > 0 && (
-                <div className="ds-hint down">
-                  {t("发现停滞 {sec} 秒（≥600 秒引擎扣心跳）", {
-                    sec: rec.discoveryStallSec,
-                  })}
-                </div>
-              )}
-            </StatCard>
-            <StatCard label={t("已记录窗口")}>{view.summary.markets}</StatCard>
-            <StatCard label={t("已结算轮")}>
-              {view.summary.settledCycles}
-            </StatCard>
-            <StatCard label={t("剔除轮（断线）")}>
-              {view.summary.voidCycles}
-            </StatCard>
-            <StatCard
-              label={t("累计净盈亏 · {variant}", {
-                variant: view.query.variant,
-              })}
-              icon="💰"
-            >
-              {primary ? (
-                <span className={toneOf(primary.pnlNet)}>
-                  {fmtSignedUsd(primary.pnlNet)}
-                </span>
-              ) : (
-                "—"
-              )}
-            </StatCard>
-            <StatCard label={t("反转率")} icon="🔁">
-              {primary && primary.reversalRate != null ? (
-                <>
-                  {fmtPct(primary.reversalRate)}
-                  <div className="ds-hint">
-                    {t("触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}", {
-                      n: primary.nTrigger,
-                      r: primary.reversals,
-                      be: fmtPct(primary.breakeven),
+                  <span className="muted">{t("已停用")}</span>
+                )}
+                {rec && rec.discoveryStallSec > 0 && (
+                  <div className="ds-hint down">
+                    {t("发现停滞 {sec} 秒（≥600 秒引擎扣心跳）", {
+                      sec: rec.discoveryStallSec,
                     })}
                   </div>
-                </>
-              ) : (
-                "—"
-              )}
-            </StatCard>
+                )}
+              </StatCard>
+            </KpiCell>
+            <KpiCell>
+              <StatCard label={t("已记录窗口")}>
+                {view.summary.markets}
+              </StatCard>
+            </KpiCell>
+            <KpiCell>
+              <StatCard label={t("已结算 · 剔除")}>
+                <span
+                  title={t(
+                    "剔除 = 录制断线超过 2 秒的窗口，整窗剔除、不计入战绩",
+                  )}
+                >
+                  {view.summary.settledCycles}{" "}
+                  <span className="muted">· {view.summary.voidCycles}</span>
+                </span>
+              </StatCard>
+            </KpiCell>
+            <KpiCell>
+              <StatCard label={t("累计净盈亏")} icon="💰">
+                {primary ? (
+                  <span className={toneOf(primary.pnlNet)}>
+                    {fmtSignedUsd(primary.pnlNet)}
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </StatCard>
+            </KpiCell>
+            <KpiCell>
+              <StatCard label={t("反转率")} icon="🔁">
+                {primary && primary.reversalRate != null ? (
+                  <>
+                    {fmtPct(primary.reversalRate)}
+                    <div className="ds-hint">
+                      {t("触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}", {
+                        n: primary.nTrigger,
+                        r: primary.reversals,
+                        be: fmtPct(primary.breakeven),
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  "—"
+                )}
+              </StatCard>
+            </KpiCell>
           </section>
 
           <div className="filter-bar">
