@@ -3,7 +3,12 @@
 // 不在两种视图里各写一份」同一条纪律。page.tsx 不能有命名导出,可测逻辑一律放这里。
 import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
 import type { TParams } from "../../lib/i18n/core";
-import type { CycleView, UpdownView } from "../../lib/updown/read";
+import type {
+  CycleView,
+  RecorderStatusView,
+  UpdownQuery,
+  UpdownView,
+} from "../../lib/updown/read";
 import { STRATEGY_KEY_RE } from "../../lib/updown/settings";
 import { marketTypeKey } from "../../lib/updown/slugs";
 import type { CellStats, TimingBucket } from "../../lib/updown/stats";
@@ -132,6 +137,41 @@ export function buildStrategyRows(
  */
 export function allRowsDisabled(rows: readonly StrategyRow[]): boolean {
   return rows.length > 0 && rows.every((r) => r.disabled);
+}
+
+/** KPI「录制状态」一格显示哪一种(页面据此选文案与颜色)。 */
+export type RecorderState = "none" | "stopped" | "online" | "allOff" | "offline";
+
+/**
+ * KPI「录制状态」:
+ *  · none —— 页面上一条策略都没有(全部未露出):中性「—」。不报「全部策略已关闭」(等于告诉匿名访客藏起来的
+ *    也都停了)、不报红色「离线」,也不报在线连接数(那只可能是在录未露出的策略);
+ *  · stopped —— 总开关关着:「已停用」;
+ *  · online —— 有在线连接:「在线 · …」;
+ *  · allOff —— 总开关开、没有连接、页面上每条都已单独停用:中性「全部策略已关闭」;
+ *  · offline —— 其余:红色「离线」。
+ */
+export function recorderState(
+  rec: Pick<RecorderStatusView, "enabled" | "connected"> | undefined,
+  rows: readonly StrategyRow[],
+): RecorderState {
+  if (rows.length === 0) return "none";
+  if (!rec?.enabled) return "stopped";
+  if (rec.connected > 0) return "online";
+  return allRowsDisabled(rows) ? "allOff" : "offline";
+}
+
+/**
+ * 详情弹窗的回落守卫:弹窗按本策略的 coin + duration 取数,服务端对不露出(或不存在)的键会把两者回落成不限
+ * (read.parseUpdownQuery)。响应回显的 query 与弹窗所看的策略对不上 = 这条策略在页面加载之后被设为不露出:
+ * 弹窗按「未公开」处理,不把别的策略的轮明细画在这个标题下。
+ */
+export function queryMatchesStrategy(
+  query: Pick<UpdownQuery, "coin" | "duration"> | undefined,
+  coin: string,
+  duration: Duration,
+): boolean {
+  return query != null && query.coin === coin && query.duration === duration;
 }
 
 /** 按周期分组,恒为 5m、15m 两组;组内保持输入顺序。 */

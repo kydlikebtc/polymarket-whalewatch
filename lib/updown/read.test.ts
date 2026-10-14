@@ -493,6 +493,19 @@ describe("逐条露出(allowedKeys):匿名只含露出的策略,管理员 null =
     db.close();
   });
 
+  it("getCycleDetail 的可见性下推进 SQL:未露出的轮与不存在的 id 一样查不到行(不为它读 path_gz),而不是查出来再在 JS 里丢", () => {
+    const db = openDb(":memory:");
+    const ids = seedHidden(db);
+    const prepare = vi.spyOn(db, "prepare");
+    expect(getCycleDetail(db, ids.eth_15m, ["stop10_keep"], ANON_KEYS)).toBeNull();
+    const sql = String(prepare.mock.calls.at(-1)?.[0]);
+    expect(sql).toContain("c.variant IN (?)");
+    expect(sql).toContain("(c.coin || '_' || c.duration) IN (?,?,?)");
+    expect(getCycleDetail(db, 999_999, ["stop10_keep"], ANON_KEYS)).toBeNull();
+    prepare.mockRestore();
+    db.close();
+  });
+
   it("导出:parseCyclesExportQuery 带出 allowedKeys,点名不露出的 coin + duration 标 keyNotVisible(路由据此 404);listCyclesForExport 只导露出的键", () => {
     const db = openDb(":memory:");
     seedHidden(db);

@@ -49,7 +49,9 @@ What changes:
 
 - **`hiddenKeys` in the `updown_sim` config**: the strategies kept from the public, with the same
   `<coin>_<duration>` keys and the very same normalisation as `disabledKeys` (now one shared function);
-  config rows written before this change read as all visible. The engine ignores it.
+  config rows written before this change read as all visible. The engine ignores it. A `hiddenKeys` or
+  `disabledKeys` that is present but not an array still reads as empty, and now logs
+  `[updown] settings: <field> malformed, treating as []` (a missing field stays silent).
 - **The public API strips hidden strategies; the page does not have to.** For anyone without the admin
   token, `GET /api/updown` filters the daily rollups before aggregating, so the strategy cells, the
   per-variant totals and the KPI summary (windows recorded, settled · voided, cumulative net P&L,
@@ -59,29 +61,35 @@ What changes:
   whose two strategies are both hidden, since subtracting would otherwise reveal what is hidden. Naming a
   hidden coin + duration falls back to "all visible". `GET /api/updown/cycle/[id]` answers 404 for a
   cycle of a hidden strategy, and `GET /api/updown/cycles.csv` leaves its cycles out and answers 404
-  `{visible:false}` when the request names it — the same answers as for a strategy that does not exist.
-  With the admin token nothing changes. One exception: the "录制状态" card (connections, markets
-  recording, messages per second) describes the recorder as a whole and still counts hidden strategies'
-  markets.
+  `{visible:false}` when the request names it — the same answers as for a strategy that does not exist
+  (and a hidden cycle id costs the same lookup as a missing one: the visibility check is part of the
+  query). With the admin token nothing changes. One exception: the response's whole `recorder` block
+  (connections, markets recording, messages per second, last-message age, pending settlement, stuck,
+  discovery stall) is recorder-wide and still counts hidden strategies' markets; on the page that is the
+  "录制状态" card.
 - **A coin removed from the coin list is not public either**: its history no longer counts in the public
   KPI summary or export (the page already had no row for it); admins still see it.
 - **`/api/admin/updown`** takes an optional `hiddenKeys` (valid keys only, at most 80, otherwise 400;
   leaving it out keeps the stored value, `[]` shows everything); the save log adds `hidden=[…]`.
 - **`/manage → 涨跌模拟`**: every cell of the "策略开关" matrix now has two checkboxes, 录制 and 露出;
   each row has 录制全开 / 录制全关 and 露出全开 / 露出全关; the header counts both; and a second note
-  spells out exactly what a hidden strategy loses in public, including the recorder-card exception.
+  spells out exactly what a hidden strategy loses in public, including the `recorder` exception.
 - **`/updown`**: rows come from `visibleKeys`, so the "n 条" group counts follow; a group whose strategies
   are all hidden is not drawn, and with nothing visible the page says "暂无公开的策略". In the admin
   preview a hidden strategy gets a grey "未露出" tag in the list, on its card and in the detail title, and
-  does not compete for "领先", so the preview's leader is the one the public sees. "全部策略已关闭" on the
-  recorder card is now judged from the rows on the page.
+  does not compete for "领先", so the preview's leader is the one the public sees. The recorder card is
+  now judged from the rows on the page: "全部策略已关闭" when every row is switched off, and a neutral "—"
+  when there are no rows at all (never "全部策略已关闭", which would say the hidden ones are off too, and
+  never a red "离线"). A detail modal whose strategy was hidden after the page loaded gets back a response
+  that has fallen back to "all visible"; it now shows the "not public" message instead of other
+  strategies' cycles under its title.
 
 After deploying: everything is visible, so the public page only changes once a 露出 box is cleared in
 `/manage` — with one exception: if a coin was removed from the coin list earlier, its history leaves the
 public KPI summary. Changes apply on the next request, not the next engine tick. Design:
 `docs/plans/2026-10-13-updown-sim-design.md` §18.2.
 
-Commits: `57586c4`, `82363d3`, `bf437b1`, plus the page and docs commit.
+Commits: `57586c4`, `82363d3`, `bf437b1`, `3a4f03f`, plus the review follow-up that hardens the edges.
 
 ### 2026-10-14 — Up/Down sim: every strategy gets its own switch
 

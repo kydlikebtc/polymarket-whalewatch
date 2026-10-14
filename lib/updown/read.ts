@@ -503,17 +503,27 @@ export function getCycleDetail(
   allowedCodes?: readonly string[],
   allowedKeys?: readonly string[] | null,
 ): CycleDetail | null {
+  // 可见性下推进 WHERE:不可见的轮与不存在的 id 走同一条路(都查不到行),不为前者读 path_gz、也不在 JS 里分叉。
+  // 空集 = 一个都不放行,与 id 无关,直接返回。
+  if ((allowedCodes && allowedCodes.length === 0) || (allowedKeys != null && allowedKeys.length === 0)) return null;
+  const where = ["c.id = ?"];
+  const args: (string | number)[] = [id];
+  if (allowedCodes) {
+    where.push(`c.variant IN (${allowedCodes.map(() => "?").join(",")})`);
+    args.push(...allowedCodes);
+  }
+  const keys = keyClause(allowedKeys ?? null);
+  where.push(...keys.sql);
+  args.push(...keys.args);
   const r = db
     .prepare(
       `SELECT c.*, m.slug, m.winner, m.window_end, m.downtime_sec, m.msg_count, m.path_gz
-         FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE c.id = ?`,
+         FROM updown_cycles c JOIN updown_markets m ON m.condition_id = c.condition_id WHERE ${where.join(" AND ")}`,
     )
-    .get(id) as
+    .get(...args) as
     | (JoinedCycleRow & { window_end: number; downtime_sec: number; msg_count: number; path_gz: Buffer | null })
     | undefined;
   if (!r) return null;
-  if (allowedCodes && !allowedCodes.includes(r.variant)) return null;
-  if (allowedKeys != null && !allowedKeys.includes(marketTypeKey(r.coin, r.duration))) return null;
   const cycle = rowToCycleView(r);
   return {
     cycle,

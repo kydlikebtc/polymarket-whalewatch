@@ -24,9 +24,9 @@ import { StrategyCards } from "./StrategyCards";
 import { StrategyDetailModal } from "./StrategyDetailModal";
 import { StrategyList } from "./StrategyList";
 import {
-  allRowsDisabled,
   buildStrategyRows,
   groupByDuration,
+  recorderState,
 } from "./strategyRows";
 
 type Payload = Partial<UpdownView> & {
@@ -196,6 +196,7 @@ export default function UpdownPage() {
     view?.summary.primary ??
     null;
   const rec = view?.recorder;
+  const recState = recorderState(rec, rows);
 
   return (
     <main className="ds-main">
@@ -314,25 +315,26 @@ export default function UpdownPage() {
           >
             <KpiCell>
               <StatCard label={t("录制状态")} icon="📡">
-                {rec?.enabled ? (
-                  rec.connected > 0 ? (
-                    <span className="up">
-                      {t("在线 · {live} 个市场在录 · {mps} 条/秒", {
-                        live: rec.liveMarkets,
-                        mps: rec.msgsPerSec ?? 0,
-                      })}
-                    </span>
-                  ) : allRowsDisabled(rows) ? (
-                    // 总开关开着、页面上的每条策略都单独关掉:合法状态,不是离线。按页面上的行判
-                    // (匿名时只含露出的策略),管理预览时与 settings.allStrategiesOff 等价。
-                    <span className="muted">{t("全部策略已关闭")}</span>
-                  ) : (
-                    <span className="down">{t("离线")}</span>
-                  )
-                ) : (
+                {/* 判定见 strategyRows.recorderState:按页面上的行判(匿名时只含露出的策略);
+                    一行都没有(全部未露出)时只给中性的「—」,不报停用 / 离线 / 在线。 */}
+                {recState === "none" ? (
+                  <span className="muted">—</span>
+                ) : recState === "stopped" ? (
                   <span className="muted">{t("已停用")}</span>
+                ) : recState === "online" ? (
+                  <span className="up">
+                    {t("在线 · {live} 个市场在录 · {mps} 条/秒", {
+                      live: rec?.liveMarkets ?? 0,
+                      mps: rec?.msgsPerSec ?? 0,
+                    })}
+                  </span>
+                ) : recState === "allOff" ? (
+                  // 总开关开着、页面上的每条策略都单独关掉:合法状态,不是离线。
+                  <span className="muted">{t("全部策略已关闭")}</span>
+                ) : (
+                  <span className="down">{t("离线")}</span>
                 )}
-                {rec && rec.discoveryStallSec > 0 && (
+                {recState !== "none" && rec && rec.discoveryStallSec > 0 && (
                   <div className="ds-hint down">
                     {t("发现停滞 {sec} 秒（≥600 秒引擎扣心跳）", {
                       sec: rec.discoveryStallSec,

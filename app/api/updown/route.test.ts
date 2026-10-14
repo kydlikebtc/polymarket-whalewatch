@@ -95,9 +95,9 @@ describe("GET /api/updown · 逐条露出(hiddenKeys)", () => {
     expect(anon.cycles.total).toBe(1);
     expect(anon.summary).toMatchObject({ markets: 1, settledCycles: 1, voidCycles: 0 });
     expect(anon.summary.primary.pnlNet).toBe(3);
-    // 响应正文里任何地方都不出现未露出的键(曲线键是 variant|coin|duration,另查一次)
-    expect(JSON.stringify(anon)).not.toContain("eth_15m");
-    expect(JSON.stringify(anon)).not.toContain("|eth|15m");
+    // 响应正文里任何地方都不出现未露出的策略:键形、曲线键形(variant|coin|duration)、slug 形、行形
+    const anonBody = JSON.stringify(anon);
+    for (const leak of ["eth_15m", "|eth|15m", "eth-updown-15m", '"coin":"eth"']) expect(anonBody).not.toContain(leak);
 
     const admin = await (await GET(new Request("http://x/api/updown", { headers: ADMIN }))).json();
     expect(admin).toMatchObject({
@@ -114,6 +114,10 @@ describe("GET /api/updown · 逐条露出(hiddenKeys)", () => {
     expect(anon.query).toMatchObject({ coin: null, duration: null });
     expect(anon.triggerTiming).toBeNull();
     expect(anon.cycles.rows.map((r: { coin: string }) => r.coin)).toEqual(["btc"]);
+    // 点名未露出的键与点名根本不存在的键,匿名拿到的响应逐字相同(去掉生成时刻):没法借此试探藏了什么
+    const withoutGeneratedAt = (b: Record<string, unknown>) => Object.fromEntries(Object.entries(b).filter(([k]) => k !== "generatedAt"));
+    const missing = await (await GET(new Request("http://x/api/updown?coin=xyz&duration=5m"))).json();
+    expect(withoutGeneratedAt(anon)).toEqual(withoutGeneratedAt(missing));
     const admin = await (await GET(new Request("http://x/api/updown?coin=eth&duration=15m", { headers: ADMIN }))).json();
     expect(admin.query).toMatchObject({ coin: "eth", duration: "15m" });
     expect(admin.triggerTiming).toHaveLength(10);

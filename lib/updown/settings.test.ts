@@ -133,12 +133,21 @@ describe("updown settings · 每条策略单独开关(disabledKeys)", () => {
     db.close();
   });
 
-  it("非数组(字符串 / 对象 / null)→ []", () => {
+  it("非数组(字符串 / 对象 / null / 数字)→ [],每次读各记一行 [updown] 警告;字段缺失不警告", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const bad of ["btc_5m", { btc_5m: true }, null, 7]) {
+      warn.mockClear();
       const db = rawRow({ enabled: true, coins: ["btc"], disabledKeys: bad });
       expect(getUpdownSettings(db).disabledKeys).toEqual([]);
+      expect(warn.mock.calls).toEqual([["[updown] settings: disabledKeys malformed, treating as []"]]);
       db.close();
     }
+    warn.mockClear();
+    const db = rawRow({ enabled: true, coins: ["btc"] });
+    expect(getUpdownSettings(db).disabledKeys).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    db.close();
+    warn.mockRestore();
   });
 
   it("归一化:去空白、小写、去重;非字符串与格式不合法的键丢掉;只留币种在 coins 里的键", () => {
@@ -279,15 +288,21 @@ describe("updown settings · 每条策略露出开关(hiddenKeys)", () => {
     db.close();
   });
 
-  it("非数组 → [];非法键丢掉", () => {
+  it("非数组 → [] 并记一行 [updown] 警告(只点名坏掉的那个字段);非法键丢掉不警告", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const bad of ["btc_5m", { btc_5m: true }, null, 7]) {
-      const db = rawRow({ coins: ["btc"], hiddenKeys: bad });
-      expect(getUpdownSettings(db).hiddenKeys).toEqual([]);
+      warn.mockClear();
+      const db = rawRow({ coins: ["btc"], disabledKeys: ["btc_5m"], hiddenKeys: bad });
+      expect(getUpdownSettings(db)).toMatchObject({ hiddenKeys: [], disabledKeys: ["btc_5m"] });
+      expect(warn.mock.calls).toEqual([["[updown] settings: hiddenKeys malformed, treating as []"]]);
       db.close();
     }
+    warn.mockClear();
     const db = rawRow({ coins: ["btc"], hiddenKeys: ["BTC_15M", "btc_1h"] });
     expect(getUpdownSettings(db).hiddenKeys).toEqual(["btc_15m"]);
+    expect(warn).not.toHaveBeenCalled();
     db.close();
+    warn.mockRestore();
   });
 
   it("与 disabledKeys 互相独立:只改一个,另一个不动;同一个键可以既关录制又不露出", () => {

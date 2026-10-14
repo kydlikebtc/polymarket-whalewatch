@@ -17,6 +17,7 @@ import { StrategyTags } from "./StrategyList";
 import { TriggerTimingChart } from "./TriggerTimingChart";
 import {
   outcomeDistribution,
+  queryMatchesStrategy,
   reversalSub,
   reversalTooltip,
   type StrategyRow,
@@ -152,6 +153,11 @@ export function StrategyDetailModal({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = (await res.json()) as Payload;
         if (!json.visible) throw new Error(json.error ?? HIDDEN);
+        // 服务端把本策略的 coin / duration 回落成了不限 = 它在页面加载之后被设为不露出:与整页未公开同一条路,
+        // 不把别的策略的轮明细画在这个标题下(strategyRows.queryMatchesStrategy)。
+        if (!queryMatchesStrategy(json.query, coin, duration)) {
+          throw new Error(HIDDEN);
+        }
         if (cancelled) return;
         setView(json as Payload & UpdownView);
         setError(null);

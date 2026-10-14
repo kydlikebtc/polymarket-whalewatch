@@ -8,6 +8,8 @@ import {
   ciLabel,
   groupByDuration,
   outcomeDistribution,
+  queryMatchesStrategy,
+  recorderState,
   reversalSub,
   reversalTooltip,
   timingAxisLabels,
@@ -374,6 +376,27 @@ describe("allRowsDisabled(录制状态「全部策略已关闭」的判定)", ()
     expect(allRowsDisabled([])).toBe(false);
   });
 
+  it("recorderState:一行都没有(全部未露出)→ none(中性「—」),不论总开关与连接,绝不报 allOff / offline", () => {
+    const allOff = buildStrategyRows(
+      { ...view([]), disabledKeys: ["btc_5m", "btc_15m", "eth_5m", "eth_15m"] },
+      PRIMARY.code,
+    );
+    const someOn = buildStrategyRows(
+      { ...view([]), disabledKeys: ["btc_5m"] },
+      PRIMARY.code,
+    );
+    const on = { enabled: true, connected: 0 };
+    expect(recorderState(on, [])).toBe("none");
+    expect(recorderState({ enabled: true, connected: 3 }, [])).toBe("none");
+    expect(recorderState({ enabled: false, connected: 0 }, [])).toBe("none");
+    expect(recorderState(undefined, [])).toBe("none");
+    expect(recorderState({ enabled: false, connected: 0 }, someOn)).toBe("stopped");
+    expect(recorderState(undefined, someOn)).toBe("stopped");
+    expect(recorderState({ enabled: true, connected: 2 }, allOff)).toBe("online");
+    expect(recorderState(on, allOff)).toBe("allOff");
+    expect(recorderState(on, someOn)).toBe("offline");
+  });
+
   it("只看响应里有的行:匿名看不到的那条(未露出)不影响判定,disabledKeys 本就只含露出的键", () => {
     const anon = buildStrategyRows(
       {
@@ -384,6 +407,21 @@ describe("allRowsDisabled(录制状态「全部策略已关闭」的判定)", ()
       PRIMARY.code,
     );
     expect(allRowsDisabled(anon)).toBe(true);
+  });
+});
+
+describe("queryMatchesStrategy(详情弹窗的回落守卫)", () => {
+  it("响应回显的 coin / duration 与弹窗所看的一致才算;被服务端回落成不限(策略在页面加载后被设为不露出)或缺 query → false", () => {
+    expect(
+      queryMatchesStrategy({ coin: "eth", duration: "15m" }, "eth", "15m"),
+    ).toBe(true);
+    expect(
+      queryMatchesStrategy({ coin: null, duration: null }, "eth", "15m"),
+    ).toBe(false);
+    expect(
+      queryMatchesStrategy({ coin: "eth", duration: "5m" }, "eth", "15m"),
+    ).toBe(false);
+    expect(queryMatchesStrategy(undefined, "eth", "15m")).toBe(false);
   });
 });
 

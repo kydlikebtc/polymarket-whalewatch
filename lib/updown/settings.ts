@@ -129,6 +129,22 @@ export function isStrategyVisible(
   return s.coins.includes(coin) && !s.hiddenKeys.includes(marketTypeKey(coin, duration));
 }
 
+/**
+ * 读一组策略键字段。字段缺失(加字段之前写下的旧行)静默读成 [];存在却不是数组(null / 字符串 / 对象…)同样读成 [],
+ * 但记一行警告 —— 那是坏掉的配置,不是旧版本,读成全开 / 全露出之前要留下痕迹。
+ */
+function strategyKeysField(
+  parsed: Record<string, unknown>,
+  field: "disabledKeys" | "hiddenKeys",
+  coins: readonly string[],
+): string[] {
+  const raw = parsed[field];
+  if (raw !== undefined && !Array.isArray(raw)) {
+    console.warn(`[updown] settings: ${field} malformed, treating as []`);
+  }
+  return normalizeStrategyKeys(coins, raw);
+}
+
 /** 只接受有限数字(JSON 里数值就是 number);null / "" / 布尔等一律回默认,不做 Number() 强转。 */
 function num(raw: unknown, lo: number, hi: number, dflt: number, integer = false): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < lo || raw > hi) return dflt;
@@ -151,8 +167,8 @@ function normalize(parsed: Record<string, unknown>): UpdownSettings {
     showControlGroup: parsed.showControlGroup === true,
     pathRetentionDays: num(parsed.pathRetentionDays, 1, 365, d.pathRetentionDays, true),
     cycleRetentionDays: num(parsed.cycleRetentionDays, 1, 3650, d.cycleRetentionDays, true),
-    disabledKeys: normalizeStrategyKeys(coins, parsed.disabledKeys),
-    hiddenKeys: normalizeStrategyKeys(coins, parsed.hiddenKeys),
+    disabledKeys: strategyKeysField(parsed, "disabledKeys", coins),
+    hiddenKeys: strategyKeysField(parsed, "hiddenKeys", coins),
   };
 }
 
