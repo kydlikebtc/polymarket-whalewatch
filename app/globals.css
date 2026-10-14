@@ -981,6 +981,17 @@ html[lang="en"] .nav-link {
 .ds-table tbody tr:hover {
   background: var(--ww-surface-muted);
 }
+/* 吸附在表格右缘的操作列(/updown 详情弹窗轮明细的「回放」):表比容器宽、横向滚动时
+   它压在前一列上 —— 白底盖住滚到下面的内容,左缘 1px 线标出边界,悬停跟随整行底色。 */
+.ds-table .ds-sticky-end {
+  position: sticky;
+  right: 0;
+  background: var(--ww-surface);
+  box-shadow: inset 1px 0 0 var(--ww-border);
+}
+.ds-table tbody tr:hover > .ds-sticky-end {
+  background: var(--ww-surface-muted);
+}
 .ds-table tbody tr:last-child td {
   border-bottom: none;
 }
@@ -1228,6 +1239,14 @@ tr:hover .copy-btn,
   }
   .ds-table tbody tr:hover,
   .ds-table--compact tbody tr:hover {
+    background: var(--ww-surface);
+  }
+  /* 折成卡片后不横向滚动:吸附列回到普通流,不要边线,悬停与整行同为白底。 */
+  .ds-table .ds-sticky-end {
+    position: static;
+    box-shadow: none;
+  }
+  .ds-table tbody tr:hover > .ds-sticky-end {
     background: var(--ww-surface);
   }
   .ds-table tbody tr:last-child,

@@ -29,6 +29,8 @@ describe("updown stats", () => {
     expect(c.avgWin).toBeCloseTo(1.874, 9);
     expect(c.avgLoss).toBeCloseTo(18.126, 9);
     expect(c.breakeven).toBeCloseTo(1.874 / (1.874 + 18.126), 9);
+    // 四种结局计数原样露出(日汇总按结局标签计,与 n 一起恰好划分)。
+    expect(c).toMatchObject({ nNoTrigger: 2, nLoserStopped: 12, nWinnerStopped: 1, nBothStopped: 0 });
   });
 
   it("未成交的反转轮不计反转:winner_stopped=2 其中 1 轮 unfilled → reversals=1", () => {
@@ -37,6 +39,8 @@ describe("updown stats", () => {
     expect(c.reversals).toBe(1);
     expect(c.nUnfilledLoss).toBe(1);
     expect(c.reversalRate).toBeCloseTo(0.25, 9);
+    // 结局计数按标签记:未成交的那轮仍算 winner_stopped,只是不计反转。
+    expect(c).toMatchObject({ nNoTrigger: 0, nLoserStopped: 2, nWinnerStopped: 2, nBothStopped: 0 });
   });
 
   it("按变体汇总把 16 个市场类型折成一行;空样本的率为 null", () => {
@@ -44,10 +48,23 @@ describe("updown stats", () => {
     const byVariant = aggregateCells(rows, "variant");
     expect(byVariant).toHaveLength(1);
     expect(byVariant[0]).toMatchObject({ coin: null, duration: null, n: 3, nTrigger: 1 });
+    expect(byVariant[0]).toMatchObject({ nNoTrigger: 2, nLoserStopped: 1, nWinnerStopped: 0, nBothStopped: 0 });
     const empty = aggregateCells([row({ n: 0 })])[0];
     expect(empty.triggerRate).toBeNull();
     expect(empty.reversalRate).toBeNull();
     expect(empty.breakeven).toBeNull();
+  });
+
+  it("四种结局计数跨日累加;按变体汇总把各格加总", () => {
+    const rows = [
+      row({ n: 4, n_no_trigger: 1, n_loser_stopped: 1, n_winner_stopped: 1, n_both_stopped: 1 }),
+      row({ day: "2026-10-14", n: 3, n_no_trigger: 2, n_both_stopped: 1 }),
+      row({ coin: "eth", n: 2, n_loser_stopped: 2 }),
+    ];
+    const btc = aggregateCells(rows).find((c) => c.coin === "btc")!;
+    expect(btc).toMatchObject({ n: 7, nNoTrigger: 3, nLoserStopped: 1, nWinnerStopped: 1, nBothStopped: 2 });
+    const [total] = aggregateCells(rows, "variant");
+    expect(total).toMatchObject({ n: 9, nNoTrigger: 3, nLoserStopped: 3, nWinnerStopped: 1, nBothStopped: 2 });
   });
 
   it("净值曲线按日累计", () => {

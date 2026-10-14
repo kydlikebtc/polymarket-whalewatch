@@ -29,10 +29,13 @@ export const DICT_UPDOWN: Record<string, string> = {
   离线: "Offline",
   已停用: "Disabled",
   已记录窗口: "Windows recorded",
-  已结算轮: "Cycles settled",
-  "剔除轮（断线）": "Voided cycles (downtime)",
-  "累计净盈亏 · {variant}": "Cumulative net PnL · {variant}",
+  // KPI「已结算 · 剔除」一格的悬停说明(格名复用下方列表 / 卡片的「已结算 · 剔除」)。
+  "剔除 = 录制断线超过 2 秒的窗口，整窗剔除、不计入战绩":
+    "Voided = windows with more than 2 s of recorder downtime, voided whole and kept out of the record",
+  累计净盈亏: "Cumulative net PnL",
   反转率: "Reversal rate",
+  // 反转率格 / 卡的悬停说明前半句(后接「· 95%CI lo–hi」);分母是触发轮数。
+  "触发 {n} 轮中反转 {r}": "{r} reversals in {n} triggered cycles",
   "触发 {n} 轮中反转 {r} 轮 · 盈亏平衡 {be}":
     "{r} reversals in {n} triggered cycles · breakeven {be}",
   "{n} 天": "{n} d",
@@ -41,18 +44,31 @@ export const DICT_UPDOWN: Record<string, string> = {
   触发率: "Trigger rate",
   平均每轮: "Avg per cycle",
   平均滑点: "Avg slippage",
-  "16 格总览": "16-cell overview",
-  "币种 \\ 周期": "Coin \\ duration",
-  "{n} 轮 · 剔除 {v}": "{n} cycles · {v} voided",
-  "格内数字后的「· n」是已结算轮数；反转率括号内是 Wilson 95% 区间。点格子即筛选下方曲线与轮明细。":
-    "The “· n” after each number is the settled cycle count; the bracket after a reversal rate is its Wilson 95% interval. Click a cell to filter the curve and cycle table below.",
+  // 首页策略列表 / 卡片(2026-10-14 改版)。「列表」「卡片」「策略」「详情」「查看详情」
+  // 「领先」「操作」复用 follow 分片的同键,不在这里重复。
+  视图: "View",
+  变体: "Variant",
+  "每轮 ${n}": "${n} per cycle",
+  "{n} 条": "{n} strategies",
+  "已结算 / 剔除": "Settled / voided",
+  "已结算 · 剔除": "Settled · voided",
+  "样本不足 · {n} 轮": "Small sample · {n} cycles",
+  等待首轮: "Awaiting first cycle",
+  等待首轮结算: "Awaiting the first settled cycle",
+  对照组: "Control group",
+  // 详情弹窗(「总览」「战绩全景」「净值曲线」「策略详情分区」「费用」「状态」复用别的分片)。
+  "· 按日累计": "· daily cumulative",
+  毛盈亏: "Gross PnL",
+  盈亏平衡反转率: "Breakeven reversal rate",
+  平均盈: "Avg win",
+  平均亏: "Avg loss",
+  触发未成交的亏损轮: "Unfilled loss cycles",
+  结局分布: "Outcome mix",
+  打在赢方: "Winner stopped",
   "净值曲线（按日累计）": "Equity curve (daily cumulative)",
   暂无已结算数据: "No settled data yet",
   轮明细: "Cycle details",
-  全部币种: "All coins",
-  全部周期: "All durations",
-  全部结局: "All outcomes",
-  // 「标记」筛选的不限选项;与 home / alerts 分片同键同值(跨分片撞车规则)。
+  // 轮明细「结局」「标记」筛选的不限选项;与 home / alerts 分片同键同值(跨分片撞车规则)。
   全部: "All",
   已结算: "Settled",
   剔除: "Voided",

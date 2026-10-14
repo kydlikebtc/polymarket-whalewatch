@@ -1,0 +1,150 @@
+// /updown 首页的纯逻辑:一条策略 = 变体 × 币种 × 周期(第一阶段 8 币 × 2 周期 = 16 条)。
+// 列表、卡片、详情弹窗三处共用这里的行与标签判定 —— 与策略中心「卡态判定放 lib、
+// 不在两种视图里各写一份」同一条纪律。page.tsx 不能有命名导出,可测逻辑一律放这里。
+import { LOW_SAMPLE_THRESHOLD } from "../../lib/followCardView";
+import type { TParams } from "../../lib/i18n/core";
+import type { UpdownView } from "../../lib/updown/read";
+import type { CellStats } from "../../lib/updown/stats";
+import type { Duration } from "../../lib/updown/types";
+
+/** 分组与组内行序的周期顺序。 */
+export const DURATIONS: readonly Duration[] = ["5m", "15m"];
+
+export type StrategyRow = {
+  /** `${variant}|${coin}|${duration}`,与日汇总 / 曲线的 cellKey 同一格式。 */
+  key: string;
+  variant: string;
+  coin: string;
+  duration: Duration;
+  /** 窗口内没有任何日汇总行时为 null。 */
+  stats: CellStats | null;
+  /** 已结算轮数。 */
+  n: number;
+  /** 剔除(断线)轮数。 */
+  nVoid: number;
+  /** 0 < n < LOW_SAMPLE_THRESHOLD(与策略中心同一阈值)。 */
+  lowSample: boolean;
+  /** n === 0:还没有一轮结算。 */
+  empty: boolean;
+  /** 本周期组内领先的那一条(每组至多一条),规则见 pickLeader。 */
+  leading: boolean;
+  /** 变体不是主组(次要对照组)。 */
+  control: boolean;
+};
+
+/**
+ * 领先(传入的是同一周期组的行):只在 n ≥ LOW_SAMPLE_THRESHOLD 的行里比,净盈亏最高
+ * 且**严格**高于第二名才标;候选不足两条或并列第一都不标(同策略中心「≥2 张卡且严格
+ * 领先」,外加样本不足不参选)。按组评而不是 16 条一起评:5m 每轮 $20、15m 每轮 $60,
+ * 本金不同,跨组比净盈亏永远偏向 15m。
+ */
+function pickLeader(rows: readonly StrategyRow[]): string | null {
+  const ranked = rows
+    .filter((r) => r.stats != null && r.n >= LOW_SAMPLE_THRESHOLD)
+    .map((r) => ({ key: r.key, pnl: r.stats?.pnlNet ?? 0 }))
+    .sort((a, b) => b.pnl - a.pnl);
+  return ranked.length >= 2 && ranked[0].pnl > ranked[1].pnl
+    ? ranked[0].key
+    : null;
+}
+
+/** 本变体的全部策略行:每个币 × 周期恰好一行(没有日汇总就补空行),顺序 = coins × [5m, 15m]。 */
+export function buildStrategyRows(
+  view: Pick<UpdownView, "cells" | "coins" | "variants">,
+  variant: string,
+): StrategyRow[] {
+  const control =
+    view.variants.find((v) => v.code === variant)?.primary === false;
+  const rows = view.coins.flatMap((coin) =>
+    DURATIONS.map((duration): StrategyRow => {
+      // 按字段匹配而不是拼键:不依赖 cellKey 的串格式(行键另由测试钉住与它一致)。
+      const stats =
+        view.cells.find(
+          (c) =>
+            c.variant === variant && c.coin === coin && c.duration === duration,
+        ) ?? null;
+      const n = stats?.n ?? 0;
+      return {
+        key: `${variant}|${coin}|${duration}`,
+        variant,
+        coin,
+        duration,
+        stats,
+        n,
+        nVoid: stats?.nVoid ?? 0,
+        lowSample: n > 0 && n < LOW_SAMPLE_THRESHOLD,
+        empty: n === 0,
+        leading: false,
+        control,
+      };
+    }),
+  );
+  const leaders = new Set(
+    DURATIONS.map((d) => pickLeader(rows.filter((r) => r.duration === d))),
+  );
+  return rows.map((r) => (leaders.has(r.key) ? { ...r, leading: true } : r));
+}
+
+/** 按周期分组,恒为 5m、15m 两组;组内保持输入顺序。 */
+export function groupByDuration(
+  rows: readonly StrategyRow[],
+): { duration: Duration; rows: StrategyRow[] }[] {
+  return DURATIONS.map((duration) => ({
+    duration,
+    rows: rows.filter((r) => r.duration === duration),
+  }));
+}
+
+/** 结局分布(详情弹窗的四段条)。计数原样返回 —— 与 n 对不上也不在展示层归一或修正。 */
+export function outcomeDistribution(s: CellStats): {
+  noTrigger: number;
+  loserStopped: number;
+  winnerStopped: number;
+  bothStopped: number;
+} {
+  return {
+    noTrigger: s.nNoTrigger,
+    loserStopped: s.nLoserStopped,
+    winnerStopped: s.nWinnerStopped,
+    bothStopped: s.nBothStopped,
+  };
+}
+
+/**
+ * 反转率格 / 卡的悬停说明:「触发 10 轮中反转 2 · 95%CI 5.7–51.0%」。分母是触发轮数
+ * (未触发的轮不进反转率),所以括号与这句都报 nTrigger,不报已结算轮数 n;没有触发轮
+ * (反转率为 null)→ null。t 由组件传入(模块层不能调 hook)。
+ */
+export function reversalTooltip(
+  s: CellStats,
+  t: (zh: string, params?: TParams) => string,
+): string | null {
+  if (s.reversalRate == null) return null;
+  return [
+    t("触发 {n} 轮中反转 {r}", { n: s.nTrigger, r: s.reversals }),
+    ciLabel(s.reversalLo, s.reversalHi),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * 卡片与战绩全景里反转率的副行:「(10) · 95%CI 5.7–51.0%」—— 括号是触发轮数(分母),
+ * 与列表格的括号、reversalTooltip 同一口径;没有触发轮(反转率为 null)→ null。
+ */
+export function reversalSub(s: CellStats): string | null {
+  if (s.reversalRate == null) return null;
+  return [`(${s.nTrigger})`, ciLabel(s.reversalLo, s.reversalHi)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * 反转率的 Wilson 95% 区间展示串,如「95%CI 3.1–12.5%」;任一端缺失 → null。
+ * 语言中立,不走 t()(同策略中心 winRateCILabel)。反转率本身是个位数百分比,
+ * 取一位小数 —— 取整会把 3.1–12.5 抹成 3–13,和盈亏平衡点(约 9.4%)比不出高低。
+ */
+export function ciLabel(lo: number | null, hi: number | null): string | null {
+  if (lo == null || hi == null) return null;
+  return `95%CI ${(lo * 100).toFixed(1)}–${(hi * 100).toFixed(1)}%`;
+}

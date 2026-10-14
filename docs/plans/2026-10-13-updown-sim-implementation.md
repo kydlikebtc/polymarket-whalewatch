@@ -6489,3 +6489,4 @@ dynamic subscribe delivered? [ false, false ]
 - **Final review**：未知费率轮按毛利计入净值(加密市场不可达);book 帧 timestamp 为生成时间,重连首帧可能回溯 trigger_ts;/updown 预览令牌失效静默退回公开视图(二期对照组可见时才有感);recorder→loop 缝只经 FakeSession;公开路由把 error.message 返给匿名(同级路由同款)
 - **Final fix wave**：read.ts 待结算谓词与 countSettleable 重复;listVoidOnly 仍 SELECT m.*;24h 超时判 stuck 之后才出现坏终局价的市场不会打处置行;/manage stuck 提示未提每小时复查与处置方法
 
+- **/updown 改版（2026-10-14，策略列表 / 卡片 + 详情弹窗）复审遗留**：二期多变体时 KPI 两格 `totals.find(effVariant) ?? summary.primary` 的回落会在所选变体窗口内无数据时显示主变体数字而页头写所选变体（宜改为「非主变体落空显示 —」，且「已记录窗口 / 已结算 · 剔除」仍按全部可见变体或主变体计）；该选取逻辑内联在 `page.tsx` 无单测（可抽到 `strategyRows.ts`）；320–326px 视口 KPI 仍单列（规格只要求 360）；弹窗轮明细表仍比内容区宽（隐去市场列后 1189 vs 1111px），靠吸附「回放」列兜底；`hideMarket` 同时开启吸附、`Metric` / `StrategyTags` 散在两个视图文件。

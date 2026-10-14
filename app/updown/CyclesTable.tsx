@@ -21,6 +21,8 @@ export function CyclesTable({
   onPage,
   onOpen,
   scenarioLabel,
+  flush,
+  hideMarket = false,
 }: {
   rows: CycleView[];
   total: number;
@@ -29,8 +31,22 @@ export function CyclesTable({
   onPage: (page: number) => void;
   onOpen: (id: number) => void;
   scenarioLabel: (s: Scenario | null) => string;
+  /**
+   * 纯呈现开关(不改列、不改内容):外层已有一张卡时(详情弹窗「轮明细」的区块卡)
+   * 把表自己的卡壳归零,避免卡中卡的双描边 + 双阴影(同策略中心 SettledTable)。
+   */
+  flush?: boolean;
+  /**
+   * 详情弹窗(单一币种 × 周期)模式,默认 false,别处照旧:隐去逐行同值的「市场」列,
+   * 逐轮的 Polymarket 链接挪到窗口时间上(信息不丢);「回放」列吸附在表格右缘 ——
+   * 去掉市场列后表仍比弹窗内容区宽(1280 宽实测 1189px 对 1111px),横向滚动时它始终可见。
+   */
+  hideMarket?: boolean;
 }) {
   const { t } = useLang();
+  // 吸附、白底、左缘边线与悬停底色都在 globals.css 的 .ds-sticky-end(窄屏折成卡片时复位):
+  // 内联背景压得过类选择器,悬停时会在整行灰底里留一块白,所以不写内联样式。
+  const actionCell = hideMarket ? "ds-sticky-end" : undefined;
   const flagLabel = (f: string) =>
     f === "early_trigger"
       ? t("开盘 15 秒内触发")
@@ -66,19 +82,31 @@ export function CyclesTable({
   );
   if (rows.length === 0)
     return (
-      <>
+      <div style={flush ? { padding: "var(--s-4)" } : undefined}>
         <div className="ds-empty">{t("暂无轮次")}</div>
         {/* 本页为空但不是第 1 页 = 页码越界:仍给分页条,否则这条链接回不去。 */}
         {page > 1 && pager}
-      </>
+      </div>
     );
   return (
-    <div className="ds-table-wrap">
+    <div
+      className="ds-table-wrap"
+      style={
+        flush
+          ? {
+              border: 0,
+              borderRadius: 0,
+              boxShadow: "none",
+              background: "transparent",
+            }
+          : undefined
+      }
+    >
       <table className="ds-table">
         <thead>
           <tr>
             <th>{t("窗口")}</th>
-            <th>{t("市场")}</th>
+            {hideMarket ? null : <th>{t("市场")}</th>}
             <th>{t("触发")}</th>
             <th className="is-right">{t("触发买一")}</th>
             <th className="is-right">{t("执行买一")}</th>
@@ -89,7 +117,7 @@ export function CyclesTable({
             <th className="is-right">{t("净盈亏")}</th>
             <th>{t("结局")}</th>
             <th>{t("标记")}</th>
-            <th />
+            <th className={actionCell} />
           </tr>
         </thead>
         <tbody>
@@ -112,17 +140,29 @@ export function CyclesTable({
             return (
               <tr key={r.id}>
                 <td data-label={t("窗口")} style={{ whiteSpace: "nowrap" }}>
-                  {fmtWindow(r.windowStart)}
+                  {hideMarket ? (
+                    <a
+                      href={polymarketHref(r.slug)}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      {fmtWindow(r.windowStart)}
+                    </a>
+                  ) : (
+                    fmtWindow(r.windowStart)
+                  )}
                 </td>
-                <td data-label={t("市场")}>
-                  <a
-                    href={polymarketHref(r.slug)}
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    {r.coin.toUpperCase()} {r.duration}
-                  </a>
-                </td>
+                {hideMarket ? null : (
+                  <td data-label={t("市场")}>
+                    <a
+                      href={polymarketHref(r.slug)}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      {r.coin.toUpperCase()} {r.duration}
+                    </a>
+                  </td>
+                )}
                 <td data-label={t("触发")}>
                   {trig
                     ? `${trig.side} +${Math.round((trig.tsMs - r.windowStart * 1000) / 1000)}s`
@@ -161,7 +201,7 @@ export function CyclesTable({
                     <Tag key={f}>{flagLabel(f)}</Tag>
                   ))}
                 </td>
-                <td>
+                <td className={actionCell}>
                   <button
                     type="button"
                     className="ds-btn ds-btn--sm"
