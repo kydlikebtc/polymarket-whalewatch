@@ -128,4 +128,27 @@ export const DICT_HOME: Record<string, string> = {
   以太坊: "Ethereum",
   狗狗币: "Dogecoin",
   地缘政治: "Geopolitics",
+
+  // 2026-10-30 UI 评审落地:筛选重排(更多筛选 + 标签)、表内汇总行、口径标签
+  "价格 {range}": "Price {range}",
+  "类型 {c}": "Type {c}",
+  "地址年龄 ≤{n} 天": "Wallet age ≤{n}d",
+  "实时扫描 · 不落库": "Live scan · nothing stored",
+  "每次刷新都直接向 Polymarket 公开接口深拉所选时间窗内的成交；本站不落库，关掉页面不留历史。":
+    "Every refresh pulls the trades in the selected window straight from Polymarket's public API; nothing is stored on our side, so closing the page leaves no history.",
+  "时间列按你的浏览器本地时区显示。":
+    "The time column uses your browser's local timezone.",
+  "表卡顶上的汇总行只算表里这一批成交：被价格 / 类型 / 地址年龄筛掉的不计入。":
+    "The summary row at the top of the table counts only the trades in the table: anything removed by the price / type / wallet-age filters is left out.",
+  "更多筛选 · {n}": "More filters · {n}",
+  更多筛选: "More filters",
+  全部清除: "Clear all",
+  "移除筛选：{f}": "Remove filter: {f}",
+  "买 / 卖": "Buy / Sell",
+  "买方占 {pct}%": "Buys {pct}%",
+  "价格 / 类型 / 地址年龄筛选把这 {n} 笔都筛掉了":
+    "The price / type / wallet-age filters removed all {n} trades",
+  "汇总行已包含全部 {n} 笔": "The summary row already includes all {n} trades",
+  "一直停着就点页头的「刷新」。":
+    "If it stays here, click Refresh in the page header.",
 };

@@ -11,9 +11,13 @@ import {
 } from "react";
 import {
   AgeBadge,
+  CaveatChip,
   HoldingCell,
   Icon,
+  LoadError,
   MarketSlugActions,
+  PageHead,
+  RefreshControl,
   Segmented,
   SoundToggle,
   StatCard,
@@ -497,6 +501,25 @@ export default function AccumulationPage() {
   const load = useCallback(async () => {
     const reqId = ++activeReq.current;
     setLoading(true);
+    // 失败时同一组筛选下已显示的榜单留在页上、标成旧数据,不被空表顶掉
+    // —— 与扫描页同一约定(2026-10-30,理由见 app/page.tsx 的 load)。
+    const failWith = (error: string) =>
+      setData((prev) =>
+        prev &&
+        prev.groups.length > 0 &&
+        prev.filters.floor === floor &&
+        prev.filters.hours === hours &&
+        prev.filters.minNetUsd === minNetUsd
+          ? { ...prev, error }
+          : {
+              filters: { floor, hours, minNetUsd },
+              stats: { groupCount: 0, totalExposureUsd: 0, topExposureUsd: 0 },
+              truncated: false,
+              oldestTs: null,
+              groups: [],
+              error,
+            },
+      );
     try {
       const qs = new URLSearchParams({
         hours: String(hours),
@@ -509,20 +532,20 @@ export default function AccumulationPage() {
       const json = (await res.json()) as AccumResponse;
       // Ignore stale responses from superseded filter changes.
       if (reqId !== activeReq.current) return;
+      if (json.error && json.groups.length === 0) {
+        failWith(json.error);
+        return;
+      }
       setData(json);
-      setLastRefreshed(
-        new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      );
+      // 只记成功的那一次:它是刷新控件与失败条「下方仍是几点的数据」的依据。
+      if (!json.error) {
+        setLastRefreshed(
+          new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        );
+      }
     } catch (e) {
       if (reqId !== activeReq.current) return;
-      setData({
-        filters: { floor, hours, minNetUsd },
-        stats: { groupCount: 0, totalExposureUsd: 0, topExposureUsd: 0 },
-        truncated: false,
-        oldestTs: null,
-        groups: [],
-        error: e instanceof Error ? e.message : String(e),
-      });
+      failWith(e instanceof Error ? e.message : String(e));
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
@@ -647,80 +670,100 @@ export default function AccumulationPage() {
   );
 
   const view = tableViewState(data != null, data?.groups.length ?? 0, loading);
+  // 自动重试排队中时,错误由「预热中」空态接管,不算失败。
+  const failed = Boolean(data?.error) && !autoRetrying;
+  function refresh() {
+    // Manual refresh = a fresh user-triggered pull: re-arm the one-shot
+    // auto-retry budget before firing.
+    rearmAutoRetry();
+    load();
+  }
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标（emoji 前缀承担语义）+ 24/600 标题 +
-          14px muted 描述（≤700px）+ 右侧动作钮 + 1px 底边。 */}
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">{t("🧩 绕过单笔监控的建仓")}</div>
-          <h1 className="page-head__title">{t("拆单累计")}</h1>
-          {/* 描述只说「这页是什么」。原句后半「单笔监控看不到的建仓方式」
-              与上面的小标同义，删掉不丢信息。 */}
-          <p className="page-head__desc">
-            {t("同一钱包在同一市场的多笔小额买入，合并成一条。")}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <SoundToggle on={soundOn} onToggle={toggle} />
-        </div>
-      </header>
-
-      {/* 口径条 —— 全页只留这一条琥珀，且只留「不读就会把数字读错」的那句：
-          净买入是上界。原句里的 floor / ≥3 笔 / 每笔 <$10k 三项参数已经由
-          「统计口径」KPI 格与筛选条逐字报出，不在这里再念一遍。
-          覆盖被截断是同一类「读数会偏」的告诫，并进同一条，不另起一框。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-4)" }}
-      >
-        {t("低于精度 floor 的卖出不可见 —— 净买入是上界")}
-        {data?.truncated ? (
+      {/* 页头 —— 口径标签把「净买入是上界」常驻写在标题旁(不读就会把数字
+          读错的那一句),条文点开看;动作位是提示音与全站统一的刷新控件。
+          原来的琥珀口径框与小标「绕过单笔监控的建仓」一并收掉。 */}
+      <PageHead
+        title={t("拆单累计")}
+        aside={
+          <CaveatChip label={t("净买入是上界")}>
+            <p>{t("低于精度 floor 的卖出不可见 —— 净买入是上界")}</p>
+            <p>
+              {t(
+                "只拉取高于 floor 的成交：同一钱包在 floor 以下的卖出看不到，所以「净买入 = 买入 − 卖出」只会偏高。floor 越低抓得越细，但能覆盖的时间窗越短。",
+              )}
+            </p>
+          </CaveatChip>
+        }
+        desc={t("同一钱包在同一市场的多笔小额买入，合并成一条。")}
+        actions={
           <>
-            {" · "}
-            {data.oldestTs
-              ? t("API 回看深度已用满，实际覆盖 {span}（自 {time} 起）", {
-                  span: fmtWindowSpan(
-                    data.oldestTs,
-                    Math.floor(Date.now() / 1000),
-                    t,
-                  ),
-                  time: fmtTime(data.oldestTs),
-                })
-              : t("API 回看深度已用满，窗口尾部未全覆盖")}
+            <SoundToggle on={soundOn} onToggle={toggle} />
+            <RefreshControl
+              updatedAt={lastRefreshed || null}
+              loading={loading}
+              failed={failed}
+              auto={autoRefresh}
+              onAutoChange={setAutoRefresh}
+              intervalLabel={t("每 30 秒自动刷新")}
+              onRefresh={refresh}
+            />
           </>
-        ) : null}
-      </div>
+        }
+      />
 
       {/* While the one-shot auto retry is pending, the transient error is
-          being handled — show the warm-up notice (below) instead of a scary
-          callout. A retry that fails again falls through to this callout. */}
-      {data?.error && !autoRetrying ? (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("扫描失败: {err}", { err: data.error })}
+          being handled — show the warm-up notice (below) instead of the
+          failure strip. A retry that fails again falls through to it. */}
+      {failed && data?.error ? (
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError
+            error={data.error}
+            staleAt={data.groups.length > 0 ? lastRefreshed || null : null}
+            autoRetry={autoRefresh}
+            onRetry={refresh}
+          />
         </div>
       ) : null}
 
-      {/* KPI 分格卡 —— 一张白卡四等分，格间 1px 竖线；icon 是 20px emoji
-          图标位。值 18px 常规字重，与正文同字体，不加粗不放大。 */}
-      {stats ? (
+      {/* 覆盖被截断是运行时的真异常(读数只覆盖窗口的一段),保留琥珀。 */}
+      {data?.truncated ? (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
+          {data.oldestTs
+            ? t("API 回看深度已用满，实际覆盖 {span}（自 {time} 起）", {
+                span: fmtWindowSpan(
+                  data.oldestTs,
+                  Math.floor(Date.now() / 1000),
+                  t,
+                ),
+                time: fmtTime(data.oldestTs),
+              })
+            : t("API 回看深度已用满，窗口尾部未全覆盖")}
+        </div>
+      ) : null}
+
+      {/* KPI 分格卡 —— 一张白卡四等分，格间 1px 竖线。值 18px 常规字重，
+          与正文同字体，不加粗不放大。 */}
+      {/* 拉取失败、页上也没有旧榜可留时不画 KPI:那几个 0 是「没拉到」,
+          不是「没有」,由上方失败条说明。 */}
+      {stats && !(data?.error && data.groups.length === 0) ? (
         <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
-          <StatCard label={t("累积者数")} icon="🧩">
+          <StatCard label={t("累积者数")}>
             <div className="kpi-value">
               {t("{n} 个钱包", { n: stats.groupCount })}
             </div>
             <div className="kpi-sub">{t("当前 {h}H 窗口", { h: hours })}</div>
           </StatCard>
-          <StatCard label={t("合计净买入")} icon="💰">
+          <StatCard label={t("合计净买入")}>
             <div className="kpi-value" style={{ color: "var(--ww-link)" }}>
               ${fmtUsd(stats.totalExposureUsd)}
             </div>
           </StatCard>
-          <StatCard label={t("最大净买入")} icon="🐳">
+          <StatCard label={t("最大净买入")}>
             <div className="kpi-value">${fmtUsd(stats.topExposureUsd)}</div>
             {/* 市场名不截断：这里换行，不做省略号（全站只有地址与哈希做
                 首尾省略）。结果名跟在「·」后面，与表内同一读法。 */}
@@ -730,7 +773,7 @@ export default function AccumulationPage() {
               </div>
             ) : null}
           </StatCard>
-          <StatCard label={t("统计口径")} icon="📐">
+          <StatCard label={t("统计口径")}>
             <div className="kpi-value">
               {t("{h}H · floor ${f}", { h: hours, f: fmtUsd(floor) })}
             </div>
@@ -813,62 +856,6 @@ export default function AccumulationPage() {
             {t("当前净买入 ≥")} ${fmtUsd(minNetUsd)}
           </span>
         </div>
-
-        <div className="filter-bar__right">
-          <span className="ds-hint">
-            {loading
-              ? t("加载中…")
-              : lastRefreshed
-                ? t("最后刷新 {time}", { time: lastRefreshed })
-                : ""}
-          </span>
-          {/* 开关 32×18 胶囊；原生 checkbox 铺在它上面保持键盘与读屏可达
-              （与 24h 扫描页同一写法，两页的筛选条右侧要长得一样）。 */}
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "var(--s-2)",
-              fontSize: "var(--t-base)",
-              cursor: "pointer",
-            }}
-          >
-            <span style={{ position: "relative", display: "inline-flex" }}>
-              <span
-                className="ds-toggle"
-                data-on={autoRefresh ? "true" : "false"}
-                aria-hidden
-              />
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  margin: 0,
-                  opacity: 0,
-                  cursor: "pointer",
-                }}
-              />
-            </span>
-            {t("自动刷新 30s")}
-          </label>
-          {/* 每屏至多一个主按钮 —— 这一屏的主按钮就是它。 */}
-          <button
-            className="ds-btn ds-btn--primary"
-            onClick={() => {
-              // Manual refresh = a fresh user-triggered pull: re-arm the
-              // one-shot auto-retry budget before firing.
-              rearmAutoRetry();
-              load();
-            }}
-          >
-            {t("刷新")}
-          </button>
-        </div>
       </div>
 
       {/* 主表卡 —— 卡内：标题条 → 表头 → 行 → 灰色说明条。 */}
@@ -885,13 +872,17 @@ export default function AccumulationPage() {
           })}
         </div>
       ) : view === "empty" ? (
-        // 空态给内容也给出路 —— 空的表格框比一句话更糟。
-        <div className="ds-empty">
-          <div>{t("该条件下暂无拆单累计")}</div>
-          <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
-            {t("放宽净买入门槛、降低 floor 或拉长时间窗。")}
+        // 拉取失败且没有旧数可留时,上方失败条已经说了「这部分数据暂时没有
+        // 显示」—— 这里再说「暂无拆单累计」就是把「没拉到」说成「没有」。
+        failed ? null : (
+          // 空态给内容也给出路 —— 空的表格框比一句话更糟。
+          <div className="ds-empty">
+            <div>{t("该条件下暂无拆单累计")}</div>
+            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+              {t("放宽净买入门槛、降低 floor 或拉长时间窗。")}
+            </div>
           </div>
-        </div>
+        )
       ) : view === "rows" ? (
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <div className="card-bar">

@@ -37,6 +37,76 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-10-30 — UI pass: shorter page heads, one refresh control, errors that say what happened
+
+A pass over every public page, following a heuristic review of the interface (Nielsen's ten heuristics,
+24/40). It found three problems. Page heads and stacked amber boxes pushed the first row of data 230–300px
+down on desktop and almost a full screen down on a phone. The same action looked different on different
+pages: there were three refresh controls, and the "详情" action was a link on one page and a button on
+another. And status and errors were not always true or readable: `/alerts` showed a green "推送正常" with
+no successful push on record, and `/consensus` printed `fetch failed` with no way to retry. **No published
+figure, API response or computation changed.** This pass only changes what is shown and where.
+
+What changes:
+
+- **Page heads.** Every page now uses one `PageHead`:
+  - The emoji eyebrow above the title is gone, and so is the bottom rule.
+  - The amber "basis" box under the head became a blue chip next to the title. The chip's label carries
+    the core qualifier, such as "纸面模拟 · 不含执行成本" or "净买入是上界", so the red line still holds.
+    The full statement opens on click.
+  - Actions are top-aligned with the title.
+  - The loading skeleton has the same shape.
+- **One refresh control** on the seven polling pages (home, `/alerts`, `/status`, `/consensus`,
+  `/accumulation`, `/follow`, `/updown`). It shows "HH:MM:SS 更新", the auto-refresh switch with its
+  interval, and a secondary 刷新 button that turns into 重试 after a failure. It always sits at the
+  right of the page head.
+- **Honest status and errors.**
+  - The Telegram push channel on `/alerts` now has three states: 推送正常 (a success is on record),
+    连续失败 N 次 (consecutive failures) and 未验证 (nothing has been pushed successfully yet). The last one
+    used to show a green 推送正常.
+  - A failed load now shows a plain-language title: can't reach the data source, timed out, upstream
+    error, or didn't load. It says whether the rows still on screen are stale, and from when, and what
+    happens next. The raw error string moved under 技术细节.
+  - On home, `/consensus`, `/accumulation`, `/follow` and `/updown`, a failed refresh keeps the previous
+    rows instead of blanking the page. "No data" empty states no longer appear when the truth is "could not
+    load", and on `/consensus` and `/accumulation` the KPI row is not drawn at all when there is nothing to
+    keep, rather than showing zeros.
+  - On `/status`, a loop that has not sent its first heartbeat yet (still inside its start-up grace period)
+    reads 等待首轮 instead of a green 正常.
+- **Scanner (home).**
+  - Three primary filters sit in one row. Price, type and wallet age moved under "更多筛选 · N", with
+    removable chips and 全部清除.
+  - The four KPI cards became a summary row inside the table card, computed from the rows actually
+    displayed. Before, the cards used the server's totals. The server only applies size, side and window,
+    so the cards also counted trades that the price, type or wallet-age filters had hidden.
+- **Strategy tables before anything settles.** When no tier on `/follow`, and no strategy on `/updown`,
+  has settled yet, the page explains why in one block (how many are waiting for a market to settle versus
+  a first signal, and whether the recorder is live). It then shows a condensed table without the empty
+  record columns, instead of rows of "—".
+- **Amber means something is wrong.**
+  - "—" legends and methodology caveats are now grey.
+  - Amber is kept for a truncated look-back, rate-limit degradation, stale data after a failed refresh, a
+    failing push channel and one-time secrets.
+  - The `/glossary` entry 颜色语义 says so.
+- **Fewer emoji.** They were removed from eyebrows, KPI labels, callouts, buttons and section headings.
+  They stay on strategy symbols, wallet style tags and the signal-type symbols defined in `/glossary`.
+  State is shown with a status dot.
+- **Numbers line up.** Tables, KPI cards and the topbar clock use tabular figures, in the same font as
+  before. Digits align from row to row, and the clock no longer shifts the buttons beside it every
+  second.
+- **Phones.** At 900px and below, the topbar is a single 56px row with a 菜单 button that opens the
+  navigation as a bottom sheet; previously the nav wrapped onto extra rows. The clock is hidden below
+  1060px, and the caveat popover stays inside the viewport.
+- **[`DESIGN.md`](DESIGN.md)** records the decisions: color meaning, emoji rules, page anatomy, and when to
+  use each shared component. Both READMEs link to it.
+
+Not in this pass: converting inline styles. 1,075 `style={{…}}` objects remain in `app/` (1,127 before).
+This is listed under "Known debt" in `DESIGN.md`, together with running the impeccable detector locally.
+
+New pure helpers, each with tests: `app/loadError.ts` (error classification), `app/refreshState.ts`
+(refresh-control state) and `app/scanSummary.ts` (summary row and active-filter chips). The suite is now
+3086 tests across 241 files.
+
 ### 2026-10-14 — Up/Down sim: every strategy gets a public-display switch
 
 The recording switch decides whether a strategy runs; nothing decided whether the public sees it. Each

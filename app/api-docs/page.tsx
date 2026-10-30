@@ -14,7 +14,7 @@ import {
   type Inline,
 } from "../../lib/markdownDoc";
 import { siteBase } from "../../lib/seo";
-import { StatCard } from "../ui";
+import { PageHead, StatCard } from "../ui";
 import DocScrollSpy from "./DocScrollSpy";
 
 // 订阅者接入文档的站内入口 —— 运营者签发 key 后把这个 URL 一并发过去。
@@ -265,7 +265,7 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
           gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
         }}
       >
-        <StatCard label="核心端点" icon="✅">
+        <StatCard label="核心端点">
           <div className="kpi-value" style={{ color: "var(--ww-up)" }}>
             运行中
           </div>
@@ -273,7 +273,7 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
               它在正文 §4 里,这里只列名字。 */}
           <div className="kpi-sub">active · settled · record30d</div>
         </StatCard>
-        <StatCard label="strategies" icon="📈">
+        <StatCard label="strategies">
           <div className="kpi-value">
             {strategies.length > 0
               ? `${strategies.length} 档对外发布`
@@ -285,7 +285,7 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
               : "空结构 · 形状不变，不必判空"}
           </div>
         </StatCard>
-        <StatCard label="bus[] sourceType" icon="🚚">
+        <StatCard label="bus[] sourceType">
           <div className="kpi-value">
             {on.length > 0 ? on.map((b) => b.type).join(" · ") : "三类均未开启"}
           </div>
@@ -295,7 +295,7 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
               : "三类全开 —— bus[] 会出现全部 sourceType"}
           </div>
         </StatCard>
-        <StatCard label="存证链最新一条" icon="🔗">
+        <StatCard label="存证链最新一条">
           <div
             className="kpi-value"
             style={digestDay != null ? { color: "var(--ww-link)" } : undefined}
@@ -385,8 +385,8 @@ function LiveStrategyIds({ status }: { status: ApiDocsStatus | null }) {
       </div>
       {/* 一行:只留会改变读数的两条(表只含已发布档 / id 是本部署私有)。
           「id 为什么会漂」那段推理没删,它就在下面 §8.3 的正文里。 */}
-      <div className="note-strip note-strip--warn">
-        ⚠️ 只列已对外发布的档；左列 id <strong>只对本部署有效</strong>
+      <div className="note-strip">
+        只列已对外发布的档；左列 id <strong>只对本部署有效</strong>
         ，硬编码请用 code（为什么见 §8.3）。
       </div>
     </div>
@@ -553,26 +553,16 @@ export default function ApiDocsPage() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <span className="page-head__eyebrow">
-            <span aria-hidden>🔌</span>
-            <span>API 参考手册 · 订阅方接入</span>
-          </span>
-          <h1 className="page-head__title">Signals API 接入文档</h1>
-          {/* 一句话说清「这页是什么、给谁看」。原来那两句讲的是「正文由
-              docs/api-access.md 渲染」「两处实时查库不是快照」—— 前者是维护者
-              视角(理由留在本文件头的注释里),后者已经写在那两张卡的标题条上,
-              页头不重复第三遍。 */}
-          <p className="page-head__desc">
-            持有 API key 的订阅方按本文接入：鉴权、tier、字段契约与失败语义。
-          </p>
-        </div>
-        {/* 基址是这页最常被复制的一行,收进灰底名称标签(不是状态色)。 */}
-        <div className="page-head__actions">
-          <span className="ds-tag">基址 {siteBase()}</span>
-        </div>
-      </header>
+      {/* 页头 —— 一句话说清「这页是什么、给谁看」。原来那两句讲的是「正文由
+          docs/api-access.md 渲染」「两处实时查库不是快照」—— 前者是维护者
+          视角(理由留在本文件头的注释里),后者已经写在那两张卡的标题条上。
+          原来的小标「API 参考手册 · 订阅方接入」与描述同义,删掉(2026-10-30)。
+          基址是这页最常被复制的一行,收进灰底名称标签(不是状态色)。 */}
+      <PageHead
+        title="Signals API 接入文档"
+        desc="持有 API key 的订阅方按本文接入：鉴权、tier、字段契约与失败语义。"
+        actions={<span className="ds-tag">基址 {siteBase()}</span>}
+      />
       <div className="doc-layout">
         <nav
           className="ds-card doc-toc"

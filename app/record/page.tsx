@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import type { RecordFeed, RecordFeedStrategy } from "../../lib/recordFeed";
 import { formatRecordLine } from "../../lib/signalRecord";
-import { CopyButton, StatCard, Tag } from "../ui";
+import {
+  CaveatChip,
+  CopyButton,
+  LoadError,
+  PageHead,
+  StatCard,
+  Tag,
+} from "../ui";
 import VerifyBlock from "./VerifyBlock";
 
 // 对外信号批次 3:公开信号战绩页。
@@ -103,7 +110,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
           前两格只给数不给副行(设计稿 06 就是这样):原来的两条副行,「含未结算」
           进了值的 title,「平局不进分母」已由页首口径条 ② 统一说一次。 */}
       <section className="kpi">
-        <StatCard label="已发布" icon="📣">
+        <StatCard label="已发布">
           <div
             className="kpi-value"
             title="经信号通道公开发出的信号条数,含尚未结算的"
@@ -111,7 +118,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
             {s.pushedCount.toLocaleString("en-US")}
           </div>
         </StatCard>
-        <StatCard label="已结算" icon="🧾">
+        <StatCard label="已结算">
           <div
             className="kpi-value"
             title="近 30 天内有胜负判定的已发布信号;盈亏 $0 的平局不进分母"
@@ -125,7 +132,6 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
               ? `命中率 · 命中 ${s.record.wins} vs 市场预期 ${s.record.implied.toFixed(1)}`
               : "命中率"
           }
-          icon="🎯"
         >
           {/* 蓝色强调只给「读得动的读数」—— 样本不足时同一个百分数不过是
               原始计数的另一种写法(formatRecordLine 允许照实报计数,但不许
@@ -201,7 +207,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
             副行。两个数守同一道样本闸 —— 一个没过闸的 +$18,420 正是社会
             证明造假的标准形状,而这页存在的理由恰恰是不做那件事。
             没过闸时值走「—」(判不了,不是零),成因由副行给。 */}
-        <StatCard label="纸面盈亏" icon="🪙">
+        <StatCard label="纸面盈亏">
           <div
             className="kpi-value"
             title="已结算信号的模拟跟单盈亏合计,不含真实执行成本;任一行缺结算回填盈亏则整格不给数"
@@ -235,7 +241,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
       {/* 主表卡 —— 卡内标题条 → 判定徽章表 → 灰色说明条 */}
       <div className="ds-table-wrap" style={{ marginTop: "var(--s-4)" }}>
         <div className="card-bar">
-          <span className="ds-label">🧾 已结算明细</span>
+          <span className="ds-label">已结算明细</span>
           {/* 「平局不入分母」原来挂在这条的右端,与页首口径条 ②、以及行内的
               「平局 · 不入分母」徽章是同一句话的第三次印刷,已删。 */}
           <span className="ds-hint">最近 {s.settledRecent.length} 条</span>
@@ -327,7 +333,7 @@ function StrategyCard({ s }: { s: RecordFeedStrategy }) {
         {/* 读表前必看的唯一一条:「—」的成因。三种成因用最短句式列全,
             不写成一段;其余口径已进各列表头的 title。 */}
         {s.settledRecent.length > 0 && (
-          <div className="note-strip note-strip--warn">
+          <div className="note-strip">
             表内「—」是判不了,不是零:老仓无成交价 / 结算价未回填 /
             盈亏未回填,三者都不计命中也不计未中。
           </div>
@@ -356,47 +362,35 @@ export default function RecordPage() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            📐 先发布 · 后结算 · 逐条认账
-          </div>
-          <h1 className="page-head__title">公开信号战绩</h1>
-          {/* 一句话说清「这页是什么」—— 与 /follow 的分家是本页的存在理由,
-              少这句就会把发布记录当成全量纸面账读。方法论与免责在下面的
-              口径条里,不在页头复述。 */}
-          <p className="page-head__desc">
-            只统计经信号通道公开发出过的买入信号 —— 全量纸面履历见策略中心。
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <a className="ds-btn" href="#caliber">
-            口径三声明
-          </a>
-        </div>
-      </header>
-
-      {/* 口径条 —— 统计声明放在数据前面,不放脚注。全页只有这一条琥珀:
-          三句都是「不读就会把数字读错」的(不是真钱 / 分母怎么数 / 不可相加)。
-          原来还有一段解释「为什么命中数旁必印市场预期、为什么用 ±2σ」——
-          那是方法论,不是读数告诫,已收进命中率与纸面盈亏两格的 title。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        id="caliber"
-        style={{ marginBottom: "var(--s-5)" }}
-      >
-        <span aria-hidden>⚠️</span>{" "}
-        {
-          "口径三声明 —— ①纸面:入场与盈亏是模拟跟单数字,不含真实执行成本;②分母:只含已结算信号,盈亏 $0 的平局不入;③各档独立:同一市场常被多档重叠开仓,战绩不可跨档相加。研究用途 · 非投资建议 · 只读非托管。"
+      {/* 页头 —— 一句话说清「这页是什么」:与 /follow 的分家是本页的存在
+          理由,少这句就会把发布记录当成全量纸面账读。
+          口径三声明是「不读就会把数字读错」的三句(不是真钱 / 分母怎么数 /
+          不可相加)。2026-10-30 起三句的要点常驻在标题旁的口径标签上(战绩
+          数字不脱离测量条件出现),全文点开看;原来是一条常驻琥珀框 + 一颗
+          跳到它的锚点钮,琥珀从此只留给运行时的真异常。 */}
+      <PageHead
+        title="公开信号战绩"
+        aside={
+          <CaveatChip
+            label="纸面 · 只计已结算 · 不可跨档相加"
+            heading="口径三声明"
+          >
+            <ol style={{ margin: 0, paddingLeft: "1.2em" }}>
+              <li>纸面:入场与盈亏是模拟跟单数字,不含真实执行成本;</li>
+              <li>分母:只含已结算信号,盈亏 $0 的平局不入;</li>
+              <li>各档独立:同一市场常被多档重叠开仓,战绩不可跨档相加。</li>
+            </ol>
+            <p style={{ marginTop: "var(--s-2)" }}>
+              研究用途 · 非投资建议 · 只读非托管。
+            </p>
+          </CaveatChip>
         }
-      </div>
+        desc="只统计经信号通道公开发出过的买入信号 —— 全量纸面履历见策略中心。"
+      />
 
       {error && (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          加载失败:{error}
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError error={error} />
         </div>
       )}
       {!feed && !error && <div className="ds-empty">加载中…</div>}
@@ -422,7 +416,7 @@ export default function RecordPage() {
               className="ds-label"
               title="链式 sha256:每条摘要都把前一日链尾算进去,消息带 Telegram 官方时间戳、不可编辑;任何人可按 CSV 明细逐条复算"
             >
-              🔏 存证链
+              存证链
             </span>
             <span>最近存证 {feed.digest.day}</span>
             {/* 链尾框 —— 沉底 #f1f3f5 的短哈希槽(--ww-surface-sunken 就是
@@ -474,7 +468,7 @@ export default function RecordPage() {
             className="ds-label"
             title="CSV 是便利导出,不是存证载体 —— 防篡改校验走上方存证链"
           >
-            📦 数据出口
+            数据出口
           </span>
           <a className="ds-btn ds-btn--sm" href="/api/dataset/record.csv">
             下载全量 CSV 数据集

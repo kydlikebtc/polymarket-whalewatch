@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLang } from "../i18n";
 import { loopMeta } from "../loopMeta";
-import { CopyButton, StatCard } from "../ui";
+import {
+  CopyButton,
+  LoadError,
+  PageHead,
+  RefreshControl,
+  StatCard,
+  StatusDot,
+} from "../ui";
 
 // /status —— 公开状态页(参考 status.claude.com 的信息层次:整体横幅 →
 // 逐组件状态 → 事实脚注)。
@@ -81,11 +88,13 @@ export default function StatusPage() {
   // 监控的东西死了。混成一个红条会让读者以为服务挂了,而其实只是他断网。
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
   // 嵌入代码要绝对地址,而 SSR 阶段没有 window —— 挂载后再补,避免水合错位。
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       // /api/health 在停跳时返回 503 —— 那是**有效响应**,照常解析。
       const res = await fetch("/api/health");
@@ -103,6 +112,7 @@ export default function StatusPage() {
     } catch {
       /* 见上 —— 拿不到就先不渲染/保留旧值 */
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -122,9 +132,14 @@ export default function StatusPage() {
 
   const tone = health == null ? "muted" : health.ok ? "up" : "down";
   // 状态页只认绿 / 红 / 灰三态 —— 多一档颜色就多一次「这个黄的到底算不算
-  // 事」的犹豫。emoji 只落在徽章内、KPI 图标位与 12px 小标前缀这三处。
-  const toneIcon = tone === "up" ? "✅" : tone === "down" ? "❌" : "⏳";
-  // 徽章只有绿 / 红两类。tone === "muted"（还没取到数据）不走徽章,见页头动作位。
+  // 事」的犹豫。三态用状态点表达(2026-10-30 起不再用 ✅ / ❌ / ⏳:徽章本身
+  // 已经是绿 / 红,emoji 只是把同一个意思再说一遍)。
+  const toneDot = tone === "up" ? "ok" : tone === "down" ? "bad" : "idle";
+  const refreshedLabel =
+    refreshedAt != null
+      ? new Date(refreshedAt * 1000).toLocaleTimeString()
+      : null;
+  // 徽章只有绿 / 红两类。tone === "muted"（还没取到数据）不走徽章,见页头。
   const tonePill =
     tone === "down"
       ? "status-pill status-pill--down"
@@ -140,73 +155,60 @@ export default function StatusPage() {
 
   return (
     <main className="ds-main status-page">
-      {/* 页头 —— 12px 小标（emoji 前缀 + 刷新节奏）· 24/600 标题 · 14px 描述；
-          右侧动作位放整体状态徽章。旧皮那条整幅彩色横幅在这套皮里没有位置：
-          层级只来自 1px 分格线与 12px 小标，不来自大色块与字号跳档。 */}
-      <header className="page-head">
-        <div>
-          <div className="page-head__eyebrow">
-            <span aria-hidden>📡</span>
-            <span>
-              {t("每 30 秒自动刷新")}
-              {refreshedAt != null
-                ? ` · ${t("更新于")} ${new Date(
-                    refreshedAt * 1000,
-                  ).toLocaleTimeString()}`
-                : ""}
-            </span>
-          </div>
-          <h1 className="page-head__title">{t("系统状态")}</h1>
-          <p className="page-head__desc">
-            {t("监控引擎各循环的实时心跳。信号 feed 的 healthy 位与本页同源。")}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          {tone === "muted" ? (
-            // 「还没取到数据」不摆徽章：徽章只有绿/红/琥珀/蓝/灰底五类语义，
-            // 没有「还不知道」这一档；裸 .status-pill（透明底 + 灰描边）会变成
-            // 第六种药丸，而灰底那类是名称标签专用、不表示状态。降成与页头小标
-            // 同款的 13px 提示文字（emoji 作小标前缀，是允许的三处之一）。
-            <span
-              className="ds-hint"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "var(--s-1)",
-                height: 32,
-              }}
-            >
-              <span aria-hidden>{toneIcon}</span>
+      {/* 页头 —— 标题旁是整体状态徽章(这页要回答的那一个问题),动作位是
+          全站统一的刷新控件(状态页轮询不可关,只显示间隔)。旧皮那条整幅
+          彩色横幅在这套皮里没有位置:层级只来自 1px 分格线,不来自大色块。 */}
+      <PageHead
+        title={t("系统状态")}
+        aside={
+          tone === "muted" ? (
+            // 「还没取到数据」不摆徽章:徽章只有绿/红/琥珀/蓝/灰底五类语义,
+            // 没有「还不知道」这一档;裸 .status-pill 会变成第六种药丸。
+            // 降成 13px 提示文字 + 灰色状态点。
+            <span className="ds-hint">
+              <StatusDot tone="idle" />
               {headline}
             </span>
           ) : (
             <span
               className={tonePill}
               style={{
-                gap: "var(--s-1)",
-                height: 32,
+                height: 28,
                 padding: "0 var(--s-3)",
                 borderRadius: 8,
                 fontSize: "var(--t-base)",
               }}
             >
-              <span aria-hidden>{toneIcon}</span>
+              <StatusDot tone={toneDot} />
               {headline}
             </span>
-          )}
-        </div>
-      </header>
+          )
+        }
+        desc={t(
+          "监控引擎各循环的实时心跳。信号 feed 的 healthy 位与本页同源。",
+        )}
+        actions={
+          <RefreshControl
+            updatedAt={refreshedLabel}
+            loading={loading}
+            failed={fetchError != null}
+            intervalLabel={t("每 30 秒自动刷新")}
+            onRefresh={() => void load()}
+          />
+        }
+      />
 
       {/* 口径与异常声明放在数据「前面」，不放脚注。
           网络失败（琥珀）与引擎停跳（红）永远是两条，不合并成一个红条。 */}
       {fetchError && (
-        <div
-          className="ds-callout ds-callout--warn"
-          style={{ marginBottom: "var(--s-5)" }}
-        >
-          {t("无法获取状态（{err}）—— 下方为最后一次成功读取的结果。", {
-            err: fetchError,
-          })}
+        <div style={{ marginBottom: "var(--s-5)" }}>
+          <LoadError
+            tone="warn"
+            error={fetchError}
+            staleAt={refreshedLabel}
+            autoRetry
+            onRetry={() => void load()}
+          />
         </div>
       )}
 
@@ -228,8 +230,9 @@ export default function StatusPage() {
       {/* 三格 KPI（状态页页型）—— 运行时长 / 数据连续性 / 今日断档。
           值 18px 常规字重、与正文同字体，不加粗、不放大、不用等宽。 */}
       <section className="kpi" style={{ marginBottom: "var(--s-5)" }}>
-        <StatCard label={t("运行时长")} icon={toneIcon}>
+        <StatCard label={t("运行时长")}>
           <div className="kpi-value">
+            <StatusDot tone={toneDot} />
             {uptimeDays != null ? (
               t("{d} 天", { d: uptimeDays.toFixed(1) })
             ) : (
@@ -239,7 +242,7 @@ export default function StatusPage() {
           <div className="kpi-sub">{t("本次进程连续运行")}</div>
         </StatCard>
 
-        <StatCard label={t("数据连续性")} icon="📅">
+        <StatCard label={t("数据连续性")}>
           <div
             className="kpi-value"
             style={
@@ -285,10 +288,7 @@ export default function StatusPage() {
           </div>
         </StatCard>
 
-        <StatCard
-          label={t("今日断档")}
-          icon={cont != null && !cont.todayCoveredSoFar ? "🔔" : "🔕"}
-        >
+        <StatCard label={t("今日断档")}>
           <div
             className="kpi-value"
             style={
@@ -321,12 +321,8 @@ export default function StatusPage() {
         className="ds-card"
         style={{ marginBottom: "var(--s-5)", overflow: "hidden" }}
       >
-        <div
-          className="card-bar"
-          style={{ fontWeight: 600, gap: "var(--s-1)" }}
-        >
-          <span aria-hidden>📅</span>
-          <span>{t("30 天起算时钟 · 按 UTC 日历日")}</span>
+        <div className="card-bar" style={{ fontWeight: 600 }}>
+          {t("30 天起算时钟 · 按 UTC 日历日")}
         </div>
 
         {/* 三种缺数据的成因分开说：还没取到 / 取到了但库里没有循环记录 /
@@ -516,7 +512,6 @@ export default function StatusPage() {
                             className="status-pill status-pill--down"
                             style={{ gap: "var(--s-1)" }}
                           >
-                            <span aria-hidden>❌</span>
                             {l.missing ? t("从未启动") : t("停跳")}
                           </span>
                           {/* 停顿时说清楚「你会少看到什么」——「outcome_backfill
@@ -528,12 +523,23 @@ export default function StatusPage() {
                             {t(meta.impact)}
                           </div>
                         </>
+                      ) : l.missing ? (
+                        // 刚启动、还在宽限期内没跑完第一轮:没有心跳就不亮绿
+                        // (2026-10-30,与告警页推送通道「未验证」同一条规矩)。
+                        <span
+                          className="status-pill"
+                          style={{ gap: "var(--s-1)" }}
+                          title={t(
+                            "引擎刚启动，这个循环还没跑完第一轮；超过阈值仍没有心跳会改判「从未启动」。",
+                          )}
+                        >
+                          {t("等待首轮")}
+                        </span>
                       ) : (
                         <span
                           className="status-pill status-pill--up"
                           style={{ gap: "var(--s-1)" }}
                         >
-                          <span aria-hidden>✅</span>
                           {t("正常")}
                         </span>
                       )}

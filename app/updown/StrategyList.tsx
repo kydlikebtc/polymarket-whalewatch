@@ -12,7 +12,15 @@ import { reversalTooltip, type StrategyRow } from "./strategyRows";
  * 已停用 = 运营在 /manage 单独关掉了这条策略:词条与颜色都同策略中心(琥珀 warn —— 运行状态,不是名称)。
  * 未露出 = 运营设为不对公众露出:只在管理预览里出现(匿名响应里这条策略整条不存在),灰色默认样式。
  */
-export function StrategyTags({ row }: { row: StrategyRow }) {
+export function StrategyTags({
+  row,
+  omitEmpty = false,
+}: {
+  row: StrategyRow;
+  // 全部策略都还没结算时(见 StrategyList 的 condensed),「等待首轮」已由表上方的
+  // 说明块统一说过,不再每行挂一遍。
+  omitEmpty?: boolean;
+}) {
   const { t } = useLang();
   return (
     <>
@@ -21,7 +29,7 @@ export function StrategyTags({ row }: { row: StrategyRow }) {
       {row.lowSample ? (
         <Tag variant="warn">{t("样本不足 · {n} 轮", { n: row.n })}</Tag>
       ) : null}
-      {row.empty ? <Tag>{t("等待首轮")}</Tag> : null}
+      {row.empty && !omitEmpty ? <Tag>{t("等待首轮")}</Tag> : null}
       {row.disabled ? <Tag variant="warn">{t("已停用")}</Tag> : null}
       {row.hidden ? <Tag>{t("未露出")}</Tag> : null}
     </>
@@ -36,11 +44,52 @@ export function StrategyTags({ row }: { row: StrategyRow }) {
 export function StrategyList({
   rows,
   onOpen,
+  condensed = false,
 }: {
   rows: StrategyRow[];
   onOpen: (key: string) => void;
+  // 全部策略都还没有一轮结算(2026-10-30 UI 评审):只留「策略 / 已结算·剔除 / 详情」
+  // 三列,五个战绩列的「—」与每行的「等待首轮」由页面上方的说明块(StateBlock)
+  // 一处说清。只要有一条策略结算过一轮,就回到完整对比表。
+  condensed?: boolean;
 }) {
   const { t } = useLang();
+  if (condensed) {
+    return (
+      <div className="ds-table-wrap">
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th>{t("策略")}</th>
+              <th className="is-right">{t("已结算 / 剔除")}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <td data-label={t("策略")}>
+                  <StrategyName row={row} omitEmpty />
+                </td>
+                <td className="is-right" data-label={t("已结算 / 剔除")}>
+                  {row.n} / {row.nVoid}
+                </td>
+                <td className="is-right" data-label={t("操作")}>
+                  <button
+                    type="button"
+                    className="ds-linkbtn"
+                    onClick={() => onOpen(row.key)}
+                  >
+                    {t("详情")}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   return (
     <div className="ds-table-wrap">
       <table className="ds-table">
@@ -66,6 +115,30 @@ export function StrategyList({
   );
 }
 
+// 策略格:币种 + 周期 + 标签。完整表与窄表共用。
+function StrategyName({
+  row,
+  omitEmpty = false,
+}: {
+  row: StrategyRow;
+  omitEmpty?: boolean;
+}) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "var(--s-2)",
+        flexWrap: "wrap",
+      }}
+    >
+      <span style={{ fontWeight: 600 }}>{row.coin.toUpperCase()}</span>
+      <Tag>{row.duration}</Tag>
+      <StrategyTags row={row} omitEmpty={omitEmpty} />
+    </span>
+  );
+}
+
 function StrategyListRow({
   row,
   onOpen,
@@ -81,18 +154,7 @@ function StrategyListRow({
   return (
     <tr className={row.empty ? "muted" : undefined}>
       <td data-label={t("策略")}>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "var(--s-2)",
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ fontWeight: 600 }}>{row.coin.toUpperCase()}</span>
-          <Tag>{row.duration}</Tag>
-          <StrategyTags row={row} />
-        </span>
+        <StrategyName row={row} />
       </td>
       <td className="is-right" data-label={t("净盈亏")}>
         {s ? (
@@ -138,9 +200,11 @@ function StrategyListRow({
         {row.n} / {row.nVoid}
       </td>
       <td className="is-right" data-label={t("操作")}>
+        {/* 行尾「详情」与策略中心同一个 .ds-linkbtn(2026-10-30 起):蓝字入口,
+            不是每行一颗描边钮 —— 一列按钮墙会把表的轻重打乱。 */}
         <button
           type="button"
-          className="ds-btn ds-btn--sm"
+          className="ds-linkbtn"
           onClick={() => onOpen(row.key)}
         >
           {t("详情")}

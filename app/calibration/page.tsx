@@ -4,7 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useLang } from "../i18n";
 import { catLabel } from "../../lib/categoryLabel";
 import type { CalibrationBand, CalibrationReport } from "../../lib/calibration";
-import { Segmented, StatCard, Tag } from "../ui";
+import {
+  CaveatChip,
+  LoadError,
+  PageHead,
+  Segmented,
+  StatCard,
+  Tag,
+} from "../ui";
 
 // /calibration 市场校准研究:这不是我们的战绩页 —— 样本是「alert 时点的市场
 // 隐含概率 vs 最终结算」,回答的是 Polymarket 价格本身准不准。选择偏差声明
@@ -59,51 +66,50 @@ export default function CalibrationPage() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            {t("📐 研究页 · 不是本站战绩")}
-          </div>
-          <h1 className="page-head__title">{t("市场校准")}</h1>
-          {/* 描述句不再重复「不是本站战绩」—— 那句话已经由上面的 12px 小标
-              说过一次;页头三层(小标 / 标题 / 描述)各说各的,不互相复读。 */}
-          <p className="page-head__desc">
-            {t(
-              "Polymarket 的价格本身准不准：按赔率带对比市场隐含概率与实际发生率。",
-            )}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <a className="ds-btn" href="#bias">
-            {t("选择偏差声明")}
-          </a>
-        </div>
-      </header>
+      {/* 页头 —— 「研究页 · 不是本站战绩」是读这页之前必须知道的那一句,
+          由标题旁的口径标签常驻;选择偏差声明(本页可信度底线)是标签点开
+          的全文。2026-10-30 之前它是小标 + 页头下一条常驻琥珀框 + 一颗跳到
+          那条框的「选择偏差声明」锚点钮,三处说同一件事。 */}
+      <PageHead
+        title={t("市场校准")}
+        aside={
+          <CaveatChip
+            label={t("研究页 · 不是本站战绩")}
+            heading={t("选择偏差声明")}
+          >
+            <p>
+              {t(
+                "选择偏差声明：样本 = 本站 alert 触发时点的市场价格观察（大额/聪明钱活动时刻，非随机抽样），市场范围 = 本站覆盖过的市场。结论只主张到这个样本；置信区间按市场数聚簇（同市场多条 alert 是同一次随机事件的复制品）。",
+              )}
+            </p>
+          </CaveatChip>
+        }
+        desc={t(
+          "Polymarket 的价格本身准不准：按赔率带对比市场隐含概率与实际发生率。",
+        )}
+      />
 
       {error && (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("加载失败：{err}", { err: error })}
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError error={error} />
         </div>
       )}
 
       {report && report.totalN > 0 && (
         <section className="kpi">
-          <StatCard label={t("观察数")} icon="📊">
+          <StatCard label={t("观察数")}>
             <div className="kpi-value">
               {(active?.n ?? 0).toLocaleString("en-US")}
             </div>
             <div className="kpi-sub">{t("本站 alert 触发时点的价格观察")}</div>
           </StatCard>
-          <StatCard label={t("去重市场")} icon="🗂">
+          <StatCard label={t("去重市场")}>
             <div className="kpi-value">
               {(active?.markets ?? 0).toLocaleString("en-US")}
             </div>
             <div className="kpi-sub">{t("本站覆盖过的市场")}</div>
           </StatCard>
-          <StatCard label={t("统计显著的赔率带")} icon="📐">
+          <StatCard label={t("统计显著的赔率带")}>
             <div
               className="kpi-value"
               style={sigCount > 0 ? { color: "var(--ww-link)" } : undefined}
@@ -114,20 +120,6 @@ export default function CalibrationPage() {
           </StatCard>
         </section>
       )}
-
-      {/* 口径条 —— 选择偏差是本页可信度底线,永远在数据前面。
-          正文自己就以「选择偏差声明：」开头,所以不再顶一行同名小标
-          (设计稿 07 的琥珀框是单段:⚠️ + 一句话口径,不是标题 + 正文)。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        id="bias"
-        style={{ margin: "var(--s-4) 0" }}
-      >
-        <span aria-hidden>⚠️</span>{" "}
-        {t(
-          "选择偏差声明：样本 = 本站 alert 触发时点的市场价格观察（大额/聪明钱活动时刻，非随机抽样），市场范围 = 本站覆盖过的市场。结论只主张到这个样本；置信区间按市场数聚簇（同市场多条 alert 是同一次随机事件的复制品）。",
-        )}
-      </div>
 
       {!report && !error && <div className="ds-empty">{t("加载中…")}</div>}
 

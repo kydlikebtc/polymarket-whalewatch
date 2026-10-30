@@ -17,7 +17,16 @@ import {
 import type { UpdownView } from "../../lib/updown/read";
 import { isPreviewRequested } from "../follow/previewMode";
 import { useLang } from "../i18n";
-import { Icon, Segmented, StatCard, Tag } from "../ui";
+import {
+  CaveatChip,
+  LoadError,
+  PageHead,
+  RefreshControl,
+  Segmented,
+  StatCard,
+  StateBlock,
+  Tag,
+} from "../ui";
 import { buildQueryString, parseNumParam, replaceUrlQuery } from "../urlQuery";
 import { fmtPct, fmtSignedUsd, toneOf } from "./format";
 import { StrategyCards } from "./StrategyCards";
@@ -197,85 +206,64 @@ export default function UpdownPage() {
     null;
   const rec = view?.recorder;
   const recState = recorderState(rec, rows);
+  const allEmpty = rows.length > 0 && rows.every((r) => r.empty);
+  // 失败条的原始串:刷新失败(loadError)优先;首次加载失败时两者是同一串。
+  const failMsg = loadError ?? data?.error ?? null;
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            {t("🧪 纸面模拟 · 加密涨跌 5m / 15m")}
-          </div>
-          <h1 className="page-head__title">{t("涨跌模拟单")}</h1>
-          <p className="page-head__desc">
-            {t(
-              "窗口前拆分 → 买一 ≤ 止损价即市价卖出（真实盘口逐档撮合、扣吃单费）→ 结算赎回剩余 → 下一窗口重来。",
-            )}
-          </p>
-          <div
-            style={{
-              display: "flex",
-              gap: "var(--s-2)",
-              flexWrap: "wrap",
-              marginTop: "var(--s-3)",
-            }}
-          >
-            <Tag variant="warn">
-              <Icon s={t("🧪 纸面模拟单")} />
-            </Tag>
-            {view && (
+      {/* 页头 —— 「纸面模拟、不动真金」由标题旁的口径标签常驻(取代原来的
+          小标、「纸面模拟单」标签与页头下那条常驻琥珀框,2026-10-30);
+          灰底名称标签是当前变体与每轮名义金额。动作位是全站统一的刷新控件。 */}
+      <PageHead
+        title={t("涨跌模拟单")}
+        aside={
+          <>
+            <CaveatChip label={t("纸面模拟 · 不动真金")}>
+              <p>
+                {view
+                  ? t(
+                      "全部为纸面模拟，不动真金。成交价来自触发后 {delay} 毫秒时的真实买盘逐档撮合并已扣吃单费；拆分视为窗口前完成；录制断线超过 2 秒的窗口已整窗剔除并单独计数；非投资建议。",
+                      { delay: view.execDelayMs },
+                    )
+                  : t("全部为纸面模拟，不动真金；非投资建议。")}
+              </p>
+            </CaveatChip>
+            {view ? (
               <Tag>
-                <Icon
-                  s={`${view.query.variant} · $${view.notional["5m"]} / $${view.notional["15m"]}`}
-                />
+                {`${view.query.variant} · $${view.notional["5m"]} / $${view.notional["15m"]}`}
               </Tag>
-            )}
-          </div>
-        </div>
-        <div className="page-head__actions">
-          <button
-            type="button"
-            className="ds-btn ds-btn--primary"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            {t("刷新数据")}
-          </button>
-          <label
-            className="ds-hint"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-          >
-            <input
-              type="checkbox"
-              checked={autoRefresh}
-              onChange={(e) => setAutoRefresh(e.target.checked)}
-            />
-            {t("每 30 秒自动刷新")}
-          </label>
-          {lastRefreshed && (
-            <span className="ds-hint">
-              {t("更新于 {time}", { time: lastRefreshed })}
-            </span>
-          )}
-        </div>
-      </header>
+            ) : null}
+          </>
+        }
+        desc={t(
+          "窗口前拆分 → 买一 ≤ 止损价即市价卖出（真实盘口逐档撮合、扣吃单费）→ 结算赎回剩余 → 下一窗口重来。",
+        )}
+        actions={
+          <RefreshControl
+            updatedAt={lastRefreshed}
+            loading={loading}
+            failed={failMsg != null}
+            auto={autoRefresh}
+            onAutoChange={setAutoRefresh}
+            intervalLabel={t("每 30 秒自动刷新")}
+            onRefresh={() => void load()}
+          />
+        }
+      />
 
-      {data?.error && (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("读取失败：{msg}", { msg: data.error })}
+      {/* 首次加载失败(手里没有看板)与刷新失败(看板留着、标成旧数据)同一条
+          失败条,区别只在「下方仍是几点的数据」那一句。 */}
+      {failMsg != null ? (
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError
+            error={failMsg}
+            staleAt={view ? lastRefreshed : null}
+            autoRetry={autoRefresh}
+            onRetry={() => void load()}
+          />
         </div>
-      )}
-
-      {loadError && data && !data.error && (
-        <div
-          className="note-strip note-strip--warn"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("读取失败：{msg}", { msg: loadError })}
-        </div>
-      )}
+      ) : null}
 
       {!data && <div className="ds-empty">{t("读取中…")}</div>}
 
@@ -292,16 +280,6 @@ export default function UpdownPage() {
 
       {view && (
         <>
-          <div
-            className="ds-callout ds-callout--warn"
-            style={{ marginBottom: "var(--s-4)" }}
-          >
-            {t(
-              "全部为纸面模拟，不动真金。成交价来自触发后 {delay} 毫秒时的真实买盘逐档撮合并已扣吃单费；拆分视为窗口前完成；录制断线超过 2 秒的窗口已整窗剔除并单独计数；非投资建议。",
-              { delay: view.execDelayMs },
-            )}
-          </div>
-
           {/* 五格(2026-10-14 收拢):六张 StatCard 在 1080px 内容宽里放不下(.kpi 每格下限 200px),
               会折成 5 + 1 并留一大块灰底。已结算与剔除并成一格;累计净盈亏去掉变体后缀
               (页头标签已写变体)。录制状态与反转率原样。 */}
@@ -314,7 +292,7 @@ export default function UpdownPage() {
             }}
           >
             <KpiCell>
-              <StatCard label={t("录制状态")} icon="📡">
+              <StatCard label={t("录制状态")}>
                 {/* 判定见 strategyRows.recorderState:按页面上的行判(匿名时只含露出的策略);
                     一行都没有(全部未露出)时只给中性的「—」,不报停用 / 离线 / 在线。 */}
                 {recState === "none" ? (
@@ -361,7 +339,7 @@ export default function UpdownPage() {
               </StatCard>
             </KpiCell>
             <KpiCell>
-              <StatCard label={t("累计净盈亏")} icon="💰">
+              <StatCard label={t("累计净盈亏")}>
                 {kpiTotals ? (
                   <span className={toneOf(kpiTotals.pnlNet)}>
                     {fmtSignedUsd(kpiTotals.pnlNet)}
@@ -372,7 +350,7 @@ export default function UpdownPage() {
               </StatCard>
             </KpiCell>
             <KpiCell>
-              <StatCard label={t("反转率")} icon="🔁">
+              <StatCard label={t("反转率")}>
                 {kpiTotals && kpiTotals.reversalRate != null ? (
                   <>
                     {fmtPct(kpiTotals.reversalRate)}
@@ -434,6 +412,29 @@ export default function UpdownPage() {
             </div>
           ) : null}
 
+          {/* 全部策略都还没有一轮结算(新部署常见):一块说明讲清在等什么,
+              列表退成「策略 / 已结算·剔除 / 详情」窄表,不再每行五个「—」加
+              一枚同样的「等待首轮」(2026-10-30 UI 评审)。说明按录制状态分
+              两种:在线 = 等窗口结束;不在线 = 恢复录制之前不会有新一轮。 */}
+          {allEmpty ? (
+            <div
+              className="ds-card"
+              style={{ overflow: "hidden", marginBottom: "var(--s-5)" }}
+            >
+              <StateBlock
+                title={t("{n} 条策略都还没有结算过一轮", { n: rows.length })}
+              >
+                {recState === "online"
+                  ? t(
+                      "录制器在线：每个窗口结束后结算一轮，净盈亏、反转率等战绩列随之出现。",
+                    )
+                  : t(
+                      "录制器当前没有在录，恢复录制之前不会有新的一轮；状态见上方「录制状态」。",
+                    )}
+              </StateBlock>
+            </div>
+          ) : null}
+
           {groups.map((g) => (
             <section key={g.duration} style={{ marginBottom: "var(--s-5)" }}>
               <div
@@ -456,7 +457,11 @@ export default function UpdownPage() {
               {viewMode === "card" ? (
                 <StrategyCards rows={g.rows} onOpen={setOpenKey} />
               ) : (
-                <StrategyList rows={g.rows} onOpen={setOpenKey} />
+                <StrategyList
+                  rows={g.rows}
+                  onOpen={setOpenKey}
+                  condensed={allEmpty}
+                />
               )}
             </section>
           ))}

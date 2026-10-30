@@ -186,14 +186,14 @@ export const DICT_DEEP: Record<string, string> = {
   "全体样本 {n} 仓": "{n} pos in full sample",
   "该策略在该赛道零仓 —— 与 edge 为 0 严格分家":
     "Zero positions for this strategy on this track — strictly distinct from an edge of 0",
-  "⚠️「·」= 该赛道零仓(不是 edge 为 0)·「—」= 全是平局,判不了不是零 · 淡显格(<{n} 仓)= 还判不了。":
-    "⚠️ '·' = zero positions on that track (not an edge of 0) · '—' = all pushes, undecidable rather than zero · dimmed cells (<{n} pos) = not decidable yet.",
+  "「·」= 该赛道零仓(不是 edge 为 0)·「—」= 全是平局,判不了不是零 · 淡显格(<{n} 仓)= 还判不了。":
+    "'·' = zero positions on that track (not an edge of 0) · '—' = all pushes, undecidable rather than zero · dimmed cells (<{n} pos) = not decidable yet.",
   "暂无可透视的赛道 — 有仓位结算后这里会给出「哪类信号在哪个赛道有 edge」的矩阵":
     "No tracks to pivot on yet — once positions settle, this becomes the 'which signal has edge on which track' matrix",
   "暂无可统计的赛道 — 有仓位结算后这里会逐赛道给出 edge、胜率与落袋":
     "No track stats yet — once positions settle, edge, win rate and realized PnL appear here track by track",
-  "⚠️「—」= 该赛道全是平局,判不了不是零 ·「样本不足」的行(<{n} 仓)= 还判不了。":
-    "⚠️ '—' = the track is all pushes, undecidable rather than zero · rows tagged 'low sample' (<{n} pos) = not decidable yet.",
+  "「—」= 该赛道全是平局,判不了不是零 ·「样本不足」的行(<{n} 仓)= 还判不了。":
+    "'—' = the track is all pushes, undecidable rather than zero · rows tagged 'low sample' (<{n} pos) = not decidable yet.",
   "{name} × {label}:{n} 仓 {rec},": "{name} × {label}: {n} pos {rec}, ",
   "胜率 {a}% vs 隐含 {b}%,": "win rate {a}% vs implied {b}%, ",
   "落袋 {pnl}": "realized {pnl}",

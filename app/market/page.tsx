@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { StatCard } from "../ui";
+import { PageHead, StatCard } from "../ui";
 import { useLang } from "../i18n";
 
 // Landing for the single-market signal card: paste anything that identifies a
@@ -106,17 +106,13 @@ export default function MarketLanding() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">{t("🃏 单市场信号卡")}</div>
-          <h1 className="page-head__title">{t("市场卡")}</h1>
-          <p className="page-head__desc">
-            {t(
-              "粘贴任何能指认一个市场的东西，10 秒看清聪明钱在这个市场里做了什么。",
-            )}
-          </p>
-        </div>
-      </header>
+      {/* 原来的小标「单市场信号卡」与标题同义,删掉(2026-10-30)。 */}
+      <PageHead
+        title={t("市场卡")}
+        desc={t(
+          "粘贴任何能指认一个市场的东西，10 秒看清聪明钱在这个市场里做了什么。",
+        )}
+      />
 
       {/* 主搜索框 —— 一个 48px 高、最宽 720 的框(§4 控件高度:市场卡搜索 48),
           「查看」这颗蓝钮嵌在框内右侧、四边各让 4px、圆角 6(设计系统
@@ -251,20 +247,20 @@ export default function MarketLanding() {
               boxShadow: "none",
             }}
           >
-            <StatCard icon="🔥" label={t("共识 / 分歧状态")}>
+            <StatCard label={t("共识 / 分歧状态")}>
               <div className="kpi-value">{t("白名单站哪一侧")}</div>
             </StatCard>
-            <StatCard icon="🧩" label={t("拆单累计")}>
+            <StatCard label={t("拆单累计")}>
               <div className="kpi-value">{t("谁在蚂蚁搬家")}</div>
             </StatCard>
-            <StatCard icon="🏆" label={t("留存敞口")}>
+            <StatCard label={t("留存敞口")}>
               <div className="kpi-value">{t("净股数 × 买入均价")}</div>
             </StatCard>
-            <StatCard icon="🆕" label={t("新钱包异常流")}>
+            <StatCard label={t("新钱包异常流")}>
               <div className="kpi-value">{t("账龄 ≤7 天的重注")}</div>
             </StatCard>
             <div style={{ gridColumn: "1 / -1" }}>
-              <StatCard icon="📐" label={t("本工具告警战绩")}>
+              <StatCard label={t("本工具告警战绩")}>
                 <div className="kpi-value">{t("90 天内 · 含验证结果")}</div>
               </StatCard>
             </div>

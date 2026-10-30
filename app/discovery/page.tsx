@@ -7,8 +7,10 @@ import {
   CopyButton,
   fmtSignedUsdCompact,
   Icon,
+  LoadError,
   MarketSlugActions,
   Modal,
+  PageHead,
   Segmented,
   StatCard,
   Tag,
@@ -502,13 +504,10 @@ function ScorecardSection({
   const d = sc.disclosures;
   return (
     <div>
-      {/* 口径先行 —— 唯一保留的琥珀条:不读它会把「显著」当成结论。渠道口径
-          与逐行贡献公式改挂对应列头的 (?),不占正文(readme §1/§6)。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-4)" }}
-      >
-        ⚠️{" "}
+      {/* 口径先行 —— 不读它会把「显著」当成结论,所以放在表前。渠道口径
+          与逐行贡献公式改挂对应列头的 (?),不占正文(readme §1/§6)。
+          2026-10-30 起改灰条:琥珀只留给截断、降级这类运行时异常。 */}
+      <div className="ds-callout" style={{ marginBottom: "var(--s-4)" }}>
         {t(
           "本表 {g} 个分组，α=0.05 下期望假阳性 ≈ {e} 个 —— 单组「显著」在独立时间段复现前只是候选假设。",
           { g: sc.groupCount, e: (sc.groupCount * 0.05).toFixed(1) },
@@ -659,18 +658,14 @@ function LeagueSection({
     <section style={{ marginBottom: "var(--s-5)" }}>
       {/* 统计声明放在数据「前面」,不放脚注(readme §1)。只留会改变读数的
           那一句:未校正的多重比较;公式与代号说明改挂列头 (?)。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-4)" }}
-      >
-        ⚠️{" "}
+      <div className="ds-callout" style={{ marginBottom: "var(--s-4)" }}>
         {t(
           "共检验 {w} 个 ≥10 市场的钱包，区间未做 Bonferroni 校正 —— 两张名单是研究线索，不是交易结论。",
           { w: lg.testedWallets },
         )}
       </div>
       <div className="ds-label" style={{ marginBottom: "var(--s-2)" }}>
-        {t("👑 名人堂 · 前向净 edge 显著为正")}
+        {t("名人堂 · 前向净 edge 显著为正")}
       </div>
       {lg.hall.length === 0 ? (
         <div className="ds-empty" style={{ marginBottom: "var(--s-4)" }}>
@@ -680,7 +675,7 @@ function LeagueSection({
         leagueTable(lg.hall)
       )}
       <div className="ds-label" style={{ marginBottom: "var(--s-2)" }}>
-        {t("🪞 反指名单 · 前向净 edge 显著为负")}
+        {t("反指名单 · 前向净 edge 显著为负")}
       </div>
       {lg.fade.length === 0 ? (
         <div className="ds-empty">
@@ -848,36 +843,26 @@ export default function DiscoveryPage() {
 
   return (
     <main className="ds-main">
-      {/* 页头区 —— 12px 小标(emoji 前缀)+ 24/600 标题 + 14px muted 描述。 */}
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            🔭 {t("白名单之外的候选漏斗")}
-          </div>
-          <h1 className="page-head__title">{t("聪明钱发现")}</h1>
-          {/* 一句话说清「这页是什么」。「点击行展开明细」是操作提示，已经在
-              每一行的 title 上，不占页头。 */}
-          <p className="page-head__desc">
-            {t("候选须 30 天内证据广度 ≥3 且通过战绩审查才入池。")}
-          </p>
-        </div>
-        {/* 页头右侧动作钮（页头标准形的第四件）—— 漏斗口径全文在说明书的
-            「聪明钱发现」一节，页内不再复述（KPI 01–04 已给出四段形状）。
-            站内跳转用 →，↗ 全站留给站外链接。 */}
-        <div className="page-head__actions">
-          <WatchButton kind="discovery" />
-          <Link className="ds-btn" href="/guide#discovery">
-            {t("漏斗规则全文")} →
-          </Link>
-        </div>
-      </header>
+      {/* 页头 —— 一句话说清入池门槛;右侧动作:关注 + 漏斗口径全文(在说明书的
+          「聪明钱发现」一节,页内不再复述 —— KPI 01–04 已给出四段形状)。站内
+          跳转用 →,↗ 全站留给站外链接。原来的小标「白名单之外的候选漏斗」
+          与 KPI 的 01–04 编号同义,删掉(2026-10-30)。 */}
+      <PageHead
+        title={t("聪明钱发现")}
+        desc={t("候选须 30 天内证据广度 ≥3 且通过战绩审查才入池。")}
+        actions={
+          <>
+            <WatchButton kind="discovery" />
+            <Link className="ds-btn" href="/guide#discovery">
+              {t("漏斗规则全文")} →
+            </Link>
+          </>
+        }
+      />
 
       {error && (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("加载失败：{msg}", { msg: error })}
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError error={error} />
         </div>
       )}
 
@@ -890,7 +875,7 @@ export default function DiscoveryPage() {
           箭头没了：编号本身就是顺序，分格线负责层级(readme §4/§5)。
           02 / 04 两格仍是原来的入口，点击切视图并预置筛选。 */}
       <section className="kpi" aria-label={t("发现漏斗")}>
-        <StatCard label={t("01 · 30 天证据")} icon="🔍">
+        <StatCard label={t("01 · 30 天证据")}>
           <div className="kpi-value">{kpiNum(data?.counts.evidenceRows)}</div>
           <div className="kpi-sub">{t("成交流涌现 + 结算回溯")}</div>
         </StatCard>
@@ -901,49 +886,23 @@ export default function DiscoveryPage() {
           tabIndex={0}
           onClick={() => switchView("candidates")}
           onKeyDown={(e) => e.key === "Enter" && switchView("candidates")}
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "var(--s-3)",
-            cursor: "pointer",
-          }}
+          style={{ cursor: "pointer" }}
           title={t("查看候选漏斗列表")}
         >
-          <span
-            aria-hidden
-            style={{ flex: "0 0 auto", fontSize: 20, lineHeight: 1.1 }}
-          >
-            👀
-          </span>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="ds-label">{t("02 · 候选钱包")}</div>
-            <div className="kpi-value">
-              {kpiNum(data?.counts.candidateWallets)}
-            </div>
-            <div className="kpi-sub">{t("纯观察 · 不进任何信号")}</div>
+          <div className="ds-label">{t("02 · 候选钱包")}</div>
+          <div className="kpi-value">
+            {kpiNum(data?.counts.candidateWallets)}
           </div>
+          <div className="kpi-sub">{t("纯观察 · 不进任何信号")}</div>
         </div>
 
-        <StatCard label={t("03 · 准入闸门")} icon="🛡️">
+        <StatCard label={t("03 · 准入闸门")}>
           <div className="kpi-value">{t("复发 ≥3")}</div>
           <div className="kpi-sub">{t("机器人硬拒 · 分类榜旁路")}</div>
         </StatCard>
 
-        <div
-          className="kpi-card"
-          style={{
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "var(--s-3)",
-          }}
-        >
-          <span
-            aria-hidden
-            style={{ flex: "0 0 auto", fontSize: 20, lineHeight: 1.1 }}
-          >
-            🏆
-          </span>
-          <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="kpi-card">
+          <div>
             <div className="ds-label">{t("04 · 共识白名单池")}</div>
             <div className="kpi-value" style={{ color: "var(--ww-link)" }}>
               {kpiNum(poolTotal)}{" "}
@@ -1373,10 +1332,9 @@ export default function DiscoveryPage() {
               )}
             </tbody>
           </table>
-          {/* 卡底琥珀条 —— `—` 的成因写在数据旁边（不读会把它当成零），
+          {/* 卡底说明条 —— `—` 的成因写在数据旁边（不读会把它当成零），
               压到一行:两种成因用最短句式列全。 */}
-          <div className="note-strip note-strip--warn">
-            ⚠️{" "}
+          <div className="note-strip">
             {t(
               "— 是「判不了」不是零：评分 / 胜率 / 净盈亏 = 尚无战绩快照；最近确认 = 来源未记录时间。",
             )}
@@ -1395,7 +1353,7 @@ export default function DiscoveryPage() {
           style={{ marginTop: "var(--s-6)", marginBottom: "var(--s-4)" }}
         >
           <div className="ds-label" style={{ marginBottom: "var(--s-2)" }}>
-            📈 {t("信号密度（14 天） · 共识推送 ÷ 平均窗口量 + 发现渠道日产出")}
+            {t("信号密度（14 天） · 共识推送 ÷ 平均窗口量 + 发现渠道日产出")}
           </div>
           {/* 口径改挂各列表头的 (?)：Icon 自带 tipPopProps，触屏点得开，
               不再需要一整条常驻灰框复述三列的定义。 */}
@@ -1479,7 +1437,7 @@ export default function DiscoveryPage() {
         title={
           <>
             <span className="ds-label" style={{ display: "block" }}>
-              🏷 {t("标签说明")}
+              {t("标签说明")}
             </span>
             <span style={{ display: "block", marginTop: 4 }}>
               {t("钱包标签说明")}

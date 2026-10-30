@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { GUIDE_SECTIONS } from "../guide";
 import { useLang } from "../i18n";
+import { CaveatChip, PageHead } from "../ui";
 
 // /guide 功能说明书(设计文档 2026-08-28-feature-guide-design.md)。
 // 数据唯一源在 app/guide.ts(中文),此处只做渲染并逐段过 t() ——
@@ -99,35 +100,30 @@ export default function GuidePage() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            <span aria-hidden>📚</span>
-            {t("板块级说明 · 名词级见「说明」")}
-          </div>
-          <h1 className="page-head__title">{t("功能说明书")}</h1>
-          <p className="page-head__desc">
-            {t("每个板块三件事：这是什么、怎么使用、怎么解读。")}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <span className="ds-btn" style={{ cursor: "default" }}>
-            {t("共 {n} 节", { n: GUIDE_SECTIONS.length })}
-          </span>
-          <Link className="ds-btn" href="/glossary">
-            {t("说明")} →
-          </Link>
-        </div>
-      </header>
-
-      {/* 口径条 —— 全页唯一一条琥珀框，紧跟页头放在正文之前(不做脚注)。
-          留它是因为它会改变读法:本页是摘要，不是权威口径本身。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-5)" }}
-      >
-        {t("本页是各板块口径的摘要；与代码 / 测试冲突时以后者为准。")}
-      </div>
+      {/* 页头 —— 「本页是摘要、不是权威口径」会改变整页的读法,由标题旁的
+          口径标签常驻(原来是页头下一条常驻琥珀框,2026-10-30 收进标签)。
+          原来的小标「板块级说明 · 名词级见说明」与右侧「说明 →」钮重复,删掉。 */}
+      <PageHead
+        title={t("功能说明书")}
+        aside={
+          <CaveatChip label={t("摘要 · 以代码为准")}>
+            <p>
+              {t("本页是各板块口径的摘要；与代码 / 测试冲突时以后者为准。")}
+            </p>
+          </CaveatChip>
+        }
+        desc={t("每个板块三件事：这是什么、怎么使用、怎么解读。")}
+        actions={
+          <>
+            <span className="ds-btn" style={{ cursor: "default" }}>
+              {t("共 {n} 节", { n: GUIDE_SECTIONS.length })}
+            </span>
+            <Link className="ds-btn" href="/glossary">
+              {t("说明")} →
+            </Link>
+          </>
+        }
+      />
 
       <div className="doc-layout">
         {/* 锚点目录 —— 粘顶灰轨;≤900px 由 .doc-layout 自动落回单栏 */}

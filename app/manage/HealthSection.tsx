@@ -180,7 +180,7 @@ export default function HealthSection({
         // 读数看起来像另一块内容,而它是本区块的下半截。1px 边框与分格线
         // 已经够分层了。
         <div className="kpi" style={{ boxShadow: "none" }}>
-          <StatCard label="Telegram 发送" icon="📣">
+          <StatCard label="Telegram 发送">
             {ops.tg == null ? (
               <>
                 <div
@@ -215,7 +215,7 @@ export default function HealthSection({
               </>
             )}
           </StatCard>
-          <StatCard label="投递通道 · 积压" icon="🚚">
+          <StatCard label="投递通道 · 积压">
             {ops.channels.length === 0 ? (
               <>
                 <div
@@ -232,7 +232,7 @@ export default function HealthSection({
               <div style={{ marginTop: "var(--s-2)" }}>
                 {ops.channels.map((c) => (
                   // 通道名是有意义的文本,不截断也不 nowrap —— 只有钱包地址与
-                  // 交易哈希做首尾省略。这一格加了 20px 图标位后只剩 ≈134px,
+                  // 交易哈希做首尾省略。这一格(当年还带 20px 图标位时)只剩 ≈134px,
                   // 而「● 公开频道(延迟) +30min · 积压 12」要 ≈225px:nowrap
                   // 会把它推进相邻 KPI 格里。
                   <div
@@ -252,7 +252,7 @@ export default function HealthSection({
             )}
           </StatCard>
           {reconcile && (
-            <StatCard label="结算对账 · 漏网" icon="🧾">
+            <StatCard label="结算对账 · 漏网">
               {/* 对账补齐次数(sigReconciled)只活在 worker stdout;这里是能直接
                   查库的读数:仓位已结算而台账未回填的行数。非零即高亮,并直接
                   给出排查入口 —— 不让运营者再去猜该 grep 哪段日志。 */}
@@ -299,7 +299,7 @@ export default function HealthSection({
               </div>
             </StatCard>
           )}
-          <StatCard label="存证链(每日 digest)" icon="🔗">
+          <StatCard label="存证链(每日 digest)">
             {ops.digest.day ? (
               <>
                 <div className="kpi-value">{ops.digest.day}</div>
@@ -319,7 +319,7 @@ export default function HealthSection({
               </>
             )}
           </StatCard>
-          <StatCard label="技能池(技能共识计票)" icon="🎓">
+          <StatCard label="技能池(技能共识计票)">
             {ops.skillPool ? (
               <>
                 <div className="kpi-value">
@@ -352,7 +352,7 @@ export default function HealthSection({
               </>
             )}
           </StatCard>
-          <StatCard label="SQLite 每日快照" icon="💾">
+          <StatCard label="SQLite 每日快照">
             {ops.backupDay ? (
               <div className="kpi-value">{ops.backupDay}</div>
             ) : (
@@ -369,7 +369,7 @@ export default function HealthSection({
           </StatCard>
           {/* 上游预算:全站最稀缺资源的第一块仪表(限流层保护的单位就是它)。
               「—」= 引擎没落过计量行,与 0 次调用不是一回事。 */}
-          <StatCard label="上游调用 · 近 1 小时" icon="📡">
+          <StatCard label="上游调用 · 近 1 小时">
             {ops.upstream.latestBucket == null ? (
               <>
                 <div

@@ -12,7 +12,9 @@ import { useParams } from "next/navigation";
 import {
   AgeBadge,
   CopyButton,
+  LoadError,
   MarketSlugActions,
+  PageHead,
   SideTag,
   StatCard,
   Tag,
@@ -288,6 +290,9 @@ export default function WalletPage() {
   const address = (params?.address ?? "").toLowerCase();
   const [data, setData] = useState<WalletResponse | null>(null);
   const [error, setError] = useState<string>("");
+  // 最近一次成功加载的本地时刻:加载失败但页上还挂着旧档案时,失败条据此
+  // 写明「下方仍是 HH:MM:SS 的数据」。
+  const [loadedAt, setLoadedAt] = useState<string | null>(null);
   const { lang, t } = useLang();
   // 日期本地化:zh 沿用 zh-CN,en 用 en-US(格式随语言,数值不变)。
   const dtLocale = lang === "en" ? "en-US" : "zh-CN";
@@ -340,6 +345,7 @@ export default function WalletPage() {
       }
       setError("");
       setData(json);
+      setLoadedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false }));
       if (json.degraded) {
         attemptRef.current++;
         setRetryAt(Date.now() + (json.retryAfterSec ?? 60) * 1000);
@@ -397,7 +403,7 @@ export default function WalletPage() {
         {
           id: "winrate",
           node: (
-            <StatCard label={t("已结算胜率")} icon="📐">
+            <StatCard label={t("已结算胜率")}>
               <div
                 className="kpi-value"
                 title={
@@ -443,7 +449,7 @@ export default function WalletPage() {
         {
           id: "pnl",
           node: (
-            <StatCard label={t("净盈亏")} icon="💰">
+            <StatCard label={t("净盈亏")}>
               <div
                 className={
                   data.stats?.netPnl == null
@@ -474,7 +480,7 @@ export default function WalletPage() {
         {
           id: "pusd",
           node: (
-            <StatCard label={t("PUSD 现金余额")} icon="💵">
+            <StatCard label={t("PUSD 现金余额")}>
               <div className="kpi-value">
                 {data.pusdBalance != null ? (
                   `$${fmtUsd(data.pusdBalance)}`
@@ -498,10 +504,7 @@ export default function WalletPage() {
         {
           id: "alerts",
           node: (
-            <StatCard
-              label={t("近 {d} 天告警", { d: alertWindowDays })}
-              icon="📣"
-            >
+            <StatCard label={t("近 {d} 天告警", { d: alertWindowDays })}>
               <div className="kpi-value">
                 {data.alertHits.length.toLocaleString()}
               </div>
@@ -518,7 +521,7 @@ export default function WalletPage() {
     moreCells.push({
       id: "holdings",
       node: (
-        <StatCard label={t("当前持仓")} icon="🐳">
+        <StatCard label={t("当前持仓")}>
           <div className="kpi-value">
             {t("{n} 个活仓", { n: holdingsCount })}
           </div>
@@ -533,7 +536,7 @@ export default function WalletPage() {
     moreCells.push({
       id: "flow",
       node: (
-        <StatCard label={t("近窗买入 / 卖出")} icon="📊">
+        <StatCard label={t("近窗买入 / 卖出")}>
           <div className="kpi-value">
             <span className="up">${fmtUsd(p.buyUsd)}</span>
             <span className="muted"> / </span>
@@ -548,7 +551,7 @@ export default function WalletPage() {
     moreCells.push({
       id: "split",
       node: (
-        <StatCard label={t("拆单倾向")} icon="🧩">
+        <StatCard label={t("拆单倾向")}>
           <div className="kpi-value">
             {p.smallBuyShare != null ? (
               `${Math.round(p.smallBuyShare * 100)}%`
@@ -565,7 +568,7 @@ export default function WalletPage() {
     moreCells.push({
       id: "impact",
       node: (
-        <StatCard label={t("初动留存率")} icon="📡">
+        <StatCard label={t("初动留存率")}>
           <div className="kpi-value">
             {Math.round((impact.rate ?? 0) * 100)}%
           </div>
@@ -584,7 +587,7 @@ export default function WalletPage() {
     moreCells.push({
       id: "similar",
       node: (
-        <StatCard label={t("风格最像的池内钱包")} icon="🔥">
+        <StatCard label={t("风格最像的池内钱包")}>
           <div className="kpi-value">
             {styleInfo.similar.map((w, i) => (
               <span key={w}>
@@ -635,32 +638,19 @@ export default function WalletPage() {
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标 + 22px 钱包地址 + 名称标签行;右侧外链钮。
-          地址是全站唯一做首尾省略的东西(市场名/结果名永不截断)。 */}
-      <header className="page-head" style={{ alignItems: "flex-start" }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">{t("🕵️ 钱包档案")}</div>
-          <div
-            style={{
-              marginTop: 6,
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--s-2)",
-              flexWrap: "wrap",
-            }}
-          >
-            <h1
-              className="page-head__title"
-              style={{ margin: 0, fontSize: 22 }}
-              title={address}
-            >
-              {address ? `${address.slice(0, 6)}…${address.slice(-4)}` : ""}
-            </h1>
+      {/* 页头 —— 钱包地址作标题(悬停给全地址)+ 同一行的名称标签;描述句
+          以「钱包档案」打头(原来的 12px 小标并进来,2026-10-30)接分析窗口;
+          右侧外链钮。地址是全站唯一做首尾省略的东西(市场名/结果名永不截断)。 */}
+      <PageHead
+        title={address ? `${address.slice(0, 6)}…${address.slice(-4)}` : ""}
+        titleHint={address}
+        aside={
+          <>
             {address ? <CopyButton text={address} /> : null}
             {data ? <AgeBadge ageDays={data.ageDays} /> : null}
             {data?.smart ? (
               // 灰底名称标签(Etherscan name tag)。白名单时字色转绿 —— 绿是
-              // 「过闸/正常」,底色不承担状态。
+              // 「过闸/正常」,底色不承担状态。🏆 是身份符号(词表背书),留着。
               <span
                 className="ds-tag"
                 style={
@@ -694,40 +684,46 @@ export default function WalletPage() {
                 )}
               />
             ) : null}
-          </div>
-          {p?.firstTs && p?.lastTs ? (
-            <p
-              className="page-head__desc"
+          </>
+        }
+        desc={
+          p?.firstTs && p?.lastTs ? (
+            <span
               title={`${fmtDateTimeFull(p.firstTs, dtLocale)} → ${fmtDateTimeFull(p.lastTs, dtLocale)}`}
             >
+              {t("钱包档案")} ·{" "}
               {t("分析窗口：近 {n} 笔成交（{from} → {to}）", {
                 n: p.tradeCount,
                 from: fmtDateTimeWithYear(p.firstTs),
                 to: fmtDateTimeWithYear(p.lastTs),
               })}
-            </p>
-          ) : null}
-        </div>
-        <div className="page-head__actions">
-          <WatchButton wallet={address} />
-          <a
-            className="ds-btn"
-            href={`https://polymarket.com/profile/${address}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t("Polymarket 主页 ↗")}
-          </a>
-          <a
-            className="ds-btn"
-            href={`https://polygonscan.com/address/${address}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Polygonscan ↗
-          </a>
-        </div>
-      </header>
+            </span>
+          ) : (
+            t("钱包档案")
+          )
+        }
+        actions={
+          <>
+            <WatchButton wallet={address} />
+            <a
+              className="ds-btn"
+              href={`https://polymarket.com/profile/${address}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t("Polymarket 主页 ↗")}
+            </a>
+            <a
+              className="ds-btn"
+              href={`https://polygonscan.com/address/${address}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Polygonscan ↗
+            </a>
+          </>
+        }
+      />
 
       {/* 口径条放在数据前面:降级 = 需留神的口径(琥珀),不是错误。 */}
       {data?.degraded && !error ? (
@@ -736,8 +732,8 @@ export default function WalletPage() {
           style={{ marginBottom: "var(--s-4)" }}
         >
           {data.degraded === "rate_limited"
-            ? t("⏳ 实时档案被限流（公共接口预算已满）——先展示本地留存数据。")
-            : t("⚠️ 上游接口暂时不可用——先展示本地留存数据。")}
+            ? t("实时档案被限流（公共接口预算已满）——先展示本地留存数据。")
+            : t("上游接口暂时不可用——先展示本地留存数据。")}
           {retrySecsLeft != null ? (
             <> {t("{n}s 后自动重试", { n: retrySecsLeft })}</>
           ) : null}
@@ -752,21 +748,13 @@ export default function WalletPage() {
       ) : null}
 
       {error ? (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("加载失败")}: {error}
-          {retrySecsLeft != null ? (
-            <> · {t("{n}s 后自动重试", { n: retrySecsLeft })}</>
-          ) : null}
-          <button
-            className="ds-btn ds-btn--sm"
-            style={{ marginLeft: 8 }}
-            onClick={() => void load()}
-          >
-            {t("立即重试")}
-          </button>
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError
+            error={error}
+            staleAt={data ? loadedAt : null}
+            retryInSec={retrySecsLeft}
+            onRetry={() => void load()}
+          />
         </div>
       ) : null}
 
@@ -843,7 +831,6 @@ export default function WalletPage() {
                 {/* 卡内标题条走设计稿的「· 分段」语法，不用全角括号包一长串。 */}
                 <div className="card-bar">
                   <span>
-                    🐳{" "}
                     {t("当前持仓 · {n} 个活仓 · 总市值 ${v} · 浮动盈亏 ", {
                       n: data.holdings.count,
                       v: fmtUsd(data.holdings.totalValue),
@@ -941,7 +928,7 @@ export default function WalletPage() {
               style={{ marginBottom: "var(--s-5)" }}
             >
               <div className="ds-card" style={{ overflow: "hidden" }}>
-                <div className="card-bar">🐳 {t("当前持仓")}</div>
+                <div className="card-bar">{t("当前持仓")}</div>
                 <div style={{ padding: "var(--s-4)" }}>
                   <div className="ds-empty">
                     {t("该钱包当前没有活跃持仓（或未查询到）")}
@@ -969,7 +956,7 @@ export default function WalletPage() {
             >
               <div className="ds-card" style={{ overflow: "hidden" }}>
                 <div className="card-bar">
-                  🎯 {t("专攻类别 · 按头部市场成交额")}
+                  {t("专攻类别 · 按头部市场成交额")}
                 </div>
                 <div
                   style={{
@@ -995,7 +982,7 @@ export default function WalletPage() {
               <section id="wallet-bands" style={{ marginBottom: "var(--s-5)" }}>
                 <div className="ds-card" style={{ overflow: "hidden" }}>
                   <div className="card-bar">
-                    📐 {t("买入赔率带分布 · 近 {n} 笔", { n: p.tradeCount })}
+                    {t("买入赔率带分布 · 近 {n} 笔", { n: p.tradeCount })}
                   </div>
                   <div
                     style={{
@@ -1055,7 +1042,7 @@ export default function WalletPage() {
                 style={{ marginBottom: "var(--s-5)" }}
               >
                 <div className="ds-table-wrap">
-                  <div className="card-bar">🏟️ {t("头部市场 · 按成交额")}</div>
+                  <div className="card-bar">{t("头部市场 · 按成交额")}</div>
                   <table className="ds-table">
                     <thead>
                       <tr>
@@ -1108,8 +1095,8 @@ export default function WalletPage() {
                       ))}
                     </tbody>
                   </table>
-                  <div className="note-strip note-strip--warn">
-                    ⚠️ {t("「—」= 上游未给分类，不是「其他」这一档。")}
+                  <div className="note-strip">
+                    {t("「—」= 上游未给分类，不是「其他」这一档。")}
                   </div>
                 </div>
               </section>
@@ -1120,7 +1107,6 @@ export default function WalletPage() {
           <section id="wallet-hits" style={{ marginBottom: "var(--s-5)" }}>
             <div className="ds-table-wrap">
               <div className="card-bar">
-                🏆{" "}
                 {t("本工具历史命中 · 近 {d} 天 {n} 条", {
                   d: alertWindowDays,
                   n: data.alertHits.length,
@@ -1200,8 +1186,8 @@ export default function WalletPage() {
                       ))}
                     </tbody>
                   </table>
-                  <div className="note-strip note-strip--warn">
-                    ⚠️ {t("价格「—」= 当时告警载荷未记成交价，不是 0。")}
+                  <div className="note-strip">
+                    {t("价格「—」= 当时告警载荷未记成交价，不是 0。")}
                   </div>
                 </>
               )}
@@ -1212,9 +1198,7 @@ export default function WalletPage() {
           {showImpact && impact ? (
             <section id="wallet-impact" style={{ marginBottom: "var(--s-5)" }}>
               <div className="ds-card" style={{ overflow: "hidden" }}>
-                <div className="card-bar">
-                  📡 {t("价格影响 · 告警后市场反应")}
-                </div>
+                <div className="card-bar">{t("价格影响 · 告警后市场反应")}</div>
                 {!impactMeasured ? (
                   <div
                     style={{
@@ -1296,8 +1280,8 @@ export default function WalletPage() {
                 )}
                 {/* 只留这一句 —— 它决定读者能不能拿这组数去下判断;
                     「初动/留住」怎么算已进上面 label 的 title。 */}
-                <div className="note-strip note-strip--warn">
-                  ⚠️ {t("这是市场对他的反应的描述统计，不是任何跟随建议。")}
+                <div className="note-strip">
+                  {t("这是市场对他的反应的描述统计，不是任何跟随建议。")}
                 </div>
               </div>
             </section>
@@ -1308,7 +1292,6 @@ export default function WalletPage() {
             <section id="wallet-style" style={{ marginBottom: "var(--s-5)" }}>
               <div className="ds-card" style={{ overflow: "hidden" }}>
                 <div className="card-bar">
-                  🧭{" "}
                   {t("交易风格 · 池内 · 近 90 天告警样本 {n} 条", {
                     n: styleInfo.alerts,
                   })}
@@ -1338,7 +1321,7 @@ export default function WalletPage() {
             <section id="wallet-recent" style={{ marginBottom: "var(--s-5)" }}>
               <div className="ds-table-wrap">
                 <div className="card-bar">
-                  💰 {t("最近成交 · 近 {n} 笔", { n: data.recent.length })}
+                  {t("最近成交 · 近 {n} 笔", { n: data.recent.length })}
                 </div>
                 <table className="ds-table">
                   <thead>

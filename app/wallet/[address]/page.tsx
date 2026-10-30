@@ -107,7 +107,7 @@ export default async function Page({ params }: Props) {
         <section className="ds-main" style={{ paddingTop: 0 }}>
           <div className="ds-card" style={{ overflow: "hidden" }}>
             <div className="card-bar">
-              📌 已结算快照 · settled snapshot (local)
+              已结算快照 · settled snapshot (local)
             </div>
             {/* 每一条快照事实是一枚灰底名称标签(Etherscan name tag)——
                 emoji 只在标签内承担语义,不散在正文句子中间。 */}

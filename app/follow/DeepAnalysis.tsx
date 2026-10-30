@@ -968,15 +968,12 @@ export function EdgeMatrixTable({
           ))}
         </tbody>
       </table>
-      {/* 降级态说明放在表下方的琥珀条里 —— 三个符号各有各的含义,不能
+      {/* 降级态说明放在表下方的说明条里 —— 三个符号各有各的含义,不能
           都读成 0。sticky:8 列赛道会把表撑到横向滚动,不粘住的话这条会
-          整条滑出视区、琥珀底色在容器宽度处断掉(说明必须与表同屏可读)。 */}
-      <div
-        className="note-strip note-strip--warn"
-        style={{ position: "sticky", left: 0 }}
-      >
+          整条滑出视区、底色在容器宽度处断掉(说明必须与表同屏可读)。 */}
+      <div className="note-strip" style={{ position: "sticky", left: 0 }}>
         {t(
-          "⚠️「·」= 该赛道零仓(不是 edge 为 0)·「—」= 全是平局,判不了不是零 · 淡显格(<{n} 仓)= 还判不了。",
+          "「·」= 该赛道零仓(不是 edge 为 0)·「—」= 全是平局,判不了不是零 · 淡显格(<{n} 仓)= 还判不了。",
           { n: BUCKET_LOW_SAMPLE_N },
         )}
       </div>
@@ -1092,12 +1089,9 @@ function TrackStatTable({ rows }: { rows: DeepAnalysisRow[] }) {
       {/* 降级态说明:同一份矩阵数据的两种形态,读法必须同样写全 ——
           转置表里 edge/胜率同样会画「—」,不给条就只有矩阵那一形态
           有降级态读法。sticky 同 EdgeMatrixTable:滚动时不滑出视区。 */}
-      <div
-        className="note-strip note-strip--warn"
-        style={{ position: "sticky", left: 0 }}
-      >
+      <div className="note-strip" style={{ position: "sticky", left: 0 }}>
         {t(
-          "⚠️「—」= 该赛道全是平局,判不了不是零 ·「样本不足」的行(<{n} 仓)= 还判不了。",
+          "「—」= 该赛道全是平局,判不了不是零 ·「样本不足」的行(<{n} 仓)= 还判不了。",
           { n: BUCKET_LOW_SAMPLE_N },
         )}
       </div>
@@ -1617,8 +1611,9 @@ export function DeepAnalysisPanel({
   const maxDurN = Math.max(...a.durationBuckets.map((b) => b.n));
   const maxCatN = Math.max(...a.categories.map((c) => c.n), 1);
 
-  // 需留神的口径合并成一条琥珀(跨档重复下注 / 小样本)—— 两句都是「不读
-  // 就会把数字读错」,但一页至多一条琥珀条,两条并存时用 · 接成一句。
+  // 需留神的口径合并成一条说明(跨档重复下注 / 小样本)—— 两句都是「不读
+  // 就会把数字读错」,两条并存时用 · 接成一句。2026-10-30 起改灰:琥珀只留
+  // 给截断、降级这类运行时异常。
   const warnParts = [
     scopeNote,
     q.settledCount < LOW_SAMPLE_THRESHOLD
@@ -1654,9 +1649,7 @@ export function DeepAnalysisPanel({
           )}
         </div>
         {warnParts.length > 0 ? (
-          <div className="ds-callout ds-callout--warn">
-            ⚠️ {warnParts.join(" · ")}
-          </div>
+          <div className="ds-callout">{warnParts.join(" · ")}</div>
         ) : null}
       </div>
 

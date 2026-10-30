@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdminSignalOverview } from "../../lib/adminOverview";
-import { Tag } from "../ui";
+import { PageHead, Tag } from "../ui";
 import AlertRulesSection from "./AlertRulesSection";
 import EventsSection from "./EventsSection";
 import ViewsSection from "./ViewsSection";
@@ -320,15 +320,11 @@ export default function ManagePage() {
   if (state !== "unlocked") {
     return (
       <main className="ds-main" style={{ maxWidth: 620 }}>
-        <div className="page-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="page-head__eyebrow">🔒 运营内部 · 不在导航栏</div>
-            <h1 className="page-head__title">运营管理</h1>
-            <p className="page-head__desc">
-              本页需要管理令牌;令牌只存本浏览器。
-            </p>
-          </div>
-        </div>
+        {/* 原来的小标「🔒 运营内部 · 不在导航栏」并进描述句(2026-10-30)。 */}
+        <PageHead
+          title="运营管理"
+          desc="运营内部页，不在导航栏。本页需要管理令牌;令牌只存本浏览器。"
+        />
         {/* 「门后是运营结构本身,所以未验证时整页不渲染」是设计理由,不是读数
             告诫 —— 那条琥珀口径条已删,去处见下方出口钮的 title。 */}
         <div className="ds-card" style={{ padding: "var(--s-5)" }}>

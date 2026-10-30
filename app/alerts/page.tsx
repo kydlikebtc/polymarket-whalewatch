@@ -2,12 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  CaveatChip,
   Field,
   Icon,
+  LoadError,
+  PageHead,
+  RefreshControl,
   Segmented,
   SideTag,
   SoundToggle,
   StatCard,
+  StatusDot,
   WalletLink,
 } from "../ui";
 import { iconTip, termDetail, firstSentence } from "../glossary";
@@ -490,34 +495,55 @@ export default function Page() {
 
   return (
     <main className="ds-main">
-      {/* 页头区 —— 12px 小标（emoji 前缀）+ 24/600 标题 + 14px 说明，
-          右侧动作钮。层级来自小标与底边线，不来自字号跳档。 */}
-      <header className="page-head">
-        <div>
-          <div className="page-head__eyebrow">
-            {t("📣 每 5 秒轮询 · 后台标签页暂停")}
-          </div>
-          <h1 className="page-head__title">{t("实时告警")}</h1>
-          {/* 一句话：这页是什么。口径去处 —— 时区进「时间」列的 (?)，
-              条件在哪配置进流尾的一行提示（那里正好是「下一步做什么」）。 */}
-          <p className="page-head__desc">
-            {t("命中告警条件的大额成交逐条出现在下方，最新一条在最上面。")}
-          </p>
+      {/* 页头 —— 口径标签说清「验证」列与命中率读的是什么;动作位是提示音
+          与全站统一的刷新控件(本页轮询不可关,只显示间隔)。原来的小标
+          「每 5 秒轮询 · 后台标签页暂停」进了刷新控件的悬停说明。 */}
+      <PageHead
+        title={t("实时告警")}
+        aside={
+          <CaveatChip label={t("市价验证 · 不是你的成交")}>
+            <p>
+              {t(
+                "验证列是公开市价变化，不等于你的实际成交；95% 区间与「样本不足」按市场数计算，不按行数。",
+              )}
+            </p>
+            <p>{verifyTip}</p>
+          </CaveatChip>
+        }
+        desc={t("命中告警条件的大额成交逐条出现在下方，最新一条在最上面。")}
+        actions={
+          <>
+            <SoundToggle on={soundOn} onToggle={toggle} />
+            <RefreshControl
+              updatedAt={lastRefreshed || null}
+              failed={error !== ""}
+              intervalLabel={t("每 5 秒自动刷新")}
+              title={t("后台标签页暂停轮询，切回来立即补拉一次。")}
+            />
+          </>
+        }
+      />
+
+      {/* 轮询失败 —— 列表还在就写明是哪一刻的;下一轮(5 秒)自己会再试。 */}
+      {error ? (
+        <div style={{ marginBottom: "var(--s-5)" }}>
+          <LoadError
+            error={error}
+            staleAt={data.count > 0 ? lastRefreshed || null : null}
+            autoRetry
+          />
         </div>
-        <div className="page-head__actions">
-          <SoundToggle on={soundOn} onToggle={toggle} />
-        </div>
-      </header>
+      ) : null}
 
       {/* Push-channel health callout — "no messages" must be tellable apart
           from "no large trades". Gated on `failing` (streak ≥ threshold), so
-          a single transient blip never flashes red. */}
+          a single transient blip never flashes red. 真异常,保留红条。 */}
       {data.telegramHealth?.failing ? (
         <div
           className="ds-callout ds-callout--error"
           style={{ marginBottom: "var(--s-5)" }}
         >
-          {t("⚠️ Telegram 推送通道异常：已连续")}{" "}
+          {t("Telegram 推送通道异常：已连续")}{" "}
           {data.telegramHealth.consecutiveSendFailures} {t("次发送失败")}
           {data.telegramHealth.lastErrorAt
             ? t("（最近失败 {at}）", {
@@ -538,66 +564,16 @@ export default function Page() {
         </div>
       ) : null}
 
-      {/* 全页唯一一条琥珀口径条 —— 紧跟页头，放在数据「前面」，不做脚注。
-          只留两句「不读就会把数字读错」的统计声明：这批数不是你的成交，
-          区间按市场数算。10m/1h/24h 的定义与平推死区是方法论，进「验证」列
-          的 (?)；降级态的读法在表下方那一条。 */}
-      <div
-        className="ds-callout ds-callout--warn"
-        style={{ marginBottom: "var(--s-5)" }}
-      >
-        <div className="ds-label">
-          <Icon s="📐" /> {t("口径 · 信号验证")}
-        </div>
-        <div style={{ marginTop: "var(--s-1)" }}>
-          {t(
-            "验证列是公开市价变化，不等于你的实际成交；95% 区间与「样本不足」按市场数计算，不按行数。",
-          )}
-        </div>
-        {hasStats ? (
-          <div
-            style={{
-              marginTop: "var(--s-2)",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "var(--s-2) var(--s-5)",
-              alignItems: "center",
-            }}
-          >
-            <StatLine label={t("10m 方向命中")} stat={summary.dir10m} />
-            <StatLine label={t("1h 方向命中")} stat={summary.dir1h} />
-            <StatLine label={t("24h 方向命中")} stat={summary.dir24h} />
-            <StatLine label={t("已结算胜率")} stat={summary.settled} />
-          </div>
-        ) : null}
-      </div>
-
       {/* KPI 3 格 —— 一张白卡内 3 等分，格间 1px 竖线；值 18px 常规字重，
-          与正文同字体（数字不用等宽、不加粗、不放大）。 */}
+          与正文同字体（数字不加粗、不放大）。轮询状态原来挂在「命中条数」
+          的副行上,现在归页头的刷新控件。 */}
       <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
-        <StatCard label={t("命中条数")} icon="💰">
-          <div
-            className="kpi-value"
-            style={{ display: "flex", alignItems: "center", gap: "var(--s-2)" }}
-          >
-            {data.count.toLocaleString("en-US")}
-            <span
-              className="ds-dot"
-              style={{ background: error ? "var(--ww-down)" : "var(--ww-up)" }}
-            />
-          </div>
-          <div className="kpi-sub">
-            {error ? (
-              <span className="down">
-                {t("刷新失败: {err}", { err: error })}
-              </span>
-            ) : (
-              t("轮询中 · 每 5 秒（列表上限 100 条）")
-            )}
-          </div>
+        <StatCard label={t("命中条数")}>
+          <div className="kpi-value">{data.count.toLocaleString("en-US")}</div>
+          <div className="kpi-sub">{t("列表上限 100 条")}</div>
         </StatCard>
 
-        <StatCard label={t("最近命中")} icon="⏱️">
+        <StatCard label={t("最近命中")}>
           <div
             className="kpi-value"
             style={{
@@ -608,30 +584,45 @@ export default function Page() {
             {latestAt ? fmtClock(latestAt) : "—"}
           </div>
           <div className="kpi-sub">
-            {latestAt
-              ? lastRefreshed
-                ? t("最后刷新 {at}", { at: lastRefreshed })
-                : t("等待首次刷新")
-              : t("等待首条命中")}
+            {latestAt ? fmtTime(latestAt) : t("等待首条命中")}
           </div>
         </StatCard>
 
-        <StatCard label={t("推送通道")} icon="📣">
+        {/* 推送通道三态(2026-10-30 UI 评审):失败 / 正常 / 未验证。没有任何
+            成功记录时不能亮绿 —— 原来 lastOkAt 为空也显示绿色「推送正常」,
+            而那其实是「还没推过」:可能一切正常,也可能 bot token 从一开始
+            就是错的。只有真的推成功过一次才配得上绿点。 */}
+        <StatCard label={t("推送通道")}>
           <div
             className="kpi-value"
             style={{
-              color: tg
-                ? tg.failing
+              color: !tg
+                ? "var(--ww-text-faint)"
+                : tg.failing
                   ? "var(--ww-down)"
-                  : "var(--ww-up)"
-                : "var(--ww-text-faint)",
+                  : tg.lastOkAt
+                    ? "var(--ww-up)"
+                    : "var(--ww-text-muted)",
             }}
           >
-            {tg
-              ? tg.failing
-                ? t("连续失败 {n} 次", { n: tg.consecutiveSendFailures })
-                : t("推送正常")
-              : "—"}
+            {!tg ? (
+              "—"
+            ) : tg.failing ? (
+              <>
+                <StatusDot tone="bad" />
+                {t("连续失败 {n} 次", { n: tg.consecutiveSendFailures })}
+              </>
+            ) : tg.lastOkAt ? (
+              <>
+                <StatusDot tone="ok" />
+                {t("推送正常")}
+              </>
+            ) : (
+              <>
+                <StatusDot tone="idle" />
+                {t("未验证")}
+              </>
+            )}
           </div>
           <div className="kpi-sub">
             {!tg
@@ -640,10 +631,38 @@ export default function Page() {
                 ? t("仅推送受影响，新告警仍正常入库")
                 : tg.lastOkAt
                   ? t("最近成功推送 {at}", { at: fmtTime(tg.lastOkAt) })
-                  : t("暂无成功推送记录")}
+                  : t("还没有成功推送过；第一条告警发出后这里会显示时间。")}
           </div>
         </StatCard>
       </section>
+
+      {/* 信号验证读数 —— 原来和口径一起挂在页头下那条琥珀框里。口径全文进了
+          页头的口径标签;读数本身留在明面上,并把核心口径(公开市价、不是你
+          的成交)写进这一条的小标 —— 战绩数字不脱离它的测量条件出现。
+          灰底:这是读数,不是异常。还没有可算的样本时整条不出现。 */}
+      {hasStats ? (
+        <div className="ds-callout" style={{ marginBottom: "var(--s-4)" }}>
+          <div className="ds-label">
+            {t("信号验证 · 按公开市价，不是你的成交")}
+          </div>
+          <div
+            style={{
+              marginTop: "var(--s-1)",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "var(--s-2) var(--s-5)",
+              alignItems: "center",
+              color: "var(--ww-text)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            <StatLine label={t("10m 方向命中")} stat={summary.dir10m} />
+            <StatLine label={t("1h 方向命中")} stat={summary.dir1h} />
+            <StatLine label={t("24h 方向命中")} stat={summary.dir24h} />
+            <StatLine label={t("已结算胜率")} stat={summary.settled} />
+          </div>
+        </div>
+      ) : null}
 
       {/* 主卡 —— 卡内：标题条 → 表头 → 行 → 灰底等待态。
           等待态永远在场：没有命中时它就是空态（给内容也给出路），
@@ -864,7 +883,7 @@ export default function Page() {
         >
           <div>
             {data.count === 0
-              ? t("暂无告警 — worker 抓到大单后会出现在这里")
+              ? t("暂无告警 — 监控引擎抓到大单后会出现在这里")
               : t("等待下一条命中")}
           </div>
           <div style={{ marginTop: "var(--s-1)", fontSize: "var(--t-base)" }}>
@@ -877,9 +896,9 @@ export default function Page() {
             两种成因），所以用最短句式并列，不写成一段。平局的判定式、「…」
             的重试节奏是方法论，收进「验证」列的 (?)。 */}
         {data.count > 0 ? (
-          <div className="note-strip note-strip--warn">
+          <div className="note-strip">
             {t(
-              "⚠️「—」是判不了、不是 0：结果列 = 没带结果名 · 钱包列 = 没带地址 · 验证列 = 已结算但平局（不计入胜率）。验证列的「…」= 仍在补算。",
+              "「—」是判不了、不是 0：结果列 = 没带结果名 · 钱包列 = 没带地址 · 验证列 = 已结算但平局（不计入胜率）。验证列的「…」= 仍在补算。",
             )}
           </div>
         ) : null}

@@ -13,7 +13,6 @@ const CH_LABEL: Record<string, string> = {
 
 function KpiCard({
   label,
-  icon,
   value,
   sub,
   valueColor,
@@ -21,7 +20,6 @@ function KpiCard({
   title,
 }: {
   label: string;
-  icon: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
   /** 语义色:绿=正常 · 红=停跳 · 蓝=可点的关键读数。缺省为主文字色。 */
@@ -31,7 +29,7 @@ function KpiCard({
 }) {
   return (
     <button type="button" onClick={onClick} title={title}>
-      <StatCard label={label} icon={icon}>
+      <StatCard label={label}>
         <div
           className="kpi-value"
           style={valueColor ? { color: valueColor } : undefined}
@@ -92,7 +90,6 @@ export default function StatusStrip({
       >
         <KpiCard
           label="引擎"
-          icon={health == null ? "🩺" : health.ok ? "✅" : "❌"}
           value={health == null ? "…" : health.ok ? "正常" : "停跳"}
           valueColor={
             health == null
@@ -117,7 +114,6 @@ export default function StatusStrip({
             (「—」+「状态未知(无发送记录)」)、与下游管线表逐字一致。 */}
         <KpiCard
           label="TG 发送"
-          icon="📣"
           value={
             ops == null || ops.tg == null
               ? locked
@@ -143,7 +139,6 @@ export default function StatusStrip({
         />
         <KpiCard
           label="投递积压"
-          icon="🚚"
           // 积压是成本类读数,不是亏损:短暂 >0 是正常排队,标红会把每一轮
           // 投递都渲染成事故。真正该警觉的是「持续 >0」,那句写在 title 里。
           value={ops == null ? locked : pendingText}
@@ -160,7 +155,6 @@ export default function StatusStrip({
       <section className="kpi" aria-labelledby="manage-metrics-title">
         <KpiCard
           label="24h 信号"
-          icon="📜"
           value={
             ops == null ? locked : ops.signalsLast24h.toLocaleString("en-US")
           }
@@ -170,7 +164,6 @@ export default function StatusStrip({
         />
         <KpiCard
           label="推送档位"
-          icon="📈"
           value={
             overview == null ? (
               locked
@@ -192,14 +185,12 @@ export default function StatusStrip({
         />
         <KpiCard
           label="有效 key"
-          icon="🔑"
           value={ops == null ? locked : ops.activeKeys}
           sub={ops == null ? "需管理令牌" : "已签发且未吊销"}
           onClick={() => onJump("keys")}
         />
         <KpiCard
           label="存证链"
-          icon="🔗"
           value={
             ops == null ? (
               locked

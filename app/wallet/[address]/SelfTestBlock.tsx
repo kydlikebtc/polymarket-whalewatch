@@ -48,10 +48,8 @@ export default function SelfTestBlock({ address }: { address: string }) {
               style={{ marginBottom: "var(--s-3)" }}
             >
               {data.degraded === "rate_limited"
-                ? t(
-                    "⏳ 实时体检被限流（公共接口预算已满）——先展示本地留存判决。",
-                  )
-                : t("⚠️ 上游接口暂时不可用——先展示本地留存判决。")}
+                ? t("实时体检被限流（公共接口预算已满）——先展示本地留存判决。")
+                : t("上游接口暂时不可用——先展示本地留存判决。")}
             </div>
           ) : null}
           <SelfTestVerdictCard data={data} />

@@ -122,4 +122,9 @@ export const DICT_ACCUMULATION: Record<string, string> = {
   // Render-cap footer
   "显示其余 {n} 行": "Show remaining {n} rows",
   "统计卡已包含全部 {n} 组": "Stat cards already include all {n} groups",
+
+  // 2026-10-30 UI 评审落地:口径标签
+  净买入是上界: "Net buy is an upper bound",
+  "只拉取高于 floor 的成交：同一钱包在 floor 以下的卖出看不到，所以「净买入 = 买入 − 卖出」只会偏高。floor 越低抓得越细，但能覆盖的时间窗越短。":
+    'Only fills above the floor are fetched: a wallet\'s sells below the floor are invisible, so "net buy = buys − sells" can only run high. A lower floor catches finer detail but covers a shorter time window.',
 };

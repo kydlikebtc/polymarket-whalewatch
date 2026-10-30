@@ -19,7 +19,7 @@ export const DICT_CALIBRATION: Record<string, string> = {
     "Positive = that band has been historically underpriced (cheap), negative = overpriced. A gap only counts as significant when the implied mean falls outside the clustered 95% interval — flagged as such above, everything else is within CI. The sample grows daily with settlement backfill.",
 
   // -------- Etherscan 风改版新增(页头 / KPI / 筛选条 / 判定徽章)
-  "📐 研究页 · 不是本站战绩": "📐 Research page · not this site's record",
+  "研究页 · 不是本站战绩": "Research page · not this site's record",
   选择偏差声明: "Selection-bias disclosure",
   去重市场: "Distinct markets",
   统计显著的赔率带: "Significant odds bands",

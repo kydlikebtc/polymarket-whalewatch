@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLang } from "../i18n";
+import { LoadError, PageHead } from "../ui";
 import {
   buildQueryString,
   parseChoiceParam,
@@ -125,29 +126,22 @@ export default function PulsePage() {
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标（emoji 前缀承担语义）+ 24/600 标题 + 14px 描述；
-          右侧动作位放数据覆盖读数。它是事实不是按钮，但也不是「名称标签」：
-          灰底 name tag 按 readme §2.1 只发给实体名（结果名、品类），发给
-          「数据到 X · 底座 N 天」这种状态读数就把灰底用成了状态色。设计稿
-          帧 09 这一位是 32px 中性描边条，用 .status-pill 的无修饰基态
-          （灰描边 / 透明底，globals.css:1667）撑起来，尺寸按 --h-btn/--r-btn
-          对齐页头动作位的其余控件。 */}
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            {t("📊 每 UTC 日收盘后重建")}
-          </div>
-          <h1 className="page-head__title">{t("市场脉搏")}</h1>
-          <p className="page-head__desc">
-            {t(
-              "先看整体情绪落在哪个品类，再落到具体哪些市场在异动，最后看这些量能要打几折。",
-            )}
-          </p>
-        </div>
-        {report?.latestDay && (
-          <div className="page-head__actions">
+      {/* 页头 —— 标题 + 描述;动作位放数据覆盖读数。它是事实不是按钮，但也
+          不是「名称标签」：灰底 name tag 按 readme §2.1 只发给实体名（结果名、
+          品类），发给「数据到 X · 底座 N 天」这种状态读数就把灰底用成了状态色。
+          设计稿帧 09 这一位是 32px 中性描边条，用 .status-pill 的无修饰基态
+          （灰描边 / 透明底）撑起来，尺寸按 --h-btn/--r-btn 对齐页头动作位。
+          原来的小标「每 UTC 日收盘后重建」并进这条读数的悬停说明。 */}
+      <PageHead
+        title={t("市场脉搏")}
+        desc={t(
+          "先看整体情绪落在哪个品类，再落到具体哪些市场在异动，最后看这些量能要打几折。",
+        )}
+        actions={
+          report?.latestDay ? (
             <span
               className="status-pill"
+              title={t("每 UTC 日收盘后重建")}
               style={{
                 height: "var(--h-btn)",
                 padding: "0 var(--s-3)",
@@ -161,15 +155,11 @@ export default function PulsePage() {
                 n: report.dayCount,
               })}
             </span>
-          </div>
-        )}
-      </header>
+          ) : null
+        }
+      />
 
-      {error && (
-        <div className="ds-callout ds-callout--error">
-          {t("加载失败：{err}", { err: error })}
-        </div>
-      )}
+      {error && <LoadError error={error} />}
       {!report && !error && <div className="ds-empty">{t("加载中…")}</div>}
 
       {report && report.latestDay == null && (

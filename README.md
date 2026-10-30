@@ -281,6 +281,7 @@ State lives in one SQLite file (38 tables). Most of it is **rebuildable cache** 
 | [ARCHITECTURE.md](ARCHITECTURE.md)         | Data flow, all subsystems, worker loops, request paths, design constraints  |
 | [CHANGELOG.md](CHANGELOG.md)               | What shipped when — including the corrections that changed reported numbers |
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | Dev commands, test conventions, commit format, what is out of scope         |
+| [DESIGN.md](DESIGN.md)                     | UI decisions: color meaning, emoji rules, page anatomy, shared components   |
 | [SECURITY.md](SECURITY.md)                 | Private reporting channel, and which secrets live in the SQLite file        |
 | [docs/README.md](docs/README.md)           | Index of design and implementation documents, screenshots, and the two API contracts        |
 | [docs/api-access.md](docs/api-access.md)   | Subscriber-facing Signals API reference (also served in-app at `/api-docs`) |

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
 import { SelfTestVerdictCard } from "../selfTestCard";
+import { CaveatChip, PageHead } from "../ui";
 import type { SelfTestResponse } from "../../lib/selfTest";
 
 const ADDRESS_RE = /^0x[0-9a-f]{40}$/;
@@ -100,28 +101,28 @@ export default function SelfTestPage() {
 
   return (
     <main className="ds-main">
-      {/* 页头区 —— 12px 小标(emoji 前缀)+ 24/600 标题 + 14px 描述 + 右侧动作 */}
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            {t("📐 按池准入口径的战绩体检")}
-          </div>
-          <h1 className="page-head__title">{t("聪明钱自测")}</h1>
-          <p className="page-head__desc">
-            {t(
-              "把你的钱包放进本站同一把尺子：过没过闸、在池成员里排第几、一张可分享的判决卡。",
-            )}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          {/* 完整口径(不是资质认证 / 不是投资建议 / 不是入池申请、截断规则、
-              与池准入同源)在说明书里,页头只留这个入口 —— 页面上留下的是
-              判决卡那条会改变读数的琥珀条。 */}
-          <a className="ds-btn" href="/guide#selftest">
-            {t("口径声明")}
-          </a>
-        </div>
-      </header>
+      {/* 页头 —— 「按池准入口径」是读判决卡之前必须知道的那一句,由标题旁的
+          口径标签常驻;完整口径(不是资质认证 / 不是投资建议 / 不是入池申请、
+          截断规则、与池准入同源)在说明书里,标签点开给出入口。原来的小标与
+          「口径声明」按钮合并进这一枚标签(2026-10-30)。 */}
+      <PageHead
+        title={t("聪明钱自测")}
+        aside={
+          <CaveatChip label={t("按池准入口径")}>
+            <p>
+              {t(
+                "判决是按本站准入口径的战绩体检——不是资质认证，不是投资建议，也不是入池申请。",
+              )}
+            </p>
+            <p>
+              <a href="/guide#selftest">{t("完整口径声明 →")}</a>
+            </p>
+          </CaveatChip>
+        }
+        desc={t(
+          "把你的钱包放进本站同一把尺子：过没过闸、在池成员里排第几、一张可分享的判决卡。",
+        )}
+      />
 
       {/* 44px 自测输入 —— 地址框与提交钮同框(设计稿 SearchField md2 尺寸)。
           设计稿把输入做成页头下的一条独立带,底边 1px 与下方判决卡分家。 */}
@@ -223,8 +224,8 @@ export default function SelfTestPage() {
           style={{ marginBottom: "var(--s-5)" }}
         >
           {data.degraded === "rate_limited"
-            ? t("⏳ 实时体检被限流（公共接口预算已满）——先展示本地留存判决。")
-            : t("⚠️ 上游接口暂时不可用——先展示本地留存判决。")}
+            ? t("实时体检被限流（公共接口预算已满）——先展示本地留存判决。")
+            : t("上游接口暂时不可用——先展示本地留存判决。")}
           {retryLeft != null && retryLeft > 0 ? (
             <> {t("{n}s 后自动重试", { n: retryLeft })}</>
           ) : null}

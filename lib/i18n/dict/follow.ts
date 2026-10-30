@@ -233,8 +233,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   已实现: "Realized",
   // 卡底琥珀条:降级态用最短句式列全(触屏读不到列头 title);配色语义留在
   // 各列头的 (?) 里,不在表下重复。
-  "⚠️「—」= 判不了,不是 0:延迟成本 / 形成后2h = 老仓无形成价 · 执行滑点 = 盘口无历史 · 结算价 = 无读数;「薄」= 盘口吃不满本仓,均价按已成交部分计。":
-    "⚠️「—」means undecidable, not 0: latency cost / 2h markout = an old position with no formation price · execution slippage = the book has no history · settlement price = no reading. 「thin」 = the book could not fill this position's notional, so the average price covers the filled portion only.",
+  "「—」= 判不了,不是 0:延迟成本 / 形成后2h = 老仓无形成价 · 执行滑点 = 盘口无历史 · 结算价 = 无读数;「薄」= 盘口吃不满本仓,均价按已成交部分计。":
+    "「—」means undecidable, not 0: latency cost / 2h markout = an old position with no formation price · execution slippage = the book has no history · settlement price = no reading. 「thin」 = the book could not fill this position's notional, so the average price covers the filled portion only.",
   "取价失败,或该市场暂无可用的近期行情数据":
     "Price fetch failed, or this market has no recent quote data available",
 
@@ -248,8 +248,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   已持有: "Held",
   待结算: "Awaiting settlement",
   // 卡底琥珀条(持仓中表):三处「—」+ 一个「…」中间态 + 一句「不进战绩」。
-  "⚠️「—」= 判不了,不是 0:当前价 = 缺 asset 或取价失败(取价中显示「…」)· 延迟成本 = 老仓无形成价 · 执行滑点 = 盘口无历史;「薄」= 盘口吃不满本仓,均价按已成交部分计。当前价仅供参考,不进任何战绩口径。":
-    "⚠️「—」means undecidable, not 0: Now = the asset id is missing or the fetch failed (a fetch in flight shows 「…」) · latency cost = an old position with no formation price · execution slippage = the book has no history. 「thin」 = the book could not fill this position's notional, so the average price covers the filled portion only. The current price is reference only and feeds no record metric.",
+  "「—」= 判不了,不是 0:当前价 = 缺 asset 或取价失败(取价中显示「…」)· 延迟成本 = 老仓无形成价 · 执行滑点 = 盘口无历史;「薄」= 盘口吃不满本仓,均价按已成交部分计。当前价仅供参考,不进任何战绩口径。":
+    "「—」means undecidable, not 0: Now = the asset id is missing or the fetch failed (a fetch in flight shows 「…」) · latency cost = an old position with no formation price · execution slippage = the book has no history. 「thin」 = the book could not fill this position's notional, so the average price covers the filled portion only. The current price is reference only and feeds no record metric.",
 
   // ------------------------------------------ 赛道 × 策略优势矩阵(副 tab)
   "暂无已结算仓位 — 有仓位结算后这里会给出「哪类信号在哪个赛道有 edge」的透视矩阵":
@@ -385,12 +385,12 @@ export const DICT_FOLLOW: Record<string, string> = {
   策略中心暂未开放: "The Strategy Center is not open yet",
   // 管理预览的令牌门(?preview=admin,入口只在 /manage)。公众永远看不到 ——
   // 只有带着无效/缺失令牌闯进预览的运营者会遇到;双语仍照补。
-  "🔒 管理预览需要有效令牌": "🔒 Admin preview requires a valid token",
+  管理预览需要有效令牌: "Admin preview requires a valid token",
   "这个浏览器里没有已验证的管理令牌,或它已失效。去运营管理页验证后再从那里进入预览。":
     "This browser has no verified admin token, or it has expired. Verify on the admin page and enter the preview from there.",
   "去运营管理页 →": "Go to the admin page →",
-  "⚠️ 纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。":
-    "⚠️ Paper fills exclude book execution cost (spread / depth), so P&L reads optimistic — the measured estimate is in the 「Execution slippage」 column.",
+  "纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。":
+    "Paper fills exclude book execution cost (spread / depth), so P&L reads optimistic — the measured estimate is in the 「Execution slippage」 column.",
   "族序 = 信息强度递减 · 可多选叠画":
     "Families run in decreasing information strength · multi-select to overlay",
   按策略筛选: "Filter by strategy",
@@ -411,8 +411,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   "链的起点 · 已结算仓口径": "Start of the chain · settled-positions basis",
   "n={n} · 检测 + 执行延迟": "n={n} · detection + execution latency",
   "n={n} · 跨价差 + 吃深度": "n={n} · crossing the spread + eating depth",
-  "⚠️ 三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。":
-    "⚠️ All three are computed only over the settled positions whose protocol fee is known (coverage is the n=), not by subtracting partially covered fees from full P&L.",
+  "三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。":
+    "All three are computed only over the settled positions whose protocol fee is known (coverage is the n=), not by subtracting partially covered fees from full P&L.",
   "错过 {n}": "{n} missed",
   错过的钱: "Money missed",
   "资金不够而错过的那些信号,事后按已结算口径合计的盈亏 —— 中性色:是「没接住」,不是亏损":
@@ -458,4 +458,16 @@ export const DICT_FOLLOW: Record<string, string> = {
   // 改稿、第二次改稿)整条被下面这条替换,不是新增。
   "净盈亏、ROI、胜率、成本合计与反事实退出合计,是服务端按完整历史算好的战绩汇总数字,不受档位影响。延迟与滑点均值、仓位行、买入/兑现记录,以及深度分析里的逐仓图表,是现场从仓位表算出来的,仅覆盖最近 {n} 天。":
     "Net P&L, ROI, hit rate, the cost totals and the counterfactual-exit totals are server-computed record aggregates over the strategy's full history, unaffected by tier. The delay/slippage averages, the position rows, the buy/settle records, and the per-position charts in deep analysis are computed on the spot from the position table and cover only the last {n} days.",
+
+  // 2026-10-30 UI 评审落地:全空态与口径标签
+  "{n} 档策略都还没有已结算的仓位":
+    "None of the {n} strategy tiers has a settled position yet",
+  "{a} 档已有持仓、在等市场结算，{b} 档还在等第一个信号。":
+    "{a} tiers hold positions waiting for their markets to settle; {b} are still waiting for a first signal.",
+  "都已有持仓，在等市场结算。":
+    "All of them hold positions waiting for their markets to settle.",
+  "都还在等第一个信号。": "All of them are still waiting for a first signal.",
+  "结算净值、ROI、胜率等战绩列要等第一笔仓位结算后才有数，届时这里自动换成完整对比表。":
+    "Record columns such as settled equity, ROI and win rate fill in once the first position settles; this view then switches to the full comparison table automatically.",
+  "纸面模拟 · 不含执行成本": "Paper simulation · no execution costs",
 };
