@@ -20,7 +20,17 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { Icon, Modal, Segmented, Tag } from "../ui";
+import {
+  CaveatChip,
+  Icon,
+  LoadError,
+  Modal,
+  PageHead,
+  RefreshControl,
+  Segmented,
+  StateBlock,
+  Tag,
+} from "../ui";
 import { useLang } from "../i18n";
 import { useSession } from "../session";
 import { DeepAnalysisPanel, EdgeMatrixTable } from "./DeepAnalysis";
@@ -2352,11 +2362,11 @@ function CostChain({
           }
         />
       </div>
-      {/* 覆盖率口径是这一区最容易被误读的地方,一句琥珀讲清楚;「为什么只
+      {/* 覆盖率口径是这一区最容易被误读的地方,一条说明讲清楚;「为什么只
           覆盖一个子集」的来龙去脉在链尾那格的 (?) 里。 */}
-      <div className="note-strip note-strip--warn">
+      <div className="note-strip">
         {t(
-          "⚠️ 三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。",
+          "三项只在协议费已知的那批已结算仓上计算(覆盖率见 n=),不是拿部分费用去减全量盈亏。",
         )}
       </div>
     </>
@@ -2830,21 +2840,19 @@ type DetailTab =
 
 // 详情弹窗里的一个区块 = 一张白卡:卡内标题条(14/600 区块名 + 400 muted 的
 // 一句口径)→ 内容 → 可选的卡底说明条。抽成一个纯展示组件,六个 tab 用同一
-// 套外壳,不在六处各写一遍同样的三段结构。note 走灰条(口径 / 设计说明),
-// noteWarn=true 走琥珀条(读前必看)。
+// 套外壳,不在六处各写一遍同样的三段结构。note 走灰条(口径 / 设计说明);
+// 2026-10-30 起不再有琥珀变体 —— 琥珀只留给运行时异常,口径一律灰条。
 function DetailSection({
   title,
   meta,
   children,
   note,
-  noteWarn,
   flush,
 }: {
   title: string;
   meta?: string;
   children: ReactNode;
   note?: string;
-  noteWarn?: boolean;
   /**
    * 纯呈现开关(不改内容/顺序):子内容自带卡壳(仓位表、深度分析块)时置
    * true —— 子组件用自己的 flush 把内层框归零,这里同时不裁 overflow:
@@ -2873,11 +2881,7 @@ function DetailSection({
       </div>
       {children}
       {note ? (
-        <div
-          className={noteWarn ? "note-strip note-strip--warn" : "note-strip"}
-        >
-          {note}
-        </div>
+        <div className="note-strip">{note}</div>
       ) : null}
     </section>
   );
@@ -3285,12 +3289,71 @@ function StrategyListView({
   depthLimited: boolean;
   historyDays: number | null;
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const rows = groups.flatMap((g) =>
     g.items.map((s) => ({ s, familyTitle: g.meta.title })),
   );
   if (rows.length === 0) {
     return <div className="ds-empty">{t("暂无启用中的跟单策略")}</div>;
+  }
+  // 全部档都还没有已结算仓位(新部署 / 新库常见)—— 2026-10-30 UI 评审:
+  // 此前这里是 N 行 × 6 列的「—」,每行再挂同一枚「等待命中 / 等待结算」,
+  // 一屏重复同一句话 N 遍而什么都没说清。改成一块说明 + 只留「策略 /
+  // 持有·运行 / 详情」的窄表:在等什么一处说清,每档的运行状态照常可读。
+  // 只要有一档出了战绩就回到完整对比表(那时列对齐才有意义,空档行的
+  // 「—」+ 成因标签见 StrategyListRow 注释)。
+  if (rows.every(({ s }) => classifyCardState(s.metrics) === "empty")) {
+    const waitingSettle = rows.filter(
+      ({ s }) => s.metrics.openCount > 0,
+    ).length;
+    const waitingSignal = rows.length - waitingSettle;
+    return (
+      <div className="ds-table-wrap">
+        <StateBlock
+          title={t("{n} 档策略都还没有已结算的仓位", { n: rows.length })}
+        >
+          {waitingSettle > 0 && waitingSignal > 0
+            ? t("{a} 档已有持仓、在等市场结算，{b} 档还在等第一个信号。", {
+                a: waitingSettle,
+                b: waitingSignal,
+              })
+            : waitingSettle > 0
+              ? t("都已有持仓，在等市场结算。")
+              : t("都还在等第一个信号。")}
+          {lang === "zh" ? "" : " "}
+          {t(
+            "结算净值、ROI、胜率等战绩列要等第一笔仓位结算后才有数，届时这里自动换成完整对比表。",
+          )}
+        </StateBlock>
+        <table className="ds-table">
+          <thead>
+            <tr>
+              <th>{t("策略")}</th>
+              <th
+                className="is-right"
+                title={t("当前持仓待结算数 / 策略运行天数")}
+              >
+                <ThHelp>{t("持有 / 运行")}</ThHelp>
+              </th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ s, familyTitle }) => (
+              <StrategyListRow
+                key={s.id}
+                s={s}
+                familyTitle={familyTitle}
+                leading={false}
+                depthLimited={depthLimited}
+                historyDays={historyDays}
+                condensed
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
   return (
     <div className="ds-table-wrap">
@@ -3386,12 +3449,16 @@ function StrategyListRow({
   leading,
   depthLimited,
   historyDays,
+  condensed = false,
 }: {
   s: FollowStrategyView;
   familyTitle: string;
   leading: boolean;
   depthLimited: boolean;
   historyDays: number | null;
+  // 全部档皆空时的窄表(见 StrategyListView):不画六个战绩列,也不挂
+  // 「等待命中 / 等待结算」—— 那句话已由表上方的说明块统一说过。
+  condensed?: boolean;
 }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const { t } = useLang();
@@ -3436,7 +3503,7 @@ function StrategyListRow({
           {leading ? <Tag variant="brand">{t("领先")}</Tag> : null}
           {/* 空档行六个战绩列全是「—」,这枚标签就是那六个「—」的成因,
               少了它读者会以为这一档跑了但一分钱没赚。 */}
-          {empty ? (
+          {empty && !condensed ? (
             <Tag>{m.openCount > 0 ? t("等待结算") : t("等待命中")}</Tag>
           ) : null}
           {/* 与卡片视图同一判定:哨兵只亮 watch/degraded。 */}
@@ -3447,7 +3514,7 @@ function StrategyListRow({
           ) : null}
         </span>
       </td>
-      {empty ? (
+      {condensed ? null : empty ? (
         // 六个战绩列各给一个「—」,不合成跨列的一句话:跨列会把这一行的
         // 列对齐整个撕开,而「全部档同列上下对齐」正是这张表存在的理由。
         // 「—」是判不了不是零 —— 成因由名字后面那枚「等待命中 / 等待结算」
@@ -3554,19 +3621,12 @@ function StrategyListRow({
       </td>
       <td className="is-right" data-label={t("操作")}>
         {/* 蓝色文字入口,不是描边按钮 —— 每一行都有一个 32px 描边钮会让
-            整张表变成一列按钮墙,轻重全乱。 */}
+            整张表变成一列按钮墙,轻重全乱。.ds-linkbtn 是全站行尾「详情」
+            的唯一写法(/updown 同一个类,2026-10-30 起两页长得一样)。 */}
         <button
           type="button"
+          className="ds-linkbtn"
           onClick={() => setDetailOpen(true)}
-          style={{
-            appearance: "none",
-            border: 0,
-            background: "none",
-            padding: 0,
-            color: "var(--ww-link)",
-            font: "400 var(--t-md)/1.5 var(--ww-font)",
-            cursor: "pointer",
-          }}
         >
           {t("详情")}
         </button>
@@ -3776,11 +3836,11 @@ function SettledTable({
           </tbody>
         </table>
       </div>
-      {/* 卡底琥珀条:降级态必须列全(触屏读不到列头 title),但用最短句式 ——
+      {/* 卡底说明条:降级态必须列全(触屏读不到列头 title),但用最短句式 ——
           成本列的配色语义已在各自列头的 (?) 里,不在这里再讲一遍。 */}
-      <div className="note-strip note-strip--warn">
+      <div className="note-strip">
         {t(
-          "⚠️「—」= 判不了,不是 0:延迟成本 / 形成后2h = 老仓无形成价 · 执行滑点 = 盘口无历史 · 结算价 = 无读数;「薄」= 盘口吃不满本仓,均价按已成交部分计。",
+          "「—」= 判不了,不是 0:延迟成本 / 形成后2h = 老仓无形成价 · 执行滑点 = 盘口无历史 · 结算价 = 无读数;「薄」= 盘口吃不满本仓,均价按已成交部分计。",
         )}
       </div>
     </div>
@@ -3984,12 +4044,12 @@ function OpenTable({
           </tbody>
         </table>
       </div>
-      {/* 卡底琥珀条:三处成因不同的「—」+ 中间态「…」必须列全(触屏读不到
+      {/* 卡底说明条:三处成因不同的「—」+ 中间态「…」必须列全(触屏读不到
           列头 title),再加一句"当前价不进战绩"—— 不写这句会有人拿浮盈当
           业绩读。惰性取价等实现细节不占版面,留在列头的 (?) 里。 */}
-      <div className="note-strip note-strip--warn">
+      <div className="note-strip">
         {t(
-          "⚠️「—」= 判不了,不是 0:当前价 = 缺 asset 或取价失败(取价中显示「…」)· 延迟成本 = 老仓无形成价 · 执行滑点 = 盘口无历史;「薄」= 盘口吃不满本仓,均价按已成交部分计。当前价仅供参考,不进任何战绩口径。",
+          "「—」= 判不了,不是 0:当前价 = 缺 asset 或取价失败(取价中显示「…」)· 延迟成本 = 老仓无形成价 · 执行滑点 = 盘口无历史;「薄」= 盘口吃不满本仓,均价按已成交部分计。当前价仅供参考,不进任何战绩口径。",
         )}
       </div>
     </div>
@@ -4170,15 +4230,22 @@ export default function FollowPage() {
       const json = (await res.json()) as FollowResponse;
       if (reqId !== activeReq.current) return;
       setData(json);
-      setLastRefreshed(
-        new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      );
+      // 只记成功的那一次:它是刷新控件与失败条「下方仍是几点的数据」的依据。
+      if (!json.error) {
+        setLastRefreshed(
+          new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        );
+      }
     } catch (e) {
       if (reqId !== activeReq.current) return;
-      setData({
-        strategies: [],
-        error: e instanceof Error ? e.message : String(e),
-      });
+      const error = e instanceof Error ? e.message : String(e);
+      // 网络失败时已显示的战绩留在页上、标成旧数据(失败条写明是哪一刻
+      // 的),不被「暂无启用中的跟单策略」顶掉 —— 那句话在失败时是假的。
+      setData((prev) =>
+        prev && prev.strategies.length > 0
+          ? { ...prev, error }
+          : { strategies: [], error },
+      );
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
@@ -4318,121 +4385,73 @@ export default function FollowPage() {
     // 展示点容易漏接。Provider 包住整页,包括弹窗(它们渲染在这棵树里)。
     <DisplayCtx.Provider value={display}>
       <main className="ds-main">
-        <header className="page-head">
-          <div style={{ minWidth: 0 }}>
-            {/* 12px 大写小标 + emoji 前缀:产品名从「纸面跟单」改成「策略中心」
-              后,「纸面」二字自带的"不动真金"含义从名字里消失了——这层意思
-              必须在标题之前就被读到,否则「策略中心」读起来像是在做真实交易。
-              下面两个 Tag 是同一件事的第二层(可悬停看细节)。 */}
-            <div className="page-head__eyebrow">
-              {t("📈 模拟策略 · 不动真金")}
-            </div>
-            <h1 className="page-head__title">{t("策略中心")}</h1>
-            {/* 一句话说清「这页是什么」。族序/反向对照/跨档相加三段口径不在这里
-              重复:族说明收在卡片视图族名的 (?) 与族开关按钮的悬停里,反向档
-              的读法在同一份族说明里,跨档相加的告诫在下方那条唯一的琥珀条上。
-              2026-09-14:原句里的「持有到结算 · 固定 $/信号」是**策略参数**,
-              随参数隐藏一并去掉。留下的两项是**读数口径**(进场价怎么取、
-              盈亏怎么算)—— 不读就会把数字读错,与参数是两回事,不能一起删。
-              这句是页面级固定文案、不随 showParams 变:让它有两个版本等于
-              多养一份要同步的文案,而完整参数在详情弹窗里本来就有。 */}
-            <p className="page-head__desc">
-              {t("各档纸面策略的战绩:现价进场 · 仅结算盈亏(不做浮盈)。")}
-            </p>
-            <div
-              style={{
-                display: "flex",
-                gap: "var(--s-2)",
-                flexWrap: "wrap",
-                marginTop: "var(--s-3)",
-              }}
-            >
-              {/* 灰底名称标签 = 这是什么(不表示状态);琥珀 = 需留神的口径。
-                真实数据不该用蓝(蓝在这套皮里是"可点/当前选中"),也不该用绿
-                (绿是"买入/盈利"这个不相干的金融含义)。 */}
-              <Tag>
-                <Icon
-                  s={t("📡 真实数据")}
-                  title={t(
-                    "真实市场行情 · 真实聪明钱成交 · 真实结算价——策略吃的是市场当时的真实报价,不是模拟盘口",
-                  )}
-                />
-              </Tag>
-              <Tag variant="warn">
-                <Icon
-                  s={t("🧪 模拟策略")}
-                  title={t(
+        {/* 页头 —— 产品名从「纸面跟单」改成「策略中心」后,「纸面」二字自带
+            的「不动真金」含义从名字里消失了 —— 这层意思必须与标题同一眼读到,
+            否则「策略中心」读起来像是在做真实交易。2026-10-30 起它由标题旁
+            的口径标签承担(取代原来的小标「模拟策略 · 不动真金」、两枚
+            「真实数据 / 模拟策略」标签和页头下那条常驻琥珀框):标签上常驻
+            核心口径,点开是完整条文。动作位是全站统一的刷新控件。 */}
+        <PageHead
+          title={t("策略中心")}
+          aside={
+            <CaveatChip label={t("纸面模拟 · 不含执行成本")}>
+              <ul>
+                <li>
+                  {t(
                     "策略本身不动真金:按报价快照纸面成交,不产生真实订单,用来检验「跟着信号买」这套策略有没有 alpha",
                   )}
-                />
-              </Tag>
-            </div>
-          </div>
-          {/* 页头右侧动作区:刷新是本页唯一的主按钮(每屏至多一个),自动刷新
-            与两个状态文字跟着它同组 —— 它们是同一件事的动作和状态。 */}
-          <div className="page-head__actions">
-            <button
-              type="button"
-              className="ds-btn ds-btn--primary"
-              onClick={() => load()}
-            >
-              {t("刷新")}
-            </button>
-            <label
-              className="ds-btn"
-              style={{ cursor: "pointer", fontWeight: 400 }}
-            >
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-              />
-              {t("自动刷新 30s")}
-            </label>
-            {lastRefreshed ? (
-              <span className="ds-hint" style={{ whiteSpace: "nowrap" }}>
-                {t("最后刷新 {time}", { time: lastRefreshed })}
-              </span>
-            ) : null}
-            {loading ? (
-              <span
-                className="ds-hint"
-                style={{ color: "var(--ww-warn)", whiteSpace: "nowrap" }}
-              >
-                {t("加载中…")}
-              </span>
-            ) : null}
-          </div>
-        </header>
-
-        {/* 全页唯一一条琥珀口径条 —— 统计声明放在数据「前面」,不放脚注。只留
-          「不读就会把数字读错」的两句:盈亏偏乐观、不可跨档相加(后者的完整
-          论证收在它自己的悬停里,原来常驻在筛选条右端的那份已并进这里)。
-          新鲜度窗口是参数不是读数口径,已在各档门槛提示/详情里,不占这条。 */}
-        <div
-          className="ds-callout ds-callout--warn"
-          style={{ marginBottom: "var(--s-4)" }}
+                </li>
+                <li>
+                  {t(
+                    "真实市场行情 · 真实聪明钱成交 · 真实结算价——策略吃的是市场当时的真实报价,不是模拟盘口",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。",
+                  )}
+                </li>
+                {shown.length >= 2 ? <li>{t(CROSS_TIER_CAVEAT)}</li> : null}
+              </ul>
+            </CaveatChip>
+          }
+          // 一句话说清「这页是什么」。2026-09-14:原句里的「持有到结算 ·
+          // 固定 $/信号」是**策略参数**,随参数隐藏一并去掉。留下的两项是
+          // **读数口径**(进场价怎么取、盈亏怎么算)—— 不读就会把数字读错。
+          desc={t("各档纸面策略的战绩:现价进场 · 仅结算盈亏(不做浮盈)。")}
+          actions={
+            <RefreshControl
+              updatedAt={lastRefreshed || null}
+              loading={loading}
+              failed={Boolean(data?.error)}
+              auto={autoRefresh}
+              onAutoChange={setAutoRefresh}
+              intervalLabel={t("每 30 秒自动刷新")}
+              onRefresh={() => load()}
+            />
+          }
         >
-          {t(
-            "⚠️ 纸面成交不含盘口执行成本(价差 / 深度),盈亏偏乐观 —— 实测见「执行滑点」列。",
-          )}
+          {/* 「不可跨档相加」是会把数字读错的那一句(各档持仓重叠):口径标签
+              里有全文,两档以上时这里再常驻一行 —— 并排的战绩表最容易诱人
+              把各行加起来。悬停 / 点按看完整论证。 */}
           {shown.length >= 2 ? (
-            <>
-              {" "}
+            <p className="page-head__desc" style={{ marginTop: "var(--s-1)" }}>
               <Icon
                 s={t("各档持仓重叠,战绩不可跨档相加")}
                 title={t(CROSS_TIER_CAVEAT)}
               />
-            </>
+            </p>
           ) : null}
-        </div>
+        </PageHead>
 
         {data?.error ? (
-          <div
-            className="ds-callout ds-callout--error"
-            style={{ marginBottom: "var(--s-4)" }}
-          >
-            {t("加载失败: {msg}", { msg: data.error })}
+          <div style={{ marginBottom: "var(--s-4)" }}>
+            <LoadError
+              error={data.error}
+              staleAt={shown.length > 0 ? lastRefreshed || null : null}
+              autoRetry={autoRefresh}
+              onRetry={() => load()}
+            />
           </div>
         ) : null}
 
@@ -4447,7 +4466,7 @@ export default function FollowPage() {
           // 明确拒绝,不退回公开视图装作没事(2026-09-14 用户定向)。整页
           // 内容不渲染 —— 否则运营会把公众视角误当成预览结果。
           <div className="ds-empty">
-            <b>{t("🔒 管理预览需要有效令牌")}</b>
+            <b>{t("管理预览需要有效令牌")}</b>
             <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
               {t(
                 "这个浏览器里没有已验证的管理令牌,或它已失效。去运营管理页验证后再从那里进入预览。",
@@ -4460,8 +4479,8 @@ export default function FollowPage() {
             </div>
           </div>
         ) : !data ? (
-          <div className="ds-empty">⏳ {t("正在加载策略中心战绩…")}</div>
-        ) : shown.length === 0 ? (
+          <div className="ds-empty">{t("正在加载策略中心战绩…")}</div>
+        ) : shown.length === 0 && data.error ? null : shown.length === 0 ? (
           <div className="ds-empty">
             {t(
               "暂无启用中的跟单策略 — 引擎播种聪明钱白名单并跑通一轮跟单后,这里会按信号族出现各档的纸面战绩",

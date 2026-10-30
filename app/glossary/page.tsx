@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { ICONS, TERMS, WALLET_TAGS, type WalletTagEntry } from "../glossary";
 import { useLang } from "../i18n";
-import { Tag } from "../ui";
+import Link from "next/link";
+import { PageHead, Tag } from "../ui";
 
 // Static reference page — every symbol and term the dashboard uses, from the
 // same data source that powers the hover tooltips (app/glossary.ts).
@@ -126,20 +127,18 @@ export default function GlossaryPage() {
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            <span aria-hidden>📖</span>
-            {t("名词级定义 · 板块级见「功能说明书」")}
-          </div>
-          <h1 className="page-head__title">{t("说明 · 图标与名词")}</h1>
-          <p className="page-head__desc">
-            {t("全站图标、钱包标签与名词的唯一定义表，与各页悬停提示同源。")}
-          </p>
-        </div>
-        {/* 设计稿 17:页头右侧 260px 搜索框(取代原先的静态计数钮 —— 计数
-            移进筛选钮，那里它同时是分面计数)。 */}
-        <div className="page-head__actions">
+      {/* 页头 —— 设计稿 17:右侧 260px 搜索框(取代原先的静态计数钮 —— 计数
+          移进筛选钮，那里它同时是分面计数)。原来的小标「名词级定义 · 板块级
+          见功能说明书」是一条去向,并进描述句末的链接(2026-10-30)。 */}
+      <PageHead
+        title={t("说明 · 图标与名词")}
+        desc={
+          <>
+            {t("全站图标、钱包标签与名词的唯一定义表，与各页悬停提示同源。")}{" "}
+            <Link href="/guide">{t("板块级说明见功能说明书 →")}</Link>
+          </>
+        }
+        actions={
           <input
             className="ds-input"
             style={{ width: 260, maxWidth: "100%" }}
@@ -148,8 +147,8 @@ export default function GlossaryPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
-      </header>
+        }
+      />
 
       {/* 四分类筛选 —— 当前项蓝描边。不是锚点跳转:61 条按需显示比一次全铺
           更快找到东西。 */}

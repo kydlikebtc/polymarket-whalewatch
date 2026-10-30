@@ -322,4 +322,7 @@ export const DICT_GUIDE: Record<string, string> = {
     "Embed cards are deliberately noindex — they are a distribution surface, not a search slot; the card's \"Data as of\" is the data moment, don't read it as live.",
   "𝕏 播报的每条结算自回复都是公开的自我打分——错了也回帖,这是频道存在的前提而非缺陷;自回复是挂在原帖下的凭证,每日战报榜才是让它被看见的那一层。":
     "Every settlement self-reply on 𝕏 is public self-grading — wrong calls get replied to as well; that is the channel's premise, not a defect. The self-reply is the receipt pinned under the original post; the daily card is the layer that makes it visible.",
+
+  // 2026-10-30 UI 评审落地:口径标签
+  "摘要 · 以代码为准": "Summary · the code is authoritative",
 };

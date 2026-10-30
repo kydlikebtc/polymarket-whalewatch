@@ -212,7 +212,7 @@ function ScoreSpark({ series }: { series: { day: string; score: number }[] }) {
 // payload 客户端现算 —— 不给 /api/pulse 加键,5 分钟缓存窗口里的旧 payload
 // 照常渲染,每张卡各自降级成「—」而不是整条消失。一次只见一榜之后,这条是
 // 全局视野的主要来源,所以它常驻在标签之上而不是进某个标签。
-// KPI 分格卡：一张白卡四等分，格间 1px 竖线，每格一个 20px emoji 图标位。
+// KPI 分格卡：一张白卡四等分，格间 1px 竖线（2026-10-30 起不再有 emoji 图标位）。
 // 值 18px 常规字重（这套皮的数字与正文同字体同字号），第一格的分数用蓝 ——
 // 它是这一屏唯一的「先看这里」。
 export function PulseOverview({ report }: { report: PulsePayload }) {
@@ -230,7 +230,7 @@ export function PulseOverview({ report }: { report: PulsePayload }) {
   // 「是哪个市场」这条唯一有用的信息切掉。
   return (
     <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
-      <StatCard label={t("最激辩品类")} icon="🔥">
+      <StatCard label={t("最激辩品类")}>
         <div className="kpi-value" style={{ color: "var(--ww-link)" }}>
           {hottest
             ? `${hottest.score} · ${t(catLabel(hottest.key))}`
@@ -238,7 +238,7 @@ export function PulseOverview({ report }: { report: PulsePayload }) {
         </div>
         {hottest ? <div className="kpi-sub">{t("确信指数最高")}</div> : null}
       </StatCard>
-      <StatCard label={t("最异常市场")} icon="📈">
+      <StatCard label={t("最异常市场")}>
         <div className="kpi-value">{topMarket ? topMarket.score : "—"}</div>
         {/* 市场名不截断：长标题在这里换行，overflow-wrap anywhere 兜住
             没有空格的 conditionId 降级值。 */}
@@ -248,11 +248,11 @@ export function PulseOverview({ report }: { report: PulsePayload }) {
             : t("该日无市场入榜")}
         </div>
       </StatCard>
-      <StatCard label={t("方向分歧")} icon="⚖️">
+      <StatCard label={t("方向分歧")}>
         <div className="kpi-value">{report.divergences.length}</div>
         <div className="kpi-sub">{t("组达双边门槛")}</div>
       </StatCard>
-      <StatCard label={t("入榜市场")} icon="🗂">
+      <StatCard label={t("入榜市场")}>
         <div className="kpi-value">{report.top.length}</div>
         <div className="kpi-sub">{t("日榜总量 {v}", { v: usd(totalVol) })}</div>
       </StatCard>

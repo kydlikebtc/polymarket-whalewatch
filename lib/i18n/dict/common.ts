@@ -61,4 +61,28 @@ export const DICT_COMMON: Record<string, string> = {
     "No current position on this outcome (bought in-window but since exited/flipped)",
   "{shares} 股 · 现价 {cur} · 建仓 {avg} · 浮盈 {pnl}":
     "{shares} shares · now {cur} · entry {avg} · unrealized {pnl}",
+
+  // 2026-10-30 UI 评审落地:顶栏抽屉、口径标签、统一刷新控件、诚实报错(LoadError)
+  "导航": "Navigation",
+  "菜单": "Menu",
+  "点开看完整口径": "Show the full basis",
+  "这些数字怎么读": "How to read these numbers",
+  "{time} 更新 · 刷新中…": "Updated {time} · refreshing…",
+  "{time} 的数据 · 更新失败": "Data from {time} · update failed",
+  "更新失败": "Update failed",
+  "{time} 更新": "Updated {time}",
+  "尚未更新": "Not updated yet",
+  "自动刷新": "Auto-refresh",
+  "重试": "Retry",
+  "下方仍是 {time} 的数据。": "What you see below is still the data from {time}.",
+  "这部分数据暂时没有显示。": "Nothing can be shown here for now.",
+  "{n} 秒后自动重试。": "Retrying automatically in {n}s.",
+  "下次自动刷新时会再试一次。": "It will try again on the next auto-refresh.",
+  "可以点「重试」再拉一次。": "Click Retry to fetch it again.",
+  "稍后刷新页面再试。": "Reload the page in a little while to try again.",
+  "技术细节": "Technical details",
+  "连不上数据源": "Can't reach the data source",
+  "数据源响应超时": "The data source timed out",
+  "数据源返回了错误": "The data source returned an error",
+  "这部分数据没有加载出来": "This data didn't load",
 };

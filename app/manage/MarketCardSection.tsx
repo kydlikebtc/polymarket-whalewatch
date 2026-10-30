@@ -191,22 +191,22 @@ export default function MarketCardSection({ token }: { token: string }) {
 
       {/* KPI 分格卡:一张白卡 N 等分,格间 1px 竖线;值 18px 常规字重。 */}
       <section className="kpi">
-        <StatCard label="零上游命中" icon="🎯">
+        <StatCard label="零上游命中">
           <div className="kpi-value">
             {s.hit}
             {hitRate != null && <span className="muted"> · {hitRate}%</span>}
           </div>
           <div className="kpi-sub">窗口还新鲜,一次上游都没打</div>
         </StatCard>
-        <StatCard label="热续 / 冷启" icon="🔥">
+        <StatCard label="热续 / 冷启">
           <div className="kpi-value">
             {s.warm} / {s.cold}
           </div>
         </StatCard>
-        <StatCard label="降级（发了旧卡）" icon="🕰">
+        <StatCard label="降级（发了旧卡）">
           <div className="kpi-value">{s.degraded}</div>
         </StatCard>
-        <StatCard label="拒绝（429）" icon="🚧">
+        <StatCard label="拒绝（429）">
           <div
             className="kpi-value"
             style={s.refused > 0 ? { color: "var(--ww-warn)" } : undefined}
@@ -219,7 +219,7 @@ export default function MarketCardSection({ token }: { token: string }) {
             <div className="kpi-sub">持续非零 = 该上调预算或工作集</div>
           )}
         </StatCard>
-        <StatCard label="工作集 / 存档" icon="📦">
+        <StatCard label="工作集 / 存档">
           <div className="kpi-value">
             {s.workingSet} / {data.archivedWindows}
           </div>
@@ -227,7 +227,7 @@ export default function MarketCardSection({ token }: { token: string }) {
         {/* 「为什么此刻的额度比配置低」原本是数据下方一整条琥珀说明条 ——
             成因挪到这一格的副行,与那个变琥珀的数字同处。「卡片永远给引擎
             让路」是设计理由,收进 title。 */}
-        <StatCard label="此刻生效额度" icon="⛽">
+        <StatCard label="此刻生效额度">
           <div
             className="kpi-value"
             style={throttled ? { color: "var(--ww-warn)" } : undefined}

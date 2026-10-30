@@ -228,12 +228,12 @@ export const DICT_DISCOVERY: Record<string, string> = {
   "逐行贡献 = 结算(0/1) − 入场隐含 − 每股协议费；区间按市场聚簇（CRVE）。":
     "Per-row contribution = settlement (0/1) − entry implied − per-share protocol fee; intervals are market-clustered (CRVE).",
   "最佳 / 最惨一战": "Best / worst call",
-  "👑 名人堂 · 前向净 edge 显著为正":
-    "👑 Hall of fame · forward net edge significantly positive",
+  "名人堂 · 前向净 edge 显著为正":
+    "Hall of fame · forward net edge significantly positive",
   "暂无净 edge 显著为正的钱包（≥10 市场才发判定）。":
     "No wallet with significantly positive net edge yet (verdicts need ≥10 markets).",
-  "🪞 反指名单 · 前向净 edge 显著为负":
-    "🪞 Fade list · forward net edge significantly negative",
+  "反指名单 · 前向净 edge 显著为负":
+    "Fade list · forward net edge significantly negative",
   "暂无净 edge 显著为负的钱包——逆势少数边暂时还是孤例。":
     "No wallet with significantly negative net edge yet — the contrarian-minority tier remains a lone example for now.",
   "共检验 {w} 个 ≥10 市场的钱包，区间未做 Bonferroni 校正 —— 两张名单是研究线索，不是交易结论。":

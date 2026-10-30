@@ -46,8 +46,8 @@ export const DICT_CONSENSUS: Record<string, string> = {
   "点击查看全部白名单地址（支持搜索）":
     "Click to view every whitelisted address (searchable)",
   // 窗口覆盖不足是「不读会把数字读错」的那一条 —— 保留,但压成一句。
-  "⏱️ API 回看深度已用满 — 本页只覆盖 {time} 起的 {span}（买卖双侧均完整）":
-    "⏱️ API look-back depth exhausted — this board only covers the {span} since {time} (both buy & sell sides complete)",
+  "API 回看深度已用满 — 本页只覆盖 {time} 起的 {span}（买卖双侧均完整）":
+    "API look-back depth exhausted — this board only covers the {span} since {time} (both buy & sell sides complete)",
   "~{m} 分钟": "~{m} min",
   "~{h} 小时": "~{h}h",
   "~{h} 小时 {m} 分": "~{h}h {m}m",
@@ -161,4 +161,10 @@ export const DICT_CONSENSUS: Record<string, string> = {
   // 留下的是会改变读数的那句:窗内只见卖不见建仓
   "只统计窗口内的卖单 —— 看不到此前怎么建的仓，获利了结与止损在这里长得一模一样。":
     "Only sells inside the window are counted — it cannot see how those positions were built, so profit-taking and stop-outs look identical here.",
+
+  // 2026-10-30 UI 评审落地:白名单为空的空态
+  "聪明钱白名单为空，所以这里还没有共识":
+    "The smart-money whitelist is empty, so there is no consensus here yet",
+  "引擎启动后每日自动从官方盈利榜播种（首次约 1 分钟内完成），稍后刷新再看。":
+    "Once the engine starts it seeds the list daily from the official profit leaderboard (the first run takes about a minute); refresh again shortly.",
 };

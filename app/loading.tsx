@@ -6,9 +6,10 @@
 // 「点击顶部 tab 跳转很慢,还不算跳转后的页面加载」说的就是它)。
 // 有了这个文件,路由切换立即发生并渲染骨架,真实内容随后填充。
 //
-// 骨架的形状必须与落地后的页壳一致,否则内容一到就整屏跳动:页头区(小标 /
-// 标题 / 描述 + 底边)→ KPI 分格卡(一张白卡 N 等分,格间 1px 竖线)→
-// 主表卡(标题条 + 分格行)。灰块只在真正会有文字的位置出现。
+// 骨架的形状必须与落地后的页壳一致,否则内容一到就整屏跳动:页头区(标题 /
+// 描述,右侧动作区;2026-10-30 起没有小标和底边)→ KPI 分格卡(一张白卡
+// N 等分,格间 1px 竖线)→ 主表卡(标题条 + 分格行)。灰块只在真正会有文字
+// 的位置出现。
 
 const ROW_WIDTHS = ["92%", "74%", "86%", "68%", "90%", "78%"];
 
@@ -17,26 +18,22 @@ const BAR = { borderRadius: "var(--r-sm)" } as const;
 export default function Loading() {
   return (
     <main className="ds-main" aria-busy="true">
-      {/* 页头区 —— 12px 小标 · 24px 标题 · 14px 描述 */}
+      {/* 页头区 —— 与 PageHead 同壳:24px 标题 · 14px 描述 · 右侧动作区 */}
       <div className="page-head">
-        <div style={{ width: "100%" }}>
+        <div className="page-head__main">
           <div
             className="skeleton"
-            style={{ ...BAR, height: 12, width: 132 }}
+            style={{ ...BAR, height: 24, width: 260, maxWidth: "60%" }}
           />
           <div
             className="skeleton"
-            style={{
-              ...BAR,
-              height: 24,
-              width: 260,
-              maxWidth: "60%",
-              marginTop: 10,
-            }}
+            style={{ ...BAR, height: 14, width: "62%", marginTop: 12 }}
           />
+        </div>
+        <div className="page-head__actions">
           <div
             className="skeleton"
-            style={{ ...BAR, height: 14, width: "38%", marginTop: 12 }}
+            style={{ ...BAR, height: 32, width: 148 }}
           />
         </div>
       </div>

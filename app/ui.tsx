@@ -8,7 +8,10 @@
 // 回退中文(lib/i18n/core)。代码注释不翻译。
 
 import {
+  useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent as ReactFocusEvent,
@@ -22,6 +25,8 @@ import { NAV, type NavEntry, type NavItem } from "./nav";
 import { iconTip } from "./glossary";
 import { useLang } from "./i18n";
 import { useSession } from "./session";
+import { LOAD_ERROR_TITLE, classifyLoadError } from "./loadError";
+import { refreshState } from "./refreshState";
 import type { MarketPos } from "./useMarketPositions";
 
 /* --------------------------------------------------------------- tip-pop */
@@ -167,21 +172,161 @@ function LiveClock() {
     return () => clearInterval(id);
   }, []);
   if (!now) return null;
+  // 「实时」二字单独包一层:窄屏(抽屉导航那一档)只留绿点 + 时刻,一行
+  // 顶栏塞得下;宽屏照旧「实时 HH:MM:SS」。
   return (
     <span className="topbar__clock" title={t("当前本地时间")}>
       <span className="topbar__clock-dot" aria-hidden />
-      {t("实时")} {now}
+      <span className="topbar__clock-label">{t("实时")} </span>
+      {now}
     </span>
+  );
+}
+
+// 顶栏右侧三颗次级钮(TG 频道 / 账号 / 语言)。宽屏摆在顶栏上,窄屏收进
+// 抽屉底部 —— 同一份 JSX 两处渲染,行为与文案不会分叉。
+function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
+  const { identity: signedInAs } = useSession();
+  const { lang, setLang, t } = useLang();
+  return (
+    <>
+      {/* External channel link — same explicit window.open fallback as
+          WalletLink (the webview ignores target=_blank on its own). */}
+      <a
+        className="nav-btn"
+        href="https://t.me/Polymarket_WhaleWatch"
+        target="_blank"
+        rel="noreferrer"
+        title={t("Telegram 频道：实时信号推送，每条自带 30 天可验证命中率")}
+        onClick={(e) => {
+          e.preventDefault();
+          window.open(
+            "https://t.me/Polymarket_WhaleWatch",
+            "_blank",
+            "noopener,noreferrer",
+          );
+        }}
+      >
+        {/* 不带 📣 —— 设计稿帧 01 把它画成「📣 TG 频道」,但设计系统
+            readme §1 的硬规则是「emoji 不放在按钮上」,两者撞车。
+            2026-09-04 裁决:按规范走。emoji 在本站承担的是信号/档位语义
+            (💰 🐳 🧩 🏆 🔥 与全部档策略符号),让它同时兼任装饰会稀释
+            那套语义 —— 读者得先判断这个 emoji 是「有含义」还是「只是好看」。 */}
+        {t("TG 频道")}
+      </a>
+      {/* 账号入口(2026-09-15)。未登录 → /login;已登录 → /me 并显示身份,
+          身份摆在顶栏也是**钓鱼自查面**:反向登录流程的镜像风险是有人把自己
+          的登录链接发给你,你点了会登进他的账号 —— 名字常驻可见才发现得了。
+          窄屏收进抽屉后,身份仍在抽屉底部可见(打开菜单即见)。 */}
+      <Link
+        className="nav-btn"
+        href={signedInAs ? "/me" : "/login"}
+        title={signedInAs ? t("我的账号") : t("用 Discord 或 Telegram 登录")}
+        onClick={onNavigate}
+      >
+        {signedInAs ?? t("登录")}
+      </Link>
+      {/* 语言切换:显示的是「切过去」的目标语言。 */}
+      <button
+        type="button"
+        className="nav-btn"
+        onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+        title={t("切换语言")}
+        aria-label={t("切换语言")}
+      >
+        {lang === "zh" ? "EN" : "中文"}
+      </button>
+    </>
+  );
+}
+
+// 窄屏导航抽屉(2026-10-30 UI 评审落地)。此前 ≤640px 顶栏把字标、5 个导航项
+// 和 3 颗次级钮换行成三行(约 110px,且 sticky,滚动时一直压着内容);641–900px
+// 之间更糟:导航被压窄后「说明」被右侧按钮盖住、「信号与战绩」的箭头撞上
+// TG 钮(768px 实测)。现在 ≤900px 顶栏只留一行「字标 · 实时点 · 菜单」,
+// 导航按分组摊进底部抽屉 —— 抽屉里不折叠分组,打开就看见全部入口。
+function NavSheet({
+  pathname,
+  onClose,
+}: {
+  pathname: string;
+  onClose: () => void;
+}) {
+  const { t } = useLang();
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    // 抽屉开着时锁住页面滚动:否则在抽屉上滑动会把下面的页面一起拖走。
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panelRef.current?.focus();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+  return (
+    <div className="nav-sheet" id="nav-sheet">
+      <div className="nav-sheet__scrim" onClick={onClose} aria-hidden />
+      <div
+        ref={panelRef}
+        className="nav-sheet__panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("导航")}
+        tabIndex={-1}
+      >
+        {NAV.map((entry) =>
+          "items" in entry ? (
+            <section key={entry.label} className="nav-sheet__group">
+              <div className="nav-sheet__label">{t(entry.label)}</div>
+              {entry.items.map((i) => (
+                <Link
+                  key={i.href}
+                  href={i.href}
+                  className="nav-sheet__link"
+                  data-active={pathname === i.href}
+                  onClick={onClose}
+                >
+                  {t(i.label)}
+                </Link>
+              ))}
+            </section>
+          ) : (
+            <Link
+              key={entry.href}
+              href={entry.href}
+              className="nav-sheet__link nav-sheet__link--top"
+              data-active={pathname === entry.href}
+              onClick={onClose}
+            >
+              {t(entry.label)}
+            </Link>
+          ),
+        )}
+        <div className="nav-sheet__foot">
+          <TopNavButtons onNavigate={onClose} />
+        </div>
+      </div>
+    </div>
   );
 }
 
 export function TopNav() {
   const pathname = usePathname();
-  // 登录态来自 layout 在服务端解出的 context(app/session.tsx):SSR 首帧即正确,
-  // 不会先渲染「登录」再跳成用户名。
-  const { identity: signedInAs } = useSession();
   const router = useRouter();
-  const { lang, setLang, t } = useLang();
+  const { t } = useLang();
+  const [menuOpen, setMenuOpen] = useState(false);
+  // 稳定引用:NavSheet 的 effect 依赖它,每次重渲换一个新函数会让滚动锁与
+  // 聚焦反复重做。
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // 路由变了就收起抽屉(点抽屉里的链接已经会关;这条兜住浏览器后退等路径)。
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
   // 分组下拉带来的性能退化补偿:<Link> 的自动预取靠「进入视口」触发,而
   // 折叠状态下菜单里的 Link 根本不在 DOM 里 —— 改成下拉之前 9 个链接常驻
   // 顶栏、页面一加载就全部预取完;之后每次点击都要现场下载页面 chunk,
@@ -232,52 +377,372 @@ export function TopNav() {
         </div>
         <span className="topbar__sep" aria-hidden />
         <LiveClock />
-        {/* External channel link — same explicit window.open fallback as
-            WalletLink (the webview ignores target=_blank on its own). */}
-        <a
-          className="nav-btn"
-          href="https://t.me/Polymarket_WhaleWatch"
-          target="_blank"
-          rel="noreferrer"
-          title={t("Telegram 频道：实时信号推送，每条自带 30 天可验证命中率")}
-          onClick={(e) => {
-            e.preventDefault();
-            window.open(
-              "https://t.me/Polymarket_WhaleWatch",
-              "_blank",
-              "noopener,noreferrer",
-            );
-          }}
-        >
-          {/* 不带 📣 —— 设计稿帧 01 把它画成「📣 TG 频道」,但设计系统
-              readme §1 的硬规则是「emoji 不放在按钮上」,两者撞车。
-              2026-09-04 裁决:按规范走。emoji 在本站承担的是信号/档位语义
-              (💰 🐳 🧩 🏆 🔥 与全部档策略符号),让它同时兼任装饰会稀释
-              那套语义 —— 读者得先判断这个 emoji 是「有含义」还是「只是好看」。 */}
-          {t("TG 频道")}
-        </a>
-        {/* 账号入口(2026-09-15)。未登录 → /login;已登录 → /me 并显示身份,
-            身份摆在顶栏也是**钓鱼自查面**:反向登录流程的镜像风险是有人把自己
-            的登录链接发给你,你点了会登进他的账号 —— 名字常驻可见才发现得了。 */}
-        <Link
-          className="nav-btn"
-          href={signedInAs ? "/me" : "/login"}
-          title={signedInAs ? t("我的账号") : t("用 Discord 或 Telegram 登录")}
-        >
-          {signedInAs ?? t("登录")}
-        </Link>
-        {/* 语言切换:显示的是「切过去」的目标语言。 */}
+        <span className="topbar__btns">
+          <TopNavButtons />
+        </span>
+        {/* 窄屏才出现(globals.css ≤900px):三横线图标钮,打开底部抽屉。 */}
         <button
           type="button"
-          className="nav-btn"
-          onClick={() => setLang(lang === "zh" ? "en" : "zh")}
-          title={t("切换语言")}
-          aria-label={t("切换语言")}
+          className="topbar__menu-btn"
+          aria-label={t("菜单")}
+          aria-expanded={menuOpen}
+          aria-controls="nav-sheet"
+          onClick={() => setMenuOpen((v) => !v)}
         >
-          {lang === "zh" ? "EN" : "中文"}
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden
+          >
+            {menuOpen ? (
+              <path d="M6 6l12 12M18 6L6 18" />
+            ) : (
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            )}
+          </svg>
         </button>
       </div>
+      {menuOpen ? <NavSheet pathname={pathname} onClose={closeMenu} /> : null}
     </nav>
+  );
+}
+
+/* -------------------------------------------------------------- PageHead */
+
+// 页头 —— 全站一个写法(2026-10-30 UI 评审落地,取代各页手拼的 .page-head)。
+//
+// 标题行 = 标题 + aside(口径标签 CaveatChip、钱包/市场的身份标签等);下面
+// 一句描述;动作区与标题行顶对齐。原先标题上方那行 12px emoji 小标拿掉了:
+// 它要么在复述描述(「白名单同向与对立建仓」之于「共识 / 分歧」),要么承载
+// 读数口径(「模拟策略 · 不动真金」)—— 前者删掉,后者进口径标签,紧贴标题
+// 同一眼读到。原来的页头底边线也拿掉:页头与正文之间靠 20px 间距分开,
+// 数据之前少一层东西,首屏多一行数据。
+//
+// crumb 只给真正的上级导航用(市场卡详情 → 市场卡),不是小标的替身。
+export function PageHead({
+  title,
+  titleHint,
+  aside,
+  desc,
+  actions,
+  crumb,
+  children,
+}: {
+  title: ReactNode;
+  // h1 的 title 属性(钱包档案:标题显示短地址,悬停给全地址)。
+  titleHint?: string;
+  aside?: ReactNode;
+  desc?: ReactNode;
+  actions?: ReactNode;
+  crumb?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="page-head">
+      <div className="page-head__main">
+        {crumb ? <div className="page-head__crumb">{crumb}</div> : null}
+        <div className="page-head__titlerow">
+          <h1 className="page-head__title" title={titleHint}>
+            {title}
+          </h1>
+          {aside}
+        </div>
+        {desc ? <p className="page-head__desc">{desc}</p> : null}
+        {children}
+      </div>
+      {actions ? <div className="page-head__actions">{actions}</div> : null}
+    </header>
+  );
+}
+
+/* ------------------------------------------------------------ CaveatChip */
+
+// 口径标签 —— 取代各页页头下那条常驻的琥珀口径框(2026-10-30 UI 评审落地)。
+//
+// 为什么不是框:同一种琥珀条每页都挂一条,它就成了背景,真正的运行异常
+// (回看深度用满、推送连续失败)反而没人看;它还把首屏数据往下推 50–70px。
+// 为什么还在页头:口径必须在数字「前面」被读到(CONTRIBUTING:不发不带口径
+// 的头条数字)—— 所以 label 本身就写核心口径(「纸面模拟 · 不含执行成本」),
+// 紧贴标题常驻可见;点开才是完整条文。条文常驻在 DOM 里(hidden 切换,不是
+// 条件渲染),读屏与抓取看到的仍是全文。
+//
+// 蓝描边:这套皮里蓝 = 「可点」,它确实是个按钮;不用琥珀,琥珀留给真异常。
+export function CaveatChip({
+  label,
+  heading,
+  children,
+}: {
+  label: string;
+  heading?: string;
+  children: ReactNode;
+}) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  // 口径卡相对胶囊左缘的水平偏移(px,≤0)。胶囊在标题右侧、窄屏下卡片
+  // 默认左对齐会越出视口右缘,撑出横向滚动 —— 打开时量一次,往左挪回来。
+  const [shift, setShift] = useState(0);
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const popId = useId();
+  useLayoutEffect(() => {
+    if (!open || !ref.current || !popRef.current) return;
+    const margin = 16;
+    const left = ref.current.getBoundingClientRect().left;
+    const over =
+      left +
+      popRef.current.offsetWidth -
+      (document.documentElement.clientWidth - margin);
+    setShift(over > 0 ? -Math.min(over, Math.max(0, left - margin)) : 0);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <span ref={ref} className="caveat">
+      <button
+        type="button"
+        className="caveat__btn"
+        aria-expanded={open}
+        aria-controls={popId}
+        title={open ? undefined : t("点开看完整口径")}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{label}</span>
+        <span className="caveat__i" aria-hidden>
+          i
+        </span>
+      </button>
+      <div
+        ref={popRef}
+        id={popId}
+        className="caveat__pop"
+        role="note"
+        hidden={!open}
+        style={shift ? { left: shift } : undefined}
+      >
+        <div className="caveat__heading">{heading ?? t("这些数字怎么读")}</div>
+        {children}
+      </div>
+    </span>
+  );
+}
+
+/* -------------------------------------------------------- RefreshControl */
+
+// 刷新控件 —— 全站一个(2026-10-30 UI 评审落地)。判定见 ./refreshState。
+//
+// 版式:状态点 + 「HH:MM:SS 更新」· 自动刷新开关 + 间隔 · 次级「刷新」钮。
+// 刷新不再是蓝底主按钮:数据本来就在自动更新,手动刷新是次要动作;蓝底主
+// 按钮留给每屏真正的那一个主动作。失败时按钮改叫「重试」。
+//
+// onAutoChange 不给 = 这页的轮询不可关(实时告警每 5 秒、状态页每 30 秒),
+// 只显示间隔文字;onRefresh 不给 = 没有手动刷新钮。
+export function RefreshControl({
+  updatedAt,
+  loading = false,
+  failed = false,
+  auto,
+  onAutoChange,
+  intervalLabel,
+  onRefresh,
+  title,
+}: {
+  // 最近一次**成功**拉取的本地时刻(已格式化);null = 还没成功过。
+  updatedAt: string | null;
+  loading?: boolean;
+  failed?: boolean;
+  auto?: boolean;
+  onAutoChange?: (on: boolean) => void;
+  // 例:「每 30 秒自动刷新」。开关旁的文字,也是不可关轮询的说明。
+  intervalLabel?: string;
+  onRefresh?: () => void;
+  // 整个控件的悬停说明(例:告警页「后台标签页暂停轮询」)。
+  title?: string;
+}) {
+  const { t } = useLang();
+  const autoOn = auto ?? true;
+  const state = refreshState({
+    loading,
+    failed,
+    hasData: updatedAt != null,
+    auto: autoOn,
+  });
+  const status =
+    state === "loading"
+      ? updatedAt
+        ? t("{time} 更新 · 刷新中…", { time: updatedAt })
+        : t("加载中…")
+      : state === "failed"
+        ? updatedAt
+          ? t("{time} 的数据 · 更新失败", { time: updatedAt })
+          : t("更新失败")
+        : updatedAt
+          ? t("{time} 更新", { time: updatedAt })
+          : t("尚未更新");
+  return (
+    <div className="refresh-ctl" data-state={state} title={title}>
+      <span className="refresh-ctl__status">
+        <span className="refresh-ctl__dot" aria-hidden />
+        {status}
+      </span>
+      {onAutoChange ? (
+        <label className="refresh-ctl__auto">
+          {/* 原生 checkbox 铺在胶囊上:键盘与读屏可达,视觉是 32×18 开关 */}
+          <span className="refresh-ctl__switch">
+            <input
+              type="checkbox"
+              checked={autoOn}
+              onChange={(e) => onAutoChange(e.target.checked)}
+              aria-label={t("自动刷新")}
+            />
+            <span
+              className="ds-toggle"
+              data-on={autoOn ? "true" : "false"}
+              aria-hidden
+            />
+          </span>
+          {intervalLabel ?? t("自动刷新")}
+        </label>
+      ) : intervalLabel ? (
+        <span className="refresh-ctl__interval">{intervalLabel}</span>
+      ) : null}
+      {onRefresh ? (
+        <button
+          type="button"
+          className="ds-btn"
+          onClick={onRefresh}
+          disabled={loading}
+        >
+          {failed ? t("重试") : t("刷新")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- LoadError */
+
+// 加载失败条 —— 全站一个(2026-10-30 UI 评审落地)。此前各页直接印原始串
+// (「加载失败: fetch failed」「读取失败：HTTP 502」),访客判断不了该等、
+// 该刷新还是该走。现在三句话:出了什么事(./loadError 归类后的人话标题)、
+// 页上的数是哪一刻的、接下来会怎样 —— 再给一颗「重试」。原始串不删,收进
+// 「技术细节」,反馈问题时仍能原样贴出来。
+//
+// tone="warn" 只给 /status 用:那页约定「网络失败琥珀、引擎停跳红」永远两条
+// 分开,取不到状态 ≠ 引擎挂了。
+export function LoadError({
+  error,
+  staleAt,
+  retryInSec,
+  autoRetry = false,
+  onRetry,
+  tone = "error",
+}: {
+  error: string;
+  // 页上仍挂着的旧数据是哪一刻的;null/不给 = 页上没有这部分数据。
+  staleAt?: string | null;
+  // 自动重试倒计时(秒)。
+  retryInSec?: number | null;
+  // 没有倒计时、但这页本来就在定时轮询(告警 5 秒、状态 30 秒、开着自动
+  // 刷新的扫描页)—— 下一轮自己会再试。
+  autoRetry?: boolean;
+  onRetry?: () => void;
+  tone?: "error" | "warn";
+}) {
+  const { t, lang } = useLang();
+  const title = t(LOAD_ERROR_TITLE[classifyLoadError(error)]);
+  const parts = [
+    staleAt
+      ? t("下方仍是 {time} 的数据。", { time: staleAt })
+      : t("这部分数据暂时没有显示。"),
+    retryInSec != null
+      ? t("{n} 秒后自动重试。", { n: retryInSec })
+      : autoRetry
+        ? t("下次自动刷新时会再试一次。")
+        : onRetry
+          ? t("可以点「重试」再拉一次。")
+          : t("稍后刷新页面再试。"),
+  ];
+  return (
+    <div
+      className={tone === "warn" ? "load-error load-error--warn" : "load-error"}
+      role="alert"
+    >
+      <div className="load-error__body">
+        <div className="load-error__title">{title}</div>
+        {/* 中文句号后不留空格;英文两句之间要一个。 */}
+        <div className="load-error__desc">
+          {parts.join(lang === "zh" ? "" : " ")}
+        </div>
+        <details className="load-error__details">
+          <summary>{t("技术细节")}</summary>
+          <code>{error}</code>
+        </details>
+      </div>
+      {onRetry ? (
+        <button type="button" className="ds-btn" onClick={onRetry}>
+          {t("重试")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ StateBlock */
+
+// 整页 / 整表的状态说明块(2026-10-30 UI 评审落地)。用在「所有行都处于同
+// 一个状态」的时候 —— 例如 11 档策略都还没有结算:与其画 11 行 × 6 列的「—」
+// 再给每行挂同一枚「等待命中」,不如用一块说清现在在等什么、多久会有、
+// 能做什么。.ds-empty 仍用于「这里什么都没有」的居中两行空态。
+export function StateBlock({
+  title,
+  children,
+  actions,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="ds-state">
+      <svg
+        className="ds-state__icon"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+      <div className="ds-state__body">
+        <div className="ds-state__title">{title}</div>
+        {children ? <div className="ds-state__desc">{children}</div> : null}
+        {actions ? <div className="ds-state__actions">{actions}</div> : null}
+      </div>
+    </div>
   );
 }
 
@@ -612,40 +1077,34 @@ export function Field({
 /* ------------------------------------------------------------- KPI card */
 
 // KPI 分格 —— 一格。整排格子由外层 .kpi 拼成一张白卡，格间 1px 竖线。
-// icon 是设计稿的图标位:emoji 20px(承担语义,如 💰 / 🐳 / 🏆)。不给就
-// 只有小标 + 值,布局不变 —— 现有调用方一个都不用改。
+//
+// 原来格子左侧有一个 20px emoji 图标位(设计稿画的)。2026-10-30 UI 评审把它
+// 拿掉了:65 处调用里大半是装饰(📊 💵 ⏱️ 📈),而本站让 emoji 承担信号 /
+// 档位语义(🐳 🏆 🔥 与全部档策略符号)—— 图标位上的 emoji 逼读者先判断
+// 「这个有含义还是只是好看」。真正在报状态的那几格(推送通道、引擎心跳、
+// 市场开 / 关)改用 StatusDot,颜色与 .status-pill 同源。
 export function StatCard({
   label,
-  icon,
   children,
 }: {
   label: string;
-  icon?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div
-      className="kpi-card"
-      style={
-        icon
-          ? { display: "flex", alignItems: "flex-start", gap: "var(--s-3)" }
-          : undefined
-      }
-    >
-      {icon ? (
-        <span
-          aria-hidden
-          style={{ flex: "0 0 auto", fontSize: 20, lineHeight: 1.1 }}
-        >
-          {icon}
-        </span>
-      ) : null}
-      <div style={icon ? { minWidth: 0, flex: 1 } : undefined}>
-        <div className="ds-label">{label}</div>
-        {children}
-      </div>
+    <div className="kpi-card">
+      <div className="ds-label">{label}</div>
+      {children}
     </div>
   );
+}
+
+// 状态点 —— KPI 值、表格格子里的「正常 / 失败 / 留神 / 未验证」。8px 实心圆,
+// 只认四种颜色;不带文字,调用方必须紧跟一个说出状态的词(颜色不能单独
+// 承载信息,色弱读者与读屏都要靠那个词)。
+export type StatusTone = "ok" | "bad" | "warn" | "idle";
+
+export function StatusDot({ tone }: { tone: StatusTone }) {
+  return <span className={`status-dot status-dot--${tone}`} aria-hidden />;
 }
 
 /* ------------------------------------------------------------ AgeBadge */

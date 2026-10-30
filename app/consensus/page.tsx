@@ -3,7 +3,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   HoldingCell,
+  LoadError,
   MarketSlugActions,
+  PageHead,
+  RefreshControl,
   Segmented,
   SoundToggle,
   StatCard,
@@ -312,6 +315,28 @@ export default function ConsensusPage() {
   const load = useCallback(async () => {
     const reqId = ++activeReq.current;
     setLoading(true);
+    // 失败时同一组筛选下已显示的共识 / 分歧留在页上(失败条写明是哪一刻
+    // 的),不被一张空表顶掉 —— 与扫描页同一约定(2026-10-30)。
+    const failWith = (error: string) =>
+      setData((prev) =>
+        prev &&
+        // 看手里有没有行,不看 prev.error:连续两次失败时第一次留下的旧数
+        // 也要接着留,不能在第二次被空表顶掉。
+        (prev.groups.length > 0 || (prev.disagreement?.length ?? 0) > 0) &&
+        prev.filters.hours === hours &&
+        prev.filters.minWallets === minWallets &&
+        prev.filters.minPerWalletUsd === minPerWalletUsd
+          ? { ...prev, error }
+          : {
+              filters: { hours, minWallets, minPerWalletUsd },
+              smartCount: 0,
+              truncated: false,
+              effectiveSinceSec: null,
+              groups: [],
+              disagreement: [],
+              error,
+            },
+      );
     try {
       const qs = new URLSearchParams({
         hours: String(hours),
@@ -323,21 +348,26 @@ export default function ConsensusPage() {
       });
       const json = (await res.json()) as ConsensusResponse;
       if (reqId !== activeReq.current) return;
+      // /api/consensus 上游失败时回 200 + 空表 + error 串(见 route.ts),
+      // 与网络异常走同一条「留旧数」路径。
+      if (
+        json.error &&
+        json.groups.length === 0 &&
+        (json.disagreement?.length ?? 0) === 0
+      ) {
+        failWith(json.error);
+        return;
+      }
       setData(json);
-      setLastRefreshed(
-        new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      );
+      // 只记成功的那一次:它是刷新控件与失败条「下方仍是几点的数据」的依据。
+      if (!json.error) {
+        setLastRefreshed(
+          new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        );
+      }
     } catch (e) {
       if (reqId !== activeReq.current) return;
-      setData({
-        filters: { hours, minWallets, minPerWalletUsd },
-        smartCount: 0,
-        truncated: false,
-        effectiveSinceSec: null,
-        groups: [],
-        disagreement: [],
-        error: e instanceof Error ? e.message : String(e),
-      });
+      failWith(e instanceof Error ? e.message : String(e));
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
@@ -385,67 +415,63 @@ export default function ConsensusPage() {
   const groups = data?.groups ?? [];
   const disCount = data?.disagreement?.length ?? 0;
   const totalNet = groups.reduce((s, g) => s + g.totalNetUsd, 0);
+  // 拉取失败、页上也没有旧数可留:KPI 与页签计数此时的 0 是「没拉到」,
+  // 不是「没有」—— 整排不画,由失败条说明。
+  const nothingLoaded =
+    Boolean(data?.error) &&
+    groups.length === 0 &&
+    disCount === 0 &&
+    (data?.exits?.length ?? 0) === 0;
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标(emoji 前缀)+ 24/600 标题 + 14px 说明,右侧动作。 */}
-      <header className="page-head">
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            {t("🔥 白名单同向与对立建仓")}
-          </div>
-          <h1 className="page-head__title">{t("共识 / 分歧")}</h1>
-          {/* 说明句只说「这页是什么」:两种形态怎么分、互斥。天平怎么称、
-              各列口径一律不在这里说 —— 分别进列头 title 与卡底口径条。 */}
-          <p className="page-head__desc">
-            {t(
-              "同一市场里白名单钱包站同一侧 = 共识，分站两侧 = 分歧，两者互斥。",
-            )}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <WatchButton kind="consensus" />
-          {lastRefreshed ? (
-            <span className="ds-hint">
-              {t("最后刷新 {time}", { time: lastRefreshed })}
-            </span>
-          ) : null}
-          {/* 加载中是过程,不是「需留神的口径」—— 琥珀留给口径与样本不足,
-              这里走 13px muted。 */}
-          {loading ? <span className="ds-hint">{t("加载中…")}</span> : null}
-          <SoundToggle on={soundOn} onToggle={toggle} />
-        </div>
-      </header>
+      {/* 页头 —— 标题 + 一句话说明;动作位是关注、提示音与全站统一的刷新
+          控件。原来的小标「白名单同向与对立建仓」与说明句同义,删掉。 */}
+      <PageHead
+        title={t("共识 / 分歧")}
+        desc={t(
+          "同一市场里白名单钱包站同一侧 = 共识，分站两侧 = 分歧，两者互斥。",
+        )}
+        actions={
+          <>
+            <WatchButton kind="consensus" />
+            <SoundToggle on={soundOn} onToggle={toggle} />
+            <RefreshControl
+              updatedAt={lastRefreshed || null}
+              loading={loading}
+              failed={Boolean(data?.error)}
+              auto={autoRefresh}
+              onAutoChange={setAutoRefresh}
+              intervalLabel={t("每 30 秒自动刷新")}
+              onRefresh={() => load()}
+            />
+          </>
+        }
+      />
 
-      {/* 口径条 —— 统计声明一律放在数据前面,不放脚注。 */}
       {data?.error ? (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t("加载失败: {err}", { err: data.error })}
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError
+            error={data.error}
+            staleAt={
+              groups.length > 0 || disCount > 0 ? lastRefreshed || null : null
+            }
+            autoRetry={autoRefresh}
+            onRetry={() => load()}
+          />
         </div>
       ) : null}
 
-      {/* 琥珀口径条全页至多一条 —— 两条都是「不读会误判」,但白名单为空时
-          整页本就无信号,窗口覆盖不足的读数没有意义,所以取 else-if 而不是
-          并列渲染。 */}
-      {data && data.smartCount === 0 ? (
+      {/* 回看深度用满是运行时的真异常(读数只覆盖窗口的一段),保留琥珀。
+          白名单为空不再单挂一条琥珀:它说的是「为什么下面是空的」,并进
+          共识表的空态里(见下)。 */}
+      {data?.truncated && data.effectiveSinceSec ? (
         <div
           className="ds-callout ds-callout--warn"
           style={{ marginBottom: "var(--s-4)" }}
         >
           {t(
-            "聪明钱白名单为空 — 引擎启动后每日自动从官方盈利榜播种（首次约 1 分钟内完成）",
-          )}
-        </div>
-      ) : data?.truncated && data.effectiveSinceSec ? (
-        <div
-          className="ds-callout ds-callout--warn"
-          style={{ marginBottom: "var(--s-4)" }}
-        >
-          {t(
-            "⏱️ API 回看深度已用满 — 本页只覆盖 {time} 起的 {span}（买卖双侧均完整）",
+            "API 回看深度已用满 — 本页只覆盖 {time} 起的 {span}（买卖双侧均完整）",
             {
               time: fmtTime(data.effectiveSinceSec),
               span: fmtWindowSpan(data.effectiveSinceSec, t),
@@ -454,13 +480,13 @@ export default function ConsensusPage() {
         </div>
       ) : null}
 
-      {data ? (
+      {data && !nothingLoaded ? (
         <section className="kpi" style={{ marginBottom: "var(--s-5)" }}>
-          {/* KPI 分格卡 —— 一张白卡内 N 等分,格间 1px 竖线;20px emoji 图标位 +
-              12px 小标 + 18px 常规字重的值 + 13px 副行(一句话说清这个数是怎么
+          {/* KPI 分格卡 —— 一张白卡内 N 等分,格间 1px 竖线;12px 小标 + 18px
+              常规字重的值 + 13px 副行(一句话说清这个数是怎么
               来的)。设计稿的天平页把「方向分歧」也摆在这一排:这一格读的是同
               一次请求已经取回的 disagreement 长度,不新增取数。 */}
-          <StatCard label={t("共识组数")} icon="🔥">
+          <StatCard label={t("共识组数")}>
             <div className="kpi-value" style={{ color: "var(--ww-link)" }}>
               {t("{n} 个", { n: groups.length })}
             </div>
@@ -468,15 +494,15 @@ export default function ConsensusPage() {
               {t("≥{n} 个白名单同向", { n: minWallets })}
             </div>
           </StatCard>
-          <StatCard label={t("方向分歧")} icon="⚖️">
+          <StatCard label={t("方向分歧")}>
             <div className="kpi-value">{t("{n} 个", { n: disCount })}</div>
             <div className="kpi-sub">{t("两侧各达门槛")}</div>
           </StatCard>
-          <StatCard label={t("合计净买入")} icon="💰">
+          <StatCard label={t("合计净买入")}>
             <div className="kpi-value">${fmtUsd(totalNet)}</div>
             <div className="kpi-sub">{t("窗口内共识组合计")}</div>
           </StatCard>
-          <StatCard label={t("白名单钱包")} icon="🏆">
+          <StatCard label={t("白名单钱包")}>
             <div
               className="kpi-value"
               onClick={() => setWhitelistOpen(true)}
@@ -540,50 +566,11 @@ export default function ConsensusPage() {
             }))}
           />
         </div>
-        <div className="filter-bar__right">
-          {/* 原生 checkbox 保留(可聚焦、语义不变),视觉换成 32×18 胶囊开关。 */}
-          <label
-            className="ds-hint"
-            style={{
-              position: "relative",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "var(--s-2)",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={autoRefresh}
-              onChange={(e) => setAutoRefresh(e.target.checked)}
-              style={{
-                position: "absolute",
-                left: 0,
-                top: "50%",
-                transform: "translateY(-50%)",
-                width: 32,
-                height: 18,
-                margin: 0,
-                opacity: 0,
-                cursor: "pointer",
-              }}
-            />
-            <span
-              className="ds-toggle"
-              data-on={autoRefresh ? "true" : "false"}
-              aria-hidden
-            />
-            {t("自动刷新 30s")}
-          </label>
-          <button className="ds-btn ds-btn--primary" onClick={() => load()}>
-            {t("刷新")}
-          </button>
-        </div>
       </div>
 
       {/* Tab 行 —— 同一批白名单行为的三个侧面(不是互斥筛选:数据一次取回,
           这里只切换显示哪一面)。 */}
-      {data ? (
+      {data && !nothingLoaded ? (
         <div
           className="ds-tabrow"
           role="group"
@@ -615,16 +602,28 @@ export default function ConsensusPage() {
       ) : null}
 
       <div style={{ display: view === "consensus" ? "block" : "none" }}>
-        {data && groups.length === 0 && !loading ? (
-          <div className="ds-empty">
-            {t("窗口内暂无聪明钱共识 — 出现时也会推送到实时告警")}
-            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
-              {t(
-                "把时间窗放宽到 12h、或把每钱包净买下限降到 $5,000 再看一次。",
-              )}{" "}
-              <a href="/alerts">{t("去实时告警 →")}</a>
+        {data && groups.length === 0 && !loading && !data.error ? (
+          data.smartCount === 0 ? (
+            // 白名单还没播种:不是「没有共识」,是还没有可以形成共识的钱包。
+            <div className="ds-empty">
+              {t("聪明钱白名单为空，所以这里还没有共识")}
+              <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+                {t(
+                  "引擎启动后每日自动从官方盈利榜播种（首次约 1 分钟内完成），稍后刷新再看。",
+                )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="ds-empty">
+              {t("窗口内暂无聪明钱共识 — 出现时也会推送到实时告警")}
+              <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+                {t(
+                  "把时间窗放宽到 12h、或把每钱包净买下限降到 $5,000 再看一次。",
+                )}{" "}
+                <a href="/alerts">{t("去实时告警 →")}</a>
+              </div>
+            </div>
+          )
         ) : groups.length > 0 ? (
           <div className="ds-card" style={{ overflow: "hidden" }}>
             {/* 标题条只留计数 —— 门槛「≥N 个白名单同向」已经由筛选条与 KPI
@@ -840,7 +839,7 @@ export default function ConsensusPage() {
                 句式:主表现价一种,展开明细里的评分与「当前持仓」(ui.tsx
                 HoldingCell 无仓位时也渲染 —)各一种。建仓均价的加权口径、跟单
                 空间的成本/颜色口径都已进各自列头 title,不在这里重说。 */}
-            <div className="note-strip note-strip--warn">
+            <div className="note-strip">
               {t(
                 "— 三种成因，都不是 0：现价栏＝缺 asset 不可取价（跟单空间随之判不了）· 评分栏＝无已结算样本 · 当前持仓栏＝此刻已无持仓。",
               )}
@@ -954,7 +953,7 @@ export default function ConsensusPage() {
             </div>
             {/* 留下的是会改变读数的那句:窗内只见卖不见建仓,所以这张表读不出
                 是获利了结还是止损。加权口径已进「卖出均价」列头 title。 */}
-            <div className="note-strip note-strip--warn">
+            <div className="note-strip">
               {t(
                 "只统计窗口内的卖单 —— 看不到此前怎么建的仓，获利了结与止损在这里长得一模一样。",
               )}

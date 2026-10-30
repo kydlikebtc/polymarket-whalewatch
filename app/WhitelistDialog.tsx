@@ -92,7 +92,7 @@ export function WhitelistDialog({
       title={
         <>
           <span className="ds-label" style={{ display: "block" }}>
-            🏆 {t("共识白名单池")}
+            {t("共识白名单池")}
           </span>
           <span style={{ display: "block", marginTop: 4 }}>
             {rows ? t("{n} 个钱包", { n: rows.length }) : t("聪明钱白名单")}
@@ -285,8 +285,7 @@ export function WhitelistDialog({
               读数：不读第一句就会把池子大小当成投票人数，不读第二句就会
               把「—」读成 0。做市机器人的判定阈值与「保留池籍以积累战绩」
               的设计理由是方法论，不占正文。 */}
-          <div className="note-strip note-strip--warn">
-            ⚠️{" "}
+          <div className="note-strip">
             {t(
               "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 净盈亏的「—」是判不了、不是 0。",
             )}

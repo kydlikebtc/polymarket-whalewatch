@@ -276,6 +276,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 | [ARCHITECTURE.md](ARCHITECTURE.md)         | 数据流、全部子系统、worker 循环、请求路径、设计约束（英文） |
 | [CHANGELOG.md](CHANGELOG.md)               | 什么时候上了什么——含那些改变了已公布数字的修正（英文）      |
 | [CONTRIBUTING.md](CONTRIBUTING.md)         | 开发命令、测试约定、commit 格式、不接受什么（英文）         |
+| [DESIGN.md](DESIGN.md)                     | 界面设计决定：颜色语义、emoji 规则、页面结构、公共组件（英文） |
 | [SECURITY.md](SECURITY.md)                 | 私密报告渠道，以及 SQLite 里存了哪些机密（英文）            |
 | [docs/README.md](docs/README.md)           | docs 目录索引：设计与实现文档、截图、两份接口契约（中文）    |
 | [docs/api-access.md](docs/api-access.md)   | 面向订阅方的信号 API 接入文档（站内 `/api-docs` 同源渲染）  |

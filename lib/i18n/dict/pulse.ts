@@ -4,7 +4,7 @@ export const DICT_PULSE: Record<string, string> = {
   市场脉搏: "Market Pulse",
   // 页头（Etherscan 皮：12px 小标 + 24/600 标题 + 14px 描述）。此前小标与
   // 描述是一句话,拆成 eyebrow + desc 后原键留着给别处引用。
-  "📊 每 UTC 日收盘后重建": "📊 Rebuilt after each UTC close",
+  "每 UTC 日收盘后重建": "Rebuilt after each UTC close",
   "先看整体情绪落在哪个品类，再落到具体哪些市场在异动，最后看这些量能要打几折。":
     "Start with which category the mood landed in, then drill into which markets moved abnormally, and finally how much of that volume to discount.",
   "每 UTC 日收盘后重建的市场级聚合：先看整体情绪落在哪个品类，再落到具体哪些市场在异动，最后看这些量能要打几折。":

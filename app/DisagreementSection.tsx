@@ -491,7 +491,7 @@ export function DisagreementSection({
       {/* 卡底只留「—」的成因(判不了 ≠ 零),而且要列全、不能穷举一半:评分 /
           胜率的 — 与「当前持仓」的 —(ui.tsx HoldingCell 无仓位时也渲染 —)
           含义不同。天平的加权口径已进「质量加权天平」列头 title。 */}
-      <div className="note-strip note-strip--warn">
+      <div className="note-strip">
         {t(
           "— 两种成因，都不是 0：评分 / 胜率栏＝该钱包无已结算样本 · 当前持仓栏＝此刻在该结果已无持仓。",
         )}

@@ -136,16 +136,14 @@ function topPct(pct: number): number {
 
 const DASH = <span className="faint">—</span>;
 
-/** KPI 一格:20px emoji 图标位 + 12px 大写小标 + 18px 常规字重值 + 分位副行。 */
+/** KPI 一格:12px 大写小标 + 18px 常规字重值 + 分位副行。 */
 function AxisCell({
-  icon,
   label,
   value,
   tone,
   pctile,
   t,
 }: {
-  icon: string;
   label: string;
   value: ReactNode;
   tone?: string;
@@ -153,7 +151,7 @@ function AxisCell({
   t: T;
 }) {
   return (
-    <StatCard label={label} icon={icon}>
+    <StatCard label={label}>
       <div className="kpi-value" style={tone ? { color: tone } : undefined}>
         {value}
       </div>
@@ -301,7 +299,6 @@ export function SelfTestVerdictCard({ data }: { data: SelfTestResponse }) {
             style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
           >
             <AxisCell
-              icon="📐"
               label={t("已结算胜率")}
               value={
                 s?.winRate != null ? `${Math.round(s.winRate * 100)}%` : DASH
@@ -310,7 +307,6 @@ export function SelfTestVerdictCard({ data }: { data: SelfTestResponse }) {
               t={t}
             />
             <AxisCell
-              icon="💰"
               label={t("净盈亏")}
               value={s?.netPnl != null ? fmtUsdSigned(s.netPnl) : DASH}
               tone={
@@ -324,7 +320,6 @@ export function SelfTestVerdictCard({ data }: { data: SelfTestResponse }) {
               t={t}
             />
             <AxisCell
-              icon="🏆"
               label={t("评分")}
               value={data.score != null ? String(data.score) : DASH}
               pctile={data.percentiles.score}
@@ -361,11 +356,10 @@ export function SelfTestVerdictCard({ data }: { data: SelfTestResponse }) {
           last
           t={t}
         />
-        {/* 判决卡上唯一一条琥珀条(/selftest 页面因此不再另挂页级口径条)。
+        {/* 判决卡上唯一一条说明条(/selftest 页面因此不再另挂页级口径条)。
             只留两句会改变读数的告诫:过闸不等于入池、样本有上限且会截断。
             方法论与免责在 /guide#selftest,不占卡面。 */}
-        <div className="note-strip note-strip--warn">
-          {"⚠️ "}
+        <div className="note-strip">
           {t(
             "自测通过 ≠ 自动入池：池准入另有「30 天 ≥3 市场」复发要求（发现渠道专属）。样本 = 公开接口可见的已结算持仓，约 1000 仓封顶，超出即截断、判决降级「样本不可判」。",
           )}

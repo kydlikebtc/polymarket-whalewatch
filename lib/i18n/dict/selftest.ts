@@ -21,10 +21,10 @@ export const DICT_SELFTEST: Record<string, string> = {
   "地址格式不对——应为 0x 开头的 42 位十六进制。":
     "Invalid address — expected 0x followed by 40 hex characters.",
   新地址首测约需几秒: "A first checkup takes a few seconds",
-  "⏳ 实时体检被限流（公共接口预算已满）——先展示本地留存判决。":
-    "⏳ Live checkup rate-limited (public API budget exhausted) — showing the locally stored verdict first.",
-  "⚠️ 上游接口暂时不可用——先展示本地留存判决。":
-    "⚠️ Upstream API temporarily unavailable — showing the locally stored verdict first.",
+  "实时体检被限流（公共接口预算已满）——先展示本地留存判决。":
+    "Live checkup rate-limited (public API budget exhausted) — showing the locally stored verdict first.",
+  "上游接口暂时不可用——先展示本地留存判决。":
+    "Upstream API temporarily unavailable — showing the locally stored verdict first.",
 
   // -------- 判决词(「没过」与「判不了」严格分家)
   // 判决卡改版后徽章与句子分家:徽章短且上色(五类语义固定),句子中性。
@@ -94,4 +94,8 @@ export const DICT_SELFTEST: Record<string, string> = {
   "按池准入口径给这份战绩一个判决：过没过闸、池内百分位、可分享判决卡。点击加载。":
     "Judge this record against the pool-admission bar: pass or not, pool percentiles, and a shareable verdict card. Click to load.",
   加载判决: "Load verdict",
+
+  // 2026-10-30 UI 评审落地:口径标签
+  按池准入口径: "Pool-admission bar",
+  "完整口径声明 →": "Full basis statement →",
 };

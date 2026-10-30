@@ -155,7 +155,7 @@ export function ReplayModal({
             ))}
           </svg>
         ) : (
-          <div className="ds-callout ds-callout--warn">
+          <div className="ds-callout">
             {t("路径已按保留期清理，只剩成交记录。")}
           </div>
         )}

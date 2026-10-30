@@ -30,8 +30,8 @@ export const DICT_ALERTS: Record<string, string> = {
 
   // 卡底说明条 —— 一行内把三处「—」列全（设计系统 §1.2：穷举一半会让
   // 读者以为只有两种成因）。平局的判定式与补算节奏进 (?)。
-  "⚠️「—」是判不了、不是 0：结果列 = 没带结果名 · 钱包列 = 没带地址 · 验证列 = 已结算但平局（不计入胜率）。验证列的「…」= 仍在补算。":
-    "⚠️ A dash means undecidable, not 0: Outcome = no outcome name · Wallet = no address · Validation = settled as a push (left out of the win rate). An ellipsis under Validation = still being computed.",
+  "「—」是判不了、不是 0：结果列 = 没带结果名 · 钱包列 = 没带地址 · 验证列 = 已结算但平局（不计入胜率）。验证列的「…」= 仍在补算。":
+    "A dash means undecidable, not 0: Outcome = no outcome name · Wallet = no address · Validation = settled as a push (left out of the win rate). An ellipsis under Validation = still being computed.",
 
   // KPI 3 格
   命中条数: "Alerts matched",
@@ -111,7 +111,7 @@ export const DICT_ALERTS: Record<string, string> = {
   "保存失败: {err}": "Save failed: {err}",
 
   // Telegram push-channel health callout
-  "⚠️ Telegram 推送通道异常：已连续": "⚠️ Telegram push channel failing —",
+  "Telegram 推送通道异常：已连续": "Telegram push channel failing —",
   次发送失败: "consecutive send failures",
   "（最近失败 {at}）": " (last failure {at})",
   // 「仍正常入库」是会改变读数的那一句（空流不是这条故障造成的），留下；
@@ -162,4 +162,18 @@ export const DICT_ALERTS: Record<string, string> = {
     "Market-maker rule: traded in ≥ 1,000 markets",
   "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 净盈亏的「—」是判不了、不是 0。":
     '"No vote" = a market maker: inventory rebalancing is not a directional view, so it does not count toward consensus / disagreement votes. A dash under Score / Win rate / Net PnL means undecidable, not 0.',
+
+  // 2026-10-30 UI 评审落地:推送三态、口径标签、空态
+  "市价验证 · 不是你的成交": "Checked at market price · not your fills",
+  "每 5 秒自动刷新": "auto-refreshes every 5s",
+  "后台标签页暂停轮询，切回来立即补拉一次。":
+    "Polling pauses in background tabs and catches up as soon as you switch back.",
+  "列表上限 100 条": "List capped at 100",
+  未验证: "Unverified",
+  "还没有成功推送过；第一条告警发出后这里会显示时间。":
+    "No successful push yet; the time shows here once the first alert goes out.",
+  "信号验证 · 按公开市价，不是你的成交":
+    "Signal validation · at public market prices, not your fills",
+  "暂无告警 — 监控引擎抓到大单后会出现在这里":
+    "No alerts yet — they appear here once the monitor catches a large trade",
 };

@@ -126,4 +126,15 @@ export const DICT_UPDOWN: Record<string, string> = {
     "The path was pruned by retention; only fills remain.",
   "买一价格路径：Up 实线、Down 虚线；横线为止损价；圆点为成交。":
     "Best-bid paths: Up solid, Down dashed; the horizontal line is the stop; dots are fills.",
+
+  // 2026-10-30 UI 评审落地:口径标签与全空态
+  "纸面模拟 · 不动真金": "Paper simulation · no real money",
+  "全部为纸面模拟，不动真金；非投资建议。":
+    "Everything here is paper-simulated with no real money; not investment advice.",
+  "{n} 条策略都还没有结算过一轮":
+    "None of the {n} strategies has settled a round yet",
+  "录制器在线：每个窗口结束后结算一轮，净盈亏、反转率等战绩列随之出现。":
+    "The recorder is live: a round settles at the end of each window, and record columns such as net PnL and reversal rate appear with it.",
+  "录制器当前没有在录，恢复录制之前不会有新的一轮；状态见上方「录制状态」。":
+    "The recorder isn't recording right now, so no new round starts until it resumes; see Recorder above for its status.",
 };

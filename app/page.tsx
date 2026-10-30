@@ -3,12 +3,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AgeBadge,
+  CaveatChip,
   Icon,
+  LoadError,
   MarketSlugActions,
+  PageHead,
+  RefreshControl,
   Segmented,
   SideTag,
   SoundToggle,
-  StatCard,
   WalletLink,
   WalletStatsBadge,
   catLabel,
@@ -23,6 +26,7 @@ import { useAutoRetryOnError } from "./autoRetry";
 import { useWalletIntel } from "./useWalletIntel";
 import { useWalletAges } from "./useWalletAges";
 import { capRows, tableViewState } from "./tableView";
+import { activeMoreFilters, summarizeTrades } from "./scanSummary";
 import {
   buildQueryString,
   parseChoiceParam,
@@ -267,6 +271,9 @@ export default function Page() {
   // Market-category filter (client-side, over the server-enriched rows).
   // null = 全部; matches on the DISPLAY label so "其他" buckets all unknowns.
   const [category, setCategory] = useState<string | null>(null);
+  // 「更多筛选」面板(价格区间 / 类型 / 地址年龄)展开与否。默认收起;收起
+  // 时生效中的项以标签露出(见下方 filter-chips)。
+  const [moreOpen, setMoreOpen] = useState<boolean>(false);
 
   const activeReq = useRef<number>(0);
 
@@ -328,6 +335,34 @@ export default function Page() {
   const load = useCallback(async () => {
     const reqId = ++activeReq.current;
     setLoading(true);
+    // 拉取失败时,同一组服务端筛选下已经显示着的行留在页上、标成旧数据
+    // (LoadError 写明是哪一刻的),不再被一张空表顶掉 —— 2026-10-30 之前
+    // 开着自动刷新时一次失败就把 300 行换成「扫描失败: fetch failed」+
+    // 「暂无成交」,读者分不清是没有成交还是没拉到。筛选变了就没有可留的
+    // 旧数(那是另一组成交)。留着旧行时 rowCount > 0,一次性自动重试按
+    // 原约定不触发(那是「后台刷新失败、表还在」的情形)。
+    const failWith = (error: string) =>
+      setData((prev) =>
+        prev &&
+        prev.trades.length > 0 &&
+        prev.filters.minUsd === minUsd &&
+        prev.filters.side === side &&
+        prev.filters.hours === hours
+          ? { ...prev, error }
+          : {
+              filters: { minUsd, side, hours },
+              stats: {
+                count: 0,
+                totalUsd: 0,
+                buyUsd: 0,
+                sellUsd: 0,
+                maxTrade: null,
+              },
+              truncated: false,
+              trades: [],
+              error,
+            },
+      );
     try {
       const qs = new URLSearchParams({
         minUsd: String(minUsd),
@@ -340,19 +375,23 @@ export default function Page() {
       const json = (await res.json()) as ScanResponse;
       // Ignore stale responses from superseded filter changes.
       if (reqId !== activeReq.current) return;
+      // /api/scan 失败时回 200 + 空表 + error 串(见 route.ts),与网络异常
+      // 走同一条「留旧数」路径。
+      if (json.error && json.trades.length === 0) {
+        failWith(json.error);
+        return;
+      }
       setData(json);
-      setLastRefreshed(
-        new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      );
+      // 「更新时间」只记成功的那一次 —— 它是 LoadError「下方仍是 {time} 的
+      // 数据」与刷新控件状态的依据,失败的那次不能把它刷新成「刚刚」。
+      if (!json.error) {
+        setLastRefreshed(
+          new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        );
+      }
     } catch (e) {
       if (reqId !== activeReq.current) return;
-      setData({
-        filters: { minUsd, side, hours },
-        stats: { count: 0, totalUsd: 0, buyUsd: 0, sellUsd: 0, maxTrade: null },
-        truncated: false,
-        trades: [],
-        error: e instanceof Error ? e.message : String(e),
-      });
+      failWith(e instanceof Error ? e.message : String(e));
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
@@ -495,154 +534,110 @@ export default function Page() {
   const sortArrow = (key: SortKey) =>
     sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : "";
 
-  const stats = data?.stats;
-  const buyUsd = stats?.buyUsd ?? 0;
-  const sellUsd = stats?.sellUsd ?? 0;
-  const sideTotal = buyUsd + sellUsd;
-  const buyPct = sideTotal > 0 ? (buyUsd / sideTotal) * 100 : 0;
-  const sellPct = sideTotal > 0 ? 100 - buyPct : 0;
+  // 汇总行(表卡顶)—— 对表里这一批(displayedTrades)在客户端重算,
+  // 不读服务端 stats:后者没过价格 / 类型 / 地址年龄三项客户端筛选,会与
+  // 紧挨着的表不是同一批成交。理由详见 ./scanSummary。
+  const summary = useMemo(
+    () => summarizeTrades(displayedTrades),
+    [displayedTrades],
+  );
+  const buyPct = summary.buyShare != null ? summary.buyShare * 100 : null;
+
+  const moreActive = activeMoreFilters({
+    minPrice,
+    maxPrice,
+    category,
+    maxAgeDays,
+  });
+  function clearMoreFilters() {
+    setMinPrice("");
+    setMaxPrice("");
+    setCategory(null);
+    setMaxAgeDays(null);
+  }
+  // 收起时露在外面的标签:说出这一项筛的是什么,× 单独移除。
+  const moreChips: { key: string; label: string; clear: () => void }[] = [];
+  for (const k of moreActive) {
+    if (k === "price") {
+      moreChips.push({
+        key: k,
+        label: t("价格 {range}", {
+          range: `${minPrice || "0"}–${maxPrice || "1"}`,
+        }),
+        clear: () => {
+          setMinPrice("");
+          setMaxPrice("");
+        },
+      });
+    } else if (k === "category" && category != null) {
+      moreChips.push({
+        key: k,
+        label: t("类型 {c}", { c: t(category) }),
+        clear: () => setCategory(null),
+      });
+    } else if (k === "age" && maxAgeDays != null) {
+      moreChips.push({
+        key: k,
+        label: t("地址年龄 ≤{n} 天", { n: maxAgeDays }),
+        clear: () => setMaxAgeDays(null),
+      });
+    }
+  }
+
+  // 自动重试排队中时,错误由「预热中」空态接管,不算失败。
+  const failed = Boolean(data?.error) && !autoRetrying;
+  function refresh() {
+    // Manual refresh = a fresh user-triggered pull: re-arm the one-shot
+    // auto-retry budget before firing.
+    rearmAutoRetry();
+    load();
+  }
 
   const view = tableViewState(data != null, data?.trades.length ?? 0, loading);
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标（emoji 前缀）+ 24/600 标题 + ≤700px 描述 + 右侧动作钮 */}
-      <header className="page-head">
-        <div>
-          <div className="page-head__eyebrow">
-            💰 {t("实时扫描 · 不落库 · 时间按本地时区")}
-          </div>
-          <h1 className="page-head__title">{t("大额成交扫描器")}</h1>
-          {/* 描述压到一句话：说清「这页是什么」即可。筛选维度由下面的筛选条
-              自己报名，不在描述里重念一遍。 */}
-          <p className="page-head__desc">
-            {t("逐笔筛出 Polymarket 的大额成交，每行可点进钱包档案。")}
-          </p>
-        </div>
-        <div className="page-head__actions">
-          <SoundToggle on={soundOn} onToggle={toggle} />
-        </div>
-      </header>
+      <PageHead
+        title={t("大额成交扫描器")}
+        aside={
+          <CaveatChip label={t("实时扫描 · 不落库")}>
+            <ul>
+              <li>
+                {t(
+                  "每次刷新都直接向 Polymarket 公开接口深拉所选时间窗内的成交；本站不落库，关掉页面不留历史。",
+                )}
+              </li>
+              <li>{t("时间列按你的浏览器本地时区显示。")}</li>
+              <li>
+                {t(
+                  "表卡顶上的汇总行只算表里这一批成交：被价格 / 类型 / 地址年龄筛掉的不计入。",
+                )}
+              </li>
+            </ul>
+          </CaveatChip>
+        }
+        desc={t("逐笔筛出 Polymarket 的大额成交，每行可点进钱包档案。")}
+        actions={
+          <>
+            <SoundToggle on={soundOn} onToggle={toggle} />
+            <RefreshControl
+              updatedAt={lastRefreshed || null}
+              loading={loading}
+              failed={failed}
+              auto={autoRefresh}
+              onAutoChange={setAutoRefresh}
+              intervalLabel={t("每 30 秒自动刷新")}
+              onRefresh={refresh}
+            />
+          </>
+        }
+      />
 
-      {/* 口径条 —— 统计声明放在数据「前面」，不放脚注。
-          While the one-shot auto retry is pending, the transient error is
-          being handled — show the warm-up notice (below) instead of a scary
-          callout. A retry that fails again falls through to this callout. */}
-      {data?.error && !autoRetrying ? (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{ marginBottom: "var(--s-5)" }}
-        >
-          {t("扫描失败: {msg}", { msg: data.error })}
-        </div>
-      ) : null}
-
-      {data?.truncated ? (
-        <div
-          className="ds-callout ds-callout--warn"
-          style={{ marginBottom: "var(--s-5)" }}
-        >
-          {t("成交太密集，API 回看深度已用满 —— 窗口尾部未全覆盖")}
-        </div>
-      ) : null}
-
-      {/* KPI 分格卡 —— 一张白卡内 4 等分，格间 1px 竖线 */}
-      {stats ? (
-        <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
-          <StatCard label={t("笔数")} icon="📋">
-            <div className="kpi-value">{fmtUsd(stats.count)}</div>
-            {/* 值走 stats.count（服务端口径:只过 minUsd/side/hours）,副行走
-                displayedTrades（再过价格区间 / 类型 / 地址年龄三项客户端筛选）。
-                两个口径不同源,所以副行必须自报主语 —— 否则「已全部显示」会在
-                客户端筛选把 1,911 收到 240 行时,对着 1,911 这个值撒谎。 */}
-            <div className="kpi-sub">
-              {hiddenCount > 0
-                ? t("符合筛选 {m} 笔 · 显示前 {n} 条", {
-                    m: fmtUsd(displayedTrades.length),
-                    n: fmtUsd(visibleTrades.length),
-                  })
-                : t("符合筛选 {m} 笔 · 已全部显示", {
-                    m: fmtUsd(displayedTrades.length),
-                  })}
-            </div>
-          </StatCard>
-          <StatCard label={t("总额")} icon="💰">
-            <div className="kpi-value" style={{ color: "var(--ww-link)" }}>
-              ${fmtUsd(stats.totalUsd)}
-            </div>
-            {/* 门槛读 data.filters.minUsd（跟 stats 同一次响应）而不是 minUsd
-                这个筛选 state:切金额档后深拉要 5-15 秒,期间 state 已是新门槛、
-                总额还是旧门槛的数,副行会先于值改口。 */}
-            <div className="kpi-sub">
-              {t("单笔 ≥ {amt}", {
-                amt: `$${fmtUsd(data?.filters.minUsd ?? minUsd)}`,
-              })}
-            </div>
-          </StatCard>
-          {/* 图标位用 📊 —— 买卖双向额的分格,与 /wallet 档案「近窗买入 / 卖出」
-              KPI 同一图标、同一语义。不用 ⚖️:它在本站已被「聪明钱分歧」占死
-              (glossary.ts、/consensus 与 /pulse 的「方向分歧」KPI、市场信号卡
-              「⚖️ 分歧」),一个 emoji 不能背两个含义。 */}
-          <StatCard
-            label={t("买 / 卖 · 买方占 {pct}%", { pct: buyPct.toFixed(1) })}
-            icon="📊"
-          >
-            <div className="kpi-value" style={{ color: "var(--ww-up)" }}>
-              ${fmtUsd(buyUsd)}
-            </div>
-            <div className="kpi-sub" style={{ color: "var(--ww-down)" }}>
-              {t("卖 {amt}", { amt: `$${fmtUsd(sellUsd)}` })}
-            </div>
-            {/* 比例条 6px / 圆角 99 —— 买绿卖红是真正的方向语义 */}
-            <div className="split-bar" style={{ marginTop: "var(--s-2)" }}>
-              <span
-                style={{
-                  flex: `0 0 ${buyPct}%`,
-                  background: "var(--ww-up)",
-                }}
-              />
-              <span
-                style={{
-                  flex: `0 0 ${sellPct}%`,
-                  background: "var(--ww-down)",
-                }}
-              />
-            </div>
-          </StatCard>
-          <StatCard label={t("最大单")} icon="🐳">
-            {stats.maxTrade ? (
-              <>
-                <div className="kpi-value">${fmtUsd(stats.maxTrade.usd)}</div>
-                {/* 市场名永不截断 —— 换行，不做省略号 */}
-                <div className="kpi-sub" style={{ lineHeight: 1.4 }}>
-                  {stats.maxTrade.eventSlug ? (
-                    <a
-                      href={`https://polymarket.com/event/${stats.maxTrade.eventSlug}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {stats.maxTrade.title}
-                    </a>
-                  ) : (
-                    stats.maxTrade.title
-                  )}
-                </div>
-              </>
-            ) : (
-              // 「—」是判不了，不是零 —— 走 faint，与真实的 0 严格分家
-              <div
-                className="kpi-value"
-                style={{ color: "var(--ww-text-faint)" }}
-              >
-                —
-              </div>
-            )}
-          </StatCard>
-        </section>
-      ) : null}
-
-      {/* 筛选条 —— 摊在页面底上，不装卡：它是主表卡的参数，不是并列的内容块。
-          一排 32px 控件，右侧对齐全屏唯一的主按钮。 */}
+      {/* 筛选 —— 常用三项(金额 / 方向 / 时间)一行;价格区间 / 类型 / 地址
+          年龄收进「更多筛选」(2026-10-30 UI 评审:原来 6 组 20 多个选项同时
+          摊开,一个决策点摆这么多超出工作记忆)。收起时生效中的项以标签露在
+          外面,可单个移除或全部清除 —— 不让读者对着一张被悄悄筛过的表找原因。
+          筛选条不装卡:它是主表卡的参数,不是并列的内容块。 */}
       <div
         style={{
           display: "flex",
@@ -651,221 +646,250 @@ export default function Page() {
           marginBottom: "var(--s-4)",
         }}
       >
-        <div className="filter-bar" style={{ marginBottom: 0 }}>
-          <span className="filter-row__label">{t("金额")}</span>
-          <Segmented<number>
-            ariaLabel={t("最低金额")}
-            value={minUsd}
-            onChange={setMinUsd}
-            options={AMOUNT_PRESETS.map((p) => ({
-              label: `$${fmtUsd(p)}`,
-              value: p,
-            }))}
-          />
-          <input
-            type="number"
-            min={0}
-            placeholder={t("自定义 USD")}
-            value={customText}
-            onChange={(e) => setCustomText(e.target.value)}
-            onBlur={applyCustom}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") applyCustom();
-            }}
-            className="ds-input"
-            style={{ width: 130 }}
-          />
-          <span className="ds-hint">
-            {t("当前 ≥")} ${fmtUsd(minUsd)}
-          </span>
-
-          <span className="filter-bar__right">
-            <span className="ds-hint">
-              {loading
-                ? t("加载中…")
-                : lastRefreshed
-                  ? t("最后刷新 {time}", { time: lastRefreshed })
-                  : ""}
-            </span>
-            {/* 开关 32×18 胶囊；原生 checkbox 铺在它上面保持键盘与读屏可达 */}
-            <label
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "var(--s-2)",
-                fontSize: "var(--t-base)",
-                cursor: "pointer",
+        {/* 每个「小标 + 控件」包成一组整体折行:窄屏上小标不会孤零零挂在
+            上一行行尾、控件掉到下一行(390px 实测)。 */}
+        <div
+          className="filter-bar filter-bar--groups"
+          style={{ marginBottom: 0 }}
+        >
+          <div className="filter-row">
+            <span className="filter-row__label">{t("金额")}</span>
+            <Segmented<number>
+              ariaLabel={t("最低金额")}
+              value={minUsd}
+              onChange={setMinUsd}
+              options={AMOUNT_PRESETS.map((p) => ({
+                label: `$${fmtUsd(p)}`,
+                value: p,
+              }))}
+            />
+            <input
+              type="number"
+              min={0}
+              placeholder={t("自定义 USD")}
+              value={customText}
+              onChange={(e) => setCustomText(e.target.value)}
+              onBlur={applyCustom}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") applyCustom();
               }}
-            >
-              <span style={{ position: "relative", display: "inline-flex" }}>
-                <span
-                  className="ds-toggle"
-                  data-on={autoRefresh ? "true" : "false"}
-                  aria-hidden
-                />
-                <input
-                  type="checkbox"
-                  checked={autoRefresh}
-                  onChange={(e) => setAutoRefresh(e.target.checked)}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    width: "100%",
-                    height: "100%",
-                    margin: 0,
-                    opacity: 0,
-                    cursor: "pointer",
-                  }}
-                />
+              className="ds-input"
+              style={{ width: 130 }}
+            />
+            {/* 自定义金额时分段控件没有选中项,这句是唯一说出当前门槛的地方;
+              预设档已在分段控件上高亮,不再重复。 */}
+            {!AMOUNT_PRESETS.includes(minUsd) ? (
+              <span className="ds-hint">
+                {t("当前 ≥")} ${fmtUsd(minUsd)}
               </span>
-              {t("自动刷新 30s")}
-            </label>
-            <button
-              className="ds-btn ds-btn--primary"
-              onClick={() => {
-                // Manual refresh = a fresh user-triggered pull: re-arm the
-                // one-shot auto-retry budget before firing.
-                rearmAutoRetry();
-                load();
-              }}
-            >
-              {t("刷新")}
-            </button>
-          </span>
-        </div>
-
-        <div className="filter-row">
-          <span className="filter-row__label">{t("方向")}</span>
-          <Segmented<Side>
-            ariaLabel={t("方向")}
-            value={side}
-            onChange={setSide}
-            options={[
-              { label: t("全部"), value: "ALL" },
-              { label: t("买入 BUY"), value: "BUY" },
-              { label: t("卖出 SELL"), value: "SELL" },
-            ]}
-          />
-          <span
-            className="filter-row__label"
-            style={{ marginLeft: "var(--s-3)" }}
-          >
-            {t("时间")}
-          </span>
-          <Segmented<Hours>
-            ariaLabel={t("时间窗")}
-            value={hours}
-            onChange={setHours}
-            options={([1, 6, 24] as Hours[]).map((h) => ({
-              label: `${h}h`,
-              value: h,
-            }))}
-          />
-          {/* Price (odds) band — insider money tends to buy at favorable odds. */}
-          <span
-            className="filter-row__label"
-            style={{ marginLeft: "var(--s-3)" }}
-          >
-            {t("价格")}
-          </span>
-          {/* 单位口径（赔率 0–1，不是 ¢）收进两个输入框的 title —— 占位符
-              已经写着 0 / 1，行内再挂一条 hint 是同一句话说两遍。 */}
-          <input
-            type="number"
-            step={0.01}
-            min={0}
-            max={1}
-            placeholder="0"
-            title={t("赔率 0–1")}
-            value={minPrice}
-            onChange={(e) => setMinPrice(e.target.value)}
-            className="ds-input"
-            style={{ width: 70 }}
-          />
-          <span className="ds-hint">–</span>
-          <input
-            type="number"
-            step={0.01}
-            min={0}
-            max={1}
-            placeholder="1"
-            title={t("赔率 0–1")}
-            value={maxPrice}
-            onChange={(e) => setMaxPrice(e.target.value)}
-            className="ds-input"
-            style={{ width: 70 }}
-          />
-          {minPrice || maxPrice ? (
-            <button
-              className="ds-btn ds-btn--sm"
-              onClick={() => {
-                setMinPrice("");
-                setMaxPrice("");
-              }}
-            >
-              {t("清除")}
-            </button>
-          ) : null}
-        </div>
-
-        {/* Market category — from the event's gamma tags, server-enriched. */}
-        <div className="filter-row">
-          <span className="filter-row__label">{t("类型")}</span>
-          <Segmented<string>
-            ariaLabel={t("市场类型")}
-            className="ds-segmented--wrap"
-            value={category ?? "__ALL__"}
-            onChange={(v) => setCategory(v === "__ALL__" ? null : v)}
-            options={[
-              { label: t("全部"), value: "__ALL__" },
-              // 筛选比较（catLabel(t.category) !== category）用原中文标签作
-              // value；只有展示 label 过字典 —— 逻辑零变化。
-              ...categoryOptions.map((c) => ({ label: t(c), value: c })),
-            ]}
-          />
-        </div>
-
-        {/* Address age — insider money tends to use relatively new wallets. */}
-        <div className="filter-row">
-          <span className="filter-row__label">{t("地址年龄")}</span>
-          <Segmented<number>
-            ariaLabel={t("地址年龄")}
-            value={maxAgeDays ?? AGE_ALL}
-            onChange={(v) => setMaxAgeDays(v === AGE_ALL ? null : v)}
-            options={[
-              { label: t("全部"), value: AGE_ALL },
-              { label: t("≤1天"), value: 1 },
-              { label: t("≤7天"), value: 7 },
-              { label: t("≤30天"), value: 30 },
-            ]}
-          />
-          <span className="ds-hint">≤</span>
-          <input
-            type="number"
-            min={0}
-            placeholder="__"
-            value={
-              maxAgeDays != null && ![1, 7, 30].includes(maxAgeDays)
-                ? String(maxAgeDays)
-                : ""
+            ) : null}
+          </div>
+          <div className="filter-row">
+            <span className="filter-row__label">{t("方向")}</span>
+            <Segmented<Side>
+              ariaLabel={t("方向")}
+              value={side}
+              onChange={setSide}
+              options={[
+                { label: t("全部"), value: "ALL" },
+                { label: t("买入 BUY"), value: "BUY" },
+                { label: t("卖出 SELL"), value: "SELL" },
+              ]}
+            />
+          </div>
+          <div className="filter-row">
+            <span className="filter-row__label">{t("时间")}</span>
+            <Segmented<Hours>
+              ariaLabel={t("时间窗")}
+              value={hours}
+              onChange={setHours}
+              options={([1, 6, 24] as Hours[]).map((h) => ({
+                label: `${h}h`,
+                value: h,
+              }))}
+            />
+          </div>
+          <button
+            type="button"
+            className={
+              moreActive.length > 0 ? "ds-btn ds-btn--active" : "ds-btn"
             }
-            onChange={(e) => {
-              const v = e.target.value.trim();
-              if (v === "") {
-                setMaxAgeDays(null);
-                return;
-              }
-              const n = Number(v);
-              setMaxAgeDays(Number.isFinite(n) && n >= 0 ? n : null);
-            }}
-            className="ds-input"
-            style={{ width: 56 }}
-          />
-          <span className="ds-hint">{t("天")}</span>
+            aria-expanded={moreOpen}
+            aria-controls="scan-more-filters"
+            onClick={() => setMoreOpen((v) => !v)}
+            style={{ marginLeft: "auto" }}
+          >
+            {moreActive.length > 0
+              ? t("更多筛选 · {n}", { n: moreActive.length })
+              : t("更多筛选")}
+            <span className="ds-btn__caret" aria-hidden />
+          </button>
         </div>
+
+        {moreOpen ? (
+          <div id="scan-more-filters" className="filter-more">
+            {/* Price (odds) band — insider money tends to buy at favorable odds. */}
+            <div className="filter-row">
+              <span className="filter-row__label">{t("价格")}</span>
+              {/* 单位口径（赔率 0–1，不是 ¢）收进两个输入框的 title —— 占位符
+                  已经写着 0 / 1，行内再挂一条 hint 是同一句话说两遍。 */}
+              <input
+                type="number"
+                step={0.01}
+                min={0}
+                max={1}
+                placeholder="0"
+                title={t("赔率 0–1")}
+                value={minPrice}
+                onChange={(e) => setMinPrice(e.target.value)}
+                className="ds-input"
+                style={{ width: 70 }}
+              />
+              <span className="ds-hint">–</span>
+              <input
+                type="number"
+                step={0.01}
+                min={0}
+                max={1}
+                placeholder="1"
+                title={t("赔率 0–1")}
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(e.target.value)}
+                className="ds-input"
+                style={{ width: 70 }}
+              />
+              {minPrice || maxPrice ? (
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--sm"
+                  onClick={() => {
+                    setMinPrice("");
+                    setMaxPrice("");
+                  }}
+                >
+                  {t("清除")}
+                </button>
+              ) : null}
+            </div>
+
+            {/* Market category — from the event's gamma tags, server-enriched. */}
+            <div className="filter-row">
+              <span className="filter-row__label">{t("类型")}</span>
+              <Segmented<string>
+                ariaLabel={t("市场类型")}
+                className="ds-segmented--wrap"
+                value={category ?? "__ALL__"}
+                onChange={(v) => setCategory(v === "__ALL__" ? null : v)}
+                options={[
+                  { label: t("全部"), value: "__ALL__" },
+                  // 筛选比较（catLabel(t.category) !== category）用原中文标签作
+                  // value；只有展示 label 过字典 —— 逻辑零变化。
+                  ...categoryOptions.map((c) => ({ label: t(c), value: c })),
+                ]}
+              />
+            </div>
+
+            {/* Address age — insider money tends to use relatively new wallets. */}
+            <div className="filter-row">
+              <span className="filter-row__label">{t("地址年龄")}</span>
+              <Segmented<number>
+                ariaLabel={t("地址年龄")}
+                value={maxAgeDays ?? AGE_ALL}
+                onChange={(v) => setMaxAgeDays(v === AGE_ALL ? null : v)}
+                options={[
+                  { label: t("全部"), value: AGE_ALL },
+                  { label: t("≤1天"), value: 1 },
+                  { label: t("≤7天"), value: 7 },
+                  { label: t("≤30天"), value: 30 },
+                ]}
+              />
+              <span className="ds-hint">≤</span>
+              <input
+                type="number"
+                min={0}
+                placeholder="__"
+                value={
+                  maxAgeDays != null && ![1, 7, 30].includes(maxAgeDays)
+                    ? String(maxAgeDays)
+                    : ""
+                }
+                onChange={(e) => {
+                  const v = e.target.value.trim();
+                  if (v === "") {
+                    setMaxAgeDays(null);
+                    return;
+                  }
+                  const n = Number(v);
+                  setMaxAgeDays(Number.isFinite(n) && n >= 0 ? n : null);
+                }}
+                className="ds-input"
+                style={{ width: 56 }}
+              />
+              <span className="ds-hint">{t("天")}</span>
+            </div>
+            {moreActive.length > 0 ? (
+              <div>
+                <button
+                  type="button"
+                  className="filter-clear"
+                  onClick={clearMoreFilters}
+                >
+                  {t("全部清除")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : moreChips.length > 0 ? (
+          <div className="filter-chips">
+            {moreChips.map((c) => (
+              <span key={c.key} className="filter-chip">
+                {c.label}
+                <button
+                  type="button"
+                  className="filter-chip__x"
+                  onClick={c.clear}
+                  aria-label={t("移除筛选：{f}", { f: c.label })}
+                  title={t("移除筛选：{f}", { f: c.label })}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <button
+              type="button"
+              className="filter-clear"
+              onClick={clearMoreFilters}
+            >
+              {t("全部清除")}
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      {/* 主表卡 —— 卡内：标题条 → 表头 → 行 → 说明条 */}
+      {/* 异常条 —— 贴在表的正上方,说的就是这张表。失败条在留着旧行时写明
+          「下方仍是 HH:MM:SS 的数据」;自动重试排队中时由下方「预热中」接管。 */}
+      {failed && data?.error ? (
+        <div style={{ marginBottom: "var(--s-4)" }}>
+          <LoadError
+            error={data.error}
+            staleAt={data.trades.length > 0 ? lastRefreshed || null : null}
+            autoRetry={autoRefresh}
+            onRetry={refresh}
+          />
+        </div>
+      ) : null}
+
+      {/* 回看深度用满是运行时的真异常(读数是下界),保留琥珀。 */}
+      {data?.truncated ? (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
+          {t("成交太密集，API 回看深度已用满 —— 窗口尾部未全覆盖")}
+        </div>
+      ) : null}
+
+      {/* 主表卡 —— 卡内：汇总行 → 表头 → 行 → 说明条 */}
       {autoRetrying ? (
         // The pull failed on a cold upstream cache and a one-shot retry is
         // scheduled — show progress instead of an error + empty table.
@@ -890,79 +914,176 @@ export default function Page() {
           </div>
         </div>
       ) : view === "empty" ? (
-        <div className="ds-empty">
-          <div>{t("该筛选条件下 {hours}h 内暂无成交", { hours })}</div>
-          <div style={{ marginTop: "var(--s-2)" }}>
-            {t("试试降低金额门槛、拉长时间窗，或清掉价格 / 类型 / 地址年龄。")}
+        // 拉取失败且没有旧行可留:上方失败条已经说了「这部分数据暂时没有
+        // 显示」并给了重试 —— 这里再说「暂无成交」就是在撒谎(不是没有,
+        // 是没拉到)。
+        failed ? null : (
+          <div className="ds-empty">
+            <div>{t("该筛选条件下 {hours}h 内暂无成交", { hours })}</div>
+            <div style={{ marginTop: "var(--s-2)" }}>
+              {t(
+                "试试降低金额门槛、拉长时间窗，或清掉价格 / 类型 / 地址年龄。",
+              )}
+            </div>
           </div>
-        </div>
+        )
       ) : view === "rows" ? (
         <div className="ds-table-wrap">
-          {/* 卡内标题条 */}
-          <div className="card-bar">
-            <span>
-              {t("共 {n} 笔符合筛选", { n: fmtUsd(displayedTrades.length) })}
+          {/* 汇总行 —— 取代原来表格上方的四张 KPI 卡(2026-10-30 UI 评审)。
+              贴在表卡顶上、对表里这一批重算:读者看到的数与紧挨着的表永远
+              是同一批成交,不再需要「符合筛选 240 笔」那种副行来圆口径。 */}
+          <div className="scan-summary">
+            <span className="scan-summary__item">
+              <span className="scan-summary__k">{t("笔数")}</span>
+              <span className="scan-summary__v">{fmtUsd(summary.count)}</span>
               {hiddenCount > 0 ? (
                 <span className="muted">
                   {t("（显示前 {n} 条）", { n: fmtUsd(visibleTrades.length) })}
                 </span>
               ) : null}
             </span>
+            <span className="scan-summary__item">
+              <span className="scan-summary__k">{t("总额")}</span>
+              <span
+                className="scan-summary__v"
+                style={{ color: "var(--ww-link)" }}
+              >
+                ${fmtUsd(summary.totalUsd)}
+              </span>
+            </span>
+            <span className="scan-summary__item">
+              <span className="scan-summary__k">{t("买 / 卖")}</span>
+              <span className="scan-summary__v up">
+                ${fmtUsd(summary.buyUsd)}
+              </span>
+              <span className="muted">/</span>
+              <span className="scan-summary__v down">
+                ${fmtUsd(summary.sellUsd)}
+              </span>
+              {/* 比例条 6px / 圆角 99 —— 买绿卖红是真正的方向语义。
+                  买卖都为 0 时不画:那是「判不了」,不是一半一半。 */}
+              {buyPct != null ? (
+                <>
+                  <span className="split-bar scan-summary__bar" aria-hidden>
+                    <span
+                      style={{
+                        flex: `0 0 ${buyPct}%`,
+                        background: "var(--ww-up)",
+                      }}
+                    />
+                    <span
+                      style={{
+                        flex: `0 0 ${100 - buyPct}%`,
+                        background: "var(--ww-down)",
+                      }}
+                    />
+                  </span>
+                  <span className="muted">
+                    {t("买方占 {pct}%", { pct: buyPct.toFixed(1) })}
+                  </span>
+                </>
+              ) : null}
+            </span>
+            {summary.maxTrade ? (
+              <span className="scan-summary__item scan-summary__item--grow">
+                <span className="scan-summary__k">{t("最大单")}</span>
+                <span className="scan-summary__v">
+                  ${fmtUsd(summary.maxTrade.usd)}
+                </span>
+                {/* 市场名永不截断 —— 换行，不做省略号 */}
+                <span className="scan-summary__name">
+                  {summary.maxTrade.eventSlug ? (
+                    <a
+                      href={`https://polymarket.com/event/${summary.maxTrade.eventSlug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {summary.maxTrade.title}
+                    </a>
+                  ) : (
+                    summary.maxTrade.title
+                  )}
+                </span>
+              </span>
+            ) : null}
             {agesStillLoading ? (
               <span className="muted">{t("地址年龄加载中，结果会补全")}</span>
             ) : null}
           </div>
-          <table className="ds-table">
-            <thead>
-              <tr>
-                <th
-                  className="is-sortable"
-                  onClick={() => toggleSort("time")}
-                  title={t("点击按时间排序")}
+          {displayedTrades.length === 0 ? (
+            // 拉到了成交,但「更多筛选」把它们全筛掉了 —— 说清是谁筛掉的,
+            // 给一键清除;不画一张只有表头的空表。
+            <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+              <div>
+                {t("价格 / 类型 / 地址年龄筛选把这 {n} 笔都筛掉了", {
+                  n: fmtUsd(data?.trades.length ?? 0),
+                })}
+              </div>
+              <div style={{ marginTop: "var(--s-2)" }}>
+                <button
+                  type="button"
+                  className="filter-clear"
+                  onClick={clearMoreFilters}
                 >
-                  {t("时间")}
-                  {sortArrow("time")}
-                </th>
-                <th>{t("市场 / 结果")}</th>
-                {/* 有口径的列头把口径写在 title 里（与下方「战绩」同一做法） */}
-                <th
-                  title={t(
-                    "该笔成交的方向：BUY = 买入该结果的份额，SELL = 卖出该结果的份额",
-                  )}
-                >
-                  {t("方向")}
-                </th>
-                <th
-                  className="is-sortable is-right"
-                  onClick={() => toggleSort("amount")}
-                  title={t("点击按金额排序")}
-                >
-                  {t("金额")}
-                  {sortArrow("amount")}
-                </th>
-                <th className="is-right">{t("价格")}</th>
-                <th>{t("钱包")}</th>
-                <th>{t("地址年龄")}</th>
-                <th
-                  title={t("已结算市场胜率 · 已实现盈亏（🏆 = 聪明钱白名单）")}
-                >
-                  {t("战绩")}
-                </th>
-                <th>tx</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleTrades.map((t, i) => (
-                <ScanRow
-                  key={`${t.txHash}-${t.wallet}-${i}`}
-                  t={t}
-                  age={ages[t.wallet?.toLowerCase()]}
-                  stats={walletStats[t.wallet?.toLowerCase()]}
-                  smart={smart[t.wallet?.toLowerCase()]}
-                />
-              ))}
-            </tbody>
-          </table>
+                  {t("全部清除")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th
+                    className="is-sortable"
+                    onClick={() => toggleSort("time")}
+                    title={t("点击按时间排序")}
+                  >
+                    {t("时间")}
+                    {sortArrow("time")}
+                  </th>
+                  <th>{t("市场 / 结果")}</th>
+                  {/* 有口径的列头把口径写在 title 里（与下方「战绩」同一做法） */}
+                  <th
+                    title={t(
+                      "该笔成交的方向：BUY = 买入该结果的份额，SELL = 卖出该结果的份额",
+                    )}
+                  >
+                    {t("方向")}
+                  </th>
+                  <th
+                    className="is-sortable is-right"
+                    onClick={() => toggleSort("amount")}
+                    title={t("点击按金额排序")}
+                  >
+                    {t("金额")}
+                    {sortArrow("amount")}
+                  </th>
+                  <th className="is-right">{t("价格")}</th>
+                  <th>{t("钱包")}</th>
+                  <th>{t("地址年龄")}</th>
+                  <th
+                    title={t(
+                      "已结算市场胜率 · 已实现盈亏（🏆 = 聪明钱白名单）",
+                    )}
+                  >
+                    {t("战绩")}
+                  </th>
+                  <th>tx</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTrades.map((t, i) => (
+                  <ScanRow
+                    key={`${t.txHash}-${t.wallet}-${i}`}
+                    t={t}
+                    age={ages[t.wallet?.toLowerCase()]}
+                    stats={walletStats[t.wallet?.toLowerCase()]}
+                    smart={smart[t.wallet?.toLowerCase()]}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
           {hiddenCount > 0 ? (
             <div
               className="note-strip"
@@ -980,15 +1101,16 @@ export default function Page() {
                 {t("显示其余 {n} 行", { n: fmtUsd(hiddenCount) })}
               </button>
               <span>
-                {t("统计卡已包含全部 {n} 笔", {
+                {t("汇总行已包含全部 {n} 笔", {
                   n: fmtUsd(displayedTrades.length),
                 })}
               </span>
             </div>
           ) : null}
-          {/* 降级态说明 —— 「—」是「判不了」，不是零（readme §1.2 要求这条
-              留在表下的琥珀条里）。两种降级态用最短句式列全，不写成段落。 */}
-          <div className="note-strip note-strip--warn">
+          {/* 降级态图例 —— 「—」是「判不了」，不是零（readme §1.2 要求这条
+              留在表下）。两种降级态用最短句式列全，不写成段落。灰底:它是
+              读表的图例,不是异常;琥珀留给回看深度用满那种真异常。 */}
+          <div className="note-strip">
             {t(
               "「…」= 后台补齐中 · 「—」= 判不了，不是零：战绩的「—」是无已结算市场，不是 0 胜率",
             )}
@@ -1000,7 +1122,7 @@ export default function Page() {
         <div className="ds-empty">
           <div>{t("正在准备扫描…")}</div>
           <div style={{ marginTop: "var(--s-2)" }}>
-            {t("一直停着就点筛选条右侧的「刷新」。")}
+            {t("一直停着就点页头的「刷新」。")}
           </div>
         </div>
       )}

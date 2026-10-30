@@ -5,7 +5,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { MarketSlugActions, StatCard, Tag, WalletLink } from "../../ui";
+import {
+  MarketSlugActions,
+  PageHead,
+  StatCard,
+  Tag,
+  WalletLink,
+} from "../../ui";
 import { useLang } from "../../i18n";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
@@ -263,89 +269,84 @@ export default function MarketCard() {
 
   return (
     <main className="ds-main">
-      {/* 页头 —— 12px 小标(带 emoji 前缀)· 24/600 标题 · 标签与 slug 同一行。
-          align-items 覆盖成 flex-start:这一页的页头左栏会长到三四行(市场名
-          可能换行),底对齐会把小标推得离标题很远。 */}
-      <header className="page-head" style={{ alignItems: "flex-start" }}>
-        <div style={{ minWidth: 0 }}>
-          <div className="page-head__eyebrow">
-            <Link href="/market">{t("🎯 市场信号卡")}</Link>
-            <span aria-hidden>·</span>
-            <span>
-              {t("窗口近 {h}h · {n} 笔 ≥$500 成交", {
-                h: win.hours,
-                n: win.trades,
-              })}
-            </span>
-          </div>
-          {/* 市场名永不截断(§1.1):换行,顶对齐 */}
-          <h1 className="page-head__title" style={{ overflowWrap: "anywhere" }}>
-            {identity?.title ?? data.conditionId}
-          </h1>
-          <WatchButton market={data.conditionId} />
-          {/* 标签自成一行,不塞进 h1。h1 是 24px 字号,而 .ds-tag 固定 22px 高:
-              塞进去就有三套并存的对齐上下文(裸 Tag 按基线、包裹层按
-              vertical-align、tooltip 那层又按 flex item),实测垂直中心差 6.5px。
-              单独一行 + align-items:center 一次性消掉。slug 与口径句一并收进
-              这一行(设计稿 12):页头下面紧跟 KPI,不再留一条孤零零的灰行。 */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "var(--s-2)",
-              marginTop: "var(--s-2)",
-              fontSize: "var(--t-sm)",
-              color: "var(--ww-text-muted)",
-            }}
-          >
-            {meta?.closed && <Tag>{t("已结算")}</Tag>}
-            {data.pulse && <PulseTags pulse={data.pulse} />}
-            {/* 口径先行:榜单标记是已收盘那个 UTC 日的判定,不是此刻窗口。
-                原来只写在 tooltip 里,触屏读者看不到 —— 提到明面上。 */}
-            {pulseBoardTagged && data.pulse && (
-              <span>
-                {t("{d}（UTC）日榜判定，不是此刻窗口", { d: data.pulse.day })}
-              </span>
-            )}
-            {identity && (
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "var(--s-1)",
-                  minWidth: 0,
-                  color: "var(--ww-link)",
-                  overflowWrap: "anywhere",
-                }}
+      {/* 页头 —— 上级导航(← 市场卡)· 24/600 标题(市场名永不截断,换行)·
+          标签与 slug 同一行。原来的小标「🎯 市场信号卡 · 窗口近 Nh · M 笔」
+          拆开:「市场卡」是真上级,进 crumb;窗口与笔数是这一屏读数的测量
+          条件,进标签行打头(2026-10-30)。 */}
+      <PageHead
+        crumb={<Link href="/market">← {t("市场卡")}</Link>}
+        title={identity?.title ?? data.conditionId}
+        // 页头右侧动作钮 —— 关注 + 去 Polymarket 看原市场。地址走全站同一条
+        // 约定 polymarket.com/event/ + eventSlug,不新造链接口径。刻意不是主
+        // 按钮:本屏唯一那颗蓝底主按钮是 01 段的「拉一次价格曲线」。
+        actions={
+          <>
+            <WatchButton market={data.conditionId} />
+            {identity?.eventSlug && (
+              <a
+                className="ds-btn"
+                href={`https://polymarket.com/event/${identity.eventSlug}`}
+                target="_blank"
+                rel="noreferrer"
+                title={t("在 Polymarket 打开这个市场")}
+                style={{ textDecoration: "none", flex: "0 0 auto" }}
               >
-                {identity.slug}
-                <MarketSlugActions
-                  slug={identity.slug}
-                  eventSlug={identity.eventSlug}
-                />
-              </span>
+                Polymarket ↗
+              </a>
             )}
-          </div>
+          </>
+        }
+      >
+        {/* 标签自成一行,不塞进 h1。h1 是 24px 字号,而 .ds-tag 固定 22px 高:
+            塞进去就有三套并存的对齐上下文,实测垂直中心差 6.5px。单独一行 +
+            align-items:center 一次性消掉。slug 与口径句一并收进这一行(设计稿
+            12):页头下面紧跟 KPI,不再留一条孤零零的灰行。 */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "var(--s-2)",
+            marginTop: "var(--s-2)",
+            fontSize: "var(--t-sm)",
+            color: "var(--ww-text-muted)",
+          }}
+        >
+          <span>
+            {t("窗口近 {h}h · {n} 笔 ≥$500 成交", {
+              h: win.hours,
+              n: win.trades,
+            })}
+          </span>
+          {meta?.closed && <Tag>{t("已结算")}</Tag>}
+          {data.pulse && <PulseTags pulse={data.pulse} />}
+          {/* 口径先行:榜单标记是已收盘那个 UTC 日的判定,不是此刻窗口。
+              原来只写在 tooltip 里,触屏读者看不到 —— 提到明面上。 */}
+          {pulseBoardTagged && data.pulse && (
+            <span>
+              {t("{d}（UTC）日榜判定，不是此刻窗口", { d: data.pulse.day })}
+            </span>
+          )}
+          {identity && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "var(--s-1)",
+                minWidth: 0,
+                color: "var(--ww-link)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {identity.slug}
+              <MarketSlugActions
+                slug={identity.slug}
+                eventSlug={identity.eventSlug}
+              />
+            </span>
+          )}
         </div>
-        {/* 页头右侧动作钮(设计稿 12 第 27 行 / readme §5 页壳第 2 条:页头带
-            右侧动作)—— 32px 描边钮,去 Polymarket 看原市场。地址走全站同一条
-            约定 polymarket.com/event/ + eventSlug(扫描页/共识页/钱包档案都是
-            它),不新造链接口径。刻意不是主按钮:本屏唯一那颗蓝底主按钮是 01 段
-            的「拉一次价格曲线」(每屏至多一个)。 */}
-        {identity?.eventSlug && (
-          <a
-            className="ds-btn"
-            href={`https://polymarket.com/event/${identity.eventSlug}`}
-            target="_blank"
-            rel="noreferrer"
-            title={t("在 Polymarket 打开这个市场")}
-            style={{ textDecoration: "none", flex: "0 0 auto" }}
-          >
-            Polymarket ↗
-          </a>
-        )}
-      </header>
+      </PageHead>
 
       {/* 统计声明放数据前面(§5 口径条),不放脚注 */}
       {win.truncated && (
@@ -363,11 +364,7 @@ export default function MarketCard() {
           {outcomes.slice(0, 4).map((o, i) => {
             const isSmart = smartSide != null && smartSide === o;
             return (
-              <StatCard
-                key={o}
-                icon={isSmart ? "🔵" : "⚪"}
-                label={t("现价 · {o}", { o })}
-              >
+              <StatCard key={o} label={t("现价 · {o}", { o })}>
                 <div
                   className="kpi-value"
                   style={isSmart ? { color: "var(--ww-link)" } : undefined}
@@ -384,7 +381,7 @@ export default function MarketCard() {
             );
           })}
           {showVolCell && (
-            <StatCard icon="💰" label={t("24h 量")}>
+            <StatCard label={t("24h 量")}>
               <div className="kpi-value">
                 {vol24h != null ? (
                   `$${fmtUsd(vol24h)}`
@@ -398,7 +395,7 @@ export default function MarketCard() {
             </StatCard>
           )}
           {showExposureKpi && (
-            <StatCard icon="🏆" label={t("窗口留存敞口")}>
+            <StatCard label={t("窗口留存敞口")}>
               <div className="kpi-value">${fmtUsd(exposureTotal)}</div>
               <div className="kpi-sub">
                 {brief.smartFlow
@@ -650,8 +647,7 @@ export default function MarketCard() {
             </div>
           )}
           {brief.settled && brief.smartFlow.length > 0 && (
-            <div className="note-strip note-strip--warn">
-              ⚠️{" "}
+            <div className="note-strip">
               {t(
                 "市场已结算：敞口归零，表中是窗口内的成交事实，不是当前持仓。",
               )}
@@ -919,7 +915,7 @@ export default function MarketCard() {
                 </table>
               </div>
               {/* 「—」是判不了，不是 0 —— 成因按列列全，一行说完（§1.2） */}
-              <div className="note-strip note-strip--warn">
+              <div className="note-strip">
                 {t(
                   "「—」是判不了不是 0：价格 = 缺 asset 取不到价 · 1h/24h = 该时点无价格历史。",
                 )}

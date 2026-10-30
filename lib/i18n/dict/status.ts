@@ -101,4 +101,9 @@ export const DICT_STATUS: Record<string, string> = {
   "每 10 秒": "every 10s",
   "涨跌模拟单停止录制与结算,/updown 数据停在旧窗口":
     "The Up/Down sim stops recording and settling; /updown freezes at its last window",
+
+  // 2026-10-30 UI 评审落地:宽限期内还没有心跳的循环不再显示「正常」
+  // 「等待首轮」沿用 updown 分片的译文(同键同值,见 dict.test 第 4 条)
+  "引擎刚启动，这个循环还没跑完第一轮；超过阈值仍没有心跳会改判「从未启动」。":
+    'The engine just started and this loop hasn\'t finished its first run; if no heartbeat arrives within the threshold it becomes "Never started".',
 };

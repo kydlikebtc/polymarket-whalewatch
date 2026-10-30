@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLang } from "../i18n";
-import { Segmented } from "../ui";
+import { PageHead, Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
 import ServiceCenter from "./ServiceCenter";
@@ -307,15 +307,12 @@ export default function MeView({
 
   return (
     <main className="ds-main">
-      <header className="page-head">
-        <div>
-          <div className="page-head__eyebrow">
-            <span aria-hidden>👤</span>
-            <span>{t("我的账号")}</span>
-          </div>
-          {/* 身份放标题位 —— 见 page.tsx 注释:这是钓鱼自查面,不是装饰。 */}
-          <h1 className="page-head__title">{identity}</h1>
-          <p className="page-head__desc">
+      {/* 页头 —— 身份放标题位(见 page.tsx 注释:这是钓鱼自查面,不是装饰)。
+          原来的小标「我的账号」与标题位的身份重复,删掉(2026-10-30)。 */}
+      <PageHead
+        title={identity}
+        desc={
+          <>
             {t("当前档位：{plan}", { plan: t(PLAN_LABEL[plan]) })}
             {/* 显式传递 locale 而非依赖隐式的机器默认值,避免出现中文句子里的 US 日期格式(如 9/25/2026) */}
             {plan !== "free"
@@ -324,9 +321,9 @@ export default function MeView({
                 : ` · ${t("不到期")}`
               : ""}
             {chatId ? ` · Telegram chat ${chatId}` : ""}
-          </p>
-        </div>
-        <div className="page-head__actions">
+          </>
+        }
+        actions={
           <button
             className="ds-btn ds-btn--sm"
             onClick={logout}
@@ -334,8 +331,8 @@ export default function MeView({
           >
             {loggingOut ? t("退出中…") : t("退出登录")}
           </button>
-        </div>
-      </header>
+        }
+      />
 
       {/* 身份与这句自查**不进 tab**：分区是给「我来做某件事」用的，而
           「这是不是我的账号」是每一屏都该看得见的前提。反向登录流程的镜像
