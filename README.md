@@ -57,6 +57,7 @@ A whale on Polymarket rarely announces themselves. They split a big position int
 
 - **24h scanner** (`/`) — every large fill in a rolling window. Filter by **amount**, **side**, **window** (1h/6h/24h), **price band**, **address age**, and **event category** (sports drilled down to league level, e.g. `体育·NBA`). Filters apply client-side, so switching them is instant; the trade feed itself is never archived.
 - **Split-buy accumulation board** (`/accumulation`) — aggregates trades by `(wallet, market, outcome)` and ranks by **net buy-in**, catching wallets that build a large position through many sub-threshold orders. Every counted fill is below the single-fill alert threshold, so nothing double-counts against an alert that already fired.
+- **Combo radar** (`/combos`) — combos (several legs bundled into one position that pays only if every leg wins) are skipped by the scanner and the alerts, because there is no single outcome to settle against. This page collects every combo fill of $1k or more once a minute and looks up its legs through the wallet that traded it: which legs, each leg's price and settlement, the fill's result, and the markets combined most often. The leg product beside the price is a reference only, since legs from one game are correlated. Display only.
 - **Alert engine + history** (`/alerts`) — the worker records every match to SQLite and optionally pushes it to Telegram. Defaults are calibrated, not guessed: 28.6% of raw alerts landed at a price ≥0.90 — settlement-sweep fills on near-certain outcomes carrying almost no information — so `maxPrice` defaults to `0.95` to keep that tail out; and a single wallet re-firing on the same market accounted for 14.2% of all pushes, so a 30-minute per-wallet-per-market cooldown folds them.
 
 ### Layer 2 — who is worth watching
@@ -211,7 +212,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 2114 tests across 163 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (77 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (80 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -249,6 +250,7 @@ State lives in one SQLite file (77 tables). Most of it is **rebuildable cache** 
 - [x] Smart-money holdings (`/holdings`, Data API v2 `/v2/positions`): an hourly snapshot of every pool wallet's open positions, summed per market and side with average entry against the current price, unrealized P/L and holding time, plus fresh-entry and long-hold filters. Market makers and hedged wallets are left out and one wallet's weight in the ranking is capped. Display only; a daily table keeps the history for a later decision on publishing it as a signal
 - [x] Wallet P/L breakdown on the dossier (Data API v2 `/v2/user-pnl` + `/v2/user-stats`): the full-history equity curve with max drawdown, P/L split into trading and positions versus maker/taker rebates and rewards, net fees, join date, biggest win and profile views — click-to-load, two upstream requests per view. Display only: the score still uses the profile figure
 - [x] Market replay at one point a minute (Data API v2 `/v2/prices-history`): the market card's replay opens on the last 7 days, zooms to 24h and 6h, and draws every large fill on the market (at the site's large-trade floor) as rings under this site's alert dots; the CLOB 10-minute All view stays for older alerts and for markets that closed more than 7 days ago. Display only: alert scores still read CLOB prices
+- [x] Combo radar (`/combos`, Data API v2 `/v2/trades` + `/v2/positions/combos` + `/v2/activity/combos`): combo fills of $1k or more from the trade feed, with each leg looked up through the trading wallet (market, picked outcome, price, settlement), the fill's result on the side it bought, an unvalidated leg-product premium, and the markets combined most often over 7 days. Display only: nothing is pushed or scored
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 

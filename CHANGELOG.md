@@ -38,6 +38,70 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Combo radar: the combo fills the scanner skips
+
+A new page, `/combos` (nav: 组合单雷达, after 市场脉搏). A combo bundles several legs, each one outcome of an
+ordinary market, into one position that pays only if every leg wins. The v2 trade feed carries combo fills
+among ordinary ones, and the scanner and the alerts skip them because there is no single outcome to settle
+against. This page collects them separately and fills in each leg.
+
+- **What is collected.** Every combo fill of at least $1,000 (shares × price) from the trade feed the scanner
+  reads (`/v2/trades`, taker side, cash floor $1,000). A new engine loop reads it once a minute from the newest
+  page back to the last fill it saw, at most four pages of 250. If the backlog runs past four pages, the pass
+  records a gap and the page says a stretch of combos may be missing. On its first run it reads only the
+  newest page, so it does not backfill history.
+- **Legs come from the wallet that traded.** A fill names only the combo's position id and its legs' titles
+  joined by " AND ", and the API has no lookup by combo or by market. So for each new combo the engine asks the
+  trading wallet's combo positions and combo activity (`/v2/positions/combos` and `/v2/activity/combos`, one
+  request each). Positions say which side the wallet holds: all legs win, or not all. Activity gives each leg's
+  real market id, so a leg links to this site's market card. A combo has only those two sides, so one known
+  position id fixes the side of every fill on it. The latest buyer is asked first, since it most likely still
+  holds the position. When neither id is known (the wallet has already sold, for example), the fill reads
+  方向未知 (side unknown) and gets no result.
+- **Refreshes.** An unsettled combo with a fill in the last 14 days is looked up again every three hours, once
+  one of its open legs is past its end time. Each pass handles at most 30 new combos and 15 refreshes, three at
+  a time. A lookup that fails is tried up to five times in all, 10, 20, 30 and 40 minutes apart.
+- **The page.** Four figures for the last 24 hours: combo buys and their wallets, staked, the payout if each
+  fill's side wins, and the largest fill. Filters: minimum size ($1k / $5k / $10k), result (all / open /
+  settled) and a search over the legs' markets and outcomes and the wallet, all kept in the URL. Each row shows
+  up to three legs (more on expanding), the wallet with this site's status and score, buy or sell, the price,
+  staked, payout, result and time. The result follows the side the fill bought: ✅ 赢, ❌ 输, ➖ 部分赔付 (a
+  voided leg), 进行中 k/n while legs are open, 查腿中 before the legs are known. A sell gets no result.
+  Expanding a row lists every leg with its market, picked outcome, price, status and end date, when the legs
+  were read, and the transaction on Polygonscan.
+- **Leg product, not validated.** Under the price, in grey: the leg prices multiplied together when the legs
+  were read, which is the chance of every leg winning if the legs were independent, and the fill's premium over
+  it. It is shown only on a buy of the all-win side whose legs were read within 30 minutes of the fill. Legs
+  from the same game are often correlated, so it is not a fair price, and the page says the premium is a
+  reference only.
+- **Markets combined most often.** Over the last seven days, markets that at least two combos (with known legs)
+  picked, ranked by how many: combos, wallets, the total of those fills (a fill counts toward each of its
+  legs), and the outcome picked most often with how many combos picked it and its latest price. Only buys at or
+  above the chosen minimum count.
+- **Stale and empty states.** If the trade feed has not been read for 15 minutes, an amber line says so above
+  what was collected until then. Before the first run, and when the last seven days hold no combo, the page
+  says which it is: combos are much rarer than ordinary fills, so quiet spells are normal.
+
+The biggest settled combo wins were already on `/discovery` (big winners, Combos category), and the page links
+there.
+
+**Display only.** Nothing is pushed, and no alert, signal, score or record reads these tables.
+
+Storage: `combo_fills` (one row per fill, kept 90 days), `combos` (one row per combo: both position ids, the
+leg product and when it was read, status, legs settled, lookup attempts) and `combo_legs` (one row per leg).
+`/api/combos` reads only these, with no upstream request, and is cached for 60 seconds. Like the holdings loop,
+the combo loop has no heartbeat: it is display only, and the page judges staleness from the last read itself.
+Upstream cost is the engine's alone: one trade-feed page a minute (up to four after a pause), plus two requests
+per new combo and per refresh.
+
+Checked live before building on it: combo rows on `/v2/trades` carry `outcome_index` 999, an empty outcome and
+slug, a `0x03…` condition id and the legs' titles joined by " AND ", with the combo's position id as
+`token_id`. Both sampled fills resolved to their legs through the trading wallet. The positions route labels
+legs with team names but gives a zero-padded leg condition id; the activity route gives the real market id
+but labels outcomes only Yes / No. The two are joined on the leg's position id and market id.
+
+The suite is now 3333 tests across 260 files.
+
 ### 2026-11-03 — Market replay: one point a minute, with every large fill
 
 The market card's replay (section 01) drew CLOB prices every 10 minutes and marked only this site's alerts. It
