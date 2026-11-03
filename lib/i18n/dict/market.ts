@@ -197,6 +197,38 @@ export const DICT_MARKET: Record<string, string> = {
   大单: "Large trade",
   标记色: "Marker colors",
 
+  // -------- 01 复盘的近 7 天视图(2026-11-03,/v2/prices-history 1 分钟曲线 +
+  // 全部大额成交)。「24 小时」「7 天」两个档名已在 discovery 分片,同值复用。
+  "6 小时": "6h",
+  全程: "All",
+  复盘区间: "Replay range",
+  "价格曲线 × 本站告警 × 大额成交 × 结算":
+    "price curve × this site's alerts × large fills × settlement",
+  "默认近 7 天 · 1 分钟一个点 · 叠上这段时间的全部大额成交":
+    "Last 7 days by default · one point a minute · every large fill in that time overlaid",
+  "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算":
+    "Curve: Polymarket Data API, one point a minute · for display only; alert scores still use CLOB prices",
+  "曲线：CLOB，10 分钟一个点": "Curve: CLOB, one point every 10 minutes",
+  "1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程":
+    "Upstream keeps 1-minute prices for 7 days only; this market closed earlier, so only All is available",
+  "另有 {n} 条更早的本站告警，切到「全程」看":
+    "{n} earlier alerts from this site: switch to All to see them",
+  "近 7 天曲线没取到（{err}），先显示全程":
+    "Couldn't fetch the 7-day curve ({err}); showing All instead",
+  "曲线有一段没拿全，中间可能有缺口":
+    "Part of the curve came back incomplete; it may have a gap",
+  "本站告警只标了最近 {n} 条":
+    "Only the latest {n} alerts from this site are marked",
+  "本站告警只标了最早 {n} 条":
+    "Only the earliest {n} alerts from this site are marked",
+  "大额成交没取到（{err}），图上只有本站告警":
+    "Couldn't fetch the large fills ({err}); the chart shows this site's alerts only",
+  "大额成交太多，只叠了最近 {n} 笔":
+    "Too many large fills; only the latest {n} are drawn",
+  "空心圈 · 全部大额成交": "Rings · every large fill",
+  "{n} 笔": "{n} fills",
+  "大额成交（全市场）": "Large fill (whole market)",
+
   // -------- 03 持仓透视(2026-11-03,/v2/holders + /v2/oi,点一下才拉)
   // 「持仓透视」键在上面的落地页一节。表头沿用 wallet 分片的
   // 份额 / 建仓均价 / 市值 / 浮动盈亏,两页说同一件事用同一套词。

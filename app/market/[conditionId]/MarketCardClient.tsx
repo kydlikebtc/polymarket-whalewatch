@@ -9,6 +9,7 @@ import {
   fmtSignedUsdCompact,
   MarketSlugActions,
   PageHead,
+  Segmented,
   StatCard,
   Tag,
   WalletLink,
@@ -984,15 +985,41 @@ type ReplayMarkerView = {
   outcome: string | null;
   mappedFromOtherSide: boolean;
 };
+// 一笔大额成交(近 7 天视图的空心圈)。price 已映射到曲线那一侧的坐标。
+type ReplayTradeView = {
+  ts: number;
+  side: "BUY" | "SELL";
+  price: number;
+  usd: number;
+  outcome: string;
+  mappedFromOtherSide: boolean;
+};
+// 服务端的两种视图:7d = Data API 1 分钟曲线 + 大额成交;full = CLOB 10 分钟曲线。
+type ReplayView = "7d" | "full";
+// 页面上的四档区间:前三档是同一份 7d 数据的放大,「全程」是另一份。
+type ReplayRange = "6h" | "24h" | "7d" | "full";
 type ReplayData = {
   outcome: string | null;
   binary: boolean;
   closed: boolean;
   resolutionPrice: number | null;
+  fineAvailable: boolean;
+  view: ReplayView;
+  /** 要了近 7 天但曲线没取到、退回全程时的原因。 */
+  fineError: string | null;
+  bucketSec: number;
   startTs: number;
   endTs: number;
   series: { t: number; p: number }[];
+  seriesTruncated: boolean;
   markers: ReplayMarkerView[];
+  earlierMarkers: number;
+  markersCapped: boolean;
+  trades: ReplayTradeView[] | null;
+  tradesTruncated: boolean;
+  tradesError: string | null;
+  tradeFloorUsd: number | null;
+  tradeTiersUsd: number[] | null;
   error?: string;
 };
 
@@ -1018,6 +1045,26 @@ const MARKER_RADIUS: Record<string, number> = {
 };
 const MARKER_FALLBACK = "var(--ww-text-faint)";
 const MARKER_RADIUS_FALLBACK = 4;
+
+// 大额成交的空心圈(2026-11-03):这段时间该市场的全部大额成交,不论本站
+// 有没有为它告警。它们是背景,本站告警是前景 —— 所以用最淡的中性灰、只描边、
+// 画在曲线下面;实心点照旧画在最上层。半径按金额档(本站大单门槛 / 🐳 门槛),
+// 图例的圈跟着同一个函数走。
+const TRADE_RING = "var(--ww-text-faint)";
+function tradeRadius(usd: number, tiers: number[]): number {
+  const idx = tiers.filter((v) => usd >= v).length - 1;
+  return 3.5 + 2 * Math.max(0, idx);
+}
+
+// 近 7 天视图的两档放大,右边界都钉在数据末端(最近这段最常被问)。
+const ZOOM_SEC = { "6h": 6 * 3600, "24h": 24 * 3600 } as const;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+// 本地时区(全站显示口径,见 app/ui.tsx LiveClock 的注释)。
+function timeLabel(ts: number): string {
+  const d = new Date(ts * 1000);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
 
 // 卡底图例的一枚:色点 + 类型名。名字不带 emoji —— 正文句子里不放 emoji
 // (readme §1),这里要的是「这个颜色是哪一类」,emoji 帮不上忙。
@@ -1046,45 +1093,112 @@ function MarkerKey({ type, label }: { type: string; label: string }) {
   );
 }
 
+// 空心圈图例的一枚:圈 + 金额档。
+function RingKey({ r, label }: { r: number; label: string }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "var(--s-1)",
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          width: r * 2,
+          height: r * 2,
+          borderRadius: 99,
+          flex: "0 0 auto",
+          border: `1.25px solid ${TRADE_RING}`,
+        }}
+      />
+      {label}
+    </span>
+  );
+}
+
 function ReplaySection({ conditionId }: { conditionId: string }) {
   const { t } = useLang();
-  const [state, setState] = useState<{
-    loading: boolean;
-    data: ReplayData | null;
-    error: string | null;
-  }>({ loading: false, data: null, error: null });
+  const [views, setViews] = useState<Partial<Record<ReplayView, ReplayData>>>(
+    {},
+  );
+  const [range, setRange] = useState<ReplayRange | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    setState({ loading: true, data: null, error: null });
+  // want 为 null = 让服务端挑(有近 7 天就给近 7 天)。近 7 天的曲线没取到时
+  // 服务端退回全程并带上原因,所以落到哪个视图以响应里的 view 为准。
+  const load = async (want: ReplayView | null, then: ReplayRange) => {
+    setLoading(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/market/${conditionId}/replay`);
+      const qs = want ? `?view=${want}` : "";
+      const res = await fetch(`/api/market/${conditionId}/replay${qs}`);
       const json = (await res.json()) as ReplayData;
       if (!res.ok || json.error) {
-        setState({
-          loading: false,
-          data: null,
-          error: json.error ?? `HTTP ${res.status}`,
-        });
+        setError(json.error ?? `HTTP ${res.status}`);
         return;
       }
-      setState({ loading: false, data: json, error: null });
+      setViews((v) =>
+        json.view === "7d"
+          ? {
+              // 近 7 天这次取到了:全程那份上「没取到」的旧说明作废
+              ...v,
+              ...(v.full ? { full: { ...v.full, fineError: null } } : {}),
+              "7d": json,
+            }
+          : { ...v, full: json },
+      );
+      setRange(json.view === "7d" ? (then === "full" ? "7d" : then) : "full");
     } catch (e) {
-      setState({
-        loading: false,
-        data: null,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
-  const d = state.data;
+  const pick = (r: ReplayRange) => {
+    const need: ReplayView = r === "full" ? "full" : "7d";
+    if (views[need]) setRange(r);
+    else if (!loading) void load(need, r); // 正在拉的时候再点,不叠第二个请求
+  };
+
+  const view: ReplayView | null =
+    range == null ? null : range === "full" ? "full" : "7d";
+  const d = view ? (views[view] ?? null) : null;
+  const fine = views["7d"];
+  const fineSpan = fine ? fine.endTs - fine.startTs : Infinity;
+  // 区间档:没有近 7 天(收盘早于 7 天前)就只有全程,不摆控件;数据不满 24h /
+  // 6h 的档不给(给了也和「7 天」一样)。
+  const options: { value: ReplayRange; label: string }[] =
+    d?.fineAvailable === true
+      ? [
+          ...(fineSpan > ZOOM_SEC["6h"]
+            ? [{ value: "6h" as const, label: t("6 小时") }]
+            : []),
+          ...(fineSpan > ZOOM_SEC["24h"]
+            ? [{ value: "24h" as const, label: t("24 小时") }]
+            : []),
+          { value: "7d", label: t("7 天") },
+          { value: "full", label: t("全程") },
+        ]
+      : [];
+  const zoom = range === "6h" || range === "24h" ? ZOOM_SEC[range] : null;
+  const from = d ? (zoom ? Math.max(d.startTs, d.endTs - zoom) : d.startTs) : 0;
+  const to = d ? d.endTs : 0;
+  const tradesShown = d?.trades
+    ? d.trades.filter((x) => x.ts >= from && x.ts <= to).length
+    : 0;
+  const warn = { color: "var(--ww-warn)" };
+
   return (
     <section style={{ marginBottom: "var(--s-4)" }}>
       <div className="ds-card" style={{ overflow: "hidden" }}>
         <SectionBar
           n="01"
           title={t("复盘")}
-          note={t("价格曲线 × 本站告警 × 结算")}
+          note={t("价格曲线 × 本站告警 × 大额成交 × 结算")}
         />
         {!d && (
           // 未加载态:灰底居中带 —— 一个主按钮 + 为什么要点它 + 点完能看到什么。
@@ -1102,10 +1216,10 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
           >
             <button
               className="ds-btn ds-btn--primary"
-              disabled={state.loading}
-              onClick={() => void load()}
+              disabled={loading}
+              onClick={() => void load(null, "7d")}
             >
-              {state.loading ? t("加载中…") : t("拉一次价格曲线")}
+              {loading ? t("加载中…") : t("拉一次价格曲线")}
             </button>
             <span className="ds-hint">
               {t("点一下才拉曲线 —— 这页对上游仍是零请求")}
@@ -1125,20 +1239,65 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
               <Tag>{t("🐣 同批新钱包")}</Tag>
             </span>
             <span className="ds-label" style={{ textTransform: "none" }}>
+              {t("默认近 7 天 · 1 分钟一个点 · 叠上这段时间的全部大额成交")}
+            </span>
+            <span className="ds-label" style={{ textTransform: "none" }}>
               {t("曲线为第一结果一侧 · 另一侧按 1−p 映射（标记带 ↔）")}
             </span>
-            {state.error && (
+            {error && (
               <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-                {t("加载失败：{err}", { err: state.error })}
+                {t("加载失败：{err}", { err: error })}
               </span>
             )}
           </div>
         )}
-        {d && d.series.length > 0 && (
+        {d && (
           <>
-            <div style={{ padding: "var(--s-4)" }}>
-              <ReplayChart d={d} />
-            </div>
+            {(options.length > 0 || d.series.length > 0) && (
+              <div style={{ padding: "var(--s-4)" }}>
+                {options.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--s-2)",
+                      flexWrap: "wrap",
+                      marginBottom:
+                        d.series.length > 0 ? "var(--s-3)" : undefined,
+                    }}
+                  >
+                    <Segmented
+                      options={options}
+                      value={range ?? "7d"}
+                      onChange={pick}
+                      ariaLabel={t("复盘区间")}
+                    />
+                    {loading && <span className="ds-hint">{t("加载中…")}</span>}
+                    {error && (
+                      <span
+                        className="ds-hint"
+                        style={{ color: "var(--ww-down)" }}
+                      >
+                        {t("加载失败：{err}", { err: error })}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {d.series.length > 0 && (
+                  <ReplayChart
+                    d={d}
+                    from={from}
+                    to={to}
+                    zoomed={zoom != null}
+                  />
+                )}
+              </div>
+            )}
+            {d.series.length === 0 && (
+              <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+                {t("该区间没有价格历史点（市场太新或曲线不可用）。")}
+              </div>
+            )}
             <div className="note-strip">
               {/* 坐标口径压成一行「·」串:不读会把另一侧的标记读错位置。
                   未加载态那句 ds-label 说的是同一件事,两者互斥出现。 */}
@@ -1154,63 +1313,187 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   ? ` · ${t("虚线为结算价")}`
                   : ""}
               </div>
+              {/* 曲线从哪来、多细:近 7 天那条只用于展示,告警成绩不读它。 */}
+              <div>
+                {d.view === "7d"
+                  ? t(
+                      "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算",
+                    )
+                  : t("曲线：CLOB，10 分钟一个点")}
+              </div>
+              {d.view === "full" && !d.fineAvailable && (
+                <div>
+                  {t("1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程")}
+                </div>
+              )}
+              {d.view === "7d" && d.earlierMarkers > 0 && (
+                <div>
+                  {t("另有 {n} 条更早的本站告警，切到「全程」看", {
+                    n: d.markersCapped
+                      ? `${d.earlierMarkers}+`
+                      : d.earlierMarkers,
+                  })}
+                </div>
+              )}
+              {/* 下面几条是运行时异常(没取到、取不全),琥珀色,与读法说明分开。 */}
+              {d.fineError && (
+                <div style={warn}>
+                  {t("近 7 天曲线没取到（{err}），先显示全程", {
+                    err: d.fineError,
+                  })}
+                </div>
+              )}
+              {d.seriesTruncated && (
+                <div style={warn}>{t("曲线有一段没拿全，中间可能有缺口")}</div>
+              )}
+              {d.markersCapped &&
+                !(d.view === "7d" && d.earlierMarkers > 0) && (
+                  <div style={warn}>
+                    {d.view === "7d"
+                      ? t("本站告警只标了最近 {n} 条", { n: d.markers.length })
+                      : t("本站告警只标了最早 {n} 条", { n: d.markers.length })}
+                  </div>
+                )}
+              {d.tradesError && (
+                <div style={warn}>
+                  {t("大额成交没取到（{err}），图上只有本站告警", {
+                    err: d.tradesError,
+                  })}
+                </div>
+              )}
+              {d.tradesTruncated && d.trades && (
+                <div style={warn}>
+                  {t("大额成交太多，只叠了最近 {n} 笔", {
+                    n: d.trades.length,
+                  })}
+                </div>
+              )}
               {/* 图例 —— 原来是一句「标记色：💰大单 🏆聪明钱…」:emoji 摆在
                   正文句子中间(readme §1 不允许),而且自称「标记色」却不带一个
                   色样,读者无法把图上的点映射回类型。改成真的色样对照。 */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "var(--s-3)",
-                  flexWrap: "wrap",
-                  marginTop: "var(--s-2)",
-                }}
-              >
-                <span className="ds-label">{t("标记色")}</span>
-                <MarkerKey type="large" label={t("大单")} />
-                <MarkerKey type="smart" label={t("聪明钱")} />
-                <MarkerKey type="consensus" label={t("共识")} />
-                <MarkerKey type="cohort" label={t("同批新钱包")} />
-              </div>
+              {d.series.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "var(--s-3)",
+                    flexWrap: "wrap",
+                    marginTop: "var(--s-2)",
+                  }}
+                >
+                  <span className="ds-label">{t("标记色")}</span>
+                  <MarkerKey type="large" label={t("大单")} />
+                  <MarkerKey type="smart" label={t("聪明钱")} />
+                  <MarkerKey type="consensus" label={t("共识")} />
+                  <MarkerKey type="cohort" label={t("同批新钱包")} />
+                </div>
+              )}
+              {d.series.length > 0 &&
+                d.trades &&
+                d.tradeTiersUsd &&
+                d.tradeTiersUsd.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--s-3)",
+                      flexWrap: "wrap",
+                      marginTop: "var(--s-2)",
+                    }}
+                  >
+                    <span className="ds-label">
+                      {t("空心圈 · 全部大额成交")}
+                    </span>
+                    {d.tradeTiersUsd.map((v) => (
+                      <RingKey
+                        key={v}
+                        r={tradeRadius(v, d.tradeTiersUsd ?? [])}
+                        label={`≥ $${fmtUsd(v)}`}
+                      />
+                    ))}
+                    <span className="muted">
+                      {t("{n} 笔", { n: tradesShown })}
+                    </span>
+                  </div>
+                )}
             </div>
           </>
-        )}
-        {d && d.series.length === 0 && (
-          <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-            {t("该区间没有价格历史点（市场太新或曲线不可用）。")}
-          </div>
         )}
       </div>
     </section>
   );
 }
 
-function ReplayChart({ d }: { d: ReplayData }) {
+function ReplayChart({
+  d,
+  from,
+  to,
+  zoomed,
+}: {
+  d: ReplayData;
+  from: number;
+  to: number;
+  zoomed: boolean;
+}) {
+  const { t } = useLang();
   const W = 720;
   const H = 220;
   const PAD = { l: 42, r: 10, t: 10, b: 22 };
-  const t0 = d.startTs;
-  const t1 = Math.max(d.endTs, t0 + 1);
+  const t0 = from;
+  const t1 = Math.max(to, t0 + 1);
+  const inWin = (ts: number) => ts >= t0 && ts <= t1;
+  // 窗口内的点,外加两侧各一个邻点:放大后线从框外接进来,而不是在框边上凭空
+  // 起笔;伸出框的那一截由 clipPath 剪掉。
+  let lo = d.series.length;
+  let hi = -1;
+  d.series.forEach((s, i) => {
+    if (inWin(s.t)) {
+      if (i < lo) lo = i;
+      hi = i;
+    }
+  });
+  const inside = hi >= lo ? d.series.slice(lo, hi + 1) : [];
+  let drawn: { t: number; p: number }[];
+  if (hi >= lo) {
+    drawn = d.series.slice(Math.max(0, lo - 1), hi + 2);
+  } else {
+    // 窗口里一个点都没有(落在缺口里):只画跨过窗口的那一段。
+    const k = d.series.findIndex((s) => s.t > t1);
+    drawn =
+      k === -1 ? d.series.slice(-1) : d.series.slice(Math.max(0, k - 1), k + 1);
+  }
+  // 不放大时沿用旧规矩:窗口外的标记钉到边上(全程视图的区间本来就按告警定)。
+  const markers = zoomed ? d.markers.filter((m) => inWin(m.ts)) : d.markers;
+  const tiers = d.tradeTiersUsd ?? [];
+  const trades = (d.trades ?? []).filter((x) => inWin(x.ts));
   const ys = [
-    ...d.series.map((s) => s.p),
-    ...d.markers.map((m) => m.price),
+    ...(inside.length > 0 ? inside : drawn).map((s) => s.p),
+    ...markers.map((m) => m.price),
+    ...trades.map((x) => x.price),
     ...(d.resolutionPrice != null ? [d.resolutionPrice] : []),
   ];
   const yMin = Math.max(0, Math.min(...ys) - 0.05);
   const yMax = Math.min(1, Math.max(...ys) + 0.05);
-  const x = (ts: number) =>
+  // 曲线的点不夹:邻点落在框外,由 clipPath 剪;标记、圈和刻度夹到框内。
+  const xRaw = (ts: number) =>
     PAD.l + ((ts - t0) / (t1 - t0)) * (W - PAD.l - PAD.r);
+  const x = (ts: number) => xRaw(Math.min(Math.max(ts, t0), t1));
   const y = (p: number) =>
     PAD.t +
     (1 - (p - yMin) / Math.max(1e-9, yMax - yMin)) * (H - PAD.t - PAD.b);
-  const points = d.series
-    .map((s) => `${x(s.t).toFixed(1)},${y(s.p).toFixed(1)}`)
+  const points = drawn
+    .map((s) => `${xRaw(s.t).toFixed(1)},${y(s.p).toFixed(1)}`)
     .join(" ");
-  const dayLabel = (ts: number) => {
+  // 刻度按跨度换写法:≥2 天只写日期,6 小时以内只写钟点,中间两者都写。
+  const span = t1 - t0;
+  const tickLabel = (ts: number) => {
     const dt = new Date(ts * 1000);
-    return `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`;
+    const md = `${dt.getMonth() + 1}/${dt.getDate()}`;
+    const hm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+    return span >= 2 * 86_400 ? md : span > 6 * 3600 ? `${md} ${hm}` : hm;
   };
-  const ticks = [t0, t0 + (t1 - t0) / 3, t0 + (2 * (t1 - t0)) / 3, t1];
+  const ticks = [t0, t0 + span / 3, t0 + (2 * span) / 3, t1];
+  const anchors = ["start", "middle", "middle", "end"] as const;
   return (
     // 图表区:1px 边 + 圆角 8(§4),不再套一层卡 —— 外面已经是 01 段那张卡了
     <div
@@ -1227,6 +1510,16 @@ function ReplayChart({ d }: { d: ReplayData }) {
         role="img"
         aria-label="market replay"
       >
+        <defs>
+          <clipPath id="replay-plot">
+            <rect
+              x={PAD.l}
+              y={0}
+              width={W - PAD.l - PAD.r}
+              height={H - PAD.b}
+            />
+          </clipPath>
+        </defs>
         {[yMin, (yMin + yMax) / 2, yMax].map((p) => (
           <g key={p}>
             <line
@@ -1249,17 +1542,17 @@ function ReplayChart({ d }: { d: ReplayData }) {
             </text>
           </g>
         ))}
-        {ticks.map((ts) => (
+        {ticks.map((ts, i) => (
           <text
-            key={ts}
+            key={i}
             x={x(ts)}
             y={H - 6}
-            textAnchor="middle"
+            textAnchor={anchors[i]}
             fontSize={11}
             fill="currentColor"
             opacity={0.6}
           >
-            {dayLabel(ts)}
+            {tickLabel(ts)}
           </text>
         ))}
         {d.resolutionPrice != null && (
@@ -1273,6 +1566,24 @@ function ReplayChart({ d }: { d: ReplayData }) {
             opacity={0.5}
           />
         )}
+        {trades.map((tr, i) => {
+          const fill = tr.mappedFromOtherSide ? 1 - tr.price : tr.price;
+          return (
+            <circle
+              key={`t${i}`}
+              cx={x(tr.ts)}
+              cy={y(tr.price)}
+              r={tradeRadius(tr.usd, tiers)}
+              fill="none"
+              stroke={TRADE_RING}
+              strokeWidth={1.25}
+            >
+              <title>
+                {`${t("大额成交（全市场）")} · ${tr.side} ${tr.outcome} @ ${(fill * 100).toFixed(1)}¢${tr.mappedFromOtherSide ? ` (↔ ${(tr.price * 100).toFixed(1)}¢)` : ""} · $${fmtUsd(tr.usd)} · ${timeLabel(tr.ts)}`}
+              </title>
+            </circle>
+          );
+        })}
         <polyline
           points={points}
           fill="none"
@@ -1280,11 +1591,12 @@ function ReplayChart({ d }: { d: ReplayData }) {
           strokeWidth={1.5}
           strokeLinejoin="round"
           opacity={0.85}
+          clipPath="url(#replay-plot)"
         />
-        {d.markers.map((m, i) => (
+        {markers.map((m, i) => (
           <circle
             key={i}
-            cx={x(Math.min(Math.max(m.ts, t0), t1))}
+            cx={x(m.ts)}
             cy={y(m.price)}
             r={MARKER_RADIUS[m.type] ?? MARKER_RADIUS_FALLBACK}
             fill={MARKER_COLOR[m.type] ?? MARKER_FALLBACK}
@@ -1292,7 +1604,7 @@ function ReplayChart({ d }: { d: ReplayData }) {
             strokeWidth={1}
           >
             <title>
-              {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · $${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""}`}
+              {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · $${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""} · ${timeLabel(m.ts)}`}
             </title>
           </circle>
         ))}

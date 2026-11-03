@@ -73,6 +73,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Aggregates the market's consensus/disagreement state, smart-money exposure, split-buy accumulation, fresh-wallet activity and historical alert record.",
   "复盘时光机：已结算市场可点击加载完整时间线——价格曲线 × 本站告警时点 × 结算结果。":
     "Replay time machine: for settled markets, click to load the full timeline — price curve × this site's alert moments × settlement.",
+  "复盘时光机：点一下加载价格曲线——默认近 7 天、1 分钟一个点，叠上本站告警和这段时间该市场的全部大额成交（空心圈），可放大到 24 小时、6 小时；切到「全程」看更早的告警和结算。":
+    "Replay time machine: one click loads the price curve — by default the last 7 days at one point a minute, with this site's alerts and every large fill on the market in that time (rings) overlaid; zoom to 24h or 6h, or switch to All for earlier alerts and settlement.",
   "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量。":
     "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
   "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
@@ -85,6 +87,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
   "回放里的告警点是本站当时真实发出的信号（存证台账），不是事后标注——这正是复盘的意义。":
     "The alert points in a replay are signals this site actually published at the time (evidence ledger), not hindsight annotations — that is the whole point of a replay.",
+  "复盘图只用于展示：近 7 天曲线取自 Polymarket Data API，告警成绩（信号后 1h / 24h 市价、结算验证）仍按 CLOB 价格算，两边偶有几分钱出入不是错；空心圈是市场里所有人的大额成交，不是本站告警。":
+    "The replay chart is for display only: the 7-day curve comes from Polymarket's Data API, while alert scores (market price 1h / 24h after the signal, settlement checks) still use CLOB prices, so a few cents' difference between the two is not an error. Rings are everyone's large fills on the market, not this site's alerts.",
   "分歧只有告警时点可回放，连续状态轨迹刻意不落库（存储红线）；两个告警点之间的空白 ≠ 没有分歧。":
     "Disagreement replays only at alert moments; the continuous state trajectory is deliberately not stored (storage red line). A gap between two alert points ≠ no disagreement.",
 
