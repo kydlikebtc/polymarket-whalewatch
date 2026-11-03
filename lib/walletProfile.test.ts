@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   analyzeTrades,
   fetchRecentTrades,
@@ -66,6 +66,10 @@ describe("analyzeTrades", () => {
 });
 
 describe("fetchRecentTrades", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   // A /v2/activity TRADE row (snake_case; fields the dossier reads).
   const row = (i: number) => ({
     proxy_wallet: "0xabc",
@@ -203,6 +207,7 @@ describe("fetchRecentTrades", () => {
       })
       .mockImplementation(async () => okPage([row(1)]));
     vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const trades = await fetchRecentTrades("0xabc");
     expect(trades).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2); // 1 page + 1 retry
@@ -214,9 +219,43 @@ describe("fetchRecentTrades", () => {
       .mockResolvedValueOnce(okPage([row(1)], "C1"))
       .mockResolvedValue({ ok: false, status: 503 });
     vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(fetchRecentTrades("0xabc")).rejects.toThrow(
       "fetchRecentTrades 503",
     );
     expect(fetchMock).toHaveBeenCalledTimes(3); // page 1 + page 2 twice
+  });
+
+  it("waits out a 429's Retry-After instead of retrying at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+          headers: new Headers({ "Retry-After": "2" }),
+        })
+        .mockImplementation(async () => okPage([row(1)]));
+      vi.stubGlobal("fetch", fetchMock);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const p = fetchRecentTrades("0xabc");
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(fetchMock).toHaveBeenCalledTimes(1); // still waiting
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await p).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not spend the retry on a non-transient status", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 400 });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchRecentTrades("0xabc")).rejects.toThrow(
+      "fetchRecentTrades 400",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

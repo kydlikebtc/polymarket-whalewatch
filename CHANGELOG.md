@@ -59,8 +59,10 @@ dossier, the market card and Telegram bot, and `/pulse`. Three things needed cha
   `/v2/positions` 200, other routes 800) and answers a burst with 429 and `Retry-After`. `fetchWithRetry`
   now waits for that hint, never less than its own backoff and at most 10 s. The wallet-age probe, the
   dossier holdings and the resolved-but-unredeemed read used a bare `fetch` with no retry, so one 429 failed
-  the lookup and left the age badge blank. They now use the shared retry, and their requests appear in the
-  upstream meter.
+  the lookup and left the age badge blank. The dossier's trade-history read had its own second try, made at
+  once, so a 429's `Retry-After` went unread there too. All four now use the shared retry (the trade-history
+  read keeps its two attempts and 15 s timeout, and no longer spends the second one on a 4xx), and their
+  requests appear in the upstream meter.
 - **The daily market aggregate reads the whole day.** v1's `offset` stopped at 3,000 rows, and every sweep
   kept that reach on v2. At the aggregate's $2,000 floor a day's BUY side runs past it: a live sample (40
   fills of $2k or more in 12.5 minutes, 36 of them buys) extrapolates to about 4,000 buys a day. The walk
@@ -84,7 +86,7 @@ Not changed yet, both unmeasured:
   resolved-but-unredeemed read behind the win rate does not send it, so a loser held to zero on an archived
   market would not count.
 
-The suite is now 3137 tests across 242 files.
+The suite is now 3139 tests across 242 files.
 
 ### 2026-11-03 — Upstream audit: the leaderboard and net P&L move to v2 as well; gamma, CLOB and RPC are unchanged
 

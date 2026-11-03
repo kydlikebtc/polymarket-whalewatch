@@ -5,6 +5,7 @@ import {
   readV2Page,
   type V2Page,
 } from "./dataApiV2";
+import { fetchWithRetry } from "./fetchWithRetry";
 
 // The dossier analyses a wallet's most recent 2000 trades. v1 /activity capped
 // a page at 500 (since 2026-07) and was read as four offset pages fired at
@@ -36,46 +37,45 @@ const ActivityTradeSchema = z.object({
 });
 export type ActivityTrade = z.infer<typeof ActivityTradeSchema>;
 
-// One /v2/activity page with a retry. The _cb param busts the CDN's per-URL
-// cache (on v1 it could pin a mis-sorted origin response, so a poisoned cached
-// copy must be avoided), which means every call hits the origin: v1 measured
-// ~3s per 500-row page, occasionally slower — hence the generous timeout plus
-// one retry. `start=1` asks for full history: v2 floors an omitted `start` to
-// three years back. Every page re-sends the same filters (the cursor carries
-// only its anchor and page size).
+// One /v2/activity page. The _cb param busts the CDN's per-URL cache (on v1 it
+// could pin a mis-sorted origin response, so a poisoned cached copy must be
+// avoided), which means every call hits the origin: v1 measured ~3s per
+// 500-row page, occasionally slower — hence the generous timeout. `start=1`
+// asks for full history: v2 floors an omitted `start` to three years back.
+// Every page re-sends the same filters (the cursor carries only its anchor
+// and page size).
+//
+// Two attempts through the shared retry, the same envelope as the immediate
+// second try this used to make, except that a 429 now waits for its
+// Retry-After first: /v2/activity allows 200 req/10s and the scanner's
+// age-badge fan-out reads the same route.
 async function fetchActivityPage(
   wallet: string,
   cursor: string | null,
 ): Promise<V2Page> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const cb =
-      Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
-    const url = dataApiV2PageUrl(
-      "/activity",
-      {
-        user: wallet,
-        type: "TRADE",
-        sort_by: "TIMESTAMP",
-        sort_direction: "DESC",
-        start: 1,
-        _cb: cb,
-      },
-      PAGE_LIMIT,
-      cursor,
-    );
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(15_000),
-        headers: { "User-Agent": "polymarket-monitor" },
-      });
-      if (!res.ok) throw new Error(`fetchRecentTrades ${res.status}`);
-      return readV2Page(await res.json());
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr;
+  const cb =
+    Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+  const url = dataApiV2PageUrl(
+    "/activity",
+    {
+      user: wallet,
+      type: "TRADE",
+      sort_by: "TIMESTAMP",
+      sort_direction: "DESC",
+      start: 1,
+      _cb: cb,
+    },
+    PAGE_LIMIT,
+    cursor,
+  );
+  const res = await fetchWithRetry(url, {
+    attempts: 2,
+    timeoutMs: 15_000,
+    headers: { "User-Agent": "polymarket-monitor" },
+    label: "fetchRecentTrades",
+  });
+  if (!res.ok) throw new Error(`fetchRecentTrades ${res.status}`);
+  return readV2Page(await res.json());
 }
 
 export async function fetchRecentTrades(
