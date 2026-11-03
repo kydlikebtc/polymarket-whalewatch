@@ -314,10 +314,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "Is the engine alive — the public heartbeat and the 30-day continuity clock.",
   "各轮询循环的心跳、最近周期指标、停跳点名；连续覆盖天数时钟（30 天闸门达成记录）。":
     "Heartbeats of every polling loop, recent cycle metrics, stalled-loop callouts; the continuous-coverage clock (with the 30-day gate achievement on record).",
+  "上游数据延迟：Polymarket Data API 自报的各类数据落后多久（全站每分钟最多问一次）——页面数据看起来旧时，分得清是上游慢了还是本站的循环停了。":
+    "Upstream data lag: how far behind each Polymarket Data API feed says it is (asked at most once a minute site-wide) — so when figures look stale you can tell a slow upstream from a stalled loop here.",
   "不进导航（避免拿绿灯占注意力），从 /manage 或直接输 URL 进入；嵌入卡 /embed/status 可外挂到监控墙。":
     "Not in the nav (a green light shouldn't occupy attention) — enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
   "连续性时钟是数据资格声明：战绩类结论的样本从时钟起点起算——断档期间的信号不是没发，是不计入连续记录。":
     "The continuity clock is a data-qualification statement: record-type conclusions sample from the clock's start — signals during outages weren't unsent, they just don't count toward the continuous record.",
+  "上游延迟是 Polymarket 自报的读数，不是本站测的；超过 2 分钟标红、快照旧于 10 分钟不作数，两条线都是本站定的。上游慢了 ≠ 本站停了——那要看心跳表。":
+    "Upstream lag is Polymarket's own reading, not something this site measures; it turns red past 2 minutes, and a snapshot older than 10 minutes doesn't count — both lines are this site's own. A slow upstream ≠ a stalled site: that's what the heartbeat table is for.",
 
   // -------- 订阅方 API
   "把信号接进你自己的系统——API key、webhook、数据集与 MCP。":

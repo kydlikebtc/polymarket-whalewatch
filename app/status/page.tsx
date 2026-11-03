@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { UpstreamStatusReport } from "../../lib/upstreamStatus";
 import { useLang } from "../i18n";
 import { loopMeta } from "../loopMeta";
 import {
@@ -11,6 +12,12 @@ import {
   StatCard,
   StatusDot,
 } from "../ui";
+import { durText } from "./format";
+import {
+  UpstreamCard,
+  UpstreamKpi,
+  UpstreamSlowCallout,
+} from "./UpstreamSection";
 
 // /status —— 公开状态页(参考 status.claude.com 的信息层次:整体横幅 →
 // 逐组件状态 → 事实脚注)。
@@ -22,13 +29,17 @@ import {
 // 有几个 key、存证链到哪一天」是运营内部事,不该对外。
 //
 // 数据源是既有的公开 /api/health(docker healthcheck 与外部 uptime 探针也
-// 用它),零新增接口。
+// 用它)。
 //
 // 历史连续性(60 天条带 + 30 天起算时钟,/api/continuity):数据来自共识
 // 循环逐轮落库的实测时间戳(cycle_metrics,每 5 分钟真实一行)—— 每一格
 // 都有原始行背书,不是推测式 uptime。heartbeats 仍只存当日计数,所以逐
 // 循环的 uptime 曲线依旧不提供:状态页一旦有一个编的数字,它剩下的每个
 // 数字都不值钱了 —— 只画有真序列背书的那一条。
+//
+// 上游健康度(2026-11-03,/api/upstream):Polymarket Data API 自报的数据延迟。
+// 页面数据看起来旧时,心跳表答「本站的循环停没停」,这一格答「上游慢没慢」——
+// 两个问题分开摆,读者不用猜是哪一边。读数和判断见 ./UpstreamSection.tsx。
 
 const REFRESH_MS = 30_000;
 
@@ -72,18 +83,11 @@ interface ContinuityReport {
   gateReached: boolean;
 }
 
-function durText(sec: number | null | undefined): string {
-  if (sec == null) return "—";
-  if (sec < 60) return `${sec}s`;
-  if (sec < 3600) return `${Math.floor(sec / 60)}m`;
-  if (sec < 86_400) return `${(sec / 3600).toFixed(1).replace(/\.0$/, "")}h`;
-  return `${(sec / 86_400).toFixed(1).replace(/\.0$/, "")}d`;
-}
-
 export default function StatusPage() {
   const { t } = useLang();
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [cont, setCont] = useState<ContinuityReport | null>(null);
+  const [upstream, setUpstream] = useState<UpstreamStatusReport | null>(null);
   // 网络失败与「引擎停跳」是两件事:前者是本页自己没拿到数据,后者是被
   // 监控的东西死了。混成一个红条会让读者以为服务挂了,而其实只是他断网。
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -95,6 +99,18 @@ export default function StatusPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    // 上游读数单独走、不挡刷新指示:冷缓存时它要等上游答复(超时最长十几秒),
+    // 而刷新指示说的是本站自己的读数。拿不到就保留上一次的读数 ——
+    // /api/upstream 自己总是答 200(上游没答上来也写在读数里),到这里的失败
+    // 只会是本页断网,那由下面的 /api/health 报。
+    void (async () => {
+      try {
+        const res = await fetch("/api/upstream");
+        if (res.ok) setUpstream((await res.json()) as UpstreamStatusReport);
+      } catch {
+        /* 见上 */
+      }
+    })();
     try {
       // /api/health 在停跳时返回 503 —— 那是**有效响应**,照常解析。
       const res = await fetch("/api/health");
@@ -227,8 +243,11 @@ export default function StatusPage() {
         </div>
       )}
 
-      {/* 三格 KPI（状态页页型）—— 运行时长 / 数据连续性 / 今日断档。
-          值 18px 常规字重、与正文同字体，不加粗、不放大、不用等宽。 */}
+      <UpstreamSlowCallout report={upstream} engineOk={health?.ok === true} />
+
+      {/* 四格 KPI（状态页页型）—— 运行时长 / 数据连续性 / 今日断档 /
+          上游数据延迟。值 18px 常规字重、与正文同字体，不加粗、不放大、
+          不用等宽。窄屏两两一行，四格正好排满。 */}
       <section className="kpi" style={{ marginBottom: "var(--s-5)" }}>
         <StatCard label={t("运行时长")}>
           <div className="kpi-value">
@@ -311,6 +330,8 @@ export default function StatusPage() {
               : t("相邻两轮间隔超过 {t} 即记断档", { t: durText(cont.tolSec) })}
           </div>
         </StatCard>
+
+        <UpstreamKpi report={upstream} />
       </section>
 
       {/* 30 天起算时钟 —— 卡内标题条 → 格子条 → 图例 → 卡底口径条。
@@ -604,6 +625,8 @@ export default function StatusPage() {
           {t("表内的 — 是「判不了」不是零：当日无可用计数。")}
         </div>
       </div>
+
+      <UpstreamCard report={upstream} />
     </main>
   );
 }
