@@ -55,6 +55,10 @@ export interface DiscoveryMemberRow {
   score: number | null;
   winRate: number | null;
   netPnl: number | null;
+  // 全口径盈亏(wallet_stats.economic_pnl:扣了手续费,算上返佣和奖励),和评分
+  // 并排显示,只展示;评分用的是左边的 netPnl。null = 还不知道(没有战绩缓存,
+  // 或缓存早于这一列,下次刷新补上)。
+  economicPnl: number | null;
   updatedAt: number | null;
   tags: WalletTag[];
   // 交易风格(2026-08-28 八件套):lib/walletFingerprint 的 ASCII 标签键,
@@ -161,7 +165,10 @@ export function buildDiscoveryView(
     (
       db
         .prepare(
-          "SELECT address, source, is_whitelist, score, win_rate, realized_pnl, updated_at FROM smart_wallets",
+          `SELECT sw.address, sw.source, sw.is_whitelist, sw.score, sw.win_rate,
+                  sw.realized_pnl, sw.updated_at, ws.economic_pnl
+           FROM smart_wallets sw
+           LEFT JOIN wallet_stats ws ON ws.wallet = lower(sw.address)`,
         )
         .all() as {
         address: string;
@@ -171,6 +178,7 @@ export function buildDiscoveryView(
         win_rate: number | null;
         realized_pnl: number | null;
         updated_at: number | null;
+        economic_pnl: number | null;
       }[]
     ).map((r) => [r.address.toLowerCase(), r]),
   );
@@ -234,6 +242,7 @@ export function buildDiscoveryView(
         score: r.score,
         winRate: r.win_rate,
         netPnl: r.realized_pnl,
+        economicPnl: r.economic_pnl,
         updatedAt: r.updated_at,
         tags: [] as WalletTag[],
         styleTags: poolStyles.get(address)?.tags ?? [],

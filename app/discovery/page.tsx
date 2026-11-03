@@ -64,6 +64,7 @@ interface MemberRow {
   score: number | null;
   winRate: number | null;
   netPnl: number | null;
+  economicPnl?: number | null;
   updatedAt: number | null;
   tags: WalletTag[];
   styleTags?: string[];
@@ -1252,6 +1253,14 @@ export default function DiscoveryPage() {
                 <th className="is-right" style={{ width: 110 }}>
                   {t("净盈亏")}
                 </th>
+                <th className="is-right" style={{ width: 120 }}>
+                  {t("全口径盈亏")}
+                  <HelpMark
+                    tip={t(
+                      "扣了手续费，算上返佣和奖励（官方 economic_pnl）。只展示，评分按左边的净盈亏算。",
+                    )}
+                  />
+                </th>
                 <th className="is-right" style={{ width: 110 }}>
                   {t("最近确认")}
                   <HelpMark
@@ -1324,6 +1333,27 @@ export default function DiscoveryPage() {
                         <span className="muted">—</span>
                       )}
                     </td>
+                    {/* 全口径同样是盈亏方向，涨绿跌红照旧；只展示，不进评分。 */}
+                    <td
+                      className="mono is-right"
+                      data-label={t("全口径盈亏")}
+                      style={
+                        a.economicPnl != null
+                          ? {
+                              color:
+                                a.economicPnl >= 0
+                                  ? "var(--ww-up)"
+                                  : "var(--ww-down)",
+                            }
+                          : undefined
+                      }
+                    >
+                      {a.economicPnl != null ? (
+                        fmtSignedUsdCompact(a.economicPnl)
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
                     <td className="mono is-right" data-label={t("最近确认")}>
                       {a.updatedAt != null ? (
                         fmtAgo(a.updatedAt, t)
@@ -1333,20 +1363,20 @@ export default function DiscoveryPage() {
                     </td>
                   </tr>
                   {expanded.has(a.address) && (
-                    <EvidenceDetailRows evidence={a.evidence} colSpan={6} />
+                    <EvidenceDetailRows evidence={a.evidence} colSpan={7} />
                   )}
                 </Fragment>
               ))}
               {loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     <div className="ds-empty">{t("加载中…")}</div>
                   </td>
                 </tr>
               )}
               {!loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     <div className="ds-empty">
                       {rows.length === 0
                         ? t(
@@ -1376,7 +1406,7 @@ export default function DiscoveryPage() {
               压到一行:两种成因用最短句式列全。 */}
           <div className="note-strip">
             {t(
-              "— 是「判不了」不是零：评分 / 胜率 / 净盈亏 = 尚无战绩快照；最近确认 = 来源未记录时间。",
+              "— 是「判不了」不是零：评分 / 胜率 / 净盈亏 / 全口径盈亏 = 尚无战绩快照；最近确认 = 来源未记录时间。",
             )}
           </div>
         </div>

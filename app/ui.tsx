@@ -1152,6 +1152,7 @@ export type WalletStatsLite = {
   truncated: boolean;
   marketsTraded: number | null; // distinct markets traded; high = automated operator
   isMarketMaker: boolean; // high-frequency market maker/bot — win rate skipped, labeled instead
+  economicPnl?: number | null; // all-in P/L (after fees, plus rebates and rewards); display only, absent/null = unknown
 };
 
 export type SmartInfoLite = { score: number | null; isWhitelist: boolean };
@@ -1205,14 +1206,23 @@ export function WalletStatsBadge({
       </span>
     );
   }
+  // The all-in figure rides in the tooltip beside the net P/L, never in the
+  // badge text: the badge shows what the score reads.
+  const allIn =
+    stats?.economicPnl != null
+      ? t("\n全口径 {v}：扣了手续费，算上返佣和奖励（只展示，评分不用它）", {
+          v: fmtSignedUsdCompact(stats.economicPnl),
+        })
+      : "";
   // High-frequency market maker / bot: win rate is meaningless and uncomputable,
   // so we skip it entirely and label the wallet (see lib/walletStats). Must come
   // BEFORE the settledCount===0 branch (a market maker has no fetched positions).
   if (stats && stats.isMarketMaker) {
-    const mmTitle = t(
-      "🤖 高频做市 / 机器人：交易过 {n} 个不同市场，胜率不适用（做市赚点差、非定向下注）\n盈亏为净盈亏（官方 user-pnl 口径）",
-      { n: stats.marketsTraded?.toLocaleString() ?? t("海量") },
-    );
+    const mmTitle =
+      t(
+        "🤖 高频做市 / 机器人：交易过 {n} 个不同市场，胜率不适用（做市赚点差、非定向下注）\n盈亏为净盈亏（官方 user-pnl 口径）",
+        { n: stats.marketsTraded?.toLocaleString() ?? t("海量") },
+      ) + allIn;
     const mmTone = stats.netPnl != null && stats.netPnl < 0 ? "down" : "up";
     return (
       <span className="mono" style={{ whiteSpace: "nowrap" }}>
@@ -1249,19 +1259,20 @@ export function WalletStatsBadge({
   // sum — the tooltip spells that out. null netPnl = value was unavailable.
   const pct = stats.winRate != null ? Math.round(stats.winRate * 100) : null;
   const tone = stats.netPnl != null && stats.netPnl < 0 ? "down" : "up";
-  const title = stats.truncated
-    ? t(
-        "已结算 {n}+ 市场 · 胜率/ROI 无法可靠统计（结算过多，只取到按盈亏排序的最赚一部分）\n盈亏为净盈亏（官方 user-pnl 口径，不受截断影响）",
-        { n: stats.settledCount },
-      )
-    : t("已结算 {n} 市场", { n: stats.settledCount }) +
-      (pct != null ? t(" · 胜率 {pct}%", { pct }) : "") +
-      (stats.roi != null
-        ? t(" · ROI {roi}%", { roi: (stats.roi * 100).toFixed(1) })
-        : "") +
-      t(
-        "\n盈亏数字为净盈亏（已实现+浮动，官方 user-pnl 口径），非上面的已结算口径",
-      );
+  const title =
+    (stats.truncated
+      ? t(
+          "已结算 {n}+ 市场 · 胜率/ROI 无法可靠统计（结算过多，只取到按盈亏排序的最赚一部分）\n盈亏为净盈亏（官方 user-pnl 口径，不受截断影响）",
+          { n: stats.settledCount },
+        )
+      : t("已结算 {n} 市场", { n: stats.settledCount }) +
+        (pct != null ? t(" · 胜率 {pct}%", { pct }) : "") +
+        (stats.roi != null
+          ? t(" · ROI {roi}%", { roi: (stats.roi * 100).toFixed(1) })
+          : "") +
+        t(
+          "\n盈亏数字为净盈亏（已实现+浮动，官方 user-pnl 口径），非上面的已结算口径",
+        )) + allIn;
   return (
     <span className="mono" style={{ whiteSpace: "nowrap" }}>
       {trophy}

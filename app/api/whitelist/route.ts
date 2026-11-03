@@ -5,7 +5,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // The full smart-money whitelist for the clickable dialog: address + the same
-// score/winRate/netPnl the tags carry, sorted best-score first. Small
+// score/winRate/netPnl the tags carry (plus the all-in economicPnl shown beside
+// them), sorted best-score first. Small
 // table (hundreds of rows), so serving it whole is cheap.
 export async function GET() {
   try {
@@ -18,6 +19,8 @@ export async function GET() {
           score: t.score,
           winRate: t.winRate,
           netPnl: t.netPnl,
+          // All-in P/L beside the score's net P/L (display only).
+          economicPnl: t.economicPnl ?? null,
           isWhitelist: t.isWhitelist,
           // Surfaced so the dialog can explain why consensus groups shrank
           // after P0.5: MM-tagged members stay in the pool but never vote.

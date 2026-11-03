@@ -288,6 +288,44 @@ describe("openDb", () => {
     expect(n).toBe(1);
   });
 
+  it("adds economic_pnl to an existing wallet_stats table and keeps the cached rows", () => {
+    const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
+    const path = join(dir, "t.sqlite");
+    try {
+      // A current database from before the column: open it once (schema at the
+      // present wallet_stats_v, so no purge), cache a row, drop the column.
+      const before = openDb(path);
+      before
+        .prepare(
+          `INSERT INTO wallet_stats (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at)
+           VALUES ('0xaaa', 0.6, 1000, 0.2, 10, 0, 20, 1000)`,
+        )
+        .run();
+      before.prepare("ALTER TABLE wallet_stats DROP COLUMN economic_pnl").run();
+      before.close();
+
+      const db = openDb(path);
+      const cols = (
+        db.prepare("PRAGMA table_info(wallet_stats)").all() as {
+          name: string;
+        }[]
+      ).map((c) => c.name);
+      expect(cols).toContain("economic_pnl");
+      // No version bump: the cached row survives and reads NULL (unknown)
+      // until its next refresh.
+      expect(
+        db
+          .prepare(
+            "SELECT realized_pnl, economic_pnl FROM wallet_stats WHERE wallet = '0xaaa'",
+          )
+          .get(),
+      ).toEqual({ realized_pnl: 1000, economic_pnl: null });
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("adds the source column to a legacy smart_wallets table and backfills auto rows only", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "t.sqlite");

@@ -56,8 +56,12 @@ export const DICT_WALLET: Record<string, string> = {
     "{n}+ settled markets · too many, win rate unreliable",
   "{n} 个已结算市场": "{n} settled markets",
   净盈亏: "Net PnL",
-  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致。不扣手续费，也不含返佣和奖励；扣费后的全口径见下方「盈亏拆解」":
-    "Net P/L on Polymarket's profile basis (realized + unrealized on open positions), from the official user-pnl curve — matches the profile's Profit/loss figure. It does not deduct fees and excludes rebates and rewards; the all-in figure after fees is under P/L breakdown below",
+  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致，评分用的就是它。不扣手续费，也不含返佣和奖励；扣费后的全口径在这张卡最后一行，拆开看见下方「盈亏拆解」":
+    "Net P/L on Polymarket's profile basis (realized + unrealized on open positions), from the official user-pnl curve — matches the profile's Profit/loss figure, and it is what the score uses. It does not deduct fees and excludes rebates and rewards; the all-in figure after fees is on this card's last line, broken down under P/L breakdown below",
+  // 全口径和评分并存(2026-11-03):净盈亏卡最后一行
+  全口径: "All-in",
+  "全口径盈亏：扣了手续费，算上返佣和奖励（官方 economic_pnl）。只展示，和评分并存；评分按上面的净盈亏算。":
+    "All-in P/L: after fees, with rebates and rewards (Polymarket's economic_pnl). Shown alongside the score, never in it; the score uses the net P/L above.",
   "已结算 ROI": "Settled ROI",
   "PUSD 现金余额": "PUSD cash balance",
   "Polymarket 账户内未下注的现金（链上 PUSD 余额，实时查询）":

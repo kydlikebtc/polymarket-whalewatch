@@ -160,8 +160,8 @@ export const DICT_ALERTS: Record<string, string> = {
   白名单范围: "Whitelist scope",
   "做市机器人判定：成交市场数 ≥ 1000":
     "Market-maker rule: traded in ≥ 1,000 markets",
-  "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 净盈亏的「—」是判不了、不是 0。":
-    '"No vote" = a market maker: inventory rebalancing is not a directional view, so it does not count toward consensus / disagreement votes. A dash under Score / Win rate / Net PnL means undecidable, not 0.',
+  "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 两列盈亏的「—」是判不了、不是 0。":
+    '"No vote" = a market maker: inventory rebalancing is not a directional view, so it does not count toward consensus / disagreement votes. A dash under Score / Win rate / either PnL column means undecidable, not 0.',
 
   // 2026-10-30 UI 评审落地:推送三态、口径标签、空态
   "市价验证 · 不是你的成交": "Checked at market price · not your fills",
