@@ -65,8 +65,9 @@ computation changed.** This batch only changes how trades are fetched.
   (size × price ≥ `filter_amount`), wallets come back lowercase, and camelCase params are also accepted.
 
 Not in this batch: `/activity` (wallet dossier, wallet age), `/positions` and `/closed-positions` (holdings,
-wallet stats), `/traded` and `/v1/leaderboard` (the daily seed) are retired v1 routes too and are not migrated
-here.
+wallet stats) and `/traded` (market-maker classification) are retired v1 routes too and are not migrated here.
+`/v1/leaderboard` (the daily seed) is on the guide's retirement list as well, but it still answered HTTP 200 on
+2026-11-03, so it is left as it is.
 
 The suite is now 3096 tests across 241 files.
 
