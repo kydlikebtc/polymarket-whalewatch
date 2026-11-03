@@ -38,6 +38,42 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Market card: who holds the market, and whether they are up or down
+
+The market card's retained exposure (section 02) is inferred from the last 24 hours of trades, so it only
+sees wallets that traded in that window. A new section 03 shows the official holder list instead, from Data
+API v2: the top 100 holders on each side by shares, with entry price, value and unrealized P/L, tags for
+members of the smart-money pool (score and win rate; market makers labelled and left out of the smart-money
+totals), a flag for wallets that hold both sides, and the market's open interest with the share held by its
+ten largest holders. Like the replay, it loads only when clicked: one `/v2/holders` and one `/v2/oi` request
+per view, shared for two minutes per market, under the replay's rate limit. The sections after it are
+renumbered 04–06, and the `/market` landing page lists it.
+
+Checked live before building on it:
+
+- **Only the `include_pnl=true` variant is used.** Its amounts matched `/v2/positions` for every wallet
+  compared. The default variant returned different amounts and display names for the same wallets (one:
+  62,344 shares, against 396,552 in both other reads). With P&L the amounts are per-side gross balances, so a
+  hedged wallet is listed on both sides; the table flags it instead of netting it.
+- **The neg-risk burn address is not a holder.** On neg-risk markets the largest "No holder" was
+  `0xa5ef…2966`, at zero cost, with 13.2 million shares in one market. That is the neg-risk adapter's
+  `NO_TOKEN_BURN_ADDRESS` (`bytes20(keccak256("NO_TOKEN_BURN_ADDRESS"))`, recomputed locally): converted No
+  shares are sent there to be voided. Shown as served, every neg-risk market would have had a phantom holder
+  with millions in paper profit, and the top-10 share would have passed 100%, because open interest leaves
+  that address out (one market's open interest was $3,918 while the address held $13.2 million of its No
+  shares). It is dropped, and the section says so.
+- **One cost basis per row.** The upstream `avg_price` includes fees; `entry_cost_usdc` and `unrealized_pnl`
+  do not. The average shown is `entry_cost_usdc / shares`, so price and P/L agree. A zero cost shows `—`
+  rather than a profit equal to the whole value.
+- `/v2/oi` answers for a single `condition`. A two-id list silently returned only the global figure, so the
+  route asks for one market.
+
+Also fixed: the P/L column of the dossier's holdings table was meant to be green or red but rendered in the
+body colour, because the colour class sat on the table cell, where `.ds-table td` overrides it. It now sits on
+the text, as in the new table.
+
+The suite is now 3168 tests across 244 files.
+
 ### 2026-11-03 — Feature review against v2: combo fills stay out of the signals, 429s are waited out, the daily aggregate covers the whole day
 
 With every route on v2, each feature that reads Polymarket was checked against the v2 reference and the live

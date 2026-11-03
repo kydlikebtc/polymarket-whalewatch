@@ -242,6 +242,7 @@ State lives in one SQLite file (38 tables). Most of it is **rebuildable cache** 
 - [x] Smart-money self-test (`/selftest`): any visitor wallet judged against the exact admission gate ("below bar" and "unjudgeable" strictly separate), pool percentiles, a click-to-load dossier block, and a zero-upstream shareable embed card — shipped behind a 24h verdict cache and the dossier's rate-limit budget
 - [x] Verifiable digest chain: per-day rows on `/api/record`, a `signal_id` column in the public CSV, a rule-set fingerprint, and a one-click recompute on `/record` (the "recompute it yourself" line was previously impossible to act on — the export had no ids)
 - [x] Content engine reaches Telegram: daily pulse board, daily scorecard and the weekly report card as opt-in delivery kinds, alongside the upstream-call meter and a heartbeat for the market-daily loop
+- [x] Market-card holders view on Data API v2: the official top 100 holders per side with entry price, value and unrealized P/L, smart-pool tags, a flag for wallets on both sides, and the top-10 share of open interest — click-to-load, two upstream requests per view
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 

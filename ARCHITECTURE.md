@@ -193,7 +193,7 @@ bought early and cheap; category-board specialists). Candidates then face
 ### D. Consensus, disagreement, and market-flow analysis
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
-`marketBrief.ts` · `marketCard.ts` · `cycleMetrics.ts`
+`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -202,6 +202,10 @@ contested market can never render as two independent consensus signals.
 `netPosition.ts` defines net exposure by cost basis rather than raw `buyUsd − sellUsd` cash flow, which
 was the fix that eliminated phantom "net buys". `marketCard.ts` is shared verbatim between
 `/api/market/[conditionId]` and the Telegram bot's card reply, so the two surfaces cannot drift.
+`marketHolders.ts` is the stock view beside that flow view: Data API v2's official holder list (top 100 per
+side, with P&L) and open interest, loaded on click from the market card through
+`/api/market/[conditionId]/holders`. It drops the neg-risk adapter's No-token burn address, which the
+upstream lists as a zero-cost holder.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
