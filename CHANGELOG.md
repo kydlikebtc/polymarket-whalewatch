@@ -37,6 +37,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Polymarket retired Data API v1: the trade feed moves to `/v2/trades`
+
+From 2026-11-02 the retired Data API v1 routes answer HTTP 410 Gone. Polymarket's
+[migration guide](https://docs.polymarket.com/migrate/data-api-v1-to-v2) had set the retirement for 2026-10-24.
+The scanner showed "getTradesWindow 410" and kept its last good snapshot. The same fetch feeds the alert loop,
+consensus, the firehose discovery pass, the paper follow engine, the daily market aggregation, `/accumulation`,
+the market card and the early-winner sweep, so all of them stopped seeing new trades. **No published figure or
+computation changed.** This batch only changes how trades are fetched.
+
+- **New route, same filters.** Every `/trades` read now calls `/v2/trades` with the same filters in v2's
+  spelling: `filter_type=CASH`, `filter_amount`, `taker_only`, `side`. Market sweeps use `condition` in place of
+  v1's `market`, which v2 rejects with a 400.
+- **Cursor paging.** v2 also rejects `offset` with a 400. Walks follow the opaque `pagination.next_cursor` and
+  stop only when it is `null`. On v2 a short or empty page is not the end of the feed, so the old "short page =
+  last page" test is gone.
+- **Same rows downstream.** v2 rows are snake_case inside a `{data, pagination}` envelope. `parseTradesPage`
+  maps them back to the internal `Trade` (`token_id` → `asset`, `condition_id` → `conditionId`, and so on), so
+  dedup keys, stored rows and every consumer are unchanged. Malformed rows are still dropped one by one.
+- **Same reach.** v2 has no offset cap, but each walk keeps v1's 3,000-row reach (`MAX_TRADES_DEPTH`; 13 pages
+  of 250 for the per-market sweeps). Going deeper would change both what a truncated window covers and the
+  request bill, so it is left for a separate decision.
+- **Retries.** The first page still shrinks on a persistent timeout (250 → 125 → 60). A later page can no
+  longer shrink, because its cursor fixes the page size, so it degrades to the fetched prefix as before. A
+  cursor the server rejects mid-walk, or one that does not advance, also ends the walk as a truncated window.
+- **Checked live on 2026-11-03:** `/v2/trades` is newest-first, every row clears the CASH floor
+  (size × price ≥ `filter_amount`), wallets come back lowercase, and camelCase params are also accepted.
+
+Not in this batch: `/activity` (wallet dossier, wallet age), `/positions` and `/closed-positions` (holdings,
+wallet stats) and `/traded` (market-maker classification) are retired v1 routes too and are not migrated here.
+`/v1/leaderboard` (the daily seed) is on the guide's retirement list as well, but it still answered HTTP 200 on
+2026-11-03, so it is left as it is.
+
+The suite is now 3096 tests across 241 files.
+
 ### 2026-10-30 — UI pass: shorter page heads, one refresh control, errors that say what happened
 
 A pass over every public page, following a heuristic review of the interface (Nielsen's ten heuristics,

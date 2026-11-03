@@ -240,31 +240,74 @@ describe("fetchRecentlyClosedMarkets", () => {
 });
 
 describe("fetchMarketTrades", () => {
-  it("paginates the market-filtered feed and flags the offset-cap truncation", async () => {
-    const page = (n: number) =>
-      Array.from({ length: 250 }, (_, i) => trade({ timestamp: n * 1000 + i }));
-    const fetcher = vi.fn(async (_url: string) => ({
-      ok: true,
-      json: async () => page(1),
-    }));
+  // /v2/trades serves snake_case rows inside a {data, pagination} envelope.
+  const v2Row = (t: Trade) => ({
+    proxy_wallet: t.proxyWallet,
+    side: t.side,
+    token_id: t.asset,
+    condition_id: t.conditionId,
+    size: t.size,
+    price: t.price,
+    timestamp: t.timestamp,
+    title: t.title,
+    slug: t.slug,
+    event_slug: t.eventSlug,
+    outcome: t.outcome,
+    outcome_index: t.outcomeIndex,
+    transaction_hash: t.transactionHash,
+  });
+  const v2Page = (rows: Trade[], next: string | null) => ({
+    ok: true,
+    json: async () => ({
+      data: rows.map(v2Row),
+      pagination: { has_more: next != null, next_cursor: next },
+    }),
+  });
+
+  it("walks the condition-scoped v2 feed by cursor and flags the depth-budget truncation", async () => {
+    let n = 0;
+    const fetcher = vi.fn(async (_url: string) =>
+      v2Page(
+        Array.from({ length: 250 }, (_, i) => trade({ timestamp: 1000 + i })),
+        `c${++n}`,
+      ),
+    );
     const r = await fetchMarketTrades("0xc1", {
       minUsd: 500,
       fetcher: fetcher as never,
     });
-    // full pages until offset would pass 3000: offsets 0..3000 = 13 pages
+    // Same reach as v1's offsets 0..3000 at 250 rows/page = 13 pages.
     expect(fetcher.mock.calls.length).toBe(13);
     expect(r.truncated).toBe(true);
-    expect(fetcher.mock.calls[0][0]).toContain("market=0xc1");
-    expect(fetcher.mock.calls[0][0]).toContain("filterAmount=500");
+    const first = new URL(fetcher.mock.calls[0][0]);
+    expect(first.pathname).toBe("/v2/trades");
+    expect(first.searchParams.get("condition")).toBe("0xc1");
+    expect(first.searchParams.get("filter_amount")).toBe("500");
+    // v2 rejects both v1 spellings with 400.
+    expect(first.searchParams.get("market")).toBeNull();
+    expect(first.searchParams.get("offset")).toBeNull();
+    const second = new URL(fetcher.mock.calls[1][0]);
+    expect(second.searchParams.get("cursor")).toBe("c1");
+    expect(second.searchParams.get("condition")).toBe("0xc1");
   });
 
-  it("stops on a short page without the truncation flag", async () => {
-    const fetcher = vi.fn(async () => ({
-      ok: true,
-      json: async () => [trade()],
-    }));
+  it("stops when next_cursor is null, without the truncation flag", async () => {
+    const t = trade();
+    const fetcher = vi.fn(async () => v2Page([t], null));
     const r = await fetchMarketTrades("0xc1", { fetcher: fetcher as never });
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(r.truncated).toBe(false);
+    expect(r.trades).toEqual([t]); // snake_case row mapped back to the Trade
+  });
+
+  it("keeps walking past an empty page that still carries a cursor", async () => {
+    const t = trade();
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([], "c1"))
+      .mockResolvedValueOnce(v2Page([t], null));
+    const r = await fetchMarketTrades("0xc1", { fetcher: fetcher as never });
+    expect(fetcher).toHaveBeenCalledTimes(2);
     expect(r.truncated).toBe(false);
     expect(r.trades).toHaveLength(1);
   });

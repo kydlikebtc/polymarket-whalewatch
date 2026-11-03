@@ -43,7 +43,7 @@ consumer per token, so run one or the other.
 
 ```text
                        Polymarket public APIs (no auth, no keys)
-   data-api /trades · /positions · /closed-positions · /activity · /v1/leaderboard
+   data-api /v2/trades · /positions · /closed-positions · /activity · /v1/leaderboard
    gamma /markets · /events        clob /prices-history · /book
    user-pnl-api                    Polygon public RPC (PUSD balance)
                                       │
@@ -99,6 +99,15 @@ Every outbound request goes through here. `fetchWithRetry` owns the single backo
 summarized in a warning rather than poisoning the page — the older all-or-nothing fallback returned raw
 rows and let `NaN` notionals slip past every filter, because every `NaN` comparison is false, and fired
 `$NaN` alerts.
+
+Polymarket retired Data API v1 (old routes answer HTTP 410 from 2026-11-02), so every trade read goes to
+`/v2/trades`, and `polymarket.ts` is the only place that knows its contract. `tradesPageUrl` builds each
+page (snake_case filters, `condition` for one market, never `offset`, which v2 rejects with a 400), and
+`parseTradesPage` reads the `{data, pagination}` envelope and maps the snake_case rows back to the
+internal camelCase `Trade`, so dedup keys and stored rows did not change. Walks follow the opaque
+`pagination.next_cursor` and stop only when it is `null`: on v2 a short or empty page is not the end of
+the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) even though v2 has no offset cap,
+so coverage and the request bill did not change with the migration.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -442,7 +451,8 @@ backtesting needs a trade archive the project has deliberately not built.
 
 **Fetch low, filter in memory — because a high `filterAmount` times out.** The Data API's server-side
 amount filter is fast when matches are dense and times out around 5.75 seconds (408) when they are sparse,
-because it scans deep history to fill a page. So both `/api/scan` and the alert loop always fetch at a
+because it scans deep history to fill a page. (Measured on v1; `/v2/trades` keeps the same floor until it
+is re-measured.) So both `/api/scan` and the alert loop always fetch at a
 `SAFE_FLOOR` of $10,000 and apply the user's higher threshold and side filter in memory. The low-floor
 result is a strict superset, so the filtered output is exact — and changing amount or side is instant with
 no refetch. `scanFloor.quantizeFloor` snaps the floor to fixed steps so the cache key space stays bounded.
