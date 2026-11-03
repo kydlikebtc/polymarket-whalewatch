@@ -48,6 +48,8 @@ import {
 } from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
+import { runComboPass } from "../lib/comboFills";
+import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
   createBackfillState,
@@ -736,6 +738,36 @@ export function startAlertEngine(): void {
   }
   // 200s 首跑:排在每日市场聚合(150s)之后,启动时不和它抢上游。
   setTimeout(smartPositionsLoop, 200_000);
+
+  // --- 组合单雷达(/combos,2026-11-03) ---------------------------------
+  // 每分钟读一次成交流里新出现的组合单成交(≥ $1,000;主告警一直跳过它们),
+  // 给新组合单查腿、刷新还没结算完的(lib/comboFills.ts)。只收下来给页面看,
+  // 不进告警、信号和战绩。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同:展示页的上游故障不该让 /api/health
+  // 变红、冻结对外投递。每轮的情况存在 config(combo_poll),页面超过 15 分钟
+  // 没读到成交流自己标琥珀。
+  const COMBO_TICK_MS = COMBO_POLL_SEC * 1000;
+  async function comboLoop() {
+    try {
+      const r = await runComboPass(db);
+      const line =
+        `[combos] +${r.inserted} fills · ${r.detailsOk} legs fetched` +
+        (r.refreshed > 0 ? ` · ${r.refreshed} refreshed` : "") +
+        (r.detailsFailed > 0 ? ` · ${r.detailsFailed} lookups failed` : "") +
+        (r.gap ? ` · feed gap after ${r.pages} pages` : "") +
+        (r.ok ? "" : ` · feed failed (${r.error})`);
+      if (!r.ok || r.gap || r.detailsFailed > 0) console.warn(line);
+      else if (r.inserted > 0 || r.detailsOk > 0 || r.refreshed > 0) {
+        console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] combo pass failed", e);
+    }
+    setTimeout(comboLoop, COMBO_TICK_MS);
+  }
+  // 220s 首跑:排在持仓快照(200s)之后。
+  setTimeout(comboLoop, 220_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

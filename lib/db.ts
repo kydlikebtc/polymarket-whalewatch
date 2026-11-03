@@ -862,6 +862,17 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_smart_positions_fetched ON smart_positions(fetched_at);
     CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, PRIMARY KEY (day, condition_id, outcome_index));
   `);
+  // 组合单雷达(2026-11-03,lib/comboFills.ts)。combo_fills 是成交流里一直被跳过
+  // 的组合单(串关)成交,单独收下、留 90 天;combos / combo_legs 是每个组合单的
+  // 腿(按钱包查到的),腿价乘积只记第一次查到的那一刻。三张都只给 /combos 展示,
+  // 不进告警、信号和战绩;删了只丢展示历史(成交流不会回放)。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS combo_fills (key TEXT PRIMARY KEY, tx_hash TEXT NOT NULL, wallet TEXT NOT NULL, combo_id TEXT NOT NULL, position_id TEXT NOT NULL, side TEXT NOT NULL, size REAL NOT NULL, price REAL NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL, title TEXT, name TEXT);
+    CREATE INDEX IF NOT EXISTS idx_combo_fills_ts ON combo_fills(ts);
+    CREATE INDEX IF NOT EXISTS idx_combo_fills_combo ON combo_fills(combo_id);
+    CREATE TABLE IF NOT EXISTS combos (combo_id TEXT PRIMARY KEY, legs_total INTEGER, yes_position_id TEXT, no_position_id TEXT, legs_product REAL, product_at INTEGER, status TEXT, legs_resolved INTEGER, first_fetched_at INTEGER, fetched_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, next_try_at INTEGER, last_error TEXT);
+    CREATE TABLE IF NOT EXISTS combo_legs (combo_id TEXT NOT NULL, leg_index INTEGER NOT NULL, position_id TEXT, condition_id TEXT, market_id TEXT, outcome_index INTEGER, outcome TEXT, question TEXT, slug TEXT, event_slug TEXT, event_title TEXT, end_date TEXT, status TEXT, resolved_at INTEGER, price REAL, PRIMARY KEY (combo_id, leg_index));
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
