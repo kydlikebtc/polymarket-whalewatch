@@ -70,7 +70,10 @@ dossier, the market card and Telegram bot, and `/pulse`. Three things needed cha
   and the day was stored truncated. The once-a-day sweep now has a 20,000-row budget per side
   (`getTradesWindow`'s new `maxDepth`; the page guard is sized from it). The scanner, accumulation board
   and consensus loop keep 3,000 rows, because a cursor walk is sequential and they run on demand or every
-  five minutes.
+  five minutes. Days already stored are not re-read and keep their truncated flag, which `/pulse` shows as
+  a lower-bound notice. Its volume-surge baseline averages a market's last 14 days without looking at that
+  flag, so for up to two weeks after deploying, a complete day can be measured against truncated ones and
+  its surge can read high.
 
 Checked and left as they are: the leaderboard and net P&L reads from the previous batch; the `1970-01-01` end
 date v2 sends on a position when gamma has none (no screen shows it); and the v1-era low fetch floor. That
