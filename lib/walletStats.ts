@@ -251,15 +251,19 @@ export async function fetchResolvedOpenPositions(
 // route)" — the curve a profile page draws, and the `p` this function used to
 // read from the legacy host user-pnl-api.polymarket.com.
 //
-// Why it moved (checked live 2026-11-03): the legacy host is undocumented and
-// had frozen — it served series that ended on 2026-10-12, and answered the
-// other requests (every cache-busted one among them) with a client error. On
-// the same dates v2's `trade_pnl` matched the legacy `p` (to the dollar on a
-// $22.05m wallet, within $30 on a $408.6k one).
+// Why it moved (checked live 2026-11-03): the legacy host is undocumented, and
+// fresh requests to it (a random parameter, so no cache can answer) now get a
+// client error. Earlier probes had it serving series that ended on 2026-10-12,
+// but those went through a probe tool that drops cache-busters and can serve
+// cached copies, so when it really stopped is not known. On the dates both
+// cover, v2's `trade_pnl` matched the legacy `p` (to the dollar on a $22.05m
+// wallet, within $30 on a $408.6k one).
 //
-// `_cb` busts the CDN's per-URL cache, which pins this route: the plain URL for
-// one wallet served a series that ended a month earlier, while the same request
-// with a cache-buster ended that day. v2 ignores unknown params.
+// `_cb` makes every request a URL nobody has asked for before. Probes of the
+// plain URL came back stale (one wallet's series ended weeks early) while the
+// same URL with a random parameter was current; the probe tool turned out to
+// cache too, so which layer held the old copy is not settled. A never-seen URL
+// gets past either. v2 ignores unknown params.
 //
 // A point's amount is `null` while its source is not covered yet ("never
 // zero"), so the newest numeric `trade_pnl` wins. Returns null when there is

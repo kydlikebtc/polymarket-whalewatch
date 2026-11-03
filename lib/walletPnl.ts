@@ -17,9 +17,12 @@ import { fetchWithRetry } from "./fetchWithRetry";
 //     档案上方的「净盈亏」和评分用的就是它(lib/walletStats.fetchUserPnl)。
 //   - 全口径 economic_pnl = position_pnl + wallet_income;wallet_income = 挂单
 //     返佣 + 吃单返佣 + 流动性奖励 + 持仓收益 + 推荐收入。
-//   - interval=max 不是「更长」:同一个钱包它比 all 少、而且停在 9 天前,不用。
-//   - /v2/user-stats 的 all_time_pnl 落后几天到一个多月,不用;join_date 可能是
-//     null(文档:未知是正常状态),曲线也可能比 join_date 更早开始。
+//   - interval=max 与 all 给的是同一条线(11-03 带随机参数实测,点数、首尾都
+//     一样)。早先记过「max 停在 9 天前」,那是探测工具缓存了旧副本,不是上游。
+//   - /v2/user-stats 的 all_time_pnl 是一个带时间戳的盈亏点,读到的副本落后几天
+//     到一个多月(这个路由带不了缓存破坏参数,见 fetchProfileStats,所以分不清是
+//     上游还是缓存),不用;join_date 可能是 null(文档:未知是正常状态),曲线
+//     也可能比 join_date 更早开始。
 //   - 做市商赚的点差落在已实现盈亏里,这里分得出来的只有官方单列的返佣和奖励。
 
 const num = z.number().finite();
@@ -121,8 +124,8 @@ const newCacheBust = () =>
   Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
 
 /**
- * 全历史日线,一次请求。带 `_cb`:这个路由的 CDN 会把同一个 URL 钉在旧响应上
- * (见 lib/walletStats.fetchUserPnl)。老钱包几百 KB,超时放宽到 15 秒。
+ * 全历史日线,一次请求。带 `_cb`(见 lib/walletStats.fetchUserPnl):每次一个
+ * 从没请求过的 URL,中间哪一层缓存都碰不到。老钱包几百 KB,超时放宽到 15 秒。
  */
 export async function fetchPnlHistory(
   wallet: string,
@@ -175,13 +178,16 @@ export function parseProfileStats(raw: unknown): ProfileStats | null {
   };
 }
 
+/**
+ * 注册日期、最大单笔盈利、浏览量、交易过的市场数。**不带 `_cb`**:/v2/user-stats
+ * 对不认识的参数答 4xx(11-03 实测,带 `nocache` 的请求两次都被拒,同一 URL
+ * 不带就是 200;别的 v2 路由带 `nocache` 都照答)。这几项旧一点无妨,
+ * lib/walletStats 读同一个路由也从来不带。
+ */
 export async function fetchProfileStats(
   wallet: string,
 ): Promise<ProfileStats | null> {
-  const url = dataApiV2Url("/user-stats", {
-    user: wallet,
-    _cb: newCacheBust(),
-  });
+  const url = dataApiV2Url("/user-stats", { user: wallet });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
     headers: { "User-Agent": "polymarket-monitor" },

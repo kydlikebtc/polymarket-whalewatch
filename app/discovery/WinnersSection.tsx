@@ -328,10 +328,9 @@ export default function WinnersSection({
                   borderBottom: "1px solid var(--ww-border)",
                 }}
               >
-                {t(
-                  "上游这次混进了 {n} 行时间窗之外的旧记录（CDN 缓存），已剔除。",
-                  { n: view.droppedStale },
-                )}
+                {t("上游这次混进了 {n} 行时间窗之外的旧记录，已剔除。", {
+                  n: view.droppedStale,
+                })}
               </div>
             )}
             {!view ? (

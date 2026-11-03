@@ -265,8 +265,8 @@ export const DICT_DISCOVERY: Record<string, string> = {
   "短期的大赢和榜单名次运气成分大：这里只是线索，不写候选、不进漏斗，入池仍走准入闸门。":
     "Short-run big wins and board ranks are mostly luck: these are leads only. Nothing here is written to the candidate funnel, and pool admission still goes through the gate.",
   "大赢家 · 单笔最大赢利": "Big winners · largest single-position wins",
-  "上游这次混进了 {n} 行时间窗之外的旧记录（CDN 缓存），已剔除。":
-    "Upstream mixed in {n} stale rows from outside the window this time (CDN cache); they were dropped.",
+  "上游这次混进了 {n} 行时间窗之外的旧记录，已剔除。":
+    "Upstream mixed in {n} stale rows from outside the window this time; they were dropped.",
   "这个时段、这个分类还没有结算的大赢家。":
     "No big wins have settled in this period and category yet.",
   "单个仓位结算时的赢利，不是钱包合计。":

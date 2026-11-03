@@ -217,9 +217,10 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     await expect(fetchUserPnl("0xabc")).rejects.toThrow("fetchUserPnl 404");
   });
 
-  it("asks /v2/user-pnl for the wallet on a daily grid, busting the CDN cache on every call", async () => {
-    // The legacy host (user-pnl-api.polymarket.com) froze on 2026-10-12, and the
-    // plain v2 URL can be pinned stale by the CDN — pin both facts.
+  it("asks /v2/user-pnl for the wallet on a daily grid, with a fresh cache-buster on every call", async () => {
+    // The legacy host (user-pnl-api.polymarket.com) now answers fresh requests
+    // with a client error, and a never-seen URL keeps any cache layer from
+    // handing back an old series — pin both.
     const fetchMock = series([pt(1, 5)]);
     vi.stubGlobal("fetch", fetchMock);
     await fetchUserPnl("0xAbC");

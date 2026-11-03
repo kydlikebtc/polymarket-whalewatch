@@ -22,9 +22,10 @@ import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 //     condition_id、event_slug、event_title、user_name。组合单行的 event_id 是 0、
 //     event_slug 为空、condition_id 是 0x03… 开头的合成 id(不是真市场),
 //     event_title 是各条腿用 " / " 连起来;
-//   - **CDN 会钉住个别 URL**:week + limit=3 那个 URL 返回的是 9 月中旬结算的行
-//     (距今 47 天),同一榜单换成 limit=40 就是当周的。所以每次请求都带 `_cb`,
-//     并且按 resolved_at 再筛一遍时间窗,窗口外的行剔除并计数;
+//   - 探测时 week + limit=3 那个 URL 读到过 9 月中旬结算的行(距今 47 天),
+//     同一榜单换成 limit=40 就是当周的。后来查明那次探测用的工具会缓存、还会
+//     剥掉 `_cb`,旧行出在哪一层没定论。两道防线都留着、都便宜:每次请求带一个
+//     从没请求过的 `_cb`,并且按 resolved_at 再筛一遍时间窗,窗口外的行剔除并计数;
 //   - user_name 常是自动名:「0x<地址>-<毫秒>」、完整地址,甚至截断的地址。
 //     这些都只是地址的复读,不当名字用。
 
@@ -129,7 +130,7 @@ export function parseBiggestWinners(body: unknown): BigWin[] {
   return out.sort((a, b) => a.rank - b.rank);
 }
 
-/** 按 resolved_at 只留窗口内的行;窗口外的(CDN 钉住的旧页)计数后丢掉。 */
+/** 按 resolved_at 只留窗口内的行;窗口外的(某层缓存里的旧页)计数后丢掉。 */
 export function keepInWindow(
   rows: BigWin[],
   period: WinnersPeriod,

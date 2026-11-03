@@ -93,7 +93,7 @@ const LIVE_COMBO_1 = {
   user_name: "0x2b9653d5e0a68b4867eacfa26cfa04c3802831b1",
   profile_image: "",
 };
-// CDN 钉住的旧页:week + limit=3 返回的 9 月行(距今 47 天)。
+// 探测时读到的旧页:week + limit=3 返回的 9 月行(距今 47 天)。
 const LIVE_STALE_WEEK_1 = {
   win_rank: 1,
   kind: "market",
@@ -255,7 +255,7 @@ describe("keepInWindow", () => {
     expect(dropped).toBe(1);
   });
 
-  it("本周:CDN 钉住的 9 月行被剔除,当周的留下", () => {
+  it("本周:混进来的 9 月旧行被剔除,当周的留下", () => {
     const rows = parseBiggestWinners({
       data: [LIVE_STALE_WEEK_1, { ...LIVE_DAY_2, win_rank: 2 }],
     });

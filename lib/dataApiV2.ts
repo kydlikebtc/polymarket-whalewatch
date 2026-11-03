@@ -18,7 +18,11 @@
 //   - /v2/activity floors an omitted `start` to THREE YEARS BACK — `start=1`
 //     asks for full history (v1 had no such floor). /v2/positions has no
 //     default window;
-//   - unknown params (our `_cb` cache-buster) are accepted and ignored;
+//   - unknown params (our `_cb` cache-buster) are ignored on most routes: with
+//     a `nocache` param, /v2/activity, /v2/positions, /v2/leaderboard,
+//     /v2/user-pnl, /v2/biggest-winners and /v2/status all answered 200 on
+//     2026-11-03. /v2/user-stats did not: it answered a client error, and the
+//     same URL without the param answered 200 — so it never gets one;
 //   - rows are snake_case. The callers' parsers keep their v1 (camelCase)
 //     schemas, and the rename tables below are the one place that maps v2
 //     rows back, so the pure analysis code and its tests did not move.

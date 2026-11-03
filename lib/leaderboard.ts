@@ -86,10 +86,12 @@ export async function fetchLeaderboard(opts: {
   category?: string;
   /**
    * Add a `_cb` cache-buster (one value for the whole walk, so every page still
-   * re-sends identical params). The CDN pins some v2 board URLs: on 2026-11-03
-   * `/v2/biggest-winners?time_period=week&limit=3` served September rows while
-   * the same board at limit=40 was current. Off by default, which leaves the
-   * daily pool seeding exactly as it was.
+   * re-sends identical params). A 2026-11-03 probe of
+   * `/v2/biggest-winners?time_period=week&limit=3` got September rows while the
+   * same board at limit=40 was current; the probe tool itself caches, so which
+   * layer held the old page is not settled, and a never-seen URL gets past
+   * either. Off by default, which leaves the daily pool seeding exactly as it
+   * was.
    */
   cacheBust?: boolean;
 }): Promise<LeaderboardRow[]> {

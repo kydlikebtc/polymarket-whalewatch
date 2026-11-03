@@ -209,9 +209,9 @@ function rawValue(row: unknown): number {
 }
 
 /**
- * 一个钱包的持仓,一次请求。`cacheBust` 是整轮共用的 `_cb`:v2 的 CDN 会把有的
- * URL 钉在旧响应上(/v2/user-pnl、/v2/biggest-winners 都被钉过),每小时的快照
- * 要的是这一刻的仓。
+ * 一个钱包的持仓,一次请求。`cacheBust` 是整轮共用的 `_cb`:探测时有的 v2 URL
+ * 读到过旧响应(/v2/user-pnl、/v2/biggest-winners),是哪一层缓存的没定论;
+ * 每小时的快照要的是这一刻的仓,一个从没请求过的 URL 哪层缓存都碰不到。
  */
 export async function fetchWalletBook(
   wallet: string,

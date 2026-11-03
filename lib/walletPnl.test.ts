@@ -436,13 +436,13 @@ describe("fetchers", () => {
     await expect(fetchPnlHistory(WALLET)).rejects.toThrow("no points array");
   });
 
-  it("钱包概况:带 _cb;data:null → null;非 2xx 抛错", async () => {
+  it("钱包概况:只带 user(这个路由拒收不认识的参数);data:null → null;非 2xx 抛错", async () => {
     const fetchMock = vi.fn(async () => ok(LIVE_F031_STATS));
     vi.stubGlobal("fetch", fetchMock);
     expect(await fetchProfileStats(WALLET)).toMatchObject({ views: 173481 });
     const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]));
     expect(url.pathname).toBe("/v2/user-stats");
-    expect(url.searchParams.get("_cb")).toBeTruthy();
+    expect([...url.searchParams.keys()]).toEqual(["user"]);
 
     vi.stubGlobal(
       "fetch",
