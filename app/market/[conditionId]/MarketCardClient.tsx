@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  fmtSignedUsdCompact,
   MarketSlugActions,
   PageHead,
   StatCard,
@@ -656,12 +657,16 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 03 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
+      {/* 03 持仓透视 —— 官方持仓快照,与 02 的「24h 成交推出来的留存」互补。
+          与 01 同一条纪律:点一下才打上游(/v2/holders + /v2/oi 各 1 次)。 */}
+      <HoldersSection conditionId={conditionId} />
+
+      {/* 04 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
           行为观察,结算改变不了它;不成立的只有「敞口(still held)」这个词。 */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="03"
+            n="04"
             title={t("拆单累计")}
             note={
               brief.settled
@@ -742,11 +747,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 04 Fresh-wallet unusual flow */}
+      {/* 05 Fresh-wallet unusual flow */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="04"
+            n="05"
             title={t("新钱包异常流")}
             note={t("账龄 ≤7 天 · 单笔 ≥$5k 买入")}
           />
@@ -809,11 +814,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 05 Tool's own alert history */}
+      {/* 06 Tool's own alert history */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="05"
+            n="06"
             title={t("本工具告警史")}
             note={t("90 天内 · 含验证结果")}
           />
@@ -929,8 +934,8 @@ export default function MarketCard() {
 }
 
 // 卡内标题条 —— 「段号 段名」（14/600 主文字色，段号与段名同级）+ 口径后缀
-// （14/400 muted，带「·」前导）。五段共用一个,编号是设计稿「五段式信号卡」
-// 的骨架:读者数得清自己看到第几段。设计稿 12 第 77/85/91/96 行是一整串 600
+// （14/400 muted，带「·」前导）。各段共用一个,编号沿用设计稿「五段式信号卡」
+// 的骨架(2026-11-03 加了 03 持仓透视,成了六段):读者数得清自己看到第几段。设计稿 12 第 77/85/91/96 行是一整串 600
 // 的「02 聪明钱留存敞口」,只有口径后缀嵌套成 400 muted —— 段号不压暗,压暗
 // 会把一个标题读成「灰 02」+「黑 段名」两级。
 // 口径不并进段名:段名是这一段叫什么,口径是它按什么口径算,两件事在设计稿里
@@ -1279,5 +1284,408 @@ function ReplayChart({ d }: { d: ReplayData }) {
         ))}
       </svg>
     </div>
+  );
+}
+
+// ---- 03 持仓透视 ------------------------------------------------------------
+// 服务端真相在 /api/market/[conditionId]/holders(lib/marketHolders)。
+
+type HolderRowView = {
+  wallet: string;
+  name: string | null;
+  rank: number;
+  shares: number;
+  avgPrice: number | null;
+  valueUsd: number | null;
+  unrealizedPnlUsd: number | null;
+  bothSides: boolean;
+  smart: {
+    score: number | null;
+    winRate: number | null;
+    isMarketMaker: boolean;
+  } | null;
+};
+type HolderSideView = {
+  tokenId: string;
+  outcomeIndex: number | null;
+  outcome: string | null;
+  capped: boolean;
+  listedCount: number;
+  listedValueUsd: number;
+  smartCount: number;
+  smartValueUsd: number;
+  holders: HolderRowView[];
+};
+type HoldersData = {
+  limitPerSide: number;
+  sides: HolderSideView[];
+  bothSidesWallets: number;
+  burnAddressExcluded: boolean;
+  openInterestUsd: number | null;
+  topN: number;
+  topShareOfOi: number | null;
+  closed: boolean;
+  fetchedAt: number;
+  error?: string;
+};
+
+// 收起时每边印前几名。池内聪明钱不论排第几都印 —— KPI 写着「聪明钱 2 人」,
+// 读者下一眼就要找是谁,不该让他先点展开。
+const HOLDERS_COLLAPSED = 10;
+const holderShownCollapsed = (h: HolderRowView) =>
+  h.rank <= HOLDERS_COLLAPSED || h.smart != null;
+
+function HoldersSection({ conditionId }: { conditionId: string }) {
+  const { lang, t } = useLang();
+  const dtLocale = lang === "en" ? "en-US" : "zh-CN";
+  const [state, setState] = useState<{
+    loading: boolean;
+    data: HoldersData | null;
+    error: string | null;
+  }>({ loading: false, data: null, error: null });
+  const [expanded, setExpanded] = useState(false);
+
+  const load = async () => {
+    setState({ loading: true, data: null, error: null });
+    try {
+      const res = await fetch(`/api/market/${conditionId}/holders`);
+      const json = (await res.json()) as HoldersData;
+      if (!res.ok || json.error) {
+        setState({
+          loading: false,
+          data: null,
+          error: json.error ?? `HTTP ${res.status}`,
+        });
+        return;
+      }
+      setState({ loading: false, data: json, error: null });
+    } catch (e) {
+      setState({
+        loading: false,
+        data: null,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
+  const d = state.data;
+  const sideName = (s: HolderSideView) =>
+    s.outcome ??
+    (s.outcomeIndex != null ? `#${s.outcomeIndex}` : t("结果未知"));
+  const totalRows = d ? d.sides.reduce((n, s) => n + s.holders.length, 0) : 0;
+  const collapsedRows = d
+    ? d.sides.reduce(
+        (n, s) => n + s.holders.filter(holderShownCollapsed).length,
+        0,
+      )
+    : 0;
+  return (
+    <section style={{ marginBottom: "var(--s-4)" }}>
+      <div className="ds-card" style={{ overflow: "hidden" }}>
+        <SectionBar
+          n="03"
+          title={t("持仓透视")}
+          note={t("官方持仓快照 · 每边前 {n} 名", {
+            n: d?.limitPerSide ?? 100,
+          })}
+        />
+        {!d && (
+          // 未加载态与 01 同一套:按钮 + 为什么要点 + 点完能看到什么。按钮是
+          // 次级钮 —— 本屏唯一的蓝底主按钮留给 01 段。
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "10px",
+              padding: "var(--s-5) var(--s-4)",
+              background: "var(--ww-surface-muted)",
+              textAlign: "center",
+            }}
+          >
+            <button
+              type="button"
+              className="ds-btn"
+              disabled={state.loading}
+              onClick={() => void load()}
+            >
+              {state.loading ? t("加载中…") : t("拉一次持有人")}
+            </button>
+            <span className="ds-hint">
+              {t("点一下才查持有人 —— 这页对上游仍是零请求")}
+            </span>
+            <span className="ds-label" style={{ textTransform: "none" }}>
+              {t(
+                "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记",
+              )}
+            </span>
+            {state.error && (
+              <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
+                {t("加载失败：{err}", { err: state.error })}
+              </span>
+            )}
+          </div>
+        )}
+        {d && d.sides.length === 0 && (
+          <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+            {t("上游没有这个市场的持仓数据")}
+          </div>
+        )}
+        {d && d.sides.length > 0 && (
+          <>
+            {/* 卡内 KPI:未平仓量(+ 前 N 名占比)与两边的聪明钱持仓。格线与
+                落地页「卡里会告诉你」那组同一个写法。 */}
+            <section
+              className="kpi"
+              style={{
+                border: 0,
+                borderRadius: 0,
+                boxShadow: "none",
+                borderBottom: "1px solid var(--ww-border)",
+              }}
+            >
+              {d.openInterestUsd != null && (
+                <StatCard label={t("未平仓量")}>
+                  <div className="kpi-value">${fmtUsd(d.openInterestUsd)}</div>
+                  {d.topShareOfOi != null && (
+                    <div className="kpi-sub">
+                      {t("前 {n} 名持有人占 {p}%", {
+                        n: d.topN,
+                        p: Math.round(d.topShareOfOi * 100),
+                      })}
+                    </div>
+                  )}
+                </StatCard>
+              )}
+              {d.sides.map((s) => (
+                <StatCard
+                  key={s.tokenId}
+                  label={t("{o} · 聪明钱持仓", { o: sideName(s) })}
+                >
+                  <div className="kpi-value">${fmtUsd(s.smartValueUsd)}</div>
+                  <div className="kpi-sub">
+                    {s.capped
+                      ? t("{n} 人 · 前 {m} 名共 ${v}", {
+                          n: s.smartCount,
+                          m: s.listedCount,
+                          v: fmtUsd(s.listedValueUsd),
+                        })
+                      : t("{n} 人 · 列出的 {m} 人共 ${v}", {
+                          n: s.smartCount,
+                          m: s.listedCount,
+                          v: fmtUsd(s.listedValueUsd),
+                        })}
+                  </div>
+                </StatCard>
+              ))}
+            </section>
+            <div
+              className="ds-table-wrap"
+              style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
+            >
+              <table className="ds-table">
+                <thead>
+                  <tr>
+                    <th>{t("结果")}</th>
+                    <th>{t("钱包")}</th>
+                    <th className="is-right">{t("份额")}</th>
+                    <th
+                      className="is-right"
+                      title={t("建仓成本 ÷ 份额，不含手续费，与浮动盈亏同口径")}
+                    >
+                      {t("建仓均价")}
+                    </th>
+                    <th className="is-right">{t("市值")}</th>
+                    <th className="is-right">{t("浮动盈亏")}</th>
+                    <th className="is-right">{t("评分/胜率")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.sides.flatMap((s) =>
+                    (expanded
+                      ? s.holders
+                      : s.holders.filter(holderShownCollapsed)
+                    ).map((h, i) => (
+                      <tr key={`${s.tokenId}:${h.wallet}`}>
+                        {/* 组首行才印结果名,与 02 同一个分组写法 */}
+                        <td data-label={t("结果")}>
+                          {i === 0 ? sideName(s) : ""}
+                        </td>
+                        <td data-label={t("钱包")}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "var(--s-2)",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span className="faint mono">#{h.rank}</span>
+                            <WalletLink
+                              address={h.wallet}
+                              title={
+                                h.name
+                                  ? t(
+                                      "{name} · {address} · 新标签打开钱包档案",
+                                      {
+                                        name: h.name,
+                                        address: h.wallet,
+                                      },
+                                    )
+                                  : undefined
+                              }
+                            >
+                              {shortWallet(h.wallet)}
+                            </WalletLink>
+                            {h.name && (
+                              <span
+                                className="muted"
+                                style={{
+                                  maxWidth: 160,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {h.name}
+                              </span>
+                            )}
+                            {h.smart?.isMarketMaker && (
+                              <span
+                                title={t(
+                                  "做市机器人：池内保留但不计入共识/分歧投票",
+                                )}
+                                style={{ display: "inline-flex" }}
+                              >
+                                <Tag variant="warn">{t("🤖 做市")}</Tag>
+                              </span>
+                            )}
+                            {/* 单边毛持仓会把对冲仓读成方向仓 → 需留神的读数,琥珀 */}
+                            {h.bothSides && (
+                              <span
+                                title={t(
+                                  "这个钱包在另一边的名单里也有持仓：这里的份额是这一边的毛持仓，不是净方向。",
+                                )}
+                                style={{ display: "inline-flex" }}
+                              >
+                                <Tag variant="warn">{t("两边都持")}</Tag>
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="mono is-right" data-label={t("份额")}>
+                          {fmtShares(h.shares)}
+                        </td>
+                        {/* 成本类数字一律中性色:建仓均价不是盈亏 */}
+                        <td
+                          className="mono is-right"
+                          data-label={t("建仓均价")}
+                        >
+                          {h.avgPrice != null ? (
+                            fmtCents(h.avgPrice)
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td className="mono is-right" data-label={t("市值")}>
+                          {h.valueUsd != null ? (
+                            `$${fmtUsd(h.valueUsd)}`
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td
+                          className="mono is-right"
+                          data-label={t("浮动盈亏")}
+                        >
+                          {/* 涨跌色挂在 span 上:挂在 td 上会被 .ds-table td 的
+                              正文色(特异性更高)盖掉 */}
+                          {h.unrealizedPnlUsd != null ? (
+                            <span
+                              className={
+                                h.unrealizedPnlUsd >= 0 ? "up" : "down"
+                              }
+                            >
+                              {fmtSignedUsdCompact(h.unrealizedPnlUsd)}
+                            </span>
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td
+                          className="mono is-right"
+                          data-label={t("评分/胜率")}
+                        >
+                          {h.smart == null ? (
+                            <span className="faint">·</span>
+                          ) : (
+                            <>
+                              {h.smart.score != null ? (
+                                Math.round(h.smart.score)
+                              ) : (
+                                <span className="faint">—</span>
+                              )}
+                              {h.smart.winRate != null
+                                ? ` / ${Math.round(h.smart.winRate * 100)}%`
+                                : ""}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {(expanded || totalRows > collapsedRows) && (
+              <div
+                style={{
+                  padding: "var(--s-3) var(--s-4)",
+                  borderTop: "1px solid var(--ww-border)",
+                }}
+              >
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--sm"
+                  onClick={() => setExpanded((x) => !x)}
+                >
+                  {expanded
+                    ? t("收起，每边只看前 {n} 名", { n: HOLDERS_COLLAPSED })
+                    : t("展开全部 {total} 行（还有 {rest} 条）", {
+                        total: totalRows,
+                        rest: totalRows - collapsedRows,
+                      })}
+                </button>
+              </div>
+            )}
+            {/* 不读就会把数字读错的口径,按会改读数的程度排:先口径差异,
+                再毛持仓/成本口径,最后是只在部分市场出现的两句。 */}
+            <div className="note-strip">
+              <div>
+                {t(
+                  "官方持仓快照（{time}），每边按份额取前 {n} 名；和 02 段按近 24h 成交推出来的留存敞口不是一个口径。",
+                  { time: fmtTime(d.fetchedAt, dtLocale), n: d.limitPerSide },
+                )}
+              </div>
+              <div>
+                {t(
+                  "份额是这一边的毛持仓，两边都持有的钱包两边各列一次 · 均价与盈亏按不含手续费的成本算，上游成本为 0 的记「—」 · 🤖 做市不计入聪明钱合计 · 评分只有本站聪明钱池成员才有",
+                )}
+              </div>
+              {d.burnAddressExcluded && (
+                <div>
+                  {t(
+                    "已剔除负风险转换的 No 销毁地址：转换掉的 No 份额会转到那里作废，它不是持有人。",
+                  )}
+                </div>
+              )}
+              {d.closed && (
+                <div>{t("市场已结算：这里只剩还没赎回的仓位。")}</div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

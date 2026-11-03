@@ -10,7 +10,8 @@ import { useLang } from "../i18n";
 // with several markets comes back as candidates to pick from.
 //
 // 版式出自设计稿 11「市场卡 · 粘贴落地页」:页头 → 48px 主搜索框(最宽 720)
-// → 一张双栏白卡(左「支持三种格式」三行,右「卡里会告诉你」五格)。
+// → 一张双栏白卡(左「支持三种格式」三行,右「卡里会告诉你」六格 ——
+// 2026-11-03 加了「持仓透视」,与「留存敞口」并排:一个看存量,一个看流量)。
 // 搜索框内的放大镜是 lucide line icon(§6:功能图标走 lucide,不用 emoji)。
 // 内联 svg + stroke="currentColor",颜色由 --ww-text-muted 接管 —— 之前是
 // data-URI 背景图,URI 里塞不进 var(),只能写死 #6c757d,令牌一调它就掉队。
@@ -256,14 +257,15 @@ export default function MarketLanding() {
             <StatCard label={t("留存敞口")}>
               <div className="kpi-value">{t("净股数 × 买入均价")}</div>
             </StatCard>
+            <StatCard label={t("持仓透视")}>
+              <div className="kpi-value">{t("谁拿着、赚还是亏")}</div>
+            </StatCard>
             <StatCard label={t("新钱包异常流")}>
               <div className="kpi-value">{t("账龄 ≤7 天的重注")}</div>
             </StatCard>
-            <div style={{ gridColumn: "1 / -1" }}>
-              <StatCard label={t("本工具告警战绩")}>
-                <div className="kpi-value">{t("90 天内 · 含验证结果")}</div>
-              </StatCard>
-            </div>
+            <StatCard label={t("本工具告警战绩")}>
+              <div className="kpi-value">{t("90 天内 · 含验证结果")}</div>
+            </StatCard>
           </section>
         </div>
       </div>

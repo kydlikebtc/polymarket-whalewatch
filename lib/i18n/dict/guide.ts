@@ -73,10 +73,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "Aggregates the market's consensus/disagreement state, smart-money exposure, split-buy accumulation, fresh-wallet activity and historical alert record.",
   "复盘时光机：已结算市场可点击加载完整时间线——价格曲线 × 本站告警时点 × 结算结果。":
     "Replay time machine: for settled markets, click to load the full timeline — price curve × this site's alert moments × settlement.",
+  "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量。":
+    "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
   "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
     'Enter from any table row\'s "market signal card" link, or search on the /market index; URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
+  "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
+    "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
   "回放里的告警点是本站当时真实发出的信号（存证台账），不是事后标注——这正是复盘的意义。":
     "The alert points in a replay are signals this site actually published at the time (evidence ledger), not hindsight annotations — that is the whole point of a replay.",
   "分歧只有告警时点可回放，连续状态轨迹刻意不落库（存储红线）；两个告警点之间的空白 ≠ 没有分歧。":

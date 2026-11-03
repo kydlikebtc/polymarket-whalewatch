@@ -140,6 +140,8 @@ export const DICT_MARKET: Record<string, string> = {
   "账龄 ≤7 天的重注": "Big bets from wallets ≤7 days old",
   本工具告警战绩: "This tool's alert record",
   "90 天内 · 含验证结果": "90 days · with verification",
+  持仓透视: "Holders",
+  "谁拿着、赚还是亏": "Who holds it, up or down",
 
   // -------- 卡片页:口径条与 KPI(设计稿 12)
   "窗口触顶截断：成交超过分页上限，下方计数与金额都是下界。":
@@ -194,4 +196,39 @@ export const DICT_MARKET: Record<string, string> = {
   // 跨分片同键异值会红,故这里只补本页缺的「大单」与图例小标。
   大单: "Large trade",
   标记色: "Marker colors",
+
+  // -------- 03 持仓透视(2026-11-03,/v2/holders + /v2/oi,点一下才拉)
+  // 「持仓透视」键在上面的落地页一节。表头沿用 wallet 分片的
+  // 份额 / 建仓均价 / 市值 / 浮动盈亏,两页说同一件事用同一套词。
+  "官方持仓快照 · 每边前 {n} 名":
+    "official holdings snapshot · top {n} per side",
+  拉一次持有人: "Fetch the holders once",
+  "点一下才查持有人 —— 这页对上游仍是零请求":
+    "Holders are fetched only when you click — this page stays at zero upstream requests",
+  "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记":
+    "Top 100 per side by shares · avg entry · value · unrealized P/L · smart-money tags",
+  上游没有这个市场的持仓数据: "Upstream has no holdings for this market",
+  未平仓量: "Open interest",
+  "前 {n} 名持有人占 {p}%": "Top {n} holders hold {p}%",
+  "{o} · 聪明钱持仓": "{o} · smart-money holdings",
+  "{n} 人 · 前 {m} 名共 ${v}": "smart wallets: {n} · the top {m} hold ${v}",
+  "{n} 人 · 列出的 {m} 人共 ${v}":
+    "smart wallets: {n} · the {m} listed hold ${v}",
+  结果未知: "Unknown outcome",
+  "建仓成本 ÷ 份额，不含手续费，与浮动盈亏同口径":
+    "Entry cost ÷ shares, fees excluded — the same basis as unrealized P/L",
+  "{name} · {address} · 新标签打开钱包档案":
+    "{name} · {address} · open the wallet dossier in a new tab",
+  两边都持: "Both sides",
+  "这个钱包在另一边的名单里也有持仓：这里的份额是这一边的毛持仓，不是净方向。":
+    "This wallet is also listed on the other side: the shares here are its gross holding on this side, not its net direction.",
+  "收起，每边只看前 {n} 名": "Collapse to the top {n} per side",
+  "官方持仓快照（{time}），每边按份额取前 {n} 名；和 02 段按近 24h 成交推出来的留存敞口不是一个口径。":
+    "Official holdings snapshot ({time}), top {n} per side by shares — a different measure from section 02's retained exposure, which is inferred from the last 24h of trades.",
+  "份额是这一边的毛持仓，两边都持有的钱包两边各列一次 · 均价与盈亏按不含手续费的成本算，上游成本为 0 的记「—」 · 🤖 做市不计入聪明钱合计 · 评分只有本站聪明钱池成员才有":
+    "Shares are the gross holding on that side, so a wallet holding both sides is listed on each · avg entry and P/L use the fee-exclusive cost, and a dash where the upstream cost is 0 · 🤖 market makers are left out of the smart-money totals · only members of this site's smart-money pool have a score",
+  "已剔除负风险转换的 No 销毁地址：转换掉的 No 份额会转到那里作废，它不是持有人。":
+    "The neg-risk No burn address is left out: converted No shares are sent there to be voided, so it is not a holder.",
+  "市场已结算：这里只剩还没赎回的仓位。":
+    "Market settled: only positions not yet redeemed are left here.",
 };
