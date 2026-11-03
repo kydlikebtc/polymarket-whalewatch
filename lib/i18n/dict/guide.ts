@@ -158,6 +158,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Channel scorecard: every graded alert is a forward experiment by a pool member — net edge ± clustered interval per source channel, with a departed-wallet bucket and a market-maker split.",
   "名人堂与反指名单：逐钱包 CRVE 战绩，反向对照与多重比较披露同框；行为指纹给出「和他风格最像的钱包」。":
     'Hall of fame and fade list: per-wallet CRVE records with reverse controls and multiplicity disclosure in the same frame; behavioural fingerprints surface "wallets most similar in style".',
+  "大赢家：近 24 小时 / 7 天结算的单笔最大赢利（全部、电竞、组合单），加上同期盈利榜上还没进池的「新面孔」，每个钱包旁标本站状态、评分和做市标记。":
+    'Big winners: the largest single-position wins settled in the last 24 hours or 7 days (all, esports, combos), plus the "new faces" on the same period\'s profit board who are not in the pool yet, each wallet marked with its status here, its score and a market-maker flag.',
   "漏斗行展开看候选钱包的全部证据明细；池表按评分/胜率/净盈亏排序。":
     "Funnel rows expand into a candidate's full evidence detail; the pool table sorts by score / win rate / net P/L.",
   "手动白名单在此管理（需管理令牌）：手动成员永不自动过期。":
@@ -168,6 +170,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'The fade list carries Bonferroni discipline — a wallet must clear the multiple-comparison gate to be listed as "reliably wrong"; significant ≠ tradeable.',
   "离池成员的战绩留在独立桶里，防幸存者偏差：池的历史成绩不因清退差生而变好看。":
     "Departed members' records stay in a separate bucket against survivorship bias: purging underperformers never beautifies the pool's history.",
+  "大赢家只是线索：短期的大赢和榜单名次运气成分大，这里不写候选、不进漏斗，入池仍只走准入闸门。":
+    "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate.",
 
   // -------- 聪明钱自测
   "把你自己的钱包放进同一把尺子——按池准入口径领一份判决书。":

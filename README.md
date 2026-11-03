@@ -244,6 +244,7 @@ State lives in one SQLite file (38 tables). Most of it is **rebuildable cache** 
 - [x] Content engine reaches Telegram: daily pulse board, daily scorecard and the weekly report card as opt-in delivery kinds, alongside the upstream-call meter and a heartbeat for the market-daily loop
 - [x] Market-card holders view on Data API v2: the official top 100 holders per side with entry price, value and unrealized P/L, smart-pool tags, a flag for wallets on both sides, and the top-10 share of open interest — click-to-load, two upstream requests per view
 - [x] Settlement radar on Data API v2 `/v2/resolutions`: `/record` shows how far UMA resolution has got on the markets behind published signals that have not settled — proposals in their challenge window with the expected settlement time, and markets whose proposal was challenged or went to a UMA vote; the market card header shows the same reading on click. Display only: the record is unchanged
+- [x] Big winners on `/discovery` (Data API v2 `/v2/biggest-winners` + `/v2/leaderboard`): the largest single-position wins settled in the last 24 hours or 7 days (all, esports, combos), and the same board's wallets the pool has not taken in yet, each marked with its status here, score and market-maker flag. Leads only: nothing is written to the candidate funnel
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 

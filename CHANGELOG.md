@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Discovery: big winners and new faces on the profit board
+
+`/discovery` gets a fifth view, 大赢家 (big winners), with two tables. Both switch between the last 24 hours
+and the last 7 days, and between all markets, esports and combos. 大赢家 lists the largest single-position
+wins that settled in the window: the market (or a combo's legs), the wallet, the win with cost → value at
+settlement, and how this site reads the wallet: manual whitelist, in the pool, a candidate with evidence in
+the last 30 days, or not tracked, plus its score and a market-maker flag. 榜单新面孔 lists the wallets in
+the top 100 of the same period's and category's profit board that the pool has not taken in yet, with the
+same reading.
+
+The data is Data API v2 `/v2/biggest-winners` and `/v2/leaderboard`, one request each per view. There are
+six views (two periods × three categories) and each is cached site-wide for ten minutes, so upstream
+traffic does not grow with visitors. The site's own reading is local and is read fresh on every request.
+If the board fails, the big winners still show and the board card says it did not load.
+
+**Leads only.** A single big win is mostly luck. Nothing in this view writes `wallet_candidates` or
+touches the admission gate, so the pool, the signals and the record are unchanged. Feeding these wallets
+into the candidate funnel would change who gets admitted, so it is left as a separate decision.
+
+The brainstorm also asked for the wallets that climbed the day and week boards fastest. No rank history is
+stored, so that cannot be computed yet; the view shows the board wallets the pool has not taken in instead.
+
+Checked live before building on it:
+
+- **The CDN pins some URLs.** `/v2/biggest-winners?time_period=week&limit=3` served rows that settled in
+  mid-September, 47 days earlier, while the same board at `limit=40` was current. Every request now carries
+  a `_cb` cache-buster, and rows that settled outside the window are dropped and counted; the view says so
+  in an amber strip. The board read here sends the same cache-buster through a new opt-in on
+  `fetchLeaderboard`; the daily pool seeding does not use it and is unchanged.
+- **Combo rows are not markets.** A combo row has `event_id` 0, an empty slug, a synthetic `0x03…`
+  condition id and its legs joined with " / " in the title. The view lists the legs and links no market card.
+- **Names are often addresses.** `user_name` is frequently an auto name: the address with a millisecond
+  suffix, the bare address, a truncated address, or even a different address from the wallet's. These are
+  shown as the address only.
+- `/v2/leaderboard` answers the `esports` and `combos` categories on both the day and the week board.
+
+The suite is now 3216 tests across 250 files.
+
 ### 2026-11-03 — Settlement radar: where the unsettled published signals stand
 
 The public record only counts signals that have settled, so a published signal whose market is in the middle

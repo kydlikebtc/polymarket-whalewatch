@@ -180,7 +180,7 @@ on the same market was 14.2% of all pushes). So "every large fill gets pushed" i
 ### C. Smart-money pool and discovery
 
 `smartWallets.ts` · `admission.ts` · `admissionGate.ts` · `discovery.ts` · `earlyWinner.ts` ·
-`discoveryView.ts` · `walletTags.ts`
+`discoveryView.ts` · `walletTags.ts` · `bigWinners.ts`
 
 `smart_wallets` has exactly one entrance. Each UTC day the pool is seeded from the official leaderboard
 plus six category boards; three discovery channels write _candidates_ to `wallet_candidates` (firehose
@@ -189,6 +189,15 @@ bought early and cheap; category-board specialists). Candidates then face
 `evaluateAdmission`: recurrence across ≥3 distinct markets in a 30-day window, plus a track-record check
 (win rate ≥0.55 with ≥10 settled, or ROI ≥0.05 with ≥5 settled, and positive net P&L). A wallet with
 ≥1000 markets traded is classified as a market maker and rejected — its flow is inventory, not an opinion.
+
+`bigWinners.ts` backs the big-winners view on `/discovery` and is deliberately **not** an entrance. It reads
+Data API v2 `/v2/biggest-winners` (the largest single-position wins settled in the last day or week, overall,
+esports or combos) and the same period's profit board through `leaderboard.ts`, and joins each wallet with
+the local reading: manual whitelist, pool, 30-day candidate, market maker. It never writes
+`wallet_candidates` and never calls `evaluateAdmission`, because a single big win is mostly luck. The route
+`/api/discovery/winners` caches each of the six views (two periods × three categories) site-wide for ten
+minutes. Every request carries a `_cb` cache-buster because the CDN pinned a stale week board, and rows that
+settled outside the window are dropped and counted.
 
 ### D. Consensus, disagreement, and market-flow analysis
 
