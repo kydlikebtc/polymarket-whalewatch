@@ -173,6 +173,23 @@ describe("fetchLeaderboard (/v2/leaderboard)", () => {
     expect(String(fetchMock.mock.calls[0][0])).not.toContain("category=");
   });
 
+  it("cacheBust adds ONE _cb value for the whole walk; off by default", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([row(1, "0xa")], "C1"))
+      .mockResolvedValueOnce(page([row(2, "0xb")]))
+      .mockResolvedValue(page([row(1, "0xa")]));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchLeaderboard({ period: "DAY", maxEntries: 50, cacheBust: true });
+    await fetchLeaderboard({ period: "DAY", maxEntries: 50 });
+    const [first, second, plain] = fetchMock.mock.calls.map((c) => c[0]);
+    expect(param(first, "_cb")).toBeTruthy();
+    // A cursor pins its board, so the second page restates the same value.
+    expect(param(second, "cursor")).toBe("C1");
+    expect(param(second, "_cb")).toBe(param(first, "_cb"));
+    expect(param(plain, "_cb")).toBeNull();
+  });
+
   it("throws on a non-ok first page", async () => {
     vi.stubGlobal(
       "fetch",

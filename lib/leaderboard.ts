@@ -51,7 +51,8 @@ const V2_SORT: Record<LeaderboardOrder, string> = {
 // global boards structurally miss. NOTE: a category row's pnl/vol are
 // category-scoped — a different basis from the global row's account-wide
 // figures. All six answered on v2 (2026-11-03); v2 also has synthetic
-// categories (`combos`, `esports`) that are not used here.
+// categories (`combos`, `esports`, both answering on day and week boards) that
+// the seeding does not use. Only the /discovery big-winners view reads them.
 export const LEADERBOARD_CATEGORIES = [
   "sports",
   "politics",
@@ -83,12 +84,29 @@ export async function fetchLeaderboard(opts: {
   orderBy?: LeaderboardOrder;
   maxEntries?: number;
   category?: string;
+  /**
+   * Add a `_cb` cache-buster (one value for the whole walk, so every page still
+   * re-sends identical params). The CDN pins some v2 board URLs: on 2026-11-03
+   * `/v2/biggest-winners?time_period=week&limit=3` served September rows while
+   * the same board at limit=40 was current. Off by default, which leaves the
+   * daily pool seeding exactly as it was.
+   */
+  cacheBust?: boolean;
 }): Promise<LeaderboardRow[]> {
-  const { period, orderBy = "PNL", maxEntries = 100, category } = opts;
+  const {
+    period,
+    orderBy = "PNL",
+    maxEntries = 100,
+    category,
+    cacheBust = false,
+  } = opts;
   const filters = {
     time_period: V2_PERIOD[period],
     sort_by: V2_SORT[orderBy],
     category,
+    _cb: cacheBust
+      ? Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36)
+      : undefined,
   };
   const out: LeaderboardRow[] = [];
   const seen = new Set<string>();
