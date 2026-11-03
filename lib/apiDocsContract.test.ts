@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Database from "better-sqlite3";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "./db";
 import { parseMarkdownDoc, type DocBlock } from "./markdownDoc";
@@ -224,4 +224,54 @@ describe("活文档里写死的档数与种子一致", () => {
       }
     });
   }
+});
+
+// 端点总览表 ↔ 路由文件。总览表是订阅方找端点的第一站:表里写了、仓库里没有
+// 这条路由,是一条永远 404 的承诺;路径里的占位符({cid} / {address})按 App
+// Router 的目录名对上,`/*` 行要求那个目录下至少挂着一条子路由。
+describe("docs/api-access.md 端点总览表 与 app/ 路由", () => {
+  const overview = BLOCKS.find(
+    (b): b is Extract<DocBlock, { kind: "table" }> =>
+      b.kind === "table" &&
+      b.head.some((h) => h.trim() === "端点") &&
+      b.head.some((h) => h.trim() === "方法"),
+  );
+  const SEGMENT: Record<string, string> = {
+    "{cid}": "[conditionId]",
+    "{address}": "[address]",
+  };
+  const hasChildRoute = (dir: string): boolean =>
+    existsSync(dir) &&
+    readdirSync(dir, { withFileTypes: true }).some(
+      (d) =>
+        d.isDirectory() &&
+        (existsSync(join(dir, d.name, "route.ts")) ||
+          hasChildRoute(join(dir, d.name))),
+    );
+
+  it("总览表在场", () => {
+    expect(overview, "找不到「端点 / 方法」总览表").toBeDefined();
+  });
+
+  it("表里每条路径都有对应的路由文件", () => {
+    const paths = overview!.rows.flatMap((r) =>
+      [...r[0].matchAll(/`([^`]+)`/g)]
+        .map((m) => m[1].split("?")[0])
+        .filter((p) => p.startsWith("/")),
+    );
+    expect(paths.length).toBeGreaterThan(10);
+    for (const p of paths) {
+      const segs = p
+        .replace(/^\//, "")
+        .split("/")
+        .map((seg) => SEGMENT[seg] ?? seg);
+      if (segs.at(-1) === "*") {
+        const dir = join(process.cwd(), "app", ...segs.slice(0, -1));
+        expect(hasChildRoute(dir), `${p}:${dir} 下没有任何子路由`).toBe(true);
+      } else {
+        const file = join(process.cwd(), "app", ...segs, "route.ts");
+        expect(existsSync(file), `${p}:缺 ${file}`).toBe(true);
+      }
+    }
+  });
 });
