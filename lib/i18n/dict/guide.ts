@@ -112,6 +112,26 @@ export const DICT_GUIDE: Record<string, string> = {
   "确信指数是现有数据的纯投影，不是预测器——它总结昨天，不预言明天。":
     "The conviction index is a pure projection of existing data, not a predictor — it summarises yesterday, it does not forecast tomorrow.",
 
+  // -------- 组合单雷达
+  "主扫描跳过的组合单（几条腿捆成一个仓，全中才赔），单独收下来看。":
+    "The combos the main scanner skips (several legs bundled into one position that pays only if every leg wins), collected on their own.",
+  "引擎每分钟读一次成交流，把单笔 ≥ $1,000 的组合单成交收进库，用成交的钱包查一次腿：每条腿押的是哪个市场的哪个结果、现在的价格和结算状态。":
+    "Every minute the engine reads the trade feed, stores combo fills of $1,000 or more, and looks up the legs once through the trading wallet: which outcome of which market each leg picked, its current price and its settlement state.",
+  "列表给出每笔的方向、成交价、投入、「赢了可得」（押中时的赔付）和输赢；近 24 小时的笔数、钱包数、投入和最大一笔在页头。":
+    "The list gives each fill's side, price, stake, \"payout\" (what it pays if its side wins) and result; the last 24 hours' fills, wallets, stake and largest fill sit at the top.",
+  "「最常被组合的市场」列出被至少两个组合单押到的市场，按组合单个数排，标出被押得最多的结果。":
+    '"Markets combined most often" lists markets picked by at least two combos, ranks them by combo count and marks the outcome picked most often.',
+  "按最小金额（≥$1k / $5k / $10k）、输赢（进行中 / 已结算）筛，或按市场、结果、钱包地址搜索；行展开看每条腿和链上交易。":
+    "Filter by minimum size (≥$1k / $5k / $10k) and result (open / settled), or search by market, outcome or wallet address; expand a row for every leg and the on-chain transaction.",
+  "腿有真市场 id 的点进本站市场卡；已结算组合单的大赢家在聪明钱发现的「大赢家」视图里。":
+    'A leg with a real market id links to this site\'s market card; the biggest winners among settled combos are in the "Big winners" view on Discovery.',
+  "只展示，不是信号：组合单不推送、不进告警和战绩，也不进任何钱包的评分。":
+    "Display only, not a signal: combos are not pushed, never enter alerts or records, and never count toward any wallet's score.",
+  "「腿价乘积」是查腿那一刻各腿价格相乘，只在各腿互不相关时才是全中概率；同场比赛的腿往往相关，所以成交价比它高出的「溢价」混着相关性和报价方的利润，不能单读成其中一个，未验证。":
+    '"Leg product" multiplies the leg prices at the moment the legs were read, and it is the chance of every leg winning only if the legs are independent. Legs from the same game are often correlated, so the "premium" of the fill price over it mixes correlation with the quoting side\'s margin and cannot be read as either alone; it is not validated.',
+  "腿只能按钱包查：钱包已经卖掉的仓分不清买的是哪一边，这种成交不判输赢，不算进「进行中」「已结算」。":
+    'Legs can only be looked up per wallet: when the wallet has already sold, there is no telling which side it bought, so such a fill gets no result and is left out of "Open" and "Settled".',
+
   // -------- 市场校准
   "Polymarket 价格本身准不准——按赔率带对比隐含概率与实际发生率。":
     "Is the Polymarket price itself calibrated — implied probability vs realised frequency, by odds band.",

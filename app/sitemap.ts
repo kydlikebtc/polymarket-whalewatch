@@ -20,6 +20,7 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/discovery", priority: 0.7 },
   { path: "/selftest", priority: 0.7 },
   { path: "/pulse", priority: 0.7 },
+  { path: "/combos", priority: 0.6 },
   { path: "/calibration", priority: 0.6 },
   { path: "/alerts", priority: 0.6 },
   { path: "/glossary", priority: 0.6 },

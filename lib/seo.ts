@@ -347,6 +347,7 @@ export function llmsTxt(db: DB, base: string): string {
 - [Consensus](${base}/consensus): markets where ≥2 whitelisted smart-money wallets bought the same outcome, plus disagreement detection
 - [Smart-money holdings](${base}/holdings): what whitelisted smart-money wallets hold right now, summed per market and side from an hourly position snapshot (display only, not a signal)
 - [Accumulation](${base}/accumulation): split-buy positions built from many small orders
+- [Combo radar](${base}/combos): large combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state (display only, not a signal)
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel
 - [Glossary](${base}/glossary): every symbol, tag and metric definition used across the site
 

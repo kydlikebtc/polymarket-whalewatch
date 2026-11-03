@@ -6,6 +6,7 @@ export const DISCORD_SERVICES = [
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
     { command: "pulse", label: "市场脉搏", path: "/pulse", mode: "summary", detail: "最近完整 UTC 日汇总" },
+    { command: "services", label: "组合单雷达", path: "/combos", mode: "link", detail: "页面入口" },
     { command: "research", label: "市场校准与研究", path: "/calibration", mode: "summary", detail: "渠道战绩摘要；交互校准在网页" },
     { command: "consensus", label: "聪明钱共识", path: "/consensus", mode: "summary", detail: "已落库共识摘要" },
     { command: "disagreement", label: "聪明钱分歧", path: "/consensus?view=disagreement", mode: "cache", detail: "部分已缓存市场摘要" },

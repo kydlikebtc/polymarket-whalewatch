@@ -5,7 +5,7 @@ export type NavItem = { href: string; label: string };
 export type NavEntry = NavItem | { label: string; items: NavItem[] };
 
 // 分区按数据性质递进:客观行情 → 我们识别的主体 → 我们自己的产出与验证。
-//   市场    = 同一批成交的不同切片(全市场流 / 按钱包聚合 / 按单市场)
+//   市场    = 同一批成交的不同切片(全市场流 / 按钱包聚合 / 按单市场 / 组合单)
 //   聪明钱  = 谁值得跟(发现) + 他们在做什么(共识/分歧 看刚买的,持仓 看拿着的)
 //            + 访客自己(自测)
 //   信号与战绩 = 本工具发了什么信号、策略跑成什么样、对外公开战绩
@@ -18,6 +18,7 @@ export const NAV: NavEntry[] = [
       { href: "/accumulation", label: "拆单累计" },
       { href: "/market", label: "市场卡" },
       { href: "/pulse", label: "市场脉搏" },
+      { href: "/combos", label: "组合单雷达" },
       { href: "/calibration", label: "市场校准" },
     ],
   },
