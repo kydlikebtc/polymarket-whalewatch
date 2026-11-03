@@ -10,18 +10,17 @@ import {
 } from "./dataApiV2";
 
 // Authoritative per-wallet net P/L — the exact figure Polymarket shows on a
-// profile ("Profit/loss"). Verified live: the LAST point of the returned curve
-// equals the data-api leaderboard PNL for the wallet and correctly NETS the
-// held-to-zero losers that /closed-positions omits. One request, no offset cap.
-const PNL_API = "https://user-pnl-api.polymarket.com";
+// profile ("Profit/loss") — comes from the cumulative PnL series (see
+// fetchUserPnl). It correctly NETS the held-to-zero losers that the closed
+// list omits. One request, no page cap.
 
 // Settled-record budget, in rows. CRITICAL (verified live 2026-07): the closed
 // set is sorted by realized PnL DESCENDING, so the first rows hold a wallet's
 // most PROFITABLE settled positions while its losses sit in the deep tail
 // (e.g. offset 0 → +$2.07m, offset 4000 → −$1.3k). The old 400-row cap fed
 // winRate/roi a winners-only slice for any high-volume wallet — inflating both.
-// netPnl no longer depends on this (it comes from PNL_API, one request on a
-// SEPARATE host); winRate/roi still do. ~1000 settled positions covers the vast
+// netPnl no longer depends on this (it comes from the PnL series, one
+// request); winRate/roi still do. ~1000 settled positions covers the vast
 // majority; beyond it the record is honestly flagged `truncated`.
 // v1 (/closed-positions, /positions; retired, HTTP 410 since 2026-11-02) served
 // 50 rows a page, so that budget cost up to 20 requests per list — enough to
@@ -68,8 +67,9 @@ const ClosedPositionSchema = z.object({
 export type ClosedPosition = z.infer<typeof ClosedPositionSchema>;
 
 // Settled-market track record for a wallet. winRate/roi are derived from
-// /closed-positions (+ the survivorship patch); netPnl is the authoritative
-// Polymarket net P/L from PNL_API (see fetchUserPnl), independent of the page cap.
+// the closed list (+ the survivorship patch); netPnl is the authoritative
+// Polymarket net P/L from the PnL series (see fetchUserPnl), independent of the
+// page cap.
 export interface WalletStats {
   winRate: number | null; // wins / settledCount; null when nothing settled, truncated, or a market maker
   netPnl: number | null; // USD net P/L (realized + unrealized), Polymarket-profile figure; null when unknowable (see computeWalletStats)
@@ -240,30 +240,55 @@ export async function fetchResolvedOpenPositions(
   return { positions, truncated: true };
 }
 
-// Authoritative net P/L from Polymarket's own PnL-curve API — the number shown
-// on a profile page. The endpoint returns the CUMULATIVE running P/L as a
-// [{ t, p }] series; the last point's `p` is the current net P/L (realized +
-// unrealized). A 1-month window (fidelity=1d) is a tiny payload whose final
-// point still carries the full-history cumulative total (verified live: its `p`
-// matches the interval=max series' last point and the ALL leaderboard PNL).
-// Returns null when the series is empty or malformed so the caller can fall back
-// to the settled realized sum. Throws only on a non-transient HTTP failure
-// (fetchWithRetry already retries transient 5xx); the caller catches that.
+// Authoritative net P/L: the newest point of the wallet's cumulative PnL series
+// on Data API v2 (/v2/user-pnl). Every point is cumulative through its own
+// timestamp, so a 1-week window on a daily grid (~8 small points) still ends on
+// the full-history total. The field is `trade_pnl`, which the v2 reference
+// documents as "the compatibility chart series (`p` on the bare user-pnl
+// route)" — the curve a profile page draws, and the `p` this function used to
+// read from the legacy host user-pnl-api.polymarket.com.
+//
+// Why it moved (checked live 2026-11-03): the legacy host is undocumented and
+// had frozen — it served series that ended on 2026-10-12, and answered the
+// other requests (every cache-busted one among them) with a client error. On
+// the same dates v2's `trade_pnl` matched the legacy `p` (to the dollar on a
+// $22.05m wallet, within $30 on a $408.6k one).
+//
+// `_cb` busts the CDN's per-URL cache, which pins this route: the plain URL for
+// one wallet served a series that ended a month earlier, while the same request
+// with a cache-buster ended that day. v2 ignores unknown params.
+//
+// A point's amount is `null` while its source is not covered yet ("never
+// zero"), so the newest numeric `trade_pnl` wins. Returns null when there is
+// none (the caller falls back to the settled realized sum). Throws only on a
+// non-transient HTTP failure (fetchWithRetry already retries transient 5xx);
+// the caller catches that.
 export async function fetchUserPnl(wallet: string): Promise<number | null> {
-  const url =
-    `${PNL_API}/user-pnl?user_address=${encodeURIComponent(wallet)}` +
-    `&interval=1m&fidelity=1d`;
+  const cb =
+    Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+  const url = dataApiV2Url("/user-pnl", {
+    user: wallet,
+    interval: "1w",
+    fidelity: "1d",
+    _cb: cb,
+  });
   const res = await fetchWithRetry(url, {
     timeoutMs: 8000,
     headers: { "User-Agent": "polymarket-monitor" },
     label: "fetchUserPnl",
   });
   if (!res.ok) throw new Error(`fetchUserPnl ${res.status}`);
-  const raw = await res.json();
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-  const last = raw[raw.length - 1] as { p?: unknown } | null;
-  const p = last?.p;
-  return typeof p === "number" && Number.isFinite(p) ? p : null;
+  const raw = (await res.json()) as {
+    data?: { points?: unknown } | null;
+  } | null;
+  const points = raw?.data?.points;
+  if (!Array.isArray(points)) return null;
+  // Oldest first, per the reference.
+  for (let i = points.length - 1; i >= 0; i--) {
+    const v = (points[i] as { trade_pnl?: unknown } | null)?.trade_pnl;
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return null;
 }
 
 // Distinct markets the wallet has EVER traded — the profile "预测" count. v1
@@ -325,7 +350,8 @@ export function computeWalletStats(
   // The true values are unrecoverable (the loss tail is unreachable and the
   // record can run to thousands of positions), so winRate/roi are null — an
   // honest "unknown" beats a wrong number. netPnl stays authoritative: it comes
-  // from PNL_API and only falls back to the (inflated) settled sum when COMPLETE.
+  // from the PnL series and only falls back to the (inflated) settled sum when
+  // COMPLETE.
   return {
     winRate: truncated ? null : settledCount > 0 ? wins / settledCount : null,
     netPnl: netPnl ?? (truncated ? null : settledRealized),
@@ -338,8 +364,8 @@ export function computeWalletStats(
 }
 
 async function fetchWalletStats(wallet: string): Promise<WalletStats> {
-  // Two cheap probes first: distinct markets (data-api user-stats) to classify
-  // market makers, and the authoritative net P/L (user-pnl-api, separate host).
+  // Two cheap probes first: distinct markets (/v2/user-stats) to classify
+  // market makers, and the authoritative net P/L (/v2/user-pnl).
   const [marketsTraded, netPnl] = await Promise.all([
     fetchMarketsTraded(wallet).catch((e) => {
       console.warn(`[walletStats] user-stats fetch failed for ${wallet}:`, e);

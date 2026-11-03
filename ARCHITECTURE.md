@@ -43,9 +43,10 @@ consumer per token, so run one or the other.
 
 ```text
                        Polymarket public APIs (no auth, no keys)
-   data-api /v2/trades · /v2/positions · /v2/activity · /v2/user-stats · /v1/leaderboard
+   data-api /v2/trades · /v2/positions · /v2/activity · /v2/user-stats
+            /v2/user-pnl · /v2/leaderboard
    gamma /markets · /events        clob /prices-history · /book
-   user-pnl-api                    Polygon public RPC (PUSD balance)
+   Polygon public RPC (PUSD balance)
                                       │
               ┌───────────────────────┴────────────────────────┐
               │                                                │
@@ -117,8 +118,20 @@ applies the same next-cursor rule, and `positionRowToV1` / `activityRowToV1` map
 v1 field names, so the parsers and the pure analysis code did not change. Two v2 defaults are overridden on
 purpose: `/v2/activity` floors an omitted `start` to three years back, so activity reads send `start=1` (full
 history); and v2's position dust floor is 0.1 share, so position reads send v1's 1-share floor. Each list keeps
-its v1 row budget; v2's 1000-row pages just reach it in fewer requests. `/v1/leaderboard` is on the guide's
-retirement list too but still answered 200 on 2026-11-03, so `leaderboard.ts` is unchanged.
+its v1 row budget; v2's 1000-row pages just reach it in fewer requests.
+
+Two more reads moved after an audit of every upstream on 2026-11-03. `leaderboard.ts` reads `/v2/leaderboard`
+(`time_period` / `sort_by` / `category`, one 1000-row cursor page) because `/v1/leaderboard` is past its
+retirement date and its ALL and MONTH boards already failed. Its rows map back to v1's names, but two fields
+read differently: `volume` is traded shares, not USD, and `pnl` is the marked equity change net of flows on
+day/week/month but the realized-only ledger on `all`. Net P&L comes from `/v2/user-pnl` (`trade_pnl`, the
+curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` froze on 2026-10-12. That
+route is pinned by the CDN per URL, so it carries a `_cb` cache-buster like the activity reads. The rest were
+checked and left alone: gamma `/markets` and `/events` still serve the params and fields used here (Polymarket
+says they will be deprecated in favour of keyset variants, with no date yet), CLOB `/prices-history` still
+serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
+start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
+first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -131,8 +144,9 @@ The clients also carry the field-tested facts that are easy to get wrong:
   **outside-in, best level last**. Walking the array in the conventional order eats the worst level first.
 - `walletStats.ts` reads the settled record with a ~1000-row budget per list (`/v2/positions?status=CLOSED`
   by realized PnL, highest first, plus the `OPEN` list for resolved positions that were never closed). That is
-  one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from `user-pnl-api` rather than
-  summing positions, so the number matches what Polymarket's own profile shows.
+  one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from the cumulative `/v2/user-pnl`
+  series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
+  shows.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
 

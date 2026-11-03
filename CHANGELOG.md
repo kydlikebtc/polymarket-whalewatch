@@ -37,6 +37,67 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Upstream audit: the leaderboard and net P&L move to v2 as well; gamma, CLOB and RPC are unchanged
+
+After the wallet routes, every other upstream was checked against Polymarket's changelog and reference, and
+live. Two of them had broken quietly:
+
+- **The leaderboard.** `/v1/leaderboard` is past its documented retirement date (2026-10-24). On 2026-11-03
+  its ALL and MONTH boards already failed with a client error while WEEK still answered. The daily seed merges
+  WEEK, MONTH and ALL, so it had been running on one board, and the category sweep (WEEK and MONTH) on half
+  of its boards.
+- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and it had frozen.
+  On 2026-11-03 it served series that ended on 2026-10-12 and answered the other requests with a client error.
+  So the net P&L on the dossier, in the smart-money score and in the admission check had stopped moving around
+  2026-10-12, or read `—`.
+
+Both now read Data API v2:
+
+- **Leaderboard → `/v2/leaderboard`.** It takes `time_period` (day / week / month / all), `sort_by` (PNL /
+  VOLUME) and `category`. One cursor page holds up to 1000 rows, so a 100-row board is one request where v1
+  needed two 50-row pages. Rows map back to v1's field names, so the seeding code did not change.
+- **Net P&L → `/v2/user-pnl`.** The value is the newest `trade_pnl` of the cumulative series. The v2 reference
+  calls `trade_pnl` the compatibility series, the `p` of the bare user-pnl route. On the same dates it matched
+  the legacy `p` to the dollar on a $22.05M wallet and within $30 on a $408.6k one. A one-week window on a
+  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The CDN pins this
+  route per URL: the plain URL for one wallet returned a series that ended a month earlier. So the call
+  carries the `_cb` cache-buster the activity reads already use.
+
+What reads differently on v2:
+
+- **Leaderboard `volume` is traded shares, never USD.** v1's `vol` was USD. The seed still drops `vol = 0`
+  rows and still pairs each wallet's pnl with the volume from the same board. But the score's efficiency
+  fallback, `pnl / vol`, now reads PnL per share instead of PnL per dollar. It is used whenever settled ROI is
+  unknown: a truncated record, a market maker, or a wallet that could not be enriched. PnL per share is lower
+  by about the wallet's average fill price (0.42 to 0.53 on the three wallets checked), so those wallets'
+  efficiency points roughly halve, and fewer of them clear the 80 and 90 score gates. Wallets with a complete
+  record score efficiency on their settled ROI, as before.
+- **Leaderboard `pnl` depends on the window.** On week and month it is the marked equity change net of
+  deposits and withdrawals; on all it is the realized-only lifetime ledger, where v1's ALL board was
+  mark-to-market. Board membership moved with it: of the top five on v1's WEEK board and on v2's week board,
+  fetched minutes apart, one wallet was on both.
+- Leaderboard ranks are numbers, and tied wallets share one.
+
+Checked and left as they are:
+
+- **Gamma `/markets` and `/events`.** Every param and field used here is still documented and served.
+  Polymarket's 2026-04-10 changelog says both will be deprecated in a future release in favour of
+  `/markets/keyset` and `/events/keyset` (cursor paging, `limit` at most 100, `offset` rejected), with no date
+  yet. Since 2026-04-09 `closed` on `/markets` defaults to false; every caller that needs settled markets
+  already passes `closed=true`.
+- **CLOB `/prices-history`.** It still serves full history: a 2026-10-20 window came back with points. Its
+  documented successor, `/v2/prices-history` (2026-09-04), is not a drop-in. It has different params, its own
+  bucket grid and a 15-day cap on a start-only window. Published markouts are cached permanently, so switching
+  needs a side-by-side check first. The CLOB route also appends the current price as one point past `endTs`.
+  `fetchPriceAt` only lands on it when no in-window point is nearer the target, and `simulatePosition` filters
+  by entry and exit.
+- **CLOB `/book`, the market WebSocket and PUSD.** No changes. The WebSocket still takes the same subscribe
+  message, and the client already sends the 10-second PING the docs ask for. The contracts page lists PUSD at
+  the address this code uses, with 6 decimals. `1rpc.io/matic` still answers as a JSON-RPC endpoint, and
+  PublicNode still lists `polygon-bor-rpc.publicnode.com` as its Polygon endpoint.
+
+The suite is now 3128 tests across 242 files.
+
 ### 2026-11-03 — The wallet routes move to Data API v2 too: dossier, wallet age, holdings, track record
 
 The other retired v1 routes answer HTTP 410 as well, so everything built on them had stopped working:
@@ -94,7 +155,7 @@ What reads differently on v2 (checked live on 2026-11-03):
 
 Not verified live: the follow-up cursor pages. The fetch tool used for the live checks refuses URLs over about
 250 characters, and v2 cursors are longer. The walks follow the documented contract and are covered by tests.
-`/v1/leaderboard` still answers, so it stays as it is.
+`/v1/leaderboard` moves in the next batch.
 
 The suite is now 3124 tests across 242 files.
 

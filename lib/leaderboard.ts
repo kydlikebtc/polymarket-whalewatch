@@ -1,23 +1,57 @@
 import { z } from "zod";
+import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 
-const LB_API = "https://data-api.polymarket.com/v1/leaderboard";
+// The official trader leaderboard, read from Data API v2 (/v2/leaderboard).
+//
+// /v1/leaderboard is on the v1 retirement list ("Data API v1 is retired on
+// October 24, 2026", https://docs.polymarket.com/migrate/data-api-v1-to-v2).
+// On 2026-11-03 requests for its ALL and MONTH boards already failed with a
+// client error while WEEK still answered, so the daily seed (WEEK + MONTH +
+// ALL) had quietly shrunk to one board. Verified against the v2 reference and
+// live on 2026-11-03:
+//   - params: time_period day | week | month | all (lower case; `year` is
+//     rejected), sort_by PNL | VOLUME (`VOL` is rejected), category (`overall`
+//     when omitted; the six below all answer), limit (first page only, max
+//     1000), cursor. `offset` is a 400, and a cursor pins the board it was
+//     minted on, so every page re-sends the same filters (dataApiV2PageUrl);
+//   - body { data, pagination }; rows { rank (a number now; ties share a rank),
+//     user_id (the proxy wallet), pnl, volume, user_name, profile_image,
+//     x_username, verified };
+//   - `volume` is traded SHARES, never USD (v1's `vol` was USD);
+//   - `pnl` on day / week / month is the MARKED equity change net of flows
+//     (realized plus mark moves); on `all` it is the REALIZED-only lifetime
+//     ledger, where v1's ALL board was mark-to-market like the others.
+// Rows are mapped back to the v1 field names (proxyWallet, userName, vol) so the
+// seeding code keeps reading one shape.
+const LB_PATH = "/leaderboard";
 
-// Verified live: limit is silently clamped to 50 per page regardless of the
-// requested value, so completeness comes from offset pagination.
-const PAGE_SIZE = 50;
+// v2 serves up to 1000 rows a page (v1 clamped pages to 50), so the default
+// 100-row board is one request. The page guard only bounds a misbehaving walk.
+const PAGE_MAX = 1000;
+const MAX_PAGES = 10;
 
-// Verified live: DAY/WEEK/MONTH/ALL are the accepted values (YEAR → 400), and
-// they are CALENDAR periods (natural day/week/month), not rolling windows.
+// Callers keep v1's spellings; the maps below are the v2 values.
 export type LeaderboardPeriod = "DAY" | "WEEK" | "MONTH" | "ALL";
 export type LeaderboardOrder = "PNL" | "VOL";
 
-// Verified live (2026-07-08): the category values the API accepts — anything
-// else fails fast with HTTP 400 {"error":"invalid category parameter"}.
+const V2_PERIOD: Record<LeaderboardPeriod, string> = {
+  DAY: "day",
+  WEEK: "week",
+  MONTH: "month",
+  ALL: "all",
+};
+const V2_SORT: Record<LeaderboardOrder, string> = {
+  PNL: "PNL",
+  VOL: "VOLUME",
+};
+
 // Category boards are REAL segmented rankings (politics #1 ≈ $38k pnl vs the
-// global #1 ≈ $8M the same week): they surface specialists the global boards
-// structurally miss. NOTE: a category row's pnl/vol are category-scoped — a
-// different basis from the global row's account-wide figures.
+// global #1 ≈ $8M the same week, measured on v1): they surface specialists the
+// global boards structurally miss. NOTE: a category row's pnl/vol are
+// category-scoped — a different basis from the global row's account-wide
+// figures. All six answered on v2 (2026-11-03); v2 also has synthetic
+// categories (`combos`, `esports`) that are not used here.
 export const LEADERBOARD_CATEGORIES = [
   "sports",
   "politics",
@@ -28,17 +62,21 @@ export const LEADERBOARD_CATEGORIES = [
 ] as const;
 export type LeaderboardCategory = (typeof LEADERBOARD_CATEGORIES)[number];
 
-// `rank` comes back as a STRING ("1") from the live API; coerce to number.
-// NOTE: leaderboard pnl is mark-to-market (includes unrealized gains) — treat
-// it as a seed-pool signal, not a settled track record.
 const RowSchema = z.object({
   rank: z.union([z.string(), z.number()]).transform(Number),
-  proxyWallet: z.string(),
-  userName: z.string().nullish().default(""),
-  vol: z.number(),
+  user_id: z.string(),
+  user_name: z.string().nullish(),
+  volume: z.number(),
   pnl: z.number(),
 });
-export type LeaderboardRow = z.infer<typeof RowSchema>;
+
+export interface LeaderboardRow {
+  rank: number;
+  proxyWallet: string; // lower-cased v2 `user_id`
+  userName: string;
+  vol: number; // v2 `volume`: traded SHARES (v1's `vol` was USD)
+  pnl: number; // see the window semantics in the header
+}
 
 export async function fetchLeaderboard(opts: {
   period: LeaderboardPeriod;
@@ -47,12 +85,21 @@ export async function fetchLeaderboard(opts: {
   category?: string;
 }): Promise<LeaderboardRow[]> {
   const { period, orderBy = "PNL", maxEntries = 100, category } = opts;
-  const catParam = category ? `&category=${encodeURIComponent(category)}` : "";
+  const filters = {
+    time_period: V2_PERIOD[period],
+    sort_by: V2_SORT[orderBy],
+    category,
+  };
   const out: LeaderboardRow[] = [];
   const seen = new Set<string>();
-  const pages = Math.ceil(maxEntries / PAGE_SIZE);
-  for (let page = 0; page < pages; page++) {
-    const url = `${LB_API}?timePeriod=${period}&orderBy=${orderBy}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}${catParam}`;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES && out.length < maxEntries; page++) {
+    const url = dataApiV2PageUrl(
+      LB_PATH,
+      filters,
+      Math.min(maxEntries, PAGE_MAX),
+      cursor,
+    );
     // Transient Cloudflare 5xx are retried (shared backoff); if a page still
     // fails after retries, the collected prefix is returned instead of thrown
     // away — it holds the board's TOP ranks, and the daily seeding window
@@ -82,23 +129,29 @@ export async function fetchLeaderboard(opts: {
       );
       break;
     }
-    const raw = await res.json();
-    if (!Array.isArray(raw) || raw.length === 0) break;
+    const { rows, nextCursor } = readV2Page(await res.json());
     let fresh = 0;
-    for (const row of raw) {
+    for (const row of rows) {
       const parsed = RowSchema.safeParse(row);
       if (!parsed.success) continue;
-      const wallet = parsed.data.proxyWallet.toLowerCase();
-      // Deep offsets are silently CLAMPED (no 4xx) and re-serve the same rows —
-      // wallet-level dedup is the only reliable termination signal.
+      const wallet = parsed.data.user_id.toLowerCase();
       if (seen.has(wallet)) continue;
       seen.add(wallet);
-      out.push({ ...parsed.data, proxyWallet: wallet });
+      out.push({
+        rank: parsed.data.rank,
+        proxyWallet: wallet,
+        userName: parsed.data.user_name ?? "",
+        vol: parsed.data.volume,
+        pnl: parsed.data.pnl,
+      });
       fresh++;
     }
-    if (fresh === 0) break; // clamped/repeated page — no progress possible
-    if (raw.length < PAGE_SIZE) break; // genuine last page
-    if (out.length >= maxEntries) break;
+    // Only a null cursor ends the walk (a short or empty page does not). A
+    // cursor that does not move, or a page that re-serves only wallets already
+    // seen, cannot make progress.
+    if (nextCursor === null || nextCursor === cursor) break;
+    if (rows.length > 0 && fresh === 0) break;
+    cursor = nextCursor;
   }
   return out.slice(0, maxEntries);
 }

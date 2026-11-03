@@ -134,34 +134,76 @@ describe("computeWalletStats", () => {
   });
 });
 
-describe("fetchUserPnl", () => {
-  const series = (pts: { t: number; p: number }[]) =>
-    vi.fn().mockResolvedValue({ ok: true, json: async () => pts });
+describe("fetchUserPnl (/v2/user-pnl)", () => {
+  // A v2 PnL point: every amount is cumulative through `timestamp`; only the
+  // fields the reader looks at are filled in.
+  const pt = (timestamp: number, trade_pnl: number | null, over = {}) => ({
+    timestamp,
+    realized_pnl: 1,
+    position_pnl: 2,
+    economic_pnl: 3,
+    trade_pnl,
+    volume: 10,
+    volume_usdc: 5,
+    ...over,
+  });
+  const series = (points: unknown) =>
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          proxy_wallet: "0xabc",
+          interval: "1w",
+          fidelity: "1d",
+          source_fidelity: "1d",
+          points,
+        },
+      }),
+    });
 
-  it("returns the LAST point's cumulative p as the net P/L", async () => {
+  it("returns the NEWEST point's cumulative trade_pnl as the net P/L", async () => {
     vi.stubGlobal(
       "fetch",
-      series([
-        { t: 1, p: 100 },
-        { t: 2, p: 250 },
-        { t: 3, p: -40 }, // net can be negative; the last point wins
-      ]),
+      series([pt(1, 100), pt(2, 250), pt(3, -40)]), // net can be negative
     );
     expect(await fetchUserPnl("0xabc")).toBe(-40);
   });
 
-  it("returns null for an empty series so the caller falls back to the settled sum", async () => {
-    vi.stubGlobal("fetch", series([]));
-    expect(await fetchUserPnl("0xabc")).toBeNull();
-  });
-
-  it("returns null when the last point has no numeric p", async () => {
+  it("reads trade_pnl (the profile curve), not the other pnl fields", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => [{ t: 1, p: "oops" }],
-      }),
+      series([pt(1, 7, { realized_pnl: 1, position_pnl: 2, economic_pnl: 3 })]),
+    );
+    expect(await fetchUserPnl("0xabc")).toBe(7);
+  });
+
+  it("skips trailing points whose source is not covered yet (null)", async () => {
+    vi.stubGlobal("fetch", series([pt(1, 100), pt(2, 120), pt(3, null)]));
+    expect(await fetchUserPnl("0xabc")).toBe(120);
+  });
+
+  it("returns null when no point carries a number, so the caller falls back to the settled sum", async () => {
+    for (const points of [
+      [],
+      [pt(1, null)],
+      [{ timestamp: 1, trade_pnl: "x" }],
+    ]) {
+      vi.stubGlobal("fetch", series(points));
+      expect(await fetchUserPnl("0xabc")).toBeNull();
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => ({ data: null }) }),
+    );
+    expect(await fetchUserPnl("0xabc")).toBeNull();
+    // The legacy host's bare [{t,p}] array is not a v2 body.
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => [{ t: 1, p: 5 }] }),
     );
     expect(await fetchUserPnl("0xabc")).toBeNull();
   });
@@ -172,21 +214,24 @@ describe("fetchUserPnl", () => {
       "fetch",
       vi.fn().mockResolvedValue({ ok: false, status: 404 }),
     );
-    await expect(fetchUserPnl("0xabc")).rejects.toThrow("404");
+    await expect(fetchUserPnl("0xabc")).rejects.toThrow("fetchUserPnl 404");
   });
 
-  it("requests the cumulative-curve endpoint with the load-bearing params", async () => {
-    // The interval/fidelity window is correctness-critical: its LAST point must
-    // carry the full-history cumulative total. Pin the URL so a silent swap to a
-    // window that doesn't (or to the wrong user_address param) fails the suite.
-    const fetchMock = series([{ t: 1, p: 5 }]);
+  it("asks /v2/user-pnl for the wallet on a daily grid, busting the CDN cache on every call", async () => {
+    // The legacy host (user-pnl-api.polymarket.com) froze on 2026-10-12, and the
+    // plain v2 URL can be pinned stale by the CDN — pin both facts.
+    const fetchMock = series([pt(1, 5)]);
     vi.stubGlobal("fetch", fetchMock);
     await fetchUserPnl("0xAbC");
-    const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("user-pnl-api.polymarket.com");
-    expect(url).toContain("user_address=0xAbC");
-    expect(url).toContain("interval=1m");
-    expect(url).toContain("fidelity=1d");
+    await fetchUserPnl("0xAbC");
+    const [first, second] = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(first).toContain("data-api.polymarket.com/v2/user-pnl?");
+    expect(first).not.toContain("user-pnl-api");
+    expect(param(first, "user")).toBe("0xAbC");
+    expect(param(first, "interval")).toBe("1w");
+    expect(param(first, "fidelity")).toBe("1d");
+    expect(param(first, "_cb")).toBeTruthy();
+    expect(param(first, "_cb")).not.toBe(param(second, "_cb"));
   });
 });
 
@@ -203,7 +248,7 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes("/v2/user-stats?"))
         return { ok: true, json: async () => ({ data: { trades: 50 } }) }; // not a market maker
-      if (url.includes("user-pnl")) return { ok: false, status: 404 };
+      if (url.includes("/v2/user-pnl?")) return { ok: false, status: 404 };
       if (url.includes("/v2/positions?") && param(url, "status") === "CLOSED")
         return v2Page(winners, "MORE");
       if (url.includes("/v2/positions?") && param(url, "status") === "OPEN")
@@ -240,8 +285,13 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
           ok: true,
           json: async () => ({ data: { trades: 136089 } }),
         };
-      if (url.includes("user-pnl"))
-        return { ok: true, json: async () => [{ t: 1, p: 16_800_000 }] };
+      if (url.includes("/v2/user-pnl?"))
+        return {
+          ok: true,
+          json: async () => ({
+            data: { points: [{ timestamp: 1, trade_pnl: 16_800_000 }] },
+          }),
+        };
       if (url.includes("/v2/positions?")) {
         paginationSpy();
         return v2Page([]);
@@ -626,7 +676,7 @@ describe("getWalletStats", () => {
     const inFlight = new Map<string, Promise<WalletStats>>();
     // Two overlapping calls (wallet page + daily seed enrichment) miss their
     // caches simultaneously — the second must JOIN the first's fetch (up to
-    // DEFAULT_MAX_PAGES pages each for closed+open, plus the user-pnl call), not
+    // the closed and open reads, plus the user-pnl call), not
     // start its own.
     const p1 = getWalletStats(db1, ["0xAAA"], { fetcher, inFlight });
     const p2 = getWalletStats(db2, ["0xAAA"], { fetcher, inFlight });

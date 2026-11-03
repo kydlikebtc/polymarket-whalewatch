@@ -178,12 +178,12 @@ npx tsx scripts/test-telegram.ts   # 发一条测试消息
 
 ## 🧠 工作原理
 
-- **上游**——Polymarket Data API（`data-api.polymarket.com`）、Gamma API（`gamma-api.polymarket.com`）、CLOB 的历史价格**与盘口快照**（`clob.polymarket.com`）、用户盈亏 API（`user-pnl-api.polymarket.com`），以及读链上闲置余额用的公共 Polygon RPC。无鉴权、无密钥、不写入。
+- **上游**——Polymarket Data API v2（`data-api.polymarket.com/v2`：成交、持仓、活动、用户统计、盈亏曲线与排行榜）、Gamma API（`gamma-api.polymarket.com`）、CLOB 的历史价格**与盘口快照**（`clob.polymarket.com`），以及读链上闲置余额用的公共 Polygon RPC。无鉴权、无密钥、不写入。
 - **扫描器取数策略**——高 `filterAmount` 的昂贵查询会超时（HTTP 408，约 5.75s），所以看板永远按**低门槛**取数，把更高的金额 / 方向 / 价格 / 年龄筛选放到客户端做。
-- **地址年龄**——先用一次 `/activity?sortBy=TIMESTAMP&sortDirection=ASC` 拿到*候选*的首次活动时间，再反向回溯（最多 8 次探测）校验通过才采信。只有校验过的时间戳才永久缓存，没校验成功的会重试。
-- **净盈亏（权威口径）**——取 `user-pnl?interval=1m&fidelity=1d` 累计曲线的最后一点。这正是 Polymarket 个人主页显示的那个数，并且正确地**净掉**了那些一路亏到归零的仓位。它取代了此前对 `/closed-positions` 求和的算法——那个算法按 `realizedPnl` 降序且有行数上限，等于给高频钱包喂了一份「只有赢家」的切片（曾有一个实测样本读出 +$22.96M，而真实净值是 −$6.14M）。
-- **胜率 / ROI**——来自 `/closed-positions`（注意 `totalBought` 是**份额**，成本基数要算 `totalBought × avgPrice`），并合并 `/positions` 里「已结算但没平仓」的亏损仓以修正幸存者偏差。两者都最多翻 20 页 × 50 条；超出后该战绩被标 `truncated`，胜率与 ROI 会**直接不显示**（渲染成 `—`）而不是给一个错的数——被截断且按盈亏排过序的切片，真值已不可恢复，诚实的「未知」胜过自信的谎话。
-- **榜单的坑（已实测）**——`rank` 返回的是字符串；每页最多 50 行；offset 翻深了会静默重发同一批行，所以按钱包去重是唯一可靠的终止条件。
+- **地址年龄**——先用一次 `/v2/activity?sort_by=TIMESTAMP&sort_direction=ASC&start=1` 拿到*候选*的首次活动时间，再反向回溯（最多 8 次探测）校验通过才采信。`start=1` 不能省：不传的话 v2 只回近三年，所有更老的钱包都会被算成恰好三岁。只有校验过的时间戳才永久缓存，没校验成功的会重试。
+- **净盈亏（权威口径）**——取 `/v2/user-pnl` 累计曲线最新一点的 `trade_pnl`（个人主页画的就是这条曲线；旧的 `user-pnl-api` 主机在 2026-10-12 后就停更了）。这正是 Polymarket 个人主页显示的那个数，并且正确地**净掉**了那些一路亏到归零的仓位。它取代了此前对 `/closed-positions` 求和的算法——那个算法按 `realizedPnl` 降序且有行数上限，等于给高频钱包喂了一份「只有赢家」的切片（曾有一个实测样本读出 +$22.96M，而真实净值是 −$6.14M）。
+- **胜率 / ROI**——来自 `/v2/positions?status=CLOSED`（注意 `total_size` 是累计买入的**份额**，成本基数要算 `total_size × avg_price`），并合并 `OPEN` 列表里「已结算但没平仓」的亏损仓以修正幸存者偏差。每张表最多读约 1000 行（v2 一页）；游标显示后面还有时，该战绩被标 `truncated`，胜率与 ROI 会**直接不显示**（渲染成 `—`）而不是给一个错的数——被截断且按盈亏排过序的切片，真值已不可恢复，诚实的「未知」胜过自信的谎话。
+- **榜单（v2，已实测）**——一页游标最多 1000 行；`volume` 是成交**份额**，不是美元；`pnl` 在 day/week/month 是扣除出入金后的盯市权益变化，在 `all` 是只含已实现的终生账本；并列的钱包名次相同。翻页只认游标为空才结束，按钱包去重兜住不前进的页。
 - **验证**——历史价格不可变，所以跟随度只取一次并永久缓存；结算结果取自 Gamma 的已结算市场元数据，同样永不过期。
 - **worker ≠ 看板**——worker 是*有状态的告警*路径（写 SQLite、推 Telegram/X）；看板是*无状态的探索*路径（直读实时 API）。两者通过 SQLite 解耦。Docker 镜像里 worker 嵌在 Next.js 进程内运行；`npm run worker` 则是独立进程。
 
