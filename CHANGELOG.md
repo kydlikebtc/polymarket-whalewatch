@@ -40,10 +40,10 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ### 2026-11-03 — External API: endpoints for the new features
 
-The nine features above, from the market card's holders to the open-interest tab, were pages only: a key holder
-could read signals, views and the market card, and none of these. This batch adds them to the API contract
-(`docs/api-access.md` §18 and §19). Every change is a new path or an added field. No existing path, field or
-default changed, so there is no version bump.
+The nine features shipped earlier the same day (the batches below, from the market card's holders to the
+open-interest tab) were pages only: a key holder could read signals, views and the market card, and none of
+these. This batch adds them to the API contract (`docs/api-access.md` §18 and §19). Every change is a new path
+or an added field. No existing path, field or default changed, so there is no version bump.
 
 - **Three reads (§18).** `GET /api/holdings-board` is the hourly holdings snapshot behind `/holdings` (filters
   `hold`, `minWallets`, `conditionId`). `GET /api/combo-radar` is what `/combos` shows: the collected combo
