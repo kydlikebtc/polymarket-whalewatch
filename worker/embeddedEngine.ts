@@ -41,7 +41,11 @@ import { maybeComputeSkillPool } from "../lib/skillPool";
 import { fetchAskBook } from "../lib/orderBook";
 import { fetchPriceAt, fetchPriceSeries } from "../lib/priceHistory";
 import { runExitSimBackfill } from "../lib/exitCounterfactual";
-import { runMarketDailyCycle, SMALL_MIN_USD } from "../lib/marketDaily";
+import {
+  MARKET_DAILY_MAX_DEPTH,
+  runMarketDailyCycle,
+  SMALL_MIN_USD,
+} from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
@@ -684,10 +688,12 @@ export function startAlertEngine(): void {
     try {
       await runMarketDailyCycle(db, {
         fetchWindow: (sinceSec) =>
+          // v2 has no 3000-row wall: the daily sweep reads the whole day
+          // (the page guard is sized from the depth).
           getTradesWindowDeep({
             minUsd: SMALL_MIN_USD,
             sinceSec,
-            maxPages: 20,
+            maxDepth: MARKET_DAILY_MAX_DEPTH,
           }),
       });
       beat(db, "market_daily");

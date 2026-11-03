@@ -205,9 +205,12 @@ export async function fetchCurrentHoldings(
       Math.min(maxRows, 1000),
       cursor,
     );
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(8000),
+    // Shared retry: v2 meters /v2/positions at 200 req/10s and answers a burst
+    // with 429 + Retry-After, which a dossier open must ride out, not surface.
+    const res = await fetchWithRetry(url, {
+      timeoutMs: 8000,
       headers: { "User-Agent": "polymarket-monitor" },
+      label: "fetchCurrentHoldings",
     });
     if (!res.ok) throw new Error(`fetchCurrentHoldings ${res.status}`);
     const { rows, nextCursor } = readV2Page(await res.json());

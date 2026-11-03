@@ -95,7 +95,9 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
-(`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own. `polymarket.ts` parses
+(`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
+`Retry-After` hint (v2's documented busy signal; never shorter than its own backoff, capped at 10 s).
+`polymarket.ts` parses
 `/trades` **row by row** (`parseTradeRows`): one malformed row from upstream shape drift is dropped and
 summarized in a warning rather than poisoning the page — the older all-or-nothing fallback returned raw
 rows and let `NaN` notionals slip past every filter, because every `NaN` comparison is false, and fired
@@ -107,8 +109,17 @@ page (snake_case filters, `condition` for one market, never `offset`, which v2 r
 `parseTradesPage` reads the `{data, pagination}` envelope and maps the snake_case rows back to the
 internal camelCase `Trade`, so dedup keys and stored rows did not change. Walks follow the opaque
 `pagination.next_cursor` and stop only when it is `null`: on v2 a short or empty page is not the end of
-the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) even though v2 has no offset cap,
-so coverage and the request bill did not change with the migration.
+the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) by default even though v2 has no
+offset cap: a cursor walk is sequential, so depth is latency for the scanner and the 5-minute loops. Only the
+once-a-day market aggregate asks for more (`maxDepth`, 20,000 rows per side), because at its $2,000 floor a
+day's BUY side runs past 3,000 rows (a live sample on 2026-11-03 extrapolates to about 4,000).
+
+v2's feed also carries fills it cannot attribute to one labeled outcome (`outcome_index: 999`, "could not be
+labeled"). Live on 2026-11-03 these were combo (parlay) fills: a `0x03…` combo condition, legs joined with
+"AND" in the title, and no outcome, slug or event. Every consumer of the feed assumes one binary market —
+settlement reads gamma's `outcomePrices[outcomeIndex]`, the reverse controls flip index 0↔1, consensus groups
+by condition and outcome — so `parseTradeRows` skips them (`isUnlabeledTrade`) and logs the skip at most every
+ten minutes. The dossier drops the same trades from `/v2/activity`, where they carry `is_combo: true`.
 
 The wallet routes moved with it: `/activity` → `/v2/activity`, `/positions` and `/closed-positions` →
 `/v2/positions` (status `OPEN`, the default superset that still holds resolved-but-unredeemed rows, and
@@ -479,8 +490,10 @@ backtesting needs a trade archive the project has deliberately not built.
 
 **Fetch low, filter in memory — because a high `filterAmount` times out.** The Data API's server-side
 amount filter is fast when matches are dense and times out around 5.75 seconds (408) when they are sparse,
-because it scans deep history to fill a page. (Measured on v1; `/v2/trades` keeps the same floor until it
-is re-measured.) So both `/api/scan` and the alert loop always fetch at a
+because it scans deep history to fill a page. (Measured on v1. On 2026-11-03 `/v2/trades` answered a
+$1,000,000 floor in one request: 13 rows, the feed's whole month-plus window, `has_more` false. The floor
+stays because it is also what makes amount and side changes instant.) So both `/api/scan` and the alert
+loop always fetch at a
 `SAFE_FLOOR` of $10,000 and apply the user's higher threshold and side filter in memory. The low-floor
 result is a strict superset, so the filtered output is exact — and changing amount or side is instant with
 no refetch. `scanFloor.quantizeFloor` snaps the floor to fixed steps so the cache key space stays bounded.

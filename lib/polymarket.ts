@@ -28,12 +28,13 @@ const TRADES_V2_URL = "https://data-api.polymarket.com/v2/trades";
 const fetchTrades = (url: string) =>
   fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchTrades" });
 
-// Depth budget per walk, in raw rows. v1 hard-capped `offset` at 3000 (deeper
-// requests failed with 400 "max historical activity offset of 3000 exceeded").
-// v2's keyset cursor has no such cap, but every sweep keeps the v1-era reach
-// so this migration changes the transport only — not how far back a window
-// reaches, nor how many requests a sweep may spend. Raising it is a separate
-// decision.
+// Default depth budget per walk, in raw rows. v1 hard-capped `offset` at 3000
+// (deeper requests failed with 400 "max historical activity offset of 3000
+// exceeded"). v2's keyset cursor has no such cap, so the budget is now a
+// request-cost choice, not an upstream wall: the interactive and high-cadence
+// sweeps keep the v1-era reach (a cursor walk is sequential, so depth is
+// latency), and a caller that can afford more passes `maxDepth`
+// (getTradesWindow) — the once-a-day market aggregate does.
 export const MAX_TRADES_DEPTH = 3000;
 
 /** Filters of one /v2/trades walk — re-sent identically on every page. */
@@ -102,11 +103,36 @@ const TradeRowV2Schema = z
     }),
   );
 
+// v2's feed also carries fills it cannot attribute to one labeled outcome of
+// one market. The reference documents the sentinel ("`999` means the outcome
+// could not be labeled"); live on 2026-11-03 such rows were COMBO (parlay)
+// fills — a `0x03…` combo condition, a title like "A vs B AND C vs D", and
+// empty outcome / slug / event_slug — at 1 in 40 fills ≥$10k and 1 in 40 ≥$500
+// (none in 40 at ≥$2k). Every consumer of this feed assumes a single binary
+// market: settlement reads gamma's outcomePrices[outcomeIndex], the reverse
+// controls flip index 0↔1, consensus groups by (condition, outcome), the
+// market card and categories resolve the condition and event on gamma. So an
+// unlabeled row would fire an alert with no outcome that can never settle; it
+// is skipped here, at the one place every /v2/trades read is parsed.
+export const UNLABELED_OUTCOME_INDEX = 999;
+
+export function isUnlabeledTrade(
+  t: Pick<Trade, "outcomeIndex" | "outcome">,
+): boolean {
+  return t.outcomeIndex === UNLABELED_OUTCOME_INDEX || t.outcome.trim() === "";
+}
+
+// The engine polls the same newest page every few seconds, so the skip is
+// reported at most once per interval per source instead of on every poll.
+const UNLABELED_LOG_INTERVAL_MS = 10 * 60_000;
+const lastUnlabeledLog = new Map<string, number>();
+
 // Per-row salvage parse: one malformed row (API shape drift) must not poison
 // the whole page — the old all-or-nothing z.array fallback returned RAW rows,
 // letting NaN notionals slip past every filter (NaN comparisons are all false)
 // and fire "$NaN" alerts. Bad rows are dropped and summarized in one warn with
 // the first issue path so shape drift stays diagnosable from the log.
+// Unlabeled rows (see isUnlabeledTrade) are skipped too, logged separately.
 // Input is the `data` array of a /v2/trades page (snake_case rows).
 export function parseTradeRows(raw: unknown, source: string): Trade[] {
   if (!Array.isArray(raw)) {
@@ -115,10 +141,15 @@ export function parseTradeRows(raw: unknown, source: string): Trade[] {
   }
   const rows: Trade[] = [];
   let dropped = 0;
+  let unlabeled = 0;
   let firstIssue: string | null = null;
   for (const row of raw) {
     const parsed = TradeRowV2Schema.safeParse(row);
     if (parsed.success) {
+      if (isUnlabeledTrade(parsed.data)) {
+        unlabeled++;
+        continue;
+      }
       rows.push(parsed.data);
       continue;
     }
@@ -132,6 +163,16 @@ export function parseTradeRows(raw: unknown, source: string): Trade[] {
     console.warn(
       `[${source}] dropped ${dropped}/${raw.length} malformed row(s), kept ${rows.length} (first issue: ${firstIssue})`,
     );
+  }
+  if (unlabeled > 0) {
+    const now = Date.now();
+    const last = lastUnlabeledLog.get(source);
+    if (last === undefined || now - last >= UNLABELED_LOG_INTERVAL_MS) {
+      lastUnlabeledLog.set(source, now);
+      console.log(
+        `[${source}] skipped ${unlabeled}/${raw.length} unlabeled row(s) (outcome_index ${UNLABELED_OUTCOME_INDEX} or no outcome: combo fills); further skips are logged at most every ${UNLABELED_LOG_INTERVAL_MS / 60_000} min`,
+      );
+    }
   }
   return rows;
 }
@@ -258,6 +299,10 @@ export interface TradesWindowQuery {
   side?: "BUY" | "SELL";
   sinceSec: number;
   maxPages?: number;
+  // Raw rows one walk may consume before it stops truncated (default
+  // MAX_TRADES_DEPTH). maxPages, the hard guard, defaults to a size that
+  // lets the walk spend it.
+  maxDepth?: number;
 }
 
 // Window-sweep page size. 250 (down from 500 in the v1 era): the v1 origin
@@ -273,6 +318,13 @@ const WINDOW_PAGE_LIMIT = 250;
 // can't be shrunk — their cursor fixes the page size.
 const SHRINK_LIMITS = [125, 60];
 
+// Page guard sized from the row budget. At full 250-row pages a walk spends
+// its budget in ceil(maxDepth/250) + 1 pages (the check runs before each
+// page); seven more absorb short pages. 20 for the default 3000 rows, as before.
+function defaultWindowPages(maxDepth: number): number {
+  return Math.ceil(maxDepth / WINDOW_PAGE_LIMIT) + 8;
+}
+
 /**
  * Fetch all large trades newer than `sinceSec`. The global feed has no time
  * filter (v2 honours start/end only on per-user queries), so we walk it with
@@ -280,8 +332,9 @@ const SHRINK_LIMITS = [125, 60];
  * a row older than the cutoff (window edge reached → complete).
  *
  * `maxPages` bounds the number of CONSUMED pages (first-page shrink retries
- * don't burn budget); the default 20 comfortably reaches the depth budget
- * (MAX_TRADES_DEPTH) at 250 rows/page (13 pages) with slack for short pages.
+ * don't burn budget); by default it is sized from `maxDepth` (20 pages for the
+ * default MAX_TRADES_DEPTH: the budget is 13 full 250-row pages, plus slack
+ * for short ones).
  *
  * `truncated:true` means we hit `maxPages`, the depth budget, or a mid-window
  * failure (a rejected cursor, or a 408/5xx surviving every retry — cold
@@ -293,16 +346,17 @@ export async function getTradesWindow({
   minUsd,
   side,
   sinceSec,
-  maxPages = 20,
+  maxDepth = MAX_TRADES_DEPTH,
+  maxPages = defaultWindowPages(maxDepth),
 }: TradesWindowQuery): Promise<{ trades: Trade[]; truncated: boolean }> {
   const out: Trade[] = [];
   const filters: TradesFeedFilters = { minUsd, side };
   let cursor: string | null = null;
   let walked = 0; // raw rows consumed so far — v1's offset
   for (let pages = 0; pages < maxPages; pages++) {
-    if (walked > MAX_TRADES_DEPTH) {
+    if (walked > maxDepth) {
       console.warn(
-        `[getTradesWindow] depth budget ${MAX_TRADES_DEPTH} reached (${out.length} rows) — window truncated`,
+        `[getTradesWindow] depth budget ${maxDepth} reached (${out.length} rows) — window truncated`,
       );
       return { trades: out, truncated: true };
     }
@@ -382,10 +436,10 @@ export interface DeepWindowResult {
 
 /**
  * Deeper window fetch: BUY and SELL are swept SEPARATELY so each side gets its
- * own depth budget (MAX_TRADES_DEPTH — v1's per-query offset cap, kept as the
- * per-walk budget on v2), roughly doubling how far back a dense window can
- * reach — the sparser SELL side often covers the full window even when BUY
- * caps out.
+ * own depth budget (`maxDepth`, default MAX_TRADES_DEPTH — v1's per-query
+ * offset cap, kept as the default per-walk budget on v2), roughly doubling how
+ * far back a dense window can reach — the sparser SELL side often covers the
+ * full window even when BUY caps out.
  *
  * The merged result is trimmed to the newest truncation edge so accounting
  * stays complete for BOTH sides of every wallet (a wallet's sells are never
@@ -404,11 +458,12 @@ export interface DeepWindowResult {
 export async function getTradesWindowDeep({
   minUsd,
   sinceSec,
-  maxPages = 20,
+  maxDepth = MAX_TRADES_DEPTH,
+  maxPages = defaultWindowPages(maxDepth),
 }: Omit<TradesWindowQuery, "side">): Promise<DeepWindowResult> {
   const [buyRes, sellRes] = await Promise.allSettled([
-    getTradesWindow({ minUsd, side: "BUY", sinceSec, maxPages }),
-    getTradesWindow({ minUsd, side: "SELL", sinceSec, maxPages }),
+    getTradesWindow({ minUsd, side: "BUY", sinceSec, maxPages, maxDepth }),
+    getTradesWindow({ minUsd, side: "SELL", sinceSec, maxPages, maxDepth }),
   ]);
 
   if (buyRes.status === "rejected" && sellRes.status === "rejected") {

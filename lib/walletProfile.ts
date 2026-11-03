@@ -98,6 +98,12 @@ export async function fetchRecentTrades(
   }
   const out: ActivityTrade[] = [];
   for (const row of rows.slice(0, ROW_BUDGET)) {
+    // v2 activity also lists COMBO (parlay) trades, flagged `is_combo: true`;
+    // their condition is the combo's own, the title strings the legs together
+    // ("A AND B") and the price is the basket's. Every analysis below is per
+    // single market (odds bands, market focus, category, split buys), so they
+    // stay out — they still occupy the row budget, as they did the page.
+    if ((row as { is_combo?: unknown } | null)?.is_combo === true) continue;
     const parsed = ActivityTradeSchema.safeParse(activityRowToV1(row));
     if (parsed.success) out.push(parsed.data);
   }

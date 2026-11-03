@@ -104,6 +104,22 @@ describe("fetchRecentTrades", () => {
   const mockByCursor = (pages: Record<string, ReturnType<typeof okPage>>) =>
     vi.fn(async (url: string) => pages[param(url, "cursor") ?? "first"]);
 
+  it("leaves combo (parlay) trades out of the per-market analysis", async () => {
+    const combo = {
+      ...row(2),
+      condition_id: "0x03aa",
+      title: "A vs B AND C vs D",
+      is_combo: true,
+    };
+    const plain = { ...row(3), is_combo: false }; // some rows carry the flag false
+    vi.stubGlobal(
+      "fetch",
+      mockByCursor({ first: okPage([combo, row(1), plain]) }),
+    );
+    const trades = await fetchRecentTrades("0xabc");
+    expect(trades.map((t) => t.transactionHash)).toEqual(["0x1", "0x3"]);
+  });
+
   it("maps v2 rows back to the v1 shape, filters malformed rows, and stops on a null cursor", async () => {
     const fetchMock = mockByCursor({ first: okPage([row(1), { bad: true }]) });
     vi.stubGlobal("fetch", fetchMock);

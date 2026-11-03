@@ -46,6 +46,30 @@ describe("fetchFirstActivityTs (probe-verified)", () => {
     }
   });
 
+  it("rides out a 429 (v2's 200 req/10s activity limit) instead of failing the lookup", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+          headers: new Headers({ "Retry-After": "1" }),
+        })
+        .mockResolvedValueOnce(page([100]))
+        .mockResolvedValueOnce(page([]));
+      vi.stubGlobal("fetch", fetchMock);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const p = fetchFirstActivityTs("0xabc");
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(p).resolves.toBe(100);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
   it("an empty probe page that still carries a cursor is NOT proof — the cursor is followed", async () => {
     const fetchMock = vi
       .fn()

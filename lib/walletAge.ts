@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import { mapLimit } from "./mapLimit";
 import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
+import { fetchWithRetry } from "./fetchWithRetry";
 
 const SORTED_PAGE = 10;
 const PROBE_PAGE = 500;
@@ -37,9 +38,14 @@ async function fetchActivityPage(
     limit,
     cursor,
   );
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(8000),
+  // Shared retry: /v2/activity is limited to 200 req/10s, and the scanner's
+  // age badges fan out over many cold wallets at once (6 in flight). A 429
+  // (with its Retry-After) is waited out instead of leaving the wallet
+  // uncached for the next caller to pay for again.
+  const res = await fetchWithRetry(url, {
+    timeoutMs: 8000,
     headers: { "User-Agent": "polymarket-monitor" },
+    label: "fetchFirstActivityTs",
   });
   if (!res.ok) throw new Error(`fetchActivityPage ${res.status}`);
   const page = readV2Page(await res.json());

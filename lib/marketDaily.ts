@@ -18,6 +18,16 @@ export const WHALE_MIN_USD = 50_000;
 
 export const MARKET_DAILY_LAST_DAY_KEY = "market_daily_last_day";
 
+/**
+ * 每日深窗口的单边行数预算(2026-11-03)。v1 的 offset 在 3000 行处封顶,v2 的
+ * 游标没有这道墙。按这个下限,一天的 BUY 侧会超过 3000 行:当天抽样 40 笔
+ * ≥$2k 成交跨 12.5 分钟(约 190 笔/小时,其中 36 笔是 BUY),外推一天约 4000
+ * 笔 BUY。窗口从午夜刚过往回走,所以这样的日子被截掉的是前一天 UTC 最早的几个
+ * 小时,只能以 truncated 落库。20000 行约是这个估计的 5 倍;页数护栏随之定为
+ * 88 页,即每侧最多 88 个顺序请求,一天一次。
+ */
+export const MARKET_DAILY_MAX_DEPTH = 20_000;
+
 export interface MarketDayRow {
   day: string;
   conditionId: string;

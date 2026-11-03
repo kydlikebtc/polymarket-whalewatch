@@ -38,6 +38,54 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Feature review against v2: combo fills stay out of the signals, 429s are waited out, the daily aggregate covers the whole day
+
+With every route on v2, each feature that reads Polymarket was checked against the v2 reference and the live
+responses: the scanner, accumulation board, alerts, consensus and disagreement, the strategy centre, the
+validation loop, discovery (firehose, early winners, category boards), the whitelist seed and score, the
+dossier, the market card and Telegram bot, and `/pulse`. Three things needed changes.
+
+- **Combo fills in the trade feed.** `/v2/trades` also serves combo (parlay) fills. Live, they came with
+  `outcome_index: 999` (the reference's "could not be labeled"), a `0x03…` combo condition, the legs joined
+  with "AND" in the title, and no outcome, slug or event: 1 in 40 fills of $10k or more, 1 in 40 of $500 or
+  more, none in 40 of $2k or more. Nothing downstream can use such a row. A $10k one could fire an alert with
+  no outcome that never settles (gamma has no market for a combo condition, and there is no
+  `outcomePrices[999]`). The scanner listed it with no outcome or category, consensus could group it, and the
+  early-winner channel counted it as a buy of "another outcome". These rows are now skipped where every
+  `/v2/trades` read is parsed, and the skip is logged at most every ten minutes. The dossier drops the same
+  trades from `/v2/activity`, where they carry `is_combo: true`, so they no longer enter its odds bands,
+  market focus, categories or split-buy share.
+- **Rate limits.** v2 publishes per-route limits (`/v2/trades` 300 requests per 10 s, `/v2/activity` and
+  `/v2/positions` 200, other routes 800) and answers a burst with 429 and `Retry-After`. `fetchWithRetry`
+  now waits for that hint, never less than its own backoff and at most 10 s. The wallet-age probe, the
+  dossier holdings and the resolved-but-unredeemed read used a bare `fetch` with no retry, so one 429 failed
+  the lookup and left the age badge blank. They now use the shared retry, and their requests appear in the
+  upstream meter.
+- **The daily market aggregate reads the whole day.** v1's `offset` stopped at 3,000 rows, and every sweep
+  kept that reach on v2. At the aggregate's $2,000 floor a day's BUY side runs past it: a live sample (40
+  fills of $2k or more in 12.5 minutes, 36 of them buys) extrapolates to about 4,000 buys a day. The walk
+  runs newest-first from just after midnight, so on such a day it stopped before the day's first UTC hours
+  and the day was stored truncated. The once-a-day sweep now has a 20,000-row budget per side
+  (`getTradesWindow`'s new `maxDepth`; the page guard is sized from it). The scanner, accumulation board
+  and consensus loop keep 3,000 rows, because a cursor walk is sequential and they run on demand or every
+  five minutes.
+
+Checked and left as they are: the leaderboard and net P&L reads from the previous batch; the `1970-01-01` end
+date v2 sends on a position when gamma has none (no screen shows it); and the v1-era low fetch floor. That
+floor was set because v1 timed out on high amount filters. v2 answered a $1,000,000 floor in one request (13
+rows, the whole window), so the time-out is gone, but the floor stays because it also makes amount and side
+changes instant.
+
+Not changed yet, both unmeasured:
+
+- v2 documents an empty `title` for fills it has not enriched, which would leave an alert headline blank. None
+  appeared at the alert floors when checked.
+- `/v2/positions` leaves out positions on archived markets unless `include_archived=true` is sent. The
+  resolved-but-unredeemed read behind the win rate does not send it, so a loser held to zero on an archived
+  market would not count.
+
+The suite is now 3137 tests across 242 files.
+
 ### 2026-11-03 — Upstream audit: the leaderboard and net P&L move to v2 as well; gamma, CLOB and RPC are unchanged
 
 After the wallet routes, every other upstream was checked against Polymarket's changelog and reference, and

@@ -212,9 +212,12 @@ export async function fetchResolvedOpenPositions(
       Math.min(maxRows, V2_PAGE_MAX),
       cursor,
     );
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(8000),
+    // Same shared retry as fetchClosedPositions: both lists share the
+    // 200 req/10s /v2/positions limit, and a 429 here would fail the record.
+    const res = await fetchWithRetry(url, {
+      timeoutMs: 8000,
       headers: { "User-Agent": "polymarket-monitor" },
+      label: "fetchResolvedOpenPositions",
     });
     if (!res.ok) throw new Error(`fetchResolvedOpenPositions ${res.status}`);
     const { rows, nextCursor } = readV2Page(await res.json());
