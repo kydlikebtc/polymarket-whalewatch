@@ -1,0 +1,777 @@
+import { describe, expect, it } from "vitest";
+import type { WalletLocal, WinnersView } from "./bigWinners";
+import type { ComboFillView, ComboMarketView } from "./comboFills";
+import {
+  toBigWinners,
+  toComboRadarFill,
+  toComboRadarMarket,
+  toComboRadarRun,
+  toComboRadarSummary,
+  toHoldingsBoardMarket,
+  toHoldingsBoardRun,
+  toMarketHolders,
+  toMarketReplay,
+  toMarketResolution,
+  toWalletPnl,
+  toWalletReading,
+  VIEW_NOTICE,
+} from "./contractViews";
+import type { HoldersResult } from "./holdersService";
+import type { MarketReplayBody } from "./replayService";
+import type { ResolutionState } from "./resolutions";
+import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
+import type { WalletPnlResult } from "./walletPnlService";
+
+// 对外投影层的键集金样。这些测试**就是**契约的一部分:对外字段只增不改,
+// 加一个字段 = 先改这里、再改 docs/api-access.md §18/§19。站内类型多长一个字段,
+// 这里一条也不该红 —— 每个投影都喂一个带「站内私货」的输入来钉这一点。
+
+const LEAK = "__internal_only__";
+
+/** 对象里出现过的全部键(递归,含数组元素)。 */
+function allKeys(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) {
+    for (const x of v) allKeys(x, out);
+  } else if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      out.add(k);
+      allKeys(x, out);
+    }
+  }
+  return out;
+}
+
+/** 原始评分、站内私货、站内命名一个都不能漏出去。 */
+function expectNoLeak(v: unknown, extra: string[] = []) {
+  const keys = allKeys(v);
+  for (const k of ["score", "local", LEAK, ...extra]) {
+    expect(keys.has(k), `对外响应里出现了「${k}」`).toBe(false);
+  }
+}
+
+const sorted = (o: object) => Object.keys(o).sort();
+
+const local = (over: Partial<WalletLocal> = {}): WalletLocal => ({
+  status: "pool",
+  score: 85,
+  winRate: 0.61,
+  isMarketMaker: false,
+  ...over,
+});
+
+describe("VIEW_NOTICE", () => {
+  it("是读物不是信号,带非投资建议", () => {
+    expect(VIEW_NOTICE).toContain("不是信号");
+    expect(VIEW_NOTICE).toContain("非投资建议");
+  });
+});
+
+describe("toWalletReading", () => {
+  it("没有本站读数 → none,其余为空", () => {
+    expect(toWalletReading(null)).toEqual({
+      poolStatus: "none",
+      scoreBand: null,
+      winRate: null,
+      isMarketMaker: false,
+    });
+    expect(toWalletReading(undefined).poolStatus).toBe("none");
+  });
+
+  it("原始分换分档,winRate 照给", () => {
+    expect(toWalletReading(local({ score: 85 }))).toEqual({
+      poolStatus: "pool",
+      scoreBand: "high",
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expect(toWalletReading(local({ score: 65 })).scoreBand).toBe("mid");
+    expect(toWalletReading(local({ score: 12 })).scoreBand).toBe("low");
+    expect(toWalletReading(local({ score: null })).scoreBand).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 持仓榜
+
+const sideWallet = (wallet: string, valueUsd: number): SideWallet =>
+  ({
+    wallet,
+    name: null,
+    valueUsd,
+    costUsd: valueUsd * 0.8,
+    size: valueUsd * 2,
+    avgPrice: 0.4,
+    unrealizedUsd: valueUsd * 0.2,
+    firstEntryAt: 1_790_000_000,
+    lastEventAt: 1_790_100_000,
+    otherSideUsd: null,
+    score: 91,
+    isWhitelist: true,
+    [LEAK]: 1,
+  }) as SideWallet;
+
+function holdingMarket(walletCount: number): HoldingMarket {
+  const wallets = Array.from({ length: walletCount }, (_, i) =>
+    sideWallet(`0x${String(i + 1).padStart(40, "0")}`, 10_000 - i),
+  );
+  return {
+    conditionId: `0x${"1".repeat(64)}`,
+    title: "Fed cuts in December?",
+    slug: "fed-dec",
+    eventSlug: "fed",
+    endDate: "2026-12-10",
+    sides: [
+      {
+        outcomeIndex: 0,
+        outcome: "Yes",
+        walletCount,
+        valueUsd: 50_000,
+        costUsd: 40_000,
+        size: 100_000,
+        avgPrice: 0.4,
+        curPrice: 0.5,
+        unrealizedUsd: 10_000,
+        firstEntryMin: 1_790_000_000,
+        firstEntryMax: 1_790_000_100,
+        entryComplete: true,
+        rankUsd: 50_000,
+        topShare: 0.3,
+        wallets,
+        [LEAK]: 1,
+      } as HoldingMarket["sides"][number],
+    ],
+    hedged: [
+      { wallet: "0xh", name: "hedger", valueUsd: [1_000, 900] },
+    ],
+    [LEAK]: 1,
+  } as HoldingMarket;
+}
+
+describe("toHoldingsBoardMarket", () => {
+  it("键集金样;size → shares;排序用的 rankUsd 不外露", () => {
+    const out = toHoldingsBoardMarket(holdingMarket(2), new Map(), 25);
+    expect(sorted(out)).toEqual(
+      [
+        "conditionId",
+        "endDate",
+        "eventSlug",
+        "hedged",
+        "sides",
+        "slug",
+        "title",
+      ].sort(),
+    );
+    expect(sorted(out.sides[0])).toEqual(
+      [
+        "avgPrice",
+        "costUsd",
+        "curPrice",
+        "entryComplete",
+        "firstEntryMax",
+        "firstEntryMin",
+        "outcome",
+        "outcomeIndex",
+        "shares",
+        "topShare",
+        "unrealizedUsd",
+        "valueUsd",
+        "walletCount",
+        "wallets",
+      ].sort(),
+    );
+    expect(sorted(out.sides[0].wallets[0])).toEqual(
+      [
+        "avgPrice",
+        "costUsd",
+        "firstEntryAt",
+        "lastEventAt",
+        "name",
+        "otherSideUsd",
+        "reading",
+        "shares",
+        "unrealizedUsd",
+        "valueUsd",
+        "wallet",
+      ].sort(),
+    );
+    expect(out.sides[0].shares).toBe(100_000);
+    expect(out.sides[0].wallets[0].shares).toBe(20_000);
+    expect(out.hedged).toEqual([
+      { wallet: "0xh", name: "hedger", valueUsd: [1_000, 900] },
+    ]);
+    expectNoLeak(out, ["size", "rankUsd", "isWhitelist"]);
+  });
+
+  it("每边钱包截到 walletsPerSide 个,walletCount 仍是全部", () => {
+    const out = toHoldingsBoardMarket(holdingMarket(30), new Map(), 25);
+    expect(out.sides[0].wallets).toHaveLength(25);
+    expect(out.sides[0].walletCount).toBe(30);
+  });
+
+  it("本站读数按小写地址查;查不到就是 none", () => {
+    const m = holdingMarket(2);
+    m.sides[0].wallets[0].wallet = m.sides[0].wallets[0].wallet.toUpperCase();
+    const first = m.sides[0].wallets[0].wallet.toLowerCase();
+    const out = toHoldingsBoardMarket(
+      m,
+      new Map([[first, local({ status: "whitelist", score: 70 })]]),
+      25,
+    );
+    expect(out.sides[0].wallets[0].reading).toEqual({
+      poolStatus: "whitelist",
+      scoreBand: "mid",
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expect(out.sides[0].wallets[1].reading.poolStatus).toBe("none");
+  });
+});
+
+describe("toHoldingsBoardRun", () => {
+  it("不带 startedAt / rows / 原始报错", () => {
+    const run: SnapshotRun = {
+      startedAt: 1,
+      finishedAt: 2,
+      pool: 300,
+      skippedMm: 4,
+      ok: 290,
+      failed: 6,
+      truncated: 1,
+      rows: 5000,
+      firstError: "smartPositions 429 https://data-api…",
+    };
+    expect(toHoldingsBoardRun(run)).toEqual({
+      finishedAt: 2,
+      pool: 300,
+      skippedMm: 4,
+      ok: 290,
+      failed: 6,
+      truncated: 1,
+    });
+    expect(toHoldingsBoardRun(null)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 组合单雷达
+
+function comboFill(): ComboFillView {
+  return {
+    key: "k1",
+    txHash: "0xtx",
+    wallet: "0xab00000000000000000000000000000000000001",
+    name: "parlay-king",
+    side: "BUY",
+    size: 5_000,
+    price: 0.2,
+    usd: 1_000,
+    ts: 1_790_000_000,
+    title: "Lakers AND Over 220.5",
+    comboId: `0x03${"a".repeat(60)}`,
+    pick: "yes",
+    legs: [
+      {
+        index: 0,
+        positionId: "L0",
+        conditionId: `0x${"1".repeat(64)}`,
+        marketId: "m1",
+        outcomeIndex: 0,
+        outcome: "Lakers",
+        question: "Lakers vs. Celtics",
+        slug: "nba-lal-bos",
+        eventSlug: "nba-lal-bos",
+        eventTitle: "Lakers vs. Celtics",
+        endDate: null,
+        status: "RESOLVED_WIN",
+        resolvedAt: 1_790_000_500,
+        price: 1,
+        [LEAK]: 1,
+      } as ComboFillView["legs"] extends (infer L)[] | null ? L : never,
+    ],
+    legsResolved: 1,
+    result: "open",
+    legsProduct: 0.18,
+    legsAt: 1_790_000_100,
+    [LEAK]: 1,
+  } as ComboFillView;
+}
+
+describe("组合单雷达投影", () => {
+  it("成交:键集金样;size → shares;腿不带站内的 positionId / marketId", () => {
+    const out = toComboRadarFill(
+      comboFill(),
+      new Map([["0xab00000000000000000000000000000000000001", local()]]),
+    );
+    expect(sorted(out)).toEqual(
+      [
+        "comboId",
+        "key",
+        "legs",
+        "legsAt",
+        "legsProduct",
+        "legsResolved",
+        "name",
+        "pick",
+        "price",
+        "reading",
+        "result",
+        "shares",
+        "side",
+        "title",
+        "ts",
+        "txHash",
+        "usd",
+        "wallet",
+      ].sort(),
+    );
+    expect(out.shares).toBe(5_000);
+    expect(out.reading.scoreBand).toBe("high");
+    expect(sorted(out.legs![0])).toEqual(
+      [
+        "conditionId",
+        "endDate",
+        "eventSlug",
+        "eventTitle",
+        "index",
+        "outcome",
+        "outcomeIndex",
+        "price",
+        "question",
+        "resolvedAt",
+        "slug",
+        "status",
+      ].sort(),
+    );
+    expectNoLeak(out, ["size", "positionId", "marketId"]);
+  });
+
+  it("腿还没查到:legs 为 null", () => {
+    const f = { ...comboFill(), legs: null };
+    expect(toComboRadarFill(f, new Map()).legs).toBeNull();
+  });
+
+  it("市场、概况、上一轮统计:逐字段,不带上游原始报错", () => {
+    const m = {
+      key: "c1",
+      conditionId: null,
+      question: "Over 220.5",
+      eventTitle: "Lakers vs. Celtics",
+      slug: "s",
+      eventSlug: "e",
+      endDate: null,
+      combos: 3,
+      wallets: 2,
+      usd: 4_000,
+      topOutcome: "Over",
+      topOutcomeCombos: 2,
+      topPrice: 0.55,
+      topStatus: "OPEN",
+      [LEAK]: 1,
+    } as ComboMarketView;
+    expectNoLeak(toComboRadarMarket(m));
+    expect(toComboRadarMarket(m).combos).toBe(3);
+
+    const day = toComboRadarSummary({
+      fills: 2,
+      wallets: 1,
+      usd: 3_000,
+      payout: 15_000,
+      biggest: { usd: 2_000, size: 10_000, wallet: "0xw", ts: 5 },
+    });
+    expect(day.biggest).toEqual({
+      usd: 2_000,
+      shares: 10_000,
+      wallet: "0xw",
+      ts: 5,
+    });
+    expectNoLeak(day, ["size"]);
+
+    expect(
+      toComboRadarRun({
+        startedAt: 1,
+        finishedAt: 2,
+        ok: true,
+        error: "comboFeed 429",
+        pages: 1,
+        inserted: 2,
+        gap: true,
+        newestTs: 3,
+        lastOkAt: 2,
+        detailsOk: 1,
+        detailsFailed: 0,
+        refreshed: 0,
+        purgedAt: null,
+      }),
+    ).toEqual({ finishedAt: 2, lastOkAt: 2, gap: true });
+    expect(toComboRadarRun(null)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 大赢家
+
+describe("toBigWinners", () => {
+  const view = {
+    period: "day",
+    category: "overall",
+    fetchedAt: 100,
+    winners: [
+      {
+        rank: 1,
+        kind: "market",
+        wallet: "0xw1",
+        name: "whale",
+        pnlUsd: 120_000,
+        costUsd: 80_000,
+        payoutUsd: 200_000,
+        resolvedAt: 90,
+        conditionId: `0x${"2".repeat(64)}`,
+        eventSlug: "ev",
+        title: "Who wins?",
+        local: local({ score: 50 }),
+        [LEAK]: 1,
+      },
+    ],
+    droppedStale: 2,
+    board: {
+      size: 50,
+      inPool: 12,
+      newFaces: [
+        {
+          rank: 3,
+          wallet: "0xw2",
+          name: null,
+          pnlUsd: 9_000,
+          local: local({ status: "candidate", score: null }),
+        },
+      ],
+    },
+  } as unknown as WinnersView;
+
+  it("键集金样;local → reading", () => {
+    const out = toBigWinners(view);
+    expect(sorted(out)).toEqual(
+      [
+        "board",
+        "category",
+        "droppedStale",
+        "fetchedAt",
+        "period",
+        "winners",
+      ].sort(),
+    );
+    expect(sorted(out.winners[0])).toEqual(
+      [
+        "conditionId",
+        "costUsd",
+        "eventSlug",
+        "kind",
+        "name",
+        "payoutUsd",
+        "pnlUsd",
+        "rank",
+        "reading",
+        "resolvedAt",
+        "title",
+        "wallet",
+      ].sort(),
+    );
+    expect(out.winners[0].reading.scoreBand).toBe("low");
+    expect(out.board!.newFaces[0].reading).toEqual({
+      poolStatus: "candidate",
+      scoreBand: null,
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expectNoLeak(out);
+  });
+
+  it("榜单拿不到:board 为 null", () => {
+    expect(toBigWinners({ ...view, board: null }).board).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 市场卡子段
+
+describe("toMarketHolders", () => {
+  const result = {
+    conditionId: `0x${"3".repeat(64)}`,
+    closed: false,
+    fetchedAt: 100,
+    limitPerSide: 20,
+    topN: 10,
+    openInterestUsd: 1_000_000,
+    topShareOfOi: 0.4,
+    bothSidesWallets: 1,
+    burnAddressExcluded: false,
+    sides: [
+      {
+        tokenId: "123",
+        outcomeIndex: 0,
+        outcome: "Yes",
+        capped: true,
+        listedCount: 20,
+        listedValueUsd: 300_000,
+        smartCount: 1,
+        smartValueUsd: 50_000,
+        holders: [
+          {
+            wallet: "0xh1",
+            name: null,
+            rank: 1,
+            shares: 100_000,
+            avgPrice: 0.5,
+            valueUsd: 50_000,
+            unrealizedPnlUsd: 0,
+            bothSides: false,
+            smart: { score: 88, winRate: 0.7, isMarketMaker: false },
+            [LEAK]: 1,
+          },
+          {
+            wallet: "0xh2",
+            name: "anon",
+            rank: 2,
+            shares: 50_000,
+            avgPrice: null,
+            valueUsd: null,
+            unrealizedPnlUsd: null,
+            bothSides: true,
+            smart: null,
+          },
+        ],
+        [LEAK]: 1,
+      },
+    ],
+    [LEAK]: 1,
+  } as unknown as HoldersResult;
+
+  it("tokenId → asset(与 /api/signals 同义);聪明钱打标换分档", () => {
+    const out = toMarketHolders(result);
+    expect(out.sides[0].asset).toBe("123");
+    expect(out.sides[0].holders[0].smart).toEqual({
+      scoreBand: "high",
+      winRate: 0.7,
+      isMarketMaker: false,
+    });
+    expect(out.sides[0].holders[1].smart).toBeNull();
+    expect(sorted(out)).toEqual(
+      [
+        "bothSidesWallets",
+        "burnAddressExcluded",
+        "closed",
+        "conditionId",
+        "fetchedAt",
+        "limitPerSide",
+        "openInterestUsd",
+        "sides",
+        "topN",
+        "topShareOfOi",
+      ].sort(),
+    );
+    expectNoLeak(out, ["tokenId"]);
+  });
+});
+
+describe("toMarketResolution", () => {
+  const state = (over: Partial<ResolutionState> = {}): ResolutionState => ({
+    conditionId: `0x${"4".repeat(64)}`,
+    status: "proposed",
+    phase: "proposed",
+    verdict: { kind: "outcome", index: 1 },
+    contested: false,
+    extendedReview: false,
+    expectedAt: 200,
+    updatedAt: 100,
+    resolvedAt: null,
+    wasArbitrated: null,
+    ...over,
+  });
+
+  it("结果名来自本地缓存;没缓存就是 null", () => {
+    expect(toMarketResolution(state(), ["Yes", "No"]).verdict).toEqual({
+      kind: "outcome",
+      index: 1,
+      outcome: "No",
+    });
+    expect(toMarketResolution(state(), null).verdict).toEqual({
+      kind: "outcome",
+      index: 1,
+      outcome: null,
+    });
+  });
+
+  it("五五开与还没提议", () => {
+    expect(
+      toMarketResolution(state({ verdict: { kind: "split" } }), null).verdict,
+    ).toEqual({ kind: "split" });
+    expect(
+      toMarketResolution(state({ verdict: null, phase: "pending" }), null)
+        .verdict,
+    ).toBeNull();
+  });
+
+  it("键集金样:不重复回显 conditionId(在外层)", () => {
+    expect(sorted(toMarketResolution(state(), null))).toEqual(
+      [
+        "contested",
+        "expectedAt",
+        "extendedReview",
+        "phase",
+        "resolvedAt",
+        "status",
+        "updatedAt",
+        "verdict",
+        "wasArbitrated",
+      ].sort(),
+    );
+  });
+});
+
+describe("toMarketReplay", () => {
+  const body = {
+    conditionId: `0x${"5".repeat(64)}`,
+    outcome: "Yes",
+    binary: true,
+    closed: false,
+    resolutionPrice: null,
+    fineAvailable: true,
+    view: "7d",
+    fineError: null,
+    bucketSec: 60,
+    startTs: 1,
+    endTs: 2,
+    series: [{ t: 1, p: 0.5, [LEAK]: 1 }],
+    seriesTruncated: false,
+    markers: [
+      {
+        ts: 1,
+        type: "large",
+        side: "BUY",
+        price: 0.5,
+        usd: 60_000,
+        outcome: "Yes",
+        mappedFromOtherSide: false,
+        [LEAK]: 1,
+      },
+    ],
+    earlierMarkers: 0,
+    markersCapped: false,
+    trades: [
+      {
+        ts: 1,
+        side: "SELL",
+        price: 0.4,
+        usd: 2_000,
+        outcome: "No",
+        mappedFromOtherSide: true,
+        [LEAK]: 1,
+      },
+    ],
+    tradesTruncated: false,
+    tradesError: null,
+    tradeFloorUsd: 2_000,
+    tradeTiersUsd: [2_000, 50_000],
+    [LEAK]: 1,
+  } as unknown as MarketReplayBody;
+
+  it("与站内同名同义,逐字段;站内再长字段也不外泄", () => {
+    const out = toMarketReplay(body);
+    const { [LEAK]: _omit, ...expected } = body as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(sorted(out)).toEqual(Object.keys(expected).sort());
+    expect(out.markers[0]).toEqual({
+      ts: 1,
+      type: "large",
+      side: "BUY",
+      price: 0.5,
+      usd: 60_000,
+      outcome: "Yes",
+      mappedFromOtherSide: false,
+    });
+    expectNoLeak(out);
+  });
+
+  it("全程视图:trades 为 null", () => {
+    expect(toMarketReplay({ ...body, trades: null }).trades).toBeNull();
+  });
+});
+
+describe("toWalletPnl", () => {
+  const view = {
+    wallet: "0xw",
+    fetchedAt: 100,
+    firstTs: 1,
+    asOf: 99,
+    stale: false,
+    pointCount: 2,
+    skipped: 0,
+    series: { t: [1, 99], economic: [0, 10], trade: [0, 8] },
+    latest: {
+      ts: 99,
+      realizedMarket: 5,
+      realizedCombo: 0,
+      realizedLp: 0,
+      unrealized: 3,
+      positionPnl: 8,
+      makerRebate: 1,
+      takerRebate: 0,
+      rewardIncome: 1,
+      yieldIncome: 0,
+      referralIncome: 0,
+      walletIncome: 2,
+      economicPnl: 10,
+      tradePnl: 8,
+      feesNet: 0.5,
+      feesRefunded: 0,
+      deposits: 100,
+      withdrawals: 0,
+      [LEAK]: 1,
+    },
+    drawdown: null,
+    peak: { ts: 99, value: 10, below: 0 },
+    reading: "trading_led",
+    incentiveShare: 0.2,
+    profile: {
+      joinDate: 1,
+      biggestWin: 5,
+      views: 10,
+      marketsTraded: 3,
+      [LEAK]: 1,
+    },
+    [LEAK]: 1,
+  } as unknown as WalletPnlResult;
+
+  it("站内的盈亏读法改叫 pnlReading;reading 与三张榜同形", () => {
+    const out = toWalletPnl(view, local({ status: "whitelist", score: 81 }));
+    expect(out.pnlReading).toBe("trading_led");
+    expect(out.reading).toEqual({
+      poolStatus: "whitelist",
+      scoreBand: "high",
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expect(toWalletPnl(view, undefined).reading.poolStatus).toBe("none");
+    expectNoLeak(out);
+  });
+
+  it("顶层键集金样", () => {
+    expect(sorted(toWalletPnl(view, null))).toEqual(
+      [
+        "asOf",
+        "drawdown",
+        "fetchedAt",
+        "firstTs",
+        "incentiveShare",
+        "latest",
+        "peak",
+        "pnlReading",
+        "pointCount",
+        "profile",
+        "reading",
+        "series",
+        "skipped",
+        "stale",
+        "wallet",
+      ].sort(),
+    );
+  });
+});

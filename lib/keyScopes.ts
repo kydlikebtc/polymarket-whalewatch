@@ -25,9 +25,21 @@ export const PUSHABLE_SCOPES: readonly ScopeMeta[] = [
   { type: "discovery", label: "① 🔭 聪明钱发现" },
 ] as const;
 
-/** 非事件能力:能被 key 授予,但没有事件可推。 */
+/**
+ * 非事件能力:能被 key 授予,但没有事件可推。两项都是**按需查询**(调用方点名
+ * 一个对象,我们现打上游),所以自助领取的 key 一律不含(lib/selfServeKeys)。
+ *
+ *   · market —— 市场深度卡 /api/market-card/{cid},以及它的三个子段
+ *     holders / resolution / replay(2026-11-03);
+ *   · wallet —— 钱包卡 /api/wallet-card/{address}/pnl(2026-11-03)。钱包不是
+ *     市场,单开一项,免得「市场深度卡」这个范围名在钱包上撒谎。
+ */
 export const CAPABILITY_SCOPES: readonly ScopeMeta[] = [
-  { type: "market", label: "🎯 市场深度卡(按需查询,仅 realtime)" },
+  {
+    type: "market",
+    label: "🎯 市场深度卡及持仓/结算/复盘(按需查询,仅 realtime)",
+  },
+  { type: "wallet", label: "👛 钱包盈亏拆解(按需查询,仅 realtime)" },
 ] as const;
 
 /** key 可被授予的全部范围 = 事件类型 + 非事件能力。 */

@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import type { PendingPublishedSignal } from "./recordFeed";
+import { strategyCode } from "./strategyCodes";
 import type {
   ResolutionBatch,
   ResolutionPhase,
@@ -24,8 +25,13 @@ export type Alignment = "with" | "against" | "split" | "mixed";
 
 export interface RadarSignalGroup {
   outcome: string;
-  /** 在这个结果上发过信号的档位名。 */
+  /** 在这个结果上发过信号的档位名(中文展示名,运营可改)。 */
   strategies: string[];
+  /**
+   * 同序的对外档位码(lib/strategyCodes,与 strategies 一一对应;运营手工建、
+   * 未登记码的档为 null)。2026-11-03 起本路由进对外契约,认档用它,不用名字。
+   */
+  codes: (string | null)[];
 }
 
 export interface RadarRow {
@@ -211,6 +217,7 @@ function groupSignals(signals: PendingPublishedSignal[]): RadarSignalGroup[] {
   return [...byOutcome.entries()].map(([outcome, set]) => ({
     outcome,
     strategies: [...set],
+    codes: [...set].map(strategyCode),
   }));
 }
 

@@ -3,11 +3,18 @@ import { SELF_SERVE_SCOPES, clampSelfServeScopes } from "./selfServeKeys";
 import { KEY_SCOPES, PUSHABLE_TYPES } from "./keyScopes";
 
 describe("自助 key 的范围闸", () => {
-  // 这条是本模块存在的全部理由。market 是 KEY_SCOPES 里唯一会打上游的能力，
-  // 自助发放它 = 把引擎自己依赖的共享调用预算敞开。
-  it("⚠️ market 不在自助范围内 —— 它是唯一会打上游的能力", () => {
-    expect(KEY_SCOPES).toContain("market");
-    expect(SELF_SERVE_SCOPES).not.toContain("market");
+  // 这条是本模块存在的全部理由。market 与 wallet 是 KEY_SCOPES 里会按需打上游
+  // 的能力，自助发放它们 = 把引擎自己依赖的共享调用预算敞开。
+  it("⚠️ market / wallet 不在自助范围内 —— 它们是会打上游的能力", () => {
+    for (const cap of ["market", "wallet"]) {
+      expect(KEY_SCOPES).toContain(cap);
+      expect(SELF_SERVE_SCOPES).not.toContain(cap);
+    }
+  });
+
+  it("⚠️ 请求里夹带 wallet 同样被静默丢弃;只要 wallet → null", () => {
+    expect(clampSelfServeScopes(["large", "wallet"])).toEqual(["large"]);
+    expect(clampSelfServeScopes(["wallet"])).toBeNull();
   });
 
   it("自助范围 = 可推送的事件类型全集", () => {

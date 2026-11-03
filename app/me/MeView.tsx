@@ -54,7 +54,7 @@ interface KeyRow {
  * key 可自助授予的范围。**镜像 lib/selfServeKeys.SELF_SERVE_SCOPES**，
  * 但不 import 它 —— 那条链会把碰 DB 的模块拖进客户端 bundle。
  * 服务端仍会用 clampSelfServeScopes 兜底，这里少一项只是少个选项、不会漏权。
- * 刻意不含 market：它是唯一会打上游的能力，只能由 admin 显式发放。
+ * 刻意不含 market / wallet：它们是会按需打上游的能力，只能由 admin 显式发放。
  */
 const SELF_SCOPES = [
   { type: "strategy", label: "策略信号" },

@@ -76,10 +76,10 @@ export function SignalLinesOverview({
     {
       no: "🎯",
       name: "按需查询",
-      what: "市场深度卡:调用方点名一个市场,现算一份全景(/api/market-card)",
-      manage: "上游预算 / 新鲜期 / 陈旧闸 / 工作集上限(在 🚚 下游管线)",
+      what: "市场深度卡及其持仓/结算/复盘子段、钱包盈亏卡:调用方点名一个市场或钱包,现打上游(/api/market-card、/api/wallet-card)",
+      manage: "深度卡的上游预算 / 新鲜期 / 陈旧闸 / 工作集上限(在 🚚 下游管线);子段与钱包卡按 key 限流,无旋钮",
       dest: "不适用:无管线可推 —— 它是拉取,不是推送",
-      status: "全站唯一会打上游的对外端点,故有预算与 429 背压",
+      status: "对外端点里会按点名打上游的这一类,故有预算与 429 背压",
       jump: "card",
       isView: true,
     },

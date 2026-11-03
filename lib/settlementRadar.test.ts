@@ -270,6 +270,11 @@ describe("composeSettlementRadar", () => {
       alignment: "with",
       signals: [{ outcome: "Under", strategies: ["巨鲸", "超级巨鲸"] }],
     });
+    // 同序的对外档位码:本路由进了对外契约,认档用 code 不用名字(§8.3)。
+    expect(by.get(withBits)!.signals[0].codes).toEqual([
+      "whale_follow",
+      "mega_whale",
+    ]);
     // 无缓存:提议落在第一个结果,本站信号押的是第二个 —— 名字借不到,下标仍可比。
     expect(by.get(noBits)).toMatchObject({
       verdictIndex: 0,

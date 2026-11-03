@@ -1,0 +1,677 @@
+import type { PoolStatus, WalletLocal, WinnersView } from "./bigWinners";
+import { scoreBand, type ScoreBand } from "./cardPublicView";
+import type {
+  ComboFillView,
+  ComboLeg,
+  ComboMarketView,
+  ComboRun,
+  ComboSummary,
+} from "./comboFills";
+import type { HoldersResult } from "./holdersService";
+import type { HolderView } from "./marketHolders";
+import type { MarketReplayBody } from "./replayService";
+import type { ResolutionState } from "./resolutions";
+import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
+import type { WalletPnlResult } from "./walletPnlService";
+
+// 对外契约(docs/api-access.md)2026-11-03 批次的投影层:站内路由的数据 → 对外
+// 端点的响应。与 lib/cardPublicView 同一个角色,两条纪律:
+//
+//   1. **逐字段白名单,不 spread。** 站内类型会随页面需要长字段;spread 一下,
+//      页面加的每个字段都悄悄成了对外承诺(「字段只增不改」意味着一旦发出去就
+//      收不回)。这里每个对外字段都是被点名的,站内多长一个字段,对外面不变 ——
+//      contractViews.test.ts 按键集钉着,加字段要先改测试和文档。
+//   2. **原始评分换分档。** 理由与市场深度卡相同:raw score 是内部模型输出,会随
+//      模型迭代漂移,写进契约等于承诺它的语义永不变(lib/cardPublicView 文件头)。
+//      winRate 照给:实测统计,不是模型输出。
+//
+// 本文件只放纯函数,不读库、不打网络;路由负责取数,这里只负责「给出去什么」。
+
+/** 非信号读物的统一免责声明(信号类仍用 SIGNAL_DISCLAIMER)。 */
+export const VIEW_NOTICE = "研究用途读物 · 不是信号 · 非投资建议 · 只读非托管";
+
+// ---------------------------------------------------------------- 钱包读数
+
+/**
+ * 本站对一个钱包的读数,三张榜(持仓榜、组合单雷达、大赢家)共用一个形状。
+ * poolStatus 是**开放集**:今天四个值,将来漏斗多一道门就可能多一个值 —— 未知值
+ * 请按 "none" 处理,别用封闭枚举拒收(与 §10 `event` 同一条纪律)。
+ */
+export interface WalletReading {
+  poolStatus: PoolStatus;
+  scoreBand: ScoreBand | null;
+  winRate: number | null;
+  isMarketMaker: boolean;
+}
+
+export function toWalletReading(
+  local: WalletLocal | null | undefined,
+): WalletReading {
+  if (!local) {
+    return {
+      poolStatus: "none",
+      scoreBand: null,
+      winRate: null,
+      isMarketMaker: false,
+    };
+  }
+  return {
+    poolStatus: local.status,
+    scoreBand: scoreBand(local.score),
+    winRate: local.winRate,
+    isMarketMaker: local.isMarketMaker,
+  };
+}
+
+const readingOf = (locals: Map<string, WalletLocal>, wallet: string) =>
+  toWalletReading(locals.get(wallet.toLowerCase()));
+
+// ---------------------------------------------------------------- 持仓榜
+
+export interface HoldingsBoardWallet {
+  wallet: string;
+  name: string | null;
+  valueUsd: number;
+  costUsd: number;
+  shares: number;
+  avgPrice: number | null;
+  unrealizedUsd: number;
+  firstEntryAt: number | null;
+  lastEventAt: number | null;
+  otherSideUsd: number | null;
+  reading: WalletReading;
+}
+
+export interface HoldingsBoardSide {
+  outcomeIndex: 0 | 1;
+  outcome: string;
+  walletCount: number;
+  valueUsd: number;
+  costUsd: number;
+  shares: number;
+  avgPrice: number | null;
+  curPrice: number | null;
+  unrealizedUsd: number;
+  firstEntryMin: number | null;
+  firstEntryMax: number | null;
+  entryComplete: boolean;
+  topShare: number;
+  wallets: HoldingsBoardWallet[];
+}
+
+export interface HoldingsBoardMarket {
+  conditionId: string;
+  title: string;
+  slug: string;
+  eventSlug: string;
+  endDate: string | null;
+  sides: HoldingsBoardSide[];
+  hedged: { wallet: string; name: string | null; valueUsd: [number, number] }[];
+}
+
+function toBoardWallet(
+  w: SideWallet,
+  locals: Map<string, WalletLocal>,
+): HoldingsBoardWallet {
+  return {
+    wallet: w.wallet,
+    name: w.name,
+    valueUsd: w.valueUsd,
+    costUsd: w.costUsd,
+    shares: w.size,
+    avgPrice: w.avgPrice,
+    unrealizedUsd: w.unrealizedUsd,
+    firstEntryAt: w.firstEntryAt,
+    lastEventAt: w.lastEventAt,
+    otherSideUsd: w.otherSideUsd,
+    reading: readingOf(locals, w.wallet),
+  };
+}
+
+/** 一个市场 → 对外形状。每边钱包截到 walletsPerSide 个,walletCount 仍是全部。 */
+export function toHoldingsBoardMarket(
+  m: HoldingMarket,
+  locals: Map<string, WalletLocal>,
+  walletsPerSide: number,
+): HoldingsBoardMarket {
+  return {
+    conditionId: m.conditionId,
+    title: m.title,
+    slug: m.slug,
+    eventSlug: m.eventSlug,
+    endDate: m.endDate,
+    sides: m.sides.map((s) => ({
+      outcomeIndex: s.outcomeIndex,
+      outcome: s.outcome,
+      walletCount: s.walletCount,
+      valueUsd: s.valueUsd,
+      costUsd: s.costUsd,
+      shares: s.size,
+      avgPrice: s.avgPrice,
+      curPrice: s.curPrice,
+      unrealizedUsd: s.unrealizedUsd,
+      firstEntryMin: s.firstEntryMin,
+      firstEntryMax: s.firstEntryMax,
+      entryComplete: s.entryComplete,
+      topShare: s.topShare,
+      wallets: s.wallets
+        .slice(0, walletsPerSide)
+        .map((w) => toBoardWallet(w, locals)),
+    })),
+    hedged: m.hedged.map((h) => ({
+      wallet: h.wallet,
+      name: h.name,
+      valueUsd: [h.valueUsd[0], h.valueUsd[1]],
+    })),
+  };
+}
+
+export interface HoldingsBoardRun {
+  finishedAt: number;
+  pool: number;
+  skippedMm: number;
+  ok: number;
+  failed: number;
+  truncated: number;
+}
+
+export function toHoldingsBoardRun(
+  run: SnapshotRun | null,
+): HoldingsBoardRun | null {
+  if (!run) return null;
+  return {
+    finishedAt: run.finishedAt,
+    pool: run.pool,
+    skippedMm: run.skippedMm,
+    ok: run.ok,
+    failed: run.failed,
+    truncated: run.truncated,
+  };
+}
+
+// ---------------------------------------------------------------- 组合单雷达
+
+export interface ComboRadarLeg {
+  index: number;
+  conditionId: string | null;
+  outcome: string;
+  outcomeIndex: number | null;
+  question: string;
+  slug: string;
+  eventSlug: string;
+  eventTitle: string;
+  endDate: string | null;
+  /** 上游原样(开放集):OPEN / RESOLVED_WIN / RESOLVED_LOSS / RESOLVED_PARTIAL / … */
+  status: string;
+  resolvedAt: number | null;
+  price: number | null;
+}
+
+export interface ComboRadarFill {
+  key: string;
+  txHash: string;
+  wallet: string;
+  name: string | null;
+  side: "BUY" | "SELL";
+  shares: number;
+  price: number;
+  usd: number;
+  ts: number;
+  title: string;
+  comboId: string;
+  pick: "yes" | "no" | null;
+  result: "open" | "won" | "lost" | "partial" | null;
+  legsResolved: number | null;
+  legsAt: number | null;
+  legsProduct: number | null;
+  legs: ComboRadarLeg[] | null;
+  reading: WalletReading;
+}
+
+const toComboLeg = (l: ComboLeg): ComboRadarLeg => ({
+  index: l.index,
+  conditionId: l.conditionId,
+  outcome: l.outcome,
+  outcomeIndex: l.outcomeIndex,
+  question: l.question,
+  slug: l.slug,
+  eventSlug: l.eventSlug,
+  eventTitle: l.eventTitle,
+  endDate: l.endDate,
+  status: l.status,
+  resolvedAt: l.resolvedAt,
+  price: l.price,
+});
+
+export function toComboRadarFill(
+  f: ComboFillView,
+  locals: Map<string, WalletLocal>,
+): ComboRadarFill {
+  return {
+    key: f.key,
+    txHash: f.txHash,
+    wallet: f.wallet,
+    name: f.name,
+    side: f.side,
+    shares: f.size,
+    price: f.price,
+    usd: f.usd,
+    ts: f.ts,
+    title: f.title,
+    comboId: f.comboId,
+    pick: f.pick,
+    result: f.result,
+    legsResolved: f.legsResolved,
+    legsAt: f.legsAt,
+    legsProduct: f.legsProduct,
+    legs: f.legs ? f.legs.map(toComboLeg) : null,
+    reading: readingOf(locals, f.wallet),
+  };
+}
+
+export interface ComboRadarMarket {
+  key: string;
+  conditionId: string | null;
+  question: string;
+  eventTitle: string;
+  slug: string;
+  eventSlug: string;
+  endDate: string | null;
+  combos: number;
+  wallets: number;
+  usd: number;
+  topOutcome: string;
+  topOutcomeCombos: number;
+  topPrice: number | null;
+  topStatus: string;
+}
+
+export const toComboRadarMarket = (m: ComboMarketView): ComboRadarMarket => ({
+  key: m.key,
+  conditionId: m.conditionId,
+  question: m.question,
+  eventTitle: m.eventTitle,
+  slug: m.slug,
+  eventSlug: m.eventSlug,
+  endDate: m.endDate,
+  combos: m.combos,
+  wallets: m.wallets,
+  usd: m.usd,
+  topOutcome: m.topOutcome,
+  topOutcomeCombos: m.topOutcomeCombos,
+  topPrice: m.topPrice,
+  topStatus: m.topStatus,
+});
+
+export interface ComboRadarSummary {
+  fills: number;
+  wallets: number;
+  usd: number;
+  payout: number;
+  biggest: { usd: number; shares: number; wallet: string; ts: number } | null;
+}
+
+export const toComboRadarSummary = (d: ComboSummary): ComboRadarSummary => ({
+  fills: d.fills,
+  wallets: d.wallets,
+  usd: d.usd,
+  payout: d.payout,
+  biggest: d.biggest
+    ? {
+        usd: d.biggest.usd,
+        shares: d.biggest.size,
+        wallet: d.biggest.wallet,
+        ts: d.biggest.ts,
+      }
+    : null,
+});
+
+export interface ComboRadarRun {
+  finishedAt: number;
+  /** 最近一次成功读到成交流的时刻。 */
+  lastOkAt: number | null;
+  /** 上一轮翻满页数还没接上:中间可能漏了一段组合单。 */
+  gap: boolean;
+}
+
+export function toComboRadarRun(run: ComboRun | null): ComboRadarRun | null {
+  if (!run) return null;
+  return { finishedAt: run.finishedAt, lastOkAt: run.lastOkAt, gap: run.gap };
+}
+
+// ---------------------------------------------------------------- 大赢家
+
+export interface BigWinnerRow {
+  rank: number;
+  kind: "market" | "combo";
+  wallet: string;
+  name: string | null;
+  pnlUsd: number;
+  costUsd: number;
+  payoutUsd: number;
+  resolvedAt: number;
+  conditionId: string | null;
+  eventSlug: string | null;
+  title: string;
+  reading: WalletReading;
+}
+
+export interface BigWinnersNewFace {
+  rank: number;
+  wallet: string;
+  name: string | null;
+  pnlUsd: number;
+  reading: WalletReading;
+}
+
+export interface BigWinnersBody {
+  period: WinnersView["period"];
+  category: WinnersView["category"];
+  fetchedAt: number;
+  winners: BigWinnerRow[];
+  droppedStale: number;
+  board: { size: number; inPool: number; newFaces: BigWinnersNewFace[] } | null;
+}
+
+export function toBigWinners(v: WinnersView): BigWinnersBody {
+  return {
+    period: v.period,
+    category: v.category,
+    fetchedAt: v.fetchedAt,
+    winners: v.winners.map((w) => ({
+      rank: w.rank,
+      kind: w.kind,
+      wallet: w.wallet,
+      name: w.name,
+      pnlUsd: w.pnlUsd,
+      costUsd: w.costUsd,
+      payoutUsd: w.payoutUsd,
+      resolvedAt: w.resolvedAt,
+      conditionId: w.conditionId,
+      eventSlug: w.eventSlug,
+      title: w.title,
+      reading: toWalletReading(w.local),
+    })),
+    droppedStale: v.droppedStale,
+    board: v.board
+      ? {
+          size: v.board.size,
+          inPool: v.board.inPool,
+          newFaces: v.board.newFaces.map((r) => ({
+            rank: r.rank,
+            wallet: r.wallet,
+            name: r.name,
+            pnlUsd: r.pnlUsd,
+            reading: toWalletReading(r.local),
+          })),
+        }
+      : null,
+  };
+}
+
+// ---------------------------------------------------------------- 市场卡 · 持仓透视
+
+export interface MarketHolder {
+  wallet: string;
+  name: string | null;
+  rank: number;
+  shares: number;
+  avgPrice: number | null;
+  valueUsd: number | null;
+  unrealizedPnlUsd: number | null;
+  bothSides: boolean;
+  /** 本站聪明钱池成员才有;null = 不在池子里。 */
+  smart: {
+    scoreBand: ScoreBand | null;
+    winRate: number | null;
+    isMarketMaker: boolean;
+  } | null;
+}
+
+export interface MarketHolderSide {
+  /** 这一边的 CLOB token id(与 /api/signals 的 `asset` 同义)。 */
+  asset: string;
+  outcomeIndex: number | null;
+  outcome: string | null;
+  capped: boolean;
+  listedCount: number;
+  listedValueUsd: number;
+  smartCount: number;
+  smartValueUsd: number;
+  holders: MarketHolder[];
+}
+
+export interface MarketHoldersBody {
+  conditionId: string;
+  closed: boolean;
+  fetchedAt: number;
+  limitPerSide: number;
+  topN: number;
+  openInterestUsd: number | null;
+  topShareOfOi: number | null;
+  bothSidesWallets: number;
+  burnAddressExcluded: boolean;
+  sides: MarketHolderSide[];
+}
+
+const toHolder = (h: HolderView): MarketHolder => ({
+  wallet: h.wallet,
+  name: h.name,
+  rank: h.rank,
+  shares: h.shares,
+  avgPrice: h.avgPrice,
+  valueUsd: h.valueUsd,
+  unrealizedPnlUsd: h.unrealizedPnlUsd,
+  bothSides: h.bothSides,
+  smart: h.smart
+    ? {
+        scoreBand: scoreBand(h.smart.score),
+        winRate: h.smart.winRate,
+        isMarketMaker: h.smart.isMarketMaker,
+      }
+    : null,
+});
+
+export function toMarketHolders(v: HoldersResult): MarketHoldersBody {
+  return {
+    conditionId: v.conditionId,
+    closed: v.closed,
+    fetchedAt: v.fetchedAt,
+    limitPerSide: v.limitPerSide,
+    topN: v.topN,
+    openInterestUsd: v.openInterestUsd,
+    topShareOfOi: v.topShareOfOi,
+    bothSidesWallets: v.bothSidesWallets,
+    burnAddressExcluded: v.burnAddressExcluded,
+    sides: v.sides.map((s) => ({
+      asset: s.tokenId,
+      outcomeIndex: s.outcomeIndex,
+      outcome: s.outcome,
+      capped: s.capped,
+      listedCount: s.listedCount,
+      listedValueUsd: s.listedValueUsd,
+      smartCount: s.smartCount,
+      smartValueUsd: s.smartValueUsd,
+      holders: s.holders.map(toHolder),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------- 市场卡 · 结算进度
+
+export type ResolutionVerdict =
+  | { kind: "outcome"; index: 0 | 1; outcome: string | null }
+  | { kind: "split" };
+
+export interface MarketResolution {
+  /** 上游原样 status(小写,开放集)。 */
+  status: string;
+  /** pending / proposed / challenged / disputed / resolved / unknown(开放集)。 */
+  phase: ResolutionState["phase"];
+  verdict: ResolutionVerdict | null;
+  contested: boolean;
+  extendedReview: boolean;
+  expectedAt: number | null;
+  updatedAt: number | null;
+  resolvedAt: number | null;
+  wasArbitrated: boolean | null;
+}
+
+/** 结果名来自本地 market_meta 缓存(不打 gamma);缓存里没有就是 null。 */
+export function toMarketResolution(
+  s: ResolutionState,
+  outcomes: string[] | null,
+): MarketResolution {
+  let verdict: ResolutionVerdict | null = null;
+  if (s.verdict?.kind === "outcome") {
+    verdict = {
+      kind: "outcome",
+      index: s.verdict.index,
+      outcome: outcomes?.[s.verdict.index] ?? null,
+    };
+  } else if (s.verdict?.kind === "split") {
+    verdict = { kind: "split" };
+  }
+  return {
+    status: s.status,
+    phase: s.phase,
+    verdict,
+    contested: s.contested,
+    extendedReview: s.extendedReview,
+    expectedAt: s.expectedAt,
+    updatedAt: s.updatedAt,
+    resolvedAt: s.resolvedAt,
+    wasArbitrated: s.wasArbitrated,
+  };
+}
+
+// ---------------------------------------------------------------- 市场卡 · 复盘
+
+export type MarketReplay = MarketReplayBody;
+
+/** 复盘的对外形状与站内同名同义,这里逐字段抄一遍,站内再长字段也不外泄。 */
+export function toMarketReplay(b: MarketReplayBody): MarketReplay {
+  return {
+    conditionId: b.conditionId,
+    outcome: b.outcome,
+    binary: b.binary,
+    closed: b.closed,
+    resolutionPrice: b.resolutionPrice,
+    fineAvailable: b.fineAvailable,
+    view: b.view,
+    fineError: b.fineError,
+    bucketSec: b.bucketSec,
+    startTs: b.startTs,
+    endTs: b.endTs,
+    series: b.series.map((p) => ({ t: p.t, p: p.p })),
+    seriesTruncated: b.seriesTruncated,
+    markers: b.markers.map((m) => ({
+      ts: m.ts,
+      type: m.type,
+      side: m.side,
+      price: m.price,
+      usd: m.usd,
+      outcome: m.outcome,
+      mappedFromOtherSide: m.mappedFromOtherSide,
+    })),
+    earlierMarkers: b.earlierMarkers,
+    markersCapped: b.markersCapped,
+    trades: b.trades
+      ? b.trades.map((t) => ({
+          ts: t.ts,
+          side: t.side,
+          price: t.price,
+          usd: t.usd,
+          outcome: t.outcome,
+          mappedFromOtherSide: t.mappedFromOtherSide,
+        }))
+      : null,
+    tradesTruncated: b.tradesTruncated,
+    tradesError: b.tradesError,
+    tradeFloorUsd: b.tradeFloorUsd,
+    tradeTiersUsd: b.tradeTiersUsd ? [...b.tradeTiersUsd] : null,
+  };
+}
+
+// ---------------------------------------------------------------- 钱包卡 · 盈亏拆解
+
+/**
+ * 站内的 `reading`(盈亏读法,一个字符串)在对外面改叫 `pnlReading`:三张榜上的
+ * `reading` 已经是「本站对这个钱包的读数」对象(WalletReading),同一个字段名在
+ * 两个端点上是两种类型,订阅方写一个通用的解析就会踩空。钱包卡上的 `reading`
+ * 与三张榜同形同义。
+ */
+export type WalletPnlBody = Omit<WalletPnlResult, "reading"> & {
+  pnlReading: WalletPnlResult["reading"];
+  reading: WalletReading;
+};
+
+/** 盈亏拆解本身没有评分可打码;逐字段抄一遍,站内再长字段也不外泄。 */
+export function toWalletPnl(
+  v: WalletPnlResult,
+  local: WalletLocal | null | undefined,
+): WalletPnlBody {
+  const l = v.latest;
+  const d = v.drawdown;
+  const p = v.profile;
+  return {
+    wallet: v.wallet,
+    fetchedAt: v.fetchedAt,
+    firstTs: v.firstTs,
+    asOf: v.asOf,
+    stale: v.stale,
+    pointCount: v.pointCount,
+    skipped: v.skipped,
+    series: {
+      t: [...v.series.t],
+      economic: [...v.series.economic],
+      trade: [...v.series.trade],
+    },
+    latest: l
+      ? {
+          ts: l.ts,
+          realizedMarket: l.realizedMarket,
+          realizedCombo: l.realizedCombo,
+          realizedLp: l.realizedLp,
+          unrealized: l.unrealized,
+          positionPnl: l.positionPnl,
+          makerRebate: l.makerRebate,
+          takerRebate: l.takerRebate,
+          rewardIncome: l.rewardIncome,
+          yieldIncome: l.yieldIncome,
+          referralIncome: l.referralIncome,
+          walletIncome: l.walletIncome,
+          economicPnl: l.economicPnl,
+          tradePnl: l.tradePnl,
+          feesNet: l.feesNet,
+          feesRefunded: l.feesRefunded,
+          deposits: l.deposits,
+          withdrawals: l.withdrawals,
+        }
+      : null,
+    drawdown: d
+      ? {
+          amount: d.amount,
+          peakTs: d.peakTs,
+          peakValue: d.peakValue,
+          troughTs: d.troughTs,
+          troughValue: d.troughValue,
+          recoveredTs: d.recoveredTs,
+        }
+      : null,
+    peak: v.peak
+      ? { ts: v.peak.ts, value: v.peak.value, below: v.peak.below }
+      : null,
+    pnlReading: v.reading,
+    incentiveShare: v.incentiveShare,
+    profile: p
+      ? {
+          joinDate: p.joinDate,
+          biggestWin: p.biggestWin,
+          views: p.views,
+          marketsTraded: p.marketsTraded,
+        }
+      : null,
+    reading: toWalletReading(local),
+  };
+}

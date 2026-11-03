@@ -2,16 +2,17 @@ import { PUSHABLE_TYPES } from "./keyScopes";
 
 // 自助领取的 API key 能拿到哪些范围(2026-09-15)。
 //
-// **`market` 刻意不在自助范围内。** 它是 KEY_SCOPES 里唯一会打上游
-// (按需查 Polymarket 的市场深度卡)的能力 —— 其余范围拉的都是本地已算好的
-// 信号,零上游。自助发放 market 等于把引擎自己依赖的那份共享调用预算敞开:
-// 一个付费用户领 5 把 key 各自狂查,烧的是全站的配额。
-// 要给就由 admin 在 /manage 显式发一把带 market 的 key。
+// **`market` 与 `wallet` 刻意不在自助范围内。** 它们是 KEY_SCOPES 里会按需打
+// 上游的两项能力(市场深度卡及其子段、钱包盈亏拆解,都是调用方点名一个对象、
+// 我们现查 Polymarket)—— 其余范围拉的都是本地已算好的信号,零上游。自助发放
+// 它们等于把全站共用的那份上游调用预算敞开:一个付费用户领 5 把 key 各自狂查,
+// 烧的是全站的配额。要给就由 admin 在 /manage 显式发一把带它们的 key。
+// 自助全集取的是 PUSHABLE_TYPES,新加的非事件能力天然不在里面。
 //
 // 这条与 lib/freePlanKinds.clampKindsForPlan 是同一个模式:**唯一裁剪入口**,
 // 所有自助签发路径都必须过它。分散校验只要漏一处,整道闸就等于没有。
 
-/** 自助可授予的范围全集 = 可推送的事件类型（不含 market）。 */
+/** 自助可授予的范围全集 = 可推送的事件类型（不含 market / wallet）。 */
 export const SELF_SERVE_SCOPES: readonly string[] = PUSHABLE_TYPES;
 
 /**
