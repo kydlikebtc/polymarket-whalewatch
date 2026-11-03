@@ -38,6 +38,52 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Market replay: one point a minute, with every large fill
+
+The market card's replay (section 01) drew CLOB prices every 10 minutes and marked only this site's alerts. It
+now opens on the last seven days at one point a minute, and also draws every large fill on the market in that
+time, whoever made it.
+
+- **Four ranges.** 6 小时 / 24 小时 / 7 天 / 全程 (6h, 24h, 7d, All). The first three are one fetch of Data API
+  v2 `/v2/prices-history` with `bucket_seconds=60`, zoomed in the browser with the right edge on the latest
+  point. 全程 is the old view, CLOB every 10 minutes from four hours before the first alert, and it is where
+  alerts older than seven days are: the 7-day view counts them and points there. A market that closed more
+  than seven days ago has no one-minute prices upstream, so it opens on 全程 with no range control and a line
+  saying why.
+- **Rings are the market, dots are this site.** A hollow ring is a fill on the market at or above this site's
+  large-trade floor (the alert conditions' minimum, $10k by default), taker side, from `/v2/trades`. Rings at
+  $50k and up, the 🐳 cutoff, are larger. They sit under the price line in the faintest grey, and this site's
+  alert dots stay on top. A fill on the other outcome is drawn at 1 − p, as the alert dots are, and its tooltip
+  gives the price it traded at, the plotted price, the amount and the time. The legend counts the rings in the
+  range shown.
+- **Four requests instead of a cursor walk.** Seven days at one minute is 10,080 rows, just over the
+  10,000-row page, and the cursor follow-up could not be probed (the probe tool rejects URLs that long). So
+  the window goes out as four parallel requests of at most two days, 2,880 rows at most. If one still reports
+  another page, it follows the cursor with the same filters, up to three pages, and otherwise the card says the
+  curve may have a gap. Only the last row of the whole series may be the off-grid latest trade
+  (`resolution_seconds: 0`); such rows at the end of the earlier requests are dropped.
+- **Failures degrade separately.** If the curve cannot be read, the route serves 全程 and says why. If the
+  fills cannot be read, the curve is shown without rings and says why. The browser keeps neither response, so
+  the next click retries. The curve and the fills are each cached two minutes per market (at most 32 and 64
+  markets); 全程 keeps its ten minutes.
+- **Budget.** The 7-day view costs 6 units of the replay route's per-minute budget (four curve requests and
+  usually one to three pages of fills), 全程 still 2. The per-visitor budget went from 30 to 60 a minute, so an
+  anonymous visitor, on half budget, can still open five 7-day replays a minute. The route-wide ceiling went
+  from 120 to 240.
+- **The latest alerts in the 7-day view.** Alert dots are capped at 200 per market. 全程 keeps the earliest
+  200, since it is drawn from the first alert. The 7-day view keeps the latest 200.
+- **Time labels in local time.** The axis follows the browser's time zone like the rest of the site (the old
+  date labels were UTC) and switches to hours for short ranges. Alert dot tooltips now include the time.
+
+**Display only.** The 1h / 24h prices in the alert history, the markouts and every published number still read
+CLOB prices.
+
+Checked live before building on it: the 60-second grid came back contiguous, one row a minute with no gaps;
+one-minute rows reached back about seven days and 22 hours; and a page cut short with `limit` answered
+`has_more: true` with a signed cursor.
+
+The suite is now 3301 tests across 258 files.
+
 ### 2026-11-03 — Status page: is it upstream or us?
 
 `/status` gets a fourth tile, 上游数据延迟 (upstream data lag), and a card under the heartbeat table. When the

@@ -91,9 +91,9 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 
 ### A. Upstream clients
 
-`polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `orderBook.ts` · `holdings.ts` ·
-`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` · `upstreamStatus.ts` ·
-`fetchWithRetry.ts`
+`polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
+`holdings.ts` · `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` ·
+`upstreamStatus.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -155,6 +155,15 @@ snapshot still says 7 seconds. Over 120 seconds of lag reads slow; a snapshot ol
 no measurement; a status read that fails is a reading too (`unreachable`). Both lines are this site's own,
 since the docs give no normal range. `/api/upstream` serves it from one site-wide 60-second promise cache, so
 Polymarket sees at most one request a minute however many people have the page open.
+
+`priceHistoryV2.ts` reads `/v2/prices-history` for the market card's replay and nothing else: one point a
+minute over the last seven days (`bucket_seconds=60`; one-minute rows are kept upstream for at least seven
+days, five-minute rows for 60 and thirty-minute rows for 90). Seven days is 10,080 rows, just over the
+10,000-row page, and the cursor follow-up could not be probed, so the window goes out as four parallel
+requests of at most two days. A request that still reports another page follows the cursor with the same
+filters, up to three pages, and is marked incomplete otherwise. Only the last row of the whole series may be
+the off-grid latest trade (`resolution_seconds: 0`). Markouts and every published price still come from CLOB
+through `priceHistory.ts`, for the reason given above.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -227,8 +236,8 @@ own cache) is not settled.
 ### D. Consensus, disagreement, and market-flow analysis
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
-`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `smartPositions.ts` · `holdingsRules.ts` ·
-`cycleMetrics.ts`
+`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
+`holdingsRules.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -241,6 +250,11 @@ was the fix that eliminated phantom "net buys". `marketCard.ts` is shared verbat
 side, with P&L) and open interest, loaded on click from the market card through
 `/api/market/[conditionId]/holders`. It drops the neg-risk adapter's No-token burn address, which the
 upstream lists as a zero-cost holder.
+`marketReplay.ts` builds the market card's click-to-load replay (`/api/market/[conditionId]/replay`). The
+default view is the last seven days from `priceHistoryV2.ts` with every large fill on the market as a ring
+(`fetchMarketWindow` at the site's large-trade floor, taker side) under this site's alert dots; the other
+outcome's fills and alerts are drawn at 1 − p. The All view is the CLOB curve from four hours before the first
+alert, and is the only view for a market that closed more than seven days ago. Both are display only.
 `resolutions.ts` reads Data API v2's UMA resolution lifecycle (posed, proposed, challenged, disputed,
 resolved) one market per request — two-id lists were rejected live — with a per-market cache tiered by
 phase. It is display only: settlement everywhere still keys off gamma's `closed` flag. The market card
