@@ -1,0 +1,50 @@
+// 未平仓量异动(/pulse 06,2026-11-03)的口径常量。零 import:页面和服务端
+// 读同一份数字,页面印出来的门槛就是服务端算的门槛。
+
+/** 「涨得最多」的入榜门槛:一天里未平仓量至少增加这么多。 */
+export const OI_MIN_CHANGE_USD = 10_000;
+/**
+ * 比值的分母门槛,也是「成交最大」的入榜门槛:当天单笔 ≥$2k 的成交合计
+ * 至少这么多才算比值(与市场脉搏其余几个榜的材料性门槛同一个数)。
+ */
+export const OI_MIN_VOLUME_USD = 10_000;
+/** 增减 ÷ 成交 ≥ 这条线记「新钱进场」,≤ 它的相反数记「资金撤出」。 */
+export const OI_NEW_MONEY_RATIO = 0.5;
+/** |增减 ÷ 成交| 低于这条线记「只是换手」;两条线之间记「两者都有」。 */
+export const OI_TURNOVER_RATIO = 0.1;
+/** 快照覆盖近几天有成交(市场日聚合里有行)的市场。 */
+export const OI_SET_DAYS = 3;
+/** 两次读数相隔不在这个区间(小时)里,就不是「一天」:页面标琥珀。 */
+export const OI_WINDOW_MIN_HOURS = 21;
+export const OI_WINDOW_MAX_HOURS = 27;
+/** 每个视图最多给几行。 */
+export const OI_LIST_LIMIT = 30;
+
+export const OI_READINGS = [
+  "new_money",
+  "mixed",
+  "turnover",
+  "outflow",
+] as const;
+export type OiReading = (typeof OI_READINGS)[number];
+
+/**
+ * 读法。成交量够(≥ OI_MIN_VOLUME_USD)按比值分四档;成交量不够、但未平仓量
+ * 动了 ≥ OI_MIN_CHANGE_USD 的,按方向记新钱进场 / 资金撤出(钱进出了,只是
+ * 没走大额成交:做市商拆分、合并,或很多小单);两样都不够的不判。
+ */
+export function oiReading(
+  change: number,
+  volumeUsd: number | null,
+): OiReading | null {
+  if (volumeUsd != null && volumeUsd >= OI_MIN_VOLUME_USD) {
+    const r = change / volumeUsd;
+    if (r >= OI_NEW_MONEY_RATIO) return "new_money";
+    if (r <= -OI_NEW_MONEY_RATIO) return "outflow";
+    if (Math.abs(r) < OI_TURNOVER_RATIO) return "turnover";
+    return "mixed";
+  }
+  if (change >= OI_MIN_CHANGE_USD) return "new_money";
+  if (change <= -OI_MIN_CHANGE_USD) return "outflow";
+  return null;
+}

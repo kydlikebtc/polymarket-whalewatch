@@ -222,6 +222,19 @@ async function sweepMarkets(
   extraQs: string,
   out: Record<string, MarketMeta>,
 ): Promise<void> {
+  await sweepMarketRows(ids, extraQs, (row) => {
+    const meta = normalize(row);
+    if (meta) out[meta.conditionId] = meta;
+  });
+}
+
+// The same sweep, handing each raw row to `onRow`. A row `onRow` cannot read
+// fails its chunk exactly as before (the chunk is skipped with a warning).
+async function sweepMarketRows(
+  ids: string[],
+  extraQs: string,
+  onRow: (row: Record<string, unknown>) => void,
+): Promise<void> {
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
     const qs =
@@ -243,10 +256,7 @@ async function sweepMarkets(
       }
       const raw = await res.json();
       if (!Array.isArray(raw)) continue;
-      for (const row of raw) {
-        const meta = normalize(row as Record<string, unknown>);
-        if (meta) out[meta.conditionId] = meta;
-      }
+      for (const row of raw) onRow(row as Record<string, unknown>);
     } catch (e) {
       console.warn(
         `[gamma] chunk fetch error, skipping ${chunk.length} ids:`,
@@ -270,6 +280,35 @@ export async function fetchMarketMeta(
   const missing = distinct.filter((c) => !out[c]);
   if (missing.length > 0) {
     await sweepMarkets(missing, "&closed=true", out);
+  }
+  return out;
+}
+
+/**
+ * conditionId(小写)→ gamma 的 `negRisk`(2026-11-03 实测:市场行上的布尔,
+ * 二元盘是 false,一个事件下几个互斥结果的盘是 true)。只给未平仓量快照用
+ * (lib/oiSnapshot.ts):负风险盘转换掉的 No 不再计入未平仓量,读数会跟着价格动。
+ *
+ * 与 fetchMarketMeta 同样两轮(先开着的,缺的再 closed=true)。字段不是布尔、
+ * 或市场没回来的不在结果里 —— 不知道不等于 false。不进 MarketMeta:那份类型
+ * 有永久缓存,加字段要升 META_V,让所有缓存行重取一次,这里用不着。
+ */
+export async function fetchNegRiskFlags(
+  conditionIds: string[],
+): Promise<Record<string, boolean>> {
+  const distinct = [
+    ...new Set(conditionIds.filter(Boolean).map((c) => c.toLowerCase())),
+  ];
+  const out: Record<string, boolean> = {};
+  const take = (row: Record<string, unknown>) => {
+    const cid =
+      typeof row.conditionId === "string" ? row.conditionId.toLowerCase() : "";
+    if (cid !== "" && typeof row.negRisk === "boolean") out[cid] = row.negRisk;
+  };
+  await sweepMarketRows(distinct, "", take);
+  const missing = distinct.filter((c) => !(c in out));
+  if (missing.length > 0) {
+    await sweepMarketRows(missing, "&closed=true", take);
   }
   return out;
 }

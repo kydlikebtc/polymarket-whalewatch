@@ -2,13 +2,15 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { buildConvictionIndex } from "../../../lib/convictionIndex";
 import { openDb } from "../../../lib/db";
 import { buildPulse } from "../../../lib/marketPulse";
+import { buildOiBoard } from "../../../lib/oiSnapshot";
 import { createPromiseCache } from "../../../lib/promiseCache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 市场脉搏(异常日榜 + 散户vs鲸鱼分歧)。公开、零上游 —— 全部从 market_daily
-// 现算;数据按日更新,5 分钟缓存绰绰有余。
+// 现算;数据按日更新,5 分钟缓存绰绰有余。未平仓量标签页(oi)读引擎每天拍的
+// market_oi 快照,同样零上游。
 const CACHE_TTL_MS = 300_000;
 const cache = createPromiseCache<unknown>(CACHE_TTL_MS);
 
@@ -28,7 +30,14 @@ export async function GET(req: Request) {
         } catch (e) {
           console.warn("[/api/pulse] conviction 现算失败,降级 null:", e);
         }
-        return { ...pulse, conviction };
+        // 未平仓量(additive 键,2026-11-03):同一条降级纪律。
+        let oi = null;
+        try {
+          oi = buildOiBoard(db);
+        } catch (e) {
+          console.warn("[/api/pulse] oi 现算失败,降级 null:", e);
+        }
+        return { ...pulse, conviction, oi };
       } finally {
         db.close();
       }

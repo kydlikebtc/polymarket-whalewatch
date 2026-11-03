@@ -49,6 +49,7 @@ import {
 import { createUpdownRunner } from "../lib/updown/loop";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
 import { runComboPass } from "../lib/comboFills";
+import { runOiSnapshot } from "../lib/oiSnapshot";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
@@ -768,6 +769,36 @@ export function startAlertEngine(): void {
   }
   // 220s 首跑:排在持仓快照(200s)之后。
   setTimeout(comboLoop, 220_000);
+
+  // --- 未平仓量快照(/pulse 的「未平仓量」标签页,2026-11-03) ----------------
+  // 每 10 分钟问一次「今天拍了没」:UTC 0 点后等前一天的成交聚合写完(最晚等到 3 点)
+  // 再给近 3 天有成交的市场各读一次 /v2/oi,4 路并发;读失败的 10 分钟后补读,
+  // 一天最多 3 轮。6 点还没开拍就等明天(lib/oiSnapshot.ts)。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。页面按快照日子自己判断旧不旧。
+  const OI_TICK_MS = 10 * 60_000;
+  async function oiLoop() {
+    try {
+      const r = await runOiSnapshot(db);
+      if (r.ran || r.negRiskLooked > 0) {
+        const line =
+          `[oi] ${r.day}: +${r.fetched} readings` +
+          (r.missing > 0 ? ` · ${r.missing} without a row` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed` : "") +
+          (r.negRiskLooked > 0
+            ? ` · neg-risk ${r.negRiskFound}/${r.negRiskLooked}`
+            : "") +
+          (r.purged > 0 ? ` · purged ${r.purged}` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] oi snapshot failed", e);
+    }
+    setTimeout(oiLoop, OI_TICK_MS);
+  }
+  // 240s 首跑:排在组合单(220s)之后。
+  setTimeout(oiLoop, 240_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

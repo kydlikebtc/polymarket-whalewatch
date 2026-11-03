@@ -873,6 +873,14 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS combos (combo_id TEXT PRIMARY KEY, legs_total INTEGER, yes_position_id TEXT, no_position_id TEXT, legs_product REAL, product_at INTEGER, status TEXT, legs_resolved INTEGER, first_fetched_at INTEGER, fetched_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, next_try_at INTEGER, last_error TEXT);
     CREATE TABLE IF NOT EXISTS combo_legs (combo_id TEXT NOT NULL, leg_index INTEGER NOT NULL, position_id TEXT, condition_id TEXT, market_id TEXT, outcome_index INTEGER, outcome TEXT, question TEXT, slug TEXT, event_slug TEXT, event_title TEXT, end_date TEXT, status TEXT, resolved_at INTEGER, price REAL, PRIMARY KEY (combo_id, leg_index));
   `);
+  // 未平仓量快照(2026-11-03,lib/oiSnapshot.ts)。snap_day 是 UTC 日,一行 = 那天
+  // 0 点后(前一天的成交聚合出来之后)读到的这个市场的未平仓量,read_at 是实际读数
+  // 时刻;neg_risk 来自 gamma(1 = 负风险盘,NULL = 还没查到)。只给 /pulse 的
+  // 「未平仓量」标签页展示,留 35 天;上游没有历史,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS market_oi (snap_day TEXT NOT NULL, condition_id TEXT NOT NULL, value REAL NOT NULL, read_at INTEGER NOT NULL, neg_risk INTEGER, PRIMARY KEY (snap_day, condition_id));
+    CREATE INDEX IF NOT EXISTS idx_market_oi_condition ON market_oi(condition_id);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
