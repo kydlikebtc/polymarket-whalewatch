@@ -1,8 +1,23 @@
 import { z } from "zod";
 import { fetchWithRetry } from "./fetchWithRetry";
+import {
+  dataApiV2PageUrl,
+  dataApiV2Url,
+  positionRowToV1,
+  readV2Page,
+} from "./dataApiV2";
 
-const DATA_API = "https://data-api.polymarket.com";
-const PAGE_SIZE = 50;
+// The book is read from /v2/positions (v1 /positions is retired: HTTP 410
+// since 2026-11-02). v1 served it as 8 offset pages of 50; v2 serves up to
+// 1000 rows a page, so the same 400-row budget is one request.
+const HOLDINGS_ROW_BUDGET = 400;
+const MAX_PAGES = 8; // guard against clamped pages / empty pages with a cursor
+
+// Status OPEN (the v2 default) is the superset: live rows plus resolved-but-
+// unredeemed ones, which parseHoldings drops by `redeemable` — the same row set
+// v1 /positions served. The 1-share floor is v1's `sizeThreshold` default;
+// v2's own TOKENS floor defaults to 0.1.
+const OPEN_BOOK = { status: "OPEN", filter_type: "TOKENS", filter_amount: 1 };
 
 // Drop sub-dollar leftovers so the list shows real positions, not dust.
 const DUST_USD = 1;
@@ -142,13 +157,17 @@ export function parseMarketPositions(
 }
 
 // Fetch one wallet's CURRENT positions in a single market via the server-side
-// market filter (?market=<conditionId>) — one cheap call, no pagination (a
-// wallet holds at most a couple of outcomes per market).
+// condition filter (v2 `condition`, v1's `market`) — one cheap call, no
+// pagination (a wallet holds at most a couple of outcomes per market).
 export async function fetchWalletMarketPositions(
   wallet: string,
   conditionId: string,
 ): Promise<Record<string, MarketPosition>> {
-  const url = `${DATA_API}/positions?user=${encodeURIComponent(wallet)}&market=${encodeURIComponent(conditionId)}`;
+  const url = dataApiV2Url("/positions", {
+    user: wallet,
+    condition: conditionId,
+    ...OPEN_BOOK,
+  });
   // Retry transient 5xx/429 — a big market fans out many of these at once, so a
   // momentary rate-limit must not silently degrade a wallet's holding to "—".
   const res = await fetchWithRetry(url, {
@@ -157,31 +176,54 @@ export async function fetchWalletMarketPositions(
     label: "fetchWalletMarketPositions",
   });
   if (!res.ok) throw new Error(`fetchWalletMarketPositions ${res.status}`);
-  const body = await res.json();
-  return parseMarketPositions(Array.isArray(body) ? body : []);
+  const { rows } = readV2Page(await res.json());
+  return parseMarketPositions(rows.map(positionRowToV1));
 }
 
-// Fetch a wallet's current holdings from data-api /positions (offset-paginated,
-// newest first). Same shape as fetchResolvedOpenPositions but keeps LIVE rows.
+// Fetch a wallet's current holdings from /v2/positions, largest current value
+// first. Sorting by value (v1 sorted by share count) only matters past the
+// budget: a truncated book then keeps the wallet's biggest positions, which is
+// what the dossier sorts by and totals. Same row set as
+// fetchResolvedOpenPositions, but parseHoldings keeps the LIVE rows.
 export async function fetchCurrentHoldings(
   wallet: string,
-  opts: { maxPages?: number } = {},
+  opts: { maxRows?: number } = {},
 ): Promise<HoldingsSummary> {
-  const { maxPages = 8 } = opts;
+  const { maxRows = HOLDINGS_ROW_BUDGET } = opts;
   const raw: unknown[] = [];
   let truncated = false;
-  for (let page = 0; page < maxPages; page++) {
-    const url = `${DATA_API}/positions?user=${encodeURIComponent(wallet)}&limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = dataApiV2PageUrl(
+      "/positions",
+      {
+        user: wallet,
+        ...OPEN_BOOK,
+        sort_by: "CURRENT_VALUE",
+        sort_direction: "DESC",
+      },
+      Math.min(maxRows, 1000),
+      cursor,
+    );
     const res = await fetch(url, {
       signal: AbortSignal.timeout(8000),
       headers: { "User-Agent": "polymarket-monitor" },
     });
     if (!res.ok) throw new Error(`fetchCurrentHoldings ${res.status}`);
-    const body = await res.json();
-    if (!Array.isArray(body) || body.length === 0) break;
-    raw.push(...body);
-    if (body.length < PAGE_SIZE) break;
-    if (page === maxPages - 1) truncated = true;
+    const { rows, nextCursor } = readV2Page(await res.json());
+    raw.push(...rows.map(positionRowToV1));
+    if (nextCursor === null) break; // the whole book is in
+    // More exists but the budget is spent (or the cursor is stuck, or the
+    // page guard is hit): flag it so the dossier says the list is partial.
+    if (
+      raw.length >= maxRows ||
+      nextCursor === cursor ||
+      page === MAX_PAGES - 1
+    ) {
+      truncated = true;
+      break;
+    }
+    cursor = nextCursor;
   }
   return parseHoldings(raw, truncated);
 }

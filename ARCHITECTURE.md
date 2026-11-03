@@ -43,7 +43,7 @@ consumer per token, so run one or the other.
 
 ```text
                        Polymarket public APIs (no auth, no keys)
-   data-api /v2/trades · /positions · /closed-positions · /activity · /v1/leaderboard
+   data-api /v2/trades · /v2/positions · /v2/activity · /v2/user-stats · /v1/leaderboard
    gamma /markets · /events        clob /prices-history · /book
    user-pnl-api                    Polygon public RPC (PUSD balance)
                                       │
@@ -109,16 +109,30 @@ internal camelCase `Trade`, so dedup keys and stored rows did not change. Walks 
 the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) even though v2 has no offset cap,
 so coverage and the request bill did not change with the migration.
 
+The wallet routes moved with it: `/activity` → `/v2/activity`, `/positions` and `/closed-positions` →
+`/v2/positions` (status `OPEN`, the default superset that still holds resolved-but-unredeemed rows, and
+`CLOSED`), `/traded` → `/v2/user-stats` (`data.trades`). `dataApiV2.ts` is their shared plumbing:
+`dataApiV2PageUrl` re-sends the same filters on every page (`limit` on the first, `cursor` after), `readV2Page`
+applies the same next-cursor rule, and `positionRowToV1` / `activityRowToV1` map the snake_case rows back to the
+v1 field names, so the parsers and the pure analysis code did not change. Two v2 defaults are overridden on
+purpose: `/v2/activity` floors an omitted `start` to three years back, so activity reads send `start=1` (full
+history); and v2's position dust floor is 0.1 share, so position reads send v1's 1-share floor. Each list keeps
+its v1 row budget; v2's 1000-row pages just reach it in fewer requests. `/v1/leaderboard` is on the guide's
+retirement list too but still answered 200 on 2026-11-03, so `leaderboard.ts` is unchanged.
+
 The clients also carry the field-tested facts that are easy to get wrong:
 
-- `walletAge.ts` cannot just ask for the oldest activity. `sortDirection` without `sortBy` is not
-  time-ordered, so it requests `sortBy=TIMESTAMP&sortDirection=ASC&limit=10` for a _candidate_, then
-  back-verifies with up to 8 reverse probes before accepting a first-seen timestamp.
+- `walletAge.ts` cannot just ask for the oldest activity. On v1 the sort was not trustworthy
+  (`sortDirection` without `sortBy` was not time-ordered, and the CDN pinned mis-sorted pages), so it requests
+  `sort_by=TIMESTAMP&sort_direction=ASC&limit=10` (plus `start=1`) for a _candidate_, then back-verifies with up
+  to 8 `end` probes before accepting a first-seen timestamp. On v2 an empty page that still carries a cursor
+  proves nothing, so the probes follow it.
 - `orderBook.ts` re-sorts the CLOB `/book` response unconditionally: the live API returns bids/asks
   **outside-in, best level last**. Walking the array in the conventional order eats the worst level first.
-- `walletStats.ts` pages `/closed-positions` and `/positions` at 50 rows × 20 pages (~1000 settled
-  positions) and takes net P&L from `user-pnl-api` rather than summing positions, so the number matches
-  what Polymarket's own profile shows.
+- `walletStats.ts` reads the settled record with a ~1000-row budget per list (`/v2/positions?status=CLOSED`
+  by realized PnL, highest first, plus the `OPEN` list for resolved positions that were never closed). That is
+  one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from `user-pnl-api` rather than
+  summing positions, so the number matches what Polymarket's own profile shows.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
 

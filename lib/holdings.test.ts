@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { parseHoldings, parseMarketPositions } from "./holdings";
+import { describe, it, expect, vi } from "vitest";
+import {
+  fetchCurrentHoldings,
+  fetchWalletMarketPositions,
+  parseHoldings,
+  parseMarketPositions,
+} from "./holdings";
 
 const row = (over: Record<string, unknown> = {}) => ({
   title: "Market",
@@ -148,5 +153,186 @@ describe("parseMarketPositions", () => {
   it("skips malformed rows without throwing", () => {
     const m = parseMarketPositions([pos(), { junk: 1 }, null]);
     expect(Object.keys(m)).toEqual(["under"]);
+  });
+});
+
+// /v2/positions transport (v1 /positions answers 410 since 2026-11-02).
+// A v2 row is snake_case; positionRowToV1 maps it back before the parsers.
+const v2Pos = (over: Record<string, unknown> = {}) => ({
+  proxy_wallet: "0xabc",
+  token_id: "tok-yes",
+  condition_id: "0xc1",
+  current_size: 1000,
+  avg_price: 0.4,
+  entry_cost_usdc: 400,
+  entry_fees_usdc: 8,
+  total_cost_usdc: 408,
+  current_price: 0.5,
+  current_value: 500,
+  total_size: 1000,
+  realized_pnl: -8,
+  unrealized_pnl: 100,
+  total_pnl: 92,
+  percent_pnl: 25,
+  percent_realized_pnl: 25,
+  status: "OPEN",
+  redeemable: false,
+  mergeable: false,
+  negative_risk: false,
+  archived: false,
+  title: "Market",
+  slug: "market-slug",
+  event_id: "1",
+  event_slug: "event",
+  outcome: "Yes",
+  outcome_index: 0,
+  opposite_outcome: "No",
+  opposite_token_id: "tok-no",
+  end_date: "2026-12-31",
+  last_event_at: 1,
+  first_entry_at: 1,
+  ...over,
+});
+const v2Body = (rows: unknown[], next: string | null = null) => ({
+  ok: true,
+  json: async () => ({
+    data: rows,
+    pagination: {
+      has_more: next !== null,
+      limit: rows.length,
+      next_cursor: next,
+      offset: 0,
+    },
+  }),
+});
+const param = (url: unknown, name: string) =>
+  new URL(String(url)).searchParams.get(name);
+
+describe("fetchWalletMarketPositions (/v2/positions)", () => {
+  it("asks for one wallet in one market with `condition` (never `market`) and the 1-share floor", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(v2Body([v2Pos()]));
+    vi.stubGlobal("fetch", fetchMock);
+    const m = await fetchWalletMarketPositions("0xabc", "0xc1");
+    const url = fetchMock.mock.calls[0][0];
+    expect(String(url)).toContain("data-api.polymarket.com/v2/positions?");
+    expect(param(url, "user")).toBe("0xabc");
+    expect(param(url, "condition")).toBe("0xc1");
+    expect(param(url, "market")).toBeNull(); // v2 answers `market` with 400
+    expect(param(url, "status")).toBe("OPEN");
+    expect(param(url, "filter_type")).toBe("TOKENS");
+    expect(param(url, "filter_amount")).toBe("1");
+    // v2 fields land on the v1 names the card reads: unrealized_pnl is v1's
+    // fee-exclusive cashPnl, current_size the shares held now.
+    expect(m.yes).toEqual({
+      outcome: "Yes",
+      size: 1000,
+      avgPrice: 0.4,
+      curPrice: 0.5,
+      currentValue: 500,
+      cashPnl: 100,
+      percentPnl: 25,
+    });
+  });
+
+  it("reads `data: null` (no rows) as no position", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          data: null,
+          pagination: { has_more: false, next_cursor: null },
+        }),
+      }),
+    );
+    expect(await fetchWalletMarketPositions("0xabc", "0xc1")).toEqual({});
+  });
+
+  it("throws on a non-transient non-ok response", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 400 }),
+    );
+    await expect(fetchWalletMarketPositions("0xabc", "0xc1")).rejects.toThrow(
+      "fetchWalletMarketPositions 400",
+    );
+  });
+});
+
+describe("fetchCurrentHoldings (/v2/positions)", () => {
+  it("reads the OPEN book largest-value first in one 400-row page and keeps only live rows", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        v2Body([
+          v2Pos({ title: "Live", current_value: 900 }),
+          v2Pos({ title: "Resolved", redeemable: true, status: "REDEEMABLE" }),
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const s = await fetchCurrentHoldings("0xabc");
+    expect(s.holdings.map((h) => h.title)).toEqual(["Live"]);
+    expect(s.holdings[0]).toMatchObject({
+      conditionId: "0xc1",
+      slug: "market-slug",
+      eventSlug: "event",
+      endDate: "2026-12-31",
+      cashPnl: 100,
+    });
+    expect(s.truncated).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = fetchMock.mock.calls[0][0];
+    expect(param(url, "status")).toBe("OPEN");
+    expect(param(url, "sort_by")).toBe("CURRENT_VALUE");
+    expect(param(url, "sort_direction")).toBe("DESC");
+    expect(param(url, "filter_amount")).toBe("1");
+    expect(param(url, "limit")).toBe("400");
+    expect(param(url, "offset")).toBeNull();
+  });
+
+  it("follows the cursor with the same filters until the walk ends", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(v2Body([v2Pos({ title: "A" })], "C1"))
+      .mockResolvedValueOnce(v2Body([v2Pos({ title: "B" })]));
+    vi.stubGlobal("fetch", fetchMock);
+    const s = await fetchCurrentHoldings("0xabc");
+    expect(s.count).toBe(2);
+    expect(s.truncated).toBe(false);
+    const second = fetchMock.mock.calls[1][0];
+    expect(param(second, "cursor")).toBe("C1");
+    expect(param(second, "user")).toBe("0xabc");
+    expect(param(second, "sort_by")).toBe("CURRENT_VALUE");
+    expect(param(second, "limit")).toBeNull(); // the cursor carries its size
+  });
+
+  it("flags truncated when the budget is spent and the cursor says more exists", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(v2Body([v2Pos(), v2Pos()], "MORE"));
+    vi.stubGlobal("fetch", fetchMock);
+    const s = await fetchCurrentHoldings("0xabc", { maxRows: 2 });
+    expect(s.count).toBe(2);
+    expect(s.truncated).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a budget that ends exactly on the last page is complete, not truncated", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(v2Body([v2Pos(), v2Pos()])),
+    );
+    const s = await fetchCurrentHoldings("0xabc", { maxRows: 2 });
+    expect(s.truncated).toBe(false);
+  });
+
+  it("throws on a non-ok response (the route degrades to an empty, uncached book)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 410 }),
+    );
+    await expect(fetchCurrentHoldings("0xabc")).rejects.toThrow(
+      "fetchCurrentHoldings 410",
+    );
   });
 });

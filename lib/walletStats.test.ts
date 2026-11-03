@@ -22,6 +22,39 @@ const stats = (over: Partial<WalletStats> = {}): WalletStats => ({
   ...over,
 });
 
+// /v2 bodies: `{ data, pagination }`, snake_case rows (v1 is retired — 410).
+const v2Page = (rows: unknown[], next: string | null = null) => ({
+  ok: true,
+  json: async () => ({
+    data: rows,
+    pagination: {
+      has_more: next !== null,
+      limit: rows.length,
+      next_cursor: next,
+      offset: 0,
+    },
+  }),
+});
+const param = (url: unknown, name: string) =>
+  new URL(String(url)).searchParams.get(name);
+// A /v2/positions row with the fields the record reads (v2 names).
+const v2Position = (over: Record<string, unknown> = {}) => ({
+  token_id: "tok",
+  condition_id: "0xc",
+  current_size: 0,
+  avg_price: 0.5,
+  entry_cost_usdc: 0,
+  current_price: 1,
+  current_value: 0,
+  total_size: 100,
+  realized_pnl: 1,
+  unrealized_pnl: 0,
+  redeemable: false,
+  status: "CLOSED",
+  title: "M",
+  ...over,
+});
+
 describe("computeWalletStats", () => {
   it("returns null winRate/roi for an empty history", () => {
     const s = computeWalletStats([], false);
@@ -158,24 +191,23 @@ describe("fetchUserPnl", () => {
 });
 
 describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", () => {
-  it("truncated /closed-positions + failing user-pnl → netPnl null, NOT the winners-only sum", async () => {
-    // Every /closed-positions page comes back full (50 winner rows), so the real
-    // fetchClosedPositions paginates to DEFAULT_MAX_PAGES and reports truncated.
-    // With user-pnl down (404), the ONLY safe netPnl is null — the +$200k
-    // winners-only settled sum must never surface. This exercises the real
+  it("truncated closed set + failing user-pnl → netPnl null, NOT the winners-only sum", async () => {
+    // The CLOSED list comes back as a full 1000-row budget of winners with a
+    // live cursor, so the real fetchClosedPositions reports truncated. With
+    // user-pnl down (404), the ONLY safe netPnl is null — the winners-only
+    // settled sum must never surface. This exercises the real
     // fetchWalletStats orchestration (no injected fetcher) that unit tests skip.
-    const winnerPage = Array.from({ length: 50 }, () => ({
-      realizedPnl: 100,
-      totalBought: 100,
-      avgPrice: 0.5,
-    }));
+    const winners = Array.from({ length: 1000 }, (_, i) =>
+      v2Position({ condition_id: `0xc${i}`, realized_pnl: 100 }),
+    );
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes("/traded?"))
-        return { ok: true, json: async () => ({ traded: 50 }) }; // not a market maker
+      if (url.includes("/v2/user-stats?"))
+        return { ok: true, json: async () => ({ data: { trades: 50 } }) }; // not a market maker
       if (url.includes("user-pnl")) return { ok: false, status: 404 };
-      if (url.includes("/closed-positions"))
-        return { ok: true, json: async () => winnerPage };
-      if (url.includes("/positions")) return { ok: true, json: async () => [] };
+      if (url.includes("/v2/positions?") && param(url, "status") === "CLOSED")
+        return v2Page(winners, "MORE");
+      if (url.includes("/v2/positions?") && param(url, "status") === "OPEN")
+        return v2Page([]);
       throw new Error(`unexpected url ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -190,21 +222,29 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
     expect(s?.winRate).toBeNull(); // truncated → winner-biased slice suppressed
     expect(s?.roi).toBeNull();
     expect(s?.netPnl).toBeNull(); // the P0 guard: inflated sum suppressed
+    // One request per list now (v1 needed 20 pages of 50 for this budget).
+    const positionsCalls = fetchMock.mock.calls.filter((c) =>
+      String(c[0]).includes("/v2/positions?"),
+    );
+    expect(positionsCalls).toHaveLength(2);
     warnSpy.mockRestore();
   });
 
-  it("classifies a market maker from /traded and SKIPS the /closed-positions pagination", async () => {
-    // The whole point: a 136k-market bot must NOT trigger the (thousands-of-pages)
-    // pagination — classification happens on one cheap /traded request.
+  it("classifies a market maker from user-stats and SKIPS the settled-positions reads", async () => {
+    // The whole point: a 136k-market bot must NOT trigger the settled reads —
+    // classification happens on one cheap /v2/user-stats request.
     const paginationSpy = vi.fn();
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes("/traded?"))
-        return { ok: true, json: async () => ({ traded: 136089 }) };
+      if (url.includes("/v2/user-stats?"))
+        return {
+          ok: true,
+          json: async () => ({ data: { trades: 136089 } }),
+        };
       if (url.includes("user-pnl"))
         return { ok: true, json: async () => [{ t: 1, p: 16_800_000 }] };
-      if (url.includes("/closed-positions") || url.includes("/positions")) {
+      if (url.includes("/v2/positions?")) {
         paginationSpy();
-        return { ok: true, json: async () => [] };
+        return v2Page([]);
       }
       throw new Error(`unexpected url ${url}`);
     });
@@ -217,28 +257,51 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
     expect(s?.winRate).toBeNull();
     expect(s?.roi).toBeNull();
     expect(s?.netPnl).toBe(16_800_000); // authoritative netPnl still populated
-    expect(paginationSpy).not.toHaveBeenCalled(); // pagination skipped — 20x saving
+    expect(paginationSpy).not.toHaveBeenCalled(); // settled reads skipped
   });
 });
 
 describe("fetchMarketsTraded", () => {
-  it("returns the traded (distinct markets) count", async () => {
+  it("returns /v2/user-stats data.trades (the distinct-market count)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          proxy_wallet: "0xabc",
+          trades: 136089,
+          biggest_win: 1,
+          views: 0,
+          join_date: null,
+          all_time_pnl: null,
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchMarketsTraded("0xabc")).toBe(136089);
+    const url = fetchMock.mock.calls[0][0];
+    expect(String(url)).toContain("data-api.polymarket.com/v2/user-stats?");
+    expect(param(url, "user")).toBe("0xabc");
+  });
+
+  it("reads a never-traded wallet as 0", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ user: "0xabc", traded: 136089 }),
+        json: async () => ({ data: { trades: 0, biggest_win: 0, views: 0 } }),
       }),
     );
-    expect(await fetchMarketsTraded("0xabc")).toBe(136089);
+    expect(await fetchMarketsTraded("0xabc")).toBe(0);
   });
 
-  it("returns null when the payload has no numeric traded", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }),
-    );
-    expect(await fetchMarketsTraded("0xabc")).toBeNull();
+  it("returns null for v2's unknown-user answer (`data: null`) and for a payload with no numeric trades", async () => {
+    for (const body of [{ data: null }, {}, { data: { trades: "x" } }, null]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({ ok: true, json: async () => body }),
+      );
+      expect(await fetchMarketsTraded("0xabc")).toBeNull();
+    }
   });
 
   it("throws on a non-ok response (caller catches → normal path)", async () => {
@@ -288,95 +351,159 @@ describe("computeWalletStats with resolved-open positions (survivorship fix)", (
 });
 
 describe("fetchResolvedOpenPositions", () => {
-  const row = (over: Record<string, unknown> = {}) => ({
-    redeemable: true,
-    curPrice: 0,
-    cashPnl: -100,
-    initialValue: 100,
-    title: "M",
-    ...over,
-  });
+  const row = (over: Record<string, unknown> = {}) =>
+    v2Position({
+      status: "REDEEMABLE",
+      redeemable: true,
+      current_size: 100,
+      current_price: 0,
+      unrealized_pnl: -100,
+      entry_cost_usdc: 100,
+      ...over,
+    });
 
   it("keeps only decided positions: live rows and 50/50 pushes are excluded", async () => {
     const page = [
       row(), // resolved loss → kept
-      row({ curPrice: 1, cashPnl: 80 }), // unredeemed win → kept
-      row({ redeemable: false, curPrice: 0.4 }), // live market → out
-      row({ curPrice: 0.5 }), // push → out
+      row({ current_price: 1, unrealized_pnl: 80 }), // unredeemed win → kept
+      row({ redeemable: false, status: "OPEN", current_price: 0.4 }), // live market → out
+      row({ current_price: 0.5 }), // push → out
       { bad: true }, // malformed → out
     ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => page }),
-    );
+    const fetchMock = vi.fn().mockResolvedValue(v2Page(page));
+    vi.stubGlobal("fetch", fetchMock);
+    const { positions, truncated } = await fetchResolvedOpenPositions("0xabc");
+    // v2 → v1 names: current_price → curPrice, unrealized_pnl → cashPnl
+    // (fee-exclusive, as v1's was), entry_cost_usdc → initialValue.
+    expect(positions).toEqual([
+      { redeemable: true, curPrice: 0, cashPnl: -100, initialValue: 100 },
+      { redeemable: true, curPrice: 1, cashPnl: 80, initialValue: 100 },
+    ]);
+    expect(truncated).toBe(false);
+    // The v1 /positions list: OPEN superset, 1-share floor, largest first,
+    // the whole ~1000-row budget in one page.
+    const url = fetchMock.mock.calls[0][0];
+    expect(String(url)).toContain("data-api.polymarket.com/v2/positions?");
+    expect(param(url, "user")).toBe("0xabc");
+    expect(param(url, "status")).toBe("OPEN");
+    expect(param(url, "filter_type")).toBe("TOKENS");
+    expect(param(url, "filter_amount")).toBe("1");
+    expect(param(url, "sort_by")).toBe("TOKENS");
+    expect(param(url, "limit")).toBe("1000");
+    expect(param(url, "offset")).toBeNull();
+  });
+
+  it("walks the cursor with the same filters until next_cursor is null", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([row()], "C1")) // short page, walk not over
+      .mockResolvedValueOnce(v2Page([row()]));
+    vi.stubGlobal("fetch", fetchMock);
     const { positions, truncated } = await fetchResolvedOpenPositions("0xabc");
     expect(positions).toHaveLength(2);
     expect(truncated).toBe(false);
+    const second = fetchMock.mock.calls[1][0];
+    expect(param(second, "cursor")).toBe("C1");
+    expect(param(second, "status")).toBe("OPEN");
+    expect(param(second, "limit")).toBeNull();
   });
 
-  it("paginates by offset until a short page", async () => {
-    const fullPage = Array.from({ length: 50 }, () => row());
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => fullPage })
-      .mockResolvedValueOnce({ ok: true, json: async () => [row()] });
+  it("flags truncated when the row budget is spent and more rows exist", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(v2Page([row(), row()], "MORE"));
     vi.stubGlobal("fetch", fetchMock);
-    const { positions } = await fetchResolvedOpenPositions("0xabc");
-    expect(positions).toHaveLength(51);
-    expect(fetchMock.mock.calls[1][0]).toContain("offset=50");
+    const { truncated } = await fetchResolvedOpenPositions("0xabc", {
+      maxRows: 2,
+    });
+    expect(truncated).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("fetchClosedPositions", () => {
-  const pos = (pnl: number) => ({
-    realizedPnl: pnl,
-    totalBought: 100,
-    avgPrice: 0.5,
-    extraField: "ignored",
-  });
+  const pos = (pnl: number, over: Record<string, unknown> = {}) =>
+    v2Position({ realized_pnl: pnl, total_size: 100, avg_price: 0.5, ...over });
 
-  it("paginates by offset until a short page and drops malformed rows", async () => {
-    const fullPage = Array.from({ length: 50 }, () => pos(1));
-    const lastPage = [pos(2), { realizedPnl: "bad" }];
+  it("reads the CLOSED set by realized PnL desc and maps v2 fields to the v1 record", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => fullPage })
-      .mockResolvedValueOnce({ ok: true, json: async () => lastPage });
+      .mockResolvedValue(v2Page([pos(2), { realized_pnl: "bad" }]));
     vi.stubGlobal("fetch", fetchMock);
     const { positions, truncated } = await fetchClosedPositions("0xabc");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toContain("offset=0");
-    expect(fetchMock.mock.calls[1][0]).toContain("offset=50");
-    expect(positions).toHaveLength(51); // malformed row dropped
+    // realized_pnl → realizedPnl, total_size (lifetime SHARES) → totalBought.
+    expect(positions).toEqual([
+      { realizedPnl: 2, totalBought: 100, avgPrice: 0.5 },
+    ]); // malformed row dropped
     expect(truncated).toBe(false);
+    const url = fetchMock.mock.calls[0][0];
+    expect(String(url)).toContain("data-api.polymarket.com/v2/positions?");
+    expect(param(url, "status")).toBe("CLOSED");
+    // The truncation rule leans on this order (winners first).
+    expect(param(url, "sort_by")).toBe("REALIZED_PNL");
+    expect(param(url, "sort_direction")).toBe("DESC");
+    expect(param(url, "limit")).toBe("1000");
+    expect(param(url, "offset")).toBeNull();
   });
 
-  it("flags truncated when the page cap is hit with a full last page", async () => {
-    const fullPage = Array.from({ length: 50 }, () => pos(1));
+  it("follows the cursor (re-sending the filters) until next_cursor is null", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue({ ok: true, json: async () => fullPage });
+      .mockResolvedValueOnce(
+        v2Page(
+          [pos(1, { condition_id: "c0" }), pos(1, { condition_id: "c1" })],
+          "C1",
+        ),
+      )
+      .mockResolvedValueOnce(v2Page([pos(2, { condition_id: "c2" })]));
+    vi.stubGlobal("fetch", fetchMock);
+    const { positions, truncated } = await fetchClosedPositions("0xabc");
+    expect(positions).toHaveLength(3);
+    expect(truncated).toBe(false);
+    const second = fetchMock.mock.calls[1][0];
+    expect(param(second, "cursor")).toBe("C1");
+    expect(param(second, "status")).toBe("CLOSED");
+    expect(param(second, "sort_by")).toBe("REALIZED_PNL");
+    expect(param(second, "limit")).toBeNull();
+  });
+
+  it("an empty page with a live cursor is not the end (and not a duplicate page)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([pos(1, { condition_id: "c0" })], "C1"))
+      .mockResolvedValueOnce(v2Page([], "C2"))
+      .mockResolvedValueOnce(v2Page([pos(-1, { condition_id: "c9" })]));
+    vi.stubGlobal("fetch", fetchMock);
+    const { positions, truncated } = await fetchClosedPositions("0xabc");
+    expect(positions.map((p) => p.realizedPnl)).toEqual([1, -1]);
+    expect(truncated).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("flags truncated when the row budget is spent and the cursor says more exists", async () => {
+    const page = Array.from({ length: 2 }, (_, i) =>
+      pos(1, { condition_id: `c${i}` }),
+    );
+    const fetchMock = vi.fn().mockResolvedValue(v2Page(page, "MORE"));
     vi.stubGlobal("fetch", fetchMock);
     const { positions, truncated } = await fetchClosedPositions("0xabc", {
-      maxPages: 2,
+      maxRows: 2,
     });
-    expect(positions).toHaveLength(100);
+    expect(positions).toHaveLength(2);
     expect(truncated).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(param(fetchMock.mock.calls[0][0], "limit")).toBe("2");
   });
 
   it("stops as truncated when a page re-serves already-seen positions", async () => {
-    // Fingerprints come from the raw rows' conditionId+asset; the second page
-    // re-serving the SAME rows (offset clamping) must not double-count them.
-    const fullPage = Array.from({ length: 50 }, (_, i) => ({
-      ...pos(1),
-      conditionId: `c${i}`,
-      asset: `a${i}`,
-    }));
+    // Fingerprints come from the raw rows' condition_id + token_id (mapped to
+    // v1's conditionId + asset); a page re-serving the SAME rows must not
+    // double-count them.
+    const fullPage = Array.from({ length: 50 }, (_, i) =>
+      pos(1, { condition_id: `c${i}`, token_id: `a${i}` }),
+    );
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => fullPage })
-      .mockResolvedValueOnce({ ok: true, json: async () => fullPage });
+      .mockResolvedValueOnce(v2Page(fullPage, "C1"))
+      .mockResolvedValueOnce(v2Page(fullPage, "C2"));
     vi.stubGlobal("fetch", fetchMock);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { positions, truncated } = await fetchClosedPositions("0xabc");
@@ -388,18 +515,30 @@ describe("fetchClosedPositions", () => {
   });
 
   it("a partially-fresh page still appends in full (guard only trips on ZERO progress)", async () => {
-    const mk = (i: number) => ({ ...pos(1), conditionId: `c${i}`, asset: "a" });
+    const mk = (i: number) => pos(1, { condition_id: `c${i}`, token_id: "a" });
     const page0 = Array.from({ length: 50 }, (_, i) => mk(i));
     // Page 1 overlaps page 0 by one row but brings fresh rows — legit data.
     const page1 = [mk(49), mk(50), mk(51)];
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => page0 })
-      .mockResolvedValueOnce({ ok: true, json: async () => page1 });
+      .mockResolvedValueOnce(v2Page(page0, "C1"))
+      .mockResolvedValueOnce(v2Page(page1));
     vi.stubGlobal("fetch", fetchMock);
     const { positions, truncated } = await fetchClosedPositions("0xabc");
     expect(positions).toHaveLength(53);
-    expect(truncated).toBe(false); // short page = genuine end
+    expect(truncated).toBe(false); // next_cursor null = genuine end
+  });
+
+  it("a cursor that does not advance stops the walk as truncated", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([pos(1, { condition_id: "c0" })], "SAME"))
+      .mockResolvedValueOnce(v2Page([pos(1, { condition_id: "c1" })], "SAME"));
+    vi.stubGlobal("fetch", fetchMock);
+    const { positions, truncated } = await fetchClosedPositions("0xabc");
+    expect(positions).toHaveLength(2);
+    expect(truncated).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("throws on a non-ok response", async () => {
@@ -416,7 +555,7 @@ describe("fetchClosedPositions", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, status: 502 })
-      .mockResolvedValueOnce({ ok: true, json: async () => [pos(1)] });
+      .mockResolvedValueOnce(v2Page([pos(1)]));
     vi.stubGlobal("fetch", fetchMock);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { positions, truncated } = await fetchClosedPositions("0xabc");

@@ -37,6 +37,67 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — The wallet routes move to Data API v2 too: dossier, wallet age, holdings, track record
+
+The other retired v1 routes answer HTTP 410 as well, so everything built on them had stopped working:
+
+- `/activity` feeds the wallet dossier and the wallet-age lookup. The dossier fell back to its local-only view
+  on every load. Age lookups all failed, so a trade the new-wallet condition had to check was deferred for five
+  cycles and then dropped.
+- `/positions` feeds the holdings on the dossier and each wallet's current position on the market card.
+- `/closed-positions` and `/traded` feed the win rate, ROI and market-maker label. A wallet's record went to `—`
+  once its 24-hour cache expired.
+
+This batch moves all of them to v2. **No computation changed, and each list keeps the rows and the budget it had
+on v1.** Three upstream fields mean something slightly different on v2. They are listed at the end.
+
+- **Routes.**
+  - `/activity` → `/v2/activity`.
+  - `/positions` → `/v2/positions` with status `OPEN`. That is v2's default, and like v1's list it still holds
+    resolved-but-unredeemed rows.
+  - `/closed-positions` → `/v2/positions?status=CLOSED`, still sorted by realized PnL, highest first.
+  - `/traded` → `/v2/user-stats`, where `data.trades` is the distinct-market count.
+  - One market's position uses `condition` where v1 used `market`.
+- **Shared plumbing.** `lib/dataApiV2.ts` builds the cursor pages: the same filters on every page, `limit` on
+  the first and `cursor` after, never `offset`. It reads the `{data, pagination}` envelope with the trade feed's
+  rule: only a `null` cursor ends a walk. It maps the snake_case rows back to v1's names (`current_size` →
+  `size`, `entry_cost_usdc` → `initialValue`, `unrealized_pnl` → `cashPnl`, `total_size` → `totalBought`, …), so
+  the parsers, `analyzeTrades` and `computeWalletStats` did not change.
+- **Two v2 defaults are overridden on purpose.**
+  - `/v2/activity` serves only the last three years unless `start` is set. Both activity reads send `start=1`
+    (full history). Without it, any wallet older than three years would read as exactly three years old.
+  - v2's position dust floor is 0.1 share. Position reads send v1's 1-share floor.
+- **Same budgets, fewer requests.** v2 serves up to 1000 rows a page.
+  - The track record's ~1000-row budget per list is one request. v1 needed 20 pages of 50.
+  - Holdings keep 400 rows in one request. v1 needed 8 pages of 50.
+  - The dossier keeps its last 2000 trades. That takes two cursor pages, one after the other, where v1 fired four
+    500-row pages at once. A wallet with more than 1000 trades therefore waits for two round trips. Not measured.
+  - `truncated` is now exact: it means the cursor reported more rows past the budget. v1 inferred it from a full
+    last page.
+- **Wallet age.** The sorted candidate is still checked with `end` probes. On v2 an empty page that still
+  carries a cursor proves nothing, so the probes follow the cursor.
+- **Holdings order.** Holdings now come back largest current value first. v1 sorted them by share count. The row
+  set is the same and the dossier re-sorts by value anyway. Only a book of more than 400 positions is affected:
+  it now keeps the largest ones.
+
+What reads differently on v2 (checked live on 2026-11-03):
+
+- `realized_pnl` on closed positions appears to be **net of buy fees**. A resolved position with no sells showed
+  `realized_pnl` equal to minus its entry fees. The docs do not say either way. On fee-bearing markets this can
+  turn a marginal winner into a loss in the win rate and lower ROI slightly. Unrealized PnL and cost basis are
+  fee-exclusive, as on v1.
+- `usdc_size` on activity is the cash that actually moved. It was about 2% above size × price on BUYs (the fee
+  is included) and slightly below on SELLs. The dossier's buy and sell totals and its $1k small-clip line use it
+  as is. Whether v1's `usdcSize` already included fees is not known.
+- `/v2/user-stats` answers `data: null` for an unknown wallet. That reads as unknown; a wallet that never traded
+  reads as 0.
+
+Not verified live: the follow-up cursor pages. The fetch tool used for the live checks refuses URLs over about
+250 characters, and v2 cursors are longer. The walks follow the documented contract and are covered by tests.
+`/v1/leaderboard` still answers, so it stays as it is.
+
+The suite is now 3124 tests across 242 files.
+
 ### 2026-11-03 — Polymarket retired Data API v1: the trade feed moves to `/v2/trades`
 
 From 2026-11-02 the retired Data API v1 routes answer HTTP 410 Gone. Polymarket's
