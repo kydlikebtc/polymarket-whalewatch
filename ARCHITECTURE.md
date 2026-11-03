@@ -237,7 +237,8 @@ own cache) is not settled.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
-`holdingsRules.ts` · `comboFills.ts` · `comboRules.ts` · `cycleMetrics.ts`
+`holdingsRules.ts` · `comboFills.ts` · `comboRules.ts` · `oiSnapshot.ts` · `oiRules.ts` ·
+`cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -280,6 +281,21 @@ every three hours once an open leg is past its end time. `/api/combos` reads onl
 product (leg prices multiplied when first read) is shown only on all-win buys read within 30 minutes of the
 fill, and is labelled unvalidated, because legs from the same game are correlated. The page's thresholds live
 in `comboRules.ts`, which imports nothing. Display only.
+`oiSnapshot.ts` adds open interest to `/pulse` (tab 06). The other pulse boards read trades only, which cannot
+say whether money stayed in a market. Once a UTC day, after `market_daily` has the previous day (waiting at
+most until 03:00 UTC, and skipping the day if no pass has started by 06:00, so the read time does not drift),
+it reads `/v2/oi` for every market with a `market_daily` row in the three days before, largest first, up to
+4,000. That is one request per market: the route has no history, and a list of ids answers with the
+site-wide `GLOBAL` row. Failed reads are retried on up to two more passes. `market_oi` keeps one reading per
+market per UTC day for 35 days. The board pairs the newest two consecutive days and divides the change by that
+day's `market_daily` volume (fills ≥ $2,000, the basis of the other boards), so the ratio can pass 100%. On a
+binary market open interest is the number of complete sets and does not move with price; on a neg-risk market
+converted Noes drop out, so it does. Neg-risk markets (gamma's `negRisk`, read once per market through
+`gamma.fetchNegRiskFlags`, kept out of the permanently cached `MarketMeta`, and carried forward) and markets
+whose flag is still unknown are counted, not ranked. When the day's `market_daily` is missing, the board
+leaves volume, ratio and reading blank rather than reading the change by its direction. The thresholds live in
+`oiRules.ts`, which imports nothing. `/api/pulse` gains an additive `oi` key that reads only this table and
+degrades to null on failure. Display only.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -409,7 +425,7 @@ cron, no sidecar — deploying the image is enough to have backups.
 `db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `categoryLabel.ts` ·
 `markdownDoc.ts` · `seo.ts`
 
-`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 48
+`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 49
 `CREATE TABLE` statements plus version-gated `ALTER`/re-seed steps keyed off `config` markers, then the five
 schema modules for identity, Discord, billing, notifications and Up/Down (32 more tables). `config.ts` parses env with zod and
 _warns and defaults_ on bad values instead of throwing — with a floor of 1000ms on `POLL_INTERVAL_MS`,
@@ -446,6 +462,7 @@ herd against the shared upstream budget.
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
 | `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`. Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
 | `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read. | none               |
+| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
@@ -456,8 +473,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 80 tables, all created and migrated when
-`lib/db.ts` opens the file (48 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 81 tables, all created and migrated when
+`lib/db.ts` opens the file (49 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -494,6 +511,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   validated on.
 - `combo_fills` — the combo fills the trade feed carried, kept 90 days. The feed is read forward only, so
   deleted rows do not come back. Display only: losing them empties `/combos`, not a published number.
+- `market_oi` — one open-interest reading per market per UTC day, kept 35 days. `/v2/oi` has no history, so
+  a lost day cannot be read back. Display only: losing it empties `/pulse` tab 06 until two new consecutive
+  days are read, and changes no published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

@@ -38,6 +38,59 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Market pulse: open interest, and whether the money stayed
+
+A sixth tab on `/pulse`: 06 未平仓量 · 钱有没有留在市场里 (open interest · did the money stay in the market).
+The other pulse boards read trades only, and trades cannot say whether money stayed: $1M of volume can open
+$1M of new positions or just move old ones to new owners. This tab compares one day's change in each market's
+open interest with that day's volume.
+
+- **What is read.** Once a UTC day the engine reads open interest from `/v2/oi` for every market with at least
+  one fill of $2,000 or more in the three days before, largest volume first, up to 4,000 markets. The route
+  has no history, only the figure now, and it takes one market per request: a list of ids answers with the
+  site-wide `GLOBAL` row. The engine waits for the previous day's trades to be aggregated, so markets that
+  first traded that day are in the set, but not past 03:00 UTC; if no pass has started by 06:00 UTC it skips
+  the day rather than let the reading time drift. A failed read is retried 10 and 20 minutes later; a market
+  the route has no row for is skipped. Every read in a pass carries the same `_cb` cache-buster.
+- **Neg-risk markets are not ranked.** On a binary market open interest is the number of complete sets (one Yes
+  plus one No, worth $1), so it does not move with price. On a neg-risk market (several mutually exclusive
+  outcomes in one event, gamma's `negRisk: true`) converted Noes drop out of the figure, so it moves with
+  price. The engine asks gamma for each new market's flag once and carries it forward. Neg-risk markets, and
+  markets whose flag is still unknown, are counted at the foot of the card instead of ranked.
+- **The tab.** It uses the newest two consecutive days of readings. For each binary market: open interest at the
+  later reading with the earlier one in grey, the change in dollars and percent, the day's volume (fills of
+  $2,000 or more, the same basis as the other boards), change ÷ volume, and a reading: 新钱进场 (new money)
+  at 50% or more, 只是换手 (changing hands) within ±10%, 资金撤出 (money out) at −50% or less, 两者都有 (mixed)
+  in between. With under $10,000 of volume, a change of at least $10,000 is read by its direction alone. Two
+  views of up to 30 rows: 涨得最多 (the largest increases, at least $10,000) and 成交最大 (the most traded, at
+  least $10,000). A summary line gives the day, how many binary markets have both readings, and the net,
+  total increase and total decrease.
+- **How to read it.** Change ÷ volume can pass 100%: volume counts only fills of $2,000 or more, and a match
+  that opens a new position is booked once at the taker's price while open interest grows by $1 a set.
+  Inventory that market makers split from collateral counts as open interest too, so a rise says money stayed,
+  not that anyone took a side. The card says both, gives the two reading times, and calls the reading lines
+  this site's own.
+- **Stale and empty states.** Amber lines when the newest pair of days is older than expected (a later snapshot
+  is missing), when the two readings are not 21 to 27 hours apart, and when the day's trades are not
+  aggregated yet. In the last case volume, ratio and reading are left blank: without the day's volume the
+  change cannot be told apart, so it is not read by direction. Before the first snapshot, and with only one
+  day, the tab says which it is and when the next reading comes.
+
+**Display only.** Nothing is pushed, and no alert, signal, score or record reads this table.
+
+Storage: `market_oi`, one reading per market per UTC day (the value, when it was read, the neg-risk flag), kept
+35 days. `/api/pulse` gains an additive `oi` key that reads only this table and degrades to `null` if it fails,
+so the other boards still load. The loop checks every 10 minutes and has no heartbeat, like the holdings
+loop; the tab judges staleness from the snapshot days. Upstream cost is the engine's alone: up to 4,000
+`/v2/oi` requests a day, four at a time, plus gamma lookups in chunks of 20 for markets new to the table.
+
+Checked live before building on it: `/v2/oi?condition=<id>` returns `{"data":[{"condition_id": …, "value":
+…}]}`; with the id repeated only the first comes back, and the comma-separated list in the docs returns only
+the `GLOBAL` row. Gamma's `negRisk` was `false` on a binary esports match and `true` on an outcome of the
+"Balance of Power" event. The tests use those bodies verbatim.
+
+The suite is now 3369 tests across 263 files.
+
 ### 2026-11-03 — Combo radar: the combo fills the scanner skips
 
 A new page, `/combos` (nav: 组合单雷达, after 市场脉搏). A combo bundles several legs, each one outcome of an

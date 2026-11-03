@@ -212,7 +212,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 2114 tests across 163 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (80 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (81 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -251,6 +251,7 @@ State lives in one SQLite file (80 tables). Most of it is **rebuildable cache** 
 - [x] Wallet P/L breakdown on the dossier (Data API v2 `/v2/user-pnl` + `/v2/user-stats`): the full-history equity curve with max drawdown, P/L split into trading and positions versus maker/taker rebates and rewards, net fees, join date, biggest win and profile views — click-to-load, two upstream requests per view. Display only: the score still uses the profile figure
 - [x] Market replay at one point a minute (Data API v2 `/v2/prices-history`): the market card's replay opens on the last 7 days, zooms to 24h and 6h, and draws every large fill on the market (at the site's large-trade floor) as rings under this site's alert dots; the CLOB 10-minute All view stays for older alerts and for markets that closed more than 7 days ago. Display only: alert scores still read CLOB prices
 - [x] Combo radar (`/combos`, Data API v2 `/v2/trades` + `/v2/positions/combos` + `/v2/activity/combos`): combo fills of $1k or more from the trade feed, with each leg looked up through the trading wallet (market, picked outcome, price, settlement), the fill's result on the side it bought, an unvalidated leg-product premium, and the markets combined most often over 7 days. Display only: nothing is pushed or scored
+- [x] Open interest on `/pulse` (tab 06, Data API v2 `/v2/oi`): once a day, after the previous day's trades are aggregated, the engine reads open interest for every market that traded in the last 3 days; the tab ranks binary markets by the day's change or by volume, with change ÷ volume read as new money, changing hands, money out or mixed. Neg-risk markets, whose open interest moves with price, are counted and left out. Display only: nothing is pushed or scored
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 
