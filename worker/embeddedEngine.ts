@@ -47,6 +47,7 @@ import {
   SMALL_MIN_USD,
 } from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
+import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
   createBackfillState,
@@ -704,6 +705,37 @@ export function startAlertEngine(): void {
   }
   // 150s 首跑:错峰在共识(30s)/证据回填(60s)/结算回填(90s)之后。
   setTimeout(marketDailyLoop, 150_000);
+
+  // --- 聪明钱持仓快照(/holdings,2026-11-03) ---------------------------
+  // 每 10 分钟问一次「到点没有」:离上一轮开始满 55 分钟才真拍(整轮失败的话
+  // 10 分钟后重试),所以重启不会连拍。一轮 = 池子里每个非做市钱包一次
+  // /v2/positions,3 路并发(lib/smartPositions.ts)。
+  //
+  // **刻意不打心跳**:这是只读展示的循环。进 lib/health 的阈值表,它一停
+  // /api/health 就 503,而投递循环(deliveryLoop 的 checkHealth)看的正是这个
+  // 结论 —— 一张展示页的上游故障会冻结对外信号投递;不进阈值表、只打心跳,
+  // 又会落到 1 小时的默认阈值上,和这个循环的小时节拍贴脸,照样误报。快照时刻
+  // 存在 config(smart_positions_run),页面超过 3 小时没新快照自己标琥珀。
+  const SMART_POSITIONS_TICK_MS = 10 * 60_000;
+  async function smartPositionsLoop() {
+    try {
+      const r = await maybeSnapshotSmartPositions(db);
+      if (r) {
+        const line =
+          `[smart-positions] ${r.ok}/${r.pool} wallets · ${r.rows} rows` +
+          (r.skippedMm > 0 ? ` · ${r.skippedMm} market makers skipped` : "") +
+          (r.truncated > 0 ? ` · ${r.truncated} truncated at page cap` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] smart-positions snapshot failed", e);
+    }
+    setTimeout(smartPositionsLoop, SMART_POSITIONS_TICK_MS);
+  }
+  // 200s 首跑:排在每日市场聚合(150s)之后,启动时不和它抢上游。
+  setTimeout(smartPositionsLoop, 200_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

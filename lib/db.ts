@@ -853,6 +853,15 @@ export function openDb(path = "data.sqlite") {
       "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
     ).run();
   }
+  // 聪明钱持仓榜(2026-11-03,lib/smartPositions.ts)。smart_positions 是最新一次
+  // 快照:每个池子钱包每个市场每一边一行,整钱包替换,可以重建(下一轮快照就补
+  // 回来)。smart_positions_daily 是按天的存档(每天最后一次快照,≥ 2 个钱包的
+  // 一边才存,留 180 天):以后要不要当信号验证,看的就是它,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS smart_positions (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, size REAL NOT NULL, cost_usd REAL NOT NULL, cur_price REAL, value_usd REAL NOT NULL, first_entry_at INTEGER, last_event_at INTEGER, mergeable INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL, PRIMARY KEY (wallet, condition_id, outcome_index));
+    CREATE INDEX IF NOT EXISTS idx_smart_positions_fetched ON smart_positions(fetched_at);
+    CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, PRIMARY KEY (day, condition_id, outcome_index));
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
