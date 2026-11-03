@@ -19,6 +19,22 @@ describe("createPromiseCache", () => {
     expect(await p2).toBe("v");
   });
 
+  it("with a max, the oldest key is evicted first once the cache is full", async () => {
+    const load = vi.fn(async () => "v");
+    const shared = createPromiseCache<string>(60_000, 2);
+    await shared("a", load);
+    await shared("b", load);
+    await shared("c", load); // evicts a
+    expect(load).toHaveBeenCalledTimes(3);
+    await shared("b", load); // still cached
+    await shared("c", load); // still cached
+    expect(load).toHaveBeenCalledTimes(3);
+    await shared("a", load); // reloads, evicts b
+    expect(load).toHaveBeenCalledTimes(4);
+    await shared("b", load);
+    expect(load).toHaveBeenCalledTimes(5);
+  });
+
   it("distinct keys load independently", async () => {
     const load = vi.fn(async () => "v");
     const shared = createPromiseCache<string>(1000);
