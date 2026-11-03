@@ -111,6 +111,10 @@ export const DICT_GUIDE: Record<string, string> = {
     'Empty columns on old dates mean "this dimension wasn\'t collected then": not knowing ≠ no whale; nulls never rank and never chart.',
   "确信指数是现有数据的纯投影，不是预测器——它总结昨天，不预言明天。":
     "The conviction index is a pure projection of existing data, not a predictor — it summarises yesterday, it does not forecast tomorrow.",
+  "未平仓量：引擎每天 UTC 0 点后给近 3 天有成交的市场各读一次未平仓量，相邻两天相减，再和当天的成交比，分成新钱进场、只是换手、资金撤出、两者都有；可以按「涨得最多」或「成交最大」排。":
+    "Open interest: just after 00:00 UTC each day the engine reads open interest once for every market that traded in the last 3 days, subtracts consecutive days and compares the change with that day's volume, sorting markets into new money, changing hands, money out and mixed; rank by “Rose most” or “Most traded”.",
+  "未平仓量涨了说的是钱留在了市场里，不是有人押了方向：做市商用抵押金拆出来的库存也算在里面。增减 ÷ 成交可以超过 100%（成交只算单笔 ≥$2k 的，新开的仓只按吃单那边的价格记一笔）；负风险盘的读数跟着价格动，不排。":
+    "Rising open interest says money stayed in the market, not that anyone took a side: inventory that market makers split from collateral counts too. Change ÷ volume can exceed 100% (volume counts only fills ≥$2k, and a new position is booked once at the taker's price); neg-risk markets' readings move with price, so they aren't ranked.",
 
   // -------- 组合单雷达
   "主扫描跳过的组合单（几条腿捆成一个仓，全中才赔），单独收下来看。":

@@ -19,6 +19,7 @@ import {
 } from "./boards";
 import type { Membership } from "./membership";
 import { buildMembership } from "./membership";
+import { OiBoard } from "./OiBoard";
 
 // /pulse 市场脉搏。五个榜是分段标签页,一次只渲染一个 —— 2026-08-31 第二轮
 // 改版的核心。此前五榜纵向全量堆叠,实测 6143px = 5.3 屏,且版面预算与信息
@@ -29,18 +30,27 @@ import { buildMembership } from "./membership";
 // 标签顺序仍是漏斗(宏观 → 微观 → 数据质量),默认落在确信指数 = 漏斗起点:
 //   ① 确信指数(品类级):今天整体情绪落在哪个品类;
 //   ②③④ 异常日榜 / 小单vs鲸鱼分歧 / 无鲸异动(市场级):具体谁在异动;
-//   ⑤ 洗量榜(数据质量):上面那些量能里有多少不是方向性意见。
+//   ⑤ 洗量榜(数据质量):上面那些量能里有多少不是方向性意见;
+//   ⑥ 未平仓量(市场级,2026-11-03 加在最后,不打乱前五个的编号):成交带来了
+//     新钱,还是只是换手。数据是引擎每天拍的快照,不是 market_daily。
 // 标签上带计数,KPI 概览条常驻在标签之上 —— 一次只见一榜丢掉的全局视野,
 // 由这两处补回来。数据 = market_daily 每日聚合,从部署日开始积累 ——
 // 页面对外自述底座厚度(dayCount),不装老。
 
-type BoardKey = "conviction" | "anomaly" | "divergence" | "ghost" | "wash";
+type BoardKey =
+  | "conviction"
+  | "anomaly"
+  | "divergence"
+  | "ghost"
+  | "wash"
+  | "oi";
 const BOARD_KEYS = [
   "conviction",
   "anomaly",
   "divergence",
   "ghost",
   "wash",
+  "oi",
 ] as const;
 const DEFAULT_BOARD: BoardKey = "conviction";
 
@@ -101,6 +111,9 @@ export default function PulsePage() {
         "divergence" as const,
         ...((report.ghosts ?? []).length > 0 ? (["ghost"] as const) : []),
         ...((report.washTop ?? []).length > 0 ? (["wash"] as const) : []),
+        // 未平仓量:只要接口给了这个键就在(没快照、在攒第二天时自带空态,
+        // 「还在攒」本身是信息);键缺席或降级成 null 才藏。
+        ...(report.oi ? (["oi"] as const) : []),
       ]
     : [];
 
@@ -227,6 +240,14 @@ export default function PulsePage() {
                       },
                     ]
                   : []),
+                ...(available.includes("oi") && report.oi
+                  ? [
+                      {
+                        label: `06 ${t("未平仓量")} ${report.oi.rising.length}`,
+                        value: "oi" as BoardKey,
+                      },
+                    ]
+                  : []),
               ].map((o) => (
                 <button
                   key={o.value}
@@ -277,6 +298,14 @@ export default function PulsePage() {
                   membership={membership}
                   expanded={!!expanded.wash}
                   onToggle={() => toggle("wash")}
+                />
+              )}
+              {board === "oi" && report.oi && (
+                <OiBoard
+                  data={report.oi}
+                  membership={membership}
+                  expanded={!!expanded.oi}
+                  onToggle={() => toggle("oi")}
                 />
               )}
             </div>

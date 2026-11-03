@@ -11,6 +11,7 @@ import { useLang } from "../i18n";
 import { catLabel, subLabel } from "../../lib/categoryLabel";
 import type { ConvictionReport } from "../../lib/convictionIndex";
 import type { PulseReport } from "../../lib/marketPulse";
+import type { OiBoardReport } from "../../lib/oiSnapshot";
 import { MarketSlugActions, StatCard, Tag } from "../ui";
 import type { BoardTag, Membership } from "./membership";
 import { otherTags } from "./membership";
@@ -24,14 +25,17 @@ export type PulsePayload = Omit<PulseReport, "ghosts" | "washTop"> & {
   conviction?: ConvictionReport | null;
   ghosts?: PulseReport["ghosts"];
   washTop?: PulseReport["washTop"];
+  /** 未平仓量标签页(2026-11-03,additive;同样可能缺席或降级成 null)。 */
+  oi?: OiBoardReport | null;
 };
 
 // 视图层行数上限。封在视图层而不是数据层有两个理由:payload 不变(别的消费
 // 者与 5 分钟缓存都不受影响),且「展开全部」不需要重新请求。10 行与数据层
 // 给异常日榜的 topN 同一个数,五榜口径一致。
-const ROWS_COLLAPSED = 10;
+export const ROWS_COLLAPSED = 10;
 
-const usd = (n: number): string => `$${Math.round(n).toLocaleString("en-US")}`;
+export const usd = (n: number): string =>
+  `$${Math.round(n).toLocaleString("en-US")}`;
 const cents = (p: number | null): string =>
   p == null ? "—" : `${(p * 100).toFixed(1).replace(/\.0$/, "")}¢`;
 
@@ -45,14 +49,14 @@ const cents = (p: number | null): string =>
 // 对应数值列的表头 title(每榜一条,鼠标停在列名上就能核对),分色理据与
 // VIX 类比这种「我们为什么这么设计」直接删。判据来自用户实测反馈:页面
 // 要克制,一条精准的口径胜过六条各说一半的。
-function Methodology({ children }: { children: ReactNode }) {
+export function Methodology({ children }: { children: ReactNode }) {
   return <div className="note-strip">{children}</div>;
 }
 
 // 榜卡的标题条 —— 14/600 榜名 + 13px 灰色一句话说明,与表头之间一道 1px
 // 分隔线。层级来自这条线和字重,不来自字号跳档:副标降一档到 13px（说明条
 // 的字号）而不是把榜名放大。
-function BoardBar({ title, sub }: { title: string; sub: string }) {
+export function BoardBar({ title, sub }: { title: string; sub: string }) {
   return (
     <div className="card-bar" style={{ alignItems: "baseline" }}>
       <span style={{ fontWeight: 600 }}>{title}</span>
@@ -63,7 +67,7 @@ function BoardBar({ title, sub }: { title: string; sub: string }) {
 
 // 表在卡内：wrap 只保留横向滚动，边框/圆角/阴影一律交给外层那张卡，
 // 免得卡里再套一张卡。
-function BoardTable({ children }: { children: ReactNode }) {
+export function BoardTable({ children }: { children: ReactNode }) {
   return (
     <div
       className="ds-table-wrap"
@@ -82,7 +86,7 @@ function BoardTable({ children }: { children: ReactNode }) {
 // 超出 ROWS_COLLAPSED 时的展开/收起。行数未超上限就整个不渲染 —— 一个恒为
 // 「展开全部 2 行」的按钮只会制造噪声。整行带上边线,作为表与说明条之间的
 // 一格。
-function RowsToggle({
+export function RowsToggle({
   total,
   expanded,
   onToggle,
@@ -324,7 +328,7 @@ function CategoryTags({
 // 四个榜的「市场」单元格此前是四份几乎相同的 JSX。抽出来的同时把品类换成
 // chip、把剩余提示改成数组 join —— 原先每段都自带前导「 · 」,一旦品类被
 // 摘走,首段就会顶着一个孤儿分隔符。
-function MarketCell({
+export function MarketCell({
   title,
   conditionId,
   slug,
