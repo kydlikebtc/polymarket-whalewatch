@@ -278,14 +278,18 @@ export const DICT_GUIDE: Record<string, string> = {
     "The full picture of any address — record, holdings, behavioural fingerprint, and verdict.",
   "KPI 五卡：已结算胜率、净盈亏（官方口径）、已结算 ROI、链上 PUSD 闲置现金、近窗买卖与拆单倾向。":
     "Five KPI cards: settled win rate, net P/L (official basis), settled ROI, on-chain idle PUSD cash, and window buys/sells with split tendency.",
+  "概览下方的盈亏拆解（点击加载）：资金曲线与最大回撤，盈亏拆成买卖持仓和返佣奖励两块，另列手续费、注册日期、最大单笔盈利、主页浏览量。":
+    "Below the overview, a click-to-load P/L breakdown: equity curve and max drawdown, P/L split into trading & positions versus rebates & rewards, plus fees, join date, biggest win and profile views.",
   "当前持仓表（活仓市值与浮盈）、赔率带直方图、专攻类别、价格影响判词、相似钱包、最近成交。":
     "Current-positions table (live value and unrealised P/L), odds-band histogram, category focus, price-impact verdict, similar wallets, recent trades.",
   "底部聪明钱自测判决块（点击加载）。":
     "A click-to-load smart-money self-test verdict block at the bottom.",
   "从任何表格的钱包短地址点入（无独立索引页）；限流或上游故障时自动降级到本地留存数据并倒计时重试。":
     "Enter from any table's short address (there is no index page); on rate limits or upstream failure it degrades to locally stored data and auto-retries on a countdown.",
-  "净盈亏是 Polymarket 官方口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和。":
-    "Net P/L is Polymarket's official basis (realised + unrealised on open positions), matching the profile's Profit/loss — not a sum of settled positions.",
+  "净盈亏是 Polymarket 主页口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和，也不扣手续费、不含返佣和奖励。":
+    "Net P/L is Polymarket's profile basis (realized + unrealized on open positions), matching the profile's Profit/loss — not a sum of settled positions, and it neither deducts fees nor includes rebates and rewards.",
+  "盈亏拆解里返佣和奖励占一半以上 = 钱主要不是靠判断方向赚的；做市商赚的点差仍算在买卖里，分不出来。拆解只展示，不进评分。":
+    "If rebates and rewards are more than half the profit in the P/L breakdown, the money mostly did not come from calling direction; a market maker's spread still counts as trading and cannot be split out. The breakdown is display-only and not part of the score.",
   "「—」= 判不了：战绩截断（只能取到按盈亏排序的赢家切片）或高频做市商（胜率口径无意义）。":
     '"—" = unjudgeable: a truncated record (only the profit-sorted winner slice was reachable) or an HF market maker (win-rate basis meaningless).',
   "降级横幅出现时你看的是本地缓存快照，不是实时数据——横幅消失前别当最新读。":

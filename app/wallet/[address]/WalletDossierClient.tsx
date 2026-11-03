@@ -27,6 +27,7 @@ import {
 import { useLang } from "../../i18n";
 import { WalletTagChips } from "../../walletTagChips";
 import SelfTestBlock from "./SelfTestBlock";
+import PnlBreakdownBlock from "./PnlBreakdownBlock";
 import { subLabel } from "../../../lib/categoryLabel";
 import type { WalletTag } from "../../../lib/walletTags";
 
@@ -457,7 +458,7 @@ export default function WalletPage() {
                     : `kpi-value ${data.stats.netPnl < 0 ? "down" : "up"}`
                 }
                 title={t(
-                  "Polymarket 口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致",
+                  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致。不扣手续费，也不含返佣和奖励；扣费后的全口径见下方「盈亏拆解」",
                 )}
               >
                 {data.stats?.netPnl != null ? (
@@ -610,6 +611,7 @@ export default function WalletPage() {
   // (不是互斥切换):全部区块始终在页面上,tab 行只负责「跳到哪一段」。
   const sections: { id: string; label: string }[] = [];
   if (data) {
+    sections.push({ id: "wallet-pnl", label: t("盈亏拆解") });
     if (showHoldings || showHoldingsEmpty)
       sections.push({
         id: "wallet-holdings",
@@ -820,6 +822,9 @@ export default function WalletPage() {
               </div>
             </nav>
           ) : null}
+
+          {/* 盈亏拆解:点了才取(两个上游请求),拆开上面那个「净盈亏」 */}
+          {address ? <PnlBreakdownBlock address={address} /> : null}
 
           {/* Current holdings (live positions) */}
           {showHoldings ? (

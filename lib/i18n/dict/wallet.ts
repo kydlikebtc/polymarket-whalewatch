@@ -56,8 +56,8 @@ export const DICT_WALLET: Record<string, string> = {
     "{n}+ settled markets · too many, win rate unreliable",
   "{n} 个已结算市场": "{n} settled markets",
   净盈亏: "Net PnL",
-  "Polymarket 口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致":
-    "Net P/L on Polymarket's basis (realized + unrealized on open positions), from the official user-pnl curve — matches the profile's Profit/loss figure",
+  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致。不扣手续费，也不含返佣和奖励；扣费后的全口径见下方「盈亏拆解」":
+    "Net P/L on Polymarket's profile basis (realized + unrealized on open positions), from the official user-pnl curve — matches the profile's Profit/loss figure. It does not deduct fees and excludes rebates and rewards; the all-in figure after fees is under P/L breakdown below",
   "已结算 ROI": "Settled ROI",
   "PUSD 现金余额": "PUSD cash balance",
   "Polymarket 账户内未下注的现金（链上 PUSD 余额，实时查询）":
@@ -179,4 +179,77 @@ export const DICT_WALLET: Record<string, string> = {
   // selftest 分片里那条长版文案随本轮改写作废)
   "按池准入口径给这份战绩一个判决。":
     "Judge this track record against the pool's admission bar.",
+
+  // -------- 盈亏拆解段(2026-11-03,PnlBreakdownBlock;口径见 lib/walletPnl.ts)
+  // 「全口径」= economic_pnl(扣了手续费,含返佣奖励);「主页口径」= trade_pnl
+  // (主页 Profit/loss,也是档案「净盈亏」用的数)。
+  盈亏拆解: "P/L breakdown",
+  "盈亏拆解 · 资金曲线、最大回撤、盈亏来源":
+    "P/L breakdown · equity curve, max drawdown, where the P/L came from",
+  "把净盈亏拆开：多少来自买卖本身，多少来自返佣和奖励，手续费花了多少，曲线上最多回撤过多少。":
+    "Splits net P/L apart: how much came from trading itself, how much from rebates and rewards, what fees cost, and the deepest drawdown on the curve.",
+  加载盈亏拆解: "Load P/L breakdown",
+  "官方盈亏曲线里没有这个钱包的数据。":
+    "Polymarket's official P/L curve has no data for this wallet.",
+  "官方曲线只更新到 {date}，之后的还没有。":
+    "The official curve only runs to {date}; nothing after that yet.",
+  全口径盈亏: "All-in P/L",
+  "主页口径 {v}": "Profile basis {v}",
+  "主页口径 —": "Profile basis —",
+  "{a} → {b}，{c} 收复": "{a} → {b}, recovered {c}",
+  "{a} → {b}，还没收复": "{a} → {b}, not yet recovered",
+  曲线上没有回落: "No pullback on the curve",
+  "现在离最高点 {v}": "Now {v} from the peak",
+  现在就在最高点: "At the peak right now",
+  返佣与奖励: "Rebates & rewards",
+  "占全口径盈利 {pct}%": "{pct}% of all-in profit",
+  "挂单、吃单返佣与各类奖励": "Maker and taker rebates plus rewards",
+  手续费净支出: "Net fees paid",
+  主页口径没扣这笔: "Not deducted in the profile figure",
+  上游没给: "Not provided upstream",
+  "盈利主要来自买卖本身，返佣和奖励只占 {pct}%。":
+    "The profit comes mainly from trading itself; rebates and rewards are only {pct}%.",
+  "盈利来自买卖本身，没有返佣和奖励。":
+    "The profit comes from trading itself, with no rebates or rewards.",
+  "一半以上的盈利来自返佣和奖励（{pct}%），不是买卖本身。":
+    "More than half the profit comes from rebates and rewards ({pct}%), not from trading itself.",
+  "买卖本身是亏的（{pos}），靠返佣和奖励（{inc}）才转正。":
+    "Trading itself lost money ({pos}); rebates and rewards ({inc}) pulled it into profit.",
+  "全口径是亏损的。": "All-in, this wallet is down.",
+  "做市商赚的点差算在买卖里，这里分得出来的只有官方单列的返佣和奖励。":
+    "Spread a market maker earns counts as trading; only the rebates and rewards Polymarket lists separately can be split out here.",
+  "累计盈亏曲线：全口径与主页口径，标出最大回撤":
+    "Cumulative P/L curve, all-in and profile basis, with the max drawdown marked",
+  "全口径：扣了手续费，算上返佣和奖励":
+    "All-in: after fees, including rebates and rewards",
+  "主页口径：不扣手续费，不含返佣和奖励":
+    "Profile basis: before fees, excluding rebates and rewards",
+  最大回撤区间: "Max drawdown span",
+  "买卖与持仓（已扣手续费）": "Trading & positions (after fees)",
+  单个市场已实现: "Realized, single markets",
+  组合单已实现: "Realized, combos",
+  "AMM 做市已实现": "Realized, AMM liquidity",
+  持仓浮动: "Unrealized, open positions",
+  小计: "Subtotal",
+  挂单返佣: "Maker rebates",
+  吃单返佣: "Taker rebates",
+  流动性奖励: "Liquidity rewards",
+  持仓收益: "Holding yield",
+  推荐收入: "Referral income",
+  "全口径盈亏 = 两项小计相加": "All-in P/L = both subtotals added",
+  "手续费净支出 ${fees}，已经算在上面的买卖与持仓里{refund}。":
+    "Net fees of ${fees} are already deducted in trading & positions above{refund}.",
+  "（另有 ${r} 被退还）": " (another ${r} was refunded)",
+  "手续费：上游没给。": "Fees: not provided upstream.",
+  "主页口径 {v}：买卖与持仓加回手续费，不算 AMM 做市和返佣奖励；档案上方的「净盈亏」就是它。":
+    "Profile basis {v}: trading & positions with fees added back, without AMM liquidity or rebates and rewards. This is the Net PnL figure at the top of the dossier.",
+  "注册于 {date}": "Joined {date}",
+  "最大单笔盈利 ${v}": "Biggest win ${v}",
+  "主页浏览 {n} 次": "{n} profile views",
+  "交易过 {n} 个市场": "Traded {n} markets",
+  "累计入金 ${d}，出金 ${w}": "Deposited ${d}, withdrew ${w}",
+  "出入金：官方接口暂时没给数据":
+    "Deposits and withdrawals: not in the official API yet",
+  "曲线 {a} 至 {b}，官方按天记录，最后一个点是取数那一刻。只展示，不进评分。":
+    "Curve runs {a} to {b}, recorded daily by Polymarket; the last point is the moment it was fetched. Display only, not part of the score.",
 };
