@@ -16,6 +16,7 @@ import {
 import { useLang } from "../../i18n";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
+import type { ResolutionState, Verdict } from "../../../lib/resolutions";
 
 // 市场脉搏标签条(2026-08-31)。与 /pulse 的榜单行同一套视觉语言,刻意不另起
 // 一套:分类用 --brand、本站的判断用 --warn、涨跌色 --up/--down 谁都不占。
@@ -129,6 +130,8 @@ interface Payload {
     closed: boolean;
     outcomes: string[];
     outcomePrices: number[];
+    /** gamma 的 UMA 状态:true 争议、false 提议过或已结算、null 没有动静。 */
+    umaDisputed?: boolean | null;
   } | null;
   brief: {
     classification:
@@ -320,6 +323,17 @@ export default function MarketCard() {
             })}
           </span>
           {meta?.closed && <Tag>{t("已结算")}</Tag>}
+          {/* 结算进度:只在可能已进入结算流程时出现(已过结束时间、或 gamma 已有
+              UMA 动静;已关的市场只在争议中时出现),点一下才查上游。 */}
+          {meta &&
+            (!meta.closed || meta.umaDisputed === true) &&
+            ((hoursToEnd != null && hoursToEnd <= 0) ||
+              meta.umaDisputed != null) && (
+              <ResolutionProgress
+                conditionId={data.conditionId}
+                outcomes={outcomes}
+              />
+            )}
           {data.pulse && <PulseTags pulse={data.pulse} />}
           {/* 口径先行:榜单标记是已收盘那个 UTC 日的判定,不是此刻窗口。
               原来只写在 tooltip 里,触屏读者看不到 —— 提到明面上。 */}
@@ -1687,5 +1701,151 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
         )}
       </div>
     </section>
+  );
+}
+
+// 市场卡「结算进度」(2026-11-03,/v2/resolutions)。挂在页头标签行,点一下查
+// 1 次上游 —— 与 01 复盘、03 持仓透视同一条纪律。只展示 UMA 走到哪一步:
+// 本站的结算判定(gamma closed + 非争议)一个字不改。
+function ResolutionProgress({
+  conditionId,
+  outcomes,
+}: {
+  conditionId: string;
+  outcomes: string[];
+}) {
+  const { lang, t } = useLang();
+  const dtLocale = lang === "en" ? "en-US" : "zh-CN";
+  const [s, setS] = useState<{
+    loading: boolean;
+    loaded: boolean;
+    state: ResolutionState | null;
+    error: string | null;
+  }>({ loading: false, loaded: false, state: null, error: null });
+
+  const load = async () => {
+    setS({ loading: true, loaded: false, state: null, error: null });
+    try {
+      const res = await fetch(`/api/market/${conditionId}/resolution`);
+      const json = (await res.json()) as {
+        state?: ResolutionState | null;
+        error?: string;
+      };
+      if (!res.ok || json.error) {
+        setS({
+          loading: false,
+          loaded: false,
+          state: null,
+          error: json.error ?? `HTTP ${res.status}`,
+        });
+        return;
+      }
+      setS({
+        loading: false,
+        loaded: true,
+        state: json.state ?? null,
+        error: null,
+      });
+    } catch (e) {
+      setS({
+        loading: false,
+        loaded: false,
+        state: null,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
+  const when = (sec: number) =>
+    new Date(sec * 1000).toLocaleString(dtLocale, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  const label = (v: Verdict | null): string | null =>
+    v == null
+      ? null
+      : v.kind === "split"
+        ? t("五五开")
+        : (outcomes[v.index] ?? t("第 {n} 个结果", { n: v.index + 1 }));
+
+  if (!s.loaded) {
+    return (
+      <>
+        <button
+          className="ds-btn ds-btn--sm"
+          disabled={s.loading}
+          onClick={() => void load()}
+          title={t(
+            "只展示 UMA 结算走到哪一步，不改本站的结算判定 · 点一下查 1 次上游",
+          )}
+        >
+          {s.loading ? t("查询中…") : t("查结算进度")}
+        </button>
+        {s.error && (
+          <span title={s.error} style={{ color: "var(--ww-down)" }}>
+            {t("结算进度没查到，稍后再试")}
+          </span>
+        )}
+      </>
+    );
+  }
+
+  const st = s.state;
+  if (st == null) return <span>{t("上游没有这个市场的结算记录")}</span>;
+  const v = label(st.verdict);
+  const bits: string[] = [];
+  let tag: ReactNode;
+  switch (st.phase) {
+    case "pending":
+      tag = <Tag>{t("结算：待提议")}</Tag>;
+      break;
+    case "proposed":
+      tag = <Tag>{t("结算：挑战期")}</Tag>;
+      if (v) bits.push(t("提议 {o}", { o: v }));
+      if (st.expectedAt != null) {
+        bits.push(t("预计 {t}", { t: when(st.expectedAt) }));
+      }
+      break;
+    case "challenged":
+      tag = <Tag variant="warn">{t("结算：被质疑")}</Tag>;
+      if (v) bits.push(t("被质疑的提议 {o}", { o: v }));
+      if (st.updatedAt != null) {
+        bits.push(t("自 {t}", { t: when(st.updatedAt) }));
+      }
+      bits.push(t("等重新提议"));
+      break;
+    case "disputed":
+      tag = <Tag variant="warn">{t("结算：UMA 投票中")}</Tag>;
+      if (v) bits.push(t("被争议的提议 {o}", { o: v }));
+      if (st.updatedAt != null) {
+        bits.push(t("自 {t}", { t: when(st.updatedAt) }));
+      }
+      break;
+    case "resolved":
+      tag = <Tag>{t("结算：已结算")}</Tag>;
+      if (v) bits.push(t("结果 {o}", { o: v }));
+      break;
+    default:
+      tag = <Tag>{t("结算状态 {s}", { s: st.status })}</Tag>;
+  }
+  return (
+    <>
+      <span
+        title={t(
+          "UMA 结算进度（Polymarket 官方结算接口），只展示，不改本站的结算判定；预计时间是上游估计，不是保证",
+        )}
+        style={{ display: "inline-flex", alignItems: "center" }}
+      >
+        {tag}
+      </span>
+      {bits.length > 0 && <span>{bits.join(" · ")}</span>}
+      {st.extendedReview && <Tag variant="warn">{t("超时复核中")}</Tag>}
+      {st.contested && st.phase !== "challenged" && st.phase !== "disputed" && (
+        <Tag>{t("曾被质疑")}</Tag>
+      )}
+    </>
   );
 }

@@ -231,4 +231,31 @@ export const DICT_MARKET: Record<string, string> = {
     "The neg-risk No burn address is left out: converted No shares are sent there to be voided, so it is not a holder.",
   "市场已结算：这里只剩还没赎回的仓位。":
     "Market settled: only positions not yet redeemed are left here.",
+  // 结算进度(2026-11-03,/v2/resolutions)
+  查结算进度: "Check resolution",
+  "查询中…": "Checking…",
+  "只展示 UMA 结算走到哪一步，不改本站的结算判定 · 点一下查 1 次上游":
+    "Shows how far UMA resolution has got. Display only: it does not change how this site settles anything · one upstream request per click",
+  "结算进度没查到，稍后再试":
+    "Couldn't load the resolution status. Try again shortly.",
+  上游没有这个市场的结算记录: "No resolution record upstream for this market",
+  五五开: "50-50",
+  "第 {n} 个结果": "outcome #{n}",
+  "结算：待提议": "Resolution: no proposal yet",
+  "结算：挑战期": "Resolution: challenge window",
+  "提议 {o}": "proposed {o}",
+  "预计 {t}": "expected {t}",
+  "结算：被质疑": "Resolution: challenged",
+  "被质疑的提议 {o}": "challenged proposal {o}",
+  "自 {t}": "since {t}",
+  等重新提议: "awaiting a new proposal",
+  "结算：UMA 投票中": "Resolution: UMA vote",
+  "被争议的提议 {o}": "disputed proposal {o}",
+  "结算：已结算": "Resolution: resolved",
+  "结果 {o}": "outcome {o}",
+  "结算状态 {s}": "Resolution status: {s}",
+  "UMA 结算进度（Polymarket 官方结算接口），只展示，不改本站的结算判定；预计时间是上游估计，不是保证":
+    "UMA resolution progress from Polymarket's resolution API. Display only: it does not change how this site settles anything. The expected time is an upstream estimate, not a deadline.",
+  超时复核中: "Extended review",
+  曾被质疑: "Was challenged",
 };
