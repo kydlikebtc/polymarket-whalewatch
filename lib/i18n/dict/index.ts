@@ -19,6 +19,7 @@ import { DICT_SELFTEST } from "./selftest";
 import { DICT_GUIDE } from "./guide";
 import { DICT_ACCOUNT } from "./account";
 import { DICT_UPDOWN } from "./updown";
+import { DICT_HOLDINGS } from "./holdings";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -40,4 +41,5 @@ export const DICT: Record<string, string> = {
   ...DICT_GUIDE,
   ...DICT_ACCOUNT,
   ...DICT_UPDOWN,
+  ...DICT_HOLDINGS,
 };

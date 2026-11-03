@@ -15,6 +15,7 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/", priority: 1 },
   { path: "/follow", priority: 0.9 },
   { path: "/consensus", priority: 0.8 },
+  { path: "/holdings", priority: 0.7 },
   { path: "/accumulation", priority: 0.7 },
   { path: "/discovery", priority: 0.7 },
   { path: "/selftest", priority: 0.7 },

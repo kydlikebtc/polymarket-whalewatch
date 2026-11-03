@@ -9,6 +9,7 @@ export const DISCORD_SERVICES = [
     { command: "research", label: "市场校准与研究", path: "/calibration", mode: "summary", detail: "渠道战绩摘要；交互校准在网页" },
     { command: "consensus", label: "聪明钱共识", path: "/consensus", mode: "summary", detail: "已落库共识摘要" },
     { command: "disagreement", label: "聪明钱分歧", path: "/consensus?view=disagreement", mode: "cache", detail: "部分已缓存市场摘要" },
+    { command: "services", label: "聪明钱持仓", path: "/holdings", mode: "link", detail: "页面入口" },
     { command: "smart", label: "聪明钱发现", path: "/discovery", mode: "summary", detail: "发现漏斗和当前钱包池" },
     { command: "selftest", label: "聪明钱自测", path: "/selftest", mode: "cache", detail: "提供地址读取缓存判决；完整刷新在网页" },
     { command: "strategy", label: "策略中心", path: "/follow", mode: "summary", detail: "公开策略动态；参数、回测与研究在网页" },

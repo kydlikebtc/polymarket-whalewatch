@@ -146,6 +146,26 @@ export const DICT_GUIDE: Record<string, string> = {
   "共识形成价 ≠ 你的进场价：跟单空间列就是这段距离——「已反向」不是折扣，是共识论点可能已被推翻，进场即接飞刀。":
     'Formation price ≠ your entry price: the follow-room column is exactly that distance — "reversed" is not a discount, it means the consensus thesis may already be broken and entering is catching the knife.',
 
+  // -------- 聪明钱持仓
+  "白名单钱包现在押着什么：从持仓出发，最近没动过的仓也看得到。":
+    "What whitelist wallets are holding right now: built from positions, so stakes that have not moved lately show up too.",
+  "引擎每小时把白名单钱包（做市机器人除外）的未平仓位拍一次快照，按市场汇总两边的人数、市值、建仓均价对比现价、浮盈亏和持有时长。":
+    "Every hour the engine snapshots the open positions of whitelist wallets (market-making bots excluded) and sums both sides of each market: wallets, value, average entry against the current price, unrealized P&L and holding time.",
+  "一个钱包在一个市场只算一个人头：成本和现值都不到 $1,000 的小仓不算；两边都有仓时，大的一边不到小的一边 2 倍算对冲，两边都不算，展开行里单列。":
+    "A wallet counts once per market: a position under $1,000 in both cost and value does not count; a wallet holding both sides whose larger side is under 2× the smaller one is a hedge, counts on neither side and is listed separately in the expanded row.",
+  "排序先看人数、再看金额；金额每个钱包最多计 $100k，一个大户撑不起一个市场。":
+    "Ranking goes by wallet count first, then value; value counts at most $100k per wallet, so one whale cannot carry a market.",
+  "「刚建仓」筛这一边钱包都是 7 天内首次建仓的市场，「拿了很久」筛都已拿了 30 天以上的；最少钱包可选 ≥1 / ≥2 / ≥3 个，也可以按市场名搜索。":
+    '"Just entered" keeps markets where every wallet on a side first bought within 7 days; "Held for long" keeps those where every wallet has held for 30 days or more. Minimum wallets can be ≥1 / ≥2 / ≥3, and markets can be searched by name.',
+  "行展开看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作；点地址进钱包档案。":
+    "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
+  "这是持仓快照，不是信号：不推送、不进战绩；要当信号用，得先像共识那样跑一段验证期。":
+    "This is a holdings snapshot, not a signal: it is not pushed and not part of any record. Using it as a signal would first need a validation period, as consensus had.",
+  "持仓 ≠ 刚买：共识页看窗口内的净买入（流量），这里看此刻拿着的仓（存量），同一个市场两页可能说法不同。":
+    "Holding ≠ just bought: the consensus page reads net buying within a window (flow), this page reads what is held right now (stock), so the two pages can disagree on the same market.",
+  "浮盈亏按快照时的现价算，是纸面数字；建仓均价不含手续费，与浮盈亏同一个成本口径。":
+    "Unrealized P&L uses the price at snapshot time and is a paper number; the average entry excludes fees, the same cost basis as the P&L.",
+
   // -------- 聪明钱发现
   "聪明钱从哪来：证据漏斗 → 准入闸 → 白名单池，全程可审计。":
     "Where smart money comes from: evidence funnel → admission gate → whitelist pool, auditable end to end.",

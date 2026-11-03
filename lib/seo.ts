@@ -345,6 +345,7 @@ export function llmsTxt(db: DB, base: string): string {
 - [Dashboard](${base}/): 24h large-trade scanner with odds, wallet-age and track-record badges
 - [Strategy Center](${base}/follow): 25 paper-trading strategies with verified equity curves, drawdowns and per-track edge analysis (real data, simulated execution)
 - [Consensus](${base}/consensus): markets where ≥2 whitelisted smart-money wallets bought the same outcome, plus disagreement detection
+- [Smart-money holdings](${base}/holdings): what whitelisted smart-money wallets hold right now, summed per market and side from an hourly position snapshot (display only, not a signal)
 - [Accumulation](${base}/accumulation): split-buy positions built from many small orders
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel
 - [Glossary](${base}/glossary): every symbol, tag and metric definition used across the site
