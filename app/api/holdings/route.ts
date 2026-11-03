@@ -1,17 +1,15 @@
 import { lookupWallets } from "../../../lib/bigWinners";
 import { openDb } from "../../../lib/db";
 import {
-  aggregateHoldings,
   DEFAULT_MIN_WALLETS,
   filterHoldings,
   HOLD_FILTERS,
-  loadLatestSnapshot,
+  loadHoldingsAggregate,
   MIN_WALLET_CHOICES,
   readLastRun,
   STALE_AFTER_SEC,
   WALLETS_PER_SIDE,
   type HoldFilter,
-  type HoldingMarket,
   type HoldingsResponse,
 } from "../../../lib/smartPositions";
 
@@ -19,15 +17,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 聪明钱持仓榜(/holdings,2026-11-03)。只读本地库,**零上游**:快照由引擎每小时
-// 拍一次(lib/smartPositions.ts)。汇总结果按「最新快照时刻 + 行数」记一份(单槽,
-// 新快照进来自然换掉,不会越攒越多);筛选、搜索、本站读数每次现算。
-
-let memo: {
-  key: string;
-  snapshotAt: number | null;
-  markets: HoldingMarket[];
-  walletsInPlay: number;
-} | null = null;
+// 拍一次(lib/smartPositions.ts)。汇总结果按「最新快照时刻 + 行数」记一份
+// (loadHoldingsAggregate,与对外的 /api/holdings-board 共用);筛选、搜索、本站
+// 读数每次现算。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -44,27 +36,7 @@ export async function GET(req: Request) {
   let db: ReturnType<typeof openDb> | null = null;
   try {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
-    const head = db
-      .prepare(
-        "SELECT MAX(fetched_at) AS ts, COUNT(*) AS n FROM smart_positions",
-      )
-      .get() as { ts: number | null; n: number };
-    const key = `${head.ts}:${head.n}`;
-    if (memo?.key !== key) {
-      const snap = loadLatestSnapshot(db);
-      const markets = aggregateHoldings(snap.rows);
-      const wallets = new Set<string>();
-      for (const m of markets) {
-        for (const s of m.sides)
-          for (const w of s.wallets) wallets.add(w.wallet);
-      }
-      memo = {
-        key,
-        snapshotAt: snap.snapshotAt,
-        markets,
-        walletsInPlay: wallets.size,
-      };
-    }
+    const memo = loadHoldingsAggregate(db);
     const nowSec = Math.floor(Date.now() / 1000);
     const lastRun = readLastRun(db);
     // 拍成功了但池子里没人持仓(表是空的):快照时刻取这一轮的结束时刻。

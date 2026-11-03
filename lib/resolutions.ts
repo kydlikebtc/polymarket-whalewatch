@@ -258,6 +258,13 @@ function cached(cid: string): Entry | undefined {
   return caches.final.get(cid) ?? caches.quiet.get(cid) ?? caches.live.get(cid);
 }
 
+/**
+ * 单个市场的结算进度查看(市场卡「查结算进度」)的限流档:一次 1 个上游请求。
+ * 站内 /api/market/[cid]/resolution 按访客、对外 /api/market-card/[cid]/resolution
+ * 按 key 计主体预算,全站上限(guardExpensive 的路由名 market-resolution)两边共用。
+ */
+export const RESOLUTION_LIMITS = { perIp: 30, global: 120, cost: 1 };
+
 export interface ResolutionBatch {
   /** 键 = 小写 condition id;值 null = 上游没有这个市场的结算记录。 */
   states: Map<string, ResolutionState | null>;

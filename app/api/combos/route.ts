@@ -1,17 +1,14 @@
 import { lookupWallets } from "../../../lib/bigWinners";
 import {
   buildComboView,
-  comboHead,
-  loadComboFills,
+  loadRecentComboFills,
   readComboRun,
   STALE_AFTER_SEC,
-  type ComboFillView,
   type ComboResponse,
 } from "../../../lib/comboFills";
 import {
   COMBO_MIN_CHOICES,
   COMBO_STATUS_FILTERS,
-  COMBO_VIEW_DAYS,
   type ComboStatusFilter,
 } from "../../../lib/comboRules";
 import { openDb } from "../../../lib/db";
@@ -20,10 +17,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 组合单雷达(/combos,2026-11-03)。只读本地库,**零上游**:组合单成交和腿由
-// 引擎每分钟收一次(lib/comboFills.ts)。近 7 天的成交按库里的变化记一份(单槽,
-// 库一变就换);筛选、搜索、本站读数每次现算。
-
-let memo: { key: string; since: number; fills: ComboFillView[] } | null = null;
+// 引擎每分钟收一次(lib/comboFills.ts)。近 7 天的成交按库里的变化记一份
+// (loadRecentComboFills,与对外的 /api/combo-radar 共用);筛选、搜索、本站读数
+// 每次现算。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -41,13 +37,12 @@ export async function GET(req: Request) {
   try {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
     const nowSec = Math.floor(Date.now() / 1000);
-    const since = nowSec - COMBO_VIEW_DAYS * 86_400;
-    const key = comboHead(db);
-    // 记下的那份从 since 读起;窗口只往后走,所以旧的那份够用,直到库变了。
-    if (memo?.key !== key || memo.since > since) {
-      memo = { key, since, fills: loadComboFills(db, since) };
-    }
-    const view = buildComboView(memo.fills, { minUsd, status, q, nowSec });
+    const view = buildComboView(loadRecentComboFills(db, nowSec), {
+      minUsd,
+      status,
+      q,
+      nowSec,
+    });
     const locals = lookupWallets(
       db,
       view.fills.map((f) => f.wallet),

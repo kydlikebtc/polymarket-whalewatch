@@ -634,6 +634,44 @@ export function loadLatestSnapshot(db: DB): {
   return { snapshotAt: head.ts, rows: rows.map(fromDb) };
 }
 
+/** 汇总好的最新快照:持仓榜的全部市场(未筛选)与算了人头的钱包数。 */
+export interface HoldingsAggregate {
+  snapshotAt: number | null;
+  markets: HoldingMarket[];
+  walletsInPlay: number;
+}
+
+let aggregateMemo: (HoldingsAggregate & { key: string }) | null = null;
+
+/**
+ * 最新快照 → 汇总。按「库文件 + 最新快照时刻 + 行数」记一份(单槽,新快照进来
+ * 自然换掉,不会越攒越多);筛选、搜索、本站读数由调用方每次现算。站内
+ * /api/holdings 与对外 /api/holdings-board 共用这一份,一张快照只汇总一次。
+ */
+export function loadHoldingsAggregate(db: DB): HoldingsAggregate {
+  const head = db
+    .prepare("SELECT MAX(fetched_at) AS ts, COUNT(*) AS n FROM smart_positions")
+    .get() as { ts: number | null; n: number };
+  const key = `${db.name}:${head.ts}:${head.n}`;
+  if (aggregateMemo?.key !== key) {
+    const snap = loadLatestSnapshot(db);
+    const markets = aggregateHoldings(snap.rows);
+    const wallets = new Set<string>();
+    for (const m of markets) {
+      for (const side of m.sides)
+        for (const w of side.wallets) wallets.add(w.wallet);
+    }
+    aggregateMemo = {
+      key,
+      snapshotAt: snap.snapshotAt,
+      markets,
+      walletsInPlay: wallets.size,
+    };
+  }
+  const { key: _key, ...out } = aggregateMemo;
+  return out;
+}
+
 /** 上一轮快照跑得怎么样(存在 config,页面拿它说「覆盖了几个钱包」)。 */
 export interface SnapshotRun {
   startedAt: number;
