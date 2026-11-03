@@ -3,117 +3,202 @@ import {
   getLargeTrades,
   getTradesWindow,
   getTradesWindowDeep,
+  parseTradesPage,
+  tradesPageUrl,
 } from "./polymarket";
 
-// A factory for valid trade rows; override fields per test.
+// A factory for valid /v2/trades rows — snake_case, exactly as v2 serves them
+// (verified live 2026-11-03); override fields per test.
 function trade(over: Record<string, unknown> = {}) {
   return {
-    proxyWallet: "0x1",
+    proxy_wallet: "0x1",
     side: "BUY",
-    asset: "9",
-    conditionId: "0xc",
+    token_id: "9",
+    condition_id: "0xc",
     size: 100,
     price: 0.5,
     timestamp: 1700000000,
     title: "M",
     slug: "s",
-    eventSlug: "e",
+    icon: "",
+    event_slug: "e",
     outcome: "Yes",
-    outcomeIndex: 0,
-    transactionHash: "0xh",
+    outcome_index: 0,
+    name: "",
+    pseudonym: "",
+    bio: "",
+    profile_image: "",
+    profile_image_optimized: "",
+    transaction_hash: "0xh",
     ...over,
   };
 }
-it("requests the global trades feed with the CASH filter", async () => {
-  const sample = [
+
+// One /v2/trades body. `next` is the cursor of the following page; null marks
+// the last page (has_more is exact and agrees with it).
+function body(rows: unknown[], next: string | null = null) {
+  return {
+    data: rows,
+    pagination: {
+      limit: rows.length,
+      offset: 0,
+      has_more: next != null,
+      next_cursor: next,
+    },
+  };
+}
+const okPage = (rows: unknown[], next: string | null = null) => ({
+  ok: true,
+  json: async () => body(rows, next),
+});
+const param = (url: string, name: string) =>
+  new URL(url).searchParams.get(name);
+
+it("requests /v2/trades with the snake_case CASH filter and maps rows to the internal Trade", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(
+    okPage([
+      trade({
+        proxy_wallet: "0xw",
+        token_id: "123",
+        condition_id: "0xcond",
+        size: 5168.75,
+        price: 0.999,
+        event_slug: "ev",
+        outcome_index: 1,
+        transaction_hash: "0xtx",
+      }),
+    ]),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const trades = await getLargeTrades(10000);
+  const url = fetchMock.mock.calls[0][0] as string;
+  expect(new URL(url).pathname).toBe("/v2/trades");
+  expect(param(url, "filter_type")).toBe("CASH");
+  expect(param(url, "filter_amount")).toBe("10000");
+  expect(param(url, "taker_only")).toBe("true");
+  expect(param(url, "limit")).toBe("500");
+  // v2 rejects `offset` with 400 even when it is 0 — it must never be sent.
+  expect(param(url, "offset")).toBeNull();
+  expect(param(url, "cursor")).toBeNull();
+  // snake_case v2 row → the internal camelCase Trade (v1 field names).
+  expect(trades).toEqual([
     {
-      proxyWallet: "0x1",
+      proxyWallet: "0xw",
       side: "BUY",
-      asset: "9",
-      conditionId: "0xc",
+      asset: "123",
+      conditionId: "0xcond",
       size: 5168.75,
       price: 0.999,
       timestamp: 1700000000,
       title: "M",
       slug: "s",
-      eventSlug: "e",
+      eventSlug: "ev",
       outcome: "Yes",
-      outcomeIndex: 0,
-      transactionHash: "0xh",
+      outcomeIndex: 1,
+      transactionHash: "0xtx",
     },
-  ];
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => sample });
-  vi.stubGlobal("fetch", fetchMock);
-  const trades = await getLargeTrades(10000);
-  const url = fetchMock.mock.calls[0][0] as string;
-  expect(url).toContain("filterType=CASH");
-  expect(url).toContain("filterAmount=10000");
-  expect(url).toContain("takerOnly=true");
-  expect(trades[0].size).toBe(5168.75);
+  ]);
 });
+
 it("salvages valid rows and drops malformed ones instead of falling back to raw", async () => {
   // One bad row (size missing → notionalUsd would be NaN and slip past every
   // filter) mixed with a good one: the good row survives, the bad one is
   // dropped, and the warn names the first issue path for diagnosability.
-  const good = trade({ transactionHash: "0xgood" });
-  const bad = trade({ transactionHash: "0xbad" }) as Record<string, unknown>;
+  const good = trade({ transaction_hash: "0xgood" });
+  const bad = trade({ transaction_hash: "0xbad" }) as Record<string, unknown>;
   delete bad.size;
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => [good, bad] });
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okPage([good, bad])));
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   const trades = await getLargeTrades(10000);
-  expect(trades).toEqual([good]);
+  expect(trades.map((t) => t.transactionHash)).toEqual(["0xgood"]);
   expect(warnSpy).toHaveBeenCalledWith(
     expect.stringContaining("dropped 1/2 malformed row(s)"),
   );
   expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("size"));
   warnSpy.mockRestore();
 });
-it("warns on a full page (possible overflow)", async () => {
-  const row = {
-    proxyWallet: "0x1",
-    side: "BUY",
-    asset: "9",
-    conditionId: "0xc",
-    size: 5168.75,
-    price: 0.999,
-    timestamp: 1700000000,
-    title: "M",
-    slug: "s",
-    eventSlug: "e",
-    outcome: "Yes",
-    outcomeIndex: 0,
-    transactionHash: "0xh",
-  };
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => [row] });
-  vi.stubGlobal("fetch", fetchMock);
+
+it("treats a v1-shaped bare-array body as an empty page, with a warning", () => {
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-  await getLargeTrades(10000, 1); // limit=1, one row => full page
-  expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("full page"));
+  expect(parseTradesPage([trade()], "t")).toEqual({
+    rows: [],
+    rawCount: 0,
+    nextCursor: null,
+  });
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("not a {data, pagination} page"),
+  );
   warnSpy.mockRestore();
 });
 
-it("getLargeTrades tops up with offset pages when a full page is entirely unseen and in-window", async () => {
+it("reads data:null as an empty page and only continues on a live next_cursor", () => {
+  // A documented miss is `data: null`, never an error.
+  expect(
+    parseTradesPage(
+      { data: null, pagination: { has_more: false, next_cursor: null } },
+      "t",
+    ),
+  ).toEqual({ rows: [], rawCount: 0, nextCursor: null });
+  // has_more:false ends the walk even if a cursor string is present.
+  expect(
+    parseTradesPage(
+      { data: [], pagination: { has_more: false, next_cursor: "c" } },
+      "t",
+    ).nextCursor,
+  ).toBeNull();
+  expect(parseTradesPage(body([trade()], "c2"), "t").nextCursor).toBe("c2");
+});
+
+it("tradesPageUrl scopes a market with `condition` (v2 rejects `market`) and URL-encodes the cursor", () => {
+  const first = tradesPageUrl({ minUsd: 500, condition: "0xc1" }, null, 250);
+  expect(param(first, "condition")).toBe("0xc1");
+  expect(param(first, "market")).toBeNull();
+  expect(param(first, "limit")).toBe("250");
+  // Cursors are opaque base64 — '+', '/' and '=' must survive the round trip.
+  const next = tradesPageUrl(
+    { minUsd: 500, condition: "0xc1" },
+    "eyJ+a/b==",
+    250,
+  );
+  expect(param(next, "cursor")).toBe("eyJ+a/b==");
+  // The cursor carries its own page size: `limit` is first-page only.
+  expect(param(next, "limit")).toBeNull();
+  expect(param(next, "condition")).toBe("0xc1");
+  expect(param(next, "filter_amount")).toBe("500");
+});
+
+it("warns when the page budget runs out with more rows behind it", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okPage([trade()], "c1")));
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await getLargeTrades(10000, 1); // one page, and the feed has more
+  expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("may be missed"));
+  warnSpy.mockRestore();
+});
+
+it("getLargeTrades does not warn when the feed has no further page", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okPage([trade()], null)));
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const trades = await getLargeTrades(10000, 1);
+  expect(trades).toHaveLength(1);
+  expect(warnSpy).not.toHaveBeenCalled();
+  warnSpy.mockRestore();
+});
+
+it("getLargeTrades tops up with the next cursor page when a page is entirely unseen and in-window", async () => {
   const sinceSec = 1000;
   const page0 = [
-    trade({ timestamp: 2000, transactionHash: "0xa" }),
-    trade({ timestamp: 1999, transactionHash: "0xb" }),
+    trade({ timestamp: 2000, transaction_hash: "0xa" }),
+    trade({ timestamp: 1999, transaction_hash: "0xb" }),
   ];
   // Second page reaches the window edge mid-page: 0xc kept, the old row stops.
   const page1 = [
-    trade({ timestamp: 1998, transactionHash: "0xc" }),
-    trade({ timestamp: 500, transactionHash: "0xold" }),
+    trade({ timestamp: 1998, transaction_hash: "0xc" }),
+    trade({ timestamp: 500, transaction_hash: "0xold" }),
   ];
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => page0 })
-    .mockResolvedValueOnce({ ok: true, json: async () => page1 });
+    .mockResolvedValueOnce(okPage(page0, "c1"))
+    .mockResolvedValueOnce(okPage(page1, "c2"));
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   const trades = await getLargeTrades(10000, 2, {
@@ -124,19 +209,22 @@ it("getLargeTrades tops up with offset pages when a full page is entirely unseen
   expect(trades.map((t) => t.transactionHash)).toEqual(["0xa", "0xb", "0xc"]);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   const urls = fetchMock.mock.calls.map((c) => c[0] as string);
-  expect(urls[0]).not.toContain("offset=");
-  expect(urls[1]).toContain("offset=2");
+  expect(param(urls[0], "cursor")).toBeNull();
+  expect(param(urls[0], "limit")).toBe("2");
+  expect(param(urls[1], "cursor")).toBe("c1");
+  expect(param(urls[1], "offset")).toBeNull();
+  // Identical filters on every page — changing one re-anchors the feed.
+  expect(param(urls[1], "filter_amount")).toBe("10000");
+  expect(param(urls[1], "filter_type")).toBe("CASH");
   warnSpy.mockRestore();
 });
 
-it("getLargeTrades does NOT top up when the full page already touches seen trades", async () => {
+it("getLargeTrades does NOT top up when the page already touches seen trades", async () => {
   const page0 = [
-    trade({ timestamp: 2000, transactionHash: "0xa" }),
-    trade({ timestamp: 1999, transactionHash: "0xseen" }),
+    trade({ timestamp: 2000, transaction_hash: "0xa" }),
+    trade({ timestamp: 1999, transaction_hash: "0xseen" }),
   ];
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => page0 });
+  const fetchMock = vi.fn().mockResolvedValue(okPage(page0, "c1"));
   vi.stubGlobal("fetch", fetchMock);
   const trades = await getLargeTrades(10000, 2, {
     sinceSec: 1000,
@@ -149,14 +237,14 @@ it("getLargeTrades does NOT top up when the full page already touches seen trade
 
 it("getLargeTrades warns 'may be missed' only when the top-up budget is exhausted", async () => {
   const sinceSec = 1000;
-  const fullPage = (tag: string) => [
-    trade({ timestamp: 2000, transactionHash: `${tag}a` }),
-    trade({ timestamp: 1999, transactionHash: `${tag}b` }),
+  const page = (tag: string) => [
+    trade({ timestamp: 2000, transaction_hash: `${tag}a` }),
+    trade({ timestamp: 1999, transaction_hash: `${tag}b` }),
   ];
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => fullPage("0x0") })
-    .mockResolvedValueOnce({ ok: true, json: async () => fullPage("0x1") });
+    .mockResolvedValueOnce(okPage(page("0x0"), "c1"))
+    .mockResolvedValueOnce(okPage(page("0x1"), "c2"));
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   const trades = await getLargeTrades(10000, 2, {
@@ -166,20 +254,18 @@ it("getLargeTrades warns 'may be missed' only when the top-up budget is exhauste
   });
   expect(trades).toHaveLength(4);
   expect(fetchMock).toHaveBeenCalledTimes(2);
-  expect(warnSpy).toHaveBeenCalledWith(
-    expect.stringContaining("may be missed"),
-  );
+  expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("may be missed"));
   warnSpy.mockRestore();
 });
 
 it("getLargeTrades degrades a failed top-up page to the fetched prefix (first-page failure still throws)", async () => {
   const page0 = [
-    trade({ timestamp: 2000, transactionHash: "0xa" }),
-    trade({ timestamp: 1999, transactionHash: "0xb" }),
+    trade({ timestamp: 2000, transaction_hash: "0xa" }),
+    trade({ timestamp: 1999, transaction_hash: "0xb" }),
   ];
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => page0 })
+    .mockResolvedValueOnce(okPage(page0, "c1"))
     .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) });
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -194,27 +280,26 @@ it("getLargeTrades degrades a failed top-up page to the fetched prefix (first-pa
   );
   warnSpy.mockRestore();
 
-  // First-page failure remains a hard error.
+  // First-page failure remains a hard error — e.g. the retired v1's 410.
   vi.stubGlobal(
     "fetch",
     vi
       .fn()
-      .mockResolvedValue({ ok: false, status: 400, json: async () => ({}) }),
+      .mockResolvedValue({ ok: false, status: 410, json: async () => ({}) }),
   );
-  await expect(getLargeTrades(10000, 2)).rejects.toThrow("400");
+  await expect(getLargeTrades(10000, 2)).rejects.toThrow("getLargeTrades 410");
 });
 
 it("getTradesWindow stops at the first row older than sinceSec (in-window only, truncated:false)", async () => {
-  // Single page mixing in-window and out-of-window rows; the second row is older.
+  // Single page mixing in-window and out-of-window rows; the second row is
+  // older. The feed has more pages, but the window edge is already reached.
   const sinceSec = 1700000000;
   const page = [
-    trade({ timestamp: sinceSec + 100, transactionHash: "0xa" }), // in window
-    trade({ timestamp: sinceSec - 1, transactionHash: "0xb" }), // older -> stop here
-    trade({ timestamp: sinceSec + 50, transactionHash: "0xc" }), // never reached
+    trade({ timestamp: sinceSec + 100, transaction_hash: "0xa" }), // in window
+    trade({ timestamp: sinceSec - 1, transaction_hash: "0xb" }), // older -> stop here
+    trade({ timestamp: sinceSec + 50, transaction_hash: "0xc" }), // never reached
   ];
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => page });
+  const fetchMock = vi.fn().mockResolvedValue(okPage(page, "c1"));
   vi.stubGlobal("fetch", fetchMock);
   const { trades, truncated } = await getTradesWindow({
     minUsd: 10000,
@@ -227,9 +312,7 @@ it("getTradesWindow stops at the first row older than sinceSec (in-window only, 
 });
 
 it("getTradesWindow puts side=BUY in the request URL", async () => {
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => [] });
+  const fetchMock = vi.fn().mockResolvedValue(okPage([]));
   vi.stubGlobal("fetch", fetchMock);
   await getTradesWindow({
     minUsd: 10000,
@@ -237,18 +320,96 @@ it("getTradesWindow puts side=BUY in the request URL", async () => {
     sinceSec: 1700000000,
   });
   const url = fetchMock.mock.calls[0][0] as string;
-  expect(url).toContain("side=BUY");
+  expect(param(url, "side")).toBe("BUY");
+});
+
+it("getTradesWindow follows next_cursor with identical filters until the feed ends", async () => {
+  const sinceSec = 1000;
+  const fetchMock = vi.fn(async (url: string) => {
+    const cursor = param(url, "cursor");
+    if (cursor == null)
+      return okPage([trade({ timestamp: 2000, transaction_hash: "0xa" })], "c+/1=");
+    if (cursor === "c+/1=")
+      return okPage([trade({ timestamp: 1900, transaction_hash: "0xb" })], "c2");
+    if (cursor === "c2")
+      return okPage([trade({ timestamp: 1800, transaction_hash: "0xc" })], null);
+    throw new Error(`unexpected request ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const { trades, truncated } = await getTradesWindow({
+    minUsd: 10000,
+    side: "SELL",
+    sinceSec,
+  });
+  // next_cursor:null inside the window = the feed itself ended: complete.
+  expect(truncated).toBe(false);
+  expect(trades.map((t) => t.transactionHash)).toEqual(["0xa", "0xb", "0xc"]);
+  const urls = fetchMock.mock.calls.map((c) => c[0] as string);
+  expect(urls).toHaveLength(3);
+  for (const u of urls) {
+    expect(param(u, "side")).toBe("SELL");
+    expect(param(u, "filter_amount")).toBe("10000");
+    expect(param(u, "offset")).toBeNull();
+  }
+  expect(param(urls[1], "limit")).toBeNull(); // the cursor fixes the page size
+});
+
+it("getTradesWindow keeps walking past a short or EMPTY page that still has a cursor", async () => {
+  // has_more is exact: an empty page is not the end of the feed.
+  const sinceSec = 1000;
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(okPage([], "c1"))
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 2000, transaction_hash: "0xa" })], "c2"),
+    )
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 900, transaction_hash: "0xold" })], "c3"),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  const { trades, truncated } = await getTradesWindow({
+    minUsd: 10000,
+    sinceSec,
+  });
+  expect(truncated).toBe(false);
+  expect(trades.map((t) => t.transactionHash)).toEqual(["0xa"]);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("getTradesWindow stops (truncated) on a cursor that does not advance instead of looping", async () => {
+  const fetchMock = vi.fn(async (url: string) =>
+    okPage(
+      [trade({ timestamp: 2000, transaction_hash: `0x${param(url, "cursor")}` })],
+      "same",
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { trades, truncated } = await getTradesWindow({
+    minUsd: 10000,
+    sinceSec: 1000,
+  });
+  expect(truncated).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(2); // first page, then "same" once
+  expect(trades).toHaveLength(2);
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("cursor did not advance"),
+  );
+  warnSpy.mockRestore();
 });
 
 it("getTradesWindow returns truncated:true when it hits the page cap with all rows in-window", async () => {
   const sinceSec = 1700000000;
-  // Every page is a full 500 rows, all newer than sinceSec -> never reaches the edge.
-  const fullPage = Array.from({ length: 500 }, (_, i) =>
-    trade({ timestamp: sinceSec + 1000, transactionHash: `0x${i}` }),
+  let n = 0;
+  // Every page is 500 rows, all newer than sinceSec -> never reaches the edge.
+  const fetchMock = vi.fn(async () =>
+    okPage(
+      Array.from({ length: 500 }, (_, i) =>
+        trade({ timestamp: sinceSec + 1000, transaction_hash: `0x${n}-${i}` }),
+      ),
+      `c${++n}`,
+    ),
   );
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => fullPage });
   vi.stubGlobal("fetch", fetchMock);
   const { trades, truncated } = await getTradesWindow({
     minUsd: 10000,
@@ -256,18 +417,24 @@ it("getTradesWindow returns truncated:true when it hits the page cap with all ro
     maxPages: 2,
   });
   expect(truncated).toBe(true);
-  expect(trades).toHaveLength(1000); // 2 full pages
+  expect(trades).toHaveLength(1000); // 2 pages
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
-it("getTradesWindow stops BEFORE the verified 3000 offset cap and reports truncated", async () => {
+it("getTradesWindow keeps v1's 3000-row reach as its depth budget and reports truncated", async () => {
   const sinceSec = 1700000000;
-  const fullPage = Array.from({ length: 500 }, (_, i) =>
-    trade({ timestamp: sinceSec + 1000, transactionHash: `0x${i}` }),
-  );
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => fullPage });
+  let n = 0;
+  // 500 RAW rows per page, one of them malformed: depth counts raw rows (the
+  // dropped row still occupied the page), exactly like v1's offset did.
+  const fetchMock = vi.fn(async () => {
+    const rows: Record<string, unknown>[] = Array.from(
+      { length: 500 },
+      (_, i) =>
+        trade({ timestamp: sinceSec + 1000, transaction_hash: `0x${n}-${i}` }),
+    );
+    delete rows[0].size;
+    return okPage(rows, `c${++n}`);
+  });
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { trades, truncated } = await getTradesWindow({
@@ -276,22 +443,23 @@ it("getTradesWindow stops BEFORE the verified 3000 offset cap and reports trunca
     maxPages: 20,
   });
   expect(truncated).toBe(true);
-  // offsets 0..3000 are legal (7 pages); offset 3500 must never be requested.
+  // Pages at depth 0..3000 are walked (7 pages); depth 3500 is never asked for.
   expect(fetchMock).toHaveBeenCalledTimes(7);
-  expect(trades).toHaveLength(3500);
-  const urls = fetchMock.mock.calls.map((c) => c[0] as string);
-  expect(urls.some((u) => u.includes("offset=3500"))).toBe(false);
+  expect(trades).toHaveLength(7 * 499);
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("depth budget 3000 reached"),
+  );
   warnSpy.mockRestore();
 });
 
-it("getTradesWindow degrades a mid-pagination 400 (moved offset cap) to a truncated window", async () => {
+it("getTradesWindow degrades a mid-walk 400 (rejected cursor) to a truncated window", async () => {
   const sinceSec = 1700000000;
-  const fullPage = Array.from({ length: 500 }, (_, i) =>
-    trade({ timestamp: sinceSec + 1000, transactionHash: `0x${i}` }),
+  const page0 = Array.from({ length: 500 }, (_, i) =>
+    trade({ timestamp: sinceSec + 1000, transaction_hash: `0x${i}` }),
   );
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => fullPage })
+    .mockResolvedValueOnce(okPage(page0, "c1"))
     .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) });
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -301,6 +469,9 @@ it("getTradesWindow degrades a mid-pagination 400 (moved offset cap) to a trunca
   });
   expect(truncated).toBe(true);
   expect(trades).toHaveLength(500); // the fetched prefix survives
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("cursor rejected"),
+  );
   warnSpy.mockRestore();
 });
 
@@ -316,22 +487,36 @@ it("getTradesWindow still throws on a FIRST-page 400 (genuinely bad request)", a
   ).rejects.toThrow("400");
 });
 
+it("getTradesWindow surfaces a FIRST-page 410 (retired route) as 'getTradesWindow 410'", async () => {
+  // The exact failure the scanner showed once Data API v1 was retired: a
+  // non-transient first-page status is a real error, not an empty window.
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue({ ok: false, status: 410, json: async () => ({}) }),
+  );
+  await expect(
+    getTradesWindow({ minUsd: 10000, sinceSec: 1700000000 }),
+  ).rejects.toThrow("getTradesWindow 410");
+});
+
 it("getTradesWindowDeep gives each side its own depth budget and trims to the newest truncation edge", async () => {
   const sinceSec = 1000;
-  // BUY side: one full page (maxPages=1) of in-window rows → truncated, oldest 1501.
+  // BUY side: one page (maxPages=1) of in-window rows with more behind it →
+  // truncated, oldest 1501.
   const buyPage = Array.from({ length: 500 }, (_, i) =>
-    trade({ side: "BUY", timestamp: 2000 - i, transactionHash: `0xb${i}` }),
+    trade({ side: "BUY", timestamp: 2000 - i, transaction_hash: `0xb${i}` }),
   );
-  // SELL side: complete (short page) — one row newer than the BUY edge, one older.
+  // SELL side: complete — one row newer than the BUY edge, one older.
   const sellPage = [
-    trade({ side: "SELL", timestamp: 1900, transactionHash: "0xs1" }),
-    trade({ side: "SELL", timestamp: 1200, transactionHash: "0xs2" }), // older than BUY edge → dropped
-    trade({ side: "SELL", timestamp: 900, transactionHash: "0xs3" }), // out of window → stops SELL sweep
+    trade({ side: "SELL", timestamp: 1900, transaction_hash: "0xs1" }),
+    trade({ side: "SELL", timestamp: 1200, transaction_hash: "0xs2" }), // older than BUY edge → dropped
+    trade({ side: "SELL", timestamp: 900, transaction_hash: "0xs3" }), // out of window → stops SELL sweep
   ];
-  const fetchMock = vi.fn(async (url: string) => ({
-    ok: true,
-    json: async () => (url.includes("side=BUY") ? buyPage : sellPage),
-  }));
+  const fetchMock = vi.fn(async (url: string) =>
+    param(url, "side") === "BUY" ? okPage(buyPage, "cb") : okPage(sellPage, "cs"),
+  );
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { trades, truncated, effectiveSinceSec } = await getTradesWindowDeep({
@@ -351,20 +536,19 @@ it("getTradesWindowDeep gives each side its own depth budget and trims to the ne
 
 it("getTradesWindowDeep merges complete sides untruncated and dedups re-served rows", async () => {
   const sinceSec = 1000;
-  const dupe = trade({ side: "BUY", timestamp: 1500, transactionHash: "0xa" });
+  const dupe = trade({ side: "BUY", timestamp: 1500, transaction_hash: "0xa" });
   const buyPage = [
     dupe,
     { ...dupe }, // pagination re-serve of the same fill
-    trade({ side: "BUY", timestamp: 900, transactionHash: "0xold" }), // edge
+    trade({ side: "BUY", timestamp: 900, transaction_hash: "0xold" }), // edge
   ];
   const sellPage = [
-    trade({ side: "SELL", timestamp: 1400, transactionHash: "0xs" }),
-    trade({ side: "SELL", timestamp: 800, transactionHash: "0xsold" }),
+    trade({ side: "SELL", timestamp: 1400, transaction_hash: "0xs" }),
+    trade({ side: "SELL", timestamp: 800, transaction_hash: "0xsold" }),
   ];
-  const fetchMock = vi.fn(async (url: string) => ({
-    ok: true,
-    json: async () => (url.includes("side=BUY") ? buyPage : sellPage),
-  }));
+  const fetchMock = vi.fn(async (url: string) =>
+    okPage(param(url, "side") === "BUY" ? buyPage : sellPage, "more"),
+  );
   vi.stubGlobal("fetch", fetchMock);
   const { trades, truncated, effectiveSinceSec } = await getTradesWindowDeep({
     minUsd: 2000,
@@ -376,45 +560,16 @@ it("getTradesWindowDeep merges complete sides untruncated and dedups re-served r
   expect(trades.map((t) => t.transactionHash)).toEqual(["0xa", "0xs"]);
 });
 
-it("getTradesWindow salvages bad rows and still paginates on the RAW page length", async () => {
-  const sinceSec = 1700000000;
-  // Page 0: 500 raw rows, one malformed — salvaged length is 499, but the RAW
-  // page was full, so pagination must continue to page 1 (a salvaged short
-  // page must not be mistaken for the last available page).
-  const page0 = Array.from({ length: 500 }, (_, i) =>
-    trade({ timestamp: sinceSec + 1000, transactionHash: `0x${i}` }),
-  ) as Record<string, unknown>[];
-  delete page0[7].size;
-  const page1 = [trade({ timestamp: sinceSec - 1, transactionHash: "0xold" })];
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => page0 })
-    .mockResolvedValueOnce({ ok: true, json: async () => page1 });
-  vi.stubGlobal("fetch", fetchMock);
-  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { trades, truncated } = await getTradesWindow({
-    minUsd: 10000,
-    sinceSec,
-  });
-  expect(truncated).toBe(false);
-  expect(trades).toHaveLength(499); // bad row dropped, good rows kept
-  expect(fetchMock).toHaveBeenCalledTimes(2); // raw-length pagination continued
-  expect(warnSpy).toHaveBeenCalledWith(
-    expect.stringContaining("dropped 1/500 malformed row(s)"),
-  );
-  warnSpy.mockRestore();
-});
-
 it("getTradesWindow retries a transient 408 then succeeds", async () => {
   const sinceSec = 1700000000;
   const page = [
-    trade({ timestamp: sinceSec + 100, transactionHash: "0xa" }),
-    trade({ timestamp: sinceSec - 1, transactionHash: "0xb" }),
+    trade({ timestamp: sinceSec + 100, transaction_hash: "0xa" }),
+    trade({ timestamp: sinceSec - 1, transaction_hash: "0xb" }),
   ];
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce({ ok: false, status: 408, json: async () => ({}) })
-    .mockResolvedValueOnce({ ok: true, json: async () => page });
+    .mockResolvedValueOnce(okPage(page, "c1"));
   vi.stubGlobal("fetch", fetchMock);
   const { trades } = await getTradesWindow({ minUsd: 100000, sinceSec });
   expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -423,42 +578,39 @@ it("getTradesWindow retries a transient 408 then succeeds", async () => {
 });
 
 /* ---------------------------------------------------- transient degradation
- * The upstream origin times out (~5.75s → 408) filling expensive cold-cache
- * pages. Recovery ladder: fetchWithRetry backoff → same-offset shrink retry
- * (250→125→60) → keep-the-prefix degradation (mid-window) / throw (page 0).
- * These tests exhaust fetchWithRetry's backoff, so they run on fake timers.
+ * The upstream can time out filling expensive cold-cache pages. Recovery
+ * ladder: fetchWithRetry backoff → first-page shrink retry (250→125→60; a
+ * cursor page can't shrink, its cursor fixes the size) → keep-the-prefix
+ * degradation (mid-window) / throw (first page). These tests exhaust
+ * fetchWithRetry's backoff, so they run on fake timers.
  */
 
-// Response helpers for URL-driven mocks: fetchWithRetry re-hits the SAME url
-// on its internal attempts, so keying the mock off the url keeps the scripted
-// sequence deterministic regardless of retry count.
-const okPage = (rows: unknown[]) => ({ ok: true, json: async () => rows });
 const status408 = { ok: false, status: 408, json: async () => ({}) };
-const limitOf = (url: string) => Number(new URL(url).searchParams.get("limit"));
-const offsetOf = (url: string) =>
-  Number(new URL(url).searchParams.get("offset"));
 // Collapse fetchWithRetry's identical retry attempts so assertions see the
 // logical page sequence.
 const distinctUrls = (fetchMock: { mock: { calls: unknown[][] } }) =>
   fetchMock.mock.calls
     .map((c) => c[0] as string)
     .filter((u, i, a) => i === 0 || u !== a[i - 1]);
+const pageKey = (url: string) =>
+  param(url, "cursor") != null
+    ? `cursor=${param(url, "cursor")}`
+    : `limit=${param(url, "limit")}`;
 
-it("getTradesWindow shrinks the page at the SAME offset when a 408 survives the backoff", async () => {
+it("getTradesWindow shrinks the FIRST page when a 408 survives the backoff", async () => {
   vi.useFakeTimers();
   try {
     const sinceSec = 1000;
     const mkRows = (start: number, n: number) =>
       Array.from({ length: n }, (_, i) =>
-        trade({ timestamp: 2000, transactionHash: `0x${start + i}` }),
+        trade({ timestamp: 2000, transaction_hash: `0x${start + i}` }),
       );
     const fetchMock = vi.fn(async (url: string) => {
-      const limit = limitOf(url);
-      const offset = offsetOf(url);
-      // The full-size page-0 query 408s every attempt; the halved one works.
-      if (offset === 0 && limit === 250) return status408;
-      if (offset === 0 && limit === 125) return okPage(mkRows(0, 125)); // full page
-      if (offset === 125 && limit === 250) return okPage(mkRows(125, 10)); // short → done
+      const key = pageKey(url);
+      // The full-size first-page query 408s every attempt; the halved one works.
+      if (key === "limit=250") return status408;
+      if (key === "limit=125") return okPage(mkRows(0, 125), "c1");
+      if (key === "cursor=c1") return okPage(mkRows(125, 10), null); // feed ends
       throw new Error(`unexpected request ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -470,16 +622,13 @@ it("getTradesWindow shrinks the page at the SAME offset when a 408 survives the 
     expect(trades).toHaveLength(135);
     // No dupes, no gaps across the mixed page sizes.
     expect(new Set(trades.map((t) => t.transactionHash)).size).toBe(135);
-    const urls = distinctUrls(fetchMock);
-    expect(urls).toHaveLength(3);
-    expect(urls[0]).toContain("limit=250");
-    expect(urls[0]).toContain("offset=0");
-    expect(urls[1]).toContain("limit=125");
-    expect(urls[1]).toContain("offset=0"); // shrink retries the SAME offset
-    expect(urls[2]).toContain("limit=250"); // next page back at full size
-    expect(urls[2]).toContain("offset=125"); // offset advanced by RAW rows
+    expect(distinctUrls(fetchMock).map(pageKey)).toEqual([
+      "limit=250",
+      "limit=125",
+      "cursor=c1",
+    ]);
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("retrying same offset with limit=125"),
+      expect.stringContaining("retrying with limit=125"),
     );
     warnSpy.mockRestore();
   } finally {
@@ -487,53 +636,15 @@ it("getTradesWindow shrinks the page at the SAME offset when a 408 survives the 
   }
 });
 
-it("getTradesWindow accumulates offsets by RAW rows across mixed page sizes (no overlap, no gap)", async () => {
-  vi.useFakeTimers();
-  try {
-    const sinceSec = 1000;
-    const mkRows = (start: number, n: number) =>
-      Array.from({ length: n }, (_, i) =>
-        trade({ timestamp: 2000, transactionHash: `0x${start + i}` }),
-      );
-    const fetchMock = vi.fn(async (url: string) => {
-      const limit = limitOf(url);
-      const offset = offsetOf(url);
-      if (offset === 0 && limit === 250) return okPage(mkRows(0, 250)); // full
-      if (offset === 250 && limit === 250) return status408; // cold mid-page
-      if (offset === 250 && limit === 125) return okPage(mkRows(250, 125)); // shrunk full
-      if (offset === 375 && limit === 250) return okPage(mkRows(375, 10)); // short → done
-      throw new Error(`unexpected request ${url}`);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const promise = getTradesWindow({ minUsd: 10000, sinceSec });
-    await vi.runAllTimersAsync();
-    const { trades, truncated } = await promise;
-    expect(truncated).toBe(false);
-    expect(trades).toHaveLength(385); // 250 + 125 + 10, complete
-    expect(new Set(trades.map((t) => t.transactionHash)).size).toBe(385);
-    const urls = distinctUrls(fetchMock);
-    expect(urls.map((u) => `${limitOf(u)}@${offsetOf(u)}`)).toEqual([
-      "250@0",
-      "250@250",
-      "125@250",
-      "250@375",
-    ]);
-    warnSpy.mockRestore();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it("getTradesWindow degrades a mid-window 408 to the fetched prefix after retries AND shrinks fail", async () => {
+it("getTradesWindow degrades a mid-window 408 to the fetched prefix after retries (cursor pages are not shrunk)", async () => {
   vi.useFakeTimers();
   try {
     const sinceSec = 1000;
     const page0 = Array.from({ length: 250 }, (_, i) =>
-      trade({ timestamp: 2000, transactionHash: `0x${i}` }),
+      trade({ timestamp: 2000, transaction_hash: `0x${i}` }),
     );
     const fetchMock = vi.fn(async (url: string) =>
-      offsetOf(url) === 0 ? okPage(page0) : status408,
+      param(url, "cursor") == null ? okPage(page0, "c1") : status408,
     );
     vi.stubGlobal("fetch", fetchMock);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -542,16 +653,14 @@ it("getTradesWindow degrades a mid-window 408 to the fetched prefix after retrie
     const { trades, truncated } = await promise;
     expect(truncated).toBe(true);
     expect(trades).toHaveLength(250); // the fetched prefix survives
-    // Full shrink ladder was attempted at offset 250 before degrading.
-    const urls = distinctUrls(fetchMock);
-    expect(urls.map((u) => `${limitOf(u)}@${offsetOf(u)}`)).toEqual([
-      "250@0",
-      "250@250",
-      "125@250",
-      "60@250",
+    // A cursor fixes its own page size, so no shrink ladder is attempted.
+    expect(distinctUrls(fetchMock).map(pageKey)).toEqual([
+      "limit=250",
+      "cursor=c1",
     ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1 + 4); // page 0 + 4 retry attempts
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("transient 408 persisted at offset=250"),
+      expect.stringContaining("transient 408 persisted after 250 rows"),
     );
     warnSpy.mockRestore();
   } finally {
@@ -582,12 +691,12 @@ it("getTradesWindowDeep degrades to the surviving side when one side fails outri
   try {
     const sinceSec = 1000;
     const buyPage = [
-      trade({ side: "BUY", timestamp: 1900, transactionHash: "0xb1" }),
-      trade({ side: "BUY", timestamp: 1500, transactionHash: "0xb2" }),
-      trade({ side: "BUY", timestamp: 900, transactionHash: "0xbold" }), // window edge
+      trade({ side: "BUY", timestamp: 1900, transaction_hash: "0xb1" }),
+      trade({ side: "BUY", timestamp: 1500, transaction_hash: "0xb2" }),
+      trade({ side: "BUY", timestamp: 900, transaction_hash: "0xbold" }), // window edge
     ];
     const fetchMock = vi.fn(async (url: string) =>
-      url.includes("side=BUY") ? okPage(buyPage) : status408,
+      param(url, "side") === "BUY" ? okPage(buyPage, "c1") : status408,
     );
     vi.stubGlobal("fetch", fetchMock);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -611,7 +720,7 @@ it("getTradesWindowDeep reports zero coverage (empty window, effectiveSinceSec=n
   vi.useFakeTimers();
   try {
     const fetchMock = vi.fn(async (url: string) =>
-      url.includes("side=BUY")
+      param(url, "side") === "BUY"
         ? okPage([])
         : { ok: false, status: 503, json: async () => ({}) },
     );

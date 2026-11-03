@@ -1,20 +1,113 @@
-import { TradeSchema, type Trade } from "./types";
+import { z } from "zod";
+import type { Trade } from "./types";
 import { dedupKey } from "./trades";
 import { fetchWithRetry, TRANSIENT_STATUS } from "./fetchWithRetry";
-const DATA_API = "https://data-api.polymarket.com";
 
-// /trades-specific retry wrapper: 12s timeout (server-side filterAmount scans
-// are slow when matches are sparse) and the historical [fetchTrades] log label.
-// The backoff/transient-status policy lives in the shared fetchWithRetry.
+// Polymarket retired Data API v1: the docs set 2026-10-24, and from
+// 2026-11-02 the old routes answer HTTP 410 Gone — which is what surfaced on
+// the scanner as "getTradesWindow 410". Every /trades read now goes to
+// /v2/trades (https://docs.polymarket.com/migrate/data-api-v1-to-v2):
+//   - params are snake_case (filter_type / filter_amount / taker_only / side /
+//     condition); `offset` and `market` are rejected with 400;
+//   - pages are walked with the opaque keyset `cursor` from
+//     `pagination.next_cursor`; `limit` (max 1000) only sizes the FIRST page —
+//     a cursor carries its own page size, so a later `limit` is ignored;
+//   - `next_cursor: null` ends a walk. `has_more` is exact, so a short or even
+//     empty page does NOT mean the feed is exhausted;
+//   - the body is `{ data, pagination }` and rows are snake_case. They are
+//     mapped back to the internal camelCase `Trade` (v1's field names) right
+//     here, so dedup keys, stored rows and every consumer stay untouched.
+// Verified live 2026-11-03: rows come newest-first (block timestamp desc), the
+// CASH filter holds (every row's size × price ≥ filter_amount), wallets are
+// lowercase, numbers are JSON numbers and `timestamp` is epoch seconds.
+const TRADES_V2_URL = "https://data-api.polymarket.com/v2/trades";
+
+// /trades-specific retry wrapper: 12s timeout (server-side filter_amount scans
+// can be slow when matches are sparse) and the historical [fetchTrades] log
+// label. The backoff/transient-status policy lives in the shared fetchWithRetry.
 const fetchTrades = (url: string) =>
   fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchTrades" });
+
+// Depth budget per walk, in raw rows. v1 hard-capped `offset` at 3000 (deeper
+// requests failed with 400 "max historical activity offset of 3000 exceeded").
+// v2's keyset cursor has no such cap, but every sweep keeps the v1-era reach
+// so this migration changes the transport only — not how far back a window
+// reaches, nor how many requests a sweep may spend. Raising it is a separate
+// decision.
+export const MAX_TRADES_DEPTH = 3000;
+
+/** Filters of one /v2/trades walk — re-sent identically on every page. */
+export interface TradesFeedFilters {
+  minUsd: number; // CASH floor: size × price ≥ minUsd
+  side?: "BUY" | "SELL";
+  condition?: string; // one market's conditionId (v1's `market`)
+}
+
+/**
+ * URL of one page of a /v2/trades walk. The first page (`cursor` null) is
+ * sized by `limit`; every later page passes the previous page's next_cursor
+ * with the SAME filters (the cursor carries only its seek anchor and page
+ * size — changing a filter mid-walk silently re-anchors the feed). `offset`
+ * is never sent: v2 rejects it with 400 even when it is 0.
+ */
+export function tradesPageUrl(
+  filters: TradesFeedFilters,
+  cursor: string | null,
+  limit: number,
+): string {
+  const q = new URLSearchParams();
+  if (filters.condition) q.set("condition", filters.condition);
+  q.set("filter_type", "CASH");
+  q.set("filter_amount", String(filters.minUsd));
+  q.set("taker_only", "true");
+  if (filters.side) q.set("side", filters.side);
+  if (cursor != null) q.set("cursor", cursor);
+  else q.set("limit", String(limit));
+  return `${TRADES_V2_URL}?${q.toString()}`;
+}
+
+// One /v2/trades row, reduced to the fields the app reads and renamed to the
+// internal (v1) camelCase Trade. token_id is v1's `asset`.
+const TradeRowV2Schema = z
+  .object({
+    proxy_wallet: z.string(),
+    side: z.enum(["BUY", "SELL"]),
+    token_id: z.string(),
+    condition_id: z.string(),
+    size: z.number(),
+    price: z.number(),
+    timestamp: z.number(),
+    title: z.string(),
+    slug: z.string(),
+    event_slug: z.string(),
+    outcome: z.string(),
+    outcome_index: z.number(),
+    transaction_hash: z.string(),
+  })
+  .transform(
+    (r): Trade => ({
+      proxyWallet: r.proxy_wallet,
+      side: r.side,
+      asset: r.token_id,
+      conditionId: r.condition_id,
+      size: r.size,
+      price: r.price,
+      timestamp: r.timestamp,
+      title: r.title,
+      slug: r.slug,
+      eventSlug: r.event_slug,
+      outcome: r.outcome,
+      outcomeIndex: r.outcome_index,
+      transactionHash: r.transaction_hash,
+    }),
+  );
 
 // Per-row salvage parse: one malformed row (API shape drift) must not poison
 // the whole page — the old all-or-nothing z.array fallback returned RAW rows,
 // letting NaN notionals slip past every filter (NaN comparisons are all false)
 // and fire "$NaN" alerts. Bad rows are dropped and summarized in one warn with
 // the first issue path so shape drift stays diagnosable from the log.
-// Exported for every /trades-shaped consumer (earlyWinner's per-market sweep).
+// Input is the `data` array of a /v2/trades page (snake_case rows).
 export function parseTradeRows(raw: unknown, source: string): Trade[] {
   if (!Array.isArray(raw)) {
     console.warn(`[${source}] response is not an array — treating as empty`);
@@ -24,7 +117,7 @@ export function parseTradeRows(raw: unknown, source: string): Trade[] {
   let dropped = 0;
   let firstIssue: string | null = null;
   for (const row of raw) {
-    const parsed = TradeSchema.safeParse(row);
+    const parsed = TradeRowV2Schema.safeParse(row);
     if (parsed.success) {
       rows.push(parsed.data);
       continue;
@@ -43,28 +136,63 @@ export function parseTradeRows(raw: unknown, source: string): Trade[] {
   return rows;
 }
 
+export interface TradesPage {
+  rows: Trade[]; // salvage-parsed, mapped to the internal Trade
+  // RAW rows served (salvage-dropped rows included — they still occupied the
+  // page, so depth accounting must not shrink when a row is dropped).
+  rawCount: number;
+  nextCursor: string | null; // null = this walk has no further page
+}
+
+/**
+ * Parse one /v2/trades body. A documented miss is `data: null` (or `[]`),
+ * never an error. Only `next_cursor` decides continuation — a short or empty
+ * page with a cursor is NOT the end; `has_more: false` always is.
+ */
+export function parseTradesPage(body: unknown, source: string): TradesPage {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    console.warn(
+      `[${source}] response is not a {data, pagination} page — treating as empty`,
+    );
+    return { rows: [], rawCount: 0, nextCursor: null };
+  }
+  const { data, pagination } = body as {
+    data?: unknown;
+    pagination?: { next_cursor?: unknown; has_more?: unknown } | null;
+  };
+  const raw = data ?? [];
+  const next = pagination?.next_cursor;
+  return {
+    rows: parseTradeRows(raw, source),
+    rawCount: Array.isArray(raw) ? raw.length : 0,
+    nextCursor:
+      pagination?.has_more !== false && typeof next === "string" && next !== ""
+        ? next
+        : null,
+  };
+}
+
 export interface LargeTradesOpts {
   // Window edge: rows older than this are pre-window backlog the engine has
   // already dispositioned — stop paginating (and drop them) on first sight.
   sinceSec?: number;
-  // Full-page top-up budget. 1 (default) keeps the historical single-page
-  // behavior for scripts; the embedded engine passes more so a hot cycle can
-  // page deeper instead of silently dropping the overflow.
+  // Page budget. 1 (default) keeps the historical single-page behavior for
+  // scripts; the embedded engine passes more so a hot cycle can page deeper
+  // instead of silently dropping the overflow.
   maxPages?: number;
   // Batched "any of these already processed?" probe (one seen_trades IN(...)
-  // query per full page). Once a page touches previously-seen trades, deeper
-  // pages are all old news — no point topping up.
+  // query per page). Once a page touches previously-seen trades, deeper pages
+  // are all old news — no point topping up.
   hasSeenAny?: (trades: Trade[]) => boolean;
 }
 
 /**
- * Newest-first large-trades feed. The page-0 request is identical to the
- * historical single-page fetch; when the page comes back FULL and every row is
- * still new to the caller (unseen + inside the window), offset pages are
- * appended (same ≤3000-offset budget and mid-pagination degradation policy as
- * getTradesWindow) so a burst cycle no longer silently loses the overflow.
- * Page-size decisions use the RAW row count: salvage-dropped rows still
- * occupied page slots.
+ * Newest-first large-trades feed. The first page is sized by `limit`; when
+ * the feed has more (next_cursor) and every row on the page is still new to
+ * the caller (unseen + inside the window), the next cursor page is appended
+ * (same depth budget and mid-walk degradation policy as getTradesWindow) so a
+ * burst cycle no longer silently loses the overflow. Depth accounting uses
+ * the RAW row count: salvage-dropped rows still occupied page slots.
  */
 export async function getLargeTrades(
   minUsd: number,
@@ -72,23 +200,22 @@ export async function getLargeTrades(
   opts: LargeTradesOpts = {},
 ): Promise<Trade[]> {
   const { sinceSec, maxPages = 1, hasSeenAny } = opts;
+  const filters: TradesFeedFilters = { minUsd };
   const out: Trade[] = [];
+  let cursor: string | null = null;
+  let walked = 0; // raw rows consumed so far — v1's offset
   for (let page = 0; page < maxPages; page++) {
-    const offset = page * limit;
-    if (offset > MAX_TRADES_OFFSET) {
+    if (walked > MAX_TRADES_DEPTH) {
       console.warn(
-        `[getLargeTrades] offset cap ${MAX_TRADES_OFFSET} reached (${out.length} rows) — stopping top-up`,
+        `[getLargeTrades] depth budget ${MAX_TRADES_DEPTH} reached (${out.length} rows) — stopping top-up`,
       );
       return out;
     }
-    const url =
-      `${DATA_API}/trades?filterType=CASH&filterAmount=${minUsd}&takerOnly=true&limit=${limit}` +
-      (page > 0 ? `&offset=${offset}` : "");
-    const res = await fetchTrades(url);
+    const res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
     if (!res.ok) {
       // Mid-top-up failure degrades to the fetched prefix (same policy as
-      // getTradesWindow's mid-pagination handling); a first-page failure is
-      // still a real error for the caller to handle.
+      // getTradesWindow's mid-walk handling); a first-page failure is still a
+      // real error for the caller to handle.
       if (page > 0) {
         console.warn(
           `[getLargeTrades] top-up page ${page} failed (${res.status}) — keeping ${out.length} fetched rows`,
@@ -97,29 +224,31 @@ export async function getLargeTrades(
       }
       throw new Error(`getLargeTrades ${res.status}`);
     }
-    const raw = await res.json();
-    const rawCount = Array.isArray(raw) ? raw.length : 0;
-    const rows = parseTradeRows(raw, "getLargeTrades");
+    const { rows, rawCount, nextCursor } = parseTradesPage(
+      await res.json(),
+      "getLargeTrades",
+    );
     for (const t of rows) {
       // Newest-first: the first row older than sinceSec marks the window edge;
       // everything deeper is pre-window backlog.
       if (sinceSec != null && t.timestamp < sinceSec) return out;
       out.push(t);
     }
-    if (rawCount < limit) return out; // genuine last page of the feed
-    // Full page. Only rows NEW to the engine justify going deeper — at any
-    // realistic floor the all-time feed always fills page 0, so "full" alone
-    // is not a burst signal.
+    if (nextCursor == null || nextCursor === cursor) return out; // end of the feed
+    // More rows exist. Only rows NEW to the engine justify going deeper — the
+    // rolling feed always has more, so "has more" alone is not a burst signal.
     if (hasSeenAny && rows.length > 0 && hasSeenAny(rows)) return out;
     if (page === maxPages - 1) {
       console.warn(
-        `[getLargeTrades] full page (${limit} rows, page ${page + 1}/${maxPages}) — some large trades this cycle may be missed`,
+        `[getLargeTrades] page budget spent (page ${page + 1}/${maxPages}, ${rawCount} rows) with more rows behind it — some large trades this cycle may be missed`,
       );
       return out;
     }
     console.warn(
-      `[getLargeTrades] full page of unseen in-window rows — topping up at offset=${(page + 1) * limit}`,
+      `[getLargeTrades] page of unseen in-window rows with more behind it — topping up with the next cursor page`,
     );
+    walked += rawCount;
+    cursor = nextCursor;
   }
   return out;
 }
@@ -131,41 +260,33 @@ export interface TradesWindowQuery {
   maxPages?: number;
 }
 
-// Verified live: /trades offset hard-caps at 3000 — deeper requests fail with
-// HTTP 400 "max historical activity offset of 3000 exceeded" (same cap as
-// /activity). Dense windows (low floor × long window) DO reach it, so the
-// pagination below treats the cap as "window truncated", never as a failure.
-const MAX_TRADES_OFFSET = 3000;
-
-// Window-sweep page size. 250 (down from 500): the origin fills a page by
-// scanning history until `limit` rows match, so on a sparse side (e.g.
-// SELL @ $10k) a 250-row page needs ~half the scan — far less likely to hit
-// the ~5.75s origin timeout that produced cold-cache 408s. The embedded
-// engine's getLargeTrades made the same 500→250 move earlier (POLL_PAGE_LIMIT)
-// for the same reason; this aligns the window sweeps.
+// Window-sweep page size. 250 (down from 500 in the v1 era): the v1 origin
+// filled a page by scanning history until `limit` rows matched, so on a sparse
+// side (e.g. SELL @ $10k) a 250-row page needed ~half the scan and was far
+// less likely to hit the ~5.75s origin timeout behind cold-cache 408s. Kept on
+// v2 so the request budget of a sweep is unchanged.
 const WINDOW_PAGE_LIMIT = 250;
 
-// When a page STILL comes back transient after fetchWithRetry's whole backoff
-// budget, halve the page at the SAME offset before degrading: a cheaper query
-// usually completes even on a cold cache. 250 → 125 → 60 (max 2 shrinks).
+// When the FIRST page STILL comes back transient after fetchWithRetry's whole
+// backoff budget, re-ask it smaller before giving up: a cheaper query usually
+// completes even on a cold cache. 250 → 125 → 60 (max 2 shrinks). Later pages
+// can't be shrunk — their cursor fixes the page size.
 const SHRINK_LIMITS = [125, 60];
 
 /**
- * Fetch all large trades newer than `sinceSec`, paginating by offset because the
- * Data API has no time-range param. Rows come back newest-first, so we stop as
- * soon as we see a row older than the cutoff (window edge reached → complete).
+ * Fetch all large trades newer than `sinceSec`. The global feed has no time
+ * filter (v2 honours start/end only on per-user queries), so we walk it with
+ * the keyset cursor; rows come back newest-first, so we stop as soon as we see
+ * a row older than the cutoff (window edge reached → complete).
  *
- * Offsets advance by the RAW row count of each page (not a fixed stride), so a
- * page can be re-fetched at the same offset with a smaller `limit` — that's
- * how the shrink-retry works — and mixed page sizes stay gap-free and
- * overlap-free. `maxPages` bounds the number of CONSUMED pages (shrink
- * retries at the same offset don't burn budget); the default 20 comfortably
- * reaches the 3000-offset cap at 250 rows/page (13 pages) with shrink slack.
+ * `maxPages` bounds the number of CONSUMED pages (first-page shrink retries
+ * don't burn budget); the default 20 comfortably reaches the depth budget
+ * (MAX_TRADES_DEPTH) at 250 rows/page (13 pages) with slack for short pages.
  *
- * `truncated:true` means we hit `maxPages`, the API's hard offset cap, or a
- * mid-window transient failure (408/5xx surviving every retry — cold upstream
- * cache) before reaching the edge, so older in-window trades may still exist
- * and are NOT included — the fetched prefix is still a complete,
+ * `truncated:true` means we hit `maxPages`, the depth budget, or a mid-window
+ * failure (a rejected cursor, or a 408/5xx surviving every retry — cold
+ * upstream cache) before reaching the edge, so older in-window trades may
+ * still exist and are NOT included — the fetched prefix is still a complete,
  * self-consistent (shorter) window.
  */
 export async function getTradesWindow({
@@ -175,68 +296,74 @@ export async function getTradesWindow({
   maxPages = 20,
 }: TradesWindowQuery): Promise<{ trades: Trade[]; truncated: boolean }> {
   const out: Trade[] = [];
-  const sideParam = side ? `&side=${side}` : "";
-  const pageUrl = (limit: number, offset: number) =>
-    `${DATA_API}/trades?filterType=CASH&filterAmount=${minUsd}&takerOnly=true&limit=${limit}&offset=${offset}${sideParam}`;
-
-  let offset = 0;
+  const filters: TradesFeedFilters = { minUsd, side };
+  let cursor: string | null = null;
+  let walked = 0; // raw rows consumed so far — v1's offset
   for (let pages = 0; pages < maxPages; pages++) {
-    if (offset > MAX_TRADES_OFFSET) {
+    if (walked > MAX_TRADES_DEPTH) {
       console.warn(
-        `[getTradesWindow] offset cap ${MAX_TRADES_OFFSET} reached (${out.length} rows) — window truncated`,
+        `[getTradesWindow] depth budget ${MAX_TRADES_DEPTH} reached (${out.length} rows) — window truncated`,
       );
       return { trades: out, truncated: true };
     }
     let limit = WINDOW_PAGE_LIMIT;
-    let res = await fetchTrades(pageUrl(limit, offset));
+    let res = await fetchTrades(tradesPageUrl(filters, cursor, limit));
     // Shrink-retry: a transient status that survived fetchWithRetry's backoff
     // means the origin timed out filling this page (cold cache on an expensive
-    // query) — retry the SAME offset with a halved limit before giving up.
-    for (const shrunk of SHRINK_LIMITS) {
-      if (res.ok || !TRANSIENT_STATUS.has(res.status)) break;
-      console.warn(
-        `[getTradesWindow] transient ${res.status} at offset=${offset} limit=${limit} — retrying same offset with limit=${shrunk}`,
-      );
-      limit = shrunk;
-      res = await fetchTrades(pageUrl(limit, offset));
+    // query) — re-ask the first page smaller before giving up.
+    if (cursor == null) {
+      for (const shrunk of SHRINK_LIMITS) {
+        if (res.ok || !TRANSIENT_STATUS.has(res.status)) break;
+        console.warn(
+          `[getTradesWindow] transient ${res.status} on the first page at limit=${limit} — retrying with limit=${shrunk}`,
+        );
+        limit = shrunk;
+        res = await fetchTrades(tradesPageUrl(filters, null, limit));
+      }
     }
     if (!res.ok) {
-      // A mid-pagination 400 is the deep-offset cap (possibly moved server-side):
-      // degrade to the fetched prefix instead of failing the whole scan. A 400
-      // on the FIRST page is a genuinely bad request and still throws.
-      if (res.status === 400 && offset > 0) {
+      // A mid-walk 400 means the server refused our cursor (expired, or
+      // re-anchored): degrade to the fetched prefix instead of failing the
+      // whole scan. A 400 on the FIRST page is a genuinely bad request and
+      // still throws.
+      if (res.status === 400 && cursor != null) {
         console.warn(
-          `[getTradesWindow] offset rejected at offset=${offset} (${out.length} rows) — window truncated`,
+          `[getTradesWindow] cursor rejected after ${walked} rows (${out.length} kept) — window truncated`,
         );
         return { trades: out, truncated: true };
       }
-      // A transient status that survived every retry AND every shrink: the
-      // already-fetched prefix is still a complete, self-consistent shorter
-      // window — return it truncated instead of discarding paid-for pages.
-      // A FIRST-page transient still throws: there is no prefix to salvage.
-      if (TRANSIENT_STATUS.has(res.status) && offset > 0) {
+      // A transient status that survived every retry: the already-fetched
+      // prefix is still a complete, self-consistent shorter window — return it
+      // truncated instead of discarding paid-for pages. A FIRST-page transient
+      // still throws: there is no prefix to salvage.
+      if (TRANSIENT_STATUS.has(res.status) && cursor != null) {
         console.warn(
-          `[getTradesWindow] transient ${res.status} persisted at offset=${offset} after retries+shrinks (${out.length} rows fetched) — window truncated`,
+          `[getTradesWindow] transient ${res.status} persisted after ${walked} rows despite retries (${out.length} fetched) — window truncated`,
         );
         return { trades: out, truncated: true };
       }
       throw new Error(`getTradesWindow ${res.status}`);
     }
-    const raw = await res.json();
-    // Salvage parse; pagination decisions below use the RAW page length, not
-    // the salvaged length — a dropped row still occupied a page slot, so a
-    // salvaged short page must not be mistaken for the last available page.
-    const rawCount = Array.isArray(raw) ? raw.length : 0;
-    const rows = parseTradeRows(raw, "getTradesWindow");
-    if (rawCount === 0) return { trades: out, truncated: false };
+    const { rows, rawCount, nextCursor } = parseTradesPage(
+      await res.json(),
+      "getTradesWindow",
+    );
     for (const t of rows) {
       // Newest-first ordering: the first older-than-cutoff row marks the window edge.
       if (t.timestamp < sinceSec) return { trades: out, truncated: false };
       out.push(t);
     }
-    // Short RAW page (vs THIS page's possibly-shrunk limit) = last available page.
-    if (rawCount < limit) return { trades: out, truncated: false };
-    offset += rawCount;
+    // No next cursor = the feed itself ended inside the window: complete.
+    if (nextCursor == null) return { trades: out, truncated: false };
+    // A cursor that doesn't advance would re-serve this page forever.
+    if (nextCursor === cursor) {
+      console.warn(
+        `[getTradesWindow] cursor did not advance after ${walked + rawCount} rows — window truncated`,
+      );
+      return { trades: out, truncated: true };
+    }
+    walked += rawCount;
+    cursor = nextCursor;
   }
   // Hit the page cap before reaching the window edge — more in-window rows may exist.
   console.warn(
@@ -255,9 +382,10 @@ export interface DeepWindowResult {
 
 /**
  * Deeper window fetch: BUY and SELL are swept SEPARATELY so each side gets its
- * own 3000-offset budget (verified live: the cap is per-query), roughly
- * doubling how far back a dense window can reach — the sparser SELL side often
- * covers the full window even when BUY caps out.
+ * own depth budget (MAX_TRADES_DEPTH — v1's per-query offset cap, kept as the
+ * per-walk budget on v2), roughly doubling how far back a dense window can
+ * reach — the sparser SELL side often covers the full window even when BUY
+ * caps out.
  *
  * The merged result is trimmed to the newest truncation edge so accounting
  * stays complete for BOTH sides of every wallet (a wallet's sells are never

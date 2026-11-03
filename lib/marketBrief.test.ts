@@ -1,5 +1,9 @@
-import { describe, it, expect } from "vitest";
-import { composeMarketBrief, parseMarketInput } from "./marketBrief";
+import { describe, it, expect, vi } from "vitest";
+import {
+  composeMarketBrief,
+  fetchMarketWindow,
+  parseMarketInput,
+} from "./marketBrief";
 import type { SmartTag } from "./smartWallets";
 import type { Trade } from "./types";
 
@@ -203,5 +207,79 @@ describe("parseMarketInput", () => {
       value: "fed-september-2026",
     });
     expect(parseMarketInput("   ")).toBeNull();
+  });
+});
+
+describe("fetchMarketWindow (/v2/trades?condition=…)", () => {
+  // /v2/trades serves snake_case rows inside a {data, pagination} envelope.
+  const v2Page = (rows: Trade[], next: string | null) => ({
+    ok: true,
+    json: async () => ({
+      data: rows.map((t) => ({
+        proxy_wallet: t.proxyWallet,
+        side: t.side,
+        token_id: t.asset,
+        condition_id: t.conditionId,
+        size: t.size,
+        price: t.price,
+        timestamp: t.timestamp,
+        title: t.title,
+        slug: t.slug,
+        event_slug: t.eventSlug,
+        outcome: t.outcome,
+        outcome_index: t.outcomeIndex,
+        transaction_hash: t.transactionHash,
+      })),
+      pagination: { has_more: next != null, next_cursor: next },
+    }),
+  });
+
+  it("walks newest-first by cursor and stops at the window edge", async () => {
+    const fresh = mk({ timestamp: 2000 });
+    const fresh2 = mk({ timestamp: 1500 });
+    const old = mk({ timestamp: 900 });
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([fresh], "c1"))
+      .mockResolvedValueOnce(v2Page([fresh2, old], "c2"));
+    const r = await fetchMarketWindow("0xc1", {
+      minUsd: 500,
+      sinceSec: 1000,
+      fetcher,
+    });
+    expect(r).toEqual({ trades: [fresh, fresh2], truncated: false });
+    expect(fetcher).toHaveBeenCalledTimes(2); // edge reached → no third page
+    const [first, second] = fetcher.mock.calls.map(
+      (c) => new URL(c[0] as string),
+    );
+    expect(first.pathname).toBe("/v2/trades");
+    expect(first.searchParams.get("condition")).toBe("0xc1");
+    expect(first.searchParams.get("market")).toBeNull();
+    expect(first.searchParams.get("offset")).toBeNull();
+    expect(second.searchParams.get("cursor")).toBe("c1");
+  });
+
+  it("an empty page with a cursor is not the end; next_cursor:null is", async () => {
+    const t = mk({ timestamp: 2000 });
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(v2Page([], "c1"))
+      .mockResolvedValueOnce(v2Page([t], null));
+    const r = await fetchMarketWindow("0xc1", { sinceSec: 1000, fetcher });
+    expect(r).toEqual({ trades: [t], truncated: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("flags truncation once the v1-era page budget (13 pages) is spent inside the window", async () => {
+    let n = 0;
+    const fetcher = vi.fn(async () =>
+      v2Page([mk({ timestamp: 2000 })], `c${++n}`),
+    );
+    const r = await fetchMarketWindow("0xc1", {
+      sinceSec: 1000,
+      fetcher: fetcher as never,
+    });
+    expect(r.truncated).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(13);
   });
 });

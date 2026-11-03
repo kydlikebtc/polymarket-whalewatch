@@ -19,7 +19,11 @@ import {
   type PositionAcc,
 } from "./netPosition";
 import { fetchWithRetry } from "./fetchWithRetry";
-import { parseTradeRows } from "./polymarket";
+import {
+  MAX_TRADES_DEPTH,
+  parseTradesPage,
+  tradesPageUrl,
+} from "./polymarket";
 
 // Single-market signal card (the "10-second conclusion" surface): everything
 // this tool knows about ONE market, composed from modules that already exist —
@@ -210,14 +214,17 @@ export function parseMarketInput(raw: string): MarketInput | null {
 }
 
 // ---------------------------------------------------------------------------
-// Market-scoped trade window: /trades?market=<cid> newest-first, early-stopped
-// at sinceSec (unlike earlyWinner's full-history sweep — a LIVE card wants the
-// recent window, not the archive).
+// Market-scoped trade window: /v2/trades?condition=<cid> newest-first (v1's
+// /trades?market=, retired with Data API v1), early-stopped at sinceSec
+// (unlike earlyWinner's full-history sweep — a LIVE card wants the recent
+// window, not the archive). A market-scoped v2 query ignores start/end, so
+// the window edge is still found by walking newest-first.
 // ---------------------------------------------------------------------------
 
-const DATA_API = "https://data-api.polymarket.com";
 const PAGE_LIMIT = 250;
-const MAX_OFFSET = 3000; // verified data-api hard cap
+// Page budget = the v1 reach (offsets 0…3000 at 250 rows/page = 13 pages);
+// counted in pages because a v2 page may come back short.
+const MAX_PAGES = Math.floor(MAX_TRADES_DEPTH / PAGE_LIMIT) + 1;
 
 export async function fetchMarketWindow(
   conditionId: string,
@@ -234,20 +241,29 @@ export async function fetchMarketWindow(
       fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchMarketWindow" }),
   } = opts;
   const out: Trade[] = [];
-  let offset = 0;
-  for (;;) {
-    if (offset > MAX_OFFSET) return { trades: out, truncated: true };
-    const url =
-      `${DATA_API}/trades?market=${encodeURIComponent(conditionId)}` +
-      `&filterType=CASH&filterAmount=${minUsd}&takerOnly=true&limit=${PAGE_LIMIT}&offset=${offset}`;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = tradesPageUrl(
+      { minUsd, condition: conditionId },
+      cursor,
+      PAGE_LIMIT,
+    );
     const res = await fetcher(url);
     if (!res.ok) throw new Error(`fetchMarketWindow ${res.status}`);
-    const rows = parseTradeRows(await res.json(), "fetchMarketWindow");
+    const { rows, nextCursor } = parseTradesPage(
+      await res.json(),
+      "fetchMarketWindow",
+    );
     for (const t of rows) if (t.timestamp >= sinceSec) out.push(t);
-    const oldest = rows.length > 0 ? rows[rows.length - 1].timestamp : 0;
-    if (rows.length < PAGE_LIMIT || oldest < sinceSec) {
+    // Window edge reached (an older row on this page), or the market's
+    // history ended: complete. An empty page with a cursor is NOT the end.
+    const reachedEdge =
+      rows.length > 0 && rows[rows.length - 1].timestamp < sinceSec;
+    if (reachedEdge || nextCursor == null) {
       return { trades: out, truncated: false };
     }
-    offset += PAGE_LIMIT;
+    if (nextCursor === cursor) break; // a stuck cursor would loop forever
+    cursor = nextCursor;
   }
+  return { trades: out, truncated: true };
 }

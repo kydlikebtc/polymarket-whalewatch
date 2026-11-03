@@ -1,6 +1,10 @@
 import type { DB } from "./db";
 import type { Trade } from "./types";
-import { parseTradeRows } from "./polymarket";
+import {
+  MAX_TRADES_DEPTH,
+  parseTradesPage,
+  tradesPageUrl,
+} from "./polymarket";
 import { fetchWithRetry } from "./fetchWithRetry";
 import { dedupKey, notionalUsd } from "./trades";
 import { mapLimit } from "./mapLimit";
@@ -15,15 +19,17 @@ import { parseGammaTs } from "./gamma";
 //    by REAL resolution time (endDate is the nominal schedule — early-resolved
 //    markets keep a future endDate, so ordering by it is useless here);
 //  - data-api /trades?market=<conditionId> composes with filterType/
-//    filterAmount and serves settled markets' full history (newest-first,
-//    offset hard-capped at 3000 like every /trades query).
+//    filterAmount and serves settled markets' full history (newest-first).
+//    Since Polymarket retired Data API v1 (410 from 2026-11-02) this is
+//    /v2/trades?condition=<conditionId>, walked by cursor — see
+//    lib/polymarket.ts for the v2 contract; a market-scoped v2 query serves
+//    a fixed three-year window, ample for a fresh settlement.
 // Closed markets are immutable, so each is scanned exactly once
 // (early_winner_scans cursor) — the daily run only ever pays for NEW
 // settlements.
 // ---------------------------------------------------------------------------
 
 const GAMMA_API = "https://gamma-api.polymarket.com";
-const DATA_API = "https://data-api.polymarket.com";
 
 // A cheap early buy is one at <=40¢ (>=2.5x if right) made at least 24h before
 // resolution — the lead excludes both in-play sports swings and last-minute
@@ -33,8 +39,8 @@ export const EW_EARLY_LEAD_SEC = 86_400;
 export const EW_MIN_TOTAL_USD = 500;
 // Thin markets are noise: a $10k-volume floor keeps "beat a real market", and
 // the $500 trade-fetch floor keeps a settled market's sweep inside the 3000-
-// offset cap for all but the very largest markets (verified: a ~$600k-volume
-// market compresses to ~91 rows at this floor).
+// row depth budget (MAX_TRADES_DEPTH) for all but the very largest markets
+// (verified: a ~$600k-volume market compresses to ~91 rows at this floor).
 export const EW_MIN_MARKET_VOLUME = 10_000;
 export const EW_TRADE_FETCH_MIN_USD = 500;
 
@@ -195,9 +201,11 @@ export async function fetchRecentlyClosedMarkets(opts: {
   return out;
 }
 
-// Same 3000-offset hard cap as every /trades query (lib/polymarket.ts).
-const MAX_TRADES_OFFSET = 3000;
 const TRADES_PAGE_LIMIT = 250;
+// Page budget = the v1 reach: offsets 0…3000 at 250 rows/page were 13 pages.
+// v2's cursor has no offset cap, but a sweep keeps the same depth (and request
+// bill); counted in pages because a v2 page may come back short.
+const MAX_TRADES_PAGES = Math.floor(MAX_TRADES_DEPTH / TRADES_PAGE_LIMIT) + 1;
 
 /** Full trade history of ONE market at a $ floor, newest-first, salvage-parsed. */
 export async function fetchMarketTrades(
@@ -213,22 +221,28 @@ export async function fetchMarketTrades(
       fetchWithRetry(url, { timeoutMs: 12_000, label: "fetchMarketTrades" }),
   } = opts;
   const out: Trade[] = [];
-  let offset = 0;
-  for (;;) {
-    if (offset > MAX_TRADES_OFFSET) {
-      // The earliest trades live at the DEEPEST offsets, so a truncated sweep
-      // is missing exactly the most interesting rows — flag it honestly.
-      return { trades: out, truncated: true };
-    }
-    const url = `${DATA_API}/trades?market=${encodeURIComponent(conditionId)}&filterType=CASH&filterAmount=${minUsd}&takerOnly=true&limit=${TRADES_PAGE_LIMIT}&offset=${offset}`;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_TRADES_PAGES; page++) {
+    const url = tradesPageUrl(
+      { minUsd, condition: conditionId },
+      cursor,
+      TRADES_PAGE_LIMIT,
+    );
     const res = await fetcher(url);
     if (!res.ok) throw new Error(`fetchMarketTrades ${res.status}`);
-    const rows = parseTradeRows(await res.json(), "fetchMarketTrades");
+    const { rows, nextCursor } = parseTradesPage(
+      await res.json(),
+      "fetchMarketTrades",
+    );
     out.push(...rows);
-    if (rows.length < TRADES_PAGE_LIMIT)
-      return { trades: out, truncated: false };
-    offset += TRADES_PAGE_LIMIT;
+    // No next cursor = the market's history is exhausted: a full sweep.
+    if (nextCursor == null) return { trades: out, truncated: false };
+    if (nextCursor === cursor) break; // a stuck cursor would loop forever
+    cursor = nextCursor;
   }
+  // The earliest trades live on the DEEPEST pages, so a truncated sweep is
+  // missing exactly the most interesting rows — flag it honestly.
+  return { trades: out, truncated: true };
 }
 
 /**
@@ -398,12 +412,12 @@ export async function runEarlyWinnerScan(
     try {
       const { trades, truncated } = await tradesFetcher(m.conditionId, {});
       if (truncated) {
-        // The 3000-offset cap cut exactly the DEEPEST (earliest) fills — the
+        // The depth budget cut exactly the DEEPEST (earliest) fills — the
         // most valuable rows for this channel. The evidence extracted from
         // the visible slice is still true, but early buyers beyond the cap
         // are invisible; say so instead of silently posing as a full sweep.
         console.warn(
-          `[discovery] early-winner sweep TRUNCATED at the /trades offset cap for ${m.conditionId} ` +
+          `[discovery] early-winner sweep TRUNCATED at the /trades depth budget for ${m.conditionId} ` +
             `(${trades.length} rows) — the earliest fills are beyond reach, evidence is a newest-slice lower bound`,
         );
       }
