@@ -385,7 +385,10 @@ export interface OiRow {
   change: number;
   /** 增减 ÷ 起点;起点是 0 时为 null。 */
   changePct: number | null;
-  /** 那天单笔 ≥$2k 成交的合计(市场日聚合);那天没有这样的成交为 null。 */
+  /**
+   * 那天单笔 ≥$2k 成交的合计(市场日聚合)。那天聚合过、这个市场没有这样的
+   * 成交为 0;那天还没聚合(volumeMissing)为 null,也就是不知道。
+   */
   volumeUsd: number | null;
   /** 增减 ÷ 成交;成交不到 OI_MIN_VOLUME_USD 为 null。 */
   ratio: number | null;
@@ -531,7 +534,9 @@ export function buildOiBoard(
   const negRiskOf = new Map<string, boolean | null>();
   const rows: OiRow[] = pairs.map((p) => {
     const change = p.v1 - p.v0;
-    const volumeUsd = p.volume_usd;
+    // 市场日聚合是一天一次整体重建:那天有行就是聚合过了,这个市场没有行
+    // 就是那天没有单笔 ≥$2k 的成交,记 0,页面印 $0 而不是「—」。
+    const volumeUsd = volumeMissing ? null : (p.volume_usd ?? 0);
     const negRisk = p.nr == null ? null : p.nr === 1;
     negRiskOf.set(p.cid, negRisk);
     return {

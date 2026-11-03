@@ -61,10 +61,10 @@ open interest with that day's volume.
   later reading with the earlier one in grey, the change in dollars and percent, the day's volume (fills of
   $2,000 or more, the same basis as the other boards), change ÷ volume, and a reading: 新钱进场 (new money)
   at 50% or more, 只是换手 (changing hands) within ±10%, 资金撤出 (money out) at −50% or less, 两者都有 (mixed)
-  in between. With under $10,000 of volume, a change of at least $10,000 is read by its direction alone. Two
-  views of up to 30 rows: 涨得最多 (the largest increases, at least $10,000) and 成交最大 (the most traded, at
-  least $10,000). A summary line gives the day, how many binary markets have both readings, and the net,
-  total increase and total decrease.
+  in between. A market with no such fills that day shows $0 of volume; with under $10,000, a change of at
+  least $10,000 is read by its direction alone. Two views of up to 30 rows: 涨得最多 (the largest increases, at
+  least $10,000) and 成交最大 (the most traded, at least $10,000). A summary line gives the day, how many
+  binary markets have both readings, and the net, total increase and total decrease.
 - **How to read it.** Change ÷ volume can pass 100%: volume counts only fills of $2,000 or more, and a match
   that opens a new position is booked once at the taker's price while open interest grows by $1 a set.
   Inventory that market makers split from collateral counts as open interest too, so a rise says money stayed,

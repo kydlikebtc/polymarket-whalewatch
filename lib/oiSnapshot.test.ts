@@ -690,7 +690,8 @@ describe("buildOiBoard", () => {
       eventSlug: "quiet-event",
       category: "Politics",
       subcategory: "US",
-      volumeUsd: null,
+      // 那天聚合过,这个市场没有行:成交是 0,不是不知道
+      volumeUsd: 0,
       ratio: null,
       reading: "new_money",
     });
