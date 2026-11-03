@@ -92,7 +92,7 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 ### A. Upstream clients
 
 `polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `orderBook.ts` · `holdings.ts` ·
-`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
+`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -158,6 +158,17 @@ The clients also carry the field-tested facts that are easy to get wrong:
   one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from the cumulative `/v2/user-pnl`
   series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
   shows.
+- `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
+  `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
+  request time; `interval=max` ended nine days early on the same wallet) and `/v2/user-stats` for the join
+  date, biggest win and profile views. On five wallets checked live the components add up:
+  `position_pnl` = realized (market + LP + combo) + unrealized, `economic_pnl` = `position_pnl` +
+  `wallet_income` (rebates, rewards, yield, referrals), and `trade_pnl` = `position_pnl` − realized LP −
+  `fees_paid`. Fees sit in the cost basis and `fees_paid` is refunds minus charges, so `trade_pnl` — the
+  dossier's net P&L and the score's input — is before fees and leaves rebates and rewards out. The breakdown
+  shows both figures; the score is unchanged. A null amount means not covered yet and is never drawn as
+  zero; deposits and withdrawals were null on every wallet checked. Views are cached per wallet for ten
+  minutes, at most 300 wallets.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
 
@@ -364,7 +375,8 @@ schema modules for identity, Discord, billing, notifications and Up/Down (32 mor
 _warns and defaults_ on bad values instead of throwing — with a floor of 1000ms on `POLL_INTERVAL_MS`,
 because a `NaN` there turns a 4-second poll into a ~1ms busy loop against the trade API.
 `promiseCache.ts` caches the in-flight promise, not just the result, so a cold cache under concurrency
-collapses to one upstream fetch instead of a stampede. `seo.ts` carries an architectural red line stated
+collapses to one upstream fetch instead of a stampede. An optional size bound evicts the oldest key first,
+for caches keyed by something anyone can enumerate, such as wallet addresses. `seo.ts` carries an architectural red line stated
 in its header: the SEO layer reads local SQLite only and must never trigger an upstream request, because a
 crawler taking thousands of pages a day would otherwise exhaust the same API budget the engine runs on.
 

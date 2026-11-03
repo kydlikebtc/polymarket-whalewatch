@@ -38,6 +38,61 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Wallet dossier: where the net P/L came from
+
+The dossier gets a click-to-load section under the overview, 盈亏拆解 (P/L breakdown), also in the section nav.
+It answers the question the single net P/L figure cannot: did the wallet make its money by calling direction,
+or from maker rebates and liquidity rewards, which is what the whitelist most wants to exclude.
+
+- **Four figures.** All-in P/L, with the profile figure beside it. The max drawdown on the all-in curve, with
+  peak and trough dates, whether and when it recovered, and how far the wallet is below its peak now.
+  Rebates and rewards, with their share of the profit. Net fees paid.
+- **One sentence of reading.** The profit comes mainly from trading, more than half of it comes from rebates
+  and rewards, trading lost money and rebates and rewards pulled it positive, or the wallet is down all-in. A
+  market maker's spread still counts as trading. Only what Polymarket lists separately can be split out, and
+  the section says so.
+- **The curve.** Cumulative P/L over the wallet's whole history, all-in and profile basis, with the max
+  drawdown shaded.
+- **The breakdown.** Trading and positions after fees: realized on single markets, realized on combos,
+  realized from AMM liquidity when there is any, and unrealized. Then rebates and rewards: maker and taker
+  rebates, liquidity rewards, holding yield and referral income. Both subtotals add up to the all-in figure.
+- **The profile line.** Join date, biggest single win, profile views, markets traded, and deposits and
+  withdrawals.
+
+The data is Data API v2 `/v2/user-pnl` (`interval=all&fidelity=1d`, the whole history in one request) and
+`/v2/user-stats`, two requests per view. Each view is cached per wallet for ten minutes, at most 300 wallets,
+under the same rate limit as the market card's holder list. If the profile read fails, only the profile line
+is left out.
+
+**Display only.** Nothing here feeds the score, the admission check or the signals.
+
+Checked live on five wallets before building on it:
+
+- **The components add up.** `position_pnl` = realized (market + LP + combo) + unrealized. `economic_pnl` =
+  `position_pnl` + `wallet_income`. `wallet_income` = maker rebate + taker rebate + rewards + yield +
+  referrals. These held on all five wallets. Fees are already inside the cost basis, so the trading figure is
+  after fees.
+- **The dossier's net P/L is before fees, and leaves rebates and rewards out.** That figure, and the
+  smart-money score's P/L input, is `trade_pnl` = `position_pnl` − realized LP − `fees_paid`. `fees_paid` is
+  refunds minus charges, never positive, so `trade_pnl` adds the net fees back. On the wallet in the tests
+  the all-in P/L is $11,494,946 and the profile figure $11,142,789. That is $157,320 of fees added back and
+  $509,477 of rebates and rewards left out. It is the number Polymarket's own profile page shows, so the
+  dossier keeps it. The 净盈亏 tooltip and the guide now say what it includes and point to the breakdown.
+  Scoring on the all-in figure instead would change published numbers, so that is left as a separate
+  decision.
+- **`interval=all`, not `max`.** With `fidelity=1d`, `all` returns one point per day from the first day to
+  today, plus a last point at the moment of the request. On a young wallet whose whole history fits in one
+  response, `max` returned fewer points, ending nine days earlier.
+- **Deposits and withdrawals are not provided yet.** `deposits`, `withdrawals` and `cashflow_net` were null
+  on every wallet checked, so the page says the official API does not provide them rather than showing $0. A
+  null amount anywhere means not covered yet. The curve breaks there instead of drawing zero.
+- `user-stats` also carries an `all_time_pnl`, which lagged by days to over a month. It is not used.
+
+`promiseCache` gained an optional size bound, oldest key evicted first, for caches keyed by something anyone
+can enumerate, such as wallet addresses.
+
+The suite is now 3253 tests across 254 files.
+
 ### 2026-11-03 — Smart-money holdings: what the pool is holding now
 
 A new page, `/holdings` (nav: 聪明钱持仓), starts from what the smart-money pool holds rather than from what
