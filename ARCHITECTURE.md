@@ -92,7 +92,8 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 ### A. Upstream clients
 
 `polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `orderBook.ts` · `holdings.ts` ·
-`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
+`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` · `upstreamStatus.ts` ·
+`fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -136,13 +137,24 @@ Two more reads moved after an audit of every upstream on 2026-11-03. `leaderboar
 retirement date and its ALL and MONTH boards already failed. Its rows map back to v1's names, but two fields
 read differently: `volume` is traded shares, not USD, and `pnl` is the marked equity change net of flows on
 day/week/month but the realized-only ledger on `all`. Net P&L comes from `/v2/user-pnl` (`trade_pnl`, the
-curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` froze on 2026-10-12. That
-route is pinned by the CDN per URL, so it carries a `_cb` cache-buster like the activity reads. The rest were
+curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` now answers fresh requests
+with a client error (when it stopped is not known: the 2026-10-12 date first recorded here came through a
+probe tool that serves cached copies). It carries a `_cb` cache-buster like the activity reads, so every
+request is a URL no cache has seen. The rest were
 checked and left alone: gamma `/markets` and `/events` still serve the params and fields used here (Polymarket
 says they will be deprecated in favour of keyset variants, with no date yet), CLOB `/prices-history` still
 serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
 start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
 first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
+
+`upstreamStatus.ts` reads `/v2/status`, the Data API's report on its own freshness, for the upstream-lag tile
+on `/status`: `serving.lag_seconds` is the worst age across three mechanisms (activity feed, custody balances,
+PnL), each reported with its age and how many blocks it trails the ingestion tail. How old the snapshot is
+comes from `computed_at` against our clock, never from its `age_seconds`, because a cached copy of a day-old
+snapshot still says 7 seconds. Over 120 seconds of lag reads slow; a snapshot older than ten minutes reads as
+no measurement; a status read that fails is a reading too (`unreachable`). Both lines are this site's own,
+since the docs give no normal range. `/api/upstream` serves it from one site-wide 60-second promise cache, so
+Polymarket sees at most one request a minute however many people have the page open.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -160,8 +172,9 @@ The clients also carry the field-tested facts that are easy to get wrong:
   shows.
 - `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
   `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
-  request time; `interval=max` ended nine days early on the same wallet) and `/v2/user-stats` for the join
-  date, biggest win and profile views. On five wallets checked live the components add up:
+  request time; `interval=max` returns the same series) and `/v2/user-stats` for the join date, biggest win
+  and profile views. `/v2/user-stats` answers a client error to an unknown parameter, so that read is the one
+  v2 read sent without `_cb`. On five wallets checked live the components add up:
   `position_pnl` = realized (market + LP + combo) + unrealized, `economic_pnl` = `position_pnl` +
   `wallet_income` (rebates, rewards, yield, referrals), and `trade_pnl` = `position_pnl` − realized LP −
   `fees_paid`. Fees sit in the cost basis and `fees_paid` is refunds minus charges, so `trade_pnl` — the
@@ -207,8 +220,9 @@ esports or combos) and the same period's profit board through `leaderboard.ts`, 
 the local reading: manual whitelist, pool, 30-day candidate, market maker. It never writes
 `wallet_candidates` and never calls `evaluateAdmission`, because a single big win is mostly luck. The route
 `/api/discovery/winners` caches each of the six views (two periods × three categories) site-wide for ten
-minutes. Every request carries a `_cb` cache-buster because the CDN pinned a stale week board, and rows that
-settled outside the window are dropped and counted.
+minutes. Every request carries a `_cb` cache-buster, and rows that settled outside the window are dropped and
+counted: a probe once got a stale week board, and which layer held it (Polymarket's edge or the probe tool's
+own cache) is not settled.
 
 ### D. Consensus, disagreement, and market-flow analysis
 
@@ -485,7 +499,8 @@ Several read routes touch only local SQLite with zero upstream calls (`/api/aler
 deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
-fan-out.
+fan-out. `/api/upstream` is ungated too although it does reach upstream: its single shared 60-second cache,
+failures included, caps it at one `/v2/status` request a minute site-wide.
 
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap.
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are

@@ -18,7 +18,7 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 | Date       | Commit    | What was wrong                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-03 | `dd8a481` | Net P&L came from the undocumented `user-pnl-api` host, which froze around 2026-10-12: it kept serving series that ended that day, or answered with a client error. Net P&L on the dossier, in the smart-money score and in the admission check stopped moving, or read `—`. It now reads the newest `trade_pnl` of `/v2/user-pnl`, with a cache-buster.                                                                                                                                                               |
+| 2026-11-03 | `dd8a481` | Net P&L came from the undocumented `user-pnl-api` host, which now answers fresh requests with a client error, so net P&L on the dossier, in the smart-money score and in the admission check stopped moving, or read `—`. When it stopped is not known: the date first given here, 2026-10-12, came through a probe tool that serves cached copies. It now reads the newest `trade_pnl` of `/v2/user-pnl`, with a cache-buster.                                                                                        |
 | 2026-08-21 | `cba1193` | "Retained exposure" was inferred from buys and sells alone, but a Polymarket redemption is a separate `REDEEM` activity event that never appears in the trade feed — so once a market settled, net shares froze at the pre-settlement level forever. One wallet that had redeemed all 3,200,000 of its shares was still shown holding **$1,829,963**; its real position was zero. The losing side was inflated the same way, at cost basis against a settlement price of 0. Exposure is now zeroed on settled markets. |
 | 2026-08-18 | `58c6b16` | 95% intervals were computed per alert, but 3852 settled alerts sat in only 669 markets (one held 201) — alerts in one market are copies of a single random event, which understated the error by ~1.9x. Now clustered by market; the point estimate still counts alerts.                                                                                                                                                                                                                                               |
 | 2026-08-18 | `524d682` | X posts read the category from `market_meta.category`, empty for all 745 cached markets; the real data was in `event_category`. Every post shipped with only `#Polymarket`.                                                                                                                                                                                                                                                                                                                                            |
@@ -37,6 +37,53 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 | 2026-07-02 | `cf13665` | Gamma `/markets` silently returns nothing for settled markets unless `closed=true` is passed, so settlement backfill never fired in production — unit tests mocked the call and hid it.                                                                                                                                                                                                                                                                                                                                |
 
 ## Batches
+
+### 2026-11-03 — Status page: is it upstream or us?
+
+`/status` gets a fourth tile, 上游数据延迟 (upstream data lag), and a card under the heartbeat table. When the
+site's numbers look stale, the heartbeat table already says whether a loop here stopped. The new tile says
+whether Polymarket's Data API is behind.
+
+- **What it reads.** Data API v2 `/v2/status`, the API's report on its own freshness: the worst lag across its
+  three mechanisms (activity feed, custody balances, PnL), each with its age and how many blocks it trails the
+  chain tail. The tile shows the worst lag and the card lists each mechanism.
+- **Green, red or grey, like the rest of the page.** Up to 120 seconds behind is green. More is red, with a red
+  strip above the data that names the slowest mechanism and, when every loop here is beating, says the delay
+  is upstream. A snapshot older than ten minutes, a snapshot with no lag reading and a status read that failed
+  are all grey: "can't tell" is neither healthy nor broken. The docs give no normal range, so both lines are
+  this site's own, and the card says so.
+- **The snapshot's age is computed here.** It comes from `computed_at` against this site's clock, never from
+  `age_seconds`: a cached copy of a day-old snapshot, read today, still said 7 seconds.
+- **At most one request a minute.** `/api/upstream` is public like `/api/health` and answers from one
+  site-wide 60-second cache, failed reads included, so Polymarket sees at most one `/v2/status` request a
+  minute however many people have the page open. A failed read still answers 200, with
+  `verdict: "unreachable"` and the reason, because the route reports on upstream rather than on itself. The
+  page fetches it alongside its own reads and does not hold the refresh indicator for it.
+
+**Display only.** No signal, score or published number reads it.
+
+**Corrections to earlier entries.** Several upstream facts recorded earlier today came from probes through a
+fetch tool that, it turned out, drops `_cb`, `_`, `t` and `ts` from URLs and serves cached copies. Probes that
+`_cb` never reached were read as "the CDN pins this URL". Re-checked with a parameter the tool passes through:
+
+- `/v2/user-pnl` with `interval=max` returns the same series as `all`. "`max` ended nine days early" was a
+  cached copy.
+- The legacy `user-pnl-api` host answers fresh requests with a client error. The "froze on 2026-10-12" date
+  came through the same tool, so when it really stopped is not known. Moving net P&L to `/v2/user-pnl` stands
+  either way.
+- Whether Polymarket's edge pins stale copies per URL is not settled. The stale reads (a month-old P&L series,
+  September rows among the week's big winners, the day-old status snapshot) all came through the tool. The
+  `_cb` cache-buster and the out-of-window filter on big winners stay, because they are cheap and guard
+  against either layer. The note on the big-winners view no longer says "CDN cache".
+- `/v2/user-stats` refuses an unknown parameter: with `nocache` it answered a client error twice, and the same
+  URL without it answered 200. The other v2 routes used here (activity, positions, leaderboard, user-pnl,
+  biggest-winners, status) ignore one. So the P/L breakdown's profile read no longer sends `_cb`. The
+  dossier's own `/v2/user-stats` read never sent one.
+
+The entries below, ARCHITECTURE, the READMEs and the code comments are corrected in place, and the
+corrections-table row for `dd8a481` no longer gives a freeze date.
+
+The suite is now 3272 tests across 256 files.
 
 ### 2026-11-03 — Wallet dossier: where the net P/L came from
 
@@ -80,13 +127,15 @@ Checked live on five wallets before building on it:
   dossier keeps it. The 净盈亏 tooltip and the guide now say what it includes and point to the breakdown.
   Scoring on the all-in figure instead would change published numbers, so that is left as a separate
   decision.
-- **`interval=all`, not `max`.** With `fidelity=1d`, `all` returns one point per day from the first day to
-  today, plus a last point at the moment of the request. On a young wallet whose whole history fits in one
-  response, `max` returned fewer points, ending nine days earlier.
+- **`interval=all`.** With `fidelity=1d`, `all` returns one point per day from the first day to today, plus a
+  last point at the moment of the request. This entry first said `max` ended nine days earlier. That came from
+  a probe tool serving a cached copy; fresh reads of `max` and `all` return the same series.
 - **Deposits and withdrawals are not provided yet.** `deposits`, `withdrawals` and `cashflow_net` were null
   on every wallet checked, so the page says the official API does not provide them rather than showing $0. A
   null amount anywhere means not covered yet. The curve breaks there instead of drawing zero.
-- `user-stats` also carries an `all_time_pnl`, which lagged by days to over a month. It is not used.
+- `user-stats` also carries an `all_time_pnl`, a single P/L point whose copies read here were days to over a
+  month old. It is not used. That route also refuses an unknown parameter, so the profile read sends no
+  cache-buster (see the H batch).
 
 `promiseCache` gained an optional size bound, oldest key evicted first, for caches keyed by something anyone
 can enumerate, such as wallet addresses.
@@ -171,10 +220,11 @@ stored, so that cannot be computed yet; the view shows the board wallets the poo
 
 Checked live before building on it:
 
-- **The CDN pins some URLs.** `/v2/biggest-winners?time_period=week&limit=3` served rows that settled in
-  mid-September, 47 days earlier, while the same board at `limit=40` was current. Every request now carries
-  a `_cb` cache-buster, and rows that settled outside the window are dropped and counted; the view says so
-  in an amber strip. The board read here sends the same cache-buster through a new opt-in on
+- **Stale rows can turn up.** A probe of `/v2/biggest-winners?time_period=week&limit=3` got rows that settled
+  in mid-September, 47 days earlier, while the same board at `limit=40` was current. This entry first blamed
+  Polymarket's CDN, but the probe tool keeps cached copies itself, so which layer held the old rows is not
+  known. Both guards are cheap and stay: every request carries a `_cb` cache-buster, and rows that settled
+  outside the window are dropped and counted; the view says so in an amber strip. The board read here sends the same cache-buster through a new opt-in on
   `fetchLeaderboard`; the daily pool seeding does not use it and is unchanged.
 - **Combo rows are not markets.** A combo row has `event_id` 0, an empty slug, a synthetic `0x03…`
   condition id and its legs joined with " / " in the title. The view lists the legs and links no market card.
@@ -322,10 +372,10 @@ live. Two of them had broken quietly:
   its ALL and MONTH boards already failed with a client error while WEEK still answered. The daily seed merges
   WEEK, MONTH and ALL, so it had been running on one board, and the category sweep (WEEK and MONTH) on half
   of its boards.
-- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and it had frozen.
-  On 2026-11-03 it served series that ended on 2026-10-12 and answered the other requests with a client error.
-  So the net P&L on the dossier, in the smart-money score and in the admission check had stopped moving around
-  2026-10-12, or read `—`.
+- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and on 2026-11-03
+  fresh requests to it got a client error. So the net P&L on the dossier, in the smart-money score and in the
+  admission check had stopped moving, or read `—`. This entry first said the host froze on 2026-10-12. That
+  date came through a probe tool that serves cached copies, so when it really stopped is not known.
 
 Both now read Data API v2:
 
@@ -335,9 +385,9 @@ Both now read Data API v2:
 - **Net P&L → `/v2/user-pnl`.** The value is the newest `trade_pnl` of the cumulative series. The v2 reference
   calls `trade_pnl` the compatibility series, the `p` of the bare user-pnl route. On the same dates it matched
   the legacy `p` to the dollar on a $22.05M wallet and within $30 on a $408.6k one. A one-week window on a
-  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The CDN pins this
-  route per URL: the plain URL for one wallet returned a series that ended a month earlier. So the call
-  carries the `_cb` cache-buster the activity reads already use.
+  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The call carries
+  the `_cb` cache-buster the activity reads already use. This entry first said the CDN pins this route; the
+  month-old series behind that came through the same probe tool, so which layer held it is not known.
 
 What reads differently on v2:
 
