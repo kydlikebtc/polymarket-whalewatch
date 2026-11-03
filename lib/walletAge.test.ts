@@ -2,12 +2,23 @@ import { describe, it, expect, vi } from "vitest";
 import { openDb } from "./db";
 import { fetchFirstActivityTs, getWalletAges } from "./walletAge";
 
-// Stub the /activity endpoint per request. The API's SORT is untrustworthy,
-// so fetchFirstActivityTs must verify its candidate with `end` probes.
-const page = (rows: number[]) => ({
+// Stub the /v2/activity endpoint per request. The API's SORT has not always
+// been trustworthy, so fetchFirstActivityTs verifies its candidate with `end`
+// probes. A v2 body is `{ data, pagination }`; `next` = the page's cursor.
+const page = (rows: number[], next: string | null = null) => ({
   ok: true,
-  json: async () => rows.map((timestamp) => ({ timestamp })),
+  json: async () => ({
+    data: rows.map((timestamp) => ({ timestamp, type: "TRADE" })),
+    pagination: {
+      has_more: next !== null,
+      limit: rows.length,
+      next_cursor: next,
+      offset: 0,
+    },
+  }),
 });
+const param = (url: unknown, name: string) =>
+  new URL(String(url)).searchParams.get(name);
 
 describe("fetchFirstActivityTs (probe-verified)", () => {
   it("returns the sorted candidate once the end-probe proves nothing older", async () => {
@@ -18,8 +29,95 @@ describe("fetchFirstActivityTs (probe-verified)", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(fetchFirstActivityTs("0xabc")).resolves.toBe(100);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toContain("sortBy=TIMESTAMP");
-    expect(fetchMock.mock.calls[1][0]).toContain("end=99");
+    const [sorted, probe] = fetchMock.mock.calls.map((c) => c[0]);
+    expect(String(sorted)).toContain("data-api.polymarket.com/v2/activity?");
+    expect(param(sorted, "sort_by")).toBe("TIMESTAMP");
+    expect(param(sorted, "sort_direction")).toBe("ASC");
+    expect(param(sorted, "limit")).toBe("10");
+    expect(param(probe, "end")).toBe("99");
+    expect(param(probe, "limit")).toBe("500");
+    for (const url of [sorted, probe]) {
+      expect(param(url, "user")).toBe("0xabc");
+      // v2 floors an omitted `start` to three years back — 1 = full history,
+      // or every older wallet would read as exactly three years old.
+      expect(param(url, "start")).toBe("1");
+      expect(param(url, "_cb")).toBeTruthy();
+      expect(param(url, "offset")).toBeNull(); // v2 answers offset with 400
+    }
+  });
+
+  it("rides out a 429 (v2's 200 req/10s activity limit) instead of failing the lookup", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+          headers: new Headers({ "Retry-After": "1" }),
+        })
+        .mockResolvedValueOnce(page([100]))
+        .mockResolvedValueOnce(page([]));
+      vi.stubGlobal("fetch", fetchMock);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const p = fetchFirstActivityTs("0xabc");
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(p).resolves.toBe(100);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("an empty probe page that still carries a cursor is NOT proof — the cursor is followed", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([500])) // sorted candidate
+      .mockResolvedValueOnce(page([], "CUR1")) // end=499: empty, walk not over
+      .mockResolvedValueOnce(page([300])) // same walk, older rows after all
+      .mockResolvedValueOnce(page([])); // end=299 → finished and empty
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchFirstActivityTs("0xabc")).resolves.toBe(300);
+    const urls = fetchMock.mock.calls.map((c) => c[0]);
+    // The follow-up keeps the identical `end` and sends the cursor, no limit.
+    expect(param(urls[2], "cursor")).toBe("CUR1");
+    expect(param(urls[2], "end")).toBe("499");
+    expect(param(urls[2], "limit")).toBeNull();
+    // The new candidate re-anchors a fresh walk (no stale cursor).
+    expect(param(urls[3], "end")).toBe("299");
+    expect(param(urls[3], "cursor")).toBeNull();
+  });
+
+  it("follows an empty sorted page with a cursor to the first rows", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(page([], "S1")) // empty, but the walk goes on
+      .mockResolvedValueOnce(page([200, 210])) // first real rows
+      .mockResolvedValueOnce(page([])); // end=199 → verified
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchFirstActivityTs("0xabc")).resolves.toBe(200);
+    expect(param(fetchMock.mock.calls[1][0], "cursor")).toBe("S1");
+    expect(param(fetchMock.mock.calls[1][0], "sort_direction")).toBe("ASC");
+  });
+
+  it("throws (wallet stays uncached) when the sorted walk only serves empty pages", async () => {
+    const fetchMock = vi.fn(async () => page([], "AGAIN"));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchFirstActivityTs("0xabc")).rejects.toThrow(
+      "empty pages with a cursor",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4); // first page + 3 followed
+  });
+
+  it("throws on a non-ok response", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 410 }),
+    );
+    await expect(fetchFirstActivityTs("0xabc")).rejects.toThrow(
+      "fetchActivityPage 410",
+    );
   });
 
   it("walks past a LYING sort: probe finds older rows → candidate moves down", async () => {
@@ -30,7 +128,7 @@ describe("fetchFirstActivityTs (probe-verified)", () => {
       .mockResolvedValueOnce(page([])); // end=299 → verified
     vi.stubGlobal("fetch", fetchMock);
     await expect(fetchFirstActivityTs("0xabc")).resolves.toBe(300);
-    expect(fetchMock.mock.calls[2][0]).toContain("end=299");
+    expect(param(fetchMock.mock.calls[2][0], "end")).toBe("299");
   });
 
   it("returns null for a wallet with no activity", async () => {

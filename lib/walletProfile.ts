@@ -1,17 +1,28 @@
 import { z } from "zod";
+import {
+  activityRowToV1,
+  dataApiV2PageUrl,
+  readV2Page,
+  type V2Page,
+} from "./dataApiV2";
+import { fetchWithRetry } from "./fetchWithRetry";
 
-const DATA_API = "https://data-api.polymarket.com";
+// The dossier analyses a wallet's most recent 2000 trades. v1 /activity capped
+// a page at 500 (since 2026-07) and was read as four offset pages fired at
+// once. v1 is retired (HTTP 410 since 2026-11-02); /v2/activity serves up to
+// 1000 rows per page but is walked by cursor, so pages are sequential by
+// construction: the same 2000-row budget is two requests, and a wallet with
+// fewer than 1000 trades needs one.
+const ROW_BUDGET = 2000;
+const PAGE_LIMIT = 1000; // /v2/activity max
+// Guard: if the server ever clamps pages below 1000, or serves empty pages
+// with a cursor, the walk still reaches the budget or stops.
+const MAX_PAGES = 4;
 
-// Verified live limits for /activity (re-verified 2026-07-26): limit now caps
-// at 500 — limit=501 returns 400 "max activity limit of 500 exceeded". The cap
-// used to be 1000; the upstream lowered it silently and every dossier load
-// started failing with fetchRecentTrades 400. offset semantics unchanged
-// (1500 and 3000 both verified 200), so the "recent 2000 trades" budget is
-// now four max-size pages instead of two.
-const PAGE_LIMIT = 500;
-const PAGE_COUNT = 4; // 4 × 500 = the dossier's 2000-row analysis budget
-
-// One TRADE row from /activity (usdcSize is USD — verified size*price≈usdcSize).
+// One TRADE row from /activity, in v1 field names (activityRowToV1 maps the
+// v2 row back). usdcSize is USD cash. On v2 it is the cash that actually
+// moved: on fee-bearing markets ~2% above size×price on BUYs (fee paid) and
+// slightly below on SELLs (verified live 2026-11-03).
 const ActivityTradeSchema = z.object({
   timestamp: z.number(),
   conditionId: z.string(),
@@ -26,57 +37,74 @@ const ActivityTradeSchema = z.object({
 });
 export type ActivityTrade = z.infer<typeof ActivityTradeSchema>;
 
-// One /activity page with a retry. The _cb param busts the CDN's per-URL cache
-// (it can pin a mis-sorted origin response — sortBy=TIMESTAMP is REQUIRED, and
-// even then a poisoned cached copy must be avoided), which means every call
-// hits the origin: measured ~3s per max-size page, occasionally slower — hence
-// the generous timeout plus one retry.
+// One /v2/activity page. The _cb param busts the CDN's per-URL cache (on v1 it
+// could pin a mis-sorted origin response, so a poisoned cached copy must be
+// avoided), which means every call hits the origin: v1 measured ~3s per
+// 500-row page, occasionally slower — hence the generous timeout. `start=1`
+// asks for full history: v2 floors an omitted `start` to three years back.
+// Every page re-sends the same filters (the cursor carries only its anchor
+// and page size).
+//
+// Two attempts through the shared retry, the same envelope as the immediate
+// second try this used to make, except that a 429 now waits for its
+// Retry-After first: /v2/activity allows 200 req/10s and the scanner's
+// age-badge fan-out reads the same route.
 async function fetchActivityPage(
   wallet: string,
-  offset: number,
-): Promise<unknown[]> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const cb =
-      Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
-    const url =
-      `${DATA_API}/activity?user=${encodeURIComponent(wallet)}&type=TRADE` +
-      `&sortBy=TIMESTAMP&sortDirection=DESC&limit=${PAGE_LIMIT}&offset=${offset}&_cb=${cb}`;
-    try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(15_000),
-        headers: { "User-Agent": "polymarket-monitor" },
-      });
-      if (!res.ok) throw new Error(`fetchRecentTrades ${res.status}`);
-      const raw = await res.json();
-      return Array.isArray(raw) ? raw : [];
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr;
+  cursor: string | null,
+): Promise<V2Page> {
+  const cb =
+    Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+  const url = dataApiV2PageUrl(
+    "/activity",
+    {
+      user: wallet,
+      type: "TRADE",
+      sort_by: "TIMESTAMP",
+      sort_direction: "DESC",
+      start: 1,
+      _cb: cb,
+    },
+    PAGE_LIMIT,
+    cursor,
+  );
+  const res = await fetchWithRetry(url, {
+    attempts: 2,
+    timeoutMs: 15_000,
+    headers: { "User-Agent": "polymarket-monitor" },
+    label: "fetchRecentTrades",
+  });
+  if (!res.ok) throw new Error(`fetchRecentTrades ${res.status}`);
+  return readV2Page(await res.json());
 }
 
 export async function fetchRecentTrades(
   wallet: string,
 ): Promise<ActivityTrade[]> {
-  // All pages fire CONCURRENTLY (uncached origin pages are ~3s each — serial
-  // was the dossier's whole latency budget). Trailing pages cost wasted
-  // requests for small wallets; stitching stops at the first short page, so
-  // rows past the wallet's real history are never double-served or reordered.
-  const pages = await Promise.all(
-    Array.from({ length: PAGE_COUNT }, (_, i) =>
-      fetchActivityPage(wallet, i * PAGE_LIMIT),
-    ),
-  );
+  // Newest first, until the budget is met or the walk ends. Only
+  // next_cursor:null ends a walk; a short or empty page with a cursor does
+  // not. A page that still fails after its retry fails the whole pull, as
+  // before — a silently partial window would be cached for the profile TTL.
   const rows: unknown[] = [];
-  for (const page of pages) {
-    rows.push(...page);
-    if (page.length < PAGE_LIMIT) break;
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES && rows.length < ROW_BUDGET; page++) {
+    const { rows: pageRows, nextCursor } = await fetchActivityPage(
+      wallet,
+      cursor,
+    );
+    rows.push(...pageRows);
+    if (nextCursor === null || nextCursor === cursor) break;
+    cursor = nextCursor;
   }
   const out: ActivityTrade[] = [];
-  for (const row of rows) {
-    const parsed = ActivityTradeSchema.safeParse(row);
+  for (const row of rows.slice(0, ROW_BUDGET)) {
+    // v2 activity also lists COMBO (parlay) trades, flagged `is_combo: true`;
+    // their condition is the combo's own, the title strings the legs together
+    // ("A AND B") and the price is the basket's. Every analysis below is per
+    // single market (odds bands, market focus, category, split buys), so they
+    // stay out — they still occupy the row budget, as they did the page.
+    if ((row as { is_combo?: unknown } | null)?.is_combo === true) continue;
+    const parsed = ActivityTradeSchema.safeParse(activityRowToV1(row));
     if (parsed.success) out.push(parsed.data);
   }
   return out;

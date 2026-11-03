@@ -39,7 +39,12 @@ const WIN_RATE_SURVIVORSHIP_DISCOUNT = 0.9;
  *    that separates informed money from high-volume market makers. Prefers the
  *    settled `roi` (realizedPnl/costBasis, numerator and denominator on the
  *    SAME basis) when the wallet is enriched; falls back to the leaderboard's
- *    paired pnl/vol row otherwise.
+ *    paired pnl/vol row otherwise. Since the move to /v2/leaderboard (v1
+ *    retired, 2026-11) the board's `vol` is traded SHARES, not USD, so the
+ *    fallback reads PnL per share traded — below v1's PnL per dollar by about
+ *    the wallet's average fill price (≈0.4–0.5 on the wallets checked live).
+ *    It is used whenever `roi` is null: a truncated record, a market maker, or
+ *    an un-enriched wallet.
  *  - up to 30 pts for settled win rate (unknown treated as a neutral 0.5);
  *    a truncated record is discounted (see WIN_RATE_SURVIVORSHIP_DISCOUNT) —
  *    the pages never fetched skew toward parked held-to-zero losers.
@@ -78,7 +83,9 @@ export interface SeedResult {
  * Boards are merged per wallet keeping the WHOLE row from the wallet's
  * best-pnl board (pnl and its paired vol — mixing maxima across boards would
  * make the efficiency ratio meaningless). vol=0 rows are dropped (pure
- * holding/redeem accounts — verified these appear on DAY/WEEK boards).
+ * holding/redeem accounts — verified these appear on DAY/WEEK boards). On v2
+ * the WEEK/MONTH boards rank the marked equity change net of flows and the ALL
+ * board the realized-only lifetime ledger (see lib/leaderboard).
  * By default EVERY merged wallet gets a settled track-record enrichment via
  * walletStats (cached 24h, concurrency-capped): it supplies the settled winRate
  * and roi axes (an un-enriched wallet scores those on a neutral 0.5 win rate and
@@ -248,7 +255,7 @@ export async function seedSmartWallets(
         // mix bases. It ages out in 30 days if it never re-boards.
         if (existingSource.get(wallet) === "leaderboard") continue;
       }
-      // Prefer the wallet's authoritative net P/L (user-pnl-api, all-time) when
+      // Prefer the wallet's authoritative net P/L (/v2/user-pnl, all-time) when
       // enriched; fall back to the merged leaderboard row's pnl when the wallet
       // is un-enriched OR its netPnl is null (PnL API failed on a truncated
       // record — see computeWalletStats). Both are net figures, so the profit

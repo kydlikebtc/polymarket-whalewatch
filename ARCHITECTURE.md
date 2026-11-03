@@ -43,9 +43,10 @@ consumer per token, so run one or the other.
 
 ```text
                        Polymarket public APIs (no auth, no keys)
-   data-api /v2/trades · /positions · /closed-positions · /activity · /v1/leaderboard
+   data-api /v2/trades · /v2/positions · /v2/activity · /v2/user-stats
+            /v2/user-pnl · /v2/leaderboard
    gamma /markets · /events        clob /prices-history · /book
-   user-pnl-api                    Polygon public RPC (PUSD balance)
+   Polygon public RPC (PUSD balance)
                                       │
               ┌───────────────────────┴────────────────────────┐
               │                                                │
@@ -94,7 +95,9 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
-(`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own. `polymarket.ts` parses
+(`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
+`Retry-After` hint (v2's documented busy signal; never shorter than its own backoff, capped at 10 s).
+`polymarket.ts` parses
 `/trades` **row by row** (`parseTradeRows`): one malformed row from upstream shape drift is dropped and
 summarized in a warning rather than poisoning the page — the older all-or-nothing fallback returned raw
 rows and let `NaN` notionals slip past every filter, because every `NaN` comparison is false, and fired
@@ -106,19 +109,55 @@ page (snake_case filters, `condition` for one market, never `offset`, which v2 r
 `parseTradesPage` reads the `{data, pagination}` envelope and maps the snake_case rows back to the
 internal camelCase `Trade`, so dedup keys and stored rows did not change. Walks follow the opaque
 `pagination.next_cursor` and stop only when it is `null`: on v2 a short or empty page is not the end of
-the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) even though v2 has no offset cap,
-so coverage and the request bill did not change with the migration.
+the feed. Each walk keeps v1's reach of 3,000 rows (`MAX_TRADES_DEPTH`) by default even though v2 has no
+offset cap: a cursor walk is sequential, so depth is latency for the scanner and the 5-minute loops. Only the
+once-a-day market aggregate asks for more (`maxDepth`, 20,000 rows per side), because at its $2,000 floor a
+day's BUY side runs past 3,000 rows (a live sample on 2026-11-03 extrapolates to about 4,000).
+
+v2's feed also carries fills it cannot attribute to one labeled outcome (`outcome_index: 999`, "could not be
+labeled"). Live on 2026-11-03 these were combo (parlay) fills: a `0x03…` combo condition, legs joined with
+"AND" in the title, and no outcome, slug or event. Every consumer of the feed assumes one binary market —
+settlement reads gamma's `outcomePrices[outcomeIndex]`, the reverse controls flip index 0↔1, consensus groups
+by condition and outcome — so `parseTradeRows` skips them (`isUnlabeledTrade`) and logs the skip at most every
+ten minutes. The dossier drops the same trades from `/v2/activity`, where they carry `is_combo: true`.
+
+The wallet routes moved with it: `/activity` → `/v2/activity`, `/positions` and `/closed-positions` →
+`/v2/positions` (status `OPEN`, the default superset that still holds resolved-but-unredeemed rows, and
+`CLOSED`), `/traded` → `/v2/user-stats` (`data.trades`). `dataApiV2.ts` is their shared plumbing:
+`dataApiV2PageUrl` re-sends the same filters on every page (`limit` on the first, `cursor` after), `readV2Page`
+applies the same next-cursor rule, and `positionRowToV1` / `activityRowToV1` map the snake_case rows back to the
+v1 field names, so the parsers and the pure analysis code did not change. Two v2 defaults are overridden on
+purpose: `/v2/activity` floors an omitted `start` to three years back, so activity reads send `start=1` (full
+history); and v2's position dust floor is 0.1 share, so position reads send v1's 1-share floor. Each list keeps
+its v1 row budget; v2's 1000-row pages just reach it in fewer requests.
+
+Two more reads moved after an audit of every upstream on 2026-11-03. `leaderboard.ts` reads `/v2/leaderboard`
+(`time_period` / `sort_by` / `category`, one 1000-row cursor page) because `/v1/leaderboard` is past its
+retirement date and its ALL and MONTH boards already failed. Its rows map back to v1's names, but two fields
+read differently: `volume` is traded shares, not USD, and `pnl` is the marked equity change net of flows on
+day/week/month but the realized-only ledger on `all`. Net P&L comes from `/v2/user-pnl` (`trade_pnl`, the
+curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` froze on 2026-10-12. That
+route is pinned by the CDN per URL, so it carries a `_cb` cache-buster like the activity reads. The rest were
+checked and left alone: gamma `/markets` and `/events` still serve the params and fields used here (Polymarket
+says they will be deprecated in favour of keyset variants, with no date yet), CLOB `/prices-history` still
+serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
+start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
+first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
-- `walletAge.ts` cannot just ask for the oldest activity. `sortDirection` without `sortBy` is not
-  time-ordered, so it requests `sortBy=TIMESTAMP&sortDirection=ASC&limit=10` for a _candidate_, then
-  back-verifies with up to 8 reverse probes before accepting a first-seen timestamp.
+- `walletAge.ts` cannot just ask for the oldest activity. On v1 the sort was not trustworthy
+  (`sortDirection` without `sortBy` was not time-ordered, and the CDN pinned mis-sorted pages), so it requests
+  `sort_by=TIMESTAMP&sort_direction=ASC&limit=10` (plus `start=1`) for a _candidate_, then back-verifies with up
+  to 8 `end` probes before accepting a first-seen timestamp. On v2 an empty page that still carries a cursor
+  proves nothing, so the probes follow it.
 - `orderBook.ts` re-sorts the CLOB `/book` response unconditionally: the live API returns bids/asks
   **outside-in, best level last**. Walking the array in the conventional order eats the worst level first.
-- `walletStats.ts` pages `/closed-positions` and `/positions` at 50 rows × 20 pages (~1000 settled
-  positions) and takes net P&L from `user-pnl-api` rather than summing positions, so the number matches
-  what Polymarket's own profile shows.
+- `walletStats.ts` reads the settled record with a ~1000-row budget per list (`/v2/positions?status=CLOSED`
+  by realized PnL, highest first, plus the `OPEN` list for resolved positions that were never closed). That is
+  one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from the cumulative `/v2/user-pnl`
+  series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
+  shows.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
 
@@ -451,8 +490,10 @@ backtesting needs a trade archive the project has deliberately not built.
 
 **Fetch low, filter in memory — because a high `filterAmount` times out.** The Data API's server-side
 amount filter is fast when matches are dense and times out around 5.75 seconds (408) when they are sparse,
-because it scans deep history to fill a page. (Measured on v1; `/v2/trades` keeps the same floor until it
-is re-measured.) So both `/api/scan` and the alert loop always fetch at a
+because it scans deep history to fill a page. (Measured on v1. On 2026-11-03 `/v2/trades` answered a
+$1,000,000 floor in one request: 13 rows, the feed's whole month-plus window, `has_more` false. The floor
+stays because it is also what makes amount and side changes instant.) So both `/api/scan` and the alert
+loop always fetch at a
 `SAFE_FLOOR` of $10,000 and apply the user's higher threshold and side filter in memory. The low-floor
 result is a strict superset, so the filtered output is exact — and changing amount or side is instant with
 no refetch. `scanFloor.quantizeFloor` snaps the floor to fixed steps so the cache key space stays bounded.

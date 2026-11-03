@@ -1,61 +1,125 @@
 import type { DB } from "./db";
 import { mapLimit } from "./mapLimit";
+import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
+import { fetchWithRetry } from "./fetchWithRetry";
 
-const DATA_API = "https://data-api.polymarket.com";
-
+const SORTED_PAGE = 10;
 const PROBE_PAGE = 500;
 const MAX_VERIFY_PROBES = 8;
+// Empty pages that still carry a cursor, followed while looking for the sorted
+// candidate. v2 may legally serve one (see readV2Page); more than a few in a
+// row is not a wallet with no activity, it is an upstream we cannot read.
+const MAX_EMPTY_PAGES = 3;
 
-// One /activity page. `_cb` busts Cloudflare's per-URL cache: the origin
-// occasionally returns MIS-SORTED responses and the CDN then serves that bad
-// payload for the same URL indefinitely (verified live 2026-07-02).
+interface ActivityPage {
+  timestamps: number[];
+  nextCursor: string | null; // null = the walk is over
+}
+
+// One /v2/activity page. Two params carry the correctness:
+//   - `start=1`: v2 floors an omitted `start` to three years back, which would
+//     make every wallet older than that look exactly three years old and let
+//     the end-probe below "prove" a wrong first timestamp. 1 = full history.
+//   - `_cb` busts Cloudflare's per-URL cache: the v1 origin occasionally
+//     returned MIS-SORTED responses and the CDN then served that bad payload
+//     for the same URL indefinitely (verified live 2026-07-02). v2 ignores
+//     unknown params, so the guard stays.
 async function fetchActivityPage(
   wallet: string,
-  params: string,
-): Promise<{ timestamp: number }[]> {
+  filters: Record<string, string | number>,
+  limit: number,
+  cursor: string | null,
+): Promise<ActivityPage> {
   const cb =
     Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
-  const url = `${DATA_API}/activity?user=${encodeURIComponent(wallet)}&${params}&_cb=${cb}`;
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(8000),
+  const url = dataApiV2PageUrl(
+    "/activity",
+    { user: wallet, start: 1, ...filters, _cb: cb },
+    limit,
+    cursor,
+  );
+  // Shared retry: /v2/activity is limited to 200 req/10s, and the scanner's
+  // age badges fan out over many cold wallets at once (6 in flight). A 429
+  // (with its Retry-After) is waited out instead of leaving the wallet
+  // uncached for the next caller to pay for again.
+  const res = await fetchWithRetry(url, {
+    timeoutMs: 8000,
     headers: { "User-Agent": "polymarket-monitor" },
+    label: "fetchFirstActivityTs",
   });
   if (!res.ok) throw new Error(`fetchActivityPage ${res.status}`);
-  const rows = await res.json();
-  return Array.isArray(rows)
-    ? rows.filter(
-        (r): r is { timestamp: number } => typeof r?.timestamp === "number",
-      )
-    : [];
+  const page = readV2Page(await res.json());
+  return {
+    timestamps: page.rows
+      .map((r) => (r as { timestamp?: unknown } | null)?.timestamp)
+      .filter((t): t is number => typeof t === "number"),
+    nextCursor: page.nextCursor,
+  };
 }
 
 /**
  * First Polymarket activity timestamp (unix sec) for a wallet, or null if none.
  *
- * The API's sort is NOT trustworthy (sortBy=TIMESTAMP is usually honored but
- * the origin sometimes ignores it, and sortDirection WITHOUT sortBy doesn't
- * sort by time at all), so the sorted query only produces a CANDIDATE. The
- * candidate is then VERIFIED with the reliable `end` filter: an empty
- * `end=candidate-1` page proves nothing older exists. If older rows do come
- * back (the sort lied), we walk the candidate down by min(timestamp) until
- * the probe comes up empty.
+ * The API's sort has not always been trustworthy (on v1 the origin sometimes
+ * ignored sortBy=TIMESTAMP and the CDN pinned the mis-sorted page), so the
+ * sorted query only produces a CANDIDATE. The candidate is then VERIFIED with
+ * the `end` filter: a finished, empty `end=candidate-1` walk proves nothing
+ * older exists. If older rows do come back (the sort lied), we walk the
+ * candidate down by min(timestamp) until the probe comes up empty.
+ *
+ * On v2 an EMPTY page that still carries a cursor is not proof of anything
+ * (only `next_cursor: null` ends a walk), so both steps follow such a cursor
+ * instead of reading the empty page as "nothing there".
  */
 export async function fetchFirstActivityTs(
   wallet: string,
 ): Promise<number | null> {
-  const sorted = await fetchActivityPage(
+  const sortedFilters = { sort_by: "TIMESTAMP", sort_direction: "ASC" };
+  let sorted = await fetchActivityPage(
     wallet,
-    "sortBy=TIMESTAMP&sortDirection=ASC&limit=10",
+    sortedFilters,
+    SORTED_PAGE,
+    null,
   );
-  if (sorted.length === 0) return null;
-  let candidate = Math.min(...sorted.map((r) => r.timestamp));
+  for (
+    let empty = 0;
+    sorted.timestamps.length === 0 && sorted.nextCursor !== null;
+    empty++
+  ) {
+    // Throwing keeps the wallet uncached (absent), rather than caching a
+    // "verified empty" we never verified.
+    if (empty >= MAX_EMPTY_PAGES) {
+      throw new Error(
+        `fetchFirstActivityTs ${MAX_EMPTY_PAGES} empty pages with a cursor`,
+      );
+    }
+    sorted = await fetchActivityPage(
+      wallet,
+      sortedFilters,
+      SORTED_PAGE,
+      sorted.nextCursor,
+    );
+  }
+  if (sorted.timestamps.length === 0) return null;
+  let candidate = Math.min(...sorted.timestamps);
+  let cursor: string | null = null;
   for (let i = 0; i < MAX_VERIFY_PROBES; i++) {
+    // `end` is inclusive, hence candidate − 1. While a cursor is being
+    // followed, `end` stays identical (a changed filter re-anchors the walk).
     const older = await fetchActivityPage(
       wallet,
-      `end=${candidate - 1}&limit=${PROBE_PAGE}`,
+      { end: candidate - 1 },
+      PROBE_PAGE,
+      cursor,
     );
-    if (older.length === 0) return candidate; // proven: nothing earlier exists
-    candidate = Math.min(...older.map((r) => r.timestamp));
+    if (older.timestamps.length > 0) {
+      candidate = Math.min(...older.timestamps);
+      cursor = null; // re-anchor the probe below the new candidate
+    } else if (older.nextCursor === null) {
+      return candidate; // proven: nothing earlier exists
+    } else {
+      cursor = older.nextCursor; // empty mid-walk page: not proof yet
+    }
   }
   // Hyperactive wallet + persistently lying sort: give the best (oldest seen)
   // candidate rather than nothing — an upper bound on the true age.

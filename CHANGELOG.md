@@ -18,6 +18,7 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 | Date       | Commit    | What was wrong                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-03 | `dd8a481` | Net P&L came from the undocumented `user-pnl-api` host, which froze around 2026-10-12: it kept serving series that ended that day, or answered with a client error. Net P&L on the dossier, in the smart-money score and in the admission check stopped moving, or read `—`. It now reads the newest `trade_pnl` of `/v2/user-pnl`, with a cache-buster.                                                                                                                                                               |
 | 2026-08-21 | `cba1193` | "Retained exposure" was inferred from buys and sells alone, but a Polymarket redemption is a separate `REDEEM` activity event that never appears in the trade feed — so once a market settled, net shares froze at the pre-settlement level forever. One wallet that had redeemed all 3,200,000 of its shares was still shown holding **$1,829,963**; its real position was zero. The losing side was inflated the same way, at cost basis against a settlement price of 0. Exposure is now zeroed on settled markets. |
 | 2026-08-18 | `58c6b16` | 95% intervals were computed per alert, but 3852 settled alerts sat in only 669 markets (one held 201) — alerts in one market are copies of a single random event, which understated the error by ~1.9x. Now clustered by market; the point estimate still counts alerts.                                                                                                                                                                                                                                               |
 | 2026-08-18 | `524d682` | X posts read the category from `market_meta.category`, empty for all 745 cached markets; the real data was in `event_category`. Every post shipped with only `#Polymarket`.                                                                                                                                                                                                                                                                                                                                            |
@@ -36,6 +37,181 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 | 2026-07-02 | `cf13665` | Gamma `/markets` silently returns nothing for settled markets unless `closed=true` is passed, so settlement backfill never fired in production — unit tests mocked the call and hid it.                                                                                                                                                                                                                                                                                                                                |
 
 ## Batches
+
+### 2026-11-03 — Feature review against v2: combo fills stay out of the signals, 429s are waited out, the daily aggregate covers the whole day
+
+With every route on v2, each feature that reads Polymarket was checked against the v2 reference and the live
+responses: the scanner, accumulation board, alerts, consensus and disagreement, the strategy centre, the
+validation loop, discovery (firehose, early winners, category boards), the whitelist seed and score, the
+dossier, the market card and Telegram bot, and `/pulse`. Three things needed changes.
+
+- **Combo fills in the trade feed.** `/v2/trades` also serves combo (parlay) fills. Live, they came with
+  `outcome_index: 999` (the reference's "could not be labeled"), a `0x03…` combo condition, the legs joined
+  with "AND" in the title, and no outcome, slug or event: 1 in 40 fills of $10k or more, 1 in 40 of $500 or
+  more, none in 40 of $2k or more. Nothing downstream can use such a row. A $10k one could fire an alert with
+  no outcome that never settles (gamma has no market for a combo condition, and there is no
+  `outcomePrices[999]`). The scanner listed it with no outcome or category, consensus could group it, and the
+  early-winner channel counted it as a buy of "another outcome". These rows are now skipped where every
+  `/v2/trades` read is parsed, and the skip is logged at most every ten minutes. The dossier drops the same
+  trades from `/v2/activity`, where they carry `is_combo: true`, so they no longer enter its odds bands,
+  market focus, categories or split-buy share.
+- **Rate limits.** v2 publishes per-route limits (`/v2/trades` 300 requests per 10 s, `/v2/activity` and
+  `/v2/positions` 200, other routes 800) and answers a burst with 429 and `Retry-After`. `fetchWithRetry`
+  now waits for that hint, never less than its own backoff and at most 10 s. The wallet-age probe, the
+  dossier holdings and the resolved-but-unredeemed read used a bare `fetch` with no retry, so one 429 failed
+  the lookup and left the age badge blank. The dossier's trade-history read had its own second try, made at
+  once, so a 429's `Retry-After` went unread there too. All four now use the shared retry (the trade-history
+  read keeps its two attempts and 15 s timeout, and no longer spends the second one on a 4xx), and their
+  requests appear in the upstream meter.
+- **The daily market aggregate reads the whole day.** v1's `offset` stopped at 3,000 rows, and every sweep
+  kept that reach on v2. At the aggregate's $2,000 floor a day's BUY side runs past it: a live sample (40
+  fills of $2k or more in 12.5 minutes, 36 of them buys) extrapolates to about 4,000 buys a day. The walk
+  runs newest-first from just after midnight, so on such a day it stopped before the day's first UTC hours
+  and the day was stored truncated. The once-a-day sweep now has a 20,000-row budget per side
+  (`getTradesWindow`'s new `maxDepth`; the page guard is sized from it). The scanner, accumulation board
+  and consensus loop keep 3,000 rows, because a cursor walk is sequential and they run on demand or every
+  five minutes. Days already stored are not re-read and keep their truncated flag, which `/pulse` shows as
+  a lower-bound notice. Its volume-surge baseline averages a market's last 14 days without looking at that
+  flag, so for up to two weeks after deploying, a complete day can be measured against truncated ones and
+  its surge can read high.
+
+Checked and left as they are: the leaderboard and net P&L reads from the previous batch; the `1970-01-01` end
+date v2 sends on a position when gamma has none (no screen shows it); and the v1-era low fetch floor. That
+floor was set because v1 timed out on high amount filters. v2 answered a $1,000,000 floor in one request (13
+rows, the whole window), so the time-out is gone, but the floor stays because it also makes amount and side
+changes instant.
+
+Not changed yet, both unmeasured:
+
+- v2 documents an empty `title` for fills it has not enriched, which would leave an alert headline blank. None
+  appeared at the alert floors when checked.
+- `/v2/positions` leaves out positions on archived markets unless `include_archived=true` is sent. The
+  resolved-but-unredeemed read behind the win rate does not send it, so a loser held to zero on an archived
+  market would not count.
+
+The suite is now 3139 tests across 242 files.
+
+### 2026-11-03 — Upstream audit: the leaderboard and net P&L move to v2 as well; gamma, CLOB and RPC are unchanged
+
+After the wallet routes, every other upstream was checked against Polymarket's changelog and reference, and
+live. Two of them had broken quietly:
+
+- **The leaderboard.** `/v1/leaderboard` is past its documented retirement date (2026-10-24). On 2026-11-03
+  its ALL and MONTH boards already failed with a client error while WEEK still answered. The daily seed merges
+  WEEK, MONTH and ALL, so it had been running on one board, and the category sweep (WEEK and MONTH) on half
+  of its boards.
+- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and it had frozen.
+  On 2026-11-03 it served series that ended on 2026-10-12 and answered the other requests with a client error.
+  So the net P&L on the dossier, in the smart-money score and in the admission check had stopped moving around
+  2026-10-12, or read `—`.
+
+Both now read Data API v2:
+
+- **Leaderboard → `/v2/leaderboard`.** It takes `time_period` (day / week / month / all), `sort_by` (PNL /
+  VOLUME) and `category`. One cursor page holds up to 1000 rows, so a 100-row board is one request where v1
+  needed two 50-row pages. Rows map back to v1's field names, so the seeding code did not change.
+- **Net P&L → `/v2/user-pnl`.** The value is the newest `trade_pnl` of the cumulative series. The v2 reference
+  calls `trade_pnl` the compatibility series, the `p` of the bare user-pnl route. On the same dates it matched
+  the legacy `p` to the dollar on a $22.05M wallet and within $30 on a $408.6k one. A one-week window on a
+  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The CDN pins this
+  route per URL: the plain URL for one wallet returned a series that ended a month earlier. So the call
+  carries the `_cb` cache-buster the activity reads already use.
+
+What reads differently on v2:
+
+- **Leaderboard `volume` is traded shares, never USD.** v1's `vol` was USD. The seed still drops `vol = 0`
+  rows and still pairs each wallet's pnl with the volume from the same board. But the score's efficiency
+  fallback, `pnl / vol`, now reads PnL per share instead of PnL per dollar. It is used whenever settled ROI is
+  unknown: a truncated record, a market maker, or a wallet that could not be enriched. PnL per share is lower
+  by about the wallet's average fill price (0.42 to 0.53 on the three wallets checked), so those wallets'
+  efficiency points roughly halve, and fewer of them clear the 80 and 90 score gates. Wallets with a complete
+  record score efficiency on their settled ROI, as before.
+- **Leaderboard `pnl` depends on the window.** On week and month it is the marked equity change net of
+  deposits and withdrawals; on all it is the realized-only lifetime ledger, where v1's ALL board was
+  mark-to-market. Board membership moved with it: of the top five on v1's WEEK board and on v2's week board,
+  fetched minutes apart, one wallet was on both.
+- Leaderboard ranks are numbers, and tied wallets share one.
+
+Checked and left as they are:
+
+- **Gamma `/markets` and `/events`.** Every param and field used here is still documented and served.
+  Polymarket's 2026-04-10 changelog says both will be deprecated in a future release in favour of
+  `/markets/keyset` and `/events/keyset` (cursor paging, `limit` at most 100, `offset` rejected), with no date
+  yet. Since 2026-04-09 `closed` on `/markets` defaults to false; every caller that needs settled markets
+  already passes `closed=true`.
+- **CLOB `/prices-history`.** It still serves full history: a 2026-10-20 window came back with points. Its
+  documented successor, `/v2/prices-history` (2026-09-04), is not a drop-in. It has different params, its own
+  bucket grid and a 15-day cap on a start-only window. Published markouts are cached permanently, so switching
+  needs a side-by-side check first. The CLOB route also appends the current price as one point past `endTs`.
+  `fetchPriceAt` only lands on it when no in-window point is nearer the target, and `simulatePosition` filters
+  by entry and exit.
+- **CLOB `/book`, the market WebSocket and PUSD.** No changes. The WebSocket still takes the same subscribe
+  message, and the client already sends the 10-second PING the docs ask for. The contracts page lists PUSD at
+  the address this code uses, with 6 decimals. `1rpc.io/matic` still answers as a JSON-RPC endpoint, and
+  PublicNode still lists `polygon-bor-rpc.publicnode.com` as its Polygon endpoint.
+
+The suite is now 3128 tests across 242 files.
+
+### 2026-11-03 — The wallet routes move to Data API v2 too: dossier, wallet age, holdings, track record
+
+The other retired v1 routes answer HTTP 410 as well, so everything built on them had stopped working:
+
+- `/activity` feeds the wallet dossier and the wallet-age lookup. The dossier fell back to its local-only view
+  on every load. Age lookups all failed, so a trade the new-wallet condition had to check was deferred for five
+  cycles and then dropped.
+- `/positions` feeds the holdings on the dossier and each wallet's current position on the market card.
+- `/closed-positions` and `/traded` feed the win rate, ROI and market-maker label. A wallet's record went to `—`
+  once its 24-hour cache expired.
+
+This batch moves all of them to v2. **No computation changed, and each list keeps the rows and the budget it had
+on v1.** Three upstream fields mean something slightly different on v2. They are listed at the end.
+
+- **Routes.**
+  - `/activity` → `/v2/activity`.
+  - `/positions` → `/v2/positions` with status `OPEN`. That is v2's default, and like v1's list it still holds
+    resolved-but-unredeemed rows.
+  - `/closed-positions` → `/v2/positions?status=CLOSED`, still sorted by realized PnL, highest first.
+  - `/traded` → `/v2/user-stats`, where `data.trades` is the distinct-market count.
+  - One market's position uses `condition` where v1 used `market`.
+- **Shared plumbing.** `lib/dataApiV2.ts` builds the cursor pages: the same filters on every page, `limit` on
+  the first and `cursor` after, never `offset`. It reads the `{data, pagination}` envelope with the trade feed's
+  rule: only a `null` cursor ends a walk. It maps the snake_case rows back to v1's names (`current_size` →
+  `size`, `entry_cost_usdc` → `initialValue`, `unrealized_pnl` → `cashPnl`, `total_size` → `totalBought`, …), so
+  the parsers, `analyzeTrades` and `computeWalletStats` did not change.
+- **Two v2 defaults are overridden on purpose.**
+  - `/v2/activity` serves only the last three years unless `start` is set. Both activity reads send `start=1`
+    (full history). Without it, any wallet older than three years would read as exactly three years old.
+  - v2's position dust floor is 0.1 share. Position reads send v1's 1-share floor.
+- **Same budgets, fewer requests.** v2 serves up to 1000 rows a page.
+  - The track record's ~1000-row budget per list is one request. v1 needed 20 pages of 50.
+  - Holdings keep 400 rows in one request. v1 needed 8 pages of 50.
+  - The dossier keeps its last 2000 trades. That takes two cursor pages, one after the other, where v1 fired four
+    500-row pages at once. A wallet with more than 1000 trades therefore waits for two round trips. Not measured.
+  - `truncated` is now exact: it means the cursor reported more rows past the budget. v1 inferred it from a full
+    last page.
+- **Wallet age.** The sorted candidate is still checked with `end` probes. On v2 an empty page that still
+  carries a cursor proves nothing, so the probes follow the cursor.
+- **Holdings order.** Holdings now come back largest current value first. v1 sorted them by share count. The row
+  set is the same and the dossier re-sorts by value anyway. Only a book of more than 400 positions is affected:
+  it now keeps the largest ones.
+
+What reads differently on v2 (checked live on 2026-11-03):
+
+- `realized_pnl` on closed positions appears to be **net of buy fees**. A resolved position with no sells showed
+  `realized_pnl` equal to minus its entry fees. The docs do not say either way. On fee-bearing markets this can
+  turn a marginal winner into a loss in the win rate and lower ROI slightly. Unrealized PnL and cost basis are
+  fee-exclusive, as on v1.
+- `usdc_size` on activity is the cash that actually moved. It was about 2% above size × price on BUYs (the fee
+  is included) and slightly below on SELLs. The dossier's buy and sell totals and its $1k small-clip line use it
+  as is. Whether v1's `usdcSize` already included fees is not known.
+- `/v2/user-stats` answers `data: null` for an unknown wallet. That reads as unknown; a wallet that never traded
+  reads as 0.
+
+Not verified live: the follow-up cursor pages. The fetch tool used for the live checks refuses URLs over about
+250 characters, and v2 cursors are longer. The walks follow the documented contract and are covered by tests.
+`/v1/leaderboard` moves in the next batch.
+
+The suite is now 3124 tests across 242 files.
 
 ### 2026-11-03 — Polymarket retired Data API v1: the trade feed moves to `/v2/trades`
 

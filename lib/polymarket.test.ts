@@ -3,6 +3,7 @@ import {
   getLargeTrades,
   getTradesWindow,
   getTradesWindowDeep,
+  isUnlabeledTrade,
   parseTradesPage,
   tradesPageUrl,
 } from "./polymarket";
@@ -450,6 +451,101 @@ it("getTradesWindow keeps v1's 3000-row reach as its depth budget and reports tr
     expect.stringContaining("depth budget 3000 reached"),
   );
   warnSpy.mockRestore();
+});
+
+it("getTradesWindow takes a deeper row budget (maxDepth) and sizes its page guard from it", async () => {
+  const sinceSec = 1700000000;
+  let n = 0;
+  const fetchMock = vi.fn(async () =>
+    okPage(
+      Array.from({ length: 250 }, (_, i) =>
+        trade({ timestamp: sinceSec + 1000, transaction_hash: `0x${n}-${i}` }),
+      ),
+      `c${++n}`,
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { trades, truncated } = await getTradesWindow({
+    minUsd: 2000,
+    sinceSec,
+    maxDepth: 5000,
+  });
+  expect(truncated).toBe(true);
+  // 250-row pages at depth 0..5000 → 21 pages; the guard (ceil(5000/250)+8 =
+  // 28) never binds, so the walk reaches past v1's 3000 rows.
+  expect(fetchMock).toHaveBeenCalledTimes(21);
+  expect(trades).toHaveLength(21 * 250);
+  expect(warnSpy).toHaveBeenCalledWith(
+    expect.stringContaining("depth budget 5000 reached"),
+  );
+  warnSpy.mockRestore();
+});
+
+it("getTradesWindowDeep passes maxDepth to both sides", async () => {
+  const sinceSec = 1700000000;
+  let n = 0;
+  const fetchMock = vi.fn(async () =>
+    okPage(
+      Array.from({ length: 250 }, (_, i) =>
+        trade({ timestamp: sinceSec + 1000, transaction_hash: `0x${n}-${i}` }),
+      ),
+      `c${++n}`,
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await getTradesWindowDeep({ minUsd: 2000, sinceSec, maxDepth: 500 });
+  // Each side: pages at depth 0, 250, 500 → 3; then 750 > 500 stops it.
+  expect(fetchMock).toHaveBeenCalledTimes(6);
+  warnSpy.mockRestore();
+});
+
+it("skips combo / unlabeled fills (outcome_index 999 or no outcome) without counting them as malformed", async () => {
+  // Live shape of a combo fill on 2026-11-03: a 0x03… combo condition, the
+  // legs joined with AND, no outcome / slug / event_slug, index 999.
+  const combo = trade({
+    condition_id: "0x03843c2584abeef381dea6121a19f33e7f0000000000000000000000000000",
+    title: "Tennis: A vs B AND Counter-Strike: C vs D",
+    slug: "",
+    event_slug: "",
+    outcome: "",
+    outcome_index: 999,
+    transaction_hash: "0xcombo",
+  });
+  const labelOnly = trade({ outcome_index: 999, transaction_hash: "0x999" });
+  const noOutcome = trade({ outcome: " ", transaction_hash: "0xblank" });
+  const good = trade({ outcome_index: 1, outcome: "No", transaction_hash: "0xgood" });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(okPage([combo, labelOnly, noOutcome, good])),
+  );
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+  const trades = await getLargeTrades(10000, 500, { maxPages: 1 });
+  expect(trades.map((t) => t.transactionHash)).toEqual(["0xgood"]);
+  expect(warnSpy).not.toHaveBeenCalledWith(
+    expect.stringContaining("malformed"),
+  );
+  expect(logSpy).toHaveBeenCalledWith(
+    expect.stringContaining("skipped 3/4 unlabeled row(s)"),
+  );
+  // The engine re-reads the same page every few seconds: the skip is not
+  // re-logged on the next poll.
+  logSpy.mockClear();
+  await getLargeTrades(10000, 500, { maxPages: 1 });
+  expect(logSpy).not.toHaveBeenCalled();
+  warnSpy.mockRestore();
+  logSpy.mockRestore();
+});
+
+it("isUnlabeledTrade flags the 999 sentinel and a blank outcome only", () => {
+  expect(isUnlabeledTrade({ outcomeIndex: 999, outcome: "Yes" })).toBe(true);
+  expect(isUnlabeledTrade({ outcomeIndex: 0, outcome: "" })).toBe(true);
+  expect(isUnlabeledTrade({ outcomeIndex: 0, outcome: "Yes" })).toBe(false);
+  expect(isUnlabeledTrade({ outcomeIndex: 1, outcome: "Team Falcons" })).toBe(
+    false,
+  );
 });
 
 it("getTradesWindow degrades a mid-walk 400 (rejected cursor) to a truncated window", async () => {
