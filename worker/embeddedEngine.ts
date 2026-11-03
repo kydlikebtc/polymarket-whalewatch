@@ -47,6 +47,10 @@ import {
   SMALL_MIN_USD,
 } from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
+import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
+import { runComboPass } from "../lib/comboFills";
+import { runOiSnapshot } from "../lib/oiSnapshot";
+import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
   createBackfillState,
@@ -704,6 +708,97 @@ export function startAlertEngine(): void {
   }
   // 150s 首跑:错峰在共识(30s)/证据回填(60s)/结算回填(90s)之后。
   setTimeout(marketDailyLoop, 150_000);
+
+  // --- 聪明钱持仓快照(/holdings,2026-11-03) ---------------------------
+  // 每 10 分钟问一次「到点没有」:离上一轮开始满 55 分钟才真拍(整轮失败的话
+  // 10 分钟后重试),所以重启不会连拍。一轮 = 池子里每个非做市钱包一次
+  // /v2/positions,3 路并发(lib/smartPositions.ts)。
+  //
+  // **刻意不打心跳**:这是只读展示的循环。进 lib/health 的阈值表,它一停
+  // /api/health 就 503,而投递循环(deliveryLoop 的 checkHealth)看的正是这个
+  // 结论 —— 一张展示页的上游故障会冻结对外信号投递;不进阈值表、只打心跳,
+  // 又会落到 1 小时的默认阈值上,和这个循环的小时节拍贴脸,照样误报。快照时刻
+  // 存在 config(smart_positions_run),页面超过 3 小时没新快照自己标琥珀。
+  const SMART_POSITIONS_TICK_MS = 10 * 60_000;
+  async function smartPositionsLoop() {
+    try {
+      const r = await maybeSnapshotSmartPositions(db);
+      if (r) {
+        const line =
+          `[smart-positions] ${r.ok}/${r.pool} wallets · ${r.rows} rows` +
+          (r.skippedMm > 0 ? ` · ${r.skippedMm} market makers skipped` : "") +
+          (r.truncated > 0 ? ` · ${r.truncated} truncated at page cap` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] smart-positions snapshot failed", e);
+    }
+    setTimeout(smartPositionsLoop, SMART_POSITIONS_TICK_MS);
+  }
+  // 200s 首跑:排在每日市场聚合(150s)之后,启动时不和它抢上游。
+  setTimeout(smartPositionsLoop, 200_000);
+
+  // --- 组合单雷达(/combos,2026-11-03) ---------------------------------
+  // 每分钟读一次成交流里新出现的组合单成交(≥ $1,000;主告警一直跳过它们),
+  // 给新组合单查腿、刷新还没结算完的(lib/comboFills.ts)。只收下来给页面看,
+  // 不进告警、信号和战绩。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同:展示页的上游故障不该让 /api/health
+  // 变红、冻结对外投递。每轮的情况存在 config(combo_poll),页面超过 15 分钟
+  // 没读到成交流自己标琥珀。
+  const COMBO_TICK_MS = COMBO_POLL_SEC * 1000;
+  async function comboLoop() {
+    try {
+      const r = await runComboPass(db);
+      const line =
+        `[combos] +${r.inserted} fills · ${r.detailsOk} legs fetched` +
+        (r.refreshed > 0 ? ` · ${r.refreshed} refreshed` : "") +
+        (r.detailsFailed > 0 ? ` · ${r.detailsFailed} lookups failed` : "") +
+        (r.gap ? ` · feed gap after ${r.pages} pages` : "") +
+        (r.ok ? "" : ` · feed failed (${r.error})`);
+      if (!r.ok || r.gap || r.detailsFailed > 0) console.warn(line);
+      else if (r.inserted > 0 || r.detailsOk > 0 || r.refreshed > 0) {
+        console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] combo pass failed", e);
+    }
+    setTimeout(comboLoop, COMBO_TICK_MS);
+  }
+  // 220s 首跑:排在持仓快照(200s)之后。
+  setTimeout(comboLoop, 220_000);
+
+  // --- 未平仓量快照(/pulse 的「未平仓量」标签页,2026-11-03) ----------------
+  // 每 10 分钟问一次「今天拍了没」:UTC 0 点后等前一天的成交聚合写完(最晚等到 3 点)
+  // 再给近 3 天有成交的市场各读一次 /v2/oi,4 路并发;读失败的 10 分钟后补读,
+  // 一天最多 3 轮。6 点还没开拍就等明天(lib/oiSnapshot.ts)。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。页面按快照日子自己判断旧不旧。
+  const OI_TICK_MS = 10 * 60_000;
+  async function oiLoop() {
+    try {
+      const r = await runOiSnapshot(db);
+      if (r.ran || r.negRiskLooked > 0) {
+        const line =
+          `[oi] ${r.day}: +${r.fetched} readings` +
+          (r.missing > 0 ? ` · ${r.missing} without a row` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed` : "") +
+          (r.negRiskLooked > 0
+            ? ` · neg-risk ${r.negRiskFound}/${r.negRiskLooked}`
+            : "") +
+          (r.purged > 0 ? ` · purged ${r.purged}` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] oi snapshot failed", e);
+    }
+    setTimeout(oiLoop, OI_TICK_MS);
+  }
+  // 240s 首跑:排在组合单(220s)之后。
+  setTimeout(oiLoop, 240_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

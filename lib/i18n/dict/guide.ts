@@ -73,12 +73,22 @@ export const DICT_GUIDE: Record<string, string> = {
     "Aggregates the market's consensus/disagreement state, smart-money exposure, split-buy accumulation, fresh-wallet activity and historical alert record.",
   "复盘时光机：已结算市场可点击加载完整时间线——价格曲线 × 本站告警时点 × 结算结果。":
     "Replay time machine: for settled markets, click to load the full timeline — price curve × this site's alert moments × settlement.",
+  "复盘时光机：点一下加载价格曲线——默认近 7 天、1 分钟一个点，叠上本站告警和这段时间该市场的全部大额成交（空心圈），可放大到 24 小时、6 小时；切到「全程」看更早的告警和结算。":
+    "Replay time machine: one click loads the price curve — by default the last 7 days at one point a minute, with this site's alerts and every large fill on the market in that time (rings) overlaid; zoom to 24h or 6h, or switch to All for earlier alerts and settlement.",
+  "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量。":
+    "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
+  "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
+    "Resolution: for a market past its end date or with UMA activity, one click in the header shows how far resolution has got — which side was proposed, when it is expected to settle, and whether it was challenged. Display only: it does not change how this site settles anything.",
   "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
     'Enter from any table row\'s "market signal card" link, or search on the /market index; URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
+  "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
+    "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
   "回放里的告警点是本站当时真实发出的信号（存证台账），不是事后标注——这正是复盘的意义。":
     "The alert points in a replay are signals this site actually published at the time (evidence ledger), not hindsight annotations — that is the whole point of a replay.",
+  "复盘图只用于展示：近 7 天曲线取自 Polymarket Data API，告警成绩（信号后 1h / 24h 市价、结算验证）仍按 CLOB 价格算，两边偶有几分钱出入不是错；空心圈是市场里所有人的大额成交，不是本站告警。":
+    "The replay chart is for display only: the 7-day curve comes from Polymarket's Data API, while alert scores (market price 1h / 24h after the signal, settlement checks) still use CLOB prices, so a few cents' difference between the two is not an error. Rings are everyone's large fills on the market, not this site's alerts.",
   "分歧只有告警时点可回放，连续状态轨迹刻意不落库（存储红线）；两个告警点之间的空白 ≠ 没有分歧。":
     "Disagreement replays only at alert moments; the continuous state trajectory is deliberately not stored (storage red line). A gap between two alert points ≠ no disagreement.",
 
@@ -101,6 +111,30 @@ export const DICT_GUIDE: Record<string, string> = {
     'Empty columns on old dates mean "this dimension wasn\'t collected then": not knowing ≠ no whale; nulls never rank and never chart.',
   "确信指数是现有数据的纯投影，不是预测器——它总结昨天，不预言明天。":
     "The conviction index is a pure projection of existing data, not a predictor — it summarises yesterday, it does not forecast tomorrow.",
+  "未平仓量：引擎每天 UTC 0 点后给近 3 天有成交的市场各读一次未平仓量，相邻两天相减，再和当天的成交比，分成新钱进场、只是换手、资金撤出、两者都有；可以按「涨得最多」或「成交最大」排。":
+    "Open interest: just after 00:00 UTC each day the engine reads open interest once for every market that traded in the last 3 days, subtracts consecutive days and compares the change with that day's volume, sorting markets into new money, changing hands, money out and mixed; rank by “Rose most” or “Most traded”.",
+  "未平仓量涨了说的是钱留在了市场里，不是有人押了方向：做市商用抵押金拆出来的库存也算在里面。增减 ÷ 成交可以超过 100%（成交只算单笔 ≥$2k 的，新开的仓只按吃单那边的价格记一笔）；负风险盘的读数跟着价格动，不排。":
+    "Rising open interest says money stayed in the market, not that anyone took a side: inventory that market makers split from collateral counts too. Change ÷ volume can exceed 100% (volume counts only fills ≥$2k, and a new position is booked once at the taker's price); neg-risk markets' readings move with price, so they aren't ranked.",
+
+  // -------- 组合单雷达
+  "主扫描跳过的组合单（几条腿捆成一个仓，全中才赔），单独收下来看。":
+    "The combos the main scanner skips (several legs bundled into one position that pays only if every leg wins), collected on their own.",
+  "引擎每分钟读一次成交流，把单笔 ≥ $1,000 的组合单成交收进库，用成交的钱包查一次腿：每条腿押的是哪个市场的哪个结果、现在的价格和结算状态。":
+    "Every minute the engine reads the trade feed, stores combo fills of $1,000 or more, and looks up the legs once through the trading wallet: which outcome of which market each leg picked, its current price and its settlement state.",
+  "列表给出每笔的方向、成交价、投入、「赢了可得」（押中时的赔付）和输赢；近 24 小时的笔数、钱包数、投入和最大一笔在页头。":
+    "The list gives each fill's side, price, stake, \"payout\" (what it pays if its side wins) and result; the last 24 hours' fills, wallets, stake and largest fill sit at the top.",
+  "「最常被组合的市场」列出被至少两个组合单押到的市场，按组合单个数排，标出被押得最多的结果。":
+    '"Markets combined most often" lists markets picked by at least two combos, ranks them by combo count and marks the outcome picked most often.',
+  "按最小金额（≥$1k / $5k / $10k）、输赢（进行中 / 已结算）筛，或按市场、结果、钱包地址搜索；行展开看每条腿和链上交易。":
+    "Filter by minimum size (≥$1k / $5k / $10k) and result (open / settled), or search by market, outcome or wallet address; expand a row for every leg and the on-chain transaction.",
+  "腿有真市场 id 的点进本站市场卡；已结算组合单的大赢家在聪明钱发现的「大赢家」视图里。":
+    'A leg with a real market id links to this site\'s market card; the biggest winners among settled combos are in the "Big winners" view on Discovery.',
+  "只展示，不是信号：组合单不推送、不进告警和战绩，也不进任何钱包的评分。":
+    "Display only, not a signal: combos are not pushed, never enter alerts or records, and never count toward any wallet's score.",
+  "「腿价乘积」是查腿那一刻各腿价格相乘，只在各腿互不相关时才是全中概率；同场比赛的腿往往相关，所以成交价比它高出的「溢价」混着相关性和报价方的利润，不能单读成其中一个，未验证。":
+    '"Leg product" multiplies the leg prices at the moment the legs were read, and it is the chance of every leg winning only if the legs are independent. Legs from the same game are often correlated, so the "premium" of the fill price over it mixes correlation with the quoting side\'s margin and cannot be read as either alone; it is not validated.',
+  "腿只能按钱包查：钱包已经卖掉的仓分不清买的是哪一边，这种成交不判输赢，不算进「进行中」「已结算」。":
+    'Legs can only be looked up per wallet: when the wallet has already sold, there is no telling which side it bought, so such a fill gets no result and is left out of "Open" and "Settled".',
 
   // -------- 市场校准
   "Polymarket 价格本身准不准——按赔率带对比隐含概率与实际发生率。":
@@ -140,6 +174,26 @@ export const DICT_GUIDE: Record<string, string> = {
   "共识形成价 ≠ 你的进场价：跟单空间列就是这段距离——「已反向」不是折扣，是共识论点可能已被推翻，进场即接飞刀。":
     'Formation price ≠ your entry price: the follow-room column is exactly that distance — "reversed" is not a discount, it means the consensus thesis may already be broken and entering is catching the knife.',
 
+  // -------- 聪明钱持仓
+  "白名单钱包现在押着什么：从持仓出发，最近没动过的仓也看得到。":
+    "What whitelist wallets are holding right now: built from positions, so stakes that have not moved lately show up too.",
+  "引擎每小时把白名单钱包（做市机器人除外）的未平仓位拍一次快照，按市场汇总两边的人数、市值、建仓均价对比现价、浮盈亏和持有时长。":
+    "Every hour the engine snapshots the open positions of whitelist wallets (market-making bots excluded) and sums both sides of each market: wallets, value, average entry against the current price, unrealized P&L and holding time.",
+  "一个钱包在一个市场只算一个人头：成本和现值都不到 $1,000 的小仓不算；两边都有仓时，大的一边不到小的一边 2 倍算对冲，两边都不算，展开行里单列。":
+    "A wallet counts once per market: a position under $1,000 in both cost and value does not count; a wallet holding both sides whose larger side is under 2× the smaller one is a hedge, counts on neither side and is listed separately in the expanded row.",
+  "排序先看人数、再看金额；金额每个钱包最多计 $100k，一个大户撑不起一个市场。":
+    "Ranking goes by wallet count first, then value; value counts at most $100k per wallet, so one whale cannot carry a market.",
+  "「刚建仓」筛这一边钱包都是 7 天内首次建仓的市场，「拿了很久」筛都已拿了 30 天以上的；最少钱包可选 ≥1 / ≥2 / ≥3 个，也可以按市场名搜索。":
+    '"Just entered" keeps markets where every wallet on a side first bought within 7 days; "Held for long" keeps those where every wallet has held for 30 days or more. Minimum wallets can be ≥1 / ≥2 / ≥3, and markets can be searched by name.',
+  "行展开看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作；点地址进钱包档案。":
+    "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
+  "这是持仓快照，不是信号：不推送、不进战绩；要当信号用，得先像共识那样跑一段验证期。":
+    "This is a holdings snapshot, not a signal: it is not pushed and not part of any record. Using it as a signal would first need a validation period, as consensus had.",
+  "持仓 ≠ 刚买：共识页看窗口内的净买入（流量），这里看此刻拿着的仓（存量），同一个市场两页可能说法不同。":
+    "Holding ≠ just bought: the consensus page reads net buying within a window (flow), this page reads what is held right now (stock), so the two pages can disagree on the same market.",
+  "浮盈亏按快照时的现价算，是纸面数字；建仓均价不含手续费，与浮盈亏同一个成本口径。":
+    "Unrealized P&L uses the price at snapshot time and is a paper number; the average entry excludes fees, the same cost basis as the P&L.",
+
   // -------- 聪明钱发现
   "聪明钱从哪来：证据漏斗 → 准入闸 → 白名单池，全程可审计。":
     "Where smart money comes from: evidence funnel → admission gate → whitelist pool, auditable end to end.",
@@ -152,6 +206,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Channel scorecard: every graded alert is a forward experiment by a pool member — net edge ± clustered interval per source channel, with a departed-wallet bucket and a market-maker split.",
   "名人堂与反指名单：逐钱包 CRVE 战绩，反向对照与多重比较披露同框；行为指纹给出「和他风格最像的钱包」。":
     'Hall of fame and fade list: per-wallet CRVE records with reverse controls and multiplicity disclosure in the same frame; behavioural fingerprints surface "wallets most similar in style".',
+  "大赢家：近 24 小时 / 7 天结算的单笔最大赢利（全部、电竞、组合单），加上同期盈利榜上还没进池的「新面孔」，每个钱包旁标本站状态、评分和做市标记。":
+    'Big winners: the largest single-position wins settled in the last 24 hours or 7 days (all, esports, combos), plus the "new faces" on the same period\'s profit board who are not in the pool yet, each wallet marked with its status here, its score and a market-maker flag.',
   "漏斗行展开看候选钱包的全部证据明细；池表按评分/胜率/净盈亏排序。":
     "Funnel rows expand into a candidate's full evidence detail; the pool table sorts by score / win rate / net P/L.",
   "手动白名单在此管理（需管理令牌）：手动成员永不自动过期。":
@@ -162,6 +218,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'The fade list carries Bonferroni discipline — a wallet must clear the multiple-comparison gate to be listed as "reliably wrong"; significant ≠ tradeable.',
   "离池成员的战绩留在独立桶里，防幸存者偏差：池的历史成绩不因清退差生而变好看。":
     "Departed members' records stay in a separate bucket against survivorship bias: purging underperformers never beautifies the pool's history.",
+  "大赢家只是线索：短期的大赢和榜单名次运气成分大，这里不写候选、不进漏斗，入池仍只走准入闸门。":
+    "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate.",
 
   // -------- 聪明钱自测
   "把你自己的钱包放进同一把尺子——按池准入口径领一份判决书。":
@@ -232,26 +290,34 @@ export const DICT_GUIDE: Record<string, string> = {
     "Published signals aggregate into a 30-day record per tier: count, wins, excess vs market, and σ.",
   "每日 digest 存证链：当天信号集合的哈希尾巴公开可见，事后无法悄悄改历史。":
     "The daily digest chain: the hash tail of each day's signal set is public — history cannot be quietly rewritten afterwards.",
+  "结算雷达：已发布、还没结算的信号所在市场走到 UMA 结算的哪一步——「即将结算」列挑战期里的提议，「争议中」列被质疑或交 UMA 投票的市场。":
+    'Settlement radar: how far UMA resolution has got on the markets behind published signals that have not settled yet — "settling soon" lists proposals in their challenge window, "contested" lists markets whose proposal was challenged or went to a UMA vote.',
   "订阅方对账：拿存证尾巴与 API 返回比对；嵌入卡 /embed/record 可贴进任何页面。":
     "Subscribers reconcile by comparing the digest tail with API responses; the /embed/record card drops into any page.",
   "wins/implied/excess 全是条数量纲的价格调整口径——不是「买了就赚这么多」。":
     'wins/implied/excess are all in per-signal price-adjusted units — not "buy and earn this much".',
   "|excess| < 2×sd 的档位页面自己会写「仍在运气范围内」——这行字消失才值得警惕。":
     'Tiers with |excess| < 2×sd say "still within luck\'s range" on the page itself — worry when that line disappears.',
+  "雷达上的提议不是结果：挑战期内可被质疑，战绩只在结算回填后记账；预计结算时间是上游估计，不是保证。":
+    "A proposal on the radar is not a result: it can be challenged during its window, the record only counts a signal once its settlement is backfilled, and the expected settlement time is an upstream estimate, not a deadline.",
 
   // -------- 钱包档案
   "任意地址的完整画像——战绩、持仓、行为指纹与判决。":
     "The full picture of any address — record, holdings, behavioural fingerprint, and verdict.",
   "KPI 五卡：已结算胜率、净盈亏（官方口径）、已结算 ROI、链上 PUSD 闲置现金、近窗买卖与拆单倾向。":
     "Five KPI cards: settled win rate, net P/L (official basis), settled ROI, on-chain idle PUSD cash, and window buys/sells with split tendency.",
+  "概览下方的盈亏拆解（点击加载）：资金曲线与最大回撤，盈亏拆成买卖持仓和返佣奖励两块，另列手续费、注册日期、最大单笔盈利、主页浏览量。":
+    "Below the overview, a click-to-load P/L breakdown: equity curve and max drawdown, P/L split into trading & positions versus rebates & rewards, plus fees, join date, biggest win and profile views.",
   "当前持仓表（活仓市值与浮盈）、赔率带直方图、专攻类别、价格影响判词、相似钱包、最近成交。":
     "Current-positions table (live value and unrealised P/L), odds-band histogram, category focus, price-impact verdict, similar wallets, recent trades.",
   "底部聪明钱自测判决块（点击加载）。":
     "A click-to-load smart-money self-test verdict block at the bottom.",
   "从任何表格的钱包短地址点入（无独立索引页）；限流或上游故障时自动降级到本地留存数据并倒计时重试。":
     "Enter from any table's short address (there is no index page); on rate limits or upstream failure it degrades to locally stored data and auto-retries on a countdown.",
-  "净盈亏是 Polymarket 官方口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和。":
-    "Net P/L is Polymarket's official basis (realised + unrealised on open positions), matching the profile's Profit/loss — not a sum of settled positions.",
+  "净盈亏是 Polymarket 主页口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和，也不扣手续费、不含返佣和奖励。":
+    "Net P/L is Polymarket's profile basis (realized + unrealized on open positions), matching the profile's Profit/loss — not a sum of settled positions, and it neither deducts fees nor includes rebates and rewards.",
+  "盈亏拆解里返佣和奖励占一半以上 = 钱主要不是靠判断方向赚的；做市商赚的点差仍算在买卖里，分不出来。拆解只展示，不进评分。":
+    "If rebates and rewards are more than half the profit in the P/L breakdown, the money mostly did not come from calling direction; a market maker's spread still counts as trading and cannot be split out. The breakdown is display-only and not part of the score.",
   "「—」= 判不了：战绩截断（只能取到按盈亏排序的赢家切片）或高频做市商（胜率口径无意义）。":
     '"—" = unjudgeable: a truncated record (only the profit-sorted winner slice was reachable) or an HF market maker (win-rate basis meaningless).',
   "降级横幅出现时你看的是本地缓存快照，不是实时数据——横幅消失前别当最新读。":
@@ -276,10 +342,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "Is the engine alive — the public heartbeat and the 30-day continuity clock.",
   "各轮询循环的心跳、最近周期指标、停跳点名；连续覆盖天数时钟（30 天闸门达成记录）。":
     "Heartbeats of every polling loop, recent cycle metrics, stalled-loop callouts; the continuous-coverage clock (with the 30-day gate achievement on record).",
+  "上游数据延迟：Polymarket Data API 自报的各类数据落后多久（全站每分钟最多问一次）——页面数据看起来旧时，分得清是上游慢了还是本站的循环停了。":
+    "Upstream data lag: how far behind each Polymarket Data API feed says it is (asked at most once a minute site-wide) — so when figures look stale you can tell a slow upstream from a stalled loop here.",
   "不进导航（避免拿绿灯占注意力），从 /manage 或直接输 URL 进入；嵌入卡 /embed/status 可外挂到监控墙。":
     "Not in the nav (a green light shouldn't occupy attention) — enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
   "连续性时钟是数据资格声明：战绩类结论的样本从时钟起点起算——断档期间的信号不是没发，是不计入连续记录。":
     "The continuity clock is a data-qualification statement: record-type conclusions sample from the clock's start — signals during outages weren't unsent, they just don't count toward the continuous record.",
+  "上游延迟是 Polymarket 自报的读数，不是本站测的；超过 2 分钟标红、快照旧于 10 分钟不作数，两条线都是本站定的。上游慢了 ≠ 本站停了——那要看心跳表。":
+    "Upstream lag is Polymarket's own reading, not something this site measures; it turns red past 2 minutes, and a snapshot older than 10 minutes doesn't count — both lines are this site's own. A slow upstream ≠ a stalled site: that's what the heartbeat table is for.",
 
   // -------- 订阅方 API
   "把信号接进你自己的系统——API key、webhook、数据集与 MCP。":

@@ -24,6 +24,8 @@ import type {
   ScorecardGroup,
 } from "../../lib/channelScorecard";
 import type { WalletTag } from "../../lib/walletTags";
+import type { WinnersCategory, WinnersPeriod } from "../../lib/bigWinners";
+import WinnersSection from "./WinnersSection";
 
 // -------------------------------------------------------------- read model
 
@@ -142,7 +144,7 @@ type LeagueView = {
   };
 };
 
-type View = "candidates" | "members" | "scorecard" | "league";
+type View = "candidates" | "members" | "scorecard" | "league" | "winners";
 
 // Daily consensus-cycle aggregates from /api/cycle-metrics (P0.9): the
 // signal-density dial that separates "market cooled" from "thresholds drifted".
@@ -694,6 +696,9 @@ export default function DiscoveryPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<View>("candidates");
+  // 「大赢家」视图的两个参数(时段 × 分类),切走再切回保持原样。
+  const [winPeriod, setWinPeriod] = useState<WinnersPeriod>("day");
+  const [winCategory, setWinCategory] = useState<WinnersCategory>("overall");
   const [query, setQuery] = useState("");
   const [activeTags, setActiveTags] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -831,6 +836,14 @@ export default function DiscoveryPage() {
     poolTotal != null && poolTotal > 0 && poolGlobal != null
       ? Math.min(100, Math.max(0, Math.round((poolGlobal / poolTotal) * 100)))
       : null;
+  // 筛选条里分隔两组控件的 1px 竖线(标签芯片前 / 大赢家参数前)。
+  const barDivider = {
+    flex: "0 0 auto",
+    width: 1,
+    height: 20,
+    background: "var(--ww-border)",
+    margin: "0 var(--s-1)",
+  } as const;
   // 漏斗末段两个分支的可点文字(蓝 = 可点,readme §2.1)。
   const poolLinkStyle = {
     border: 0,
@@ -976,116 +989,143 @@ export default function DiscoveryPage() {
               label: t("名人堂"),
               value: "league",
             },
+            {
+              label: t("大赢家"),
+              value: "winners",
+            },
           ]}
         />
-        {/* 标签筛选 —— 任选子集（多选 = AND）。名称标签形态保留标签自身的
-            语义色（琥珀 = 机器人），选中态走蓝描边（readme §2.1）；与左侧
-            互斥的 Segmented 之间隔一条 1px 竖线，形态不同不会读成同一族。 */}
-        {chipStats.length > 0 && (
+        {/* 「大赢家」视图不列池子 / 候选,标签芯片与搜索对它没有意义:换成它
+            自己的两个参数(时段、分类),同样隔一条竖线。 */}
+        {view === "winners" ? (
           <>
-            <span
-              aria-hidden
-              style={{
-                flex: "0 0 auto",
-                width: 1,
-                height: 20,
-                background: "var(--ww-border)",
-                margin: "0 var(--s-1)",
-              }}
+            <span aria-hidden style={barDivider} />
+            <Segmented<WinnersPeriod>
+              ariaLabel={t("时段")}
+              value={winPeriod}
+              onChange={setWinPeriod}
+              options={[
+                { label: t("24 小时"), value: "day" },
+                { label: t("7 天"), value: "week" },
+              ]}
             />
-            <span
-              role="group"
-              aria-label={t("标签筛选")}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "var(--s-2)",
-                minWidth: 0,
-              }}
-            >
-              {chipStats.map(([key, s]) => {
-                const active = activeTags.has(key);
-                return (
+            <Segmented<WinnersCategory>
+              ariaLabel={t("分类")}
+              value={winCategory}
+              onChange={setWinCategory}
+              options={[
+                { label: t("全部"), value: "overall" },
+                { label: t("电竞"), value: "esports" },
+                { label: t("组合单"), value: "combos" },
+              ]}
+            />
+          </>
+        ) : (
+          <>
+            {/* 标签筛选 —— 任选子集（多选 = AND）。名称标签形态保留标签自身的
+                语义色（琥珀 = 机器人），选中态走蓝描边（readme §2.1）；与左侧
+                互斥的 Segmented 之间隔一条 1px 竖线，形态不同不会读成同一族。 */}
+            {chipStats.length > 0 && (
+              <>
+                <span aria-hidden style={barDivider} />
+                <span
+                  role="group"
+                  aria-label={t("标签筛选")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "var(--s-2)",
+                    minWidth: 0,
+                  }}
+                >
+                  {chipStats.map(([key, s]) => {
+                    const active = activeTags.has(key);
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => toggleTag(key)}
+                        aria-pressed={active}
+                        style={{
+                          border: "none",
+                          background: "none",
+                          padding: 0,
+                          cursor: "pointer",
+                          lineHeight: 0,
+                        }}
+                        title={`${t("{label} — {n} 个钱包", { label: filterChipLabel(key, s.sample, t), n: s.wallets })}${active ? t("（点击取消）") : ""}`}
+                      >
+                        <Tag variant={active ? "brand" : tagVariant(s.sample)}>
+                          {filterChipLabel(key, s.sample, t)} {s.wallets}
+                        </Tag>
+                      </button>
+                    );
+                  })}
+                </span>
+              </>
+            )}
+            <span className="filter-bar__right">
+              {(activeTags.size > 0 || q) && (
+                <span
+                  className="ds-hint"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "var(--s-2)",
+                  }}
+                >
+                  {t("{shown}/{total} 条匹配", {
+                    shown: filtered.length,
+                    total: rows.length,
+                  })}
                   <button
-                    key={key}
-                    onClick={() => toggleTag(key)}
-                    aria-pressed={active}
-                    style={{
-                      border: "none",
-                      background: "none",
-                      padding: 0,
-                      cursor: "pointer",
-                      lineHeight: 0,
+                    className="ds-btn ds-btn--sm"
+                    onClick={() => {
+                      setActiveTags(new Set());
+                      setQuery("");
                     }}
-                    title={`${t("{label} — {n} 个钱包", { label: filterChipLabel(key, s.sample, t), n: s.wallets })}${active ? t("（点击取消）") : ""}`}
                   >
-                    <Tag variant={active ? "brand" : tagVariant(s.sample)}>
-                      {filterChipLabel(key, s.sample, t)} {s.wallets}
-                    </Tag>
+                    {t("清除")}
                   </button>
-                );
-              })}
+                </span>
+              )}
+              <input
+                className="ds-input"
+                style={{ width: 240, maxWidth: "100%" }}
+                placeholder={t("搜索地址 / 市场 / 标签…")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label={t("搜索")}
+              />
+              {/* 「标签说明」是一个次要入口，蓝字即可点 —— 按钮上不放 emoji。 */}
+              <button
+                type="button"
+                onClick={() => setTagHelpOpen(true)}
+                title={t("查看全部钱包标签的定义（与说明页同一数据源）")}
+                style={{
+                  border: 0,
+                  background: "none",
+                  padding: 0,
+                  font: "inherit",
+                  fontSize: "var(--t-md)",
+                  color: "var(--ww-link)",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("标签说明")}
+              </button>
             </span>
           </>
         )}
-        <span className="filter-bar__right">
-          {(activeTags.size > 0 || q) && (
-            <span
-              className="ds-hint"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "var(--s-2)",
-              }}
-            >
-              {t("{shown}/{total} 条匹配", {
-                shown: filtered.length,
-                total: rows.length,
-              })}
-              <button
-                className="ds-btn ds-btn--sm"
-                onClick={() => {
-                  setActiveTags(new Set());
-                  setQuery("");
-                }}
-              >
-                {t("清除")}
-              </button>
-            </span>
-          )}
-          <input
-            className="ds-input"
-            style={{ width: 240, maxWidth: "100%" }}
-            placeholder={t("搜索地址 / 市场 / 标签…")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label={t("搜索")}
-          />
-          {/* 「标签说明」是一个次要入口，蓝字即可点 —— 按钮上不放 emoji。 */}
-          <button
-            type="button"
-            onClick={() => setTagHelpOpen(true)}
-            title={t("查看全部钱包标签的定义（与说明页同一数据源）")}
-            style={{
-              border: 0,
-              background: "none",
-              padding: 0,
-              font: "inherit",
-              fontSize: "var(--t-md)",
-              color: "var(--ww-link)",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {t("标签说明")}
-          </button>
-        </span>
       </div>
 
       {/* Active view table */}
       {view === "scorecard" && <ScorecardSection sc={data?.scorecard} t={t} />}
       {view === "league" && <LeagueSection lg={data?.league} t={t} />}
+      {view === "winners" && (
+        <WinnersSection period={winPeriod} category={winCategory} />
+      )}
       {view === "candidates" ? (
         <div className="ds-table-wrap">
           <table className="ds-table">

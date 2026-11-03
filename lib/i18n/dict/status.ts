@@ -106,4 +106,48 @@ export const DICT_STATUS: Record<string, string> = {
   // 「等待首轮」沿用 updown 分片的译文(同键同值,见 dict.test 第 4 条)
   "引擎刚启动，这个循环还没跑完第一轮；超过阈值仍没有心跳会改判「从未启动」。":
     'The engine just started and this loop hasn\'t finished its first run; if no heartbeat arrives within the threshold it becomes "Never started".',
+
+  // 上游健康度(2026-11-03,app/status/UpstreamSection.tsx)
+  上游数据延迟: "Upstream data lag",
+  "正在询问 Polymarket…": "Asking Polymarket…",
+  "正常 · Polymarket 自报，超过 {t} 标红":
+    "Normal · self-reported by Polymarket; red above {t}",
+  "上游慢了 · 依赖它的数字会跟着晚":
+    "Upstream is slow · figures that depend on it will lag",
+  "判不了 · 上游快照停在 {t} 前": "Can't tell · upstream snapshot is {t} old",
+  "判不了 · 上游这次没报延迟":
+    "Can't tell · upstream reported no lag this time",
+  "判不了 · Polymarket 状态接口没答上来":
+    "Can't tell · Polymarket's status endpoint didn't answer",
+  "上游数据落后 {t}，最慢的是「{name}」：页面上依赖它的数字会跟着晚。":
+    "Upstream data is {t} behind, slowest in “{name}”: figures on this site that depend on it will lag too.",
+  "本站各循环心跳正常 —— 慢在上游，不在这边。":
+    "Every loop here is beating normally — the delay is upstream, not on this side.",
+  "上游数据新鲜度 · Polymarket Data API":
+    "Upstream freshness · Polymarket Data API",
+  上游数据: "Upstream feed",
+  延迟: "Lag",
+  落后区块: "Blocks behind",
+  活动流: "Activity feed",
+  成交与活动记录的整理: "Enrichment of trades and activity",
+  持仓余额: "Custody balances",
+  链上持仓的同步: "On-chain holdings sync",
+  盈亏计算: "PnL engine",
+  用户盈亏的计算: "User PnL computation",
+  慢: "Slow",
+  判不了: "Can't tell",
+  未上报: "Not reported",
+  "Polymarket 的状态接口这次没答上来":
+    "Polymarket's status endpoint didn't answer this time",
+  "原因：{err}。一分钟后会再问；本站循环的心跳读数不受影响。":
+    "Reason: {err}. We'll ask again within a minute; this site's loop heartbeats are unaffected.",
+  上游这次没有上报任何一类数据的延迟:
+    "Upstream reported no lag for any feed this time",
+  "Polymarket 自报（/v2/status），快照没写生成时间。":
+    "Self-reported by Polymarket (/v2/status); the snapshot carries no timestamp.",
+  "Polymarket 自报（/v2/status），快照生成于 {t} 前。":
+    "Self-reported by Polymarket (/v2/status); snapshot taken {t} ago.",
+  "链上已同步到区块 {b}。": "Chain synced to block {b}.",
+  "落后超过 {slow} 标红、快照旧于 {stale} 不作数 —— 两条线是本站定的，Polymarket 没给「多少算正常」。全站每分钟最多问一次。":
+    "Red when more than {slow} behind; a snapshot older than {stale} doesn't count. Both lines are this site's own — Polymarket doesn't say what's normal. Asked at most once a minute site-wide.",
 };

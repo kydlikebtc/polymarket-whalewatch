@@ -18,7 +18,7 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 | Date       | Commit    | What was wrong                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-03 | `dd8a481` | Net P&L came from the undocumented `user-pnl-api` host, which froze around 2026-10-12: it kept serving series that ended that day, or answered with a client error. Net P&L on the dossier, in the smart-money score and in the admission check stopped moving, or read `—`. It now reads the newest `trade_pnl` of `/v2/user-pnl`, with a cache-buster.                                                                                                                                                               |
+| 2026-11-03 | `dd8a481` | Net P&L came from the undocumented `user-pnl-api` host, which now answers fresh requests with a client error, so net P&L on the dossier, in the smart-money score and in the admission check stopped moving, or read `—`. When it stopped is not known: the date first given here, 2026-10-12, came through a probe tool that serves cached copies. It now reads the newest `trade_pnl` of `/v2/user-pnl`, with a cache-buster.                                                                                        |
 | 2026-08-21 | `cba1193` | "Retained exposure" was inferred from buys and sells alone, but a Polymarket redemption is a separate `REDEEM` activity event that never appears in the trade feed — so once a market settled, net shares froze at the pre-settlement level forever. One wallet that had redeemed all 3,200,000 of its shares was still shown holding **$1,829,963**; its real position was zero. The losing side was inflated the same way, at cost basis against a settlement price of 0. Exposure is now zeroed on settled markets. |
 | 2026-08-18 | `58c6b16` | 95% intervals were computed per alert, but 3852 settled alerts sat in only 669 markets (one held 201) — alerts in one market are copies of a single random event, which understated the error by ~1.9x. Now clustered by market; the point estimate still counts alerts.                                                                                                                                                                                                                                               |
 | 2026-08-18 | `524d682` | X posts read the category from `market_meta.category`, empty for all 745 cached markets; the real data was in `event_category`. Every post shipped with only `#Polymarket`.                                                                                                                                                                                                                                                                                                                                            |
@@ -37,6 +37,441 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 | 2026-07-02 | `cf13665` | Gamma `/markets` silently returns nothing for settled markets unless `closed=true` is passed, so settlement backfill never fired in production — unit tests mocked the call and hid it.                                                                                                                                                                                                                                                                                                                                |
 
 ## Batches
+
+### 2026-11-03 — Market pulse: open interest, and whether the money stayed
+
+A sixth tab on `/pulse`: 06 未平仓量 · 钱有没有留在市场里 (open interest · did the money stay in the market).
+The other pulse boards read trades only, and trades cannot say whether money stayed: $1M of volume can open
+$1M of new positions or just move old ones to new owners. This tab compares one day's change in each market's
+open interest with that day's volume.
+
+- **What is read.** Once a UTC day the engine reads open interest from `/v2/oi` for every market with at least
+  one fill of $2,000 or more in the three days before, largest volume first, up to 4,000 markets. The route
+  has no history, only the figure now, and it takes one market per request: a list of ids answers with the
+  site-wide `GLOBAL` row. The engine waits for the previous day's trades to be aggregated, so markets that
+  first traded that day are in the set, but not past 03:00 UTC; if no pass has started by 06:00 UTC it skips
+  the day rather than let the reading time drift. A failed read is retried 10 and 20 minutes later; a market
+  the route has no row for is skipped. Every read in a pass carries the same `_cb` cache-buster.
+- **Neg-risk markets are not ranked.** On a binary market open interest is the number of complete sets (one Yes
+  plus one No, worth $1), so it does not move with price. On a neg-risk market (several mutually exclusive
+  outcomes in one event, gamma's `negRisk: true`) converted Noes drop out of the figure, so it moves with
+  price. The engine asks gamma for each new market's flag once and carries it forward. Neg-risk markets, and
+  markets whose flag is still unknown, are counted at the foot of the card instead of ranked.
+- **The tab.** It uses the newest two consecutive days of readings. For each binary market: open interest at the
+  later reading with the earlier one in grey, the change in dollars and percent, the day's volume (fills of
+  $2,000 or more, the same basis as the other boards), change ÷ volume, and a reading: 新钱进场 (new money)
+  at 50% or more, 只是换手 (changing hands) within ±10%, 资金撤出 (money out) at −50% or less, 两者都有 (mixed)
+  in between. A market with no such fills that day shows $0 of volume; with under $10,000, a change of at
+  least $10,000 is read by its direction alone. Two views of up to 30 rows: 涨得最多 (the largest increases, at
+  least $10,000) and 成交最大 (the most traded, at least $10,000). A summary line gives the day, how many
+  binary markets have both readings, and the net, total increase and total decrease.
+- **How to read it.** Change ÷ volume can pass 100%: volume counts only fills of $2,000 or more, and a match
+  that opens a new position is booked once at the taker's price while open interest grows by $1 a set.
+  Inventory that market makers split from collateral counts as open interest too, so a rise says money stayed,
+  not that anyone took a side. The card says both, gives the two reading times, and calls the reading lines
+  this site's own.
+- **Stale and empty states.** Amber lines when the newest pair of days is older than expected (a later snapshot
+  is missing), when the two readings are not 21 to 27 hours apart, and when the day's trades are not
+  aggregated yet. In the last case volume, ratio and reading are left blank: without the day's volume the
+  change cannot be told apart, so it is not read by direction. Before the first snapshot, and with only one
+  day, the tab says which it is and when the next reading comes.
+
+**Display only.** Nothing is pushed, and no alert, signal, score or record reads this table.
+
+Storage: `market_oi`, one reading per market per UTC day (the value, when it was read, the neg-risk flag), kept
+35 days. `/api/pulse` gains an additive `oi` key that reads only this table and degrades to `null` if it fails,
+so the other boards still load. The loop checks every 10 minutes and has no heartbeat, like the holdings
+loop; the tab judges staleness from the snapshot days. Upstream cost is the engine's alone: up to 4,000
+`/v2/oi` requests a day, four at a time, plus gamma lookups in chunks of 20 for markets new to the table.
+
+Checked live before building on it: `/v2/oi?condition=<id>` returns `{"data":[{"condition_id": …, "value":
+…}]}`; with the id repeated only the first comes back, and the comma-separated list in the docs returns only
+the `GLOBAL` row. Gamma's `negRisk` was `false` on a binary esports match and `true` on an outcome of the
+"Balance of Power" event. The tests use those bodies verbatim.
+
+The suite is now 3369 tests across 263 files.
+
+### 2026-11-03 — Combo radar: the combo fills the scanner skips
+
+A new page, `/combos` (nav: 组合单雷达, after 市场脉搏). A combo bundles several legs, each one outcome of an
+ordinary market, into one position that pays only if every leg wins. The v2 trade feed carries combo fills
+among ordinary ones, and the scanner and the alerts skip them because there is no single outcome to settle
+against. This page collects them separately and fills in each leg.
+
+- **What is collected.** Every combo fill of at least $1,000 (shares × price) from the trade feed the scanner
+  reads (`/v2/trades`, taker side, cash floor $1,000). A new engine loop reads it once a minute from the newest
+  page back to the last fill it saw, at most four pages of 250. If the backlog runs past four pages, the pass
+  records a gap and the page says a stretch of combos may be missing. On its first run it reads only the
+  newest page, so it does not backfill history.
+- **Legs come from the wallet that traded.** A fill names only the combo's position id and its legs' titles
+  joined by " AND ", and the API has no lookup by combo or by market. So for each new combo the engine asks the
+  trading wallet's combo positions and combo activity (`/v2/positions/combos` and `/v2/activity/combos`, one
+  request each). Positions say which side the wallet holds: all legs win, or not all. Activity gives each leg's
+  real market id, so a leg links to this site's market card. A combo has only those two sides, so one known
+  position id fixes the side of every fill on it. The latest buyer is asked first, since it most likely still
+  holds the position. When neither id is known (the wallet has already sold, for example), the fill reads
+  方向未知 (side unknown) and gets no result.
+- **Refreshes.** An unsettled combo with a fill in the last 14 days is looked up again every three hours, once
+  one of its open legs is past its end time. Each pass handles at most 30 new combos and 15 refreshes, three at
+  a time. A lookup that fails is tried up to five times in all, 10, 20, 30 and 40 minutes apart.
+- **The page.** Four figures for the last 24 hours: combo buys and their wallets, staked, the payout if each
+  fill's side wins, and the largest fill. Filters: minimum size ($1k / $5k / $10k), result (all / open /
+  settled) and a search over the legs' markets and outcomes and the wallet, all kept in the URL. Each row shows
+  up to three legs (more on expanding), the wallet with this site's status and score, buy or sell, the price,
+  staked, payout, result and time. The result follows the side the fill bought: ✅ 赢, ❌ 输, ➖ 部分赔付 (a
+  voided leg), 进行中 k/n while legs are open, 查腿中 before the legs are known. A sell gets no result.
+  Expanding a row lists every leg with its market, picked outcome, price, status and end date, when the legs
+  were read, and the transaction on Polygonscan.
+- **Leg product, not validated.** Under the price, in grey: the leg prices multiplied together when the legs
+  were read, which is the chance of every leg winning if the legs were independent, and the fill's premium over
+  it. It is shown only on a buy of the all-win side whose legs were read within 30 minutes of the fill. Legs
+  from the same game are often correlated, so it is not a fair price, and the page says the premium is a
+  reference only.
+- **Markets combined most often.** Over the last seven days, markets that at least two combos (with known legs)
+  picked, ranked by how many: combos, wallets, the total of those fills (a fill counts toward each of its
+  legs), and the outcome picked most often with how many combos picked it and its latest price. Only buys at or
+  above the chosen minimum count.
+- **Stale and empty states.** If the trade feed has not been read for 15 minutes, an amber line says so above
+  what was collected until then. Before the first run, and when the last seven days hold no combo, the page
+  says which it is: combos are much rarer than ordinary fills, so quiet spells are normal.
+
+The biggest settled combo wins were already on `/discovery` (big winners, Combos category), and the page links
+there.
+
+**Display only.** Nothing is pushed, and no alert, signal, score or record reads these tables.
+
+Storage: `combo_fills` (one row per fill, kept 90 days), `combos` (one row per combo: both position ids, the
+leg product and when it was read, status, legs settled, lookup attempts) and `combo_legs` (one row per leg).
+`/api/combos` reads only these, with no upstream request, and is cached for 60 seconds. Like the holdings loop,
+the combo loop has no heartbeat: it is display only, and the page judges staleness from the last read itself.
+Upstream cost is the engine's alone: one trade-feed page a minute (up to four after a pause), plus two requests
+per new combo and per refresh.
+
+Checked live before building on it: combo rows on `/v2/trades` carry `outcome_index` 999, an empty outcome and
+slug, a `0x03…` condition id and the legs' titles joined by " AND ", with the combo's position id as
+`token_id`. Both sampled fills resolved to their legs through the trading wallet. The positions route labels
+legs with team names but gives a zero-padded leg condition id; the activity route gives the real market id
+but labels outcomes only Yes / No. The two are joined on the leg's position id and market id.
+
+The suite is now 3333 tests across 260 files.
+
+### 2026-11-03 — Market replay: one point a minute, with every large fill
+
+The market card's replay (section 01) drew CLOB prices every 10 minutes and marked only this site's alerts. It
+now opens on the last seven days at one point a minute, and also draws every large fill on the market in that
+time, whoever made it.
+
+- **Four ranges.** 6 小时 / 24 小时 / 7 天 / 全程 (6h, 24h, 7d, All). The first three are one fetch of Data API
+  v2 `/v2/prices-history` with `bucket_seconds=60`, zoomed in the browser with the right edge on the latest
+  point. 全程 is the old view, CLOB every 10 minutes from four hours before the first alert, and it is where
+  alerts older than seven days are: the 7-day view counts them and points there. A market that closed more
+  than seven days ago has no one-minute prices upstream, so it opens on 全程 with no range control and a line
+  saying why.
+- **Rings are the market, dots are this site.** A hollow ring is a fill on the market at or above this site's
+  large-trade floor (the alert conditions' minimum, $10k by default), taker side, from `/v2/trades`. Rings at
+  $50k and up, the 🐳 cutoff, are larger. They sit under the price line in the faintest grey, and this site's
+  alert dots stay on top. A fill on the other outcome is drawn at 1 − p, as the alert dots are, and its tooltip
+  gives the price it traded at, the plotted price, the amount and the time. The legend counts the rings in the
+  range shown.
+- **Four requests instead of a cursor walk.** Seven days at one minute is 10,080 rows, just over the
+  10,000-row page, and the cursor follow-up could not be probed (the probe tool rejects URLs that long). So
+  the window goes out as four parallel requests of at most two days, 2,880 rows at most. If one still reports
+  another page, it follows the cursor with the same filters, up to three pages, and otherwise the card says the
+  curve may have a gap. Only the last row of the whole series may be the off-grid latest trade
+  (`resolution_seconds: 0`); such rows at the end of the earlier requests are dropped.
+- **Failures degrade separately.** If the curve cannot be read, the route serves 全程 and says why. If the
+  fills cannot be read, the curve is shown without rings and says why. The browser keeps neither response, so
+  the next click retries. The curve and the fills are each cached two minutes per market (at most 32 and 64
+  markets); 全程 keeps its ten minutes.
+- **Budget.** The 7-day view costs 6 units of the replay route's per-minute budget (four curve requests and
+  usually one to three pages of fills), 全程 still 2. The per-visitor budget went from 30 to 60 a minute, so an
+  anonymous visitor, on half budget, can still open five 7-day replays a minute. The route-wide ceiling went
+  from 120 to 240.
+- **The latest alerts in the 7-day view.** Alert dots are capped at 200 per market. 全程 keeps the earliest
+  200, since it is drawn from the first alert. The 7-day view keeps the latest 200.
+- **Time labels in local time.** The axis follows the browser's time zone like the rest of the site (the old
+  date labels were UTC) and switches to hours for short ranges. Alert dot tooltips now include the time.
+
+**Display only.** The 1h / 24h prices in the alert history, the markouts and every published number still read
+CLOB prices.
+
+Checked live before building on it: the 60-second grid came back contiguous, one row a minute with no gaps;
+one-minute rows reached back about seven days and 22 hours; and a page cut short with `limit` answered
+`has_more: true` with a signed cursor.
+
+The suite is now 3301 tests across 258 files.
+
+### 2026-11-03 — Status page: is it upstream or us?
+
+`/status` gets a fourth tile, 上游数据延迟 (upstream data lag), and a card under the heartbeat table. When the
+site's numbers look stale, the heartbeat table already says whether a loop here stopped. The new tile says
+whether Polymarket's Data API is behind.
+
+- **What it reads.** Data API v2 `/v2/status`, the API's report on its own freshness: the worst lag across its
+  three mechanisms (activity feed, custody balances, PnL), each with its age and how many blocks it trails the
+  chain tail. The tile shows the worst lag and the card lists each mechanism.
+- **Green, red or grey, like the rest of the page.** Up to 120 seconds behind is green. More is red, with a red
+  strip above the data that names the slowest mechanism and, when every loop here is beating, says the delay
+  is upstream. A snapshot older than ten minutes, a snapshot with no lag reading and a status read that failed
+  are all grey: "can't tell" is neither healthy nor broken. The docs give no normal range, so both lines are
+  this site's own, and the card says so.
+- **The snapshot's age is computed here.** It comes from `computed_at` against this site's clock, never from
+  `age_seconds`: a cached copy of a day-old snapshot, read today, still said 7 seconds.
+- **At most one request a minute.** `/api/upstream` is public like `/api/health` and answers from one
+  site-wide 60-second cache, failed reads included, so Polymarket sees at most one `/v2/status` request a
+  minute however many people have the page open. A failed read still answers 200, with
+  `verdict: "unreachable"` and the reason, because the route reports on upstream rather than on itself. The
+  page fetches it alongside its own reads and does not hold the refresh indicator for it.
+
+**Display only.** No signal, score or published number reads it.
+
+**Corrections to earlier entries.** Several upstream facts recorded earlier today came from probes through a
+fetch tool that, it turned out, drops `_cb`, `_`, `t` and `ts` from URLs and serves cached copies. Probes that
+`_cb` never reached were read as "the CDN pins this URL". Re-checked with a parameter the tool passes through:
+
+- `/v2/user-pnl` with `interval=max` returns the same series as `all`. "`max` ended nine days early" was a
+  cached copy.
+- The legacy `user-pnl-api` host answers fresh requests with a client error. The "froze on 2026-10-12" date
+  came through the same tool, so when it really stopped is not known. Moving net P&L to `/v2/user-pnl` stands
+  either way.
+- Whether Polymarket's edge pins stale copies per URL is not settled. The stale reads (a month-old P&L series,
+  September rows among the week's big winners, the day-old status snapshot) all came through the tool. The
+  `_cb` cache-buster and the out-of-window filter on big winners stay, because they are cheap and guard
+  against either layer. The note on the big-winners view no longer says "CDN cache".
+- `/v2/user-stats` refuses an unknown parameter: with `nocache` it answered a client error twice, and the same
+  URL without it answered 200. The other v2 routes used here (activity, positions, leaderboard, user-pnl,
+  biggest-winners, status) ignore one. So the P/L breakdown's profile read no longer sends `_cb`. The
+  dossier's own `/v2/user-stats` read never sent one.
+
+The entries below, ARCHITECTURE, the READMEs and the code comments are corrected in place, and the
+corrections-table row for `dd8a481` no longer gives a freeze date.
+
+The suite is now 3272 tests across 256 files.
+
+### 2026-11-03 — Wallet dossier: where the net P/L came from
+
+The dossier gets a click-to-load section under the overview, 盈亏拆解 (P/L breakdown), also in the section nav.
+It answers the question the single net P/L figure cannot: did the wallet make its money by calling direction,
+or from maker rebates and liquidity rewards, which is what the whitelist most wants to exclude.
+
+- **Four figures.** All-in P/L, with the profile figure beside it. The max drawdown on the all-in curve, with
+  peak and trough dates, whether and when it recovered, and how far the wallet is below its peak now.
+  Rebates and rewards, with their share of the profit. Net fees paid.
+- **One sentence of reading.** The profit comes mainly from trading, more than half of it comes from rebates
+  and rewards, trading lost money and rebates and rewards pulled it positive, or the wallet is down all-in. A
+  market maker's spread still counts as trading. Only what Polymarket lists separately can be split out, and
+  the section says so.
+- **The curve.** Cumulative P/L over the wallet's whole history, all-in and profile basis, with the max
+  drawdown shaded.
+- **The breakdown.** Trading and positions after fees: realized on single markets, realized on combos,
+  realized from AMM liquidity when there is any, and unrealized. Then rebates and rewards: maker and taker
+  rebates, liquidity rewards, holding yield and referral income. Both subtotals add up to the all-in figure.
+- **The profile line.** Join date, biggest single win, profile views, markets traded, and deposits and
+  withdrawals.
+
+The data is Data API v2 `/v2/user-pnl` (`interval=all&fidelity=1d`, the whole history in one request) and
+`/v2/user-stats`, two requests per view. Each view is cached per wallet for ten minutes, at most 300 wallets,
+under the same rate limit as the market card's holder list. If the profile read fails, only the profile line
+is left out.
+
+**Display only.** Nothing here feeds the score, the admission check or the signals.
+
+Checked live on five wallets before building on it:
+
+- **The components add up.** `position_pnl` = realized (market + LP + combo) + unrealized. `economic_pnl` =
+  `position_pnl` + `wallet_income`. `wallet_income` = maker rebate + taker rebate + rewards + yield +
+  referrals. These held on all five wallets. Fees are already inside the cost basis, so the trading figure is
+  after fees.
+- **The dossier's net P/L is before fees, and leaves rebates and rewards out.** That figure, and the
+  smart-money score's P/L input, is `trade_pnl` = `position_pnl` − realized LP − `fees_paid`. `fees_paid` is
+  refunds minus charges, never positive, so `trade_pnl` adds the net fees back. On the wallet in the tests
+  the all-in P/L is $11,494,946 and the profile figure $11,142,789. That is $157,320 of fees added back and
+  $509,477 of rebates and rewards left out. It is the number Polymarket's own profile page shows, so the
+  dossier keeps it. The 净盈亏 tooltip and the guide now say what it includes and point to the breakdown.
+  Scoring on the all-in figure instead would change published numbers, so that is left as a separate
+  decision.
+- **`interval=all`.** With `fidelity=1d`, `all` returns one point per day from the first day to today, plus a
+  last point at the moment of the request. This entry first said `max` ended nine days earlier. That came from
+  a probe tool serving a cached copy; fresh reads of `max` and `all` return the same series.
+- **Deposits and withdrawals are not provided yet.** `deposits`, `withdrawals` and `cashflow_net` were null
+  on every wallet checked, so the page says the official API does not provide them rather than showing $0. A
+  null amount anywhere means not covered yet. The curve breaks there instead of drawing zero.
+- `user-stats` also carries an `all_time_pnl`, a single P/L point whose copies read here were days to over a
+  month old. It is not used. That route also refuses an unknown parameter, so the profile read sends no
+  cache-buster (see the H batch).
+
+`promiseCache` gained an optional size bound, oldest key evicted first, for caches keyed by something anyone
+can enumerate, such as wallet addresses.
+
+The suite is now 3253 tests across 254 files.
+
+### 2026-11-03 — Smart-money holdings: what the pool is holding now
+
+A new page, `/holdings` (nav: 聪明钱持仓), starts from what the smart-money pool holds rather than from what
+it just traded. Consensus reads a six-hour trade window, so a position nobody has touched for weeks never
+shows there; here it does. Each market is one row with both sides: how many pool wallets hold the side, their
+value, the average entry price against the current price, unrealized P/L, and how long they have held it.
+Expanding a row lists the wallets with this site's score, a 🏆 for the manual whitelist, the first entry and
+the latest activity. Filters: 刚建仓 (every counted wallet on the side first bought within 7 days), 拿了很久
+(every one has held for 30 days or more), at least 1, 2 or 3 wallets (default 2), and a search on title or
+slug.
+
+Once an hour the engine reads each pool wallet's open positions from Data API v2 `/v2/positions` (one request
+per wallet, its 200 largest by value, three requests at a time) and stores the snapshot. The page reads only
+that snapshot and makes no upstream request. The counting rules are written on the page:
+
+- The pool is the one consensus uses, minus market makers (≥1000 markets traded).
+- A wallet counts on a side only with at least $1,000 there, taking the larger of cost and current value.
+- A wallet on both sides counts on the larger side only if that side is at least twice the other. Otherwise
+  it is a hedge, counts on neither side, and is listed under the market as hedged.
+- Markets are ranked by the number of wallets, then by value with each wallet capped at $100,000, so one
+  large holder cannot carry a market.
+- The average entry is cost ÷ shares and the P/L is value − cost, both from `entry_cost_usdc`, so they agree.
+
+A wallet the last snapshot could not fetch keeps its previous rows for up to three hours, and the page says
+how many were missed. Wallets that left the pool or became market makers drop out at the next snapshot. When
+a wallet has more than 200 open positions and the 200th is still above the $1,000 floor, the page says its
+smaller positions may be missing. When the newest snapshot is more than three hours old the page turns amber.
+
+**Display only.** Nothing here feeds signals, alerts, strategies or the record. Each snapshot also rewrites
+the day's rows in a new table, `smart_positions_daily` (market sides held by two or more wallets, kept 180
+days), so whether this becomes a signal can be decided on two weeks of data, after a validation period like
+the one consensus had. That table cannot be rebuilt, because past positions cannot be read back upstream.
+
+The snapshot loop has no heartbeat on purpose. A loop that beats but has no threshold of its own falls back to
+the one-hour default, so a single slow pass would make `/api/health` return 503 and freeze signal delivery
+over a display page. The page judges staleness from the snapshot time instead.
+
+Checked live before building on it:
+
+- **`status=OPEN` still returns settled positions.** Rows waiting for redemption come back with status
+  `REDEEMABLE`, `redeemable: true` and zero value. They are left out.
+- **One cost basis.** On `/v2/positions`, `avg_price` equals `entry_cost_usdc / current_size` and
+  `unrealized_pnl` equals `current_value − entry_cost_usdc`. In the tests, the P/L of each side built from
+  verbatim live rows matches the upstream `unrealized_pnl` of those rows.
+- `mergeable` marks a position that holds both outcomes. Whether a wallet is hedged is judged from the value
+  on each side instead; `mergeable` is stored but not used.
+
+Also corrected: ARCHITECTURE.md and the English README said the database has 38 tables, and the Chinese
+README said 31. `lib/db.ts` now creates 45 itself, and the five schema modules `openDb` calls (identity,
+Discord, billing, notifications, Up/Down) add 32 more, for 77 in one file. ARCHITECTURE.md also said the
+bilingual dictionary was 15 files; it is 21 with the new holdings shard.
+
+The suite is now 3235 tests across 252 files.
+
+### 2026-11-03 — Discovery: big winners and new faces on the profit board
+
+`/discovery` gets a fifth view, 大赢家 (big winners), with two tables. Both switch between the last 24 hours
+and the last 7 days, and between all markets, esports and combos. 大赢家 lists the largest single-position
+wins that settled in the window: the market (or a combo's legs), the wallet, the win with cost → value at
+settlement, and how this site reads the wallet: manual whitelist, in the pool, a candidate with evidence in
+the last 30 days, or not tracked, plus its score and a market-maker flag. 榜单新面孔 lists the wallets in
+the top 100 of the same period's and category's profit board that the pool has not taken in yet, with the
+same reading.
+
+The data is Data API v2 `/v2/biggest-winners` and `/v2/leaderboard`, one request each per view. There are
+six views (two periods × three categories) and each is cached site-wide for ten minutes, so upstream
+traffic does not grow with visitors. The site's own reading is local and is read fresh on every request.
+If the board fails, the big winners still show and the board card says it did not load.
+
+**Leads only.** A single big win is mostly luck. Nothing in this view writes `wallet_candidates` or
+touches the admission gate, so the pool, the signals and the record are unchanged. Feeding these wallets
+into the candidate funnel would change who gets admitted, so it is left as a separate decision.
+
+The brainstorm also asked for the wallets that climbed the day and week boards fastest. No rank history is
+stored, so that cannot be computed yet; the view shows the board wallets the pool has not taken in instead.
+
+Checked live before building on it:
+
+- **Stale rows can turn up.** A probe of `/v2/biggest-winners?time_period=week&limit=3` got rows that settled
+  in mid-September, 47 days earlier, while the same board at `limit=40` was current. This entry first blamed
+  Polymarket's CDN, but the probe tool keeps cached copies itself, so which layer held the old rows is not
+  known. Both guards are cheap and stay: every request carries a `_cb` cache-buster, and rows that settled
+  outside the window are dropped and counted; the view says so in an amber strip. The board read here sends the same cache-buster through a new opt-in on
+  `fetchLeaderboard`; the daily pool seeding does not use it and is unchanged.
+- **Combo rows are not markets.** A combo row has `event_id` 0, an empty slug, a synthetic `0x03…`
+  condition id and its legs joined with " / " in the title. The view lists the legs and links no market card.
+- **Names are often addresses.** `user_name` is frequently an auto name: the address with a millisecond
+  suffix, the bare address, a truncated address, or even a different address from the wallet's. These are
+  shown as the address only.
+- `/v2/leaderboard` answers the `esports` and `combos` categories on both the day and the week board.
+
+The suite is now 3216 tests across 250 files.
+
+### 2026-11-03 — Settlement radar: where the unsettled published signals stand
+
+The public record only counts signals that have settled, so a published signal whose market is in the middle
+of resolution, or stuck in a dispute, is simply not on the page yet. A new 结算雷达 card on `/record` lists
+the markets behind published, unsettled signals in two lists. 即将结算 holds proposals in their challenge
+window, sorted by Polymarket's expected settlement time, with whether the proposal matches the side the
+signal took. 争议中 holds markets whose first proposal was challenged and is waiting for a new one, and
+markets whose second proposal was disputed and went to a UMA vote. A summary line counts the other phases:
+no proposal yet, and resolved upstream but not yet backfilled here. The market card shows the same reading
+in its header: for a market past its end date or with UMA activity, one click shows the phase, the proposed
+outcome and the expected settlement time.
+
+The data is Data API v2 `/v2/resolutions`, one request per market. The radar has its own route, so a slow
+upstream only affects that card and the record feed stays zero-upstream. One site-wide copy is cached for
+two minutes, at most 60 markets are checked per refresh (markets past their end date first), and each
+market is cached by phase: one minute in a challenge window or dispute, five minutes before any proposal,
+ten minutes once resolved. The market-card lookup is one request per click under the replay's rate limit
+and shares that cache.
+
+**Display only.** Signals and alerts still settle on gamma's `closed` flag, exactly as before. Nothing the
+radar reads is written back, and no published number changes.
+
+Checked live before building on it:
+
+- **One market per request.** The docs allow a comma-separated list of up to 20 condition ids, but
+  two-id requests failed twice (once with a literal comma, once encoded), while every single-id request
+  answered.
+- **Prices are strings.** `"69"` means no proposal, `"0"` is the second outcome and `1e18` the first (the
+  UMA CTF adapter's convention). Four row shapes were seen: posed, proposed (with `expected_settlement_time`,
+  two hours after the proposal), challenged, and resolved. A resolved row comes either as a UMA row with a
+  final price or as a CTF row with `payouts` and no question id. `last_update_timestamp` is epoch seconds on
+  the first kind and RFC 3339 on the second.
+- **`was_disputed` does not mean what its name suggests.** A market whose proposal was challenged in March
+  2026 and is still waiting for a new one reports `was_disputed: false`, while gamma calls the same market
+  `disputed`. The radar marks a market as challenged from the lifecycle itself (a challenged, reproposed or
+  disputed status, or a reproposal price), not from that flag.
+
+The suite is now 3200 tests across 248 files.
+
+### 2026-11-03 — Market card: who holds the market, and whether they are up or down
+
+The market card's retained exposure (section 02) is inferred from the last 24 hours of trades, so it only
+sees wallets that traded in that window. A new section 03 shows the official holder list instead, from Data
+API v2: the top 100 holders on each side by shares, with entry price, value and unrealized P/L, tags for
+members of the smart-money pool (score and win rate; market makers labelled and left out of the smart-money
+totals), a flag for wallets that hold both sides, and the market's open interest with the share held by its
+ten largest holders. Like the replay, it loads only when clicked: one `/v2/holders` and one `/v2/oi` request
+per view, shared for two minutes per market, under the replay's rate limit. The sections after it are
+renumbered 04–06, and the `/market` landing page lists it.
+
+Checked live before building on it:
+
+- **Only the `include_pnl=true` variant is used.** Its amounts matched `/v2/positions` for every wallet
+  compared. The default variant returned different amounts and display names for the same wallets (one:
+  62,344 shares, against 396,552 in both other reads). With P&L the amounts are per-side gross balances, so a
+  hedged wallet is listed on both sides; the table flags it instead of netting it.
+- **The neg-risk burn address is not a holder.** On neg-risk markets the largest "No holder" was
+  `0xa5ef…2966`, at zero cost, with 13.2 million shares in one market. That is the neg-risk adapter's
+  `NO_TOKEN_BURN_ADDRESS` (`bytes20(keccak256("NO_TOKEN_BURN_ADDRESS"))`, recomputed locally): converted No
+  shares are sent there to be voided. Shown as served, every neg-risk market would have had a phantom holder
+  with millions in paper profit, and the top-10 share would have passed 100%, because open interest leaves
+  that address out (one market's open interest was $3,918 while the address held $13.2 million of its No
+  shares). It is dropped, and the section says so.
+- **One cost basis per row.** The upstream `avg_price` includes fees; `entry_cost_usdc` and `unrealized_pnl`
+  do not. The average shown is `entry_cost_usdc / shares`, so price and P/L agree. A zero cost shows `—`
+  rather than a profit equal to the whole value.
+- `/v2/oi` answers for a single `condition`. A two-id list silently returned only the global figure, so the
+  route asks for one market.
+
+Also fixed: the P/L column of the dossier's holdings table was meant to be green or red but rendered in the
+body colour, because the colour class sat on the table cell, where `.ds-table td` overrides it. It now sits on
+the text, as in the new table.
+
+The suite is now 3168 tests across 244 files.
 
 ### 2026-11-03 — Feature review against v2: combo fills stay out of the signals, 429s are waited out, the daily aggregate covers the whole day
 
@@ -100,10 +535,10 @@ live. Two of them had broken quietly:
   its ALL and MONTH boards already failed with a client error while WEEK still answered. The daily seed merges
   WEEK, MONTH and ALL, so it had been running on one board, and the category sweep (WEEK and MONTH) on half
   of its boards.
-- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and it had frozen.
-  On 2026-11-03 it served series that ended on 2026-10-12 and answered the other requests with a client error.
-  So the net P&L on the dossier, in the smart-money score and in the admission check had stopped moving around
-  2026-10-12, or read `—`.
+- **Net P&L.** The legacy host `user-pnl-api.polymarket.com` was never in Polymarket's docs, and on 2026-11-03
+  fresh requests to it got a client error. So the net P&L on the dossier, in the smart-money score and in the
+  admission check had stopped moving, or read `—`. This entry first said the host froze on 2026-10-12. That
+  date came through a probe tool that serves cached copies, so when it really stopped is not known.
 
 Both now read Data API v2:
 
@@ -113,9 +548,9 @@ Both now read Data API v2:
 - **Net P&L → `/v2/user-pnl`.** The value is the newest `trade_pnl` of the cumulative series. The v2 reference
   calls `trade_pnl` the compatibility series, the `p` of the bare user-pnl route. On the same dates it matched
   the legacy `p` to the dollar on a $22.05M wallet and within $30 on a $408.6k one. A one-week window on a
-  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The CDN pins this
-  route per URL: the plain URL for one wallet returned a series that ended a month earlier. So the call
-  carries the `_cb` cache-buster the activity reads already use.
+  daily grid (about 8 points) replaces the legacy month, because every point is cumulative. The call carries
+  the `_cb` cache-buster the activity reads already use. This entry first said the CDN pins this route; the
+  month-old series behind that came through the same probe tool, so which layer held it is not known.
 
 What reads differently on v2:
 

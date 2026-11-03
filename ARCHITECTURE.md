@@ -91,8 +91,9 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 
 ### A. Upstream clients
 
-`polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `orderBook.ts` · `holdings.ts` ·
-`walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `pusdBalance.ts` · `fetchWithRetry.ts`
+`polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
+`holdings.ts` · `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` ·
+`upstreamStatus.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -136,13 +137,33 @@ Two more reads moved after an audit of every upstream on 2026-11-03. `leaderboar
 retirement date and its ALL and MONTH boards already failed. Its rows map back to v1's names, but two fields
 read differently: `volume` is traded shares, not USD, and `pnl` is the marked equity change net of flows on
 day/week/month but the realized-only ledger on `all`. Net P&L comes from `/v2/user-pnl` (`trade_pnl`, the
-curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` froze on 2026-10-12. That
-route is pinned by the CDN per URL, so it carries a `_cb` cache-buster like the activity reads. The rest were
+curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com` now answers fresh requests
+with a client error (when it stopped is not known: the 2026-10-12 date first recorded here came through a
+probe tool that serves cached copies). It carries a `_cb` cache-buster like the activity reads, so every
+request is a URL no cache has seen. The rest were
 checked and left alone: gamma `/markets` and `/events` still serve the params and fields used here (Polymarket
 says they will be deprecated in favour of keyset variants, with no date yet), CLOB `/prices-history` still
 serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
 start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
 first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
+
+`upstreamStatus.ts` reads `/v2/status`, the Data API's report on its own freshness, for the upstream-lag tile
+on `/status`: `serving.lag_seconds` is the worst age across three mechanisms (activity feed, custody balances,
+PnL), each reported with its age and how many blocks it trails the ingestion tail. How old the snapshot is
+comes from `computed_at` against our clock, never from its `age_seconds`, because a cached copy of a day-old
+snapshot still says 7 seconds. Over 120 seconds of lag reads slow; a snapshot older than ten minutes reads as
+no measurement; a status read that fails is a reading too (`unreachable`). Both lines are this site's own,
+since the docs give no normal range. `/api/upstream` serves it from one site-wide 60-second promise cache, so
+Polymarket sees at most one request a minute however many people have the page open.
+
+`priceHistoryV2.ts` reads `/v2/prices-history` for the market card's replay and nothing else: one point a
+minute over the last seven days (`bucket_seconds=60`; one-minute rows are kept upstream for at least seven
+days, five-minute rows for 60 and thirty-minute rows for 90). Seven days is 10,080 rows, just over the
+10,000-row page, and the cursor follow-up could not be probed, so the window goes out as four parallel
+requests of at most two days. A request that still reports another page follows the cursor with the same
+filters, up to three pages, and is marked incomplete otherwise. Only the last row of the whole series may be
+the off-grid latest trade (`resolution_seconds: 0`). Markouts and every published price still come from CLOB
+through `priceHistory.ts`, for the reason given above.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -158,6 +179,18 @@ The clients also carry the field-tested facts that are easy to get wrong:
   one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from the cumulative `/v2/user-pnl`
   series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
   shows.
+- `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
+  `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
+  request time; `interval=max` returns the same series) and `/v2/user-stats` for the join date, biggest win
+  and profile views. `/v2/user-stats` answers a client error to an unknown parameter, so that read is the one
+  v2 read sent without `_cb`. On five wallets checked live the components add up:
+  `position_pnl` = realized (market + LP + combo) + unrealized, `economic_pnl` = `position_pnl` +
+  `wallet_income` (rebates, rewards, yield, referrals), and `trade_pnl` = `position_pnl` − realized LP −
+  `fees_paid`. Fees sit in the cost basis and `fees_paid` is refunds minus charges, so `trade_pnl` — the
+  dossier's net P&L and the score's input — is before fees and leaves rebates and rewards out. The breakdown
+  shows both figures; the score is unchanged. A null amount means not covered yet and is never drawn as
+  zero; deposits and withdrawals were null on every wallet checked. Views are cached per wallet for ten
+  minutes, at most 300 wallets.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
 
@@ -180,7 +213,7 @@ on the same market was 14.2% of all pushes). So "every large fill gets pushed" i
 ### C. Smart-money pool and discovery
 
 `smartWallets.ts` · `admission.ts` · `admissionGate.ts` · `discovery.ts` · `earlyWinner.ts` ·
-`discoveryView.ts` · `walletTags.ts`
+`discoveryView.ts` · `walletTags.ts` · `bigWinners.ts`
 
 `smart_wallets` has exactly one entrance. Each UTC day the pool is seeded from the official leaderboard
 plus six category boards; three discovery channels write _candidates_ to `wallet_candidates` (firehose
@@ -190,10 +223,22 @@ bought early and cheap; category-board specialists). Candidates then face
 (win rate ≥0.55 with ≥10 settled, or ROI ≥0.05 with ≥5 settled, and positive net P&L). A wallet with
 ≥1000 markets traded is classified as a market maker and rejected — its flow is inventory, not an opinion.
 
+`bigWinners.ts` backs the big-winners view on `/discovery` and is deliberately **not** an entrance. It reads
+Data API v2 `/v2/biggest-winners` (the largest single-position wins settled in the last day or week, overall,
+esports or combos) and the same period's profit board through `leaderboard.ts`, and joins each wallet with
+the local reading: manual whitelist, pool, 30-day candidate, market maker. It never writes
+`wallet_candidates` and never calls `evaluateAdmission`, because a single big win is mostly luck. The route
+`/api/discovery/winners` caches each of the six views (two periods × three categories) site-wide for ten
+minutes. Every request carries a `_cb` cache-buster, and rows that settled outside the window are dropped and
+counted: a probe once got a stale week board, and which layer held it (Polymarket's edge or the probe tool's
+own cache) is not settled.
+
 ### D. Consensus, disagreement, and market-flow analysis
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
-`marketBrief.ts` · `marketCard.ts` · `cycleMetrics.ts`
+`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
+`holdingsRules.ts` · `comboFills.ts` · `comboRules.ts` · `oiSnapshot.ts` · `oiRules.ts` ·
+`cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -202,6 +247,55 @@ contested market can never render as two independent consensus signals.
 `netPosition.ts` defines net exposure by cost basis rather than raw `buyUsd − sellUsd` cash flow, which
 was the fix that eliminated phantom "net buys". `marketCard.ts` is shared verbatim between
 `/api/market/[conditionId]` and the Telegram bot's card reply, so the two surfaces cannot drift.
+`marketHolders.ts` is the stock view beside that flow view: Data API v2's official holder list (top 100 per
+side, with P&L) and open interest, loaded on click from the market card through
+`/api/market/[conditionId]/holders`. It drops the neg-risk adapter's No-token burn address, which the
+upstream lists as a zero-cost holder.
+`marketReplay.ts` builds the market card's click-to-load replay (`/api/market/[conditionId]/replay`). The
+default view is the last seven days from `priceHistoryV2.ts` with every large fill on the market as a ring
+(`fetchMarketWindow` at the site's large-trade floor, taker side) under this site's alert dots; the other
+outcome's fills and alerts are drawn at 1 − p. The All view is the CLOB curve from four hours before the first
+alert, and is the only view for a market that closed more than seven days ago. Both are display only.
+`resolutions.ts` reads Data API v2's UMA resolution lifecycle (posed, proposed, challenged, disputed,
+resolved) one market per request — two-id lists were rejected live — with a per-market cache tiered by
+phase. It is display only: settlement everywhere still keys off gamma's `closed` flag. The market card
+shows it on click through `/api/market/[conditionId]/resolution`.
+`smartPositions.ts` is the stock view of the pool itself, where consensus is the flow view. Once an hour it
+reads every pool wallet's open positions (Data API v2 `/v2/positions`, one request per wallet, the 200 largest
+by value) into `smart_positions` and aggregates them per market and side for `/holdings`, through
+`/api/holdings`, which reads only that table. Market makers are left out, a wallet counts on a side from
+$1,000, a wallet on both sides counts only where it holds at least twice the other side, and ranking caps
+each wallet at $100,000. Those numbers live in `holdingsRules.ts`, which imports nothing, so the client page
+prints the same values the server counts with. It is display only. Each snapshot also rewrites the day's rows
+in `smart_positions_daily`, which exists so a later decision on publishing holdings as a signal has history to
+validate against.
+`comboFills.ts` collects the combo fills the alert path skips (`isUnlabeledTrade`: no single outcome to settle
+against) for `/combos`. A combo row on `/v2/trades` has `outcome_index` 999, an empty outcome, a `0x03…`
+condition id and the legs' titles joined by " AND ". Once a minute the engine reads the feed at a $1,000 cash
+floor from the newest page back to the last fill it saw (at most four pages; running out of pages records a
+gap) into `combo_fills`. Legs can only be read per wallet, so each new combo is looked up through the wallet
+that traded it, buyers first: `/v2/positions/combos` gives the wallet's side (all legs win, or not all) and
+`/v2/activity/combos` the legs' real market ids. A combo has only those two sides, so one known position id
+fixes the side of every fill. `combos` and `combo_legs` hold the result; an unsettled combo is looked up again
+every three hours once an open leg is past its end time. `/api/combos` reads only these tables. The leg
+product (leg prices multiplied when first read) is shown only on all-win buys read within 30 minutes of the
+fill, and is labelled unvalidated, because legs from the same game are correlated. The page's thresholds live
+in `comboRules.ts`, which imports nothing. Display only.
+`oiSnapshot.ts` adds open interest to `/pulse` (tab 06). The other pulse boards read trades only, which cannot
+say whether money stayed in a market. Once a UTC day, after `market_daily` has the previous day (waiting at
+most until 03:00 UTC, and skipping the day if no pass has started by 06:00, so the read time does not drift),
+it reads `/v2/oi` for every market with a `market_daily` row in the three days before, largest first, up to
+4,000. That is one request per market: the route has no history, and a list of ids answers with the
+site-wide `GLOBAL` row. Failed reads are retried on up to two more passes. `market_oi` keeps one reading per
+market per UTC day for 35 days. The board pairs the newest two consecutive days and divides the change by that
+day's `market_daily` volume (fills ≥ $2,000, the basis of the other boards), so the ratio can pass 100%. On a
+binary market open interest is the number of complete sets and does not move with price; on a neg-risk market
+converted Noes drop out, so it does. Neg-risk markets (gamma's `negRisk`, read once per market through
+`gamma.fetchNegRiskFlags`, kept out of the permanently cached `MarketMeta`, and carried forward) and markets
+whose flag is still unknown are counted, not ranked. When the day's `market_daily` is missing, the board
+leaves volume, ratio and reading blank rather than reading the change by its direction. The thresholds live in
+`oiRules.ts`, which imports nothing. `/api/pulse` gains an additive `oi` key that reads only this table and
+degrades to null on failure. Display only.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -260,8 +354,8 @@ independent understates the error by roughly 1.9×.
 ### G. Signal bus and outbound delivery
 
 `signalBus.ts` · `strategySignals.ts` · `signalDelivery.ts` · `signalPush.ts` · `signalDigest.ts` ·
-`signalFeed.ts` · `strategyFeed.ts` · `recordFeed.ts` · `webhookDelivery.ts` · `apiKeys.ts` ·
-`feedAuth.ts` · `adminOverview.ts`
+`signalFeed.ts` · `strategyFeed.ts` · `recordFeed.ts` · `settlementRadar.ts` · `webhookDelivery.ts` ·
+`apiKeys.ts` · `feedAuth.ts` · `adminOverview.ts`
 
 Production of a signal is fully decoupled from its distribution. `strategy_signals` is an immutable fact
 ledger; `signalBus` projects other site-wide signal types into `bus_signals` (reading local tables only —
@@ -275,6 +369,13 @@ optional bus-type subscription scope.
 _published_ signals — previous digest included — and posts the digest to the public Telegram channel.
 Telegram timestamps it and channel history is not editable, so any third party can recompute and compare.
 Chaining rather than per-day independence means rewriting one historical day breaks every digest after it.
+
+`settlementRadar.ts` is the one part of `/record` that calls upstream, so it has its own route
+(`/api/record/radar`) and the record feed stays zero-upstream. It takes the published, unsettled signals
+from `recordFeed.listPendingPublishedSignals` (the same `PUSHED_EXISTS` admission rule as the record),
+asks `resolutions.ts` where each market stands, and splits them into proposals in their challenge window
+and challenged or disputed markets. One site-wide copy is cached for two minutes and at most 60 markets are
+checked per refresh, so its upstream cost does not grow with traffic. It never writes back.
 
 ### H. Telegram
 
@@ -324,18 +425,20 @@ cron, no sidecar — deploying the image is enough to have backups.
 `db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `categoryLabel.ts` ·
 `markdownDoc.ts` · `seo.ts`
 
-`db.ts` is the only place that creates tables or runs migrations (38 `CREATE TABLE` statements plus
-version-gated `ALTER`/re-seed steps keyed off `config` markers). `config.ts` parses env with zod and
+`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 49
+`CREATE TABLE` statements plus version-gated `ALTER`/re-seed steps keyed off `config` markers, then the five
+schema modules for identity, Discord, billing, notifications and Up/Down (32 more tables). `config.ts` parses env with zod and
 _warns and defaults_ on bad values instead of throwing — with a floor of 1000ms on `POLL_INTERVAL_MS`,
 because a `NaN` there turns a 4-second poll into a ~1ms busy loop against the trade API.
 `promiseCache.ts` caches the in-flight promise, not just the result, so a cold cache under concurrency
-collapses to one upstream fetch instead of a stampede. `seo.ts` carries an architectural red line stated
+collapses to one upstream fetch instead of a stampede. An optional size bound evicts the oldest key first,
+for caches keyed by something anyone can enumerate, such as wallet addresses. `seo.ts` carries an architectural red line stated
 in its header: the SEO layer reads local SQLite only and must never trigger an upstream request, because a
 crawler taking thousands of pages a day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (15 files)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (22 files: 21 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -357,6 +460,9 @@ herd against the shared upstream budget.
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
+| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`. Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
+| `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read. | none               |
+| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
@@ -367,8 +473,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 38 tables, all created and migrated in
-`lib/db.ts`. The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 81 tables, all created and migrated when
+`lib/db.ts` opens the file (49 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -380,6 +486,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `alert_outcomes`                            | Recomputable from immutable historical prices + gamma settlement (expensive, but exact).                                                              |
 | `position_exit_sims`, `position_path_stats` | Replayable from `prices-history`.                                                                                                                     |
 | `market_tilt_history`                       | Snapshots with an explicit prune; old rows are disposable.                                                                                            |
+| `smart_positions`                           | Only the latest positions of each pool wallet; the next hourly snapshot refills it.                                                                   |
+| `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -398,6 +506,14 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `follow_strategies` — the 25 strategy definitions. Seeds are version-gated and only ever `INSERT`, never
   `UPDATE`, because each tier's historical record is bound to the exact parameters that produced it.
 - `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
+- `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
+  positions cannot be read back upstream, and this is the history any later holdings signal would be
+  validated on.
+- `combo_fills` — the combo fills the trade feed carried, kept 90 days. The feed is read forward only, so
+  deleted rows do not come back. Display only: losing them empties `/combos`, not a published number.
+- `market_oi` — one open-interest reading per market per UTC day, kept 35 days. `/v2/oi` has no history, so
+  a lost day cannot be read back. Display only: losing it empties `/pulse` tab 06 until two new consecutive
+  days are read, and changes no published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.
@@ -416,7 +532,7 @@ stays friction-free.
 
 ### 1. Public read-only pages
 
-`/`, `/accumulation`, `/consensus`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
+`/`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
 `/market`, `/market/[conditionId]`, `/wallet/[address]`, plus `/status`.
 
 No token. The gate is a two-tier fixed-window rate limiter whose unit is the **upstream request budget**,
@@ -429,10 +545,12 @@ The global tier, keyed by route alone, is the real ceiling. Representative budge
 `wallet-stats` 120/400, `market-card` 120/600, `scan` and `consensus` and `record` 60/300.
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
-`/api/discovery`, `/api/cycle-metrics`, `/api/whitelist`, `/api/health`) and are deliberately ungated —
+`/api/discovery`, `/api/holdings`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`, `/api/health`) and are
+deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
-fan-out.
+fan-out. `/api/upstream` is ungated too although it does reach upstream: its single shared 60-second cache,
+failures included, caps it at one `/v2/status` request a minute site-wide.
 
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap.
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are

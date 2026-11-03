@@ -140,6 +140,8 @@ export const DICT_MARKET: Record<string, string> = {
   "账龄 ≤7 天的重注": "Big bets from wallets ≤7 days old",
   本工具告警战绩: "This tool's alert record",
   "90 天内 · 含验证结果": "90 days · with verification",
+  持仓透视: "Holders",
+  "谁拿着、赚还是亏": "Who holds it, up or down",
 
   // -------- 卡片页:口径条与 KPI(设计稿 12)
   "窗口触顶截断：成交超过分页上限，下方计数与金额都是下界。":
@@ -194,4 +196,98 @@ export const DICT_MARKET: Record<string, string> = {
   // 跨分片同键异值会红,故这里只补本页缺的「大单」与图例小标。
   大单: "Large trade",
   标记色: "Marker colors",
+
+  // -------- 01 复盘的近 7 天视图(2026-11-03,/v2/prices-history 1 分钟曲线 +
+  // 全部大额成交)。「24 小时」「7 天」两个档名已在 discovery 分片,同值复用。
+  "6 小时": "6h",
+  全程: "All",
+  复盘区间: "Replay range",
+  "价格曲线 × 本站告警 × 大额成交 × 结算":
+    "price curve × this site's alerts × large fills × settlement",
+  "默认近 7 天 · 1 分钟一个点 · 叠上这段时间的全部大额成交":
+    "Last 7 days by default · one point a minute · every large fill in that time overlaid",
+  "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算":
+    "Curve: Polymarket Data API, one point a minute · for display only; alert scores still use CLOB prices",
+  "曲线：CLOB，10 分钟一个点": "Curve: CLOB, one point every 10 minutes",
+  "1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程":
+    "Upstream keeps 1-minute prices for 7 days only; this market closed earlier, so only All is available",
+  "另有 {n} 条更早的本站告警，切到「全程」看":
+    "{n} earlier alerts from this site: switch to All to see them",
+  "近 7 天曲线没取到（{err}），先显示全程":
+    "Couldn't fetch the 7-day curve ({err}); showing All instead",
+  "曲线有一段没拿全，中间可能有缺口":
+    "Part of the curve came back incomplete; it may have a gap",
+  "本站告警只标了最近 {n} 条":
+    "Only the latest {n} alerts from this site are marked",
+  "本站告警只标了最早 {n} 条":
+    "Only the earliest {n} alerts from this site are marked",
+  "大额成交没取到（{err}），图上只有本站告警":
+    "Couldn't fetch the large fills ({err}); the chart shows this site's alerts only",
+  "大额成交太多，只叠了最近 {n} 笔":
+    "Too many large fills; only the latest {n} are drawn",
+  "空心圈 · 全部大额成交": "Rings · every large fill",
+  "{n} 笔": "{n} fills",
+  "大额成交（全市场）": "Large fill (whole market)",
+
+  // -------- 03 持仓透视(2026-11-03,/v2/holders + /v2/oi,点一下才拉)
+  // 「持仓透视」键在上面的落地页一节。表头沿用 wallet 分片的
+  // 份额 / 建仓均价 / 市值 / 浮动盈亏,两页说同一件事用同一套词。
+  "官方持仓快照 · 每边前 {n} 名":
+    "official holdings snapshot · top {n} per side",
+  拉一次持有人: "Fetch the holders once",
+  "点一下才查持有人 —— 这页对上游仍是零请求":
+    "Holders are fetched only when you click — this page stays at zero upstream requests",
+  "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记":
+    "Top 100 per side by shares · avg entry · value · unrealized P/L · smart-money tags",
+  上游没有这个市场的持仓数据: "Upstream has no holdings for this market",
+  未平仓量: "Open interest",
+  "前 {n} 名持有人占 {p}%": "Top {n} holders hold {p}%",
+  "{o} · 聪明钱持仓": "{o} · smart-money holdings",
+  "{n} 人 · 前 {m} 名共 ${v}": "smart wallets: {n} · the top {m} hold ${v}",
+  "{n} 人 · 列出的 {m} 人共 ${v}":
+    "smart wallets: {n} · the {m} listed hold ${v}",
+  结果未知: "Unknown outcome",
+  "建仓成本 ÷ 份额，不含手续费，与浮动盈亏同口径":
+    "Entry cost ÷ shares, fees excluded — the same basis as unrealized P/L",
+  "{name} · {address} · 新标签打开钱包档案":
+    "{name} · {address} · open the wallet dossier in a new tab",
+  两边都持: "Both sides",
+  "这个钱包在另一边的名单里也有持仓：这里的份额是这一边的毛持仓，不是净方向。":
+    "This wallet is also listed on the other side: the shares here are its gross holding on this side, not its net direction.",
+  "收起，每边只看前 {n} 名": "Collapse to the top {n} per side",
+  "官方持仓快照（{time}），每边按份额取前 {n} 名；和 02 段按近 24h 成交推出来的留存敞口不是一个口径。":
+    "Official holdings snapshot ({time}), top {n} per side by shares — a different measure from section 02's retained exposure, which is inferred from the last 24h of trades.",
+  "份额是这一边的毛持仓，两边都持有的钱包两边各列一次 · 均价与盈亏按不含手续费的成本算，上游成本为 0 的记「—」 · 🤖 做市不计入聪明钱合计 · 评分只有本站聪明钱池成员才有":
+    "Shares are the gross holding on that side, so a wallet holding both sides is listed on each · avg entry and P/L use the fee-exclusive cost, and a dash where the upstream cost is 0 · 🤖 market makers are left out of the smart-money totals · only members of this site's smart-money pool have a score",
+  "已剔除负风险转换的 No 销毁地址：转换掉的 No 份额会转到那里作废，它不是持有人。":
+    "The neg-risk No burn address is left out: converted No shares are sent there to be voided, so it is not a holder.",
+  "市场已结算：这里只剩还没赎回的仓位。":
+    "Market settled: only positions not yet redeemed are left here.",
+  // 结算进度(2026-11-03,/v2/resolutions)
+  查结算进度: "Check resolution",
+  "查询中…": "Checking…",
+  "只展示 UMA 结算走到哪一步，不改本站的结算判定 · 点一下查 1 次上游":
+    "Shows how far UMA resolution has got. Display only: it does not change how this site settles anything · one upstream request per click",
+  "结算进度没查到，稍后再试":
+    "Couldn't load the resolution status. Try again shortly.",
+  上游没有这个市场的结算记录: "No resolution record upstream for this market",
+  五五开: "50-50",
+  "第 {n} 个结果": "outcome #{n}",
+  "结算：待提议": "Resolution: no proposal yet",
+  "结算：挑战期": "Resolution: challenge window",
+  "提议 {o}": "proposed {o}",
+  "预计 {t}": "expected {t}",
+  "结算：被质疑": "Resolution: challenged",
+  "被质疑的提议 {o}": "challenged proposal {o}",
+  "自 {t}": "since {t}",
+  等重新提议: "awaiting a new proposal",
+  "结算：UMA 投票中": "Resolution: UMA vote",
+  "被争议的提议 {o}": "disputed proposal {o}",
+  "结算：已结算": "Resolution: resolved",
+  "结果 {o}": "outcome {o}",
+  "结算状态 {s}": "Resolution status: {s}",
+  "UMA 结算进度（Polymarket 官方结算接口），只展示，不改本站的结算判定；预计时间是上游估计，不是保证":
+    "UMA resolution progress from Polymarket's resolution API. Display only: it does not change how this site settles anything. The expected time is an upstream estimate, not a deadline.",
+  超时复核中: "Extended review",
+  曾被质疑: "Was challenged",
 };

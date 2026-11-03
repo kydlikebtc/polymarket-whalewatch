@@ -238,4 +238,49 @@ export const DICT_DISCOVERY: Record<string, string> = {
     "No wallet with significantly negative net edge yet — the contrarian-minority tier remains a lone example for now.",
   "共检验 {w} 个 ≥10 市场的钱包，区间未做 Bonferroni 校正 —— 两张名单是研究线索，不是交易结论。":
     "{w} wallets with ≥10 markets were tested and the intervals carry no Bonferroni correction — both lists are research leads, not trading conclusions.",
+  // 大赢家视图(2026-11-03,/v2/biggest-winners + /v2/leaderboard)
+  大赢家: "Big winners",
+  时段: "Period",
+  分类: "Category",
+  "24 小时": "24h",
+  "7 天": "7d",
+  组合单: "Combos",
+  在池: "In pool",
+  未收录: "Not tracked",
+  "评分 {n}": "score {n}",
+  "组合单：几条腿合成的一个仓位，没有单独的市场卡。":
+    "Combo: several legs bundled into one position, so there is no single market card.",
+  "组合单 · {n} 条腿": "Combo · {n} legs",
+  打开市场卡: "Open the market card",
+  "结算于 {ago}": "settled {ago}",
+  "赢利 = 结算时的价值 − 成本，按单个仓位算；下一行是成本 → 结算时的价值。":
+    "Win = value at settlement − cost, per single position; the second line is cost → value at settlement.",
+  赢利: "Win",
+  在本站: "On this site",
+  "24 小时盈亏": "24h P/L",
+  "7 天盈亏": "7d P/L",
+  名次: "Rank",
+  "官方盈利榜口径：时段内的盯市权益变化（已实现 + 浮动，扣除出入金）；分类榜只算该分类。":
+    "Official profit-board basis: the marked equity change over the period (realized plus mark moves, net of deposits and withdrawals); a category board counts that category only.",
+  "短期的大赢和榜单名次运气成分大：这里只是线索，不写候选、不进漏斗，入池仍走准入闸门。":
+    "Short-run big wins and board ranks are mostly luck: these are leads only. Nothing here is written to the candidate funnel, and pool admission still goes through the gate.",
+  "大赢家 · 单笔最大赢利": "Big winners · largest single-position wins",
+  "上游这次混进了 {n} 行时间窗之外的旧记录，已剔除。":
+    "Upstream mixed in {n} stale rows from outside the window this time; they were dropped.",
+  "这个时段、这个分类还没有结算的大赢家。":
+    "No big wins have settled in this period and category yet.",
+  "单个仓位结算时的赢利，不是钱包合计。":
+    "Each row is one position's win at settlement, not a wallet total.",
+  "单个仓位结算时的赢利，不是钱包合计。{time} 查询，全站共用 10 分钟缓存。":
+    "Each row is one position's win at settlement, not a wallet total. Fetched {time}; one 10-minute cache is shared site-wide.",
+  "榜单新面孔 · 同期盈利榜上还没进池的钱包":
+    "New faces · wallets on the same period's profit board that are not in the pool yet",
+  "盈利榜这次没取到，稍后再试；上面的大赢家不受影响。":
+    "The profit board did not load this time; try again later. The big winners above are unaffected.",
+  "这个时段、这个分类的盈利榜是空的。":
+    "The profit board for this period and category is empty.",
+  "榜上前 {n} 名都已在本站池子里。":
+    "All of the board's top {n} are already in the pool.",
+  "盈利榜前 {n} 名里有 {m} 个已在本站池子里，不在此列。":
+    "{m} of the board's top {n} are already in the pool and are not listed.",
 };

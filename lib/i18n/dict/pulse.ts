@@ -146,4 +146,63 @@ export const DICT_PULSE: Record<string, string> = {
   // 这条防误读的括号。指路句(各榜公式在哪)与「与 heavy 同尺」的理据已删。
   "全页共用口径：小单 = 单笔 $2k–10k（抓取下限以下的散户不可见）；鲸鱼 = 单笔 ≥$50k。":
     "Shared across this page: small = $2k–10k per fill (retail below the fetch floor is invisible); whale = ≥$50k per fill.",
+
+  // 06 未平仓量(2026-11-03)。「未平仓量」「市场」沿用 market 等分片的既有
+  // 译文,这里不重复。读法四个词是本站的分类,英文也用平实的短语。
+  "未平仓量 · 钱有没有留在市场里":
+    "Open interest · did the money stay in the market",
+  "一天里未平仓量的增减，和当天的成交量比：新钱进场，还是只是换手":
+    "One day's change in open interest against that day's volume: new money coming in, or just changing hands",
+  新钱进场: "New money",
+  只是换手: "Changing hands",
+  资金撤出: "Money out",
+  两者都有: "Mixed",
+  一天增减: "1-day change",
+  当天成交: "Day's volume",
+  "增减 ÷ 成交": "Change ÷ volume",
+  读法: "Reading",
+  "前一天 {v}": "Day before {v}",
+  "次日 UTC 0 点后读到的未平仓量；灰字是前一天的读数。":
+    "Open interest read just after 00:00 UTC the next day; the grey figure is the reading a day earlier.",
+  "两次读数之差；灰字是相对前一天的比例。":
+    "The difference between the two readings; the grey figure is the change relative to the day before.",
+  "当天单笔 ≥$2k 的成交合计，与本页其余几个榜同一个口径。":
+    "That day's total of fills ≥$2k each, the same basis as the other boards on this page.",
+  "成交只算单笔 ≥$2k 的，而且撮合新开一份仓时只按吃单那边的价格记一笔，所以比值可以超过 100%。":
+    "Volume counts only fills ≥$2k, and a match that opens a new position is booked once at the taker's price, so the ratio can exceed 100%.",
+  还没有未平仓量快照: "No open-interest snapshots yet",
+  "引擎每天 UTC 0 点后（前一天的成交聚合出来之后）给近 {d} 天有成交的市场各读一次未平仓量；有了相邻两天的读数，这里才有增减。":
+    "Just after 00:00 UTC each day (once the previous day's trades are aggregated), the engine reads open interest once for every market that traded in the last {d} days; changes appear here once two consecutive days have readings.",
+  "最近一次快照是 {d}，之后没再拍：引擎可能停过。":
+    "The latest snapshot is from {d} and none has been taken since: the engine may have been down.",
+  "已经拍了 {d}（UTC）的快照": "Snapshot for {d} (UTC) taken",
+  "相邻两天都有读数才算得出增减：下一次快照在 UTC 0 点后，之后这里就有了。":
+    "A change needs readings on two consecutive days: the next snapshot is just after 00:00 UTC, and the changes show up here after that.",
+  "下面是 {d}（UTC）的增减，比预期旧：之后的快照缺了一天，引擎可能停过。":
+    "These are the changes over {d} (UTC), older than expected: a later day's snapshot is missing, so the engine may have been down.",
+  "这两次读数隔了 {h} 小时，不是一天：增减覆盖的时间比一天长或短。":
+    "These two readings are {h} hours apart, not one day: the change covers more or less than a day.",
+  "{d} 的成交聚合还没有出来：成交量、比值、读法和「成交最大」暂缺。":
+    "Trades for {d} haven't been aggregated yet: volume, the ratio, the reading and “Most traded” are missing for now.",
+  未平仓量的两种排法: "Two ways to rank open interest",
+  涨得最多: "Rose most",
+  成交最大: "Most traded",
+  "{d}（UTC）· {n} 个二元市场两头都有读数 · 合计 {net}（增 {inflow}，减 {outflow}）":
+    "{d} (UTC) · {n} binary market(s) with both readings · net {net} (up {inflow}, down {outflow})",
+  "这一天没有二元市场的未平仓量增加 {v} 以上。":
+    "No binary market's open interest rose by {v} or more that day.",
+  "这一天没有成交 {v} 以上、两头都有读数的二元市场。":
+    "No binary market with both readings traded {v} or more that day.",
+  "未平仓量取自 Polymarket Data API，这次读于 {a} 和 {b}（UTC）；做市商用抵押金拆出来的库存也算在里面，所以它说的是钱有没有留下，不是有没有人押方向。":
+    "Open interest comes from the Polymarket Data API, read this time at {a} and {b} (UTC). Inventory that market makers split from collateral counts too, so it shows whether money stayed, not whether anyone took a side.",
+  "未平仓量取自 Polymarket Data API；做市商用抵押金拆出来的库存也算在里面，所以它说的是钱有没有留下，不是有没有人押方向。":
+    "Open interest comes from the Polymarket Data API. Inventory that market makers split from collateral counts too, so it shows whether money stayed, not whether anyone took a side.",
+  "增减 ÷ 成交 ≥ {hi} 记新钱进场，在 ±{lo} 以内记只是换手，≤ −{hi} 记资金撤出，其余记两者都有；成交不到 {v} 的，增减至少 {c} 才按方向记。这几条线是本站定的。":
+    "Change ÷ volume ≥ {hi} reads as new money, within ±{lo} as changing hands, ≤ −{hi} as money out, and anything in between as mixed; with under {v} of volume, a change of at least {c} is read by its direction alone. These lines are this site's own.",
+  "{n} 个有动静的负风险市场没排：一个事件下几个互斥结果的盘，未平仓量会跟着价格动，增减不全是资金进出。":
+    "Not ranked: {n} neg-risk market(s) with notable moves. In an event with several mutually exclusive outcomes, open interest moves with price, so the change isn't all money moving in or out.",
+  "{n} 个有动静的市场还没查到是不是负风险盘，先不排。":
+    "Not ranked yet: {n} market(s) with notable moves whose neg-risk status is still unknown.",
+  "{n} 个当天成交够大的市场前一天还没有读数（刚进快照），算不出增减。":
+    "No change for {n} market(s) that traded enough that day: no reading the day before (they just joined the snapshot).",
 };

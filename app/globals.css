@@ -1183,6 +1183,11 @@ html[lang="en"] .nav-link {
   line-height: var(--lh-snug);
 }
 
+/* 只在窄屏出现的格(见 ≤640px 那段的 .col-mobile)。 */
+.ds-table td.col-mobile {
+  display: none;
+}
+
 /* 嵌套的紧凑表（展开明细行） */
 .ds-table--compact {
   border-collapse: collapse;
@@ -1442,6 +1447,16 @@ tr:hover .copy-btn,
   }
   .ds-table td.col-expand {
     display: none;
+  }
+  /* 同一份数据两种排法:宽屏按列并排(.col-desktop),窄屏收成一格逐行
+     (.col-mobile)。聪明钱持仓榜两边各占一行,按列折卡会把每个字段拆成
+     上下两个数,一张卡十几行。 */
+  .ds-table td.col-desktop {
+    display: none;
+  }
+  .ds-table td.col-mobile {
+    display: block;
+    text-align: left;
   }
   .ds-table td.col-block {
     display: block;

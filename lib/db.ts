@@ -853,6 +853,34 @@ export function openDb(path = "data.sqlite") {
       "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
     ).run();
   }
+  // 聪明钱持仓榜(2026-11-03,lib/smartPositions.ts)。smart_positions 是最新一次
+  // 快照:每个池子钱包每个市场每一边一行,整钱包替换,可以重建(下一轮快照就补
+  // 回来)。smart_positions_daily 是按天的存档(每天最后一次快照,≥ 2 个钱包的
+  // 一边才存,留 180 天):以后要不要当信号验证,看的就是它,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS smart_positions (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, size REAL NOT NULL, cost_usd REAL NOT NULL, cur_price REAL, value_usd REAL NOT NULL, first_entry_at INTEGER, last_event_at INTEGER, mergeable INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL, PRIMARY KEY (wallet, condition_id, outcome_index));
+    CREATE INDEX IF NOT EXISTS idx_smart_positions_fetched ON smart_positions(fetched_at);
+    CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, PRIMARY KEY (day, condition_id, outcome_index));
+  `);
+  // 组合单雷达(2026-11-03,lib/comboFills.ts)。combo_fills 是成交流里一直被跳过
+  // 的组合单(串关)成交,单独收下、留 90 天;combos / combo_legs 是每个组合单的
+  // 腿(按钱包查到的),腿价乘积只记第一次查到的那一刻。三张都只给 /combos 展示,
+  // 不进告警、信号和战绩;删了只丢展示历史(成交流不会回放)。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS combo_fills (key TEXT PRIMARY KEY, tx_hash TEXT NOT NULL, wallet TEXT NOT NULL, combo_id TEXT NOT NULL, position_id TEXT NOT NULL, side TEXT NOT NULL, size REAL NOT NULL, price REAL NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL, title TEXT, name TEXT);
+    CREATE INDEX IF NOT EXISTS idx_combo_fills_ts ON combo_fills(ts);
+    CREATE INDEX IF NOT EXISTS idx_combo_fills_combo ON combo_fills(combo_id);
+    CREATE TABLE IF NOT EXISTS combos (combo_id TEXT PRIMARY KEY, legs_total INTEGER, yes_position_id TEXT, no_position_id TEXT, legs_product REAL, product_at INTEGER, status TEXT, legs_resolved INTEGER, first_fetched_at INTEGER, fetched_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, next_try_at INTEGER, last_error TEXT);
+    CREATE TABLE IF NOT EXISTS combo_legs (combo_id TEXT NOT NULL, leg_index INTEGER NOT NULL, position_id TEXT, condition_id TEXT, market_id TEXT, outcome_index INTEGER, outcome TEXT, question TEXT, slug TEXT, event_slug TEXT, event_title TEXT, end_date TEXT, status TEXT, resolved_at INTEGER, price REAL, PRIMARY KEY (combo_id, leg_index));
+  `);
+  // 未平仓量快照(2026-11-03,lib/oiSnapshot.ts)。snap_day 是 UTC 日,一行 = 那天
+  // 0 点后(前一天的成交聚合出来之后)读到的这个市场的未平仓量,read_at 是实际读数
+  // 时刻;neg_risk 来自 gamma(1 = 负风险盘,NULL = 还没查到)。只给 /pulse 的
+  // 「未平仓量」标签页展示,留 35 天;上游没有历史,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS market_oi (snap_day TEXT NOT NULL, condition_id TEXT NOT NULL, value REAL NOT NULL, read_at INTEGER NOT NULL, neg_risk INTEGER, PRIMARY KEY (snap_day, condition_id));
+    CREATE INDEX IF NOT EXISTS idx_market_oi_condition ON market_oi(condition_id);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

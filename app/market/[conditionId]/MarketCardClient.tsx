@@ -6,8 +6,10 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  fmtSignedUsdCompact,
   MarketSlugActions,
   PageHead,
+  Segmented,
   StatCard,
   Tag,
   WalletLink,
@@ -15,6 +17,7 @@ import {
 import { useLang } from "../../i18n";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
+import type { ResolutionState, Verdict } from "../../../lib/resolutions";
 
 // 市场脉搏标签条(2026-08-31)。与 /pulse 的榜单行同一套视觉语言,刻意不另起
 // 一套:分类用 --brand、本站的判断用 --warn、涨跌色 --up/--down 谁都不占。
@@ -128,6 +131,8 @@ interface Payload {
     closed: boolean;
     outcomes: string[];
     outcomePrices: number[];
+    /** gamma 的 UMA 状态:true 争议、false 提议过或已结算、null 没有动静。 */
+    umaDisputed?: boolean | null;
   } | null;
   brief: {
     classification:
@@ -319,6 +324,17 @@ export default function MarketCard() {
             })}
           </span>
           {meta?.closed && <Tag>{t("已结算")}</Tag>}
+          {/* 结算进度:只在可能已进入结算流程时出现(已过结束时间、或 gamma 已有
+              UMA 动静;已关的市场只在争议中时出现),点一下才查上游。 */}
+          {meta &&
+            (!meta.closed || meta.umaDisputed === true) &&
+            ((hoursToEnd != null && hoursToEnd <= 0) ||
+              meta.umaDisputed != null) && (
+              <ResolutionProgress
+                conditionId={data.conditionId}
+                outcomes={outcomes}
+              />
+            )}
           {data.pulse && <PulseTags pulse={data.pulse} />}
           {/* 口径先行:榜单标记是已收盘那个 UTC 日的判定,不是此刻窗口。
               原来只写在 tooltip 里,触屏读者看不到 —— 提到明面上。 */}
@@ -656,12 +672,16 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 03 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
+      {/* 03 持仓透视 —— 官方持仓快照,与 02 的「24h 成交推出来的留存」互补。
+          与 01 同一条纪律:点一下才打上游(/v2/holders + /v2/oi 各 1 次)。 */}
+      <HoldersSection conditionId={conditionId} />
+
+      {/* 04 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
           行为观察,结算改变不了它;不成立的只有「敞口(still held)」这个词。 */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="03"
+            n="04"
             title={t("拆单累计")}
             note={
               brief.settled
@@ -742,11 +762,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 04 Fresh-wallet unusual flow */}
+      {/* 05 Fresh-wallet unusual flow */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="04"
+            n="05"
             title={t("新钱包异常流")}
             note={t("账龄 ≤7 天 · 单笔 ≥$5k 买入")}
           />
@@ -809,11 +829,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 05 Tool's own alert history */}
+      {/* 06 Tool's own alert history */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="05"
+            n="06"
             title={t("本工具告警史")}
             note={t("90 天内 · 含验证结果")}
           />
@@ -929,8 +949,8 @@ export default function MarketCard() {
 }
 
 // 卡内标题条 —— 「段号 段名」（14/600 主文字色，段号与段名同级）+ 口径后缀
-// （14/400 muted，带「·」前导）。五段共用一个,编号是设计稿「五段式信号卡」
-// 的骨架:读者数得清自己看到第几段。设计稿 12 第 77/85/91/96 行是一整串 600
+// （14/400 muted，带「·」前导）。各段共用一个,编号沿用设计稿「五段式信号卡」
+// 的骨架(2026-11-03 加了 03 持仓透视,成了六段):读者数得清自己看到第几段。设计稿 12 第 77/85/91/96 行是一整串 600
 // 的「02 聪明钱留存敞口」,只有口径后缀嵌套成 400 muted —— 段号不压暗,压暗
 // 会把一个标题读成「灰 02」+「黑 段名」两级。
 // 口径不并进段名:段名是这一段叫什么,口径是它按什么口径算,两件事在设计稿里
@@ -965,15 +985,41 @@ type ReplayMarkerView = {
   outcome: string | null;
   mappedFromOtherSide: boolean;
 };
+// 一笔大额成交(近 7 天视图的空心圈)。price 已映射到曲线那一侧的坐标。
+type ReplayTradeView = {
+  ts: number;
+  side: "BUY" | "SELL";
+  price: number;
+  usd: number;
+  outcome: string;
+  mappedFromOtherSide: boolean;
+};
+// 服务端的两种视图:7d = Data API 1 分钟曲线 + 大额成交;full = CLOB 10 分钟曲线。
+type ReplayView = "7d" | "full";
+// 页面上的四档区间:前三档是同一份 7d 数据的放大,「全程」是另一份。
+type ReplayRange = "6h" | "24h" | "7d" | "full";
 type ReplayData = {
   outcome: string | null;
   binary: boolean;
   closed: boolean;
   resolutionPrice: number | null;
+  fineAvailable: boolean;
+  view: ReplayView;
+  /** 要了近 7 天但曲线没取到、退回全程时的原因。 */
+  fineError: string | null;
+  bucketSec: number;
   startTs: number;
   endTs: number;
   series: { t: number; p: number }[];
+  seriesTruncated: boolean;
   markers: ReplayMarkerView[];
+  earlierMarkers: number;
+  markersCapped: boolean;
+  trades: ReplayTradeView[] | null;
+  tradesTruncated: boolean;
+  tradesError: string | null;
+  tradeFloorUsd: number | null;
+  tradeTiersUsd: number[] | null;
   error?: string;
 };
 
@@ -999,6 +1045,26 @@ const MARKER_RADIUS: Record<string, number> = {
 };
 const MARKER_FALLBACK = "var(--ww-text-faint)";
 const MARKER_RADIUS_FALLBACK = 4;
+
+// 大额成交的空心圈(2026-11-03):这段时间该市场的全部大额成交,不论本站
+// 有没有为它告警。它们是背景,本站告警是前景 —— 所以用最淡的中性灰、只描边、
+// 画在曲线下面;实心点照旧画在最上层。半径按金额档(本站大单门槛 / 🐳 门槛),
+// 图例的圈跟着同一个函数走。
+const TRADE_RING = "var(--ww-text-faint)";
+function tradeRadius(usd: number, tiers: number[]): number {
+  const idx = tiers.filter((v) => usd >= v).length - 1;
+  return 3.5 + 2 * Math.max(0, idx);
+}
+
+// 近 7 天视图的两档放大,右边界都钉在数据末端(最近这段最常被问)。
+const ZOOM_SEC = { "6h": 6 * 3600, "24h": 24 * 3600 } as const;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+// 本地时区(全站显示口径,见 app/ui.tsx LiveClock 的注释)。
+function timeLabel(ts: number): string {
+  const d = new Date(ts * 1000);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
 
 // 卡底图例的一枚:色点 + 类型名。名字不带 emoji —— 正文句子里不放 emoji
 // (readme §1),这里要的是「这个颜色是哪一类」,emoji 帮不上忙。
@@ -1027,45 +1093,112 @@ function MarkerKey({ type, label }: { type: string; label: string }) {
   );
 }
 
+// 空心圈图例的一枚:圈 + 金额档。
+function RingKey({ r, label }: { r: number; label: string }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "var(--s-1)",
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          width: r * 2,
+          height: r * 2,
+          borderRadius: 99,
+          flex: "0 0 auto",
+          border: `1.25px solid ${TRADE_RING}`,
+        }}
+      />
+      {label}
+    </span>
+  );
+}
+
 function ReplaySection({ conditionId }: { conditionId: string }) {
   const { t } = useLang();
-  const [state, setState] = useState<{
-    loading: boolean;
-    data: ReplayData | null;
-    error: string | null;
-  }>({ loading: false, data: null, error: null });
+  const [views, setViews] = useState<Partial<Record<ReplayView, ReplayData>>>(
+    {},
+  );
+  const [range, setRange] = useState<ReplayRange | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    setState({ loading: true, data: null, error: null });
+  // want 为 null = 让服务端挑(有近 7 天就给近 7 天)。近 7 天的曲线没取到时
+  // 服务端退回全程并带上原因,所以落到哪个视图以响应里的 view 为准。
+  const load = async (want: ReplayView | null, then: ReplayRange) => {
+    setLoading(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/market/${conditionId}/replay`);
+      const qs = want ? `?view=${want}` : "";
+      const res = await fetch(`/api/market/${conditionId}/replay${qs}`);
       const json = (await res.json()) as ReplayData;
       if (!res.ok || json.error) {
-        setState({
-          loading: false,
-          data: null,
-          error: json.error ?? `HTTP ${res.status}`,
-        });
+        setError(json.error ?? `HTTP ${res.status}`);
         return;
       }
-      setState({ loading: false, data: json, error: null });
+      setViews((v) =>
+        json.view === "7d"
+          ? {
+              // 近 7 天这次取到了:全程那份上「没取到」的旧说明作废
+              ...v,
+              ...(v.full ? { full: { ...v.full, fineError: null } } : {}),
+              "7d": json,
+            }
+          : { ...v, full: json },
+      );
+      setRange(json.view === "7d" ? (then === "full" ? "7d" : then) : "full");
     } catch (e) {
-      setState({
-        loading: false,
-        data: null,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
-  const d = state.data;
+  const pick = (r: ReplayRange) => {
+    const need: ReplayView = r === "full" ? "full" : "7d";
+    if (views[need]) setRange(r);
+    else if (!loading) void load(need, r); // 正在拉的时候再点,不叠第二个请求
+  };
+
+  const view: ReplayView | null =
+    range == null ? null : range === "full" ? "full" : "7d";
+  const d = view ? (views[view] ?? null) : null;
+  const fine = views["7d"];
+  const fineSpan = fine ? fine.endTs - fine.startTs : Infinity;
+  // 区间档:没有近 7 天(收盘早于 7 天前)就只有全程,不摆控件;数据不满 24h /
+  // 6h 的档不给(给了也和「7 天」一样)。
+  const options: { value: ReplayRange; label: string }[] =
+    d?.fineAvailable === true
+      ? [
+          ...(fineSpan > ZOOM_SEC["6h"]
+            ? [{ value: "6h" as const, label: t("6 小时") }]
+            : []),
+          ...(fineSpan > ZOOM_SEC["24h"]
+            ? [{ value: "24h" as const, label: t("24 小时") }]
+            : []),
+          { value: "7d", label: t("7 天") },
+          { value: "full", label: t("全程") },
+        ]
+      : [];
+  const zoom = range === "6h" || range === "24h" ? ZOOM_SEC[range] : null;
+  const from = d ? (zoom ? Math.max(d.startTs, d.endTs - zoom) : d.startTs) : 0;
+  const to = d ? d.endTs : 0;
+  const tradesShown = d?.trades
+    ? d.trades.filter((x) => x.ts >= from && x.ts <= to).length
+    : 0;
+  const warn = { color: "var(--ww-warn)" };
+
   return (
     <section style={{ marginBottom: "var(--s-4)" }}>
       <div className="ds-card" style={{ overflow: "hidden" }}>
         <SectionBar
           n="01"
           title={t("复盘")}
-          note={t("价格曲线 × 本站告警 × 结算")}
+          note={t("价格曲线 × 本站告警 × 大额成交 × 结算")}
         />
         {!d && (
           // 未加载态:灰底居中带 —— 一个主按钮 + 为什么要点它 + 点完能看到什么。
@@ -1083,10 +1216,10 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
           >
             <button
               className="ds-btn ds-btn--primary"
-              disabled={state.loading}
-              onClick={() => void load()}
+              disabled={loading}
+              onClick={() => void load(null, "7d")}
             >
-              {state.loading ? t("加载中…") : t("拉一次价格曲线")}
+              {loading ? t("加载中…") : t("拉一次价格曲线")}
             </button>
             <span className="ds-hint">
               {t("点一下才拉曲线 —— 这页对上游仍是零请求")}
@@ -1106,20 +1239,65 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
               <Tag>{t("🐣 同批新钱包")}</Tag>
             </span>
             <span className="ds-label" style={{ textTransform: "none" }}>
+              {t("默认近 7 天 · 1 分钟一个点 · 叠上这段时间的全部大额成交")}
+            </span>
+            <span className="ds-label" style={{ textTransform: "none" }}>
               {t("曲线为第一结果一侧 · 另一侧按 1−p 映射（标记带 ↔）")}
             </span>
-            {state.error && (
+            {error && (
               <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-                {t("加载失败：{err}", { err: state.error })}
+                {t("加载失败：{err}", { err: error })}
               </span>
             )}
           </div>
         )}
-        {d && d.series.length > 0 && (
+        {d && (
           <>
-            <div style={{ padding: "var(--s-4)" }}>
-              <ReplayChart d={d} />
-            </div>
+            {(options.length > 0 || d.series.length > 0) && (
+              <div style={{ padding: "var(--s-4)" }}>
+                {options.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--s-2)",
+                      flexWrap: "wrap",
+                      marginBottom:
+                        d.series.length > 0 ? "var(--s-3)" : undefined,
+                    }}
+                  >
+                    <Segmented
+                      options={options}
+                      value={range ?? "7d"}
+                      onChange={pick}
+                      ariaLabel={t("复盘区间")}
+                    />
+                    {loading && <span className="ds-hint">{t("加载中…")}</span>}
+                    {error && (
+                      <span
+                        className="ds-hint"
+                        style={{ color: "var(--ww-down)" }}
+                      >
+                        {t("加载失败：{err}", { err: error })}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {d.series.length > 0 && (
+                  <ReplayChart
+                    d={d}
+                    from={from}
+                    to={to}
+                    zoomed={zoom != null}
+                  />
+                )}
+              </div>
+            )}
+            {d.series.length === 0 && (
+              <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+                {t("该区间没有价格历史点（市场太新或曲线不可用）。")}
+              </div>
+            )}
             <div className="note-strip">
               {/* 坐标口径压成一行「·」串:不读会把另一侧的标记读错位置。
                   未加载态那句 ds-label 说的是同一件事,两者互斥出现。 */}
@@ -1135,63 +1313,187 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   ? ` · ${t("虚线为结算价")}`
                   : ""}
               </div>
+              {/* 曲线从哪来、多细:近 7 天那条只用于展示,告警成绩不读它。 */}
+              <div>
+                {d.view === "7d"
+                  ? t(
+                      "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算",
+                    )
+                  : t("曲线：CLOB，10 分钟一个点")}
+              </div>
+              {d.view === "full" && !d.fineAvailable && (
+                <div>
+                  {t("1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程")}
+                </div>
+              )}
+              {d.view === "7d" && d.earlierMarkers > 0 && (
+                <div>
+                  {t("另有 {n} 条更早的本站告警，切到「全程」看", {
+                    n: d.markersCapped
+                      ? `${d.earlierMarkers}+`
+                      : d.earlierMarkers,
+                  })}
+                </div>
+              )}
+              {/* 下面几条是运行时异常(没取到、取不全),琥珀色,与读法说明分开。 */}
+              {d.fineError && (
+                <div style={warn}>
+                  {t("近 7 天曲线没取到（{err}），先显示全程", {
+                    err: d.fineError,
+                  })}
+                </div>
+              )}
+              {d.seriesTruncated && (
+                <div style={warn}>{t("曲线有一段没拿全，中间可能有缺口")}</div>
+              )}
+              {d.markersCapped &&
+                !(d.view === "7d" && d.earlierMarkers > 0) && (
+                  <div style={warn}>
+                    {d.view === "7d"
+                      ? t("本站告警只标了最近 {n} 条", { n: d.markers.length })
+                      : t("本站告警只标了最早 {n} 条", { n: d.markers.length })}
+                  </div>
+                )}
+              {d.tradesError && (
+                <div style={warn}>
+                  {t("大额成交没取到（{err}），图上只有本站告警", {
+                    err: d.tradesError,
+                  })}
+                </div>
+              )}
+              {d.tradesTruncated && d.trades && (
+                <div style={warn}>
+                  {t("大额成交太多，只叠了最近 {n} 笔", {
+                    n: d.trades.length,
+                  })}
+                </div>
+              )}
               {/* 图例 —— 原来是一句「标记色：💰大单 🏆聪明钱…」:emoji 摆在
                   正文句子中间(readme §1 不允许),而且自称「标记色」却不带一个
                   色样,读者无法把图上的点映射回类型。改成真的色样对照。 */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "var(--s-3)",
-                  flexWrap: "wrap",
-                  marginTop: "var(--s-2)",
-                }}
-              >
-                <span className="ds-label">{t("标记色")}</span>
-                <MarkerKey type="large" label={t("大单")} />
-                <MarkerKey type="smart" label={t("聪明钱")} />
-                <MarkerKey type="consensus" label={t("共识")} />
-                <MarkerKey type="cohort" label={t("同批新钱包")} />
-              </div>
+              {d.series.length > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "var(--s-3)",
+                    flexWrap: "wrap",
+                    marginTop: "var(--s-2)",
+                  }}
+                >
+                  <span className="ds-label">{t("标记色")}</span>
+                  <MarkerKey type="large" label={t("大单")} />
+                  <MarkerKey type="smart" label={t("聪明钱")} />
+                  <MarkerKey type="consensus" label={t("共识")} />
+                  <MarkerKey type="cohort" label={t("同批新钱包")} />
+                </div>
+              )}
+              {d.series.length > 0 &&
+                d.trades &&
+                d.tradeTiersUsd &&
+                d.tradeTiersUsd.length > 0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "var(--s-3)",
+                      flexWrap: "wrap",
+                      marginTop: "var(--s-2)",
+                    }}
+                  >
+                    <span className="ds-label">
+                      {t("空心圈 · 全部大额成交")}
+                    </span>
+                    {d.tradeTiersUsd.map((v) => (
+                      <RingKey
+                        key={v}
+                        r={tradeRadius(v, d.tradeTiersUsd ?? [])}
+                        label={`≥ $${fmtUsd(v)}`}
+                      />
+                    ))}
+                    <span className="muted">
+                      {t("{n} 笔", { n: tradesShown })}
+                    </span>
+                  </div>
+                )}
             </div>
           </>
-        )}
-        {d && d.series.length === 0 && (
-          <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-            {t("该区间没有价格历史点（市场太新或曲线不可用）。")}
-          </div>
         )}
       </div>
     </section>
   );
 }
 
-function ReplayChart({ d }: { d: ReplayData }) {
+function ReplayChart({
+  d,
+  from,
+  to,
+  zoomed,
+}: {
+  d: ReplayData;
+  from: number;
+  to: number;
+  zoomed: boolean;
+}) {
+  const { t } = useLang();
   const W = 720;
   const H = 220;
   const PAD = { l: 42, r: 10, t: 10, b: 22 };
-  const t0 = d.startTs;
-  const t1 = Math.max(d.endTs, t0 + 1);
+  const t0 = from;
+  const t1 = Math.max(to, t0 + 1);
+  const inWin = (ts: number) => ts >= t0 && ts <= t1;
+  // 窗口内的点,外加两侧各一个邻点:放大后线从框外接进来,而不是在框边上凭空
+  // 起笔;伸出框的那一截由 clipPath 剪掉。
+  let lo = d.series.length;
+  let hi = -1;
+  d.series.forEach((s, i) => {
+    if (inWin(s.t)) {
+      if (i < lo) lo = i;
+      hi = i;
+    }
+  });
+  const inside = hi >= lo ? d.series.slice(lo, hi + 1) : [];
+  let drawn: { t: number; p: number }[];
+  if (hi >= lo) {
+    drawn = d.series.slice(Math.max(0, lo - 1), hi + 2);
+  } else {
+    // 窗口里一个点都没有(落在缺口里):只画跨过窗口的那一段。
+    const k = d.series.findIndex((s) => s.t > t1);
+    drawn =
+      k === -1 ? d.series.slice(-1) : d.series.slice(Math.max(0, k - 1), k + 1);
+  }
+  // 不放大时沿用旧规矩:窗口外的标记钉到边上(全程视图的区间本来就按告警定)。
+  const markers = zoomed ? d.markers.filter((m) => inWin(m.ts)) : d.markers;
+  const tiers = d.tradeTiersUsd ?? [];
+  const trades = (d.trades ?? []).filter((x) => inWin(x.ts));
   const ys = [
-    ...d.series.map((s) => s.p),
-    ...d.markers.map((m) => m.price),
+    ...(inside.length > 0 ? inside : drawn).map((s) => s.p),
+    ...markers.map((m) => m.price),
+    ...trades.map((x) => x.price),
     ...(d.resolutionPrice != null ? [d.resolutionPrice] : []),
   ];
   const yMin = Math.max(0, Math.min(...ys) - 0.05);
   const yMax = Math.min(1, Math.max(...ys) + 0.05);
-  const x = (ts: number) =>
+  // 曲线的点不夹:邻点落在框外,由 clipPath 剪;标记、圈和刻度夹到框内。
+  const xRaw = (ts: number) =>
     PAD.l + ((ts - t0) / (t1 - t0)) * (W - PAD.l - PAD.r);
+  const x = (ts: number) => xRaw(Math.min(Math.max(ts, t0), t1));
   const y = (p: number) =>
     PAD.t +
     (1 - (p - yMin) / Math.max(1e-9, yMax - yMin)) * (H - PAD.t - PAD.b);
-  const points = d.series
-    .map((s) => `${x(s.t).toFixed(1)},${y(s.p).toFixed(1)}`)
+  const points = drawn
+    .map((s) => `${xRaw(s.t).toFixed(1)},${y(s.p).toFixed(1)}`)
     .join(" ");
-  const dayLabel = (ts: number) => {
+  // 刻度按跨度换写法:≥2 天只写日期,6 小时以内只写钟点,中间两者都写。
+  const span = t1 - t0;
+  const tickLabel = (ts: number) => {
     const dt = new Date(ts * 1000);
-    return `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}`;
+    const md = `${dt.getMonth() + 1}/${dt.getDate()}`;
+    const hm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+    return span >= 2 * 86_400 ? md : span > 6 * 3600 ? `${md} ${hm}` : hm;
   };
-  const ticks = [t0, t0 + (t1 - t0) / 3, t0 + (2 * (t1 - t0)) / 3, t1];
+  const ticks = [t0, t0 + span / 3, t0 + (2 * span) / 3, t1];
+  const anchors = ["start", "middle", "middle", "end"] as const;
   return (
     // 图表区:1px 边 + 圆角 8(§4),不再套一层卡 —— 外面已经是 01 段那张卡了
     <div
@@ -1208,6 +1510,16 @@ function ReplayChart({ d }: { d: ReplayData }) {
         role="img"
         aria-label="market replay"
       >
+        <defs>
+          <clipPath id="replay-plot">
+            <rect
+              x={PAD.l}
+              y={0}
+              width={W - PAD.l - PAD.r}
+              height={H - PAD.b}
+            />
+          </clipPath>
+        </defs>
         {[yMin, (yMin + yMax) / 2, yMax].map((p) => (
           <g key={p}>
             <line
@@ -1230,17 +1542,17 @@ function ReplayChart({ d }: { d: ReplayData }) {
             </text>
           </g>
         ))}
-        {ticks.map((ts) => (
+        {ticks.map((ts, i) => (
           <text
-            key={ts}
+            key={i}
             x={x(ts)}
             y={H - 6}
-            textAnchor="middle"
+            textAnchor={anchors[i]}
             fontSize={11}
             fill="currentColor"
             opacity={0.6}
           >
-            {dayLabel(ts)}
+            {tickLabel(ts)}
           </text>
         ))}
         {d.resolutionPrice != null && (
@@ -1254,6 +1566,24 @@ function ReplayChart({ d }: { d: ReplayData }) {
             opacity={0.5}
           />
         )}
+        {trades.map((tr, i) => {
+          const fill = tr.mappedFromOtherSide ? 1 - tr.price : tr.price;
+          return (
+            <circle
+              key={`t${i}`}
+              cx={x(tr.ts)}
+              cy={y(tr.price)}
+              r={tradeRadius(tr.usd, tiers)}
+              fill="none"
+              stroke={TRADE_RING}
+              strokeWidth={1.25}
+            >
+              <title>
+                {`${t("大额成交（全市场）")} · ${tr.side} ${tr.outcome} @ ${(fill * 100).toFixed(1)}¢${tr.mappedFromOtherSide ? ` (↔ ${(tr.price * 100).toFixed(1)}¢)` : ""} · $${fmtUsd(tr.usd)} · ${timeLabel(tr.ts)}`}
+              </title>
+            </circle>
+          );
+        })}
         <polyline
           points={points}
           fill="none"
@@ -1261,11 +1591,12 @@ function ReplayChart({ d }: { d: ReplayData }) {
           strokeWidth={1.5}
           strokeLinejoin="round"
           opacity={0.85}
+          clipPath="url(#replay-plot)"
         />
-        {d.markers.map((m, i) => (
+        {markers.map((m, i) => (
           <circle
             key={i}
-            cx={x(Math.min(Math.max(m.ts, t0), t1))}
+            cx={x(m.ts)}
             cy={y(m.price)}
             r={MARKER_RADIUS[m.type] ?? MARKER_RADIUS_FALLBACK}
             fill={MARKER_COLOR[m.type] ?? MARKER_FALLBACK}
@@ -1273,11 +1604,560 @@ function ReplayChart({ d }: { d: ReplayData }) {
             strokeWidth={1}
           >
             <title>
-              {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · $${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""}`}
+              {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · $${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""} · ${timeLabel(m.ts)}`}
             </title>
           </circle>
         ))}
       </svg>
     </div>
+  );
+}
+
+// ---- 03 持仓透视 ------------------------------------------------------------
+// 服务端真相在 /api/market/[conditionId]/holders(lib/marketHolders)。
+
+type HolderRowView = {
+  wallet: string;
+  name: string | null;
+  rank: number;
+  shares: number;
+  avgPrice: number | null;
+  valueUsd: number | null;
+  unrealizedPnlUsd: number | null;
+  bothSides: boolean;
+  smart: {
+    score: number | null;
+    winRate: number | null;
+    isMarketMaker: boolean;
+  } | null;
+};
+type HolderSideView = {
+  tokenId: string;
+  outcomeIndex: number | null;
+  outcome: string | null;
+  capped: boolean;
+  listedCount: number;
+  listedValueUsd: number;
+  smartCount: number;
+  smartValueUsd: number;
+  holders: HolderRowView[];
+};
+type HoldersData = {
+  limitPerSide: number;
+  sides: HolderSideView[];
+  bothSidesWallets: number;
+  burnAddressExcluded: boolean;
+  openInterestUsd: number | null;
+  topN: number;
+  topShareOfOi: number | null;
+  closed: boolean;
+  fetchedAt: number;
+  error?: string;
+};
+
+// 收起时每边印前几名。池内聪明钱不论排第几都印 —— KPI 写着「聪明钱 2 人」,
+// 读者下一眼就要找是谁,不该让他先点展开。
+const HOLDERS_COLLAPSED = 10;
+const holderShownCollapsed = (h: HolderRowView) =>
+  h.rank <= HOLDERS_COLLAPSED || h.smart != null;
+
+function HoldersSection({ conditionId }: { conditionId: string }) {
+  const { lang, t } = useLang();
+  const dtLocale = lang === "en" ? "en-US" : "zh-CN";
+  const [state, setState] = useState<{
+    loading: boolean;
+    data: HoldersData | null;
+    error: string | null;
+  }>({ loading: false, data: null, error: null });
+  const [expanded, setExpanded] = useState(false);
+
+  const load = async () => {
+    setState({ loading: true, data: null, error: null });
+    try {
+      const res = await fetch(`/api/market/${conditionId}/holders`);
+      const json = (await res.json()) as HoldersData;
+      if (!res.ok || json.error) {
+        setState({
+          loading: false,
+          data: null,
+          error: json.error ?? `HTTP ${res.status}`,
+        });
+        return;
+      }
+      setState({ loading: false, data: json, error: null });
+    } catch (e) {
+      setState({
+        loading: false,
+        data: null,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
+  const d = state.data;
+  const sideName = (s: HolderSideView) =>
+    s.outcome ??
+    (s.outcomeIndex != null ? `#${s.outcomeIndex}` : t("结果未知"));
+  const totalRows = d ? d.sides.reduce((n, s) => n + s.holders.length, 0) : 0;
+  const collapsedRows = d
+    ? d.sides.reduce(
+        (n, s) => n + s.holders.filter(holderShownCollapsed).length,
+        0,
+      )
+    : 0;
+  return (
+    <section style={{ marginBottom: "var(--s-4)" }}>
+      <div className="ds-card" style={{ overflow: "hidden" }}>
+        <SectionBar
+          n="03"
+          title={t("持仓透视")}
+          note={t("官方持仓快照 · 每边前 {n} 名", {
+            n: d?.limitPerSide ?? 100,
+          })}
+        />
+        {!d && (
+          // 未加载态与 01 同一套:按钮 + 为什么要点 + 点完能看到什么。按钮是
+          // 次级钮 —— 本屏唯一的蓝底主按钮留给 01 段。
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "10px",
+              padding: "var(--s-5) var(--s-4)",
+              background: "var(--ww-surface-muted)",
+              textAlign: "center",
+            }}
+          >
+            <button
+              type="button"
+              className="ds-btn"
+              disabled={state.loading}
+              onClick={() => void load()}
+            >
+              {state.loading ? t("加载中…") : t("拉一次持有人")}
+            </button>
+            <span className="ds-hint">
+              {t("点一下才查持有人 —— 这页对上游仍是零请求")}
+            </span>
+            <span className="ds-label" style={{ textTransform: "none" }}>
+              {t(
+                "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记",
+              )}
+            </span>
+            {state.error && (
+              <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
+                {t("加载失败：{err}", { err: state.error })}
+              </span>
+            )}
+          </div>
+        )}
+        {d && d.sides.length === 0 && (
+          <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+            {t("上游没有这个市场的持仓数据")}
+          </div>
+        )}
+        {d && d.sides.length > 0 && (
+          <>
+            {/* 卡内 KPI:未平仓量(+ 前 N 名占比)与两边的聪明钱持仓。格线与
+                落地页「卡里会告诉你」那组同一个写法。 */}
+            <section
+              className="kpi"
+              style={{
+                border: 0,
+                borderRadius: 0,
+                boxShadow: "none",
+                borderBottom: "1px solid var(--ww-border)",
+              }}
+            >
+              {d.openInterestUsd != null && (
+                <StatCard label={t("未平仓量")}>
+                  <div className="kpi-value">${fmtUsd(d.openInterestUsd)}</div>
+                  {d.topShareOfOi != null && (
+                    <div className="kpi-sub">
+                      {t("前 {n} 名持有人占 {p}%", {
+                        n: d.topN,
+                        p: Math.round(d.topShareOfOi * 100),
+                      })}
+                    </div>
+                  )}
+                </StatCard>
+              )}
+              {d.sides.map((s) => (
+                <StatCard
+                  key={s.tokenId}
+                  label={t("{o} · 聪明钱持仓", { o: sideName(s) })}
+                >
+                  <div className="kpi-value">${fmtUsd(s.smartValueUsd)}</div>
+                  <div className="kpi-sub">
+                    {s.capped
+                      ? t("{n} 人 · 前 {m} 名共 ${v}", {
+                          n: s.smartCount,
+                          m: s.listedCount,
+                          v: fmtUsd(s.listedValueUsd),
+                        })
+                      : t("{n} 人 · 列出的 {m} 人共 ${v}", {
+                          n: s.smartCount,
+                          m: s.listedCount,
+                          v: fmtUsd(s.listedValueUsd),
+                        })}
+                  </div>
+                </StatCard>
+              ))}
+            </section>
+            <div
+              className="ds-table-wrap"
+              style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
+            >
+              <table className="ds-table">
+                <thead>
+                  <tr>
+                    <th>{t("结果")}</th>
+                    <th>{t("钱包")}</th>
+                    <th className="is-right">{t("份额")}</th>
+                    <th
+                      className="is-right"
+                      title={t("建仓成本 ÷ 份额，不含手续费，与浮动盈亏同口径")}
+                    >
+                      {t("建仓均价")}
+                    </th>
+                    <th className="is-right">{t("市值")}</th>
+                    <th className="is-right">{t("浮动盈亏")}</th>
+                    <th className="is-right">{t("评分/胜率")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.sides.flatMap((s) =>
+                    (expanded
+                      ? s.holders
+                      : s.holders.filter(holderShownCollapsed)
+                    ).map((h, i) => (
+                      <tr key={`${s.tokenId}:${h.wallet}`}>
+                        {/* 组首行才印结果名,与 02 同一个分组写法 */}
+                        <td data-label={t("结果")}>
+                          {i === 0 ? sideName(s) : ""}
+                        </td>
+                        <td data-label={t("钱包")}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "var(--s-2)",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <span className="faint mono">#{h.rank}</span>
+                            <WalletLink
+                              address={h.wallet}
+                              title={
+                                h.name
+                                  ? t(
+                                      "{name} · {address} · 新标签打开钱包档案",
+                                      {
+                                        name: h.name,
+                                        address: h.wallet,
+                                      },
+                                    )
+                                  : undefined
+                              }
+                            >
+                              {shortWallet(h.wallet)}
+                            </WalletLink>
+                            {h.name && (
+                              <span
+                                className="muted"
+                                style={{
+                                  maxWidth: 160,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {h.name}
+                              </span>
+                            )}
+                            {h.smart?.isMarketMaker && (
+                              <span
+                                title={t(
+                                  "做市机器人：池内保留但不计入共识/分歧投票",
+                                )}
+                                style={{ display: "inline-flex" }}
+                              >
+                                <Tag variant="warn">{t("🤖 做市")}</Tag>
+                              </span>
+                            )}
+                            {/* 单边毛持仓会把对冲仓读成方向仓 → 需留神的读数,琥珀 */}
+                            {h.bothSides && (
+                              <span
+                                title={t(
+                                  "这个钱包在另一边的名单里也有持仓：这里的份额是这一边的毛持仓，不是净方向。",
+                                )}
+                                style={{ display: "inline-flex" }}
+                              >
+                                <Tag variant="warn">{t("两边都持")}</Tag>
+                              </span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="mono is-right" data-label={t("份额")}>
+                          {fmtShares(h.shares)}
+                        </td>
+                        {/* 成本类数字一律中性色:建仓均价不是盈亏 */}
+                        <td
+                          className="mono is-right"
+                          data-label={t("建仓均价")}
+                        >
+                          {h.avgPrice != null ? (
+                            fmtCents(h.avgPrice)
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td className="mono is-right" data-label={t("市值")}>
+                          {h.valueUsd != null ? (
+                            `$${fmtUsd(h.valueUsd)}`
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td
+                          className="mono is-right"
+                          data-label={t("浮动盈亏")}
+                        >
+                          {/* 涨跌色挂在 span 上:挂在 td 上会被 .ds-table td 的
+                              正文色(特异性更高)盖掉 */}
+                          {h.unrealizedPnlUsd != null ? (
+                            <span
+                              className={
+                                h.unrealizedPnlUsd >= 0 ? "up" : "down"
+                              }
+                            >
+                              {fmtSignedUsdCompact(h.unrealizedPnlUsd)}
+                            </span>
+                          ) : (
+                            <span className="faint">—</span>
+                          )}
+                        </td>
+                        <td
+                          className="mono is-right"
+                          data-label={t("评分/胜率")}
+                        >
+                          {h.smart == null ? (
+                            <span className="faint">·</span>
+                          ) : (
+                            <>
+                              {h.smart.score != null ? (
+                                Math.round(h.smart.score)
+                              ) : (
+                                <span className="faint">—</span>
+                              )}
+                              {h.smart.winRate != null
+                                ? ` / ${Math.round(h.smart.winRate * 100)}%`
+                                : ""}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    )),
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {(expanded || totalRows > collapsedRows) && (
+              <div
+                style={{
+                  padding: "var(--s-3) var(--s-4)",
+                  borderTop: "1px solid var(--ww-border)",
+                }}
+              >
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--sm"
+                  onClick={() => setExpanded((x) => !x)}
+                >
+                  {expanded
+                    ? t("收起，每边只看前 {n} 名", { n: HOLDERS_COLLAPSED })
+                    : t("展开全部 {total} 行（还有 {rest} 条）", {
+                        total: totalRows,
+                        rest: totalRows - collapsedRows,
+                      })}
+                </button>
+              </div>
+            )}
+            {/* 不读就会把数字读错的口径,按会改读数的程度排:先口径差异,
+                再毛持仓/成本口径,最后是只在部分市场出现的两句。 */}
+            <div className="note-strip">
+              <div>
+                {t(
+                  "官方持仓快照（{time}），每边按份额取前 {n} 名；和 02 段按近 24h 成交推出来的留存敞口不是一个口径。",
+                  { time: fmtTime(d.fetchedAt, dtLocale), n: d.limitPerSide },
+                )}
+              </div>
+              <div>
+                {t(
+                  "份额是这一边的毛持仓，两边都持有的钱包两边各列一次 · 均价与盈亏按不含手续费的成本算，上游成本为 0 的记「—」 · 🤖 做市不计入聪明钱合计 · 评分只有本站聪明钱池成员才有",
+                )}
+              </div>
+              {d.burnAddressExcluded && (
+                <div>
+                  {t(
+                    "已剔除负风险转换的 No 销毁地址：转换掉的 No 份额会转到那里作废，它不是持有人。",
+                  )}
+                </div>
+              )}
+              {d.closed && (
+                <div>{t("市场已结算：这里只剩还没赎回的仓位。")}</div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// 市场卡「结算进度」(2026-11-03,/v2/resolutions)。挂在页头标签行,点一下查
+// 1 次上游 —— 与 01 复盘、03 持仓透视同一条纪律。只展示 UMA 走到哪一步:
+// 本站的结算判定(gamma closed + 非争议)一个字不改。
+function ResolutionProgress({
+  conditionId,
+  outcomes,
+}: {
+  conditionId: string;
+  outcomes: string[];
+}) {
+  const { lang, t } = useLang();
+  const dtLocale = lang === "en" ? "en-US" : "zh-CN";
+  const [s, setS] = useState<{
+    loading: boolean;
+    loaded: boolean;
+    state: ResolutionState | null;
+    error: string | null;
+  }>({ loading: false, loaded: false, state: null, error: null });
+
+  const load = async () => {
+    setS({ loading: true, loaded: false, state: null, error: null });
+    try {
+      const res = await fetch(`/api/market/${conditionId}/resolution`);
+      const json = (await res.json()) as {
+        state?: ResolutionState | null;
+        error?: string;
+      };
+      if (!res.ok || json.error) {
+        setS({
+          loading: false,
+          loaded: false,
+          state: null,
+          error: json.error ?? `HTTP ${res.status}`,
+        });
+        return;
+      }
+      setS({
+        loading: false,
+        loaded: true,
+        state: json.state ?? null,
+        error: null,
+      });
+    } catch (e) {
+      setS({
+        loading: false,
+        loaded: false,
+        state: null,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  };
+
+  const when = (sec: number) =>
+    new Date(sec * 1000).toLocaleString(dtLocale, {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  const label = (v: Verdict | null): string | null =>
+    v == null
+      ? null
+      : v.kind === "split"
+        ? t("五五开")
+        : (outcomes[v.index] ?? t("第 {n} 个结果", { n: v.index + 1 }));
+
+  if (!s.loaded) {
+    return (
+      <>
+        <button
+          className="ds-btn ds-btn--sm"
+          disabled={s.loading}
+          onClick={() => void load()}
+          title={t(
+            "只展示 UMA 结算走到哪一步，不改本站的结算判定 · 点一下查 1 次上游",
+          )}
+        >
+          {s.loading ? t("查询中…") : t("查结算进度")}
+        </button>
+        {s.error && (
+          <span title={s.error} style={{ color: "var(--ww-down)" }}>
+            {t("结算进度没查到，稍后再试")}
+          </span>
+        )}
+      </>
+    );
+  }
+
+  const st = s.state;
+  if (st == null) return <span>{t("上游没有这个市场的结算记录")}</span>;
+  const v = label(st.verdict);
+  const bits: string[] = [];
+  let tag: ReactNode;
+  switch (st.phase) {
+    case "pending":
+      tag = <Tag>{t("结算：待提议")}</Tag>;
+      break;
+    case "proposed":
+      tag = <Tag>{t("结算：挑战期")}</Tag>;
+      if (v) bits.push(t("提议 {o}", { o: v }));
+      if (st.expectedAt != null) {
+        bits.push(t("预计 {t}", { t: when(st.expectedAt) }));
+      }
+      break;
+    case "challenged":
+      tag = <Tag variant="warn">{t("结算：被质疑")}</Tag>;
+      if (v) bits.push(t("被质疑的提议 {o}", { o: v }));
+      if (st.updatedAt != null) {
+        bits.push(t("自 {t}", { t: when(st.updatedAt) }));
+      }
+      bits.push(t("等重新提议"));
+      break;
+    case "disputed":
+      tag = <Tag variant="warn">{t("结算：UMA 投票中")}</Tag>;
+      if (v) bits.push(t("被争议的提议 {o}", { o: v }));
+      if (st.updatedAt != null) {
+        bits.push(t("自 {t}", { t: when(st.updatedAt) }));
+      }
+      break;
+    case "resolved":
+      tag = <Tag>{t("结算：已结算")}</Tag>;
+      if (v) bits.push(t("结果 {o}", { o: v }));
+      break;
+    default:
+      tag = <Tag>{t("结算状态 {s}", { s: st.status })}</Tag>;
+  }
+  return (
+    <>
+      <span
+        title={t(
+          "UMA 结算进度（Polymarket 官方结算接口），只展示，不改本站的结算判定；预计时间是上游估计，不是保证",
+        )}
+        style={{ display: "inline-flex", alignItems: "center" }}
+      >
+        {tag}
+      </span>
+      {bits.length > 0 && <span>{bits.join(" · ")}</span>}
+      {st.extendedReview && <Tag variant="warn">{t("超时复核中")}</Tag>}
+      {st.contested && st.phase !== "challenged" && st.phase !== "disputed" && (
+        <Tag>{t("曾被质疑")}</Tag>
+      )}
+    </>
   );
 }

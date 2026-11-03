@@ -3,6 +3,7 @@ import { openDb } from "./db";
 import {
   fetchEventCategories,
   fetchMarketMeta,
+  fetchNegRiskFlags,
   getEventCategories,
   readEventCategories,
   getMarketMeta,
@@ -232,6 +233,79 @@ describe("fetchMarketMeta", () => {
     vi.stubGlobal("fetch", fetchMock);
     await fetchMarketMeta(ids);
     expect(fetchMock).toHaveBeenCalledTimes(2); // 20 + 5
+  });
+});
+
+describe("fetchNegRiskFlags(未平仓量快照用)", () => {
+  // 2026-11-03 线上实测的两个市场:电竞对局是二元盘(negRisk false),
+  // 「Balance of Power」是一个事件下几个互斥结果的盘(negRisk true)。
+  const BINARY =
+    "0xe1842742b4772501d95537dc870a6d7eae64c2d85e1d7281476f20834bc0dc5c";
+  const NEG_RISK =
+    "0x16c63b7cc37f012b9f59ee164ec03877914c701d06d48291ae8d6fc08a088b0d";
+
+  it("reads the boolean per market, keyed lower-case", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        gammaRow(BINARY, { negRisk: false }),
+        gammaRow(NEG_RISK, { negRisk: true }),
+      ],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchNegRiskFlags([
+      BINARY.toUpperCase().replace("0X", "0x"),
+      NEG_RISK,
+    ]);
+    expect(out).toEqual({ [BINARY]: false, [NEG_RISK]: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks for the missing ones again with closed=true", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [gammaRow(BINARY, { negRisk: false })],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [gammaRow(NEG_RISK, { negRisk: true, closed: true })],
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchNegRiskFlags([BINARY, NEG_RISK]);
+    expect(out).toEqual({ [BINARY]: false, [NEG_RISK]: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = fetchMock.mock.calls[1][0] as string;
+    expect(second).toContain("closed=true");
+    expect(second).toContain(`condition_ids=${NEG_RISK}`);
+    expect(second).not.toContain(BINARY);
+  });
+
+  it("leaves out markets whose flag is not a boolean: unknown is not false", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        gammaRow(BINARY), // 没有 negRisk 字段
+        gammaRow(NEG_RISK, { negRisk: "true" }),
+      ],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchNegRiskFlags([BINARY, NEG_RISK])).toEqual({});
+    // 两个都没查到,所以 closed=true 又问了一次
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed chunk is skipped, not thrown", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({ ok: false, status: 400, json: async () => ({}) }),
+    );
+    expect(await fetchNegRiskFlags([BINARY])).toEqual({});
+    warnSpy.mockRestore();
   });
 });
 
