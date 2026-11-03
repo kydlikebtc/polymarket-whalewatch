@@ -38,6 +38,27 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — All-in P/L beside the score
+
+The net P/L the score reads is Polymarket's profile figure (`trade_pnl`): before fees, without maker rebates
+or liquidity rewards. The dossier's P/L breakdown already showed the all-in figure (`economic_pnl`), but for one
+wallet at a time and only after a click. kyd decided the two coexist: the score keeps its basis, and the all-in
+figure is shown next to it wherever the pool is listed.
+
+- **Where.** The dossier's 净盈亏 card gains a last line, 全口径 (all-in). The pool table on `/discovery` and the
+  whitelist dialog on `/consensus` gain a 全口径盈亏 (all-in P/L) column after 净盈亏, coloured by sign like it,
+  with a note that the score uses the column to its left. The tooltip on a wallet's track-record badge gains one
+  line with the all-in figure.
+- **No extra request.** `economic_pnl` comes from the same `/v2/user-pnl` read as the net P/L, and the cached
+  track record (`wallet_stats`) keeps it in a new column, `economic_pnl`. Rows cached before the column show `—`
+  until their next refresh, within 24 hours; there is no version bump, so the pool is not refetched all at once.
+  Each figure is the newest number in the series on its own. A value the series has not covered yet is never
+  read as zero, and there is no fallback to the settled sum, which is neither after fees nor inclusive of
+  rebates.
+
+**Display only.** The score, the admission check, consensus votes, alerts and pushes still read the net P/L, so
+no published number changes. The suite is now 3376 tests across 264 files.
+
 ### 2026-11-03 — Market pulse: open interest, and whether the money stayed
 
 A sixth tab on `/pulse`: 06 未平仓量 · 钱有没有留在市场里 (open interest · did the money stay in the market).

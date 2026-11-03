@@ -19,6 +19,7 @@ const stats = (over: Partial<WalletStats> = {}): WalletStats => ({
   truncated: false,
   marketsTraded: 20,
   isMarketMaker: false,
+  economicPnl: null,
   ...over,
 });
 
@@ -66,6 +67,7 @@ describe("computeWalletStats", () => {
       truncated: false,
       marketsTraded: null,
       isMarketMaker: false,
+      economicPnl: null,
     });
   });
 
@@ -132,6 +134,18 @@ describe("computeWalletStats", () => {
     expect(human.isMarketMaker).toBe(false);
     expect(human.marketsTraded).toBe(200);
   });
+
+  it("carries the all-in P/L through as given, with no settled-sum fallback", () => {
+    const closed = [{ realizedPnl: 200, totalBought: 1000, avgPrice: 0.5 }];
+    // Net P/L unknown → it falls back to the settled sum; the all-in figure
+    // has no such fallback (the sum is neither after fees nor with rebates).
+    const fallback = computeWalletStats(closed, false);
+    expect(fallback.netPnl).toBe(200);
+    expect(fallback.economicPnl).toBeNull();
+    const both = computeWalletStats(closed, false, [], 150, 20, 175);
+    expect(both.netPnl).toBe(150);
+    expect(both.economicPnl).toBe(175);
+  });
 });
 
 describe("fetchUserPnl (/v2/user-pnl)", () => {
@@ -166,30 +180,58 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
       "fetch",
       series([pt(1, 100), pt(2, 250), pt(3, -40)]), // net can be negative
     );
-    expect(await fetchUserPnl("0xabc")).toBe(-40);
+    expect((await fetchUserPnl("0xabc")).tradePnl).toBe(-40);
   });
 
-  it("reads trade_pnl (the profile curve), not the other pnl fields", async () => {
+  it("reads trade_pnl (the profile curve) as the net P/L and economic_pnl beside it, not the other pnl fields", async () => {
     vi.stubGlobal(
       "fetch",
       series([pt(1, 7, { realized_pnl: 1, position_pnl: 2, economic_pnl: 3 })]),
     );
-    expect(await fetchUserPnl("0xabc")).toBe(7);
+    expect(await fetchUserPnl("0xabc")).toEqual({
+      tradePnl: 7,
+      economicPnl: 3,
+    });
   });
 
   it("skips trailing points whose source is not covered yet (null)", async () => {
     vi.stubGlobal("fetch", series([pt(1, 100), pt(2, 120), pt(3, null)]));
-    expect(await fetchUserPnl("0xabc")).toBe(120);
+    expect((await fetchUserPnl("0xabc")).tradePnl).toBe(120);
   });
 
-  it("returns null when no point carries a number, so the caller falls back to the settled sum", async () => {
+  it("takes each field's newest number on its own: an uncovered economic_pnl falls back to an older point, never to 0", async () => {
+    vi.stubGlobal(
+      "fetch",
+      series([
+        pt(1, 100, { economic_pnl: 90 }),
+        pt(2, 120, { economic_pnl: null }),
+      ]),
+    );
+    expect(await fetchUserPnl("0xabc")).toEqual({
+      tradePnl: 120,
+      economicPnl: 90,
+    });
+    vi.stubGlobal(
+      "fetch",
+      series([
+        pt(1, 100, { economic_pnl: null }),
+        pt(2, 120, { economic_pnl: "x" }),
+      ]),
+    );
+    expect(await fetchUserPnl("0xabc")).toEqual({
+      tradePnl: 120,
+      economicPnl: null,
+    });
+  });
+
+  it("returns a null net P/L when no point carries a number, so the caller falls back to the settled sum", async () => {
     for (const points of [
       [],
       [pt(1, null)],
       [{ timestamp: 1, trade_pnl: "x" }],
     ]) {
       vi.stubGlobal("fetch", series(points));
-      expect(await fetchUserPnl("0xabc")).toBeNull();
+      expect((await fetchUserPnl("0xabc")).tradePnl).toBeNull();
     }
     vi.stubGlobal(
       "fetch",
@@ -197,7 +239,10 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         .fn()
         .mockResolvedValue({ ok: true, json: async () => ({ data: null }) }),
     );
-    expect(await fetchUserPnl("0xabc")).toBeNull();
+    expect(await fetchUserPnl("0xabc")).toEqual({
+      tradePnl: null,
+      economicPnl: null,
+    });
     // The legacy host's bare [{t,p}] array is not a v2 body.
     vi.stubGlobal(
       "fetch",
@@ -205,7 +250,10 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         .fn()
         .mockResolvedValue({ ok: true, json: async () => [{ t: 1, p: 5 }] }),
     );
-    expect(await fetchUserPnl("0xabc")).toBeNull();
+    expect(await fetchUserPnl("0xabc")).toEqual({
+      tradePnl: null,
+      economicPnl: null,
+    });
   });
 
   it("throws on a non-transient non-ok response (caller catches and falls back)", async () => {
@@ -268,6 +316,7 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
     expect(s?.winRate).toBeNull(); // truncated → winner-biased slice suppressed
     expect(s?.roi).toBeNull();
     expect(s?.netPnl).toBeNull(); // the P0 guard: inflated sum suppressed
+    expect(s?.economicPnl).toBeNull(); // unknown stays unknown, no fallback
     // One request per list now (v1 needed 20 pages of 50 for this budget).
     const positionsCalls = fetchMock.mock.calls.filter((c) =>
       String(c[0]).includes("/v2/positions?"),
@@ -290,7 +339,15 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
         return {
           ok: true,
           json: async () => ({
-            data: { points: [{ timestamp: 1, trade_pnl: 16_800_000 }] },
+            data: {
+              points: [
+                {
+                  timestamp: 1,
+                  trade_pnl: 16_800_000,
+                  economic_pnl: 17_250_000,
+                },
+              ],
+            },
           }),
         };
       if (url.includes("/v2/positions?")) {
@@ -308,6 +365,8 @@ describe("fetchWalletStats orchestration (real fetcher, P0 fallback wiring)", ()
     expect(s?.winRate).toBeNull();
     expect(s?.roi).toBeNull();
     expect(s?.netPnl).toBe(16_800_000); // authoritative netPnl still populated
+    // The all-in figure rides along from the same request (display only).
+    expect(s?.economicPnl).toBe(17_250_000);
     expect(paginationSpy).not.toHaveBeenCalled(); // settled reads skipped
   });
 });
@@ -636,6 +695,35 @@ describe("getWalletStats", () => {
     });
     expect(second["0xaaa"]).toEqual(stats());
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("round-trips the all-in P/L through the cache beside the net P/L", async () => {
+    const db = openDb(":memory:");
+    const fetcher = vi.fn(async () =>
+      stats({ netPnl: 1000, economicPnl: 1234 }),
+    );
+    await getWalletStats(db, ["0xAAA"], { fetcher, nowSec: 1000 });
+    const second = await getWalletStats(db, ["0xAAA"], {
+      fetcher,
+      nowSec: 1000 + 100,
+    });
+    expect(second["0xaaa"]).toMatchObject({ netPnl: 1000, economicPnl: 1234 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("a row cached before the all-in column reads it as unknown and is NOT refetched early", async () => {
+    const db = openDb(":memory:");
+    db.prepare(
+      `INSERT INTO wallet_stats (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at)
+       VALUES ('0xaaa', 0.6, 1000, 0.2, 10, 0, 20, 1000)`,
+    ).run();
+    const fetcher = vi.fn(async () => stats({ economicPnl: 1 }));
+    const r = await getWalletStats(db, ["0xAAA"], {
+      fetcher,
+      nowSec: 1000 + 100,
+    });
+    expect(r["0xaaa"]).toMatchObject({ netPnl: 1000, economicPnl: null });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("refetches after the TTL expires", async () => {

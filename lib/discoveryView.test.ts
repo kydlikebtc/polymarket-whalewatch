@@ -47,6 +47,10 @@ describe("buildDiscoveryView", () => {
     db.prepare(
       "INSERT INTO wallet_stats (wallet, markets_traded, fetched_at) VALUES ('0xbot', 5000, 900)",
     ).run();
+    // 0xdone's cached record carries the all-in P/L beside the net P/L.
+    db.prepare(
+      "INSERT INTO wallet_stats (wallet, realized_pnl, economic_pnl, fetched_at) VALUES ('0xdone', 12000, 11500, 900)",
+    ).run();
 
     const v = buildDiscoveryView(db, 2_000);
 
@@ -79,10 +83,18 @@ describe("buildDiscoveryView", () => {
     );
     // Upstream funnel evidence rides along on the member row.
     expect(done.evidence).toHaveLength(1);
+    // The all-in P/L sits beside the net P/L the score used; neither moves.
+    expect(done).toMatchObject({
+      score: 61,
+      netPnl: 12000,
+      economicPnl: 11500,
+    });
     expect(done.evidence[0].channel).toBe("early_winner");
     const board = v.members.find((m) => m.address === "0xboard")!;
     expect(board.tags.some((t) => t.key === "src:leaderboard")).toBe(true);
     expect(board.evidence).toHaveLength(0);
+    // No wallet_stats row yet → the all-in P/L is unknown, not zero.
+    expect(board.economicPnl).toBeNull();
     expect(v.counts).toEqual({
       evidenceRows: 5,
       candidateWallets: 2, // 0xcand + 0xbot — 0xdone counts in the pool, not the funnel

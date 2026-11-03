@@ -15,7 +15,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, dedup_key TEXT, payload TEXT, created_at INTEGER);
     CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS wallet_age (wallet TEXT PRIMARY KEY, first_ts INTEGER, fetched_at INTEGER);
-    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER);
+    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER, economic_pnl REAL);
     CREATE TABLE IF NOT EXISTS market_meta (condition_id TEXT PRIMARY KEY, meta_json TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS event_category (event_slug TEXT PRIMARY KEY, category TEXT, subcategory TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS consensus_state (condition_id TEXT, outcome TEXT, wallet_count INTEGER, total_usd REAL, last_alert_ts INTEGER, PRIMARY KEY (condition_id, outcome));
@@ -150,6 +150,16 @@ export function openDb(path = "data.sqlite") {
     db.prepare(
       "ALTER TABLE wallet_stats ADD COLUMN markets_traded INTEGER",
     ).run();
+  } catch {
+    // column already present
+  }
+  // ...and economic_pnl (2026-11-03): the all-in P/L read from the same
+  // user-pnl request as the net P/L, shown beside the score and never in it.
+  // No wallet_stats_v bump: nothing cached changes meaning, so old rows just
+  // read NULL (unknown) until their next 24h refresh instead of the whole
+  // pool refetching at once.
+  try {
+    db.prepare("ALTER TABLE wallet_stats ADD COLUMN economic_pnl REAL").run();
   } catch {
     // column already present
   }

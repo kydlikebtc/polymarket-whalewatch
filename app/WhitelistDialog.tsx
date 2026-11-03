@@ -16,6 +16,8 @@ type Row = {
   score: number | null;
   winRate: number | null;
   netPnl: number | null;
+  // All-in P/L beside the score's net P/L; display only. Absent/null = unknown.
+  economicPnl?: number | null;
   isWhitelist: boolean;
   // MM-tagged pool members keep membership but never vote in consensus /
   // disagreement (P0.5) — badged so the pool count stays explainable.
@@ -32,8 +34,9 @@ function shortWallet(w: string): string {
 type Scope = "all" | "voting" | "mm";
 
 // Clickable smart-money whitelist: searchable list of addresses (each links to
-// the wallet dossier) with score / win-rate / realized PnL. Fetched once on
-// first open and kept for the session.
+// the wallet dossier) with score / win-rate / net PnL, and the all-in PnL
+// beside it (display only). Fetched once on first open and kept for the
+// session.
 export function WhitelistDialog({
   open,
   onClose,
@@ -193,6 +196,17 @@ export function WhitelistDialog({
                 <th className="is-right" style={{ width: 130 }}>
                   {t("净盈亏")}
                 </th>
+                {/* 口径收进表头 title(本弹窗没有 (?) 标记):它解释「是什么」,
+                    不改变读数。 */}
+                <th
+                  className="is-right"
+                  style={{ width: 130 }}
+                  title={t(
+                    "扣了手续费，算上返佣和奖励（官方 economic_pnl）。只展示，评分按左边的净盈亏算。",
+                  )}
+                >
+                  {t("全口径盈亏")}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -277,6 +291,26 @@ export function WhitelistDialog({
                       <span className="muted">—</span>
                     )}
                   </td>
+                  <td
+                    className="is-right"
+                    data-label={t("全口径盈亏")}
+                    style={
+                      r.economicPnl != null
+                        ? {
+                            color:
+                              r.economicPnl >= 0
+                                ? "var(--ww-up)"
+                                : "var(--ww-down)",
+                          }
+                        : undefined
+                    }
+                  >
+                    {r.economicPnl != null ? (
+                      fmtSignedUsdCompact(r.economicPnl)
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -287,7 +321,7 @@ export function WhitelistDialog({
               的设计理由是方法论，不占正文。 */}
           <div className="note-strip">
             {t(
-              "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 净盈亏的「—」是判不了、不是 0。",
+              "「无投票权」= 做市机器人：库存再平衡不是方向性观点，不计入共识 / 分歧投票。评分 / 胜率 / 两列盈亏的「—」是判不了、不是 0。",
             )}
           </div>
         </div>

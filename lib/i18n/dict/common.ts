@@ -51,6 +51,8 @@ export const DICT_COMMON: Record<string, string> = {
   " · ROI {roi}%": " · ROI {roi}%",
   "\n盈亏数字为净盈亏（已实现+浮动，官方 user-pnl 口径），非上面的已结算口径":
     "\nPnL figure is net PnL (realized + unrealized, official user-pnl basis), not the settled-only basis above",
+  "\n全口径 {v}：扣了手续费，算上返佣和奖励（只展示，评分不用它）":
+    "\nAll-in {v}: after fees, with rebates and rewards (shown only; the score doesn't use it)",
 
   // SoundToggle / Modal / HoldingCell
   "新增记录时播放气泡提示音（点击关闭）":
