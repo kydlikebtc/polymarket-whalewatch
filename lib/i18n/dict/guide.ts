@@ -75,6 +75,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Replay time machine: for settled markets, click to load the full timeline — price curve × this site's alert moments × settlement.",
   "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量。":
     "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
+  "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
+    "Resolution: for a market past its end date or with UMA activity, one click in the header shows how far resolution has got — which side was proposed, when it is expected to settle, and whether it was challenged. Display only: it does not change how this site settles anything.",
   "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
     'Enter from any table row\'s "market signal card" link, or search on the /market index; URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
@@ -236,12 +238,16 @@ export const DICT_GUIDE: Record<string, string> = {
     "Published signals aggregate into a 30-day record per tier: count, wins, excess vs market, and σ.",
   "每日 digest 存证链：当天信号集合的哈希尾巴公开可见，事后无法悄悄改历史。":
     "The daily digest chain: the hash tail of each day's signal set is public — history cannot be quietly rewritten afterwards.",
+  "结算雷达：已发布、还没结算的信号所在市场走到 UMA 结算的哪一步——「即将结算」列挑战期里的提议，「争议中」列被质疑或交 UMA 投票的市场。":
+    'Settlement radar: how far UMA resolution has got on the markets behind published signals that have not settled yet — "settling soon" lists proposals in their challenge window, "contested" lists markets whose proposal was challenged or went to a UMA vote.',
   "订阅方对账：拿存证尾巴与 API 返回比对；嵌入卡 /embed/record 可贴进任何页面。":
     "Subscribers reconcile by comparing the digest tail with API responses; the /embed/record card drops into any page.",
   "wins/implied/excess 全是条数量纲的价格调整口径——不是「买了就赚这么多」。":
     'wins/implied/excess are all in per-signal price-adjusted units — not "buy and earn this much".',
   "|excess| < 2×sd 的档位页面自己会写「仍在运气范围内」——这行字消失才值得警惕。":
     'Tiers with |excess| < 2×sd say "still within luck\'s range" on the page itself — worry when that line disappears.',
+  "雷达上的提议不是结果：挑战期内可被质疑，战绩只在结算回填后记账；预计结算时间是上游估计，不是保证。":
+    "A proposal on the radar is not a result: it can be challenged during its window, the record only counts a signal once its settlement is backfilled, and the expected settlement time is an upstream estimate, not a deadline.",
 
   // -------- 钱包档案
   "任意地址的完整画像——战绩、持仓、行为指纹与判决。":

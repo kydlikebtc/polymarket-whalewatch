@@ -206,6 +206,10 @@ was the fix that eliminated phantom "net buys". `marketCard.ts` is shared verbat
 side, with P&L) and open interest, loaded on click from the market card through
 `/api/market/[conditionId]/holders`. It drops the neg-risk adapter's No-token burn address, which the
 upstream lists as a zero-cost holder.
+`resolutions.ts` reads Data API v2's UMA resolution lifecycle (posed, proposed, challenged, disputed,
+resolved) one market per request — two-id lists were rejected live — with a per-market cache tiered by
+phase. It is display only: settlement everywhere still keys off gamma's `closed` flag. The market card
+shows it on click through `/api/market/[conditionId]/resolution`.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -264,8 +268,8 @@ independent understates the error by roughly 1.9×.
 ### G. Signal bus and outbound delivery
 
 `signalBus.ts` · `strategySignals.ts` · `signalDelivery.ts` · `signalPush.ts` · `signalDigest.ts` ·
-`signalFeed.ts` · `strategyFeed.ts` · `recordFeed.ts` · `webhookDelivery.ts` · `apiKeys.ts` ·
-`feedAuth.ts` · `adminOverview.ts`
+`signalFeed.ts` · `strategyFeed.ts` · `recordFeed.ts` · `settlementRadar.ts` · `webhookDelivery.ts` ·
+`apiKeys.ts` · `feedAuth.ts` · `adminOverview.ts`
 
 Production of a signal is fully decoupled from its distribution. `strategy_signals` is an immutable fact
 ledger; `signalBus` projects other site-wide signal types into `bus_signals` (reading local tables only —
@@ -279,6 +283,13 @@ optional bus-type subscription scope.
 _published_ signals — previous digest included — and posts the digest to the public Telegram channel.
 Telegram timestamps it and channel history is not editable, so any third party can recompute and compare.
 Chaining rather than per-day independence means rewriting one historical day breaks every digest after it.
+
+`settlementRadar.ts` is the one part of `/record` that calls upstream, so it has its own route
+(`/api/record/radar`) and the record feed stays zero-upstream. It takes the published, unsettled signals
+from `recordFeed.listPendingPublishedSignals` (the same `PUSHED_EXISTS` admission rule as the record),
+asks `resolutions.ts` where each market stands, and splits them into proposals in their challenge window
+and challenged or disputed markets. One site-wide copy is cached for two minutes and at most 60 markets are
+checked per refresh, so its upstream cost does not grow with traffic. It never writes back.
 
 ### H. Telegram
 

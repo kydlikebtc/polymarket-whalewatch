@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Settlement radar: where the unsettled published signals stand
+
+The public record only counts signals that have settled, so a published signal whose market is in the middle
+of resolution, or stuck in a dispute, is simply not on the page yet. A new 结算雷达 card on `/record` lists
+the markets behind published, unsettled signals in two lists. 即将结算 holds proposals in their challenge
+window, sorted by Polymarket's expected settlement time, with whether the proposal matches the side the
+signal took. 争议中 holds markets whose first proposal was challenged and is waiting for a new one, and
+markets whose second proposal was disputed and went to a UMA vote. A summary line counts the other phases:
+no proposal yet, and resolved upstream but not yet backfilled here. The market card shows the same reading
+in its header: for a market past its end date or with UMA activity, one click shows the phase, the proposed
+outcome and the expected settlement time.
+
+The data is Data API v2 `/v2/resolutions`, one request per market. The radar has its own route, so a slow
+upstream only affects that card and the record feed stays zero-upstream. One site-wide copy is cached for
+two minutes, at most 60 markets are checked per refresh (markets past their end date first), and each
+market is cached by phase: one minute in a challenge window or dispute, five minutes before any proposal,
+ten minutes once resolved. The market-card lookup is one request per click under the replay's rate limit
+and shares that cache.
+
+**Display only.** Signals and alerts still settle on gamma's `closed` flag, exactly as before. Nothing the
+radar reads is written back, and no published number changes.
+
+Checked live before building on it:
+
+- **One market per request.** The docs allow a comma-separated list of up to 20 condition ids, but
+  two-id requests failed twice (once with a literal comma, once encoded), while every single-id request
+  answered.
+- **Prices are strings.** `"69"` means no proposal, `"0"` is the second outcome and `1e18` the first (the
+  UMA CTF adapter's convention). Four row shapes were seen: posed, proposed (with `expected_settlement_time`,
+  two hours after the proposal), challenged, and resolved. A resolved row comes either as a UMA row with a
+  final price or as a CTF row with `payouts` and no question id. `last_update_timestamp` is epoch seconds on
+  the first kind and RFC 3339 on the second.
+- **`was_disputed` does not mean what its name suggests.** A market whose proposal was challenged in March
+  2026 and is still waiting for a new one reports `was_disputed: false`, while gamma calls the same market
+  `disputed`. The radar marks a market as challenged from the lifecycle itself (a challenged, reproposed or
+  disputed status, or a reproposal price), not from that flag.
+
+The suite is now 3200 tests across 248 files.
+
 ### 2026-11-03 — Market card: who holds the market, and whether they are up or down
 
 The market card's retained exposure (section 02) is inferred from the last 24 hours of trades, so it only
