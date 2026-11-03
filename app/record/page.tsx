@@ -11,6 +11,7 @@ import {
   StatCard,
   Tag,
 } from "../ui";
+import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
 
 // 对外信号批次 3:公开信号战绩页。
@@ -405,6 +406,10 @@ export default function RecordPage() {
       {feed?.strategies.map((s) => (
         <StrategyCard key={s.id} s={s} />
       ))}
+
+      {/* 结算雷达 —— 战绩只算已结算的,这张卡交代还没结算的那些走到了哪一步。
+          自己单独取数(要打上游),失败只影响这一张卡。 */}
+      {feed && feed.strategies.length > 0 && <SettlementRadarCard />}
 
       {feed?.digest.day && (
         <div

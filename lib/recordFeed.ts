@@ -80,6 +80,53 @@ const PUSHED_EXISTS = `EXISTS (SELECT 1 FROM signal_deliveries d
 
 const DIGEST_DAYS = 30;
 
+/** 已发布、尚未结算的一条信号 —— 结算雷达(lib/settlementRadar)的范围。 */
+export interface PendingPublishedSignal {
+  id: number;
+  strategy: string;
+  conditionId: string;
+  title: string;
+  outcome: string;
+  outcomeIndex: number | null;
+  emittedAt: number;
+}
+
+/**
+ * 已发布(同一条 PUSHED_EXISTS 准入判据)且 settled = 0 的信号,最早发出的在前。
+ * 纯本地读,零上游 —— 打上游查结算进度是雷达路由自己的事,与本页的 feed 分开。
+ */
+export function listPendingPublishedSignals(
+  db: DB,
+): PendingPublishedSignal[] {
+  const rows = db
+    .prepare(
+      `SELECT s.id, st.name AS strategy, s.condition_id, s.title, s.outcome,
+              s.outcome_index, s.emitted_at
+       FROM strategy_signals s
+       JOIN follow_strategies st ON st.id = s.strategy_id
+       WHERE s.settled = 0 AND ${PUSHED_EXISTS}
+       ORDER BY s.emitted_at ASC, s.id ASC`,
+    )
+    .all() as {
+    id: number;
+    strategy: string;
+    condition_id: string;
+    title: string | null;
+    outcome: string;
+    outcome_index: number | null;
+    emitted_at: number;
+  }[];
+  return rows.map((r) => ({
+    id: r.id,
+    strategy: r.strategy,
+    conditionId: r.condition_id,
+    title: r.title ?? "",
+    outcome: r.outcome,
+    outcomeIndex: r.outcome_index,
+    emittedAt: r.emitted_at,
+  }));
+}
+
 export function buildRecordFeed(
   db: DB,
   opts: { nowSec?: number } = {},

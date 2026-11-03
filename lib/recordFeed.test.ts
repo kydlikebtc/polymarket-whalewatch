@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { openDb } from "./db";
 import { recordStrategySignal } from "./strategySignals";
-import { buildRecordFeed } from "./recordFeed";
+import { buildRecordFeed, listPendingPublishedSignals } from "./recordFeed";
 import { DIGEST_DAY_KEY, DIGEST_PREV_KEY } from "./signalDigest";
 
 // 对外信号批次 3:/record 公开战绩页的数据层。
@@ -219,6 +219,40 @@ describe("buildRecordFeed", () => {
     expect(s.map((x) => [x.name, x.code])).toEqual([
       ["超级巨鲸", "mega_whale"],
     ]);
+    db.close();
+  });
+});
+
+describe("listPendingPublishedSignals", () => {
+  it("只列已发布且未结算的信号,最早发出的在前,带档位名", () => {
+    const db = openDb(":memory:");
+    seed(db, { strategy: "巨鲸", cid: "p2", emittedAt: NOW - 100 });
+    seed(db, { strategy: "超级巨鲸", cid: "p1", emittedAt: NOW - 500 });
+    // 未投递:不是公开账的一部分,雷达也不查它。
+    seed(db, {
+      strategy: "巨鲸",
+      cid: "p3",
+      emittedAt: NOW - 900,
+      delivered: false,
+    });
+    // 已结算:不在雷达范围。
+    seed(db, {
+      strategy: "巨鲸",
+      cid: "p4",
+      emittedAt: NOW - 1000,
+      settled: { ts: NOW - 10, exit: 1, pnl: 50 },
+    });
+    const rows = listPendingPublishedSignals(db);
+    expect(rows.map((r) => [r.conditionId, r.strategy])).toEqual([
+      ["p1", "超级巨鲸"],
+      ["p2", "巨鲸"],
+    ]);
+    expect(rows[0]).toMatchObject({
+      title: "T-p1",
+      outcome: "Yes",
+      outcomeIndex: 0,
+      emittedAt: NOW - 500,
+    });
     db.close();
   });
 });
