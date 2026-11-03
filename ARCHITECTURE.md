@@ -202,7 +202,8 @@ settled outside the window are dropped and counted.
 ### D. Consensus, disagreement, and market-flow analysis
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
-`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `cycleMetrics.ts`
+`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `smartPositions.ts` · `holdingsRules.ts` ·
+`cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -219,6 +220,15 @@ upstream lists as a zero-cost holder.
 resolved) one market per request — two-id lists were rejected live — with a per-market cache tiered by
 phase. It is display only: settlement everywhere still keys off gamma's `closed` flag. The market card
 shows it on click through `/api/market/[conditionId]/resolution`.
+`smartPositions.ts` is the stock view of the pool itself, where consensus is the flow view. Once an hour it
+reads every pool wallet's open positions (Data API v2 `/v2/positions`, one request per wallet, the 200 largest
+by value) into `smart_positions` and aggregates them per market and side for `/holdings`, through
+`/api/holdings`, which reads only that table. Market makers are left out, a wallet counts on a side from
+$1,000, a wallet on both sides counts only where it holds at least twice the other side, and ranking caps
+each wallet at $100,000. Those numbers live in `holdingsRules.ts`, which imports nothing, so the client page
+prints the same values the server counts with. It is display only. Each snapshot also rewrites the day's rows
+in `smart_positions_daily`, which exists so a later decision on publishing holdings as a signal has history to
+validate against.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -348,8 +358,9 @@ cron, no sidecar — deploying the image is enough to have backups.
 `db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `categoryLabel.ts` ·
 `markdownDoc.ts` · `seo.ts`
 
-`db.ts` is the only place that creates tables or runs migrations (38 `CREATE TABLE` statements plus
-version-gated `ALTER`/re-seed steps keyed off `config` markers). `config.ts` parses env with zod and
+`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 45
+`CREATE TABLE` statements plus version-gated `ALTER`/re-seed steps keyed off `config` markers, then the five
+schema modules for identity, Discord, billing, notifications and Up/Down (32 more tables). `config.ts` parses env with zod and
 _warns and defaults_ on bad values instead of throwing — with a floor of 1000ms on `POLL_INTERVAL_MS`,
 because a `NaN` there turns a 4-second poll into a ~1ms busy loop against the trade API.
 `promiseCache.ts` caches the in-flight promise, not just the result, so a cold cache under concurrency
@@ -359,7 +370,7 @@ crawler taking thousands of pages a day would otherwise exhaust the same API bud
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (15 files)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (21 files: 20 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -381,6 +392,7 @@ herd against the shared upstream budget.
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
+| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`. Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
@@ -391,8 +403,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 38 tables, all created and migrated in
-`lib/db.ts`. The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 77 tables, all created and migrated when
+`lib/db.ts` opens the file (45 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -404,6 +416,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `alert_outcomes`                            | Recomputable from immutable historical prices + gamma settlement (expensive, but exact).                                                              |
 | `position_exit_sims`, `position_path_stats` | Replayable from `prices-history`.                                                                                                                     |
 | `market_tilt_history`                       | Snapshots with an explicit prune; old rows are disposable.                                                                                            |
+| `smart_positions`                           | Only the latest positions of each pool wallet; the next hourly snapshot refills it.                                                                   |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -422,6 +435,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `follow_strategies` — the 25 strategy definitions. Seeds are version-gated and only ever `INSERT`, never
   `UPDATE`, because each tier's historical record is bound to the exact parameters that produced it.
 - `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
+- `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
+  positions cannot be read back upstream, and this is the history any later holdings signal would be
+  validated on.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.
@@ -440,7 +456,7 @@ stays friction-free.
 
 ### 1. Public read-only pages
 
-`/`, `/accumulation`, `/consensus`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
+`/`, `/accumulation`, `/consensus`, `/holdings`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
 `/market`, `/market/[conditionId]`, `/wallet/[address]`, plus `/status`.
 
 No token. The gate is a two-tier fixed-window rate limiter whose unit is the **upstream request budget**,
@@ -453,7 +469,8 @@ The global tier, keyed by route alone, is the real ceiling. Representative budge
 `wallet-stats` 120/400, `market-card` 120/600, `scan` and `consensus` and `record` 60/300.
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
-`/api/discovery`, `/api/cycle-metrics`, `/api/whitelist`, `/api/health`) and are deliberately ungated —
+`/api/discovery`, `/api/holdings`, `/api/cycle-metrics`, `/api/whitelist`, `/api/health`) and are
+deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
 fan-out.

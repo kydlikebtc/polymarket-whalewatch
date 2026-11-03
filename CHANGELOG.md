@@ -38,6 +38,60 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — Smart-money holdings: what the pool is holding now
+
+A new page, `/holdings` (nav: 聪明钱持仓), starts from what the smart-money pool holds rather than from what
+it just traded. Consensus reads a six-hour trade window, so a position nobody has touched for weeks never
+shows there; here it does. Each market is one row with both sides: how many pool wallets hold the side, their
+value, the average entry price against the current price, unrealized P/L, and how long they have held it.
+Expanding a row lists the wallets with this site's score, a 🏆 for the manual whitelist, the first entry and
+the latest activity. Filters: 刚建仓 (every counted wallet on the side first bought within 7 days), 拿了很久
+(every one has held for 30 days or more), at least 1, 2 or 3 wallets (default 2), and a search on title or
+slug.
+
+Once an hour the engine reads each pool wallet's open positions from Data API v2 `/v2/positions` (one request
+per wallet, its 200 largest by value, three requests at a time) and stores the snapshot. The page reads only
+that snapshot and makes no upstream request. The counting rules are written on the page:
+
+- The pool is the one consensus uses, minus market makers (≥1000 markets traded).
+- A wallet counts on a side only with at least $1,000 there, taking the larger of cost and current value.
+- A wallet on both sides counts on the larger side only if that side is at least twice the other. Otherwise
+  it is a hedge, counts on neither side, and is listed under the market as hedged.
+- Markets are ranked by the number of wallets, then by value with each wallet capped at $100,000, so one
+  large holder cannot carry a market.
+- The average entry is cost ÷ shares and the P/L is value − cost, both from `entry_cost_usdc`, so they agree.
+
+A wallet the last snapshot could not fetch keeps its previous rows for up to three hours, and the page says
+how many were missed. Wallets that left the pool or became market makers drop out at the next snapshot. When
+a wallet has more than 200 open positions and the 200th is still above the $1,000 floor, the page says its
+smaller positions may be missing. When the newest snapshot is more than three hours old the page turns amber.
+
+**Display only.** Nothing here feeds signals, alerts, strategies or the record. Each snapshot also rewrites
+the day's rows in a new table, `smart_positions_daily` (market sides held by two or more wallets, kept 180
+days), so whether this becomes a signal can be decided on two weeks of data, after a validation period like
+the one consensus had. That table cannot be rebuilt, because past positions cannot be read back upstream.
+
+The snapshot loop has no heartbeat on purpose. A loop that beats but has no threshold of its own falls back to
+the one-hour default, so a single slow pass would make `/api/health` return 503 and freeze signal delivery
+over a display page. The page judges staleness from the snapshot time instead.
+
+Checked live before building on it:
+
+- **`status=OPEN` still returns settled positions.** Rows waiting for redemption come back with status
+  `REDEEMABLE`, `redeemable: true` and zero value. They are left out.
+- **One cost basis.** On `/v2/positions`, `avg_price` equals `entry_cost_usdc / current_size` and
+  `unrealized_pnl` equals `current_value − entry_cost_usdc`. In the tests, the P/L of each side built from
+  verbatim live rows matches the upstream `unrealized_pnl` of those rows.
+- `mergeable` marks a position that holds both outcomes. Whether a wallet is hedged is judged from the value
+  on each side instead; `mergeable` is stored but not used.
+
+Also corrected: ARCHITECTURE.md and the English README said the database has 38 tables, and the Chinese
+README said 31. `lib/db.ts` now creates 45 itself, and the five schema modules `openDb` calls (identity,
+Discord, billing, notifications, Up/Down) add 32 more, for 77 in one file. ARCHITECTURE.md also said the
+bilingual dictionary was 15 files; it is 21 with the new holdings shard.
+
+The suite is now 3235 tests across 252 files.
+
 ### 2026-11-03 — Discovery: big winners and new faces on the profit board
 
 `/discovery` gets a fifth view, 大赢家 (big winners), with two tables. Both switch between the last 24 hours
