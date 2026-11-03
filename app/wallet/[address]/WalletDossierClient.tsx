@@ -906,13 +906,14 @@ export default function WalletPage() {
                         <td className="is-right" data-label={t("市值")}>
                           ${fmtUsd(h.currentValue)}
                         </td>
-                        <td
-                          className={`is-right ${h.cashPnl >= 0 ? "up" : "down"}`}
-                          data-label={t("浮动盈亏")}
-                        >
-                          {fmtSignedUsdCompact(h.cashPnl)} (
-                          {h.percentPnl >= 0 ? "+" : ""}
-                          {h.percentPnl.toFixed(1)}%)
+                        {/* 涨跌色挂在 span 上:挂在 td 上会被 .ds-table td 的
+                            正文色(特异性更高)盖掉,这一列此前一直是黑字 */}
+                        <td className="is-right" data-label={t("浮动盈亏")}>
+                          <span className={h.cashPnl >= 0 ? "up" : "down"}>
+                            {fmtSignedUsdCompact(h.cashPnl)} (
+                            {h.percentPnl >= 0 ? "+" : ""}
+                            {h.percentPnl.toFixed(1)}%)
+                          </span>
                         </td>
                       </tr>
                     ))}
