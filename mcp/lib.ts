@@ -45,8 +45,11 @@ export const NEED_KEY_HINT =
   "This tool requires an API key. Set the WHALEWATCH_API_KEY environment " +
   "variable when registering this MCP server. Keys are issued by the " +
   "whalewatch operator — see https://whalewatch.wired.fund/api-docs " +
-  "(docs/api-access.md) for tiers and scopes. Public tools (get_health, " +
-  "get_continuity, get_record) work without a key.";
+  "(docs/api-access.md) for tiers and scopes: the holdings, combo and " +
+  "big-winner reads need a realtime key; get_market_card, get_market_holders " +
+  "and get_market_resolution also need the `market` scope, get_wallet_pnl the " +
+  "`wallet` scope. Public tools (get_health, get_continuity, get_record, " +
+  "get_pulse, get_upstream_status, get_settlement_radar) work without a key.";
 
 export interface HttpResult {
   ok: boolean;

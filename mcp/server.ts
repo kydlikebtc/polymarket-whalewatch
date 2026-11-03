@@ -5,8 +5,9 @@
 //   已发布包:claude mcp add whalewatch -- npx -y whalewatch-mcp
 //   仓库内跑:claude mcp add whalewatch -e WHALEWATCH_API_KEY=<key> -- npx tsx mcp/server.ts
 //
-// 工具面 = 现有端点 1:1(docs/api-access.md),不发明新语义。公开三件
-// (health/continuity/record)无需 key;信号三件走 x-feed-token。
+// 每个工具对应 docs/api-access.md 的一个端点,不发明新语义。公开六件
+// (health/continuity/record/pulse/upstream/radar)无需 key;其余走 x-feed-token。
+// 复盘(/api/market-card/{cid}/replay)是画图用的大块序列,不做成工具。
 // stdout 是协议通道 —— 人类可读的日志一律走 stderr。
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -23,7 +24,18 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.1.0" });
+const server = new McpServer({ name: "whalewatch", version: "0.2.0" });
+
+// 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
+// 比拿到一个 HTTP 400 更容易自己改对。
+const CONDITION_ID = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .describe("Market conditionId: 0x + 64 hex chars, from any signal payload");
+const ADDRESS = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{40}$/)
+  .describe("Wallet (proxy) address: 0x + 40 hex chars");
 
 // 刻意不写显式返回类型:SDK 的 CallToolResult 带索引签名,自定义窄接口在
 // NodeNext 严格模式下装不进去 —— 让结构推断自己对上。
@@ -81,6 +93,39 @@ server.registerTool(
   () => callApi("/api/record"),
 );
 
+server.registerTool(
+  "get_pulse",
+  {
+    title: "Market pulse daily boards",
+    description:
+      "Daily research boards built from local aggregates (zero upstream): anomaly top list, small-vs-whale divergence, category conviction index, no-whale movers, wash-volume board, and `oi` — day-over-day open-interest changes (new money vs turnover). Research reads, not signals; `conviction` and `oi` can be null.",
+    inputSchema: {},
+  },
+  () => callApi("/api/pulse"),
+);
+
+server.registerTool(
+  "get_upstream_status",
+  {
+    title: "Upstream data freshness",
+    description:
+      "How far behind Polymarket's Data API says its own data is (`verdict`: ok / slow / stale_snapshot / unmeasured / unreachable). Use it to tell 'upstream is slow' apart from 'whalewatch loops stalled' (that one is get_health). Shared 60s reading, never 5xx.",
+    inputSchema: {},
+  },
+  () => callApi("/api/upstream"),
+);
+
+server.registerTool(
+  "get_settlement_radar",
+  {
+    title: "Settlement radar",
+    description:
+      "For published-but-unsettled signals: where each market stands in UMA resolution (proposal in liveness = `upcoming`, challenged/disputed = `contested`), and whether the proposal agrees with the side our signals took. Identify tiers by `signals[].codes`, not names. Display only — our record still settles on gamma.",
+    inputSchema: {},
+  },
+  () => callApi("/api/record/radar"),
+);
+
 // ---- 信号工具(需 WHALEWATCH_API_KEY) ---------------------------------------
 
 server.registerTool(
@@ -90,13 +135,12 @@ server.registerTool(
     description:
       "Main machine feed: raw bus[] events, folded active[] view, settled list, and per-strategy data — strategies.events[] is the action stream (paper entry AND settle/redeem as symmetric first-class events, mirroring webhook payloads) plus 30d records. Requires an API key; delayed-tier keys see a time-shifted world.",
     inputSchema: {
+      // 与 §5 同一组取值:服务端对别的数静默回落 24,这里直接挡掉,免得 agent
+      // 以为自己要到了 7 小时的窗口。
       windowHours: z
-        .number()
-        .int()
-        .min(1)
-        .max(24)
+        .union([z.literal(6), z.literal(12), z.literal(24), z.literal(48)])
         .optional()
-        .describe("Active-window size in hours (default 24)"),
+        .describe("Active-window size in hours: 6, 12, 24 or 48 (default 24)"),
     },
   },
   ({ windowHours }) => callApi("/api/signals", { windowHours }, true),
@@ -132,6 +176,112 @@ server.registerTool(
       undefined,
       true,
     ),
+);
+
+// ---- 读物(需 key,realtime 专属,不需要范围) -------------------------------
+
+server.registerTool(
+  "get_holdings_board",
+  {
+    title: "Smart-money holdings board",
+    description:
+      "Markets ranked by what the smart-money pool is HOLDING right now (hourly position snapshot, zero upstream): wallets per side, value, avg entry vs current price, unrealized PnL, entry times, hedged wallets. Each wallet carries our reading (poolStatus, scoreBand, winRate, isMarketMaker). Research read, not a signal. Realtime-tier keys only.",
+    inputSchema: {
+      hold: z
+        .enum(["all", "fresh", "long"])
+        .optional()
+        .describe(
+          "fresh = every wallet on the side entered within 7 days; long = all held 30+ days",
+        ),
+      minWallets: z
+        .union([z.literal(1), z.literal(2), z.literal(3)])
+        .optional()
+        .describe("At least this many wallets on one side (default 2)"),
+      conditionId: CONDITION_ID.optional().describe(
+        "Only this market (AND-ed with the other filters)",
+      ),
+    },
+  },
+  (args) => callApi("/api/holdings-board", args, true),
+);
+
+server.registerTool(
+  "get_combo_radar",
+  {
+    title: "Combo (parlay) radar",
+    description:
+      "Large multi-leg combo fills from the last 7 days (≥$1k, collected every minute, zero upstream) with every leg, the side bought, the result so far and our wallet reading; plus a 24h summary and the markets most often combined. Research read, not a signal. Realtime-tier keys only.",
+    inputSchema: {
+      status: z
+        .enum(["all", "open", "settled"])
+        .optional()
+        .describe("open = some legs unresolved; settled = won, lost or partial"),
+      minUsd: z
+        .union([z.literal(1000), z.literal(5000), z.literal(10000)])
+        .optional()
+        .describe("Minimum fill size in USD (default 1000)"),
+      wallet: ADDRESS.optional().describe("Only this wallet's fills"),
+      conditionId: CONDITION_ID.optional().describe(
+        "Only fills with a leg on this market",
+      ),
+    },
+  },
+  (args) => callApi("/api/combo-radar", args, true),
+);
+
+server.registerTool(
+  "get_big_winners",
+  {
+    title: "Biggest winners",
+    description:
+      "Polymarket's biggest single-position winners for the period, next to the same-period profit leaderboard, each wallet tagged with our reading — shows which big winners are already in our smart-money pool and which leaderboard names are new faces. Upstream data via one shared 10-minute cache. Realtime-tier keys only.",
+    inputSchema: {
+      period: z.enum(["day", "week"]).optional().describe("Default day"),
+      category: z
+        .enum(["overall", "esports", "combos"])
+        .optional()
+        .describe("Default overall"),
+    },
+  },
+  (args) => callApi("/api/big-winners", args, true),
+);
+
+// ---- 按需查询(需 key + 范围,realtime 专属,会打上游) ------------------------
+
+server.registerTool(
+  "get_market_holders",
+  {
+    title: "Market holders",
+    description:
+      "Top holders on both sides of ONE market (upstream position snapshot, 2-min shared cache), with smart-money tags as scoreBand and the top holders' share of open interest. Needs a realtime key with the `market` scope. Hits Polymarket upstream: 429 = back off per Retry-After, 502 = retry later.",
+    inputSchema: { conditionId: CONDITION_ID },
+  },
+  ({ conditionId }) =>
+    callApi(`/api/market-card/${conditionId}/holders`, undefined, true),
+);
+
+server.registerTool(
+  "get_market_resolution",
+  {
+    title: "Market resolution progress",
+    description:
+      "Where ONE market stands in UMA resolution: phase (pending / proposed / challenged / disputed / resolved), the current proposal or final verdict, whether it was contested, expected settlement time. Display only — whalewatch's own record still settles on gamma. Needs a realtime key with the `market` scope; 429 / 502 are retryable.",
+    inputSchema: { conditionId: CONDITION_ID },
+  },
+  ({ conditionId }) =>
+    callApi(`/api/market-card/${conditionId}/resolution`, undefined, true),
+);
+
+server.registerTool(
+  "get_wallet_pnl",
+  {
+    title: "Wallet PnL breakdown",
+    description:
+      "Polymarket's full daily PnL history for ONE wallet, split into position PnL (realized + unrealized) and wallet income (rebates, rewards, yield, referrals), with the all-in figure (economicPnl) next to the profile-page figure (tradePnl), max drawdown, a pnlReading, and our own reading of the wallet. Our score is NOT recomputed from economicPnl. Needs a realtime key with the `wallet` scope; 429 / 502 are retryable.",
+    inputSchema: { address: ADDRESS },
+  },
+  ({ address }) =>
+    callApi(`/api/wallet-card/${address}/pnl`, undefined, true),
 );
 
 const transport = new StdioServerTransport();

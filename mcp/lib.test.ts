@@ -49,6 +49,21 @@ describe("NEED_KEY_HINT", () => {
     expect(NEED_KEY_HINT).toContain("WHALEWATCH_API_KEY");
     expect(NEED_KEY_HINT).toContain("api-docs");
   });
+
+  it("点名全部免 key 的公开工具,以及按需查询要的两项范围", () => {
+    for (const name of [
+      "get_health",
+      "get_continuity",
+      "get_record",
+      "get_pulse",
+      "get_upstream_status",
+      "get_settlement_radar",
+    ]) {
+      expect(NEED_KEY_HINT).toContain(name);
+    }
+    expect(NEED_KEY_HINT).toContain("`market`");
+    expect(NEED_KEY_HINT).toContain("`wallet`");
+  });
 });
 
 describe("httpGetText", () => {
