@@ -34,7 +34,7 @@ function verdictText(s: HoldingSettlement, t: TFn): string {
 }
 
 /**
- * 提议(或终局)和人多的那一边比(人多的一边见 ./settlementAlign:两边人数一样多时
+ * 提议(或终局)和人多的那一边比(人多的一边见 lib/settlementAlign:两边人数一样多时
  * 为 null);五五开、读不出提议或没有人多的一边时不比。
  */
 function alignText(

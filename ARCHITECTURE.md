@@ -274,8 +274,8 @@ they are a sample, not a census.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
-`holdingsRules.ts` · `holdingsSettlement.ts` · `comboFills.ts` · `comboRules.ts` · `oiSnapshot.ts` ·
-`oiRules.ts` · `cycleMetrics.ts`
+`holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
+`oiSnapshot.ts` · `oiRules.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;

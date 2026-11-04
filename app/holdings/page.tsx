@@ -52,7 +52,7 @@ import {
 } from "../urlQuery";
 import MovesSection from "./MovesSection";
 import { SettlementMark, SettlementNote } from "./SettlementMark";
-import { majorSideIndex } from "./settlementAlign";
+import { majorSideIndex } from "../../lib/settlementAlign";
 
 // 聪明钱持仓榜(2026-11-03)。共识页从窗口内的成交出发(谁刚买),这里从当前持仓
 // 出发(谁押着不放):引擎每小时把白名单钱包的未平仓位拍一次快照(lib/smartPositions),

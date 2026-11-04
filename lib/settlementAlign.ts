@@ -1,5 +1,5 @@
-// 结算标记里「提议落在人多 / 人少的那一边」的纯判定(与渲染分开,才测得动 ——
-// app/manage/holdingsValidationView 同一纪律)。
+// 「提议落在人多 / 人少的那一边」的纯判定。持仓榜的结算标记(客户端)和个人规则的
+// 结算事件(服务端)共用,所以放在 lib 里、什么都不 import。
 
 /** 持仓榜一行里一边的最少字段;行里各边已按人数从多到少排好(smartPositions.compareSides)。 */
 export interface SideHeadcount {
