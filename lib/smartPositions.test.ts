@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openDb } from "./db";
+import { openDb, type DB } from "./db";
+import { MOVES_KEEP_DAYS } from "./holdingsRules";
+import { LAG_SLACK_SEC } from "./positionMoves";
 import {
   aggregateHoldings,
   DAILY_KEEP_DAYS,
@@ -15,6 +17,7 @@ import {
   ROW_MAX_AGE_SEC,
   ROWS_PER_WALLET,
   runSmartPositionsSnapshot,
+  settledKeysOf,
   sideMatches,
   WALLET_FLOOR_USD,
   type SmartPosition,
@@ -372,6 +375,27 @@ describe("fetchWalletBook", () => {
     expect((await fetchWalletBook(BTB, "x")).truncated).toBe(false);
   });
 
+  it("没有下一页才算整本;已结算、等赎回的行记进 settledKeys,不进持仓", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          page([LIVE_BTB_MANCITY_NO, LIVE_REDEEMABLE_LAZIO], null),
+        )
+        .mockResolvedValueOnce(page([LIVE_BTB_MANCITY_NO], "c1")),
+    );
+    const whole = await fetchWalletBook(BTB, "x");
+    expect(whole.complete).toBe(true);
+    expect(whole.positions.map((p) => p.conditionId)).toEqual([MANCITY]);
+    expect(whole.settledKeys).toEqual([
+      `${LIVE_REDEEMABLE_LAZIO.condition_id}:0`,
+    ]);
+    const part = await fetchWalletBook(BTB, "x");
+    expect(part.complete).toBe(false);
+    expect(part.settledKeys).toEqual([]);
+  });
+
   it("非 2xx 抛错,由快照那一层记成这个钱包没取到", async () => {
     vi.stubGlobal(
       "fetch",
@@ -379,6 +403,28 @@ describe("fetchWalletBook", () => {
     );
     await expect(fetchWalletBook(BTB, "x")).rejects.toThrow(
       "smartPositions 410",
+    );
+  });
+});
+
+describe("settledKeysOf", () => {
+  it("redeemable 或状态不是 OPEN 的行;地址转小写;认不出的行跳过", () => {
+    const upper = LIVE_REDEEMABLE_LAZIO.condition_id
+      .toUpperCase()
+      .replace("0X", "0x");
+    expect(
+      settledKeysOf([
+        LIVE_BTB_MANCITY_NO, // OPEN
+        { ...LIVE_BTB_SENATE_YES, status: "CLOSED", redeemable: false },
+        { ...LIVE_REDEEMABLE_LAZIO, condition_id: upper, status: null },
+        { condition_id: "0xbad", outcome_index: 0, redeemable: true },
+        null,
+      ]).sort(),
+    ).toEqual(
+      [
+        `${LIVE_BTB_SENATE_YES.condition_id}:0`,
+        `${LIVE_REDEEMABLE_LAZIO.condition_id}:0`,
+      ].sort(),
     );
   });
 });
@@ -721,9 +767,16 @@ describe("runSmartPositionsSnapshot", () => {
     return db;
   }
 
-  const book = (positions: SmartPosition[], truncated = false): WalletBook => ({
+  const book = (
+    positions: SmartPosition[],
+    truncated = false,
+    over: Partial<WalletBook> = {},
+  ): WalletBook => ({
     positions,
     truncated,
+    complete: !truncated,
+    settledKeys: [],
+    ...over,
   });
   const p = (
     wallet: string,
@@ -765,6 +818,13 @@ describe("runSmartPositionsSnapshot", () => {
       truncated: 1,
       rows: 3,
       firstError: "smartPositions 429",
+      // W1、W4 是第一次取到(表里没有它们的行):只存不比。
+      compared: 0,
+      moves: 0,
+      held: 0,
+      exitsUnconfirmed: 0,
+      retracted: 0,
+      inconsistent: 0,
     });
     expect(readLastRun(db)).toEqual(run);
     const rows = db
@@ -908,5 +968,259 @@ describe("runSmartPositionsSnapshot", () => {
       snapshotAt: null,
       rows: [],
     });
+  });
+});
+
+describe("持仓变动流(快照那一层)", () => {
+  const A = addr(21);
+  const B = addr(22);
+  const MA = cid(60);
+  const MB = cid(61);
+  const MC = cid(62);
+  const MD = cid(63);
+  const T1 = NOW;
+  const T2 = NOW + 3600;
+  const T3 = NOW + 7200;
+  const T4 = NOW + 10_800;
+
+  function pool(...wallets: string[]): DB {
+    const db = openDb(":memory:");
+    const sw = db.prepare(
+      "INSERT INTO smart_wallets (address, score, is_whitelist) VALUES (?, 60, 0)",
+    );
+    for (const w of wallets) sw.run(w);
+    return db;
+  }
+  const at = (
+    wallet: string,
+    conditionId: string,
+    over: Partial<SmartPosition> = {},
+  ): SmartPosition => {
+    const { fetchedAt: _f, ...rest } = pos({
+      wallet,
+      conditionId,
+      outcomeIndex: 0,
+      lastEventAt: T1 - 86_400,
+      ...over,
+    });
+    return rest;
+  };
+  const whole = (positions: SmartPosition[], settledKeys: string[] = []) => ({
+    positions,
+    truncated: false,
+    complete: true,
+    settledKeys,
+  });
+  const moves = (db: DB) =>
+    db
+      .prepare(
+        "SELECT ts, prev_ts, wallet, condition_id, kind, size_before, size_after FROM smart_position_moves ORDER BY ts, wallet, condition_id",
+      )
+      .all();
+  const run = (
+    db: DB,
+    nowSec: number,
+    books: Record<string, WalletBook | Error>,
+    closed: Record<string, boolean> = {},
+  ) => {
+    const marketClosed = vi.fn(
+      async (_db: DB, ids: string[]) =>
+        new Map(ids.filter((c) => c in closed).map((c) => [c, closed[c]])),
+    );
+    return {
+      marketClosed,
+      done: runSmartPositionsSnapshot(db, {
+        nowSec: () => nowSec,
+        marketClosed,
+        fetchBook: async (wallet) => {
+          const b = books[wallet];
+          if (b instanceof Error) throw b;
+          return b;
+        },
+      }),
+    };
+  };
+
+  it("两张快照之间:新开 / 加仓 / 清仓写进表;清仓先问市场关了没有,关了的是结算;状态表跟着走", async () => {
+    const db = pool(A, B);
+    const first = run(db, T1, {
+      [A]: whole([at(A, MA), at(A, MB)]),
+      [B]: whole([at(B, MC)]),
+    });
+    expect(await first.done).toMatchObject({ compared: 0, moves: 0 });
+    expect(first.marketClosed).not.toHaveBeenCalled();
+    expect(moves(db)).toEqual([]);
+
+    const second = run(
+      db,
+      T2,
+      {
+        [A]: whole([
+          at(A, MA, { size: 16_000, costUsd: 8_500, lastEventAt: T2 - 600 }),
+          at(A, MD, { lastEventAt: T2 - 900, firstEntryAt: T2 - 900 }),
+        ]),
+        [B]: whole([]),
+      },
+      { [MB]: false, [MC]: true },
+    );
+    const r = await second.done;
+    expect(second.marketClosed.mock.calls[0][1].sort()).toEqual(
+      [MB, MC].sort(),
+    );
+    expect(r).toMatchObject({
+      ok: 2,
+      failed: 0,
+      compared: 2,
+      moves: 3,
+      held: 0,
+      exitsUnconfirmed: 0,
+      retracted: 0,
+      inconsistent: 0,
+    });
+    expect(moves(db)).toEqual([
+      {
+        ts: T2,
+        prev_ts: T1,
+        wallet: A,
+        condition_id: MA,
+        kind: "add",
+        size_before: 10_000,
+        size_after: 16_000,
+      },
+      {
+        ts: T2,
+        prev_ts: T1,
+        wallet: A,
+        condition_id: MB,
+        kind: "exit",
+        size_before: 10_000,
+        size_after: 0,
+      },
+      {
+        ts: T2,
+        prev_ts: T1,
+        wallet: A,
+        condition_id: MD,
+        kind: "open",
+        size_before: 0,
+        size_after: 10_000,
+      },
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT wallet, fetched_at, complete, held_at FROM smart_positions_wallets ORDER BY wallet",
+        )
+        .all(),
+    ).toEqual([
+      { wallet: A, fetched_at: T2, complete: 1, held_at: null },
+      { wallet: B, fetched_at: T2, complete: 1, held_at: null },
+    ]);
+  });
+
+  it("取不到的钱包不比;市场状态查不到的清仓不记;上一份漏读的清仓下一轮撤掉", async () => {
+    const db = pool(A);
+    await run(db, T1, { [A]: whole([at(A, MA), at(A, MB), at(A, MC)]) }).done;
+    // 取数失败:行照旧,不比、不算清仓
+    const down = await run(db, T2, { [A]: new Error("smartPositions 503") })
+      .done;
+    expect(down).toMatchObject({ failed: 1, compared: 0, moves: 0 });
+    expect(moves(db)).toEqual([]);
+
+    // MB、MC 都不见了:MB 的市场还开着 → 记清仓;MC 查不到 → 这一轮不记
+    const r3 = await run(db, T3, { [A]: whole([at(A, MA)]) }, { [MB]: false })
+      .done;
+    expect(r3).toMatchObject({ compared: 1, moves: 1, exitsUnconfirmed: 1 });
+    expect(moves(db)).toEqual([
+      {
+        ts: T3,
+        prev_ts: T1,
+        wallet: A,
+        condition_id: MB,
+        kind: "exit",
+        size_before: 10_000,
+        size_after: 0,
+      },
+    ]);
+
+    // MB 又出现了,最近一次动作还是一天前:上一份漏读了它 → 撤掉那笔清仓,不记新开
+    const r4 = await run(db, T4, {
+      [A]: whole([
+        at(A, MA),
+        at(A, MB, { lastEventAt: T3 - LAG_SLACK_SEC - 1 }),
+      ]),
+    }).done;
+    expect(r4).toMatchObject({ moves: 0, retracted: 1 });
+    expect(moves(db)).toEqual([]);
+  });
+
+  it("读空先不信:行照旧、算在 failed 里;下一轮还是空才记清仓,比的是读空之前那一份", async () => {
+    const db = pool(A);
+    await run(db, T1, { [A]: whole([at(A, MA), at(A, MB), at(A, MC)]) }).done;
+    const held = await run(db, T2, { [A]: whole([]) }).done;
+    expect(held).toMatchObject({
+      ok: 0,
+      failed: 1,
+      held: 1,
+      moves: 0,
+      firstError: "empty book held back",
+    });
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n, MAX(fetched_at) AS ts FROM smart_positions",
+        )
+        .get(),
+    ).toEqual({ n: 3, ts: T1 });
+    expect(
+      db
+        .prepare("SELECT fetched_at, held_at FROM smart_positions_wallets")
+        .get(),
+    ).toEqual({ fetched_at: T1, held_at: T2 });
+
+    const open = { [MA]: false, [MB]: false, [MC]: false };
+    const confirmed = await run(db, T3, { [A]: whole([]) }, open).done;
+    expect(confirmed).toMatchObject({ ok: 1, held: 0, moves: 3 });
+    expect(moves(db).map((m) => (m as { prev_ts: number }).prev_ts)).toEqual([
+      T1,
+      T1,
+      T1,
+    ]);
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM smart_positions").get(),
+    ).toEqual({ n: 0 });
+  });
+
+  it("离开池子的钱包状态一起删;超过一天没取到的状态和行一起清;变动只留 30 天", async () => {
+    const C = addr(23); // 在池子里,但一天多没取到
+    const db = pool(A, C);
+    db.prepare(
+      "INSERT INTO smart_positions_wallets (wallet, fetched_at, complete) VALUES (?, ?, 1), (?, ?, 1)",
+    ).run(B, T1 - 60, C, T1 - 25 * 3600);
+    db.prepare(
+      `INSERT INTO smart_position_moves (ts, prev_ts, wallet, condition_id, outcome_index, kind, size_before, size_after, cost_before, cost_after, usd)
+       VALUES (?, ?, ?, ?, 0, 'open', 0, 1, 0, 1, 5000), (?, ?, ?, ?, 0, 'open', 0, 1, 0, 1, 5000)`,
+    ).run(
+      T1 - MOVES_KEEP_DAYS * 86_400 - 1,
+      T1 - MOVES_KEEP_DAYS * 86_400 - 3601,
+      A,
+      MA,
+      T1 - MOVES_KEEP_DAYS * 86_400 + 1,
+      T1 - MOVES_KEEP_DAYS * 86_400 - 3599,
+      A,
+      MB,
+    );
+    await run(db, T1, {
+      [A]: whole([at(A, MA)]),
+      [C]: new Error("smartPositions 503"),
+    }).done;
+    expect(
+      db
+        .prepare("SELECT wallet FROM smart_positions_wallets ORDER BY wallet")
+        .all(),
+    ).toEqual([{ wallet: A }]);
+    expect(
+      db.prepare("SELECT condition_id FROM smart_position_moves").all(),
+    ).toEqual([{ condition_id: MB }]);
   });
 });

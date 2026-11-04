@@ -8,7 +8,9 @@ import type {
   ComboSummary,
 } from "./comboFills";
 import type { HoldersResult } from "./holdersService";
+import type { MoveKind } from "./holdingsRules";
 import type { HolderView } from "./marketHolders";
+import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
 import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
@@ -186,6 +188,121 @@ export function toHoldingsBoardRun(
     ok: run.ok,
     failed: run.failed,
     truncated: run.truncated,
+  };
+}
+
+// ---------------------------------------------------------------- 持仓变动流
+
+/**
+ * 一笔持仓变动(每小时快照和那个钱包上一份持仓比出来的)。kind 是**开放集**:今天
+ * open / add / reduce / exit 四个值,未知值请跳过。key 是这一笔的稳定标识(快照
+ * 时刻 + 钱包 + 市场 + 哪一边),拿来去重,别解析它。
+ */
+export interface HoldingsMove {
+  key: string;
+  ts: number;
+  prevTs: number;
+  kind: MoveKind;
+  wallet: string;
+  name: string | null;
+  conditionId: string;
+  outcomeIndex: 0 | 1;
+  outcome: string;
+  title: string;
+  slug: string;
+  eventSlug: string;
+  endDate: string | null;
+  sharesBefore: number;
+  sharesAfter: number;
+  costBefore: number;
+  costAfter: number;
+  price: number | null;
+  usd: number;
+  tradePrice: number | null;
+  bothSides: boolean;
+  reading: WalletReading;
+}
+
+export function toHoldingsMove(
+  m: MoveView,
+  locals: Map<string, WalletLocal>,
+): HoldingsMove {
+  return {
+    key: m.key,
+    ts: m.ts,
+    prevTs: m.prevTs,
+    kind: m.kind,
+    wallet: m.wallet,
+    name: m.name,
+    conditionId: m.conditionId,
+    outcomeIndex: m.outcomeIndex,
+    outcome: m.outcome,
+    title: m.title,
+    slug: m.slug,
+    eventSlug: m.eventSlug,
+    endDate: m.endDate,
+    sharesBefore: m.sizeBefore,
+    sharesAfter: m.sizeAfter,
+    costBefore: m.costBefore,
+    costAfter: m.costAfter,
+    price: m.price,
+    usd: m.usd,
+    tradePrice: m.tradePrice,
+    bothSides: m.bothSides,
+    reading: readingOf(locals, m.wallet),
+  };
+}
+
+export interface HoldingsMovesTally {
+  moves: number;
+  wallets: number;
+  usd: number;
+}
+
+/** 按 kind 的合计;键与 kind 同一个开放集。 */
+export type HoldingsMovesSummary = Record<MoveKind, HoldingsMovesTally>;
+
+const toMovesTally = (t: MoveTally): HoldingsMovesTally => ({
+  moves: t.moves,
+  wallets: t.wallets,
+  usd: t.usd,
+});
+
+export const toHoldingsMovesSummary = (
+  s: MoveSummary,
+): HoldingsMovesSummary => ({
+  open: toMovesTally(s.open),
+  add: toMovesTally(s.add),
+  reduce: toMovesTally(s.reduce),
+  exit: toMovesTally(s.exit),
+});
+
+export interface HoldingsMovesRun extends HoldingsBoardRun {
+  compared: number;
+  moves: number;
+  held: number;
+  exitsUnconfirmed: number;
+  retracted: number;
+  inconsistent: number;
+}
+
+export function toHoldingsMovesRun(
+  run: SnapshotRun | null,
+): HoldingsMovesRun | null {
+  if (!run) return null;
+  return {
+    finishedAt: run.finishedAt,
+    pool: run.pool,
+    skippedMm: run.skippedMm,
+    ok: run.ok,
+    failed: run.failed,
+    truncated: run.truncated,
+    compared: run.compared,
+    moves: run.moves,
+    held: run.held,
+    exitsUnconfirmed: run.exitsUnconfirmed,
+    retracted: run.retracted,
+    inconsistent: run.inconsistent,
   };
 }
 

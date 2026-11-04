@@ -712,7 +712,8 @@ export function startAlertEngine(): void {
   // --- 聪明钱持仓快照(/holdings,2026-11-03) ---------------------------
   // 每 10 分钟问一次「到点没有」:离上一轮开始满 55 分钟才真拍(整轮失败的话
   // 10 分钟后重试),所以重启不会连拍。一轮 = 池子里每个非做市钱包一次
-  // /v2/positions,3 路并发(lib/smartPositions.ts)。
+  // /v2/positions,3 路并发(lib/smartPositions.ts);拍完和上一份比出持仓变动
+  // (lib/positionMoves.ts),清仓候选的市场状态读 gamma 缓存。
   //
   // **刻意不打心跳**:这是只读展示的循环。进 lib/health 的阈值表,它一停
   // /api/health 就 503,而投递循环(deliveryLoop 的 checkHealth)看的正是这个
@@ -725,9 +726,14 @@ export function startAlertEngine(): void {
       const r = await maybeSnapshotSmartPositions(db);
       if (r) {
         const line =
-          `[smart-positions] ${r.ok}/${r.pool} wallets · ${r.rows} rows` +
+          `[smart-positions] ${r.ok}/${r.pool} wallets · ${r.rows} rows · ${r.moves} moves` +
           (r.skippedMm > 0 ? ` · ${r.skippedMm} market makers skipped` : "") +
           (r.truncated > 0 ? ` · ${r.truncated} truncated at page cap` : "") +
+          (r.held > 0 ? ` · ${r.held} empty books held back` : "") +
+          (r.exitsUnconfirmed > 0
+            ? ` · ${r.exitsUnconfirmed} exits unconfirmed (market state unknown)`
+            : "") +
+          (r.retracted > 0 ? ` · ${r.retracted} exits retracted` : "") +
           (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
         if (r.failed > 0) console.warn(line);
         else console.log(line);

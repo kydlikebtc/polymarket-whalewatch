@@ -3,11 +3,12 @@ import { displayName } from "./bigWinners";
 import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
-import { mapLimit } from "./mapLimit";
+import { getMarketMeta } from "./gamma";
 import {
   FRESH_DAYS,
   HEDGE_RATIO,
   LONG_DAYS,
+  MOVES_KEEP_DAYS,
   RANK_CAP_USD,
   ROWS_PER_WALLET,
   SNAPSHOT_EVERY_MIN,
@@ -15,6 +16,15 @@ import {
   WALLET_FLOOR_USD,
   type HoldFilter,
 } from "./holdingsRules";
+import { mapLimit } from "./mapLimit";
+import {
+  insertMove,
+  loadWalletStates,
+  planWallets,
+  posKey,
+  retractExit,
+  saveWalletState,
+} from "./positionMoves";
 import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 
 // 聪明钱持仓榜(2026-11-03,Data API v2)。共识页从窗口内的成交出发(谁刚买),
@@ -24,7 +34,9 @@ import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 //
 // **只是展示**:不发信号、不进策略、不改任何公开数字。每天最后一次快照按「市场 ×
 // 一边」存进 smart_positions_daily(≥ 2 个钱包的才存),攒够两周再决定要不要像
-// 共识那样先跑验证期、再当信号发。
+// 共识那样先跑验证期、再当信号发。每一轮还和每个钱包上一份持仓比一次,新开 /
+// 加仓 / 减仓 / 清仓记进 smart_position_moves(持仓变动流,规则在
+// lib/positionMoves.ts 文件头)。
 //
 // 上游,2026-11-03 线上实测(原样行见 smartPositions.test.ts):
 //   - /v2/positions?user=…&status=OPEN&sort_by=CURRENT_VALUE&sort_direction=DESC,
@@ -199,6 +211,37 @@ export interface WalletBook {
   positions: SmartPosition[];
   /** 后面还有行、且这一页最小的一行仍过门槛:门槛以上的仓可能没取全。 */
   truncated: boolean;
+  /** 上游没有下一页:整本都在这一页。只有整本,「这一轮不见了」才能当清仓。 */
+  complete: boolean;
+  /**
+   * 上游标成已结算、等赎回的仓(posKey):parsePositions 不收它们,它们从持仓里
+   * 消失是结算,不是清仓。
+   */
+  settledKeys: string[];
+}
+
+const SettledRowSchema = z.object({
+  condition_id: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  outcome_index: z.number().int(),
+  status: optStr,
+  redeemable: z.boolean().nullable().optional().catch(null),
+});
+
+/** 纯函数:原始行里已结算(redeemable 或 status 不是 OPEN)的仓,按 posKey。 */
+export function settledKeysOf(raw: unknown[]): string[] {
+  const out = new Set<string>();
+  for (const row of raw) {
+    const p = SettledRowSchema.safeParse(row);
+    if (!p.success) continue;
+    const r = p.data;
+    if (
+      r.redeemable === true ||
+      (r.status != null && r.status.toUpperCase() !== "OPEN")
+    ) {
+      out.add(posKey(r.condition_id.toLowerCase(), r.outcome_index));
+    }
+  }
+  return [...out];
 }
 
 function rawValue(row: unknown): number {
@@ -242,6 +285,8 @@ export async function fetchWalletBook(
   return {
     positions: parsePositions(wallet, rows),
     truncated: nextCursor !== null && last >= WALLET_FLOOR_USD,
+    complete: nextCursor === null,
+    settledKeys: settledKeysOf(rows),
   };
 }
 
@@ -688,7 +733,21 @@ export interface SnapshotRun {
   rows: number;
   /** 第一条失败原因(给运维看,页面不显示原文)。 */
   firstError: string | null;
+  /**
+   * 持仓变动流(lib/positionMoves.ts)。compared:和上一份比过的钱包;moves:记下
+   * 的变动;held:读空了先不信的钱包(也算在 failed 里,行照旧);exitsUnconfirmed:
+   * 市场关没关查不到、这一轮没记的清仓;retracted:上一轮漏读、撤掉的清仓;
+   * inconsistent:两份读得不一致、没记的变动。2026-11-04 以前的记录里没有,读成 0。
+   */
+  compared: number;
+  moves: number;
+  held: number;
+  exitsUnconfirmed: number;
+  retracted: number;
+  inconsistent: number;
 }
+
+const counter = z.number().catch(0);
 
 const RunSchema = z.object({
   startedAt: z.number(),
@@ -700,6 +759,12 @@ const RunSchema = z.object({
   truncated: z.number(),
   rows: z.number(),
   firstError: z.string().nullable().catch(null),
+  compared: counter,
+  moves: counter,
+  held: counter,
+  exitsUnconfirmed: counter,
+  retracted: counter,
+  inconsistent: counter,
 });
 
 export function readLastRun(db: DB): SnapshotRun | null {
@@ -779,18 +844,59 @@ function writeDaily(db: DB, markets: HoldingMarket[], snapshotAt: number) {
 export interface SnapshotDeps {
   fetchBook?: (wallet: string, cacheBust: string) => Promise<WalletBook>;
   nowSec?: () => number;
+  /**
+   * 清仓候选的市场关了没有:conditionId → closed。查不到的不在表里(那几笔这一轮
+   * 不记)。默认问 gamma(getMarketMeta:开着的市场缓存 10 分钟,关了的一直缓存)。
+   */
+  marketClosed?: (
+    db: DB,
+    conditionIds: string[],
+  ) => Promise<Map<string, boolean>>;
+}
+
+const MARKET_STATE_TTL_SEC = 10 * 60;
+
+async function gammaMarketClosed(
+  db: DB,
+  conditionIds: string[],
+): Promise<Map<string, boolean>> {
+  const metas = await getMarketMeta(db, conditionIds, {
+    ttlSec: MARKET_STATE_TTL_SEC,
+  });
+  return new Map(
+    Object.entries(metas).map(([cid, m]) => [cid.toLowerCase(), m.closed]),
+  );
+}
+
+/** 表里现在的行,按钱包分组(比之前读一次)。 */
+function loadRowsByWallet(db: DB): Map<string, StoredPosition[]> {
+  const rows = db
+    .prepare(`SELECT ${SELECT_COLS} FROM smart_positions`)
+    .all() as DbRow[];
+  const out = new Map<string, StoredPosition[]>();
+  for (const r of rows) {
+    const p = fromDb(r);
+    const list = out.get(p.wallet);
+    if (list) list.push(p);
+    else out.set(p.wallet, [p]);
+  }
+  return out;
 }
 
 /**
  * 拍一次快照:池子里每个非做市钱包一次请求,取到的整钱包替换,取不到的留着上一轮
  * 的行(汇总时最多沿用 ROW_MAX_AGE_SEC);离开池子或改判做市的钱包整个删掉。
  * 至少一个钱包取到才更新当天的存档。
+ *
+ * 替换之前先和上一份比,变动写进 smart_position_moves(lib/positionMoves.ts)。
+ * 读空了先不信的钱包(held)不替换,算在 failed 里。
  */
 export async function runSmartPositionsSnapshot(
   db: DB,
   deps: SnapshotDeps = {},
 ): Promise<SnapshotRun> {
   const fetchBook = deps.fetchBook ?? fetchWalletBook;
+  const marketClosed = deps.marketClosed ?? gammaMarketClosed;
   const now = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
   const startedAt = now();
   const { wallets, skippedMm } = loadPool(db);
@@ -808,12 +914,67 @@ export async function runSmartPositionsSnapshot(
   });
   const finishedAt = now();
 
+  // 和上一份比:先在内存里比完,清仓候选的市场状态要问 gamma(异步),写库在下面
+  // 同一个事务里。这张表只有这个循环写,中间不会被别人改。
+  const prevRows = loadRowsByWallet(db);
+  const states = loadWalletStates(db);
+  const { plans } = planWallets(
+    results.flatMap((r) =>
+      r.book
+        ? [
+            {
+              wallet: r.wallet,
+              complete: r.book.complete,
+              positions: r.book.positions,
+              settledKeys: r.book.settledKeys,
+            },
+          ]
+        : [],
+    ),
+    prevRows,
+    states,
+    finishedAt,
+  );
+  const planOf = new Map(plans.map((p) => [p.wallet, p]));
+  const exitIds = [
+    ...new Set(
+      plans.flatMap(
+        (p) =>
+          p.diff?.moves
+            .filter((m) => m.kind === "exit")
+            .map((m) => m.conditionId) ?? [],
+      ),
+    ),
+  ];
+  let closed = new Map<string, boolean>();
+  if (exitIds.length > 0) {
+    try {
+      closed = await marketClosed(db, exitIds);
+    } catch (e) {
+      console.warn(
+        "[smart-positions] market state lookup failed; exits held back:",
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+  }
+
   let ok = 0;
   let failed = 0;
   let truncated = 0;
   let written = 0;
   let firstError: string | null = null;
+  const tally = {
+    compared: 0,
+    moves: 0,
+    held: 0,
+    exitsUnconfirmed: 0,
+    retracted: 0,
+    inconsistent: 0,
+  };
   const del = db.prepare("DELETE FROM smart_positions WHERE wallet = ?");
+  const delState = db.prepare(
+    "DELETE FROM smart_positions_wallets WHERE wallet = ?",
+  );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO smart_positions (${SELECT_COLS})
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -828,12 +989,27 @@ export async function runSmartPositionsSnapshot(
     truncated: 0,
     rows: 0,
     firstError: null,
+    ...tally,
   };
   db.transaction(() => {
     for (const r of results) {
       if (!r.book) {
         failed++;
         firstError ??= r.error;
+        continue;
+      }
+      const plan = planOf.get(r.wallet);
+      if (plan?.action === "hold") {
+        // 读空了先不信:行不动,记下这一轮;下一轮还是空才认(planWallets)。
+        failed++;
+        tally.held++;
+        firstError ??= "empty book held back";
+        const st = states.get(r.wallet);
+        saveWalletState(db, r.wallet, {
+          fetchedAt: st?.fetchedAt ?? plan.prevTs ?? finishedAt,
+          complete: st?.complete ?? false,
+          heldAt: finishedAt,
+        });
         continue;
       }
       ok++;
@@ -861,18 +1037,61 @@ export async function runSmartPositionsSnapshot(
         );
         written++;
       }
+      saveWalletState(db, r.wallet, {
+        fetchedAt: finishedAt,
+        complete: r.book.complete,
+        heldAt: null,
+      });
+      const diff = plan?.diff;
+      if (!diff) continue;
+      tally.compared++;
+      tally.inconsistent += diff.inconsistent;
+      for (const pos of diff.reappeared) {
+        tally.retracted += retractExit(db, r.wallet, pos, diff.prevTs);
+      }
+      for (const m of diff.moves) {
+        if (m.kind === "exit") {
+          const c = closed.get(m.conditionId);
+          if (c === undefined) {
+            tally.exitsUnconfirmed++;
+            continue;
+          }
+          if (c) continue; // 市场关了:是结算后赎回,不是清仓
+        }
+        insertMove(db, m);
+        tally.moves++;
+      }
     }
     const keep = new Set(wallets);
     const present = db
-      .prepare("SELECT DISTINCT wallet FROM smart_positions")
+      .prepare(
+        `SELECT wallet FROM smart_positions
+         UNION SELECT wallet FROM smart_positions_wallets`,
+      )
       .all() as { wallet: string }[];
     for (const { wallet } of present) {
-      if (!keep.has(wallet)) del.run(wallet);
+      if (keep.has(wallet)) continue;
+      del.run(wallet);
+      delState.run(wallet);
     }
     db.prepare("DELETE FROM smart_positions WHERE fetched_at < ?").run(
       finishedAt - ROW_PURGE_AFTER_SEC,
     );
-    Object.assign(run, { ok, failed, truncated, rows: written, firstError });
+    // 行清掉了,这个钱包下一次取到就当新钱包(只存不比):和行一起清。
+    db.prepare("DELETE FROM smart_positions_wallets WHERE fetched_at < ?").run(
+      finishedAt - ROW_PURGE_AFTER_SEC,
+    );
+    db.prepare("DELETE FROM smart_position_moves WHERE ts < ?").run(
+      finishedAt - MOVES_KEEP_DAYS * 86_400,
+    );
+    Object.assign(run, {
+      ok,
+      failed,
+      truncated,
+      rows: written,
+      firstError,
+      ...tally,
+    });
     db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
       RUN_KEY,
       JSON.stringify(run),

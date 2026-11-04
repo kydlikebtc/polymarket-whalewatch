@@ -284,6 +284,19 @@ each wallet at $100,000. Those numbers live in `holdingsRules.ts`, which imports
 prints the same values the server counts with. It is display only. Each snapshot also rewrites the day's rows
 in `smart_positions_daily`, which exists so a later decision on publishing holdings as a signal has history to
 validate against.
+`positionMoves.ts` turns consecutive snapshots into a feed of moves for the Moves view of `/holdings`
+(`/api/holdings/moves`, and `/api/holdings-moves` in the contract). Before a wallet's rows are replaced,
+its new read is compared with the previous one and each open, add, trim or exit of at least $1,000 goes into
+`smart_position_moves` (kept 30 days); `smart_positions_wallets` records when each wallet's stored rows were
+read and whether that read was the whole book. The hard part is a position that is missing: a failed fetch
+is not compared; only a whole book (no next page) can produce an exit; a position the upstream marks as
+settled or redeemable is not an exit, and the remaining exit candidates are checked against gamma's `closed`
+flag (closed is a settlement; unknown is held back for the round); an empty read of a wallet that had three
+or more positions is held for one round, and a round in which half the eligible wallets (at least five) read
+empty is held entirely; and a change whose last activity predates the previous read by more than 15 minutes
+means the two reads disagree, so it is not recorded. When a position reappears that way, the previous round
+missed it and the exit recorded then is withdrawn. Wallets new to the pool are stored without a comparison.
+It is display only, like the board.
 `comboFills.ts` collects the combo fills the alert path skips (`isUnlabeledTrade`: no single outcome to settle
 against) for `/combos`. A combo row on `/v2/trades` has `outcome_index` 999, an empty outcome, a `0x03…`
 condition id and the legs' titles joined by " AND ". Once a minute the engine reads the feed at a $1,000 cash
@@ -506,7 +519,7 @@ herd against the shared upstream budget.
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
-| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`. Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
+| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`; each wallet's read is diffed against its previous one into `smart_position_moves` (`lib/positionMoves.ts`). Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
 | `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read. | none               |
 | `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
@@ -519,8 +532,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 81 tables, all created and migrated when
-`lib/db.ts` opens the file (49 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 83 tables, all created and migrated when
+`lib/db.ts` opens the file (51 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -533,6 +546,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `position_exit_sims`, `position_path_stats` | Replayable from `prices-history`.                                                                                                                     |
 | `market_tilt_history`                       | Snapshots with an explicit prune; old rows are disposable.                                                                                            |
 | `smart_positions`                           | Only the latest positions of each pool wallet; the next hourly snapshot refills it.                                                                   |
+| `smart_positions_wallets`                   | When each wallet's rows were read, and if whole; without it, the next diff counts a new position as an open only if entered after that read.          |
 | `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
@@ -555,6 +569,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
   positions cannot be read back upstream, and this is the history any later holdings signal would be
   validated on.
+- `smart_position_moves` — the opens, adds, trims and exits found between hourly snapshots, kept 30 days.
+  Each one is a diff against rows that the next snapshot replaces, so deleted moves cannot be recomputed.
+  Display only: losing them empties the Moves view, not a published number.
 - `combo_fills` — the combo fills the trade feed carried, kept 90 days. The feed is read forward only, so
   deleted rows do not come back. Display only: losing them empties `/combos`, not a published number.
 - `market_oi` — one open-interest reading per market per UTC day, kept 35 days. `/v2/oi` has no history, so
@@ -591,7 +608,8 @@ The global tier, keyed by route alone, is the real ceiling. Representative budge
 `wallet-stats` 120/400, `market-card` 120/600, `scan` and `consensus` and `record` 60/300.
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
-`/api/discovery`, `/api/holdings`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`, `/api/health`) and are
+`/api/discovery`, `/api/holdings`, `/api/holdings/moves`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`,
+`/api/health`) and are
 deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
@@ -642,7 +660,7 @@ Three properties are load-bearing:
 Webhooks are registered by the operator (not self-service) against a `realtime` key, so the SSRF and abuse
 surface stays inside the trust boundary; revoking the key kills its endpoints.
 
-The same keys read the rest of the contract (`docs/api-access.md` §14, §18, §19), through one gate
+The same keys read the rest of the contract (`docs/api-access.md` §14, §18–§20), through one gate
 (`lib/contractAccess.ts`) and outside the zero-upstream promise above. The market card's three sections
 (`/api/market-card/{cid}/holders`, `/resolution`, `/replay`) and the wallet card
 (`/api/wallet-card/{address}/pnl`) are lookups on demand: they query upstream, so each takes a scope
@@ -650,8 +668,8 @@ The same keys read the rest of the contract (`docs/api-access.md` §14, §18, §
 `guardExpensive` global bucket as the web route that does the same thing. Whichever door a request comes
 through, it spends one upstream quota, and the two doors share one cache (`lib/*Service.ts`). The market card
 itself keeps its own token bucket (`lib/cardBudget.ts`). The reads (`/api/holdings-board`,
-`/api/combo-radar`, `/api/big-winners`) need no scope; the first two touch only SQLite, and big winners relays
-the site's 10-minute shared cache. Every one of these responses is built from a named list of fields
+`/api/holdings-moves`, `/api/combo-radar`, `/api/big-winners`) need no scope; the first three touch only SQLite,
+and big winners relays the site's 10-minute shared cache. Every one of these responses is built from a named list of fields
 (`lib/contractViews.ts`) rather than by spreading an internal shape, and gives a score band, never a raw
 score.
 

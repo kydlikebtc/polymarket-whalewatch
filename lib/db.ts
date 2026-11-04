@@ -872,6 +872,17 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_smart_positions_fetched ON smart_positions(fetched_at);
     CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, PRIMARY KEY (day, condition_id, outcome_index));
   `);
+  // 持仓变动流(2026-11-04,lib/positionMoves.ts)。smart_positions_wallets 记每个
+  // 钱包表里那份持仓是哪一刻、是不是整本(没有下一页)取到的 —— 下一轮拿它判断
+  // 「不见了」能不能算清仓;held_at 是读空了先不信的那一轮。可以重建(丢了只是
+  // 下一轮不比)。smart_position_moves 是每轮比出来的新开 / 加仓 / 减仓 / 清仓,
+  // 主键里的 ts 是快照时刻(同一轮的变动同一个 ts),留 30 天;删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS smart_positions_wallets (wallet TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, complete INTEGER NOT NULL, held_at INTEGER);
+    CREATE TABLE IF NOT EXISTS smart_position_moves (ts INTEGER NOT NULL, prev_ts INTEGER NOT NULL, wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, kind TEXT NOT NULL, size_before REAL NOT NULL, size_after REAL NOT NULL, cost_before REAL NOT NULL, cost_after REAL NOT NULL, price REAL, usd REAL NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, PRIMARY KEY (ts, wallet, condition_id, outcome_index));
+    CREATE INDEX IF NOT EXISTS idx_smart_position_moves_wallet ON smart_position_moves(wallet, ts);
+    CREATE INDEX IF NOT EXISTS idx_smart_position_moves_condition ON smart_position_moves(condition_id, ts);
+  `);
   // 组合单雷达(2026-11-03,lib/comboFills.ts)。combo_fills 是成交流里一直被跳过
   // 的组合单(串关)成交,单独收下、留 90 天;combos / combo_legs 是每个组合单的
   // 腿(按钱包查到的),腿价乘积只记第一次查到的那一刻。三张都只给 /combos 展示,

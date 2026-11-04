@@ -1,4 +1,4 @@
-// 聪明钱持仓榜(/holdings,2026-11-03)字典分片。键=中文原文,值=英文译文。
+// 聪明钱持仓榜(/holdings,2026-11-03;「变动」视图 2026-11-04)字典分片。键=中文原文,值=英文译文。
 export const DICT_HOLDINGS: Record<string, string> = {
   // 页头与口径
   聪明钱持仓榜: "Smart-money holdings",
@@ -69,4 +69,64 @@ export const DICT_HOLDINGS: Record<string, string> = {
   "另有 {n} 个小一些的钱包没列出。": "{n} smaller wallets not listed.",
   "对冲（两边都有仓、差不到 {k} 倍，不算人头）：":
     "Hedged (both sides within {k}×, not counted):",
+
+  // 「变动」视图(2026-11-04,持仓变动流)
+  持仓: "Holdings",
+  变动: "Moves",
+  "持仓变动 · 只展示": "Position moves · display only",
+  变动怎么算: "How moves are counted",
+  "每张持仓快照（每小时一张）都和这个钱包的上一张比：多出来的仓是新开，股数多了是加仓，少了是减仓，整个没了是清仓。它不是信号，也不进任何战绩。":
+    "Each hourly holdings snapshot is compared with the same wallet's previous one: a new position is an open, more shares is an add, fewer shares is a trim, and a position that is gone is an exit. It is not a signal and is not part of any record.",
+  "一笔变动按「变动的股数 × 现价」和「成本的变化」各算一遍，取大的，不到 {floor} 的不记；清仓用上一张快照里的现价。成本不含手续费。":
+    'A move is sized two ways, "shares changed × current price" and "change in cost", and the larger one counts; moves under {floor} are not recorded. Exits use the price from the previous snapshot. Cost excludes fees.',
+  "这些不算清仓：这一轮没取到的钱包；仓位多到一页装不下、只看得到一部分的钱包；上游标成已结算、等赎回的仓；市场已经关了的（那是结算后赎回）。市场关没关查不到的，这一轮先不记。一个钱包突然读回来一个仓都没有，先不信，下一轮还是空才记。":
+    "These never count as exits: a wallet that could not be fetched this round; a wallet with more positions than one page holds, so only part of it is visible; a position the upstream marks as resolved and awaiting redemption; a market that has closed (that is a redemption after resolution). When it cannot be confirmed whether the market has closed, the exit is skipped this round. If a wallet suddenly comes back with no positions at all, that read is not trusted until the next round is empty too.",
+  "新进池的钱包，第一张快照只当基准，下一张才开始比。记录留 {days} 天。":
+    "For a wallet that just joined the pool, the first snapshot is only a baseline; comparisons start with the next one. Records are kept for {days} days.",
+  "池内钱包刚动了什么：每小时的持仓快照和上一张比，列出新开、加仓、减仓、清仓。持仓页看谁拿着，这里看谁刚动了。":
+    "What pool wallets just did: each hourly holdings snapshot is compared with the previous one and the opens, adds, trims and exits are listed. The holdings view shows who is holding; this one shows who just moved.",
+  新开: "Open",
+  加仓: "Add",
+  减仓: "Trim",
+  清仓: "Exit",
+  "30 天": "30 days",
+  金额下限: "Minimum amount",
+  "搜市场或钱包…": "Search markets or wallets…",
+  "最近一次快照在 {ago}，超过 {h} 小时没有新的：引擎或上游可能出了问题，下面是那之前的变动。":
+    "The latest snapshot is from {ago}, with nothing newer for over {h} hours: the engine or the upstream API may be having trouble. Below are the moves up to then.",
+  还没有变动记录: "No moves recorded yet",
+  "引擎启动后约 3 分钟拍第一张持仓快照，一小时后的第二张开始和它比。":
+    "The engine takes the first holdings snapshot about 3 minutes after it starts; the second one, an hour later, is the first to be compared with it.",
+  "每张快照都和上一张比，第一次比较在这个功能上线后的下一张快照；之后每小时一次，够门槛的变动才记。":
+    "Every snapshot is compared with the previous one. The first comparison happens at the next snapshot after this feature went live, then once an hour; only moves above the threshold are recorded.",
+  这段时间没有符合条件的变动: "No moves match in this period",
+  "把金额降到 ≥$1k、动作换回「全部」、拉长时间，或换个搜索词再看。":
+    'Lower the amount to ≥$1k, switch the action back to "All", widen the time range, or try another search.',
+  "共 {n} 笔": "{n} moves",
+  "显示最新的 {n} 笔": "Showing the latest {n}",
+  股数: "Shares",
+  "变动的股数；下一行是变动前 → 变动后。":
+    "Shares changed; the second line is before → after.",
+  "变动的股数 × 现价，与成本的变化，取大的（成本不含手续费）。":
+    "Shares changed × current price, or the change in cost, whichever is larger (cost excludes fees).",
+  "新开、加仓：加进来那部分的均价（成本变化 ÷ 股数变化，不含手续费），下一行是快照时的现价。减仓、清仓只有现价，清仓用的是上一张快照里的。":
+    "Opens and adds: the average price of the shares added (change in cost ÷ change in shares, fees excluded), with the price at snapshot time below. Trims and exits show only the current price; exits use the one from the previous snapshot.",
+  "{time} 的快照（{ago}）": "Snapshot at {time} ({ago})",
+  "现价 {p}": "now {p}",
+  上一张快照的现价: "price at the previous snapshot",
+  快照时的现价: "price at snapshot time",
+  两边都有变动: "Both sides moved",
+  "同一小时里，这个钱包在这个市场的另一边也有变动，常见于拆分、合并或换边。":
+    "Within the same hour this wallet also moved on the other side of this market, which is common with splits, merges or switching sides.",
+  "与 {n} 小时前那张比": "vs. the snapshot {n} h earlier",
+  "这个钱包中间有几轮没取到，这一笔是和它上一次取到的那张快照比的。":
+    "This wallet could not be fetched for a few rounds, so this move compares against the last snapshot that did fetch it.",
+  "上一轮有 {n} 笔清仓没能确认市场是否还开着（可能是结算后赎回），这一轮先没记。":
+    "In the last round, {n} exit(s) could not be checked against the market's state (they may be redemptions after resolution), so they were not recorded.",
+  "上一轮有 {n} 个钱包读回来一个仓都没有，先不当清仓，下一轮还是空才记。":
+    "In the last round, {n} wallet(s) came back with no positions at all. Those are not counted as exits unless the next round is empty too.",
+  "每小时和上一张快照比一次，最近一次在 {time}。记录从 {since} 起，留 {days} 天。":
+    "Compared with the previous snapshot every hour; the latest comparison was at {time}. Records start at {since} and are kept for {days} days.",
+  "价格一栏的 — 表示上游这次没给现价。":
+    "— in the price column means the upstream did not report a current price this time.",
 };

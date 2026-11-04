@@ -9,6 +9,9 @@ import {
   toComboRadarSummary,
   toHoldingsBoardMarket,
   toHoldingsBoardRun,
+  toHoldingsMove,
+  toHoldingsMovesRun,
+  toHoldingsMovesSummary,
   toMarketHolders,
   toMarketReplay,
   toMarketResolution,
@@ -17,6 +20,7 @@ import {
   VIEW_NOTICE,
 } from "./contractViews";
 import type { HoldersResult } from "./holdersService";
+import type { MoveView } from "./positionMoves";
 import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
@@ -238,7 +242,14 @@ describe("toHoldingsBoardRun", () => {
       truncated: 1,
       rows: 5000,
       firstError: "smartPositions 429 https://data-api…",
+      compared: 280,
+      moves: 40,
+      held: 1,
+      exitsUnconfirmed: 2,
+      retracted: 0,
+      inconsistent: 3,
     };
+    // 持仓榜的上一轮统计不带变动流的计数(那些在 /api/holdings-moves 的 run 里)。
     expect(toHoldingsBoardRun(run)).toEqual({
       finishedAt: 2,
       pool: 300,
@@ -248,6 +259,135 @@ describe("toHoldingsBoardRun", () => {
       truncated: 1,
     });
     expect(toHoldingsBoardRun(null)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 持仓变动流
+
+function moveView(over: Partial<MoveView> = {}): MoveView {
+  return {
+    key: `1790003600:0xab00000000000000000000000000000000000001:0x${"1".repeat(64)}:0`,
+    ts: 1_790_003_600,
+    prevTs: 1_790_000_000,
+    wallet: "0xab00000000000000000000000000000000000001",
+    conditionId: `0x${"1".repeat(64)}`,
+    outcomeIndex: 0,
+    kind: "add",
+    sizeBefore: 1_000,
+    sizeAfter: 5_000,
+    costBefore: 400,
+    costAfter: 2_000,
+    price: 0.45,
+    usd: 1_800,
+    outcome: "Yes",
+    title: "Will it rain?",
+    slug: "rain",
+    eventSlug: "rain-event",
+    endDate: "2026-12-31",
+    name: "rainmaker",
+    tradePrice: 0.4,
+    bothSides: false,
+    [LEAK]: 1,
+    ...over,
+  } as MoveView;
+}
+
+describe("持仓变动流投影", () => {
+  it("一笔变动:键集金样;size → shares;本站读数换成 reading", () => {
+    const m = moveView();
+    const out = toHoldingsMove(m, new Map([[m.wallet, local()]]));
+    expect(sorted(out)).toEqual(
+      [
+        "key",
+        "ts",
+        "prevTs",
+        "kind",
+        "wallet",
+        "name",
+        "conditionId",
+        "outcomeIndex",
+        "outcome",
+        "title",
+        "slug",
+        "eventSlug",
+        "endDate",
+        "sharesBefore",
+        "sharesAfter",
+        "costBefore",
+        "costAfter",
+        "price",
+        "usd",
+        "tradePrice",
+        "bothSides",
+        "reading",
+      ].sort(),
+    );
+    expect(out.sharesBefore).toBe(1_000);
+    expect(out.sharesAfter).toBe(5_000);
+    expect(out.reading).toEqual({
+      poolStatus: "pool",
+      scoreBand: "high",
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expectNoLeak(out, ["sizeBefore", "sizeAfter"]);
+  });
+
+  it("本站读数按小写地址查;查不到就是 none", () => {
+    const out = toHoldingsMove(
+      moveView({ wallet: "0xAB00000000000000000000000000000000000001" }),
+      new Map([["0xab00000000000000000000000000000000000001", local()]]),
+    );
+    expect(out.reading.poolStatus).toBe("pool");
+    expect(toHoldingsMove(moveView(), new Map()).reading.poolStatus).toBe(
+      "none",
+    );
+  });
+
+  it("合计逐类逐字段;上一轮统计带变动流的计数,不带 startedAt / rows / 原始报错", () => {
+    const tally = (n: number) => ({ moves: n, wallets: n, usd: n * 1_000 });
+    const summary = toHoldingsMovesSummary({
+      open: { ...tally(1), [LEAK]: 1 } as ReturnType<typeof tally>,
+      add: tally(2),
+      reduce: tally(3),
+      exit: tally(4),
+    });
+    expect(sorted(summary)).toEqual(["add", "exit", "open", "reduce"]);
+    expect(summary.exit).toEqual({ moves: 4, wallets: 4, usd: 4_000 });
+    expectNoLeak(summary);
+
+    const run: SnapshotRun = {
+      startedAt: 1,
+      finishedAt: 2,
+      pool: 300,
+      skippedMm: 4,
+      ok: 290,
+      failed: 6,
+      truncated: 1,
+      rows: 5000,
+      firstError: "smartPositions 429 https://data-api…",
+      compared: 280,
+      moves: 40,
+      held: 1,
+      exitsUnconfirmed: 2,
+      retracted: 0,
+      inconsistent: 3,
+    };
+    expect(toHoldingsMovesRun(run)).toEqual({
+      finishedAt: 2,
+      pool: 300,
+      skippedMm: 4,
+      ok: 290,
+      failed: 6,
+      truncated: 1,
+      compared: 280,
+      moves: 40,
+      held: 1,
+      exitsUnconfirmed: 2,
+      retracted: 0,
+      inconsistent: 3,
+    });
+    expect(toHoldingsMovesRun(null)).toBeNull();
   });
 });
 

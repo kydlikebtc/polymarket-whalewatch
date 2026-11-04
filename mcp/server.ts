@@ -24,7 +24,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.2.0" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.0" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -203,6 +203,34 @@ server.registerTool(
     },
   },
   (args) => callApi("/api/holdings-board", args, true),
+);
+
+server.registerTool(
+  "get_holdings_moves",
+  {
+    title: "Smart-money position moves",
+    description:
+      "What the smart-money pool changed between hourly position snapshots (zero upstream): opens, adds, trims and exits per wallet and market, with shares and cost before/after, the move's USD size, the average price paid for what was added, and our wallet reading. A position that merely vanished from a read is not called an exit (failed, partial or emptied reads, settled markets and late reads are filtered out), and an exit stays provisional until that wallet's next snapshot. Research read, not a signal. Realtime-tier keys only.",
+    inputSchema: {
+      kind: z
+        .enum(["all", "open", "add", "reduce", "exit"])
+        .optional()
+        .describe("Only one kind of move (default all)"),
+      windowHours: z
+        .union([z.literal(24), z.literal(168), z.literal(720)])
+        .optional()
+        .describe("Hours to look back from the latest snapshot (default 24)"),
+      minUsd: z
+        .union([z.literal(1000), z.literal(10000), z.literal(50000)])
+        .optional()
+        .describe("Minimum move size in USD (default 1000)"),
+      wallet: ADDRESS.optional().describe("Only this wallet's moves"),
+      conditionId: CONDITION_ID.optional().describe(
+        "Only moves on this market (AND-ed with the other filters)",
+      ),
+    },
+  },
+  (args) => callApi("/api/holdings-moves", args, true),
 );
 
 server.registerTool(

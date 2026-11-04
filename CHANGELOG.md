@@ -38,6 +38,39 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Holdings moves: what the pool opened, added, trimmed and exited
+
+`/holdings` showed who is holding; nothing showed who just moved. The hourly snapshot already reads every
+pool wallet's open positions, so this batch compares each read with that wallet's previous one and keeps the
+differences.
+
+- **The Moves view.** `/holdings` gains a Holdings / Moves switch. Moves lists the opens, adds, trims and
+  exits of $1,000 or more, grouped by snapshot, newest first, with filters for the kind of move, the window
+  (24 hours, 7 days, 30 days), the size ($1k, $10k, $50k) and a search over markets and wallets. Each move
+  shows the shares before and after, its size in dollars (shares moved times price, or the change in cost,
+  whichever is larger, as on the board), and for opens and adds the average price of what was added. Moves
+  are kept 30 days in `smart_position_moves`.
+- **A missing position is not an exit until the other explanations are ruled out.** A wallet whose fetch
+  failed is not compared. Only a whole book (no next page) can produce an exit, and a book that was partial
+  last time counts a new position as an open only if it was entered after that read. A position the upstream
+  marks as settled or redeemable is not an exit; the remaining candidates are checked against gamma's
+  `closed` flag, so a settlement is not an exit and an unknown state is held back for the round. An empty
+  read of a wallet that had three or more positions is held for one round, and a round in which half of those
+  wallets (at least five) read empty is held entirely. A change whose last activity predates the previous
+  read by more than 15 minutes means the two reads disagree, and is not recorded. When a position comes back
+  that way, the previous read missed it, and the exit recorded then is withdrawn. Wallets new to the pool
+  are stored first and compared from their second read. The page says when exits were held back or a
+  wallet's empty read was not believed.
+- **In the API and MCP.** `GET /api/holdings-moves` (`docs/api-access.md` §20) serves the same feed to
+  realtime keys, with no scope needed and no upstream call: filters `kind`, `windowHours`, `minUsd`, `wallet`
+  and `conditionId`, a per-kind summary, the run's counters, and each wallet's reading as a score band.
+  `kind` is an open set, and an exit stays provisional until that wallet's next read (at most 24 hours).
+  MCP server 0.3.0 adds `get_holdings_moves`.
+
+Display only: nothing is pushed, scored or published, and the board's numbers do not change. Later
+personal-rule alerts and daily digests can read their events from this table. The database has two more
+tables (83), and the suite is now 3571 tests across 280 files.
+
 ### 2026-11-04 — gamma: keyset routes first, the deprecated ones only as a fallback
 
 The canary's first live run (the batch below) found that gamma's `/markets` and `/events` are past their own
