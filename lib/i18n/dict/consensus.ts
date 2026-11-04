@@ -67,10 +67,35 @@ export const DICT_CONSENSUS: Record<string, string> = {
   "共 {n} 组共识": "{n} consensus groups",
   // 表下方琥珀条:「—」是判不了,不是零 —— 三处成因用最短句式列全。加权口径
   // 与跟单空间的成本/颜色口径已下沉到各自列头 title,这里不重说。
-  "— 三种成因，都不是 0：现价栏＝缺 asset 不可取价（跟单空间随之判不了）· 评分栏＝无已结算样本 · 当前持仓栏＝此刻已无持仓。":
-    "Three causes for —, none of them a zero: Now = no asset to price (which also leaves the follow gap undecidable) · Score = no settled sample yet · Current position = holds none right now.",
+  "— 四种成因，都不是 0：现价栏＝缺 asset 不可取价（跟单空间随之判不了）· 还拿着栏＝市场已结算，或持仓快照没有、读不出来、停了超过 {h} 小时 · 评分栏＝无已结算样本 · 当前持仓栏＝此刻已无持仓。":
+    "Four causes for —, none of them a zero: Now = no asset to price (which also leaves the follow gap undecidable) · Still holding = the market has settled, or the holdings snapshot is missing, unreadable or more than {h} hours old · Score = no settled sample yet · Current position = holds none right now.",
   "市场 · 结果": "Market · Outcome",
   钱包数: "Wallets",
+  // ---- 共识留存(2026-11-04):这几个钱包按每小时的持仓快照还拿着几个。
+  // 「走了」不译 Gone —— 同一行的跟单空间已经用了「已跑 → Gone」。
+  还拿着: "Still holding",
+  "按每小时的持仓快照，通常晚不到 1 小时（某个钱包这一轮没取到时，用它 {h} 小时内的上一次）：快照里这一边还有 ≥ ${floor}（成本和现值取大的，与持仓榜算人头同一条线）算还拿着；买入之后整本读到、这一边没了或不到这个数，算走了。分母只数这两种。买入晚于快照的算还没拍到，取不到或没读全的算读不到，都另列，不当成走了。已结算的市场不判。":
+    "From the hourly holdings snapshot, usually under an hour old (for a wallet missed this round, its last read within {h} hours): a wallet with ≥ ${floor} of this side still in its snapshot (cost or value, whichever is larger — the line the holdings board counts a holder by) is still holding; one whose full book, read after its buy, no longer has this side or has less than that has exited. The fraction counts only these two. A wallet whose buy is newer than its snapshot is not snapshotted yet, and one that could not be fetched or read in full is unknown; both are listed apart and never counted as exited. Settled markets are not judged.",
+  "{n} 个还没拍到": "{n} not snapshotted yet",
+  "{n} 个读不到": "{n} unknown",
+  走了: "Exited",
+  还没拍到: "Not snapshotted yet",
+  读不到: "Unknown",
+  "快照里这一边 ${usd}（{time}）":
+    "${usd} of this side in the snapshot ({time})",
+  "快照里这一边只剩 ${usd}，不到 ${floor}（{time}）":
+    "Only ${usd} of this side left in the snapshot, under ${floor} ({time})",
+  "{time} 整本读到，这一边没有了":
+    "Full book read at {time}: this side is no longer there",
+  "它这次买入晚于它最近一次快照（{time}），下一张快照才看得到":
+    "Its buy is newer than its latest snapshot ({time}); the next snapshot will show it",
+  "这个钱包最近几轮快照都没取到（最后一次 {time}）":
+    "This wallet could not be fetched in the last few snapshots (last read {time})",
+  "最近一轮读回来是空的，先不信，等下一轮确认":
+    "The latest read came back empty; it is not trusted until the next round confirms it",
+  "仓位多到一页装不下，这一边不在取到的那一页里（{time}）":
+    "Too many positions for one page, and this side was not on the page that was read ({time})",
+  持仓快照里没有这个钱包: "This wallet is not in the holdings snapshot",
   建仓均价: "Avg entry",
   按金额加权的聪明钱建仓均价:
     "Size-weighted average entry price of the smart money",
@@ -106,6 +131,9 @@ export const DICT_CONSENSUS: Record<string, string> = {
   当前持仓: "Current position",
   该钱包当前在此结果的持仓市值与浮动盈亏:
     "This wallet's current position value and unrealized PnL on this outcome",
+  快照里: "In snapshot",
+  "按最近一次持仓快照（每小时一张）读这个钱包还拿不拿着这一边；「当前持仓」是现查的，两者不一样时以现查的为准。":
+    "Whether this wallet still holds this side, read from its latest holdings snapshot (one an hour); Current position is fetched live and wins when the two differ.",
 
   // ---- 分歧表
   "窗口内暂无聪明钱分歧 — 白名单钱包没有在同一市场对立建仓":

@@ -30,6 +30,15 @@ import {
 } from "../DisagreementSection";
 import { WhitelistDialog } from "../WhitelistDialog";
 import { WatchButton } from "../WatchButton";
+import type {
+  ConsensusRetention,
+  RetentionWallet,
+} from "../../lib/consensusRetention";
+import {
+  ROW_MAX_AGE_HOURS,
+  STALE_AFTER_HOURS,
+  WALLET_FLOOR_USD,
+} from "../../lib/holdingsRules";
 
 type ConsensusWallet = {
   wallet: string;
@@ -56,6 +65,9 @@ type ConsensusGroup = {
   // 二级分类(体育联盟等;可选以对旧响应宽容),标签合成「体育·NBA」。
   subcategory?: string | null;
   closed: boolean;
+  // 共识留存:这几个钱包按最近的持仓快照还拿着几个(lib/consensusRetention.ts)。
+  // null = 不判(已结算、快照没有或停了);可选以对旧响应宽容。
+  retention?: ConsensusRetention | null;
 };
 
 type ConsensusResponse = {
@@ -142,11 +154,107 @@ function fmtWindowSpan(
   return m === 0 ? t("~{h} 小时", { h }) : t("~{h} 小时 {m} 分", { h, m });
 }
 
+// 共识留存那一格:还拿着 / 判得了的(只数还拿着和走了),判不了的两种另起一行
+// 各列个数 —— 不当成走了。null(已结算、快照没有或停了)是灰色的 —,成因在卡底。
+function RetentionCell({ r }: { r: ConsensusRetention | null }) {
+  const { t } = useLang();
+  if (r == null) return <span className="faint">—</span>;
+  const judged = r.holds + r.gone;
+  const sub = {
+    fontSize: "var(--t-sm)",
+    color: "var(--ww-text-muted)",
+    whiteSpace: "nowrap" as const,
+  };
+  // 包成一个块:窄屏下 td 是「标签 | 值」两端对齐的 flex 行,几个子元素散开
+  // 会被拉到一整行上。
+  return (
+    <span style={{ display: "inline-block" }}>
+      {judged > 0 ? (
+        <span style={{ whiteSpace: "nowrap" }}>
+          {r.holds}/{judged}
+        </span>
+      ) : null}
+      {r.pending > 0 ? (
+        <div style={sub}>{t("{n} 个还没拍到", { n: r.pending })}</div>
+      ) : null}
+      {r.unknown > 0 ? (
+        <div style={sub}>{t("{n} 个读不到", { n: r.unknown })}</div>
+      ) : null}
+    </span>
+  );
+}
+
+// 展开明细里一个钱包的留存:一个词,悬停说为什么(用的是哪一刻的快照)。
+function RetentionLabel({ w }: { w: RetentionWallet }) {
+  const { t } = useLang();
+  const at = w.at != null ? fmtTime(w.at) : "";
+  const floor = fmtUsd(WALLET_FLOOR_USD);
+  let label: string;
+  let why: string;
+  switch (w.state) {
+    case "holds":
+      label = t("还拿着");
+      why = t("快照里这一边 ${usd}（{time}）", {
+        usd: fmtUsd(w.stakeUsd ?? 0),
+        time: at,
+      });
+      break;
+    case "gone":
+      label = t("走了");
+      why =
+        w.stakeUsd != null
+          ? t("快照里这一边只剩 ${usd}，不到 ${floor}（{time}）", {
+              usd: fmtUsd(w.stakeUsd),
+              floor,
+              time: at,
+            })
+          : t("{time} 整本读到，这一边没有了", { time: at });
+      break;
+    case "pending":
+      label = t("还没拍到");
+      why = t("它这次买入晚于它最近一次快照（{time}），下一张快照才看得到", {
+        time: at,
+      });
+      break;
+    default:
+      label = t("读不到");
+      why =
+        w.reason === "stale"
+          ? t("这个钱包最近几轮快照都没取到（最后一次 {time}）", { time: at })
+          : w.reason === "held"
+            ? t("最近一轮读回来是空的，先不信，等下一轮确认")
+            : w.reason === "partial"
+              ? t("仓位多到一页装不下，这一边不在取到的那一页里（{time}）", {
+                  time: at,
+                })
+              : t("持仓快照里没有这个钱包");
+  }
+  return (
+    <span
+      title={why}
+      className={w.state === "holds" ? undefined : "muted"}
+      style={{ whiteSpace: "nowrap" }}
+    >
+      {label}
+    </span>
+  );
+}
+
 // Expanded consensus wallet detail. Mounts only when a group row is open, so it
 // lazily fetches each wallet's CURRENT position in the market ("stock") to sit
 // beside its window net-buy ("flow") — telling fresh entries from long holders.
-function ConsensusDetail({ group }: { group: ConsensusGroup }) {
+function ConsensusDetail({
+  group,
+  retention,
+}: {
+  group: ConsensusGroup;
+  // 已结算或不判时为 null:「快照里」这一列整列不画。
+  retention: ConsensusRetention | null;
+}) {
   const { t } = useLang();
+  const retentionOf = new Map(
+    (retention?.wallets ?? []).map((w) => [w.wallet, w]),
+  );
   const wallets = group.wallets.map((w) => w.wallet);
   const { positions, loading } = useMarketPositions(
     group.conditionId,
@@ -201,6 +309,15 @@ function ConsensusDetail({ group }: { group: ConsensusGroup }) {
             >
               {t("当前持仓")}
             </th>
+            {retention ? (
+              <th
+                title={t(
+                  "按最近一次持仓快照（每小时一张）读这个钱包还拿不拿着这一边；「当前持仓」是现查的，两者不一样时以现查的为准。",
+                )}
+              >
+                {t("快照里")}
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -237,6 +354,15 @@ function ConsensusDetail({ group }: { group: ConsensusGroup }) {
                   loading={loading}
                 />
               </td>
+              {retention ? (
+                <td data-label={t("快照里")}>
+                  {(() => {
+                    // 留存逐个成员都有一行;对不上(不该发生)就空着,不画 —。
+                    const r = retentionOf.get(w.wallet.toLowerCase());
+                    return r ? <RetentionLabel w={r} /> : null;
+                  })()}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -645,6 +771,20 @@ export default function ConsensusPage() {
                     />
                     <th>{t("市场 · 结果")}</th>
                     <th className="is-right">{t("钱包数")}</th>
+                    {/* 口径同样只进列头 title:人头线、分母只数哪两种、判不了
+                        的两种另列、已结算不判。 */}
+                    <th
+                      className="is-right"
+                      title={t(
+                        "按每小时的持仓快照，通常晚不到 1 小时（某个钱包这一轮没取到时，用它 {h} 小时内的上一次）：快照里这一边还有 ≥ ${floor}（成本和现值取大的，与持仓榜算人头同一条线）算还拿着；买入之后整本读到、这一边没了或不到这个数，算走了。分母只数这两种。买入晚于快照的算还没拍到，取不到或没读全的算读不到，都另列，不当成走了。已结算的市场不判。",
+                        {
+                          floor: fmtUsd(WALLET_FLOOR_USD),
+                          h: ROW_MAX_AGE_HOURS,
+                        },
+                      )}
+                    >
+                      {t("还拿着")}
+                    </th>
                     <th className="is-right">{t("合计净买入")}</th>
                     <th
                       className="is-right"
@@ -750,6 +890,11 @@ export default function ConsensusPage() {
                           <td className="is-right" data-label={t("钱包数")}>
                             {g.walletCount}
                           </td>
+                          <td className="is-right" data-label={t("还拿着")}>
+                            <RetentionCell
+                              r={settled ? null : (g.retention ?? null)}
+                            />
+                          </td>
                           <td className="is-right" data-label={t("合计净买入")}>
                             ${fmtUsd(g.totalNetUsd)}
                           </td>
@@ -819,13 +964,18 @@ export default function ConsensusPage() {
                         {isOpen ? (
                           <tr>
                             <td
-                              colSpan={8}
+                              colSpan={9}
                               style={{
                                 padding: "0 var(--s-4) var(--s-4)",
                                 background: "var(--ww-surface)",
                               }}
                             >
-                              <ConsensusDetail group={g} />
+                              <ConsensusDetail
+                                group={g}
+                                retention={
+                                  settled ? null : (g.retention ?? null)
+                                }
+                              />
                             </td>
                           </tr>
                         ) : null}
@@ -836,12 +986,14 @@ export default function ConsensusPage() {
               </table>
             </div>
             {/* 「—」是判不了,不是零 —— 成因必须列全(不能穷举一半),但用最短
-                句式:主表现价一种,展开明细里的评分与「当前持仓」(ui.tsx
-                HoldingCell 无仓位时也渲染 —)各一种。建仓均价的加权口径、跟单
-                空间的成本/颜色口径都已进各自列头 title,不在这里重说。 */}
+                句式:主表现价与还拿着各一种,展开明细里的评分与「当前持仓」
+                (ui.tsx HoldingCell 无仓位时也渲染 —)各一种。建仓均价的加权
+                口径、跟单空间的成本/颜色口径、还拿着的判法都已进各自列头
+                title,不在这里重说。 */}
             <div className="note-strip">
               {t(
-                "— 三种成因，都不是 0：现价栏＝缺 asset 不可取价（跟单空间随之判不了）· 评分栏＝无已结算样本 · 当前持仓栏＝此刻已无持仓。",
+                "— 四种成因，都不是 0：现价栏＝缺 asset 不可取价（跟单空间随之判不了）· 还拿着栏＝市场已结算，或持仓快照没有、读不出来、停了超过 {h} 小时 · 评分栏＝无已结算样本 · 当前持仓栏＝此刻已无持仓。",
+                { h: STALE_AFTER_HOURS },
               )}
             </div>
           </div>

@@ -163,6 +163,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'Exits: the sell-side mirror aggregation for pool wallets (net shares sold × average sell price) — "the whitelist is collectively leaving" can carry more information than entries.',
   "每组附现价与跟单空间（现价 − 共识均价的 ¢ 差）：|差| ≤5¢ 记「仍可跟」，正向超出记「已跑」，负向超出记「已反向」。":
     'Each group carries the current price and follow room (current price − consensus average, in ¢): |gap| ≤5¢ reads "followable", above that on the upside "gone", below it on the downside "reversed".',
+  "每组还附「还拿着」：这几个钱包按每小时的持仓快照还拿着几个——只数买入之后拍到的，还没拍到、读不全的另列，不当成走了。":
+    "Each group also shows Still holding: how many of its wallets still hold the side in the hourly holdings snapshot — counting only reads taken after their buy; wallets not snapshotted yet or not readable in full are listed apart, not counted as exits.",
   "三个 tab 切换共识/分歧/离场；行展开看每个成员的建仓明细。":
     "Three tabs switch consensus / disagreement / exits; rows expand into each member's entry detail.",
   "Telegram 推送只在共识形成与升级（又一个钱包加入）时发，不重复轰炸。":
@@ -173,6 +175,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "HF market makers don't vote: their fills are inventory rebalancing, not directional opinion (a basis red line).",
   "共识形成价 ≠ 你的进场价：跟单空间列就是这段距离——「已反向」不是折扣，是共识论点可能已被推翻，进场即接飞刀。":
     'Formation price ≠ your entry price: the follow-room column is exactly that distance — "reversed" is not a discount, it means the consensus thesis may already be broken and entering is catching the knife.',
+  "「还拿着」比窗口里的净买入多看一层：低于取数门槛的小额卖出、合并赎回、转走，成交流里看不到，快照里看得到。它通常晚不到 1 小时；展开后的「当前持仓」是现查的，两者不一样时以现查的为准。":
+    "Still holding sees one layer past the window's net buy: small sells under the fetch floor, merges and transfers never show in the trade feed, but do in the snapshot. It is usually under an hour behind; the expanded row's Current position is fetched live and wins when the two differ.",
 
   // -------- 聪明钱持仓
   "白名单钱包现在押着什么：从持仓出发，最近没动过的仓也看得到。":
