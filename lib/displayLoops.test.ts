@@ -93,13 +93,14 @@ const loopOf = (now: number, loop: string): DisplayLoopStatus => {
 };
 
 describe("readDisplayLoops", () => {
-  it("新库、引擎从没跑过:三条都没有记录,判不了(不判过期)", () => {
+  it("新库、引擎从没跑过:四条都没有记录,判不了(不判过期)", () => {
     const r = readDisplayLoops(db, D0);
     expect(r.engineStartedAt).toBeNull();
     expect(r.loops.map((l) => l.loop)).toEqual([
       "smart_positions",
       "combos",
       "oi_snapshot",
+      "settlement_watch",
     ]);
     for (const l of r.loops) {
       expect(l).toEqual({
@@ -126,6 +127,9 @@ describe("readDisplayLoops", () => {
     });
     expect(loopOf(start + 3 * H + 1, "smart_positions").stale).toBe(true);
     expect(loopOf(start + 15 * 60 + 1, "combos").stale).toBe(true);
+    // 结算进度 30 分钟。
+    expect(loopOf(start + 30 * 60, "settlement_watch").stale).toBe(false);
+    expect(loopOf(start + 30 * 60 + 1, "settlement_watch").stale).toBe(true);
     // 未平仓量一天只在 UTC 0–6 点开拍:等到启动那天的下一天 UTC 4 点。
     const oi = loopOf(start + 10 * H, "oi_snapshot");
     expect(oi.dueBy).toBe(D0 + DAY + 4 * H - 1);
@@ -241,5 +245,43 @@ describe("readDisplayLoops", () => {
       wholeFailed: true,
       failed: 4_000,
     });
+  });
+
+  it("结算进度:数据时刻是最近一轮成功的查询,过期线 30 分钟;这一轮全查失败算整轮没成,报错原文不出", () => {
+    db.prepare(
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('settlement_watch_run', ?)",
+    ).run(
+      JSON.stringify({
+        startedAt: D0 + 10 * H,
+        finishedAt: D0 + 10 * H + 20,
+        tracked: 50,
+        due: 12,
+        checked: 12,
+        failed: 12,
+        changes: 0,
+        lastOkAt: D0 + 9 * H + 50 * 60,
+        firstError: "fetchResolution 503 secret-detail",
+      }),
+    );
+    const at = D0 + 9 * H + 50 * 60;
+    expect(loopOf(at + 30 * 60, "settlement_watch")).toEqual({
+      loop: "settlement_watch",
+      lastOkAt: at,
+      ageSec: 30 * 60,
+      dueBy: at + 30 * 60,
+      stale: false,
+      missing: false,
+      run: {
+        startedAt: D0 + 10 * H,
+        finishedAt: D0 + 10 * H + 20,
+        unit: "markets",
+        total: 12,
+        failed: 12,
+        wholeFailed: true,
+      },
+    });
+    const r = readDisplayLoops(db, at + 30 * 60 + 1);
+    expect(r.staleLoops).toContain("settlement_watch");
+    expect(JSON.stringify(r)).not.toContain("secret-detail");
   });
 });

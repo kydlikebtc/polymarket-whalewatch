@@ -59,7 +59,8 @@ export const LOOP_META: Record<string, LoopMeta> = {
 };
 
 /**
- * 展示型循环(持仓快照、组合单、未平仓量)的展示元数据,/status「展示页的数据」那一块用。
+ * 展示型循环(持仓快照、组合单、未平仓量、重仓市场结算进度)的展示元数据,/status
+ * 「展示页的数据」那一块用。
  *
  * 它们刻意不打心跳(理由见 worker/embeddedEngine.ts 各自那段),所以不在上面的
  * LOOP_META 里;状态读自 lib/displayLoops.ts。多一个 href:停了就是这一页停在旧数据上。
@@ -86,6 +87,12 @@ export const DISPLAY_LOOP_META: Record<
     cadence: "每天 UTC 0–6 点",
     impact: "脉搏「未平仓量」停在旧的一天",
     href: "/pulse",
+  },
+  settlement_watch: {
+    label: "重仓市场结算进度",
+    cadence: "每 10 分钟",
+    impact: "持仓榜上的挑战期、争议中标记停在旧状态",
+    href: "/holdings",
   },
 };
 

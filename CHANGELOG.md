@@ -38,6 +38,49 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Holdings board: where the top markets stand in UMA settlement
+
+The settlement radar on `/record` follows only the markets behind this site's published signals. The markets
+the pool holds most were not followed at all: a market at the top of `/holdings` could be in its challenge
+window, or at a UMA vote, with nothing on the board to say so.
+
+- **An engine loop for the top 50.** Every 10 minutes the engine takes the holdings board's first 50 markets in
+  its default order and picks which of them to ask `/v2/resolutions` about, through the per-market cache the
+  radar and the market card already share. A proposal in its challenge window, a challenge, a UMA vote, a state
+  this site does not recognise, a market never checked, and a market past its end time with no proposal yet
+  (or one the local gamma cache reports closed or under UMA review) are checked every round. A market not yet
+  due, or one the upstream has no record of, is checked again after an hour. A resolved market is not asked
+  again. At most 30 markets are checked a round, the fastest-changing first, and the rest wait for the next.
+- **Stored, so the pages stay zero-upstream.** Each market's latest state goes into `settlement_watch`, which
+  `/holdings`, `/api/holdings` and `/api/holdings-board` read locally. Every change of phase, proposed outcome
+  or re-proposal goes into `settlement_changes` with when this site saw it, kept 90 days, so personal-rule
+  settlement events can be built on it next. A market seen for the first time is logged only once it is past
+  pending.
+- **Marks on the board.** A market in its challenge window shows the proposed outcome; a challenge and a UMA
+  vote show in amber; a re-proposal and an extended review get a tag of their own; a market resolved on-chain
+  shows the result as plain text. The hover gives the expected settlement time (an upstream estimate, not a
+  deadline), whether the proposal falls on the side with more wallets (not said when both sides have as many),
+  and since when this site has seen the state. Markets with no proposal yet carry no mark: that is most of the
+  board. A new 结算进度 filter (全部 / 结算中) keeps only the markets in a challenge window, challenged or at a
+  UMA vote. A note under the table counts each state and when it was checked, and an amber strip appears when
+  no round has succeeded for 30 minutes.
+- **External API and MCP.** `/api/holdings-board` gains, additively, a `settlement` object on each market
+  (named fields: phase, upstream status, the proposed or final outcome with its name, re-proposal, extended
+  review, expected, updated and resolved times, whether a vote decided it, since when and when it was
+  checked), a `settlement` overview at the top (counts, last check, stale, cadence), and a `settlement=active`
+  filter that falls back to `all` silently, like the other parameters; `conditionId` and the filter combine
+  (api-access §18, §16). MCP server 0.3.3 adds the filter to `get_holdings_board`.
+- **On the status page.** The loop sends no heartbeat, for the same reason as the holdings snapshot, so it is
+  the fourth loop in the display-page block on `/status` and in `/api/display-loops`, stale after 30 minutes
+  without a successful round. A round with nothing due counts as one; a round in which every lookup failed
+  does not.
+
+**Display only.** Signals, alerts and the record still settle on gamma's `closed` flag, and nothing this loop
+reads is written back; a proposal is not a result. Polymarket sees at most 30 `/v2/resolutions` requests every
+10 minutes: 4,320 a day at the cap, and about 2,400 when ten of the 50 are checked every round and the other 40
+hourly. Two new tables, `settlement_watch` and `settlement_changes` (88 in all); the suite is now 3668 tests
+across 294 files.
+
 ### 2026-11-04 — Status page: display-only loops and a 24-hour upstream-lag curve
 
 `/status` answered two questions: are this site's loops beating, and is Polymarket's own data behind right

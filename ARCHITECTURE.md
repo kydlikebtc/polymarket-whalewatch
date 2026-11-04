@@ -274,8 +274,8 @@ they are a sample, not a census.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
-`holdingsRules.ts` · `comboFills.ts` · `comboRules.ts` · `oiSnapshot.ts` · `oiRules.ts` ·
-`cycleMetrics.ts`
+`holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
+`oiSnapshot.ts` · `oiRules.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -341,6 +341,19 @@ without the side is unknown. Neither counts as an exit. Settled markets, whose p
 while they wait to be redeemed, are not judged, and nothing is while the snapshot is more than three hours
 old. `/api/consensus` reads it with primary-key lookups on `smart_positions` and `smart_positions_wallets`,
 with no upstream call. It is display only.
+`holdingsSettlement.ts` takes the settlement radar from the site's own signals to the markets the pool holds
+most: the board's first 50 markets in its default order. Every 10 minutes the engine picks which of them to ask
+`resolutions.ts` about (one market per request, through the cache the radar and the market card share). A
+proposal in its challenge window, a challenge, a UMA vote, an unknown state, a market never checked, and a market
+past its end time with no proposal yet (or one the local gamma cache reports closed or under UMA review) are
+checked every round; a market not yet due, or one the upstream has no record of, is checked again after an hour;
+a resolved market is not asked again. At most 30 markets are checked a round, the fastest-changing first, and
+the rest wait for the next round. Each market's latest state goes into `settlement_watch`, which `/holdings` and
+`/api/holdings-board` read with no upstream call. A change of phase, proposed outcome or re-proposal goes into
+`settlement_changes` (kept 90 days); a market seen for the first time is logged only once it is past pending.
+The board marks only challenge windows, challenges, UMA votes and on-chain resolution, and its 结算中 filter
+keeps the first three. It is display only, like the radar: settlement still keys off gamma's `closed` flag, and
+a proposal is not a result.
 `comboFills.ts` collects the combo fills the alert path skips (`isUnlabeledTrade`: no single outcome to settle
 against) for `/combos`. A combo row on `/v2/trades` has `outcome_index` 999, an empty outcome, a `0x03…`
 condition id and the legs' titles joined by " AND ". Once a minute the engine reads the feed at a $1,000 cash
@@ -490,10 +503,11 @@ no heartbeat row at all, so "the rows we have are fresh" would otherwise rate a 
 Telegram credentials legitimately never starts it.
 
 `displayLoops.ts` covers the loops that deliberately have no heartbeat because they feed display pages only
-(holdings snapshot, combos, open-interest snapshot): for each, the last run from its own `config` row, how much
+(holdings snapshot, combos, open-interest snapshot, settlement progress of the top holdings): for each, the last run from its own `config` row, how much
 of it failed (wallets, leg lookups or markets), and when the data behind its page last updated. Stale uses
 the line each page already uses to call itself stale (3 hours of holdings snapshot, 15 minutes without a
-combo feed read, no open-interest day by 04:00 UTC the day after); a loop with no success yet gets the same
+combo feed read, no open-interest day by 04:00 UTC the day after, 30 minutes without a settlement round that
+succeeded); a loop with no success yet gets the same
 grace from the engine start, and none at all if the engine has never run on this database.
 `/api/display-loops` serves it and `/status` shows it as its own block. It is not in `/api/health` and does
 not change the badge: a stale display loop freezes a page, not delivery. The holdings validation loop is left
@@ -584,6 +598,7 @@ herd against the shared upstream budget.
 | `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read; `/status` shows the same. | none               |
 | `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected; `/status` shows the same. | none               |
 | `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
+| `settlement watch`  | 280s      | 10 min                                        | Ask `/v2/resolutions` (one market per request, through `lib/resolutions.ts`'s cache) about the board's first 50 markets: every round for proposals, challenges, UMA votes, unknown states, markets never checked and markets past their end time with no proposal yet; hourly for markets not yet due or with no upstream record; never again once resolved; at most 30 a round. Writes each market's latest state into `settlement_watch` and each change into `settlement_changes` (kept 90 days; watch rows not checked for 30 days are dropped). Feeds the settlement marks and 结算中 filter on `/holdings` and the `settlement` fields of `/api/holdings-board` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_watch_run`) and the board's note turns amber after 30 minutes without a successful round (one with nothing due counts, one in which every lookup failed does not); `/status` shows the same. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -595,8 +610,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 86 tables, all created and migrated when
-`lib/db.ts` opens the file (54 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 88 tables, all created and migrated when
+`lib/db.ts` opens the file (56 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -612,6 +627,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `smart_positions_wallets`                   | When each wallet's rows were read, and if whole; without it, the next diff counts a new position as an open only if entered after that read.          |
 | `holdings_signal_events`                    | Re-extracted from `smart_positions_daily` while it still holds those days (180), prices and settlement fetched again.                                 |
 | `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
+| `settlement_watch`                          | Read again from `/v2/resolutions` within a few rounds; only when this site first saw each state (`phase_since`) is lost.                              |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -647,6 +663,10 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `upstream_lag` — one row a minute of the upstream lag Polymarket reported, kept 24 hours. `/v2/status` only
   answers for now, so a lost minute cannot be read back. Display only: losing it empties the curve on
   `/status` until new rows arrive.
+- `settlement_changes` — each change in the resolution progress of the board's first 50 markets, with when this
+  site saw it, kept 90 days. `/v2/resolutions` gives only the current state, so a lost change cannot be read
+  back. Display only: losing it changes no published number; the personal-rule settlement events planned next
+  will read it.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

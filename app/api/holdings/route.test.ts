@@ -62,17 +62,30 @@ describe("GET /api/holdings", () => {
       hold: "all",
       minWallets: 2,
       q: "",
+      settle: "all",
       total: 0,
       walletsInPlay: 0,
       markets: [],
     });
+    // 结算进度也还没查过:总览照给,计数全 0。
+    expect(body.settlement).toMatchObject({
+      checkedAt: null,
+      stale: false,
+      topMarkets: 50,
+    });
   });
 
   it("筛选参数不认识 → 400", async () => {
-    for (const qs of ["?hold=week", "?min=5", "?min=", "?min=two"]) {
+    for (const qs of [
+      "?hold=week",
+      "?min=5",
+      "?min=",
+      "?min=two",
+      "?settle=disputed",
+    ]) {
       const { res, body } = await call(qs);
       expect(res.status).toBe(400);
-      expect(body.error).toBe("bad hold or min");
+      expect(body.error).toBe("bad hold, min or settle");
     }
   });
 
@@ -155,5 +168,74 @@ describe("GET /api/holdings", () => {
     expect(body).toMatchObject({ snapshotAt: old, stale: true, total: 1 });
     expect(body.markets[0].conditionId).toBe(M_SOLO);
     expect(body.markets[0].sides[0].walletCount).toBe(2);
+  });
+
+  it("前列市场带上结算进度(读本地表,零上游);settle=active 只留挑战期或争议中的", async () => {
+    withDb((db) => {
+      db.prepare("DELETE FROM smart_positions").run();
+      insert(db, W1, M_PAIR, 30_000, NOW - 600);
+      insert(db, W2, M_PAIR, 12_000, NOW - 600);
+      insert(db, W1, M_SOLO, 9_000, NOW - 600, "Lakers win the title?");
+      insert(db, W3, M_SOLO, 9_000, NOW - 600, "Lakers win the title?");
+      const ins = db.prepare(
+        `INSERT OR REPLACE INTO settlement_watch (condition_id, phase, status, verdict, contested, extended_review, expected_at, updated_at, resolved_at, was_arbitrated, phase_since, checked_at, next_check_at)
+         VALUES (?, ?, ?, ?, 0, 0, ?, NULL, NULL, NULL, ?, ?, ?)`,
+      );
+      ins.run(M_PAIR, "proposed", "proposed", "0", NOW + 3600, NOW - 900, NOW - 300, NOW + 300);
+      ins.run(M_SOLO, "pending", "posed", null, null, NOW - 900, NOW - 300, NOW + 3300);
+      db.prepare(
+        "INSERT OR REPLACE INTO config (key, value) VALUES ('settlement_watch_run', ?)",
+      ).run(
+        JSON.stringify({
+          startedAt: NOW - 310,
+          finishedAt: NOW - 300,
+          tracked: 2,
+          due: 2,
+          checked: 2,
+          failed: 0,
+          changes: 1,
+          lastOkAt: NOW - 300,
+          firstError: "fetchResolution 503",
+        }),
+      );
+    });
+    const { body } = await call();
+    expect(body.total).toBe(2);
+    expect(body.settlement).toEqual({
+      checkedAt: NOW - 300,
+      stale: false,
+      topMarkets: 50,
+      counts: {
+        pending: 1,
+        proposed: 1,
+        challenged: 0,
+        disputed: 0,
+        resolved: 0,
+        unknown: 0,
+        missing: 0,
+        unchecked: 0,
+      },
+    });
+    const pair = body.markets.find((x: any) => x.conditionId === M_PAIR);
+    expect(pair.settlement).toEqual({
+      phase: "proposed",
+      status: "proposed",
+      verdict: { kind: "outcome", index: 0 },
+      verdictOutcome: "Yes",
+      contested: false,
+      extendedReview: false,
+      expectedAt: NOW + 3600,
+      updatedAt: null,
+      resolvedAt: null,
+      wasArbitrated: null,
+      phaseSince: NOW - 900,
+      checkedAt: NOW - 300,
+    });
+    const solo = body.markets.find((x: any) => x.conditionId === M_SOLO);
+    expect(solo.settlement.phase).toBe("pending");
+
+    const active = await call("?settle=active");
+    expect(active.body).toMatchObject({ settle: "active", total: 1 });
+    expect(active.body.markets.map((x: any) => x.conditionId)).toEqual([M_PAIR]);
   });
 });

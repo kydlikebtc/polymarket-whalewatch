@@ -129,4 +129,44 @@ export const DICT_HOLDINGS: Record<string, string> = {
     "Compared with the previous snapshot every hour; the latest comparison was at {time}. Records start at {since} and are kept for {days} days.",
   "价格一栏的 — 表示上游这次没给现价。":
     "— in the price column means the upstream did not report a current price this time.",
+
+  // 前列市场的 UMA 结算进度(第二轮 U6,2026-11-04,app/holdings/SettlementMark.tsx)
+  "排在前 {n} 个的市场标出 UMA 结算进度：挑战期 = 已有人提议结果、还能被质疑；被质疑 = 首个提议被质疑、等重新提议；UMA 投票 = 重新提议又被质疑。提议不是结果，战绩和结算判定都不看它。":
+    "The top {n} markets show their UMA resolution progress: challenge window = someone has proposed an outcome and it can still be challenged; challenged = the first proposal was challenged and awaits a new one; UMA vote = the new proposal was challenged too. A proposal is not the outcome: neither the record nor this site's settlement looks at it.",
+  结算进度: "Resolution",
+  结算中: "Resolving",
+  "持仓榜前 {n} 个市场里，在挑战期、被质疑或交了 UMA 投票的":
+    "Among the board's top {n} markets, those in the challenge window, challenged, or at a UMA vote",
+  "持仓榜前 {n} 个市场里，眼下没有在挑战期或争议中的":
+    "None of the board's top {n} markets is in the challenge window or disputed right now",
+  "结算进度还没查过，引擎启动约 5 分钟后查第一轮。":
+    "Resolution progress hasn't been checked yet; the engine runs the first round about 5 minutes after it starts.",
+  "把「结算进度」切回「全部」看整张榜。":
+    "Switch “Resolution” back to “All” to see the whole board.",
+  落在人多的那一边: "falls on the side with more wallets",
+  落在人少的那一边: "falls on the side with fewer wallets",
+  "本站 {time} 起看到这个状态": "seen in this state here since {time}",
+  "链上已结算：{v}": "Resolved on-chain: {v}",
+  "挑战期 · 提议 {v}": "Challenge window · proposed {v}",
+  "已有人提议结果，挑战期内还能被质疑；上游预计 {time} 结算（估计，不是保证）。":
+    "An outcome has been proposed and can still be challenged during the window; upstream expects resolution at {time} (an estimate, not a deadline).",
+  "已有人提议结果，挑战期内还能被质疑。":
+    "An outcome has been proposed and can still be challenged during the window.",
+  "被质疑 · 等重新提议": "Challenged · awaiting a new proposal",
+  "提议（{v}）被质疑了，等有人重新提议。":
+    "The proposal ({v}) was challenged; waiting for someone to propose again.",
+  "UMA 投票中": "UMA vote",
+  "重新提议（{v}）又被质疑，交给 UMA 投票裁决。":
+    "The new proposal ({v}) was challenged as well, so a UMA vote decides.",
+  重新提议: "Re-proposed",
+  "UMA 结算进度：持仓榜前 {n} 个市场，引擎每 {tick} 分钟看一轮（还没到结束时间的每 {quiet} 分钟查一次）":
+    "UMA resolution progress: the board's top {n} markets, checked by the engine every {tick} minutes (every {quiet} minutes for markets not yet past their end date)",
+  "结算进度最近一次查到是 {time}，超过 {m} 分钟没更新，市场上的结算标记可能是旧的。":
+    "Resolution progress was last checked at {time}, more than {m} minutes ago, so the resolution marks on the markets may be out of date.",
+  "还没查过，引擎启动约 5 分钟后查第一轮":
+    "not checked yet; the engine runs the first round about 5 minutes after it starts",
+  "挑战期 {a} · 被质疑 {b} · UMA 投票 {c} · {time} 查询":
+    "challenge window {a} · challenged {b} · UMA vote {c} · checked at {time}",
+  "提议不是结果：挑战期内可被质疑，战绩和结算判定都不看它；预计结算时间是上游估计。":
+    "A proposal is not the outcome: it can be challenged during the window, and neither the record nor this site's settlement looks at it. The expected time is an upstream estimate.",
 };

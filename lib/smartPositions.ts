@@ -4,6 +4,10 @@ import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
 import { getMarketMeta } from "./gamma";
+import type {
+  HoldingSettlement,
+  SettlementOverview,
+} from "./holdingsSettlement";
 import {
   FRESH_DAYS,
   HEDGE_RATIO,
@@ -16,6 +20,7 @@ import {
   STALE_AFTER_HOURS,
   WALLET_FLOOR_USD,
   type HoldFilter,
+  type SettleFilter,
 } from "./holdingsRules";
 import { mapLimit } from "./mapLimit";
 import {
@@ -598,6 +603,14 @@ export function filterHoldings(
   };
 }
 
+/**
+ * 站内持仓榜的一行:汇总好的市场,加上前列市场的 UMA 结算进度(只给跟踪着、查到过的
+ * 市场;lib/holdingsSettlement)。
+ */
+export interface HoldingsMarketRow extends HoldingMarket {
+  settlement: HoldingSettlement | null;
+}
+
 /** GET /api/holdings 的响应(页面与路由共用)。 */
 export interface HoldingsResponse {
   /** 最近一次成功快照的时刻;null = 还没拍过。 */
@@ -609,11 +622,15 @@ export interface HoldingsResponse {
   hold: HoldFilter;
   minWallets: number;
   q: string;
+  /** all = 全部;active = 只看前列市场里在挑战期或争议中的。 */
+  settle: SettleFilter;
+  /** 前列市场结算进度的总览:最近一轮什么时候查的、各阶段几个。 */
+  settlement: SettlementOverview;
   /** 符合筛选的市场总数(markets 只给前 VIEW_LIMIT 个)。 */
   total: number;
   /** 快照里至少在一个市场算了人头的钱包数。 */
   walletsInPlay: number;
-  markets: HoldingMarket[];
+  markets: HoldingsMarketRow[];
   error?: string;
 }
 
