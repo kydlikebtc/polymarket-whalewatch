@@ -172,7 +172,7 @@ Only the **app-level** key pair is required; the posting account is authorized s
 #   X_API_SECRET=...
 #   X_MONTHLY_BUDGET_USD=15   # local fail-closed spend fuse (default 15)
 #   X_MIN_TRADE_USD=50000     # whale-post floor — X quota is scarce, Telegram isn't
-#   X_OG_ORIGIN=http://127.0.0.1:3000   # where the worker fetches /api/og/weekly
+#   X_OG_ORIGIN=http://127.0.0.1:3000   # where the worker fetches /api/og/weekly (and /api/og/weekly-moves)
 ```
 
 2026 pay-per-use pricing: $0.015 per text post, $0.20 per link post (only the weekly report card carries a link), so $15/month ≈ 33 posts/day. Daily caps: whale 6, consensus 8, pre-game 3, settled self-replies 5 — 22/day across the four. Set the same cap in the X developer dashboard as a platform-side backstop.
@@ -262,6 +262,7 @@ State lives in one SQLite file (89 tables). Most of it is **rebuildable cache** 
 - [x] Status page, display-only loops and upstream history (`/status`): the holdings snapshot, combo intake and open-interest snapshot, which send no heartbeat, get their own block with the last run, its failures and how old each page's data is, judged by the line each page already uses for stale. They stay out of `/api/health` and the badge; the headline just stops saying "all". The engine records Polymarket's self-reported lag once a minute for a 24-hour curve that breaks wherever a minute could not be measured or was not recorded
 - [x] Resolution progress of the top holdings (`/holdings`, `/api/holdings-board`): every 10 minutes the engine checks where UMA settlement stands for the board's 50 largest markets (live states every round, markets not yet due hourly, at most 30 lookups a round) and keeps each change for 90 days. The board marks challenge windows, challenges, UMA votes and on-chain resolution, a Resolving filter keeps the first three, and the loop shows on `/status` with the other display-only loops. Display only: settlement still keys off gamma, and a proposal is not a result
 - [x] Research readings in personal rules (`/me` → monitoring): holding moves, resolution progress of the top holdings, combo fills and big winners can be picked in a personal rule and arrive in the inbox, Telegram or a Discord DM, each labelled 「研究读数，不是信号」. Exits wait until the next snapshot confirms them, combos until their legs are known, and big winners are logged the first time this site sees them. Display only: nothing reaches `/record`, the scorecard or any signal
+- [x] Daily smart-money digest (Telegram, Discord, personal rules, X weekly second image): one message a day summing up the previous UTC day — the market sides pool wallets added to and trimmed most, new money in open interest, the largest combo fill and its legs, and whether this site flagged the day's big winners before settlement — labelled 「研究读数，不是信号」. Every outlet starts off: a per-target Telegram switch, a paused Discord route in the daily-brief channel, and the X switch for a second image on the weekly post (same post, same cost). Display only: nothing reaches `/record`, the scorecard or any signal
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 
