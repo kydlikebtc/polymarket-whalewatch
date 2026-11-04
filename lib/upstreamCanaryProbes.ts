@@ -1,0 +1,1434 @@
+import { fetchBiggestWinners } from "./bigWinners";
+import { fetchComboDetail, parseComboRows } from "./comboFills";
+import { COMBO_MIN_USD } from "./comboRules";
+import { readV2Page } from "./dataApiV2";
+import { fetchRecentlyClosedMarkets } from "./earlyWinner";
+import { fetchWithRetry } from "./fetchWithRetry";
+import {
+  fetchEventCategories,
+  fetchMarketMeta,
+  fetchNegRiskFlags,
+  type MarketMeta,
+} from "./gamma";
+import { fetchWalletMarketPositions } from "./holdings";
+import { fetchLeaderboard } from "./leaderboard";
+import { fetchMarketWindow } from "./marketBrief";
+import { resolveMarketInput } from "./marketCard";
+import { fetchMarketHolders } from "./marketHolders";
+import { fetchOiValue } from "./oiSnapshot";
+import { fetchAskBook } from "./orderBook";
+import { getLargeTrades, tradesPageUrl } from "./polymarket";
+import { fetchPriceAt, fetchPriceSeries } from "./priceHistory";
+import { fetchFineSeries } from "./priceHistoryV2";
+import { DEFAULT_RPCS, fetchPusdBalance } from "./pusdBalance";
+import { fetchResolution } from "./resolutions";
+import { fetchWalletBook } from "./smartPositions";
+import type { Trade } from "./types";
+import { discoverMarkets } from "./updown/discovery";
+import { MARKET_WS_URL, type WsFactory, type WsLike } from "./updown/recorder";
+import { windowStart } from "./updown/slugs";
+import {
+  CHANGELOG_URLS,
+  changelogFindings,
+  createRecorder,
+  displayUrl,
+  errorMessage,
+  httpFindings,
+  missingKeys,
+  parseChangelog,
+  probeStatus,
+  routeOf,
+  type CanaryRun,
+  type Exchange,
+  type Finding,
+  type ProbeGroup,
+  type ProbeResult,
+  type Severity,
+} from "./upstreamCanary";
+import { readUpstreamStatus } from "./upstreamStatus";
+import { fetchFirstActivityTs } from "./walletAge";
+import { fetchRecentTrades } from "./walletProfile";
+import {
+  fetchClosedPositions,
+  fetchMarketsTraded,
+  fetchResolvedOpenPositions,
+  fetchUserPnl,
+} from "./walletStats";
+
+// 上游契约金丝雀的探针(说明见 lib/upstreamCanary.ts 文件头)。
+//
+// 每个探针调用本站**自己的**取数函数(同一套 URL、参数、重试和解析),全局 fetch
+// 换成记录器,所以每次交换的状态码、行数、第一行的字段、响应头都看得到。这样
+// 查出来的是「本站现在读不读得动」,不是另写一份会和代码漂移的接口描述。
+//
+// 夹具(用哪个市场、哪个钱包)从前面的探针现取,不写死:写死的钱包会不再交易,
+// 写死的市场会结算。取不到夹具,依赖它的探针记「跳过」,不算失败 —— 取夹具的那个
+// 探针自己已经报了失败。
+//
+// 字段清单(TRADE_KEYS 这类)是本站解析器**必读**的字段,抄自各模块的 zod
+// 模式和改名表;那边加了必读字段,这里跟着加。
+
+const CID_RE = /^0x[0-9a-fA-F]{64}$/;
+const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+/** 取样那笔成交至少这么旧:各接口的索引都该跟上了。 */
+export const FIXTURE_MIN_AGE_SEC = 15 * 60;
+/** 默认每个探针最多等这么久(含重试和翻页)。 */
+export const PROBE_TIMEOUT_MS = 90_000;
+/** 探针之间歇一下,别把十几条请求挤在同一秒。 */
+export const PROBE_GAP_MS = 250;
+/** 上游时间戳的合理下限(2017 年);再小就不是秒了,或者根本不是时间。 */
+const MIN_EPOCH_SEC = 1_500_000_000;
+
+/** /v2/trades 一行里本站必读的字段(lib/polymarket.ts TradeRowV2Schema)。 */
+export const TRADE_KEYS = [
+  "proxy_wallet",
+  "side",
+  "token_id",
+  "condition_id",
+  "size",
+  "price",
+  "timestamp",
+  "title",
+  "slug",
+  "event_slug",
+  "outcome",
+  "outcome_index",
+  "transaction_hash",
+] as const;
+/** /v2/activity TRADE 行(lib/walletProfile.ts ActivityTradeSchema + 改名表)。 */
+export const ACTIVITY_KEYS = [
+  "timestamp",
+  "condition_id",
+  "side",
+  "size",
+  "usdc_size",
+  "price",
+] as const;
+/**
+ * /v2/positions status=OPEN 行:持仓快照(smartPositions RowSchema)、档案持仓
+ * (holdings HoldingRowSchema)、已结算未赎回(walletStats ResolvedOpenSchema)
+ * 三处必读字段的并集。
+ */
+export const OPEN_POSITION_KEYS = [
+  "condition_id",
+  "token_id",
+  "outcome_index",
+  "outcome",
+  "title",
+  "current_size",
+  "avg_price",
+  "entry_cost_usdc",
+  "current_price",
+  "current_value",
+  "unrealized_pnl",
+  "percent_pnl",
+  "redeemable",
+] as const;
+/** /v2/positions status=CLOSED 行(walletStats ClosedPositionSchema + 去重指纹)。 */
+export const CLOSED_POSITION_KEYS = [
+  "condition_id",
+  "token_id",
+  "realized_pnl",
+  "total_size",
+  "avg_price",
+] as const;
+/**
+ * gamma /markets 行(lib/gamma.ts normalize):少了哪个,结算、反向对照或市场卡
+ * 就会读空。negRisk 由它自己的探针查。
+ */
+export const GAMMA_MARKET_KEYS = [
+  "conditionId",
+  "outcomes",
+  "outcomePrices",
+  "clobTokenIds",
+  "closed",
+] as const;
+
+export interface MarketFixture {
+  conditionId: string; // 小写
+  tokenId: string;
+  slug: string;
+  eventSlug: string;
+  title: string;
+  /** 取样那笔成交的时刻(秒)。 */
+  tradeTs: number;
+  txHash: string;
+}
+
+export interface Fixtures {
+  /** 大额成交流里一笔 15 分钟以前的买单所在的市场。 */
+  market?: MarketFixture;
+  /** 那笔买单的钱包。 */
+  wallet?: string;
+  /** 周盈利榜第一:老钱包,平仓、盈亏曲线都有。 */
+  lbWallet?: string;
+  /** 大赢家榜上一个已结算的真市场。 */
+  resolved?: { conditionId: string; resolvedAt: number; title: string };
+  /** 当前这一轮 BTC 5 分钟涨跌盘的 Up token:一定在交易。 */
+  updownToken?: string;
+}
+
+const FIXTURE_LABEL: Record<keyof Fixtures, string> = {
+  market: "取样市场",
+  wallet: "取样钱包",
+  lbWallet: "周盈利榜钱包",
+  resolved: "已结算市场",
+  updownToken: "涨跌盘 token",
+};
+
+export interface ProbeEnv {
+  wsFactory: WsFactory;
+  /** WebSocket 等第一份盘口快照的时限。 */
+  wsTimeoutMs: number;
+}
+
+/** 一个探针跑的时候手里的东西。 */
+export class ProbeCtx {
+  readonly findings: Finding[] = [];
+
+  constructor(
+    readonly fx: Fixtures,
+    readonly nowSec: number,
+    readonly exchanges: Exchange[],
+    readonly env: ProbeEnv,
+  ) {}
+
+  add(severity: Severity, code: string, message: string): void {
+    this.findings.push({ severity, code, message });
+  }
+  fail(code: string, message: string): void {
+    this.add("fail", code, message);
+  }
+  warn(code: string, message: string): void {
+    this.add("warn", code, message);
+  }
+  info(message: string): void {
+    this.add("info", "info", message);
+  }
+
+  private answered(match?: string): Exchange[] {
+    return this.exchanges.filter(
+      (e) =>
+        e.status != null &&
+        e.status >= 200 &&
+        e.status < 300 &&
+        (match == null || routeOf(e.rawUrl).includes(match)),
+    );
+  }
+
+  /** 这个探针里 2xx 响应的行数之和(`match` 按 host+path 子串筛)。 */
+  rawRows(match?: string): number {
+    return this.answered(match).reduce((s, e) => s + (e.rawRows ?? 0), 0);
+  }
+
+  /** 第一条带行的 2xx 响应的第一行。 */
+  firstRow(match?: string): Record<string, unknown> | null {
+    for (const e of this.answered(match)) {
+      if (e.firstRow && (e.rawRows ?? 0) > 0) return e.firstRow;
+    }
+    return null;
+  }
+
+  /** 本站必读的字段不在了 → 失败。没有行时不判(由 expectRows 说空)。 */
+  requireKeys(
+    row: Record<string, unknown> | null,
+    keys: readonly string[],
+    what: string,
+  ): void {
+    if (!row) return;
+    const miss = missingKeys(row, keys);
+    if (miss.length > 0) {
+      this.fail(
+        `missing:${miss.join(",")}`,
+        `${what}缺字段 ${miss.join("、")}:本站要读这些字段`,
+      );
+    }
+  }
+
+  /**
+   * 解析后一行都没有时:上游其实给了行 → 失败(strict:解析器只做校验,丢光
+   * 就是字段形状变了)或提醒(非 strict:解析器还会按业务过滤,丢光也可能正常);
+   * 上游本来就是空的 → 提醒。请求本身没答上来的,由请求层发现去报。
+   */
+  expectRows(
+    parsed: number,
+    what: string,
+    opts: { strict?: boolean; match?: string } = {},
+  ): void {
+    if (parsed > 0) return;
+    const strict = opts.strict ?? true;
+    const raw = this.rawRows(opts.match);
+    if (raw > 0) {
+      this.add(
+        strict ? "fail" : "warn",
+        "parse_drop",
+        strict
+          ? `上游给了 ${raw} 行${what},本站的解析一行也没收:字段形状可能变了`
+          : `上游给了 ${raw} 行${what},本站解析后一行不剩:可能都被正常过滤了,也可能字段变了`,
+      );
+    } else if (this.answered(opts.match).length > 0) {
+      this.warn("empty", `上游没有返回${what}`);
+    }
+  }
+}
+
+export interface Probe {
+  /** 稳定的 id:报告、指纹都用它,改了会让已开的 issue 以为问题变了。 */
+  id: string;
+  group: ProbeGroup;
+  /** 报告里显示的名字。 */
+  label: string;
+  /** 依赖的夹具;缺了就跳过。 */
+  needs?: (keyof Fixtures)[];
+  /** 请求失败只算提醒:有备用源、或者不是本站取数用的(文档站)。 */
+  soft?: boolean;
+  run(ctx: ProbeCtx): Promise<void>;
+}
+
+const isEpochSec = (ts: number, nowSec: number): boolean =>
+  Number.isFinite(ts) && ts >= MIN_EPOCH_SEC && ts <= nowSec + 600;
+
+const isoMinute = (sec: number): string =>
+  new Date(sec * 1000).toISOString().slice(0, 16).replace("T", " ");
+
+const cacheBust = (): string =>
+  Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+
+const fmtUsd = (v: number): string =>
+  `$${Math.round(v).toLocaleString("en-US")}`;
+
+/**
+ * 从大额成交流里挑夹具:最新的一笔、15 分钟以前的、标得出结果的买单(买家
+ * 此刻多半还拿着,各接口的索引也该跟上了);一笔都没有就退到最新的买单、
+ * 最新的一行。
+ */
+export function pickMarketFixture(
+  trades: Trade[],
+  nowSec: number,
+): { market: MarketFixture; wallet: string } | null {
+  const usable = trades.filter(
+    (t) =>
+      CID_RE.test(t.conditionId) &&
+      t.asset !== "" &&
+      (t.outcomeIndex === 0 || t.outcomeIndex === 1) &&
+      t.slug !== "" &&
+      ADDR_RE.test(t.proxyWallet),
+  );
+  const t =
+    usable.find(
+      (r) => r.side === "BUY" && r.timestamp <= nowSec - FIXTURE_MIN_AGE_SEC,
+    ) ??
+    usable.find((r) => r.side === "BUY") ??
+    usable[0];
+  if (!t) return null;
+  return {
+    market: {
+      conditionId: t.conditionId.toLowerCase(),
+      tokenId: t.asset,
+      slug: t.slug,
+      eventSlug: t.eventSlug,
+      title: t.title,
+      tradeTs: t.timestamp,
+      txHash: t.transactionHash,
+    },
+    wallet: t.proxyWallet.toLowerCase(),
+  };
+}
+
+function findMeta(
+  metas: Record<string, MarketMeta>,
+  cid: string,
+): MarketMeta | undefined {
+  return Object.values(metas).find((m) => m.conditionId.toLowerCase() === cid);
+}
+
+// ------------------------------------------------------------- 探针
+
+const LARGE_TRADE_USD = 5_000;
+/** 大额成交流最新一笔比这还旧,记提醒:平时每小时都有好几十笔。 */
+const TRADES_STALE_SEC = 3 * 3600;
+/** 大赢家榜最新一条比这还旧,记提醒:多半读到了某层缓存里的旧页。 */
+const WINNERS_STALE_SEC = 8 * 86_400;
+
+const tradesProbe: Probe = {
+  id: "trades",
+  group: "data-api",
+  label: "GET /v2/trades · 大额成交流",
+  async run(c) {
+    const rows = await getLargeTrades(LARGE_TRADE_USD, 100);
+    c.requireKeys(c.firstRow(), TRADE_KEYS, "/v2/trades 的行");
+    c.expectRows(rows.length, "大额成交");
+    const bad = rows.filter(
+      (t) =>
+        !(t.price > 0 && t.price <= 1) ||
+        !(t.size > 0) ||
+        !isEpochSec(t.timestamp, c.nowSec) ||
+        !CID_RE.test(t.conditionId) ||
+        !ADDR_RE.test(t.proxyWallet),
+    );
+    if (bad.length > 0) {
+      const b = bad[0];
+      c.fail(
+        "trade_units",
+        `${bad.length}/${rows.length} 行的价格、股数、时间戳或地址不对(例:price ${b.price}、size ${b.size}、timestamp ${b.timestamp})`,
+      );
+    }
+    const under = rows.filter(
+      (t) => t.size * t.price < LARGE_TRADE_USD * 0.99,
+    );
+    if (under.length > 0) {
+      c.fail(
+        "cash_filter",
+        `${under.length}/${rows.length} 行金额低于 filter_amount=${LARGE_TRADE_USD}:CASH 过滤没生效,告警门槛会失真`,
+      );
+    }
+    if (rows.length > 0) {
+      const newest = Math.max(...rows.map((t) => t.timestamp));
+      const age = c.nowSec - newest;
+      if (age > TRADES_STALE_SEC) {
+        c.warn(
+          "trades_stale",
+          `最新一笔 ≥$5k 成交是 ${(age / 3600).toFixed(1)} 小时前(${isoMinute(newest)} UTC):成交流可能停更了`,
+        );
+      } else {
+        c.info(`最新一笔 ≥$5k 成交在 ${Math.max(0, Math.round(age / 60))} 分钟前`);
+      }
+    }
+    const fx = pickMarketFixture(rows, c.nowSec);
+    if (fx) {
+      c.fx.market = fx.market;
+      c.fx.wallet = fx.wallet;
+      c.info(`取样市场「${fx.market.title}」`);
+    }
+  },
+};
+
+const tradesMarketProbe: Probe = {
+  id: "trades-market",
+  group: "data-api",
+  label: "GET /v2/trades?condition= · 单个市场的成交",
+  needs: ["market"],
+  async run(c) {
+    const m = c.fx.market!;
+    const { trades } = await fetchMarketWindow(m.conditionId, {
+      minUsd: 1_000,
+      sinceSec: m.tradeTs - 60,
+    });
+    c.expectRows(trades.length, "这个市场的成交");
+    const other = trades.filter(
+      (t) => t.conditionId.toLowerCase() !== m.conditionId,
+    );
+    if (other.length > 0) {
+      c.fail(
+        "condition_filter",
+        `${other.length}/${trades.length} 行不是这个市场的:condition 过滤没生效,市场卡会混进别的市场`,
+      );
+    }
+    if (
+      trades.length > 0 &&
+      !trades.some(
+        (t) => t.transactionHash === m.txHash || t.timestamp === m.tradeTs,
+      )
+    ) {
+      c.warn(
+        "trades_market_missing",
+        "单个市场的成交里找不到大额成交流给的那一笔:两个视图对不上",
+      );
+    }
+  },
+};
+
+const leaderboardProbe: Probe = {
+  id: "leaderboard",
+  group: "data-api",
+  label: "GET /v2/leaderboard · 周盈利榜",
+  async run(c) {
+    const rows = await fetchLeaderboard({
+      period: "WEEK",
+      orderBy: "PNL",
+      maxEntries: 20,
+      cacheBust: true,
+    });
+    c.requireKeys(
+      c.firstRow(),
+      ["rank", "user_id", "volume", "pnl"],
+      "/v2/leaderboard 的行",
+    );
+    c.expectRows(rows.length, "榜单");
+    const bad = rows.filter(
+      (r) =>
+        !ADDR_RE.test(r.proxyWallet) ||
+        !Number.isFinite(r.pnl) ||
+        !Number.isFinite(r.rank),
+    );
+    if (bad.length > 0) {
+      c.fail(
+        "leaderboard_units",
+        `${bad.length}/${rows.length} 行的钱包、名次或盈亏读不出来`,
+      );
+    }
+    if (rows[0]) {
+      c.fx.lbWallet = rows[0].proxyWallet;
+      c.info(`读到 ${rows.length} 行,第一名本周 ${fmtUsd(rows[0].pnl)}`);
+    }
+  },
+};
+
+const winnersProbe: Probe = {
+  id: "biggest-winners",
+  group: "data-api",
+  label: "GET /v2/biggest-winners · 本周大赢家",
+  async run(c) {
+    const rows = await fetchBiggestWinners("week", "overall", 20);
+    c.requireKeys(
+      c.firstRow(),
+      [
+        "win_rank",
+        "kind",
+        "user_id",
+        "pnl",
+        "initial_value",
+        "final_value",
+        "resolved_at",
+        "condition_id",
+      ],
+      "/v2/biggest-winners 的行",
+    );
+    c.expectRows(rows.length, "大赢家");
+    const bad = rows.filter((r) => !isEpochSec(r.resolvedAt, c.nowSec));
+    if (bad.length > 0) {
+      c.fail(
+        "winners_units",
+        `${bad.length}/${rows.length} 行的 resolved_at 不是秒级时间戳(例:${bad[0].resolvedAt})`,
+      );
+    }
+    if (rows.length > 0) {
+      const newest = Math.max(...rows.map((r) => r.resolvedAt));
+      if (c.nowSec - newest > WINNERS_STALE_SEC) {
+        c.warn(
+          "winners_stale",
+          `本周榜最新一条结算在 ${isoMinute(newest)} UTC:多半读到了某层缓存里的旧页`,
+        );
+      }
+    }
+    const markets = rows.filter(
+      (r) => r.kind === "market" && r.conditionId != null,
+    );
+    const pick =
+      markets.find((r) => r.resolvedAt <= c.nowSec - 86_400) ?? markets[0];
+    if (pick?.conditionId) {
+      c.fx.resolved = {
+        conditionId: pick.conditionId,
+        resolvedAt: pick.resolvedAt,
+        title: pick.title,
+      };
+    }
+  },
+};
+
+const statusProbe: Probe = {
+  id: "status",
+  group: "data-api",
+  label: "GET /v2/status · 上游自报延迟",
+  async run(c) {
+    const r = await readUpstreamStatus();
+    const lag = r.freshness?.lagSec;
+    switch (r.verdict) {
+      case "ok":
+        c.info(`上游自报落后 ${lag ?? "?"} 秒`);
+        break;
+      case "slow":
+        c.warn("status_slow", `上游自报落后 ${lag} 秒,超过 ${r.thresholds.slowLagSec} 秒`);
+        break;
+      case "stale_snapshot":
+        c.warn("status_stale", "状态快照本身是旧的,现在的延迟判不了");
+        break;
+      case "unmeasured":
+        c.warn("status_unmeasured", "状态快照里没有延迟读数");
+        break;
+      case "unreachable":
+        c.fail("status_unreachable", `状态接口没答上来:${r.error ?? "原因不明"}`);
+        break;
+    }
+  },
+};
+
+const activityProbe: Probe = {
+  id: "activity",
+  group: "data-api",
+  label: "GET /v2/activity · 钱包成交记录",
+  needs: ["wallet"],
+  async run(c) {
+    const rows = await fetchRecentTrades(c.fx.wallet!);
+    c.requireKeys(c.firstRow(), ACTIVITY_KEYS, "/v2/activity 的行");
+    c.expectRows(rows.length, "这个钱包的成交记录");
+    const bad = rows.filter(
+      (t) =>
+        !isEpochSec(t.timestamp, c.nowSec) ||
+        !(t.price > 0 && t.price <= 1) ||
+        !(t.usdcSize >= 0),
+    );
+    if (bad.length > 0) {
+      c.fail(
+        "activity_units",
+        `${bad.length}/${rows.length} 行的时间戳、价格或金额不对(例:timestamp ${bad[0].timestamp}、price ${bad[0].price})`,
+      );
+    }
+  },
+};
+
+const firstActivityProbe: Probe = {
+  id: "activity-first",
+  group: "data-api",
+  label: "GET /v2/activity 升序 + end · 钱包第一笔活动",
+  needs: ["wallet", "market"],
+  async run(c) {
+    const ts = await fetchFirstActivityTs(c.fx.wallet!);
+    const tradeTs = c.fx.market!.tradeTs;
+    if (ts == null) {
+      c.warn("first_activity_null", "读不出取样钱包的第一笔活动时间");
+    } else if (!isEpochSec(ts, c.nowSec)) {
+      c.fail("first_activity_units", `第一笔活动时间不是秒级时间戳:${ts}`);
+    } else if (ts > tradeTs + 60) {
+      c.fail(
+        "first_activity_order",
+        `第一笔活动(${isoMinute(ts)})比取样那笔成交(${isoMinute(tradeTs)})还晚:排序或 end 过滤不对,钱包年龄会算错`,
+      );
+    } else {
+      c.info(`第一笔活动 ${isoMinute(ts)} UTC`);
+    }
+  },
+};
+
+const positionsProbe: Probe = {
+  id: "positions",
+  group: "data-api",
+  label: "GET /v2/positions status=OPEN · 持仓快照",
+  needs: ["wallet"],
+  async run(c) {
+    const book = await fetchWalletBook(c.fx.wallet!, cacheBust());
+    c.requireKeys(c.firstRow(), OPEN_POSITION_KEYS, "/v2/positions 的行");
+    c.expectRows(book.positions.length, "持仓", { strict: false });
+  },
+};
+
+const positionsMarketProbe: Probe = {
+  id: "positions-market",
+  group: "data-api",
+  label: "GET /v2/positions?condition= · 钱包在一个市场的仓",
+  needs: ["wallet", "market"],
+  async run(c) {
+    const byOutcome = await fetchWalletMarketPositions(
+      c.fx.wallet!,
+      c.fx.market!.conditionId,
+    );
+    if (Object.keys(byOutcome).length === 0) {
+      if (c.rawRows() > 0) {
+        c.warn(
+          "position_market_dropped",
+          "上游给了这个市场的仓,本站解析后一个不剩:可能是零头被过滤,也可能字段变了",
+        );
+      } else {
+        c.warn(
+          "position_market_empty",
+          "取样钱包在取样市场里查不到仓:可能已经卖了,也可能 condition 过滤不认了",
+        );
+      }
+    }
+  },
+};
+
+const closedPositionsProbe: Probe = {
+  id: "positions-closed",
+  group: "data-api",
+  label: "GET /v2/positions status=CLOSED · 已平仓",
+  needs: ["lbWallet"],
+  async run(c) {
+    const { positions } = await fetchClosedPositions(c.fx.lbWallet!, {
+      maxRows: 50,
+    });
+    c.requireKeys(c.firstRow(), CLOSED_POSITION_KEYS, "已平仓的行");
+    c.expectRows(positions.length, "已平仓");
+  },
+};
+
+const resolvedOpenProbe: Probe = {
+  id: "positions-resolved",
+  group: "data-api",
+  label: "GET /v2/positions sort_by=TOKENS · 已结算未赎回",
+  needs: ["lbWallet"],
+  async run(c) {
+    await fetchResolvedOpenPositions(c.fx.lbWallet!, { maxRows: 20 });
+    c.requireKeys(c.firstRow(), OPEN_POSITION_KEYS, "/v2/positions 的行");
+  },
+};
+
+const userStatsProbe: Probe = {
+  id: "user-stats",
+  group: "data-api",
+  label: "GET /v2/user-stats · 交易过的市场数",
+  needs: ["lbWallet"],
+  async run(c) {
+    const n = await fetchMarketsTraded(c.fx.lbWallet!);
+    if (n == null) {
+      c.fail(
+        "user_stats_null",
+        "读不出 data.trades:做市商判定会失效",
+      );
+    } else if (n <= 0) {
+      c.warn("user_stats_zero", "周盈利榜第一的钱包交易过的市场数是 0");
+    } else {
+      c.info(`交易过 ${n} 个市场`);
+    }
+  },
+};
+
+const userPnlProbe: Probe = {
+  id: "user-pnl",
+  group: "data-api",
+  label: "GET /v2/user-pnl · 盈亏曲线(评分用)",
+  needs: ["lbWallet"],
+  async run(c) {
+    const p = await fetchUserPnl(c.fx.lbWallet!);
+    c.requireKeys(c.firstRow(), ["trade_pnl"], "/v2/user-pnl 的点");
+    if (p.tradePnl == null) {
+      if (c.rawRows() > 0) {
+        c.fail("trade_pnl_null", "曲线有点,但读不出 trade_pnl:评分和准入会停在旧值");
+      } else {
+        c.warn("user_pnl_empty", "周盈利榜第一的钱包没有盈亏曲线");
+      }
+    } else {
+      c.info(`trade_pnl ${fmtUsd(p.tradePnl)}`);
+    }
+    if (p.tradePnl != null && p.economicPnl == null) {
+      c.warn("economic_pnl_null", "读不出 economic_pnl:全口径盈亏会显示 —");
+    }
+  },
+};
+
+const holdersProbe: Probe = {
+  id: "holders",
+  group: "data-api",
+  label: "GET /v2/holders · 市场持有人",
+  needs: ["market"],
+  async run(c) {
+    const groups = await fetchMarketHolders(c.fx.market!.conditionId, 20);
+    const g = c.firstRow();
+    c.requireKeys(g, ["token_id", "holders"], "/v2/holders 的分组");
+    const hs = g?.holders;
+    const first = Array.isArray(hs) ? hs[0] : null;
+    if (first && typeof first === "object") {
+      c.requireKeys(
+        first as Record<string, unknown>,
+        ["proxy_wallet", "amount", "outcome_index"],
+        "/v2/holders 的持有人行",
+      );
+    }
+    c.expectRows(groups.length, "持有人分组");
+    if (groups.length > 0 && groups.every((x) => x.holders.length === 0)) {
+      c.warn("holders_empty", "每一边都没有解析出持有人");
+    }
+  },
+};
+
+const oiProbe: Probe = {
+  id: "oi",
+  group: "data-api",
+  label: "GET /v2/oi · 未平仓量",
+  needs: ["market"],
+  async run(c) {
+    const v = await fetchOiValue(c.fx.market!.conditionId, cacheBust());
+    c.requireKeys(c.firstRow(), ["condition_id", "value"], "/v2/oi 的行");
+    if (v == null) {
+      if (c.rawRows() > 0) {
+        c.fail("oi_unparsed", "有返回,但读不出这个市场的 value:未平仓量快照会断");
+      } else {
+        c.warn("oi_empty", "上游没有这个市场的未平仓量行");
+      }
+    } else if (v <= 0) {
+      c.warn("oi_zero", "刚有大额买单的市场,未平仓量读成 0");
+    } else {
+      c.info(`未平仓量 ${fmtUsd(v)}`);
+    }
+  },
+};
+
+const resolutionsProbe: Probe = {
+  id: "resolutions",
+  group: "data-api",
+  label: "GET /v2/resolutions · 结算进度",
+  needs: ["resolved"],
+  async run(c) {
+    const st = await fetchResolution(c.fx.resolved!.conditionId);
+    c.requireKeys(c.firstRow(), ["condition_id", "status"], "/v2/resolutions 的行");
+    if (st == null) {
+      if (c.rawRows() > 0) {
+        c.fail("resolution_unparsed", "有返回,但读不出这个市场的结算状态:结算雷达会空白");
+      } else {
+        c.warn("resolution_empty", "大赢家榜上已结算的市场,结算接口查不到");
+      }
+    } else if (st.phase !== "resolved") {
+      c.warn(
+        "resolution_phase",
+        `大赢家榜说已结算,结算接口说「${st.status}」:两个来源对不上`,
+      );
+    } else {
+      c.info(`已结算(${st.status})`);
+    }
+  },
+};
+
+const fineSeriesProbe: Probe = {
+  id: "prices-history-v2",
+  group: "data-api",
+  label: "GET /v2/prices-history · 1 分钟价格(复盘)",
+  needs: ["market"],
+  async run(c) {
+    const { points } = await fetchFineSeries(
+      c.fx.market!.tokenId,
+      c.nowSec - 2 * 3600,
+      null,
+    );
+    c.requireKeys(c.firstRow(), ["timestamp", "price"], "/v2/prices-history 的行");
+    c.expectRows(points.length, "价格点");
+    const bad = points.filter((p) => !isEpochSec(p.t, c.nowSec));
+    if (bad.length > 0) {
+      c.fail(
+        "fine_units",
+        `${bad.length}/${points.length} 个点的时间戳不是秒(例:${bad[0].t})`,
+      );
+    }
+    if (points.length > 0) c.info(`近 2 小时 ${points.length} 个点`);
+  },
+};
+
+const combosProbe: Probe = {
+  id: "combos",
+  group: "data-api",
+  label: "GET /v2/positions/combos + /v2/activity/combos · 组合单的腿",
+  async run(c) {
+    const res = await fetchWithRetry(
+      tradesPageUrl({ minUsd: COMBO_MIN_USD }, null, 250),
+      {
+        timeoutMs: 12_000,
+        headers: { "User-Agent": "polymarket-monitor" },
+        label: "canary",
+      },
+    );
+    if (!res.ok) return; // 请求层发现会报
+    const fills = parseComboRows(readV2Page(await res.json()).rows);
+    const fill =
+      fills.find((f) => f.ts <= c.nowSec - FIXTURE_MIN_AGE_SEC) ?? null;
+    if (!fill) {
+      c.info(
+        `最新一页 ≥${fmtUsd(COMBO_MIN_USD)} 的成交里没有 15 分钟以前的组合单(一共 ${fills.length} 笔),这次没查腿`,
+      );
+      return;
+    }
+    try {
+      const d = await fetchComboDetail(fill.wallet, fill.comboId, {
+        cacheBust: cacheBust(),
+      });
+      c.info(`组合单 ${d.legs.length} 条腿(取自 ${d.source === "activity" ? "活动" : "持仓"}接口)`);
+    } catch (e) {
+      if (errorMessage(e) === "no legs yet") {
+        c.warn(
+          "combo_no_legs",
+          "两个组合单接口都答了,但解析不出腿:腿的字段可能变了",
+        );
+        return;
+      }
+      throw e;
+    }
+  },
+};
+
+const gammaMarketProbe: Probe = {
+  id: "gamma-market",
+  group: "gamma",
+  label: "GET /markets?condition_ids= · 市场元数据",
+  needs: ["market"],
+  async run(c) {
+    const m = c.fx.market!;
+    const meta = findMeta(await fetchMarketMeta([m.conditionId]), m.conditionId);
+    c.requireKeys(c.firstRow(), GAMMA_MARKET_KEYS, "gamma /markets 的行");
+    if (!meta) {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail(
+          "gamma_market_missing",
+          "gamma(连 closed=true 一起)查不到成交流里的市场:元数据、结算都会缺",
+        );
+      }
+      return;
+    }
+    if (meta.outcomes.length < 2) {
+      c.fail("gamma_outcomes", `outcomes 只读出 ${meta.outcomes.length} 个`);
+    }
+    if (meta.outcomePrices.some((p) => !(p >= 0 && p <= 1))) {
+      c.fail(
+        "gamma_prices",
+        `outcomePrices 读出了 0–1 以外的值:${meta.outcomePrices.join(", ")}`,
+      );
+    }
+    if (meta.clobTokenIds.length !== meta.outcomes.length) {
+      c.fail(
+        "gamma_token_count",
+        `clobTokenIds 有 ${meta.clobTokenIds.length} 个,outcomes 有 ${meta.outcomes.length} 个:反向对照会找错 token`,
+      );
+    } else if (!meta.clobTokenIds.includes(m.tokenId)) {
+      c.fail(
+        "gamma_token_mismatch",
+        "clobTokenIds 里找不到成交流给的 token_id:两个来源的 token 对不上",
+      );
+    }
+    if (meta.outcomes.length === 2) {
+      const sum = meta.outcomePrices.reduce((s, p) => s + p, 0);
+      if (!(sum > 0.9 && sum < 1.1)) {
+        c.warn("gamma_price_sum", `二元市场的 outcomePrices 加起来是 ${sum.toFixed(3)}`);
+      }
+    }
+  },
+};
+
+const gammaClosedProbe: Probe = {
+  id: "gamma-market-closed",
+  group: "gamma",
+  label: "GET /markets?closed=true · 已结算市场(结算判定用)",
+  needs: ["resolved"],
+  async run(c) {
+    const r = c.fx.resolved!;
+    const meta = findMeta(await fetchMarketMeta([r.conditionId]), r.conditionId);
+    if (!meta) {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail(
+          "gamma_closed_missing",
+          "gamma(连 closed=true 一起)查不到大赢家榜上已结算的市场:结算回填会卡住",
+        );
+      }
+      return;
+    }
+    const resolvedLongAgo = r.resolvedAt <= c.nowSec - 86_400;
+    if (!meta.closed) {
+      if (resolvedLongAgo) {
+        c.warn(
+          "gamma_not_closed",
+          `大赢家榜说 ${isoMinute(r.resolvedAt)} UTC 已结算,gamma 的 closed 还是 false:本站的结算判定看的是 closed`,
+        );
+      } else {
+        c.info("gamma 还没标 closed(结算不到一天,可能还在走流程)");
+      }
+      return;
+    }
+    const decided =
+      meta.outcomePrices.some((p) => p >= 0.99) ||
+      (meta.outcomePrices.length > 0 &&
+        meta.outcomePrices.every((p) => Math.abs(p - 0.5) < 0.01));
+    if (!decided) {
+      c.warn(
+        "gamma_closed_prices",
+        `closed 了,但 outcomePrices 还不是终局价:${meta.outcomePrices.join(", ")}`,
+      );
+    } else {
+      c.info("closed,outcomePrices 是终局价");
+    }
+  },
+};
+
+const gammaNegRiskProbe: Probe = {
+  id: "gamma-negrisk",
+  group: "gamma",
+  label: "GET /markets negRisk · 负风险标记(未平仓量快照用)",
+  needs: ["market"],
+  async run(c) {
+    const cid = c.fx.market!.conditionId;
+    const flags = await fetchNegRiskFlags([cid]);
+    if (typeof flags[cid] !== "boolean") {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail("negrisk_missing", "读不出这个市场的 negRisk 布尔:未平仓量快照会把负风险盘当普通盘");
+      }
+    } else {
+      c.info(`negRisk = ${flags[cid]}`);
+    }
+  },
+};
+
+const gammaEventsProbe: Probe = {
+  id: "gamma-events",
+  group: "gamma",
+  label: "GET /events?slug= · 事件分类",
+  needs: ["market"],
+  async run(c) {
+    const slug = c.fx.market!.eventSlug;
+    if (!slug) {
+      c.info("取样成交没带 event_slug,这次没查");
+      return;
+    }
+    const cats = await fetchEventCategories([slug]);
+    c.requireKeys(c.firstRow(), ["slug", "tags", "markets"], "gamma /events 的行");
+    const got = cats[slug];
+    if (got && got.category === "") {
+      c.info("这个事件没有分类标签");
+    } else if (got) {
+      c.info(`分类「${got.category}${got.subcategory ? ` / ${got.subcategory}` : ""}」`);
+    }
+  },
+};
+
+const gammaClosedFeedProbe: Probe = {
+  id: "gamma-closed-feed",
+  group: "gamma",
+  label: "GET /markets?closed=true&order=closedTime&offset= · 新结算的市场(早赢家发现)",
+  async run(c) {
+    const markets = await fetchRecentlyClosedMarkets({
+      sinceSec: c.nowSec - 6 * 3600,
+      maxMarkets: 100,
+      pageSize: 100,
+      maxPages: 1,
+    });
+    c.requireKeys(
+      c.firstRow(),
+      ["conditionId", "closedTime", "outcomePrices", "outcomes"],
+      "gamma /markets 已结算的行",
+    );
+    c.expectRows(markets.length, "新结算的市场", { strict: false });
+    const bad = markets.filter(
+      (m) => !isEpochSec(m.closedTimeSec, c.nowSec),
+    );
+    if (bad.length > 0) {
+      c.fail(
+        "closed_time_units",
+        `${bad.length}/${markets.length} 个 closedTime 读出来不对(例:${bad[0].closedTimeSec})`,
+      );
+    }
+    for (let i = 1; i < markets.length; i++) {
+      if (markets[i].closedTimeSec > markets[i - 1].closedTimeSec) {
+        c.fail(
+          "closed_order",
+          "order=closedTime&ascending=false 没按结算时间倒序:早赢家扫描会提前停",
+        );
+        break;
+      }
+    }
+  },
+};
+
+const gammaSlugProbe: Probe = {
+  id: "gamma-slug",
+  group: "gamma",
+  label: "GET /markets?slug= · 链接解析(市场卡、bot)",
+  needs: ["market"],
+  async run(c) {
+    const m = c.fx.market!;
+    const r = await resolveMarketInput(m.slug);
+    if (r.kind === "cid") {
+      if (r.conditionId.toLowerCase() !== m.conditionId) {
+        c.fail("slug_mismatch", "用 slug 解析到的不是成交流里的那个市场");
+      }
+    } else if (r.kind === "error") {
+      c.fail("slug_error", `用 slug 解析不到市场:${r.message}`);
+    } else {
+      c.fail("slug_ambiguous", "市场 slug 解析成了一串候选:按 slug 精确查不灵了");
+    }
+  },
+};
+
+const gammaUpdownProbe: Probe = {
+  id: "gamma-updown",
+  group: "gamma",
+  label: "GET /events?slug=btc-updown-… · 涨跌盘发现",
+  async run(c) {
+    const targets = (["5m", "15m"] as const).map((d) => ({
+      coin: "btc",
+      duration: d,
+      windowStart: windowStart(c.nowSec, d),
+    }));
+    const { found, missing } = await discoverMarkets(targets);
+    for (const slug of missing) {
+      c.fail(
+        "updown_missing",
+        `当前窗口 ${slug} 没找到,或核对没过(slug 格式、outcomes、起止时间):涨跌模拟单会停`,
+      );
+    }
+    const fiveMin = found.find((f) => f.duration === "5m") ?? found[0];
+    if (fiveMin) c.fx.updownToken = fiveMin.upToken;
+  },
+};
+
+const clobHistoryProbe: Probe = {
+  id: "clob-prices-history",
+  group: "clob",
+  label: "GET /prices-history · 告警价格与 markout",
+  needs: ["market"],
+  async run(c) {
+    const token = c.fx.market!.tokenId;
+    const points = await fetchPriceSeries(token, c.nowSec - 6 * 3600, c.nowSec);
+    c.requireKeys(c.firstRow(), ["t", "p"], "CLOB /prices-history 的点");
+    c.expectRows(points.length, "价格点");
+    const bad = points.filter(
+      (p) => !isEpochSec(p.t, c.nowSec) || p.p < 0 || p.p > 1,
+    );
+    if (bad.length > 0) {
+      c.fail(
+        "clob_history_units",
+        `${bad.length}/${points.length} 个点的时间或价格不对(例:t ${bad[0].t}、p ${bad[0].p})`,
+      );
+    }
+    const at = await fetchPriceAt(token, c.nowSec - 3600);
+    if (at == null) {
+      c.warn("clob_price_at_null", "取不到一小时前的价格:markout 回看会空");
+    } else if (!(at >= 0 && at <= 1)) {
+      c.fail("clob_price_at_units", `一小时前的价格读成 ${at}`);
+    }
+  },
+};
+
+const clobBookProbe: Probe = {
+  id: "clob-book",
+  group: "clob",
+  label: "GET /book · 盘口",
+  needs: ["updownToken"],
+  async run(c) {
+    const book = await fetchAskBook(c.fx.updownToken!);
+    c.requireKeys(c.firstRow(), ["bids", "asks"], "CLOB /book 的响应");
+    if (book == null) {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail("book_shape", "/book 的 asks 不是数组:跟单容量会读不出");
+      }
+    } else if (book.asks.length === 0) {
+      c.warn("book_empty", "当前涨跌盘的卖盘是空的");
+    } else {
+      c.info(`卖盘 ${book.asks.length} 档,最优 ${book.asks[0].price}`);
+    }
+  },
+};
+
+const clobWsProbe: Probe = {
+  id: "clob-ws",
+  group: "clob",
+  label: "WSS /ws/market · 实时盘口(涨跌模拟单)",
+  needs: ["updownToken"],
+  async run(c) {
+    await wsProbe(c, MARKET_WS_URL, c.fx.updownToken!);
+  },
+};
+
+/** 订阅一个 token,等第一份 book 快照。WebSocket 不走 fetch,交换自己记。 */
+async function wsProbe(c: ProbeCtx, url: string, token: string): Promise<void> {
+  const started = performance.now();
+  const ex: Exchange = {
+    method: "WS",
+    rawUrl: url,
+    url: displayUrl(url),
+    status: null,
+    error: null,
+    ms: 0,
+    notices: [],
+    rawRows: null,
+    firstRow: null,
+  };
+  c.exchanges.push(ex);
+  await new Promise<void>((resolve) => {
+    let ws: WsLike | null = null;
+    let done = false;
+    const finish = (
+      outcome: { severity: Severity; code: string; message: string } | null,
+    ) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      ex.ms = Math.round(performance.now() - started);
+      if (outcome) {
+        c.add(outcome.severity, outcome.code, outcome.message);
+        if (outcome.severity === "fail") ex.error = outcome.message;
+      }
+      if (ws) {
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // 已经关了
+        }
+      }
+      resolve();
+    };
+    const timer = setTimeout(
+      () =>
+        finish({
+          severity: "warn",
+          code: "ws_no_book",
+          message: `${Math.round(c.env.wsTimeoutMs / 1000)} 秒内没收到盘口快照`,
+        }),
+      c.env.wsTimeoutMs,
+    );
+    try {
+      ws = c.env.wsFactory(url);
+    } catch (e) {
+      finish({ severity: "fail", code: "ws_connect", message: `连不上:${errorMessage(e)}` });
+      return;
+    }
+    ws.onopen = () => {
+      ex.status = 101;
+      ws?.send(JSON.stringify({ assets_ids: [token], type: "market" }));
+    };
+    ws.onmessage = (ev) => {
+      const s = typeof ev.data === "string" ? ev.data : String(ev.data);
+      if (s === "PONG") return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(s);
+      } catch {
+        finish({
+          severity: "fail",
+          code: "ws_nonjson",
+          message: `收到非 JSON 帧:${s.slice(0, 60)}`,
+        });
+        return;
+      }
+      for (const m of Array.isArray(parsed) ? parsed : [parsed]) {
+        const o = m as Record<string, unknown> | null;
+        if (o?.event_type !== "book" || String(o.asset_id) !== token) continue;
+        ex.rawRows = 1;
+        ex.firstRow = o;
+        if (!Array.isArray(o.bids) || !Array.isArray(o.asks)) {
+          finish({
+            severity: "fail",
+            code: "ws_book_shape",
+            message: "盘口快照里没有 bids / asks 数组",
+          });
+        } else {
+          c.info(`${Math.round(performance.now() - started)} 毫秒收到盘口快照`);
+          finish(null);
+        }
+        return;
+      }
+    };
+    ws.onerror = () =>
+      finish({ severity: "fail", code: "ws_error", message: "连接出错" });
+    ws.onclose = (ev) => {
+      const code = (ev as { code?: unknown } | null)?.code;
+      finish({
+        severity: "fail",
+        code: "ws_closed",
+        message: `还没收到快照就断开了${code != null ? `(code ${String(code)})` : ""}`,
+      });
+    };
+  });
+}
+
+// 查余额用的地址:PUSD 合约自己。任何合法地址都能查,用它免得报告里出现
+// 某个用户的钱包。
+const RPC_PROBE_ADDRESS = "0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb";
+
+const rpcProbe: Probe = {
+  id: "rpc",
+  group: "chain",
+  label: "POST eth_call · PUSD 余额",
+  // 有两个备用 RPC:挂一个本站照样读得到,只算提醒;都挂了才失败(下面判)。
+  soft: true,
+  async run(c) {
+    const failed: string[] = [];
+    for (const rpc of DEFAULT_RPCS) {
+      const v = await fetchPusdBalance(RPC_PROBE_ADDRESS, { rpcs: [rpc] });
+      if (v == null) failed.push(new URL(rpc).host);
+    }
+    if (failed.length === DEFAULT_RPCS.length) {
+      c.fail("rpc_all_down", `所有 RPC 都读不出 PUSD 余额(${failed.join("、")}):档案的现金余额会空`);
+    } else if (failed.length > 0) {
+      c.warn(`rpc_down:${failed.join(",")}`, `${failed.join("、")} 读不出 PUSD 余额,本站会退到下一个`);
+    }
+  },
+};
+
+const changelogProbe: Probe = {
+  id: "changelog",
+  group: "docs",
+  label: "docs.polymarket.com/changelog",
+  // 文档站不是本站取数的上游:读不到只提醒。
+  soft: true,
+  async run(c) {
+    for (const url of CHANGELOG_URLS) {
+      const res = await fetchWithRetry(`${url}?nocache=${cacheBust()}`, {
+        attempts: 2,
+        timeoutMs: 15_000,
+        headers: { "User-Agent": "polymarket-monitor", Accept: "text/markdown" },
+        label: "canary_changelog",
+      });
+      if (!res.ok) continue;
+      const entries = parseChangelog(await res.text());
+      if (entries.length === 0) continue;
+      for (const f of changelogFindings(entries, c.nowSec)) {
+        c.add(f.severity, f.code, f.message);
+      }
+      return;
+    }
+    if (c.exchanges.some((e) => e.status === 200)) {
+      for (const f of changelogFindings([], c.nowSec)) {
+        c.add(f.severity, f.code, f.message);
+      }
+    } else {
+      c.warn("changelog_unreachable", "变更日志读不到");
+    }
+  },
+};
+
+/** 跑的顺序:先跑取夹具的(成交流、榜单、大赢家、涨跌盘),再跑依赖它们的。 */
+export const PROBES: Probe[] = [
+  tradesProbe,
+  tradesMarketProbe,
+  leaderboardProbe,
+  winnersProbe,
+  statusProbe,
+  activityProbe,
+  firstActivityProbe,
+  positionsProbe,
+  positionsMarketProbe,
+  closedPositionsProbe,
+  resolvedOpenProbe,
+  userStatsProbe,
+  userPnlProbe,
+  holdersProbe,
+  oiProbe,
+  resolutionsProbe,
+  fineSeriesProbe,
+  combosProbe,
+  gammaMarketProbe,
+  gammaClosedProbe,
+  gammaNegRiskProbe,
+  gammaEventsProbe,
+  gammaClosedFeedProbe,
+  gammaSlugProbe,
+  gammaUpdownProbe,
+  clobHistoryProbe,
+  clobBookProbe,
+  clobWsProbe,
+  rpcProbe,
+  changelogProbe,
+];
+
+// ------------------------------------------------------------- 跑一轮
+
+class ProbeTimeout extends Error {
+  constructor(ms: number) {
+    super(`探针 ${Math.round(ms / 1000)} 秒没跑完`);
+  }
+}
+
+async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ProbeTimeout(ms)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const defaultWsFactory: WsFactory = (url) =>
+  new WebSocket(url) as unknown as WsLike;
+
+export interface CanaryDeps {
+  /** 真正发请求的 fetch(默认全局 fetch);跑的时候全局 fetch 换成它的记录器。 */
+  fetch?: typeof fetch;
+  wsFactory?: WsFactory;
+  /** 墙钟(epoch 毫秒)。 */
+  nowMs?: () => number;
+  probeTimeoutMs?: number;
+  wsTimeoutMs?: number;
+  gapMs?: number;
+  probes?: Probe[];
+  log?: (line: string) => void;
+}
+
+/**
+ * 跑一轮:按顺序跑完每个探针,永不抛 —— 探针抛错、超时都记成发现。跑的时候
+ * 全局 fetch 换成记录器(取数函数都调全局 fetch),跑完换回来。
+ */
+export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
+  const nowMs = deps.nowMs ?? Date.now;
+  const timeoutMs = deps.probeTimeoutMs ?? PROBE_TIMEOUT_MS;
+  const gapMs = deps.gapMs ?? PROBE_GAP_MS;
+  const env: ProbeEnv = {
+    wsFactory: deps.wsFactory ?? defaultWsFactory,
+    wsTimeoutMs: deps.wsTimeoutMs ?? 20_000,
+  };
+  const original = globalThis.fetch;
+  const rec = createRecorder(deps.fetch ?? original.bind(globalThis));
+  globalThis.fetch = rec.fetch;
+  const fx: Fixtures = {};
+  const results: ProbeResult[] = [];
+  const startedAt = nowMs();
+  try {
+    for (const p of deps.probes ?? PROBES) {
+      const t0 = nowMs();
+      const missing = (p.needs ?? []).filter((k) => fx[k] == null);
+      if (missing.length > 0) {
+        results.push({
+          id: p.id,
+          group: p.group,
+          label: p.label,
+          status: "skip",
+          findings: [],
+          exchanges: [],
+          ms: 0,
+          skipReason: `缺少${missing.map((k) => FIXTURE_LABEL[k]).join("、")}(取它的探针没拿到)`,
+        });
+        deps.log?.(`[canary] ${p.id}: skip`);
+        continue;
+      }
+      const exchanges = rec.begin();
+      const ctx = new ProbeCtx(fx, Math.floor(t0 / 1000), exchanges, env);
+      let threw: unknown = null;
+      try {
+        await withTimeout(p.run(ctx), timeoutMs);
+      } catch (e) {
+        threw = e;
+      }
+      rec.end(exchanges);
+      const findings = [
+        ...httpFindings(exchanges, { soft: p.soft }),
+        ...ctx.findings,
+      ];
+      if (threw != null) {
+        // 取数函数因为非 2xx 抛错时,请求层已经报了,这条只留作说明。
+        const reported = findings.some(
+          (f) =>
+            f.severity !== "info" &&
+            (f.code.startsWith("http") || f.code.startsWith("net:")),
+        );
+        findings.push({
+          severity: reported ? "info" : p.soft ? "warn" : "fail",
+          code: threw instanceof ProbeTimeout ? "timeout" : "threw",
+          message:
+            threw instanceof ProbeTimeout
+              ? threw.message
+              : `取数函数抛错:${errorMessage(threw)}`,
+        });
+      }
+      const status = probeStatus(findings);
+      results.push({
+        id: p.id,
+        group: p.group,
+        label: p.label,
+        status,
+        findings,
+        exchanges,
+        ms: nowMs() - t0,
+        skipReason: null,
+      });
+      deps.log?.(`[canary] ${p.id}: ${status}`);
+      if (gapMs > 0) await new Promise((r) => setTimeout(r, gapMs));
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+  return {
+    startedAt,
+    finishedAt: nowMs(),
+    probes: results,
+    requests: rec.total(),
+  };
+}

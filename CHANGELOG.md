@@ -38,6 +38,50 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Upstream canary: a daily check that the site can still read Polymarket
+
+Until now an upstream change showed up as a broken page or a figure that stopped moving. Net P&L kept reading
+the undocumented `user-pnl-api` host for an unknown length of time after it began refusing fresh requests (see
+the corrections table). Data API v1 was retired on 2026-11-02, and gamma's `/markets` and `/events` are
+announced for deprecation with no date. This batch adds a job that reads every route the site depends on once
+a day and opens an issue when one changes.
+
+- **What it checks.** 30 probes call the site's own fetchers, the same functions the pages and loops use: 18
+  on the Data API v2, 7 on gamma, 3 on the CLOB (one of them the market WebSocket), 1 on the Polygon RPCs and
+  1 on the official changelog. A recorder in place of `fetch` keeps each exchange's status, deprecation
+  headers, raw row count and first raw row. A probe fails when its fetcher can no longer read the route: a
+  final non-2xx after the retries, a field gone, rows the parser dropped, or units that moved (a price outside
+  0–1, a timestamp not in seconds, a `$5,000` cash filter answering smaller fills). It warns when the route
+  still reads but someone should look: a deprecation header, a feed that stopped moving, a silent WebSocket,
+  one of the two RPCs down, or a changelog entry about something the site reads.
+- **Samples come from the live feed.** The market and wallet come from the large-trade feed, a second wallet
+  from the weekly profit board, a settled market from big winners, a token from the BTC Up/Down discovery. When
+  one cannot be fetched, the probes that need it are skipped with the reason, so one outage is reported once.
+- **Where it runs.** GitHub Actions, daily at 22:47 UTC (06:47 in Beijing), about 40 requests a run. Not in the
+  engine: it spends none of the site's upstream budget and still reports when the site itself is down.
+  `npm run canary` runs the same thing anywhere that can reach Polymarket.
+- **The issue.** Runs on `main` keep one issue labelled `upstream-canary` in step with the report. The first
+  failure or warning opens it. Each later run replaces its body, and adds a comment only when the set of
+  findings changes, so an unchanged problem does not ping anyone every day. The first clean run closes it. A
+  run that crashes before writing a report counts as a problem. Failures turn the run red; warnings alone keep
+  it green but still open the issue.
+- **Pull requests and hand runs.** Pull requests that change the canary itself run it, to show the live
+  result before merging. A run by hand on another branch checks a fetcher change against live data. Neither
+  touches the issue.
+- **The changelog.** It reads `docs.polymarket.com/changelog.md` and warns about entries newer than
+  2026-11-02 (the last one read, "Data API v1 retirement") that are at most a week old and name something the
+  site reads. Unrelated entries are listed without a warning.
+
+- **What the first live run found.** On this pull request, 23 probes passed and 7 warned, and no finding was a
+  false alarm. All 7 warnings are gamma: every `/markets` and `/events` response carries
+  `Deprecation: true`, `Sunset: Fri, 01 May 2026 00:00:00 GMT` and `Warning: 299 - "use /markets/keyset"` (on
+  `/events`, `"use /events/keyset"`). The sunset date has already passed and both routes still answer, so they
+  could be switched off without further notice. The report lists such headers once per route, under their own
+  heading, with how long ago a sunset date passed.
+
+Nothing on the site changes: no page, number or API field. `lib/pusdBalance.ts` now exports its RPC list so
+the probe reads the same two endpoints. The suite is now 3505 tests across 276 files.
+
 ### 2026-11-03 — External API: endpoints for the new features
 
 The nine features shipped earlier the same day (the batches below, from the market card's holders to the

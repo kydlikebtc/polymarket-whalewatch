@@ -11,7 +11,7 @@ const BALANCE_OF = "0x70a08231";
 // Public Polygon RPCs, tried in order (current-state eth_call needs no archive
 // node). Both verified reachable; polygon-rpc.com is dead and Blockscout's
 // tokenbalance module returns empty results, so neither is listed.
-const DEFAULT_RPCS = [
+export const DEFAULT_RPCS = [
   "https://polygon-bor-rpc.publicnode.com",
   "https://1rpc.io/matic",
 ];

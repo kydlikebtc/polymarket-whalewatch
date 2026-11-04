@@ -38,6 +38,7 @@ npm run build        # next build
 npm start            # production server (also runs the embedded engine)
 npm run worker       # engine only, no Next (tsx worker/index.ts)
 npm run dev:webpack  # dev server on the webpack fallback instead of turbopack
+npm run canary       # read every Polymarket route once through the site's own fetchers, print a report
 ```
 
 Two things worth knowing about `npm run dev`:
@@ -245,3 +246,16 @@ every push and pull request to `main`, on Node 22 (the version the Docker image
 ships). Running the same three commands locally first saves a round trip. Say in
 the PR description what you actually ran — CI covers types and tests, not
 whether you exercised the change against live data.
+
+For live data there is `npm run canary`, which needs direct access to
+Polymarket and two Polygon RPCs. `.github/workflows/upstream-canary.yml` runs it
+every day at 22:47 UTC and keeps one issue labelled `upstream-canary` open while
+anything fails or warns. If you changed how a fetcher reads its route and cannot
+reach Polymarket yourself, run that workflow by hand on your branch (Actions →
+Upstream canary → Run workflow): runs outside `main` only report and never touch
+the issue. Pull requests that change the canary itself run it automatically.
+When you add a fetcher for a new route, add a probe for it in
+`lib/upstreamCanaryProbes.ts`. A new changelog entry that names something the
+site reads warns for a week and then drops out on its own; to silence it sooner
+once you have read it, move `CHANGELOG_SEEN_THROUGH` in `lib/upstreamCanary.ts`
+to its date.

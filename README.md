@@ -88,6 +88,7 @@ A whale on Polymarket rarely announces themselves. They split a big position int
 - **Operations console** (`/manage`) — token-gated _before render_: until the token verifies, the page shows nothing but the input box, because even the tab labels leak operational structure. Behind it: alert rules, delivery targets, engine health, API keys, and X accounts.
 - **Public status page** (`/status`) — per-loop heartbeats with plain-language consequences ("what you'll stop seeing"), plus the data lag Polymarket's Data API reports for itself, so numbers that look stale can be pinned on a slow upstream or on a stalled loop here. Deliberately kept out of the site nav: a green light does not deserve a slot on a trader's main path.
 - **Durability** — daily SQLite online backup (WAL-safe, newest 7 kept), `GET /api/health` returning 503 the moment any loop stops beating (wired to the Compose healthcheck), and an optional `HEALTHCHECK_PING_URL` dead-man's switch that alerts you through a channel independent of this host.
+- **Upstream canary** — once a day a GitHub Actions job reads every Polymarket route the site depends on through the site's own fetchers (30 probes across the Data API v2, gamma, the CLOB including its WebSocket, and the Polygon RPCs) and checks the official changelog. A route that no longer parses, changed units or carries a deprecation header, or a changelog entry about something the site reads, opens an issue; the first clean run closes it. It runs outside the site, so it costs no upstream budget and still reports when the site is down.
 
 ---
 

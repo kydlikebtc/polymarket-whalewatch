@@ -13,6 +13,7 @@
     "discord:setup": "tsx scripts/discord-setup.ts",
     "discord:check": "tsx scripts/discord-setup.ts --check",
     "mcp": "tsx mcp/server.ts",
+    "canary": "tsx scripts/upstream-canary.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
