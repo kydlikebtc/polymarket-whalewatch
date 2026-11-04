@@ -158,6 +158,18 @@ describe("formatCohortAlert", () => {
     expect(html).toContain("Yes");
     expect(html).toContain("$12,000");
     expect(html).toContain("年龄已知 3/3");
+    expect(html).not.toContain("🏟");
+  });
+
+  it("体育相位(U13)跟在出生跨度后面,按推送时刻判", () => {
+    const { trades, ages } = freshTrio();
+    const g = detectCohorts(trades, ages, DEFAULT_COHORT, NOW)[0];
+    const lines = formatCohortAlert(g, {
+      nowSec: NOW,
+      gamePhase: { phase: "pregame", startTs: NOW + 2 * 86400 },
+    }).split("\n");
+    const i = lines.findIndex((l) => l.startsWith("出生跨度"));
+    expect(lines[i + 1]).toMatch(/^🏟 赛前 2 天 · 开赛 /);
   });
 });
 

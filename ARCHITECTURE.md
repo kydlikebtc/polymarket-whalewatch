@@ -17,7 +17,7 @@ The load-bearing architectural judgment is the split between **two paths that ne
   and wallet pages query Polymarket's public API _live_ on each request and filter in memory. They do not
   archive the trade flow and they do not write to the alert tables. The one deliberate exception is that
   read routes may _read_ engine-populated caches (e.g. `/api/scan` opens the db only to look up the
-  `event_category` taxonomy).
+  `event_category` taxonomy and the kickoff times cached in `market_meta`).
 
 `updown_sim` is the one loop that holds a long-lived upstream connection (the CLOB market WebSocket,
 one connection per market (two tokens), see `lib/updown/recorder.ts`); it still only ever talks to the
@@ -213,7 +213,7 @@ The clients also carry the field-tested facts that are easy to get wrong:
 ### B. Alert engine
 
 `alertEngine.ts` · `alertConditions.ts` · `alert.ts` · `alertHits.ts` · `poll.ts` · `seen.ts` ·
-`trades.ts` · `types.ts`
+`trades.ts` · `types.ts` · `gamePhase.ts` · `gamePhaseRead.ts`
 
 The original product. Every cycle re-reads the user-editable conditions from the `config` table (so an
 edit takes effect on the next 4-second tick), selects unseen trades, claims them in `seen_trades`, renders
@@ -225,6 +225,20 @@ Two defaults in `DEFAULT_CONDITIONS` exist because of measured production data, 
 reading any hit-rate number: `maxPrice: 0.95` (28.6% of alerts landed at ≥0.90 — settlement-sweep fills on
 near-certain outcomes that carry roughly zero information) and `cooldownMinutes: 30` (one wallet re-firing
 on the same market was 14.2% of all pushes). So "every large fill gets pushed" is not true by default.
+
+`gamePhase.ts` (pure, also used in the browser) and `gamePhaseRead.ts` tag sports and esports alerts 赛前 or
+赛中 (pre-game or in-play): whether the fill (large and smart alerts) or the detection round (consensus and
+cohort) came before or after the market's kickoff. The kickoff is gamma's market-level `gameStartTime` only,
+cached in `market_meta` since 2026-09-23 (rows saved before `META_V` 4 have none). Unlike the pre-game and
+in-play whale tiers (`marketStartTs`), it never falls back to `eventStartTime`: a futures market's event starts
+with the season and would read as in-play for months. `gameStartTime` is not sports-only, so the market also
+needs a sports or esports category (`event_category`, first or second level, league names included) or a gamma
+`sports_` fee type. In-play means after kickoff. Upstream gives no end time, so a fill after the final whistle
+and before settlement is still in-play, and every display says how long after kickoff. The Telegram large alert
+judges from the meta the engine has just fetched; consensus, cohort, Discord, `/api/alerts`, `/api/scan` and the
+bus read the local cache when they run and never call upstream for it, so an uncached market gets no tag. On the
+bus it is computed on read and never stored (`gamePhase` and `gameStartTs`, api-access §7), so the immutable
+ledger is unchanged. Display only: it filters nothing and reaches no score, strategy or record.
 
 ### C. Smart-money pool and discovery
 
@@ -698,7 +712,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 
 | Table                                       | Rebuild path                                                                                                                                          |
 | :------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `market_meta`, `event_category`             | Re-fetched from gamma on demand.                                                                                                                      |
+| `market_meta`, `event_category`             | Re-fetched from gamma on demand; until then the 赛前 / 赛中 tags of those markets are blank.                                                          |
 | `wallet_age`, `wallet_stats`                | Lazily re-probed; both have been purged wholesale by version-gated migrations when their semantics changed.                                           |
 | `alert_outcomes`                            | Recomputable from immutable historical prices + gamma settlement (expensive, but exact).                                                              |
 | `position_exit_sims`, `position_path_stats` | Replayable from `prices-history`.                                                                                                                     |

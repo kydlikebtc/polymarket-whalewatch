@@ -328,6 +328,45 @@ describe("bus[] 顶层字段与 active[] 同名同义", () => {
 // consensus 的源告警载荷平铺了整个 ConsensusGroup(含 wallets[])—— 只是投影
 // 时那把白名单钥匙没带上它。
 
+describe("bus[] 的体育相位(2026-11-04,U13)", () => {
+  // seedAllTypes 的大单在 0xc1(事件 sb = Sports·NFL),时刻 NOW - 60。
+  const putMeta = (db: DB, cid: string, gameStartTime: string | null) =>
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, 1)",
+      )
+      .run(cid, JSON.stringify({ conditionId: cid, v: 4, gameStartTime }));
+
+  it("体育市场按 emittedAt 判:开赛前是 pregame,带上开赛时刻", () => {
+    const db = seedAllTypes();
+    // 2026-08-17 15:00 UTC,大单之后 3 小时开赛。
+    putMeta(db, "0xc1", "2026-08-17 15:00:00+00");
+    const r = pick(db, "large");
+    expect(r.gamePhase).toBe("pregame");
+    expect(r.gameStartTs).toBe(Math.floor(Date.UTC(2026, 7, 17, 15) / 1000));
+    db.close();
+  });
+
+  it("开赛之后是 inplay", () => {
+    const db = seedAllTypes();
+    putMeta(db, "0xc1", "2026-08-17 11:00:00+00");
+    expect(pick(db, "large").gamePhase).toBe("inplay");
+    db.close();
+  });
+
+  it("没缓存开赛时刻、非体育、没有市场的行:两个字段都是 null", () => {
+    const db = seedAllTypes();
+    // 0xc2(共识,事件分类没缓存、也没有费率类型)带了开赛时刻也不标。
+    putMeta(db, "0xc2", "2026-08-17 15:00:00+00");
+    for (const t of ["large", "consensus", "discovery"]) {
+      const r = pick(db, t);
+      expect(r.gamePhase).toBeNull();
+      expect(r.gameStartTs).toBeNull();
+    }
+    db.close();
+  });
+});
+
 describe("bus[] 的 wallets —— 与 active[] 的钱包明细同名同义", () => {
   it("large:一笔成交合成单元素明细,与 active[] 的 heavy 同一形状", () => {
     const db = seedAllTypes();

@@ -138,3 +138,23 @@ it("does not label a cohort strategy's source amount as smart-money exposure", (
     expect(copy).toContain("参考价 40¢ · 入场价差 +10¢");
     expect(copy).not.toContain("聪明钱");
 });
+it("体育相位(U13):Discord 卡上多一行,开赛时刻用本地时间标记;非体育不标", () => {
+    const kickoff = NOW + 2 * 3600;
+    const put = (cid: string, slug: string, category: string) => {
+        db.prepare("INSERT INTO market_meta(condition_id,meta_json,fetched_at) VALUES(?,?,1)").run(cid, JSON.stringify({ conditionId: cid, v: 4, gameStartTime: new Date(kickoff * 1000).toISOString().replace("T", " ").replace(".000Z", "+00"), feeType: null }));
+        db.prepare("INSERT INTO event_category(event_slug,category,subcategory,fetched_at) VALUES(?,?,'',1)").run(slug, category);
+    };
+    put("0xgame", "game", "Sports");
+    put("0xwin", "window", "Crypto");
+    const ins = db.prepare("INSERT INTO alerts(type,dedup_key,payload,created_at) VALUES(?,?,?,?)");
+    ins.run("large", "game-trade", JSON.stringify({ title: "Game", outcome: "Yes", side: "BUY", price: 0.5, size: 40000, conditionId: "0xgame", eventSlug: "game" }), NOW - 1);
+    ins.run("consensus", "game-consensus", JSON.stringify({ title: "Game", outcome: "Yes", walletCount: 2, totalNetUsd: 30000, conditionId: "0xgame", eventSlug: "game" }), NOW - 1);
+    ins.run("large", "window-trade", JSON.stringify({ title: "Window", outcome: "Up", side: "BUY", price: 0.5, size: 40000, conditionId: "0xwin", eventSlug: "window" }), NOW - 1);
+    const events = listDiscordEvents(db, NOW - 2, NOW);
+    const large = events.find(e => e.eventKey === "large:game-trade")!;
+    const consensus = events.find(e => e.eventKey === "consensus:game-consensus")!;
+    const win = events.find(e => e.eventKey === "large:window-trade")!;
+    expect(large.discordContent).toContain(`赛前 2 小时 · 开赛 <t:${kickoff}:f>`);
+    expect(consensus.discordContent).toContain(`赛前 2 小时 · 开赛 <t:${kickoff}:f>`);
+    expect(win.discordContent).not.toContain("赛前");
+});

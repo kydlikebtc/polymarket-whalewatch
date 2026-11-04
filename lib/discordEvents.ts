@@ -7,6 +7,7 @@ import { SIGNAL_DISCLAIMER } from "./signalPush";
 import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, composeDiscordMoves, type DiscordMessageContext } from "./discordMessages";
 import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
+import { readGamePhases } from "./gamePhaseRead";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
@@ -68,8 +69,11 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         payload: string;
         created_at: number;
     }[];
-    for (const a of alerts) {
-        const p = parse(a.payload);
+    const parsed = alerts.map(a => parse(a.payload));
+    // 体育相位(U13):一批只读本地缓存,按告警入库时刻判。
+    const phases = readGamePhases(db, alerts.map((a, i) => ({ conditionId: str(parsed[i].conditionId), eventSlug: str(parsed[i].eventSlug), ts: a.created_at })));
+    for (const [i, a] of alerts.entries()) {
+        const p = parsed[i];
         const kind = a.type === "smart" ? "large" : a.type as DiscordKind;
         const size = num(p.size), price = num(p.price);
         const usd = num(p.totalNetUsd) ?? num(p.usd) ?? (size != null && price != null ? size * price : null);
@@ -86,7 +90,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         ].filter(Boolean).join("\n");
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
-        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets }, ctx)));
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
     }
     // Admission writes ordinary aging members (is_whitelist=0), tagged discovered:<channel>.
     // Manual whitelist additions remain supported; each wallet has one stable key per target.

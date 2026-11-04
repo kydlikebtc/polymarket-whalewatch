@@ -89,4 +89,9 @@ export const DICT_COMMON: Record<string, string> = {
   "数据源响应超时": "The data source timed out",
   "数据源返回了错误": "The data source returned an error",
   "这部分数据没有加载出来": "This data didn't load",
+  // 体育相位标签(app/GamePhaseTag.tsx,告警页和扫描器共用)。{d} 是已经译好的
+  // 「2.5 小时」「40 分钟」。
+  "赛前 {d}": "Pre-game {d}",
+  "赛中 {d}": "In-play {d}",
+  "开赛 {time}（本地时间）": "Kick-off {time} (local time)",
 };

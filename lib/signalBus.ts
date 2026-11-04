@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { DB } from "./db";
 import { categoriesFor } from "./eventCategory";
 import { listBusDefs, projectionFloor } from "./busDefs";
+import { readGamePhases } from "./gamePhaseRead";
 import { notionalUsd } from "./trades";
 
 export type BusSourceType =
@@ -207,6 +208,15 @@ export const BusSignalSchema = z.object({
   /** 原始载荷,形状随 sourceType —— 保留以兼容既有消费方。 */
   payload: z.record(z.string(), z.unknown()),
   emittedAt: z.number(),
+  /**
+   * 体育相位(2026-11-04,第二轮 U13):`emittedAt` 落在开赛之前是 `"pregame"`,之后是
+   * `"inplay"`(开放集,别的值当不知道)。只有体育 / 电竞、且市场带 gamma
+   * gameStartTime 时才有值;其余(包括 discovery、没缓存市场资料的)都是 null。
+   * 读的时候从本地缓存现判,不存进台账。口径见 lib/gamePhase.ts。
+   */
+  gamePhase: z.string().nullable(),
+  /** 开赛时刻(unix 秒);gamePhase 为 null 时也是 null。 */
+  gameStartTs: z.number().nullable(),
 });
 
 export type BusSignalRow = z.infer<typeof BusSignalSchema>;
@@ -292,8 +302,18 @@ export function getBusSignals(
     db,
     rows.map(({ payload }) => str(payload.eventSlug)),
   );
+  // 体育相位同一份分类,按事件时刻 emittedAt 判;只读本地 market_meta。
+  const phases = readGamePhases(
+    db,
+    rows.map(({ row, payload }) => ({
+      conditionId: row.condition_id,
+      eventSlug: str(payload.eventSlug),
+      ts: row.emitted_at,
+    })),
+    { cats },
+  );
 
-  return rows.map(({ row: r, payload }) => {
+  return rows.map(({ row: r, payload }, i) => {
     const eventSlug = str(payload.eventSlug);
     const cat = (eventSlug ? cats[eventSlug] : null) ?? {
       category: null,
@@ -332,6 +352,8 @@ export function getBusSignals(
       wallets: walletsOf(r.source_type, payload, netUsd, avgPrice),
       payload,
       emittedAt: r.emitted_at,
+      gamePhase: phases[i]?.phase ?? null,
+      gameStartTs: phases[i]?.startTs ?? null,
     };
   });
 }

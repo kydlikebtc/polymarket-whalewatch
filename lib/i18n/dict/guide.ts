@@ -49,6 +49,10 @@ export const DICT_GUIDE: Record<string, string> = {
     'A "—" in the record column is not zero: it means "unjudgeable" (truncated record or HF market maker), strictly distinct from "measured and got zero".',
   "单笔视角天然漏掉拆单建仓（实测漏约六成 ≥$10k 的累计买家）——要看全貌需配合拆单累计榜。":
     "The single-fill view inherently misses split-order accumulation (measured: ~60% of ≥$10k cumulative buyers slip through) — pair it with the accumulation board for the full picture.",
+  "体育和电竞的成交多一个灰色标签：成交在开赛之前写「赛前 2.5 小时」，之后写「赛中 40 分钟」；鼠标停在上面看开赛时刻（本地时间）。":
+    'Sports and esports fills get a grey tag: "Pre-game 2.5 h" when the fill came before kick-off, "In-play 40 min" after it; hover it for the kick-off time (local time).',
+  "「赛中」只是开赛之后：上游只给开赛时刻、不给终场时刻，打完了还没结算的成交也算赛中，所以标签一律写开赛多久。开赛时刻只认市场自己的那一个：冠军盘这类长期盘、本站还没存过资料的市场不标。":
+    '"In-play" only means after kick-off: upstream gives a kick-off time but no final whistle, so a fill after the game and before settlement still counts as in-play, which is why the tag always says how long since kick-off. Only the market\'s own kick-off time counts: long-running markets such as championship winners, and markets this site has no data on yet, get no tag.',
 
   // -------- 拆单累计
   "抓「每一笔都低于告警线」的隐蔽建仓——单笔监控的盲区补全。":
@@ -274,6 +278,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'Price-impact persistence: the fourth strip answers "after this wallet\'s alerts, did the market keep the 10-minute move?"',
   "告警条件配置面板（需令牌）：金额、方向、价格区间、地址年龄、赛道、仅聪明钱等。":
     "The alert-condition panel (token required): size, side, price band, address age, category, smart-only, and more.",
+  "体育和电竞的告警带同样的赛前 / 赛中标签，Telegram 和 Discord 推送里是单独一行「🏟 赛前 2.5 小时 · 开赛 …」：大额按成交时刻判，共识和同批出生按发现的那一轮判。只是标签，不筛告警，也不进战绩。":
+    'Sports and esports alerts carry the same pre-game / in-play tag, and Telegram and Discord pushes give it a line of its own ("🏟 赛前 2.5 小时 · 开赛 …"): large fills are judged at the fill time, consensus and cohort alerts at the round that found them. It is only a tag: it filters no alert and stays out of the record.',
   "改阈值即时生效（写入配置历史可审计）；Telegram 凭证可选——不配也全量落库，配了才推送。":
     "Threshold changes apply immediately (written to the auditable config history); Telegram credentials are optional — without them everything still lands in the ledger, with them it also pushes.",
   "验证列用来复盘：先看命中率区间再决定信不信这类信号。":

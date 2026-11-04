@@ -1,4 +1,5 @@
 import { cents, durText, short } from "./tgFormat";
+import { phaseTextZh, type GamePhaseFact } from "./gamePhase";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
@@ -70,10 +71,14 @@ export function composeDiscordAlert(p: Payload, opts: {
   usd: number | null;
   walletCount: number | null;
   wallets: string[];
+  /** 体育相位(U13),按告警入库时刻(ctx.emittedAt)判;没有就不出那一行。 */
+  gamePhase?: GamePhaseFact | null;
 }, ctx: DiscordMessageContext): string {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
   const quote = price(p.avgBuyPrice) ?? price(p.price);
+  // 开赛时刻用 Discord 的本地时间标记,读者看到的是自己时区。
+  const phase = opts.gamePhase ? `${phaseTextZh(opts.gamePhase, ctx.emittedAt)} · 开赛 <t:${opts.gamePhase.startTs}:f>` : "";
   if (opts.kind === "large") {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
@@ -81,7 +86,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const c = record(p.marketCtx);
     const impact = number(c.impact24h), liquidity = money(c.liquidity), hours = number(c.hoursToEnd);
     const facts = join([impact != null ? `占 24h 量 ${Math.round(impact * 100)}%` : null, liquidity ? `流动性 ${liquidity}` : null, hours != null && hours >= 0 ? `距结算 ${hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}天`}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}`, facts, opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}`, phase, facts, opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -105,7 +110,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const known = number(p.ageKnown), total = number(p.groupSize);
     coverage = known != null && total != null ? `年龄已知 ${known}/${total}（敞口过线钱包）；缓存覆盖，未知不计` : "钱包年龄来自缓存，未知不计";
   }
-  return finish([`**${head}**\n${title(p.title)}`, facts, ages, ...roster], ctx, coverage);
+  return finish([`**${head}**\n${title(p.title)}`, facts, phase, ages, ...roster], ctx, coverage);
 }
 
 /**

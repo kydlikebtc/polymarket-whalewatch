@@ -20,6 +20,7 @@ import {
   type WalletStatsLite,
 } from "./ui";
 import { useLang } from "./i18n";
+import { GamePhaseTag } from "./GamePhaseTag";
 import { useSoundToggle } from "./useSound";
 import { useNewRecordChime } from "./useNewRecordChime";
 import { useAutoRetryOnError } from "./autoRetry";
@@ -51,6 +52,9 @@ type ScanTrade = {
   // 「体育·NBA」;类别筛选刻意保持一级 —— 二级会把 chips 从 ≤8 个炸到
   // 几十个,筛选粒度与展示粒度是两个决定。
   subcategory?: string | null;
+  // 体育相位(U13):成交在开赛前 / 后;非体育、没缓存开赛时刻的是 null。
+  gamePhase?: string | null;
+  gameStartTs?: number | null;
 };
 
 type ScanStats = {
@@ -186,6 +190,8 @@ const ScanRow = memo(function ScanRow({ t, age, stats, smart }: ScanRowProps) {
                 .join("·")}
             </span>
           ) : null}
+          {/* 体育相位紧跟分类:「体育·NBA」后面一枚「赛前 2.5 小时」。 */}
+          <GamePhaseTag phase={t.gamePhase} startTs={t.gameStartTs} ts={t.ts} />
           <span style={{ display: "inline-flex", alignItems: "center" }}>
             <MarketSlugActions
               slug={t.slug}

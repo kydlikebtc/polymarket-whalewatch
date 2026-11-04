@@ -1,5 +1,6 @@
 import type { Trade } from "./types";
 import type { TradeMarketContext } from "./gamma";
+import { gamePhaseLine } from "./gamePhase";
 import { notionalUsd } from "./trades";
 import { cents, esc, short, urlSeg, usd, usdCompact } from "./tgFormat";
 
@@ -94,6 +95,10 @@ export function formatLargeTradeAlert(
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
   const context: string[] = [];
+  // 体育相位(U13)单独一行、排在市场数字前:「赛前 / 赛中」是读这笔钱的第一层语境,
+  // 和「占 24h 量」挤在一行会被读成又一个百分比。按成交时刻判,不是推送时刻。
+  const phaseLine = gamePhaseLine(ctx?.gamePhase, t.timestamp);
+  if (phaseLine) context.push(phaseLine);
   const ctxLine = formatMarketCtxLine(ctx);
   if (ctxLine) context.push(ctxLine);
   if (opts.burstNote) context.push(opts.burstNote);

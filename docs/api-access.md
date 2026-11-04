@@ -326,6 +326,10 @@ interface BusSignal {
 
   payload: Record<string, unknown>; // 原始载荷，形状随 sourceType，见下
   emittedAt: number;
+
+  // ——— 体育相位（2026-11-04 起，读时现判，见下）———
+  gamePhase: string | null; // "pregame" | "inplay"，开放集
+  gameStartTs: number | null; // 开赛时刻（unix 秒）
 }
 ```
 
@@ -365,6 +369,22 @@ interface BusSignal {
 > **USD 加权**的组级成本（`totalNetUsd / Σ(netUsd / avgBuyPrice)`），不是各钱包
 > 均价的算术平均——两者能差近 1¢，而追高闸门的红线只有 10¢。顶层 `avgPrice`
 > 与 `active[]` 的同名字段读的是同一个源字段，口径保证一致。
+
+**`gamePhase` / `gameStartTs`（2026-11-04 起）**：事件的 `emittedAt` 落在开赛之前是
+`"pregame"`，开赛那一秒起是 `"inplay"`；`gameStartTs` 是开赛时刻。只有体育 / 电竞市场、
+且 gamma 给了这个市场自己的开赛时刻（`gameStartTime`）才有值，其余一律 `null`：
+`discovery`、非体育市场（带开赛时刻的加密窗口盘也算非体育）、冠军盘这类长期盘（只有
+事件的开始时间，不拿它当开赛）、本站还没缓存这个市场资料的。
+
+- **「赛中」就是开赛之后。** 上游只给开赛时刻、不给终场时刻，终场之后、结算之前的事件
+  也记 `"inplay"`；`emittedAt − gameStartTs` 就是开赛了多久。
+- **不在台账里。** 这两个字段每次读的时候按本站缓存的市场资料现判，不写进 `bus_signals`：
+  同一个事件前后两次读，可能从 `null` 变成有值（市场资料后来才缓存上），比赛改期时也会
+  跟着变。按 `id` 幂等去重时别把它们算进事件身份。
+- **只在 `bus[]`。** `active[]` 按「市场 × 方向」折叠，一行跨好几个事件时刻，没有单一的
+  「开赛前还是后」，所以不带这两个字段（与上面「同名同义」的顶层字段不同，这是 `bus[]`
+  独有的两个）。要相位请读 `bus[]`。
+- **开放集。** 今天只有这两个值；不认识的值请当 `null`，不要用封闭枚举拒收。
 
 要点：
 
@@ -1382,6 +1402,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-04** `bus[]`（§7）加两个 additive 字段：`gamePhase`（体育 / 电竞市场的事件落在开赛
+  之前是 `"pregame"`、之后是 `"inplay"`）与 `gameStartTs`（开赛时刻）。webhook 的 `bus` 事件体与
+  `bus[]` 单条同形（§10），一并带上。只读本站已缓存的 gamma 市场资料（`gameStartTime`）和事件
+  分类，零新增上游；非体育、没有开赛时刻、没缓存的一律 `null`，读的时候现判、不进台账。既有
+  字段零变更，不升版本号；`gamePhase` 是开放集。MCP server 0.3.6：`get_signals` 的说明写上这两项。
 
 - **2026-11-04** 新增一份**读物**（§21）：`GET /api/oi-history/{cid}`（一个市场的未平仓量走势：
   近 30 天每天一次的读数、逐日增减和那天的成交与价格，以及 7 / 14 / 30 天三档汇总：首尾差、涨跌平

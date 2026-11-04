@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import { consensusFoldKey } from "../../../lib/outcomeStats";
+import { readGamePhases } from "../../../lib/gamePhaseRead";
 import { getSmartPoolStatus } from "../../../lib/smartWallets";
 import { getTelegramHealth } from "../../../lib/telegramHealth";
 
@@ -54,7 +55,15 @@ type AlertView = {
   // count, not the row count (see lib/outcomeStats.clusteredInterval).
   // NOT per-outcome: Yes and No settle in exact opposition, never independent.
   clusterKey: string | null;
+  // 体育相位(U13):这条告警入库那一刻(createdAt)在开赛之前("pregame")还是
+  // 之后("inplay")。只有体育 / 电竞、且本地缓存里有这个市场的开赛时刻才有值,
+  // 其余 null。只读本地缓存,见 lib/gamePhaseRead.ts。
+  gamePhase: string | null;
+  gameStartTs: number | null;
 };
+
+// 投影那一步还不带相位:相位要整批查一次本地缓存,投影完再补。
+type AlertBase = Omit<AlertView, "gamePhase" | "gameStartTs">;
 
 const DB_PATH = process.env.DASH_DB ?? "data.sqlite";
 
@@ -70,7 +79,7 @@ export async function GET() {
         )
         .all() as AlertRow[];
 
-      const alerts: AlertView[] = rows.map((row) => {
+      const views: AlertBase[] = rows.map((row) => {
         let p: TradePayload & { totalNetUsd?: number; avgBuyPrice?: number } =
           {};
         try {
@@ -129,6 +138,21 @@ export async function GET() {
           clusterKey: p.conditionId ?? null,
         };
       });
+
+      // 体育相位按入库时刻判(大额 = 成交时刻,共识 / 同批 = 检测到的那一轮)。
+      const phases = readGamePhases(
+        db,
+        views.map((v) => ({
+          conditionId: v.clusterKey,
+          eventSlug: v.eventSlug,
+          ts: v.createdAt,
+        })),
+      );
+      const alerts: AlertView[] = views.map((v, i) => ({
+        ...v,
+        gamePhase: phases[i]?.phase ?? null,
+        gameStartTs: phases[i]?.startTs ?? null,
+      }));
 
       // smartOnly feedback for the ConditionsPanel: whitelist size + 24h 🏆
       // alert count (each null when its table is missing — see the helper).

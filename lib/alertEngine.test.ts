@@ -907,3 +907,96 @@ describe("runAlertCycle", () => {
     errSpy.mockRestore();
   });
 });
+
+describe("体育相位(U13)", () => {
+  const metaFor = (cid: string, gameStartTime: string | null) => ({
+    conditionId: cid,
+    volume24hr: 100_000,
+    liquidity: 50_000,
+    endDate: null,
+    closed: false,
+    category: null,
+    feesEnabled: false,
+    feeType: null,
+    feeSchedule: null,
+    umaDisputed: false,
+    gameStartTime,
+    eventStartTime: null,
+    outcomes: ["Yes", "No"],
+    clobTokenIds: ["tok-a", "tok-b"],
+    outcomePrices: [0.5, 0.5],
+  });
+
+  it("体育市场的卡上多一行「赛前 / 赛中」,载荷的 marketCtx 存下同一个判定;非体育不标", async () => {
+    const db = openDb(":memory:");
+    const putCat = db.prepare(
+      "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES (?, ?, ?, 1)",
+    );
+    putCat.run("nba-game", "Sports", "NBA");
+    putCat.run("btc-window", "Crypto", "Bitcoin");
+    // 开赛 1970-01-01 00:20 UTC = 1200 秒;成交在 1000 秒,赛前 3 分钟。
+    const game = mk({
+      transactionHash: "0xgame",
+      conditionId: "0xgame",
+      eventSlug: "nba-game",
+    });
+    const win = mk({
+      transactionHash: "0xwin",
+      conditionId: "0xwin",
+      eventSlug: "btc-window",
+      proxyWallet: "0xOTHER",
+    });
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [game, win],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getMarketMeta: async () => ({
+        "0xgame": metaFor("0xgame", "1970-01-01 00:20:00+00"),
+        "0xwin": metaFor("0xwin", "1970-01-01 00:20:00+00"),
+      }),
+      send,
+      minTimestamp: 0,
+      nowSec: 1010,
+    });
+
+    const msgs = send.mock.calls.map((c) => c[0] as string);
+    const gameMsg = msgs.find((m) => m.includes("/event/nba-game"))!;
+    const winMsg = msgs.find((m) => m.includes("/event/btc-window"))!;
+    expect(gameMsg).toContain("🏟 赛前 3 分钟 · 开赛 01-01 00:20 UTC");
+    expect(winMsg).not.toContain("🏟");
+
+    const payloads = (
+      db.prepare("SELECT payload FROM alerts ORDER BY id").all() as {
+        payload: string;
+      }[]
+    ).map((r) => JSON.parse(r.payload));
+    const byCid = Object.fromEntries(payloads.map((p) => [p.conditionId, p]));
+    expect(byCid["0xgame"].marketCtx.gamePhase).toEqual({
+      phase: "pregame",
+      startTs: 1200,
+    });
+    expect(byCid["0xwin"].marketCtx.gamePhase).toBeNull();
+    db.close();
+  });
+
+  it("市场资料没拿到(上游失败)时照常告警,只是没有相位行", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getMarketMeta: async () => {
+        throw new Error("gamma down");
+      },
+      send,
+      minTimestamp: 0,
+    });
+    expect(fired).toBe(1);
+    expect(send.mock.calls[0][0]).not.toContain("🏟");
+    db.close();
+  });
+});

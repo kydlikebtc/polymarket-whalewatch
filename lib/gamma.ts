@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import { parseFeeSchedule, type FeeSchedule } from "./fees";
+import type { GamePhaseFact } from "./gamePhase";
 import { fetchGammaPage, KEYSET_MAX_LIMIT } from "./gammaClient";
 
 // The markets endpoint accepts repeated condition_ids params; keep chunks small
@@ -637,6 +638,13 @@ export interface TradeMarketContext {
   volume24hr: number | null;
   hoursToEnd: number | null; // null when closed or endDate missing/past-unknown
   category: string | null;
+  /**
+   * 体育相位(第二轮 U13):告警循环推送那一刻按这一笔的成交时刻判,随告警载荷存下来
+   * (Telegram 卡上那一行就是它)。只有体育 / 电竞、且市场带 gameStartTime 时才有值;
+   * 2026-11-04 之前的告警没有这个键。读路径(告警页、bus[]、Discord)不读它,
+   * 用同样的输入从本地缓存现判(lib/gamePhaseRead.ts)。
+   */
+  gamePhase?: GamePhaseFact | null;
 }
 
 export function tradeMarketContext(

@@ -38,6 +38,35 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Pre-game / in-play tag (「赛前 / 赛中」)
+
+Sports were 78% of the August audit sample, and a fill an hour before kick-off says something different from one
+in the second half. gamma's market metadata has carried the kick-off time (`gameStartTime`) since 2026-09-23, so
+the tag costs no new upstream call.
+
+- **Where it shows.** Every row of the alert feed (`/alerts`) and the scanner gets a grey 赛前 2.5 小时 or
+  赛中 40 分钟 tag (`app/GamePhaseTag.tsx`), with the kick-off in local time on hover. Telegram large, consensus
+  and cohort alerts and their Discord copies gain a line of its own before the market numbers,
+  🏟 赛前 2.5 小时 · 开赛 11-04 19:00 UTC (Discord shows the kick-off as a local timestamp). Large and smart alerts
+  are judged at the fill time, consensus and cohort alerts at the round that found them.
+- **What counts.** Kick-off is the market's own `gameStartTime` only. Unlike the pre-game and in-play whale tiers,
+  it never falls back to `eventStartTime`: a championship-winner market's event starts with the season and would
+  read as in-play for months, so a few markets those tiers split get no tag here. `gameStartTime` is not
+  sports-only (38 non-sports markets among the top 500 active ones carried it on 2026-09-24), so the market also
+  needs a sports or esports category, league names included, or a gamma `sports_` fee type. In-play means after
+  kick-off. Upstream gives no end time, so a fill after the final whistle and before settlement is in-play too,
+  and every display says how long since kick-off.
+- **Local cache only.** `lib/gamePhaseRead.ts` reads `market_meta` and `event_category` and never calls
+  upstream; the Telegram large alert uses the meta the engine has just fetched. A market with no cached meta, or
+  one cached before `META_V` 4 (settled markets saved before 2026-09-23), gets no tag.
+- **Contract.** `bus[]` events, and the webhook `bus` body built from the same schema, gain additive `gamePhase`
+  and `gameStartTs` (api-access §7, §16). They are computed when read and never stored, so a later read can fill a
+  null or follow a rescheduled game. They are bus-only: an `active[]` row folds several event times into one, and
+  `lib/busFeedParity.test.ts` lists them as such. MCP server 0.3.6 describes them on `get_signals`.
+
+**Display only.** No alert is filtered out, and no signal, consensus, strategy or scorecard changes; nothing
+reaches `/record` or the hashed digest. No new tables (still 89); the suite is now 3841 tests across 308 files.
+
 ### 2026-11-04 — Open interest trend (「未平仓量走势」)
 
 `/pulse` tab 06 compares one day's open-interest change with that day's volume, which tells new money from

@@ -357,6 +357,7 @@ signal, paper, record, settle, notice}`，zod schema 见 `lib/webhookDelivery.ts
 - 金额：`netUsd` / `avgPrice` / `walletCount`
 - 钱包：`wallets`（`{wallet, netUsd, avgPrice}[] | null`）
 - `payload`：原始载荷原样保留 + `emittedAt`
+- 体育相位：`gamePhase` / `gameStartTs`（2026-11-04 起，读的时候现判，见文末「体育相位」）
 
 2026-08-19 起顶层字段与 `active[]` 的 `Signal` **同名同义**（此前只有 6 个顶层字段 + 一个
 形状随 `sourceType` 变的 `payload`：同一个「这笔多少钱」在 large 里叫 `usd`、consensus 里叫
@@ -591,3 +592,26 @@ env token 都是不限，语义不变）。
 3. **`realtime` 专属的理由和别的读物略有不同。** 快照一天一张，看起来晚 30 分钟无所谓；但
    汇总和 `stale` 都以最新一次快照为准，UTC 0 点后那几分钟，延迟档会拿到以 `now − 30 分钟`
    为基准时还没有的一天。与其给延迟档单独切一个版本，不如与别的读物一样不给。
+
+## v5 增量 · 续（2026-11-04）—— 体育相位
+
+`bus[]` 每条加两个 additive 字段（接入文档 §7）：`gamePhase` 是这个事件的 `emittedAt` 落在
+开赛之前（`"pregame"`）还是之后（`"inplay"`），`gameStartTs` 是开赛时刻；webhook 的 `bus`
+事件体嵌同一份 schema，一并带上。`active[]` 一行折叠了好几个事件时刻，不带这两个字段
+（`lib/busFeedParity.test.ts` 把它们记为 `bus[]` 独有）。不是新端点，也不升版本号。四条判断：
+
+1. **读的时候现判，不写进台账。** 开赛时刻是市场的属性，不是事件的：比赛会改期，市场资料
+   也可能在事件入账之后才缓存上。写进 `bus_signals` 就得在改期时回头改不可变的台账，或者
+   让台账留着一个错的开赛时刻。所以每次读都按本站缓存的 gamma 市场资料现判，代价是同一个
+   事件前后两次读可能不一样（`null` 变成有值，或者随改期变）——这一点写进了契约，按 `id`
+   幂等的消费方不受影响。
+2. **只认市场自己的 `gameStartTime`，不退 `eventStartTime`。** 冠军盘这类长期盘的事件从
+   赛季第一天算起，退过去会把一整季的事件都标成赛中。赛前 / 滚球巨鲸两档在缺
+   `gameStartTime` 时会退（`lib/gamma.ts` 的 `marketStartTs`），所以少数市场那两档切了、这里
+   给 `null`：宁可少标，不标错。
+3. **只标体育和电竞。** `gameStartTime` 不是体育专属，带它的加密窗口盘也不少；判据是事件的
+   一级或二级分类是体育 / 电竞（含联赛名），或者 gamma 给这个市场的费率类型是体育的。
+4. **「赛中」只说开赛之后，不说比赛还在打。** 上游不给终场时刻，终场之后、结算之前也是
+   `"inplay"`。与其假装知道终场，不如把开赛时刻原样给出去，让消费方自己按开赛多久判断；
+   将来要是拿到终场时刻、多出一个值，加的是值，不是字段（开放集，与 `kind`、`poolStatus`
+   同一条纪律）。
