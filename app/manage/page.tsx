@@ -17,6 +17,7 @@ import MarketCardSection from "./MarketCardSection";
 import FollowDisplaySection from "./FollowDisplaySection";
 import UpdownSection from "./UpdownSection";
 import WalkforwardSection from "./WalkforwardSection";
+import HoldingsValidationSection from "./HoldingsValidationSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
@@ -516,7 +517,12 @@ export default function ManagePage() {
           )}
           {tab === "users" && <UsersSection token={token} />}
           {tab === "billing" && <BillingSection token={token} />}
-          {tab === "wf" && <WalkforwardSection token={token} />}
+          {tab === "wf" && (
+            <>
+              <WalkforwardSection token={token} />
+              <HoldingsValidationSection token={token} />
+            </>
+          )}
           {tab === "health" && (
             <HealthSection health={health} ops={overview?.ops ?? null} />
           )}
