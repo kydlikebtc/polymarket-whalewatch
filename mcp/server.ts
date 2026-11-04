@@ -5,9 +5,10 @@
 //   已发布包:claude mcp add whalewatch -- npx -y whalewatch-mcp
 //   仓库内跑:claude mcp add whalewatch -e WHALEWATCH_API_KEY=<key> -- npx tsx mcp/server.ts
 //
-// 每个工具对应 docs/api-access.md 的一个端点,不发明新语义。公开六件
-// (health/continuity/record/pulse/upstream/radar)无需 key;其余走 x-feed-token。
-// 复盘(/api/market-card/{cid}/replay)是画图用的大块序列,不做成工具。
+// 每个工具对应 docs/api-access.md 的一个端点,不发明新语义。公开七件
+// (health/continuity/record/pulse/upstream/display-loops/radar)无需 key;其余走
+// x-feed-token。复盘(/api/market-card/{cid}/replay)与上游延迟 24 小时曲线
+// (/api/upstream/history)是画图用的大块序列,不做成工具。
 // stdout 是协议通道 —— 人类可读的日志一律走 stderr。
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -24,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.1" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.2" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -113,6 +114,17 @@ server.registerTool(
     inputSchema: {},
   },
   () => callApi("/api/upstream"),
+);
+
+server.registerTool(
+  "get_display_loops",
+  {
+    title: "Display-only loops",
+    description:
+      "The three loops that deliberately send no heartbeat because they only feed display pages — hourly holdings snapshot, combo-fill intake, daily open-interest snapshot: when each last ran, how many of its wallets / leg lookups / markets failed, how old the data behind its page is, and whether that is past the page's own staleness line (`stale`, `staleLoops`). Not part of get_health: a stale one means that page shows old data while alerts and signals carry on. Local reads, always HTTP 200.",
+    inputSchema: {},
+  },
+  () => callApi("/api/display-loops"),
 );
 
 server.registerTool(

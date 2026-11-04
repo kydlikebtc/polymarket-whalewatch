@@ -57,6 +57,7 @@ describe("NEED_KEY_HINT", () => {
       "get_record",
       "get_pulse",
       "get_upstream_status",
+      "get_display_loops",
       "get_settlement_radar",
     ]) {
       expect(NEED_KEY_HINT).toContain(name);

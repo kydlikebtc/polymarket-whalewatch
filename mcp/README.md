@@ -29,6 +29,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_record`            | no                  | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
 | `get_pulse`             | no                  | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
 | `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
+| `get_display_loops`     | no                  | Last run, failures and data age of the three display-only loops (holdings, combos, OI)     |
 | `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
 | `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
@@ -44,8 +45,8 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
 key" and "the capability does not exist" are different facts. The holdings / combo / winners
 reads and the market and wallet tools serve realtime-tier keys only; a delayed key gets a 403
-explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) is a large chart
-series and is deliberately not a tool.
+explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) and the 24-hour
+upstream-lag curve (`/api/upstream/history`) are large chart series and are deliberately not tools.
 
 ## Configuration
 
@@ -60,6 +61,8 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.2: `get_display_loops`, the status page's display-only loops (holdings snapshot, combo intake,
+  open-interest snapshot) — deliberately outside `get_health`.
 - 0.3.1: `get_big_winners` describes the new `backtrack` (did this site flag the win before settlement, and
   how early) and `leads` (out-of-pool winners, and how many joined the pool on their own) fields.
 - 0.3.0: `get_holdings_moves`, the position-moves feed behind the holdings page's Moves view.

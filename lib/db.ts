@@ -929,6 +929,13 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS winner_leads (wallet TEXT PRIMARY KEY, first_seen_at INTEGER NOT NULL, first_status TEXT NOT NULL, category TEXT NOT NULL, kind TEXT NOT NULL, condition_id TEXT, title TEXT, pnl_usd REAL NOT NULL, resolved_at INTEGER NOT NULL, best_pnl_usd REAL NOT NULL, last_seen_at INTEGER NOT NULL, pool_at INTEGER, pool_source TEXT);
   `);
+  // 上游延迟曲线(2026-11-04,lib/upstreamLag.ts)。一行 = 引擎在这一分钟问到的
+  // Polymarket Data API 自报的新鲜度:minute 是分钟桶的起点,verdict 沿用
+  // lib/upstreamStatus 的五种结论,lag_sec 只在量到了(ok / slow)时有值。留 24 小时,
+  // 给 /status 画曲线;上游 /v2/status 没有历史,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS upstream_lag (minute INTEGER PRIMARY KEY, checked_at INTEGER NOT NULL, verdict TEXT NOT NULL, lag_sec REAL, worst TEXT);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
