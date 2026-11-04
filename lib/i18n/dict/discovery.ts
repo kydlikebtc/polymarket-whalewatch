@@ -286,4 +286,36 @@ export const DICT_DISCOVERY: Record<string, string> = {
     "All of the board's top {n} are already in the pool.",
   "盈利榜前 {n} 名里有 {m} 个已在本站池子里，不在此列。":
     "{m} of the board's top {n} are already in the pool and are not listed.",
+  // 大赢家回溯与线索(2026-11-04,U7)
+  本站提前报过吗: "Flagged here first?",
+  "回头查本站在结算前有没有报过：这个钱包在这个市场赢的那一边的告警或共识，或持仓榜上这个市场赢的那一边。只读本站自己的记录。":
+    "Looks back at whether this site flagged it before settlement: an alert or consensus for this wallet on the winning side of this market, or the winning side of this market on the holdings board. Reads only this site's own records.",
+  "提前 {n} 分钟": "{n} min early",
+  "提前 {n} 小时": "{n} h early",
+  "提前 {n} 天": "{n} d early",
+  告警: "Alert",
+  持仓榜: "Holdings board",
+  "组合单不是一个真市场，不判。":
+    "A combo is not a single market, so it is not judged.",
+  "结算前，本站没有这个钱包在这个市场赢的那一边的告警或共识，持仓榜上也没有这一边。":
+    "Before settlement this site had no alert or consensus for this wallet on the winning side of this market, and the holdings board never showed that side.",
+  没报过: "Not flagged",
+  "本站有这个钱包或这个市场的记录，但还没读到这个市场的结算，不知道记的是不是赢的那一边；读到后自动判。":
+    "This site has records for this wallet or market, but has not read the market's settlement yet, so it cannot tell whether they were on the winning side. It is judged once the settlement is read.",
+  待确认: "Pending",
+  "结算前，赢的那一边：告警 {a} 次 · 共识 {c} 次 · 持仓榜 {h} 天。时间按入库或那天最后一张快照算，只会少算。":
+    "Before settlement, on the winning side: {a} alerts · {c} consensus · {h} days on the holdings board. Times are when the record was stored or that day's last snapshot, so the lead can only be understated.",
+  "{via} · 当时 {price}": "{via} · at {price}",
+  "「本站提前报过吗」只看本站自己的记录：告警、共识，和持仓榜（存档从 {day} 起，更早结算的这一项没得比）。— 是组合单，不判。":
+    "“Flagged here first?” reads only this site's own records: alerts, consensus, and the holdings board (archived since {day}; for markets settled earlier that part has nothing to compare). — means a combo, not judged.",
+  "「本站提前报过吗」只看本站自己的记录：告警、共识，和持仓榜（还没有存档）。— 是组合单，不判。":
+    "“Flagged here first?” reads only this site's own records: alerts, consensus, and the holdings board (no archive yet). — means a combo, not judged.",
+  "池外大赢家线索：还没记到。出现在这里、还不在池子里的钱包会记下来，满 {d} 天看有多少自己进了池子。":
+    "Out-of-pool winner leads: none logged yet. Wallets that show up here while not in the pool are logged, and after {d} days we check how many joined the pool on their own.",
+  "只是旁观记账：这里不写候选、不进漏斗。「自己进了池子」指它走原来的路（榜单播种，或发现渠道加准入闸）进了池子，每天发现与准入跑完后对一次。已知做市的不记。":
+    "Bookkeeping only: nothing here is written to the candidate funnel. “Joined on their own” means through the usual routes (leaderboard seeding, or a discovery channel plus the admission gate), checked once a day after discovery and admission run. Known market makers are not logged.",
+  "池外大赢家线索：{since} 起已记 {n} 个；满 {d} 天才看有多少自己进了池子，还没有满的。":
+    "Out-of-pool winner leads: {n} logged since {since}. We check how many joined the pool on their own after {d} days; none has reached that yet.",
+  "池外大赢家线索：{since} 起已记 {n} 个；满 {d} 天的 {m} 个里，{k} 个 {d} 天内自己进了池子。":
+    "Out-of-pool winner leads: {n} logged since {since}. Of the {m} logged at least {d} days ago, {k} joined the pool on their own within {d} days.",
 };
