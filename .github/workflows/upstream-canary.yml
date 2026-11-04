@@ -1,0 +1,123 @@
+name: Upstream canary
+
+# 上游契约金丝雀(第二轮规划 U14):每天用本站自己的取数函数把 Polymarket 的每条
+# 上游路由走一遍,再看官方变更日志有没有新条目;有失败或提醒就开一个 issue(已经
+# 开着就更新正文),全部通过就关掉。探针和判定的说明在 lib/upstreamCanary.ts 和
+# lib/upstreamCanaryProbes.ts 的文件头。
+#
+# 为什么跑在这里而不是生产进程里:不占本站的上游预算,本站自己挂了也照样报;
+# 云端开发容器连不上 Polymarket,GitHub 的 runner 可以。
+
+on:
+  schedule:
+    # 22:47 UTC = 北京时间 06:47,早上醒来报告已经在了。避开整点:GitHub 的定时
+    # 任务整点最挤,常常晚跑。
+    - cron: '47 22 * * *'
+  # 手动触发:改了某个取数函数、想对着线上验一下,可以在自己的分支上跑一轮(不碰
+  # issue,见下面 report 的条件)。
+  workflow_dispatch:
+  # 只在改到金丝雀本身的 PR 上跑(不碰 issue):改探针的人能在 PR 里直接看到线上
+  # 结果;别的 PR 不去打扰上游。
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/upstreamCanary.ts'
+      - 'lib/upstreamCanaryProbes.ts'
+      - 'scripts/upstream-canary.ts'
+      - '.github/workflows/upstream-canary.yml'
+
+# 同一个 ref 同时只跑一轮。新的一轮排队,不取消旧的:旧的那轮可能正在改 issue。
+# 这里只插值 github.workflow 和 github.ref,而且都不进 run: 脚本(与 ci.yml 同一
+# 条纪律:任何来自外部的值都只经 env 进 shell)。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# 默认只读。能写 issue 的只有下面的 report job,而且它不在 PR 上跑。
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe upstream contracts
+    runs-on: ubuntu-latest
+    # 30 个探针、40 来次请求,正常一分钟内跑完;每个探针自己有 90 秒上限。
+    timeout-minutes: 20
+    outputs:
+      status: ${{ steps.canary.outputs.status }}
+      fingerprint: ${{ steps.canary.outputs.fingerprint }}
+      report_b64: ${{ steps.canary.outputs.report_b64 }}
+    steps:
+      # 版本与 ci.yml 保持一致(那边的注释写了为什么是 v7)。
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # 探针直接调用本站的取数函数,所以要装全部依赖(tsx 在 devDependencies)。
+      - name: Install dependencies
+        run: npm ci
+
+      # 有失败时以 1 退出,这一轮标红;只有提醒时照样是绿的,但 issue 照开。
+      # 报告进运行摘要;每次交换的明细(report.json)折叠在这一步的日志里。
+      - name: Run the canary
+        id: canary
+        run: npm run canary --silent
+
+  report:
+    name: open, update or close the canary issue
+    needs: probe
+    # 只有 main 上的一轮(定时任务,或在 main 上手动触发)才碰 issue:PR 上、在别的
+    # 分支上手动跑(拿来验改动)都只看结果。probe 标红(以 1 退出)时也要跑,所以
+    # always()。
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.probe.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # 一个标签下最多一个开着的 issue。失败或提醒:没有就开;有就把正文换成最新
+      # 报告,问题变了(指纹不同)才加一条评论,免得每天都响。全部通过:关掉。
+      # 金丝雀自己没产出报告(崩了、npm ci 挂了):照「有问题」处理。
+      - name: Sync the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ needs.probe.outputs.status }}
+          FINGERPRINT: ${{ needs.probe.outputs.fingerprint }}
+          REPORT_B64: ${{ needs.probe.outputs.report_b64 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label=upstream-canary
+          gh label create "$label" --color D93F0B --description "上游契约金丝雀自动开的 issue" >/dev/null 2>&1 || true
+          if [ -n "${REPORT_B64:-}" ]; then
+            printf '%s' "$REPORT_B64" | base64 -d > report.md
+          else
+            STATUS=crashed
+            FINGERPRINT=crashed
+            printf '## 上游契约金丝雀:没跑完\n\n金丝雀自己没产出报告(崩了、超时或依赖没装上),看运行记录。\n\n<!-- canary-fingerprint: crashed -->\n' > report.md
+          fi
+          printf '\n运行记录:%s\n' "$RUN_URL" >> report.md
+          number=$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$STATUS" = "pass" ]; then
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --body "最新一轮全部通过,自动关闭。运行记录:$RUN_URL"
+              gh issue close "$number" --reason completed
+            fi
+            exit 0
+          fi
+          if [ -z "$number" ]; then
+            gh issue create --title "上游契约金丝雀发现异常" --label "$label" --body-file report.md
+            exit 0
+          fi
+          old=$(gh issue view "$number" --json body --jq .body | sed -n 's/.*canary-fingerprint: \([0-9a-z]*\).*/\1/p' | head -n 1)
+          gh issue edit "$number" --body-file report.md
+          if [ "$old" != "$FINGERPRINT" ]; then
+            gh issue comment "$number" --body "发现的问题变了,正文已换成最新一轮的报告。运行记录:$RUN_URL"
+          fi
