@@ -109,6 +109,7 @@ describe("GET /api/holdings", () => {
       total: 1,
       walletsInPlay: 3,
     });
+    // 这条记录是 2026-11-04 以前的格式:没有变动流的计数,读成 0。
     expect(body.run).toEqual({
       startedAt: NOW - 660,
       finishedAt: NOW - 600,
@@ -118,6 +119,12 @@ describe("GET /api/holdings", () => {
       failed: 0,
       truncated: 0,
       rows: 3,
+      compared: 0,
+      moves: 0,
+      held: 0,
+      exitsUnconfirmed: 0,
+      retracted: 0,
+      inconsistent: 0,
     });
     const [m] = body.markets;
     expect(m.conditionId).toBe(M_PAIR);

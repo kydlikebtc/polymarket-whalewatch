@@ -238,7 +238,14 @@ describe("toHoldingsBoardRun", () => {
       truncated: 1,
       rows: 5000,
       firstError: "smartPositions 429 https://data-api…",
+      compared: 280,
+      moves: 40,
+      held: 1,
+      exitsUnconfirmed: 2,
+      retracted: 0,
+      inconsistent: 3,
     };
+    // 持仓榜的上一轮统计不带变动流的计数(那些在 /api/holdings-moves 的 run 里)。
     expect(toHoldingsBoardRun(run)).toEqual({
       finishedAt: 2,
       pool: 300,
