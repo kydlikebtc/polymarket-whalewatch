@@ -79,12 +79,16 @@ export const DICT_GUIDE: Record<string, string> = {
     "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
   "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
     "Resolution: for a market past its end date or with UMA activity, one click in the header shows how far resolution has got — which side was proposed, when it is expected to settle, and whether it was challenged. Display only: it does not change how this site settles anything.",
+  "未平仓量走势：打开市场卡就有——引擎每天 UTC 0 点后读一次未平仓量，近 7 / 14 / 30 天一条线，下面同一条日子轴上画那天的价格变动，表里是每天的增减和成交；汇总写首尾差、涨跌平各几天、连涨连跌几天、最大一天占多少。":
+    "Open interest trend: there as soon as the card opens — the engine reads open interest once a day just after 00:00 UTC; the last 7, 14 or 30 days as a line, that day's price move drawn below on the same day axis, and a table of each day's change and volume. The summary gives the change from the first reading to the last, up, down and flat days, the streak, and the biggest day's share.",
   "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
     'Enter from any table row\'s "market signal card" link, or search on the /market index; URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
   "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
     "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
+  "未平仓量走势看的是钱持续在进来，还是只进了一天：最大一天占了净增减的大半，就是那一天进来的。区间的终点是全站最近一次快照，市场近 3 天没有单笔 ≥$2k 的成交就不再读，最近几天会空着；价格是那天成交最多那边的第一笔、最后一笔大额成交，折到同一边，只作参考；负风险盘照画、不给读法。":
+    "The open interest trend asks whether money kept coming in or came on one day: if the biggest day is most of the net change, it came that day. The range ends at the site's newest snapshot; a market with no fill of ≥$2k in 3 days is no longer read, so its latest days stay empty. Prices are the first and last large fills on the day's busiest side, folded onto one side, for reference only; neg-risk markets are drawn without a reading.",
   "回放里的告警点是本站当时真实发出的信号（存证台账），不是事后标注——这正是复盘的意义。":
     "The alert points in a replay are signals this site actually published at the time (evidence ledger), not hindsight annotations — that is the whole point of a replay.",
   "复盘图只用于展示：近 7 天曲线取自 Polymarket Data API，告警成绩（信号后 1h / 24h 市价、结算验证）仍按 CLOB 价格算，两边偶有几分钱出入不是错；空心圈是市场里所有人的大额成交，不是本站告警。":
@@ -113,6 +117,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The conviction index is a pure projection of existing data, not a predictor — it summarises yesterday, it does not forecast tomorrow.",
   "未平仓量：引擎每天 UTC 0 点后给近 3 天有成交的市场各读一次未平仓量，相邻两天相减，再和当天的成交比，分成新钱进场、只是换手、资金撤出、两者都有；可以按「涨得最多」或「成交最大」排。":
     "Open interest: just after 00:00 UTC each day the engine reads open interest once for every market that traded in the last 3 days, subtracts consecutive days and compares the change with that day's volume, sorting markets into new money, changing hands, money out and mixed; rank by “Rose most” or “Most traded”.",
+  "「近 7 天」列：截至那一天的近 7 天，未平仓量首尾差，灰字是连涨、连跌几天（不连着就写涨跌各几天）；和市场卡的未平仓量走势同一个口径。":
+    "“Last 7 d” column: the open interest change over the 7 days up to that day, with the up or down streak in grey (or the up and down day counts when there is none) — the same basis as the market card's open interest trend.",
   "未平仓量涨了说的是钱留在了市场里，不是有人押了方向：做市商用抵押金拆出来的库存也算在里面。增减 ÷ 成交可以超过 100%（成交只算单笔 ≥$2k 的，新开的仓只按吃单那边的价格记一笔）；负风险盘的读数跟着价格动，不排。":
     "Rising open interest says money stayed in the market, not that anyone took a side: inventory that market makers split from collateral counts too. Change ÷ volume can exceed 100% (volume counts only fills ≥$2k, and a new position is booked once at the taker's price); neg-risk markets' readings move with price, so they aren't ranked.",
 

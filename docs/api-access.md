@@ -19,6 +19,7 @@
 | `/api/holdings-moves`            | `GET`                 | API key       | 无    | 持仓变动流（读物，每小时比一次，§20）         |
 | `/api/combo-radar`               | `GET`                 | API key       | 无    | 组合单雷达（读物，每分钟收一次，§18）         |
 | `/api/big-winners`               | `GET`                 | API key       | 600s  | 大赢家 × 本站读数（读物，§18）                |
+| `/api/oi-history/{cid}`          | `GET`                 | API key       | 无    | 未平仓量走势（读物，每天一次快照，§21）       |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
@@ -43,14 +44,14 @@
 | 类别             | 端点                                                                                                                                        | 承诺                                                                                                     |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
-| **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`                                                                            | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
+| **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`                                                      | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
 
 深度卡不是信号：它没有事件 id、不可被推送、也不是任何事件的折叠。它是你点名一个
 市场、我们现算一份答案。接入前请读完 §14。2026-11-03 起新增的读物与按需查询端点
-（§18、§19、§20）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
+（§18–§21）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
 
 一条跨类别的恒定承诺：
 
@@ -1047,6 +1048,10 @@ UTC 日；`netChange` / `inflow` / `outflow` 是汇总；`rising[]`（涨得最�
 `noBaseline` 报没排进来的个数。**零上游**（读引擎拍的 `market_oi` 快照）；现算
 失败降级 `null`，消费方须判空。只是展示，不进信号与战绩。
 
+2026-11-04 起 `oi.rising[]` 与 `oi.busiest[]` 每行追加 `trend`（additive）：截至 `day` 的近
+7 天走势——首尾差、涨跌平各几天、连涨 / 连跌几天、最大一天占多少，与 §21 `ranges[]` 的一项
+同形同义（只是没有 `range`）。只给上榜的行；同样零上游。
+
 ### `GET /api/calibration`
 
 市场校准研究：按 10¢ 赔率带对比「市场隐含概率」与「实际发生率」，整体 +
@@ -1181,8 +1186,8 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<你的key> -- npx -y whalewatch
 公开工具（`get_health` / `get_continuity` / `get_record` / `get_pulse` /
 `get_upstream_status` / `get_display_loops` / `get_settlement_radar`）无需 key；带 key 的工具
 （`get_signals` / `list_signals` / `get_market_card` / `get_holdings_board` /
-`get_holdings_moves` / `get_combo_radar` / `get_big_winners` / `get_market_holders` /
-`get_market_resolution` / `get_wallet_pnl`）读 `WHALEWATCH_API_KEY`。
+`get_holdings_moves` / `get_combo_radar` / `get_big_winners` / `get_market_oi_history` /
+`get_market_holders` / `get_market_resolution` / `get_wallet_pnl`）读 `WHALEWATCH_API_KEY`。
 自托管部署用 `WHALEWATCH_BASE_URL` 指向自己的基址。每个工具对应本文一个端点，
 不发明新语义；复盘（`/api/market-card/{cid}/replay`）与上游延迟曲线（`/api/upstream/history`）
 是画图用的大块序列，不做成工具。
@@ -1365,10 +1370,10 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 **key 何时失效？** 仅运营者吊销时，立即 401，挂其上的 webhook 同时失效。
 
 **持仓榜 / 持仓变动 / 组合单雷达里的钱包能当信号跟吗？** 不能当信号用：它们是读物
-（§18、§20），没有事件 id、不推送、没有验证期，`notice` 写的就是这句。要跟单信号请用
+（§18、§20、§21），没有事件 id、不推送、没有验证期，`notice` 写的就是这句。要跟单信号请用
 `strategies` 或 `bus[]`。
 
-**延迟档 key 调 §18–§20 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
+**延迟档 key 调 §18–§21 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
 回不到 30 分钟前，延迟档做不到就不给，而不是给一份实时的、名义上叫延迟的数据。
 
 **钱包卡的 `economicPnl` 和 `reading.scoreBand` 对不上？** 两者口径不同，是故意并排给
@@ -1377,6 +1382,14 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-04** 新增一份**读物**（§21）：`GET /api/oi-history/{cid}`（一个市场的未平仓量走势：
+  近 30 天每天一次的读数、逐日增减和那天的成交与价格，以及 7 / 14 / 30 天三档汇总：首尾差、涨跌平
+  各几天、连涨连跌、最大一天占净增减的多少）。读引擎自己拍的快照，零上游；规则与 §18 相同：带
+  key、`realtime` 专属、不需要范围、不限流。`GET /api/pulse`（§13）的 `oi.rising[]` 与
+  `oi.busiest[]` 每行加 additive 的 `trend`（截至那一天的近 7 天，与 §21 `ranges[]` 同形）。新路径与
+  additive 字段，既有字段零变更，不升版本号；`status`、`direction`、`streakDir`、`reading` 是
+  开放集。MCP server 0.3.5：新增工具 `get_market_oi_history`。
 
 - **2026-11-04** `GET /api/combo-radar`（§18）加 additive 的结算战绩 `record`：已经结算的组合单
   按腿数（2 / 3 / 4 / 5+）和同场 / 跨场 / 部分同场分组，给实际全中率和它的 95% 区间（按定输赢
@@ -2373,3 +2386,104 @@ interface HoldingsMoves {
 > 下一轮，最晚 24 小时（取不到的钱包，行在库里只留 24 小时，之后再取到就当新钱包，不再
 > 比）。要镜像这条流，每轮重读 `windowHours=24`、按 `key` 对账，库里没了的那笔也删掉。
 > 新开、加仓、减仓不会被撤回，只会在 `rules.keepDays` 天后过期。
+
+## 21. 读物：未平仓量走势
+
+2026-11-04 新增：市场卡第 04 段「未平仓量走势」背后的数据。上游的 `/v2/oi` 只有此刻，没有
+历史；这里读的是引擎每天 UTC 0 点后自己拍的未平仓量快照（§13 `/api/pulse` 的 `oi` 读的同一份，
+留 `rules.keepDays` 天），给一个市场近 30 天的读数、逐日增减，叠上市场日聚合里那天的成交和
+价格，再给 7 / 14 / 30 天三档汇总。要回答的是：钱是持续进来的，还是只有一天。
+
+虽然是点名一个市场查，但不现打上游，所以归读物，不归 §19。与 §18 同一张规则表：带 key、
+**`realtime` 专属**（汇总和 `stale` 都以最新一次快照为准）、不需要范围、**零上游**、不限流；
+不是信号——没有事件 id、不推送、不进策略、不改任何公开数字。
+
+### `GET /api/oi-history/{cid}`
+
+没有参数。`cid` 格式不对回 `400`；这个市场一次读数都没有（没进过快照集合，或全站还没拍过）
+不是错误，回 `200`、`status: "none"`，各个数组为空。
+
+```typescript
+interface OiHistory {
+  updatedAt: number;
+  conditionId: string; // 小写
+  status: string; // none = 这个市场还没有任何读数 / ok —— 开放集
+  title: string | null; // 近 30 天最近一天市场日聚合里的市场名；没有为 null
+  negRisk: boolean | null; // 负风险盘；还没查到标记为 null
+  outcome: string | null; // 价格写的是哪一边（见下）
+  latestSnapDay: string | null; // 全站最近一次快照的 UTC 日 —— 区间的终点；全站还没拍过为 null
+  stale: boolean; // 下一天 UTC 4 点过了还没有新快照（引擎多半停过），与 /api/pulse 的 oi.stale 同一个时刻判
+  firstSnapDay: string | null; // 这个市场最早、最近一次读数的快照日（不限 30 天）
+  lastSnapDay: string | null;
+  points: {
+    day: string; // 快照的 UTC 日
+    value: number; // 未平仓量（美元）
+    readAt: number; // 实际读数时刻（unix 秒）
+  }[]; // 近 rules.maxDays 天的读数，按日子升序；缺的日子就是没有这一项
+  days: {
+    day: string; // 增减覆盖的 UTC 日：这天 0 点后读一次，次日 0 点后再读一次
+    oiStart: number;
+    oiEnd: number;
+    change: number; // oiEnd − oiStart
+    changePct: number | null; // change ÷ oiStart；oiStart 为 0 时为 null
+    direction: string; // up / down / flat（见下）—— 开放集
+    windowHours: number; // 两次读数相隔的小时数
+    windowOff: boolean; // 不在 rules.windowMinHours–windowMaxHours 之间：这一格不像一天
+    volumeUsd: number | null; // 那天单笔 ≥$2k 的成交合计；那天聚合过、这个市场没有为 0，还没聚合为 null（不知道）
+    ratio: number | null; // change ÷ volumeUsd；成交不到 rules.minVolumeUsd 为 null
+    reading: string | null; // 同 §13 /api/pulse 的 oi 行；负风险盘和还没查到标记的一律为 null
+    priceFirst: number | null; // 那天第一笔、最后一笔 ≥$2k 成交的价，折到 outcome 那一边；没有为 null
+    priceLast: number | null;
+  }[]; // 相邻两天都有读数的才有一项，按日子升序
+  ranges: {
+    range: number; // 7 / 14 / 30
+    fromDay: string; // 区间的第一个、最后一个交易日（UTC）；toDay 是 latestSnapDay 的前一天
+    toDay: string;
+    firstSnapDay: string | null; // 区间里第一次、最后一次读数的快照日（快照日取 fromDay … toDay + 1）
+    lastSnapDay: string | null;
+    oiFirst: number | null;
+    oiLast: number | null;
+    change: number | null; // oiLast − oiFirst；不到两次读数为 null
+    changePct: number | null; // change ÷ oiFirst；oiFirst 为 0 时为 null
+    measuredDays: number; // 区间里算得出增减的天数
+    upDays: number;
+    downDays: number;
+    flatDays: number;
+    streak: number; // 截至 toDay 连续同向的天数；toDay 那天没有增减或记平为 0
+    streakDir: string | null; // up / down —— 开放集；streak 为 0 时为 null
+    topDay: { day: string; change: number; share: number } | null; // 见下
+  }[]; // status 为 none 时为空
+  rules: {
+    keepDays: number; // 35：快照留这么多天
+    maxDays: number; // 30：points / days 只给这么多天
+    ranges: number[]; // [7, 14, 30]
+    setDays: number; // 3：近这么多天有单笔 ≥$2k 成交的市场才拍
+    maxMarkets: number; // 4000：一次最多拍这么多个市场（成交大的优先）
+    flatPct: number; // 0.01
+    flatUsd: number; // 10000：一天的增减既不到前一天读数的 flatPct、也不到 flatUsd，记平
+    minVolumeUsd: number; // 10000：ratio 的成交下限
+    windowMinHours: number; // 21
+    windowMaxHours: number; // 27
+  };
+  notice: string;
+}
+```
+
+口径：
+
+- **区间的终点是全站最近一次快照，不是这个市场自己最近一次读数。** 市场掉出快照集合（近
+  `rules.setDays` 天没有单笔 ≥$2k 的成交）以后，最近几天就是空的，照实空着：`streak` 为 0。
+- **首尾差照实算，逐日增减只算相邻两天都有读数的。** 未平仓量是存量，中间缺一天的读数不影响
+  首尾，所以 `change` 不一定等于区间里各天 `days[].change` 之和。
+- **记平：** 一天的增减既不到前一天读数的 1%、也不到 $10k（两条线取较低的），记 `flat`。大市场
+  $10k 就算，所以 `/api/pulse` 的「涨得最多」榜上的行，那天一定是 `up`。记平的一天和缺读数的
+  一天都会打断连涨。
+- **`topDay`：** 净增减那个方向上最大的一天，`share` 是它占那个方向各天合计的比例。净增
+  $1M、其中一天就是 $900k，说明钱是那一天进来的。区间里不到两天有增减、首尾持平，或那个方向上
+  一天都没有（钱在缺读数的那几天里动的）时为 `null`；并列取更早的那天。
+- **价格：** 市场日聚合只记那天成交最多的那个结果的第一笔、最后一笔 ≥$2k 成交的价，这个结果每天
+  可能不同。二元市场一边的价约等于 1 − 另一边，所以统一折到 `outcome` 那一边：本地缓存的第一个
+  结果名，没缓存时取最近一天成交最多的那边。对不上已知的两个结果名就不给。
+- **负风险盘：** 读数跟着价格动（换成 No 的那部分会从未平仓量里出去），照给读数和增减，但
+  `reading` 一律 `null`，与 `/api/pulse` 不排负风险盘同一个理由。
+- **`windowOff`：** 读数时刻漂了（引擎停过、补拍），两次读数相隔不像一天，这一格的增减要打折看。
