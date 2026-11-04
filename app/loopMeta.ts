@@ -5,6 +5,8 @@
 // 而恰恰是公开状态页最不该出现内部标识符。阈值不在这里 —— 它是引擎事实,
 // 归 lib/health.ts 的 LOOP_STALE_AFTER_SEC,这里只管怎么念给人听。
 
+import type { DisplayLoop } from "../lib/displayLoops";
+
 export interface LoopMeta {
   /** 人话名字。 */
   label: string;
@@ -53,6 +55,37 @@ export const LOOP_META: Record<string, LoopMeta> = {
     label: "𝕏 自动播报",
     cadence: "每 60 秒",
     impact: "X 上停止自动发帖(Telegram 与站内不受影响)",
+  },
+};
+
+/**
+ * 展示型循环(持仓快照、组合单、未平仓量)的展示元数据,/status「展示页的数据」那一块用。
+ *
+ * 它们刻意不打心跳(理由见 worker/embeddedEngine.ts 各自那段),所以不在上面的
+ * LOOP_META 里;状态读自 lib/displayLoops.ts。多一个 href:停了就是这一页停在旧数据上。
+ * 三段文案以变量传进 t(),coverage 闸扫不到 —— 英文由 app/loopRegistry.test.ts 守着。
+ */
+export const DISPLAY_LOOP_META: Record<
+  DisplayLoop,
+  LoopMeta & { href: string }
+> = {
+  smart_positions: {
+    label: "持仓快照",
+    cadence: "每小时",
+    impact: "持仓榜与持仓变动停在旧快照",
+    href: "/holdings",
+  },
+  combos: {
+    label: "组合单收录",
+    cadence: "每分钟",
+    impact: "组合单雷达收不到新成交",
+    href: "/combos",
+  },
+  oi_snapshot: {
+    label: "未平仓量快照",
+    cadence: "每天 UTC 0–6 点",
+    impact: "脉搏「未平仓量」停在旧的一天",
+    href: "/pulse",
   },
 };
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { DisplayLoopsReport } from "../../lib/displayLoops";
+import type { UpstreamLagHistory } from "../../lib/upstreamLag";
 import type { UpstreamStatusReport } from "../../lib/upstreamStatus";
 import { useLang } from "../i18n";
 import { loopMeta } from "../loopMeta";
@@ -12,7 +14,9 @@ import {
   StatCard,
   StatusDot,
 } from "../ui";
+import { DisplayLoopsCallout, DisplayLoopsCard } from "./DisplayLoopsSection";
 import { durText } from "./format";
+import { UpstreamLagCard } from "./UpstreamLagCard";
 import {
   UpstreamCard,
   UpstreamKpi,
@@ -40,6 +44,12 @@ import {
 // 上游健康度(2026-11-03,/api/upstream):Polymarket Data API 自报的数据延迟。
 // 页面数据看起来旧时,心跳表答「本站的循环停没停」,这一格答「上游慢没慢」——
 // 两个问题分开摆,读者不用猜是哪一边。读数和判断见 ./UpstreamSection.tsx。
+//
+// 展示页的数据与 24 小时延迟曲线(第二轮 U11,2026-11-04):持仓快照、组合单、
+// 未平仓量三条循环刻意不打心跳,心跳表里没有它们;/api/display-loops 把它们的上一轮
+// 和数据时刻单列一块(./DisplayLoopsSection.tsx),**不进** /api/health、不改徽章的
+// 颜色 —— 过期时页头那句话不再说「全部」正常,另起一条红条点名是哪几页。引擎每分钟
+// 记一行上游延迟,/api/upstream/history 读近 24 小时画成曲线(./UpstreamLagCard.tsx)。
 
 const REFRESH_MS = 30_000;
 
@@ -88,6 +98,8 @@ export default function StatusPage() {
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [cont, setCont] = useState<ContinuityReport | null>(null);
   const [upstream, setUpstream] = useState<UpstreamStatusReport | null>(null);
+  const [display, setDisplay] = useState<DisplayLoopsReport | null>(null);
+  const [lag, setLag] = useState<UpstreamLagHistory | null>(null);
   // 网络失败与「引擎停跳」是两件事:前者是本页自己没拿到数据,后者是被
   // 监控的东西死了。混成一个红条会让读者以为服务挂了,而其实只是他断网。
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -111,6 +123,15 @@ export default function StatusPage() {
         /* 见上 */
       }
     })();
+    // 延迟曲线一分钟才多一行,接口允许浏览器缓存 60 秒;同样单独走、拿不到保留旧的。
+    void (async () => {
+      try {
+        const res = await fetch("/api/upstream/history");
+        if (res.ok) setLag((await res.json()) as UpstreamLagHistory);
+      } catch {
+        /* 见上 */
+      }
+    })();
     try {
       // /api/health 在停跳时返回 503 —— 那是**有效响应**,照常解析。
       const res = await fetch("/api/health");
@@ -128,6 +149,13 @@ export default function StatusPage() {
     } catch {
       /* 见上 —— 拿不到就先不渲染/保留旧值 */
     }
+    try {
+      // 展示型循环同理:失败保留旧值,网络问题由上面的 /api/health 报。
+      const res = await fetch("/api/display-loops");
+      if (res.ok) setDisplay((await res.json()) as DisplayLoopsReport);
+    } catch {
+      /* 见上 */
+    }
     setLoading(false);
   }, []);
 
@@ -141,6 +169,8 @@ export default function StatusPage() {
   // 异常组件列表 —— 页头徽章的计数与红条里的点名共用同一份,不会出现
   // 「说 2 个异常却只列出 1 个」这种自相矛盾。
   const degraded = loops.filter((l) => l.stale);
+  // 展示页的数据过期不改徽章颜色(它不进 /api/health),但页头不能再说「全部」正常。
+  const displayStale = display?.loops.filter((l) => l.stale).length ?? 0;
   const uptimeDays =
     health?.startedAt != null
       ? Math.max(0, (Math.floor(Date.now() / 1000) - health.startedAt) / 86_400)
@@ -164,7 +194,9 @@ export default function StatusPage() {
     health == null
       ? t("正在获取状态…")
       : health.ok
-        ? t("全部系统正常运行")
+        ? displayStale > 0
+          ? t("核心循环正常 · {n} 个展示页数据过期", { n: displayStale })
+          : t("全部系统正常运行")
         : degraded.length > 0
           ? t("{n} 个组件异常", { n: degraded.length })
           : t("引擎未在运行");
@@ -242,6 +274,8 @@ export default function StatusPage() {
             : (health.reason ?? health.error ?? t("引擎未在运行"))}
         </div>
       )}
+
+      <DisplayLoopsCallout report={display} />
 
       <UpstreamSlowCallout report={upstream} engineOk={health?.ok === true} />
 
@@ -574,7 +608,9 @@ export default function StatusPage() {
                       {l.missing ? (
                         <span className="faint">—</span>
                       ) : (
-                        <>
+                        // 包一层 span:窄屏堆叠卡把 td 排成 flex 两端对齐,不包
+                        // 「0s」和「/ 5m」会被当成两项拆到一左一右。
+                        <span>
                           {durText(l.ageSec)}{" "}
                           <span
                             className="ds-hint"
@@ -582,7 +618,7 @@ export default function StatusPage() {
                           >
                             / {durText(l.staleAfterSec)}
                           </span>
-                        </>
+                        </span>
                       )}
                     </td>
                     <td
@@ -626,7 +662,11 @@ export default function StatusPage() {
         </div>
       </div>
 
+      <DisplayLoopsCard report={display} />
+
       <UpstreamCard report={upstream} />
+
+      <UpstreamLagCard history={lag} />
     </main>
   );
 }

@@ -3,7 +3,7 @@
 import { useLang } from "../i18n";
 import { StatCard, StatusDot, type StatusTone } from "../ui";
 import type { Mechanism, UpstreamStatusReport } from "../../lib/upstreamStatus";
-import { durText } from "./format";
+import { durText, lagText } from "./format";
 
 // 上游健康度(2026-11-03)—— /status 的第四格 KPI、上游慢时的红条、心跳表下的
 // 明细卡。数据来自 /api/upstream:Polymarket Data API 自报的 /v2/status,全站
@@ -19,7 +19,10 @@ type T = ReturnType<typeof useLang>["t"];
 // 三类数据的叫法照文档的描述直译(activity_feed 是 enrichment、custody_balances
 // 是 ingestion、pnl 是 PnL engine)。文档没说哪类撑着哪个接口,这里也不替它说。
 // 不认识的新名字原样显示。
-function mechText(name: string, t: T): { label: string; desc: string | null } {
+export function mechText(
+  name: string,
+  t: T,
+): { label: string; desc: string | null } {
   switch (name) {
     case "activity_feed":
       return { label: t("活动流"), desc: t("成交与活动记录的整理") };
@@ -76,7 +79,7 @@ export function UpstreamKpi({
           <>
             <StatusDot tone={tone} />
             {measured ? (
-              durText(report.freshness?.lagSec)
+              lagText(report.freshness?.lagSec)
             ) : (
               <span className="faint">—</span>
             )}
@@ -108,7 +111,7 @@ export function UpstreamSlowCallout({
       style={{ marginBottom: "var(--s-5)" }}
     >
       {t("上游数据落后 {t}，最慢的是「{name}」：页面上依赖它的数字会跟着晚。", {
-        t: durText(f.lagSec),
+        t: lagText(f.lagSec),
         name: f.worst ? mechText(f.worst, t).label : "—",
       })}
       {engineOk ? (
@@ -229,7 +232,7 @@ export function UpstreamCard({
                     {m.ageSec == null ? (
                       <span className="faint">—</span>
                     ) : (
-                      durText(m.ageSec)
+                      lagText(m.ageSec)
                     )}
                   </td>
                   <td
@@ -269,7 +272,7 @@ export function UpstreamCard({
             </>
           ) : null}{" "}
           {t(
-            "落后超过 {slow} 标红、快照旧于 {stale} 不作数 —— 两条线是本站定的，Polymarket 没给「多少算正常」。全站每分钟最多问一次。",
+            "落后超过 {slow} 标红、快照旧于 {stale} 不作数 —— 两条线是本站定的，Polymarket 没给「多少算正常」。这一格是打开页面时现问的，全站每分钟最多问一次；下面的曲线是引擎另外每分钟问一次记下来的。",
             {
               slow: durText(report.thresholds.slowLagSec),
               stale: durText(report.thresholds.staleSnapshotSec),

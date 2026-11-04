@@ -101,6 +101,16 @@ export const DICT_STATUS: Record<string, string> = {
   "每 10 秒": "every 10s",
   "涨跌模拟单停止录制与结算,/updown 数据停在旧窗口":
     "The Up/Down sim stops recording and settling; /updown freezes at its last window",
+  // 2026-11-04 补录:这两条循环进 app/loopMeta.ts 时漏了译文,英文状态页上一直是中文
+  // (loopRegistry.test 现在连 LOOP_META 一起查)。
+  每日市场聚合: "Daily market aggregation",
+  "每 30 分钟": "every 30min",
+  "市场脉搏五榜与确信指数停更,日榜/分歧帖跟着静默":
+    "Market Pulse's five boards and the conviction index stop updating; the daily board and divergence posts go quiet",
+  "𝕏 自动播报": "𝕏 auto-posting",
+  "每 60 秒": "every 60s",
+  "X 上停止自动发帖(Telegram 与站内不受影响)":
+    "Posting to X stops (Telegram and this site are unaffected)",
 
   // 2026-10-30 UI 评审落地:宽限期内还没有心跳的循环不再显示「正常」
   // 「等待首轮」沿用 updown 分片的译文(同键同值,见 dict.test 第 4 条)
@@ -148,6 +158,77 @@ export const DICT_STATUS: Record<string, string> = {
   "Polymarket 自报（/v2/status），快照生成于 {t} 前。":
     "Self-reported by Polymarket (/v2/status); snapshot taken {t} ago.",
   "链上已同步到区块 {b}。": "Chain synced to block {b}.",
-  "落后超过 {slow} 标红、快照旧于 {stale} 不作数 —— 两条线是本站定的，Polymarket 没给「多少算正常」。全站每分钟最多问一次。":
-    "Red when more than {slow} behind; a snapshot older than {stale} doesn't count. Both lines are this site's own — Polymarket doesn't say what's normal. Asked at most once a minute site-wide.",
+  "落后超过 {slow} 标红、快照旧于 {stale} 不作数 —— 两条线是本站定的，Polymarket 没给「多少算正常」。这一格是打开页面时现问的，全站每分钟最多问一次；下面的曲线是引擎另外每分钟问一次记下来的。":
+    "Red when more than {slow} behind; a snapshot older than {stale} doesn't count. Both lines are this site's own — Polymarket doesn't say what's normal. This reading is fetched live while the page is open, at most once a minute site-wide; the curve below comes from the engine's own once-a-minute check.",
+
+  // 展示页的数据(第二轮 U11,2026-11-04,app/status/DisplayLoopsSection.tsx)。
+  // 前九条是 app/loopMeta.ts 的 DISPLAY_LOOP_META,以变量传进 t(),coverage 闸扫不到 ——
+  // app/loopRegistry.test.ts 另有一条守着。
+  持仓快照: "Holdings snapshot",
+  每小时: "hourly",
+  持仓榜与持仓变动停在旧快照:
+    "The holdings board and position moves stay on an old snapshot",
+  组合单收录: "Combo fill intake",
+  每分钟: "every minute",
+  组合单雷达收不到新成交: "The combo radar gets no new fills",
+  未平仓量快照: "Open-interest snapshot",
+  "每天 UTC 0–6 点": "daily, 00:00–06:00 UTC",
+  "脉搏「未平仓量」停在旧的一天":
+    "Market Pulse's “Open interest” stays on an old day",
+  "展示页的数据 · 不计入整体状态":
+    "Display-page data · not counted in the overall status",
+  数据更新: "Data age",
+  上一轮: "Last run",
+  上一轮失败: "Failed last run",
+  从未成功: "Never succeeded",
+  过期: "Stale",
+  "引擎还没在这个库上跑过，判不了。":
+    "The engine hasn't run against this database yet, so this can't be judged.",
+  "引擎这次启动后，这条循环还没成功过一次；过了宽限仍没有就改判「从未成功」。":
+    "This loop hasn't succeeded once since the engine started; if it still hasn't by the end of the grace period it becomes “Never succeeded”.",
+  "{t} 以后还没有新数据就算过期": "Stale if there's no new data after {t}",
+  "查腿 {f} / {n} 次": "{f} / {n} leg lookups",
+  成交流没读到: "Trade feed not read",
+  这一天一个市场都没存下: "No market stored for this day",
+  "{f} / {n} 个钱包": "{f} / {n} wallets",
+  "{f} / {n} 个市场": "{f} / {n} markets",
+  "这三条循环只喂展示页，刻意不打心跳：停了不让 /api/health 变红，告警、信号和投递照常。":
+    "These three loops only feed display pages and deliberately send no heartbeat: if they stop, /api/health stays green and alerts, signals and deliveries carry on.",
+  "过期线就是各页面自己标「数据旧了」的那条；「数据更新」是数据多旧 / 允许多旧。":
+    "Each stale line is the one that page itself uses to flag its data as old; “Data age” reads how old / how old it may get.",
+  "表内的 — 是「判不了」不是零：还没有这一轮或这份数据。":
+    'A "—" in this table means "cannot tell", not zero: there is no such run or data yet.',
+  "展示页数据过期：{list}。这几条循环只喂展示页，不计入上面的整体状态。":
+    "Display-page data is stale: {list}. These loops only feed display pages and aren't counted in the overall status above.",
+  "核心循环正常 · {n} 个展示页数据过期":
+    "Core loops operational · {n} display feed(s) stale",
+
+  // 上游延迟 · 近 24 小时(第二轮 U11,2026-11-04,app/status/UpstreamLagCard.tsx)
+  "上游数据延迟 · 近 24 小时": "Upstream data lag · last 24 hours",
+  "近 24 小时还没有记录": "Nothing recorded in the last 24 hours yet",
+  "引擎每分钟问一次 Polymarket、记一行；第一行落下后这里开始画。引擎没在跑时这里一直是空的。":
+    "The engine asks Polymarket once a minute and records a row; the chart starts once the first row lands. It stays empty while the engine isn't running.",
+  中位: "Median",
+  最高: "Max",
+  "{n} 分钟": "{n} min",
+  没记录: "No record",
+  "记录始于 {t}": "Recording since {t}",
+  "近 24 小时上游数据延迟：中位 {m}，最高 {x}，慢 {s} 分钟。用左右方向键逐分钟查看。":
+    "Upstream data lag over the last 24 hours: median {m}, max {x}, slow for {s} min. Use the left and right arrow keys to step through the minutes.",
+  还没开始记: "Not recording yet",
+  "没记录 · 引擎这一分钟没在问":
+    "No record · the engine wasn't asking this minute",
+  "延迟 {t}": "Lag {t}",
+  "慢 · 延迟 {t} · 最慢的是「{name}」": "Slow · lag {t} · slowest is “{name}”",
+  "判不了 · 上游快照旧了": "Can't tell · the upstream snapshot was old",
+  "判不了 · 状态接口没答上来": "Can't tell · the status endpoint didn't answer",
+  "判不了 · 上游没报延迟": "Can't tell · upstream reported no lag",
+  情况: "Kind",
+  时长: "Duration",
+  最高延迟: "Max lag",
+  "这段时间里上游没慢过，也没有判不了或没记录的分钟。":
+    "Upstream wasn't slow in this window, and there's no minute it couldn't be judged or wasn't recorded.",
+  "另有 {n} 段更早的没列出来。": "{n} earlier period(s) not listed.",
+  "引擎每分钟问一次 /v2/status、记一行，留 24 小时，时间按你的本地时区。超过 {slow} 算慢；快照旧了、上游没报延迟、接口没答上来的分钟记成判不了，没有行的分钟是引擎那时没在问 —— 这两种曲线都断开，不连线跨过去。":
+    "The engine asks /v2/status once a minute and records a row, kept for 24 hours; times are in your local time zone. Over {slow} counts as slow. Minutes with an old snapshot, no reported lag or no answer are recorded as can't-tell, and a minute with no row means the engine wasn't asking then — the line breaks at both instead of bridging them.",
 };
