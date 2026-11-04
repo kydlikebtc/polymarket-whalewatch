@@ -10,6 +10,7 @@ import {
   LONG_DAYS,
   MOVES_KEEP_DAYS,
   RANK_CAP_USD,
+  ROW_MAX_AGE_HOURS,
   ROWS_PER_WALLET,
   SNAPSHOT_EVERY_MIN,
   STALE_AFTER_HOURS,
@@ -84,7 +85,7 @@ export const STALE_AFTER_SEC = STALE_AFTER_HOURS * 3600;
  * 汇总时只用「最新快照往前这么久以内」的行:某个钱包这一轮没取到,沿用它上一两轮
  * 的持仓;连着三轮取不到就不再算它。
  */
-export const ROW_MAX_AGE_SEC = 3 * 3600;
+export const ROW_MAX_AGE_SEC = ROW_MAX_AGE_HOURS * 3600;
 /** 取不到的钱包,行在表里最多留这么久。 */
 const ROW_PURGE_AFTER_SEC = 24 * 3600;
 

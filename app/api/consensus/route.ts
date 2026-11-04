@@ -5,6 +5,10 @@ import { getTradesWindowDeep } from "../../../lib/polymarket";
 import { getAllSmartTags } from "../../../lib/smartWallets";
 import { detectConsensus, type ConsensusGroup } from "../../../lib/consensus";
 import {
+  loadConsensusRetention,
+  type ConsensusRetention,
+} from "../../../lib/consensusRetention";
+import {
   DEFAULT_DISAGREEMENT,
   detectDisagreement,
   type DisagreementMarket,
@@ -55,6 +59,9 @@ type ConsensusView = ConsensusGroup & {
   subcategory: string | null;
   // Settled market: the "follow gap" is moot — the page shows hit/miss instead.
   closed: boolean;
+  // 共识留存:这几个钱包按最近的持仓快照还拿着几个(lib/consensusRetention.ts)。
+  // null = 不判:市场已结算、快照没有或停了,或者读快照出错。只是展示。
+  retention: ConsensusRetention | null;
 };
 
 // A disagreement side enriched with the outcome's CURRENT price.
@@ -163,13 +170,34 @@ export async function GET(req: Request) {
           : null;
       };
 
-      const views: ConsensusView[] = groups.map((g) => ({
-        ...g,
-        currentPrice: priceOf(g.conditionId, g.outcome),
-        category: categories[g.eventSlug]?.category ?? null,
-        subcategory: categories[g.eventSlug]?.subcategory ?? null,
-        closed: meta[g.conditionId]?.closed ?? false,
-      }));
+      // 留存只读本地快照(零上游)。它是展示用的一列,读坏了这一列空着,共识
+      // 照出 —— 不能让它把整页拖成失败。
+      let retention: (ConsensusRetention | null)[] = [];
+      try {
+        retention = loadConsensusRetention(
+          db,
+          groups,
+          Math.floor(Date.now() / 1000),
+        );
+      } catch (e) {
+        console.warn(
+          "[/api/consensus] retention unavailable:",
+          e instanceof Error ? e.message : String(e),
+        );
+      }
+
+      const views: ConsensusView[] = groups.map((g, i) => {
+        const closed = meta[g.conditionId]?.closed ?? false;
+        return {
+          ...g,
+          currentPrice: priceOf(g.conditionId, g.outcome),
+          category: categories[g.eventSlug]?.category ?? null,
+          subcategory: categories[g.eventSlug]?.subcategory ?? null,
+          closed,
+          // 结算后的仓在等赎回,快照不收,看起来会像走了:不判。
+          retention: closed ? null : (retention[i] ?? null),
+        };
+      });
 
       const disagreement: DisagreementView[] = disagreements.map((d) => ({
         ...d,

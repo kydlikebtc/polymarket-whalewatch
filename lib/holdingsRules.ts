@@ -21,6 +21,11 @@ export const ROWS_PER_WALLET = 200;
 /** 快照节拍;页面上最近一次快照比 STALE_AFTER_HOURS 还旧就标琥珀。 */
 export const SNAPSHOT_EVERY_MIN = 60;
 export const STALE_AFTER_HOURS = 3;
+/**
+ * 某个钱包这一轮没取到,沿用它上一两轮的持仓;它的那份比这还旧就不再算它
+ * (持仓榜按最新快照往前算,共识留存按现在往前算)。
+ */
+export const ROW_MAX_AGE_HOURS = 3;
 
 export const HOLD_FILTERS = ["all", "fresh", "long"] as const;
 export type HoldFilter = (typeof HOLD_FILTERS)[number];

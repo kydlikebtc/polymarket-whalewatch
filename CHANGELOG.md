@@ -38,6 +38,30 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Consensus retention: are those wallets still holding?
+
+A consensus row says which pool wallets net-bought one outcome inside the window. It could not say whether
+they still hold it: the window only sees fills at the page's $2,000 floor, so a wallet that sells in smaller
+pieces, merges its shares or moves them out still reads as a member. The hourly holdings snapshot already reads
+every pool wallet's open positions, so this batch checks each member against it.
+
+- **The 还拿着 (still holding) column.** Each row on `/consensus` gains a count of holders over holders plus
+  exits. A wallet holds if its snapshot still has at least $1,000 of that side (cost or value, whichever is
+  larger, the line the holdings board counts a holder by). It has exited if a whole-book read taken at least
+  15 minutes after its buy no longer has the side, or has less than that.
+- **What is not counted as an exit.** A wallet whose buy is newer than its latest read is "not snapshotted
+  yet". A wallet with no read, a read more than three hours old, an empty read held back for confirmation, or
+  a book too large for one page that does not show the side is "unknown". Both are counted on their own lines
+  under the fraction, not in it. A settled market is not judged, since positions waiting to be redeemed leave
+  the snapshot, and nothing is judged while the snapshot is missing or more than three hours old.
+- **Per wallet.** The expanded row gains an "in snapshot" column naming each wallet's state, with the reason
+  and the read's time on hover. The live "current position" column beside it wins when the two differ.
+
+Display only: consensus detection, alerts and published numbers do not change, and the column reads the local
+snapshot with no upstream call. `/api/consensus` is a site route, so the contract gains no field: consensus
+reaches subscribers as signals, which are frozen when sent, and the snapshot itself is already served by
+`/api/holdings-board`. No new tables (still 84); the suite is now 3605 tests across 285 files.
+
 ### 2026-11-04 — Holdings signal validation: would following the board have paid?
 
 The holdings board is display only, and the plan's first gate (around 11-17) decides whether it becomes a
