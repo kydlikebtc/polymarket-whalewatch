@@ -38,6 +38,41 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Telegram bot: wallet cards and the holdings top five
+
+The bot answered market links and nothing else. Someone who saw a wallet on Polymarket had to open the site to
+ask what this site thinks of it, and the holdings board had no Telegram view at all.
+
+- **Wallet cards.** DM the bot a wallet address, a `polymarket.com/profile/0x…` link, or `/wallet 0x…`, and it
+  answers with a card (`lib/botWallet.ts`): the wallet's standing here (whitelist, pool or candidate, score and
+  band, market maker), the settled record (settled markets, win rate, ROI, net P&L on the profile basis the score
+  uses), the P&L breakdown from the official curve (all-in and profile P&L, trading against rebates and rewards,
+  fees, the reading, the largest drawdown), and the three largest open positions linked to their market pages. A
+  `polymarket.com/@name` link gets a reply saying how to find the address: turning a name into an address would
+  be one more upstream request.
+- **Same services, same budget as the dossier.** The settled record comes through `getWalletStats` and its
+  24-hour cache, the breakdown through `getWalletPnlView` and its 10-minute cache, the positions from one
+  `/v2/positions` page cached for 60 seconds. Each card charges the `wallet-profile` and `wallet-pnl` buckets the
+  web pages charge, both tiers. A chat linked to a site account spends that account's budget at its plan's
+  multiplier; any other chat spends its own at the anonymous one (seven breakdowns a minute). When a bucket is
+  spent, or the engine is unhealthy, those sections make no upstream request: the card shows the local cache and
+  the hourly pool snapshot instead and says so. Wallet cards count against the bot's per-cycle card cap.
+- **No alert hits on the card.** The bot does not know the reader's plan, so listing this site's alerts on the
+  wallet could get round the free tier's public delay. The card links to the full dossier instead.
+- **`/holdings` (or `/top`).** The holdings board's top five under the page's default filter (at least two pool
+  wallets on the same side, ranked by wallets, then value), with the other side and the resolution progress, from
+  local tables only (`lib/botHoldings.ts`).
+- **Menu.** The bot registers `/wallet` and `/holdings` beside `/login`, `/connect`, `/card` and `/help`, and
+  `/help` describes both.
+- **One limit for the wallet bucket.** The dossier, the self-test, the Discord `/wallet` query and the bot now
+  read the `wallet-profile` limits from one constant (`WALLET_PROFILE_LIMITS` in `lib/walletStats.ts`) instead of
+  three copies of `{ perIp: 120, global: 400, cost: 3 }`.
+
+**Display only.** No alert, signal, consensus or scorecard changes; nothing reaches `/record` or the hashed
+digest. No new tables (still 89); the suite is now 3761 tests across 299 files. No contract endpoint: the card's
+data is already served by `/api/wallet-card/{address}/pnl` and `/api/holdings-board`, and the settled record and
+open positions are the dossier's.
+
 ### 2026-11-04 — Daily smart-money digest (「聪明钱动向」)
 
 The holdings moves, open-interest readings, combos and big-winner backtrack each had a page, and personal rules

@@ -501,7 +501,8 @@ readings), and nothing reaches `/record`, the scorecard or any signal.
 
 ### H. Telegram
 
-`telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts`
+`telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts` · `botWallet.ts` ·
+`botHoldings.ts`
 
 `telegram.ts` classifies failures: a 4xx that is not 429 becomes a `TelegramPermanentError`, so one poison
 message cannot wedge the queue behind infinite retries. `tgTargets.ts` promotes the old single
@@ -513,6 +514,19 @@ The admin route checks the switches against `TgKindsPatch`, built from `DEFAULT_
 switch cannot be stripped silently (a hand-written list dropped the cohort, pulse, scorecard and weekly
 switches until 2026-11-04; X's switches are checked the same way).
 `botCommands.ts` makes the bot bidirectional: DM a market link, slug, or conditionId and get a card back.
+Since 2026-11-04 a wallet address works too (bare, as a `polymarket.com/profile/0x…` link, or after `/wallet`):
+`botWallet.ts` answers with a wallet card: the wallet's standing here (whitelist, pool or candidate, with the
+score and its band, as the dossier shows them), the settled record, the P&L breakdown and the largest open
+positions. It reads through the dossier's shared services (`getWalletStats` and its 24-hour cache,
+`getWalletPnlView` and its 10-minute cache, one `/v2/positions` page cached for 60 seconds) and charges the same
+two buckets, `wallet-profile` and `wallet-pnl`, both tiers, always on. A chat linked to a site account spends that
+account's budget at its plan's multiplier, shared with the web and Discord; any other chat spends `tg:<chatId>` at
+the anonymous multiplier. When a bucket is spent, or the engine is unhealthy, the sections behind it make no
+upstream request: the card reads the local caches and the pool snapshot instead and says which sections are not
+live. The card never lists the site's alerts on that wallet: the bot does not know the reader's plan, and the
+free tier's public delay has to hold. `/holdings` (`botHoldings.ts`) answers with the holdings board's top five
+under the page's default filter, with their resolution progress, from local tables only. A wallet card counts
+against the per-cycle card cap like a market card; `/holdings` does not.
 
 ### I. X (Twitter) broadcast
 
