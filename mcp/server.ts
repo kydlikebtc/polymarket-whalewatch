@@ -24,7 +24,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.0" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.1" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -262,7 +262,7 @@ server.registerTool(
   {
     title: "Biggest winners",
     description:
-      "Polymarket's biggest single-position winners for the period, next to the same-period profit leaderboard, each wallet tagged with our reading — shows which big winners are already in our smart-money pool and which leaderboard names are new faces. Upstream data via one shared 10-minute cache. Realtime-tier keys only.",
+      "Polymarket's biggest single-position winners for the period, next to the same-period profit leaderboard, each wallet tagged with our reading — shows which big winners are already in our smart-money pool and which leaderboard names are new faces. Each winner row also says whether this site flagged that wallet on the winning side of that market before settlement (alert, consensus or holdings board) and how early (`backtrack`), and `leads` counts out-of-pool winners and how many joined the pool on their own within 30 days. Upstream data via one shared 10-minute cache. Realtime-tier keys only.",
     inputSchema: {
       period: z.enum(["day", "week"]).optional().describe("Default day"),
       category: z

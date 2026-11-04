@@ -9,6 +9,11 @@ import type {
   WinnersPeriod,
   WinnersView,
 } from "../../lib/bigWinners";
+import type {
+  BacktrackSource,
+  WinnerBacktrack,
+} from "../../lib/winnerBacktrack";
+import type { LeadsSummary } from "../../lib/winnerLeads";
 import { useLang } from "../i18n";
 import {
   CopyButton,
@@ -23,6 +28,10 @@ import {
 // 本站池子还没收录的钱包。每个钱包旁边标本站读数(白名单 / 在池 / 候选 / 未收录、
 // 评分、做市)。**只是线索**:不写候选、不进漏斗。数据走单独的
 // /api/discovery/winners —— 上游慢或挂只影响这一个视图,漏斗照常出。
+//
+// 2026-11-04(U7):每行大赢家加「本站提前报过吗」(结算前本站自己的告警、共识、
+// 持仓榜有没有报过,lib/winnerBacktrack),表下多一行池外大赢家线索的读数
+// (lib/winnerLeads)。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -142,6 +151,127 @@ function MarketCell({ w, t }: { w: WinnerRow; t: TFn }) {
   );
 }
 
+// 提前量:不到 1 小时按分钟,不到 2 天按小时,再长按天。
+function lead(sec: number, t: TFn): string {
+  const mins = Math.max(0, Math.round(sec / 60));
+  if (mins < 60) return t("提前 {n} 分钟", { n: mins });
+  const h = sec / 3600;
+  if (h < 48) return t("提前 {n} 小时", { n: Math.round(h) });
+  return t("提前 {n} 天", { n: Math.round(h / 24) });
+}
+
+const cents = (p: number): string => `${+(p * 100).toFixed(1)}¢`;
+
+function sourceLabel(s: BacktrackSource, t: TFn): string {
+  return s === "alert"
+    ? t("告警")
+    : s === "consensus"
+      ? t("共识")
+      : t("持仓榜");
+}
+
+function BacktrackCell({ b, t }: { b: WinnerBacktrack | null; t: TFn }) {
+  // 读数一律灰:报过用灰标签,没报过 / 待确认用淡字(都不是警示)。
+  if (!b) {
+    return (
+      <span className="muted" title={t("组合单不是一个真市场，不判。")}>
+        —
+      </span>
+    );
+  }
+  if (b.status === "missed") {
+    return (
+      <span
+        className="muted"
+        title={t(
+          "结算前，本站没有这个钱包在这个市场赢的那一边的告警或共识，持仓榜上也没有这一边。",
+        )}
+      >
+        {t("没报过")}
+      </span>
+    );
+  }
+  if (b.status === "unconfirmed" || !b.first || b.leadSec == null) {
+    return (
+      <span
+        className="muted"
+        title={t(
+          "本站有这个钱包或这个市场的记录，但还没读到这个市场的结算，不知道记的是不是赢的那一边；读到后自动判。",
+        )}
+      >
+        {t("待确认")}
+      </span>
+    );
+  }
+  const via = sourceLabel(b.first.source, t);
+  return (
+    <div
+      title={t(
+        "结算前，赢的那一边：告警 {a} 次 · 共识 {c} 次 · 持仓榜 {h} 天。时间按入库或那天最后一张快照算，只会少算。",
+        {
+          a: b.counts.alert,
+          c: b.counts.consensus,
+          h: b.counts.holdings,
+        },
+      )}
+    >
+      <Tag>{lead(b.leadSec, t)}</Tag>
+      <span
+        className="muted"
+        style={{
+          display: "block",
+          marginTop: "var(--s-1)",
+          fontSize: "var(--t-sm)",
+        }}
+      >
+        {b.first.price != null
+          ? t("{via} · 当时 {price}", { via, price: cents(b.first.price) })
+          : via}
+      </span>
+    </div>
+  );
+}
+
+function LeadsNote({ leads, t }: { leads: LeadsSummary; t: TFn }) {
+  if (leads.logged === 0) {
+    return (
+      <div className="note-strip">
+        {t(
+          "池外大赢家线索：还没记到。出现在这里、还不在池子里的钱包会记下来，满 {d} 天看有多少自己进了池子。",
+          { d: leads.checkDays },
+        )}
+      </div>
+    );
+  }
+  const since = leads.since
+    ? new Date(leads.since * 1000).toISOString().slice(0, 10)
+    : "—";
+  return (
+    <div
+      className="note-strip"
+      title={t(
+        "只是旁观记账：这里不写候选、不进漏斗。「自己进了池子」指它走原来的路（榜单播种，或发现渠道加准入闸）进了池子，每天发现与准入跑完后对一次。已知做市的不记。",
+      )}
+    >
+      {leads.matured === 0
+        ? t(
+            "池外大赢家线索：{since} 起已记 {n} 个；满 {d} 天才看有多少自己进了池子，还没有满的。",
+            { since, n: leads.logged, d: leads.checkDays },
+          )
+        : t(
+            "池外大赢家线索：{since} 起已记 {n} 个；满 {d} 天的 {m} 个里，{k} 个 {d} 天内自己进了池子。",
+            {
+              since,
+              n: leads.logged,
+              d: leads.checkDays,
+              m: leads.matured,
+              k: leads.passed,
+            },
+          )}
+    </div>
+  );
+}
+
 function WinnersTable({ rows, t }: { rows: WinnerRow[]; t: TFn }) {
   return (
     <table className="ds-table">
@@ -156,6 +286,15 @@ function WinnersTable({ rows, t }: { rows: WinnerRow[]; t: TFn }) {
             )}
           >
             {t("赢利")}
+          </th>
+          <th
+            className="is-right"
+            style={{ width: 150 }}
+            title={t(
+              "回头查本站在结算前有没有报过：这个钱包在这个市场赢的那一边的告警或共识，或持仓榜上这个市场赢的那一边。只读本站自己的记录。",
+            )}
+          >
+            {t("本站提前报过吗")}
           </th>
           <th className="is-right" style={{ width: 260 }}>
             {t("在本站")}
@@ -184,6 +323,9 @@ function WinnersTable({ rows, t }: { rows: WinnerRow[]; t: TFn }) {
                   {usd(w.costUsd)} → {usd(w.payoutUsd)}
                 </span>
               </div>
+            </td>
+            <td className="is-right" data-label={t("本站提前报过吗")}>
+              <BacktrackCell b={w.backtrack ?? null} t={t} />
             </td>
             <td className="is-right" data-label={t("在本站")}>
               <LocalCell local={w.local} t={t} />
@@ -348,6 +490,19 @@ export default function WinnersSection({
                   )
                 : t("单个仓位结算时的赢利，不是钱包合计。")}
             </div>
+            {view && view.winners.length > 0 && (
+              <div className="note-strip">
+                {view.holdingsArchiveFrom
+                  ? t(
+                      "「本站提前报过吗」只看本站自己的记录：告警、共识，和持仓榜（存档从 {day} 起，更早结算的这一项没得比）。— 是组合单，不判。",
+                      { day: view.holdingsArchiveFrom },
+                    )
+                  : t(
+                      "「本站提前报过吗」只看本站自己的记录：告警、共识，和持仓榜（还没有存档）。— 是组合单，不判。",
+                    )}
+              </div>
+            )}
+            {view?.leads && <LeadsNote leads={view.leads} t={t} />}
           </div>
 
           <div className="ds-label" style={{ marginBottom: "var(--s-2)" }}>

@@ -228,7 +228,7 @@ on the same market was 14.2% of all pushes). So "every large fill gets pushed" i
 ### C. Smart-money pool and discovery
 
 `smartWallets.ts` · `admission.ts` · `admissionGate.ts` · `discovery.ts` · `earlyWinner.ts` ·
-`discoveryView.ts` · `walletTags.ts` · `bigWinners.ts`
+`discoveryView.ts` · `walletTags.ts` · `bigWinners.ts` · `winnerBacktrack.ts` · `winnerLeads.ts`
 
 `smart_wallets` has exactly one entrance. Each UTC day the pool is seeded from the official leaderboard
 plus six category boards; three discovery channels write _candidates_ to `wallet_candidates` (firehose
@@ -247,6 +247,27 @@ the local reading: manual whitelist, pool, 30-day candidate, market maker. It ne
 minutes. Every request carries a `_cb` cache-buster, and rows that settled outside the window are dropped and
 counted: a probe once got a stale week board, and which layer held it (Polymarket's edge or the probe tool's
 own cache) is not settled.
+
+`winnerBacktrack.ts` looks back at each big-winner row from local records only, with no upstream call: before
+the market settled, did this site have an alert for that wallet on the winning side of that market (a large or
+smart-money fill alert, or a cohort alert listing it), a consensus alert listing it, or the winning side of that
+market in `smart_positions_daily`? The winning side comes from the gamma settlement cached in `market_meta`
+(closed, not disputed, exactly one outcome price ≈1); the alert, consensus and holdings-validation loops all
+ask gamma about the markets they touched, so a market with records is usually settled locally within an hour
+or two. A row is `flagged` (with the earliest record, how long before settlement and the price then),
+`missed`, or `unconfirmed` (there are records but the settlement has not been read yet, so the side is
+unknown; it is judged on a later request). Alerts are found by market through `idx_alerts_market`, an
+expression index on the payload's lower-cased `conditionId` (`ALERT_MARKET_EXPR` in `db.ts`, guarded by
+`json_valid`); without it, a `LIKE` scan of 200,000 alerts took 0.4 s per wallet. Times are the alert's
+storage time or the day's last snapshot, so a lead can only be understated.
+
+`winnerLeads.ts` logs every big winner that is not in the pool (not tracked or a candidate, known market
+makers excluded) into `winner_leads` the first time a winners snapshot shows it, and once a day, after seeding
+and admission, records when a lead first appears in `smart_wallets`. The summary on `/discovery` and in
+`/api/big-winners` says how many leads at least 30 days old joined the pool on their own within 30 days —
+the number the "big winners into the candidate funnel" decision waits on. It still writes nothing to
+`wallet_candidates`. Leads are logged only when someone fetches a new snapshot (no extra upstream calls), so
+they are a sample, not a census.
 
 ### D. Consensus, disagreement, and market-flow analysis
 
@@ -506,7 +527,7 @@ canary itself and never touches the issue.
 `db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `categoryLabel.ts` ·
 `markdownDoc.ts` · `seo.ts`
 
-`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 49
+`db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 53
 `CREATE TABLE` statements plus version-gated `ALTER`/re-seed steps keyed off `config` markers, then the five
 schema modules for identity, Discord, billing, notifications and Up/Down (32 more tables). `config.ts` parses env with zod and
 _warns and defaults_ on bad values instead of throwing — with a floor of 1000ms on `POLL_INTERVAL_MS`,
@@ -555,8 +576,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 84 tables, all created and migrated when
-`lib/db.ts` opens the file (52 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 85 tables, all created and migrated when
+`lib/db.ts` opens the file (53 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -601,6 +622,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `market_oi` — one open-interest reading per market per UTC day, kept 35 days. `/v2/oi` has no history, so
   a lost day cannot be read back. Display only: losing it empties `/pulse` tab 06 until two new consecutive
   days are read, and changes no published number.
+- `winner_leads` — one row per big winner first seen outside the pool, with when it was seen and when it
+  later joined the pool. The first sighting cannot be recovered, so deleting it restarts the 30-day clock.
+  Display only: losing it resets the leads line, not a published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

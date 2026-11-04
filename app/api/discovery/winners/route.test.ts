@@ -159,6 +159,81 @@ describe("GET /api/discovery/winners", () => {
     expect(again.body.board.newFaces).toEqual([]);
   });
 
+  it("每行带回溯(读本地告警与结算);池外的钱包记成线索,同一份快照只记一次", async () => {
+    const W_LEAD = "0xab00000000000000000000000000000000000004";
+    const M = `0x${"c1".repeat(32)}`;
+    const resolvedAt = NOW - 2 * 3600;
+    const db = openDb(process.env.DASH_DB as string);
+    db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    ).run(
+      M,
+      JSON.stringify({ conditionId: M, closed: true, outcomePrices: [1, 0] }),
+      NOW,
+    );
+    db.prepare(
+      "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('large', 'k-lead', ?, ?)",
+    ).run(
+      JSON.stringify({
+        proxyWallet: W_LEAD,
+        side: "BUY",
+        conditionId: M,
+        outcomeIndex: 0,
+        price: 0.35,
+      }),
+      resolvedAt - 2 * 86_400,
+    );
+    db.close();
+    up.fetchBiggestWinners.mockResolvedValue([
+      win(1, W_LEAD, { conditionId: M, resolvedAt }),
+      win(2, W_WHITE, { kind: "combo", conditionId: null }),
+    ]);
+    up.fetchLeaderboard.mockResolvedValue([]);
+
+    const { res, body } = await call("?period=week&category=overall");
+    expect(res.status).toBe(200);
+    expect(body.winners[0].backtrack).toEqual({
+      status: "flagged",
+      outcomeIndex: 0,
+      first: { source: "alert", at: resolvedAt - 2 * 86_400, price: 0.35 },
+      leadSec: 2 * 86_400,
+      counts: { alert: 1, consensus: 0, holdings: 0 },
+    });
+    expect(body.winners[1].backtrack).toBeNull();
+    expect(body.holdingsArchiveFrom).toBeNull();
+    // 池外的那个记了一行,白名单钱包不是线索(前面几条用例记过的也在表里)。
+    const check = openDb(process.env.DASH_DB as string);
+    const leads = check
+      .prepare("SELECT wallet, first_status FROM winner_leads")
+      .all() as { wallet: string; first_status: string }[];
+    expect(leads).toContainEqual({ wallet: W_LEAD, first_status: "none" });
+    expect(leads.map((l) => l.wallet)).not.toContain(W_WHITE);
+    expect(body.leads).toMatchObject({
+      logged: leads.length,
+      matured: 0,
+      passed: 0,
+      checkDays: 30,
+    });
+
+    // 同一份快照(缓存命中)再组装:不再写库。
+    const seen = () =>
+      (
+        check
+          .prepare("SELECT last_seen_at FROM winner_leads WHERE wallet = ?")
+          .get(W_LEAD) as { last_seen_at: number }
+      ).last_seen_at;
+    const first = seen();
+    check
+      .prepare("UPDATE winner_leads SET last_seen_at = 1 WHERE wallet = ?")
+      .run(W_LEAD);
+    await call("?period=week&category=overall");
+    expect(seen()).toBe(1);
+    check
+      .prepare("UPDATE winner_leads SET last_seen_at = ? WHERE wallet = ?")
+      .run(first, W_LEAD);
+    check.close();
+  });
+
   it("榜单挂了只降级那张表:board 为 null,大赢家照出;分类原样传给两个上游", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     up.fetchBiggestWinners.mockResolvedValueOnce([win(1, W_NEW)]);

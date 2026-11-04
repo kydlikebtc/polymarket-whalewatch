@@ -38,6 +38,35 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Big-winner backtrack: did this site flag it first?
+
+The big-winners view on `/discovery` showed who won big and whether the wallet was in the pool, but not
+whether this site had said anything about that bet before it paid. This batch looks back at every row from
+local records, and keeps a log of the winners the pool does not have yet.
+
+- **The "flagged here first?" column.** Before the market settled, did this site have an alert for that wallet
+  on the winning side of that market (a large or smart-money buy, or a cohort alert listing it), a consensus
+  alert listing it, or the winning side of that market on the holdings board? A row that did shows how long
+  before settlement the earliest record was, which kind it was and the price then; the hover gives the count
+  of each kind. A row that did not says so plainly. Combos are not a single market and are not judged.
+- **Which side won.** Read from the gamma settlement already cached locally (closed, not disputed, exactly one
+  outcome price at 1). The loops that ask gamma about a market are the ones that left records on it, so a
+  market with records is usually settled locally within an hour or two. Until then a row with records reads
+  "pending" and is judged on a later visit, never guessed.
+- **Out-of-pool leads.** A big winner that is not in the pool (not tracked or a candidate, known market makers
+  left out) is logged the first time a winners snapshot shows it. Once a day, after seeding and admission, the
+  log checks who has joined the pool since. A line under the table says how many leads are logged and, of
+  those at least 30 days old, how many joined on their own within 30 days: the share the "big winners into the
+  funnel" decision waits on (around early December). Nothing is written to the candidate funnel.
+- **An index on alerts by market.** Alerts are found by an expression index on the payload's market id
+  (`idx_alerts_market`). A `LIKE` scan took 0.4 s per wallet on 200,000 alerts; the index answers 50 rows in a
+  few milliseconds. It is built once, the first time the database opens after the upgrade.
+
+Display only: alerts, consensus, the pool and every published number stay as they were, and none of it calls
+upstream. `GET /api/big-winners` gains `backtrack` on each row and `holdingsArchiveFrom` and `leads` at the
+top, all additive (api-access §18, §16); MCP server 0.3.1 describes them. One new table, `winner_leads` (85 in
+all); the suite is now 3622 tests across 287 files.
+
 ### 2026-11-04 — Consensus retention: are those wallets still holding?
 
 A consensus row says which pool wallets net-bought one outcome inside the window. It could not say whether

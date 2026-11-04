@@ -1281,6 +1281,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-11-04** `GET /api/big-winners`（§18）加三个 additive 字段：每行的 `backtrack`（本站在
+  结算前有没有报过这个钱包在这个市场赢的那一边：告警、共识或持仓榜，提前多久、当时的价格），
+  以及顶层的 `holdingsArchiveFrom` 与 `leads`（池外大赢家线索：记了几个，满 30 天的里几个自己
+  进了池子）。只读本站记录，零上游；既有字段零变更，不升版本号。`status` 与 `source` 是开放集。
+  MCP server 0.3.1：`get_big_winners` 的说明写上这两项。
+
 - **2026-11-04** 新增一份**读物**（§20）：`GET /api/holdings-moves`（持仓变动流：每小时的持仓
   快照和每个钱包上一份比出来的新开、加仓、减仓、清仓）。规则与 §18 相同：带 key、`realtime`
   专属、不需要范围、零上游，钱包带 `reading`。新路径，既有端点与字段零变更，不升版本号。
@@ -1740,6 +1746,18 @@ interface BigWinners {
     eventSlug: string | null;
     title: string;
     reading: WalletReading;
+    backtrack: {
+      // 本站在结算前有没有报过（2026-11-04 起）；组合单为 null
+      status: "flagged" | "missed" | "unconfirmed"; // 开放集
+      outcomeIndex: number | null; // 赢的那一边；本站还没读到结算时 null
+      first: {
+        source: "alert" | "consensus" | "holdings"; // 开放集
+        at: number; // 本站报出来的时刻（秒）
+        price: number | null; // 那一刻这一边的价格
+      } | null; // 只有 flagged 有
+      leadSec: number | null; // resolvedAt − first.at
+      counts: { alert: number; consensus: number; holdings: number }; // 持仓榜按天数
+    } | null;
   }[];
   droppedStale: number; // 上游给了、但结算时间不在时段内而被剔除的行数
   board: {
@@ -1753,12 +1771,40 @@ interface BigWinners {
       reading: WalletReading;
     }[];
   } | null; // 盈利榜拿不到时 null，大赢家照出
+  holdingsArchiveFrom: string | null; // 持仓存档最早的一天（UTC，YYYY-MM-DD）
+  leads: {
+    // 池外大赢家线索的累计读数（全站，不随 period / category 变）；读不出来时 null
+    logged: number;
+    matured: number; // 第一次记下已满 checkDays 天的
+    passed: number; // matured 里 checkDays 天内自己进了池子的
+    since: number | null; // 最早一条线索记下的时刻
+    checkDays: number; // 30
+  } | null;
   notice: string;
 }
 ```
 
 限流：每 key 每分钟 30 次，全站上限与网页共用。上游没答上来回 `502` + `{error}`
 ——稍后重试即可，失败不缓存。
+
+**`backtrack`：本站在结算前有没有报过**（2026-11-04 起）。只读本站自己的记录，零上游：
+
+| 来源        | 算什么                                                                                      | 时刻                         | 价格                    |
+| ----------- | ------------------------------------------------------------------------------------------- | ---------------------------- | ----------------------- |
+| `alert`     | 这个钱包在这个市场、赢的那一边的买入告警（大额 / 聪明钱成交告警），或它是成员的同批出生告警 | 告警入库（成交告警即成交时） | 成交价 / 该成员买入均价 |
+| `consensus` | 它是成员的、这个市场赢的那一边的共识告警                                                    | 共识推出                     | 该成员买入均价          |
+| `holdings`  | 这个市场赢的那一边进过持仓存档（每天最后一张快照里 ≥ 2 个池内钱包拿着），和赢家是谁无关     | 那天最后一张快照             | 快照里的现价            |
+
+哪一边赢，读本站缓存的 gamma 结算（closed 且不在争议中，`outcomePrices` 里唯一 ≈1 的那一边）。
+`flagged` = 结算前赢的那一边有记录；`missed` = 没有（本站不知道哪边赢、但哪一边都没有记录的，
+也是它）；`unconfirmed` = 有记录，但本站还没读到这个市场的结算，不知道是不是赢的那一边，读到后
+下一次请求就会判。时刻按入库或那天最后一张快照算，`leadSec` 只会少算。持仓存档从
+`holdingsArchiveFrom` 那天才有，更早结算的市场在 `holdings` 一项上没得比。
+
+**`leads`：池外大赢家线索。** 出现在大赢家里时还不在池子里的钱包（未收录或候选中，已知做市的
+不记）记一行，之后每天对一次池子。`passed` 是第一次记下后 `checkDays` 天内**自己**进了池子的
+（走原来的路：榜单播种，或发现渠道加准入闸——线索本身不写候选、不进漏斗）。只在有人取到
+一份新的大赢家快照时记账，所以是样本、不是全量。
 
 ---
 

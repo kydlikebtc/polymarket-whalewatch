@@ -120,6 +120,14 @@ describe("GET /api/big-winners", () => {
     ]);
     expect(body.board).toMatchObject({ size: 2, inPool: 1 });
     expect(body.board.newFaces.map((r: any) => r.wallet)).toEqual([W_NEW]);
+    // 回溯(本地没有任何记录:照实是 missed)与线索读数(池外的 W_NEW 记了一行)。
+    expect(body.winners[0].backtrack).toMatchObject({
+      status: "missed",
+      first: null,
+      counts: { alert: 0, consensus: 0, holdings: 0 },
+    });
+    expect(body.holdingsArchiveFrom).toBeNull();
+    expect(body.leads).toMatchObject({ logged: 1, checkDays: 30 });
     expect(body.notice).toContain("不是信号");
     expect(JSON.stringify(body)).not.toMatch(/"score"|"local"/);
 

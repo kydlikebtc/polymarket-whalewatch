@@ -214,7 +214,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 2114 tests across 163 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (84 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (85 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -258,6 +258,7 @@ State lives in one SQLite file (84 tables). Most of it is **rebuildable cache** 
 - [x] Holdings moves (`/holdings` → Moves, `/api/holdings-moves`): every hourly snapshot is compared with each pool wallet's previous one, and opens, adds, trims and exits of $1k or more are kept for 30 days. Failed, partial or emptied reads, settled markets and reads that disagree with each other are not counted as exits, and an exit the next read shows was missed is withdrawn. Display only: nothing is pushed or scored
 - [x] Holdings signal validation (`/manage` → 阈值重推): each market side's first day with two or more pool wallets in the daily archive is entered at that snapshot and followed to 1, 3 and 7 days and to settlement, after taker fees, with errors clustered by market. Only the hold-to-settlement 95% interval counts toward deciding whether the board ever becomes a signal; the report publishes nothing
 - [x] Consensus retention (`/consensus` → Still holding): each consensus group's wallets are checked against the hourly holdings snapshot. $1k or more of the side still held counts as holding, and a whole-book read after the buy without it (or under $1k) as an exit; wallets not snapshotted yet or not readable in full are listed apart, and settled markets are not judged. Display only: detection, alerts and published numbers are unchanged
+- [x] Big-winner backtrack (`/discovery` → Big winners → Flagged here first?): each big win is checked against this site's own records from before settlement — an alert or consensus for that wallet on the winning side, or the winning side on the holdings board — and shows how early and at what price, or says plainly it was not flagged. Big winners outside the pool are logged as leads, and after 30 days the page shows how many joined the pool on their own. Local records only, nothing written to the candidate funnel
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 

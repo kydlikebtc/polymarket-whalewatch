@@ -214,8 +214,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Channel scorecard: every graded alert is a forward experiment by a pool member — net edge ± clustered interval per source channel, with a departed-wallet bucket and a market-maker split.",
   "名人堂与反指名单：逐钱包 CRVE 战绩，反向对照与多重比较披露同框；行为指纹给出「和他风格最像的钱包」。":
     'Hall of fame and fade list: per-wallet CRVE records with reverse controls and multiplicity disclosure in the same frame; behavioural fingerprints surface "wallets most similar in style".',
-  "大赢家：近 24 小时 / 7 天结算的单笔最大赢利（全部、电竞、组合单），加上同期盈利榜上还没进池的「新面孔」，每个钱包旁标本站状态、评分和做市标记。":
-    'Big winners: the largest single-position wins settled in the last 24 hours or 7 days (all, esports, combos), plus the "new faces" on the same period\'s profit board who are not in the pool yet, each wallet marked with its status here, its score and a market-maker flag.',
+  "大赢家：近 24 小时 / 7 天结算的单笔最大赢利（全部、电竞、组合单），加上同期盈利榜上还没进池的「新面孔」，每个钱包旁标本站状态、评分和做市标记；每一行还回头查本站在结算前有没有报过它（告警、共识或持仓榜），报过标提前多久，没报过也照实标。":
+    'Big winners: the largest single-position wins settled in the last 24 hours or 7 days (all, esports, combos), plus the "new faces" on the same period\'s profit board who are not in the pool yet, each wallet marked with its status here, its score and a market-maker flag. Each row also looks back at whether this site flagged it before settlement (alert, consensus or holdings board) and how early, and says so plainly when it did not.',
   "漏斗行展开看候选钱包的全部证据明细；池表按评分/胜率/净盈亏排序。":
     "Funnel rows expand into a candidate's full evidence detail; the pool table sorts by score / win rate / net P/L.",
   "手动白名单在此管理（需管理令牌）：手动成员永不自动过期。":
@@ -226,8 +226,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'The fade list carries Bonferroni discipline — a wallet must clear the multiple-comparison gate to be listed as "reliably wrong"; significant ≠ tradeable.',
   "离池成员的战绩留在独立桶里，防幸存者偏差：池的历史成绩不因清退差生而变好看。":
     "Departed members' records stay in a separate bucket against survivorship bias: purging underperformers never beautifies the pool's history.",
-  "大赢家只是线索：短期的大赢和榜单名次运气成分大，这里不写候选、不进漏斗，入池仍只走准入闸门。":
-    "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate.",
+  "大赢家只是线索：短期的大赢和榜单名次运气成分大，这里不写候选、不进漏斗，入池仍只走准入闸门。还不在池子里的大赢家会记成线索，满 30 天看有多少自己进了池子：比例低，说明多半是一次性的运气。":
+    "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate. Big winners not yet in the pool are logged as leads, and after 30 days we check how many joined the pool on their own: a low share means most were one-off luck.",
   "池表的全口径盈亏扣了手续费、算上返佣和奖励，只展示；评分、准入和告警都按净盈亏（主页口径）算，两者并存，不是二选一。":
     "The pool table's all-in P/L is after fees, with rebates and rewards, and is shown only; the score, admission and alerts all use net PnL (the profile basis). The two sit side by side; neither replaces the other.",
 

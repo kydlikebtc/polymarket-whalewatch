@@ -60,6 +60,8 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.1: `get_big_winners` describes the new `backtrack` (did this site flag the win before settlement, and
+  how early) and `leads` (out-of-pool winners, and how many joined the pool on their own) fields.
 - 0.3.0: `get_holdings_moves`, the position-moves feed behind the holdings page's Moves view.
 - 0.2.0: nine new tools (above); `get_signals.windowHours` now only accepts the values the API
   serves (6 / 12 / 24 / 48) instead of any integer up to 24.

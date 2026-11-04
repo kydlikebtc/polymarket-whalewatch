@@ -566,7 +566,30 @@ describe("toBigWinners", () => {
         eventSlug: "ev",
         title: "Who wins?",
         local: local({ score: 50 }),
+        backtrack: {
+          status: "flagged",
+          outcomeIndex: 0,
+          first: { source: "alert", at: 10, price: 0.41, [LEAK]: 1 },
+          leadSec: 80,
+          counts: { alert: 2, consensus: 1, holdings: 0, [LEAK]: 1 },
+          [LEAK]: 1,
+        },
         [LEAK]: 1,
+      },
+      {
+        rank: 2,
+        kind: "combo",
+        wallet: "0xw3",
+        name: null,
+        pnlUsd: 50_000,
+        costUsd: 1_000,
+        payoutUsd: 51_000,
+        resolvedAt: 95,
+        conditionId: null,
+        eventSlug: null,
+        title: "A / B",
+        local: local({ status: "none", score: null }),
+        backtrack: null,
       },
     ],
     droppedStale: 2,
@@ -583,6 +606,15 @@ describe("toBigWinners", () => {
         },
       ],
     },
+    holdingsArchiveFrom: "2026-11-03",
+    leads: {
+      logged: 7,
+      matured: 3,
+      passed: 1,
+      since: 50,
+      checkDays: 30,
+      [LEAK]: 1,
+    },
   } as unknown as WinnersView;
 
   it("键集金样;local → reading", () => {
@@ -593,12 +625,15 @@ describe("toBigWinners", () => {
         "category",
         "droppedStale",
         "fetchedAt",
+        "holdingsArchiveFrom",
+        "leads",
         "period",
         "winners",
       ].sort(),
     );
     expect(sorted(out.winners[0])).toEqual(
       [
+        "backtrack",
         "conditionId",
         "costUsd",
         "eventSlug",
@@ -613,6 +648,22 @@ describe("toBigWinners", () => {
         "wallet",
       ].sort(),
     );
+    expect(out.winners[0].backtrack).toEqual({
+      status: "flagged",
+      outcomeIndex: 0,
+      first: { source: "alert", at: 10, price: 0.41 },
+      leadSec: 80,
+      counts: { alert: 2, consensus: 1, holdings: 0 },
+    });
+    expect(out.winners[1].backtrack).toBeNull();
+    expect(out.holdingsArchiveFrom).toBe("2026-11-03");
+    expect(out.leads).toEqual({
+      logged: 7,
+      matured: 3,
+      passed: 1,
+      since: 50,
+      checkDays: 30,
+    });
     expect(out.winners[0].reading.scoreBand).toBe("low");
     expect(out.board!.newFaces[0].reading).toEqual({
       poolStatus: "candidate",
@@ -623,8 +674,9 @@ describe("toBigWinners", () => {
     expectNoLeak(out);
   });
 
-  it("榜单拿不到:board 为 null", () => {
+  it("榜单拿不到:board 为 null;线索读不出来:leads 为 null", () => {
     expect(toBigWinners({ ...view, board: null }).board).toBeNull();
+    expect(toBigWinners({ ...view, leads: null }).leads).toBeNull();
   });
 });
 

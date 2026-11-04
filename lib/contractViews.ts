@@ -15,6 +15,8 @@ import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
 import type { WalletPnlResult } from "./walletPnlService";
+import type { WinnerBacktrack } from "./winnerBacktrack";
+import type { LeadsSummary } from "./winnerLeads";
 
 // 对外契约(docs/api-access.md)2026-11-03 批次的投影层:站内路由的数据 → 对外
 // 端点的响应。与 lib/cardPublicView 同一个角色,两条纪律:
@@ -458,6 +460,62 @@ export function toComboRadarRun(run: ComboRun | null): ComboRadarRun | null {
 
 // ---------------------------------------------------------------- 大赢家
 
+/**
+ * 本站在结算前有没有报过(2026-11-04)。status 与 source 都是**开放集**:今天各三个
+ * 值,将来回溯多一种来源就多一个值 —— 未知值请当成「有记录、不认识来源」,别拒收。
+ */
+export interface BigWinnerBacktrack {
+  status: "flagged" | "missed" | "unconfirmed";
+  outcomeIndex: number | null;
+  first: {
+    source: "alert" | "consensus" | "holdings";
+    at: number;
+    price: number | null;
+  } | null;
+  leadSec: number | null;
+  counts: { alert: number; consensus: number; holdings: number };
+}
+
+export function toBigWinnerBacktrack(
+  b: WinnerBacktrack | null,
+): BigWinnerBacktrack | null {
+  if (!b) return null;
+  return {
+    status: b.status,
+    outcomeIndex: b.outcomeIndex,
+    first: b.first
+      ? { source: b.first.source, at: b.first.at, price: b.first.price }
+      : null,
+    leadSec: b.leadSec,
+    counts: {
+      alert: b.counts.alert,
+      consensus: b.counts.consensus,
+      holdings: b.counts.holdings,
+    },
+  };
+}
+
+export interface BigWinnersLeads {
+  logged: number;
+  matured: number;
+  passed: number;
+  since: number | null;
+  checkDays: number;
+}
+
+export function toBigWinnersLeads(
+  l: LeadsSummary | null,
+): BigWinnersLeads | null {
+  if (!l) return null;
+  return {
+    logged: l.logged,
+    matured: l.matured,
+    passed: l.passed,
+    since: l.since,
+    checkDays: l.checkDays,
+  };
+}
+
 export interface BigWinnerRow {
   rank: number;
   kind: "market" | "combo";
@@ -471,6 +529,7 @@ export interface BigWinnerRow {
   eventSlug: string | null;
   title: string;
   reading: WalletReading;
+  backtrack: BigWinnerBacktrack | null;
 }
 
 export interface BigWinnersNewFace {
@@ -488,6 +547,8 @@ export interface BigWinnersBody {
   winners: BigWinnerRow[];
   droppedStale: number;
   board: { size: number; inPool: number; newFaces: BigWinnersNewFace[] } | null;
+  holdingsArchiveFrom: string | null;
+  leads: BigWinnersLeads | null;
 }
 
 export function toBigWinners(v: WinnersView): BigWinnersBody {
@@ -508,6 +569,7 @@ export function toBigWinners(v: WinnersView): BigWinnersBody {
       eventSlug: w.eventSlug,
       title: w.title,
       reading: toWalletReading(w.local),
+      backtrack: toBigWinnerBacktrack(w.backtrack),
     })),
     droppedStale: v.droppedStale,
     board: v.board
@@ -523,6 +585,8 @@ export function toBigWinners(v: WinnersView): BigWinnersBody {
           })),
         }
       : null,
+    holdingsArchiveFrom: v.holdingsArchiveFrom,
+    leads: toBigWinnersLeads(v.leads),
   };
 }
 
