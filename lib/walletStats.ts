@@ -46,6 +46,14 @@ const MAX_PAGES = 20;
 // verdict is durable — markets_traded only ever grows).
 export const MARKET_MAKER_MIN_MARKETS = 1000;
 
+/**
+ * 钱包档案这只桶(限流路由名 "wallet-profile")的额度。档案页、自测、Discord /wallet 和
+ * Telegram 钱包卡触发的都是同一个 getWalletStats 扇出(冷地址几十次上游调用),所以共用
+ * 一只桶、一份额度:哪一处单独开桶,枚举者就能从那里绕开别处的上限。cost 3:一个冷档案
+ * 顶几个批量钱包。
+ */
+export const WALLET_PROFILE_LIMITS = { perIp: 120, global: 400, cost: 3 };
+
 // Single source of truth for the classification, used at compute time, on the
 // PnL-API-only bot fast path, and on the SQLite cache read.
 function isMarketMaker(marketsTraded: number | null): boolean {

@@ -6,7 +6,10 @@ import {
   type AlertHit,
 } from "../../../../lib/alertHits";
 import { getWalletAges } from "../../../../lib/walletAge";
-import { getWalletStats } from "../../../../lib/walletStats";
+import {
+  getWalletStats,
+  WALLET_PROFILE_LIMITS,
+} from "../../../../lib/walletStats";
 import { guardExpensive } from "../../../../lib/apiGuard";
 import { subjectFor } from "../../../../lib/actorGuard";
 import { createBoundedCache } from "../../../../lib/boundedCache";
@@ -262,7 +265,7 @@ async function localOnlyDossier(
   });
 }
 
-const WALLET_LIMITS = { perIp: 120, global: 400, cost: 3 };
+const WALLET_LIMITS = WALLET_PROFILE_LIMITS;
 
 export async function GET(
   req: Request,
