@@ -407,7 +407,7 @@ posts with the settled result — wins and losses both.
 
 ### J. Operations and hardening
 
-`heartbeat.ts` · `health.ts` · `dbBackup.ts` · `apiGuard.ts`
+`heartbeat.ts` · `health.ts` · `dbBackup.ts` · `apiGuard.ts` · `upstreamCanary.ts` · `upstreamCanaryProbes.ts`
 
 `beat(db, loop)` is called after a cycle _completes_, not when it is scheduled, and rolls counters by UTC
 day. `evaluateHealth` marks a loop stale past its own threshold (alert 300s, consensus 1200s,
@@ -421,6 +421,27 @@ Telegram credentials legitimately never starts it.
 `dbBackup.ts` uses better-sqlite3's online backup API (WAL-safe, non-blocking) once per UTC day, writes to
 `${dest}.tmp` and renames, keeps the newest 7, and only marks the day _after_ a successful snapshot. No
 cron, no sidecar — deploying the image is enough to have backups.
+
+The upstream contract canary (`upstreamCanary.ts` for the verdict and the report, `upstreamCanaryProbes.ts`
+for the probes) asks one question every day: can this site's own code still read each Polymarket route it
+depends on? It runs in GitHub Actions (`.github/workflows/upstream-canary.yml`, `npm run canary`), not in the
+engine, so it spends none of the site's upstream budget and still reports when the site itself is down. Its
+30 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
+for the global `fetch` and keeps each exchange's status, deprecation headers, raw row count and first raw row.
+A probe **fails** when a fetcher can no longer read its route: a final non-2xx or network error after the
+retries, a required field gone, rows the upstream sent that the parser dropped, or units that moved (a price
+outside 0–1, a timestamp that is not in seconds, a `$5,000` cash filter answering smaller fills). It **warns**
+when the route still reads but someone should look: a `Deprecation`, `Sunset` or `Warning` header, a feed
+that stopped moving, a WebSocket that stays silent, one of the two Polygon RPCs down, or an entry in the
+official changelog that names something this site reads (or says deprecate, retire, sunset, breaking), is
+newer than the last one reviewed (`CHANGELOG_SEEN_THROUGH`) and is at most a week old.
+Probes take their samples from earlier probes (a market and a wallet from the large-trade feed, a wallet
+from the weekly profit board, a settled market from big winners, a token from the BTC Up/Down discovery),
+so when a sample is missing the probes that need it are skipped with the reason instead of failing twice.
+The report goes to the run summary; runs on `main` also keep one issue labelled `upstream-canary` in step
+with it — opened on the first failure or warning, rewritten every day, commented on only when the set of
+finding codes changes, closed by the first clean run. The pull-request trigger runs only on changes to the
+canary itself and never touches the issue.
 
 ### K. Infrastructure and utilities
 
@@ -670,7 +691,9 @@ untracked). Both registries had already drifted twice — `delivery` once showed
 drawing one would mean inventing numbers. `token_map` has exactly one reader (`lib/seo.ts`) and no writer
 found in the repository; it may be a leftover. `package.json` declares no `engines` field, so the only
 version actually exercised is the Dockerfile's `node:22-bookworm-slim`. Backups sit on the same volume as
-the database. And the whole project runs as a single container with the dashboard and the engine in one
+the database. The upstream canary checks that each route still answers in the shapes and units the parsers
+read, not that its numbers are right: a route that starts answering well-formed wrong numbers passes it. And
+the whole project runs as a single container with the dashboard and the engine in one
 Node process — sufficient for its current load, and the first thing that would have to change if it were
 not.
 
