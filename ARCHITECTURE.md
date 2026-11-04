@@ -45,7 +45,7 @@ consumer per token, so run one or the other.
                        Polymarket public APIs (no auth, no keys)
    data-api /v2/trades · /v2/positions · /v2/activity · /v2/user-stats
             /v2/user-pnl · /v2/leaderboard
-   gamma /markets · /events        clob /prices-history · /book
+   gamma /markets/keyset · /events/keyset   clob /prices-history · /book
    Polygon public RPC (PUSD balance)
                                       │
               ┌───────────────────────┴────────────────────────┐
@@ -91,7 +91,7 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 
 ### A. Upstream clients
 
-`polymarket.ts` · `gamma.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
+`polymarket.ts` · `gamma.ts` · `gammaClient.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
 `holdings.ts` · `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` ·
 `upstreamStatus.ts` · `fetchWithRetry.ts`
 
@@ -141,11 +141,24 @@ curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com
 with a client error (when it stopped is not known: the 2026-10-12 date first recorded here came through a
 probe tool that serves cached copies). It carries a `_cb` cache-buster like the activity reads, so every
 request is a URL no cache has seen. The rest were
-checked and left alone: gamma `/markets` and `/events` still serve the params and fields used here (Polymarket
-says they will be deprecated in favour of keyset variants, with no date yet), CLOB `/prices-history` still
+checked and left alone: CLOB `/prices-history` still
 serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
 start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
 first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
+
+Every gamma list read goes through `gammaClient.ts`. Its first live run (2026-11-04) showed the canary that
+every `/markets` and `/events` response carries `Deprecation: true`, `Sunset: Fri, 01 May 2026` and
+`Warning: 299 - "use /markets/keyset"`: the routes were still answering half a year past their own shutdown
+date. So each query now goes to `/markets/keyset` or `/events/keyset` first. Those answer an object
+(`{markets | events: [...], next_cursor}`) rather than a bare array, carry the same rows, page by
+`after_cursor` (an `offset` is refused with 422) and default to 20 rows, so lookups by identifier spell out
+`limit=100` as well. When keyset answers non-2xx, cannot be reached or sends a shape the client does not
+recognise, the same query goes to the old route instead and a warning is logged (at most once per caller
+every ten minutes). A walk that has already handed out keyset pages throws rather than restart by offset,
+because the pages would overlap. The callers are the metadata and neg-risk sweeps and the event
+categories (`gamma.ts`), the evidence backfill (`discovery.ts`), the early-winner closed feed
+(`earlyWinner.ts`), link resolution (`marketCard.ts`, which now also checks that the row it takes carries the
+slug it asked for) and Up/Down discovery (`updown/discovery.ts`).
 
 `upstreamStatus.ts` reads `/v2/status`, the Data API's report on its own freshness, for the upstream-lag tile
 on `/status`: `serving.lag_seconds` is the worst age across three mechanisms (activity feed, custody balances,
@@ -426,11 +439,12 @@ The upstream contract canary (`upstreamCanary.ts` for the verdict and the report
 for the probes) asks one question every day: can this site's own code still read each Polymarket route it
 depends on? It runs in GitHub Actions (`.github/workflows/upstream-canary.yml`, `npm run canary`), not in the
 engine, so it spends none of the site's upstream budget and still reports when the site itself is down. Its
-30 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
+31 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
 for the global `fetch` and keeps each exchange's status, deprecation headers, raw row count and first raw row.
 A probe **fails** when a fetcher can no longer read its route: a final non-2xx or network error after the
 retries, a required field gone, rows the upstream sent that the parser dropped, or units that moved (a price
-outside 0–1, a timestamp that is not in seconds, a `$5,000` cash filter answering smaller fills). It **warns**
+outside 0–1, a timestamp that is not in seconds, a `$5,000` cash filter answering smaller fills). A gamma
+probe also fails when its fetcher had to fall back to a deprecated route, even though the data arrived. It **warns**
 when the route still reads but someone should look: a `Deprecation`, `Sunset` or `Warning` header, a feed
 that stopped moving, a WebSocket that stays silent, one of the two Polygon RPCs down, or an entry in the
 official changelog that names something this site reads (or says deprecate, retire, sunset, breaking), is
@@ -438,6 +452,15 @@ newer than the last one reviewed (`CHANGELOG_SEEN_THROUGH`) and is at most a wee
 Probes take their samples from earlier probes (a market and a wallet from the large-trade feed, a wallet
 from the weekly profit board, a settled market from big winners, a token from the BTC Up/Down discovery),
 so when a sample is missing the probes that need it are skipped with the reason instead of failing twice.
+One probe, `gamma-keyset-diff`, asks the deprecated gamma routes on purpose while they still answer: the
+same five kinds of query go to both versions (a batch of condition ids, a settled market, a market slug, a
+batch of event slugs, the closed feed plus its second keyset page) and the rows are compared on the fields
+the parsers read and that do not move between two requests. Keyset missing a market or an event the old
+route returned fails; extra rows, differing fields, a closed feed whose first pages overlap less than 80%, or
+a second page that repeats or is newer than the first warn. Spellings the parsers read the same (a
+stringified array, either timestamp format, key order) are not differences. The deprecation headers it meets
+are expected and only noted, and when the old routes stop answering it only warns: that is the cue to delete
+the fallback and the probe.
 The report goes to the run summary; runs on `main` also keep one issue labelled `upstream-canary` in step
 with it — opened on the first failure or warning, rewritten every day, commented on only when the set of
 finding codes changes, closed by the first clean run. The pull-request trigger runs only on changes to the
