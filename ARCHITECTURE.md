@@ -167,7 +167,8 @@ comes from `computed_at` against our clock, never from its `age_seconds`, becaus
 snapshot still says 7 seconds. Over 120 seconds of lag reads slow; a snapshot older than ten minutes reads as
 no measurement; a status read that fails is a reading too (`unreachable`). Both lines are this site's own,
 since the docs give no normal range. `/api/upstream` serves it from one site-wide 60-second promise cache, so
-Polymarket sees at most one request a minute however many people have the page open.
+the page's live reading costs at most one request a minute however many people have it open; the engine asks
+once a minute as well to record the 24-hour curve (`upstreamLag.ts`), so Polymarket sees at most two.
 
 `priceHistoryV2.ts` reads `/v2/prices-history` for the market card's replay and nothing else: one point a
 minute over the last seven days (`bucket_seconds=60`; one-minute rows are kept upstream for at least seven
@@ -476,7 +477,8 @@ posts with the settled result — wins and losses both.
 
 ### J. Operations and hardening
 
-`heartbeat.ts` · `health.ts` · `dbBackup.ts` · `apiGuard.ts` · `upstreamCanary.ts` · `upstreamCanaryProbes.ts`
+`heartbeat.ts` · `health.ts` · `displayLoops.ts` · `upstreamLag.ts` · `dbBackup.ts` · `apiGuard.ts` ·
+`upstreamCanary.ts` · `upstreamCanaryProbes.ts`
 
 `beat(db, loop)` is called after a cycle _completes_, not when it is scheduled, and rolls counters by UTC
 day. `evaluateHealth` marks a loop stale past its own threshold (alert 300s, consensus 1200s,
@@ -486,6 +488,22 @@ condition is the one that catches the worst failure mode: a loop that throws on 
 no heartbeat row at all, so "the rows we have are fresh" would otherwise rate a total outage as healthy.
 `delivery` is in `CONDITIONAL_LOOPS` and exempt from the never-beaten check, because an install without
 Telegram credentials legitimately never starts it.
+
+`displayLoops.ts` covers the loops that deliberately have no heartbeat because they feed display pages only
+(holdings snapshot, combos, open-interest snapshot): for each, the last run from its own `config` row, how much
+of it failed (wallets, leg lookups or markets), and when the data behind its page last updated. Stale uses
+the line each page already uses to call itself stale (3 hours of holdings snapshot, 15 minutes without a
+combo feed read, no open-interest day by 04:00 UTC the day after); a loop with no success yet gets the same
+grace from the engine start, and none at all if the engine has never run on this database.
+`/api/display-loops` serves it and `/status` shows it as its own block. It is not in `/api/health` and does
+not change the badge: a stale display loop freezes a page, not delivery. The holdings validation loop is left
+out because its report lives behind the operator token, which already flags it after 3 hours.
+`upstreamLag.ts` keeps the 24-hour history behind the upstream-lag curve: the engine asks `/v2/status` once
+a minute (5 seconds past the minute) and writes one row per minute into `upstream_lag` with the same verdict
+`upstreamStatus.ts` gives, storing the lag only when it was measured; rows older than 24 hours are deleted as
+new ones arrive. `/api/upstream/history` reads it back with a summary (median and maximum over measured
+minutes only) and the runs of slow, unmeasured and missing minutes, where missing means no row: the engine
+was not asking.
 
 `dbBackup.ts` uses better-sqlite3's online backup API (WAL-safe, non-blocking) once per UTC day, writes to
 `${dest}.tmp` and renames, keeps the newest 7, and only marks the day _after_ a successful snapshot. No
@@ -562,12 +580,13 @@ herd against the shared upstream budget.
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
-| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`; each wallet's read is diffed against its previous one into `smart_position_moves` (`lib/positionMoves.ts`). Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
-| `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read. | none               |
-| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected. | none               |
+| `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`; each wallet's read is diffed against its previous one into `smart_position_moves` (`lib/positionMoves.ts`). Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time, and `/status` shows the last run and the data age (`lib/displayLoops.ts`). | none               |
+| `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read; `/status` shows the same. | none               |
+| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected; `/status` shows the same. | none               |
 | `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
+| `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
 
 On startup the engine resumes from `MAX(seen_trades.ts)` clamped to at most 30 minutes back
@@ -576,8 +595,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 85 tables, all created and migrated when
-`lib/db.ts` opens the file (53 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 86 tables, all created and migrated when
+`lib/db.ts` opens the file (54 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -625,6 +644,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `winner_leads` — one row per big winner first seen outside the pool, with when it was seen and when it
   later joined the pool. The first sighting cannot be recovered, so deleting it restarts the 30-day clock.
   Display only: losing it resets the leads line, not a published number.
+- `upstream_lag` — one row a minute of the upstream lag Polymarket reported, kept 24 hours. `/v2/status` only
+  answers for now, so a lost minute cannot be read back. Display only: losing it empties the curve on
+  `/status` until new rows arrive.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.
@@ -657,12 +679,13 @@ The global tier, keyed by route alone, is the real ceiling. Representative budge
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
 `/api/discovery`, `/api/holdings`, `/api/holdings/moves`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`,
-`/api/health`) and are
+`/api/health`, `/api/display-loops`, `/api/upstream/history`) and are
 deliberately ungated —
 `/api/record` in particular is left open on purpose, since a publicly verifiable track record that readers
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
 fan-out. `/api/upstream` is ungated too although it does reach upstream: its single shared 60-second cache,
-failures included, caps it at one `/v2/status` request a minute site-wide.
+failures included, caps it at one `/v2/status` request a minute site-wide (the engine's own once-a-minute
+read for the curve is separate).
 
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap.
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are
@@ -774,10 +797,13 @@ scans the engine source for `beat(db, "…")` and fails the build when a beating
 `app/loopMeta.ts` (display name) or `LOOP_STALE_AFTER_SEC` (stale threshold, unless explicitly listed as
 untracked). Both registries had already drifted twice — `delivery` once showed as a raw key, and
 `market_daily` ran for a month with no heartbeat at all, so its total failure would have read as healthy.
+The same test checks the display loops' names in `DISPLAY_LOOP_META` have English, since they reach `t()` as
+variables the i18n coverage scan cannot see, and that none of them also beats.
 
 **Known gaps, stated plainly.** `/status` shows per-loop heartbeats but no uptime timeline, because
 `heartbeats` is keyed by loop and stores same-day counters only — there is no cross-day time series, and
-drawing one would mean inventing numbers. `token_map` has exactly one reader (`lib/seo.ts`) and no writer
+drawing one would mean inventing numbers. The upstream-lag curve is the one exception and only goes back 24
+hours; the display-loop block shows each loop's last run, not its history. `token_map` has exactly one reader (`lib/seo.ts`) and no writer
 found in the repository; it may be a leftover. `package.json` declares no `engines` field, so the only
 version actually exercised is the Dockerfile's `node:22-bookworm-slim`. Backups sit on the same volume as
 the database. The upstream canary checks that each route still answers in the shapes and units the parsers

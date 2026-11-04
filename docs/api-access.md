@@ -26,6 +26,8 @@
 | `/api/pulse`                     | `GET`                 | 无（公开）    | 300s  | 市场脉搏日榜（§13）                           |
 | `/api/calibration`               | `GET`                 | 无（公开）    | 600s  | 市场校准研究（§13）                           |
 | `/api/upstream`                  | `GET`                 | 无（公开）    | 60s   | 上游健康度：Polymarket 数据延迟（§13）        |
+| `/api/display-loops`             | `GET`                 | 无（公开）    | 无    | 展示型循环：持仓 / 组合单 / 未平仓量（§13）   |
+| `/api/upstream/history`          | `GET`                 | 无（公开）    | 60s   | 上游延迟 · 近 24 小时逐分钟（§13）            |
 | `/api/record/radar`              | `GET`                 | 无（公开）    | 120s  | 结算雷达：已发布未结算信号的 UMA 进度（§13）  |
 | `/embed/record` `/embed/status`  | `GET`                 | 无（公开）    | 60s   | 可嵌入 HTML 卡片：战绩卡 / 状态徽章（§13）    |
 | `/api/auth/login`                | `GET`                 | 一次性登录码  | 无    | 消费 Telegram bot 签发的登录码，置会话（§17） |
@@ -892,6 +894,52 @@ interface RecordFeed {
 `200` = 全部引擎循环正常心跳；`503` = 有停跳。适合挂 uptime 监控。
 返回 `{ok, nowSec, loops[], staleLoops[], startedAt}`。
 
+### `GET /api/display-loops`
+
+展示型循环（2026-11-04）：持仓快照、组合单收录、未平仓量快照三条循环**刻意不打心跳**——
+它们只喂展示页（§18 的持仓榜与组合单雷达、§20 的持仓变动流、`/api/pulse` 的 `oi`），停了不该
+让 `/api/health` 变 `503`、冻结对外投递。这里单独答它们的上一轮和数据时刻，`/status` 页「展示页
+的数据」一块渲染的就是本响应。**不是存活探针**：有循环过期也答 `200`，判过期看 `stale` /
+`staleLoops`。零上游调用。
+
+```typescript
+interface DisplayLoopsReport {
+  nowSec: number;
+  engineStartedAt: number | null; // 本次引擎进程的启动时刻；null = 引擎从没在这个库上跑过
+  loops: DisplayLoopStatus[]; // 目前固定这三条
+  staleLoops: string[]; // 过期的 loop 名
+}
+interface DisplayLoopStatus {
+  loop: "smart_positions" | "combos" | "oi_snapshot"; // 开放集
+  lastOkAt: number | null; // 页面上的数据最近一次更新成功的时刻；null = 还没有过
+  ageSec: number | null; // nowSec − lastOkAt
+  dueBy: number | null; // 还不算过期的最后一刻；null = 判不了（引擎从没在这个库上跑过）
+  stale: boolean; // nowSec > dueBy
+  missing: boolean; // 这个库上还没有这条循环的任何记录（没跑完过一轮，也没有数据）
+  run: {
+    startedAt: number;
+    finishedAt: number;
+    unit: "wallets" | "lookups" | "markets"; // total / failed 的单位，开放集
+    total: number;
+    failed: number;
+    wholeFailed: boolean; // 整轮没成（见下）
+  } | null; // 上一轮；没跑完过一轮为 null
+}
+```
+
+过期线就是各页面自己标「数据旧了」的那一条，不另立口径：
+
+| `loop`            | `lastOkAt` 取的是                        | 过期线                | `run.unit` 数的是                     |
+| ----------------- | ---------------------------------------- | --------------------- | ------------------------------------- |
+| `smart_positions` | 最新一张持仓快照（池子空的那一轮算成了） | 3 小时                | `wallets`：要拍的钱包（池子去掉做市） |
+| `combos`          | 最近一次读到成交流                       | 15 分钟               | `lookups`：这一轮查腿和刷新的次数     |
+| `oi_snapshot`     | 最新那天快照的读数时刻                   | 那天的下一天 UTC 4 点 | `markets`：这一天要读的市场           |
+
+还没有过一次成功的（新库，或一直失败），从引擎这次启动算起，过了同样的宽限才判过期
+（未平仓量等到启动那天的下一天 UTC 4 点）。`wholeFailed`：持仓一个钱包都没取到；组合单
+这一轮没读到成交流（没收新的）；未平仓量这一天一个市场都还没存下。上一轮有失败但数据
+还没过期，`stale` 照样是 `false`。上一轮里给运维看的原始报错不出。
+
 ### `GET /api/continuity`
 
 数据连续性 · 30 天起算时钟。逐 UTC 日重建监控的覆盖/断档史（60 天窗）并给出
@@ -1033,6 +1081,52 @@ interface UpstreamStatus {
 `slow` = 上游落后超过 `slowLagSec`，告警与页面数字会跟着晚；`stale_snapshot` =
 上游快照本身比 `staleSnapshotSec` 还旧，现在的延迟判不了。
 
+### `GET /api/upstream/history`
+
+上游延迟 · 近 24 小时（2026-11-04）：引擎每分钟问一次 `/v2/status`、按上一节同一套判断记一行，
+这里读近 24 小时。上一节是「此刻」，这一节答「页面关着的时候上游慢没慢过、什么时候」。
+读的是引擎记下的本地行，零上游调用；引擎没在跑的那几分钟没有行（记成 `missing`）。可缓存
+60 秒。曲线是画图用的大块序列，不做成 MCP 工具。
+
+```typescript
+interface UpstreamLagHistory {
+  nowSec: number;
+  bucketSec: number; // 60：一分钟一行
+  fromSec: number; // 窗口起点（含）：现在这一分钟往前 24 小时
+  firstAt: number | null; // 窗口里最早 / 最新的一行；一行都没有时 null
+  latestAt: number | null;
+  thresholds: { slowLagSec: number; staleSnapshotSec: number }; // 与 /api/upstream 同一组线
+  summary: {
+    expected: number; // 从最早一行到现在应有的分钟数（这一分钟还没记的不算）
+    recorded: number; // 记下了的分钟数 = ok + slow + unmeasured
+    ok: number;
+    slow: number;
+    unmeasured: number; // 记下了但判不了：快照旧了、上游没报延迟、接口没答上来
+    missing: number; // expected − recorded：引擎那一分钟没在问
+    medianLagSec: number | null; // 只算量到了（ok / slow）的分钟
+    maxLagSec: number | null;
+    maxLagAt: number | null;
+  };
+  spans: {
+    kind: "slow" | "unmeasured" | "missing"; // 开放集
+    from: number; // 第一分钟和最后一分钟（分钟起点，两头都含）
+    to: number;
+    minutes: number;
+    maxLagSec: number | null; // slow 才有
+  }[]; // 连续的异常时段，新的在前，最多 8 段
+  spanCount: number; // 一共几段
+  points: {
+    at: number; // 分钟起点
+    verdict: "ok" | "slow" | "stale_snapshot" | "unmeasured" | "unreachable"; // 开放集
+    lagSec: number | null; // 量到了（ok / slow）才有
+    worst: string | null;
+  }[]; // 旧 → 新，最多 1,440 个；没有行的分钟不出现
+}
+```
+
+判不了与没记录的分钟没有延迟值，画图时请断开，别连线跨过去——那几分钟上游是什么样子，
+本站不知道。
+
 ### `GET /api/record/radar`
 
 结算雷达（2026-11-03）：已**公开发布**、还没结算的信号，所在市场走到 UMA 结算的
@@ -1082,13 +1176,13 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<你的key> -- npx -y whalewatch
 ```
 
 公开工具（`get_health` / `get_continuity` / `get_record` / `get_pulse` /
-`get_upstream_status` / `get_settlement_radar`）无需 key；带 key 的工具
+`get_upstream_status` / `get_display_loops` / `get_settlement_radar`）无需 key；带 key 的工具
 （`get_signals` / `list_signals` / `get_market_card` / `get_holdings_board` /
 `get_holdings_moves` / `get_combo_radar` / `get_big_winners` / `get_market_holders` /
 `get_market_resolution` / `get_wallet_pnl`）读 `WHALEWATCH_API_KEY`。
 自托管部署用 `WHALEWATCH_BASE_URL` 指向自己的基址。每个工具对应本文一个端点，
-不发明新语义；复盘（`/api/market-card/{cid}/replay`）是画图用的大块序列，不做成
-工具。
+不发明新语义；复盘（`/api/market-card/{cid}/replay`）与上游延迟曲线（`/api/upstream/history`）
+是画图用的大块序列，不做成工具。
 
 ---
 
@@ -1280,6 +1374,13 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-04** 公开端点（§13）加两条：`GET /api/display-loops`（持仓快照、组合单收录、
+  未平仓量快照三条不打心跳的循环：上一轮、失败数、数据多旧、过没过各页面自己的过期线；
+  **不是存活探针**，过期也答 `200`）与 `GET /api/upstream/history`（引擎每分钟记一行的上游
+  延迟，近 24 小时：逐分钟读数、汇总和异常时段）。都是零上游的本地读，新路径，既有端点与
+  字段零变更，不升版本号；`loop`、`unit`、`kind`、`verdict` 是开放集。`/api/health` 的判定
+  不变。MCP server 0.3.2：新增公开工具 `get_display_loops`；延迟曲线是大块序列，不做成工具。
 
 - **2026-11-04** `GET /api/big-winners`（§18）加三个 additive 字段：每行的 `backtrack`（本站在
   结算前有没有报过这个钱包在这个市场赢的那一边：告警、共识或持仓榜，提前多久、当时的价格），

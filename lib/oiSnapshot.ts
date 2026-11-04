@@ -71,6 +71,15 @@ const dayStartSec = (day: string): number =>
 export const shiftDay = (day: string, n: number): string =>
   utcDay(dayStartSec(day) + n * DAY_SEC);
 
+/**
+ * 最新一份快照是 `latestDay` 时,还不算旧的最后一刻:下一天 UTC 0 点后
+ * EXPECT_SNAPSHOT_BY_SEC 之内。过了这一刻 ⟺ `latestDay < utcDay(now − 4h)`
+ * —— 看板判「旧了」用的也是这个时刻(那边比的是最近一对相邻快照)。/status 的
+ * 展示型循环一块拿它判这条循环停没停。
+ */
+export const nextSnapshotDueBy = (latestDay: string): number =>
+  dayStartSec(latestDay) + DAY_SEC + EXPECT_SNAPSHOT_BY_SEC - 1;
+
 // ---------------------------------------------------------------- 上游
 
 export type Fetcher = (url: string) => Promise<Response>;

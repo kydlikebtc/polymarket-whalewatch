@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOOP_META, loopMeta } from "./loopMeta";
+import { DISPLAY_LOOP_META, LOOP_META, loopMeta } from "./loopMeta";
+import { DISPLAY_LOOPS } from "../lib/displayLoops";
 import { CONDITIONAL_LOOPS, LOOP_STALE_AFTER_SEC } from "../lib/health";
+import { DICT } from "../lib/i18n/dict";
 
 // 引擎循环 ↔ 两张登记表(展示名 app/loopMeta · 停跳阈值 lib/health)的同步守卫。
 //
@@ -97,5 +99,43 @@ describe("引擎循环登记表 ↔ worker/embeddedEngine 的 beat() 调用", ()
     expect(LOOP_STALE_AFTER_SEC.market_daily).toBeGreaterThanOrEqual(3600);
     expect(LOOP_STALE_AFTER_SEC.market_daily).toBeLessThanOrEqual(6 * 3600);
     expect(beatingLoops()).toContain("market_daily");
+  });
+});
+
+describe("展示名的英文(/status 与 /manage 以变量传进 t(),coverage.test 扫不到)", () => {
+  it("心跳表每条循环的名字、节奏、影响都有英文", () => {
+    // 回归钉:market_daily 与 x_broadcast 进 LOOP_META 时漏了译文,英文状态页上
+    // 那两行一直是中文(2026-11-04 截图时才看到)。
+    const missing: string[] = [];
+    for (const [loop, m] of Object.entries(LOOP_META)) {
+      for (const text of [m.label, m.cadence, m.impact]) {
+        if (!(text in DICT)) missing.push(`${loop}: ${text}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("展示型循环每条都有名字、节奏、影响和页面,三段文案都有英文", () => {
+    // DISPLAY_LOOP_META 的文案以变量传进 t(),coverage.test 扫不到;漏译的
+    // 后果是英文状态页上冒出一段中文 —— 这里补那把锁。
+    const missing: string[] = [];
+    for (const loop of DISPLAY_LOOPS) {
+      const m = DISPLAY_LOOP_META[loop];
+      expect(m, loop).toBeDefined();
+      expect(m.href, loop).toMatch(/^\/[a-z]/);
+      for (const text of [m.label, m.cadence, m.impact]) {
+        if (!(text in DICT)) missing.push(`${loop}: ${text}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("不与心跳表重名:打心跳的循环不该再列在展示型里", () => {
+    // 展示型循环的定义就是「刻意不打心跳」;哪天给它补了心跳,它该进 LOOP_META
+    // 和心跳表,从这里拿掉,否则同一条循环在 /status 上出现两次。
+    for (const loop of DISPLAY_LOOPS) {
+      expect(beatingLoops(), loop).not.toContain(loop);
+      expect(Object.keys(LOOP_META), loop).not.toContain(loop);
+    }
   });
 });

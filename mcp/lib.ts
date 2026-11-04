@@ -49,7 +49,8 @@ export const NEED_KEY_HINT =
   "big-winner reads need a realtime key; get_market_card, get_market_holders " +
   "and get_market_resolution also need the `market` scope, get_wallet_pnl the " +
   "`wallet` scope. Public tools (get_health, get_continuity, get_record, " +
-  "get_pulse, get_upstream_status, get_settlement_radar) work without a key.";
+  "get_pulse, get_upstream_status, get_display_loops, get_settlement_radar) " +
+  "work without a key.";
 
 export interface HttpResult {
   ok: boolean;

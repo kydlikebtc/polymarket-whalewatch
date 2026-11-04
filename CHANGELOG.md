@@ -38,6 +38,43 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Status page: display-only loops and a 24-hour upstream-lag curve
+
+`/status` answered two questions: are this site's loops beating, and is Polymarket's own data behind right
+now. Three loops could not be seen there at all. The holdings snapshot, combo intake and open-interest
+snapshot deliberately send no heartbeat, so a page could sit on old data while the status page said all
+systems were operational. And the upstream reading only covered the moment the page was opened.
+
+- **Display-page data.** A new block under the heartbeat table lists the three loops with their cadence and
+  page, a green, red or grey status, how old the page's data is against how old it may get, when the last run
+  finished, and how much of it failed (wallets for holdings, leg lookups for combos, markets for open
+  interest; a run that got nothing at all says so). Stale is the line each page already uses to call itself
+  stale: a holdings snapshot older than 3 hours, 15 minutes without reading the combo feed, no open-interest
+  day by 04:00 UTC the day after. A loop with no success yet stays grey ("awaiting first cycle") for the same
+  grace from the engine start, then turns red ("never succeeded"). Nothing shows green without a success on
+  record, and a failed last run does not turn the row red while the data is still inside its line.
+- **Kept out of the overall status.** The three loops still send no heartbeat and stay out of `/api/health`:
+  when they stop, alerts, signals and delivery carry on, and the badge colour still mirrors `/api/health`.
+  The headline no longer says all systems are operational while one is stale ("core loops operational · n
+  display feeds stale"), and a red strip names them.
+- **Upstream lag, last 24 hours.** The engine now asks `/v2/status` once a minute and records the minute's
+  verdict and lag (one row a minute, kept 24 hours). Under the live reading, a line chart shows the day's lag
+  with the slow threshold dashed and slow minutes in red, over a status band (normal, slow, can't tell, no
+  record). Minutes that could not be measured or were not recorded break the line instead of being bridged.
+  A crosshair, or the arrow keys, reads any minute. A summary row gives the median, the maximum and when, and
+  how many minutes were slow, unmeasured or missing; a table lists the latest eight runs of them.
+- **Three small fixes on the same page.** Two heartbeat rows (daily market aggregation and 𝕏 auto-posting)
+  had no English and showed Chinese on the English page; `app/loopRegistry.test.ts` now checks every loop name.
+  Lag values keep their seconds below an hour, so a slow 2 minutes 44 seconds no longer reads "2m", the same as
+  the red line. And on phones, "age / threshold" in the heartbeat table stays together instead of splitting
+  to either side of the card.
+
+Display only: detection, signals and every published number are unchanged. Two public endpoints,
+`GET /api/display-loops` (always 200; staleness is in the body) and `GET /api/upstream/history`, both local
+reads with no upstream call (api-access §13, §16); MCP server 0.3.2 adds `get_display_loops`. Polymarket now
+sees up to two `/v2/status` requests a minute instead of one (1,440 more a day, far inside the route's 100 per
+10 seconds). One new table, `upstream_lag` (86 in all); the suite is now 3645 tests across 292 files.
+
 ### 2026-11-04 — Big-winner backtrack: did this site flag it first?
 
 The big-winners view on `/discovery` showed who won big and whether the wallet was in the pool, but not

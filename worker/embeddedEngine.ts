@@ -69,6 +69,8 @@ import {
   maybeDailySelfCheck,
 } from "../lib/heartbeat";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
+import { recordUpstreamLag } from "../lib/upstreamLag";
+import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
 import { createBackupState, maybeDailyBackup } from "../lib/dbBackup";
 import { evaluateHealth } from "../lib/health";
@@ -862,6 +864,43 @@ export function startAlertEngine(): void {
   }
   // 260s 首跑:排在未平仓量(240s)之后。
   setTimeout(holdingsValidationLoop, 260_000);
+
+  // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
+  // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近
+  // 24 小时的曲线。对齐到每分钟的第 5 秒,不随这一轮花了多久漂:曲线上的缺口只该是
+  // 引擎没在跑。结论变了才打一行日志(慢了 / 恢复了 / 判不了),不是每分钟一行。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。readUpstreamStatus 永不抛:没答上来也是
+  // 一行读数(unreachable)。
+  const LAG_OFFSET_MS = 5_000;
+  // 下一个「某分钟的第 5 秒」:这一轮拖过了整分钟、在 0–5 秒之间结束时,等到这一分钟
+  // 的第 5 秒,不跳过整整一分钟。
+  const untilNextMinute = () => {
+    const ms = Date.now() % 60_000;
+    return ms < LAG_OFFSET_MS ? LAG_OFFSET_MS - ms : 60_000 - ms + LAG_OFFSET_MS;
+  };
+  let lastLagVerdict: string | null = null;
+  async function upstreamLagLoop() {
+    try {
+      const r = await readUpstreamStatus();
+      recordUpstreamLag(db, r);
+      if (r.verdict !== lastLagVerdict) {
+        const line =
+          `[upstream-lag] ${r.verdict}` +
+          (r.freshness?.lagSec != null
+            ? ` · ${r.freshness.lagSec}s behind (${r.freshness.worst ?? "?"})`
+            : "") +
+          (r.error ? ` · ${r.error}` : "");
+        if (r.verdict === "ok") console.log(line);
+        else console.warn(line);
+        lastLagVerdict = r.verdict;
+      }
+    } catch (e) {
+      console.error("[engine] upstream lag record failed", e);
+    }
+    setTimeout(upstreamLagLoop, untilNextMinute());
+  }
+  setTimeout(upstreamLagLoop, untilNextMinute());
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

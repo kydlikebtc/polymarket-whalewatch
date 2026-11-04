@@ -2493,6 +2493,56 @@ tr:hover .copy-btn,
   height: 10px;
 }
 
+/* 上游数据延迟 · 近 24 小时(/status,2026-11-04)。SVG 按容器实测宽度画
+   (app/status/UpstreamLagCard.tsx),这里只管外边距、聚焦框和悬停提示。
+   提示框最宽 220px、中心夹在图里,手机上不会撑出横向滚动。 */
+.lag-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-3) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.lag-summary b {
+  font-weight: 400;
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+.lag-chart {
+  padding: var(--s-4) var(--s-4) 0;
+}
+.lag-chart__plot {
+  position: relative;
+  touch-action: pan-y;
+}
+.lag-chart__plot svg {
+  display: block;
+}
+.lag-chart__plot:focus-visible {
+  outline: 2px solid var(--ww-link-border);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.lag-tip {
+  position: absolute;
+  top: 0;
+  max-width: 220px;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 6px 8px;
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-btn);
+  background: var(--ww-surface);
+  box-shadow: var(--shadow-card);
+  font-size: var(--t-sm);
+  pointer-events: none;
+  z-index: 2;
+}
+.lag-tip__value {
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+
 /* 市场脉搏（/pulse）—— 异常分构成 chips：每个分量一条微型条 + 数值，
    「总分必须能看到组成」的最小可视化。 */
 .pulse-comps {
