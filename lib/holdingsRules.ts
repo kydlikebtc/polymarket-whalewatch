@@ -55,3 +55,28 @@ export const MOVE_MIN_USD_CHOICES = [1_000, 10_000, 50_000] as const;
 export const DEFAULT_MOVE_MIN_USD = 1_000;
 /** 一次最多列多少笔(新的在前)。 */
 export const MOVES_VIEW_LIMIT = 200;
+
+// ---------------------------------------------------------------- 重仓市场结算进度
+
+/**
+ * 持仓榜(默认排序、不筛选)的前多少个市场查 UMA 结算进度(/v2/resolutions,一次
+ * 一个市场)。只标在这些市场上,榜上更靠后的不查。
+ */
+export const SETTLE_TOP_MARKETS = 50;
+/** 引擎每隔多久看一轮。 */
+export const SETTLE_TICK_MIN = 10;
+/**
+ * 每轮都查的:已有提议(挑战期)、被质疑、交了 UMA 投票、没见过的状态,以及已过
+ * 结束时间(或市场已关、gamma 已有 UMA 动静)还没人提议的。其余(还没到结束时间、
+ * 或上游没有这个市场的记录)隔这么久查一次。已结算的不再查。
+ */
+export const SETTLE_QUIET_RECHECK_MIN = 60;
+/** 每轮最多查多少个市场(每个 1 次上游请求);积压的下一轮接着查。 */
+export const SETTLE_MAX_PER_ROUND = 30;
+/** 页面上:最近一轮成功的查询比这还旧,结算标记就标「可能是旧的」。 */
+export const SETTLE_STALE_AFTER_MIN = 30;
+/** 结算进度的变化记录留多少天。 */
+export const SETTLE_CHANGES_KEEP_DAYS = 90;
+
+export const SETTLE_FILTERS = ["all", "active"] as const;
+export type SettleFilter = (typeof SETTLE_FILTERS)[number];

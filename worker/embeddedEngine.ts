@@ -55,6 +55,8 @@ import {
   runHoldingsValidation,
   VALIDATION_EVERY_MIN,
 } from "../lib/holdingsValidation";
+import { runSettlementWatch } from "../lib/holdingsSettlement";
+import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
@@ -864,6 +866,34 @@ export function startAlertEngine(): void {
   }
   // 260s 首跑:排在未平仓量(240s)之后。
   setTimeout(holdingsValidationLoop, 260_000);
+
+  // --- 重仓市场结算进度(/holdings,2026-11-04) -------------------------------
+  // 每 10 分钟一轮:持仓榜前 50 个市场里到点的,各问一次 /v2/resolutions(挑战期、争议中、
+  // 已过结束时间的每轮都问,其余每小时一次,已结算的不再问;每轮最多 30 个),存状态、
+  // 记变化(lib/holdingsSettlement.ts)。只是展示,不进告警、信号和战绩。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。每轮的情况存在 config(settlement_watch_run),
+  // /status「展示页的数据」和持仓榜各自按 30 分钟没有成功的一轮标旧。
+  const SETTLEMENT_WATCH_TICK_MS = SETTLE_TICK_MIN * 60_000;
+  async function settlementWatchLoop() {
+    try {
+      const r = await runSettlementWatch(db);
+      if (r.checked > 0 || r.changes > 0) {
+        const line =
+          `[settlement-watch] ${r.checked - r.failed}/${r.checked} checked of ${r.tracked} tracked` +
+          (r.due > r.checked ? ` · ${r.due - r.checked} still due` : "") +
+          (r.changes > 0 ? ` · ${r.changes} changes` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] settlement watch failed", e);
+    }
+    setTimeout(settlementWatchLoop, SETTLEMENT_WATCH_TICK_MS);
+  }
+  // 280s 首跑:排在持仓信号验证(260s)之后,持仓快照(200s)多半已经拍完第一张。
+  setTimeout(settlementWatchLoop, 280_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

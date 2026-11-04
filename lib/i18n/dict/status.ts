@@ -162,7 +162,7 @@ export const DICT_STATUS: Record<string, string> = {
     "Red when more than {slow} behind; a snapshot older than {stale} doesn't count. Both lines are this site's own — Polymarket doesn't say what's normal. This reading is fetched live while the page is open, at most once a minute site-wide; the curve below comes from the engine's own once-a-minute check.",
 
   // 展示页的数据(第二轮 U11,2026-11-04,app/status/DisplayLoopsSection.tsx)。
-  // 前九条是 app/loopMeta.ts 的 DISPLAY_LOOP_META,以变量传进 t(),coverage 闸扫不到 ——
+  // 前十一条是 app/loopMeta.ts 的 DISPLAY_LOOP_META,以变量传进 t(),coverage 闸扫不到 ——
   // app/loopRegistry.test.ts 另有一条守着。
   持仓快照: "Holdings snapshot",
   每小时: "hourly",
@@ -175,6 +175,9 @@ export const DICT_STATUS: Record<string, string> = {
   "每天 UTC 0–6 点": "daily, 00:00–06:00 UTC",
   "脉搏「未平仓量」停在旧的一天":
     "Market Pulse's “Open interest” stays on an old day",
+  重仓市场结算进度: "Resolution progress of top holdings",
+  "持仓榜上的挑战期、争议中标记停在旧状态":
+    "The holdings board's challenge-window and dispute marks stay on an old state",
   "展示页的数据 · 不计入整体状态":
     "Display-page data · not counted in the overall status",
   数据更新: "Data age",
@@ -192,8 +195,8 @@ export const DICT_STATUS: Record<string, string> = {
   这一天一个市场都没存下: "No market stored for this day",
   "{f} / {n} 个钱包": "{f} / {n} wallets",
   "{f} / {n} 个市场": "{f} / {n} markets",
-  "这三条循环只喂展示页，刻意不打心跳：停了不让 /api/health 变红，告警、信号和投递照常。":
-    "These three loops only feed display pages and deliberately send no heartbeat: if they stop, /api/health stays green and alerts, signals and deliveries carry on.",
+  "这几条循环只喂展示页，刻意不打心跳：停了不让 /api/health 变红，告警、信号和投递照常。":
+    "These loops only feed display pages and deliberately send no heartbeat: if they stop, /api/health stays green and alerts, signals and deliveries carry on.",
   "过期线就是各页面自己标「数据旧了」的那条；「数据更新」是数据多旧 / 允许多旧。":
     "Each stale line is the one that page itself uses to flag its data as old; “Data age” reads how old / how old it may get.",
   "表内的 — 是「判不了」不是零：还没有这一轮或这份数据。":

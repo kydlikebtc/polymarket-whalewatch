@@ -936,6 +936,18 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS upstream_lag (minute INTEGER PRIMARY KEY, checked_at INTEGER NOT NULL, verdict TEXT NOT NULL, lag_sec REAL, worst TEXT);
   `);
+  // 重仓市场结算进度(2026-11-04,lib/holdingsSettlement.ts)。settlement_watch 一行 =
+  // 持仓榜前列一个市场最近一次查到的 UMA 结算进度(/v2/resolutions),phase_since 是
+  // 本站第一次看到这个状态的那一轮,next_check_at 为 NULL = 已结算、不再查;可以重建
+  // (下一轮重新查)。settlement_changes 是每次状态变了记一行(第一次看到就已在挑战期、
+  // 争议中或已结算的也记),留 90 天,给个人规则的结算事件用;删了补不回来。都只展示,
+  // 不进告警、信号和战绩,结算判定仍只看 gamma。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settlement_watch (condition_id TEXT PRIMARY KEY, phase TEXT NOT NULL, status TEXT, verdict TEXT, contested INTEGER NOT NULL DEFAULT 0, extended_review INTEGER NOT NULL DEFAULT 0, expected_at INTEGER, updated_at INTEGER, resolved_at INTEGER, was_arbitrated INTEGER, phase_since INTEGER NOT NULL, checked_at INTEGER NOT NULL, next_check_at INTEGER);
+    CREATE TABLE IF NOT EXISTS settlement_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, condition_id TEXT NOT NULL, at INTEGER NOT NULL, from_phase TEXT, to_phase TEXT NOT NULL, verdict TEXT, contested INTEGER NOT NULL DEFAULT 0, title TEXT);
+    CREATE INDEX IF NOT EXISTS idx_settlement_changes_at ON settlement_changes(at);
+    CREATE INDEX IF NOT EXISTS idx_settlement_changes_condition ON settlement_changes(condition_id, at);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
