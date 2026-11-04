@@ -458,7 +458,7 @@ export default function WalletPage() {
                     : `kpi-value ${data.stats.netPnl < 0 ? "down" : "up"}`
                 }
                 title={t(
-                  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致。不扣手续费，也不含返佣和奖励；扣费后的全口径见下方「盈亏拆解」",
+                  "Polymarket 主页口径净盈亏（已实现 + 当前持仓浮动盈亏），取自官方 user-pnl 曲线，与主页 Profit/loss 一致，评分用的就是它。不扣手续费，也不含返佣和奖励；扣费后的全口径在这张卡最后一行，拆开看见下方「盈亏拆解」",
                 )}
               >
                 {data.stats?.netPnl != null ? (
@@ -471,6 +471,21 @@ export default function WalletPage() {
                 {t("已结算 ROI")}{" "}
                 {data.stats?.roi != null ? (
                   `${(data.stats.roi * 100).toFixed(1)}%`
+                ) : (
+                  <Dash />
+                )}
+              </div>
+              {/* 全口径和评分并存(2026-11-03):同一次 user-pnl 读数里的
+                  economic_pnl,只展示。大数字留给评分读的那个口径。 */}
+              <div
+                className="kpi-sub"
+                title={t(
+                  "全口径盈亏：扣了手续费，算上返佣和奖励（官方 economic_pnl）。只展示，和评分并存；评分按上面的净盈亏算。",
+                )}
+              >
+                {t("全口径")}{" "}
+                {data.stats?.economicPnl != null ? (
+                  fmtSignedUsdCompact(data.stats.economicPnl)
                 ) : (
                   <Dash />
                 )}

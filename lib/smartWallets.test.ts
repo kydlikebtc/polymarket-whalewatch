@@ -524,6 +524,24 @@ describe("getAllSmartTags", () => {
     expect(map.get("0xok")?.isMarketMaker).toBeFalsy();
     expect(map.get("0xnostats")?.isMarketMaker).toBeFalsy(); // 无统计=不剥夺
   });
+
+  it("carries the all-in P/L from wallet_stats beside the score's net P/L, matched on the lower-cased address", () => {
+    const db = openDb(":memory:");
+    db.prepare(
+      `INSERT INTO smart_wallets (address, score, realized_pnl, is_whitelist)
+       VALUES ('0xaaa', 80, 1000, 0), ('0xMiXeD', 50, 300, 1), ('0xnostats', 60, 200, 0)`,
+    ).run();
+    db.prepare(
+      "INSERT INTO wallet_stats (wallet, realized_pnl, economic_pnl) VALUES ('0xaaa', 1000, 1250), ('0xmixed', 300, -40)",
+    ).run();
+    const map = getAllSmartTags(db);
+    expect(map.get("0xaaa")).toMatchObject({ netPnl: 1000, economicPnl: 1250 });
+    // A hand-added mixed-case row still finds its stats row.
+    expect(map.get("0xMiXeD")).toMatchObject({ netPnl: 300, economicPnl: -40 });
+    expect(map.get("0xnostats")?.economicPnl).toBeNull();
+    // Display only: the score is untouched.
+    expect(map.get("0xaaa")?.score).toBe(80);
+  });
 });
 
 describe("getSmartPoolStatus", () => {

@@ -220,6 +220,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Departed members' records stay in a separate bucket against survivorship bias: purging underperformers never beautifies the pool's history.",
   "大赢家只是线索：短期的大赢和榜单名次运气成分大，这里不写候选、不进漏斗，入池仍只走准入闸门。":
     "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate.",
+  "池表的全口径盈亏扣了手续费、算上返佣和奖励，只展示；评分、准入和告警都按净盈亏（主页口径）算，两者并存，不是二选一。":
+    "The pool table's all-in P/L is after fees, with rebates and rewards, and is shown only; the score, admission and alerts all use net PnL (the profile basis). The two sit side by side; neither replaces the other.",
 
   // -------- 聪明钱自测
   "把你自己的钱包放进同一把尺子——按池准入口径领一份判决书。":
@@ -314,8 +316,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "A click-to-load smart-money self-test verdict block at the bottom.",
   "从任何表格的钱包短地址点入（无独立索引页）；限流或上游故障时自动降级到本地留存数据并倒计时重试。":
     "Enter from any table's short address (there is no index page); on rate limits or upstream failure it degrades to locally stored data and auto-retries on a countdown.",
-  "净盈亏是 Polymarket 主页口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和，也不扣手续费、不含返佣和奖励。":
-    "Net P/L is Polymarket's profile basis (realized + unrealized on open positions), matching the profile's Profit/loss — not a sum of settled positions, and it neither deducts fees nor includes rebates and rewards.",
+  "净盈亏是 Polymarket 主页口径（已实现 + 持仓浮动），与主页 Profit/loss 一致——不是已结算之和，也不扣手续费、不含返佣和奖励；评分用的就是它。卡上最后一行的全口径扣了手续费、算上返佣和奖励，只展示，和评分并存。":
+    "Net P/L is Polymarket's profile basis (realized + unrealized on open positions), matching the profile's Profit/loss — not a sum of settled positions, and it neither deducts fees nor includes rebates and rewards; it is what the score uses. The all-in line at the bottom of that card is after fees, with rebates and rewards: shown alongside the score, never in it.",
   "盈亏拆解里返佣和奖励占一半以上 = 钱主要不是靠判断方向赚的；做市商赚的点差仍算在买卖里，分不出来。拆解只展示，不进评分。":
     "If rebates and rewards are more than half the profit in the P/L breakdown, the money mostly did not come from calling direction; a market maker's spread still counts as trading and cannot be split out. The breakdown is display-only and not part of the score.",
   "「—」= 判不了：战绩截断（只能取到按盈亏排序的赢家切片）或高频做市商（胜率口径无意义）。":

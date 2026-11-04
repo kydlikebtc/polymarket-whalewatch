@@ -78,6 +78,13 @@ export interface WalletStats {
   truncated: boolean; // hit the page cap — the record is incomplete, so winRate/roi are null (unreliable)
   marketsTraded: number | null; // distinct markets ever traded (data-api user-stats); high = automated operator
   isMarketMaker: boolean; // marketsTraded >= MARKET_MAKER_MIN_MARKETS — win rate skipped, wallet labeled
+  // All-in P/L (`economic_pnl` from the same user-pnl read as netPnl): after
+  // fees, plus rebates and rewards. DISPLAY ONLY — it sits beside the score,
+  // never in it: the score, admission and alerts keep reading netPnl (kyd,
+  // 2026-11-03: the score and economic_pnl coexist). Optional so records built
+  // before it existed (fixtures, the cache before its first refresh) stay
+  // valid; absent or null = unknown, never zero.
+  economicPnl?: number | null;
 }
 
 // v1 /closed-positions → /v2/positions?status=CLOSED (exited positions; v2's
@@ -265,12 +272,21 @@ export async function fetchResolvedOpenPositions(
 // cache too, so which layer held the old copy is not settled. A never-seen URL
 // gets past either. v2 ignores unknown params.
 //
+// The same points carry `economic_pnl` (after fees, plus rebates and rewards;
+// identities in lib/walletPnl.ts). It comes back beside `trade_pnl` at no extra
+// request, for display only: the score and every gate keep `trade_pnl`.
+//
 // A point's amount is `null` while its source is not covered yet ("never
-// zero"), so the newest numeric `trade_pnl` wins. Returns null when there is
-// none (the caller falls back to the settled realized sum). Throws only on a
-// non-transient HTTP failure (fetchWithRetry already retries transient 5xx);
-// the caller catches that.
-export async function fetchUserPnl(wallet: string): Promise<number | null> {
+// zero"), so for each field the newest numeric value wins. A field with none
+// comes back null (for `tradePnl` the caller then falls back to the settled
+// realized sum). Throws only on a non-transient HTTP failure (fetchWithRetry
+// already retries transient 5xx); the caller catches that.
+export interface UserPnlNow {
+  tradePnl: number | null;
+  economicPnl: number | null;
+}
+
+export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
   const cb =
     Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
   const url = dataApiV2Url("/user-pnl", {
@@ -289,10 +305,20 @@ export async function fetchUserPnl(wallet: string): Promise<number | null> {
     data?: { points?: unknown } | null;
   } | null;
   const points = raw?.data?.points;
-  if (!Array.isArray(points)) return null;
+  if (!Array.isArray(points)) return { tradePnl: null, economicPnl: null };
+  return {
+    tradePnl: newestNumber(points, "trade_pnl"),
+    economicPnl: newestNumber(points, "economic_pnl"),
+  };
+}
+
+function newestNumber(
+  points: unknown[],
+  field: "trade_pnl" | "economic_pnl",
+): number | null {
   // Oldest first, per the reference.
   for (let i = points.length - 1; i >= 0; i--) {
-    const v = (points[i] as { trade_pnl?: unknown } | null)?.trade_pnl;
+    const v = (points[i] as Record<string, unknown> | null)?.[field];
     if (typeof v === "number" && Number.isFinite(v)) return v;
   }
   return null;
@@ -335,6 +361,7 @@ export function computeWalletStats(
   resolvedOpen: ResolvedOpenPosition[] = [],
   netPnl?: number | null,
   marketsTraded: number | null = null,
+  economicPnl: number | null = null,
 ): WalletStats {
   let wins = 0;
   let settledRealized = 0; // realized gains over settled positions (roi numerator)
@@ -367,13 +394,16 @@ export function computeWalletStats(
     truncated,
     marketsTraded,
     isMarketMaker: isMarketMaker(marketsTraded),
+    // No fallback: the settled sum is neither after fees nor inclusive of
+    // rebates, so an unknown all-in figure stays unknown.
+    economicPnl,
   };
 }
 
 async function fetchWalletStats(wallet: string): Promise<WalletStats> {
   // Two cheap probes first: distinct markets (/v2/user-stats) to classify
   // market makers, and the authoritative net P/L (/v2/user-pnl).
-  const [marketsTraded, netPnl] = await Promise.all([
+  const [marketsTraded, pnlNow] = await Promise.all([
     fetchMarketsTraded(wallet).catch((e) => {
       console.warn(`[walletStats] user-stats fetch failed for ${wallet}:`, e);
       return null;
@@ -385,6 +415,8 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
       return null;
     }),
   ]);
+  const netPnl = pnlNow?.tradePnl ?? null;
+  const economicPnl = pnlNow?.economicPnl ?? null;
 
   // Market maker → its win rate is meaningless AND its settled record runs to
   // thousands of positions (it would come back truncated, winRate null, anyway);
@@ -400,6 +432,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
       truncated: false,
       marketsTraded,
       isMarketMaker: true,
+      economicPnl,
     };
   }
 
@@ -414,6 +447,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
     open.positions,
     netPnl,
     marketsTraded,
+    economicPnl,
   );
 }
 
@@ -454,12 +488,12 @@ export async function getWalletStats(
   } = opts;
   const distinct = [...new Set(wallets.map((w) => w.toLowerCase()))];
   const sel = db.prepare(
-    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at FROM wallet_stats WHERE wallet = ?",
+    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, fetched_at FROM wallet_stats WHERE wallet = ?",
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO wallet_stats
-       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const result: Record<string, WalletStats | null> = {};
   const misses: string[] = [];
@@ -472,6 +506,7 @@ export async function getWalletStats(
           settled_count: number;
           truncated: number;
           markets_traded: number | null;
+          economic_pnl: number | null;
           fetched_at: number;
         }
       | undefined;
@@ -485,6 +520,9 @@ export async function getWalletStats(
         truncated: !!row.truncated,
         marketsTraded: row.markets_traded,
         isMarketMaker: isMarketMaker(row.markets_traded),
+        // NULL on rows cached before the column existed: unknown until the
+        // row's next refresh (the 24h TTL), not a reason to refetch early.
+        economicPnl: row.economic_pnl,
       };
     } else {
       misses.push(w);
@@ -517,6 +555,7 @@ export async function getWalletStats(
         s.settledCount,
         s.truncated ? 1 : 0,
         s.marketsTraded,
+        s.economicPnl ?? null,
         nowSec,
       );
     }

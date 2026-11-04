@@ -23,6 +23,11 @@ export interface SmartTag {
   // but are DISENFRANCHISED from consensus/disagreement voting (P0.5).
   // Optional: absent (per-wallet lookups, old constructions) = not an MM.
   isMarketMaker?: boolean;
+  // All-in P/L (wallet_stats.economic_pnl: after fees, plus rebates and
+  // rewards) for the pool tables, beside the score. Display only: nothing that
+  // scores, gates or alerts reads it. Filled by getAllSmartTags; absent or
+  // null = unknown.
+  economicPnl?: number | null;
 }
 
 // Incomplete-record haircut on the win-rate axis. walletStats already merges
@@ -513,12 +518,17 @@ export function getAllSmartTags(db: DB): Map<string, SmartTag> {
   // LEFT JOIN: a pool wallet with no wallet_stats row (enrichment pending or
   // skipped) keeps full voting rights — disenfranchisement needs EVIDENCE of
   // market-making, not the absence of stats.
+  // The all-in P/L joins on lower(address) (wallet_stats keys are lower case;
+  // hand-added whitelist rows can be mixed case) so the pool table finds it
+  // for every row. The markets_traded join is left exact on purpose: widening
+  // it would change which members vote in consensus, a published signal.
   const rows = db
     .prepare(
       `SELECT sw.address, sw.score, sw.win_rate, sw.realized_pnl, sw.is_whitelist,
-              ws.markets_traded
+              ws.markets_traded, wsl.economic_pnl
        FROM smart_wallets sw
-       LEFT JOIN wallet_stats ws ON ws.wallet = sw.address`,
+       LEFT JOIN wallet_stats ws ON ws.wallet = sw.address
+       LEFT JOIN wallet_stats wsl ON wsl.wallet = lower(sw.address)`,
     )
     .all() as {
     address: string;
@@ -527,6 +537,7 @@ export function getAllSmartTags(db: DB): Map<string, SmartTag> {
     realized_pnl: number | null;
     is_whitelist: number;
     markets_traded: number | null;
+    economic_pnl: number | null;
   }[];
   const out = new Map<string, SmartTag>();
   for (const r of rows) {
@@ -538,6 +549,7 @@ export function getAllSmartTags(db: DB): Map<string, SmartTag> {
       isMarketMaker:
         r.markets_traded != null &&
         r.markets_traded >= MARKET_MAKER_MIN_MARKETS,
+      economicPnl: r.economic_pnl,
     });
   }
   return out;

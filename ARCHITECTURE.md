@@ -178,7 +178,9 @@ The clients also carry the field-tested facts that are easy to get wrong:
   by realized PnL, highest first, plus the `OPEN` list for resolved positions that were never closed). That is
   one request each on v2, where v1 needed 20 pages of 50. It takes net P&L from the cumulative `/v2/user-pnl`
   series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
-  shows.
+  shows. The same read gives `economic_pnl` (after fees, with rebates and rewards), cached beside it in
+  `wallet_stats.economic_pnl` and shown next to the score on the dossier, the `/discovery` pool table and the
+  whitelist dialog. Nothing that scores, gates or alerts reads it.
 - `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
   `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
   request time; `interval=max` returns the same series) and `/v2/user-stats` for the join date, biggest win

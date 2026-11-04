@@ -184,8 +184,11 @@ export const DICT_DISCOVERY: Record<string, string> = {
   "暂无 —— 候选通过准入审查（复发 ≥3 + 战绩闸）或分类榜播种后出现在这里":
     "Empty — wallets appear here after a candidate passes admission (recurrence ≥3 + the track-record gate) or a category board seeds them",
   // 卡底琥珀条压到一行：两种 — 成因用最短句式列全
-  "— 是「判不了」不是零：评分 / 胜率 / 净盈亏 = 尚无战绩快照；最近确认 = 来源未记录时间。":
-    "A — means “can't be judged”, not zero: score / win rate / net PnL = no track-record snapshot yet; last confirmed = the source recorded no time.",
+  "— 是「判不了」不是零：评分 / 胜率 / 净盈亏 / 全口径盈亏 = 尚无战绩快照；最近确认 = 来源未记录时间。":
+    "A — means “can't be judged”, not zero: score / win rate / net PnL / all-in P/L = no track-record snapshot yet; last confirmed = the source recorded no time.",
+  // 全口径盈亏列(2026-11-03,池表与白名单弹窗共用;列名「全口径盈亏」由 wallet 分片供给)
+  "扣了手续费，算上返佣和奖励（官方 economic_pnl）。只展示，评分按左边的净盈亏算。":
+    "After fees, with rebates and rewards (Polymarket's economic_pnl). Shown only; the score uses the net PnL to its left.",
 
   // 标签说明弹窗(词表正文 name/kind/detail 的译文由 glossary 分片供给)
   钱包标签说明: "Wallet tag guide",
