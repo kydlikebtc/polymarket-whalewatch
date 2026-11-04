@@ -50,9 +50,9 @@ const wallet = (ctx: DiscordMessageContext, address: string) => link(text(addres
   ? `${ctx.publicUrl}/wallet/${encodeURIComponent(address)}` : `https://polymarket.com/profile/${encodeURIComponent(address)}`);
 const title = (value: unknown) => `**${text(value) || "未命名市场"}**`;
 
-function finish(blocks: string[], ctx: DiscordMessageContext, scope?: string): string {
+function finish(blocks: string[], ctx: DiscordMessageContext, scope?: string, disclaimer = SIGNAL_DISCLAIMER): string {
   const at = Number.isSafeInteger(ctx.emittedAt) && ctx.emittedAt >= 0 ? `记录 <t:${ctx.emittedAt}:f>` : null;
-  const footer = [scope ? `口径：${scope}` : null, join([ctx.url ? link(ctx.linkLabel ?? "查看市场", ctx.url) : null, at]), SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+  const footer = [scope ? `口径：${scope}` : null, join([ctx.url ? link(ctx.linkLabel ?? "查看市场", ctx.url) : null, at]), disclaimer].filter(Boolean).join("\n");
   const budget = 1800 - footer.length - 2;
   const body: string[] = [];
   for (const block of blocks.filter(Boolean)) {
@@ -105,6 +105,25 @@ export function composeDiscordAlert(p: Payload, opts: {
     coverage = known != null && total != null ? `年龄已知 ${known}/${total}（敞口过线钱包）；缓存覆盖，未知不计` : "钱包年龄来自缓存，未知不计";
   }
   return finish([`**${head}**\n${title(p.title)}`, facts, ages, ...roster], ctx, coverage);
+}
+
+/**
+ * 个人规则的研究读数(第二轮 N1:持仓变动、结算进度、组合单、大赢家)。不是信号,所以尾巴
+ * 不用信号那句免责,由调用方给。正文逐行装,装不下停在「更多明细见详情」,不切半行;
+ * 行里的「YYYY-MM-DD HH:MM UTC」换成 Discord 的本地时间。
+ */
+export function composeDiscordResearch(r: { head: string; title: string; lines: string[]; disclaimer: string }, ctx: DiscordMessageContext): string {
+  const body: string[] = [];
+  let used = 0;
+  for (const line of r.lines.map(l => text(l, 240)).filter(Boolean)) {
+    if (used + line.length + 1 > 1000) { body.push("… 更多明细见详情"); break; }
+    body.push(line.replace(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/g, (m, d: string, t: string) => {
+      const sec = Date.parse(`${d}T${t}:00Z`) / 1000;
+      return Number.isSafeInteger(sec) ? `<t:${sec}:f>` : m;
+    }));
+    used += line.length + 1;
+  }
+  return finish([`**${text(r.head, 64)}**\n${title(r.title)}`, body.join("\n")], ctx, undefined, r.disclaimer);
 }
 
 export function composeDiscordDiscovery(address: string, source: string | null, ctx: DiscordMessageContext): string {

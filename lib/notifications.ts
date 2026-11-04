@@ -5,10 +5,23 @@ import { getUser } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
 
-export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly"] as const;
+/**
+ * 研究读数(第二轮 N1,2026-11-04):持仓变动、重仓市场结算进度、组合单、大赢家。数据都是
+ * 只展示的那几页的,kyd 11-04 定了可以进个人规则,但每条都标「研究读数，不是信号」、
+ * 不进 /record、不算战绩;事件从本地表来(lib/personalEvents.ts),频道路由不收它们。
+ */
+export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner"] as const;
+export type ResearchKind = (typeof RESEARCH_KINDS)[number];
+export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", ...RESEARCH_KINDS] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+/**
+ * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉
+ * 几个市场的事件(组合单的各条腿):规则填的市场 ID 碰到其中一个就算。
+ */
+export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[] };
 export const WatchRuleInput = z.object({
   id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(80),
-  kinds: z.array(z.enum(NOTIFICATION_KINDS)).min(1).max(9),
+  kinds: z.array(z.enum(NOTIFICATION_KINDS)).min(1).max(NOTIFICATION_KINDS.length),
   categories: z.array(z.string().trim().min(1).max(80)).max(20).default([]),
   minUsd: z.number().finite().min(0).max(1e12).default(0),
   minWallets: z.number().int().min(0).max(10000).default(0),
@@ -76,18 +89,22 @@ export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = n
 export function removeWatchRule(db: DB, userId: number, id: number) {
   return db.prepare("DELETE FROM watch_rules WHERE id=? AND owner_user_id=?").run(id, userId).changes > 0;
 }
-export function matchWatchRule(rule: WatchRule, event: DiscordEvent) {
+export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   if (!rule.active || event.emittedAt <= rule.startsAt || !rule.kinds.includes(event.kind)) return false;
   if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;
-  if (rule.conditionId && event.conditionId !== rule.conditionId) return false;
+  if (rule.conditionId) {
+    // 大小写不当回事:同一个 condition id,用户粘过来的和事件里的写法可能不一样。
+    const want = rule.conditionId.toLowerCase();
+    if (event.conditionId?.toLowerCase() !== want && !event.conditionIds?.some(c => c.toLowerCase() === want)) return false;
+  }
   if (rule.wallet && !event.wallets.some(w => w.toLowerCase() === rule.wallet!.toLowerCase())) return false;
   if (rule.strategyIds.length && (event.strategyId == null || !rule.strategyIds.includes(event.strategyId))) return false;
   return true;
 }
 
-export function enqueueNotifications(db: DB, events: DiscordEvent[], nowSec = nowSeconds()) {
+export function enqueueNotifications(db: DB, events: NotificationEvent[], nowSec = nowSeconds()) {
   const owners = db.prepare("SELECT DISTINCT owner_user_id AS id FROM watch_rules WHERE active=1").all() as { id: number }[];
   return db.transaction(() => {
     let queued = 0;
@@ -116,13 +133,13 @@ export function enqueueNotifications(db: DB, events: DiscordEvent[], nowSec = no
 export function listNotifications(db: DB, userId: number, nowSec = nowSeconds()): Notice[] {
   const delay = notificationLimits(db, userId, nowSec).delaySec;
   const rows = db.prepare("SELECT * FROM user_notifications WHERE owner_user_id=? AND available_at<=? AND emitted_at<=? ORDER BY emitted_at DESC,id DESC LIMIT 100").all(userId, nowSec, nowSec - delay) as { id: number; event_key: string; kind: string; event_json: string; emitted_at: number; available_at: number; read_at: number | null }[];
-  return rows.map(r => { const e = JSON.parse(r.event_json) as DiscordEvent; return { id: r.id, eventKey: r.event_key, kind: r.kind, title: e.title, content: e.content, url: e.url, emittedAt: r.emitted_at, availableAt: r.available_at, readAt: r.read_at }; });
+  return rows.map(r => { const e = JSON.parse(r.event_json) as NotificationEvent; return { id: r.id, eventKey: r.event_key, kind: r.kind, title: e.title, content: e.content, url: e.url, emittedAt: r.emitted_at, availableAt: r.available_at, readAt: r.read_at }; });
 }
 export function markNotificationRead(db: DB, userId: number, id: number, nowSec = nowSeconds()) {
   return db.prepare("UPDATE user_notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND owner_user_id=? AND available_at<=?").run(nowSec, id, userId, nowSec).changes > 0;
 }
 
-function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord", event: DiscordEvent, at: number): string | null {
+function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord", event: NotificationEvent, at: number): string | null {
   const user = getUser(db, userId), limits = notificationLimits(db, userId, at);
   if (!user || user.status !== "active" || !limits.privateChannels || event.emittedAt < at - 86400) return null;
   if (event.strategyId != null) {
@@ -132,7 +149,7 @@ function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord
   if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>r.channels.includes(channel)&&matchWatchRule(r,event))) return null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
 }
-export async function drainNotificationJobs(db: DB, send: (channel: "telegram" | "discord", recipientId: string, event: DiscordEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
+export async function drainNotificationJobs(db: DB, send: (channel: "telegram" | "discord", recipientId: string, event: NotificationEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
   const clock = typeof time === "function" ? time : () => time;
   const startedAt = clock();
   db.prepare("UPDATE notification_jobs SET status='uncertain',lease_until=NULL,last_error='Delivery outcome unknown; inspect destination before resending' WHERE status='sending' AND lease_until<=?").run(startedAt);
@@ -144,7 +161,7 @@ export async function drainNotificationJobs(db: DB, send: (channel: "telegram" |
     if (!enabledChannels.includes(job.channel)) continue;
     const user = getUser(db, job.owner_user_id);
     const limits = notificationLimits(db, job.owner_user_id, nowSec);
-    const event = JSON.parse(job.event_json) as DiscordEvent;
+    const event = JSON.parse(job.event_json) as NotificationEvent;
     const recipient = currentRecipient(db,job.owner_user_id,job.channel,event,nowSec);
     if (!user || !recipient) {
       db.prepare("UPDATE notification_jobs SET status='cancelled',last_error='Subscription or channel no longer eligible' WHERE id=?").run(job.id); continue;

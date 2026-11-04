@@ -11,7 +11,12 @@ type Billing = { membership: { effectivePlan: string; planUntil: number | null }
 type Rule = { id: number; name: string; kinds: string[]; categories: string[]; minUsd: number; minWallets: number; conditionId?: string | null; wallet?: string | null; strategyIds: number[]; channels: string[]; active: boolean };
 type Notice = { id: number; title: string; content: string; url: string | null; kind: string; emittedAt: number; readAt: number | null };
 type Monitoring = { rules: Rule[]; notifications: Notice[]; limits: { rules: number; hourlyMessages: number; delaySec: number; privateChannels: boolean }; kinds: string[]; strategies: { id: number; name: string }[]; delivery: { channel: string; status: string; count: number }[] };
-const KIND_LABELS: Record<string, [string, string]> = { large: ["大额成交", "Large trades"], consensus: ["聪明钱共识", "Smart consensus"], cohort: ["同批新钱包", "New wallet cohorts"], discovery: ["聪明钱发现", "Smart discovery"], strategy_entry: ["策略进场", "Strategy entries"], strategy_settle: ["策略结算", "Strategy settlements"], pulse: ["市场日榜", "Market pulse"], scorecard: ["每日战报", "Daily scorecard"], weekly: ["每周报告", "Weekly report"] };
+const KIND_LABELS: Record<string, [string, string]> = { large: ["大额成交", "Large trades"], consensus: ["聪明钱共识", "Smart consensus"], cohort: ["同批新钱包", "New wallet cohorts"], discovery: ["聪明钱发现", "Smart discovery"], strategy_entry: ["策略进场", "Strategy entries"], strategy_settle: ["策略结算", "Strategy settlements"], pulse: ["市场日榜", "Market pulse"], scorecard: ["每日战报", "Daily scorecard"], weekly: ["每周报告", "Weekly report"], holding_move: ["持仓变动", "Holding moves"], settlement: ["结算进度", "Resolution progress"], combo: ["组合单", "Combos"], big_winner: ["大赢家", "Big winners"] };
+// 研究读数(第二轮 N1):只展示的那几页的数据,推送里每条都标「研究读数，不是信号」,不进战绩。
+const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner"];
+// 从钱包 / 市场页点「关注」进来时默认勾上的事件:钱包看它自己的动作,市场看市场上发生的事。
+const WALLET_KINDS = ["large", "consensus", "discovery", "holding_move", "big_winner"];
+const MARKET_KINDS = ["large", "consensus", "holding_move", "settlement", "combo"];
 const freshRule = (): Omit<Rule, "id"> & { id?: number } => ({ name: "", kinds: ["consensus"], categories: [], minUsd: 0, minWallets: 0, conditionId: null, wallet: null, strategyIds: [], channels: ["inbox"], active: true });
 export function displayMoney(p: Pick<Product, "amountMinor" | "currency" | "currencyDecimals">) { return `${(p.amountMinor / 10 ** p.currencyDecimals).toLocaleString(undefined, { maximumFractionDigits: p.currencyDecimals })} ${p.currency.toUpperCase()}`; }
 async function request<T>(url: string, body?: unknown): Promise<T> {
@@ -51,7 +56,7 @@ export default function ServiceCenter({ section }: { section: Section }) {
     if (section !== "monitoring") return;
     const params = new URLSearchParams(window.location.search);
     const kind = params.get("kind"); const wallet = params.get("wallet"); const market = params.get("market");
-    if (kind || wallet || market) setDraft({ ...freshRule(), name: wallet ? "钱包关注" : market ? "市场关注" : "信号订阅", kinds: kind && KIND_LABELS[kind] ? [kind] : ["large", "consensus", "discovery"], wallet, conditionId: market });
+    if (kind || wallet || market) setDraft({ ...freshRule(), name: wallet ? "钱包关注" : market ? "市场关注" : "信号订阅", kinds: kind && KIND_LABELS[kind] ? [kind] : wallet ? WALLET_KINDS : market ? MARKET_KINDS : ["large", "consensus", "discovery"], wallet, conditionId: market });
   }, [section]);
   async function act(fn: () => Promise<void>) { setBusy(true); setError(""); setMessage(""); try { await fn(); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Request failed"); } finally { setBusy(false); } }
   const date = (sec: number) => new Date(sec * 1000).toLocaleString(lang === "zh" ? "zh-CN" : "en-US");
@@ -91,7 +96,9 @@ export default function ServiceCenter({ section }: { section: Section }) {
       <form className="ds-card service-form" onSubmit={e => { e.preventDefault(); void act(async () => { await request("/api/me/notifications", { action: "save", rule: {...draft,categories:draft.categories.map(s=>s.trim()).filter(Boolean)} }); setDraft(freshRule()); setMessage(text("监控规则已保存", "Monitoring rule saved")); }); }}>
         <h3>{draft.id ? text("编辑监控", "Edit monitor") : text("新建监控", "New monitor")}</h3>
         <label>{text("名称", "Name")}<input className="ds-input" required maxLength={80} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
-        <fieldset><legend>{text("接收事件", "Events")}</legend><div className="service-checks">{monitoring.kinds.map(k => <label key={k}><input type="checkbox" checked={draft.kinds.includes(k)} onChange={() => toggle("kinds", k)} /> {kindLabel(k)}</label>)}</div></fieldset>
+        <fieldset><legend>{text("接收事件", "Events")}</legend><div className="service-checks">{monitoring.kinds.map(k => <label key={k}><input type="checkbox" checked={draft.kinds.includes(k)} onChange={() => toggle("kinds", k)} /> {kindLabel(k)}</label>)}</div>
+          {monitoring.kinds.some(k => RESEARCH_KINDS.includes(k)) && <p className="ds-hint">{text("持仓变动、结算进度、组合单、大赢家是研究读数，不是信号：每条消息都会注明，也不进战绩。持仓变动里的清仓要等下一张快照确认没有漏读才推，所以会晚一小时左右；组合单碰到任何一条腿的市场都算命中「市场 ID」；结算进度只看持仓榜前 50 个市场。", "Holding moves, resolution progress, combos and big winners are research readings, not signals: every message says so, and none of them count toward the record. An exit waits for the next snapshot to confirm it was not a missed read, so it arrives about an hour later; a combo matches the market ID if any of its legs is that market; resolution progress covers the top 50 markets on the holdings board.")}</p>}
+        </fieldset>
         <div className="service-grid">
           <label>{text("最低金额（美元）", "Minimum USD")}<input className="ds-input" type="number" min="0" value={draft.minUsd} onChange={e => setDraft({ ...draft, minUsd: Number(e.target.value) })} /></label>
           <label>{text("最少钱包数", "Minimum wallets")}<input className="ds-input" type="number" min="0" value={draft.minWallets} onChange={e => setDraft({ ...draft, minWallets: Number(e.target.value) })} /></label>
