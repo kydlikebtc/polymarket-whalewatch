@@ -35,7 +35,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
 | `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
 | `get_holdings_moves`    | yes, realtime       | Opens, adds, trims and exits between hourly holdings snapshots                             |
-| `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results                        |
+| `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results, plus a settled record |
 | `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
 | `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
@@ -61,6 +61,9 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.4: `get_combo_radar` describes the new `record` block: settled combos' actual all-win rate against
+  the average fill price and leg product, by leg count and same-game vs cross-game, with 95% ranges
+  clustered by decision day (`verdict` reads `thin` under 30 days).
 - 0.3.3: `get_holdings_board` takes `settlement=active` and describes the new per-market `settlement`
   field (UMA resolution progress of the top 50 markets); `get_display_loops` lists the fourth loop.
 - 0.3.2: `get_display_loops`, the status page's display-only loops (holdings snapshot, combo intake,

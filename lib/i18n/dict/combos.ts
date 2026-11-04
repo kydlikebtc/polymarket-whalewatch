@@ -9,8 +9,10 @@ export const DICT_COMBOS: Record<string, string> = {
     "Collection floor: a fill of at least {min} (shares × price). The engine reads the trade feed every minute. A new combo's legs are looked up once through the wallet that traded it; an unsettled combo is looked up again every {h} hours once one of its legs is past its end time.",
   "「赢了可得」= 股数：这笔押的那边赢了，每股赔 $1（买全中那边就是全中时）。输赢按这笔买的那边算：一条腿输了整单就输；买「不全中」那边的，输赢反过来读。卖出不判输赢。":
     '"Payout" = shares: each share pays $1 if the side this fill bought wins (for the "all win" side, when every leg wins). The result follows that side: one losing leg loses the whole combo, and a fill on the "not all win" side reads the other way round. Sells get no result.',
-  "「腿价乘积」= 查腿那一刻各条腿的价格相乘，即假设各腿互不相关时的全中概率，只给成交后 {m} 分钟内查到的。同一场比赛的几条腿往往相关，所以它不是公平价；成交价比它高出的「溢价」只是参考，未验证。":
-    '"Leg product" = the leg prices multiplied together at the moment the legs were read, i.e. the chance of every leg winning if the legs were independent. It is shown only when the legs were read within {m} minutes of the fill. Legs from the same game are often correlated, so it is not a fair price, and the "premium" of the fill price over it is a reference only, not validated.',
+  "「腿价乘积」= 查腿那一刻各条腿的价格相乘，即假设各腿互不相关时的全中概率，只给成交后 {m} 分钟内查到的。同一场比赛的几条腿往往相关，所以它不是公平价；成交价比它高出的「溢价」只是参考，它和实际全中率比起来怎样，看页底的「结算战绩」。":
+    '"Leg product" = the leg prices multiplied together at the moment the legs were read, i.e. the chance of every leg winning if the legs were independent. It is shown only when the legs were read within {m} minutes of the fill. Legs from the same game are often correlated, so it is not a fair price, and the "premium" of the fill price over it is a reference only. How they compare with the actual all-win rate is in the "Settled record" at the bottom of the page.',
+  "「结算战绩」拿已经结算的组合单对一遍：按腿数、同场 / 跨场分组，比实际全中率、成交价和腿价乘积。每个组合单算一次，只看买全中那边的买入，成交价取它们按股数加权的均价。全中要等最后一条腿，一条腿输了却当场就输，所以要等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等。同一天定输赢的组合单常押着同一批比赛，不能当独立样本：区间按定输赢的天数算，不到 {n} 天只标样本不足。不计手续费。":
+    'The "Settled record" checks combos that have settled: grouped by leg count and by same game or different games, it compares the actual all-win rate with the fill price and the leg product. Each combo counts once, using only buys on the all-win side, priced at their share-weighted average. Winning has to wait for the last leg while one losing leg loses at once, so a combo is counted only {g} days after its last leg ends, whether it won or lost. Combos decided on the same day often bet on the same games, so they are not independent samples: the range is based on the number of days they were decided on, and under {n} days it only reads small sample. Fees are not included.',
   "最近的大额组合单成交：每笔押了哪几条腿、各条腿现在的价格和结算进度，以及最常被组合在一起的市场。":
     "Recent large combo fills: which legs each one bet on, where every leg's price and settlement stand now, and the markets combined most often.",
   每分钟自动刷新: "auto-refreshes every minute",
@@ -69,8 +71,8 @@ export const DICT_COMBOS: Record<string, string> = {
   "另有 {n} 条腿，展开看全部": "{n} more legs; expand to see all",
   "腿价乘积 {p}": "Leg product {p}",
   "溢价 {pct}": "Premium {pct}",
-  "查腿那一刻各条腿的价格相乘（假设各腿互不相关时的全中概率）；同场比赛的腿往往相关，溢价只是参考，未验证。":
-    "The leg prices multiplied at the moment the legs were read (the chance of every leg winning if they were independent). Legs from the same game are often correlated, so the premium is a reference only, not validated.",
+  "查腿那一刻各条腿的价格相乘（假设各腿互不相关时的全中概率）；同场比赛的腿往往相关，溢价只是参考。它和实际全中率比起来怎样，看页底的「结算战绩」。":
+    'The leg prices multiplied at the moment the legs were read (the chance of every leg winning if they were independent). Legs from the same game are often correlated, so the premium is a reference only. How it compares with the actual all-win rate is in the "Settled record" at the bottom of the page.',
   查腿中: "Fetching legs",
   "引擎还没查到这个组合单的腿，下一轮会再查。":
     "The engine has not found this combo's legs yet; the next pass will try again.",
@@ -126,4 +128,58 @@ export const DICT_COMBOS: Record<string, string> = {
   "{k}/{n} 个组合单": "{k}/{n} combos",
   "一个市场在不同组合单里可能押的是不同结果：押得最多、现价都只看被押得最多的那个结果。":
     'Different combos can pick different outcomes of the same market: "Most picked" and "Now" both refer to the outcome picked most often.',
+
+  // 结算战绩(2026-11-04)
+  结算战绩: "Settled record",
+  "近 {d} 天收录、买全中那边的组合单 · 每个组合单算一次 · 不计手续费":
+    "Combos collected in the last {d} days, bought on the all-win side · each combo counts once · fees not included",
+  还没有能进统计的已结算组合单: "No settled combos to count yet",
+  "一个组合单要等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等。":
+    "A combo is counted only {g} days after its last leg ends, whether it won or lost.",
+  "进统计的组合单个数；灰字是它们定输赢的天数，区间按天数算。":
+    "Combos counted; the grey line is how many days they were decided on, which the range is based on.",
+  实际全中率: "Actual all-win rate",
+  "全中的组合单占比；灰字是 95% 区间。":
+    "Share of combos where every leg won; the grey line is the 95% range.",
+  成交价: "Fill price",
+  "全中那边买入的平均成交价，读成概率（0.150 = 15.0%）。":
+    "Average fill price of the all-win buys, read as a probability (0.150 = 15.0%).",
+  腿价乘积: "Leg product",
+  "查腿那一刻各腿价格相乘的平均，只算成交后 {m} 分钟内读到腿价的组合单。":
+    "Average of the leg prices multiplied together when the legs were read, only for combos whose legs were read within {m} minutes of the fill.",
+  "{n} 条腿及以上": "{n}+ legs",
+  同场: "Same game",
+  跨场: "Different games",
+  部分同场: "Partly same game",
+  "所有腿都在同一场比赛（同一个事件）里。":
+    "Every leg is in the same game (the same event).",
+  "每条腿各在一场不同的比赛里。": "Every leg is in a different game.",
+  "有几条腿同场，也有不同场的。": "Some legs share a game and some do not.",
+  "定输赢的天数不到 {n} 天，先不下结论。":
+    "Decided on fewer than {n} days, so no conclusion yet.",
+  偏高: "Too high",
+  偏低: "Too low",
+  对得上: "Matches",
+  "平均成交价高于实际全中率的 95% 区间：买这类组合单的人付多了。":
+    "The average fill price is above the 95% range of the actual all-win rate: buyers of these combos paid too much.",
+  "平均成交价低于实际全中率的 95% 区间：这类组合单定价偏便宜。":
+    "The average fill price is below the 95% range of the actual all-win rate: these combos were priced cheap.",
+  "平均成交价落在实际全中率的 95% 区间里：看不出定价偏差。":
+    "The average fill price is inside the 95% range of the actual all-win rate: no pricing bias shows.",
+  "腿价乘积高于这一批组合单实际全中率的 95% 区间：按各腿互不相关相乘，高估了全中的机会。":
+    "The leg product is above the 95% range of these combos' actual all-win rate: multiplying the legs as if they were independent overstates the chance of every leg winning.",
+  "腿价乘积低于这一批组合单实际全中率的 95% 区间：各腿常常一起中（同场的腿常这样），相乘低估了全中的机会。":
+    "The leg product is below the 95% range of these combos' actual all-win rate: the legs often win together (common for legs from the same game), so multiplying understates the chance.",
+  "腿价乘积落在这一批组合单实际全中率的 95% 区间里。":
+    "The leg product is inside the 95% range of these combos' actual all-win rate.",
+  "95% 区间 {lo}–{hi}": "95% range {lo}–{hi}",
+  "{n} 个组合单": "{n} combos",
+  "这 {n} 个组合单：实际全中率 {rate}（95% 区间 {lo}–{hi}），同一时刻的平均成交价 {price}。":
+    "These {n} combos: actual all-win rate {rate} (95% range {lo}–{hi}); average fill price at the same moment {price}.",
+  "等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等：一条腿输了整单就输，不等的话先输的先进来，会把全中率压低。区间按定输赢的天数算，不到 {n} 天标样本不足。":
+    "A combo is counted {g} days after its last leg ends, whether it won or lost: one losing leg loses the whole combo, so without the wait the early losses would come in first and pull the all-win rate down. The range is based on the number of days the combos were decided on; under {n} days it reads small sample.",
+  "腿价乘积只算成交后 {m} 分钟内读到腿价的组合单，跟这一批自己的全中率比；「—」= 这一组没有这样的组合单。":
+    'The leg product only uses combos whose legs were read within {m} minutes of the fill, compared with those combos\' own all-win rate; "—" = no such combo in this group.',
+  "不计：还没到时间 {pending} 个 · 过了时间还没结算完 {overdue} 个 · 部分赔付 {partial} 个 · 腿结束得太晚、引擎不再刷新 {unobservable} 个 · 没有买全中那边的 {noYesBuy} 个 · 腿还没查到 {noLegs} 个。":
+    "Not counted: not due yet {pending} · past due but not settled {overdue} · partly paid {partial} · legs end too late for the engine to keep checking {unobservable} · no all-win buy {noYesBuy} · legs not looked up yet {noLegs}.",
 };

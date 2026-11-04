@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.3" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.4" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -256,7 +256,7 @@ server.registerTool(
   {
     title: "Combo (parlay) radar",
     description:
-      "Large multi-leg combo fills from the last 7 days (≥$1k, collected every minute, zero upstream) with every leg, the side bought, the result so far and our wallet reading; plus a 24h summary and the markets most often combined. Research read, not a signal. Realtime-tier keys only.",
+      "Large multi-leg combo fills from the last 7 days (≥$1k, collected every minute, zero upstream) with every leg, the side bought, the result so far and our wallet reading; plus a 24h summary, the markets most often combined, and the settled record (`record`): actual all-win rate against the average fill price and leg product, by leg count and same-game vs cross-game, with 95% ranges clustered by decision day (verdict thin under 30 days). Research read, not a signal. Realtime-tier keys only.",
     inputSchema: {
       status: z
         .enum(["all", "open", "settled"])

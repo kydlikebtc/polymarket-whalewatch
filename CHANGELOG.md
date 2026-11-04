@@ -38,6 +38,38 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Combo settled record (「结算战绩」)
+
+`/combos` showed each combo's leg product (the leg prices multiplied, the all-win chance if the legs were
+independent) and the fill's premium over it, labelled unvalidated: nothing compared either price with how often
+combos actually won. The settled record does, from the 90 days of combo tables the engine already keeps.
+
+- **The card.** A 结算战绩 card at the bottom of `/combos` (`lib/comboRecord.ts`). Settled combos grouped by leg
+  count (2 / 3 / 4 / 5+) and by event (same game, different games, partly the same), each with the actual all-win
+  rate and its 95% range, the average fill price, and the average leg product. Each price gets a reading: above
+  the range, inside it, or below it. The card ignores the page's filters, and lists why every other collected
+  combo was left out.
+- **Chosen so the sample cannot lean.** Each combo counts once, using only its all-win buys at their
+  share-weighted price; combos with only against-side buys, or an unknown side, are left out. One losing leg
+  settles a combo at once while a win waits for the last leg, so picking whatever already has a result would let
+  early losses in first. A combo therefore enters only two days after its last leg ends, won or lost. The engine
+  stops refreshing a combo 14 days after its fills, so one whose last leg ends after its first fill plus that
+  window is left out too: its loss would be seen, its win might not. Past-due combos that have not settled
+  (disputes, delays) and partial payouts are counted apart.
+- **Honest ranges.** Combos decided on the same UTC day often bet on the same games, so the Wilson range uses the
+  number of such days as its sample size (`clusteredInterval`, the same correction the alert scorecard uses for
+  markets). Under 30 days every reading is 样本不足 — which is what the card will say for its first month. The leg
+  product is compared on the combos whose legs were read within 30 minutes of a fill, against that subset's own
+  range. Fees are not counted.
+- **Contract.** `/api/combo-radar` (api-access §18) gains an additive `record` block through a named projection,
+  untouched by any parameter, and four more `rules` numbers (`keepDays`, `recordGraceDays`, `recordWindowDays`,
+  `recordMinDays`). MCP server 0.3.4 describes it on `get_combo_radar`. The page's leg-product notes and the
+  guide now point at the card instead of saying "unvalidated".
+
+**Display only.** No alert, signal, consensus or scorecard changes; nothing reaches `/record` or the hashed
+digest. It reads local tables only, memoised per database head and hour. No new tables (still 89); the suite is
+now 3774 tests across 300 files.
+
 ### 2026-11-04 — Telegram bot: wallet cards and the holdings top five
 
 The bot answered market links and nothing else. Someone who saw a wallet on Polymarket had to open the site to

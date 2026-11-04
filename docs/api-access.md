@@ -1378,6 +1378,14 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-11-04** `GET /api/combo-radar`（§18）加 additive 的结算战绩 `record`：已经结算的组合单
+  按腿数（2 / 3 / 4 / 5+）和同场 / 跨场 / 部分同场分组，给实际全中率和它的 95% 区间（按定输赢
+  那天聚类）、平均成交价、成交后不久读到的平均腿价乘积，以及两个价格各落在区间的哪一边
+  （`verdict`，定输赢不到 30 天一律 `thin`）；`counts` 写明没进统计的组合单各为什么。`rules` 多
+  四个口径数字（`keepDays`、`recordGraceDays`、`recordWindowDays`、`recordMinDays`）。只读本地
+  表，仍是零上游；任何参数都不动 `record`。既有字段零变更，不升版本号；`groups[].key` 与
+  `verdict` 是开放集。MCP server 0.3.4：`get_combo_radar` 的说明写上这一块。
+
 - **2026-11-04** `GET /api/holdings-board`（§18）加 additive 的结算进度：每个市场一个
   `settlement`（持仓榜前 50 个市场的 UMA 结算进度：阶段、提议落在哪一边、预计结算时间、本站
   第一次看到这个状态的时刻；不在前列或还没查到的为 `null`），顶层一个 `settlement` 总览，新参数
@@ -1779,7 +1787,8 @@ interface HoldingsBoardSettlement {
 | `wallet`      | `0x…`（40 位十六进制）     | —      | 只看这个钱包的成交                                     |
 | `conditionId` | `0x…`                      | —      | 只看有一条腿押在这个市场上的成交；与 `wallet` 是「且」 |
 
-`wallet` / `conditionId` 只筛 `fills` 与 `total`，不动 `day` 与 `markets`。
+`wallet` / `conditionId` 只筛 `fills` 与 `total`，不动 `day` 与 `markets`；`record`
+（结算战绩，下）不受任何参数影响。
 
 ```typescript
 interface ComboRadar {
@@ -1854,16 +1863,76 @@ interface ComboRadar {
     topStatus: string;
   }[];
   pendingLegs: number; // 近 7 天收录的成交里还没查到腿的笔数
+  record: {
+    // 结算战绩（2026-11-04）：收录的全部组合单（留 rules.keepDays 天），口径见下
+    groups: {
+      // 固定八组、固定顺序：all / legs2 / legs3 / legs4 / legs5plus / sameGame / crossGame / mixed（开放集）
+      key: string;
+      combos: number; // 进统计的组合单个数（赢 + 输）
+      hits: number; // 其中全中的
+      days: number; // 它们定输赢的不同日子数（UTC）= 区间用的有效样本量
+      hitRate: number | null; // 0–1；combos 为 0 时 null（下同）
+      lo: number | null; // 全中率的 95% 区间（按天聚类的 Wilson）
+      hi: number | null;
+      avgPrice: number | null; // 全中那边买入的均价（每个组合单先按股数加权，再一单一票平均）
+      verdict: "thin" | "above" | "inside" | "below"; // avgPrice 在区间的哪一边；thin = days 不到 rules.recordMinDays
+      product: {
+        // 子样本：成交后 ≤ rules.productMaxLagMin 分钟读到腿价的组合单；一个都没有 = null
+        combos: number;
+        hits: number;
+        days: number;
+        hitRate: number;
+        lo: number;
+        hi: number;
+        avgPrice: number; // 读腿价前后那几笔买入的均价（和腿价乘积同一时刻）
+        avgProduct: number; // 平均腿价乘积
+        verdict: "thin" | "above" | "inside" | "below"; // avgProduct 在这一批自己的区间的哪一边
+      } | null;
+    }[];
+    counts: {
+      // 收录了、没进统计的组合单，各自为什么
+      counted: number; // 进了统计的（= all 组的 combos）
+      partial: number; // 部分赔付
+      pending: number; // 最晚那条腿结束还不满 rules.recordGraceDays 天
+      overdue: number; // 过了宽限期还没结算完（争议、延期）
+      unobservable: number; // 有腿没写结束时间，或结束得比「第一笔成交 + rules.recordWindowDays 天」还晚
+      noYesBuy: number; // 没有买全中那边的成交（只有反方向的，或不知道买的哪边）
+      noLegs: number; // 腿还没查到
+    };
+  };
   rules: {
     collectMinUsd: number; // 1000
     viewDays: number; // 7
     marketMinCombos: number; // 2
     productMaxLagMin: number; // 30
     staleAfterMin: number; // 15
+    keepDays: number; // 90：成交留多少天，也是结算战绩看的范围
+    recordGraceDays: number; // 2
+    recordWindowDays: number; // 14：引擎只刷新这么多天内有成交的组合单
+    recordMinDays: number; // 30
   };
   notice: string;
 }
 ```
+
+**结算战绩（`record`）怎么读。** 拿已经结算的组合单对一遍：实际全中率和成交价、
+腿价乘积比。成交价就是市场给「全中」的概率，所以「`avgPrice` 高于区间」说的是这
+一组的买家付多了；腿价乘积是假设各腿互不相关时的全中概率，「`product.avgProduct`
+低于区间」说的是各腿常常一起中（同场的腿常这样）。口径的每一条都是为了不让样本
+偏向一边：
+
+- 一个组合单算一次，只看买全中那边的买入。不计手续费。
+- 最晚那条腿结束满 `recordGraceDays` 天才进统计，**赢的输的一样等**。一条腿输了
+  整单当场就输，全中却要等最后一条腿：按「已经有结果」挑样本，先输的先进来，
+  全中率会被压低。
+- 引擎只刷新最近 `recordWindowDays` 天里有成交的组合单。最晚那条腿结束得比「第一
+  笔成交 + 这个窗口」还晚的，输了看得到、赢了未必看得到，不算（记进
+  `unobservable`）。
+- 区间按天聚类：同一天定输赢的组合单常押着同一批比赛，不是独立样本，有效样本量
+  取 `days`。`days` 不到 `recordMinDays`，`verdict` 一律 `thin`——这时别拿
+  `avgPrice` 和 `hitRate` 的差下结论。
+- 定输赢的时刻：输了 = 最早输掉的那条腿结算的时刻，赢了 = 最后一条腿结算的时刻；
+  上游没给就用读到结果的时刻。
 
 ### `GET /api/big-winners`
 

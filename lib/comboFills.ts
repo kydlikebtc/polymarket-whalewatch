@@ -6,10 +6,12 @@ import {
   COMBO_MIN_USD,
   COMBO_PRODUCT_MAX_LAG_MIN,
   COMBO_REFRESH_HOURS,
+  COMBO_REFRESH_WINDOW_DAYS,
   COMBO_STALE_MIN,
   COMBO_VIEW_DAYS,
   type ComboStatusFilter,
 } from "./comboRules";
+import type { ComboRecord } from "./comboRecord";
 import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
@@ -53,7 +55,7 @@ export const REFRESH_PER_PASS = 15;
 /** 同一个组合单两次刷新至少隔这么久。 */
 export const REFRESH_EVERY_SEC = COMBO_REFRESH_HOURS * 3600;
 /** 只刷新最近这么多天里有成交的组合单。 */
-const REFRESH_WINDOW_SEC = 14 * 86_400;
+export const REFRESH_WINDOW_SEC = COMBO_REFRESH_WINDOW_DAYS * 86_400;
 /** 查腿失败的组合单最多试几次;第 n 次失败后隔 n × 10 分钟再试。 */
 export const MAX_ATTEMPTS = 5;
 const RETRY_STEP_SEC = 10 * 60;
@@ -701,9 +703,13 @@ function markFailed(db: DB, comboId: string, error: string, nowSec: number) {
   ).run(comboId, nowSec + RETRY_STEP_SEC, error.slice(0, 200), nowSec);
 }
 
-const endSec = (iso: string | null): number | null => {
+/**
+ * 腿的结束时刻(unix 秒);没写或读不懂 = null。持仓接口只给日期:按那天结束算,
+ * 免得当天的比赛还没开打就去刷新。结算战绩(lib/comboRecord.ts)按它判断一个
+ * 组合单该不该已经定输赢。
+ */
+export const legEndSec = (iso: string | null): number | null => {
   if (!iso) return null;
-  // 持仓接口只给日期:按那天结束算,免得当天的比赛还没开打就去刷新。
   const ms = Date.parse(
     /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T23:59:59Z` : iso,
   );
@@ -766,7 +772,7 @@ export function dueCombos(db: DB, nowSec: number): DueCombo[] {
     if (refreshes >= REFRESH_PER_PASS) break;
     const ends = (r.openEnds ?? "").split("|");
     const ripe = ends.some((e) => {
-      const s = endSec(e || null);
+      const s = legEndSec(e || null);
       return s == null || s <= nowSec;
     });
     if (!ripe) continue;
@@ -1398,6 +1404,8 @@ export interface ComboResponse {
   fills: (ComboFillView & { local: ComboWalletLocal })[];
   markets: ComboMarketView[];
   pendingLegs: number;
+  /** 结算战绩(lib/comboRecord.ts):收录的全部组合单,不受筛选影响。 */
+  record: ComboRecord;
   error?: string;
 }
 

@@ -25,6 +25,12 @@ export const COMBO_STALE_MIN = 15;
  */
 export const COMBO_REFRESH_HOURS = 3;
 
+/**
+ * 还没结算完的组合单,只在最近这么多天里有成交时才刷新;再往后引擎就不查它了
+ * (它的腿后来赢了也看不到)。
+ */
+export const COMBO_REFRESH_WINDOW_DAYS = 14;
+
 /** 入库的组合单成交留多少天。 */
 export const COMBO_KEEP_DAYS = 90;
 
@@ -33,6 +39,18 @@ export const COMBO_KEEP_DAYS = 90;
  * 两边就不是同一时刻的价了。
  */
 export const COMBO_PRODUCT_MAX_LAG_MIN = 30;
+
+/**
+ * 结算战绩(U4):一个组合单等最晚那条腿结束这么多天后才进统计,赢的输的一样等。
+ * 一条腿输了整单就输,不等的话先输的先进来,全中率会被压低。
+ */
+export const COMBO_RECORD_GRACE_DAYS = 2;
+
+/**
+ * 结算战绩:定输赢的天数(同一天定输赢的组合单算一组)不到这么多,只标样本不足,
+ * 不下「成交价偏高 / 偏低」的结论。
+ */
+export const COMBO_RECORD_MIN_DAYS = 30;
 
 /** 结果筛选:全部 / 还有腿没结算 / 已结算(赢、输或部分作废)。 */
 export const COMBO_STATUS_FILTERS = ["all", "open", "settled"] as const;
