@@ -14,6 +14,7 @@ afterAll(() => {
 
 const { GET } = await import("./route");
 const { openDb } = await import("../../../lib/db");
+const { RECORD_GROUP_KEYS } = await import("../../../lib/comboRecord");
 
 const NOW = Math.floor(Date.now() / 1000);
 const W1 = "0xab00000000000000000000000000000000000001"; // 手工白名单
@@ -93,6 +94,29 @@ describe("GET /api/combos", () => {
       fills: [],
       markets: [],
       pendingLegs: 0,
+      record: {
+        groups: RECORD_GROUP_KEYS.map((key) => ({
+          key,
+          combos: 0,
+          hits: 0,
+          days: 0,
+          hitRate: null,
+          lo: null,
+          hi: null,
+          avgPrice: null,
+          verdict: "thin",
+          product: null,
+        })),
+        counts: {
+          counted: 0,
+          partial: 0,
+          pending: 0,
+          overdue: 0,
+          unobservable: 0,
+          noYesBuy: 0,
+          noLegs: 0,
+        },
+      },
     });
   });
 
@@ -185,6 +209,12 @@ describe("GET /api/combos", () => {
     expect(byKey.k3.result).toBeNull();
     // 「最常被组合的市场」只列被 ≥2 个组合单押到的:现在每个市场都只有 A。
     expect(body.markets).toEqual([]);
+    // 结算战绩:A 有腿没写结束时间(判断不了该不该定输赢),B 的腿还没查到。
+    expect(body.record.counts).toMatchObject({
+      counted: 0,
+      unobservable: 1,
+      noLegs: 1,
+    });
 
     const big = await call("?min=5000");
     expect(big.body.fills.map((f: any) => f.key)).toEqual(["k1"]);
@@ -228,5 +258,56 @@ describe("GET /api/combos", () => {
     // 从没读到过成交流(lastOkAt 为 null)也算旧。
     withDb((db) => saveRun(db, null));
     expect((await call()).body.stale).toBe(true);
+  });
+
+  it("结算战绩:最晚那条腿结束满两天的已结算组合单进统计,不受筛选影响", async () => {
+    const COMBO_C = `0x03${"c".repeat(60)}`;
+    const end = NOW - 5 * 86_400;
+    withDb((db) => {
+      db.prepare(
+        `INSERT INTO combos (combo_id, legs_total, yes_position_id, no_position_id, legs_product, product_at, status, legs_resolved, first_fetched_at, fetched_at, attempts)
+         VALUES (?, 2, 'PC_YES', NULL, 0.3, ?, 'won', 2, ?, ?, 0)`,
+      ).run(COMBO_C, end - 86_400 + 60, end - 86_400 + 60, end + 3_600);
+      const leg = db.prepare(
+        `INSERT INTO combo_legs (combo_id, leg_index, position_id, condition_id, market_id, outcome_index, outcome, question, slug, event_slug, event_title, end_date, status, resolved_at, price)
+         VALUES (?, ?, NULL, NULL, ?, 0, 'Yes', 'Q?', 'q', ?, '', ?, 'RESOLVED_WIN', ?, 1)`,
+      );
+      leg.run(
+        COMBO_C,
+        0,
+        "mc0",
+        "ev-1",
+        new Date(end * 1000).toISOString(),
+        end + 1_800,
+      );
+      leg.run(
+        COMBO_C,
+        1,
+        "mc1",
+        "ev-2",
+        new Date(end * 1000).toISOString(),
+        end + 1_800,
+      );
+      fill(db, "k5", W3, COMBO_C, "PC_YES", "BUY", 4_000, 0.25, end - 86_400);
+    });
+    const { body } = await call();
+    const all = body.record.groups.find((g: any) => g.key === "all");
+    expect(all).toMatchObject({
+      combos: 1,
+      hits: 1,
+      days: 1,
+      hitRate: 1,
+      avgPrice: 0.25,
+      verdict: "thin",
+      product: { combos: 1, avgProduct: 0.3 },
+    });
+    expect(
+      body.record.groups.find((g: any) => g.key === "crossGame").combos,
+    ).toBe(1);
+    expect(body.record.counts.counted).toBe(1);
+    // 筛选只管列表:≥$10k 的列表里没有 C,战绩照旧。
+    const big = await call("?min=10000&status=open&q=nothing");
+    expect(big.body.total).toBe(0);
+    expect(big.body.record).toEqual(body.record);
   });
 });

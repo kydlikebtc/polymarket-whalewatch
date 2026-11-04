@@ -7,6 +7,7 @@ import type {
   ComboRun,
   ComboSummary,
 } from "./comboFills";
+import type { ComboRecord, ComboRecordProduct } from "./comboRecord";
 import type { HoldersResult } from "./holdersService";
 import type { MoveKind, SettleFilter } from "./holdingsRules";
 import type {
@@ -557,6 +558,87 @@ export interface ComboRadarRun {
 export function toComboRadarRun(run: ComboRun | null): ComboRadarRun | null {
   if (!run) return null;
   return { finishedAt: run.finishedAt, lastOkAt: run.lastOkAt, gap: run.gap };
+}
+
+/** 一个价格和全中率 95% 区间比的读数;thin = 定输赢的天数不够,不下结论。 */
+export type ComboRadarVerdict = "thin" | "above" | "inside" | "below";
+
+export interface ComboRadarRecordProduct {
+  combos: number;
+  hits: number;
+  days: number;
+  hitRate: number;
+  lo: number;
+  hi: number;
+  avgPrice: number;
+  avgProduct: number;
+  verdict: ComboRadarVerdict;
+}
+
+export interface ComboRadarRecordGroup {
+  /** all / legs2 / legs3 / legs4 / legs5plus / sameGame / crossGame / mixed(开放集)。 */
+  key: string;
+  combos: number;
+  hits: number;
+  days: number;
+  hitRate: number | null;
+  lo: number | null;
+  hi: number | null;
+  avgPrice: number | null;
+  verdict: ComboRadarVerdict;
+  product: ComboRadarRecordProduct | null;
+}
+
+export interface ComboRadarRecord {
+  groups: ComboRadarRecordGroup[];
+  counts: {
+    counted: number;
+    partial: number;
+    pending: number;
+    overdue: number;
+    unobservable: number;
+    noYesBuy: number;
+    noLegs: number;
+  };
+}
+
+const toRecordProduct = (p: ComboRecordProduct): ComboRadarRecordProduct => ({
+  combos: p.combos,
+  hits: p.hits,
+  days: p.days,
+  hitRate: p.hitRate,
+  lo: p.lo,
+  hi: p.hi,
+  avgPrice: p.avgPrice,
+  avgProduct: p.avgProduct,
+  verdict: p.verdict,
+});
+
+/** 组合单结算战绩(2026-11-04,U4):逐字段投影。 */
+export function toComboRadarRecord(r: ComboRecord): ComboRadarRecord {
+  return {
+    groups: r.groups.map((g) => ({
+      key: g.key,
+      combos: g.combos,
+      hits: g.hits,
+      days: g.days,
+      hitRate: g.hitRate,
+      lo: g.lo,
+      hi: g.hi,
+      avgPrice: g.avgPrice,
+      verdict: g.verdict,
+      product: g.product ? toRecordProduct(g.product) : null,
+    })),
+    counts: {
+      counted: r.counts.counted,
+      partial: r.counts.partial,
+      pending: r.counts.pending,
+      overdue: r.counts.overdue,
+      unobservable: r.counts.unobservable,
+      noYesBuy: r.counts.noYesBuy,
+      noLegs: r.counts.noLegs,
+    },
+  };
 }
 
 // ---------------------------------------------------------------- 大赢家

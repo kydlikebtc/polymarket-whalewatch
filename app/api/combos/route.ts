@@ -6,6 +6,7 @@ import {
   STALE_AFTER_SEC,
   type ComboResponse,
 } from "../../../lib/comboFills";
+import { loadComboRecord } from "../../../lib/comboRecord";
 import {
   COMBO_MIN_CHOICES,
   COMBO_STATUS_FILTERS,
@@ -19,7 +20,8 @@ export const dynamic = "force-dynamic";
 // 组合单雷达(/combos,2026-11-03)。只读本地库,**零上游**:组合单成交和腿由
 // 引擎每分钟收一次(lib/comboFills.ts)。近 7 天的成交按库里的变化记一份
 // (loadRecentComboFills,与对外的 /api/combo-radar 共用);筛选、搜索、本站读数
-// 每次现算。
+// 每次现算。结算战绩(record,2026-11-04)看收录的全部组合单,不受筛选影响,
+// 同样按库里的变化记一份(loadComboRecord)。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -79,6 +81,7 @@ export async function GET(req: Request) {
       fills,
       markets: view.markets,
       pendingLegs: view.pendingLegs,
+      record: loadComboRecord(db, nowSec),
     };
     return Response.json(body, {
       headers: { "Cache-Control": "public, max-age=60" },

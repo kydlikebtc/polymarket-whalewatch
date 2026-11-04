@@ -6,11 +6,16 @@ import {
   STALE_AFTER_SEC,
   type ComboFillView,
 } from "../../../lib/comboFills";
+import { loadComboRecord } from "../../../lib/comboRecord";
 import {
+  COMBO_KEEP_DAYS,
   COMBO_MARKET_MIN_COMBOS,
   COMBO_MIN_CHOICES,
   COMBO_MIN_USD,
   COMBO_PRODUCT_MAX_LAG_MIN,
+  COMBO_RECORD_GRACE_DAYS,
+  COMBO_RECORD_MIN_DAYS,
+  COMBO_REFRESH_WINDOW_DAYS,
   COMBO_STALE_MIN,
   COMBO_STATUS_FILTERS,
   COMBO_VIEW_DAYS,
@@ -24,6 +29,7 @@ import {
 import {
   toComboRadarFill,
   toComboRadarMarket,
+  toComboRadarRecord,
   toComboRadarRun,
   toComboRadarSummary,
   VIEW_NOTICE,
@@ -40,6 +46,9 @@ export const dynamic = "force-dynamic";
 // 站内的自由搜索 q 不进契约:对外给两个精确筛 —— wallet(这个钱包的组合单)与
 // conditionId(有一条腿押在这个市场上的组合单)。两者只筛列表与 total,不动
 // 近 24 小时概况(day)和「最常被组合的市场」(markets),与站内 q 同一口径。
+//
+// 结算战绩(record,2026-11-04,lib/comboRecord.ts)看收录的全部组合单(留 90 天),
+// 任何参数都不动它;与站内 /combos 同一份。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -107,12 +116,17 @@ export async function GET(req: Request) {
       fills: view.fills.map((f) => toComboRadarFill(f, locals)),
       markets: view.markets.map(toComboRadarMarket),
       pendingLegs: view.pendingLegs,
+      record: toComboRadarRecord(loadComboRecord(db, nowSec)),
       rules: {
         collectMinUsd: COMBO_MIN_USD,
         viewDays: COMBO_VIEW_DAYS,
         marketMinCombos: COMBO_MARKET_MIN_COMBOS,
         productMaxLagMin: COMBO_PRODUCT_MAX_LAG_MIN,
         staleAfterMin: COMBO_STALE_MIN,
+        keepDays: COMBO_KEEP_DAYS,
+        recordGraceDays: COMBO_RECORD_GRACE_DAYS,
+        recordWindowDays: COMBO_REFRESH_WINDOW_DAYS,
+        recordMinDays: COMBO_RECORD_MIN_DAYS,
       },
       notice: VIEW_NOTICE,
     });

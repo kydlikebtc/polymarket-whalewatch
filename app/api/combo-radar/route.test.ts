@@ -81,7 +81,44 @@ describe("GET /api/combo-radar", () => {
         marketMinCombos: 2,
         productMaxLagMin: 30,
         staleAfterMin: 15,
+        keepDays: 90,
+        recordGraceDays: 2,
+        recordWindowDays: 14,
+        recordMinDays: 30,
       },
+      record: {
+        counts: {
+          counted: 0,
+          partial: 0,
+          pending: 0,
+          overdue: 0,
+          unobservable: 0,
+          noYesBuy: 0,
+          noLegs: 0,
+        },
+      },
+    });
+    expect(body.record.groups.map((g: any) => g.key)).toEqual([
+      "all",
+      "legs2",
+      "legs3",
+      "legs4",
+      "legs5plus",
+      "sameGame",
+      "crossGame",
+      "mixed",
+    ]);
+    expect(body.record.groups[0]).toEqual({
+      key: "all",
+      combos: 0,
+      hits: 0,
+      days: 0,
+      hitRate: null,
+      lo: null,
+      hi: null,
+      avgPrice: null,
+      verdict: "thin",
+      product: null,
     });
     expect(body.notice).toContain("不是信号");
   });
@@ -145,5 +182,12 @@ describe("GET /api/combo-radar", () => {
     expect(
       (await call(`?wallet=${W2}&conditionId=${CID_LAKERS}`)).body.total,
     ).toBe(0);
+    // 结算战绩不受任何参数影响:A 的腿没写结束时间,B 的腿还没查到。
+    expect(mine.body.record).toEqual(all.body.record);
+    expect(all.body.record.counts).toMatchObject({
+      counted: 0,
+      unobservable: 1,
+      noLegs: 1,
+    });
   });
 });

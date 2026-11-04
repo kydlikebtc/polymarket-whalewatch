@@ -125,14 +125,18 @@ export const DICT_GUIDE: Record<string, string> = {
     "The list gives each fill's side, price, stake, \"payout\" (what it pays if its side wins) and result; the last 24 hours' fills, wallets, stake and largest fill sit at the top.",
   "「最常被组合的市场」列出被至少两个组合单押到的市场，按组合单个数排，标出被押得最多的结果。":
     '"Markets combined most often" lists markets picked by at least two combos, ranks them by combo count and marks the outcome picked most often.',
+  "页底的「结算战绩」拿已经结算的组合单对一遍：按腿数、同场 / 跨场分组，比实际全中率、平均成交价和腿价乘积。一个组合单要等最晚那条腿结束 2 天后才进统计，赢的输的一样等。":
+    'The "Settled record" at the bottom checks settled combos: grouped by leg count and by same game or different games, it compares the actual all-win rate with the average fill price and the leg product. A combo is counted only 2 days after its last leg ends, whether it won or lost.',
   "按最小金额（≥$1k / $5k / $10k）、输赢（进行中 / 已结算）筛，或按市场、结果、钱包地址搜索；行展开看每条腿和链上交易。":
     "Filter by minimum size (≥$1k / $5k / $10k) and result (open / settled), or search by market, outcome or wallet address; expand a row for every leg and the on-chain transaction.",
   "腿有真市场 id 的点进本站市场卡；已结算组合单的大赢家在聪明钱发现的「大赢家」视图里。":
     'A leg with a real market id links to this site\'s market card; the biggest winners among settled combos are in the "Big winners" view on Discovery.',
   "只展示，不是信号：组合单不推送、不进告警和战绩，也不进任何钱包的评分。":
     "Display only, not a signal: combos are not pushed, never enter alerts or records, and never count toward any wallet's score.",
-  "「腿价乘积」是查腿那一刻各腿价格相乘，只在各腿互不相关时才是全中概率；同场比赛的腿往往相关，所以成交价比它高出的「溢价」混着相关性和报价方的利润，不能单读成其中一个，未验证。":
-    '"Leg product" multiplies the leg prices at the moment the legs were read, and it is the chance of every leg winning only if the legs are independent. Legs from the same game are often correlated, so the "premium" of the fill price over it mixes correlation with the quoting side\'s margin and cannot be read as either alone; it is not validated.',
+  "「腿价乘积」是查腿那一刻各腿价格相乘，只在各腿互不相关时才是全中概率；同场比赛的腿往往相关，所以成交价比它高出的「溢价」混着相关性和报价方的利润，不能单读成其中一个。":
+    '"Leg product" multiplies the leg prices at the moment the legs were read, and it is the chance of every leg winning only if the legs are independent. Legs from the same game are often correlated, so the "premium" of the fill price over it mixes correlation with the quoting side\'s margin and cannot be read as either alone.',
+  "「结算战绩」的区间按定输赢的天数算（同一天定输赢的组合单常押着同一批比赛），不到 30 天只标样本不足；不计手续费，只展示，不进信号和战绩。":
+    'The "Settled record" bases its ranges on the number of days the combos were decided on (combos decided on the same day often bet on the same games) and reads small sample under 30 days; fees are not included, and it is display only, never entering signals or records.',
   "腿只能按钱包查：钱包已经卖掉的仓分不清买的是哪一边，这种成交不判输赢，不算进「进行中」「已结算」。":
     'Legs can only be looked up per wallet: when the wallet has already sold, there is no telling which side it bought, so such a fill gets no result and is left out of "Open" and "Settled".',
 

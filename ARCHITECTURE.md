@@ -275,7 +275,7 @@ they are a sample, not a census.
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
-`oiSnapshot.ts` · `oiRules.ts` · `cycleMetrics.ts`
+`comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -366,8 +366,18 @@ that traded it, buyers first: `/v2/positions/combos` gives the wallet's side (al
 fixes the side of every fill. `combos` and `combo_legs` hold the result; an unsettled combo is looked up again
 every three hours once an open leg is past its end time. `/api/combos` reads only these tables. The leg
 product (leg prices multiplied when first read) is shown only on all-win buys read within 30 minutes of the
-fill, and is labelled unvalidated, because legs from the same game are correlated. The page's thresholds live
+fill, and only as a reference, because legs from the same game are correlated. The page's thresholds live
 in `comboRules.ts`, which imports nothing. Display only.
+`comboRecord.ts` checks those prices against settled combos (the page's 结算战绩 card and `record` on
+`/api/combo-radar`). Each combo counts once, using only its all-win buys at their share-weighted price, and is
+grouped by leg count (2 / 3 / 4 / 5+) and by event (same game, different games, partly same). Because one losing
+leg settles a combo at once while a win waits for the last leg, a combo enters only two days after its last leg
+ends, won or lost; one whose last leg ends after its first fill plus the 14-day refresh window is left out,
+since a loss there would be seen and a win might not. Combos decided on the same UTC day often share games, so
+the Wilson range uses the number of such days as its sample size (`clusteredInterval`), and under 30 days every
+verdict reads 样本不足. The leg product is compared on the subset whose legs were read within 30 minutes of a fill,
+against that subset's own range. Fees are not counted. It reads the 90 days of local tables, memoised per
+database head and hour, and is display only.
 `oiSnapshot.ts` adds open interest to `/pulse` (tab 06). The other pulse boards read trades only, which cannot
 say whether money stayed in a market. Once a UTC day, after `market_daily` has the previous day (waiting at
 most until 03:00 UTC, and skipping the day if no pass has started by 06:00, so the read time does not drift),

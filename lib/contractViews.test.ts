@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { WalletLocal, WinnersView } from "./bigWinners";
 import type { ComboFillView, ComboMarketView } from "./comboFills";
+import type { ComboRecord } from "./comboRecord";
 import {
   toBigWinners,
   toComboRadarFill,
   toComboRadarMarket,
+  toComboRadarRecord,
   toComboRadarRun,
   toComboRadarSummary,
   toHoldingsBoardMarket,
@@ -632,6 +634,100 @@ describe("组合单雷达投影", () => {
       }),
     ).toEqual({ finishedAt: 2, lastOkAt: 2, gap: true });
     expect(toComboRadarRun(null)).toBeNull();
+  });
+
+  it("结算战绩:键集金样;子样本逐字段;没有子样本为 null", () => {
+    const record = {
+      groups: [
+        {
+          key: "all",
+          combos: 40,
+          hits: 20,
+          days: 35,
+          hitRate: 0.5,
+          lo: 0.34,
+          hi: 0.66,
+          avgPrice: 0.8,
+          verdict: "above",
+          product: {
+            combos: 30,
+            hits: 15,
+            days: 28,
+            hitRate: 0.5,
+            lo: 0.32,
+            hi: 0.68,
+            avgPrice: 0.78,
+            avgProduct: 0.25,
+            verdict: "thin",
+            [LEAK]: 1,
+          },
+          [LEAK]: 1,
+        },
+        {
+          key: "legs2",
+          combos: 0,
+          hits: 0,
+          days: 0,
+          hitRate: null,
+          lo: null,
+          hi: null,
+          avgPrice: null,
+          verdict: "thin",
+          product: null,
+        },
+      ],
+      counts: {
+        counted: 40,
+        partial: 1,
+        pending: 2,
+        overdue: 3,
+        unobservable: 4,
+        noYesBuy: 5,
+        noLegs: 6,
+        [LEAK]: 1,
+      },
+      [LEAK]: 1,
+    } as unknown as ComboRecord;
+    const out = toComboRadarRecord(record);
+    expect(sorted(out)).toEqual(["counts", "groups"]);
+    expect(sorted(out.groups[0])).toEqual(
+      [
+        "avgPrice",
+        "combos",
+        "days",
+        "hi",
+        "hitRate",
+        "hits",
+        "key",
+        "lo",
+        "product",
+        "verdict",
+      ].sort(),
+    );
+    expect(sorted(out.groups[0].product!)).toEqual(
+      [
+        "avgPrice",
+        "avgProduct",
+        "combos",
+        "days",
+        "hi",
+        "hitRate",
+        "hits",
+        "lo",
+        "verdict",
+      ].sort(),
+    );
+    expect(out.counts).toEqual({
+      counted: 40,
+      partial: 1,
+      pending: 2,
+      overdue: 3,
+      unobservable: 4,
+      noYesBuy: 5,
+      noLegs: 6,
+    });
+    expect(out.groups[1].product).toBeNull();
+    expectNoLeak(out);
   });
 });
 

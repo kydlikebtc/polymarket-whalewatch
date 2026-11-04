@@ -9,11 +9,20 @@ import type {
   ComboWalletLocal,
   LegStatus,
 } from "../../lib/comboFills";
+import type {
+  ComboRecord,
+  ComboRecordGroupKey,
+  ComboRecordProduct,
+  RecordVerdict,
+} from "../../lib/comboRecord";
 import {
+  COMBO_KEEP_DAYS,
   COMBO_MARKET_MIN_COMBOS,
   COMBO_MIN_CHOICES,
   COMBO_POLL_SEC,
   COMBO_PRODUCT_MAX_LAG_MIN,
+  COMBO_RECORD_GRACE_DAYS,
+  COMBO_RECORD_MIN_DAYS,
   COMBO_REFRESH_HOURS,
   COMBO_STALE_MIN,
   COMBO_STATUS_FILTERS,
@@ -45,7 +54,8 @@ import {
 // 组合单雷达(2026-11-03)。组合单是几条腿捆成的一个仓,全中才赔;主扫描一直
 // 跳过它们(没有单一结果)。引擎每分钟把成交流里 ≥ $1,000 的组合单成交收进库、
 // 用成交的钱包查一次腿(lib/comboFills.ts),这页只读库。**只展示**:不推送、
-// 不进信号和战绩。
+// 不进信号和战绩。页底的「结算战绩」(2026-11-04,lib/comboRecord.ts)拿已经
+// 结算的组合单比实际全中率、成交价和腿价乘积,同样只展示。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -213,7 +223,7 @@ function PriceCell({ f, t }: { f: ComboFillView; t: TFn }) {
           className="muted mono"
           style={{ display: "block", fontSize: "var(--t-sm)" }}
           title={t(
-            "查腿那一刻各条腿的价格相乘（假设各腿互不相关时的全中概率）；同场比赛的腿往往相关，溢价只是参考，未验证。",
+            "查腿那一刻各条腿的价格相乘（假设各腿互不相关时的全中概率）；同场比赛的腿往往相关，溢价只是参考。它和实际全中率比起来怎样，看页底的「结算战绩」。",
           )}
         >
           {t("腿价乘积 {p}", { p: price(p) })}
@@ -591,6 +601,278 @@ function MarketsCard({
   );
 }
 
+// ---------------------------------------------------------------- 结算战绩
+
+/** 概率读成百分数,一位小数(全中率、成交价、腿价乘积同一个写法,才好对着看)。 */
+const pct1 = (p: number | null): string =>
+  p == null ? "—" : `${(p * 100).toFixed(1)}%`;
+
+const SUB = {
+  display: "block",
+  fontSize: "var(--t-sm)",
+  marginTop: 2,
+} as const;
+
+function groupLabel(key: ComboRecordGroupKey, t: TFn): string {
+  switch (key) {
+    case "all":
+      return t("全部");
+    case "legs2":
+      return t("{n} 条腿", { n: 2 });
+    case "legs3":
+      return t("{n} 条腿", { n: 3 });
+    case "legs4":
+      return t("{n} 条腿", { n: 4 });
+    case "legs5plus":
+      return t("{n} 条腿及以上", { n: 5 });
+    case "sameGame":
+      return t("同场");
+    case "crossGame":
+      return t("跨场");
+    case "mixed":
+      return t("部分同场");
+  }
+}
+
+function groupTip(key: ComboRecordGroupKey, t: TFn): string | undefined {
+  if (key === "sameGame") return t("所有腿都在同一场比赛（同一个事件）里。");
+  if (key === "crossGame") return t("每条腿各在一场不同的比赛里。");
+  if (key === "mixed") return t("有几条腿同场，也有不同场的。");
+  return undefined;
+}
+
+function VerdictTag({
+  v,
+  what,
+  t,
+}: {
+  v: RecordVerdict;
+  what: "price" | "product";
+  t: TFn;
+}) {
+  if (v === "thin") {
+    return (
+      <span
+        className="ds-tag ds-tag--warn ds-tag--sm"
+        title={t("定输赢的天数不到 {n} 天，先不下结论。", {
+          n: COMBO_RECORD_MIN_DAYS,
+        })}
+      >
+        {t("样本不足")}
+      </span>
+    );
+  }
+  const label =
+    v === "above" ? t("偏高") : v === "below" ? t("偏低") : t("对得上");
+  let tip: string;
+  if (what === "price") {
+    tip =
+      v === "above"
+        ? t("平均成交价高于实际全中率的 95% 区间：买这类组合单的人付多了。")
+        : v === "below"
+          ? t("平均成交价低于实际全中率的 95% 区间：这类组合单定价偏便宜。")
+          : t("平均成交价落在实际全中率的 95% 区间里：看不出定价偏差。");
+  } else {
+    tip =
+      v === "above"
+        ? t(
+            "腿价乘积高于这一批组合单实际全中率的 95% 区间：按各腿互不相关相乘，高估了全中的机会。",
+          )
+        : v === "below"
+          ? t(
+              "腿价乘积低于这一批组合单实际全中率的 95% 区间：各腿常常一起中（同场的腿常这样），相乘低估了全中的机会。",
+            )
+          : t("腿价乘积落在这一批组合单实际全中率的 95% 区间里。");
+  }
+  // 结论是一个名字(灰底),不是状态;只有样本不足走琥珀(全站同一档)。
+  return (
+    <span className="ds-tag ds-tag--sm" title={tip}>
+      {label}
+    </span>
+  );
+}
+
+function ProductCell({ p, t }: { p: ComboRecordProduct; t: TFn }) {
+  const premium =
+    p.avgProduct > 0 ? (p.avgPrice / p.avgProduct - 1) * 100 : null;
+  return (
+    <div
+      title={t(
+        "这 {n} 个组合单：实际全中率 {rate}（95% 区间 {lo}–{hi}），同一时刻的平均成交价 {price}。",
+        {
+          n: p.combos,
+          rate: pct1(p.hitRate),
+          lo: pct1(p.lo),
+          hi: pct1(p.hi),
+          price: pct1(p.avgPrice),
+        },
+      )}
+    >
+      <span className="mono">{pct1(p.avgProduct)}</span>
+      <span className="muted" style={SUB}>
+        {t("{n} 个组合单", { n: p.combos })}
+        {premium != null
+          ? ` · ${t("溢价 {pct}", {
+              pct: `${premium >= 0 ? "+" : "−"}${Math.abs(premium).toFixed(1)}%`,
+            })}`
+          : null}
+      </span>
+      <span style={SUB}>
+        <VerdictTag v={p.verdict} what="product" t={t} />
+      </span>
+    </div>
+  );
+}
+
+function RecordCard({ record, t }: { record: ComboRecord; t: TFn }) {
+  const c = record.counts;
+  const shown = record.groups.filter((g) => g.key === "all" || g.combos > 0);
+  return (
+    <div
+      className="ds-card"
+      style={{ overflow: "hidden", marginTop: "var(--s-5)" }}
+    >
+      <div className="card-bar">
+        <span style={{ fontWeight: 600 }}>{t("结算战绩")}</span>
+        <span className="muted">
+          {t(
+            "近 {d} 天收录、买全中那边的组合单 · 每个组合单算一次 · 不计手续费",
+            { d: COMBO_KEEP_DAYS },
+          )}
+        </span>
+      </div>
+      {c.counted === 0 ? (
+        <div className="ds-empty">
+          <div>{t("还没有能进统计的已结算组合单")}</div>
+          <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+            {t(
+              "一个组合单要等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等。",
+              { g: COMBO_RECORD_GRACE_DAYS },
+            )}
+          </div>
+        </div>
+      ) : (
+        <div
+          className="ds-table-wrap"
+          style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
+        >
+          <table className="ds-table">
+            <thead>
+              <tr>
+                <th>{t("分组")}</th>
+                <th
+                  className="is-right"
+                  title={t(
+                    "进统计的组合单个数；灰字是它们定输赢的天数，区间按天数算。",
+                  )}
+                >
+                  {t("组合单")}
+                </th>
+                <th
+                  className="is-right"
+                  title={t("全中的组合单占比；灰字是 95% 区间。")}
+                >
+                  {t("实际全中率")}
+                </th>
+                <th
+                  className="is-right"
+                  title={t(
+                    "全中那边买入的平均成交价，读成概率（0.150 = 15.0%）。",
+                  )}
+                >
+                  {t("成交价")}
+                </th>
+                <th
+                  className="is-right"
+                  title={t(
+                    "查腿那一刻各腿价格相乘的平均，只算成交后 {m} 分钟内读到腿价的组合单。",
+                    { m: COMBO_PRODUCT_MAX_LAG_MIN },
+                  )}
+                >
+                  {t("腿价乘积")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((g) => (
+                <tr key={g.key}>
+                  <td title={groupTip(g.key, t)}>{groupLabel(g.key, t)}</td>
+                  {/* 每格包一层 div:窄屏折成卡片时格子是 flex 行,主数和灰字要待在一起。 */}
+                  <td className="is-right" data-label={t("组合单")}>
+                    <div>
+                      <span className="mono">{g.combos}</span>
+                      <span className="muted" style={SUB}>
+                        {t("{n} 天", { n: g.days })}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="is-right" data-label={t("实际全中率")}>
+                    <div>
+                      <span className="mono">{pct1(g.hitRate)}</span>
+                      {g.lo != null && g.hi != null ? (
+                        <span className="muted" style={SUB}>
+                          {t("95% 区间 {lo}–{hi}", {
+                            lo: pct1(g.lo),
+                            hi: pct1(g.hi),
+                          })}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td className="is-right" data-label={t("成交价")}>
+                    <div>
+                      <span className="mono">{pct1(g.avgPrice)}</span>
+                      <span style={SUB}>
+                        <VerdictTag v={g.verdict} what="price" t={t} />
+                      </span>
+                    </div>
+                  </td>
+                  <td className="is-right" data-label={t("腿价乘积")}>
+                    {g.product ? (
+                      <ProductCell p={g.product} t={t} />
+                    ) : (
+                      <span className="faint">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="note-strip">
+        <div>
+          {t(
+            "等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等：一条腿输了整单就输，不等的话先输的先进来，会把全中率压低。区间按定输赢的天数算，不到 {n} 天标样本不足。",
+            { g: COMBO_RECORD_GRACE_DAYS, n: COMBO_RECORD_MIN_DAYS },
+          )}
+        </div>
+        {c.counted > 0 ? (
+          <div>
+            {t(
+              "腿价乘积只算成交后 {m} 分钟内读到腿价的组合单，跟这一批自己的全中率比；「—」= 这一组没有这样的组合单。",
+              { m: COMBO_PRODUCT_MAX_LAG_MIN },
+            )}
+          </div>
+        ) : null}
+        <div>
+          {t(
+            "不计：还没到时间 {pending} 个 · 过了时间还没结算完 {overdue} 个 · 部分赔付 {partial} 个 · 腿结束得太晚、引擎不再刷新 {unobservable} 个 · 没有买全中那边的 {noYesBuy} 个 · 腿还没查到 {noLegs} 个。",
+            {
+              pending: c.pending,
+              overdue: c.overdue,
+              partial: c.partial,
+              unobservable: c.unobservable,
+              noYesBuy: c.noYesBuy,
+              noLegs: c.noLegs,
+            },
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const MIN_SET: readonly number[] = COMBO_MIN_CHOICES;
 const STATUS_SET: readonly ComboStatusFilter[] = COMBO_STATUS_FILTERS;
 const DEFAULT_MIN = COMBO_MIN_CHOICES[0];
@@ -695,6 +977,7 @@ export default function CombosPage() {
   const run = data?.run ?? null;
   const fills = data?.fills ?? [];
   const day = data?.day ?? null;
+  const record = data?.record ?? null;
   const filtered = minUsd !== DEFAULT_MIN || status !== "all" || q !== "";
 
   return (
@@ -721,8 +1004,14 @@ export default function CombosPage() {
             </p>
             <p>
               {t(
-                "「腿价乘积」= 查腿那一刻各条腿的价格相乘，即假设各腿互不相关时的全中概率，只给成交后 {m} 分钟内查到的。同一场比赛的几条腿往往相关，所以它不是公平价；成交价比它高出的「溢价」只是参考，未验证。",
+                "「腿价乘积」= 查腿那一刻各条腿的价格相乘，即假设各腿互不相关时的全中概率，只给成交后 {m} 分钟内查到的。同一场比赛的几条腿往往相关，所以它不是公平价；成交价比它高出的「溢价」只是参考，它和实际全中率比起来怎样，看页底的「结算战绩」。",
                 { m: COMBO_PRODUCT_MAX_LAG_MIN },
+              )}
+            </p>
+            <p>
+              {t(
+                "「结算战绩」拿已经结算的组合单对一遍：按腿数、同场 / 跨场分组，比实际全中率、成交价和腿价乘积。每个组合单算一次，只看买全中那边的买入，成交价取它们按股数加权的均价。全中要等最后一条腿，一条腿输了却当场就输，所以要等最晚那条腿结束 {g} 天后才进统计，赢的输的一样等。同一天定输赢的组合单常押着同一批比赛，不能当独立样本：区间按定输赢的天数算，不到 {n} 天只标样本不足。不计手续费。",
+                { g: COMBO_RECORD_GRACE_DAYS, n: COMBO_RECORD_MIN_DAYS },
               )}
             </p>
           </CaveatChip>
@@ -1024,6 +1313,11 @@ export default function CombosPage() {
 
       {data && data.total > 0 ? (
         <MarketsCard markets={data.markets} loading={loading} t={t} />
+      ) : null}
+
+      {/* 结算战绩看收录的全部组合单,不受上面的筛选影响;引擎还没跑过就不摆。 */}
+      {record && (run || record.counts.counted > 0) ? (
+        <RecordCard record={record} t={t} />
       ) : null}
     </main>
   );
