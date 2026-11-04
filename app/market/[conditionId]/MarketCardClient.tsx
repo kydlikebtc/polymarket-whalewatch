@@ -15,6 +15,8 @@ import {
   WalletLink,
 } from "../../ui";
 import { useLang } from "../../i18n";
+import { OiTrendSection } from "./OiTrendSection";
+import { SectionBar } from "./SectionBar";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
 import type { ResolutionState, Verdict } from "../../../lib/resolutions";
@@ -676,12 +678,16 @@ export default function MarketCard() {
           与 01 同一条纪律:点一下才打上游(/v2/holders + /v2/oi 各 1 次)。 */}
       <HoldersSection conditionId={conditionId} />
 
-      {/* 04 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
+      {/* 04 未平仓量走势(第二轮 U5)—— 读引擎每天攒的快照,零上游,打开就读。
+          03 是此刻的持仓快照(谁拿着),这里是近 7–30 天这个市场的钱进出。 */}
+      <OiTrendSection conditionId={conditionId} />
+
+      {/* 05 Split-buy accumulators — 结算后只是改称谓:「拆单买入」是窗口内的
           行为观察,结算改变不了它;不成立的只有「敞口(still held)」这个词。 */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="04"
+            n="05"
             title={t("拆单累计")}
             note={
               brief.settled
@@ -762,11 +768,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 05 Fresh-wallet unusual flow */}
+      {/* 06 Fresh-wallet unusual flow */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="05"
+            n="06"
             title={t("新钱包异常流")}
             note={t("账龄 ≤7 天 · 单笔 ≥$5k 买入")}
           />
@@ -829,11 +835,11 @@ export default function MarketCard() {
         </div>
       </section>
 
-      {/* 06 Tool's own alert history */}
+      {/* 07 Tool's own alert history */}
       <section style={{ marginBottom: "var(--s-4)" }}>
         <div className="ds-card" style={{ overflow: "hidden" }}>
           <SectionBar
-            n="06"
+            n="07"
             title={t("本工具告警史")}
             note={t("90 天内 · 含验证结果")}
           />
@@ -948,34 +954,6 @@ export default function MarketCard() {
   );
 }
 
-// 卡内标题条 —— 「段号 段名」（14/600 主文字色，段号与段名同级）+ 口径后缀
-// （14/400 muted，带「·」前导）。各段共用一个,编号沿用设计稿「五段式信号卡」
-// 的骨架(2026-11-03 加了 03 持仓透视,成了六段):读者数得清自己看到第几段。设计稿 12 第 77/85/91/96 行是一整串 600
-// 的「02 聪明钱留存敞口」,只有口径后缀嵌套成 400 muted —— 段号不压暗,压暗
-// 会把一个标题读成「灰 02」+「黑 段名」两级。
-// 口径不并进段名:段名是这一段叫什么,口径是它按什么口径算,两件事在设计稿里
-// 就是 600 与 400 两个字重(层级不靠字号跳档)。
-// 段名不带 emoji —— emoji 只收在灰底名称标签 / KPI 图标位 / 12px 小标前缀
-// 三处(readme §1),14px 标题条不在其中;这五段的 emoji 在落地页的 KPI 图标位。
-function SectionBar({
-  n,
-  title,
-  note,
-}: {
-  n: string;
-  title: string;
-  note?: string;
-}) {
-  return (
-    <div className="card-bar" style={{ gap: "var(--s-2)" }}>
-      <span style={{ fontWeight: 600 }}>
-        {n} {title}
-      </span>
-      {note ? <span className="muted">· {note}</span> : null}
-    </div>
-  );
-}
-
 type ReplayMarkerView = {
   ts: number;
   type: string;
@@ -1025,7 +1003,7 @@ type ReplayData = {
 
 // 标记点编码 —— 四类信号的分类编码(不是状态)。一律走 --ww-* 令牌,不写死点值:
 // 令牌一调,曲线上的点跟着走(全站其余 SVG 图表都是这么写的)。
-// 绿/红这里一个都不用:同一屏内绿=买/涨、红=卖/跌(05 告警史的方向列就是),
+// 绿/红这里一个都不用:同一屏内绿=买/涨、红=卖/跌(07 告警史的方向列就是),
 // 画在价格曲线上的绿点红点会被直接读成「这里涨了/跌了」。改成三色 + 半径:
 //   灰 = 大单(中性)· 琥珀 = 同批新钱包(需留神的口径,与表内 🆕 徽章同色)
 //   蓝 = 聪明钱系,共识是「多个聪明钱同向」→ 同色更大的点(半径承担第四类)

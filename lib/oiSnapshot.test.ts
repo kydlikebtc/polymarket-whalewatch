@@ -715,6 +715,51 @@ describe("buildOiBoard", () => {
     expect(r.rising.map((x) => x.change)).toEqual([20_000]);
   });
 
+  it("每行带截至这一天的近 7 天:连涨几天、首尾差(第二轮 U5)", () => {
+    const db = boardWorld();
+    // NEW 在 10-29 … 11-01 也有读数,每天都涨;10-26 在区间外
+    [
+      ["2026-10-26", 1],
+      ["2026-10-29", 40_000],
+      ["2026-10-30", 55_000],
+      ["2026-10-31", 70_000],
+      ["2026-11-01", 85_000],
+    ].forEach(([day, v], i) =>
+      snap(db, day as string, NEW, v as number, S - (4 - i) * 86_400, false),
+    );
+    const r = buildOiBoard(db, { nowSec: NOW });
+    const row = r.rising.find((x) => x.conditionId === NEW)!;
+    expect(row.trend).toMatchObject({
+      fromDay: "2026-10-27",
+      toDay: "2026-11-02",
+      firstSnapDay: "2026-10-29",
+      lastSnapDay: "2026-11-03",
+      oiFirst: 40_000,
+      oiLast: 180_000,
+      change: 140_000,
+      measuredDays: 5,
+      upDays: 5,
+      downDays: 0,
+      streak: 5,
+      streakDir: "up",
+    });
+    // 只有这一对读数的行:连跌 1 天;同一行在两个视图里是同一份
+    const out = r.busiest.find((x) => x.conditionId === OUT)!;
+    expect(out.trend).toMatchObject({
+      measuredDays: 1,
+      downDays: 1,
+      streak: 1,
+      streakDir: "down",
+      change: -70_000,
+      topDay: null,
+    });
+    expect(r.busiest.find((x) => x.conditionId === NEW)!.trend).toEqual(
+      row.trend,
+    );
+    // 「涨得最多」上的行当天一定记涨:大市场 $10k 也算(线取较低的那条)
+    for (const x of r.rising) expect(x.trend?.streakDir).toBe("up");
+  });
+
   it("stale when the newest pair is older than expected", () => {
     const db = boardWorld();
     expect(buildOiBoard(db, { nowSec: NOW }).stale).toBe(false);

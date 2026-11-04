@@ -162,6 +162,13 @@ export const DICT_PULSE: Record<string, string> = {
   "增减 ÷ 成交": "Change ÷ volume",
   读法: "Reading",
   "前一天 {v}": "Day before {v}",
+  // 近 7 天(第二轮 U5,2026-11-04);市场卡 04 段也用「连涨 / 连跌 {n} 天」。
+  "近 {n} 天": "Last {n} d",
+  "截至这一天的近 {n} 天：首尾两次读数之差（读数不满 {n} 天按有的算）；灰字是连涨或连跌几天，不连续时写涨跌各几天。一天的增减不到 {usd}、也不到前一天读数的 {pct} 记平。":
+    "The {n} days up to this day: the difference between the first and last readings (with fewer than {n} days of readings, whatever there is); the grey line is how many days in a row it rose or fell, or the up and down day counts when it did not. A day's change under {usd} and under {pct} of the previous reading counts as flat.",
+  "连涨 {n} 天": "up {n} days in a row",
+  "连跌 {n} 天": "down {n} days in a row",
+  "涨 {u} 天 · 跌 {d} 天": "up {u} d · down {d} d",
   "次日 UTC 0 点后读到的未平仓量；灰字是前一天的读数。":
     "Open interest read just after 00:00 UTC the next day; the grey figure is the reading a day earlier.",
   "两次读数之差；灰字是相对前一天的比例。":

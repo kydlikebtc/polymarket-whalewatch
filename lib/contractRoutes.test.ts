@@ -11,7 +11,8 @@ import {
   vi,
 } from "vitest";
 
-// 2026-11-03 批次的七个对外端点和 2026-11-04 的持仓变动流,同一张表走一遍「门」:
+// 2026-11-03 批次的七个对外端点和 2026-11-04 的持仓变动流、未平仓量走势,同一张
+// 表走一遍「门」:
 // 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
 // route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
 // 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
@@ -74,6 +75,7 @@ import { GET as holdingsMoves } from "../app/api/holdings-moves/route";
 import { GET as marketHolders } from "../app/api/market-card/[conditionId]/holders/route";
 import { GET as marketReplay } from "../app/api/market-card/[conditionId]/replay/route";
 import { GET as marketResolution } from "../app/api/market-card/[conditionId]/resolution/route";
+import { GET as oiHistory } from "../app/api/oi-history/[conditionId]/route";
 import { GET as walletPnl } from "../app/api/wallet-card/[address]/pnl/route";
 import { resetRateLimiter } from "./apiGuard";
 import { issueApiKey } from "./apiKeys";
@@ -144,6 +146,15 @@ const ROUTES: {
     name: "/api/holdings-moves",
     scope: null,
     call: (t) => holdingsMoves(get("/api/holdings-moves", t)),
+  },
+  {
+    // 按市场点名查,但读的是本地快照:与上面三份读物同一条规则,不要范围。
+    name: "/api/oi-history/{cid}",
+    scope: null,
+    call: (t) =>
+      oiHistory(get(`/api/oi-history/${CID}`, t), {
+        params: Promise.resolve({ conditionId: CID }),
+      }),
   },
   {
     name: "/api/big-winners",
@@ -257,9 +268,9 @@ describe("2026-11-03 起的对外端点的门(公开部署)", () => {
     expect((await pnl.call(key("realtime"))).status).toBe(200);
   });
 
-  it("零上游的三份读物不限流", async () => {
+  it("零上游的四份读物不限流", async () => {
     const t = key("realtime");
-    for (const r of ROUTES.slice(0, 3)) {
+    for (const r of ROUTES.slice(0, 4)) {
       for (let i = 0; i < 40; i++) expect((await r.call(t)).status).toBe(200);
     }
   });

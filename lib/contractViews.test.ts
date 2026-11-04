@@ -19,11 +19,13 @@ import {
   toMarketHolders,
   toMarketReplay,
   toMarketResolution,
+  toOiHistory,
   toWalletPnl,
   toWalletReading,
   VIEW_NOTICE,
 } from "./contractViews";
 import type { HoldersResult } from "./holdersService";
+import type { OiHistory } from "./oiHistory";
 import type {
   HoldingSettlement,
   SettlementOverview,
@@ -1151,5 +1153,123 @@ describe("toWalletPnl", () => {
         "wallet",
       ].sort(),
     );
+  });
+});
+
+// ---------------------------------------------------------------- 未平仓量走势
+
+describe("toOiHistory", () => {
+  it("键集金样:读数、逐日增减、三档汇总,站内私货不外漏", () => {
+    const trend = {
+      fromDay: "2026-11-13",
+      toDay: "2026-11-19",
+      firstSnapDay: "2026-11-14",
+      lastSnapDay: "2026-11-20",
+      oiFirst: 100,
+      oiLast: 300,
+      change: 200,
+      changePct: 2,
+      measuredDays: 6,
+      upDays: 5,
+      downDays: 1,
+      flatDays: 0,
+      streak: 3,
+      streakDir: "up",
+      topDay: { day: "2026-11-18", change: 60, share: 0.3, [LEAK]: 1 },
+      [LEAK]: 1,
+    };
+    const h = {
+      conditionId: `0x${"a".repeat(64)}`,
+      status: "ok",
+      title: "Lakers vs Celtics",
+      negRisk: false,
+      outcome: "Lakers",
+      latestSnapDay: "2026-11-20",
+      stale: false,
+      firstSnapDay: "2026-11-14",
+      lastSnapDay: "2026-11-20",
+      points: [{ day: "2026-11-14", value: 100, readAt: 1, [LEAK]: 1 }],
+      days: [
+        {
+          day: "2026-11-14",
+          oiStart: 100,
+          oiEnd: 150,
+          change: 50,
+          changePct: 0.5,
+          direction: "up",
+          windowHours: 24,
+          windowOff: false,
+          volumeUsd: 80,
+          ratio: 0.6,
+          reading: "new_money",
+          priceFirst: 0.4,
+          priceLast: 0.45,
+          [LEAK]: 1,
+        },
+      ],
+      ranges: [{ range: 7, ...trend }],
+      [LEAK]: 1,
+    } as unknown as OiHistory;
+    const out = toOiHistory(h);
+    expect(sorted(out)).toEqual(
+      [
+        "conditionId",
+        "days",
+        "firstSnapDay",
+        "lastSnapDay",
+        "latestSnapDay",
+        "negRisk",
+        "outcome",
+        "points",
+        "ranges",
+        "stale",
+        "status",
+        "title",
+      ].sort(),
+    );
+    expect(out.points).toEqual([{ day: "2026-11-14", value: 100, readAt: 1 }]);
+    expect(sorted(out.days[0])).toEqual(
+      [
+        "change",
+        "changePct",
+        "day",
+        "direction",
+        "oiEnd",
+        "oiStart",
+        "priceFirst",
+        "priceLast",
+        "ratio",
+        "reading",
+        "volumeUsd",
+        "windowHours",
+        "windowOff",
+      ].sort(),
+    );
+    expect(sorted(out.ranges[0])).toEqual(
+      [
+        "change",
+        "changePct",
+        "downDays",
+        "firstSnapDay",
+        "flatDays",
+        "fromDay",
+        "lastSnapDay",
+        "measuredDays",
+        "oiFirst",
+        "oiLast",
+        "range",
+        "streak",
+        "streakDir",
+        "toDay",
+        "topDay",
+        "upDays",
+      ].sort(),
+    );
+    expect(out.ranges[0].topDay).toEqual({
+      day: "2026-11-18",
+      change: 60,
+      share: 0.3,
+    });
+    expectNoLeak(out);
   });
 });

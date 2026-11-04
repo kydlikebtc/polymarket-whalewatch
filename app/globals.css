@@ -2495,7 +2495,8 @@ tr:hover .copy-btn,
 
 /* 上游数据延迟 · 近 24 小时(/status,2026-11-04)。SVG 按容器实测宽度画
    (app/status/UpstreamLagCard.tsx),这里只管外边距、聚焦框和悬停提示。
-   提示框最宽 220px、中心夹在图里,手机上不会撑出横向滚动。 */
+   提示框最宽 220px、中心夹在图里,手机上不会撑出横向滚动。市场卡 04 段的
+   未平仓量走势(OiTrendSection.tsx)用同一套,提示框多几行,放宽到 240px。 */
 .lag-summary {
   display: flex;
   flex-wrap: wrap;
@@ -2541,6 +2542,10 @@ tr:hover .copy-btn,
 .lag-tip__value {
   color: var(--ww-text);
   font-variant-numeric: tabular-nums;
+}
+.lag-tip--wide {
+  max-width: 240px;
+  width: max-content;
 }
 
 /* 市场脉搏（/pulse）—— 异常分构成 chips：每个分量一条微型条 + 数值，

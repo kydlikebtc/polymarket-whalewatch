@@ -16,6 +16,8 @@ import type {
 } from "./holdingsSettlement";
 import type { HolderView } from "./marketHolders";
 import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
+import type { OiHistory } from "./oiHistory";
+import type { OiTrendSummary } from "./oiTrend";
 import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
@@ -1037,5 +1039,115 @@ export function toWalletPnl(
         }
       : null,
     reading: toWalletReading(local),
+  };
+}
+
+// ---------------------------------------------------------------- 未平仓量走势
+
+/**
+ * 一段区间的走势汇总(7 / 14 / 30 天)。`streakDir` 与逐日的 `direction`、
+ * `reading` 一样是开放集,未知值请跳过。
+ */
+export interface OiTrend {
+  fromDay: string;
+  toDay: string;
+  firstSnapDay: string | null;
+  lastSnapDay: string | null;
+  oiFirst: number | null;
+  oiLast: number | null;
+  change: number | null;
+  changePct: number | null;
+  measuredDays: number;
+  upDays: number;
+  downDays: number;
+  flatDays: number;
+  streak: number;
+  streakDir: string | null;
+  topDay: { day: string; change: number; share: number } | null;
+}
+
+export function toOiTrend(s: OiTrendSummary): OiTrend {
+  return {
+    fromDay: s.fromDay,
+    toDay: s.toDay,
+    firstSnapDay: s.firstSnapDay,
+    lastSnapDay: s.lastSnapDay,
+    oiFirst: s.oiFirst,
+    oiLast: s.oiLast,
+    change: s.change,
+    changePct: s.changePct,
+    measuredDays: s.measuredDays,
+    upDays: s.upDays,
+    downDays: s.downDays,
+    flatDays: s.flatDays,
+    streak: s.streak,
+    streakDir: s.streakDir,
+    topDay: s.topDay
+      ? { day: s.topDay.day, change: s.topDay.change, share: s.topDay.share }
+      : null,
+  };
+}
+
+export interface OiHistoryBody {
+  conditionId: string;
+  status: string;
+  title: string | null;
+  negRisk: boolean | null;
+  outcome: string | null;
+  latestSnapDay: string | null;
+  stale: boolean;
+  firstSnapDay: string | null;
+  lastSnapDay: string | null;
+  points: { day: string; value: number; readAt: number }[];
+  days: {
+    day: string;
+    oiStart: number;
+    oiEnd: number;
+    change: number;
+    changePct: number | null;
+    direction: string;
+    windowHours: number;
+    windowOff: boolean;
+    volumeUsd: number | null;
+    ratio: number | null;
+    reading: string | null;
+    priceFirst: number | null;
+    priceLast: number | null;
+  }[];
+  ranges: ({ range: number } & OiTrend)[];
+}
+
+export function toOiHistory(h: OiHistory): OiHistoryBody {
+  return {
+    conditionId: h.conditionId,
+    status: h.status,
+    title: h.title,
+    negRisk: h.negRisk,
+    outcome: h.outcome,
+    latestSnapDay: h.latestSnapDay,
+    stale: h.stale,
+    firstSnapDay: h.firstSnapDay,
+    lastSnapDay: h.lastSnapDay,
+    points: h.points.map((p) => ({
+      day: p.day,
+      value: p.value,
+      readAt: p.readAt,
+    })),
+    days: h.days.map((d) => ({
+      day: d.day,
+      oiStart: d.oiStart,
+      oiEnd: d.oiEnd,
+      change: d.change,
+      changePct: d.changePct,
+      direction: d.direction,
+      windowHours: d.windowHours,
+      windowOff: d.windowOff,
+      volumeUsd: d.volumeUsd,
+      ratio: d.ratio,
+      reading: d.reading,
+      priceFirst: d.priceFirst,
+      priceLast: d.priceLast,
+    })),
+    ranges: h.ranges.map((r) => ({ range: r.range, ...toOiTrend(r) })),
   };
 }

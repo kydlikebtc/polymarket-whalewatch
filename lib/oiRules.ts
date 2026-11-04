@@ -20,6 +20,31 @@ export const OI_WINDOW_MAX_HOURS = 27;
 /** 每个视图最多给几行。 */
 export const OI_LIST_LIMIT = 30;
 
+// 多日走势(第二轮 U5,2026-11-04):市场卡的曲线和脉搏榜每行的「近 7 天」。
+/** 市场卡「未平仓量走势」的三档区间(天)。 */
+export const OI_HISTORY_RANGES = [7, 14, 30] as const;
+export type OiHistoryRange = (typeof OI_HISTORY_RANGES)[number];
+/** 走势最多回看几天(快照留 35 天)。 */
+export const OI_HISTORY_MAX_DAYS = 30;
+/** 脉搏未平仓量榜每行附带的「近几天」(截至这一行那天,含当天)。 */
+export const OI_ROW_TREND_DAYS = 7;
+/**
+ * 一天的增减不到前一天读数的这个比例、也不到 OI_MIN_CHANGE_USD,记「平」。
+ * 未平仓量天天有零碎的进出,不设线的话「涨了几天」会被几美元的变动撑起来;
+ * 两条线取较低的那条:小市场按比例算,大市场 $10k 就算(和「涨得最多」的
+ * 入榜门槛一致,榜上的行当天一定记「涨」)。
+ */
+export const OI_FLAT_PCT = 0.01;
+
+export type OiDirection = "up" | "down" | "flat";
+
+/** 一天的增减记涨、跌还是平(见 OI_FLAT_PCT)。 */
+export function oiDirection(change: number, oiStart: number): OiDirection {
+  const floor = Math.min(OI_MIN_CHANGE_USD, OI_FLAT_PCT * Math.max(0, oiStart));
+  if (change === 0 || Math.abs(change) < floor) return "flat";
+  return change > 0 ? "up" : "down";
+}
+
 export const OI_READINGS = [
   "new_money",
   "mixed",
