@@ -187,12 +187,16 @@ export const DICT_GUIDE: Record<string, string> = {
     '"Just entered" keeps markets where every wallet on a side first bought within 7 days; "Held for long" keeps those where every wallet has held for 30 days or more. Minimum wallets can be ≥1 / ≥2 / ≥3, and markets can be searched by name.',
   "行展开看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作；点地址进钱包档案。":
     "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
+  "「变动」页看谁刚动了：每张快照和每个钱包的上一份比，列出 $1,000 以上的新开、加仓、减仓、清仓，可以按动作、时间、金额筛。":
+    "The Moves view shows who just moved: each snapshot is compared with every wallet's previous one, and opens, adds, trims and exits of $1,000 or more are listed, filterable by kind, window and size.",
   "这是持仓快照，不是信号：不推送、不进战绩；要当信号用，得先像共识那样跑一段验证期。":
     "This is a holdings snapshot, not a signal: it is not pushed and not part of any record. Using it as a signal would first need a validation period, as consensus had.",
   "持仓 ≠ 刚买：共识页看窗口内的净买入（流量），这里看此刻拿着的仓（存量），同一个市场两页可能说法不同。":
     "Holding ≠ just bought: the consensus page reads net buying within a window (flow), this page reads what is held right now (stock), so the two pages can disagree on the same market.",
   "浮盈亏按快照时的现价算，是纸面数字；建仓均价不含手续费，与浮盈亏同一个成本口径。":
     "Unrealized P&L uses the price at snapshot time and is a paper number; the average entry excludes fees, the same cost basis as the P&L.",
+  "仓没读到不等于清仓：取数失败、只取到一部分、市场已结算、整本读回来是空的，都不记清仓；下一次读到发现是上一份漏读的，那笔清仓会撤掉。":
+    "A position missing from a read is not an exit: a failed or partial fetch, a settled market or a book that came back empty records none, and an exit the next read shows was missed is withdrawn.",
 
   // -------- 聪明钱发现
   "聪明钱从哪来：证据漏斗 → 准入闸 → 白名单池，全程可审计。":

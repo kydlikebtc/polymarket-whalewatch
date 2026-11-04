@@ -15,6 +15,8 @@ import {
   HOLD_FILTERS,
   LONG_DAYS,
   MIN_WALLET_CHOICES,
+  MOVE_FLOOR_USD,
+  MOVES_KEEP_DAYS,
   RANK_CAP_USD,
   ROWS_PER_WALLET,
   STALE_AFTER_HOURS,
@@ -45,10 +47,13 @@ import {
   parseChoiceParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import MovesSection from "./MovesSection";
 
 // 聪明钱持仓榜(2026-11-03)。共识页从窗口内的成交出发(谁刚买),这里从当前持仓
 // 出发(谁押着不放):引擎每小时把白名单钱包的未平仓位拍一次快照(lib/smartPositions),
 // 这页只读那张快照,按市场汇总两边。**只展示**:不发信号、不进战绩。
+// 「变动」视图(2026-11-04,./MovesSection)列每张快照和上一张比出来的新开、加仓、
+// 减仓、清仓(lib/positionMoves)。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -314,8 +319,12 @@ function MarketDetail({
 const HOLD_SET: readonly HoldFilter[] = HOLD_FILTERS;
 const MIN_SET: readonly number[] = MIN_WALLET_CHOICES;
 
+type HoldingsView = "board" | "moves";
+const VIEW_SET: readonly HoldingsView[] = ["board", "moves"];
+
 export default function HoldingsPage() {
   const { t, lang } = useLang();
+  const [view, setView] = useState<HoldingsView>("board");
   const [hold, setHold] = useState<HoldFilter>("all");
   const [minWallets, setMinWallets] = useState<number>(DEFAULT_MIN_WALLETS);
   const [query, setQuery] = useState("");
@@ -331,6 +340,8 @@ export default function HoldingsPage() {
   // 筛选只在挂载后从 URL 读一次(与共识页同一约定,SSR 与首屏一致)。
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
+    const qView = parseChoiceParam(p.get("view"), VIEW_SET);
+    if (qView != null) setView(qView);
     const qHold = parseChoiceParam(p.get("hold"), HOLD_SET);
     if (qHold != null) setHold(qHold);
     const qMin = parseChoiceParam(p.get("min"), MIN_SET);
@@ -346,8 +357,9 @@ export default function HoldingsPage() {
     return () => clearTimeout(id);
   }, [query]);
 
+  // 「变动」视图自己写它的参数(MovesSection);切回持仓再按这一页的写一遍。
   useEffect(() => {
-    if (!urlReady) return;
+    if (!urlReady || view !== "board") return;
     replaceUrlQuery(
       buildQueryString([
         ["hold", hold !== "all" ? hold : null],
@@ -355,7 +367,7 @@ export default function HoldingsPage() {
         ["q", q || null],
       ]),
     );
-  }, [urlReady, hold, minWallets, q]);
+  }, [urlReady, view, hold, minWallets, q]);
 
   const load = useCallback(async () => {
     const reqId = ++activeReq.current;
@@ -384,9 +396,9 @@ export default function HoldingsPage() {
   }, [hold, minWallets, q]);
 
   useEffect(() => {
-    if (!urlReady) return;
+    if (!urlReady || view !== "board") return;
     load();
-  }, [urlReady, load]);
+  }, [urlReady, view, load]);
 
   function toggle(cid: string) {
     setExpanded((prev) => {
@@ -407,6 +419,64 @@ export default function HoldingsPage() {
       : null;
   const run = data?.run ?? null;
   const markets = data?.markets ?? [];
+
+  const viewSwitch = (
+    <div className="filter-row">
+      <span className="filter-row__label">{t("视图")}</span>
+      <Segmented<HoldingsView>
+        ariaLabel={t("视图切换")}
+        value={view}
+        onChange={setView}
+        options={[
+          { label: t("持仓"), value: "board" },
+          { label: t("变动"), value: "moves" },
+        ]}
+      />
+    </div>
+  );
+
+  if (view === "moves") {
+    return (
+      <main className="ds-main">
+        <PageHead
+          title={t("聪明钱持仓榜")}
+          aside={
+            <CaveatChip
+              label={t("持仓变动 · 只展示")}
+              heading={t("变动怎么算")}
+            >
+              <p>
+                {t(
+                  "每张持仓快照（每小时一张）都和这个钱包的上一张比：多出来的仓是新开，股数多了是加仓，少了是减仓，整个没了是清仓。它不是信号，也不进任何战绩。",
+                )}
+              </p>
+              <p>
+                {t(
+                  "一笔变动按「变动的股数 × 现价」和「成本的变化」各算一遍，取大的，不到 {floor} 的不记；清仓用上一张快照里的现价。成本不含手续费。",
+                  { floor: usd(MOVE_FLOOR_USD) },
+                )}
+              </p>
+              <p>
+                {t(
+                  "这些不算清仓：这一轮没取到的钱包；仓位多到一页装不下、只看得到一部分的钱包；上游标成已结算、等赎回的仓；市场已经关了的（那是结算后赎回）。市场关没关查不到的，这一轮先不记。一个钱包突然读回来一个仓都没有，先不信，下一轮还是空才记。",
+                )}
+              </p>
+              <p>
+                {t(
+                  "新进池的钱包，第一张快照只当基准，下一张才开始比。记录留 {days} 天。",
+                  { days: MOVES_KEEP_DAYS },
+                )}
+              </p>
+            </CaveatChip>
+          }
+          desc={t(
+            "池内钱包刚动了什么：每小时的持仓快照和上一张比，列出新开、加仓、减仓、清仓。持仓页看谁拿着，这里看谁刚动了。",
+          )}
+        />
+        <MovesSection viewSwitch={viewSwitch} />
+      </main>
+    );
+  }
 
   return (
     <main className="ds-main">
@@ -442,6 +512,7 @@ export default function HoldingsPage() {
       />
 
       <div className="filter-bar filter-bar--groups">
+        {viewSwitch}
         <div className="filter-row">
           <span className="filter-row__label">{t("持有时长")}</span>
           <Segmented<HoldFilter>
