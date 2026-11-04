@@ -44,6 +44,7 @@ describe("keyScopes", () => {
   it("未知类型的展示名回落成裸 key,不抛错", () => {
     expect(scopeLabel("nope")).toBe("nope");
     expect(scopeLabel("market")).toContain("深度卡");
+    expect(scopeLabel("wallet")).toContain("钱包");
   });
 
   it("PUSHABLE_SCOPES 与 PUSHABLE_TYPES 同源,顺序一致", () => {

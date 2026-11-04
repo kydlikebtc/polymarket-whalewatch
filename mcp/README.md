@@ -5,7 +5,8 @@ Polymarket whale & smart-money monitor with a public, hash-chained track record.
 
 Gives any MCP client (Claude Code, Claude Desktop, or your own agent) direct tools over the
 WhaleWatch read-only API: live whale fills, smart-money consensus, per-strategy paper records,
-the data-continuity clock, and on-demand market depth cards.
+the data-continuity clock, what the smart-money pool is holding, large combo (parlay) fills,
+the biggest winners, and on-demand market and wallet cards.
 
 ## Quick start
 
@@ -21,17 +22,29 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 
 ## Tools
 
-| Tool              | Key required | What it returns                                                             |
-| ----------------- | ------------ | --------------------------------------------------------------------------- |
-| `get_health`      | no           | Engine liveness: per-loop heartbeats, stale flags                           |
-| `get_continuity`  | no           | Day-by-day data coverage, the 30-day uninterrupted streak and its start day |
-| `get_record`      | no           | Published-signal scorecard per strategy + the sha256 digest-chain tail      |
-| `get_signals`     | yes          | Main machine feed: raw events, folded views, per-strategy paper entries     |
-| `list_signals`    | yes          | What THIS key actually receives (enabled definitions + strategy codes)      |
-| `get_market_card` | yes          | On-demand depth snapshot for one market (hits upstream; 429 = retry later)  |
+| Tool                    | Key required        | What it returns                                                                            |
+| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
+| `get_health`            | no                  | Engine liveness: per-loop heartbeats, stale flags                                          |
+| `get_continuity`        | no                  | Day-by-day data coverage, the 30-day uninterrupted streak and its start day                |
+| `get_record`            | no                  | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
+| `get_pulse`             | no                  | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
+| `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
+| `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
+| `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
+| `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
+| `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now (hourly snapshot)                    |
+| `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results                        |
+| `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
+| `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
+| `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
+| `get_market_resolution` | yes, `market` scope | Where one market stands in UMA resolution                                                  |
+| `get_wallet_pnl`        | yes, `wallet` scope | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
 
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
-key" and "the capability does not exist" are different facts.
+key" and "the capability does not exist" are different facts. The holdings / combo / winners
+reads and the market and wallet tools serve realtime-tier keys only; a delayed key gets a 403
+explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) is a large chart
+series and is deliberately not a tool.
 
 ## Configuration
 
@@ -45,6 +58,8 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 ## Notes
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
-  tool maps 1:1 onto a documented public endpoint.
+  tool maps onto exactly one documented endpoint.
+- 0.2.0: nine new tools (above); `get_signals.windowHours` now only accepts the values the API
+  serves (6 / 12 / 24 / 48) instead of any integer up to 24.
 - Source lives in the [polymarket-whalewatch](https://github.com/kydlikebtc/polymarket-whalewatch)
   repository under `mcp/`.

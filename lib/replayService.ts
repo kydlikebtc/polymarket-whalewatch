@@ -1,0 +1,264 @@
+import { WHALE_TIER_USD } from "./alert";
+import { getAlertConditions } from "./alertConditions";
+import type { DB } from "./db";
+import { getMarketMeta } from "./gamma";
+import { fetchMarketWindow } from "./marketBrief";
+import {
+  collectReplayMarkers,
+  fineRange,
+  MARKER_CAP,
+  replayRange,
+  toReplayTrades,
+  type ReplayMarker,
+  type ReplayTrade,
+} from "./marketReplay";
+import { fetchPriceSeries } from "./priceHistory";
+import {
+  FINE_BUCKET_SEC,
+  fetchFineSeries,
+  type FinePoint,
+} from "./priceHistoryV2";
+import { createPromiseCache } from "./promiseCache";
+
+// 市场复盘的取数与组装(2026-11-03 从路由里搬出)。站内 /api/market/[cid]/replay
+// 与对外 /api/market-card/[cid]/replay 共用这一份:三个上游缓存(全程曲线、
+// 1 分钟曲线、大额成交)各只有一份,两条路由看同一个市场不会各打一遍上游。
+//
+// 两种视图,不带参数 = 近 7 天(有的话):
+//   - 7d:Data API 的 1 分钟曲线(4 段并发)+ 这 7 天该市场的全部大额成交
+//     (/v2/trades 按市场倒着翻,通常 1–3 页,最多 13 页)+ 本站告警。曲线和
+//     成交各自缓存 2 分钟,各自失败:曲线没取到就退回全程并带上原因,成交没
+//     取到就只缺空心圈。收盘早于 7 天前的市场没有 1 分钟数据,直接给全程。
+//   - full:CLOB 的 10 分钟曲线,一次请求,10 分钟缓存(已结算市场的曲线不可
+//     变,重复浏览近乎免费)。
+// 两种都只用于展示,告警成绩仍按 CLOB 价格算。
+
+export type ReplayView = "7d" | "full";
+
+/**
+ * cost 按要的视图收(不带参数按近 7 天收,哪怕最后退回了全程):全程 1 次上游,
+ * 近 7 天 4 段曲线 + 1–3 页成交。两种视图共用一个每分钟预算;perIp 从 30 提到
+ * 60,匿名访客(×0.5)每分钟仍能看 5 个市场的近 7 天,而不是 2 个。站内按访客、
+ * 对外按 key 计主体预算,全站上限(路由名 market-replay)两边共用。
+ */
+export const REPLAY_LIMITS = {
+  full: { perIp: 60, global: 240, cost: 2 },
+  fine: { perIp: 60, global: 240, cost: 6 },
+} as const;
+
+export const limitsForView = (asked: ReplayView | null) =>
+  asked === "full" ? REPLAY_LIMITS.full : REPLAY_LIMITS.fine;
+
+const FULL_TTL_MS = 600_000;
+const FINE_TTL_MS = 120_000;
+const FULL_BUCKET_SEC = 600;
+
+interface FineWindow {
+  startTs: number;
+  endTs: number;
+  points: FinePoint[];
+  truncated: boolean;
+}
+interface TradeOverlay {
+  trades: ReplayTrade[];
+  truncated: boolean;
+}
+
+const fullCache = createPromiseCache<{ t: number; p: number }[]>(FULL_TTL_MS);
+// 一条 7 天曲线约 1 万个点,缓存条数设上限,免得浏览过的市场把内存越堆越多。
+const fineCache = createPromiseCache<FineWindow>(FINE_TTL_MS, 32);
+const tradesCache = createPromiseCache<TradeOverlay>(FINE_TTL_MS, 64);
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** 复盘的响应体(站内页面与对外投影共用)。价格一律是 outcomeIndex 0 的坐标。 */
+export interface MarketReplayBody {
+  conditionId: string;
+  /** outcomeIndex 0 的结果名(曲线画的就是它)。 */
+  outcome: string | null;
+  binary: boolean;
+  closed: boolean;
+  /** 已收盘时 outcomeIndex 0 的结算价;未收盘或读不出为 null。 */
+  resolutionPrice: number | null;
+  /** 这个市场有没有近 7 天的 1 分钟数据(收盘早于 7 天前就没有)。 */
+  fineAvailable: boolean;
+  view: ReplayView;
+  /** 要的是近 7 天、但 1 分钟曲线没取到而退回全程时的原因。 */
+  fineError: string | null;
+  bucketSec: number;
+  startTs: number;
+  endTs: number;
+  series: { t: number; p: number }[];
+  seriesTruncated: boolean;
+  markers: ReplayMarker[];
+  /** 近 7 天视图:比窗口更早、没画出来的本站告警条数。 */
+  earlierMarkers: number;
+  markersCapped: boolean;
+  /** 大额成交(空心圈);全程视图或没取到时为 null。 */
+  trades: ReplayTrade[] | null;
+  tradesTruncated: boolean;
+  tradesError: string | null;
+  tradeFloorUsd: number | null;
+  tradeTiersUsd: number[] | null;
+}
+
+export type ReplayResult =
+  | {
+      ok: true;
+      body: MarketReplayBody;
+      /** 有一部分没取到(曲线退回全程或缺了成交):这份别让人缓存,下次要能重试。 */
+      degraded: boolean;
+    }
+  | { ok: false; status: 404; error: string };
+
+/** 一次复盘。cid 已校验过格式;asked = null 表示没带 view 参数。 */
+export async function buildMarketReplay(
+  db: DB,
+  conditionId: string,
+  asked: ReplayView | null,
+  nowSec: number,
+): Promise<ReplayResult> {
+  const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
+  const token = meta?.clobTokenIds?.[0] ?? null;
+  if (!token) {
+    return {
+      ok: false,
+      status: 404,
+      error: "该市场的 token 元数据不可用,无法取曲线",
+    };
+  }
+  const outcomeCount = meta?.outcomes?.length ?? 2;
+  const closed = meta?.closed === true;
+  const endDateRaw = meta?.endDate ? Date.parse(meta.endDate) / 1000 : null;
+  const endDateSec = Number.isFinite(endDateRaw) ? endDateRaw : null;
+  const resolutionPrice =
+    closed &&
+    typeof meta?.outcomePrices?.[0] === "number" &&
+    Number.isFinite(meta.outcomePrices[0])
+      ? meta.outcomePrices[0]
+      : null;
+  const fine = fineRange(nowSec, { closed, endDateSec });
+  const base = {
+    conditionId,
+    outcome: meta?.outcomes?.[0] ?? null,
+    binary: outcomeCount === 2,
+    closed,
+    resolutionPrice,
+    fineAvailable: fine != null,
+  };
+
+  let fineError: string | null = null;
+  if (asked !== "full" && fine) {
+    const floorUsd = getAlertConditions(db).minUsd;
+    const [seriesR, tradesR] = await Promise.allSettled([
+      fineCache(conditionId, async () => {
+        const s = await fetchFineSeries(
+          token,
+          fine.startTs,
+          fine.endTs >= nowSec ? null : fine.endTs,
+          { nowSec },
+        );
+        return { ...fine, ...s };
+      }),
+      tradesCache(`${conditionId}:${floorUsd}`, async () => {
+        const w = await fetchMarketWindow(conditionId, {
+          minUsd: floorUsd,
+          sinceSec: fine.startTs,
+        });
+        return {
+          trades: toReplayTrades(w.trades, { outcomeCount, ...fine }),
+          truncated: w.truncated,
+        };
+      }),
+    ]);
+    if (seriesR.status === "fulfilled") {
+      const win = seriesR.value;
+      const inWin = (ts: number) => ts >= win.startTs && ts <= win.endTs;
+      // 最新的 MARKER_CAP 条里分出窗口内的和更早的:更早的只报个数,页面
+      // 提示去全程看。
+      const all = collectReplayMarkers(db, conditionId, {
+        nowSec,
+        outcomeCount,
+        newest: true,
+      });
+      const markers = all.filter((m) => inWin(m.ts));
+      const trades =
+        tradesR.status === "fulfilled"
+          ? tradesR.value.trades.filter((x) => inWin(x.ts))
+          : null;
+      const tradesError =
+        tradesR.status === "rejected" ? errText(tradesR.reason) : null;
+      if (tradesError) {
+        console.warn(`[replay] trades failed: ${tradesError}`);
+      }
+      // 新市场不满 7 天:横轴从第一个点起,不留一大片空白。
+      const first = Math.min(
+        win.points[0]?.t ?? Infinity,
+        markers[0]?.ts ?? Infinity,
+        trades?.[0]?.ts ?? Infinity,
+      );
+      return {
+        ok: true,
+        degraded: tradesError != null,
+        body: {
+          ...base,
+          view: "7d",
+          fineError: null,
+          bucketSec: FINE_BUCKET_SEC,
+          startTs: Number.isFinite(first)
+            ? Math.max(win.startTs, first)
+            : win.startTs,
+          endTs: win.endTs,
+          series: win.points,
+          seriesTruncated: win.truncated,
+          markers,
+          earlierMarkers: all.filter((m) => m.ts < win.startTs).length,
+          markersCapped: all.length >= MARKER_CAP,
+          trades,
+          tradesTruncated:
+            tradesR.status === "fulfilled" && tradesR.value.truncated,
+          tradesError,
+          tradeFloorUsd: floorUsd,
+          tradeTiersUsd:
+            floorUsd < WHALE_TIER_USD ? [floorUsd, WHALE_TIER_USD] : [floorUsd],
+        },
+      };
+    }
+    fineError = errText(seriesR.reason);
+    console.warn(`[replay] fine series failed, serving full: ${fineError}`);
+  }
+
+  const markers = collectReplayMarkers(db, conditionId, {
+    nowSec,
+    outcomeCount,
+  });
+  const { startTs, endTs } = replayRange(markers, nowSec, {
+    closed,
+    endDateSec,
+  });
+  const series = await fullCache(conditionId, () =>
+    fetchPriceSeries(token, startTs, endTs),
+  );
+  return {
+    ok: true,
+    degraded: fineError != null,
+    body: {
+      ...base,
+      view: "full",
+      fineError,
+      bucketSec: FULL_BUCKET_SEC,
+      startTs,
+      endTs,
+      series: [...series].sort((a, b) => a.t - b.t),
+      seriesTruncated: false,
+      markers,
+      earlierMarkers: 0,
+      markersCapped: markers.length >= MARKER_CAP,
+      trades: null,
+      tradesTruncated: false,
+      tradesError: null,
+      tradeFloorUsd: null,
+      tradeTiersUsd: null,
+    },
+  };
+}

@@ -38,6 +38,64 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-03 — External API: endpoints for the new features
+
+The nine features shipped earlier the same day (the batches below, from the market card's holders to the
+open-interest tab) were pages only: a key holder could read signals, views and the market card, and none of
+these. This batch adds them to the API contract (`docs/api-access.md` §18 and §19). Every change is a new path
+or an added field. No existing path, field or default changed, so there is no version bump.
+
+- **Three reads (§18).** `GET /api/holdings-board` is the hourly holdings snapshot behind `/holdings` (filters
+  `hold`, `minWallets`, `conditionId`). `GET /api/combo-radar` is what `/combos` shows: the collected combo
+  fills with their legs, the 24-hour figures and the markets combined most often (filters `status`, `minUsd`,
+  `wallet`, `conditionId`). `GET /api/big-winners` is `/v2/biggest-winners` with the same period's profit board,
+  as on `/discovery` (`period`, `category`). The first two read only this site's tables. Big winners relays the
+  site's 10-minute shared cache, so more subscribers do not mean more upstream requests. None needs a scope,
+  under the rule that already exempts views (§4).
+- **Four lookups on demand (§19).** Three sections of the market card under `/api/market-card/{cid}/`:
+  `holders` (each side's top holders, smart-money tags, the top holders' share of open interest), `resolution`
+  (the UMA phase, the outcome proposed or settled, the expected and actual settlement time) and `replay` (the
+  price path with this site's alert markers, `view=7d` or `full`). They take the existing `market` scope. The
+  wallet card, `GET /api/wallet-card/{address}/pnl`, takes a new `wallet` scope, which `market` does not cover.
+  Operator-issued keys with no scope list get it automatically; self-serve keys get neither. Each lookup uses
+  the same upstream cache as the web page, so a market read through both costs one upstream request.
+- **Realtime only.** All seven answer a delayed key with `403`. Each is a reading of now (the holdings figures
+  use only the newest snapshot, combo legs are read in their latest state, lookups query upstream on the spot),
+  and none can be rebuilt as of 30 minutes ago, so a copy labelled delayed would be the realtime one.
+- **Rate limits and errors.** Each endpoint that reads upstream has a budget per key per minute: holders 15,
+  resolution 30, replay 30 for `full` and 10 for `7d`, wallet P&L 15, big winners 30. On top of that it counts
+  against the site-wide cap of the web page that does the same thing, since both spend one upstream quota. Over
+  either limit the answer is `429` with `Retry-After: 60`. A failed upstream read is `502` and is not cached;
+  `500` means a fault in this site. An invalid filter falls back to its default, and the response echoes the
+  value used. Only a malformed address or `conditionId` is a `400`, because quietly answering for everything
+  is harder to notice than an error.
+- **What is sent.** Each response is built from a named list of fields (`lib/contractViews.ts`), so a field
+  added to a page does not reach the API by accident. Raw scores never appear: every wallet carries a `reading`
+  (`poolStatus`, `scoreBand`, `winRate`, `isMarketMaker`). A few names differ from the site's internals:
+  `size` is `shares`, `tokenId` is `asset`, and the wallet P&L's label is `pnlReading`, so that `reading` is
+  the same object on every endpoint. Every response carries `updatedAt` and a `notice` that it is a research
+  read, not a signal.
+- **The score is unchanged.** The wallet card returns the whole breakdown: `tradePnl` (the profile-page figure,
+  which the smart-money score uses) next to `economicPnl` (position P&L plus wallet income: rebates, rewards,
+  yield and referrals). The score still reads `trade_pnl`; the API only shows the other figure beside it.
+- **Public endpoints (§13).** `GET /api/upstream` (upstream health) and `GET /api/record/radar` (the settlement
+  radar) are now documented. The radar's `signals[]` gains `codes`, the tier codes in the same order as
+  `strategies`, so a client can match a tier without parsing its display name. The `oi` key of `/api/pulse` is
+  documented too.
+- **MCP server 0.2.0.** Nine new tools, three public (`get_pulse`, `get_upstream_status`,
+  `get_settlement_radar`) and six that need a key (`get_holdings_board`, `get_combo_radar`, `get_big_winners`,
+  `get_market_holders`, `get_market_resolution`, `get_wallet_pnl`). Replay has no tool, because its price path
+  is for drawing. `get_signals` now takes only 6, 12, 24 or 48 for `windowHours`. It used to take any whole
+  number from 1 to 24, and the API quietly answered anything but 6, 12 or 24 with the 24-hour window.
+
+On the site nothing changes. The web routes for holders, replay, wallet P&L and big winners now take their
+upstream caches from shared modules (`lib/*Service.ts`) so that the API can use the same ones, and the
+taxonomy on `/manage` no longer calls the market card the only endpoint that queries upstream.
+`docs/signals-api.md` records the design choices, and a new test fails if the doc's endpoint table names a
+path that has no route.
+
+The suite is now 3467 tests across 274 files.
+
 ### 2026-11-03 — All-in P/L beside the score
 
 The net P/L the score reads is Polymarket's profile figure (`trade_pnl`): before fees, without maker rebates

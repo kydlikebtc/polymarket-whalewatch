@@ -598,6 +598,19 @@ Three properties are load-bearing:
 Webhooks are registered by the operator (not self-service) against a `realtime` key, so the SSRF and abuse
 surface stays inside the trust boundary; revoking the key kills its endpoints.
 
+The same keys read the rest of the contract (`docs/api-access.md` §14, §18, §19), through one gate
+(`lib/contractAccess.ts`) and outside the zero-upstream promise above. The market card's three sections
+(`/api/market-card/{cid}/holders`, `/resolution`, `/replay`) and the wallet card
+(`/api/wallet-card/{address}/pnl`) are lookups on demand: they query upstream, so each takes a scope
+(`market`, or `wallet`), answers only `realtime` keys, and charges a per-key budget plus the same
+`guardExpensive` global bucket as the web route that does the same thing. Whichever door a request comes
+through, it spends one upstream quota, and the two doors share one cache (`lib/*Service.ts`). The market card
+itself keeps its own token bucket (`lib/cardBudget.ts`). The reads (`/api/holdings-board`,
+`/api/combo-radar`, `/api/big-winners`) need no scope; the first two touch only SQLite, and big winners relays
+the site's 10-minute shared cache. Every one of these responses is built from a named list of fields
+(`lib/contractViews.ts`) rather than by spreading an internal shape, and gives a score band, never a raw
+score.
+
 ## Design constraints
 
 These are the decisions that shaped the system, with the reasons that made them non-negotiable.

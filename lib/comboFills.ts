@@ -1285,6 +1285,11 @@ export function buildComboView(
     status: ComboStatusFilter;
     q: string;
     nowSec: number;
+    /**
+     * 列表的额外筛选(对外 /api/combo-radar 的按钱包 / 按腿的市场精确筛)。与 q
+     * 一样只作用于列表与 total,不动近 24 小时概况和「最常被组合的市场」。
+     */
+    match?: (f: ComboFillView) => boolean;
   },
 ): ComboView {
   const since = opts.nowSec - COMBO_VIEW_DAYS * 86_400;
@@ -1292,7 +1297,10 @@ export function buildComboView(
   const day = summarize(all.filter((f) => f.ts >= opts.nowSec - 86_400));
   const sized = all.filter((f) => f.usd >= opts.minUsd);
   const shown = sized.filter(
-    (f) => matchesStatus(f, opts.status) && matchesQuery(f, opts.q),
+    (f) =>
+      matchesStatus(f, opts.status) &&
+      matchesQuery(f, opts.q) &&
+      (opts.match?.(f) ?? true),
   );
   return {
     day,
@@ -1334,6 +1342,23 @@ export function comboHead(db: DB): string {
     .prepare("SELECT MAX(fetched_at) AS at, COUNT(fetched_at) AS n FROM combos")
     .get() as { at: number | null; n: number };
   return `${f.ts}:${f.n}:${c.at}:${c.n}`;
+}
+
+let fillsMemo: { key: string; since: number; fills: ComboFillView[] } | null =
+  null;
+
+/**
+ * 近 COMBO_VIEW_DAYS 天收录的成交配上腿,按库里的变化记一份(单槽,库一变就换;
+ * 窗口只往后走,所以旧的那份够用,直到库变了)。筛选每次在 buildComboView 里
+ * 现算。站内 /api/combos 与对外 /api/combo-radar 共用这一份。
+ */
+export function loadRecentComboFills(db: DB, nowSec: number): ComboFillView[] {
+  const since = nowSec - COMBO_VIEW_DAYS * 86_400;
+  const key = `${db.name}:${comboHead(db)}`;
+  if (fillsMemo?.key !== key || fillsMemo.since > since) {
+    fillsMemo = { key, since, fills: loadComboFills(db, since) };
+  }
+  return fillsMemo.fills;
 }
 
 /** 钱包在本站的读数(与大赢家同一口径)。 */

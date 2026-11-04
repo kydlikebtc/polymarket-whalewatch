@@ -1,15 +1,10 @@
 import { guardExpensive } from "../../../../../lib/apiGuard";
 import { subjectFor } from "../../../../../lib/actorGuard";
 import { openDb } from "../../../../../lib/db";
-import { getMarketMeta } from "../../../../../lib/gamma";
 import {
-  composeMarketHolders,
-  fetchMarketHolders,
-  fetchOpenInterest,
-  type RawHolderGroup,
-} from "../../../../../lib/marketHolders";
-import { createPromiseCache } from "../../../../../lib/promiseCache";
-import { getAllSmartTags } from "../../../../../lib/smartWallets";
+  buildMarketHolders,
+  HOLDERS_LIMITS,
+} from "../../../../../lib/holdersService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,16 +13,9 @@ export const dynamic = "force-dynamic";
 // 时**才打上游,市场卡自身仍是零上游。一次查看 = /v2/holders 与 /v2/oi 各 1 次,
 // 并发发出;2 分钟 promise 缓存按市场去重(持仓会动,不能像已结算曲线那样缓存
 // 10 分钟)。聪明钱打标与结果名是纯本地读(smart_wallets / market_meta)。
+// 取数与缓存在 lib/holdersService,与对外的 /api/market-card/[cid]/holders 共用。
 
 const CID_RE = /^0x[0-9a-fA-F]{64}$/;
-// 与复盘同档:每次未命中缓存的查看是 2 个上游请求。
-const LIMITS = { perIp: 30, global: 120, cost: 2 };
-const CACHE_TTL_MS = 120_000;
-const snapshotCache = createPromiseCache<{
-  groups: RawHolderGroup[];
-  openInterestUsd: number | null;
-  fetchedAt: number;
-}>(CACHE_TTL_MS);
 
 export async function GET(
   req: Request,
@@ -46,39 +34,15 @@ export async function GET(
       const limited = guardExpensive(
         req,
         "market-holders",
-        LIMITS,
+        HOLDERS_LIMITS,
         {},
         undefined,
-        subjectFor(req, db, LIMITS),
+        subjectFor(req, db, HOLDERS_LIMITS),
       );
       if (limited) return limited;
-      const snap = await snapshotCache(conditionId, async () => {
-        const [groups, openInterestUsd] = await Promise.all([
-          fetchMarketHolders(conditionId),
-          fetchOpenInterest(conditionId),
-        ]);
-        return {
-          groups,
-          openInterestUsd,
-          fetchedAt: Math.floor(Date.now() / 1000),
-        };
+      return Response.json(await buildMarketHolders(db, conditionId), {
+        headers: { "Cache-Control": "public, max-age=60" },
       });
-      const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
-      const view = composeMarketHolders(
-        conditionId,
-        snap.groups,
-        getAllSmartTags(db),
-        meta ?? null,
-        snap.openInterestUsd,
-      );
-      return Response.json(
-        {
-          ...view,
-          closed: meta?.closed === true,
-          fetchedAt: snap.fetchedAt,
-        },
-        { headers: { "Cache-Control": "public, max-age=60" } },
-      );
     } finally {
       db.close();
     }
