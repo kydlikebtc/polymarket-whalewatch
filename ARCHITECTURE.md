@@ -309,6 +309,16 @@ upstream) scores each event as the mark or settlement minus the entry minus take
 the marks, not at settlement), leaves out events whose fee rate is unknown, and clusters errors by market.
 Only the hold-to-settlement 95% interval is read; the marks are supporting evidence, Bonferroni-corrected
 together, and nothing is read below 30 markets. It changes no published number.
+`consensusRetention.ts` checks each `/consensus` row against the same snapshot: how many of the group's
+wallets still hold the side. The trade window only sees fills at the page's $2,000 floor, so a wallet that
+sells in smaller pieces, merges or moves its shares out still reads as a member. A wallet holds if its
+snapshot has at least $1,000 of the side (the board's head count), and has exited if a whole-book read taken
+at least 15 minutes after its buy no longer has the side or has less. A buy newer than the wallet's read is
+not snapshotted yet; no read, a read more than three hours old, a held-back empty read, or a partial book
+without the side is unknown. Neither counts as an exit. Settled markets, whose positions leave the snapshot
+while they wait to be redeemed, are not judged, and nothing is while the snapshot is more than three hours
+old. `/api/consensus` reads it with primary-key lookups on `smart_positions` and `smart_positions_wallets`,
+with no upstream call. It is display only.
 `comboFills.ts` collects the combo fills the alert path skips (`isUnlabeledTrade`: no single outcome to settle
 against) for `/combos`. A combo row on `/v2/trades` has `outcome_index` 999, an empty outcome, a `0x03…`
 condition id and the legs' titles joined by " AND ". Once a minute the engine reads the feed at a $1,000 cash
