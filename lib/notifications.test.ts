@@ -21,6 +21,20 @@ describe("personal monitoring", () => {
     expect(matchWatchRule(rule,{...event,usd:null})).toBe(false);
     expect(matchWatchRule(rule,{...event,walletCount:2})).toBe(false);
   });
+  it("accepts the four research kinds; a watched market matches any combo leg and ignores letter case", () => {
+    const {db,user}=fixture();
+    const rule=saveWatchRule(db,user.id,{name:"Research",kinds:["holding_move","settlement","combo","big_winner"],conditionId:"0xABC",channels:["inbox"]},NOW);
+    expect(rule.kinds).toEqual(["holding_move","settlement","combo","big_winner"]);
+    const combo={...event,eventKey:"combo:k1",kind:"combo" as const,conditionId:null,conditionIds:["0xdef","0xabc"]};
+    expect(matchWatchRule(rule,combo)).toBe(true);
+    expect(matchWatchRule(rule,{...combo,conditionIds:["0xdef"]})).toBe(false);
+    expect(matchWatchRule(rule,{...event,kind:"holding_move" as const,conditionId:"0xAbC"})).toBe(true);
+    expect(matchWatchRule(rule,{...event,kind:"settlement" as const,conditionId:"0xdef"})).toBe(false);
+    // A research kind the rule did not pick never matches, and a channel kind rule never sees research events.
+    const channelOnly=saveWatchRule(db,user.id,{name:"Consensus",kinds:["consensus"],channels:["inbox"]},NOW);
+    expect(matchWatchRule(channelOnly,{...combo,conditionIds:[]})).toBe(false);
+    expect(()=>saveWatchRule(db,user.id,{name:"Bad",kinds:["holdings"],channels:["inbox"]},NOW)).toThrow();
+  });
   it("inbox delivery is delayed for free users and overlapping rules do not duplicate a notification", () => {
     const {db,user}=fixture();
     saveWatchRule(db,user.id,{name:"All consensus",kinds:["consensus"],channels:["inbox"]},NOW);

@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Personal rules: four research readings
+
+Personal watch rules could only follow what the channels already carried: large fills, consensus, discovery,
+strategy events and the daily reports. Holding moves, the resolution progress of the top holdings, combos and
+big winners were on their pages and nowhere else. Display-only data in a personal push was a decision for the
+owner first; the answer was yes, labelled 「研究读数，不是信号」, and nothing into `/record`.
+
+- **Four new event kinds, personal rules only.** 持仓变动 (an open, add, trim or exit of $1,000 or more by a pool
+  wallet), 结算进度 (one of the board's top 50 markets entering its challenge window, challenged, at a UMA vote,
+  or resolved on-chain, with both sides of the board; a market this site first checks when it is already
+  resolved is not pushed), 组合单 (a combo fill of $1,000 or more, with its legs) and
+  大赢家 (a big win the first time this site saw it on a winners board). They are built from local tables in
+  `lib/personalEvents.ts`; the Discord channel routes keep their nine kinds and never receive them.
+- **Labelled on every message.** Each opens with the kind and 「研究读数，不是信号」 and closes with 不进战绩 ·
+  非投资建议 · 只读非托管. Telegram and the inbox get a plain copy (no Markdown asterisks); a Discord DM gets its
+  own copy, escaped, with times in the reader's zone and links that do not unfurl.
+- **An exit waits until it cannot be withdrawn.** An exit is provisional until the wallet's next compared read,
+  which can still show that the previous read missed the position. `smart_position_moves` gains `confirmed_at`,
+  set by that read, or when the wallet leaves the pool or its rows are purged after a day; exits are pushed then,
+  about an hour after the snapshot. Exits already in the table were marked confirmed at their own snapshot, so
+  the first round after the upgrade pushes none of them.
+- **Pushed when this site learned of it.** The notification cursor looks back two minutes, so an event stamped
+  with an upstream time that arrived late would fall behind it. A combo fill is pushed once its legs are known,
+  at the later of when the trade feed delivered it (new `combo_fills.seen_at`, existing rows set to their trade
+  time) and when the legs were first read. A rule's market id matches any of a combo's legs, and market ids now
+  match regardless of letter case.
+- **Big winners logged when first seen.** A new `big_win_sightings` table keeps each big win the first time a
+  winners snapshot shows it, with the board and rank, for 30 days. Snapshots the pages and `/api/big-winners`
+  compose are logged as before (no extra request); while an active rule picks big winners, the engine also
+  reads today's site-wide board itself every 30 minutes, at most 48 requests a day, so a quiet site misses none.
+  The big-winner leads are still logged from page views only, so the share the early-December funnel decision
+  reads keeps the same sampling.
+- **On `/me`.** The four kinds appear in the rule editor with a note on what they are and their delays. Following
+  from a wallet page now ticks holding moves and big winners too; from a market page, holding moves, resolution
+  progress and combos.
+
+**Display only.** No alert, signal, consensus or scorecard changes; nothing reaches `/record` or the hashed
+digest. One new table, `big_win_sightings` (89 in all), two new columns; the suite is now 3691 tests across 296
+files.
+
 ### 2026-11-04 — Holdings board: where the top markets stand in UMA settlement
 
 The settlement radar on `/record` follows only the markets behind this site's published signals. The markets

@@ -56,6 +56,7 @@ import {
   VALIDATION_EVERY_MIN,
 } from "../lib/holdingsValidation";
 import { runSettlementWatch } from "../lib/holdingsSettlement";
+import { refreshBigWinSightings } from "../lib/bigWinSightings";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -894,6 +895,28 @@ export function startAlertEngine(): void {
   }
   // 280s 首跑:排在持仓信号验证(260s)之后,持仓快照(200s)多半已经拍完第一张。
   setTimeout(settlementWatchLoop, 280_000);
+
+  // --- 大赢家出现记录(个人规则的大赢家事件,第二轮 N1,2026-11-04) -----------------
+  // 每 5 分钟看一眼:有生效的规则订了「大赢家」、距上次取超过 30 分钟,才取一次「今天 ·
+  // 全站」的大赢家(一个请求,lib/bigWinSightings.ts)。没人订就一个请求都不打。页面和
+  // 对外接口取到的快照也会记,这一份只是保证没人看页面的时候不漏。
+  //
+  // **刻意不打心跳**:它只喂个人通知里的研究读数,停了不该让 /api/health 变红、连累投递。
+  async function bigWinSightingsLoop() {
+    try {
+      const r = await refreshBigWinSightings(db);
+      if (r.status === "ok" && r.added > 0) {
+        console.log(`[big-win-sightings] ${r.added} new of ${r.wins} on today's board`);
+      } else if (r.status === "failed") {
+        console.warn(`[big-win-sightings] fetch failed (${r.error}); next try in 30 min`);
+      }
+    } catch (e) {
+      console.error("[engine] big-win sightings failed", e);
+    }
+    setTimeout(bigWinSightingsLoop, 5 * 60_000);
+  }
+  // 300s 首跑:排在结算进度(280s)之后。
+  setTimeout(bigWinSightingsLoop, 300_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

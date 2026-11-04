@@ -1,13 +1,14 @@
 import type { DB } from "./db";
-import { listDiscordEvents, type DiscordEvent } from "./discordEvents";
+import { listDiscordEvents } from "./discordEvents";
 import { discordCredentials, getDiscordSettings } from "./discordConfig";
 import { sendDiscordDirectMessage } from "./discordClient";
-import { enqueueNotifications, drainNotificationJobs } from "./notifications";
+import { enqueueNotifications, drainNotificationJobs, type NotificationEvent } from "./notifications";
+import { listPersonalEvents } from "./personalEvents";
 import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
 
 /** Telegram sends once; ambiguous transport failures go to operator review instead of blind retries. */
-async function sendTelegramNotification(chatId: string, event: DiscordEvent, fetchFn: typeof fetch) {
+async function sendTelegramNotification(chatId: string, event: NotificationEvent, fetchFn: typeof fetch) {
   let r: Response;
   try {
     r = await fetchFn(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text: event.content.slice(0, 4000), disable_web_page_preview: true }), redirect: "error", signal: AbortSignal.timeout(8000) });
@@ -23,7 +24,8 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
   if (first.ts == null) return { queued: 0, sent: 0 };
   const previous = db.prepare("SELECT value FROM config WHERE key='notifications_cursor'").get() as { value: string } | undefined;
   const since = Math.max(first.ts, previous ? Number(previous.value) - 120 : now - 120, now - 7 * 86400);
-  const events = listDiscordEvents(db, since, now);
+  // 频道那一套事件,加上只给个人规则的研究读数(持仓变动、结算进度、组合单、大赢家)。
+  const events: NotificationEvent[] = [...listDiscordEvents(db, since, now), ...listPersonalEvents(db, since, now)];
   const queued = db.transaction(() => {
     const count = enqueueNotifications(db, events, now);
     db.prepare("INSERT INTO config(key,value) VALUES('notifications_cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(now));

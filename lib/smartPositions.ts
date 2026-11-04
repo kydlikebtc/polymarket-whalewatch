@@ -24,12 +24,14 @@ import {
 } from "./holdingsRules";
 import { mapLimit } from "./mapLimit";
 import {
+  confirmExits,
   insertMove,
   loadWalletStates,
   planWallets,
   posKey,
   retractExit,
   saveWalletState,
+  sweepExitConfirmations,
 } from "./positionMoves";
 import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 
@@ -1067,6 +1069,8 @@ export async function runSmartPositionsSnapshot(
       for (const pos of diff.reappeared) {
         tally.retracted += retractExit(db, r.wallet, pos, diff.prevTs);
       }
+      // 没撤掉的清仓从此定了(个人规则等这一刻才推清仓,lib/personalEvents.ts)。
+      confirmExits(db, r.wallet, finishedAt);
       for (const m of diff.moves) {
         if (m.kind === "exit") {
           const c = closed.get(m.conditionId);
@@ -1099,6 +1103,8 @@ export async function runSmartPositionsSnapshot(
     db.prepare("DELETE FROM smart_positions_wallets WHERE fetched_at < ?").run(
       finishedAt - ROW_PURGE_AFTER_SEC,
     );
+    // 行清掉了、或钱包离开了池子:那些清仓再也没机会比,也算定了。
+    sweepExitConfirmations(db, finishedAt, finishedAt - ROW_PURGE_AFTER_SEC);
     db.prepare("DELETE FROM smart_position_moves WHERE ts < ?").run(
       finishedAt - MOVES_KEEP_DAYS * 86_400,
     );

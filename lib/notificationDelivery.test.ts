@@ -29,6 +29,37 @@ describe("website facts to personal delivery",()=>{
     expect(sent.find(s => s.url.includes("api.telegram.org"))?.body.text).toBe("Shared plain content");
     expect(listNotifications(db, u.id, NOW + 3)[0].content).toBe("Shared plain content");
   });
+  it("research readings reach personal rules only, labelled, with plain Telegram/inbox copy and a Discord rendering", async () => {
+    vi.stubEnv("DISCORD_BOT_TOKEN", "local-test-token");
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "local-telegram-token");
+    const u = upsertUserByTgChat(db, { chatId: "101" }, NOW);
+    grantPlan(db, { id: u.id, plan: "paid", days: 10 }, NOW);
+    linkDiscordIdentity(db, u.id, { id: "123456789012345678", username: "test" }, NOW);
+    setDiscordSettings(db, { enabled: true });
+    saveWatchRule(db, u.id, { name: "Moves", kinds: ["holding_move"], minUsd: 1000, channels: ["discord", "telegram", "inbox"] }, NOW);
+    saveWatchRule(db, u.id, { name: "Large", kinds: ["large"], channels: ["inbox"] }, NOW);
+    db.prepare(
+      `INSERT INTO smart_position_moves (ts, prev_ts, wallet, condition_id, outcome_index, kind, size_before, size_after, cost_before, cost_after, price, usd, outcome, title, name)
+       VALUES (?, ?, '0xabc', '0xm1', 0, 'open', 0, 4000, 0, 2000, 0.5, 2000, 'Yes', 'Market M', 'whale')`,
+    ).run(NOW + 1, NOW - 3599);
+    const sent: { url: string; body: any }[] = [];
+    const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return Response.json(String(url).includes("api.telegram.org") ? { ok: true } : { id: "223456789012345678" });
+    }) as typeof fetch;
+    const r = await runNotificationsCycle(db, { nowSec: NOW + 3, fetchFn, healthy: true });
+    expect(r).toEqual({ queued: 1, sent: 2 });
+    const tg = sent.find(s => s.url.includes("api.telegram.org"))?.body.text as string;
+    expect(tg.split("\n")[0]).toBe("【持仓变动 · 研究读数，不是信号】");
+    expect(tg).toContain("whale 新开 Yes · 约 $2,000");
+    expect(tg).not.toContain("**");
+    const dm = sent.find(s => s.url.endsWith("/messages"))?.body.content as string;
+    expect(dm.split("\n")[0]).toBe("**持仓变动 · 研究读数，不是信号**");
+    expect(dm).not.toContain("模拟信号");
+    const inbox = listNotifications(db, u.id, NOW + 3);
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ kind: "holding_move", title: "Market M", content: tg });
+  });
   it("unconfigured providers make no external calls while real facts still reach the inbox",async()=>{
     const u=upsertUserByTgChat(db,{chatId:"101"},NOW);
     grantPlan(db,{id:u.id,plan:"paid",days:10},NOW);
