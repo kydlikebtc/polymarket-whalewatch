@@ -50,6 +50,10 @@ import { createUpdownRunner } from "../lib/updown/loop";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
 import { runComboPass } from "../lib/comboFills";
 import { runOiSnapshot } from "../lib/oiSnapshot";
+import {
+  runHoldingsValidation,
+  VALIDATION_EVERY_MIN,
+} from "../lib/holdingsValidation";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
 import {
@@ -805,6 +809,46 @@ export function startAlertEngine(): void {
   }
   // 240s 首跑:排在组合单(220s)之后。
   setTimeout(oiLoop, 240_000);
+
+  // --- 持仓信号验证(/manage「阈值重推」页,2026-11-04) ----------------------
+  // 每小时一轮:按天存档里新出现的边记成事件,给它们问 gamma(token、费率、结算),
+  // 再取到期的价格史(入场价、1/3/7 天标记),每一步都有上限,积压的下一轮接着做
+  // (lib/holdingsValidation.ts)。只是研究读数,不进告警、信号和战绩。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。每轮的情况存在 config
+  // (holdings_validation_run),报告上写着上一轮是什么时候。
+  const HOLDINGS_VALIDATION_TICK_MS = VALIDATION_EVERY_MIN * 60_000;
+  async function holdingsValidationLoop() {
+    try {
+      const r = await runHoldingsValidation(db);
+      if (
+        r.newEvents > 0 ||
+        r.newCensored > 0 ||
+        r.newlyResolved > 0 ||
+        r.seriesFetched > 0 ||
+        r.seriesFailed > 0
+      ) {
+        const line =
+          `[holdings-validation] +${r.newEvents} events` +
+          (r.newCensored > 0
+            ? ` · ${r.newCensored} sides already held on the archive's first day`
+            : "") +
+          (r.newlyResolved > 0 ? ` · ${r.newlyResolved} resolved` : "") +
+          ` · ${r.seriesFetched} price series` +
+          (r.seriesBacklog > 0 ? ` · ${r.seriesBacklog} still due` : "") +
+          (r.seriesFailed > 0
+            ? ` · ${r.seriesFailed} failed (${r.firstError})`
+            : "");
+        if (r.seriesFailed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] holdings validation failed", e);
+    }
+    setTimeout(holdingsValidationLoop, HOLDINGS_VALIDATION_TICK_MS);
+  }
+  // 260s 首跑:排在未平仓量(240s)之后。
+  setTimeout(holdingsValidationLoop, 260_000);
 
   // --- 涨跌模拟单(/updown)录制与结算循环(2026-10-13) ---------------------
   // 每 10 秒一拍:发现下一窗口市场、挂起 / 收尾各轮(每个市场一条 WebSocket 连接:

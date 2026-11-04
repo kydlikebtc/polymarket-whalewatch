@@ -883,6 +883,15 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_smart_position_moves_wallet ON smart_position_moves(wallet, ts);
     CREATE INDEX IF NOT EXISTS idx_smart_position_moves_condition ON smart_position_moves(condition_id, ts);
   `);
+  // 持仓信号验证(2026-11-04,lib/holdingsValidation.ts)。一行 = 按天存档里一边
+  // 第一次出现(≥ 2 个池内钱包)的那天,以及之后取到的入场价、1/3/7 天标记和结算价;
+  // censored = 存档第一天就有、不算事件的边(留着是为了它不会重新「第一次出现」)。
+  // 只给 /manage 的验证报告看,不进告警、信号和战绩。价格和结算可以重取,第一次
+  // 出现的那天要靠存档(留 180 天),删了只能从剩下的存档重来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS holdings_signal_events (condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, day TEXT NOT NULL, snapshot_ts INTEGER NOT NULL, censored INTEGER NOT NULL DEFAULT 0, gap_before INTEGER NOT NULL DEFAULT 0, title TEXT, outcome TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, snapshot_price REAL, first_entry_max INTEGER, meta_at INTEGER, meta_found INTEGER NOT NULL DEFAULT 0, token_id TEXT, fee_rate REAL, entry_price REAL, entry_source TEXT, price_1d REAL, price_3d REAL, price_7d REAL, series_at INTEGER, series_failed_at INTEGER, resolved INTEGER NOT NULL DEFAULT 0, resolution_price REAL, resolved_seen_at INTEGER, created_at INTEGER NOT NULL, PRIMARY KEY (condition_id, outcome_index));
+    CREATE INDEX IF NOT EXISTS idx_holdings_signal_events_ts ON holdings_signal_events(snapshot_ts);
+  `);
   // 组合单雷达(2026-11-03,lib/comboFills.ts)。combo_fills 是成交流里一直被跳过
   // 的组合单(串关)成交,单独收下、留 90 天;combos / combo_legs 是每个组合单的
   // 腿(按钱包查到的),腿价乘积只记第一次查到的那一刻。三张都只给 /combos 展示,

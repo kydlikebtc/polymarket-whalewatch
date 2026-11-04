@@ -297,6 +297,18 @@ empty is held entirely; and a change whose last activity predates the previous r
 means the two reads disagree, so it is not recorded. When a position reappears that way, the previous round
 missed it and the exit recorded then is withdrawn. Wallets new to the pool are stored without a comparison.
 It is display only, like the board.
+`holdingsValidation.ts` is the validation that archive was kept for: evidence for deciding whether the board
+becomes a signal.
+Each market side's first day in `smart_positions_daily` (completed UTC days only) is one event, entered at
+that day's last snapshot at the last CLOB price at or before it (up to 6 hours back, never after; otherwise the
+snapshot's own price). Sides already in the archive on its first day are counted but not used, and a side is
+judged only once, so the 180-day rolling delete cannot make an old side appear again. An hourly loop asks gamma
+for each market's token, taker fee rate and settlement and reads the price history once the 1-, 3- and 7-day
+marks are due, into `holdings_signal_events`. The report in `/manage` (`/api/admin/holdings-validation`, zero
+upstream) scores each event as the mark or settlement minus the entry minus taker fees (the sale is charged at
+the marks, not at settlement), leaves out events whose fee rate is unknown, and clusters errors by market.
+Only the hold-to-settlement 95% interval is read; the marks are supporting evidence, Bonferroni-corrected
+together, and nothing is read below 30 markets. It changes no published number.
 `comboFills.ts` collects the combo fills the alert path skips (`isUnlabeledTrade`: no single outcome to settle
 against) for `/combos`. A combo row on `/v2/trades` has `outcome_index` 999, an empty outcome, a `0x03…`
 condition id and the legs' titles joined by " AND ". Once a minute the engine reads the feed at a $1,000 cash
@@ -522,6 +534,7 @@ herd against the shared upstream budget.
 | `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`; each wallet's read is diffed against its previous one into `smart_position_moves` (`lib/positionMoves.ts`). Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time. | none               |
 | `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read. | none               |
 | `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected. | none               |
+| `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |
@@ -532,8 +545,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 83 tables, all created and migrated when
-`lib/db.ts` opens the file (51 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 84 tables, all created and migrated when
+`lib/db.ts` opens the file (52 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -547,6 +560,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `market_tilt_history`                       | Snapshots with an explicit prune; old rows are disposable.                                                                                            |
 | `smart_positions`                           | Only the latest positions of each pool wallet; the next hourly snapshot refills it.                                                                   |
 | `smart_positions_wallets`                   | When each wallet's rows were read, and if whole; without it, the next diff counts a new position as an open only if entered after that read.          |
+| `holdings_signal_events`                    | Re-extracted from `smart_positions_daily` while it still holds those days (180), prices and settlement fetched again.                                 |
 | `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
