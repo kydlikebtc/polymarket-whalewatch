@@ -33,6 +33,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
 | `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now (hourly snapshot)                    |
+| `get_holdings_moves`    | yes, realtime       | Opens, adds, trims and exits between hourly holdings snapshots                             |
 | `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results                        |
 | `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
@@ -59,6 +60,7 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.0: `get_holdings_moves`, the position-moves feed behind the holdings page's Moves view.
 - 0.2.0: nine new tools (above); `get_signals.windowHours` now only accepts the values the API
   serves (6 / 12 / 24 / 48) instead of any integer up to 24.
 - Source lives in the [polymarket-whalewatch](https://github.com/kydlikebtc/polymarket-whalewatch)

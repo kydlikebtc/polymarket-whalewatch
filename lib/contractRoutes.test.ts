@@ -11,10 +11,11 @@ import {
   vi,
 } from "vitest";
 
-// 2026-11-03 批次的七个对外端点,同一张表走一遍「门」:公开部署 + 真库 + 真 key,
-// 只 mock 网络边界。逐路由的响应形状在各自的 route.test.ts 里;这里钉的是七条
-// 路由**一致**的那部分 —— 鉴权、tier、范围、限流、免责声明、不被 CDN 公开缓存、
-// 不漏原始评分。哪条路由忘了过 gateContract,这里第一个红。
+// 2026-11-03 批次的七个对外端点和 2026-11-04 的持仓变动流,同一张表走一遍「门」:
+// 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
+// route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
+// 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
+// 第一个红。
 
 vi.mock("./marketHolders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./marketHolders")>()),
@@ -69,6 +70,7 @@ vi.mock("./resolutions", async (importOriginal) => ({
 import { GET as bigWinners } from "../app/api/big-winners/route";
 import { GET as comboRadar } from "../app/api/combo-radar/route";
 import { GET as holdingsBoard } from "../app/api/holdings-board/route";
+import { GET as holdingsMoves } from "../app/api/holdings-moves/route";
 import { GET as marketHolders } from "../app/api/market-card/[conditionId]/holders/route";
 import { GET as marketReplay } from "../app/api/market-card/[conditionId]/replay/route";
 import { GET as marketResolution } from "../app/api/market-card/[conditionId]/resolution/route";
@@ -139,6 +141,11 @@ const ROUTES: {
     call: (t) => comboRadar(get("/api/combo-radar", t)),
   },
   {
+    name: "/api/holdings-moves",
+    scope: null,
+    call: (t) => holdingsMoves(get("/api/holdings-moves", t)),
+  },
+  {
     name: "/api/big-winners",
     scope: null,
     call: (t) => bigWinners(get("/api/big-winners", t)),
@@ -188,7 +195,7 @@ function allKeys(v: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
-describe("2026-11-03 对外端点的门(公开部署)", () => {
+describe("2026-11-03 起的对外端点的门(公开部署)", () => {
   for (const r of ROUTES) {
     describe(r.name, () => {
       it("不带 key → 401,响应体只有 {error}", async () => {
@@ -250,9 +257,9 @@ describe("2026-11-03 对外端点的门(公开部署)", () => {
     expect((await pnl.call(key("realtime"))).status).toBe(200);
   });
 
-  it("零上游的两张读物不限流", async () => {
+  it("零上游的三份读物不限流", async () => {
     const t = key("realtime");
-    for (const r of ROUTES.slice(0, 2)) {
+    for (const r of ROUTES.slice(0, 3)) {
       for (let i = 0; i < 40; i++) expect((await r.call(t)).status).toBe(200);
     }
   });

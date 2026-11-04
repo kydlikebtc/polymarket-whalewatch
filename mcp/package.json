@@ -1,6 +1,6 @@
 {
   "name": "whalewatch-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server for WhaleWatch — real-time Polymarket whale trades, smart-money consensus and holdings, combo radar, market and wallet cards, data-continuity clock and the public track record, queryable by any Model Context Protocol client.",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
