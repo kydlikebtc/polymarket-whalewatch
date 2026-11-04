@@ -16,6 +16,7 @@
 | `/api/market-card/{cid}/*`       | `GET`                 | API key       | 见§19 | 深度卡子段：持仓 / 结算 / 复盘（§19）         |
 | `/api/wallet-card/{address}/pnl` | `GET`                 | API key       | 600s  | 钱包盈亏拆解（`realtime` + `wallet` 范围）    |
 | `/api/holdings-board`            | `GET`                 | API key       | 无    | 聪明钱持仓榜（读物，每小时一张快照，§18）     |
+| `/api/holdings-moves`            | `GET`                 | API key       | 无    | 持仓变动流（读物，每小时比一次，§20）         |
 | `/api/combo-radar`               | `GET`                 | API key       | 无    | 组合单雷达（读物，每分钟收一次，§18）         |
 | `/api/big-winners`               | `GET`                 | API key       | 600s  | 大赢家 × 本站读数（读物，§18）                |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
@@ -40,14 +41,14 @@
 | 类别             | 端点                                                                                                                                        | 承诺                                                                                                     |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
-| **读物**         | `/api/holdings-board`、`/api/combo-radar`                                                                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
+| **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`                                                                            | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`                                                      | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
 
 深度卡不是信号：它没有事件 id、不可被推送、也不是任何事件的折叠。它是你点名一个
 市场、我们现算一份答案。接入前请读完 §14。2026-11-03 起新增的读物与按需查询端点
-（§18、§19）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
+（§18、§19、§20）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
 
 一条跨类别的恒定承诺：
 
@@ -141,7 +142,7 @@ key 形如 `wlk_` + 32 字符 base64url。
 - 未限定 = 不限，拿全部类型。
 - key 不含 `strategy` 时 `strategies` 段是空结构（形状不变，不必判空）。
 - 视图字段（`active[]`/`settled[]`/`record30d`，§9）**不受范围约束**，任何
-  有效 key 都能拿到。§18 的三份读物同理，不需要范围（但要 `realtime`）。
+  有效 key 都能拿到。§18、§20 的读物同理，不需要范围（但要 `realtime`）。
 - `market` 不顶替 `wallet`，反之亦然：钱包不是市场，两项分开授予。
 
 **当前开放状态**（本页渲染时按运营开关实时生成）：
@@ -1083,7 +1084,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<你的key> -- npx -y whalewatch
 公开工具（`get_health` / `get_continuity` / `get_record` / `get_pulse` /
 `get_upstream_status` / `get_settlement_radar`）无需 key；带 key 的工具
 （`get_signals` / `list_signals` / `get_market_card` / `get_holdings_board` /
-`get_combo_radar` / `get_big_winners` / `get_market_holders` /
+`get_holdings_moves` / `get_combo_radar` / `get_big_winners` / `get_market_holders` /
 `get_market_resolution` / `get_wallet_pnl`）读 `WHALEWATCH_API_KEY`。
 自托管部署用 `WHALEWATCH_BASE_URL` 指向自己的基址。每个工具对应本文一个端点，
 不发明新语义；复盘（`/api/market-card/{cid}/replay`）是画图用的大块序列，不做成
@@ -1266,11 +1267,11 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 **key 何时失效？** 仅运营者吊销时，立即 401，挂其上的 webhook 同时失效。
 
-**持仓榜 / 组合单雷达里的钱包能当信号跟吗？** 不能当信号用：它们是读物（§18），
-没有事件 id、不推送、没有验证期，`notice` 写的就是这句。要跟单信号请用
+**持仓榜 / 持仓变动 / 组合单雷达里的钱包能当信号跟吗？** 不能当信号用：它们是读物
+（§18、§20），没有事件 id、不推送、没有验证期，`notice` 写的就是这句。要跟单信号请用
 `strategies` 或 `bus[]`。
 
-**延迟档 key 调 §18、§19 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
+**延迟档 key 调 §18–§20 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
 回不到 30 分钟前，延迟档做不到就不给，而不是给一份实时的、名义上叫延迟的数据。
 
 **钱包卡的 `economicPnl` 和 `reading.scoreBand` 对不上？** 两者口径不同，是故意并排给
@@ -1279,6 +1280,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-04** 新增一份**读物**（§20）：`GET /api/holdings-moves`（持仓变动流：每小时的持仓
+  快照和每个钱包上一份比出来的新开、加仓、减仓、清仓）。规则与 §18 相同：带 key、`realtime`
+  专属、不需要范围、零上游，钱包带 `reading`。新路径，既有端点与字段零变更，不升版本号。
+  `kind` 是开放集；清仓在那个钱包下一次取到持仓以前是暂定的，可能被撤回（§20）。MCP server
+  0.3.0：新增工具 `get_holdings_moves`。
 
 - **2026-11-03** 对外 API 跟上站内 2026-11-03 那批新功能，**全部是新增路径与 additive 字段，
   既有端点与字段零变更，不升版本号**。① 新增三份**读物**（§18）：`GET /api/holdings-board`
@@ -1483,7 +1490,7 @@ cookie 并 `302` 到 `/me`。
 `POST /api/me/keys` 的 `scopes` 省略时授予**全部可推送事件类型**，但**永远不含
 `market`**（市场深度卡及其子段）**与 `wallet`**（钱包卡）。这两项是会按需查询上游
 Polymarket 的能力，自助发放等于把引擎自己依赖的共享调用预算敞开——需要它们请联系
-管理员单独签发。§18 的三份读物不需要范围，自助 key 就能拿。
+管理员单独签发。§18、§20 的读物不需要范围，自助 key 就能拿。
 
 ---
 
@@ -1988,3 +1995,116 @@ interface WalletPnl {
 > **本站的钱包评分不因此改口径。** `reading.scoreBand` 仍按主页口径（`tradePnl`）评，
 > 全口径是并排给你看的另一个数——例如一个做市钱包主页口径很好看，全口径的大头其实是
 > 返佣。两组数字放在一起，差别由你自己判断。
+
+---
+
+## 20. 读物：持仓变动流
+
+2026-11-04 新增：本站 `/holdings`「变动」页背后的数据。引擎每小时拍一次持仓快照（§18
+持仓榜那一张），同时把池子里每个钱包的这一份持仓和它上一份比一次，记下**新开、加仓、
+减仓、清仓**。与 §18 同一类读物，那张规则表原样适用：带 key、**`realtime` 专属**、不需要
+范围、**零上游**、钱包带 `reading`；不是信号——没有事件 id、不推送、不进策略、不改任何
+公开数字。
+
+### `GET /api/holdings-moves`
+
+| 参数          | 取值                                       | 默认   | 说明                                                 |
+| ------------- | ------------------------------------------ | ------ | ---------------------------------------------------- |
+| `kind`        | `all` / `open` / `add` / `reduce` / `exit` | `all`  | 只看一类：新开 / 加仓 / 减仓 / 清仓                  |
+| `windowHours` | `24` / `168` / `720`                       | `24`   | 时间窗：从 `snapshotAt` 往回这么多小时（不是从此刻） |
+| `minUsd`      | `1000` / `10000` / `50000`                 | `1000` | 单笔金额下限                                         |
+| `wallet`      | `0x…`（40 位十六进制）                     | —      | 只看这个钱包                                         |
+| `conditionId` | `0x…`                                      | —      | 只看这个市场；各个筛选之间都是「且」                 |
+
+`summary` 跟着时间窗、`minUsd`、`wallet`、`conditionId` 筛，**不看 `kind`**：筛了一类，
+另外三类的笔数照样给。时间窗从最近一次比过的快照往回算：引擎停了，`windowHours=24`
+还是最后那 24 小时的变动，`stale` 会说出来。
+
+```typescript
+interface HoldingsMoves {
+  updatedAt: number;
+  snapshotAt: number | null; // 最近一次比过的快照时刻；null = 还没比过
+  stale: boolean; // snapshotAt 比 rules.staleAfterHours 还旧（引擎多半停过）
+  run: {
+    finishedAt: number;
+    pool: number; // 前六个字段同 §18 的 run
+    skippedMm: number;
+    ok: number;
+    failed: number; // 没取到的钱包（含 held）：这一轮不比
+    truncated: number;
+    compared: number; // 和上一份比过的钱包
+    moves: number; // 这一轮记下的变动
+    held: number; // 读空了先不信的钱包（下一轮还是空才认）
+    exitsUnconfirmed: number; // 市场关没关查不到、这一轮没记的清仓
+    retracted: number; // 上一轮漏读、这一轮撤掉的清仓
+    inconsistent: number; // 两份读得不一致、没记的变动
+  } | null; // null = 引擎还没跑过
+  kind: string; // 实际生效的参数（下同）
+  windowHours: number;
+  minUsd: number;
+  wallet: string | null;
+  conditionId: string | null;
+  since: number; // 时间窗起点 =（snapshotAt ?? updatedAt）− windowHours × 3600
+  firstTs: number | null; // 库里最早一笔变动的快照时刻，早于它的没有记录；null = 还没有任何记录
+  total: number; // 符合筛选的笔数（moves 最多给 rules.maxMoves 笔）
+  summary: Record<string, { moves: number; wallets: number; usd: number }>; // 按 kind 分的合计，键同 kind（开放集）
+  rules: {
+    moveFloorUsd: number; // 1000：不到这个金额的变动不记
+    keepDays: number; // 30：变动记录留这么多天
+    snapshotEveryMin: number; // 60
+    staleAfterHours: number; // 3
+    maxMoves: number; // 200
+  };
+  moves: {
+    key: string; // 这一笔的稳定标识，拿来去重；别解析它
+    ts: number; // 这一张快照的时刻：同一轮的变动同一个 ts
+    prevTs: number; // 拿来比的上一份持仓的时刻（这个钱包上一次取到的快照）
+    kind: string; // open / add / reduce / exit —— 开放集，未知值请跳过
+    wallet: string;
+    name: string | null;
+    conditionId: string;
+    outcomeIndex: 0 | 1;
+    outcome: string;
+    title: string;
+    slug: string;
+    eventSlug: string;
+    endDate: string | null;
+    sharesBefore: number; // 新开为 0
+    sharesAfter: number; // 清仓为 0
+    costBefore: number; // 上游的建仓成本（不含手续费），下同
+    costAfter: number;
+    price: number | null; // 这张快照里的现价；清仓给上一份里的
+    usd: number; // 这笔变动的金额（见下）
+    tradePrice: number | null; // 新开 / 加仓：加进来那部分的均价 = Δ成本 ÷ Δ股数；其余为 null
+    bothSides: boolean; // 同一轮里这个钱包在这个市场的另一边也有变动（多半是换边或对冲）
+    reading: WalletReading; // 同 §18
+  }[]; // 新的快照在前，同一张快照里金额大的在前
+  notice: string;
+}
+```
+
+口径：一笔变动的金额是「变动股数 × 价格」与「成本的变化」两个里取大的，与 §18「成本
+和现值取大的」同一个意思；不到 `rules.moveFloorUsd` 不记。只比池子里的钱包（与 §18
+同一个池子，做市不拍）；新进池子的钱包第一轮只存不比。
+
+**「不见了」不等于清仓。** 一个仓这一轮没出现，可能是卖了，也可能是这一轮没取到、只
+取到一部分、市场结算后赎回了，或者上游这一次少给了行。逐条的处理：
+
+| 情况                                               | 处理                                 | 计在 `run` 的      |
+| -------------------------------------------------- | ------------------------------------ | ------------------ |
+| 这一轮没取到这个钱包                               | 不比                                 | `failed`           |
+| 这一轮只取到一部分仓位（上游还有下一页）           | 照常记新开、加仓、减仓，不推断清仓   | —                  |
+| 上一份只取到一部分，这一轮多出一个仓               | 首次建仓晚于上一份才算新开           | —                  |
+| 上游标成已结算、等赎回                             | 不算清仓                             | —                  |
+| 其余清仓候选：市场已经关了                         | 是结算，不算清仓                     | —                  |
+| 其余清仓候选：市场关没关这一轮查不到               | 这一轮不记                           | `exitsUnconfirmed` |
+| 上一份 ≥3 个仓，这次读回来是空的                   | 先不信、行照旧保留，下一轮还是空才认 | `held`             |
+| 一轮里一半以上（且 ≥5 个）这样的钱包都读空         | 这一轮的读空都不认                   | `held`             |
+| 仓位变了，最近一次动作却早于上一份快照 15 分钟以上 | 两份读得不一致，不记                 | `inconsistent`     |
+
+> ⚠️ **清仓是暂定的。** 这个钱包下一次取到的持仓里，那个仓要是又出现了、而且最近一次
+> 动作早于上一份快照 15 分钟以上，说明上一份其实漏读了它：上一轮记下的那笔清仓会从库里
+> 删掉（`run.retracted`），这次也不记新开。暂定到这个钱包下一次取到持仓为止，通常就是
+> 下一轮，最晚 24 小时（取不到的钱包，行在库里只留 24 小时，之后再取到就当新钱包，不再
+> 比）。要镜像这条流，每轮重读 `windowHours=24`、按 `key` 对账，库里没了的那笔也删掉。
+> 新开、加仓、减仓不会被撤回，只会在 `rules.keepDays` 天后过期。
