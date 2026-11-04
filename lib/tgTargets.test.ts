@@ -11,6 +11,7 @@ import {
   migrateEnvTargets,
   resolveTargets,
   setPaused,
+  TgKindsPatch,
   updateTarget,
   type TgKind,
 } from "./tgTargets";
@@ -328,6 +329,37 @@ describe("cohort kind(同批出生告警)", () => {
     const entry = TG_KINDS.find((k) => k.kind === "cohort");
     expect(entry).toBeTruthy();
     expect(entry!.label).toContain("同批新钱包");
+  });
+});
+
+describe("moves kind(每日聪明钱动向,2026-11-04)", () => {
+  it("默认关;TG_KINDS 登记了说明", () => {
+    expect(DEFAULT_TG_KINDS.moves).toBe(false);
+    expect(TG_KINDS.find((k) => k.kind === "moves")?.label).toContain("聪明钱动向");
+  });
+
+  it("env 迁移出来的两条频道都不带它", () => {
+    const db = openDb(":memory:");
+    migrateEnvTargets(db, ENV, NOW);
+    expect(resolveTargets(db).map((t) => t.kinds.moves)).toEqual([false, false]);
+  });
+});
+
+describe("TgKindsPatch(后台写入口的开关校验)", () => {
+  it("每一类开关都留得下 —— 以前手抄的 schema 只认四类,cohort、日榜、战报、周报点了不生效", () => {
+    const all = Object.fromEntries(
+      Object.keys(DEFAULT_TG_KINDS).map((k) => [k, true]),
+    );
+    expect(TgKindsPatch.parse(all)).toEqual(all);
+    expect(TgKindsPatch.parse({ pulse: true, bogus: true })).toEqual({ pulse: true });
+  });
+
+  it("改一类只动那一类", () => {
+    const db = openDb(":memory:");
+    const id = seed(db);
+    const before = listTargets(db)[0].kinds;
+    updateTarget(db, id, { kinds: TgKindsPatch.parse({ moves: true }) });
+    expect(listTargets(db)[0].kinds).toEqual({ ...before, moves: true });
   });
 });
 

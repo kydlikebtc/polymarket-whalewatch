@@ -6,6 +6,7 @@
 //
 // 为什么要能关:四类内容的性价比差别很大(共识稀有且独家、大单量大易刷屏),
 // 预算又是硬上限 $15/月。运营者需要能只留高价值的那几类,而不是改代码。
+import { z } from "zod";
 import type { DB } from "./db";
 
 export type XPostKind =
@@ -18,7 +19,13 @@ export type XPostKind =
   | "pulse"
   | "divergence";
 
-export const X_KINDS: { kind: XPostKind; label: string; hint: string }[] = [
+/**
+ * 开关:每一类帖子,外加 weeklyMoves —— 周报那一帖的第二张图(2026-11-04,第二轮 N2:这 7 天的
+ * 聪明钱动向)。它不是一类帖子(没有自己的 x_posts 行、文案模板和配额),只改周报带几张图。
+ */
+export type XSwitch = XPostKind | "weeklyMoves";
+
+export const X_KINDS: { kind: XSwitch; label: string; hint: string }[] = [
   {
     kind: "whale",
     label: "① 巨鲸大单(事件)",
@@ -38,6 +45,11 @@ export const X_KINDS: { kind: XPostKind; label: string; hint: string }[] = [
     kind: "weekly",
     label: "周报成绩单(非信号线)",
     hint: "每周一图卡 + 站点链接。全家桶里唯一带链接的帖($0.20)",
+  },
+  {
+    kind: "weeklyMoves",
+    label: "周报第二张图:聪明钱本周动向(非信号线)",
+    hint: "周报开着才有用:同一帖多一张图,写这 7 天池内钱包持仓变动、未平仓量新钱进场、最大的组合单、大赢家回溯。研究读数,不加费用",
   },
   {
     kind: "settled",
@@ -61,7 +73,7 @@ export const X_KINDS: { kind: XPostKind; label: string; hint: string }[] = [
   },
 ];
 
-export type XKindSwitches = Record<XPostKind, boolean>;
+export type XKindSwitches = Record<XSwitch, boolean>;
 
 // 既有四类默认全开:首版行为即四类都发,升级不该因为多了开关而静默变哑。
 // settled 是后加的新能力,**默认关** —— 新能力不该在运营者不知情时就开始
@@ -78,7 +90,19 @@ export const DEFAULT_X_KINDS: XKindSwitches = {
   // 打开才开始往时间线上发东西。
   pulse: false,
   divergence: false,
+  // 周报第二张图(2026-11-04)同一条纪律:新能力默认关。
+  weeklyMoves: false,
 };
+
+/**
+ * 后台写入口的开关校验:按 DEFAULT_X_KINDS 的键生成,每个键可选。手抄一份的话,加一个开关
+ * 漏一行,zod 会把那个键悄悄剥掉(TG 那边 cohort、日榜、战报、周报就这样点了不生效)。
+ */
+export const XKindsPatch = z.object(
+  Object.fromEntries(
+    (Object.keys(DEFAULT_X_KINDS) as XSwitch[]).map((k) => [k, z.boolean().optional()]),
+  ) as { [K in XSwitch]: z.ZodOptional<z.ZodBoolean> },
+);
 
 const CONFIG_KEY = "x_broadcast_kinds";
 
@@ -95,7 +119,7 @@ export function getXKindSwitches(db: DB): XKindSwitches {
     // 逐键校验:只接受真正的布尔值,其余(字符串 "false"、null、缺失)一律
     // 回落默认 —— 坏配置绝不能变成"意外静默"。
     const out = { ...DEFAULT_X_KINDS };
-    for (const k of Object.keys(DEFAULT_X_KINDS) as XPostKind[]) {
+    for (const k of Object.keys(DEFAULT_X_KINDS) as XSwitch[]) {
       if (typeof parsed[k] === "boolean") out[k] = parsed[k];
     }
     return out;

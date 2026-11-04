@@ -38,6 +38,41 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Daily smart-money digest (「聪明钱动向」)
+
+The holdings moves, open-interest readings, combos and big-winner backtrack each had a page, and personal rules
+could pick them one event at a time, but nothing summed up a day of them. The digest is that summary: one
+message a day on Telegram and Discord, and a second image on the X weekly post. It is a research reading like
+the personal ones, labelled the same way, and nothing reaches `/record`.
+
+- **Four sections, local tables only** (`lib/smartMoneyDigest.ts`). For the previous UTC day: the market sides
+  pool wallets added to and trimmed most, with how many wallets (exits only once confirmed; unconfirmed ones are
+  counted apart); markets where open interest grew with new money, the `/pulse` reading over the day's two
+  snapshots, binary markets only, or a line saying the snapshots or volume are not complete yet; the largest
+  combo fill with its legs and the day's combo total; and the big wins settled that day, each checked against this
+  site's own earlier records the way `/discovery` does (flagged and how early, not flagged, not yet judged). A
+  section that fails is logged and left out; a day with nothing in any section is not posted.
+- **Telegram.** A new `moves` switch per target (③ 🧭 聪明钱动向), off by default, posted at 14:00 UTC with
+  the other content posts, once a day. The message has a link to each page it draws on.
+- **Discord and personal rules.** A new `moves` kind. Channel routes are the tenth kind; the guild setup creates
+  the route in the daily-brief channel paused, to be resumed in `/manage` → Discord. Personal rules can pick it
+  in `/me`. Discord gets a shorter copy (top two per section, the page link at the end) under the event key
+  `moves:<day>`, so a late day is still delivered once.
+- **X weekly post, second image.** `/api/og/weekly-moves` draws the seven-day version in English (1200×675,
+  204 when the week is empty). With the new `weeklyMoves` switch on (off by default), the weekly post carries it
+  as a second image: still one post, at the same cost, and a 204 or a failed fetch posts the report card alone.
+- **Big winners read for the digest too.** The 30-minute read of today's big-winners board now also runs while
+  a digest outlet is on, so the backtrack section has the day's wins on a quiet site. Still at most 48 requests a
+  day, and none while nothing wants them.
+- **Fix: Telegram switches that did not save.** The `/manage` route that saves a target's switches checked them
+  against a hand-written list missing cohort, pulse, scorecard and weekly, so ticking those did nothing. It now
+  uses a list built from the defaults (`TgKindsPatch`), and the X switches the same way (`XKindsPatch`).
+
+**Display only.** No alert, signal, consensus or scorecard changes; nothing reaches `/record` or the hashed
+digest. No new tables (still 89); the suite is now 3723 tests across 297 files. No contract endpoint: each
+section's data is already served by `/api/holdings-moves`, `/api/pulse` (its `oi` block), `/api/combo-radar` and
+`/api/big-winners`.
+
 ### 2026-11-04 — Personal rules: four research readings
 
 Personal watch rules could only follow what the channels already carried: large fills, consensus, discovery,

@@ -10,6 +10,8 @@ import {
   winSightingKey,
 } from "./bigWinSightings";
 import { openDb, type DB } from "./db";
+import { addTarget, setPaused } from "./tgTargets";
+import { DEFAULT_X_KINDS, setXKindSwitches } from "./xSettings";
 
 const NOW = 1_800_000_000;
 const W = (n: number) => `0xee${n.toString(16).padStart(38, "0")}`;
@@ -100,6 +102,54 @@ describe("bigWinnersWanted", () => {
     expect(bigWinnersWanted(db)).toBe(false);
     rule(["big_winner"]);
     expect(bigWinnersWanted(db)).toBe(true);
+  });
+
+  // 每日聪明钱动向(N2)有一段大赢家回溯,也从这张表取:它的出口开着就要取数。
+  it("订了每日聪明钱动向的个人规则也算", () => {
+    rule(["moves"]);
+    expect(bigWinnersWanted(db)).toBe(true);
+  });
+
+  it("Telegram:没暂停、勾了聪明钱动向的目标才算", () => {
+    const id = addTarget(db, { label: "群", botToken: "1:abc", chatId: "-100", kinds: { large: true } });
+    expect(bigWinnersWanted(db)).toBe(false);
+    const on = addTarget(db, { label: "动向", botToken: "1:abc", chatId: "-200", kinds: { moves: true } });
+    expect(bigWinnersWanted(db)).toBe(true);
+    setPaused(db, on, true);
+    expect(bigWinnersWanted(db)).toBe(false);
+    db.prepare("UPDATE tg_targets SET kinds = 'not json' WHERE id = ?").run(id);
+    expect(bigWinnersWanted(db)).toBe(false);
+  });
+
+  it("Discord:启用的聪明钱动向路由、频道没暂停才算(建好时是关的)", () => {
+    const target = Number(
+      db
+        .prepare(
+          `INSERT INTO discord_targets (label, guild_id, channel_id, audience, paused, created_at)
+           VALUES ('简报', '111111111111111111', '222222222222222222', 'public', 0, ?)`,
+        )
+        .run(NOW).lastInsertRowid,
+    );
+    const route = (kind: string, enabled: number) =>
+      db
+        .prepare("INSERT INTO discord_routes (target_id, kind, enabled, created_at) VALUES (?, ?, ?, ?)")
+        .run(target, kind, enabled, NOW);
+    route("pulse", 1);
+    route("moves", 0);
+    expect(bigWinnersWanted(db)).toBe(false);
+    db.prepare("UPDATE discord_routes SET enabled = 1 WHERE kind = 'moves'").run();
+    expect(bigWinnersWanted(db)).toBe(true);
+    db.prepare("UPDATE discord_targets SET paused = 1 WHERE id = ?").run(target);
+    expect(bigWinnersWanted(db)).toBe(false);
+  });
+
+  it("X:周报和第二张图都开着才算", () => {
+    expect(DEFAULT_X_KINDS.weekly).toBe(true);
+    expect(bigWinnersWanted(db)).toBe(false);
+    setXKindSwitches(db, { ...DEFAULT_X_KINDS, weeklyMoves: true });
+    expect(bigWinnersWanted(db)).toBe(true);
+    setXKindSwitches(db, { ...DEFAULT_X_KINDS, weekly: false, weeklyMoves: true });
+    expect(bigWinnersWanted(db)).toBe(false);
   });
 });
 

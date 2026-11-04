@@ -5,6 +5,10 @@
 // 副作用顺序刻意设计成"先取图后 claim":图卡 fetch 失败时零副作用返回,
 // 周一剩余时段的每个 tick 都会重试;claim 之后才可能发生的失败走与
 // xBroadcast 相同的永久/瞬态分叉。
+//
+// 第二张图(2026-11-04,第二轮 N2,开关 weeklyMoves,默认关):/api/og/weekly-moves 的
+// 「聪明钱本周动向」,挂在同一帖上,不多发一帖、不改文案和配额。它是锦上添花:取不到
+// (或那 7 天四段全空,路由答 204)就只发成绩单那一张,不为它推迟周报。
 import type { DB } from "./db";
 import type { XClient } from "./xPublisher";
 import { isPermanentXError } from "./xPublisher";
@@ -137,8 +141,36 @@ export interface WeeklyPostDeps {
   weeklySpendCapUsd?: number | null;
   /** 自定义文案模板(/manage 可配):null/省略 = 内置文案。 */
   template?: string | null;
+  /** 同一帖挂第二张图「聪明钱本周动向」(开关 weeklyMoves)。 */
+  movesCard?: boolean;
   nowSec?: number;
   fetchImpl?: typeof fetch;
+}
+
+/**
+ * 第二张图:取到才给,204(那 7 天四段全空)、答错或超时都给 null —— 只打日志,不挡周报。
+ */
+async function fetchMovesCard(
+  fetchImpl: typeof fetch,
+  ogOrigin: string,
+): Promise<Buffer | null> {
+  try {
+    const res = await fetchImpl(`${ogOrigin}/api/og/weekly-moves`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 204) {
+      console.log("[xWeekly] moves card empty this week — posting the report card alone");
+      return null;
+    }
+    if (!res.ok) throw new Error(`og fetch ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    console.warn(
+      `[xWeekly] moves card fetch failed (${ogOrigin}/api/og/weekly-moves) — posting the report card alone:`,
+      e,
+    );
+    return null;
+  }
 }
 
 /** 周一 ≥13:00 UTC 发一次周报(图卡 + 链接)。返回是否发出。 */
@@ -195,6 +227,8 @@ export async function maybeWeeklyPost(d: WeeklyPostDeps): Promise<boolean> {
     return false;
   }
 
+  const extra = d.movesCard ? await fetchMovesCard(fetchImpl, d.ogOrigin) : null;
+
   // rows 按周 PnL 降序,"Best" 取 ROI 最高的档(样本≥1 已由 settled>0 保证)。
   const best = [...report.rows].sort(
     (a, b) => (b.roiPct ?? -Infinity) - (a.roiPct ?? -Infinity),
@@ -224,7 +258,9 @@ export async function maybeWeeklyPost(d: WeeklyPostDeps): Promise<boolean> {
     "UPDATE x_posts SET status = ?, x_post_id = ? WHERE kind = 'weekly' AND dedup_key = ?",
   );
   try {
-    const xPostId = await d.client.postWithPng(text, png);
+    const xPostId = extra
+      ? await d.client.postWithPng(text, png, extra)
+      : await d.client.postWithPng(text, png);
     settle.run("posted", xPostId, dedup);
     console.log(
       `[xWeekly] weekly report posted (${report.weekLabel}, ${report.settled} settled)`,

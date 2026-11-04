@@ -8,6 +8,7 @@ import {
   listTargets,
   resolveTargets,
   setPaused,
+  TgKindsPatch,
   updateTarget,
 } from "../../../../lib/tgTargets";
 
@@ -20,12 +21,9 @@ export const dynamic = "force-dynamic";
 // 凭据纪律:bot_token 只进不出 —— 新增时收下写库,此后任何读接口都不回显
 // (listTargets 的返回类型压根没有该字段,只给一个尾部指纹供辨认)。
 
-const Kinds = z.object({
-  large: z.boolean().optional(),
-  consensus: z.boolean().optional(),
-  strategy: z.boolean().optional(),
-  ops: z.boolean().optional(),
-});
+// 每一类的开关都可选:按数据层的类型清单生成(lib/tgTargets 的 TgKindsPatch)。以前手抄的
+// 四个键让 cohort、日榜、战报、周报在运营页上点了不生效。
+const Kinds = TgKindsPatch;
 
 const Body = z.discriminatedUnion("action", [
   z.object({

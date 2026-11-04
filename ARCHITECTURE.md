@@ -442,7 +442,8 @@ independent understates the error by roughly 1.9×.
 
 `signalBus.ts` · `strategySignals.ts` · `signalDelivery.ts` · `signalPush.ts` · `signalDigest.ts` ·
 `signalFeed.ts` · `strategyFeed.ts` · `recordFeed.ts` · `settlementRadar.ts` · `webhookDelivery.ts` ·
-`apiKeys.ts` · `feedAuth.ts` · `adminOverview.ts` · `personalEvents.ts` · `bigWinSightings.ts`
+`apiKeys.ts` · `feedAuth.ts` · `adminOverview.ts` · `personalEvents.ts` · `bigWinSightings.ts` ·
+`smartMoneyDigest.ts` · `researchCopy.ts`
 
 Production of a signal is fully decoupled from its distribution. `strategy_signals` is an immutable fact
 ledger; `signalBus` projects other site-wide signal types into `bus_signals` (reading local tables only —
@@ -466,7 +467,7 @@ checked per refresh, so its upstream cost does not grow with traffic. It never w
 
 `personalEvents.ts` gives personal watch rules (`notifications.ts`, the 30-second notification cycle in
 `notificationDelivery.ts`) four research readings from the display-only pages, and only them: Discord channel
-routes keep the nine kinds of `discordEvents.ts`. Each is built from local tables by the time this site learned
+routes do not carry these four (their one research kind is the daily digest, `moves`, below). Each is built from local tables by the time this site learned
 of it, so the cycle's cursor (looking back 120 seconds, deduplicated by event key) never skips one. Holding
 moves come from `smart_position_moves`: opens, adds and trims at their snapshot, exits only once
 `confirmed_at` is set. Settlement progress comes from `settlement_changes`, pushing challenge windows,
@@ -478,9 +479,25 @@ read, and a rule's market id matches any leg. A big win is pushed when this site
 for Telegram and the inbox and a Discord copy (escaped, links without previews, local times), and nothing
 reaches `/record`, the scorecard or any signal.
 `bigWinSightings.ts` keeps that first sighting: each winners snapshot the pages and `/api/big-winners` compose
-logs its wins (`lib/winnersService.ts`, no extra upstream call), and while an active rule picks big winners
-the engine reads today's site-wide board itself every 30 minutes, so a quiet site misses none. The leads of
-`winnerLeads.ts` are still logged from page views only, so their sampling does not change mid-study.
+logs its wins (`lib/winnersService.ts`, no extra upstream call), and while anyone wants big-winner readings
+(an active rule picking big winners or the daily digest, or a digest outlet that is on) the engine reads today's
+site-wide board itself every 30 minutes, so a quiet site misses none. The leads of `winnerLeads.ts` are still
+logged from page views only, so their sampling does not change mid-study.
+
+`smartMoneyDigest.ts` is the daily summary of the same display-only data, 「聪明钱动向」 (kind `moves`): for
+the previous UTC day, the market sides pool wallets added to and trimmed most (`smart_position_moves`, exits
+only once confirmed), the markets where open interest grew with new money (the `/pulse` tab 06 reading over
+that day's two snapshots, binary markets only; a day whose snapshots or volume are incomplete says so instead),
+the largest combo fill with its legs, and the big wins settled that day checked against this site's own earlier
+records (the `/discovery` backtrack). It reads local tables only; a section that fails is logged and left out,
+and a day with nothing in any section is not posted. Telegram targets with the `moves` switch get it at
+14:00 UTC with the other content posts (`tgContent.ts`, one claim per day); Discord channel routes of kind
+`moves` and personal rules that pick it get the same day under the event key `moves:<day>`, as a shorter copy
+(top two per section, links only at the end). Its seven-day version is the X weekly post's second image
+(`/api/og/weekly-moves`, English, 204 when the week is empty). Every outlet starts off: the Telegram switch,
+the route the Discord guild setup creates in the daily-brief channel (paused), and the X `weeklyMoves` switch.
+Every copy opens with 「研究读数，不是信号」 and ends with 不进战绩 (`researchCopy.ts`, shared with the personal
+readings), and nothing reaches `/record`, the scorecard or any signal.
 
 ### H. Telegram
 
@@ -488,10 +505,13 @@ the engine reads today's site-wide board itself every 30 minutes, so a quiet sit
 
 `telegram.ts` classifies failures: a 4xx that is not 429 becomes a `TelegramPermanentError`, so one poison
 message cannot wedge the queue behind infinite retries. `tgTargets.ts` promotes the old single
-env-configured bot+channel into manageable rows (four kind switches, per-target delay, pause flag) and
+env-configured bot+channel into manageable rows (per-kind switches, per-target delay, pause flag) and
 falls back to env when the table is empty — that fallback is a production safety line, because an upgrade
 must never silently stop the push. `telegramHealth.ts` counts consecutive failures in `config`, pushes a
 self-diagnosis at 3, and **rethrows the original error** so upstream claim-rollback semantics survive.
+The admin route checks the switches against `TgKindsPatch`, built from `DEFAULT_TG_KINDS`, so a new kind's
+switch cannot be stripped silently (a hand-written list dropped the cohort, pulse, scorecard and weekly
+switches until 2026-11-04; X's switches are checked the same way).
 `botCommands.ts` makes the bot bidirectional: DM a market link, slug, or conditionId and get a card back.
 
 ### I. X (Twitter) broadcast
@@ -506,7 +526,9 @@ characters, and no URL except in the weekly post, because a link post costs $0.2
 (an orphaned claim should over-charge, never under-charge). `xAccounts` / `xOauth` implement 3-legged
 OAuth 1.0a with credentials re-resolved every cycle, so switching the broadcast account in `/manage` takes
 effect within 60s and never requires a restart. `xSettled` replies to the project's own earlier signal
-posts with the settled result — wins and losses both.
+posts with the settled result — wins and losses both. The weekly post can carry a second image, the seven-day
+smart-money digest (`weeklyMoves`, off by default), fetched after the report card: a 204 (nothing that week) or
+a failure posts the report card alone, and either way it is one post at the same cost.
 
 ### J. Operations and hardening
 
@@ -619,8 +641,8 @@ herd against the shared upstream budget.
 | `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected; `/status` shows the same. | none               |
 | `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
 | `settlement watch`  | 280s      | 10 min                                        | Ask `/v2/resolutions` (one market per request, through `lib/resolutions.ts`'s cache) about the board's first 50 markets: every round for proposals, challenges, UMA votes, unknown states, markets never checked and markets past their end time with no proposal yet; hourly for markets not yet due or with no upstream record; never again once resolved; at most 30 a round. Writes each market's latest state into `settlement_watch` and each change into `settlement_changes` (kept 90 days; watch rows not checked for 30 days are dropped). Feeds the settlement marks and 结算中 filter on `/holdings` and the `settlement` fields of `/api/holdings-board` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_watch_run`) and the board's note turns amber after 30 minutes without a successful round (one with nothing due counts, one in which every lookup failed does not); `/status` shows the same. | none               |
-| `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while an active personal rule picks big winners: read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With no such rule it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings only. No heartbeat, for the same reason as `smart positions`. | none               |
-| `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
+| `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while big-winner readings are wanted (an active personal rule picking big winners or the daily smart-money digest; a Telegram target with the `moves` switch; an enabled Discord `moves` route on a channel that is not paused; or the X weekly post with its second image): read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With none of these it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings and the digest's big-winner section only. No heartbeat, for the same reason as `smart positions`. | none               |
+| `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
 | `health ping`       | 120s      | 60s                                           | Dead-man's switch. Evaluates health locally and pings the external URL **only when everything is fresh**, so a silently hung loop and a dead process trip the same external alarm. Only starts when `HEALTHCHECK_PING_URL` is set.                                                                                                                                             | none               |

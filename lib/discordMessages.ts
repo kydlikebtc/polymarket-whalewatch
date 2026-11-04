@@ -1,6 +1,7 @@
 import { cents, durText, short } from "./tgFormat";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
+import type { DigestSeg, DigestView } from "./smartMoneyDigest";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -169,4 +170,20 @@ export function composeDiscordWeekly(p: Weekly, ctx: DiscordMessageContext): str
   const draws = Math.max(0, p.settled - p.wins - p.losses);
   const rows = p.rows.slice(0, 8).map(r => join([`**${text(r.name, 64)}**`, `${r.settled} 笔`, money(r.pnlUsd, true), r.roiPct != null ? `ROI ${r.roiPct > 0 ? "+" : ""}${r.roiPct.toFixed(1)}%` : null]));
   return finish([`📊 **策略周报 · ${text(p.weekLabel)}**\n纸面盈亏 **${money(p.pnlUsd, true)}** · 胜率 **${rate}**\n${p.settled} 笔结算 · ${p.wins} 盈 / ${p.losses} 亏${draws ? ` / ${draws} 平` : ""}`, ...rows], { ...ctx, linkLabel: "策略战绩" }, "纸面模拟，零真实资金；含协议 taker 费与订单簿滑点建模；胜率剔除平局");
+}
+
+/**
+ * 每日聪明钱动向(第二轮 N2)。内容是 digestView 给的那几段(不带行内链接、每段 2 行 ——
+ * 一条消息装不下十几条市场链接);链接只留尾巴上那一个。研究读数,不是信号,尾巴用
+ * 调用方给的那句免责。
+ */
+export function composeDiscordMoves(v: DigestView, opts: { span: string; label: string; disclaimer: string }, ctx: DiscordMessageContext): string {
+  // text() 会去掉首尾空白;一行由几段拼起来,段与段之间的空格要留着。
+  const seg = (s: DigestSeg) => {
+    const raw = typeof s === "string" ? s : s.text;
+    const body = typeof s === "string" || !s.href ? text(raw, 240) : link(text(raw, 90), s.href);
+    return `${/^\s/.test(raw) ? " " : ""}${body}${/\s$/.test(raw) ? " " : ""}`;
+  };
+  const blocks = v.blocks.map(b => [`**${text(b.title, 64)}**`, ...b.lines.map(l => l.map(seg).join(""))].join("\n"));
+  return finish([`🧭 **聪明钱动向 · ${text(v.label)}${text(opts.span)}**\n${text(opts.label, 64)}`, ...blocks], { ...ctx, linkLabel: "查看持仓变动" }, text(v.scope, 400), opts.disclaimer);
 }

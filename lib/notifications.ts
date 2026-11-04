@@ -12,7 +12,8 @@ import { getDiscordIdentity } from "./userIdentities";
  */
 export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner"] as const;
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
-export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", ...RESEARCH_KINDS] as const;
+// moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。
+export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /**
  * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉

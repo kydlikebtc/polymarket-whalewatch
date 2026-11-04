@@ -20,9 +20,13 @@
 // 三样东西挡在外面纯属错配。三类都是**每日/每周一条的汇总**,不是事件流,
 // 所以在下面的清单里自成一组。
 //
+// 2026-11-04 追加第四类汇总 moves(每日聪明钱动向,lib/smartMoneyDigest):持仓变动、未平仓量
+// 新钱进场、最大的组合单、大赢家回溯,研究读数不是信号。同一条纪律:默认关。
+//
 // 凭据纪律:bot_token 进库(与 x_accounts 的 access token 同等对待),但
 // **永不出现在任何读取结构里** —— listTargets 的返回类型压根没有这个字段,
 // 让「不小心渲染到前端」在类型层就不可能。
+import { z } from "zod";
 import type { DB } from "./db";
 import { sendMessage, type TgCreds } from "./telegram";
 import { isDeliverable } from "./users";
@@ -35,6 +39,7 @@ export type TgKind =
   | "pulse"
   | "scorecard"
   | "weekly"
+  | "moves"
   | "ops";
 
 export type TgKinds = Record<TgKind, boolean>;
@@ -51,8 +56,23 @@ export const DEFAULT_TG_KINDS: TgKinds = {
   pulse: false,
   scorecard: false,
   weekly: false,
+  // 每日聪明钱动向(2026-11-04):同一条纪律,默认关。
+  moves: false,
   ops: false,
 };
+
+/**
+ * 后台写入口的开关校验:按 DEFAULT_TG_KINDS 的键生成,每个键可选。
+ *
+ * 以前这份 schema 在 /api/admin/tg-targets 里手抄,只列了 large / consensus / strategy /
+ * ops 四个 —— zod 默认把没列的键剥掉,于是运营页上点 cohort、日榜、战报、周报都悄悄
+ * 不生效(2026-11-04 加 moves 时发现)。从数据层生成,加一类就自动跟上。
+ */
+export const TgKindsPatch = z.object(
+  Object.fromEntries(
+    (Object.keys(DEFAULT_TG_KINDS) as TgKind[]).map((k) => [k, z.boolean().optional()]),
+  ) as { [K in TgKind]: z.ZodOptional<z.ZodBoolean> },
+);
 
 export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
   {
@@ -89,6 +109,11 @@ export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
     kind: "weekly",
     label: "③ 📊 周报成绩单(汇总)",
     hint: "每周一一条:近 7 天各档纸面战绩。默认关",
+  },
+  {
+    kind: "moves",
+    label: "③ 🧭 聪明钱动向(汇总)",
+    hint: "每日一条:池内钱包持仓变动前几名、未平仓量新钱进场、最大的组合单、大赢家回溯。研究读数,不是信号;默认关",
   },
   {
     kind: "ops",
@@ -371,6 +396,7 @@ export function migrateEnvTargets(
         pulse: false,
         scorecard: false,
         weekly: false,
+        moves: false,
         ops: true,
       }),
       env.publicDelayMin,
@@ -393,6 +419,7 @@ export function migrateEnvTargets(
         pulse: false,
         scorecard: false,
         weekly: false,
+        moves: false,
         ops: false,
       }),
       0,
