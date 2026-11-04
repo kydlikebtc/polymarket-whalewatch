@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.5" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.6" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -145,7 +145,7 @@ server.registerTool(
   {
     title: "Signal feed",
     description:
-      "Main machine feed: raw bus[] events, folded active[] view, settled list, and per-strategy data — strategies.events[] is the action stream (paper entry AND settle/redeem as symmetric first-class events, mirroring webhook payloads) plus 30d records. Requires an API key; delayed-tier keys see a time-shifted world.",
+      "Main machine feed: raw bus[] events, folded active[] view, settled list, and per-strategy data — strategies.events[] is the action stream (paper entry AND settle/redeem as symmetric first-class events, mirroring webhook payloads) plus 30d records. Sports and esports bus[] events also carry gamePhase (pregame or inplay: emittedAt before or after kickoff; in-play includes after the final whistle until settlement; open set) and gameStartTs (kickoff, unix seconds); both null elsewhere and not on active[]. Requires an API key; delayed-tier keys see a time-shifted world.",
     inputSchema: {
       // 与 §5 同一组取值:服务端对别的数静默回落 24,这里直接挡掉,免得 agent
       // 以为自己要到了 7 小时的窗口。

@@ -62,6 +62,8 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.6: `get_signals` describes the two new fields on sports and esports `bus[]` events: `gamePhase`
+  (`pregame` or `inplay`, the event before or after kickoff) and `gameStartTs` (the kickoff).
 - 0.3.5: `get_market_oi_history`, the open-interest trend behind section 04 of the market card: up to
   30 daily readings from this site's own snapshots, each day's change next to that day's volume and
   price, and 7 / 14 / 30-day summaries (streak, up and down days, the biggest day's share).

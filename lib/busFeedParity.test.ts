@@ -73,13 +73,17 @@ const SIGNAL_ONLY: ReadonlySet<string> = new Set([
   "sides",
 ]);
 
-// bus[] 独有:台账身份与溯源,不是信号语义,active[] 不该有。
+// bus[] 独有:台账身份与溯源,以及只对单个事件时刻才有意义的事实,active[] 不该有。
 const BUS_ONLY: ReadonlySet<string> = new Set([
   "id", // 台账自增行号
   "sourceType", // 来源类型(large/consensus/discovery/…)
   "dedupKey", // 幂等键(alert:<id> / wallet:<addr>)
   "emittedAt", // 源事件入账时刻
   "payload", // 原始载荷,additive 兼容层
+  // 体育相位(U13):emittedAt 对开赛时刻的前后。active[] 一行折叠了好几个事件
+  // 时刻,没有单一的「开赛前还是后」;要相位的消费方读 bus[]。
+  "gamePhase",
+  "gameStartTs",
 ]);
 
 const SHARED_KEYS = SIGNAL_KEYS.filter((k) => !SIGNAL_ONLY.has(k));

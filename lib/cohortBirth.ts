@@ -1,4 +1,6 @@
 import type { DB } from "./db";
+import { gamePhaseLine, type GamePhaseFact } from "./gamePhase";
+import { readGamePhases } from "./gamePhaseRead";
 import { isPermanentSendError } from "./telegram";
 import { cents, esc, short, urlSeg, usd } from "./tgFormat";
 import { dedupKey, notionalUsd } from "./trades";
@@ -267,7 +269,13 @@ export function detectCohorts(
 /** Telegram HTML(镜像 formatConsensusAlert 的分节风格,更小)。 */
 export function formatCohortAlert(
   g: CohortGroup,
-  opts: { publicUrl?: string } = {},
+  opts: {
+    publicUrl?: string;
+    /** 体育相位(U13),按推送那一刻判;没有就不出那一行。 */
+    gamePhase?: GamePhaseFact | null;
+    /** 判相位的时刻,默认现在。 */
+    nowSec?: number;
+  } = {},
 ): string {
   const lines: string[] = [];
   lines.push(`🐣 <b>同批新钱包共进</b>`);
@@ -278,6 +286,11 @@ export function formatCohortAlert(
   lines.push(
     `出生跨度 ${g.birthSpanHours.toFixed(1)}h · 最新 ${g.youngestAgeDays.toFixed(1)} 天 / 最老 ${g.oldestAgeDays.toFixed(1)} 天`,
   );
+  const phaseLine = gamePhaseLine(
+    opts.gamePhase,
+    opts.nowSec ?? Math.floor(Date.now() / 1000),
+  );
+  if (phaseLine) lines.push(phaseLine);
   const roster = g.wallets
     .slice(0, 3)
     .map((w) => `${short(w.wallet)} ${usd(w.netUsd)}`)
@@ -370,7 +383,19 @@ export async function runCohortCycle(deps: CohortCycleDeps): Promise<number> {
     if (!claimed) continue; // 已报过这个规模(本进程或对进程),升级才有新 key
     if (send) {
       try {
-        await send(formatCohortAlert(g, { publicUrl }));
+        await send(
+          formatCohortAlert(g, {
+            publicUrl,
+            nowSec,
+            gamePhase: readGamePhases(db, [
+              {
+                conditionId: g.conditionId,
+                eventSlug: g.eventSlug,
+                ts: nowSec,
+              },
+            ])[0],
+          }),
+        );
       } catch (e) {
         if (isPermanentSendError(e)) {
           console.error(

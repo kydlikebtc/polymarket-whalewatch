@@ -8,6 +8,8 @@ import { DEFAULT_DISAGREEMENT, detectDisagreement } from "./disagreement";
 import { avgBuyPrice, exposureUsd, netShares } from "./netPosition";
 import { formatRecordLine, typeSignalRecord } from "./signalRecord";
 import { recordConsensusCycle } from "./cycleMetrics";
+import { gamePhaseLine, type GamePhaseFact } from "./gamePhase";
+import { readGamePhases } from "./gamePhaseRead";
 // Runtime-safe despite marketSignals importing FROM this module: that import
 // is type-only (erased at compile), so no require cycle exists.
 import { excludeContestedFromConsensus } from "./marketSignals";
@@ -294,6 +296,9 @@ export interface ConsensusAlertMeta {
   // db) — passed IN so the sectioned layout can place it before the links
   // block instead of dangling after them.
   recordLine?: string;
+  // 体育相位(U13),按推送那一刻判(与告警行的 created_at 同一个时刻);只读本地
+  // 缓存,没有就不出那一行。
+  gamePhase?: GamePhaseFact | null;
 }
 
 export function formatConsensusAlert(
@@ -318,6 +323,8 @@ export function formatConsensusAlert(
     // with the same face as a fresh one.
     `⏱ 集中于 ${durText(g.lastTs - g.firstTs)}内 · 最近一笔 ${durText(nowSec - g.lastTs)}前`,
   ];
+  const phaseLine = gamePhaseLine(meta.gamePhase, nowSec);
+  if (phaseLine) numbers.push(phaseLine);
   if (meta.latestPrice != null && g.avgBuyPrice > 0) {
     // Chase cost, stated neutrally (read-only tool — a fact, not a call):
     // positive = the market already moved past the smart money's entry.
@@ -621,6 +628,9 @@ export async function runConsensusCycle(
               "共识",
               typeSignalRecord(db, "consensus", { nowSec }),
             ) ?? undefined,
+          gamePhase: readGamePhases(db, [
+            { conditionId: g.conditionId, eventSlug: g.eventSlug, ts: nowSec },
+          ])[0],
         });
         await send(html);
       } catch (e) {

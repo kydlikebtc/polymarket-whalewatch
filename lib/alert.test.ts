@@ -123,6 +123,42 @@ describe("分区版式（与 bot 卡片同原则:空行隔段,一行一事实）
   });
 });
 
+describe("体育相位行(U13)", () => {
+  const ctx = {
+    impact24h: 0.42,
+    liquidity: 88000,
+    hoursToEnd: 26,
+    liquidityShare: null,
+    volume24hr: null,
+    category: null,
+  };
+  it("按成交时刻判,单独一行排在市场数字前,与它们同区", () => {
+    // t.timestamp = 1700000000;开赛在 2.5 小时之后。
+    const html = formatLargeTradeAlert(t, null, {
+      ...ctx,
+      gamePhase: { phase: "pregame", startTs: 1700000000 + 9000 },
+    });
+    const blocks = html.split("\n\n");
+    const context = blocks.find((b) => b.includes("占24h量"))!;
+    expect(context.split("\n")[0]).toBe(
+      "🏟 赛前 2.5 小时 · 开赛 11-15 00:43 UTC",
+    );
+  });
+  it("赛中写开赛多久", () => {
+    const html = formatLargeTradeAlert(t, null, {
+      ...ctx,
+      gamePhase: { phase: "inplay", startTs: 1700000000 - 40 * 60 },
+    });
+    expect(html).toContain("🏟 赛中 40 分钟 · 开赛");
+  });
+  it("没有相位(非体育、老告警)就没有这一行", () => {
+    expect(formatLargeTradeAlert(t, null, ctx)).not.toContain("🏟");
+    expect(
+      formatLargeTradeAlert(t, null, { ...ctx, gamePhase: null }),
+    ).not.toContain("🏟");
+  });
+});
+
 describe("formatSmartTag（独立凭据行）", () => {
   it("renders score · win rate · realized pnl when all present", () => {
     expect(

@@ -3,6 +3,8 @@ import type { Trade } from "./types";
 import type { AlertConditions } from "./alertConditions";
 import type { MarketMeta } from "./gamma";
 import { tradeMarketContext } from "./gamma";
+import type { EventCategory } from "./eventCategory";
+import { categoriesForChunked, gamePhaseFromMeta } from "./gamePhaseRead";
 import { selectNewTrades } from "./poll";
 import { dedupKey, notionalUsd } from "./trades";
 import { formatLargeTradeAlert, type SmartTagLabel } from "./alert";
@@ -318,13 +320,38 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     }
   };
 
+  // 体育相位(U13)要事件分类:只读本地 event_category,一轮查一次。读失败不挡告警,
+  // 只是这一轮的卡上没有「赛前 / 赛中」那一行。
+  let catsBySlug: Record<string, EventCategory> = {};
+  if (survivors.length > 0) {
+    try {
+      catsBySlug = categoriesForChunked(
+        db,
+        survivors.map((t) => t.eventSlug),
+      );
+    } catch (e) {
+      console.warn("[alertEngine] event category read failed:", e);
+    }
+  }
+
   // Fire alerts for the final matches (already oldest-first from selectNewTrades).
   let fired = 0;
   for (const t of survivors) {
     const k = dedupKey(t);
     const n = notionalUsd(t);
     const smart = smartTags[t.proxyWallet.toLowerCase()];
-    const ctx = tradeMarketContext(n, metaByCid[t.conditionId], nowSec);
+    const meta = metaByCid[t.conditionId];
+    const base = tradeMarketContext(n, meta, nowSec);
+    const ctx = base
+      ? {
+          ...base,
+          gamePhase: gamePhaseFromMeta(
+            meta,
+            catsBySlug[t.eventSlug],
+            t.timestamp,
+          ),
+        }
+      : null;
     // Claim-then-send: markSeen's INSERT OR IGNORE is the cross-process
     // preemption lock — with the embedded engine AND the standalone worker on
     // one db, both pass their seen check for the same trade and would each

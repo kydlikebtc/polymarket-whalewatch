@@ -4,6 +4,8 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { quantizeFloor } from "../../../lib/scanFloor";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
 import { openDb } from "../../../lib/db";
+import type { GamePhaseFact } from "../../../lib/gamePhase";
+import { readGamePhases } from "../../../lib/gamePhaseRead";
 import { notionalUsd } from "../../../lib/trades";
 import type { Trade } from "../../../lib/types";
 
@@ -27,6 +29,10 @@ type ScanTrade = {
   category: string | null;
   // 二级分类(体育联盟/加密资产等,gamma tags 白名单派生;null = 无/未知)。
   subcategory: string | null;
+  // 体育相位(U13):成交在开赛之前("pregame")还是之后("inplay");只有体育 /
+  // 电竞、且本地缓存里有这个市场的开赛时刻才有值。只读本地缓存,不为它打 gamma。
+  gamePhase: string | null;
+  gameStartTs: number | null;
 };
 
 type ScanStats = {
@@ -89,6 +95,7 @@ function parseMinUsd(raw: string | null): number {
 function toScanTrade(
   t: Trade,
   categories: Record<string, EventTaxonomy>,
+  phase: GamePhaseFact | null,
 ): ScanTrade {
   return {
     title: t.title,
@@ -104,6 +111,8 @@ function toScanTrade(
     ts: t.timestamp,
     category: categories[t.eventSlug]?.category ?? null,
     subcategory: categories[t.eventSlug]?.subcategory ?? null,
+    gamePhase: phase?.phase ?? null,
+    gameStartTs: phase?.startTs ?? null,
   };
 }
 
@@ -159,20 +168,31 @@ export async function GET(req: Request) {
 
     // Category enrichment via event tags — permanently cached per slug, so
     // only first-seen events cost a gamma call. Failures degrade to null.
-    let categories: Record<string, EventTaxonomy> = {};
+    // 体育相位(U13)只读本地 market_meta,与分类同一个连接、同一份分类;
+    // 只给筛完剩下的行判。
+    let filtered: ScanTrade[];
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
-      categories = await getEventCategories(
+      const categories = await getEventCategories(
         db,
         base.trades.map((t) => t.eventSlug),
       );
+      const kept = base.trades.filter(
+        (t) => notionalUsd(t) >= minUsd && (side === "ALL" || t.side === side),
+      );
+      const phases = readGamePhases(
+        db,
+        kept.map((t) => ({
+          conditionId: t.conditionId,
+          eventSlug: t.eventSlug,
+          ts: t.timestamp,
+        })),
+        { cats: categories },
+      );
+      filtered = kept.map((t, i) => toScanTrade(t, categories, phases[i]));
     } finally {
       db.close();
     }
-
-    const filtered = base.trades
-      .map((t) => toScanTrade(t, categories))
-      .filter((t) => t.usd >= minUsd && (side === "ALL" || t.side === side));
 
     const body: ScanResponse = {
       filters,

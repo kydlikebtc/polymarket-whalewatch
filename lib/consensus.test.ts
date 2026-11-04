@@ -390,6 +390,32 @@ describe("runConsensusCycle", () => {
     expect(rows[1].dedup_key).toContain(":3"); // escalation level in the key
   });
 
+  it("推送带体育相位:只读本地缓存的开赛时刻和分类(U13)", async () => {
+    const db = openDb(":memory:");
+    db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    ).run(
+      "0xc",
+      JSON.stringify({
+        conditionId: "0xc",
+        v: 4,
+        gameStartTime: "1970-01-01 03:00:00+00",
+        feeType: null,
+      }),
+      1,
+    );
+    db.prepare(
+      "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES ('event', 'Sports', 'Soccer', 1)",
+    ).run();
+    const send = vi.fn().mockResolvedValue(undefined);
+    // nowSec 10_000 = 开赛(10_800)前 800 秒。
+    expect(await runConsensusCycle(deps(db, { send }))).toBe(1);
+    expect(send.mock.calls[0][0] as string).toContain(
+      "🏟 赛前 13 分钟 · 开赛 01-01 03:00 UTC",
+    );
+    db.close();
+  });
+
   it("contested 市场整体沉默：对立结果都有聪明钱时不推任何单边共识（P0.7 分歧互斥）", async () => {
     const db = openDb(":memory:");
     const send = vi.fn().mockResolvedValue(undefined);
@@ -802,5 +828,17 @@ describe("formatConsensusAlert", () => {
     expect(formatConsensusAlert(g, { nowSec: 2000 })).not.toContain(
       "窗口仅覆盖",
     );
+  });
+
+  it("体育相位(U13)按推送时刻判,和时间线同一区;没有就不出", () => {
+    const g = group();
+    const html = formatConsensusAlert(g, {
+      nowSec: 7200,
+      gamePhase: { phase: "inplay", startTs: 3600 },
+    });
+    const numbers = html.split("\n\n")[1].split("\n");
+    const i = numbers.findIndex((l) => l.startsWith("⏱"));
+    expect(numbers[i + 1]).toBe("🏟 赛中 1 小时 · 开赛 01-01 01:00 UTC");
+    expect(formatConsensusAlert(g, { nowSec: 7200 })).not.toContain("🏟");
   });
 });

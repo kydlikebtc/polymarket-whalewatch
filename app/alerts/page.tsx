@@ -17,6 +17,7 @@ import {
 } from "../ui";
 import { iconTip, termDetail, firstSentence } from "../glossary";
 import { useLang } from "../i18n";
+import { GamePhaseTag } from "../GamePhaseTag";
 import { playBubble } from "../sound";
 import { useSoundToggle } from "../useSound";
 import {
@@ -54,6 +55,10 @@ type AlertView = {
   // the same reason as foldKey: a refactor must not silently drop it and
   // quietly restore the over-confident interval.
   clusterKey: string | null;
+  // 体育相位(U13):入库那一刻在开赛前 / 后;非体育、没缓存开赛时刻的是 null。
+  // 可选:老版本接口不带这两个键。
+  gamePhase?: string | null;
+  gameStartTs?: number | null;
 };
 
 // Push-channel health from /api/alerts (engine-written counters in the config
@@ -744,7 +749,14 @@ export default function Page() {
                         ) : (
                           a.title
                         )}
-                        <div style={{ marginTop: "var(--s-1)" }}>
+                        <div
+                          style={{
+                            marginTop: "var(--s-1)",
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "var(--s-1)",
+                          }}
+                        >
                           <span className="ds-tag ds-tag--sm">
                             <Icon
                               s={whale ? "🐳" : (TYPE_ICON[a.type] ?? "💰")}
@@ -755,6 +767,11 @@ export default function Page() {
                                 : (TYPE_NAME[a.type] ?? "大额成交"),
                             )}
                           </span>
+                          <GamePhaseTag
+                            phase={a.gamePhase}
+                            startTs={a.gameStartTs}
+                            ts={a.createdAt}
+                          />
                         </div>
                       </td>
                       <td data-label={t("结果")}>
