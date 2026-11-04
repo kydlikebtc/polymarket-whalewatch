@@ -36,6 +36,7 @@ import {
   collectFirehoseEvidence,
 } from "../lib/discovery";
 import { maybeDailyDiscovery } from "../lib/admission";
+import { stampWinnerLeads } from "../lib/winnerLeads";
 import { runFollowCycle, type FollowCycleResult } from "../lib/follow";
 import { maybeComputeSkillPool } from "../lib/skillPool";
 import { fetchAskBook } from "../lib/orderBook";
@@ -402,7 +403,19 @@ export function startAlertEngine(): void {
                 `${r.admission.admitted} admitted / ${r.admission.evaluated} evaluated`,
             ),
           )
-          .catch((e) => console.error("[engine] discovery run failed", e));
+          .catch((e) => console.error("[engine] discovery run failed", e))
+          // 大赢家线索对一次池子(lib/winnerLeads):播种与准入是池子一天里变的
+          // 时刻,两者都跑完了再对。纯本地一条 UPDATE,失败只打日志。
+          .finally(() => {
+            try {
+              const n = stampWinnerLeads(db, Math.floor(Date.now() / 1000));
+              if (n > 0) {
+                console.log(`[engine] winner leads: ${n} now in the pool`);
+              }
+            } catch (e) {
+              console.error("[engine] winner-lead pool check failed", e);
+            }
+          });
       }
 
       // Daily seen_trades retention prune (synchronous, day-gated, sub-ms on

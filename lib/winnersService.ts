@@ -3,6 +3,7 @@ import {
   composeWinnersView,
   fetchBiggestWinners,
   lookupWallets,
+  winKey,
   type BigWin,
   type WinnersCategory,
   type WinnersPeriod,
@@ -11,6 +12,16 @@ import {
 import type { DB } from "./db";
 import { fetchLeaderboard, type LeaderboardRow } from "./leaderboard";
 import { createPromiseCache } from "./promiseCache";
+import {
+  holdingsArchiveFrom,
+  loadBacktracks,
+  type WinnerBacktrack,
+} from "./winnerBacktrack";
+import {
+  logWinnerLeads,
+  readLeadsSummary,
+  type LeadsSummary,
+} from "./winnerLeads";
 
 // 大赢家的取数与组装(2026-11-03)。站内 /api/discovery/winners 与对外
 // /api/big-winners 共用这一份:上游缓存只有一份,两条路由加起来对 Polymarket 的
@@ -61,9 +72,15 @@ export function getWinnersSnapshot(
   });
 }
 
+// 每份快照只记一次线索:同一份快照(同一个键、同一个取数时刻)在 10 分钟缓存里
+// 会被组装很多次,不必每次都写库。只记这个进程见过的,重启后多记一遍也无妨(幂等)。
+const leadsLogged = new Set<string>();
+const LEADS_LOGGED_MAX = 64;
+
 /**
- * 上游快照 + 本站读数(池子、候选、做市,每次现读本地)→ 视图。路由先等完上游
- * 再开库调这里 —— 不拿着连接等网络。
+ * 上游快照 + 本站读数(池子、候选、做市、结算前的回溯,每次现读本地)→ 视图,
+ * 顺手把池外的大赢家记成线索。路由先等完上游再开库调这里 —— 不拿着连接等网络。
+ * 回溯、记线索、线索读数各自出错只降级那一块(打日志),大赢家照常出。
  */
 export function composeWinners(
   db: DB,
@@ -80,7 +97,16 @@ export function composeWinners(
     ],
     nowSec,
   );
-  return composeWinnersView({
+  let backtracks = new Map<string, WinnerBacktrack | null>();
+  let archiveFrom: string | null = null;
+  try {
+    const judged = loadBacktracks(db, snap.wins);
+    backtracks = new Map(snap.wins.map((w, i) => [winKey(w), judged[i]]));
+    archiveFrom = holdingsArchiveFrom(db);
+  } catch (e) {
+    console.warn("[winners] backtrack unavailable:", e);
+  }
+  const view = composeWinnersView({
     period,
     category,
     fetchedAt: snap.fetchedAt,
@@ -88,5 +114,44 @@ export function composeWinners(
     board: snap.board,
     locals,
     nowSec,
+    backtracks,
+    holdingsArchiveFrom: archiveFrom,
   });
+
+  const snapKey = `${period}:${category}:${snap.fetchedAt}`;
+  if (!leadsLogged.has(snapKey)) {
+    try {
+      logWinnerLeads(
+        db,
+        view.winners
+          .filter(
+            (w) =>
+              (w.local.status === "none" || w.local.status === "candidate") &&
+              !w.local.isMarketMaker,
+          )
+          .map((w) => ({
+            wallet: w.wallet,
+            status: w.local.status as "none" | "candidate",
+            kind: w.kind,
+            conditionId: w.conditionId,
+            title: w.title,
+            pnlUsd: w.pnlUsd,
+            resolvedAt: w.resolvedAt,
+          })),
+        category,
+        nowSec,
+      );
+      if (leadsLogged.size >= LEADS_LOGGED_MAX) leadsLogged.clear();
+      leadsLogged.add(snapKey);
+    } catch (e) {
+      console.warn("[winners] lead logging failed (retried next view):", e);
+    }
+  }
+  let leads: LeadsSummary | null = null;
+  try {
+    leads = readLeadsSummary(db, nowSec);
+  } catch (e) {
+    console.warn("[winners] leads summary unavailable:", e);
+  }
+  return { ...view, leads };
 }

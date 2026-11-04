@@ -5,6 +5,16 @@ import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeUpdownSchema } from "./updown/schema";
+
+/**
+ * alerts.payload 里的 conditionId(成交告警与组告警都放在顶层),转小写;不是合法
+ * JSON 的行给 NULL,不让坏行把建索引或写入弄挂。idx_alerts_market 建在这个表达式
+ * 上,查询里必须一字不差地用它,SQLite 才认得出、走得到索引(2026-11-04,大赢家
+ * 回溯要按市场查历史告警;用 LIKE 扫,20 万行一个钱包要 0.4 秒)。
+ */
+export const ALERT_MARKET_EXPR =
+  "lower(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.conditionId') END)";
+
 export function openDb(path = "data.sqlite") {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
@@ -57,6 +67,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS signal_digests (day TEXT PRIMARY KEY, digest TEXT NOT NULL, prev TEXT NOT NULL, count INTEGER NOT NULL, params_digest TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS skill_pool_daily (day TEXT NOT NULL, wallet TEXT NOT NULL, nc INTEGER NOT NULL, n_rows INTEGER NOT NULL, edge REAL NOT NULL, shrunk REAL NOT NULL, eligible INTEGER NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (day, wallet));
     CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at);
+    CREATE INDEX IF NOT EXISTS idx_alerts_market ON alerts(${ALERT_MARKET_EXPR}, created_at);
     CREATE INDEX IF NOT EXISTS idx_candidates_evidence_ts ON wallet_candidates(evidence_ts);
     CREATE INDEX IF NOT EXISTS idx_market_tilt_history_ts ON market_tilt_history(ts);
     CREATE INDEX IF NOT EXISTS idx_upstream_calls_bucket ON upstream_calls(bucket);
@@ -910,6 +921,13 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS market_oi (snap_day TEXT NOT NULL, condition_id TEXT NOT NULL, value REAL NOT NULL, read_at INTEGER NOT NULL, neg_risk INTEGER, PRIMARY KEY (snap_day, condition_id));
     CREATE INDEX IF NOT EXISTS idx_market_oi_condition ON market_oi(condition_id);
+  `);
+  // 大赢家线索(2026-11-04,lib/winnerLeads.ts)。一行 = 一个第一次出现在大赢家
+  // 视图里时还不在池子里的钱包(已知做市的不记):第一次看到的时刻、当时的状态和
+  // 那一笔赢利;pool_at 是之后每天对池子时第一次发现它进了池子的那一刻。只给发现页
+  // 的「线索」一行和对外大赢家的 leads 看,不写候选、不进漏斗;删了从头记起。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS winner_leads (wallet TEXT PRIMARY KEY, first_seen_at INTEGER NOT NULL, first_status TEXT NOT NULL, category TEXT NOT NULL, kind TEXT NOT NULL, condition_id TEXT, title TEXT, pnl_usd REAL NOT NULL, resolved_at INTEGER NOT NULL, best_pnl_usd REAL NOT NULL, last_seen_at INTEGER NOT NULL, pool_at INTEGER, pool_source TEXT);
   `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条

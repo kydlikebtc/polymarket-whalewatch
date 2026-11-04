@@ -5,6 +5,8 @@ import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
 import type { LeaderboardRow } from "./leaderboard";
 import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
+import type { WinnerBacktrack } from "./winnerBacktrack";
+import type { LeadsSummary } from "./winnerLeads";
 
 // 大赢家与榜单新面孔(2026-11-03,Data API v2)。发现页的「新线索」视图:
 //   - 大赢家:/v2/biggest-winners —— 今天 / 本周结算的单笔最大赢利(单个仓位,
@@ -15,6 +17,9 @@ import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 // **只是线索,不进漏斗。** 单笔大赢运气成分大:这里不写 wallet_candidates,
 // 也不碰准入闸门。要让它进候选,会改变谁被收进池子(进而改变信号与战绩),
 // 那是另一个决定。
+//
+// 每一行还回头查本站在结算前有没有报过(lib/winnerBacktrack),池外的钱包记成
+// 线索、30 天后看有多少自己进了池子(lib/winnerLeads)。两者都只读本地、只展示。
 //
 // 2026-11-03 线上实测:
 //   - 行字段:win_rank(唯一序号,不并列)、kind(market | combo)、user_id、
@@ -245,7 +250,13 @@ export function lookupWallets(
 
 export interface WinnerRow extends BigWin {
   local: WalletLocal;
+  /** 本站在结算前有没有报过;组合单(没有真市场)是 null。 */
+  backtrack: WinnerBacktrack | null;
 }
+
+/** 一份快照里一行的键:win_rank 在一份快照里唯一。 */
+export const winKey = (w: Pick<BigWin, "rank" | "wallet">): string =>
+  `${w.rank}:${w.wallet.toLowerCase()}`;
 
 export interface NewFaceRow {
   rank: number;
@@ -269,6 +280,10 @@ export interface WinnersView {
     inPool: number;
     newFaces: NewFaceRow[];
   } | null;
+  /** 持仓存档最早的一天:更早结算的市场,回溯里持仓榜一项没得比。 */
+  holdingsArchiveFrom: string | null;
+  /** 池外大赢家线索的累计读数;读不出来时 null。 */
+  leads: LeadsSummary | null;
 }
 
 const NONE: WalletLocal = {
@@ -286,6 +301,10 @@ export function composeWinnersView(input: {
   board: LeaderboardRow[] | null;
   locals: Map<string, WalletLocal>;
   nowSec: number;
+  /** 按 winKey 查;缺的行给 null。 */
+  backtracks?: Map<string, WinnerBacktrack | null>;
+  holdingsArchiveFrom?: string | null;
+  leads?: LeadsSummary | null;
 }): WinnersView {
   const { kept, dropped } = keepInWindow(
     input.wins,
@@ -308,7 +327,11 @@ export function composeWinnersView(input: {
     period: input.period,
     category: input.category,
     fetchedAt: input.fetchedAt,
-    winners: kept.map((w) => ({ ...w, local: localOf(w.wallet) })),
+    winners: kept.map((w) => ({
+      ...w,
+      local: localOf(w.wallet),
+      backtrack: input.backtracks?.get(winKey(w)) ?? null,
+    })),
     droppedStale: dropped,
     board: board
       ? {
@@ -317,5 +340,7 @@ export function composeWinnersView(input: {
           newFaces: board.filter((r) => !inPool(r.local)),
         }
       : null,
+    holdingsArchiveFrom: input.holdingsArchiveFrom ?? null,
+    leads: input.leads ?? null,
   };
 }
