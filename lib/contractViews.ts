@@ -8,7 +8,11 @@ import type {
   ComboSummary,
 } from "./comboFills";
 import type { HoldersResult } from "./holdersService";
-import type { MoveKind } from "./holdingsRules";
+import type { MoveKind, SettleFilter } from "./holdingsRules";
+import type {
+  HoldingSettlement,
+  SettlementOverview,
+} from "./holdingsSettlement";
 import type { HolderView } from "./marketHolders";
 import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
 import type { MarketReplayBody } from "./replayService";
@@ -111,6 +115,11 @@ export interface HoldingsBoardMarket {
   endDate: string | null;
   sides: HoldingsBoardSide[];
   hedged: { wallet: string; name: string | null; valueUsd: [number, number] }[];
+  /**
+   * UMA 结算进度(2026-11-04):只有持仓榜前 settlement.topMarkets 个市场有,且引擎
+   * 查到过;其余 null。
+   */
+  settlement: HoldingsBoardSettlement | null;
 }
 
 function toBoardWallet(
@@ -137,6 +146,7 @@ export function toHoldingsBoardMarket(
   m: HoldingMarket,
   locals: Map<string, WalletLocal>,
   walletsPerSide: number,
+  settlement: HoldingSettlement | null = null,
 ): HoldingsBoardMarket {
   return {
     conditionId: m.conditionId,
@@ -167,6 +177,97 @@ export function toHoldingsBoardMarket(
       name: h.name,
       valueUsd: [h.valueUsd[0], h.valueUsd[1]],
     })),
+    settlement: settlement ? toHoldingsBoardSettlement(settlement) : null,
+  };
+}
+
+/**
+ * 持仓榜前列一个市场的 UMA 结算进度(2026-11-04,引擎每 10 分钟查好存在本地的,
+ * 读它零上游)。与市场卡 resolution(§19)同一套字段,多两个本站的时刻。phase 是
+ * **开放集**:今天 pending / proposed / challenged / disputed / resolved / unknown /
+ * missing(上游没有这个市场的结算记录),未知值请当 unknown。
+ */
+export interface HoldingsBoardSettlement {
+  phase: string;
+  /** 上游原样 status(小写,开放集);missing 时 null。 */
+  status: string | null;
+  verdict: ResolutionVerdict | null;
+  contested: boolean;
+  extendedReview: boolean;
+  expectedAt: number | null;
+  updatedAt: number | null;
+  resolvedAt: number | null;
+  wasArbitrated: boolean | null;
+  /** 本站第一次看到这个状态(阶段、提议、是否被质疑过)的那一轮。 */
+  phaseSince: number;
+  checkedAt: number;
+}
+
+export function toHoldingsBoardSettlement(
+  s: HoldingSettlement,
+): HoldingsBoardSettlement {
+  let verdict: ResolutionVerdict | null = null;
+  if (s.verdict?.kind === "outcome") {
+    verdict = {
+      kind: "outcome",
+      index: s.verdict.index,
+      outcome: s.verdictOutcome,
+    };
+  } else if (s.verdict?.kind === "split") {
+    verdict = { kind: "split" };
+  }
+  return {
+    phase: s.phase,
+    status: s.status,
+    verdict,
+    contested: s.contested,
+    extendedReview: s.extendedReview,
+    expectedAt: s.expectedAt,
+    updatedAt: s.updatedAt,
+    resolvedAt: s.resolvedAt,
+    wasArbitrated: s.wasArbitrated,
+    phaseSince: s.phaseSince,
+    checkedAt: s.checkedAt,
+  };
+}
+
+/** 持仓榜响应顶上的结算进度总览;filter 回显请求里的 settlement 参数。 */
+export interface HoldingsBoardSettlementOverview {
+  filter: SettleFilter;
+  checkedAt: number | null;
+  stale: boolean;
+  topMarkets: number;
+  everyMin: number;
+  quietEveryMin: number;
+  staleAfterMin: number;
+  /** 前 topMarkets 个市场里各阶段的个数;unchecked = 还没查到过。键集是开放集。 */
+  counts: Record<string, number>;
+}
+
+export function toHoldingsBoardSettlementOverview(
+  o: SettlementOverview,
+  filter: SettleFilter,
+  rules: { everyMin: number; quietEveryMin: number; staleAfterMin: number },
+): HoldingsBoardSettlementOverview {
+  const c = o.counts;
+  return {
+    filter,
+    checkedAt: o.checkedAt,
+    stale: o.stale,
+    topMarkets: o.topMarkets,
+    everyMin: rules.everyMin,
+    quietEveryMin: rules.quietEveryMin,
+    staleAfterMin: rules.staleAfterMin,
+    counts: {
+      pending: c.pending,
+      proposed: c.proposed,
+      challenged: c.challenged,
+      disputed: c.disputed,
+      resolved: c.resolved,
+      unknown: c.unknown,
+      missing: c.missing,
+      unchecked: c.unchecked,
+    },
   };
 }
 

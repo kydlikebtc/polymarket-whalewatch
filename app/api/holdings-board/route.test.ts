@@ -83,12 +83,34 @@ describe("GET /api/holdings-board", () => {
     });
     expect(body.notice).toContain("不是信号");
     expect(typeof body.updatedAt).toBe("number");
+    expect(body.settlement).toEqual({
+      filter: "all",
+      checkedAt: null,
+      stale: false,
+      topMarkets: 50,
+      everyMin: 10,
+      quietEveryMin: 60,
+      staleAfterMin: 30,
+      counts: {
+        pending: 0,
+        proposed: 0,
+        challenged: 0,
+        disputed: 0,
+        resolved: 0,
+        unknown: 0,
+        missing: 0,
+        unchecked: 0,
+      },
+    });
   });
 
   it("参数非法静默回落默认值(与 /api/signals 的 windowHours 同一约定)", async () => {
-    const { res, body } = await call("?hold=week&minWallets=9");
+    const { res, body } = await call(
+      "?hold=week&minWallets=9&settlement=disputed",
+    );
     expect(res.status).toBe(200);
     expect(body).toMatchObject({ hold: "all", minWallets: 2 });
+    expect(body.settlement.filter).toBe("all");
   });
 
   it("conditionId 格式不对 → 400(筛错了市场不能静默给全榜)", async () => {
@@ -130,5 +152,54 @@ describe("GET /api/holdings-board", () => {
     expect(solo.body.markets.map((x: any) => x.conditionId)).toEqual([M_SOLO]);
     // 筛与门槛是「且」:单钱包的市场在默认门槛 2 下筛不出来。
     expect((await call(`?conditionId=${M_SOLO}`)).body.total).toBe(0);
+  });
+
+  it("前列市场带结算进度(逐字段投影,提议带那边的名字);settlement=active 只留挑战期或争议中的", async () => {
+    withDb((db) => {
+      insert(db, W3, M_PAIR, 9_000, "Fed cuts in December?");
+      const ins = db.prepare(
+        `INSERT OR REPLACE INTO settlement_watch (condition_id, phase, status, verdict, contested, extended_review, expected_at, updated_at, resolved_at, was_arbitrated, phase_since, checked_at, next_check_at)
+         VALUES (?, ?, ?, ?, ?, 0, NULL, ?, NULL, NULL, ?, ?, ?)`,
+      );
+      ins.run(M_PAIR, "challenged", "challenged", "0", 1, NOW - 1200, NOW - 900, NOW - 300, NOW + 300);
+      ins.run(M_SOLO, "missing", null, null, 0, null, NOW - 900, NOW - 300, NOW + 3300);
+      db.prepare(
+        "INSERT OR REPLACE INTO config (key, value) VALUES ('settlement_watch_run', ?)",
+      ).run(
+        JSON.stringify({
+          startedAt: NOW - 310,
+          finishedAt: NOW - 300,
+          lastOkAt: NOW - 300,
+          firstError: "should not leak",
+        }),
+      );
+    });
+    const { body } = await call("?minWallets=1");
+    expect(body.settlement).toMatchObject({
+      filter: "all",
+      checkedAt: NOW - 300,
+      counts: { challenged: 1, missing: 1, unchecked: 0 },
+    });
+    const pair = body.markets.find((x: any) => x.conditionId === M_PAIR);
+    expect(pair.settlement).toEqual({
+      phase: "challenged",
+      status: "challenged",
+      verdict: { kind: "outcome", index: 0, outcome: "Yes" },
+      contested: true,
+      extendedReview: false,
+      expectedAt: null,
+      updatedAt: NOW - 1200,
+      resolvedAt: null,
+      wasArbitrated: null,
+      phaseSince: NOW - 900,
+      checkedAt: NOW - 300,
+    });
+    const solo = body.markets.find((x: any) => x.conditionId === M_SOLO);
+    expect(solo.settlement).toMatchObject({ phase: "missing", status: null });
+    expect(JSON.stringify(body)).not.toMatch(/firstError|should not leak/);
+
+    const active = await call("?minWallets=1&settlement=active");
+    expect(active.body.settlement.filter).toBe("active");
+    expect(active.body.markets.map((x: any) => x.conditionId)).toEqual([M_PAIR]);
   });
 });

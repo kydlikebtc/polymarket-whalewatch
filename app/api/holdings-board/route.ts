@@ -3,15 +3,22 @@ import { CONDITION_ID_RE, gateContract } from "../../../lib/contractAccess";
 import {
   toHoldingsBoardMarket,
   toHoldingsBoardRun,
+  toHoldingsBoardSettlementOverview,
   VIEW_NOTICE,
 } from "../../../lib/contractViews";
 import { openDb } from "../../../lib/db";
 import {
   FRESH_DAYS,
   LONG_DAYS,
+  SETTLE_FILTERS,
+  SETTLE_QUIET_RECHECK_MIN,
+  SETTLE_STALE_AFTER_MIN,
+  SETTLE_TICK_MIN,
   SNAPSHOT_EVERY_MIN,
   STALE_AFTER_HOURS,
+  type SettleFilter,
 } from "../../../lib/holdingsRules";
+import { isSettling, settlementView } from "../../../lib/holdingsSettlement";
 import {
   DEFAULT_MIN_WALLETS,
   filterHoldings,
@@ -38,6 +45,10 @@ export const dynamic = "force-dynamic";
 // 回不到 30 分钟前,延迟档做不到就不给 —— lib/contractAccess 文件头)。
 // 不需要范围:零上游的读物与 §4「视图不受范围约束」同一条纪律。
 //
+// 2026-11-04 起只增不改地多了两样:每个市场一个 settlement(持仓榜前列市场的 UMA
+// 结算进度,引擎每 10 分钟查好存在本地,lib/holdingsSettlement),响应顶上一个
+// settlement 总览;参数 settlement=active 只看挑战期或争议中的。
+//
 // 参数非法一律静默回落默认值并在响应里回显(与 /api/signals 的 windowHours
 // 同一条约定);只有 conditionId 格式不对回 400 —— 筛错了市场却静默给全榜,
 // 比报错更难查。
@@ -52,6 +63,12 @@ export async function GET(req: Request) {
   const minWallets = (MIN_WALLET_CHOICES as readonly number[]).includes(minRaw)
     ? minRaw
     : DEFAULT_MIN_WALLETS;
+  const settleRaw = url.searchParams.get("settlement") ?? "";
+  const settle: SettleFilter = (SETTLE_FILTERS as readonly string[]).includes(
+    settleRaw,
+  )
+    ? (settleRaw as SettleFilter)
+    : "all";
   const cidRaw = url.searchParams.get("conditionId");
   if (cidRaw != null && !CONDITION_ID_RE.test(cidRaw)) {
     return Response.json({ error: "invalid conditionId" }, { status: 400 });
@@ -71,10 +88,16 @@ export async function GET(req: Request) {
     const snapshotAt =
       memo.snapshotAt ??
       (lastRun && lastRun.ok > 0 ? lastRun.finishedAt : null);
+    // 前列市场的 UMA 结算进度(引擎查好存在本地的,零上游);active 只留挑战期或争议中的。
+    const settlement = settlementView(db, memo.markets, nowSec);
+    const settleOf = (cid: string) =>
+      settlement.byMarket.get(cid.toLowerCase()) ?? null;
     const view = filterHoldings(
-      conditionId
-        ? memo.markets.filter((m) => m.conditionId === conditionId)
-        : memo.markets,
+      memo.markets.filter(
+        (m) =>
+          (!conditionId || m.conditionId === conditionId) &&
+          (settle === "all" || isSettling(settleOf(m.conditionId))),
+      ),
       { hold, minWallets, q: "", atSec: snapshotAt ?? nowSec },
     );
     const shown: string[] = [];
@@ -106,8 +129,22 @@ export async function GET(req: Request) {
         snapshotEveryMin: SNAPSHOT_EVERY_MIN,
         staleAfterHours: STALE_AFTER_HOURS,
       },
+      settlement: toHoldingsBoardSettlementOverview(
+        settlement.overview,
+        settle,
+        {
+          everyMin: SETTLE_TICK_MIN,
+          quietEveryMin: SETTLE_QUIET_RECHECK_MIN,
+          staleAfterMin: SETTLE_STALE_AFTER_MIN,
+        },
+      ),
       markets: view.markets.map((m) =>
-        toHoldingsBoardMarket(m, locals, WALLETS_PER_SIDE),
+        toHoldingsBoardMarket(
+          m,
+          locals,
+          WALLETS_PER_SIDE,
+          settleOf(m.conditionId),
+        ),
       ),
       notice: VIEW_NOTICE,
     });

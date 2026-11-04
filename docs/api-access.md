@@ -896,8 +896,9 @@ interface RecordFeed {
 
 ### `GET /api/display-loops`
 
-展示型循环（2026-11-04）：持仓快照、组合单收录、未平仓量快照三条循环**刻意不打心跳**——
-它们只喂展示页（§18 的持仓榜与组合单雷达、§20 的持仓变动流、`/api/pulse` 的 `oi`），停了不该
+展示型循环（2026-11-04）：持仓快照、组合单收录、未平仓量快照、重仓市场结算进度四条循环**刻意
+不打心跳**——它们只喂展示页（§18 的持仓榜与它的 `settlement`、组合单雷达，§20 的持仓变动流，
+`/api/pulse` 的 `oi`），停了不该
 让 `/api/health` 变 `503`、冻结对外投递。这里单独答它们的上一轮和数据时刻，`/status` 页「展示页
 的数据」一块渲染的就是本响应。**不是存活探针**：有循环过期也答 `200`，判过期看 `stale` /
 `staleLoops`。零上游调用。
@@ -906,11 +907,11 @@ interface RecordFeed {
 interface DisplayLoopsReport {
   nowSec: number;
   engineStartedAt: number | null; // 本次引擎进程的启动时刻；null = 引擎从没在这个库上跑过
-  loops: DisplayLoopStatus[]; // 目前固定这三条
+  loops: DisplayLoopStatus[]; // 目前是这四条
   staleLoops: string[]; // 过期的 loop 名
 }
 interface DisplayLoopStatus {
-  loop: "smart_positions" | "combos" | "oi_snapshot"; // 开放集
+  loop: "smart_positions" | "combos" | "oi_snapshot" | "settlement_watch"; // 开放集
   lastOkAt: number | null; // 页面上的数据最近一次更新成功的时刻；null = 还没有过
   ageSec: number | null; // nowSec − lastOkAt
   dueBy: number | null; // 还不算过期的最后一刻；null = 判不了（引擎从没在这个库上跑过）
@@ -929,15 +930,17 @@ interface DisplayLoopStatus {
 
 过期线就是各页面自己标「数据旧了」的那一条，不另立口径：
 
-| `loop`            | `lastOkAt` 取的是                        | 过期线                | `run.unit` 数的是                     |
-| ----------------- | ---------------------------------------- | --------------------- | ------------------------------------- |
-| `smart_positions` | 最新一张持仓快照（池子空的那一轮算成了） | 3 小时                | `wallets`：要拍的钱包（池子去掉做市） |
-| `combos`          | 最近一次读到成交流                       | 15 分钟               | `lookups`：这一轮查腿和刷新的次数     |
-| `oi_snapshot`     | 最新那天快照的读数时刻                   | 那天的下一天 UTC 4 点 | `markets`：这一天要读的市场           |
+| `loop`             | `lastOkAt` 取的是                              | 过期线                | `run.unit` 数的是                     |
+| ------------------ | ---------------------------------------------- | --------------------- | ------------------------------------- |
+| `smart_positions`  | 最新一张持仓快照（池子空的那一轮算成了）       | 3 小时                | `wallets`：要拍的钱包（池子去掉做市） |
+| `combos`           | 最近一次读到成交流                             | 15 分钟               | `lookups`：这一轮查腿和刷新的次数     |
+| `oi_snapshot`      | 最新那天快照的读数时刻                         | 那天的下一天 UTC 4 点 | `markets`：这一天要读的市场           |
+| `settlement_watch` | 最近一轮成功的查询（没有到点的那一轮也算成了） | 30 分钟               | `markets`：这一轮查的市场             |
 
 还没有过一次成功的（新库，或一直失败），从引擎这次启动算起，过了同样的宽限才判过期
 （未平仓量等到启动那天的下一天 UTC 4 点）。`wholeFailed`：持仓一个钱包都没取到；组合单
-这一轮没读到成交流（没收新的）；未平仓量这一天一个市场都还没存下。上一轮有失败但数据
+这一轮没读到成交流（没收新的）；未平仓量这一天一个市场都还没存下；结算进度这一轮查的市场
+一个都没查到。上一轮有失败但数据
 还没过期，`stale` 照样是 `false`。上一轮里给运维看的原始报错不出。
 
 ### `GET /api/continuity`
@@ -1375,6 +1378,13 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-11-04** `GET /api/holdings-board`（§18）加 additive 的结算进度：每个市场一个
+  `settlement`（持仓榜前 50 个市场的 UMA 结算进度：阶段、提议落在哪一边、预计结算时间、本站
+  第一次看到这个状态的时刻；不在前列或还没查到的为 `null`），顶层一个 `settlement` 总览，新参数
+  `settlement=active` 只看挑战期或争议中的。引擎每 10 分钟查好存在本地，端点读它仍是零上游；
+  既有字段零变更，不升版本号；`phase` 与 `counts` 的键是开放集。`/api/display-loops`（§13）多一条
+  `settlement_watch`。MCP server 0.3.3：`get_holdings_board` 收 `settlement`，说明写上这一项。
+
 - **2026-11-04** 公开端点（§13）加两条：`GET /api/display-loops`（持仓快照、组合单收录、
   未平仓量快照三条不打心跳的循环：上一轮、失败数、数据多旧、过没过各页面自己的过期线；
   **不是存活探针**，过期也答 `200`）与 `GET /api/upstream/history`（引擎每分钟记一行的上游
@@ -1642,7 +1652,8 @@ interface WalletReading {
 | ------------- | ------------------------ | ----- | ------------------------------------------------------------------------ |
 | `hold`        | `all` / `fresh` / `long` | `all` | `fresh` = 这一边所有钱包都是 7 天内首次建仓；`long` = 都已拿了 30 天以上 |
 | `minWallets`  | `1` / `2` / `3`          | `2`   | 至少有一边达到这么多个钱包                                               |
-| `conditionId` | `0x…`                    | —     | 只看这一个市场；与上两个筛选是「且」                                     |
+| `conditionId` | `0x…`                    | —     | 只看这一个市场；与其余筛选是「且」                                       |
+| `settlement`  | `all` / `active`         | `all` | `active` = 只看前列市场里在挑战期、被质疑或交了 UMA 投票的（2026-11-04） |
 
 ```typescript
 interface HoldingsBoard {
@@ -1671,6 +1682,17 @@ interface HoldingsBoard {
     walletsPerSide: number; // 25
     snapshotEveryMin: number; // 60
     staleAfterHours: number; // 3
+  };
+  // 前列市场的 UMA 结算进度总览（2026-11-04）
+  settlement: {
+    filter: "all" | "active"; // 实际生效的 settlement 参数
+    checkedAt: number | null; // 最近一轮成功查询的时刻；null = 还没查过
+    stale: boolean; // checkedAt 比 staleAfterMin 还旧
+    topMarkets: number; // 50：持仓榜（默认排序、不筛选）的前这么多个市场才查
+    everyMin: number; // 10：引擎每隔多久看一轮
+    quietEveryMin: number; // 60：还没到结束时间、没人提议的（和上游没有记录的）隔多久查一次
+    staleAfterMin: number; // 30
+    counts: Record<string, number>; // 前 topMarkets 个市场里各 phase 的个数，加 unchecked（还没查到过）；开放集
   };
   markets: {
     conditionId: string;
@@ -1707,8 +1729,26 @@ interface HoldingsBoard {
       }[]; // 按市值降序，最多 rules.walletsPerSide 个
     }[]; // 人多的一边在前
     hedged: { wallet: string; name: string | null; valueUsd: [number, number] }[]; // 两边差不多大，不算进任何一边
+    settlement: HoldingsBoardSettlement | null; // 2026-11-04；不在前 topMarkets 个、或还没查到过的市场为 null
   }[];
   notice: string;
+}
+
+interface HoldingsBoardSettlement {
+  phase: string; // pending / proposed / challenged / disputed / resolved / unknown / missing，开放集
+  status: string | null; // 上游原样 status（小写，开放集）；missing 时 null
+  verdict: // 挑战期、被质疑、争议中：当前那份提议；已结算：终局；其余 null
+    | { kind: "outcome"; index: 0 | 1; outcome: string | null }
+    | { kind: "split" }
+    | null;
+  contested: boolean; // 曾被质疑
+  extendedReview: boolean; // 托管提议过了正常到期、还在复核
+  expectedAt: number | null; // 上游预计结算时间：估计，不是保证的截止时间
+  updatedAt: number | null; // 上游最近一次结算事件
+  resolvedAt: number | null;
+  wasArbitrated: boolean | null;
+  phaseSince: number; // 本站第一次看到这个状态（阶段、提议、是否被质疑过）的那一轮
+  checkedAt: number; // 本站最近一次查到它的时刻
 }
 ```
 
@@ -1717,6 +1757,15 @@ interface HoldingsBoard {
 时每个钱包最多计 `rankCapUsd`，一个大户撑不起一个市场。均价与浮盈亏都从上游的建仓
 成本算（不含手续费）。持有时长按 `snapshotAt` 算：同一张快照什么时候拉，筛出来的都
 一样。
+
+`settlement`（2026-11-04）：持仓榜前 `topMarkets` 个市场的 UMA 结算进度，来自 Polymarket 的
+`/v2/resolutions`，由引擎查好存在本地，这条端点读它**仍是零上游**。字段与 §19
+`/api/market-card/{cid}/resolution` 同一套，多了 `phaseSince` 和 `checkedAt`；`phase` 多一个
+`missing`（上游没有这个市场的结算记录）。引擎每 `everyMin` 分钟一轮：挑战期、被质疑、争议中、
+没见过的状态，以及已过结束时间（或市场已关、已有 UMA 动静）还没人提议的，每轮都查；其余每
+`quietEveryMin` 分钟查一次；已结算的不再查；每轮最多查 30 个，积压的下一轮接着查。所以一个
+市场的状态最多晚一轮（还没到结束时间的最多晚一小时）。**只展示**：提议不是结果，挑战期内可被
+质疑；本站的战绩与结算判定不看它（仍以 gamma 为准）。
 
 ### `GET /api/combo-radar`
 

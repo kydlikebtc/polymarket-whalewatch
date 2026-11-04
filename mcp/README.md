@@ -29,11 +29,11 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_record`            | no                  | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
 | `get_pulse`             | no                  | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
 | `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
-| `get_display_loops`     | no                  | Last run, failures and data age of the three display-only loops (holdings, combos, OI)     |
+| `get_display_loops`     | no                  | Last run, failures and data age of the display-only loops (holdings, combos, OI, UMA)      |
 | `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
 | `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
-| `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now (hourly snapshot)                    |
+| `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
 | `get_holdings_moves`    | yes, realtime       | Opens, adds, trims and exits between hourly holdings snapshots                             |
 | `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results                        |
 | `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
@@ -61,6 +61,8 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.3: `get_holdings_board` takes `settlement=active` and describes the new per-market `settlement`
+  field (UMA resolution progress of the top 50 markets); `get_display_loops` lists the fourth loop.
 - 0.3.2: `get_display_loops`, the status page's display-only loops (holdings snapshot, combo intake,
   open-interest snapshot) — deliberately outside `get_health`.
 - 0.3.1: `get_big_winners` describes the new `backtrack` (did this site flag the win before settlement, and

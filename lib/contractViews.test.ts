@@ -9,6 +9,8 @@ import {
   toComboRadarSummary,
   toHoldingsBoardMarket,
   toHoldingsBoardRun,
+  toHoldingsBoardSettlement,
+  toHoldingsBoardSettlementOverview,
   toHoldingsMove,
   toHoldingsMovesRun,
   toHoldingsMovesSummary,
@@ -20,6 +22,10 @@ import {
   VIEW_NOTICE,
 } from "./contractViews";
 import type { HoldersResult } from "./holdersService";
+import type {
+  HoldingSettlement,
+  SettlementOverview,
+} from "./holdingsSettlement";
 import type { MoveView } from "./positionMoves";
 import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
@@ -159,11 +165,14 @@ describe("toHoldingsBoardMarket", () => {
         "endDate",
         "eventSlug",
         "hedged",
+        "settlement",
         "sides",
         "slug",
         "title",
       ].sort(),
     );
+    // 不在前列、或还没查过的市场:settlement 是 null。
+    expect(out.settlement).toBeNull();
     expect(sorted(out.sides[0])).toEqual(
       [
         "avgPrice",
@@ -227,6 +236,87 @@ describe("toHoldingsBoardMarket", () => {
       isMarketMaker: false,
     });
     expect(out.sides[0].wallets[1].reading.poolStatus).toBe("none");
+  });
+});
+
+describe("toHoldingsBoardSettlement / Overview", () => {
+  const s: HoldingSettlement = {
+    phase: "proposed",
+    status: "reproposed",
+    verdict: { kind: "outcome", index: 1 },
+    verdictOutcome: "No",
+    contested: true,
+    extendedReview: false,
+    expectedAt: 1_800_007_200,
+    updatedAt: 1_800_000_000,
+    resolvedAt: null,
+    wasArbitrated: null,
+    phaseSince: 1_800_000_300,
+    checkedAt: 1_800_000_600,
+  };
+
+  it("键集金样;提议带那一边的名字(与市场卡 resolution 同形)", () => {
+    const out = toHoldingsBoardSettlement(s);
+    expect(sorted(out)).toEqual(
+      [
+        "checkedAt",
+        "contested",
+        "expectedAt",
+        "extendedReview",
+        "phase",
+        "phaseSince",
+        "resolvedAt",
+        "status",
+        "updatedAt",
+        "verdict",
+        "wasArbitrated",
+      ].sort(),
+    );
+    expect(out.verdict).toEqual({ kind: "outcome", index: 1, outcome: "No" });
+    expect(
+      toHoldingsBoardSettlement({ ...s, verdict: { kind: "split" } }).verdict,
+    ).toEqual({ kind: "split" });
+    expect(
+      toHoldingsBoardSettlement({ ...s, verdict: null, verdictOutcome: null })
+        .verdict,
+    ).toBeNull();
+  });
+
+  it("总览键集金样,计数逐个点名", () => {
+    const o: SettlementOverview = {
+      checkedAt: 1_800_000_600,
+      stale: false,
+      topMarkets: 50,
+      counts: {
+        pending: 40,
+        proposed: 2,
+        challenged: 1,
+        disputed: 0,
+        resolved: 1,
+        unknown: 0,
+        missing: 3,
+        unchecked: 3,
+      },
+    };
+    const out = toHoldingsBoardSettlementOverview(o, "active", {
+      everyMin: 10,
+      quietEveryMin: 60,
+      staleAfterMin: 30,
+    });
+    expect(sorted(out)).toEqual(
+      [
+        "checkedAt",
+        "counts",
+        "everyMin",
+        "filter",
+        "quietEveryMin",
+        "stale",
+        "staleAfterMin",
+        "topMarkets",
+      ].sort(),
+    );
+    expect(out.counts).toEqual(o.counts);
+    expect(out.filter).toBe("active");
   });
 });
 
