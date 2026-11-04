@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Open interest trend (「未平仓量走势」)
+
+`/pulse` tab 06 compares one day's open-interest change with that day's volume, which tells new money from
+turnover for that day only. Whether money kept coming into a market, or came on a single day, needs the days in
+a row. Polymarket's `/v2/oi` has no history; the engine's own daily snapshots (`market_oi`, kept 35 days) do.
+
+- **Market card section 04.** Every market card gains a 未平仓量走势 section
+  (`app/market/[conditionId]/OiTrendSection.tsx`, from `lib/oiHistory.ts`), fetched on its own through
+  `/api/market/[conditionId]/oi` when the card opens. It shows the last 7, 14 or 30 days of readings as a line,
+  that day's price move in a pane below on the same day axis (two panes, never two scales on one chart), and a
+  table of each day's change, volume, reading and prices. The summary gives the change from the first reading to
+  the last, how many days rose, fell or stayed flat, the streak ending on the last day, and how much of the move
+  came on the biggest day. Hover and the arrow keys step through the days. The later sections are renumbered
+  05–07.
+- **One basis in two places.** The summaries come from `lib/oiTrend.ts`, which is pure, and every row of the
+  `/pulse` open-interest board gains a 近 7 天 column from the same function: the 7-day change, with the streak
+  (or the up and down days) beneath it. A day's change below both 1% of the previous reading and $10,000 counts
+  as flat, so a $10,000 riser on the board is always up. The change from first to last reading ignores missing
+  days (open interest is a stock); day-by-day changes need two consecutive readings, and a flat or missing day
+  breaks a streak.
+- **What the chart does not pretend.** The window ends at the site's newest snapshot, not the market's own, so a
+  market that left the snapshot set (no fill of $2,000 or more in three days) shows its last days as empty.
+  `market_daily` keeps only the first and last large fill of the day's busiest outcome, which can change from day
+  to day, so prices are folded onto one outcome as 1 − p, and a name that matches neither cached outcome gets no
+  price. A stale snapshot gets the amber note; neg-risk markets are drawn without a reading; readings taken
+  outside 21–27 hours apart are flagged.
+- **Contract.** `GET /api/oi-history/{cid}` (api-access §21) is a new read: key, `realtime` only, no scope, no
+  rate limit, zero upstream, built from a named projection. `/api/pulse` rows gain an additive `trend`. MCP
+  server 0.3.5 adds `get_market_oi_history`.
+
+**Display only.** No alert, signal, consensus or scorecard changes; nothing reaches `/record` or the hashed
+digest. Zero upstream: both routes read local tables only. No new tables (still 89); the suite is now
+3806 tests across 304 files.
+
 ### 2026-11-04 — Combo settled record (「结算战绩」)
 
 `/combos` showed each combo's leg product (the leg prices multiplied, the all-win chance if the legs were

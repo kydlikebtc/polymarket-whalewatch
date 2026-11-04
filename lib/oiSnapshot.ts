@@ -9,12 +9,19 @@ import {
   OI_LIST_LIMIT,
   OI_MIN_CHANGE_USD,
   OI_MIN_VOLUME_USD,
+  OI_ROW_TREND_DAYS,
   OI_SET_DAYS,
   OI_WINDOW_MAX_HOURS,
   OI_WINDOW_MIN_HOURS,
   oiReading,
   type OiReading,
 } from "./oiRules";
+import {
+  dailyChanges,
+  summarizeOiTrend,
+  type OiSnapPoint,
+  type OiTrendSummary,
+} from "./oiTrend";
 
 // 未平仓量异动(/pulse 的「未平仓量」标签页,2026-11-03,Data API v2)。
 // 市场脉搏的其余几个榜只看成交,看不出钱有没有留在市场里:同样 $100 万成交,
@@ -402,6 +409,11 @@ export interface OiRow {
   /** 增减 ÷ 成交;成交不到 OI_MIN_VOLUME_USD 为 null。 */
   ratio: number | null;
   reading: OiReading | null;
+  /**
+   * 截至这一天的近 OI_ROW_TREND_DAYS 天(第二轮 U5):连涨几天、涨跌各几天、
+   * 首尾差。只给上榜的行;没上榜的行为 null。
+   */
+  trend: OiTrendSummary | null;
 }
 
 export interface OiBoardReport {
@@ -568,6 +580,7 @@ export function buildOiBoard(
         negRisk === false && !volumeMissing
           ? oiReading(change, volumeUsd)
           : null,
+      trend: null,
     };
   });
 
@@ -614,6 +627,34 @@ export function buildOiBoard(
     r.eventSlug = m.event_slug;
     r.category = m.category;
     r.subcategory = m.subcategory;
+  }
+
+  // 近 7 天(第二轮 U5):钱是持续进来,还是只有这一天。一次查出上榜几十个市场
+  // 在 [start − 6, end] 的读数,逐个汇总(lib/oiTrend.ts,与市场卡同一个口径)。
+  const listed = [
+    ...new Set([...rising, ...busiest].map((r) => r.conditionId)),
+  ];
+  if (listed.length > 0) {
+    const trendFrom = shiftDay(start, -(OI_ROW_TREND_DAYS - 1));
+    const snaps = db
+      .prepare(
+        `SELECT condition_id AS cid, snap_day AS day, value FROM market_oi
+         WHERE snap_day >= ? AND snap_day <= ?
+           AND condition_id IN (${listed.map(() => "?").join(",")})
+         ORDER BY snap_day`,
+      )
+      .all(trendFrom, end, ...listed) as ({ cid: string } & OiSnapPoint)[];
+    const byCid = new Map<string, OiSnapPoint[]>();
+    for (const p of snaps) {
+      const list = byCid.get(p.cid) ?? [];
+      list.push({ day: p.day, value: p.value });
+      byCid.set(p.cid, list);
+    }
+    for (const r of [...rising, ...busiest]) {
+      if (r.trend != null) continue;
+      const pts = byCid.get(r.conditionId) ?? [];
+      r.trend = summarizeOiTrend(pts, dailyChanges(pts), trendFrom, start);
+    }
   }
 
   const noBaseline = (

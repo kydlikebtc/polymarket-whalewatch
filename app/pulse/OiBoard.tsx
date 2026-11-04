@@ -10,13 +10,16 @@
 import { useState } from "react";
 import type { OiBoardReport, OiRow } from "../../lib/oiSnapshot";
 import {
+  OI_FLAT_PCT,
   OI_MIN_CHANGE_USD,
   OI_MIN_VOLUME_USD,
   OI_NEW_MONEY_RATIO,
+  OI_ROW_TREND_DAYS,
   OI_SET_DAYS,
   OI_TURNOVER_RATIO,
   type OiReading,
 } from "../../lib/oiRules";
+import type { OiTrendSummary } from "../../lib/oiTrend";
 import { useLang } from "../i18n";
 import { Segmented } from "../ui";
 import {
@@ -60,6 +63,31 @@ function ReadingText({ reading }: { reading: OiReading | null }) {
   );
 }
 
+// 近 7 天(第二轮 U5):钱是持续进来,还是只有这一天。主数是首尾两次读数之差,
+// 灰字是连涨 / 连跌几天(不连续时写涨跌各几天)。数字不上色,与这张表其余几列
+// 同一个写法:涨跌的方向已经写在正负号里。
+function TrendCell({ trend }: { trend: OiTrendSummary | null }) {
+  const { t } = useLang();
+  if (trend == null || trend.change == null) {
+    return <span className="ds-hint">—</span>;
+  }
+  return (
+    <div>
+      {signedUsd(trend.change)}
+      <div className="ds-hint">
+        {trend.streak >= 2
+          ? trend.streakDir === "up"
+            ? t("连涨 {n} 天", { n: trend.streak })
+            : t("连跌 {n} 天", { n: trend.streak })
+          : t("涨 {u} 天 · 跌 {d} 天", {
+              u: trend.upDays,
+              d: trend.downDays,
+            })}
+      </div>
+    </div>
+  );
+}
+
 function OiTable({
   rows,
   membership,
@@ -84,6 +112,19 @@ function OiTable({
             title={t("两次读数之差；灰字是相对前一天的比例。")}
           >
             {t("一天增减")}
+          </th>
+          <th
+            className="is-right"
+            title={t(
+              "截至这一天的近 {n} 天：首尾两次读数之差（读数不满 {n} 天按有的算）；灰字是连涨或连跌几天，不连续时写涨跌各几天。一天的增减不到 {usd}、也不到前一天读数的 {pct} 记平。",
+              {
+                n: OI_ROW_TREND_DAYS,
+                usd: usd(OI_MIN_CHANGE_USD),
+                pct: `${Math.round(OI_FLAT_PCT * 100)}%`,
+              },
+            )}
+          >
+            {t("近 {n} 天", { n: OI_ROW_TREND_DAYS })}
           </th>
           <th
             className="is-right"
@@ -133,6 +174,12 @@ function OiTable({
                   <div className="ds-hint">{signedPct(r.changePct)}</div>
                 )}
               </div>
+            </td>
+            <td
+              className="is-right num mono"
+              data-label={t("近 {n} 天", { n: OI_ROW_TREND_DAYS })}
+            >
+              <TrendCell trend={r.trend} />
             </td>
             <td className="is-right num mono" data-label={t("当天成交")}>
               {r.volumeUsd == null ? "—" : usd(r.volumeUsd)}

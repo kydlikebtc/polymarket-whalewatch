@@ -275,7 +275,7 @@ they are a sample, not a census.
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
-`comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `cycleMetrics.ts`
+`comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -393,6 +393,19 @@ whose flag is still unknown are counted, not ranked. When the day's `market_dail
 leaves volume, ratio and reading blank rather than reading the change by its direction. The thresholds live in
 `oiRules.ts`, which imports nothing. `/api/pulse` gains an additive `oi` key that reads only this table and
 degrades to null on failure. Display only.
+`oiHistory.ts` reads the same table back over time for the market card's open-interest section (04, fetched when
+the card opens through `/api/market/[conditionId]/oi`, and `/api/oi-history/{cid}` in the contract): one market's readings
+over the last 30 days, the day-by-day changes beside that day's `market_daily` volume and prices, and summaries
+over 7, 14 and 30 days. The window ends at the site's newest snapshot, not the market's own, so a market that
+dropped out of the snapshot set shows its last days as empty. `market_daily` keeps only the first and last fill
+≥ $2,000 of the day's busiest outcome, which can change from day to day, so prices are folded onto one side
+(the first cached outcome name, else the latest day's busiest) as 1 − p; a name that matches neither cached
+outcome gets no price. The summaries come from `oiTrend.ts`, which is pure and also gives each row of the
+`/pulse` board a 7-day trend: change from first to last reading (open interest is a stock, so a missing day
+does not break it), up, down and flat days (a change below both 1% and $10,000 is flat, so a $10,000 riser on
+the board is always up), the streak ending on the last day, and the largest day's share of the moves in the net
+direction, which tells one big day from money that kept coming. Day-by-day changes need two consecutive
+readings. Neg-risk markets are drawn but get no reading. Display only.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -662,7 +675,7 @@ herd against the shared upstream budget.
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
 | `smart positions`   | 200s      | 10 min check; a snapshot every hour, or 10 min after a pass that fetched no wallet | One `/v2/positions` request per pool wallet (market makers excluded, three at a time) into `smart_positions`; the day's market sides held by ≥2 wallets are rewritten into `smart_positions_daily`; each wallet's read is diffed against its previous one into `smart_position_moves` (`lib/positionMoves.ts`). Feeds `/holdings` only. Deliberately has no heartbeat: it is display only, and a beating loop without a threshold of its own falls back to the 1-hour default, so one slow pass would fail `/api/health` and freeze signal delivery. The page judges staleness from the snapshot time, and `/status` shows the last run and the data age (`lib/displayLoops.ts`). | none               |
 | `combos`            | 220s      | 60s                                           | Read the trade feed's new combo fills (≥$1,000, newest page back to the last fill seen, at most 4 pages of 250) into `combo_fills`; look up the legs of up to 30 new combos and refresh up to 15 unsettled ones through the trading wallet (`/v2/positions/combos` + `/v2/activity/combos`, three at a time); purge rows older than 90 days hourly. Feeds `/combos` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`combo_poll`) and the page calls itself stale after 15 minutes without a feed read; `/status` shows the same. | none               |
-| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected; `/status` shows the same. | none               |
+| `oi snapshot`       | 240s      | 10 min check; one snapshot per UTC day         | After `market_daily` has yesterday (at most until 03:00 UTC; skipped if no pass has started by 06:00): read `/v2/oi` for up to 4,000 markets that traded in the three days before (four at a time, one `_cb` per pass) into `market_oi`; retry only the failures on up to two more passes; look up gamma's `negRisk` for markets new to the table (at most 1,000 a pass, while lookups make progress, up to six passes a day); purge snapshots older than 35 days. Feeds `/pulse` tab 06 and the market card's open-interest section only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`oi_snapshot`) and the tab calls itself stale when the newest pair of days is older than expected; `/status` shows the same. | none               |
 | `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
 | `settlement watch`  | 280s      | 10 min                                        | Ask `/v2/resolutions` (one market per request, through `lib/resolutions.ts`'s cache) about the board's first 50 markets: every round for proposals, challenges, UMA votes, unknown states, markets never checked and markets past their end time with no proposal yet; hourly for markets not yet due or with no upstream record; never again once resolved; at most 30 a round. Writes each market's latest state into `settlement_watch` and each change into `settlement_changes` (kept 90 days; watch rows not checked for 30 days are dropped). Feeds the settlement marks and 结算中 filter on `/holdings` and the `settlement` fields of `/api/holdings-board` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_watch_run`) and the board's note turns amber after 30 minutes without a successful round (one with nothing due counts, one in which every lookup failed does not); `/status` shows the same. | none               |
 | `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while big-winner readings are wanted (an active personal rule picking big winners or the daily smart-money digest; a Telegram target with the `moves` switch; an enabled Discord `moves` route on a channel that is not paused; or the X weekly post with its second image): read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With none of these it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings and the digest's big-winner section only. No heartbeat, for the same reason as `smart positions`. | none               |
@@ -723,7 +736,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   deleted rows do not come back. Display only: losing them empties `/combos`, not a published number.
 - `market_oi` — one open-interest reading per market per UTC day, kept 35 days. `/v2/oi` has no history, so
   a lost day cannot be read back. Display only: losing it empties `/pulse` tab 06 until two new consecutive
-  days are read, and changes no published number.
+  days are read, and the market card's open-interest section for up to 30 days, and changes no published
+  number.
 - `winner_leads` — one row per big winner first seen outside the pool, with when it was seen and when it
   later joined the pool. The first sighting cannot be recovered, so deleting it restarts the 30-day clock.
   Display only: losing it resets the leads line, not a published number.
@@ -821,7 +835,7 @@ Three properties are load-bearing:
 Webhooks are registered by the operator (not self-service) against a `realtime` key, so the SSRF and abuse
 surface stays inside the trust boundary; revoking the key kills its endpoints.
 
-The same keys read the rest of the contract (`docs/api-access.md` §14, §18–§20), through one gate
+The same keys read the rest of the contract (`docs/api-access.md` §14, §18–§21), through one gate
 (`lib/contractAccess.ts`) and outside the zero-upstream promise above. The market card's three sections
 (`/api/market-card/{cid}/holders`, `/resolution`, `/replay`) and the wallet card
 (`/api/wallet-card/{address}/pnl`) are lookups on demand: they query upstream, so each takes a scope
@@ -829,8 +843,9 @@ The same keys read the rest of the contract (`docs/api-access.md` §14, §18–�
 `guardExpensive` global bucket as the web route that does the same thing. Whichever door a request comes
 through, it spends one upstream quota, and the two doors share one cache (`lib/*Service.ts`). The market card
 itself keeps its own token bucket (`lib/cardBudget.ts`). The reads (`/api/holdings-board`,
-`/api/holdings-moves`, `/api/combo-radar`, `/api/big-winners`) need no scope; the first three touch only SQLite,
-and big winners relays the site's 10-minute shared cache. Every one of these responses is built from a named list of fields
+`/api/holdings-moves`, `/api/combo-radar`, `/api/big-winners`, `/api/oi-history/{cid}`) need no scope; all but
+big winners touch only SQLite, and big winners relays the site's 10-minute shared cache. The open-interest
+history names one market, but it reads only local snapshots, so it is a read, not a lookup on demand. Every one of these responses is built from a named list of fields
 (`lib/contractViews.ts`) rather than by spreading an internal shape, and gives a score band, never a raw
 score.
 

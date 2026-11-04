@@ -290,4 +290,48 @@ export const DICT_MARKET: Record<string, string> = {
     "UMA resolution progress from Polymarket's resolution API. Display only: it does not change how this site settles anything. The expected time is an upstream estimate, not a deadline.",
   超时复核中: "Extended review",
   曾被质疑: "Was challenged",
+
+  // -------- 04 未平仓量走势(第二轮 U5,2026-11-04,本地快照,零上游)
+  // 「未平仓量」「当天成交」「一天增减」「读法」「前一天 {v}」与读法四个词沿用
+  // 上面和 pulse 分片的译文;「连涨 / 连跌 {n} 天」在 pulse 分片。
+  未平仓量走势: "Open interest trend",
+  "每天 UTC 0 点后读一次 · 只展示": "read daily after 00:00 UTC · display only",
+  未平仓量走势的区间: "Open interest trend range",
+  这个市场还没有未平仓量读数: "No open interest readings for this market yet",
+  "引擎每天 UTC 0 点后，给前 {d} 天有过单笔 ≥$2k 成交的市场各读一次未平仓量；这个市场进了这个集合，第二天起这里就有曲线。":
+    "Just after 00:00 UTC each day the engine reads open interest for every market with a fill of ≥$2k in the previous {d} days; once this market is in that set, the curve starts here the next day.",
+  "近 {n} 天没有这个市场的读数；最近一次是 {d}。":
+    "No readings for this market in the last {n} days; the latest was {d}.",
+  这段时间没有这个市场的读数: "No readings for this market in this period",
+  "只有 {d} 一次读数，相邻两天都有读数才算得出增减":
+    "Only one reading ({d}); a change needs readings on two consecutive days",
+  "涨 {u} 天 · 跌 {d} 天 · 平 {f} 天": "up {u} d · down {d} d · flat {f} d",
+  "最大一天 {d} 占增量 {p}": "biggest day {d}: {p} of the increase",
+  "最大一天 {d} 占减量 {p}": "biggest day {d}: {p} of the decrease",
+  "{n} 天缺读数": "{n} d without readings",
+  "负风险盘：未平仓量会跟着价格动，涨跌不全是资金进出":
+    "Negative-risk market: open interest moves with price here, so a rise or fall is not all money moving",
+  "近 {n} 天未平仓量：{change}，涨 {up} 天、跌 {down} 天。用左右方向键逐天查看。":
+    "Open interest over the last {n} days: {change}, up on {up} days, down on {down}. Use the left and right arrow keys to step through the days.",
+  "{o} 当天价格变化": "{o} price change that day",
+  当天价格变化: "Price change that day",
+  "未平仓量 {a} → {b}": "Open interest {a} → {b}",
+  "当天成交 {v}": "day's volume {v}",
+  当天成交还没聚合: "day's volume not aggregated yet",
+  "{o} 价格 {a} → {b}": "{o} price {a} → {b}",
+  "这天没有 ≥$2k 的成交价": "no fill of ≥$2k that day",
+  "两次读数隔了 {h} 小时，不是一天":
+    "the two readings were {h} hours apart, not a day",
+  "这天缺读数，算不出增减":
+    "a reading is missing, so there is no change for this day",
+  "日期（UTC）": "Date (UTC)",
+  // 不含汉字、只差标点的两个键:英文界面用半角括号。
+  "{d}（UTC）": "{d} (UTC)",
+  "（{p}）": " ({p})",
+  "{o} 价格": "{o} price",
+  "读数隔 {h} 小时": "readings {h} h apart",
+  "收起，只看最近 {n} 天": "Collapse to the latest {n} days",
+  "展开全部 {total} 天": "Show all {total} days",
+  "引擎每天 UTC 0 点后给前 {d} 天有过单笔 ≥$2k 成交的市场读一次未平仓量，留 35 天；相邻两天相减是那天的增减，缺一天的读数曲线就断开。一天的增减不到 {usd}、也不到前一天读数的 {pct} 记平。成交是那天单笔 ≥$2k 的合计；价格是那天第一笔和最后一笔 ≥$2k 成交的价，写成同一边（成交在另一边的按 1 − 价折过来）。只是展示，不进信号与战绩。":
+    "Just after 00:00 UTC each day the engine reads open interest for markets with a fill of ≥$2k in the previous {d} days, and keeps 35 days; two consecutive readings give that day's change, and a missing reading breaks the line. A day's change under {usd} and under {pct} of the previous reading counts as flat. Volume is that day's fills of ≥$2k each; the prices are the first and last fills of ≥$2k that day, quoted on one side (fills on the other side are converted as 1 − price). Display only: not part of signals or the record.",
 };

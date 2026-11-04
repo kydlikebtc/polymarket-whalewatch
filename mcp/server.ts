@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.4" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.5" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -273,6 +273,18 @@ server.registerTool(
     },
   },
   (args) => callApi("/api/combo-radar", args, true),
+);
+
+server.registerTool(
+  "get_market_oi_history",
+  {
+    title: "Market open-interest trend",
+    description:
+      "Open-interest trend for ONE market from this site's own daily snapshots (zero upstream; read just after 00:00 UTC, kept 35 days): up to 30 daily readings, each day's change with that day's volume of fills ≥$2k, a reading (new money / changing hands / money out / mixed; binary markets only) and that day's first and last ≥$2k fill price on one side; plus 7 / 14 / 30-day summaries — net change, up / down / flat days, the current streak, and the biggest day's share of the net move, i.e. whether money kept coming in or arrived in one day. On negative-risk markets (`negRisk`) open interest moves with price. Research read, not a signal. Realtime-tier keys only.",
+    inputSchema: { conditionId: CONDITION_ID },
+  },
+  ({ conditionId }) =>
+    callApi(`/api/oi-history/${conditionId}`, undefined, true),
 );
 
 server.registerTool(

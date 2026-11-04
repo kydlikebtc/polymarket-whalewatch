@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 import type {
   UpstreamLagHistory,
   UpstreamLagPoint,
   UpstreamLagSpan,
 } from "../../lib/upstreamLag";
 import { useLang } from "../i18n";
+import { useElementWidth } from "../useElementWidth";
 import { durText, lagText } from "./format";
 import { mechText } from "./UpstreamSection";
 
@@ -70,21 +71,6 @@ export function bandRuns(
     else runs.push({ kind, from: m, to: m });
   }
   return runs;
-}
-
-function useElementWidth() {
-  const [width, setWidth] = useState<number | null>(null);
-  const observer = useRef<ResizeObserver | null>(null);
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    observer.current?.disconnect();
-    observer.current = null;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    if (typeof ResizeObserver === "undefined") return;
-    observer.current = new ResizeObserver(() => setWidth(el.clientWidth));
-    observer.current.observe(el);
-  }, []);
-  return [ref, width] as const;
 }
 
 function pointText(

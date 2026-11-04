@@ -36,6 +36,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_holdings_board`    | yes, realtime       | Markets ranked by what the smart-money pool holds now, with UMA progress on the top 50     |
 | `get_holdings_moves`    | yes, realtime       | Opens, adds, trims and exits between hourly holdings snapshots                             |
 | `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results, plus a settled record |
+| `get_market_oi_history` | yes, realtime       | One market's daily open interest over 30 days: day changes, streaks, the biggest day       |
 | `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
 | `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
@@ -43,8 +44,8 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_wallet_pnl`        | yes, `wallet` scope | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
 
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
-key" and "the capability does not exist" are different facts. The holdings / combo / winners
-reads and the market and wallet tools serve realtime-tier keys only; a delayed key gets a 403
+key" and "the capability does not exist" are different facts. The holdings / combo / winners /
+open-interest reads and the market and wallet tools serve realtime-tier keys only; a delayed key gets a 403
 explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) and the 24-hour
 upstream-lag curve (`/api/upstream/history`) are large chart series and are deliberately not tools.
 
@@ -61,6 +62,9 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.5: `get_market_oi_history`, the open-interest trend behind section 04 of the market card: up to
+  30 daily readings from this site's own snapshots, each day's change next to that day's volume and
+  price, and 7 / 14 / 30-day summaries (streak, up and down days, the biggest day's share).
 - 0.3.4: `get_combo_radar` describes the new `record` block: settled combos' actual all-win rate against
   the average fill price and leg product, by leg count and same-game vs cross-game, with 95% ranges
   clustered by decision day (`verdict` reads `thin` under 30 days).
