@@ -51,7 +51,11 @@ of these at once.
   page by `after_cursor` (an `offset` is refused with 422) and return 20 rows unless told otherwise, so lookups
   by id or slug now send `limit=100`. Checked live on 2026-11-04: lookups by slug, with and without `closed`,
   the closed feed's `order=closedTime` and `volume_num_min`, and the Up/Down window times, which match the old
-  route character for character. A batch of condition ids is left to the canary run on this pull request.
+  route character for character. The canary run on this pull request then sent the same queries from a GitHub
+  runner: a batch of five condition ids came back as the same five markets from both versions, with no field
+  differences, and so did two event slugs and the closed feed's first page of 100. An earlier check through a
+  web-fetch tool had got only the first of two repeated `condition_ids` keys back from either version; the
+  runner's plain HTTP client gets them all, so that was the tool.
 - **The old routes stay as a fallback while they answer.** When keyset answers non-2xx, cannot be reached or
   sends a shape the client does not recognise, the same query goes to the old route, with a log line at most
   every ten minutes per caller. The early-winner closed feed walks keyset by cursor. If its first keyset page
