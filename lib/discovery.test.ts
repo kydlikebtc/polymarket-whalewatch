@@ -381,7 +381,9 @@ describe("backfillEvidenceMarketContext", () => {
             },
           ]
         : [];
-      return new Response(JSON.stringify(body));
+      // keyset 版的形状(取数先走 /markets/keyset)
+      expect(url).toContain("/markets/keyset?");
+      return new Response(JSON.stringify({ markets: body }));
     });
     const healed = await backfillEvidenceMarketContext(db, {
       nowSec: 2_000,

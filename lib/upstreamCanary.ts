@@ -7,9 +7,11 @@ import { createHash } from "node:crypto";
 //   - 定时任务 .github/workflows/upstream-canary.yml:每天跑一次,有问题开 issue。
 //
 // 为什么要有它:Data API v1 从冻结(9-04)到退役(10-24)再到 410(11-02)只用了
-// 两个月,本站是扫描器报出 "getTradesWindow 410" 才知道的。gamma /markets、
-// /events(4-10 公告将弃用)和 CLOB 价格史(9-04 公告由 /v2/prices-history 取代)
-// 都还没给日期。金丝雀不在生产进程里跑,不占本站的上游预算,也不依赖本站活着。
+// 两个月,本站是扫描器报出 "getTradesWindow 410" 才知道的。CLOB 价格史(9-04
+// 公告由 /v2/prices-history 取代)还没给日期;gamma 的 /markets、/events 是金丝雀
+// 第一轮(2026-11-04)从响应头里看到停用日期早过了(Sunset 2026-05-01),本站随即
+// 改走 keyset 版(lib/gammaClient.ts,旧路由只作兜底)。金丝雀不在生产进程里跑,
+// 不占本站的上游预算,也不依赖本站活着。
 //
 // 三档判定:
 //   - 失败(fail):本站某个取数函数现在读不动这条路由 —— 非 2xx、抛错、上游给了
@@ -83,9 +85,10 @@ function asObj(v: unknown): Record<string, unknown> | null {
 }
 
 /**
- * 一个 JSON 响应里「一行一行」的那个数组:v2 的 `{data: [...]}`、gamma 的裸
- * 数组、CLOB 价格史的 `{history: [...]}`、/v2/user-pnl 的 `{data: {points}}`。
- * 不是这几种形状返回 null。
+ * 一个 JSON 响应里「一行一行」的那个数组:v2 的 `{data: [...]}`、gamma 旧路由
+ * 的裸数组、gamma keyset 版的 `{markets: [...]}` / `{events: [...]}`、CLOB 价格史
+ * 的 `{history: [...]}`、/v2/user-pnl 的 `{data: {points}}`。不是这几种形状返回
+ * null。
  */
 export function rowsOf(body: unknown): unknown[] | null {
   if (Array.isArray(body)) return body;
@@ -95,6 +98,8 @@ export function rowsOf(body: unknown): unknown[] | null {
   const d = asObj(o.data);
   if (d && Array.isArray(d.points)) return d.points;
   if (Array.isArray(o.history)) return o.history;
+  if (Array.isArray(o.events)) return o.events;
+  if (Array.isArray(o.markets)) return o.markets;
   return null;
 }
 
@@ -300,11 +305,12 @@ export function createRecorder(
 /**
  * 一个探针的请求层发现。按 URL 归组只看最后一次尝试:重试后成功不算失败
  * (记一条 info),最后一次还是非 2xx 或没答上来才算。`soft` 的探针(多个备用
- * 源里挂一个不影响本站、或者只是文档站)把请求失败降成提醒。
+ * 源里挂一个不影响本站、或者只是文档站)把请求失败降成提醒;`expectNotices`
+ * 的探针(故意去问已弃用路由的那个对照探针)碰到的弃用提示只记 info。
  */
 export function httpFindings(
   exchanges: Exchange[],
-  opts: { soft?: boolean } = {},
+  opts: { soft?: boolean; expectNotices?: boolean } = {},
 ): Finding[] {
   const out: Finding[] = [];
   const last = new Map<string, Exchange>();
@@ -350,12 +356,42 @@ export function httpFindings(
   }
   for (const n of notices) {
     out.push({
-      severity: "warn",
+      severity: opts.expectNotices ? "info" : "warn",
       code: `${NOTICE_CODE_PREFIX}${n}`,
       message: `响应头里有弃用或停用提示:${n}`,
     });
   }
   return out;
+}
+
+const GAMMA_HOST = "gamma-api.polymarket.com";
+/** gamma 已弃用的列表路由(keyset 版是 /markets/keyset、/events/keyset)。 */
+const GAMMA_LEGACY_PATHS = new Set(["/markets", "/events"]);
+
+/**
+ * 本站的取数退回了 gamma 已弃用的旧路由:keyset 版没读动(非 2xx、没答上来、
+ * 或者回的形状认不出,lib/gammaClient.ts 才会这么做)。数据这会儿还拿得到,
+ * 但旧路由的停用日期(2026-05-01)早过了,随时会关,所以记失败。
+ */
+export function gammaLegacyFindings(exchanges: Exchange[]): Finding[] {
+  const routes = new Set<string>();
+  for (const ex of exchanges) {
+    try {
+      const u = new URL(ex.rawUrl);
+      if (u.host === GAMMA_HOST && GAMMA_LEGACY_PATHS.has(u.pathname)) {
+        routes.add(`${u.host}${u.pathname}`);
+      }
+    } catch {
+      // 不是合法 URL:不是 gamma
+    }
+  }
+  return [...routes].sort().map((route) => ({
+    severity: "fail" as const,
+    code: `gamma_legacy:${route}`,
+    message:
+      `取数退回了已弃用的旧路由 ${route}:keyset 版没读动(非 2xx、没答上来,或者回的形状认不出);` +
+      "旧路由的停用日期已过,随时会关",
+  }));
 }
 
 export function probeStatus(findings: Finding[]): CanaryStatus {

@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — gamma: keyset routes first, the deprecated ones only as a fallback
+
+The canary's first live run (the batch below) found that gamma's `/markets` and `/events` are past their own
+shutdown date: every response carries `Deprecation: true`, `Sunset: Fri, 01 May 2026 00:00:00 GMT` and
+`Warning: 299 - "use /markets/keyset"`. Market metadata, settlement, early-winner discovery, link resolution,
+event categories and Up/Down discovery all read those two routes, so switching them off would have stopped all
+of these at once.
+
+- **One client for every gamma list read.** `lib/gammaClient.ts` asks `/markets/keyset` or `/events/keyset`
+  first. They serve the same rows, but answer `{markets | events: [...], next_cursor}` instead of a bare array,
+  page by `after_cursor` (an `offset` is refused with 422) and return 20 rows unless told otherwise, so lookups
+  by id or slug now send `limit=100`. Checked live on 2026-11-04: lookups by slug, with and without `closed`,
+  the closed feed's `order=closedTime` and `volume_num_min`, and the Up/Down window times, which match the old
+  route character for character. The canary run on this pull request then sent the same queries from a GitHub
+  runner: a batch of five condition ids came back as the same five markets from both versions, with no field
+  differences, and so did two event slugs and the closed feed's first page of 100. An earlier check through a
+  web-fetch tool had got only the first of two repeated `condition_ids` keys back from either version; the
+  runner's plain HTTP client gets them all, so that was the tool.
+- **The old routes stay as a fallback while they answer.** When keyset answers non-2xx, cannot be reached or
+  sends a shape the client does not recognise, the same query goes to the old route, with a log line at most
+  every ten minutes per caller. The early-winner closed feed walks keyset by cursor. If its first keyset page
+  fails, the whole walk uses the old route's offset paging. A keyset failure after the first page throws
+  rather than restart by offset, because the pages would overlap.
+- **Two small differences.** Event-category lookups now go through the shared retry, as the other gamma calls
+  already did, and show up in the upstream meter as `eventCategories`. Link resolution only takes a row whose
+  slug matches the one asked for, so an upstream that stopped honouring the filter reads as "not found"
+  instead of returning some other market.
+- **The canary watches the switch.** The seven gamma probes now ask keyset, and fail when a fetcher had to fall
+  back, even though the data arrived. A new probe, `gamma-keyset-diff`, sends the same queries to both versions
+  while the old one still answers: a batch of condition ids, a settled market, a market slug, a batch of event
+  slugs, and the closed feed with its second keyset page. It compares the rows on the fields the parsers read
+  and that do not move between two requests. Keyset missing a row the old route returned fails; other
+  differences warn. The deprecation headers it meets are expected and only noted. When the old routes stop
+  answering it warns, which is the cue to delete the fallback and this probe.
+
+Nothing on the site changes: the same rows and, while keyset answers, the same number of requests. The suite
+is now 3537 tests across 277 files.
+
 ### 2026-11-04 — Upstream canary: a daily check that the site can still read Polymarket
 
 Until now an upstream change showed up as a broken page or a figure that stopped moving. Net P&L kept reading

@@ -177,9 +177,10 @@ describe("fetchRecentlyClosedMarkets", () => {
         closedTime: "2026-07-08 10:00:00+00",
       }),
     ];
+    // keyset 版的形状:行在 markets 底下,没有 next_cursor 就是最后一页。
     const fetcher = vi
       .fn()
-      .mockResolvedValue({ ok: true, json: async () => rows });
+      .mockResolvedValue({ ok: true, json: async () => ({ markets: rows }) });
     const out = await fetchRecentlyClosedMarkets({
       sinceSec: 0,
       minVolume: 10_000,
@@ -189,8 +190,11 @@ describe("fetchRecentlyClosedMarkets", () => {
     expect(out[0].conditionId).toBe("0xm1");
     expect(out[0].winnerIdx).toBe(0);
     expect(out[0].winnerOutcome).toBe("Yes");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toContain("/markets/keyset?");
     expect(fetcher.mock.calls[0][0]).toContain("closed=true");
     expect(fetcher.mock.calls[0][0]).toContain("order=closedTime");
+    expect(fetcher.mock.calls[0][0]).toContain("ascending=false");
     // Server-side volume filter (verified live): without it the raw feed is
     // ~700 micro-markets/hour and no page budget ever reaches the lookback.
     expect(fetcher.mock.calls[0][0]).toContain("volume_num_min=10000");
@@ -204,7 +208,7 @@ describe("fetchRecentlyClosedMarkets", () => {
       Array.from({ length: 2 }, () => gammaRow({ conditionId: `0xm${n++}` }));
     const fetcher = vi.fn(async () => ({
       ok: true,
-      json: async () => fullPage(),
+      json: async () => ({ markets: fullPage(), next_cursor: "more" }),
     }));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const out = await fetchRecentlyClosedMarkets({
@@ -226,9 +230,11 @@ describe("fetchRecentlyClosedMarkets", () => {
       conditionId: "0xold",
       closedTime: "2026-07-01 10:00:00+00",
     });
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => [fresh, stale] });
+    // 带着 next_cursor:停下来靠的是那一行过期,不是没有下一页。
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ markets: [fresh, stale], next_cursor: "p2" }),
+    });
     const sinceSec = Date.UTC(2026, 6, 7) / 1000; // July 7 — only 'fresh' qualifies
     const out = await fetchRecentlyClosedMarkets({
       sinceSec,
@@ -236,6 +242,35 @@ describe("fetchRecentlyClosedMarkets", () => {
     });
     expect(out).toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(1); // stale row on page 1 → no page 2
+  });
+  it("keyset 不通时整轮改走旧路由按 offset 翻,页不满就算翻到头", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes("/markets/keyset")) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      const offset = Number(new URL(url).searchParams.get("offset"));
+      return {
+        ok: true,
+        json: async () =>
+          offset === 0
+            ? [gammaRow({ conditionId: "0xa" }), gammaRow({ conditionId: "0xb" })]
+            : [gammaRow({ conditionId: "0xc" })],
+      };
+    });
+    const out = await fetchRecentlyClosedMarkets({
+      sinceSec: 0,
+      pageSize: 2,
+      fetcher: fetcher as never,
+    });
+    expect(out.map((m) => m.conditionId)).toEqual(["0xa", "0xb", "0xc"]);
+    expect(fetcher).toHaveBeenCalledTimes(3); // keyset 一次 + 旧路由两页
+    expect(fetcher.mock.calls[2][0]).toContain("offset=2");
+    // 翻到头了,不该喊预算用完
+    expect(warnSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("BEFORE reaching the lookback"),
+    );
+    warnSpy.mockRestore();
   });
 });
 

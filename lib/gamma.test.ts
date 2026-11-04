@@ -14,6 +14,7 @@ import {
   tradeMarketContext,
   type MarketMeta,
 } from "./gamma";
+import { resetGammaFallbackLog } from "./gammaClient";
 
 // Live-shape gamma row: liquidity as string, stringified JSON arrays.
 const gammaRow = (cid: string, over: Record<string, unknown> = {}) => ({
@@ -50,6 +51,15 @@ const meta = (cid: string, over: Partial<MarketMeta> = {}): MarketMeta => ({
   ...over,
 });
 
+// gamma keyset 版的响应形状(2026-11-04 实测):一个对象,行在 markets / events
+// 底下,还有下一页时带 next_cursor。取数先走 keyset,裸数组会被当成「形状认不
+// 出」而改走旧路由,所以正常路径的桩都用这个。
+const keyset = (rows: unknown[], kind: "markets" | "events" = "markets") => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ [kind]: rows }),
+});
+
 describe("isSettled", () => {
   it("closed 且未争议 → 已结算", () => {
     expect(isSettled(meta("0xc1", { closed: true }))).toBe(true);
@@ -81,9 +91,8 @@ describe("isSettled", () => {
 
 describe("fetchMarketMeta", () => {
   it("normalizes live field shapes (string liquidity, stringified arrays)", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset([
         gammaRow("0xc1", {
           // 第五批赛前/滚球巨鲸 phase 护栏的原始字段形状:gameStartTime 空格
           // 分隔 + "+00"、eventStartTime 标准 ISO —— 原样保留,不在 normalize
@@ -91,8 +100,8 @@ describe("fetchMarketMeta", () => {
           gameStartTime: "2026-09-23 08:00:00+00",
           eventStartTime: "2026-09-23T08:00:00Z",
         }),
-      ],
-    });
+      ]),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(["0xc1"]);
     const m = out["0xc1"];
@@ -105,14 +114,18 @@ describe("fetchMarketMeta", () => {
     expect(m.closed).toBe(false);
     expect(m.gameStartTime).toBe("2026-09-23 08:00:00+00");
     expect(m.eventStartTime).toBe("2026-09-23T08:00:00Z");
-    expect(fetchMock.mock.calls[0][0]).toContain("condition_ids=0xc1");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/markets/keyset?");
+    expect(url).toContain("condition_ids=0xc1");
+    // keyset 默认只回 20 行:按标识查也要把 limit 写出来。
+    expect(url).toContain("limit=100");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("采集费率与 UMA 争议字段（同一响应免费带回，零新增上游调用）", async () => {
     // 实测形状(2026-08-04):72/100 头部市场 feesEnabled=true,7 个品类。
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset([
         gammaRow("0xc1", {
           feesEnabled: true,
           feeType: "sports_fees_v2",
@@ -124,8 +137,8 @@ describe("fetchMarketMeta", () => {
           },
           umaResolutionStatuses: '["proposed"]',
         }),
-      ],
-    });
+      ]),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const m = (await fetchMarketMeta(["0xc1"]))["0xc1"];
     expect(m.feesEnabled).toBe(true);
@@ -140,9 +153,7 @@ describe("fetchMarketMeta", () => {
   });
 
   it("费率字段缺失的市场诚实置空（免费市场 feesEnabled=false）", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => [gammaRow("0xc1")] });
+    const fetchMock = vi.fn().mockResolvedValue(keyset([gammaRow("0xc1")]));
     vi.stubGlobal("fetch", fetchMock);
     const m = (await fetchMarketMeta(["0xc1"]))["0xc1"];
     expect(m.feesEnabled).toBe(false);
@@ -154,13 +165,12 @@ describe("fetchMarketMeta", () => {
   });
 
   it("clobTokenIds 缺失/坏形状 → [](反向翻转侧按元素数校验,fail-closed)", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset([
         gammaRow("0xc1", { clobTokenIds: undefined }),
         gammaRow("0xc2", { clobTokenIds: "不是 JSON" }),
-      ],
-    });
+      ]),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(["0xc1", "0xc2"]);
     expect(out["0xc1"].clobTokenIds).toEqual([]);
@@ -172,15 +182,13 @@ describe("fetchMarketMeta", () => {
     const ids = Array.from({ length: 25 }, (_, i) => `0xc${i}`);
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ids.slice(0, 20).map((c) => gammaRow(c)),
-      })
-      // Non-transient failure (a 5xx would now be retried and recover via the
-      // fallback mock below): the chunk is skipped immediately, others kept.
+      .mockResolvedValueOnce(keyset(ids.slice(0, 20).map((c) => gammaRow(c))))
+      // Non-transient failure on keyset AND on the legacy fallback (a 5xx
+      // would be retried first): the chunk is skipped, the others kept.
+      .mockResolvedValueOnce({ ok: false, status: 400 })
       .mockResolvedValueOnce({ ok: false, status: 400 })
       // closed=true retry sweep for the failed chunk's ids — also empty here.
-      .mockResolvedValue({ ok: true, json: async () => [] });
+      .mockResolvedValue(keyset([]));
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(ids);
     expect(Object.keys(out)).toHaveLength(20); // chunk 1 kept, chunk 2 skipped
@@ -192,10 +200,7 @@ describe("fetchMarketMeta", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, status: 502 })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [gammaRow("0xc1")],
-      });
+      .mockResolvedValueOnce(keyset([gammaRow("0xc1")]));
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(["0xc1"]);
     expect(out["0xc1"]).toBeDefined(); // recovered on retry, not skipped
@@ -209,27 +214,47 @@ describe("fetchMarketMeta", () => {
     // on this second sweep.
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => [] }) // open sweep: not found
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
+      .mockResolvedValueOnce(keyset([])) // open sweep: not found
+      .mockResolvedValueOnce(
+        keyset([
           gammaRow("0xsettled", { closed: true, outcomePrices: '["1", "0"]' }),
-        ],
-      });
+        ]),
+      );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchMarketMeta(["0xsettled"]);
     expect(out["0xsettled"]?.closed).toBe(true);
     expect(out["0xsettled"]?.outcomePrices).toEqual([1, 0]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain("/markets/keyset?");
     expect(fetchMock.mock.calls[1][0]).toContain("closed=true");
+  });
+
+  it("keyset 不通时改走旧的 /markets(同样的参数),元数据照样拿到", async () => {
+    resetGammaFallbackLog();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("/markets/keyset")
+        ? { ok: false, status: 404, json: async () => ({}) }
+        : { ok: true, status: 200, json: async () => [gammaRow("0xc1")] },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchMarketMeta(["0xc1"]);
+    expect(out["0xc1"]?.outcomes).toEqual(["Yes", "No"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "https://gamma-api.polymarket.com/markets?condition_ids=0xc1&limit=100",
+    );
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("fell back to the deprecated /markets"),
+    );
+    warnSpy.mockRestore();
   });
 
   it("chunks large id sets into multiple requests", async () => {
     const ids = Array.from({ length: 25 }, (_, i) => `0xc${i}`);
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ids.map((c) => gammaRow(c)),
-    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(keyset(ids.map((c) => gammaRow(c))));
     vi.stubGlobal("fetch", fetchMock);
     await fetchMarketMeta(ids);
     expect(fetchMock).toHaveBeenCalledTimes(2); // 20 + 5
@@ -245,13 +270,12 @@ describe("fetchNegRiskFlags(未平仓量快照用)", () => {
     "0x16c63b7cc37f012b9f59ee164ec03877914c701d06d48291ae8d6fc08a088b0d";
 
   it("reads the boolean per market, keyed lower-case", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset([
         gammaRow(BINARY, { negRisk: false }),
         gammaRow(NEG_RISK, { negRisk: true }),
-      ],
-    });
+      ]),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchNegRiskFlags([
       BINARY.toUpperCase().replace("0X", "0x"),
@@ -264,14 +288,10 @@ describe("fetchNegRiskFlags(未平仓量快照用)", () => {
   it("looks for the missing ones again with closed=true", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [gammaRow(BINARY, { negRisk: false })],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [gammaRow(NEG_RISK, { negRisk: true, closed: true })],
-      });
+      .mockResolvedValueOnce(keyset([gammaRow(BINARY, { negRisk: false })]))
+      .mockResolvedValueOnce(
+        keyset([gammaRow(NEG_RISK, { negRisk: true, closed: true })]),
+      );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchNegRiskFlags([BINARY, NEG_RISK]);
     expect(out).toEqual({ [BINARY]: false, [NEG_RISK]: true });
@@ -283,13 +303,12 @@ describe("fetchNegRiskFlags(未平仓量快照用)", () => {
   });
 
   it("leaves out markets whose flag is not a boolean: unknown is not false", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset([
         gammaRow(BINARY), // 没有 negRisk 字段
         gammaRow(NEG_RISK, { negRisk: "true" }),
-      ],
-    });
+      ]),
+    );
     vi.stubGlobal("fetch", fetchMock);
     expect(await fetchNegRiskFlags([BINARY, NEG_RISK])).toEqual({});
     // 两个都没查到,所以 closed=true 又问了一次
@@ -465,34 +484,42 @@ describe("event categories", () => {
   });
 
   it("一级取主类、二级按标签序扫白名单(Sports 打败 Soccer/Games,二级捡回 Soccer)", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
-        event("ev-a", ["Soccer", "Games", "Sports", "FIFA World Cup"]),
-        event("ev-b", ["Bitcoin", "Crypto"]),
-        event("ev-c", []), // tagless → known-none ""
-      ],
-    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset(
+        [
+          event("ev-a", ["Soccer", "Games", "Sports", "FIFA World Cup"]),
+          event("ev-b", ["Bitcoin", "Crypto"]),
+          event("ev-c", []), // tagless → known-none ""
+        ],
+        "events",
+      ),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchEventCategories(["ev-a", "ev-b", "ev-c"]);
     expect(out["ev-a"]).toEqual({ category: "Sports", subcategory: "Soccer" });
     expect(out["ev-b"]).toEqual({ category: "Crypto", subcategory: "Bitcoin" });
     expect(out["ev-c"]).toEqual({ category: "", subcategory: "" });
-    expect(fetchMock.mock.calls[0][0]).toContain("slug=ev-a");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/events/keyset?");
+    expect(url).toContain("slug=ev-a");
+    expect(url).toContain("slug=ev-c");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("二级白名单挡噪音:MLB 实测标签序 ['Sports','Games','MLB','baseball'] 不取 Games", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
-        // 三个真机实测形态(2026-08-13 gamma 24h 量前 40):
-        event("ev-mlb", ["Sports", "Games", "MLB", "baseball"]),
-        // 联赛标签(UCL)刻意不进白名单 → 落到 Soccer
-        event("ev-ucl", ["UCL", "Soccer", "Sports", "Champions League"]),
-        // 电竞:专名在 Esports 前,单遍扫描取到最细的 CS2
-        event("ev-cs2", ["CS2", "Sports", "Esports", "counter strike 2"]),
-      ],
-    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset(
+        [
+          // 三个真机实测形态(2026-08-13 gamma 24h 量前 40):
+          event("ev-mlb", ["Sports", "Games", "MLB", "baseball"]),
+          // 联赛标签(UCL)刻意不进白名单 → 落到 Soccer
+          event("ev-ucl", ["UCL", "Soccer", "Sports", "Champions League"]),
+          // 电竞:专名在 Esports 前,单遍扫描取到最细的 CS2
+          event("ev-cs2", ["CS2", "Sports", "Esports", "counter strike 2"]),
+        ],
+        "events",
+      ),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchEventCategories(["ev-mlb", "ev-ucl", "ev-cs2"]);
     expect(out["ev-mlb"]).toEqual({ category: "Sports", subcategory: "MLB" });
@@ -504,15 +531,17 @@ describe("event categories", () => {
   });
 
   it("二级跳过与一级同名的标签;无白名单命中时二级为 ''", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
-        // 一级已是 Esports,二级不再重复取 Esports → ''
-        event("ev-es", ["Esports", "Weekly"]),
-        // 回退一级 = labels[0](既有行为不变),无二级命中
-        event("ev-x", ["Chess", "Board Games"]),
-      ],
-    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      keyset(
+        [
+          // 一级已是 Esports,二级不再重复取 Esports → ''
+          event("ev-es", ["Esports", "Weekly"]),
+          // 回退一级 = labels[0](既有行为不变),无二级命中
+          event("ev-x", ["Chess", "Board Games"]),
+        ],
+        "events",
+      ),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const out = await fetchEventCategories(["ev-es", "ev-x"]);
     expect(out["ev-es"]).toEqual({ category: "Esports", subcategory: "" });

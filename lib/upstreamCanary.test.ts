@@ -11,6 +11,7 @@ import {
   displayUrl,
   fingerprint,
   firstRawRow,
+  gammaLegacyFindings,
   httpFindings,
   isRelevantEntry,
   missingKeys,
@@ -94,7 +95,10 @@ function probe(over: Partial<ProbeResult>): ProbeResult {
 describe("rows and keys", () => {
   it("counts the row array of every upstream shape", () => {
     expect(countRawRows({ data: [1, 2, 3], pagination: {} })).toBe(3);
-    expect(countRawRows([{ a: 1 }, { a: 2 }])).toBe(2); // gamma
+    expect(countRawRows([{ a: 1 }, { a: 2 }])).toBe(2); // gamma 旧路由
+    // gamma keyset 版(2026-11-04 实测)
+    expect(countRawRows({ markets: [{}, {}, {}], next_cursor: "x" })).toBe(3);
+    expect(countRawRows({ events: [{ markets: [{}, {}] }] })).toBe(1);
     expect(countRawRows({ history: [{ t: 1, p: 0.5 }] })).toBe(1); // CLOB
     expect(countRawRows({ data: { points: [{}, {}] } })).toBe(2); // user-pnl
     expect(countRawRows({ data: { trades: 4 } })).toBe(1); // user-stats
@@ -117,6 +121,10 @@ describe("rows and keys", () => {
       market: "m",
     });
     expect(firstRawRow({ data: [] })).toBeNull();
+    // keyset 的事件行里也有 markets 数组:取的是事件那一层
+    expect(
+      firstRawRow({ events: [{ slug: "e", markets: [{ a: 1 }] }], next_cursor: "c" }),
+    ).toEqual({ slug: "e", markets: [{ a: 1 }] });
   });
 
   it("treats a null value as present and a missing key as missing", () => {
@@ -253,6 +261,11 @@ describe("httpFindings", () => {
     expect(f[0].severity).toBe("warn");
   });
 
+  it("only notes the notices a probe expects (the side-by-side gamma probe)", () => {
+    const f = httpFindings([ex({ notices: ["sunset: x"] })], { expectNotices: true });
+    expect(f.map((x) => x.severity)).toEqual(["info"]);
+  });
+
   it("warns once per distinct deprecation notice", () => {
     const f = httpFindings([
       ex({ notices: ["sunset: x"] }),
@@ -260,6 +273,32 @@ describe("httpFindings", () => {
     ]);
     expect(f.filter((x) => x.severity === "warn")).toHaveLength(1);
     expect(f[0].code).toBe("notice:data-api.polymarket.com/v2/trades → sunset: x");
+  });
+});
+
+describe("gammaLegacyFindings", () => {
+  it("fails once per legacy gamma route the site's fetchers fell back to", () => {
+    const f = gammaLegacyFindings([
+      ex({ rawUrl: "https://gamma-api.polymarket.com/markets/keyset?slug=a", status: 404 }),
+      ex({ rawUrl: "https://gamma-api.polymarket.com/markets?slug=a" }),
+      ex({ rawUrl: "https://gamma-api.polymarket.com/markets?slug=a&closed=true" }),
+      ex({ rawUrl: "https://gamma-api.polymarket.com/events?slug=e" }),
+    ]);
+    expect(f.map((x) => [x.severity, x.code])).toEqual([
+      ["fail", "gamma_legacy:gamma-api.polymarket.com/events"],
+      ["fail", "gamma_legacy:gamma-api.polymarket.com/markets"],
+    ]);
+  });
+
+  it("ignores keyset routes and other hosts", () => {
+    expect(
+      gammaLegacyFindings([
+        ex({ rawUrl: "https://gamma-api.polymarket.com/markets/keyset?slug=a" }),
+        ex({ rawUrl: "https://gamma-api.polymarket.com/events/keyset?slug=e" }),
+        ex({ rawUrl: "https://data-api.polymarket.com/v2/markets" }),
+        ex({ rawUrl: "not a url" }),
+      ]),
+    ).toEqual([]);
   });
 });
 

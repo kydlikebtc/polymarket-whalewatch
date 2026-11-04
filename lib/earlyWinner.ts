@@ -10,6 +10,7 @@ import { dedupKey, notionalUsd } from "./trades";
 import { mapLimit } from "./mapLimit";
 import { recordEvidence, type CandidateEvidence } from "./discovery";
 import { parseGammaTs } from "./gamma";
+import { gammaPages, type GammaFetcher } from "./gammaClient";
 
 // ---------------------------------------------------------------------------
 // Early-winner discovery (channel 'early_winner'): in freshly-settled markets,
@@ -17,7 +18,10 @@ import { parseGammaTs } from "./gamma";
 // size-ranked leaderboards structurally miss. Verified live (2026-07-08):
 //  - gamma /markets?closed=true&order=closedTime&ascending=false lists markets
 //    by REAL resolution time (endDate is the nominal schedule — early-resolved
-//    markets keep a future endDate, so ordering by it is useless here);
+//    markets keep a future endDate, so ordering by it is useless here). Since
+//    2026-11-04 this walks /markets/keyset by cursor (the same order and
+//    volume_num_min filter, checked live), with the deprecated offset-paged
+//    /markets as a fallback — see lib/gammaClient.ts;
 //  - data-api /trades?market=<conditionId> composes with filterType/
 //    filterAmount and serves settled markets' full history (newest-first).
 //    Since Polymarket retired Data API v1 (410 from 2026-11-02) this is
@@ -28,8 +32,6 @@ import { parseGammaTs } from "./gamma";
 // (early_winner_scans cursor) — the daily run only ever pays for NEW
 // settlements.
 // ---------------------------------------------------------------------------
-
-const GAMMA_API = "https://gamma-api.polymarket.com";
 
 // A cheap early buy is one at <=40¢ (>=2.5x if right) made at least 24h before
 // resolution — the lead excludes both in-play sports swings and last-minute
@@ -102,7 +104,7 @@ export async function fetchRecentlyClosedMarkets(opts: {
   maxMarkets?: number;
   pageSize?: number;
   maxPages?: number;
-  fetcher?: (url: string) => Promise<Response>;
+  fetcher?: GammaFetcher;
 }): Promise<ClosedMarket[]> {
   const {
     sinceSec,
@@ -110,26 +112,33 @@ export async function fetchRecentlyClosedMarkets(opts: {
     maxMarkets = 1500,
     pageSize = 100,
     maxPages = 20,
-    fetcher = (url: string) =>
-      fetchWithRetry(url, { timeoutMs: 10_000, label: "fetchClosedMarkets" }),
+    fetcher,
   } = opts;
-  const volParam = minVolume > 0 ? `&volume_num_min=${minVolume}` : "";
   const out: ClosedMarket[] = [];
   const seen = new Set<string>();
   let reachedSince = false;
   let oldestSeenSec: number | null = null;
   let page = 0;
-  for (; page < maxPages && out.length < maxMarkets; page++) {
-    const url = `${GAMMA_API}/markets?closed=true&order=closedTime&ascending=false&limit=${pageSize}&offset=${page * pageSize}${volParam}`;
-    const res = await fetcher(url);
-    if (!res.ok) throw new Error(`fetchRecentlyClosedMarkets ${res.status}`);
-    const raw = await res.json();
-    if (!Array.isArray(raw) || raw.length === 0) {
+  const pages = gammaPages(
+    "markets",
+    {
+      closed: true,
+      order: "closedTime",
+      ascending: false,
+      volume_num_min: minVolume > 0 ? minVolume : null,
+    },
+    { label: "fetchClosedMarkets", fetcher, pageSize, maxPages },
+  );
+  // Both routes failing on the first page, or keyset failing on a later one,
+  // throws out of the loop exactly like the old non-2xx check did.
+  for await (const pg of pages) {
+    page = pg.page + 1;
+    if (pg.rows.length === 0) {
       reachedSince = true; // feed exhausted — nothing older exists
       break;
     }
     let stale = false;
-    for (const row of raw as Record<string, unknown>[]) {
+    for (const row of pg.rows) {
       const cid = typeof row.conditionId === "string" ? row.conditionId : "";
       if (!cid || seen.has(cid)) continue;
       seen.add(cid);
@@ -178,14 +187,12 @@ export async function fetchRecentlyClosedMarkets(opts: {
       });
       if (out.length >= maxMarkets) break;
     }
-    if (stale) {
+    // `last`: keyset gave no next cursor, or a legacy page came back short.
+    if (stale || pg.last) {
       reachedSince = true;
       break;
     }
-    if (raw.length < pageSize) {
-      reachedSince = true;
-      break;
-    }
+    if (out.length >= maxMarkets) break;
   }
   if (!reachedSince) {
     const coveredH =

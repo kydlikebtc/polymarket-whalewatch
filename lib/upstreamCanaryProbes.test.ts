@@ -3,7 +3,11 @@ import type { Trade } from "./types";
 import { canaryStatus, renderReport } from "./upstreamCanary";
 import {
   PROBES,
+  canonicalField,
+  diffEvents,
+  diffFields,
   pickMarketFixture,
+  pickOpenCids,
   runCanary,
   type Probe,
 } from "./upstreamCanaryProbes";
@@ -15,6 +19,7 @@ import { DURATION_SEC, parseSlug } from "./updown/slugs";
 
 const NOW = Math.floor(Date.now() / 1000);
 const CID = `0x${"a".repeat(64)}`;
+const CID2 = `0x${"2".repeat(64)}`;
 const RESOLVED = `0x${"d".repeat(64)}`;
 const COMBO = `0x03${"e".repeat(62)}`;
 const WALLET = `0x${"b".repeat(40)}`;
@@ -70,22 +75,109 @@ const POSITION = {
 const CHANGELOG = `# Predictions Changelog\n\n**Nov 2, 2026**\n\nData API v1 retirement\n\nbody\n`;
 
 function updownEvent(slug: string, start: number, len: number) {
-  return [
-    {
-      slug,
-      markets: [
-        {
-          conditionId: `0x${"9".repeat(64)}`,
-          slug,
-          eventStartTime: iso(start),
-          endDate: iso(start + len),
-          outcomes: '["Up","Down"]',
-          clobTokenIds: '["901","902"]',
-          feesEnabled: true,
-        },
-      ],
-    },
-  ];
+  return {
+    id: "9001",
+    slug,
+    markets: [
+      {
+        conditionId: `0x${"9".repeat(64)}`,
+        slug,
+        eventStartTime: iso(start),
+        endDate: iso(start + len),
+        outcomes: '["Up","Down"]',
+        clobTokenIds: '["901","902"]',
+        feesEnabled: true,
+      },
+    ],
+  };
+}
+
+// gamma 的行:keyset 版和旧路由的行一样,只是 keyset 在外面包一层
+// {markets | events: [...], next_cursor}(2026-11-04 实测)。
+type Row = Record<string, unknown>;
+const OPEN_MARKETS: Record<string, Row> = {
+  [CID]: {
+    conditionId: CID,
+    slug: "will-it-rain",
+    question: "Will it rain?",
+    outcomes: '["Yes","No"]',
+    outcomePrices: '["0.62","0.38"]',
+    clobTokenIds: '["111","222"]',
+    closed: false,
+    endDate: iso(NOW + 86_400),
+    negRisk: false,
+    events: [{ slug: "rain" }],
+  },
+  [CID2]: {
+    conditionId: CID2,
+    slug: "will-it-snow",
+    question: "Will it snow?",
+    outcomes: '["Yes","No"]',
+    outcomePrices: '["0.3","0.7"]',
+    clobTokenIds: '["555","666"]',
+    closed: false,
+    endDate: iso(NOW + 86_400),
+    negRisk: true,
+    events: [{ slug: "snow" }],
+  },
+};
+const RESOLVED_ROW: Row = {
+  conditionId: RESOLVED,
+  outcomes: '["Yes","No"]',
+  outcomePrices: '["1","0"]',
+  clobTokenIds: '["333","444"]',
+  closed: true,
+  negRisk: false,
+};
+const closedFeedRow = (cid: string, agoSec: number): Row => ({
+  conditionId: cid,
+  question: "Closed one",
+  closedTime: iso(NOW - agoSec),
+  createdAt: iso(NOW - 10 * 86_400),
+  outcomePrices: '["1","0"]',
+  outcomes: '["Yes","No"]',
+  volumeNum: 50_000,
+});
+const FEED_PAGE_1 = [closedFeedRow(`0x${"f".repeat(64)}`, 3_600)];
+const FEED_PAGE_2 = [closedFeedRow(`0x${"7".repeat(64)}`, 7_200)];
+
+function gammaRows(
+  kind: "markets" | "events",
+  q: URLSearchParams,
+  keyset: boolean,
+): { rows: Row[]; next?: string } {
+  if (kind === "events") {
+    return {
+      rows: q.getAll("slug").map((slug) => {
+        // 任何涨跌 slug 都答(不和 NOW 对齐):测试跑过 5 分钟边界也不会找不到。
+        const ud = parseSlug(slug);
+        if (ud) return updownEvent(slug, ud.windowStart, DURATION_SEC[ud.duration]);
+        return { id: "77", slug, tags: [{ label: "Sports" }], markets: [{ conditionId: CID }] };
+      }),
+    };
+  }
+  if (q.get("order") === "closedTime") {
+    // keyset 第一页给游标、第二页是更早结算的;旧路由一页就完(页不满)。
+    if (keyset && q.get("after_cursor") === "feed-p2") return { rows: FEED_PAGE_2 };
+    return { rows: FEED_PAGE_1, next: keyset ? "feed-p2" : undefined };
+  }
+  const closed = q.get("closed") === "true";
+  const slug = q.get("slug");
+  if (slug) {
+    return { rows: closed ? [] : Object.values(OPEN_MARKETS).filter((m) => m.slug === slug) };
+  }
+  const ids = q.getAll("condition_ids");
+  if (closed) return { rows: ids.includes(RESOLVED) ? [RESOLVED_ROW] : [] };
+  return { rows: ids.map((id) => OPEN_MARKETS[id]).filter((m) => m != null) };
+}
+
+function gammaRoute(url: URL): unknown {
+  const m = /^\/(markets|events)(\/keyset)?$/.exec(url.pathname);
+  if (!m) return undefined;
+  const kind = m[1] as "markets" | "events";
+  const keyset = m[2] != null;
+  const { rows, next } = gammaRows(kind, url.searchParams, keyset);
+  return keyset ? { [kind]: rows, ...(next ? { next_cursor: next } : {}) } : rows;
 }
 
 function route(url: URL, init?: RequestInit): unknown {
@@ -99,6 +191,15 @@ function route(url: URL, init?: RequestInit): unknown {
           return page([
             tradeRow({ timestamp: NOW - 60, transaction_hash: "0xnew" }),
             tradeRow({}),
+            // 另一个市场:按一批 condition_ids 查时用
+            tradeRow({
+              condition_id: CID2,
+              token_id: "555",
+              slug: "will-it-snow",
+              title: "Will it snow?",
+              timestamp: NOW - 2_400,
+              transaction_hash: "0xsnow",
+            }),
           ]);
         }
         return page([
@@ -203,55 +304,7 @@ function route(url: URL, init?: RequestInit): unknown {
       }
       break;
     case "gamma-api.polymarket.com":
-      if (p === "/markets") {
-        if (q.get("order") === "closedTime") {
-          return [
-            {
-              conditionId: `0x${"f".repeat(64)}`,
-              question: "Closed one",
-              closedTime: iso(NOW - 3_600),
-              createdAt: iso(NOW - 10 * 86_400),
-              outcomePrices: '["1","0"]',
-              outcomes: '["Yes","No"]',
-              volumeNum: 50_000,
-            },
-          ];
-        }
-        if (q.get("slug")) return [{ conditionId: CID, question: "Will it rain?" }];
-        const ids = q.getAll("condition_ids");
-        if (ids.includes(RESOLVED)) {
-          if (q.get("closed") !== "true") return [];
-          return [
-            {
-              conditionId: RESOLVED,
-              outcomes: '["Yes","No"]',
-              outcomePrices: '["1","0"]',
-              clobTokenIds: '["333","444"]',
-              closed: true,
-              negRisk: false,
-            },
-          ];
-        }
-        return [
-          {
-            conditionId: CID,
-            outcomes: '["Yes","No"]',
-            outcomePrices: '["0.62","0.38"]',
-            clobTokenIds: '["111","222"]',
-            closed: false,
-            endDate: iso(NOW + 86_400),
-            negRisk: false,
-          },
-        ];
-      }
-      if (p === "/events") {
-        const slug = q.get("slug") ?? "";
-        // 任何涨跌 slug 都答(不和 NOW 对齐):测试跑过 5 分钟边界也不会找不到。
-        const ud = parseSlug(slug);
-        if (ud) return updownEvent(slug, ud.windowStart, DURATION_SEC[ud.duration]);
-        return [{ slug, tags: [{ label: "Sports" }], markets: [{ conditionId: CID }] }];
-      }
-      break;
+      return gammaRoute(url);
     case "clob.polymarket.com":
       if (p === "/prices-history") {
         return { history: [{ t: NOW - 3_600, p: 0.6 }, { t: NOW - 1_800, p: 0.61 }] };
@@ -270,22 +323,43 @@ function route(url: URL, init?: RequestInit): unknown {
   return undefined;
 }
 
-const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
-  const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-  if (url.host === "docs.polymarket.com" && url.pathname === "/changelog.md") {
-    return new Response(CHANGELOG, { headers: { "content-type": "text/markdown" } });
-  }
-  const body = route(url, init);
-  if (body === undefined) {
-    return new Response(JSON.stringify({ error: "not found" }), {
-      status: 404,
-      headers: { "content-type": "application/json" },
-    });
-  }
-  return new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json" },
+const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...extra },
   });
-}) as typeof fetch;
+
+// 2026-11-04 线上看到的:gamma 旧路由每个响应都带这几个头。
+const LEGACY_GAMMA_HEADERS = {
+  deprecation: "true",
+  sunset: "Fri, 01 May 2026 00:00:00 GMT",
+};
+const isLegacyGamma = (url: URL) =>
+  url.host === "gamma-api.polymarket.com" && /^\/(markets|events)$/.test(url.pathname);
+const isKeysetGamma = (url: URL) =>
+  url.host === "gamma-api.polymarket.com" && /^\/(markets|events)\/keyset$/.test(url.pathname);
+
+/**
+ * 假上游。`gamma` 可以改写 gamma 的回答(返回 undefined 照常答),用来造「keyset
+ * 挂了」「旧路由关了」「两边对不上」。
+ */
+function makeFetch(opts: { gamma?: (url: URL) => Response | undefined } = {}): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.host === "docs.polymarket.com" && url.pathname === "/changelog.md") {
+      return new Response(CHANGELOG, { headers: { "content-type": "text/markdown" } });
+    }
+    if (url.host === "gamma-api.polymarket.com" && opts.gamma) {
+      const r = opts.gamma(url);
+      if (r) return r;
+    }
+    const body = route(url, init);
+    if (body === undefined) return json({ error: "not found" }, 404);
+    return json(body, 200, isLegacyGamma(url) ? LEGACY_GAMMA_HEADERS : {});
+  }) as typeof fetch;
+}
+
+const fakeFetch = makeFetch();
 
 /** 连上就回一份所订 token 的盘口快照。 */
 const bookSocket: WsFactory = () => {
@@ -381,6 +455,209 @@ describe("runCanary against a fake upstream", () => {
       ["ok", "pass"],
     ]);
     expect(run.probes[0].findings[0].code).toBe("timeout");
+  });
+});
+
+describe("gamma: keyset first, legacy only as a fallback", () => {
+  const GAMMA_APP_PROBES = [
+    "gamma-market",
+    "gamma-market-closed",
+    "gamma-negrisk",
+    "gamma-events",
+    "gamma-closed-feed",
+    "gamma-slug",
+    "gamma-updown",
+  ];
+  const runWith = async (gamma: (url: URL) => Response | undefined) => {
+    const run = await runCanary({ fetch: makeFetch({ gamma }), wsFactory: bookSocket, gapMs: 0 });
+    const byId = new Map(run.probes.map((p) => [p.id, p]));
+    const codes = (id: string) =>
+      byId.get(id)!.findings.filter((f) => f.severity !== "info").map((f) => f.code);
+    return { byId, codes };
+  };
+
+  it("the site's probes only ever ask keyset; the side-by-side probe asks both and notes the legacy notices", async () => {
+    const run = await runCanary({ fetch: fakeFetch, wsFactory: bookSocket, gapMs: 0 });
+    for (const p of run.probes.filter((x) => GAMMA_APP_PROBES.includes(x.id))) {
+      const urls = p.exchanges.map((e) => new URL(e.rawUrl));
+      expect(urls.length).toBeGreaterThan(0);
+      expect(urls.every(isKeysetGamma)).toBe(true);
+      expect(urls.some((u) => u.searchParams.has("offset"))).toBe(false); // keyset 带 offset 回 422
+    }
+    const diff = run.probes.find((p) => p.id === "gamma-keyset-diff")!;
+    expect(diff.status).toBe("pass");
+    expect(diff.exchanges.some((e) => isLegacyGamma(new URL(e.rawUrl)))).toBe(true);
+    // 旧路由的弃用提示在这个探针上只是 info
+    expect(diff.findings.filter((f) => f.code.startsWith("notice:")).map((f) => f.severity)).toEqual(
+      expect.arrayContaining(["info"]),
+    );
+    expect(diff.findings.some((f) => f.code.startsWith("notice:") && f.severity !== "info")).toBe(false);
+    const note = diff.findings.find((f) => f.code === "info")?.message ?? "";
+    expect(note).toContain("2 个 condition_ids:keyset 回 2 个、旧路由回 2 个");
+    expect(note).toContain("keyset 第二页 1 个");
+  });
+
+  it("fails the site's probes when they had to fall back to the legacy routes", async () => {
+    const { byId, codes } = await runWith((u) =>
+      isKeysetGamma(u) ? json({ error: "not found" }, 404) : undefined,
+    );
+    expect(byId.get("gamma-market")?.status).toBe("fail");
+    expect(codes("gamma-market")).toEqual(
+      expect.arrayContaining([
+        "http404:gamma-api.polymarket.com/markets/keyset",
+        "gamma_legacy:gamma-api.polymarket.com/markets",
+      ]),
+    );
+    expect(codes("gamma-updown")).toContain("gamma_legacy:gamma-api.polymarket.com/events");
+    // 兜底拿到了数据,探针自己的核对都过了:除了请求层的发现,只剩「退回了旧路由」
+    expect(codes("gamma-slug").filter((c) => !c.startsWith("http") && !c.startsWith("notice:"))).toEqual([
+      "gamma_legacy:gamma-api.polymarket.com/markets",
+    ]);
+    // 旧路由的弃用提示又回到了这些探针上
+    expect(codes("gamma-market").some((c) => c.startsWith("notice:"))).toBe(true);
+    expect(byId.get("gamma-keyset-diff")?.status).toBe("warn"); // keyset 没答上来,对照探针只提醒
+  });
+
+  it("catches a keyset answer in a shape the site cannot read (no HTTP error to see)", async () => {
+    const { codes } = await runWith((u) => (isKeysetGamma(u) ? json([]) : undefined));
+    expect(codes("gamma-market")).toContain("gamma_legacy:gamma-api.polymarket.com/markets");
+    expect(codes("gamma-market").some((c) => c.startsWith("http"))).toBe(false);
+    expect(codes("gamma-keyset-diff")).toEqual(
+      expect.arrayContaining(["keyset_shape:markets", "keyset_shape:events"]),
+    );
+  });
+
+  it("the legacy routes switching off only warns, on the side-by-side probe", async () => {
+    const { byId, codes } = await runWith((u) =>
+      isLegacyGamma(u) ? json({ error: "gone" }, 410) : undefined,
+    );
+    for (const id of GAMMA_APP_PROBES) expect([id, byId.get(id)?.status]).toEqual([id, "pass"]);
+    expect(byId.get("gamma-keyset-diff")?.status).toBe("warn");
+    expect(codes("gamma-keyset-diff")).toEqual(
+      expect.arrayContaining([
+        "http410:gamma-api.polymarket.com/markets",
+        "http410:gamma-api.polymarket.com/events",
+      ]),
+    );
+    const note = byId.get("gamma-keyset-diff")!.findings.find((f) => f.code === "info")?.message;
+    expect(note).toContain("旧路由有请求没答上来");
+  });
+
+  it("fails when keyset drops ids from a multi-id lookup (a single-id probe would not see it)", async () => {
+    const { byId, codes } = await runWith((u) => {
+      const ids = u.searchParams.getAll("condition_ids");
+      if (u.pathname === "/markets/keyset" && ids.length > 1) {
+        return json({ markets: [OPEN_MARKETS[ids[0]]] });
+      }
+      return undefined;
+    });
+    expect(byId.get("gamma-market")?.status).toBe("pass");
+    expect(byId.get("gamma-keyset-diff")?.status).toBe("fail");
+    expect(codes("gamma-keyset-diff")).toContain("keyset_diff:open_missing");
+  });
+
+  it("names the fields that differ between the two routes", async () => {
+    const { byId, codes } = await runWith((u) => {
+      const ids = u.searchParams.getAll("condition_ids");
+      if (u.pathname === "/markets/keyset" && ids.length > 1) {
+        return json({
+          markets: ids.map((id) => (id === CID ? { ...OPEN_MARKETS[id], question: "Will it pour?" } : OPEN_MARKETS[id])),
+        });
+      }
+      if (u.pathname === "/events/keyset" && u.searchParams.getAll("slug").length > 1) {
+        return json({
+          events: u.searchParams.getAll("slug").map((slug) => ({
+            id: "77",
+            slug,
+            tags: [{ label: "Sports" }, { label: "Soccer" }],
+            markets: [{ conditionId: CID }],
+          })),
+        });
+      }
+      return undefined;
+    });
+    expect(byId.get("gamma-keyset-diff")?.status).toBe("warn");
+    expect(codes("gamma-keyset-diff")).toEqual(
+      expect.arrayContaining(["keyset_diff:open_fields:question"]),
+    );
+    expect(codes("gamma-keyset-diff").some((c) => c.startsWith("keyset_diff:events_fields:"))).toBe(true);
+  });
+});
+
+describe("side-by-side comparison helpers", () => {
+  it("does not count spelling differences the site's parsers read the same", () => {
+    expect(
+      diffFields(
+        {
+          outcomes: '["Yes", "No"]',
+          endDate: "2026-11-04T05:00:00Z",
+          closedTime: "2026-11-04 05:00:00+00",
+          feeSchedule: { rate: 0.07, exponent: 1 },
+          negRisk: null,
+        },
+        {
+          outcomes: ["Yes", "No"],
+          endDate: "2026-11-04T05:00:00.000Z",
+          closedTime: "2026-11-04T05:00:00Z",
+          feeSchedule: { exponent: 1, rate: 0.07 },
+        },
+        ["outcomes", "endDate", "closedTime", "feeSchedule", "negRisk"],
+      ),
+    ).toEqual([]);
+  });
+
+  it("counts what the parsers would read differently", () => {
+    expect(diffFields({ negRisk: false }, { negRisk: "false" }, ["negRisk"])).toEqual(["negRisk"]);
+    expect(diffFields({ outcomes: '["Yes","No"]' }, { outcomes: '["No","Yes"]' }, ["outcomes"])).toEqual([
+      "outcomes",
+    ]);
+    expect(diffFields({ endDate: "2026-11-04T05:00:00Z" }, { endDate: "2026-11-04T05:15:00Z" }, ["endDate"])).toEqual([
+      "endDate",
+    ]);
+    expect(canonicalField("slug", "abc")).toBe('"abc"');
+  });
+
+  it("compares events by tag order, nested markets and the fields up/down discovery reads", () => {
+    const ev = (over: Record<string, unknown> = {}) => ({
+      id: "1",
+      slug: "e",
+      tags: [{ label: "Crypto" }, { label: "Bitcoin" }],
+      markets: [{ conditionId: "0xa", eventStartTime: "2026-11-04T04:45:00Z", endDate: "2026-11-04T05:00:00Z" }],
+      ...over,
+    });
+    expect(diffEvents(ev(), ev())).toEqual([]);
+    expect(diffEvents(ev(), ev({ tags: [{ label: "Bitcoin" }, { label: "Crypto" }] }))).toEqual(["tags"]);
+    expect(
+      diffEvents(
+        ev(),
+        ev({ markets: [{ conditionId: "0xa", eventStartTime: "2026-11-04T04:50:00Z", endDate: "2026-11-04T05:00:00Z" }] }),
+      ),
+    ).toEqual(["markets.eventStartTime"]);
+    expect(diffEvents(ev(), ev({ markets: [] }))).toEqual(["markets"]);
+  });
+
+  it("picks a few distinct usable markets for the multi-id lookup, the fixture first", () => {
+    const t = (cid: string, over: Partial<Trade> = {}): Trade => ({
+      proxyWallet: WALLET,
+      side: "BUY",
+      asset: "1",
+      conditionId: cid,
+      size: 1,
+      price: 0.5,
+      timestamp: NOW,
+      title: "m",
+      slug: "m",
+      eventSlug: "e",
+      outcome: "Yes",
+      outcomeIndex: 0,
+      transactionHash: "0x1",
+      ...over,
+    });
+    const A = `0x${"1".repeat(64)}`;
+    const B = `0x${"B".repeat(64)}`;
+    expect(
+      pickOpenCids([t(A), t(B), t(CID), t(COMBO, { outcomeIndex: 999, slug: "" }), t(A)], CID, 3),
+    ).toEqual([CID, A, B.toLowerCase()]);
   });
 });
 
