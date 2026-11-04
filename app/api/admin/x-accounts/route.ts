@@ -15,8 +15,10 @@ import {
   getXPostHistogram,
   getXPostHistory,
   setXKindSwitches,
+  XKindsPatch,
   type XKindSwitches,
   type XPostKind,
+  type XSwitch,
 } from "../../../../lib/xSettings";
 import {
   getXTemplates,
@@ -48,16 +50,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("kinds"),
     // 逐键可选:UI 只提交被改动的那个开关,不必回传整份配置。
-    kinds: z.object({
-      whale: z.boolean().optional(),
-      consensus: z.boolean().optional(),
-      pregame: z.boolean().optional(),
-      weekly: z.boolean().optional(),
-      settled: z.boolean().optional(),
-      scorecard: z.boolean().optional(),
-      pulse: z.boolean().optional(),
-      divergence: z.boolean().optional(),
-    }),
+    // 按 lib/xSettings 的开关清单生成(XKindsPatch),加一个开关不用再来这里抄一行。
+    kinds: XKindsPatch,
   }),
   z.object({
     action: z.literal("params"),
@@ -204,7 +198,7 @@ export async function POST(req: Request) {
     }
     if (body.action === "kinds") {
       const next: XKindSwitches = { ...getXKindSwitches(db) };
-      for (const k of Object.keys(DEFAULT_X_KINDS) as XPostKind[]) {
+      for (const k of Object.keys(DEFAULT_X_KINDS) as XSwitch[]) {
         const v = body.kinds[k];
         if (typeof v === "boolean") next[k] = v;
       }

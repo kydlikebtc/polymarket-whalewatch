@@ -7,6 +7,7 @@ import {
   getXPostHistogram,
   getXPostHistory,
   setXKindSwitches,
+  XKindsPatch,
 } from "./xSettings";
 
 const NOW = Math.floor(Date.UTC(2026, 7, 17, 12) / 1000);
@@ -65,6 +66,7 @@ describe("getXKindSwitches", () => {
       scorecard: false,
       pulse: false,
       divergence: false,
+      weeklyMoves: false,
     });
   });
 
@@ -88,7 +90,15 @@ describe("getXKindSwitches", () => {
       scorecard: false,
       pulse: false,
       divergence: false,
+      weeklyMoves: false,
     });
+  });
+
+  it("周报第二张图默认关;后台写入口的开关校验按清单生成,不剥掉任何一个开关", () => {
+    expect(DEFAULT_X_KINDS.weeklyMoves).toBe(false);
+    const all = Object.fromEntries(Object.keys(DEFAULT_X_KINDS).map((k) => [k, true]));
+    expect(XKindsPatch.parse(all)).toEqual(all);
+    expect(XKindsPatch.parse({ weeklyMoves: true, bogus: true })).toEqual({ weeklyMoves: true });
   });
 
   it("真实变更才写 config_history(重复保存不该污染变更日志)", () => {

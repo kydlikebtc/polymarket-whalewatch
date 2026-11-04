@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { DB } from "./db";
 import { parseConfig } from "./config";
-export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly"] as const;
+// moves = 每日聪明钱动向(2026-11-04,第二轮 N2,lib/smartMoneyDigest):研究读数,不是信号。
+export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves"] as const;
+/** 每日 / 每周汇总:内容是已收盘的旧闻,公开频道也不需要实时信号那道延迟。 */
+export const DISCORD_DIGEST_KINDS: readonly DiscordKind[] = ["pulse", "scorecard", "weekly", "moves"];
 export type DiscordKind = typeof DISCORD_KINDS[number];
 export function discordPublicDelaySec(): number { return parseConfig(process.env).signalPublicDelayMin * 60; }
 export const DiscordSnowflake = z.string().regex(/^\d{17,20}$/, "Discord ID must be a snowflake");
@@ -141,7 +144,7 @@ export function upsertDiscordRoute(db: DB, input: z.infer<typeof DiscordRouteInp
     if (p.id && (!old || old.targetId !== p.targetId || old.kind !== p.kind))
         throw new Error("Create a new route to change target or kind");
     const delay = p.delaySec ?? old?.delaySec ?? 0;
-    if (target.audience === "public" && !["pulse", "scorecard", "weekly", "strategy_settle"].includes(p.kind) && delay < discordPublicDelaySec())
+    if (target.audience === "public" && !DISCORD_DIGEST_KINDS.includes(p.kind) && p.kind !== "strategy_settle" && delay < discordPublicDelaySec())
         throw new Error(`Public signal delay must be at least ${discordPublicDelaySec()} seconds`);
     const args = [Number(p.enabled ?? old?.enabled ?? true), delay, p.minUsd === undefined ? old?.minUsd ?? null : p.minUsd, p.minWallets === undefined ? old?.minWallets ?? null : p.minWallets, JSON.stringify(p.categories ?? old?.categories ?? []), JSON.stringify(p.strategyIds ?? old?.strategyIds ?? [])];
     if (old) {

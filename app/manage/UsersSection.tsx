@@ -66,6 +66,7 @@ const FREE_KIND_CHOICES: { kind: keyof TgKinds; label: string }[] = [
   { kind: "pulse", label: "市场脉搏日榜" },
   { kind: "scorecard", label: "每日战报" },
   { kind: "weekly", label: "周报成绩单" },
+  { kind: "moves", label: "聪明钱动向" },
 ];
 
 const PLAN_TEXT: Record<Plan, string> = {

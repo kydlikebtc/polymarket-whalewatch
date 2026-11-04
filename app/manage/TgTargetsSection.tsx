@@ -56,6 +56,7 @@ const KINDS: { kind: keyof TgKinds; label: string; hint: string }[] = [
   { kind: "pulse", label: "📊 市场脉搏日榜", hint: "每日一条汇总，不是信号；默认关" },
   { kind: "scorecard", label: "📋 每日战报", hint: "昨日结算的告警，赢输都列；默认关" },
   { kind: "weekly", label: "📊 周报成绩单", hint: "每周一一条纸面战绩；默认关" },
+  { kind: "moves", label: "🧭 聪明钱动向", hint: "每日一条研究读数：持仓变动、新钱、组合单、大赢家；默认关" },
   { kind: "ops", label: "🩺 运维通知", hint: "自检/断更/熔断，建议只发给自己" },
 ];
 

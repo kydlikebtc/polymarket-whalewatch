@@ -4,7 +4,9 @@ import { buildPulse } from "./marketPulse";
 import { buildWeeklyReport } from "./xWeekly";
 import { composePulseMessage, composeScorecardMessage, composeWeeklyMessage, pickTgScorecardRows } from "./tgContent";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
-import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, type DiscordMessageContext } from "./discordMessages";
+import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, composeDiscordMoves, type DiscordMessageContext } from "./discordMessages";
+import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
+import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
@@ -34,8 +36,8 @@ const parse = (v: string): Record<string, unknown> => { try {
 catch {
     return {};
 } };
-const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单" };
-function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null, render?: (ctx: DiscordMessageContext) => string): DiscordEvent {
+const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单", moves: "聪明钱动向" };
+function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null, render?: (ctx: DiscordMessageContext) => string, disclaimer = SIGNAL_DISCLAIMER): DiscordEvent {
     const category = data.category ?? (eventSlug ? (db.prepare("SELECT category FROM event_category WHERE event_slug=?").get(eventSlug) as {
         category: string | null;
     } | undefined)?.category ?? null : null);
@@ -46,8 +48,8 @@ function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKe
     if (!out.content)
         out.content = [`**${labels[out.kind]}** · ${clean(title)}`, out.usd == null ? null : `金额 ${money(out.usd)}${out.walletCount == null ? "" : ` · 钱包 ${out.walletCount}`}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
     // Preserve the as-of time, canonical link and disclaimer even for a long report.
-    const core = out.content.replaceAll(SIGNAL_DISCLAIMER, "").trim();
-    out.content = [core.slice(0, 1400), `事件时间 ${new Date(out.emittedAt * 1000).toISOString()}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
+    const core = out.content.replaceAll(disclaimer, "").trim();
+    out.content = [core.slice(0, 1400), `事件时间 ${new Date(out.emittedAt * 1000).toISOString()}`, url, disclaimer].filter(Boolean).join("\n");
     if (render) out.discordContent = render({ emittedAt: out.emittedAt, url, publicUrl: discordPublicUrl() });
     return out;
 }
@@ -150,6 +152,18 @@ function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[
             const display = rows.flatMap(r => { const p = parse(r.payload); const title = str(p.title); const price = num(r.type === "consensus" ? p.avgBuyPrice : p.price); return title ? [{ title, won: r.won === 1, entryPrice: price != null && price > 0 && price < 1 ? price : null }] : []; });
             const input = { day: yesterday, settled: rows.length, wins: rows.filter(r => r.won === 1).length, rows: pickTgScorecardRows(display) };
             add("scorecard", yesterday, scheduled, composeScorecardMessage(input), "/record", ctx => composeDiscordScorecard(input, ctx));
+        }
+        // 每日聪明钱动向(第二轮 N2):研究读数,不是信号。纯文本那份不带行内链接(这一份进站内信和
+        // 个人 Telegram 私信,1,400 字装不下十几条链接),尾巴换成研究读数那句免责。
+        try {
+            const digest = buildDailyDigest(db, now);
+            if (digestHasContent(digest)) {
+                const view = digestView(digest, discordPublicUrl(), { top: 2, links: false });
+                out.push(event(db, { eventKey: `moves:${yesterday}`, kind: "moves", emittedAt: scheduled, title: labels.moves, content: composeMovesPlain(digest), url: discordPublicUrl() ? `${discordPublicUrl()}/holdings?view=moves` : null }, null, ctx => composeDiscordMoves(view, { span: spanNote(digest), label: RESEARCH_LABEL, disclaimer: RESEARCH_FOOTER }, ctx), RESEARCH_FOOTER));
+            }
+        }
+        catch (e) {
+            console.error("[discordEvents] 聪明钱动向读不出来(本轮跳过):", e instanceof Error ? e.message : String(e));
         }
     }
     const weeklyAt = dayStart + 13 * 3600;

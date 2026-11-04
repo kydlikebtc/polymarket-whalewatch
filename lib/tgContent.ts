@@ -1,5 +1,10 @@
 import type { DB } from "./db";
 import { buildPulse } from "./marketPulse";
+import {
+  buildDailyDigest,
+  composeMovesMessage,
+  digestHasContent,
+} from "./smartMoneyDigest";
 import { buildWeeklyReport } from "./xWeekly";
 import { utcWeekStart } from "./followAnalysis";
 import { cents, esc, usd, usdCompact } from "./tgFormat";
@@ -29,6 +34,10 @@ import { cents, esc, usd, usdCompact } from "./tgFormat";
 //
 // 三类默认全关(与「同批出生」上线时同一条纪律:新能力一律默认关,运营者在
 // 投递目标里显式勾选才推)。
+//
+// 2026-11-04 加第四类 ④ 聪明钱动向(lib/smartMoneyDigest,第二轮 N2):池内钱包持仓变动、
+// 未平仓量新钱进场、最大的组合单、大赢家回溯,研究读数不是信号。同一个 14:00 UTC、同一套
+// 日门,四段全空的日子静默;同样默认关。
 
 /** 日门/周门标记的 config 键前缀。 */
 const DAY_KEY = (kind: string) => `tg_content_last_day:${kind}`;
@@ -56,6 +65,7 @@ export interface TgContentDeps {
     pulse?: (html: string) => Promise<void>;
     scorecard?: (html: string) => Promise<void>;
     weekly?: (html: string) => Promise<void>;
+    moves?: (html: string) => Promise<void>;
   };
   publicUrl: string;
   postUtcHour?: number;
@@ -224,7 +234,7 @@ interface SettledAlertRow {
 }
 
 /**
- * 三类内容各自到点后发一次。返回本轮发出的条数。
+ * 四类内容各自到点后发一次。返回本轮发出的条数。
  *
  * 发送失败**不抛**:内容帖失败不该扰动它搭车的投递循环(与 X 播报对
  * Telegram 路径的隔离同一条)。日门已经 claim,所以失败等于跳过这一天 ——
@@ -318,6 +328,20 @@ export async function runTgContentCycle(d: TgContentDeps): Promise<number> {
         sent++;
       } catch (e) {
         console.error("[tgContent] 战报发送失败(本日跳过)", e);
+      }
+    }
+  }
+
+  // ④ 聪明钱动向(研究读数)。各段各自判数据齐没齐(没齐的那段不写,未平仓量没齐时写明);
+  // 四段全空不发。日门同样 claim-first:晚到的数据不补发 —— 一条迟到的「昨天动向」不如没有。
+  if (d.senders.moves && hour >= postHour) {
+    const digest = buildDailyDigest(d.db, nowSec);
+    if (digestHasContent(digest) && claimDay(d.db, "moves", today)) {
+      try {
+        await d.senders.moves(composeMovesMessage(digest, d.publicUrl));
+        sent++;
+      } catch (e) {
+        console.error("[tgContent] 聪明钱动向发送失败(本日跳过)", e);
       }
     }
   }

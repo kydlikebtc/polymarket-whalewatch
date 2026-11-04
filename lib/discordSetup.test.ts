@@ -71,6 +71,9 @@ it("repeated apply converges to one resource set and every private channel has e
     expect(api.commands.map(c => c.name)).toContain("research");
     expect(api.messages).toHaveLength(1);
     expect(getDiscordSettings(db).enabled).toBe(false);
+    // 聪明钱动向和日榜在同一个频道,路由建成暂停的(新能力默认关)。
+    const pulseTarget = listDiscordTargets(db).find(t => t.label === "每日简报")!;
+    expect(listDiscordRoutes(db).filter(r => r.targetId === pulseTarget.id).map(r => [r.kind, r.enabled])).toEqual([["pulse", true], ["moves", false]]);
     for (const target of listDiscordTargets(db).filter(t => t.audience === "member"))
         await expect(assertDiscordTargetAccess(db, target, { fetchFn: api.fetchFn })).resolves.toBeUndefined();
     const ops = api.channels.find(c => c.name === "系统告警")!;

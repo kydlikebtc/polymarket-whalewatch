@@ -6,6 +6,7 @@ import {
   type WinnersPeriod,
 } from "./bigWinners";
 import type { DB } from "./db";
+import { getXKindSwitches } from "./xSettings";
 
 // 大赢家出现记录(第二轮 N1,2026-11-04)。个人规则的「大赢家」事件(关注的钱包上了
 // 大赢家榜)从这张表取:每一笔大赢第一次被本站看到的时刻、在哪一份榜上、第几名。
@@ -13,8 +14,9 @@ import type { DB } from "./db";
 // 记账有两个来源:
 //   - 发现页和对外 /api/big-winners 每组装一份新快照(全站共用 10 分钟缓存),顺手记
 //     一遍(lib/winnersService.ts),不为记账多打上游;
-//   - 有人订了「大赢家」事件时,引擎每 BIG_WIN_REFRESH_MIN 分钟取一次「今天 · 全站」那一份
-//     (一个请求),免得没人看页面时漏掉。没人订就一个请求都不打。
+//   - 有人要大赢家读数时(订了「大赢家」事件,或开了每日聪明钱动向 —— 它有一段大赢家回溯,
+//     见 bigWinnersWanted),引擎每 BIG_WIN_REFRESH_MIN 分钟取一次「今天 · 全站」那一份
+//     (一个请求),免得没人看页面时漏掉。没人要就一个请求都不打。
 // U7 的线索(lib/winnerLeads)仍只从页面和接口的快照里记:它写明了是按访问抽样的,中途
 // 换口径会让 12 月初那个决定看的比例前后不一致。
 //
@@ -149,19 +151,55 @@ export function loadBigWinSightings(
   }));
 }
 
-/** 有没有生效的个人规则订了大赢家事件(没有就不为它打上游)。 */
+/** 要大赢家读数的个人规则事件:大赢家本身,和带大赢家回溯的每日聪明钱动向。 */
+const WANTING_KINDS = ["big_winner", "moves"];
+
+const parseJson = (raw: string | null): unknown => {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 有没有人要大赢家读数(没有就不为它打上游):
+ *   - 生效的个人规则订了大赢家事件或每日聪明钱动向;
+ *   - 没暂停的 Telegram 目标勾了聪明钱动向;
+ *   - 启用的 Discord 聪明钱动向路由(频道没暂停);
+ *   - X 周报开着、第二张图(聪明钱本周动向)也开着。
+ * 后三样是每日动向的出口(lib/smartMoneyDigest),它的大赢家回溯从这张表取。
+ */
 export function bigWinnersWanted(db: DB): boolean {
-  const rows = db
+  const rules = db
     .prepare("SELECT definition FROM watch_rules WHERE active = 1")
     .all() as { definition: string }[];
-  return rows.some((r) => {
-    try {
-      const d = JSON.parse(r.definition) as { kinds?: unknown };
-      return Array.isArray(d.kinds) && d.kinds.includes("big_winner");
-    } catch {
-      return false;
-    }
-  });
+  if (
+    rules.some((r) => {
+      const d = parseJson(r.definition) as { kinds?: unknown } | null;
+      return Array.isArray(d?.kinds) && d.kinds.some((k) => WANTING_KINDS.includes(k as string));
+    })
+  ) {
+    return true;
+  }
+  const tg = db
+    .prepare("SELECT kinds FROM tg_targets WHERE paused = 0")
+    .all() as { kinds: string | null }[];
+  if (tg.some((t) => (parseJson(t.kinds) as { moves?: unknown } | null)?.moves === true)) {
+    return true;
+  }
+  if (
+    db
+      .prepare(
+        `SELECT 1 AS x FROM discord_routes r JOIN discord_targets t ON t.id = r.target_id
+         WHERE r.kind = 'moves' AND r.enabled = 1 AND t.paused = 0 LIMIT 1`,
+      )
+      .get()
+  ) {
+    return true;
+  }
+  const x = getXKindSwitches(db);
+  return x.weekly && x.weeklyMoves;
 }
 
 export type BigWinRefresh =

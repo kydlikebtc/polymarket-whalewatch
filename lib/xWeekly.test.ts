@@ -36,16 +36,16 @@ function seedPosition(
 }
 
 function fakeClient(): XClient & {
-  pngPosts: { text: string; bytes: number }[];
+  pngPosts: { text: string; bytes: number; extraBytes: number | null }[];
 } {
-  const pngPosts: { text: string; bytes: number }[] = [];
+  const pngPosts: { text: string; bytes: number; extraBytes: number | null }[] = [];
   return {
     pngPosts,
     async postText() {
       throw new Error("weekly must post with image");
     },
-    async postWithPng(text, png) {
-      pngPosts.push({ text, bytes: png.length });
+    async postWithPng(text, png, extra) {
+      pngPosts.push({ text, bytes: png.length, extraBytes: extra ? extra.length : null });
       return `x${pngPosts.length}`;
     },
     async replyText() {
@@ -252,5 +252,82 @@ describe("maybeWeeklyPost", () => {
       ),
     ).toBe(true);
     expect(client.pngPosts).toHaveLength(1);
+  });
+});
+
+describe("maybeWeeklyPost 第二张图「聪明钱本周动向」(开关 weeklyMoves,2026-11-04)", () => {
+  /** 按路径答:成绩单 3 字节;第二张图按 moves 给的状态,200 时 5 字节。 */
+  function routedFetch(moves: number | "throw") {
+    const urls: string[] = [];
+    const impl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/api/og/weekly-moves")) {
+        if (moves === "throw") throw new Error("connect ECONNREFUSED");
+        return moves === 200
+          ? new Response(new Uint8Array([9, 9, 9, 9, 9]), { status: 200 })
+          : new Response(null, { status: moves });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as typeof fetch;
+    return { impl, urls };
+  }
+  const seeded = () => {
+    const db = openDb(":memory:");
+    seedPosition(db, "巨鲸", 100, MONDAY_13 - 86400);
+    return db;
+  };
+
+  it("开着、两张都取到:同一帖挂两张图,只记一笔、同样的成本", async () => {
+    const db = seeded();
+    const client = fakeClient();
+    const f = routedFetch(200);
+    expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: f.impl, movesCard: true }))).toBe(true);
+    expect(client.pngPosts).toEqual([expect.objectContaining({ bytes: 3, extraBytes: 5 })]);
+    expect(f.urls).toEqual([
+      "http://127.0.0.1:3000/api/og/weekly",
+      "http://127.0.0.1:3000/api/og/weekly-moves",
+    ]);
+    const rows = db.prepare("SELECT status, est_cost_usd FROM x_posts").all() as {
+      status: string;
+      est_cost_usd: number;
+    }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("posted");
+    expect(rows[0].est_cost_usd).toBeCloseTo(0.2, 10);
+  });
+
+  it.each([
+    ["那 7 天四段全空(204)", 204 as const],
+    ["路由答错(500)", 500 as const],
+    ["连不上", "throw" as const],
+  ])("%s:照常只发成绩单那一张,不推迟周报", async (_label, moves) => {
+    const db = seeded();
+    const client = fakeClient();
+    const f = routedFetch(moves);
+    expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: f.impl, movesCard: true }))).toBe(true);
+    expect(client.pngPosts).toEqual([expect.objectContaining({ bytes: 3, extraBytes: null })]);
+  });
+
+  it("关着(默认):不取第二张图", async () => {
+    const db = seeded();
+    const client = fakeClient();
+    const f = routedFetch(200);
+    expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: f.impl }))).toBe(true);
+    expect(f.urls).toEqual(["http://127.0.0.1:3000/api/og/weekly"]);
+    expect(client.pngPosts[0].extraBytes).toBeNull();
+  });
+
+  it("成绩单取不到时第二张图也不取(零副作用,周一剩下的时段重试)", async () => {
+    const db = seeded();
+    const client = fakeClient();
+    const urls: string[] = [];
+    const impl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response("nope", { status: 500 });
+    }) as typeof fetch;
+    expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: impl, movesCard: true }))).toBe(false);
+    expect(urls).toEqual(["http://127.0.0.1:3000/api/og/weekly"]);
+    expect(client.pngPosts).toHaveLength(0);
   });
 });

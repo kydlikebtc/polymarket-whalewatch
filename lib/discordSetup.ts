@@ -164,13 +164,17 @@ export async function setupDiscordGuild(db: DB, deps: DiscordClientDeps & {
                 const existing = listDiscordTargets(db).find(t => t.channelId === channel!.id);
                 const targetId = existing?.id ?? upsertDiscordTarget(db, { label: spec.name, guildId: c.guildId, channelId: channel.id, audience: spec.audience === "public" ? "public" : "member" }, now);
                 // Preserve an operator's existing route filters/delay/enabled state.
-                const add = (kind: DiscordKind) => { if (!db.prepare("SELECT id FROM discord_routes WHERE target_id=? AND kind=?").get(targetId, kind))
-                    upsertDiscordRoute(db, { targetId, kind, delaySec: spec.audience === "public" && kind !== "strategy_settle" ? discordPublicDelaySec() : 0 }, now); };
+                const add = (kind: DiscordKind, enabled = true) => { if (!db.prepare("SELECT id FROM discord_routes WHERE target_id=? AND kind=?").get(targetId, kind))
+                    upsertDiscordRoute(db, { targetId, kind, enabled, delaySec: spec.audience === "public" && kind !== "strategy_settle" ? discordPublicDelaySec() : 0 }, now); };
                 add(spec.kind);
                 if (spec.key === "strategy")
                     add("strategy_settle");
                 if (spec.key === "reports")
                     add("weekly");
+                // 每日聪明钱动向(2026-11-04)和日榜同一个频道,路由先建成暂停的:新能力默认关,
+                // 运营者在 /manage → Discord → 推送规则里恢复才推。
+                if (spec.key === "pulse")
+                    add("moves", false);
             }
         }
         await discordRequest(`/applications/${c.applicationId}/guilds/${c.guildId}/commands`, "PUT", DISCORD_COMMANDS, deps);

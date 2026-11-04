@@ -9,8 +9,11 @@ import { TwitterApi } from "twitter-api-v2";
 export interface XClient {
   /** 发纯文本帖,返回 X post id。 */
   postText(text: string): Promise<string>;
-  /** 上传 PNG 后带图发帖(周报成绩单),返回 X post id。 */
-  postWithPng(text: string, png: Buffer): Promise<string>;
+  /**
+   * 上传 PNG 后带图发帖(周报成绩单),返回 X post id。extra 是同一帖的第二张图
+   * (周报第二张图:聪明钱本周动向),给了就两张一起上传、一起挂在这一帖上。
+   */
+  postWithPng(text: string, png: Buffer, extra?: Buffer): Promise<string>;
   /**
    * 回复自己的某条帖(结算战报),返回新帖 id。
    *
@@ -56,11 +59,14 @@ export function createXClient(c: XCreds): XClient {
       const r = await api.v2.tweet(text);
       return r.data.id;
     },
-    async postWithPng(text: string, png: Buffer): Promise<string> {
-      const mediaId = await api.v2.uploadMedia(png, {
-        media_type: "image/png",
-      });
-      const r = await api.v2.tweet(text, { media: { media_ids: [mediaId] } });
+    async postWithPng(text: string, png: Buffer, extra?: Buffer): Promise<string> {
+      const upload = (buf: Buffer) =>
+        api.v2.uploadMedia(buf, { media_type: "image/png" });
+      const first = await upload(png);
+      const ids: [string] | [string, string] = extra
+        ? [first, await upload(extra)]
+        : [first];
+      const r = await api.v2.tweet(text, { media: { media_ids: ids } });
       return r.data.id;
     },
     async replyText(text: string, inReplyToPostId: string): Promise<string> {

@@ -85,7 +85,8 @@ interface Payload {
 // 全都以输入框的形式就在同一张卡里(PARAM_FIELDS),在句子里再写一遍等于同一
 // 个数出现两处。「默认关」也删了 —— 开关自己就在左边,出厂值不是读数。
 // 只有 divergence 的发帖时刻没有自己的输入框(与日榜共用),故那句留在 hint。
-const KINDS: { kind: string; label: string; hint: string }[] = [
+// noTemplate:不是一类帖子、没有自己的文案模板的开关(周报第二张图),文案编辑区不列它。
+const KINDS: { kind: string; label: string; hint: string; noTemplate?: true }[] = [
   {
     kind: "whale",
     label: "🐳 巨鲸大单",
@@ -99,6 +100,12 @@ const KINDS: { kind: string; label: string; hint: string }[] = [
     kind: "weekly",
     label: "📊 周报成绩单",
     hint: "每周一发图卡 + 链接,唯一的 $0.20 帖",
+  },
+  {
+    kind: "weeklyMoves",
+    label: "🧭 周报第二张图",
+    hint: "周报那一帖多一张图:这 7 天的聪明钱动向(研究读数,不是信号),不加费用;周报关着时不发",
+    noTemplate: true,
   },
   {
     kind: "settled",
@@ -201,9 +208,12 @@ function toForm(p: XParams): ParamForm {
 // 文案模板表单:kind → 模板字符串("" = 内置)。
 type TplForm = Record<string, string>;
 
+/** 有文案模板的那几类(每一类帖子各一份)。 */
+const TEMPLATE_KINDS = KINDS.filter((k) => !k.noTemplate);
+
 function toTplForm(t: Record<string, string | null>): TplForm {
   const out: TplForm = {};
-  for (const k of KINDS) out[k.kind] = t[k.kind] ?? "";
+  for (const k of TEMPLATE_KINDS) out[k.kind] = t[k.kind] ?? "";
   return out;
 }
 
@@ -335,7 +345,7 @@ export default function XAccountsSection({ token }: { token: string }) {
   const saveTemplates = () => {
     if (!tplForm) return;
     const templates: Record<string, string | null> = {};
-    for (const k of KINDS) {
+    for (const k of TEMPLATE_KINDS) {
       const v = tplForm[k.kind].trim();
       templates[k.kind] = v === "" ? null : v;
     }
@@ -760,7 +770,7 @@ export default function XAccountsSection({ token }: { token: string }) {
             />
             {tplForm ? (
               <div style={{ display: "grid", gap: "var(--s-3)" }}>
-                {KINDS.map((k) => (
+                {TEMPLATE_KINDS.map((k) => (
                   <div key={k.kind} style={{ display: "grid", gap: 4 }}>
                     <span
                       style={{

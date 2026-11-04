@@ -6,6 +6,7 @@ import { composeDiscordResearch } from "./discordMessages";
 import { verdictFromCode, type SettlePhase } from "./holdingsSettlement";
 import type { MoveKind } from "./holdingsRules";
 import type { NotificationEvent, ResearchKind } from "./notifications";
+import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { readCachedMarketBits } from "./settlementRadar";
 import { majorSideIndex } from "./settlementAlign";
 import { loadHoldingsAggregate, type HoldingMarket } from "./smartPositions";
@@ -30,8 +31,7 @@ import { loadHoldingsAggregate, type HoldingMarket } from "./smartPositions";
 // 每一类都按「事件时刻」落在 [since, now] 里取 —— 与 listDiscordEvents 同一个窗口约定,
 // 个人通知的游标(notifications_cursor)往回多看 120 秒,重叠的部分靠 event_key 去重。
 
-export const RESEARCH_LABEL = "研究读数，不是信号";
-const RESEARCH_FOOTER = "不进战绩 · 非投资建议 · 只读非托管";
+export { RESEARCH_LABEL };
 
 const LABELS: Record<ResearchKind, string> = {
   holding_move: "持仓变动",
