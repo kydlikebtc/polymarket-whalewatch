@@ -72,8 +72,15 @@ a day and opens an issue when one changes.
   2026-11-02 (the last one read, "Data API v1 retirement") that are at most a week old and name something the
   site reads. Unrelated entries are listed without a warning.
 
+- **What the first live run found.** On this pull request, 23 probes passed and 7 warned, and no finding was a
+  false alarm. All 7 warnings are gamma: every `/markets` and `/events` response carries
+  `Deprecation: true`, `Sunset: Fri, 01 May 2026 00:00:00 GMT` and `Warning: 299 - "use /markets/keyset"` (on
+  `/events`, `"use /events/keyset"`). The sunset date has already passed and both routes still answer, so they
+  could be switched off without further notice. The report lists such headers once per route, under their own
+  heading, with how long ago a sunset date passed.
+
 Nothing on the site changes: no page, number or API field. `lib/pusdBalance.ts` now exports its RPC list so
-the probe reads the same two endpoints. The suite is now 3502 tests across 276 files.
+the probe reads the same two endpoints. The suite is now 3505 tests across 276 files.
 
 ### 2026-11-03 — External API: endpoints for the new features
 

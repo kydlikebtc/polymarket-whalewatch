@@ -39,8 +39,16 @@ function writeOutput(name: string, value: string): void {
   appendFileSync(file, `${name}<<${delim}\n${value}\n${delim}\n`);
 }
 
+// 本地:进度和明细走 stderr,stdout 只有报告,可以直接重定向成文件。Actions 里
+// 全走 stdout:runner 把两条流分开收、再按时间合并,报告会和 JSON 明细交错成一团。
+const inActions = process.env.GITHUB_ACTIONS === "true";
+const say = (line: string): void => {
+  if (inActions) console.log(line);
+  else console.error(line);
+};
+
 async function main(): Promise<number> {
-  const run = await runCanary({ log: (line) => console.error(line) });
+  const run = await runCanary({ log: say });
   const md = renderReport(run);
   const json = JSON.stringify(reportJson(run), null, 2);
   const status = canaryStatus(run.probes);
@@ -52,12 +60,12 @@ async function main(): Promise<number> {
     writeFileSync(join(out, "report.md"), `${md}\n`);
     writeFileSync(join(out, "report.json"), `${json}\n`);
   }
-  if (process.env.GITHUB_ACTIONS === "true") {
+  if (inActions) {
     // 机器可读的全量(每次交换的状态码、行数、第一行的字段名)折叠进日志,
     // 判错时对着看。
-    console.error("::group::report.json");
-    console.error(json);
-    console.error("::endgroup::");
+    say("::group::report.json");
+    say(json);
+    say("::endgroup::");
   }
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `${md}\n`);

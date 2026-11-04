@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   CHANGELOG_SEEN_THROUGH,
   FINGERPRINT_MARK,
+  annotateNotice,
   canaryStatus,
   changelogFindings,
+  collectNotices,
   countRawRows,
   createRecorder,
   displayUrl,
@@ -258,6 +260,75 @@ describe("httpFindings", () => {
     ]);
     expect(f.filter((x) => x.severity === "warn")).toHaveLength(1);
     expect(f[0].code).toBe("notice:data-api.polymarket.com/v2/trades → sunset: x");
+  });
+});
+
+describe("deprecation notices", () => {
+  // 2026-11-04 PR 上那一轮,gamma 每个 /markets、/events 响应都带这三个头。
+  const GAMMA_NOTICES = [
+    "deprecation: true",
+    "sunset: Fri, 01 May 2026 00:00:00 GMT",
+    'warning: 299 - "use /markets/keyset"',
+  ];
+  const NOW = Date.UTC(2026, 10, 4, 3, 38);
+
+  it("says how long ago a sunset date passed, or how far off it is", () => {
+    expect(annotateNotice(GAMMA_NOTICES[1], NOW)).toBe(
+      "sunset: Fri, 01 May 2026 00:00:00 GMT(停用日期 2026-05-01 已过 187 天,随时可能关)",
+    );
+    expect(annotateNotice("sunset: Tue, 01 Dec 2026 00:00:00 GMT", NOW)).toBe(
+      "sunset: Tue, 01 Dec 2026 00:00:00 GMT(离停用日期 2026-12-01 还有 27 天)",
+    );
+    expect(annotateNotice("sunset: soon", NOW)).toBe("sunset: soon");
+    expect(annotateNotice("deprecation: true", NOW)).toBe("deprecation: true");
+  });
+
+  it("collects each route's notices once, with how many probes hit them", () => {
+    const gamma = (path: string) =>
+      ex({ rawUrl: `https://gamma-api.polymarket.com${path}`, notices: GAMMA_NOTICES });
+    const got = collectNotices([
+      probe({ id: "gamma-market", exchanges: [gamma("/markets?condition_ids=1")] }),
+      probe({
+        id: "gamma-market-closed",
+        exchanges: [gamma("/markets?condition_ids=2"), gamma("/markets?condition_ids=2&closed=true")],
+      }),
+      probe({ id: "gamma-events", exchanges: [gamma("/events?slug=x")] }),
+      probe({ id: "trades", exchanges: [ex({})] }),
+    ]);
+    expect([...got.keys()]).toEqual([
+      "gamma-api.polymarket.com/events",
+      "gamma-api.polymarket.com/markets",
+    ]);
+    expect(got.get("gamma-api.polymarket.com/markets")).toEqual({
+      notices: GAMMA_NOTICES,
+      probes: 2,
+    });
+  });
+
+  it("lists the notices once under their own heading instead of in every row", () => {
+    const exs = [
+      ex({ rawUrl: "https://gamma-api.polymarket.com/markets?slug=a", notices: GAMMA_NOTICES }),
+    ];
+    const findings = httpFindings(exs);
+    const p = (id: string, label: string) =>
+      probe({ id, group: "gamma", label, status: "warn", findings, exchanges: exs });
+    const md = renderReport({
+      startedAt: NOW,
+      finishedAt: NOW,
+      probes: [p("gamma-slug", "GET /markets?slug="), p("gamma-market", "GET /markets?condition_ids=")],
+      requests: 2,
+    });
+    expect(md).toContain(
+      "| gamma · GET /markets?slug= | 提醒 | 响应头带弃用提示(见下面「弃用提示」) |",
+    );
+    expect(md).toContain("### 弃用提示");
+    expect(md).toContain(
+      "- `gamma-api.polymarket.com/markets`(2 个探针碰到):deprecation: true;" +
+        "sunset: Fri, 01 May 2026 00:00:00 GMT(停用日期 2026-05-01 已过 187 天,随时可能关);" +
+        'warning: 299 - "use /markets/keyset"',
+    );
+    // 提示的原文只在那一节出现一次
+    expect(md.split("use /markets/keyset").length - 1).toBe(1);
   });
 });
 

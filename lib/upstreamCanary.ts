@@ -184,6 +184,8 @@ const NOTICE_HEADERS = [
 ];
 const NOTICE_LINK_RE = /rel="?(deprecation|sunset|successor-version)"?/i;
 const MAX_NOTICE_LEN = 200;
+/** 弃用提示的发现代码前缀(报告里按路由汇总它们)。 */
+const NOTICE_CODE_PREFIX = "notice:";
 
 export function noticeHeaders(headers: {
   get(name: string): string | null;
@@ -349,7 +351,7 @@ export function httpFindings(
   for (const n of notices) {
     out.push({
       severity: "warn",
-      code: `notice:${n}`,
+      code: `${NOTICE_CODE_PREFIX}${n}`,
       message: `响应头里有弃用或停用提示:${n}`,
     });
   }
@@ -655,6 +657,48 @@ function utcStamp(ms: number): string {
 
 export const FINGERPRINT_MARK = "canary-fingerprint";
 
+/**
+ * `sunset: <HTTP 日期>` 后面补一句离那天还有几天、或者已经过了几天:过了停用
+ * 日期还在答的路由,随时可能关。读不出日期就原样返回。
+ */
+export function annotateNotice(notice: string, nowMs: number): string {
+  const m = /^sunset:\s*(.+)$/i.exec(notice);
+  if (!m) return notice;
+  const at = Date.parse(m[1]);
+  if (!Number.isFinite(at)) return notice;
+  const days = Math.round((at - nowMs) / 86_400_000);
+  const ymd = new Date(at).toISOString().slice(0, 10);
+  return days < 0
+    ? `${notice}(停用日期 ${ymd} 已过 ${-days} 天,随时可能关)`
+    : `${notice}(离停用日期 ${ymd} 还有 ${days} 天)`;
+}
+
+/** 按路由汇总所有探针碰到的弃用提示:同一条提示常常好几个探针都碰到。 */
+export function collectNotices(
+  probes: ProbeResult[],
+): Map<string, { notices: string[]; probes: number }> {
+  const acc = new Map<string, { notices: Set<string>; probes: Set<string> }>();
+  for (const p of probes) {
+    for (const ex of p.exchanges) {
+      if (ex.notices.length === 0) continue;
+      const route = routeOf(ex.rawUrl);
+      let a = acc.get(route);
+      if (!a) {
+        a = { notices: new Set(), probes: new Set() };
+        acc.set(route, a);
+      }
+      for (const n of ex.notices) a.notices.add(n);
+      a.probes.add(p.id);
+    }
+  }
+  const out = new Map<string, { notices: string[]; probes: number }>();
+  for (const route of [...acc.keys()].sort()) {
+    const a = acc.get(route)!;
+    out.set(route, { notices: [...a.notices], probes: a.probes.size });
+  }
+  return out;
+}
+
 /** Markdown 报告:进 Actions 的运行摘要,也是 issue 的正文。 */
 export function renderReport(run: CanaryRun): string {
   const status = canaryStatus(run.probes);
@@ -691,12 +735,32 @@ export function renderReport(run: CanaryRun): string {
     lines.push("| 探针 | 级别 | 发现 |");
     lines.push("| --- | --- | --- |");
     for (const p of flagged) {
-      const found = p.findings
+      const shown = p.findings
         .filter((f) => f.severity !== "info")
-        .sort((a, b) => rank(a.severity) - rank(b.severity))
-        .map((f) => sanitizeInline(f.message))
-        .join("<br>");
-      lines.push(`| ${label(p)} | ${STATUS_LABEL[p.status]} | ${found} |`);
+        .sort((a, b) => rank(a.severity) - rank(b.severity));
+      // 弃用提示在下面按路由列一次;表里每个探针只说一句,免得同样三行抄七遍。
+      const plain = shown
+        .filter((f) => !f.code.startsWith(NOTICE_CODE_PREFIX))
+        .map((f) => sanitizeInline(f.message));
+      if (shown.some((f) => f.code.startsWith(NOTICE_CODE_PREFIX))) {
+        plain.push("响应头带弃用提示(见下面「弃用提示」)");
+      }
+      lines.push(
+        `| ${label(p)} | ${STATUS_LABEL[p.status]} | ${plain.join("<br>")} |`,
+      );
+    }
+  }
+
+  const notices = collectNotices(run.probes);
+  if (notices.size > 0) {
+    lines.push("");
+    lines.push("### 弃用提示");
+    lines.push("");
+    for (const [route, n] of notices) {
+      const text = n.notices
+        .map((x) => sanitizeInline(annotateNotice(x, run.finishedAt)))
+        .join(";");
+      lines.push(`- \`${route}\`(${n.probes} 个探针碰到):${text}`);
     }
   }
 
@@ -720,11 +784,18 @@ export function renderReport(run: CanaryRun): string {
   lines.push("| 探针 | 结果 | 请求 | 用时 | 说明 |");
   lines.push("| --- | --- | --- | --- | --- |");
   for (const p of run.probes) {
+    const own = (sev: Severity) =>
+      p.findings.find(
+        (f) => f.severity === sev && !f.code.startsWith(NOTICE_CODE_PREFIX),
+      )?.message;
     const note =
       p.skipReason ??
-      p.findings.find((f) => f.severity === "fail")?.message ??
-      p.findings.find((f) => f.severity === "warn")?.message ??
-      p.findings.find((f) => f.severity === "info")?.message ??
+      own("fail") ??
+      own("warn") ??
+      (p.findings.some((f) => f.code.startsWith(NOTICE_CODE_PREFIX))
+        ? "响应头带弃用提示"
+        : null) ??
+      own("info") ??
       "";
     lines.push(
       `| ${label(p)} | ${STATUS_LABEL[p.status]} | ${p.exchanges.length} | ${(p.ms / 1000).toFixed(1)} 秒 | ${sanitizeInline(note)} |`,
