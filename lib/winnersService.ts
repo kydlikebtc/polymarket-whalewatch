@@ -17,6 +17,7 @@ import {
   loadBacktracks,
   type WinnerBacktrack,
 } from "./winnerBacktrack";
+import { logBigWinSightings } from "./bigWinSightings";
 import {
   logWinnerLeads,
   readLeadsSummary,
@@ -120,6 +121,13 @@ export function composeWinners(
 
   const snapKey = `${period}:${category}:${snap.fetchedAt}`;
   if (!leadsLogged.has(snapKey)) {
+    // 每一笔大赢第一次被看到的时刻(个人规则的大赢家事件,lib/bigWinSightings)。
+    // 与线索分开降级:一边写失败不连累另一边。
+    try {
+      logBigWinSightings(db, view.winners, { period, category }, nowSec);
+    } catch (e) {
+      console.warn("[winners] sighting logging failed:", e);
+    }
     try {
       logWinnerLeads(
         db,

@@ -326,6 +326,68 @@ describe("openDb", () => {
     }
   });
 
+  it("adds confirmed_at to smart_position_moves and marks the exits already there as confirmed at their own snapshot", () => {
+    const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
+    const path = join(dir, "t.sqlite");
+    try {
+      // A database from before the column (N1, 2026-11-04): one exit, one add.
+      const before = openDb(path);
+      before
+        .prepare(
+          `INSERT INTO smart_position_moves (ts, prev_ts, wallet, condition_id, outcome_index, kind, size_before, size_after, cost_before, cost_after, usd)
+           VALUES (5000, 1400, '0xaaa', '0xm1', 0, 'exit', 10, 0, 5, 0, 4000), (5000, 1400, '0xaaa', '0xm2', 0, 'add', 10, 20, 5, 10, 4000)`,
+        )
+        .run();
+      before.prepare("ALTER TABLE smart_position_moves DROP COLUMN confirmed_at").run();
+      before.close();
+
+      const db = openDb(path);
+      // The old exit must not look "just confirmed" to the next notification round.
+      expect(
+        db
+          .prepare("SELECT condition_id, kind, confirmed_at FROM smart_position_moves ORDER BY condition_id")
+          .all(),
+      ).toEqual([
+        { condition_id: "0xm1", kind: "exit", confirmed_at: 5000 },
+        { condition_id: "0xm2", kind: "add", confirmed_at: null },
+      ]);
+      // A second open does not run the backfill again.
+      db.prepare("UPDATE smart_position_moves SET confirmed_at = NULL").run();
+      db.close();
+      const again = openDb(path);
+      expect(
+        again.prepare("SELECT COUNT(*) AS n FROM smart_position_moves WHERE confirmed_at IS NOT NULL").get(),
+      ).toEqual({ n: 0 });
+      again.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("adds seen_at to combo_fills and marks the fills already there as seen at their own trade time", () => {
+    const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
+    const path = join(dir, "t.sqlite");
+    try {
+      const before = openDb(path);
+      before
+        .prepare(
+          `INSERT INTO combo_fills (key, tx_hash, wallet, combo_id, position_id, side, size, price, usd, ts)
+           VALUES ('k1', '0xtx', '0xaaa', '0x03c', '1', 'BUY', 100, 0.1, 10, 7000)`,
+        )
+        .run();
+      before.prepare("ALTER TABLE combo_fills DROP COLUMN seen_at").run();
+      before.close();
+
+      const db = openDb(path);
+      expect(db.prepare("SELECT key, ts, seen_at FROM combo_fills").all()).toEqual([
+        { key: "k1", ts: 7000, seen_at: 7000 },
+      ]);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("adds the source column to a legacy smart_wallets table and backfills auto rows only", () => {
     const dir = mkdtempSync(join(tmpdir(), "whaledb-"));
     const path = join(dir, "t.sqlite");

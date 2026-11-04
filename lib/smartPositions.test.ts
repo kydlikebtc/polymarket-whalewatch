@@ -1191,6 +1191,87 @@ describe("持仓变动流(快照那一层)", () => {
     ).toEqual({ n: 0 });
   });
 
+  it("清仓的确认时刻(个人规则等它才推):下一轮比过才定;取不到不定;撤掉的整行没了;离开池子或过了一天也算定了", async () => {
+    const C = addr(23);
+    const E = addr(24); // 在池子里,一天多没取到
+    const db = pool(A, B, C, E);
+    db.prepare(
+      "INSERT INTO smart_positions_wallets (wallet, fetched_at, complete) VALUES (?, ?, 1)",
+    ).run(E, T1 - 25 * 3600);
+    db.prepare(
+      `INSERT INTO smart_position_moves (ts, prev_ts, wallet, condition_id, outcome_index, kind, size_before, size_after, cost_before, cost_after, usd)
+       VALUES (?, ?, ?, ?, 0, 'exit', 1, 0, 1, 0, 5000)`,
+    ).run(T1 - 25 * 3600, T1 - 26 * 3600, E, MA);
+    const exits = () =>
+      db
+        .prepare(
+          "SELECT wallet, condition_id, confirmed_at FROM smart_position_moves WHERE kind = 'exit' ORDER BY wallet, condition_id",
+        )
+        .all();
+    const open = { [MA]: false, [MB]: false, [MC]: false, [MD]: false };
+    await run(db, T1, {
+      [A]: whole([at(A, MA), at(A, MB)]),
+      [B]: whole([at(B, MC), at(B, MD)]),
+      [C]: whole([at(C, MA), at(C, MB)]),
+      [E]: new Error("smartPositions 503"),
+    }).done;
+    // E 的行过了一天被清掉,它那笔清仓再没机会比:这一轮定了
+    expect(exits()).toEqual([{ wallet: E, condition_id: MA, confirmed_at: T1 }]);
+
+    // 三个钱包各清一个仓:都还是暂定
+    await run(
+      db,
+      T2,
+      {
+        [A]: whole([at(A, MA)]),
+        [B]: whole([at(B, MD)]),
+        [C]: whole([at(C, MA)]),
+        [E]: new Error("smartPositions 503"),
+      },
+      open,
+    ).done;
+    expect(exits()).toEqual([
+      { wallet: A, condition_id: MB, confirmed_at: null },
+      { wallet: B, condition_id: MC, confirmed_at: null },
+      { wallet: C, condition_id: MB, confirmed_at: null },
+      { wallet: E, condition_id: MA, confirmed_at: T1 },
+    ]);
+
+    // A 取不到:不定。B 的 MC 又出现、最近动作在快照之前:上一份漏读 → 撤掉。C 离开池子:定了
+    db.prepare("DELETE FROM smart_wallets WHERE address = ?").run(C);
+    await run(
+      db,
+      T3,
+      {
+        [A]: new Error("smartPositions 503"),
+        [B]: whole([
+          at(B, MC, { lastEventAt: T2 - LAG_SLACK_SEC - 1 }),
+          at(B, MD),
+        ]),
+        [E]: new Error("smartPositions 503"),
+      },
+      open,
+    ).done;
+    expect(exits()).toEqual([
+      { wallet: A, condition_id: MB, confirmed_at: null },
+      { wallet: C, condition_id: MB, confirmed_at: T3 },
+      { wallet: E, condition_id: MA, confirmed_at: T1 },
+    ]);
+
+    // A 下一次取到并比过,MB 还是没有:这时才定
+    await run(
+      db,
+      T4,
+      { [A]: whole([at(A, MA)]), [B]: whole([at(B, MC), at(B, MD)]), [E]: new Error("smartPositions 503") },
+      open,
+    ).done;
+    expect(exits()).toEqual([
+      { wallet: A, condition_id: MB, confirmed_at: T4 },
+      { wallet: C, condition_id: MB, confirmed_at: T3 },
+      { wallet: E, condition_id: MA, confirmed_at: T1 },
+    ]);
+  });
+
   it("离开池子的钱包状态一起删;超过一天没取到的状态和行一起清;变动只留 30 天", async () => {
     const C = addr(23); // 在池子里,但一天多没取到
     const db = pool(A, C);

@@ -890,10 +890,25 @@ export function openDb(path = "data.sqlite") {
   // 主键里的 ts 是快照时刻(同一轮的变动同一个 ts),留 30 天;删了补不回来。
   db.exec(`
     CREATE TABLE IF NOT EXISTS smart_positions_wallets (wallet TEXT PRIMARY KEY, fetched_at INTEGER NOT NULL, complete INTEGER NOT NULL, held_at INTEGER);
-    CREATE TABLE IF NOT EXISTS smart_position_moves (ts INTEGER NOT NULL, prev_ts INTEGER NOT NULL, wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, kind TEXT NOT NULL, size_before REAL NOT NULL, size_after REAL NOT NULL, cost_before REAL NOT NULL, cost_after REAL NOT NULL, price REAL, usd REAL NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, PRIMARY KEY (ts, wallet, condition_id, outcome_index));
+    CREATE TABLE IF NOT EXISTS smart_position_moves (ts INTEGER NOT NULL, prev_ts INTEGER NOT NULL, wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, kind TEXT NOT NULL, size_before REAL NOT NULL, size_after REAL NOT NULL, cost_before REAL NOT NULL, cost_after REAL NOT NULL, price REAL, usd REAL NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, confirmed_at INTEGER, PRIMARY KEY (ts, wallet, condition_id, outcome_index));
     CREATE INDEX IF NOT EXISTS idx_smart_position_moves_wallet ON smart_position_moves(wallet, ts);
     CREATE INDEX IF NOT EXISTS idx_smart_position_moves_condition ON smart_position_moves(condition_id, ts);
   `);
+  // 清仓什么时候不再会被撤回(2026-11-04,第二轮 N1):那个钱包下一次取到并比过持仓的
+  // 时刻,或者它的行过了 24 小时被清掉、离开了池子的那一轮(lib/smartPositions.ts)。
+  // 只有清仓用这一列,别的变动不会撤回。个人规则的持仓变动事件等它非空才推清仓。
+  // 加列那一刻已有的清仓一律记成在它自己的时刻确认:它们早过了推送窗口,不该在下一轮
+  // 被当成「刚确认」的一批推出去。
+  try {
+    db.prepare(
+      "ALTER TABLE smart_position_moves ADD COLUMN confirmed_at INTEGER",
+    ).run();
+    db.prepare(
+      "UPDATE smart_position_moves SET confirmed_at = ts WHERE kind = 'exit'",
+    ).run();
+  } catch {
+    // column already present
+  }
   // 持仓信号验证(2026-11-04,lib/holdingsValidation.ts)。一行 = 按天存档里一边
   // 第一次出现(≥ 2 个池内钱包)的那天,以及之后取到的入场价、1/3/7 天标记和结算价;
   // censored = 存档第一天就有、不算事件的边(留着是为了它不会重新「第一次出现」)。
@@ -908,12 +923,22 @@ export function openDb(path = "data.sqlite") {
   // 腿(按钱包查到的),腿价乘积只记第一次查到的那一刻。三张都只给 /combos 展示,
   // 不进告警、信号和战绩;删了只丢展示历史(成交流不会回放)。
   db.exec(`
-    CREATE TABLE IF NOT EXISTS combo_fills (key TEXT PRIMARY KEY, tx_hash TEXT NOT NULL, wallet TEXT NOT NULL, combo_id TEXT NOT NULL, position_id TEXT NOT NULL, side TEXT NOT NULL, size REAL NOT NULL, price REAL NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL, title TEXT, name TEXT);
+    CREATE TABLE IF NOT EXISTS combo_fills (key TEXT PRIMARY KEY, tx_hash TEXT NOT NULL, wallet TEXT NOT NULL, combo_id TEXT NOT NULL, position_id TEXT NOT NULL, side TEXT NOT NULL, size REAL NOT NULL, price REAL NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL, title TEXT, name TEXT, seen_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_combo_fills_ts ON combo_fills(ts);
     CREATE INDEX IF NOT EXISTS idx_combo_fills_combo ON combo_fills(combo_id);
     CREATE TABLE IF NOT EXISTS combos (combo_id TEXT PRIMARY KEY, legs_total INTEGER, yes_position_id TEXT, no_position_id TEXT, legs_product REAL, product_at INTEGER, status TEXT, legs_resolved INTEGER, first_fetched_at INTEGER, fetched_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, next_try_at INTEGER, last_error TEXT);
     CREATE TABLE IF NOT EXISTS combo_legs (combo_id TEXT NOT NULL, leg_index INTEGER NOT NULL, position_id TEXT, condition_id TEXT, market_id TEXT, outcome_index INTEGER, outcome TEXT, question TEXT, slug TEXT, event_slug TEXT, event_title TEXT, end_date TEXT, status TEXT, resolved_at INTEGER, price REAL, PRIMARY KEY (combo_id, leg_index));
   `);
+  // 组合单成交是什么时候收进来的(2026-11-04,第二轮 N1)。ts 是上游的成交时刻,成交流
+  // 每分钟读一次、上游还有延迟,收进来时可能已经过去好几分钟;个人规则的组合单事件按
+  // 本站收到的时刻(和查到腿的时刻里晚的那个)推,不然晚到的成交会落在通知游标后面漏掉。
+  // 加列那一刻已有的行记成 ts:它们早过了推送窗口。
+  try {
+    db.prepare("ALTER TABLE combo_fills ADD COLUMN seen_at INTEGER").run();
+    db.prepare("UPDATE combo_fills SET seen_at = ts").run();
+  } catch {
+    // column already present
+  }
   // 未平仓量快照(2026-11-03,lib/oiSnapshot.ts)。snap_day 是 UTC 日,一行 = 那天
   // 0 点后(前一天的成交聚合出来之后)读到的这个市场的未平仓量,read_at 是实际读数
   // 时刻;neg_risk 来自 gamma(1 = 负风险盘,NULL = 还没查到)。只给 /pulse 的
@@ -928,6 +953,14 @@ export function openDb(path = "data.sqlite") {
   // 的「线索」一行和对外大赢家的 leads 看,不写候选、不进漏斗;删了从头记起。
   db.exec(`
     CREATE TABLE IF NOT EXISTS winner_leads (wallet TEXT PRIMARY KEY, first_seen_at INTEGER NOT NULL, first_status TEXT NOT NULL, category TEXT NOT NULL, kind TEXT NOT NULL, condition_id TEXT, title TEXT, pnl_usd REAL NOT NULL, resolved_at INTEGER NOT NULL, best_pnl_usd REAL NOT NULL, last_seen_at INTEGER NOT NULL, pool_at INTEGER, pool_source TEXT);
+  `);
+  // 大赢家出现记录(2026-11-04,第二轮 N1,lib/bigWinSightings.ts)。一行 = 一笔大赢
+  // (钱包 + 那个仓 + 结算时刻)第一次被本站看到的时刻、在哪一份榜上、第几名;个人规则的
+  // 「大赢家」事件从这里取。留 30 天;上游榜单只有今天和本周,删了的那几笔补不回来,
+  // 但只是研究读数,丢了不动任何公开数字。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS big_win_sightings (win_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, kind TEXT NOT NULL, condition_id TEXT, event_slug TEXT, title TEXT, name TEXT, pnl_usd REAL NOT NULL, cost_usd REAL NOT NULL, payout_usd REAL NOT NULL, resolved_at INTEGER NOT NULL, first_seen_at INTEGER NOT NULL, board TEXT NOT NULL, rank INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_big_win_sightings_seen ON big_win_sightings(first_seen_at);
   `);
   // 上游延迟曲线(2026-11-04,lib/upstreamLag.ts)。一行 = 引擎在这一分钟问到的
   // Polymarket Data API 自报的新鲜度:minute 是分钟桶的起点,verdict 沿用

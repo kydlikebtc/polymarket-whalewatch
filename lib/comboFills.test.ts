@@ -542,6 +542,10 @@ describe("runComboPass", () => {
       detailsFailed: 1, // 组合单 2 两个接口都没行:没有腿,下一轮再试
     });
     expect(readComboRun(db)).toEqual(run);
+    // 收到的时刻是这一轮的时钟,不是上游的成交时刻(个人规则的组合单事件按它推)
+    expect(
+      db.prepare("SELECT DISTINCT seen_at FROM combo_fills").all(),
+    ).toEqual([{ seen_at: NOW }]);
     const combo = db
       .prepare("SELECT * FROM combos WHERE combo_id = ?")
       .get(COMBO_1) as Record<string, unknown>;

@@ -545,11 +545,15 @@ export function readComboRun(db: DB): ComboRun | null {
   }
 }
 
-function insertFills(db: DB, fills: ComboFill[]): number {
+/**
+ * 收下一页组合单成交。seenAt 是本站收到的时刻:个人规则的组合单事件按它推
+ * (lib/personalEvents.ts),上游的成交时刻 ts 可能已经过去好几分钟。
+ */
+function insertFills(db: DB, fills: ComboFill[], seenAt: number): number {
   const ins = db.prepare(
     `INSERT OR IGNORE INTO combo_fills
-       (key, tx_hash, wallet, combo_id, position_id, side, size, price, usd, ts, title, name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (key, tx_hash, wallet, combo_id, position_id, side, size, price, usd, ts, title, name, seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   let n = 0;
   db.transaction(() => {
@@ -567,6 +571,7 @@ function insertFills(db: DB, fills: ComboFill[]): number {
         f.ts,
         f.title,
         f.name,
+        seenAt,
       ).changes;
     }
   })();
@@ -581,6 +586,7 @@ export async function pollComboFeed(
   db: DB,
   prevNewestTs: number | null,
   fetcher: Fetcher = defaultFetcher,
+  nowSec: () => number = () => Math.floor(Date.now() / 1000),
 ): Promise<{
   inserted: number;
   pages: number;
@@ -603,7 +609,7 @@ export async function pollComboFeed(
     }
     pages++;
     if (page.newestTs != null) newest = Math.max(newest ?? 0, page.newestTs);
-    inserted += insertFills(db, page.combos);
+    inserted += insertFills(db, page.combos, nowSec());
     if (prevNewestTs == null) break; // 第一次跑:只看最新一页
     if (page.oldestTs == null || page.oldestTs <= prevNewestTs) break; // 接上了
     if (page.nextCursor == null || page.nextCursor === cursor) break; // 流到底了
@@ -819,7 +825,7 @@ export async function runComboPass(
     purgedAt: prev?.purgedAt ?? null,
   };
   try {
-    const feed = await pollComboFeed(db, prev?.newestTs ?? null, fetcher);
+    const feed = await pollComboFeed(db, prev?.newestTs ?? null, fetcher, now);
     Object.assign(run, {
       ok: true,
       pages: feed.pages,
@@ -1055,16 +1061,25 @@ function sameId(a: string, b: string): boolean {
 
 /**
  * 这笔买的是哪边。组合单只有两个仓(全中 / 反过来),知道其中一个的 id 就够了:
- * 不是它就是另一个。两个都不知道 = null。
+ * 不是它就是另一个。两个都不知道 = null。个人规则的组合单事件也用它
+ * (lib/personalEvents.ts)。
  */
-function pickOf(r: FillRow): ComboFillView["pick"] {
-  if (r.yes_position_id != null) {
-    return sameId(r.position_id, r.yes_position_id) ? "yes" : "no";
+export function comboPick(
+  positionId: string,
+  yesPositionId: string | null,
+  noPositionId: string | null,
+): ComboFillView["pick"] {
+  if (yesPositionId != null) {
+    return sameId(positionId, yesPositionId) ? "yes" : "no";
   }
-  if (r.no_position_id != null) {
-    return sameId(r.position_id, r.no_position_id) ? "no" : "yes";
+  if (noPositionId != null) {
+    return sameId(positionId, noPositionId) ? "no" : "yes";
   }
   return null;
+}
+
+function pickOf(r: FillRow): ComboFillView["pick"] {
+  return comboPick(r.position_id, r.yes_position_id, r.no_position_id);
 }
 
 function toView(r: FillRow, legs: ComboLeg[] | undefined): ComboFillView {

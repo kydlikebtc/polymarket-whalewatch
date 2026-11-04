@@ -381,6 +381,39 @@ export function retractExit(
     .run(ts, wallet, pos.conditionId, pos.outcomeIndex).changes;
 }
 
+/**
+ * 这个钱包这一轮取到并比过了:它之前记下、这一轮没撤掉的清仓从此不会再撤回,记下确认
+ * 的时刻(个人规则的持仓变动事件等这一列非空才推清仓)。要在 retractExit 之后调。
+ * 返回确认的条数。
+ */
+export function confirmExits(db: DB, wallet: string, atSec: number): number {
+  return db
+    .prepare(
+      `UPDATE smart_position_moves SET confirmed_at = ?
+       WHERE wallet = ? AND kind = 'exit' AND confirmed_at IS NULL AND ts < ?`,
+    )
+    .run(atSec, wallet, atSec).changes;
+}
+
+/**
+ * 没机会再比的清仓也算确认了:钱包的行过了 `purgeBeforeSec` 被清掉(之后再取到就当新钱包,
+ * 只存不比),或者钱包已经不在 smart_positions_wallets 里(离开了池子)。快照那一轮清完
+ * 行之后调。返回确认的条数。
+ */
+export function sweepExitConfirmations(
+  db: DB,
+  atSec: number,
+  purgeBeforeSec: number,
+): number {
+  return db
+    .prepare(
+      `UPDATE smart_position_moves SET confirmed_at = ?
+       WHERE kind = 'exit' AND confirmed_at IS NULL
+         AND (ts < ? OR wallet NOT IN (SELECT wallet FROM smart_positions_wallets))`,
+    )
+    .run(atSec, purgeBeforeSec).changes;
+}
+
 // ---------------------------------------------------------------- 读
 
 /** 页面与对外接口看到的一笔变动。 */
