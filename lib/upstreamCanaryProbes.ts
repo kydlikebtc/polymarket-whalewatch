@@ -2,14 +2,25 @@ import { fetchBiggestWinners } from "./bigWinners";
 import { fetchComboDetail, parseComboRows } from "./comboFills";
 import { COMBO_MIN_USD } from "./comboRules";
 import { readV2Page } from "./dataApiV2";
-import { fetchRecentlyClosedMarkets } from "./earlyWinner";
+import { EW_MIN_MARKET_VOLUME, fetchRecentlyClosedMarkets } from "./earlyWinner";
 import { fetchWithRetry } from "./fetchWithRetry";
 import {
   fetchEventCategories,
   fetchMarketMeta,
   fetchNegRiskFlags,
+  parseGammaTs,
   type MarketMeta,
 } from "./gamma";
+import {
+  KEYSET_MAX_LIMIT,
+  keysetUrl,
+  legacyUrl,
+  readKeysetPage,
+  readLegacyRows,
+  type GammaKind,
+  type GammaParams,
+  type GammaRow,
+} from "./gammaClient";
 import { fetchWalletMarketPositions } from "./holdings";
 import { fetchLeaderboard } from "./leaderboard";
 import { fetchMarketWindow } from "./marketBrief";
@@ -26,13 +37,14 @@ import { fetchWalletBook } from "./smartPositions";
 import type { Trade } from "./types";
 import { discoverMarkets } from "./updown/discovery";
 import { MARKET_WS_URL, type WsFactory, type WsLike } from "./updown/recorder";
-import { windowStart } from "./updown/slugs";
+import { slugFor, windowStart } from "./updown/slugs";
 import {
   CHANGELOG_URLS,
   changelogFindings,
   createRecorder,
   displayUrl,
   errorMessage,
+  gammaLegacyFindings,
   httpFindings,
   missingKeys,
   parseChangelog,
@@ -158,6 +170,8 @@ export interface MarketFixture {
 export interface Fixtures {
   /** 大额成交流里一笔 15 分钟以前的买单所在的市场。 */
   market?: MarketFixture;
+  /** 大额成交流里几个不同的市场(market 在第一个):按一批 id 查用。 */
+  openCids?: string[];
   /** 那笔买单的钱包。 */
   wallet?: string;
   /** 周盈利榜第一:老钱包,平仓、盈亏曲线都有。 */
@@ -170,6 +184,7 @@ export interface Fixtures {
 
 const FIXTURE_LABEL: Record<keyof Fixtures, string> = {
   market: "取样市场",
+  openCids: "取样市场列表",
   wallet: "取样钱包",
   lbWallet: "周盈利榜钱包",
   resolved: "已结算市场",
@@ -282,6 +297,11 @@ export interface Probe {
   needs?: (keyof Fixtures)[];
   /** 请求失败只算提醒:有备用源、或者不是本站取数用的(文档站)。 */
   soft?: boolean;
+  /**
+   * 故意去问 gamma 已弃用的旧路由(新旧并排比对):碰到的弃用提示只记 info,
+   * 也不算「取数退回了旧路由」。别的探针碰到旧路由都记失败(gammaLegacyFindings)。
+   */
+  legacyGamma?: boolean;
   run(ctx: ProbeCtx): Promise<void>;
 }
 
@@ -306,14 +326,7 @@ export function pickMarketFixture(
   trades: Trade[],
   nowSec: number,
 ): { market: MarketFixture; wallet: string } | null {
-  const usable = trades.filter(
-    (t) =>
-      CID_RE.test(t.conditionId) &&
-      t.asset !== "" &&
-      (t.outcomeIndex === 0 || t.outcomeIndex === 1) &&
-      t.slug !== "" &&
-      ADDR_RE.test(t.proxyWallet),
-  );
+  const usable = usableTrades(trades);
   const t =
     usable.find(
       (r) => r.side === "BUY" && r.timestamp <= nowSec - FIXTURE_MIN_AGE_SEC,
@@ -333,6 +346,33 @@ export function pickMarketFixture(
     },
     wallet: t.proxyWallet.toLowerCase(),
   };
+}
+
+/** 标得出市场、结果和钱包的成交(组合单那种 outcome_index 999、没有 slug 的不要)。 */
+function usableTrades(trades: Trade[]): Trade[] {
+  return trades.filter(
+    (t) =>
+      CID_RE.test(t.conditionId) &&
+      t.asset !== "" &&
+      (t.outcomeIndex === 0 || t.outcomeIndex === 1) &&
+      t.slug !== "" &&
+      ADDR_RE.test(t.proxyWallet),
+  );
+}
+
+/** 按一批 id 查用的几个市场:`first` 打头,再按成交流顺序补满 `max` 个不同的。 */
+export function pickOpenCids(
+  trades: Trade[],
+  first: string,
+  max = 5,
+): string[] {
+  const out = [first.toLowerCase()];
+  for (const t of usableTrades(trades)) {
+    if (out.length >= max) break;
+    const cid = t.conditionId.toLowerCase();
+    if (!out.includes(cid)) out.push(cid);
+  }
+  return out;
 }
 
 function findMeta(
@@ -398,6 +438,7 @@ const tradesProbe: Probe = {
     if (fx) {
       c.fx.market = fx.market;
       c.fx.wallet = fx.wallet;
+      c.fx.openCids = pickOpenCids(rows, fx.market.conditionId);
       c.info(`取样市场「${fx.market.title}」`);
     }
   },
@@ -846,12 +887,12 @@ const combosProbe: Probe = {
 const gammaMarketProbe: Probe = {
   id: "gamma-market",
   group: "gamma",
-  label: "GET /markets?condition_ids= · 市场元数据",
+  label: "GET /markets/keyset?condition_ids= · 市场元数据",
   needs: ["market"],
   async run(c) {
     const m = c.fx.market!;
     const meta = findMeta(await fetchMarketMeta([m.conditionId]), m.conditionId);
-    c.requireKeys(c.firstRow(), GAMMA_MARKET_KEYS, "gamma /markets 的行");
+    c.requireKeys(c.firstRow(), GAMMA_MARKET_KEYS, "gamma /markets/keyset 的行");
     if (!meta) {
       if (c.exchanges.some((e) => e.status === 200)) {
         c.fail(
@@ -893,7 +934,7 @@ const gammaMarketProbe: Probe = {
 const gammaClosedProbe: Probe = {
   id: "gamma-market-closed",
   group: "gamma",
-  label: "GET /markets?closed=true · 已结算市场(结算判定用)",
+  label: "GET /markets/keyset?closed=true · 已结算市场(结算判定用)",
   needs: ["resolved"],
   async run(c) {
     const r = c.fx.resolved!;
@@ -937,7 +978,7 @@ const gammaClosedProbe: Probe = {
 const gammaNegRiskProbe: Probe = {
   id: "gamma-negrisk",
   group: "gamma",
-  label: "GET /markets negRisk · 负风险标记(未平仓量快照用)",
+  label: "GET /markets/keyset negRisk · 负风险标记(未平仓量快照用)",
   needs: ["market"],
   async run(c) {
     const cid = c.fx.market!.conditionId;
@@ -955,7 +996,7 @@ const gammaNegRiskProbe: Probe = {
 const gammaEventsProbe: Probe = {
   id: "gamma-events",
   group: "gamma",
-  label: "GET /events?slug= · 事件分类",
+  label: "GET /events/keyset?slug= · 事件分类",
   needs: ["market"],
   async run(c) {
     const slug = c.fx.market!.eventSlug;
@@ -964,7 +1005,7 @@ const gammaEventsProbe: Probe = {
       return;
     }
     const cats = await fetchEventCategories([slug]);
-    c.requireKeys(c.firstRow(), ["slug", "tags", "markets"], "gamma /events 的行");
+    c.requireKeys(c.firstRow(), ["slug", "tags", "markets"], "gamma /events/keyset 的行");
     const got = cats[slug];
     if (got && got.category === "") {
       c.info("这个事件没有分类标签");
@@ -977,7 +1018,7 @@ const gammaEventsProbe: Probe = {
 const gammaClosedFeedProbe: Probe = {
   id: "gamma-closed-feed",
   group: "gamma",
-  label: "GET /markets?closed=true&order=closedTime&offset= · 新结算的市场(早赢家发现)",
+  label: "GET /markets/keyset?closed=true&order=closedTime · 新结算的市场(早赢家发现)",
   async run(c) {
     const markets = await fetchRecentlyClosedMarkets({
       sinceSec: c.nowSec - 6 * 3600,
@@ -988,7 +1029,7 @@ const gammaClosedFeedProbe: Probe = {
     c.requireKeys(
       c.firstRow(),
       ["conditionId", "closedTime", "outcomePrices", "outcomes"],
-      "gamma /markets 已结算的行",
+      "gamma /markets/keyset 已结算的行",
     );
     c.expectRows(markets.length, "新结算的市场", { strict: false });
     const bad = markets.filter(
@@ -1015,7 +1056,7 @@ const gammaClosedFeedProbe: Probe = {
 const gammaSlugProbe: Probe = {
   id: "gamma-slug",
   group: "gamma",
-  label: "GET /markets?slug= · 链接解析(市场卡、bot)",
+  label: "GET /markets/keyset?slug= · 链接解析(市场卡、bot)",
   needs: ["market"],
   async run(c) {
     const m = c.fx.market!;
@@ -1035,7 +1076,7 @@ const gammaSlugProbe: Probe = {
 const gammaUpdownProbe: Probe = {
   id: "gamma-updown",
   group: "gamma",
-  label: "GET /events?slug=btc-updown-… · 涨跌盘发现",
+  label: "GET /events/keyset?slug=btc-updown-… · 涨跌盘发现",
   async run(c) {
     const targets = (["5m", "15m"] as const).map((d) => ({
       coin: "btc",
@@ -1051,6 +1092,431 @@ const gammaUpdownProbe: Probe = {
     }
     const fiveMin = found.find((f) => f.duration === "5m") ?? found[0];
     if (fiveMin) c.fx.updownToken = fiveMin.upToken;
+  },
+};
+
+// ------------------------------------------------------------- gamma 新旧并排
+
+/**
+ * 并排比对时比的市场字段:本站会读、两次请求之间不会变的那些。价格、成交量、
+ * 流动性随时在变,不比(已结算市场的终局价不变,单独加上)。
+ */
+export const GAMMA_STABLE_MARKET_KEYS = [
+  "conditionId",
+  "question",
+  "slug",
+  "outcomes",
+  "clobTokenIds",
+  "closed",
+  "negRisk",
+  "endDate",
+  "closedTime",
+  "createdAt",
+  "eventStartTime",
+  "gameStartTime",
+  "feesEnabled",
+  "feeType",
+  "feeSchedule",
+  "umaResolutionStatuses",
+] as const;
+
+/** 涨跌盘事件里嵌着的市场:发现涨跌盘要读的字段。 */
+const GAMMA_NESTED_MARKET_KEYS = [
+  "slug",
+  "outcomes",
+  "clobTokenIds",
+  "eventStartTime",
+  "endDate",
+  "feesEnabled",
+  "feeSchedule",
+] as const;
+
+/** 新结算市场的第一页,两边重合不到这个比例记提醒(两次请求之间会有新结算挤进来)。 */
+const FEED_MIN_OVERLAP = 0.8;
+
+function canon(v: unknown): string {
+  if (v === undefined || v === null) return "null";
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canon(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/**
+ * 比较用的规范写法:本站读出来一样的,写法不同不算不同 —— JSON 字符串里的
+ * 数组先解开(本站的 jsonArr 两种都认)、对象键排序、时间字段读成秒(两种时间
+ * 格式 parseGammaTs 都认)、缺字段和 null 一样(本站都当「没有」)。
+ */
+export function canonicalField(key: string, v: unknown): string {
+  if (typeof v === "string") {
+    if (/(Date|Time|At)$/.test(key)) {
+      const sec = parseGammaTs(v);
+      if (sec != null) return `t:${sec}`;
+    }
+    const t = v.trim();
+    if (t.startsWith("[") || t.startsWith("{")) {
+      try {
+        return canon(JSON.parse(t));
+      } catch {
+        // 不是 JSON:原样比
+      }
+    }
+  }
+  return canon(v);
+}
+
+/** 两行里不一样的字段(`keys` 之内)。 */
+export function diffFields(
+  a: GammaRow,
+  b: GammaRow,
+  keys: readonly string[],
+): string[] {
+  return keys.filter(
+    (k) => canonicalField(k, a[k]) !== canonicalField(k, b[k]),
+  );
+}
+
+const lc = (v: unknown): string =>
+  typeof v === "string" ? v.toLowerCase() : "";
+
+function byKey(rows: GammaRow[], key: string): Map<string, GammaRow> {
+  const out = new Map<string, GammaRow>();
+  for (const r of rows) {
+    const k = lc(r[key]);
+    if (k && !out.has(k)) out.set(k, r);
+  }
+  return out;
+}
+
+function nested(ev: GammaRow, key: "tags" | "markets"): GammaRow[] {
+  const v = ev[key];
+  return Array.isArray(v)
+    ? v.filter(
+        (x): x is GammaRow =>
+          x !== null && typeof x === "object" && !Array.isArray(x),
+      )
+    : [];
+}
+
+/**
+ * 同一份事件两边比:标签(按原顺序:二级分类按标签顺序取)、嵌着的市场、
+ * 嵌着的市场里涨跌盘要读的字段。回不一样的地方的名字。
+ */
+export function diffEvents(k: GammaRow, l: GammaRow): string[] {
+  const out = diffFields(k, l, ["id", "slug", "closed"]);
+  const labels = (ev: GammaRow) => nested(ev, "tags").map((t) => t.label);
+  if (canon(labels(k)) !== canon(labels(l))) out.push("tags");
+  const km = byKey(nested(k, "markets"), "conditionId");
+  const lm = byKey(nested(l, "markets"), "conditionId");
+  if (canon([...km.keys()].sort()) !== canon([...lm.keys()].sort())) {
+    out.push("markets");
+  }
+  const fields = new Set<string>();
+  for (const [cid, a] of km) {
+    const b = lm.get(cid);
+    if (!b) continue;
+    for (const f of diffFields(a, b, GAMMA_NESTED_MARKET_KEYS)) fields.add(f);
+  }
+  for (const f of [...fields].sort()) out.push(`markets.${f}`);
+  return out;
+}
+
+const fmtList = (xs: string[], max = 3): string =>
+  xs.length <= max
+    ? xs.join("、")
+    : `${xs.slice(0, max).join("、")} 等 ${xs.length} 个`;
+
+const shortId = (cid: string): string =>
+  cid.length > 12 ? `${cid.slice(0, 10)}…` : cid;
+
+/** 对照探针自己的请求:不重试太多次,答不上来回 null(请求层发现会报)。 */
+async function gammaGet(url: string): Promise<unknown> {
+  try {
+    const res = await fetchWithRetry(url, {
+      attempts: 2,
+      timeoutMs: 15_000,
+      headers: { "User-Agent": "polymarket-monitor" },
+      label: "canary_gamma_diff",
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+interface BothSides {
+  keyset: { rows: GammaRow[]; nextCursor: string | null } | null;
+  legacy: GammaRow[] | null;
+}
+
+/** 同一个查询两边各问一次。形状认不出记提醒;没答上来由请求层报。 */
+async function bothSides(
+  c: ProbeCtx,
+  kind: GammaKind,
+  params: GammaParams,
+): Promise<BothSides> {
+  const kBody = await gammaGet(keysetUrl(kind, params));
+  const lBody = await gammaGet(legacyUrl(kind, params));
+  const keyset = kBody == null ? null : readKeysetPage(kind, kBody);
+  const legacy = lBody == null ? null : readLegacyRows(lBody);
+  if (kBody != null && !keyset) {
+    c.warn(
+      `keyset_shape:${kind}`,
+      `/${kind}/keyset 答的形状认不出(不是 {${kind}: [...]})`,
+    );
+  }
+  if (lBody != null && !legacy) {
+    c.warn(`legacy_shape:${kind}`, `旧的 /${kind} 答的形状认不出(不是数组)`);
+  }
+  return { keyset, legacy };
+}
+
+/**
+ * 两边按同一批 id 查回来的市场比一比。keyset 少回了 → 失败:本站现在走 keyset,
+ * 这些市场的元数据、结算会缺。多回了、字段不一样 → 提醒。
+ */
+function compareMarkets(
+  c: ProbeCtx,
+  what: string,
+  side: string,
+  k: GammaRow[],
+  l: GammaRow[],
+  keys: readonly string[],
+): void {
+  const km = byKey(k, "conditionId");
+  const lm = byKey(l, "conditionId");
+  const missing = [...lm.keys()].filter((id) => !km.has(id));
+  const extra = [...km.keys()].filter((id) => !lm.has(id));
+  if (missing.length > 0) {
+    c.fail(
+      `keyset_diff:${what}_missing`,
+      `${side}:旧路由回了、keyset 没回的市场 ${missing.length} 个(${fmtList(missing.map(shortId))}):本站现在走 keyset,这些市场会缺元数据`,
+    );
+  }
+  if (extra.length > 0) {
+    c.warn(
+      `keyset_diff:${what}_extra`,
+      `${side}:keyset 多回了 ${extra.length} 个旧路由没有的市场(${fmtList(extra.map(shortId))})`,
+    );
+  }
+  const fields = new Set<string>();
+  for (const [id, a] of km) {
+    const b = lm.get(id);
+    if (b) for (const f of diffFields(a, b, keys)) fields.add(f);
+  }
+  if (fields.size > 0) {
+    const list = [...fields].sort();
+    c.warn(
+      `keyset_diff:${what}_fields:${list.join(",")}`,
+      `${side}:同一个市场两边的 ${list.join("、")} 不一样`,
+    );
+  }
+}
+
+const gammaKeysetDiffProbe: Probe = {
+  id: "gamma-keyset-diff",
+  group: "gamma",
+  label: "gamma keyset 版与旧路由并排比对(同一个查询两边各问一次)",
+  needs: ["market"],
+  // 旧路由是兜底,挂了只提醒(请求层);两边对不上的判定见各条。
+  soft: true,
+  legacyGamma: true,
+  async run(c) {
+    const m = c.fx.market!;
+    const notes: string[] = [];
+
+    // 1. 按一批 condition_ids 查开着的市场(元数据、负风险标记、证据回填都这么查)
+    const ids = c.fx.openCids?.length ? c.fx.openCids : [m.conditionId];
+    const open = await bothSides(c, "markets", {
+      condition_ids: ids,
+      limit: KEYSET_MAX_LIMIT,
+    });
+    if (open.keyset && open.legacy) {
+      compareMarkets(
+        c,
+        "open",
+        `按 ${ids.length} 个 condition_ids 查`,
+        open.keyset.rows,
+        open.legacy,
+        GAMMA_STABLE_MARKET_KEYS,
+      );
+      notes.push(
+        `${ids.length} 个 condition_ids:keyset 回 ${open.keyset.rows.length} 个、旧路由回 ${open.legacy.length} 个`,
+      );
+    }
+
+    // 2. 已结算的市场(closed=true;结算判定、结算回填)
+    const r = c.fx.resolved;
+    if (r) {
+      const closed = await bothSides(c, "markets", {
+        condition_ids: [r.conditionId],
+        closed: true,
+        limit: KEYSET_MAX_LIMIT,
+      });
+      if (closed.keyset && closed.legacy) {
+        // 已结算市场的终局价不会再变,一起比。
+        compareMarkets(
+          c,
+          "closed",
+          "按 id 查已结算市场",
+          closed.keyset.rows,
+          closed.legacy,
+          [...GAMMA_STABLE_MARKET_KEYS, "outcomePrices"],
+        );
+      }
+    } else {
+      notes.push("没有已结算市场的夹具,结算查询这次没比");
+    }
+
+    // 3. 按市场 slug 查(市场卡、bot 的链接解析)
+    const bySlug = await bothSides(c, "markets", { slug: m.slug });
+    if (bySlug.keyset && bySlug.legacy) {
+      const cidOf = (rows: GammaRow[]) =>
+        lc(byKey(rows, "slug").get(m.slug.toLowerCase())?.conditionId);
+      const kCid = cidOf(bySlug.keyset.rows);
+      const lCid = cidOf(bySlug.legacy);
+      if (lCid && !kCid) {
+        c.fail("keyset_diff:slug_missing", "按市场 slug 查:旧路由查得到、keyset 查不到");
+      } else if (kCid !== lCid) {
+        c.warn("keyset_diff:slug", "按市场 slug 查:两边回的不是同一个市场");
+      }
+    }
+
+    // 4. 按一批事件 slug 查(事件分类按 20 个一批;涨跌盘发现、链接解析按一个)
+    const updown = slugFor("btc", "5m", windowStart(c.nowSec, "5m"));
+    const slugs = [...new Set([m.eventSlug, updown].filter((x) => x !== ""))];
+    const events = await bothSides(c, "events", {
+      slug: slugs,
+      limit: KEYSET_MAX_LIMIT,
+    });
+    if (events.keyset && events.legacy) {
+      const ke = byKey(events.keyset.rows, "slug");
+      const le = byKey(events.legacy, "slug");
+      const missing = [...le.keys()].filter((s) => !ke.has(s));
+      if (missing.length > 0) {
+        c.fail(
+          "keyset_diff:events_missing",
+          `按事件 slug 查:旧路由回了、keyset 没回的事件 ${missing.length} 个(${fmtList(missing)}):事件分类、涨跌盘发现会缺`,
+        );
+      }
+      const extra = [...ke.keys()].filter((s) => !le.has(s));
+      if (extra.length > 0) {
+        c.warn(
+          "keyset_diff:events_extra",
+          `按事件 slug 查:keyset 多回了 ${fmtList(extra)}`,
+        );
+      }
+      const fields = new Set<string>();
+      for (const [slug, a] of ke) {
+        const b = le.get(slug);
+        if (b) for (const f of diffEvents(a, b)) fields.add(f);
+      }
+      if (fields.size > 0) {
+        const list = [...fields].sort();
+        c.warn(
+          `keyset_diff:events_fields:${list.join(",")}`,
+          `按事件 slug 查:同一个事件两边的 ${list.join("、")} 不一样`,
+        );
+      }
+      notes.push(
+        `${slugs.length} 个事件 slug:keyset 回 ${ke.size} 个、旧路由回 ${le.size} 个`,
+      );
+    }
+
+    // 5. 新结算市场的列表(早赢家发现):第一页两边比,keyset 再翻一页
+    const feedParams: GammaParams = {
+      closed: true,
+      order: "closedTime",
+      ascending: false,
+      limit: KEYSET_MAX_LIMIT,
+      volume_num_min: EW_MIN_MARKET_VOLUME,
+    };
+    const feed = await bothSides(c, "markets", feedParams);
+    if (feed.keyset && feed.legacy) {
+      const k1 = feed.keyset.rows;
+      const kIds = new Set(byKey(k1, "conditionId").keys());
+      const lIds = new Set(byKey(feed.legacy, "conditionId").keys());
+      const both = [...kIds].filter((id) => lIds.has(id)).length;
+      const base = Math.min(kIds.size, lIds.size);
+      if (base > 0 && both / base < FEED_MIN_OVERLAP) {
+        c.warn(
+          "keyset_diff:feed_overlap",
+          `新结算市场第一页:两边只有 ${both}/${base} 个相同(排序或过滤条件可能不一样)`,
+        );
+      }
+      notes.push(
+        `新结算市场第一页:keyset ${kIds.size} 个、旧路由 ${lIds.size} 个、相同 ${both} 个`,
+      );
+      const cursor = feed.keyset.nextCursor;
+      if (cursor) {
+        const body2 = await gammaGet(keysetUrl("markets", feedParams, cursor));
+        const p2 = body2 == null ? null : readKeysetPage("markets", body2);
+        if (body2 != null && !p2) {
+          c.warn(
+            "keyset_shape:markets_page2",
+            "/markets/keyset 第二页答的形状认不出",
+          );
+        }
+        if (p2) {
+          const repeat = p2.rows.filter((row) =>
+            kIds.has(lc(row.conditionId)),
+          ).length;
+          if (repeat > 0) {
+            c.warn(
+              "keyset_diff:feed_page2_repeat",
+              `新结算市场第二页有 ${repeat} 个和第一页重复:游标翻页不对`,
+            );
+          }
+          const times = (rows: GammaRow[]) =>
+            rows
+              .map((row) =>
+                parseGammaTs(
+                  typeof row.closedTime === "string" ? row.closedTime : null,
+                ),
+              )
+              .filter((t): t is number => t != null);
+          const oldest1 = Math.min(...times(k1));
+          const newest2 = Math.max(...times(p2.rows));
+          if (
+            Number.isFinite(oldest1) &&
+            Number.isFinite(newest2) &&
+            newest2 > oldest1
+          ) {
+            c.warn(
+              "keyset_diff:feed_page2_order",
+              "新结算市场第二页比第一页还新:游标没接着按结算时间往下翻",
+            );
+          }
+          notes.push(`keyset 第二页 ${p2.rows.length} 个`);
+        }
+      } else if (k1.length >= KEYSET_MAX_LIMIT) {
+        c.warn(
+          "keyset_diff:feed_no_cursor",
+          "新结算市场第一页满了却没给 next_cursor:早赢家扫描翻不到第二页",
+        );
+      }
+    }
+
+    // 旧路由的每次尝试:都答上来了,弃用提示就只是预料之中的事;有没答上来的,
+    // 请求层已经记了提醒,这里补一句该怎么办。
+    const legacyTries = c.exchanges.filter((e) =>
+      /\/(markets|events)$/.test(routeOf(e.rawUrl)),
+    );
+    const answered = (e: Exchange) =>
+      e.status != null && e.status >= 200 && e.status < 300;
+    if (legacyTries.length > 0 && legacyTries.every(answered)) {
+      notes.push("旧路由还在答(带弃用提示是正常的:本站已经不用它们取数,只拿来对照)");
+    } else if (legacyTries.length > 0) {
+      notes.push(
+        "旧路由有请求没答上来:兜底靠不住了;keyset 正常的话本站不受影响,旧路由真关了就删掉 lib/gammaClient.ts 的兜底和这个探针",
+      );
+    }
+    c.info(notes.join(";"));
   },
 };
 
@@ -1298,6 +1764,7 @@ export const PROBES: Probe[] = [
   gammaClosedFeedProbe,
   gammaSlugProbe,
   gammaUpdownProbe,
+  gammaKeysetDiffProbe,
   clobHistoryProbe,
   clobBookProbe,
   clobWsProbe,
@@ -1389,7 +1856,12 @@ export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
       }
       rec.end(exchanges);
       const findings = [
-        ...httpFindings(exchanges, { soft: p.soft }),
+        ...httpFindings(exchanges, {
+          soft: p.soft,
+          expectNotices: p.legacyGamma,
+        }),
+        // 取数退回了 gamma 的旧路由:keyset 版没读动(对照探针是故意去问的)。
+        ...(p.legacyGamma ? [] : gammaLegacyFindings(exchanges)),
         ...ctx.findings,
       ];
       if (threw != null) {
