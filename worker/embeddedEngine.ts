@@ -1014,6 +1014,8 @@ export function startAlertEngine(): void {
           { command: "login", description: "🔑 获取网页登录链接" },
           { command: "connect", description: "连接 Telegram 到已登录的网站账户" },
           { command: "card", description: "🎯 市场信号卡：查询任意市场" },
+          { command: "wallet", description: "👛 钱包卡：发钱包地址查评分、战绩、盈亏、大仓" },
+          { command: "holdings", description: "🐋 聪明钱持仓榜前 5" },
           { command: "help", description: "使用说明" },
         ],
       }),
@@ -1021,7 +1023,7 @@ export function startAlertEngine(): void {
     })
       .then((r) => {
         if (!r.ok) throw new Error(`setMyCommands ${r.status}`);
-        console.log("[bot] menu commands registered (/login /connect /card /help)");
+        console.log("[bot] menu commands registered (/login /connect /card /wallet /holdings /help)");
       })
       .catch((e) => console.error("[bot] setMyCommands failed:", e));
     const getUpdatesFn = async (offset: number): Promise<BotUpdate[]> => {

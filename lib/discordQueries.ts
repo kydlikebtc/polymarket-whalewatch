@@ -8,7 +8,7 @@ import { serveMarketCard } from "./marketCardService";
 import { toPublicCard } from "./cardPublicView";
 import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
-import { getWalletStats } from "./walletStats";
+import { getWalletStats, WALLET_PROFILE_LIMITS } from "./walletStats";
 import { queryAlertHitRows, parseAlertHit } from "./alertHits";
 import { buildStrategyFeed } from "./strategyFeed";
 import { buildRecordFeed } from "./recordFeed";
@@ -35,7 +35,7 @@ export async function runDiscordQuery(db: DB, discordId: string, command: string
     const publicDelay = discordPublicDelaySec(), delayLabel = `延迟 ${publicDelay / 60} 分钟`;
     const walletQuery = command === "wallet" || command === "selftest";
     const route = command === "market" ? "market-card" : walletQuery ? "wallet-profile" : "discord-local-query";
-    const limits = command === "market" ? { per: 120, global: 600, cost: 2 } : walletQuery ? { per: 120, global: 400, cost: 3 } : { per: 30, global: 300, cost: 1 };
+    const limits = command === "market" ? { per: 120, global: 600, cost: 2 } : walletQuery ? { per: WALLET_PROFILE_LIMITS.perIp, global: WALLET_PROFILE_LIMITS.global, cost: WALLET_PROFILE_LIMITS.cost } : { per: 30, global: 300, cost: 1 };
     const personal = rateLimit(`${route}:user:${user.id}`, Math.max(1, Math.floor(limits.per * cfg.budgetMultiplier)), 60000, nowSec * 1000, limits.cost);
     const global = rateLimit(`${route}:__all__`, limits.global, 60000, nowSec * 1000, limits.cost);
     if (!personal || !global)

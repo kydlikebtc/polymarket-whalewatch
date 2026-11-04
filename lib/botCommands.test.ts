@@ -1,11 +1,14 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, type Mock } from "vitest";
 import { openDb } from "./db";
 import {
+  BOT_WALLET_HANDLE_HTML,
+  BOT_WALLET_PROMPT_HTML,
   formatMarketCardTg,
   runBotCycle,
   telegramAcceptsButtonUrl,
   type BotUpdate,
 } from "./botCommands";
+import type { WalletCard } from "./botWallet";
 import type { MarketCard } from "./marketCard";
 
 const card = (over: Partial<MarketCard> = {}): MarketCard => ({
@@ -563,5 +566,155 @@ describe("runBotCycle · /login", () => {
     const r = await runBotCycle(db, deps);
     expect(deps.resolve).toHaveBeenCalledWith("fed-september");
     expect(r.cards).toBe(1);
+  });
+});
+
+// --- 钱包卡与持仓榜(2026-11-04,第二轮 N4)--------------------------------
+describe("runBotCycle · 钱包卡与持仓榜", () => {
+  const ADDR = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+  const LOWER = ADDR.toLowerCase();
+  const CID = `0x${"c1".padStart(64, "0")}`;
+
+  const walletCardOf = (address: string): WalletCard => ({
+    address,
+    name: "whale",
+    local: { status: "pool", score: 72, winRate: 0.6, isMarketMaker: false },
+    stats: null,
+    localOnly: null,
+    pnl: null,
+    pnlGap: "failed",
+    holdings: null,
+    holdingsFailed: false,
+    builtAt: 0,
+  });
+
+  const walletDeps = (texts: string[], over: Record<string, unknown> = {}) =>
+    cycleDeps({
+      getUpdatesFn: vi.fn(async () => texts.map((t, i) => upd(i + 1, t, 77))),
+      walletCard: vi.fn(async (address: string) => walletCardOf(address)),
+      publicUrl: "https://ww.example",
+      ...over,
+    }) as ReturnType<typeof cycleDeps> & {
+      walletCard: Mock<(address: string, chatId: number) => Promise<WalletCard>>;
+    };
+
+  const sent = (deps: ReturnType<typeof cycleDeps>) =>
+    deps.send.mock.calls.map((c) => (c as unknown[])[1] as string);
+
+  it("裸地址 → 钱包卡:地址转小写、按发问的 chat 计预算,不走市场解析", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps([`  ${ADDR} `]);
+    const r = await runBotCycle(db, deps);
+    expect(deps.walletCard).toHaveBeenCalledWith(LOWER, 77);
+    expect(deps.resolve).not.toHaveBeenCalled();
+    expect(deps.buildCard).not.toHaveBeenCalled();
+    expect((deps.send.mock.calls[0] as unknown[])[0]).toBe(77);
+    expect(sent(deps)[0]).toContain("👛 <b>钱包 whale</b>");
+    expect(sent(deps)[0]).toContain(`<code>${LOWER}</code>`);
+    expect(sent(deps)[0]).toContain(`<a href="https://ww.example/wallet/${LOWER}">完整档案</a>`);
+    expect(r.cards).toBe(1);
+  });
+
+  it("主页链接、/wallet 加地址也认;/wallet 单发是提示,跟的不是地址回提示,@用户名回怎么拿地址", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps(
+      [
+        `https://polymarket.com/profile/${ADDR}`,
+        `/wallet ${ADDR}`,
+        `/wallet@WhaleWatchBot ${ADDR}`,
+        "/wallet",
+        "/wallet nonsense",
+        "/wallet https://polymarket.com/@whale",
+        "https://polymarket.com/@whale",
+      ],
+      { maxCards: 10 },
+    );
+    const r = await runBotCycle(db, deps);
+    expect(deps.walletCard.mock.calls).toEqual([
+      [LOWER, 77],
+      [LOWER, 77],
+      [LOWER, 77],
+    ]);
+    expect(r).toEqual({ processed: 7, cards: 3 });
+    const msgs = sent(deps);
+    expect(msgs[3]).toBe(BOT_WALLET_PROMPT_HTML);
+    expect(msgs[4]).toBe(`❓ 这不是钱包地址。\n\n${BOT_WALLET_PROMPT_HTML}`);
+    expect(msgs[5]).toBe(BOT_WALLET_HANDLE_HTML);
+    expect(msgs[6]).toBe(BOT_WALLET_HANDLE_HTML);
+    expect(deps.resolve).not.toHaveBeenCalled();
+  });
+
+  it("64 位的 conditionId 仍走市场解析,不当成钱包", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps([CID]);
+    await runBotCycle(db, deps);
+    expect(deps.resolve).toHaveBeenCalledWith(CID);
+    expect(deps.walletCard).not.toHaveBeenCalled();
+  });
+
+  it("钱包卡和市场卡共用每轮的组卡上限,超出的留到下一轮", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps([ADDR, "fed-september", `/wallet ${ADDR}`], { maxCards: 2 });
+    const r = await runBotCycle(db, deps);
+    expect(r).toEqual({ processed: 2, cards: 2 });
+    expect(deps.walletCard).toHaveBeenCalledTimes(1);
+    expect(deps.buildCard).toHaveBeenCalledTimes(1);
+    const off = db
+      .prepare("SELECT value FROM config WHERE key='bot_updates_offset'")
+      .get() as { value: string };
+    expect(off.value).toBe("3");
+  });
+
+  it("组钱包卡抛错:不卡住 offset", async () => {
+    const db = openDb(":memory:");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deps = walletDeps([ADDR, "/help"], {
+      walletCard: vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    });
+    const r = await runBotCycle(db, deps);
+    expect(r.processed).toBe(2);
+    expect(sent(deps)).toHaveLength(1);
+    err.mockRestore();
+  });
+
+  it("/holdings、/top 回持仓榜:只读本地,不占组卡上限", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps(["/holdings", "/top", "/holdings@WhaleWatchBot"], { maxCards: 0 });
+    const r = await runBotCycle(db, deps);
+    expect(r).toEqual({ processed: 3, cards: 0 });
+    for (const m of sent(deps)) {
+      expect(m).toContain("🐋 <b>聪明钱持仓榜</b>");
+      expect(m).toContain("还没有持仓快照");
+      expect(m).toContain('<a href="https://ww.example/holdings">完整持仓榜</a>');
+    }
+  });
+
+  it("帮助文案里有钱包卡和持仓榜", async () => {
+    const db = openDb(":memory:");
+    const deps = walletDeps(["/help"]);
+    await runBotCycle(db, deps);
+    expect(sent(deps)[0]).toContain("👛 发一个<b>钱包地址</b>");
+    expect(sent(deps)[0]).toContain("/holdings");
+  });
+
+  it("没注入时用真的共享服务:引擎没心跳就只读本地,一个上游请求都不打", async () => {
+    const db = openDb(":memory:");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deps = cycleDeps({
+      getUpdatesFn: vi.fn(async () => [upd(1, ADDR, 77)]),
+      nowSec: () => 1_800_000_000,
+    });
+    const r = await runBotCycle(db, deps);
+    expect(r.cards).toBe(1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const msg = sent(deps)[0];
+    expect(msg).toContain(`<code>${LOWER}</code>`);
+    expect(msg).toContain("不在本站的聪明钱池里");
+    expect(msg).toContain("⚠️ 采集引擎状态异常：这次只读了本地缓存");
+    fetchSpy.mockRestore();
+    warn.mockRestore();
   });
 });

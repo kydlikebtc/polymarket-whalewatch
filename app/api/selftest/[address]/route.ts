@@ -2,7 +2,10 @@ import { openDb, type DB } from "../../../../lib/db";
 import { guardExpensive } from "../../../../lib/apiGuard";
 import { subjectFor } from "../../../../lib/actorGuard";
 import { createBoundedCache } from "../../../../lib/boundedCache";
-import { getWalletStats } from "../../../../lib/walletStats";
+import {
+  getWalletStats,
+  WALLET_PROFILE_LIMITS,
+} from "../../../../lib/walletStats";
 import {
   buildSelfTestVerdict,
   readLocalStats,
@@ -23,7 +26,7 @@ const ADDRESS_RE = /^0x[0-9a-f]{40}$/;
 // (一次限流不能把地址钉在旧数据上 24 小时 —— loadHoldings 同纪律)。
 const VERDICT_TTL_MS = 24 * 3600_000;
 const verdictCache = createBoundedCache<SelfTestResponse>(VERDICT_TTL_MS, 2000);
-const PROFILE_LIMITS = { perIp: 120, global: 400, cost: 3 };
+const PROFILE_LIMITS = WALLET_PROFILE_LIMITS;
 
 /** 降级判决:只读本地缓存(readLocalStats 绝不回源),池分位本来就是本地读。 */
 async function localVerdict(

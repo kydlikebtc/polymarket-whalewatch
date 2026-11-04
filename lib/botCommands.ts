@@ -6,12 +6,25 @@ import { foldAlertEscalations } from "./outcomeStats";
 import { cents, esc, usd, urlSeg } from "./tgFormat";
 import type { MarketCard } from "./marketCard";
 import type { ResolveResult } from "./marketCard";
+import { buildBotHoldings, formatBotHoldingsTg } from "./botHoldings";
+import {
+  formatWalletCardTg,
+  isProfileHandle,
+  loadWalletCard,
+  parseWalletInput,
+  telegramSubject,
+  type WalletCard,
+} from "./botWallet";
 
 // Telegram bot 🎯 market-card queries: DM the bot a Polymarket link / market
 // slug / conditionId and get the signal card back as a message. The card
 // composition is lib/marketCard (shared with /api/market — the two surfaces
 // cannot drift); this module owns update polling, command classification and
 // the compact TG rendering.
+//
+// 2026-11-04(第二轮 N4)多两样:发钱包地址(或 polymarket.com/profile/0x… 主页链接)回
+// 一张钱包卡(lib/botWallet,复用档案、战绩、盈亏拆解的共享服务和限流桶,和市场卡共用
+// 每轮的组卡上限);/holdings 回聪明钱持仓榜前 5(lib/botHoldings,只读本地)。
 //
 // Single-poller constraint: Telegram allows ONE getUpdates consumer per bot
 // token — a second engine polling the same token gets 409s. Same caveat as
@@ -35,6 +48,8 @@ export const BOT_HELP_HTML =
   "· market slug（如 fed-september-2026）\n" +
   "· conditionId（0x…64 位）\n" +
   "返回该市场的共识/分歧状态、聪明钱留存敞口、拆单累计、新钱包异常流与本工具告警战绩。\n\n" +
+  "👛 发一个<b>钱包地址</b>（0x 开头 40 位）或它的 Polymarket 主页链接，回一张钱包卡：本站评分档、已结算战绩、盈亏拆解、当前大仓。\n" +
+  "🐋 发送 /holdings 看聪明钱持仓榜前 5。\n\n" +
   "🔑 发送 /login 获取网页登录链接。\n" +
   "🔗 发送 /connect 获取绑定码，将 Telegram 绑定到已登录的网站账户。";
 
@@ -42,6 +57,14 @@ export const BOT_HELP_HTML =
 // message is already treated as a query, so the prompt is the whole flow.
 export const BOT_CARD_PROMPT_HTML =
   "🎯 把 Polymarket <b>市场链接</b> / <b>market slug</b> / <b>conditionId</b> 发给我，立刻返回该市场的信号卡。";
+
+// /wallet 菜单命令:和 /card 一样只是提示 —— 下一条消息里的地址本来就会被认出来。
+export const BOT_WALLET_PROMPT_HTML =
+  "👛 把<b>钱包地址</b>（0x 开头 40 位）或它的 Polymarket 主页链接（polymarket.com/profile/0x…）发给我，回一张钱包卡：本站评分档、已结算战绩、盈亏拆解、当前大仓。";
+
+// polymarket.com/@用户名:换成地址要再问一次上游,bot 不替人问,告诉他怎么拿地址。
+export const BOT_WALLET_HANDLE_HTML =
+  "👛 暂时只认 0x 开头的钱包地址：在对方 Polymarket 主页复制地址发给我，或者发 polymarket.com/profile/0x… 这种链接。";
 
 // --- 登录码签发(2026-09-15 用户体系批次 1)--------------------------------
 //
@@ -341,6 +364,9 @@ export interface BotCycleDeps {
   // Deployed dashboard base URL → the reply's 完整信号卡 deep link, and the
   // base of the /login?c=<code> link handed out by /login.
   publicUrl?: string;
+  // 钱包卡(地址已小写;chatId 定限流主体)。省略 = 用真的共享服务(lib/botWallet)。
+  // 和 buildCard 一样算进 maxCards:都要花上游预算。
+  walletCard?: (address: string, chatId: number) => Promise<WalletCard>;
   // Injection point for tests; defaults to wall clock.
   nowSec?: () => number;
 }
@@ -352,6 +378,13 @@ export async function runBotCycle(
   const { getUpdatesFn, send, buildCard, resolve } = deps;
   const maxCards = deps.maxCards ?? DEFAULT_MAX_CARDS;
   const now = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
+  const walletCard =
+    deps.walletCard ??
+    ((address: string, chatId: number) =>
+      loadWalletCard(db, address, {
+        subject: telegramSubject(db, chatId, now()),
+        nowSec: now(),
+      }));
   const stored = db
     .prepare("SELECT value FROM config WHERE key = ?")
     .get(OFFSET_KEY) as { value: string | null } | undefined;
@@ -373,13 +406,23 @@ export async function runBotCycle(
       processed++;
       continue;
     }
-    const isCommand = /^\/(start|login|help|card|connect|linkaccount)\b/.test(text);
+    const isCommand =
+      /^\/(start|login|help|card|connect|linkaccount|wallet|holdings|top)\b/.test(text);
     const isConnect = /^\/(connect|linkaccount)(?:@[A-Za-z0-9_]+)?(?:\s|$)/.test(text)
       || /^\/start(?:@[A-Za-z0-9_]+)?\s+connect$/.test(text);
     // `/login` and `/start login` are the same action — the latter is what
     // Telegram emits when someone taps the web page's t.me deep link.
     const isLogin = /^\/login\b/.test(text) || /^\/start\s+login\b/.test(text);
-    if (!isCommand && cards >= maxCards) {
+    // 钱包卡:发地址或主页链接,或者 /wallet 后面跟着地址。
+    const walletCmd = /^\/wallet(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/.exec(text);
+    const walletAddr = walletCmd
+      ? parseWalletInput(walletCmd[1] ?? "")
+      : isCommand
+        ? null
+        : parseWalletInput(text);
+    // A query costs upstream budget: a market lookup, or a wallet card.
+    const isQuery = walletAddr != null || !isCommand;
+    if (isQuery && cards >= maxCards) {
       // Budget spent: leave THIS update (and everything after) for the next
       // cycle by pointing the offset at it.
       nextOffset = u.update_id;
@@ -389,7 +432,15 @@ export async function runBotCycle(
     // back): a send failure logs, the offset still advances — the user can
     // simply re-ask.
     try {
-      if (isCommand) {
+      if (walletAddr) {
+        cards++;
+        await send(
+          chatId,
+          formatWalletCardTg(await walletCard(walletAddr, chatId), {
+            publicUrl: deps.publicUrl,
+          }),
+        );
+      } else if (isCommand) {
         let reply: BotReply;
         if (isConnect) {
           reply = buildConnectionReply(db, u.message!, now());
@@ -403,10 +454,28 @@ export async function runBotCycle(
           );
         } else if (/^\/card\b/.test(text)) {
           reply = { html: BOT_CARD_PROMPT_HTML };
+        } else if (walletCmd) {
+          const arg = (walletCmd[1] ?? "").trim();
+          reply = {
+            html: !arg
+              ? BOT_WALLET_PROMPT_HTML
+              : isProfileHandle(arg)
+                ? BOT_WALLET_HANDLE_HTML
+                : `❓ 这不是钱包地址。\n\n${BOT_WALLET_PROMPT_HTML}`,
+          };
+        } else if (/^\/(holdings|top)\b/.test(text)) {
+          reply = {
+            html: formatBotHoldingsTg(buildBotHoldings(db, now()), {
+              publicUrl: deps.publicUrl,
+              nowSec: now(),
+            }),
+          };
         } else {
           reply = { html: BOT_HELP_HTML };
         }
         await send(chatId, reply.html, reply.buttons);
+      } else if (isProfileHandle(text)) {
+        await send(chatId, BOT_WALLET_HANDLE_HTML);
       } else {
         const r = await resolve(text);
         if (r.kind === "cid") {
