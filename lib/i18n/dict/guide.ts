@@ -193,6 +193,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
   "「变动」页看谁刚动了：每张快照和每个钱包的上一份比，列出 $1,000 以上的新开、加仓、减仓、清仓，可以按动作、时间、金额筛。":
     "The Moves view shows who just moved: each snapshot is compared with every wallet's previous one, and opens, adds, trims and exits of $1,000 or more are listed, filterable by kind, window and size.",
+  "排在前 50 个的市场标出 UMA 结算进度（挑战期、被质疑、UMA 投票、链上已结算），引擎每 10 分钟查一次；「结算进度」筛「结算中」只看在挑战期或争议中的。":
+    "The top 50 markets show their UMA resolution progress (challenge window, challenged, UMA vote, resolved on-chain), checked by the engine every 10 minutes; set “Resolution” to “Resolving” to see only those in the challenge window or disputed.",
   "这是持仓快照，不是信号：不推送、不进战绩；要当信号用，得先像共识那样跑一段验证期。":
     "This is a holdings snapshot, not a signal: it is not pushed and not part of any record. Using it as a signal would first need a validation period, as consensus had.",
   "持仓 ≠ 刚买：共识页看窗口内的净买入（流量），这里看此刻拿着的仓（存量），同一个市场两页可能说法不同。":
@@ -201,6 +203,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Unrealized P&L uses the price at snapshot time and is a paper number; the average entry excludes fees, the same cost basis as the P&L.",
   "仓没读到不等于清仓：取数失败、只取到一部分、市场已结算、整本读回来是空的，都不记清仓；下一次读到发现是上一份漏读的，那笔清仓会撤掉。":
     "A position missing from a read is not an exit: a failed or partial fetch, a settled market or a book that came back empty records none, and an exit the next read shows was missed is withdrawn.",
+  "结算标记只是展示：提议不是结果，挑战期内可被质疑，预计结算时间是上游估计；本站的战绩和结算判定都不看它。":
+    "The resolution marks are display only: a proposal is not the outcome and can be challenged during the window, and the expected time is an upstream estimate; neither this site's record nor its settlement looks at them.",
 
   // -------- 聪明钱发现
   "聪明钱从哪来：证据漏斗 → 准入闸 → 白名单池，全程可审计。":
@@ -354,16 +358,16 @@ export const DICT_GUIDE: Record<string, string> = {
     "Heartbeats of every polling loop, recent cycle metrics, stalled-loop callouts; the continuous-coverage clock (with the 30-day gate achievement on record).",
   "上游数据延迟：Polymarket Data API 自报的各类数据落后多久，此刻一格，外加近 24 小时的曲线（引擎每分钟记一行）——页面数据看起来旧时，分得清是上游慢了还是本站的循环停了，也看得到页面关着的时候上游慢没慢过。":
     "Upstream data lag: how far behind each Polymarket Data API feed says it is — a live reading plus a 24-hour curve (the engine records a row every minute) — so when figures look stale you can tell a slow upstream from a stalled loop here, and see whether upstream was slow while the page was closed.",
-  "展示页的数据：持仓快照、组合单、未平仓量三条不打心跳的循环单列一块——上一轮什么时候跑的、失败多少、页面上的数据多旧；过了各页面自己标「数据旧了」的那条线就标红。":
-    "Display-page data: the three loops that send no heartbeat — holdings snapshot, combos, open interest — get their own block: when the last run happened, how much of it failed, and how old the data on the page is; it turns red past the line each page itself uses to flag its data as old.",
+  "展示页的数据：持仓快照、组合单、未平仓量、重仓市场结算进度四条不打心跳的循环单列一块——上一轮什么时候跑的、失败多少、页面上的数据多旧；过了各页面自己标「数据旧了」的那条线就标红。":
+    "Display-page data: the four loops that send no heartbeat — holdings snapshot, combos, open interest, and the resolution progress of top holdings — get their own block: when the last run happened, how much of it failed, and how old the data on the page is; it turns red past the line each page itself uses to flag its data as old.",
   "不进导航（避免拿绿灯占注意力），从 /manage 或直接输 URL 进入；嵌入卡 /embed/status 可外挂到监控墙。":
     "Not in the nav (a green light shouldn't occupy attention) — enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
   "连续性时钟是数据资格声明：战绩类结论的样本从时钟起点起算——断档期间的信号不是没发，是不计入连续记录。":
     "The continuity clock is a data-qualification statement: record-type conclusions sample from the clock's start — signals during outages weren't unsent, they just don't count toward the continuous record.",
   "上游延迟是 Polymarket 自报的读数，不是本站测的；超过 2 分钟标红、快照旧于 10 分钟不作数，两条线都是本站定的。上游慢了 ≠ 本站停了——那要看心跳表。":
     "Upstream lag is Polymarket's own reading, not something this site measures; it turns red past 2 minutes, and a snapshot older than 10 minutes doesn't count — both lines are this site's own. A slow upstream ≠ a stalled site: that's what the heartbeat table is for.",
-  "展示页的数据不计入页头的整体状态：那三条循环停了，持仓榜、组合单雷达、脉搏的未平仓量会停在旧数据上，但告警、信号和投递照常，所以 /api/health 不变红——页头只是不再说「全部」正常，另起一条红条点名。":
-    "Display-page data isn't counted in the overall status at the top: if those three loops stop, the holdings board, the combo radar and Pulse's open interest stay on old data, but alerts, signals and deliveries carry on, so /api/health doesn't turn red — the headline just stops saying “all” is operational and a red strip names the stale ones.",
+  "展示页的数据不计入页头的整体状态：那几条循环停了，持仓榜（连同它的结算标记）、组合单雷达、脉搏的未平仓量会停在旧数据上，但告警、信号和投递照常，所以 /api/health 不变红——页头只是不再说「全部」正常，另起一条红条点名。":
+    "Display-page data isn't counted in the overall status at the top: if those loops stop, the holdings board (with its resolution marks), the combo radar and Pulse's open interest stay on old data, but alerts, signals and deliveries carry on, so /api/health doesn't turn red — the headline just stops saying “all” is operational and a red strip names the stale ones.",
 
   // -------- 订阅方 API
   "把信号接进你自己的系统——API key、webhook、数据集与 MCP。":

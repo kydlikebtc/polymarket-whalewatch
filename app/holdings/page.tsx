@@ -19,9 +19,12 @@ import {
   MOVES_KEEP_DAYS,
   RANK_CAP_USD,
   ROWS_PER_WALLET,
+  SETTLE_FILTERS,
+  SETTLE_TOP_MARKETS,
   STALE_AFTER_HOURS,
   WALLET_FLOOR_USD,
   type HoldFilter,
+  type SettleFilter,
 } from "../../lib/holdingsRules";
 import type {
   HoldingMarket,
@@ -48,12 +51,15 @@ import {
   replaceUrlQuery,
 } from "../urlQuery";
 import MovesSection from "./MovesSection";
+import { SettlementMark, SettlementNote } from "./SettlementMark";
+import { majorSideIndex } from "./settlementAlign";
 
 // 聪明钱持仓榜(2026-11-03)。共识页从窗口内的成交出发(谁刚买),这里从当前持仓
 // 出发(谁押着不放):引擎每小时把白名单钱包的未平仓位拍一次快照(lib/smartPositions),
 // 这页只读那张快照,按市场汇总两边。**只展示**:不发信号、不进战绩。
 // 「变动」视图(2026-11-04,./MovesSection)列每张快照和上一张比出来的新开、加仓、
-// 减仓、清仓(lib/positionMoves)。
+// 减仓、清仓(lib/positionMoves)。前列市场标出 UMA 结算进度(2026-11-04,
+// ./SettlementMark,lib/holdingsSettlement)。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -318,6 +324,7 @@ function MarketDetail({
 
 const HOLD_SET: readonly HoldFilter[] = HOLD_FILTERS;
 const MIN_SET: readonly number[] = MIN_WALLET_CHOICES;
+const SETTLE_SET: readonly SettleFilter[] = SETTLE_FILTERS;
 
 type HoldingsView = "board" | "moves";
 const VIEW_SET: readonly HoldingsView[] = ["board", "moves"];
@@ -327,6 +334,7 @@ export default function HoldingsPage() {
   const [view, setView] = useState<HoldingsView>("board");
   const [hold, setHold] = useState<HoldFilter>("all");
   const [minWallets, setMinWallets] = useState<number>(DEFAULT_MIN_WALLETS);
+  const [settle, setSettle] = useState<SettleFilter>("all");
   const [query, setQuery] = useState("");
   // 搜索框打字时不每个字都请求:停 300ms 再拉。
   const [q, setQ] = useState("");
@@ -346,6 +354,8 @@ export default function HoldingsPage() {
     if (qHold != null) setHold(qHold);
     const qMin = parseChoiceParam(p.get("min"), MIN_SET);
     if (qMin != null) setMinWallets(qMin);
+    const qSettle = parseChoiceParam(p.get("settle"), SETTLE_SET);
+    if (qSettle != null) setSettle(qSettle);
     const qq = (p.get("q") ?? "").slice(0, 80);
     setQuery(qq);
     setQ(qq);
@@ -364,16 +374,18 @@ export default function HoldingsPage() {
       buildQueryString([
         ["hold", hold !== "all" ? hold : null],
         ["min", minWallets !== DEFAULT_MIN_WALLETS ? String(minWallets) : null],
+        ["settle", settle !== "all" ? settle : null],
         ["q", q || null],
       ]),
     );
-  }, [urlReady, view, hold, minWallets, q]);
+  }, [urlReady, view, hold, minWallets, settle, q]);
 
   const load = useCallback(async () => {
     const reqId = ++activeReq.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams({ hold, min: String(minWallets) });
+      if (settle !== "all") qs.set("settle", settle);
       if (q) qs.set("q", q);
       const res = await fetch(`/api/holdings?${qs.toString()}`, {
         cache: "no-store",
@@ -393,7 +405,7 @@ export default function HoldingsPage() {
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
-  }, [hold, minWallets, q]);
+  }, [hold, minWallets, settle, q]);
 
   useEffect(() => {
     if (!urlReady || view !== "board") return;
@@ -504,6 +516,12 @@ export default function HoldingsPage() {
                 { cap: usd(RANK_CAP_USD) },
               )}
             </p>
+            <p>
+              {t(
+                "排在前 {n} 个的市场标出 UMA 结算进度：挑战期 = 已有人提议结果、还能被质疑；被质疑 = 首个提议被质疑、等重新提议；UMA 投票 = 重新提议又被质疑。提议不是结果，战绩和结算判定都不看它。",
+                { n: SETTLE_TOP_MARKETS },
+              )}
+            </p>
           </CaveatChip>
         }
         desc={t(
@@ -560,6 +578,30 @@ export default function HoldingsPage() {
             }))}
           />
         </div>
+        <div className="filter-row">
+          <span className="filter-row__label">{t("结算进度")}</span>
+          <Segmented<SettleFilter>
+            ariaLabel={t("结算进度")}
+            value={settle}
+            onChange={setSettle}
+            options={[
+              { label: t("全部"), value: "all" },
+              {
+                label: (
+                  <span
+                    title={t(
+                      "持仓榜前 {n} 个市场里，在挑战期、被质疑或交了 UMA 投票的",
+                      { n: SETTLE_TOP_MARKETS },
+                    )}
+                  >
+                    {t("结算中")}
+                  </span>
+                ),
+                value: "active",
+              },
+            ]}
+          />
+        </div>
         <span className="filter-bar__right">
           <input
             className="ds-input"
@@ -611,12 +653,27 @@ export default function HoldingsPage() {
               : t("上一轮快照一个钱包的持仓都没取到，10 分钟后自动重试。")}
         </StateBlock>
       ) : data.total === 0 ? (
-        <div className="ds-empty">
-          <div>{t("没有符合条件的市场")}</div>
-          <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
-            {t("把最少钱包降到 ≥1 个、换回「全部」，或换个搜索词再看。")}
+        settle === "active" ? (
+          <div className="ds-empty">
+            <div>
+              {t("持仓榜前 {n} 个市场里，眼下没有在挑战期或争议中的", {
+                n: data.settlement.topMarkets,
+              })}
+            </div>
+            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+              {data.settlement.checkedAt == null
+                ? t("结算进度还没查过，引擎启动约 5 分钟后查第一轮。")
+                : t("把「结算进度」切回「全部」看整张榜。")}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="ds-empty">
+            <div>{t("没有符合条件的市场")}</div>
+            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+              {t("把最少钱包降到 ≥1 个、换回「全部」，或换个搜索词再看。")}
+            </div>
+          </div>
+        )
       ) : (
         <div
           className="ds-card"
@@ -715,6 +772,14 @@ export default function HoldingsPage() {
                                 color: "var(--ww-text-muted)",
                               }}
                             >
+                              {m.settlement && (
+                                <SettlementMark
+                                  s={m.settlement}
+                                  majorIndex={majorSideIndex(m.sides)}
+                                  t={t}
+                                  lang={lang}
+                                />
+                              )}
                               {m.endDate && (
                                 <span>
                                   {t("{date} 结束", { date: m.endDate })}
@@ -852,6 +917,7 @@ export default function HoldingsPage() {
               </div>
             ) : null}
           </div>
+          <SettlementNote o={data.settlement} t={t} lang={lang} />
         </div>
       )}
     </main>

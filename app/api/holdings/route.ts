@@ -1,5 +1,7 @@
 import { lookupWallets } from "../../../lib/bigWinners";
 import { openDb } from "../../../lib/db";
+import { SETTLE_FILTERS, type SettleFilter } from "../../../lib/holdingsRules";
+import { isSettling, settlementView } from "../../../lib/holdingsSettlement";
 import {
   DEFAULT_MIN_WALLETS,
   filterHoldings,
@@ -19,7 +21,8 @@ export const dynamic = "force-dynamic";
 // 聪明钱持仓榜(/holdings,2026-11-03)。只读本地库,**零上游**:快照由引擎每小时
 // 拍一次(lib/smartPositions.ts)。汇总结果按「最新快照时刻 + 行数」记一份
 // (loadHoldingsAggregate,与对外的 /api/holdings-board 共用);筛选、搜索、本站
-// 读数每次现算。
+// 读数每次现算。前列市场的 UMA 结算进度(2026-11-04)也是引擎查好存在本地的
+// (lib/holdingsSettlement.ts),这里只读表。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -27,11 +30,13 @@ export async function GET(req: Request) {
   const minRaw = url.searchParams.get("min");
   const minWallets = minRaw == null ? DEFAULT_MIN_WALLETS : Number(minRaw);
   const q = (url.searchParams.get("q") ?? "").slice(0, 80);
+  const settle = (url.searchParams.get("settle") ?? "all") as SettleFilter;
   if (
     !HOLD_FILTERS.includes(hold) ||
-    !(MIN_WALLET_CHOICES as readonly number[]).includes(minWallets)
+    !(MIN_WALLET_CHOICES as readonly number[]).includes(minWallets) ||
+    !SETTLE_FILTERS.includes(settle)
   ) {
-    return Response.json({ error: "bad hold or min" }, { status: 400 });
+    return Response.json({ error: "bad hold, min or settle" }, { status: 400 });
   }
   let db: ReturnType<typeof openDb> | null = null;
   try {
@@ -43,8 +48,16 @@ export async function GET(req: Request) {
     const snapshotAt =
       memo.snapshotAt ??
       (lastRun && lastRun.ok > 0 ? lastRun.finishedAt : null);
+    // 结算进度只给持仓榜前列(默认排序)的市场;「结算中」只看其中在挑战期或争议中的。
+    const settlement = settlementView(db, memo.markets, nowSec);
+    const settleOf = (cid: string) =>
+      settlement.byMarket.get(cid.toLowerCase()) ?? null;
+    const pool =
+      settle === "active"
+        ? memo.markets.filter((m) => isSettling(settleOf(m.conditionId)))
+        : memo.markets;
     // 持有时长按快照时刻算:同一张快照,什么时候打开页面,筛出来的都一样。
-    const view = filterHoldings(memo.markets, {
+    const view = filterHoldings(pool, {
       hold,
       minWallets,
       q,
@@ -62,6 +75,7 @@ export async function GET(req: Request) {
     // 复制一份再补本站读数:memo 里的汇总结果不动。
     const markets = view.markets.map((m) => ({
       ...m,
+      settlement: settleOf(m.conditionId),
       sides: m.sides.map((s) => ({
         ...s,
         wallets: s.wallets.slice(0, WALLETS_PER_SIDE).map((w) => {
@@ -86,6 +100,8 @@ export async function GET(req: Request) {
       hold,
       minWallets,
       q,
+      settle,
+      settlement: settlement.overview,
       total: view.total,
       walletsInPlay: memo.walletsInPlay,
       markets,
