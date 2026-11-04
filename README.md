@@ -214,7 +214,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 2114 tests across 163 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (83 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (84 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -256,6 +256,7 @@ State lives in one SQLite file (83 tables). Most of it is **rebuildable cache** 
 - [x] Open interest on `/pulse` (tab 06, Data API v2 `/v2/oi`): once a day, after the previous day's trades are aggregated, the engine reads open interest for every market that traded in the last 3 days; the tab ranks binary markets by the day's change or by volume, with change ÷ volume read as new money, changing hands, money out or mixed. Neg-risk markets, whose open interest moves with price, are counted and left out. Display only: nothing is pushed or scored
 - [x] All-in PnL beside the score: the dossier's net PnL card, the `/discovery` pool table and the whitelist dialog show `economic_pnl` (after fees, with rebates and rewards) next to the net PnL the score uses. Same upstream request, display only
 - [x] Holdings moves (`/holdings` → Moves, `/api/holdings-moves`): every hourly snapshot is compared with each pool wallet's previous one, and opens, adds, trims and exits of $1k or more are kept for 30 days. Failed, partial or emptied reads, settled markets and reads that disagree with each other are not counted as exits, and an exit the next read shows was missed is withdrawn. Display only: nothing is pushed or scored
+- [x] Holdings signal validation (`/manage` → 阈值重推): each market side's first day with two or more pool wallets in the daily archive is entered at that snapshot and followed to 1, 3 and 7 days and to settlement, after taker fees, with errors clustered by market. Only the hold-to-settlement 95% interval counts toward deciding whether the board ever becomes a signal; the report publishes nothing
 - [ ] Accumulation → Telegram alerts (stateful, tier-crossing dedup)
 - [ ] Event-level accumulation across correlated sub-markets
 

@@ -38,6 +38,35 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-04 — Holdings signal validation: would following the board have paid?
+
+The holdings board is display only, and the plan's first gate (around 11-17) decides whether it becomes a
+signal. This batch builds the evidence for that decision, with the rules fixed before any result is seen.
+
+- **The events.** Each market side's first day in the daily archive (`smart_positions_daily`: sides held by
+  two or more pool wallets at the day's last snapshot, completed UTC days only) is one event, entered at that
+  snapshot. Sides already in the archive on its first day are counted but not used, since nobody knows when
+  they formed. An event that follows a day with no archive at all is kept and counted. A side is judged only
+  once, so the archive's 180-day rolling delete cannot make an old side appear again.
+- **The prices.** An hourly engine loop asks gamma for each market's token, taker fee rate and settlement,
+  and reads the CLOB price history once the 1-, 3- and 7-day marks are due (up to 200 markets and 120 series
+  a pass; a backlog drains on later passes). The entry is the last price at or before the snapshot, up to 6
+  hours back and never after it, and otherwise the snapshot's own price. A mark is the last price at or before
+  it; a market that stopped trading before the mark and has since settled marks at its settlement price.
+  Settlement is gamma's `closed` outside a UMA dispute. The rows live in `holdings_signal_events`.
+- **The report.** `/manage` → 阈值重推 gains a holdings signal validation card
+  (`/api/admin/holdings-validation`: admin token, no upstream call, downloadable as JSON). Each event scores
+  the mark or settlement minus the entry minus the taker fee, rate × p × (1 − p): the buy is always charged,
+  a sale at a mark is charged too, and holding to settlement is not, since redemption is free. Events whose
+  fee rate is unknown are left out rather than priced at zero, and the spread is not modelled. Errors are
+  clustered by market. Only the hold-to-settlement 95% interval is read; the three marks are supporting
+  evidence, Bonferroni-corrected together, and nothing is read below 30 markets. Breakdowns by wallet count,
+  entry price and whether the latest wallet entered within 48 hours are shown without a verdict. The card's
+  first line says what the reading means under the plan's rule: publish only if the interval is above zero.
+
+Research only: nothing is pushed, scored or published, and no published number changes. The database has one
+more table (84), and the suite is now 3592 tests across 283 files.
+
 ### 2026-11-04 — Holdings moves: what the pool opened, added, trimmed and exited
 
 `/holdings` showed who is holding; nothing showed who just moved. The hourly snapshot already reads every
