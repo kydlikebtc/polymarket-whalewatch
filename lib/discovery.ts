@@ -12,7 +12,11 @@ import { excludeContestedFromConsensus } from "./marketSignals";
 import { aggregate } from "./accumulate";
 import { dedupKey, notionalUsd } from "./trades";
 import { getWalletAges } from "./walletAge";
-import { fetchWithRetry } from "./fetchWithRetry";
+import {
+  fetchGammaPage,
+  KEYSET_MAX_LIMIT,
+  type GammaFetcher,
+} from "./gammaClient";
 
 // ---------------------------------------------------------------------------
 // Firehose discovery: the consensus loop already pulls the full $2k-floor 6h
@@ -348,41 +352,39 @@ const BACKFILL_CHUNK = 20;
 // Per-pass ceiling on gamma requests; the remainder heals on later cycles.
 const BACKFILL_MAX_IDS = 100;
 
-const GAMMA_API = "https://gamma-api.polymarket.com";
-
 // The slice of a gamma /markets row the backfill needs. Field shapes verified
 // live (2026-07-10): `question` is the market title, `slug` the market slug,
-// `events[0].slug` the event slug.
+// `events[0].slug` the event slug. The keyset route serves the same rows.
 export interface MarketContext {
   title: string;
   slug: string | null;
   eventSlug: string | null;
 }
 
-type ContextFetcher = (url: string) => Promise<Response>;
+/** Injectable for tests; production uses lib/gammaClient's default fetcher. */
+type ContextFetcher = GammaFetcher;
 
 async function sweepMarketContexts(
   ids: string[],
-  extraQs: string,
+  closed: boolean,
   out: Record<string, MarketContext>,
-  fetcher: ContextFetcher,
+  fetcher: ContextFetcher | undefined,
 ): Promise<void> {
   for (let i = 0; i < ids.length; i += BACKFILL_CHUNK) {
     const chunk = ids.slice(i, i + BACKFILL_CHUNK);
-    const qs =
-      chunk.map((c) => `condition_ids=${encodeURIComponent(c)}`).join("&") +
-      extraQs;
     try {
-      const res = await fetcher(`${GAMMA_API}/markets?${qs}`);
-      if (!res.ok) {
-        console.warn(
-          `[discovery] backfill chunk failed (${res.status}), skipping ${chunk.length} ids`,
-        );
-        continue;
-      }
-      const raw = await res.json();
-      if (!Array.isArray(raw)) continue;
-      for (const row of raw as Record<string, unknown>[]) {
+      // /markets/keyset first, the deprecated /markets only if keyset fails
+      // (lib/gammaClient.ts). A chunk both routes fail is skipped.
+      const { rows } = await fetchGammaPage(
+        "markets",
+        {
+          condition_ids: chunk,
+          closed: closed ? true : null,
+          limit: KEYSET_MAX_LIMIT,
+        },
+        { label: "evidenceBackfill", fetcher },
+      );
+      for (const row of rows) {
         const cid = typeof row.conditionId === "string" ? row.conditionId : "";
         const question = typeof row.question === "string" ? row.question : "";
         if (!cid || !question) continue;
@@ -398,8 +400,7 @@ async function sweepMarketContexts(
       }
     } catch (e) {
       console.warn(
-        `[discovery] backfill chunk error, skipping ${chunk.length} ids:`,
-        e,
+        `[discovery] backfill chunk failed, skipping ${chunk.length} ids: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }
@@ -434,8 +435,7 @@ export async function backfillEvidenceMarketContext(
     nowSec = Math.floor(Date.now() / 1000),
     windowSec = BACKFILL_WINDOW_SEC,
     maxIds = BACKFILL_MAX_IDS,
-    fetcher = (url: string) =>
-      fetchWithRetry(url, { timeoutMs: 10_000, label: "evidenceBackfill" }),
+    fetcher,
   } = opts;
   const rows = db
     .prepare(
@@ -447,10 +447,10 @@ export async function backfillEvidenceMarketContext(
   const ids = rows.map((r) => r.condition_id).slice(0, maxIds);
 
   const contexts: Record<string, MarketContext> = {};
-  await sweepMarketContexts(ids, "", contexts, fetcher);
+  await sweepMarketContexts(ids, false, contexts, fetcher);
   const missing = ids.filter((c) => !contexts[c]);
   if (missing.length > 0) {
-    await sweepMarketContexts(missing, "&closed=true", contexts, fetcher);
+    await sweepMarketContexts(missing, true, contexts, fetcher);
   }
 
   const upd = db.prepare(

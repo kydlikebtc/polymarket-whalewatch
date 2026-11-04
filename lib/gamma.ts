@@ -1,11 +1,12 @@
 import type { DB } from "./db";
-import { fetchWithRetry } from "./fetchWithRetry";
 import { parseFeeSchedule, type FeeSchedule } from "./fees";
-
-const GAMMA_API = "https://gamma-api.polymarket.com";
+import { fetchGammaPage, KEYSET_MAX_LIMIT } from "./gammaClient";
 
 // The markets endpoint accepts repeated condition_ids params; keep chunks small
-// so URLs stay short and one bad chunk fails independently.
+// so URLs stay short and one bad chunk fails independently. Requests go through
+// lib/gammaClient.ts: /markets/keyset and /events/keyset first, the deprecated
+// /markets and /events only when keyset fails (gamma's sunset date for those,
+// 2026-05-01, has already passed).
 const CHUNK = 20;
 
 // Normalized market metadata for enrichment. Field-shape notes (verified live):
@@ -213,16 +214,17 @@ function normalize(row: Record<string, unknown>): MarketMeta | null {
   };
 }
 
-// One chunked sweep over /markets with an optional extra query-string suffix,
-// merging normalized rows into `out`. A failing chunk (transient 5xx /
-// timeout) is skipped, not thrown: the markets it covered simply stay absent
-// so callers retry them later, while every other chunk's results are kept.
+// One chunked sweep over /markets (open markets, or closed ones with
+// `closed`), merging normalized rows into `out`. A failing chunk (transient
+// 5xx / timeout on both routes) is skipped, not thrown: the markets it covered
+// simply stay absent so callers retry them later, while every other chunk's
+// results are kept.
 async function sweepMarkets(
   ids: string[],
-  extraQs: string,
+  closed: boolean,
   out: Record<string, MarketMeta>,
 ): Promise<void> {
-  await sweepMarketRows(ids, extraQs, (row) => {
+  await sweepMarketRows(ids, closed, (row) => {
     const meta = normalize(row);
     if (meta) out[meta.conditionId] = meta;
   });
@@ -232,35 +234,28 @@ async function sweepMarkets(
 // fails its chunk exactly as before (the chunk is skipped with a warning).
 async function sweepMarketRows(
   ids: string[],
-  extraQs: string,
+  closed: boolean,
   onRow: (row: Record<string, unknown>) => void,
 ): Promise<void> {
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
-    const qs =
-      chunk.map((c) => `condition_ids=${encodeURIComponent(c)}`).join("&") +
-      extraQs;
     try {
-      // Shared transient-5xx retry: a chunk is only skipped once retries are
-      // exhausted (or the failure is non-transient).
-      const res = await fetchWithRetry(`${GAMMA_API}/markets?${qs}`, {
-        timeoutMs: 10_000,
-        headers: { "User-Agent": "polymarket-monitor" },
-        label: "gamma",
-      });
-      if (!res.ok) {
-        console.warn(
-          `[gamma] chunk fetch failed (${res.status}), skipping ${chunk.length} ids`,
-        );
-        continue;
-      }
-      const raw = await res.json();
-      if (!Array.isArray(raw)) continue;
-      for (const row of raw) onRow(row as Record<string, unknown>);
+      // Shared transient-5xx retry on each route: a chunk is only skipped once
+      // keyset AND the legacy fallback have both failed. keyset defaults to
+      // limit 20, so the limit is spelled out even though a chunk is 20 ids.
+      const { rows } = await fetchGammaPage(
+        "markets",
+        {
+          condition_ids: chunk,
+          closed: closed ? true : null,
+          limit: KEYSET_MAX_LIMIT,
+        },
+        { label: "gamma" },
+      );
+      for (const row of rows) onRow(row);
     } catch (e) {
       console.warn(
-        `[gamma] chunk fetch error, skipping ${chunk.length} ids:`,
-        e,
+        `[gamma] chunk fetch failed, skipping ${chunk.length} ids: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }
@@ -272,14 +267,15 @@ export async function fetchMarketMeta(
   const distinct = [...new Set(conditionIds.filter(Boolean))];
   const out: Record<string, MarketMeta> = {};
   // Verified live: /markets EXCLUDES closed markets unless closed=true is
-  // passed explicitly — a settled market returns 0 rows on the plain query.
+  // passed explicitly — a settled market returns 0 rows on the plain query
+  // (/markets/keyset behaves the same, checked 2026-11-04).
   // So: first sweep gets open markets, and whatever is still missing gets a
   // second closed=true sweep. Without this, settlement backfill (which needs
   // closed markets by definition) would never resolve anything.
-  await sweepMarkets(distinct, "", out);
+  await sweepMarkets(distinct, false, out);
   const missing = distinct.filter((c) => !out[c]);
   if (missing.length > 0) {
-    await sweepMarkets(missing, "&closed=true", out);
+    await sweepMarkets(missing, true, out);
   }
   return out;
 }
@@ -305,10 +301,10 @@ export async function fetchNegRiskFlags(
       typeof row.conditionId === "string" ? row.conditionId.toLowerCase() : "";
     if (cid !== "" && typeof row.negRisk === "boolean") out[cid] = row.negRisk;
   };
-  await sweepMarketRows(distinct, "", take);
+  await sweepMarketRows(distinct, false, take);
   const missing = distinct.filter((c) => !(c in out));
   if (missing.length > 0) {
-    await sweepMarketRows(missing, "&closed=true", take);
+    await sweepMarketRows(missing, true, take);
   }
   return out;
 }
@@ -493,23 +489,20 @@ export async function fetchEventCategories(
   const out: Record<string, { category: string; subcategory: string }> = {};
   for (let i = 0; i < distinct.length; i += CHUNK) {
     const chunk = distinct.slice(i, i + CHUNK);
-    const qs = chunk.map((s) => `slug=${encodeURIComponent(s)}`).join("&");
     try {
-      const res = await fetch(`${GAMMA_API}/events?${qs}`, {
-        signal: AbortSignal.timeout(10_000),
-        headers: { "User-Agent": "polymarket-monitor" },
-      });
-      if (!res.ok) {
-        console.warn(
-          `[gamma] events chunk failed (${res.status}), skipping ${chunk.length} slugs`,
-        );
-        continue;
-      }
-      const raw = await res.json();
-      if (!Array.isArray(raw)) continue;
+      // /events/keyset without `closed` answers open and ended events alike
+      // (so did the legacy /events?slug=), so one sweep covers both.
+      const { rows } = await fetchGammaPage(
+        "events",
+        { slug: chunk, limit: KEYSET_MAX_LIMIT },
+        { label: "eventCategories" },
+      );
       // Successful chunk: every requested slug is now KNOWN (possibly "").
       for (const s of chunk) out[s] = { category: "", subcategory: "" };
-      for (const ev of raw) {
+      for (const ev of rows as {
+        slug?: unknown;
+        tags?: unknown;
+      }[]) {
         const slug = typeof ev?.slug === "string" ? ev.slug : null;
         if (!slug || !(slug in out)) continue;
         const labels: string[] = Array.isArray(ev?.tags)
@@ -526,8 +519,7 @@ export async function fetchEventCategories(
       }
     } catch (e) {
       console.warn(
-        `[gamma] events chunk error, skipping ${chunk.length} slugs:`,
-        e,
+        `[gamma] events chunk failed, skipping ${chunk.length} slugs: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }

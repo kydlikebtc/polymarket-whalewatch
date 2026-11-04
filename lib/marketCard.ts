@@ -15,7 +15,11 @@ import {
 } from "./marketBrief";
 import { parseAlertHit, type AlertHit, type AlertHitRow } from "./alertHits";
 import { buildPulse, type PulseBoardTag } from "./marketPulse";
-import { fetchWithRetry } from "./fetchWithRetry";
+import {
+  fetchGammaPage,
+  type GammaFetcher,
+  type GammaRow,
+} from "./gammaClient";
 import { consensusFoldKey } from "./outcomeStats";
 
 /**
@@ -282,8 +286,6 @@ export async function buildMarketCard(
 // candidates (an event holds many markets; guessing would show the wrong one).
 // ---------------------------------------------------------------------------
 
-const GAMMA = "https://gamma-api.polymarket.com";
-
 type GammaMarket = { conditionId?: string; question?: string };
 
 export type ResolveResult =
@@ -294,34 +296,51 @@ export type ResolveResult =
     }
   | { kind: "error"; message: string };
 
+/**
+ * gamma 回来的行里 slug 与所查相同的那一行(不分大小写)。按 slug 查本该只回
+ * 这一行;多核对一步,是防上游哪天不认这个过滤条件、回一页无关的行 —— 那样
+ * 宁可说「没找到」,也不把别的市场当成用户要的。
+ */
+function rowWithSlug(rows: GammaRow[], slug: string): GammaRow | undefined {
+  const want = slug.toLowerCase();
+  return rows.find(
+    (r) => typeof r.slug === "string" && r.slug.toLowerCase() === want,
+  );
+}
+
 export async function resolveMarketInput(
   input: string,
-  fetchJson: (url: string) => Promise<unknown> = async (url) => {
-    const res = await fetchWithRetry(url, {
-      timeoutMs: 10_000,
-      label: "resolveMarket",
-    });
-    if (!res.ok) throw new Error(`gamma ${res.status}`);
-    return res.json();
-  },
+  /** 测试用;默认走 lib/gammaClient 的取数(keyset 先、旧路由兜底)。 */
+  fetcher?: GammaFetcher,
 ): Promise<ResolveResult> {
   const parsed = parseMarketInput(input);
   if (!parsed) return { kind: "error", message: "empty input" };
   if (parsed.kind === "cid") return { kind: "cid", conditionId: parsed.value };
+  const opts = { label: "resolveMarket", fetcher };
   try {
     // MARKET slug first (exact identity), closed markets included.
-    for (const extra of ["", "&closed=true"]) {
-      const rows = (await fetchJson(
-        `${GAMMA}/markets?slug=${encodeURIComponent(parsed.value)}${extra}`,
-      )) as GammaMarket[];
-      const cid = Array.isArray(rows) ? rows[0]?.conditionId : undefined;
-      if (cid) return { kind: "cid", conditionId: cid };
+    for (const closed of [false, true]) {
+      const { rows } = await fetchGammaPage(
+        "markets",
+        { slug: parsed.value, closed: closed ? true : null },
+        opts,
+      );
+      const cid = rowWithSlug(rows, parsed.value)?.conditionId;
+      if (typeof cid === "string" && cid) {
+        return { kind: "cid", conditionId: cid };
+      }
     }
-    // EVENT slug: surface its markets as candidates.
-    const events = (await fetchJson(
-      `${GAMMA}/events?slug=${encodeURIComponent(parsed.value)}`,
-    )) as { markets?: GammaMarket[] }[];
-    const markets = Array.isArray(events) ? (events[0]?.markets ?? []) : [];
+    // EVENT slug: surface its markets as candidates. /events/keyset answers
+    // open and ended events alike without `closed`.
+    const { rows: events } = await fetchGammaPage(
+      "events",
+      { slug: parsed.value },
+      opts,
+    );
+    const evMarkets = rowWithSlug(events, parsed.value)?.markets;
+    const markets = Array.isArray(evMarkets)
+      ? (evMarkets as GammaMarket[])
+      : [];
     const candidates = markets
       .filter((m) => m.conditionId)
       .map((m) => ({

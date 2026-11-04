@@ -1,10 +1,8 @@
 import { parseFeeSchedule, type FeeSchedule } from "../fees";
-import { fetchWithRetry } from "../fetchWithRetry";
 import { parseGammaTs } from "../gamma";
+import { fetchGammaPage } from "../gammaClient";
 import { DURATION_SEC, slugFor } from "./slugs";
 import type { Duration } from "./types";
-
-const GAMMA_API = "https://gamma-api.polymarket.com";
 
 export interface DiscoveryTarget {
   coin: string;
@@ -84,14 +82,19 @@ export function parseEventPayload(
   };
 }
 
-/** 走 fetchWithRetry:计量标签 updown_discovery,运营页上游计量表可见。 */
+/**
+ * 按 slug 取事件,回事件行的数组(旧路由裸数组的形状,parseEventPayload 读
+ * raw[0])。走 lib/gammaClient:先 /events/keyset,不行再旧的 /events;计量
+ * 标签 updown_discovery,运营页上游计量表可见。2026-11-04 实测两边的
+ * eventStartTime、endDate 逐字相同。
+ */
 export async function fetchEventBySlug(slug: string): Promise<unknown> {
-  const res = await fetchWithRetry(
-    `${GAMMA_API}/events?slug=${encodeURIComponent(slug)}`,
-    { timeoutMs: 10_000, label: "updown_discovery" },
+  const { rows } = await fetchGammaPage(
+    "events",
+    { slug },
+    { label: "updown_discovery", timeoutMs: 10_000 },
   );
-  if (!res.ok) throw new Error(`updown_discovery ${res.status}`);
-  return res.json();
+  return rows;
 }
 
 // 校验拒绝日志按 slug 去重:runner 每 10 s 重查 missing,不去重每轮最多 16 行。
