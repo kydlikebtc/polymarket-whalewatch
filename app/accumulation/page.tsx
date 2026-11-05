@@ -29,6 +29,7 @@ import {
 } from "../ui";
 import { useLang } from "../i18n";
 import AccumPushes from "./AccumPushes";
+import { WatchButton } from "../WatchButton";
 import { useMarketPositions } from "../useMarketPositions";
 import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
@@ -700,6 +701,8 @@ export default function AccumulationPage() {
         desc={t("同一钱包在同一市场的多笔小额买入，合并成一条。")}
         actions={
           <>
+            {/* 引擎记下的过档(页底那张卡)可以订成个人规则,和共识页同一个入口。 */}
+            <WatchButton kind="accumulation" />
             <SoundToggle on={soundOn} onToggle={toggle} />
             <RefreshControl
               updatedAt={lastRefreshed || null}
