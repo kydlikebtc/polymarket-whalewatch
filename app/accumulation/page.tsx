@@ -28,6 +28,8 @@ import {
   type WalletStatsLite,
 } from "../ui";
 import { useLang } from "../i18n";
+import AccumPushes from "./AccumPushes";
+import { WatchButton } from "../WatchButton";
 import { useMarketPositions } from "../useMarketPositions";
 import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
@@ -699,6 +701,8 @@ export default function AccumulationPage() {
         desc={t("同一钱包在同一市场的多笔小额买入，合并成一条。")}
         actions={
           <>
+            {/* 引擎记下的过档(页底那张卡)可以订成个人规则,和共识页同一个入口。 */}
+            <WatchButton kind="accumulation" />
             <SoundToggle on={soundOn} onToggle={toggle} />
             <RefreshControl
               updatedAt={lastRefreshed || null}
@@ -1031,6 +1035,10 @@ export default function AccumulationPage() {
               「市场 · 结果」列头。正文不重复讲一遍。 */}
         </div>
       ) : null}
+
+      {/* 引擎推过的过档(第二轮 U12):引擎当时记下、推出去的拆单累计,与上面按筛选现算的榜
+          是两样东西,单独一张卡。 */}
+      <AccumPushes />
     </main>
   );
 }

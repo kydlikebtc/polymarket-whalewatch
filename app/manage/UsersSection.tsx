@@ -62,6 +62,7 @@ const FREE_KIND_CHOICES: { kind: keyof TgKinds; label: string }[] = [
   { kind: "large", label: "大额成交" },
   { kind: "consensus", label: "聪明钱共识" },
   { kind: "cohort", label: "同批新钱包" },
+  { kind: "accumulation", label: "拆单累计" },
   { kind: "strategy", label: "策略信号" },
   { kind: "pulse", label: "市场脉搏日榜" },
   { kind: "scorecard", label: "每日战报" },

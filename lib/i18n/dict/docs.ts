@@ -140,16 +140,22 @@ export const DICT_DOCS: Record<string, string> = {
     "Click a row to expand it and see every underlying order that built the position: time, amount and price.",
   "疑似两边都买的标「对冲?」，买卖频繁来回的标「做市?」，这两类默认排到最后。":
     "Wallets that seem to buy both sides are tagged “Hedge?”, and those that keep flipping between buying and selling are tagged “MM?”; both sort to the bottom by default.",
+  "页底「引擎推过的过档」是引擎自己记下的：每 5 分钟看一遍近 6 小时，同一钱包在同一结果上至少 3 笔、每笔不到 $10k 的买入，留存成本过了 $25k / $50k / $100k / $250k 其中一档就记一条，列近 7 天。":
+    "The “Tier crossings the engine recorded” card at the bottom is what the engine records on its own: every 5 minutes it looks at the last 6 hours, and when one wallet's buys of one outcome, at least 3 and each under $10k, reach a retained cost of $25k / $50k / $100k / $250k, it records one row. The card lists the last 7 days.",
   "选时间窗（1H / 2H / 4H）和精度（$500 / $1k / $2k）：精度越低，越能抓到更小的拆单，但能覆盖的时间越短。默认 4H、$2k。":
     "Pick a window (1H / 2H / 4H) and a precision ($500 / $1k / $2k): a lower precision catches smaller split orders but covers a shorter stretch of time. The default is 4H and $2k.",
   "用「净买入」门槛（$10k / $25k / $50k，或自定义）过滤掉小仓位。":
     "Use the “Net buy” threshold ($10k / $25k / $50k, or custom) to filter out small positions.",
   "点表头按笔数、单笔最大或毛买入排序；展开行看底单，再点钱包地址核对它的历史战绩。":
     "Click a header to sort by fills, largest single order or gross buy; expand a row to see the orders, then click the wallet address to check its history.",
+  "想收到过档推送：点页头的「订阅通知」，或在「我的 → 监控规则」里勾上「拆单累计」；从钱包页「关注钱包」、市场卡「关注市场」建的规则也默认带着它。":
+    "To be notified of tier crossings, click “Subscribe” in the page header or tick “Split-buy accumulation” in a rule under “My account → Monitoring”; rules started from “Watch wallet” on a wallet page or “Watch market” on a market card include it by default.",
   "低于精度的卖出看不到，所以净买入只会偏高，标题旁写着「净买入是上界」。":
     "Sells below the precision are invisible, so the net buy can only be overstated; that's why the title says “Net buy is an upper bound”.",
   "拆单只是一种交易习惯，不是罪名：做市商和量化钱包也会小单执行，结合徽章和战绩再下判断。":
     "Splitting orders is a trading habit, not an accusation: market makers and quant wallets execute in small pieces too. Check the badges and track record before drawing conclusions.",
+  "过档推送和页底那张卡是研究读数，不是信号，不进战绩；同一钱包、市场、结果 24 小时内只在升到更高一档时再推。上面的榜按你的筛选现算，那张卡是引擎当时记下的，数字对不上很正常。":
+    "Tier-crossing pushes and the card at the bottom are research readings, not signals, and don't count toward the track record; the same wallet, market and outcome is pushed again within 24 hours only when it reaches a higher tier. The board above is computed live from your filters while the card is what the engine recorded at the time, so their numbers often differ.",
 
   // -------- market-card
   "一个市场一张卡：这里发生过的大单、聪明钱、拆单、新钱包和本站告警，聚在一页。":
@@ -471,8 +477,8 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- rules
   "按你自己的条件订阅：盯住某个钱包、某个市场，或者某一类信号。":
     "Subscribe on your own terms: follow a wallet, a market or a kind of signal.",
-  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家四类研究读数。":
-    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), and four research readings: holding moves, resolution progress, combos and big winners.",
+  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家、拆单累计五类研究读数。":
+    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), and five research readings: holding moves, resolution progress, combos, big winners and split-buy accumulation.",
   "条件可以填最低金额、最少钱包数、分类、市场 ID、钱包地址和策略，所有条件同时满足才会触发。":
     "Conditions can include a minimum amount, a minimum number of wallets, categories, a market ID, a wallet address and a strategy; a rule fires only when all of them are met.",
   "匹配到的事件进「通知中心」（站内通知）；会员还可以选 Telegram 私信和 Discord 私信。":
@@ -487,8 +493,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Rules only match new events after you save them; earlier events are never sent retroactively.",
   "规则条数、站内通知的延迟和每小时的推送上限随会员档不同，页面顶部写着你当前的额度。免费账户默认 3 条规则、站内通知延迟 30 分钟、不能用私信推送。":
     "The number of rules, the inbox delay and the hourly message cap depend on your plan, and the top of the page shows your current allowance. By default a free account gets 3 rules, a 30-minute inbox delay and no direct-message delivery.",
-  "持仓变动、结算进度、组合单、大赢家是研究读数，不是信号：每条消息都会注明，也不进战绩。清仓要等下一张快照确认，所以会晚一小时左右。":
-    "Holding moves, resolution progress, combos and big winners are research readings, not signals: every message says so, and none of them count toward the track record. Exits wait for the next snapshot to confirm them, so they arrive about an hour late.",
+  "持仓变动、结算进度、组合单、大赢家、拆单累计是研究读数，不是信号：每条消息都会注明，也不进战绩。清仓要等下一张快照确认，所以会晚一小时左右。":
+    "Holding moves, resolution progress, combos, big winners and split-buy accumulation are research readings, not signals: every message says so, and none of them count toward the track record. Exits wait for the next snapshot to confirm them, so they arrive about an hour late.",
   "「信号订阅」页签管理原有的 Telegram 策略订阅；免费账户通过公开频道接收信号。":
     "The “Signal subscriptions” tab manages the original Telegram strategy subscriptions; free accounts receive signals through the public channel.",
 
@@ -512,6 +518,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Bot lookups have an allowance; once it is used up the bot falls back to this site's cache and says on the card which parts aren't live.",
   "登录链接只能用一次、10 分钟内有效，不要转发。":
     "Sign-in links work only once and expire after 10 minutes; don't forward them.",
+  "标着「研究读数，不是信号」的消息（每日聪明钱动向、拆单累计过档）和信号分开：只在运营者打开后才推，不附命中率，也不进战绩。":
+    "Messages labelled 研究读数，不是信号 (“research reading, not a signal”), such as the daily smart money digest and split-buy tier crossings, are kept apart from signals: they are posted only when the operator turns them on, carry no hit rate, and don't count toward the track record.",
 
   // -------- discord
   "Discord 社区": "Discord community",

@@ -31,6 +31,7 @@ import {
 import { LEADERBOARD_CATEGORIES } from "../lib/leaderboard";
 import { getMarketMeta } from "../lib/gamma";
 import { runConsensusCycle } from "../lib/consensus";
+import { runAccumCycle } from "../lib/accumAlerts";
 import {
   backfillEvidenceMarketContext,
   collectFirehoseEvidence,
@@ -285,6 +286,8 @@ export function startAlertEngine(): void {
   const sendConsensus = kindSender("consensus");
   // 同批出生(2026-08-28):默认关,运营者在投递目标勾选后下一轮生效。
   const sendCohort = kindSender("cohort");
+  // 拆单累计过档(2026-11-05,第二轮 U12):研究读数,默认关,同一条纪律。
+  const sendAccum = kindSender("accumulation");
   // 内容引擎三类(2026-09-07):日榜 / 每日战报 / 周报。此前只有 X 一个出口,
   // 而那条管道实测触达 0.17% —— 最值得读的内容进的是最差的渠道。全部默认关。
   const sendPulseContent = kindSender("pulse");
@@ -578,6 +581,30 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[engine] cohort cycle error", e);
+      }
+      // 拆单累计过档(第六个深窗口消费者,2026-11-05,第二轮 U12):同一钱包拆成多笔
+      // 小于 $10k 的买入、留存成本过档就记一条(lib/accumAlerts),有目标要就推 TG。零新增
+      // 上游 —— 成交用本轮已抓的 win.trades,钱包读数只读本地表。自带 try/catch:失败
+      // 不得扰动共识节奏(与同批出生同款隔离)。
+      try {
+        const accum = await runAccumCycle({
+          db,
+          trades: win.trades,
+          truncated: win.truncated,
+          effectiveSinceSec: win.effectiveSinceSec,
+          windowSec: CONSENSUS_WINDOW_SEC,
+          floorUsd: CONSENSUS_FLOOR_USD,
+          send: sendAccum,
+          publicUrl: cfg.publicUrl,
+        });
+        if (accum.recorded > 0) {
+          console.log(
+            `[engine] accumulation: ${accum.candidates} group(s) over a tier · ${accum.recorded} new · ${accum.pushed} pushed` +
+              (accum.overflow > 0 ? ` · ${accum.overflow} in the summary` : ""),
+          );
+        }
+      } catch (e) {
+        console.error("[engine] accumulation cycle error", e);
       }
       // 市场深度卡的窗口存档清理。存档表**不受内存 LRU 约束** —— 内存工作集
       // 封顶 200 个市场,但库里每个被访问过的市场都会留一行,不清就随访问过的

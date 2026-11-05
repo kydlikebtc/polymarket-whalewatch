@@ -127,4 +127,27 @@ export const DICT_ACCUMULATION: Record<string, string> = {
   净买入是上界: "Net buy is an upper bound",
   "只拉取高于 floor 的成交：同一钱包在 floor 以下的卖出看不到，所以「净买入 = 买入 − 卖出」只会偏高。floor 越低抓得越细，但能覆盖的时间窗越短。":
     'Only fills above the floor are fetched: a wallet\'s sells below the floor are invisible, so "net buy = buys − sells" can only run high. A lower floor catches finer detail but covers a shorter time window.',
+
+  // 2026-11-05 第二轮 U12:引擎推过的过档(AccumPushes)
+  引擎推过的过档: "Tier crossings the engine recorded",
+  "· 近 {d} 天 {n} 条": "· {n} in the last {d} days",
+  "研究读数，不是信号": "Research reading, not a signal",
+  "推送记录这次没取到，刷新页面再试。":
+    "The push record could not be loaded this time; reload the page to try again.",
+  "正在读推送记录…": "Loading the push record…",
+  "近 {d} 天引擎没有记下过档的拆单累计":
+    "The engine recorded no split-buy tier crossings in the last {d} days",
+  记下时间: "Recorded",
+  过档: "Tier",
+  留存成本: "Retained cost",
+  买入笔数: "Buys",
+  "即上面榜里的「净买入」：留存净股数 × 买入均价":
+    'The same number as "Net buy" on the board above: retained net shares × average buy price',
+  "买入均价 → 记下那一刻窗口里最后一笔的价格":
+    "Average buy price → the last fill price in the window when it was recorded",
+  "均价 → 当时价": "Avg → then",
+  "引擎每 5 分钟看一遍近 6 小时、单笔 ≥$2k 的成交：同一钱包在同一市场同一结果上至少 {b} 笔买入、每笔都不到 {c}，留存成本过了 {tiers} 其中一档，就记一条，推给开了「拆单累计」的 Telegram 目标和订了它的个人规则。同一钱包、市场、结果 {h} 小时内只在升档时再记；对冲嫌疑、做市嫌疑和交易过 ≥1000 个市场的钱包不记。一轮最多逐条推 {cap} 条，其余合成一条。":
+    "Every 5 minutes the engine reads the last 6 hours of fills of $2k or more. When one wallet has made at least {b} buys of the same outcome in the same market, each under {c}, and its retained cost crosses one of the {tiers} tiers, it records one line and pushes it to the Telegram targets that turned on Split-buy accumulation and to personal rules that subscribe to it. The same wallet, market and outcome is recorded again within {h} hours only when it reaches a higher tier; suspected hedges, suspected market making and wallets that have traded 1,000 or more markets are left out. At most {cap} are pushed one by one in a round; the rest go into one summary.",
+  "这是研究读数，不是信号：不进战绩，攒满 30 天前向记录再决定进不进 /record。上面的榜按你的筛选现算，这里是引擎当时记下的，两边数字不一定一样。":
+    "This is a research reading, not a signal: it is not part of the record, and whether it enters /record will be decided after 30 days of forward records. The board above is computed now from your filters; this is what the engine recorded at the time, so the numbers need not match.",
 };

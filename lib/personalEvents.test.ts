@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { runAccumCycle } from "./accumAlerts";
 import { logBigWinSightings } from "./bigWinSightings";
 import type { BigWin } from "./bigWinners";
 import { openDb, type DB } from "./db";
@@ -327,6 +328,47 @@ describe("大赢家", () => {
       "lucky_one 上了大赢家榜（今天 · 全站，第 3 名）：单笔赢利 $250,000（成本 $50,000 → 结算 $300,000）",
     );
     expect(events[0].content).toContain("运气成分大");
+  });
+});
+
+describe("拆单累计", () => {
+  it("引擎记下那一刻就推:钱包、市场、留存成本、过了哪一档,消息头写明是研究读数", async () => {
+    let n = 0;
+    const trades = Array.from({ length: 4 }, () => {
+      n++;
+      return {
+        proxyWallet: W(7),
+        side: "BUY" as const,
+        asset: "tok-7",
+        conditionId: cid(7),
+        size: 7_000 / 0.4,
+        price: 0.4,
+        timestamp: NOW - 3600 + n,
+        title: "Will it snow?",
+        slug: "snow",
+        eventSlug: "weather",
+        outcome: "Yes",
+        outcomeIndex: 0,
+        transactionHash: `0x${n.toString(16).padStart(64, "0")}`,
+      };
+    });
+    await runAccumCycle({ db, trades, nowSec: NOW - 30 });
+    const events = listPersonalEvents(db, SINCE, NOW);
+    expect(events).toHaveLength(1);
+    const e = events[0];
+    expect(e).toMatchObject({
+      kind: "accumulation",
+      emittedAt: NOW - 30,
+      conditionId: cid(7),
+      wallets: [W(7)],
+      walletCount: 1,
+      url: `https://whale.example/market/${cid(7)}`,
+    });
+    expect(e.usd).toBeCloseTo(28_000, 6);
+    expect(e.content.split("\n")[0]).toBe(`【拆单累计 · ${RESEARCH_LABEL}】`);
+    expect(e.content).toContain("Will it snow? · Yes");
+    expect(e.content).toContain("留存成本约 $28,000，过了 $25K 这一档");
+    expect(e.content).toContain(`钱包 ${W(7)}`);
   });
 });
 

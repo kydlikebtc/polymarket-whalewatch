@@ -286,7 +286,7 @@ they are a sample, not a census.
 
 ### D. Consensus, disagreement, and market-flow analysis
 
-`consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` ·
+`consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` · `accumAlerts.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts`
@@ -433,6 +433,22 @@ split buys under $10,000 stay on `/accumulation`. Holdings (the holdings board's
 open-interest snapshots and this site's alerts (through `idx_alerts_market`) come from local tables. When the
 window fails the rest of the page still loads, with a fixed note where the flow would be; the upstream error goes
 to the log only. `/v2/live-volume` is not used: it repeats gamma's all-time volume per market. Display only.
+
+`accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
+`accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
+the wallet, market and outcome groups with at least 3 buys, each under $10,000, whose retained cost (retained net
+shares × average buy price) crosses $25k, $50k, $100k or $250k. Suspected hedges, suspected market making and
+wallets that traded 1,000 or more markets are left out. A group is recorded in `accum_alerts` once per tier: within
+24 hours the same wallet, market and outcome is recorded again only at a higher tier, and the check and the insert
+share one IMMEDIATE transaction, so two engine processes cannot both record it. Each row keeps what the engine
+saw (retained cost, buys, average price, the last fill price in the window, the wallet's standing in the pool, the
+window's real coverage when the walk was cut short, and the rule version), so judging the record later needs no
+backfill. New rows go to the Telegram targets with the `accumulation` switch (off by default), at most 8 one by
+one a round and the rest as one summary; a transient send failure deletes the row so the next round retries it,
+a permanent one keeps it. Personal rules read the same rows, and `/api/accumulation/pushes` lists the last 7 days
+under the board. It has its own table rather than `alerts`, so nothing reaches `/record`, the scorecard, the
+signal bus or the readers of the alert ledger. Research reading only: whether it becomes a signal is decided after
+30 days of forward records.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -516,8 +532,8 @@ and challenged or disputed markets. One site-wide copy is cached for two minutes
 checked per refresh, so its upstream cost does not grow with traffic. It never writes back.
 
 `personalEvents.ts` gives personal watch rules (`notifications.ts`, the 30-second notification cycle in
-`notificationDelivery.ts`) four research readings from the display-only pages, and only them: Discord channel
-routes do not carry these four (their one research kind is the daily digest, `moves`, below). Each is built from local tables by the time this site learned
+`notificationDelivery.ts`) five research readings from the display-only pages, and only them: Discord channel
+routes do not carry these five (their one research kind is the daily digest, `moves`, below). Each is built from local tables by the time this site learned
 of it, so the cycle's cursor (looking back 120 seconds, deduplicated by event key) never skips one. Holding
 moves come from `smart_position_moves`: opens, adds and trims at their snapshot, exits only once
 `confirmed_at` is set. Settlement progress comes from `settlement_changes`, pushing challenge windows,
@@ -525,7 +541,7 @@ challenges, UMA votes and on-chain resolution with the board's two sides (not a 
 already done). A combo fill is pushed once its legs
 are known, at the later of when the trade feed delivered it (`combo_fills.seen_at`) and when its legs were first
 read, and a rule's market id matches any leg. A big win is pushed when this site first saw it on a winners board
-(`big_win_sightings`). Every message opens with 「研究读数，不是信号」 and ends with 不进战绩, has a plain copy
+(`big_win_sightings`). A split-buy tier crossing is pushed when the engine records it in `accum_alerts`. Every message opens with 「研究读数，不是信号」 and ends with 不进战绩, has a plain copy
 for Telegram and the inbox and a Discord copy (escaped, links without previews, local times), and nothing
 reaches `/record`, the scorecard or any signal.
 `bigWinSightings.ts` keeps that first sighting: each winners snapshot the pages and `/api/big-winners` compose
@@ -694,7 +710,7 @@ herd against the shared upstream budget.
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by four consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), and `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by five consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts) and `runAccumCycle` (split-buy tier crossings, `accum_alerts`); then `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
@@ -717,8 +733,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 89 tables, all created and migrated when
-`lib/db.ts` opens the file (57 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 90 tables, all created and migrated when
+`lib/db.ts` opens the file (58 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -778,6 +794,10 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   it on a winners board, with that board and rank, kept 30 days. The upstream boards cover only today and this
   week, so a lost sighting cannot be read back. Display only: losing it can only repeat a personal-rule big-winner
   reading, never change a published number.
+- `accum_alerts` — one row per split-buy tier crossing the engine recorded, with what it saw then, kept 180 days.
+  The 6-hour window it came from is gone hours later, so a lost row cannot be rebuilt, and these rows are the
+  forward record the decision on making it a signal waits on. Display only: losing them empties the card under
+  `/accumulation` and can repeat a push, never changes a published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

@@ -345,6 +345,21 @@ describe("moves kind(每日聪明钱动向,2026-11-04)", () => {
   });
 });
 
+describe("accumulation kind(拆单累计过档,2026-11-05,第二轮 U12)", () => {
+  it("默认关;TG_KINDS 登记了说明,写明是研究读数", () => {
+    expect(DEFAULT_TG_KINDS.accumulation).toBe(false);
+    const entry = TG_KINDS.find((k) => k.kind === "accumulation");
+    expect(entry?.label).toContain("拆单累计");
+    expect(entry?.hint).toContain("研究读数");
+  });
+
+  it("env 迁移出来的两条频道都不带它", () => {
+    const db = openDb(":memory:");
+    migrateEnvTargets(db, ENV, NOW);
+    expect(resolveTargets(db).map((t) => t.kinds.accumulation)).toEqual([false, false]);
+  });
+});
+
 describe("TgKindsPatch(后台写入口的开关校验)", () => {
   it("每一类开关都留得下 —— 以前手抄的 schema 只认四类,cohort、日榜、战报、周报点了不生效", () => {
     const all = Object.fromEntries(

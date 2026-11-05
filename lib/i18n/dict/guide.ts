@@ -61,14 +61,20 @@ export const DICT_GUIDE: Record<string, string> = {
     "Aggregates one wallet's many small orders on one (market · outcome) into a net buy-in position, sorted by net size, with size-weighted average odds and address age.",
   "每行可展开，看到堆出这个仓位的全部底单（时间、单笔金额、价格）。":
     "Every row expands to show the underlying orders that built the position (time, per-order size, price).",
+  "引擎每 5 分钟也看一遍近 6 小时、单笔 ≥$2k 的成交：同一钱包在同一市场同一结果上至少 3 笔买入、每笔都不到 $10k，留存成本过了 $25k / $50k / $100k / $250k 其中一档，就记一条，列在页底「引擎推过的过档」。":
+    'Every 5 minutes the engine also scans the last 6 hours of fills of $2k or more: when one wallet has at least 3 buys on the same market and outcome, each under $10k, and its retained cost crosses one of the $25k / $50k / $100k / $250k tiers, it records one row, listed in "Tier crossings the engine recorded" at the bottom of the page.',
   "精度 floor 可调（$500 / $1k / $2k）：越低越灵敏也越吵；默认 $2k 适合日常巡视。":
     "The precision floor is adjustable ($500 / $1k / $2k): lower is more sensitive but noisier; the $2k default suits daily patrol.",
   "看到可疑聚合后点进钱包档案页核战绩，再用市场信号卡看同市场还有谁在动。":
     "On a suspicious aggregate, open the wallet dossier to check the record, then the market signal card to see who else is moving in that market.",
+  "想被推送：点页头的「订阅通知」建一条个人规则（订「拆单累计」），或由运营者在 /manage 给 Telegram 目标打开「🧩 拆单累计」（默认关）；同一钱包、市场、结果 24 小时内只在升档时再推。":
+    'To get pushes, click "Subscribe" in the page header to start a personal rule for split-buy accumulation, or have the operator turn on "🧩 Split-buy accumulation" for a Telegram target in /manage (off by default). The same wallet, market and outcome is pushed again within 24 hours only when it moves up a tier.',
   "口径是 NET 净买入（买减卖），同钱包对倒不会虚增仓位。":
     "The basis is NET buy-in (buys minus sells) — self-matching by the same wallet cannot inflate a position.",
   "拆单是行为形态不是罪名——做市商与量化钱包也会小单执行；结合 🏆/🆕 徽章与战绩再定性。":
     "Splitting is a behaviour shape, not an accusation — market makers and quant wallets also execute small; qualify it with the 🏆/🆕 badges and the record.",
+  "推送和页底那张卡是研究读数，不是信号：不进战绩，攒满 30 天前向记录再决定进不进 /record。上面的榜按你的筛选现算，那张卡是引擎当时记下的，两边数字对不上是常态。":
+    "The pushes and the card at the bottom are a research reading, not a signal: they stay out of the track record, and whether they go into /record is decided after 30 days of forward records. The board above is computed live from your filters, while the card is what the engine recorded at the time, so the two often disagree.",
 
   // -------- 市场卡
   "单个市场的信号聚合页——这个盘上都发生过什么。":

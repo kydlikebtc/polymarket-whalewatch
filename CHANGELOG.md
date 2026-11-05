@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-05 — Split-buy accumulation pushes (「拆单累计过档」)
+
+The README roadmap's oldest open item was "Accumulation → Telegram alerts": `/accumulation` only worked out split
+buys when someone opened the page, so a wallet building a position in pieces under the $10k alert line reached
+nobody. The engine now looks every round, on the trades it already fetches.
+
+- **Detection.** Each consensus round (every 5 minutes) runs the board's own aggregation
+  (`lib/accumulate.aggregate`) over the round's 6-hour, $2k-floor window, so it adds no upstream request. A wallet,
+  market and outcome qualifies with at least 3 buys, each under $10k, buys at least 1.5 times its sells, and a
+  retained cost (retained net shares × average buy price, the board's 净买入) of $25k or more. Suspected hedges,
+  suspected market making and wallets that traded 1,000 or more markets are left out.
+- **Tiers and dedup.** The tiers are $25k, $50k, $100k and $250k. A crossing is recorded once in a new
+  `accum_alerts` table; within 24 hours the same wallet, market and outcome is recorded again only at a higher
+  tier. The check and the insert share one IMMEDIATE transaction, so the embedded engine and a separate worker on
+  the same database cannot both record it. Each row keeps what the engine saw (retained cost, buys, average price,
+  the last fill price in the window, the wallet's standing, the window's coverage, the rule version), kept 180 days.
+- **Telegram.** A new delivery kind, 🧩 拆单累计 (`accumulation`), off by default, on `/manage`'s targets and in
+  the kinds an admin can open to the free plan. Each message opens with 「研究读数，不是信号」 and names the market and outcome,
+  the buys and the largest one, the retained cost, average price and last fill price, the wallet's standing
+  (whitelist, pool or candidate) and, for sports, the 赛前 / 赛中 line; it warns when the window walk was cut short,
+  links the market card and the wallet dossier, and ends with the $2k-floor caveat and 不进战绩. At most 8 go out
+  one by one a round; the rest are recorded and summed up in one message linking to `/accumulation`. A transient
+  send failure deletes the row so the next round retries it; a permanent one keeps it.
+- **Personal rules.** 拆单累计 is a fifth research reading for personal rules, read from the same rows, and the
+  follow-this-wallet and follow-this-market presets on `/me` include it. Discord channel routes do not carry it.
+- **On the page.** `/accumulation` gains a 引擎推过的过档 card under the board: the last 7 days (up to 50 rows,
+  newest first) from `/api/accumulation/pushes`, which reads `accum_alerts` only. The board is computed live
+  from the reader's filters and the card is what the engine recorded at the time, so their numbers can differ;
+  the card says so. The page header gains the 订阅通知 button the consensus page has, opening a personal rule set
+  to 拆单累计.
+- **Guides.** The feature guide's 拆单累计 section explains the push and how to read it. The user guide (`/docs`)
+  adds it to its 拆单累计 section, lists it among the research readings under 账户与推送, and its Telegram section
+  says that messages labelled 研究读数，不是信号 (the daily smart money digest, split-buy tier crossings) are
+  posted only when the operator turns them on, carry no hit rate and stay out of the record.
+
+**Research reading only.** It is not written to `alerts`, so nothing reaches `/record`, the scorecard, the
+signal bus, the hashed digest or the alert ledger's readers. Whether it becomes a signal is decided after 30
+days of forward records. One new table (`accum_alerts`, now 90); the suite is now 3914 tests across 314 files.
+
 ### 2026-11-05 — User guide (「使用指南」)
 
 The feature guide (`/guide`) explains how every number is computed and where its red lines are, but nothing told a

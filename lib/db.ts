@@ -981,6 +981,16 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_settlement_changes_at ON settlement_changes(at);
     CREATE INDEX IF NOT EXISTS idx_settlement_changes_condition ON settlement_changes(condition_id, at);
   `);
+  // 拆单累计过档(2026-11-05,第二轮 U12,lib/accumAlerts.ts)。一行 = 引擎看到一个钱包在
+  // 一个市场一个结果上拆单买入、留存成本过了一档(或升了一档)的那一刻:当时的金额、买入
+  // 均价、窗口里最后一笔的价格、钱包在不在池子里。Telegram 的「拆单累计」和个人规则的
+  // 同名事件都从这里来;不写 alerts,不进战绩、信号和记分卡。留 180 天,是以后决定进不进
+  // /record 的前向记录;窗口滚过去就看不到当时的样子,删了补不回来。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accum_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, asset TEXT, title TEXT, slug TEXT, event_slug TEXT, tier_usd INTEGER NOT NULL, exposure_usd REAL NOT NULL, buy_usd REAL NOT NULL, sell_usd REAL NOT NULL, buy_count INTEGER NOT NULL, max_buy_usd REAL NOT NULL, avg_buy_price REAL NOT NULL, price_at REAL, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, wallet_status TEXT, covered_sec INTEGER, window_sec INTEGER NOT NULL, floor_usd REAL NOT NULL, rule_version INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_accum_alerts_key ON accum_alerts(wallet, condition_id, outcome_index, created_at);
+    CREATE INDEX IF NOT EXISTS idx_accum_alerts_created ON accum_alerts(created_at);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s
