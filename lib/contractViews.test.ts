@@ -9,6 +9,7 @@ import {
   toComboRadarRecord,
   toComboRadarRun,
   toComboRadarSummary,
+  toEventCard,
   toHoldingsBoardMarket,
   toHoldingsBoardRun,
   toHoldingsBoardSettlement,
@@ -24,6 +25,7 @@ import {
   toWalletReading,
   VIEW_NOTICE,
 } from "./contractViews";
+import type { EventView } from "./eventView";
 import type { HoldersResult } from "./holdersService";
 import type { OiHistory } from "./oiHistory";
 import type {
@@ -1271,5 +1273,298 @@ describe("toOiHistory", () => {
       share: 0.3,
     });
     expectNoLeak(out);
+  });
+});
+
+describe("toEventCard", () => {
+  const W = "0xab00000000000000000000000000000000000001";
+  const CA = `0x${"a".repeat(64)}`;
+  const CB = `0x${"b".repeat(64)}`;
+  const outcome = (netUsd: number) => ({
+    outcome: "Yes",
+    outcomeIndex: 0,
+    fills: 1,
+    buyUsd: Math.max(netUsd, 0),
+    sellUsd: Math.max(-netUsd, 0),
+    netUsd,
+    [LEAK]: 1,
+  });
+  const market = (conditionId: string, closed: boolean) => ({
+    conditionId,
+    question: `${conditionId.slice(2, 3)}?`,
+    label: conditionId.slice(2, 3),
+    slug: null,
+    active: !closed,
+    closed,
+    outcomes: ["Yes", "No"],
+    prices: [0.4, 0.6],
+    bestBid: 0.39,
+    bestAsk: 0.41,
+    lastTradePrice: 0.4,
+    dayChange: 0.01,
+    volume24hUsd: 5,
+    volumeUsd: 6,
+    liquidityUsd: 7,
+    endDate: null,
+    [LEAK]: 1,
+  });
+  const view = (): EventView =>
+    ({
+      slug: "who-wins",
+      event: {
+        id: "7",
+        slug: "who-wins",
+        title: "Who wins?",
+        negRisk: true,
+        active: true,
+        closed: false,
+        endDate: null,
+        volume24hUsd: 1,
+        volumeUsd: 2,
+        liquidityUsd: 3,
+        openInterestUsd: 4,
+        category: "Politics",
+        subcategory: null,
+        markets: [market(CA, false), market(CB, true)],
+        placeholders: 1,
+        overflow: 0,
+        [LEAK]: 1,
+      },
+      priceSum: {
+        applicable: true,
+        markets: 2,
+        mid: 0.98,
+        ask: 1.01,
+        bid: 0.95,
+        missingQuotes: 0,
+        [LEAK]: 1,
+      },
+      flow: {
+        fills: 3,
+        buyUsd: 30,
+        sellUsd: 10,
+        walletCount: 1,
+        byMarket: new Map([
+          [CA, { fills: 3, buyUsd: 30, sellUsd: 10, outcomes: [outcome(20)] }],
+        ]),
+        wallets: [
+          {
+            wallet: W,
+            fills: 3,
+            markets: 2,
+            buyUsd: 30,
+            sellUsd: 10,
+            netUsd: 20,
+            lastTs: 100,
+            legs: [
+              { ...outcome(15), conditionId: CA, lastTs: 100 },
+              { ...outcome(10), conditionId: CB, lastTs: 90 },
+              { ...outcome(-5), conditionId: CA, lastTs: 80 },
+            ],
+            [LEAK]: 1,
+          },
+        ],
+        hours: 24,
+        minUsd: 10_000,
+        coveredFrom: 50,
+        truncated: false,
+      },
+      flowError: null,
+      holdings: {
+        snapshotAt: 90,
+        stale: false,
+        walletCount: 1,
+        valueUsd: 100,
+        byMarket: new Map([
+          [
+            CA,
+            {
+              sides: [
+                {
+                  outcomeIndex: 0,
+                  outcome: "Yes",
+                  walletCount: 1,
+                  valueUsd: 100,
+                  avgPrice: 0.3,
+                  curPrice: 0.4,
+                  unrealizedUsd: 25,
+                  wallets: [
+                    { wallet: W, name: "alpha", valueUsd: 100, avgPrice: 0.3 },
+                  ],
+                  [LEAK]: 1,
+                },
+              ],
+              hedgedWallets: 0,
+            },
+          ],
+        ]),
+      },
+      oi: {
+        latestSnapDay: "2026-11-05",
+        byMarket: new Map([
+          [
+            CA,
+            {
+              snapDay: "2026-11-05",
+              valueUsd: 1000,
+              readAt: 1,
+              changeUsd: 10,
+              [LEAK]: 1,
+            },
+          ],
+        ]),
+      },
+      alerts: {
+        days: 30,
+        total: 1,
+        byType: { large: 1 },
+        byMarket: new Map([[CA, 1]]),
+        recent: [
+          {
+            id: 1,
+            type: "large",
+            createdAt: 1,
+            conditionId: CA,
+            title: "A",
+            outcome: "Yes",
+            side: "BUY",
+            usd: 20_000,
+            price: 0.4,
+            wallet: W,
+            walletCount: null,
+            [LEAK]: 1,
+          },
+        ],
+      },
+      locals: new Map([[W, local({ status: "whitelist" })]]),
+    }) as unknown as EventView;
+
+  it("键集金样;每个子市场把五块拼在一起;站内的 byMarket / locals 不外露", () => {
+    const out = toEventCard(view(), { flowWallets: 20, walletLegs: 2 });
+    expect(sorted(out)).toEqual(
+      [
+        "alerts",
+        "event",
+        "flow",
+        "flowError",
+        "holdings",
+        "markets",
+        "openInterest",
+        "priceSum",
+        "slug",
+      ].sort(),
+    );
+    expect(sorted(out.event)).toEqual(
+      [
+        "category",
+        "closed",
+        "endDate",
+        "id",
+        "liquidityUsd",
+        "marketCount",
+        "negRisk",
+        "openInterestUsd",
+        "openMarketCount",
+        "overflowCount",
+        "placeholderCount",
+        "subcategory",
+        "title",
+        "volume24hUsd",
+        "volumeUsd",
+      ].sort(),
+    );
+    expect(out.event).toMatchObject({
+      marketCount: 2,
+      openMarketCount: 1,
+      placeholderCount: 1,
+      overflowCount: 0,
+    });
+    expect(sorted(out.markets[0])).toEqual(
+      [
+        "alerts30d",
+        "bestAsk",
+        "bestBid",
+        "closed",
+        "conditionId",
+        "dayChange",
+        "endDate",
+        "flow",
+        "holdings",
+        "label",
+        "lastTradePrice",
+        "liquidityUsd",
+        "openInterest",
+        "outcomes",
+        "prices",
+        "question",
+        "slug",
+        "volume24hUsd",
+        "volumeUsd",
+      ].sort(),
+    );
+    expect(out.markets[0].flow?.outcomes[0]).toEqual({
+      outcome: "Yes",
+      outcomeIndex: 0,
+      fills: 1,
+      buyUsd: 20,
+      sellUsd: 0,
+      netUsd: 20,
+    });
+    expect(out.markets[0].holdings?.sides[0].wallets[0].reading).toMatchObject({
+      poolStatus: "whitelist",
+    });
+    expect(out.markets[0].openInterest).toEqual({
+      snapDay: "2026-11-05",
+      valueUsd: 1000,
+      readAt: 1,
+      changeUsd: 10,
+    });
+    expect(out.markets[0].alerts30d).toBe(1);
+    // 窗口取到了、这个市场没有大额成交:flow 是 0,不是 null。
+    expect(out.markets[1]).toMatchObject({
+      flow: { fills: 0, buyUsd: 0, sellUsd: 0, outcomes: [] },
+      holdings: null,
+      openInterest: null,
+      alerts30d: 0,
+    });
+    expect(sorted(out.flow!.wallets[0])).toEqual(
+      [
+        "buyUsd",
+        "fills",
+        "lastTs",
+        "legCount",
+        "legs",
+        "markets",
+        "netUsd",
+        "reading",
+        "sellUsd",
+        "wallet",
+      ].sort(),
+    );
+    expectNoLeak(out, ["byMarket", "locals", "active"]);
+  });
+
+  it("钱包截到 flowWallets 个、腿截到 walletLegs 条,legCount 仍是全部", () => {
+    const out = toEventCard(view(), { flowWallets: 1, walletLegs: 2 });
+    const w = out.flow!.wallets[0];
+    expect(w.legCount).toBe(3);
+    expect(w.legs.map((l) => [l.conditionId, l.netUsd])).toEqual([
+      [CA, 15],
+      [CB, 10],
+    ]);
+    expect(w.reading.poolStatus).toBe("whitelist");
+    expect(
+      toEventCard(view(), { flowWallets: 0, walletLegs: 2 }).flow!.wallets,
+    ).toEqual([]);
+  });
+
+  it("窗口没取到:flow 为 null,每个子市场的 flow 也是 null", () => {
+    const v = view();
+    v.flow = null;
+    v.flowError = "large-fill window unavailable — retry shortly";
+    const out = toEventCard(v, { flowWallets: 20, walletLegs: 6 });
+    expect(out.flow).toBeNull();
+    expect(out.flowError).toBe(v.flowError);
+    expect(out.markets.every((m) => m.flow === null)).toBe(true);
   });
 });

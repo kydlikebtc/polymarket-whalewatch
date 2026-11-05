@@ -11,8 +11,8 @@ import {
   vi,
 } from "vitest";
 
-// 2026-11-03 批次的七个对外端点和 2026-11-04 的持仓变动流、未平仓量走势,同一张
-// 表走一遍「门」:
+// 2026-11-03 批次的七个对外端点、2026-11-04 的持仓变动流与未平仓量走势、
+// 2026-11-05 的事件卡,同一张表走一遍「门」:
 // 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
 // route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
 // 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
@@ -67,9 +67,53 @@ vi.mock("./resolutions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./resolutions")>()),
   getResolutions: async () => ({ states: new Map(), failed: [] }),
 }));
+// 事件卡的两个上游:gamma 事件行(只接这一个 slug,别的照走原实现)和扫描器窗口。
+vi.mock("./gammaClient", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./gammaClient")>();
+  return {
+    ...actual,
+    fetchGammaPage: async (
+      ...args: Parameters<typeof actual.fetchGammaPage>
+    ) => {
+      const [kind, params] = args;
+      if (kind === "events" && params.slug === "contract-event") {
+        return {
+          rows: [
+            {
+              slug: "contract-event",
+              title: "Contract event",
+              negRisk: false,
+              markets: [
+                {
+                  conditionId: `0x${"c".repeat(64)}`,
+                  question: "Q?",
+                  outcomes: '["Yes","No"]',
+                  outcomePrices: '["0.5","0.5"]',
+                },
+              ],
+            },
+          ],
+          nextCursor: null,
+          via: "keyset" as const,
+        };
+      }
+      return actual.fetchGammaPage(...args);
+    },
+  };
+});
+vi.mock("./scanWindow", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./scanWindow")>()),
+  getScanWindow: async () => ({
+    trades: [],
+    truncated: false,
+    sinceSec: 0,
+    effectiveSinceSec: 0,
+  }),
+}));
 
 import { GET as bigWinners } from "../app/api/big-winners/route";
 import { GET as comboRadar } from "../app/api/combo-radar/route";
+import { GET as eventCard } from "../app/api/event-card/[slug]/route";
 import { GET as holdingsBoard } from "../app/api/holdings-board/route";
 import { GET as holdingsMoves } from "../app/api/holdings-moves/route";
 import { GET as marketHolders } from "../app/api/market-card/[conditionId]/holders/route";
@@ -191,6 +235,15 @@ const ROUTES: {
     call: (t) =>
       walletPnl(get(`/api/wallet-card/${ADDR}/pnl`, t), {
         params: Promise.resolve({ address: ADDR }),
+      }),
+  },
+  {
+    // 点名一个事件、现打 gamma:按需查询那一类,要 market 范围(§22)。
+    name: "/api/event-card/{slug}",
+    scope: "market",
+    call: (t) =>
+      eventCard(get("/api/event-card/contract-event", t), {
+        params: Promise.resolve({ slug: "contract-event" }),
       }),
   },
 ];

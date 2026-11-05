@@ -67,8 +67,24 @@ export function legacyUrl(kind: GammaKind, params: GammaParams): string {
   return `${GAMMA_API}/${kind}${q ? `?${q}` : ""}`;
 }
 
-function isRow(v: unknown): v is GammaRow {
+export function isRow(v: unknown): v is GammaRow {
   return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+/**
+ * gamma 回来的行里 slug 与所查相同的那一行(不分大小写)。按 slug 查本该只回
+ * 这一行;多核对一步,是防上游哪天不认这个过滤条件、回一页无关的行 —— 那样
+ * 宁可说「没找到」,也不把别的市场 / 事件当成用户要的。市场卡的链接解析与
+ * 事件页(lib/eventView.ts)共用。
+ */
+export function rowWithSlug(
+  rows: GammaRow[],
+  slug: string,
+): GammaRow | undefined {
+  const want = slug.toLowerCase();
+  return rows.find(
+    (r) => typeof r.slug === "string" && r.slug.toLowerCase() === want,
+  );
 }
 
 /**

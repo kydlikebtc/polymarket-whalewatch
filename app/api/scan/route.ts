@@ -1,11 +1,10 @@
-import { getTradesWindowDeep } from "../../../lib/polymarket";
-import { createPromiseCache } from "../../../lib/promiseCache";
 import { guardExpensive } from "../../../lib/apiGuard";
 import { quantizeFloor } from "../../../lib/scanFloor";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
 import { openDb } from "../../../lib/db";
 import type { GamePhaseFact } from "../../../lib/gamePhase";
 import { readGamePhases } from "../../../lib/gamePhaseRead";
+import { getScanWindow, SCAN_SAFE_FLOOR } from "../../../lib/scanWindow";
 import { notionalUsd } from "../../../lib/trades";
 import type { Trade } from "../../../lib/types";
 
@@ -62,19 +61,16 @@ const EMPTY_STATS: ScanStats = {
 // The Data API's server-side `filterAmount` is FAST when dense (low threshold)
 // but the origin times out (~5.75s → 408) on high thresholds because matching
 // trades are sparse and it scans huge history to fill a page. So we ALWAYS fetch
-// at a low, fast floor and apply the user's (higher) amount + side filters in
-// memory. The low-floor result is a superset of any higher threshold, so the
-// filtered output is exact — and switching amount/side is instant (no refetch).
-const SAFE_FLOOR = 10_000;
-
-// Cache the BASE fetch keyed by floor:hours (NOT by amount/side — those are
-// applied client-side). ~20s TTL so rapid filter changes don't hammer the API.
-// Promise-cached (lib/promiseCache, same pattern as /api/consensus): a cold
-// cache under concurrent requests collapses to ONE in-flight deep fetch
-// instead of a stampede of multi-page pulls.
-const CACHE_TTL_MS = 20_000;
-type WindowBase = { trades: Trade[]; truncated: boolean };
-const baseCache = createPromiseCache<WindowBase>(CACHE_TTL_MS);
+// at a low, fast floor (SCAN_SAFE_FLOOR) and apply the user's (higher) amount +
+// side filters in memory. The low-floor result is a superset of any higher
+// threshold, so the filtered output is exact — and switching amount/side is
+// instant (no refetch).
+//
+// The BASE fetch is cached in lib/scanWindow keyed by floor:hours (NOT by
+// amount/side — those are applied here). ~20s TTL so rapid filter changes don't
+// hammer the API; promise-cached, so a cold cache under concurrent requests
+// collapses to ONE in-flight deep fetch. The event page (/api/event) reads the
+// same window, so the two never pull it twice.
 
 const ALLOWED_HOURS = new Set([1, 6, 24]);
 
@@ -140,8 +136,7 @@ export async function GET(req: Request) {
   // Fetch at a fast floor; never ask the origin for a slow high-amount query.
   // Quantized so the cache-key space (and therefore the number of distinct
   // deep fetches a caller can provoke) is bounded to ladder × hours.
-  const baseFloor = quantizeFloor(Math.min(minUsd, SAFE_FLOOR));
-  const baseKey = `${baseFloor}:${hours}`;
+  const baseFloor = quantizeFloor(Math.min(minUsd, SCAN_SAFE_FLOOR));
 
   // A cache MISS here costs a two-sided multi-page sweep, so charge the
   // public-deployment budget. Cheap relative to the wallet routes (the key
@@ -155,16 +150,7 @@ export async function GET(req: Request) {
   if (limited) return limited;
 
   try {
-    const base = await baseCache(baseKey, async () => {
-      const sinceSec = Math.floor(Date.now() / 1000) - hours * 3600;
-      // Deep fetch sweeps BUY and SELL separately (each side gets its own
-      // API depth budget); the user's side filter still applies in memory.
-      const { trades, truncated } = await getTradesWindowDeep({
-        minUsd: baseFloor,
-        sinceSec,
-      });
-      return { trades, truncated };
-    });
+    const base = await getScanWindow(baseFloor, hours);
 
     // Category enrichment via event tags — permanently cached per slug, so
     // only first-seen events cost a gamma call. Failures degrade to null.

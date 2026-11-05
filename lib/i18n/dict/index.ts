@@ -21,6 +21,7 @@ import { DICT_ACCOUNT } from "./account";
 import { DICT_UPDOWN } from "./updown";
 import { DICT_HOLDINGS } from "./holdings";
 import { DICT_COMBOS } from "./combos";
+import { DICT_EVENT } from "./event";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -44,4 +45,5 @@ export const DICT: Record<string, string> = {
   ...DICT_UPDOWN,
   ...DICT_HOLDINGS,
   ...DICT_COMBOS,
+  ...DICT_EVENT,
 };

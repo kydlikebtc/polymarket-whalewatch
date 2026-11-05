@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const r = await resolveMarketInput(input);
   if (r.kind === "cid") return Response.json({ conditionId: r.conditionId });
   if (r.kind === "candidates")
-    return Response.json({ candidates: r.candidates });
+    return Response.json({ candidates: r.candidates, eventSlug: r.eventSlug });
   return Response.json(
     { error: r.message },
     { status: r.message === "empty input" ? 400 : 200 },

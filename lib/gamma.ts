@@ -157,6 +157,13 @@ const jsonArr = (v: unknown): unknown[] => {
 };
 
 /**
+ * 上面两个宽松解析的对外名:gamma 的数字有时是字符串(liquidity),数组常是
+ * 字符串化的 JSON(outcomes、outcomePrices)。事件页解析事件行与这里的市场行
+ * 同一套宽松度。
+ */
+export { num as gammaNumber, jsonArr as gammaJsonArray };
+
+/**
  * gamma 时间字段有两种格式:closedTime / gameStartTime 是
  * "YYYY-MM-DD HH:MM:SS+00"(空格分隔、"+00" 结尾,Date.parse 直接吃会失败),
  * eventStartTime / endDate 是 ISO。统一解析成秒;坏值 → null。
@@ -476,6 +483,30 @@ export interface EventTaxonomy {
   subcategory: string | null;
 }
 
+/** gamma 事件行的 `tags` → 标签名(按原顺序);坏形状 → []。 */
+export function tagLabels(tags: unknown): string[] {
+  return Array.isArray(tags)
+    ? tags
+        .map((t: { label?: unknown } | null) => t?.label)
+        .filter((l: unknown): l is string => typeof l === "string")
+    : [];
+}
+
+/**
+ * 标签名 → 一级 + 二级(二级没有为 "")。一个标签都没有 → null(调用方按
+ * known-none 处理)。批量分类(fetchEventCategories)与事件页(lib/eventView.ts)
+ * 共用这一条派生,同一个事件在两处不会分到两个类。
+ */
+export function taxonomyFromLabels(
+  labels: string[],
+): { category: string; subcategory: string } | null {
+  const primary =
+    PRIMARY_CATEGORIES.find((c) => labels.includes(c)) ?? labels[0];
+  if (!primary) return null;
+  const sub = labels.find((l) => l !== primary && SUBCATEGORIES.has(l)) ?? "";
+  return { category: primary, subcategory: sub };
+}
+
 /**
  * Batched event-tag lookup: slug -> { 一级, 二级 } 标签。A slug covered by
  * a SUCCESSFUL chunk but lacking tags maps to { "", "" } (known-none) so
@@ -506,17 +537,9 @@ export async function fetchEventCategories(
       }[]) {
         const slug = typeof ev?.slug === "string" ? ev.slug : null;
         if (!slug || !(slug in out)) continue;
-        const labels: string[] = Array.isArray(ev?.tags)
-          ? ev.tags
-              .map((t: { label?: unknown }) => t?.label)
-              .filter((l: unknown): l is string => typeof l === "string")
-          : [];
-        const primary =
-          PRIMARY_CATEGORIES.find((c) => labels.includes(c)) ?? labels[0];
-        if (!primary) continue; // tagless:保持 known-none
-        const sub =
-          labels.find((l) => l !== primary && SUBCATEGORIES.has(l)) ?? "";
-        out[slug] = { category: primary, subcategory: sub };
+        const tax = taxonomyFromLabels(tagLabels(ev?.tags));
+        if (!tax) continue; // tagless:保持 known-none
+        out[slug] = tax;
       }
     } catch (e) {
       console.warn(

@@ -227,8 +227,8 @@ describe("活文档里写死的档数与种子一致", () => {
 });
 
 // 端点总览表 ↔ 路由文件。总览表是订阅方找端点的第一站:表里写了、仓库里没有
-// 这条路由,是一条永远 404 的承诺;路径里的占位符({cid} / {address})按 App
-// Router 的目录名对上,`/*` 行要求那个目录下至少挂着一条子路由。
+// 这条路由,是一条永远 404 的承诺;路径里的占位符({cid} / {address} / {slug})按
+// App Router 的目录名对上,`/*` 行要求那个目录下至少挂着一条子路由。
 describe("docs/api-access.md 端点总览表 与 app/ 路由", () => {
   const overview = BLOCKS.find(
     (b): b is Extract<DocBlock, { kind: "table" }> =>
@@ -239,6 +239,7 @@ describe("docs/api-access.md 端点总览表 与 app/ 路由", () => {
   const SEGMENT: Record<string, string> = {
     "{cid}": "[conditionId]",
     "{address}": "[address]",
+    "{slug}": "[slug]",
   };
   const hasChildRoute = (dir: string): boolean =>
     existsSync(dir) &&

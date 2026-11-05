@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-05 — Event page (「事件页」)
+
+Election and championship events are split into many sub-markets, and the site showed them one market card at a
+time. The README roadmap's "event-level accumulation across correlated sub-markets" needed a page that puts them
+side by side. `/event/[slug]` does that from data the site already reads: one gamma event call (cached 60 seconds)
+plus local tables.
+
+- **Price sum.** Only for neg-risk events (at most one outcome resolves Yes) with two or more open, priced
+  sub-markets: the sum of the Yes midpoints, plus what buying every outcome at the ask and selling every outcome
+  at the bid adds up to. A 盘口加总跨过 100% tag shows when the ask sum is under 100% or the bid sum over it; fees
+  and depth are not counted. Placeholder outcomes that have not opened carry no price, so with any of them the
+  sum can fall short of 100% by design: the KPI says so and the ask side never raises the tag.
+- **01 Sub-markets side by side.** Price and 24-hour change, bid / ask, 24h volume, large net flow (the outcome
+  with the largest net), pool holdings, open interest with its change against the day before (`market_oi`), and
+  this site's alert count over 30 days. Ended sub-markets fold behind a toggle; placeholders and anything past
+  300 sub-markets are counted under the table, not listed.
+- **02 24-hour large-fill flow.** The scanner's 24-hour window of fills of $10k or more, cut to this event's
+  sub-markets. The window cache moves from `app/api/scan/route.ts` to `lib/scanWindow.ts` so both share one
+  20-second cache: with the scanner's default view warm, opening an event page adds no upstream call. Each row is
+  one wallet's total across the event, cash-flow basis (buying any outcome counts as a buy, Yes and No are not
+  netted), with up to six legs and a whitelist / pool / candidate / market-maker tag. The 20 wallets with the
+  largest buy plus sell are listed. This is event-level accumulation at $10k a fill; split buys under $10k stay
+  per market on `/accumulation`. If the window cannot be fetched the page still answers, with a fixed
+  "large-fill window unavailable" message; the raw upstream error goes to the log only.
+- **03 Smart-money holdings and 04 site alerts.** The holdings board's hourly snapshot cut to the event (one
+  side per wallet per market, hedged wallets left out, five largest holders per side), and this site's alerts on
+  the event over the last 30 days with counts by type and the latest 30.
+- **Ways in.** The market card header gains a 事件页 button when the market belongs to an event, and pasting an
+  event link on `/market` that resolves to several markets now offers 并排看整个事件 → beside the candidates
+  (`/api/market/resolve` returns `eventSlug`). The guide gains an 事件页 section.
+- **Contract.** `/api/event/[slug]` serves the page (bucket `event`, 60 a minute per IP, 300 site-wide). Keyed
+  callers get `/api/event-card/{slug}` (scope `market`, api-access §22), the same projection without the display
+  extras: wallet readings carry the pool status, score band, win rate and market-maker flag, never the raw score.
+  MCP server 0.3.7 adds `get_event_card`.
+- The wallet dossier's English 卖出 column header reads "Sell" instead of "Sells", matching "Buy".
+
+**Display only.** The page sends no alert, feeds no signal, consensus, strategy or scorecard, and nothing reaches
+`/record` or the hashed digest. No new tables (still 89); the suite is now 3883 tests across 311 files.
+
 ### 2026-11-04 — Pre-game / in-play tag (「赛前 / 赛中」)
 
 Sports were 78% of the August audit sample, and a fill an hour before kick-off says something different from one

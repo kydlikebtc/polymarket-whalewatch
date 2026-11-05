@@ -20,6 +20,7 @@
 | `/api/combo-radar`               | `GET`                 | API key       | 无    | 组合单雷达（读物，每分钟收一次，§18）         |
 | `/api/big-winners`               | `GET`                 | API key       | 600s  | 大赢家 × 本站读数（读物，§18）                |
 | `/api/oi-history/{cid}`          | `GET`                 | API key       | 无    | 未平仓量走势（读物，每天一次快照，§21）       |
+| `/api/event-card/{slug}`         | `GET`                 | API key       | 无    | 事件卡：一个事件的子市场并排（§22）           |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
@@ -46,12 +47,12 @@
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
-| **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`                                                      | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
+| **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`、`/api/event-card/{slug}`                            | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
 
 深度卡不是信号：它没有事件 id、不可被推送、也不是任何事件的折叠。它是你点名一个
 市场、我们现算一份答案。接入前请读完 §14。2026-11-03 起新增的读物与按需查询端点
-（§18–§21）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
+（§18–§22）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
 
 一条跨类别的恒定承诺：
 
@@ -133,19 +134,19 @@ key 形如 `wlk_` + 32 字符 base64url。
 
 签发 key 时可限定订阅范围，**过滤在服务端执行**：
 
-| 类型        | 对应的信号                    | 出现在                                                       |
-| ----------- | ----------------------------- | ------------------------------------------------------------ |
-| `strategy`  | ② 策略事件                    | `strategies` 段 + webhook                                    |
-| `large`     | ① 大额成交事件                | `bus[]` + webhook（勾选）                                    |
-| `consensus` | ① 聪明钱共识事件              | `bus[]` + webhook（勾选）                                    |
-| `discovery` | ① 钱包发现事件                | `bus[]` + webhook（勾选）                                    |
-| `market`    | —（非事件，属**按需查询**类） | `/api/market-card/{cid}` 及其子段，仅 `realtime`（§14、§19） |
-| `wallet`    | —（非事件，属**按需查询**类） | `/api/wallet-card/{address}/pnl`，仅 `realtime`（§19）       |
+| 类型        | 对应的信号                    | 出现在                                                                                      |
+| ----------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `strategy`  | ② 策略事件                    | `strategies` 段 + webhook                                                                   |
+| `large`     | ① 大额成交事件                | `bus[]` + webhook（勾选）                                                                   |
+| `consensus` | ① 聪明钱共识事件              | `bus[]` + webhook（勾选）                                                                   |
+| `discovery` | ① 钱包发现事件                | `bus[]` + webhook（勾选）                                                                   |
+| `market`    | —（非事件，属**按需查询**类） | `/api/market-card/{cid}` 及其子段、`/api/event-card/{slug}`，仅 `realtime`（§14、§19、§22） |
+| `wallet`    | —（非事件，属**按需查询**类） | `/api/wallet-card/{address}/pnl`，仅 `realtime`（§19）                                      |
 
 - 未限定 = 不限，拿全部类型。
 - key 不含 `strategy` 时 `strategies` 段是空结构（形状不变，不必判空）。
 - 视图字段（`active[]`/`settled[]`/`record30d`，§9）**不受范围约束**，任何
-  有效 key 都能拿到。§18、§20 的读物同理，不需要范围（但要 `realtime`）。
+  有效 key 都能拿到。§18、§20、§21 的读物同理，不需要范围（但要 `realtime`）。
 - `market` 不顶替 `wallet`，反之亦然：钱包不是市场，两项分开授予。
 
 **当前开放状态**（本页渲染时按运营开关实时生成）：
@@ -1393,7 +1394,7 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 （§18、§20、§21），没有事件 id、不推送、没有验证期，`notice` 写的就是这句。要跟单信号请用
 `strategies` 或 `bus[]`。
 
-**延迟档 key 调 §18–§21 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
+**延迟档 key 调 §18–§22 的端点得到 `403`？** 预期行为：这些端点都是此刻的快照，
 回不到 30 分钟前，延迟档做不到就不给，而不是给一份实时的、名义上叫延迟的数据。
 
 **钱包卡的 `economicPnl` 和 `reading.scoreBand` 对不上？** 两者口径不同，是故意并排给
@@ -1402,6 +1403,14 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-05** 新增一个**按需查询**端点（§22）：`GET /api/event-card/{slug}`（一个事件的子市场
+  并排：负风险事件的价格加总，含按卖一买齐、按买一卖齐两条可成交的；24 小时单笔 ≥$10k 的大额
+  流向，每个子市场按结果分，再加每个钱包跨子市场的合计；本站聪明钱池的持仓；未平仓量；本站近
+  30 天告警）。站内事件页 `/event/{slug}` 读同一个投影。现打 gamma 事件行，与 §19 同一类：范围
+  `market`、`realtime` 专属、每 key 每分钟 60 次，全站上限与网页共用。新路径，既有端点与字段零
+  变更，不升版本号；告警的 `type`、`byType` 的键与钱包读数的 `poolStatus` 是开放集。MCP server
+  0.3.7：新增工具 `get_event_card`。
 
 - **2026-11-04** `bus[]`（§7）加两个 additive 字段：`gamePhase`（体育 / 电竞市场的事件落在开赛
   之前是 `"pregame"`、之后是 `"inplay"`）与 `gameStartTs`（开赛时刻）。webhook 的 `bus` 事件体与
@@ -2513,3 +2522,212 @@ interface OiHistory {
 - **负风险盘：** 读数跟着价格动（换成 No 的那部分会从未平仓量里出去），照给读数和增减，但
   `reading` 一律 `null`，与 `/api/pulse` 不排负风险盘同一个理由。
 - **`windowOff`：** 读数时刻漂了（引擎停过、补拍），两次读数相隔不像一天，这一格的增减要打折看。
+
+## 22. 按需查询：事件卡
+
+2026-11-05 新增：站内事件页 `/event/{slug}` 背后的数据。选举、冠军盘这类多选项事件，一个事件下
+有几个到几十个子市场；这里把它们并排给出：负风险事件的价格加总、24 小时单笔 ≥$10k 的大额流向
+（每个子市场按结果分，再加每个钱包跨子市场的合计）、本站聪明钱池的持仓、未平仓量、本站近 30 天
+的告警。网页与这条端点是同一个投影，同一个事件两边读到同一份东西。
+
+点名一个事件、现打上游，所以归 §19 那一类：
+
+| 规则     | 说明                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------- |
+| 范围     | `market`（与 §14、§19 的市场卡同一项）                                                                     |
+| tier     | **`realtime` 专属**，延迟档 `403`                                                                          |
+| 上游开销 | gamma 事件行 1 次（进程内缓存 60 秒）+ 扫描器的 24 小时大额窗口（与站内扫描器共用 20 秒的缓存）            |
+| 限流     | 每 key 每分钟 60 次；全站每分钟 300 次，与网页的事件页**共用一个桶**                                       |
+| 本地读   | 持仓（每小时的持仓快照，与 §18 持仓榜同一张）、未平仓量（引擎每天的快照，与 §21 同一份）、本站告警：零上游 |
+| 不是信号 | 没有事件 id、不推送、不进策略、不改任何公开数字                                                            |
+
+### `GET /api/event-card/{slug}`
+
+`slug` 是 `polymarket.com/event/` 后面那一段：小写字母、数字和连字符，最长 200，大写先转小写。
+没有参数。
+
+| 状态                  | 含义                                           | 处理                                    |
+| --------------------- | ---------------------------------------------- | --------------------------------------- |
+| `400`                 | `slug` 格式不对                                | 修参数                                  |
+| `401` / `403`         | key 无效 / 范围没授予 / 不是 `realtime`        | 同 §2；`403` 的 `error` 写明是哪一条    |
+| `404`                 | gamma 上没有这个事件（开着的和已结束的都查过） | 换 `slug`；查无结果也缓存 60 秒         |
+| `429` + `Retry-After` | 超了这把 key 的每分钟预算，或全站上限          | **背压不是故障**，按 `Retry-After` 退避 |
+| `502`                 | gamma 事件行这次没取到，失败不缓存             | 稍后重试                                |
+| `500`                 | 本站内部异常                                   | 报给运营者                              |
+
+**大额窗口没取到不算失败：** 照样 `200`，`flow` 与每个子市场的 `flow` 为 `null`，`flowError` 写
+一句说明（上游的原始报错不外露），其余几块照给。
+
+```typescript
+interface EventCard {
+  updatedAt: number;
+  slug: string; // 小写
+  event: {
+    id: string | null; // gamma 的事件 id
+    title: string;
+    negRisk: boolean; // 负风险事件：结果互斥，至多一个是 Yes
+    closed: boolean;
+    endDate: string | null;
+    category: string | null; // 与 bus[] 的分类同一条派生（gamma 事件标签）
+    subcategory: string | null;
+    volume24hUsd: number | null; // gamma 事件级读数（此刻）
+    volumeUsd: number | null;
+    liquidityUsd: number | null;
+    openInterestUsd: number | null;
+    marketCount: number; // markets[] 的条数
+    openMarketCount: number; // 其中没结束的
+    placeholderCount: number; // 列在事件里、还没有 conditionId 的占位结果（不在 markets[] 里）
+    overflowCount: number; // 超过 rules.maxMarkets 没给的子市场
+  };
+  priceSum: {
+    applicable: boolean; // 负风险事件、且至少两个没结束的子市场有价格才加总
+    markets: number; // 进了加总的子市场数
+    mid: number | null; // 各子市场第一个结果（Yes）中间价之和，1 = 100%
+    ask: number | null; // 按卖一价把每个 Yes 各买一股的总价；有市场缺一边盘口为 null
+    bid: number | null; // 按买一价把每个 Yes 各卖一股的总收入；同上
+    missingQuotes: number; // 进了加总、但盘口缺买一或卖一的子市场数
+  };
+  markets: {
+    conditionId: string; // 小写
+    question: string;
+    label: string; // 事件里这一档的短名（gamma groupItemTitle）；没有就是 question
+    slug: string | null;
+    closed: boolean;
+    outcomes: string[];
+    prices: (number | null)[]; // 与 outcomes 同序；gamma 的 outcomePrices
+    bestBid: number | null; // 以下四项都是第一个结果（Yes）那本盘口的
+    bestAsk: number | null;
+    lastTradePrice: number | null;
+    dayChange: number | null; // 24 小时价格变动
+    volume24hUsd: number | null;
+    volumeUsd: number | null;
+    liquidityUsd: number | null;
+    endDate: string | null;
+    flow: {
+      fills: number; // 窗口取到、这个市场没有大额成交时为 0
+      buyUsd: number;
+      sellUsd: number;
+      outcomes: {
+        outcome: string;
+        outcomeIndex: number;
+        fills: number;
+        buyUsd: number;
+        sellUsd: number;
+        netUsd: number; // buyUsd − sellUsd
+      }[]; // 按 |netUsd| 从大到小
+    } | null; // null = 这次大额窗口没取到
+    holdings: {
+      sides: {
+        outcomeIndex: number;
+        outcome: string;
+        walletCount: number; // 这一边算了人头的池内钱包（规则同 §18 持仓榜）
+        valueUsd: number;
+        avgPrice: number | null;
+        curPrice: number | null;
+        unrealizedUsd: number;
+        wallets: {
+          wallet: string;
+          name: string | null;
+          valueUsd: number;
+          avgPrice: number | null;
+          reading: WalletReading; // 同 §18
+        }[]; // 市值最大的前 rules.holdersPerSide 个
+      }[]; // 人多的一边在前
+      hedgedWallets: number; // 两边仓位差不多大、不算进任何一边的钱包数
+    } | null; // null = 池内没有钱包在这个市场算了人头
+    openInterest: {
+      snapDay: string; // 这个市场最近一次读数的快照日（UTC，近 7 天内）
+      valueUsd: number;
+      readAt: number;
+      changeUsd: number | null; // 与前一天快照的差；前一天没有读数为 null
+    } | null; // null = 本地快照里没有这个市场
+    alerts30d: number; // 本站近 rules.alertDays 天在这个市场发过的告警条数
+  }[]; // 没结束的在前，按第一个结果的价格从高到低
+  flow: {
+    hours: number; // 24
+    minUsd: number; // 10000：单笔下限，与扫描器的抓取下限同一条线
+    coveredFrom: number; // 窗口完整覆盖的起点（unix 秒）
+    truncated: boolean; // 深扫碰到分页上限：合计是下界
+    fills: number;
+    buyUsd: number;
+    sellUsd: number;
+    walletCount: number;
+    wallets: {
+      wallet: string;
+      fills: number;
+      markets: number; // 碰了几个子市场
+      buyUsd: number;
+      sellUsd: number;
+      netUsd: number; // buyUsd − sellUsd
+      lastTs: number;
+      legCount: number; // 一共几条腿（一个子市场的一个结果算一条）
+      legs: {
+        conditionId: string;
+        outcome: string;
+        outcomeIndex: number;
+        fills: number;
+        buyUsd: number;
+        sellUsd: number;
+        netUsd: number;
+        lastTs: number;
+      }[]; // 按 |netUsd| 从大到小，前 rules.walletLegs 条
+      reading: WalletReading; // 同 §18
+    }[]; // 按 buyUsd + sellUsd 从大到小，前 rules.flowWallets 个
+  } | null;
+  flowError: string | null; // flow 为 null 时的一句说明
+  holdings: {
+    snapshotAt: number | null; // 最近一次持仓快照；null = 还没拍过
+    stale: boolean; // 同 §18
+    walletCount: number; // 在这个事件里任一子市场任一边算了人头的池内钱包（去重）
+    valueUsd: number;
+  };
+  openInterest: { latestSnapDay: string | null }; // 全站最近一次未平仓量快照的日子
+  alerts: {
+    days: number; // 30
+    total: number;
+    byType: Record<string, number>; // 键是告警类型，开放集
+    recent: {
+      id: number;
+      type: string; // large / smart / consensus / cohort —— 开放集
+      createdAt: number;
+      conditionId: string;
+      title: string;
+      outcome: string;
+      side: string; // BUY / SELL；共识与同批新钱包是 BUY
+      usd: number; // 单笔是成交额；共识与同批新钱包是那一组的净买入
+      price: number | null; // 单笔是成交价；共识与同批新钱包是那一组的买入均价
+      wallet: string | null; // 单笔类的钱包；成组的为 null
+      walletCount: number | null; // 成组的钱包数；单笔类为 null
+    }[]; // 最新的在前，最多 rules.alertLimit 条
+  };
+  rules: {
+    flowHours: number; // 24
+    flowMinUsd: number; // 10000
+    flowWallets: number; // 20
+    walletLegs: number; // 6
+    holdersPerSide: number; // 5
+    alertDays: number; // 30
+    alertLimit: number; // 30
+    maxMarkets: number; // 300
+  };
+  notice: string;
+}
+```
+
+口径：
+
+- **价格加总只给负风险事件。** 负风险事件的结果互斥、至多一个是 Yes，各子市场 Yes 的价加起来应接近
+  100%。按日期分档、同一场比赛的让分和大小分这类事件，子市场之间不互斥，加总没有意义，
+  `applicable` 为 `false`。中间价加总偏离 100% 往往只是价差：`ask` 低于 1 或 `bid` 高于 1 才说明盘口
+  此刻对不齐，而且还没扣手续费、没看深度。事件里有占位结果（`placeholderCount` 大于 0）时，还没开盘的
+  结果没有价格，列出的子市场加起来本来就可能不到 100%，`ask` 低于 1 不能这样读。
+- **大额流向是扫描器的窗口按事件切出来的。** 单笔 $10k 以下的成交不在里面，事件级的「拆单累计」只
+  在这个尺度上成立；按市场看拆单仍用站内 `/accumulation`。`netUsd` 是现金流口径：买哪个结果都算买入，
+  不按 Yes / No 互相对冲。
+- **持仓只覆盖本站的聪明钱池**，与 §18 持仓榜同一张快照、同一套算人头的规则（小仓不算、两边差不多大
+  的算对冲、做市机器人不计）。
+- **未平仓量有两种读数：** `event.openInterestUsd` 是 gamma 的事件级读数（此刻）；每个子市场的
+  `openInterest` 是引擎每天 UTC 0 点后拍的快照，`changeUsd` 和前一天比。负风险市场的读数跟着价格动，
+  增减照给、不判读法（同 §21）。
+- **本站告警**按告警里的 `conditionId` 落到子市场；`byType` 与 `total` 是全量，`recent` 只列最近
+  30 条。
