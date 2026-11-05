@@ -144,7 +144,7 @@ request is a URL no cache has seen. The rest were
 checked and left alone: CLOB `/prices-history` still
 serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
 start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
-first), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
+first; `markoutCrosscheck.ts`, under F below, is that check), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
 
 Every gamma list read goes through `gammaClient.ts`. Its first live run (2026-11-04) showed the canary that
 every `/markets` and `/events` response carries `Deprecation: true`, `Sunset: Fri, 01 May 2026` and
@@ -490,7 +490,8 @@ the immutable price paths of already-settled positions.
 
 ### F. Validation loop and statistics
 
-`alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts`
+`alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts` ·
+`markoutCrosscheck.ts`
 
 The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 1h/24h follow-through
 prices and the final settlement for each alert; because historical prices are immutable, results are
@@ -521,6 +522,29 @@ counts each endpoint separately, and measures the delay from v2's `resolved_at` 
 signal. Gamma metadata for open markets is cached for an hour, so up to about 65 minutes of delay is this site's
 own cadence. It changes no published number: whether to switch the settlement source is decided from it by a
 person (the round-two plan's Gate 2).
+
+`markoutCrosscheck.ts` (2026-11-05) does the same for the price source behind every published markout. All of them
+come from CLOB `/prices-history` through `fetchPriceAt` (the point nearest the target within ±30 minutes, on
+CLOB's grid of roughly 10 minutes): an alert outcome's 10-minute, 1-hour and 24-hour prices (read by the hit rates
+on `/alerts`, the price impact on wallet pages and the bot's market card) and a follow position's formation price
+(only points at or before the target, so nothing looks ahead) and its 30-minute and 2-hour markouts (read by the
+delay cost and markout on `/follow`). Polymarket names `/v2/prices-history` as the successor. Every 10 minutes the
+engine reads up to 100 items again from v2 by the same rule (the same window, the nearest point, at or before the
+target for the formation price) on its 1-minute grid, one request per item where its windows touch, and stores in
+`markout_crosscheck` the v2 price, its time, and v2's price range near the target (±5 minutes, where CLOB's
+nearest point can fall; the 10 minutes before for the formation price) and across the whole window. A reading is
+asked once its window has closed plus 5 minutes, never again once read (historical prices do not change), and a
+failed read again after an hour, up to four tries. Follow positions go first, then the newest. v2 keeps its
+1-minute grid for about 7 days 22 hours, so a reading whose window started more than 7 days ago cannot be checked
+and is counted apart (most of them predate this check). This site's side is not asked again: it is the price that
+was published. The report in `/manage` (`/api/admin/markout-crosscheck`, zero upstream, the last 90 days) puts
+each reading in one bucket (under half a cent apart, the same 0.005 as the hit-rate dead zone; this site's price
+inside v2's range near the target, a grid difference; inside v2's range across the window, a timing difference;
+a mismatch, where v2 never traded at this site's price in the window; v2 empty; or a reading this site never got,
+which v2 can or cannot fill), gives the size of the differences for each mark, recomputes the alert hit rates
+(with `summarizeOutcomes`, as `/alerts` does) and the follow delay cost and 2-hour markout on v2's prices, and
+counts and lists the verdicts that would change. It changes no published number either: switching the markout
+source is Gate 2's call too.
 
 ### G. Signal bus and outbound delivery
 
@@ -741,6 +765,7 @@ herd against the shared upstream budget.
 | `settlement watch`  | 280s      | 10 min                                        | Ask `/v2/resolutions` (one market per request, through `lib/resolutions.ts`'s cache) about the board's first 50 markets: every round for proposals, challenges, UMA votes, unknown states, markets never checked and markets past their end time with no proposal yet; hourly for markets not yet due or with no upstream record; never again once resolved; at most 30 a round. Writes each market's latest state into `settlement_watch` and each change into `settlement_changes` (kept 90 days; watch rows not checked for 30 days are dropped). Feeds the settlement marks and 结算中 filter on `/holdings` and the `settlement` fields of `/api/holdings-board` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_watch_run`) and the board's note turns amber after 30 minutes without a successful round (one with nothing due counts, one in which every lookup failed does not); `/status` shows the same. | none               |
 | `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while big-winner readings are wanted (an active personal rule picking big winners or the daily smart-money digest; a Telegram target with the `moves` switch; an enabled Discord `moves` route on a channel that is not paused; or the X weekly post with its second image): read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With none of these it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings and the digest's big-winner section only. No heartbeat, for the same reason as `smart positions`. | none               |
 | `settlement crosscheck` | 320s | 10 min | For up to 60 markets this site settled (or with signals still open) whose turn has come, ask `/v2/resolutions` (through `lib/resolutions.ts`'s cache) and `/v2/tokens`, one market per request each, four at a time, and write the answers into `settlement_crosscheck` (`lib/settlementCrosscheck.ts`). Markets never checked go first (those with published open signals, then those with signals, then alert-only ones); a market is not asked again once both endpoints say resolved, an unresolved one again after 6 hours, a failed lookup after an hour. Feeds the settlement cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
+| `markout crosscheck` | 340s | 10 min | For up to 100 alerts and follow positions with a published markout reading whose turn has come (window closed plus 5 minutes, window start still inside v2's 7-day 1-minute retention; follow positions first, then the newest), read `/v2/prices-history` at 1-minute buckets, one request per item where its windows touch, three items at a time, and write each reading's v2 price and nearby price range into `markout_crosscheck` (`lib/markoutCrosscheck.ts`; rows kept 90 days). A reading is not asked again once read; a failed read again after an hour, up to four tries. Feeds the markout cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`markout_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -752,8 +777,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 91 tables, all created and migrated when
-`lib/db.ts` opens the file (59 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 92 tables, all created and migrated when
+`lib/db.ts` opens the file (60 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -771,6 +796,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
 | `settlement_watch`                          | Read again from `/v2/resolutions` within a few rounds; only when this site first saw each state (`phase_since`) is lost.                              |
 | `settlement_crosscheck`                     | Asked again from `/v2/resolutions` and `/v2/tokens`, 60 markets a round; nothing is lost.                                                             |
+| `markout_crosscheck`                        | Read again from `/v2/prices-history`, 100 items a round, but only while a window is inside v2's 7-day 1-minute retention: older comparisons are lost. |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss

@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-05 — Markout price-source cross-check (「markout 价格源核对」)
+
+Every markout this site publishes is a CLOB `/prices-history` price: an alert's 10-minute, 1-hour and 24-hour
+prices (behind the hit rates on `/alerts`, the price impact on wallet pages and the bot's market card) and a follow
+position's formation price and its 30-minute and 2-hour markouts (behind the delay cost and markout on `/follow`).
+Polymarket names `/v2/prices-history` as that endpoint's successor, without a retirement date, and v2 buckets
+prices on its own grid, so switching could move published numbers. This batch measures how far, as a report; it
+changes no markout.
+
+- **What is compared.** Each stored reading against v2's reading of the same token by the same rule: the point
+  nearest the target within ±30 minutes (the formation price only at or before the target, so nothing looks
+  ahead), on v2's 1-minute grid. This site's side is the price stored at the time, not a new CLOB read, because
+  that is the number that was published. Beside the v2 price the check keeps v2's price range within 5 minutes of
+  the target (where CLOB's grid of roughly 10 minutes can put its nearest point; the 10 minutes before for the
+  formation price) and across the whole window, so a real difference can be told from a grid or timing effect.
+- **Engine.** A new loop every 10 minutes reads up to 100 items (alerts or follow positions; positions first, then
+  the newest), one request per item where its windows touch, three items at a time, and stores the answers in a
+  new `markout_crosscheck` table (rows kept 90 days). A reading is asked once its window has closed plus 5 minutes
+  and never again once read; a failed read is retried after an hour, up to four tries. v2 keeps its 1-minute grid
+  for about 7 days 22 hours, so a reading whose window started more than 7 days ago cannot be checked; the report
+  counts those apart, and most of them predate this check.
+- **Report.** `/manage` → 阈值重推 gains a 📐 markout 价格源核对 card under the settlement cross-check: one line on
+  how many readings were checked, how many agree (under half a cent, the hit rates' own dead zone), how many
+  CLOB's grid or timing explains and how many do not match, and how many verdicts would change; the count in each
+  bucket for each mark; the median, 90th percentile, maximum and mean signed difference for each mark; the alert
+  hit rate at 10 minutes, 1 hour and 24 hours on both prices (with `summarizeOutcomes`, as `/alerts` does), with
+  the hits and misses that flip and the pushes that change; the follow delay cost and 2-hour markout averaged both
+  ways, with the positions whose up, flat or down tone (the ±0.5-cent dead zone of `/follow`) changes; and folded
+  lists, up to 50 rows each, of mismatches, changed verdicts, differences of half a cent or more that the grid or
+  timing explains, readings v2 has no data for, and readings this site never got that v2 can fill.
+  `/api/admin/markout-crosscheck` serves the same report behind the admin token with zero upstream calls, and
+  downloads it as JSON.
+- **Guide.** The feature guide's 运营管理 section lists this as the third read-only report in `/manage`.
+
+**Report only.** Alert outcomes, follow markouts and every published number still come from CLOB. Whether to
+switch the markout source is decided by a person from this report (the round-two plan's Gate 2). One new table
+(`markout_crosscheck`, now 92); the suite is now 3965 tests across 320 files.
+
 ### 2026-11-05 — Settlement source cross-check (「结算口径核对」)
 
 Every settled result this site publishes comes from gamma: a market counts as settled when gamma closes it outside
