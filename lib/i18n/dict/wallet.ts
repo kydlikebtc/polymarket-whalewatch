@@ -129,7 +129,7 @@ export const DICT_WALLET: Record<string, string> = {
   市场: "Market",
   类别: "Category",
   买入: "Buy",
-  卖出: "Sells",
+  卖出: "Sell",
   净买入: "Net buy",
   笔数: "Fills",
   "「—」= 上游未给分类，不是「其他」这一档。":

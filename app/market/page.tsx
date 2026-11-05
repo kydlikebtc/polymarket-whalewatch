@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PageHead, StatCard } from "../ui";
@@ -7,7 +8,8 @@ import { useLang } from "../i18n";
 
 // Landing for the single-market signal card: paste anything that identifies a
 // market (Polymarket URL / market slug / conditionId) and jump. An event URL
-// with several markets comes back as candidates to pick from.
+// with several markets comes back as candidates to pick from, plus a link to
+// the event page (/event/[slug], round two N3) that shows them side by side.
 //
 // 版式出自设计稿 11「市场卡 · 粘贴落地页」:页头 → 48px 主搜索框(最宽 720)
 // → 一张双栏白卡(左「支持三种格式」三行,右「卡里会告诉你」六格 ——
@@ -80,12 +82,14 @@ export default function MarketLanding() {
   const [candidates, setCandidates] = useState<
     { conditionId: string; question: string }[] | null
   >(null);
+  const [eventSlug, setEventSlug] = useState<string | null>(null);
 
   const go = async () => {
     if (!input.trim() || busy) return;
     setBusy(true);
     setError(null);
     setCandidates(null);
+    setEventSlug(null);
     try {
       const res = await fetch(
         `/api/market/resolve?input=${encodeURIComponent(input.trim())}`,
@@ -93,11 +97,14 @@ export default function MarketLanding() {
       const j = (await res.json()) as {
         conditionId?: string;
         candidates?: { conditionId: string; question: string }[];
+        eventSlug?: string;
         error?: string;
       };
       if (j.conditionId) router.push(`/market/${j.conditionId}`);
-      else if (j.candidates) setCandidates(j.candidates);
-      else setError(j.error ?? "解析失败");
+      else if (j.candidates) {
+        setCandidates(j.candidates);
+        setEventSlug(j.eventSlug ?? null);
+      } else setError(j.error ?? "解析失败");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -187,6 +194,18 @@ export default function MarketLanding() {
                   n: candidates.length,
                 })}
               </span>
+              {eventSlug && (
+                <Link
+                  className="ds-btn ds-btn--sm"
+                  href={`/event/${eventSlug}`}
+                  style={{ marginLeft: "auto", textDecoration: "none" }}
+                  title={t(
+                    "这个事件的子市场并排看：价格加总、24 小时大额流向、持仓、未平仓量、告警",
+                  )}
+                >
+                  {t("并排看整个事件")} →
+                </Link>
+              )}
             </div>
             {/* 包裹层的框/圆角/阴影由外层卡承担,内层只负责横向滚动 */}
             <div

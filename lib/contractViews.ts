@@ -8,6 +8,7 @@ import type {
   ComboSummary,
 } from "./comboFills";
 import type { ComboRecord, ComboRecordProduct } from "./comboRecord";
+import type { EventAlert, EventView } from "./eventView";
 import type { HoldersResult } from "./holdersService";
 import type { MoveKind, SettleFilter } from "./holdingsRules";
 import type {
@@ -1149,5 +1150,306 @@ export function toOiHistory(h: OiHistory): OiHistoryBody {
       priceLast: d.priceLast,
     })),
     ranges: h.ranges.map((r) => ({ range: r.range, ...toOiTrend(r) })),
+  };
+}
+
+// ---------------------------------------------------------------- 事件卡
+
+/** 一个子市场里一个结果的大额流向(买入 − 卖出是现金流口径)。 */
+export interface EventCardFlowOutcome {
+  outcome: string;
+  outcomeIndex: number;
+  fills: number;
+  buyUsd: number;
+  sellUsd: number;
+  netUsd: number;
+}
+
+export interface EventCardHolder {
+  wallet: string;
+  name: string | null;
+  valueUsd: number;
+  avgPrice: number | null;
+  reading: WalletReading;
+}
+
+export interface EventCardMarket {
+  conditionId: string;
+  question: string;
+  label: string;
+  slug: string | null;
+  closed: boolean;
+  outcomes: string[];
+  prices: (number | null)[];
+  bestBid: number | null;
+  bestAsk: number | null;
+  lastTradePrice: number | null;
+  dayChange: number | null;
+  volume24hUsd: number | null;
+  volumeUsd: number | null;
+  liquidityUsd: number | null;
+  endDate: string | null;
+  /** null = 窗口没取到;窗口取到、这个市场没有大额成交时 fills 为 0。 */
+  flow: {
+    fills: number;
+    buyUsd: number;
+    sellUsd: number;
+    outcomes: EventCardFlowOutcome[];
+  } | null;
+  /** null = 池内没有钱包在这个市场算了人头。 */
+  holdings: {
+    sides: {
+      outcomeIndex: number;
+      outcome: string;
+      walletCount: number;
+      valueUsd: number;
+      avgPrice: number | null;
+      curPrice: number | null;
+      unrealizedUsd: number;
+      wallets: EventCardHolder[];
+    }[];
+    hedgedWallets: number;
+  } | null;
+  /** null = 本地快照里没有这个市场的读数。 */
+  openInterest: {
+    snapDay: string;
+    valueUsd: number;
+    readAt: number;
+    changeUsd: number | null;
+  } | null;
+  alerts30d: number;
+}
+
+export interface EventCardWallet {
+  wallet: string;
+  fills: number;
+  markets: number;
+  buyUsd: number;
+  sellUsd: number;
+  netUsd: number;
+  lastTs: number;
+  legCount: number;
+  legs: (EventCardFlowOutcome & { conditionId: string; lastTs: number })[];
+  reading: WalletReading;
+}
+
+export type EventCardAlert = EventAlert;
+
+export interface EventCardBody {
+  slug: string;
+  event: {
+    id: string | null;
+    title: string;
+    negRisk: boolean;
+    closed: boolean;
+    endDate: string | null;
+    category: string | null;
+    subcategory: string | null;
+    volume24hUsd: number | null;
+    volumeUsd: number | null;
+    liquidityUsd: number | null;
+    openInterestUsd: number | null;
+    marketCount: number;
+    openMarketCount: number;
+    placeholderCount: number;
+    overflowCount: number;
+  };
+  priceSum: {
+    applicable: boolean;
+    markets: number;
+    mid: number | null;
+    ask: number | null;
+    bid: number | null;
+    missingQuotes: number;
+  };
+  markets: EventCardMarket[];
+  flow: {
+    hours: number;
+    minUsd: number;
+    coveredFrom: number;
+    truncated: boolean;
+    fills: number;
+    buyUsd: number;
+    sellUsd: number;
+    walletCount: number;
+    /** 跨子市场的合计,按买入 + 卖出从大到小,前 EVENT_FLOW_WALLETS 个。 */
+    wallets: EventCardWallet[];
+  } | null;
+  flowError: string | null;
+  holdings: {
+    snapshotAt: number | null;
+    stale: boolean;
+    walletCount: number;
+    valueUsd: number;
+  };
+  openInterest: { latestSnapDay: string | null };
+  alerts: {
+    days: number;
+    total: number;
+    byType: Record<string, number>;
+    recent: EventCardAlert[];
+  };
+}
+
+const toFlowOutcome = (o: EventCardFlowOutcome): EventCardFlowOutcome => ({
+  outcome: o.outcome,
+  outcomeIndex: o.outcomeIndex,
+  fills: o.fills,
+  buyUsd: o.buyUsd,
+  sellUsd: o.sellUsd,
+  netUsd: o.netUsd,
+});
+
+/**
+ * 事件卡(2026-11-05,第二轮 N3):站内事件页与对外 /api/event-card/{slug} 同一个
+ * 投影 —— 两边看同一个事件,读到的必须是同一份东西。钱包只给本站读数(分档),
+ * 不给原始评分。
+ */
+export function toEventCard(
+  v: EventView,
+  opts: { flowWallets: number; walletLegs: number },
+): EventCardBody {
+  const ev = v.event;
+  return {
+    slug: v.slug,
+    event: {
+      id: ev.id,
+      title: ev.title,
+      negRisk: ev.negRisk,
+      closed: ev.closed,
+      endDate: ev.endDate,
+      category: ev.category,
+      subcategory: ev.subcategory,
+      volume24hUsd: ev.volume24hUsd,
+      volumeUsd: ev.volumeUsd,
+      liquidityUsd: ev.liquidityUsd,
+      openInterestUsd: ev.openInterestUsd,
+      marketCount: ev.markets.length,
+      openMarketCount: ev.markets.filter((m) => !m.closed).length,
+      placeholderCount: ev.placeholders,
+      overflowCount: ev.overflow,
+    },
+    priceSum: {
+      applicable: v.priceSum.applicable,
+      markets: v.priceSum.markets,
+      mid: v.priceSum.mid,
+      ask: v.priceSum.ask,
+      bid: v.priceSum.bid,
+      missingQuotes: v.priceSum.missingQuotes,
+    },
+    markets: ev.markets.map((m) => {
+      const flow = v.flow ? v.flow.byMarket.get(m.conditionId) : undefined;
+      const hold = v.holdings.byMarket.get(m.conditionId);
+      const oi = v.oi.byMarket.get(m.conditionId);
+      return {
+        conditionId: m.conditionId,
+        question: m.question,
+        label: m.label,
+        slug: m.slug,
+        closed: m.closed,
+        outcomes: [...m.outcomes],
+        prices: [...m.prices],
+        bestBid: m.bestBid,
+        bestAsk: m.bestAsk,
+        lastTradePrice: m.lastTradePrice,
+        dayChange: m.dayChange,
+        volume24hUsd: m.volume24hUsd,
+        volumeUsd: m.volumeUsd,
+        liquidityUsd: m.liquidityUsd,
+        endDate: m.endDate,
+        flow: v.flow
+          ? {
+              fills: flow?.fills ?? 0,
+              buyUsd: flow?.buyUsd ?? 0,
+              sellUsd: flow?.sellUsd ?? 0,
+              outcomes: (flow?.outcomes ?? []).map(toFlowOutcome),
+            }
+          : null,
+        holdings: hold
+          ? {
+              sides: hold.sides.map((s) => ({
+                outcomeIndex: s.outcomeIndex,
+                outcome: s.outcome,
+                walletCount: s.walletCount,
+                valueUsd: s.valueUsd,
+                avgPrice: s.avgPrice,
+                curPrice: s.curPrice,
+                unrealizedUsd: s.unrealizedUsd,
+                wallets: s.wallets.map((w) => ({
+                  wallet: w.wallet,
+                  name: w.name,
+                  valueUsd: w.valueUsd,
+                  avgPrice: w.avgPrice,
+                  reading: readingOf(v.locals, w.wallet),
+                })),
+              })),
+              hedgedWallets: hold.hedgedWallets,
+            }
+          : null,
+        openInterest: oi
+          ? {
+              snapDay: oi.snapDay,
+              valueUsd: oi.valueUsd,
+              readAt: oi.readAt,
+              changeUsd: oi.changeUsd,
+            }
+          : null,
+        alerts30d: v.alerts.byMarket.get(m.conditionId) ?? 0,
+      };
+    }),
+    flow: v.flow
+      ? {
+          hours: v.flow.hours,
+          minUsd: v.flow.minUsd,
+          coveredFrom: v.flow.coveredFrom,
+          truncated: v.flow.truncated,
+          fills: v.flow.fills,
+          buyUsd: v.flow.buyUsd,
+          sellUsd: v.flow.sellUsd,
+          walletCount: v.flow.walletCount,
+          wallets: v.flow.wallets.slice(0, opts.flowWallets).map((w) => ({
+            wallet: w.wallet,
+            fills: w.fills,
+            markets: w.markets,
+            buyUsd: w.buyUsd,
+            sellUsd: w.sellUsd,
+            netUsd: w.netUsd,
+            lastTs: w.lastTs,
+            legCount: w.legs.length,
+            legs: w.legs.slice(0, opts.walletLegs).map((l) => ({
+              conditionId: l.conditionId,
+              ...toFlowOutcome(l),
+              lastTs: l.lastTs,
+            })),
+            reading: readingOf(v.locals, w.wallet),
+          })),
+        }
+      : null,
+    flowError: v.flowError,
+    holdings: {
+      snapshotAt: v.holdings.snapshotAt,
+      stale: v.holdings.stale,
+      walletCount: v.holdings.walletCount,
+      valueUsd: v.holdings.valueUsd,
+    },
+    openInterest: { latestSnapDay: v.oi.latestSnapDay },
+    alerts: {
+      days: v.alerts.days,
+      total: v.alerts.total,
+      byType: { ...v.alerts.byType },
+      recent: v.alerts.recent.map((a) => ({
+        id: a.id,
+        type: a.type,
+        createdAt: a.createdAt,
+        conditionId: a.conditionId,
+        title: a.title,
+        outcome: a.outcome,
+        side: a.side,
+        usd: a.usd,
+        price: a.price,
+        wallet: a.wallet,
+        walletCount: a.walletCount,
+      })),
+    },
   };
 }

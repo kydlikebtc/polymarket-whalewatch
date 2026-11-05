@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.6" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.7" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -37,6 +37,12 @@ const ADDRESS = z
   .string()
   .regex(/^0x[0-9a-fA-F]{40}$/)
   .describe("Wallet (proxy) address: 0x + 40 hex chars");
+const EVENT_SLUG = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,199}$/)
+  .describe(
+    "Event slug: the part after polymarket.com/event/ (letters, digits, hyphens)",
+  );
 
 // 刻意不写显式返回类型:SDK 的 CallToolResult 带索引签名,自定义窄接口在
 // NodeNext 严格模式下装不进去 —— 让结构推断自己对上。
@@ -328,6 +334,18 @@ server.registerTool(
   },
   ({ conditionId }) =>
     callApi(`/api/market-card/${conditionId}/resolution`, undefined, true),
+);
+
+server.registerTool(
+  "get_event_card",
+  {
+    title: "Event card",
+    description:
+      "Every sub-market of ONE Polymarket event side by side (elections, championship winners): Yes price, bid / ask, 24h volume, open interest and this site's 30-day alert count per sub-market; for negative-risk events the price sum (midpoints, plus the executable sums at the ask and the bid; only those crossing 100% mean the books are out of line, before fees); the last 24h of fills ≥$10k per sub-market and outcome, with each wallet's total across the event and its main legs; smart-money pool holdings; recent site alerts. Wallets carry our reading (poolStatus, scoreBand, winRate, isMarketMaker). Fills under $10k are not in the flow. Display only, not a signal. Needs a realtime key with the `market` scope; 404 = no such event, 429 / 502 are retryable; `flow` is null when the large-fill window could not be fetched.",
+    inputSchema: { slug: EVENT_SLUG },
+  },
+  ({ slug }) =>
+    callApi(`/api/event-card/${slug.toLowerCase()}`, undefined, true),
 );
 
 server.registerTool(

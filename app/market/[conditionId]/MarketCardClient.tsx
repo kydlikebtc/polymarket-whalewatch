@@ -286,9 +286,20 @@ export default function MarketCard() {
         // 页头右侧动作钮 —— 关注 + 去 Polymarket 看原市场。地址走全站同一条
         // 约定 polymarket.com/event/ + eventSlug,不新造链接口径。刻意不是主
         // 按钮:本屏唯一那颗蓝底主按钮是 01 段的「拉一次价格曲线」。
+        // 「事件页」(第二轮 N3)把同一事件的子市场并排看,站内跳转,不开新标签。
         actions={
           <>
             <WatchButton market={data.conditionId} />
+            {identity?.eventSlug && (
+              <Link
+                className="ds-btn"
+                href={`/event/${identity.eventSlug}`}
+                title={t("这个市场所在事件的子市场并排看")}
+                style={{ textDecoration: "none", flex: "0 0 auto" }}
+              >
+                {t("事件页")}
+              </Link>
+            )}
             {identity?.eventSlug && (
               <a
                 className="ds-btn"

@@ -15,11 +15,7 @@ import {
 } from "./marketBrief";
 import { parseAlertHit, type AlertHit, type AlertHitRow } from "./alertHits";
 import { buildPulse, type PulseBoardTag } from "./marketPulse";
-import {
-  fetchGammaPage,
-  type GammaFetcher,
-  type GammaRow,
-} from "./gammaClient";
+import { fetchGammaPage, rowWithSlug, type GammaFetcher } from "./gammaClient";
 import { consensusFoldKey } from "./outcomeStats";
 
 /**
@@ -293,20 +289,10 @@ export type ResolveResult =
   | {
       kind: "candidates";
       candidates: { conditionId: string; question: string }[];
+      /** 这些候选所在的事件(gamma 原样的 slug):落地页据此链到事件页并排看。 */
+      eventSlug: string;
     }
   | { kind: "error"; message: string };
-
-/**
- * gamma 回来的行里 slug 与所查相同的那一行(不分大小写)。按 slug 查本该只回
- * 这一行;多核对一步,是防上游哪天不认这个过滤条件、回一页无关的行 —— 那样
- * 宁可说「没找到」,也不把别的市场当成用户要的。
- */
-function rowWithSlug(rows: GammaRow[], slug: string): GammaRow | undefined {
-  const want = slug.toLowerCase();
-  return rows.find(
-    (r) => typeof r.slug === "string" && r.slug.toLowerCase() === want,
-  );
-}
 
 export async function resolveMarketInput(
   input: string,
@@ -337,7 +323,8 @@ export async function resolveMarketInput(
       { slug: parsed.value },
       opts,
     );
-    const evMarkets = rowWithSlug(events, parsed.value)?.markets;
+    const event = rowWithSlug(events, parsed.value);
+    const evMarkets = event?.markets;
     const markets = Array.isArray(evMarkets)
       ? (evMarkets as GammaMarket[])
       : [];
@@ -350,7 +337,13 @@ export async function resolveMarketInput(
     if (candidates.length === 1) {
       return { kind: "cid", conditionId: candidates[0].conditionId };
     }
-    if (candidates.length > 1) return { kind: "candidates", candidates };
+    if (candidates.length > 1) {
+      return {
+        kind: "candidates",
+        candidates,
+        eventSlug: typeof event?.slug === "string" ? event.slug : parsed.value,
+      };
+    }
     return {
       kind: "error",
       message:

@@ -1354,6 +1354,11 @@ tr:hover .copy-btn,
   .kpi-value {
     font-size: 16px;
   }
+  /* 格数不固定的 KPI 条（事件页：价格加总只在负风险事件出现）：两列时落单的
+     最后一格占满一行，不留一块灰底空格子。 */
+  .kpi--fill-odd > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 
   .ds-segmented {
     flex-wrap: wrap;
