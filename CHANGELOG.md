@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-05 — Settlement source cross-check (「结算口径核对」)
+
+Every settled result this site publishes comes from gamma: a market counts as settled when gamma closes it outside
+a UMA dispute, and the winner is read from its outcome prices. Polymarket's Data API v2, the documented successor,
+can say the same thing two ways, and switching to it is only safe once it is known to agree. This batch builds
+that check as a report; it changes no settlement.
+
+- **What is compared.** Every market where this site settled a strategy signal or an alert outcome, against
+  `/v2/resolutions` (the on-chain resolution: phase, `payouts`, `resolved_at`) and `/v2/tokens` (each token's
+  `resolved` and `final_price`, CLOB pair only). This site's side is the settlement price it stored at the time
+  (the signal's exit price, the alert's resolution price), not a new gamma read, because that is the result that
+  was published. Markets with open signals are checked too, to count the ones v2 settled before this site did.
+- **Engine.** A new loop every 10 minutes asks both endpoints about up to 60 due markets, one market per request
+  each (the documented ten-condition form of `/v2/tokens` was not probed, so it is not used), and stores the
+  answers in a new `settlement_crosscheck` table. Markets never checked go first, those with published open
+  signals ahead of the rest. A market both endpoints call resolved is not asked again; an unresolved one is asked
+  again after 6 hours, a failed lookup after an hour, and a market this site settled that v2 has no record of is
+  dropped after four tries. Combo markets' synthetic condition ids are left out.
+- **Report.** `/manage` → 阈值重推 gains a 结算口径核对 card under the holdings signal validation: one line on how
+  many settled markets agree and how many do not; the count in each bucket (both agree, a mismatch, unresolved,
+  missing or unreadable on v2, not yet checked, this site's own records disagreeing or unreadable); each endpoint's
+  standing on its own; the delay from v2's `resolved_at` to this site's first settled signal (median, 90th
+  percentile, maximum, how many were earlier, how many more than 2 hours late, since the gamma cache alone explains
+  about an hour); and folded lists of every mismatch, unresolved, missing and locally inconsistent market, the
+  markets v2 settled first and the slowest ones. `/api/admin/settlement-crosscheck` serves the same report behind
+  the admin token with zero upstream calls, and downloads it as JSON.
+- **Guide.** The feature guide's 运营管理 section now lists the holdings signal validation and this cross-check
+  as the two read-only reports in `/manage`, and says that both only report.
+
+**Report only.** Settlement, the record, alert outcomes and every published number still come from gamma.
+Whether to switch the settlement source is decided by a person from this report (the round-two plan's Gate 2):
+mismatches at zero, or each one explained. One new table (`settlement_crosscheck`, now 91); the suite is now
+3939 tests across 317 files.
+
 ### 2026-11-05 — Split-buy accumulation pushes (「拆单累计过档」)
 
 The README roadmap's oldest open item was "Accumulation → Telegram alerts": `/accumulation` only worked out split

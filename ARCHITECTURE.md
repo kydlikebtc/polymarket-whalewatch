@@ -490,7 +490,7 @@ the immutable price paths of already-settled positions.
 
 ### F. Validation loop and statistics
 
-`alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts`
+`alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts`
 
 The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 1h/24h follow-through
 prices and the final settlement for each alert; because historical prices are immutable, results are
@@ -503,6 +503,24 @@ the ones somebody happened to open.
 exposes both `wilsonInterval` and `clusteredInterval`. The clustered form is the one used for published
 conclusions: many alerts on one market are N copies of a single random event, and treating them as
 independent understates the error by roughly 1.9×.
+
+`settlementCrosscheck.ts` (2026-11-05) checks the settlement source itself. Every settled result this site has
+published comes from gamma (`closed`, not disputed, the outcome's price): strategy signals settle in the follow
+cycle and alert outcomes in `alertOutcomes`. Data API v2 can say the same thing two ways: `/v2/resolutions` (the
+on-chain resolution, with `payouts` and `resolved_at`) and `/v2/tokens` (each token's `resolved` and
+`final_price`, read for the CLOB pair only, `module` `v1_ctf`). Every 10 minutes the engine asks both about up to
+60 markets, one market per request each (the documented ten-condition form of `/v2/tokens` was not probed, so it
+is not used): every market with a settled strategy signal or a settled alert outcome, plus markets with open
+signals, to count the ones v2 settled first. Answers go into `settlement_crosscheck`. A market is not asked again
+once both endpoints say resolved; an unresolved one is asked again after 6 hours, a failed lookup after an hour,
+and a market this site settled that v2 has no record of is dropped after four tries. The gamma side is not asked
+again: it is the settlement price stored when the result was recorded, because that is the result that was
+published. The report in `/manage` (`/api/admin/settlement-crosscheck`, zero upstream) puts each settled market in
+one bucket (both agree, a mismatch, unresolved, missing or unreadable on v2, or this site's own records disagree),
+counts each endpoint separately, and measures the delay from v2's `resolved_at` to this site's first settled
+signal. Gamma metadata for open markets is cached for an hour, so up to about 65 minutes of delay is this site's
+own cadence. It changes no published number: whether to switch the settlement source is decided from it by a
+person (the round-two plan's Gate 2).
 
 ### G. Signal bus and outbound delivery
 
@@ -722,6 +740,7 @@ herd against the shared upstream budget.
 | `holdings validation` | 260s | 1 hour | Record each market side that appeared in `smart_positions_daily` on the last completed UTC day as an event in `holdings_signal_events`; ask gamma for the token, taker fee rate and settlement of up to 200 markets (unsettled ones again every 6 hours); read the CLOB price history of up to 120 events whose 1-, 3- or 7-day mark is due (four at a time, oldest due first; a failed read waits 6 hours). Feeds the holdings signal validation report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`holdings_validation_run`) and the report turns amber after 3 hours without a run. | none               |
 | `settlement watch`  | 280s      | 10 min                                        | Ask `/v2/resolutions` (one market per request, through `lib/resolutions.ts`'s cache) about the board's first 50 markets: every round for proposals, challenges, UMA votes, unknown states, markets never checked and markets past their end time with no proposal yet; hourly for markets not yet due or with no upstream record; never again once resolved; at most 30 a round. Writes each market's latest state into `settlement_watch` and each change into `settlement_changes` (kept 90 days; watch rows not checked for 30 days are dropped). Feeds the settlement marks and 结算中 filter on `/holdings` and the `settlement` fields of `/api/holdings-board` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_watch_run`) and the board's note turns amber after 30 minutes without a successful round (one with nothing due counts, one in which every lookup failed does not); `/status` shows the same. | none               |
 | `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while big-winner readings are wanted (an active personal rule picking big winners or the daily smart-money digest; a Telegram target with the `moves` switch; an enabled Discord `moves` route on a channel that is not paused; or the X weekly post with its second image): read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With none of these it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings and the digest's big-winner section only. No heartbeat, for the same reason as `smart positions`. | none               |
+| `settlement crosscheck` | 320s | 10 min | For up to 60 markets this site settled (or with signals still open) whose turn has come, ask `/v2/resolutions` (through `lib/resolutions.ts`'s cache) and `/v2/tokens`, one market per request each, four at a time, and write the answers into `settlement_crosscheck` (`lib/settlementCrosscheck.ts`). Markets never checked go first (those with published open signals, then those with signals, then alert-only ones); a market is not asked again once both endpoints say resolved, an unresolved one again after 6 hours, a failed lookup after an hour. Feeds the settlement cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -733,8 +752,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 90 tables, all created and migrated when
-`lib/db.ts` opens the file (58 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 91 tables, all created and migrated when
+`lib/db.ts` opens the file (59 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -751,6 +770,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `holdings_signal_events`                    | Re-extracted from `smart_positions_daily` while it still holds those days (180), prices and settlement fetched again.                                 |
 | `combos`, `combo_legs`                      | Looked up again from the trading wallet for every combo still in `combo_fills`.                                                                       |
 | `settlement_watch`                          | Read again from `/v2/resolutions` within a few rounds; only when this site first saw each state (`phase_since`) is lost.                              |
+| `settlement_crosscheck`                     | Asked again from `/v2/resolutions` and `/v2/tokens`, 60 markets a round; nothing is lost.                                                             |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss

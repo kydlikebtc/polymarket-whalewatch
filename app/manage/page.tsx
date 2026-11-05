@@ -18,6 +18,7 @@ import FollowDisplaySection from "./FollowDisplaySection";
 import UpdownSection from "./UpdownSection";
 import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
+import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
@@ -521,6 +522,7 @@ export default function ManagePage() {
             <>
               <WalkforwardSection token={token} />
               <HoldingsValidationSection token={token} />
+              <SettlementCrosscheckSection token={token} />
             </>
           )}
           {tab === "health" && (

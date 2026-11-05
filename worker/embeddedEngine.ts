@@ -58,6 +58,10 @@ import {
 } from "../lib/holdingsValidation";
 import { runSettlementWatch } from "../lib/holdingsSettlement";
 import { refreshBigWinSightings } from "../lib/bigWinSightings";
+import {
+  CROSSCHECK_RULES,
+  runSettlementCrosscheck,
+} from "../lib/settlementCrosscheck";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -946,6 +950,32 @@ export function startAlertEngine(): void {
   }
   // 300s 首跑:排在结算进度(280s)之后。
   setTimeout(bigWinSightingsLoop, 300_000);
+
+  // --- 结算口径核对(/manage「阈值重推」页,第二轮 U16,2026-11-05) -----------------
+  // 每 10 分钟一轮:本站按 gamma 结算过的市场(和还有没结算信号的市场)里到点的,各问一次
+  // /v2/resolutions 和 /v2/tokens,存下答复(lib/settlementCrosscheck.ts,每轮最多 60 个)。
+  // 只出报告,不改任何结算、战绩和已发布的数字;换不换结算源由人看了报告再定。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。每轮的情况存在 config(settlement_crosscheck_run),
+  // 报告上写着上一轮是什么时候。
+  async function settlementCrosscheckLoop() {
+    try {
+      const r = await runSettlementCrosscheck(db);
+      if (r.checked > 0) {
+        const line =
+          `[settlement-crosscheck] ${r.checked - r.failed}/${r.checked} checked of ${r.population} markets` +
+          (r.due > r.checked ? ` · ${r.due - r.checked} still due` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] settlement crosscheck failed", e);
+    }
+    setTimeout(settlementCrosscheckLoop, CROSSCHECK_RULES.tickMin * 60_000);
+  }
+  // 320s 首跑:排在大赢家出现记录(300s)之后。
+  setTimeout(settlementCrosscheckLoop, 320_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近
