@@ -67,8 +67,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The precision floor is adjustable ($500 / $1k / $2k): lower is more sensitive but noisier; the $2k default suits daily patrol.",
   "看到可疑聚合后点进钱包档案页核战绩，再用市场信号卡看同市场还有谁在动。":
     "On a suspicious aggregate, open the wallet dossier to check the record, then the market signal card to see who else is moving in that market.",
-  "想被推送：在 /manage 给 Telegram 目标打开「🧩 拆单累计」（默认关），或在 /me 的个人规则里订它；同一钱包、市场、结果 24 小时内只在升档时再推。":
-    'To get pushes: turn on "🧩 Split-buy accumulation" for a Telegram target in /manage (off by default), or subscribe to it in a personal rule under /me. The same wallet, market and outcome is pushed again within 24 hours only when it moves up a tier.',
+  "想被推送：点页头的「订阅通知」建一条个人规则（订「拆单累计」），或由运营者在 /manage 给 Telegram 目标打开「🧩 拆单累计」（默认关）；同一钱包、市场、结果 24 小时内只在升档时再推。":
+    'To get pushes, click "Subscribe" in the page header to start a personal rule for split-buy accumulation, or have the operator turn on "🧩 Split-buy accumulation" for a Telegram target in /manage (off by default). The same wallet, market and outcome is pushed again within 24 hours only when it moves up a tier.',
   "口径是 NET 净买入（买减卖），同钱包对倒不会虚增仓位。":
     "The basis is NET buy-in (buys minus sells) — self-matching by the same wallet cannot inflate a position.",
   "拆单是行为形态不是罪名——做市商与量化钱包也会小单执行；结合 🏆/🆕 徽章与战绩再定性。":

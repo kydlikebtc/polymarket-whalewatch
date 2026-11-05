@@ -66,11 +66,16 @@ nobody. The engine now looks every round, on the trades it already fetches.
 - **On the page.** `/accumulation` gains a 引擎推过的过档 card under the board: the last 7 days (up to 50 rows,
   newest first) from `/api/accumulation/pushes`, which reads `accum_alerts` only. The board is computed live
   from the reader's filters and the card is what the engine recorded at the time, so their numbers can differ;
-  the card says so. The guide's 拆单累计 section explains the push and how to read it.
+  the card says so. The page header gains the 订阅通知 button the consensus page has, opening a personal rule set
+  to 拆单累计.
+- **Guides.** The feature guide's 拆单累计 section explains the push and how to read it. The user guide (`/docs`)
+  adds it to its 拆单累计 section, lists it among the research readings under 账户与推送, and its Telegram section
+  says that messages labelled 研究读数，不是信号 (the daily smart money digest, split-buy tier crossings) are
+  posted only when the operator turns them on, carry no hit rate and stay out of the record.
 
 **Research reading only.** It is not written to `alerts`, so nothing reaches `/record`, the scorecard, the
 signal bus, the hashed digest or the alert ledger's readers. Whether it becomes a signal is decided after 30
-days of forward records. One new table (`accum_alerts`, now 90); the suite is now 3903 tests across 313 files.
+days of forward records. One new table (`accum_alerts`, now 90); the suite is now 3914 tests across 314 files.
 
 ### 2026-11-05 — User guide (「使用指南」)
 
