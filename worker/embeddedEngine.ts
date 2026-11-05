@@ -62,6 +62,7 @@ import {
   CROSSCHECK_RULES,
   runSettlementCrosscheck,
 } from "../lib/settlementCrosscheck";
+import { MARKOUT_RULES, runMarkoutCrosscheck } from "../lib/markoutCrosscheck";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -976,6 +977,33 @@ export function startAlertEngine(): void {
   }
   // 320s 首跑:排在大赢家出现记录(300s)之后。
   setTimeout(settlementCrosscheckLoop, 320_000);
+
+  // --- markout 价格源核对(/manage「阈值重推」页,第二轮 U17,2026-11-05) -----------
+  // 每 10 分钟一轮:已发布的 markout 读数(告警成绩的 10 分钟 / 1 小时 / 24 小时市价,跟单仓的
+  // 形成价和形成后 30 分钟 / 2 小时市价)里到点的,在 /v2/prices-history 上按同一条取点规矩
+  // 重算一遍,存下读数(lib/markoutCrosscheck.ts,每轮最多 100 条)。只出报告,不改任何
+  // 已发布的数字;换不换价格源由人看了报告再定。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。每轮的情况存在 config(markout_crosscheck_run),
+  // 报告上写着上一轮是什么时候。
+  async function markoutCrosscheckLoop() {
+    try {
+      const r = await runMarkoutCrosscheck(db);
+      if (r.checked > 0) {
+        const line =
+          `[markout-crosscheck] ${r.checked} items, ${r.requests - r.failed}/${r.requests} windows read of ${r.population} in reach` +
+          (r.due > r.checked ? ` · ${r.due - r.checked} still due` : "") +
+          (r.failed > 0 ? ` · ${r.failed} failed (${r.firstError})` : "");
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] markout crosscheck failed", e);
+    }
+    setTimeout(markoutCrosscheckLoop, MARKOUT_RULES.tickMin * 60_000);
+  }
+  // 340s 首跑:排在结算口径核对(320s)之后。
+  setTimeout(markoutCrosscheckLoop, 340_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近
