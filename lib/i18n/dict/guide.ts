@@ -408,14 +408,16 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 运营管理
   "站长驾驶舱——信号线、投递通道、密钥与阈值重推，全在令牌门后。":
     "The operator's cockpit — signal lines, delivery channels, keys and threshold re-derivation, all behind the token gate.",
-  "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪）。":
-    "Signal-line and pipeline overviews, the routing matrix, alert rules, Telegram targets, 𝕏 accounts, API-key and webhook management, market-depth-card budget, and walk-forward threshold re-derivation (🧪).",
+  "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪），以及持仓信号验证、结算口径核对两份只读报告。":
+    "Signal-line and pipeline overviews, the routing matrix, alert rules, Telegram targets, 𝕏 accounts, API-key and webhook management, market-depth-card budget, walk-forward threshold re-derivation (🧪), and two read-only reports: holdings signal validation and the settlement source cross-check.",
   "整页在管理令牌门后（页面结构本身就是运营情报）；唯一例外是引擎健康度——它公开在 /status。":
     "The whole page sits behind the admin-token gate (the page structure itself is operational intelligence); the one exception is engine health — public on /status.",
   "输入 ADMIN_TOKEN 解锁（只存本浏览器）；顶部状态条异常项可一键跳到对应区块。":
     "Unlock with the ADMIN_TOKEN (stored only in this browser); anomalies on the status strip jump straight to their section.",
   "walk-forward 重推只出建议、永不自动改参是硬纪律——生产参数每次变更都走配置历史，可审计可回滚。":
     "Walk-forward re-derivation only recommends and never auto-applies — a hard discipline; every production-parameter change goes through the auditable, revertible config history.",
+  "结算口径核对把本站按 gamma 结的每个市场，和 Polymarket v2 的链上结算记录、token 结算价逐个比，数不一致和时间差；它和持仓信号验证一样只出报告，换不换结算源、持仓榜发不发信号都由人看了再定。":
+    "The settlement source cross-check compares every market this site settled from gamma with Polymarket v2's on-chain resolution record and token settlement prices, counting mismatches and delays. Like holdings signal validation, it only reports: whether to switch the settlement source, or to let the holdings board send signals, is decided by a person who has read it.",
   "「Workers Builds」类外部集成红灯与本站引擎健康无关——引擎状态只看 /status。":
     'Red lights from external integrations like "Workers Builds" have nothing to do with engine health — for the engine, /status is the only reference.',
 
