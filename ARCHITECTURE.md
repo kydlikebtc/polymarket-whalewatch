@@ -678,7 +678,7 @@ crawler taking thousands of pages a day would otherwise exhaust the same API bud
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (22 files: 21 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (24 files: 23 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.

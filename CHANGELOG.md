@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-05 — User guide (「使用指南」)
+
+The feature guide (`/guide`) explains how every number is computed and where its red lines are, but nothing told a
+first-time visitor where to start or which button does what. `/docs` is that manual, written for users rather than
+for auditing the numbers.
+
+- **27 sections in six groups.** Start (a three-minute start, a 16-question "find a page by goal" table, the
+  controls every page shares), market, smart money, signals and record, account and push, and more (glossary,
+  status, embeds and an 11-question FAQ). Every page in the top bar and the sitemap has a section with what it
+  does, numbered steps and tips, plus a link back to its `/guide` section for the method. The event page from the
+  batch below is in, and the market card section points to it.
+- **Layout.** The `/api-docs` and `/guide` skeleton: a sticky contents column grouped like the sections, with the
+  current one lit, and one card per page. At 900px and below the contents fold into a `<details>` at the top so
+  27 rows don't push the text off the first screen. FAQ answers stay open so the browser's find still reaches them.
+- **English.** Every line goes through `t()`, with 306 entries in a new `docs` shard. Button names quote each
+  page's English interface; `/record`, `/api-docs` and `/manage` are still Chinese-only, so the English text keeps
+  their Chinese button label with a gloss in brackets.
+- **Gate.** `app/docs.test.ts` fails when a page in the top bar or the sitemap has no section, a link points at a
+  route with no `page.tsx` or at an anchor that is not on the page, an outside link is not https, the Telegram
+  channel address differs from the top bar's, or a Chinese line has no English. The `/guide` coverage test skips
+  `/docs`.
+- **Ways in.** 使用指南 joins the top bar (before 说明), the sitemap, `llms.txt`, the Discord `/help` reply and the
+  Discord services menu, where the feature guide now has its own line as 功能说明书 (it was listed as 使用指南).
+- **Top bar.** A sixth direct link did not fit: in Chinese the last link ran into the buttons at 901–960px, and by
+  3px at 1061px once the clock is back. The English bar already overlapped the buttons at 901–1156px, and on wide
+  screens with the clock showing. Links now tighten to 8px padding at 1100px and below, and the English bar drops the
+  clock and switches to the drawer at 1110px and below. Measured at 17 widths in both languages: the last link
+  clears the buttons by at least 12px, or the drawer is showing.
+- **Deep links.** Opening an address with an anchor (`/docs#telegram`) left the page at the top: the root
+  `loading.tsx` streams each page through Suspense, and the section is still in the hidden placeholder when the
+  browser looks for it. `DocScrollSpy` (shared with `/api-docs`) now scrolls there once, on the document's first
+  mount and only while the page is still at the top. In-site `<Link>` jumps were already fine.
+- **Corrections.** `/guide` no longer says `/pulse` pages through dates (it shows the latest complete UTC day), or
+  that alert conditions sit on a token panel on `/alerts`: the operator sets them on the ops page and the engine
+  applies them on its next round. The `llms.txt` note said the site has no user accounts; it now says browsing
+  needs none and sign-in is only for personal alerts, membership and API keys.
+
+**Display only.** No API, table, signal or published number changes (still 89 tables); the suite is now 3894 tests
+across 312 files.
+
 ### 2026-11-05 — Event page (「事件页」)
 
 Election and championship events are split into many sub-markets, and the site showed them one market card at a
