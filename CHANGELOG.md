@@ -54,8 +54,9 @@ changes no markout.
   the target (where CLOB's grid of roughly 10 minutes can put its nearest point; the 10 minutes before for the
   formation price) and across the whole window, so a real difference can be told from a grid or timing effect.
 - **Engine.** A new loop every 10 minutes reads up to 100 items (alerts or follow positions; positions first, then
-  the newest), one request per item where its windows touch, three items at a time, and stores the answers in a
-  new `markout_crosscheck` table (rows kept 90 days). A reading is asked once its window has closed plus 5 minutes
+  the newest), one request per item where its windows touch, three items at a time with requests at least 150 ms
+  apart (the replay chart reads the same route), and stores the answers in a new `markout_crosscheck` table (rows
+  kept 90 days). A reading is asked once its window has closed plus 5 minutes
   and never again once read; a failed read is retried after an hour, up to four tries. v2 keeps its 1-minute grid
   for about 7 days 22 hours, so a reading whose window started more than 7 days ago cannot be checked; the report
   counts those apart, and most of them predate this check.
@@ -74,7 +75,7 @@ changes no markout.
 
 **Report only.** Alert outcomes, follow markouts and every published number still come from CLOB. Whether to
 switch the markout source is decided by a person from this report (the round-two plan's Gate 2). One new table
-(`markout_crosscheck`, now 92); the suite is now 3965 tests across 320 files.
+(`markout_crosscheck`, now 92); the suite is now 3966 tests across 320 files.
 
 ### 2026-11-05 — Settlement source cross-check (「结算口径核对」)
 

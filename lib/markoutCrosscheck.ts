@@ -33,7 +33,7 @@ import { parseFineRows, type FinePoint } from "./priceHistoryV2";
 // 7 天前的读数就核对不了(报告里单独数);一个读数问到了就不再问 —— 历史价格不会变。
 //
 // 引擎每 10 分钟一轮(worker/embeddedEngine.ts),每轮最多 100 条(告警或跟单仓,跟单仓在前,
-// 新的在前),一条里到点的几个读数窗口相邻就并成一个请求。窗口收齐(目标时刻 + 30 分钟)
+// 新的在前),一条里到点的几个读数窗口相邻就并成一个请求,请求之间至少隔 150 毫秒。窗口收齐(目标时刻 + 30 分钟)
 // 再过 5 分钟才问;查询失败的 1 小时后重试,问满 4 次不再问。行留 90 天,报告也只看
 // 最近 90 天。
 //
@@ -55,6 +55,12 @@ export const MARKOUT_RULES = {
   /** 一轮最多核对几条(告警或跟单仓);一条最多三个请求。 */
   perRound: 100,
   concurrency: 3,
+  /**
+   * 真去问 v2 时,相邻两次请求的开始至少隔这么久(几路并发合计):每 10 秒最多约 66 次。
+   * /v2/prices-history 的限流按 200 次 / 10 秒算(lib/priceHistoryV2 的记录),复盘图也走
+   * 这条路由,给它留出大半。
+   */
+  minGapMs: 150,
   /** 两边差不到这么多算一致:与命中率的平推死区同一个数(OUTCOME_EPSILON)。 */
   agreeEps: OUTCOME_EPSILON,
   /** 取点窗口:目标时刻前后各这么多秒,与 fetchPriceAt 同一个数。 */
@@ -260,6 +266,25 @@ const defaultFetcher: Fetcher = (url) =>
     headers: UA,
     label: "markoutCrosscheck",
   });
+
+/**
+ * 把请求排开:相邻两次调用的开始至少隔 gapMs(几路并发合计,按调用的先后排队)。
+ * 引擎只拿它包真的上游;测试注入的 fetchWindow 不经过它。
+ */
+export function spaced<A extends unknown[], T>(
+  fn: (...args: A) => Promise<T>,
+  gapMs: number,
+  clock: () => number = Date.now,
+): (...args: A) => Promise<T> {
+  let nextAt = 0;
+  return async (...args: A) => {
+    const now = clock();
+    const at = Math.max(now, nextAt);
+    nextAt = at + gapMs;
+    if (at > now) await new Promise((r) => setTimeout(r, at - now));
+    return fn(...args);
+  };
+}
 
 /**
  * 一个 token 在 [start, end) 的 1 分钟网格(旧的在前)。上游非 2xx 抛错;没有点给空数组。
@@ -634,8 +659,11 @@ export async function runMarkoutCrosscheck(
 
   const fetchWindow =
     deps.fetchWindow ??
-    ((token: string, start: number, end: number) =>
-      fetchV2Window(token, start, end));
+    spaced(
+      (token: string, start: number, end: number) =>
+        fetchV2Window(token, start, end),
+      R.minGapMs,
+    );
   const results: {
     item: LocalItem;
     m: LocalMark;

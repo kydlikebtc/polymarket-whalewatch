@@ -19,6 +19,7 @@ import {
   readMark,
   readMarkoutRun,
   runMarkoutCrosscheck,
+  spaced,
   tone,
   type CheckRow,
   type LocalItem,
@@ -323,6 +324,28 @@ describe("fetchV2Window", () => {
     await expect(fetchV2Window("t", 0, 300, bad)).rejects.toThrow(
       "prices-history 503",
     );
+  });
+});
+
+describe("spaced", () => {
+  it("相邻两次调用的开始至少隔 gapMs,几路并发一起排队;空闲够久就不等", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000_000);
+      const starts: number[] = [];
+      const f = spaced(async (i: number) => {
+        starts.push(Date.now());
+        return i;
+      }, MARKOUT_RULES.minGapMs);
+      const all = Promise.all([f(1), f(2), f(3)]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await all).toEqual([1, 2, 3]);
+      expect(starts).toEqual([1_000_000, 1_000_150, 1_000_300]);
+      await f(4);
+      expect(starts[3]).toBe(1_001_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
