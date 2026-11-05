@@ -485,6 +485,42 @@ html[lang="en"] .nav-link {
     display: none;
   }
 }
+/* 2026-11-05 顶栏多了「使用指南」：中文 6 个直达项按 12px 项内边距要约
+   491px，901px 让出时钟后放不下（差约 30px），1061px 时钟回来时又差 3px。
+   ≤1100px 把项内边距收到 8px（英文平时就是 8px），两处都留出余量。 */
+@media (max-width: 1100px) {
+  .nav-link {
+    padding: 0 var(--s-2);
+  }
+}
+/* 英文标签更宽：6 个直达项要约 613px，不带时钟时窗口要 ≥1103px 才放得下；
+   带时钟在任何宽度都放不下（顶栏内容区有最大宽度，1281px 起不再变宽）。
+   加「User guide」之前英文顶栏在 901–1156px 和带时钟的宽屏上就已经压到
+   右侧按钮（2026-11-05 实测）。所以英文顶栏不放时钟，≤1110px 换抽屉导航；
+   抽屉档的规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。 */
+html[lang="en"] .topbar__clock,
+html[lang="en"] .topbar__sep {
+  display: none;
+}
+@media (max-width: 1110px) {
+  html[lang="en"] {
+    --h-nav: 56px;
+  }
+  html[lang="en"] .topbar__nav,
+  html[lang="en"] .topbar__btns {
+    display: none;
+  }
+  html[lang="en"] .topbar__clock {
+    display: inline-flex;
+    padding-right: 0;
+  }
+  html[lang="en"] .topbar__clock-label {
+    display: none;
+  }
+  html[lang="en"] .topbar__menu-btn {
+    display: inline-flex;
+  }
+}
 .topbar__btns {
   display: inline-flex;
   align-items: center;
@@ -2618,4 +2654,99 @@ tr:hover .copy-btn,
 }
 .guide-list li + li {
   margin-top: var(--s-1);
+}
+
+/* ------------------------------------------------ /docs 使用指南
+   卡片骨架与 /guide 同源(白卡 + 标题条 + 小标行 + 灰色说明条),只多了
+   三种内容行:按目标找页面、常见问题、窄屏折叠目录。 */
+.docs-group {
+  margin: var(--s-2) 0 0;
+}
+.docs-body > * + * {
+  border-top: 1px solid var(--ww-border);
+}
+/* 卡内一行:左 120px 小标槽 + 右内容;窄屏小标落到内容上方。 */
+.docs-block {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--s-3);
+  align-items: baseline;
+  padding: var(--s-3) var(--s-4);
+  font-size: var(--t-md);
+}
+/* 按目标找页面:问题在左、去处在右;放不下时去处折到下一行。 */
+.docs-goals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--t-md);
+}
+.docs-goals li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+  padding: 10px var(--s-4);
+  line-height: var(--lh-note);
+}
+.docs-goals li + li {
+  border-top: 1px solid var(--ww-border);
+}
+.docs-faq {
+  margin: 0;
+  font-size: var(--t-md);
+}
+.docs-faq > div {
+  padding: var(--s-3) var(--s-4);
+}
+.docs-faq > div + div {
+  border-top: 1px solid var(--ww-border);
+}
+.docs-faq dt {
+  font-weight: 600;
+  line-height: var(--lh-note);
+}
+.docs-faq dd {
+  margin: var(--s-1) 0 0;
+  line-height: var(--lh-note);
+}
+/* 目录:桌面粘顶(.doc-toc),窄屏换成默认收起的折叠目录。 */
+.docs-toc-mobile {
+  display: none;
+}
+.docs-toc-mobile > summary {
+  padding: var(--s-3) var(--s-4);
+  cursor: pointer;
+  font-size: var(--t-md);
+}
+.docs-toc-mobile__list {
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--ww-border);
+}
+.docs-toc-mobile__list ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.docs-toc-mobile__list a {
+  display: block;
+  font-size: var(--t-md);
+  line-height: var(--lh-snug);
+}
+@media (max-width: 900px) {
+  .docs-toc-desktop {
+    display: none;
+  }
+  .docs-toc-mobile {
+    display: block;
+  }
+}
+@media (max-width: 600px) {
+  .docs-block {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-1);
+  }
 }

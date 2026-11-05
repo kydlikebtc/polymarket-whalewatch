@@ -349,6 +349,7 @@ export function llmsTxt(db: DB, base: string): string {
 - [Accumulation](${base}/accumulation): split-buy positions built from many small orders
 - [Combo radar](${base}/combos): large combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state (display only, not a signal)
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel
+- [User guide](${base}/docs): how to use every page — where to start, which page answers which question, step-by-step usage, tips and FAQ
 - [Glossary](${base}/glossary): every symbol, tag and metric definition used across the site
 
 ## Programmatic pages
@@ -364,7 +365,7 @@ export function llmsTxt(db: DB, base: string): string {
 
 ## Notes
 
-- Research tool only. Not financial advice. No user accounts, no tracking of visitors.
+- Research tool only. Not financial advice. Browsing needs no account; optional sign-in (Telegram or Discord) is only for personal alerts, membership and API keys. No tracking of visitors.
 - Data updates continuously (worker polls every few seconds; leaderboard reseeded daily).
 `;
 }

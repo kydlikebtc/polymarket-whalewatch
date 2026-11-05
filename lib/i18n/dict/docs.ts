@@ -1,0 +1,641 @@
+// /docs 使用指南分片 —— 键=中文原文,值=英文译文。
+// 数据源是 app/docs.ts(中文唯一源);本分片完整性由 app/docs.test.ts 的机器闸
+// 保证(数据层每段中文必须在合并字典里有键)。与顶栏同名的节名(24h 扫描 /
+// 拆单累计 / …)复用各页分片的既有键,不在此重复(同键同值纪律)。
+//
+// 译法纪律:引号里的界面名用该页英文界面上的原词(“Auto-refresh”“Watch
+// market”…);/record 与 /api-docs 目前只有中文界面,提到那里的按钮时保留
+// 中文原词并在括号里给英文意思,英文读者才找得到那个按钮。
+export const DICT_DOCS: Record<string, string> = {
+  // -------- 页面骨架(app/docs/DocsView.tsx 的字面量)
+  "使用指南": "User guide",
+  "只读 · 非投资建议": "Read-only · not investment advice",
+  "WhaleWatch 只读取 Polymarket 的公开数据，不交易、不托管资金。页面上的战绩都是纸面统计，不构成投资建议。":
+    "WhaleWatch only reads Polymarket's public data; it doesn't trade and doesn't hold funds. Every track record on the site is a paper statistic, not investment advice.",
+  "每个页面能做什么、怎么用。第一次来先读「三分钟上手」，想找某个功能就看「按目标找页面」。":
+    "What every page does and how to use it. New here? Start with “Get started in three minutes”; looking for something specific? Try “Find a page by goal”.",
+  "能做什么": "What you can do",
+  "小贴士": "Tips",
+  "相关": "Related",
+  "打开 ↗": "open ↗",
+  "数字怎么算、怎么读：功能说明书 →": "How the numbers are computed and read: Feature guide →",
+
+  // -------- 目录分组(市场 / 聪明钱 / 信号与战绩 复用顶栏既有键)
+  "开始": "Getting started",
+  "账户与推送": "Account & notifications",
+  "更多": "More",
+
+  // -------- start
+  "三分钟上手": "Get started in three minutes",
+  "WhaleWatch 是什么，第一次来先看哪几页。":
+    "What WhaleWatch is, and which pages to open first.",
+  "WhaleWatch 7×24 小时盯着 Polymarket 预测市场：谁在下大单，谁把大仓拆成小单悄悄买，哪些新钱包一上来就重注，以及历史战绩好的「聪明钱」钱包在买什么、手里拿着什么。":
+    "WhaleWatch watches Polymarket's prediction markets around the clock: who is placing large orders, who is quietly building a big position out of small orders, which brand-new wallets bet big straight away, and what wallets with a strong track record (“smart money”) are buying and holding.",
+  "本站发出的每一条告警，事后都会被自动打分（1 小时、24 小时后的价格，和最终结算结果），成绩连同难看的部分一起公开。":
+    "Every alert this site sends is scored automatically afterwards (the price 1 hour and 24 hours later, and the final settlement), and the results are published in full, unflattering parts included.",
+  "全站只读 Polymarket 的公开数据：不交易、不托管资金、不需要连接钱包，浏览所有页面也不用注册。":
+    "The whole site only reads Polymarket's public data: it doesn't trade, doesn't hold funds and never asks you to connect a wallet, and you can browse every page without signing up.",
+  "这是研究和监控工具，不是投资建议。把它当成找线索的仪器，而不是照着下单的信号源。":
+    "It is a research and monitoring tool, not investment advice. Use it to find leads, not as a feed of trades to copy.",
+  "打开「24h 扫描」，金额下限保持 $10,000，看看过去 24 小时谁下了大单。":
+    "Open “24h Scan”, keep the minimum amount at $10,000, and see who placed large orders in the past 24 hours.",
+  "点任意一行的钱包地址，新标签页会打开它的钱包档案：胜率、盈亏、持仓和交易风格。":
+    "Click the wallet address on any row: its wallet dossier opens in a new tab, with win rate, P/L, positions and trading style.",
+  "对某个市场感兴趣，点行里的 🎯 打开它的市场卡，一页看清聪明钱在这个市场做了什么。":
+    "Interested in a market? Click 🎯 on its row to open the market card and see on one page what smart money has done there.",
+  "去「共识 / 分歧」，看几个聪明钱钱包有没有在同一个市场站到同一边。":
+    "Go to “Consensus / Disagreement” to see whether several smart-money wallets have taken the same side of the same market.",
+  "想收到推送：加入顶栏的「TG 频道」，或者登录后在「我的 → 监控规则」按自己的条件订阅。":
+    "To get notifications, join the “TG Channel” from the top bar, or sign in and subscribe on your own terms under “My account → Monitoring”.",
+  "想知道这些信号靠不靠谱：看「信号战绩」和「策略中心」，那里只有事后结算出来的成绩。":
+    "To judge whether the signals hold up, see “Signal Record” and “Strategy Center”: they only show results settled after the fact.",
+  "看不懂的图标或名词，鼠标停上去（手机上点一下）就有解释；完整的定义表在「说明」。":
+    "Hover over any icon or term you don't recognise (tap it on a phone) for an explanation; the full list of definitions is in “Glossary”.",
+
+  // -------- goals
+  "按目标找页面": "Find a page by goal",
+  "不知道该去哪一页？从你想回答的问题出发。":
+    "Not sure which page you need? Start from the question you want answered.",
+  "现在谁在下大单？": "Who is placing large orders right now?",
+  "有没有人把大仓拆成小单悄悄买？":
+    "Is anyone quietly building a big position out of small orders?",
+  "某个市场上，聪明钱都做了什么？": "What has smart money done in a particular market?",
+  "一个事件下有好几个市场，想放在一起比？":
+    "One event, several markets: how do they compare side by side?",
+  "最近哪些品类、哪些市场不对劲？":
+    "Which categories and markets have been acting strangely lately?",
+  "有人在下串关（组合单）吗？押了什么？": "Is anyone placing parlays (combos)? On what?",
+  "Polymarket 的赔率本身准不准？": "Are Polymarket's odds themselves accurate?",
+  "好几个聪明钱是不是在押同一边？": "Are several smart-money wallets backing the same side?",
+  "聪明钱手里还拿着什么？谁刚加仓、清仓？":
+    "What is smart money still holding? Who just added or exited?",
+  "「聪明钱」名单怎么来的？最近谁赢了大钱？":
+    "Where does the smart-money list come from? Who has won big lately?",
+  "我自己的钱包算不算聪明钱？": "Would my own wallet count as smart money?",
+  "这个钱包靠不靠谱？": "Is this wallet any good?",
+  "本站刚发了哪些告警？准不准？": "What alerts has this site just sent, and were they right?",
+  "照着信号买，纸面上能赚吗？": "Would buying on the signals make money on paper?",
+  "本站公开发出的信号，最后成绩怎样？":
+    "How did the signals this site published actually turn out?",
+  "怎么按我的条件收推送？": "How do I get notifications on my own terms?",
+  "监控规则与通知": "Monitoring rules & notifications",
+
+  // -------- basics
+  "每页都通用的操作": "Controls that work on every page",
+  "刷新、筛选、图标和几条约定，学一次全站通用。":
+    "Refreshing, filters, icons and a few conventions: learn them once, use them everywhere.",
+  "页头右侧的刷新控件写着数据是几点更新的。打开「自动刷新」后按页面的节奏自动拉新，间隔写在开关旁边。加载失败时按钮变成「重试」，表里保留上一次的数据并注明时间。":
+    "The refresh control on the right of the page header shows when the data was last updated. Turn on “Auto-refresh” and the page fetches new data on its own schedule, with the interval shown next to the switch. If a load fails, the button turns into “Retry” and the table keeps the previous data, marked with its time.",
+  "标题旁的灰色小标签（比如「实时扫描 · 不落库」「净买入是上界」）写的是这一页数字的算法和限制，点开看全文。表头的「?」和各种图标，鼠标停上去（手机上点一下）都有解释。":
+    "The small grey tag next to a page title (such as “Live scan · nothing stored” or “Net buy is an upper bound”) says how the page's numbers are computed and where they stop; click it for the full text. Column headers with a “?” and all the icons explain themselves when you hover over them (or tap them on a phone).",
+  "市场名下面的三个小按钮：⧉ 复制这个市场的 slug，↗ 打开外部交易页，🎯 在新标签页打开本站的市场卡。点钱包地址也一律在新标签页打开钱包档案，不会打断你正在看的列表。":
+    "Under each market name are three small buttons: ⧉ copies the market's slug, ↗ opens the external trading page, and 🎯 opens this site's market card in a new tab. Wallet addresses also always open the wallet dossier in a new tab, so you never lose your place in a list.",
+  "24h 扫描、拆单累计、共识 / 分歧三页可以打开「提示音」：有新记录时响一声，适合挂在后台盯盘。":
+    "On 24h Scan, Accumulation and Consensus / Disagreement you can switch the sound on: it chimes for each new record, handy when the page sits in a background tab.",
+  "「—」的意思是判不了，不是 0：比如战绩太长被截断、钱包是做市机器人、数据这次没取到。用到它的表下面，灰色说明条会写明原因。":
+    "“—” means “can't tell”, not zero: for example the record was too long and got truncated, the wallet is a market-making bot, or the data couldn't be fetched this time. Tables that use it explain why in the grey note underneath.",
+  "表格里的时间按你浏览器的本地时区显示；日榜、每日存证、未平仓量这类按天的数据，按 UTC 日划分。":
+    "Times in tables are shown in your browser's local time zone; daily data such as the daily boards, the daily evidence digest and open interest is split by UTC day.",
+  "多数页面会把筛选条件写进网址：复制地址栏发给别人，对方打开就是同一个视图。":
+    "Most pages write your filters into the URL: copy the address bar and send it, and the other person sees the same view.",
+  "右上角「EN / 中文」切换语言；手机上导航收在「菜单」里。":
+    "Switch languages with “EN / 中文” at the top right; on a phone the navigation is under “Menu”.",
+
+  // -------- scan
+  "逐笔看 Polymarket 全市场的大额成交，一切观察从这里开始。":
+    "Every large trade across all of Polymarket, fill by fill. This is where all observation starts.",
+  "列出所选时间窗内金额达到门槛的每一笔成交：时间、市场和结果、买卖方向、金额、价格（也就是赔率，0 到 1 之间）、钱包、地址年龄和这个钱包的历史战绩。":
+    "Lists every fill above the size threshold in the chosen window: time, market and outcome, buy or sell, amount, price (the odds, between 0 and 1), wallet, wallet age and the wallet's track record.",
+  "钱包旁的徽章帮你快速定性：🏆 聪明钱，🆕 新钱包（地址年龄 30 天以内，红色是不到 7 天），🤖 高频做市机器人；特别大的巨鲸单金额前带 🐳。":
+    "Badges next to the wallet give a quick read: 🏆 smart money, 🆕 fresh wallet (30 days old or less; red means under 7 days), 🤖 high-frequency market-making bot. Especially large whale trades get a 🐳 before the amount.",
+  "表卡顶上的汇总行给出这批成交的笔数、总额、买方占比和最大一笔，永远和表里显示的行对得上。":
+    "The summary line at the top of the table gives the number of fills, the total, the buy share and the largest fill, and always matches the rows shown in the table.",
+  "体育和电竞的成交多一个灰色标签：开赛前写「赛前 2.5 小时」，开赛后写「赛中 40 分钟」。":
+    "Sports and esports fills carry an extra grey tag: “Pre-game 2.5 h” before kick-off, “In-play 40 min” after it.",
+  "先用最常用的三个筛选：最低金额（$10k / $50k / $100k，或自己输入）、买卖方向、时间窗（1h / 6h / 24h）。":
+    "Start with the three most-used filters: minimum amount ($10k / $50k / $100k, or type your own), side (buy or sell) and window (1h / 6h / 24h).",
+  "要更细就点「更多筛选」：价格区间、市场类型（体育细到联盟）、地址年龄（≤1 天 / ≤7 天 / ≤30 天）。收起时，生效中的筛选以标签露在外面，可以逐个移除或「全部清除」。":
+    "For finer control, click “More filters”: price range, market type (sports down to the league) and wallet age (≤1 day / ≤7 days / ≤30 days). When the panel is closed, active filters stay visible as tags that you can remove one by one or with “Clear all”.",
+  "点「时间」或「金额」表头切换排序。":
+    "Click the “Time” or “Amount” header to change the sort.",
+  "点钱包地址看钱包档案，点 🎯 看这个市场的市场卡，点行末的 ↗ 到 Polygonscan 看链上交易。":
+    "Click a wallet address for its dossier, 🎯 for the market's card, and ↗ at the end of the row for the on-chain transaction on Polygonscan.",
+  "一个常用组合：价格 0.50–0.90 加地址年龄 ≤7 天，专门找为了一笔交易新开的钱包。":
+    "A popular combination: price 0.50–0.90 plus wallet age ≤7 days, which surfaces wallets opened for a single trade.",
+  "金额大不等于聪明：本站自己的体检显示，单看金额找不到优势。把大单当成值得点进去看的线索，再结合徽章和战绩判断。":
+    "Big doesn't mean smart: this site's own audit found no edge in trade size alone. Treat a large trade as a lead worth clicking into, then judge it with the badges and the track record.",
+  "单笔视角会漏掉把仓位拆成小单的人，配合「拆单累计」一起看。":
+    "A fill-by-fill view misses people who split a position into small orders; use it together with “Accumulation”.",
+  "这一页每次刷新都现拉 Polymarket 的公开数据，不存历史；第一次拉 24 小时可能要 5 到 15 秒，嫌慢就先切到 1h。":
+    "This page fetches Polymarket's public data fresh on every refresh and stores no history; the first 24-hour load can take 5 to 15 seconds, so switch to 1h if that feels slow.",
+
+  // -------- accumulation
+  "把同一个钱包在同一个市场的多笔小单合起来看，抓单笔监控看不见的建仓。":
+    "Adds up one wallet's many small orders in one market to catch position-building that single-fill monitoring can't see.",
+  "把同一钱包在同一（市场 · 结果）上的多笔小额买入合成一行，按净买入（买入减卖出）排序。只统计每笔都低于 $10k、至少 3 笔的组合，所以和大单告警不会重复。":
+    "Merges one wallet's small buys on the same (market · outcome) into a single row, sorted by net buy (buys minus sells). Only groups of at least 3 orders, each under $10k, are counted, so nothing here duplicates the large-trade alerts.",
+  "每行给出净买入、平均买入价（赔率）、笔数、单笔最大、毛买入，以及钱包的地址年龄和战绩。":
+    "Each row shows the net buy, average buy price (odds), fills, largest single order and gross buy, plus the wallet's age and track record.",
+  "点一行展开，能看到堆出这个仓位的每一笔底单：时间、金额、价格。":
+    "Click a row to expand it and see every underlying order that built the position: time, amount and price.",
+  "疑似两边都买的标「对冲?」，买卖频繁来回的标「做市?」，这两类默认排到最后。":
+    "Wallets that seem to buy both sides are tagged “Hedge?”, and those that keep flipping between buying and selling are tagged “MM?”; both sort to the bottom by default.",
+  "选时间窗（1H / 2H / 4H）和精度（$500 / $1k / $2k）：精度越低，越能抓到更小的拆单，但能覆盖的时间越短。默认 4H、$2k。":
+    "Pick a window (1H / 2H / 4H) and a precision ($500 / $1k / $2k): a lower precision catches smaller split orders but covers a shorter stretch of time. The default is 4H and $2k.",
+  "用「净买入」门槛（$10k / $25k / $50k，或自定义）过滤掉小仓位。":
+    "Use the “Net buy” threshold ($10k / $25k / $50k, or custom) to filter out small positions.",
+  "点表头按笔数、单笔最大或毛买入排序；展开行看底单，再点钱包地址核对它的历史战绩。":
+    "Click a header to sort by fills, largest single order or gross buy; expand a row to see the orders, then click the wallet address to check its history.",
+  "低于精度的卖出看不到，所以净买入只会偏高，标题旁写着「净买入是上界」。":
+    "Sells below the precision are invisible, so the net buy can only be overstated; that's why the title says “Net buy is an upper bound”.",
+  "拆单只是一种交易习惯，不是罪名：做市商和量化钱包也会小单执行，结合徽章和战绩再下判断。":
+    "Splitting orders is a trading habit, not an accusation: market makers and quant wallets execute in small pieces too. Check the badges and track record before drawing conclusions.",
+
+  // -------- market-card
+  "一个市场一张卡：这里发生过的大单、聪明钱、拆单、新钱包和本站告警，聚在一页。":
+    "One card per market: the large trades, smart money, split orders, fresh wallets and site alerts it has seen, all on one page.",
+  "页头给出各结果的现价、24 小时成交量、流动性和距结算的时间，以及这个市场眼下是聪明钱共识、分歧，还是都没有。":
+    "The header shows each outcome's current price, 24-hour volume, liquidity and time to resolution, and whether the market currently has smart-money consensus, disagreement or neither.",
+  "下面七段依次是：01 复盘（价格曲线叠上本站告警和大额成交）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）。":
+    "Below come seven sections: 01 Replay (the price curve with this site's alerts and large trades overlaid), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old) and 07 This tool's alert history (last 90 days, with validation results).",
+  "已过结束时间或已进入 UMA 结算流程的市场，页头可以点一下查结算走到哪一步：谁提议了哪个结果、预计几点结算、有没有被质疑。":
+    "For a market past its end date or already in UMA resolution, one click in the header shows how far resolution has got: which outcome was proposed, when it is expected to settle and whether it has been challenged.",
+  "在「市场卡」页的搜索框粘贴 Polymarket 事件链接、market slug 或 0x 开头的 conditionId，点「查看」；一个事件有多个市场时，从列表里选一个，或点列表上方的「并排看整个事件」打开事件页。":
+    "On the “Market Card” page, paste a Polymarket event link, a market slug or a conditionId starting with 0x into the search box and click “View”; if the event has several markets, pick one from the list, or click “See the whole event side by side” above the list to open the event page.",
+  "也可以从任何列表行的 🎯 直接打开；卡的网址可以直接分享。":
+    "You can also open a card straight from 🎯 on any list row; the card's URL can be shared as is.",
+  "复盘和持仓透视点一下才加载。复盘默认近 7 天、1 分钟一个点，可以切到 24 小时、6 小时或「全程」。":
+    "Replay and Holders load only when you click. Replay defaults to the last 7 days at one point per minute; you can switch to 24 hours, 6 hours or “All”.",
+  "想以后收到这个市场的动静，点页头的「关注市场」，会带着这个市场去新建一条监控规则。":
+    "To hear about this market later, click “Watch market” in the header: it starts a new monitoring rule with this market filled in.",
+  "复盘图上的告警点是本站当时真实发出的告警，不是事后补标的；空心圈是这段时间所有人的大额成交，不一定是本站告警。":
+    "Alert points on the replay chart are alerts this site really sent at the time, not marks added afterwards; hollow rings are everyone's large trades in that period and are not necessarily site alerts.",
+  "持仓透视看谁还拿着，留存敞口看最近谁在买，两者对不上很正常。":
+    "Holders show who is still holding; retained exposure shows who has been buying lately. It's normal for the two to disagree.",
+  "未平仓量上涨只说明钱留在了市场里，不代表有人押了某个方向。":
+    "Rising open interest only means money stayed in the market; it doesn't mean anyone bet on a particular side.",
+
+  // -------- event(节名「事件页」复用 event 分片的键;按钮名对齐事件页英文界面)
+  "同一个事件下的子市场并排放在一页，选举、冠军盘这类多选项事件一次看全。":
+    "Every sub-market of one event side by side on one page, so multi-outcome events such as elections and championships can be read at a glance.",
+  "01 子市场并排：每个子市场的 Yes 价和 24 小时涨跌、买一 / 卖一、24 小时成交额、大额净流、聪明钱持仓、未平仓量，以及本站近 30 天在它上面发过几条告警。":
+    "01 Sub-markets side by side: each sub-market's Yes price and 24-hour change, bid / ask, 24-hour volume, large net flow, smart-money holdings and open interest, plus how many alerts this site sent on it in the last 30 days.",
+  "负风险事件（结果互斥，至多一个是 Yes）的顶部读数里多一个「价格加总」：各子市场的 Yes 中间价加起来，下面再给「按卖一价买齐」和「按买一价卖齐」两个真能成交的加总。":
+    "For a negative-risk event (the outcomes are mutually exclusive and at most one resolves Yes), the readings at the top include a “Price sum”: the sub-markets' Yes midpoints added up, with two sums you could actually trade at underneath it, buying every outcome at the ask and selling every outcome at the bid.",
+  "02 24 小时大额流向：近 24 小时单笔 ≥$10k 的成交按钱包合计，看谁在这个事件里碰了几个子市场、买卖各多少、净额最大的是哪几条腿。":
+    "02 24-hour large-fill flow: fills of ≥$10k each over the last 24 hours, totalled per wallet, showing how many sub-markets each wallet touched in this event, how much it bought and sold, and which legs carry its largest net.",
+  "03 聪明钱持仓：聪明钱池在这个事件里的仓位。04 本站告警：本站近 30 天在这些子市场上发过的告警，按时间列出。":
+    "03 Smart-money holdings: the smart-money pool's positions in this event. 04 Site alerts: the alerts this site sent on these sub-markets in the last 30 days, in time order.",
+  "打开任意一张市场卡，点页头的「事件页」；或者在「市场卡」页粘贴一个事件链接，在候选列表上方点「并排看整个事件」。":
+    "Open any market card and click “Event page” in the header; or paste an event link on the “Market Card” page and click “See the whole event side by side” above the list of markets.",
+  "已结束的子市场默认收起，点表格下方的「显示已结束的 N 个子市场」展开。":
+    "Ended sub-markets are folded by default; click “Show ended sub-markets (N)” under the table to list them.",
+  "点子市场名进它的市场卡，点钱包地址看钱包档案。事件页的网址可以直接分享。":
+    "Click a sub-market's name for its market card, or a wallet address for its wallet dossier. The event page's URL can be shared as is.",
+  "价格加总不是套利信号：中间价加起来偏离 100% 多半只是买卖价差。只有按卖一价买齐不到 100%，或按买一价卖齐超过 100%，才会标「盘口加总跨过 100%」，而且手续费和盘口深度都没算。":
+    "The price sum is not an arbitrage signal: a midpoint sum away from 100% is mostly just the bid-ask spread. The page shows “Book sum crosses 100%” only when buying every outcome at the ask costs under 100% or selling every outcome at the bid brings in over 100%, and even then fees and book depth are not counted.",
+  "大额流向只看得到单笔 ≥$10k 的成交，更小的拆单去「拆单累计」看；买哪个结果都算买入，Yes 和 No 不互相抵消。":
+    "Large-fill flow sees only fills of $10k or more each; for smaller split orders, use “Accumulation”. Buying any outcome counts as a buy, and Yes and No are not netted against each other.",
+  "这一页只展示，不发告警，也不进战绩。":
+    "This page is display only: it sends no alerts and is not part of any record.",
+
+  // -------- pulse
+  "每天收盘后把全市场盘一遍：哪个品类吵得最凶，哪些市场在异动，哪些成交量要打折扣。":
+    "A daily sweep of the whole market after the close: which category is most contested, which markets are moving unusually, and which volume deserves a discount.",
+  "六个榜：01 确信指数（各品类是激辩还是一边倒）、02 异常日榜（量能、单边程度、鲸鱼参与和价格移动综合起来最反常的市场）、03 方向分歧（小单和鲸鱼买了相反的结果）、04 无鲸异动（价格动了 10¢ 以上，却没有一笔 $10k 以上的大单）、05 洗量榜（同一钱包当天在同一市场来回买卖的占比）、06 未平仓量（新钱进场、只是换手，还是资金撤出）。":
+    "Six boards: 01 Conviction index (whether each category is hotly contested or one-sided), 02 Anomaly board (the markets most unusual on volume, one-sidedness, whale participation and price movement combined), 03 Directional splits (small traders and whales bought opposite outcomes), 04 Ghost moves (the price moved 10¢ or more without a single trade over $10k), 05 Wash board (the share of volume from the same wallet buying and selling the same market that day) and 06 Open interest (new money coming in, positions just changing hands, or money leaving).",
+  "页头四个读数（最激辩品类、最异常市场、方向分歧、入榜市场）先给你一个总印象。":
+    "Four readings at the top (Most contentious category, Most anomalous market, Directional splits, Markets charted) give you the overall picture first.",
+  "先看确信指数找到最激烈的品类，再去异常日榜和方向分歧里找具体市场。":
+    "Start with the conviction index to find the most contested category, then look for specific markets on the anomaly board and in directional splits.",
+  "点榜上的市场进它的市场卡追根溯源。":
+    "Click a market on any board to open its market card and dig into the cause.",
+  "未平仓量榜可以按「涨得最多」或「成交最大」排；「近 7 天」列告诉你这是一天的事，还是持续了好几天。":
+    "The open interest board can be ranked by “Rose most” or “Most traded”; the “Last 7 d” column tells you whether it was a one-day event or has lasted several days.",
+  "所有榜按 UTC 日统计，每天 UTC 收盘后重建，看到的是最近一个完整的 UTC 日，不是此刻。":
+    "Every board counts by UTC day and is rebuilt after each UTC close, so you're seeing the latest complete UTC day, not this moment.",
+  "洗量榜描述的是成交结构，不是指控谁作弊；确信指数总结昨天，不预测明天。":
+    "The wash board describes how volume is structured, not who is cheating; the conviction index sums up yesterday and doesn't forecast tomorrow.",
+
+  // -------- combos
+  "专收主扫描跳过的组合单：几条腿捆成一个仓，全中才赔的串关。":
+    "Collects the combos the main scan skips: several legs bundled into one position that pays only if every leg wins.",
+  "引擎每分钟收一次单笔 $1,000 以上的组合单成交，并查出每条腿押的是哪个市场的哪个结果、现在的价格和结算状态。":
+    "Every minute the engine collects combo fills of $1,000 or more and looks up each leg: which outcome of which market it picked, its current price and its settlement state.",
+  "列表给出每笔的方向、成交价、投入、「赢了可得」和输赢；页头汇总近 24 小时的笔数、钱包数、投入和最大一笔。":
+    "The list gives each fill's side, price, stake, “Payout” and result; the header sums up the last 24 hours' fills, wallets, stake and largest fill.",
+  "「最常被组合的市场」列出被多个组合单押到的市场，和押得最多的结果。":
+    "“Markets combined most often” lists the markets picked by several combos, and the outcome picked most.",
+  "页底的「结算战绩」用已结算的组合单，按腿数、同场 / 跨场分组，对比实际全中率、平均成交价和腿价乘积。":
+    "“Settled record” at the bottom takes settled combos, groups them by number of legs and by same game or different games, and compares the actual all-win rate with the average fill price and the leg product.",
+  "按最小金额（≥$1k / $5k / $10k）和输赢（全部 / 进行中 / 已结算）筛选，或者搜市场、结果、钱包地址。":
+    "Filter by minimum amount (≥$1k / $5k / $10k) and result (all / open / settled), or search by market, outcome or wallet address.",
+  "点一行展开，看每条腿的明细和链上交易；腿所在的市场可以点进市场卡。":
+    "Click a row to see each leg's details and the on-chain transaction; a leg's market links to its market card.",
+  "这一页只展示，不是信号：组合单不进告警和战绩，也不影响任何钱包的评分。在个人监控规则里可以订阅，消息会注明「研究读数，不是信号」。":
+    "This page is display only, not a signal: combos don't feed alerts or the track record, and don't affect any wallet's score. You can subscribe to them in a personal monitoring rule; those messages are labelled 研究读数，不是信号 (“research reading, not a signal”).",
+  "「腿价乘积」只有在各条腿互不相关时才等于全中的概率；同一场比赛的几条腿往往相关，别把它和成交价的差直接读成谁占了便宜。":
+    "“Leg product” equals the chance of every leg winning only when the legs are independent; legs from the same game are often correlated, so don't read its gap to the fill price as someone getting a bargain.",
+  "结算战绩按定输赢的天数算样本，不到 30 天会标「样本不足」。":
+    "The settled record counts its sample in days on which results were decided; under 30 days it is marked as a small sample.",
+
+  // -------- calibration
+  "回答一个和本站信号无关的问题：Polymarket 的价格本身准不准。":
+    "Answers a question unrelated to this site's signals: are Polymarket's prices themselves accurate?",
+  "把本站观察到的市场价格当成市场给出的概率，等结算后按赔率区间对比：价格暗示的概率平均是多少，实际发生了多少。":
+    "Treats the market prices this site observed as the market's probabilities and, after resolution, compares them by odds band: the probability the prices implied on average versus how often the outcome actually happened.",
+  "有总体和分品类两个视角，每个赔率带给出偏差和 95% 区间，样本随着市场结算每天增加。":
+    "There is an overall view and a per-category view; each odds band shows the gap and a 95% interval, and the sample grows every day as markets resolve.",
+  "看「偏差」列：正数说明这个价位历史上被低估（结果发生得比价格暗示的多），负数说明被高估。":
+    "Read the “Gap” column: a positive number means that price level has historically been underpriced (the outcome happened more often than the price implied); a negative number means overpriced.",
+  "切换品类，看不同类型的市场有没有系统性的偏差。":
+    "Switch categories to see whether some kinds of market are systematically off.",
+  "只有标「显著」的赔率带才算站得住，其余的偏差可能只是运气。":
+    "Only bands marked “Significant” really stand up; any other gap may just be luck.",
+  "样本是本站告警触发那一刻的价格（大单和聪明钱活跃的时刻），不是随机抽样，结论只适用于这类时刻。":
+    "The sample is the price at the moment a site alert fired (when large trades and smart money were active), not a random sample, so the conclusions only apply to moments like those.",
+  "这不是本站信号的成绩单，信号成绩去「信号战绩」看。":
+    "This is not a report card for the site's signals; for that, see “Signal Record”.",
+
+  // -------- consensus
+  "看聪明钱的集体行动：几个钱包站同一边是共识，分站两边是分歧，一起卖出是离场。":
+    "Smart money acting together: several wallets on the same side is consensus, wallets on opposite sides is disagreement, and selling together is an exit.",
+  "共识：时间窗内至少 2 个不同的聪明钱钱包，各自净买入同一个结果，每个都达到门槛（默认 $5,000）。":
+    "Consensus: at least 2 different smart-money wallets each net-bought the same outcome within the window, each above the threshold (default $5,000).",
+  "分歧：同一市场两边都有聪明钱建仓时，按「评分 × 金额」称一称哪边更重，标「一边倒」或「势均力敌」。一个市场只会归进共识或分歧其中之一。":
+    "Disagreement: when smart money has built positions on both sides of a market, the sides are weighed by score × amount and labelled “lopsided” or “evenly matched”. A market is filed under consensus or disagreement, never both.",
+  "离场：池内钱包一起卖出的镜像统计，聪明钱集体撤出有时比进场更值得注意。":
+    "Exits: the mirror image, with wallets in the pool selling together. Smart money leaving together can matter more than smart money arriving.",
+  "每组附现价和「跟单空间」（现价减去聪明钱的建仓均价）：差在 5¢ 以内标「仍可跟」，涨过了标「已跑」，跌穿了标「已反向」。「还拿着」一栏用每小时的持仓快照，告诉你这几个钱包现在还剩几个没走。":
+    "Each group shows the current price and the “Follow gap” (current price minus smart money's average entry): within 5¢ it reads “Followable”, above that “Gone”, and below it “Reversed”. The “Still holding” column uses the hourly position snapshot to tell you how many of those wallets haven't left yet.",
+  "页头的白名单钱包数可以点开，搜索查看完整的聪明钱名单。":
+    "Click the whitelist wallet count in the header to search the full smart-money list.",
+  "用三个筛选调灵敏度：时间窗（2h / 6h / 12h）、最少钱包（≥2 / 3 / 4 个）、每钱包净买（$5k / $10k / $25k）。":
+    "Tune sensitivity with three filters: window (2h / 6h / 12h), minimum wallets (≥2 / 3 / 4) and per-wallet net buy ($5k / $10k / $25k).",
+  "在共识、分歧、离场三个标签之间切换；点一行展开，看每个钱包的建仓均价、当前持仓和浮盈亏。":
+    "Switch between the Consensus, Disagreement and Exits tabs; click a row to see each wallet's average entry, current position and unrealized P/L.",
+  "想第一时间知道新共识，点页头的「订阅通知」新建监控规则，或者加入 TG 频道。共识只在形成和有新钱包加入时推送，不会重复轰炸。":
+    "To hear about new consensus first, click “Subscribe” in the header to create a monitoring rule, or join the TG channel. Consensus is announced only when it forms and when a new wallet joins, so you won't be flooded with repeats.",
+  "共识形成时的价格不是你的进场价，跟单空间就是这段差距。「已反向」不是打折，可能说明共识的判断已经被推翻。":
+    "The price when consensus formed is not your entry price; the follow gap is exactly that difference. “Reversed” is not a discount: it may mean the consensus call has already been proven wrong.",
+  "高频做市机器人不参与投票：它们的买卖是在调库存，不代表方向观点。":
+    "High-frequency market-making bots don't get a vote: their trades rebalance inventory and say nothing about direction.",
+
+  // -------- holdings
+  "共识看谁刚买，这里看聪明钱手里现在拿着什么，以及最近谁在加仓、清仓。":
+    "Consensus shows who just bought; this page shows what smart money is holding right now, and who has recently added or exited.",
+  "引擎每小时给白名单钱包（做市机器人除外）的持仓拍一次快照，按市场汇总两边的人数、市值、建仓均价对比现价、浮盈亏和持有时长。":
+    "Every hour the engine takes a snapshot of whitelisted wallets' positions (market-making bots excluded) and sums up both sides of each market: wallet count, value, average entry against the current price, unrealized P/L and holding time.",
+  "排序先看人数再看金额，每个钱包最多按 $100k 计，一个大户撑不起一个市场。成本和市值都不到 $1,000 的小仓、两边都押的对冲仓不算人头。":
+    "Ranking goes by wallet count first, then amount, with each wallet counted at no more than $100k, so one big player can't carry a market on its own. Small positions under $1,000 in both cost and value, and hedged positions on both sides, don't count as heads.",
+  "「变动」视图把每张快照和上一张对比，列出 $1,000 以上的新开、加仓、减仓和清仓。":
+    "The “Moves” view compares each snapshot with the previous one and lists opens, adds, trims and exits of $1,000 or more.",
+  "排名前 50 的市场标出 UMA 结算进度：挑战期、被质疑、UMA 投票、链上已结算。":
+    "The top 50 markets show their UMA resolution progress: challenge window, challenged, UMA vote, resolved on-chain.",
+  "在「持仓」视图里，用「持有时长」筛「刚建仓」（这一边的钱包都在 7 天内首次建仓）或「拿了很久」（都已拿了 30 天以上），用「最少钱包」筛 ≥1 / 2 / 3 个，也可以按市场名搜索。":
+    "In the “Holdings” view, use “Duration” to filter for “Just entered” (every wallet on that side first entered within 7 days) or “Held for long” (all have held for over 30 days), use “Min wallets” for ≥1 / 2 / 3, or search by market name.",
+  "「结算进度」选「结算中」，只看正在挑战期或有争议的市场。":
+    "Set “Resolution” to “Resolving” to see only markets in the challenge window or under dispute.",
+  "点一行展开，看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作。":
+    "Click a row to see each wallet's value, average price, unrealized P/L, first entry and latest move.",
+  "切到「变动」视图，按动作（新开 / 加仓 / 减仓 / 清仓）、时间（24 小时 / 7 天 / 30 天）和金额筛选，看谁刚动了。":
+    "Switch to the “Moves” view and filter by move (Open / Add / Trim / Exit), time (24 hours / 7 days / 30 days) and amount to see who just moved.",
+  "这是持仓快照，不是信号，不进告警和战绩。持仓变动可以在个人监控规则里订阅，消息会注明「研究读数，不是信号」。":
+    "This is a position snapshot, not a signal; it doesn't feed alerts or the track record. You can subscribe to position moves in a personal monitoring rule, and those messages are labelled 研究读数，不是信号 (“research reading, not a signal”).",
+  "浮盈亏按快照时的现价算，是纸面数字。":
+    "Unrealized P/L uses the price at snapshot time; it is a paper number.",
+  "某一次没读到某个仓，不等于清仓：取数失败或只读到一部分时不记清仓，所以清仓要等下一张快照确认，会晚一小时左右。":
+    "Missing a position in one read doesn't mean it was exited: a failed or partial read never records an exit, so exits wait for the next snapshot to confirm them and show up about an hour late.",
+  "结算标记只是展示：提议不是最终结果，挑战期内还可能被质疑。":
+    "Resolution marks are display only: a proposal isn't the final result and can still be challenged during the challenge window.",
+
+  // -------- discovery
+  "聪明钱名单从哪里来、怎么进、怎么出，以及最近谁赢了大钱。":
+    "Where the smart-money list comes from, how wallets get in and drop out, and who has won big lately.",
+  "白名单每天从 Polymarket 官方盈利榜自动补充，再加上发现渠道挖出来的「小而准」钱包：反复和已知聪明钱同侧下单的、干净拆单建仓的、新钱包在合适赔率重注的、在已结算市场里早早押中的。":
+    "The whitelist is topped up daily from Polymarket's official profit leaderboard, plus “small but sharp” wallets dug up by the discovery channels: wallets that keep trading on the same side as known smart money, wallets that build positions with clean split orders, fresh wallets betting big at sensible odds, and wallets that called settled markets early.",
+  "候选钱包要过两道关才能入池：30 天内在至少 3 个不同市场出现，再过战绩闸（已结算 ≥10 个市场、胜率 ≥55% 且净盈亏为正，或者 ≥5 个市场且 ROI ≥5%）。入池后 30 天不再达标就会出池。":
+    "A candidate must clear two gates to join the pool: show up in at least 3 different markets within 30 days, then pass the record gate (≥10 settled markets with a win rate of ≥55% and positive net P/L, or ≥5 markets with ROI ≥5%). A pool wallet that stops qualifying for 30 days drops out.",
+  "五个视图：候选漏斗（每个候选的证据）、白名单池（评分、胜率、净盈亏、全口径盈亏）、渠道记分卡（每条渠道找来的钱包后来表现如何）、名人堂（往后的成绩显著为正或为负的钱包）、大赢家（近 24 小时或 7 天结算的单笔最大赢利）。":
+    "Five views: Candidate funnel (the evidence on each candidate), Whitelist pool (score, win rate, net P/L, all-in P/L), Channel scorecard (how the wallets each channel found performed afterwards), Hall of fame (wallets whose later results are significantly positive or negative) and Big winners (the largest single wins settled in the last 24 hours or 7 days).",
+  "大赢家视图还会回头查：本站在结算之前有没有通过告警、共识或持仓榜报过这个钱包，报过的标出提前了多久。":
+    "The Big winners view also looks back: did this site flag the wallet before settlement through an alert, consensus or the holdings board? If it did, it shows how far ahead.",
+  "用视图切换在五个视图之间跳；候选漏斗和白名单池可以按标签筛选（多选取交集），也可以按地址、市场或标签搜索。":
+    "Use the view switch to move between the five views; the Candidate funnel and Whitelist pool can be filtered by tag (picking several tags shows wallets that have all of them) or searched by address, market or tag.",
+  "点候选行展开看它的全部证据；「标签说明」解释每个标签，「漏斗规则全文」是完整的准入规则。":
+    "Click a candidate row to see all of its evidence; “Tag guide” explains every tag and “Full funnel rules” has the complete admission rules.",
+  "大赢家视图可以选时段（24 小时 / 7 天）和分类（全部 / 电竞 / 组合单）。":
+    "In Big winners you can choose the period (24 hours / 7 days) and category (all / esports / combos).",
+  "想在有新的聪明钱被发现时收到通知，点页头的「订阅通知」。":
+    "To be notified when new smart money is discovered, click “Subscribe” in the header.",
+  "大赢家只是线索：短期赢一笔大的运气成分很大，不会因此进池，入池只走准入闸。":
+    "Big winners are only leads: one big short-term win involves a lot of luck and never gets a wallet into the pool; the admission gates are the only way in.",
+  "评分、准入和告警都按 Polymarket 主页上的净盈亏算；「全口径盈亏」扣了手续费、算上返佣和奖励，只用来对照。":
+    "Scores, admission and alerts all use the net P/L shown on Polymarket profiles; “All-in P/L” deducts fees and adds rebates and rewards, and is shown for comparison only.",
+
+  // -------- selftest
+  "把任何一个钱包，包括你自己的，放到同一把尺子上量一量：能不能进本站的聪明钱池。":
+    "Measures any wallet, including your own, with the same yardstick: would it make this site's smart-money pool?",
+  "输入 0x 开头的 Polymarket 钱包地址，领一份判决书：有没有过准入的战绩闸，在当前池成员里胜率、净盈亏、评分各排在前百分之几。":
+    "Enter a Polymarket wallet address starting with 0x and get a verdict: whether it passes the admission record gate, and which percentile it reaches among current pool members for win rate, net P/L and score.",
+  "判决和入池用同一套规则；「没过」和「样本不够、判不了」会明确分开。":
+    "The verdict uses exactly the same rules as admission to the pool, and “below the bar” is kept clearly separate from “not enough data to judge”.",
+  "可以复制一段嵌入代码，把判决卡贴到论坛、博客或别的网页上。":
+    "You can copy an embed snippet to post the verdict card on a forum, a blog or any other web page.",
+  "粘贴地址，点「领取判决书」。新地址第一次要拉全部已结算持仓，大约几秒；24 小时内再测会直接返回。":
+    "Paste the address and click “Get the verdict”. A new address takes a few seconds the first time while all its settled positions are fetched; testing it again within 24 hours returns instantly.",
+  "点「复制嵌入卡代码」拿到 iframe 片段，或者点「预览嵌入卡」先看效果；「查看完整档案」进钱包档案。":
+    "Click “Copy embed code” for the iframe snippet, or “Preview embed card” to see it first; “Full dossier” opens the wallet dossier.",
+  "判决只是按本站准入标准做的战绩体检，不是资质认证，也不是投资建议；自测通过不会自动入池，入池还要求 30 天内多个市场的出现记录。":
+    "The verdict is a check-up against this site's admission standard, not a certification and not investment advice. Passing doesn't add a wallet to the pool automatically; admission also requires showing up in several markets within 30 days.",
+  "战绩太长被截断时，胜率和 ROI 显示「—」，判决降为「样本不可判」，不会给你一个错的数。":
+    "When a record is too long and gets truncated, win rate and ROI show “—” and the verdict drops to “Unjudgeable” rather than giving you a wrong number.",
+
+  // -------- wallet
+  "任意钱包的完整画像：战绩、盈亏、持仓、交易风格，以及本站对它发过的告警。":
+    "A full profile of any wallet: track record, P/L, positions, trading style and the alerts this site has sent about it.",
+  "顶部指标：已结算胜率、净盈亏（和 Polymarket 个人主页一致）、链上 PUSD 现金余额、近期告警、当前持仓、近期买入 / 卖出、拆单倾向、初动留存率，以及风格最像的池内钱包。":
+    "Top metrics: settled win rate, net P/L (matching the Polymarket profile page), on-chain PUSD cash balance, recent alerts, current positions, recent buys / sells, split-order tendency, initial-move retention, and the pool wallets with the most similar style.",
+  "往下依次是当前持仓、专攻类别、买入赔率分布、本站历史告警、价格影响（告警之后市场有没有保住那波移动）、交易风格和最近成交。":
+    "Further down: current positions, focus categories, buy-odds distribution, this site's past alerts, price impact (whether the market held the move after an alert), trading style and recent trades.",
+  "「盈亏拆解」点一下加载：资金曲线和最大回撤，盈亏里多少来自买卖和持仓、多少来自返佣和奖励，以及手续费、注册日期和最大单笔盈利。":
+    "“P/L breakdown” loads on click: the equity curve and maximum drawdown, how much of the P/L came from trading and holding versus rebates and rewards, plus fees, sign-up date and the largest single win.",
+  "页底的「聪明钱自测判决」也是点一下加载。":
+    "The “Smart-money self-test verdict” at the bottom also loads on click.",
+  "在任何页面点钱包短地址，新标签页就会打开它的档案；也可以在网址后面接 /wallet/钱包地址 直接打开。":
+    "Click a short wallet address on any page to open its dossier in a new tab, or go straight there by adding /wallet/<wallet address> to the site URL.",
+  "点「Polymarket 主页 ↗」去官方主页核对；点「关注钱包」，带着这个地址去新建监控规则，它以后有动静就通知你。":
+    "Click “Polymarket profile ↗” to check against the official profile; click “Watch wallet” to start a monitoring rule with this address filled in, so you hear when it moves.",
+  "净盈亏和 Polymarket 主页上的 Profit/loss 是同一个数（不扣手续费，不含返佣和奖励），评分也用它；卡片最后一行的「全口径」扣了手续费、算上返佣和奖励，只用来对照。":
+    "Net P/L is the same number as Profit/loss on the Polymarket profile (before fees, excluding rebates and rewards), and the score uses it too; the “All-in” figure on the card's last line deducts fees and adds rebates and rewards, for comparison only.",
+  "盈利一半以上来自返佣和奖励，说明这个钱包主要不是靠判断方向赚钱。":
+    "If more than half of the profit comes from rebates and rewards, the wallet mostly isn't making its money by calling direction.",
+  "页面上方出现「先展示本地留存数据」的提示时，你看到的是本站缓存，不是实时数据，倒计时结束会自动重试。":
+    "When a notice at the top says locally stored data is being shown first, you're looking at this site's cache rather than live data; it retries automatically when the countdown ends.",
+
+  // -------- alerts
+  "本站监控引擎刚发出的告警，以及每一条事后的成绩。":
+    "The alerts this site's monitoring engine has just sent, and how each one turned out.",
+  "符合告警条件的大额成交逐条出现，最新在上，保留最近 100 条，每 5 秒自动刷新。告警的金额门槛等条件由站点运营设置。":
+    "Large trades that meet the alert conditions appear one by one, newest first; the latest 100 are kept and the list refreshes every 5 seconds. Conditions such as the size threshold are set by the site's operators.",
+  "每条告警都会被回头打分：发出后 10 分钟、1 小时、24 小时的价格往哪边走，市场结算后押对没有（✅ 命中、❌ 落空、➖ 平局）。":
+    "Every alert is scored in hindsight: which way the price went 10 minutes, 1 hour and 24 hours after it was sent, and, once the market resolves, whether it was right (✅ hit, ❌ miss, ➖ push).",
+  "页面上方汇总这批告警的方向命中率和已结算胜率，并给出 95% 区间。":
+    "The top of the page sums up these alerts' direction hit rate and settled win rate, each with a 95% interval.",
+  "「推送通道」一格显示 Telegram 推送是否正常；推送出问题时，新告警照样记录。体育和电竞的告警同样带赛前 / 赛中标签。":
+    "The “Push channel” box shows whether Telegram delivery is working; if delivery runs into problems, new alerts are still recorded. Sports and esports alerts carry the same pre-game / in-play tags.",
+  "开着页面就行：切到别的标签页会暂停刷新，切回来立刻补拉。":
+    "Just leave the page open: refreshing pauses while you're in another tab and catches up as soon as you come back.",
+  "先看命中率和它的区间，再决定信不信这类信号；「…」表示还在补算。":
+    "Check the hit rate and its interval before deciding how much to trust this kind of signal; “…” means the score is still being filled in.",
+  "不想一直开着页面：加入 TG 频道，或者在「我的 → 监控规则」订阅大额成交。":
+    "Don't want to keep the page open? Join the TG channel, or subscribe to large trades under “My account → Monitoring”.",
+  "验证用的是公开市价，不是你实际能成交的价格。":
+    "Validation uses the public market price, not the price you could actually have traded at.",
+  "±0.5¢ 以内的小波动记为平推，不算命中也不算落空。":
+    "Moves within ±0.5¢ count as flat: neither a hit nor a miss.",
+  "区间和「样本不足」都按市场数算：同一个市场的几十条告警，只算一个独立证据。":
+    "Intervals and the small-sample warning are both based on the number of markets: dozens of alerts on the same market count as one independent piece of evidence.",
+
+  // -------- follow
+  "把各类信号做成「照着买会怎样」的纸面策略，用真实行情和真实结算记账。":
+    "Turns each kind of signal into a paper strategy that asks “what if you bought on it?”, booked with real prices and real settlements.",
+  "多档策略并行记账，其中有「同一个信号、买对面」的反向对照档。每档有净值曲线、回撤、胜率和区间，以及按赛道拆开的成绩。":
+    "Many strategies are booked side by side, including inverse controls that take the same signal and buy the other side. Each strategy has an equity curve, drawdown, win rate with its interval, and results split by track.",
+  "列表和卡片两种看法；数据区可以切到结算净值曲线、赛道 × 策略优势矩阵和仓位明细（已结算 · 落袋 / 持有中 · 待结算）。":
+    "View them as a list or as cards; the data area switches between the settled equity curve, the track × strategy edge matrix and position detail (settled · realized / open · awaiting settlement).",
+  "点某一档的「详情」打开详情弹窗：总览、深度分析、成本分解、账户推演、操作历史、仓位明细。":
+    "Click “Details” on a strategy to open its detail panel: Overview, Deep analysis, Cost breakdown, Account sizing, Action log and Position detail.",
+  "先看每档的已结算样本数和区间，再看净值曲线的形状。":
+    "Look at each strategy's settled sample size and interval first, then at the shape of its equity curve.",
+  "点「详情」看深度分析，了解这一档在哪些赛道、哪些赔率带赚钱或亏钱。":
+    "Open “Details” for the deep analysis: which tracks and odds bands the strategy makes or loses money in.",
+  "策略详情需要登录（免费，用 Telegram 或 Discord，不用密码）。免费账户默认看最近 30 天的仓位，会员可以看全部历史并解锁优势矩阵。":
+    "Strategy details need a sign-in (free, with Telegram or Discord, no password). Free accounts see the last 30 days of positions by default; members see the full history and unlock the edge matrix.",
+  "想收到策略的进场和结算：登录后在「我的」的信号订阅或监控规则里勾选策略。":
+    "To receive a strategy's entries and settlements, sign in and pick the strategy under “Signal subscriptions” or “Monitoring” in My account.",
+  "全部是纸面模拟，不动真钱，也不是投资建议；真实下单的滑点可能比纸面算的更差。":
+    "Everything here is a paper simulation: no real money, and not investment advice. Real orders can suffer worse slippage than the paper figures assume.",
+  "各档策略常常买同一个市场，战绩不能跨档相加。":
+    "Different strategies often buy the same market, so their results can't be added together.",
+  "标「样本不足」的档位，区间宽到还看不出结论；标「⚠ 疑似衰变」的档位，最近的表现明显比早期差。":
+    "A strategy tagged “Small sample” has an interval too wide to conclude anything yet; one tagged “⚠ Possible decay” has been doing clearly worse lately than it did early on.",
+
+  // -------- record
+  "只统计真正公开发出去的信号，按档位给出近 30 天的成绩，而且你可以自己验算。":
+    "Counts only signals that were actually published, gives each tier's results over the last 30 days, and lets you verify them yourself.",
+  "每个公开档位一张卡：发出条数、已结算条数、命中数对比市场同价位的预期、超额和纸面盈亏，下面列出逐条信号。":
+    "One card per public tier: signals sent, signals settled, hits versus what the market expected at the same prices, excess and paper P/L, with each signal listed below.",
+  "结算雷达列出已发信号里还没结算的市场走到了哪一步：即将结算，还是有争议。":
+    "The settlement radar shows how far the unresolved markets behind published signals have got: about to settle, or disputed.",
+  "存证链：每个 UTC 日把前一天发出的信号算成一串哈希，发到公开 TG 频道；事后改动任何一条，哈希都会变。":
+    "Evidence chain: every UTC day the previous day's signals are hashed into a digest and posted to the public TG channel; changing any signal afterwards would change the hash.",
+  "提供全量 CSV 下载（CC BY 4.0）和可以嵌到别的网页上的战绩卡。":
+    "There is a full CSV download (CC BY 4.0) and a record card you can embed on other web pages.",
+  "看每张卡上命中数和市场预期的对比：入场价本身就是市场给的概率，跑赢它才算本事。":
+    "Compare each card's hits with the market's expectation: the entry price is itself the market's probability, so only beating it counts as skill.",
+  "点「复算最近 N 天」，在你自己的浏览器里拉 CSV、逐日重算哈希，和公布的摘要比对。":
+    "This page is in Chinese for now. Click 复算最近 N 天 (“re-verify the last N days”) to fetch the CSV in your own browser, recompute the hashes day by day and compare them with the published digests.",
+  "需要原始数据就点「下载全量 CSV 数据集」；想在别处展示，展开「嵌入此战绩卡」复制代码，地址后加 ?theme=dark 得深色版。":
+    "For the raw data, click 下载全量 CSV 数据集 (“download the full CSV dataset”); to show the card elsewhere, open 嵌入此战绩卡 (“embed this record card”) and copy the code, adding ?theme=dark to the URL for a dark version.",
+  "这里只算公开发出过的信号；全量的纸面记录在「策略中心」。":
+    "Only signals that were actually published count here; the complete paper record is in “Strategy Center”.",
+  "纸面数字，只算已结算，不能跨档相加；样本不足的档位不显示超额。":
+    "These are paper numbers, counting settled signals only, and tiers can't be added together; tiers with too small a sample show no excess.",
+  "超额后面写着「仍在运气范围内」时，成绩还可能只是运气；写成「已超运气范围」才值得认真看。":
+    "When the excess is followed by 仍在运气范围内 (“still within the range of luck”), the result may be nothing but luck; only 已超运气范围 (“beyond the range of luck”) is worth taking seriously.",
+  "雷达上的「提议」不是结果，挑战期内还能被质疑。":
+    "A proposal on the radar is not a result; it can still be challenged during the challenge window.",
+
+  // -------- account
+  "登录与「我的」": "Signing in & My account",
+  "浏览不需要登录；订阅通知、管理会员或签发 API key 时，用 Telegram 或 Discord 登录。":
+    "Browsing needs no sign-in; to subscribe to notifications, manage a membership or issue API keys, sign in with Telegram or Discord.",
+  "不用设密码：Discord 授权一下就回到网站；Telegram 是打开机器人点「开始」，再打开它发来的登录链接。第一次登录会自动创建免费账户。":
+    "No password needed: with Discord you approve access once and land straight back on the site; with Telegram you open the bot, tap Start, then open the sign-in link it sends. Your first sign-in creates a free account.",
+  "登录后右上角显示你的身份，点它进入「我的」：会员与订单、账号连接、监控规则、通知中心、信号订阅，会员还有 API key 和 Webhook。":
+    "Once you're signed in, your identity appears at the top right; click it to open My account: Membership, Connections, Monitoring, Inbox and Signal subscriptions, plus API key and Webhook for members.",
+  "「账号连接」可以把另一个平台绑到同一个账户，之后用哪种方式登录都是同一个账户、同一份会员。":
+    "“Connections” links the other platform to the same account, so either sign-in method reaches the same account and the same membership.",
+  "「会员与订单」里可以下单开通会员、使用兑换码、查看订单和管理自动续费。":
+    "“Membership” is where you buy a membership, redeem a code, view your orders and manage auto-renewal.",
+  "点右上角「登录」，选 Discord 或 Telegram。":
+    "Click “Sign in” at the top right and choose Discord or Telegram.",
+  "Telegram 没收到登录链接时，在机器人私聊里发 /login 再要一个；链接 10 分钟内有效、只能用一次，不要转发给别人。":
+    "If Telegram didn't send you a sign-in link, send /login in a private chat with the bot to get another; links are valid for 10 minutes and work only once, so never forward them.",
+  "已经有会员、想加另一个平台：先用原来的方式登录，再到「账号连接」绑定。直接用新平台登录会变成另一个账户，两个账户不会自动合并。":
+    "Already a member and want to add the other platform? Sign in the original way first, then link it under “Connections”. Signing in directly with the new platform creates a separate account, and the two accounts are never merged automatically.",
+  "「我的」页顶部显示的身份如果不是你本人，立即退出登录：可能有人把自己的登录链接发给了你。":
+    "If the identity at the top of My account isn't you, sign out at once: someone may have sent you their own sign-in link.",
+
+  // -------- rules
+  "按你自己的条件订阅：盯住某个钱包、某个市场，或者某一类信号。":
+    "Subscribe on your own terms: follow a wallet, a market or a kind of signal.",
+  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家四类研究读数。":
+    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), and four research readings: holding moves, resolution progress, combos and big winners.",
+  "条件可以填最低金额、最少钱包数、分类、市场 ID、钱包地址和策略，所有条件同时满足才会触发。":
+    "Conditions can include a minimum amount, a minimum number of wallets, categories, a market ID, a wallet address and a strategy; a rule fires only when all of them are met.",
+  "匹配到的事件进「通知中心」（站内通知）；会员还可以选 Telegram 私信和 Discord 私信。":
+    "Matching events go to the “Inbox” (on-site notifications); members can also choose Telegram and Discord direct messages.",
+  "最快的方法：在钱包档案点「关注钱包」，在市场卡点「关注市场」，在共识或发现页点「订阅通知」，会自动带好条件跳到新建规则。":
+    "The quickest way: click “Watch wallet” on a wallet dossier, “Watch market” on a market card, or “Subscribe” on the consensus or discovery page; you land on a new rule with the conditions already filled in.",
+  "也可以在「我的 → 监控规则」从头新建：起名、勾事件、填条件、选渠道，点「保存规则」。":
+    "Or start from scratch under “My account → Monitoring”: name the rule, tick the events, fill in the conditions, choose channels and click “Save rule”.",
+  "规则随时可以编辑、暂停、恢复或删除；收到的通知在「通知中心」查看，可以标为已读。":
+    "You can edit, pause, resume or delete a rule at any time; notifications you receive are in the “Inbox”, where you can mark them as read.",
+  "规则只匹配保存之后的新事件，不会补发以前的。":
+    "Rules only match new events after you save them; earlier events are never sent retroactively.",
+  "规则条数、站内通知的延迟和每小时的推送上限随会员档不同，页面顶部写着你当前的额度。免费账户默认 3 条规则、站内通知延迟 30 分钟、不能用私信推送。":
+    "The number of rules, the inbox delay and the hourly message cap depend on your plan, and the top of the page shows your current allowance. By default a free account gets 3 rules, a 30-minute inbox delay and no direct-message delivery.",
+  "持仓变动、结算进度、组合单、大赢家是研究读数，不是信号：每条消息都会注明，也不进战绩。清仓要等下一张快照确认，所以会晚一小时左右。":
+    "Holding moves, resolution progress, combos and big winners are research readings, not signals: every message says so, and none of them count toward the track record. Exits wait for the next snapshot to confirm them, so they arrive about an hour late.",
+  "「信号订阅」页签管理原有的 Telegram 策略订阅；免费账户通过公开频道接收信号。":
+    "The “Signal subscriptions” tab manages the original Telegram strategy subscriptions; free accounts receive signals through the public channel.",
+
+  // -------- telegram
+  "Telegram 频道与机器人": "Telegram channel & bot",
+  "不开网页也能跟上：公开频道推送信号，私聊机器人随手查市场和钱包。":
+    "Keep up without opening the site: the public channel posts signals, and the bot answers market and wallet lookups in a private chat.",
+  "公开频道推送本站发出的信号，每条附带这类信号近 30 天可验证的命中率；每天还会发前一天公开信号的存证摘要。":
+    "The public channel posts the signals this site sends, each with that signal type's verifiable hit rate over the last 30 days; every day it also posts the evidence digest of the previous day's public signals.",
+  "私聊机器人可以直接查：发 Polymarket 市场链接、market slug 或 conditionId，回一张市场信号卡；发钱包地址或 polymarket.com/profile/0x… 主页链接，回一张钱包卡（评分档、已结算战绩、盈亏拆解、当前大仓）；发 /holdings 看聪明钱持仓榜前 5。":
+    "Ask the bot directly in a private chat: send a Polymarket market link, market slug or conditionId to get a market signal card; send a wallet address or a polymarket.com/profile/0x… link to get a wallet card (score tier, settled record, P/L breakdown, largest current positions); send /holdings for the top 5 of the smart-money holdings board.",
+  "机器人也管登录：发 /login 拿网页登录链接，发 /connect 拿绑定码，把 Telegram 绑到已经登录的网站账户。":
+    "The bot also handles sign-in: send /login for a website sign-in link, or /connect for a linking code that attaches Telegram to the website account you're already signed in to.",
+  "点顶栏的「TG 频道」加入公开频道。":
+    "Click “TG Channel” in the top bar to join the public channel.",
+  "从登录页的「使用 Telegram 登录」打开机器人，点「开始」，然后把链接或地址直接发给它。":
+    "Open the bot from “Continue with Telegram” on the sign-in page, tap Start, then just send it a link or an address.",
+  "会员可以在「我的 → 监控规则」把通知渠道勾上 Telegram，用私信接收推送。":
+    "Members can tick Telegram as a notification channel under “My account → Monitoring” to get notifications by direct message.",
+  "机器人查询有额度；额度用完时会改用本站缓存，并在卡上写明哪一部分不是实时的。":
+    "Bot lookups have an allowance; once it is used up the bot falls back to this site's cache and says on the card which parts aren't live.",
+  "登录链接只能用一次、10 分钟内有效，不要转发。":
+    "Sign-in links work only once and expire after 10 minutes; don't forward them.",
+
+  // -------- discord
+  "Discord 社区": "Discord community",
+  "在 Discord 里收信号、查数据，会员身份自动同步。":
+    "Get signals and look up data in Discord, with your membership synced automatically.",
+  "社区分三块：公开体验区（延迟公开的大额成交和公开战绩）、会员实时区（大额成交、聪明钱共识、策略动态、新钱包异动、聪明钱发现）、研究与服务区（每日简报、战报与周报、工具查询、交流）。":
+    "The community has three areas: a public preview area (delayed large trades and the public track record), a members' real-time area (large trades, smart-money consensus, strategy activity, fresh-wallet moves, smart-money discovery) and a research & services area (daily brief, scorecards and weekly reports, tool lookups, discussion).",
+  "斜杠命令直接查询：/scan 大额成交、/consensus 共识、/smart 发现漏斗与聪明钱池、/accumulation 拆单累计、/disagreement 分歧、/pulse 市场脉搏、/market 市场卡、/wallet 钱包、/selftest 自测、/strategy 策略动态、/record 战绩、/brief 市场简报；/account 和 /membership 看自己的账户与会员，/services 列出全部服务。市场、钱包这类查询的结果只有你自己看得见。":
+    "Slash commands answer directly: /scan large trades, /consensus consensus, /smart the discovery funnel and smart-money pool, /accumulation accumulation, /disagreement disagreement, /pulse market pulse, /market market card, /wallet wallet, /selftest self-test, /strategy strategy activity, /record track record, /brief market brief; /account and /membership show your own account and membership, and /services lists every service. Results of lookups such as markets and wallets are visible only to you.",
+  "用 Discord 登录网站或在「账号连接」绑定后，会员身份组按你的会员状态自动同步，到期自动撤回。":
+    "Once you sign in to the website with Discord or link it under “Connections”, your member role follows your membership automatically and is removed when it expires.",
+  "用 Discord 登录网站，或者在「我的 → 账号连接」绑定 Discord。":
+    "Sign in to the website with Discord, or link Discord under “My account → Connections”.",
+  "绑定后在「账号连接」点「打开官方 Discord」加入服务器，频道权限通常一分钟内同步好。":
+    "Once linked, click “Open the official Discord” under “Connections” to join the server; channel access usually syncs within a minute.",
+  "会员可以在监控规则里把通知渠道勾上 Discord 私信。":
+    "Members can tick Discord direct messages as a notification channel in their monitoring rules.",
+  "登录页如果写着「Discord 登录暂未开放」，说明站点还没开通 Discord，先用 Telegram。":
+    "If the sign-in page says “Discord sign-in coming soon”, the site hasn't enabled Discord yet; use Telegram for now.",
+
+  // -------- api
+  "API 与 Webhook": "API & webhooks",
+  "给开发者：把本站的信号接进你自己的程序。":
+    "For developers: feed this site's signals into your own software.",
+  "信号 API 只读本站已经记录下来的数据，分实时和延迟两档，按 key 限定能收到哪些信号类型。":
+    "The signals API only reads data this site has already recorded; it comes in real-time and delayed tiers, and each key is scoped to the signal types it may receive.",
+  "Webhook 把信号用 HMAC 签名推到你的服务器；另有公开的 CSV 数据集（CC BY 4.0），以及给 AI 助手用的 MCP 接口。":
+    "Webhooks push signals to your server with an HMAC signature; there is also a public CSV dataset (CC BY 4.0) and an MCP interface for AI assistants.",
+  "完整的端点、字段和接入要求都在「订阅方 API」文档页。":
+    "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (currently in Chinese).",
+  "会员登录后，在「我的 → API key」签发 key（明文只显示一次，马上保存），可以限定范围：策略信号、大额成交、聪明钱共识、聪明钱发现。":
+    "Members sign in and issue a key under “My account → API key” (it is shown only once, so save it right away); you can limit its scope to strategy signals, large trades, smart-money consensus and smart-money discovery.",
+  "在「我的 → Webhook」选一把 key，填你的接收地址，保存好只显示一次的签名密钥。":
+    "Under “My account → Webhook”, pick a key, enter your receiving URL and keep the signing secret, which is shown only once.",
+  "照「订阅方 API」文档调用接口、校验签名。":
+    "Call the API and verify signatures as described in the “Subscriber API” documentation.",
+  "免费账户默认不发 API key；市场深度卡这类会消耗上游额度的能力要单独申请。":
+    "Free accounts get no API keys by default; capabilities that use upstream quota, such as market depth cards, have to be requested separately.",
+  "推荐用法：把事件当触发器、把视图当渲染数据；别把每一条共识升级事件当成一个独立信号来数。":
+    "Recommended use: treat events as triggers and views as the data to render; don't count every consensus-upgrade event as a separate signal.",
+
+  // -------- glossary
+  "全站每个图标、钱包标签和名词的唯一定义表。":
+    "The single list of definitions for every icon, wallet tag and term on the site.",
+  "三张表：图标（💰 🐳 🧩 🆕 🏆 🔥 ⚖️ ✅ ❌ ➖ 等）、钱包标签（来源和行为标签）、核心名词（形成价、跟单空间、净买入等），外加一条信号强度阶梯。":
+    "Three tables: icons (💰 🐳 🧩 🆕 🏆 🔥 ⚖️ ✅ ❌ ➖ and more), wallet tags (source and behaviour tags) and core terms (formation price, follow gap, net buy and more), plus a signal-strength ladder.",
+  "各页面上悬停看到的解释，和这里是同一份数据。":
+    "The explanations you see when hovering on any page come from the same data.",
+  "用顶部的搜索框搜图标、标签或名词，或者用四个分类按钮筛选。":
+    "Search for an icon, tag or term with the search box at the top, or narrow down with the four category buttons.",
+  "很多词有精确的定义，按日常意思去猜是最常见的误读。比如「已结算胜率」只算已经结算的仓位，还在硬扛的浮亏不算在内。":
+    "Many terms have precise definitions, and guessing from everyday meaning is the most common misreading. For example, “Settled win rate” only counts settled positions; losing positions that are still being held open aren't included.",
+
+  // -------- status
+  "数据看起来不对劲时来这里：引擎是不是在正常运行，上游有没有变慢。":
+    "Come here when the data looks off: is the engine running normally, and has the upstream slowed down?",
+  "每条监控循环的心跳和最近一轮的情况；哪条停了会点名，并写清停了以后你会少看到什么。":
+    "The heartbeat and latest round of every monitoring loop; if one stops, it is named, along with what you'll stop seeing because of it.",
+  "数据连续性：按 UTC 日记录每天有没有断档，以及已经连续覆盖了多少天。":
+    "Data continuity: whether each UTC day had a gap, and how many days have been covered without a break.",
+  "上游数据延迟：Polymarket 自报的数据落后多久，以及近 24 小时的曲线。":
+    "Upstream data lag: how far behind Polymarket reports its own data to be, with a curve for the last 24 hours.",
+  "持仓快照、组合单、未平仓量、重仓市场结算进度这几块展示页的数据单独列出：上一轮什么时候跑的、数据有多旧。":
+    "The display-only data (position snapshots, combos, open interest, resolution progress of the most-held markets) is listed separately: when each last ran and how old its data is.",
+  "页面数字看起来旧了，先来这里看：是上游慢了，还是本站的某条循环停了。":
+    "If a page's numbers look stale, check here first: is the upstream slow, or has one of this site's loops stopped?",
+  "需要的话，复制状态徽章的嵌入代码，挂到你自己的监控墙上。":
+    "If you like, copy the status badge's embed code and put it on your own monitoring wall.",
+  "这一页不在顶部导航里，直接访问 /status，或者从本节的「打开 →」进入。":
+    "This page isn't in the top navigation; go to /status directly, or use “open →” in this section.",
+
+  // -------- embeds
+  "嵌入卡": "Embed cards",
+  "把本站的战绩、运行状态和自测判决贴到别的网页上。":
+    "Put this site's track record, running status and self-test verdicts on other web pages.",
+  "三张不带脚本的嵌入卡：战绩卡（/embed/record）、状态徽章（/embed/status）、自测判决卡（/embed/selftest?address=钱包地址）。":
+    "Three script-free embed cards: the record card (/embed/record), the status badge (/embed/status) and the self-test verdict card (/embed/selftest?address=<wallet address>).",
+  "卡片自带署名回链，内容缓存 60 秒。":
+    "Each card carries its own attribution link back to this site, and its content is cached for 60 seconds.",
+  "在「信号战绩」页底展开「嵌入此战绩卡」，在「系统状态」页复制状态徽章代码，或者在自测判决书上点「复制嵌入卡代码」。":
+    "Open 嵌入此战绩卡 (“embed this record card”) at the bottom of “Signal Record”, copy the status badge code on “System Status”, or click “Copy embed code” on a self-test verdict.",
+  "把复制的 iframe 代码贴进你的网页；地址后加 ?theme=dark 得深色版。":
+    "Paste the copied iframe code into your page; add ?theme=dark to the URL for a dark version.",
+  "卡上的「Data as of」是数据时刻，最多晚 60 秒，不是实时。":
+    "“Data as of” on a card is the time of the data, up to 60 seconds behind; it isn't live.",
+
+  // -------- faq
+  "常见问题": "FAQ",
+  "第一次用的人最常问的几件事。": "The questions first-time visitors ask most.",
+  "这是投资建议吗？照着信号买能赚钱吗？":
+    "Is this investment advice? Can I make money buying on the signals?",
+  "不是投资建议。WhaleWatch 是只读的研究工具，所有战绩都是纸面统计。本站公开做过的体检至今没有找到稳定可交易的优势，所以请把它当成找线索的仪器：看到值得注意的动向，再自己判断。":
+    "It is not investment advice. WhaleWatch is a read-only research tool and every track record is a paper statistic. The audits this site has published have not found a stable, tradable edge so far, so use it as an instrument for finding leads: spot a move worth noticing, then make your own judgement.",
+  "要连钱包或者注册才能用吗？": "Do I need to connect a wallet or sign up?",
+  "不用。所有页面都可以直接浏览，本站也不碰任何钱包或资金。只有订阅通知、管理会员、签发 API key 时才需要用 Telegram 或 Discord 登录，不用设密码。":
+    "No. Every page can be browsed directly, and the site never touches any wallet or funds. You only need to sign in, with Telegram or Discord and no password, to subscribe to notifications, manage a membership or issue API keys.",
+  "「聪明钱」是怎么选出来的？": "How is “smart money” chosen?",
+  "两条来路：每天从 Polymarket 官方盈利榜自动补充，以及发现渠道找到的「小而准」钱包（要过 30 天出现记录和战绩两道关）。每个钱包有 0 到 100 的评分（盈利、资金效率、胜率三项）。交易过 1000 个以上市场的做市机器人标 🤖，不参与共识投票。细节见「聪明钱发现」。":
+    "Two routes: an automatic daily top-up from Polymarket's official profit leaderboard, and “small but sharp” wallets found by the discovery channels (which must pass two gates: a 30-day appearance record and a track record). Every wallet has a score from 0 to 100 (profit, capital efficiency and win rate). Market-making bots that have traded more than 1,000 markets are marked 🤖 and don't vote in consensus. Details are under “Smart-money discovery”.",
+  "表里的「—」是 0 吗？": "Does “—” in a table mean zero?",
+  "不是。「—」表示判不了：比如战绩太长被截断、钱包是高频做市商、数据这次没取到。表格下方的灰色说明条会写明具体原因。":
+    "No. “—” means it can't be judged: for example the record was too long and got truncated, the wallet is a high-frequency market maker, or the data couldn't be fetched this time. The grey note below the table gives the specific reason.",
+  "为什么同一个市场，不同页面的说法不一样？":
+    "Why do different pages say different things about the same market?",
+  "各页看的东西不同：扫描看单笔成交，共识看最近一段时间的净买入（谁刚买），持仓看此刻手里拿着的（谁还拿着），拆单累计看多笔小单的合计。看的角度不同，对不上很正常。":
+    "Each page looks at something different: the scan looks at single fills, consensus at recent net buying (who just bought), holdings at what is held right now (who is still holding), and accumulation at the sum of many small orders. Different angles often won't line up, and that's normal.",
+  "数据多久更新一次？看起来旧了怎么办？":
+    "How often is the data updated? What if it looks stale?",
+  "扫描类页面每次刷新都现拉，可以打开自动刷新；持仓快照每小时一次；日榜和未平仓量每天 UTC 收盘后一次。刷新控件会写明更新时间，失败时保留旧数据并注明时刻。怀疑引擎停了，就去「系统状态」看。":
+    "Scan-style pages fetch fresh data on every refresh, and you can turn on auto-refresh; position snapshots are taken hourly; the daily boards and open interest update once a day after the UTC close. The refresh control shows the update time, and if a load fails it keeps the old data and says when it is from. If you suspect the engine has stopped, check “System Status”.",
+  "页面上的时间是哪个时区？": "Which time zone are the times on the site in?",
+  "表格里的时间按你浏览器的本地时区显示；按天统计的数据（日榜、存证、未平仓量）按 UTC 日划分。":
+    "Times in tables use your browser's local time zone; data counted per day (daily boards, the evidence digest, open interest) is split by UTC day.",
+  "命中率旁边的区间是什么意思？": "What does the interval next to a hit rate mean?",
+  "那是 95% 区间：真实的命中率大概落在这个范围里。区间越宽，说明样本越少、越看不出结论。本站按市场数而不是告警条数算区间，因为同一个市场的多条告警其实是同一件事。":
+    "It is a 95% interval: the true hit rate most likely falls within that range. The wider it is, the smaller the sample and the less you can conclude. This site computes intervals by number of markets rather than number of alerts, because several alerts on one market are really the same event.",
+  "免费账户和会员有什么区别？":
+    "What's the difference between a free account and a membership?",
+  "全部网页和公开 Telegram 频道对所有人开放；登录后，免费账户也能建监控规则、收站内通知。会员可以建更多规则，站内通知没有延迟，能用 Telegram 和 Discord 私信收推送，能看策略中心的全部历史，能进 Discord 会员频道，还能签发 API key 和 Webhook。具体额度以「我的」页面显示为准。":
+    "Every web page and the public Telegram channel are open to everyone, and once signed in, a free account can also create monitoring rules and receive on-site notifications. Members can create more rules, get on-site notifications without delay, receive notifications by Telegram and Discord direct message, see the Strategy Center's full history, access the Discord member channels, and issue API keys and webhooks. Your exact allowance is shown in My account.",
+  "页面加载很慢，或者提示被限流？": "A page is loading slowly or says it's rate-limited?",
+  "第一次拉长时间窗的数据可能要 5 到 15 秒。公共查询额度用完时，钱包档案和自测会先展示本站缓存的数据，并倒计时自动重试。登录后的查询额度比匿名访问高，会员更高。":
+    "The first load of a long time window can take 5 to 15 seconds. When the public query allowance runs out, the wallet dossier and self-test show this site's cached data first and retry automatically after a countdown. Signed-in visitors get a larger query allowance than anonymous ones, and members a larger one still.",
+  "可以导出数据吗？": "Can I export the data?",
+  "可以：「信号战绩」页提供全量 CSV（CC BY 4.0，引用时请署名）；要用程序接入，看「API 与 Webhook」。":
+    "Yes: the “Signal Record” page offers a full CSV (CC BY 4.0; please credit the source when you use it). For programmatic access, see “API & webhooks”.",
+};

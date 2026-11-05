@@ -16,14 +16,18 @@ const guideHrefs = GUIDE_SECTIONS.map((s) => s.href).filter(
 );
 
 describe("guide 覆盖闸", () => {
+  // /docs(使用指南)本身就是文档 —— 口径手册不需要一节讲「怎么用使用指南」,
+  // 它的防漏闸在 app/docs.test.ts。
   it("NAV 每个页面都有说明书条目(新页面进导航必须同步说明书)", () => {
-    const missing = navHrefs.filter((h) => !guideHrefs.includes(h));
+    const missing = navHrefs.filter(
+      (h) => h !== "/docs" && !guideHrefs.includes(h),
+    );
     expect(missing).toEqual([]);
   });
 
   it("sitemap 静态页每个都有说明书条目(公开页必须有说明)", () => {
     const missing = STATIC_PAGES.map((p) => p.path).filter(
-      (p) => !guideHrefs.includes(p),
+      (p) => p !== "/docs" && !guideHrefs.includes(p),
     );
     expect(missing).toEqual([]);
   });
