@@ -111,8 +111,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Wash board: the share of volume matched between buys and sells by the same wallet in the same market that day (both legs counted); a market ranks at ≥20% share and ≥$10k volume.",
   "品类确信指数：阵营对峙 + 对立度 + 价格动荡 + 量能异动四分量的每日加权求和（0.30/0.30/0.20/0.20），高 = 激辩，低 = 确信（VIX 语义）。":
     "Category conviction index: a daily weighted sum of four components — contest + opposition + price churn + volume surge (0.30/0.30/0.20/0.20); high = contention, low = conviction (VIX semantics).",
-  "按日期翻页看历史；榜单行点入市场卡追根；确信指数按品类切换。":
-    "Page through days for history; board rows link into the market card; the conviction index switches by category.",
+  "展示最近一个完整的 UTC 日，每天 UTC 收盘后重建；榜单行点入市场卡追根；确信指数按品类切换。":
+    "Shows the latest complete UTC day, rebuilt after each UTC close; board rows link into the market card; the conviction index switches by category.",
   "洗量分是结构描述不是指控——高分说「这个盘的成交结构可疑」，不点名任何钱包作弊。":
     'The wash score describes structure, it does not accuse — a high score says "this market\'s fill structure looks suspicious", it names no cheater.',
   "老日期的空列是「当时没采这个维度」：不知道 ≠ 没有鲸；空值不进榜也不画图。":
@@ -276,12 +276,12 @@ export const DICT_GUIDE: Record<string, string> = {
     "The header aggregates directional hit rate and settled win rate per signal type, with Wilson 95% intervals (clustered by market).",
   "价格影响持久性：第四条带回答「这个钱包的告警发出后，市场保住那 10 分钟的移动了吗」。":
     'Price-impact persistence: the fourth strip answers "after this wallet\'s alerts, did the market keep the 10-minute move?"',
-  "告警条件配置面板（需令牌）：金额、方向、价格区间、地址年龄、赛道、仅聪明钱等。":
-    "The alert-condition panel (token required): size, side, price band, address age, category, smart-only, and more.",
+  "告警条件（金额、方向、价格区间、地址年龄、赛道、仅聪明钱等）由运营者在运营页配置，本页只展示结果。":
+    "Alert conditions (size, side, price band, address age, category, smart-only, and more) are set by the operator on the ops page; this page only shows the results.",
   "体育和电竞的告警带同样的赛前 / 赛中标签，Telegram 和 Discord 推送里是单独一行「🏟 赛前 2.5 小时 · 开赛 …」：大额按成交时刻判，共识和同批出生按发现的那一轮判。只是标签，不筛告警，也不进战绩。":
     'Sports and esports alerts carry the same pre-game / in-play tag, and Telegram and Discord pushes give it a line of its own ("🏟 赛前 2.5 小时 · 开赛 …"): large fills are judged at the fill time, consensus and cohort alerts at the round that found them. It is only a tag: it filters no alert and stays out of the record.',
-  "改阈值即时生效（写入配置历史可审计）；Telegram 凭证可选——不配也全量落库，配了才推送。":
-    "Threshold changes apply immediately (written to the auditable config history); Telegram credentials are optional — without them everything still lands in the ledger, with them it also pushes.",
+  "运营者在运营页改条件，引擎下一轮（几秒内）生效，每次改动写入可审计的配置历史；Telegram 凭证可选——不配也全量落库，配了才推送。":
+    "The operator changes conditions on the ops page and the engine applies them on its next round (within seconds), with every change written to the auditable config history; Telegram credentials are optional — without them everything still lands in the ledger, with them it also pushes.",
   "验证列用来复盘：先看命中率区间再决定信不信这类信号。":
     "Use the validation columns for review: check the hit-rate interval before deciding how much to trust a signal class.",
   "命中率的置信区间按市场数聚簇：同一市场几十条告警是同一个随机事件的复制品，按条数算区间会假精确约 1.9 倍。":

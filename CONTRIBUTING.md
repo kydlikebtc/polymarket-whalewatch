@@ -107,6 +107,11 @@ Rules for new code:
   `openDb(":memory:")`; a handful that need an on-disk file (backup, WAL
   behaviour) use `mkdtempSync(tmpdir())` and clean up after themselves. Never
   mock `better-sqlite3`.
+- **A new public page ships with both guides.** `app/guide.test.ts` and
+  `app/docs.test.ts` fail when a page in the top bar (`app/nav.ts`) or the
+  sitemap has no section in `app/guide.ts` (how its numbers are computed) and
+  in `app/docs.ts` (how a visitor uses it), or when a Chinese line in either has
+  no English in `lib/i18n/dict/`.
 - **Inject fakes, don't mock modules.** There are 178 `vi.fn(` call sites in
   `lib/` (183 repo-wide) and exactly **one** `vi.mock` in the entire repo
   (`app/api/signals/route.test.ts`). Cycle functions such as `runFollowCycle`

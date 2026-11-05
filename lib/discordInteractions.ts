@@ -61,7 +61,7 @@ export function handleDiscordInteraction(db: DB, input: unknown, nowSec = Math.f
         else if (command === "services")
             response = privateReply(discordServicesMenu());
         else if (command === "help")
-            response = privateReply(`使用 /services 查看所有网站服务，包括扫描、共识、发现、拆单、分歧、自测、研究、市场卡、钱包、策略、战绩和市场脉搏。\n/account 查看账户；/membership 查看会员。查询结果仅本人可见。\n网站登录或绑定：${url}/me\n研究用途模拟信号 · 非投资建议 · 只读非托管`);
+            response = privateReply(`使用 /services 查看所有网站服务，包括扫描、共识、发现、拆单、分歧、自测、研究、市场卡、钱包、策略、战绩和市场脉搏。\n/account 查看账户；/membership 查看会员。查询结果仅本人可见。\n网站使用指南：${url}/docs\n网站登录或绑定：${url}/me\n研究用途模拟信号 · 非投资建议 · 只读非托管`);
         else if (!user)
             response = privateReply(`请先登录网站并绑定当前 Discord 账号：${url}/me。已有 Telegram 账户请从账户中心绑定，避免新建独立账户。`);
         else if (user.status !== "active")

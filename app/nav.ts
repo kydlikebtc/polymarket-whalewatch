@@ -10,6 +10,8 @@ export type NavEntry = NavItem | { label: string; items: NavItem[] };
 //            + 访客自己(自测)
 //   信号与战绩 = 本工具发了什么信号、策略跑成什么样、对外公开战绩
 // 24h 扫描是最高频入口故不折叠;说明是低频但要随时可达,同样直达。
+// 使用指南(2026-11-05)是第一次来的人找「这站怎么用」的入口,也直达,
+// 和说明并排:一个讲用法,一个讲名词。
 export const NAV: NavEntry[] = [
   { href: "/", label: "24h 扫描" },
   {
@@ -39,5 +41,6 @@ export const NAV: NavEntry[] = [
       { href: "/record", label: "信号战绩" },
     ],
   },
+  { href: "/docs", label: "使用指南" },
   { href: "/glossary", label: "说明" },
 ];

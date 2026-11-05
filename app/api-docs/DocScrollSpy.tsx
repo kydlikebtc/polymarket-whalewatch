@@ -13,8 +13,30 @@ import { useEffect } from "react";
 //
 // 用 IntersectionObserver 而不是 :target:后者只在点击目录后生效,直接滚动
 // 进某一节时不亮,而读者最常见的动作恰恰是滚动。
+//
+// 顺带补一件事:直接打开带锚点的网址(别人分享来的 /docs#telegram)时,浏览器
+// 不会自己滚到那一节 —— 根 app/loading.tsx 让正文走流式 Suspense,原生锚点
+// 滚动发生时那一节还在隐藏的占位 div 里(2026-11-05 实测 /docs#event 落在
+// 页顶)。站内 <Link> 跳转由 Next 自己滚,不受影响。所以只在本文档第一次
+// 挂载、页面仍停在顶部时补滚一次,不和后退时的滚动恢复抢位置。
+let initialHashHandled = false;
+
 export default function DocScrollSpy({ ids }: { ids: string[] }) {
   useEffect(() => {
+    if (!initialHashHandled) {
+      initialHashHandled = true;
+      const raw = window.location.hash.slice(1);
+      let id = raw;
+      try {
+        id = decodeURIComponent(raw);
+      } catch {
+        // 坏的百分号编码:按原样找,找不到就不滚。
+      }
+      if (id && ids.includes(id) && window.scrollY === 0) {
+        document.getElementById(id)?.scrollIntoView();
+      }
+    }
+
     if (typeof IntersectionObserver === "undefined") return;
     const nav = document.querySelector(".doc-toc");
     if (!nav) return;

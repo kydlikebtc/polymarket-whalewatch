@@ -24,6 +24,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/calibration", priority: 0.6 },
   { path: "/alerts", priority: 0.6 },
   { path: "/glossary", priority: 0.6 },
+  // 使用指南:面向第一次来的人,讲每页怎么用(app/docs.ts)。
+  { path: "/docs", priority: 0.6 },
   // /status 不列入:它已从导航撤下,主动请搜索引擎收录一个不对外推的运维页
   // 是自相矛盾的。页面仍可直达,只是不做站外推广。
 ];
