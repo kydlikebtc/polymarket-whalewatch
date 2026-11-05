@@ -22,7 +22,9 @@ export interface AlertOutcome {
 // are single fills; consensus payloads are group aggregates tracked as a
 // synthetic BUY at the group's usd-weighted average price, timed at the LAST
 // member fill (the moment the alert-worthy formation completed).
-interface TrackablePayload {
+// Exported for the markout source cross-check (lib/markoutCrosscheck.ts), which
+// must re-derive each mark's target time from the same fields.
+export interface TrackablePayload {
   asset: string;
   conditionId: string;
   price: number;
@@ -31,7 +33,7 @@ interface TrackablePayload {
   outcomeIndex: number;
 }
 
-function parseTrackable(
+export function parseTrackable(
   type: string | null,
   payload: string | null,
 ): TrackablePayload | null {
@@ -89,8 +91,10 @@ function parseTrackable(
 const TEN_MIN = 600;
 const HOUR = 3600;
 const DAY = 86_400;
-// Wait a little past the mark so the candle actually exists.
-const SETTLE_MARGIN_SEC = 300;
+// Wait a little past the mark so the candle actually exists. Exported for the
+// markout source cross-check, which uses it to tell a mark that was asked and
+// came back empty from one not asked yet.
+export const SETTLE_MARGIN_SEC = 300;
 // A null price (inactive market) retries at most this often, not per request.
 const NULL_RETRY_SEC = 6 * HOUR;
 

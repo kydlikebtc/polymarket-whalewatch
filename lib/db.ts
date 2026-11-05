@@ -998,6 +998,15 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS settlement_crosscheck (condition_id TEXT PRIMARY KEY, res_phase TEXT, res_status TEXT, res_verdict TEXT, res_resolved_at INTEGER, res_contested INTEGER NOT NULL DEFAULT 0, tok_state TEXT, tok_verdict TEXT, tok_price0 REAL, tok_price1 REAL, tok_outcome0 TEXT, tok_outcome1 TEXT, attempts INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL, error TEXT);
   `);
+  // markout 价格源核对(2026-11-05,第二轮 U17,lib/markoutCrosscheck.ts)。一行 = 一个已发布的
+  // markout 读数(告警的 10 分钟 / 1 小时 / 24 小时,跟单仓的形成价 / 30 分钟 / 2 小时)在
+  // /v2/prices-history 上按同一条取点规矩重算的结果,外加目标时刻前后 5 分钟、30 分钟的价格
+  // 区间。只是上游答复的缓存,删了引擎会重查(只要还在 v2 一分钟数据的保留期里);留 90 天,
+  // 不进成绩、战绩、告警和跟单,/manage「阈值重推」页的核对报告从这里读。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS markout_crosscheck (kind TEXT NOT NULL, ref_id INTEGER NOT NULL, mark TEXT NOT NULL, target_ts INTEGER NOT NULL, v2_price REAL, v2_ts INTEGER, near_lo REAL, near_hi REAL, win_lo REAL, win_hi REAL, points INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL, error TEXT, PRIMARY KEY (kind, ref_id, mark));
+    CREATE INDEX IF NOT EXISTS idx_markout_crosscheck_target ON markout_crosscheck(target_ts);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

@@ -418,7 +418,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     href: "/manage",
     tagline: "站长驾驶舱——信号线、投递通道、密钥与阈值重推，全在令牌门后。",
     what: [
-      "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪），以及持仓信号验证、结算口径核对两份只读报告。",
+      "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪），以及持仓信号验证、结算口径核对、markout 价格源核对三份只读报告。",
       "整页在管理令牌门后（页面结构本身就是运营情报）；唯一例外是引擎健康度——它公开在 /status。",
     ],
     how: [
@@ -427,6 +427,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     read: [
       "walk-forward 重推只出建议、永不自动改参是硬纪律——生产参数每次变更都走配置历史，可审计可回滚。",
       "结算口径核对把本站按 gamma 结的每个市场，和 Polymarket v2 的链上结算记录、token 结算价逐个比，数不一致和时间差；它和持仓信号验证一样只出报告，换不换结算源、持仓榜发不发信号都由人看了再定。",
+      "markout 价格源核对把本站发布过的 markout（告警的 10 分钟、1 小时、24 小时市价，跟单仓的形成价和形成后市价，都取自 CLOB）用 Polymarket v2 的 1 分钟价格再取一遍，数差多少、命中率和跟单读数会不会变；v2 的 1 分钟数据只留约 7 天，更早的读数核对不了。它同样只出报告，换不换价格源由人看了再定。",
       "「Workers Builds」类外部集成红灯与本站引擎健康无关——引擎状态只看 /status。",
     ],
   },

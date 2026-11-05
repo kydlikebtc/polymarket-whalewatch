@@ -1,8 +1,10 @@
 const CLOB_API = "https://clob.polymarket.com";
 
 // Half-window searched around the target timestamp. fidelity=10 gives ~10min
-// candles, so ±30min reliably brackets a point on any active market.
-const WINDOW_SEC = 1800;
+// candles, so ±30min reliably brackets a point on any active market. Exported
+// for the markout source cross-check (lib/markoutCrosscheck.ts), which re-reads
+// the same window from /v2/prices-history.
+export const PRICE_AT_WINDOW_SEC = 1800;
 
 /**
  * Market price of a token at (or nearest to) `targetTs`, from the CLOB
@@ -22,7 +24,7 @@ export async function fetchPriceAt(
 ): Promise<number | null> {
   const url =
     `${CLOB_API}/prices-history?market=${tokenId}` +
-    `&startTs=${targetTs - WINDOW_SEC}&endTs=${targetTs + WINDOW_SEC}&fidelity=10`;
+    `&startTs=${targetTs - PRICE_AT_WINDOW_SEC}&endTs=${targetTs + PRICE_AT_WINDOW_SEC}&fidelity=10`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(10_000),
     headers: { "User-Agent": "polymarket-monitor" },
