@@ -74,8 +74,11 @@ export interface RecordFeed {
 const RECORD_DAYS = 30;
 const SETTLED_RECENT_LIMIT = 10;
 
-/** 存在任一 sent entry 投递的信号(公开账的准入判据)。 */
-const PUSHED_EXISTS = `EXISTS (SELECT 1 FROM signal_deliveries d
+/**
+ * 存在任一 sent entry 投递的信号(公开账的准入判据)。SQL 片段,信号表别名必须是 s;
+ * 结算口径核对(lib/settlementCrosscheck)用同一条判据数「已公开」。
+ */
+export const PUSHED_EXISTS = `EXISTS (SELECT 1 FROM signal_deliveries d
    WHERE d.signal_id = s.id AND d.event = 'entry' AND d.status = 'sent')`;
 
 const DIGEST_DAYS = 30;
