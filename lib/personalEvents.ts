@@ -1,3 +1,4 @@
+import { accumPlainLines, listAccumAlerts } from "./accumAlerts";
 import { loadBigWinSightings } from "./bigWinSightings";
 import { comboPick } from "./comboFills";
 import type { DB } from "./db";
@@ -24,6 +25,8 @@ import { loadHoldingsAggregate, type HoldingMarket } from "./smartPositions";
 //     任何一条腿都算。时刻取本站收到这笔成交(seen_at)和查到腿里晚的那个 —— 不用上游的
 //     成交时刻,晚到几分钟的成交才不会落在通知游标后面。
 //   - big_winner 大赢家:big_win_sightings(lib/bigWinSightings,每一笔大赢第一次被看到)。
+//   - accumulation 拆单累计(第二轮 U12,2026-11-05):accum_alerts(lib/accumAlerts,引擎每轮
+//     看一个钱包拆单买入的留存成本过没过档),记下那一刻就推;和 Telegram 的同名类型同一份记录。
 //
 // kyd 11-04 定的口径:可以推,但每条都标「研究读数，不是信号」,不进 /record、不算战绩。
 // 这些事件只进个人规则(lib/notificationDelivery),频道路由(discordEvents)不收。
@@ -38,6 +41,7 @@ const LABELS: Record<ResearchKind, string> = {
   settlement: "结算进度",
   combo: "组合单",
   big_winner: "大赢家",
+  accumulation: "拆单累计",
 };
 
 const MOVE_LABELS: Record<MoveKind, string> = {
@@ -480,6 +484,34 @@ function bigWinnerEvents(
   });
 }
 
+// ---------------------------------------------------------------- 拆单累计
+
+function accumulationEvents(
+  db: DB,
+  since: number,
+  now: number,
+  base: string,
+  categoryOf: (slug: string | null) => string | null,
+): NotificationEvent[] {
+  return listAccumAlerts(db, since, now).map((a) =>
+    researchEvent(base, {
+      eventKey: `accumulation:${a.id}`,
+      kind: "accumulation",
+      emittedAt: a.createdAt,
+      title: a.title,
+      url: marketUrl(base, a.conditionId),
+      conditionId: a.conditionId,
+      wallets: [a.wallet],
+      category: categoryOf(a.eventSlug || null),
+      usd: a.exposureUsd,
+      walletCount: 1,
+      headline: clean(`${a.title || "未知市场"} · ${a.outcome || "结果未知"}`),
+      linkLabel: "查看市场",
+      lines: accumPlainLines(a).map(clean),
+    }),
+  );
+}
+
 // ---------------------------------------------------------------- 汇总
 
 /**
@@ -501,6 +533,7 @@ export function listPersonalEvents(
     ["settlement", settlementEvents],
     ["combo", comboEvents],
     ["big_winner", bigWinnerEvents],
+    ["accumulation", accumulationEvents],
   ];
   for (const [kind, build] of sources) {
     try {

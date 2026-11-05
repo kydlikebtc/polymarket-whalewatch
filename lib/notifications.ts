@@ -10,7 +10,8 @@ import { getDiscordIdentity } from "./userIdentities";
  * 只展示的那几页的,kyd 11-04 定了可以进个人规则,但每条都标「研究读数，不是信号」、
  * 不进 /record、不算战绩;事件从本地表来(lib/personalEvents.ts),频道路由不收它们。
  */
-export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner"] as const;
+// accumulation(拆单累计过档,第二轮 U12,2026-11-05)也是研究读数:同样只进个人规则,频道路由不收。
+export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner", "accumulation"] as const;
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
 // moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。
 export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS] as const;

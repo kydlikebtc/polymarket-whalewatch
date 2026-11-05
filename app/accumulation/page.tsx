@@ -28,6 +28,7 @@ import {
   type WalletStatsLite,
 } from "../ui";
 import { useLang } from "../i18n";
+import AccumPushes from "./AccumPushes";
 import { useMarketPositions } from "../useMarketPositions";
 import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
@@ -1031,6 +1032,10 @@ export default function AccumulationPage() {
               「市场 · 结果」列头。正文不重复讲一遍。 */}
         </div>
       ) : null}
+
+      {/* 引擎推过的过档(第二轮 U12):引擎当时记下、推出去的拆单累计,与上面按筛选现算的榜
+          是两样东西,单独一张卡。 */}
+      <AccumPushes />
     </main>
   );
 }

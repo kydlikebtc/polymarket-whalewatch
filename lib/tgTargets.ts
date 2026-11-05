@@ -23,6 +23,9 @@
 // 2026-11-04 追加第四类汇总 moves(每日聪明钱动向,lib/smartMoneyDigest):持仓变动、未平仓量
 // 新钱进场、最大的组合单、大赢家回溯,研究读数不是信号。同一条纪律:默认关。
 //
+// 2026-11-05 追加事件类 accumulation(拆单累计过档,lib/accumAlerts,第二轮 U12):同一钱包
+// 近 6 小时拆成多笔小于 $10k 的买入、留存成本过了一档。研究读数不是信号,不进战绩;默认关。
+//
 // 凭据纪律:bot_token 进库(与 x_accounts 的 access token 同等对待),但
 // **永不出现在任何读取结构里** —— listTargets 的返回类型压根没有这个字段,
 // 让「不小心渲染到前端」在类型层就不可能。
@@ -35,6 +38,7 @@ export type TgKind =
   | "large"
   | "consensus"
   | "cohort"
+  | "accumulation"
   | "strategy"
   | "pulse"
   | "scorecard"
@@ -50,6 +54,8 @@ export const DEFAULT_TG_KINDS: TgKinds = {
   // 同批出生(2026-08-28):新能力一律默认关 —— 年龄缓存覆盖率爬坡期的检测
   // 灵敏度未知,运营者在投递目标里显式打开才推。
   cohort: false,
+  // 拆单累计过档(2026-11-05,第二轮 U12):研究读数,同一条纪律,默认关。
+  accumulation: false,
   strategy: false,
   // 内容引擎三类(2026-09-07)沿用同一条纪律:新能力一律默认关,运营者在
   // 投递目标里显式勾选才推。
@@ -89,6 +95,11 @@ export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
     kind: "cohort",
     label: "① 🐣 同批新钱包(事件)",
     hint: "N 个几乎同时出生的新钱包同向买入同一结果。年龄靠缓存覆盖,灵敏度随缓存增长;默认关",
+  },
+  {
+    kind: "accumulation",
+    label: "① 🧩 拆单累计(事件)",
+    hint: "同一钱包近 6 小时拆成 ≥3 笔、每笔不到 $10k 的买入,留存成本过 $25k / $50k / $100k / $250k 一档推一条,24 小时内只在升档时再推。研究读数,不是信号,不进战绩;默认关",
   },
   {
     kind: "strategy",
@@ -392,6 +403,7 @@ export function migrateEnvTargets(
         large: true,
         consensus: true,
         cohort: false,
+        accumulation: false,
         strategy: true,
         pulse: false,
         scorecard: false,
@@ -415,6 +427,7 @@ export function migrateEnvTargets(
         large: false,
         consensus: false,
         cohort: false,
+        accumulation: false,
         strategy: true,
         pulse: false,
         scorecard: false,

@@ -52,6 +52,7 @@ const KINDS: { kind: keyof TgKinds; label: string; hint: string }[] = [
   { kind: "large", label: "🐳 大额成交", hint: "量最大的一类" },
   { kind: "consensus", label: "🔥 聪明钱共识", hint: "稀有且独家" },
   { kind: "cohort", label: "🐣 同批新钱包", hint: "灵敏度随年龄缓存增长；默认关" },
+  { kind: "accumulation", label: "🧩 拆单累计", hint: "拆单买入的留存成本过档才推，研究读数不进战绩；默认关" },
   { kind: "strategy", label: "📡 策略信号", hint: "可配延迟做分层" },
   { kind: "pulse", label: "📊 市场脉搏日榜", hint: "每日一条汇总，不是信号；默认关" },
   { kind: "scorecard", label: "📋 每日战报", hint: "昨日结算的告警，赢输都列；默认关" },
