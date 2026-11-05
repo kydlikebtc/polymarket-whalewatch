@@ -420,6 +420,19 @@ does not break it), up, down and flat days (a change below both 1% and $10,000 i
 the board is always up), the streak ending on the last day, and the largest day's share of the moves in the net
 direction, which tells one big day from money that kept coming. Day-by-day changes need two consecutive
 readings. Neg-risk markets are drawn but get no reading. Display only.
+`eventView.ts` builds the event page (`/event/[slug]` through `/api/event/[slug]`, and `/api/event-card/{slug}` in
+the contract): every sub-market of one gamma event side by side. One `/events/keyset` lookup by slug, cached in
+the process for 60 seconds (misses included), gives the sub-markets with their Yes-book midpoint, bid and ask,
+and the event-level volume and open interest; placeholder outcomes with no conditionId are counted, not listed.
+Neg-risk events get the sum of the open sub-markets' midpoints, plus the executable sums at the ask and at the
+bid, because a midpoint sum off 100% is mostly the spread. The 24-hour large-fill flow is the scanner's window cut
+to the event's sub-markets: the window moved from the `/api/scan` route into `scanWindow.ts`, so both share one
+20-second cache and the event page adds no upstream request while the scanner's default tier is warm. Flow is
+summed per sub-market and outcome, and per wallet across the event (cash flow: a buy of either outcome is a buy);
+split buys under $10,000 stay on `/accumulation`. Holdings (the holdings board's aggregate), the engine's
+open-interest snapshots and this site's alerts (through `idx_alerts_market`) come from local tables. When the
+window fails the rest of the page still loads, with a fixed note where the flow would be; the upstream error goes
+to the log only. `/v2/live-volume` is not used: it repeats gamma's all-time volume per market. Display only.
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -649,7 +662,7 @@ canary itself and never touches the issue.
 
 ### K. Infrastructure and utilities
 
-`db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `categoryLabel.ts` ·
+`db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `scanWindow.ts` · `categoryLabel.ts` ·
 `markdownDoc.ts` · `seo.ts`
 
 `db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 57
@@ -784,7 +797,7 @@ stays friction-free.
 ### 1. Public read-only pages
 
 `/`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
-`/market`, `/market/[conditionId]`, `/wallet/[address]`, plus `/status`.
+`/market`, `/market/[conditionId]`, `/event/[slug]`, `/wallet/[address]`, plus `/status`.
 
 No token. The gate is a two-tier fixed-window rate limiter whose unit is the **upstream request budget**,
 not request count: `guardExpensive` charges `cost` = batch size, because these routes fan out per wallet
@@ -793,7 +806,7 @@ that through). The per-IP tier derives its key from `cf-connecting-ip` / `x-forw
 client-settable if someone reaches the origin port directly — it is explicitly best-effort _attribution_.
 The global tier, keyed by route alone, is the real ceiling. Representative budgets per minute
 (per-IP / global): `wallet-age` 600/3000, `current-price` 600/3000, `alert-outcomes` 400/1500,
-`wallet-stats` 120/400, `market-card` 120/600, `scan` and `consensus` and `record` 60/300.
+`wallet-stats` 120/400, `market-card` 120/600, `scan`, `event`, `consensus` and `record` 60/300.
 
 Several read routes touch only local SQLite with zero upstream calls (`/api/alerts`, `/api/follow`,
 `/api/discovery`, `/api/holdings`, `/api/holdings/moves`, `/api/combos`, `/api/cycle-metrics`, `/api/whitelist`,
@@ -849,10 +862,10 @@ Three properties are load-bearing:
 Webhooks are registered by the operator (not self-service) against a `realtime` key, so the SSRF and abuse
 surface stays inside the trust boundary; revoking the key kills its endpoints.
 
-The same keys read the rest of the contract (`docs/api-access.md` §14, §18–§21), through one gate
+The same keys read the rest of the contract (`docs/api-access.md` §14, §18–§22), through one gate
 (`lib/contractAccess.ts`) and outside the zero-upstream promise above. The market card's three sections
-(`/api/market-card/{cid}/holders`, `/resolution`, `/replay`) and the wallet card
-(`/api/wallet-card/{address}/pnl`) are lookups on demand: they query upstream, so each takes a scope
+(`/api/market-card/{cid}/holders`, `/resolution`, `/replay`), the event card (`/api/event-card/{slug}`) and the
+wallet card (`/api/wallet-card/{address}/pnl`) are lookups on demand: they query upstream, so each takes a scope
 (`market`, or `wallet`), answers only `realtime` keys, and charges a per-key budget plus the same
 `guardExpensive` global bucket as the web route that does the same thing. Whichever door a request comes
 through, it spends one upstream quota, and the two doors share one cache (`lib/*Service.ts`). The market card
@@ -882,6 +895,8 @@ loop always fetch at a
 `SAFE_FLOOR` of $10,000 and apply the user's higher threshold and side filter in memory. The low-floor
 result is a strict superset, so the filtered output is exact — and changing amount or side is instant with
 no refetch. `scanFloor.quantizeFloor` snaps the floor to fixed steps so the cache key space stays bounded.
+The window's cache lives in `scanWindow.ts`, keyed by floor and hours, so the event page's 24-hour flow reads
+the same fetch as the scanner's default tier.
 
 **Single-box SQLite is not built to serve app traffic.** The rate limiter is a process-local `Map`; there
 is no shared store and no horizontal scaling story. `docs/signals-api.md` states the required topology

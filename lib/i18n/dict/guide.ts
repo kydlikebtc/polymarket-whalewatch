@@ -429,4 +429,26 @@ export const DICT_GUIDE: Record<string, string> = {
 
   // 2026-10-30 UI 评审落地:口径标签
   "摘要 · 以代码为准": "Summary · the code is authoritative",
+
+  // 事件页(第二轮 N3,2026-11-05);板块名「事件页」复用 event 分片的键
+  "一个事件下的子市场并排——选举、冠军盘这类多选项事件一页看完。":
+    "Every sub-market of one event side by side: election and championship events with many outcomes on one page.",
+  "子市场并排：每个子市场的 Yes 价和 24 小时变动、买一 / 卖一、24 小时成交额、大额净流、聪明钱持仓、未平仓量、近 30 天本站告警条数。":
+    "Sub-markets side by side: each one's Yes price and 24-hour change, bid / ask, 24-hour volume, large net flow, smart-money holdings, open interest and how many alerts this site sent on it in 30 days.",
+  "价格加总：负风险事件（至多一个结果是 Yes）把各子市场的 Yes 中间价加起来，另给按卖一价买齐、按买一价卖齐两条可成交的加总。":
+    "Price sum: for a negative-risk event (at most one outcome resolves Yes) the sub-markets' Yes midpoints are added up, along with two executable sums: buying every outcome at the ask and selling every outcome at the bid.",
+  "24 小时大额流向：扫描器的单笔 ≥$10k 窗口按这个事件切出来，列出每个钱包在整个事件里碰了几个子市场、买卖各多少、净额最大的几条腿。":
+    "24-hour large-fill flow: the scanner's window of single fills ≥$10k cut to this event, listing for each wallet how many sub-markets it touched across the event, how much it bought and sold, and its legs with the largest net.",
+  "聪明钱持仓与本站告警：持仓榜同一张快照切出这个事件的部分；本站近 30 天在这些子市场上发过的告警按时间列出。":
+    "Smart-money holdings and site alerts: this event's part of the holdings board's snapshot, and the alerts this site sent on these sub-markets in the last 30 days, newest first.",
+  "从市场卡页头的「事件页」进入，或在 /market 粘贴一个事件链接，在候选列表上方点「并排看整个事件」；URL 可直接分享。":
+    "Open it with Event page in a market card's header, or paste an event link on /market and click See the whole event side by side above the candidate list. The URL can be shared as is.",
+  "已结束的子市场默认收起，点表格下方的链接展开。":
+    "Ended sub-markets are folded by default; the link under the table shows them.",
+  "价格加总不是套利信号：中间价加总偏离 100% 多半只是价差，只有按盘口买齐不到 100%、或卖齐超过 100% 才说明盘口此刻对不齐，而且手续费和深度都没算。不是负风险的事件（按日期分档、让分和大小分）不加总。":
+    "The price sum is not an arbitrage signal. A midpoint sum away from 100% is mostly the spread; only buying everything at the ask for under 100%, or selling everything at the bid for over 100%, says the books are out of line right now, and that is before fees and depth. Events that are not negative-risk (date brackets, spreads and totals) are not summed.",
+  "大额流向只看得到单笔 ≥$10k 的成交，单笔以下的拆单不在这里，按市场看拆单累计；净额是现金流口径，买哪个结果都算买入，不按 Yes / No 互相对冲。":
+    "Large-fill flow sees only single fills of $10k or more; split buys below that are not here, and the accumulation page covers them per market. Net is on a cash-flow basis: buying any outcome counts as a buy, and Yes and No are not netted against each other.",
+  "持仓只覆盖本站的聪明钱池；负风险市场的未平仓量跟着价格动，增减只作参考。这一页只展示：不发告警、不进战绩。":
+    "Holdings cover only this site's smart-money pool, and a negative-risk market's open interest moves with price, so its change is for reference only. This page is display only: it sends no alerts and is not part of any record.",
 };

@@ -41,11 +41,12 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
 | `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
 | `get_market_resolution` | yes, `market` scope | Where one market stands in UMA resolution                                                  |
+| `get_event_card`        | yes, `market` scope | Every sub-market of one event side by side: price sum, 24h large fills, holdings, alerts   |
 | `get_wallet_pnl`        | yes, `wallet` scope | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
 
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
 key" and "the capability does not exist" are different facts. The holdings / combo / winners /
-open-interest reads and the market and wallet tools serve realtime-tier keys only; a delayed key gets a 403
+open-interest reads and the market, event and wallet tools serve realtime-tier keys only; a delayed key gets a 403
 explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) and the 24-hour
 upstream-lag curve (`/api/upstream/history`) are large chart series and are deliberately not tools.
 
@@ -62,6 +63,10 @@ API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.7: `get_event_card`, the event page's data: every sub-market of one event side by side, with the
+  price sum of negative-risk events (midpoints plus the executable sums at the ask and the bid), the last
+  24 hours of fills of $10k or more per sub-market and per wallet across the event, smart-money holdings,
+  open interest and this site's alerts. Needs a realtime key with the `market` scope.
 - 0.3.6: `get_signals` describes the two new fields on sports and esports `bus[]` events: `gamePhase`
   (`pregame` or `inplay`, the event before or after kickoff) and `gameStartTs` (the kickoff).
 - 0.3.5: `get_market_oi_history`, the open-interest trend behind section 04 of the market card: up to
