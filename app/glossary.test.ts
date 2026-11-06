@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { TERMS, termDetail, firstSentence, iconTip } from "./glossary";
+import {
+  TERMS,
+  WALLET_TAGS,
+  termDetail,
+  firstSentence,
+  iconTip,
+  walletTagEntry,
+} from "./glossary";
 import { DICT_GLOSSARY } from "../lib/i18n/dict/glossary";
+import { DICT } from "../lib/i18n/dict";
+import { INCENTIVE_TAG } from "../lib/walletTags";
 
 describe("termDetail / firstSentence", () => {
   it("termDetail 返回与 /glossary 页面同一份原文(不另写一份 tooltip)", () => {
@@ -66,5 +75,22 @@ describe("iconTip", () => {
   it("符号表命中与未命中", () => {
     expect(iconTip("💰")).toContain("大额成交");
     expect(iconTip("没这个符号")).toBe("");
+  });
+});
+
+describe("钱包标签词条", () => {
+  // 词条经 t(e.name) 这类动态调用翻译,不在 coverage 测试的字面量扫描里,所以单独钉住。
+  it("每个词条的名称、类别、一句话和定义都有英文", () => {
+    const missing = WALLET_TAGS.flatMap((e) =>
+      [e.name, e.kind, e.tip, e.detail]
+        .filter((s) => !(s in DICT))
+        .map((s) => `${e.keyPrefix}: ${s.slice(0, 30)}`),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("💸 靠返佣奖励:词条按前缀对上,标签底文有英文", () => {
+    expect(walletTagEntry(INCENTIVE_TAG.key)?.name).toBe("靠返佣奖励");
+    expect(DICT[INCENTIVE_TAG.label]).toBe("💸 Mostly rebates & rewards");
   });
 });

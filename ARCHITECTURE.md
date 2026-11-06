@@ -194,7 +194,10 @@ The clients also carry the field-tested facts that are easy to get wrong:
   series (`trade_pnl`) rather than summing positions, so the number matches what Polymarket's own profile
   shows. The same read gives `economic_pnl` (after fees, with rebates and rewards), cached beside it in
   `wallet_stats.economic_pnl` and shown next to the score on the dossier, the `/discovery` pool table and the
-  whitelist dialog. Nothing that scores, gates or alerts reads it.
+  whitelist dialog. Nothing that scores, gates or alerts reads it. The same point's `wallet_income` (rebates,
+  rewards, yield and referrals inside that figure) is cached in `wallet_stats.wallet_income`, and `walletTags.ts`
+  turns it into the 💸 靠返佣奖励 status tag when it is at least half of a positive all-in figure (the dossier
+  breakdown's `INCENTIVE_LED_SHARE`). The tag is a marker only: the market-maker call still counts markets traded.
 - `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
   `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
   request time; `interval=max` returns the same series) and `/v2/user-stats` for the join date, biggest win

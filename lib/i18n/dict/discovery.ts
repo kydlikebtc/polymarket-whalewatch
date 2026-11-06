@@ -144,6 +144,7 @@ export const DICT_DISCOVERY: Record<string, string> = {
   // lib/walletTags 产出的标签底文(数据侧字符串,滤 ×N 后缀后的可枚举全集;
   // 未来新增类别/渠道自动回退中文,不会空串)
   "🤖 做市机器人": "🤖 Market-maker bot",
+  "💸 靠返佣奖励": "💸 Mostly rebates & rewards",
   "🏆 手动白名单": "🏆 Manual whitelist",
   "🏛 全局榜": "🏛 Global board",
   "池成员·来源未知": "Pool member · unknown source",

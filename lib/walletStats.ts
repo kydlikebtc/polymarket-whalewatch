@@ -93,6 +93,10 @@ export interface WalletStats {
   // before it existed (fixtures, the cache before its first refresh) stay
   // valid; absent or null = unknown, never zero.
   economicPnl?: number | null;
+  // Rebates, rewards, yield and referrals (`wallet_income`, same read): the part
+  // of economicPnl that is not trading. DISPLAY ONLY, like economicPnl — it
+  // only drives the 「靠返佣奖励」 tag (lib/walletTags.ts, round two U9).
+  walletIncome?: number | null;
 }
 
 // v1 /closed-positions → /v2/positions?status=CLOSED (exited positions; v2's
@@ -281,7 +285,8 @@ export async function fetchResolvedOpenPositions(
 // gets past either. v2 ignores unknown params.
 //
 // The same points carry `economic_pnl` (after fees, plus rebates and rewards;
-// identities in lib/walletPnl.ts). It comes back beside `trade_pnl` at no extra
+// identities in lib/walletPnl.ts) and `wallet_income` (the rebates, rewards,
+// yield and referrals inside it). They come back beside `trade_pnl` at no extra
 // request, for display only: the score and every gate keep `trade_pnl`.
 //
 // A point's amount is `null` while its source is not covered yet ("never
@@ -292,6 +297,7 @@ export async function fetchResolvedOpenPositions(
 export interface UserPnlNow {
   tradePnl: number | null;
   economicPnl: number | null;
+  walletIncome: number | null;
 }
 
 export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
@@ -313,10 +319,13 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
     data?: { points?: unknown } | null;
   } | null;
   const points = raw?.data?.points;
-  if (!Array.isArray(points)) return { tradePnl: null, economicPnl: null };
+  if (!Array.isArray(points)) {
+    return { tradePnl: null, economicPnl: null, walletIncome: null };
+  }
   return {
     tradePnl: newestNumber(points, "trade_pnl"),
     economicPnl: newestNumber(points, "economic_pnl"),
+    walletIncome: incomeBesideEconomic(points),
   };
 }
 
@@ -328,6 +337,21 @@ function newestNumber(
   for (let i = points.length - 1; i >= 0; i--) {
     const v = (points[i] as Record<string, unknown> | null)?.[field];
     if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return null;
+}
+
+// wallet_income comes off the same point as economic_pnl (the newest point that
+// carries an all-in figure), so the tag's share is never a ratio of two dates.
+// That point not covering wallet_income yet means unknown, not an older value.
+function incomeBesideEconomic(points: unknown[]): number | null {
+  for (let i = points.length - 1; i >= 0; i--) {
+    const p = points[i] as Record<string, unknown> | null;
+    const e = p?.economic_pnl;
+    if (typeof e === "number" && Number.isFinite(e)) {
+      const v = p?.wallet_income;
+      return typeof v === "number" && Number.isFinite(v) ? v : null;
+    }
   }
   return null;
 }
@@ -370,6 +394,7 @@ export function computeWalletStats(
   netPnl?: number | null,
   marketsTraded: number | null = null,
   economicPnl: number | null = null,
+  walletIncome: number | null = null,
 ): WalletStats {
   let wins = 0;
   let settledRealized = 0; // realized gains over settled positions (roi numerator)
@@ -405,6 +430,7 @@ export function computeWalletStats(
     // No fallback: the settled sum is neither after fees nor inclusive of
     // rebates, so an unknown all-in figure stays unknown.
     economicPnl,
+    walletIncome,
   };
 }
 
@@ -425,6 +451,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
   ]);
   const netPnl = pnlNow?.tradePnl ?? null;
   const economicPnl = pnlNow?.economicPnl ?? null;
+  const walletIncome = pnlNow?.walletIncome ?? null;
 
   // Market maker → its win rate is meaningless AND its settled record runs to
   // thousands of positions (it would come back truncated, winRate null, anyway);
@@ -441,6 +468,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
       marketsTraded,
       isMarketMaker: true,
       economicPnl,
+      walletIncome,
     };
   }
 
@@ -456,6 +484,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
     netPnl,
     marketsTraded,
     economicPnl,
+    walletIncome,
   );
 }
 
@@ -496,12 +525,12 @@ export async function getWalletStats(
   } = opts;
   const distinct = [...new Set(wallets.map((w) => w.toLowerCase()))];
   const sel = db.prepare(
-    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, fetched_at FROM wallet_stats WHERE wallet = ?",
+    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, fetched_at FROM wallet_stats WHERE wallet = ?",
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO wallet_stats
-       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const result: Record<string, WalletStats | null> = {};
   const misses: string[] = [];
@@ -515,6 +544,7 @@ export async function getWalletStats(
           truncated: number;
           markets_traded: number | null;
           economic_pnl: number | null;
+          wallet_income: number | null;
           fetched_at: number;
         }
       | undefined;
@@ -531,6 +561,7 @@ export async function getWalletStats(
         // NULL on rows cached before the column existed: unknown until the
         // row's next refresh (the 24h TTL), not a reason to refetch early.
         economicPnl: row.economic_pnl,
+        walletIncome: row.wallet_income,
       };
     } else {
       misses.push(w);
@@ -564,6 +595,7 @@ export async function getWalletStats(
         s.truncated ? 1 : 0,
         s.marketsTraded,
         s.economicPnl ?? null,
+        s.walletIncome ?? null,
         nowSec,
       );
     }

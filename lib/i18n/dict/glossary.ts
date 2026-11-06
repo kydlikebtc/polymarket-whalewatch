@@ -252,6 +252,12 @@ export const DICT_GLOSSARY: Record<string, string> = {
     "A high-frequency market-making account that has traded ≥1000 distinct markets — earns the spread, doesn't bet direction; win rate is meaningless",
   "该地址交易过 ≥1,000 个不同市场（实测人群断层：方向性交易者 2–192 个市场，机器人 1,077 起跳，中间是空档，误判几乎不可能）。做市商赚的是买卖价差而非方向判断，胜率既算不动也无意义，系统对其停算胜率、准入闸门直接硬拒且判定永久生效（交易市场数只增不减）。":
     "This address has traded ≥1,000 distinct markets (a measured population gap: directional traders span 2–192 markets while bots start at 1,077, with a void in between — misclassification is all but impossible). Market makers earn the bid-ask spread, not directional judgment, so a win rate is both uncomputable and meaningless: the system stops computing it for them, and the admission gate hard-rejects them with a permanent verdict (a wallet's market count only ever grows).",
+  // 💸 incentive(第二轮 U9)
+  靠返佣奖励: "Mostly rebates & rewards",
+  "全口径盈利一半以上来自返佣和奖励——钱主要不是靠判断方向赚的":
+    "At least half of the all-in profit comes from rebates and rewards — the money mostly isn't made by calling direction",
+  "同一次官方盈亏读数（/v2/user-pnl）里，全口径盈亏（扣了手续费，算上返佣和奖励）为正，且挂单 / 吃单返佣、流动性奖励、持仓收益和推荐收入合计占一半以上——持仓本身亏、靠返佣和奖励转正的也算。做市商多是这种画像，所以它是「做市机器人」判定的旁证；但只是标记：做市判定仍只看交易过的市场数，评分、准入和告警都不读它。和胜率、盈亏同一份缓存（24 小时），缓存刷新时跟着更新。":
+    "In one read of Polymarket's P/L series (/v2/user-pnl), the all-in P/L (after fees, with rebates and rewards) is positive and maker / taker rebates, liquidity rewards, holding yield and referral income make up at least half of it — including wallets whose positions lose and that only turn positive through rebates and rewards. Market makers usually look like this, so it is side evidence for the market-maker bot call; but it is only a marker: the market-maker call still looks only at the number of markets traded, and the score, admission and alerts never read it. It shares the win-rate and P/L cache (24 hours) and updates when that refreshes.",
   // 🏆 whitelist
   手动白名单: "Manual whitelist",
   "人工钉住的钱包——重播种不覆盖、永不过期":

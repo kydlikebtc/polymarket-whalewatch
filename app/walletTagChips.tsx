@@ -14,7 +14,8 @@ import type { WalletTag } from "../lib/walletTags";
 export function tagVariant(
   t: WalletTag,
 ): "default" | "brand" | "up" | "down" | "warn" {
-  if (t.key === "bot") return "warn";
+  // 「靠返佣奖励」同样是需留神的口径:盈利主要不是判断方向赚的。
+  if (t.key === "bot" || t.key === "incentive") return "warn";
   if (t.key.startsWith("src:discovered:")) return "up";
   return "default";
 }
