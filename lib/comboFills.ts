@@ -1296,6 +1296,35 @@ export function loadComboFills(db: DB, sinceSec: number): ComboFillView[] {
 }
 
 /**
+ * 读库:一个钱包收录到的组合单成交(新的在前,最多 limit 笔),配上腿。钱包档案的
+ * 「这个钱包的组合单」用(lib/walletCombos.ts)。地址按小写比:入库时就是小写。
+ */
+export function loadWalletComboFills(
+  db: DB,
+  wallet: string,
+  limit: number,
+): ComboFillView[] {
+  const rows = db
+    .prepare(
+      `SELECT f.key, f.tx_hash, f.wallet, f.combo_id, f.position_id, f.side,
+              f.size, f.price, f.usd, f.ts, f.title, f.name,
+              c.yes_position_id, c.no_position_id, c.legs_product, c.product_at,
+              c.status, c.legs_resolved, c.fetched_at
+       FROM combo_fills f
+       LEFT JOIN combos c ON c.combo_id = f.combo_id
+       WHERE f.wallet = ?
+       ORDER BY f.ts DESC, f.key
+       LIMIT ?`,
+    )
+    .all(wallet.toLowerCase(), limit) as FillRow[];
+  const legs = loadLegs(
+    db,
+    rows.map((r) => r.combo_id),
+  );
+  return rows.map((r) => toView(r, legs.get(r.combo_id)));
+}
+
+/**
  * 纯函数:收录的成交 → 页面要的数据。近 7 天的按最小金额、结果、搜索词筛;
  * 近 24 小时的概况不受筛选影响;「最常被组合的市场」只按最小金额筛。
  */

@@ -15,6 +15,7 @@ import { recordAlert } from "../../../../lib/seen";
 import { guardExpensive, resetRateLimiter } from "../../../../lib/apiGuard";
 import { subjectFor } from "../../../../lib/actorGuard";
 import type { ActivityTrade } from "../../../../lib/walletProfile";
+import { insertMove } from "../../../../lib/positionMoves";
 
 // /api/wallet/[address] 的降级语义。钉三件事:
 //   1. 限流/上游故障 ≠ 无数据 —— 回 200 + degraded 标志 + 纯本地档案
@@ -49,6 +50,12 @@ vi.mock("../../../../lib/holdings", async (importOriginal) => {
 vi.mock("../../../../lib/pusdBalance", () => ({
   fetchPusdBalance: vi.fn(async () => 123),
 }));
+// 总资产(/v2/value,第二轮 U8):正常路径打一次上游(缓存 60 秒),降级路径只读缓存。
+const fetchPortfolioValueMock =
+  vi.fn<(w: string) => Promise<{ value: number; at: number }>>();
+vi.mock("../../../../lib/portfolioValue", () => ({
+  fetchPortfolioValue: (w: string) => fetchPortfolioValueMock(w),
+}));
 // 安全网:任何漏网的上游调用(walletStats/walletAge/gamma 的默认 fetcher)
 // 都会撞上这面墙 —— 测试里绝不真打 Polymarket。
 vi.mock("../../../../lib/fetchWithRetry", () => ({
@@ -60,6 +67,7 @@ vi.mock("../../../../lib/fetchWithRetry", () => ({
 const A = "0x" + "a".repeat(40); // 正常路径 + 温缓存降级
 const B = "0x" + "b".repeat(40); // 冷缓存降级(限流)
 const C = "0x" + "c".repeat(40); // 上游故障降级
+const D = "0x" + "d".repeat(40); // 总资产拿不到
 
 let dir: string;
 const saved = {
@@ -118,8 +126,40 @@ function seed(address: string, opts: { staleStats?: boolean } = {}) {
   db.prepare(
     "INSERT OR REPLACE INTO event_category (event_slug, category, subcategory, fetched_at) VALUES ('ev-1','Sports','NBA',?)",
   ).run(NOW);
+  // 组合单雷达收录的一笔(腿还没查到)和池内持仓快照 + 一笔变动(第二轮 U8):
+  // 两块都是纯本地读,正常 / 降级路径都该给出来。
+  db.prepare(
+    `INSERT OR REPLACE INTO combo_fills (key, tx_hash, wallet, combo_id, position_id, side, size, price, usd, ts, title, name)
+     VALUES (?, ?, ?, '0x03c1', 'P1', 'BUY', 10000, 0.2, 2000, ?, 'A AND B', NULL)`,
+  ).run(`cf-${address}`, `0xtx-${address}`, address, NOW - 1200);
+  db.prepare(
+    "INSERT OR REPLACE INTO smart_positions_wallets (wallet, fetched_at, complete, held_at) VALUES (?, ?, 1, NULL)",
+  ).run(address, NOW - 600);
+  insertMove(db, {
+    ts: NOW - 600,
+    prevTs: NOW - 4200,
+    wallet: address,
+    conditionId: `0x${"1".repeat(64)}`,
+    outcomeIndex: 0,
+    kind: "open",
+    sizeBefore: 0,
+    sizeAfter: 5000,
+    costBefore: 0,
+    costAfter: 2500,
+    price: 0.5,
+    usd: 2500,
+    outcome: "Yes",
+    title: "Seeded market",
+    slug: "seeded",
+    eventSlug: "ev-1",
+    endDate: null,
+    name: null,
+  });
   db.close();
 }
+
+type Combos = { combos: number; pendingLegs: number } | null;
+type Timeline = { snapshotAt: number | null; total: number } | null;
 
 beforeAll(() => {
   // 必须是真文件:route 每次自己 openDb,`:memory:` 会让 seed 与被测代码
@@ -142,6 +182,11 @@ beforeEach(() => {
     trade(),
     trade({ side: "SELL", usdcSize: 30, timestamp: NOW - 300 }),
   ]);
+  fetchPortfolioValueMock.mockReset();
+  fetchPortfolioValueMock.mockImplementation(async () => ({
+    value: 7_777,
+    at: NOW,
+  }));
 });
 
 const { GET } = await import("./route");
@@ -198,6 +243,27 @@ describe("正常路径(非公开部署,限流不生效)", () => {
     expect(body.categories).toEqual([
       { category: "Sports", usd: 90, share: 1 },
     ]);
+    // 总资产(含组合单)、这个钱包的组合单、池内持仓时间线(第二轮 U8)。
+    expect(body.portfolioValue).toEqual({ value: 7_777, at: NOW });
+    expect(fetchPortfolioValueMock).toHaveBeenCalledWith(A);
+    expect(body.combos as Combos).toMatchObject({ combos: 1, pendingLegs: 1 });
+    expect(body.timeline as Timeline).toMatchObject({
+      snapshotAt: NOW - 600,
+      total: 1,
+    });
+  });
+
+  it("总资产拿不到:portfolioValue = null,档案照常;失败不缓存,下一次再取", async () => {
+    seed(D);
+    fetchPortfolioValueMock.mockRejectedValueOnce(new Error("value 500"));
+    const first = await get(D);
+    expect(first.res.status).toBe(200);
+    expect(first.body.degraded).toBeUndefined();
+    expect(first.body.portfolioValue).toBeNull();
+    expect(first.body.holdings.count).toBe(1);
+    const second = await get(D);
+    expect(second.body.portfolioValue).toEqual({ value: 7_777, at: NOW });
+    expect(fetchPortfolioValueMock).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -220,8 +286,13 @@ describe("限流降级(公开部署,预算耗尽)", () => {
       expect(body.alertHits).toHaveLength(1);
       expect(body.stats?.settledCount).toBe(25);
       expect(body.firstTs).toBe(NOW - 90 * 86400);
-      // 降级路径没有打过 activity 上游。
+      // 总资产没有缓存就是 null;组合单和持仓时间线是本地表,照给。
+      expect(body.portfolioValue).toBeNull();
+      expect(body.combos as Combos).toMatchObject({ combos: 1 });
+      expect(body.timeline as Timeline).toMatchObject({ total: 1 });
+      // 降级路径没有打过 activity 上游,也没有打 /v2/value。
       expect(fetchRecentTradesMock).not.toHaveBeenCalled();
+      expect(fetchPortfolioValueMock).not.toHaveBeenCalled();
     } finally {
       process.env.PUBLIC_READONLY = "false";
     }
@@ -239,7 +310,10 @@ describe("限流降级(公开部署,预算耗尽)", () => {
         { category: "Sports", usd: 90, share: 1 },
       ]);
       expect((body.recent as unknown[]).length).toBeGreaterThan(0);
+      // 60 秒内读过的总资产照给,不回源。
+      expect(body.portfolioValue).toEqual({ value: 7_777, at: NOW });
       expect(fetchRecentTradesMock).not.toHaveBeenCalled();
+      expect(fetchPortfolioValueMock).not.toHaveBeenCalled();
     } finally {
       process.env.PUBLIC_READONLY = "false";
     }

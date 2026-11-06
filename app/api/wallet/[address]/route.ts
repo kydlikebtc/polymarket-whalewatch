@@ -36,6 +36,12 @@ import {
   fetchCurrentHoldings,
   type HoldingsSummary,
 } from "../../../../lib/holdings";
+import {
+  fetchPortfolioValue,
+  type PortfolioValue,
+} from "../../../../lib/portfolioValue";
+import { loadWalletCombos } from "../../../../lib/walletCombos";
+import { loadWalletTimeline } from "../../../../lib/walletTimeline";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +72,11 @@ const profileCache = createBoundedCache<{
   recent: ActivityTrade[];
 }>(PROFILE_TTL_MS, CACHE_MAX);
 const holdingsCache = createBoundedCache<HoldingsSummary>(
+  HOLDINGS_TTL_MS,
+  CACHE_MAX,
+);
+// 总资产(/v2/value,第二轮 U8)和持仓一样随价格走,同一个 60 秒。
+const valueCache = createBoundedCache<PortfolioValue>(
   HOLDINGS_TTL_MS,
   CACHE_MAX,
 );
@@ -115,6 +126,43 @@ async function loadHoldings(address: string): Promise<HoldingsSummary> {
     // "no holdings" for the whole TTL. Same discipline as lib/promiseCache.
     console.warn("[/api/wallet] holdings fetch failed:", e);
     return EMPTY_HOLDINGS;
+  }
+}
+
+// 总资产(/v2/value):持仓按市价 + 未结束的组合单按成本。拿不到就是 null,档案退回
+// 只显示活仓市值;失败不缓存(与持仓同一条纪律)。
+async function loadPortfolioValue(
+  address: string,
+): Promise<PortfolioValue | null> {
+  const hit = valueCache.get(address);
+  if (hit) return hit;
+  try {
+    const v = await fetchPortfolioValue(address);
+    valueCache.set(address, v);
+    return v;
+  } catch (e) {
+    console.warn("[/api/wallet] portfolio value fetch failed:", e);
+    return null;
+  }
+}
+
+// 这个钱包的组合单(组合单雷达收录的,lib/walletCombos)和池内持仓时间线
+// (lib/walletTimeline):纯本地读,正常 / 降级两条路径都给;失败只降级 null。
+function combosOf(db: DB, address: string) {
+  try {
+    return loadWalletCombos(db, address);
+  } catch (e) {
+    console.warn("[/api/wallet] walletCombos 读失败,降级 null:", e);
+    return null;
+  }
+}
+
+function timelineOf(db: DB, address: string) {
+  try {
+    return loadWalletTimeline(db, address, Math.floor(Date.now() / 1000));
+  } catch (e) {
+    console.warn("[/api/wallet] walletTimeline 读失败,降级 null:", e);
+    return null;
   }
 }
 
@@ -254,11 +302,14 @@ async function localOnlyDossier(
         ? { ...warm.profile, topMarkets: decorated.topMarkets }
         : null,
     holdings,
+    portfolioValue: valueCache.get(address) ?? null,
     categories: decorated?.categories ?? [],
     alertHits,
     alertHitsWindowDays: ALERT_HITS_WINDOW_DAYS,
     impact: impactOf(db, address),
     style: styleOf(db, address),
+    combos: combosOf(db, address),
+    timeline: timelineOf(db, address),
     recent: warm?.recent ?? [],
     degraded,
     retryAfterSec,
@@ -304,10 +355,13 @@ export async function GET(
     try {
       // Still fetched concurrently, but each half now hits its OWN cache and
       // its own TTL — a warm profile no longer forces a stale holdings book.
-      const [{ profile, recent }, holdings] = await Promise.all([
-        loadProfile(address),
-        loadHoldings(address),
-      ]);
+      const [{ profile, recent }, holdings, portfolioValue] = await Promise.all(
+        [
+          loadProfile(address),
+          loadHoldings(address),
+          loadPortfolioValue(address),
+        ],
+      );
 
       // Age + settled record + live PUSD cash (all fetched concurrently; the
       // balance is a single RPC eth_call and degrades to null on failure).
@@ -347,12 +401,15 @@ export async function GET(
         pusdBalance,
         profile: { ...profile, topMarkets },
         holdings,
+        portfolioValue,
         categories,
         alertHits,
         // Surfaced so the page can label the coverage window it's showing.
         alertHitsWindowDays: ALERT_HITS_WINDOW_DAYS,
         impact: impactOf(db, address),
         style: styleOf(db, address),
+        combos: combosOf(db, address),
+        timeline: timelineOf(db, address),
         recent,
       });
     } catch (e) {

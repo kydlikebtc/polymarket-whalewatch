@@ -256,4 +256,57 @@ export const DICT_WALLET: Record<string, string> = {
     "Deposits and withdrawals: not in the official API yet",
   "曲线 {a} 至 {b}，官方按天记录，最后一个点是取数那一刻。只展示，不进评分。":
     "Curve runs {a} to {b}, recorded daily by Polymarket; the last point is the moment it was fetched. Display only, not part of the score.",
+  // 钱包档案补齐(第二轮 U8,2026-11-06):总资产、组合单、持仓时间线。
+  "持仓接口没给出这个仓（比如已经卖掉了），不知道买的哪边。":
+    "The positions API did not return this position (it may have been sold), so the side bought is unknown.",
+  不知道哪边: "Side unknown",
+  只卖过: "Only sells",
+  腿还没查到: "Legs not fetched yet",
+  押中了: "Won",
+  没押中: "Lost",
+  说不准: "Unclear",
+  "组合单 · 组合单雷达收录的 · 近 {d} 天":
+    "Combos · collected by the combo radar · last {d} days",
+  押哪边: "Side",
+  各条腿: "Legs",
+  "共 {n} 条腿 · 已结算 {k}": "{n} legs · {k} settled",
+  "{n} 笔 · 均价 {p} · 中了得 {pay}":
+    "fills {n} · avg {p} · pays {pay} if it wins",
+  "{n} 笔 · 均价 {p}": "fills {n} · avg {p}",
+  "只列最近有成交的 {n} 个，共 {total} 个":
+    "Showing the {n} with the latest fills, of {total}",
+  "组合单雷达只收单笔 ≥ {min} 的组合单成交，留 {d} 天，所以这里是这个钱包被收录的那些，不是它的全部组合单。买全中 = 押各条腿都中；买反过来 = 押不全中；结果按它押的那边算。上面「当前持仓」的总资产里，组合单是官方按成本算的全部未结束组合单。只是展示，不进信号与战绩。":
+    "The combo radar only collects combo fills of {min} or more and keeps them {d} days, so these are this wallet's collected combos, not all of its combos. All-win side = betting every leg wins; not-all-win side = betting not every leg wins; the result is counted from the side it took. In the total value under Current position above, combos are all of its unfinished combos at cost, as Polymarket counts them. Display only, not part of signals or the record.",
+  "还有 {n} 笔收录的成交没查到腿，查到后这里会补上。":
+    "Collected fills still without legs: {n}. They will show here once fetched.",
+  "这个钱包收录的成交太多，只算了最新的那些。":
+    "This wallet has too many collected fills; only the latest are counted.",
+  "在组合单雷达里看这个钱包近 {d} 天的逐笔成交":
+    "See this wallet's fills from the last {d} days in the combo radar",
+  "官方 /v2/value：单一市场的持仓按现价，加上还没结束的组合单按成本。不含 PUSD 现金。":
+    "Polymarket's /v2/value: single-market positions at the current price plus unfinished combos at cost. PUSD cash is not included.",
+  "总资产 ${v}（含组合单）": "Total value ${v} (incl. combos)",
+  "下面表里列的仓（没结算、市值 ≥ $1 的单一市场仓）按现价加总。":
+    "The positions in the table below (unsettled single-market positions worth ≥ $1), summed at the current price.",
+  "活仓市值 ${v}": "Live positions ${v}",
+  持仓时间线: "Position timeline",
+  "持仓时间线 · 近 {d} 天 · 池内钱包每小时一张快照":
+    "Position timeline · last {d} days · hourly snapshots of pool wallets",
+  "这个钱包最近一次快照在 {ago}，超过 {h} 小时没有新的：下面是那之前的变动。":
+    "This wallet's latest snapshot was {ago}, with nothing newer for over {h} hours: the moves below are from before then.",
+  "{n} 笔 · {usd}": "×{n} · {usd}",
+  "近 {d} 天没有单笔 ≥ {min} 的持仓变动":
+    "No position moves of {min} or more in the last {d} days",
+  "只列最新的 {n} 笔，共 {total} 笔": "Showing the latest {n} of {total}",
+  "这个钱包最近一次快照在 {time}（{ago}）。":
+    "This wallet's latest snapshot was at {time} ({ago}).",
+  "这个钱包最近一次快照在 {time}（{ago}），那次只取到市值最大的一部分仓。":
+    "This wallet's latest snapshot was at {time} ({ago}); that read only got its largest positions.",
+  "这个钱包已经不在持仓快照名单里（离开了聪明钱池），下面是它还在池里时的变动。":
+    "This wallet is no longer in the holdings snapshots (it left the smart-money pool); the moves below are from while it was in the pool.",
+  "每小时拿池内钱包的持仓和它上一张快照比，单笔 ≥ {min} 才记，留 {d} 天{since}。清仓在这个钱包下一次比过之前可能撤回。只是展示，不进信号与战绩。":
+    "Every hour each pool wallet's positions are compared with its previous snapshot; moves of {min} or more are recorded and kept {d} days{since}. An exit can be withdrawn until this wallet's next comparison. Display only, not part of signals or the record.",
+  "（记录从 {time} 起）": " (records start {time})",
+  "在持仓页「变动」里看这个钱包近 {d} 天的全部变动":
+    "See all of this wallet's moves from the last {d} days on the Holdings page (Moves)",
 };

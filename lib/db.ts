@@ -935,6 +935,10 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_combo_legs_condition ON combo_legs(condition_id);
     CREATE INDEX IF NOT EXISTS idx_combo_legs_slug ON combo_legs(slug);
   `);
+  // 钱包档案「这个钱包的组合单」(第二轮 U8,2026-11-06,lib/walletCombos.ts)按钱包读。
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_combo_fills_wallet ON combo_fills(wallet, ts)",
+  );
   // 组合单成交是什么时候收进来的(2026-11-04,第二轮 N1)。ts 是上游的成交时刻,成交流
   // 每分钟读一次、上游还有延迟,收进来时可能已经过去好几分钟;个人规则的组合单事件按
   // 本站收到的时刻(和查到腿的时刻里晚的那个)推,不然晚到的成交会落在通知游标后面漏掉。
