@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — Wallet dossier: total value, combos, position timeline (「档案补齐」)
+
+The dossier's current-holdings card summed only the live single-market positions, so a wallet with money in
+combos looked smaller than it is, and the dossier showed neither those combos nor how a pool wallet's positions
+had moved. This batch adds all three; only the first makes an upstream call, and no published number changes.
+
+- **Total value.** `lib/portfolioValue.ts` reads Data API v2 `/v2/value`: single-market positions at the current
+  price plus unfinished combos at cost, PUSD cash not included. The card now leads with that total, marked as
+  including combos, and keeps the live-positions sum on the line below. Checked live on 2026-11-06: one wallet per
+  request; a comma-separated `user` still answers 200, with a value of 0 and the joined string as `proxy_wallet`,
+  so a reply counts only when `proxy_wallet` is the wallet asked for; the `condition` filter drops the combo part,
+  so it is not used. One request per dossier view, sent with a cache-buster and cached 60 seconds like the
+  holdings; a failure falls back to the old 总市值 line and is not cached, and the degraded dossier shows only a
+  cached value.
+- **Position timeline.** `lib/walletTimeline.ts` reads `smart_position_moves` by wallet: the opens, adds, trims
+  and exits of $1,000 or more from the pool's hourly snapshots over the last 30 days, newest 60 listed, grouped
+  by snapshot, with the same cells as the Moves view of `/holdings` (moved to `app/holdings/moveCells.tsx` so both
+  use them). The block says when the wallet's book was last read, whether that read was whole, when the snapshot
+  is more than three hours old, and when the wallet has left the pool; it links to the Moves view searched by the
+  address. A wallet with no snapshot row and no moves gets no block.
+- **Combos.** `lib/walletCombos.ts` reads the combo radar's own tables by wallet (a new index,
+  `idx_combo_fills_wallet`): one row per combo and side the wallet took, with up to four legs, its collected buys
+  (fills, amount, average price, and the payout if it wins unless it has also sold) and sells (fills, amount,
+  average price), and the result for that side — a not-all-win buy wins when the all-win side loses; a wallet that
+  only sold, or whose side or legs are not known yet, gets no result. It reads the newest 1,000 fills and lists the 30 combos with the latest fills. The radar collects only
+  fills of $1,000 or more, so the block says it is not all of the wallet's combos and points to the total above;
+  it links to `/combos` searched by the address.
+- **Canary.** A new probe, `value`, reads `/v2/value` for the weekly profit board's top wallet and fails when the
+  reply cannot be read or names another wallet (32 probes).
+- **Guide.** The feature guide and the user guide describe the total and the two blocks in their wallet sections.
+
+**Display only.** The score, admission, alerts, signals and the record read none of it. No new tables (still 92);
+the suite is now 4036 tests across 327 files.
+
 ### 2026-11-06 — Market card replay overlay and combos (「市场卡复盘叠层」)
 
 The market card's replay showed the price with this site's alerts and the market's large fills, but not what smart

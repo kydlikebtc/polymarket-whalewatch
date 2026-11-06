@@ -293,6 +293,7 @@ function route(url: URL, init?: RequestInit): unknown {
         };
       }
       if (p === "/v2/oi") return { data: [{ condition_id: CID, value: 123_456 }] };
+      if (p === "/v2/value") return { data: { proxy_wallet: q.get("user"), value: 250_000 } };
       if (p === "/v2/resolutions") {
         return { data: [{ condition_id: RESOLVED, status: "resolved", payouts: [1, 0] }] };
       }
@@ -439,6 +440,21 @@ describe("runCanary against a fake upstream", () => {
     expect(byId.get("changelog")?.status).toBe("warn");
     expect(renderReport(run)).toContain("个探针失败");
     expect(globalThis.fetch).toBe(realFetch);
+  });
+
+  it("fails /v2/value when the answer names another wallet (a comma list still answers 200, value 0)", async () => {
+    const joined = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host === "data-api.polymarket.com" && url.pathname === "/v2/value") {
+        return json({ data: { proxy_wallet: `${LB},${WALLET}`, value: 0 } });
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    const probes = PROBES.filter((p) => p.id === "leaderboard" || p.id === "value");
+    const run = await runCanary({ fetch: joined, probes, gapMs: 0 });
+    const value = run.probes.find((p) => p.id === "value");
+    expect(value?.status).toBe("fail");
+    expect(value?.findings.map((f) => f.code)).toEqual(["value_unparsed"]);
   });
 
   it("turns a hung probe into a timeout finding and moves on", async () => {

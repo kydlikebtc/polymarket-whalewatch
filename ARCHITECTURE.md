@@ -93,7 +93,7 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 
 `polymarket.ts` · `gamma.ts` · `gammaClient.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
 `holdings.ts` · `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` ·
-`upstreamStatus.ts` · `fetchWithRetry.ts`
+`portfolioValue.ts` · `upstreamStatus.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -209,6 +209,12 @@ The clients also carry the field-tested facts that are easy to get wrong:
   minutes, at most 300 wallets.
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier.
+- `portfolioValue.ts` (2026-11-06) reads `/v2/value` for the dossier's current-holdings card: single-market
+  positions at the current price plus unfinished combos at cost, one wallet per request, PUSD cash not
+  included. The live-positions sum beside it leaves combos out. A comma-separated `user` still answers 200,
+  with a value of 0 and the joined string as `proxy_wallet`, so a reply counts only when `proxy_wallet` is the
+  wallet asked for; the `condition` filter drops the combo part and is not used. Cached 60 seconds like the
+  holdings, failures not cached; the degraded dossier shows only a cached value. Display only.
 
 ### B. Alert engine
 
@@ -288,9 +294,9 @@ they are a sample, not a census.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` · `accumAlerts.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `replayOverlay.ts` ·
-`marketCombos.ts` · `smartPositions.ts` ·
+`marketCombos.ts` · `smartPositions.ts` · `walletTimeline.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
-`comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts`
+`comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -346,6 +352,10 @@ missed it and the exit recorded then is withdrawn. Wallets new to the pool are s
 An exit can only be withdrawn by the wallet's next compared read, so that read sets its `confirmed_at`; one
 whose wallet leaves the pool or whose rows are purged after a day is confirmed then. Personal rules push an
 exit only once it is confirmed. It is display only, like the board.
+`walletTimeline.ts` (2026-11-06) reads the same table by wallet for the dossier's position timeline (the newest
+60 moves of the last 30 days, grouped by snapshot), with the wallet's `smart_positions_wallets` row for when its
+book was last read and whether that read was whole. A wallet with neither gets no block; one that has left the
+pool keeps its moves until they age out. No upstream calls.
 `holdingsValidation.ts` is the validation that archive was kept for: evidence for deciding whether the board
 becomes a signal.
 Each market side's first day in `smart_positions_daily` (completed UTC days only) is one event, entered at
@@ -409,6 +419,11 @@ the market slug for legs that came only from the positions API (`idx_combo_legs_
 Each combo is one row with that leg's outcome and status, the other legs, and its collected buys split into the
 all-win and not-all-win sides by `comboPick`. The per-outcome summary counts all-win buys only: a not-all-win buy
 says nothing about which way this market goes. Display only.
+`walletCombos.ts` (2026-11-06) reads the same tables by wallet for the dossier (`idx_combo_fills_wallet`): one
+row per combo and side the wallet took, with the legs, its collected buys and sells, and the result for that
+side (a not-all-win buy wins when the all-win side loses). It reads at most the wallet's newest 1,000 fills and
+lists the 30 combos with the latest fills. Like the radar it sees only fills of $1,000 or more, so it is not all
+of a wallet's combos; the total on the holdings card is. Display only.
 `oiSnapshot.ts` adds open interest to `/pulse` (tab 06). The other pulse boards read trades only, which cannot
 say whether money stayed in a market. Once a UTC day, after `market_daily` has the previous day (waiting at
 most until 03:00 UTC, and skipping the day if no pass has started by 06:00, so the read time does not drift),
@@ -708,7 +723,7 @@ The upstream contract canary (`upstreamCanary.ts` for the verdict and the report
 for the probes) asks one question every day: can this site's own code still read each Polymarket route it
 depends on? It runs in GitHub Actions (`.github/workflows/upstream-canary.yml`, `npm run canary`), not in the
 engine, so it spends none of the site's upstream budget and still reports when the site itself is down. Its
-31 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
+32 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
 for the global `fetch` and keeps each exchange's status, deprecation headers, raw row count and first raw row.
 A probe **fails** when a fetcher can no longer read its route: a final non-2xx or network error after the
 retries, a required field gone, rows the upstream sent that the parser dropped, or units that moved (a price

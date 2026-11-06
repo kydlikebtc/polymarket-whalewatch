@@ -29,6 +29,7 @@ import { fetchMarketHolders } from "./marketHolders";
 import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
+import { fetchPortfolioValue } from "./portfolioValue";
 import { fetchPriceAt, fetchPriceSeries } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
 import { DEFAULT_RPCS, fetchPusdBalance } from "./pusdBalance";
@@ -743,6 +744,37 @@ const userPnlProbe: Probe = {
     }
     if (p.tradePnl != null && p.economicPnl == null) {
       c.warn("economic_pnl_null", "读不出 economic_pnl:全口径盈亏会显示 —");
+    }
+  },
+};
+
+const valueProbe: Probe = {
+  id: "value",
+  group: "data-api",
+  label: "GET /v2/value · 钱包总资产(档案)",
+  needs: ["lbWallet"],
+  async run(c) {
+    let value: number | null = null;
+    try {
+      value = (await fetchPortfolioValue(c.fx.lbWallet!, c.nowSec)).value;
+    } catch (e) {
+      // 非 2xx 由请求层报;回包认不出(形状变了、回的钱包对不上)在下面说清楚。
+      if (errorMessage(e) !== "portfolioValue: unexpected body") throw e;
+    }
+    c.requireKeys(c.firstRow(), ["proxy_wallet", "value"], "/v2/value 的回包");
+    if (value == null) {
+      if (c.rawRows() > 0) {
+        c.fail(
+          "value_unparsed",
+          "有返回,但读不出这个钱包的 value(或回的不是问的那个钱包):档案的总资产会退回活仓市值",
+        );
+      } else {
+        c.warn("value_empty", "周盈利榜第一的钱包查不到总资产");
+      }
+    } else if (value <= 0) {
+      c.warn("value_zero", "周盈利榜第一的钱包总资产读成 0");
+    } else {
+      c.info(`总资产 ${fmtUsd(value)}`);
     }
   },
 };
@@ -1752,6 +1784,7 @@ export const PROBES: Probe[] = [
   resolvedOpenProbe,
   userStatsProbe,
   userPnlProbe,
+  valueProbe,
   holdersProbe,
   oiProbe,
   resolutionsProbe,

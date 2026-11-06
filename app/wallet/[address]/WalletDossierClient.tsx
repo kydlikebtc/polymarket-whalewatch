@@ -28,8 +28,13 @@ import { useLang } from "../../i18n";
 import { WalletTagChips } from "../../walletTagChips";
 import SelfTestBlock from "./SelfTestBlock";
 import PnlBreakdownBlock from "./PnlBreakdownBlock";
+import WalletCombosBlock from "./WalletCombosBlock";
+import WalletTimelineBlock from "./WalletTimelineBlock";
 import { subLabel } from "../../../lib/categoryLabel";
+import type { PortfolioValue } from "../../../lib/portfolioValue";
+import type { WalletCombos } from "../../../lib/walletCombos";
 import type { WalletTag } from "../../../lib/walletTags";
+import type { WalletTimeline } from "../../../lib/walletTimeline";
 
 type PriceBand = { from: number; to: number; buyUsd: number; buyCount: number };
 type MarketFocus = {
@@ -112,6 +117,9 @@ type WalletResponse = {
   profile: Profile | null;
   // Current live (unresolved) positions — the wallet's active book.
   holdings: HoldingsSummary;
+  // 总资产(/v2/value,第二轮 U8):持仓按市价 + 未结束的组合单按成本;
+  // null/缺失 = 没拿到(或旧响应),退回只显示活仓市值。
+  portfolioValue?: PortfolioValue | null;
   categories: { category: string; usd: number; share: number }[];
   alertHits: AlertHit[];
   // Coverage window of alertHits in days (the API bounds the LIKE scan).
@@ -132,6 +140,10 @@ type WalletResponse = {
   } | null;
   // 交易风格(2026-08-28 八件套):池内钱包的规则型标签 + 池内最近邻。
   style?: { tags: string[]; alerts: number; similar: string[] } | null;
+  // 这个钱包的组合单(组合单雷达收录的)和池内持仓时间线(第二轮 U8,纯本地读);
+  // null/缺失 = 现算降级或旧响应,整块省略。
+  combos?: WalletCombos | null;
+  timeline?: WalletTimeline | null;
   recent: RecentTrade[];
   // 降级标志(见 route.localOnlyDossier):被限流/上游故障时仍回 200 + 本地
   // 档案,客户端按 retryAfterSec 倒计时自动重试实时层。
@@ -541,9 +553,32 @@ export default function WalletPage() {
           <div className="kpi-value">
             {t("{n} 个活仓", { n: holdingsCount })}
           </div>
-          <div className="kpi-sub">
-            {t("总市值 ${v}", { v: fmtUsd(data.holdings.totalValue) })}
-          </div>
+          {data.portfolioValue ? (
+            <>
+              <div
+                className="kpi-sub"
+                title={t(
+                  "官方 /v2/value：单一市场的持仓按现价，加上还没结束的组合单按成本。不含 PUSD 现金。",
+                )}
+              >
+                {t("总资产 ${v}（含组合单）", {
+                  v: fmtUsd(data.portfolioValue.value),
+                })}
+              </div>
+              <div
+                className="kpi-sub"
+                title={t(
+                  "下面表里列的仓（没结算、市值 ≥ $1 的单一市场仓）按现价加总。",
+                )}
+              >
+                {t("活仓市值 ${v}", { v: fmtUsd(data.holdings.totalValue) })}
+              </div>
+            </>
+          ) : (
+            <div className="kpi-sub">
+              {t("总市值 ${v}", { v: fmtUsd(data.holdings.totalValue) })}
+            </div>
+          )}
         </StatCard>
       ),
     });
@@ -631,6 +666,16 @@ export default function WalletPage() {
       sections.push({
         id: "wallet-holdings",
         label: `${t("当前持仓")} ${holdingsCount}`,
+      });
+    if (data.timeline)
+      sections.push({
+        id: "wallet-timeline",
+        label: `${t("持仓时间线")} ${data.timeline.total}`,
+      });
+    if (data.combos && data.combos.combos > 0)
+      sections.push({
+        id: "wallet-combos",
+        label: `${t("组合单")} ${data.combos.combos}`,
       });
     if (data.categories.length > 0)
       sections.push({ id: "wallet-categories", label: t("专攻类别") });
@@ -967,6 +1012,16 @@ export default function WalletPage() {
                 </div>
               </div>
             </section>
+          ) : null}
+
+          {/* 池内钱包的持仓时间线(第二轮 U8) */}
+          {address && data.timeline ? (
+            <WalletTimelineBlock address={address} timeline={data.timeline} />
+          ) : null}
+
+          {/* 组合单雷达收录的、这个钱包的组合单(第二轮 U8) */}
+          {address && data.combos && data.combos.combos > 0 ? (
+            <WalletCombosBlock address={address} combos={data.combos} />
           ) : null}
 
           {/* Category focus */}

@@ -350,8 +350,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "Five KPI cards: settled win rate, net P/L (official basis), settled ROI, on-chain idle PUSD cash, and window buys/sells with split tendency.",
   "概览下方的盈亏拆解（点击加载）：资金曲线与最大回撤，盈亏拆成买卖持仓和返佣奖励两块，另列手续费、注册日期、最大单笔盈利、主页浏览量。":
     "Below the overview, a click-to-load P/L breakdown: equity curve and max drawdown, P/L split into trading & positions versus rebates & rewards, plus fees, join date, biggest win and profile views.",
-  "当前持仓表（活仓市值与浮盈）、赔率带直方图、专攻类别、价格影响判词、相似钱包、最近成交。":
-    "Current-positions table (live value and unrealised P/L), odds-band histogram, category focus, price-impact verdict, similar wallets, recent trades.",
+  "当前持仓表（活仓市值与浮盈），「当前持仓」格另给官方总资产（含未结束的组合单）；赔率带直方图、专攻类别、价格影响判词、相似钱包、最近成交。":
+    "Current-positions table (live value and unrealised P/L), with Polymarket's total value, unfinished combos included, on the Current position card; odds-band histogram, category focus, price-impact verdict, similar wallets, recent trades.",
+  "持仓时间线（池内钱包才有）：每小时快照比出的新开、加仓、减仓、清仓，近 30 天；组合单（组合单雷达收录过才有）：押的哪边、各条腿、买卖和结果。":
+    "Position timeline (pool wallets only): opens, adds, trims and exits from hourly snapshots over the last 30 days. Combos (only if the combo radar has collected any): the side taken, the legs, buys and sells, and the result.",
   "底部聪明钱自测判决块（点击加载）。":
     "A click-to-load smart-money self-test verdict block at the bottom.",
   "从任何表格的钱包短地址点入（无独立索引页）；限流或上游故障时自动降级到本地留存数据并倒计时重试。":
@@ -362,6 +364,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "If rebates and rewards are more than half the profit in the P/L breakdown, the money mostly did not come from calling direction; a market maker's spread still counts as trading and cannot be split out. The breakdown is display-only and not part of the score.",
   "「—」= 判不了：战绩截断（只能取到按盈亏排序的赢家切片）或高频做市商（胜率口径无意义）。":
     '"—" = unjudgeable: a truncated record (only the profit-sorted winner slice was reachable) or an HF market maker (win-rate basis meaningless).',
+  "总资产是官方 /v2/value 口径：单一市场的持仓按现价 + 未结束的组合单按成本，不含 PUSD 现金；组合单一块只有雷达收录的（单笔 ≥ $1,000），不是它的全部组合单。两者都只展示，不进评分。":
+    "Total value is Polymarket's /v2/value basis: single-market positions at the current price + unfinished combos at cost, PUSD cash not included. The combos block has only what the radar collected (fills of $1,000 or more), not all of the wallet's combos. Both are display only, not part of the score.",
   "降级横幅出现时你看的是本地缓存快照，不是实时数据——横幅消失前别当最新读。":
     "When the degradation banner shows, you are looking at a local cached snapshot, not live data — don't read it as current until the banner clears.",
 
