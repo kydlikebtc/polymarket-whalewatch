@@ -14,7 +14,7 @@ import type { LegStatus } from "../../../lib/comboFills";
 import { COMBO_VIEW_DAYS } from "../../../lib/comboRules";
 import type { MarketComboRow, MarketCombos } from "../../../lib/marketCombos";
 import { useLang } from "../../i18n";
-import { Tag } from "../../ui";
+import { InlineLoadError, Tag } from "../../ui";
 import { timeLabel, usdShort } from "./replayLanes";
 import { SectionBar } from "./SectionBar";
 
@@ -84,6 +84,8 @@ export function CombosSection({
     data: MarketCombos | null;
     error: string | null;
   }>({ data: null, error: null });
+  // 打开页面就自动加载、没有按钮:失败条上的「重试」把它加一,重跑加载。
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -110,7 +112,7 @@ export function CombosSection({
     return () => {
       active = false;
     };
-  }, [conditionId, slug]);
+  }, [conditionId, slug, attempt]);
 
   const m = state.data;
   const radarHref = title
@@ -127,9 +129,11 @@ export function CombosSection({
         />
         {state.error != null && (
           <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-            <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-              {t("加载失败：{err}", { err: state.error })}
-            </span>
+            <InlineLoadError
+              error={state.error}
+              center
+              onRetry={() => setAttempt((n) => n + 1)}
+            />
           </div>
         )}
         {state.error == null && m == null && (

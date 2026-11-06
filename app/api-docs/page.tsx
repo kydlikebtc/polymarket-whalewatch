@@ -488,8 +488,12 @@ function Block({
                   {row.map((cell, c) => (
                     // data-label 供窄屏堆叠卡显示列名(表头在 <640 被隐去)。
                     // 取表头原文去掉行内标记 —— 伪元素只吃纯字符串。
+                    // col-block:窄屏堆叠卡默认是「标签 | 内容」的 flex 行,
+                    // 文档格子里成句文字和行内代码会被拆成并排的 flex 项,
+                    // 谁也折不了行,整页被撑到近 1000px 宽(N6 之前 390px
+                    // 的手机上横向滚)。改成标签一行、内容一段照常折行。
                     <td
-                      className="cell-wrap"
+                      className="cell-wrap col-block"
                       data-label={plainLabel(block.head[c])}
                       key={`${id}-r${r}c${c}`}
                     >

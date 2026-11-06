@@ -161,7 +161,9 @@ export function UpstreamCard({
   const f = report?.freshness ?? null;
   const age = report ? snapshotAge(report) : null;
 
-  const empty = (main: string, hint?: string) => (
+  // detail:原始报错,收进可展开的「技术细节」(DESIGN.md:原始错误串不进
+  // 正文;此前「原因：fetch failed。」直接印在空态里)。
+  const empty = (main: string, hint?: string, detail?: string | null) => (
     <div style={{ padding: "var(--s-3) var(--s-4)" }}>
       <div className="ds-empty">
         <div>{main}</div>
@@ -169,6 +171,15 @@ export function UpstreamCard({
           <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
             {hint}
           </div>
+        ) : null}
+        {detail ? (
+          <details
+            className="load-error__details"
+            style={{ marginTop: "var(--s-2)", display: "inline-block" }}
+          >
+            <summary>{t("技术细节")}</summary>
+            <code>{detail}</code>
+          </details>
         ) : null}
       </div>
     </div>
@@ -185,9 +196,8 @@ export function UpstreamCard({
       ) : f == null ? (
         empty(
           t("Polymarket 的状态接口这次没答上来"),
-          t("原因：{err}。一分钟后会再问；本站循环的心跳读数不受影响。", {
-            err: report.error ?? "—",
-          }),
+          t("一分钟后会再问；本站循环的心跳读数不受影响。"),
+          report.error,
         )
       ) : f.mechanisms.length === 0 ? (
         empty(t("上游这次没有上报任何一类数据的延迟"))

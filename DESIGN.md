@@ -130,6 +130,19 @@ This is what the visitor sees instead of a raw `fetch failed`:
   statements.
 - `useAutoRetryOnError` in `app/autoRetry.ts` retries only when there are no rows to show.
 
+### `InlineLoadError({ error, onRetry?, center? })`
+
+The one-line form of `LoadError`, for a section inside a card that loads on its own: the market card's
+replay, holders, open-interest trend and combos, the wallet P&L breakdown and the self-test verdict.
+
+- It has the same title and the same 技术细节 as `LoadError`, and no frame, because the section's card is
+  already around it.
+- Pass `onRetry` only when the section loads by itself when the page opens. A section with its own load
+  button keeps that button as the retry.
+- `center` is for placing it inside a centered empty state.
+
+A test in `app/loadError.test.ts` fails when a public page prints a raw error after 「加载失败」.
+
 ### `StateBlock({ title, children?, actions? })`
 
 Use this for an "all empty, and here is why" state inside a table card. For example, when no strategy
@@ -160,6 +173,9 @@ green.
 | ≤1060px | The topbar clock is hidden                                                                                          |
 | ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单 |
 | ≤640px  | The page title drops to `--t-xl`                                                                                    |
+| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above        |
+| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                           |
+| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line              |
 
 ## Copy
 

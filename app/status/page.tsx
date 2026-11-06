@@ -94,7 +94,7 @@ interface ContinuityReport {
 }
 
 export default function StatusPage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [cont, setCont] = useState<ContinuityReport | null>(null);
   const [upstream, setUpstream] = useState<UpstreamStatusReport | null>(null);
@@ -181,9 +181,14 @@ export default function StatusPage() {
   // 事」的犹豫。三态用状态点表达(2026-10-30 起不再用 ✅ / ❌ / ⏳:徽章本身
   // 已经是绿 / 红,emoji 只是把同一个意思再说一遍)。
   const toneDot = tone === "up" ? "ok" : tone === "down" ? "bad" : "idle";
+  // 24 小时制,与顶栏时钟和其余各页的「HH:MM:SS 更新」一致。不传 locale
+  // 会跟着浏览器走,英文系统上成了「9:36:31 AM」,顶栏却是「09:36:31」。
   const refreshedLabel =
     refreshedAt != null
-      ? new Date(refreshedAt * 1000).toLocaleTimeString()
+      ? new Date(refreshedAt * 1000).toLocaleTimeString(
+          lang === "en" ? "en-US" : "zh-CN",
+          { hour12: false },
+        )
       : null;
   // 徽章只有绿 / 红两类。tone === "muted"（还没取到数据）不走徽章,见页头。
   const tonePill =

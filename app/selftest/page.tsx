@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
 import { SelfTestVerdictCard } from "../selfTestCard";
-import { CaveatChip, PageHead } from "../ui";
+import { CaveatChip, LoadError, PageHead } from "../ui";
 import type { SelfTestResponse } from "../../lib/selfTest";
 
 const ADDRESS_RE = /^0x[0-9a-f]{40}$/;
@@ -198,23 +198,10 @@ export default function SelfTestPage() {
         </div>
       ) : null}
 
+      {/* 全站同一个失败条:人话标题 + 「重试」,原始串收进「技术细节」。 */}
       {error ? (
-        <div
-          className="ds-callout ds-callout--error"
-          style={{
-            marginBottom: "var(--s-5)",
-            display: "flex",
-            alignItems: "center",
-            gap: "var(--s-3)",
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ flex: "1 1 260px", minWidth: 0 }}>
-            {t("加载失败")}: {error}
-          </span>
-          <button className="ds-btn ds-btn--sm" onClick={() => void run(input)}>
-            {t("立即重试")}
-          </button>
+        <div style={{ marginBottom: "var(--s-5)" }}>
+          <LoadError error={error} onRetry={() => void run(input)} />
         </div>
       ) : null}
 

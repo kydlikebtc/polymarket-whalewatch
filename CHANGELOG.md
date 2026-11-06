@@ -38,6 +38,38 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — The new pages on a phone, and when they fail (「新页面体验统一」)
+
+The screens added since 11-03 (holdings board and moves, combo radar, the open-interest board, the settlement
+radar, upstream freshness on `/status`, big winners, the market card's new sections, the wallet P&L breakdown)
+were checked at phone width (390px) with an empty database, with the upstream offline, with data, and with stale
+data. None of them scrolled sideways, and every stale state already said so in amber. What needed fixing was the
+API reference, and what the pages say when a load fails. Display only: no data, endpoint or published number
+changes.
+
+- **`/api-docs` on a phone.** Doc tables fold into cards there, and a card cell was a "label | content" flex row
+  that could not wrap a sentence with code in it, so the page was 988px wide on a 390px screen. The label now
+  sits above the content and the text wraps.
+- **Market card, whole page.** A failed load showed one red line with the raw error ("加载失败：upstream budget
+  exhausted — retry shortly"), no retry and no way back. It now has the page head with the link back to the
+  market card, the site's failure bar (a plain title, 技术细节 for the raw string) and 重试.
+- **Sections that load on their own.** The market card's price replay, holders, open-interest trend and combos,
+  the wallet P&L breakdown and the self-test verdict printed "加载失败：fetch failed". They now show the same
+  plain title as the failure bar with the raw string under 技术细节 (`InlineLoadError` in `app/ui.tsx`); the two
+  that load when the page opens (open-interest trend, combos) get a 重试, the others keep their own button. The
+  `/selftest` page uses the failure bar too. A test fails if a public page prints a raw error after 「加载失败」
+  again (`/manage` is left alone: operators want the original).
+- **Settlement radar (`/record`).** "结算进度暂时查不到(fetch failed)" becomes a plain sentence, 技术细节 and a 重试;
+  before, only a page reload tried again.
+- **`/status`.** When Polymarket's status endpoint does not answer, the raw reason moves under 技术细节. The
+  "updated at" time is 24-hour like the clock in the top bar (it was "9:36:31 AM" on an English system).
+- **Small things at phone width.** The market card's KPI rows no longer leave an empty grey cell when they have
+  three cells; its section headings put the description on its own line instead of starting the second line
+  with an orphan "·"; the divider before the big-winners filters on `/discovery` is hidden where the filter bar
+  wraps; the holdings moves amount filter reads ≥$1k / ≥$10k / ≥$50k (it said ≥$1.0k).
+
+**Display only.** No new tables (still 92); the suite is now 4084 tests across 330 files.
+
 ### 2026-11-06 — OpenAPI 3.1 for the API, MCP registry listing (「OpenAPI 和 MCP 目录」)
 
 The API contract lived only in prose (`docs/api-access.md`), so a subscriber or an agent had to hand-write a

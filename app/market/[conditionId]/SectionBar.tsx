@@ -19,12 +19,19 @@ export function SectionBar({
   title: string;
   note?: string;
 }) {
+  // 手机宽度下口径后缀单起一行、不带「·」(globals.css .section-bar):
+  // 挤不下时它会整段折下去,行首留一个孤儿分隔符。
   return (
-    <div className="card-bar" style={{ gap: "var(--s-2)" }}>
+    <div className="card-bar section-bar" style={{ gap: "var(--s-2)" }}>
       <span style={{ fontWeight: 600 }}>
         {n} {title}
       </span>
-      {note ? <span className="muted">· {note}</span> : null}
+      {note ? (
+        <span className="muted section-bar__note">
+          <span className="section-bar__dot">· </span>
+          {note}
+        </span>
+      ) : null}
     </div>
   );
 }
