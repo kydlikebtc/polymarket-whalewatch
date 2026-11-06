@@ -41,7 +41,7 @@ export const TABS = [
     id: "health",
     label: "健康度",
     group: "系统维护",
-    description: "检查采集引擎、投递状态与存证记录。",
+    description: "检查采集引擎、投递状态、存证记录与数据库占用。",
   },
 ] as const;
 

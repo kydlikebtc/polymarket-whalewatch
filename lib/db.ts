@@ -1026,6 +1026,16 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS markout_crosscheck (kind TEXT NOT NULL, ref_id INTEGER NOT NULL, mark TEXT NOT NULL, target_ts INTEGER NOT NULL, v2_price REAL, v2_ts INTEGER, near_lo REAL, near_hi REAL, win_lo REAL, win_hi REAL, points INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, checked_at INTEGER NOT NULL, error TEXT, PRIMARY KEY (kind, ref_id, mark));
     CREATE INDEX IF NOT EXISTS idx_markout_crosscheck_target ON markout_crosscheck(target_ts);
   `);
+  // 存储台账(2026-11-06,第二轮 U18,lib/storageLedger.ts)。storage_ledger 一行 = 某个 UTC 日
+  // 量到的一张表:行数、表连同它的索引占的字节、其中索引的字节,登记了保留期的表还有最老一行
+  // 的时刻(unix 秒);量这张表出错时这几列为 NULL。storage_ledger_runs 一行 = 那天的这次测量:
+  // 页大小、页数、空闲页、主库文件和 WAL 的大小、备份目录、磁盘余量、花了多久、几张表没量到。
+  // 都留 90 天,只给 /manage「健康度」页看;删了只丢以前的读数(过去的大小量不回来,增速从头
+  // 攒),不动任何公开数字。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS storage_ledger (day TEXT NOT NULL, name TEXT NOT NULL, row_count INTEGER, bytes INTEGER, index_bytes INTEGER, oldest_sec INTEGER, measured_at INTEGER NOT NULL, PRIMARY KEY (day, name));
+    CREATE TABLE IF NOT EXISTS storage_ledger_runs (day TEXT PRIMARY KEY, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, ms INTEGER NOT NULL, page_size INTEGER NOT NULL, page_count INTEGER NOT NULL, freelist_count INTEGER NOT NULL, file_bytes INTEGER, wal_bytes INTEGER, backup_count INTEGER NOT NULL, backup_bytes INTEGER NOT NULL, disk_free_bytes INTEGER, disk_total_bytes INTEGER, tables INTEGER NOT NULL, failed INTEGER NOT NULL, first_error TEXT);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

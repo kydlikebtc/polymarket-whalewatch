@@ -689,8 +689,8 @@ a failure posts the report card alone, and either way it is one post at the same
 
 ### J. Operations and hardening
 
-`heartbeat.ts` · `health.ts` · `displayLoops.ts` · `upstreamLag.ts` · `dbBackup.ts` · `apiGuard.ts` ·
-`upstreamCanary.ts` · `upstreamCanaryProbes.ts`
+`heartbeat.ts` · `health.ts` · `displayLoops.ts` · `upstreamLag.ts` · `dbBackup.ts` · `storageLedger.ts` ·
+`apiGuard.ts` · `upstreamCanary.ts` · `upstreamCanaryProbes.ts`
 
 `beat(db, loop)` is called after a cycle _completes_, not when it is scheduled, and rolls counters by UTC
 day. `evaluateHealth` marks a loop stale past its own threshold (alert 300s, consensus 1200s,
@@ -721,6 +721,23 @@ was not asking.
 `dbBackup.ts` uses better-sqlite3's online backup API (WAL-safe, non-blocking) once per UTC day, writes to
 `${dest}.tmp` and renames, keeps the newest 7, and only marks the day _after_ a successful snapshot. No
 cron, no sidecar — deploying the image is enough to have backups.
+
+`storageLedger.ts` (2026-11-06) is the storage ledger on the `/manage` health tab. Once per UTC day (the first
+hourly check that finds the day unmeasured; the first check runs six minutes after start) the engine counts each
+table's rows (`COUNT(*)`) and measures its size with SQLite's `dbstat` virtual table, one B-tree at a time by name,
+the table together with its indexes, yielding to the event loop between tables because the engine shares the web
+process. It also records the page size, page count and free pages, the main file and the WAL, the daily backups and
+the free space on the volume, and keeps it all in `storage_ledger` and `storage_ledger_runs` for 90 days. A failure
+that stops the whole run (no `dbstat`) does not mark the day; one table that fails is recorded as unmeasured and the
+rest go on. The report (`/api/admin/storage`, zero upstream, read-only: opening the page never starts a scan) lists
+the tables by size with their change since the measurement at least 7 days earlier (or the earliest one, labelled
+with the real span; a table that did not exist then counts from zero), and checks every table with a retention rule.
+There are twelve, the three archives of the round-two plan first (`smart_positions_daily` 180 days, `combo_fills`
+90, `market_oi` 35); each keep comes from its owning module's constant. A table reads as filling, as full, or,
+once its oldest row is more than 3 days past its keep, as overdue (the prune runs on that table's own loop, which
+the card names); for one still filling, the report extrapolates its size at full retention from its average daily
+intake so far.
+Display only: it changes no prune and no published number.
 
 The upstream contract canary (`upstreamCanary.ts` for the verdict and the report, `upstreamCanaryProbes.ts`
 for the probes) asks one question every day: can this site's own code still read each Polymarket route it
@@ -801,6 +818,7 @@ herd against the shared upstream budget.
 | `big-win sightings` | 300s      | 5 min check; a read at most every 30 min       | Only while big-winner readings are wanted (an active personal rule picking big winners or the daily smart-money digest; a Telegram target with the `moves` switch; an enabled Discord `moves` route on a channel that is not paused; or the X weekly post with its second image): read today's site-wide `/v2/biggest-winners` (one request) and log each win not seen before into `big_win_sightings` (`lib/bigWinSightings.ts`; kept 30 days). With none of these it makes no request; the pages' own snapshots are logged either way. A failed read waits the full 30 minutes. Feeds the personal-rule big-winner readings and the digest's big-winner section only. No heartbeat, for the same reason as `smart positions`. | none               |
 | `settlement crosscheck` | 320s | 10 min | For up to 60 markets this site settled (or with signals still open) whose turn has come, ask `/v2/resolutions` (through `lib/resolutions.ts`'s cache) and `/v2/tokens`, one market per request each, four at a time, and write the answers into `settlement_crosscheck` (`lib/settlementCrosscheck.ts`). Markets never checked go first (those with published open signals, then those with signals, then alert-only ones); a market is not asked again once both endpoints say resolved, an unresolved one again after 6 hours, a failed lookup after an hour. Feeds the settlement cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `markout crosscheck` | 340s | 10 min | For up to 100 alerts and follow positions with a published markout reading whose turn has come (window closed plus 5 minutes, window start still inside v2's 7-day 1-minute retention; follow positions first, then the newest), read `/v2/prices-history` at 1-minute buckets, one request per item where its windows touch, three items at a time with requests at least 150 ms apart (the route is shared with the replay chart), and write each reading's v2 price and nearby price range into `markout_crosscheck` (`lib/markoutCrosscheck.ts`; rows kept 90 days). A reading is not asked again once read; a failed read again after an hour, up to four tries. Feeds the markout cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`markout_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
+| `storage ledger`    | 360s      | 1 hour check; one measurement per UTC day     | Count every table's rows and measure its size with `dbstat` (the table and its indexes, one B-tree at a time, yielding between tables), plus the free pages, the main file, the WAL, the daily backups and the free disk, into `storage_ledger` and `storage_ledger_runs` (`lib/storageLedger.ts`; kept 90 days). Local reads only, zero upstream. A run that fails as a whole does not mark the day and is tried again the next hour. Feeds the storage ledger in `/manage` only. No heartbeat, for the same reason as `smart positions`; the card turns amber when the newest measurement is more than 36 hours old. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -812,8 +830,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 92 tables, all created and migrated when
-`lib/db.ts` opens the file (60 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 94 tables, all created and migrated when
+`lib/db.ts` opens the file (62 in `db.ts` itself, 32 in the five schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -879,6 +897,9 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   The 6-hour window it came from is gone hours later, so a lost row cannot be rebuilt, and these rows are the
   forward record the decision on making it a signal waits on. Display only: losing them empties the card under
   `/accumulation` and can repeat a push, never changes a published number.
+- `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
+  file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
+  the growth figures on the `/manage` health tab, nothing else.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

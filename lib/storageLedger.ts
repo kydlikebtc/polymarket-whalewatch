@@ -1,0 +1,811 @@
+// Bare specifiers on purpose (same as lib/dbBackup.ts): the webpack dev fallback
+// can't resolve the "node:" scheme in server bundles.
+import fs from "fs";
+import path from "path";
+import { ACCUM_RULES } from "./accumAlerts";
+import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
+import { COMBO_KEEP_DAYS } from "./comboRules";
+import type { DB } from "./db";
+import { deriveBackupDir, listSnapshots } from "./dbBackup";
+import { TILT_HISTORY_RETENTION_SEC } from "./follow";
+import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
+import { MARKOUT_RULES } from "./markoutCrosscheck";
+import { OI_KEEP_DAYS } from "./oiSnapshot";
+import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
+import { DAILY_KEEP_DAYS } from "./smartPositions";
+import { LAG_KEEP_SEC } from "./upstreamLag";
+import { RETENTION_SEC as UPSTREAM_CALLS_KEEP_SEC } from "./upstreamMeter";
+
+// 存储台账(第二轮 U18,2026-11-06)。
+//
+// 每个 UTC 日量一次库:每张表的行数(COUNT(*))和体积(SQLite 的 dbstat:表本身连同它的
+// 索引占的页大小之和),再记下库的页数和空闲页、主库文件和 WAL 的大小、备份目录、磁盘余量,
+// 存进 storage_ledger / storage_ledger_runs,留 90 天。/manage「健康度」页读它:逐表多大、
+// 和 7 天前那次比长了多少,以及登记了保留期的表最老一行有多老 —— 规划里点名的三张存档表
+// (持仓按天存档 180 天、组合单 90 天、未平仓量 35 天)排在最前。
+//
+// 全是本地读,零上游。引擎和网站跑在同一个进程里,量的时候每张表之间让出一次事件循环,
+// 一次全库扫描不会把请求卡住。只是给人看的读数:不进告警、信号、战绩,也不改任何清理逻辑。
+
+const DAY_SEC = 86_400;
+
+/** 台账留多少天。一天一份,行数 ≈ 表数 × 天数,几千行。 */
+export const LEDGER_KEEP_DAYS = 90;
+/** 增速和多少天前的那次测量比。 */
+export const GROWTH_WINDOW_DAYS = 7;
+/** 两次测量隔得比这还近,算不出像样的增速(部署当天 23 点量一次、过了 0 点又量一次)。 */
+const MIN_GROWTH_SPAN_SEC = 12 * 3600;
+/**
+ * 最老一行比保留期多出这么多天还在,才判「超期」。清理挂在各自的循环上:按天存的表会多留
+ * 当天(最老那天从 0 点算起),未平仓量哪天没拍成那天就不清 —— 再容一天。
+ */
+export const RETENTION_GRACE_DAYS = 3;
+/** 攒到保留期的这个比例就算攒满:一天、七天的表稳态下最老一行在保留期上下浮动。 */
+const FULL_RATIO = 0.95;
+/** 上一次测量比这还旧:每天量一次,容一次延误;再旧多半是引擎停了。 */
+export const STALE_AFTER_SEC = 36 * 3600;
+
+export const utcDay = (sec: number): string =>
+  new Date(sec * 1000).toISOString().slice(0, 10);
+const dayStartSec = (day: string): number =>
+  Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);
+const shiftDay = (day: string, days: number): string =>
+  utcDay(dayStartSec(day) + days * DAY_SEC);
+
+// ---------------------------------------------------------------- 保留期登记
+
+export interface RetentionRule {
+  table: string;
+  /** 按哪一列清:最老一行看它。 */
+  column: string;
+  /** 这一列存的是 unix 秒,还是 UTC 日(YYYY-MM-DD)。 */
+  unit: "sec" | "day";
+  keepDays: number;
+  /** 规划里的「三张新存档表」:上游没有历史,删了补不回来,保留期就是全部历史。 */
+  archive: boolean;
+  /** 存的是什么,一句话。 */
+  what: string;
+  /** 清理挂在哪条循环上(名字和健康度表、/status 上的一致)。 */
+  prunedBy: string;
+}
+
+/**
+ * 有保留期的表。保留天数一律取各自模块里的常量,改了那边这里跟着变。存档表在前。
+ * 没登记的表也照样量行数和体积,只是不判新旧。
+ */
+export const RETENTION_RULES: readonly RetentionRule[] = [
+  {
+    table: "smart_positions_daily",
+    column: "day",
+    unit: "day",
+    keepDays: DAILY_KEEP_DAYS,
+    archive: true,
+    what: "持仓榜的按天存档，持仓信号验证读它",
+    prunedBy: "持仓快照",
+  },
+  {
+    table: "combo_fills",
+    column: "ts",
+    unit: "sec",
+    keepDays: COMBO_KEEP_DAYS,
+    archive: true,
+    what: "组合单成交，组合单和腿跟着它清",
+    prunedBy: "组合单收录",
+  },
+  {
+    table: "market_oi",
+    column: "snap_day",
+    unit: "day",
+    keepDays: OI_KEEP_DAYS,
+    archive: true,
+    what: "每个市场每天一次的未平仓量",
+    prunedBy: "未平仓量快照",
+  },
+  {
+    table: "smart_position_moves",
+    column: "ts",
+    unit: "sec",
+    keepDays: MOVES_KEEP_DAYS,
+    archive: false,
+    what: "持仓变动流",
+    prunedBy: "持仓快照",
+  },
+  {
+    table: "settlement_changes",
+    column: "at",
+    unit: "sec",
+    keepDays: SETTLE_CHANGES_KEEP_DAYS,
+    archive: false,
+    what: "重仓市场结算进度的变化",
+    prunedBy: "重仓市场结算进度",
+  },
+  {
+    table: "accum_alerts",
+    column: "created_at",
+    unit: "sec",
+    keepDays: ACCUM_RULES.keepDays,
+    archive: false,
+    what: "拆单累计过档的前向记录",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "big_win_sightings",
+    column: "first_seen_at",
+    unit: "sec",
+    keepDays: BIG_WIN_KEEP_DAYS,
+    archive: false,
+    what: "大赢家出现记录",
+    prunedBy: "大赢家出现记录（每次取榜）",
+  },
+  {
+    table: "markout_crosscheck",
+    column: "target_ts",
+    unit: "sec",
+    keepDays: MARKOUT_RULES.keepSec / DAY_SEC,
+    archive: false,
+    what: "markout 价格源核对的 v2 读数",
+    prunedBy: "markout 价格源核对",
+  },
+  {
+    table: "seen_trades",
+    column: "ts",
+    unit: "sec",
+    keepDays: SEEN_KEEP_SEC / DAY_SEC,
+    archive: false,
+    what: "成交去重台账",
+    prunedBy: "大额成交告警（每天一次）",
+  },
+  {
+    table: "market_tilt_history",
+    column: "ts",
+    unit: "sec",
+    keepDays: TILT_HISTORY_RETENTION_SEC / DAY_SEC,
+    archive: false,
+    what: "分歧快照",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "upstream_lag",
+    column: "minute",
+    unit: "sec",
+    keepDays: LAG_KEEP_SEC / DAY_SEC,
+    archive: false,
+    what: "上游延迟曲线",
+    prunedBy: "上游延迟曲线",
+  },
+  {
+    table: "upstream_calls",
+    column: "bucket",
+    unit: "sec",
+    keepDays: UPSTREAM_CALLS_KEEP_SEC / DAY_SEC,
+    archive: false,
+    what: "上游调用计量",
+    prunedBy: "大额成交告警（每小时一次）",
+  },
+];
+
+/** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */
+export function oldestToSec(
+  value: unknown,
+  unit: RetentionRule["unit"],
+): number | null {
+  if (value == null) return null;
+  if (unit === "day") {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return null;
+    }
+    const sec = dayStartSec(value);
+    return Number.isFinite(sec) ? sec : null;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.floor(n) : null;
+}
+
+// ---------------------------------------------------------------- 测量
+
+/** 一张表这一次量到的。 */
+export interface TableMeasure {
+  /** 表名;建表语句本身那棵树记作 sqlite_schema。 */
+  name: string;
+  /** COUNT(*);量这张表出错时 null。 */
+  rows: number | null;
+  /** 表本身连同它所有索引占的字节;出错时 null。 */
+  bytes: number | null;
+  /** 其中索引占的字节;出错时 null。 */
+  indexBytes: number | null;
+  /** 登记了保留期的表:年龄列里最老的值(unix 秒);空表、没登记的表 null。 */
+  oldestSec: number | null;
+  /** 量这张表的时刻。 */
+  measuredAt: number;
+}
+
+export interface StorageTotals {
+  pageSize: number;
+  pageCount: number;
+  /** 空闲页:删掉的行留下、还没还给磁盘的页(VACUUM 才会缩文件)。 */
+  freelistCount: number;
+  /** 磁盘上主库文件的大小(WAL 里还没写回的页不在里面);内存库 null。 */
+  fileBytes: number | null;
+  /** WAL 文件的大小;没有这个文件记 0,内存库 null。 */
+  walBytes: number | null;
+  /** 备份目录里的每日快照(lib/dbBackup.ts,留 7 份)。 */
+  backupCount: number;
+  backupBytes: number;
+  /** 库所在那块盘还剩多少、一共多少;拿不到 null。 */
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+}
+
+export interface Measurement {
+  tables: TableMeasure[];
+  totals: StorageTotals;
+  /** 几张表没量到,第一条错误。 */
+  failed: number;
+  firstError: string | null;
+}
+
+export interface MeasureDeps {
+  nowSec?: () => number;
+  /** 两张表之间让出事件循环;默认 setImmediate。 */
+  pause?: () => Promise<void>;
+  /** 备份目录;默认是库文件旁边的 backups/(lib/dbBackup.ts)。null = 不看。 */
+  backupDir?: string | null;
+}
+
+const quoteIdent = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+const yieldToLoop = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
+const errText = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
+const fileSize = (p: string): number | null => {
+  try {
+    return fs.statSync(p).size;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 量一遍:每张表 COUNT(*),dbstat 量表和它的每个索引(按名字一棵树一棵树地量,不扫别的),
+ * 登记了保留期的表再取一次最老一行。一张表出错只记在这张表上,不影响别的表;dbstat 用不了
+ * (编译时没带)这种整体出错直接抛。
+ */
+export async function measureStorage(
+  db: DB,
+  deps: MeasureDeps = {},
+): Promise<Measurement> {
+  const clock = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
+  const pause = deps.pause ?? yieldToLoop;
+  const pageBytes = db.prepare(
+    "SELECT pgsize FROM dbstat WHERE name = ? AND aggregate = TRUE",
+  );
+  const objects = db
+    .prepare(
+      `SELECT type, name, tbl_name AS tbl FROM sqlite_master
+        WHERE type IN ('table', 'index') AND rootpage > 0
+        ORDER BY name`,
+    )
+    .all() as { type: "table" | "index"; name: string; tbl: string }[];
+  const indexesOf = new Map<string, string[]>();
+  for (const o of objects) {
+    if (o.type !== "index") continue;
+    indexesOf.set(o.tbl, [...(indexesOf.get(o.tbl) ?? []), o.name]);
+  }
+  // sqlite_schema(建表语句本身那棵树)不在 sqlite_master 里,单独记一行:各行加上空闲页,
+  // 正好是整库的页数。
+  const names = [
+    "sqlite_schema",
+    ...objects.filter((o) => o.type === "table").map((o) => o.name),
+  ];
+  const rules = new Map(RETENTION_RULES.map((r) => [r.table, r]));
+  const sizeOf = (btree: string): number =>
+    (pageBytes.get(btree) as { pgsize: number } | undefined)?.pgsize ?? 0;
+
+  const tables: TableMeasure[] = [];
+  let failed = 0;
+  let firstError: string | null = null;
+  for (const name of names) {
+    const measuredAt = clock();
+    try {
+      const own = sizeOf(name);
+      const indexBytes = (indexesOf.get(name) ?? []).reduce(
+        (sum, index) => sum + sizeOf(index),
+        0,
+      );
+      const rows = (
+        db.prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(name)}`).get() as {
+          n: number;
+        }
+      ).n;
+      const rule = rules.get(name);
+      const oldestSec = rule
+        ? oldestToSec(
+            (
+              db
+                .prepare(
+                  `SELECT MIN(${quoteIdent(rule.column)}) AS v FROM ${quoteIdent(name)}`,
+                )
+                .get() as { v: unknown }
+            ).v,
+            rule.unit,
+          )
+        : null;
+      tables.push({
+        name,
+        rows,
+        bytes: own + indexBytes,
+        indexBytes,
+        oldestSec,
+        measuredAt,
+      });
+    } catch (e) {
+      failed++;
+      firstError ??= `${name}: ${errText(e)}`;
+      tables.push({
+        name,
+        rows: null,
+        bytes: null,
+        indexBytes: null,
+        oldestSec: null,
+        measuredAt,
+      });
+    }
+    await pause();
+  }
+
+  const file = db.name && db.name !== ":memory:" ? path.resolve(db.name) : null;
+  const backupDir =
+    deps.backupDir === undefined
+      ? file
+        ? deriveBackupDir(file)
+        : null
+      : deps.backupDir;
+  let backupCount = 0;
+  let backupBytes = 0;
+  if (backupDir) {
+    for (const f of listSnapshots(backupDir)) {
+      const size = fileSize(path.join(backupDir, f));
+      if (size == null) continue;
+      backupCount++;
+      backupBytes += size;
+    }
+  }
+  let diskFreeBytes: number | null = null;
+  let diskTotalBytes: number | null = null;
+  if (file) {
+    try {
+      const s = fs.statfsSync(path.dirname(file));
+      diskFreeBytes = Number(s.bavail) * Number(s.bsize);
+      diskTotalBytes = Number(s.blocks) * Number(s.bsize);
+    } catch {
+      // 拿不到就不报:台账的主体是逐表的读数。
+    }
+  }
+  return {
+    tables,
+    totals: {
+      pageSize: Number(db.pragma("page_size", { simple: true })),
+      pageCount: Number(db.pragma("page_count", { simple: true })),
+      freelistCount: Number(db.pragma("freelist_count", { simple: true })),
+      fileBytes: file ? fileSize(file) : null,
+      walBytes: file ? (fileSize(`${file}-wal`) ?? 0) : null,
+      backupCount,
+      backupBytes,
+      diskFreeBytes,
+      diskTotalBytes,
+    },
+    failed,
+    firstError,
+  };
+}
+
+export interface StorageRunSummary {
+  day: string;
+  tables: number;
+  failed: number;
+  firstError: string | null;
+  ms: number;
+  dbBytes: number;
+  usedBytes: number;
+}
+
+/**
+ * 每个 UTC 日量一次:今天还没量就量,存进台账,顺手删掉 90 天以前的。量过了给 null。
+ * 整体出错(dbstat 用不了)直接抛、不记这一天,下一轮再试。
+ */
+export async function maybeMeasureStorage(
+  db: DB,
+  deps: MeasureDeps = {},
+): Promise<StorageRunSummary | null> {
+  const clock = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
+  const startedAt = clock();
+  const day = utcDay(startedAt);
+  if (db.prepare("SELECT 1 FROM storage_ledger_runs WHERE day = ?").get(day)) {
+    return null;
+  }
+  const t0 = Date.now();
+  const m = await measureStorage(db, { ...deps, nowSec: clock });
+  const ms = Date.now() - t0;
+  const finishedAt = clock();
+  const t = m.totals;
+  const insertTable = db.prepare(
+    `INSERT INTO storage_ledger (day, name, row_count, bytes, index_bytes, oldest_sec, measured_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  db.transaction(() => {
+    // 同一天量第二次(两个进程开着同一个库)整天替换:删掉的表不该留在当天的读数里。
+    db.prepare("DELETE FROM storage_ledger WHERE day = ?").run(day);
+    for (const r of m.tables) {
+      insertTable.run(
+        day,
+        r.name,
+        r.rows,
+        r.bytes,
+        r.indexBytes,
+        r.oldestSec,
+        r.measuredAt,
+      );
+    }
+    db.prepare(
+      `INSERT OR REPLACE INTO storage_ledger_runs
+         (day, started_at, finished_at, ms, page_size, page_count, freelist_count, file_bytes,
+          wal_bytes, backup_count, backup_bytes, disk_free_bytes, disk_total_bytes, tables,
+          failed, first_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      day,
+      startedAt,
+      finishedAt,
+      ms,
+      t.pageSize,
+      t.pageCount,
+      t.freelistCount,
+      t.fileBytes,
+      t.walBytes,
+      t.backupCount,
+      t.backupBytes,
+      t.diskFreeBytes,
+      t.diskTotalBytes,
+      m.tables.length,
+      m.failed,
+      m.firstError,
+    );
+    const cut = shiftDay(day, -LEDGER_KEEP_DAYS);
+    db.prepare("DELETE FROM storage_ledger WHERE day < ?").run(cut);
+    db.prepare("DELETE FROM storage_ledger_runs WHERE day < ?").run(cut);
+  })();
+  const dbBytes = t.pageCount * t.pageSize;
+  return {
+    day,
+    tables: m.tables.length,
+    failed: m.failed,
+    firstError: m.firstError,
+    ms,
+    dbBytes,
+    usedBytes: dbBytes - t.freelistCount * t.pageSize,
+  };
+}
+
+// ---------------------------------------------------------------- 报告
+
+/** 某一天的那次测量,连同算好的几个总数。 */
+export interface StorageRun {
+  day: string;
+  startedAt: number;
+  finishedAt: number;
+  ms: number;
+  /** 量了几张表(含 sqlite_schema),几张没量到。 */
+  tables: number;
+  failed: number;
+  firstError: string | null;
+  pageSize: number;
+  /** 库的逻辑大小:页数 × 页大小(含 WAL 里已提交、还没写回主文件的页)。 */
+  dbBytes: number;
+  /** 空闲页占的字节。 */
+  freeBytes: number;
+  /** dbBytes − freeBytes:表和索引真正占着的。 */
+  usedBytes: number;
+  fileBytes: number | null;
+  walBytes: number | null;
+  backupCount: number;
+  backupBytes: number;
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+}
+
+/** 整库和哪一天比、长了多少。 */
+export interface StorageGrowth {
+  baseDay: string;
+  /** 两次测量相隔的天数(按开始测量的时刻,带小数)。 */
+  days: number;
+  usedBytes: number;
+  dbBytes: number;
+}
+
+export interface TableLine {
+  name: string;
+  rows: number | null;
+  bytes: number | null;
+  indexBytes: number | null;
+  /** 占全部表体积(不含空闲页)的比例。 */
+  share: number | null;
+  /**
+   * 和增速基准那天比的变化。那天还没有这张表按 0 算;两边有一边没量到、或台账还不够比,null。
+   */
+  rowsDelta: number | null;
+  bytesDelta: number | null;
+  /** 登记过的保留期;没登记 null。 */
+  keepDays: number | null;
+  archive: boolean;
+  /** SQLite 自己的表(sqlite_schema、sqlite_sequence、sqlite_stat*)。 */
+  internal: boolean;
+}
+
+export type RetentionVerdict =
+  | "unmeasured"
+  | "empty"
+  | "filling"
+  | "full"
+  | "overdue";
+
+export interface RetentionLine {
+  table: string;
+  what: string;
+  prunedBy: string;
+  keepDays: number;
+  archive: boolean;
+  rows: number | null;
+  bytes: number | null;
+  oldestSec: number | null;
+  /** 测量那一刻,最老一行有几天(带小数)。 */
+  ageDays: number | null;
+  verdict: RetentionVerdict;
+  /**
+   * 还在攒的表(攒了至少一天):按开始到现在的平均日增,攒满保留期时大约多大。还在攒的
+   * 表一行都还没清过,所以「现在的体积 ÷ 攒了几天」就是它每天进来多少。
+   */
+  projectedBytes: number | null;
+  /** 超出保留期几天(只在 overdue 时有)。 */
+  overdueDays: number | null;
+}
+
+export interface StorageReport {
+  nowSec: number;
+  /** 最近一次测量;一次都还没量过 null。 */
+  run: StorageRun | null;
+  /** 最近一次测量比 STALE_AFTER_SEC 还旧。 */
+  stale: boolean;
+  /** 台账里有几天的测量。 */
+  days: number;
+  growth: StorageGrowth | null;
+  /** 最近一次测量的每张表,按体积从大到小。 */
+  tables: TableLine[];
+  /** 登记了保留期的表,登记顺序(存档表在前)。 */
+  retention: RetentionLine[];
+}
+
+interface RunRow {
+  day: string;
+  started_at: number;
+  finished_at: number;
+  ms: number;
+  page_size: number;
+  page_count: number;
+  freelist_count: number;
+  file_bytes: number | null;
+  wal_bytes: number | null;
+  backup_count: number;
+  backup_bytes: number;
+  disk_free_bytes: number | null;
+  disk_total_bytes: number | null;
+  tables: number;
+  failed: number;
+  first_error: string | null;
+}
+
+interface LedgerRow {
+  name: string;
+  row_count: number | null;
+  bytes: number | null;
+  index_bytes: number | null;
+  oldest_sec: number | null;
+  measured_at: number;
+}
+
+function toRun(r: RunRow): StorageRun {
+  const dbBytes = r.page_count * r.page_size;
+  const freeBytes = r.freelist_count * r.page_size;
+  return {
+    day: r.day,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    ms: r.ms,
+    tables: r.tables,
+    failed: r.failed,
+    firstError: r.first_error,
+    pageSize: r.page_size,
+    dbBytes,
+    freeBytes,
+    usedBytes: dbBytes - freeBytes,
+    fileBytes: r.file_bytes,
+    walBytes: r.wal_bytes,
+    backupCount: r.backup_count,
+    backupBytes: r.backup_bytes,
+    diskFreeBytes: r.disk_free_bytes,
+    diskTotalBytes: r.disk_total_bytes,
+  };
+}
+
+/**
+ * 增速的基准:最近一次测量往前至少 7 天里最近的那次;台账还不满 7 天就拿最早的那次
+ * (报告上写「近 N 天」)。和最近一次隔不到 12 小时的不算,宁可不给增速。
+ */
+export function pickGrowthBase<T extends { day: string; started_at: number }>(
+  runsNewestFirst: readonly T[],
+): T | null {
+  const latest = runsNewestFirst[0];
+  if (!latest || runsNewestFirst.length < 2) return null;
+  const target = shiftDay(latest.day, -GROWTH_WINDOW_DAYS);
+  const base =
+    runsNewestFirst.find((r) => r.day <= target) ??
+    runsNewestFirst[runsNewestFirst.length - 1];
+  return latest.started_at - base.started_at >= MIN_GROWTH_SPAN_SEC
+    ? base
+    : null;
+}
+
+/** 一张登记了保留期的表在最近一次测量里的样子。 */
+export function retentionLine(
+  rule: RetentionRule,
+  row: LedgerRow | undefined,
+): RetentionLine {
+  const head = {
+    table: rule.table,
+    what: rule.what,
+    prunedBy: rule.prunedBy,
+    keepDays: rule.keepDays,
+    archive: rule.archive,
+  };
+  const blank = {
+    oldestSec: null,
+    ageDays: null,
+    projectedBytes: null,
+    overdueDays: null,
+  };
+  if (!row || row.row_count == null) {
+    return {
+      ...head,
+      ...blank,
+      rows: null,
+      bytes: row?.bytes ?? null,
+      verdict: "unmeasured",
+    };
+  }
+  if (row.row_count === 0 || row.oldest_sec == null) {
+    return {
+      ...head,
+      ...blank,
+      rows: row.row_count,
+      bytes: row.bytes,
+      verdict: "empty",
+    };
+  }
+  const ageDays = Math.max(0, (row.measured_at - row.oldest_sec) / DAY_SEC);
+  const verdict: RetentionVerdict =
+    ageDays > rule.keepDays + RETENTION_GRACE_DAYS
+      ? "overdue"
+      : ageDays >= rule.keepDays * FULL_RATIO
+        ? "full"
+        : "filling";
+  return {
+    ...head,
+    rows: row.row_count,
+    bytes: row.bytes,
+    oldestSec: row.oldest_sec,
+    ageDays,
+    verdict,
+    projectedBytes:
+      verdict === "filling" && ageDays >= 1 && row.bytes != null
+        ? Math.round((row.bytes * rule.keepDays) / ageDays)
+        : null,
+    overdueDays: verdict === "overdue" ? ageDays - rule.keepDays : null,
+  };
+}
+
+/** /manage「健康度」页的存储台账(/api/admin/storage)。全是本地读。 */
+export function loadStorageReport(db: DB, nowSec: number): StorageReport {
+  const runs = db
+    .prepare("SELECT * FROM storage_ledger_runs ORDER BY day DESC")
+    .all() as RunRow[];
+  const latest = runs[0];
+  if (!latest) {
+    return {
+      nowSec,
+      run: null,
+      stale: false,
+      days: 0,
+      growth: null,
+      tables: [],
+      retention: RETENTION_RULES.map((rule) => retentionLine(rule, undefined)),
+    };
+  }
+  const rowsOf = (day: string): LedgerRow[] =>
+    db
+      .prepare(
+        `SELECT name, row_count, bytes, index_bytes, oldest_sec, measured_at
+           FROM storage_ledger WHERE day = ?`,
+      )
+      .all(day) as LedgerRow[];
+
+  const run = toRun(latest);
+  const baseRow = pickGrowthBase(runs);
+  const base = baseRow ? toRun(baseRow) : null;
+  const growth: StorageGrowth | null = base
+    ? {
+        baseDay: base.day,
+        days: (run.startedAt - base.startedAt) / DAY_SEC,
+        usedBytes: run.usedBytes - base.usedBytes,
+        dbBytes: run.dbBytes - base.dbBytes,
+      }
+    : null;
+
+  const current = rowsOf(run.day);
+  const before = base
+    ? new Map(rowsOf(base.day).map((r) => [r.name, r]))
+    : null;
+  const rules = new Map(RETENTION_RULES.map((r) => [r.table, r]));
+  const totalBytes = current.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
+  const delta = (
+    now: number | null,
+    then: LedgerRow | undefined,
+    pick: (r: LedgerRow) => number | null,
+  ): number | null => {
+    if (before == null || now == null) return null;
+    if (then == null) return now; // 那天还没有这张表
+    const prev = pick(then);
+    return prev == null ? null : now - prev;
+  };
+  const tables: TableLine[] = current
+    .map((r) => {
+      const then = before?.get(r.name);
+      const rule = rules.get(r.name);
+      return {
+        name: r.name,
+        rows: r.row_count,
+        bytes: r.bytes,
+        indexBytes: r.index_bytes,
+        share:
+          r.bytes == null || totalBytes === 0 ? null : r.bytes / totalBytes,
+        rowsDelta: delta(r.row_count, then, (x) => x.row_count),
+        bytesDelta: delta(r.bytes, then, (x) => x.bytes),
+        keepDays: rule?.keepDays ?? null,
+        archive: rule?.archive ?? false,
+        internal: r.name.startsWith("sqlite_"),
+      };
+    })
+    .sort(
+      (a, b) =>
+        (b.bytes ?? -1) - (a.bytes ?? -1) || a.name.localeCompare(b.name),
+    );
+  const byName = new Map(current.map((r) => [r.name, r]));
+  return {
+    nowSec,
+    run,
+    stale: nowSec - run.finishedAt > STALE_AFTER_SEC,
+    days: runs.length,
+    growth,
+    tables,
+    retention: RETENTION_RULES.map((rule) =>
+      retentionLine(rule, byName.get(rule.table)),
+    ),
+  };
+}
+
+/** 引擎日志的一行。 */
+export function runLogLine(s: StorageRunSummary): string {
+  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return (
+    `[storage] ${s.day}: ${s.tables} tables · ${mb(s.usedBytes)} used of ${mb(s.dbBytes)} · ${s.ms} ms` +
+    (s.failed > 0 ? ` · ${s.failed} failed (${s.firstError})` : "")
+  );
+}

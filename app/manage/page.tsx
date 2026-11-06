@@ -20,6 +20,7 @@ import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
+import StorageLedgerSection from "./StorageLedgerSection";
 import DiscordSection from "./DiscordSection";
 import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
@@ -528,7 +529,10 @@ export default function ManagePage() {
             </>
           )}
           {tab === "health" && (
-            <HealthSection health={health} ops={overview?.ops ?? null} />
+            <>
+              <HealthSection health={health} ops={overview?.ops ?? null} />
+              <StorageLedgerSection token={token} />
+            </>
           )}
         </div>
       </div>
