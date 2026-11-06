@@ -287,7 +287,8 @@ they are a sample, not a census.
 ### D. Consensus, disagreement, and market-flow analysis
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` · `accumAlerts.ts` ·
-`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `smartPositions.ts` ·
+`marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `replayOverlay.ts` ·
+`marketCombos.ts` · `smartPositions.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts`
 
@@ -307,6 +308,16 @@ default view is the last seven days from `priceHistoryV2.ts` with every large fi
 (`fetchMarketWindow` at the site's large-trade floor, taker side) under this site's alert dots; the other
 outcome's fills and alerts are drawn at 1 − p. The All view is the CLOB curve from four hours before the first
 alert, and is the only view for a market that closed more than seven days ago. Both are display only.
+`replayOverlay.ts` (2026-11-06) adds three strips under that chart, on its time axis with a scale each (never a
+second y-axis on the price chart): the split track from `market_tilt_history` (the follow engine's snapshot of
+every contested market each five-minute cycle over the six-hour, $2,000-floor consensus window, kept seven days
+for the C2 detector), drawn as the curve side's share of the quality-weighted smart net buying (the lead side's
+`tilt_pct`, or 1 − it when the curve side is the minority; non-binary markets and rows whose outcome names match
+neither side are skipped, and two rows more than 15 minutes apart break the line); the pool's daily holdings per
+side from `smart_positions_daily`; and `market_oi`. Holdings and open interest carry the reading just before the
+window, so their step lines start at the left edge. The strips ride on the internal replay response as
+`overlay`, which is null when the read fails and leaves the curve alone; the contract projection
+`toMarketReplay` does not carry it. No upstream calls.
 `resolutions.ts` reads Data API v2's UMA resolution lifecycle (posed, proposed, challenged, disputed,
 resolved) one market per request — two-id lists were rejected live — with a per-market cache tiered by
 phase. It is display only: settlement everywhere still keys off gamma's `closed` flag. The market card
@@ -392,6 +403,12 @@ the Wilson range uses the number of such days as its sample size (`clusteredInte
 verdict reads 样本不足. The leg product is compared on the subset whose legs were read within 30 minutes of a fill,
 against that subset's own range. Fees are not counted. It reads the 90 days of local tables, memoised per
 database head and hour, and is display only.
+`marketCombos.ts` (2026-11-06) is the market card's section 08 (`/api/market/[conditionId]/combos`, read when the
+card opens): the combos in those tables with a leg on this market, matched by the leg's real condition id, or by
+the market slug for legs that came only from the positions API (`idx_combo_legs_condition`, `idx_combo_legs_slug`).
+Each combo is one row with that leg's outcome and status, the other legs, and its collected buys split into the
+all-win and not-all-win sides by `comboPick`. The per-outcome summary counts all-win buys only: a not-all-win buy
+says nothing about which way this market goes. Display only.
 `oiSnapshot.ts` adds open interest to `/pulse` (tab 06). The other pulse boards read trades only, which cannot
 say whether money stayed in a market. Once a UTC day, after `market_daily` has the previous day (waiting at
 most until 03:00 UTC, and skipping the day if no pass has started by 06:00, so the read time does not drift),
@@ -789,7 +806,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `wallet_age`, `wallet_stats`                | Lazily re-probed; both have been purged wholesale by version-gated migrations when their semantics changed.                                           |
 | `alert_outcomes`                            | Recomputable from immutable historical prices + gamma settlement (expensive, but exact).                                                              |
 | `position_exit_sims`, `position_path_stats` | Replayable from `prices-history`.                                                                                                                     |
-| `market_tilt_history`                       | Snapshots with an explicit prune; old rows are disposable.                                                                                            |
+| `market_tilt_history`                       | Snapshots with an explicit 7-day prune, for C2 and the market card's split track; deleting loses at most that week of the track.                     |
 | `smart_positions`                           | Only the latest positions of each pool wallet; the next hourly snapshot refills it.                                                                   |
 | `smart_positions_wallets`                   | When each wallet's rows were read, and if whole; without it, the next diff counts a new position as an open only if entered after that read.          |
 | `holdings_signal_events`                    | Re-extracted from `smart_positions_daily` while it still holds those days (180), prices and settlement fetched again.                                 |

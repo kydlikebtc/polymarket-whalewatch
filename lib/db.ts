@@ -929,6 +929,12 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS combos (combo_id TEXT PRIMARY KEY, legs_total INTEGER, yes_position_id TEXT, no_position_id TEXT, legs_product REAL, product_at INTEGER, status TEXT, legs_resolved INTEGER, first_fetched_at INTEGER, fetched_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, next_try_at INTEGER, last_error TEXT);
     CREATE TABLE IF NOT EXISTS combo_legs (combo_id TEXT NOT NULL, leg_index INTEGER NOT NULL, position_id TEXT, condition_id TEXT, market_id TEXT, outcome_index INTEGER, outcome TEXT, question TEXT, slug TEXT, event_slug TEXT, event_title TEXT, end_date TEXT, status TEXT, resolved_at INTEGER, price REAL, PRIMARY KEY (combo_id, leg_index));
   `);
+  // 市场卡「出现在哪些组合单里」(第二轮 U10,2026-11-06,lib/marketCombos.ts)按腿的
+  // 市场反查组合单:有 condition id 的按它,只有持仓接口给的腿(没有真市场 id)按 slug。
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_combo_legs_condition ON combo_legs(condition_id);
+    CREATE INDEX IF NOT EXISTS idx_combo_legs_slug ON combo_legs(slug);
+  `);
   // 组合单成交是什么时候收进来的(2026-11-04,第二轮 N1)。ts 是上游的成交时刻,成交流
   // 每分钟读一次、上游还有延迟,收进来时可能已经过去好几分钟;个人规则的组合单事件按
   // 本站收到的时刻(和查到腿的时刻里晚的那个)推,不然晚到的成交会落在通知游标后面漏掉。

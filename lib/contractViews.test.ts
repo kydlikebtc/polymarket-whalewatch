@@ -155,9 +155,7 @@ function holdingMarket(walletCount: number): HoldingMarket {
         [LEAK]: 1,
       } as HoldingMarket["sides"][number],
     ],
-    hedged: [
-      { wallet: "0xh", name: "hedger", valueUsd: [1_000, 900] },
-    ],
+    hedged: [{ wallet: "0xh", name: "hedger", valueUsd: [1_000, 900] }],
     [LEAK]: 1,
   } as HoldingMarket;
 }
@@ -1050,16 +1048,20 @@ describe("toMarketReplay", () => {
     tradesError: null,
     tradeFloorUsd: 2_000,
     tradeTiersUsd: [2_000, 50_000],
+    overlay: { tilt: [], holdings: [], oi: [] },
     [LEAK]: 1,
   } as unknown as MarketReplayBody;
 
   it("与站内同名同义,逐字段;站内再长字段也不外泄", () => {
     const out = toMarketReplay(body);
-    const { [LEAK]: _omit, ...expected } = body as unknown as Record<
-      string,
-      unknown
-    >;
+    const {
+      [LEAK]: _omit,
+      overlay: _internal,
+      ...expected
+    } = body as unknown as Record<string, unknown>;
     expect(sorted(out)).toEqual(Object.keys(expected).sort());
+    // 叠层(第二轮 U10)是站内专用的,对外的形状不带它。
+    expect("overlay" in out).toBe(false);
     expect(out.markers[0]).toEqual({
       ts: 1,
       type: "large",

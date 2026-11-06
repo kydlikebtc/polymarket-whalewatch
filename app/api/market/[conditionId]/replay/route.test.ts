@@ -20,6 +20,8 @@ const up = vi.hoisted(() => ({
   full: vi.fn(),
   window: vi.fn(),
 }));
+// 叠层读本地库;打开这个开关模拟读失败(只缺叠层,曲线照给)。
+const overlayFail = vi.hoisted(() => ({ on: false }));
 
 vi.mock("../../../../../lib/gamma", async (importOriginal) => {
   const actual =
@@ -40,6 +42,19 @@ vi.mock("../../../../../lib/marketBrief", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../../../lib/marketBrief")>();
   return { ...actual, fetchMarketWindow: up.window };
+});
+vi.mock("../../../../../lib/replayOverlay", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../../../lib/replayOverlay")>();
+  return {
+    ...actual,
+    loadReplayOverlay: (
+      ...args: Parameters<typeof actual.loadReplayOverlay>
+    ) => {
+      if (overlayFail.on) throw new Error("overlay boom");
+      return actual.loadReplayOverlay(...args);
+    },
+  };
 });
 
 import { GET } from "./route";
@@ -110,6 +125,26 @@ const trade = (cid: string, over: Partial<Trade>): Trade => ({
   transactionHash: `0x${Math.random().toString(16).slice(2)}`,
   ...over,
 });
+
+function seedOverlay(cid: string, t: number) {
+  const db = openDb(process.env.DASH_DB as string);
+  try {
+    db.prepare(
+      `INSERT INTO market_tilt_history (condition_id, ts, lead_outcome, minor_outcome, minor_net_usd, tilt_pct)
+       VALUES (?, ?, 'No', 'Yes', 6000, 0.8)`,
+    ).run(cid, t - 3600);
+    const day = (ts: number) => new Date(ts * 1000).toISOString().slice(0, 10);
+    db.prepare(
+      `INSERT INTO smart_positions_daily (day, condition_id, outcome_index, outcome, title, wallets, value_usd, cost_usd, size, snapshot_ts)
+       VALUES (?, ?, 0, 'Yes', 't', 3, 40000, 30000, 80000, ?)`,
+    ).run(day(t - 2 * DAY), cid, t - 2 * DAY);
+    db.prepare(
+      "INSERT INTO market_oi (snap_day, condition_id, value, read_at, neg_risk) VALUES (?, ?, 250000, ?, 0)",
+    ).run(day(t - DAY), cid, t - DAY);
+  } finally {
+    db.close();
+  }
+}
 
 function seedAlert(cid: string, ts: number, price = 0.55) {
   const db = openDb(process.env.DASH_DB as string);
@@ -397,6 +432,63 @@ describe("/api/market/[conditionId]/replay", () => {
       expect((await call(cid, "full", other)).res.status).toBe(429);
     } finally {
       process.env.PUBLIC_READONLY = "false";
+    }
+  });
+
+  it("叠层:两种视图都带上本地三张表的读数,按这一份的时间窗切好", async () => {
+    const cid = nextCid();
+    up.meta.mockResolvedValue(meta(cid));
+    const t = now();
+    up.fine.mockImplementation(async (_tok: string, s: number) => fineOk(s, t));
+    up.window.mockResolvedValue({ trades: [], truncated: false });
+    up.full.mockResolvedValue([{ t: t - 600, p: 0.4 }]);
+    seedOverlay(cid, t);
+
+    const { body } = await call(cid);
+    expect(body.view).toBe("7d");
+    expect(body.overlay).toMatchObject({
+      curveOutcome: "Yes",
+      otherOutcome: "No",
+      tiltUnsupported: null,
+      oiNegRisk: false,
+    });
+    // 领先的是 No(80%),曲线那一边 Yes 占 20%
+    expect(body.overlay.tilt).toHaveLength(1);
+    expect(body.overlay.tilt[0].share).toBeCloseTo(0.2, 10);
+    expect(body.overlay.holdings).toEqual([
+      expect.objectContaining({
+        curve: { valueUsd: 40_000, costUsd: 30_000, wallets: 3 },
+        other: null,
+      }),
+    ]);
+    expect(body.overlay.oi).toEqual([
+      expect.objectContaining({ ts: t - DAY, valueUsd: 250_000 }),
+    ]);
+
+    const full = await call(cid, "full");
+    expect(full.body.view).toBe("full");
+    expect(full.body.overlay.tilt).toHaveLength(1);
+  });
+
+  it("叠层读失败:只缺叠层(null),曲线照给", async () => {
+    const cid = nextCid();
+    up.meta.mockResolvedValue(meta(cid));
+    const t = now();
+    up.fine.mockImplementation(async (_tok: string, s: number) => fineOk(s, t));
+    up.window.mockResolvedValue({ trades: [], truncated: false });
+    overlayFail.on = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { res, body } = await call(cid);
+      expect(res.status).toBe(200);
+      expect(body.overlay).toBeNull();
+      expect(body.series.length).toBeGreaterThan(0);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("[replay] overlay failed"),
+      );
+    } finally {
+      overlayFail.on = false;
+      warn.mockRestore();
     }
   });
 });

@@ -914,7 +914,8 @@ export function toMarketResolution(
 
 // ---------------------------------------------------------------- 市场卡 · 复盘
 
-export type MarketReplay = MarketReplayBody;
+// 叠层(overlay,第二轮 U10)是站内专用的,对外的形状不带它。
+export type MarketReplay = Omit<MarketReplayBody, "overlay">;
 
 /** 复盘的对外形状与站内同名同义,这里逐字段抄一遍,站内再长字段也不外泄。 */
 export function toMarketReplay(b: MarketReplayBody): MarketReplay {

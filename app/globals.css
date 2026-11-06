@@ -2589,6 +2589,76 @@ tr:hover .copy-btn,
   width: max-content;
 }
 
+/* 市场卡 01 复盘图下的三条叠层窄带(第二轮 U10)。窄带的 SVG 不加横向留白:
+   宽度必须和上面的价格图一样,同一时刻才落在同一条竖线上。 */
+.replay-lanes {
+  margin-top: var(--s-2);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-btn);
+  background: var(--ww-surface);
+  overflow: hidden;
+}
+.replay-lanes__now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s-3);
+  padding: 6px 10px;
+  font-size: var(--t-sm);
+  color: var(--ww-text);
+  background: var(--ww-surface-muted);
+}
+.replay-lanes__now:focus-visible {
+  outline: 2px solid var(--ww-link-border);
+  outline-offset: -2px;
+}
+.replay-lanes__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.replay-lane {
+  border-top: 1px solid var(--ww-border);
+}
+.replay-lane__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s-2);
+  padding: 6px 10px 0;
+  font-size: var(--t-sm);
+}
+.replay-lane__name {
+  font-weight: 600;
+  color: var(--ww-text);
+}
+.replay-lane__value {
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+.replay-lane__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--ww-text-muted);
+}
+.replay-lane__empty,
+.replay-lane__note {
+  padding: 4px 10px 8px;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.replay-lane__note {
+  padding-top: 0;
+}
+.replay-lanes__toggle {
+  padding: var(--s-2) 10px;
+  border-top: 1px solid var(--ww-border);
+}
+
 /* 市场脉搏（/pulse）—— 异常分构成 chips：每个分量一条微型条 + 数值，
    「总分必须能看到组成」的最小可视化。 */
 .pulse-comps {

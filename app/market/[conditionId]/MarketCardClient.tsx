@@ -15,10 +15,24 @@ import {
   WalletLink,
 } from "../../ui";
 import { useLang } from "../../i18n";
+import { CombosSection } from "./CombosSection";
 import { OiTrendSection } from "./OiTrendSection";
+import { ReplayLanes } from "./ReplayLanes";
+import {
+  cursorFromPointer,
+  lastIndexAtOrBefore,
+  leaveCursor,
+  plotX,
+  REPLAY_PAD_L,
+  REPLAY_PAD_R,
+  REPLAY_W,
+  replayTicks,
+  timeLabel,
+} from "./replayLanes";
 import { SectionBar } from "./SectionBar";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
+import type { ReplayOverlay } from "../../../lib/replayOverlay";
 import type { ResolutionState, Verdict } from "../../../lib/resolutions";
 
 // 市场脉搏标签条(2026-08-31)。与 /pulse 的榜单行同一套视觉语言,刻意不另起
@@ -961,6 +975,13 @@ export default function MarketCard() {
           )}
         </div>
       </section>
+
+      {/* 08 这个市场出现在哪些组合单里(第二轮 U10) */}
+      <CombosSection
+        conditionId={conditionId}
+        slug={identity?.slug ?? null}
+        title={identity?.title ?? null}
+      />
     </main>
   );
 }
@@ -1009,6 +1030,8 @@ type ReplayData = {
   tradesError: string | null;
   tradeFloorUsd: number | null;
   tradeTiersUsd: number[] | null;
+  /** 叠层(分歧轨迹、聪明钱持仓、未平仓量);读失败为 null。 */
+  overlay: ReplayOverlay | null;
   error?: string;
 };
 
@@ -1049,11 +1072,6 @@ function tradeRadius(usd: number, tiers: number[]): number {
 const ZOOM_SEC = { "6h": 6 * 3600, "24h": 24 * 3600 } as const;
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
-// 本地时区(全站显示口径,见 app/ui.tsx LiveClock 的注释)。
-function timeLabel(ts: number): string {
-  const d = new Date(ts * 1000);
-  return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
 
 // 卡底图例的一枚:色点 + 类型名。名字不带 emoji —— 正文句子里不放 emoji
 // (readme §1),这里要的是「这个颜色是哪一类」,emoji 帮不上忙。
@@ -1115,6 +1133,8 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
   const [range, setRange] = useState<ReplayRange | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 价格图和下面三条窄带共用的一条竖线(时刻);null = 没在看某一时刻。
+  const [cursor, setCursor] = useState<number | null>(null);
 
   // want 为 null = 让服务端挑(有近 7 天就给近 7 天)。近 7 天的曲线没取到时
   // 服务端退回全程并带上原因,所以落到哪个视图以响应里的 view 为准。
@@ -1148,6 +1168,7 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
   };
 
   const pick = (r: ReplayRange) => {
+    setCursor(null);
     const need: ReplayView = r === "full" ? "full" : "7d";
     if (views[need]) setRange(r);
     else if (!loading) void load(need, r); // 正在拉的时候再点,不叠第二个请求
@@ -1278,6 +1299,19 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                     from={from}
                     to={to}
                     zoomed={zoom != null}
+                    cursor={cursor}
+                    onCursor={setCursor}
+                  />
+                )}
+                {d.series.length > 0 && d.overlay && (
+                  <ReplayLanes
+                    overlay={d.overlay}
+                    view={d.view}
+                    from={from}
+                    to={to}
+                    series={d.series}
+                    cursor={cursor}
+                    onCursor={setCursor}
                   />
                 )}
               </div>
@@ -1315,6 +1349,20 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   {t("1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程")}
                 </div>
               )}
+              {/* 三条叠层窄带的口径:各自一根纵轴,不和价格比高低。 */}
+              {d.series.length > 0 && d.overlay && (
+                <div>
+                  {t(
+                    "下面三条带和价格共用一条时间轴、各自一根纵轴：分歧轨迹是近 {h} 小时单笔 ≥ {floor} 的成交里，聪明钱按质量加权的净买押在 {o} 的占比，每 5 分钟一行；持仓是每天最后一张快照里 ≥ {n} 个池内钱包持有的一边；未平仓量每天 UTC 0 点后读一次。全是本站自己攒的读数，不多打上游，只是展示，不进信号与战绩。",
+                    {
+                      h: d.overlay.rules.tiltWindowSec / 3600,
+                      floor: `$${fmtUsd(d.overlay.rules.tiltTradeFloorUsd)}`,
+                      o: d.outcome ?? "index 0",
+                      n: d.overlay.rules.holdingsMinWallets,
+                    },
+                  )}
+                </div>
+              )}
               {d.view === "7d" && d.earlierMarkers > 0 && (
                 <div>
                   {t("另有 {n} 条更早的本站告警，切到「全程」看", {
@@ -1334,6 +1382,11 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
               )}
               {d.seriesTruncated && (
                 <div style={warn}>{t("曲线有一段没拿全，中间可能有缺口")}</div>
+              )}
+              {d.series.length > 0 && d.overlay == null && (
+                <div style={warn}>
+                  {t("叠层（分歧轨迹、持仓、未平仓量）没读出来，图上只有价格")}
+                </div>
               )}
               {d.markersCapped &&
                 !(d.view === "7d" && d.earlierMarkers > 0) && (
@@ -1418,16 +1471,22 @@ function ReplayChart({
   from,
   to,
   zoomed,
+  cursor,
+  onCursor,
 }: {
   d: ReplayData;
   from: number;
   to: number;
   zoomed: boolean;
+  /** 和下面三条窄带共用的竖线(时刻)。 */
+  cursor: number | null;
+  onCursor: (ts: number | null) => void;
 }) {
   const { t } = useLang();
-  const W = 720;
+  // 横向几何和下面的叠层窄带是同一份(./replayLanes),同一时刻落在同一条竖线上。
+  const W = REPLAY_W;
   const H = 220;
-  const PAD = { l: 42, r: 10, t: 10, b: 22 };
+  const PAD = { l: REPLAY_PAD_L, r: REPLAY_PAD_R, t: 10, b: 22 };
   const t0 = from;
   const t1 = Math.max(to, t0 + 1);
   const inWin = (ts: number) => ts >= t0 && ts <= t1;
@@ -1464,8 +1523,7 @@ function ReplayChart({
   const yMin = Math.max(0, Math.min(...ys) - 0.05);
   const yMax = Math.min(1, Math.max(...ys) + 0.05);
   // 曲线的点不夹:邻点落在框外,由 clipPath 剪;标记、圈和刻度夹到框内。
-  const xRaw = (ts: number) =>
-    PAD.l + ((ts - t0) / (t1 - t0)) * (W - PAD.l - PAD.r);
+  const xRaw = (ts: number) => plotX(ts, t0, t1);
   const x = (ts: number) => xRaw(Math.min(Math.max(ts, t0), t1));
   const y = (p: number) =>
     PAD.t +
@@ -1481,8 +1539,14 @@ function ReplayChart({
     const hm = `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
     return span >= 2 * 86_400 ? md : span > 6 * 3600 ? `${md} ${hm}` : hm;
   };
-  const ticks = [t0, t0 + span / 3, t0 + (2 * span) / 3, t1];
+  const ticks = replayTicks(t0, t1);
   const anchors = ["start", "middle", "middle", "end"] as const;
+  // 竖线所在时刻的价格:最后一个不晚于它的点。
+  const ci =
+    cursor != null ? lastIndexAtOrBefore(d.series, cursor, (s) => s.t) : -1;
+  const cursorPrice = ci >= 0 ? d.series[ci].p : null;
+  const move = (e: React.PointerEvent<SVGSVGElement>) =>
+    onCursor(cursorFromPointer(e, t0, t1));
   return (
     // 图表区:1px 边 + 圆角 8(§4),不再套一层卡 —— 外面已经是 01 段那张卡了
     <div
@@ -1498,6 +1562,10 @@ function ReplayChart({
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label="market replay"
+        style={{ display: "block", touchAction: "pan-y" }}
+        onPointerMove={move}
+        onPointerDown={move}
+        onPointerLeave={(e) => leaveCursor(e, onCursor)}
       >
         <defs>
           <clipPath id="replay-plot">
@@ -1597,6 +1665,30 @@ function ReplayChart({
             </title>
           </circle>
         ))}
+        {/* 和下面窄带同一条竖线;点落在那一刻的价格上。 */}
+        {cursor != null && (
+          <g pointerEvents="none">
+            <line
+              x1={x(cursor)}
+              x2={x(cursor)}
+              y1={PAD.t}
+              y2={H - PAD.b}
+              stroke="var(--ww-text-muted)"
+              strokeWidth={1}
+              opacity={0.6}
+            />
+            {cursorPrice != null && (
+              <circle
+                cx={x(cursor)}
+                cy={y(cursorPrice)}
+                r={3.5}
+                fill="currentColor"
+                stroke="var(--ww-surface)"
+                strokeWidth={1.5}
+              />
+            )}
+          </g>
+        )}
       </svg>
     </div>
   );

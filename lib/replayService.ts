@@ -19,6 +19,7 @@ import {
   type FinePoint,
 } from "./priceHistoryV2";
 import { createPromiseCache } from "./promiseCache";
+import { loadReplayOverlay, type ReplayOverlay } from "./replayOverlay";
 
 // 市场复盘的取数与组装(2026-11-03 从路由里搬出)。站内 /api/market/[cid]/replay
 // 与对外 /api/market-card/[cid]/replay 共用这一份:三个上游缓存(全程曲线、
@@ -32,6 +33,11 @@ import { createPromiseCache } from "./promiseCache";
 //   - full:CLOB 的 10 分钟曲线,一次请求,10 分钟缓存(已结算市场的曲线不可
 //     变,重复浏览近乎免费)。
 // 两种都只用于展示,告警成绩仍按 CLOB 价格算。
+//
+// 叠层(第二轮 U10,2026-11-06):两种视图都顺手读三张本地表(分歧轨迹、聪明钱持仓
+// 存档、未平仓量,lib/replayOverlay),按这一份的时间窗切好放进 overlay,零上游。
+// 读失败只缺叠层,不影响曲线。对外投影(lib/contractViews toMarketReplay)逐字段抄,
+// 不带它。
 
 export type ReplayView = "7d" | "full";
 
@@ -71,6 +77,25 @@ const tradesCache = createPromiseCache<TradeOverlay>(FINE_TTL_MS, 64);
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** 叠层读失败只记日志,曲线照给。 */
+function overlayFor(
+  db: DB,
+  conditionId: string,
+  window: { startTs: number; endTs: number },
+  meta: {
+    curveOutcome: string | null;
+    otherOutcome: string | null;
+    binary: boolean;
+  },
+): ReplayOverlay | null {
+  try {
+    return loadReplayOverlay(db, conditionId, { ...window, ...meta });
+  } catch (e) {
+    console.warn(`[replay] overlay failed: ${errText(e)}`);
+    return null;
+  }
+}
+
 /** 复盘的响应体(站内页面与对外投影共用)。价格一律是 outcomeIndex 0 的坐标。 */
 export interface MarketReplayBody {
   conditionId: string;
@@ -100,6 +125,8 @@ export interface MarketReplayBody {
   tradesError: string | null;
   tradeFloorUsd: number | null;
   tradeTiersUsd: number[] | null;
+  /** 叠层(分歧轨迹、聪明钱持仓、未平仓量);读失败为 null。站内专用。 */
+  overlay: ReplayOverlay | null;
 }
 
 export type ReplayResult =
@@ -197,6 +224,9 @@ export async function buildMarketReplay(
         markers[0]?.ts ?? Infinity,
         trades?.[0]?.ts ?? Infinity,
       );
+      const startTs = Number.isFinite(first)
+        ? Math.max(win.startTs, first)
+        : win.startTs;
       return {
         ok: true,
         degraded: tradesError != null,
@@ -205,9 +235,7 @@ export async function buildMarketReplay(
           view: "7d",
           fineError: null,
           bucketSec: FINE_BUCKET_SEC,
-          startTs: Number.isFinite(first)
-            ? Math.max(win.startTs, first)
-            : win.startTs,
+          startTs,
           endTs: win.endTs,
           series: win.points,
           seriesTruncated: win.truncated,
@@ -221,6 +249,16 @@ export async function buildMarketReplay(
           tradeFloorUsd: floorUsd,
           tradeTiersUsd:
             floorUsd < WHALE_TIER_USD ? [floorUsd, WHALE_TIER_USD] : [floorUsd],
+          overlay: overlayFor(
+            db,
+            conditionId,
+            { startTs, endTs: win.endTs },
+            {
+              curveOutcome: base.outcome,
+              otherOutcome: meta?.outcomes?.[1] ?? null,
+              binary: base.binary,
+            },
+          ),
         },
       };
     }
@@ -259,6 +297,16 @@ export async function buildMarketReplay(
       tradesError: null,
       tradeFloorUsd: null,
       tradeTiersUsd: null,
+      overlay: overlayFor(
+        db,
+        conditionId,
+        { startTs, endTs },
+        {
+          curveOutcome: base.outcome,
+          otherOutcome: meta?.outcomes?.[1] ?? null,
+          binary: base.binary,
+        },
+      ),
     },
   };
 }
