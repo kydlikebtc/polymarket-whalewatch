@@ -65,7 +65,7 @@ export function markSeenBatch(db: DB, rows: { key: string; ts: number }[]) {
 // removes the OLDEST rows (a >7d-idle db prunes to empty, which
 // computeMinTimestamp already treats as a cold start at "now").
 const PRUNE_DAY_KEY = "seen_prune_last_day";
-const PRUNE_RETENTION_SEC = 7 * 86_400;
+export const PRUNE_RETENTION_SEC = 7 * 86_400;
 
 // Day-gated via a config marker (same pattern as maybeDailySeed's day key).
 // Returns rows removed, or null when today's prune already ran. The marker is

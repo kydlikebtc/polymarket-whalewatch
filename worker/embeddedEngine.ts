@@ -63,6 +63,7 @@ import {
   runSettlementCrosscheck,
 } from "../lib/settlementCrosscheck";
 import { MARKOUT_RULES, runMarkoutCrosscheck } from "../lib/markoutCrosscheck";
+import { maybeMeasureStorage, runLogLine } from "../lib/storageLedger";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1004,6 +1005,28 @@ export function startAlertEngine(): void {
   }
   // 340s 首跑:排在结算口径核对(320s)之后。
   setTimeout(markoutCrosscheckLoop, 340_000);
+
+  // --- 存储台账(/manage「健康度」页,第二轮 U18,2026-11-06) ----------------------
+  // 每小时问一次「今天量了没有」:没量就给每张表数行数、用 dbstat 量体积(连索引),再记下
+  // 库文件、WAL、备份目录和磁盘余量,一天一份存进台账(lib/storageLedger.ts,留 90 天)。
+  // 纯本地读,零上游;表与表之间让出事件循环。整体出错不记这一天,下一个小时再试。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同。台账页按最近一次测量的时刻自己判旧(36 小时)。
+  const STORAGE_TICK_MS = 60 * 60_000;
+  async function storageLedgerLoop() {
+    try {
+      const r = await maybeMeasureStorage(db);
+      if (r) {
+        if (r.failed > 0) console.warn(runLogLine(r));
+        else console.log(runLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] storage ledger failed", e);
+    }
+    setTimeout(storageLedgerLoop, STORAGE_TICK_MS);
+  }
+  // 360s 首跑:排在 markout 价格源核对(340s)之后。
+  setTimeout(storageLedgerLoop, 360_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

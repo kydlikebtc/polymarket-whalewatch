@@ -38,6 +38,34 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — How big the database is, and whether old rows get cleared (「存储台账」)
+
+Round two added three archives that keep history the upstream does not (the daily holdings board for 180 days,
+combo fills for 90, open interest for 35), and whether to archive the whole trade stream is waiting on numbers for
+how fast the database grows. Nothing showed those numbers, or whether the pruning each loop does actually runs.
+This batch measures the database once a day and shows it on `/manage`. Local reads only, zero upstream; no
+published number changes and no pruning changes.
+
+- **Measurement.** `lib/storageLedger.ts` measures once per UTC day: rows per table (`COUNT(*)`), bytes per table
+  together with its indexes (the page sizes SQLite's `dbstat` gives for each B-tree), the oldest row of each table
+  that has a retention period, page size, page count and free pages, the size of the main file and of the WAL, the
+  daily backups (how many, how big) and free disk space. The engine asks every hour, the first time about 6 minutes
+  after it starts, and hands the event loop back between tables, as the site runs in the same process. A table that
+  fails to measure is recorded with its error and the others go on.
+- **Ledger.** Two new tables, `storage_ledger` (one row per table per day) and `storage_ledger_runs` (one per day),
+  kept 90 days. Growth is measured against the run 7 days earlier, or the earliest one while the ledger is younger,
+  and only once two runs are at least 12 hours apart; a table that did not exist then counts from zero.
+- **Retention.** Twelve tables with a retention period, the three archives first, each named with the loop that
+  prunes it. The age of the oldest row reads as filling (with a rough size for when the period is full), full (95%
+  of the period or more), or overdue, in amber, once it is more than 3 days past the period.
+- **Where it shows.** A 存储台账 card on the `/manage` 健康度 tab, read through `GET /api/admin/storage` (admin token).
+  The route only reads the ledger and never measures. The card says so when the ledger is more than 36 hours old.
+  Nothing public, and no alert, signal or record reads it.
+- **Docs.** ARCHITECTURE.md (the module, the loop table, the data model), the table count in both READMEs, and the
+  `/manage` part of the feature guide.
+
+**Report only.** Two new tables (now 94); the suite is now 4109 tests across 333 files.
+
 ### 2026-11-06 — The new pages on a phone, and when they fail (「新页面体验统一」)
 
 The screens added since 11-03 (holdings board and moves, combo radar, the open-interest board, the settlement

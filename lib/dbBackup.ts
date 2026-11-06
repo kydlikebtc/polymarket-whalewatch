@@ -115,7 +115,7 @@ export async function maybeDailyBackup(
   return { file: dest, pruned };
 }
 
-function deriveBackupDir(dbPath: string): string | null {
+export function deriveBackupDir(dbPath: string): string | null {
   if (!dbPath || dbPath === ":memory:") return null;
   return path.join(path.dirname(path.resolve(dbPath)), "backups");
 }

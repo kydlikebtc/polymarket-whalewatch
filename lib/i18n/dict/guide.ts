@@ -420,8 +420,8 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 运营管理
   "站长驾驶舱——信号线、投递通道、密钥与阈值重推，全在令牌门后。":
     "The operator's cockpit — signal lines, delivery channels, keys and threshold re-derivation, all behind the token gate.",
-  "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪），以及持仓信号验证、结算口径核对、markout 价格源核对三份只读报告。":
-    "Signal-line and pipeline overviews, the routing matrix, alert rules, Telegram targets, 𝕏 accounts, API-key and webhook management, market-depth-card budget, walk-forward threshold re-derivation (🧪), and three read-only reports: holdings signal validation, the settlement source cross-check and the markout price-source cross-check.",
+  "信号线与管线总览、路由矩阵、告警规则、Telegram 目标、𝕏 账号、API key 与 webhook 管理、市场深度卡预算、walk-forward 阈值重推（🧪），持仓信号验证、结算口径核对、markout 价格源核对三份只读报告，以及健康度页的存储台账。":
+    "Signal-line and pipeline overviews, the routing matrix, alert rules, Telegram targets, 𝕏 accounts, API-key and webhook management, market-depth-card budget, walk-forward threshold re-derivation (🧪), three read-only reports (holdings signal validation, the settlement source cross-check and the markout price-source cross-check), and the storage ledger on the health tab.",
   "整页在管理令牌门后（页面结构本身就是运营情报）；唯一例外是引擎健康度——它公开在 /status。":
     "The whole page sits behind the admin-token gate (the page structure itself is operational intelligence); the one exception is engine health — public on /status.",
   "输入 ADMIN_TOKEN 解锁（只存本浏览器）；顶部状态条异常项可一键跳到对应区块。":
@@ -432,6 +432,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The settlement source cross-check compares every market this site settled from gamma with Polymarket v2's on-chain resolution record and token settlement prices, counting mismatches and delays. Like holdings signal validation, it only reports: whether to switch the settlement source, or to let the holdings board send signals, is decided by a person who has read it.",
   "markout 价格源核对把本站发布过的 markout（告警的 10 分钟、1 小时、24 小时市价，跟单仓的形成价和形成后市价，都取自 CLOB）用 Polymarket v2 的 1 分钟价格再取一遍，数差多少、命中率和跟单读数会不会变；v2 的 1 分钟数据只留约 7 天，更早的读数核对不了。它同样只出报告，换不换价格源由人看了再定。":
     "The markout price-source cross-check reads every markout this site has published (an alert's 10-minute, 1-hour and 24-hour prices, a follow position's formation price and the prices after it, all from CLOB) again from Polymarket v2's 1-minute prices, counting how far apart they are and whether the hit rates and follow readings would change; v2 keeps 1-minute data for only about 7 days, so older readings cannot be checked. It only reports too: whether to switch the price source is decided by a person who has read it.",
+  "存储台账每天量一次每张表的行数和体积（连索引），和 7 天前那次比出增速，再看有保留期的表最老一行有多老：持仓按天存档（180 天）、组合单（90 天）、未平仓量（35 天）三张存档表排在最前，超出保留期 3 天以上标琥珀。只读本地库，零上游，不改任何清理。":
+    "The storage ledger measures each table's rows and size (indexes included) once a day, compares them with the measurement 7 days earlier, and shows how old the oldest row is in each table with a retention period: the three archives (holdings by day, 180 days; combos, 90; open interest, 35) come first, and a table more than 3 days past its retention turns amber. It reads only the local database, makes no upstream requests and changes no pruning.",
   "「Workers Builds」类外部集成红灯与本站引擎健康无关——引擎状态只看 /status。":
     'Red lights from external integrations like "Workers Builds" have nothing to do with engine health — for the engine, /status is the only reference.',
 

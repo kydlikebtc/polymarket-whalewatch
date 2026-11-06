@@ -158,7 +158,7 @@ const DEFAULT_FRESH_SEC = 900;
 
 // 保留期与 MARKOUT_MAX_AGE_SEC(runFollowCycle 内,7 天)同量级:快照只服务
 // 下一轮 C2 判定,没有 7 天之外的价值,轮末顺手清理,不单独起定时任务。
-const TILT_HISTORY_RETENTION_SEC = 7 * 86400;
+export const TILT_HISTORY_RETENTION_SEC = 7 * 86400;
 
 /**
  * 读上一轮各市场的 tilt 快照:每个 condition_id 只取 ts 最大的那一条 ——
