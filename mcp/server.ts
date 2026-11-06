@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.7" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.8" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。

@@ -1,0 +1,8114 @@
+{
+  "contractDate": "2026-11-06",
+  "schemas": {
+    "AccumBuy": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ts",
+        "usd",
+        "price"
+      ]
+    },
+    "AccumGroup": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "buyUsd": {
+          "type": "number"
+        },
+        "sellUsd": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "buyCount": {
+          "type": "number"
+        },
+        "sellCount": {
+          "type": "number"
+        },
+        "maxSingleBuyUsd": {
+          "type": "number"
+        },
+        "buyShares": {
+          "type": "number"
+        },
+        "sellShares": {
+          "type": "number"
+        },
+        "netShares": {
+          "type": "number"
+        },
+        "exposureUsd": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "firstTs": {
+          "type": "number"
+        },
+        "lastTs": {
+          "type": "number"
+        },
+        "buys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AccumBuy"
+          }
+        },
+        "hedgeSuspect": {
+          "type": "boolean"
+        },
+        "hedgeAdjustedNetUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flipRate": {
+          "type": "number"
+        },
+        "mmSuspect": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "wallet",
+        "conditionId",
+        "outcome",
+        "outcomeIndex",
+        "title",
+        "slug",
+        "eventSlug",
+        "buyUsd",
+        "sellUsd",
+        "netUsd",
+        "buyCount",
+        "sellCount",
+        "maxSingleBuyUsd",
+        "buyShares",
+        "sellShares",
+        "netShares",
+        "exposureUsd",
+        "avgBuyPrice",
+        "firstTs",
+        "lastTs",
+        "buys",
+        "hedgeSuspect",
+        "hedgeAdjustedNetUsd",
+        "flipRate",
+        "mmSuspect"
+      ]
+    },
+    "ApiError": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "description": "人读的说明;别按文案做分支,按 HTTP 状态码分支。"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "description": "错误响应体(400 / 401 / 403 / 404 / 429 / 500 / 502 / 503)。"
+    },
+    "ApiKeyTier": {
+      "type": "string",
+      "x-extensible-enum": [
+        "delayed",
+        "realtime"
+      ]
+    },
+    "BigWinnerBacktrack": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "flagged",
+            "missed",
+            "unconfirmed"
+          ]
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "x-extensible-enum": [
+                "alert",
+                "consensus",
+                "holdings"
+              ]
+            },
+            "at": {
+              "type": "number"
+            },
+            "price": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "at",
+            "price"
+          ]
+        },
+        "leadSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "alert": {
+              "type": "number"
+            },
+            "consensus": {
+              "type": "number"
+            },
+            "holdings": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "alert",
+            "consensus",
+            "holdings"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "outcomeIndex",
+        "first",
+        "leadSec",
+        "counts"
+      ],
+      "description": "本站在结算前有没有报过(2026-11-04)。status 与 source 都是**开放集**:今天各三个值,将来回溯多一种来源就多一个值 —— 未知值请当成「有记录、不认识来源」,别拒收。"
+    },
+    "BigWinnerRow": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "x-extensible-enum": [
+            "combo",
+            "market"
+          ]
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pnlUsd": {
+          "type": "number"
+        },
+        "costUsd": {
+          "type": "number"
+        },
+        "payoutUsd": {
+          "type": "number"
+        },
+        "resolvedAt": {
+          "type": "number"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        },
+        "backtrack": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BigWinnerBacktrack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rank",
+        "kind",
+        "wallet",
+        "name",
+        "pnlUsd",
+        "costUsd",
+        "payoutUsd",
+        "resolvedAt",
+        "conditionId",
+        "eventSlug",
+        "title",
+        "reading",
+        "backtrack"
+      ]
+    },
+    "BigWinnersLeads": {
+      "type": "object",
+      "properties": {
+        "logged": {
+          "type": "number"
+        },
+        "matured": {
+          "type": "number"
+        },
+        "passed": {
+          "type": "number"
+        },
+        "since": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "checkDays": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "logged",
+        "matured",
+        "passed",
+        "since",
+        "checkDays"
+      ]
+    },
+    "BigWinnersNewFace": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "number"
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pnlUsd": {
+          "type": "number"
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "rank",
+        "wallet",
+        "name",
+        "pnlUsd",
+        "reading"
+      ]
+    },
+    "BigWinnersResponse": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "x-extensible-enum": [
+            "day",
+            "week"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "x-extensible-enum": [
+            "combos",
+            "esports",
+            "overall"
+          ]
+        },
+        "fetchedAt": {
+          "type": "number"
+        },
+        "winners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/BigWinnerRow"
+          }
+        },
+        "droppedStale": {
+          "type": "number"
+        },
+        "board": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "size": {
+              "type": "number"
+            },
+            "inPool": {
+              "type": "number"
+            },
+            "newFaces": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/BigWinnersNewFace"
+              }
+            }
+          },
+          "required": [
+            "size",
+            "inPool",
+            "newFaces"
+          ]
+        },
+        "holdingsArchiveFrom": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "leads": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BigWinnersLeads"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "period",
+        "category",
+        "fetchedAt",
+        "winners",
+        "droppedStale",
+        "board",
+        "holdingsArchiveFrom",
+        "leads",
+        "updatedAt",
+        "notice"
+      ],
+      "description": "GET /api/big-winners 的响应体(§18):大赢家 × 本站读数。"
+    },
+    "BusCatalogEntry": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "threshold": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "threshold"
+      ]
+    },
+    "BusEventV1": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "event": {
+          "type": "string",
+          "x-extensible-enum": [
+            "bus"
+          ]
+        },
+        "id": {
+          "type": "number"
+        },
+        "bus": {
+          "$ref": "#/components/schemas/BusSignal"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "event",
+        "id",
+        "bus",
+        "notice"
+      ]
+    },
+    "BusSignal": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "sourceType": {
+          "type": "string"
+        },
+        "dedupKey": {
+          "type": "string"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "netUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wallets": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "wallet": {
+                "type": "string"
+              },
+              "netUsd": {
+                "type": "number"
+              },
+              "avgPrice": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "wallet",
+              "netUsd",
+              "avgPrice"
+            ]
+          }
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "emittedAt": {
+          "type": "number"
+        },
+        "gamePhase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gameStartTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sourceType",
+        "dedupKey",
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "netUsd",
+        "avgPrice",
+        "walletCount",
+        "wallets",
+        "payload",
+        "emittedAt",
+        "gamePhase",
+        "gameStartTs"
+      ],
+      "description": "① 原始事件的一条(§7)。webhook 的 `bus` 事件体里嵌的是同一个形状。"
+    },
+    "CalibrationBand": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "type": "string"
+        },
+        "lo": {
+          "type": "number"
+        },
+        "hi": {
+          "type": "number"
+        },
+        "n": {
+          "type": "number"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "wins": {
+          "type": "number"
+        },
+        "observed": {
+          "type": "number"
+        },
+        "implied": {
+          "type": "number"
+        },
+        "gap": {
+          "type": "number"
+        },
+        "ciLo": {
+          "type": "number"
+        },
+        "ciHi": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "band",
+        "lo",
+        "hi",
+        "n",
+        "markets",
+        "wins",
+        "observed",
+        "implied",
+        "gap",
+        "ciLo",
+        "ciHi"
+      ]
+    },
+    "CalibrationGroup": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "n": {
+          "type": "number"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "bands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CalibrationBand"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "n",
+        "markets",
+        "bands"
+      ]
+    },
+    "CalibrationReport": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "totalN": {
+          "type": "number"
+        },
+        "totalMarkets": {
+          "type": "number"
+        },
+        "overall": {
+          "$ref": "#/components/schemas/CalibrationGroup"
+        },
+        "byCategory": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CalibrationGroup"
+          }
+        }
+      },
+      "required": [
+        "updatedAt",
+        "totalN",
+        "totalMarkets",
+        "overall",
+        "byCategory"
+      ]
+    },
+    "CalibrationResponse": {
+      "$ref": "#/components/schemas/CalibrationReport",
+      "description": "GET /api/calibration 的响应体(§13):市场校准研究。"
+    },
+    "CardHistoryRow": {
+      "type": "object",
+      "properties": {
+        "won": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price1h": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price24h": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "foldKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "won",
+        "price1h",
+        "price24h",
+        "resolved",
+        "foldKey",
+        "type",
+        "createdAt",
+        "title",
+        "outcome",
+        "side",
+        "usd",
+        "price",
+        "eventSlug"
+      ]
+    },
+    "ComboRadarFill": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "txHash": {
+          "type": "string"
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "side": {
+          "type": "string",
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ]
+        },
+        "shares": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "ts": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string"
+        },
+        "comboId": {
+          "type": "string"
+        },
+        "pick": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "no",
+            "yes"
+          ]
+        },
+        "result": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "lost",
+            "open",
+            "partial",
+            "won"
+          ]
+        },
+        "legsResolved": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "legsAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "legsProduct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "legs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/ComboRadarLeg"
+          }
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "key",
+        "txHash",
+        "wallet",
+        "name",
+        "side",
+        "shares",
+        "price",
+        "usd",
+        "ts",
+        "title",
+        "comboId",
+        "pick",
+        "result",
+        "legsResolved",
+        "legsAt",
+        "legsProduct",
+        "legs",
+        "reading"
+      ]
+    },
+    "ComboRadarLeg": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "eventTitle": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "description": "上游原样(开放集):OPEN / RESOLVED_WIN / RESOLVED_LOSS / RESOLVED_PARTIAL / …"
+        },
+        "resolvedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "conditionId",
+        "outcome",
+        "outcomeIndex",
+        "question",
+        "slug",
+        "eventSlug",
+        "eventTitle",
+        "endDate",
+        "status",
+        "resolvedAt",
+        "price"
+      ]
+    },
+    "ComboRadarMarket": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "eventTitle": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "combos": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "topOutcome": {
+          "type": "string"
+        },
+        "topOutcomeCombos": {
+          "type": "number"
+        },
+        "topPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "topStatus": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "conditionId",
+        "question",
+        "eventTitle",
+        "slug",
+        "eventSlug",
+        "endDate",
+        "combos",
+        "wallets",
+        "usd",
+        "topOutcome",
+        "topOutcomeCombos",
+        "topPrice",
+        "topStatus"
+      ]
+    },
+    "ComboRadarRecord": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ComboRadarRecordGroup"
+          }
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "counted": {
+              "type": "number"
+            },
+            "partial": {
+              "type": "number"
+            },
+            "pending": {
+              "type": "number"
+            },
+            "overdue": {
+              "type": "number"
+            },
+            "unobservable": {
+              "type": "number"
+            },
+            "noYesBuy": {
+              "type": "number"
+            },
+            "noLegs": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "counted",
+            "partial",
+            "pending",
+            "overdue",
+            "unobservable",
+            "noYesBuy",
+            "noLegs"
+          ]
+        }
+      },
+      "required": [
+        "groups",
+        "counts"
+      ]
+    },
+    "ComboRadarRecordGroup": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "all / legs2 / legs3 / legs4 / legs5plus / sameGame / crossGame / mixed(开放集)。"
+        },
+        "combos": {
+          "type": "number"
+        },
+        "hits": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "hitRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lo": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hi": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "verdict": {
+          "$ref": "#/components/schemas/ComboRadarVerdict"
+        },
+        "product": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ComboRadarRecordProduct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "combos",
+        "hits",
+        "days",
+        "hitRate",
+        "lo",
+        "hi",
+        "avgPrice",
+        "verdict",
+        "product"
+      ]
+    },
+    "ComboRadarRecordProduct": {
+      "type": "object",
+      "properties": {
+        "combos": {
+          "type": "number"
+        },
+        "hits": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "hitRate": {
+          "type": "number"
+        },
+        "lo": {
+          "type": "number"
+        },
+        "hi": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": "number"
+        },
+        "avgProduct": {
+          "type": "number"
+        },
+        "verdict": {
+          "$ref": "#/components/schemas/ComboRadarVerdict"
+        }
+      },
+      "required": [
+        "combos",
+        "hits",
+        "days",
+        "hitRate",
+        "lo",
+        "hi",
+        "avgPrice",
+        "avgProduct",
+        "verdict"
+      ]
+    },
+    "ComboRadarResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ComboRadarRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "all",
+            "open",
+            "settled"
+          ],
+          "description": "回显:实际生效的 status 参数。"
+        },
+        "minUsd": {
+          "type": "number",
+          "description": "回显:实际生效的 minUsd 参数。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按钱包筛时的地址(小写),不筛为 null。"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按腿的市场筛时的 conditionId(小写),不筛为 null。"
+        },
+        "day": {
+          "$ref": "#/components/schemas/ComboRadarSummary",
+          "description": "近 24 小时概况,不受筛选影响。"
+        },
+        "total": {
+          "type": "number",
+          "description": "窗口内符合筛选的成交笔数(fills 只给前一段)。"
+        },
+        "fills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ComboRadarFill"
+          }
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ComboRadarMarket"
+          }
+        },
+        "pendingLegs": {
+          "type": "number",
+          "description": "收录了但还没查到腿的笔数。"
+        },
+        "record": {
+          "$ref": "#/components/schemas/ComboRadarRecord"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/ComboRadarRules"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "run",
+        "stale",
+        "status",
+        "minUsd",
+        "wallet",
+        "conditionId",
+        "day",
+        "total",
+        "fills",
+        "markets",
+        "pendingLegs",
+        "record",
+        "rules",
+        "notice"
+      ],
+      "description": "GET /api/combo-radar 的响应体(§18):大额组合单(串关)成交,读物,不是信号。"
+    },
+    "ComboRadarRules": {
+      "type": "object",
+      "properties": {
+        "collectMinUsd": {
+          "type": "number"
+        },
+        "viewDays": {
+          "type": "number"
+        },
+        "marketMinCombos": {
+          "type": "number"
+        },
+        "productMaxLagMin": {
+          "type": "number"
+        },
+        "staleAfterMin": {
+          "type": "number"
+        },
+        "keepDays": {
+          "type": "number"
+        },
+        "recordGraceDays": {
+          "type": "number"
+        },
+        "recordWindowDays": {
+          "type": "number"
+        },
+        "recordMinDays": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "collectMinUsd",
+        "viewDays",
+        "marketMinCombos",
+        "productMaxLagMin",
+        "staleAfterMin",
+        "keepDays",
+        "recordGraceDays",
+        "recordWindowDays",
+        "recordMinDays"
+      ],
+      "description": "组合单雷达的口径数字(§18)。"
+    },
+    "ComboRadarRun": {
+      "type": "object",
+      "properties": {
+        "finishedAt": {
+          "type": "number"
+        },
+        "lastOkAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最近一次成功读到成交流的时刻。"
+        },
+        "gap": {
+          "type": "boolean",
+          "description": "上一轮翻满页数还没接上:中间可能漏了一段组合单。"
+        }
+      },
+      "required": [
+        "finishedAt",
+        "lastOkAt",
+        "gap"
+      ]
+    },
+    "ComboRadarSummary": {
+      "type": "object",
+      "properties": {
+        "fills": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "payout": {
+          "type": "number"
+        },
+        "biggest": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "usd": {
+              "type": "number"
+            },
+            "shares": {
+              "type": "number"
+            },
+            "wallet": {
+              "type": "string"
+            },
+            "ts": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "usd",
+            "shares",
+            "wallet",
+            "ts"
+          ]
+        }
+      },
+      "required": [
+        "fills",
+        "wallets",
+        "usd",
+        "payout",
+        "biggest"
+      ]
+    },
+    "ComboRadarVerdict": {
+      "type": "string",
+      "x-extensible-enum": [
+        "above",
+        "below",
+        "inside",
+        "thin"
+      ],
+      "description": "一个价格和全中率 95% 区间比的读数;thin = 定输赢的天数不够,不下结论。"
+    },
+    "ConsensusGroup": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "asset": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConsensusWallet"
+          }
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "totalNetUsd": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "firstTs": {
+          "type": "number"
+        },
+        "lastTs": {
+          "type": "number"
+        },
+        "formationTs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "outcome",
+        "title",
+        "slug",
+        "eventSlug",
+        "asset",
+        "outcomeIndex",
+        "wallets",
+        "walletCount",
+        "totalNetUsd",
+        "avgBuyPrice",
+        "firstTs",
+        "lastTs",
+        "formationTs"
+      ]
+    },
+    "ConsensusWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "buyCount": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "qualifiedTs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "wallet",
+        "netUsd",
+        "buyCount",
+        "avgBuyPrice",
+        "score",
+        "winRate",
+        "qualifiedTs"
+      ]
+    },
+    "ContinuityDay": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/components/schemas/ContinuityDayStatus"
+        },
+        "cycles": {
+          "type": "number"
+        },
+        "maxGapSec": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "day",
+        "status",
+        "cycles",
+        "maxGapSec"
+      ]
+    },
+    "ContinuityDayStatus": {
+      "type": "string",
+      "x-extensible-enum": [
+        "covered",
+        "gap",
+        "partial",
+        "pending",
+        "pre"
+      ]
+    },
+    "ContinuityReport": {
+      "type": "object",
+      "properties": {
+        "gateDays": {
+          "type": "number"
+        },
+        "tolSec": {
+          "type": "number"
+        },
+        "recordStartDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ContinuityDay"
+          }
+        },
+        "streakDays": {
+          "type": "number"
+        },
+        "streakStartDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "streakClipped": {
+          "type": "boolean"
+        },
+        "todayCoveredSoFar": {
+          "type": "boolean"
+        },
+        "gateReached": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gateDays",
+        "tolSec",
+        "recordStartDay",
+        "days",
+        "streakDays",
+        "streakStartDay",
+        "streakClipped",
+        "todayCoveredSoFar",
+        "gateReached"
+      ]
+    },
+    "ContinuityResponse": {
+      "$ref": "#/components/schemas/ContinuityReport",
+      "description": "GET /api/continuity 的响应体(§13):逐日数据覆盖与 30 天不间断起算时钟。"
+    },
+    "ConvictionCategory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "components": {
+          "$ref": "#/components/schemas/ConvictionComponents"
+        },
+        "volumeUsd": {
+          "type": "number"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "volBaselineDays": {
+          "type": "number"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConvictionDay"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "score",
+        "components",
+        "volumeUsd",
+        "markets",
+        "volBaselineDays",
+        "series"
+      ]
+    },
+    "ConvictionComponents": {
+      "type": "object",
+      "properties": {
+        "contest": {
+          "type": "number"
+        },
+        "divergence": {
+          "type": "number"
+        },
+        "priceMove": {
+          "type": "number"
+        },
+        "volSurge": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "contest",
+        "divergence",
+        "priceMove",
+        "volSurge"
+      ]
+    },
+    "ConvictionDay": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "day",
+        "score"
+      ]
+    },
+    "ConvictionReport": {
+      "type": "object",
+      "properties": {
+        "latestDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "days": {
+          "type": "number"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConvictionCategory"
+          }
+        }
+      },
+      "required": [
+        "latestDay",
+        "days",
+        "categories"
+      ]
+    },
+    "DataApiFreshness": {
+      "type": "object",
+      "properties": {
+        "computedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reportedAgeSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lagSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "worst": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mechanisms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Mechanism"
+          }
+        },
+        "cursors": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxSyncedBlock": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minSyncedBlock": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mostLagged": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "behindMax": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "behindMax"
+          ]
+        }
+      },
+      "required": [
+        "computedAt",
+        "reportedAgeSec",
+        "lagSec",
+        "worst",
+        "mechanisms",
+        "cursors",
+        "maxSyncedBlock",
+        "minSyncedBlock",
+        "mostLagged"
+      ]
+    },
+    "DigestDay": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "prev": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number"
+        },
+        "paramsDigest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "day",
+        "digest",
+        "prev",
+        "count",
+        "paramsDigest",
+        "createdAt"
+      ]
+    },
+    "DisagreementMarket": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DisagreementSide"
+          }
+        },
+        "totalNetUsd": {
+          "type": "number"
+        },
+        "totalWeightedUsd": {
+          "type": "number"
+        },
+        "tiltPct": {
+          "type": "number"
+        },
+        "tilt": {
+          "$ref": "#/components/schemas/Tilt"
+        },
+        "excludedWallets": {
+          "type": "number"
+        },
+        "firstTs": {
+          "type": "number"
+        },
+        "lastTs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "sides",
+        "totalNetUsd",
+        "totalWeightedUsd",
+        "tiltPct",
+        "tilt",
+        "excludedWallets",
+        "firstTs",
+        "lastTs"
+      ]
+    },
+    "DisagreementSide": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": "number"
+        },
+        "asset": {
+          "type": "string"
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "weightedUsd": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DisagreementWallet"
+          }
+        },
+        "formationTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "walletCount",
+        "netUsd",
+        "weightedUsd",
+        "avgBuyPrice",
+        "wallets",
+        "formationTs"
+      ]
+    },
+    "DisagreementWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "wallet",
+        "netUsd",
+        "score",
+        "winRate",
+        "avgBuyPrice"
+      ]
+    },
+    "DisplayLoopRun": {
+      "type": "object",
+      "properties": {
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "x-extensible-enum": [
+            "lookups",
+            "markets",
+            "wallets"
+          ]
+        },
+        "total": {
+          "type": "number"
+        },
+        "failed": {
+          "type": "number"
+        },
+        "wholeFailed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "startedAt",
+        "finishedAt",
+        "unit",
+        "total",
+        "failed",
+        "wholeFailed"
+      ]
+    },
+    "DisplayLoopStatus": {
+      "type": "object",
+      "properties": {
+        "loop": {
+          "type": "string",
+          "x-extensible-enum": [
+            "combos",
+            "oi_snapshot",
+            "settlement_watch",
+            "smart_positions"
+          ]
+        },
+        "lastOkAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ageSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dueBy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DisplayLoopRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "loop",
+        "lastOkAt",
+        "ageSec",
+        "dueBy",
+        "stale",
+        "missing",
+        "run"
+      ]
+    },
+    "DisplayLoopsReport": {
+      "type": "object",
+      "properties": {
+        "nowSec": {
+          "type": "number"
+        },
+        "engineStartedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DisplayLoopStatus"
+          }
+        },
+        "staleLoops": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-extensible-enum": [
+              "combos",
+              "oi_snapshot",
+              "settlement_watch",
+              "smart_positions"
+            ]
+          }
+        }
+      },
+      "required": [
+        "nowSec",
+        "engineStartedAt",
+        "loops",
+        "staleLoops"
+      ]
+    },
+    "DisplayLoopsResponse": {
+      "$ref": "#/components/schemas/DisplayLoopsReport",
+      "description": "GET /api/display-loops 的响应体(§13):展示型循环的最近一轮。"
+    },
+    "DivergenceRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "smallTopOutcome": {
+          "type": "string"
+        },
+        "smallNetUsd": {
+          "type": "number"
+        },
+        "whaleTopOutcome": {
+          "type": "string"
+        },
+        "whaleNetUsd": {
+          "type": "number"
+        },
+        "strength": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "category",
+        "subcategory",
+        "smallTopOutcome",
+        "smallNetUsd",
+        "whaleTopOutcome",
+        "whaleNetUsd",
+        "strength"
+      ]
+    },
+    "Drawdown": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "peakTs": {
+          "type": "number"
+        },
+        "peakValue": {
+          "type": "number"
+        },
+        "troughTs": {
+          "type": "number"
+        },
+        "troughValue": {
+          "type": "number"
+        },
+        "recoveredTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "amount",
+        "peakTs",
+        "peakValue",
+        "troughTs",
+        "troughValue",
+        "recoveredTs"
+      ]
+    },
+    "EventAlert": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "createdAt",
+        "conditionId",
+        "title",
+        "outcome",
+        "side",
+        "usd",
+        "price",
+        "wallet",
+        "walletCount"
+      ]
+    },
+    "EventCardFlowOutcome": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": "number"
+        },
+        "fills": {
+          "type": "number"
+        },
+        "buyUsd": {
+          "type": "number"
+        },
+        "sellUsd": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "outcome",
+        "outcomeIndex",
+        "fills",
+        "buyUsd",
+        "sellUsd",
+        "netUsd"
+      ],
+      "description": "一个子市场里一个结果的大额流向(买入 − 卖出是现金流口径)。"
+    },
+    "EventCardHolder": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valueUsd": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "wallet",
+        "name",
+        "valueUsd",
+        "avgPrice",
+        "reading"
+      ]
+    },
+    "EventCardMarket": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prices": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "bestBid": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bestAsk": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lastTradePrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dayChange": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volume24hUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volumeUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "liquidityUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "flow": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "fills": {
+              "type": "number"
+            },
+            "buyUsd": {
+              "type": "number"
+            },
+            "sellUsd": {
+              "type": "number"
+            },
+            "outcomes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/EventCardFlowOutcome"
+              }
+            }
+          },
+          "required": [
+            "fills",
+            "buyUsd",
+            "sellUsd",
+            "outcomes"
+          ],
+          "description": "null = 窗口没取到;窗口取到、这个市场没有大额成交时 fills 为 0。"
+        },
+        "holdings": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "sides": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "outcomeIndex": {
+                    "type": "number"
+                  },
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "walletCount": {
+                    "type": "number"
+                  },
+                  "valueUsd": {
+                    "type": "number"
+                  },
+                  "avgPrice": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "curPrice": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "unrealizedUsd": {
+                    "type": "number"
+                  },
+                  "wallets": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/EventCardHolder"
+                    }
+                  }
+                },
+                "required": [
+                  "outcomeIndex",
+                  "outcome",
+                  "walletCount",
+                  "valueUsd",
+                  "avgPrice",
+                  "curPrice",
+                  "unrealizedUsd",
+                  "wallets"
+                ]
+              }
+            },
+            "hedgedWallets": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "sides",
+            "hedgedWallets"
+          ],
+          "description": "null = 池内没有钱包在这个市场算了人头。"
+        },
+        "openInterest": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "snapDay": {
+              "type": "string"
+            },
+            "valueUsd": {
+              "type": "number"
+            },
+            "readAt": {
+              "type": "number"
+            },
+            "changeUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "snapDay",
+            "valueUsd",
+            "readAt",
+            "changeUsd"
+          ],
+          "description": "null = 本地快照里没有这个市场的读数。"
+        },
+        "alerts30d": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "question",
+        "label",
+        "slug",
+        "closed",
+        "outcomes",
+        "prices",
+        "bestBid",
+        "bestAsk",
+        "lastTradePrice",
+        "dayChange",
+        "volume24hUsd",
+        "volumeUsd",
+        "liquidityUsd",
+        "endDate",
+        "flow",
+        "holdings",
+        "openInterest",
+        "alerts30d"
+      ]
+    },
+    "EventCardResponse": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "event": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "negRisk": {
+              "type": "boolean"
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "endDate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "category": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subcategory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "volume24hUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "volumeUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "liquidityUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "openInterestUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "marketCount": {
+              "type": "number"
+            },
+            "openMarketCount": {
+              "type": "number"
+            },
+            "placeholderCount": {
+              "type": "number"
+            },
+            "overflowCount": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "negRisk",
+            "closed",
+            "endDate",
+            "category",
+            "subcategory",
+            "volume24hUsd",
+            "volumeUsd",
+            "liquidityUsd",
+            "openInterestUsd",
+            "marketCount",
+            "openMarketCount",
+            "placeholderCount",
+            "overflowCount"
+          ]
+        },
+        "priceSum": {
+          "type": "object",
+          "properties": {
+            "applicable": {
+              "type": "boolean"
+            },
+            "markets": {
+              "type": "number"
+            },
+            "mid": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ask": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "bid": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "missingQuotes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "applicable",
+            "markets",
+            "mid",
+            "ask",
+            "bid",
+            "missingQuotes"
+          ]
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/EventCardMarket"
+          }
+        },
+        "flow": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "hours": {
+              "type": "number"
+            },
+            "minUsd": {
+              "type": "number"
+            },
+            "coveredFrom": {
+              "type": "number"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "fills": {
+              "type": "number"
+            },
+            "buyUsd": {
+              "type": "number"
+            },
+            "sellUsd": {
+              "type": "number"
+            },
+            "walletCount": {
+              "type": "number"
+            },
+            "wallets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/EventCardWallet"
+              },
+              "description": "跨子市场的合计,按买入 + 卖出从大到小,前 EVENT_FLOW_WALLETS 个。"
+            }
+          },
+          "required": [
+            "hours",
+            "minUsd",
+            "coveredFrom",
+            "truncated",
+            "fills",
+            "buyUsd",
+            "sellUsd",
+            "walletCount",
+            "wallets"
+          ]
+        },
+        "flowError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "holdings": {
+          "type": "object",
+          "properties": {
+            "snapshotAt": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "stale": {
+              "type": "boolean"
+            },
+            "walletCount": {
+              "type": "number"
+            },
+            "valueUsd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "snapshotAt",
+            "stale",
+            "walletCount",
+            "valueUsd"
+          ]
+        },
+        "openInterest": {
+          "type": "object",
+          "properties": {
+            "latestSnapDay": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "latestSnapDay"
+          ]
+        },
+        "alerts": {
+          "type": "object",
+          "properties": {
+            "days": {
+              "type": "number"
+            },
+            "total": {
+              "type": "number"
+            },
+            "byType": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            },
+            "recent": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/EventAlert"
+              }
+            }
+          },
+          "required": [
+            "days",
+            "total",
+            "byType",
+            "recent"
+          ]
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/EventCardRules"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "event",
+        "priceSum",
+        "markets",
+        "flow",
+        "flowError",
+        "holdings",
+        "openInterest",
+        "alerts",
+        "updatedAt",
+        "rules",
+        "notice"
+      ],
+      "description": "GET /api/event-card/{slug} 的响应体(§22)。"
+    },
+    "EventCardRules": {
+      "type": "object",
+      "properties": {
+        "flowHours": {
+          "type": "number"
+        },
+        "flowMinUsd": {
+          "type": "number"
+        },
+        "flowWallets": {
+          "type": "number"
+        },
+        "walletLegs": {
+          "type": "number"
+        },
+        "holdersPerSide": {
+          "type": "number"
+        },
+        "alertDays": {
+          "type": "number"
+        },
+        "alertLimit": {
+          "type": "number"
+        },
+        "maxMarkets": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "flowHours",
+        "flowMinUsd",
+        "flowWallets",
+        "walletLegs",
+        "holdersPerSide",
+        "alertDays",
+        "alertLimit",
+        "maxMarkets"
+      ],
+      "description": "事件卡的口径数字(§22)。"
+    },
+    "EventCardWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "fills": {
+          "type": "number"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "buyUsd": {
+          "type": "number"
+        },
+        "sellUsd": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "lastTs": {
+          "type": "number"
+        },
+        "legCount": {
+          "type": "number"
+        },
+        "legs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string"
+              },
+              "outcomeIndex": {
+                "type": "number"
+              },
+              "fills": {
+                "type": "number"
+              },
+              "buyUsd": {
+                "type": "number"
+              },
+              "sellUsd": {
+                "type": "number"
+              },
+              "netUsd": {
+                "type": "number"
+              },
+              "conditionId": {
+                "type": "string"
+              },
+              "lastTs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "outcome",
+              "outcomeIndex",
+              "fills",
+              "buyUsd",
+              "sellUsd",
+              "netUsd",
+              "conditionId",
+              "lastTs"
+            ]
+          }
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "wallet",
+        "fills",
+        "markets",
+        "buyUsd",
+        "sellUsd",
+        "netUsd",
+        "lastTs",
+        "legCount",
+        "legs",
+        "reading"
+      ]
+    },
+    "FeeSchedule": {
+      "type": "object",
+      "properties": {
+        "exponent": {
+          "type": "number"
+        },
+        "rate": {
+          "type": "number"
+        },
+        "takerOnly": {
+          "type": "boolean"
+        },
+        "rebateRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exponent",
+        "rate",
+        "takerOnly",
+        "rebateRate"
+      ]
+    },
+    "FreshFlowRow": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "ageDays": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "wallet",
+        "ageDays",
+        "usd",
+        "price",
+        "outcome",
+        "ts"
+      ]
+    },
+    "FreshnessVerdict": {
+      "type": "string",
+      "x-extensible-enum": [
+        "ok",
+        "slow",
+        "stale_snapshot",
+        "unmeasured",
+        "unreachable"
+      ]
+    },
+    "GhostRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volumeUsd": {
+          "type": "number"
+        },
+        "priceFirst": {
+          "type": "number"
+        },
+        "priceLast": {
+          "type": "number"
+        },
+        "moveCents": {
+          "type": "number"
+        },
+        "maxFillUsd": {
+          "type": "number"
+        },
+        "washRatio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "volumeUsd",
+        "priceFirst",
+        "priceLast",
+        "moveCents",
+        "maxFillUsd",
+        "washRatio"
+      ]
+    },
+    "HealthReport": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "nowSec": {
+          "type": "number"
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/LoopStatus"
+          }
+        },
+        "staleLoops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "nowSec",
+        "loops",
+        "staleLoops",
+        "startedAt"
+      ]
+    },
+    "HealthResponse": {
+      "$ref": "#/components/schemas/HealthReport",
+      "description": "GET /api/health 的响应体:200 时 ok 为 true,503 时为 false。"
+    },
+    "HealthUnavailable": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": false
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "error"
+      ],
+      "description": "/api/health 读不到库时的 503(引擎有没有在跑都不知道)。"
+    },
+    "HoldingsBoardMarket": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HoldingsBoardSide"
+          }
+        },
+        "hedged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "wallet": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "valueUsd": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "wallet",
+              "name",
+              "valueUsd"
+            ]
+          }
+        },
+        "settlement": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/HoldingsBoardSettlement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "UMA 结算进度(2026-11-04):只有持仓榜前 settlement.topMarkets 个市场有,且引擎查到过;其余 null。"
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "endDate",
+        "sides",
+        "hedged",
+        "settlement"
+      ]
+    },
+    "HoldingsBoardResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "snapshotAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这份榜读的那张持仓快照的时刻;null = 还没拍成过。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "快照超过 staleAfterHours 没更新。"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/HoldingsBoardRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold": {
+          "type": "string",
+          "x-extensible-enum": [
+            "all",
+            "fresh",
+            "long"
+          ],
+          "description": "回显:实际生效的 hold 参数。"
+        },
+        "minWallets": {
+          "type": "number",
+          "description": "回显:实际生效的 minWallets 参数。"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按市场筛时的 conditionId(小写),不筛为 null。"
+        },
+        "total": {
+          "type": "number",
+          "description": "符合筛选的市场数(markets 只给前一段)。"
+        },
+        "walletsInPlay": {
+          "type": "number",
+          "description": "这张快照里有持仓的池内钱包数。"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/HoldingsBoardRules"
+        },
+        "settlement": {
+          "$ref": "#/components/schemas/HoldingsBoardSettlementOverview"
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HoldingsBoardMarket"
+          }
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "snapshotAt",
+        "stale",
+        "run",
+        "hold",
+        "minWallets",
+        "conditionId",
+        "total",
+        "walletsInPlay",
+        "rules",
+        "settlement",
+        "markets",
+        "notice"
+      ],
+      "description": "GET /api/holdings-board 的响应体(§18):聪明钱持仓榜,读物,不是信号。"
+    },
+    "HoldingsBoardRules": {
+      "type": "object",
+      "properties": {
+        "walletFloorUsd": {
+          "type": "number"
+        },
+        "hedgeRatio": {
+          "type": "number"
+        },
+        "rankCapUsd": {
+          "type": "number"
+        },
+        "freshDays": {
+          "type": "number"
+        },
+        "longDays": {
+          "type": "number"
+        },
+        "walletsPerSide": {
+          "type": "number"
+        },
+        "snapshotEveryMin": {
+          "type": "number"
+        },
+        "staleAfterHours": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "walletFloorUsd",
+        "hedgeRatio",
+        "rankCapUsd",
+        "freshDays",
+        "longDays",
+        "walletsPerSide",
+        "snapshotEveryMin",
+        "staleAfterHours"
+      ],
+      "description": "持仓榜的口径数字(§18)。"
+    },
+    "HoldingsBoardRun": {
+      "type": "object",
+      "properties": {
+        "finishedAt": {
+          "type": "number"
+        },
+        "pool": {
+          "type": "number"
+        },
+        "skippedMm": {
+          "type": "number"
+        },
+        "ok": {
+          "type": "number"
+        },
+        "failed": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "finishedAt",
+        "pool",
+        "skippedMm",
+        "ok",
+        "failed",
+        "truncated"
+      ]
+    },
+    "HoldingsBoardSettlement": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string"
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "上游原样 status(小写,开放集);missing 时 null。"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "x-extensible-enum": [
+                    "outcome"
+                  ]
+                },
+                "index": {
+                  "type": "number",
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "index",
+                "outcome"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "x-extensible-enum": [
+                    "split"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contested": {
+          "type": "boolean"
+        },
+        "extendedReview": {
+          "type": "boolean"
+        },
+        "expectedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolvedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wasArbitrated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "phaseSince": {
+          "type": "number",
+          "description": "本站第一次看到这个状态(阶段、提议、是否被质疑过)的那一轮。"
+        },
+        "checkedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "phase",
+        "status",
+        "verdict",
+        "contested",
+        "extendedReview",
+        "expectedAt",
+        "updatedAt",
+        "resolvedAt",
+        "wasArbitrated",
+        "phaseSince",
+        "checkedAt"
+      ],
+      "description": "持仓榜前列一个市场的 UMA 结算进度(2026-11-04,引擎每 10 分钟查好存在本地的,读它零上游)。与市场卡 resolution(§19)同一套字段,多两个本站的时刻。phase 是**开放集**:今天 pending / proposed / challenged / disputed / resolved / unknown / missing(上游没有这个市场的结算记录),未知值请当 unknown。"
+    },
+    "HoldingsBoardSettlementOverview": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "x-extensible-enum": [
+            "active",
+            "all"
+          ]
+        },
+        "checkedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "topMarkets": {
+          "type": "number"
+        },
+        "everyMin": {
+          "type": "number"
+        },
+        "quietEveryMin": {
+          "type": "number"
+        },
+        "staleAfterMin": {
+          "type": "number"
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "前 topMarkets 个市场里各阶段的个数;unchecked = 还没查到过。键集是开放集。"
+        }
+      },
+      "required": [
+        "filter",
+        "checkedAt",
+        "stale",
+        "topMarkets",
+        "everyMin",
+        "quietEveryMin",
+        "staleAfterMin",
+        "counts"
+      ],
+      "description": "持仓榜响应顶上的结算进度总览;filter 回显请求里的 settlement 参数。"
+    },
+    "HoldingsBoardSide": {
+      "type": "object",
+      "properties": {
+        "outcomeIndex": {
+          "type": "number",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "valueUsd": {
+          "type": "number"
+        },
+        "costUsd": {
+          "type": "number"
+        },
+        "shares": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "curPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unrealizedUsd": {
+          "type": "number"
+        },
+        "firstEntryMin": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "firstEntryMax": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "entryComplete": {
+          "type": "boolean"
+        },
+        "topShare": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HoldingsBoardWallet"
+          }
+        }
+      },
+      "required": [
+        "outcomeIndex",
+        "outcome",
+        "walletCount",
+        "valueUsd",
+        "costUsd",
+        "shares",
+        "avgPrice",
+        "curPrice",
+        "unrealizedUsd",
+        "firstEntryMin",
+        "firstEntryMax",
+        "entryComplete",
+        "topShare",
+        "wallets"
+      ]
+    },
+    "HoldingsBoardWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valueUsd": {
+          "type": "number"
+        },
+        "costUsd": {
+          "type": "number"
+        },
+        "shares": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unrealizedUsd": {
+          "type": "number"
+        },
+        "firstEntryAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lastEventAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "otherSideUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "wallet",
+        "name",
+        "valueUsd",
+        "costUsd",
+        "shares",
+        "avgPrice",
+        "unrealizedUsd",
+        "firstEntryAt",
+        "lastEventAt",
+        "otherSideUsd",
+        "reading"
+      ]
+    },
+    "HoldingsMove": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "number"
+        },
+        "prevTs": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "x-extensible-enum": [
+            "add",
+            "exit",
+            "open",
+            "reduce"
+          ]
+        },
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": "number",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sharesBefore": {
+          "type": "number"
+        },
+        "sharesAfter": {
+          "type": "number"
+        },
+        "costBefore": {
+          "type": "number"
+        },
+        "costAfter": {
+          "type": "number"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "usd": {
+          "type": "number"
+        },
+        "tradePrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bothSides": {
+          "type": "boolean"
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        }
+      },
+      "required": [
+        "key",
+        "ts",
+        "prevTs",
+        "kind",
+        "wallet",
+        "name",
+        "conditionId",
+        "outcomeIndex",
+        "outcome",
+        "title",
+        "slug",
+        "eventSlug",
+        "endDate",
+        "sharesBefore",
+        "sharesAfter",
+        "costBefore",
+        "costAfter",
+        "price",
+        "usd",
+        "tradePrice",
+        "bothSides",
+        "reading"
+      ],
+      "description": "一笔持仓变动(每小时快照和那个钱包上一份持仓比出来的)。kind 是**开放集**:今天open / add / reduce / exit 四个值,未知值请跳过。key 是这一笔的稳定标识(快照时刻 + 钱包 + 市场 + 哪一边),拿来去重,别解析它。"
+    },
+    "HoldingsMovesResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "snapshotAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最近一次比对的快照时刻;null = 还没比过。"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/HoldingsMovesRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "x-extensible-enum": [
+            "add",
+            "all",
+            "exit",
+            "open",
+            "reduce"
+          ],
+          "description": "回显:实际生效的 kind 参数。"
+        },
+        "windowHours": {
+          "type": "number",
+          "description": "回显:实际生效的 windowHours 参数。"
+        },
+        "minUsd": {
+          "type": "number",
+          "description": "回显:实际生效的 minUsd 参数。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按钱包筛时的地址(小写),不筛为 null。"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按市场筛时的 conditionId(小写),不筛为 null。"
+        },
+        "since": {
+          "type": "number",
+          "description": "窗口起点(Unix 秒)。"
+        },
+        "firstTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "本地留存的最早一条变动的时刻;null = 一条都还没有。"
+        },
+        "total": {
+          "type": "number",
+          "description": "窗口内符合筛选的变动条数(moves 最多给 maxMoves 条)。"
+        },
+        "summary": {
+          "$ref": "#/components/schemas/HoldingsMovesSummary"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/HoldingsMovesRules"
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/HoldingsMove"
+          }
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "snapshotAt",
+        "stale",
+        "run",
+        "kind",
+        "windowHours",
+        "minUsd",
+        "wallet",
+        "conditionId",
+        "since",
+        "firstTs",
+        "total",
+        "summary",
+        "rules",
+        "moves",
+        "notice"
+      ],
+      "description": "GET /api/holdings-moves 的响应体(§20):相邻两张持仓快照之间的建仓、加仓、减仓、清仓。"
+    },
+    "HoldingsMovesRules": {
+      "type": "object",
+      "properties": {
+        "moveFloorUsd": {
+          "type": "number"
+        },
+        "keepDays": {
+          "type": "number"
+        },
+        "snapshotEveryMin": {
+          "type": "number"
+        },
+        "staleAfterHours": {
+          "type": "number"
+        },
+        "maxMoves": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "moveFloorUsd",
+        "keepDays",
+        "snapshotEveryMin",
+        "staleAfterHours",
+        "maxMoves"
+      ],
+      "description": "持仓变动流的口径数字(§20)。"
+    },
+    "HoldingsMovesRun": {
+      "type": "object",
+      "properties": {
+        "compared": {
+          "type": "number"
+        },
+        "moves": {
+          "type": "number"
+        },
+        "held": {
+          "type": "number"
+        },
+        "exitsUnconfirmed": {
+          "type": "number"
+        },
+        "retracted": {
+          "type": "number"
+        },
+        "inconsistent": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": "number"
+        },
+        "pool": {
+          "type": "number"
+        },
+        "skippedMm": {
+          "type": "number"
+        },
+        "ok": {
+          "type": "number"
+        },
+        "failed": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "compared",
+        "moves",
+        "held",
+        "exitsUnconfirmed",
+        "retracted",
+        "inconsistent",
+        "finishedAt",
+        "pool",
+        "skippedMm",
+        "ok",
+        "failed",
+        "truncated"
+      ]
+    },
+    "HoldingsMovesSummary": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "$ref": "#/components/schemas/HoldingsMovesTally"
+        },
+        "exit": {
+          "$ref": "#/components/schemas/HoldingsMovesTally"
+        },
+        "open": {
+          "$ref": "#/components/schemas/HoldingsMovesTally"
+        },
+        "reduce": {
+          "$ref": "#/components/schemas/HoldingsMovesTally"
+        }
+      },
+      "required": [
+        "add",
+        "exit",
+        "open",
+        "reduce"
+      ],
+      "description": "按 kind 的合计;键与 kind 同一个开放集。"
+    },
+    "HoldingsMovesTally": {
+      "type": "object",
+      "properties": {
+        "moves": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "moves",
+        "wallets",
+        "usd"
+      ]
+    },
+    "LoopStatus": {
+      "type": "object",
+      "properties": {
+        "loop": {
+          "type": "string"
+        },
+        "lastTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ageSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "staleAfterSec": {
+          "type": "number"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "boolean",
+          "const": true
+        },
+        "cycles": {
+          "type": "number"
+        },
+        "maxGapSec": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "loop",
+        "lastTs",
+        "ageSec",
+        "staleAfterSec",
+        "stale",
+        "cycles",
+        "maxGapSec"
+      ]
+    },
+    "MarketBrief": {
+      "type": "object",
+      "properties": {
+        "classification": {
+          "$ref": "#/components/schemas/MarketClassification"
+        },
+        "smartFlow": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SmartOutcomeFlow"
+          }
+        },
+        "accum": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AccumGroup"
+          }
+        },
+        "settled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "classification",
+        "smartFlow",
+        "accum",
+        "settled"
+      ]
+    },
+    "MarketCard": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "identity": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "slug": {
+              "type": "string"
+            },
+            "eventSlug": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "slug",
+            "eventSlug"
+          ]
+        },
+        "meta": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MarketMeta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "brief": {
+          "$ref": "#/components/schemas/MarketBrief"
+        },
+        "freshFlow": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/FreshFlowRow"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CardHistoryRow"
+          }
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "trades": {
+              "type": "number"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "hours": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "trades",
+            "truncated",
+            "hours"
+          ]
+        },
+        "pulse": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MarketCardPulse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "conditionId",
+        "identity",
+        "meta",
+        "brief",
+        "freshFlow",
+        "history",
+        "window",
+        "pulse"
+      ]
+    },
+    "MarketCardBusy": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "healthy": {
+          "type": "boolean",
+          "description": "引擎此刻是否健康;不健康时预算会收紧。"
+        }
+      },
+      "required": [
+        "error",
+        "healthy"
+      ],
+      "description": "市场深度卡的 429:上游预算用完了,按 Retry-After 退避(§14)。"
+    },
+    "MarketCardPulse": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "boards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/PulseBoardTag"
+          }
+        },
+        "anomalyScore": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "day",
+        "category",
+        "subcategory",
+        "boards",
+        "anomalyScore"
+      ]
+    },
+    "MarketCardResponse": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "$ref": "#/components/schemas/MarketCard"
+        },
+        "builtAt": {
+          "type": "number",
+          "description": "本卡数据的基准时刻(Unix 秒)。"
+        },
+        "staleSec": {
+          "type": "number",
+          "description": "响应时刻 − builtAt(秒)。"
+        },
+        "live": {
+          "type": "boolean",
+          "description": "true = 新鲜期内;false = 上游预算用完,发的是用陈旧窗口重算的卡。"
+        },
+        "healthy": {
+          "type": "boolean",
+          "description": "引擎健康位,与 /api/signals 的 healthy 同义。"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "card",
+        "builtAt",
+        "staleSec",
+        "live",
+        "healthy",
+        "notice"
+      ],
+      "description": "GET /api/market-card/{cid} 的响应体(§14)。深度卡不是信号。"
+    },
+    "MarketClassification": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "x-extensible-enum": [
+                "consensus"
+              ]
+            },
+            "group": {
+              "$ref": "#/components/schemas/ConsensusGroup"
+            }
+          },
+          "required": [
+            "kind",
+            "group"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "x-extensible-enum": [
+                "disagreement"
+              ]
+            },
+            "market": {
+              "$ref": "#/components/schemas/DisagreementMarket"
+            }
+          },
+          "required": [
+            "kind",
+            "market"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "x-extensible-enum": [
+                "none"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "MarketHolder": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rank": {
+          "type": "number"
+        },
+        "shares": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "valueUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unrealizedPnlUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bothSides": {
+          "type": "boolean"
+        },
+        "smart": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "scoreBand": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-extensible-enum": [
+                "high",
+                "low",
+                "mid"
+              ]
+            },
+            "winRate": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "isMarketMaker": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "scoreBand",
+            "winRate",
+            "isMarketMaker"
+          ],
+          "description": "本站聪明钱池成员才有;null = 不在池子里。"
+        }
+      },
+      "required": [
+        "wallet",
+        "name",
+        "rank",
+        "shares",
+        "avgPrice",
+        "valueUsd",
+        "unrealizedPnlUsd",
+        "bothSides",
+        "smart"
+      ]
+    },
+    "MarketHolderSide": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "description": "这一边的 CLOB token id(与 /api/signals 的 `asset` 同义)。"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "capped": {
+          "type": "boolean"
+        },
+        "listedCount": {
+          "type": "number"
+        },
+        "listedValueUsd": {
+          "type": "number"
+        },
+        "smartCount": {
+          "type": "number"
+        },
+        "smartValueUsd": {
+          "type": "number"
+        },
+        "holders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MarketHolder"
+          }
+        }
+      },
+      "required": [
+        "asset",
+        "outcomeIndex",
+        "outcome",
+        "capped",
+        "listedCount",
+        "listedValueUsd",
+        "smartCount",
+        "smartValueUsd",
+        "holders"
+      ]
+    },
+    "MarketHoldersResponse": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "fetchedAt": {
+          "type": "number"
+        },
+        "limitPerSide": {
+          "type": "number"
+        },
+        "topN": {
+          "type": "number"
+        },
+        "openInterestUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "topShareOfOi": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bothSidesWallets": {
+          "type": "number"
+        },
+        "burnAddressExcluded": {
+          "type": "boolean"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/MarketHolderSide"
+          }
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conditionId",
+        "closed",
+        "fetchedAt",
+        "limitPerSide",
+        "topN",
+        "openInterestUsd",
+        "topShareOfOi",
+        "bothSidesWallets",
+        "burnAddressExcluded",
+        "sides",
+        "updatedAt",
+        "notice"
+      ],
+      "description": "GET /api/market-card/{cid}/holders 的响应体(§19)。"
+    },
+    "MarketMeta": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "volume24hr": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "liquidity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "endDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "outcomePrices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "clobTokenIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "feesEnabled": {
+          "type": "boolean"
+        },
+        "feeType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "feeSchedule": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/FeeSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "umaDisputed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "gameStartTime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventStartTime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conditionId",
+        "volume24hr",
+        "liquidity",
+        "endDate",
+        "closed",
+        "category",
+        "outcomes",
+        "outcomePrices",
+        "clobTokenIds",
+        "feesEnabled",
+        "feeType",
+        "feeSchedule",
+        "umaDisputed",
+        "gameStartTime",
+        "eventStartTime"
+      ]
+    },
+    "MarketReplayResponse": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "resolutionPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fineAvailable": {
+          "type": "boolean"
+        },
+        "view": {
+          "$ref": "#/components/schemas/ReplayView"
+        },
+        "fineError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bucketSec": {
+          "type": "number"
+        },
+        "startTs": {
+          "type": "number"
+        },
+        "endTs": {
+          "type": "number"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t": {
+                "type": "number"
+              },
+              "p": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "t",
+              "p"
+            ]
+          }
+        },
+        "seriesTruncated": {
+          "type": "boolean"
+        },
+        "markers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ReplayMarker"
+          }
+        },
+        "earlierMarkers": {
+          "type": "number"
+        },
+        "markersCapped": {
+          "type": "boolean"
+        },
+        "trades": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/ReplayTrade"
+          }
+        },
+        "tradesTruncated": {
+          "type": "boolean"
+        },
+        "tradesError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tradeFloorUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tradeTiersUsd": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          }
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "degraded": {
+          "type": "boolean",
+          "description": "true = 缺了一部分(曲线退回全程或缺了成交),稍后重试能拿全。"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conditionId",
+        "outcome",
+        "binary",
+        "closed",
+        "resolutionPrice",
+        "fineAvailable",
+        "view",
+        "fineError",
+        "bucketSec",
+        "startTs",
+        "endTs",
+        "series",
+        "seriesTruncated",
+        "markers",
+        "earlierMarkers",
+        "markersCapped",
+        "trades",
+        "tradesTruncated",
+        "tradesError",
+        "tradeFloorUsd",
+        "tradeTiersUsd",
+        "updatedAt",
+        "degraded",
+        "notice"
+      ],
+      "description": "GET /api/market-card/{cid}/replay 的响应体(§19)。"
+    },
+    "MarketResolution": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "上游原样 status(小写,开放集)。"
+        },
+        "phase": {
+          "$ref": "#/components/schemas/ResolutionPhase",
+          "description": "pending / proposed / challenged / disputed / resolved / unknown(开放集)。"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "x-extensible-enum": [
+                    "outcome"
+                  ]
+                },
+                "index": {
+                  "type": "number",
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "outcome": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "index",
+                "outcome"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "x-extensible-enum": [
+                    "split"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contested": {
+          "type": "boolean"
+        },
+        "extendedReview": {
+          "type": "boolean"
+        },
+        "expectedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolvedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wasArbitrated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "phase",
+        "verdict",
+        "contested",
+        "extendedReview",
+        "expectedAt",
+        "updatedAt",
+        "resolvedAt",
+        "wasArbitrated"
+      ]
+    },
+    "MarketResolutionResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MarketResolution"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null = 上游没有这个市场的结算记录(多半还没走到这一步)。"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "conditionId",
+        "resolution",
+        "notice"
+      ],
+      "description": "GET /api/market-card/{cid}/resolution 的响应体(§19)。"
+    },
+    "Mechanism": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "ageSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "blocksBehind": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "ageSec",
+        "blocksBehind"
+      ]
+    },
+    "OiBoardReport": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "none",
+            "ok",
+            "waiting"
+          ]
+        },
+        "day": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latestSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startReadAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "endReadAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "windowHours": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "windowOff": {
+          "type": "boolean"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "volumeMissing": {
+          "type": "boolean"
+        },
+        "covered": {
+          "type": "number"
+        },
+        "netChange": {
+          "type": "number"
+        },
+        "inflow": {
+          "type": "number"
+        },
+        "outflow": {
+          "type": "number"
+        },
+        "rising": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OiRow"
+          }
+        },
+        "busiest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OiRow"
+          }
+        },
+        "skippedNegRisk": {
+          "type": "number"
+        },
+        "skippedUnknown": {
+          "type": "number"
+        },
+        "noBaseline": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "status",
+        "day",
+        "latestSnapDay",
+        "startReadAt",
+        "endReadAt",
+        "windowHours",
+        "windowOff",
+        "stale",
+        "volumeMissing",
+        "covered",
+        "netChange",
+        "inflow",
+        "outflow",
+        "rising",
+        "busiest",
+        "skippedNegRisk",
+        "skippedUnknown",
+        "noBaseline"
+      ]
+    },
+    "OiHistoryResponse": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "negRisk": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latestSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "firstSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              },
+              "readAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "day",
+              "value",
+              "readAt"
+            ]
+          }
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "day": {
+                "type": "string"
+              },
+              "oiStart": {
+                "type": "number"
+              },
+              "oiEnd": {
+                "type": "number"
+              },
+              "change": {
+                "type": "number"
+              },
+              "changePct": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "direction": {
+                "type": "string"
+              },
+              "windowHours": {
+                "type": "number"
+              },
+              "windowOff": {
+                "type": "boolean"
+              },
+              "volumeUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "ratio": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reading": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "priceFirst": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "priceLast": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "day",
+              "oiStart",
+              "oiEnd",
+              "change",
+              "changePct",
+              "direction",
+              "windowHours",
+              "windowOff",
+              "volumeUsd",
+              "ratio",
+              "reading",
+              "priceFirst",
+              "priceLast"
+            ]
+          }
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "range": {
+                "type": "number"
+              },
+              "fromDay": {
+                "type": "string"
+              },
+              "toDay": {
+                "type": "string"
+              },
+              "firstSnapDay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastSnapDay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "oiFirst": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "oiLast": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "change": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "changePct": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "measuredDays": {
+                "type": "number"
+              },
+              "upDays": {
+                "type": "number"
+              },
+              "downDays": {
+                "type": "number"
+              },
+              "flatDays": {
+                "type": "number"
+              },
+              "streak": {
+                "type": "number"
+              },
+              "streakDir": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "topDay": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "day": {
+                    "type": "string"
+                  },
+                  "change": {
+                    "type": "number"
+                  },
+                  "share": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "day",
+                  "change",
+                  "share"
+                ]
+              }
+            },
+            "required": [
+              "range",
+              "fromDay",
+              "toDay",
+              "firstSnapDay",
+              "lastSnapDay",
+              "oiFirst",
+              "oiLast",
+              "change",
+              "changePct",
+              "measuredDays",
+              "upDays",
+              "downDays",
+              "flatDays",
+              "streak",
+              "streakDir",
+              "topDay"
+            ]
+          }
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/OiHistoryRules"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conditionId",
+        "status",
+        "title",
+        "negRisk",
+        "outcome",
+        "latestSnapDay",
+        "stale",
+        "firstSnapDay",
+        "lastSnapDay",
+        "points",
+        "days",
+        "ranges",
+        "updatedAt",
+        "rules",
+        "notice"
+      ],
+      "description": "GET /api/oi-history/{cid} 的响应体(§21)。"
+    },
+    "OiHistoryRules": {
+      "type": "object",
+      "properties": {
+        "keepDays": {
+          "type": "number"
+        },
+        "maxDays": {
+          "type": "number"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "汇总的几档天数(7 / 14 / 30)。"
+        },
+        "setDays": {
+          "type": "number"
+        },
+        "maxMarkets": {
+          "type": "number"
+        },
+        "flatPct": {
+          "type": "number"
+        },
+        "flatUsd": {
+          "type": "number"
+        },
+        "minVolumeUsd": {
+          "type": "number"
+        },
+        "windowMinHours": {
+          "type": "number"
+        },
+        "windowMaxHours": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "keepDays",
+        "maxDays",
+        "ranges",
+        "setDays",
+        "maxMarkets",
+        "flatPct",
+        "flatUsd",
+        "minVolumeUsd",
+        "windowMinHours",
+        "windowMaxHours"
+      ],
+      "description": "未平仓量走势的口径数字(§21)。"
+    },
+    "OiRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oiStart": {
+          "type": "number"
+        },
+        "oiEnd": {
+          "type": "number"
+        },
+        "change": {
+          "type": "number"
+        },
+        "changePct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volumeUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reading": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "mixed",
+            "new_money",
+            "outflow",
+            "turnover"
+          ]
+        },
+        "trend": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OiTrendSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "oiStart",
+        "oiEnd",
+        "change",
+        "changePct",
+        "volumeUsd",
+        "ratio",
+        "reading",
+        "trend"
+      ]
+    },
+    "OiTrendSummary": {
+      "type": "object",
+      "properties": {
+        "fromDay": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "string"
+        },
+        "firstSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastSnapDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "oiFirst": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "oiLast": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "change": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "changePct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "measuredDays": {
+          "type": "number"
+        },
+        "upDays": {
+          "type": "number"
+        },
+        "downDays": {
+          "type": "number"
+        },
+        "flatDays": {
+          "type": "number"
+        },
+        "streak": {
+          "type": "number"
+        },
+        "streakDir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "down",
+            "up"
+          ]
+        },
+        "topDay": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "day": {
+              "type": "string"
+            },
+            "change": {
+              "type": "number"
+            },
+            "share": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "day",
+            "change",
+            "share"
+          ]
+        }
+      },
+      "required": [
+        "fromDay",
+        "toDay",
+        "firstSnapDay",
+        "lastSnapDay",
+        "oiFirst",
+        "oiLast",
+        "change",
+        "changePct",
+        "measuredDays",
+        "upDays",
+        "downDays",
+        "flatDays",
+        "streak",
+        "streakDir",
+        "topDay"
+      ]
+    },
+    "PnlLatest": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number"
+        },
+        "realizedMarket": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "realizedCombo": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "realizedLp": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unrealized": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "positionPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "makerRebate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "takerRebate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rewardIncome": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "yieldIncome": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "referralIncome": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "walletIncome": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "economicPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tradePnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "feesNet": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "feesRefunded": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "deposits": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "withdrawals": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ts",
+        "realizedMarket",
+        "realizedCombo",
+        "realizedLp",
+        "unrealized",
+        "positionPnl",
+        "makerRebate",
+        "takerRebate",
+        "rewardIncome",
+        "yieldIncome",
+        "referralIncome",
+        "walletIncome",
+        "economicPnl",
+        "tradePnl",
+        "feesNet",
+        "feesRefunded",
+        "deposits",
+        "withdrawals"
+      ]
+    },
+    "PoolStatus": {
+      "type": "string",
+      "x-extensible-enum": [
+        "candidate",
+        "none",
+        "pool",
+        "whitelist"
+      ]
+    },
+    "ProfileStats": {
+      "type": "object",
+      "properties": {
+        "joinDate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "biggestWin": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "views": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "marketsTraded": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "joinDate",
+        "biggestWin",
+        "views",
+        "marketsTraded"
+      ]
+    },
+    "PulseBoardTag": {
+      "type": "string",
+      "x-extensible-enum": [
+        "anomaly",
+        "divergence",
+        "ghost",
+        "wash"
+      ]
+    },
+    "PulseComponents": {
+      "type": "object",
+      "properties": {
+        "volSurge": {
+          "type": "number"
+        },
+        "oneSided": {
+          "type": "number"
+        },
+        "whaleShare": {
+          "type": "number"
+        },
+        "priceMove": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "volSurge",
+        "oneSided",
+        "whaleShare",
+        "priceMove"
+      ]
+    },
+    "PulseMarket": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volumeUsd": {
+          "type": "number"
+        },
+        "trades": {
+          "type": "number"
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "topOutcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priceFirst": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "priceLast": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "score": {
+          "type": "number"
+        },
+        "components": {
+          "$ref": "#/components/schemas/PulseComponents"
+        },
+        "volBaselineDays": {
+          "type": "number"
+        },
+        "volRatio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "washRatio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "volumeUsd",
+        "trades",
+        "walletCount",
+        "topOutcome",
+        "priceFirst",
+        "priceLast",
+        "score",
+        "components",
+        "volBaselineDays",
+        "volRatio",
+        "washRatio"
+      ]
+    },
+    "PulseResponse": {
+      "type": "object",
+      "properties": {
+        "latestDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dayCount": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "coveredFromSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/PulseMarket"
+          }
+        },
+        "divergences": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DivergenceRow"
+          }
+        },
+        "ghosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/GhostRow"
+          }
+        },
+        "washTop": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WashRow"
+          }
+        },
+        "conviction": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ConvictionReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "聪明钱确信度;现算失败时为 null,其余照给。"
+        },
+        "oi": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OiBoardReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "未平仓量日榜;现算失败时为 null,其余照给。"
+        }
+      },
+      "required": [
+        "latestDay",
+        "dayCount",
+        "truncated",
+        "coveredFromSec",
+        "top",
+        "divergences",
+        "ghosts",
+        "washTop",
+        "conviction",
+        "oi"
+      ],
+      "description": "GET /api/pulse 的响应体(§13):市场脉搏日榜。"
+    },
+    "RadarRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/components/schemas/ResolutionPhase"
+        },
+        "status": {
+          "type": "string"
+        },
+        "verdictIndex": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "enum": [
+            0,
+            1,
+            null
+          ]
+        },
+        "verdictSplit": {
+          "type": "boolean"
+        },
+        "verdictLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alignment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "against",
+            "mixed",
+            "split",
+            "with"
+          ]
+        },
+        "contested": {
+          "type": "boolean"
+        },
+        "extendedReview": {
+          "type": "boolean"
+        },
+        "expectedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RadarSignalGroup"
+          }
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "phase",
+        "status",
+        "verdictIndex",
+        "verdictSplit",
+        "verdictLabel",
+        "alignment",
+        "contested",
+        "extendedReview",
+        "expectedAt",
+        "updatedAt",
+        "signals"
+      ]
+    },
+    "RadarSignalGroup": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "strategies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "outcome",
+        "strategies",
+        "codes"
+      ]
+    },
+    "RecordFeedStrategy": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "pushedCount": {
+          "type": "number"
+        },
+        "record": {
+          "$ref": "#/components/schemas/SignalRecord"
+        },
+        "realizedPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "settledRecent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RecordSettledRow"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "source",
+        "pushedCount",
+        "record",
+        "realizedPnl",
+        "settledRecent"
+      ]
+    },
+    "RecordResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "strategies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RecordFeedStrategy"
+          }
+        },
+        "digest": {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "day",
+            "tail"
+          ]
+        },
+        "digests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DigestDay"
+          }
+        },
+        "error": {
+          "type": "string",
+          "description": "只在服务端内部异常时出现:仍回 200,其余字段是空的。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "strategies",
+        "digest",
+        "digests"
+      ],
+      "description": "GET /api/record 的响应体(§13):已公开发布信号的战绩与逐日存证链。"
+    },
+    "RecordSettledRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "entryPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exitPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "won": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "realizedPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "settledAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "conditionId",
+        "title",
+        "outcome",
+        "entryPrice",
+        "exitPrice",
+        "won",
+        "realizedPnl",
+        "settledAt"
+      ]
+    },
+    "ReplayMarker": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string",
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ]
+        },
+        "price": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mappedFromOtherSide": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ts",
+        "type",
+        "side",
+        "price",
+        "usd",
+        "outcome",
+        "mappedFromOtherSide"
+      ]
+    },
+    "ReplayTrade": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number"
+        },
+        "side": {
+          "type": "string",
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ]
+        },
+        "price": {
+          "type": "number"
+        },
+        "usd": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "mappedFromOtherSide": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ts",
+        "side",
+        "price",
+        "usd",
+        "outcome",
+        "mappedFromOtherSide"
+      ]
+    },
+    "ReplayView": {
+      "type": "string",
+      "x-extensible-enum": [
+        "7d",
+        "full"
+      ]
+    },
+    "ResolutionPhase": {
+      "type": "string",
+      "x-extensible-enum": [
+        "challenged",
+        "disputed",
+        "pending",
+        "proposed",
+        "resolved",
+        "unknown"
+      ]
+    },
+    "SettledSignal": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/SignalKind"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formationTs": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SignalWallet"
+          }
+        },
+        "entryPrice": {
+          "type": "number"
+        },
+        "won": {
+          "type": "boolean"
+        },
+        "settledAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "formationTs",
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "walletCount",
+        "netUsd",
+        "wallets",
+        "entryPrice",
+        "won",
+        "settledAt"
+      ]
+    },
+    "SettlementRadar": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "pendingMarkets": {
+          "type": "number"
+        },
+        "checkedMarkets": {
+          "type": "number"
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "challenged": {
+              "type": "number"
+            },
+            "disputed": {
+              "type": "number"
+            },
+            "failed": {
+              "type": "number"
+            },
+            "missing": {
+              "type": "number"
+            },
+            "pending": {
+              "type": "number"
+            },
+            "proposed": {
+              "type": "number"
+            },
+            "resolved": {
+              "type": "number"
+            },
+            "unknown": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "challenged",
+            "disputed",
+            "failed",
+            "missing",
+            "pending",
+            "proposed",
+            "resolved",
+            "unknown"
+          ]
+        },
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RadarRow"
+          }
+        },
+        "contested": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RadarRow"
+          }
+        }
+      },
+      "required": [
+        "updatedAt",
+        "pendingMarkets",
+        "checkedMarkets",
+        "counts",
+        "upcoming",
+        "contested"
+      ]
+    },
+    "SettlementRadarResponse": {
+      "$ref": "#/components/schemas/SettlementRadar",
+      "description": "GET /api/record/radar 的响应体(§13):已发布未结算信号的 UMA 结算进度。"
+    },
+    "Signal": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/SignalKind"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formationTs": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SignalWallet"
+          }
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SignalSide"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "formationTs",
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "walletCount",
+        "netUsd",
+        "avgPrice",
+        "wallets"
+      ]
+    },
+    "SignalCatalog": {
+      "type": "object",
+      "properties": {
+        "bus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/BusCatalogEntry"
+          }
+        },
+        "strategy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StrategyCatalogEntry"
+          }
+        }
+      },
+      "required": [
+        "bus",
+        "strategy"
+      ]
+    },
+    "SignalCatalogResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "tier": {
+          "$ref": "#/components/schemas/ApiKeyTier",
+          "description": "这把 key 的 tier。"
+        },
+        "signals": {
+          "$ref": "#/components/schemas/SignalCatalog"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "tier",
+        "signals"
+      ],
+      "description": "GET /api/signals/list 的响应体(§4.1):这把 key 实际收得到的信号名录。"
+    },
+    "SignalEventV1": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "number"
+        },
+        "event": {
+          "type": "string",
+          "x-extensible-enum": [
+            "entry",
+            "settle"
+          ]
+        },
+        "emittedAt": {
+          "type": "number"
+        },
+        "strategy": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "code": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "code",
+            "name",
+            "source"
+          ]
+        },
+        "market": {
+          "type": "object",
+          "properties": {
+            "conditionId": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "slug": {
+              "type": "string"
+            },
+            "eventSlug": {
+              "type": "string"
+            },
+            "category": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subcategory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "outcomeIndex": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "asset": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "conditionId",
+            "title",
+            "slug",
+            "eventSlug",
+            "category",
+            "subcategory",
+            "outcome",
+            "outcomeIndex",
+            "asset"
+          ]
+        },
+        "signal": {
+          "type": "object",
+          "properties": {
+            "formationTs": {
+              "type": "number"
+            },
+            "referencePrice": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "walletCount": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "totalNetUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "formationTs",
+            "referencePrice",
+            "walletCount",
+            "totalNetUsd"
+          ]
+        },
+        "paper": {
+          "type": "object",
+          "properties": {
+            "entryPrice": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "sizeUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "chaseCents": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "latencySec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "entryPrice",
+            "sizeUsd",
+            "chaseCents",
+            "latencySec"
+          ]
+        },
+        "record": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "settled": {
+              "type": "number"
+            },
+            "wins": {
+              "type": "number"
+            },
+            "implied": {
+              "type": "number"
+            },
+            "excess": {
+              "type": "number"
+            },
+            "sd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "settled",
+            "wins",
+            "implied",
+            "excess",
+            "sd"
+          ]
+        },
+        "settle": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "settledTs": {
+              "type": "number"
+            },
+            "exitPrice": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "won": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "realizedPnl": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "settledTs",
+            "exitPrice",
+            "won",
+            "realizedPnl"
+          ]
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "event",
+        "emittedAt",
+        "strategy",
+        "market",
+        "signal",
+        "paper",
+        "record",
+        "settle",
+        "notice"
+      ]
+    },
+    "SignalKind": {
+      "type": "string",
+      "x-extensible-enum": [
+        "consensus",
+        "heavy",
+        "split"
+      ]
+    },
+    "SignalRecord": {
+      "type": "object",
+      "properties": {
+        "settled": {
+          "type": "number"
+        },
+        "wins": {
+          "type": "number"
+        },
+        "implied": {
+          "type": "number"
+        },
+        "excess": {
+          "type": "number"
+        },
+        "sd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "settled",
+        "wins",
+        "implied",
+        "excess",
+        "sd"
+      ]
+    },
+    "SignalSide": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "walletCount",
+        "netUsd",
+        "avgPrice"
+      ]
+    },
+    "SignalWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "netUsd": {
+          "type": "number"
+        },
+        "avgPrice": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "wallet",
+        "netUsd",
+        "avgPrice"
+      ]
+    },
+    "SignalsResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "windowHours": {
+          "type": "number"
+        },
+        "heavyMinUsd": {
+          "type": "number"
+        },
+        "active": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Signal"
+          }
+        },
+        "settled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SettledSignal"
+          }
+        },
+        "record30d": {
+          "$ref": "#/components/schemas/SignalRecord"
+        },
+        "strategies": {
+          "$ref": "#/components/schemas/StrategyFeed",
+          "description": "② 策略事件(§8)。key 没有 `strategy` 范围时四个字段都是空的。"
+        },
+        "bus": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/BusSignal"
+          },
+          "description": "① 原始事件(§7),已按 key 的订阅范围过滤。"
+        },
+        "delayedMin": {
+          "type": "number",
+          "description": "这把 key 的延迟分钟数,realtime 为 0(§3)。"
+        },
+        "healthy": {
+          "type": "boolean",
+          "description": "引擎是否健康(按真实时间评估)。false 时「没有信号」不代表没有事件(§11)。"
+        },
+        "staleLoops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "心跳过期的循环名。"
+        },
+        "error": {
+          "type": "string",
+          "description": "只在服务端内部异常时出现:仍回 200,其余字段是空的,别当成没信号(§11)。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "windowHours",
+        "heavyMinUsd",
+        "active",
+        "settled",
+        "record30d",
+        "strategies",
+        "bus",
+        "delayedMin",
+        "healthy",
+        "staleLoops"
+      ],
+      "description": "GET /api/signals 的响应体(§5–§9):信号(`bus[]` 原始事件、`strategies` 策略事件)与视图(`active[]`、`settled[]`、`record30d`)同一份。延迟档整份以now − delayedMin 为基准(§3)。"
+    },
+    "SmartFlowWallet": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "exposureUsd": {
+          "type": "number"
+        },
+        "netShares": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "isMarketMaker": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "wallet",
+        "exposureUsd",
+        "netShares",
+        "avgBuyPrice",
+        "score",
+        "winRate",
+        "isMarketMaker"
+      ]
+    },
+    "SmartOutcomeFlow": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "totalExposureUsd": {
+          "type": "number"
+        },
+        "totalNetShares": {
+          "type": "number"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SmartFlowWallet"
+          }
+        }
+      },
+      "required": [
+        "outcome",
+        "totalExposureUsd",
+        "totalNetShares",
+        "wallets"
+      ]
+    },
+    "StrategyCatalogEntry": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-extensible-enum": [
+              "entry",
+              "settle"
+            ]
+          }
+        }
+      },
+      "required": [
+        "code",
+        "source",
+        "events"
+      ]
+    },
+    "StrategyFeed": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StrategyFeedSignal"
+          }
+        },
+        "settled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/StrategyFeedSettled"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SignalEventV1"
+          }
+        },
+        "recordByStrategy": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "record": {
+                "$ref": "#/components/schemas/SignalRecord"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "source",
+              "record"
+            ]
+          }
+        }
+      },
+      "required": [
+        "active",
+        "settled",
+        "events",
+        "recordByStrategy"
+      ]
+    },
+    "StrategyFeedSettled": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "strategyId": {
+          "type": "number"
+        },
+        "strategyCode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategyName": {
+          "type": "string"
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "entryPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exitPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "won": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "realizedPnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "settledAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "strategyId",
+        "strategyCode",
+        "strategyName",
+        "conditionId",
+        "title",
+        "outcome",
+        "entryPrice",
+        "exitPrice",
+        "won",
+        "realizedPnl",
+        "settledAt"
+      ]
+    },
+    "StrategyFeedSignal": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "strategy": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "number"
+            },
+            "code": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "code",
+            "name",
+            "source"
+          ]
+        },
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "eventSlug": {
+          "type": "string"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formationTs": {
+          "type": "number"
+        },
+        "referencePrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "walletCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "totalNetUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "entryPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sizeUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "emittedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "strategy",
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "category",
+        "subcategory",
+        "outcome",
+        "outcomeIndex",
+        "asset",
+        "formationTs",
+        "referencePrice",
+        "walletCount",
+        "totalNetUsd",
+        "entryPrice",
+        "sizeUsd",
+        "emittedAt"
+      ]
+    },
+    "Tilt": {
+      "type": "string",
+      "x-extensible-enum": [
+        "balanced",
+        "lopsided"
+      ]
+    },
+    "UpstreamHistoryResponse": {
+      "$ref": "#/components/schemas/UpstreamLagHistory",
+      "description": "GET /api/upstream/history 的响应体(§13):近 24 小时逐分钟的上游延迟。"
+    },
+    "UpstreamLagHistory": {
+      "type": "object",
+      "properties": {
+        "nowSec": {
+          "type": "number"
+        },
+        "bucketSec": {
+          "type": "number"
+        },
+        "fromSec": {
+          "type": "number"
+        },
+        "firstAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "latestAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "slowLagSec": {
+              "type": "number"
+            },
+            "staleSnapshotSec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "slowLagSec",
+            "staleSnapshotSec"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "number"
+            },
+            "recorded": {
+              "type": "number"
+            },
+            "ok": {
+              "type": "number"
+            },
+            "slow": {
+              "type": "number"
+            },
+            "unmeasured": {
+              "type": "number"
+            },
+            "missing": {
+              "type": "number"
+            },
+            "medianLagSec": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxLagSec": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "maxLagAt": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "expected",
+            "recorded",
+            "ok",
+            "slow",
+            "unmeasured",
+            "missing",
+            "medianLagSec",
+            "maxLagSec",
+            "maxLagAt"
+          ]
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/UpstreamLagSpan"
+          }
+        },
+        "spanCount": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/UpstreamLagPoint"
+          }
+        }
+      },
+      "required": [
+        "nowSec",
+        "bucketSec",
+        "fromSec",
+        "firstAt",
+        "latestAt",
+        "thresholds",
+        "summary",
+        "spans",
+        "spanCount",
+        "points"
+      ]
+    },
+    "UpstreamLagPoint": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "verdict": {
+          "$ref": "#/components/schemas/FreshnessVerdict"
+        },
+        "lagSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "worst": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "at",
+        "verdict",
+        "lagSec",
+        "worst"
+      ]
+    },
+    "UpstreamLagSpan": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/components/schemas/UpstreamLagSpanKind"
+        },
+        "from": {
+          "type": "number"
+        },
+        "to": {
+          "type": "number"
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "maxLagSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "from",
+        "to",
+        "minutes",
+        "maxLagSec"
+      ]
+    },
+    "UpstreamLagSpanKind": {
+      "type": "string",
+      "x-extensible-enum": [
+        "missing",
+        "slow",
+        "unmeasured"
+      ]
+    },
+    "UpstreamResponse": {
+      "$ref": "#/components/schemas/UpstreamStatusReport",
+      "description": "GET /api/upstream 的响应体(§13):Polymarket 数据延迟。"
+    },
+    "UpstreamStatusReport": {
+      "type": "object",
+      "properties": {
+        "checkedAt": {
+          "type": "number"
+        },
+        "verdict": {
+          "$ref": "#/components/schemas/FreshnessVerdict"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freshness": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataApiFreshness"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "slowLagSec": {
+              "type": "number"
+            },
+            "staleSnapshotSec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "slowLagSec",
+            "staleSnapshotSec"
+          ]
+        }
+      },
+      "required": [
+        "checkedAt",
+        "verdict",
+        "error",
+        "freshness",
+        "thresholds"
+      ]
+    },
+    "WalletPnlResponse": {
+      "type": "object",
+      "properties": {
+        "wallet": {
+          "type": "string"
+        },
+        "firstTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asOf": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "pointCount": {
+          "type": "number"
+        },
+        "skipped": {
+          "type": "number"
+        },
+        "series": {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "economic": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "trade": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "required": [
+            "t",
+            "economic",
+            "trade"
+          ]
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PnlLatest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drawdown": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Drawdown"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "peak": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "ts": {
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            },
+            "below": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "ts",
+            "value",
+            "below"
+          ]
+        },
+        "incentiveShare": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ProfileStats"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fetchedAt": {
+          "type": "number"
+        },
+        "pnlReading": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "incentive_led",
+            "incentive_rescued",
+            "losing",
+            "trading_led"
+          ]
+        },
+        "reading": {
+          "$ref": "#/components/schemas/WalletReading"
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "wallet",
+        "firstTs",
+        "asOf",
+        "stale",
+        "pointCount",
+        "skipped",
+        "series",
+        "latest",
+        "drawdown",
+        "peak",
+        "incentiveShare",
+        "profile",
+        "fetchedAt",
+        "pnlReading",
+        "reading",
+        "updatedAt",
+        "notice"
+      ],
+      "description": "GET /api/wallet-card/{address}/pnl 的响应体(§19)。"
+    },
+    "WalletReading": {
+      "type": "object",
+      "properties": {
+        "poolStatus": {
+          "$ref": "#/components/schemas/PoolStatus"
+        },
+        "scoreBand": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "high",
+            "low",
+            "mid"
+          ]
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "isMarketMaker": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "poolStatus",
+        "scoreBand",
+        "winRate",
+        "isMarketMaker"
+      ],
+      "description": "本站对一个钱包的读数,三张榜(持仓榜、组合单雷达、大赢家)共用一个形状。poolStatus 是**开放集**:今天四个值,将来漏斗多一道门就可能多一个值 —— 未知值请按 \"none\" 处理,别用封闭枚举拒收(与 §10 `event` 同一条纪律)。"
+    },
+    "WashRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volumeUsd": {
+          "type": "number"
+        },
+        "washUsd": {
+          "type": "number"
+        },
+        "washRatio": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "category",
+        "subcategory",
+        "volumeUsd",
+        "washUsd",
+        "washRatio"
+      ]
+    }
+  }
+}

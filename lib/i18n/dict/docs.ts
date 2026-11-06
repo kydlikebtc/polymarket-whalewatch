@@ -560,8 +560,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The signals API only reads data this site has already recorded; it comes in real-time and delayed tiers, and each key is scoped to the signal types it may receive.",
   "Webhook 把信号用 HMAC 签名推到你的服务器；另有公开的 CSV 数据集（CC BY 4.0），以及给 AI 助手用的 MCP 接口。":
     "Webhooks push signals to your server with an HMAC signature; there is also a public CSV dataset (CC BY 4.0) and an MCP interface for AI assistants.",
-  "完整的端点、字段和接入要求都在「订阅方 API」文档页。":
-    "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (currently in Chinese).",
+  "完整的端点、字段和接入要求都在「订阅方 API」文档页；要直接生成客户端，那一页页头的「OpenAPI 3.1」按钮是同一套接口的机读版。":
+    "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (currently in Chinese); to generate a client directly, the “OpenAPI 3.1” button in that page’s header is the same API in machine-readable form.",
   "会员登录后，在「我的 → API key」签发 key（明文只显示一次，马上保存），可以限定范围：策略信号、大额成交、聪明钱共识、聪明钱发现。":
     "Members sign in and issue a key under “My account → API key” (it is shown only once, so save it right away); you can limit its scope to strategy signals, large trades, smart-money consensus and smart-money discovery.",
   "在「我的 → Webhook」选一把 key，填你的接收地址，保存好只显示一次的签名密钥。":

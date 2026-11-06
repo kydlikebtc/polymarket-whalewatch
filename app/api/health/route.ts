@@ -1,6 +1,10 @@
 import { openDb } from "../../../lib/db";
 import { getEngineStart, getHeartbeats } from "../../../lib/heartbeat";
 import { evaluateHealth } from "../../../lib/health";
+import type {
+  HealthResponse,
+  HealthUnavailable,
+} from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +22,9 @@ export async function GET() {
         Math.floor(Date.now() / 1000),
         getEngineStart(db),
       );
-      return Response.json(report, { status: report.ok ? 200 : 503 });
+      return Response.json(report satisfies HealthResponse, {
+        status: report.ok ? 200 : 503,
+      });
     } finally {
       db.close();
     }
@@ -29,7 +35,7 @@ export async function GET() {
       {
         ok: false,
         error: error instanceof Error ? error.message : String(error),
-      },
+      } satisfies HealthUnavailable,
       { status: 503 },
     );
   }

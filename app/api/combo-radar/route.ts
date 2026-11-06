@@ -35,6 +35,7 @@ import {
   VIEW_NOTICE,
 } from "../../../lib/contractViews";
 import { openDb } from "../../../lib/db";
+import type { ComboRadarResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -129,7 +130,7 @@ export async function GET(req: Request) {
         recordMinDays: COMBO_RECORD_MIN_DAYS,
       },
       notice: VIEW_NOTICE,
-    });
+    } satisfies ComboRadarResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/combo-radar] failed:", message);

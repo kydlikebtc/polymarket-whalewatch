@@ -1,5 +1,9 @@
 import { openDb } from "../../../lib/db";
-import { buildSignalFeed, HEAVY_MIN_USD } from "../../../lib/signalFeed";
+import {
+  buildSignalFeed,
+  HEAVY_MIN_USD,
+  SIGNAL_WINDOW_HOURS,
+} from "../../../lib/signalFeed";
 import { buildStrategyFeed } from "../../../lib/strategyFeed";
 import { checkFeedAccess } from "../../../lib/feedAuth";
 import { getEngineStart, getHeartbeats } from "../../../lib/heartbeat";
@@ -8,6 +12,7 @@ import { createPromiseCache } from "../../../lib/promiseCache";
 import { parseConfig } from "../../../lib/config";
 import { getBusSignals } from "../../../lib/signalBus";
 import { keyAllows } from "../../../lib/apiKeys";
+import type { SignalsResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +46,7 @@ const feedCache = createPromiseCache<unknown>(CACHE_TTL_MS);
 // 模块级解析一次:延迟分钟数来自部署环境,进程生命周期内不变。
 const SIGNAL_PUBLIC_DELAY_MIN = parseConfig(process.env).signalPublicDelayMin;
 
-const ALLOWED_WINDOW_HOURS = new Set([6, 12, 24, 48]);
+const ALLOWED_WINDOW_HOURS = new Set<number>(SIGNAL_WINDOW_HOURS);
 
 function clampWindow(raw: string | null): number {
   const n = Number(raw);
@@ -103,7 +108,7 @@ export async function GET(req: Request) {
             delayedMin: delaySec / 60,
             healthy: health.ok,
             staleLoops: health.staleLoops,
-          };
+          } satisfies SignalsResponse;
         } finally {
           db.close();
         }
@@ -142,7 +147,7 @@ export async function GET(req: Request) {
         healthy: false,
         staleLoops: [],
         error: message,
-      },
+      } satisfies SignalsResponse,
       { status: 200 },
     );
   }

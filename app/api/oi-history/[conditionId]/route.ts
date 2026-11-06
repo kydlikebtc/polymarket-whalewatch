@@ -13,6 +13,7 @@ import {
   OI_WINDOW_MIN_HOURS,
 } from "../../../../lib/oiRules";
 import { OI_KEEP_DAYS, OI_MAX_MARKETS } from "../../../../lib/oiSnapshot";
+import type { OiHistoryResponse } from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,7 +55,7 @@ export async function GET(
         windowMaxHours: OI_WINDOW_MAX_HOURS,
       },
       notice: VIEW_NOTICE,
-    });
+    } satisfies OiHistoryResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/oi-history] failed:", message);

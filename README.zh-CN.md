@@ -78,7 +78,7 @@ Polymarket 上的巨鲸很少自报家门。他们把大仓拆成许多小单、
 ### 第四层 —— 把信号送出去
 
 - **Telegram**——分档大单告警，带市场上下文（`占24h量 18% · 流动性 $229k · 距结算 5h`）；共识推送；每日 🩺 自检；以及一个交互式 bot：私聊丢一个市场链接给它，回你一张信号卡；丢钱包地址回钱包卡，发 `/holdings` 回持仓榜前 5。投递目标在后台管理，付费实时频道与公开延迟频道推的**字段完全一样**，只差延迟。
-- **信号 API**（`/api/signals`）——只吐已持久化的状态，所以消费方的突发流量永远吃不到引擎的上游预算。key 按订阅方签发（只存 sha256，可单独吊销），在**服务端**按信号类型限定范围，分 `realtime` / `delayed` 两档。出故障时降级为**字段结构完整、healthy 标 false 的空 feed**——消费方绝不会把故障误读成「今天没信号」。契约见 [`docs/api-access.md`](docs/api-access.md)，站内 `/api-docs` 渲染同一份。
+- **信号 API**（`/api/signals`）——只吐已持久化的状态，所以消费方的突发流量永远吃不到引擎的上游预算。key 按订阅方签发（只存 sha256，可单独吊销），在**服务端**按信号类型限定范围，分 `realtime` / `delayed` 两档。出故障时降级为**字段结构完整、healthy 标 false 的空 feed**——消费方绝不会把故障误读成「今天没信号」。契约见 [`docs/api-access.md`](docs/api-access.md)，站内 `/api-docs` 渲染同一份；机读版 OpenAPI 3.1 在 `/api-docs/openapi.json`，从路由对齐的同一份响应类型生成（`npm run openapi`）。
 - **Webhook**——面向 realtime 档 key 的 HMAC 签名推送（`X-Signature: sha256=…`），4xx 判为永久失败、5xx 重试。
 - **𝕏 自动播报**——巨鲸单、共识、赛前盘点、周一报告卡图，以及对自己发过的帖在结算后自动回复战果（赢输都发）。`alerts` 表兼作发帖队列，所以 X 故障永远碰不到 Telegram 链路。
 

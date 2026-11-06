@@ -407,7 +407,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tagline: "把信号接进你自己的系统——API key、webhook、数据集与 MCP。",
     what: [
       "信号总线两条事件线（原始事件/策略事件）+ 折叠视图；API key 分层（实时/延迟）与范围控制。",
-      "HMAC 签名 webhook 推送、每日摘要存证链、公开 CSV 数据集（CC BY 4.0）、MCP server（npm run mcp）。",
+      "HMAC 签名 webhook 推送、每日摘要存证链、公开 CSV 数据集（CC BY 4.0）、MCP server（npm run mcp）、机读版 OpenAPI 3.1（/api-docs/openapi.json）。",
     ],
     how: [
       "先读 /api-docs 的端点总览与可靠性承诺表；令牌在 /manage 签发；webhook 配好后用测试事件验签。",

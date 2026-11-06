@@ -12,6 +12,7 @@ import {
   RESOLUTION_LIMITS,
 } from "../../../../../lib/resolutions";
 import { readCachedMarketBits } from "../../../../../lib/settlementRadar";
+import type { MarketResolutionResponse } from "../../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,7 +69,7 @@ export async function GET(
       // null = 上游没有这个市场的结算记录(多半还没走到结算这一步)。
       resolution: state ? toMarketResolution(state, outcomes) : null,
       notice: VIEW_NOTICE,
-    });
+    } satisfies MarketResolutionResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/market-card/resolution] failed:", message);

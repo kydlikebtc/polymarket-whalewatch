@@ -39,6 +39,7 @@ vi.mock("../../../../lib/cardBudget", async (importOriginal) => {
 
 import { __resetWindows } from "../../../../lib/marketWindow";
 import { GET } from "./route";
+import { contractErrors } from "../../../../scripts/openapi/contractCheck";
 
 const saved = {
   dashDb: process.env.DASH_DB,
@@ -67,7 +68,11 @@ async function call(conditionId: string) {
     new Request(`http://localhost/api/market-card/${conditionId}`),
     { params: Promise.resolve({ conditionId }) },
   );
-  return { res, body: (await res.json()) as Record<string, unknown> };
+  const body = await res.json();
+  expect(
+    contractErrors("/api/market-card/{conditionId}", res.status, body),
+  ).toEqual([]);
+  return { res, body: body as Record<string, unknown> };
 }
 
 describe("GET /api/market-card/[conditionId]", () => {

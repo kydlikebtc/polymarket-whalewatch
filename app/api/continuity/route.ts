@@ -1,5 +1,6 @@
 import { openDb } from "../../../lib/db";
 import { readContinuity } from "../../../lib/continuity";
+import type { ContinuityResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export async function GET() {
   try {
     const db = openDb(process.env.DASH_DB || "data.sqlite");
     try {
-      return Response.json(readContinuity(db));
+      return Response.json(readContinuity(db) satisfies ContinuityResponse);
     } finally {
       db.close();
     }

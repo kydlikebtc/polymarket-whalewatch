@@ -33,6 +33,7 @@ import {
   WALLETS_PER_SIDE,
   type HoldFilter,
 } from "../../../lib/smartPositions";
+import type { HoldingsBoardResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -147,7 +148,7 @@ export async function GET(req: Request) {
         ),
       ),
       notice: VIEW_NOTICE,
-    });
+    } satisfies HoldingsBoardResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/holdings-board] failed:", message);

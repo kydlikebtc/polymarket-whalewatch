@@ -38,6 +38,42 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — OpenAPI 3.1 for the API, MCP registry listing (「OpenAPI 和 MCP 目录」)
+
+The API contract lived only in prose (`docs/api-access.md`), so a subscriber or an agent had to hand-write a
+client for every endpoint added since 11-03. This batch publishes the same contract as a machine-readable
+OpenAPI 3.1 document and prepares the MCP server for the official registry. Apart from one field a degraded
+response was missing (below), no endpoint changes, and no published number changes.
+
+- **`GET /api-docs/openapi.json`.** Public, open to cross-origin reads, cached for an hour. It covers the 23 HTTP
+  endpoints of the contract and both webhook bodies: paths, parameters and their allowed values, both ways of
+  sending the key, every status code a route can return, and the response shapes. Each operation links back to
+  its section of `/api-docs`, whose header gets an "OpenAPI 3.1" button. The account endpoints (§17, browser
+  session) and the HTML embeds are left out.
+- **Shapes come from the code.** `lib/contractResponses.ts` names each endpoint's response body, and every
+  documented route now checks its body against that type with `satisfies`. `scripts/openapi/schemaGen.ts` turns
+  the types into JSON Schema with the TypeScript type checker (`npm run openapi` writes
+  `lib/openapi/schemas.generated.json`, 142 schemas); paths, parameters, auth and status codes are a hand-written
+  table (`lib/openapi/operations.ts`) that takes parameter values from the routes' own constants. String value
+  sets go out as `x-extensible-enum` and objects are left open, as the contract only ever adds fields; only the
+  JSDoc of the contract files becomes field descriptions, not the maintainers' notes on internal types.
+- **Kept in step by tests.** The committed schemas must equal a fresh generation; each path needs a route file
+  whose query parameters are exactly the documented ones and whose body `satisfies` the named type; the overview
+  table in `api-access.md`, the section anchors and every path the MCP server calls must match the table. The
+  route tests now check every response they see against the document with a strict checker (an unknown field or
+  a value outside a set fails), so code that grows a field the types do not have fails them.
+- **One fix it found.** `/api/record`'s degraded response (on an internal error) had no `digests`, so it was not
+  the shape of a normal one; it now carries `digests: []`.
+- **MCP registry.** `mcp/server.json` describes the server for the official MCP registry as
+  `io.github.kydlikebtc/whalewatch`, and `mcp/package.json` carries the matching `mcpName` (0.3.8, tools
+  unchanged). A test keeps the name, the four version strings, the environment variables and the base-URL
+  default in step. Publishing is the maintainer's step and has not been done: npm still serves 0.1.0, so
+  `npm publish` from `mcp/` comes first, then `mcp-publisher login github` and `mcp-publisher publish`.
+- **Pointers.** `/llms.txt` gains an API section (reference, OpenAPI, MCP); the feature guide and the user guide
+  mention the OpenAPI document.
+
+**Docs and tooling only.** No new tables (still 92); the suite is now 4081 tests across 330 files.
+
 ### 2026-11-06 — How pool wallets make their money (「池内赚钱方式标记」)
 
 The pool table showed the all-in P/L beside the net P/L but not what the gap means: some wallets make most of

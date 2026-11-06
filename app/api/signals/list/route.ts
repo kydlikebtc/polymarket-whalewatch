@@ -2,6 +2,7 @@ import { openDb } from "../../../../lib/db";
 import { checkFeedAccess } from "../../../../lib/feedAuth";
 import { buildSignalCatalog } from "../../../../lib/signalCatalog";
 import { cachedCatalog } from "../../../../lib/signalCatalogCache";
+import type { SignalCatalogResponse } from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export async function GET(req: Request) {
             updatedAt: Math.floor(Date.now() / 1000),
             tier,
             signals: buildSignalCatalog(db, { scopes: busTypes }),
-          };
+          } satisfies SignalCatalogResponse;
         } finally {
           db.close();
         }

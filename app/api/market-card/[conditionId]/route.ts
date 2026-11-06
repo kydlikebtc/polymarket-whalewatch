@@ -8,6 +8,10 @@ import { toPublicCard } from "../../../../lib/cardPublicView";
 import { getCardSettings } from "../../../../lib/cardSettings";
 import { serveMarketCard } from "../../../../lib/marketCardService";
 import { SIGNAL_DISCLAIMER } from "../../../../lib/signalPush";
+import type {
+  MarketCardBusy,
+  MarketCardResponse,
+} from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,7 +90,7 @@ export async function GET(
         {
           error: "upstream budget exhausted — retry shortly",
           healthy: health.ok,
-        },
+        } satisfies MarketCardBusy,
         {
           status: out.status,
           headers: { "retry-after": String(out.retryAfterSec) },
@@ -105,7 +109,7 @@ export async function GET(
       // 这个事实对所有订阅方一致。
       healthy: health.ok,
       notice: SIGNAL_DISCLAIMER,
-    });
+    } satisfies MarketCardResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/market-card] failed:", message);

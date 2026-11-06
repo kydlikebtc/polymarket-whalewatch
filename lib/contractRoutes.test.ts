@@ -16,7 +16,7 @@ import {
 // 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
 // route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
 // 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
-// 第一个红。
+// 第一个红。每个响应(200 与各个错误)还逐字段对一遍 /api-docs/openapi.json。
 
 vi.mock("./marketHolders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./marketHolders")>()),
@@ -121,6 +121,7 @@ import { GET as marketReplay } from "../app/api/market-card/[conditionId]/replay
 import { GET as marketResolution } from "../app/api/market-card/[conditionId]/resolution/route";
 import { GET as oiHistory } from "../app/api/oi-history/[conditionId]/route";
 import { GET as walletPnl } from "../app/api/wallet-card/[address]/pnl/route";
+import { contractErrors } from "../scripts/openapi/contractCheck";
 import { resetRateLimiter } from "./apiGuard";
 import { issueApiKey } from "./apiKeys";
 import { VIEW_NOTICE } from "./contractViews";
@@ -248,6 +249,9 @@ const ROUTES: {
   },
 ];
 
+/** 文档里的 `{cid}` 在 OpenAPI 路径表里叫 `{conditionId}`(与 app/ 的目录名一致)。 */
+const openApiPath = (name: string) => name.replace("{cid}", "{conditionId}");
+
 function allKeys(v: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(v)) for (const x of v) allKeys(x, out);
   else if (v && typeof v === "object") {
@@ -266,15 +270,17 @@ describe("2026-11-03 起的对外端点的门(公开部署)", () => {
         key("realtime"); // 发过 key:feed 是开着的,缺 key 是 401 不是 403
         const res = await r.call();
         expect(res.status).toBe(401);
-        expect(Object.keys(await res.json())).toEqual(["error"]);
+        const body = await res.json();
+        expect(Object.keys(body)).toEqual(["error"]);
+        expect(contractErrors(openApiPath(r.name), 401, body)).toEqual([]);
       });
 
       it("延迟档 → 403", async () => {
         const res = await r.call(key("delayed"));
         expect(res.status).toBe(403);
-        expect(((await res.json()) as { error: string }).error).toContain(
-          "realtime tier",
-        );
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toContain("realtime tier");
+        expect(contractErrors(openApiPath(r.name), 403, body)).toEqual([]);
       });
 
       it("realtime 不限范围:200,带 updatedAt 与读物免责声明,不被公开缓存,不漏原始评分", async () => {
@@ -285,6 +291,7 @@ describe("2026-11-03 起的对外端点的门(公开部署)", () => {
         expect(typeof body.updatedAt).toBe("number");
         expect(body.notice).toBe(VIEW_NOTICE);
         expect(allKeys(body).has("score")).toBe(false);
+        expect(contractErrors(openApiPath(r.name), 200, body)).toEqual([]);
       });
 
       it("范围:只授予了 strategy 的 key", async () => {
@@ -318,6 +325,9 @@ describe("2026-11-03 起的对外端点的门(公开部署)", () => {
     const res = await pnl.call(a);
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("60");
+    expect(
+      contractErrors(openApiPath(pnl.name), 429, await res.json()),
+    ).toEqual([]);
     expect((await pnl.call(key("realtime"))).status).toBe(200);
   });
 

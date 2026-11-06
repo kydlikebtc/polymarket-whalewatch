@@ -10,6 +10,7 @@ import {
   readCachedMarketBits,
   type SettlementRadar,
 } from "../../../../lib/settlementRadar";
+import type { SettlementRadarResponse } from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +57,7 @@ export async function GET(req: Request) {
         batch,
         bits,
         nowSec,
-      });
+      }) satisfies SettlementRadarResponse;
     });
     return Response.json(body, {
       headers: { "Cache-Control": "public, max-age=60" },

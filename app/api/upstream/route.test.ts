@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { contractErrors } from "../../../scripts/openapi/contractCheck";
 
 // 上游健康度路由。只 stub 全局 fetch(网络边界);解析、判断、60 秒共享缓存全真。
 // 缓存在模块里,每个用例重新载入路由,互不串。
@@ -38,7 +39,9 @@ const statusBody = (computedAtMs: number, lagSec: number) => ({
 
 async function call() {
   const res = await GET();
-  return { res, body: (await res.json()) as Record<string, any> };
+  const body = await res.json();
+  expect(contractErrors("/api/upstream", res.status, body)).toEqual([]);
+  return { res, body: body as Record<string, any> };
 }
 
 describe("GET /api/upstream", () => {

@@ -977,6 +977,18 @@ history names one market, but it reads only local snapshots, so it is a read, no
 (`lib/contractViews.ts`) rather than by spreading an internal shape, and gives a score band, never a raw
 score.
 
+The same contract is published machine-readable at `/api-docs/openapi.json` (OpenAPI 3.1), and the response
+shapes in it are not written a second time. `lib/contractResponses.ts` names each endpoint's body as a TypeScript
+type and every documented route `satisfies` it; `scripts/openapi/schemaGen.ts` turns those types into JSON Schema
+with the type checker (`npm run openapi` writes `lib/openapi/schemas.generated.json`, and a test fails when the
+committed file is stale). Paths, parameters, auth and status codes are a hand-written table
+(`lib/openapi/operations.ts`), pinned by tests to the route files, the overview table in `api-access.md` and the
+paths the MCP server calls; `lib/openapi/document.ts` joins the two. String value sets go out as
+`x-extensible-enum` and objects stay open, because the contract only ever adds. The tests read the document the
+other way round: `scripts/openapi/contractCheck.ts` validates the responses the route tests see with every set
+closed and every object sealed, so a field the code adds without the type, or a value outside a documented set,
+fails the route tests that see it.
+
 ## Design constraints
 
 These are the decisions that shaped the system, with the reasons that made them non-negotiable.

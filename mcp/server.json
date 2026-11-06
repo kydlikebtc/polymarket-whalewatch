@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kydlikebtc/whalewatch",
+  "title": "WhaleWatch",
+  "description": "Polymarket whale trades, smart-money holdings and signals, market and wallet cards. Read-only.",
+  "websiteUrl": "https://whalewatch.wired.fund",
+  "repository": {
+    "url": "https://github.com/kydlikebtc/polymarket-whalewatch",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "0.3.8",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "whalewatch-mcp",
+      "version": "0.3.8",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "WHALEWATCH_API_KEY",
+          "description": "API key issued by the WhaleWatch operator, sent as x-feed-token. Unlocks the keyed tools; public tools work without it.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "WHALEWATCH_BASE_URL",
+          "description": "Base URL of a self-hosted WhaleWatch deployment.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string",
+          "default": "https://whalewatch.wired.fund"
+        }
+      ]
+    }
+  ]
+}
