@@ -20,6 +20,7 @@ const stats = (over: Partial<WalletStats> = {}): WalletStats => ({
   marketsTraded: 20,
   isMarketMaker: false,
   economicPnl: null,
+  walletIncome: null,
   ...over,
 });
 
@@ -68,6 +69,7 @@ describe("computeWalletStats", () => {
       marketsTraded: null,
       isMarketMaker: false,
       economicPnl: null,
+      walletIncome: null,
     });
   });
 
@@ -156,6 +158,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     realized_pnl: 1,
     position_pnl: 2,
     economic_pnl: 3,
+    wallet_income: 1,
     trade_pnl,
     volume: 10,
     volume_usdc: 5,
@@ -183,14 +186,22 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     expect((await fetchUserPnl("0xabc")).tradePnl).toBe(-40);
   });
 
-  it("reads trade_pnl (the profile curve) as the net P/L and economic_pnl beside it, not the other pnl fields", async () => {
+  it("reads trade_pnl (the profile curve) as the net P/L and economic_pnl and wallet_income beside it, not the other pnl fields", async () => {
     vi.stubGlobal(
       "fetch",
-      series([pt(1, 7, { realized_pnl: 1, position_pnl: 2, economic_pnl: 3 })]),
+      series([
+        pt(1, 7, {
+          realized_pnl: 1,
+          position_pnl: 2,
+          economic_pnl: 3,
+          wallet_income: 1,
+        }),
+      ]),
     );
     expect(await fetchUserPnl("0xabc")).toEqual({
       tradePnl: 7,
       economicPnl: 3,
+      walletIncome: 1,
     });
   });
 
@@ -203,24 +214,55 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     vi.stubGlobal(
       "fetch",
       series([
-        pt(1, 100, { economic_pnl: 90 }),
-        pt(2, 120, { economic_pnl: null }),
+        pt(1, 100, { economic_pnl: 90, wallet_income: 30 }),
+        pt(2, 120, { economic_pnl: null, wallet_income: null }),
       ]),
     );
     expect(await fetchUserPnl("0xabc")).toEqual({
       tradePnl: 120,
       economicPnl: 90,
+      walletIncome: 30,
     });
     vi.stubGlobal(
       "fetch",
       series([
-        pt(1, 100, { economic_pnl: null }),
-        pt(2, 120, { economic_pnl: "x" }),
+        pt(1, 100, { economic_pnl: null, wallet_income: null }),
+        pt(2, 120, { economic_pnl: "x", wallet_income: "x" }),
       ]),
     );
     expect(await fetchUserPnl("0xabc")).toEqual({
       tradePnl: 120,
       economicPnl: null,
+      walletIncome: null,
+    });
+  });
+
+  it("reads wallet_income off the same point as economic_pnl, so the share never mixes two dates", async () => {
+    // The newest all-in point does not cover wallet_income yet: unknown, not
+    // the older point's 30.
+    vi.stubGlobal(
+      "fetch",
+      series([
+        pt(1, 100, { economic_pnl: 90, wallet_income: 30 }),
+        pt(2, 120, { economic_pnl: 100, wallet_income: null }),
+      ]),
+    );
+    expect(await fetchUserPnl("0xabc")).toMatchObject({
+      economicPnl: 100,
+      walletIncome: null,
+    });
+    // A newer wallet_income without an all-in figure beside it is skipped with
+    // its point.
+    vi.stubGlobal(
+      "fetch",
+      series([
+        pt(1, 100, { economic_pnl: 90, wallet_income: 30 }),
+        pt(2, 120, { economic_pnl: null, wallet_income: 50 }),
+      ]),
+    );
+    expect(await fetchUserPnl("0xabc")).toMatchObject({
+      economicPnl: 90,
+      walletIncome: 30,
     });
   });
 
@@ -242,6 +284,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     expect(await fetchUserPnl("0xabc")).toEqual({
       tradePnl: null,
       economicPnl: null,
+      walletIncome: null,
     });
     // The legacy host's bare [{t,p}] array is not a v2 body.
     vi.stubGlobal(
@@ -253,6 +296,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     expect(await fetchUserPnl("0xabc")).toEqual({
       tradePnl: null,
       economicPnl: null,
+      walletIncome: null,
     });
   });
 
@@ -697,17 +741,21 @@ describe("getWalletStats", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("round-trips the all-in P/L through the cache beside the net P/L", async () => {
+  it("round-trips the all-in P/L and the rebates-and-rewards part through the cache beside the net P/L", async () => {
     const db = openDb(":memory:");
     const fetcher = vi.fn(async () =>
-      stats({ netPnl: 1000, economicPnl: 1234 }),
+      stats({ netPnl: 1000, economicPnl: 1234, walletIncome: 700 }),
     );
     await getWalletStats(db, ["0xAAA"], { fetcher, nowSec: 1000 });
     const second = await getWalletStats(db, ["0xAAA"], {
       fetcher,
       nowSec: 1000 + 100,
     });
-    expect(second["0xaaa"]).toMatchObject({ netPnl: 1000, economicPnl: 1234 });
+    expect(second["0xaaa"]).toMatchObject({
+      netPnl: 1000,
+      economicPnl: 1234,
+      walletIncome: 700,
+    });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
@@ -722,7 +770,11 @@ describe("getWalletStats", () => {
       fetcher,
       nowSec: 1000 + 100,
     });
-    expect(r["0xaaa"]).toMatchObject({ netPnl: 1000, economicPnl: null });
+    expect(r["0xaaa"]).toMatchObject({
+      netPnl: 1000,
+      economicPnl: null,
+      walletIncome: null,
+    });
     expect(fetcher).not.toHaveBeenCalled();
   });
 

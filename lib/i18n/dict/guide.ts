@@ -260,6 +260,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Big winners are leads only: short-run big wins and board ranks are mostly luck, so nothing there is written to the candidate funnel, and pool admission still goes only through the gate. Big winners not yet in the pool are logged as leads, and after 30 days we check how many joined the pool on their own: a low share means most were one-off luck.",
   "池表的全口径盈亏扣了手续费、算上返佣和奖励，只展示；评分、准入和告警都按净盈亏（主页口径）算，两者并存，不是二选一。":
     "The pool table's all-in P/L is after fees, with rebates and rewards, and is shown only; the score, admission and alerts all use net PnL (the profile basis). The two sit side by side; neither replaces the other.",
+  "池表和档案里的「💸 靠返佣奖励」：全口径盈利一半以上来自返佣和奖励（持仓本身亏、靠返佣奖励转正的也算）。做市商多是这种画像，所以它是 🤖 做市判定的旁证；但只是标记，做市判定仍只看交易过的市场数，评分、准入和告警都不读它。":
+    "“💸 Mostly rebates & rewards” in the pool table and the dossier: at least half of the all-in profit comes from rebates and rewards (including wallets whose positions lose and only turn positive through them). Market makers usually look like this, so it is side evidence for the 🤖 market-maker call; but it is only a marker: that call still looks only at the number of markets traded, and the score, admission and alerts never read it.",
 
   // -------- 聪明钱自测
   "把你自己的钱包放进同一把尺子——按池准入口径领一份判决书。":

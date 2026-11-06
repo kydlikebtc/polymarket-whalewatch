@@ -344,6 +344,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Big winners are only leads: one big short-term win involves a lot of luck and never gets a wallet into the pool; the admission gates are the only way in.",
   "评分、准入和告警都按 Polymarket 主页上的净盈亏算；「全口径盈亏」扣了手续费、算上返佣和奖励，只用来对照。":
     "Scores, admission and alerts all use the net P/L shown on Polymarket profiles; “All-in P/L” deducts fees and adds rebates and rewards, and is shown for comparison only.",
+  "标「💸 靠返佣奖励」的钱包，全口径盈利有一半以上来自返佣和奖励，钱多半不是靠判断方向赚的。它只是标记，不影响评分、准入和告警。":
+    "A wallet marked “💸 Mostly rebates & rewards” makes at least half of its all-in profit from rebates and rewards, so its money mostly doesn't come from calling direction. It is only a marker and doesn't affect scores, admission or alerts.",
 
   // -------- selftest
   "把任何一个钱包，包括你自己的，放到同一把尺子上量一量：能不能进本站的聪明钱池。":

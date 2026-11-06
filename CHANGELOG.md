@@ -38,6 +38,30 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — How pool wallets make their money (「池内赚钱方式标记」)
+
+The pool table showed the all-in P/L beside the net P/L but not what the gap means: some wallets make most of
+their money from rebates and rewards rather than from calling direction. This batch marks them. It sends no new
+upstream request, and no published number changes.
+
+- **Data.** The `/v2/user-pnl` read that already gives the net and all-in P/L also carries `wallet_income` (maker
+  and taker rebates, liquidity rewards, holding yield and referrals inside the all-in figure). `lib/walletStats.ts`
+  takes it off the same point as `economic_pnl`, so the share is never a ratio of two dates, and caches it in a new
+  column, `wallet_stats.wallet_income`, under the same 24-hour cache. Rows cached before the column read unknown
+  until their next refresh; no version bump, so the pool does not refetch at once.
+- **Tag.** `lib/walletTags.ts` adds a status tag, 💸 靠返佣奖励 (amber, like 🤖), when the all-in P/L is positive
+  and that income is at least half of it. That is the dossier P/L breakdown's line (`INCENTIVE_LED_SHARE`), so a
+  wallet whose positions lose and that only turns positive through rebates and rewards is tagged too. It sits right
+  after 🤖, so the two amber caveats lead, and before 🏆 and the source, the same order as the tag dialog. It
+  shows wherever wallet tags do: the `/discovery` pool and candidate tables (where it can be filtered on), the
+  dossier header, the tag dialog and `/glossary`.
+- **Only a marker.** Market makers usually look like this, so the tag is side evidence for the 🤖 call, but that
+  call still counts markets traded, and the score, admission and alerts never read the tag.
+- **Guide.** The feature guide and the user guide describe the tag in their discovery sections. A new glossary
+  test fails when a wallet-tag entry has no English.
+
+**Display only.** No new tables (still 92); the suite is now 4041 tests across 327 files.
+
 ### 2026-11-06 — Wallet dossier: total value, combos, position timeline (「档案补齐」)
 
 The dossier's current-holdings card summed only the live single-market positions, so a wallet with money in

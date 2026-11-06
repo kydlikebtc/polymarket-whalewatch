@@ -1,5 +1,6 @@
 import type { DB } from "./db";
 import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
+import { INCENTIVE_LED_SHARE } from "./walletPnl";
 import { ADMIT_EVIDENCE_WINDOW_SEC } from "./admission";
 
 // ---------------------------------------------------------------------------
@@ -54,6 +55,18 @@ export function sourceTag(source: string): WalletTag {
   return { key: "src:leaderboard", label: "🏛 全局榜", kind: "source" };
 }
 
+/**
+ * 「靠返佣奖励」(第二轮 U9,2026-11-06):全口径盈利里返佣、奖励、收益和推荐收入占
+ * 一半以上(wallet_stats.wallet_income ÷ economic_pnl ≥ INCENTIVE_LED_SHARE,与钱包
+ * 档案盈亏拆解的「主要靠返佣和奖励」同一条线;持仓本身亏、靠返佣奖励转正的也在内)。
+ * 只是标记:做市判定(🤖,交易过的市场数)、评分、准入都不读它。
+ */
+export const INCENTIVE_TAG: WalletTag = {
+  key: "incentive",
+  label: "💸 靠返佣奖励",
+  kind: "status",
+};
+
 export function channelTag(channel: string, count: number): WalletTag {
   const meta = CHANNEL_TAG_META[channel];
   return {
@@ -67,7 +80,8 @@ export function channelTag(channel: string, count: number): WalletTag {
 /**
  * Batch tag derivation for a set of addresses (lowercased in, lowercased
  * keys out). One indexed query per underlying table. Order inside a wallet's
- * list: status tags (whitelist/bot) → source → channels by evidence breadth.
+ * list: status tags (bot/incentive/whitelist) → source → channels by evidence
+ * breadth.
  */
 export function getWalletTagsBatch(
   db: DB,
@@ -114,6 +128,21 @@ export function getWalletTagsBatch(
     out
       .get(r.wallet.toLowerCase())!
       .unshift({ key: "bot", label: "🤖 做市机器人", kind: "status" });
+  }
+
+  // 全口径赚钱、而且一半以上来自返佣和奖励。两列都要有数:NULL 是「还不知道」
+  // (缓存早于这一列,下次刷新补上),不是零。紧跟 🤖(两个琥珀色的提醒打头),
+  // 排在 🏆 和来源之前,和标签说明里的顺序一致。
+  const incentive = db
+    .prepare(
+      `SELECT wallet FROM wallet_stats
+        WHERE economic_pnl > 0 AND wallet_income > 0
+          AND wallet_income >= ? * economic_pnl AND wallet IN (${ph})`,
+    )
+    .all(INCENTIVE_LED_SHARE, ...distinct) as { wallet: string }[];
+  for (const r of incentive) {
+    const tags = out.get(r.wallet.toLowerCase())!;
+    tags.splice(tags[0]?.key === "bot" ? 1 : 0, 0, { ...INCENTIVE_TAG });
   }
 
   const evidence = db
