@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useLang } from "../../i18n";
 import { SelfTestVerdictCard } from "../../selfTestCard";
+import { InlineLoadError } from "../../ui";
 import type { SelfTestResponse } from "../../../lib/selfTest";
 
 export default function SelfTestBlock({ address }: { address: string }) {
@@ -70,11 +71,8 @@ export default function SelfTestBlock({ address }: { address: string }) {
                 点开就看见,不占这一行。 */}
             {t("按池准入口径给这份战绩一个判决。")}
           </span>
-          {state === "error" ? (
-            <span className="down" style={{ fontSize: "var(--t-base)" }}>
-              {t("加载失败")}: {error}
-            </span>
-          ) : null}
+          {/* 重试就是右边那颗「立即重试」。 */}
+          {state === "error" ? <InlineLoadError error={error} /> : null}
           <button
             className="ds-btn ds-btn--sm"
             style={{ marginLeft: "auto" }}

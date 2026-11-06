@@ -1849,6 +1849,33 @@ tr:hover .copy-btn,
 .load-error > .ds-btn {
   flex: 0 0 auto;
 }
+/* 一行版（InlineLoadError）：卡里某一段没加载出来。红字标题 + 「技术细节」
+   + 可选的小「重试」排一行，挤不下就折；不画框，外面已经是那一段的卡。 */
+.inline-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  min-width: 0;
+  font-size: var(--t-base);
+  line-height: var(--lh-note);
+  text-align: left;
+}
+.inline-load-error--center {
+  justify-content: center;
+}
+.inline-load-error__title {
+  color: var(--ww-down);
+}
+.inline-load-error__details {
+  margin-top: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.inline-load-error > .ds-btn {
+  flex: 0 0 auto;
+  align-self: center;
+}
 
 /* =====================================================================
    整表状态说明块（StateBlock）—— 所有行处于同一状态时，用一块说清在等
@@ -1950,6 +1977,13 @@ tr:hover .copy-btn,
   align-items: center;
   gap: var(--s-3);
   flex-wrap: wrap;
+}
+/* 两组控件之间的 1px 竖线。手机宽度筛选条必然折行,竖线会落在第二行行首,
+   读成一道没头没尾的杠;那一档不要它,组与组靠折行本身分开。 */
+@media (max-width: 640px) {
+  .filter-bar__divider {
+    display: none;
+  }
 }
 /* 一行筛选：左侧 12px 小标 + 右侧控件。多行筛选用它做行，不用 .ds-field
    那种固定 56px 标签槽（标签长度差异大时会参差）。 */
@@ -2114,6 +2148,20 @@ tr:hover .copy-btn,
   border-bottom: 1px solid var(--ww-border);
   font-size: var(--t-md);
   color: var(--ww-text);
+}
+/* 市场卡的段标题条(app/market/[conditionId]/SectionBar.tsx):口径后缀带
+   前导「·」。手机宽度挤不下时后缀整段折到第二行,行首就顶着一个孤儿分隔
+   符 —— 这一档干脆让后缀固定单起一行、去掉「·」,八段的标题条一个样。 */
+@media (max-width: 640px) {
+  .section-bar {
+    row-gap: 2px;
+  }
+  .section-bar__note {
+    flex-basis: 100%;
+  }
+  .section-bar__dot {
+    display: none;
+  }
 }
 
 /* 卡底说明条 —— 灰 = 口径说明与「—」图例；琥珀只给运行时异常（同上） */

@@ -25,7 +25,7 @@ import {
   type OiReading,
 } from "../../../lib/oiRules";
 import { useLang } from "../../i18n";
-import { Segmented } from "../../ui";
+import { InlineLoadError, Segmented } from "../../ui";
 import { useElementWidth } from "../../useElementWidth";
 import { SectionBar } from "./SectionBar";
 
@@ -592,6 +592,8 @@ export function OiTrendSection({ conditionId }: { conditionId: string }) {
     data: OiHistory | null;
     error: string | null;
   }>({ data: null, error: null });
+  // 打开页面就自动加载、没有按钮:失败条上的「重试」把它加一,重跑加载。
+  const [attempt, setAttempt] = useState(0);
   const [range, setRange] = useState<OiHistoryRange | null>(null);
 
   useEffect(() => {
@@ -619,7 +621,7 @@ export function OiTrendSection({ conditionId }: { conditionId: string }) {
     return () => {
       active = false;
     };
-  }, [conditionId]);
+  }, [conditionId, attempt]);
 
   const h = state.data;
   const options = h ? rangeOptions(h) : [];
@@ -641,9 +643,11 @@ export function OiTrendSection({ conditionId }: { conditionId: string }) {
         />
         {state.error != null && (
           <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-            <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-              {t("加载失败：{err}", { err: state.error })}
-            </span>
+            <InlineLoadError
+              error={state.error}
+              center
+              onRetry={() => setAttempt((n) => n + 1)}
+            />
           </div>
         )}
         {state.error == null && h == null && (

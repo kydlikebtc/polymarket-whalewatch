@@ -705,6 +705,48 @@ export function LoadError({
   );
 }
 
+// 卡里某一段的加载失败 —— LoadError 的一行版(N6,2026-11-06)。市场卡和
+// 钱包档案里单独加载的几段(复盘、持有人、未平仓量走势、组合单、盈亏拆解、
+// 自测判决)此前失败时直接印「加载失败：fetch failed」。规则与 LoadError
+// 同一条:只说人话标题,原始串收进可展开的「技术细节」。不画框 —— 它就在
+// 那一段的卡里。那一段自己有「拉一次 / 立即重试」按钮时不传 onRetry;
+// 打开页面就自动加载、没有按钮的段传 onRetry,带一颗小「重试」。
+export function InlineLoadError({
+  error,
+  onRetry,
+  center = false,
+}: {
+  error: string;
+  onRetry?: () => void;
+  // 放在居中的空态块里时整行居中。
+  center?: boolean;
+}) {
+  const { t } = useLang();
+  return (
+    <div
+      className={
+        center
+          ? "inline-load-error inline-load-error--center"
+          : "inline-load-error"
+      }
+      role="alert"
+    >
+      <span className="inline-load-error__title">
+        {t(LOAD_ERROR_TITLE[classifyLoadError(error)])}
+      </span>
+      <details className="load-error__details inline-load-error__details">
+        <summary>{t("技术细节")}</summary>
+        <code>{error}</code>
+      </details>
+      {onRetry ? (
+        <button type="button" className="ds-btn ds-btn--sm" onClick={onRetry}>
+          {t("重试")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------ StateBlock */
 
 // 整页 / 整表的状态说明块(2026-10-30 UI 评审落地)。用在「所有行都处于同

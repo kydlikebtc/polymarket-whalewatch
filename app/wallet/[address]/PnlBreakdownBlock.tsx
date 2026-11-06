@@ -6,7 +6,7 @@
 // 只展示,不进评分。口径见 lib/walletPnl.ts 顶部。
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useLang } from "../../i18n";
-import { StatCard, fmtSignedUsdCompact } from "../../ui";
+import { InlineLoadError, StatCard, fmtSignedUsdCompact } from "../../ui";
 import type { WalletPnlView } from "../../../lib/walletPnl";
 
 type PnlResponse = WalletPnlView & { fetchedAt: number };
@@ -432,11 +432,8 @@ export default function PnlBreakdownBlock({ address }: { address: string }) {
                 "把净盈亏拆开：多少来自买卖本身，多少来自返佣和奖励，手续费花了多少，曲线上最多回撤过多少。",
               )}
             </span>
-            {state === "error" ? (
-              <span className="down" style={{ fontSize: "var(--t-base)" }}>
-                {t("加载失败")}: {error}
-              </span>
-            ) : null}
+            {/* 重试就是右边那颗「立即重试」。 */}
+            {state === "error" ? <InlineLoadError error={error} /> : null}
             <button
               className="ds-btn ds-btn--sm"
               style={{ marginLeft: "auto" }}

@@ -837,7 +837,9 @@ export default function DiscoveryPage() {
     poolTotal != null && poolTotal > 0 && poolGlobal != null
       ? Math.min(100, Math.max(0, Math.round((poolGlobal / poolTotal) * 100)))
       : null;
-  // 筛选条里分隔两组控件的 1px 竖线(标签芯片前 / 大赢家参数前)。
+  // 筛选条里分隔两组控件的 1px 竖线(标签芯片前 / 大赢家参数前)。手机宽度
+  // 筛选条会折行,竖线落到第二行行首就只是一道没头没尾的杠:那一档藏起来
+  // (globals.css .filter-bar__divider)。
   const barDivider = {
     flex: "0 0 auto",
     width: 1,
@@ -1000,7 +1002,11 @@ export default function DiscoveryPage() {
             自己的两个参数(时段、分类),同样隔一条竖线。 */}
         {view === "winners" ? (
           <>
-            <span aria-hidden style={barDivider} />
+            <span
+              aria-hidden
+              className="filter-bar__divider"
+              style={barDivider}
+            />
             <Segmented<WinnersPeriod>
               ariaLabel={t("时段")}
               value={winPeriod}
@@ -1028,7 +1034,11 @@ export default function DiscoveryPage() {
                 互斥的 Segmented 之间隔一条 1px 竖线，形态不同不会读成同一族。 */}
             {chipStats.length > 0 && (
               <>
-                <span aria-hidden style={barDivider} />
+                <span
+                  aria-hidden
+                  className="filter-bar__divider"
+                  style={barDivider}
+                />
                 <span
                   role="group"
                   aria-label={t("标签筛选")}

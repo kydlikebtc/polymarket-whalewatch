@@ -235,15 +235,24 @@ function EmptyLine({ children }: { children: string }) {
 export default function SettlementRadarCard() {
   const [radar, setRadar] = useState<SettlementRadar | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 「重试」= 把这个数加一,重跑下面的查询。
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    let active = true;
     fetch("/api/record/radar")
       .then((r) => r.json())
       .then((j) => {
+        if (!active) return;
         if (j.error) setError(String(j.error));
         else setRadar(j as SettlementRadar);
       })
-      .catch((e) => setError(String(e)));
-  }, []);
+      .catch((e) => {
+        if (active) setError(String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
   const c = radar?.counts;
   const summary: [string, number, string][] = c
@@ -276,9 +285,36 @@ export default function SettlementRadarCard() {
               : "查询中…"}
         </span>
       </div>
+      {/* 查不到只影响这一张卡:一句人话 + 「重试」,原始报错收进「技术细节」
+          (DESIGN.md:原始错误串不进正文;此前括号里直接印 fetch failed)。 */}
       {error && (
-        <div className="note-strip note-strip--warn" style={{ borderTop: 0 }}>
-          结算进度暂时查不到({error})—— 上面的战绩不受影响。
+        <div
+          className="note-strip note-strip--warn"
+          role="alert"
+          style={{
+            borderTop: 0,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            gap: "var(--s-1) var(--s-3)",
+          }}
+        >
+          <span>结算进度这次没查到 —— 上面的战绩不受影响。</span>
+          <details className="load-error__details" style={{ marginTop: 0 }}>
+            <summary>技术细节</summary>
+            <code>{error}</code>
+          </details>
+          <button
+            type="button"
+            className="ds-btn ds-btn--sm"
+            style={{ alignSelf: "center", marginLeft: "auto" }}
+            onClick={() => {
+              setError(null);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            重试
+          </button>
         </div>
       )}
       {radar && radar.pendingMarkets === 0 && (

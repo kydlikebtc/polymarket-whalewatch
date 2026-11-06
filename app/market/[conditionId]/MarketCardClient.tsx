@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
   fmtSignedUsdCompact,
+  InlineLoadError,
+  LoadError,
   MarketSlugActions,
   PageHead,
   Segmented,
@@ -210,6 +212,9 @@ export default function MarketCard() {
   const { conditionId } = useParams<{ conditionId: string }>();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 「重试」= 把这个数加一,重跑下面的加载。(id 格式不对的地址到不了这里:
+  // page.tsx 先 notFound() 了。)
+  const [attempt, setAttempt] = useState(0);
   const { lang, t } = useLang();
   // 日期本地化:zh 沿用 zh-CN,en 用 en-US(格式随语言,数值不变)。
   const dtLocale = lang === "en" ? "en-US" : "zh-CN";
@@ -217,11 +222,21 @@ export default function MarketCard() {
   useEffect(() => {
     let active = true;
     fetch(`/api/market/${conditionId}`)
-      .then((r) => r.json())
-      .then((j: Payload) => {
+      .then(async (r) => {
+        const j = (await r.json().catch(() => ({}))) as Partial<Payload>;
         if (!active) return;
-        if (j.error) setError(j.error);
-        else setData(j);
+        // 上游额度用完时接口回 429 + 「retry shortly」:状态码一起收进技术
+        // 细节,失败条的标题按它归类。
+        if (!r.ok || j.error) {
+          setError(
+            r.ok
+              ? (j.error ?? "")
+              : `HTTP ${r.status}${j.error ? ` · ${j.error}` : ""}`,
+          );
+          return;
+        }
+        setError(null);
+        setData(j as Payload);
       })
       .catch((e) => {
         if (active) setError(e instanceof Error ? e.message : String(e));
@@ -229,15 +244,29 @@ export default function MarketCard() {
     return () => {
       active = false;
     };
-  }, [conditionId]);
+  }, [conditionId, attempt]);
 
-  if (error) {
+  // 整页没加载出来:页头照常给回市场卡的路,下面是全站同一个失败条 ——
+  // 不再是一条只印原始报错、没有重试也没有出路的红框。
+  if (error != null) {
+    const shortId =
+      conditionId.length > 14
+        ? `${conditionId.slice(0, 8)}…${conditionId.slice(-6)}`
+        : conditionId;
     return (
       <main className="ds-main">
-        <div className="ds-callout ds-callout--error">
-          {t("加载失败：")}
-          {error}
-        </div>
+        <PageHead
+          crumb={<Link href="/market">← {t("市场卡")}</Link>}
+          title={shortId}
+          titleHint={conditionId}
+        />
+        <LoadError
+          error={error}
+          onRetry={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
       </main>
     );
   }
@@ -401,9 +430,13 @@ export default function MarketCard() {
         </div>
       )}
 
-      {/* KPI 分格卡 —— 现价各一格 + 24h 量 + 窗口留存敞口 */}
+      {/* KPI 分格卡 —— 现价各一格 + 24h 量 + 窗口留存敞口。格数随市场变
+          (常见是三格),手机宽度两列时落单的最后一格占满一行,不留灰格子。 */}
       {(outcomes.length > 0 || showVolCell || showExposureKpi) && (
-        <section className="kpi" style={{ marginBottom: "var(--s-4)" }}>
+        <section
+          className="kpi kpi--fill-odd"
+          style={{ marginBottom: "var(--s-4)" }}
+        >
           {outcomes.slice(0, 4).map((o, i) => {
             const isSmart = smartSide != null && smartSide === o;
             return (
@@ -1254,11 +1287,8 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
             <span className="ds-label" style={{ textTransform: "none" }}>
               {t("曲线为第一结果一侧 · 另一侧按 1−p 映射（标记带 ↔）")}
             </span>
-            {error && (
-              <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-                {t("加载失败：{err}", { err: error })}
-              </span>
-            )}
+            {/* 重试就是上面那颗「拉一次价格曲线」。 */}
+            {error && <InlineLoadError error={error} center />}
           </div>
         )}
         {d && (
@@ -1283,14 +1313,8 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                       ariaLabel={t("复盘区间")}
                     />
                     {loading && <span className="ds-hint">{t("加载中…")}</span>}
-                    {error && (
-                      <span
-                        className="ds-hint"
-                        style={{ color: "var(--ww-down)" }}
-                      >
-                        {t("加载失败：{err}", { err: error })}
-                      </span>
-                    )}
+                    {/* 换区间没取到:再点一次那一档就会重拉。 */}
+                    {error && <InlineLoadError error={error} />}
                   </div>
                 )}
                 {d.series.length > 0 && (
@@ -1826,11 +1850,8 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
                 "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记",
               )}
             </span>
-            {state.error && (
-              <span className="ds-hint" style={{ color: "var(--ww-down)" }}>
-                {t("加载失败：{err}", { err: state.error })}
-              </span>
-            )}
+            {/* 重试就是上面那颗「拉一次持有人」。 */}
+            {state.error && <InlineLoadError error={state.error} center />}
           </div>
         )}
         {d && d.sides.length === 0 && (
@@ -1841,9 +1862,10 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
         {d && d.sides.length > 0 && (
           <>
             {/* 卡内 KPI:未平仓量(+ 前 N 名占比)与两边的聪明钱持仓。格线与
-                落地页「卡里会告诉你」那组同一个写法。 */}
+                落地页「卡里会告诉你」那组同一个写法。三格时手机宽度落单的
+                那格占满一行(kpi--fill-odd)。 */}
             <section
-              className="kpi"
+              className="kpi kpi--fill-odd"
               style={{
                 border: 0,
                 borderRadius: 0,

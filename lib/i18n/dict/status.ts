@@ -149,8 +149,8 @@ export const DICT_STATUS: Record<string, string> = {
   未上报: "Not reported",
   "Polymarket 的状态接口这次没答上来":
     "Polymarket's status endpoint didn't answer this time",
-  "原因：{err}。一分钟后会再问；本站循环的心跳读数不受影响。":
-    "Reason: {err}. We'll ask again within a minute; this site's loop heartbeats are unaffected.",
+  "一分钟后会再问；本站循环的心跳读数不受影响。":
+    "We'll ask again within a minute; this site's loop heartbeats are unaffected.",
   上游这次没有上报任何一类数据的延迟:
     "Upstream reported no lag for any feed this time",
   "Polymarket 自报（/v2/status），快照没写生成时间。":

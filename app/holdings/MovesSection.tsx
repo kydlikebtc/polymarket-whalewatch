@@ -233,8 +233,10 @@ export default function MovesSection({
             ariaLabel={t("金额下限")}
             value={minUsd}
             onChange={setMinUsd}
+            // 门槛写成整数 k(≥$1k / ≥$10k / ≥$50k),与组合单雷达的金额
+            // 门槛同一个写法;usd() 是读数用的紧凑格式,$1,000 会印成 $1.0k。
             options={MOVE_MIN_USD_CHOICES.map((n) => ({
-              label: `≥${usd(n)}`,
+              label: `≥$${n / 1000}k`,
               value: n,
             }))}
           />
