@@ -1,0 +1,532 @@
+import { COMBO_MIN_CHOICES, COMBO_STATUS_FILTERS } from "../comboRules";
+import {
+  DEFAULT_MIN_WALLETS,
+  DEFAULT_MOVE_MIN_USD,
+  DEFAULT_MOVE_WINDOW,
+  HOLD_FILTERS,
+  MIN_WALLET_CHOICES,
+  MOVE_KIND_FILTERS,
+  MOVE_MIN_USD_CHOICES,
+  MOVE_WINDOW_CHOICES,
+  SETTLE_FILTERS,
+} from "../holdingsRules";
+
+// /api-docs/openapi.json 的路径表:对外契约(docs/api-access.md)里每条 HTTP 端点
+// 一行。响应体的形状不在这里写 —— `ok` 只点一个 lib/contractResponses 的类型名,
+// schema 由 scripts/openapi 从类型生成。这里只写类型表达不了的部分:路径、参数、
+// 鉴权、可能的错误状态码、指回文档哪一节。
+//
+// 参数的取值集合尽量直接引用路由用的同一份常量(只引零依赖的 rules 模块,文档
+// 路由不必为一张表把整个数据层拉进来);少数写成字面量的(时段、分类、复盘视图、
+// 格式正则),scripts/openapi/openapi.test.ts 对着真实常量钉着。
+//
+// 账号端点(§17,浏览器会话 cookie)和可嵌入的 HTML 卡片(/embed/*)不进这份描述:
+// 前者不是 API key 的接入面,后者不是 JSON。
+
+export type OperationTag = "signals" | "lookups" | "readings" | "public";
+
+/** 除 200 外,一个端点可能回的状态码。 */
+export type ErrorStatus = 400 | 401 | 403 | 404 | 429 | 500 | 502 | 503;
+
+export interface ParamSpec {
+  name: string;
+  in: "query" | "path";
+  description: string;
+  schema: Record<string, unknown>;
+}
+
+export interface OperationSpec {
+  /** OpenAPI 路径;占位符与 app/ 下的动态目录同名(`{conditionId}` ↔ `[conditionId]`)。 */
+  path: string;
+  operationId: string;
+  tag: OperationTag;
+  summary: string;
+  description: string;
+  /** docs/api-access.md 里讲这条端点的小节在 /api-docs 上的锚点。 */
+  anchor: string;
+  /** key = 要 API key;public = 公开。 */
+  auth: "key" | "public";
+  params?: ParamSpec[];
+  /** 200 的响应体:lib/contractResponses 导出的类型名;csv = text/csv。 */
+  ok: string;
+  errors: ErrorStatus[];
+  /** 429 带 Retry-After(按 key 限流的按需查询与市场深度卡)。 */
+  retryAfter?: boolean;
+  /** 某个状态码的响应体不是 ApiError 时,写在这里(类型名)。 */
+  errorBodies?: Partial<Record<ErrorStatus, string>>;
+  /** 某个状态码的说明要比通用说明更具体时,写在这里。 */
+  errorNotes?: Partial<Record<ErrorStatus, string>>;
+}
+
+/** 0x + 64 位十六进制;与 lib/contractAccess 的 CONDITION_ID_RE 同一条(测试钉着)。 */
+export const CONDITION_ID_PATTERN = "^0x[0-9a-fA-F]{64}$";
+/** 0x + 40 位十六进制;与 lib/contractAccess 的 ADDRESS_RE 同一条(测试钉着)。 */
+export const ADDRESS_PATTERN = "^0x[0-9a-fA-F]{40}$";
+/** 大写先转小写再比;与 lib/eventView 的 EVENT_SLUG_RE 同一条(测试钉着)。 */
+export const EVENT_SLUG_PATTERN = "^[A-Za-z0-9][A-Za-z0-9-]{0,199}$";
+/** /api/signals 的 windowHours;与路由用的 SIGNAL_WINDOW_HOURS 同一份(测试钉着)。 */
+export const SIGNAL_WINDOW_CHOICES = [6, 12, 24, 48];
+/** 与 lib/bigWinners 的 WINNERS_PERIODS / WINNERS_CATEGORIES 同一份(测试钉着)。 */
+export const WINNER_PERIOD_CHOICES = ["day", "week"];
+export const WINNER_CATEGORY_CHOICES = ["overall", "esports", "combos"];
+
+const choice = (
+  name: string,
+  values: readonly (string | number)[],
+  dflt: string | number,
+  description: string,
+): ParamSpec => ({
+  name,
+  in: "query",
+  description: `${description}非法值静默回落默认值,实际生效的值在响应里回显。`,
+  schema: {
+    type: typeof dflt === "number" ? "number" : "string",
+    enum: [...values],
+    default: dflt,
+  },
+});
+
+const cidPath: ParamSpec = {
+  name: "conditionId",
+  in: "path",
+  description: "市场的 conditionId(0x + 64 位十六进制)。格式不对回 400。",
+  schema: { type: "string", pattern: CONDITION_ID_PATTERN },
+};
+const cidQuery = (what: string): ParamSpec => ({
+  name: "conditionId",
+  in: "query",
+  description: `${what}格式不对回 400(筛错了市场却静默给全榜,比报错更难查)。`,
+  schema: { type: "string", pattern: CONDITION_ID_PATTERN },
+});
+const walletQuery = (what: string): ParamSpec => ({
+  name: "wallet",
+  in: "query",
+  description: `${what}0x + 40 位十六进制,格式不对回 400。`,
+  schema: { type: "string", pattern: ADDRESS_PATTERN },
+});
+
+const ON_DEMAND =
+  "按需向 Polymarket 取数:会背压(429 + Retry-After),也会受上游波动影响。";
+const ZERO_UPSTREAM =
+  "零上游调用:读本地已持久化的状态,请求不会失败于上游抖动。";
+const READING =
+  "读物:读引擎定时拍下的本地快照,零上游;数据可以旧(看 stale),不是信号。";
+const sharedCache = (ttl: string) =>
+  `上游数据经全站一份 ${ttl}的短缓存转述,订阅方再多,上游开销也不涨;最多晚一个缓存周期。`;
+const REALTIME_ONLY = "要 realtime tier(此刻的快照,回不到 30 分钟前)。";
+
+export const OPERATIONS: OperationSpec[] = [
+  // ---------------------------------------------------------------- 信号
+  {
+    path: "/api/signals",
+    operationId: "getSignals",
+    tag: "signals",
+    summary: "主 feed:信号(事件)+ 视图",
+    description: `${ZERO_UPSTREAM}服务端内部异常时仍回 200,响应里带 error、healthy 为 false —— 别当成没信号(§11)。30 秒缓存,不做请求数限流。`,
+    anchor: "5.-get-apisignals-请求参数",
+    auth: "key",
+    params: [
+      choice(
+        "windowHours",
+        SIGNAL_WINDOW_CHOICES,
+        24,
+        "作用于 active[] 与 bus[];不影响 strategies.active(固定 48 小时)、settled(固定 3 天)、record30d(固定 30 天)。",
+      ),
+    ],
+    ok: "SignalsResponse",
+    errors: [401, 403],
+  },
+  {
+    path: "/api/signals/list",
+    operationId: "listSignals",
+    tag: "signals",
+    summary: "名录:这把 key 实际收得到哪些信号",
+    description: `${ZERO_UPSTREAM}接入前先调一次,确认 key 的范围(§4.1)。`,
+    anchor: "4.1-get-apisignalslist-机读版名录",
+    auth: "key",
+    ok: "SignalCatalogResponse",
+    errors: [401, 403, 503],
+    errorNotes: { 503: "名录现算失败,稍后重试。" },
+  },
+
+  // ---------------------------------------------------------------- 按需查询
+  {
+    path: "/api/market-card/{conditionId}",
+    operationId: "getMarketCard",
+    tag: "lookups",
+    summary: "单市场深度卡",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}深度卡不是信号:没有事件 id、不可被推送(§14)。`,
+    anchor: "14.-get-apimarket-cardcid-按需查询-市场深度卡",
+    auth: "key",
+    params: [cidPath],
+    ok: "MarketCardResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorBodies: { 429: "MarketCardBusy" },
+    errorNotes: {
+      429: "上游预算用完:背压不是故障,按 Retry-After 退避。",
+    },
+  },
+  {
+    path: "/api/market-card/{conditionId}/holders",
+    operationId: "getMarketHolders",
+    tag: "lookups",
+    summary: "市场两边的头部持有人,聪明钱标出来",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}`,
+    anchor: "get-apimarket-cardcidholders",
+    auth: "key",
+    params: [cidPath],
+    ok: "MarketHoldersResponse",
+    errors: [400, 401, 403, 429, 500, 502],
+    retryAfter: true,
+  },
+  {
+    path: "/api/market-card/{conditionId}/resolution",
+    operationId: "getMarketResolution",
+    tag: "lookups",
+    summary: "市场走到 UMA 结算的哪一步",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}`,
+    anchor: "get-apimarket-cardcidresolution",
+    auth: "key",
+    params: [cidPath],
+    ok: "MarketResolutionResponse",
+    errors: [400, 401, 403, 429, 500, 502],
+    retryAfter: true,
+  },
+  {
+    path: "/api/market-card/{conditionId}/replay",
+    operationId: "getMarketReplay",
+    tag: "lookups",
+    summary: "复盘:价格曲线 + 本站告警 + 大额成交",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}画图用的大块序列,MCP 不做成工具。`,
+    anchor: "get-apimarket-cardcidreplay",
+    auth: "key",
+    params: [
+      cidPath,
+      {
+        name: "view",
+        in: "query",
+        description:
+          "7d = 近 7 天(1 分钟曲线 + 大额成交);full = 全程。默认 7d,收盘早于 7 天前的市场直接给 full;非法值回落默认,实际给的是哪种看响应里的 view。",
+        schema: { type: "string", enum: ["7d", "full"] },
+      },
+    ],
+    ok: "MarketReplayResponse",
+    errors: [400, 401, 403, 404, 429, 500, 502],
+    retryAfter: true,
+    errorNotes: { 404: "拿不到这个市场的 token 元数据,画不了曲线。" },
+  },
+  {
+    path: "/api/wallet-card/{address}/pnl",
+    operationId: "getWalletPnl",
+    tag: "lookups",
+    summary: "钱包盈亏拆解:持仓 vs 返佣奖励,全口径 vs 主页口径",
+    description: `${ON_DEMAND}要 wallet 范围,${REALTIME_ONLY}`,
+    anchor: "get-apiwallet-cardaddresspnl",
+    auth: "key",
+    params: [
+      {
+        name: "address",
+        in: "path",
+        description: "钱包地址(0x + 40 位十六进制)。格式不对回 400。",
+        schema: { type: "string", pattern: ADDRESS_PATTERN },
+      },
+    ],
+    ok: "WalletPnlResponse",
+    errors: [400, 401, 403, 429, 500, 502],
+    retryAfter: true,
+  },
+  {
+    path: "/api/event-card/{slug}",
+    operationId: "getEventCard",
+    tag: "lookups",
+    summary: "事件卡:一个事件的子市场并排",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}负风险事件的价格加总、24 小时大额流向、聪明钱持仓、未平仓量与本站告警(§22)。`,
+    anchor: "get-apievent-cardslug",
+    auth: "key",
+    params: [
+      {
+        name: "slug",
+        in: "path",
+        description:
+          "polymarket.com/event/ 后面那一段:字母、数字和连字符,最长 200,大写先转小写。格式不对回 400。",
+        schema: { type: "string", pattern: EVENT_SLUG_PATTERN },
+      },
+    ],
+    ok: "EventCardResponse",
+    errors: [400, 401, 403, 404, 429, 500, 502],
+    retryAfter: true,
+    errorNotes: {
+      404: "gamma 上没有这个事件(开着的和已结束的都查过);查无结果也缓存 60 秒。",
+      502: "gamma 事件行这次没取到,失败不缓存,稍后重试。",
+    },
+  },
+
+  // ---------------------------------------------------------------- 读物
+  {
+    path: "/api/holdings-board",
+    operationId: "getHoldingsBoard",
+    tag: "readings",
+    summary: "聪明钱持仓榜(每小时一张快照)",
+    description: `${READING}${REALTIME_ONLY}不需要范围,不限流。`,
+    anchor: "get-apiholdings-board",
+    auth: "key",
+    params: [
+      choice(
+        "hold",
+        HOLD_FILTERS,
+        "all",
+        "fresh = 这一边所有钱包都是 7 天内首次建仓;long = 都已拿了 30 天以上。",
+      ),
+      choice(
+        "minWallets",
+        MIN_WALLET_CHOICES,
+        DEFAULT_MIN_WALLETS,
+        "至少有一边达到这么多个钱包。",
+      ),
+      choice(
+        "settlement",
+        SETTLE_FILTERS,
+        "all",
+        "active = 只看前列市场里在挑战期、被质疑或交了 UMA 投票的。",
+      ),
+      cidQuery("只看这一个市场;与其余筛选是「且」。"),
+    ],
+    ok: "HoldingsBoardResponse",
+    errors: [400, 401, 403, 500],
+  },
+  {
+    path: "/api/holdings-moves",
+    operationId: "getHoldingsMoves",
+    tag: "readings",
+    summary: "持仓变动流:建仓、加仓、减仓、清仓",
+    description: `${READING}${REALTIME_ONLY}不需要范围,不限流。summary 不看 kind:筛了一类,其余几类的笔数照样给。`,
+    anchor: "get-apiholdings-moves",
+    auth: "key",
+    params: [
+      choice(
+        "kind",
+        MOVE_KIND_FILTERS,
+        "all",
+        "只看一类:open 新开 / add 加仓 / reduce 减仓 / exit 清仓。",
+      ),
+      choice(
+        "windowHours",
+        MOVE_WINDOW_CHOICES,
+        DEFAULT_MOVE_WINDOW,
+        "时间窗:从 snapshotAt 往回这么多小时(不是从此刻)。",
+      ),
+      choice(
+        "minUsd",
+        MOVE_MIN_USD_CHOICES,
+        DEFAULT_MOVE_MIN_USD,
+        "单笔金额下限(美元)。",
+      ),
+      walletQuery("只看这个钱包。"),
+      cidQuery("只看这个市场;各个筛选之间都是「且」。"),
+    ],
+    ok: "HoldingsMovesResponse",
+    errors: [400, 401, 403, 500],
+  },
+  {
+    path: "/api/combo-radar",
+    operationId: "getComboRadar",
+    tag: "readings",
+    summary: "组合单(串关)雷达与结算战绩",
+    description: `${READING}${REALTIME_ONLY}不需要范围,不限流。wallet / conditionId 只筛 fills 与 total,不动 day、markets 与 record。`,
+    anchor: "get-apicombo-radar",
+    auth: "key",
+    params: [
+      choice(
+        "status",
+        COMBO_STATUS_FILTERS,
+        "all",
+        "open = 还有腿没结算;settled = 赢、输或部分作废。",
+      ),
+      choice(
+        "minUsd",
+        COMBO_MIN_CHOICES,
+        COMBO_MIN_CHOICES[0],
+        "单笔金额下限(美元)。",
+      ),
+      walletQuery("只看这个钱包的成交。"),
+      cidQuery("只看有一条腿押在这个市场上的成交;与 wallet 是「且」。"),
+    ],
+    ok: "ComboRadarResponse",
+    errors: [400, 401, 403, 500],
+  },
+  {
+    path: "/api/big-winners",
+    operationId: "getBigWinners",
+    tag: "readings",
+    summary: "大赢家 × 本站读数",
+    description: `${sharedCache("10 分钟")}本站读数每次现读。${REALTIME_ONLY}不需要范围。`,
+    anchor: "get-apibig-winners",
+    auth: "key",
+    params: [
+      choice("period", WINNER_PERIOD_CHOICES, "day", "时段。"),
+      choice("category", WINNER_CATEGORY_CHOICES, "overall", "分类。"),
+    ],
+    ok: "BigWinnersResponse",
+    errors: [401, 403, 429, 500, 502],
+    retryAfter: true,
+  },
+  {
+    path: "/api/oi-history/{conditionId}",
+    operationId: "getMarketOiHistory",
+    tag: "readings",
+    summary: "一个市场近 30 天的未平仓量走势",
+    description: `${READING}${REALTIME_ONLY}不需要范围,不限流。这个市场一次读数都没有不是错误:回 200、status 为 none,各数组为空。`,
+    anchor: "get-apioi-historycid",
+    auth: "key",
+    params: [cidPath],
+    ok: "OiHistoryResponse",
+    errors: [400, 401, 403, 500],
+  },
+
+  // ---------------------------------------------------------------- 公开端点
+  {
+    path: "/api/record",
+    operationId: "getRecord",
+    tag: "public",
+    summary: "已公开发布信号的战绩与逐日存证链",
+    description: `${ZERO_UPSTREAM}60 秒缓存。服务端内部异常时仍回 200,响应里带 error。`,
+    anchor: "get-apirecord",
+    auth: "public",
+    ok: "RecordResponse",
+    errors: [429],
+  },
+  {
+    path: "/api/health",
+    operationId: "getHealth",
+    tag: "public",
+    summary: "引擎存活探针",
+    description: "健康回 200,不健康回 503(响应体同形,ok 为 false)。",
+    anchor: "get-apihealth",
+    auth: "public",
+    ok: "HealthResponse",
+    errors: [503],
+    errorBodies: { 503: "HealthResponse" },
+    errorNotes: {
+      503: "引擎不健康(有循环心跳过期),或连库都读不到(这时响应体是 HealthUnavailable)。",
+    },
+  },
+  {
+    path: "/api/display-loops",
+    operationId: "getDisplayLoops",
+    tag: "public",
+    summary: "展示型循环:持仓 / 组合单 / 未平仓量 / UMA 的最近一轮",
+    description: ZERO_UPSTREAM,
+    anchor: "get-apidisplay-loops",
+    auth: "public",
+    ok: "DisplayLoopsResponse",
+    errors: [500],
+  },
+  {
+    path: "/api/continuity",
+    operationId: "getContinuity",
+    tag: "public",
+    summary: "数据连续性:30 天起算时钟",
+    description: ZERO_UPSTREAM,
+    anchor: "get-apicontinuity",
+    auth: "public",
+    ok: "ContinuityResponse",
+    errors: [500],
+  },
+  {
+    path: "/api/dataset/record.csv",
+    operationId: "getRecordCsv",
+    tag: "public",
+    summary: "已发布信号全量台账 CSV",
+    description: `${ZERO_UPSTREAM}300 秒缓存,每 IP 每分钟 6 次。`,
+    anchor: "get-apidatasetrecord.csv",
+    auth: "public",
+    ok: "csv",
+    errors: [429, 500],
+  },
+  {
+    path: "/api/pulse",
+    operationId: "getPulse",
+    tag: "public",
+    summary: "市场脉搏日榜",
+    description: `${ZERO_UPSTREAM}300 秒缓存。conviction / oi 现算失败时为 null,其余照给。`,
+    anchor: "get-apipulse",
+    auth: "public",
+    ok: "PulseResponse",
+    errors: [429, 500],
+  },
+  {
+    path: "/api/calibration",
+    operationId: "getCalibration",
+    tag: "public",
+    summary: "市场校准研究",
+    description: `${ZERO_UPSTREAM}600 秒缓存。`,
+    anchor: "get-apicalibration",
+    auth: "public",
+    ok: "CalibrationResponse",
+    errors: [429, 500],
+  },
+  {
+    path: "/api/upstream",
+    operationId: "getUpstreamStatus",
+    tag: "public",
+    summary: "上游健康度:Polymarket 数据延迟",
+    description: `${sharedCache("60 秒")}状态接口没答上来也是一份读数(verdict 为 unreachable),永不 5xx。`,
+    anchor: "get-apiupstream",
+    auth: "public",
+    ok: "UpstreamResponse",
+    errors: [],
+  },
+  {
+    path: "/api/upstream/history",
+    operationId: "getUpstreamHistory",
+    tag: "public",
+    summary: "上游延迟:近 24 小时逐分钟",
+    description: `${ZERO_UPSTREAM}画图用的大块序列,MCP 不做成工具。`,
+    anchor: "get-apiupstreamhistory",
+    auth: "public",
+    ok: "UpstreamHistoryResponse",
+    errors: [500],
+  },
+  {
+    path: "/api/record/radar",
+    operationId: "getSettlementRadar",
+    tag: "public",
+    summary: "结算雷达:已发布未结算信号的 UMA 进度",
+    description: sharedCache("120 秒"),
+    anchor: "get-apirecordradar",
+    auth: "public",
+    ok: "SettlementRadarResponse",
+    errors: [429, 500],
+  },
+];
+
+/** webhook(§10):本站 POST 到订阅方登记的 URL。 */
+export interface WebhookSpec {
+  name: string;
+  summary: string;
+  description: string;
+  /** 请求体:lib/contractResponses 导出的类型名。 */
+  body: string;
+  /** x-signal-event 头的取值。 */
+  events: string[];
+}
+
+export const WEBHOOKS: WebhookSpec[] = [
+  {
+    name: "strategySignal",
+    summary: "② 策略事件推送:买入 entry / 兑现 settle",
+    description:
+      "与 /api/signals 的 strategies.events[] 逐条同构。event 是开放集:未知值请跳过并记日志,别回 4xx(4xx = 永久拒收)。请按 strategy.code 分派,别按 strategy.id。",
+    body: "SignalEventV1",
+    events: ["entry", "settle"],
+  },
+  {
+    name: "busSignal",
+    summary: "① 原始事件推送:bus",
+    description:
+      "bus 与 /api/signals 的 bus[] 单条完全同形。只投登记之后的事件,不回灌;每端点每轮最多 10 条。",
+    body: "BusEventV1",
+    events: ["bus"],
+  },
+];

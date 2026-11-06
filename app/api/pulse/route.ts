@@ -4,6 +4,7 @@ import { openDb } from "../../../lib/db";
 import { buildPulse } from "../../../lib/marketPulse";
 import { buildOiBoard } from "../../../lib/oiSnapshot";
 import { createPromiseCache } from "../../../lib/promiseCache";
+import type { PulseResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
         } catch (e) {
           console.warn("[/api/pulse] oi 现算失败,降级 null:", e);
         }
-        return { ...pulse, conviction, oi };
+        return { ...pulse, conviction, oi } satisfies PulseResponse;
       } finally {
         db.close();
       }

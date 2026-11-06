@@ -3,6 +3,7 @@ import {
   readUpstreamStatus,
   type UpstreamStatusReport,
 } from "../../../lib/upstreamStatus";
+import type { UpstreamResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ const shared = createPromiseCache<UpstreamStatusReport>(TTL_MS, 1);
 
 export async function GET() {
   const report = await shared("dataApi", () => readUpstreamStatus());
-  return Response.json(report, {
+  return Response.json(report satisfies UpstreamResponse, {
     headers: { "Cache-Control": "public, max-age=30" },
   });
 }

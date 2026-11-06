@@ -1,5 +1,6 @@
 import { openDb } from "../../../../lib/db";
 import { readUpstreamLagHistory } from "../../../../lib/upstreamLag";
+import type { UpstreamHistoryResponse } from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,10 @@ export async function GET() {
     const db = openDb(process.env.DASH_DB || "data.sqlite");
     try {
       return Response.json(
-        readUpstreamLagHistory(db, Math.floor(Date.now() / 1000)),
+        readUpstreamLagHistory(
+          db,
+          Math.floor(Date.now() / 1000),
+        ) satisfies UpstreamHistoryResponse,
         { headers: { "Cache-Control": "public, max-age=60" } },
       );
     } finally {

@@ -39,6 +39,7 @@ npm start            # production server (also runs the embedded engine)
 npm run worker       # engine only, no Next (tsx worker/index.ts)
 npm run dev:webpack  # dev server on the webpack fallback instead of turbopack
 npm run canary       # read every Polymarket route once through the site's own fetchers, print a report
+npm run openapi      # regenerate lib/openapi/schemas.generated.json after changing a contract response type
 ```
 
 Two things worth knowing about `npm run dev`:

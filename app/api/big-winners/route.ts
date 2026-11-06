@@ -12,6 +12,7 @@ import {
   getWinnersSnapshot,
   WINNERS_LIMITS,
 } from "../../../lib/winnersService";
+import type { BigWinnersResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,7 +73,7 @@ export async function GET(req: Request) {
         updatedAt: nowSec,
         ...toBigWinners(composeWinners(db, snap, period, category, nowSec)),
         notice: VIEW_NOTICE,
-      });
+      } satisfies BigWinnersResponse);
     } finally {
       db.close();
     }

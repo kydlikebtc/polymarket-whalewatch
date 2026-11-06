@@ -6,6 +6,7 @@ import {
   getWalletPnlView,
   WALLET_PNL_LIMITS,
 } from "../../../../../lib/walletPnlService";
+import type { WalletPnlResponse } from "../../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,7 +63,7 @@ export async function GET(
       updatedAt: Math.floor(Date.now() / 1000),
       ...toWalletPnl(view, local),
       notice: VIEW_NOTICE,
-    });
+    } satisfies WalletPnlResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/wallet-card/pnl] failed:", message);

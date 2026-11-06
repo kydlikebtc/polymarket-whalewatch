@@ -9,6 +9,7 @@ import {
   limitsForView,
   type ReplayView,
 } from "../../../../../lib/replayService";
+import type { MarketReplayResponse } from "../../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,7 +67,7 @@ export async function GET(
         // 缺了一部分(1 分钟曲线退回了全程,或缺了大额成交):稍后重试能拿全。
         degraded: out.degraded,
         notice: VIEW_NOTICE,
-      });
+      } satisfies MarketReplayResponse);
     } finally {
       db.close();
     }

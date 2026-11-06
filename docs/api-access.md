@@ -31,6 +31,7 @@
 | `/api/display-loops`             | `GET`                 | 无（公开）    | 无    | 展示型循环：持仓 / 组合单 / 未平仓量（§13）   |
 | `/api/upstream/history`          | `GET`                 | 无（公开）    | 60s   | 上游延迟 · 近 24 小时逐分钟（§13）            |
 | `/api/record/radar`              | `GET`                 | 无（公开）    | 120s  | 结算雷达：已发布未结算信号的 UMA 进度（§13）  |
+| `/api-docs/openapi.json`         | `GET`                 | 无（公开）    | 3600s | 机读版接口描述：OpenAPI 3.1（§1）             |
 | `/embed/record` `/embed/status`  | `GET`                 | 无（公开）    | 60s   | 可嵌入 HTML 卡片：战绩卡 / 状态徽章（§13）    |
 | `/api/auth/login`                | `GET`                 | 一次性登录码  | 无    | 消费 Telegram bot 签发的登录码，置会话（§17） |
 | `/api/auth/telegram`             | `GET`                 | HMAC 签名验证 | 无    | Telegram Login Widget 回调（§17）             |
@@ -87,6 +88,13 @@ setInterval(() => void pull(), 60_000); // 推荐节奏：1 次/分钟
 
 接入前先调一次 **`GET /api/signals/list`**（同一把 key），确认你这把 key 实际
 能收到哪些信号——省掉「接口通、返回 200、就是没数据」的排查。见 §4.1。
+
+要生成客户端，读机读版 **`GET /api-docs/openapi.json`**（OpenAPI 3.1，公开、可跨域）：本文
+每条 HTTP 端点和两类 webhook 的路径、参数、鉴权、状态码与响应字段都在里面，可以直接
+交给 openapi-generator、openapi-typescript 一类的工具。schema 从本站代码里的响应类型生成，测试里
+拿真实响应逐字段对过；讲解与口径仍以本文为准，每条端点都链回讲它的那一节。两条约定照搬到
+生成的代码里：标了 `x-extensible-enum` 的字符串是开放集（今天的取值都列出来了，将来可能多），
+对象都没有封口（字段只增不改）——别把它们改成封闭枚举或拒收未知字段的严格对象。
 
 ---
 
@@ -1211,7 +1219,8 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<你的key> -- npx -y whalewatch
 `get_market_holders` / `get_market_resolution` / `get_wallet_pnl`）读 `WHALEWATCH_API_KEY`。
 自托管部署用 `WHALEWATCH_BASE_URL` 指向自己的基址。每个工具对应本文一个端点，
 不发明新语义；复盘（`/api/market-card/{cid}/replay`）与上游延迟曲线（`/api/upstream/history`）
-是画图用的大块序列，不做成工具。
+是画图用的大块序列，不做成工具。登记到 MCP 官方目录用的
+名字是 `io.github.kydlikebtc/whalewatch`，登记文件是仓库里的 `mcp/server.json`。
 
 ---
 
@@ -1403,6 +1412,14 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-06** 新增机读版接口描述 `GET /api-docs/openapi.json`（OpenAPI 3.1，公开、可跨域，
+  §1）：本文 23 条 HTTP 端点和两类 webhook 的路径、参数、鉴权、状态码与响应字段。schema 从本站
+  代码里的响应类型生成，测试里拿真实响应逐字段对过；标了 `x-extensible-enum` 的字符串是开放集，
+  对象不封口，与「字段只增不改」一致。`GET /api/record`（§13）服务端内部异常时的降级响应
+  补上 additive 的 `digests: []`（此前少这一个字段，与正常响应不同形）。既有字段零变更，不升版本号。
+  MCP server 0.3.8：工具不变，`package.json` 加上 MCP 官方目录要求的 `mcpName`，
+  仓库里加 `mcp/server.json`。
 
 - **2026-11-05** 新增一个**按需查询**端点（§22）：`GET /api/event-card/{slug}`（一个事件的子市场
   并排：负风险事件的价格加总，含按卖一买齐、按买一卖齐两条可成交的；24 小时单笔 ≥$10k 的大额

@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { contractErrors } from "../../../scripts/openapi/contractCheck";
 
 // 市场脉搏路由:真库(临时文件)+ 真汇总,零上游。这里只锁 2026-11-03 加的
 // additive 键 oi —— 有快照时带上,坏了降级 null,不拖垮其余几个榜。
@@ -28,7 +29,9 @@ beforeEach(async () => {
 
 const call = async () => {
   const res = await GET(new Request("http://localhost/api/pulse"));
-  return { res, body: (await res.json()) as Record<string, any> };
+  const body = await res.json();
+  expect(contractErrors("/api/pulse", res.status, body)).toEqual([]);
+  return { res, body: body as Record<string, any> };
 };
 
 function withDb(fn: (db: ReturnType<typeof openDb>) => void) {

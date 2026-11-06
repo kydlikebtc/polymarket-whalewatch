@@ -29,6 +29,7 @@ import {
   queryMoves,
 } from "../../../lib/positionMoves";
 import { readLastRun, STALE_AFTER_SEC } from "../../../lib/smartPositions";
+import type { HoldingsMovesResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -123,7 +124,7 @@ export async function GET(req: Request) {
       },
       moves: found.moves.map((m) => toHoldingsMove(m, locals)),
       notice: VIEW_NOTICE,
-    });
+    } satisfies HoldingsMovesResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/holdings-moves] failed:", message);

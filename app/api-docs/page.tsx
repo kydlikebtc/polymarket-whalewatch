@@ -561,7 +561,19 @@ export default function ApiDocsPage() {
       <PageHead
         title="Signals API 接入文档"
         desc="持有 API key 的订阅方按本文接入：鉴权、tier、字段契约与失败语义。"
-        actions={<span className="ds-tag">基址 {siteBase()}</span>}
+        actions={
+          <>
+            <span className="ds-tag">基址 {siteBase()}</span>
+            {/* 机读版(第二轮 N5):拿去直接生成客户端;讲解仍以本页为准。 */}
+            <a
+              className="ds-btn ds-btn--sm"
+              href="/api-docs/openapi.json"
+              title="机读版接口描述,可直接生成客户端"
+            >
+              OpenAPI 3.1
+            </a>
+          </>
+        }
       />
       <div className="doc-layout">
         <nav

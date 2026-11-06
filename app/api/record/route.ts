@@ -2,6 +2,7 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { openDb } from "../../../lib/db";
 import { createPromiseCache } from "../../../lib/promiseCache";
 import { buildRecordFeed } from "../../../lib/recordFeed";
+import type { RecordResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     const body = await cache("record", async () => {
       const db = openDb(process.env.DASH_DB ?? "data.sqlite");
       try {
-        return buildRecordFeed(db);
+        return buildRecordFeed(db) satisfies RecordResponse;
       } finally {
         db.close();
       }
@@ -38,8 +39,9 @@ export async function GET(req: Request) {
         updatedAt: Math.floor(Date.now() / 1000),
         strategies: [],
         digest: { day: null, tail: null },
+        digests: [],
         error: message,
-      },
+      } satisfies RecordResponse,
       { status: 200 },
     );
   }

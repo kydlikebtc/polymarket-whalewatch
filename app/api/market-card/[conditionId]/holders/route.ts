@@ -8,6 +8,7 @@ import {
   buildMarketHolders,
   HOLDERS_LIMITS,
 } from "../../../../../lib/holdersService";
+import type { MarketHoldersResponse } from "../../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export async function GET(
         updatedAt: Math.floor(Date.now() / 1000),
         ...toMarketHolders(result),
         notice: VIEW_NOTICE,
-      });
+      } satisfies MarketHoldersResponse);
     } finally {
       db.close();
     }

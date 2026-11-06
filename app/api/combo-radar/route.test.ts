@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+import { contractErrors } from "../../../scripts/openapi/contractCheck";
 
 // 对外组合单雷达:真库(临时文件)+ 真汇总,零上游,没有 mock。鉴权/tier/范围的
 // 一致性在 lib/contractRoutes.test.ts;这里只看本地开发(全放行)下的形状与参数。
@@ -30,7 +31,9 @@ const CID_LAKERS = `0x${"1".repeat(64)}`;
 
 const call = async (qs = "") => {
   const res = await GET(new Request(`http://localhost/api/combo-radar${qs}`));
-  return { res, body: (await res.json()) as Record<string, any> };
+  const body = await res.json();
+  expect(contractErrors("/api/combo-radar", res.status, body)).toEqual([]);
+  return { res, body: body as Record<string, any> };
 };
 
 function withDb(fn: (db: ReturnType<typeof openDb>) => void) {

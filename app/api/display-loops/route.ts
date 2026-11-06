@@ -1,5 +1,6 @@
 import { openDb } from "../../../lib/db";
 import { readDisplayLoops } from "../../../lib/displayLoops";
+import type { DisplayLoopsResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,12 @@ export async function GET() {
   try {
     const db = openDb(process.env.DASH_DB || "data.sqlite");
     try {
-      return Response.json(readDisplayLoops(db, Math.floor(Date.now() / 1000)));
+      return Response.json(
+        readDisplayLoops(
+          db,
+          Math.floor(Date.now() / 1000),
+        ) satisfies DisplayLoopsResponse,
+      );
     } finally {
       db.close();
     }

@@ -57,12 +57,15 @@ upstream-lag curve (`/api/upstream/history`) are large chart series and are deli
 | `WHALEWATCH_API_KEY`  | _(unset)_                       | API key issued by the operator (sent as `x-feed-token`) |
 | `WHALEWATCH_BASE_URL` | `https://whalewatch.wired.fund` | Point self-hosted deployments at their own base         |
 
-API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>.
+API tiers, scopes and field semantics: <https://whalewatch.wired.fund/api-docs>. The same API as a
+machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/openapi.json>.
 
 ## Notes
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.8: no tool changes. `package.json` carries `mcpName` (`io.github.kydlikebtc/whalewatch`) and
+  this folder has the `server.json` the official MCP registry lists the server from.
 - 0.3.7: `get_event_card`, the event page's data: every sub-market of one event side by side, with the
   price sum of negative-risk events (midpoints plus the executable sums at the ask and the bid), the last
   24 hours of fills of $10k or more per sub-market and per wallet across the event, smart-money holdings,

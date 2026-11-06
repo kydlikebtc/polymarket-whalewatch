@@ -31,6 +31,9 @@ export type SignalKind = "consensus" | "split" | "heavy";
 export const ACTIVE_WINDOW_HOURS = 24;
 /** Notional floor for a single-wallet card. Below this it is noise, not news. */
 export const HEAVY_MIN_USD = 50_000;
+
+/** /api/signals 的 windowHours 可选值;非法值回落 24(§5)。 */
+export const SIGNAL_WINDOW_HOURS = [6, 12, 24, 48] as const;
 /** How far back the settled ("认账") list reaches. */
 export const SETTLED_DAYS = 3;
 /** Record window, matching the push footer. */

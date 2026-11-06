@@ -4,6 +4,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import type { BigWin } from "../../../lib/bigWinners";
 import type { LeaderboardRow } from "../../../lib/leaderboard";
+import { contractErrors } from "../../../scripts/openapi/contractCheck";
 
 // 对外大赢家。真库(临时文件)+ 真组装 + 真共享缓存;只 mock 两个打上游的函数。
 // 鉴权/tier/范围/限流的一致性在 lib/contractRoutes.test.ts。
@@ -74,7 +75,9 @@ const board = (wallets: string[]): LeaderboardRow[] =>
 
 const call = async (qs = "") => {
   const res = await GET(new Request(`http://localhost/api/big-winners${qs}`));
-  return { res, body: (await res.json()) as Record<string, any> };
+  const body = await res.json();
+  expect(contractErrors("/api/big-winners", res.status, body)).toEqual([]);
+  return { res, body: body as Record<string, any> };
 };
 
 describe("GET /api/big-winners", () => {

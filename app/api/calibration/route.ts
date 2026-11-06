@@ -2,6 +2,7 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { openDb } from "../../../lib/db";
 import { buildCalibration } from "../../../lib/calibration";
 import { createPromiseCache } from "../../../lib/promiseCache";
+import type { CalibrationResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
     const body = await cache("calibration", async () => {
       const db = openDb(process.env.DASH_DB ?? "data.sqlite");
       try {
-        return buildCalibration(db);
+        return buildCalibration(db) satisfies CalibrationResponse;
       } finally {
         db.close();
       }

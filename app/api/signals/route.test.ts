@@ -36,6 +36,7 @@ vi.mock("../../../lib/signalBus", async (importOriginal) => {
 });
 
 import { GET } from "./route";
+import { contractErrors } from "../../../scripts/openapi/contractCheck";
 
 const saved = {
   dashDb: process.env.DASH_DB,
@@ -66,7 +67,9 @@ async function call(windowHours: number) {
   const res = await GET(
     new Request(`http://localhost/api/signals?windowHours=${windowHours}`),
   );
-  return { res, body: (await res.json()) as Record<string, unknown> };
+  const body = await res.json();
+  expect(contractErrors("/api/signals", res.status, body)).toEqual([]);
+  return { res, body: body as Record<string, unknown> };
 }
 
 describe("/api/signals 失败降级", () => {

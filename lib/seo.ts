@@ -357,6 +357,12 @@ export function llmsTxt(db: DB, base: string): string {
 - Wallet dossiers at ${base}/wallet/{address}: settled win rate, realized PnL (matches Polymarket's official user-pnl curve), odds-band histogram, category focus, split-buy tendency
 - Market pages at ${base}/market/{conditionId}: smart-money flow, whale alerts and consensus state per market
 
+## API
+
+- [API reference](${base}/api-docs): the signal feed, research readings and on-demand market, event and wallet lookups (API key), plus public endpoints for the track record, engine health and data continuity
+- [OpenAPI 3.1](${base}/api-docs/openapi.json): machine-readable description of every endpoint and webhook, for generating clients
+- MCP server: \`npx -y whalewatch-mcp\` — each tool maps onto one documented endpoint
+
 ## Methodology
 
 - Signals come only from public Polymarket APIs; no authentication, no trading, no order flow of our own

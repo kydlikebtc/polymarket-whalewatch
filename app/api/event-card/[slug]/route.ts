@@ -9,6 +9,7 @@ import {
   eventRules,
   normalizeEventSlug,
 } from "../../../../lib/eventView";
+import type { EventCardResponse } from "../../../../lib/contractResponses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,7 +64,7 @@ export async function GET(
       }),
       rules: eventRules(),
       notice: VIEW_NOTICE,
-    });
+    } satisfies EventCardResponse);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/event-card] failed:", message);

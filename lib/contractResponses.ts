@@ -1,0 +1,350 @@
+import type { ApiKeyTier } from "./apiKeys";
+import type { CalibrationReport } from "./calibration";
+import type { ComboStatusFilter } from "./comboRules";
+import type { ContinuityReport } from "./continuity";
+import type {
+  BigWinnersBody,
+  ComboRadarFill,
+  ComboRadarMarket,
+  ComboRadarRecord,
+  ComboRadarRun,
+  ComboRadarSummary,
+  EventCardBody,
+  HoldingsBoardMarket,
+  HoldingsBoardRun,
+  HoldingsBoardSettlementOverview,
+  HoldingsMove,
+  HoldingsMovesRun,
+  HoldingsMovesSummary,
+  MarketHoldersBody,
+  MarketReplay,
+  MarketResolution,
+  OiHistoryBody,
+  WalletPnlBody,
+} from "./contractViews";
+import type { ConvictionReport } from "./convictionIndex";
+import type { DisplayLoopsReport } from "./displayLoops";
+import type { eventRules } from "./eventView";
+import type { HealthReport } from "./health";
+import type { MoveKindFilter } from "./holdingsRules";
+import type { MarketCard } from "./marketCard";
+import type { PulseReport } from "./marketPulse";
+import type { OiBoardReport } from "./oiSnapshot";
+import type { RecordFeed } from "./recordFeed";
+import type { SettlementRadar } from "./settlementRadar";
+import type { BusSignalRow } from "./signalBus";
+import type { SignalCatalog } from "./signalCatalog";
+import type { SignalFeed } from "./signalFeed";
+import type { HoldFilter } from "./smartPositions";
+import type { StrategyFeed } from "./strategyFeed";
+import type { UpstreamLagHistory } from "./upstreamLag";
+import type { UpstreamStatusReport } from "./upstreamStatus";
+
+// webhook 两类事件体(§10)按文档里的名字导出,生成的 schema 也叫这两个名字。
+export type { BusEventV1 } from "./busWebhook";
+export type { SignalEventV1 } from "./webhookDelivery";
+
+// 对外契约(docs/api-access.md)每个端点的响应体,一个端点一个类型。
+//
+// 两个用处,一份真相:
+//   1. 路由里 `Response.json({...} satisfies XxxResponse)` —— 响应体手写的那几个
+//      字段(updatedAt、回显的参数、rules、notice)由编译器对着这里检查,少一个、
+//      类型不对、多写一个都过不了 typecheck;
+//   2. scripts/openapi 用类型检查器把这里导出的每个类型翻成 JSON Schema,
+//      进 /api-docs/openapi.json 的 components.schemas(npm run openapi 重新生成,
+//      scripts/openapi/openapi.test.ts 比对提交的那份)。
+//
+// 字段的形状大多来自投影层(lib/contractViews、lib/cardPublicView)和各报表的
+// 返回类型,这里只把它们拼成「一个端点给出去的整份」。JSDoc 会成为 schema 的
+// description,写给订阅方看:说清是什么、单位、什么时候是 null,口径细节指回文档小节。
+//
+// 只放类型,运行时零代码。
+
+// ------------------------------------------------------------------ 通用
+
+/** 错误响应体(400 / 401 / 403 / 404 / 429 / 500 / 502 / 503)。 */
+export interface ApiError {
+  /** 人读的说明;别按文案做分支,按 HTTP 状态码分支。 */
+  error: string;
+}
+
+/** 市场深度卡的 429:上游预算用完了,按 Retry-After 退避(§14)。 */
+export interface MarketCardBusy {
+  error: string;
+  /** 引擎此刻是否健康;不健康时预算会收紧。 */
+  healthy: boolean;
+}
+
+/** /api/health 读不到库时的 503(引擎有没有在跑都不知道)。 */
+export interface HealthUnavailable {
+  ok: false;
+  error: string;
+}
+
+// ------------------------------------------------------------------ 信号(§4–§9)
+
+/** ① 原始事件的一条(§7)。webhook 的 `bus` 事件体里嵌的是同一个形状。 */
+export type BusSignal = BusSignalRow;
+
+/**
+ * GET /api/signals 的响应体(§5–§9):信号(`bus[]` 原始事件、`strategies` 策略事件)
+ * 与视图(`active[]`、`settled[]`、`record30d`)同一份。延迟档整份以
+ * now − delayedMin 为基准(§3)。
+ */
+export type SignalsResponse = SignalFeed & {
+  /** ② 策略事件(§8)。key 没有 `strategy` 范围时四个字段都是空的。 */
+  strategies: StrategyFeed;
+  /** ① 原始事件(§7),已按 key 的订阅范围过滤。 */
+  bus: BusSignal[];
+  /** 这把 key 的延迟分钟数,realtime 为 0(§3)。 */
+  delayedMin: number;
+  /** 引擎是否健康(按真实时间评估)。false 时「没有信号」不代表没有事件(§11)。 */
+  healthy: boolean;
+  /** 心跳过期的循环名。 */
+  staleLoops: string[];
+  /** 只在服务端内部异常时出现:仍回 200,其余字段是空的,别当成没信号(§11)。 */
+  error?: string;
+};
+
+/** GET /api/signals/list 的响应体(§4.1):这把 key 实际收得到的信号名录。 */
+export interface SignalCatalogResponse {
+  updatedAt: number;
+  /** 这把 key 的 tier。 */
+  tier: ApiKeyTier;
+  signals: SignalCatalog;
+}
+
+// ------------------------------------------------------------------ 按需查询(§14、§19、§22)
+
+/** GET /api/market-card/{cid} 的响应体(§14)。深度卡不是信号。 */
+export interface MarketCardResponse {
+  card: MarketCard;
+  /** 本卡数据的基准时刻(Unix 秒)。 */
+  builtAt: number;
+  /** 响应时刻 − builtAt(秒)。 */
+  staleSec: number;
+  /** true = 新鲜期内;false = 上游预算用完,发的是用陈旧窗口重算的卡。 */
+  live: boolean;
+  /** 引擎健康位,与 /api/signals 的 healthy 同义。 */
+  healthy: boolean;
+  notice: string;
+}
+
+/** GET /api/market-card/{cid}/holders 的响应体(§19)。 */
+export type MarketHoldersResponse = MarketHoldersBody & {
+  updatedAt: number;
+  notice: string;
+};
+
+/** GET /api/market-card/{cid}/resolution 的响应体(§19)。 */
+export interface MarketResolutionResponse {
+  updatedAt: number;
+  conditionId: string;
+  /** null = 上游没有这个市场的结算记录(多半还没走到这一步)。 */
+  resolution: MarketResolution | null;
+  notice: string;
+}
+
+/** GET /api/market-card/{cid}/replay 的响应体(§19)。 */
+export type MarketReplayResponse = MarketReplay & {
+  updatedAt: number;
+  /** true = 缺了一部分(曲线退回全程或缺了成交),稍后重试能拿全。 */
+  degraded: boolean;
+  notice: string;
+};
+
+/** GET /api/wallet-card/{address}/pnl 的响应体(§19)。 */
+export type WalletPnlResponse = WalletPnlBody & {
+  updatedAt: number;
+  notice: string;
+};
+
+/** 事件卡的口径数字(§22)。 */
+export type EventCardRules = ReturnType<typeof eventRules>;
+
+/** GET /api/event-card/{slug} 的响应体(§22)。 */
+export type EventCardResponse = EventCardBody & {
+  updatedAt: number;
+  rules: EventCardRules;
+  notice: string;
+};
+
+// ------------------------------------------------------------------ 读物(§18、§20、§21)
+
+/** 持仓榜的口径数字(§18)。 */
+export interface HoldingsBoardRules {
+  walletFloorUsd: number;
+  hedgeRatio: number;
+  rankCapUsd: number;
+  freshDays: number;
+  longDays: number;
+  walletsPerSide: number;
+  snapshotEveryMin: number;
+  staleAfterHours: number;
+}
+
+/** GET /api/holdings-board 的响应体(§18):聪明钱持仓榜,读物,不是信号。 */
+export interface HoldingsBoardResponse {
+  updatedAt: number;
+  /** 这份榜读的那张持仓快照的时刻;null = 还没拍成过。 */
+  snapshotAt: number | null;
+  /** 快照超过 staleAfterHours 没更新。 */
+  stale: boolean;
+  run: HoldingsBoardRun | null;
+  /** 回显:实际生效的 hold 参数。 */
+  hold: HoldFilter;
+  /** 回显:实际生效的 minWallets 参数。 */
+  minWallets: number;
+  /** 回显:按市场筛时的 conditionId(小写),不筛为 null。 */
+  conditionId: string | null;
+  /** 符合筛选的市场数(markets 只给前一段)。 */
+  total: number;
+  /** 这张快照里有持仓的池内钱包数。 */
+  walletsInPlay: number;
+  rules: HoldingsBoardRules;
+  settlement: HoldingsBoardSettlementOverview;
+  markets: HoldingsBoardMarket[];
+  notice: string;
+}
+
+/** 持仓变动流的口径数字(§20)。 */
+export interface HoldingsMovesRules {
+  moveFloorUsd: number;
+  keepDays: number;
+  snapshotEveryMin: number;
+  staleAfterHours: number;
+  maxMoves: number;
+}
+
+/** GET /api/holdings-moves 的响应体(§20):相邻两张持仓快照之间的建仓、加仓、减仓、清仓。 */
+export interface HoldingsMovesResponse {
+  updatedAt: number;
+  /** 最近一次比对的快照时刻;null = 还没比过。 */
+  snapshotAt: number | null;
+  stale: boolean;
+  run: HoldingsMovesRun | null;
+  /** 回显:实际生效的 kind 参数。 */
+  kind: MoveKindFilter;
+  /** 回显:实际生效的 windowHours 参数。 */
+  windowHours: number;
+  /** 回显:实际生效的 minUsd 参数。 */
+  minUsd: number;
+  /** 回显:按钱包筛时的地址(小写),不筛为 null。 */
+  wallet: string | null;
+  /** 回显:按市场筛时的 conditionId(小写),不筛为 null。 */
+  conditionId: string | null;
+  /** 窗口起点(Unix 秒)。 */
+  since: number;
+  /** 本地留存的最早一条变动的时刻;null = 一条都还没有。 */
+  firstTs: number | null;
+  /** 窗口内符合筛选的变动条数(moves 最多给 maxMoves 条)。 */
+  total: number;
+  summary: HoldingsMovesSummary;
+  rules: HoldingsMovesRules;
+  moves: HoldingsMove[];
+  notice: string;
+}
+
+/** 组合单雷达的口径数字(§18)。 */
+export interface ComboRadarRules {
+  collectMinUsd: number;
+  viewDays: number;
+  marketMinCombos: number;
+  productMaxLagMin: number;
+  staleAfterMin: number;
+  keepDays: number;
+  recordGraceDays: number;
+  recordWindowDays: number;
+  recordMinDays: number;
+}
+
+/** GET /api/combo-radar 的响应体(§18):大额组合单(串关)成交,读物,不是信号。 */
+export interface ComboRadarResponse {
+  updatedAt: number;
+  run: ComboRadarRun | null;
+  stale: boolean;
+  /** 回显:实际生效的 status 参数。 */
+  status: ComboStatusFilter;
+  /** 回显:实际生效的 minUsd 参数。 */
+  minUsd: number;
+  /** 回显:按钱包筛时的地址(小写),不筛为 null。 */
+  wallet: string | null;
+  /** 回显:按腿的市场筛时的 conditionId(小写),不筛为 null。 */
+  conditionId: string | null;
+  /** 近 24 小时概况,不受筛选影响。 */
+  day: ComboRadarSummary;
+  /** 窗口内符合筛选的成交笔数(fills 只给前一段)。 */
+  total: number;
+  fills: ComboRadarFill[];
+  markets: ComboRadarMarket[];
+  /** 收录了但还没查到腿的笔数。 */
+  pendingLegs: number;
+  record: ComboRadarRecord;
+  rules: ComboRadarRules;
+  notice: string;
+}
+
+/** GET /api/big-winners 的响应体(§18):大赢家 × 本站读数。 */
+export type BigWinnersResponse = BigWinnersBody & {
+  updatedAt: number;
+  notice: string;
+};
+
+/** 未平仓量走势的口径数字(§21)。 */
+export interface OiHistoryRules {
+  keepDays: number;
+  maxDays: number;
+  /** 汇总的几档天数(7 / 14 / 30)。 */
+  ranges: number[];
+  setDays: number;
+  maxMarkets: number;
+  flatPct: number;
+  flatUsd: number;
+  minVolumeUsd: number;
+  windowMinHours: number;
+  windowMaxHours: number;
+}
+
+/** GET /api/oi-history/{cid} 的响应体(§21)。 */
+export type OiHistoryResponse = OiHistoryBody & {
+  updatedAt: number;
+  rules: OiHistoryRules;
+  notice: string;
+};
+
+// ------------------------------------------------------------------ 公开端点(§13)
+
+/** GET /api/record 的响应体(§13):已公开发布信号的战绩与逐日存证链。 */
+export type RecordResponse = RecordFeed & {
+  /** 只在服务端内部异常时出现:仍回 200,其余字段是空的。 */
+  error?: string;
+};
+
+/** GET /api/health 的响应体:200 时 ok 为 true,503 时为 false。 */
+export type HealthResponse = HealthReport;
+
+/** GET /api/display-loops 的响应体(§13):展示型循环的最近一轮。 */
+export type DisplayLoopsResponse = DisplayLoopsReport;
+
+/** GET /api/continuity 的响应体(§13):逐日数据覆盖与 30 天不间断起算时钟。 */
+export type ContinuityResponse = ContinuityReport;
+
+/** GET /api/pulse 的响应体(§13):市场脉搏日榜。 */
+export type PulseResponse = PulseReport & {
+  /** 聪明钱确信度;现算失败时为 null,其余照给。 */
+  conviction: ConvictionReport | null;
+  /** 未平仓量日榜;现算失败时为 null,其余照给。 */
+  oi: OiBoardReport | null;
+};
+
+/** GET /api/calibration 的响应体(§13):市场校准研究。 */
+export type CalibrationResponse = CalibrationReport;
+
+/** GET /api/upstream 的响应体(§13):Polymarket 数据延迟。 */
+export type UpstreamResponse = UpstreamStatusReport;
+
+/** GET /api/upstream/history 的响应体(§13):近 24 小时逐分钟的上游延迟。 */
+export type UpstreamHistoryResponse = UpstreamLagHistory;
+
+/** GET /api/record/radar 的响应体(§13):已发布未结算信号的 UMA 结算进度。 */
+export type SettlementRadarResponse = SettlementRadar;
