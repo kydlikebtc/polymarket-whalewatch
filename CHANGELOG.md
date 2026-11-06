@@ -38,6 +38,48 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-06 — Market card replay overlay and combos (「市场卡复盘叠层」)
+
+The market card's replay showed the price with this site's alerts and the market's large fills, but not what smart
+money was doing around those moves, and nothing showed which combos had a leg on the market. This batch adds both
+from tables the engine already keeps; it makes no upstream calls and changes no published number.
+
+- **Three strips under the replay chart.** They share the chart's time axis (the same width, margins and ticks, in
+  `app/market/[conditionId]/replayLanes.ts`) with a vertical scale each, so the price chart never gets a second
+  y-axis. The split track reads `market_tilt_history`, the snapshot the follow engine writes for every contested
+  market each five-minute cycle (both sides net-bought ≥ $5,000 by smart money over the six-hour, $2,000-floor
+  consensus window, kept seven days for the C2 detector), drawn as the share of the quality-weighted smart net
+  buying on the curve side, with a dashed 50% line; a gap of more than 15 minutes breaks the line, because the
+  market was not split then. Non-binary markets, and rows whose outcome names match neither side, are not drawn
+  and are counted in a note. The holdings strip reads `smart_positions_daily`: a step line per side (solid for the
+  curve side, dashed for the other), one reading per day, broken when a day is missing or a side drops under two
+  pool wallets. The open-interest strip reads `market_oi` as a step line. Holdings and open interest carry the
+  reading just before the window, so the lines start at the left edge, and every strip says why it is empty when
+  it is.
+- **One cursor.** Hovering or tapping the price chart or a strip moves one vertical line across all four, with the
+  price, split share (and the leading side and the minority side's net buy), each side's value, cost and wallets,
+  and the open-interest reading at that moment; the readings row takes focus and steps with the arrow keys, and
+  announces the readings to a screen reader only when moved by key. 「逐日读数」 opens the same data as a table,
+  one row per UTC day.
+- **Data path.** `lib/replayOverlay.ts` reads the three tables for the replay's own window, on both views, and the
+  internal `/api/market/[conditionId]/replay` returns them as `overlay`, null when the read fails (the curve is
+  unaffected). The contract projection (`/api/market-card/{cid}/replay`, `toMarketReplay`) copies fields one by
+  one and does not carry it; a test pins that.
+- **Section 08, combos.** `lib/marketCombos.ts` and `/api/market/[conditionId]/combos` (read when the card opens,
+  like section 04) list the combos collected by the combo radar (90 days) with a leg on this market, matched by
+  the leg's real condition id, or by the market slug for legs that came only from the positions API; two new
+  indexes on `combo_legs` serve the lookup. Each combo is a row with the outcome that leg backs and its status,
+  up to three other legs, the collected buys on the all-win and not-all-win sides (amount, wallets and payout),
+  and the combo's result; a summary above counts the combos backing each outcome on the all-win side, since a
+  not-all-win buy says nothing about this market's side. It links to `/combos` with the market's question as the
+  search.
+- **Guide.** The feature guide and the user guide describe the strips, the cursor and section 08 in their market
+  card sections, and the guide's old line that the disagreement track is never stored now says where the split
+  track comes from and how long it is kept.
+
+**Display only.** Nothing here feeds alerts, signals or the record. No new tables (still 92); the suite is now
+4014 tests across 324 files.
+
 ### 2026-11-05 — Markout price-source cross-check (「markout 价格源核对」)
 
 Every markout this site publishes is a CLOB `/prices-history` price: an alert's 10-minute, 1-hour and 24-hour

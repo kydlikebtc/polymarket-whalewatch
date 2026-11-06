@@ -89,6 +89,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
   "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
     "Resolution: for a market past its end date or with UMA activity, one click in the header shows how far resolution has got — which side was proposed, when it is expected to settle, and whether it was challenged. Display only: it does not change how this site settles anything.",
+  "复盘叠层：价格图下面三条窄带和它共用一条时间轴、各自一根纵轴——分歧轨迹（两边都有聪明钱净买 ≥ $5k 时，聪明钱押在曲线那一边的占比，每 5 分钟一行）、聪明钱持仓（每天一个读数，两边各一条线）、未平仓量（每天一读）；悬停、点按或用方向键，几条线对齐到同一时刻显示读数，下面有逐日表。全读本站自己攒的数据，不多打上游。":
+    "Replay overlay: three strips under the price chart share its time axis, each with its own vertical scale — the split track (when smart money net-buys ≥ $5k on both sides, the share of it on the curve side, one row every 5 minutes), smart-money holdings (one reading a day, a line for each side) and open interest (read once a day). Hover, tap or use the arrow keys and the lines line up on the same moment with their readings; a daily table sits below. Everything comes from data this site collects itself, with no extra upstream calls.",
+  "组合单：打开市场卡就有——组合单雷达近 90 天收录的组合单里，有一条腿押在这个市场上的，每个一行：这条腿押的结果、其余几条腿、买全中和买反过来两边的金额与钱包数、组合单的结果；上面汇总押各个结果的组合单各有几个。":
+    "Combos: there as soon as the card opens — among the combos the combo radar collected in the last 90 days, each one with a leg on this market gets a row: the outcome this leg backs, the other legs, the amount and wallets on the all-win and not-all-win sides, and the combo's result; the summary above counts the combos backing each outcome.",
   "未平仓量走势：打开市场卡就有——引擎每天 UTC 0 点后读一次未平仓量，近 7 / 14 / 30 天一条线，下面同一条日子轴上画那天的价格变动，表里是每天的增减和成交；汇总写首尾差、涨跌平各几天、连涨连跌几天、最大一天占多少。":
     "Open interest trend: there as soon as the card opens — the engine reads open interest once a day just after 00:00 UTC; the last 7, 14 or 30 days as a line, that day's price move drawn below on the same day axis, and a table of each day's change and volume. The summary gives the change from the first reading to the last, up, down and flat days, the streak, and the biggest day's share.",
   "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
@@ -103,8 +107,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "The alert points in a replay are signals this site actually published at the time (evidence ledger), not hindsight annotations — that is the whole point of a replay.",
   "复盘图只用于展示：近 7 天曲线取自 Polymarket Data API，告警成绩（信号后 1h / 24h 市价、结算验证）仍按 CLOB 价格算，两边偶有几分钱出入不是错；空心圈是市场里所有人的大额成交，不是本站告警。":
     "The replay chart is for display only: the 7-day curve comes from Polymarket's Data API, while alert scores (market price 1h / 24h after the signal, settlement checks) still use CLOB prices, so a few cents' difference between the two is not an error. Rings are everyone's large fills on the market, not this site's alerts.",
-  "分歧只有告警时点可回放，连续状态轨迹刻意不落库（存储红线）；两个告警点之间的空白 ≠ 没有分歧。":
-    "Disagreement replays only at alert moments; the continuous state trajectory is deliberately not stored (storage red line). A gap between two alert points ≠ no disagreement.",
+  "分歧轨迹取自跟单引擎为判「分歧解除」记的快照，只留 7 天，更早的只有告警时点；线断开是那段时间不在分歧里（有一边的聪明钱净买不到 $5k），不是缺数据。持仓那条只画 ≥ 2 个池内钱包持有的一边，缺一天的读数就断开。三条带各有各的纵轴，别拿它们和价格比高低。":
+    "The split track comes from the snapshots the follow engine keeps to judge when a split has ended, and they are kept for 7 days; earlier than that only the alert moments are there. A break in the line means the market was not split at the time (one side's smart-money net buying was under $5k), not missing data. The holdings line only draws a side held by ≥ 2 pool wallets, and a missing day breaks it. Each strip has its own vertical scale, so do not compare their heights with the price.",
+  "组合单那一段里，「买反过来」押的是不全中，和这个市场押哪边无关，所以按结果汇总只算买全中那边的；腿还没查到的组合单暂时不在里面。":
+    "In the combos section, the not-all-win side bets that the legs do not all win, which says nothing about which way this market goes, so the per-outcome summary only counts all-win buys; combos whose legs have not been read yet are not in it.",
 
   // -------- 市场脉搏
   "每日市场聚合的异常日榜——从「谁在买」抬头看「市场怎么了」。":

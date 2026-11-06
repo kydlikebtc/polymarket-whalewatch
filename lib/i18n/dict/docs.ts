@@ -162,8 +162,8 @@ export const DICT_DOCS: Record<string, string> = {
     "One card per market: the large trades, smart money, split orders, fresh wallets and site alerts it has seen, all on one page.",
   "页头给出各结果的现价、24 小时成交量、流动性和距结算的时间，以及这个市场眼下是聪明钱共识、分歧，还是都没有。":
     "The header shows each outcome's current price, 24-hour volume, liquidity and time to resolution, and whether the market currently has smart-money consensus, disagreement or neither.",
-  "下面七段依次是：01 复盘（价格曲线叠上本站告警和大额成交）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）。":
-    "Below come seven sections: 01 Replay (the price curve with this site's alerts and large trades overlaid), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old) and 07 This tool's alert history (last 90 days, with validation results).",
+  "下面八段依次是：01 复盘（价格曲线叠上本站告警和大额成交，下面三条窄带是分歧轨迹、聪明钱持仓和未平仓量）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）、08 出现在哪些组合单里（组合单雷达收录的、有一条腿押在这个市场上的组合单）。":
+    "Below come eight sections: 01 Replay (the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results) and 08 Combos that include this market (combos collected by the combo radar with a leg on this market).",
   "已过结束时间或已进入 UMA 结算流程的市场，页头可以点一下查结算走到哪一步：谁提议了哪个结果、预计几点结算、有没有被质疑。":
     "For a market past its end date or already in UMA resolution, one click in the header shows how far resolution has got: which outcome was proposed, when it is expected to settle and whether it has been challenged.",
   "在「市场卡」页的搜索框粘贴 Polymarket 事件链接、market slug 或 0x 开头的 conditionId，点「查看」；一个事件有多个市场时，从列表里选一个，或点列表上方的「并排看整个事件」打开事件页。":
@@ -178,6 +178,12 @@ export const DICT_DOCS: Record<string, string> = {
     "Alert points on the replay chart are alerts this site really sent at the time, not marks added afterwards; hollow rings are everyone's large trades in that period and are not necessarily site alerts.",
   "持仓透视看谁还拿着，留存敞口看最近谁在买，两者对不上很正常。":
     "Holders show who is still holding; retained exposure shows who has been buying lately. It's normal for the two to disagree.",
+  "复盘加载后，在价格图或下面的窄带上悬停、点按，或点一下读数那一行再按左右方向键，几条线会对齐到同一时刻显示读数；「逐日读数」按钮展开每天一行的表。":
+    "Once Replay has loaded, hover or tap on the price chart or the strips below it, or click the readings row and press the left and right arrow keys: the lines line up on the same moment and show their readings. The “Daily readings” button opens a table with one row per day.",
+  "分歧轨迹只有近 7 天；线断开说明那段时间不在分歧里，不是缺数据。":
+    "The split track only covers the last 7 days; a break in the line means the market was not split at the time, not missing data.",
+  "组合单一段里「买反过来」押的是不全中，和这个市场押哪边无关。":
+    "In the combos section, the not-all-win side bets that the legs do not all win, which says nothing about which way this market goes.",
   "未平仓量上涨只说明钱留在了市场里，不代表有人押了某个方向。":
     "Rising open interest only means money stayed in the market; it doesn't mean anyone bet on a particular side.",
 

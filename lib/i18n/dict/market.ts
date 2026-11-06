@@ -334,4 +334,83 @@ export const DICT_MARKET: Record<string, string> = {
   "展开全部 {total} 天": "Show all {total} days",
   "引擎每天 UTC 0 点后给前 {d} 天有过单笔 ≥$2k 成交的市场读一次未平仓量，留 35 天；相邻两天相减是那天的增减，缺一天的读数曲线就断开。一天的增减不到 {usd}、也不到前一天读数的 {pct} 记平。成交是那天单笔 ≥$2k 的合计；价格是那天第一笔和最后一笔 ≥$2k 成交的价，写成同一边（成交在另一边的按 1 − 价折过来）。只是展示，不进信号与战绩。":
     "Just after 00:00 UTC each day the engine reads open interest for markets with a fill of ≥$2k in the previous {d} days, and keeps 35 days; two consecutive readings give that day's change, and a missing reading breaks the line. A day's change under {usd} and under {pct} of the previous reading counts as flat. Volume is that day's fills of ≥$2k each; the prices are the first and last fills of ≥$2k that day, quoted on one side (fills on the other side are converted as 1 − price). Display only: not part of signals or the record.",
+
+  // -------- 01 复盘图下的三条叠层窄带(第二轮 U10,ReplayLanes.tsx)
+  "下面三条带和价格共用一条时间轴、各自一根纵轴：分歧轨迹是近 {h} 小时单笔 ≥ {floor} 的成交里，聪明钱按质量加权的净买押在 {o} 的占比，每 5 分钟一行；持仓是每天最后一张快照里 ≥ {n} 个池内钱包持有的一边；未平仓量每天 UTC 0 点后读一次。全是本站自己攒的读数，不多打上游，只是展示，不进信号与战绩。":
+    "The three strips below share the price chart's time axis, each with its own vertical scale. The split track is the share of smart money's quality-weighted net buying, among fills of ≥ {floor} each over the last {h} hours, that sits on {o}, one row every 5 minutes; holdings are the sides held by ≥ {n} pool wallets in each day's last snapshot; open interest is read once a day just after 00:00 UTC. All are readings this site collects itself, with no extra upstream calls. Display only: not part of signals or the record.",
+  "叠层（分歧轨迹、持仓、未平仓量）没读出来，图上只有价格":
+    "The overlay strips (split track, holdings, open interest) could not be read; the chart shows price only",
+  "叠层读数：分歧轨迹、聪明钱持仓、未平仓量。用左右方向键逐点查看。":
+    "Overlay readings: split track, smart-money holdings, open interest. Use the left and right arrow keys to step through.",
+  "{time}：价格 {p}，分歧 {tilt}，持仓 {hold}，未平仓量 {oi}":
+    "{time}: price {p}, split {tilt}, holdings {hold}, open interest {oi}",
+  最新: "Latest",
+  "悬停、点按或用 ← → 逐点看": "Hover, tap or use ← → to step through",
+  分歧轨迹: "Split track",
+  "聪明钱押 {o} 的占比": "Smart money's share on {o}",
+  不在分歧里: "Not split",
+  "领先 {lead} · 少数边净买 {usd}":
+    "{lead} leads · minority side net buy {usd}",
+  "非二元市场，不画分歧轨迹": "Not a binary market, so no split track",
+  "不知道曲线那一边的结果名，不画分歧轨迹":
+    "The curve side's outcome name is unknown, so no split track",
+  "这段时间不在分歧里：两边都有聪明钱净买 ≥ {usd} 才记一行":
+    "Not split during this period: a row is only kept when smart money net-buys ≥ {usd} on both sides",
+  "分歧轨迹只留 {d} 天": "The split track keeps {d} days",
+  "分歧轨迹只留 {d} 天，更早的没有":
+    "The split track keeps {d} days; nothing earlier",
+  "{n} 条快照的结果名对不上曲线那一边，没画":
+    "{n} snapshots name outcomes that do not match the curve side and are not drawn",
+  聪明钱持仓: "Smart-money holdings",
+  "{o} 市值 {v}（成本 {c}）· {n} 个钱包":
+    "{o} worth {v} (cost {c}) · {n} wallets",
+  "{o} 不到 {n} 个池内钱包": "{o} held by fewer than {n} pool wallets",
+  "这段时间没有哪一边有 ≥ {n} 个池内钱包持有":
+    "Neither side was held by ≥ {n} pool wallets during this period",
+  "持仓存档只留 {d} 天": "The holdings archive keeps {d} days",
+  "{d} UTC 的读数": "reading of {d} UTC",
+  "这段时间没有未平仓量读数：引擎每天只给近期有大额成交的市场读一次":
+    "No open-interest readings during this period: the engine reads it once a day, and only for markets with recent large fills",
+  "未平仓量只留 {d} 天": "Open interest keeps {d} days",
+  "负风险盘：未平仓量跟着价格动，不能直接读成钱进钱出":
+    "Negative-risk market: open interest moves with price and cannot be read directly as money coming in or out",
+  "成本 {c} · {n} 个钱包": "cost {c} · {n} wallets",
+  收起逐日读数: "Hide daily readings",
+  "逐日读数（{n} 天）": "Daily readings ({n} days)",
+  "{o} 持仓": "{o} holdings",
+  "押 {o} 的占比": "Share on {o}",
+  "{n} 次快照": "{n} snapshots",
+
+  // -------- 08 出现在哪些组合单里(第二轮 U10,CombosSection.tsx)
+  出现在哪些组合单里: "Combos that include this market",
+  "组合单雷达收录的 · 只算买入 · 只展示":
+    "from the combo radar · buys only · display only",
+  "近 {d} 天收录的组合单里，没有一条腿押在这个市场上":
+    "None of the combos collected in the last {d} days has a leg on this market",
+  "组合单雷达只收单笔 ≥ {min} 的组合单成交。":
+    "The combo radar only collects combo fills of ≥ {min} each.",
+  "还有 {n} 笔收录的买入没查到腿，查到后这里可能会多几个。":
+    "{n} collected buys still have no legs; once their legs are read, more may show up here.",
+  去组合单雷达: "Open the combo radar",
+  "全中押 {o}": "All-win side on {o}",
+  "{n} 个 · {usd}": "{n} · {usd}",
+  买反过来: "Not-all-win side",
+  买全中: "All-win side",
+  这条腿押: "This leg backs",
+  其余的腿: "Other legs",
+  组合单结果: "Combo result",
+  最近买入: "Latest buy",
+  "共 {n} 条腿 · 这条腿 {p}": "{n} legs · this leg {p}",
+  "共 {n} 条腿": "{n} legs",
+  "另有 {usd} 不知道买的哪边": "plus {usd} on an unknown side",
+  "{w} 个钱包 · 中了得 {p}": "{w} wallets · pays {p} if it wins",
+  腿还没查全: "Legs not read yet",
+  全中: "All won",
+  没全中: "Not all won",
+  "只列最近有买入的 {n} 个，共 {total} 个":
+    "Showing the {n} with the latest buys, of {total}",
+  "组合单雷达收录单笔 ≥ {min} 的组合单成交，留 {d} 天。腿有真市场 id 的按它认，只有持仓接口给的腿按市场短名认。买全中 = 押这条腿和其余几条腿都中；买反过来 = 押不全中，和这个市场押哪边无关。只是展示，不进信号与战绩。":
+    "The combo radar collects combo fills of ≥ {min} each and keeps them {d} days. Legs that carry a real market id are matched by it; legs that only come from the positions API are matched by the market slug. All-win side = betting this leg and every other leg win; not-all-win side = betting they do not all win, which says nothing about which way this market goes. Display only: not part of signals or the record.",
+  "在组合单雷达里看近 {d} 天的逐笔成交":
+    "See the last {d} days of fills in the combo radar",
 };
