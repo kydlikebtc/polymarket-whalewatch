@@ -18,7 +18,7 @@ function LoginBody({ botUsername, discordConfigured = false }: Props) {
   const telegramUrl = telegramBotLink(botUsername, "login");
 
   return <main className="ds-main login-page">
-    <Link className="login-back" href="/">← {text("返回市场扫描", "Back to the scanner")}</Link>
+    <Link className="login-back" href="/">← {text("返回首页", "Back to the home page")}</Link>
     <div className="login-layout">
       <header className="login-intro">
         <p className="login-eyebrow">WhaleWatch · {text("统一账户", "Your account")}</p>

@@ -1,13 +1,17 @@
 import type { BoardRow } from "../../lib/marketsBoard";
+import {
+  BOARD_THIN_VOL24_USD,
+  FLAT_PRICE_DIFF as BOARD_FLAT_PRICE_DIFF,
+} from "../../lib/overviewRules";
 import type { SortState } from "../table/tableModel";
 
 // 全市场总表页面的纯逻辑(有测试):筛选、表上方的合计、按事件归并、URL 里的状态。
 // 页面 page.tsx 只负责摆;这里不碰 React,也不碰 localStorage。
 
-/** 24h 成交不到这个数的市场默认不显示(方案的取舍:薄市场不刷屏)。 */
-export const THIN_VOL24_USD = 1000;
+/** 24h 成交不到这个数的市场默认不显示(方案的取舍:薄市场不刷屏)。首页读同一个数。 */
+export const THIN_VOL24_USD = BOARD_THIN_VOL24_USD;
 /** 涨跌的死区:价格差在 ±0.5¢ 以内算持平(全站同一条)。 */
-export const FLAT_PRICE_DIFF = 0.005;
+export const FLAT_PRICE_DIFF = BOARD_FLAT_PRICE_DIFF;
 /** 「其他」品类(上游没给品类)在筛选和 URL 里的写法。gamma 的品类名首字母大写,撞不上。 */
 export const CAT_OTHER = "other";
 /** 搜索词最长留多少个字符。 */

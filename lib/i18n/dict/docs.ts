@@ -1,6 +1,6 @@
 // /docs 使用指南分片 —— 键=中文原文,值=英文译文。
 // 数据源是 app/docs.ts(中文唯一源);本分片完整性由 app/docs.test.ts 的机器闸
-// 保证(数据层每段中文必须在合并字典里有键)。与顶栏同名的节名(24h 扫描 /
+// 保证(数据层每段中文必须在合并字典里有键)。与顶栏同名的节名(大单流 /
 // 拆单累计 / …)复用各页分片的既有键,不在此重复(同键同值纪律)。
 //
 // 译法纪律:引号里的界面名用该页英文界面上的原词(“Auto-refresh”“Watch
@@ -20,7 +20,7 @@ export const DICT_DOCS: Record<string, string> = {
   "打开 ↗": "open ↗",
   "数字怎么算、怎么读：功能说明书 →": "How the numbers are computed and read: Feature guide →",
 
-  // -------- 目录分组(市场 / 聪明钱 / 信号与战绩 复用顶栏既有键)
+  // -------- 目录分组(市场 / 鲸鱼 / 信号与战绩 复用顶栏既有键)
   "开始": "Getting started",
   "账户与推送": "Account & notifications",
   "更多": "More",
@@ -37,8 +37,10 @@ export const DICT_DOCS: Record<string, string> = {
     "The whole site only reads Polymarket's public data: it doesn't trade, doesn't hold funds and never asks you to connect a wallet, and you can browse every page without signing up.",
   "这是研究和监控工具，不是投资建议。把它当成找线索的仪器，而不是照着下单的信号源。":
     "It is a research and monitoring tool, not investment advice. Use it to find leads, not as a feed of trades to copy.",
-  "打开「24h 扫描」，金额下限保持 $10,000，看看过去 24 小时谁下了大单。":
-    "Open “24h Scan”, keep the minimum amount at $10,000, and see who placed large orders in the past 24 hours.",
+  "先看首页「总览」：全站指标、异动榜和鲸鱼动作流，知道现在哪里在动。":
+    "Start on the home page, “Overview”: the site-wide figures, Movers and the whale feed show where things are moving right now.",
+  "打开「大单流」，金额下限保持 $10,000，看看过去 24 小时谁下了大单。":
+    "Open “Large trades”, keep the minimum amount at $10,000, and see who placed large orders in the past 24 hours.",
   "点任意一行的钱包地址，新标签页会打开它的钱包档案：胜率、盈亏、持仓和交易风格。":
     "Click the wallet address on any row: its wallet dossier opens in a new tab, with win rate, P/L, positions and trading style.",
   "对某个市场感兴趣，点行里的 🎯 打开它的市场卡，一页看清聪明钱在这个市场做了什么。":
@@ -56,6 +58,8 @@ export const DICT_DOCS: Record<string, string> = {
   "按目标找页面": "Find a page by goal",
   "不知道该去哪一页？从你想回答的问题出发。":
     "Not sure which page you need? Start from the question you want answered.",
+  "Polymarket 现在整体在发生什么？":
+    "What is happening across Polymarket right now?",
   "现在谁在下大单？": "Who is placing large orders right now?",
   "有没有人把大仓拆成小单悄悄买？":
     "Is anyone quietly building a big position out of small orders?",
@@ -90,8 +94,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The small grey tag next to a page title (such as “Live scan · nothing stored” or “Net buy is an upper bound”) says how the page's numbers are computed and where they stop; click it for the full text. Column headers with a “?” and all the icons explain themselves when you hover over them (or tap them on a phone).",
   "市场名下面的三个小按钮：⧉ 复制这个市场的 slug，↗ 打开外部交易页，🎯 在新标签页打开本站的市场卡。点钱包地址也一律在新标签页打开钱包档案，不会打断你正在看的列表。":
     "Under each market name are three small buttons: ⧉ copies the market's slug, ↗ opens the external trading page, and 🎯 opens this site's market card in a new tab. Wallet addresses also always open the wallet dossier in a new tab, so you never lose your place in a list.",
-  "24h 扫描、拆单累计、共识 / 分歧三页可以打开「提示音」：有新记录时响一声，适合挂在后台盯盘。":
-    "On 24h Scan, Accumulation and Consensus / Disagreement you can switch the sound on: it chimes for each new record, handy when the page sits in a background tab.",
+  "大单流、拆单累计、共识 / 分歧三页和总览的鲸鱼动作流可以打开「提示音」：有新记录时响一声，适合挂在后台盯盘。":
+    "On Large trades, Accumulation and Consensus / Disagreement, and for the whale feed on Overview, you can switch the sound on: it chimes for each new record, handy when the page sits in a background tab.",
   "「—」的意思是判不了，不是 0：比如战绩太长被截断、钱包是做市机器人、数据这次没取到。用到它的表下面，灰色说明条会写明原因。":
     "“—” means “can't tell”, not zero: for example the record was too long and got truncated, the wallet is a market-making bot, or the data couldn't be fetched this time. Tables that use it explain why in the grey note underneath.",
   "表格里的时间按你浏览器的本地时区显示；日榜、每日存证、未平仓量这类按天的数据，按 UTC 日划分。":
@@ -130,6 +134,8 @@ export const DICT_DOCS: Record<string, string> = {
     "A fill-by-fill view misses people who split a position into small orders; use it together with “Accumulation”.",
   "这一页每次刷新都现拉 Polymarket 的公开数据，不存历史；第一次拉 24 小时可能要 5 到 15 秒，嫌慢就先切到 1h。":
     "This page fetches Polymarket's public data fresh on every refresh and stores no history; the first 24-hour load can take 5 to 15 seconds, so switch to 1h if that feels slow.",
+  "这一页以前是首页。收藏过的带筛选的老链接（比如 /?minUsd=50000）会自动跳到这里，筛选不变。":
+    "This page used to be the home page. Bookmarked links that carry filters (for example /?minUsd=50000) are forwarded here with the filters unchanged.",
 
   // -------- accumulation
   "把同一个钱包在同一个市场的多笔小单合起来看，抓单笔监控看不见的建仓。":
@@ -638,8 +644,8 @@ export const DICT_DOCS: Record<string, string> = {
     "No. “—” means it can't be judged: for example the record was too long and got truncated, the wallet is a high-frequency market maker, or the data couldn't be fetched this time. The grey note below the table gives the specific reason.",
   "为什么同一个市场，不同页面的说法不一样？":
     "Why do different pages say different things about the same market?",
-  "各页看的东西不同：扫描看单笔成交，共识看最近一段时间的净买入（谁刚买），持仓看此刻手里拿着的（谁还拿着），拆单累计看多笔小单的合计。看的角度不同，对不上很正常。":
-    "Each page looks at something different: the scan looks at single fills, consensus at recent net buying (who just bought), holdings at what is held right now (who is still holding), and accumulation at the sum of many small orders. Different angles often won't line up, and that's normal.",
+  "各页看的东西不同：大单流看单笔成交，共识看最近一段时间的净买入（谁刚买），持仓看此刻手里拿着的（谁还拿着），拆单累计看多笔小单的合计。看的角度不同，对不上很正常。":
+    "Each page looks at something different: Large trades looks at single fills, consensus at recent net buying (who just bought), holdings at what is held right now (who is still holding), and accumulation at the sum of many small orders. Different angles often won't line up, and that's normal.",
   "数据多久更新一次？看起来旧了怎么办？":
     "How often is the data updated? What if it looks stale?",
   "扫描类页面每次刷新都现拉，可以打开自动刷新；持仓快照每小时一次；日榜和未平仓量每天 UTC 收盘后一次。刷新控件会写明更新时间，失败时保留旧数据并注明时刻。怀疑引擎停了，就去「系统状态」看。":
@@ -692,4 +698,34 @@ export const DICT_DOCS: Record<string, string> = {
     "Filters and sorting are written into the URL: copy the address bar and whoever opens it sees the same table. The watchlist is the exception; it stays on your device.",
   "手机上每个市场是一张卡片，排序用工具条里的下拉。卡片默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），在「列」里可以勾回来。":
     "On a phone each market is a card, and sorting moves to a dropdown in the toolbar. Cards leave out four fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back.",
+
+  // -------- 总览(首页仪表盘,2026-11-10)。节名「总览」的译文在 follow 分片(同键同值)。
+  "首页仪表盘：一屏看完 Polymarket 现在什么在动。":
+    "The home dashboard: one screen for what is moving on Polymarket right now.",
+  "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。":
+    "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours.",
+  "中间三块：异动榜（价格变得最多的市场）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
+    "Three panels in the middle: Movers (the markets whose price changed most), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
+  "下面是市场热力图和未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
+    "Below them are the market heat map and the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
+  "先扫一眼指标条：场内的钱比昨天多了还是少了，涨的市场多还是跌的多。":
+    "Glance at the figures strip first: is there more or less money in play than yesterday, and are more markets up or down?",
+  "在异动榜右上角切换时间窗（5 分 / 30 分 / 1h / 24h），点市场名打开它的市场卡。":
+    "Switch the window at the top right of Movers (5m / 30m / 1h / 24h), and click a market name to open its market card.",
+  "在鲸鱼动作流里选种类和金额档；点每条前面的蓝色标签，去那一类的完整页面。想挂着听就打开「提示音」。":
+    "Pick a type and an amount in the Whale feed; click the blue tag in front of an item to go to the full page for that type. Turn on the sound if you want to leave it running and listen.",
+  "点品类的名字，去全市场总表只看这个品类；点热力图里的一块，打开那个市场的市场卡。":
+    "Click a category name to see only that category in All markets; click a block in the heat map to open that market's card.",
+  "每块标题旁的「口径」点开，写着这一块的数怎么算、有什么限制。":
+    "Open “Definitions” beside a panel title to read how that panel's figures are calculated and what their limits are.",
+  "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。":
+    "Change is a price difference: +4.2¢ means the probability rose 4.2 points, not 4.2%.",
+  "异动榜上的灰色「无大单」是说那段时间本站没读到这个市场 $2,000 以上的单笔成交，只在 1h 和 24h 两个时间窗标。":
+    "The grey “No large trades” tag in Movers means this site read no single fill of $2,000 or more in the market over that period; it is shown for the 1h and 24h windows only.",
+  "除了全站未平仓量，别的合计只算成交最大的 1,000 个市场，所以比 Polymarket 官网上的全站数字小。":
+    "Apart from site-wide open interest, the totals cover only the 1,000 largest markets by volume, so they are smaller than the site-wide numbers on Polymarket's own site.",
+  "手机上只显示指标条、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
+    "A phone shows only the figures strip, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
+  "以前的首页是大单扫描器，现在叫「大单流」。收藏过的带筛选的老链接会自动跳过去。":
+    "The home page used to be the large-trade scanner, now called “Large trades”. Bookmarked links that carry filters are forwarded there automatically.",
 };

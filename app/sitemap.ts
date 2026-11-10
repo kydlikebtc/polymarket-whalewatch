@@ -9,13 +9,15 @@ import {
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
 export const dynamic = "force-dynamic";
 
-// 静态页的先验优先级:首页/策略中心是主落地页。
+// 静态页的先验优先级:首页(仪表盘)/策略中心是主落地页。
 // export 给 /guide 的覆盖闸测试:sitemap 收录的公开页必须有说明书条目。
 export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/", priority: 1 },
   { path: "/follow", priority: 0.9 },
   // 全市场总表:行情类页面的门面(Coinglass 方向第二期)。
   { path: "/markets", priority: 0.8 },
+  // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
+  { path: "/trades", priority: 0.8 },
   { path: "/consensus", priority: 0.8 },
   { path: "/holdings", priority: 0.7 },
   { path: "/accumulation", priority: 0.7 },

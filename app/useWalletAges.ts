@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // Lazily enrich wallet addresses with their on-chain age via /api/wallet-age.
-// Extracted from the (formerly duplicated ~40-line) effects in app/page.tsx and
+// Extracted from the (formerly duplicated ~40-line) effects in app/trades/page.tsx and
 // app/accumulation/page.tsx, on the same skeleton as useWalletIntel:
 //
 // Callers pass a freshly-mapped array every render, so the effect keys on a

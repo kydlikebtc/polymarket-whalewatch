@@ -537,7 +537,7 @@ export function AnomalyBoard({
                   {String(i + 1).padStart(2, "0")}
                 </td>
                 {/* 市场格同样不带 data-label：窄屏下它是卡头（全站同一条
-                    约定，见 app/page.tsx 的 24h 扫描行）。 */}
+                    约定，见 app/trades/page.tsx 的大单流行）。 */}
                 <td className="cell-wrap">
                   <MarketCell
                     title={m.title}

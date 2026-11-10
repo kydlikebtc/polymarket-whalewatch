@@ -5,8 +5,8 @@ export const DICT_EVENT: Record<string, string> = {
   数据从哪来: "Where the data comes from",
   "价格、成交额、事件级未平仓量：Polymarket gamma 的事件资料，最多晚 1 分钟。":
     "Prices, volume and event-level open interest: Polymarket's gamma event data, at most 1 minute old.",
-  "大额流向：扫描器的 24 小时单笔 ≥$10k 窗口，最多晚 20 秒；单笔 $10k 以下的看不到。":
-    "Large-fill flow: the scanner's 24-hour window of single fills ≥$10k, at most 20 seconds old. Fills under $10k are not in it.",
+  "大额流向：大单流的 24 小时单笔 ≥$10k 窗口，最多晚 20 秒；单笔 $10k 以下的看不到。":
+    "Large-fill flow: the Large trades 24-hour window of single fills ≥$10k, at most 20 seconds old. Fills under $10k are not in it.",
   "聪明钱持仓：本站每小时的持仓快照，只覆盖聪明钱池。":
     "Smart-money holdings: this site's hourly holdings snapshot, which covers only the smart-money pool.",
   "子市场的未平仓量：引擎每天 UTC 0 点后拍的快照，和前一天比。":
@@ -93,7 +93,8 @@ export const DICT_EVENT: Record<string, string> = {
 
   // 02 24 小时大额流向
   "24 小时大额流向": "24-hour large-fill flow",
-  "单笔 ≥{v} · 与扫描器同一个窗口": "Single fills ≥{v} · the scanner's window",
+  "单笔 ≥{v} · 与大单流同一个窗口":
+    "Single fills ≥{v} · same window as Large trades",
   "这次没取到 24 小时大额成交":
     "The 24-hour large fills could not be fetched this time",
   "上游没答上来，其余几块不受影响。":

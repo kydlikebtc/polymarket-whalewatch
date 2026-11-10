@@ -342,7 +342,7 @@ function FlowSection({
         <SectionBar
           n="02"
           title={t("24 小时大额流向")}
-          note={t("单笔 ≥{v} · 与扫描器同一个窗口", {
+          note={t("单笔 ≥{v} · 与大单流同一个窗口", {
             v: usd(data.rules.flowMinUsd),
           })}
         />
@@ -891,7 +891,7 @@ export default function EventPageClient() {
               </li>
               <li>
                 {t(
-                  "大额流向：扫描器的 24 小时单笔 ≥$10k 窗口，最多晚 20 秒；单笔 $10k 以下的看不到。",
+                  "大额流向：大单流的 24 小时单笔 ≥$10k 窗口，最多晚 20 秒；单笔 $10k 以下的看不到。",
                 )}
               </li>
               <li>{t("聪明钱持仓：本站每小时的持仓快照，只覆盖聪明钱池。")}</li>

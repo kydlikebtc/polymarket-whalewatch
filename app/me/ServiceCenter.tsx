@@ -69,7 +69,7 @@ export default function ServiceCenter({ section }: { section: Section }) {
       <div className="ds-card" style={{ padding: "var(--s-4)" }}>
         <h2>{text("一份会员，连接所有服务", "One membership across your services")}</h2>
         <p className="ds-hint">{text("网站分析、Discord 社区、个人通知、API 和 Webhook 共用当前账户的权益。", "Website analysis, Discord, notifications, API keys and webhooks share this account’s membership.")}</p>
-        <div className="service-links">{[["/", "市场扫描", "Scanner"], ["/consensus", "共识监控", "Consensus"], ["/discovery", "聪明钱发现", "Discovery"], ["/follow", "策略中心", "Strategies"], ["/record", "公开战绩", "Track record"]].map(([url,zh,en]) => <Link className="ds-btn ds-btn--sm" key={url} href={url}>{text(zh,en)}</Link>)}</div>
+        <div className="service-links">{[["/", "总览", "Overview"], ["/trades", "大单流", "Large trades"], ["/consensus", "共识监控", "Consensus"], ["/discovery", "聪明钱发现", "Discovery"], ["/follow", "策略中心", "Strategies"], ["/record", "公开战绩", "Track record"]].map(([url,zh,en]) => <Link className="ds-btn ds-btn--sm" key={url} href={url}>{text(zh,en)}</Link>)}</div>
       </div>
       <div className="service-grid">{billing.products.map(p => <article className="ds-card" key={p.id} style={{ padding: "var(--s-4)" }}>
         <h3>{p.name}</h3><p>{displayMoney(p)} · {p.durationDays} {text("天", "days")}</p>

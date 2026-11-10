@@ -8,7 +8,7 @@ import { cents, esc, short, urlSeg, usd, usdCompact } from "./tgFormat";
 // message must encode trade SIZE, not configuration. (The old `tier` param
 // leaked conditions.minUsd here — minUsd=$10k showed 💰 for a $500k fill,
 // minUsd≥$50k made everything 🐳.) Matches the dashboard's 🐳 cutoff
-// (app/page.tsx / app/alerts/page.tsx) and the glossary entry.
+// (app/trades/page.tsx / app/alerts/page.tsx) and the glossary entry.
 export const WHALE_TIER_USD = 50_000;
 
 // The slice of a smart-wallet tag the alert label renders. Structurally

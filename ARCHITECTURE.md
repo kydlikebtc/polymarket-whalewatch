@@ -303,7 +303,8 @@ they are a sample, not a census.
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
-`flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts`
+`flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
+`overviewRules.ts` · `whaleFeed.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -612,6 +613,31 @@ both. The page itself (`app/markets/`) filters, groups by event and totals in th
 (`marketsView.ts`, pure and tested), keeps its filters and sort in the URL, and keeps the watchlist in the
 visitor's `localStorage` only (`app/watchlist.ts`): no account, no server state. The shared table component and
 its phone layout are described in DESIGN.md.
+`overview.ts` (2026-11-10) is the read layer of the home page, which became a dashboard that day. One call returns
+everything on the page except the feed. The site-wide strip: global open interest against the reading nearest 24
+hours back, the 24-hour volume of the markets in the newest round against the same total taken at the whole hour
+24 hours back, the large fills of the last 24 whole hours that were read in full, the pool's adds and cuts over 24
+hours, how many markets rose, fell and stayed flat, and how many end or start within 24 hours. Then the ten
+largest price moves over 5 minutes, 30 minutes, 1 hour and 24 hours; the market count, volume and open interest of
+each category; the eight largest events that end or kick off in the next 24 hours, with how many markets sit in a
+UMA challenge window or are disputed; and the first 50 rows of the board with their sparklines, which the heat map
+draws from as well. The 5 and 30-minute moves are this site's own subtraction of two snapshot rounds
+(`series_market_5m`), and "the newest round" is the newest one with a `series_sweep` row, so a round still being
+written is never read. A 1-hour or 24-hour mover also says whether the site read a large fill in that market over
+the stretch; the answer is withheld when the fill reading is more than 10 minutes behind the snapshot, and for 24
+hours when under 20 of them were read in full. A comparison whose reference reading is missing is `null`, never a
+number borrowed from another moment. The build reuses `marketsBoard.ts` and takes about 45 ms on a full table;
+`/api/overview` caches the packed bytes for 30 seconds, the way `/api/markets` does. The constants the page needs
+too (windows, row counts, the flat band) live in `overviewRules.ts`, which imports nothing, so the browser bundle
+does not pull in the database layer.
+`whaleFeed.ts` (2026-11-10) merges six things the site already records into one time-ordered list, the
+dashboard's feed: large fills and consensus rows from `alerts` (a consensus that grew is recorded again, so only
+the newest row per market and side is kept), the pool's position changes from `smart_position_moves` (an exit only
+once the next comparison has confirmed it), `combo_fills`, `accum_alerts` and `big_win_sightings`. Each kind keeps
+its own meaning of time and amount, written in the file header. The feed filters by kind and by one of four amount
+floors, looks back 24 hours and returns at most 60 rows, with a flag when older ones were left out. Every row is
+already public on another page. `/api/whale-feed` takes only the listed kinds and floors (anything else is a 400,
+not a silent default) and caches each combination for 15 seconds.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -957,14 +983,14 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Only `/api/markets` uses it so far (about 1 MB of JSON, 215 KB
-gzipped). `seo.ts` carries an architectural red line stated
+`Content-Encoding` passes through both untouched. Two routes use it so far: `/api/markets` (about 1 MB of JSON,
+215 KB gzipped) and `/api/overview` (about 70 KB, 17 KB gzipped). `seo.ts` carries an architectural red line stated
 in its header: the SEO layer reads local SQLite only and must never trigger an upstream request, because a
 crawler taking thousands of pages a day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (25 files: 24 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (26 files: 25 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1130,8 +1156,8 @@ stays friction-free.
 
 ### 1. Public read-only pages
 
-`/`, `/markets`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`, `/record`,
-`/glossary`, `/market`, `/market/[conditionId]`, `/event/[slug]`, `/wallet/[address]`, plus `/status`.
+`/`, `/markets`, `/trades`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`,
+`/record`, `/glossary`, `/market`, `/market/[conditionId]`, `/event/[slug]`, `/wallet/[address]`, plus `/status`.
 
 No token. The gate is a two-tier fixed-window rate limiter whose unit is the **upstream request budget**,
 not request count: `guardExpensive` charges `cost` = batch size, because these routes fan out per wallet
@@ -1152,7 +1178,18 @@ fan-out. `/api/upstream` is ungated too although it does reach upstream: its sin
 failures included, caps it at one `/v2/status` request a minute site-wide (the engine's own once-a-minute
 read for the curve is separate). `/api/markets` reads local tables only as well but keeps a limiter (60 a minute
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
-uncached requests could take.
+uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
+bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
+often).
+
+`/` is the dashboard since 2026-11-10, and the large-trade scanner that used to be the home page is `/trades`. A
+link to the old home page that carries a scanner filter (`/?minUsd=50000&hours=6`) is answered with a 307 to the
+same query on `/trades`; `/` with no scanner filter, tracking parameters included, is the dashboard. The redirect
+is sent by `proxy.ts` (Next 16's name for middleware), not by the page: `app/loading.tsx` makes every page stream,
+and a `redirect()` thrown while streaming goes out as a 200 with a one-second `<meta http-equiv="refresh">`, which
+a crawler or a link preview does not follow. Which parameters count is one rule in `app/home/legacyScanLink.ts`,
+with a test that fails when the scanner gains a URL parameter the rule does not know. `proxy.ts` runs for `/` and
+`/me/*` only; on `/me/*` it is the fast path that sends a visitor without a session cookie to `/login`.
 
 Every page also reads `/api/health` once a minute while its tab is in the foreground (`app/useEngineLive.ts`).
 That reading is the evidence behind the top-bar dot: green only while the trade-scanning loop (`alert`) is on
