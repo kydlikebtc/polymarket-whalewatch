@@ -38,6 +38,56 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — Dark theme, and a "live" dot that needs evidence (「深色主题」)
+
+The second page-layer step of the Coinglass-direction plan (phase 2, the section on the dark theme and density). A
+market-data site is read for hours at a time, often at night, and until now this one had a single look: white. Same
+machine, same process, same SQLite file. No new table, no new endpoint, and nothing here changes a published number.
+
+- **Light and dark.** Every color token has a dark value, and the site follows the system by default. A sun / moon
+  button at the right of the top bar opens three settings: 跟随系统, 浅色, 深色. On a phone they are a row at the
+  bottom of the 菜单 sheet. The light values are unchanged.
+- **No flash, no script.** An explicit choice is a `ww_theme` cookie that the server renders as
+  `<html data-theme>`, so the first frame is already in the right theme. Following the system is a media query, so
+  the page changes with the system while it is open. Another open tab picks up a new choice when it comes back to
+  the foreground. In a browser that refuses cookies the choice lasts until the page is reloaded.
+- **What the dark values keep.** Green is up, red is down, blue is clickable, amber is an anomaly or a reading
+  that needs attention, grey is how to read the numbers: the same meanings at brighter points of the same hues.
+  Layers are told apart by lightness (the page darkest, cards a step up, table heads and note strips another),
+  because a shadow barely shows on a dark page. Buttons with white text keep their deep fill in both themes.
+- **Kept whole by a test.** `app/themeTokens.test.ts` compares the two copies of the dark block (CSS needs one
+  for the system setting and one for the explicit choice), checks that every light color has a dark value or is
+  listed as shared, and fails on a color literal anywhere outside the token blocks: the stylesheets and every
+  `.ts` / `.tsx` file under `app/`. The audit behind it found the site almost fully tokenized already: ten
+  literals in `globals.css`, nine dead `var(--x, #hex)` fallbacks in chart components and three literals in the
+  account stylesheets. Discord's and Telegram's brand colors stay as they are and are the listed exception.
+- **The dot beside the clock tells the truth.** It was a green, pulsing dot next to 实时 that only meant the
+  browser's clock was running: with the engine stopped it stayed green. Now the page reads `/api/health` once a
+  minute while its tab is visible. The dot is green, with the word 实时, only while the trade-scanning loop is on
+  schedule; amber, without 实时, when that loop is behind or has never run; grey, without 实时, before the first
+  reading and after two and a half minutes without one. A network failure on the visitor's side therefore ends
+  grey, never amber. The clock is now a link to `/status`.
+- **Room in the top bar.** The bar was full, and it is as wide as the page's content column, not the window: on
+  an ordinary page it never has more than 1080px, however wide the window is. One more 32px button did not fit
+  there in either language. Items in the bar now sit 8px apart (12px before) and its three text buttons have 8px
+  of side padding (12px before). Spare room measured afterwards, signed out, on an ordinary page: Chinese 21px
+  at 901px, 37px at 1061px, 29px at 1101px and 48px from 1120px up; English 12px at 1111px and 21px from 1120px
+  up. Each is a few pixels more than before the button went in.
+- **A long account name no longer pushes the nav onto the buttons.** Signed in, the account button shows the
+  account name, up to 32 characters. It is now the first thing to give way: the name is cut with an ellipsis,
+  and the full name is in the tooltip. Before, the nav was squeezed and its last items ran into the clock.
+- **Short pages.** The faint gradient at the top of the page background ended where the content ended, which
+  left a line across a short page (visible in dark, all but invisible in light). The body is now at least one
+  screen tall.
+- **Not touched.** The embed cards keep their own palette and their own `?theme=dark`. Density is unchanged: the
+  compact default and the 舒适 switch came with the table component in the previous batch, and older tables keep
+  their rows until their pages move to it.
+- **Docs.** DESIGN.md (a Themes section, the dot under `StatusDot`, the measured top-bar widths), ARCHITECTURE.md
+  (subsystem M, the health reading under request paths), both READMEs, a `/docs` tip and a `/guide` line with
+  English.
+
+**No new page, no new table (still 106).** The suite is now 4465 tests across 354 files.
+
 ### 2026-11-10 — All markets in one table (「全市场总表」)
 
 The first page of the Coinglass-direction plan (phase 2, item G2), and the first public reader of the tables the

@@ -19,9 +19,21 @@ export const DICT_COMMON: Record<string, string> = {
   "TG 频道": "TG Channel",
   只读监控: "Read-only",
   切换语言: "Switch language",
-  // 顶栏实时时钟(LiveClock)
+  "我的账号：{name}": "My account: {name}",
+  // 顶栏实时时钟(LiveClock)。2026-11-10 起圆点要有证据才绿,提示跟着状态换。
   实时: "Live",
-  "当前本地时间": "Current local time",
+  "扫描成交的循环在按时跑。时间是你的本地时间。点开看运行状态":
+    "The trade scanner is running on schedule. The time is your local time. Open the status page",
+  "扫描成交的循环没有按时跑，页面上的数据可能不是最新的。点开看运行状态":
+    "The trade scanner is behind schedule, so the data on this page may be out of date. Open the status page",
+  "没读到引擎现在的运行状态。点开看运行状态":
+    "No current reading of the engine status. Open the status page",
+  // 顶栏主题切换(app/theme.tsx)
+  主题: "Theme",
+  "主题：{name}": "Theme: {name}",
+  跟随系统: "System",
+  浅色: "Light",
+  深色: "Dark",
 
   // CopyButton / QuietLink / MarketSlugActions / WalletLink
   复制: "Copy",

@@ -394,8 +394,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "Upstream data lag: how far behind each Polymarket Data API feed says it is — a live reading plus a 24-hour curve (the engine records a row every minute) — so when figures look stale you can tell a slow upstream from a stalled loop here, and see whether upstream was slow while the page was closed.",
   "展示页的数据：持仓快照、组合单、未平仓量、重仓市场结算进度、行情快照五条不打心跳的循环单列一块——上一轮什么时候跑的、失败多少、页面上的数据多旧；过了各页面自己标「数据旧了」的那条线就标红。":
     "Display-page data: the five loops that send no heartbeat — holdings snapshot, combos, open interest, the resolution progress of top holdings, and the market snapshot — get their own block: when the last run happened, how much of it failed, and how old the data on the page is; it turns red past the line each page itself uses to flag its data as old.",
-  "不进导航（避免拿绿灯占注意力），从 /manage 或直接输 URL 进入；嵌入卡 /embed/status 可外挂到监控墙。":
-    "Not in the nav (a green light shouldn't occupy attention) — enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
+  "不进导航（避免拿绿灯占注意力）：点顶栏右侧的时钟进入，也可以从 /manage 或直接输 URL；嵌入卡 /embed/status 可外挂到监控墙。":
+    "Not in the nav (a green light shouldn't occupy attention): click the clock at the right of the top bar, or enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
+  "顶栏时钟前面的圆点就是这一页的缩影，但只看扫描成交的那条循环：每分钟读一次，按时在跑才是绿点加「实时」，滞后是琥珀点，读不到是灰点。别的循环停了，圆点不变，要到这一页看。":
+    "The dot in front of the top-bar clock is this page in miniature, but it watches only the trade-scanning loop: read once a minute, green with “Live” only while that loop is on schedule, amber when it is behind, grey when it cannot be read. When another loop stops the dot does not change; this page is where you see that.",
   "连续性时钟是数据资格声明：战绩类结论的样本从时钟起点起算——断档期间的信号不是没发，是不计入连续记录。":
     "The continuity clock is a data-qualification statement: record-type conclusions sample from the clock's start — signals during outages weren't unsent, they just don't count toward the continuous record.",
   "上游延迟是 Polymarket 自报的读数，不是本站测的；超过 2 分钟标红、快照旧于 10 分钟不作数，两条线都是本站定的。上游慢了 ≠ 本站停了——那要看心跳表。":
