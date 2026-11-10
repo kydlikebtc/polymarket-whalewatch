@@ -10,8 +10,8 @@ import { DISPLAY_LOOP_META } from "../loopMeta";
 import { durText } from "./format";
 
 // 展示页的数据(第二轮 U11,2026-11-04)—— 心跳表下面单列的一块。数据来自
-// /api/display-loops:持仓快照、组合单、未平仓量三条循环刻意不打心跳,停了不让
-// /api/health 变红、不改页头的整体状态,所以它们在心跳表里没有行。这里照实说它们的
+// /api/display-loops:持仓快照、组合单、未平仓量、重仓市场结算进度、行情快照这几条循环刻意
+// 不打心跳,停了不让 /api/health 变红、不改页头的整体状态,所以它们在心跳表里没有行。这里照实说它们的
 // 上一轮和数据时刻;过期线就是各页面自己标「数据旧了」的那条(lib/displayLoops.ts)。
 //
 // 颜色与本页其余部分同一条规矩:只认绿 / 红 / 灰。绿 = 数据在过期线以内;红 = 过了
@@ -80,6 +80,9 @@ function failedText(l: DisplayLoopStatus, t: T): string | null {
   }
   if (l.loop === "oi_snapshot" && r.wholeFailed) {
     return t("这一天一个市场都没存下");
+  }
+  if (l.loop === "market_snapshot" && r.wholeFailed) {
+    return t("这一轮一个市场都没存下");
   }
   if (r.failed === 0) return "0";
   return l.loop === "smart_positions"

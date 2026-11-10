@@ -1,0 +1,479 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { count } from "../format";
+import { useLang } from "../i18n";
+import { Segmented } from "../ui";
+import {
+  columnsKey,
+  DENSITY_KEY,
+  EMPTY_PREFS,
+  nextSort,
+  parseColumnPrefs,
+  parseDensity,
+  sortRows,
+  toggleColumn,
+  visibleKeys,
+  type ColumnPrefs,
+  type Density,
+  type SortDir,
+  type SortState,
+  type SortValue,
+} from "./tableModel";
+
+// 共用总表(Coinglass 方向第二期,2026-11-10)。行情类页面的大表都用它:全市场总表先用,
+// 以后的榜单、品类页、事件表照着拼。模型(排序、列、行高)在 ./tableModel,有测试;这里只摆。
+//
+// 它管的事:
+//   - 点表头排序。排序是页面的状态(页面把它写进地址栏),这里只负责排和画箭头;
+//     没有读数的行永远排在最后。
+//   - 表头和第一列固定:表在自己的框里上下左右滚(.dt__scroll),不跟着页面滚。右边
+//     还有没露出来的列时,框的右沿有一道渐暗的边。换了排序,框滚回顶上。
+//   - 「列」:访客勾掉或勾上的列记在这台设备上(localStorage),每张表各记各的。
+//   - 行高:紧凑是默认,「舒适」记在这台设备上,所有总表共用一个设置。
+//   - 行数多的时候先画前 cap 行,其余点一下再画;排序和页面上的合计始终按全部行算。
+//   - 手机上不横向滚动:每行折成一张卡片(globals.css 的 .dt 一节),排序改用下拉;
+//     标了 minor 的列在手机上默认不显示(卡片每多一格就多一截高度),「列」里可以勾上。
+//
+// 它不管的事:筛选、拉数据、「—」的图例(页面通过 toolbar 和 footer 放进来)。
+
+export interface DataColumn<R> {
+  key: string;
+  /** 表头,已经过 t()。 */
+  label: string;
+  /** 表头的悬停说明:这一列的口径。 */
+  tip?: string;
+  /** 「列」菜单、手机卡片和排序下拉里用的名字;缺省同 label。 */
+  menuLabel?: string;
+  align?: "right";
+  /** 给了就能排序。 */
+  sortValue?: (row: R) => SortValue;
+  /** 第一次点这一列时的方向;缺省降序(数字列先看大的)。 */
+  firstDir?: SortDir;
+  render: (row: R) => ReactNode;
+  /** 不能藏的列(第一列)。 */
+  locked?: boolean;
+  /** 默认不显示,要在「列」里勾上。 */
+  defaultHidden?: boolean;
+  /** 次要的列:手机上默认不显示,宽屏照常(见 tableModel 的 ColumnChoice.minor)。 */
+  minor?: boolean;
+  /** 手机卡片里:head 是卡头(不带小标,占满一行),wide 带小标、占两格宽。 */
+  card?: "head" | "wide";
+  /** 这一列至少多宽(像素)。 */
+  minWidth?: number;
+  /** 内容可以换行(市场名)。 */
+  wrap?: boolean;
+}
+
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key: string, value: string | null): void {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // 存不下(隐私模式等)就只在这一次访问里生效
+  }
+}
+
+/** 和 globals.css 里把表折成卡片的那条断点是同一个数。 */
+const NARROW_QUERY = "(max-width: 640px)";
+
+/** 现在是不是窄屏(表折成了卡片)。服务端和首帧按宽屏算,挂载后跟着窗口走。 */
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mq = window.matchMedia(NARROW_QUERY);
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+}
+
+function ColumnMenu<R>({
+  columns,
+  shown,
+  dirty,
+  onToggle,
+  onReset,
+}: {
+  columns: readonly DataColumn<R>[];
+  shown: ReadonlySet<string>;
+  dirty: boolean;
+  onToggle: (key: string) => void;
+  onReset: () => void;
+}) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="dt-cols">
+      <button
+        type="button"
+        className="ds-btn ds-btn--sm"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t("列")}
+        <span className="ds-btn__caret" aria-hidden />
+      </button>
+      <div
+        id={menuId}
+        className="dt-cols__menu"
+        role="group"
+        aria-label={t("选择显示哪些列")}
+        hidden={!open}
+      >
+        <div className="dt-cols__list">
+          {columns
+            .filter((c) => !c.locked)
+            .map((c) => (
+              <label key={c.key} className="dt-cols__item">
+                <input
+                  type="checkbox"
+                  checked={shown.has(c.key)}
+                  onChange={() => onToggle(c.key)}
+                />
+                <span>{c.menuLabel ?? c.label}</span>
+              </label>
+            ))}
+        </div>
+        <div className="dt-cols__foot">
+          <span>{t("只记在这台设备上")}</span>
+          {dirty ? (
+            <button type="button" className="filter-clear" onClick={onReset}>
+              {t("恢复默认")}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DataTable<R>({
+  id,
+  ariaLabel,
+  columns,
+  rows,
+  rowKey,
+  sort,
+  onSort,
+  toolbar,
+  empty,
+  footer,
+  cap = 100,
+}: {
+  /** 这张表的名字:本机按它记列设置。 */
+  id: string;
+  /** 给读屏的表名(已过 t())。 */
+  ariaLabel: string;
+  columns: readonly DataColumn<R>[];
+  /** 筛选之后的行;排序在这里做。 */
+  rows: readonly R[];
+  rowKey: (row: R) => string;
+  sort: SortState;
+  onSort: (next: SortState) => void;
+  /** 工具条左边:页面自己的筛选。 */
+  toolbar?: ReactNode;
+  /** 一行都没有的时候放什么。必须有话说,不能是空的。 */
+  empty: ReactNode;
+  /** 表下面的说明条(「—」的图例、口径)。 */
+  footer?: ReactNode;
+  /** 先画多少行。 */
+  cap?: number;
+}) {
+  const { t } = useLang();
+  // 首帧用默认值(服务端渲染没有 localStorage),挂载后再读本机存的。
+  const [prefs, setPrefs] = useState<ColumnPrefs>(EMPTY_PREFS);
+  const [density, setDensity] = useState<Density>("compact");
+  const [showAll, setShowAll] = useState(false);
+  const narrow = useNarrow();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setPrefs(parseColumnPrefs(readLocal(columnsKey(id))));
+    setDensity(parseDensity(readLocal(DENSITY_KEY)));
+  }, [id]);
+
+  // 滚动框的两个边:横向滚开了没有(第一列右边那条线),右边还有没有没露出来的列(框
+  // 右沿那道渐暗的边)。直接改属性,不为它重画整张表。
+  const markEdges = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const x = el.scrollLeft > 0 ? "1" : "0";
+    if (el.dataset.x !== x) el.dataset.x = x;
+    const frame = el.parentElement;
+    if (!frame) return;
+    const more =
+      el.scrollLeft + el.clientWidth < el.scrollWidth - 1 ? "1" : "0";
+    if (frame.dataset.more !== more) frame.dataset.more = more;
+  }, []);
+  // 每次重画之后量一次(列数、行高、行数都会改表宽),窗口变宽变窄时再量。
+  useEffect(() => {
+    markEdges();
+  });
+  const isEmpty = rows.length === 0;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(markEdges);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // 空表没有滚动框;从空变成有行的时候要重新挂上。
+  }, [markEdges, isEmpty]);
+  // 换了排序:滚回顶上,看见的是新顺序的头几行,不是中间某一段。
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [sort.key, sort.dir]);
+
+  const savePrefs = (next: ColumnPrefs): void => {
+    setPrefs(next);
+    const untouched = next.shown.length === 0 && next.hidden.length === 0;
+    writeLocal(columnsKey(id), untouched ? null : JSON.stringify(next));
+  };
+  const changeDensity = (next: Density): void => {
+    setDensity(next);
+    writeLocal(DENSITY_KEY, next === "compact" ? null : next);
+  };
+
+  const shownKeys = useMemo(
+    () => new Set(visibleKeys(columns, prefs, narrow)),
+    [columns, prefs, narrow],
+  );
+  const shown = useMemo(
+    () => columns.filter((c) => shownKeys.has(c.key)),
+    [columns, shownKeys],
+  );
+  const sortable = useMemo(
+    () => columns.filter((c) => c.sortValue != null),
+    [columns],
+  );
+  const sorted = useMemo(() => {
+    const col = columns.find((c) => c.key === sort.key);
+    return col?.sortValue ? sortRows(rows, col.sortValue, sort.dir) : [...rows];
+  }, [rows, columns, sort]);
+
+  const visible = showAll ? sorted : sorted.slice(0, cap);
+  const hiddenCount = sorted.length - visible.length;
+  const firstKey = shown[0]?.key;
+  const dirty = prefs.shown.length > 0 || prefs.hidden.length > 0;
+
+  return (
+    <div className="dt" data-density={density}>
+      <div className="dt__bar">
+        {toolbar}
+        <div className="dt__tools">
+          {/* 手机上表头不显示(行折成了卡片),排序改用这个下拉。 */}
+          <span className="dt__sort">
+            <label>
+              <span className="filter-row__label">{t("排序")}</span>
+              <select
+                className="ds-input dt__select"
+                value={sort.key}
+                onChange={(e) => {
+                  const col = sortable.find((c) => c.key === e.target.value);
+                  if (col) {
+                    onSort({ key: col.key, dir: col.firstDir ?? "desc" });
+                  }
+                }}
+              >
+                {sortable.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.menuLabel ?? c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="ds-btn ds-btn--sm"
+              onClick={() =>
+                onSort({
+                  key: sort.key,
+                  dir: sort.dir === "desc" ? "asc" : "desc",
+                })
+              }
+            >
+              {sort.dir === "desc" ? t("从大到小") : t("从小到大")}
+            </button>
+          </span>
+          <ColumnMenu
+            columns={columns}
+            shown={shownKeys}
+            dirty={dirty}
+            onToggle={(key) =>
+              savePrefs(toggleColumn(columns, prefs, key, narrow))
+            }
+            onReset={() => savePrefs(EMPTY_PREFS)}
+          />
+          <span className="dt__density">
+            <Segmented<Density>
+              ariaLabel={t("行高")}
+              options={[
+                { label: t("紧凑"), value: "compact" },
+                { label: t("舒适"), value: "cozy" },
+              ]}
+              value={density}
+              onChange={changeDensity}
+            />
+          </span>
+        </div>
+      </div>
+
+      {isEmpty ? (
+        <div className="dt__empty">{empty}</div>
+      ) : (
+        <div className="dt__frame">
+          <div
+            ref={scrollRef}
+            className="dt__scroll"
+            role="region"
+            aria-label={ariaLabel}
+            tabIndex={0}
+            onScroll={markEdges}
+          >
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  {shown.map((c) => {
+                    const active = sort.key === c.key && c.sortValue != null;
+                    const cls = [
+                      c.align === "right" ? "is-right" : "",
+                      c.key === firstKey ? "dt-first" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
+                    return (
+                      <th
+                        key={c.key}
+                        scope="col"
+                        className={cls || undefined}
+                        style={
+                          c.minWidth ? { minWidth: c.minWidth } : undefined
+                        }
+                        title={c.tip}
+                        aria-sort={
+                          active
+                            ? sort.dir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : undefined
+                        }
+                      >
+                        {c.sortValue ? (
+                          <button
+                            type="button"
+                            className="dt-sortbtn"
+                            data-active={active}
+                            onClick={() =>
+                              onSort(
+                                nextSort(sort, c.key, c.firstDir ?? "desc"),
+                              )
+                            }
+                          >
+                            {c.label}
+                            {active ? (
+                              <span className="dt-sortbtn__arrow" aria-hidden>
+                                {sort.dir === "asc" ? "↑" : "↓"}
+                              </span>
+                            ) : null}
+                          </button>
+                        ) : (
+                          c.label
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((row) => (
+                  <tr key={rowKey(row)}>
+                    {shown.map((c) => {
+                      const cls = [
+                        c.align === "right" ? "is-right" : "",
+                        c.key === firstKey ? "dt-first" : "",
+                        c.wrap ? "cell-wrap" : "",
+                        c.card === "wide" ? "dt-wide" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+                      return (
+                        <td
+                          key={c.key}
+                          className={cls || undefined}
+                          data-label={
+                            c.card === "head"
+                              ? undefined
+                              : (c.menuLabel ?? c.label)
+                          }
+                        >
+                          {c.render(row)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {hiddenCount > 0 ? (
+        <div className="note-strip dt__more">
+          <button
+            type="button"
+            className="ds-btn ds-btn--sm"
+            onClick={() => setShowAll(true)}
+          >
+            {t("显示其余 {n} 行", { n: count(hiddenCount) })}
+          </button>
+          <span>
+            {t("排序和上面的合计已经算上全部 {n} 行", {
+              n: count(sorted.length),
+            })}
+          </span>
+        </div>
+      ) : null}
+      {footer}
+    </div>
+  );
+}

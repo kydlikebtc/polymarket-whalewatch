@@ -162,8 +162,8 @@ export const DICT_STATUS: Record<string, string> = {
     "Red when more than {slow} behind; a snapshot older than {stale} doesn't count. Both lines are this site's own — Polymarket doesn't say what's normal. This reading is fetched live while the page is open, at most once a minute site-wide; the curve below comes from the engine's own once-a-minute check.",
 
   // 展示页的数据(第二轮 U11,2026-11-04,app/status/DisplayLoopsSection.tsx)。
-  // 前十一条是 app/loopMeta.ts 的 DISPLAY_LOOP_META,以变量传进 t(),coverage 闸扫不到 ——
-  // app/loopRegistry.test.ts 另有一条守着。
+  // 前十三条是 app/loopMeta.ts 的 DISPLAY_LOOP_META,以变量传进 t(),coverage 闸扫不到 ——
+  // app/loopRegistry.test.ts 另有一条守着。(「每 5 分钟」「每 10 分钟」在上面心跳表那一段。)
   持仓快照: "Holdings snapshot",
   每小时: "hourly",
   持仓榜与持仓变动停在旧快照:
@@ -178,6 +178,9 @@ export const DICT_STATUS: Record<string, string> = {
   重仓市场结算进度: "Resolution progress of top holdings",
   "持仓榜上的挑战期、争议中标记停在旧状态":
     "The holdings board's challenge-window and dispute marks stay on an old state",
+  行情快照: "Market snapshot",
+  全市场总表停在旧的价格和成交上:
+    "The all-markets table stays on old prices and volume",
   "展示页的数据 · 不计入整体状态":
     "Display-page data · not counted in the overall status",
   数据更新: "Data age",
@@ -193,6 +196,7 @@ export const DICT_STATUS: Record<string, string> = {
   "查腿 {f} / {n} 次": "{f} / {n} leg lookups",
   成交流没读到: "Trade feed not read",
   这一天一个市场都没存下: "No market stored for this day",
+  这一轮一个市场都没存下: "No market stored this round",
   "{f} / {n} 个钱包": "{f} / {n} wallets",
   "{f} / {n} 个市场": "{f} / {n} markets",
   "这几条循环只喂展示页，刻意不打心跳：停了不让 /api/health 变红，告警、信号和投递照常。":

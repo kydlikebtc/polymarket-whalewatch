@@ -22,6 +22,7 @@ import { DICT_HOLDINGS } from "./dict/holdings";
 import { DICT_COMBOS } from "./dict/combos";
 import { DICT_EVENT } from "./dict/event";
 import { DICT_DOCS } from "./dict/docs";
+import { DICT_MARKETS } from "./dict/markets";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -59,6 +60,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["combos", DICT_COMBOS],
   ["event", DICT_EVENT],
   ["docs", DICT_DOCS],
+  ["markets", DICT_MARKETS],
 ];
 
 describe("DICT hygiene", () => {

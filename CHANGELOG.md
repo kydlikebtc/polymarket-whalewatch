@@ -38,6 +38,70 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — All markets in one table (「全市场总表」)
+
+The first page of the Coinglass-direction plan (phase 2, item G2), and the first public reader of the tables the
+last three batches started filling. Until now the site had no place to see the whole market at once: every page
+started from a fill, a wallet or one market. Same machine, same process, same SQLite file. Nothing here changes a
+published number, and nothing on the page is a signal.
+
+- **`/markets`.** The 1,000 markets with the most 24-hour volume, one row each, from the newest 5-minute snapshot:
+  price; its change over 1 hour, 24 hours and 7 days; 24-hour volume; liquidity; open interest and its 24-hour
+  change; the net of large fills over the last 24 hours; which side the smart-money pool's holdings lean to; time
+  to the end date; and a 7-day sparkline. Six more columns sit behind a 列 menu (7-day and all-time volume, spread,
+  open-interest change over 1 and 4 hours, the event's open interest). Four totals above the table (markets shown,
+  24-hour volume with up / down / flat counts, open interest, large-fill volume) are computed over the rows the
+  table is showing, so they always match it.
+- **This site's readings beside Polymarket's.** Price, change, volume, liquidity and spread are gamma's figures
+  from that snapshot round. Open interest is the hourly reading, only for the top 500 by volume, and not shown at
+  all once it is over 2.5 hours old. Net flow counts fills of $2,000 or more over the last 24 whole hours, only
+  hours that were read in full, and each row knows how many hours its number covers. Smart money is the pool's
+  holdings on each side from the newest hourly snapshot, withheld once that is over 3 hours old. The sparkline is
+  one hourly close every 4 hours, ending at the current price, with a gap where the site has no bar and nothing
+  before it started recording.
+- **Cents for prices, percent for amounts.** A price here is a probability, so a change is written as a price
+  difference: +4.2¢ is 4.2 percentage points. A move from 2¢ to 4¢ reads +2¢, not "+100%". Only dollar amounts
+  (open interest) change in percent.
+- **"—" is not zero.** A reading the site does not have prints "—" and sorts last in both directions. The legend
+  under the table lists every cause: the upstream sent none; the market is outside the top 500; it entered the
+  table less than a whole hour ago; it is a short-window market; the holdings snapshot is missing or old; fewer
+  than two hourly bars. A neg-risk market's open interest moves with price, so it is printed in grey, left out of
+  sorting and out of the total.
+- **Finding a market.** Sort by any column. Filter by category, search by words in the market name, event name or
+  slug, keep a watchlist (☆), or switch to one row per event. Markets with under $1,000 of 24-hour volume and the
+  up/down markets that run for a few minutes are hidden by default; two buttons bring them back. Filters and sort
+  are written into the URL, so a copied link opens the same table. The watchlist lives in the browser's
+  `localStorage` only: no account, no server state, no notifications.
+- **A table component for the pages that follow.** `app/table/DataTable.tsx`: click-to-sort headers, a sticky
+  header and first column inside the table's own scroll box, a fade on the right edge while more columns are
+  hidden to the right, a column menu and two row heights remembered on the device, the first 100 rows drawn with
+  the rest one click away. On a phone each row becomes a card of three cells across and sorting moves to a
+  dropdown; four of the default columns are left off the card by default, because every extra cell makes a
+  thousand cards longer. Pages of this kind are 1400px wide (`ds-main--wide`), topbar included. The sparkline is
+  hand-written SVG; there is still no chart library.
+- **No upstream cost, one response for everyone.** `/api/markets` builds the whole board from local tables in
+  about 70 ms and caches it for 30 seconds. The response is about 1 MB of JSON, and `next start` turned out not to
+  compress route-handler responses at all (Next 16.2.9 stores a handler's `Content-Type` as an array, which its
+  own compression filter does not recognize; pages and static files are compressed, `/api/*` is not). So the
+  route gzips its own response once per cache window, 215 KB, and sends a weak ETag that ignores the build time:
+  the page polls once a minute, the data changes every 5 minutes, and the polls in between get a 304
+  (`lib/packedJson.ts`).
+- **When the snapshot stops.** If the newest row is over 20 minutes old the page says which moment its numbers are
+  from; if the last round did not finish it says some markets may be missing; with no snapshot at all it says when
+  the first is due. `/status` lists the snapshot as a fifth display-only loop (行情快照): how old the table is
+  against the same 20 minutes, the last round, and how many of its 1,000 markets were not refreshed.
+- **Contract.** `/api/display-loops` gains the loop value `market_snapshot` (unit `markets`). Both fields were
+  documented as open sets, so this is additive; `docs/api-access.md` §13, the OpenAPI file and the MCP server's
+  tool description (0.3.9, description only) say so. `/api/markets` itself is the page's own endpoint and is not
+  part of the keyed contract.
+- **Not signals.** Research and display readings. Nothing on this page writes `alerts` or reaches `/record`, the
+  score, the signal bus or a push.
+- **Docs.** ARCHITECTURE.md (the read layer, response packing, request paths), DESIGN.md (wide pages, the table
+  component, cents against percent), both READMEs, `/docs` and `/guide` sections with English, the Discord
+  services menu.
+
+**One new page, no new table (still 106).** The suite is now 4430 tests across 351 files.
+
 ### 2026-11-10 — What a settlement wiped out (「结算清零记录」)
 
 The third build step of the Coinglass-direction plan (phase 1, item ③), the last of the storage steps before the

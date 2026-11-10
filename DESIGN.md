@@ -61,6 +61,7 @@ were only decoration. Decoration dilutes the meaning, and emoji render different
   - the signal-type symbols defined in `/glossary` (💰 🐳 🧩 🏆 🔥 🐣)
   - settlement marks (✅ ❌ ➖)
   - the row-action glyphs (⧉ ↗ 🎯)
+  - the watchlist star (☆ not starred, ★ starred) in front of a market name
 - **Not allowed:**
   - above a page title (there are no eyebrows)
   - in KPI labels (`StatCard` no longer takes an `icon`)
@@ -84,6 +85,12 @@ An empty state never renders `null`. It always says what is going on and offers 
 `StateBlock` or `.ds-empty`.
 
 `app/loading.tsx` draws the same shape as a skeleton, so the page does not jump when content arrives.
+
+**Wide pages (since 2026-11-10).** A market-data page with a table of a dozen columns does not fit the
+1120px content column. Its `<main>` takes `ds-main ds-main--wide`, which widens the content column and
+the topbar together to 1400px (`body:has(.ds-main--wide)` sets `--content-max`). On such a page step 4 is
+a `DataTable` (below) in place of the plain table card: its toolbar holds the page's filters, and the
+legend goes into its footer. A skeleton for a wide page passes `wide` to `PageSkeleton`.
 
 ## Components (`app/ui.tsx`)
 
@@ -166,6 +173,42 @@ green.
   - A summary row inside the table card is computed over the displayed rows (`app/scanSummary.ts`), so
     the totals always match the table.
 
+## The shared data table (`app/table/DataTable.tsx`)
+
+The table for market-data pages: `/markets` first, then the rankings, category pages and event tables of
+the Coinglass-direction plan. Its model (sorting, which columns show, row height) is pure functions in
+`app/table/tableModel.ts`, with tests. The page keeps what is its own: fetching, filtering, the URL and
+the legend.
+
+- **One card.** A toolbar (the page's filters on the left; sort, 列 and row height on the right), the
+  table in its own scroll box, an optional "show the other N rows" strip, then the page's legend.
+- **Sorting.** Click a header. The sort is page state, and the page writes it to the URL, so a link opens
+  the same table. Rows with no reading always sort last, in both directions: "—" is not the smallest
+  number. The sorted header is blue, and its arrow floats beside the label without changing the column
+  width. A new sort scrolls the box back to its top.
+- **Sticky header and first column.** The table scrolls inside its box, not with the page, so the header
+  and the market name stay in view. When columns are hidden to the right, the right edge of the box fades
+  out (`data-more`); without that, a half-cut last column does not look scrollable.
+- **Columns.** 列 opens a two-column checklist. A column marked `defaultHidden` starts off. What a visitor
+  changes is remembered on the device, per table (`ww.cols.<id>`), and only the changes are stored, so a
+  column added later still gets its own default.
+- **Row height.** 紧凑 (the default: 13px text, 5px cell padding) or 舒适, remembered on the device and
+  shared by every such table (`ww.density`).
+- **Many rows.** The first 100 rows are drawn; a button draws the rest. Sorting and the page's totals
+  always cover every row.
+- **Phones (≤640px).** No horizontal scrolling: each row folds into a card with three cells across, each
+  cell a small label above its value. The header row is gone, so sorting moves into a dropdown. A column
+  marked `minor` is off by default on a phone only, because every extra cell makes a thousand cards
+  longer; 列 turns it back on. `card: "head"` makes a column the card's title, `card: "wide"` gives it two
+  cells. Labels come from `menuLabel`, so keep those short (about 17 Latin characters) or they wrap.
+- **Empty.** The `empty` prop is required and must say what is going on and offer a way out.
+
+Two helpers go with it. `Sparkline` (`app/charts/Sparkline.tsx`, geometry in `sparkGeometry.ts`) is a
+hand-written SVG line with no chart library: green or red by first against last point, grey inside a
+dead band, and a gap where readings are missing. `app/format.ts` holds the number formats these pages
+share (`usdShort`, `signedUsdShort`, `priceCents`, `centsChange`, `pctChange`, `count`); all of them print
+"—" for a missing reading.
+
 ## Responsive behavior
 
 | Width   | Change                                                                                                              |
@@ -175,6 +218,8 @@ green.
 | ≤640px  | The page title drops to `--t-xl`                                                                                    |
 | ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above        |
 | ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                           |
+| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole     |
+| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default   |
 | ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line              |
 
 ## Copy
@@ -185,6 +230,9 @@ green.
   cause.
 - **Qualifiers stay next to the numbers.** The chip label carries the core qualifier, and the popover
   carries the rest.
+- **A price change is written in cents, an amount change in percent.** A price here is a probability, so
+  "+4.2¢" (4.2 percentage points) is the honest unit: a move from 2¢ to 4¢ is +2¢, not "+100%". Percent is
+  for dollar amounts only (open interest, volume). Within ±0.5¢ a price change is grey.
 - **i18n.** `t("中文原文")` uses the Chinese text as the key, and the English lives in
   `lib/i18n/dict/*.ts`. The coverage test only sees string literals. A key passed as a variable (for
   example `t(LOAD_ERROR_TITLE[kind])`) must be added to the dictionary by hand.

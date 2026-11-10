@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-11-06",
+  "contractDate": "2026-11-10",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -2096,6 +2096,7 @@
           "type": "string",
           "x-extensible-enum": [
             "combos",
+            "market_snapshot",
             "oi_snapshot",
             "settlement_watch",
             "smart_positions"
@@ -2170,6 +2171,7 @@
             "type": "string",
             "x-extensible-enum": [
               "combos",
+              "market_snapshot",
               "oi_snapshot",
               "settlement_watch",
               "smart_positions"

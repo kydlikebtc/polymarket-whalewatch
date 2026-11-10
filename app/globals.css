@@ -1104,6 +1104,14 @@ html[lang="en"] .topbar__sep {
   line-height: var(--lh-snug);
 }
 
+/* 正好四格的 KPI 条（.kpi--four）：平板竖屏那一档宽度一行放不下四格，自动换行会
+   摆成 3 + 1、右下留一块灰底；这一档改成 2 × 2。手机（≤640px）本来就是两列。 */
+@media (min-width: 641px) and (max-width: 860px) {
+  .kpi--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Metric 网格（战绩全景）—— 扁平等权，十五格同字号：
    这里没有主次，谁重要取决于读者在问什么。 */
 .metric-grid {
@@ -2866,5 +2874,488 @@ tr:hover .copy-btn,
   .docs-block {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-1);
+  }
+}
+
+/* =====================================================================
+   宽页面(.ds-main--wide)—— 行情类的大表和仪表盘。
+   十几列的总表放不进 1120px;这类页面把内容区放宽到 1400px。顶栏读的是同一个
+   --content-max,所以同一页上顶栏和正文一起变宽、左右对齐。不支持 :has() 的旧
+   浏览器停在 1120px,表格自己横向滚动,不坏。
+   ===================================================================== */
+body:has(.ds-main--wide) {
+  --content-max: 1400px;
+}
+
+/* =====================================================================
+   总表 DataTable(app/table/DataTable.tsx)—— 行情类页面共用的大表。
+   一张卡:工具条(页面的筛选在左,排序、列、行高在右)→ 自己滚动的表 → 说明条。
+   表头和第一列固定:表在这张卡里上下左右滚,不跟着页面滚,往下翻几十行、往右翻
+   十几列,都还看得见这一格是哪个市场的哪一列。手机上不滚,折成卡片(见本节末尾)。
+   行高两档:紧凑(默认)和舒适,挂在 data-density 上。
+   ===================================================================== */
+.dt {
+  /* 滚动框右沿那道渐暗的边(右边还有列没露出来)用的颜色。 */
+  --dt-edge: rgba(16, 24, 40, 0.1);
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-card);
+}
+.dt__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--ww-border);
+}
+.dt__tools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+/* 下拉用输入框的壳,字号和按钮一档。 */
+.dt__select {
+  height: var(--h-btn-s);
+  padding: 0 var(--s-2);
+  font-size: var(--t-base);
+  max-width: 100%;
+}
+/* 排序下拉只在手机上出现:那一档表头不显示。 */
+.dt__sort {
+  display: none;
+  align-items: center;
+  gap: var(--s-2);
+}
+.dt__sort > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+/* 滚动框外面套一层:右边还有没露出来的列时(data-more="1",组件量出来的),右沿
+   盖一道渐暗的边 —— 不然最后一列只是被切掉一半,看不出还能往右滚。 */
+.dt__frame {
+  position: relative;
+}
+.dt__frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 28px;
+  background: linear-gradient(to right, transparent, var(--dt-edge));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.dt__frame[data-more="1"]::after {
+  opacity: 1;
+}
+/* 表自己的滚动框。高度留出顶栏(64px)和工具条,最矮 420px。 */
+.dt__scroll {
+  overflow: auto;
+  max-height: max(420px, calc(100vh - 132px));
+  max-height: max(420px, calc(100dvh - 132px));
+}
+.dt__scroll:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ww-link-border);
+}
+/* 卡片的下圆角由最后一块接住(滚动框、说明条或空态)。 */
+.dt > :last-child,
+.dt > .dt__frame:last-child > .dt__scroll,
+.dt > .dt__frame:last-child::after {
+  border-bottom-left-radius: calc(var(--r-md) - 1px);
+  border-bottom-right-radius: calc(var(--r-md) - 1px);
+}
+.dt__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-8) var(--s-4);
+  text-align: center;
+  font-size: var(--t-md);
+  color: var(--ww-text-muted);
+  background: var(--ww-surface-muted);
+}
+.dt__more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.dt .note-strip > div + div {
+  margin-top: var(--s-1);
+}
+
+/* 表头固定在滚动框顶上。边框跟着合并的表格边一起滚走,所以分隔线用内阴影画。 */
+.dt .ds-table th {
+  z-index: 2;
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--ww-border);
+}
+.dt .ds-table th:last-child,
+.dt .ds-table td:last-child {
+  padding-right: var(--s-4);
+}
+/* 第一列固定在滚动框左边;横向滚开之后(data-x="1")才画右边那条线。 */
+.dt .ds-table .dt-first {
+  position: sticky;
+  left: 0;
+  padding-left: var(--s-4);
+  background: var(--ww-surface);
+}
+.dt .ds-table td.dt-first {
+  z-index: 1;
+}
+.dt .ds-table th.dt-first {
+  z-index: 3;
+}
+.dt .ds-table tbody tr:hover > .dt-first {
+  background: var(--ww-surface-muted);
+}
+.dt__scroll[data-x="1"] .ds-table td.dt-first {
+  box-shadow: inset -1px 0 0 var(--ww-border);
+}
+.dt__scroll[data-x="1"] .ds-table th.dt-first {
+  box-shadow:
+    inset -1px 0 0 var(--ww-border),
+    inset 0 -1px 0 var(--ww-border);
+}
+
+/* 紧凑行高(默认):13px 字,格子上下 5px。 */
+.dt[data-density="compact"] .ds-table {
+  font-size: var(--t-base);
+}
+.dt[data-density="compact"] .ds-table th {
+  padding: var(--s-2) 10px;
+  font-size: var(--t-base);
+}
+.dt[data-density="compact"] .ds-table td {
+  padding: 5px 10px;
+}
+.dt[data-density="compact"] .ds-table .dt-first {
+  padding-left: var(--s-4);
+}
+.dt[data-density="compact"] .ds-table th:last-child,
+.dt[data-density="compact"] .ds-table td:last-child {
+  padding-right: var(--s-4);
+}
+
+/* 舒适行高:字号和上下留白是 .ds-table 原来的,左右留白收到 12px —— 十三列在 1440
+   宽的屏上还能一屏放下,不用为了行高去横向滚。 */
+.dt[data-density="cozy"] .ds-table th,
+.dt[data-density="cozy"] .ds-table td {
+  padding-left: var(--s-3);
+  padding-right: var(--s-3);
+}
+.dt[data-density="cozy"] .ds-table .dt-first {
+  padding-left: var(--s-4);
+}
+.dt[data-density="cozy"] .ds-table th:last-child,
+.dt[data-density="cozy"] .ds-table td:last-child {
+  padding-right: var(--s-4);
+}
+
+/* 可排序的表头是一颗长得像文字的按钮(键盘够得着)。箭头浮在文字旁边的留白里,
+   出现和消失都不推动列宽:右对齐的列在左边,左对齐的列在右边。 */
+.dt-sortbtn {
+  appearance: none;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dt-sortbtn:hover,
+.dt-sortbtn[data-active="true"] {
+  color: var(--ww-link);
+}
+.dt-sortbtn:focus-visible {
+  outline: none;
+  border-radius: var(--r-sm);
+  box-shadow: var(--ring-focus);
+}
+.dt-sortbtn__arrow {
+  position: absolute;
+  left: 100%;
+  margin-left: 1px;
+  font-weight: 400;
+}
+.is-right > .dt-sortbtn > .dt-sortbtn__arrow {
+  left: auto;
+  right: 100%;
+  margin-left: 0;
+  margin-right: 1px;
+}
+
+/* 「列」菜单 */
+.dt-cols {
+  position: relative;
+}
+.dt-cols__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: var(--s-1);
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-card);
+}
+/* 列名排成两栏,从上到下、再到第二栏,和表里从左到右是同一个顺序:十几列不用滚。 */
+.dt-cols__list {
+  columns: 2;
+  column-gap: var(--s-1);
+}
+.dt-cols__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--t-md);
+  white-space: nowrap;
+  break-inside: avoid;
+  cursor: pointer;
+}
+.dt-cols__item:hover {
+  background: var(--ww-surface-muted);
+}
+.dt-cols__item > input {
+  margin: 0;
+  accent-color: var(--ww-link);
+}
+.dt-cols__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: var(--s-1);
+  padding: var(--s-2);
+  border-top: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  white-space: nowrap;
+}
+
+/* 市场格:星标 + 两行(市场名;品类、事件、行内动作)。市场名永不截断,换行。 */
+.mk-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: 420px;
+}
+.mk-cell__body {
+  min-width: 0;
+}
+/* 副行是一段普通的行内文字:事件名长的时候在词之间折行,接着上一行往下排,不整块
+   掉到下一行(那样一个市场要占四五行)。各项之间的空当是右边距加一个真的空格(空格
+   是折行的地方)。 */
+.mk-cell__sub {
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
+}
+.mk-cell__sub > * {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.mk-cell__sub > :last-child {
+  margin-right: 0;
+}
+/* 复制和打开两个小图标不拆开。 */
+.mk-cell__acts {
+  white-space: nowrap;
+}
+/* 事件名是次要入口:平时和副行同色,悬停才变成链接的蓝。 */
+.mk-cell__event {
+  color: inherit;
+}
+.mk-cell__event:hover {
+  color: var(--ww-link);
+}
+/* 自选星标:没选是浅灰的空心星,选了是蓝色实心星(蓝 = 当前选中)。 */
+.watch-star {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 15px / 1.3 var(--ww-font);
+  color: var(--ww-text-faint);
+  cursor: pointer;
+}
+.watch-star:hover,
+.watch-star[aria-pressed="true"] {
+  color: var(--ww-link);
+}
+.watch-star:focus-visible {
+  outline: none;
+  border-radius: var(--r-sm);
+  box-shadow: var(--ring-focus);
+}
+.mk-search {
+  flex: 1 1 180px;
+  min-width: 140px;
+  max-width: 260px;
+  height: var(--h-btn-s);
+  font-size: var(--t-base);
+}
+/* 一格里上下两行(价格 + 结果名):数在上,小字在下,整体跟着列的对齐走。 */
+.cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+/* 结果名可以在空格处换行,但不从词中间断开:表挤的时候列宽缩到最长的那个词为止
+   (.ds-table td 在手机上是 overflow-wrap: anywhere,这里收回来)。 */
+.cell-sub {
+  max-width: 108px;
+  font-size: var(--t-xs);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-align: right;
+}
+/* 迷你走势:块级,免得行内基线在下面多留一条缝;靠右。 */
+.spark {
+  display: block;
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  /* 手机:不滚动,不固定。工具条自己是一张卡,下面每行一张卡。一张卡里三栏,每格
+     上下两行(小标在上,值在下);市场名占一整行,走势占两格。 */
+  .dt {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .dt__bar {
+    position: relative;
+    margin-bottom: var(--s-2);
+    padding: var(--s-3);
+    border: 1px solid var(--ww-border);
+    border-radius: var(--r-md);
+    background: var(--ww-surface);
+  }
+  .dt__tools {
+    margin-left: 0;
+    width: 100%;
+  }
+  .dt__sort {
+    display: inline-flex;
+    flex: 1 1 auto;
+  }
+  .dt__density {
+    display: none;
+  }
+  .dt-cols {
+    position: static;
+  }
+  .dt-cols__menu {
+    left: 0;
+    right: 0;
+  }
+  .dt__frame::after {
+    content: none;
+  }
+  .dt__scroll {
+    overflow: visible;
+    max-height: none;
+  }
+  .dt > :last-child {
+    border-radius: var(--r-md);
+  }
+  .dt__empty,
+  .dt .note-strip {
+    margin-top: var(--s-2);
+    border: 1px solid var(--ww-border);
+    border-radius: var(--r-md);
+  }
+  /* 两档行高都一样:卡片里的格子不要表格的留白([data-density] 是为了压过上面两档
+     各自的留白规则)。 */
+  .dt[data-density] .ds-table .dt-first {
+    position: static;
+    padding-left: 0;
+    box-shadow: none;
+  }
+  .dt[data-density] .ds-table td:last-child {
+    padding-right: 0;
+  }
+  .dt[data-density] .ds-table td {
+    padding: 0;
+  }
+  .dt .ds-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-2) var(--s-3);
+    padding: var(--s-3);
+  }
+  .dt .ds-table td[data-label] {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 1px;
+    text-align: left;
+    overflow-wrap: normal;
+  }
+  /* 小标照表头的写法,不转大写(「24h 成交」不该变成「24H 成交」)。一格放不下的
+     小标在空格处换行,不伸到旁边那一格上面去。 */
+  .dt .ds-table td[data-label]::before {
+    font-size: var(--t-xs);
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: normal;
+  }
+  .dt .ds-table td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .dt .ds-table td.dt-wide {
+    grid-column: span 2;
+  }
+  .dt .cell-stack {
+    align-items: flex-start;
+  }
+  .dt .cell-sub {
+    max-width: none;
+    text-align: left;
+  }
+  .dt .spark {
+    margin-left: 0;
+    max-width: 100%;
+  }
+  .mk-cell {
+    max-width: none;
+  }
+  /* 手指够得着:星标的点按区放大到 32px 见方。 */
+  .watch-star {
+    width: 32px;
+    height: 32px;
+    margin: -4px 0 0 -6px;
+    font-size: 18px;
+  }
+  .mk-search {
+    max-width: none;
   }
 }

@@ -594,8 +594,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Data continuity: whether each UTC day had a gap, and how many days have been covered without a break.",
   "上游数据延迟：Polymarket 自报的数据落后多久，以及近 24 小时的曲线。":
     "Upstream data lag: how far behind Polymarket reports its own data to be, with a curve for the last 24 hours.",
-  "持仓快照、组合单、未平仓量、重仓市场结算进度这几块展示页的数据单独列出：上一轮什么时候跑的、数据有多旧。":
-    "The display-only data (position snapshots, combos, open interest, resolution progress of the most-held markets) is listed separately: when each last ran and how old its data is.",
+  "持仓快照、组合单、未平仓量、重仓市场结算进度、行情快照这几块展示页的数据单独列出：上一轮什么时候跑的、数据有多旧。":
+    "The display-only data (position snapshots, combos, open interest, resolution progress of the most-held markets, the market snapshot behind the all-markets table) is listed separately: when each last ran and how old its data is.",
   "页面数字看起来旧了，先来这里看：是上游慢了，还是本站的某条循环停了。":
     "If a page's numbers look stale, check here first: is the upstream slow, or has one of this site's loops stopped?",
   "需要的话，复制状态徽章的嵌入代码，挂到你自己的监控墙上。":
@@ -658,4 +658,36 @@ export const DICT_DOCS: Record<string, string> = {
   "可以导出数据吗？": "Can I export the data?",
   "可以：「信号战绩」页提供全量 CSV（CC BY 4.0，引用时请署名）；要用程序接入，看「API 与 Webhook」。":
     "Yes: the “Signal Record” page offers a full CSV (CC BY 4.0; please credit the source when you use it). For programmatic access, see “API & webhooks”.",
+
+  // -------- 全市场总表(/markets,2026-11-10)。节名「全市场总表」的译文在 markets 分片。
+  "全场哪些市场成交最大、涨跌最多？":
+    "Which markets have the most volume and the biggest moves?",
+  "成交最活跃的 1,000 个市场放在一张表里：先看全场，再挑要细看的市场。":
+    "The 1,000 most actively traded markets in one table: scan the whole field first, then pick the markets worth a closer look.",
+  "每行一个市场：价格、1 小时 / 24 小时 / 7 天涨跌、24 小时成交、流动性、未平仓量和它的 24 小时变化、大单净流、聪明钱、截止时间和 7 天走势。表每 5 分钟更新一轮，页面每 60 秒自动刷新。":
+    "One market per row: price, 1-hour / 24-hour / 7-day change, 24-hour volume, liquidity, open interest and its 24-hour change, large-trade net flow, smart money, end time and a 7-day trend line. The table is refreshed every 5 minutes and the page reloads it every 60 seconds.",
+  "表上方四格合计：显示的市场数、24 小时成交和涨跌家数、未平仓量、大单成交。合计永远按表里显示的这一批行算。":
+    "Four totals sit above the table: markets shown, 24-hour volume with the up/down count, open interest, and large-trade volume. They are always computed over the rows the table is showing.",
+  "「按事件」把同一个事件的市场合成一行：它在表里有几个市场、成交和流动性合计、整个事件的成交和未平仓量、成交最大的那个市场。":
+    "“By event” merges an event's markets into one row: how many of them are in the table, their combined volume and liquidity, the whole event's volume and open interest, and its top market by volume.",
+  "点任意表头排序，再点一次反过来。往下、往右滚动时，表头和市场名那一列一直留在原地。":
+    "Click any header to sort and click again to reverse. When you scroll down or right, the header row and the market-name column stay in place.",
+  "用「品类」下拉和搜索框缩小范围。24 小时成交不到 $1,000 的市场和几分钟一轮的短周期盘默认不显示，旁边两个按钮可以把它们放出来。":
+    "Narrow things down with the “Category” dropdown and the search box. Markets with under $1,000 of 24-hour volume and the short-window markets that run for a few minutes are hidden by default; the two buttons next to them bring them back.",
+  "点市场名前面的 ☆ 加自选，再点「只看自选」只看这些市场。自选存在这台设备的浏览器里，不用登录。":
+    "Click the ☆ in front of a market name to add it to your watchlist, then click “Watchlist only” to see just those markets. The watchlist is kept in this device's browser, with no login.",
+  "「列」里勾选要显示的列，右边切换紧凑或舒适的行高；这两样也记在这台设备上。":
+    "Under “Columns”, tick the columns to show, and switch between compact and comfortable row height on the right; both are remembered on this device too.",
+  "点市场名在新标签页打开它的市场卡，点下面的事件名打开事件页。":
+    "Click a market name to open its market card in a new tab, or the event name below it to open the event page.",
+  "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。未平仓量的变化才是百分比。":
+    "Change is a price difference: +4.2¢ means the probability rose 4.2 percentage points, not 4.2%. Only the open-interest change is a percentage.",
+  "「—」是没有读数，不是 0：比如未平仓量只有成交前 500 名的市场有，刚进表的市场还没有走势和大单净流。表下面的灰色说明条列了每一种原因。":
+    "“—” means no reading, not zero: for example, only the top 500 markets by volume have open interest, and a market that just entered the table has no trend line or net flow yet. The grey note under the table lists every cause.",
+  "大单净流和聪明钱的正数，都是偏向价格列那个结果。它们是研究读数，不是买卖信号，这一页也不发告警。":
+    "For net flow and smart money, a positive number leans toward the outcome in the price column. They are research readings, not buy or sell signals, and this page sends no alerts.",
+  "筛选和排序都写在网址里：复制地址栏发给别人，对方打开就是同一张表。自选除外，它只在你的设备上。":
+    "Filters and sorting are written into the URL: copy the address bar and whoever opens it sees the same table. The watchlist is the exception; it stays on your device.",
+  "手机上每个市场是一张卡片，排序用工具条里的下拉。卡片默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），在「列」里可以勾回来。":
+    "On a phone each market is a card, and sorting moves to a dropdown in the toolbar. Cards leave out four fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back.",
 };

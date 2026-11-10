@@ -302,7 +302,7 @@ they are a sample, not a census.
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
-`flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts`
+`flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -593,6 +593,24 @@ site-wide row is more than 40 minutes old, when no market has had an open-intere
 the snapshot is running, when the flow buckets have not been recomputed for 30 minutes, when the wipe-out record
 has not completed a pass for 40 minutes, and when every market it read in the last 24 hours (10 or more) had an
 empty losing side.
+`marketsBoard.ts` (2026-11-10) is the first public reader of these tables and the read layer the market-data pages
+share: `/markets` now, the dashboard, rankings and category pages of the plan after it. It returns every market of
+the newest snapshot round (`market_latest`, at most 1,000) with this site's own readings beside gamma's: the
+hourly open interest and its change against the bar 1, 4 and 24 hours back (no reading newer than 2.5 hours means
+none, never an old one passed off as current); the net and gross of the large fills over the last 24 whole hours,
+summed from buckets 1 to 3 of `series_flow_1h` over the hours `series_flow_hour` marks as read in full, with how
+many hours each market's number covers; the pool's holdings on each side from the newest holdings snapshot, the
+whole column withheld once that snapshot is over 3 hours old; and a 7-day sparkline of one hourly close every 4
+hours, ending at the current price, with a gap where no bar exists. A reading the site does not have is `null`.
+The whole board is built in about 70 ms from local tables (one pass over the snapshot, the flow buckets and the
+holdings; per market, three primary-key reads for the open-interest bars and one range scan of its hourly bars
+for the sparkline) and makes no upstream request. `/api/markets` serves it from a 30-second promise cache that holds the serialized and gzipped
+bytes (`packedJson.ts`), so a visitor's refresh costs neither an upstream call nor a rebuild. It also says when
+the table is stale (newest row over 20 minutes old) and when the last round was incomplete, and the page prints
+both. The page itself (`app/markets/`) filters, groups by event and totals in the browser from that one response
+(`marketsView.ts`, pure and tested), keeps its filters and sort in the URL, and keeps the watchlist in the
+visitor's `localStorage` only (`app/watchlist.ts`): no account, no server state. The shared table component and
+its phone layout are described in DESIGN.md.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -829,11 +847,13 @@ no heartbeat row at all, so "the rows we have are fresh" would otherwise rate a 
 Telegram credentials legitimately never starts it.
 
 `displayLoops.ts` covers the loops that deliberately have no heartbeat because they feed display pages only
-(holdings snapshot, combos, open-interest snapshot, settlement progress of the top holdings): for each, the last run from its own `config` row, how much
+(holdings snapshot, combos, open-interest snapshot, settlement progress of the top holdings, the 5-minute market
+snapshot): for each, the last run from its own `config` row (the market snapshot's from the newest
+`series_sweep` row), how much
 of it failed (wallets, leg lookups or markets), and when the data behind its page last updated. Stale uses
 the line each page already uses to call itself stale (3 hours of holdings snapshot, 15 minutes without a
 combo feed read, no open-interest day by 04:00 UTC the day after, 30 minutes without a settlement round that
-succeeded); a loop with no success yet gets the same
+succeeded, 20 minutes since the newest `market_latest` row was read); a loop with no success yet gets the same
 grace from the engine start, and none at all if the engine has never run on this database.
 `/api/display-loops` serves it and `/status` shows it as its own block. It is not in `/api/health` and does
 not change the badge: a stale display loop freezes a page, not delivery. The holdings validation loop is left
@@ -919,8 +939,8 @@ canary itself and never touches the issue.
 
 ### K. Infrastructure and utilities
 
-`db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `scanFloor.ts` · `scanWindow.ts` · `categoryLabel.ts` ·
-`markdownDoc.ts` · `seo.ts`
+`db.ts` · `config.ts` · `mapLimit.ts` · `promiseCache.ts` · `packedJson.ts` · `scanFloor.ts` · `scanWindow.ts` ·
+`categoryLabel.ts` · `markdownDoc.ts` · `seo.ts`
 
 `db.ts` is the single entry point for creating and migrating the schema: `openDb` runs its own 57
 `CREATE TABLE` statements plus version-gated `ALTER`/re-seed steps keyed off `config` markers, then the five
@@ -929,13 +949,21 @@ _warns and defaults_ on bad values instead of throwing — with a floor of 1000m
 because a `NaN` there turns a 4-second poll into a ~1ms busy loop against the trade API.
 `promiseCache.ts` caches the in-flight promise, not just the result, so a cold cache under concurrency
 collapses to one upstream fetch instead of a stampede. An optional size bound evicts the oldest key first,
-for caches keyed by something anyone can enumerate, such as wallet addresses. `seo.ts` carries an architectural red line stated
+for caches keyed by something anyone can enumerate, such as wallet addresses.
+`packedJson.ts` is for a large JSON response that many visitors poll: serialize once, gzip once, then answer every
+request from those bytes, with a weak ETag so an unchanged body costs a 304. The route compresses its own response
+because `next start` does not: Next 16.2.9 appends a route handler's headers to the Node response one by one,
+which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
+so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
+sits in front of the container is not something this repository controls. A response that already carries
+`Content-Encoding` passes through both untouched. Only `/api/markets` uses it so far (about 1 MB of JSON, 215 KB
+gzipped). `seo.ts` carries an architectural red line stated
 in its header: the SEO layer reads local SQLite only and must never trigger an upstream request, because a
 crawler taking thousands of pages a day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (24 files: 23 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (25 files: 24 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -966,7 +994,7 @@ herd against the shared upstream budget.
 | `settlement crosscheck` | 320s | 10 min | For up to 60 markets this site settled (or with signals still open) whose turn has come, ask `/v2/resolutions` (through `lib/resolutions.ts`'s cache) and `/v2/tokens`, one market per request each, four at a time, and write the answers into `settlement_crosscheck` (`lib/settlementCrosscheck.ts`). Markets never checked go first (those with published open signals, then those with signals, then alert-only ones); a market is not asked again once both endpoints say resolved, an unresolved one again after 6 hours, a failed lookup after an hour. Feeds the settlement cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`settlement_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `markout crosscheck` | 340s | 10 min | For up to 100 alerts and follow positions with a published markout reading whose turn has come (window closed plus 5 minutes, window start still inside v2's 7-day 1-minute retention; follow positions first, then the newest), read `/v2/prices-history` at 1-minute buckets, one request per item where its windows touch, three items at a time with requests at least 150 ms apart (the route is shared with the replay chart), and write each reading's v2 price and nearby price range into `markout_crosscheck` (`lib/markoutCrosscheck.ts`; rows kept 90 days). A reading is not asked again once read; a failed read again after an hour, up to four tries. Feeds the markout cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`markout_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `storage ledger`    | 360s      | 1 hour check; one measurement per UTC day     | Count every table's rows and measure its size with `dbstat` (the table and its indexes, one B-tree at a time), plus the free pages, the main file, the WAL, the daily backups and the free disk, into `storage_ledger` and `storage_ledger_runs` (`lib/storageLedger.ts`; kept 90 days). The measuring runs in a child process (`scripts/measure-storage.ts`, spawned by `lib/storageLedgerRun.ts`) so a large table cannot stall this process; in-process only when the child cannot start or failed three times that day. Local reads only, zero upstream. A run that fails as a whole does not mark the day and is tried again the next hour. Then, if the newest measurement shows under 20% of the disk free, one ops notification per measurement. Feeds the storage ledger in `/manage` only. No heartbeat, for the same reason as `smart positions`; the card turns amber when the newest measurement is more than 36 hours old. | none |
-| `market snapshot`   | 70s       | 5 min, 20s past the 5-minute mark             | Read the 1,000 open markets with the most 24-hour volume from gamma (`/markets/keyset?order=volume24hr`, 10 pages of 100, meter label `marketSnapshot`) into `market_latest` (one row per market) and `series_market_5m` (compact history, kept 14 days; markets expiring within 2 hours stay out of it) and log the round in `series_sweep` (`lib/marketSnapshot.ts`); ask gamma for the category of up to 40 events new to the cache; once per 10 minutes store site-wide open interest and the PUSD supply in `series_global` (`lib/seriesGlobal.ts`, meter label `globalOi`); roll finished hours into `series_market_1h` / `series_market_1d`, store the hourly category totals in `series_cat_1h`, and prune (5-minute rows after 14 days once rolled, hourly bars after 400 days, the round log after 90; `lib/seriesRollup.ts`). The four steps fail separately. A round that could not read every page stores what it read and is logged as incomplete. Research and display data only: nothing here reaches alerts, signals or `/record`. No heartbeat, for the same reason as `smart positions`; the 行情快照 card in `/manage` turns amber after 20 minutes without a complete round. | none |
+| `market snapshot`   | 70s       | 5 min, 20s past the 5-minute mark             | Read the 1,000 open markets with the most 24-hour volume from gamma (`/markets/keyset?order=volume24hr`, 10 pages of 100, meter label `marketSnapshot`) into `market_latest` (one row per market) and `series_market_5m` (compact history, kept 14 days; markets expiring within 2 hours stay out of it) and log the round in `series_sweep` (`lib/marketSnapshot.ts`); ask gamma for the category of up to 40 events new to the cache; once per 10 minutes store site-wide open interest and the PUSD supply in `series_global` (`lib/seriesGlobal.ts`, meter label `globalOi`); roll finished hours into `series_market_1h` / `series_market_1d`, store the hourly category totals in `series_cat_1h`, and prune (5-minute rows after 14 days once rolled, hourly bars after 400 days, the round log after 90; `lib/seriesRollup.ts`). The four steps fail separately. A round that could not read every page stores what it read and is logged as incomplete. Research and display data only: nothing here reaches alerts, signals or `/record`. No heartbeat, for the same reason as `smart positions`; the 行情快照 card in `/manage` turns amber after 20 minutes without a complete round, and `/status` lists the loop among the display-only ones (stale once `/markets` has had no new row for 20 minutes). | none |
 | `hourly open interest` | first mark 100s after start | 5 min, 150s past the 5-minute mark | Ask `/v2/oi?condition=` for the 60 best-ranked markets of the top 500 in `market_latest` that have no reading yet this clock hour, 3 at a time (meter label `hourlyOi`, no retry in place; at most 3 asks per market per hour; a pass stops after 8 failures or 90 seconds), and write each reading to `market_latest.oi` / `oi_at` and to the `oi` of that hour's bar in `series_market_1h` (`lib/seriesOi.ts`). Nine passes cover the set; the rest of the hour is for the ones that failed. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows how many markets were read this hour and turns amber after 90 minutes without a reading while the snapshot is running. | none |
 | `settlement wipe-out` | first mark 130s after start | 10 min, 270s past the 10-minute mark | List the markets gamma closed since the cursor, and for 2 hours before it, that have $100,000 or more of all-time volume (`/markets/keyset?closed=true&order=closedTime`, meter label `wipeoutList`), and for up to 30 not recorded yet, oldest first, read `/v2/holders?include_pnl=true` once each, 2 at a time (label `wipeoutHolders`, no retry in place; a pass stops after 6 unanswered requests or 120 seconds). One row per market goes to `settle_wipeout` (holders, shares and entry cost of the losing side's top 100) and its 10 biggest losers to `settle_wipeout_loser` (`lib/settleWipeout.ts`). A pass is usually one list request and one or two holder requests. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows what the last 24 hours recorded and turns amber after 40 minutes without a completed pass. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
@@ -1087,8 +1115,8 @@ stays friction-free.
 
 ### 1. Public read-only pages
 
-`/`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`, `/record`, `/glossary`,
-`/market`, `/market/[conditionId]`, `/event/[slug]`, `/wallet/[address]`, plus `/status`.
+`/`, `/markets`, `/accumulation`, `/consensus`, `/holdings`, `/combos`, `/discovery`, `/alerts`, `/follow`, `/record`,
+`/glossary`, `/market`, `/market/[conditionId]`, `/event/[slug]`, `/wallet/[address]`, plus `/status`.
 
 No token. The gate is a two-tier fixed-window rate limiter whose unit is the **upstream request budget**,
 not request count: `guardExpensive` charges `cost` = batch size, because these routes fan out per wallet
@@ -1107,7 +1135,9 @@ deliberately ungated —
 cannot fetch is not a track record; it defends itself with rate limiting, a 60s cache, and zero upstream
 fan-out. `/api/upstream` is ungated too although it does reach upstream: its single shared 60-second cache,
 failures included, caps it at one `/v2/status` request a minute site-wide (the engine's own once-a-minute
-read for the curve is separate).
+read for the curve is separate). `/api/markets` reads local tables only as well but keeps a limiter (60 a minute
+per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
+uncached requests could take.
 
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap.
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are

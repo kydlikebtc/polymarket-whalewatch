@@ -23,6 +23,7 @@ import { DICT_HOLDINGS } from "./holdings";
 import { DICT_COMBOS } from "./combos";
 import { DICT_EVENT } from "./event";
 import { DICT_DOCS } from "./docs";
+import { DICT_MARKETS } from "./markets";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -48,4 +49,5 @@ export const DICT: Record<string, string> = {
   ...DICT_COMBOS,
   ...DICT_EVENT,
   ...DICT_DOCS,
+  ...DICT_MARKETS,
 };
