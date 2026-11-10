@@ -46,7 +46,7 @@ import {
 // 两个问题分开摆,读者不用猜是哪一边。读数和判断见 ./UpstreamSection.tsx。
 //
 // 展示页的数据与 24 小时延迟曲线(第二轮 U11,2026-11-04):持仓快照、组合单、
-// 未平仓量三条循环刻意不打心跳,心跳表里没有它们;/api/display-loops 把它们的上一轮
+// 未平仓量、重仓市场结算进度、行情快照这几条循环刻意不打心跳,心跳表里没有它们;/api/display-loops 把它们的上一轮
 // 和数据时刻单列一块(./DisplayLoopsSection.tsx),**不进** /api/health、不改徽章的
 // 颜色 —— 过期时页头那句话不再说「全部」正常,另起一条红条点名是哪几页。引擎每分钟
 // 记一行上游延迟,/api/upstream/history 读近 24 小时画成曲线(./UpstreamLagCard.tsx)。

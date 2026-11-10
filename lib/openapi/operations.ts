@@ -415,7 +415,7 @@ export const OPERATIONS: OperationSpec[] = [
     path: "/api/display-loops",
     operationId: "getDisplayLoops",
     tag: "public",
-    summary: "展示型循环:持仓 / 组合单 / 未平仓量 / UMA 的最近一轮",
+    summary: "展示型循环:持仓 / 组合单 / 未平仓量 / UMA / 行情快照的最近一轮",
     description: ZERO_UPSTREAM,
     anchor: "get-apidisplay-loops",
     auth: "public",

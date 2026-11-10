@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vitest";
+import type { BoardRow } from "../../lib/marketsBoard";
+import {
+  baseRows,
+  boardTotals,
+  CAT_OTHER,
+  categoryOptions,
+  DEFAULT_FILTERS,
+  DEFAULT_QUERY,
+  filterRows,
+  groupEvents,
+  marketsQueryEntries,
+  parseMarketsQuery,
+  queryTokens,
+} from "./marketsView";
+
+const cid = (k: number): string => "0x" + k.toString(16).padStart(64, "0");
+
+function row(k: number, over: Partial<BoardRow> = {}): BoardRow {
+  return {
+    conditionId: cid(k),
+    marketId: k,
+    rank: k,
+    slug: `market-${k}`,
+    title: `Market ${k}?`,
+    eventSlug: `event-${k}`,
+    eventTitle: `Event ${k}`,
+    category: "Politics",
+    subcategory: null,
+    outcome0: "Yes",
+    outcome1: "No",
+    price: 0.4,
+    spread: 0.01,
+    ch1h: 0,
+    ch24h: 0,
+    ch7d: 0,
+    vol24: 50_000,
+    vol1w: 200_000,
+    volTotal: 1_000_000,
+    liq: 20_000,
+    eventOi: null,
+    eventVol24: null,
+    oi: null,
+    oiAt: null,
+    oiCh1h: null,
+    oiCh4h: null,
+    oiCh24h: null,
+    flowNet: null,
+    flowGross: null,
+    flowN: null,
+    flowHours: 0,
+    smart: null,
+    endTs: null,
+    startTs: null,
+    negRisk: false,
+    shortWindow: false,
+    umaStatus: null,
+    sparkFrom: 0,
+    spark: null,
+    ...over,
+  };
+}
+
+const ids = (rows: { conditionId: string }[]): string[] =>
+  rows.map((r) => r.conditionId);
+
+describe("默认藏起来的两类行", () => {
+  const rows = [
+    row(1),
+    row(2, { vol24: 999 }),
+    row(3, { vol24: null }),
+    row(4, { shortWindow: true, marketId: null }),
+    row(5, { vol24: 1000 }),
+  ];
+
+  it("默认不显示 24h 成交不到 $1k 的、没有成交读数的,和短周期盘", () => {
+    expect(ids(baseRows(rows, DEFAULT_FILTERS))).toEqual([cid(1), cid(5)]);
+  });
+
+  it("两个开关各管各的", () => {
+    expect(ids(baseRows(rows, { thin: true, short: false }))).toEqual([
+      cid(1),
+      cid(2),
+      cid(3),
+      cid(5),
+    ]);
+    expect(ids(baseRows(rows, { thin: false, short: true }))).toEqual([
+      cid(1),
+      cid(4),
+      cid(5),
+    ]);
+  });
+});
+
+describe("filterRows", () => {
+  const rows = [
+    row(1, {
+      title: "Will the Fed cut rates in December?",
+      category: "Economy",
+    }),
+    row(2, {
+      title: "Lakers vs Celtics",
+      category: "Sports",
+      eventSlug: "nba-lal-bos",
+    }),
+    row(3, { title: "Bitcoin above $120k?", category: null }),
+  ];
+  const none = new Set<string>();
+
+  it("品类:按 gamma 的名字;没有品类的归「其他」", () => {
+    expect(
+      ids(filterRows(rows, { ...DEFAULT_FILTERS, cat: "Sports" }, none)),
+    ).toEqual([cid(2)]);
+    expect(
+      ids(filterRows(rows, { ...DEFAULT_FILTERS, cat: CAT_OTHER }, none)),
+    ).toEqual([cid(3)]);
+    expect(filterRows(rows, { ...DEFAULT_FILTERS, cat: "Nope" }, none)).toEqual(
+      [],
+    );
+  });
+
+  it("搜索:不分大小写,每个词都要出现;标题、事件名、slug、市场 id 都算", () => {
+    const q = (s: string) =>
+      ids(filterRows(rows, { ...DEFAULT_FILTERS, q: s }, none));
+    expect(q("fed CUT")).toEqual([cid(1)]);
+    expect(q("fed lakers")).toEqual([]);
+    expect(q("nba-lal")).toEqual([cid(2)]);
+    expect(q("event 3")).toEqual([cid(3)]);
+    expect(q(cid(2))).toEqual([cid(2)]);
+    expect(q("   ")).toEqual([cid(1), cid(2), cid(3)]);
+    expect(queryTokens("  Fed   CUT ")).toEqual(["fed", "cut"]);
+  });
+
+  it("只看自选", () => {
+    expect(
+      ids(
+        filterRows(
+          rows,
+          { ...DEFAULT_FILTERS, watch: true },
+          new Set([cid(3)]),
+        ),
+      ),
+    ).toEqual([cid(3)]);
+    expect(filterRows(rows, { ...DEFAULT_FILTERS, watch: true }, none)).toEqual(
+      [],
+    );
+  });
+});
+
+describe("categoryOptions", () => {
+  it("按 24h 成交从大到小;计数跟着默认筛选走,不跟搜索词", () => {
+    const rows = [
+      row(1, { category: "Sports", vol24: 10_000 }),
+      row(2, { category: "Sports", vol24: 30_000 }),
+      row(3, { category: "Politics", vol24: 90_000 }),
+      row(4, { category: null, vol24: 5000 }),
+      row(5, { category: "Crypto", vol24: 500 }),
+    ];
+    expect(categoryOptions(rows, DEFAULT_FILTERS)).toEqual([
+      { key: "Politics", markets: 1, vol24: 90_000 },
+      { key: "Sports", markets: 2, vol24: 40_000 },
+      { key: CAT_OTHER, markets: 1, vol24: 5000 },
+    ]);
+    expect(
+      categoryOptions(rows, { thin: true, short: false }).map((o) => o.key),
+    ).toEqual(["Politics", "Sports", CAT_OTHER, "Crypto"]);
+  });
+});
+
+describe("boardTotals", () => {
+  it("只加有读数的行;一行读数都没有的合计是 null,不是 0", () => {
+    const t = boardTotals([
+      row(1, {
+        vol24: 10_000,
+        liq: 4000,
+        oi: 50_000,
+        flowGross: 8000,
+        flowN: 3,
+      }),
+      row(2, { vol24: 5000, liq: null, oi: null, flowGross: 0, flowN: 0 }),
+      row(3, { vol24: null, liq: 1000 }),
+    ]);
+    expect(t).toMatchObject({
+      markets: 3,
+      vol24: 15_000,
+      liq: 5000,
+      oi: 50_000,
+      oiMarkets: 1,
+      flowGross: 8000,
+      flowN: 3,
+      flowMarkets: 2,
+    });
+    expect(boardTotals([row(1, { vol24: null, liq: null })])).toMatchObject({
+      vol24: null,
+      liq: null,
+      oi: null,
+      flowGross: null,
+      flowN: null,
+    });
+    expect(boardTotals([])).toMatchObject({ markets: 0, vol24: null });
+  });
+
+  it("未平仓量合计不算负风险盘:它的读数会跟着价格动", () => {
+    const t = boardTotals([
+      row(1, { oi: 50_000 }),
+      row(2, { oi: 900_000, negRisk: true }),
+      row(3, { oi: 20_000 }),
+    ]);
+    expect(t).toMatchObject({ oi: 70_000, oiMarkets: 2 });
+    expect(boardTotals([row(2, { oi: 900_000, negRisk: true })])).toMatchObject(
+      { oi: null, oiMarkets: 0 },
+    );
+  });
+
+  it("涨跌家数:±0.5¢ 以内算持平,没有变化读数的不计", () => {
+    const t = boardTotals([
+      row(1, { ch24h: 0.02 }),
+      row(2, { ch24h: 0.006 }),
+      row(3, { ch24h: 0.005 }),
+      row(4, { ch24h: -0.004 }),
+      row(5, { ch24h: -0.3 }),
+      row(6, { ch24h: null }),
+    ]);
+    expect([t.up, t.down, t.flat]).toEqual([2, 1, 2]);
+  });
+});
+
+describe("groupEvents", () => {
+  it("一行一个事件:表内合计、gamma 的事件数、领头市场、最早的截止时间", () => {
+    const events = groupEvents([
+      row(1, {
+        eventSlug: "election",
+        eventTitle: "Election 2028",
+        vol24: 10_000,
+        liq: 1000,
+        eventOi: 900_000,
+        eventVol24: 70_000,
+        endTs: 2000,
+      }),
+      row(2, {
+        eventSlug: "election",
+        eventTitle: "Election 2028",
+        vol24: 40_000,
+        liq: null,
+        flowGross: 5000,
+        endTs: 1500,
+      }),
+      row(3, {
+        eventSlug: "nba",
+        eventTitle: "NBA Finals",
+        vol24: 7000,
+        endTs: null,
+      }),
+      row(4, {
+        eventSlug: "election",
+        eventTitle: "Election 2028",
+        vol24: null,
+        liq: null,
+        endTs: null,
+      }),
+    ]);
+    expect(events.map((e) => e.key)).toEqual(["election", "nba"]);
+    expect(events[0]).toMatchObject({
+      eventSlug: "election",
+      title: "Election 2028",
+      markets: 3,
+      vol24: 50_000,
+      liq: 1000,
+      flowGross: 5000,
+      eventOi: 900_000,
+      eventVol24: 70_000,
+      endTs: 1500,
+    });
+    expect(events[0].lead.conditionId).toBe(cid(2));
+    expect(events[1]).toMatchObject({ markets: 1, vol24: 7000, endTs: null });
+  });
+
+  it("没有事件的市场自己算一行,标题用市场名", () => {
+    const [e] = groupEvents([
+      row(9, { eventSlug: null, eventTitle: null, title: "Solo market?" }),
+    ]);
+    expect(e).toMatchObject({
+      key: cid(9),
+      eventSlug: null,
+      title: "Solo market?",
+      markets: 1,
+    });
+  });
+});
+
+describe("URL 状态", () => {
+  const keys = (view: string): string[] =>
+    view === "event" ? ["vol24", "markets"] : ["vol24", "ch24h", "oi"];
+
+  it("干净的地址就是默认;默认的参数不写回去", () => {
+    expect(parseMarketsQuery("", keys)).toEqual(DEFAULT_QUERY);
+    expect(marketsQueryEntries(DEFAULT_QUERY).every(([, v]) => v == null)).toBe(
+      true,
+    );
+  });
+
+  it("读回写出去的那一份", () => {
+    const q = {
+      view: "event" as const,
+      sort: { key: "markets", dir: "asc" as const },
+      cat: "Sports",
+      q: "lakers",
+      thin: true,
+      short: true,
+      watch: true,
+    };
+    const qs = new URLSearchParams(
+      marketsQueryEntries(q).filter((e): e is [string, string] => e[1] != null),
+    ).toString();
+    expect(parseMarketsQuery(`?${qs}`, keys)).toEqual(q);
+  });
+
+  it("认不出来的参数回到默认", () => {
+    const q = parseMarketsQuery(
+      "?view=grid&sort=nope&dir=sideways&thin=yes&watch=true&cat=%20%20",
+      keys,
+    );
+    expect(q).toEqual(DEFAULT_QUERY);
+    // 排序列要在当前视图里:oi 只在市场视图能排
+    expect(parseMarketsQuery("?view=event&sort=oi", keys).sort).toBeNull();
+    expect(parseMarketsQuery("?sort=oi", keys).sort).toEqual({
+      key: "oi",
+      dir: "desc",
+    });
+    expect(parseMarketsQuery(`?q=${"x".repeat(200)}`, keys).q).toHaveLength(80);
+  });
+});

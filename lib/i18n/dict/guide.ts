@@ -392,8 +392,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Heartbeats of every polling loop, recent cycle metrics, stalled-loop callouts; the continuous-coverage clock (with the 30-day gate achievement on record).",
   "上游数据延迟：Polymarket Data API 自报的各类数据落后多久，此刻一格，外加近 24 小时的曲线（引擎每分钟记一行）——页面数据看起来旧时，分得清是上游慢了还是本站的循环停了，也看得到页面关着的时候上游慢没慢过。":
     "Upstream data lag: how far behind each Polymarket Data API feed says it is — a live reading plus a 24-hour curve (the engine records a row every minute) — so when figures look stale you can tell a slow upstream from a stalled loop here, and see whether upstream was slow while the page was closed.",
-  "展示页的数据：持仓快照、组合单、未平仓量、重仓市场结算进度四条不打心跳的循环单列一块——上一轮什么时候跑的、失败多少、页面上的数据多旧；过了各页面自己标「数据旧了」的那条线就标红。":
-    "Display-page data: the four loops that send no heartbeat — holdings snapshot, combos, open interest, and the resolution progress of top holdings — get their own block: when the last run happened, how much of it failed, and how old the data on the page is; it turns red past the line each page itself uses to flag its data as old.",
+  "展示页的数据：持仓快照、组合单、未平仓量、重仓市场结算进度、行情快照五条不打心跳的循环单列一块——上一轮什么时候跑的、失败多少、页面上的数据多旧；过了各页面自己标「数据旧了」的那条线就标红。":
+    "Display-page data: the five loops that send no heartbeat — holdings snapshot, combos, open interest, the resolution progress of top holdings, and the market snapshot — get their own block: when the last run happened, how much of it failed, and how old the data on the page is; it turns red past the line each page itself uses to flag its data as old.",
   "不进导航（避免拿绿灯占注意力），从 /manage 或直接输 URL 进入；嵌入卡 /embed/status 可外挂到监控墙。":
     "Not in the nav (a green light shouldn't occupy attention) — enter via /manage or the URL directly; the /embed/status card mounts on any monitoring wall.",
   "连续性时钟是数据资格声明：战绩类结论的样本从时钟起点起算——断档期间的信号不是没发，是不计入连续记录。":
@@ -477,4 +477,34 @@ export const DICT_GUIDE: Record<string, string> = {
     "Large-fill flow sees only single fills of $10k or more; split buys below that are not here, and the accumulation page covers them per market. Net is on a cash-flow basis: buying any outcome counts as a buy, and Yes and No are not netted against each other.",
   "持仓只覆盖本站的聪明钱池；负风险市场的未平仓量跟着价格动，增减只作参考。这一页只展示：不发告警、不进战绩。":
     "Holdings cover only this site's smart-money pool, and a negative-risk market's open interest moves with price, so its change is for reference only. This page is display only: it sends no alerts and is not part of any record.",
+
+  // -------- 全市场总表(/markets,2026-11-10)。板块名「全市场总表」的译文在 markets 分片。
+  "成交最活跃的 1,000 个市场放在一张表里——先看全场，再挑市场。":
+    "The 1,000 most actively traded markets in one table — scan the whole field first, then pick a market.",
+  "行情快照每 5 分钟把按 24 小时成交排前 1,000 的市场存一轮，这张表就是最新那一轮，每行一个市场：价格、1 小时 / 24 小时 / 7 天涨跌、24 小时成交、流动性、未平仓量和它的 24 小时变化、大单净流、聪明钱、截止时间、7 天走势。":
+    "The market snapshot stores the top 1,000 markets by 24-hour volume every 5 minutes, and this table is the latest round, one market per row: price, 1-hour / 24-hour / 7-day change, 24-hour volume, liquidity, open interest and its 24-hour change, large-trade net flow, smart money, end time and a 7-day trend line.",
+  "未平仓量每小时读一次，只有成交前 500 名的市场有。大单净流是近 24 个整点小时里单笔 $2,000 以上的主动成交：买价格列那个结果、卖另一个结果算流入。聪明钱是本站聪明钱池最近一张持仓快照里两边持仓市值的差，后面是两边各有几个钱包。":
+    "Open interest is read once an hour, and only for the top 500 markets by volume. Net flow is taker fills of $2,000 or more over the last 24 clock hours: buying the outcome in the price column or selling the other one counts as inflow. Smart money is the difference in position value between the two sides in the latest holdings snapshot of this site's smart-money pool, followed by the wallet count on each side.",
+  "表上方的合计（市场数、24 小时成交和涨跌家数、未平仓量、大单成交）按表里显示的这一批行算，换了筛选跟着变。":
+    "The totals above the table (market count, 24-hour volume with the up/down count, open interest, large-trade volume) are computed over the rows the table is showing, so they change with the filters.",
+  "可以切到「按事件」：一行一个事件，给出它在表里的市场数、成交和流动性合计、整个事件的成交和未平仓量，以及成交最大的那个市场。":
+    "Switch to “By event” for one row per event: how many of its markets are in the table, their combined volume and liquidity, the whole event's volume and open interest, and its top market by volume.",
+  "点表头排序，再点一次反过来；没有读数的行永远排在最后。表头和市场名那一列是固定的，表在自己的框里滚动；手机上每行折成一张卡片，排序用下拉。":
+    "Click a header to sort and click again to reverse; rows with no reading always sort last. The header row and the market-name column stay fixed while the table scrolls inside its own frame. On a phone each row folds into a card and sorting uses a dropdown.",
+  "按品类筛，或者搜市场名、事件名、slug。默认不显示 24 小时成交不到 $1,000 的市场和几分钟一轮的短周期盘，两个开关可以把它们放出来。筛选和排序都写在地址里，链接发给别人打开是同一张表。":
+    "Filter by category, or search by market name, event name or slug. Markets with under $1,000 of 24-hour volume and the short-window markets that run for a few minutes are hidden by default; two switches bring them back. Filters and sorting are written into the address, so a shared link opens the same table.",
+  "点市场名前面的 ☆ 加自选，再开「只看自选」。自选只存在这台设备的浏览器里，不用登录，也不会发通知（要通知用个人监控规则）。":
+    "Click the ☆ in front of a market name to add it to your watchlist, then turn on “Watchlist only”. The watchlist lives only in this device's browser: no login, and no notifications (use a personal monitoring rule for those).",
+  "「列」里勾选要看的列（7 天成交、累计成交、价差、未平仓量 1 小时和 4 小时变化、事件未平仓量默认不显示），行高可以在紧凑和舒适之间切；这两样也只记在这台设备上。手机上的卡片另外默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），也在「列」里勾回来。市场名点进市场卡，事件名点进事件页。":
+    "Under “Columns”, tick the columns you want (7-day volume, total volume, spread, 1-hour and 4-hour open-interest change and event open interest are hidden by default), and switch the row height between compact and comfortable; both are remembered on this device only. On a phone the cards leave out four more fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back. A market name opens its market card, an event name opens the event page.",
+  "涨跌写的是价格差，不是百分比：+4.2¢ 是价格涨了 4.2 美分，也就是概率涨了 4.2 个百分点。只有金额的变化（未平仓量）才写百分比。±0.5¢ 以内显示成灰色。":
+    "Change is a price difference, not a percentage: +4.2¢ means the price rose 4.2 cents, which is 4.2 percentage points of probability. Only changes in dollar amounts (open interest) are written as percentages. Anything within ±0.5¢ is shown in grey.",
+  "「—」是没有读数，不是 0：上游没给；市场不在前 500 名，所以没有未平仓量；刚进表还没攒够一个整点小时；持仓快照超过 3 小时。本站开始记录之前的时段，走势线不画。":
+    "“—” means no reading, not zero: the upstream did not provide it; the market is outside the top 500, so it has no open interest; it entered the table less than one full clock hour ago; the holdings snapshot is older than 3 hours. Trend lines are not drawn for the time before this site started recording.",
+  "大单净流只看得到单笔 $2,000 以上的主动成交，更小的成交不在里面；正数是净流向价格列那个结果，不等于价格会往那边走。聪明钱只覆盖本站的聪明钱池，两边仓位差不多大的对冲钱包不计。":
+    "Net flow only sees taker fills of $2,000 or more; smaller fills are not in it. A positive number is net flow toward the outcome in the price column, which does not mean the price will move that way. Smart money covers only this site's smart-money pool, and hedged wallets with similar positions on both sides are left out.",
+  "负风险盘（一个事件下几个互斥的结果）的未平仓量读数会跟着价格动：灰字显示，不参与排序，也不计入合计。这类市场看事件的未平仓量。":
+    "A negative-risk market (one of several mutually exclusive outcomes of an event) has an open-interest reading that moves with price: it is shown in grey, left out of sorting and not counted in the totals. For these markets, read the event's open interest.",
+  "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。":
+    "Everything here is a research reading, not a signal: this page sends no alerts, is not part of any record and changes no wallet's score.",
 };

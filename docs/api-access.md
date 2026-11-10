@@ -28,7 +28,7 @@
 | `/api/pulse`                     | `GET`                 | 无（公开）    | 300s  | 市场脉搏日榜（§13）                           |
 | `/api/calibration`               | `GET`                 | 无（公开）    | 600s  | 市场校准研究（§13）                           |
 | `/api/upstream`                  | `GET`                 | 无（公开）    | 60s   | 上游健康度：Polymarket 数据延迟（§13）        |
-| `/api/display-loops`             | `GET`                 | 无（公开）    | 无    | 展示型循环：持仓 / 组合单 / 未平仓量（§13）   |
+| `/api/display-loops`             | `GET`                 | 无（公开）    | 无    | 展示型循环：持仓 / 组合单 / 行情快照等（§13） |
 | `/api/upstream/history`          | `GET`                 | 无（公开）    | 60s   | 上游延迟 · 近 24 小时逐分钟（§13）            |
 | `/api/record/radar`              | `GET`                 | 无（公开）    | 120s  | 结算雷达：已发布未结算信号的 UMA 进度（§13）  |
 | `/api-docs/openapi.json`         | `GET`                 | 无（公开）    | 3600s | 机读版接口描述：OpenAPI 3.1（§1）             |
@@ -926,9 +926,9 @@ interface RecordFeed {
 
 ### `GET /api/display-loops`
 
-展示型循环（2026-11-04）：持仓快照、组合单收录、未平仓量快照、重仓市场结算进度四条循环**刻意
+展示型循环（2026-11-04）：持仓快照、组合单收录、未平仓量快照、重仓市场结算进度、行情快照五条循环**刻意
 不打心跳**——它们只喂展示页（§18 的持仓榜与它的 `settlement`、组合单雷达，§20 的持仓变动流，
-`/api/pulse` 的 `oi`），停了不该
+`/api/pulse` 的 `oi`，站内的全市场总表 `/markets`），停了不该
 让 `/api/health` 变 `503`、冻结对外投递。这里单独答它们的上一轮和数据时刻，`/status` 页「展示页
 的数据」一块渲染的就是本响应。**不是存活探针**：有循环过期也答 `200`，判过期看 `stale` /
 `staleLoops`。零上游调用。
@@ -937,11 +937,11 @@ interface RecordFeed {
 interface DisplayLoopsReport {
   nowSec: number;
   engineStartedAt: number | null; // 本次引擎进程的启动时刻；null = 引擎从没在这个库上跑过
-  loops: DisplayLoopStatus[]; // 目前是这四条
+  loops: DisplayLoopStatus[]; // 目前是这五条
   staleLoops: string[]; // 过期的 loop 名
 }
 interface DisplayLoopStatus {
-  loop: "smart_positions" | "combos" | "oi_snapshot" | "settlement_watch"; // 开放集
+  loop: "smart_positions" | "combos" | "oi_snapshot" | "settlement_watch" | "market_snapshot"; // 开放集
   lastOkAt: number | null; // 页面上的数据最近一次更新成功的时刻；null = 还没有过
   ageSec: number | null; // nowSec − lastOkAt
   dueBy: number | null; // 还不算过期的最后一刻；null = 判不了（引擎从没在这个库上跑过）
@@ -966,12 +966,19 @@ interface DisplayLoopStatus {
 | `combos`           | 最近一次读到成交流                             | 15 分钟               | `lookups`：这一轮查腿和刷新的次数     |
 | `oi_snapshot`      | 最新那天快照的读数时刻                         | 那天的下一天 UTC 4 点 | `markets`：这一天要读的市场           |
 | `settlement_watch` | 最近一轮成功的查询（没有到点的那一轮也算成了） | 30 分钟               | `markets`：这一轮查的市场             |
+| `market_snapshot`  | 全市场总表里最新一行的读数时刻（见下）         | 20 分钟               | `markets`：这一轮要读的 1,000 个市场  |
 
 还没有过一次成功的（新库，或一直失败），从引擎这次启动算起，过了同样的宽限才判过期
 （未平仓量等到启动那天的下一天 UTC 4 点）。`wholeFailed`：持仓一个钱包都没取到；组合单
 这一轮没读到成交流（没收新的）；未平仓量这一天一个市场都还没存下；结算进度这一轮查的市场
-一个都没查到。上一轮有失败但数据
+一个都没查到；行情快照这一轮一行都没写进总表。上一轮有失败但数据
 还没过期，`stale` 照样是 `false`。上一轮里给运维看的原始报错不出。
+
+行情快照每 5 分钟一轮：把 Polymarket 上 24 小时成交最大的前 1,000 个开着的市场读一遍，
+`run.total` 固定是 1,000。读完的一轮 `failed` 是 0（上游的列表不满 1,000 个也算读完）；读到
+一半出错或超时的那一轮，已经读到的照样写进总表，`failed` 是到 1,000 还差的那部分。`lastOkAt`
+是总表里最新一行的读数时刻，跟着写进去的行走，所以连着几轮都只读到一部分时 `stale` 仍是
+`false`，要看 `run.failed`。
 
 ### `GET /api/continuity`
 
@@ -1412,6 +1419,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-10** `GET /api/display-loops`（§13）多一条 `market_snapshot`：行情快照（每 5 分钟读
+  一遍 24 小时成交最大的前 1,000 个市场，喂站内新的全市场总表 `/markets`），过期线 20 分钟，
+  `run.unit` 是 `markets`、`total` 固定 1,000。`loop` 一直是开放集，既有四条和字段零变更，不升
+  版本号。全市场总表自己的接口 `/api/markets` 只给本站页面用，不在本契约内，字段可能变。MCP
+  server 0.3.9：`get_display_loops` 的说明写上这一条。
 
 - **2026-11-06** 新增机读版接口描述 `GET /api-docs/openapi.json`（OpenAPI 3.1，公开、可跨域，
   §1）：本文 23 条 HTTP 端点和两类 webhook 的路径、参数、鉴权、状态码与响应字段。schema 从本站

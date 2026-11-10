@@ -85,6 +85,41 @@ const oiReading = (day: string, cid: string, readAt: number) =>
     )
     .run(day, cid, readAt);
 
+const latestRow = (n: number, seenAt: number) =>
+  db
+    .prepare(
+      "INSERT OR REPLACE INTO market_latest (condition_id, rank, seen_at) VALUES (?, ?, ?)",
+    )
+    .run(`0x${n.toString(16).padStart(64, "0")}`, n, seenAt);
+
+const sweepRow = (
+  slot: number,
+  over: {
+    startedAt?: number;
+    ms?: number;
+    pages?: number;
+    listed?: number;
+    stored?: number;
+    complete?: number;
+    error?: string | null;
+  } = {},
+) =>
+  db
+    .prepare(
+      `INSERT OR REPLACE INTO series_sweep (ts, started_at, ms, pages, listed, stored, complete, error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      slot,
+      over.startedAt ?? slot + 20,
+      over.ms ?? 4_400,
+      over.pages ?? 10,
+      over.listed ?? 1_000,
+      over.stored ?? 960,
+      over.complete ?? 1,
+      over.error ?? null,
+    );
+
 const loopOf = (now: number, loop: string): DisplayLoopStatus => {
   const r = readDisplayLoops(db, now);
   const l = r.loops.find((x) => x.loop === loop);
@@ -93,7 +128,7 @@ const loopOf = (now: number, loop: string): DisplayLoopStatus => {
 };
 
 describe("readDisplayLoops", () => {
-  it("新库、引擎从没跑过:四条都没有记录,判不了(不判过期)", () => {
+  it("新库、引擎从没跑过:五条都没有记录,判不了(不判过期)", () => {
     const r = readDisplayLoops(db, D0);
     expect(r.engineStartedAt).toBeNull();
     expect(r.loops.map((l) => l.loop)).toEqual([
@@ -101,6 +136,7 @@ describe("readDisplayLoops", () => {
       "combos",
       "oi_snapshot",
       "settlement_watch",
+      "market_snapshot",
     ]);
     for (const l of r.loops) {
       expect(l).toEqual({
@@ -130,6 +166,13 @@ describe("readDisplayLoops", () => {
     // 结算进度 30 分钟。
     expect(loopOf(start + 30 * 60, "settlement_watch").stale).toBe(false);
     expect(loopOf(start + 30 * 60 + 1, "settlement_watch").stale).toBe(true);
+    // 行情快照 20 分钟。
+    expect(loopOf(start + 20 * 60, "market_snapshot")).toMatchObject({
+      dueBy: start + 20 * 60,
+      stale: false,
+      missing: true,
+    });
+    expect(loopOf(start + 20 * 60 + 1, "market_snapshot").stale).toBe(true);
     // 未平仓量一天只在 UTC 0–6 点开拍:等到启动那天的下一天 UTC 4 点。
     const oi = loopOf(start + 10 * H, "oi_snapshot");
     expect(oi.dueBy).toBe(D0 + DAY + 4 * H - 1);
@@ -283,5 +326,106 @@ describe("readDisplayLoops", () => {
     const r = readDisplayLoops(db, at + 30 * 60 + 1);
     expect(r.staleLoops).toContain("settlement_watch");
     expect(JSON.stringify(r)).not.toContain("secret-detail");
+  });
+
+  it("行情快照:数据时刻是总表里最新一行的读数时刻,过期线 20 分钟,与 /markets 同一条", () => {
+    const slot = D0 + 10 * H;
+    const seen = slot + 24;
+    for (let n = 1; n <= 3; n++) latestRow(n, seen - 300);
+    latestRow(2, seen);
+    latestRow(3, seen);
+    sweepRow(slot - 300);
+    sweepRow(slot);
+    expect(loopOf(seen + 20 * 60, "market_snapshot")).toEqual({
+      loop: "market_snapshot",
+      lastOkAt: seen,
+      ageSec: 20 * 60,
+      dueBy: seen + 20 * 60,
+      stale: false,
+      missing: false,
+      // 完整的一轮失败数是 0:上游的列表不满 1,000 个(这里只有 3 行)也算读完了。
+      run: {
+        startedAt: slot + 20,
+        finishedAt: slot + 24,
+        unit: "markets",
+        total: 1_000,
+        failed: 0,
+        wholeFailed: false,
+      },
+    });
+    // 页面那边:nowSec − asOf > 20 分钟才算旧。两边在同一秒翻。
+    const r = readDisplayLoops(db, seen + 20 * 60 + 1);
+    expect(r.staleLoops).toEqual(["market_snapshot"]);
+  });
+
+  it("行情快照:没读完的一轮数这一轮刷新了几行;一行都没写进去才算整轮没成,报错原文不出", () => {
+    const slot = D0 + 10 * H;
+    // 上一轮完整,300 行;这一轮读到第 2 页出错,只刷新了前 120 行。
+    for (let n = 1; n <= 300; n++) latestRow(n, slot - 300 + 24);
+    sweepRow(slot - 300);
+    for (let n = 1; n <= 120; n++) latestRow(n, slot + 31);
+    sweepRow(slot, {
+      startedAt: slot + 20,
+      ms: 11_600,
+      pages: 1,
+      listed: 120,
+      stored: 118,
+      complete: 0,
+      error: "HTTP 502 secret-detail",
+    });
+    expect(loopOf(slot + 60, "market_snapshot")).toMatchObject({
+      // 没读完的那一轮写进去的行也算更新过:页面另有一条「最近一轮没有读完」。
+      lastOkAt: slot + 31,
+      stale: false,
+      run: {
+        startedAt: slot + 20,
+        finishedAt: slot + 32,
+        unit: "markets",
+        total: 1_000,
+        failed: 880,
+        wholeFailed: false,
+      },
+    });
+
+    // 下一轮一页都没读到:总表还是上一轮的,数据时刻不动,整轮没成。
+    sweepRow(slot + 300, {
+      pages: 0,
+      listed: 0,
+      stored: 0,
+      complete: 0,
+      error: "timeout",
+    });
+    const l = loopOf(slot + 400, "market_snapshot");
+    expect(l).toMatchObject({
+      lastOkAt: slot + 31,
+      stale: false,
+      run: { total: 1_000, failed: 1_000, wholeFailed: true },
+    });
+    expect(JSON.stringify(readDisplayLoops(db, slot + 400))).not.toContain(
+      "secret-detail",
+    );
+    // 一直读不到:20 分钟后过期。
+    expect(loopOf(slot + 31 + 20 * 60 + 1, "market_snapshot").stale).toBe(true);
+  });
+
+  it("行情快照:跑过但总表一直是空的,不算 missing,从引擎启动算宽限", () => {
+    const start = D0 + 10 * H;
+    markEngineStart(db, start);
+    sweepRow(start + 300, {
+      pages: 0,
+      listed: 0,
+      stored: 0,
+      complete: 0,
+      error: "HTTP 503",
+    });
+    expect(loopOf(start + 400, "market_snapshot")).toMatchObject({
+      lastOkAt: null,
+      ageSec: null,
+      dueBy: start + 20 * 60,
+      stale: false,
+      missing: false,
+      run: { failed: 1_000, wholeFailed: true },
+    });
+    expect(loopOf(start + 20 * 60 + 1, "market_snapshot").stale).toBe(true);
   });
 });

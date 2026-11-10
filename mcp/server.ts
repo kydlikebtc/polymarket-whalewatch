@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.8" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.9" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -127,7 +127,7 @@ server.registerTool(
   {
     title: "Display-only loops",
     description:
-      "The loops that deliberately send no heartbeat because they only feed display pages — hourly holdings snapshot, combo-fill intake, daily open-interest snapshot, and the 10-minute UMA resolution check on the holdings board's top markets: when each last ran, how many of its wallets / leg lookups / markets failed, how old the data behind its page is, and whether that is past the page's own staleness line (`stale`, `staleLoops`). Not part of get_health: a stale one means that page shows old data while alerts and signals carry on. Local reads, always HTTP 200.",
+      "The loops that deliberately send no heartbeat because they only feed display pages — hourly holdings snapshot, combo-fill intake, daily open-interest snapshot, the 10-minute UMA resolution check on the holdings board's top markets, and the 5-minute market snapshot (top 1,000 markets by 24h volume) behind the all-markets table: when each last ran, how many of its wallets / leg lookups / markets failed, how old the data behind its page is, and whether that is past the page's own staleness line (`stale`, `staleLoops`). Not part of get_health: a stale one means that page shows old data while alerts and signals carry on. Local reads, always HTTP 200.",
     inputSchema: {},
   },
   () => callApi("/api/display-loops"),

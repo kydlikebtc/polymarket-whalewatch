@@ -1127,7 +1127,8 @@ export function startAlertEngine(): void {
   // 一行日志(每个整点后的第一轮),不完整的每一轮都记。
   //
   // **刻意不打心跳**,理由与持仓快照相同:只喂展示页,不该一停就让 /api/health 变 503。
-  // 运行状态在 /manage「健康度」页的行情快照卡上(每一轮都记在 series_sweep 里)。
+  // 运行状态在 /manage「健康度」页的行情快照卡上(每一轮都记在 series_sweep 里),公开的
+  // 那一行在 /status「展示页的数据」里(lib/displayLoops.ts 的 market_snapshot)。
   const SNAPSHOT_OFFSET_MS = 20_000;
   const untilNextSweep = () => {
     const step = SWEEP_STEP_SEC * 1000;

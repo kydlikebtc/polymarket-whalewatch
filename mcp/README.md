@@ -29,7 +29,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_record`            | no                  | Published-signal scorecard per strategy + the sha256 digest-chain tail                     |
 | `get_pulse`             | no                  | Daily market-pulse boards, incl. day-over-day open-interest changes (`oi`)                 |
 | `get_upstream_status`   | no                  | How far behind Polymarket's Data API says its own data is                                  |
-| `get_display_loops`     | no                  | Last run, failures and data age of the display-only loops (holdings, combos, OI, UMA)      |
+| `get_display_loops`     | no                  | Display-only loops (holdings, combos, OI, UMA, market snapshot): last run, failures, age   |
 | `get_settlement_radar`  | no                  | UMA resolution progress for markets with published, unsettled signals                      |
 | `get_signals`           | yes                 | Main machine feed: raw events, folded views, per-strategy paper entries                    |
 | `list_signals`          | yes                 | What THIS key actually receives (enabled definitions + strategy codes)                     |
@@ -64,6 +64,8 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.9: no tool changes. `get_display_loops` describes the fifth loop, `market_snapshot`: the 5-minute
+  snapshot of the top 1,000 markets by 24-hour volume behind the site's all-markets table.
 - 0.3.8: no tool changes. `package.json` carries `mcpName` (`io.github.kydlikebtc/whalewatch`) and
   this folder has the `server.json` the official MCP registry lists the server from.
 - 0.3.7: `get_event_card`, the event page's data: every sub-market of one event side by side, with the

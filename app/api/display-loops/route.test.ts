@@ -21,7 +21,7 @@ const { markEngineStart } = await import("../../../lib/heartbeat");
 const NOW = Math.floor(Date.now() / 1000);
 
 describe("GET /api/display-loops", () => {
-  it("新库:四条都没有记录,200,没有过期的", async () => {
+  it("新库:五条都没有记录,200,没有过期的", async () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;
@@ -31,6 +31,7 @@ describe("GET /api/display-loops", () => {
       "combos",
       "oi_snapshot",
       "settlement_watch",
+      "market_snapshot",
     ]);
     expect(body.staleLoops).toEqual([]);
   });
