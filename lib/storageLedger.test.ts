@@ -5,6 +5,7 @@ import { join } from "path";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import { openDb, type DB } from "./db";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
+import { SERIES_1H_KEEP_DAYS } from "./seriesRollup";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import {
   DISK_ALERT_DAY_KEY,
@@ -552,7 +553,7 @@ describe("RETENTION_RULES", () => {
     }
   });
 
-  it("三张存档表就是规划里点名的那三张,保留期取各自模块的常量", () => {
+  it("存档表排在最前:规划里点名的三张,加上行情小时线;保留期取各自模块的常量", () => {
     expect(
       RETENTION_RULES.filter((r) => r.archive).map((r) => [
         r.table,
@@ -562,10 +563,26 @@ describe("RETENTION_RULES", () => {
       ["smart_positions_daily", DAILY_KEEP_DAYS],
       ["combo_fills", COMBO_KEEP_DAYS],
       ["market_oi", OI_KEEP_DAYS],
+      ["series_market_1h", SERIES_1H_KEEP_DAYS],
     ]);
-    expect([DAILY_KEEP_DAYS, COMBO_KEEP_DAYS, OI_KEEP_DAYS]).toEqual([
-      180, 90, 35,
-    ]);
+    expect([
+      DAILY_KEEP_DAYS,
+      COMBO_KEEP_DAYS,
+      OI_KEEP_DAYS,
+      SERIES_1H_KEEP_DAYS,
+    ]).toEqual([180, 90, 35, 400]);
+    // 存档表都在非存档表前面。
+    const firstPlain = RETENTION_RULES.findIndex((r) => !r.archive);
+    expect(RETENTION_RULES.slice(firstPlain).some((r) => r.archive)).toBe(
+      false,
+    );
+  });
+
+  it("行情快照的两张滚动表:5 分钟读数 14 天,每轮的流水 90 天", () => {
+    const keep = (table: string) =>
+      RETENTION_RULES.find((r) => r.table === table)?.keepDays;
+    expect(keep("series_market_5m")).toBe(14);
+    expect(keep("series_sweep")).toBe(90);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fetchPusdBalance } from "./pusdBalance";
+import { fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 
 const WALLET = "0x6a72f61820b26b1fe4d956e17b6dc2a1ea3033ee";
 
@@ -62,5 +62,44 @@ describe("fetchPusdBalance", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     expect(await fetchPusdBalance(WALLET)).toBeNull();
     warnSpy.mockRestore();
+  });
+});
+
+describe("fetchPusdSupply", () => {
+  it("calls totalSupply() and decodes it at 6 decimals", async () => {
+    // 500_000_000.25 USD = 500000000250000 raw.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(rpcOk("0x" + (500000000250000).toString(16)));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchPusdSupply()).toBeCloseTo(500000000.25, 2);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.method).toBe("eth_call");
+    expect(body.params[0]).toEqual({
+      to: "0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb",
+      data: "0x18160ddd",
+    });
+    expect(body.params[1]).toBe("latest");
+  });
+
+  it("tries the next RPC on an HTTP error, an empty result or a throw", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+      .mockResolvedValueOnce(rpcOk("0x"))
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce(rpcOk("0xf4240"));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(
+      await fetchPusdSupply({
+        rpcs: ["https://a", "https://b", "https://c", "https://d"],
+      }),
+    ).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("returns null, not 0, when every RPC fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    expect(await fetchPusdSupply({ rpcs: ["https://a"] })).toBeNull();
   });
 });

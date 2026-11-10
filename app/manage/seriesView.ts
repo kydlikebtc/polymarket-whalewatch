@@ -1,0 +1,129 @@
+import type {
+  SeriesStatus,
+  SweepRecord,
+  SweepWindow,
+} from "../../lib/seriesStatus";
+
+// /manage「健康度」页行情快照卡的文案和格式(Coinglass 方向第一期,纯函数,有测试)。
+// 组件只负责摆。
+
+const trimZero = (s: string): string => s.replace(/\.0+$/, "");
+
+/** 美元大数:「$323.5M」「$1.2B」「$84K」「$512」;没有读数是「—」。 */
+export function usdCompact(v: number | null | undefined): string {
+  if (v == null) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e9) return `$${trimZero((v / 1e9).toFixed(2))}B`;
+  if (a >= 1e6) return `$${trimZero((v / 1e6).toFixed(1))}M`;
+  if (a >= 1e3) return `$${Math.round(v / 1e3)}K`;
+  return `$${Math.round(v)}`;
+}
+
+/**
+ * 完整率:99% 以上留两位小数(99% 和 99.9% 差的是好几轮),以下留一位;没有是「—」。
+ * 往下取,不把 98.96% 写成 99.0%:关卡的线是「不少于 99%」。
+ */
+export function ratioText(r: number | null | undefined): string {
+  if (r == null) return "—";
+  if (r >= 1) return "100%";
+  const pct = r * 100;
+  const digits = pct >= 99 ? 2 : 1;
+  const k = 10 ** digits;
+  return `${(Math.floor(pct * k + 1e-9) / k).toFixed(digits)}%`;
+}
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** unix 秒 → 「11-10 03:05」(UTC)。 */
+export function utcStamp(sec: number): string {
+  const d = new Date(sec * 1000);
+  return (
+    `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+  );
+}
+
+/** 毫秒 → 「4.3 秒」「850 毫秒」。 */
+export function durationText(ms: number | null | undefined): string {
+  if (ms == null) return "—";
+  return ms < 1000 ? `${ms} 毫秒` : `${trimZero((ms / 1000).toFixed(1))} 秒`;
+}
+
+/** 多久以前:「刚刚」「7 分钟前」「3.5 小时前」「2 天前」。 */
+export function agoText(sec: number): string {
+  if (sec < 90) return "刚刚";
+  if (sec < 3600) return `${Math.round(sec / 60)} 分钟前`;
+  if (sec < 48 * 3600) return `${trimZero((sec / 3600).toFixed(1))} 小时前`;
+  return `${Math.round(sec / 86_400)} 天前`;
+}
+
+const count = (n: number): string => n.toLocaleString("en-US");
+
+/** 最近一轮的一句话:读了几个市场、几页、花了多久。 */
+export function sweepLine(s: SweepRecord): string {
+  return `${count(s.listed)} 个市场 · ${s.pages} 页 · ${durationText(s.ms)}`;
+}
+
+/** 一段时间的轮次:「287 / 288 轮完整」,后面带上没读完的和没跑的。 */
+export function windowLine(w: SweepWindow): string {
+  if (w.expected === 0) return "还没有过完的一轮";
+  const extra = [
+    w.partial > 0 ? `${count(w.partial)} 轮没读完` : "",
+    w.missed > 0 ? `${count(w.missed)} 轮没跑` : "",
+  ].filter(Boolean);
+  return (
+    `${count(w.complete)} / ${count(w.expected)} 轮完整` +
+    (extra.length > 0 ? `（${extra.join("，")}）` : "")
+  );
+}
+
+/** 窗口的名字:24 → 「近 24 小时」,72 → 「近 3 天」。 */
+export const windowName = (hours: number): string =>
+  hours > 24 && hours % 24 === 0 ? `近 ${hours / 24} 天` : `近 ${hours} 小时`;
+
+export interface GateView {
+  /** ok 过了;wait 比例够、天数还不够;warn 比例不够;idle 还没跑过。 */
+  tone: "ok" | "wait" | "warn" | "idle";
+  label: string;
+  text: string;
+}
+
+/** 第一道关卡:连续记录满 needDays 天,完整的轮次不少于 99%。 */
+export function gateView(g: SeriesStatus["gateA"], needDays: number): GateView {
+  const days = trimZero(g.days.toFixed(1));
+  if (g.verdict === "none") {
+    return { tone: "idle", label: "还没开始", text: "还没有过完的一轮。" };
+  }
+  if (g.verdict === "ok") {
+    return {
+      tone: "ok",
+      label: "已达标",
+      text: `已连续记录 ${days} 天，近 ${needDays} 天完整率 ${ratioText(g.ratio)}。`,
+    };
+  }
+  if (g.verdict === "short") {
+    const left = trimZero(Math.max(0, needDays - g.days).toFixed(1));
+    return {
+      tone: "wait",
+      label: "还在攒",
+      text: `已记录 ${days} 天，完整率 ${ratioText(g.ratio)}，还差 ${left} 天。`,
+    };
+  }
+  return {
+    tone: "warn",
+    label: "完整率不够",
+    text: `已记录 ${days} 天，完整率 ${ratioText(g.ratio)}，低于 99%。看一下不完整的轮次报的是什么错。`,
+  };
+}
+
+/** 这条循环近 24 小时问了上游几次、被限流几次。 */
+export function upstreamLine(u: SeriesStatus["upstream"]): string {
+  if (u.length === 0) return "近 24 小时还没有这条循环的上游调用记录。";
+  const sum = (pick: (x: SeriesStatus["upstream"][number]) => number) =>
+    u.reduce((s, x) => s + pick(x), 0);
+  const parts = u.map((x) => `${x.label} ${count(x.calls)} 次`);
+  return (
+    `近 24 小时问了上游 ${count(sum((x) => x.calls))} 次（${parts.join("，")}），` +
+    `被限流 ${count(sum((x) => x.rateLimited))} 次，出错 ${count(sum((x) => x.errors))} 次。`
+  );
+}

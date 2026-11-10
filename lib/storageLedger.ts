@@ -12,6 +12,11 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
+import {
+  SERIES_1H_KEEP_DAYS,
+  SERIES_5M_KEEP_DAYS,
+  SWEEP_LOG_KEEP_DAYS,
+} from "./seriesRollup";
 import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
@@ -22,8 +27,9 @@ import { RETENTION_SEC as UPSTREAM_CALLS_KEEP_SEC } from "./upstreamMeter";
 // 每个 UTC 日量一次库:每张表的行数(COUNT(*))和体积(SQLite 的 dbstat:表本身连同它的
 // 索引占的页大小之和),再记下库的页数和空闲页、主库文件和 WAL 的大小、备份目录、磁盘余量,
 // 存进 storage_ledger / storage_ledger_runs,留 90 天。/manage「健康度」页读它:逐表多大、
-// 和 7 天前那次比长了多少,以及登记了保留期的表最老一行有多老 —— 规划里点名的三张存档表
-// (持仓按天存档 180 天、组合单 90 天、未平仓量 35 天)排在最前。
+// 和 7 天前那次比长了多少,以及登记了保留期的表最老一行有多老 —— 存档表排在最前:规划里
+// 点名的三张(持仓按天存档 180 天、组合单 90 天、未平仓量 35 天),加上 2026-11-10 起的
+// 行情小时线(400 天)。
 //
 // 全是本地读,零上游。引擎和网站跑在同一个进程里,量的时候每张表之间让出一次事件循环,
 // 一次全库扫描不会把请求卡住。只是给人看的读数:不进告警、信号、战绩,也不改任何清理逻辑。
@@ -64,7 +70,7 @@ export interface RetentionRule {
   /** 这一列存的是 unix 秒,还是 UTC 日(YYYY-MM-DD)。 */
   unit: "sec" | "day";
   keepDays: number;
-  /** 规划里的「三张新存档表」:上游没有历史,删了补不回来,保留期就是全部历史。 */
+  /** 存档表:上游没有历史,删了补不回来,保留期就是全部历史。 */
   archive: boolean;
   /** 存的是什么,一句话。 */
   what: string;
@@ -103,6 +109,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: true,
     what: "每个市场每天一次的未平仓量",
     prunedBy: "未平仓量快照",
+  },
+  {
+    table: "series_market_1h",
+    column: "ts",
+    unit: "sec",
+    keepDays: SERIES_1H_KEEP_DAYS,
+    archive: true,
+    what: "每个市场的小时线：价格开高低收、累计成交、流动性、未平仓量",
+    prunedBy: "行情快照",
   },
   {
     table: "smart_position_moves",
@@ -184,6 +199,24 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "上游调用计量",
     prunedBy: "大额成交告警（每小时一次）",
+  },
+  {
+    table: "series_market_5m",
+    column: "ts",
+    unit: "sec",
+    keepDays: SERIES_5M_KEEP_DAYS,
+    archive: false,
+    what: "全市场快照的 5 分钟读数，卷进小时线之后才删",
+    prunedBy: "行情快照",
+  },
+  {
+    table: "series_sweep",
+    column: "ts",
+    unit: "sec",
+    keepDays: SWEEP_LOG_KEEP_DAYS,
+    archive: false,
+    what: "行情快照每一轮的流水",
+    prunedBy: "行情快照",
   },
 ];
 
