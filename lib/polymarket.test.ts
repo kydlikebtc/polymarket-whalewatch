@@ -615,12 +615,15 @@ it("getTradesWindowDeep gives each side its own depth budget and trims to the ne
   );
   vi.stubGlobal("fetch", fetchMock);
   const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { trades, truncated, effectiveSinceSec } = await getTradesWindowDeep({
-    minUsd: 2000,
-    sinceSec,
-    maxPages: 1,
-  });
+  const { trades, truncated, effectiveSinceSec, sideFailed } =
+    await getTradesWindowDeep({
+      minUsd: 2000,
+      sinceSec,
+      maxPages: 1,
+    });
   expect(truncated).toBe(true);
+  // Running out of depth is not a failed side: both sides are whole from the edge.
+  expect(sideFailed).toBe(false);
   expect(effectiveSinceSec).toBe(1501); // BUY's oldest fetched row
   // 500 BUY rows + the one SELL row inside the complete window.
   expect(trades).toHaveLength(501);
@@ -798,8 +801,10 @@ it("getTradesWindowDeep degrades to the surviving side when one side fails outri
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const promise = getTradesWindowDeep({ minUsd: 10000, sinceSec });
     await vi.runAllTimersAsync();
-    const { trades, truncated, effectiveSinceSec } = await promise;
+    const { trades, truncated, effectiveSinceSec, sideFailed } = await promise;
     expect(truncated).toBe(true);
+    // The rows are one side's only: a consumer that needs both must skip them.
+    expect(sideFailed).toBe(true);
     // Honest coverage only reaches back to the survivor's own oldest row.
     expect(effectiveSinceSec).toBe(1500);
     expect(trades.map((t) => t.transactionHash)).toEqual(["0xb1", "0xb2"]);

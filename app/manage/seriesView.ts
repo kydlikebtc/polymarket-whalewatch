@@ -89,7 +89,10 @@ export interface GateView {
 }
 
 /** 第一道关卡:连续记录满 needDays 天,完整的轮次不少于 99%。 */
-export function gateView(g: SeriesStatus["gateA"], needDays: number): GateView {
+export function gateView(
+  g: Pick<SeriesStatus["gateA"], "days" | "ratio" | "verdict">,
+  needDays: number,
+): GateView {
   const days = trimZero(g.days.toFixed(1));
   if (g.verdict === "none") {
     return { tone: "idle", label: "还没开始", text: "还没有过完的一轮。" };
@@ -114,6 +117,56 @@ export function gateView(g: SeriesStatus["gateA"], needDays: number): GateView {
     label: "完整率不够",
     text: `已记录 ${days} 天，完整率 ${ratioText(g.ratio)}，低于 99%。看一下不完整的轮次报的是什么错。`,
   };
+}
+
+/**
+ * 逐小时未平仓量的一句话:这一小时读了多少、上一小时读了多少、最近一次读数在多久以前。
+ * 读的是成交前 500 名里存历史的市场,每 5 分钟一批 60 个(lib/seriesOi.ts 的常量,
+ * 测试里对着)。
+ */
+export function oiLine(o: SeriesStatus["oi"], nowSec: number): string {
+  const how =
+    "读的是成交前 500 名里存历史的市场，每 5 分钟一批 60 个，从排名靠前的读起。";
+  if (o.top === 0) {
+    return `逐小时未平仓量：总表里现在没有该读的市场。${how}`;
+  }
+  const last =
+    o.readLastHour > 0
+      ? `上一小时读到 ${count(o.readLastHour)} 个`
+      : "上一小时没有读数";
+  const at =
+    o.lastReadAt != null
+      ? `最近一次读数：${agoText(Math.max(0, nowSec - o.lastReadAt))}。`
+      : "还没有读到过。";
+  return (
+    `逐小时未平仓量：这一小时已读 ${count(o.readThisHour)} / ${count(o.top)} 个市场，` +
+    `${last}。${at}${how}`
+  );
+}
+
+/**
+ * 大单资金流的一句话:最近定稿的是哪个小时、多少笔多少钱,近 24 个该定稿的小时里读全了
+ * 几个。单笔下限 $2,000、过完再等 10 分钟定稿是 lib/flowBuckets.ts 的常量,测试里对着。
+ */
+export function flowLine(f: SeriesStatus["flow"]): string {
+  const head = "大单资金流（单笔 $2,000 以上的成交按小时汇总）：";
+  if (f.firstHour == null) {
+    return `${head}还没有记录。引擎启动后的第一轮共识检测之后开始，之后每 5 分钟重算一次。`;
+  }
+  const settled = f.lastSettled
+    ? `最近定稿的是 ${utcStamp(f.lastSettled.ts)} UTC 开始的那一小时，` +
+      `${count(f.lastSettled.fills)} 笔、${usdCompact(f.lastSettled.usd)}。`
+    : "还没有定稿的小时（一小时过完再等 10 分钟才定稿）。";
+  if (f.expected === 0) return head + settled;
+  const short = f.expected - f.settled;
+  return (
+    head +
+    settled +
+    `近 ${count(f.expected)} 个小时里读全了 ${count(f.settled)} 个` +
+    (short > 0
+      ? `，${count(short)} 个没读全（成交太密、窗口盖不住，或者引擎那会儿停着）。`
+      : "。")
+  );
 }
 
 /** 这条循环近 24 小时问了上游几次、被限流几次。 */

@@ -38,6 +38,62 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — Each market's open interest by the hour, and whale flow in hourly buckets (「逐小时未平仓量、大单资金流」)
+
+The second build step of the Coinglass-direction plan (phase 1, item ②). Two more histories the upstream does not
+keep: what a single market's open interest was an hour ago, and how much money moved through a market in large
+fills, by size, in a given hour. The open-interest page, the flow page and the charts on the market card need
+both. Same machine, same process, same SQLite file. No public page reads these tables yet and no published number
+changes.
+
+- **Open interest per market, once an hour.** A market's own open interest is not in the gamma row the snapshot
+  reads (only its event's is), so it is asked one market at a time from `/v2/oi?condition=`. Each clock hour the
+  markets ranked in the top 500 by 24-hour volume that keep a history get one reading: 60 markets every 5 minutes,
+  best-ranked first, 3 requests at a time, so the set is done about 40 minutes into the hour and the remaining
+  passes ask again for the ones that failed. A market is asked at most 3 times an hour, a pass gives up after 8
+  failures, and nothing is retried in place, so a rate-limited upstream is not pushed. The reading goes to
+  `market_latest.oi` (with the time it was read) and into the `oi` column of the market's hourly bar; the daily bar
+  takes the day's last. An answer with no row for the market stores nothing: unknown, not 0. Neg-risk markets are
+  stored like the rest; their reading moves with price, which the pages will have to mark.
+- **Whale flow by the hour.** The consensus loop already reads, every 5 minutes, the last 6 hours of fills of
+  $2,000 or more, and until now kept none of them. They are summed into `series_flow_1h`: per hour, market and
+  bucket, the dollars bought and sold on each outcome and the number of fills (the window holds the taker's side of
+  each fill, so a buy or a sell is what the aggressor did). Three size buckets ($2,000 to
+  $10,000, $10,000 to $50,000, $50,000 and up) hold every fill once. Two more are layers on top of them and must
+  not be added to them: fills by smart-money wallets (pool members that are not market makers, the rule consensus
+  votes by) and fills by new wallets (first activity at most 7 days before the fill). The new-wallet layer counts
+  only wallets whose first activity is already in the local cache, so it is a lower bound. No new upstream
+  request.
+- **An hour is counted once.** Nothing is added up incrementally. Every round recomputes each hour the window
+  covers from its first second and rewrites it: the current hour every 5 minutes, and a finished hour one last
+  time 10 minutes after it ends, for fills that reach the upstream late. An hour the window cannot cover from its
+  start (trading too dense for the window's depth, or the engine was down for hours) is not written, and a round
+  whose window is missing its whole buy side or sell side writes nothing, because a missing side is not zero
+  selling. `getTradesWindowDeep` now says so in its result (`sideFailed`); before, that case looked the same as a
+  window that had only run out of depth. `series_flow_hour` records how far each hour was read.
+- **Small markets and short-lived ones.** Flow rows use the snapshot's integer market ids. Markets that never made
+  the top 1,000 are summed under id 0, and short-window markets under id -1 (the 5-minute and 15-minute up/down
+  markets by their slug, the rest when the snapshot has flagged them), so an hour's total is whole and the
+  dictionary does not grow by thousands of entries a day. After a start the buckets wait for the snapshot's first
+  attempt, which fills that dictionary: the consensus loop's first round comes 40 seconds before it.
+- **Storage and retention.** A flow row is 22 to 28 bytes (measured; fewer when most of its four amounts are 0),
+  clustered by hour, market and bucket with no second index. Rows are kept 400 days and pruned from the head of
+  the table, a day at a time. The storage ledger lists both new tables, the buckets among the archives (five now).
+- **Where it shows.** Two more lines on the 行情快照 card of the `/manage` 健康度 tab: how many of the markets due
+  have an open-interest reading this hour and had one the hour before, and the last finished hour of the flow
+  buckets with how many of the last 24 hours were read whole. The card turns amber when no market has had a reading
+  for 90 minutes while the snapshot is running, and when the buckets have not been recomputed for 30 minutes.
+- **Upstream cost.** About 500 `/v2/oi` requests an hour (meter label `hourlyOi`), against the Data API's published
+  general limit of 800 requests per 10 seconds. The flow buckets add none.
+- **Not signals.** Research and display readings: nothing here writes `alerts` or reaches `/record`, the score, the
+  signal bus or a push. The hourly open-interest loop sends no heartbeat. The flow buckets run inside the consensus
+  loop in their own try/catch, after consensus, the strategies and the other consumers, so a failure there cannot
+  disturb them.
+- **Docs.** ARCHITECTURE.md (the modules, the loop table, the data model), the table counts in both READMEs, and
+  the `/manage` part of the feature guide.
+
+**Storage only, no public page yet.** Two new tables (now 104); the suite is now 4266 tests across 342 files.
+
 ### 2026-11-10 — The top 1,000 markets every five minutes, and two site-wide readings (「行情快照」)
 
 The first build step of the Coinglass-direction plan (phase 1, item ①). Gamma answers only for now: what a market's

@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
-import { FIRST_HOUR_KEY, ROLLED_HOUR_KEY } from "./seriesRollup";
+import { FLOW_SETTLE_SEC } from "./flowBuckets";
+import { HOURLY_OI_TOP } from "./seriesOi";
+import { FIRST_HOUR_KEY, HOUR_SEC, ROLLED_HOUR_KEY } from "./seriesRollup";
 import {
+  FLOW_DUE_AFTER_SEC,
+  FLOW_STALE_AFTER_SEC,
+  FLOW_WINDOW_HOURS,
   GATE_A_COMPLETE_RATIO,
   GATE_A_DAYS,
+  OI_STALE_AFTER_SEC,
+  OI_STALE_MIN_SWEEPS,
   readSeriesStatus,
 } from "./seriesStatus";
 
@@ -56,7 +63,23 @@ describe("readSeriesStatus", () => {
       global: null,
       globalStale: false,
       upstream: [],
-      gateA: { days: 0, ratio: null, verdict: "none" },
+      oi: { top: 0, readThisHour: 0, readLastHour: 0, lastReadAt: null },
+      oiStale: false,
+      flow: {
+        firstHour: null,
+        lastRunAt: null,
+        lastSettled: null,
+        expected: 0,
+        settled: 0,
+      },
+      flowStale: false,
+      gateA: {
+        needDays: GATE_A_DAYS,
+        needRatio: GATE_A_COMPLETE_RATIO,
+        days: 0,
+        ratio: null,
+        verdict: "none",
+      },
     });
     expect(s.windows.map((w) => [w.hours, w.expected, w.ratio])).toEqual([
       [24, 0, null],
@@ -204,6 +227,7 @@ describe("readSeriesStatus", () => {
     call.run(now - 600, "marketSnapshot", 20, 1, 0);
     call.run(now - 300, "marketSnapshot", 10, 0, 2);
     call.run(now - 300, "globalOi", 2, 0, 0);
+    call.run(now - 300, "hourlyOi", 60, 3, 1);
     call.run(now - 300, "fetchTrades", 500, 9, 9); // 别的循环的不算
     call.run(now - 25 * 3600, "marketSnapshot", 999, 0, 0); // 超过 24 小时的不算
 
@@ -221,10 +245,238 @@ describe("readSeriesStatus", () => {
     expect(s.globalStale).toBe(false);
     expect(s.upstream).toEqual([
       { label: "globalOi", calls: 2, rateLimited: 0, errors: 0 },
+      { label: "hourlyOi", calls: 60, rateLimited: 3, errors: 1 },
       { label: "marketSnapshot", calls: 30, rateLimited: 1, errors: 2 },
     ]);
     // 全站读数那一格比 40 分钟还早:过期。
     expect(readSeriesStatus(db, T0 + 40 * 60 + 1).globalStale).toBe(true);
+    db.close();
+  });
+});
+
+// ---------------------------------------------------------------- 逐小时未平仓量
+
+/** 总表的一行:序号当 condition id、字典 id 和排名用。 */
+function latestRow(
+  db: DB,
+  n: number,
+  seenAt: number,
+  o: {
+    rank?: number;
+    short?: boolean;
+    oi?: number | null;
+    oiAt?: number | null;
+  } = {},
+): void {
+  db.prepare(
+    `INSERT INTO market_latest
+       (condition_id, market_id, rank, seen_at, short_window, oi, oi_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "0x" + n.toString(16),
+    o.short ? null : n,
+    o.rank ?? n,
+    seenAt,
+    o.short ? 1 : 0,
+    o.oi ?? null,
+    o.oiAt ?? null,
+  );
+}
+
+function oiBar(db: DB, marketId: number, ts: number, oi: number | null): void {
+  db.prepare(
+    "INSERT INTO series_market_1h (market_id, ts, oi, n) VALUES (?, ?, ?, 0)",
+  ).run(marketId, ts, oi);
+}
+
+describe("readSeriesStatus:逐小时未平仓量", () => {
+  it("该读的市场里这一小时读了几个、上一小时读了几个、最近一次读数的时刻", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 20 * 60;
+    const seen = now - 60;
+    latestRow(db, 1, seen, { oi: 500, oiAt: T0 + 150 });
+    latestRow(db, 2, seen, { oi: 600, oiAt: T0 + 450 });
+    // 上一小时读的,这一小时还没轮到。
+    latestRow(db, 3, seen, { oi: 700, oiAt: T0 - 1_800 });
+    latestRow(db, 4, seen);
+    // 不在该读的范围里:排名在 500 以外、短周期盘、11 分钟没再见到的。
+    latestRow(db, 5, seen, { rank: HOURLY_OI_TOP + 1, oiAt: T0 + 200 });
+    latestRow(db, 6, seen, { short: true });
+    latestRow(db, 7, now - 661, { oi: 900, oiAt: T0 + 900 });
+    // 上一小时的小时线:1、3 有读数;4 那一行在,但 oi 是空的;5 不在范围里。
+    oiBar(db, 1, T0 - HOUR_SEC, 480);
+    oiBar(db, 3, T0 - HOUR_SEC, 700);
+    oiBar(db, 4, T0 - HOUR_SEC, null);
+    oiBar(db, 5, T0 - HOUR_SEC, 50);
+    // 这一小时的小时线不算进「上一小时」。
+    oiBar(db, 2, T0, 600);
+
+    const s = readSeriesStatus(db, now);
+    expect(s.oi).toEqual({
+      top: 4,
+      readThisHour: 2,
+      readLastHour: 2,
+      // 最近一次读数不限范围:只要有一个市场读到了,就说明这条循环在跑。
+      lastReadAt: T0 + 900,
+    });
+    db.close();
+  });
+
+  it("快照照常在跑、却超过 90 分钟没有新读数:过期", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 3 * HOUR_SEC;
+    // 近 90 分钟每一格都有完整的一轮。
+    fill(db, now - OI_STALE_AFTER_SEC, 18);
+    latestRow(db, 1, now - 60, { oi: 5, oiAt: now - OI_STALE_AFTER_SEC });
+    expect(readSeriesStatus(db, now).oiStale).toBe(false);
+    db.prepare("UPDATE market_latest SET oi_at = oi_at - 1").run();
+    expect(readSeriesStatus(db, now).oiStale).toBe(true);
+    db.close();
+  });
+
+  it("一个读数都还没有:快照跑满 15 轮之后才算过期", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 3 * HOUR_SEC;
+    latestRow(db, 1, now - 60);
+    fill(db, now - (OI_STALE_MIN_SWEEPS - 1) * SLOT, OI_STALE_MIN_SWEEPS - 1);
+    expect(readSeriesStatus(db, now).oiStale).toBe(false);
+    sweepRow(db, now - OI_STALE_MIN_SWEEPS * SLOT);
+    expect(readSeriesStatus(db, now).oiStale).toBe(true);
+    db.close();
+  });
+
+  it("快照自己停了、或者没有该读的市场:不另外报未平仓量过期", () => {
+    const db = openDb(":memory:");
+    const now = T0 + 3 * HOUR_SEC;
+    // 快照 2 小时前就停了:近 90 分钟没有完整的轮次。
+    fill(db, now - 4 * HOUR_SEC, 24);
+    latestRow(db, 1, now - 60, { oi: 5, oiAt: now - 3 * HOUR_SEC });
+    const stopped = readSeriesStatus(db, now);
+    expect(stopped.stale).toBe(true);
+    expect(stopped.oiStale).toBe(false);
+
+    // 快照在跑,但总表里只有短周期盘。
+    const db2 = openDb(":memory:");
+    fill(db2, now - OI_STALE_AFTER_SEC, 18);
+    latestRow(db2, 1, now - 60, { short: true });
+    expect(readSeriesStatus(db2, now)).toMatchObject({
+      oi: { top: 0 },
+      oiStale: false,
+    });
+    db.close();
+    db2.close();
+  });
+});
+
+// ---------------------------------------------------------------- 大单资金流
+
+/** 资金流一个小时的流水;默认读全并定稿。 */
+function flowHour(
+  db: DB,
+  ts: number,
+  o: {
+    through?: number;
+    updatedAt?: number;
+    fills?: number;
+    usd?: number;
+  } = {},
+): void {
+  db.prepare(
+    "INSERT INTO series_flow_hour (ts, through, fills, usd, updated_at) VALUES (?, ?, ?, ?, ?)",
+  ).run(
+    ts,
+    o.through ?? ts + HOUR_SEC,
+    o.fills ?? 100,
+    o.usd ?? 1_000_000,
+    o.updatedAt ?? ts + HOUR_SEC + FLOW_SETTLE_SEC,
+  );
+}
+
+describe("readSeriesStatus:大单资金流", () => {
+  it("最近定稿的小时、最近一次重算、近 24 个该定稿的小时里读全了几个", () => {
+    const db = openDb(":memory:");
+    // 03:20:02:00 那一小时刚过了该定稿的时刻(03:15)。
+    const now = T0 + 20 * 60;
+    // 30 个定稿的小时,到 02:00 那一小时为止;其中两个没读全。
+    for (let i = 1; i <= 30; i++) flowHour(db, T0 - i * HOUR_SEC);
+    // 05 小时前那一个:只读到一半(窗口被截短,后来再也没盖住它的开头)。
+    db.prepare(
+      "UPDATE series_flow_hour SET through = ts + 1800, updated_at = ts + 1800 WHERE ts = ?",
+    ).run(T0 - 5 * HOUR_SEC);
+    // 09 小时前那一个:读到了末尾,但没等到定稿那一次重算。
+    db.prepare(
+      "UPDATE series_flow_hour SET updated_at = ts + ? WHERE ts = ?",
+    ).run(HOUR_SEC + 120, T0 - 9 * HOUR_SEC);
+    // 02:00 那一小时:最新定稿的。
+    db.prepare(
+      "UPDATE series_flow_hour SET fills = 1284, usd = 18400000 WHERE ts = ?",
+    ).run(T0 - HOUR_SEC);
+    // 当前这一小时:5 分钟前重算过。
+    flowHour(db, T0, { through: now - 300, updatedAt: now - 300, fills: 40 });
+
+    const s = readSeriesStatus(db, now);
+    expect(s.flow).toEqual({
+      firstHour: T0 - 30 * HOUR_SEC,
+      lastRunAt: now - 300,
+      lastSettled: { ts: T0 - HOUR_SEC, fills: 1284, usd: 18_400_000 },
+      expected: FLOW_WINDOW_HOURS,
+      settled: FLOW_WINDOW_HOURS - 2,
+    });
+    expect(s.flowStale).toBe(false);
+    db.close();
+  });
+
+  it("刚过完的小时在定稿的等待加一轮的间隔之内不算进「该定稿」", () => {
+    const db = openDb(":memory:");
+    for (let i = 1; i <= 3; i++) flowHour(db, T0 - i * HOUR_SEC);
+    // 02:00 那一小时在 03:05 重算过一次(读全了),还没定稿。
+    db.prepare("UPDATE series_flow_hour SET updated_at = ? WHERE ts = ?").run(
+      T0 + 300,
+      T0 - HOUR_SEC,
+    );
+    const before = readSeriesStatus(db, T0 + FLOW_DUE_AFTER_SEC - 1);
+    expect(before.flow).toMatchObject({ expected: 2, settled: 2 });
+    expect(before.flow.lastSettled?.ts).toBe(T0 - 2 * HOUR_SEC);
+    // 到了该定稿的时刻还没定稿:算一个没读全的。
+    const after = readSeriesStatus(db, T0 + FLOW_DUE_AFTER_SEC);
+    expect(after.flow).toMatchObject({ expected: 3, settled: 2 });
+    db.close();
+  });
+
+  it("记录不满 24 小时:只数有记录以来的小时", () => {
+    const db = openDb(":memory:");
+    flowHour(db, T0 - 2 * HOUR_SEC);
+    flowHour(db, T0 - HOUR_SEC);
+    flowHour(db, T0, { through: T0 + 900, updatedAt: T0 + 900 });
+    const s = readSeriesStatus(db, T0 + 20 * 60);
+    expect(s.flow).toMatchObject({
+      firstHour: T0 - 2 * HOUR_SEC,
+      expected: 2,
+      settled: 2,
+    });
+    db.close();
+  });
+
+  it("只有当前这一小时:还没有该定稿的,也没有定稿的", () => {
+    const db = openDb(":memory:");
+    flowHour(db, T0, { through: T0 + 300, updatedAt: T0 + 300 });
+    const s = readSeriesStatus(db, T0 + 400);
+    expect(s.flow).toEqual({
+      firstHour: T0,
+      lastRunAt: T0 + 300,
+      lastSettled: null,
+      expected: 0,
+      settled: 0,
+    });
+    db.close();
+  });
+
+  it("超过 30 分钟没重算:过期", () => {
+    const db = openDb(":memory:");
+    flowHour(db, T0, { through: T0 + 300, updatedAt: T0 + 300 });
+    const at = T0 + 300 + FLOW_STALE_AFTER_SEC;
+    expect(readSeriesStatus(db, at).flowStale).toBe(false);
+    expect(readSeriesStatus(db, at + 1).flowStale).toBe(true);
     db.close();
   });
 });

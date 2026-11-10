@@ -7,6 +7,7 @@ import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
+import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
@@ -120,6 +121,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "行情快照",
   },
   {
+    table: "series_flow_1h",
+    column: "ts",
+    unit: "sec",
+    keepDays: FLOW_KEEP_DAYS,
+    archive: true,
+    what: "大单资金流的小时桶：每个市场每小时各档位的买卖金额",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
     table: "smart_position_moves",
     column: "ts",
     unit: "sec",
@@ -217,6 +227,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "行情快照每一轮的流水",
     prunedBy: "行情快照",
+  },
+  {
+    table: "series_flow_hour",
+    column: "ts",
+    unit: "sec",
+    keepDays: FLOW_KEEP_DAYS,
+    archive: false,
+    what: "大单资金流每个小时的流水，跟着小时桶一起清",
+    prunedBy: "聪明钱共识 + 策略跟单",
   },
 ];
 

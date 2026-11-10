@@ -39,6 +39,13 @@ import type { DB } from "./db";
 //     完整」那道关卡读它。
 //   - market_latest 是每个市场最新的一行(宽表,REAL),页面读它;一天没再进前 1,000 的
 //     市场删掉,所以它有界(一两千行),不用紧凑写法。
+//   - series_flow_1h 是大单资金流的小时桶(lib/flowBuckets.ts):一行 = 一个小时里一个
+//     市场、一个档位的买卖金额(整美元)和笔数,只在有成交时才有行。按 (ts, market_id,
+//     bucket) 聚:写是整小时覆盖写,落在表尾;读全站、分品类的小时合计是一段连续的
+//     扫描,读一个市场的一段是每小时一次主键前缀定位,所以也不另建二级索引。market_id
+//     有两个保留值:0 是不在字典里的市场合计,-1 是短周期盘合计。
+//   - series_flow_hour 是资金流每个小时的流水:读到了这一小时的哪一刻、多少笔、多少钱、
+//     最后一次重算在什么时候。through 不到整点 + 1 小时就是这一小时没读全。
 //
 // 都是上游不给历史的读数:5 分钟快照卷进小时线之后才删,小时线、日线、分品类、全站这
 // 几张删了就补不回来。只给展示页和数据接口读,不进战绩、评分、信号和推送。
@@ -168,5 +175,23 @@ export function initializeSeriesSchema(db: DB): void {
       uma_status TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_market_latest_seen ON market_latest(seen_at);
+    CREATE TABLE IF NOT EXISTS series_flow_1h (
+      ts INTEGER NOT NULL,
+      market_id INTEGER NOT NULL,
+      bucket INTEGER NOT NULL,
+      buy0 INTEGER NOT NULL,
+      sell0 INTEGER NOT NULL,
+      buy1 INTEGER NOT NULL,
+      sell1 INTEGER NOT NULL,
+      n INTEGER NOT NULL,
+      PRIMARY KEY (ts, market_id, bucket)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_flow_hour (
+      ts INTEGER PRIMARY KEY,
+      through INTEGER NOT NULL,
+      fills INTEGER NOT NULL,
+      usd INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
 }

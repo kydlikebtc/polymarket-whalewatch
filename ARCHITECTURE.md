@@ -301,7 +301,8 @@ they are a sample, not a census.
 `marketCombos.ts` · `smartPositions.ts` · `walletTimeline.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
-`seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesStatus.ts`
+`seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
+`flowBuckets.ts` · `seriesStatus.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -508,12 +509,49 @@ after 90 days. Daily bars, the category totals and the site-wide readings are ke
 `/v2/oi` answers when no market is named) and the PUSD total supply (`totalSupply()` on the collateral token
 through the public Polygon RPCs, `pusdBalance.fetchPusdSupply`). The two readings are independent: one that failed
 is NULL, and a later pass in the same 10 minutes fills only what is missing.
+`seriesOi.ts` (2026-11-10) fills the bars' `oi` column. A market's own open interest is not in the gamma row (only
+its event's is), so it is asked one market at a time from `/v2/oi?condition=`, once per clock hour, for the markets
+ranked in the top 500 of the latest rounds that keep a history. The work is spread over the hour: a pass every 5
+minutes, 150 seconds past the mark, asks the 60 best-ranked markets not read yet this hour, 3 at a time (meter
+label `hourlyOi`, no retry in place), so 9 passes cover the set and 3 are left for the ones that failed. A market
+is asked at most 3 times an hour, and a pass stops after 8 failures or 90 seconds. A reading goes to
+`market_latest.oi` / `oi_at` and to the `oi` of the hour bar it was read in: the bar is inserted with `n = 0` when
+the rollup has not written it yet, the rollup later fills the other columns without touching `oi`, and the day
+bar takes the last `oi` of its hourly bars. An answer without the market's row writes nothing. Neg-risk markets
+are stored like the others although their reading moves with price (`oiSnapshot.ts` says why);
+`market_latest.neg_risk` is there for a page to mark them.
+`flowBuckets.ts` (2026-11-10) keeps the hourly whale-flow buckets as one more consumer of the consensus loop's
+6-hour window of fills of $2,000 or more, with no upstream of its own. `series_flow_1h` has one row per hour,
+market and bucket: four whole-dollar amounts (buys and sells of the first outcome, buys and sells of the second)
+and the number of fills. The window holds taker-side rows only (`taker_only`), so a buy or a sell is what the
+aggressor of the fill did. Buckets 1 to 3 split every fill by size ($2,000 to $10,000, $10,000 to $50,000, $50,000
+and up) and add up to the hour's total. Bucket 4 (fills by pool wallets that are not market makers, the rule
+consensus votes by) and bucket 5 (fills by wallets whose first activity is at most 7 days older than the fill,
+from the local `wallet_age` cache only, so a lower bound) are overlays and must not be added to the first three.
+Markets are the snapshot dictionary's ids, with two reserved ones: 0 sums the markets that were never in the top
+1,000 and -1 sums the short-window markets, so an hour's total is whole without growing the dictionary. Nothing is
+incremental: each round recomputes every hour the window covers from its start that is not final yet, and
+rewrites it in one transaction, so no fill is counted twice. The current hour is rewritten every round, and an
+hour becomes final with one more recomputation 10 minutes past its end, for fills that reach the upstream late.
+An hour whose start the window does not cover (the window ran out of depth, or the engine was down for long) is
+not written, and a round whose window lost its whole buy side or sell side (`sideFailed` on
+`getTradesWindowDeep`'s result) writes nothing: half an hour is not passed off as an hour, and a missing side is
+not 0. "Now" is the moment the window fetch started, not the moment this consumer runs. After a start the engine
+runs the buckets only once the snapshot loop has made its first attempt (the consensus loop's first round comes
+40 seconds before it), so the hours that round would finalize are not all filed under 0 on an empty dictionary.
+`series_flow_hour` records per hour how far it was read, the fills, the dollars and the time of the last
+recomputation. The table is clustered `(ts, market_id, bucket)` with no secondary index (a market's history is
+one primary-key seek per hour), 22 to 28 bytes a row measured (fewer when most of the four amounts are 0), kept
+400 days and pruned from the head, one day per round that finalizes an hour.
 `seriesStatus.ts` reads all of it back for the 行情快照 card on the `/manage` health tab (`/api/admin/series`, admin
 token, zero upstream): the last round and whether it was complete, the share of complete rounds over the last 24
 and 72 hours (only slots that are over count, and a slot with no row counts as missed), the last site-wide
-reading, the loop's own upstream calls and 429s, and the first gate of the plan, 3 days of recording with at least
-99% of the rounds complete. The card warns when no complete round has landed for 20 minutes or the site-wide row
-is more than 40 minutes old.
+reading, the loops' own upstream calls and 429s, how many of the top-500 markets have an open-interest reading
+this hour and had one the hour before, the last final hour of the flow buckets and how many of the last 24 hours
+that should be final were read whole, and the first gate of the plan, 3 days of recording with at least 99% of the
+rounds complete. The card warns when no complete round has landed for 20 minutes, when the site-wide row is more
+than 40 minutes old, when no market has had an open-interest reading for 90 minutes although the snapshot is
+running, and when the flow buckets have not been recomputed for 30 minutes.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -791,9 +829,9 @@ turns amber at) it sends one ops notification per measurement, with the free spa
 and the recent daily growth. The report (`/api/admin/storage`, zero upstream, read-only: opening the page never starts a scan) lists
 the tables by size with their change since the measurement at least 7 days earlier (or the earliest one, labelled
 with the real span; a table that did not exist then counts from zero), and checks every table with a retention rule.
-There are fifteen, the archives first (`smart_positions_daily` 180 days, `combo_fills` 90, `market_oi` 35, and
-since 2026-11-10 the hourly market bars, `series_market_1h`, 400); each keep comes from its owning module's
-constant. A table reads as filling, as full, or,
+There are seventeen, the archives first (`smart_positions_daily` 180 days, `combo_fills` 90, `market_oi` 35, and
+since 2026-11-10 the hourly market bars, `series_market_1h`, and the hourly whale-flow buckets, `series_flow_1h`,
+400 each); each keep comes from its owning module's constant. A table reads as filling, as full, or,
 once its oldest row is more than 3 days past its keep, as overdue (the prune runs on that table's own loop, which
 the card names); for one still filling, the report extrapolates its size at full retention from its average daily
 intake so far.
@@ -871,7 +909,7 @@ herd against the shared upstream budget.
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by five consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts) and `runAccumCycle` (split-buy tier crossings, `accum_alerts`); then `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by six consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`) and `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only); then `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
@@ -887,6 +925,7 @@ herd against the shared upstream budget.
 | `markout crosscheck` | 340s | 10 min | For up to 100 alerts and follow positions with a published markout reading whose turn has come (window closed plus 5 minutes, window start still inside v2's 7-day 1-minute retention; follow positions first, then the newest), read `/v2/prices-history` at 1-minute buckets, one request per item where its windows touch, three items at a time with requests at least 150 ms apart (the route is shared with the replay chart), and write each reading's v2 price and nearby price range into `markout_crosscheck` (`lib/markoutCrosscheck.ts`; rows kept 90 days). A reading is not asked again once read; a failed read again after an hour, up to four tries. Feeds the markout cross-check report in `/manage` only. No heartbeat, for the same reason as `smart positions`; the run state is kept in `config` (`markout_crosscheck_run`) and the report turns amber after 30 minutes without a run. | none |
 | `storage ledger`    | 360s      | 1 hour check; one measurement per UTC day     | Count every table's rows and measure its size with `dbstat` (the table and its indexes, one B-tree at a time), plus the free pages, the main file, the WAL, the daily backups and the free disk, into `storage_ledger` and `storage_ledger_runs` (`lib/storageLedger.ts`; kept 90 days). The measuring runs in a child process (`scripts/measure-storage.ts`, spawned by `lib/storageLedgerRun.ts`) so a large table cannot stall this process; in-process only when the child cannot start or failed three times that day. Local reads only, zero upstream. A run that fails as a whole does not mark the day and is tried again the next hour. Then, if the newest measurement shows under 20% of the disk free, one ops notification per measurement. Feeds the storage ledger in `/manage` only. No heartbeat, for the same reason as `smart positions`; the card turns amber when the newest measurement is more than 36 hours old. | none |
 | `market snapshot`   | 70s       | 5 min, 20s past the 5-minute mark             | Read the 1,000 open markets with the most 24-hour volume from gamma (`/markets/keyset?order=volume24hr`, 10 pages of 100, meter label `marketSnapshot`) into `market_latest` (one row per market) and `series_market_5m` (compact history, kept 14 days; markets expiring within 2 hours stay out of it) and log the round in `series_sweep` (`lib/marketSnapshot.ts`); ask gamma for the category of up to 40 events new to the cache; once per 10 minutes store site-wide open interest and the PUSD supply in `series_global` (`lib/seriesGlobal.ts`, meter label `globalOi`); roll finished hours into `series_market_1h` / `series_market_1d`, store the hourly category totals in `series_cat_1h`, and prune (5-minute rows after 14 days once rolled, hourly bars after 400 days, the round log after 90; `lib/seriesRollup.ts`). The four steps fail separately. A round that could not read every page stores what it read and is logged as incomplete. Research and display data only: nothing here reaches alerts, signals or `/record`. No heartbeat, for the same reason as `smart positions`; the 行情快照 card in `/manage` turns amber after 20 minutes without a complete round. | none |
+| `hourly open interest` | first mark 100s after start | 5 min, 150s past the 5-minute mark | Ask `/v2/oi?condition=` for the 60 best-ranked markets of the top 500 in `market_latest` that have no reading yet this clock hour, 3 at a time (meter label `hourlyOi`, no retry in place; at most 3 asks per market per hour; a pass stops after 8 failures or 90 seconds), and write each reading to `market_latest.oi` / `oi_at` and to the `oi` of that hour's bar in `series_market_1h` (`lib/seriesOi.ts`). Nine passes cover the set; the rest of the hour is for the ones that failed. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows how many markets were read this hour and turns amber after 90 minutes without a reading while the snapshot is running. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -898,8 +937,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 102 tables, all created and migrated when
-`lib/db.ts` opens the file (62 in `db.ts` itself, 40 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 104 tables, all created and migrated when
+`lib/db.ts` opens the file (62 in `db.ts` itself, 42 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -918,7 +957,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `settlement_watch`                          | Read again from `/v2/resolutions` within a few rounds; only when this site first saw each state (`phase_since`) is lost.                              |
 | `settlement_crosscheck`                     | Asked again from `/v2/resolutions` and `/v2/tokens`, 60 markets a round; nothing is lost.                                                             |
 | `markout_crosscheck`                        | Read again from `/v2/prices-history`, 100 items a round, but only while a window is inside v2's 7-day 1-minute retention: older comparisons are lost. |
-| `market_latest`                             | The latest snapshot row of each market in gamma's top 1,000; the next round, 5 minutes later, refills it.                                             |
+| `market_latest`                             | The latest snapshot row of each market in gamma's top 1,000; the next round refills it in 5 minutes, the hourly loop its `oi` within the hour.        |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -976,6 +1015,10 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   reading cannot be read back; a 5-minute row matters only until its hour is rolled into the bars. The dictionary
   is what the integer ids in the other tables point to, so it goes with them. Display and research only: losing
   them empties what is drawn from them and restarts the 3-day gate on the `/manage` health tab, and changes no
+  published number.
+- `series_flow_1h`, `series_flow_hour` — the hourly whale-flow buckets (kept 400 days) and the record of how far
+  each hour was read. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
+  be computed again. Display and research only: losing them empties what is drawn from them and changes no
   published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
