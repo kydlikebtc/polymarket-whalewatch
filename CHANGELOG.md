@@ -85,14 +85,16 @@ published number changes.
   minutes, and up to 2 category lookups a round while events new to the cache keep appearing.
 - **Canary.** Three new probes read what the snapshot reads, through the snapshot's own code: the volume-sorted
   list (its order, its cursor, that it still answers open markets only, and how many rows carry each field), the
-  site-wide open-interest row and the PUSD supply. 35 probes now.
+  site-wide open-interest row and the PUSD supply. 35 probes now. The job's log also ends with one line per probe:
+  the report sits above two to three thousand lines of JSON detail, out of reach wherever only the tail of a log
+  can be read.
 - **Not signals.** These are research and display readings. Nothing here writes `alerts`, and nothing reaches
   `/record`, the score, the signal bus or a push. The loop sends no heartbeat, so a stopped snapshot cannot freeze
   signal delivery; the card turns amber after 20 minutes without a complete round.
 - **Docs.** ARCHITECTURE.md (the modules, the loop table, the data model), the table and probe counts in both
   READMEs, and the `/manage` part of the feature guide.
 
-**Storage only, no public page yet.** Eight new tables (now 102); the suite is now 4200 tests across 340 files.
+**Storage only, no public page yet.** Eight new tables (now 102); the suite is now 4201 tests across 340 files.
 
 ### 2026-11-10 — Before the market snapshots: storage measured out of process, a disk alert, a log cap
 

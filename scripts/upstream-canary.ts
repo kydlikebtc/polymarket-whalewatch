@@ -19,6 +19,7 @@ import {
   fingerprint,
   renderReport,
   reportJson,
+  tailLines,
 } from "../lib/upstreamCanary";
 import { runCanary } from "../lib/upstreamCanaryProbes";
 
@@ -66,6 +67,9 @@ async function main(): Promise<number> {
     say("::group::report.json");
     say(json);
     say("::endgroup::");
+    // JSON 明细有两三千行,报告在它前面:结论在最后再打一遍,一个探针一行,只看日志
+    // 尾巴也读得到。
+    for (const line of tailLines(run)) say(line);
   }
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `${md}\n`);
