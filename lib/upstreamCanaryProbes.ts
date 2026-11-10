@@ -26,14 +26,16 @@ import { fetchLeaderboard } from "./leaderboard";
 import { fetchMarketWindow } from "./marketBrief";
 import { resolveMarketInput } from "./marketCard";
 import { fetchMarketHolders } from "./marketHolders";
+import { readTopMarkets, type TopMarketsRead } from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
 import { fetchPriceAt, fetchPriceSeries } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
-import { DEFAULT_RPCS, fetchPusdBalance } from "./pusdBalance";
+import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution } from "./resolutions";
+import { fetchGlobalOi } from "./seriesGlobal";
 import { fetchWalletBook } from "./smartPositions";
 import type { Trade } from "./types";
 import { discoverMarkets } from "./updown/discovery";
@@ -826,6 +828,27 @@ const oiProbe: Probe = {
   },
 };
 
+const globalOiProbe: Probe = {
+  id: "oi-global",
+  group: "data-api",
+  label: "GET /v2/oi(不带市场) · 全站未平仓量",
+  async run(c) {
+    const v = await fetchGlobalOi(cacheBust());
+    if (v == null) {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail(
+          "oi_global_missing",
+          "答了,但没有 condition_id 为 GLOBAL 的那一行(或者读不出它的 value):全站未平仓量曲线会断",
+        );
+      }
+    } else if (v < 1_000_000) {
+      c.warn("oi_global_small", `全站未平仓量只有 ${fmtUsd(v)},不像全站的数`);
+    } else {
+      c.info(`全站未平仓量 ${fmtUsd(v)}`);
+    }
+  },
+};
+
 const resolutionsProbe: Probe = {
   id: "resolutions",
   group: "data-api",
@@ -1022,6 +1045,139 @@ const gammaNegRiskProbe: Probe = {
     } else {
       c.info(`negRisk = ${flags[cid]}`);
     }
+  },
+};
+
+/** 全市场快照每一行都要读的字段(lib/marketSnapshot.ts)。 */
+export const GAMMA_TOP_LIST_KEYS = [
+  "conditionId",
+  "outcomes",
+  "outcomePrices",
+  "volume24hr",
+  "volumeNum",
+  "events",
+] as const;
+
+/**
+ * 按 24h 成交排序的那两页读回来之后,看快照要用的东西还在不在:顺序、游标、默认只回
+ * 开着的、每个字段读得出的比例。纯函数,探针和测试共用。
+ */
+export function topListFindings(read: TopMarketsRead): Finding[] {
+  const out: Finding[] = [];
+  const add = (severity: Severity, code: string, message: string) =>
+    out.push({ severity, code, message });
+  if (read.error) {
+    add("fail", "top_list_error", `没读完:${read.error}`);
+  }
+  if (read.closed > 0) {
+    add(
+      "fail",
+      "top_list_closed",
+      `不带 closed 也回了 ${read.closed} 个已关闭的市场:默认不再是只回开着的,快照里开着的市场会被挤掉`,
+    );
+  }
+  if (read.unreadable > 0) {
+    add(
+      "warn",
+      "top_list_unreadable",
+      `${read.unreadable} 行没有合法的 conditionId,快照会丢掉它们`,
+    );
+  }
+  const rows = read.rows;
+  const n = rows.length;
+  if (n === 0) return out;
+  if (read.duplicates > n * 0.1) {
+    add(
+      "fail",
+      "top_list_cursor",
+      `${read.raw} 行里有 ${read.duplicates} 行和前面的页重复:游标可能没生效`,
+    );
+  }
+  // 顺序:相邻两行后一行明显比前一行大的次数。两页之间成交额在变,零星几个不算。
+  let inversions = 0;
+  for (let i = 1; i < n; i++) {
+    const a = rows[i - 1].vol24;
+    const b = rows[i].vol24;
+    if (a != null && b != null && b > a * 1.05) inversions++;
+  }
+  if (inversions > n * 0.1) {
+    add(
+      "fail",
+      "top_list_order",
+      `${n} 行里有 ${inversions} 处不是从大到小:order=volume24hr 可能不认了`,
+    );
+  }
+  const share = (pick: (r: TopMarketsRead["rows"][number]) => boolean) =>
+    rows.filter(pick).length / n;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const must: [string, string, number][] = [
+    ["price", "价格(outcomePrices)", share((r) => r.price != null)],
+    ["vol24", "24h 成交(volume24hr)", share((r) => r.vol24 != null)],
+    ["vol_total", "累计成交(volumeNum)", share((r) => r.volTotal != null)],
+    ["event", "所属事件(events[0].slug)", share((r) => r.eventSlug != null)],
+    ["outcomes", "结果名(outcomes)", share((r) => r.outcome0 != null)],
+  ];
+  for (const [code, what, got] of must) {
+    if (got < 0.9) {
+      add(
+        "fail",
+        `top_list_field:${code}`,
+        `只有 ${pct(got)} 的行读得出${what}:快照的这一列会大面积是空的`,
+      );
+    }
+  }
+  const nice: [string, string, number, number][] = [
+    ["liq", "流动性(liquidityNum)", share((r) => r.liq != null), 0.5],
+    ["spread", "价差(spread)", share((r) => r.spread != null), 0.5],
+    ["end", "截止时刻(endDate)", share((r) => r.endTs != null), 0.5],
+    ["event_oi", "事件未平仓量(events[0].openInterest)", share((r) => r.eventOi != null), 0.5],
+    ["ch24h", "24h 价格变化(oneDayPriceChange)", share((r) => r.ch24h != null), 0.3],
+    ["uma", "UMA 结算进度(umaResolutionStatuses)", share((r) => r.umaStatus != null), 0.8],
+  ];
+  for (const [code, what, got, min] of nice) {
+    if (got < min) {
+      add(
+        "warn",
+        `top_list_field:${code}`,
+        `只有 ${pct(got)} 的行读得出${what}`,
+      );
+    }
+  }
+  const withFees = rows.filter((r) => r.feesEnabled);
+  const priced = withFees.filter((r) => r.feeRate != null).length;
+  if (withFees.length > 0 && priced < withFees.length * 0.9) {
+    add(
+      "warn",
+      "top_list_fees",
+      `${withFees.length} 个收费的市场里只有 ${priced} 个读得出费率(feeSchedule)`,
+    );
+  }
+  const first = rows[0].vol24;
+  const last = rows[n - 1].vol24;
+  add(
+    "info",
+    "info",
+    `前 ${n} 个开着的市场(${read.pages} 页):24h 成交第 1 名 ${first == null ? "—" : fmtUsd(first)},` +
+      `第 ${n} 名 ${last == null ? "—" : fmtUsd(last)};${rows.filter((r) => r.shortWindow).length} 个短周期盘,` +
+      `${withFees.length} 个收费,${rows.filter((r) => r.eventOi != null).length} 个带事件未平仓量`,
+  );
+  return out;
+}
+
+const gammaTopListProbe: Probe = {
+  id: "gamma-top-list",
+  group: "gamma",
+  label: "GET /markets/keyset?order=volume24hr · 全市场快照(前两页)",
+  async run(c) {
+    // 引擎一轮读 10 页;这里读两页,够验顺序、游标和字段。
+    const read = await readTopMarkets({ maxPages: 2 });
+    c.requireKeys(
+      c.firstRow(),
+      GAMMA_TOP_LIST_KEYS,
+      "按 24h 成交排序的市场行",
+    );
+    c.expectRows(read.rows.length, "按 24h 成交排序的市场");
+    for (const f of topListFindings(read)) c.add(f.severity, f.code, f.message);
   },
 };
 
@@ -1737,6 +1893,41 @@ const rpcProbe: Probe = {
   },
 };
 
+const supplyProbe: Probe = {
+  id: "rpc-supply",
+  group: "chain",
+  label: "POST eth_call · PUSD 总量",
+  // 和余额一样有两个备用 RPC:挂一个只算提醒,都挂了才失败。
+  soft: true,
+  async run(c) {
+    const failed: string[] = [];
+    let supply: number | null = null;
+    for (const rpc of DEFAULT_RPCS) {
+      const v = await fetchPusdSupply({ rpcs: [rpc] });
+      if (v == null) failed.push(new URL(rpc).host);
+      else supply = v;
+    }
+    if (supply == null) {
+      c.fail(
+        "supply_all_down",
+        `所有 RPC 都读不出 PUSD 总量(${failed.join("、")}):全站资金曲线上 PUSD 那条线会空`,
+      );
+      return;
+    }
+    if (failed.length > 0) {
+      c.warn(
+        `supply_down:${failed.join(",")}`,
+        `${failed.join("、")} 读不出 PUSD 总量,本站会退到下一个`,
+      );
+    }
+    if (supply < 1_000_000) {
+      c.warn("supply_small", `PUSD 总量只有 ${fmtUsd(supply)},不像全站的数`);
+    } else {
+      c.info(`PUSD 总量 ${fmtUsd(supply)}`);
+    }
+  },
+};
+
 const changelogProbe: Probe = {
   id: "changelog",
   group: "docs",
@@ -1787,12 +1978,14 @@ export const PROBES: Probe[] = [
   valueProbe,
   holdersProbe,
   oiProbe,
+  globalOiProbe,
   resolutionsProbe,
   fineSeriesProbe,
   combosProbe,
   gammaMarketProbe,
   gammaClosedProbe,
   gammaNegRiskProbe,
+  gammaTopListProbe,
   gammaEventsProbe,
   gammaClosedFeedProbe,
   gammaSlugProbe,
@@ -1802,6 +1995,7 @@ export const PROBES: Probe[] = [
   clobBookProbe,
   clobWsProbe,
   rpcProbe,
+  supplyProbe,
   changelogProbe,
 ];
 

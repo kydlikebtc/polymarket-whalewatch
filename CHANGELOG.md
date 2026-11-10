@@ -38,6 +38,64 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — The top 1,000 markets every five minutes, and two site-wide readings (「行情快照」)
+
+The first build step of the Coinglass-direction plan (phase 1, item ①). Gamma answers only for now: what a market's
+price, spread, liquidity or volume was an hour or a month ago cannot be asked later, and neither can site-wide open
+interest. Every page of the plan (the market table, the heat map, the calendar, the charts) needs that history, so
+the site starts keeping it. Same machine, same process, same SQLite file, as decided on 2026-11-10: no architecture
+change and no new backup. No public page reads these tables yet; the only new screen is a card on `/manage`. No
+published number changes.
+
+- **The snapshot.** Every 5 minutes, 20 seconds past the mark, the engine reads the 1,000 open markets with the
+  most 24-hour volume from gamma's keyset list (10 requests of 100 rows) and stores them twice. `market_latest`
+  holds the newest row of each market with what the list carries: both prices, bid, ask and spread, the 1-hour,
+  24-hour and 7-day price changes, volume over 24 hours, a week, a month and all time, liquidity, the event's open
+  interest, the end time, neg-risk, the fee schedule and the UMA status. `series_market_5m` holds the history, one
+  compact row per market per round: the first outcome's price, the spread, liquidity and cumulative volume. A
+  reading gamma did not send is stored as unknown, never as 0.
+- **Compact tables.** Close to 300,000 rows a day go in, so the series tables do not use the layout of the rest of
+  the database (a 66-character condition id, floats and a secondary index: 200 to 500 bytes a row). Markets are
+  integer ids from a dictionary, prices are integers in ten-thousandths, amounts are whole dollars, and the tables
+  are clustered on their key with no second index. Measured: 25 bytes per 5-minute row and 37 per hourly or daily
+  bar. From those sizes, the 5-minute rows take about 7 MB a day, so roughly 100 MB once their 14 days are full,
+  and the hourly bars a little under 1 MB a day.
+- **Hourly and daily bars.** Each finished hour is rolled into `series_market_1h` (open, high, low and close, the
+  last cumulative volume, liquidity and spread, and how many readings the hour had), and the day's bar in
+  `series_market_1d` is recomputed from the hourly ones. Volume stays cumulative, so the volume of an hour or a day
+  is the difference between two adjacent bars and a gap stays a gap. On the hour the snapshot's per-category
+  totals (markets, events, 24-hour volume, liquidity, event open interest) go into `series_cat_1h`.
+- **Retention, in batches.** 5-minute rows are kept 14 days and deleted from the head of the table one hour at a
+  time, only after their hour has been rolled. Hourly bars are kept 400 days and pruned a slice of markets at a
+  time. The log of rounds is kept 90 days. Daily bars, category totals and the site-wide readings are kept. The
+  storage ledger now lists these three periods, with the hourly bars among the archives.
+- **Short-lived markets stay out of the history.** The 5-minute, 15-minute and hourly up/down markets are in
+  `market_latest` while they trade but get no dictionary entry and no history. A couple of thousand new ones open
+  every day and each lives for minutes: stored, they would be thousands of one-point series a day and close to
+  300 MB of dictionary a year.
+- **Site-wide readings.** Every 10 minutes one row in `series_global`: Polymarket's total open interest (the row
+  `/v2/oi` answers when no market is named) and the PUSD total supply (read from the token contract through the
+  public Polygon RPCs). One failing does not block the other, and a failed reading is stored as unknown.
+- **Where it shows.** A 行情快照 card on the `/manage` 健康度 tab (`GET /api/admin/series`, admin token, local reads
+  only): the last round and whether it was complete, the share of complete rounds over the last 24 hours and 3
+  days, the two site-wide readings, how far the bars have been rolled, and this loop's upstream calls and 429s. It
+  also reads the first gate of the plan: 3 days of recording with at least 99% of the rounds complete. A round that
+  could not read all 10 pages stores what it read and counts as incomplete, with the upstream's error.
+- **Upstream cost.** 10 gamma requests per 5 minutes (2,880 a day), one `/v2/oi` request and one RPC call per 10
+  minutes, and up to 2 category lookups a round while events new to the cache keep appearing.
+- **Canary.** Three new probes read what the snapshot reads, through the snapshot's own code: the volume-sorted
+  list (its order, its cursor, that it still answers open markets only, and how many rows carry each field), the
+  site-wide open-interest row and the PUSD supply. 35 probes now. The job's log also ends with one line per probe:
+  the report sits above two to three thousand lines of JSON detail, out of reach wherever only the tail of a log
+  can be read.
+- **Not signals.** These are research and display readings. Nothing here writes `alerts`, and nothing reaches
+  `/record`, the score, the signal bus or a push. The loop sends no heartbeat, so a stopped snapshot cannot freeze
+  signal delivery; the card turns amber after 20 minutes without a complete round.
+- **Docs.** ARCHITECTURE.md (the modules, the loop table, the data model), the table and probe counts in both
+  READMEs, and the `/manage` part of the feature guide.
+
+**Storage only, no public page yet.** Eight new tables (now 102); the suite is now 4201 tests across 340 files.
+
 ### 2026-11-10 — Before the market snapshots: storage measured out of process, a disk alert, a log cap
 
 The next batches store a snapshot of the top markets every five minutes, a few hundred thousand rows a day, on the

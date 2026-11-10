@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Trade } from "./types";
 import { canaryStatus, renderReport } from "./upstreamCanary";
+import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
   PROBES,
   canonicalField,
@@ -9,6 +10,7 @@ import {
   pickMarketFixture,
   pickOpenCids,
   runCanary,
+  topListFindings,
   type Probe,
 } from "./upstreamCanaryProbes";
 import type { WsFactory, WsLike } from "./updown/recorder";
@@ -138,6 +140,33 @@ const closedFeedRow = (cid: string, agoSec: number): Row => ({
   outcomes: '["Yes","No"]',
   volumeNum: 50_000,
 });
+/** 按 24h 成交从大到小的开着的市场(全市场快照读的那份列表)。 */
+const topRow = (i: number): Row => ({
+  conditionId: `0x${(i + 1).toString(16).padStart(64, "0")}`,
+  slug: `top-${i}`,
+  question: `Top market ${i}?`,
+  outcomes: '["Yes","No"]',
+  outcomePrices: '["0.55","0.45"]',
+  clobTokenIds: '["1","2"]',
+  closed: false,
+  lastTradePrice: 0.55,
+  bestBid: 0.54,
+  bestAsk: 0.56,
+  spread: 0.02,
+  oneDayPriceChange: 0.01,
+  volume24hr: 2_000_000 - i * 10_000,
+  volumeNum: 9_000_000,
+  liquidityNum: 50_000,
+  endDate: iso(NOW + 5 * 86_400),
+  negRisk: false,
+  feesEnabled: true,
+  feeType: "politics_fees",
+  feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 },
+  umaResolutionStatuses: "[]",
+  events: [{ slug: `top-event-${i}`, title: `Top event ${i}`, openInterest: 700_000 }],
+});
+const TOP_LIST: Row[] = Array.from({ length: 150 }, (_, i) => topRow(i));
+
 const FEED_PAGE_1 = [closedFeedRow(`0x${"f".repeat(64)}`, 3_600)];
 const FEED_PAGE_2 = [closedFeedRow(`0x${"7".repeat(64)}`, 7_200)];
 
@@ -155,6 +184,11 @@ function gammaRows(
         return { id: "77", slug, tags: [{ label: "Sports" }], markets: [{ conditionId: CID }] };
       }),
     };
+  }
+  if (q.get("order") === "volume24hr") {
+    // 全市场快照的那两页:第一页 100 行带游标,第二页 50 行到头。旧路由一页就完。
+    if (keyset && q.get("after_cursor") === "top-p2") return { rows: TOP_LIST.slice(100) };
+    return { rows: TOP_LIST.slice(0, 100), next: keyset ? "top-p2" : undefined };
   }
   if (q.get("order") === "closedTime") {
     // keyset 第一页给游标、第二页是更早结算的;旧路由一页就完(页不满)。
@@ -292,7 +326,12 @@ function route(url: URL, init?: RequestInit): unknown {
           ],
         };
       }
-      if (p === "/v2/oi") return { data: [{ condition_id: CID, value: 123_456 }] };
+      if (p === "/v2/oi") {
+        // 不带市场:全站那一行。
+        return q.get("condition")
+          ? { data: [{ condition_id: CID, value: 123_456 }] }
+          : { data: [{ condition_id: "GLOBAL", value: 323_549_729.33 }] };
+      }
       if (p === "/v2/value") return { data: { proxy_wallet: q.get("user"), value: 250_000 } };
       if (p === "/v2/resolutions") {
         return { data: [{ condition_id: RESOLVED, status: "resolved", payouts: [1, 0] }] };
@@ -317,7 +356,12 @@ function route(url: URL, init?: RequestInit): unknown {
     case "polygon-bor-rpc.publicnode.com":
     case "1rpc.io":
       if (init?.method === "POST") {
-        return { jsonrpc: "2.0", id: 1, result: `0x${(1_000_000).toString(16).padStart(64, "0")}` };
+        // totalSupply() 回 5 亿,balanceOf() 回 1 美元(都是 6 位小数的原始值)。
+        const data = (
+          JSON.parse(String(init.body)) as { params: [{ data: string }] }
+        ).params[0].data;
+        const raw = data === "0x18160ddd" ? 500_000_000 * 1_000_000 : 1_000_000;
+        return { jsonrpc: "2.0", id: 1, result: `0x${raw.toString(16).padStart(64, "0")}` };
       }
       break;
   }
@@ -768,5 +812,72 @@ describe("pickMarketFixture", () => {
     );
     expect(fx?.market.txHash).toBe("0xfresh");
     expect(pickMarketFixture([t({ conditionId: "0x03" })], NOW)).toBeNull();
+  });
+});
+
+describe("topListFindings(全市场快照读的那份列表)", () => {
+  const read = (over: Partial<TopMarketsRead> = {}, rows = TOP_LIST): TopMarketsRead => ({
+    rows: rows.map((r) => parseSnapshotRow(r)!),
+    pages: 2,
+    raw: rows.length,
+    unreadable: 0,
+    closed: 0,
+    duplicates: 0,
+    complete: true,
+    error: null,
+    ...over,
+  });
+  const codes = (r: TopMarketsRead) =>
+    topListFindings(r)
+      .filter((f) => f.severity !== "info")
+      .map((f) => `${f.severity}:${f.code}`);
+
+  it("形状对的时候只有一条说明", () => {
+    const f = topListFindings(read());
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe("info");
+    expect(f[0].message).toContain("前 150 个开着的市场(2 页)");
+    expect(f[0].message).toContain("24h 成交第 1 名 $2,000,000");
+  });
+
+  it("没读完、回了已关闭的市场、游标没生效、顺序不对:都是失败", () => {
+    expect(codes(read({ error: "gamma /markets/keyset page 2: HTTP 502", complete: false }))).toEqual([
+      "fail:top_list_error",
+    ]);
+    expect(codes(read({ closed: 12 }))).toEqual(["fail:top_list_closed"]);
+    expect(codes(read({ duplicates: 40 }))).toEqual(["fail:top_list_cursor"]);
+    // 零星几个重复(两页之间成交额在变)不算。
+    expect(codes(read({ duplicates: 3 }))).toEqual([]);
+    const shuffled = TOP_LIST.map((r, i) => ({ ...r, volume24hr: i % 2 === 0 ? 1_000 : 900_000 }));
+    expect(codes(read({}, shuffled))).toEqual(["fail:top_list_order"]);
+  });
+
+  it("必读的字段大面积读不出是失败,锦上添花的字段只提醒", () => {
+    const noPrice = TOP_LIST.map((r) => ({ ...r, outcomePrices: undefined, lastTradePrice: undefined }));
+    expect(codes(read({}, noPrice))).toEqual(["fail:top_list_field:price"]);
+    const noVolume = TOP_LIST.map((r) => ({ ...r, volumeNum: undefined }));
+    expect(codes(read({}, noVolume))).toEqual(["fail:top_list_field:vol_total"]);
+    const thin = TOP_LIST.map((r) => ({
+      ...r,
+      liquidityNum: undefined,
+      umaResolutionStatuses: undefined,
+      feeSchedule: undefined,
+      events: [{ slug: (r.events as { slug: string }[])[0].slug }],
+    }));
+    expect(codes(read({}, thin))).toEqual([
+      "warn:top_list_field:liq",
+      "warn:top_list_field:event_oi",
+      "warn:top_list_field:uma",
+      "warn:top_list_fees",
+    ]);
+    expect(codes(read({ unreadable: 2 }))).toEqual(["warn:top_list_unreadable"]);
+  });
+
+  it("一行都没有:只报没读完(空列表的说法由请求层和 expectRows 给)", () => {
+    expect(
+      topListFindings(read({ error: "the list came back empty", complete: false }, [])),
+    ).toEqual([
+      { severity: "fail", code: "top_list_error", message: "没读完:the list came back empty" },
+    ]);
   });
 });

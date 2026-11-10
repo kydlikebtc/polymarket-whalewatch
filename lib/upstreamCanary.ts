@@ -850,6 +850,40 @@ export function renderReport(run: CanaryRun): string {
   return lines.join("\n");
 }
 
+/**
+ * 日志末尾的结论,一个探针一行(纯文本,不是 Markdown)。Actions 的日志里 JSON 明细有
+ * 两三千行,报告排在它前面;只读得到日志尾巴的地方(接口的 tail、手机上的 Actions 页)
+ * 翻不到报告,所以每个探针的结果和它说的话在最后再打一遍。失败的话排在前面;弃用响应头
+ * 很长,这里只说一句有,原文在报告里。
+ */
+export function tailLines(run: CanaryRun): string[] {
+  const count = (s: ProbeStatus) =>
+    run.probes.filter((p) => p.status === s).length;
+  const rank: Record<Severity, number> = { fail: 0, warn: 1, info: 2 };
+  const lines = [
+    `canary ${canaryStatus(run.probes)}: ${run.probes.length} probes ` +
+      `(fail ${count("fail")} · warn ${count("warn")} · pass ${count("pass")} · skip ${count("skip")}), ` +
+      `${run.requests} requests`,
+  ];
+  for (const p of run.probes) {
+    const said: string[] = [];
+    if (p.skipReason) said.push(p.skipReason);
+    const own = p.findings
+      .filter((f) => !f.code.startsWith(NOTICE_CODE_PREFIX))
+      .sort((a, b) => rank[a.severity] - rank[b.severity]);
+    for (const f of own) {
+      said.push(f.severity === "info" ? f.message : `[${f.severity}] ${f.message}`);
+    }
+    if (p.findings.some((f) => f.code.startsWith(NOTICE_CODE_PREFIX))) {
+      said.push("响应头带弃用提示");
+    }
+    lines.push(
+      `${p.status.padEnd(4)} ${p.id} · ${said.map(sanitizeInline).join("; ") || "—"}`,
+    );
+  }
+  return lines;
+}
+
 /** 机器可读的报告(去掉 firstRow 这种大块,留判定需要的)。 */
 export function reportJson(run: CanaryRun): unknown {
   return {

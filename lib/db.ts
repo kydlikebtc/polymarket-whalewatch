@@ -5,6 +5,7 @@ import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeUpdownSchema } from "./updown/schema";
+import { initializeSeriesSchema } from "./seriesSchema";
 
 /**
  * alerts.payload 里的 conditionId(成交告警与组告警都放在顶层),转小写;不是合法
@@ -1046,6 +1047,7 @@ export function openDb(path = "data.sqlite") {
   initializeBillingSchema(db);
   initializeNotificationsSchema(db);
   initializeUpdownSchema(db);
+  initializeSeriesSchema(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;

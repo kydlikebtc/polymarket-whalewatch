@@ -18,18 +18,15 @@ export const DEFAULT_RPCS = [
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
+// totalSupply() selector.
+const TOTAL_SUPPLY = "0x18160ddd";
+
 /**
- * Current PUSD balance of a wallet in USD, or null when the address is
- * malformed or every RPC fails. Balances move constantly — no caching here;
- * callers decide their own freshness policy.
+ * One read-only `eth_call` against the PUSD contract, tried on each RPC in
+ * order. Returns the raw uint256, or null when every RPC fails (HTTP error,
+ * RPC-level error object, timeout, unparsable result).
  */
-export async function fetchPusdBalance(
-  wallet: string,
-  opts: { rpcs?: string[] } = {},
-): Promise<number | null> {
-  const { rpcs = DEFAULT_RPCS } = opts;
-  if (!ADDRESS_RE.test(wallet)) return null;
-  const data = BALANCE_OF + wallet.toLowerCase().slice(2).padStart(64, "0");
+async function callPusd(data: string, rpcs: string[]): Promise<bigint | null> {
   for (const rpc of rpcs) {
     try {
       const res = await fetch(rpc, {
@@ -45,14 +42,48 @@ export async function fetchPusdBalance(
       });
       if (!res.ok) continue;
       const json = (await res.json()) as { result?: unknown };
-      if (typeof json.result !== "string" || !json.result.startsWith("0x")) {
-        continue; // RPC-level error object → try the next endpoint
+      if (
+        typeof json.result !== "string" ||
+        !/^0x[0-9a-fA-F]+$/.test(json.result)
+      ) {
+        continue; // RPC-level error object or an empty "0x" → try the next endpoint
       }
-      return Number(BigInt(json.result)) / DECIMALS;
+      return BigInt(json.result);
     } catch {
       // Timeout / network / parse — fall through to the next RPC.
     }
   }
-  console.warn(`[pusdBalance] all RPCs failed for ${wallet}`);
   return null;
+}
+
+/**
+ * Current PUSD balance of a wallet in USD, or null when the address is
+ * malformed or every RPC fails. Balances move constantly — no caching here;
+ * callers decide their own freshness policy.
+ */
+export async function fetchPusdBalance(
+  wallet: string,
+  opts: { rpcs?: string[] } = {},
+): Promise<number | null> {
+  const { rpcs = DEFAULT_RPCS } = opts;
+  if (!ADDRESS_RE.test(wallet)) return null;
+  const data = BALANCE_OF + wallet.toLowerCase().slice(2).padStart(64, "0");
+  const raw = await callPusd(data, rpcs);
+  if (raw == null) {
+    console.warn(`[pusdBalance] all RPCs failed for ${wallet}`);
+    return null;
+  }
+  return Number(raw) / DECIMALS;
+}
+
+/**
+ * PUSD in existence right now, in USD: `totalSupply()` of the contract — the
+ * collateral behind open positions plus the cash sitting idle in wallets.
+ * Null when every RPC fails — never 0, an unknown supply is not an empty one.
+ */
+export async function fetchPusdSupply(
+  opts: { rpcs?: string[] } = {},
+): Promise<number | null> {
+  const raw = await callPusd(TOTAL_SUPPLY, opts.rpcs ?? DEFAULT_RPCS);
+  return raw == null ? null : Number(raw) / DECIMALS;
 }

@@ -68,6 +68,18 @@ import {
 import { MARKOUT_RULES, runMarkoutCrosscheck } from "../lib/markoutCrosscheck";
 import { maybeDiskAlert } from "../lib/storageLedger";
 import { createStorageMeasurer } from "../lib/storageLedgerRun";
+import {
+  fillSweepCategories,
+  runMarketSweep,
+  sweepLogLine,
+  SWEEP_STEP_SEC,
+} from "../lib/marketSnapshot";
+import { recordGlobalSeries } from "../lib/seriesGlobal";
+import {
+  hourOf as seriesHourOf,
+  rollupLogLine,
+  runSeriesRollup,
+} from "../lib/seriesRollup";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1059,6 +1071,63 @@ export function startAlertEngine(): void {
   }
   // 360s 首跑:排在 markout 价格源核对(340s)之后。
   setTimeout(storageLedgerLoop, 360_000);
+
+  // --- 行情快照(Coinglass 方向第一期,2026-11-10) ------------------------------
+  // 每 5 分钟把 gamma 上按 24h 成交排前 1,000 的开着的市场读一遍(10 次请求),存进
+  // market_latest(每个市场最新一行,以后的总表读它)和 series_market_5m(紧凑历史,
+  // lib/marketSnapshot.ts);每 10 分钟存一行全站未平仓量和 PUSD 总量
+  // (lib/seriesGlobal.ts,各一次请求);再把过完的小时卷成小时线、日线并分批清理
+  // (lib/seriesRollup.ts,纯本地)。分类只读本地缓存,缺的每轮最多补查 40 个事件。
+  //
+  // 对齐到每个 5 分钟格的第 20 秒,不随这一轮花了多久漂:历史里的缺口只该是引擎没在跑
+  // 或者上游没答上来。四步各自 try/catch,一步出错不拦后面的步。完整的一轮每小时只记
+  // 一行日志(每个整点后的第一轮),不完整的每一轮都记。
+  //
+  // **刻意不打心跳**,理由与持仓快照相同:只喂展示页,不该一停就让 /api/health 变 503。
+  // 运行状态在 /manage「健康度」页的行情快照卡上(每一轮都记在 series_sweep 里)。
+  const SNAPSHOT_OFFSET_MS = 20_000;
+  const untilNextSweep = () => {
+    const step = SWEEP_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    return ms < SNAPSHOT_OFFSET_MS
+      ? SNAPSHOT_OFFSET_MS - ms
+      : step - ms + SNAPSHOT_OFFSET_MS;
+  };
+  let lastSweepLogHour = -1;
+  async function marketSnapshotLoop() {
+    try {
+      const r = await runMarketSweep(db);
+      if (!r.skipped) {
+        if (!r.complete) {
+          console.warn(sweepLogLine(r));
+        } else if (seriesHourOf(r.slot) !== lastSweepLogHour) {
+          lastSweepLogHour = seriesHourOf(r.slot);
+          console.log(sweepLogLine(r));
+        }
+      }
+    } catch (e) {
+      console.error("[engine] market snapshot failed", e);
+    }
+    try {
+      await fillSweepCategories(db);
+    } catch (e) {
+      console.error("[engine] snapshot category lookup failed", e);
+    }
+    try {
+      await recordGlobalSeries(db);
+    } catch (e) {
+      console.error("[engine] global series failed", e);
+    }
+    try {
+      const line = rollupLogLine(await runSeriesRollup(db));
+      if (line) console.log(line);
+    } catch (e) {
+      console.error("[engine] series rollup failed", e);
+    }
+    setTimeout(marketSnapshotLoop, untilNextSweep());
+  }
+  // 70s 首跑:让开启动时告警、涨跌盘、共识、证据回填几条循环的第一轮。
+  setTimeout(marketSnapshotLoop, 70_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

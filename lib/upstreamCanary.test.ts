@@ -19,6 +19,7 @@ import {
   parseChangelog,
   parseChangelogDate,
   renderReport,
+  tailLines,
   reportJson,
   routeOf,
   sanitizeInline,
@@ -524,6 +525,37 @@ describe("verdict, fingerprint and report", () => {
       "| gamma · GET /events · 涨跌盘发现 | 失败 | 没答上来<br>当前窗口没找到:涨跌模拟单会停<br>慢 |",
       "| 官方变更日志 · docs.polymarket.com/changelog | 提醒 | 新条目 ＠someone / x |",
     ]);
+  });
+
+  it("tailLines:日志末尾一个探针一行,失败的话在前,弃用响应头只说一句", () => {
+    const noisy = probe({
+      id: "gamma-top-list",
+      group: "gamma",
+      label: "GET /markets/keyset",
+      status: "warn",
+      findings: [
+        { severity: "info", code: "info", message: "前 200 个开着的市场" },
+        { severity: "warn", code: "notice:Sunset", message: "Sunset: Wed, 04 Nov 2026" },
+        { severity: "warn", code: "top_list_fees", message: "费率读不出 | 看一下" },
+      ],
+    });
+    const lines = tailLines({
+      startedAt: 0,
+      finishedAt: 0,
+      probes: [failing, noisy, skipped, probe({ id: "status" })],
+      requests: 9,
+    });
+    expect(lines[0]).toBe(
+      "canary fail: 4 probes (fail 1 · warn 1 · pass 1 · skip 1), 9 requests",
+    );
+    expect(lines[1]).toBe("fail trades · [fail] 答 HTTP 410; 最新一笔在 3 分钟前");
+    expect(lines[2]).toBe(
+      "warn gamma-top-list · [warn] 费率读不出 / 看一下; 前 200 个开着的市场; 响应头带弃用提示",
+    );
+    expect(lines[3].startsWith("skip ")).toBe(true);
+    expect(lines[3]).toContain(skipped.skipReason as string);
+    expect(lines[4]).toBe("pass status · —");
+    expect(lines).toHaveLength(5);
   });
 
   it("sanitizes text that would break a table or ping someone", () => {

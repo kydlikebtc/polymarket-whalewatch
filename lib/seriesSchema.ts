@@ -1,0 +1,172 @@
+import type { DB } from "./db";
+
+// 行情序列的表(Coinglass 方向第一期,2026-11-10)。
+//
+// 每 5 分钟把 gamma 上按 24h 成交排前 1,000 的市场存一轮快照,一天近 30 万行,而引擎、
+// 网站和库都在同一个进程、同一个文件里(2026-11-10 定的:不改架构)。所以这几张表不照
+// 仓库里别的表那样写(66 个字符的 condition_id、REAL、再加一个二级索引,实测一行
+// 200–500 字节),而是:
+//
+//   - 市场用整数 id(series_market 这张字典),不重复存 condition_id;
+//   - 价格和价差存万分之一的整数(0.5 → 5000),金额存整美元;
+//   - WITHOUT ROWID,行直接按主键聚在一起,不另建二级索引;
+//   - 没有读数的列是 NULL,不是 0。
+//
+// 实测(SQLite 3.53,4 KB 页,VACUUM 之后):5 分钟快照一行 25 字节,小时线和日线一行
+// 37 字节。5 分钟快照一天约 7 MB,留 14 天;小时线一天不到 1 MB,留 400 天;日线一直留。
+//
+// 聚簇键跟着读法走:
+//   - series_market_5m 按 (ts, market_id):每轮 1,000 行追加在尾部,只碰十来页;清理是
+//     从头部按时间整段删;把一小时卷成小时线也是一段连续的扫描。要是按 (market_id, ts)
+//     聚,每轮 1,000 行落在 1,000 个不同的页上,一天多写出几个 GB 的 WAL。
+//   - series_market_1h / _1d 按 (market_id, ts):它们一小时、一天才写一次,而读的都是
+//     「这个市场的一段」(市场卡的图、接口里的市场历史),一个市场的行挨在一起。
+//
+// 各列的口径:
+//   - series_market_5m / _1h / _1d 的 vol 都是**累计成交**(gamma 的 volumeNum,整美元),
+//     是这个桶里最后一个读数。某一小时、某一天成交了多少 = 相邻两行相减;中间缺了行
+//     (市场掉出前 1,000、引擎停过)就是不知道,不是 0,也不能把一段空档的量算到一个桶上。
+//   - _1h / _1d 的 o / h / l / c 是第一个结果的价格在这个桶里的开、高、低、收;liq、spread
+//     是桶里最后一个读数;n 是这个桶里有几个 5 分钟读数(小时线满的是 12)。
+//   - _1h / _1d 的 oi 是单个市场的未平仓量(整美元),由逐小时未平仓量那条循环写,行情
+//     快照不碰它。
+//   - series_cat_1h 是每个整点拍一次的分品类合计(当时开着的前 1,000 个市场):市场数、
+//     事件数、24h 成交、流动性、事件未平仓量(同一个事件只算一次)。category、
+//     subcategory 为 '' 表示没有。
+//   - series_global 是全站读数:未平仓量(/v2/oi 的 GLOBAL 行)和 PUSD 总量,每 10 分钟
+//     一行。
+//   - series_sweep 是每一轮快照的流水(读了几页、几个市场、完整不完整),「三天、99%
+//     完整」那道关卡读它。
+//   - market_latest 是每个市场最新的一行(宽表,REAL),页面读它;一天没再进前 1,000 的
+//     市场删掉,所以它有界(一两千行),不用紧凑写法。
+//
+// 都是上游不给历史的读数:5 分钟快照卷进小时线之后才删,小时线、日线、分品类、全站这
+// 几张删了就补不回来。只给展示页和数据接口读,不进战绩、评分、信号和推送。
+//
+// 建表语句是 IF NOT EXISTS,稳态下 openDb 不写库(每个请求都会走到这里)。
+
+export function initializeSeriesSchema(db: DB): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS series_market (
+      id INTEGER PRIMARY KEY,
+      condition_id TEXT NOT NULL UNIQUE,
+      slug TEXT,
+      title TEXT,
+      event_slug TEXT,
+      outcome0 TEXT,
+      outcome1 TEXT,
+      end_ts INTEGER,
+      first_seen INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS series_market_5m (
+      ts INTEGER NOT NULL,
+      market_id INTEGER NOT NULL,
+      price INTEGER,
+      spread INTEGER,
+      liq INTEGER,
+      vol INTEGER,
+      PRIMARY KEY (ts, market_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_market_1h (
+      market_id INTEGER NOT NULL,
+      ts INTEGER NOT NULL,
+      o INTEGER,
+      h INTEGER,
+      l INTEGER,
+      c INTEGER,
+      vol INTEGER,
+      liq INTEGER,
+      spread INTEGER,
+      oi INTEGER,
+      n INTEGER NOT NULL,
+      PRIMARY KEY (market_id, ts)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_market_1d (
+      market_id INTEGER NOT NULL,
+      ts INTEGER NOT NULL,
+      o INTEGER,
+      h INTEGER,
+      l INTEGER,
+      c INTEGER,
+      vol INTEGER,
+      liq INTEGER,
+      spread INTEGER,
+      oi INTEGER,
+      n INTEGER NOT NULL,
+      PRIMARY KEY (market_id, ts)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_cat_1h (
+      ts INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      subcategory TEXT NOT NULL,
+      markets INTEGER NOT NULL,
+      events INTEGER NOT NULL,
+      vol24 INTEGER,
+      liq INTEGER,
+      oi INTEGER,
+      PRIMARY KEY (ts, category, subcategory)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS series_global (
+      ts INTEGER PRIMARY KEY,
+      oi INTEGER,
+      pusd INTEGER,
+      read_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS series_sweep (
+      ts INTEGER PRIMARY KEY,
+      started_at INTEGER NOT NULL,
+      ms INTEGER NOT NULL,
+      pages INTEGER NOT NULL,
+      listed INTEGER NOT NULL,
+      stored INTEGER NOT NULL,
+      complete INTEGER NOT NULL,
+      error TEXT
+    );
+    CREATE TABLE IF NOT EXISTS market_latest (
+      condition_id TEXT PRIMARY KEY,
+      market_id INTEGER,
+      rank INTEGER NOT NULL,
+      seen_at INTEGER NOT NULL,
+      slug TEXT,
+      title TEXT,
+      event_slug TEXT,
+      event_title TEXT,
+      series_slug TEXT,
+      category TEXT,
+      subcategory TEXT,
+      outcome0 TEXT,
+      outcome1 TEXT,
+      price REAL,
+      price1 REAL,
+      last_trade REAL,
+      bid REAL,
+      ask REAL,
+      spread REAL,
+      ch1h REAL,
+      ch24h REAL,
+      ch7d REAL,
+      vol24 REAL,
+      vol1w REAL,
+      vol1m REAL,
+      vol_total REAL,
+      liq REAL,
+      event_oi REAL,
+      event_vol24 REAL,
+      event_liq REAL,
+      oi REAL,
+      oi_at INTEGER,
+      end_ts INTEGER,
+      start_ts INTEGER,
+      neg_risk INTEGER NOT NULL DEFAULT 0,
+      accepting INTEGER NOT NULL DEFAULT 1,
+      short_window INTEGER NOT NULL DEFAULT 0,
+      fees_enabled INTEGER NOT NULL DEFAULT 0,
+      fee_rate REAL,
+      fee_exponent REAL,
+      fee_type TEXT,
+      uma_status TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_market_latest_seen ON market_latest(seen_at);
+  `);
+}
