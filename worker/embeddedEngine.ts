@@ -82,6 +82,12 @@ import {
   rollupLogLine,
   runSeriesRollup,
 } from "../lib/seriesRollup";
+import {
+  runWipeoutPass,
+  WIPEOUT_STEP_SEC,
+  wipeoutHourLine,
+  wipeoutWarnLine,
+} from "../lib/settleWipeout";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1207,6 +1213,48 @@ export function startAlertEngine(): void {
     setTimeout(hourlyOiLoop, untilNextOiPass());
   }
   setTimeout(hourlyOiLoop, untilNextOiPass(100_000));
+
+  // --- 结算清零记录(Coinglass 方向第一期 ③,2026-11-10) --------------------------
+  // 预测市场里最接近「爆仓」的是结算:输的一侧建仓花的钱归零。每 10 分钟从 gamma 按结算
+  // 时刻列出新结算的市场(累计成交 $100,000 以上、一赢一输、不是短周期盘),给还没记的各
+  // 问一次 /v2/holders,把输的一侧前 100 名持有人的人数、份额、建仓成本记成一行
+  // settle_wipeout,清零最多的 10 个钱包记进 settle_wipeout_loser(lib/settleWipeout.ts)。
+  // 平时一轮是 1 次列表请求加一两次持有人请求;落后时一轮最多读 30 个市场。
+  //
+  // 排在每个 10 分钟格的第 270 秒:让开行情快照(每 5 分钟的第 20 秒)和逐小时未平仓量
+  // (第 150 秒起,最多 90 秒)。首轮等到启动 130 秒之后的第一个这样的时刻:行情快照的
+  // 第一轮已经跑完,市场字典里有 id 可对。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。记了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:有没读成的、放弃的、漏了一段的轮次每轮一行警告;每小时一行上一小时记了多少。
+  const WIPEOUT_OFFSET_MS = 270_000;
+  const untilNextWipeoutPass = (notBeforeMs = 0) => {
+    const step = WIPEOUT_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < WIPEOUT_OFFSET_MS
+        ? WIPEOUT_OFFSET_MS - ms
+        : step - ms + WIPEOUT_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastWipeoutLogHour = -1;
+  async function wipeoutLoop() {
+    try {
+      const warn = wipeoutWarnLine(await runWipeoutPass(db));
+      if (warn) console.warn(warn);
+      const hour = seriesHourOf(Math.floor(Date.now() / 1000)) - 3600;
+      if (hour !== lastWipeoutLogHour) {
+        lastWipeoutLogHour = hour;
+        const line = wipeoutHourLine(db, hour);
+        if (line) console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] settlement wipe-out failed", e);
+    }
+    setTimeout(wipeoutLoop, untilNextWipeoutPass());
+  }
+  setTimeout(wipeoutLoop, untilNextWipeoutPass(130_000));
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

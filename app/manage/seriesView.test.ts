@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { FLOW_FLOOR_USD, FLOW_SETTLE_SEC } from "../../lib/flowBuckets";
+import { HOLDERS_PER_SIDE } from "../../lib/marketHolders";
 import { SWEEP_STEP_SEC } from "../../lib/marketSnapshot";
 import { HOURLY_OI_PER_PASS, HOURLY_OI_TOP } from "../../lib/seriesOi";
 import type { SeriesStatus, SweepWindow } from "../../lib/seriesStatus";
+import {
+  WIPEOUT_BACKFILL_SEC,
+  WIPEOUT_MIN_VOLUME_USD,
+  WIPEOUT_STEP_SEC,
+} from "../../lib/settleWipeout";
 import {
   agoText,
   durationText,
@@ -16,6 +22,7 @@ import {
   utcStamp,
   windowLine,
   windowName,
+  wipeoutLine,
 } from "./seriesView";
 
 const win = (over: Partial<SweepWindow>): SweepWindow => ({
@@ -245,5 +252,96 @@ describe("flowLine", () => {
   it("文案里的 $2,000、10 分钟和代码里的常量是同一个数", () => {
     expect(FLOW_FLOOR_USD).toBe(2_000);
     expect(FLOW_SETTLE_SEC).toBe(10 * 60);
+  });
+});
+
+describe("wipeoutLine", () => {
+  const NOW = Date.UTC(2026, 10, 10, 6, 0, 0) / 1000;
+  const wipeout = (
+    over: Partial<SeriesStatus["wipeout"]>,
+  ): SeriesStatus["wipeout"] => ({
+    lastRunAt: NOW - 90,
+    since: NOW - 24 * 3600,
+    gaps: 0,
+    lastGap: null,
+    markets24h: 212,
+    unreadable24h: 0,
+    cost24h: 18_400_000,
+    withHolders24h: 205,
+    lastClosedAt: NOW - 7 * 60,
+    ...over,
+  });
+  const HEAD =
+    "结算清零记录（累计成交 $100,000 以上的市场结算后，输的一侧按份额排的前 100 名持有人）：";
+  const TAIL = "每 10 分钟查一次新结算的市场。";
+
+  it("近 24 小时记了几个、清零了多少成本,最近一个是多久以前结算的,记录从哪里记起", () => {
+    expect(wipeoutLine(wipeout({}), NOW)).toBe(
+      `${HEAD}近 24 小时结算的市场记了 212 个，名单里清零的建仓成本合计 $18.4M。` +
+        `最近记到的一个：7 分钟前结算。记录从 11-09 06:00 UTC 之后结算的市场记起。${TAIL}`,
+    );
+  });
+
+  it("有没读到名单的市场就说几个", () => {
+    expect(wipeoutLine(wipeout({ unreadable24h: 2 }), NOW)).toContain(
+      "名单里清零的建仓成本合计 $18.4M，其中 2 个没读到名单。",
+    );
+  });
+
+  it("中间有没列到的一段就说有几段、最近是哪一段", () => {
+    expect(
+      wipeoutLine(
+        wipeout({
+          since: NOW - 30 * 86_400,
+          gaps: 2,
+          lastGap: { from: NOW - 5 * 86_400, to: NOW - 86_400 - 1800 },
+        }),
+        NOW,
+      ),
+    ).toContain(
+      "记录从 10-11 06:00 UTC 之后结算的市场记起，中间有 2 段没列到（最近一段是 11-05 06:00 到 11-09 05:30 UTC 之间结算的：引擎停得太久，结算列表翻不到那么早）。",
+    );
+  });
+
+  it("近 24 小时没有记到的;表里一行都还没有", () => {
+    expect(
+      wipeoutLine(wipeout({ markets24h: 0, cost24h: 0 }), NOW + 3 * 86_400),
+    ).toBe(
+      `${HEAD}近 24 小时结算的市场里还没有记到的。最近记到的一个：3 天前结算。` +
+        `记录从 11-09 06:00 UTC 之后结算的市场记起。${TAIL}`,
+    );
+    expect(
+      wipeoutLine(
+        wipeout({ markets24h: 0, cost24h: 0, lastClosedAt: null }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}近 24 小时结算的市场里还没有记到的。` +
+        `记录从 11-09 06:00 UTC 之后结算的市场记起。${TAIL}`,
+    );
+  });
+
+  it("还没跑过", () => {
+    expect(
+      wipeoutLine(
+        wipeout({
+          lastRunAt: null,
+          since: null,
+          markets24h: 0,
+          cost24h: 0,
+          lastClosedAt: null,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮，往回补 24 小时，之后每 10 分钟查一次新结算的市场。`,
+    );
+  });
+
+  it("文案里的 $100,000、前 100 名、10 分钟、24 小时和代码里的常量是同一个数", () => {
+    expect(WIPEOUT_MIN_VOLUME_USD).toBe(100_000);
+    expect(HOLDERS_PER_SIDE).toBe(100);
+    expect(WIPEOUT_STEP_SEC).toBe(10 * 60);
+    expect(WIPEOUT_BACKFILL_SEC).toBe(24 * 3600);
   });
 });

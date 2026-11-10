@@ -169,6 +169,44 @@ export function flowLine(f: SeriesStatus["flow"]): string {
   );
 }
 
+/**
+ * 结算清零记录的一句话:近 24 小时结算的市场记了几个、名单里清零了多少成本,记录从哪里
+ * 开始、中间缺不缺。$100,000、前 100 名、10 分钟、往回补 24 小时是 lib/settleWipeout.ts
+ * 和 lib/marketHolders.ts 的常量,测试里对着。
+ */
+export function wipeoutLine(
+  w: SeriesStatus["wipeout"],
+  nowSec: number,
+): string {
+  const head =
+    "结算清零记录（累计成交 $100,000 以上的市场结算后，输的一侧按份额排的前 100 名持有人）：";
+  if (w.lastRunAt == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮，往回补 24 小时，之后每 10 分钟查一次新结算的市场。`;
+  }
+  const day =
+    w.markets24h === 0
+      ? "近 24 小时结算的市场里还没有记到的。"
+      : `近 24 小时结算的市场记了 ${count(w.markets24h)} 个，` +
+        `名单里清零的建仓成本合计 ${usdCompact(w.cost24h)}` +
+        (w.unreadable24h > 0
+          ? `，其中 ${count(w.unreadable24h)} 个没读到名单`
+          : "") +
+        "。";
+  const last =
+    w.lastClosedAt != null
+      ? `最近记到的一个：${agoText(Math.max(0, nowSec - w.lastClosedAt))}结算。`
+      : "";
+  const gap = w.lastGap
+    ? `，中间有 ${count(w.gaps)} 段没列到（最近一段是 ${utcStamp(w.lastGap.from)} 到 ` +
+      `${utcStamp(w.lastGap.to)} UTC 之间结算的：引擎停得太久，结算列表翻不到那么早）`
+    : "";
+  const since =
+    w.since != null
+      ? `记录从 ${utcStamp(w.since)} UTC 之后结算的市场记起${gap}。`
+      : "";
+  return `${head}${day}${last}${since}每 10 分钟查一次新结算的市场。`;
+}
+
 /** 这条循环近 24 小时问了上游几次、被限流几次。 */
 export function upstreamLine(u: SeriesStatus["upstream"]): string {
   if (u.length === 0) return "近 24 小时还没有这条循环的上游调用记录。";

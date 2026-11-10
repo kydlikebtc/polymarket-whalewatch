@@ -7,6 +7,7 @@ import { openDb, type DB } from "./db";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { SERIES_1H_KEEP_DAYS } from "./seriesRollup";
+import { WIPEOUT_LOSER_KEEP_DAYS } from "./settleWipeout";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import {
   DISK_ALERT_DAY_KEY,
@@ -554,7 +555,7 @@ describe("RETENTION_RULES", () => {
     }
   });
 
-  it("存档表排在最前:规划里点名的三张,加上行情小时线和大单资金流;保留期取各自模块的常量", () => {
+  it("存档表排在最前:规划里点名的三张,加上行情小时线、大单资金流、结算清零的钱包明细;保留期取各自模块的常量", () => {
     expect(
       RETENTION_RULES.filter((r) => r.archive).map((r) => [
         r.table,
@@ -566,6 +567,7 @@ describe("RETENTION_RULES", () => {
       ["market_oi", OI_KEEP_DAYS],
       ["series_market_1h", SERIES_1H_KEEP_DAYS],
       ["series_flow_1h", FLOW_KEEP_DAYS],
+      ["settle_wipeout_loser", WIPEOUT_LOSER_KEEP_DAYS],
     ]);
     expect([
       DAILY_KEEP_DAYS,
@@ -573,7 +575,8 @@ describe("RETENTION_RULES", () => {
       OI_KEEP_DAYS,
       SERIES_1H_KEEP_DAYS,
       FLOW_KEEP_DAYS,
-    ]).toEqual([180, 90, 35, 400, 400]);
+      WIPEOUT_LOSER_KEEP_DAYS,
+    ]).toEqual([180, 90, 35, 400, 400, 400]);
     // 存档表都在非存档表前面。
     const firstPlain = RETENTION_RULES.findIndex((r) => !r.archive);
     expect(RETENTION_RULES.slice(firstPlain).some((r) => r.archive)).toBe(
@@ -586,6 +589,12 @@ describe("RETENTION_RULES", () => {
       RETENTION_RULES.find((r) => r.table === table)?.keepDays;
     expect(keep("series_market_5m")).toBe(14);
     expect(keep("series_sweep")).toBe(90);
+  });
+
+  it("结算清零记录:钱包明细有保留期,每个市场的那一行汇总不登记(一直留)", () => {
+    const tables = RETENTION_RULES.map((r) => r.table);
+    expect(tables).toContain("settle_wipeout_loser");
+    expect(tables).not.toContain("settle_wipeout");
   });
 
   it("资金流每个小时的流水和小时桶留一样久", () => {

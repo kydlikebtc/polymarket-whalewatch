@@ -41,7 +41,7 @@ jobs:
   probe:
     name: probe upstream contracts
     runs-on: ubuntu-latest
-    # 35 个探针、60 来次请求,正常一分钟内跑完;每个探针自己有 90 秒上限。
+    # 36 个探针、60 来次请求,正常一分钟内跑完;每个探针自己有 90 秒上限。
     timeout-minutes: 20
     outputs:
       status: ${{ steps.canary.outputs.status }}

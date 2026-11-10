@@ -170,6 +170,62 @@ const TOP_LIST: Row[] = Array.from({ length: 150 }, (_, i) => topRow(i));
 const FEED_PAGE_1 = [closedFeedRow(`0x${"f".repeat(64)}`, 3_600)];
 const FEED_PAGE_2 = [closedFeedRow(`0x${"7".repeat(64)}`, 7_200)];
 
+// 结算清零记录读的那份列表(累计成交 $100,000 以上):一个刚结算的(探针不拿它判)、
+// 一个结算满一小时的,第二个结果赢。
+const SETTLED = `0x${"5".repeat(64)}`;
+const settledRow = (cid: string, agoSec: number): Row => ({
+  conditionId: cid,
+  slug: "settled-one",
+  question: "Settled one?",
+  closed: true,
+  closedTime: iso(NOW - agoSec),
+  endDate: iso(NOW - agoSec - 86_400),
+  outcomes: '["Yes","No"]',
+  outcomePrices: '["0","1"]',
+  clobTokenIds: '["771","772"]',
+  volumeNum: 250_000,
+  negRisk: false,
+  umaResolutionStatus: "resolved",
+  events: [{ slug: "settled", title: "Settled" }],
+});
+const SETTLED_FEED = [settledRow(`0x${"6".repeat(64)}`, 120), settledRow(SETTLED, 3_600)];
+/** 结算后的持有人:输的一侧(第一个结果)现价 0、成本还在;赢的一侧现价 1。 */
+const SETTLED_HOLDERS = {
+  data: [
+    {
+      token_id: "771",
+      holders: [
+        {
+          proxy_wallet: WALLET,
+          amount: 10_000,
+          outcome_index: 0,
+          avg_price: 0.4,
+          entry_cost_usdc: 4_000,
+          current_price: 0,
+          current_value: 0,
+          unrealized_pnl: -4_000,
+        },
+      ],
+    },
+    {
+      token_id: "772",
+      holders: [
+        {
+          proxy_wallet: LB,
+          amount: 300,
+          outcome_index: 1,
+          avg_price: 0.5,
+          entry_cost_usdc: 150,
+          current_price: 1,
+          current_value: 300,
+          unrealized_pnl: 150,
+        },
+      ],
+    },
+  ],
+  pagination: { has_more: false, next_cursor: null },
+};
+
 function gammaRows(
   kind: "markets" | "events",
   q: URLSearchParams,
@@ -191,6 +247,8 @@ function gammaRows(
     return { rows: TOP_LIST.slice(0, 100), next: keyset ? "top-p2" : undefined };
   }
   if (q.get("order") === "closedTime") {
+    // 结算清零记录的列表(成交下限 $100,000):一页到头。
+    if (Number(q.get("volume_num_min") ?? 0) >= 100_000) return { rows: SETTLED_FEED };
     // keyset 第一页给游标、第二页是更早结算的;旧路由一页就完(页不满)。
     if (keyset && q.get("after_cursor") === "feed-p2") return { rows: FEED_PAGE_2 };
     return { rows: FEED_PAGE_1, next: keyset ? "feed-p2" : undefined };
@@ -319,6 +377,7 @@ function route(url: URL, init?: RequestInit): unknown {
         return { data: { points: [{ t: NOW - 86_400, trade_pnl: 1_000, economic_pnl: 1_100 }] } };
       }
       if (p === "/v2/holders") {
+        if (q.get("condition") === SETTLED) return SETTLED_HOLDERS;
         return {
           data: [
             { token_id: "111", holders: [{ proxy_wallet: WALLET, amount: 10_000, outcome_index: 0 }] },
@@ -515,6 +574,115 @@ describe("runCanary against a fake upstream", () => {
       ["ok", "pass"],
     ]);
     expect(run.probes[0].findings[0].code).toBe("timeout");
+  });
+});
+
+describe("holders-resolved(结算清零记录靠的那条上游行为)", () => {
+  const probes = PROBES.filter((p) => p.id === "holders-resolved");
+  /** 假上游,但已结算市场的持有人换一个答法。 */
+  const withHolders = (answer: () => Response): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/v2/holders" && url.searchParams.get("condition") === SETTLED) {
+        return answer();
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+  const run = async (f: typeof fetch) => (await runCanary({ fetch: f, probes, gapMs: 0 })).probes[0];
+  const holder = (over: Record<string, unknown>) => ({
+    ...SETTLED_HOLDERS.data[0].holders[0],
+    ...over,
+  });
+
+  it("读得到输的一侧的持有人和成本:通过,只问结算满 30 分钟的市场", async () => {
+    const p = await run(fakeFetch);
+    expect(p.status).toBe("pass");
+    expect(p.findings.map((f) => f.code)).toEqual(["info"]);
+    expect(p.findings[0].message).toContain("1 个已结算的市场里 1 个读到了");
+    expect(p.findings[0].message).toContain("$4,000");
+    const asked = p.exchanges.map((e) => new URL(e.rawUrl));
+    expect(asked.map((u) => u.pathname)).toEqual(["/markets/keyset", "/v2/holders"]);
+    expect(asked[0].searchParams.get("volume_num_min")).toBe("100000");
+    expect(asked[1].searchParams.get("condition")).toBe(SETTLED);
+    expect(asked[1].searchParams.get("include_pnl")).toBe("true");
+  });
+
+  it("只给赢的一侧:失败(记录会一行行记成 0 人)", async () => {
+    const p = await run(
+      withHolders(() => json({ data: [SETTLED_HOLDERS.data[1]] })),
+    );
+    expect(p.status).toBe("fail");
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_losers_gone"]);
+  });
+
+  it("一边都不给:失败", async () => {
+    const p = await run(withHolders(() => json({ data: [] })));
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_holders_gone"]);
+  });
+
+  it("输的一侧还列着人,但没有成本字段:失败,并点出缺的字段", async () => {
+    const bare = { proxy_wallet: WALLET, amount: 10_000, outcome_index: 0 };
+    const p = await run(
+      withHolders(() => json({ data: [{ token_id: "771", holders: [bare] }] })),
+    );
+    expect(p.status).toBe("fail");
+    expect(p.findings.map((f) => f.code)).toEqual([
+      "missing:entry_cost_usdc,current_value",
+      "wipeout_cost_gone",
+    ]);
+  });
+
+  it("结算满 30 分钟还把输的一侧标着不低的现值:失败", async () => {
+    const p = await run(
+      withHolders(() =>
+        json({
+          data: [{ token_id: "771", holders: [holder({ current_price: 0.9, current_value: 9_000 })] }],
+        }),
+      ),
+    );
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_unsettled"]);
+  });
+
+  it("分组和 gamma 的 token 对不上:失败", async () => {
+    const p = await run(
+      withHolders(() =>
+        json({ data: [{ token_id: "772", holders: [holder({ outcome_index: 0 })] }] }),
+      ),
+    );
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_mismatch"]);
+  });
+
+  it("持有人接口答 404:请求层报失败,探针自己不再多说", async () => {
+    const p = await run(withHolders(() => json({ error: "not found" }, 404)));
+    expect(p.status).toBe("fail");
+    expect(p.findings.map((f) => f.code)).toEqual([
+      "http404:data-api.polymarket.com/v2/holders",
+    ]);
+  });
+
+  it("列表里没有结算满 30 分钟的市场:只提醒这一轮没验到", async () => {
+    const fresh = makeFetch({
+      gamma: (u) =>
+        u.searchParams.get("order") === "closedTime"
+          ? json({ markets: [settledRow(SETTLED, 120)] })
+          : undefined,
+    });
+    const p = await run(fresh);
+    expect(p.status).toBe("warn");
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_no_sample"]);
+    expect(p.exchanges).toHaveLength(1); // 没去问持有人
+  });
+
+  it("列表给了行却一行也认不出:失败", async () => {
+    const odd = makeFetch({
+      gamma: (u) =>
+        u.searchParams.get("order") === "closedTime"
+          ? json({ markets: [{ ...settledRow(SETTLED, 3_600), closed: "true" }] })
+          : undefined,
+    });
+    const p = await run(odd);
+    expect(p.status).toBe("fail");
+    expect(p.findings.map((f) => f.code)).toEqual(["wipeout_list_unparsed"]);
   });
 });
 

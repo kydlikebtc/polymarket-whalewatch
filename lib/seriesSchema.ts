@@ -46,6 +46,13 @@ import type { DB } from "./db";
 //     有两个保留值:0 是不在字典里的市场合计,-1 是短周期盘合计。
 //   - series_flow_hour 是资金流每个小时的流水:读到了这一小时的哪一刻、多少笔、多少钱、
 //     最后一次重算在什么时候。through 不到整点 + 1 小时就是这一小时没读全。
+//   - settle_wipeout 是结算清零记录(lib/settleWipeout.ts):一个结算了的市场一行,记输的
+//     一侧(结算价为 0 的那个结果)在上游按份额排的前 100 名持有人里有多少人、多少份额、
+//     多少建仓成本归了零。标题这些自己带着(结算的市场不一定进过字典),market_id 是
+//     字典里有它时的 id。holders 为 NULL = 这个市场的名单没读到。它一天两百来行,用的
+//     是普通写法(TEXT 的 condition_id,按结算时间一个索引),一直留。
+//   - settle_wipeout_loser 是每个市场清零成本最多的 10 个钱包。按 (closed_at,
+//     wipeout_id, rank) 聚:按天读是一段连续的扫描,清理是从表头按时间整段删。留 400 天。
 //
 // 都是上游不给历史的读数:5 分钟快照卷进小时线之后才删,小时线、日线、分品类、全站这
 // 几张删了就补不回来。只给展示页和数据接口读,不进战绩、评分、信号和推送。
@@ -193,5 +200,38 @@ export function initializeSeriesSchema(db: DB): void {
       usd INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS settle_wipeout (
+      id INTEGER PRIMARY KEY,
+      condition_id TEXT NOT NULL UNIQUE,
+      closed_at INTEGER NOT NULL,
+      read_at INTEGER NOT NULL,
+      market_id INTEGER,
+      slug TEXT,
+      title TEXT,
+      event_slug TEXT,
+      event_title TEXT,
+      loser INTEGER NOT NULL,
+      loser_name TEXT,
+      winner_name TEXT,
+      neg_risk INTEGER NOT NULL DEFAULT 0,
+      vol INTEGER,
+      holders INTEGER,
+      capped INTEGER NOT NULL DEFAULT 0,
+      shares INTEGER,
+      cost INTEGER,
+      cost_holders INTEGER,
+      cost_shares INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_settle_wipeout_closed ON settle_wipeout(closed_at);
+    CREATE TABLE IF NOT EXISTS settle_wipeout_loser (
+      closed_at INTEGER NOT NULL,
+      wipeout_id INTEGER NOT NULL,
+      rank INTEGER NOT NULL,
+      wallet TEXT NOT NULL,
+      shares INTEGER NOT NULL,
+      cost INTEGER,
+      both_sides INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (closed_at, wipeout_id, rank)
+    ) WITHOUT ROWID;
   `);
 }

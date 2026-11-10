@@ -302,7 +302,7 @@ they are a sample, not a census.
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
-`flowBuckets.ts` · `seriesStatus.ts`
+`flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -543,15 +543,56 @@ runs the buckets only once the snapshot loop has made its first attempt (the con
 recomputation. The table is clustered `(ts, market_id, bucket)` with no secondary index (a market's history is
 one primary-key seek per hour), 22 to 28 bytes a row measured (fewer when most of the four amounts are 0), kept
 400 days and pruned from the head, one day per round that finalizes an hour.
+`settleWipeout.ts` (2026-11-10) keeps the settlement wipe-out record, the nearest thing a prediction market has
+to a liquidation: when a market settles, what the losing side paid for its shares is gone. Every 10 minutes it
+lists the markets gamma closed most recently
+(`/markets/keyset?closed=true&order=closedTime&ascending=false&volume_num_min=100000`, the list early-winner
+discovery already reads; meter label `wipeoutList`), from the cursor in `config.wipeout_cursor` and 2 hours
+further back, because a market can enter the list some time after its `closedTime`. For each one not recorded
+yet it asks `/v2/holders?condition=…&include_pnl=true&limit=100` once (label `wipeoutHolders`, 2 at a time, no
+retry in place, at most 30 markets a pass, oldest first). It reads after the settlement on purpose. The plan had
+holder snapshots taken before each settlement; a probe on 2026-11-10 showed that the upstream keeps listing a
+resolved market's losing side with its entry cost (price and value 0) for weeks, since a loser has nothing to
+redeem, and that gamma's `endDate` can be months away from the real settlement. One read afterwards gets exactly
+the wallets that held to the end, with no guess at which market is about to settle. A market is recorded when it
+has $100,000 or more of all-time volume, exactly one outcome settled at 1 and the other at 0 (prices that are only
+near 1 and 0 are not a settlement), is not in a UMA dispute and is not a short-window market. `settle_wipeout`
+gets one row per market: its own title, slug, event and outcome names (a settled market need not be in the
+snapshot dictionary; `market_id` is filled when it is), which outcome lost, and over the losing side's listed
+holders their number, their shares, their known entry cost, and how many holders and shares that cost covers.
+`settle_wipeout_loser` keeps the 10 wallets with the most cost wiped, each flagged when it was also listed on the
+winning side at that moment. A reader has to know four things. The list is the upstream's top 100 by shares, so
+`capped = 1` means there were more holders and every figure is a lower bound. Cost is `entry_cost_usdc`, before
+fees, and a holder without one (shares received by transfer, split or neg-risk conversion) counts in holders and
+shares but not in cost. A wallet that held both sides and has redeemed had both balances burned and is no longer
+listed, and the both-sides flag is a lower bound because the winning side drains as it redeems. `holders` NULL
+means the list could not be read, not that nobody lost. The NegRiskAdapter's burn address is left out of a
+neg-risk market's No side. Nothing is retried in place. A market the upstream did not answer for (timeout, 5xx,
+429) waits for the next pass and holds the cursor, and a pass stops after 6 such failures. A market whose answer
+cannot be used (no group at all, groups that contradict gamma's token order, a 4xx) is written as a row without
+a list after 4 asks. A losing side still listed at more than half its shares in value (a surprise result the
+holders endpoint has not marked to 0 yet, or sides the wrong way round) is not recorded and is asked again each
+pass; that and an unanswered market get 36 asks (6 hours) before they too become a row without a list, so one
+market cannot hold the cursor for ever. The record knows its own extent: `config.wipeout_since` is the
+settlement time it starts from (the first pass reaches back 24 hours) and `config.wipeout_gaps` lists the
+stretches the closed list could no longer reach after a long stop (a pass reads at most 10 pages of 100), which a
+page that sums by day must mark as incomplete (`readWipeoutCoverage`). A market's row is kept; the wallet rows
+are kept 400 days and pruned from the head, a day per pass. If the upstream stopped serving a resolved market's
+losing side the loop would not fail, it would record zero holders, so the canary's `holders-resolved` probe runs
+the same fetch and summary on markets settled in the last 12 hours, and the card warns when 10 or more markets
+read in the last 24 hours all had nobody on the losing side.
 `seriesStatus.ts` reads all of it back for the 行情快照 card on the `/manage` health tab (`/api/admin/series`, admin
 token, zero upstream): the last round and whether it was complete, the share of complete rounds over the last 24
 and 72 hours (only slots that are over count, and a slot with no row counts as missed), the last site-wide
 reading, the loops' own upstream calls and 429s, how many of the top-500 markets have an open-interest reading
 this hour and had one the hour before, the last final hour of the flow buckets and how many of the last 24 hours
-that should be final were read whole, and the first gate of the plan, 3 days of recording with at least 99% of the
-rounds complete. The card warns when no complete round has landed for 20 minutes, when the site-wide row is more
-than 40 minutes old, when no market has had an open-interest reading for 90 minutes although the snapshot is
-running, and when the flow buckets have not been recomputed for 30 minutes.
+that should be final were read whole, what the settlement wipe-out record took in over the last 24 hours with
+where it starts and any stretch it could not list, and the first gate of the plan, 3 days of recording with at
+least 99% of the rounds complete. The card warns when no complete round has landed for 20 minutes, when the
+site-wide row is more than 40 minutes old, when no market has had an open-interest reading for 90 minutes although
+the snapshot is running, when the flow buckets have not been recomputed for 30 minutes, when the wipe-out record
+has not completed a pass for 40 minutes, and when every market it read in the last 24 hours (10 or more) had an
+empty losing side.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -829,9 +870,10 @@ turns amber at) it sends one ops notification per measurement, with the free spa
 and the recent daily growth. The report (`/api/admin/storage`, zero upstream, read-only: opening the page never starts a scan) lists
 the tables by size with their change since the measurement at least 7 days earlier (or the earliest one, labelled
 with the real span; a table that did not exist then counts from zero), and checks every table with a retention rule.
-There are seventeen, the archives first (`smart_positions_daily` 180 days, `combo_fills` 90, `market_oi` 35, and
-since 2026-11-10 the hourly market bars, `series_market_1h`, and the hourly whale-flow buckets, `series_flow_1h`,
-400 each); each keep comes from its owning module's constant. A table reads as filling, as full, or,
+There are eighteen, the archives first (`smart_positions_daily` 180 days, `combo_fills` 90, `market_oi` 35, and
+since 2026-11-10 the hourly market bars, `series_market_1h`, the hourly whale-flow buckets, `series_flow_1h`, and
+the wallet rows of the settlement wipe-out record, `settle_wipeout_loser`, 400 each); each keep comes from its
+owning module's constant. A table reads as filling, as full, or,
 once its oldest row is more than 3 days past its keep, as overdue (the prune runs on that table's own loop, which
 the card names); for one still filling, the report extrapolates its size at full retention from its average daily
 intake so far.
@@ -841,7 +883,7 @@ The upstream contract canary (`upstreamCanary.ts` for the verdict and the report
 for the probes) asks one question every day: can this site's own code still read each Polymarket route it
 depends on? It runs in GitHub Actions (`.github/workflows/upstream-canary.yml`, `npm run canary`), not in the
 engine, so it spends none of the site's upstream budget and still reports when the site itself is down. Its
-35 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
+36 probes call the site's own fetchers rather than a second copy of the schemas, while a recorder stands in
 for the global `fetch` and keeps each exchange's status, deprecation headers, raw row count and first raw row.
 A probe **fails** when a fetcher can no longer read its route: a final non-2xx or network error after the
 retries, a required field gone, rows the upstream sent that the parser dropped, or units that moved (a price
@@ -926,6 +968,7 @@ herd against the shared upstream budget.
 | `storage ledger`    | 360s      | 1 hour check; one measurement per UTC day     | Count every table's rows and measure its size with `dbstat` (the table and its indexes, one B-tree at a time), plus the free pages, the main file, the WAL, the daily backups and the free disk, into `storage_ledger` and `storage_ledger_runs` (`lib/storageLedger.ts`; kept 90 days). The measuring runs in a child process (`scripts/measure-storage.ts`, spawned by `lib/storageLedgerRun.ts`) so a large table cannot stall this process; in-process only when the child cannot start or failed three times that day. Local reads only, zero upstream. A run that fails as a whole does not mark the day and is tried again the next hour. Then, if the newest measurement shows under 20% of the disk free, one ops notification per measurement. Feeds the storage ledger in `/manage` only. No heartbeat, for the same reason as `smart positions`; the card turns amber when the newest measurement is more than 36 hours old. | none |
 | `market snapshot`   | 70s       | 5 min, 20s past the 5-minute mark             | Read the 1,000 open markets with the most 24-hour volume from gamma (`/markets/keyset?order=volume24hr`, 10 pages of 100, meter label `marketSnapshot`) into `market_latest` (one row per market) and `series_market_5m` (compact history, kept 14 days; markets expiring within 2 hours stay out of it) and log the round in `series_sweep` (`lib/marketSnapshot.ts`); ask gamma for the category of up to 40 events new to the cache; once per 10 minutes store site-wide open interest and the PUSD supply in `series_global` (`lib/seriesGlobal.ts`, meter label `globalOi`); roll finished hours into `series_market_1h` / `series_market_1d`, store the hourly category totals in `series_cat_1h`, and prune (5-minute rows after 14 days once rolled, hourly bars after 400 days, the round log after 90; `lib/seriesRollup.ts`). The four steps fail separately. A round that could not read every page stores what it read and is logged as incomplete. Research and display data only: nothing here reaches alerts, signals or `/record`. No heartbeat, for the same reason as `smart positions`; the 行情快照 card in `/manage` turns amber after 20 minutes without a complete round. | none |
 | `hourly open interest` | first mark 100s after start | 5 min, 150s past the 5-minute mark | Ask `/v2/oi?condition=` for the 60 best-ranked markets of the top 500 in `market_latest` that have no reading yet this clock hour, 3 at a time (meter label `hourlyOi`, no retry in place; at most 3 asks per market per hour; a pass stops after 8 failures or 90 seconds), and write each reading to `market_latest.oi` / `oi_at` and to the `oi` of that hour's bar in `series_market_1h` (`lib/seriesOi.ts`). Nine passes cover the set; the rest of the hour is for the ones that failed. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows how many markets were read this hour and turns amber after 90 minutes without a reading while the snapshot is running. | none |
+| `settlement wipe-out` | first mark 130s after start | 10 min, 270s past the 10-minute mark | List the markets gamma closed since the cursor, and for 2 hours before it, that have $100,000 or more of all-time volume (`/markets/keyset?closed=true&order=closedTime`, meter label `wipeoutList`), and for up to 30 not recorded yet, oldest first, read `/v2/holders?include_pnl=true` once each, 2 at a time (label `wipeoutHolders`, no retry in place; a pass stops after 6 unanswered requests or 120 seconds). One row per market goes to `settle_wipeout` (holders, shares and entry cost of the losing side's top 100) and its 10 biggest losers to `settle_wipeout_loser` (`lib/settleWipeout.ts`). A pass is usually one list request and one or two holder requests. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows what the last 24 hours recorded and turns amber after 40 minutes without a completed pass. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -937,8 +980,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 104 tables, all created and migrated when
-`lib/db.ts` opens the file (62 in `db.ts` itself, 42 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 106 tables, all created and migrated when
+`lib/db.ts` opens the file (62 in `db.ts` itself, 44 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -1020,6 +1063,12 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   each hour was read. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
   be computed again. Display and research only: losing them empties what is drawn from them and changes no
   published number.
+- `settle_wipeout`, `settle_wipeout_loser` — the settlement wipe-out record: one row per settled market with what
+  the losing side's listed holders had paid (kept), and the 10 wallets that lost the most in each (kept 400 days).
+  The upstream lists a resolved market's losing side for weeks, not for ever, and has no list of past settlements
+  with these figures, so an old row cannot be read back. `config` holds its cursor, where the record starts and
+  the stretches it could not list. Display and research only: losing them empties what is drawn from them and
+  changes no published number.
 - `consensus_state`, `x_posts`, `heartbeats`, `cycle_metrics`, `wallet_candidates`, `early_winner_scans`,
   `pool_purges` — dedup/spend/observability state. `x_posts` doubles as the local spend ledger, so
   deleting it disables the budget circuit breaker.

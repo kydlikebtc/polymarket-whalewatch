@@ -36,6 +36,12 @@ import { fetchFineSeries } from "./priceHistoryV2";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution } from "./resolutions";
 import { fetchGlobalOi } from "./seriesGlobal";
+import {
+  fetchClosedHolders,
+  listClosedMarkets,
+  summarizeLosingSide,
+  type LosingSide,
+} from "./settleWipeout";
 import { fetchWalletBook } from "./smartPositions";
 import type { Trade } from "./types";
 import { discoverMarkets } from "./updown/discovery";
@@ -802,6 +808,122 @@ const holdersProbe: Probe = {
     c.expectRows(groups.length, "持有人分组");
     if (groups.length > 0 && groups.every((x) => x.holders.length === 0)) {
       c.warn("holders_empty", "每一边都没有解析出持有人");
+    }
+  },
+};
+
+/**
+ * 结算清零记录的探针取样:结算满 30 分钟的市场才算数(持有人接口把输的一侧标成 0 要
+ * 一点时间,刚结算的不拿来判),取最新的 3 个。
+ */
+export const WIPEOUT_PROBE_MIN_AGE_SEC = 30 * 60;
+export const WIPEOUT_PROBE_SAMPLES = 3;
+
+/**
+ * 结算清零记录(lib/settleWipeout.ts)靠的一条上游行为:市场结算之后,/v2/holders 照样
+ * 给输的一侧的持有人和建仓成本(2026-11-10 实测,四周前结算的市场也是)。文档没有写这
+ * 一条,哪天不给了,记录不会报错,只会一行行记成 0 人。这个探针用同一套取数和汇总函数,
+ * 对着刚结算的真市场验一遍;不成立就要改回结算前存持有人快照。
+ */
+const holdersResolvedProbe: Probe = {
+  id: "holders-resolved",
+  group: "data-api",
+  label: "GET /v2/holders · 已结算市场输的一侧(结算清零记录)",
+  async run(c) {
+    const listing = await listClosedMarkets({
+      sinceSec: c.nowSec - 12 * 3600,
+      maxPages: 1,
+    });
+    c.requireKeys(
+      c.firstRow("/markets"),
+      ["conditionId", "closed", "closedTime", "outcomePrices", "outcomes", "clobTokenIds", "volumeNum"],
+      "gamma 已结算列表的行",
+    );
+    const due = listing.rows.flatMap((r) => (r.kind === "market" ? [r.market] : []));
+    const sample = due
+      .filter((m) => m.closedAt <= c.nowSec - WIPEOUT_PROBE_MIN_AGE_SEC)
+      .slice(0, WIPEOUT_PROBE_SAMPLES);
+    if (sample.length === 0) {
+      const raw = c.rawRows("/markets");
+      if (raw > 0 && listing.rows.length === 0) {
+        c.fail(
+          "wipeout_list_unparsed",
+          `gamma 给了 ${raw} 行已结算的市场,结算清零记录一行也没认出来:closed、closedTime 或 conditionId 的形状可能变了`,
+        );
+      } else {
+        c.warn(
+          "wipeout_no_sample",
+          `近 12 小时的结算列表里没有结算满 30 分钟、累计成交 $100,000 以上、一赢一输的市场(列表 ${listing.rows.length} 行,该记的 ${due.length} 个):这一轮没验到已结算市场的持有人`,
+        );
+      }
+      return;
+    }
+
+    const sides: LosingSide[] = [];
+    for (const m of sample) {
+      try {
+        sides.push(
+          summarizeLosingSide(await fetchClosedHolders(m.conditionId, cacheBust()), m),
+        );
+      } catch {
+        // 非 2xx、超时:请求层已经报了,接着试下一个。
+      }
+    }
+    const g = c.firstRow("/holders");
+    c.requireKeys(g, ["token_id", "holders"], "/v2/holders 的分组");
+    const hs = g?.holders;
+    const first = Array.isArray(hs) ? hs[0] : null;
+    if (first && typeof first === "object") {
+      c.requireKeys(
+        first as Record<string, unknown>,
+        ["proxy_wallet", "amount", "outcome_index", "entry_cost_usdc", "current_value"],
+        "/v2/holders(include_pnl=true)的持有人行",
+      );
+    }
+    if (sides.length === 0) return;
+
+    const readings = sides.flatMap((s) => (s.ok ? [s.reading] : []));
+    const reasons = sides.flatMap((s) => (s.ok ? [] : [s.reason]));
+    const listed = readings.filter((r) => r.holders > 0);
+    const costed = listed.filter((r) => r.costHolders > 0);
+    if (costed.length > 0) {
+      const r = costed[0];
+      c.info(
+        `${sides.length} 个已结算的市场里 ${costed.length} 个读到了输的一侧的持有人和建仓成本(例:${r.holders} 人,其中 ${r.costHolders} 人有成本,合计 ${fmtUsd(r.cost)})`,
+      );
+      if (reasons.length > 0) {
+        c.warn(
+          `wipeout_partial:${[...new Set(reasons)].sort().join(",")}`,
+          `另有 ${reasons.length} 个没读成(${reasons.join("、")}):记录里这样的市场会晚记,或者记成没有名单`,
+        );
+      }
+      return;
+    }
+    if (listed.length > 0) {
+      c.fail(
+        "wipeout_cost_gone",
+        `${listed.length} 个已结算的市场输的一侧还列着持有人,但没有一个带建仓成本(entry_cost_usdc):结算清零记录的成本会全是 0`,
+      );
+    } else if (reasons.includes("unsettled")) {
+      c.fail(
+        "wipeout_unsettled",
+        "结算满 30 分钟的市场,持有人接口还把输的一侧标着不低的现值:结算清零记录会一直等着不记",
+      );
+    } else if (readings.length > 0) {
+      c.fail(
+        "wipeout_losers_gone",
+        `${readings.length} 个已结算的市场,持有人接口只给了赢的一侧,输的一侧一个人都没有:上游可能不再保留输的一侧,结算清零记录要改回结算前存快照`,
+      );
+    } else if (reasons.every((r) => r === "empty")) {
+      c.fail(
+        "wipeout_holders_gone",
+        "持有人接口对已结算的市场一边都不给了:结算清零记录要改回结算前存快照",
+      );
+    } else {
+      c.fail(
+        "wipeout_mismatch",
+        "持有人接口给的分组和 gamma 的 clobTokenIds、结果序号对不上:认不出哪一侧是输的",
+      );
     }
   },
 };
@@ -1977,6 +2099,7 @@ export const PROBES: Probe[] = [
   userPnlProbe,
   valueProbe,
   holdersProbe,
+  holdersResolvedProbe,
   oiProbe,
   globalOiProbe,
   resolutionsProbe,
