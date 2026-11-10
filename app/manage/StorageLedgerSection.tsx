@@ -198,7 +198,7 @@ function Ledger({
               </div>
               <div className="kpi-sub">
                 共 {bytesText(run.diskTotalBytes)}
-                {low ? " · 剩不到一成" : ""}
+                {low ? " · 剩不到两成" : ""}
               </div>
             </>
           )}

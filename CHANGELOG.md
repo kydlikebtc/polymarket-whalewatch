@@ -38,6 +38,32 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — Before the market snapshots: storage measured out of process, a disk alert, a log cap
+
+The next batches store a snapshot of the top markets every five minutes, a few hundred thousand rows a day, on the
+same machine, in the same process and the same SQLite file as everything else. That was the choice made on
+2026-11-10: no architecture change and no new backup. Three things on the box had to be true first, and this batch
+does them. No published number changes; nothing new is fetched.
+
+- **The storage ledger measures in a child process.** Counting a table's rows and sizing it with `dbstat` both walk
+  the whole B-tree, and better-sqlite3 is synchronous: once a table is a few hundred megabytes, the daily
+  measurement would freeze the 4-second alert loop, Telegram sends and every page for seconds. The engine now
+  spawns `npx --no-install tsx scripts/measure-storage.ts <db>` (`lib/storageLedgerRun.ts`; the same shape as the
+  walk-forward button), which opens its own connection, writes the day into the ledger and exits. If the child
+  cannot start, the engine measures in-process as before; if it starts but does not finish (killed, or still
+  running after 10 minutes), the next hourly check tries again, and after three failures in one day the engine
+  measures in-process so the ledger never skips a day. The script can also be run by hand.
+- **Disk alert.** After each hourly check the engine reads the newest measurement: when under 20% of the disk is
+  free it sends one ops notification per measurement (so at most one a day) with the free space, the size of the
+  database and of the daily backups, which sit on the same disk, and the average daily growth. The `/manage` card
+  now turns amber at the same 20% (it was 10%). With no ops target configured nothing is sent and nothing is marked
+  as sent.
+- **Log cap.** `docker-compose.yml` now caps the container log at 5 files of 20 MB. Docker's default keeps the log
+  forever, on the same disk as the database. It applies when the container is recreated, which
+  `docker compose up -d` does once the file changes.
+
+**Ops only.** No new table (still 94); the suite is now 4126 tests across 334 files.
+
 ### 2026-11-06 — How big the database is, and whether old rows get cleared (「存储台账」)
 
 Round two added three archives that keep history the upstream does not (the daily holdings board for 180 days,

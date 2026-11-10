@@ -3,6 +3,7 @@ import type {
   StorageGrowth,
   StorageRun,
 } from "../../lib/storageLedger";
+import { diskLow as ledgerDiskLow } from "../../lib/storageRules";
 
 // /manage「健康度」页存储台账的文案和格式(第二轮 U18,纯函数,有测试)。组件只负责摆。
 
@@ -123,12 +124,7 @@ export function measuredLine(run: StorageRun, nowSec: number): string {
   return `上次测量 ${run.day}（UTC，${ago(nowSec - run.startedAt)}），量了 ${run.tables} 张表，用了 ${msText(run.ms)}。`;
 }
 
-/** 磁盘剩不到一成。 */
+/** 磁盘剩不到两成(lib/storageRules.ts 的 DISK_LOW_RATIO,引擎推运维通知用的同一条线)。 */
 export function diskLow(run: StorageRun): boolean {
-  return (
-    run.diskFreeBytes != null &&
-    run.diskTotalBytes != null &&
-    run.diskTotalBytes > 0 &&
-    run.diskFreeBytes / run.diskTotalBytes < 0.1
-  );
+  return ledgerDiskLow(run);
 }
