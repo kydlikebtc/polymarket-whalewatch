@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { SweepWindow } from "../../lib/seriesStatus";
+import { FLOW_FLOOR_USD, FLOW_SETTLE_SEC } from "../../lib/flowBuckets";
+import { SWEEP_STEP_SEC } from "../../lib/marketSnapshot";
+import { HOURLY_OI_PER_PASS, HOURLY_OI_TOP } from "../../lib/seriesOi";
+import type { SeriesStatus, SweepWindow } from "../../lib/seriesStatus";
 import {
   agoText,
   durationText,
+  flowLine,
   gateView,
+  oiLine,
   ratioText,
   sweepLine,
   upstreamLine,
@@ -147,5 +152,98 @@ describe("upstreamLine", () => {
       "近 24 小时问了上游 3,024 次（globalOi 144 次，marketSnapshot 2,880 次），被限流 2 次，出错 1 次。",
     );
     expect(upstreamLine([])).toBe("近 24 小时还没有这条循环的上游调用记录。");
+  });
+});
+
+describe("oiLine", () => {
+  const NOW = 1_800_000_000;
+  const oi = (over: Partial<SeriesStatus["oi"]>): SeriesStatus["oi"] => ({
+    top: 480,
+    readThisHour: 120,
+    readLastHour: 478,
+    lastReadAt: NOW - 200,
+    ...over,
+  });
+  const HOW =
+    "读的是成交前 500 名里存历史的市场，每 5 分钟一批 60 个，从排名靠前的读起。";
+
+  it("这一小时读了多少、上一小时读了多少、最近一次在多久以前", () => {
+    expect(oiLine(oi({}), NOW)).toBe(
+      `逐小时未平仓量：这一小时已读 120 / 480 个市场，上一小时读到 478 个。最近一次读数：3 分钟前。${HOW}`,
+    );
+  });
+
+  it("上一小时没有读数、一次都还没读到,照实写", () => {
+    expect(
+      oiLine(oi({ readThisHour: 0, readLastHour: 0, lastReadAt: null }), NOW),
+    ).toBe(
+      `逐小时未平仓量：这一小时已读 0 / 480 个市场，上一小时没有读数。还没有读到过。${HOW}`,
+    );
+  });
+
+  it("总表里没有该读的市场", () => {
+    expect(oiLine(oi({ top: 0, readThisHour: 0 }), NOW)).toBe(
+      `逐小时未平仓量：总表里现在没有该读的市场。${HOW}`,
+    );
+  });
+
+  it("文案里的 500、5 分钟、60 和代码里的常量是同一个数", () => {
+    expect(HOURLY_OI_TOP).toBe(500);
+    expect(SWEEP_STEP_SEC).toBe(5 * 60);
+    expect(HOURLY_OI_PER_PASS).toBe(60);
+  });
+});
+
+describe("flowLine", () => {
+  const H = Date.UTC(2026, 10, 10, 2, 0, 0) / 1000;
+  const flow = (over: Partial<SeriesStatus["flow"]>): SeriesStatus["flow"] => ({
+    firstHour: H - 30 * 3600,
+    lastRunAt: H + 4_500,
+    lastSettled: { ts: H, fills: 1284, usd: 18_400_000 },
+    expected: 24,
+    settled: 24,
+    ...over,
+  });
+  const HEAD = "大单资金流（单笔 $2,000 以上的成交按小时汇总）：";
+
+  it("最近定稿的小时和近 24 个小时读全了几个", () => {
+    expect(flowLine(flow({}))).toBe(
+      `${HEAD}最近定稿的是 11-10 02:00 UTC 开始的那一小时，1,284 笔、$18.4M。近 24 个小时里读全了 24 个。`,
+    );
+  });
+
+  it("有没读全的小时就说几个、为什么", () => {
+    expect(flowLine(flow({ settled: 21 }))).toBe(
+      `${HEAD}最近定稿的是 11-10 02:00 UTC 开始的那一小时，1,284 笔、$18.4M。近 24 个小时里读全了 21 个，3 个没读全（成交太密、窗口盖不住，或者引擎那会儿停着）。`,
+    );
+  });
+
+  it("还没有定稿的小时", () => {
+    expect(
+      flowLine(
+        flow({ firstHour: H, lastSettled: null, expected: 0, settled: 0 }),
+      ),
+    ).toBe(`${HEAD}还没有定稿的小时（一小时过完再等 10 分钟才定稿）。`);
+  });
+
+  it("还没有记录", () => {
+    expect(
+      flowLine(
+        flow({
+          firstHour: null,
+          lastRunAt: null,
+          lastSettled: null,
+          expected: 0,
+          settled: 0,
+        }),
+      ),
+    ).toBe(
+      `${HEAD}还没有记录。引擎启动后的第一轮共识检测之后开始，之后每 5 分钟重算一次。`,
+    );
+  });
+
+  it("文案里的 $2,000、10 分钟和代码里的常量是同一个数", () => {
+    expect(FLOW_FLOOR_USD).toBe(2_000);
+    expect(FLOW_SETTLE_SEC).toBe(10 * 60);
   });
 });

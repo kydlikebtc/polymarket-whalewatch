@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { FLOW_SETTLE_SEC } from "./flowBuckets";
 import {
   LATEST_FRESH_SEC,
   SWEEP_LABEL,
@@ -6,16 +7,26 @@ import {
   sweepSlot,
 } from "./marketSnapshot";
 import { GLOBAL_OI_LABEL } from "./seriesGlobal";
-import { FIRST_HOUR_KEY, ROLLED_HOUR_KEY } from "./seriesRollup";
+import { HOURLY_OI_LABEL, HOURLY_OI_TOP } from "./seriesOi";
+import {
+  FIRST_HOUR_KEY,
+  HOUR_SEC,
+  hourOf,
+  ROLLED_HOUR_KEY,
+} from "./seriesRollup";
 
 // 行情快照的运行读数(/manage「健康度」页那张卡,Coinglass 方向第一期,2026-11-10)。
 //
 // 回答三件事:快照还在不在按时跑、每一轮完整不完整;全站读数最近一次是什么时候;
 // 方案里的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。存储增速和
-// 上游限流在同一页的另外两张卡上(存储台账、上游调用计量),这里只带上这条循环自己
-// 那两个标签近 24 小时的调用数,省得去翻。
+// 上游限流在同一页的另外两张卡上(存储台账、上游调用计量),这里只带上这几条循环自己
+// 的标签近 24 小时的调用数,省得去翻。
 //
-// 全是本地点查和小范围扫描(series_sweep 三天 864 行),零上游,不数大表的行数。
+// 第一期 ② 加了两块:逐小时未平仓量这一小时读了多少个市场(lib/seriesOi.ts),大单资金
+// 流最近定稿到哪个小时、近 24 小时有几个小时读全了(lib/flowBuckets.ts)。
+//
+// 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
+// 次主键定位),零上游,不数大表的行数。
 
 /** 最近一轮完整的快照那一格比这还早:每 5 分钟一轮,等于连着三轮没成。 */
 export const SNAPSHOT_STALE_AFTER_SEC = 20 * 60;
@@ -24,6 +35,18 @@ export const GLOBAL_STALE_AFTER_SEC = 40 * 60;
 /** 第一道关卡:连续记录满这么多天,而且这段时间里完整的轮次不少于这个比例。 */
 export const GATE_A_DAYS = 3;
 export const GATE_A_COMPLETE_RATIO = 0.99;
+/**
+ * 逐小时未平仓量:快照照常在跑(近 90 分钟里完整的轮次不少于 15 轮,满的是 18 轮),却
+ * 这么久没有一个市场读到新读数,就算停了。平时两次读数之间最长隔 20 来分钟。
+ */
+export const OI_STALE_AFTER_SEC = 90 * 60;
+export const OI_STALE_MIN_SWEEPS = 15;
+/** 大单资金流:当前这一小时每 5 分钟重算一次,这么久没重算就算停了。 */
+export const FLOW_STALE_AFTER_SEC = 30 * 60;
+/** 一个小时过完之后这么久,最后一次重算(定稿)应该已经做了:定稿的等待加一轮的间隔。 */
+export const FLOW_DUE_AFTER_SEC = FLOW_SETTLE_SEC + 300;
+/** 资金流的完整率看最近多少个该定稿的小时。 */
+export const FLOW_WINDOW_HOURS = 24;
 
 export interface SweepRecord {
   /** 5 分钟格(unix 秒)。 */
@@ -82,14 +105,44 @@ export interface SeriesStatus {
     readAt: number;
   } | null;
   globalStale: boolean;
-  /** 这条循环自己的两个上游标签,近 24 小时。 */
+  /** 这几条循环自己的上游标签,近 24 小时。 */
   upstream: {
     label: string;
     calls: number;
     rateLimited: number;
     errors: number;
   }[];
+  /** 逐小时未平仓量。 */
+  oi: {
+    /** 现在该读的市场:总表里最近两轮见到、排名在前 500 以内、不是短周期盘。 */
+    top: number;
+    /** 其中这一小时已经读到的。 */
+    readThisHour: number;
+    /** 其中上一小时读到的(看小时线)。 */
+    readLastHour: number;
+    /** 最近一次读到读数的时刻;null = 总表里一个读数都没有。 */
+    lastReadAt: number | null;
+  };
+  /** 快照照常在跑,未平仓量却超过 90 分钟没有新读数。 */
+  oiStale: boolean;
+  /** 大单资金流。 */
+  flow: {
+    /** 第一行流水是哪个小时;null = 还没写过。 */
+    firstHour: number | null;
+    /** 最近一次重算的时刻(最新那个小时的流水)。 */
+    lastRunAt: number | null;
+    /** 最近一个读全并定稿的小时:哪个小时、多少笔、多少钱(美元)。 */
+    lastSettled: { ts: number; fills: number; usd: number } | null;
+    /** 近 24 个该定稿的小时里:该有几个、读全并定稿的几个。 */
+    expected: number;
+    settled: number;
+  };
+  /** 写过,但超过 30 分钟没重算。 */
+  flowStale: boolean;
   gateA: {
+    /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
+    needDays: number;
+    needRatio: number;
     /** 从第一轮算起记录了多少天。 */
     days: number;
     /** 最近 3 天(记录不满 3 天时是全部)完整轮次的比例。 */
@@ -205,14 +258,24 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?)
+          WHERE bucket >= ? AND label IN (?, ?, ?)
           GROUP BY label ORDER BY label`,
     )
     .all(
       nowSec - 24 * 3600,
       SWEEP_LABEL,
       GLOBAL_OI_LABEL,
+      HOURLY_OI_LABEL,
     ) as SeriesStatus["upstream"];
+  const oi = readOiStatus(db, nowSec);
+  const flow = readFlowStatus(db, nowSec);
+  const recentSweeps = (
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM series_sweep WHERE complete = 1 AND ts >= ?",
+      )
+      .get(nowSec - OI_STALE_AFTER_SEC) as { n: number }
+  ).n;
 
   const windows = [24, GATE_A_DAYS * 24].map((h) =>
     sweepWindow(db, h, curSlot, firstSweepAt),
@@ -246,6 +309,109 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     global,
     globalStale: global != null && nowSec - global.ts > GLOBAL_STALE_AFTER_SEC,
     upstream,
-    gateA: { days, ratio: gateWindow.ratio, verdict },
+    oi,
+    // 只在快照照常跑的时候才说它停了:快照自己停了的话,上面那条已经说了,这里没得读。
+    oiStale:
+      oi.top > 0 &&
+      recentSweeps >= OI_STALE_MIN_SWEEPS &&
+      (oi.lastReadAt == null || nowSec - oi.lastReadAt > OI_STALE_AFTER_SEC),
+    flow,
+    flowStale:
+      flow.lastRunAt != null && nowSec - flow.lastRunAt > FLOW_STALE_AFTER_SEC,
+    gateA: {
+      needDays: GATE_A_DAYS,
+      needRatio: GATE_A_COMPLETE_RATIO,
+      days,
+      ratio: gateWindow.ratio,
+      verdict,
+    },
   };
+}
+
+function readOiStatus(db: DB, nowSec: number): SeriesStatus["oi"] {
+  const hour = hourOf(nowSec);
+  const scope = `l.seen_at >= ? AND l.short_window = 0
+     AND l.market_id IS NOT NULL AND l.rank <= ?`;
+  const fresh = nowSec - LATEST_FRESH_SEC;
+  const now = db
+    .prepare(
+      `SELECT COUNT(*) AS top,
+              COALESCE(SUM(CASE WHEN l.oi_at >= ? THEN 1 ELSE 0 END), 0) AS readThisHour
+         FROM market_latest l WHERE ${scope}`,
+    )
+    .get(hour, fresh, HOURLY_OI_TOP) as { top: number; readThisHour: number };
+  // 上一小时:这批市场各自那一根小时线有没有 oi。小时线按 (market_id, ts) 聚,这是至多
+  // 500 次主键定位。
+  const last = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM market_latest l
+         JOIN series_market_1h b ON b.market_id = l.market_id AND b.ts = ?
+        WHERE ${scope} AND b.oi IS NOT NULL`,
+    )
+    .get(hour - HOUR_SEC, fresh, HOURLY_OI_TOP) as { n: number };
+  const lastReadAt = (
+    db.prepare("SELECT MAX(oi_at) AS t FROM market_latest").get() as {
+      t: number | null;
+    }
+  ).t;
+  return {
+    top: now.top,
+    readThisHour: now.readThisHour,
+    readLastHour: last.n,
+    lastReadAt,
+  };
+}
+
+function readFlowStatus(db: DB, nowSec: number): SeriesStatus["flow"] {
+  const firstHour = (
+    db.prepare("SELECT MIN(ts) AS t FROM series_flow_hour").get() as {
+      t: number | null;
+    }
+  ).t;
+  if (firstHour == null) {
+    return {
+      firstHour: null,
+      lastRunAt: null,
+      lastSettled: null,
+      expected: 0,
+      settled: 0,
+    };
+  }
+  // 最新那个小时每一轮都重算,它的 updated_at 就是最近一次重算的时刻。
+  const lastRunAt = (
+    db
+      .prepare(
+        "SELECT updated_at AS t FROM series_flow_hour ORDER BY ts DESC LIMIT 1",
+      )
+      .get() as { t: number }
+  ).t;
+  // 读全并定稿:读到了这一小时的末尾,而且最后一次重算在定稿时刻之后。
+  const settledWhere = `through >= ts + ${HOUR_SEC}
+     AND updated_at >= ts + ${HOUR_SEC + FLOW_SETTLE_SEC}`;
+  const lastSettled =
+    (db
+      .prepare(
+        `SELECT ts, fills, usd FROM series_flow_hour
+          WHERE ${settledWhere} ORDER BY ts DESC LIMIT 1`,
+      )
+      .get() as SeriesStatus["flow"]["lastSettled"] | undefined) ?? null;
+  // 该定稿的小时:过完之后又过了定稿的等待和一轮的间隔。
+  const lastDue = hourOf(nowSec - HOUR_SEC - FLOW_DUE_AFTER_SEC);
+  const from = Math.max(
+    firstHour,
+    lastDue - (FLOW_WINDOW_HOURS - 1) * HOUR_SEC,
+  );
+  const expected = lastDue >= from ? (lastDue - from) / HOUR_SEC + 1 : 0;
+  const settled =
+    expected === 0
+      ? 0
+      : (
+          db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM series_flow_hour
+                WHERE ts >= ? AND ts <= ? AND ${settledWhere}`,
+            )
+            .get(from, lastDue) as { n: number }
+        ).n;
+  return { firstHour, lastRunAt, lastSettled, expected, settled };
 }

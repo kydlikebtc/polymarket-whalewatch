@@ -35,6 +35,7 @@ import { LEADERBOARD_CATEGORIES } from "../lib/leaderboard";
 import { getMarketMeta } from "../lib/gamma";
 import { runConsensusCycle } from "../lib/consensus";
 import { runAccumCycle } from "../lib/accumAlerts";
+import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import {
   backfillEvidenceMarketContext,
   collectFirehoseEvidence,
@@ -75,6 +76,7 @@ import {
   SWEEP_STEP_SEC,
 } from "../lib/marketSnapshot";
 import { recordGlobalSeries } from "../lib/seriesGlobal";
+import { hourlyOiLogLine, runHourlyOi } from "../lib/seriesOi";
 import {
   hourOf as seriesHourOf,
   rollupLogLine,
@@ -518,15 +520,26 @@ export function startAlertEngine(): void {
   const CONSENSUS_INTERVAL_MS = 5 * 60_000;
   const CONSENSUS_WINDOW_SEC = 6 * 3600;
   const CONSENSUS_FLOOR_USD = 2000;
+  // Set once the market snapshot loop (further down) has made its first
+  // attempt in this process. The hourly flow buckets name markets by the
+  // snapshot's dictionary ids and write a finished hour for good, so they wait
+  // for it: this loop first runs at 30s, the snapshot at 70s, and on a fresh
+  // deploy (or after a long stop) the dictionary would otherwise be empty (or
+  // stale) for the hours that first cycle finalizes.
+  let snapshotTried = false;
 
   async function consensusLoop() {
     try {
       // ONE deep window fetch per cycle, shared by consensus detection and
       // the firehose discovery pass — the discovery channels ride the fetch
       // the consensus loop was already paying for.
+      // The moment the fetch starts: the window only sees fills before it
+      // (pages are walked newest-first). The hourly flow buckets below use it
+      // as their "now", however long the consumers ahead of them take.
+      const windowAtSec = Math.floor(Date.now() / 1000);
       const win = await getTradesWindowDeep({
         minUsd: CONSENSUS_FLOOR_USD,
-        sinceSec: Math.floor(Date.now() / 1000) - CONSENSUS_WINDOW_SEC,
+        sinceSec: windowAtSec - CONSENSUS_WINDOW_SEC,
       });
       const smart = getAllSmartTags(db);
       const fired = await runConsensusCycle({
@@ -627,6 +640,30 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[engine] accumulation cycle error", e);
+      }
+      // 大单资金流的小时桶(第七个深窗口消费者,2026-11-10,Coinglass 方向第一期 ②):
+      // 把窗口里的成交按 (小时, 市场, 档位) 汇总进 series_flow_1h(lib/flowBuckets)。
+      // 零新增上游,只读本地表;每轮把窗口完整覆盖、还没定稿的小时整个重算。买卖有一边
+      // 没抓到的窗口不写。只是研究读数,不进告警和信号。自带 try/catch:失败不得扰动
+      // 共识节奏。日志只在定稿了一个小时的那一轮打(一小时一行)。启动后要等行情快照
+      // 跑过第一轮(snapshotTried)才开始:市场用的是快照字典里的 id。
+      if (snapshotTried) {
+        try {
+          const flowLine = flowLogLine(
+            await runFlowBuckets({
+              db,
+              trades: win.trades,
+              effectiveSinceSec: win.effectiveSinceSec,
+              sideFailed: win.sideFailed,
+              floorUsd: CONSENSUS_FLOOR_USD,
+              windowAtSec,
+              smart,
+            }),
+          );
+          if (flowLine) console.log(flowLine);
+        } catch (e) {
+          console.error("[engine] flow buckets error", e);
+        }
       }
       // 市场深度卡的窗口存档清理。存档表**不受内存 LRU 约束** —— 内存工作集
       // 封顶 200 个市场,但库里每个被访问过的市场都会留一行,不清就随访问过的
@@ -1108,6 +1145,8 @@ export function startAlertEngine(): void {
     } catch (e) {
       console.error("[engine] market snapshot failed", e);
     }
+    // 成没成都算跑过了:资金流小时桶从下一轮共识检测开始写(见 snapshotTried)。
+    snapshotTried = true;
     try {
       await fillSweepCategories(db);
     } catch (e) {
@@ -1128,6 +1167,46 @@ export function startAlertEngine(): void {
   }
   // 70s 首跑:让开启动时告警、涨跌盘、共识、证据回填几条循环的第一轮。
   setTimeout(marketSnapshotLoop, 70_000);
+
+  // --- 逐小时未平仓量(Coinglass 方向第一期 ②,2026-11-10) ----------------------
+  // 行情快照读不到单个市场的未平仓量(只有事件的),要一个市场一个市场地问
+  // /v2/oi?condition=。每个整点小时给成交前 500 名里的市场各问一次:每 5 分钟一批 60 个、
+  // 3 路并发、按排名从前往后,9 轮问完,剩下 3 轮给读失败的重问(lib/seriesOi.ts)。写
+  // market_latest.oi / oi_at 和这一小时小时线的 oi 列。
+  //
+  // 排在每个 5 分钟格的第 150 秒:行情快照(第 20 秒起,平时几秒)这时已经把总表刷过了。
+  // 首轮等到启动 100 秒之后的第一个这样的时刻,保证第一轮快照已经跑完。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照
+  // 卡上。日志:有失败的轮次每轮一行警告,读完一小时的那一轮一行。
+  const HOURLY_OI_OFFSET_MS = 150_000;
+  const untilNextOiPass = (notBeforeMs = 0) => {
+    const step = SWEEP_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < HOURLY_OI_OFFSET_MS
+        ? HOURLY_OI_OFFSET_MS - ms
+        : step - ms + HOURLY_OI_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastOiDoneHour = -1;
+  async function hourlyOiLoop() {
+    try {
+      const r = await runHourlyOi(db);
+      const line = hourlyOiLogLine(r);
+      if (line?.level === "warn") {
+        console.warn(line.line);
+      } else if (line && r.hour !== lastOiDoneHour) {
+        lastOiDoneHour = r.hour;
+        console.log(line.line);
+      }
+    } catch (e) {
+      console.error("[engine] hourly oi failed", e);
+    }
+    setTimeout(hourlyOiLoop, untilNextOiPass());
+  }
+  setTimeout(hourlyOiLoop, untilNextOiPass(100_000));
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

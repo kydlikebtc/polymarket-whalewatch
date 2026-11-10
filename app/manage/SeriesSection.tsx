@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GATE_A_DAYS, type SeriesStatus } from "../../lib/seriesStatus";
+import type { SeriesStatus } from "../../lib/seriesStatus";
 import { StatCard, StatusDot, type StatusTone } from "../ui";
 import { SectionHead } from "./bits";
 import { clipError, sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
 import {
   agoText,
+  flowLine,
   gateView,
+  oiLine,
   ratioText,
   sweepLine,
   upstreamLine,
@@ -21,8 +23,11 @@ import {
 // 「健康度」tab 的行情快照卡(Coinglass 方向第一期,2026-11-10,lib/marketSnapshot.ts)。
 //
 // 回答三件事:快照还在不在按时跑、每一轮完整不完整;全站读数最近一次是什么时候;方案里
-// 的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。只读本地记录,零上游;
-// 这些读数不进告警、信号和战绩。
+// 的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。第一期 ② 起多两行:
+// 逐小时未平仓量这一小时读了多少个市场,大单资金流最近定稿到哪个小时。只读本地记录,
+// 零上游;这些读数不进告警、信号和战绩。
+//
+// 这个文件跑在浏览器里,从 lib/seriesStatus 只引类型:关卡的两条线随读数一起传过来。
 
 const faint = { color: "var(--ww-text-faint)" } as const;
 const REFRESH_MS = 60_000;
@@ -84,7 +89,7 @@ export default function SeriesSection({ token }: { token: string }) {
     >
       <SectionHead
         title="📈 行情快照"
-        hint="每 5 分钟把 Polymarket 上按 24h 成交排前 1,000 的开着的市场存一轮，每 10 分钟存一行全站未平仓量和 PUSD 总量，过完的小时卷成小时线和日线。这里只读本地记录，零上游。研究读数，不进信号和战绩。"
+        hint="每 5 分钟把 Polymarket 上按 24h 成交排前 1,000 的开着的市场存一轮，每 10 分钟存一行全站未平仓量和 PUSD 总量，过完的小时卷成小时线和日线；每小时给前 500 名的市场各读一次未平仓量，把单笔 $2,000 以上的成交按小时汇总成资金流。这里只读本地记录，零上游。研究读数，不进信号和战绩。"
       />
       {view.kind === "loading" && (
         <div className="ds-empty">正在读取行情快照的记录…</div>
@@ -106,7 +111,8 @@ export default function SeriesSection({ token }: { token: string }) {
 
 function Snapshot({ status }: { status: SeriesStatus }) {
   const last = status.lastSweep;
-  const gate = gateView(status.gateA, GATE_A_DAYS);
+  const needDays = status.gateA.needDays;
+  const gate = gateView(status.gateA, needDays);
   const [day, gateWindow] = status.windows;
   const g = status.global;
   return (
@@ -141,6 +147,28 @@ function Snapshot({ status }: { status: SeriesStatus }) {
         >
           全站读数超过 40 分钟没更新（每 10 分钟一行），下面停在{" "}
           {utcStamp(g.ts)} UTC 的读数上。
+        </div>
+      )}
+
+      {status.oiStale && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          逐小时未平仓量超过 90
+          分钟没有新读数，而快照在照常跑。看一下上面「上游调用」里 hourlyOi
+          这个标签是不是一直在出错。
+        </div>
+      )}
+      {status.flowStale && status.flow.lastRunAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          大单资金流超过 30 分钟没有重算（平时跟着共识检测每 5
+          分钟一次），上一次是 {utcStamp(status.flow.lastRunAt)}{" "}
+          UTC。看一下引擎日志里有没有 flow buckets
+          error，或者成交窗口是不是一直缺一边。
         </div>
       )}
 
@@ -205,7 +233,7 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       <p style={{ margin: "0 0 var(--s-2)" }}>
         <StatusDot tone={GATE_TONE[gate.tone]} />{" "}
         <strong>
-          第一道关卡（连续记录满 {GATE_A_DAYS} 天，完整的轮次不少于 99%）：
+          第一道关卡（连续记录满 {needDays} 天，完整的轮次不少于 99%）：
           {gate.label}
         </strong>
         。{gate.text}
@@ -238,6 +266,12 @@ function Snapshot({ status }: { status: SeriesStatus }) {
               : "。")
           : "小时线还没卷过：过完第一个整点小时之后开始。"}
         {" 5 分钟读数留 14 天，小时线留 400 天，日线一直留。"}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {oiLine(status.oi, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {flowLine(status.flow)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

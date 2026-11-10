@@ -432,6 +432,11 @@ export interface DeepWindowResult {
   // Start of the COMPLETE merged window. Equals the requested sinceSec when
   // the full window was covered; later (more recent) when depth ran out.
   effectiveSinceSec: number;
+  // One side's sweep failed outright and the rows are the survivor's only:
+  // every row has the same `side`. A consumer that needs both sides of each
+  // market (buy and sell totals) must skip such a window — `truncated` alone
+  // cannot tell it from a window that merely ran out of depth.
+  sideFailed: boolean;
 }
 
 /**
@@ -527,5 +532,6 @@ export async function getTradesWindowDeep({
     trades,
     truncated: sideFailed || effectiveSinceSec > sinceSec,
     effectiveSinceSec,
+    sideFailed,
   };
 }
