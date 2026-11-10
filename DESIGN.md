@@ -24,7 +24,8 @@ visitors shaped the rules below:
 ## Visual identity
 
 - **Etherscan style.** The page is white. Cards are white with a 1px `--ww-border` frame and a soft
-  shadow (`--shadow-card`). Links are blue and tags are outlined. The only dark surface is the code panel.
+  shadow (`--shadow-card`). Links are blue and tags are outlined. In the light theme the only dark surface
+  is the code panel. The dark theme keeps the same structure with its own values (see Themes below).
 - **One font.** The font is the platform's UI font stack (`--ww-font`). Numbers use the body font at
   regular weight, with tabular figures (`.num`, `.mono`, KPI cards, tables, the topbar clock). That way
   digits line up without switching to a monospace face. JetBrains Mono appears only in code.
@@ -49,6 +50,41 @@ matters**. Before that, almost every table card ended in an amber strip. With am
 that reported something actually going wrong could no longer be told apart from the reading notes. Every
 remaining `.ds-callout--warn` in `app/` (outside `/manage`) is now a runtime state or an error. The
 `/glossary` entry "颜色语义" says the same thing to visitors.
+
+## Themes (since 2026-11-10)
+
+There are two themes, light and dark. A visitor picks one of three settings in the topbar: 跟随系统 (the
+default), 浅色 or 深色.
+
+- **Where the choice lives.** An explicit choice is the `ww_theme` cookie (`lib/theme.ts`). The root
+  layout reads it on the server and renders `<html data-theme="light|dark">`, so the first frame is
+  already right. There is no inline script and no flash. With no cookie there is no attribute, and a media
+  query follows the system, also while the page is open. Another open tab picks up a new choice when it
+  comes back to the foreground (`app/theme.tsx`).
+- **Where the values live.** The light values are the `:root` block of `globals.css`. The dark values are
+  the section after it, which redefines only colors and shadows. That block is written twice: once inside
+  `@media (prefers-color-scheme: dark)` for `:root:not([data-theme="light"])`, and once for
+  `:root[data-theme="dark"]`, because CSS cannot attach one list of declarations to both.
+- **The test that keeps it whole.** `app/themeTokens.test.ts` fails when the two dark copies differ, when
+  a light color token has no dark value and is not on the short shared list, and when a color literal
+  appears outside the token blocks: in `globals.css`, in another stylesheet, or in a `.ts` / `.tsx` file
+  under `app/`. Third-party brand colors (the Discord and Telegram buttons) are the listed exception.
+- **Layers by lightness.** In dark the page (`--ww-canvas`) is the darkest layer. Cards and the topbar
+  (`--ww-surface`) are one step lighter, table heads, tags and note strips (`--ww-surface-muted`) one
+  more, and the current item of a segmented control (`--ww-surface-raised`) is the lightest. Shadows
+  barely show on a dark page, so they are not what separates the layers there. In light, page and cards
+  are both white.
+- **Same meanings, brighter points.** Green, red, blue and amber keep the meanings in the table below.
+  Each moves to a brighter point of the same hue, because the light values look dull on a dark card.
+  Contrast against a dark card: body text 14.7, muted text 7.2, links 8.0, green 8.4, red 6.4, amber 8.7.
+- **Solid fills do not brighten.** A primary or a danger button carries white text, so its fill has its
+  own tokens (`--ww-link-solid`, `--ww-down-solid`, with `--ww-on-solid` for the text) that stay deep in
+  both themes. Use `--ww-link` for blue text and outlines, and the solid tokens under white text.
+- **What does not follow the theme.** The embed cards (`/embed/*`) keep their own palette and their own
+  `?theme=dark`, because they render on other people's pages.
+- **Writing new styles.** Do not write a color literal. Use a token, and when none fits, add one to all
+  three blocks. When something that is not a color has to depend on the theme, compute it from
+  `--ww-is-dark` (0 or 1), as the sun and moon icons of the theme button do.
 
 ## Emoji
 
@@ -162,6 +198,17 @@ A state needs evidence before it is shown as healthy. For example, the alerts pu
 when a successful push has been recorded (`lastOkAt`). With no record it is 未验证, shown as idle, never
 green.
 
+**The topbar dot follows the same rule (since 2026-11-10).** It used to be green and pulsing next to
+实时 whenever the browser's own clock was running, also with the engine stopped. Now the page reads
+`/api/health` once a minute, and the dot has three states (`app/engineLive.ts`):
+
+- **Green, pulsing, with the word 实时.** The last reading says the trade-scanning loop is on schedule.
+- **Amber, no 实时.** The last reading says that loop is behind, or has never run.
+- **Grey, no 实时.** There is no reading yet, or readings stopped arriving for two and a half minutes.
+
+Only the scanning loop counts, because that is what 实时 claims. The clock is a link to `/status`, which
+says which loop is doing what.
+
 ### Smaller pieces
 
 - **`StatCard({ label, children })`.** A KPI cell, with no icon.
@@ -211,16 +258,36 @@ share (`usdShort`, `signedUsdShort`, `priceCents`, `centsChange`, `pctChange`, `
 
 ## Responsive behavior
 
-| Width   | Change                                                                                                              |
-| ------- | ------------------------------------------------------------------------------------------------------------------- |
-| ≤1060px | The topbar clock is hidden                                                                                          |
-| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单 |
-| ≤640px  | The page title drops to `--t-xl`                                                                                    |
-| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above        |
-| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                           |
-| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole     |
-| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default   |
-| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line              |
+| Width   | Change                                                                                                                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≤1100px | Topbar nav links tighten from 12px to 8px of side padding (English uses 8px at every width)                                                                                                                |
+| ≤1060px | The topbar clock is hidden (the English topbar shows the clock only in its drawer row)                                                                                                                     |
+| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1110px. The theme setting is a row at the bottom of the sheet |
+| ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                           |
+| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                               |
+| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                  |
+| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole                                                                                            |
+| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default                                                                                          |
+| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                     |
+
+**The topbar is full.** Its width follows the content column, not the window: 1080px of content on an
+ordinary page at any window width from 1120px up, and up to 1360px on a wide page. So an ordinary page
+is the tight case at every width. Spare room measured on 2026-11-10, signed out, after the theme button
+went in (items 8px apart, the three text buttons with 8px of side padding):
+
+| Language | Window  | Spare |
+| -------- | ------- | ----- |
+| Chinese  | 901px   | 21px  |
+| Chinese  | 1061px  | 37px  |
+| Chinese  | 1101px  | 29px  |
+| Chinese  | ≥1120px | 48px  |
+| English  | 1111px  | 12px  |
+| English  | ≥1120px | 21px  |
+
+The account button is the first thing to give way. Signed in, it shows the account name, which can be 32
+characters long: when the row is short the name is cut with an ellipsis (the full name is in the tooltip)
+before the nav is squeezed. Anything added to the topbar has to be measured at these widths, in both
+languages, on an ordinary page.
 
 ## Copy
 
@@ -245,8 +312,10 @@ These were left out of the 2026-10-30 pass on purpose.
   They bypass the component layer, and they include about twenty hand-written font sizes outside the
   `--t-*` scale. Converting them all was out of scope. For new code, use the tokens and the components
   above. When you touch a block, move its inline styles into a class if that is cheap.
-- **Functional icons.** These are still glyphs (⧉ ↗). A single line-icon set was proposed but not
-  adopted.
+- **Functional icons.** The row actions are still glyphs (⧉ ↗). A single line-icon set was proposed but
+  not adopted. The theme button (2026-11-10) is the first control drawn with line icons: sun, moon and
+  monitor, as inline SVG with `stroke="currentColor"` in `app/theme.tsx`. A new icon-only control should
+  follow that form.
 - **The impeccable detector.** Its deterministic rules have not been run against this repository yet,
   because the cloud environment could not download its binary. Run it locally before the next design
   review.

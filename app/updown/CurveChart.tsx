@@ -78,7 +78,7 @@ export function CurveChart({
           x2={W - padR}
           y1={sy(0)}
           y2={sy(0)}
-          stroke="var(--ww-gridline, #e5e7eb)"
+          stroke="var(--ww-gridline)"
         />
         <text
           x={padL - 4}

@@ -85,7 +85,8 @@ consumer per token, so run one or the other.
 ## Subsystems
 
 `lib/` holds 133 non-test TypeScript modules at the top level plus 15 in `lib/i18n/`. The top-level
-modules group into eleven functional clusters (A–K); `lib/i18n/` is described separately as L.
+modules group into eleven functional clusters (A–K); `lib/i18n/` is described separately as L, and the
+theme, which is mostly `app/` code, as M.
 Nearly every module has a pure-function core with I/O injected, which is why
 the suite runs 2114 tests across 163 files in about three seconds with no network and no fixtures server.
 
@@ -970,6 +971,20 @@ returns itself in zh, looks up the dictionary in en, and falls back to Chinese f
 Dictionaries are sharded per page so translation work parallelizes; `dict/index.ts` is the single merge
 point.
 
+### M. Theme
+
+`lib/theme.ts` · `app/theme.tsx` · the token blocks of `app/globals.css`
+
+Light and dark, with "follow the system" as the default. The server knows a visitor's theme the same way it
+knows their language: a cookie read in the root layout. `ww_theme` holds `light` or `dark` and is rendered as
+`<html data-theme>`; no cookie means no attribute, and a `prefers-color-scheme` media query decides. That
+keeps the first frame right with no inline script, and costs nothing new, since the layout already reads
+cookies for the language and the session (every page is dynamic anyway). All colors are `--ww-*` custom
+properties, so switching re-renders nothing: the attribute changes and the page repaints. The dark values exist
+twice in `globals.css` (media query and attribute); `app/themeTokens.test.ts` keeps the two copies identical
+and fails on any color literal outside the token blocks. The rules for choosing values are in
+[DESIGN.md](DESIGN.md). The embed cards (`lib/embedCards.ts`) have their own palette and are not part of this.
+
 ## Worker loops
 
 The loops in `worker/embeddedEngine.ts` self-schedule with `setTimeout` (not `setInterval`), so a
@@ -1139,7 +1154,13 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take.
 
-`/status` is a third state — public, no token, but removed from the site navigation and the sitemap.
+Every page also reads `/api/health` once a minute while its tab is in the foreground (`app/useEngineLive.ts`).
+That reading is the evidence behind the top-bar dot: green only while the trade-scanning loop (`alert`) is on
+schedule, amber when it is behind, grey when there is no fresh reading (`app/engineLive.ts`). It is one point
+read of the heartbeat table per visitor per minute, and a hidden tab does not ask.
+
+`/status` is a third state — public, no token, but removed from the site navigation and the sitemap. The
+one way in from every page is the top-bar clock, which links to it (2026-11-10).
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are
 pushing, how many keys exist, where the digest chain is" is internal.
 

@@ -98,8 +98,10 @@ export const DICT_DOCS: Record<string, string> = {
     "Times in tables are shown in your browser's local time zone; daily data such as the daily boards, the daily evidence digest and open interest is split by UTC day.",
   "多数页面会把筛选条件写进网址：复制地址栏发给别人，对方打开就是同一个视图。":
     "Most pages write your filters into the URL: copy the address bar and send it, and the other person sees the same view.",
-  "右上角「EN / 中文」切换语言；手机上导航收在「菜单」里。":
-    "Switch languages with “EN / 中文” at the top right; on a phone the navigation is under “Menu”.",
+  "右上角「EN / 中文」切换语言，旁边的太阳 / 月亮图标切换浅色和深色（默认跟着系统走）；手机上这两样和导航一起收在「菜单」里。":
+    "Switch languages with “EN / 中文” at the top right. The sun / moon icon beside it switches between light and dark (it follows your system by default). On a phone both are under “Menu”, with the navigation.",
+  "顶栏时钟前面的小圆点：绿色并写着「实时」，是刚读到扫描成交的循环在按时跑；琥珀色是它滞后了，页面上的数据可能不是最新的；灰色是没读到引擎现在的状态。点它打开系统状态页。":
+    "The small dot in front of the top-bar clock: green with the word “Live” means the trade scanner was just read as running on schedule; amber means it is behind, so the data on the page may be out of date; grey means there is no current reading of the engine. Click it to open the system status page.",
 
   // -------- scan
   "逐笔看 Polymarket 全市场的大额成交，一切观察从这里开始。":

@@ -58,14 +58,14 @@ export function TriggerTimingChart({
           x2={W - padR}
           y1={sy(0)}
           y2={sy(0)}
-          stroke="var(--ww-gridline, #e5e7eb)"
+          stroke="var(--ww-gridline)"
         />
         <line
           x1={padL}
           x2={W - padR}
           y1={sy(maxN)}
           y2={sy(maxN)}
-          stroke="var(--ww-gridline, #e5e7eb)"
+          stroke="var(--ww-gridline)"
           strokeDasharray="2 3"
         />
         {[0, maxN].map((v) => (

@@ -103,7 +103,7 @@ export function ReplayModal({
                   x2={W - padR}
                   y1={sy(m)}
                   y2={sy(m)}
-                  stroke="var(--ww-gridline, #e5e7eb)"
+                  stroke="var(--ww-gridline)"
                 />
                 <text
                   x={padL - 4}
@@ -123,20 +123,20 @@ export function ReplayModal({
                 x2={W - padR}
                 y1={sy(stopMills)}
                 y2={sy(stopMills)}
-                stroke="var(--ww-warn, #d97706)"
+                stroke="var(--ww-warn)"
                 strokeDasharray="2 3"
               />
             )}
             <path
               d={line(path.up.bb)}
               fill="none"
-              stroke="var(--ww-up, #16a34a)"
+              stroke="var(--ww-up)"
               strokeWidth={1.5}
             />
             <path
               d={line(path.down.bb)}
               fill="none"
-              stroke="var(--ww-down, #dc2626)"
+              stroke="var(--ww-down)"
               strokeWidth={1.5}
               strokeDasharray="5 3"
             />
@@ -146,11 +146,7 @@ export function ReplayModal({
                 cx={sx((f.exec_ts_ms - market.windowStart * 1000) / 1000)}
                 cy={sy(Math.round(f.avg_price * 1000))}
                 r={4}
-                fill={
-                  f.side === "up"
-                    ? "var(--ww-up, #16a34a)"
-                    : "var(--ww-down, #dc2626)"
-                }
+                fill={f.side === "up" ? "var(--ww-up)" : "var(--ww-down)"}
               />
             ))}
           </svg>

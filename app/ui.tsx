@@ -25,6 +25,9 @@ import { NAV, type NavEntry, type NavItem } from "./nav";
 import { iconTip } from "./glossary";
 import { useLang } from "./i18n";
 import { useSession } from "./session";
+import { ThemeInline, ThemeMenu } from "./theme";
+import { liveState } from "./engineLive";
+import { useEngineLive } from "./useEngineLive";
 import { LOAD_ERROR_TITLE, classifyLoadError } from "./loadError";
 import { refreshState } from "./refreshState";
 import type { MarketPos } from "./useMarketPositions";
@@ -153,6 +156,12 @@ function NavGroup({
 // 它是「这页是活的」的唯一常驻证据。挂载前渲染 null:服务端渲染一个时间
 // 串必然与客户端首帧不一致(水合错位),而这块纯装饰,晚一帧出现无代价。
 //
+// **绿点要有证据**(2026-11-10)。它原来一直是绿的 —— 可时间是浏览器自己的
+// 时钟,引擎停了它照样跳。现在每分钟读一次 /api/health:扫描成交的循环按时在跑,
+// 才是绿点加「实时」;读到它停了是琥珀点,还没读到是灰点,这两种都不写「实时」。
+// 判定在 engineLive.ts。整块是个链接,点开就是 /status(那一页回答「到底哪条
+// 循环怎么了」)。
+//
 // **走浏览器本地时区**(2026-09-04 裁决)。全站各页的时间戳本来就都是
 // toLocaleTimeString / toLocaleString(本地),顶栏此前单独走 UTC,于是
 // UTC+8 的读者会看到顶栏「实时 04:42」而表里最新一行是「12:42」——
@@ -164,6 +173,7 @@ function NavGroup({
 function LiveClock() {
   const { t } = useLang();
   const [now, setNow] = useState<string | null>(null);
+  const evidence = useEngineLive();
   useEffect(() => {
     const tick = () =>
       setNow(new Date().toLocaleTimeString("zh-CN", { hour12: false }));
@@ -172,14 +182,31 @@ function LiveClock() {
     return () => clearInterval(id);
   }, []);
   if (!now) return null;
-  // 「实时」二字单独包一层:窄屏(抽屉导航那一档)只留绿点 + 时刻,一行
-  // 顶栏塞得下;宽屏照旧「实时 HH:MM:SS」。
+  // 每秒重渲一次(时钟在跳),所以证据过期也是在这里按秒发现的。
+  const state = liveState(evidence, Date.now());
+  const title =
+    state === "live"
+      ? t("扫描成交的循环在按时跑。时间是你的本地时间。点开看运行状态")
+      : state === "lagging"
+        ? t(
+            "扫描成交的循环没有按时跑，页面上的数据可能不是最新的。点开看运行状态",
+          )
+        : t("没读到引擎现在的运行状态。点开看运行状态");
+  // 「实时」二字单独包一层:窄屏(抽屉导航那一档)只留圆点 + 时刻,一行
+  // 顶栏塞得下;宽屏是「实时 HH:MM:SS」。不是实时的时候不写这两个字。
   return (
-    <span className="topbar__clock" title={t("当前本地时间")}>
+    <Link
+      href="/status"
+      className="topbar__clock"
+      data-live={state}
+      title={title}
+    >
       <span className="topbar__clock-dot" aria-hidden />
-      <span className="topbar__clock-label">{t("实时")} </span>
+      {state === "live" ? (
+        <span className="topbar__clock-label">{t("实时")} </span>
+      ) : null}
       {now}
-    </span>
+    </Link>
   );
 }
 
@@ -219,12 +246,18 @@ function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
           的登录链接发给你,你点了会登进他的账号 —— 名字常驻可见才发现得了。
           窄屏收进抽屉后,身份仍在抽屉底部可见(打开菜单即见)。 */}
       <Link
-        className="nav-btn"
+        className="nav-btn nav-btn--account"
         href={signedInAs ? "/me" : "/login"}
-        title={signedInAs ? t("我的账号") : t("用 Discord 或 Telegram 登录")}
+        title={
+          signedInAs
+            ? t("我的账号：{name}", { name: signedInAs })
+            : t("用 Discord 或 Telegram 登录")
+        }
         onClick={onNavigate}
       >
-        {signedInAs ?? t("登录")}
+        {/* 账号名长短不定(@用户名最长 32 个字符):顶栏放不下时这颗钮先让位,
+            名字截短成省略号(globals.css 的 .nav-btn--account),全名在悬停提示里。 */}
+        <span className="nav-btn__label">{signedInAs ?? t("登录")}</span>
       </Link>
       {/* 语言切换:显示的是「切过去」的目标语言。 */}
       <button
@@ -309,6 +342,7 @@ function NavSheet({
         )}
         <div className="nav-sheet__foot">
           <TopNavButtons onNavigate={onClose} />
+          <ThemeInline />
         </div>
       </div>
     </div>
@@ -379,6 +413,7 @@ export function TopNav() {
         <LiveClock />
         <span className="topbar__btns">
           <TopNavButtons />
+          <ThemeMenu />
         </span>
         {/* 窄屏才出现(globals.css ≤900px):三横线图标钮,打开底部抽屉。 */}
         <button

@@ -18,7 +18,7 @@
 .connection-icon--discord { color: #5865f2; }
 .connection-icon--telegram { color: #2481b5; }
 .connection-badge { font-size: 11px; border-radius: 4px; background: var(--ww-surface-muted); color: var(--ww-text-muted); padding: 4px 7px; }
-.connection-badge--linked { color: #007d68; background: var(--ww-up-wash); }
+.connection-badge--linked { color: var(--ww-up-strong); background: var(--ww-up-wash); }
 .connection-identity { font-size: 18px; font-weight: 550; margin: 0 0 9px; overflow-wrap: anywhere; }
 .connection-copy, .connection-footnote { font-size: 13px; line-height: 1.85; color: var(--ww-text-muted); margin: 0 0 18px; }
 .connection-note { margin-top: 24px; background: var(--ww-surface-muted); padding: 16px; border-radius: 6px; font-size: 12px; line-height: 1.8; }

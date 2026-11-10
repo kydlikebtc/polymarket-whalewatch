@@ -17,6 +17,14 @@
    整张令牌表打成无效 CSS，表现为全站变量集体为空、样式看似「没加载」。
    ===================================================================== */
 :root {
+  /* 这一块是浅色取值，也是默认；深色取值在本块之后那一节，只重写颜色和阴影。
+     color-scheme 让浏览器自己画的东西（滚动条、下拉框的弹出层、日期选择器）
+     跟着主题走。 */
+  color-scheme: light;
+  /* 现在是不是深色：0 或 1。给少数不能直接用颜色令牌表达的地方做算术用
+     （顶栏主题钮的太阳和月亮，按它决定谁显示）。 */
+  --ww-is-dark: 0;
+
   /* ---------------------------------------------------------------
      1 · Etherscan 风原生令牌（--ww-*）—— 颜色是点值，不做色阶推导
      --------------------------------------------------------------- */
@@ -33,9 +41,20 @@
   --ww-link-border: rgba(7, 132, 195, 0.4);
   --ww-link-bg: rgba(7, 132, 195, 0.06);
   --ww-link-bg-active: rgba(7, 132, 195, 0.1); /* 选中 tab / 分段项底 */
+  /* 实心底（主按钮、开关的开态）。和 --ww-link 分开：上面压的是白字，深色主题里
+     链接色要提亮，实心底不能跟着亮。 */
+  --ww-link-solid: #0784c3;
+  --ww-link-solid-hover: #0670a6;
+  --ww-on-solid: #fff; /* 压在实心底上的字和开关的圆钮 */
 
   /* 面与线 */
-  --ww-surface: #fff; /* 卡片、顶栏、页面底 */
+  --ww-surface: #fff; /* 卡片、顶栏、菜单、输入框 */
+  /* 页面底。浅色下和卡片同是白的（靠下面那层渐变和卡片阴影分开）；深色下
+     比卡片暗一档。 */
+  --ww-canvas: #fff;
+  /* 浮在浅底槽里的小块（分段钮的当前项）。浅色下就是白；深色下要比槽亮，
+     不然当前项看起来是凹下去的。 */
+  --ww-surface-raised: #fff;
   /* 画布顶部的极淡冷灰渐变 —— 实测 etherscan.io 的 main 元素上挂着
      linear-gradient(rgb(250,251,253) 0, rgba(246,247,248,0) 1360px)。
      设计稿把它简化成了「全页纯白」,漏掉了这一层;但它正是白卡能从画布上
@@ -55,11 +74,16 @@
   --ww-up-border: rgba(0, 161, 134, 0.45);
   --ww-up-bg: rgba(0, 161, 134, 0.1);
   --ww-up-wash: rgba(0, 161, 134, 0.06);
+  /* 小字号的绿字（11px 的「已连接」徽章）：--ww-up 在白底上对比度只有 3.3，
+     小字压在淡绿底上更低，所以单独给一档深的。 */
+  --ww-up-strong: #007d68;
 
   /* 红 · 反向 / 停跳 / 卖 / 跌 */
   --ww-down: #dc3545;
   --ww-down-border: rgba(220, 53, 69, 0.45);
   --ww-down-bg: rgba(220, 53, 69, 0.1);
+  --ww-down-solid: #dc3545; /* 危险按钮的实心底，同 --ww-link-solid 的理由 */
+  --ww-down-solid-hover: #c22b3b;
 
   /* 琥珀 · 需留神的口径 / 样本不足 / 机器人 */
   --ww-warn: #b47d00;
@@ -117,6 +141,8 @@
   --shadow-seg-active: 0 1px 2px rgba(8, 29, 53, 0.08);
   --shadow-card-leading: 0 8px 19px rgba(7, 132, 195, 0.16);
   --shadow-modal: 0 24px 64px rgba(8, 29, 53, 0.28);
+  /* 总表滚动框右沿那道渐暗的边（右边还有列没露出来）。 */
+  --ww-edge-shade: rgba(16, 24, 40, 0.1);
   --ring-focus: 0 0 0 3px var(--ww-link-bg);
   --rail-active: inset 2px 0 0 var(--ww-link);
 
@@ -131,7 +157,7 @@
 
   /* 中性阶：五档灰塌缩到 Etherscan 的「白 / 浅底 / 沉底 / 线 / 三档字」 */
   --n-0: var(--ww-surface); /* 卡面 */
-  --n-25: var(--ww-surface); /* 页底 —— 这套皮页底也是纯白 */
+  --n-25: var(--ww-canvas); /* 页底 */
   --n-50: var(--ww-surface-muted); /* 浅底、hover、表头底 */
   --n-100: var(--ww-surface-sunken); /* 沉底、行内代码、进度槽 */
   --n-150: var(--ww-border); /* 卡片发丝线 */
@@ -234,6 +260,167 @@
   --d-base: 180ms;
 }
 
+/* =====================================================================
+   深色取值（2026-11-10）。只重写颜色和阴影；字号、间距、圆角两套主题共用。
+
+   谁生效：
+   - <html> 上没有 data-theme = 跟随系统。系统是深色时，下面第一块（媒体查询）
+     生效；系统白天黑夜自动换，页面跟着换，不需要脚本。
+   - 访客在顶栏选了深色：服务端把 data-theme="dark" 渲染在 <html> 上（读的是
+     ww_theme cookie，见 lib/theme.ts），第二块生效，首帧就是深色，不闪。
+   - 访客选了浅色：data-theme="light"，第一块的 :not() 把它挡在外面。
+
+   两块的内容必须一字不差。CSS 没有办法让同一段声明既挂在媒体查询里的选择器上、
+   又挂在普通选择器上，只能写两遍；app/themeTokens.test.ts 逐行比对，改了一块
+   忘了另一块会直接红。它同时检查浅色表里的每个颜色令牌在这里都有取值。
+
+   取值的规矩：
+   - 层次靠明度：页面底最暗（--ww-canvas），卡片和顶栏高一档（--ww-surface），
+     表头、标签、说明条再高一档（--ww-surface-muted）。浅色下页面和卡片都是白的，
+     靠阴影和顶部那层渐变分开；深色下阴影几乎看不见，所以把页面底单独压暗，
+     顶部那层渐变不要了（两个 tint 都是全透明）。
+   - 绿、红、蓝、琥珀换成同一色相里更亮的一档：原来的点值是给白底配的，放在深底
+     上发闷。语义一个不变：绿涨红跌、蓝色可点、琥珀是异常和要留神的读数、
+     灰色是读法。
+   - 按钮的实心底不跟着变亮（--ww-link-solid、--ww-down-solid）：上面压的是白字，
+     底色一亮白字就看不清。
+   - 代码面板在浅色下是全站唯一的深色面；深色下它比卡片亮一档，仍是单独的一块。
+   - 没在这里出现的令牌两套主题共用：代码面板里的字色、--ww-text-on-dark、
+     --ww-on-solid、--ww-navy，以及全部字号、间距、圆角、动效。
+   ===================================================================== */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ww-is-dark: 1;
+
+    /* 文字 */
+    --ww-text: #e4e9f0;
+    --ww-text-muted: #9aa5b1;
+    --ww-text-faint: #6a7684;
+    --ww-text-empty: #3a4452;
+
+    /* 交互 */
+    --ww-link: #4db8e8;
+    --ww-link-border: rgba(77, 184, 232, 0.45);
+    --ww-link-bg: rgba(77, 184, 232, 0.1);
+    --ww-link-bg-active: rgba(77, 184, 232, 0.16);
+    --ww-link-solid: #0784c3;
+    --ww-link-solid-hover: #1795d6;
+
+    /* 面与线 */
+    --ww-surface: #12171f;
+    --ww-canvas: #0b0f15;
+    --ww-surface-raised: #2a3441;
+    --ww-canvas-tint: rgba(11, 15, 21, 0);
+    --ww-canvas-tint-end: rgba(11, 15, 21, 0);
+    --ww-surface-muted: #182029;
+    --ww-surface-sunken: #1f2833;
+    --ww-border: #252d38;
+    --ww-border-dashed: #3b4655;
+    --ww-gridline: #1e2630;
+
+    /* 绿 */
+    --ww-up: #2fc7a8;
+    --ww-up-border: rgba(47, 199, 168, 0.5);
+    --ww-up-bg: rgba(47, 199, 168, 0.14);
+    --ww-up-wash: rgba(47, 199, 168, 0.08);
+    --ww-up-strong: #2fc7a8;
+
+    /* 红 */
+    --ww-down: #f4707b;
+    --ww-down-border: rgba(244, 112, 123, 0.5);
+    --ww-down-bg: rgba(244, 112, 123, 0.14);
+    --ww-down-solid: #dc3545;
+    --ww-down-solid-hover: #e4505e;
+
+    /* 琥珀 */
+    --ww-warn: #e2ac42;
+    --ww-warn-border: rgba(226, 172, 66, 0.55);
+    --ww-warn-bg: rgba(226, 172, 66, 0.14);
+    --ww-warn-wash: rgba(226, 172, 66, 0.1);
+    --ww-warn-wash-2: rgba(226, 172, 66, 0.07);
+    --ww-warn-frame: rgba(226, 172, 66, 0.35);
+
+    /* 代码面板和轻点提示：比卡片亮一档 */
+    --ww-code-bg: #1c2531;
+
+    /* 弹窗 */
+    --ww-scrim: rgba(0, 0, 0, 0.6);
+
+    /* 深度：深底上阴影只剩一点压边的作用，层次主要靠明度 */
+    --shadow-card: 0 8px 19px rgba(0, 0, 0, 0.28);
+    --shadow-seg-active: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-card-leading: 0 8px 19px rgba(77, 184, 232, 0.14);
+    --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.6);
+    --ww-edge-shade: rgba(0, 0, 0, 0.45);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ww-is-dark: 1;
+
+  /* 文字 */
+  --ww-text: #e4e9f0;
+  --ww-text-muted: #9aa5b1;
+  --ww-text-faint: #6a7684;
+  --ww-text-empty: #3a4452;
+
+  /* 交互 */
+  --ww-link: #4db8e8;
+  --ww-link-border: rgba(77, 184, 232, 0.45);
+  --ww-link-bg: rgba(77, 184, 232, 0.1);
+  --ww-link-bg-active: rgba(77, 184, 232, 0.16);
+  --ww-link-solid: #0784c3;
+  --ww-link-solid-hover: #1795d6;
+
+  /* 面与线 */
+  --ww-surface: #12171f;
+  --ww-canvas: #0b0f15;
+  --ww-surface-raised: #2a3441;
+  --ww-canvas-tint: rgba(11, 15, 21, 0);
+  --ww-canvas-tint-end: rgba(11, 15, 21, 0);
+  --ww-surface-muted: #182029;
+  --ww-surface-sunken: #1f2833;
+  --ww-border: #252d38;
+  --ww-border-dashed: #3b4655;
+  --ww-gridline: #1e2630;
+
+  /* 绿 */
+  --ww-up: #2fc7a8;
+  --ww-up-border: rgba(47, 199, 168, 0.5);
+  --ww-up-bg: rgba(47, 199, 168, 0.14);
+  --ww-up-wash: rgba(47, 199, 168, 0.08);
+  --ww-up-strong: #2fc7a8;
+
+  /* 红 */
+  --ww-down: #f4707b;
+  --ww-down-border: rgba(244, 112, 123, 0.5);
+  --ww-down-bg: rgba(244, 112, 123, 0.14);
+  --ww-down-solid: #dc3545;
+  --ww-down-solid-hover: #e4505e;
+
+  /* 琥珀 */
+  --ww-warn: #e2ac42;
+  --ww-warn-border: rgba(226, 172, 66, 0.55);
+  --ww-warn-bg: rgba(226, 172, 66, 0.14);
+  --ww-warn-wash: rgba(226, 172, 66, 0.1);
+  --ww-warn-wash-2: rgba(226, 172, 66, 0.07);
+  --ww-warn-frame: rgba(226, 172, 66, 0.35);
+
+  /* 代码面板和轻点提示：比卡片亮一档 */
+  --ww-code-bg: #1c2531;
+
+  /* 弹窗 */
+  --ww-scrim: rgba(0, 0, 0, 0.6);
+
+  /* 深度：深底上阴影只剩一点压边的作用，层次主要靠明度 */
+  --shadow-card: 0 8px 19px rgba(0, 0, 0, 0.28);
+  --shadow-seg-active: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-card-leading: 0 8px 19px rgba(77, 184, 232, 0.14);
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --ww-edge-shade: rgba(0, 0, 0, 0.45);
+}
+
 @keyframes ww-pulse {
   0%,
   100% {
@@ -264,12 +451,17 @@ body {
      且 sticky，会自己盖住最上面那 64px，效果等同，但少一层只为背景存在的
      包裹元素，也不必让 /wallet、/market 那种有两个 .ds-main 兄弟的页面
      各自去承担背景。 */
-  background-color: var(--ww-surface);
+  background-color: var(--ww-canvas);
   background-image: linear-gradient(
     var(--ww-canvas-tint) 0,
     var(--ww-canvas-tint-end) 1360px
   );
   background-repeat: no-repeat;
+  /* 内容不满一屏的页面（登录、空态）：body 只有内容那么高，渐变画到 body 底就
+     断了，下面是纯底色，中间一道横线 —— 浅色下差一点点看不出来，深色下看得见。
+     撑到视口高度，渐变就总能画完整一屏。 */
+  min-height: 100vh;
+  min-height: 100dvh;
   color: var(--ww-text);
   font-family: var(--ww-font);
   font-size: 15px; /* 正文 15 —— 表格自己降到 14 */
@@ -377,7 +569,8 @@ p {
   padding: 0 var(--gutter);
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  /* 8px（2026-11-10 之前是 12px）：右侧多了主题钮，见本节「顶栏次级钮」处的说明。 */
+  gap: var(--s-2);
 }
 .topbar__brand {
   display: inline-flex;
@@ -399,7 +592,6 @@ p {
 @media (max-width: 600px) {
   .topbar__inner {
     padding: 0 var(--s-3);
-    gap: var(--s-2);
   }
   .topbar__brand {
     font-size: 18px;
@@ -463,15 +655,31 @@ html[lang="en"] .nav-link {
   /* 时钟只在客户端挂载后出现，宽度不定，窄屏直接让位 */
   flex: 0 0 auto;
 }
+/* 时钟整块是去 /status 的链接；不要全站链接那套蓝字和下划线，它还是一行灰字。 */
+a.topbar__clock {
+  text-decoration: none;
+}
+a.topbar__clock:hover {
+  color: var(--ww-text);
+  text-decoration: none;
+}
+/* 圆点的颜色要有证据（app/engineLive.ts）：读到扫描循环按时在跑才是绿的、才跳；
+   读到它停了是琥珀；还没读到是灰的。默认值就是灰 —— 没有 data-live 也不会绿。 */
 .topbar__clock-dot {
   width: 7px;
   height: 7px;
   border-radius: var(--r-pill);
+  background: var(--ww-text-faint);
+}
+.topbar__clock[data-live="live"] .topbar__clock-dot {
   background: var(--ww-up);
   animation: ww-pulse 2s ease-in-out infinite;
 }
+.topbar__clock[data-live="lagging"] .topbar__clock-dot {
+  background: var(--ww-warn);
+}
 @media (prefers-reduced-motion: reduce) {
-  .topbar__clock-dot {
+  .topbar__clock[data-live="live"] .topbar__clock-dot {
     animation: none;
   }
 }
@@ -521,11 +729,10 @@ html[lang="en"] .topbar__sep {
     display: inline-flex;
   }
 }
+/* 右侧这组钮不自成一盒：display: contents 让它们直接排进顶栏那一行，间距用顶栏
+   自己的。这样账号钮可以单独让位（见 .nav-btn--account）。 */
 .topbar__btns {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-3);
-  flex: 0 0 auto;
+  display: contents;
 }
 /* 菜单钮 —— 只在抽屉档出现。36px 方钮：手指点得中，又不比字标抢眼。 */
 .topbar__menu-btn {
@@ -576,6 +783,66 @@ html[lang="en"] .topbar__sep {
   border-color: var(--ww-link-border);
   color: var(--ww-link);
   text-decoration: none;
+}
+.nav-btn:focus-visible {
+  outline: none;
+  border-color: var(--ww-link);
+  box-shadow: var(--ring-focus);
+}
+/* 账号钮：未登录是「登录」，登录后是账号名（@用户名，最长 32 个字符），长短不定。
+   它是顶栏里第一个让位的 —— flex-shrink 给得很大，放不下时几乎全由它缩，名字截短
+   成省略号，缩到只剩两个字宽为止（再往下才轮到导航被挤）。此前名字一长，导航就被
+   挤到按钮上。全名在悬停提示里。最小宽度不能大于「登录」本身的宽度（44px），
+   否则反而把它撑宽。 */
+.nav-btn--account {
+  flex: 0 1000 auto;
+  min-width: 44px;
+  /* 再宽的窗口也不让一个名字占掉半条顶栏：约 22 个字母。 */
+  max-width: 180px;
+}
+.nav-btn__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 只有图标的方钮（主题）。 */
+.nav-btn--icon {
+  width: var(--h-btn);
+  padding: 0;
+  justify-content: center;
+}
+.nav-btn--icon[aria-expanded="true"] {
+  border-color: var(--ww-link-border);
+  background: var(--ww-link-bg);
+  color: var(--ww-link);
+}
+/* 主题钮上的图标：太阳和月亮叠在一起，现在是哪套主题就显示哪个。用令牌算透明度，
+   所以跟随系统时也对（那时页面上没有任何脚本知道系统是深是浅）。 */
+.theme-ico {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+.theme-ico > svg {
+  position: absolute;
+  inset: 0;
+}
+.theme-ico__sun {
+  opacity: calc(1 - var(--ww-is-dark));
+}
+.theme-ico__moon {
+  opacity: var(--ww-is-dark);
+}
+/* 2026-11-10 顶栏右侧多了主题钮（32px 加一个间距）。顶栏本来就是满的，而且它的
+   宽度跟着页面内容区走：普通页面最宽 1120px（内容 1080px），窗口再宽也不变，只有
+   宽页面（.ds-main--wide）才到 1400px。所以不是哪一档窗口宽度放不下，是普通页面
+   在任何窗口宽度下都放不下（中文差 8px，英文差 27px）。
+   让位的办法：顶栏各项之间的间距从 12px 收到 8px（上面 .topbar__inner 的 gap），
+   三颗带字的次级钮在顶栏里的内边距从 12px 收到 8px，一共让出 48–56px。抽屉里
+   的同三颗钮不变（那里要好点）。各档实测的余量记在 DESIGN.md 的响应式一节。 */
+.topbar__btns > .nav-btn:not(.nav-btn--icon) {
+  padding: 0 var(--s-2);
 }
 
 /* ---- 顶栏分组下拉 ---- */
@@ -640,6 +907,28 @@ html[lang="en"] .topbar__sep {
 .nav-group__item[data-active="true"] {
   color: var(--ww-link);
   background: var(--ww-link-bg-active);
+}
+/* 靠右的下拉（顶栏最右边的主题钮）：面板贴按钮右沿，不然会伸出窗口。 */
+.nav-group__menu--end {
+  left: auto;
+  right: 0;
+  min-width: 132px;
+}
+/* 主题菜单的三项是按钮不是链接：补上按钮默认没有的那几样。 */
+.theme-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-menu__item:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 .nav-link[data-active="true"] {
   color: var(--ww-link);
@@ -752,6 +1041,17 @@ html[lang="en"] .topbar__sep {
   padding-top: var(--s-4);
   border-top: 1px solid var(--ww-border);
 }
+/* 抽屉底部的主题一行：标签 + 三项分段钮，单独占一行，排在三颗次级钮下面。 */
+.theme-inline {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.theme-inline__label {
+  font-size: var(--t-base);
+  color: var(--ww-text-muted);
+}
 @keyframes nav-sheet-up {
   from {
     opacity: 0;
@@ -810,15 +1110,15 @@ html[lang="en"] .topbar__sep {
 /* 主按钮：每屏至多一个 */
 .ds-btn--primary,
 .ds-btn--brand {
-  background: var(--ww-link);
-  border-color: var(--ww-link);
-  color: #fff;
+  background: var(--ww-link-solid);
+  border-color: var(--ww-link-solid);
+  color: var(--ww-on-solid);
 }
 .ds-btn--primary:hover:not(:disabled),
 .ds-btn--brand:hover:not(:disabled) {
-  background: #0670a6;
-  border-color: #0670a6;
-  color: #fff;
+  background: var(--ww-link-solid-hover);
+  border-color: var(--ww-link-solid-hover);
+  color: var(--ww-on-solid);
 }
 /* 次级 = 默认描边白底（保留类名，样式与基类同源） */
 .ds-btn--ghost {
@@ -848,14 +1148,14 @@ html[lang="en"] .topbar__sep {
   color: var(--ww-link);
 }
 .ds-btn--danger {
-  background: var(--ww-down);
-  border-color: var(--ww-down);
-  color: #fff;
+  background: var(--ww-down-solid);
+  border-color: var(--ww-down-solid);
+  color: var(--ww-on-solid);
 }
 .ds-btn--danger:hover:not(:disabled) {
-  background: #c22b3b;
-  border-color: #c22b3b;
-  color: #fff;
+  background: var(--ww-down-solid-hover);
+  border-color: var(--ww-down-solid-hover);
+  color: var(--ww-on-solid);
 }
 .ds-btn--sm {
   height: var(--h-btn-s);
@@ -901,7 +1201,7 @@ html[lang="en"] .topbar__sep {
   color: var(--ww-link);
 }
 .ds-segmented > button[aria-pressed="true"] {
-  background: var(--ww-surface);
+  background: var(--ww-surface-raised);
   color: var(--ww-link);
   font-weight: 500;
   box-shadow: var(--shadow-seg-active);
@@ -2206,7 +2506,7 @@ tr:hover .copy-btn,
   flex: 0 0 auto;
 }
 .ds-toggle[data-on="true"] {
-  background: var(--ww-link);
+  background: var(--ww-link-solid);
 }
 .ds-toggle::after {
   content: "";
@@ -2216,7 +2516,7 @@ tr:hover .copy-btn,
   width: 14px;
   height: 14px;
   border-radius: var(--r-pill);
-  background: #fff;
+  background: var(--ww-on-solid);
   transition: left var(--d-fast) var(--ease);
 }
 .ds-toggle[data-on="true"]::after {
@@ -2895,8 +3195,6 @@ body:has(.ds-main--wide) {
    行高两档:紧凑(默认)和舒适,挂在 data-density 上。
    ===================================================================== */
 .dt {
-  /* 滚动框右沿那道渐暗的边(右边还有列没露出来)用的颜色。 */
-  --dt-edge: rgba(16, 24, 40, 0.1);
   background: var(--ww-surface);
   border: 1px solid var(--ww-border);
   border-radius: var(--r-md);
@@ -2948,7 +3246,7 @@ body:has(.ds-main--wide) {
   bottom: 0;
   z-index: 4;
   width: 28px;
-  background: linear-gradient(to right, transparent, var(--dt-edge));
+  background: linear-gradient(to right, transparent, var(--ww-edge-shade));
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;

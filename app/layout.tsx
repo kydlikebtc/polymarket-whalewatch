@@ -1,11 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies, headers } from "next/headers";
 import "./globals.css";
 import { TopNav } from "./ui";
 import { LangProvider } from "./i18n";
 import { SessionProvider } from "./session";
+import { ThemeProvider } from "./theme";
 import { LANG_COOKIE, pickLang } from "../lib/i18n/core";
+import { THEME_COOKIE, pickTheme, themeAttr } from "../lib/theme";
 import { siteBase } from "../lib/seo";
 import { openDb } from "../lib/db";
 import { SESSION_COOKIE, verifySession } from "../lib/sessions";
@@ -32,10 +34,18 @@ export const metadata: Metadata = {
 
 // Mobile-first: render at device width so the responsive rules in globals.css
 // (stacked-card tables, etc.) actually engage instead of a zoomed-out desktop.
-export const viewport = {
-  width: "device-width",
-  initialScale: 1,
-};
+//
+// colorScheme 渲染成 <meta name="color-scheme">(2026-11-10,深色主题):样式表
+// 还没到的那一小段,浏览器按它决定空白页是深是浅 —— 选了深色的访客翻页时不会
+// 先闪一下白。跟随系统的访客两种都声明,浏览器按系统挑。
+export async function generateViewport(): Promise<Viewport> {
+  const theme = pickTheme((await cookies()).get(THEME_COOKIE)?.value);
+  return {
+    width: "device-width",
+    initialScale: 1,
+    colorScheme: theme === "system" ? "light dark" : theme,
+  };
+}
 
 // WebSite + Organization JSON-LD:全站结构化身份(GEO/富结果的最低配置,
 // 更重的 schema 刻意不做 —— 预测市场无标准类型,错标不如少标)。
@@ -74,6 +84,9 @@ export default async function RootLayout({
     jar.get(LANG_COOKIE)?.value,
     (await headers()).get("accept-language"),
   );
+  // 主题同理:选过浅色或深色的访客,data-theme 直接渲染在 <html> 上,首帧就对。
+  // 没选过(跟随系统)就不写这个属性,交给 globals.css 的媒体查询。
+  const theme = pickTheme(jar.get(THEME_COOKIE)?.value);
   // 登录态同样在服务端解出 —— 顶栏首帧即正确,不闪。verifySession 是只读的
   // (lib/sessions.ts 有测试锁死它不产生写事务),每次渲染多一次 SQLite 点查。
   let signedInAs: string | null = null;
@@ -90,7 +103,7 @@ export default async function RootLayout({
     console.error("[layout] session lookup failed:", e);
   }
   return (
-    <html lang={lang === "en" ? "en" : "zh-CN"}>
+    <html lang={lang === "en" ? "en" : "zh-CN"} data-theme={themeAttr(theme)}>
       <head>
         {/* 界面字体**不下载** —— 走各平台原生 UI 字体（macOS/iOS 的 SF Pro、
             Windows 的 Segoe UI、Android 的 Roboto）+ 系统中文（PingFang SC /
@@ -115,8 +128,10 @@ export default async function RootLayout({
       <body>
         <SessionProvider identity={signedInAs}>
           <LangProvider initial={lang}>
-            <TopNav />
-            {children}
+            <ThemeProvider initial={theme}>
+              <TopNav />
+              {children}
+            </ThemeProvider>
           </LangProvider>
         </SessionProvider>
       </body>
