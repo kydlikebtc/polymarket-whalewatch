@@ -38,6 +38,64 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — What a settlement wiped out (「结算清零记录」)
+
+The third build step of the Coinglass-direction plan (phase 1, item ③), the last of the storage steps before the
+pages. A prediction market has no leverage and so no liquidations. The nearest thing is a settlement: everything
+the losing side paid for its shares is gone. The site kept nothing about that until now. Same machine, same
+process, same SQLite file. No public page reads these tables yet and no published number changes.
+
+- **One row per settled market.** Every 10 minutes the engine lists the markets gamma closed since its last pass
+  and reads the holders of each one's losing outcome once: how many wallets were still holding, how many shares,
+  and what they had paid for them. That is one row in `settle_wipeout`, with the market's own title, event and
+  outcome names. The 10 wallets that lost the most are kept beside it in `settle_wipeout_loser`.
+- **Read after the settlement, not before.** The plan had a holder snapshot taken before each settlement. Two
+  probes on 2026-11-10 changed that. `/v2/holders` keeps answering for a resolved market, and the losing side's
+  holders are still listed with their entry cost (price and value 0) four weeks later, because a loser has
+  nothing to redeem. And gamma's `endDate` can be months away from the real settlement, so "the markets about to
+  settle" cannot be picked. One read afterwards gets the wallets that held to the end, at one request per market,
+  instead of a snapshot round every few hours that nothing reads. The upstream does not document this behaviour,
+  so the canary has a new probe for it (`holders-resolved`, 36 probes now); if it ever fails, the fallback is the
+  plan's snapshot before settlement.
+- **Which markets.** $100,000 or more of all-time volume (about ten of those settle an hour, measured), exactly
+  one outcome settled at 1 and the other at 0, not in a UMA dispute. Markets resolved 50/50 or refunded are left
+  out, and so are prices that are only near 1 and 0, which can be a closed market still waiting for its result.
+  Short-window markets (the 5-minute, 15-minute and hourly up/down ones) are left out as everywhere else in this
+  plan.
+- **What the numbers are, and are not.** The list is the upstream's top 100 holders by shares. A full list is
+  marked (`capped`) and its totals are a lower bound. Cost is the upstream's entry cost, before fees; a holder
+  without one (shares that came by transfer, split or neg-risk conversion) counts in the holders and the shares
+  but not in the cost, and the row says how many holders and shares the cost covers. Only the losing side is
+  read: a wallet can have won on the other side, and one still listed there is flagged, which is a lower bound
+  because winners leave the list as they redeem. A wallet that held both sides and already redeemed is not
+  listed at all. A row whose `holders` is empty (NULL) is a market whose list could not be read, not a market
+  where nobody lost.
+- **When the upstream does not cooperate.** Nothing is retried in place. A market that got no answer (a timeout,
+  a 5xx, a 429) waits for the next pass, and a pass stops after 6 of those. An answer that cannot be used (no
+  holders on either side, sides that contradict gamma's token order, a 4xx) is written as a row without a list
+  after 4 asks. A losing side still listed at more than half its shares in value, which is what a surprise result
+  looks like until the holders endpoint marks it to 0, is not recorded; it is asked again each pass for up to 6
+  hours, so a wrong side is never written down as wiped out.
+- **The record knows where it starts and what it missed.** The first pass reaches back 24 hours. If the engine is
+  down for days, the closed list (10 pages of 100 a pass) no longer reaches back to where it stopped, and the
+  stretch in between is recorded as a gap. A page that sums by day has both to mark the days that are not whole.
+- **Storage and retention.** Roughly 200 to 250 market rows a day at the measured rate, kept. The wallet rows are
+  clustered by settlement time, kept 400 days and pruned from the head of the table, a day at a time. The storage
+  ledger lists them among the archives (six now).
+- **Where it shows.** One more line on the 行情快照 card of the `/manage` 健康度 tab: the settled markets recorded
+  in the last 24 hours, the cost wiped on their lists, how many had no list, and where the record starts. The
+  card turns amber when no pass has completed for 40 minutes, and when 10 or more markets read in the last 24
+  hours all had nobody on the losing side (which would mean the upstream stopped listing losers).
+- **Upstream cost.** Usually one list request and one or two holder requests every 10 minutes (meter labels
+  `wipeoutList`, `wipeoutHolders`). While catching up, at most 10 list pages and 30 holder requests a pass, 2 at a
+  time.
+- **Not signals.** Research and display readings: nothing here writes `alerts` or reaches `/record`, the score,
+  the signal bus or a push. The loop sends no heartbeat.
+- **Docs.** ARCHITECTURE.md (the module, the loop table, the data model, the canary), the table and probe counts
+  in both READMEs, and the `/manage` part of the feature guide.
+
+**Storage only, no public page yet.** Two new tables (now 106); the suite is now 4333 tests across 343 files.
+
 ### 2026-11-10 — Each market's open interest by the hour, and whale flow in hourly buckets (「逐小时未平仓量、大单资金流」)
 
 The second build step of the Coinglass-direction plan (phase 1, item ②). Two more histories the upstream does not

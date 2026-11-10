@@ -18,6 +18,7 @@ import {
   SERIES_5M_KEEP_DAYS,
   SWEEP_LOG_KEEP_DAYS,
 } from "./seriesRollup";
+import { WIPEOUT_LOSER_KEEP_DAYS } from "./settleWipeout";
 import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
@@ -30,7 +31,7 @@ import { RETENTION_SEC as UPSTREAM_CALLS_KEEP_SEC } from "./upstreamMeter";
 // 存进 storage_ledger / storage_ledger_runs,留 90 天。/manage「健康度」页读它:逐表多大、
 // 和 7 天前那次比长了多少,以及登记了保留期的表最老一行有多老 —— 存档表排在最前:规划里
 // 点名的三张(持仓按天存档 180 天、组合单 90 天、未平仓量 35 天),加上 2026-11-10 起的
-// 行情小时线(400 天)。
+// 行情小时线、大单资金流小时桶、结算清零记录的钱包明细(各 400 天)。
 //
 // 全是本地读,零上游。引擎和网站跑在同一个进程里,量的时候每张表之间让出一次事件循环,
 // 一次全库扫描不会把请求卡住。只是给人看的读数:不进告警、信号、战绩,也不改任何清理逻辑。
@@ -128,6 +129,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: true,
     what: "大单资金流的小时桶：每个市场每小时各档位的买卖金额",
     prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "settle_wipeout_loser",
+    column: "closed_at",
+    unit: "sec",
+    keepDays: WIPEOUT_LOSER_KEEP_DAYS,
+    archive: true,
+    what: "结算清零记录里每个市场清零成本最多的 10 个钱包；每个市场的那一行汇总一直留",
+    prunedBy: "结算清零记录",
   },
   {
     table: "smart_position_moves",

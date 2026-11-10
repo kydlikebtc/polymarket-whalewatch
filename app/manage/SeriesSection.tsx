@@ -18,14 +18,16 @@ import {
   utcStamp,
   windowLine,
   windowName,
+  wipeoutLine,
 } from "./seriesView";
 
 // 「健康度」tab 的行情快照卡(Coinglass 方向第一期,2026-11-10,lib/marketSnapshot.ts)。
 //
 // 回答三件事:快照还在不在按时跑、每一轮完整不完整;全站读数最近一次是什么时候;方案里
 // 的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。第一期 ② 起多两行:
-// 逐小时未平仓量这一小时读了多少个市场,大单资金流最近定稿到哪个小时。只读本地记录,
-// 零上游;这些读数不进告警、信号和战绩。
+// 逐小时未平仓量这一小时读了多少个市场,大单资金流最近定稿到哪个小时。第一期 ③ 再多
+// 一行:结算清零记录近 24 小时记了几个市场、多少成本。只读本地记录,零上游;这些读数
+// 不进告警、信号和战绩。
 //
 // 这个文件跑在浏览器里,从 lib/seriesStatus 只引类型:关卡的两条线随读数一起传过来。
 
@@ -89,7 +91,7 @@ export default function SeriesSection({ token }: { token: string }) {
     >
       <SectionHead
         title="📈 行情快照"
-        hint="每 5 分钟把 Polymarket 上按 24h 成交排前 1,000 的开着的市场存一轮，每 10 分钟存一行全站未平仓量和 PUSD 总量，过完的小时卷成小时线和日线；每小时给前 500 名的市场各读一次未平仓量，把单笔 $2,000 以上的成交按小时汇总成资金流。这里只读本地记录，零上游。研究读数，不进信号和战绩。"
+        hint="每 5 分钟把 Polymarket 上按 24h 成交排前 1,000 的开着的市场存一轮，每 10 分钟存一行全站未平仓量和 PUSD 总量，过完的小时卷成小时线和日线；每小时给前 500 名的市场各读一次未平仓量，把单笔 $2,000 以上的成交按小时汇总成资金流；每 10 分钟给新结算的市场记一行输的一侧清零了多少建仓成本。这里只读本地记录，零上游。研究读数，不进信号和战绩。"
       />
       {view.kind === "loading" && (
         <div className="ds-empty">正在读取行情快照的记录…</div>
@@ -169,6 +171,27 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           分钟一次），上一次是 {utcStamp(status.flow.lastRunAt)}{" "}
           UTC。看一下引擎日志里有没有 flow buckets
           error，或者成交窗口是不是一直缺一边。
+        </div>
+      )}
+      {status.wipeoutStale && status.wipeout.lastRunAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          结算清零记录超过 40 分钟没有跑成一轮（平时每 10 分钟一轮），上一次是{" "}
+          {utcStamp(status.wipeout.lastRunAt)} UTC。看一下引擎日志里有没有
+          settlement wipe-out failed，或者上面「上游调用」里 wipeoutList
+          这个标签是不是一直在出错。
+        </div>
+      )}
+      {status.wipeoutEmpty && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          近 24
+          小时记下的结算市场，输的一侧名单上全都没有人。这不像真的：上游可能不再给已结算市场输的一侧的持有人了。看一下上游巡检里
+          holders-resolved 这一项；这段时间记下的清零成本不能当数。
         </div>
       )}
 
@@ -272,6 +295,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {flowLine(status.flow)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {wipeoutLine(status.wipeout, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

@@ -14,6 +14,13 @@ import {
   hourOf,
   ROLLED_HOUR_KEY,
 } from "./seriesRollup";
+import {
+  readWipeoutCoverage,
+  WIPEOUT_HOLDERS_LABEL,
+  WIPEOUT_LIST_LABEL,
+  WIPEOUT_RUN_KEY,
+  type WipeoutGap,
+} from "./settleWipeout";
 
 // 行情快照的运行读数(/manage「健康度」页那张卡,Coinglass 方向第一期,2026-11-10)。
 //
@@ -25,8 +32,11 @@ import {
 // 第一期 ② 加了两块:逐小时未平仓量这一小时读了多少个市场(lib/seriesOi.ts),大单资金
 // 流最近定稿到哪个小时、近 24 小时有几个小时读全了(lib/flowBuckets.ts)。
 //
+// 第一期 ③ 加了一块:结算清零记录近 24 小时记了几个市场、多少成本,记录从哪里开始、中间
+// 缺不缺(lib/settleWipeout.ts)。
+//
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
-// 次主键定位),零上游,不数大表的行数。
+// 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
 
 /** 最近一轮完整的快照那一格比这还早:每 5 分钟一轮,等于连着三轮没成。 */
 export const SNAPSHOT_STALE_AFTER_SEC = 20 * 60;
@@ -47,6 +57,13 @@ export const FLOW_STALE_AFTER_SEC = 30 * 60;
 export const FLOW_DUE_AFTER_SEC = FLOW_SETTLE_SEC + 300;
 /** 资金流的完整率看最近多少个该定稿的小时。 */
 export const FLOW_WINDOW_HOURS = 24;
+/** 结算清零记录:每 10 分钟一轮,这么久没有跑成一轮(列表读到了)就算停了。 */
+export const WIPEOUT_STALE_AFTER_SEC = 40 * 60;
+/**
+ * 结算清零记录:近 24 小时读到名单的市场不少于这么多个,输的一侧却全都没有持有人,就
+ * 提醒。上游只给赢的一侧时一行行都是 0 人,不报错;这么多个市场全是 0 不像真的。
+ */
+export const WIPEOUT_EMPTY_MIN_MARKETS = 10;
 
 export interface SweepRecord {
   /** 5 分钟格(unix 秒)。 */
@@ -139,6 +156,28 @@ export interface SeriesStatus {
   };
   /** 写过,但超过 30 分钟没重算。 */
   flowStale: boolean;
+  /** 结算清零记录。 */
+  wipeout: {
+    /** 最近一轮跑成(列表读到了)的时刻;null = 还没跑成过。 */
+    lastRunAt: number | null;
+    /** 记录从哪个结算时刻开始;null = 还没跑成过。 */
+    since: number | null;
+    /** 没列到的那几段有几段(只记最近 20 段),最近的是哪一段。 */
+    gaps: number;
+    lastGap: WipeoutGap | null;
+    /** 近 24 小时结算的市场里:记了几个,其中没读到名单的几个,名单里清零的成本(美元)。 */
+    markets24h: number;
+    unreadable24h: number;
+    cost24h: number;
+    /** 其中输的一侧名单上有人的几个。 */
+    withHolders24h: number;
+    /** 表里最新的一个结算时刻;null = 还没有记录。 */
+    lastClosedAt: number | null;
+  };
+  /** 跑成过,但超过 40 分钟没有再跑成一轮。 */
+  wipeoutStale: boolean;
+  /** 近 24 小时读到名单的市场不少于 10 个,输的一侧却全都没有持有人。 */
+  wipeoutEmpty: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -258,7 +297,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?, ?)
+          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?)
           GROUP BY label ORDER BY label`,
     )
     .all(
@@ -266,9 +305,12 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       SWEEP_LABEL,
       GLOBAL_OI_LABEL,
       HOURLY_OI_LABEL,
+      WIPEOUT_LIST_LABEL,
+      WIPEOUT_HOLDERS_LABEL,
     ) as SeriesStatus["upstream"];
   const oi = readOiStatus(db, nowSec);
   const flow = readFlowStatus(db, nowSec);
+  const wipeout = readWipeoutStatus(db, nowSec);
   const recentSweeps = (
     db
       .prepare(
@@ -318,6 +360,13 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     flow,
     flowStale:
       flow.lastRunAt != null && nowSec - flow.lastRunAt > FLOW_STALE_AFTER_SEC,
+    wipeout,
+    wipeoutStale:
+      wipeout.lastRunAt != null &&
+      nowSec - wipeout.lastRunAt > WIPEOUT_STALE_AFTER_SEC,
+    wipeoutEmpty:
+      wipeout.markets24h - wipeout.unreadable24h >= WIPEOUT_EMPTY_MIN_MARKETS &&
+      wipeout.withHolders24h === 0,
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,
@@ -414,4 +463,39 @@ function readFlowStatus(db: DB, nowSec: number): SeriesStatus["flow"] {
             .get(from, lastDue) as { n: number }
         ).n;
   return { firstHour, lastRunAt, lastSettled, expected, settled };
+}
+
+function readWipeoutStatus(db: DB, nowSec: number): SeriesStatus["wipeout"] {
+  const coverage = readWipeoutCoverage(db);
+  // 按结算时刻的索引圈出近 24 小时的行:平时两三百行。
+  const day = db
+    .prepare(
+      `SELECT COUNT(*) AS n,
+              COALESCE(SUM(holders IS NULL), 0) AS unreadable,
+              COALESCE(SUM(cost), 0) AS cost,
+              COALESCE(SUM(holders > 0), 0) AS withHolders
+         FROM settle_wipeout WHERE closed_at >= ?`,
+    )
+    .get(nowSec - 24 * HOUR_SEC) as {
+    n: number;
+    unreadable: number;
+    cost: number;
+    withHolders: number;
+  };
+  const lastClosedAt = (
+    db.prepare("SELECT MAX(closed_at) AS t FROM settle_wipeout").get() as {
+      t: number | null;
+    }
+  ).t;
+  return {
+    lastRunAt: readInt(db, WIPEOUT_RUN_KEY),
+    since: coverage.since,
+    gaps: coverage.gaps.length,
+    lastGap: coverage.gaps[coverage.gaps.length - 1] ?? null,
+    markets24h: day.n,
+    unreadable24h: day.unreadable,
+    cost24h: day.cost,
+    withHolders24h: day.withHolders,
+    lastClosedAt,
+  };
 }

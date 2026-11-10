@@ -12,7 +12,15 @@ import {
   OI_STALE_AFTER_SEC,
   OI_STALE_MIN_SWEEPS,
   readSeriesStatus,
+  WIPEOUT_EMPTY_MIN_MARKETS,
+  WIPEOUT_STALE_AFTER_SEC,
 } from "./seriesStatus";
+import {
+  WIPEOUT_GAPS_KEY,
+  WIPEOUT_RUN_KEY,
+  WIPEOUT_SINCE_KEY,
+  WIPEOUT_STEP_SEC,
+} from "./settleWipeout";
 
 // 2026-11-10 03:00:00 UTC,在 5 分钟格上。
 const T0 = Date.UTC(2026, 10, 10, 3, 0, 0) / 1000;
@@ -73,6 +81,19 @@ describe("readSeriesStatus", () => {
         settled: 0,
       },
       flowStale: false,
+      wipeout: {
+        lastRunAt: null,
+        since: null,
+        gaps: 0,
+        lastGap: null,
+        markets24h: 0,
+        unreadable24h: 0,
+        cost24h: 0,
+        withHolders24h: 0,
+        lastClosedAt: null,
+      },
+      wipeoutStale: false,
+      wipeoutEmpty: false,
       gateA: {
         needDays: GATE_A_DAYS,
         needRatio: GATE_A_COMPLETE_RATIO,
@@ -228,6 +249,8 @@ describe("readSeriesStatus", () => {
     call.run(now - 300, "marketSnapshot", 10, 0, 2);
     call.run(now - 300, "globalOi", 2, 0, 0);
     call.run(now - 300, "hourlyOi", 60, 3, 1);
+    call.run(now - 300, "wipeoutList", 1, 0, 0);
+    call.run(now - 300, "wipeoutHolders", 4, 1, 0);
     call.run(now - 300, "fetchTrades", 500, 9, 9); // 别的循环的不算
     call.run(now - 25 * 3600, "marketSnapshot", 999, 0, 0); // 超过 24 小时的不算
 
@@ -247,6 +270,8 @@ describe("readSeriesStatus", () => {
       { label: "globalOi", calls: 2, rateLimited: 0, errors: 0 },
       { label: "hourlyOi", calls: 60, rateLimited: 3, errors: 1 },
       { label: "marketSnapshot", calls: 30, rateLimited: 1, errors: 2 },
+      { label: "wipeoutHolders", calls: 4, rateLimited: 1, errors: 0 },
+      { label: "wipeoutList", calls: 1, rateLimited: 0, errors: 0 },
     ]);
     // 全站读数那一格比 40 分钟还早:过期。
     expect(readSeriesStatus(db, T0 + 40 * 60 + 1).globalStale).toBe(true);
@@ -477,6 +502,102 @@ describe("readSeriesStatus:大单资金流", () => {
     const at = T0 + 300 + FLOW_STALE_AFTER_SEC;
     expect(readSeriesStatus(db, at).flowStale).toBe(false);
     expect(readSeriesStatus(db, at + 1).flowStale).toBe(true);
+    db.close();
+  });
+});
+
+// ---------------------------------------------------------------- 结算清零记录
+
+describe("readSeriesStatus:结算清零记录", () => {
+  const setConfig = (db: DB, key: string, value: string | number): void => {
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      key,
+      String(value),
+    );
+  };
+  const wipeoutRow = (
+    db: DB,
+    n: number,
+    closedAt: number,
+    holders: number | null,
+    cost: number | null,
+  ): void => {
+    db.prepare(
+      `INSERT INTO settle_wipeout (condition_id, closed_at, read_at, loser, holders, cost)
+       VALUES (?, ?, ?, 1, ?, ?)`,
+    ).run("0x" + n.toString(16), closedAt, closedAt + 400, holders, cost);
+  };
+
+  it("近 24 小时结算的市场:记了几个、没读到名单的几个、清零的成本,最新的结算时刻", () => {
+    const db = openDb(":memory:");
+    setConfig(db, WIPEOUT_RUN_KEY, T0 - 120);
+    setConfig(db, WIPEOUT_SINCE_KEY, T0 - 5 * 24 * HOUR_SEC);
+    wipeoutRow(db, 1, T0 - 600, 80, 1_250_000);
+    wipeoutRow(db, 2, T0 - 7200, 3, 34_567);
+    wipeoutRow(db, 3, T0 - 9000, null, null); // 没读到名单
+    wipeoutRow(db, 4, T0 - 9100, 0, 0); // 输的一侧没有人
+    wipeoutRow(db, 5, T0 - 24 * HOUR_SEC, 9, 100); // 正好 24 小时前:算
+    wipeoutRow(db, 6, T0 - 24 * HOUR_SEC - 1, 9, 999_999); // 更早的不算
+    const s = readSeriesStatus(db, T0);
+    expect(s.wipeout).toEqual({
+      lastRunAt: T0 - 120,
+      since: T0 - 5 * 24 * HOUR_SEC,
+      gaps: 0,
+      lastGap: null,
+      markets24h: 5,
+      unreadable24h: 1,
+      cost24h: 1_284_667,
+      withHolders24h: 3,
+      lastClosedAt: T0 - 600,
+    });
+    expect(s.wipeoutStale).toBe(false);
+    expect(s.wipeoutEmpty).toBe(false);
+    db.close();
+  });
+
+  it("中间没列到的那几段:有几段、最近的是哪一段", () => {
+    const db = openDb(":memory:");
+    setConfig(db, WIPEOUT_RUN_KEY, T0);
+    setConfig(db, WIPEOUT_SINCE_KEY, T0 - 90 * 24 * HOUR_SEC);
+    setConfig(
+      db,
+      WIPEOUT_GAPS_KEY,
+      JSON.stringify([
+        [T0 - 900_000, T0 - 800_000],
+        [T0 - 500_000, T0 - 400_000],
+      ]),
+    );
+    const s = readSeriesStatus(db, T0);
+    expect(s.wipeout.gaps).toBe(2);
+    expect(s.wipeout.lastGap).toEqual({ from: T0 - 500_000, to: T0 - 400_000 });
+    db.close();
+  });
+
+  it("读到名单的市场满 10 个、输的一侧却全是 0 人:提醒(上游可能只给赢的一侧了)", () => {
+    const db = openDb(":memory:");
+    setConfig(db, WIPEOUT_RUN_KEY, T0);
+    for (let i = 1; i < WIPEOUT_EMPTY_MIN_MARKETS; i++) {
+      wipeoutRow(db, i, T0 - 60 * i, 0, 0);
+    }
+    wipeoutRow(db, 50, T0 - 5000, null, null); // 没读到名单的不算数
+    expect(readSeriesStatus(db, T0).wipeoutEmpty).toBe(false); // 才 9 个
+    wipeoutRow(db, 51, T0 - 5100, 0, 0);
+    expect(readSeriesStatus(db, T0).wipeoutEmpty).toBe(true);
+    // 有一个市场名单上有人就不提醒。
+    wipeoutRow(db, 52, T0 - 5200, 4, 900);
+    expect(readSeriesStatus(db, T0).wipeoutEmpty).toBe(false);
+    db.close();
+  });
+
+  it("跑成过、却超过 40 分钟没有再跑成一轮:过期;还没跑成过不算", () => {
+    const db = openDb(":memory:");
+    expect(readSeriesStatus(db, T0).wipeoutStale).toBe(false);
+    setConfig(db, WIPEOUT_RUN_KEY, T0);
+    const at = T0 + WIPEOUT_STALE_AFTER_SEC;
+    expect(readSeriesStatus(db, at).wipeoutStale).toBe(false);
+    expect(readSeriesStatus(db, at + 1).wipeoutStale).toBe(true);
+    // 过期的线是连着四轮没跑成。
+    expect(WIPEOUT_STALE_AFTER_SEC).toBe(4 * WIPEOUT_STEP_SEC);
     db.close();
   });
 });
