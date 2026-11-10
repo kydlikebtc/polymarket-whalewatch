@@ -323,8 +323,29 @@ export function sparkOf(
   return known >= 2 ? { from, points } : { from: 0, points: null };
 }
 
+/**
+ * 给一批行补上迷你走势(就地改)。总表给每一行都补;首页只给它列出来的那几十行补
+ * (buildMarketsBoard 的 spark: false 再加这一步),省掉其余市场各一次范围扫描。
+ * sparkStart 用同一次 buildMarketsBoard 返回的那个。
+ */
+export function fillSparks(db: DB, rows: BoardRow[], sparkStart: number): void {
+  const bars = db.prepare(
+    "SELECT ts, c FROM series_market_1h WHERE market_id = ? AND ts >= ? ORDER BY ts",
+  );
+  for (const r of rows) {
+    if (r.marketId == null) continue;
+    const s = sparkOf(
+      bars.all(r.marketId, sparkStart) as { ts: number; c: number | null }[],
+      sparkStart,
+      r.price,
+    );
+    r.sparkFrom = s.from;
+    r.spark = s.points;
+  }
+}
+
 export interface BoardOptions {
-  /** 不要迷你走势(首页的预览、只要榜单的调用方):省掉每个市场一次范围扫描。 */
+  /** 不要迷你走势(只要榜单的调用方;首页自己用 fillSparks 给头几十行补)。 */
   spark?: boolean;
 }
 
@@ -367,11 +388,6 @@ export function buildMarketsBoard(
   const oiCh = oiChanges(db, latest, oiFloor);
   const flows = readFlows(db, nowSec);
   const smart = readSmart(db, nowSec);
-  const bars = withSpark
-    ? db.prepare(
-        "SELECT ts, c FROM series_market_1h WHERE market_id = ? AND ts >= ? ORDER BY ts",
-      )
-    : null;
 
   const rows: BoardRow[] = latest.map((r) => {
     const oiFresh = r.oi != null && r.oi_at != null && r.oi_at >= oiFloor;
@@ -406,18 +422,6 @@ export function buildMarketsBoard(
         flowGross = gross;
         flowN = n;
       }
-    }
-
-    let sparkFrom = 0;
-    let spark: (number | null)[] | null = null;
-    if (bars && r.market_id != null) {
-      const s = sparkOf(
-        bars.all(r.market_id, sparkStart) as { ts: number; c: number | null }[],
-        sparkStart,
-        r.price,
-      );
-      sparkFrom = s.from;
-      spark = s.points;
     }
 
     return {
@@ -465,10 +469,12 @@ export function buildMarketsBoard(
       negRisk: r.neg_risk === 1,
       shortWindow: r.short_window === 1,
       umaStatus: r.uma_status,
-      sparkFrom,
-      spark,
+      sparkFrom: 0,
+      spark: null,
     };
   });
+  // 行里的价格已经四舍五入到万分之一,乘回一万是同一个整数:线头落在价格列的那个数上。
+  if (withSpark) fillSparks(db, rows, sparkStart);
 
   return {
     ...base,

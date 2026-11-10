@@ -479,7 +479,12 @@ const asKind = (k: string): MoveKind =>
   (MOVE_KINDS as readonly string[]).includes(k) ? (k as MoveKind) : "add";
 
 /** Δ成本 ÷ Δ股数,只给新开 / 加仓;算出来不在 0–1 之间的当不知道。 */
-export function tradePriceOf(m: PositionMove): number | null {
+export function tradePriceOf(
+  m: Pick<
+    PositionMove,
+    "kind" | "sizeBefore" | "sizeAfter" | "costBefore" | "costAfter"
+  >,
+): number | null {
   if (m.kind !== "open" && m.kind !== "add") return null;
   const dSize = m.sizeAfter - m.sizeBefore;
   const dCost = m.costAfter - m.costBefore;

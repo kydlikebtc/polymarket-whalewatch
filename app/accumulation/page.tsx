@@ -504,7 +504,7 @@ export default function AccumulationPage() {
     const reqId = ++activeReq.current;
     setLoading(true);
     // 失败时同一组筛选下已显示的榜单留在页上、标成旧数据,不被空表顶掉
-    // —— 与扫描页同一约定(2026-10-30,理由见 app/page.tsx 的 load)。
+    // —— 与扫描页同一约定(2026-10-30,理由见 app/trades/page.tsx 的 load)。
     const failWith = (error: string) =>
       setData((prev) =>
         prev &&
@@ -841,7 +841,7 @@ export default function AccumulationPage() {
           />
           {/* 字号由 .ds-input 定死在 15px（readme §3 字阶：正文 / 导航 /
               输入同一档），这里只给宽度 —— 与 24h 扫描页的同一个输入框
-              逐字一致（app/page.tsx:657）。 */}
+              逐字一致（app/trades/page.tsx）。 */}
           <input
             type="number"
             min={0}

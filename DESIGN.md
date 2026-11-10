@@ -51,6 +51,10 @@ that reported something actually going wrong could no longer be told apart from 
 remaining `.ds-callout--warn` in `app/` (outside `/manage`) is now a runtime state or an error. The
 `/glossary` entry "颜色语义" says the same thing to visitors.
 
+Grey is also the color of a bar that shows a share and has no direction, such as each category's share
+of 24h volume on the dashboard (`.cat-table__bar`: a `--ww-surface-sunken` track with a
+`--ww-border-dashed` fill). Green and red mean up and down, so a bar that is neither stays grey.
+
 ## Themes (since 2026-11-10)
 
 There are two themes, light and dark. A visitor picks one of three settings in the topbar: 跟随系统 (the
@@ -128,6 +132,11 @@ the topbar together to 1400px (`body:has(.ds-main--wide)` sets `--content-max`).
 a `DataTable` (below) in place of the plain table card: its toolbar holds the page's filters, and the
 legend goes into its footer. A skeleton for a wide page passes `wide` to `PageSkeleton`.
 
+**The dashboard (`/`, since 2026-11-10).** The home page is a wide page made of panels instead of one
+table card: a six-cell KPI strip (`kpi--six`), a row of three panels, a row of two, then the first 50
+rows of the `/markets` table. Its parts are described under "The dashboard" below. Its skeleton passes
+`kpi={6}` to `PageSkeleton` as well.
+
 ## Components (`app/ui.tsx`)
 
 ### `PageHead({ title, titleHint?, aside?, desc?, actions?, crumb?, children? })`
@@ -164,7 +173,7 @@ This is what the visitor sees instead of a raw `fetch failed`:
 - **Raw error.** It sits under 技术细节.
 - **`tone="warn"`.** Only `/status` uses it, where a network failure is amber and a stalled engine is red.
 
-**Keep-stale-on-error** (home, consensus, accumulation, follow, updown):
+**Keep-stale-on-error** (the dashboard, `/trades`, `/markets`, consensus, accumulation, follow, updown):
 
 - When a refresh fails, keep the previous rows if the filters still match, set `error`, and pass
   `staleAt` to `LoadError`.
@@ -214,7 +223,7 @@ says which loop is doing what.
 - **`StatCard({ label, children })`.** A KPI cell, with no icon.
 - **`.ds-linkbtn`.** The row action 详情 looks like a link on every page. It used to be a link on
   `/follow` and an outlined button on `/updown`.
-- **Scanner filters (home).**
+- **Scanner filters (`/trades`).**
   - Three primary filters sit in one row. The rest are behind 更多筛选 · N.
   - Active hidden filters show as removable chips, with a 全部清除 action.
   - A summary row inside the table card is computed over the displayed rows (`app/scanSummary.ts`), so
@@ -242,7 +251,9 @@ the legend.
 - **Row height.** 紧凑 (the default: 13px text, 5px cell padding) or 舒适, remembered on the device and
   shared by every such table (`ww.density`).
 - **Many rows.** The first 100 rows are drawn; a button draws the rest. Sorting and the page's totals
-  always cover every row.
+  always cover every row. A page can draw fewer first rows on a phone (`capNarrow`: the dashboard's
+  preview draws 10 of its 50, because fifty cards are more than ten screens of scrolling), and it can
+  replace the sentence beside the button (`moreNote`) when it has no totals above the table.
 - **Phones (≤640px).** No horizontal scrolling: each row folds into a card with three cells across, each
   cell a small label above its value. The header row is gone, so sorting moves into a dropdown. A column
   marked `minor` is off by default on a phone only, because every extra cell makes a thousand cards
@@ -256,38 +267,86 @@ dead band, and a gap where readings are missing. `app/format.ts` holds the numbe
 share (`usdShort`, `signedUsdShort`, `priceCents`, `centsChange`, `pctChange`, `count`); all of them print
 "—" for a missing reading.
 
+## The dashboard (`app/home/`)
+
+The home page answers "what is moving on Polymarket right now" on one screen. Every number on it comes
+from the site's own tables, through two page endpoints: `/api/overview` for everything except the feed,
+and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, scores or the signal bus.
+
+- **A panel** is `Panel` (`app/home/Panel.tsx`): the white card, a title bar with the panel's own
+  switches on the right (`.ov-panel__tools`), the content, and an optional `.note-strip` at the bottom.
+  When a panel has nothing to list, `PanelEmpty` says why in one sentence.
+- **Definitions go behind a 口径 chip beside the title**, not into a strip under the panel. Five panels
+  that each end in a paragraph push the numbers off the first screen. The bottom strip is kept for what
+  the panel is missing right now (a sweep that was not read in full, no reading to compare with, older
+  rows that are not listed) and for legends. The page's own chip still carries the qualifier in its
+  label (研究读数 · 不是信号), as the `CaveatChip` rule asks. A panel's chip can be the plain word 口径
+  because no panel shows a track-record number.
+- **The row of three has one height (560px)**, and each panel scrolls inside its own frame. The first
+  rows of all three are on the first screen, and a long panel does not push the others down.
+- **A KPI value's definition is its tooltip.** The line under the value carries the comparison ("vs 24
+  hours ago") or says what is missing ("no reading from 24 hours ago to compare with"). A reading that
+  has stopped arriving is written in amber, with the time it stopped at.
+- **The heat map** (`app/charts/Treemap.tsx`; the layout is `treemapLayout.ts`, with tests) is one link
+  per market. Area is 24h volume and color is the 24h price change. The fill is the up or down token
+  mixed into the card color with `color-mix()`, from 12% to 50%, on a square-root scale that reaches
+  its top at ±10¢. The scale is a square root because most markets move a cent or two in a day, and on
+  a straight scale they would all get the same palest color. The top is 50% because above about 52% the
+  dark theme's text on a green tile falls under 4.5 contrast. A flat market and a market with no reading
+  are grey tiles (`--ww-surface-sunken`), one step darker than the card, so a large flat tile does not
+  look like a hole.
+- **A heat-map tile carries its name only when the name fits** (`treemapLabel`). A name cut to "Will
+  the…" says nothing, so a small tile shows only its number, or only its color. The full name and the
+  numbers are in the tooltip, and the tile opens the market card.
+- **The table preview** is the same `DataTable` as `/markets`, with the same columns
+  (`app/markets/marketColumns.tsx`) and the same table id, so the columns a visitor picked there apply
+  here too. Its sort stays on the page and is not written to the URL.
+
 ## Responsive behavior
 
-| Width   | Change                                                                                                                                                                                                     |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ≤1100px | Topbar nav links tighten from 12px to 8px of side padding (English uses 8px at every width)                                                                                                                |
-| ≤1060px | The topbar clock is hidden (the English topbar shows the clock only in its drawer row)                                                                                                                     |
-| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1110px. The theme setting is a row at the bottom of the sheet |
-| ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                           |
-| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                               |
-| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                  |
-| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole                                                                                            |
-| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default                                                                                          |
-| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                     |
+| Width   | Change                                                                                                                                                                                                                        |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≤1100px | Topbar nav links tighten from 12px to 8px of side padding (English uses 8px at every width)                                                                                                                                   |
+| ≤1060px | The topbar clock is hidden (the English topbar shows the clock only in its drawer row)                                                                                                                                        |
+| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1110px. The theme setting is a row at the bottom of the sheet                    |
+| ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                                              |
+| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                                                  |
+| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                                     |
+| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole                                                                                                               |
+| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default                                                                                                             |
+| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                                        |
+| ≥1240px | `kpi--six`: six KPI cells in one row. From 641px to 1239px they are 3 × 2, and on a phone 2 × 3                                                                                                                               |
+| ≤1099px | Dashboard: the row of three panels becomes two, with the feed across the full width under them. The row of two stacks                                                                                                         |
+| ≤640px  | Dashboard: one column. The category, heat-map and next-24-hours panels (`.ov-desktop`) are hidden. Panels lose their fixed height, and only the feed keeps a scroll frame (460px). The table preview draws its first 10 cards |
 
-**The topbar is full.** Its width follows the content column, not the window: 1080px of content on an
-ordinary page at any window width from 1120px up, and up to 1360px on a wide page. So an ordinary page
-is the tight case at every width. Spare room measured on 2026-11-10, signed out, after the theme button
-went in (items 8px apart, the three text buttons with 8px of side padding):
+**The topbar has room again, and it is spoken for.** Its width follows the content column, not the
+window: 1080px of content on an ordinary page at any window width from 1120px up, and up to 1360px on a
+wide page. So an ordinary page is the tight case at every width.
 
-| Language | Window  | Spare |
-| -------- | ------- | ----- |
-| Chinese  | 901px   | 21px  |
-| Chinese  | 1061px  | 37px  |
-| Chinese  | 1101px  | 29px  |
-| Chinese  | ≥1120px | 48px  |
-| English  | 1111px  | 12px  |
-| English  | ≥1120px | 21px  |
+Until 2026-11-10 the nav had six entries (three links and three groups), and the row was full: 12px to
+48px spare. The regrouped nav has five, with shorter labels: 总览 as the only direct link, then the
+groups 市场, 鲸鱼, 信号与战绩 and 帮助 (`app/nav.ts`). It is 371px wide in Chinese and 450px in English.
+Spare room measured on 2026-11-10 on an ordinary page (`/trades`), with the dot green and 实时 showing,
+which is the widest the clock gets:
+
+| Language | Window  | Signed out | Signed in, a 12-character name |
+| -------- | ------- | ---------- | ------------------------------ |
+| Chinese  | 901px   | 133px      | 70px                           |
+| Chinese  | 1061px  | 150px      | 86px                           |
+| Chinese  | 1101px  | 150px      | 86px                           |
+| Chinese  | ≥1120px | 169px      | 105px                          |
+| English  | 1111px  | 176px      | 128px                          |
+| English  | ≥1120px | 185px      | 137px                          |
+
+The breakpoints in the table above (1060, 1100 and 1110px, and the English clock that lives only in the
+drawer) were set for the six-entry nav and have not been moved. They are now more cautious than they
+need to be. They stay until the search box goes into the topbar: it takes most of this room, and the
+breakpoints get measured again with it in place.
 
 The account button is the first thing to give way. Signed in, it shows the account name, which can be 32
 characters long: when the row is short the name is cut with an ellipsis (the full name is in the tooltip)
 before the nav is squeezed. Anything added to the topbar has to be measured at these widths, in both
-languages, on an ordinary page.
+languages, signed in and signed out, on an ordinary page.
 
 ## Copy
 

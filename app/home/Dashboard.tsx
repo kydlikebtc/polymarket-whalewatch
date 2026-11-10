@@ -1,0 +1,406 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import type { Overview } from "../../lib/overview";
+import { count, DASH, pctChange, signedUsdShort, usdShort } from "../format";
+import { useLang } from "../i18n";
+import { agoText, num, Toned } from "../markets/marketColumns";
+import {
+  CaveatChip,
+  LoadError,
+  PageHead,
+  RefreshControl,
+  StatCard,
+} from "../ui";
+import { CalendarPanel } from "./CalendarPanel";
+import { CategoryPanel } from "./CategoryPanel";
+import { HeatPanel } from "./HeatPanel";
+import { MoversPanel } from "./MoversPanel";
+import { TopTable } from "./TopTable";
+import { WhaleFeedPanel } from "./WhaleFeedPanel";
+
+// 首页仪表盘(Coinglass 方向第二期 G1、G3、G5、G20 和 G6、G25、G2 的预览,2026-11-10)。
+//
+// 从上到下:全站指标条 → 三栏(异动榜、品类资金分布、鲸鱼动作流)→ 两栏(市场热力图、
+// 未来 24 小时)→ 全市场总表的头 50 行。手机上只留指标条、异动榜、动作流和总表(总表
+// 折成卡片),别的块在 globals.css 里收起来。
+//
+// 数全部来自本站自己攒的本地表:/api/overview 一次给齐动作流以外的全部内容
+// (lib/overview.ts,每个数的口径写在那个文件头),动作流自己拉 /api/whale-feed。
+// 访客刷新不会多打一次 Polymarket。
+//
+// 只展示:这里没有任何一个数会进告警、战绩、评分或信号总线。
+
+const REFRESH_MS = 60_000;
+/** 金额的变化不到 0.05% 显示成「0.0%」,颜色也跟着持平。 */
+const FLAT_PCT = 0.0005;
+/** 聪明钱净变动四舍五入到整美元以后是 0 就算持平。 */
+const FLAT_USD = 0.5;
+
+const WARN = { color: "var(--ww-warn)" } as const;
+
+export function Dashboard() {
+  const { t, lang } = useLang();
+  const locale = lang === "en" ? "en-US" : "zh-CN";
+  const [o, setO] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [auto, setAuto] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/overview");
+      const j = (await res.json()) as Overview & { error?: string };
+      if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
+      setO(j);
+      setError(null);
+      setUpdatedAt(new Date().toLocaleTimeString(locale, { hour12: false }));
+    } catch (e) {
+      // 留着上一份数据,只把错误挂出来(DESIGN.md 的 keep-stale-on-error)。
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [locale]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // 快照 5 分钟一轮,接口缓存半分钟:一分钟拉一次足够。标签页在后台时不拉。
+  useEffect(() => {
+    if (!auto) return;
+    const id = setInterval(() => {
+      if (!document.hidden) void load();
+    }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [auto, load]);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const clock = (sec: number): string =>
+    new Date(sec * 1000).toLocaleTimeString(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+
+  const kpi = o?.kpi;
+  const smartNet = kpi?.smart ? kpi.smart.buyUsd - kpi.smart.sellUsd : null;
+  const breadthTotal = kpi
+    ? kpi.breadth.up + kpi.breadth.down + kpi.breadth.flat
+    : 0;
+
+  return (
+    <main className="ds-main ds-main--wide">
+      <PageHead
+        title={t("总览")}
+        aside={
+          <CaveatChip label={t("研究读数 · 不是信号")}>
+            <ul style={{ margin: 0, paddingLeft: "1.2em" }}>
+              <li>
+                {t(
+                  "这一页的数全部来自本站自己攒的本地表：行情快照每 5 分钟一轮，这一页每分钟刷新一次，鲸鱼动作流每半分钟一次。",
+                )}
+              </li>
+              <li>
+                {t(
+                  "全站未平仓量是 Polymarket 给的全站读数，每 10 分钟读一次。别的合计只算这一轮快照里成交最大的 1,000 个市场，所以比 Polymarket 全站的数小。",
+                )}
+              </li>
+              <li>
+                {t(
+                  "大单只算单笔 $2,000 以上的主动成交；聪明钱是本站聪明钱池里的钱包，不是全市场的持仓。",
+                )}
+              </li>
+              <li>{t("这一页不发告警、不进战绩，也不改任何公开数字。")}</li>
+            </ul>
+          </CaveatChip>
+        }
+        desc={t(
+          "Polymarket 现在什么在动：场内有多少钱、哪些市场的价格在变、钱在哪些品类、鲸鱼刚做了什么、未来 24 小时有什么要截止。",
+        )}
+        actions={
+          <RefreshControl
+            updatedAt={updatedAt}
+            loading={loading}
+            failed={error != null}
+            auto={auto}
+            onAutoChange={setAuto}
+            intervalLabel={t("每 60 秒自动刷新")}
+            onRefresh={() => void load()}
+          />
+        }
+      />
+
+      {error ? (
+        <LoadError
+          error={error}
+          staleAt={o ? updatedAt : null}
+          autoRetry={auto}
+          onRetry={() => void load()}
+        />
+      ) : null}
+      {!o && !error ? <div className="ds-empty">{t("加载中…")}</div> : null}
+
+      {o && kpi ? (
+        <>
+          {o.asOf == null ? (
+            <div className="ds-callout" style={{ marginBottom: "var(--s-4)" }}>
+              {t(
+                "还没有行情快照。引擎启动后大约 5 分钟出第一轮，之后每 5 分钟一轮。",
+              )}
+            </div>
+          ) : o.stale ? (
+            <div
+              className="ds-callout ds-callout--warn"
+              style={{ marginBottom: "var(--s-4)" }}
+            >
+              {t(
+                "行情快照停在 {time}（{ago}），下面是那一刻的数。快照恢复之后这里会自己接上。",
+                { time: clock(o.asOf), ago: agoText(o.asOf, nowSec, t) },
+              )}
+            </div>
+          ) : o.partial ? (
+            <div
+              className="ds-callout ds-callout--warn"
+              style={{ marginBottom: "var(--s-4)" }}
+            >
+              {t(
+                "最近一轮快照没有读完（上游超时或报错），表里可能缺一部分市场，下一轮会补上。",
+              )}
+            </div>
+          ) : null}
+
+          <section className="kpi kpi--six" aria-label={t("全站指标")}>
+            <StatCard label={t("全站未平仓量")}>
+              <div
+                className="kpi-value"
+                title={t(
+                  "还留在 Polymarket 全部市场里的钱（Polymarket 给的全站读数），每 10 分钟读一次。",
+                )}
+              >
+                {num(usdShort(kpi.oi?.value))}
+              </div>
+              <div className="kpi-sub">
+                {kpi.oi == null ? (
+                  t("还没有读数")
+                ) : (
+                  <>
+                    {kpi.oi.ch24h == null ? (
+                      t("还没有 24 小时前的读数可比")
+                    ) : (
+                      <>
+                        {t("较 24 小时前")}{" "}
+                        <Toned
+                          value={kpi.oi.ch24h}
+                          dead={FLAT_PCT}
+                          text={pctChange(kpi.oi.ch24h)}
+                        />
+                      </>
+                    )}
+                    {kpi.oi.stale ? (
+                      <>
+                        {" · "}
+                        <span style={WARN}>
+                          {t("读数停在 {time}", { time: clock(kpi.oi.at) })}
+                        </span>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </StatCard>
+
+            <StatCard label={t("24h 成交合计")}>
+              <div
+                className="kpi-value"
+                title={t(
+                  "这一轮快照里的市场（成交最大的 1,000 个）24h 成交的合计。当天已经收盘的市场不在里面，所以比 Polymarket 全站的日成交小。",
+                )}
+              >
+                {num(usdShort(kpi.vol24?.value))}
+              </div>
+              <div className="kpi-sub">
+                {kpi.vol24 == null ? (
+                  t("还没有行情快照")
+                ) : (
+                  <>
+                    {kpi.vol24.ch24h == null ? (
+                      t("{n} 个市场", { n: count(kpi.vol24.markets) })
+                    ) : (
+                      <>
+                        {t("较 24 小时前")}{" "}
+                        <Toned
+                          value={kpi.vol24.ch24h}
+                          dead={FLAT_PCT}
+                          text={pctChange(kpi.vol24.ch24h)}
+                        />
+                        {" · "}
+                        {t("{n} 个市场", { n: count(kpi.vol24.markets) })}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </StatCard>
+
+            <StatCard label={t("大单成交 24h")}>
+              <div
+                className="kpi-value"
+                title={t(
+                  "本站读到的单笔 $2,000 以上的主动成交，按整点小时记。只加近 24 个整点小时里读全了的那些小时，没读全的小时不拿半截的数凑。",
+                )}
+              >
+                {num(usdShort(kpi.whale?.usd))}
+              </div>
+              <div className="kpi-sub">
+                {kpi.whale == null ? (
+                  t("单笔 $2,000 以上 · 还没有读全的小时")
+                ) : (
+                  <>
+                    {t("{n} 笔 · 单笔 $2,000 以上", {
+                      n: count(kpi.whale.fills),
+                    })}
+                    {kpi.whale.hours < 24 ? (
+                      <>
+                        {" · "}
+                        {t("读全了 {h} 个小时", { h: kpi.whale.hours })}
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </StatCard>
+
+            <StatCard label={t("聪明钱 24h 净变动")}>
+              <div
+                className="kpi-value"
+                title={t(
+                  "聪明钱池里的钱包近 24 小时的持仓变动（单笔 $1,000 以上）：新开和加仓的金额，减去减仓和清仓的金额。每小时比一次持仓得出来的。",
+                )}
+              >
+                {smartNet == null ? (
+                  <span className="faint">{DASH}</span>
+                ) : (
+                  <Toned
+                    value={smartNet}
+                    dead={FLAT_USD}
+                    text={signedUsdShort(smartNet)}
+                  />
+                )}
+              </div>
+              <div className="kpi-sub">
+                {kpi.smart == null ? (
+                  t("聪明钱的持仓还没有比过")
+                ) : (
+                  <>
+                    <Link href="/holdings">
+                      {t("加 {buy} · 减 {sell} · {n} 笔", {
+                        buy: usdShort(kpi.smart.buyUsd),
+                        sell: usdShort(kpi.smart.sellUsd),
+                        n: count(kpi.smart.moves),
+                      })}
+                    </Link>
+                    {kpi.smart.stale ? (
+                      <>
+                        {" · "}
+                        <span style={WARN}>
+                          {t("持仓快照停在 {time}", {
+                            time: clock(kpi.smart.at),
+                          })}
+                        </span>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </StatCard>
+
+            <StatCard label={t("24h 涨跌家数")}>
+              <div
+                className="kpi-value"
+                title={t(
+                  "按 24h 的价格变化数：±0.5¢ 以内算持平，上游没给变化的不计。",
+                )}
+              >
+                {breadthTotal === 0 ? (
+                  <span className="faint">{DASH}</span>
+                ) : (
+                  <>
+                    <span className="up">
+                      {t("涨 {n}", { n: count(kpi.breadth.up) })}
+                    </span>
+                    {" · "}
+                    <span className="down">
+                      {t("跌 {n}", { n: count(kpi.breadth.down) })}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="kpi-sub">
+                {breadthTotal === 0 ? (
+                  t("还没有行情快照")
+                ) : (
+                  <>
+                    <span className="split-bar ov-breadth" aria-hidden>
+                      <span
+                        className="ov-breadth__up"
+                        style={{ flexGrow: kpi.breadth.up }}
+                      />
+                      <span
+                        className="ov-breadth__flat"
+                        style={{ flexGrow: kpi.breadth.flat }}
+                      />
+                      <span
+                        className="ov-breadth__down"
+                        style={{ flexGrow: kpi.breadth.down }}
+                      />
+                    </span>
+                    {t("平 {n} · ±0.5¢ 以内算持平", {
+                      n: count(kpi.breadth.flat),
+                    })}
+                  </>
+                )}
+              </div>
+            </StatCard>
+
+            <StatCard label={t("未来 24 小时")}>
+              <div className="kpi-value">
+                {o.asOf == null ? (
+                  <span className="faint">{DASH}</span>
+                ) : (
+                  t("{n} 个市场", { n: count(kpi.ending.markets) })
+                )}
+              </div>
+              <div className="kpi-sub">
+                {o.asOf == null
+                  ? t("还没有行情快照")
+                  : t("{n} 个事件截止或开赛", {
+                      n: count(kpi.ending.events),
+                    })}
+              </div>
+            </StatCard>
+          </section>
+
+          <div className="ov-grid ov-grid--three">
+            <MoversPanel o={o} locale={locale} />
+            <CategoryPanel o={o} locale={locale} />
+            <WhaleFeedPanel locale={locale} />
+          </div>
+
+          <div className="ov-grid ov-grid--two ov-desktop">
+            <HeatPanel o={o} />
+            <CalendarPanel o={o} nowSec={nowSec} locale={locale} />
+          </div>
+
+          <div className="ov-table">
+            <TopTable o={o} nowSec={nowSec} />
+          </div>
+        </>
+      ) : null}
+    </main>
+  );
+}

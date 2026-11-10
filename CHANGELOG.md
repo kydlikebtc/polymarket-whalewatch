@@ -38,6 +38,80 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-10 — The home page becomes a dashboard (「首页仪表盘」)
+
+The third page-layer step of the Coinglass-direction plan (phase 2: items G1, G3, G5 and G20, with previews of G2,
+G6 and G25). Until now the home page was the large-trade scanner, a table that starts from one fill. It now answers
+a wider question first: what is moving on Polymarket right now. Same machine, same process, same SQLite file. No
+new table and no new loop: every figure is read from tables the last batches already fill. Nothing here changes a
+published number, and nothing on the page is a signal.
+
+- **`/` is a dashboard.** Six figures across the top: site-wide open interest with its change over 24 hours; the
+  24-hour volume of the markets in the table (the 1,000 most traded) against the same total 24 hours earlier; large
+  fills over the last 24 whole hours ($2,000 or more each); what the smart-money pool added and cut in 24 hours;
+  how many markets rose, fell and stayed flat; and how many end or start within 24 hours. Under them, three panels
+  side by side (price movers, money by category, a whale feed), then a market heat map beside the next 24 hours,
+  then the first 50 rows of the all-markets table with a link to the rest.
+- **Price movers (异动榜).** The ten largest price moves over 5 minutes, 30 minutes, 1 hour or 24 hours, in cents.
+  The two short windows are this site's own reading: the price in the newest snapshot round minus the price one
+  round, or six rounds, earlier. The 1-hour and 24-hour figures are Polymarket's. A 1-hour or 24-hour mover is
+  tagged 无大单 when the site read no fill of $2,000 or more in that market over the stretch: a price that moved
+  with no size behind it. No tag does not mean there was a large fill. The tag is also left off when the fill
+  reading is behind the snapshot or covers too little of the window.
+- **Money by category (品类资金分布).** Markets, 24-hour volume and event open interest per category, each one's
+  share of volume as a bar, and its volume against the whole hour 24 hours earlier. A row opens `/markets` filtered
+  to that category.
+- **Whale feed (鲸鱼动作流).** One list, newest first, of six things the site already records on separate pages:
+  large fills, smart-money consensus, the pool's position changes (opened, added, cut, exited), combo fills,
+  split-order accumulation crossing a tier, and large settled wins. Filter by kind and by amount (from $1,000,
+  $10,000, $50,000 or $100,000). It reloads every 30 seconds, with an optional chime on a new row. Each row links to
+  its market and its wallet, where it has them, and to the page that holds the full record of its kind.
+- **Heat map (市场热力图).** The 40 markets with the most 24-hour volume. Area is volume. Color is the 24-hour
+  price change: green up, red down, deeper for a larger move up to ±10¢, grey within ±0.5¢ or with no change from
+  upstream. A tile carries its name only when the name fits; the full name and the numbers are in the tooltip.
+- **Next 24 hours (未来 24 小时).** The eight largest events that end or kick off, each with its time and how long
+  is left, plus how many markets sit in a UMA challenge window and which are disputed.
+- **Definitions one click away.** Each panel has a 口径 chip beside its title that opens what its numbers count and
+  what they leave out. The strip under a panel is kept for what is missing right now. The page's own chip reads
+  研究读数 · 不是信号.
+- **When a reading is missing.** A figure the site does not have prints "—", never 0. A comparison with no reading
+  24 hours back says so instead of showing a change; a short window whose earlier round was not recorded says so; a
+  reading that stopped arriving is marked in amber with the time it stopped at. When the snapshot is stale,
+  incomplete or not there yet, a line above the figures says which.
+- **On a phone** the page keeps the six figures, the movers, the feed and the table, which draws ten cards first
+  with the other forty one tap away. The category panel, the heat map and the next 24 hours are left to wider
+  screens.
+- **The scanner moved to `/trades`** and is now called 大单流 (Large trades). The page itself did not change. A
+  saved or shared link to the old home page that carries a filter (`/?minUsd=50000&hours=6`) is redirected to the
+  same filter on `/trades` with a 307; `/` with no scanner filter is the dashboard. The redirect is sent before the
+  page starts to render (`proxy.ts`), because a redirect raised inside a streamed page reaches a crawler as a 200
+  with a one-second meta refresh.
+- **The top bar was regrouped.** One direct link, 总览, then four groups: 市场 (全市场总表, 市场脉搏, 市场卡), 鲸鱼
+  (大单流, 拆单累计, 组合单雷达, 聪明钱持仓, 共识 / 分歧, 聪明钱发现, 聪明钱自测), 信号与战绩 (实时告警, 策略中心,
+  信号战绩, 市场校准) and 帮助 (使用指南, 说明, API 文档). No page was removed. 使用指南 and 说明 moved from direct
+  links into 帮助, and the API reference is in the nav for the first time. The bar is one entry shorter than before,
+  which leaves 133px to 185px spare signed out (12px to 48px before) for the search box that comes next.
+- **No upstream cost.** `/api/overview` builds everything except the feed from local tables in about 45 ms, caches
+  it for 30 seconds and sends it gzipped with a weak ETag (about 70 KB of JSON, 17 KB on the wire), as
+  `/api/markets` does. `/api/whale-feed` caches each of its 28 filter combinations for 15 seconds and answers an
+  unknown kind or amount with a 400. A visitor's refresh makes no request to Polymarket.
+- **Contract.** None of this is part of the keyed contract: both routes are the page's own endpoints, so
+  `docs/api-access.md`, the OpenAPI file and the MCP server are unchanged. The Discord `/services` menu lists 总览
+  and points 大单流 at `/trades`. `/sitemap.xml` and `/llms.txt` list `/trades`, which has its own title and
+  canonical address.
+- **Not touched.** The top bar's breakpoints, and the clock that the English bar shows only in its drawer, were set
+  for the old nav and stay until the search box is in. The other pages that render in the browser still share the
+  site's default title and canonical address. `/trades` is the only one corrected here, because it used to be the
+  home page and would otherwise tell search engines it is a copy of the dashboard. The screenshot at the top of
+  the README still shows the scanner as the home page, and its caption now says so.
+- **Docs.** ARCHITECTURE.md (the two read layers under subsystem D, the two routes and the old-link redirect under
+  request paths), DESIGN.md (a section on the dashboard's panels and heat-map colors, the phone rule of the shared
+  table, the top bar measured again), both READMEs, `/docs` and `/guide` sections for 总览 and 大单流 with English,
+  and the glossary lines that named the scanner.
+
+**The home page is new and the scanner has a new address; no new table (still 106).** The suite is now 4548 tests
+across 362 files.
+
 ### 2026-11-10 — Dark theme, and a "live" dot that needs evidence (「深色主题」)
 
 The second page-layer step of the Coinglass-direction plan (phase 2, the section on the dark theme and density). A

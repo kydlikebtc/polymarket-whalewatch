@@ -4,33 +4,34 @@
 export type NavItem = { href: string; label: string };
 export type NavEntry = NavItem | { label: string; items: NavItem[] };
 
-// 分区按数据性质递进:客观行情 → 我们识别的主体 → 我们自己的产出与验证。
-//   市场    = 全市场总表(2026-11-10,成交前 1,000 个市场的行情和本站读数)打头,
-//            后面是同一批成交的不同切片(按钱包聚合 / 按单市场 / 组合单)
-//   聪明钱  = 谁值得跟(发现) + 他们在做什么(共识/分歧 看刚买的,持仓 看拿着的)
-//            + 访客自己(自测)
-//   信号与战绩 = 本工具发了什么信号、策略跑成什么样、对外公开战绩
-// 24h 扫描是最高频入口故不折叠;说明是低频但要随时可达,同样直达。
-// 使用指南(2026-11-05)是第一次来的人找「这站怎么用」的入口,也直达,
-// 和说明并排:一个讲用法,一个讲名词。
+// 分区(2026-11-10 重排,首页改成仪表盘的那一次;Coinglass 方向的脑暴方案定的五组,
+// 「资金」那一组等第三期有了页面再加):
+//   总览       = 首页仪表盘,直达:它回答「全站现在在变什么」,是最高频的入口。
+//   市场       = 客观行情:全市场总表(成交前 1,000 个市场)、市场脉搏(每日异常榜)、
+//                市场卡(粘贴一个市场,看它的全部读数)
+//   鲸鱼       = 大钱在做什么:大单流(逐笔大额成交,2026-11-10 之前是首页)、拆单累计、
+//                组合单雷达,然后是本站识别出来的聪明钱(持仓、共识 / 分歧、发现、自测)
+//   信号与战绩 = 本工具发了什么信号、策略跑成什么样、对外公开战绩、市场校准
+//   帮助       = 使用指南(这站怎么用)、说明(名词和图标)、API 文档
+// 直达的只有总览;别的都在下拉里。顶栏比重排之前少一项,给后面的搜索框让出地方。
 export const NAV: NavEntry[] = [
-  { href: "/", label: "24h 扫描" },
+  { href: "/", label: "总览" },
   {
     label: "市场",
     items: [
       { href: "/markets", label: "全市场总表" },
-      { href: "/accumulation", label: "拆单累计" },
-      { href: "/market", label: "市场卡" },
       { href: "/pulse", label: "市场脉搏" },
-      { href: "/combos", label: "组合单雷达" },
-      { href: "/calibration", label: "市场校准" },
+      { href: "/market", label: "市场卡" },
     ],
   },
   {
-    label: "聪明钱",
+    label: "鲸鱼",
     items: [
-      { href: "/consensus", label: "共识 / 分歧" },
+      { href: "/trades", label: "大单流" },
+      { href: "/accumulation", label: "拆单累计" },
+      { href: "/combos", label: "组合单雷达" },
       { href: "/holdings", label: "聪明钱持仓" },
+      { href: "/consensus", label: "共识 / 分歧" },
       { href: "/discovery", label: "聪明钱发现" },
       { href: "/selftest", label: "聪明钱自测" },
     ],
@@ -41,8 +42,15 @@ export const NAV: NavEntry[] = [
       { href: "/alerts", label: "实时告警" },
       { href: "/follow", label: "策略中心" },
       { href: "/record", label: "信号战绩" },
+      { href: "/calibration", label: "市场校准" },
     ],
   },
-  { href: "/docs", label: "使用指南" },
-  { href: "/glossary", label: "说明" },
+  {
+    label: "帮助",
+    items: [
+      { href: "/docs", label: "使用指南" },
+      { href: "/glossary", label: "说明" },
+      { href: "/api-docs", label: "API 文档" },
+    ],
+  },
 ];

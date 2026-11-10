@@ -342,7 +342,9 @@ export function llmsTxt(db: DB, base: string): string {
 
 ## Key pages
 
-- [Dashboard](${base}/): 24h large-trade scanner with odds, wallet-age and track-record badges
+- [Dashboard](${base}/): site-wide open interest, 24h volume, large trades and smart-money net change, price movers over 5m/30m/1h/24h, money by category, a whale feed, a market heat map and what ends in the next 24 hours (research readings, not signals)
+- [All markets](${base}/markets): the 1,000 most actively traded markets in one sortable table — price and change, volume, open interest, large-trade net flow and smart-money positioning
+- [Large trades](${base}/trades): 24h large-trade scanner with odds, wallet-age and track-record badges
 - [Strategy Center](${base}/follow): 25 paper-trading strategies with verified equity curves, drawdowns and per-track edge analysis (real data, simulated execution)
 - [Consensus](${base}/consensus): markets where ≥2 whitelisted smart-money wallets bought the same outcome, plus disagreement detection
 - [Smart-money holdings](${base}/holdings): what whitelisted smart-money wallets hold right now, summed per market and side from an hourly position snapshot, and what they opened, added, trimmed or exited between snapshots (display only, not a signal)

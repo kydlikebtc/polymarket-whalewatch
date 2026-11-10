@@ -72,10 +72,11 @@ function tipPopProps(tip: string) {
 
 /* ---------------------------------------------------------------- TopNav */
 
-// 顶栏信息架构:两个高频直达入口(首页 / 说明)夹着三个下拉分组。
+// 顶栏信息架构:一个直达入口(总览,就是首页仪表盘)加四个下拉分组(市场 / 鲸鱼 /
+// 信号与战绩 / 帮助;2026-11-10 重排,分组的理由在 app/nav.ts)。
 // 页面涨到 9 个后平铺会挤进 overflow-x 滚动区(用户实测「信号战绩看不到」),
 // 而分组同时解决拥挤与「这些页面彼此什么关系」的认知问题 —— 按用户在做
-// 什么分:看盘 / 追聪明钱 / 看策略战绩。
+// 什么分:看行情 / 追大钱 / 看策略战绩 / 查用法。
 // 导航数据本体在 app/nav.ts(纯数据模块):/guide 的覆盖闸测试消费它,
 // 新页面进导航却漏写说明书会直接红。信息架构理由见上注释与 nav.ts。
 // /status 刻意**不进** NAV:它是运维视角的页面,放在面向交易者的导航里是
@@ -1375,15 +1376,18 @@ export function WalletStatsBadge({
 export function SoundToggle({
   on,
   onToggle,
+  small = false,
 }: {
   on: boolean;
   onToggle: () => void;
+  // 卡内标题条里用小一档的(首页的鲸鱼动作流)。
+  small?: boolean;
 }) {
   const { t } = useLang();
   return (
     <button
       type="button"
-      className={`ds-btn ${on ? "ds-btn--active" : ""}`}
+      className={`ds-btn ${small ? "ds-btn--sm " : ""}${on ? "ds-btn--active" : ""}`}
       onClick={onToggle}
       aria-pressed={on}
       title={

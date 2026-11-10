@@ -705,7 +705,12 @@ a.topbar__clock:hover {
    带时钟在任何宽度都放不下（顶栏内容区有最大宽度，1281px 起不再变宽）。
    加「User guide」之前英文顶栏在 901–1156px 和带时钟的宽屏上就已经压到
    右侧按钮（2026-11-05 实测）。所以英文顶栏不放时钟，≤1110px 换抽屉导航；
-   抽屉档的规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。 */
+   抽屉档的规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。
+
+   2026-11-10 导航重排成「总览」加四个下拉组之后窄了一截：中文约 371px、英文约
+   450px，上面这三档（1060、1100、1110）现在都留着一百多像素的余量（实测未登录
+   中文 901px 余 133px、1061px 带时钟余 150px，英文 1120px 余 185px）。这几个
+   断点先不动：顶栏右侧接下来要加搜索框，宽度到那时一起重排。 */
 html[lang="en"] .topbar__clock,
 html[lang="en"] .topbar__sep {
   display: none;
@@ -3655,5 +3660,485 @@ body:has(.ds-main--wide) {
   }
   .mk-search {
     max-width: none;
+  }
+}
+
+/* =====================================================================
+   首页仪表盘(app/home/)—— 指标条 → 三栏面板 → 两栏面板 → 总表预览。
+   面板的壳是全站那张白卡加卡内标题条;这一节只管它们怎么排、每块里面的行长什么样。
+   三栏那一排三块一样高,内容在各自的框里滚:一屏看得到三块的头几行,哪一块长也
+   不把别的块顶下去。手机上只留指标条、异动榜、动作流和总表(.ov-desktop 的块收掉),
+   单列往下排,块不再限高。
+   ===================================================================== */
+
+/* 六格的指标条:宽屏一行六格,平板到小笔记本 3 × 2,手机照 .kpi 的两列(2 × 3)。
+   两条都写了下限 641px:手机那条规则在前面,同样权重的规则后写的会盖掉它。 */
+@media (min-width: 1240px) {
+  .kpi--six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .kpi--six > .kpi-card {
+    padding-left: var(--s-4);
+    padding-right: var(--s-4);
+  }
+}
+@media (min-width: 641px) and (max-width: 1239px) {
+  .kpi--six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* 涨跌家数的比例条:绿(涨)在左,红(跌)在右,中间露出来的灰底是持平。宽度是内联的
+   flex-grow(家数)。 */
+.ov-breadth {
+  margin: 3px 0 6px;
+}
+.ov-breadth > span {
+  flex: 0 0 0;
+  min-width: 0;
+}
+.ov-breadth__up {
+  background: var(--ww-up);
+}
+.ov-breadth__down {
+  background: var(--ww-down);
+}
+
+.ov-grid {
+  display: grid;
+  gap: var(--s-4);
+  margin-top: var(--s-5);
+}
+.ov-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ov-grid--two {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.ov-table {
+  margin-top: var(--s-5);
+}
+
+/* 一块面板:标题条、内容、卡底的一条。不裁剪溢出(口径标签的卡要能伸到面板外面),
+   所以下圆角由最后一块自己接住。 */
+.ov-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ov-panel__bar {
+  flex: 0 0 auto;
+  min-height: 57px;
+}
+.ov-panel__title {
+  margin: 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--ww-text);
+}
+.ov-panel__tools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+/* 标题条里的时间窗切换小一档:三栏最窄的时候标题、口径标签和它要排得进一行。 */
+.ov-panel__tools .ds-segmented > button {
+  padding: 0 var(--s-2);
+  font-size: var(--t-base);
+}
+.ov-panel__body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ov-panel__note {
+  flex: 0 0 auto;
+}
+.ov-panel__note > div + div {
+  margin-top: var(--s-1);
+}
+.ov-panel > :last-child {
+  border-bottom-left-radius: calc(var(--r-md) - 1px);
+  border-bottom-right-radius: calc(var(--r-md) - 1px);
+}
+.ov-panel__empty {
+  padding: var(--s-8) var(--s-4);
+  text-align: center;
+  font-size: var(--t-base);
+  line-height: var(--lh-note);
+  color: var(--ww-text-muted);
+}
+.ov-panel--tall {
+  height: 560px;
+}
+.ov-panel--tall > .ov-panel__body {
+  overflow-y: auto;
+}
+.ov-more {
+  font-size: var(--t-base);
+  white-space: nowrap;
+}
+
+/* 异动榜的一行:名次、市场(名字不截断,换行;底下一行小字)、右边涨跌和现价。 */
+.mv-list,
+.feed-list,
+.cal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mv-row,
+.feed-row,
+.cal-row {
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--ww-border);
+  font-size: var(--t-base);
+  line-height: var(--lh-snug);
+}
+.mv-row:last-child,
+.feed-row:last-child,
+.cal-row:last-child {
+  border-bottom: 0;
+}
+.mv-row:hover,
+.feed-row:hover,
+.cal-row:hover {
+  background: var(--ww-surface-muted);
+}
+.mv-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: var(--s-2);
+  align-items: start;
+}
+.mv-row__rank {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ww-text-faint);
+}
+.mv-row__main,
+.cal-row__main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mv-row__sub,
+.cal-row__sub {
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.mv-row__sub > *,
+.cal-row__sub > * {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.mv-row__nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.mv-row__ch {
+  font-size: var(--t-md);
+  font-weight: 500;
+  white-space: nowrap;
+}
+/* 现价前面可能带结果名(不是 Yes 的时候):名字长了在空格处换行,不把市场名挤没。 */
+.mv-row__price {
+  max-width: 132px;
+  font-size: var(--t-sm);
+  text-align: right;
+  color: var(--ww-text-muted);
+}
+
+/* 品类资金分布:四列的小表。表头固定在滚动框顶上;品类名底下那条细条是占比。 */
+.cat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-base);
+  font-variant-numeric: tabular-nums;
+}
+.cat-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--s-2) var(--s-2);
+  background: var(--ww-surface);
+  box-shadow: inset 0 -1px 0 var(--ww-border);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--ww-text-muted);
+}
+.cat-table th.is-right {
+  text-align: right;
+}
+.cat-table td {
+  padding: var(--s-2) var(--s-2);
+  border-bottom: 1px solid var(--ww-border);
+  vertical-align: top;
+  white-space: nowrap;
+  color: var(--ww-text);
+}
+.cat-table th:first-child,
+.cat-table td:first-child {
+  padding-left: var(--s-4);
+  white-space: normal;
+}
+.cat-table th:last-child,
+.cat-table td:last-child {
+  padding-right: var(--s-4);
+}
+.cat-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.cat-table tbody tr:hover {
+  background: var(--ww-surface-muted);
+}
+.cat-table__n {
+  margin-left: 6px;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  color: var(--ww-text-muted);
+}
+/* 占比条:一条灰轨,填上的那一段是这个品类占的份额(中性比例条,不带涨跌色)。 */
+.cat-table__bar {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--ww-surface-sunken);
+}
+.cat-table__bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--ww-border-dashed);
+}
+
+/* 鲸鱼动作流。筛选那一行粘在滚动框顶上;一条动作两行:谁、多少钱 / 做了什么、多久前。 */
+.feed-filters {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--ww-border);
+  background: var(--ww-surface);
+}
+.feed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px var(--s-3);
+}
+.feed-row__top {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.feed-row__kind {
+  flex: 0 0 auto;
+  text-decoration: none;
+}
+.feed-row__kind:hover {
+  border-color: var(--ww-link);
+  text-decoration: none;
+}
+.feed-row__who {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.feed-row__usd {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: var(--t-md);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.feed-row__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.feed-row__when {
+  font-size: var(--t-sm);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ww-text-muted);
+}
+
+/* 热力图(app/charts/Treemap.tsx):块是绝对定位的链接,位置和大小是组件算好写在行内的。
+   底色是涨跌色往卡面色里掺 --heat 那么多(12%–50%,组件给);持平和没有读数的块是灰的
+   (比卡面深一档,不然大块看着像空白)。
+   不认 color-mix 的旧浏览器整条声明作废,块停在灰底上,涨跌还看得到块里的数。
+   块之间的缝是和卡面同色的 1px 边。 */
+.ov-panel--heat > .ov-panel__body {
+  display: flex;
+  flex-direction: column;
+}
+.heat {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 360px;
+  overflow: hidden;
+}
+.heat__cell {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border: 1px solid var(--ww-surface);
+  background: var(--ww-surface-sunken);
+  font-size: var(--t-sm);
+  line-height: var(--lh-tight);
+  color: var(--ww-text);
+  text-decoration: none;
+}
+.heat__cell[data-tone="up"],
+.heat-legend__swatch[data-tone="up"] {
+  background: color-mix(
+    in srgb,
+    var(--ww-up) var(--heat, 0%),
+    var(--ww-surface)
+  );
+}
+.heat__cell[data-tone="down"],
+.heat-legend__swatch[data-tone="down"] {
+  background: color-mix(
+    in srgb,
+    var(--ww-down) var(--heat, 0%),
+    var(--ww-surface)
+  );
+}
+.heat__cell:hover,
+.heat__cell:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--ww-link);
+  outline-offset: -2px;
+  text-decoration: none;
+}
+.heat__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.heat__name[data-lines="2"] {
+  -webkit-line-clamp: 2;
+}
+.heat__sub {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+}
+.heat-legend__scale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.heat-legend__swatch {
+  width: 18px;
+  height: 10px;
+  border: 1px solid var(--ww-border);
+  border-radius: 2px;
+  background: var(--ww-surface-sunken);
+}
+
+/* 未来 24 小时:左边一栏是时刻(几点、还有多久),右边是事件和一行小字。 */
+.cal-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: var(--s-3);
+}
+.cal-row__when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cal-row__clock {
+  font-weight: 500;
+  color: var(--ww-text);
+}
+.cal-row__in {
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+
+/* 三栏放不下的时候(平板、小笔记本):异动榜和品类并排,动作流占满下面一整行;
+   两栏那一排上下叠。 */
+@media (max-width: 1099px) {
+  .ov-grid--three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-grid--three > :last-child {
+    grid-column: 1 / -1;
+  }
+  .ov-grid--two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .ov-grid {
+    gap: var(--s-3);
+    margin-top: var(--s-4);
+  }
+  .ov-grid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-table {
+    margin-top: var(--s-4);
+  }
+  /* 手机上收掉的块:品类分布、热力图、未来 24 小时。 */
+  .ov-desktop {
+    display: none;
+  }
+  /* 不限高:异动榜十行全摊开;动作流几十条太长,只有它留一个自己滚的框。 */
+  .ov-panel--tall {
+    height: auto;
+  }
+  .ov-panel--tall > .ov-panel__body {
+    overflow-y: visible;
+  }
+  .feed-filters {
+    position: static;
+  }
+  .feed-list {
+    max-height: 460px;
+    overflow-y: auto;
+  }
+  .mv-row,
+  .feed-row,
+  .cal-row {
+    padding-left: var(--s-3);
+    padding-right: var(--s-3);
   }
 }

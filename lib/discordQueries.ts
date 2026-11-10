@@ -88,7 +88,7 @@ export async function runDiscordQuery(db: DB, discordId: string, command: string
             created_at: number;
         }[];
         const parsed = rows.map(parseAlertHit).filter(Boolean);
-        return [`**${command === "scan" ? "大额成交" : "聪明钱共识"} · 告警台账摘要**${tier === "free" ? `（${delayLabel}）` : ""}`, ...parsed.map(h => `${clean(h!.title)} · ${clean(h!.outcome)} · ${money(h!.usd)} · ${new Date(h!.createdAt * 1000).toISOString()}`), parsed.length ? "仅展示最近 5 条已落库告警，不代表全市场实时扫描。" : "窗口内暂无已落库告警。", `完整页面：${url}${command === "scan" ? "/" : "/consensus"}`].join("\n") + footer;
+        return [`**${command === "scan" ? "大额成交" : "聪明钱共识"} · 告警台账摘要**${tier === "free" ? `（${delayLabel}）` : ""}`, ...parsed.map(h => `${clean(h!.title)} · ${clean(h!.outcome)} · ${money(h!.usd)} · ${new Date(h!.createdAt * 1000).toISOString()}`), parsed.length ? "仅展示最近 5 条已落库告警，不代表全市场实时扫描。" : "窗口内暂无已落库告警。", `完整页面：${url}${command === "scan" ? "/trades" : "/consensus"}`].join("\n") + footer;
     }
     if (command === "smart") {
         const view = buildDiscoveryView(db, nowSec);

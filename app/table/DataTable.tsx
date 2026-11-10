@@ -199,6 +199,8 @@ export function DataTable<R>({
   empty,
   footer,
   cap = 100,
+  capNarrow,
+  moreNote,
 }: {
   /** 这张表的名字:本机按它记列设置。 */
   id: string;
@@ -218,6 +220,10 @@ export function DataTable<R>({
   footer?: ReactNode;
   /** 先画多少行。 */
   cap?: number;
+  /** 手机上(表折成了卡片,一行有一屏的三分之一高)先画多少行;不给就和 cap 一样。 */
+  capNarrow?: number;
+  /** 「显示其余 N 行」旁边那句话;不给就是「排序和上面的合计已经算上全部 N 行」。 */
+  moreNote?: ReactNode;
 }) {
   const { t } = useLang();
   // 首帧用默认值(服务端渲染没有 localStorage),挂载后再读本机存的。
@@ -290,7 +296,8 @@ export function DataTable<R>({
     return col?.sortValue ? sortRows(rows, col.sortValue, sort.dir) : [...rows];
   }, [rows, columns, sort]);
 
-  const visible = showAll ? sorted : sorted.slice(0, cap);
+  const firstRows = narrow && capNarrow != null ? capNarrow : cap;
+  const visible = showAll ? sorted : sorted.slice(0, firstRows);
   const hiddenCount = sorted.length - visible.length;
   const firstKey = shown[0]?.key;
   const dirty = prefs.shown.length > 0 || prefs.hidden.length > 0;
@@ -467,9 +474,10 @@ export function DataTable<R>({
             {t("显示其余 {n} 行", { n: count(hiddenCount) })}
           </button>
           <span>
-            {t("排序和上面的合计已经算上全部 {n} 行", {
-              n: count(sorted.length),
-            })}
+            {moreNote ??
+              t("排序和上面的合计已经算上全部 {n} 行", {
+                n: count(sorted.length),
+              })}
           </span>
         </div>
       ) : null}

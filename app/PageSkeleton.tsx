@@ -3,14 +3,22 @@
 // 骨架的形状必须与落地后的页壳一致,否则内容一到就整屏跳动:页头区(标题 /
 // 描述,右侧动作区;2026-10-30 起没有小标和底边)→ KPI 分格卡(一张白卡
 // N 等分,格间 1px 竖线)→ 主表卡(标题条 + 分格行)。灰块只在真正会有文字
-// 的位置出现。wide 给宽页面用(.ds-main--wide,行情类的大表):骨架和落地后的
-// 页面一样宽,顶栏不会先窄后宽地跳一下。
+// 的位置出现。wide 给宽页面用(.ds-main--wide,行情类的大表和首页仪表盘):骨架和
+// 落地后的页面一样宽,顶栏不会先窄后宽地跳一下。kpi 是指标条有几格(首页是六格)。
 
 const ROW_WIDTHS = ["92%", "74%", "86%", "68%", "90%", "78%"];
 
 const BAR = { borderRadius: "var(--r-sm)" } as const;
 
-export function PageSkeleton({ wide = false }: { wide?: boolean }) {
+const KPI_CELLS = { 4: [0, 1, 2, 3], 6: [0, 1, 2, 3, 4, 5] } as const;
+
+export function PageSkeleton({
+  wide = false,
+  kpi = 4,
+}: {
+  wide?: boolean;
+  kpi?: 4 | 6;
+}) {
   return (
     <main
       className={wide ? "ds-main ds-main--wide" : "ds-main"}
@@ -37,9 +45,11 @@ export function PageSkeleton({ wide = false }: { wide?: boolean }) {
       </div>
 
       {/* KPI 分格卡 —— 白卡 + 1px 竖线由 .kpi / .kpi-card 提供,骨架只填内容。宽页面的
-          KPI 条是 kpi--four(平板宽度上 2 × 2),骨架跟着用。 */}
-      <section className={wide ? "kpi kpi--four" : "kpi"}>
-        {[0, 1, 2, 3].map((i) => (
+          KPI 条是 kpi--four(平板宽度上 2 × 2)或 kpi--six(首页),骨架跟着用。 */}
+      <section
+        className={kpi === 6 ? "kpi kpi--six" : wide ? "kpi kpi--four" : "kpi"}
+      >
+        {KPI_CELLS[kpi].map((i) => (
           <div className="kpi-card" key={i}>
             <div
               className="skeleton"

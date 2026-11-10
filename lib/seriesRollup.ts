@@ -227,7 +227,8 @@ function nextHourToRoll(db: DB): number | null {
 
 // ---------------------------------------------------------------- 分品类合计
 
-interface LatestForCat {
+/** market_latest 里算分品类合计要的那几列。 */
+export interface LatestForCat {
   category: string | null;
   subcategory: string | null;
   eventSlug: string | null;

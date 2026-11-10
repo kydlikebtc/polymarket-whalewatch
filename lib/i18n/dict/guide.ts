@@ -1,6 +1,6 @@
 // /guide 功能说明书分片 —— 键=中文原文,值=英文译文。
 // 数据源是 app/guide.ts(中文唯一源);本分片完整性由 app/guide.test.ts
-// 的机器闸保证(数据层每段中文必须在合并字典有键)。板块 title(24h 扫描/
+// 的机器闸保证(数据层每段中文必须在合并字典有键)。板块 title(大单流/
 // 拆单累计/…)复用各页分片的既有键,不在此重复(同键同值纪律)。
 export const DICT_GUIDE: Record<string, string> = {
   // -------- 页面骨架
@@ -30,7 +30,39 @@ export const DICT_GUIDE: Record<string, string> = {
   运营管理: "Operations",
   嵌入卡与站外出口: "Embed cards & outlets",
 
-  // -------- 24h 扫描
+  // -------- 总览(首页仪表盘)
+  "首页仪表盘——一屏看完 Polymarket 现在什么在动。":
+    "The home dashboard: one screen for what is moving on Polymarket right now.",
+  "最上面一条六格指标：全站未平仓量和它 24 小时的变化、24 小时成交合计、大单成交、聪明钱 24 小时净变动、24 小时涨跌家数、未来 24 小时要截止或开赛的市场数。":
+    "A strip of six figures on top: site-wide open interest and its 24-hour change, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, how many markets are up and down over 24 hours, and how many markets end or start in the next 24 hours.",
+  "异动榜：5 分钟、30 分钟、1 小时、24 小时四个时间窗里价格变得最多的 10 个市场。品类资金分布：每个品类的 24 小时成交、占比，和 24 小时前那个整点比变了多少。":
+    "Movers: the 10 markets whose price changed most over each of four windows (5 minutes, 30 minutes, 1 hour, 24 hours). Money by category: each category's 24-hour volume, its share, and how much it changed against the clock hour 24 hours earlier.",
+  "鲸鱼动作流：大单、聪明钱共识、池内钱包的持仓变动、组合单、拆单累计过档、大赢家并成一条时间线，可以按种类和金额筛。":
+    "Whale feed: large trades, smart-money consensus, position changes by pool wallets, combos, accumulation tiers crossed and big winners merged into one timeline, filterable by type and amount.",
+  "市场热力图（面积是 24 小时成交，颜色是 24 小时的价格变化）、未来 24 小时要截止的市场和要开赛的比赛、结算进度，最下面是全市场总表按 24 小时成交排的头 50 行。":
+    "A market heat map (area is 24-hour volume, color is the 24-hour price change), the markets ending and games starting in the next 24 hours, settlement progress and, at the bottom, the first 50 rows of All markets by 24-hour volume.",
+  "异动榜右上角切时间窗，点市场名开它的市场卡。品类的名字点进全市场总表里对应的筛选；热力图点一块开那个市场的市场卡。":
+    "Switch the window at the top right of Movers, and click a market name to open its market card. A category name opens All markets filtered to that category; a block in the heat map opens that market's card.",
+  "动作流每条前面的蓝色标签点进那一类的完整页面（实时告警、共识 / 分歧、聪明钱持仓、组合单雷达、拆单累计、聪明钱发现）；可以开提示音，有新动作时响一声。":
+    "The blue tag in front of each feed item opens the full page for that type (Live Alerts, Consensus / Disagreement, Smart-money holdings, Combo radar, Accumulation, Discovery). You can turn on a sound that plays when a new action arrives.",
+  "每块标题旁边的「口径」点开是这一块的算法和限制。页面每 60 秒自己刷新，动作流每 30 秒一次。手机上只留指标条、异动榜、动作流和总表。":
+    'The "Definitions" chip beside each panel title opens how that panel is calculated and what its limits are. The page refreshes itself every 60 seconds and the feed every 30. On a phone only the figures strip, Movers, the feed and the table are shown.',
+  "原来的首页（大单扫描器）搬到了「大单流」：带着筛选参数的老链接会自动转过去，打开的还是同一张表。":
+    "The former home page (the large-trade scanner) moved to Large trades: old links that carry filter parameters are forwarded automatically and open the same table.",
+  "口径：全站未平仓量是 Polymarket 给的全站读数；别的合计只算最近一轮行情快照里成交最大的 1,000 个市场，当天已经收盘的市场不在里面，所以比 Polymarket 全站的数小。":
+    "Basis: site-wide open interest is Polymarket's own site-wide reading. The other totals cover only the 1,000 largest markets by volume in the latest snapshot round, and markets that already closed today are not included, so they are smaller than Polymarket's site-wide figures.",
+  "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点。5 分钟和 30 分钟的涨跌是本站两轮快照的价格相减，那一轮没拍到就没有数；1 小时和 24 小时是 Polymarket 给的数。":
+    "Change is a price difference: +4.2¢ means the probability rose 4.2 points. The 5-minute and 30-minute changes are the price difference between two of this site's snapshot rounds, so there is no figure when that round was not captured. The 1-hour and 24-hour changes are Polymarket's own figures.",
+  "「无大单」只说明那段时间本站没有读到这个市场单笔 $2,000 以上的主动成交，只在 1 小时和 24 小时两个时间窗标；没有标不等于有大单。价格动了而没有大单，不是任何方向的信号。":
+    '"No large trades" only says this site read no taker fill of $2,000 or more in the market over that period, and it is shown for the 1-hour and 24-hour windows only. A missing tag does not mean there were large trades. A price that moved without large trades is not a signal in either direction.',
+  "「—」是没有读数，不是 0：本站的记录还不满一天时没有「较 24 小时前」；最近一轮快照没读完时品类不和 24 小时前比。":
+    '"—" means no reading, not 0: there is no "vs 24h ago" while this site\'s record is less than a day old, and categories are not compared with 24 hours ago when the latest snapshot round did not finish.',
+  "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。动作流只是把别的页面已经有的记录按时间排在一起。":
+    "Everything here is a research reading, not a signal: this page sends no alerts, is not part of any record and changes no wallet's score. The feed only puts records that other pages already hold into time order.",
+
+  // -------- 大单流(2026-11-10 之前是首页,叫 24h 扫描)
+  "这一页 2026-11-10 之前是首页。带着筛选参数的老链接（比如 /?minUsd=50000&hours=6）会自动转到 /trades，参数原样带上，打开的还是同一张表。":
+    "This page was the home page until 2026-11-10. Old links that carry filter parameters (for example /?minUsd=50000&hours=6) are forwarded to /trades with the parameters unchanged and open the same table.",
   "全市场大额成交的过去 24 小时切片——一切监控的原始面。":
     "The past-24h slice of large trades across the whole market — the raw surface everything else monitors.",
   "实时拉取全市场 ≥ 阈值的成交流，每行带市场标题、结果方向、赔率、金额，以及钱包徽章：🏆 聪明钱、🆕 新地址、🤖 高频做市。":
@@ -465,8 +497,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Sub-markets side by side: each one's Yes price and 24-hour change, bid / ask, 24-hour volume, large net flow, smart-money holdings, open interest and how many alerts this site sent on it in 30 days.",
   "价格加总：负风险事件（至多一个结果是 Yes）把各子市场的 Yes 中间价加起来，另给按卖一价买齐、按买一价卖齐两条可成交的加总。":
     "Price sum: for a negative-risk event (at most one outcome resolves Yes) the sub-markets' Yes midpoints are added up, along with two executable sums: buying every outcome at the ask and selling every outcome at the bid.",
-  "24 小时大额流向：扫描器的单笔 ≥$10k 窗口按这个事件切出来，列出每个钱包在整个事件里碰了几个子市场、买卖各多少、净额最大的几条腿。":
-    "24-hour large-fill flow: the scanner's window of single fills ≥$10k cut to this event, listing for each wallet how many sub-markets it touched across the event, how much it bought and sold, and its legs with the largest net.",
+  "24 小时大额流向：大单流的单笔 ≥$10k 窗口按这个事件切出来，列出每个钱包在整个事件里碰了几个子市场、买卖各多少、净额最大的几条腿。":
+    "24-hour large-fill flow: the Large trades window of single fills ≥$10k cut to this event, listing for each wallet how many sub-markets it touched across the event, how much it bought and sold, and its legs with the largest net.",
   "聪明钱持仓与本站告警：持仓榜同一张快照切出这个事件的部分；本站近 30 天在这些子市场上发过的告警按时间列出。":
     "Smart-money holdings and site alerts: this event's part of the holdings board's snapshot, and the alerts this site sent on these sub-markets in the last 30 days, newest first.",
   "从市场卡页头的「事件页」进入，或在 /market 粘贴一个事件链接，在候选列表上方点「并排看整个事件」；URL 可直接分享。":

@@ -1,4 +1,6 @@
-// home 页字典分片 —— 键=中文原文,值=英文译文。由该页改造代理独家填写。
+// 大单流(/trades)的字典分片 —— 键=中文原文,值=英文译文。这一页 2026-11-10 之前是首页
+// (所以分片叫 home);首页仪表盘的分片是 ./overview。页面标题「大单流」和顶栏同键,
+// 在 common 分片里。
 export const DICT_HOME: Record<string, string> = {
   // Header
   "24h 大额成交扫描器": "24h Whale Trade Scanner",
@@ -9,7 +11,6 @@ export const DICT_HOME: Record<string, string> = {
   // Etherscan 风页头:12px 小标 + 24/600 标题 + ≤700px 描述
   "实时扫描 · 不落库 · 时间按本地时区":
     "Live scan · nothing stored · times in your local timezone",
-  大额成交扫描器: "Whale Trade Scanner",
   "逐笔筛出 Polymarket 的大额成交，每行可点进钱包档案。":
     "Large single fills on Polymarket, filtered — every row opens the wallet dossier.",
 
