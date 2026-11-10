@@ -19,6 +19,17 @@ services:
             - '61001:3000'
         volumes:
             - whalewatch-data:/app/data
+        # Cap the container log. Docker's default json-file driver keeps
+        # everything forever, on the same disk as the database and its daily
+        # snapshots; the engine logs a line or more per loop pass, so an
+        # uncapped log is a slow disk leak. 5 files of 20 MB = at most 100 MB,
+        # a few days of history. Takes effect when the container is recreated
+        # (`docker compose up -d` does that when this file changes).
+        logging:
+            driver: json-file
+            options:
+                max-size: '20m'
+                max-file: '5'
         # Engine-loop liveness (not just "port answers"): /api/health returns
         # 503 when any engine loop stops beating, so `docker ps` shows
         # (unhealthy) for hangs too. Pair with HEALTHCHECK_PING_URL in .env for

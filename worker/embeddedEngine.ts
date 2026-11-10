@@ -1,3 +1,6 @@
+// Bare specifier on purpose (same as lib/dbBackup.ts): the webpack fallback can't resolve
+// the "node:" scheme in the instrumentation bundle.
+import { spawn } from "child_process";
 import { parseConfig } from "../lib/config";
 import { openDb, type DB } from "../lib/db";
 import { getLargeTrades, getTradesWindowDeep } from "../lib/polymarket";
@@ -63,7 +66,8 @@ import {
   runSettlementCrosscheck,
 } from "../lib/settlementCrosscheck";
 import { MARKOUT_RULES, runMarkoutCrosscheck } from "../lib/markoutCrosscheck";
-import { maybeMeasureStorage, runLogLine } from "../lib/storageLedger";
+import { maybeDiskAlert } from "../lib/storageLedger";
+import { createStorageMeasurer } from "../lib/storageLedgerRun";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1009,19 +1013,47 @@ export function startAlertEngine(): void {
   // --- 存储台账(/manage「健康度」页,第二轮 U18,2026-11-06) ----------------------
   // 每小时问一次「今天量了没有」:没量就给每张表数行数、用 dbstat 量体积(连索引),再记下
   // 库文件、WAL、备份目录和磁盘余量,一天一份存进台账(lib/storageLedger.ts,留 90 天)。
-  // 纯本地读,零上游;表与表之间让出事件循环。整体出错不记这一天,下一个小时再试。
+  // 纯本地读,零上游。整体出错不记这一天,下一个小时再试。
+  //
+  // 量这一步在**子进程**里做(2026-11-10,lib/storageLedgerRun.ts):数行数和 dbstat 都要
+  // 把整棵树走一遍,同步的,大表会把这个进程卡住几秒。子进程起不来就退回进程内量。
+  // 量完看一眼磁盘余量:不到两成推一条运维通知,一次测量最多一条。
   //
   // **刻意不打心跳**,理由与持仓快照相同。台账页按最近一次测量的时刻自己判旧(36 小时)。
   const STORAGE_TICK_MS = 60 * 60_000;
+  const storageMeasurer = createStorageMeasurer({
+    // --no-install:tsx 必须已经在 node_modules 里(镜像和工作区都有),不让 npx 现场去
+    // registry 拉包。和 /api/admin/walkforward 起重推是同一条命令形状。
+    spawn: (dbFile) =>
+      spawn(
+        "npx",
+        ["--no-install", "tsx", "scripts/measure-storage.ts", dbFile],
+        {
+          cwd: process.cwd(),
+          env: process.env,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      ),
+  });
   async function storageLedgerLoop() {
     try {
-      const r = await maybeMeasureStorage(db);
+      const r = await storageMeasurer.tick(db);
       if (r) {
-        if (r.failed > 0) console.warn(runLogLine(r));
-        else console.log(runLogLine(r));
+        if (r.warn) console.warn(r.line);
+        else console.log(r.line);
       }
     } catch (e) {
       console.error("[engine] storage ledger failed", e);
+    }
+    try {
+      const alerted = await maybeDiskAlert(
+        db,
+        sendOps,
+        Math.floor(Date.now() / 1000),
+      );
+      if (alerted) console.warn("[storage] disk is under 20% free: ops alert sent");
+    } catch (e) {
+      console.error("[engine] disk alert failed", e);
     }
     setTimeout(storageLedgerLoop, STORAGE_TICK_MS);
   }

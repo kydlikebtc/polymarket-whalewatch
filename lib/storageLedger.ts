@@ -12,6 +12,7 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
+import { diskFreeRatio, diskLow } from "./storageRules";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import { LAG_KEEP_SEC } from "./upstreamLag";
 import { RETENTION_SEC as UPSTREAM_CALLS_KEEP_SEC } from "./upstreamMeter";
@@ -44,6 +45,8 @@ export const RETENTION_GRACE_DAYS = 3;
 const FULL_RATIO = 0.95;
 /** 上一次测量比这还旧:每天量一次,容一次延误;再旧多半是引擎停了。 */
 export const STALE_AFTER_SEC = 36 * 3600;
+/** 记着上一条磁盘余量通知是哪一天的测量发的(config 表的 key)。 */
+export const DISK_ALERT_DAY_KEY = "storage_disk_alert_day";
 
 export const utcDay = (sec: number): string =>
   new Date(sec * 1000).toISOString().slice(0, 10);
@@ -409,9 +412,22 @@ export interface StorageRunSummary {
   usedBytes: number;
 }
 
+/** 这个 UTC 日量过了没有:一次点查。引擎每小时拿它问「要不要起子进程去量」。 */
+export function measuredToday(db: DB, nowSec: number): boolean {
+  return (
+    db
+      .prepare("SELECT 1 FROM storage_ledger_runs WHERE day = ?")
+      .get(utcDay(nowSec)) !== undefined
+  );
+}
+
 /**
  * 每个 UTC 日量一次:今天还没量就量,存进台账,顺手删掉 90 天以前的。量过了给 null。
  * 整体出错(dbstat 用不了)直接抛、不记这一天,下一轮再试。
+ *
+ * 线上由 scripts/measure-storage.ts 在子进程里调(lib/storageLedgerRun.ts):COUNT(*) 和
+ * dbstat 都要把整棵树走一遍,better-sqlite3 是同步的,一张几百 MB 的表在主进程里量会把
+ * 告警循环和所有页面一起卡住几秒。
  */
 export async function maybeMeasureStorage(
   db: DB,
@@ -420,7 +436,7 @@ export async function maybeMeasureStorage(
   const clock = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
   const startedAt = clock();
   const day = utcDay(startedAt);
-  if (db.prepare("SELECT 1 FROM storage_ledger_runs WHERE day = ?").get(day)) {
+  if (measuredToday(db, startedAt)) {
     return null;
   }
   const t0 = Date.now();
@@ -808,4 +824,59 @@ export function runLogLine(s: StorageRunSummary): string {
     `[storage] ${s.day}: ${s.tables} tables · ${mb(s.usedBytes)} used of ${mb(s.dbBytes)} · ${s.ms} ms` +
     (s.failed > 0 ? ` · ${s.failed} failed (${s.firstError})` : "")
   );
+}
+
+// ---------------------------------------------------------------- 磁盘余量通知
+
+const gb = (n: number): string => {
+  const v = n / 1024 / 1024 / 1024;
+  return v >= 10 ? `${Math.round(v)} GB` : `${v.toFixed(1)} GB`;
+};
+const mbOrGb = (n: number): string =>
+  n >= 1024 * 1024 * 1024 ? gb(n) : `${Math.round(n / 1024 / 1024)} MB`;
+
+/** 运维通知的正文:余量、库和备份各占多少、近几天每天长多少。 */
+export function diskAlertText(report: StorageReport): string | null {
+  const run = report.run;
+  if (!run || !diskLow(run)) return null;
+  const ratio = diskFreeRatio(run) as number;
+  const lines = [
+    `⚠️ 磁盘余量不足两成：剩 ${gb(run.diskFreeBytes as number)}，共 ${gb(run.diskTotalBytes as number)}（${Math.round(ratio * 100)}%）`,
+    `数据库 ${mbOrGb(run.dbBytes)}，每日备份 ${run.backupCount} 份共 ${mbOrGb(run.backupBytes)}（和库在同一块盘上）`,
+  ];
+  const g = report.growth;
+  if (g && g.days > 0) {
+    const perDay = g.usedBytes / g.days;
+    lines.push(
+      `近 ${g.days >= 2 ? Math.round(g.days) : g.days.toFixed(1)} 天库里平均每天${perDay >= 0 ? "长" : "减"} ${mbOrGb(Math.abs(perDay))}`,
+    );
+  }
+  lines.push(`${run.day} 量的。哪张表在长，看 /manage 健康度页的存储台账。`);
+  return lines.join("\n");
+}
+
+/**
+ * 最近一次测量的磁盘余量低于两成,而且这次测量还没通知过:推一条运维通知。一次测量只推
+ * 一条(测量一天一次),余量回到两成以上就不再推。没有运维通知出口(send 为空)时不记
+ * 「已通知」,以后配上了还会推。只读本地表。
+ */
+export async function maybeDiskAlert(
+  db: DB,
+  send: ((text: string) => unknown) | null | undefined,
+  nowSec: number,
+): Promise<boolean> {
+  if (!send) return false;
+  const report = loadStorageReport(db, nowSec);
+  const text = diskAlertText(report);
+  if (!text || !report.run) return false;
+  const last = db
+    .prepare("SELECT value FROM config WHERE key = ?")
+    .get(DISK_ALERT_DAY_KEY) as { value: string | null } | undefined;
+  if (last?.value === report.run.day) return false;
+  await send(text);
+  db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+    DISK_ALERT_DAY_KEY,
+    report.run.day,
+  );
+  return true;
 }

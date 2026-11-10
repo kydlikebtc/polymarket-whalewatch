@@ -129,8 +129,12 @@ describe("存储台账的格式", () => {
     );
   });
 
-  it("磁盘剩不到一成才算紧", () => {
+  it("磁盘剩不到两成才算紧(和引擎推运维通知是同一条线)", () => {
     expect(diskLow(run({ diskFreeBytes: 5, diskTotalBytes: 100 }))).toBe(true);
+    expect(diskLow(run({ diskFreeBytes: 19, diskTotalBytes: 100 }))).toBe(true);
+    expect(diskLow(run({ diskFreeBytes: 20, diskTotalBytes: 100 }))).toBe(
+      false,
+    );
     expect(diskLow(run())).toBe(false);
     expect(diskLow(run({ diskFreeBytes: null, diskTotalBytes: null }))).toBe(
       false,

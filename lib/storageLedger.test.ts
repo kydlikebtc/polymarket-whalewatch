@@ -7,19 +7,24 @@ import { openDb, type DB } from "./db";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { DAILY_KEEP_DAYS } from "./smartPositions";
 import {
+  DISK_ALERT_DAY_KEY,
   LEDGER_KEEP_DAYS,
   RETENTION_GRACE_DAYS,
   RETENTION_RULES,
   STALE_AFTER_SEC,
+  diskAlertText,
   loadStorageReport,
+  maybeDiskAlert,
   maybeMeasureStorage,
   measureStorage,
+  measuredToday,
   oldestToSec,
   pickGrowthBase,
   retentionLine,
   runLogLine,
   utcDay,
 } from "./storageLedger";
+import { DISK_LOW_RATIO, diskFreeRatio, diskLow } from "./storageRules";
 
 // 存储台账:真库(临时文件),dbstat 真量,零 mock。
 
@@ -571,5 +576,162 @@ describe("oldestToSec", () => {
     expect(oldestToSec(12345.9, "sec")).toBe(12345);
     expect(oldestToSec("abc", "sec")).toBeNull();
     expect(oldestToSec(null, "sec")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- 磁盘余量通知
+
+const GB = 1024 * 1024 * 1024;
+
+/** 一次测量:磁盘剩 free / total(GB),库 1 GB,7 份备份共 7 GB。 */
+function putDiskRun(
+  db: DB,
+  day: string,
+  startedAt: number,
+  free: number | null,
+  total: number | null,
+  pages = 262_144,
+) {
+  db.prepare(
+    `INSERT INTO storage_ledger_runs (day, started_at, finished_at, ms, page_size, page_count, freelist_count, file_bytes, wal_bytes, backup_count, backup_bytes, disk_free_bytes, disk_total_bytes, tables, failed)
+     VALUES (?, ?, ?, 1200, 4096, ?, 0, ?, 0, 7, ?, ?, ?, 7, 0)`,
+  ).run(
+    day,
+    startedAt,
+    startedAt + 2,
+    pages,
+    pages * 4096,
+    7 * GB,
+    free == null ? null : free * GB,
+    total == null ? null : total * GB,
+  );
+}
+
+describe("measuredToday", () => {
+  it("只看这个 UTC 日有没有那一行", () => {
+    const db = freshDb();
+    try {
+      expect(measuredToday(db, T0)).toBe(false);
+      putRun(db, "2026-11-06", T0, { count: 10, free: 0 });
+      expect(measuredToday(db, T0)).toBe(true);
+      expect(measuredToday(db, T0 + 22 * 3600)).toBe(true);
+      expect(measuredToday(db, T0 + DAY)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("磁盘余量", () => {
+  it("低于两成才算紧;读不到不算", () => {
+    expect(DISK_LOW_RATIO).toBe(0.2);
+    expect(diskFreeRatio({ diskFreeBytes: 5, diskTotalBytes: 25 })).toBe(0.2);
+    expect(diskLow({ diskFreeBytes: 5, diskTotalBytes: 25 })).toBe(false);
+    expect(diskLow({ diskFreeBytes: 4.9, diskTotalBytes: 25 })).toBe(true);
+    expect(
+      diskFreeRatio({ diskFreeBytes: null, diskTotalBytes: 25 }),
+    ).toBeNull();
+    expect(diskLow({ diskFreeBytes: null, diskTotalBytes: null })).toBe(false);
+    expect(diskLow({ diskFreeBytes: 1, diskTotalBytes: 0 })).toBe(false);
+  });
+
+  it("通知正文:余量、库和备份、近几天的日增、哪天量的", () => {
+    const db = freshDb();
+    try {
+      // 7 天前库 0.5 GB,今天 1 GB:平均每天长 73 MB。
+      putDiskRun(db, "2026-10-30", T0 - 7 * DAY, 10, 25, 131_072);
+      putDiskRun(db, "2026-11-06", T0, 3, 25);
+      const text = diskAlertText(loadStorageReport(db, T0 + 60));
+      expect(text).toBe(
+        [
+          "⚠️ 磁盘余量不足两成：剩 3.0 GB，共 25 GB（12%）",
+          "数据库 1.0 GB，每日备份 7 份共 7.0 GB（和库在同一块盘上）",
+          "近 7 天库里平均每天长 73 MB",
+          "2026-11-06 量的。哪张表在长，看 /manage 健康度页的存储台账。",
+        ].join("\n"),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("余量够、读不到、还没量过:没有正文", () => {
+    const db = freshDb();
+    try {
+      expect(diskAlertText(loadStorageReport(db, T0))).toBeNull();
+      putDiskRun(db, "2026-11-05", T0 - DAY, null, null);
+      expect(diskAlertText(loadStorageReport(db, T0))).toBeNull();
+      putDiskRun(db, "2026-11-06", T0, 6, 25);
+      expect(diskAlertText(loadStorageReport(db, T0))).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("一次测量只推一条;下一次测量还低再推;回到两成以上不推", async () => {
+    const db = freshDb();
+    try {
+      const sent: string[] = [];
+      const send = async (t: string) => {
+        sent.push(t);
+      };
+      expect(await maybeDiskAlert(db, send, T0)).toBe(false); // 还没量过
+      putDiskRun(db, "2026-11-06", T0, 3, 25);
+      expect(await maybeDiskAlert(db, send, T0 + 60)).toBe(true);
+      expect(await maybeDiskAlert(db, send, T0 + 3600)).toBe(false);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("剩 3.0 GB");
+      expect(
+        db
+          .prepare("SELECT value FROM config WHERE key = ?")
+          .get(DISK_ALERT_DAY_KEY),
+      ).toEqual({ value: "2026-11-06" });
+
+      putDiskRun(db, "2026-11-07", T0 + DAY, 2, 25);
+      expect(await maybeDiskAlert(db, send, T0 + DAY + 60)).toBe(true);
+      expect(sent).toHaveLength(2);
+
+      putDiskRun(db, "2026-11-08", T0 + 2 * DAY, 12, 25);
+      expect(await maybeDiskAlert(db, send, T0 + 2 * DAY + 60)).toBe(false);
+      expect(sent).toHaveLength(2);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("没有运维通知出口:不推,也不记「已通知」;发送失败同样不记", async () => {
+    const db = freshDb();
+    try {
+      putDiskRun(db, "2026-11-06", T0, 3, 25);
+      expect(await maybeDiskAlert(db, undefined, T0 + 60)).toBe(false);
+      await expect(
+        maybeDiskAlert(
+          db,
+          async () => {
+            throw new Error("telegram down");
+          },
+          T0 + 60,
+        ),
+      ).rejects.toThrow("telegram down");
+      expect(
+        db
+          .prepare("SELECT value FROM config WHERE key = ?")
+          .get(DISK_ALERT_DAY_KEY),
+      ).toBeUndefined();
+      // 出口好了:补推。
+      let n = 0;
+      expect(
+        await maybeDiskAlert(
+          db,
+          async () => {
+            n++;
+          },
+          T0 + 3600,
+        ),
+      ).toBe(true);
+      expect(n).toBe(1);
+    } finally {
+      db.close();
+    }
   });
 });
