@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Money flow (「资金流向」)
+
+Step ⑧ of the Coinglass-direction plan (phase 3, G14 and G15): the prediction-market counterpart of an exchange's
+taker buy/sell volume and its long/short ratio. The site has counted every fill of $2,000 or more per hour, market and
+size since #88, with smart money and fresh wallets as overlays, but only per market and with buys and sells summed
+into one figure; no page showed which way the site's large-trade money went, or which side the pool and the large
+holders were on. Same machine, same process, same SQLite file: nine new columns on one table and no new loop or
+table. Nothing here changes a published number, and nothing in it is a signal.
+
+- **Four figures.** `/flow` opens with the window's large-trade buys plus sells (the filter bar's minimum size and
+  up), the share of them that were buys, and the net buys of smart money and of fresh wallets (fills of $2,000 or
+  more). An hour not read in full makes them lower bounds, and the page says how many hours are missing.
+- **Which way the money went.** One chart of taker buys up and sells down, per hour over the last 24 hours or 7 days,
+  per day over 30 days, and per UTC day over all of it once there are 30 days, for large trades, smart money or
+  fresh wallets. A period that is only a lower bound (an hour not read in full, a part before recording began, a day
+  not over yet) is drawn lighter.
+- **By category.** The listed markets added up by category, with what the market table leaves out (markets that fell
+  out of the top 1,000, the smaller markets outside the snapshot dictionary, the short-window markets) and the site
+  total underneath, so the rows add up to the site. Clicking a category is the same as picking it in the bar.
+- **Two views of the markets.** 资金流向: the net flow toward each market's first outcome, the large trades and their
+  buy share, and the two overlays' net flow. 多空比: the pool's holdings on each side, its share on the first outcome
+  by value and by wallets, the large-trade flow's share toward it, and the top 100 holders on each side, read from
+  Polymarket only when the visitor asks for that row (the market card's holders read: two requests, its cache and
+  limiter).
+- **What the filter bar does.** The window governs everything except the chart, which has its own control; the
+  minimum size governs the large-trade layer, the chart included; category and the watchlist narrow the market table
+  only.
+- **The columns.** `series_flow_hour` keeps, per hour, the taker buys of the $2,000, $10,000 and $50,000 lines and the
+  site-wide fills, dollars and buys of the smart-money and fresh-wallet overlays, written by the same recomputation
+  as the rest of the row. An older file gets the nine columns when it is opened, and the hours already stored are
+  filled in from the per-market buckets in the same pass, so the chart has the whole history from the start.
+- **No upstream cost per visitor.** `/api/flow` reads local tables and serves one packed 30-second response per
+  window and minimum size (about 88 KB gzipped for the 24-hour window over 940 markets and 35 days of hours in a
+  seeded database), with the dashboard routes' limiter (60 a minute per IP, 600 globally).
+- **Around it.** The page joins the 市场 menu after 未平仓量, the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面 list
+  points to it.
+- **Docs.** ARCHITECTURE.md (the read layer, the new columns, the size note, the limiter list), DESIGN.md (a section
+  on the page), both READMEs.
+
 ### 2026-11-11 — Open interest (「未平仓量」)
 
 Step ⑦ of the Coinglass-direction plan (phase 3, G10, G11 and G12): the prediction-market counterpart of an exchange's

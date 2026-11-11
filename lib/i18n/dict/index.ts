@@ -34,6 +34,7 @@ import { DICT_YIELD } from "./yield";
 import { DICT_EVENTS } from "./events";
 import { DICT_WHALES } from "./whales";
 import { DICT_OI } from "./oi";
+import { DICT_FLOW } from "./flow";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -70,4 +71,5 @@ export const DICT: Record<string, string> = {
   ...DICT_EVENTS,
   ...DICT_WHALES,
   ...DICT_OI,
+  ...DICT_FLOW,
 };

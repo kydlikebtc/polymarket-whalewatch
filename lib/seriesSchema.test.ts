@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "./db";
-import { FLOW_BUCKET, FLOW_HOUR_LINES } from "./flowBuckets";
+import {
+  FLOW_BUCKET,
+  FLOW_HOUR_BUY_LINES,
+  FLOW_HOUR_LAYERS,
+  FLOW_HOUR_LINES,
+} from "./flowBuckets";
 import { FLOW_HOUR_ADDED_COLUMNS, LATEST_ADDED_COLUMNS } from "./seriesSchema";
 
 // 行情序列那几张表的建表和补列(lib/seriesSchema.ts)。openDb 每个请求、每个 tick 都跑一遍,
@@ -110,10 +115,26 @@ describe("series_flow_hour 补四条线", () => {
       }[]
     ).map((c) => c.name);
 
-  it("补列的单子就是写入端那四条线", () => {
-    expect(FLOW_HOUR_ADDED_COLUMNS).toEqual(
-      FLOW_HOUR_LINES.flatMap((l) => [`fills_${l.key}`, `usd_${l.key}`]),
-    );
+  it("补列的单子就是写入端那四条线,后面是 ⑧ 的买入线和两层合计", () => {
+    expect(FLOW_HOUR_ADDED_COLUMNS).toEqual([
+      ...FLOW_HOUR_LINES.flatMap((l) => [`fills_${l.key}`, `usd_${l.key}`]),
+      "buy",
+      ...FLOW_HOUR_BUY_LINES.map((k) => `buy_${k}`),
+      ...FLOW_HOUR_LAYERS.flatMap((l) => [
+        `${l}_fills`,
+        `${l}_usd`,
+        `${l}_buy`,
+      ]),
+    ]);
+    // 补 ⑧ 的几列时档位号写死了:1–3 是金额三档,4 是聪明钱,5 是新钱包。
+    expect([
+      FLOW_BUCKET.small,
+      FLOW_BUCKET.mid,
+      FLOW_BUCKET.large,
+      FLOW_BUCKET.smart,
+      FLOW_BUCKET.fresh,
+    ]).toEqual([1, 2, 3, 4, 5]);
+    expect(FLOW_HOUR_LAYERS).toEqual(["smart", "fresh"]);
     // 补 $10,000、$50,000 两条线时按 2、3 档算(seriesSchema.ts 里写死了这两个数)。
     expect([FLOW_BUCKET.mid, FLOW_BUCKET.large]).toEqual([2, 3]);
     expect(FLOW_HOUR_LINES.slice(0, 2).map((l) => l.usd)).toEqual([
@@ -209,6 +230,97 @@ describe("series_flow_hour 补四条线", () => {
       ).toEqual({ usd_10k: 107000 });
     } finally {
       again.close();
+    }
+  });
+
+  it("⑥b 以后的老库:补上 ⑧ 的几列,从逐市场的行一次算齐;没有那一档的小时是 0", () => {
+    const path = tempDbPath();
+    const old = new Database(path);
+    old.exec(`
+      CREATE TABLE series_flow_1h (
+        ts INTEGER NOT NULL,
+        market_id INTEGER NOT NULL,
+        bucket INTEGER NOT NULL,
+        buy0 INTEGER NOT NULL,
+        sell0 INTEGER NOT NULL,
+        buy1 INTEGER NOT NULL,
+        sell1 INTEGER NOT NULL,
+        n INTEGER NOT NULL,
+        PRIMARY KEY (ts, market_id, bucket)
+      ) WITHOUT ROWID;
+      CREATE TABLE series_flow_hour (
+        ts INTEGER PRIMARY KEY,
+        through INTEGER NOT NULL,
+        fills INTEGER NOT NULL,
+        usd INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        fills_10k INTEGER, usd_10k INTEGER, fills_50k INTEGER, usd_50k INTEGER,
+        fills_100k INTEGER, usd_100k INTEGER, fills_1m INTEGER, usd_1m INTEGER
+      );
+      -- 3600:1 档买 3,000(市场 1)、卖 2,500(字典外);2 档买 12,000、卖 15,000(第二个
+      -- 结果);3 档卖 80,000。聪明钱买 12,000、卖 80,000;新钱包卖 2,500。
+      INSERT INTO series_flow_1h VALUES (3600, 1, 1, 3000, 0, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 0, 1, 0, 2500, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 1, 2, 12000, 0, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 2, 0, 0, 0, 15000, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 3, 0, 80000, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 1, 4, 12000, 0, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 4, 0, 80000, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 0, 5, 0, 2500, 0, 0, 1);
+      INSERT INTO series_flow_hour VALUES
+        (3600, 7200, 5, 112500, 7800, 3, 107000, 1, 80000, 0, 0, 0, 0);
+      -- 7200:一笔都没有(引擎读全了这一小时,但没有大单)。
+      INSERT INTO series_flow_hour VALUES
+        (7200, 10800, 0, 0, 11400, 0, 0, 0, 0, 0, 0, 0, 0);
+    `);
+    old.close();
+
+    const db = openDb(path);
+    try {
+      expect(
+        db
+          .prepare(
+            `SELECT ts, buy, buy_10k, buy_50k, smart_fills, smart_usd, smart_buy,
+                    fresh_fills, fresh_usd, fresh_buy
+               FROM series_flow_hour ORDER BY ts`,
+          )
+          .all(),
+      ).toEqual([
+        {
+          ts: 3600,
+          buy: 15000,
+          buy_10k: 12000,
+          buy_50k: 0,
+          smart_fills: 2,
+          smart_usd: 92000,
+          smart_buy: 12000,
+          fresh_fills: 1,
+          fresh_usd: 2500,
+          fresh_buy: 0,
+        },
+        {
+          ts: 7200,
+          buy: 0,
+          buy_10k: 0,
+          buy_50k: 0,
+          smart_fills: 0,
+          smart_usd: 0,
+          smart_buy: 0,
+          fresh_fills: 0,
+          fresh_usd: 0,
+          fresh_buy: 0,
+        },
+      ]);
+      // ⑥b 的几列不动。
+      expect(
+        db
+          .prepare(
+            "SELECT usd_10k, fills_100k FROM series_flow_hour WHERE ts = 3600",
+          )
+          .get(),
+      ).toEqual({ usd_10k: 107000, fills_100k: 0 });
+    } finally {
+      db.close();
     }
   });
 

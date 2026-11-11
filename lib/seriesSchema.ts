@@ -49,7 +49,10 @@ import type { DB } from "./db";
 //     全站单笔 ≥ $2,000 的合计;fills_10k / usd_10k 到 fills_1m / usd_1m(第三期 ⑥b)是同一批
 //     成交里单笔不小于 $10,000、$50,000、$100,000、$1,000,000 的,按单笔金额分档的面板读它们。
 //     这四条线以前的老行:$10,000、$50,000 两条补列时从 2、3 档算好补上,$100,000、
-//     $1,000,000 那时候没分,是 NULL(不知道,不是 0)。
+//     $1,000,000 那时候没分,是 NULL(不知道,不是 0)。buy、buy_10k、buy_50k(第三期 ⑧)是
+//     $2,000、$10,000、$50,000 三条线里主动买入的金额,卖出 = 那条线的金额 − 买入;
+//     smart_* / fresh_* 是聪明钱、新钱包两层(4、5 档)的全站笔数、金额和其中的买入。这几列
+//     补列时从逐市场的行一次算齐(同一批成交),所以老行也有。
 //   - settle_wipeout 是结算清零记录(lib/settleWipeout.ts):一个结算了的市场一行,记输的
 //     一侧(结算价为 0 的那个结果)在上游按份额排的前 100 名持有人里有多少人、多少份额、
 //     多少建仓成本归了零。标题这些自己带着(结算的市场不一定进过字典),market_id 是
@@ -226,7 +229,16 @@ export function initializeSeriesSchema(db: DB): void {
       fills_100k INTEGER,
       usd_100k INTEGER,
       fills_1m INTEGER,
-      usd_1m INTEGER
+      usd_1m INTEGER,
+      buy INTEGER,
+      buy_10k INTEGER,
+      buy_50k INTEGER,
+      smart_fills INTEGER,
+      smart_usd INTEGER,
+      smart_buy INTEGER,
+      fresh_fills INTEGER,
+      fresh_usd INTEGER,
+      fresh_buy INTEGER
     );
     CREATE TABLE IF NOT EXISTS settle_wipeout (
       id INTEGER PRIMARY KEY,
@@ -311,6 +323,7 @@ export function initializeSeriesSchema(db: DB): void {
         db.exec(`ALTER TABLE series_flow_hour ADD COLUMN ${name} INTEGER`);
       }
       if (flowMissing.includes("fills_10k")) backfillFlowLines(db);
+      if (flowMissing.includes("buy")) backfillFlowSides(db);
     })();
   }
 }
@@ -325,6 +338,16 @@ export const FLOW_HOUR_ADDED_COLUMNS: readonly string[] = [
   "usd_100k",
   "fills_1m",
   "usd_1m",
+  // 第三期 ⑧(同一天,资金流向页):主动买入的三条线,聪明钱、新钱包两层的合计。
+  "buy",
+  "buy_10k",
+  "buy_50k",
+  "smart_fills",
+  "smart_usd",
+  "smart_buy",
+  "fresh_fills",
+  "fresh_usd",
+  "fresh_buy",
 ];
 
 /**
@@ -347,6 +370,40 @@ function backfillFlowLines(db: DB): void {
                SUM(CASE WHEN bucket = 3 THEN buy0 + sell0 + buy1 + sell1 ELSE 0 END) AS u50
           FROM series_flow_1h
          WHERE bucket IN (2, 3)
+         GROUP BY ts
+      ) AS agg
+     WHERE series_flow_hour.ts = agg.ts;
+  `);
+}
+
+/**
+ * 补列时给已经存下的小时补上第三期 ⑧ 的几列:主动买入按 1–3 档(单笔 ≥ $2,000)、2–3 档
+ * (≥ $10,000)、3 档(≥ $50,000)加,聪明钱、新钱包是 4、5 档(档位号同上,写死在这里)。
+ * 和那一小时的 fills / usd 是同一次重算写下的同一批成交,逐行四舍五入过,所以和 usd 可能
+ * 差一两美元。一小时里没有那一档的行就是 0。只在补列那一次跑。
+ */
+function backfillFlowSides(db: DB): void {
+  db.exec(`
+    UPDATE series_flow_hour
+       SET buy = 0, buy_10k = 0, buy_50k = 0,
+           smart_fills = 0, smart_usd = 0, smart_buy = 0,
+           fresh_fills = 0, fresh_usd = 0, fresh_buy = 0;
+    UPDATE series_flow_hour
+       SET buy = agg.b, buy_10k = agg.b10, buy_50k = agg.b50,
+           smart_fills = agg.sn, smart_usd = agg.su, smart_buy = agg.sb,
+           fresh_fills = agg.fn, fresh_usd = agg.fu, fresh_buy = agg.fb
+      FROM (
+        SELECT ts,
+               SUM(CASE WHEN bucket IN (1, 2, 3) THEN buy0 + buy1 ELSE 0 END) AS b,
+               SUM(CASE WHEN bucket IN (2, 3) THEN buy0 + buy1 ELSE 0 END) AS b10,
+               SUM(CASE WHEN bucket = 3 THEN buy0 + buy1 ELSE 0 END) AS b50,
+               SUM(CASE WHEN bucket = 4 THEN n ELSE 0 END) AS sn,
+               SUM(CASE WHEN bucket = 4 THEN buy0 + sell0 + buy1 + sell1 ELSE 0 END) AS su,
+               SUM(CASE WHEN bucket = 4 THEN buy0 + buy1 ELSE 0 END) AS sb,
+               SUM(CASE WHEN bucket = 5 THEN n ELSE 0 END) AS fn,
+               SUM(CASE WHEN bucket = 5 THEN buy0 + sell0 + buy1 + sell1 ELSE 0 END) AS fu,
+               SUM(CASE WHEN bucket = 5 THEN buy0 + buy1 ELSE 0 END) AS fb
+          FROM series_flow_1h
          GROUP BY ts
       ) AS agg
      WHERE series_flow_hour.ts = agg.ts;

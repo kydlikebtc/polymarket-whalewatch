@@ -958,4 +958,29 @@ export const DICT_DOCS: Record<string, string> = {
     "The reading compares the change over the span with the volume: heavy volume with little change in open interest is changing hands; open interest rising by close to the volume is new money. Inventory that market makers split from collateral counts too, so a rise does not mean anyone is betting on a side.",
   "排序、搜索词和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The sort, the search and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
+  // -------- 资金流向(/flow,2026-11-11)。页面上的字在 flow 分片。
+  "大单的钱在往哪边走？聪明钱和新钱包在买还是在卖？":
+    "Which way is large-trade money moving? Are smart money and fresh wallets buying or selling?",
+  "大单的钱往哪去：全站在买还是在卖，聪明钱和新钱包在干什么，哪些市场在进钱、两边各押了多少。":
+    "Where large-trade money goes: whether the site is buying or selling, what smart money and fresh wallets are doing, which markets take money in and how much sits on each side.",
+  "最上面四格：所选时间窗里全站的大单买卖合计、买入占比，聪明钱和新钱包的净买入。":
+    "The four figures at the top: the site's large trades over the selected window, the buy share, and the net buys of smart money and fresh wallets.",
+  "「全站买卖走势」：买入朝上、卖出朝下的对开柱，一小时或一天一根，可以切大单、聪明钱、新钱包三层。":
+    "“Site-wide buys and sells”: mirrored bars with buys going up and sells going down, one per hour or per day, switchable between the large-trade, smart-money and fresh-wallet layers.",
+  "「按品类」和市场表：各品类、各市场的大单买卖和净流；市场表切到「多空比」看聪明钱、大单和前 100 名持有人在两边各占多少。":
+    "“By category” and the market table: large trades and net flow by category and by market; switch the market table to “Long/short” to see how smart money, large trades and the top 100 holders split between the two sides.",
+  "用顶栏下面筛选条里的「时间窗」选看多久：1 小时、4 小时、24 小时、7 天；「最小金额」选大单从 $2,000、$10,000 还是 $50,000 起。":
+    "Use “Window” on the filter bar under the top bar to pick the span: 1 hour, 4 hours, 24 hours or 7 days; use “Minimum size” to start large trades at $2,000, $10,000 or $50,000.",
+  "在走势图上面选看哪一层、看多久；鼠标放在图上逐段看买入和卖出。":
+    "Above the chart, pick the layer and the span; hover the chart to step through the buys and sells.",
+  "市场表上面切「资金流向」或「多空比」，点表头换排序；「前 100 名持有人」点「读取」才读。点市场名打开市场卡。":
+    "Above the market table, switch between “Money flow” and “Long/short”, and click a header to change the sort; “Top 100 holders” reads only when you click “Load”. Click a market name to open its market card.",
+  "主动买入多说明开仓、加仓的多，主动卖出多说明平仓、减仓的多；净流说的是流向哪个结果，看的是买了哪边、卖了哪边。":
+    "More taker buying means more opening and adding, more taker selling means more closing and trimming; net flow says which outcome the money went to, from which side was bought and which was sold.",
+  "聪明钱和新钱包的成交也算在大单里，三层不能相加；这两层一直按单笔 $2,000 起算，不跟最小金额走。":
+    "Smart-money and fresh-wallet fills also count as large trades, so the three layers do not add up; these two layers always start at $2,000 per fill and ignore the minimum size.",
+  "比 $2,000 小的成交不在这一页里：这里说的是大单，不是全部成交。":
+    "Fills under $2,000 are not on this page: it is about large trades, not all trading.",
+  "看法、排序、搜索词和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The view, the sort, the search and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
 };

@@ -19,6 +19,11 @@ it("every primary website service can be located from the services menu", () => 
     expect(menu).toContain("页面入口");
     expect(menu).toContain("/accumulation");
 });
+it("the services menu fits the 1,900-character reply with an origin as long as production's", () => {
+    // The reply is cut at 1,900 characters (lib/discordInteractions.ts); the production origin is 29.
+    vi.stubEnv("PUBLIC_URL", "https://" + "w".repeat(21));
+    expect(discordServicesMenu().length).toBeLessThanOrEqual(1900);
+});
 it("registers all requested service commands and makes self-test address optional", () => {
     const names = DISCORD_COMMANDS.map(c => c.name);
     expect(names).toEqual(expect.arrayContaining(["services", "scan", "consensus", "smart", "accumulation", "disagreement", "selftest", "research", "pulse"]));

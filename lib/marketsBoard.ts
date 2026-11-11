@@ -467,8 +467,11 @@ function readSnapshotChanges(
   return { refs, changes };
 }
 
-/** 聪明钱:最新持仓快照按市场两边的人数和市值;快照没有或太旧返回 null。 */
-function readSmart(
+/**
+ * 最新一张聪明钱持仓快照里,每个市场两边的池内钱包数和市值(condition id → 读数)。快照
+ * 旧过 3 小时或者还没有是 null。资金流向页(lib/flowBoard.ts)也读它。
+ */
+export function readBoardSmart(
   db: DB,
   nowSec: number,
 ): { at: number; byMarket: Map<string, BoardSmart> } | null {
@@ -618,7 +621,7 @@ export function buildMarketsBoard(
     ? { refs: NO_PRICE_REFS, changes: { "5m": null, "30m": null, "4h": null } }
     : readSnapshotChanges(db, nowSec);
   const recent = stale ? null : readRecentFills(db, nowSec, asOf);
-  const smart = readSmart(db, nowSec);
+  const smart = readBoardSmart(db, nowSec);
   const snapChange = (
     win: SnapshotWindow,
     marketId: number | null,
