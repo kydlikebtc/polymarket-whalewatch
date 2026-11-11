@@ -12,6 +12,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "尾盘年化与加总偏离", path: "/yield", mode: "link", detail: "页面入口" },
     { command: "services", label: "未平仓量", path: "/oi", mode: "link", detail: "页面入口" },
     { command: "services", label: "资金流向", path: "/flow", mode: "link", detail: "页面入口" },
+    { command: "services", label: "结算清零", path: "/wipeouts", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
     { command: "pulse", label: "市场脉搏", path: "/pulse", mode: "summary", detail: "最近完整 UTC 日汇总" },
@@ -32,7 +33,20 @@ export const DISCORD_SERVICES = [
     { command: "account", label: "账户、会员与监控", path: "/me", mode: "link", detail: "页面入口" },
     { command: "services", label: "系统状态", path: "/status", mode: "link", detail: "页面入口" },
 ] as const;
+/**
+ * The /services reply. Bot-answered services (摘要, 缓存摘要) take two lines each: the command, then the page.
+ * Page entries are one line each, "label url", in a section of their own at the end: Discord cuts the reply at
+ * 1,900 characters (lib/discordInteractions.ts), and two lines a page ran out of room at 31 entries.
+ */
 export function discordServicesMenu(): string {
     const url = discordPublicUrl();
-    return ["**WhaleWatch 服务菜单**", "摘要 = Bot 返回真实数据；缓存摘要 = 只覆盖已有缓存；页面入口 = 到网站操作。", ...DISCORD_SERVICES.map(s => `/${s.command} · ${s.label}（${s.mode === "summary" ? "摘要" : s.mode === "cache" ? "缓存摘要" : "页面入口"}）\n${url}${s.path}`)].join("\n");
+    const answered = DISCORD_SERVICES.filter(s => s.mode !== "link");
+    const pages = DISCORD_SERVICES.filter(s => s.mode === "link");
+    return [
+        "**WhaleWatch 服务菜单**",
+        "摘要 = Bot 返回真实数据；缓存摘要 = 只覆盖已有缓存；页面入口 = 到网站操作。",
+        ...answered.map(s => `/${s.command} · ${s.label}（${s.mode === "summary" ? "摘要" : "缓存摘要"}）\n${url}${s.path}`),
+        "**页面入口**",
+        ...pages.map(s => `${s.label} ${url}${s.path}`),
+    ].join("\n");
 }

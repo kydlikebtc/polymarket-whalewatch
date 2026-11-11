@@ -93,6 +93,29 @@ describe("flowBarsGeometry", () => {
     );
     expect(g.bars.map((b) => b.partial)).toEqual([true, false]);
   });
+
+  it("oneSided:零线在最底下,柱子用满整格,sell 不看;buy 是 null 照样断开", () => {
+    const g = flowBarsGeometry(
+      0,
+      300,
+      [
+        { t0: 0, t1: 100, buy: 400, sell: null },
+        { t0: 100, t1: 200, buy: 100, sell: 9_999 },
+        { t0: 200, t1: 300, buy: null, sell: null },
+      ],
+      { ...L, width: 320, oneSided: true },
+    );
+    expect(g.mid).toBe(g.bottom);
+    expect(g.max).toBe(400);
+    expect(g.bars).toHaveLength(2);
+    const [a, b] = g.bars;
+    expect(a.buyH).toBe(100);
+    expect(a.buyY).toBe(10);
+    expect(b.buyH).toBe(25);
+    expect(b.buyY).toBe(85);
+    expect(a.sellH).toBe(0);
+    expect(b.sellH).toBe(0);
+  });
 });
 
 describe("thinTicks", () => {

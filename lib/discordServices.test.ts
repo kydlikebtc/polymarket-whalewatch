@@ -19,6 +19,17 @@ it("every primary website service can be located from the services menu", () => 
     expect(menu).toContain("页面入口");
     expect(menu).toContain("/accumulation");
 });
+it("page entries take one line each in their own section; bot-answered services keep the command", () => {
+    const menu = discordServicesMenu();
+    const lines = menu.split("\n");
+    const at = lines.indexOf("**页面入口**");
+    expect(at).toBeGreaterThan(0);
+    const pages = DISCORD_SERVICES.filter(s => s.mode === "link");
+    expect(lines.slice(at + 1)).toEqual(pages.map(s => `${s.label} https://example.com${s.path}`));
+    expect(menu).toContain("/scan · 大单流（摘要）\nhttps://example.com/trades");
+    expect(menu).toContain("/accumulation · 拆单累计（缓存摘要）\nhttps://example.com/accumulation");
+    expect(menu).not.toContain("（页面入口）");
+});
 it("the services menu fits the 1,900-character reply with an origin as long as production's", () => {
     // The reply is cut at 1,900 characters (lib/discordInteractions.ts); the production origin is 29.
     vi.stubEnv("PUBLIC_URL", "https://" + "w".repeat(21));

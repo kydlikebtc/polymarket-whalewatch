@@ -5382,3 +5382,108 @@ button.heat__group-head:focus-visible {
     padding-right: var(--s-3);
   }
 }
+
+/* 结算清零页(/wipeouts,Coinglass 方向第三期 G26)。走势图借资金流向页的宽图(.fl-chart,
+   FlowBars 的单边模式:零线在底下,红柱朝上)。下面两块面板并排:左边按品类(借首页的
+   品类表 .cat-table,表脚是全站合计,上面一道线),右边单笔最大的清零(钱包、市场、成本
+   三列,市场名可以折行,最多两行;钱包和份额不折);两栏放不下(平板以下)就上下叠。手机上
+   收掉品类表「没读到名单」那一列,单笔最大那张表收掉钱包一列,钱包挪到市场名下面那一行的
+   开头;320px 上表头可以折行。指标条第四格下面一行是钱包和市场,市场名太长就两行加省略号。 */
+.wo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+}
+.wo-cat-table tfoot td {
+  border-bottom: 0;
+  box-shadow: inset 0 1px 0 var(--ww-border);
+  font-weight: 500;
+}
+.wo-loser-table .wo-loser-table__market {
+  min-width: 140px;
+  white-space: normal;
+}
+.wo-loser-table__market > a {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.wo-loser-table__market > .cell-sub {
+  display: block;
+  max-width: none;
+  text-align: left;
+}
+.wo-loser-table td:first-child .mono,
+.wo-loser-table td:last-child .cell-sub {
+  white-space: nowrap;
+}
+.wo-loser-table__who {
+  display: none;
+}
+.wo-kpi-who {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1099px) {
+  .wo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .wo-grid {
+    gap: var(--s-3);
+    margin-bottom: var(--s-4);
+  }
+  .wo-cat-table__wide {
+    display: none;
+  }
+  /* 收掉一列以后,看得见的最后一列是人数:右边距补回面板的那一档。市场数挪到品类名
+     下面一行。 */
+  .wo-cat-table th:nth-child(3),
+  .wo-cat-table td:nth-child(3) {
+    padding-right: var(--s-4);
+  }
+  .wo-cat-table .cat-table__n {
+    display: block;
+    margin-left: 0;
+    white-space: normal;
+  }
+  .wo-loser-table th:first-child,
+  .wo-loser-table td:first-child {
+    display: none;
+  }
+  .wo-loser-table th:nth-child(2),
+  .wo-loser-table .wo-loser-table__market {
+    min-width: 0;
+    padding-left: var(--s-4);
+  }
+  .wo-loser-table__who {
+    display: inline;
+  }
+}
+@media (max-width: 400px) {
+  .wo-cat-table th,
+  .wo-loser-table th {
+    white-space: normal;
+    vertical-align: bottom;
+  }
+  .wo-cat-table th,
+  .wo-cat-table td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+  .wo-cat-table th:first-child,
+  .wo-cat-table td:first-child {
+    padding-left: var(--s-4);
+  }
+  .wo-cat-table th:nth-child(3),
+  .wo-cat-table td:nth-child(3) {
+    padding-right: var(--s-3);
+  }
+}

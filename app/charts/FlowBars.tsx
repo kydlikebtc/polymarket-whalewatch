@@ -16,6 +16,9 @@ import { periodAt, tickEvery, xScale } from "./levelGeometry";
 // 悬停或者用方向键选中一段:那一段整条竖着淡淡地垫一层,提示框写什么由页面给。图按容器
 // 实测宽度画,手机上不会撑出横向滚动(和未平仓量页的 LevelChart 同一套交互)。只读到一部分
 // 的段(partial)画浅一点:柱子是下限。
+//
+// oneSided:只有朝上的一种(结算清零页的清零成本,红的:那是亏掉的钱)。零线在最底下,
+// 左边刻度只写顶上的数和 0;颜色由 fill 给。
 
 const PLOT_H = 168;
 const PAD = { l: 58, r: 12, t: 16 };
@@ -32,6 +35,8 @@ export function FlowBars({
   axis,
   upLabel,
   downLabel,
+  oneSided = false,
+  fill = "var(--ww-up)",
   tickLabel,
   tickSteps,
   ticks,
@@ -43,9 +48,13 @@ export function FlowBars({
   ariaLabel: string;
   /** 纵轴的刻度(不带正负号,上下两头是同一个数)。 */
   axis: (v: number) => string;
-  /** 零线上下两边各是什么(左边刻度栏里、上下两半正中的小字)。 */
-  upLabel: string;
-  downLabel: string;
+  /** 零线上下两边各是什么(左边刻度栏里、上下两半正中的小字);oneSided 时不写。 */
+  upLabel?: string;
+  downLabel?: string;
+  /** 只有朝上的一种:零线在最底下,period 的 sell 不看。 */
+  oneSided?: boolean;
+  /** 朝上那一截的颜色。 */
+  fill?: string;
   /** 第 i 段在横轴上写什么。 */
   tickLabel: (i: number) => string;
   /** 每隔几段写一个字:从这几个步长里挑。 */
@@ -65,6 +74,7 @@ export function FlowBars({
     padR: PAD.r,
     padT: PAD.t,
     axisH: FONT + 12,
+    oneSided,
   });
   const x = xScale(from, to, g.x0, g.x1);
   const n = periods.length;
@@ -160,24 +170,28 @@ export function FlowBars({
           />
           {/* 「买入」「卖出」写在左边刻度那一栏,零线上下各一半的正中:写在图底下会和横轴
               最左边那个字撞上。 */}
-          <text
-            x={g.x0 - 6}
-            y={(g.top + g.mid) / 2 + 4}
-            textAnchor="end"
-            fontSize={FONT}
-            fill="var(--ww-text-muted)"
-          >
-            {upLabel}
-          </text>
-          <text
-            x={g.x0 - 6}
-            y={(g.mid + g.bottom) / 2 + 4}
-            textAnchor="end"
-            fontSize={FONT}
-            fill="var(--ww-text-muted)"
-          >
-            {downLabel}
-          </text>
+          {!oneSided && upLabel ? (
+            <text
+              x={g.x0 - 6}
+              y={(g.top + g.mid) / 2 + 4}
+              textAnchor="end"
+              fontSize={FONT}
+              fill="var(--ww-text-muted)"
+            >
+              {upLabel}
+            </text>
+          ) : null}
+          {!oneSided && downLabel ? (
+            <text
+              x={g.x0 - 6}
+              y={(g.mid + g.bottom) / 2 + 4}
+              textAnchor="end"
+              fontSize={FONT}
+              fill="var(--ww-text-muted)"
+            >
+              {downLabel}
+            </text>
+          ) : null}
           {g.bars.length > 0 ? (
             <>
               <text
@@ -198,15 +212,17 @@ export function FlowBars({
               >
                 0
               </text>
-              <text
-                x={g.x0 - 6}
-                y={g.bottom}
-                textAnchor="end"
-                fontSize={FONT}
-                fill="var(--ww-text-muted)"
-              >
-                {axis(g.max)}
-              </text>
+              {oneSided ? null : (
+                <text
+                  x={g.x0 - 6}
+                  y={g.bottom}
+                  textAnchor="end"
+                  fontSize={FONT}
+                  fill="var(--ww-text-muted)"
+                >
+                  {axis(g.max)}
+                </text>
+              )}
             </>
           ) : null}
           {g.bars.map((b) => (
@@ -218,7 +234,7 @@ export function FlowBars({
                   width={b.w}
                   height={b.buyH}
                   rx={Math.min(2, b.w / 2, b.buyH / 2)}
-                  fill="var(--ww-up)"
+                  fill={fill}
                 />
               ) : null}
               {b.sellH > 0 ? (

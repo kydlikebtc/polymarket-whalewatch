@@ -316,7 +316,7 @@ they are a sample, not a census.
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
-`flowBoard.ts`
+`flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -914,6 +914,26 @@ the one upstream read on the page, on demand per row through the market card's h
 most); its ETag leaves out the time of the read, so the page's 60-second polls get 304s between recomputations of
 the buckets. Display and research data only: nothing here writes alerts or reaches the score, the signals or a push.
 
+`wipeoutBoard.ts` (2026-11-11) is the read layer of `/wipeouts`, the settlement wipe-out page (G26 of the plan), the
+nearest thing a prediction market has to an exchange's liquidations: it reads only the record `settleWipeout.ts`
+keeps, no upstream. It takes the site filter's window (1, 4 or 24 hours, 7 days; the route answers 400 to anything
+else) by settlement time and ends at the record's latest pass (`config.wipeout_run_at`, or the clock before the first
+pass), so the figures do not move between two 10-minute passes and freeze, flagged stale after 40 minutes, when the
+engine stops. For the window and the span of the same length before it, it sums the markets, the holders, shares
+and entry cost of the losing side's top 100, and counts the markets whose list was never read (`holders` NULL:
+unknown, not zero), whose list was full and where some holder has no known cost, with the record's extent
+(`readWipeoutCoverage`: whether the span starts before `wipeout_since`, which unlisted gaps it touches); each of these
+makes a total a lower bound, and the page says which. It lists the window's markets (5,000 at most, newest first,
+flagged when cut), each with its event's category from `event_category` and its largest loser from
+`settle_wipeout_loser`; the 20 largest single losses of the window across the site; the last 30 days hour by hour
+(720 cells, one `GROUP BY closed_at / 3600`) and every UTC day since the first record for the chart. The cursor goes
+to the page too: markets that settled after it may still be waiting for their holder list, so the newest periods are
+drawn as lower bounds. Category sums, the category filter and the watchlist are applied in the browser
+(`app/wipeouts/wipeoutView.ts`), and the watchlist is never sent. `/api/wipeouts` serves one 30-second packed
+response per window (4 at most); its ETag leaves out the time of the read but keeps the stale flag, so the page's
+60-second polls get 304s between passes and a fresh 200 when the record stops. Display and research data only:
+nothing here writes alerts or reaches the score, the signals or a push.
+
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
 the wallet, market and outcome groups with at least 3 buys, each under $10,000, whose retained cost (retained net
@@ -1256,7 +1276,7 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Eleven routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Twelve routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
 400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
@@ -1267,13 +1287,13 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series) and `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (36 files: 35 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (37 files: 36 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1468,7 +1488,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi` and `/api/flow` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow` and `/api/wipeouts` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 
