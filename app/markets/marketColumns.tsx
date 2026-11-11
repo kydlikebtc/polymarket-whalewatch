@@ -1,8 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { isNewListing, surgeRankable, surgeRatio } from "../../lib/boardLists";
 import type { BoardRow } from "../../lib/marketsBoard";
-import { FLAT_PRICE_DIFF } from "../../lib/overviewRules";
+import { FLAT_PRICE_DIFF, SURGE_MIN_VOL24_USD } from "../../lib/overviewRules";
+import {
+  DEFAULT_FILTER_WINDOW,
+  type FilterWindow,
+} from "../../lib/siteFilterRules";
 import { Sparkline } from "../charts/Sparkline";
 import {
   agoParts,
@@ -12,6 +17,7 @@ import {
   pctChange,
   priceCents,
   signedUsdShort,
+  timesText,
   TONE_COLOR,
   toneOf,
   untilParts,
@@ -19,12 +25,17 @@ import {
 } from "../format";
 import type { DataColumn } from "../table/DataTable";
 import { catLabelFineT, MarketSlugActions, Tag } from "../ui";
+import { WINDOW_CHANGE_COLUMN } from "./marketsView";
 
 // 总表「按市场」那一套列(Coinglass 方向第二期,2026-11-10)。/markets 和首页仪表盘底下的
 // 总表预览用的是同一份:同一列在两处是同一个写法、同一句悬停说明。每个读数的口径在
 // lib/marketsBoard.ts 的文件头。
 //
 // 这里只有列和画格子用的几个小件;筛选、排序写进地址栏、合计条都在各自的页面里。
+//
+// 大单净流那一列看多久、单笔多少钱起,跟着全局筛选的时间窗和最小金额走(2026-11-11):
+// 表头和悬停说明照这一份数据实际用的那两个数写(flowWindowHours、flowMinUsd),不照
+// 筛选条上现在选的写。换了筛选、新的数还没回来的那一会儿,表头说的仍然是表里的数。
 
 /** 涨跌以外带正负的数(净流、聪明钱差额)四舍五入到整美元以后是 0 就算持平。 */
 const FLAT_USD = 0.5;
@@ -90,6 +101,18 @@ export function agoText(ts: number, nowSec: number, t: TFn): string {
 export const namedOutcome = (o: string | null): string | null =>
   o && o.trim().toLowerCase() !== "yes" ? o : null;
 
+/** 句子里的整美元:「$2,000」。 */
+export const usdPlain = (v: number): string => "$" + count(v);
+
+/**
+ * 大单净流看的那一段在表头上怎么写:1h / 4h / 24h / 7 日(全局筛选的四档);别的小时数
+ * 照写成「N h」。
+ */
+export function flowWindowLabel(hours: number, t: TFn): string {
+  if (hours === 168) return t("7 日");
+  return hours + "h";
+}
+
 export function PriceCell({ row }: { row: BoardRow }) {
   const name = namedOutcome(row.outcome0);
   if (row.price == null) return <Dash />;
@@ -103,7 +126,13 @@ export function PriceCell({ row }: { row: BoardRow }) {
 
 /**
  * 「按市场」的列。nowSec 是这一次渲染的时刻(截止列用);sparkTotal 是走势横轴的格数
- * (接口给的 sparkSlots 再加一个现价的点);自选的两个函数来自页面自己的 useWatchlist。
+ * (接口给的 sparkSlots 再加一个现价的点);自选的两个函数来自页面自己的 useWatchlist;
+ * flowWindowHours、flowMinUsd 是这一份数据的大单净流看了几个整点小时、单笔多少钱起
+ * (接口给的)。
+ *
+ * win 是全局筛选条上现在选的时间窗:那一段的涨跌列默认显示(4h 平时默认不显示,1h 和
+ * 7 日在手机卡片上平时默认不显示;24h 一直显示)。只是换了默认:访客在「列」里自己
+ * 勾过的,以访客勾的为准。
  */
 export function buildMarketColumns(
   t: TFn,
@@ -112,12 +141,24 @@ export function buildMarketColumns(
     sparkTotal: number;
     isWatched: (conditionId: string) => boolean;
     toggleWatch: (conditionId: string) => void;
+    flowWindowHours: number;
+    flowMinUsd: number;
+    win?: FilterWindow;
   },
 ): DataColumn<BoardRow>[] {
-  const { nowSec, sparkTotal, isWatched, toggleWatch } = deps;
+  const {
+    nowSec,
+    sparkTotal,
+    isWatched,
+    toggleWatch,
+    flowWindowHours,
+    flowMinUsd,
+    win = DEFAULT_FILTER_WINDOW,
+  } = deps;
   const change = (d: number | null): ReactNode => (
     <Toned value={d} dead={FLAT_PRICE_DIFF} text={centsChange(d)} />
   );
+  const winCol = WINDOW_CHANGE_COLUMN[win];
   // 负风险盘(一个事件下几个互斥结果)的未平仓量读数会跟着价格动(lib/oiSnapshot.ts
   // 开头):照显示,但灰字、不上色、不参与排序,和 /pulse 的「不判读法、不排」一致。
   const negRiskTip = t(
@@ -224,9 +265,21 @@ export function buildMarketColumns(
       menuLabel: t("1h 涨跌"),
       tip: changeTip,
       align: "right",
-      minor: true,
+      minor: winCol !== "ch1h",
       sortValue: (r) => r.ch1h,
       render: (r) => change(r.ch1h),
+    },
+    {
+      key: "ch4h",
+      label: "4h",
+      menuLabel: t("4h 涨跌"),
+      tip: t(
+        "价格差，和 4 小时前本站拍的那一轮快照比（Polymarket 不给 4 小时的涨跌）。那一轮本站没拍到，或者那时候这个市场还不在表里，就是「—」。",
+      ),
+      align: "right",
+      defaultHidden: winCol !== "ch4h",
+      sortValue: (r) => r.ch4h,
+      render: (r) => change(r.ch4h),
     },
     {
       key: "ch24h",
@@ -243,7 +296,7 @@ export function buildMarketColumns(
       menuLabel: t("7 日涨跌"),
       tip: changeTip,
       align: "right",
-      minor: true,
+      minor: winCol !== "ch7d",
       sortValue: (r) => r.ch7d,
       render: (r) => change(r.ch7d),
     },
@@ -263,6 +316,39 @@ export function buildMarketColumns(
       defaultHidden: true,
       sortValue: (r) => r.vol1w,
       render: (r) => num(usdShort(r.vol1w)),
+    },
+    {
+      key: "surge",
+      label: t("量比"),
+      menuLabel: t("量比（24h 成交 ÷ 7 日日均）"),
+      tip: t(
+        "24h 成交是 7 日日均（7 日成交 ÷ 7）的几倍，最大 7.0×。24h 成交不到 {usd} 的、上线不满 7 天的，灰字显示、不参与排序：前者的倍数说明不了什么，后者的日均偏小、倍数是虚高的。",
+        { usd: usdShort(SURGE_MIN_VOL24_USD) },
+      ),
+      align: "right",
+      defaultHidden: true,
+      sortValue: (r) => (surgeRankable(r) ? surgeRatio(r) : null),
+      render: (r) => {
+        const x = surgeRatio(r);
+        if (x == null) return <Dash />;
+        if (surgeRankable(r)) return timesText(x);
+        return (
+          <span
+            className="muted"
+            title={
+              isNewListing(r)
+                ? t(
+                    "上线不满 7 天（7 日成交几乎就是它的全部成交）：日均偏小，倍数是虚高的，不参与排序。",
+                  )
+                : t("24h 成交不到 {usd}：倍数说明不了什么，不参与排序。", {
+                    usd: usdShort(SURGE_MIN_VOL24_USD),
+                  })
+            }
+          >
+            {timesText(x)}
+          </span>
+        );
+      },
     },
     {
       key: "volTotal",
@@ -345,10 +431,12 @@ export function buildMarketColumns(
     },
     {
       key: "flow",
-      label: t("大单净流"),
-      menuLabel: t("大单净流 24h"),
+      label: t("大单净流 {win}", {
+        win: flowWindowLabel(flowWindowHours, t),
+      }),
       tip: t(
-        "近 24 个整点小时里单笔 $2,000 以上的主动成交：买价格列那个结果、卖另一个结果算流入，反过来算流出。正数是净流向价格列那个结果。",
+        "近 {h} 个整点小时里单笔 {usd} 以上的主动成交：买价格列那个结果、卖另一个结果算流入，反过来算流出。正数是净流向价格列那个结果。看多久、多少钱起，跟着顶上的筛选条走。",
+        { h: flowWindowHours, usd: usdPlain(flowMinUsd) },
       ),
       align: "right",
       sortValue: (r) => r.flowNet,

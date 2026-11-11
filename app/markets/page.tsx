@@ -4,10 +4,21 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { BoardRow, MarketsBoard } from "../../lib/marketsBoard";
+import {
+  DEFAULT_FILTER_MIN_USD,
+  DEFAULT_FILTER_WINDOW,
+  FILTER_DIMS,
+  FILTER_WINDOW_HOURS,
+  siteFilterEntries,
+  type FilterDim,
+} from "../../lib/siteFilterRules";
+import { FilterBar } from "../filters/FilterBar";
+import { useSiteFilter } from "../filters/siteFilterStore";
 import { centsChange, count, DASH, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { DataTable, type DataColumn } from "../table/DataTable";
@@ -27,14 +38,15 @@ import {
   agoText,
   buildMarketColumns,
   Dash,
+  flowWindowLabel,
   num,
   PriceCell,
   Toned,
   untilText,
+  usdPlain,
 } from "./marketColumns";
 import {
   boardTotals,
-  CAT_OTHER,
   categoryOptions,
   DEFAULT_FILTERS,
   DEFAULT_QUERY,
@@ -46,6 +58,7 @@ import {
   QUERY_MAX_LEN,
   THIN_VOL24_USD,
   type EventRow,
+  type MarketScope,
   type MarketsQuery,
   type MarketsView,
 } from "./marketsView";
@@ -56,8 +69,13 @@ import {
 // 大单净流、聪明钱、截止时间、7 天走势。全部来自本站自己攒的本地表(/api/markets 读
 // lib/marketsBoard.ts),访客刷新不会多打一次 Polymarket;每个读数的口径写在那个文件头。
 //
-// 页面自己只做三件事:筛选(品类、搜索、自选、薄市场和短周期盘),把筛选和排序写进
-// 地址栏(发出去的链接打开就是同一张表),把表摆出来。合计条按表里显示的这一批行算。
+// 页面自己只做三件事:筛选,把筛选和排序写进地址栏(发出去的链接打开就是同一张表),
+// 把表摆出来。合计条按表里显示的这一批行算。
+//
+// 筛选分两层(2026-11-11):顶栏下面的全局筛选条(app/filters/)管品类、只看自选、
+// 时间窗、最小金额,首页和这一页读的是同一份;表的工具条上是这一页自己的搜索、薄市场、
+// 短周期盘。品类和自选在这里筛行(自选的市场 id 不上传);时间窗和最小金额是
+// /api/markets 的参数,只改「大单净流」那一列和合计条上的「大单成交」。
 //
 // 只展示:这里没有任何一个数会进告警、战绩、评分或信号总线。
 
@@ -68,10 +86,12 @@ const MARKET_SORT_KEYS = [
   "market",
   "price",
   "ch1h",
+  "ch4h",
   "ch24h",
   "ch7d",
   "vol24",
   "vol1w",
+  "surge",
   "volTotal",
   "liq",
   "spread",
@@ -100,6 +120,11 @@ const sortKeysOf = (view: MarketsView): readonly string[] =>
   view === "event" ? EVENT_SORT_KEYS : MARKET_SORT_KEYS;
 
 const NO_ROWS: BoardRow[] = [];
+
+/** 这一页读全局筛选的全部四样。 */
+const DIMS = FILTER_DIMS;
+/** 接口认的那两样:大单净流看多久、多少钱起。品类和自选在页面里筛。 */
+const FLOW_DIMS: readonly FilterDim[] = ["win", "min"];
 
 function ToggleBtn({
   on,
@@ -136,46 +161,66 @@ export default function MarketsPage() {
   const [query, setQuery] = useState<MarketsQuery>(DEFAULT_QUERY);
   // 地址栏读过一次之后才往回写,否则挂载时的回写会先把带来的参数抹掉。
   const [hydrated, setHydrated] = useState(false);
+  const {
+    ready,
+    filter,
+    patch: patchFilter,
+    clear: clearFilter,
+  } = useSiteFilter(DIMS);
   const watch = useWatchlist();
+  // 换了时间窗或最小金额之后,晚到的上一组的响应不要盖掉新的。
+  const seq = useRef(0);
+
+  const boardUrl = `/api/markets${buildQueryString(siteFilterEntries(filter, FLOW_DIMS))}`;
 
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     setLoading(true);
     try {
-      const res = await fetch("/api/markets");
+      const res = await fetch(boardUrl);
       const j = (await res.json()) as MarketsBoard & { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
+      if (mine !== seq.current) return;
       setBoard(j);
       setError(null);
       setUpdatedAt(new Date().toLocaleTimeString(locale, { hour12: false }));
     } catch (e) {
+      if (mine !== seq.current) return;
       // 留着上一份数据,只把错误挂出来(DESIGN.md 的 keep-stale-on-error)。
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
-  }, [locale]);
+  }, [boardUrl, locale]);
 
+  // 全局筛选认领过了才拉:否则先按默认值白拉一次。之后时间窗、最小金额一变就重拉。
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (ready) void load();
+  }, [load, ready]);
 
   // 快照 5 分钟一轮,接口缓存半分钟:一分钟拉一次足够。标签页在后台时不拉。
   useEffect(() => {
-    if (!auto) return;
+    if (!auto || !ready) return;
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [auto, load]);
+  }, [auto, load, ready]);
 
   useEffect(() => {
     setQuery(parseMarketsQuery(window.location.search, sortKeysOf));
     setHydrated(true);
   }, []);
+  // 这一页自己的参数在前,全局筛选的在后;等于默认的都不写。
   useEffect(() => {
-    if (!hydrated) return;
-    replaceUrlQuery(buildQueryString(marketsQueryEntries(query)));
-  }, [query, hydrated]);
+    if (!hydrated || !ready) return;
+    replaceUrlQuery(
+      buildQueryString([
+        ...marketsQueryEntries(query),
+        ...siteFilterEntries(filter, DIMS),
+      ]),
+    );
+  }, [query, filter, hydrated, ready]);
 
   const patch = useCallback(
     (p: Partial<MarketsQuery>) => setQuery((q) => ({ ...q, ...p })),
@@ -185,9 +230,13 @@ export default function MarketsPage() {
   const nowSec = Math.floor(Date.now() / 1000);
   const rows = board?.rows ?? NO_ROWS;
   const watchSet = useMemo(() => new Set(watch.list), [watch.list]);
+  const scope = useMemo<MarketScope>(
+    () => ({ cat: filter.cat, watch: filter.watch ? watchSet : null }),
+    [filter.cat, filter.watch, watchSet],
+  );
   const filtered = useMemo(
-    () => filterRows(rows, query, watchSet),
-    [rows, query, watchSet],
+    () => filterRows(rows, query, scope),
+    [rows, query, scope],
   );
   const totals = useMemo(() => boardTotals(filtered), [filtered]);
   const cats = useMemo(
@@ -199,19 +248,30 @@ export default function MarketsPage() {
     [filtered, query.view],
   );
 
-  const catName = useCallback(
-    (key: string): string =>
-      key === CAT_OTHER ? t("其他") : catLabelFineT(t, key, null),
-    [t],
-  );
   const sparkTotal = (board?.sparkSlots ?? 0) + 1;
   const { has: isWatched, toggle: toggleWatch } = watch;
+  // 大单净流这一份数实际看了多久、多少钱起(接口给的):表头和合计条照它写,不照筛选条
+  // 上现在选的写,换了筛选、新的数还没回来的那一会儿两边才对得上。
+  const flowWindowHours =
+    board?.flowWindowHours ?? FILTER_WINDOW_HOURS[DEFAULT_FILTER_WINDOW];
+  const flowMinUsd = board?.flowMinUsd ?? DEFAULT_FILTER_MIN_USD;
+  const flowWin = flowWindowLabel(flowWindowHours, t);
+  const flowUsd = usdPlain(flowMinUsd);
 
   const marketColumns = useMemo<DataColumn<BoardRow>[]>(
-    () => buildMarketColumns(t, { nowSec, sparkTotal, isWatched, toggleWatch }),
+    () =>
+      buildMarketColumns(t, {
+        nowSec,
+        sparkTotal,
+        isWatched,
+        toggleWatch,
+        flowWindowHours,
+        flowMinUsd,
+        win: filter.win,
+      }),
     // nowSec 每次渲染都变:截止列跟着数据刷新重算就够了,不放进依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, isWatched, toggleWatch, sparkTotal, board],
+    [t, isWatched, toggleWatch, sparkTotal, board, filter.win],
   );
 
   const eventColumns = useMemo<DataColumn<EventRow>[]>(() => {
@@ -297,10 +357,10 @@ export default function MarketsPage() {
       },
       {
         key: "flowGross",
-        label: t("大单成交"),
-        menuLabel: t("大单成交 24h"),
+        label: t("大单成交 {win}", { win: flowWin }),
         tip: t(
-          "表里这几个市场近 24 个整点小时里单笔 $2,000 以上的主动成交，买卖合计。",
+          "表里这几个市场近 {h} 个整点小时里单笔 {usd} 以上的主动成交，买卖合计。看多久、多少钱起，跟着顶上的筛选条走。",
+          { h: flowWindowHours, usd: flowUsd },
         ),
         align: "right",
         sortValue: (e) => e.flowGross,
@@ -370,9 +430,9 @@ export default function MarketsPage() {
   const sort =
     query.sort ?? (query.view === "event" ? EVENT_SORT : MARKET_SORT);
   const filtersOn =
-    query.cat != null ||
+    filter.cat != null ||
+    filter.watch ||
     query.q.trim() !== "" ||
-    query.watch ||
     query.thin ||
     query.short;
 
@@ -387,24 +447,6 @@ export default function MarketsPage() {
         value={query.view}
         onChange={(view) => patch({ view, sort: null })}
       />
-      <label className="filter-row">
-        <span className="filter-row__label">{t("品类")}</span>
-        <select
-          className="ds-input dt__select"
-          value={query.cat ?? ""}
-          onChange={(e) => patch({ cat: e.target.value || null })}
-        >
-          <option value="">{t("全部品类")}</option>
-          {cats.map((o) => (
-            <option key={o.key} value={o.key}>
-              {catName(o.key)} · {o.markets}
-            </option>
-          ))}
-          {query.cat != null && !cats.some((o) => o.key === query.cat) ? (
-            <option value={query.cat}>{catName(query.cat)} · 0</option>
-          ) : null}
-        </select>
-      </label>
       <input
         className="ds-input mk-search"
         type="search"
@@ -414,15 +456,6 @@ export default function MarketsPage() {
         aria-label={t("搜市场、事件或 slug")}
         onChange={(e) => patch({ q: e.target.value })}
       />
-      <ToggleBtn
-        on={query.watch}
-        onChange={(v) => patch({ watch: v })}
-        title={t("只显示加了星标的市场。自选只存在这台设备的浏览器里。")}
-      >
-        {watch.list.length > 0
-          ? t("只看自选 {n}", { n: watch.list.length })
-          : t("只看自选")}
-      </ToggleBtn>
       <ToggleBtn
         on={query.thin}
         onChange={(v) => patch({ thin: v })}
@@ -445,7 +478,7 @@ export default function MarketsPage() {
   );
 
   const empty =
-    query.watch && watch.ready && watch.list.length === 0 ? (
+    filter.watch && watch.ready && watch.list.length === 0 ? (
       <>
         <div>
           {t(
@@ -455,7 +488,7 @@ export default function MarketsPage() {
         <button
           type="button"
           className="ds-btn ds-btn--sm"
-          onClick={() => patch({ watch: false })}
+          onClick={() => patchFilter({ watch: false })}
         >
           {t("看全部市场")}
         </button>
@@ -467,7 +500,12 @@ export default function MarketsPage() {
           <button
             type="button"
             className="ds-btn ds-btn--sm"
-            onClick={() => patch({ ...DEFAULT_FILTERS })}
+            onClick={() => {
+              // 清的是筛行的那几样:这一页自己的,加上全局的品类和自选。时间窗和最小
+              // 金额不筛行,不动。
+              patch({ ...DEFAULT_FILTERS });
+              patchFilter({ cat: null, watch: false });
+            }}
           >
             {t("清除筛选")}
           </button>
@@ -492,11 +530,12 @@ export default function MarketsPage() {
           "负风险盘（一个事件下几个互斥的结果）的未平仓量读数会跟着价格动：灰字显示，不参与排序，也不计入上面的合计。",
         )}
       </div>
-      {board.flowHours < 24 ? (
+      {board.flowHours < board.flowWindowHours ? (
         <div>
-          {t("大单净流现在只覆盖近 24 小时里的 {n} 个整点小时。", {
-            n: board.flowHours,
-          })}
+          {t(
+            "大单净流现在只覆盖近 {h} 个整点小时里的 {n} 个：别的小时本站还没有读全，或者还没有记录。",
+            { h: board.flowWindowHours, n: board.flowHours },
+          )}
         </div>
       ) : null}
       {board.historyFrom != null ? (
@@ -524,180 +563,231 @@ export default function MarketsPage() {
       : null;
 
   return (
-    <main className="ds-main ds-main--wide">
-      <PageHead
-        title={t("全市场总表")}
-        aside={
-          <CaveatChip label={t("研究读数 · 不是信号")}>
-            <ul style={{ margin: 0, paddingLeft: "1.2em" }}>
-              <li>
-                {t(
-                  "表里是 Polymarket 上 24 小时成交最大的 1,000 个市场，每 5 分钟更新一轮；价格、涨跌、成交、流动性、价差是那一轮 Polymarket 给的数。",
-                )}
-              </li>
-              <li>
-                {t(
-                  "未平仓量每小时读一次，只有成交前 500 名的市场有；变化是和 1、4、24 小时前那次读数比。",
-                )}
-              </li>
-              <li>
-                {t(
-                  "大单净流只算单笔 $2,000 以上的主动成交，而且只算读全了的整点小时；更小的成交这里看不到。",
-                )}
-              </li>
-              <li>
-                {t(
-                  "聪明钱是本站聪明钱池里的钱包每小时一次的持仓快照，不是全市场的持仓。",
-                )}
-              </li>
-              <li>{t("这一页不发告警、不进战绩，也不改任何公开数字。")}</li>
-            </ul>
-          </CaveatChip>
-        }
-        desc={t(
-          "成交最活跃的 1,000 个市场放在一张表里：价格和涨跌、成交、未平仓量、大单往哪边流、聪明钱站哪边。点表头排序，点 ☆ 加自选。",
-        )}
-        actions={
-          <RefreshControl
-            updatedAt={updatedAt}
-            loading={loading}
-            failed={error != null}
-            auto={auto}
-            onAutoChange={setAuto}
-            intervalLabel={t("每 60 秒自动刷新")}
-            onRefresh={() => void load()}
-          />
+    <>
+      <FilterBar
+        ready={ready}
+        filter={filter}
+        onChange={patchFilter}
+        onClear={clearFilter}
+        cats={board ? cats : null}
+        watchCount={watch.list.length}
+        caveat={
+          <>
+            <li>
+              {t(
+                "品类和「只看自选」：表里只列这些市场，表上面的合计跟着表走。",
+              )}
+            </li>
+            <li>
+              {t(
+                "时间窗和最小金额：只改「大单净流」这一列和合计里的「大单成交」，加近多少个整点小时、单笔多少钱起。",
+              )}
+            </li>
+            <li>
+              {t(
+                "涨跌每一段各有一列（1h、4h、24h、7 日），每一列看的是自己名字里的那一段；时间窗只决定默认显示哪一列：选了哪一段，那一段的涨跌默认就显示（你在「列」里自己勾过的，以你勾的为准）。成交、未平仓量和它的变化不跟时间窗走。",
+              )}
+            </li>
+            <li>
+              {t("搜索、薄市场、短周期盘是这张表自己的筛选，在表的工具条上。")}
+            </li>
+          </>
         }
       />
-
-      {error ? (
-        <LoadError
-          error={error}
-          staleAt={board ? updatedAt : null}
-          autoRetry={auto}
-          onRetry={() => void load()}
+      <main className="ds-main ds-main--wide">
+        <PageHead
+          title={t("全市场总表")}
+          aside={
+            <CaveatChip label={t("研究读数 · 不是信号")}>
+              <ul style={{ margin: 0, paddingLeft: "1.2em" }}>
+                <li>
+                  {t(
+                    "表里是 Polymarket 上 24 小时成交最大的 1,000 个市场，每 5 分钟更新一轮；价格、涨跌、成交、流动性、价差是那一轮 Polymarket 给的数。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "未平仓量每小时读一次，只有成交前 500 名的市场有；变化是和 1、4、24 小时前那次读数比。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "大单净流只算单笔 $2,000 以上的主动成交（顶上的「最小金额」可以调到 $10,000 或 $50,000 起），而且只算读全了的整点小时；更小的成交这里看不到。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "聪明钱是本站聪明钱池里的钱包每小时一次的持仓快照，不是全市场的持仓。",
+                  )}
+                </li>
+                <li>{t("这一页不发告警、不进战绩，也不改任何公开数字。")}</li>
+              </ul>
+            </CaveatChip>
+          }
+          desc={t(
+            "成交最活跃的 1,000 个市场放在一张表里：价格和涨跌、成交、未平仓量、大单往哪边流、聪明钱站哪边。点表头排序，点 ☆ 加自选。",
+          )}
+          actions={
+            <RefreshControl
+              updatedAt={updatedAt}
+              loading={loading}
+              failed={error != null}
+              auto={auto}
+              onAutoChange={setAuto}
+              intervalLabel={t("每 60 秒自动刷新")}
+              onRefresh={() => void load()}
+            />
+          }
         />
-      ) : null}
-      {!board && !error ? <div className="ds-empty">{t("加载中…")}</div> : null}
 
-      {board && board.asOf == null ? (
-        <div className="ds-empty">
-          {t(
-            "还没有行情快照。引擎启动后大约 5 分钟出第一轮，之后每 5 分钟一轮。",
-          )}
-        </div>
-      ) : null}
+        {error ? (
+          <LoadError
+            error={error}
+            staleAt={board ? updatedAt : null}
+            autoRetry={auto}
+            onRetry={() => void load()}
+          />
+        ) : null}
+        {!board && !error ? (
+          <div className="ds-empty">{t("加载中…")}</div>
+        ) : null}
 
-      {board && board.asOf != null ? (
-        <>
-          {board.stale ? (
-            <div
-              className="ds-callout ds-callout--warn"
-              style={{ marginBottom: "var(--s-4)" }}
-            >
-              {t(
-                "行情快照停在 {time}（{ago}），下面是那一刻的数。快照恢复之后这里会自己接上。",
-                {
-                  time: asOfTime ?? DASH,
-                  ago: agoText(board.asOf, nowSec, t),
-                },
-              )}
-            </div>
-          ) : board.partial ? (
-            <div
-              className="ds-callout ds-callout--warn"
-              style={{ marginBottom: "var(--s-4)" }}
-            >
-              {t(
-                "最近一轮快照没有读完（上游超时或报错），表里可能缺一部分市场，下一轮会补上。",
-              )}
-            </div>
-          ) : null}
+        {board && board.asOf == null ? (
+          <div className="ds-empty">
+            {t(
+              "还没有行情快照。引擎启动后大约 5 分钟出第一轮，之后每 5 分钟一轮。",
+            )}
+          </div>
+        ) : null}
 
-          <section
-            className="kpi kpi--four"
-            style={{ marginBottom: "var(--s-5)" }}
-          >
-            <StatCard label={t("显示的市场")}>
-              <div className="kpi-value">{count(totals.markets)}</div>
-              <div className="kpi-sub">
-                {t("快照 {time}（{ago}）· 全表共 {n} 个", {
-                  time: asOfTime ?? DASH,
-                  ago: agoText(board.asOf, nowSec, t),
-                  n: count(rows.length),
-                })}
-              </div>
-            </StatCard>
-            <StatCard label={t("24h 成交合计")}>
-              <div className="kpi-value">{num(usdShort(totals.vol24))}</div>
+        {board && board.asOf != null ? (
+          <>
+            {board.stale ? (
               <div
-                className="kpi-sub"
-                title={t(
-                  "按 24h 的价格变化数：±0.5¢ 以内算持平，上游没给变化的不计。",
-                )}
+                className="ds-callout ds-callout--warn"
+                style={{ marginBottom: "var(--s-4)" }}
               >
-                <span className="up">
-                  {t("涨 {n}", { n: count(totals.up) })}
-                </span>
-                {" · "}
-                <span className="down">
-                  {t("跌 {n}", { n: count(totals.down) })}
-                </span>
-                {" · "}
-                {t("平 {n}", { n: count(totals.flat) })}
+                {t(
+                  "行情快照停在 {time}（{ago}），下面是那一刻的数。快照恢复之后这里会自己接上。",
+                  {
+                    time: asOfTime ?? DASH,
+                    ago: agoText(board.asOf, nowSec, t),
+                  },
+                )}
               </div>
-            </StatCard>
-            <StatCard label={t("未平仓量合计")}>
-              <div className="kpi-value">{num(usdShort(totals.oi))}</div>
-              <div className="kpi-sub">
-                {t("{n} 个市场有读数 · 不含负风险盘", {
-                  n: count(totals.oiMarkets),
-                })}
+            ) : board.partial ? (
+              <div
+                className="ds-callout ds-callout--warn"
+                style={{ marginBottom: "var(--s-4)" }}
+              >
+                {t(
+                  "最近一轮快照没有读完（上游超时或报错），表里可能缺一部分市场，下一轮会补上。",
+                )}
               </div>
-            </StatCard>
-            <StatCard label={t("大单成交 24h")}>
-              <div className="kpi-value">{num(usdShort(totals.flowGross))}</div>
-              <div className="kpi-sub">
-                {totals.flowN != null
-                  ? t("{n} 笔 · 单笔 $2,000 以上的主动成交", {
-                      n: count(totals.flowN),
-                    })
-                  : board.flowHours === 0
-                    ? t("单笔 $2,000 以上的主动成交 · 还没有读全的小时")
-                    : t("单笔 $2,000 以上的主动成交")}
-              </div>
-            </StatCard>
-          </section>
+            ) : null}
 
-          {query.view === "event" ? (
-            <DataTable<EventRow>
-              id="markets-events"
-              ariaLabel={t("全市场总表（按事件）")}
-              columns={eventColumns}
-              rows={events}
-              rowKey={(e) => e.key}
-              sort={sort}
-              onSort={(s) => patch({ sort: s })}
-              toolbar={toolbar}
-              empty={empty}
-              footer={legend}
-            />
-          ) : (
-            <DataTable<BoardRow>
-              id="markets"
-              ariaLabel={t("全市场总表")}
-              columns={marketColumns}
-              rows={filtered}
-              rowKey={(r) => r.conditionId}
-              sort={sort}
-              onSort={(s) => patch({ sort: s })}
-              toolbar={toolbar}
-              empty={empty}
-              footer={legend}
-            />
-          )}
-        </>
-      ) : null}
-    </main>
+            <section
+              className="kpi kpi--four"
+              style={{ marginBottom: "var(--s-5)" }}
+            >
+              <StatCard label={t("显示的市场")}>
+                <div className="kpi-value">{count(totals.markets)}</div>
+                <div className="kpi-sub">
+                  {t("快照 {time}（{ago}）· 全表共 {n} 个", {
+                    time: asOfTime ?? DASH,
+                    ago: agoText(board.asOf, nowSec, t),
+                    n: count(rows.length),
+                  })}
+                </div>
+              </StatCard>
+              <StatCard label={t("24h 成交合计")}>
+                <div className="kpi-value">{num(usdShort(totals.vol24))}</div>
+                <div
+                  className="kpi-sub"
+                  title={t(
+                    "按 24h 的价格变化数：±0.5¢ 以内算持平，上游没给变化的不计。",
+                  )}
+                >
+                  <span className="up">
+                    {t("涨 {n}", { n: count(totals.up) })}
+                  </span>
+                  {" · "}
+                  <span className="down">
+                    {t("跌 {n}", { n: count(totals.down) })}
+                  </span>
+                  {" · "}
+                  {t("平 {n}", { n: count(totals.flat) })}
+                </div>
+              </StatCard>
+              <StatCard label={t("未平仓量合计")}>
+                <div className="kpi-value">{num(usdShort(totals.oi))}</div>
+                <div className="kpi-sub">
+                  {t("{n} 个市场有读数 · 不含负风险盘", {
+                    n: count(totals.oiMarkets),
+                  })}
+                </div>
+              </StatCard>
+              <StatCard label={t("大单成交 {win}", { win: flowWin })}>
+                <div className="kpi-value">
+                  {num(usdShort(totals.flowGross))}
+                </div>
+                <div className="kpi-sub">
+                  {totals.flowN != null
+                    ? board.flowHours < board.flowWindowHours
+                      ? // 这一段没有读全(本站刚开始记,或者中间漏了几个小时):数旁边就说,
+                        // 不让人把半截的合计当成整段的。
+                        t(
+                          "{n} 笔 · 单笔 {usd} 以上 · 读全了 {k} / {h} 个小时",
+                          {
+                            n: count(totals.flowN),
+                            usd: flowUsd,
+                            k: board.flowHours,
+                            h: board.flowWindowHours,
+                          },
+                        )
+                      : t("{n} 笔 · 单笔 {usd} 以上的主动成交", {
+                          n: count(totals.flowN),
+                          usd: flowUsd,
+                        })
+                    : board.flowHours === 0
+                      ? t("单笔 {usd} 以上的主动成交 · 还没有读全的小时", {
+                          usd: flowUsd,
+                        })
+                      : t("单笔 {usd} 以上的主动成交", { usd: flowUsd })}
+                </div>
+              </StatCard>
+            </section>
+
+            {query.view === "event" ? (
+              <DataTable<EventRow>
+                id="markets-events"
+                ariaLabel={t("全市场总表（按事件）")}
+                columns={eventColumns}
+                rows={events}
+                rowKey={(e) => e.key}
+                sort={sort}
+                onSort={(s) => patch({ sort: s })}
+                toolbar={toolbar}
+                empty={empty}
+                footer={legend}
+              />
+            ) : (
+              <DataTable<BoardRow>
+                id="markets"
+                ariaLabel={t("全市场总表")}
+                columns={marketColumns}
+                rows={filtered}
+                rowKey={(r) => r.conditionId}
+                sort={sort}
+                onSort={(s) => patch({ sort: s })}
+                toolbar={toolbar}
+                empty={empty}
+                footer={legend}
+              />
+            )}
+          </>
+        ) : null}
+      </main>
+    </>
   );
 }

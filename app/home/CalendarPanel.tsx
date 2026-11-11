@@ -1,27 +1,33 @@
 "use client";
 
-import type { Overview } from "../../lib/overview";
 import { CALENDAR_ITEMS } from "../../lib/overviewRules";
 import { count, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { untilText } from "../markets/marketColumns";
 import { catLabelFineT, Tag } from "../ui";
-import { sameLocalDay } from "./overviewView";
+import { sameLocalDay, type DashLists } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 未来 24 小时(G25 的预览):要截止的市场和要开赛的比赛,按事件归并;底下是结算进度。
+// 列哪些市场跟着全局筛选的品类和自选走;时间窗和最小金额跟它没关系(它看的是往后的
+// 24 小时,不是往回看)。
 
 export function CalendarPanel({
-  o,
+  lists: l,
+  scoped,
+  busy,
   nowSec,
   locale,
 }: {
-  o: Overview;
+  lists: DashLists;
+  /** 筛了品类或者只看自选:空的时候换一句话说。 */
+  scoped: boolean;
+  busy: boolean;
   nowSec: number;
   locale: string;
 }) {
   const { t } = useLang();
-  const cal = o.calendar;
+  const cal = l.calendar;
   const offsetMin = new Date().getTimezoneOffset();
 
   const clock = (ts: number): string => {
@@ -39,7 +45,11 @@ export function CalendarPanel({
 
   const settle =
     cal.proposed + cal.disputed === 0 ? (
-      t("结算进度：表里现在没有在挑战期或被质疑的市场。")
+      scoped ? (
+        t("结算进度：筛出来的市场里现在没有在挑战期或被质疑的。")
+      ) : (
+        t("结算进度：表里现在没有在挑战期或被质疑的市场。")
+      )
     ) : (
       <>
         <div>
@@ -74,6 +84,7 @@ export function CalendarPanel({
   return (
     <Panel
       title={t("未来 24 小时")}
+      busy={busy}
       caveat={
         <>
           <p>
@@ -92,17 +103,22 @@ export function CalendarPanel({
               "结算进度读的是 Polymarket 给的 UMA 结算状态：有人提交了结果就进挑战期，挑战期里有人反对就是被质疑。",
             )}
           </p>
+          <p>
+            {t(
+              "列哪些市场跟着顶上筛选条的品类和「只看自选」走；它看的是往后的 24 小时，时间窗和最小金额不管它。",
+            )}
+          </p>
         </>
       }
       note={
-        o.asOf == null ? undefined : (
+        l.asOf == null ? undefined : (
           <>
             {cal.events > cal.items.length ? (
               <div>
                 {t(
                   "未来 24 小时共 {m} 个市场（{e} 个事件）截止或开赛，这里列 24h 成交最大的 {n} 个事件。",
                   {
-                    m: count(o.kpi.ending.markets),
+                    m: count(l.ending.markets),
                     e: count(cal.events),
                     n: cal.items.length,
                   },
@@ -116,9 +132,11 @@ export function CalendarPanel({
     >
       {cal.items.length === 0 ? (
         <PanelEmpty>
-          {o.asOf == null
+          {l.asOf == null
             ? t("还没有行情快照，这里是空的。")
-            : t("表里没有未来 24 小时截止或开赛的市场。")}
+            : scoped
+              ? t("筛出来的市场里没有未来 24 小时截止或开赛的。")
+              : t("表里没有未来 24 小时截止或开赛的市场。")}
         </PanelEmpty>
       ) : (
         <ul className="cal-list">

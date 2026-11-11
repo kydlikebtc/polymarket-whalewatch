@@ -710,12 +710,14 @@ export const DICT_DOCS: Record<string, string> = {
     "“By event” merges an event's markets into one row: how many of them are in the table, their combined volume and liquidity, the whole event's volume and open interest, and its top market by volume.",
   "点任意表头排序，再点一次反过来。往下、往右滚动时，表头和市场名那一列一直留在原地。":
     "Click any header to sort and click again to reverse. When you scroll down or right, the header row and the market-name column stay in place.",
-  "用「品类」下拉和搜索框缩小范围。24 小时成交不到 $1,000 的市场和几分钟一轮的短周期盘默认不显示，旁边两个按钮可以把它们放出来。":
-    "Narrow things down with the “Category” dropdown and the search box. Markets with under $1,000 of 24-hour volume and the short-window markets that run for a few minutes are hidden by default; the two buttons next to them bring them back.",
-  "点市场名前面的 ☆ 加自选，再点「只看自选」只看这些市场。自选存在这台设备的浏览器里，不用登录。":
-    "Click the ☆ in front of a market name to add it to your watchlist, then click “Watchlist only” to see just those markets. The watchlist is kept in this device's browser, with no login.",
-  "「列」里勾选要显示的列，右边切换紧凑或舒适的行高；这两样也记在这台设备上。":
-    "Under “Columns”, tick the columns to show, and switch between compact and comfortable row height on the right; both are remembered on this device too.",
+  "用顶栏下面筛选条里的「品类」和表上的搜索框缩小范围。24 小时成交不到 $1,000 的市场和几分钟一轮的短周期盘默认不显示，搜索框旁边两个按钮可以把它们放出来。":
+    "Narrow things down with “Category” on the filter bar under the top bar and the search box above the table. Markets with under $1,000 of 24-hour volume and the short-window markets that run for a few minutes are hidden by default; the two buttons next to the search box bring them back.",
+  "点市场名前面的 ☆ 加自选，再点筛选条上的「只看自选」只看这些市场。自选存在这台设备的浏览器里，不用登录。":
+    "Click the ☆ in front of a market name to add it to your watchlist, then click “Watchlist only” on the filter bar to see just those markets. The watchlist is kept in this device's browser, with no login.",
+  "筛选条上的「时间窗」和「最小金额」管「大单净流」这一列和上面的「大单成交」：加近多少个小时、单笔多少钱起，表头写着现在是哪一段。":
+    "“Window” and “Minimum size” on the filter bar control the “Net flow” column and “Large trades” above the table: how many hours are added up and from what fill size. The column header names the period in use.",
+  "「列」里勾选要显示的列（4 小时涨跌、量比这些默认不显示；时间窗选了 4h，4 小时涨跌会自己显示出来），右边切换紧凑或舒适的行高；这两样也记在这台设备上。":
+    "Under “Columns”, tick the columns to show (4-hour change, volume ratio and a few others are hidden by default; pick the 4h window and 4-hour change shows on its own), and switch between compact and comfortable row height on the right; both are remembered on this device too.",
   "点市场名在新标签页打开它的市场卡，点下面的事件名打开事件页。":
     "Click a market name to open its market card in a new tab, or the event name below it to open the event page.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。未平仓量的变化才是百分比。":
@@ -724,28 +726,30 @@ export const DICT_DOCS: Record<string, string> = {
     "“—” means no reading, not zero: for example, only the top 500 markets by volume have open interest, and a market that just entered the table has no trend line or net flow yet. The grey note under the table lists every cause.",
   "大单净流和聪明钱的正数，都是偏向价格列那个结果。它们是研究读数，不是买卖信号，这一页也不发告警。":
     "For net flow and smart money, a positive number leans toward the outcome in the price column. They are research readings, not buy or sell signals, and this page sends no alerts.",
-  "筛选和排序都写在网址里：复制地址栏发给别人，对方打开就是同一张表。自选除外，它只在你的设备上。":
-    "Filters and sorting are written into the URL: copy the address bar and whoever opens it sees the same table. The watchlist is the exception; it stays on your device.",
-  "手机上每个市场是一张卡片，排序用工具条里的下拉。卡片默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），在「列」里可以勾回来。":
-    "On a phone each market is a card, and sorting moves to a dropdown in the toolbar. Cards leave out four fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back.",
+  "筛选和排序都写在网址里：复制地址栏发给别人，对方打开就是同一张表。「只看自选」例外：对方看到的是他自己的自选。筛选还记在这台设备上，回到总览也是它。":
+    "Filters and sorting are written into the URL: copy the address bar and whoever opens it sees the same table. “Watchlist only” is the exception: they see their own watchlist. The filters are also remembered on this device, so Overview opens with the same ones.",
+  "手机上每个市场是一张卡片，排序用工具条里的下拉。卡片默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），在「列」里可以勾回来；时间窗选了 1h 或 7 日，那一项涨跌会自己放出来。":
+    "On a phone each market is a card, and sorting moves to a dropdown in the toolbar. Cards leave out four fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back. Pick the 1h or 7d window and that change field shows on its own.",
 
   // -------- 总览(首页仪表盘,2026-11-10)。节名「总览」的译文在 follow 分片(同键同值)。
   "首页仪表盘：一屏看完 Polymarket 现在什么在动。":
     "The home dashboard: one screen for what is moving on Polymarket right now.",
   "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。":
     "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours.",
-  "中间三块：异动榜（价格变得最多的市场）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
-    "Three panels in the middle: Movers (the markets whose price changed most), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
+  "顶栏下面有一条筛选：品类、时间窗、最小金额、只看自选。榜单、热力图、日历、动作流和最下面的总表跟着它走；六格指标和品类资金分布说的是全站。":
+    "Under the top bar is a filter bar: category, window, minimum size and “Watchlist only”. The lists, heat map, calendar, whale feed and the table at the bottom follow it; the six figures and Money by category describe the whole site.",
+  "中间三块：异动榜（价格变得最多的市场，可以切到放量榜）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
+    "Three panels in the middle: Movers (the markets whose price changed most, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
   "下面是市场热力图和未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
     "Below them are the market heat map and the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
   "先扫一眼指标条：场内的钱比昨天多了还是少了，涨的市场多还是跌的多。":
     "Glance at the figures strip first: is there more or less money in play than yesterday, and are more markets up or down?",
-  "在异动榜右上角切换时间窗（5 分 / 30 分 / 1h / 24h），点市场名打开它的市场卡。":
-    "Switch the window at the top right of Movers (5m / 30m / 1h / 24h), and click a market name to open its market card.",
-  "在鲸鱼动作流里选种类和金额档；点每条前面的蓝色标签，去那一类的完整页面。想挂着听就打开「提示音」。":
-    "Pick a type and an amount in the Whale feed; click the blue tag in front of an item to go to the full page for that type. Turn on the sound if you want to leave it running and listen.",
-  "点品类的名字，去全市场总表只看这个品类；点热力图里的一块，打开那个市场的市场卡。":
-    "Click a category name to see only that category in All markets; click a block in the heat map to open that market's card.",
+  "在筛选条上选时间窗（1h / 4h / 24h / 7 日）：异动榜、热力图和动作流一起换。异动榜自己还有 5 分和 30 分两档；点「放量」看 24 小时成交是 7 日日均几倍的市场。点市场名打开它的市场卡。":
+    "Pick a window on the filter bar (1h / 4h / 24h / 7d): Movers, the heat map and the Whale feed all switch. Movers has two shorter windows of its own (5m and 30m); click “Surge” for the markets whose 24-hour volume is several times their 7-day daily average. Click a market name to open its market card.",
+  "在鲸鱼动作流里选种类，金额多少起用筛选条上的「最小金额」；点每条前面的蓝色标签，去那一类的完整页面。想挂着听就打开「提示音」。":
+    "Pick a type in the Whale feed and set the minimum amount with “Minimum size” on the filter bar; click the blue tag in front of an item to go to the full page for that type. Turn on the sound if you want to leave it running and listen.",
+  "点品类的名字，这一页只看这个品类（再点一次取消）；点热力图里的一块，打开那个市场的市场卡。":
+    "Click a category name and this page shows only that category (click again to undo); click a block in the heat map to open that market's card.",
   "每块标题旁的「口径」点开，写着这一块的数怎么算、有什么限制。":
     "Open “Definitions” beside a panel title to read how that panel's figures are calculated and what their limits are.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。":
@@ -756,6 +760,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Apart from site-wide open interest, the totals cover only the 1,000 largest markets by volume, so they are smaller than the site-wide numbers on Polymarket's own site.",
   "手机上只显示指标条、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
     "A phone shows only the figures strip, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
+  "筛选写在网址里，也记在这台设备上：换到全市场总表、下次再来都还是它。「只看自选」是在你的浏览器里筛的，自选的市场不会上传。":
+    "The filters are written into the URL and remembered on this device: All markets opens with the same ones, and so does your next visit. “Watchlist only” is applied in your browser, so the markets you watch are never uploaded.",
   "以前的首页是大单扫描器，现在叫「大单流」。收藏过的带筛选的老链接会自动跳过去。":
     "The home page used to be the large-trade scanner, now called “Large trades”. Bookmarked links that carry filters are forwarded there automatically.",
 };

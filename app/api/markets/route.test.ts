@@ -30,9 +30,9 @@ beforeEach(async () => {
   ({ openDb } = await import("../../../lib/db"));
 });
 
-const call = async (headers: Record<string, string> = {}) => {
+const call = async (headers: Record<string, string> = {}, query = "") => {
   const res = await GET(
-    new Request("http://localhost/api/markets", { headers }),
+    new Request(`http://localhost/api/markets${query}`, { headers }),
   );
   return { res, body: (await res.json()) as Record<string, any> };
 };
@@ -98,6 +98,56 @@ describe("GET /api/markets", () => {
     const second = await call();
     expect(first.body.rows).toHaveLength(1);
     expect(second.body.rows).toHaveLength(1);
+  });
+
+  it("win 和 min:大单净流看多久、多少钱起,结果里写着这一次看的是什么", async () => {
+    seed(1, 90_000);
+    expect((await call()).body).toMatchObject({
+      flowWindowHours: 24,
+      flowMinUsd: 2000,
+    });
+    expect((await call({}, "?win=7d&min=50000")).body).toMatchObject({
+      flowWindowHours: 168,
+      flowMinUsd: 50_000,
+    });
+    expect((await call({}, "?win=1h")).body).toMatchObject({
+      flowWindowHours: 1,
+      flowMinUsd: 2000,
+    });
+    expect((await call({}, "?min=10000")).body).toMatchObject({
+      flowWindowHours: 24,
+      flowMinUsd: 10_000,
+    });
+    // 默认值写出来和不写是同一份;别的参数(品类、自选是页面里筛的)不看。
+    expect(
+      (await call({}, "?win=24h&min=2000&cat=Sports&watch=1")).body,
+    ).toMatchObject({ flowWindowHours: 24, flowMinUsd: 2000 });
+  });
+
+  it("每一组 win × min 各缓存各的", async () => {
+    seed(1, 90_000);
+    expect((await call()).body.rows).toHaveLength(1);
+    seed(2, 5000);
+    // 没问过的那一组:现读,看得到新的一行;问过的那一组还是缓存里的。
+    expect((await call({}, "?win=4h")).body.rows).toHaveLength(2);
+    expect((await call()).body.rows).toHaveLength(1);
+    expect((await call({}, "?win=24h&min=2000")).body.rows).toHaveLength(1);
+  });
+
+  it("win 和 min 认不出来答 400,不悄悄换成默认值", async () => {
+    for (const q of [
+      "?win=2h",
+      "?win=",
+      "?win=5m",
+      "?min=5000",
+      "?min=abc",
+      "?min=",
+      "?win=4h&min=1",
+    ]) {
+      const { res, body } = await call({}, q);
+      expect(res.status, q).toBe(400);
+      expect(body).toEqual({ error: "bad win or min" });
+    }
   });
 
   it("收 gzip 的请求拿到压过的字节,解开和不压的那份是同一份", async () => {

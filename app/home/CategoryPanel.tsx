@@ -2,19 +2,36 @@
 
 import Link from "next/link";
 import type { Overview } from "../../lib/overview";
+import { filterCatKey } from "../../lib/siteFilterRules";
 import { count, DASH, pctChange, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { Toned } from "../markets/marketColumns";
 import { catLabelFineT } from "../ui";
-import { categoryHref, categoryRows } from "./overviewView";
+import { categoryRows } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 品类资金分布(G5):这一轮快照里的市场按品类合计,和 24 小时前那个整点比。
+//
+// 这张表说的是全站,不跟全局筛选走(筛了品类它也还是列全部品类,不然就只剩一行了)。
+// 它反过来是筛选的一个入口:点品类的名字,这一页别的块就只看这个品类;选中的那一行
+// 标出来,再点一次回到全部品类。
 
 /** 品类的 24h 成交变化不到 0.05% 显示成「0.0%」,颜色也跟着持平。 */
 const FLAT_PCT = 0.0005;
 
-export function CategoryPanel({ o, locale }: { o: Overview; locale: string }) {
+export function CategoryPanel({
+  o,
+  cat,
+  onPick,
+  locale,
+}: {
+  o: Overview;
+  /** 全局筛选现在选的品类;null = 全部。 */
+  cat: string | null;
+  /** 选一个品类,或者 null 回到全部品类。 */
+  onPick: (cat: string | null) => void;
+  locale: string;
+}) {
   const { t } = useLang();
   const rows = categoryRows(o.categories.rows);
   const refAt = o.categories.refAt;
@@ -58,6 +75,11 @@ export function CategoryPanel({ o, locale }: { o: Overview; locale: string }) {
             )}
           </p>
           <p>
+            {t(
+              "市场数算的是快照里的全部市场，连总表默认不显示的两类（24h 成交不到 $1,000 的、短周期盘）也在内，所以会比筛选条里的数多一点。",
+            )}
+          </p>
+          <p>
             {refTime
               ? t(
                   "「较 24h 前」：这个品类的 24h 成交合计，和 {time} 那个整点拍下的同一种合计比，变了百分之几。",
@@ -67,7 +89,11 @@ export function CategoryPanel({ o, locale }: { o: Overview; locale: string }) {
                   "「较 24h 前」：这个品类的 24h 成交合计，和 24 小时前那个整点拍下的同一种合计比，变了百分之几。",
                 )}
           </p>
-          <p>{t("点品类的名字，在全市场总表里只看这个品类。")}</p>
+          <p>
+            {t(
+              "点品类的名字，这一页的榜单、热力图、日历、动作流和总表就只看这个品类，和在顶上的筛选条里选是一回事；再点一次回到全部品类。这张表自己不跟筛选走，列的一直是全部品类。",
+            )}
+          </p>
         </>
       }
       note={rows.length > 0 ? note : undefined}
@@ -100,15 +126,22 @@ export function CategoryPanel({ o, locale }: { o: Overview; locale: string }) {
             {rows.map((r) => {
               const name =
                 r.key === "" ? t("其他") : catLabelFineT(t, r.key, null);
+              const key = filterCatKey(r.key);
+              const picked = cat === key;
               return (
-                <tr key={r.key}>
+                <tr key={r.key} data-picked={picked ? "1" : undefined}>
                   <td>
-                    <Link
-                      href={categoryHref(r.key)}
-                      title={t("在全市场总表里只看这个品类")}
+                    <button
+                      type="button"
+                      className="cat-table__pick"
+                      aria-pressed={picked}
+                      title={
+                        picked ? t("回到全部品类") : t("这一页只看这个品类")
+                      }
+                      onClick={() => onPick(picked ? null : key)}
                     >
                       {name}
-                    </Link>
+                    </button>
                     <span className="cat-table__n">
                       {t("{n} 个市场", { n: count(r.markets) })}
                     </span>

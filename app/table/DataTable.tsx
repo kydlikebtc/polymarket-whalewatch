@@ -39,6 +39,7 @@ import {
 //   - 表头和第一列固定:表在自己的框里上下左右滚(.dt__scroll),不跟着页面滚。右边
 //     还有没露出来的列时,框的右沿有一道渐暗的边。换了排序,框滚回顶上。
 //   - 「列」:访客勾掉或勾上的列记在这台设备上(localStorage),每张表各记各的。
+//     正在按它排序的那一列一直显示(不改记着的设置),在「列」里是勾着、点不动的。
 //   - 行高:紧凑是默认,「舒适」记在这台设备上,所有总表共用一个设置。
 //   - 行数多的时候先画前 cap 行,其余点一下再画;排序和页面上的合计始终按全部行算。
 //   - 手机上不横向滚动:每行折成一张卡片(globals.css 的 .dt 一节),排序改用下拉;
@@ -110,12 +111,15 @@ function useNarrow(): boolean {
 function ColumnMenu<R>({
   columns,
   shown,
+  forced,
   dirty,
   onToggle,
   onReset,
 }: {
   columns: readonly DataColumn<R>[];
   shown: ReadonlySet<string>;
+  /** 正在按它排序的那一列:一直显示,这里勾着、点不动。 */
+  forced: string | null;
   dirty: boolean;
   onToggle: (key: string) => void;
   onReset: () => void;
@@ -164,10 +168,19 @@ function ColumnMenu<R>({
           {columns
             .filter((c) => !c.locked)
             .map((c) => (
-              <label key={c.key} className="dt-cols__item">
+              <label
+                key={c.key}
+                className="dt-cols__item"
+                title={
+                  c.key === forced
+                    ? t("正在按这一列排序，排着的时候它一直显示。")
+                    : undefined
+                }
+              >
                 <input
                   type="checkbox"
                   checked={shown.has(c.key)}
+                  disabled={c.key === forced}
                   onChange={() => onToggle(c.key)}
                 />
                 <span>{c.menuLabel ?? c.label}</span>
@@ -279,9 +292,16 @@ export function DataTable<R>({
     writeLocal(DENSITY_KEY, next === "compact" ? null : next);
   };
 
+  // 正在按它排序的那一列(要真的是一列能排序的)一直显示。
+  const sortedKey = useMemo(
+    () =>
+      columns.find((c) => c.key === sort.key && c.sortValue != null)?.key ??
+      null,
+    [columns, sort.key],
+  );
   const shownKeys = useMemo(
-    () => new Set(visibleKeys(columns, prefs, narrow)),
-    [columns, prefs, narrow],
+    () => new Set(visibleKeys(columns, prefs, narrow, sortedKey)),
+    [columns, prefs, narrow, sortedKey],
   );
   const shown = useMemo(
     () => columns.filter((c) => shownKeys.has(c.key)),
@@ -344,6 +364,7 @@ export function DataTable<R>({
           <ColumnMenu
             columns={columns}
             shown={shownKeys}
+            forced={sortedKey}
             dirty={dirty}
             onToggle={(key) =>
               savePrefs(toggleColumn(columns, prefs, key, narrow))

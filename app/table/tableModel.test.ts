@@ -156,6 +156,41 @@ describe("列的显示与本机记录", () => {
     expect(visibleKeys(withMinor, p, false)).toContain("liq");
   });
 
+  it("正在按它排序的那一列一直显示:默认藏着的、访客去掉的、窄屏的次要列都一样", () => {
+    const withMinor: ColumnChoice[] = [...cols, { key: "liq", minor: true }];
+    // 默认藏着的列(带着 ?sort=vol7d 的链接打开):显示,位置按列定义。
+    expect(visibleKeys(withMinor, EMPTY_PREFS, false, "vol7d")).toEqual([
+      "market",
+      "price",
+      "vol",
+      "vol7d",
+      "liq",
+    ]);
+    // 访客自己去掉的列。
+    const hidden = { shown: [], hidden: ["price"] };
+    expect(visibleKeys(withMinor, hidden, false, "price")).toContain("price");
+    expect(visibleKeys(withMinor, hidden, false, "vol")).not.toContain("price");
+    // 窄屏上默认不显示的次要列。
+    expect(visibleKeys(withMinor, EMPTY_PREFS, true)).not.toContain("liq");
+    expect(visibleKeys(withMinor, EMPTY_PREFS, true, "liq")).toContain("liq");
+  });
+
+  it("排序的那一列只是这一刻显示,不改记着的列设置;不认识的排序键不添列", () => {
+    const prefs = { shown: [], hidden: ["price"] };
+    visibleKeys(cols, prefs, false, "price");
+    expect(prefs).toEqual({ shown: [], hidden: ["price"] });
+    // 换一列排序:它回到原来藏着的样子。
+    expect(visibleKeys(cols, prefs, false, "vol")).toEqual(["market", "vol"]);
+    expect(visibleKeys(cols, EMPTY_PREFS, false, "nope")).toEqual([
+      "market",
+      "price",
+      "vol",
+    ]);
+    expect(visibleKeys(cols, EMPTY_PREFS, false, null)).toEqual(
+      visibleKeys(cols, EMPTY_PREFS),
+    );
+  });
+
   it("以后新加的列照它自己的默认,不被旧记录藏掉", () => {
     const more = [...cols, { key: "oi" }];
     expect(visibleKeys(more, { shown: ["vol7d"], hidden: ["price"] })).toEqual([

@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEFAULT_FEED_MIN_USD,
   FEED_KIND_FILTERS,
   FEED_LIMIT,
-  FEED_MIN_USD_CHOICES,
+  FEED_WIDE_LIMIT,
   type FeedKind,
   type FeedKindFilter,
 } from "../../lib/overviewRules";
+import {
+  FILTER_WINDOW_HOURS,
+  type FilterWindow,
+  type SiteFilter,
+} from "../../lib/siteFilterRules";
 import type { FeedItem, WhaleFeed } from "../../lib/whaleFeed";
 import { count, priceCents, signedUsdShort, usdShort } from "../format";
 import { kindName } from "../holdings/moveCells";
@@ -22,15 +26,23 @@ import {
   FEED_SOURCE,
   feedAction,
   feedHref,
+  feedMatches,
   feedTone,
   shortWallet,
+  watchedFeedItems,
   type FeedAction,
+  type FeedWant,
 } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 鲸鱼动作流(G20):大单、共识、池内钱包的持仓变动、组合单、拆单过档、大赢家并成一条。
 // 它换得比仪表盘别的块快,所以自己拉自己的接口(/api/whale-feed,服务端缓存 15 秒),
-// 半分钟一次;标签页在后台时不拉。种类和金额档只是这一栏的筛选,不写进地址栏。
+// 半分钟一次;标签页在后台时不拉。
+//
+// 全局筛选在这一栏管四样:品类(只列这个品类的市场上的动作)、时间窗(往回看多久)、
+// 最小金额(金额不小于它)、只看自选。前三样是接口的参数;自选只存在访客的浏览器里,
+// 所以「只看自选」时多要一些(wide=1),在这里自己挑,市场 id 不上传。
+// 种类是这一栏自己的筛选,不写进地址栏。
 
 const REFRESH_MS = 30_000;
 
@@ -195,20 +207,48 @@ function FeedRow({
   );
 }
 
-export function WhaleFeedPanel({ locale }: { locale: string }) {
+export function WhaleFeedPanel({
+  filter,
+  ready,
+  watch,
+  locale,
+}: {
+  /** 全局筛选。 */
+  filter: SiteFilter;
+  /** 筛选认领过没有;之前不拉(否则先按默认值白拉一次)。 */
+  ready: boolean;
+  /** 访客的自选市场。 */
+  watch: ReadonlySet<string>;
+  locale: string;
+}) {
   const { t } = useLang();
   const [kind, setKind] = useState<FeedKindFilter>("all");
-  const [minUsd, setMinUsd] = useState<number>(DEFAULT_FEED_MIN_USD);
   const [feed, setFeed] = useState<WhaleFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { soundOn, toggle } = useSoundToggle();
   // 换了筛选之后,晚到的上一组筛选的响应不要盖掉新的。
   const seq = useRef(0);
 
+  const { cat, win, min, watch: watchOnly } = filter;
+  const want = useMemo<FeedWant>(
+    () => ({
+      kind,
+      minUsd: min,
+      cat,
+      windowSec: FILTER_WINDOW_HOURS[win] * 3600,
+      limit: watchOnly ? FEED_WIDE_LIMIT : FEED_LIMIT,
+    }),
+    [kind, min, cat, win, watchOnly],
+  );
+  const url =
+    `/api/whale-feed?kind=${kind}&minUsd=${min}&win=${win}` +
+    (cat == null ? "" : `&cat=${encodeURIComponent(cat)}`) +
+    (watchOnly ? "&wide=1" : "");
+
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const res = await fetch(`/api/whale-feed?kind=${kind}&minUsd=${minUsd}`);
+      const res = await fetch(url);
       const j = (await res.json()) as WhaleFeed & { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (mine !== seq.current) return;
@@ -219,25 +259,45 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
       // 留着上一份,只把错误挂出来。
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [kind, minUsd]);
+  }, [url]);
 
   useEffect(() => {
+    if (!ready) return;
     void load();
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, ready]);
 
   // 手上这一份是不是现在这组筛选的(换了筛选、新的还没回来时不是)。
-  const current = feed != null && feed.kind === kind && feed.minUsd === minUsd;
-  const items = current ? feed.items : [];
-  // 同一组筛选里来了没见过的才响;换筛选不响(那是换了一个问法,不是来了新的)。
+  const current = feed != null && feedMatches(feed, want);
+  const items = useMemo(
+    () =>
+      !current || feed == null
+        ? []
+        : watchOnly
+          ? watchedFeedItems(feed.items, watch)
+          : feed.items,
+    [current, feed, watchOnly, watch],
+  );
+  // 同一组筛选里来了没见过的才响;换筛选不响(那是换了一个问法,不是来了新的)。加了或
+  // 去了一个自选也算换了问法。
   useNewRecordChime(
-    current ? `${kind}:${minUsd}` : null,
+    current
+      ? `${kind}:${min}:${win}:${cat ?? ""}:${watchOnly ? watch.size : "-"}`
+      : null,
     items.map((i) => i.key),
     soundOn,
   );
+
+  // 逐个写成字面量:翻译覆盖率测试只认得 t("…") 字面量。
+  const winName: Record<FilterWindow, string> = {
+    "1h": t("1 小时"),
+    "4h": t("4 小时"),
+    "24h": t("24 小时"),
+    "7d": t("7 天"),
+  };
 
   const nowSec = Math.floor(Date.now() / 1000);
   const movesAt =
@@ -270,8 +330,24 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
         <>
           <p>
             {t(
-              "近 24 小时、金额不小于所选那一档的动作，新的在前，最多 {n} 条。金额：大单和组合单是成交额，共识是这批钱包的净买入，持仓变动是变动的金额，拆单累计是留存成本，大赢家是盈利。",
-              { n: FEED_LIMIT },
+              "近 {win}、金额不小于 {usd} 的动作，新的在前，最多 {n} 条。金额：大单和组合单是成交额，共识是这批钱包的净买入，持仓变动是变动的金额，拆单累计是留存成本，大赢家是盈利。",
+              { win: winName[win], usd: usdShort(min), n: FEED_LIMIT },
+            )}
+          </p>
+          <p>
+            {t(
+              "大单只列引擎按告警门槛记下来的成交（默认单笔 $10,000 起）。最小金额调到这个门槛以下，多出来的是别的几类动作，不是更小的成交。",
+            )}
+          </p>
+          <p>
+            {t(
+              "往回看多久、金额多少起、只看哪个品类，都跟着顶上的筛选条走。品类是行情快照给的，只认现在还在成交前 1,000 名里的市场；组合单跨好几个市场，没有品类，选了品类就不列。",
+            )}
+          </p>
+          <p>
+            {t(
+              "「只看自选」是在你的浏览器里挑的：先取最近 {n} 条，再留下自选市场上的那些。自选的市场不会发给服务器。",
+              { n: FEED_WIDE_LIMIT },
             )}
           </p>
           <p>
@@ -290,7 +366,12 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
           <>
             {feed.more ? (
               <div>
-                {t("更早的没有列出来：点每一条前面的标签，去那一页看全。")}
+                {watchOnly
+                  ? t(
+                      "只从最近 {n} 条里挑了自选市场上的；更早的没有看：点每一条前面的标签，去那一页看全。",
+                      { n: FEED_WIDE_LIMIT },
+                    )
+                  : t("更早的没有列出来：点每一条前面的标签，去那一页看全。")}
               </div>
             ) : null}
             {movesGap ? <div>{movesGap}</div> : null}
@@ -298,7 +379,7 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
         ) : undefined
       }
     >
-      <div className="feed-filters">
+      <div className="ov-subbar">
         <label className="filter-row">
           <span className="filter-row__label">{t("种类")}</span>
           <select
@@ -313,20 +394,9 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
             ))}
           </select>
         </label>
-        <label className="filter-row">
-          <span className="filter-row__label">{t("金额")}</span>
-          <select
-            className="ds-input dt__select"
-            value={minUsd}
-            onChange={(e) => setMinUsd(Number(e.target.value))}
-          >
-            {FEED_MIN_USD_CHOICES.map((v) => (
-              <option key={v} value={v}>
-                ≥ {usdShort(v)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <span className="ov-subbar__end muted">
+          {t("近 {win} · ≥ {usd}", { win: winName[win], usd: usdShort(min) })}
+        </span>
       </div>
       {error ? (
         <InlineLoadError error={error} onRetry={() => void load()} />
@@ -337,9 +407,22 @@ export function WhaleFeedPanel({ locale }: { locale: string }) {
         )
       ) : items.length === 0 ? (
         <PanelEmpty>
-          {t(
-            "近 24 小时没有符合这两个条件的动作。把金额档调低，或者换一个种类。",
-          )}
+          {watchOnly && watch.size === 0
+            ? t("还没有自选市场，所以这里是空的。")
+            : watchOnly
+              ? t(
+                  "最近 {n} 条符合条件的动作里，没有自选市场上的。把时间窗放长、最小金额调低，或者换一个种类。",
+                  { n: FEED_WIDE_LIMIT },
+                )
+              : cat != null
+                ? t(
+                    "近 {win}这个品类没有符合条件的动作。把时间窗放长、最小金额调低，或者换一个种类、换一个品类。",
+                    { win: winName[win] },
+                  )
+                : t(
+                    "近 {win}没有符合条件的动作。把时间窗放长、最小金额调低，或者换一个种类。",
+                    { win: winName[win] },
+                  )}
         </PanelEmpty>
       ) : (
         <ul className="feed-list" aria-label={t("鲸鱼动作流")}>

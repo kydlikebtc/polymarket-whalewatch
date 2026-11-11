@@ -17,6 +17,7 @@ export function Panel({
   tools,
   note,
   className,
+  busy,
   children,
 }: {
   title: string;
@@ -27,6 +28,8 @@ export function Panel({
   /** 卡底的一条:这一块现在缺了什么,或者图例。 */
   note?: ReactNode;
   className?: string;
+  /** 里面还是上一组筛选的数,新的在路上:内容调暗,别让人当成新的读。 */
+  busy?: boolean;
   children: ReactNode;
 }) {
   const { t } = useLang();
@@ -35,6 +38,7 @@ export function Panel({
       className={
         className ? `ds-card ov-panel ${className}` : "ds-card ov-panel"
       }
+      aria-busy={busy || undefined}
     >
       <header className="card-bar ov-panel__bar">
         <h2 className="ov-panel__title">{title}</h2>

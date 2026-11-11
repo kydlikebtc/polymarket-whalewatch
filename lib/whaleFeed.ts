@@ -10,6 +10,7 @@ import {
   type FeedKindFilter,
 } from "./overviewRules";
 import { latestComparedAt, tradePriceOf } from "./positionMoves";
+import { FILTER_CAT_OTHER } from "./siteFilterRules";
 import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 
 // 鲸鱼动作流(Coinglass 方向 G20,2026-11-10)。
@@ -33,6 +34,11 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 // 全部读本地表,零上游。每一样在别的页面上本来就是公开的(实时告警、聪明钱持仓、组合单
 // 雷达、拆单累计、发现页),这里只是换了个排法。
 //
+// 按品类筛(全局筛选,2026-11-11):品类是行情快照给的(market_latest),所以只认现在还在
+// 快照里的市场,也就是近 24 小时进过成交前 1,000 的。不在里面的市场说不出是哪个品类,
+// 选了品类就不列;组合单跨好几个市场,没有品类,选了品类也不列。「只看自选」不在这里筛:
+// 自选只存在访客的浏览器里,页面自己从多给的那几百条里挑。
+//
 // 只是展示:这里不写任何表,不进告警、战绩、评分、信号总线和推送。
 // 种类、金额档、时间窗这些常数在 lib/overviewRules.ts(页面也要读)。
 
@@ -42,6 +48,7 @@ export {
   FEED_KINDS,
   FEED_LIMIT,
   FEED_MIN_USD_CHOICES,
+  FEED_WIDE_LIMIT,
   FEED_WINDOW_SEC,
   type FeedKind,
   type FeedKindFilter,
@@ -89,9 +96,13 @@ export interface WhaleFeed {
   nowSec: number;
   kind: FeedKindFilter;
   minUsd: number;
+  /** 只列这个品类的市场上的动作;null = 全部。 */
+  cat: string | null;
   /** 只看这个时刻以后的。 */
   since: number;
-  /** 最多 FEED_LIMIT 条,新的在前。 */
+  /** 这一次最多给几条。 */
+  limit: number;
+  /** 最多 limit 条,新的在前。 */
   items: FeedItem[];
   /** 条数到了上限,后面还有更早的没列出来。 */
   more: boolean;
@@ -106,6 +117,51 @@ export interface FeedOptions {
   minUsd?: number;
   limit?: number;
   windowSec?: number;
+  /** 只列这个品类的(gamma 的品类名或 "other");null = 全部。 */
+  cat?: string | null;
+}
+
+/**
+ * 「只看这个品类」加在 WHERE 后面的一段。expr 是这张表里市场 id 的写法(要已经是小写)。
+ * 品类名走参数,不拼进 SQL。
+ */
+function catClause(
+  expr: string,
+  cat: string | null,
+): { sql: string; args: string[] } {
+  if (cat == null) return { sql: "", args: [] };
+  if (cat === FILTER_CAT_OTHER) {
+    return {
+      sql: ` AND ${expr} IN (SELECT condition_id FROM market_latest
+                             WHERE category IS NULL OR category = '')`,
+      args: [],
+    };
+  }
+  return {
+    sql: ` AND ${expr} IN (SELECT condition_id FROM market_latest WHERE category = ?)`,
+    args: [cat],
+  };
+}
+
+/** 告警表的市场 id 在 payload 里。 */
+const ALERT_CID =
+  "(CASE WHEN json_valid(payload) THEN lower(json_extract(payload, '$.conditionId')) END)";
+
+/** 这个品类在行情快照里有没有市场;没有的话什么都不用读。 */
+function catExists(db: DB, cat: string): boolean {
+  const row =
+    cat === FILTER_CAT_OTHER
+      ? db
+          .prepare(
+            "SELECT 1 AS x FROM market_latest WHERE category IS NULL OR category = '' LIMIT 1",
+          )
+          .get()
+      : db
+          .prepare(
+            "SELECT 1 AS x FROM market_latest WHERE category = ? LIMIT 1",
+          )
+          .get(cat);
+  return row != null;
 }
 
 const text = (v: unknown): string | null =>
@@ -165,17 +221,19 @@ function readTrades(
   since: number,
   minUsd: number,
   limit: number,
+  cat: string | null,
 ): Draft[] {
+  const c = catClause(ALERT_CID, cat);
   const rows = db
     .prepare(
       `SELECT id, type, dedup_key, payload, created_at FROM alerts
         WHERE created_at >= ? AND type IN ('large', 'smart')
           AND (CASE WHEN json_valid(payload)
                     THEN json_extract(payload, '$.size') * json_extract(payload, '$.price')
-               END) >= ?
+               END) >= ?${c.sql}
         ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .all(since, minUsd, limit) as AlertDbRow[];
+    .all(since, minUsd, ...c.args, limit) as AlertDbRow[];
   const out: Draft[] = [];
   for (const row of rows) {
     const p = parsePayload(row.payload);
@@ -209,14 +267,16 @@ function readGroups(
   since: number,
   minUsd: number,
   limit: number,
+  cat: string | null,
 ): Draft[] {
+  const c = catClause(ALERT_CID, cat);
   const rows = db
     .prepare(
       `SELECT id, type, dedup_key, payload, created_at FROM alerts
-        WHERE created_at >= ? AND type IN ('consensus', 'cohort')
+        WHERE created_at >= ? AND type IN ('consensus', 'cohort')${c.sql}
         ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .all(since, GROUP_SCAN_CAP) as AlertDbRow[];
+    .all(since, ...c.args, GROUP_SCAN_CAP) as AlertDbRow[];
   const out: Draft[] = [];
   const folded = new Set<string>();
   for (const row of rows) {
@@ -270,16 +330,18 @@ function readMoves(
   since: number,
   minUsd: number,
   limit: number,
+  cat: string | null,
 ): Draft[] {
+  const c = catClause("lower(condition_id)", cat);
   const rows = db
     .prepare(
       `SELECT ts, wallet, condition_id, outcome_index, kind, size_before, size_after,
               cost_before, cost_after, usd, outcome, title, event_slug, name
          FROM smart_position_moves
-        WHERE ts >= ? AND usd >= ? AND (kind != 'exit' OR confirmed_at IS NOT NULL)
+        WHERE ts >= ? AND usd >= ? AND (kind != 'exit' OR confirmed_at IS NOT NULL)${c.sql}
         ORDER BY ts DESC, usd DESC, wallet, condition_id, outcome_index LIMIT ?`,
     )
-    .all(since, minUsd, limit) as MoveDbRow[];
+    .all(since, minUsd, ...c.args, limit) as MoveDbRow[];
   const out: Draft[] = [];
   for (const r of rows) {
     if (!(MOVE_KINDS as readonly string[]).includes(r.kind)) continue;
@@ -349,16 +411,18 @@ function readAccum(
   since: number,
   minUsd: number,
   limit: number,
+  cat: string | null,
 ): Draft[] {
+  const c = catClause("lower(condition_id)", cat);
   const rows = db
     .prepare(
       `SELECT id, wallet, condition_id, outcome, title, event_slug, tier_usd,
               exposure_usd, avg_buy_price, created_at
          FROM accum_alerts
-        WHERE created_at >= ? AND exposure_usd >= ?
+        WHERE created_at >= ? AND exposure_usd >= ?${c.sql}
         ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .all(since, minUsd, limit) as {
+    .all(since, minUsd, ...c.args, limit) as {
     id: number;
     wallet: string;
     condition_id: string;
@@ -391,16 +455,18 @@ function readWins(
   since: number,
   minUsd: number,
   limit: number,
+  cat: string | null,
 ): Draft[] {
+  const c = catClause("lower(condition_id)", cat);
   const rows = db
     .prepare(
       `SELECT win_key, wallet, condition_id, event_slug, title, name, pnl_usd,
               first_seen_at
          FROM big_win_sightings
-        WHERE first_seen_at >= ? AND pnl_usd >= ?
+        WHERE first_seen_at >= ? AND pnl_usd >= ?${c.sql}
         ORDER BY first_seen_at DESC, win_key LIMIT ?`,
     )
-    .all(since, minUsd, limit) as {
+    .all(since, minUsd, ...c.args, limit) as {
     win_key: string;
     wallet: string;
     condition_id: string | null;
@@ -433,18 +499,25 @@ export function readWhaleFeed(
   const kind = opts.kind ?? "all";
   const minUsd = opts.minUsd ?? DEFAULT_FEED_MIN_USD;
   const limit = opts.limit ?? FEED_LIMIT;
+  const cat = opts.cat ?? null;
   const since = nowSec - (opts.windowSec ?? FEED_WINDOW_SEC);
-  const wants = (k: FeedKind): boolean => kind === "all" || kind === k;
+  // 选了一个行情快照里没有的品类:一条都不会有,不用去翻那几张表。
+  const reads = cat == null || catExists(db, cat);
+  const wants = (k: FeedKind): boolean =>
+    reads && (kind === "all" || kind === k);
   // 每一类各取 limit + 1 条再并:并完的前 limit 条一定是对的,多的那一条用来判断后面还有没有。
   const take = limit + 1;
 
   const drafts: Draft[] = [
-    ...(wants("trade") ? readTrades(db, since, minUsd, take) : []),
-    ...(wants("consensus") ? readGroups(db, since, minUsd, take) : []),
-    ...(wants("move") ? readMoves(db, since, minUsd, take) : []),
-    ...(wants("combo") ? readCombos(db, since, minUsd, take) : []),
-    ...(wants("accum") ? readAccum(db, since, minUsd, take) : []),
-    ...(wants("win") ? readWins(db, since, minUsd, take) : []),
+    ...(wants("trade") ? readTrades(db, since, minUsd, take, cat) : []),
+    ...(wants("consensus") ? readGroups(db, since, minUsd, take, cat) : []),
+    ...(wants("move") ? readMoves(db, since, minUsd, take, cat) : []),
+    // 组合单跨好几个市场,没有品类:选了品类就不列。
+    ...(wants("combo") && cat == null
+      ? readCombos(db, since, minUsd, take)
+      : []),
+    ...(wants("accum") ? readAccum(db, since, minUsd, take, cat) : []),
+    ...(wants("win") ? readWins(db, since, minUsd, take, cat) : []),
   ];
   drafts.sort(
     (a, b) => b.ts - a.ts || b.usd - a.usd || (a.key < b.key ? -1 : 1),
@@ -460,7 +533,9 @@ export function readWhaleFeed(
     nowSec,
     kind,
     minUsd,
+    cat,
     since,
+    limit,
     items: top.map((d) => ({
       ...d,
       status: d.wallet ? (locals.get(d.wallet)?.status ?? "none") : null,

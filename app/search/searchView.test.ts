@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SITE_FILTER,
+  FILTER_DIMS,
+  filterFromSearch,
+} from "../../lib/siteFilterRules";
 import { classifySearchInput } from "../../lib/searchRules";
 import type { SiteSearch } from "../../lib/siteSearch";
 import {
@@ -243,7 +248,7 @@ describe("paletteSections:搜索词", () => {
       kind: "all",
       key: "all:markets",
       total: 23,
-      href: "/markets?q=fed+december&thin=1&short=1",
+      href: "/markets?q=fed+december&thin=1&short=1&cat=all",
     });
   });
 
@@ -395,13 +400,19 @@ describe("lookupAnswerStart", () => {
 });
 
 describe("allMarketsHref", () => {
-  it("带着搜索词,把成交很小的和短周期盘都打开", () => {
+  it("带着搜索词,把成交很小的和短周期盘都打开,并且明说不带全局筛选", () => {
     expect(allMarketsHref("bitcoin 100k")).toBe(
-      "/markets?q=bitcoin+100k&thin=1&short=1",
+      "/markets?q=bitcoin+100k&thin=1&short=1&cat=all",
     );
     expect(allMarketsHref("a&b=c#d")).toBe(
-      "/markets?q=a%26b%3Dc%23d&thin=1&short=1",
+      "/markets?q=a%26b%3Dc%23d&thin=1&short=1&cat=all",
     );
+  });
+
+  it("cat=all 让总表把全局筛选的四样都放回默认(访客记着别的也一样)", () => {
+    const search = new URL(allMarketsHref("fed"), "https://x.test")
+      .searchParams;
+    expect(filterFromSearch(search, FILTER_DIMS)).toEqual(DEFAULT_SITE_FILTER);
   });
 });
 

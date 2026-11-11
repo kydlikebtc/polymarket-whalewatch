@@ -38,6 +38,55 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — One filter bar for the market pages, and a volume-surge list (「全局筛选条、放量榜」)
+
+The fifth and last page-layer step of the Coinglass-direction plan (phase 2). The dashboard and the all-markets table
+each had their own idea of a window and an amount: the feed looked back 24 hours from $10,000, the table's net flow 24
+hours from $2,000, and a category picked on one page was gone on the next. They now share one bar under the top bar,
+written into the URL and remembered on the device. Same machine, same process, same SQLite file. No new table, no new
+loop and no new page: every new reading is computed from tables the first batch of this plan fills. Nothing here
+changes a published number, and nothing in it is a signal.
+
+- **One bar, four controls.** 品类 (category), 时间窗 (window: 1h, 4h, 24h, 7 日), 最小金额 (minimum size: $2,000, $10,000 or
+  $50,000 per fill, the three lines the flow buckets are stored at, so each choice is a recorded figure) and 只看自选
+  (watchlist only). Category and watchlist decide which markets are listed; the window decides how far back a change
+  or a sum looks; the minimum size is the floor of net flow and of the feed. Site-wide figures (the six KPI cells,
+  money by category) do not follow it. A chip on the bar lists, page by page, what follows it and what does not.
+- **It stays put.** The state is in the URL (`cat`, `win`, `min`, `watch`), so a link opens the same view, and in
+  `localStorage`, so it survives a page change and a return visit. A link with filter parameters sets the whole
+  filter; `cat=all` clears it. On a phone the bar folds into one row with a 筛选 button.
+- **The watchlist still never leaves the browser.** Watchlist only is applied in the browser on both pages; no request
+  carries the watchlist's market ids. Under it the dashboard fetches the whole board and ranks its lists itself, with
+  the same function the server uses.
+- **On the dashboard** the movers, the heat map, the calendar, the whale feed and the table preview follow the bar.
+  Movers gained 4-hour and 7-day windows (the bar's window, beside the panel's own 5 and 30 minutes), and the heat map
+  colors by the bar's window with a scale that widens with it (±3¢ for 1h up to ±20¢ for 7 days). Clicking a
+  category's name in the category table sets the bar's category. Panels whose numbers belong to the previous filter
+  are dimmed until the new ones arrive.
+- **Volume surge (G4).** A second list in the movers panel: 24-hour volume as a multiple of the 7-day daily average,
+  from gamma's `volume24hr` and `volume1wk`. Ranked only above 1×, from $10,000 of 24-hour volume, and not for new
+  listings (7-day volume at 95% or more of lifetime volume), whose ratio says nothing. The most it can be is 7×.
+  `/markets` has the same ratio as a 量比 column (hidden by default, shown when the table is sorted by it), greyed and
+  unsorted where it is not ranked.
+- **On `/markets`** category and watchlist pick the rows, and window and minimum size set what the net-flow column and
+  the large-trades total add up; the header says which span is in use, and when that span holds hours not read in full
+  (the site has recorded less than 7 days, or an hour was missed), the total says how many were. New 4-hour change
+  column from this site's own snapshots; the change column of the picked window shows by default, and the column being
+  sorted always shows. The category dropdown counts the same markets on both pages.
+- **Changed: the whale feed's floors.** They are now the bar's three ($2,000, $10,000, $50,000); $1,000 and $100,000
+  are gone, and the default moved from $10,000 to $2,000 with the bar's default. Large trades in the feed are still
+  only the fills the engine recorded at its alert threshold ($10,000 by default), so a lower floor adds other kinds of
+  action, not smaller fills, and the panel now says so.
+- **No upstream cost.** `/api/overview` takes `cat`, `win` and `min`, `/api/markets` takes `win` and `min`, and
+  `/api/whale-feed` takes `win`, `cat` and `wide`; an unknown window or amount is a 400. The overview caches its
+  database read per window and amount, and the ranking per category on top of it, so a category never costs a second
+  read. The feed is now packed and gzipped once per combination, like the other two.
+- **Docs.** ARCHITECTURE.md (the filter rules, the list module, the routes' parameters and caches), DESIGN.md (a
+  section on the filter bar, the heat-map scale, the table's column defaults), both READMEs, and the `/docs` and
+  `/guide` sections for the dashboard and the all-markets table, with English.
+
+**No new page, no new table (still 106) and no new endpoint.** The suite is now 4770 tests across 371 files.
+
 ### 2026-11-11 — Search in the top bar, and a title for every page (「顶栏搜索」)
 
 The fourth page-layer step of the Coinglass-direction plan (phase 2). Until now a visitor who held a Polymarket link
