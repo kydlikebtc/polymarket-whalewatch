@@ -38,6 +38,65 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Search in the top bar, and a title for every page (「顶栏搜索」)
+
+The fourth page-layer step of the Coinglass-direction plan (phase 2). Until now a visitor who held a Polymarket link
+or a wallet address had to know which page takes it: the market card's paste page for a link, the address bar for a
+wallet. Search is now in the top bar of every page and takes any of them. Same machine, same process, same SQLite
+file. No new table and no new loop: name search reads the snapshot table that the first batch of this plan fills.
+Nothing here changes a published number, and nothing in it is a signal.
+
+- **Search is in the top bar of every page.** An entry between the brand and the nav opens a panel on a click, on `/`,
+  or on `Ctrl+K` (`⌘K` on a Mac). On a phone it is a magnifier button beside the menu.
+- **Paste, and go straight there.** A wallet address, or a block explorer's address page link, opens the wallet
+  dossier. A conditionId, or a link to this site's market card, opens the market card. A Polymarket event link opens
+  the event page. All of these are recognized in the browser with no request. A Polymarket link to a single market
+  carries only a slug, so it asks Polymarket once, when Enter is pressed; when the answer is an event with several
+  markets, the panel lists them to pick from. A profile link that carries only a username cannot be resolved, and the
+  panel says so and asks for the address.
+- **Or type a name.** The words are searched in the 1,000 markets of the latest snapshot round, in the market name,
+  the event name and the two slugs, and every word has to appear. Events come first (an event is listed when the table
+  holds two or more of its markets), then markets with the price of their first outcome and their 24-hour volume: at
+  most 4 events and 8 markets, with a row that opens `/markets` on the same words when more matched. Short-window
+  markets rank last. `0x` followed by four or more hex digits also lists up to 5 wallets, from the smart-money pool
+  and its candidates, whose address starts that way.
+- **What it cannot find, it says.** A market outside the 1,000 cannot be found by name. The empty state, the footer
+  and the "nothing found" line all name that scope, and the last one says that the market's Polymarket link still
+  opens it. Market names are in English, as Polymarket publishes them.
+- **Typing costs Polymarket nothing.** `/api/search` keeps one index in process for 30 seconds and answers each
+  request from memory in about 5 ms, with no database read per keystroke. It is the page's own endpoint (240 requests
+  a minute per IP, 2,400 globally) and is not part of the keyed contract. `/api/market/resolve` now sets `notFound`
+  when Polymarket answered and has no such market, so the panel offers a retry only when the lookup itself failed.
+- **Pasted text is never used as an address.** The page a recognized string opens is rebuilt from the recognized
+  pieces, and an id returned by an API is checked again before it goes into a path.
+- **The paste page left the nav.** `/market` did the same job from one page. It keeps its address and still works. The
+  市场 group now holds 全市场总表 and 市场脉搏.
+- **Every page has its own title, description and canonical address.** Twenty pages render in the browser and could
+  not declare them, so they shared the home page's title and its canonical `/`, which tells a search engine that each
+  of them is a copy of the home page. Each now gets them from a small layout file, with the text in `app/pageMeta.ts`,
+  and a test walks `app/` and fails when a page has neither. `/manage`, `/me` and `/updown` are marked noindex. Every
+  page's `og:url` named the home page as well, and no longer does.
+- **The top bar was measured again with the search entry in it.** The entry takes the gap between the brand and the
+  nav and shows what fits: the full label, a short one, or the icon alone, chosen by its own width. Nav entries have
+  8px of side padding in both languages, the clock gives way at 1,079px (1,060px before), and the English drawer
+  starts at 1,040px (1,110px before). Checked in both languages, signed in and out, with a 24-character account name,
+  on ordinary and wide pages: nothing overlaps.
+- **Fixed: the `/markets` filter box matched letters inside a conditionId.** Typing "fed" listed more than a dozen
+  unrelated markets whose 64-digit id happened to contain those three letters. The box now follows the same rule as
+  the top-bar search: an id matches only from its start, as `0x` and four or more digits. The bug shipped with the
+  table on 2026-11-10.
+- **Fixed: opening search from the phone's menu sheet could leave the page unable to scroll.** The sheet and the panel
+  each saved and restored the page's `overflow`, and undid each other in the wrong order. They now share one counted
+  lock.
+- **Fixed: a test that only passed on 2026-11-10.** The in-process storage measurement ignored the injected clock, so
+  its test compared a fixed date with the real one and went red when the UTC date changed. Production used the system
+  clock on both sides and behaves as before.
+- **Docs.** ARCHITECTURE.md (the search read layer and its rules, the route's limiter, page metadata), DESIGN.md (a
+  section on search, and the top bar's widths and breakpoints), both READMEs, and `/docs` and `/guide` sections for
+  search with English.
+
+**One new page endpoint, no new page and no new table (still 106).** The suite is now 4647 tests across 368 files.
+
 ### 2026-11-10 — The home page becomes a dashboard (「首页仪表盘」)
 
 The third page-layer step of the Coinglass-direction plan (phase 2: items G1, G3, G5 and G20, with previews of G2,

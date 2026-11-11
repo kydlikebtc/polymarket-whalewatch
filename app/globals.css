@@ -1312,7 +1312,9 @@ html[lang="en"] .topbar__sep {
 .sp-input::placeholder {
   color: var(--ww-text-faint);
 }
-/* 手机上提示语比输入框长：截成省略号，不要切在半个字上（完整的说明就在下面）。 */
+/* 提示语比输入框长时截成省略号。浏览器只在输入框没聚焦时这么做，聚焦着是从半个字上
+   切开，所以手机上面板换的是一句短的提示语（SearchPalette.tsx）；这一条管的是焦点
+   挪到关闭钮上的那一会儿。 */
 .sp-input:placeholder-shown {
   text-overflow: ellipsis;
 }

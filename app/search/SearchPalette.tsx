@@ -202,6 +202,12 @@ export function SearchPalette({
   const [active, setActive] = useState(0);
   /** 结果还没回来时按了回车:记下是哪个词,等它的结果回来再打开第一行。 */
   const enterFor = useRef<string | null>(null);
+  // 手机上输入框只有两百多像素宽,长的那句提示语放不下;输入框聚焦着的时候浏览器又不给
+  // 提示语加省略号(失焦了才加),会从半个字上切开。所以窄屏换一句短的。面板每次打开都
+  // 重新挂载,打开时读一次窗口宽度就够。
+  const [narrow] = useState(
+    () => window.matchMedia("(max-width: 640px)").matches,
+  );
 
   const input = useMemo(
     () => classifySearchInput(query, window.location.host),
@@ -766,7 +772,11 @@ export function SearchPalette({
             value={query}
             onChange={(e) => onInputChange(e.target.value)}
             onKeyDown={onInputKey}
-            placeholder={t("粘贴 Polymarket 链接或钱包地址，或输入市场的名字")}
+            placeholder={
+              narrow
+                ? t("粘贴链接、地址，或输入名字")
+                : t("粘贴 Polymarket 链接或钱包地址，或输入市场的名字")
+            }
           />
           <button
             type="button"

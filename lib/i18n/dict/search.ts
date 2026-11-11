@@ -11,6 +11,7 @@ export const DICT_SEARCH: Record<string, string> = {
   // -------- 面板:输入框和键位
   "粘贴 Polymarket 链接或钱包地址，或输入市场的名字":
     "Paste a Polymarket link or wallet address, or type a market name",
+  "粘贴链接、地址，或输入名字": "Link, address or market name",
   搜索结果: "Search results",
   选择: "Select",
   打开: "Open",
