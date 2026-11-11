@@ -33,6 +33,7 @@ import {
   timeLabel,
 } from "./replayLanes";
 import { SectionBar } from "./SectionBar";
+import { VolumeSection } from "./VolumeSection";
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
 import type { ReplayOverlay } from "../../../lib/replayOverlay";
@@ -1016,6 +1017,9 @@ export default function MarketCard() {
         slug={identity?.slug ?? null}
         title={identity?.title ?? null}
       />
+
+      {/* 09 成交额历史(Coinglass 方向第三期 G13)—— 读市场日聚合,零上游,打开就读。 */}
+      <VolumeSection conditionId={conditionId} />
     </main>
   );
 }

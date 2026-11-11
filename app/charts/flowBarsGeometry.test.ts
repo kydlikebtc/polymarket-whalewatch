@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   flowBarsGeometry,
+  stackSegs,
   thinTicks,
   type FlowBarsLayout,
 } from "./flowBarsGeometry";
@@ -115,6 +116,74 @@ describe("flowBarsGeometry", () => {
     expect(b.buyY).toBe(85);
     expect(a.sellH).toBe(0);
     expect(b.sellH).toBe(0);
+  });
+
+  it("oneSided 加 stack:一根柱从下往上按金额切成几截;对开柱不看 stack", () => {
+    const g = flowBarsGeometry(
+      0,
+      200,
+      [
+        { t0: 0, t1: 100, buy: 100, sell: null, stack: [50, 30, 20] },
+        { t0: 100, t1: 200, buy: 50, sell: null },
+      ],
+      { ...L, oneSided: true },
+    );
+    expect(g.bars[0].segs).toEqual([
+      { y: 61, h: 49 },
+      { y: 31, h: 29 },
+      { y: 10, h: 20 },
+    ]);
+    // 没给 stack 的段还是一整根。
+    expect(g.bars[1].segs).toBeUndefined();
+    const two = flowBarsGeometry(
+      0,
+      100,
+      [{ t0: 0, t1: 100, buy: 100, sell: 50, stack: [50, 50] }],
+      L,
+    );
+    expect(two.bars[0].segs).toBeUndefined();
+  });
+});
+
+describe("stackSegs", () => {
+  it("最上面那一截以外,每截顶上让一像素当缝", () => {
+    expect(stackSegs([50, 30, 20], 110, 100)).toEqual([
+      { y: 61, h: 49 },
+      { y: 31, h: 29 },
+      { y: 10, h: 20 },
+    ]);
+  });
+
+  it("是 0 的那一截高 0,落在下面那截的顶上;最上面的 0 不算「最上面那一截」", () => {
+    expect(stackSegs([50, 0, 50], 110, 100)).toEqual([
+      { y: 61, h: 49 },
+      { y: 60, h: 0 },
+      { y: 10, h: 50 },
+    ]);
+    expect(stackSegs([50, 50, 0], 110, 100)).toEqual([
+      { y: 61, h: 49 },
+      { y: 10, h: 50 },
+      { y: 10, h: 0 },
+    ]);
+  });
+
+  it("两像素以内的一截不留缝,免得缝把它吃掉", () => {
+    expect(stackSegs([1, 99], 110, 100)).toEqual([
+      { y: 109, h: 1 },
+      { y: 10, h: 99 },
+    ]);
+  });
+
+  it("全是 0 或者柱子没有高度:每截都是 0", () => {
+    expect(stackSegs([0, 0, 0], 110, 100)).toEqual([
+      { y: 110, h: 0 },
+      { y: 110, h: 0 },
+      { y: 110, h: 0 },
+    ]);
+    expect(stackSegs([5, 5], 110, 0)).toEqual([
+      { y: 110, h: 0 },
+      { y: 110, h: 0 },
+    ]);
   });
 });
 

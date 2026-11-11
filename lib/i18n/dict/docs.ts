@@ -198,8 +198,8 @@ export const DICT_DOCS: Record<string, string> = {
     "One card per market: the large trades, smart money, split orders, fresh wallets and site alerts it has seen, all on one page.",
   "页头给出各结果的现价、24 小时成交量、流动性和距结算的时间，以及这个市场眼下是聪明钱共识、分歧，还是都没有。":
     "The header shows each outcome's current price, 24-hour volume, liquidity and time to resolution, and whether the market currently has smart-money consensus, disagreement or neither.",
-  "下面八段依次是：01 复盘（价格曲线叠上本站告警和大额成交，下面三条窄带是分歧轨迹、聪明钱持仓和未平仓量）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏，上面一张按建仓均价画的成本分布）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）、08 出现在哪些组合单里（组合单雷达收录的、有一条腿押在这个市场上的组合单）。":
-    "Below come eight sections: 01 Replay (the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side, with a cost distribution by average entry above), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results) and 08 Combos that include this market (combos collected by the combo radar with a leg on this market).",
+  "下面九段依次是：01 复盘（价格曲线叠上本站告警和大额成交，下面三条窄带是分歧轨迹、聪明钱持仓和未平仓量）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏，上面一张按建仓均价画的成本分布）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）、08 出现在哪些组合单里（组合单雷达收录的、有一条腿押在这个市场上的组合单）、09 成交额历史（这个市场每天单笔 ≥$2k 的成交，按单笔金额分三档）。":
+    "Below come nine sections: 01 Replay (the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side, with a cost distribution by average entry above), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results), 08 Combos that include this market (combos collected by the combo radar with a leg on this market) and 09 Volume history (this market's fills of $2k or more each day, split into three tiers by fill size).",
   "已过结束时间或已进入 UMA 结算流程的市场，页头可以点一下查结算走到哪一步：谁提议了哪个结果、预计几点结算、有没有被质疑。":
     "For a market past its end date or already in UMA resolution, one click in the header shows how far resolution has got: which outcome was proposed, when it is expected to settle and whether it has been challenged.",
   "点顶栏的搜索（或按 / 键），粘贴 Polymarket 的市场链接或 0x 开头的 conditionId，或者输入市场的名字，按回车打开。":
@@ -222,10 +222,14 @@ export const DICT_DOCS: Record<string, string> = {
     "The cost distribution counts only listed holders with a cost basis, so the underwater share is the top 100's on each side, not the whole market's; prediction markets have no leverage, so nobody underwater gets liquidated.",
   "复盘加载后，在价格图或下面的窄带上悬停、点按，或点一下读数那一行再按左右方向键，几条线会对齐到同一时刻显示读数；「逐日读数」按钮展开每天一行的表。":
     "Once Replay has loaded, hover or tap on the price chart or the strips below it, or click the readings row and press the left and right arrow keys: the lines line up on the same moment and show their readings. The “Daily readings” button opens a table with one row per day.",
+  "成交额历史打开市场卡就有：在柱子上悬停、点按，或点一下图再按左右方向键逐天看；这个市场的历史长过 30 天时，可以切近 30 天、近 90 天或全部。":
+    "Volume history is there as soon as the card opens: hover or tap a bar, or click the chart and use the left and right arrow keys, to read day by day; when the market's history is longer than 30 days you can switch between 30 days, 90 days and All.",
   "分歧轨迹只有近 7 天；线断开说明那段时间不在分歧里，不是缺数据。":
     "The split track only covers the last 7 days; a break in the line means the market was not split at the time, not missing data.",
   "组合单一段里「买反过来」押的是不全中，和这个市场押哪边无关。":
     "In the combos section, the not-all-win side bets that the legs do not all win, which says nothing about which way this market goes.",
+  "成交额历史只算单笔 ≥$2k 的成交，不是这个市场的全部成交；画浅的柱子是下限。没有柱的那天，提示框会写明是那天没有这样的成交，还是本站那天没汇总、不知道。":
+    "Volume history counts only fills of $2k or more, not all of this market's volume, and a lighter bar is a lower bound. For a day with no bar, the tooltip says whether there were no such fills or this site did not roll that day up, so it is unknown.",
   "未平仓量上涨只说明钱留在了市场里，不代表有人押了某个方向。":
     "Rising open interest only means money stayed in the market; it doesn't mean anyone bet on a particular side.",
 
@@ -260,16 +264,22 @@ export const DICT_DOCS: Record<string, string> = {
     "Six boards: 01 Conviction index (whether each category is hotly contested or one-sided), 02 Anomaly board (the markets most unusual on volume, one-sidedness, whale participation and price movement combined), 03 Directional splits (small traders and whales bought opposite outcomes), 04 Ghost moves (the price moved 10¢ or more without a single trade over $10k), 05 Wash board (the share of volume from the same wallet buying and selling the same market that day) and 06 Open interest (new money coming in, positions just changing hands, or money leaving).",
   "页头四个读数（最激辩品类、最异常市场、方向分歧、入榜市场）先给你一个总印象。":
     "Four readings at the top (Most contentious category, Most anomalous market, Directional splits, Markets charted) give you the overall picture first.",
+  "四个读数下面是全站成交额历史：本站每天汇总的单笔 ≥$2k 的成交，一天一根柱，按单笔金额从下往上分 ≥$50k（鲸鱼）、$10k–50k、$2k–10k 三档。":
+    "Under the four readings is the site-wide volume history: the fills of $2k or more this site rolls up each day, one bar a day, split by fill size from the bottom up into $50k or more (whales), $10k–50k and $2k–10k.",
   "先看确信指数找到最激烈的品类，再去异常日榜和方向分歧里找具体市场。":
     "Start with the conviction index to find the most contested category, then look for specific markets on the anomaly board and in directional splits.",
   "点榜上的市场进它的市场卡追根溯源。":
     "Click a market on any board to open its market card and dig into the cause.",
   "未平仓量榜可以按「涨得最多」或「成交最大」排；「近 7 天」列告诉你这是一天的事，还是持续了好几天。":
     "The open interest board can be ranked by “Rose most” or “Most traded”; the “Last 7 d” column tells you whether it was a one-day event or has lasted several days.",
+  "在成交额历史上悬停、点按，或点一下图再按左右方向键逐天看；右上角可以切近 30 天、近 90 天或全部（比历史还长的档不给）。":
+    "On the volume history, hover or tap a bar, or click the chart and use the left and right arrow keys, to read day by day; switch between 30 days, 90 days and All at its top right (a range longer than the history is not offered).",
   "所有榜按 UTC 日统计，每天 UTC 收盘后重建，看到的是最近一个完整的 UTC 日，不是此刻。":
     "Every board counts by UTC day and is rebuilt after each UTC close, so you're seeing the latest complete UTC day, not this moment.",
   "洗量榜描述的是成交结构，不是指控谁作弊；确信指数总结昨天，不预测明天。":
     "The wash board describes how volume is structured, not who is cheating; the conviction index sums up yesterday and doesn't forecast tomorrow.",
+  "成交额历史只算单笔 ≥$2k 的成交，不是全站的全部成交；画浅的柱子是下限，提示框写着「不知道」的那天是本站那天没汇总，不是 0。":
+    "The volume history counts only fills of $2k or more, not all of the site's volume; a lighter bar is a lower bound, and a day whose tooltip says unknown is one this site did not roll up, not 0.",
 
   // -------- combos
   "专收主扫描跳过的组合单：几条腿捆成一个仓，全中才赔的串关。":
@@ -775,20 +785,22 @@ export const DICT_DOCS: Record<string, string> = {
     "Which categories the money sits in: one table of every category first, then a page of its own for each.",
   "品类表：每个品类的市场数、24 小时成交和占比、未平仓量（都和 24 小时前比）、涨跌家数、大单成交、聪明钱持仓和成交最大的市场。":
     "The category table: each category's market count, 24-hour volume and share, open interest (both against 24 hours earlier), up/down count, large trades, smart-money holdings and top market by volume.",
-  "一个品类一页：六格指标，这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、近 7 天结算的市场、二级品类和总表预览。":
-    "One page per category: six figures, plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the markets settled in the last 7 days, the subcategories and a preview of the table.",
+  "一个品类一页：六格指标，这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、成交额历史（每天单笔 ≥$2k 的成交，分三档）、近 7 天结算的市场、二级品类和总表预览。":
+    "One page per category: six figures, plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the volume history (fills of $2k or more each day, in three tiers), the markets settled in the last 7 days, the subcategories and a preview of the table.",
   "在品类表上点表头排序，点品类的名字打开它自己的一页。首页「品类资金分布」右上角的「品类看板」也到这里。":
     "Click a header in the category table to sort, and a category name to open its own page. “Category boards” at the top right of Money by category on the home page leads here too.",
   "在品类页的页头下面点另一个品类，直接换过去；这不会改你在首页和总表上选的品类。":
     "Under the heading of a category page, click another category to switch straight to it; this does not change the category you picked on the home page and in All markets.",
-  "筛选条上的「时间窗」和「最小金额」管异动榜、热力图、动作流和总表预览；最上面的六格、聪明钱持仓、近期结算和二级品类一直是这个品类 24 小时的全部。":
-    "“Window” and “Minimum size” on the filter bar govern Movers, the heat map, the Whale feed and the table preview; the six figures at the top, smart-money holdings, recent settlements and subcategories always cover the whole category over 24 hours.",
+  "筛选条上的「时间窗」和「最小金额」管异动榜、热力图、动作流和总表预览；最上面的六格、聪明钱持仓、近期结算和二级品类一直是这个品类 24 小时的全部，成交额历史用它自己的近 30 天 / 近 90 天 / 全部。":
+    "“Window” and “Minimum size” on the filter bar govern Movers, the heat map, the Whale feed and the table preview; the six figures at the top, smart-money holdings, recent settlements and subcategories always cover the whole category over 24 hours, and the volume history has its own 30 days / 90 days / All switch.",
   "点市场名在新标签页打开它的市场卡；「看全部」带着这个品类去全市场总表或日历。":
     "Click a market name to open its market card in a new tab; the “See all” links carry the category to All markets or the calendar.",
   "只算成交最大的 1,000 个市场，所以每个品类的合计都比 Polymarket 官网上这个品类的全部小。":
     "Only the 1,000 markets with the most volume count, so each category's totals are smaller than the whole category on Polymarket's own site.",
   "「较 24h 前」显示「—」是还没有 24 小时前的读数可比，不是没变。":
     "A “—” under “vs 24h ago” means there is no reading from 24 hours earlier to compare with yet, not that nothing changed.",
+  "成交额历史里的品类跟着事件走：事件还没查到品类的市场不算进任何品类，所以几个品类加起来可能比全站少一点。":
+    "In the volume history the category follows the event: a market whose event has no category yet counts toward none, so the categories can add up to slightly less than the whole site.",
   "近期结算里的「≥」是下限：上游只列输的一边前 100 名持有人，名单满了就可能还有更多人。":
     "A “≥” in Recent settlements is a lower bound: the upstream lists only the losing side's top 100 holders, so a full list may leave more out.",
   "品类页的地址就是品类的名字（比如 /category/sports），可以直接收藏或发给别人。":

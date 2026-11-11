@@ -8,6 +8,10 @@
 //
 // oneSided:只有朝上的一种(结算清零页的清零成本)。零线落在最底下,柱子用满整格的高度,
 // sell 不看;buy 是 null 的段照样断开。
+//
+// stack(只在 oneSided 时看):一根柱从下往上分成几截(成交额历史按单笔金额分的三档),各截
+// 按金额占 buy 的比例分这根柱的高度,截与截之间留一像素的缝(那一截高过两像素才留)。
+// 是 0 的那一截不画。
 
 import { xScale } from "./levelGeometry";
 
@@ -19,6 +23,8 @@ export interface FlowBarPeriod {
   sell: number | null;
   /** 这一段只读到了一部分:数是下限。 */
   partial?: boolean;
+  /** oneSided 才看:这根柱从下往上分成的几截(美元),加起来是 buy。 */
+  stack?: readonly number[];
 }
 
 export interface FlowBarsLayout {
@@ -44,6 +50,11 @@ export interface FlowBar {
   /** 卖出那一截:从零线往下 h 像素;没有是 0。 */
   sellH: number;
   partial: boolean;
+  /**
+   * 给了 stack 的段:各截从 y 往下 h 像素,和 stack 一一对应(从下往上);是 0 的那一截 h 是 0。
+   * 加起来(连同截间的缝)就是 buyY…零线那一整根。
+   */
+  segs?: { y: number; h: number }[];
 }
 
 export interface FlowBarsGeometry {
@@ -103,6 +114,9 @@ export function flowBarsGeometry(
       buyH: r1(buyH),
       sellH: r1(sellH),
       partial: p.partial === true,
+      ...(one && p.stack && p.stack.length > 0
+        ? { segs: stackSegs(p.stack, mid, buyH) }
+        : {}),
     });
   });
 
@@ -117,6 +131,32 @@ export function flowBarsGeometry(
     max,
     bars,
   };
+}
+
+/**
+ * 一根朝上的柱(从 base 往上 height 像素)按 parts 的比例从下往上切成几截。最上面那一截以外,
+ * 高过两像素的截顶上让出一像素当缝。parts 全是 0(或者 height 是 0)就都是 0。
+ */
+export function stackSegs(
+  parts: readonly number[],
+  base: number,
+  height: number,
+): { y: number; h: number }[] {
+  const total = parts.reduce((s, v) => s + Math.max(0, v), 0);
+  if (!(total > 0) || !(height > 0))
+    return parts.map(() => ({ y: base, h: 0 }));
+  let top = -1;
+  parts.forEach((v, k) => {
+    if (v > 0) top = k;
+  });
+  let y = base;
+  return parts.map((v, k) => {
+    const raw = v > 0 ? (v / total) * height : 0;
+    y -= raw;
+    if (raw === 0) return { y: r1(y), h: 0 };
+    const gap = k < top && raw > 2 ? 1 : 0;
+    return { y: r1(y + gap), h: r1(raw - gap) };
+  });
 }
 
 /**

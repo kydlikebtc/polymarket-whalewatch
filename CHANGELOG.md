@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Volume history (「成交额历史」)
+
+Step G13 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's daily volume
+bars split by order size. Since late August 2026 the engine has rolled up every fill of $2,000 or more into one row per
+market and UTC day (`market_daily`, the base of `/pulse`), with its $2k–10k and ≥ $50k parts, but no page showed that
+history. Same machine, same process, same SQLite file: no new table, column or loop, and no upstream request. Nothing
+here changes a published number, and nothing in it is a signal.
+
+- **Three places.** `/pulse` gains a site-wide chart under its four headline readings, each category page one for
+  the category above its recent settlements, and the market card a last section, 09 成交额历史, read as soon as the
+  card opens.
+- **One bar a day, three tiers.** Each bar is a UTC day of fills of $2,000 or more, stacked from the bottom: ≥ $50k
+  (whales), $10k–50k and $2k–10k, in three greys because volume has no direction. Above it: the range's total, the
+  daily average (for a market, the days with fills), the ≥ $50k share and the latest day against the average of the 7
+  days before it. 近 30 天, 近 90 天 and 全部 when the history is longer than the range; it opens on the shortest range
+  with any fill.
+- **Unknown is not zero.** A day the engine did not roll up has no bar and its tooltip says unknown; a day whose
+  window did not cover the whole day is drawn lighter and its amounts are lower bounds; the note under the chart
+  counts both. A day with a roll-up and no such fill has no bar either, and its tooltip says that instead. The caveat
+  says this is fills of $2,000 or more, not all volume.
+- **What it counts.** 5- and 15-minute up/down markets are included, with their own line in the tooltip. A category
+  follows the event, as on the category pages, so a market whose event has no category yet counts in none. A
+  market's chart starts on its first day with such a fill.
+- **Under it.** `lib/volumeHistory.ts` reads `market_daily` only. `/api/volume` (the site, or `?cat=`) and
+  `/api/market/[conditionId]/volume` keep 10-minute reads and packed responses (about 10.6 KB, 2.3 KB gzipped, for 77
+  days), cacheable for 5 minutes, with the dashboard routes' limiter (60 a minute per IP, 600 globally) and the market
+  card's per-subject one. `FlowBars` gains stacked segments in its one-sided mode.
+- **Phones.** On `FlowBars` a tap's reading now stays until focus leaves the chart instead of vanishing as the finger
+  lifts, and a scroll that starts on the chart clears it; the tooltip is kept inside the whole chart rather than the
+  plot, so on a 320 px screen it no longer runs out of the card. This applies to `/flow` and `/wipeouts` too. On
+  `/pulse`, the "Data through … accumulated" tag in the header wraps instead of widening the page at 320 px in English,
+  which it did before.
+- **Docs.** `/guide` and `/docs` (with English) for `/pulse`, the category pages and the market card (now nine
+  sections), the `/pulse` page description, ARCHITECTURE.md (the read layer, the size note, the limiter list, the
+  module list, the dictionary shard count), DESIGN.md (a section on the chart), both READMEs.
+
+**No new page, loop or table; two new endpoints.** The suite is now 5264 tests across 415 files.
+
 ### 2026-11-11 — Holder cost distribution on the market card (「持有人成本分布」)
 
 Step G8 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's liquidation

@@ -15,7 +15,10 @@ import {
   type HeatPage,
   type HeatTile,
 } from "./heatmapRules";
-import { MARKET_DAILY_LAST_DAY_KEY } from "./marketDaily";
+import {
+  MARKET_DAILY_LAST_DAY_KEY,
+  MARKET_DAILY_SHORT_SQL,
+} from "./marketDaily";
 import { buildMarketsBoard } from "./marketsBoard";
 import {
   CAT_SNAPSHOT_WITHIN_SEC,
@@ -64,10 +67,7 @@ import { filterCatKey } from "./siteFilterRules";
 // 只是展示和研究读数:不写 alerts,不进战绩、评分、信号总线和推送。
 
 /** 每日聚合里认出来的短周期盘:slug 是 5 分钟、15 分钟涨跌盘的形状(lib/updown/slugs.ts)。 */
-const SHORT_SLUG_SQL = `(COALESCE(d.slug, '') GLOB '*-updown-5m-*'
-    OR COALESCE(d.slug, '') GLOB '*-updown-15m-*'
-    OR COALESCE(d.event_slug, '') GLOB '*-updown-5m-*'
-    OR COALESCE(d.event_slug, '') GLOB '*-updown-15m-*')`;
+const SHORT_SLUG_SQL = MARKET_DAILY_SHORT_SQL;
 /**
  * 日线的成交只看截止时刻不早于这一段开头再往前这么多天的市场:过了截止日还在交易的
  * 市场(等结算、争议)也算进来,又不用每次把一整年的字典都翻一遍。
