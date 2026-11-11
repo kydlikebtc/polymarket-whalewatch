@@ -98,6 +98,10 @@ describe("strategy_signals 表与 push_enabled 列", () => {
   it("老库(建表时无 push_enabled)经 openDb 后由 ALTER 补齐", () => {
     // :memory: 新库永远走 CREATE TABLE,测不到 ALTER 路径(follow.db.test.ts
     // 记录过同一陷阱)—— 用文件库先造旧形状再 openDb。
+    // 文件库要真落盘:造旧库、openDb 全量建表、关库时的检查点一共十来次 fsync,
+    // 快慢看机器的磁盘。本机整套一起跑这条也就 40 ms,2026-11-11 CI 上却有一轮
+    // 整条超过了默认的 5 秒(同步测试跑完才判超时),同一轮其余 5,291 个都过了。
+    // 这里断言的是迁移结果,不是速度,所以超时放宽到 30 秒。
     const dir = mkdtempSync(join(tmpdir(), "sigdb-"));
     const path = join(dir, "legacy.sqlite");
     const legacy = new Database(path);
@@ -114,7 +118,7 @@ describe("strategy_signals 表与 push_enabled 列", () => {
     expect(cols).toContain("push_enabled");
     db.close();
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 30_000);
 });
 
 describe("recordStrategySignal 写入与幂等", () => {
