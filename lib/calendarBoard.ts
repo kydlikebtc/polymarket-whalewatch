@@ -131,25 +131,33 @@ function gammaPhase(status: string | null): SettlingPhase | null {
   return null;
 }
 
-interface Settle {
+export interface Settle {
   phase: SettlingPhase;
+  /** 本站查的那一行;阶段读自 gamma 时是 null。 */
   stored: StoredSettlement | null;
 }
 
-/** 一个市场现在在不在结算中、在哪一档。本站查到已结算就不算,gamma 再怎么说也不算。 */
-function settleOf(
-  r: BoardRow,
+/**
+ * 一个市场现在在不在结算中、在哪一档。本站查到已结算就不算,gamma 再怎么说也不算。
+ * /yield 的尾盘表也用它(lib/yieldBoard.ts),两页说的是同一个进度。
+ */
+export function settleOf(
+  conditionId: string,
+  umaStatus: string | null,
   states: ReadonlyMap<string, StoredSettlement>,
   nowSec: number,
 ): Settle | null {
-  const w = watchedPhase(states.get(r.conditionId.toLowerCase()), nowSec);
+  const w = watchedPhase(states.get(conditionId.toLowerCase()), nowSec);
   if (w === "resolved") return null;
   if (w) return { phase: w.phase as SettlingPhase, stored: w };
-  const g = gammaPhase(r.umaStatus);
+  const g = gammaPhase(umaStatus);
   return g ? { phase: g, stored: null } : null;
 }
 
-function verdictOf(s: StoredSettlement | null): SettlingMarket["verdict"] {
+/** 那份提议是第几个结果(0、1),五五开是 "split";读不出,或者阶段读自 gamma,是 null。 */
+export function verdictOf(
+  s: StoredSettlement | null,
+): SettlingMarket["verdict"] {
   const v = s?.verdict;
   if (!v) return null;
   return v.kind === "split" ? "split" : v.index;
@@ -173,7 +181,7 @@ export function calendarFromRows(
   const settling: SettlingMarket[] = [];
   for (const r of rows) {
     if (r.shortWindow) continue;
-    const settle = settleOf(r, states, nowSec);
+    const settle = settleOf(r.conditionId, r.umaStatus, states, nowSec);
     const oi = r.negRisk ? null : roundOrNull(r.oi);
     if (settle) {
       settling.push({

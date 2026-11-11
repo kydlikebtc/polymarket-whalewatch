@@ -53,6 +53,15 @@ import type { DB } from "./db";
 //     是普通写法(TEXT 的 condition_id,按结算时间一个索引),一直留。
 //   - settle_wipeout_loser 是每个市场清零成本最多的 10 个钱包。按 (closed_at,
 //     wipeout_id, rank) 聚:按天读是一段连续的扫描,清理是从表头按时间整段删。留 400 天。
+//   - market_latest 的 token0 / token1 是两个结果在 CLOB 上的 token id(行情快照写);
+//     book_* 是领先那一边的卖一盘口(第三期 ④ 尾盘年化那条循环写,lib/tailBooks.ts):
+//     读的时刻、读的是哪一边(0 / 1)、最优卖价、最优卖价上挂的钱、往上 1 美分以内挂的钱
+//     (美元)。行情快照的写入不碰 book_*,和 oi / oi_at 一样。
+//   - neg_risk_sum 是负风险事件的价格加总(第三期 ④,lib/negRiskSums.ts):一行 = 一个事件
+//     里的一组互斥结果(grp 是 gamma 的 negRiskMarketID,没有时是 ''),每 10 分钟读一次
+//     24h 成交最大的 150 个负风险事件。卖一、买一、展示价各自的加总和两边的吃单手续费,
+//     还有这一组几个结果、几个有报价、几个还没开放。两个小时没再读到的行删掉,所以它
+//     有界(一两百行),用普通写法。
 //
 // 都是上游不给历史的读数:5 分钟快照卷进小时线之后才删,小时线、日线、分品类、全站这
 // 几张删了就补不回来。只给展示页和数据接口读,不进战绩、评分、信号和推送。
@@ -179,7 +188,14 @@ export function initializeSeriesSchema(db: DB): void {
       fee_rate REAL,
       fee_exponent REAL,
       fee_type TEXT,
-      uma_status TEXT
+      uma_status TEXT,
+      token0 TEXT,
+      token1 TEXT,
+      book_at INTEGER,
+      book_side INTEGER,
+      book_ask REAL,
+      book_ask_usd REAL,
+      book_depth_usd REAL
     );
     CREATE INDEX IF NOT EXISTS idx_market_latest_seen ON market_latest(seen_at);
     CREATE TABLE IF NOT EXISTS series_flow_1h (
@@ -233,5 +249,50 @@ export function initializeSeriesSchema(db: DB): void {
       both_sides INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (closed_at, wipeout_id, rank)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS neg_risk_sum (
+      event_slug TEXT NOT NULL,
+      grp TEXT NOT NULL,
+      read_at INTEGER NOT NULL,
+      title TEXT,
+      augmented INTEGER NOT NULL DEFAULT 0,
+      markets INTEGER NOT NULL,
+      quoted INTEGER NOT NULL,
+      inactive INTEGER NOT NULL,
+      mid REAL,
+      ask REAL,
+      bid REAL,
+      fee_ask REAL,
+      fee_bid REAL,
+      lead_label TEXT,
+      lead_price REAL,
+      vol24 REAL,
+      oi REAL,
+      end_ts INTEGER,
+      PRIMARY KEY (event_slug, grp)
+    );
   `);
+  // 第三期 ④ 给 market_latest 加的列,老库补上。先看表结构:稳态下这一步只读。
+  const have = new Set(
+    (
+      db.prepare("PRAGMA table_info(market_latest)").all() as {
+        name: string;
+      }[]
+    ).map((c) => c.name),
+  );
+  for (const [name, type] of LATEST_ADDED_COLUMNS) {
+    if (!have.has(name)) {
+      db.exec(`ALTER TABLE market_latest ADD COLUMN ${name} ${type}`);
+    }
+  }
 }
+
+/** 第三期 ④(2026-11-11)以后才有的 market_latest 列:建表语句里有,老库靠补列。 */
+export const LATEST_ADDED_COLUMNS: readonly (readonly [string, string])[] = [
+  ["token0", "TEXT"],
+  ["token1", "TEXT"],
+  ["book_at", "INTEGER"],
+  ["book_side", "INTEGER"],
+  ["book_ask", "REAL"],
+  ["book_ask_usd", "REAL"],
+  ["book_depth_usd", "REAL"],
+];

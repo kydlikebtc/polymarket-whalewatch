@@ -21,6 +21,12 @@ import {
   WIPEOUT_RUN_KEY,
   type WipeoutGap,
 } from "./settleWipeout";
+import {
+  readYieldRun,
+  YIELD_LABELS,
+  YIELD_STALE_AFTER_SEC,
+  type YieldRun,
+} from "./yieldSweep";
 
 // 行情快照的运行读数(/manage「健康度」页那张卡,Coinglass 方向第一期,2026-11-10)。
 //
@@ -34,6 +40,9 @@ import {
 //
 // 第一期 ③ 加了一块:结算清零记录近 24 小时记了几个市场、多少成本,记录从哪里开始、中间
 // 缺不缺(lib/settleWipeout.ts)。
+//
+// 第三期 ④ 又加一块:尾盘年化与加总偏离那条循环最近一轮读了多少个负风险事件、多少个
+// 盘口(lib/yieldSweep.ts),它的两个上游标签也算进下面的调用数。
 //
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
 // 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
@@ -178,6 +187,10 @@ export interface SeriesStatus {
   wipeoutStale: boolean;
   /** 近 24 小时读到名单的市场不少于 10 个,输的一侧却全都没有持有人。 */
   wipeoutEmpty: boolean;
+  /** 尾盘年化与加总偏离那条循环的最近一轮;null = 还没跑过。 */
+  yieldRun: YieldRun | null;
+  /** 跑成过,但超过 40 分钟没有再跑成一轮。 */
+  yieldStale: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -297,7 +310,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?)
+          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?)
           GROUP BY label ORDER BY label`,
     )
     .all(
@@ -307,10 +320,12 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       HOURLY_OI_LABEL,
       WIPEOUT_LIST_LABEL,
       WIPEOUT_HOLDERS_LABEL,
+      ...YIELD_LABELS,
     ) as SeriesStatus["upstream"];
   const oi = readOiStatus(db, nowSec);
   const flow = readFlowStatus(db, nowSec);
   const wipeout = readWipeoutStatus(db, nowSec);
+  const yieldRun = readYieldRun(db);
   const recentSweeps = (
     db
       .prepare(
@@ -367,6 +382,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     wipeoutEmpty:
       wipeout.markets24h - wipeout.unreadable24h >= WIPEOUT_EMPTY_MIN_MARKETS &&
       wipeout.withHolders24h === 0,
+    yieldRun,
+    yieldStale:
+      yieldRun?.lastOkAt != null &&
+      nowSec - yieldRun.lastOkAt > YIELD_STALE_AFTER_SEC,
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,

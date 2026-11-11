@@ -207,6 +207,37 @@ export function wipeoutLine(
   return `${head}${day}${last}${since}每 10 分钟查一次新结算的市场。`;
 }
 
+/** 尾盘年化与加总偏离那条循环(/yield)最近一轮读了多少。 */
+export function yieldLine(r: SeriesStatus["yieldRun"], nowSec: number): string {
+  const head = "尾盘年化与加总偏离（/yield 的两张表，每 10 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const sums =
+    r.events === 0
+      ? "没有要读的负风险事件（行情快照最近两轮一行都没有）"
+      : `负风险事件读到 ${count(r.eventsRead)} / ${count(r.events)} 个，记下 ${count(r.groups)} 组加总` +
+        (r.sumFailed > 0 ? `，${count(r.sumFailed)} 批没读到` : "");
+  const books =
+    r.candidates === 0
+      ? "没有要读盘口的尾盘市场"
+      : `尾盘市场的卖一盘口读到 ${count(r.books)} / ${count(r.candidates)} 个` +
+        (r.emptyBooks > 0 ? `（${count(r.emptyBooks)} 个没人挂卖单）` : "") +
+        (r.bookFailed > 0 ? `，${count(r.bookFailed)} 个没读到` : "") +
+        (r.noToken > 0 ? `，${count(r.noToken)} 个没有 token` : "");
+  const late = r.timedOut ? "；超过 4 分半没读完，后面的这一轮没读" : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没跑成过一轮。"
+      : r.lastOkAt !== r.startedAt
+        ? `这一轮一样都没读到，上一次跑成是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${sums}；${books}${late}。${ok}`;
+}
+
 /** 这条循环近 24 小时问了上游几次、被限流几次。 */
 export function upstreamLine(u: SeriesStatus["upstream"]): string {
   if (u.length === 0) return "近 24 小时还没有这条循环的上游调用记录。";

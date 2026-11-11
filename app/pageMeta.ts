@@ -45,6 +45,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "What ends and which games start on Polymarket over the next 7 days, by day and by open interest, and which markets are in their UMA challenge period or disputed right now. Polymarket 往后 7 天要截止的市场、要开赛的比赛,和正在结算的市场。",
   },
+  "/yield": {
+    title: "Endgame yield & set sums — 尾盘年化与加总偏离",
+    description:
+      "Polymarket markets whose leading side is at 90¢ or more: what buying at the ask and holding to resolution pays after fees, as an annual rate; and how far buying or selling every outcome of a negative-risk event lands from $1. 快定局的市场按卖一买进到结算的年化,和负风险事件买齐、卖齐与 $1 的偏离。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:

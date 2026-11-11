@@ -58,6 +58,7 @@ function gammaRow(n: number, over: Record<string, unknown> = {}): GammaRow {
     feeType: "politics_fees",
     feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 },
     umaResolutionStatuses: "[]",
+    clobTokenIds: `["${7000 + n}1", "${7000 + n}2"]`,
     events: [
       {
         id: `e${n}`,
@@ -169,7 +170,21 @@ describe("parseSnapshotRow", () => {
       feeExponent: 1,
       feeType: "politics_fees",
       umaStatus: "",
+      token0: "70011",
+      token1: "70012",
     });
+  });
+
+  it("两个结果的 token id:字符串化的数组、真数组都读;不是两个、不是数字串的不认", () => {
+    const tokens = (clobTokenIds: unknown) => {
+      const r = parseSnapshotRow(gammaRow(4, { clobTokenIds }))!;
+      return [r.token0, r.token1];
+    };
+    expect(tokens(["111", "222"])).toEqual(["111", "222"]);
+    expect(tokens('["111", "0x22"]')).toEqual(["111", null]);
+    expect(tokens('["111", "222", "333"]')).toEqual([null, null]);
+    expect(tokens(undefined)).toEqual([null, null]);
+    expect(tokens("not json")).toEqual([null, null]);
   });
 
   it("上游没带的键是 null,不是 0(涨跌字段、买一都见过缺的)", () => {
@@ -766,6 +781,38 @@ describe("runMarketSweep", () => {
         subcategory: null,
         oi: null,
         oi_at: null,
+      },
+    ]);
+    db.close();
+  });
+
+  it("token 两列跟着每一轮写;盘口那几列(尾盘那条循环写的)从不碰", async () => {
+    const db = openDb(":memory:");
+    await sweep(db, fakeList([[gammaRow(1)]], false), T0 + 25);
+    db.prepare(
+      `UPDATE market_latest SET book_at = ?, book_side = 0, book_ask = 0.97,
+              book_ask_usd = 1200, book_depth_usd = 5400 WHERE condition_id = ?`,
+    ).run(T0 + 200, cid(1));
+    await sweep(
+      db,
+      fakeList([[gammaRow(1, { clobTokenIds: '["91", "92"]' })]], false),
+      T0 + 325,
+    );
+    expect(
+      all(
+        db,
+        `SELECT token0, token1, book_at, book_side, book_ask, book_ask_usd, book_depth_usd
+           FROM market_latest`,
+      ),
+    ).toEqual([
+      {
+        token0: "91",
+        token1: "92",
+        book_at: T0 + 200,
+        book_side: 0,
+        book_ask: 0.97,
+        book_ask_usd: 1200,
+        book_depth_usd: 5400,
       },
     ]);
     db.close();

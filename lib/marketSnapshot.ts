@@ -71,6 +71,12 @@ const SWEEP_PARAMS: GammaParams = {
 };
 
 const CID_RE = /^0x[0-9a-f]{64}$/;
+const TOKEN_RE = /^[0-9]{1,80}$/;
+
+const tokenId = (v: unknown): string | null => {
+  const s = typeof v === "number" ? String(v) : v;
+  return typeof s === "string" && TOKEN_RE.test(s) ? s : null;
+};
 
 export const sweepSlot = (sec: number): number =>
   Math.floor(sec / SWEEP_STEP_SEC) * SWEEP_STEP_SEC;
@@ -123,6 +129,9 @@ export interface SnapshotRow {
    * null = 这一行看不出来。
    */
   umaStatus: string | null;
+  /** 两个结果在 CLOB 上的 token id(十进制的数字串);认不出是 null。尾盘那条循环拿它读盘口。 */
+  token0: string | null;
+  token1: string | null;
 }
 
 const text = (v: unknown): string | null =>
@@ -191,6 +200,7 @@ export function parseSnapshotRow(row: GammaRow): SnapshotRow | null {
   const event: GammaRow = isRow(events[0]) ? events[0] : {};
   const outcomes = gammaJsonArray(row.outcomes);
   const prices = gammaJsonArray(row.outcomePrices);
+  const tokens = gammaJsonArray(row.clobTokenIds);
   const lastTrade = unitPrice(row.lastTradePrice);
   const slug = text(row.slug);
   const eventSlug = text(event.slug);
@@ -241,6 +251,9 @@ export function parseSnapshotRow(row: GammaRow): SnapshotRow | null {
     feeExponent: fee?.exponent ?? null,
     feeType: text(row.feeType),
     umaStatus: umaStatusOf(row),
+    // 两个结果、两个 token 才对得上号;形状不对的不认。
+    token0: tokens.length === 2 ? tokenId(tokens[0]) : null,
+    token1: tokens.length === 2 ? tokenId(tokens[1]) : null,
   };
 }
 
@@ -441,10 +454,13 @@ const LATEST_COLUMNS = [
   "fee_exponent",
   "fee_type",
   "uma_status",
+  "token0",
+  "token1",
 ] as const;
 
 // 分类只在这一轮知道的时候才盖掉旧值:分类缓存还没有这个事件时,上一轮(或补查)写下
-// 的分类留着。oi / oi_at 不在这张单子里,这里从不碰它们(逐小时未平仓量那条循环写)。
+// 的分类留着。oi / oi_at 不在这张单子里,这里从不碰它们(逐小时未平仓量那条循环写);
+// book_* 也不在(尾盘年化那条循环写,lib/tailBooks.ts)。
 const LATEST_UPSERT = `
   INSERT INTO market_latest (${LATEST_COLUMNS.join(", ")})
   VALUES (${LATEST_COLUMNS.map(() => "?").join(", ")})
@@ -643,6 +659,8 @@ export async function runMarketSweep(
         r.feeExponent,
         r.feeType,
         r.umaStatus,
+        r.token0,
+        r.token1,
       );
     }
   });

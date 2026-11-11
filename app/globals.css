@@ -597,6 +597,17 @@ p {
     font-size: 18px;
   }
 }
+/* 320px 级手机：字标、时钟、搜索钮、菜单钮一行比屏幕宽 12px，每一页都多出一截横向
+   滚动（2026-11-11 量的）。字标再小一号、各项间距收到 6px 之后，320px 宽时菜单钮的
+   右边离屏幕边还有 8px。 */
+@media (max-width: 340px) {
+  .topbar__inner {
+    gap: 6px;
+  }
+  .topbar__brand {
+    font-size: 16px;
+  }
+}
 
 .topbar__nav {
   display: flex;
@@ -4165,6 +4176,13 @@ body:has(.ds-main--wide) {
   .dt__sort {
     display: inline-flex;
     flex: 1 1 auto;
+    /* 下拉跟着这一行缩:选项可以比 320px 手机放得下的长(/markets 和首页全市场总表的
+       「量比（24h 成交 ÷ 7 日日均）」),不缩的话整页宽出 25px(2026-11-11 量的)。 */
+    min-width: 0;
+  }
+  .dt__sort > label,
+  .dt__sort .dt__select {
+    min-width: 0;
   }
   .dt__density {
     display: none;
@@ -5069,4 +5087,36 @@ button.heat__group-head:focus-visible {
 /* 近期结算:和异动榜一样的一行,只是没有名次那一格。 */
 .mv-row--norank {
   grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* =====================================================================
+   尾盘年化与加总偏离(/yield,Coinglass 方向第三期 ④ G16 + G17,2026-11-11)。
+   两张表各占一段,和日历一样。年化、偏离这些数不带涨跌色(它们不是价格的方向):
+   值得看的用加粗的正文色,扣费以后没剩的用淡色。
+   ===================================================================== */
+.yd-section {
+  margin-bottom: var(--s-5);
+}
+.yd-strong {
+  color: var(--ww-text);
+  font-weight: 600;
+}
+.yd-faint {
+  color: var(--ww-text-faint);
+}
+/* 领先的结果名可能很长:最多两行,全名在悬停提示里(同日历的 .cal-lead)。 */
+.yd-lead {
+  max-width: 200px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 640px) {
+  .yd-section {
+    margin-bottom: var(--s-4);
+  }
+  .yd-lead {
+    max-width: none;
+  }
 }
