@@ -36,6 +36,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/selftest", priority: 0.7 },
   { path: "/pulse", priority: 0.7 },
   { path: "/combos", priority: 0.6 },
+  // 鲸鱼排行(Coinglass 方向第三期 G19):池内钱包和 Polymarket 自己的盈利榜。
+  { path: "/whales", priority: 0.7 },
   { path: "/calibration", priority: 0.6 },
   { path: "/alerts", priority: 0.6 },
   { path: "/glossary", priority: 0.6 },

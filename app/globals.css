@@ -5150,3 +5150,22 @@ button.heat__group-head:focus-visible {
     max-width: none;
   }
 }
+
+/* =====================================================================
+   鲸鱼排行(/whales,Coinglass 方向第三期 ⑥ G19,2026-11-11)。表上面一排切换(池内钱包
+   和四张官方榜),窄屏放不下就折成两行;小屏把按钮的左右留白收窄一点。
+   ===================================================================== */
+.wh-views {
+  margin-bottom: var(--s-4);
+}
+/* 一个池内钱包上了哪几张官方榜:几个小标签,放不下就折行。 */
+.wh-ranks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+@media (max-width: 400px) {
+  .wh-views .ds-segmented > button {
+    padding: 0 var(--s-2);
+  }
+}

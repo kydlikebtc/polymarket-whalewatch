@@ -238,6 +238,43 @@ export function yieldLine(r: SeriesStatus["yieldRun"], nowSec: number): string {
   return `${head}${when}；${sums}；${books}${late}。${ok}`;
 }
 
+const BOARD_NAME: Record<string, string> = {
+  day: "日榜",
+  week: "周榜",
+  month: "月榜",
+  all: "总榜",
+};
+
+/** 官方盈利榜那条循环(/whales 的四张官方榜)最近一轮读到了哪几张。 */
+export function boardsLine(
+  r: SeriesStatus["boardsRun"],
+  nowSec: number,
+): string {
+  const head = "官方盈利榜（/whales 的四张官方榜，每 10 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const names = (ps: string[]) => ps.map((p) => BOARD_NAME[p] ?? p).join("、");
+  const read =
+    r.ok.length > 0
+      ? `读到${names(r.ok)}，共 ${count(r.rows)} 行`
+      : "一张都没读到";
+  const failed =
+    r.failed.length > 0 && r.ok.length > 0
+      ? `；${names(r.failed)}这一轮没读到`
+      : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读到过。"
+      : r.lastOkAt !== r.startedAt
+        ? `上一次读到是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${read}${failed}。${ok}`;
+}
+
 /** 这条循环近 24 小时问了上游几次、被限流几次。 */
 export function upstreamLine(u: SeriesStatus["upstream"]): string {
   if (u.length === 0) return "近 24 小时还没有这条循环的上游调用记录。";

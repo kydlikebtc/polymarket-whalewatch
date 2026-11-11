@@ -898,4 +898,29 @@ export const DICT_DOCS: Record<string, string> = {
     "For one row per market, use All markets; its “By event” view also groups the markets in that table (their totals, plus the whole event's volume and open interest), but without the leading outcome or the set-sum gap.",
   "搜索词和排序写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
+  // -------- 鲸鱼排行(/whales,2026-11-11)。节名的译文在 whales 分片。
+  "谁最会赚钱？本站跟着的是哪些钱包？":
+    "Who makes the most money? Which wallets does this site follow?",
+  "谁最会赚钱：本站聪明钱池按评分排，也能看 Polymarket 自己的盈利榜，榜上每个钱包本站跟没跟踪。":
+    "Who makes the most money: this site's smart-money pool ranked by score, plus Polymarket's own profit boards, with whether this site tracks each wallet on them.",
+  "池内钱包：本站聪明钱池里的每个钱包，评分、近 7 天和近 30 天的盈亏、历史净盈亏和全口径盈亏、胜率、ROI、当前敞口和主攻品类，还有它上了哪几张官方榜。":
+    "Pool wallets: every wallet in this site's smart-money pool, with its score, P/L over the last 7 and 30 days, net and all-in P/L to date, win rate, ROI, exposure and main category, and which official boards it is on.",
+  "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行标出本站怎么看这个钱包（白名单、池内、候选、没跟踪）和评分，池内的再带上敞口和主攻品类。":
+    "Official boards: the top 100 of Polymarket's own daily, weekly, monthly and all-time profit boards, each row marked with how this site sees the wallet (whitelist, in pool, candidate, not tracked) and its score; pool wallets also show exposure and main category.",
+  "最上面四格跟着这一档变：池内钱包是钱包数、敞口合计、近 7 天赚和亏的钱包数、上了官方榜的钱包数；官方榜是榜上钱包、在本站池子里的、候选和盈利合计。":
+    "The four figures at the top follow the view: for pool wallets, the number of wallets, total exposure, how many are up and down over 7 days, and how many are on an official board; for an official board, the wallets on it, how many are in this site's pool, the candidates and total profit.",
+  "用表上面的切换选看池内钱包还是日、周、月、总榜；点表头换排序，池内钱包默认按评分，官方榜按名次。":
+    "Use the switch above the table to pick pool wallets or the daily, weekly, monthly or all-time board; click a header to change the sort: pool wallets sort by score by default, official boards by rank.",
+  "工具条上的搜索框搜名字，或者输 0x 开头的地址；顶栏下面筛选条里的「品类」按主攻品类筛池内钱包。":
+    "The search box on the toolbar finds a name, or an address if you type one starting 0x; “Category” on the filter bar under the top bar filters pool wallets by main category.",
+  "点钱包在新标签页打开钱包档案，看它的持仓、战绩和最近成交。":
+    "Click a wallet to open its dossier in a new tab, with its positions, track record and recent trades.",
+  "近 7 天、近 30 天是净盈亏这段时间的变化，和战绩同一次读数；读数超过 36 小时的写着是什么时候读的，刚进池子的钱包要等下一次重读。":
+    "7 and 30 days are how much the net P/L moved over that span, in the same read as the track record; a reading older than 36 hours says when it was taken, and a wallet that just joined the pool waits for its next re-read.",
+  "当前敞口来自每小时一张的持仓快照，做市商不拍；仓太多只读到前 200 个的写成「≥」，是下限。":
+    "Exposure comes from the hourly holdings snapshot, which leaves out market makers; when only the top 200 positions were read, it is written with “≥” as a lower bound.",
+  "官方日、周、月榜的盈利是这段时间的账面变化，总榜是历史已实现盈亏；成交是份数，不是美元。官方榜不分品类。":
+    "On the official daily, weekly and monthly boards, profit is the marked change over the period; on the all-time board it is realized P/L to date. Volume is in shares, not dollars. The official boards have no categories.",
+  "看哪一档、搜索词和排序写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The view, the search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
 };

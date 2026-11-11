@@ -90,6 +90,12 @@ import {
 } from "../lib/settleWipeout";
 import { YIELD_STEP_SEC } from "../lib/yieldRules";
 import { runYieldPass, yieldLogLine, yieldNeedsWarn } from "../lib/yieldSweep";
+import {
+  BOARDS_STEP_SEC,
+  boardsLogLine,
+  boardsNeedWarn,
+  runBoardsPass,
+} from "../lib/officialBoards";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1300,6 +1306,45 @@ export function startAlertEngine(): void {
     setTimeout(yieldLoop, untilNextYieldPass());
   }
   setTimeout(yieldLoop, untilNextYieldPass(160_000));
+
+  // --- 官方盈利榜(Coinglass 方向第三期 ⑥,2026-11-11) -----------------------------
+  // /whales 的官方榜:Polymarket 全站盈利榜日、周、月、全部四张,各前 100 名,每 10 分钟
+  // 读一轮(四次 /v2/leaderboard 请求,lib/officialBoards.ts),读到一张换一张。
+  //
+  // 排在每个 10 分钟格的第 100 秒:行情快照的第一轮(第 20 秒起)平时几秒就完,逐小时未平仓
+  // 量(第 150 秒)还没开始;问的是 data-api,和 gamma 的读数不抢额度,四次请求一两秒就完。
+  // 首轮等到启动 60 秒之后的第一个这样的时刻。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:有一张榜没读到的轮次一行警告;别的每个整点后的第一轮一行。
+  const BOARDS_OFFSET_MS = 100_000;
+  const untilNextBoardsPass = (notBeforeMs = 0) => {
+    const step = BOARDS_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < BOARDS_OFFSET_MS
+        ? BOARDS_OFFSET_MS - ms
+        : step - ms + BOARDS_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastBoardsLogHour = -1;
+  async function boardsLoop() {
+    try {
+      const r = await runBoardsPass(db);
+      const hour = seriesHourOf(r.startedAt);
+      if (boardsNeedWarn(r)) {
+        console.warn(boardsLogLine(r));
+      } else if (hour !== lastBoardsLogHour) {
+        lastBoardsLogHour = hour;
+        console.log(boardsLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] official boards pass failed", e);
+    }
+    setTimeout(boardsLoop, untilNextBoardsPass());
+  }
+  setTimeout(boardsLoop, untilNextBoardsPass(60_000));
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

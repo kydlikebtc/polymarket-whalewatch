@@ -74,6 +74,7 @@ import {
   fetchMarketsTraded,
   fetchResolvedOpenPositions,
   fetchUserPnl,
+  USER_PNL_INTERVAL,
 } from "./walletStats";
 
 // 上游契约金丝雀的探针(说明见 lib/upstreamCanary.ts 文件头)。
@@ -325,6 +326,9 @@ const cacheBust = (): string =>
 
 const fmtUsd = (v: number): string =>
   `$${Math.round(v).toLocaleString("en-US")}`;
+
+/** 盈亏曲线至少跨这么多天才算一个月的窗口还在(/whales 的近 30 天要它)。 */
+const USER_PNL_MIN_SPAN_DAYS = 25;
 
 /**
  * 从大额成交流里挑夹具:最新的一笔、15 分钟以前的、标得出结果的买单(买家
@@ -752,6 +756,26 @@ const userPnlProbe: Probe = {
     }
     if (p.tradePnl != null && p.economicPnl == null) {
       c.warn("economic_pnl_null", "读不出 economic_pnl:全口径盈亏会显示 —");
+    }
+    // 窗口是一个月(interval=1m,2026-11-11 起;/whales 的近 7 天、近 30 天按它算):曲线该
+    // 跨大约 30 天。跨得太短,多半是上游不认这个窗口了(或者这个钱包是新开的)。
+    if (p.oldestTs == null || p.newestTs == null) {
+      if (c.rawRows() > 0) {
+        c.warn("user_pnl_untimed", "曲线的点读不出 timestamp:近 7 天、近 30 天会显示 —");
+      }
+    } else {
+      const days = (p.newestTs - p.oldestTs) / 86_400;
+      if (days < USER_PNL_MIN_SPAN_DAYS) {
+        c.warn(
+          "user_pnl_short",
+          `interval=${USER_PNL_INTERVAL} 的曲线只跨 ${days.toFixed(1)} 天(要 ${USER_PNL_MIN_SPAN_DAYS} 天以上):近 30 天会显示 —(也可能是新钱包)`,
+        );
+      } else {
+        const usd = (v: number | null) => (v == null ? "—" : fmtUsd(v));
+        c.info(
+          `曲线跨 ${days.toFixed(1)} 天,近 7 天 ${usd(p.pnl7d)},近 30 天 ${usd(p.pnl30d)}`,
+        );
+      }
     }
   },
 };

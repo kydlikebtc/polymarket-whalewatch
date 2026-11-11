@@ -6,6 +6,12 @@ import {
   SWEEP_STEP_SEC,
   sweepSlot,
 } from "./marketSnapshot";
+import {
+  BOARDS_LABEL,
+  BOARDS_STALE_AFTER_SEC,
+  readBoardsRun,
+  type BoardsRun,
+} from "./officialBoards";
 import { GLOBAL_OI_LABEL } from "./seriesGlobal";
 import { HOURLY_OI_LABEL, HOURLY_OI_TOP } from "./seriesOi";
 import {
@@ -43,6 +49,9 @@ import {
 //
 // 第三期 ④ 又加一块:尾盘年化与加总偏离那条循环最近一轮读了多少个负风险事件、多少个
 // 盘口(lib/yieldSweep.ts),它的两个上游标签也算进下面的调用数。
+//
+// 第三期 ⑥ 再加一块:官方盈利榜那条循环最近一轮读到了哪几张榜(lib/officialBoards.ts),
+// 它的上游标签也算进调用数。
 //
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
 // 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
@@ -191,6 +200,10 @@ export interface SeriesStatus {
   yieldRun: YieldRun | null;
   /** 跑成过,但超过 40 分钟没有再跑成一轮。 */
   yieldStale: boolean;
+  /** 官方盈利榜那条循环的最近一轮;null = 还没跑过。 */
+  boardsRun: BoardsRun | null;
+  /** 读到过,但超过 40 分钟没有再读到一张榜。 */
+  boardsStale: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -310,7 +323,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?)
+          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?, ?)
           GROUP BY label ORDER BY label`,
     )
     .all(
@@ -321,11 +334,13 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       WIPEOUT_LIST_LABEL,
       WIPEOUT_HOLDERS_LABEL,
       ...YIELD_LABELS,
+      BOARDS_LABEL,
     ) as SeriesStatus["upstream"];
   const oi = readOiStatus(db, nowSec);
   const flow = readFlowStatus(db, nowSec);
   const wipeout = readWipeoutStatus(db, nowSec);
   const yieldRun = readYieldRun(db);
+  const boardsRun = readBoardsRun(db);
   const recentSweeps = (
     db
       .prepare(
@@ -386,6 +401,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     yieldStale:
       yieldRun?.lastOkAt != null &&
       nowSec - yieldRun.lastOkAt > YIELD_STALE_AFTER_SEC,
+    boardsRun,
+    boardsStale:
+      boardsRun?.lastOkAt != null &&
+      nowSec - boardsRun.lastOkAt > BOARDS_STALE_AFTER_SEC,
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,

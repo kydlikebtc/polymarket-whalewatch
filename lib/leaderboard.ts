@@ -94,6 +94,12 @@ export async function fetchLeaderboard(opts: {
    * was.
    */
   cacheBust?: boolean;
+  /**
+   * The upstream meter's label (/manage counts calls per label). The /whales
+   * board loop passes its own (lib/officialBoards.ts) so its calls show apart
+   * from the daily seeding's and /discovery's.
+   */
+  label?: string;
 }): Promise<LeaderboardRow[]> {
   const {
     period,
@@ -101,6 +107,7 @@ export async function fetchLeaderboard(opts: {
     maxEntries = 100,
     category,
     cacheBust = false,
+    label = "fetchLeaderboard",
   } = opts;
   const filters = {
     time_period: V2_PERIOD[period],
@@ -130,7 +137,7 @@ export async function fetchLeaderboard(opts: {
       res = await fetchWithRetry(url, {
         timeoutMs: 10_000,
         headers: { "User-Agent": "polymarket-monitor" },
-        label: "fetchLeaderboard",
+        label,
       });
     } catch (e) {
       if (out.length === 0) throw e;

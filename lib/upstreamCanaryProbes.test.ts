@@ -374,7 +374,16 @@ function route(url: URL, init?: RequestInit): unknown {
       }
       if (p === "/v2/user-stats") return { data: { trades: 42 } };
       if (p === "/v2/user-pnl") {
-        return { data: { points: [{ t: NOW - 86_400, trade_pnl: 1_000, economic_pnl: 1_100 }] } };
+        // 一个月的窗口(interval=1m):跨 30 天的点。
+        return {
+          data: {
+            points: [
+              { timestamp: NOW - 31 * 86_400, trade_pnl: 400, economic_pnl: 500 },
+              { timestamp: NOW - 8 * 86_400, trade_pnl: 700, economic_pnl: 800 },
+              { timestamp: NOW - 86_400, trade_pnl: 1_000, economic_pnl: 1_100 },
+            ],
+          },
+        };
       }
       if (p === "/v2/holders") {
         if (q.get("condition") === SETTLED) return SETTLED_HOLDERS;
@@ -574,6 +583,50 @@ describe("runCanary against a fake upstream", () => {
       ["ok", "pass"],
     ]);
     expect(run.probes[0].findings[0].code).toBe("timeout");
+  });
+});
+
+describe("user-pnl(/whales 的近 7 天、近 30 天靠的一个月窗口)", () => {
+  // 周盈利榜那个探针挑出要查的钱包,所以带上它。
+  const probes = PROBES.filter((p) => p.id === "leaderboard" || p.id === "user-pnl");
+  /** 假上游,但盈亏曲线换一组点。 */
+  const withPoints = (points: unknown[]): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/v2/user-pnl") return json({ data: { points } });
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+  const run = async (f: typeof fetch) =>
+    (await runCanary({ fetch: f, probes, gapMs: 0 })).probes.find((p) => p.id === "user-pnl")!;
+
+  it("曲线跨一个月:通过,报出近 7 天和近 30 天;问的是 interval=1m", async () => {
+    const p = await run(fakeFetch);
+    expect(p.status).toBe("pass");
+    expect(p.findings.map((f) => f.code)).toEqual(["info", "info"]);
+    expect(p.findings[1].message).toBe("曲线跨 30.0 天,近 7 天 $300,近 30 天 $600");
+    const asked = p.exchanges
+      .map((e) => new URL(e.rawUrl))
+      .find((u) => u.pathname === "/v2/user-pnl");
+    expect(asked?.searchParams.get("interval")).toBe("1m");
+    expect(asked?.searchParams.get("fidelity")).toBe("1d");
+  });
+
+  it("曲线只跨一周(上游不认一个月的窗口了):提醒,近 30 天会是 —", async () => {
+    const week = Array.from({ length: 8 }, (_, i) => ({
+      timestamp: NOW - (8 - i) * 86_400,
+      trade_pnl: 100 * i,
+      economic_pnl: 100 * i,
+    }));
+    const p = await run(withPoints(week));
+    expect(p.status).toBe("warn");
+    expect(p.findings.map((f) => f.code)).toEqual(["info", "user_pnl_short"]);
+    expect(p.findings[1].message).toContain("只跨 7.0 天");
+  });
+
+  it("点读不出 timestamp:提醒", async () => {
+    const p = await run(withPoints([{ trade_pnl: 5, economic_pnl: 6 }]));
+    expect(p.status).toBe("warn");
+    expect(p.findings.map((f) => f.code)).toEqual(["info", "user_pnl_untimed"]);
   });
 });
 

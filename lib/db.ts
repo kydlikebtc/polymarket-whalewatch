@@ -26,7 +26,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, dedup_key TEXT, payload TEXT, created_at INTEGER);
     CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS wallet_age (wallet TEXT PRIMARY KEY, first_ts INTEGER, fetched_at INTEGER);
-    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER, economic_pnl REAL, wallet_income REAL);
+    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER, economic_pnl REAL, wallet_income REAL, pnl_7d REAL, pnl_30d REAL);
     CREATE TABLE IF NOT EXISTS market_meta (condition_id TEXT PRIMARY KEY, meta_json TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS event_category (event_slug TEXT PRIMARY KEY, category TEXT, subcategory TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS consensus_state (condition_id TEXT, outcome TEXT, wallet_count INTEGER, total_usd REAL, last_alert_ts INTEGER, PRIMARY KEY (condition_id, outcome));
@@ -183,6 +183,17 @@ export function openDb(path = "data.sqlite") {
     db.prepare("ALTER TABLE wallet_stats ADD COLUMN wallet_income REAL").run();
   } catch {
     // column already present
+  }
+  // ...and pnl_7d / pnl_30d (2026-11-11, Coinglass phase 3 ⑥): how much the net
+  // P/L moved over the last 7 and 30 days, from the same read (now a month-long
+  // series, lib/walletStats.pnlChangeOver). Display only (/whales), same rule:
+  // old rows read NULL until their next refresh.
+  for (const col of ["pnl_7d", "pnl_30d"]) {
+    try {
+      db.prepare(`ALTER TABLE wallet_stats ADD COLUMN ${col} REAL`).run();
+    } catch {
+      // column already present
+    }
   }
 
   // api_keys 增订阅范围(bus_types):JSON 数组,记录该 key 订阅哪些信号类型。
@@ -981,6 +992,14 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS big_win_sightings (win_key TEXT PRIMARY KEY, wallet TEXT NOT NULL, kind TEXT NOT NULL, condition_id TEXT, event_slug TEXT, title TEXT, name TEXT, pnl_usd REAL NOT NULL, cost_usd REAL NOT NULL, payout_usd REAL NOT NULL, resolved_at INTEGER NOT NULL, first_seen_at INTEGER NOT NULL, board TEXT NOT NULL, rank INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_big_win_sightings_seen ON big_win_sightings(first_seen_at);
+  `);
+  // 官方盈利榜(2026-11-11,Coinglass 方向第三期 ⑥,lib/officialBoards.ts)。一行 = 一张
+  // 榜(period:day / week / month / all,全站、按盈利排)上的一个钱包:名次、上游给的名字、
+  // 这段时间的盈亏和成交(份数,不是美元)、读到的时刻。引擎每 10 分钟读一次,每张榜读到
+  // 了就整张换掉,没读到就留着上一份,所以有界(四张 × 100 行)。只给 /whales 的官方榜
+  // 展示,可以重建(下一轮重新读),不进候选、准入、评分和推送。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS official_board (period TEXT NOT NULL, rank INTEGER NOT NULL, wallet TEXT NOT NULL, name TEXT, pnl REAL NOT NULL, volume REAL, read_at INTEGER NOT NULL, PRIMARY KEY (period, wallet));
   `);
   // 上游延迟曲线(2026-11-04,lib/upstreamLag.ts)。一行 = 引擎在这一分钟问到的
   // Polymarket Data API 自报的新鲜度:minute 是分钟桶的起点,verdict 沿用

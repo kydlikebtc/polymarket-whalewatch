@@ -32,6 +32,7 @@ import { DICT_CATEGORY } from "./category";
 import { DICT_HEATMAP } from "./heatmap";
 import { DICT_YIELD } from "./yield";
 import { DICT_EVENTS } from "./events";
+import { DICT_WHALES } from "./whales";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -66,4 +67,5 @@ export const DICT: Record<string, string> = {
   ...DICT_HEATMAP,
   ...DICT_YIELD,
   ...DICT_EVENTS,
+  ...DICT_WHALES,
 };

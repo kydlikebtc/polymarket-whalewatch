@@ -498,6 +498,39 @@ numbers come from `/api/events` (`lib/eventsBoard.ts`); the page's filtering, fi
 - **Phones.** The table folds into cards like every `DataTable`; liquidity is a minor column, off by default on a
   phone.
 
+## Whale rankings (`app/whales/`)
+
+`/whales` has five views behind one segmented control: 池内钱包, every wallet in this site's smart-money pool, and
+Polymarket's own 日榜 / 周榜 / 月榜 / 总榜, the first 100 of each. The numbers come from `/api/whales`
+(`lib/whalesBoard.ts`); the page's filtering, figures, sorts and address are `whalesView.ts` (pure and tested).
+
+- **Green and red are P&L only.** The 7-day, 30-day, net, all-in and board P&L columns use `Toned` (a change
+  under 50¢ is flat). The score, win rate, ROI, exposure and main category stay in the text color.
+- **This site's view of a board wallet is a name tag, not a state.** 白名单, 池内 and 候选 are grey `Tag`s and 没跟踪 is
+  muted text, with this site's score under the tag. Amber is kept for 做市 (a wallet that traded 1,000 or more
+  markets), which says its figures are not a directional call, and for the callouts when a board or the holdings
+  snapshot has stopped updating.
+- **`—` is no reading, and the tooltip says which.** A 7- or 30-day change that the cached reading does not have
+  yet, or a curve shorter than 30 days; no exposure because the snapshot never read the wallet (market makers are
+  not read, a new pool wallet waits for the next hour) or because it is not in the pool. An exposure read from only
+  the 200 largest positions is a lower bound and prints with `≥`.
+- **An old reading says how old it is.** A wallet's stats are refreshed on several paths, not on a timer, so when a
+  reading is more than 36 hours old the 7- and 30-day cells carry a second line (N 天前读的) and a tooltip with the
+  time; the changes run to that moment, not to now.
+- **The category filter governs the pool view only.** It matches the main category (the one holding the most of the
+  wallet's current value, its share on a second line), and a wallet with no positions is in no category; the menu
+  counts wallets. The official boards are site-wide, so on those views the filter does nothing, and the caveat says
+  so. There is no watchlist filter: the watchlist lists markets, not wallets. The view, the search box (a word that
+  starts with `0x` matches the start of an address, any other word the name) and the sort are this page's own
+  address parameters (`v`, `q`, `sort` / `dir`); a view change resets the sort, since the two tables have different
+  columns.
+- **KPIs follow the view.** The pool view counts the wallets shown, the whitelist among them, their summed exposure
+  (`≥` when any part is a lower bound), how many are up and down over 7 days and how many are on an official board;
+  a board view counts its rows, how many are in this site's pool or whitelist, the candidates and the summed profit.
+- **Phones.** Five buttons do not fit 320 px in one row, so the control wraps (`ds-segmented--wrap`, with narrower
+  padding under 400 px). Both tables fold into cards; the all-in P&L, ROI and official-board ranks of the pool view
+  and the board volume are minor columns, off by default on a phone.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or
