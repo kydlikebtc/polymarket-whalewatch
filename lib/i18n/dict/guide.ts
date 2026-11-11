@@ -283,6 +283,8 @@ export const DICT_GUIDE: Record<string, string> = {
     '"Just entered" keeps markets where every wallet on a side first bought within 7 days; "Held for long" keeps those where every wallet has held for 30 days or more. Minimum wallets can be ≥1 / ≥2 / ≥3, and markets can be searched by name.',
   "行展开看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作；点地址进钱包档案。":
     "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
+  "「按仓位」视图不加起来：每个钱包在每个市场每一边的仓一行（钱包、市场、方向、市值、均价、现价、浮盈亏、持有时长），默认市值大的在前，每一列都能排序。金额下限可选 ≥$1k / ≥$10k / ≥$50k / ≥$100k（成本和现值取大的），也能按持有时长、品类、自选和搜索词筛；两边都有仓的写着另一边多少，差不到 2 倍的标「对冲」。":
+    "The By position view does not add anything up: each wallet's position on each side of each market is a row (wallet, market, side, value, average price, current price, unrealized P&L, holding time), largest value first, and every column sorts. The amount floor can be ≥$1k / ≥$10k / ≥$50k / ≥$100k (the larger of cost and value), and rows filter by holding time, category, watchlist and search; a wallet holding both sides shows how much is on the other side, and one within 2× is marked Hedge.",
   "「变动」页看谁刚动了：每张快照和每个钱包的上一份比，列出 $1,000 以上的新开、加仓、减仓、清仓，可以按动作、时间、金额筛。":
     "The Moves view shows who just moved: each snapshot is compared with every wallet's previous one, and opens, adds, trims and exits of $1,000 or more are listed, filterable by kind, window and size.",
   "排在前 50 个的市场标出 UMA 结算进度（挑战期、被质疑、UMA 投票、链上已结算），引擎每 10 分钟查一次；「结算进度」筛「结算中」只看在挑战期或争议中的。":

@@ -103,7 +103,7 @@ export const PAGE_META: Record<string, PageMeta> = {
   "/holdings": {
     title: "Smart-money holdings — 聪明钱持仓",
     description:
-      "What whitelisted smart-money wallets hold on Polymarket right now, summed per market and side from an hourly position snapshot, and what they opened, added, trimmed or exited between snapshots. 白名单钱包现在押着什么,每小时一张持仓快照。",
+      "What whitelisted smart-money wallets hold on Polymarket right now, from an hourly position snapshot: summed per market and side, listed one position at a time, and what they opened, added, trimmed or exited between snapshots. 白名单钱包现在押着什么,每小时一张持仓快照。",
   },
   "/consensus": {
     title: "Consensus and disagreement — 共识 / 分歧",

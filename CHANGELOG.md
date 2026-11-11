@@ -38,6 +38,43 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Smart-money positions table (「按仓位」)
+
+Step G21 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's position
+table of large traders. `/holdings` has taken an hourly snapshot of every pool wallet's open positions since
+2026-11-03, but only showed it summed per market and side. The new third view lists it one position at a time.
+Same machine, same process, same SQLite file: no new table, column or loop, and no upstream request. Nothing here
+changes a published number, and nothing in it is a signal.
+
+- **One row per position.** 按仓位 (By position) sits beside 按市场 (By market, the old summed view, renamed from
+  持仓) and 变动 (Moves). Each row is one wallet's holding on one side of one market: the market with its category
+  and end date, the side, the wallet with its name, value, average entry (cost ÷ shares, fees excluded) against the
+  current price, unrealized P/L with its share of cost, and days held since the first entry. Last action, score and
+  category are off on phones until switched on; return, cost and shares are off everywhere until switched on.
+  Largest first; every column sorts.
+- **Floors and filters.** An amount floor of $1k, $10k (the default), $50k or $100k on the larger of cost and value;
+  $1k is the threshold By market counts wallets by. Holding time (just entered within 7 days, held 30 days or more),
+  a search over market, outcome, wallet name and `0x` prefixes, and the filter bar's category and watchlist apply in
+  the browser. The floor, holding time, search and sort live in the URL with `view=positions`. Four figures above
+  the table: positions (wallets and markets), total value (cost), total unrealized P/L (how many up and down) and
+  positions entered in the last 7 days.
+- **Said, not implied.** A wallet that holds both sides shows its value on the other side under the outcome; when
+  the larger side is under 2× the smaller one the row is marked as a hedge (By market counts that wallet on neither
+  side; here it is listed). A wallet the latest round could not fetch keeps its rows from an earlier snapshot (at most
+  3 hours old), and those rows say so. A price or entry time the upstream did not give is `—`, not 0. At most 5,000
+  rows a floor, largest first; when a floor has more, a note gives the total and the smallest listed, and says the
+  filters and figures cover only those rows.
+- **Under it.** `lib/positionsBoard.ts` reads the same snapshot as By market (`loadLatestSnapshot`), pairs both sides
+  of each wallet and market with the board's hedge rule (`isHedge`, now shared), adds each event's category, and
+  sends each market and wallet once with rows pointing at them (about 1.1 MB, 200 KB gzipped, for 5,000 rows). It
+  keeps the sorted list in memory until the snapshot changes, so each floor is a prefix of it.
+  `/api/holdings/positions?min=` takes only the four floors (400 otherwise), keeps a 60-second read per floor,
+  answers packed with a weak ETag (304 when unchanged), and has its own limiter (60 a minute per IP, 600 globally).
+- **Docs.** `/guide` and `/docs` (with English) for `/holdings`, the page description, ARCHITECTURE.md (the read
+  layer, the size note, the limiter list, the module list), both READMEs.
+
+**No new page, loop or table; one new endpoint.** The suite is now 5292 tests across 418 files.
+
 ### 2026-11-11 — Volume history (「成交额历史」)
 
 Step G13 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's daily volume

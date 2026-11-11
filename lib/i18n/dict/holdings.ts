@@ -1,4 +1,5 @@
-// 聪明钱持仓榜(/holdings,2026-11-03;「变动」视图 2026-11-04)字典分片。键=中文原文,值=英文译文。
+// 聪明钱持仓榜(/holdings,2026-11-03;「变动」视图 2026-11-04;「按仓位」视图 2026-11-11)字典分片。
+// 键=中文原文,值=英文译文。
 export const DICT_HOLDINGS: Record<string, string> = {
   // 页头与口径
   聪明钱持仓榜: "Smart-money holdings",
@@ -71,7 +72,6 @@ export const DICT_HOLDINGS: Record<string, string> = {
     "Hedged (both sides within {k}×, not counted):",
 
   // 「变动」视图(2026-11-04,持仓变动流)
-  持仓: "Holdings",
   变动: "Moves",
   "持仓变动 · 只展示": "Position moves · display only",
   变动怎么算: "How moves are counted",
@@ -129,6 +129,83 @@ export const DICT_HOLDINGS: Record<string, string> = {
     "Compared with the previous snapshot every hour; the latest comparison was at {time}. Records start at {since} and are kept for {days} days.",
   "价格一栏的 — 表示上游这次没给现价。":
     "— in the price column means the upstream did not report a current price this time.",
+
+  // 「按仓位」视图(2026-11-11,Coinglass 方向 G21 仓位总表,app/holdings/PositionsSection.tsx)
+  按仓位: "By position",
+  "仓位快照 · 只展示": "Position snapshot · display only",
+  这张表怎么读: "How to read this table",
+  "和「按市场」同一张每小时的持仓快照，只是不加起来：每个钱包在每个市场每一边的仓各占一行。它不是信号，也不进任何战绩。":
+    "The same hourly holdings snapshot as By market, just not summed: each wallet's position on each side of each market is its own row. It is not a signal and is not part of any record.",
+  "金额 = 成本和现值取大的，不到下限的仓不列；最低一档 {floor} 就是「按市场」算人头的门槛。做市机器人不拍。":
+    "Amount = the larger of cost and value; positions below the floor are not listed. The lowest step, {floor}, is the threshold By market counts wallets by. Market-making bots are not snapshotted.",
+  "均价 = 成本 ÷ 股数，浮盈亏 = 现值 − 成本，收益率 = 浮盈亏 ÷ 成本，同一个成本口径（不含手续费）。现价和现值是快照拍下时的。":
+    "Avg price = cost ÷ shares, unrealized P&L = value − cost and return = unrealized P&L ÷ cost, all on the same cost basis (fees excluded). Price and value are as of the snapshot.",
+  "同一个钱包两边都有仓的，行里写着另一边的现值；大的一边不到小的一边 {k} 倍算对冲，照列、标出来（「按市场」不把它算人头）。":
+    "When a wallet holds both sides, the row shows its value on the other side. If the larger side is under {k}× the smaller one, it is a hedge: still listed, and marked (By market does not count it).",
+  "持有时长从首次建仓算到快照时刻；「刚建仓」是 {fresh} 天以内，「拿了很久」是 {long} 天以上。":
+    "Holding time runs from the first entry to snapshot time; “Just entered” means within {fresh} days and “Held for long” means {long} days or more.",
+  "白名单钱包的每一个仓：谁、押在哪个市场哪一边、多少钱、均价对比现价、浮盈亏、拿了多久。「按市场」看的是加起来的，这里一个仓一行，大的在前。":
+    "Every position whitelist wallets hold: who, which market and side, how much, the average price against the current one, unrealized P&L and how long it has been held. By market sums them up; here each position is its own row, largest first.",
+  "{n} 天以内首次建仓的仓": "Positions first entered within {n} days",
+  "已经拿了 {n} 天以上的仓": "Positions held for {n} days or more",
+  "一个仓的成本和现值取大的，不到这个数不列。":
+    "The larger of a position's cost and value; positions below this are not listed.",
+  "搜市场、钱包名或 0x 地址": "Market, wallet or 0x address",
+  仓位: "Positions",
+  "钱包：{w} · 市场：{m}": "Wallets: {w} · markets: {m}",
+  市值合计: "Total value",
+  "成本：{usd}": "Cost: {usd}",
+  浮盈亏合计: "Total unrealized P&L",
+  "浮盈：{up} · 浮亏：{down}": "Up: {up} · down: {down}",
+  "{n} 天内建仓": "Entered within {n} days",
+  "市值：{usd}": "Value: {usd}",
+  聪明钱仓位: "Smart-money positions",
+  "这个仓押的是哪个结果。同一个钱包另一边也有仓的，下面写着另一边的现值；两边差不到 {k} 倍是对冲。":
+    "The outcome this position is on. If the same wallet also holds the other side, its value there is shown below; when the two sides are within {k}× of each other, it is a hedge.",
+  "两边都有仓、大的一边不到小的一边 {k} 倍：持仓榜不把它算进任何一边的人头。":
+    "Holds both sides and the larger is under {k}× the smaller: the holdings board counts this wallet on neither side.",
+  "对冲 · 另一边 {usd}": "Hedge · {usd} on the other side",
+  "这个钱包这一轮没取到，这一行沿用它上一次取到的那张快照（最多 3 小时前）。":
+    "This wallet could not be fetched this round, so this row carries over the last snapshot that did fetch it (at most 3 hours old).",
+  "沿用 {ago}的快照": "From the snapshot {ago}",
+  "快照时的现值：股数 × 现价。": "Value at snapshot time: shares × price.",
+  "建仓均价：成本 ÷ 股数，不含手续费。":
+    "Average entry price: cost ÷ shares, fees excluded.",
+  "快照拍下时这个结果的价格；上游没给是「—」。":
+    "This outcome's price when the snapshot was taken; “—” when the upstream did not give one.",
+  "现值 − 成本，快照时的纸面盈亏；下面是它占成本的百分比。成本不含手续费。":
+    "Value − cost: the paper profit or loss at snapshot time, with its percentage of cost below. Cost excludes fees.",
+  收益率: "Return",
+  "浮盈亏 ÷ 成本。": "Unrealized P&L ÷ cost.",
+  持有: "Held",
+  "从首次建仓到快照时刻，按天四舍五入；上游没给建仓时间是「—」。":
+    "From the first entry to snapshot time, rounded to days; “—” when the upstream did not give an entry time.",
+  "这个钱包在这个仓上最近一次成交、合并或拆分的时刻（上游给的）。":
+    "When this wallet last traded, merged or split this position (as reported by the upstream).",
+  "本站给这个钱包的评分；已经不在池子里的是「—」。":
+    "This site's score for the wallet; “—” once it has left the pool.",
+  "市场所在事件的品类；还没查到的算「其他」。":
+    "The category of the market's event; events not looked up yet count as Other.",
+  成本: "Cost",
+  "买进这些股数花的钱，不含手续费。":
+    "What these shares cost to buy, fees excluded.",
+  "快照里没有 {label} 的仓。": "The snapshot has no positions of {label}.",
+  "降到 {label}": "Lower to {label}",
+  "没有符合这些条件的仓。": "No positions match these filters.",
+  "品类：只管「按仓位」这张表和它上面的指标，按市场所在事件的品类筛，还没查到品类的算「其他」。下拉里的数是这一档金额里的仓数。":
+    "Category: applies only to the By position table and the figures above it, by the category of each market's event; events not looked up yet count as Other. The number in the menu is how many positions the current amount step has.",
+  "「只看自选」：只列自选市场里的仓。自选只存在这台设备的浏览器里，不上传。":
+    "Watchlist only: lists only positions in your watchlist markets. The watchlist stays in this device's browser and is never uploaded.",
+  "时间窗、最小金额这一视图没有：快照是此刻拿着的仓，不是一段时间里的成交；金额下限用表上面这一视图自己的那一档。「按市场」「变动」两个视图不看这条筛选。":
+    "Window and minimum size do not apply to this view: the snapshot is what is held right now, not trades over a period, and the amount floor is this view's own control above the table. The By market and Moves views do not use these filters.",
+  "这一档有 {total} 个仓，只列了金额最大的 {n} 个（最小的 {usd}）；筛选、排序和上面的指标都只看这 {n} 个。":
+    "This step has {total} positions; only the largest {n} are listed (the smallest is {usd}). Filters, sorting and the figures above cover only these {n}.",
+  "{time} 的快照（每小时一次）· 取到 {ok}/{pool} 个白名单钱包 · 做市机器人 {mm} 个不拍":
+    "Snapshot at {time} (hourly) · {ok}/{pool} whitelist wallets fetched · market-making bots not snapshotted: {mm}",
+  "写着「沿用」的行：那个钱包这一轮没取到，用的是它上一次取到的快照。":
+    "Rows that say “From the snapshot …”: that wallet could not be fetched this round, so the last snapshot that did fetch it is used.",
+  "「—」是没有读数，不是 0：上游没给现价或建仓时间。":
+    "“—” means no reading, not zero: the upstream did not give a price or an entry time.",
 
   // 前列市场的 UMA 结算进度(第二轮 U6,2026-11-04,app/holdings/SettlementMark.tsx)
   "排在前 {n} 个的市场标出 UMA 结算进度：挑战期 = 已有人提议结果、还能被质疑；被质疑 = 首个提议被质疑、等重新提议；UMA 投票 = 重新提议又被质疑。提议不是结果，战绩和结算判定都不看它。":

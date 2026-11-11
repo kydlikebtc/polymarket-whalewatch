@@ -307,7 +307,7 @@ they are a sample, not a census.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` · `accumAlerts.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `replayOverlay.ts` ·
-`marketCombos.ts` · `smartPositions.ts` · `walletTimeline.ts` ·
+`marketCombos.ts` · `smartPositions.ts` · `positionsBoard.ts` · `walletTimeline.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
@@ -361,6 +361,16 @@ each wallet at $100,000. Those numbers live in `holdingsRules.ts`, which imports
 prints the same values the server counts with. It is display only. Each snapshot also rewrites the day's rows
 in `smart_positions_daily`, which exists so a later decision on publishing holdings as a signal has history to
 validate against.
+`positionsBoard.ts` (2026-11-11, G21) reads the same snapshot without summing it, for the By position view of
+`/holdings` (`/api/holdings/positions`, site only, not in the contract): one row per wallet, market and side,
+from the same 3-hour row window as the board, so a wallet missed this round keeps its last rows and each such
+row says which snapshot it came from. A position is listed from one of four floors ($1k, the board's head-count
+threshold, to $100k) on the larger of cost and value; it carries the wallet's value on the other side of the
+market, and a pair within 2× is marked a hedge by `isHedge`, the rule the board uses to count neither side.
+Rows are sorted by that amount once per snapshot (memoised like the board's aggregate), so each floor is a
+prefix; a response carries at most 5,000 rows plus the floor's total, with markets and wallets listed once and
+referenced by index. Average price, P&L, holding time, category, watchlist and search are worked out in the page.
+Display only.
 `positionMoves.ts` turns consecutive snapshots into a feed of moves for the Moves view of `/holdings`
 (`/api/holdings/moves`, and `/api/holdings-moves` in the contract). Before a wallet's rows are replaced,
 its new read is compared with the previous one and each open, add, trim or exit of at least $1,000 goes into
@@ -1311,7 +1321,7 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets), `/api/volume` (about 10.6 KB, 2.3 KB gzipped, for 77 days of the site in a seeded database: roughly 137 bytes a day, so about 55 KB, 12 KB gzipped, at the 400-day cap; a category's is the same size) and `/api/market/[conditionId]/volume` (the same per day, from the market's first fill). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets), `/api/volume` (about 10.6 KB, 2.3 KB gzipped, for 77 days of the site in a seeded database: roughly 137 bytes a day, so about 55 KB, 12 KB gzipped, at the 400-day cap; a category's is the same size), `/api/market/[conditionId]/volume` (the same per day, from the market's first fill) and `/api/holdings/positions` (about 1.1 MB, 200 KB gzipped, at the 5,000-row cap for the $1k floor over 288 wallets and 399 markets in a seeded database: roughly 0.22 KB, 39 bytes gzipped, a position, with random wallet addresses that barely compress; 609 KB, 108 KB gzipped, for the 2,255 positions of the default $10k floor). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1512,7 +1522,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts` and `/api/volume` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts`, `/api/volume` and `/api/holdings/positions` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 
