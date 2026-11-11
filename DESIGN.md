@@ -302,51 +302,111 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
   (`app/markets/marketColumns.tsx`) and the same table id, so the columns a visitor picked there apply
   here too. Its sort stays on the page and is not written to the URL.
 
+## Search (`app/search/`)
+
+Search is in the top bar of every page. It answers one request, "take me to this market, event or
+wallet", from a pasted link or address or from a name.
+
+- **The entry is a button that looks like an input** (`SearchEntry`, `.search-pill`), between the brand
+  and the nav. It takes whatever room that gap has, up to 320px, and picks its label by its own width
+  with a container query, not by the window's. The gap depends on the language, on whether the visitor
+  is signed in, on how long the account name is and on whether the page is wide. From 200px it reads
+  搜索市场、事件、钱包, from 96px 搜索, and under that it is a 32px square with the magnifier. English
+  switches at 272px and 114px. Each threshold is the width the label needs plus at least 6px. A browser
+  without container queries shows the square, which still opens the panel.
+- **Three ways to open the panel**: a click, `/` (not while the cursor is in a field), and `Ctrl+K`,
+  which also closes it. On a Mac only `⌘K` counts, because `Ctrl+K` there deletes to the end of the line
+  inside a field. The rule is `shortcutAction` in `searchView.ts`.
+- **The panel** (`SearchPalette`) is drawn in a portal on `<body>` at `z-index: 1100`, above `Modal`
+  (1000). On a desktop it sits 12vh from the top and is 640px wide at most. On a phone it sits against
+  the top edge and leaves the lower half of the screen to the keyboard. The input is 16px, because iOS
+  zooms the page when a smaller field takes focus.
+- **Keyboard and focus.** The input is a `combobox` that controls a `listbox`. The arrow keys move the
+  selected row and wrap around, Enter opens it and Esc closes the panel. Tab stays inside the panel and
+  stops only at the input, the close button and a 重试 button when there is one. Focus returns to the
+  entry when the panel closes. The page behind does not scroll: `lockPageScroll` in `app/scrollLock.ts`
+  is one counted lock shared with `NavSheet`, because two locks that each save and restore `overflow`
+  undo each other in the wrong order when the sheet and the panel overlap.
+- **Every row is a link** built from the pieces this site recognized (`searchInputHref` and the
+  validators in `lib/searchRules.ts`). Pasted text, and an id that came back from an API, never becomes
+  an address as it arrived. A plain click closes the panel. Ctrl-click and middle-click open a new tab
+  and leave the panel open.
+- **Row order**: the page a pasted string names, then events, markets (with a "see all N" row into
+  `/markets` when more matched than are listed), wallets, and last the row that asks Polymarket about a
+  slug. When Polymarket's answer arrives under a list of local results, the selection moves to its first
+  row and the list scrolls to it. Without that the answer lands below the fold and the click looks as if
+  it did nothing.
+- **While the next result is on its way, the previous rows stay** and fade to 55% after 200ms. Clearing
+  the list on every keystroke makes it flicker.
+- **The copy names the scope.** Name search covers the 1,000 markets of the latest snapshot round. The
+  empty state, the footer and the "nothing found" line all say "the 1,000 largest markets by volume",
+  and the last one adds that a market outside them still opens from its link. A profile link that
+  carries only a username gets a sentence that says so, not an empty list.
+- **Color.** The selected row is `--ww-link-bg-active`. A matched word is bold and keeps its color: a
+  highlight color would give blue or amber a third meaning.
+- **On a phone** the key hints in the footer are hidden, the footer collapses when it has nothing to
+  say, and the placeholder is a shorter sentence. A focused input cuts a long placeholder in the middle
+  of a character: browsers add the ellipsis only after the field loses focus.
+
 ## Responsive behavior
 
-| Width   | Change                                                                                                                                                                                                                        |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ≤1100px | Topbar nav links tighten from 12px to 8px of side padding (English uses 8px at every width)                                                                                                                                   |
-| ≤1060px | The topbar clock is hidden (the English topbar shows the clock only in its drawer row)                                                                                                                                        |
-| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1110px. The theme setting is a row at the bottom of the sheet                    |
-| ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                                              |
-| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                                                  |
-| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                                     |
-| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole                                                                                                               |
-| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default                                                                                                             |
-| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                                        |
-| ≥1240px | `kpi--six`: six KPI cells in one row. From 641px to 1239px they are 3 × 2, and on a phone 2 × 3                                                                                                                               |
-| ≤1099px | Dashboard: the row of three panels becomes two, with the feed across the full width under them. The row of two stacks                                                                                                         |
-| ≤640px  | Dashboard: one column. The category, heat-map and next-24-hours panels (`.ov-desktop`) are hidden. Panels lose their fixed height, and only the feed keeps a scroll frame (460px). The table preview draws its first 10 cards |
+| Width   | Change                                                                                                                                                                                                                                                                            |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≤1079px | The topbar clock and the separator before it are hidden (the English topbar shows the clock only in its drawer row)                                                                                                                                                               |
+| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1040px. The search entry becomes a 36px square to the left of the menu button. The theme setting is a row at the bottom of the sheet |
+| ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                                                                                                  |
+| ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                                                                                                      |
+| ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                                                                                         |
+| ≤860px  | `kpi--four`: a strip of exactly four KPI cells is 2 × 2 (from 641px) instead of wrapping 3 + 1 with a grey hole                                                                                                                                                                   |
+| ≤640px  | `DataTable` rows fold into cards of three cells across, label above value, and `minor` columns are off by default                                                                                                                                                                 |
+| ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                                                                                            |
+| ≥1240px | `kpi--six`: six KPI cells in one row. From 641px to 1239px they are 3 × 2, and on a phone 2 × 3                                                                                                                                                                                   |
+| ≤1099px | Dashboard: the row of three panels becomes two, with the feed across the full width under them. The row of two stacks                                                                                                                                                             |
+| ≤640px  | Dashboard: one column. The category, heat-map and next-24-hours panels (`.ov-desktop`) are hidden. Panels lose their fixed height, and only the feed keeps a scroll frame (460px). The table preview draws its first 10 cards                                                     |
 
-**The topbar has room again, and it is spoken for.** Its width follows the content column, not the
-window: 1080px of content on an ordinary page at any window width from 1120px up, and up to 1360px on a
-wide page. So an ordinary page is the tight case at every width.
+**The topbar's spare room belongs to the search entry.** The bar's width follows the content column,
+not the window: 1080px of content on an ordinary page at any window width from 1120px up, and up to
+1360px on a wide page. So an ordinary page is the tight case at every width.
 
-Until 2026-11-10 the nav had six entries (three links and three groups), and the row was full: 12px to
-48px spare. The regrouped nav has five, with shorter labels: 总览 as the only direct link, then the
-groups 市场, 鲸鱼, 信号与战绩 and 帮助 (`app/nav.ts`). It is 371px wide in Chinese and 450px in English.
-Spare room measured on 2026-11-10 on an ordinary page (`/trades`), with the dot green and 实时 showing,
-which is the widest the clock gets:
+The nav has had five entries since 2026-11-10: 总览 as the only direct link, then the groups 市场, 鲸鱼,
+信号与战绩 and 帮助 (`app/nav.ts`). Each entry has 8px of side padding in both languages, which makes the
+nav 331px wide in Chinese and 450px in English. The gap between the brand and the nav goes to the search
+entry (see Search above), which shows as much of itself as fits. The room it gets and the label that
+fits, measured on 2026-11-11 on an ordinary page (`/trades`) with the dot green and 实时 showing, which
+is the widest the clock gets:
 
-| Language | Window  | Signed out | Signed in, a 12-character name |
-| -------- | ------- | ---------- | ------------------------------ |
-| Chinese  | 901px   | 133px      | 70px                           |
-| Chinese  | 1061px  | 150px      | 86px                           |
-| Chinese  | 1101px  | 150px      | 86px                           |
-| Chinese  | ≥1120px | 169px      | 105px                          |
-| English  | 1111px  | 176px      | 128px                          |
-| English  | ≥1120px | 185px      | 137px                          |
+| Language | Window                     | Signed out        | Signed in, a 12-character name |
+| -------- | -------------------------- | ----------------- | ------------------------------ |
+| Chinese  | 901px                      | 125px, 搜索       | 62px, icon only                |
+| Chinese  | 1000px                     | 224px, long label | 161px, 搜索                    |
+| Chinese  | 1079px                     | 303px, long label | 240px, long label              |
+| Chinese  | 1080px (the clock appears) | 161px, 搜索       | 97px, 搜索                     |
+| Chinese  | ≥1120px                    | 201px, long label | 137px, 搜索                    |
+| English  | 1041px                     | 98px, icon only   | 50px, icon only                |
+| English  | 1080px                     | 137px, Search     | 89px, icon only                |
+| English  | ≥1120px                    | 177px, Search     | 129px, Search                  |
 
-The breakpoints in the table above (1060, 1100 and 1110px, and the English clock that lives only in the
-drawer) were set for the six-entry nav and have not been moved. They are now more cautious than they
-need to be. They stay until the search box goes into the topbar: it takes most of this room, and the
-breakpoints get measured again with it in place.
+On a wide page (`/markets`) the entry reaches its 320px cap, with the long label, from a 1280px window
+in both languages when signed out, and in Chinese when signed in. Signed in, the English entry is 289px
+there, still with the long label.
 
-The account button is the first thing to give way. Signed in, it shows the account name, which can be 32
-characters long: when the row is short the name is cut with an ellipsis (the full name is in the tooltip)
-before the nav is squeezed. Anything added to the topbar has to be measured at these widths, in both
-languages, signed in and signed out, on an ordinary page.
+The breakpoints were set from these numbers:
+
+- **8px of nav padding in both languages.** Chinese had 12px above 1100px. The 40px this frees is what
+  lets a signed-out Chinese visitor read the long label from 1120px up.
+- **The clock gives way at 1079px** (it was 1060px). The clock and its separator take 143px. At 1080px
+  a signed-in visitor's entry is 97px with the clock showing, one pixel more than the short label needs.
+  From 1061px to 1078px it would have been the icon alone.
+- **The English drawer starts at 1040px** (it was 1110px, set for the six-entry nav). At 1041px a
+  signed-in visitor with a 12-character name still has 50px for the entry's icon. The English bar has no
+  clock: its nav is 119px wider than the Chinese one, and the clock does not fit beside it.
+
+What gives way, in order: the search entry (long label, short label, icon, never under 32px), then the
+account button. Signed in, that button shows the account name, which can be 32 characters long. When the
+row is short the name is cut with an ellipsis (the full name is in the tooltip) before the nav is
+squeezed. With a 24-character name the entry on an ordinary page is the icon at every width, and the
+button is cut to between 125px and 180px. Anything added to the topbar has to be measured at these
+widths, in both languages, signed in and signed out, on an ordinary page.
 
 ## Copy
 

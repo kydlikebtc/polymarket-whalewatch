@@ -22,6 +22,28 @@ export const DICT_GUIDE: Record<string, string> = {
   "本页是各板块口径的摘要；与代码 / 测试冲突时以后者为准。":
     "This page digests each section's basis — where it conflicts with the code or tests, they win.",
 
+  // -------- search(顶栏搜索,2026-11-10;title「搜索」复用既有键)
+  "顶栏的搜索——粘贴链接或地址直接去那一页，或者按名字找市场和事件。":
+    "Search in the top bar: paste a link or an address to go straight to its page, or look up markets and events by name.",
+  "认得出来的一串直接去对应的页面：Polymarket 的事件链接去事件页，钱包地址（或区块浏览器的地址页链接）去钱包档案，0x 开头的 conditionId 去市场卡；Polymarket 的单个市场链接只带 slug，按回车向上游查一次才知道是哪个市场。":
+    "Input that can be recognized goes straight to its page: a Polymarket event link to the event page, a wallet address (or a block explorer's address page link) to the wallet dossier, a conditionId starting with 0x to the market card. A Polymarket link to a single market carries only a slug, so pressing Enter asks the upstream once which market it is.",
+  "按名字找：在行情快照最新一轮的市场里（成交最大的 1,000 个）按市场名、事件名和 slug 找，每个词都要出现；最多列 4 个事件、8 个市场，更多的去全市场总表看全部。":
+    "By name: it searches the markets in the latest round of the market snapshot (the 1,000 largest by volume) by market name, event name and slug, and every word has to appear. It lists at most 4 events and 8 markets; the all-markets table shows the rest.",
+  "按地址开头找钱包：0x 加至少 4 位，在聪明钱池和 30 天内有证据的候选里找，最多列 5 个，池内的按评分排在前面。":
+    "Wallets by the start of an address: 0x and at least 4 more characters, searched in the smart-money pool and among candidates with evidence in the last 30 days. It lists at most 5, pool members first by score.",
+  "点顶栏的搜索，或按 / 键（Ctrl+K、Mac 上 ⌘K 也行）；↑ ↓ 选，回车打开，Esc 关闭。再次打开时上次的词还在。手机上它是菜单钮左边的放大镜。":
+    "Click search in the top bar, or press / (Ctrl+K, or ⌘K on a Mac, also works); ↑ ↓ to pick, Enter to open, Esc to close. Your last query is still there when you open it again. On a phone it is the magnifying glass to the left of the menu button.",
+  "输入的是一个 slug（连字符连起来的英文）时，列表末尾多一行「去 Polymarket 查这个市场」，点它才问上游。":
+    "When what you typed is a slug (English words joined by hyphens), the list ends with one more row, Look this market up on Polymarket; the upstream is asked only when you pick it.",
+  "按名字找不到不代表市场不存在：搜索范围只有成交最大的 1,000 个市场，面板底部和找不到时的说明都写着这个数。不在里面的市场，粘贴它的 Polymarket 链接照样能打开。":
+    "Not finding a market by name does not mean it does not exist: only the 1,000 largest markets by volume are searched, and both the foot of the panel and the nothing-found note state that number. A market outside them still opens when you paste its Polymarket link.",
+  "排的先后不是相关度打分：先排不是短周期盘的，再排名字里整句出现搜索词的，然后按 24 小时成交额从大到小。事件只在它自己的名字对得上、而且表里有它两个以上的市场时才单列。":
+    "The order is not a relevance score: markets that are not short-window come first, then those whose name holds the whole query as a phrase, then by 24-hour volume, largest first. An event gets its own row only when its own name matches and the table holds two or more of its markets.",
+  "钱包只能按地址找：本站不存钱包的名字和 Polymarket 用户名，只带用户名的个人主页链接认不出是哪个钱包。半截地址只在池和候选里找；完整的地址不管在不在池里都能打开钱包档案。":
+    "Wallets can only be found by address: this site stores neither wallet names nor Polymarket usernames, so a profile link that carries only a username cannot be matched to a wallet. The start of an address is searched only in the pool and among candidates; a full address opens the wallet dossier whether or not the wallet is in the pool.",
+  "面板里的现价和 24 小时成交额来自最近一轮行情快照（每 5 分钟一轮），不是实时盘口。搜索只读本站自己的表，只有查单个市场链接、按了回车的那一次才问 Polymarket。":
+    "The price and 24-hour volume in the panel come from the latest round of the market snapshot (one round every 5 minutes), not from the live order book. Search reads only this site's own tables; Polymarket is asked only that one time you press Enter on a link to a single market.",
+
   // -------- 新板块 title(NAV 之外)
   钱包档案: "Wallet dossier",
   // 「系统状态」与 status 分片同键 —— 值必须一致(跨分片同键同值闸)。
@@ -127,8 +149,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Combos: there as soon as the card opens — among the combos the combo radar collected in the last 90 days, each one with a leg on this market gets a row: the outcome this leg backs, the other legs, the amount and wallets on the all-win and not-all-win sides, and the combo's result; the summary above counts the combos backing each outcome.",
   "未平仓量走势：打开市场卡就有——引擎每天 UTC 0 点后读一次未平仓量，近 7 / 14 / 30 天一条线，下面同一条日子轴上画那天的价格变动，表里是每天的增减和成交；汇总写首尾差、涨跌平各几天、连涨连跌几天、最大一天占多少。":
     "Open interest trend: there as soon as the card opens — the engine reads open interest once a day just after 00:00 UTC; the last 7, 14 or 30 days as a line, that day's price move drawn below on the same day axis, and a table of each day's change and volume. The summary gives the change from the first reading to the last, up, down and flat days, the streak, and the biggest day's share.",
-  "从任意表格行的「市场信号卡」链接进入，或在 /market 索引页搜索；URL 可直接分享。":
-    'Enter from any table row\'s "market signal card" link, or search on the /market index; URLs are directly shareable.',
+  "从任意表格行的「市场信号卡」链接进入，或在顶栏的搜索里粘贴市场链接、输入市场的名字（/market 索引页的搜索框也收链接、slug 和 conditionId）；URL 可直接分享。":
+    'Enter from any table row\'s "market signal card" link, or paste a market link or type a market name into search in the top bar (the search box on the /market index also takes a link, a slug or a conditionId). URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
   "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
@@ -501,8 +523,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "24-hour large-fill flow: the Large trades window of single fills ≥$10k cut to this event, listing for each wallet how many sub-markets it touched across the event, how much it bought and sold, and its legs with the largest net.",
   "聪明钱持仓与本站告警：持仓榜同一张快照切出这个事件的部分；本站近 30 天在这些子市场上发过的告警按时间列出。":
     "Smart-money holdings and site alerts: this event's part of the holdings board's snapshot, and the alerts this site sent on these sub-markets in the last 30 days, newest first.",
-  "从市场卡页头的「事件页」进入，或在 /market 粘贴一个事件链接，在候选列表上方点「并排看整个事件」；URL 可直接分享。":
-    "Open it with Event page in a market card's header, or paste an event link on /market and click See the whole event side by side above the candidate list. The URL can be shared as is.",
+  "在顶栏的搜索里粘贴事件链接或输入事件的名字直接打开，或者从市场卡页头的「事件页」进入；URL 可直接分享。":
+    "Paste an event link or type an event's name into search in the top bar to open it directly, or open it with Event page in a market card's header. The URL can be shared as is.",
   "已结束的子市场默认收起，点表格下方的链接展开。":
     "Ended sub-markets are folded by default; the link under the table shows them.",
   "价格加总不是套利信号：中间价加总偏离 100% 多半只是价差，只有按盘口买齐不到 100%、或卖齐超过 100% 才说明盘口此刻对不齐，而且手续费和深度都没算。不是负风险的事件（按日期分档、让分和大小分）不加总。":

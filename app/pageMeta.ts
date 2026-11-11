@@ -1,0 +1,145 @@
+import type { Metadata } from "next";
+
+// 各页自己的标题、描述和 canonical(2026-11-10)。
+//
+// 为什么要有这个文件:页面的本体几乎都是客户端组件,而 metadata 只能从服务端组件导出。
+// 不单独给的话,这些页面全都沿用根布局的标题和 canonical「/」—— 等于告诉搜索引擎每一页
+// 都是首页的副本,浏览器的标签页上也分不出哪个是哪个(2026-11-10 之前就是这样,只有
+// /trades 在首页改版时单独补过)。
+//
+// 做法:每个页面目录放一个只导出 metadata 的 layout.tsx,内容从这里取。
+// app/pageMeta.test.ts 守着三件事:app/ 下每个没有自己 metadata 的页面都有这样一层;
+// 站点地图里的每个静态页都有条目;这里没有多出来没人用的条目。
+//
+// 写法:标题是「英文名 — 中文名」(根布局的模板会在后面接上「| WhaleWatch」);描述先一句
+// 英文、再一句中文,说这一页有什么。和 lib/seo.ts 的 llms.txt 里那几行说的是同一件事。
+
+/** 和根布局(app/layout.tsx)里的模板是同一个字符串;测试对着根布局的源码核。 */
+export const TITLE_TEMPLATE = "%s | WhaleWatch";
+
+export interface PageMeta {
+  title: string;
+  description: string;
+  /** 不请搜索引擎收录:管理页、个人页、没有对外的实验页。 */
+  noindex?: true;
+}
+
+export const PAGE_META: Record<string, PageMeta> = {
+  "/markets": {
+    title: "All markets — 全市场总表",
+    description:
+      "The 1,000 most actively traded Polymarket markets in one sortable table: price and change, 24-hour volume, liquidity, open interest, large-trade net flow and smart-money positioning. Polymarket 成交最活跃的 1,000 个市场,一张可以排序、筛选的总表。",
+  },
+  "/pulse": {
+    title: "Market pulse — 市场脉搏",
+    description:
+      "A daily board of unusual Polymarket markets: volume and wallet-count anomalies, small orders against whales, price moves with no large trade behind them, and wash-like volume. Polymarket 每日异常市场榜:量能异动、小单与鲸鱼分歧、无鲸异动。",
+  },
+  "/market": {
+    title: "Market card — 市场卡",
+    description:
+      "Paste a Polymarket link, market slug or conditionId and see what smart money did in that market: consensus or disagreement, retained exposure, split-buy accumulation, fresh-wallet flow and this site's alert record. 粘贴一个 Polymarket 市场,看聪明钱在里面做了什么。",
+  },
+  "/trades": {
+    title: "Large trades — 大单流",
+    description:
+      "Every large Polymarket fill in a rolling 24-hour window, filterable by amount, side, price band, wallet age and category, with each wallet's age and settled record beside it. Polymarket 滚动 24 小时内的每一笔大额成交,带钱包年龄和已结算战绩。",
+  },
+  "/accumulation": {
+    title: "Accumulation — 拆单累计",
+    description:
+      "Positions built from many small Polymarket orders that each stay under the alert line, summed per wallet, market and outcome, with size-weighted average price and wallet age. 把同一个钱包的多笔小单并成净买入仓位,抓单笔监控看不到的隐蔽建仓。",
+  },
+  "/combos": {
+    title: "Combo radar — 组合单雷达",
+    description:
+      "Large Polymarket combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state. Display only, not a signal. 主扫描跳过的大额组合单,每条腿押的市场、价格和结算状态。",
+  },
+  "/holdings": {
+    title: "Smart-money holdings — 聪明钱持仓",
+    description:
+      "What whitelisted smart-money wallets hold on Polymarket right now, summed per market and side from an hourly position snapshot, and what they opened, added, trimmed or exited between snapshots. 白名单钱包现在押着什么,每小时一张持仓快照。",
+  },
+  "/consensus": {
+    title: "Consensus and disagreement — 共识 / 分歧",
+    description:
+      "Polymarket markets where two or more whitelisted smart-money wallets independently bought the same outcome, and markets where they stand on opposite sides. 两个以上白名单钱包同向买入是共识,两边都有仓是分歧。",
+  },
+  "/discovery": {
+    title: "Smart-money discovery — 聪明钱发现",
+    description:
+      "How wallets enter this site's smart-money pool: four behavior channels gather 30 days of evidence, then an admission gate checks breadth and the settled record. Every step can be audited. 聪明钱从哪来:证据漏斗、准入闸、白名单池。",
+  },
+  "/selftest": {
+    title: "Wallet self-test — 聪明钱自测",
+    description:
+      "Paste any Polymarket wallet address and get the verdict the smart-money pool uses for admission: whether the settled record passes, and where the wallet ranks among current pool members. 粘贴钱包地址,按池准入的同一把尺子领一份判决。",
+  },
+  "/alerts": {
+    title: "Live alerts — 实时告警",
+    description:
+      "The full ledger of alerts this site has sent (large trades, smart money and consensus), each backfilled with 1-hour and 24-hour price follow-through and the final settlement result. 全部已发告警的台账,每条都带事后验证。",
+  },
+  "/follow": {
+    title: "Strategy center — 策略中心",
+    description:
+      "25 paper-trading strategies tracked forward on real Polymarket data with simulated execution: equity curves, drawdowns, execution cost from order-book snapshots and inverse control strategies. 25 档纸面策略的账本,含执行成本和反向对照。",
+  },
+  "/record": {
+    title: "Signal track record — 信号战绩",
+    description:
+      "The public 30-day record of published signals by tier: count, hits and excess over the market, with a daily digest hash chain so history cannot be edited quietly. 对外公开的 30 天信号战绩,带每日存证链。",
+  },
+  "/calibration": {
+    title: "Market calibration — 市场校准",
+    description:
+      "How accurate Polymarket prices are: implied probability against what actually happened, by odds band, overall and per category, with clustered 95% intervals. Polymarket 的价格本身准不准:隐含概率对比实际发生率。",
+  },
+  "/glossary": {
+    title: "Glossary — 说明",
+    description:
+      "Every icon, wallet tag and term used across WhaleWatch, defined once. The hover hints on every page come from the same table. 全站图标、钱包标签和名词的唯一定义表。",
+  },
+  "/guide": {
+    title: "Feature guide — 功能说明书",
+    description:
+      "A section-by-section manual of WhaleWatch: what each page shows, how to use it, and how its numbers are defined and should be read. 逐板块的口径手册:每一页有什么、怎么用、数字怎么读。",
+  },
+  "/status": {
+    title: "System status — 系统状态",
+    description:
+      "Whether the WhaleWatch engine is running: the heartbeat of every polling loop, recent cycle metrics, upstream data lag and the 30-day continuity clock. 引擎还活着吗:各循环的心跳和 30 天连续性时钟。",
+  },
+  "/manage": {
+    title: "Operations — 运营管理",
+    description:
+      "The operator's console for WhaleWatch, behind the admin token. 站长驾驶舱,在管理令牌门后。",
+    noindex: true,
+  },
+  "/updown": {
+    title: "Up/Down paper trades — 涨跌模拟单",
+    description:
+      "Paper trades on Polymarket's short Up/Down markets, simulated against the recorded order book. No real money. 涨跌盘的纸面模拟单,不动真金。",
+    noindex: true,
+  },
+  "/me": {
+    title: "My account — 我的账号",
+    description:
+      "Your WhaleWatch account: sign-in identities, alert subscriptions, membership and API keys. 你的账号:登录方式、订阅、会员和 API key。",
+    noindex: true,
+  },
+};
+
+/** 一个页面目录的 layout.tsx 导出的 metadata。没有登记的地址直接报错(构建时就红)。 */
+export function pageMetadata(path: string): Metadata {
+  const meta = PAGE_META[path];
+  if (!meta) throw new Error(`pageMeta: no entry for ${path}`);
+  return {
+    // 标题带着模板一起给:这一层下面要是还有子路由(/market 下面有 /market/[conditionId]),
+    // 只写一个字符串会把根布局的模板冲掉,子路由的标题就没有「| WhaleWatch」了。
+    title: { default: meta.title, template: TITLE_TEMPLATE },
+    description: meta.description,
+    alternates: { canonical: path },
+    ...(meta.noindex ? { robots: { index: false, follow: false } } : {}),
+  };
+}

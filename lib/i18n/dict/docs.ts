@@ -53,6 +53,34 @@ export const DICT_DOCS: Record<string, string> = {
     "To judge whether the signals hold up, see “Signal Record” and “Strategy Center”: they only show results settled after the fact.",
   "看不懂的图标或名词，鼠标停上去（手机上点一下）就有解释；完整的定义表在「说明」。":
     "Hover over any icon or term you don't recognise (tap it on a phone) for an explanation; the full list of definitions is in “Glossary”.",
+  "手里已经有一个 Polymarket 链接或钱包地址？点顶栏的搜索（或按 / 键）粘贴进去，直接打开它的市场卡或钱包档案。":
+    "Already have a Polymarket link or a wallet address? Click search in the top bar (or press /) and paste it to open its market card or wallet dossier directly.",
+
+  // -------- search(节名「搜索」、链接名「全市场总表」「市场卡」「钱包档案」复用既有键)
+  "顶栏的搜索每一页都有：手里有链接或地址就粘贴，没有就按名字找。":
+    "Search is in the top bar of every page: paste a link or an address if you have one, or look a market up by name.",
+  "粘贴 Polymarket 的市场或事件链接、钱包地址（区块浏览器的地址页链接也行）或 0x 开头的 conditionId，直接去它的市场卡、事件页或钱包档案。":
+    "Paste a Polymarket market or event link, a wallet address (a block explorer's address page link works too) or a conditionId starting with 0x, and go straight to its market card, event page or wallet dossier.",
+  "输入市场或事件的名字（英文），在成交最大的 1,000 个市场里找：先列事件和它下面有几个市场，再列市场和它第一个结果的现价，两样都带着 24 小时成交额。":
+    "Type the name of a market or event to search the 1,000 largest markets by volume: events come first with their number of markets, then markets with the price of their first outcome, both with 24-hour volume.",
+  "输入 0x 开头的半截地址（0x 后面至少 4 位），列出聪明钱池和候选里这个开头的钱包。":
+    "Type the beginning of an address (0x and at least 4 more characters) to list the wallets in the smart-money pool and among the candidates that start with it.",
+  "点顶栏的搜索，或者按 / 键（Ctrl+K 也行，Mac 上是 ⌘K）。手机上它是菜单钮左边的放大镜。":
+    "Click search in the top bar, or press / (Ctrl+K also works, ⌘K on a Mac). On a phone it is the magnifying glass to the left of the menu button.",
+  "粘贴或输入，用 ↑ ↓ 选一行，按回车打开，也可以直接点；按 Esc 或点面板外面关掉。":
+    "Paste or type, pick a row with ↑ ↓ and press Enter to open it, or just click the row; press Esc or click outside the panel to close it.",
+  "粘贴的是单个市场的链接时，按回车才向 Polymarket 查这是哪个市场；链接指向的是一个有好几个市场的事件，就列出来让你选。":
+    "For a link to a single market, pressing Enter asks Polymarket which market it is; if the link turns out to be an event with several markets, they are listed for you to pick from.",
+  "对得上的市场多于 8 个时，最后一行「在全市场总表里看全部 N 个」带着这个词去全市场总表。":
+    "When more than 8 markets match, the last row, “See all N in the all-markets table”, opens the all-markets table with the same words filled in.",
+  "按名字找不到，不代表这个市场不存在：成交排在 1,000 名以外的市场不在搜索范围里，粘贴它在 Polymarket 的链接照样能打开。":
+    "Not finding a market by name does not mean it does not exist: markets outside the top 1,000 by volume are not searched, but pasting the market's Polymarket link still opens it.",
+  "钱包只能按地址找。本站不存钱包的名字，只带用户名的个人主页链接（polymarket.com/@名字）认不出是哪个钱包：到那个主页上复制 0x 开头的地址再粘贴。":
+    "Wallets can only be found by address. This site does not store wallet names, so a profile link that carries only a username (polymarket.com/@name) cannot be matched to a wallet: copy the address starting with 0x from that profile page and paste it.",
+  "再次打开搜索时，上次输入的词还在，而且是选中的，直接打字就换掉它。":
+    "When you open search again, your last query is still there and selected, so typing replaces it.",
+  "正在别的输入框里打字时，/ 键就是一个普通的斜杠，不会打开搜索。":
+    "While you are typing in another input box, / is an ordinary slash and does not open search.",
 
   // -------- goals
   "按目标找页面": "Find a page by goal",
@@ -174,8 +202,10 @@ export const DICT_DOCS: Record<string, string> = {
     "Below come eight sections: 01 Replay (the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results) and 08 Combos that include this market (combos collected by the combo radar with a leg on this market).",
   "已过结束时间或已进入 UMA 结算流程的市场，页头可以点一下查结算走到哪一步：谁提议了哪个结果、预计几点结算、有没有被质疑。":
     "For a market past its end date or already in UMA resolution, one click in the header shows how far resolution has got: which outcome was proposed, when it is expected to settle and whether it has been challenged.",
-  "在「市场卡」页的搜索框粘贴 Polymarket 事件链接、market slug 或 0x 开头的 conditionId，点「查看」；一个事件有多个市场时，从列表里选一个，或点列表上方的「并排看整个事件」打开事件页。":
-    "On the “Market Card” page, paste a Polymarket event link, a market slug or a conditionId starting with 0x into the search box and click “View”; if the event has several markets, pick one from the list, or click “See the whole event side by side” above the list to open the event page.",
+  "点顶栏的搜索（或按 / 键），粘贴 Polymarket 的市场链接或 0x 开头的 conditionId，或者输入市场的名字，按回车打开。":
+    "Click search in the top bar (or press /), paste a Polymarket market link or a conditionId starting with 0x, or type the market's name, and press Enter to open it.",
+  "「市场卡」页自己的搜索框也收 Polymarket 链接、market slug 和 conditionId：粘贴后点「查看」；一个事件有多个市场时，从列表里选一个，或点列表上方的「并排看整个事件」打开事件页。":
+    "The search box on the “Market Card” page itself also takes a Polymarket link, a market slug or a conditionId: paste it and click “View”; if the event has several markets, pick one from the list, or click “See the whole event side by side” above the list to open the event page.",
   "也可以从任何列表行的 🎯 直接打开；卡的网址可以直接分享。":
     "You can also open a card straight from 🎯 on any list row; the card's URL can be shared as is.",
   "复盘和持仓透视点一下才加载。复盘默认近 7 天、1 分钟一个点，可以切到 24 小时、6 小时或「全程」。":
@@ -206,8 +236,8 @@ export const DICT_DOCS: Record<string, string> = {
     "02 24-hour large-fill flow: fills of ≥$10k each over the last 24 hours, totalled per wallet, showing how many sub-markets each wallet touched in this event, how much it bought and sold, and which legs carry its largest net.",
   "03 聪明钱持仓：聪明钱池在这个事件里的仓位。04 本站告警：本站近 30 天在这些子市场上发过的告警，按时间列出。":
     "03 Smart-money holdings: the smart-money pool's positions in this event. 04 Site alerts: the alerts this site sent on these sub-markets in the last 30 days, in time order.",
-  "打开任意一张市场卡，点页头的「事件页」；或者在「市场卡」页粘贴一个事件链接，在候选列表上方点「并排看整个事件」。":
-    "Open any market card and click “Event page” in the header; or paste an event link on the “Market Card” page and click “See the whole event side by side” above the list of markets.",
+  "在顶栏的搜索里粘贴 Polymarket 的事件链接，或者输入事件的名字，直接打开事件页；也可以打开任意一张市场卡，点页头的「事件页」。":
+    "Paste a Polymarket event link into search in the top bar, or type the event's name, to open the event page directly; or open any market card and click “Event page” in the header.",
   "已结束的子市场默认收起，点表格下方的「显示已结束的 N 个子市场」展开。":
     "Ended sub-markets are folded by default; click “Show ended sub-markets (N)” under the table to list them.",
   "点子市场名进它的市场卡，点钱包地址看钱包档案。事件页的网址可以直接分享。":

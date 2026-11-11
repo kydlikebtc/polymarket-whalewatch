@@ -3,6 +3,7 @@ import {
   BOARD_THIN_VOL24_USD,
   FLAT_PRICE_DIFF as BOARD_FLAT_PRICE_DIFF,
 } from "../../lib/overviewRules";
+import { marketMatchesTokens } from "../../lib/searchRules";
 import type { SortState } from "../table/tableModel";
 
 // 全市场总表页面的纯逻辑(有测试):筛选、表上方的合计、按事件归并、URL 里的状态。
@@ -57,19 +58,16 @@ export function baseRows(
   });
 }
 
+// 和顶栏搜索是同一条(lib/searchRules.ts):每个词都要出现在市场名、事件名或 slug 里;
+// conditionId 只认 0x 开头的半截或整个,不拿它当普通文字搜 —— 2026-11-10 之前它也拼在
+// 里面,搜「fed」会带出十几个 id 里碰巧有这三个字母的市场。
 function matchesQuery(row: BoardRow, tokens: string[]): boolean {
   if (tokens.length === 0) return true;
-  const hay = [
-    row.title,
-    row.eventTitle,
-    row.slug,
-    row.eventSlug,
-    row.conditionId,
-  ]
+  const hay = [row.title, row.eventTitle, row.slug, row.eventSlug]
     .filter(Boolean)
     .join("\n")
     .toLowerCase();
-  return tokens.every((tok) => hay.includes(tok));
+  return marketMatchesTokens(hay, row.conditionId, tokens);
 }
 
 /** 搜索词拆成小写的词;多余的空白不算。 */

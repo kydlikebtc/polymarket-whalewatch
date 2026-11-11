@@ -1,4 +1,7 @@
-import { resolveMarketInput } from "../../../../lib/marketCard";
+import {
+  RESOLVE_NOT_FOUND,
+  resolveMarketInput,
+} from "../../../../lib/marketCard";
 import { guardExpensive } from "../../../../lib/apiGuard";
 
 export const runtime = "nodejs";
@@ -19,8 +22,9 @@ export async function GET(req: Request) {
   if (r.kind === "cid") return Response.json({ conditionId: r.conditionId });
   if (r.kind === "candidates")
     return Response.json({ candidates: r.candidates, eventSlug: r.eventSlug });
+  // notFound:上游答了,只是没有这个市场;别的 error 是没查成(搜索面板分开说)。
   return Response.json(
-    { error: r.message },
+    { error: r.message, notFound: r.message === RESOLVE_NOT_FOUND },
     { status: r.message === "empty input" ? 400 : 200 },
   );
 }

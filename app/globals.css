@@ -614,7 +614,9 @@ p {
      UI 字体且不继承,不写这条就会与相邻链接字体不一致。 */
   font-family: inherit;
   height: 32px;
-  padding: 0 var(--s-3);
+  /* 8px，两种语言一样（2026-11-10 之前中文在 1100px 以上是 12px）：省下的 40px 给
+     搜索入口，见下面「顶栏放不下就让位」。 */
+  padding: 0 var(--s-2);
   border-radius: var(--r-btn);
   font-size: 15px;
   font-weight: 400;
@@ -629,9 +631,6 @@ p {
   color: var(--ww-link);
   background: var(--ww-surface-muted);
   text-decoration: none;
-}
-html[lang="en"] .nav-link {
-  padding: 0 var(--s-2);
 }
 
 /* 顶栏右侧：分隔竖线 · 实时时钟 · 32px 描边次级钮 */
@@ -683,39 +682,33 @@ a.topbar__clock:hover {
     animation: none;
   }
 }
-/* 901–1060px：导航自然宽约 406px（中文；英文更宽），再带上时钟就挤 ——
-   2026-10-30 实测 960px 时导航被压到 371px，「说明」被右侧按钮盖住、
-   「信号与战绩」的箭头撞上 TG 钮。这一档先让出时钟与分隔线；
-   ≤900px 换成抽屉导航（见本节末尾）。 */
-@media (max-width: 1060px) {
+/* 顶栏放不下就让位。让的顺序（2026-11-10 加了搜索入口之后重新量过，各档的数字在
+   DESIGN.md 的响应式一节）：
+     1. 搜索入口先缩：从写着字的长条缩到只剩放大镜（它看自己的宽度，见「顶栏搜索
+        入口」）；
+     2. 再是账号钮：名字截成省略号（见 .nav-btn--account）；
+     3. ≤1079px 让出时钟和分隔线。这一档带着时钟的话，登录了的访客的搜索入口就只剩
+        放大镜；
+     4. ≤900px 换成抽屉导航（见本节末尾）。
+   导航本身不缩：五项一共约 331px（中文）。 */
+@media (max-width: 1079px) {
   .topbar__clock,
   .topbar__sep {
     display: none;
   }
 }
-/* 2026-11-05 顶栏多了「使用指南」：中文 6 个直达项按 12px 项内边距要约
-   491px，901px 让出时钟后放不下（差约 30px），1061px 时钟回来时又差 3px。
-   ≤1100px 把项内边距收到 8px（英文平时就是 8px），两处都留出余量。 */
-@media (max-width: 1100px) {
-  .nav-link {
-    padding: 0 var(--s-2);
-  }
-}
-/* 英文标签更宽：6 个直达项要约 613px，不带时钟时窗口要 ≥1103px 才放得下；
-   带时钟在任何宽度都放不下（顶栏内容区有最大宽度，1281px 起不再变宽）。
-   加「User guide」之前英文顶栏在 901–1156px 和带时钟的宽屏上就已经压到
-   右侧按钮（2026-11-05 实测）。所以英文顶栏不放时钟，≤1110px 换抽屉导航；
-   抽屉档的规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。
+/* 英文标签更宽（导航约 450px），顶栏内容区又有最大宽度（普通页面 1080px，窗口再宽
+   也不变），所以英文顶栏不放时钟（只在抽屉那一档露出圆点和时刻），抽屉导航也来得
+   早：≤1040px。规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。
 
-   2026-11-10 导航重排成「总览」加四个下拉组之后窄了一截：中文约 371px、英文约
-   450px，上面这三档（1060、1100、1110）现在都留着一百多像素的余量（实测未登录
-   中文 901px 余 133px、1061px 带时钟余 150px，英文 1120px 余 185px）。这几个
-   断点先不动：顶栏右侧接下来要加搜索框，宽度到那时一起重排。 */
+   2026-11-10 之前是 ≤1110px，那是给六个直达项、约 613px 宽的导航定的。重排成「总览」
+   加四个下拉组之后，1041px 的窗口里登录了的访客（12 个字符的账号名）还剩 50px 给搜索
+   入口，放得下放大镜。 */
 html[lang="en"] .topbar__clock,
 html[lang="en"] .topbar__sep {
   display: none;
 }
-@media (max-width: 1110px) {
+@media (max-width: 1040px) {
   html[lang="en"] {
     --h-nav: 56px;
   }
@@ -1072,6 +1065,512 @@ html[lang="en"] .topbar__sep {
   .nav-sheet__scrim,
   .nav-sheet__panel {
     animation: none;
+  }
+}
+
+/* ---- 顶栏搜索入口（2026-11-10）----
+   一颗长得像输入框的钮，占字标和导航之间那段空当，有多宽用多宽（上限 320px）。
+   空当有多宽取决于登没登录、账号名多长、哪种语言、是不是宽页面，所以它不看窗口
+   宽度，看自己的宽度（容器查询）：够宽写「搜索市场、事件、钱包」，窄一点只写
+   「搜索」，再窄只剩放大镜。两种语言的字宽不一样，所以门槛各写一组，都是「这一档
+   的内容自己要多宽」再加 6px 以上：中文短的 90px、长的 194px（汉字一个 13px，哪种
+   字体都一样），英文短的 107px、长的 258px（量的是 Inter，别的字体有出入，所以多留
+   了些）。不支持容器查询的旧浏览器看到的是只有放大镜的方钮，照样能点。各档实测的
+   宽度记在 DESIGN.md 的响应式一节。 */
+.topbar__gap {
+  display: none;
+  flex: 1;
+}
+.topbar__search {
+  flex: 1 1 0;
+  min-width: var(--h-btn);
+  margin-left: var(--s-2);
+  display: flex;
+  container-type: inline-size;
+}
+.search-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  width: var(--h-btn);
+  height: var(--h-btn);
+  padding: 0;
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-btn);
+  background: var(--ww-surface);
+  color: var(--ww-text-muted);
+  font: 400 var(--t-base) / 1 var(--ww-font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+}
+.search-pill:hover {
+  border-color: var(--ww-link-border);
+  color: var(--ww-link);
+}
+.search-pill:focus-visible,
+.search-pill[aria-expanded="true"] {
+  outline: none;
+  border-color: var(--ww-link);
+  box-shadow: var(--ring-focus);
+}
+.search-pill > svg {
+  flex: 0 0 auto;
+}
+.search-pill__label,
+.search-pill__kbd {
+  display: none;
+}
+/* 字宽跟着访客机器上的字体走（本站不加载字体），下面那几个门槛是按量出来的字宽
+   定的。万一哪种字体更宽，字截成省略号，不把键帽顶出去。 */
+.search-pill__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 键帽：顶栏钮上的「/」和面板底下的「↑ ↓ ↵ Esc」。 */
+.search-pill__kbd,
+.sp-kbd {
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--s-1);
+  border: 1px solid var(--ww-border);
+  border-radius: 4px;
+  background: var(--ww-surface-muted);
+  color: var(--ww-text-muted);
+  font: 400 var(--t-xs) / 1 var(--ww-font);
+}
+.search-pill__kbd {
+  margin-left: auto;
+}
+@container (min-width: 96px) {
+  html:not([lang="en"]) .search-pill {
+    flex: 1 1 auto;
+    max-width: 320px;
+    justify-content: flex-start;
+    padding: 0 6px 0 10px;
+  }
+  html:not([lang="en"]) .search-pill__label--short {
+    display: inline;
+  }
+  html:not([lang="en"]) .search-pill__kbd {
+    display: inline-flex;
+  }
+}
+@container (min-width: 200px) {
+  html:not([lang="en"]) .search-pill__label--short {
+    display: none;
+  }
+  html:not([lang="en"]) .search-pill__label--long {
+    display: inline;
+  }
+}
+@container (min-width: 114px) {
+  html[lang="en"] .search-pill {
+    flex: 1 1 auto;
+    max-width: 320px;
+    justify-content: flex-start;
+    padding: 0 6px 0 10px;
+  }
+  html[lang="en"] .search-pill__label--short {
+    display: inline;
+  }
+  html[lang="en"] .search-pill__kbd {
+    display: inline-flex;
+  }
+}
+@container (min-width: 272px) {
+  html[lang="en"] .search-pill__label--short {
+    display: none;
+  }
+  html[lang="en"] .search-pill__label--long {
+    display: inline;
+  }
+}
+
+/* 抽屉导航那一档（≤900px；英文 ≤1040px）：搜索入口是菜单钮左边的一颗方钮，和菜单钮
+   一样大。字标和右边这三样之间的空当由 .topbar__gap 撑开；时钟只在挂载后才出现，
+   所以不能靠它的外边距去顶。 */
+@media (max-width: 900px) {
+  .topbar__gap {
+    display: block;
+  }
+  .topbar__search {
+    flex: 0 0 36px;
+    min-width: 0;
+    margin-left: 0;
+    order: 2;
+  }
+  .search-pill {
+    width: 36px;
+    height: 36px;
+    color: var(--ww-text);
+  }
+  .topbar__clock {
+    order: 1;
+  }
+  .topbar__menu-btn {
+    order: 3;
+  }
+}
+@media (max-width: 1040px) {
+  html[lang="en"] .topbar__gap {
+    display: block;
+  }
+  html[lang="en"] .topbar__search {
+    flex: 0 0 36px;
+    min-width: 0;
+    margin-left: 0;
+    order: 2;
+  }
+  html[lang="en"] .search-pill {
+    width: 36px;
+    height: 36px;
+    color: var(--ww-text);
+  }
+  html[lang="en"] .topbar__clock {
+    order: 1;
+  }
+  html[lang="en"] .topbar__menu-btn {
+    order: 3;
+  }
+}
+
+/* ---- 搜索面板 ----
+   画在 <body> 上，压在页面上所有弹窗的上面（Modal 是 1000）。桌面离顶 12vh、最宽
+   640px；手机贴着上沿，留出下半屏给键盘。输入框 16px：再小 iOS 会在聚焦时把整页放大。 */
+.sp-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(12vh, 96px) var(--s-4) var(--s-4);
+  background: var(--ww-scrim);
+  animation: nav-sheet-fade var(--d-base) var(--ease);
+}
+.sp-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: min(620px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-lg);
+  background: var(--ww-surface);
+  box-shadow: var(--shadow-modal);
+  color: var(--ww-text);
+  text-align: left;
+  white-space: normal;
+  animation: sp-in var(--d-base) var(--ease);
+}
+@keyframes sp-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-root,
+  .sp-panel {
+    animation: none;
+  }
+}
+.sp-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: 0 0 auto;
+  height: 52px;
+  padding: 0 var(--s-3) 0 var(--s-4);
+  border-bottom: 1px solid var(--ww-border);
+}
+.sp-head__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ww-text-muted);
+}
+.sp-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ww-text);
+  font: 400 16px / 1.5 var(--ww-font);
+}
+.sp-input::placeholder {
+  color: var(--ww-text-faint);
+}
+/* 提示语比输入框长时截成省略号。浏览器只在输入框没聚焦时这么做，聚焦着是从半个字上
+   切开，所以手机上面板换的是一句短的提示语（SearchPalette.tsx）；这一条管的是焦点
+   挪到关闭钮上的那一会儿。 */
+.sp-input:placeholder-shown {
+  text-overflow: ellipsis;
+}
+.sp-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ww-text-muted);
+  cursor: pointer;
+}
+.sp-close:hover {
+  background: var(--ww-surface-muted);
+  color: var(--ww-text);
+}
+.sp-close:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+.sp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-2);
+}
+/* 新的结果还没回来时，上一个词的行先留着（免得每敲一个字列表闪一下），停一小会儿
+   还没回来才变淡。 */
+.sp-list[data-stale="true"] {
+  opacity: 0.55;
+  transition: opacity var(--d-fast) linear 200ms;
+}
+.sp-sec + .sp-sec {
+  margin-top: var(--s-2);
+}
+.sp-sec__label {
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.sp-row {
+  border-radius: var(--r-btn);
+  scroll-margin: var(--s-2);
+}
+.sp-row__hit {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sp-row__hit:hover {
+  text-decoration: none;
+}
+.sp-row[aria-selected="true"] > .sp-row__hit {
+  background: var(--ww-link-bg-active);
+}
+.sp-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* 市场名不截断，换行（全站的规矩）。 */
+.sp-row__title {
+  font-size: var(--t-md);
+  line-height: var(--lh-snug);
+  color: var(--ww-text);
+  overflow-wrap: anywhere;
+}
+.sp-row__title--link {
+  color: var(--ww-link);
+}
+.sp-row__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s-2);
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
+  overflow-wrap: anywhere;
+}
+.sp-row__id {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+.sp-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+  max-width: 44%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sp-row__side-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  font-size: var(--t-md);
+  line-height: var(--lh-snug);
+  color: var(--ww-text);
+}
+.sp-row__outcome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.sp-row__side-sub {
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
+}
+.sp-row__go {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: var(--t-md);
+  color: var(--ww-text-faint);
+}
+.sp-row[aria-selected="true"] .sp-row__go {
+  color: var(--ww-link);
+}
+/* 配上搜索词的那几段：只加重，不换底色（黄底是浏览器给 <mark> 的默认样子）。 */
+.sp-mark {
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+.sp-note {
+  padding: var(--s-2);
+  font-size: var(--t-base);
+  line-height: var(--lh-note);
+  color: var(--ww-text-muted);
+  overflow-wrap: anywhere;
+}
+.sp-note--quiet {
+  color: var(--ww-text-faint);
+}
+.sp-note--error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  color: var(--ww-text);
+}
+.sp-guide {
+  padding: var(--s-2);
+}
+.sp-guide__title {
+  margin-bottom: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.sp-guide__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+  font-size: var(--t-md);
+  line-height: var(--lh-snug);
+}
+.sp-guide__list > dt {
+  color: var(--ww-text);
+}
+.sp-guide__list > dd {
+  margin: 0;
+  color: var(--ww-text-muted);
+  text-align: right;
+}
+.sp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+  border-top: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
+}
+.sp-foot__text {
+  min-width: 0;
+}
+.sp-foot__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.sp-foot__keys > .sp-kbd {
+  display: inline-flex;
+}
+.sp-foot__keys > .sp-kbd:not(:first-child) {
+  margin-left: var(--s-2);
+}
+.sp-foot__keys > .sp-kbd + .sp-kbd {
+  margin-left: 0;
+}
+/* 没有键盘的设备不写键位。 */
+@media (hover: none) {
+  .sp-foot__keys {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .sp-root {
+    padding: var(--s-2);
+  }
+  .sp-panel {
+    max-height: 100%;
+  }
+  .sp-foot__keys {
+    display: none;
+  }
+  /* 一列：说明排在名字下面。 */
+  .sp-guide__list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .sp-guide__list > dd {
+    margin-bottom: var(--s-2);
+    text-align: left;
+  }
+}
+/* 键位不写的时候（上面两条），底下那一栏只剩状态那句话。它空着就把这一栏收成零高，
+   免得面板底下留一条空带；元素还在（它是给读屏软件报状态的），只是不占地方。
+   不认 :has 的旧浏览器照旧留着那条空带。 */
+@media (hover: none), (max-width: 640px) {
+  .sp-foot:has(> .sp-foot__text:empty) {
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top: 0;
   }
 }
 

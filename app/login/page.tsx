@@ -7,7 +7,8 @@ import { SESSION_COOKIE, verifySession } from "../../lib/sessions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "登录 / Sign in", robots: { index: false, follow: false } };
+// canonical 要自己写:不写就沿用根布局的「/」,等于一边说「别收录」一边说「我是首页的副本」。
+export const metadata = { title: "登录 / Sign in", alternates: { canonical: "/login" }, robots: { index: false, follow: false } };
 
 export default async function LoginPage() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;

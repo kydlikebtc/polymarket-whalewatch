@@ -25,10 +25,12 @@ export const metadata: Metadata = {
   description:
     "Real-time Polymarket whale trades, split-buy accumulation, fresh wallets and smart-money consensus — every alert validated with 1h/24h follow-through and settlement results. Polymarket 大额成交与聪明钱监控,信号全量验证。",
   alternates: { canonical: "/" },
+  // og:url 不在这里写(2026-11-10 之前写的是首页的地址):根布局的 openGraph 每一页都沿用,
+  // 写了就等于每一页的分享卡都自称是首页 —— 把 og:url 当正本地址的抓取方(Facebook、
+  // LinkedIn)会照着它改去抓首页。不写的话,抓取方用它实际抓的那个地址,每一页都对。
   openGraph: {
     siteName: "WhaleWatch",
     type: "website",
-    url: BASE,
   },
 };
 
