@@ -38,6 +38,39 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Open interest (「未平仓量」)
+
+Step ⑦ of the Coinglass-direction plan (phase 3, G10, G11 and G12): the prediction-market counterpart of an exchange's
+open-interest page and its ETF flow chart. The site has stored Polymarket's site-wide open interest and the PUSD
+supply every 10 minutes, and each of the 500 most traded markets' open interest every hour, but no page showed the
+site-wide figures over time or compared the markets' hourly readings across the site. Same machine, same process, same SQLite file: no new table, column or
+loop, one new read layer. Nothing here changes a published number, and nothing in it is a signal.
+
+- **Four figures.** `/oi` opens with site-wide open interest and the PUSD supply, each against the reading one window
+  back (1 hour, 4 hours, 24 hours or 7 days, from the filter bar), the binary markets listed with their share of the
+  site, and their combined change with how many read as new money, money out or changing hands.
+- **The site-wide trend.** Two charts, open interest and PUSD: the reading as a line, the net change of each hour or
+  day as bars under it (the period's last reading minus the previous one's), over the last 24 hours, 7 days or 30
+  days, and all of it once there are 30 days. Days are the visitor's own, except in 全部 (UTC). The upstream gives only
+  the present, so the trend starts when this site started recording, and the page says when; until there are 3 days
+  of readings the charts open on 24 hours.
+- **Which markets take money in.** One row per binary market among the 500 most traded with a reading from the last
+  2.5 hours: open interest, its change in dollars and percent against the hourly reading one window back, the volume
+  over the same span (the snapshot's cumulative volume, every trade) and change ÷ volume, read as new money, mixed,
+  changing hands or money out on the same lines as Market Pulse's daily board. A table by category adds them up.
+  Negative-risk markets are counted but not listed: their readings move with the price.
+- **What the filter bar does.** The window governs every change on the page except the charts; category and the
+  watchlist narrow the market table and its figures only. Clicking a category in the table is the same as picking it
+  in the bar.
+- **No upstream cost per visitor.** `/api/oi` reads local tables once every 30 seconds and serves one packed response
+  (about 35 KB gzipped for 300 markets and 40 days of readings in a seeded database), with the dashboard routes'
+  limiter (60 a minute per IP, 600 globally).
+- **Around it.** The page joins the 市场 menu after 尾盘年化与加总偏离, the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面 list
+  points to it.
+- **Docs.** ARCHITECTURE.md (the read layer, the size note, the limiter list), DESIGN.md (a section on the page), both
+  READMEs.
+
 ### 2026-11-11 — Large trades by size and by hour of the week (「大单金额分档、鲸鱼时段热力」)
 
 The second half of step ⑥ of the Coinglass-direction plan (phase 3, G22 and G9): the prediction-market counterpart

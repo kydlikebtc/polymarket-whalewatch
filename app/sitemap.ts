@@ -27,6 +27,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/calendar", priority: 0.7 },
   // 尾盘年化与加总偏离(Coinglass 方向第三期 G16、G17)。
   { path: "/yield", priority: 0.6 },
+  // 未平仓量(Coinglass 方向第三期 G10–G12):全站资金曲线和前 500 个市场的增减。
+  { path: "/oi", priority: 0.7 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
   { path: "/trades", priority: 0.8 },
   { path: "/consensus", priority: 0.8 },

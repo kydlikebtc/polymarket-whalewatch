@@ -5200,3 +5200,65 @@ button.heat__group-head:focus-visible {
     margin-bottom: var(--s-4);
   }
 }
+
+/* 未平仓量页(/oi,Coinglass 方向第三期 ⑦)。两张走势图(全站未平仓量、PUSD 总量)并排,
+   上面一条共用的区间切换;1100px 以下上下叠。图本身借 /status 和市场卡的那一套
+   (.lag-chart、.lag-tip),按容器实测宽度画。按品类那张表借首页的品类表(.cat-table),
+   手机上收掉两列读法计数。 */
+.oi-charts {
+  margin-bottom: var(--s-5);
+}
+.oi-charts__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+.oi-charts__title {
+  margin: 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--ww-text);
+}
+.oi-charts__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+.oi-charts__grid > .ov-panel > .ov-panel__body {
+  padding-bottom: var(--s-3);
+}
+.oi-cats {
+  margin-bottom: var(--s-5);
+}
+@media (max-width: 1100px) {
+  .oi-charts__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .oi-charts,
+  .oi-cats {
+    margin-bottom: var(--s-4);
+  }
+  .oi-charts__grid {
+    gap: var(--s-3);
+  }
+  .oi-cat-table__wide {
+    display: none;
+  }
+  /* 收掉两列以后,看得见的最后一列是增减:右边距补回面板的那一档。市场数挪到品类名
+     下面一行,可以折行(「111 个市场，108 个可比」在 320px 上放不进一行)。 */
+  .oi-cat-table th:nth-child(3),
+  .oi-cat-table td:nth-child(3) {
+    padding-right: var(--s-4);
+  }
+  .oi-cat-table .cat-table__n {
+    display: block;
+    margin-left: 0;
+    white-space: normal;
+  }
+}

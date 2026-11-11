@@ -32,6 +32,7 @@ import { DICT_HEATMAP } from "./dict/heatmap";
 import { DICT_YIELD } from "./dict/yield";
 import { DICT_EVENTS } from "./dict/events";
 import { DICT_WHALES } from "./dict/whales";
+import { DICT_OI } from "./dict/oi";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -79,6 +80,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["yield", DICT_YIELD],
   ["events", DICT_EVENTS],
   ["whales", DICT_WHALES],
+  ["oi", DICT_OI],
 ];
 
 describe("DICT hygiene", () => {
