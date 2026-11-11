@@ -38,6 +38,31 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — A 资金 group in the top bar (「资金」导航组)
+
+Step ⑧b of the Coinglass-direction plan: the nav the plan drew, 总览 then 市场, 资金, 鲸鱼, 信号与战绩 and 帮助. The
+three money pages went up one at a time today (尾盘年化与加总偏离, 未平仓量, 资金流向) and sat in the 市场 menu,
+because one more dropdown did not fit the English top bar at the widths it used then. Now they have their own group.
+No route, page or number changes.
+
+- **The group.** 资金 (Money in English) sits between 市场 and 鲸鱼 with 未平仓量, 资金流向 and 尾盘年化与加总偏离, in
+  the plan's order. 市场 keeps 全市场总表, 事件总表, 品类看板, 热力图, 结算与开赛日历 and 市场脉搏.
+- **The drawer takes over earlier.** The nav is 60px wider in Chinese (391px) and 78px in English (528px). Measured on
+  an ordinary page, a signed-in 12-character name was cut at the old breakpoints from 901px to 925px in Chinese and
+  from 1041px to 1095px in English, where at 1041px even Sign in was cut. The drawer now takes over at 940px in
+  Chinese and 1110px in English; at 941px and 1111px the name is whole and the search entry has 47px for its
+  magnifier.
+- **One more step for the search entry.** Before it shrinks to the magnifier it now drops the `/` key and keeps the
+  word: 搜索 from 72px, Search from 90px. On an ordinary page at desktop widths that is what a signed-in Chinese
+  visitor (82px) and a signed-out English visitor (98px) see; without it both would have had the magnifier alone.
+- **The drawer.** It lays out at most one column per group, so from 896px the five groups fill one row instead of
+  leaving an empty sixth column, and a link whose English name wraps gets 6px above and below, so two wrapped names
+  no longer read as one. On a phone the sheet is still two columns and is four rows of links taller (17 instead of
+  13); it scrolls as before.
+- **/docs** lists the three pages under a 资金 heading of their own, in the top bar's order.
+- **Docs.** DESIGN.md (the search entry's steps, the responsive table, the top-bar measurements redone with the new
+  nav), both READMEs.
+
 ### 2026-11-11 — Money flow (「资金流向」)
 
 Step ⑧ of the Coinglass-direction plan (phase 3, G14 and G15): the prediction-market counterpart of an exchange's

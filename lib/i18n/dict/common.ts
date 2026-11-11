@@ -2,8 +2,9 @@
 export const DICT_COMMON: Record<string, string> = {
   信号与战绩: "Signals & Record",
   信号战绩: "Signal Record",
-  // TopNav(2026-11-10 重排:总览 + 市场 / 鲸鱼 / 信号与战绩 / 帮助。「总览」「市场」「鲸鱼」
-  // 是别的分片里已有的键,不在这里重复)
+  // TopNav(2026-11-10 重排:总览 + 市场 / 鲸鱼 / 信号与战绩 / 帮助;2026-11-11 加「资金」。
+  // 「总览」「市场」「鲸鱼」是别的分片里已有的键,不在这里重复)
+  资金: "Money",
   大单流: "Large trades",
   帮助: "Help",
   "API 文档": "API docs",

@@ -662,9 +662,12 @@ wallet", from a pasted link or address or from a name.
   and the nav. It takes whatever room that gap has, up to 320px, and picks its label by its own width
   with a container query, not by the window's. The gap depends on the language, on whether the visitor
   is signed in, on how long the account name is and on whether the page is wide. From 200px it reads
-  搜索市场、事件、钱包, from 96px 搜索, and under that it is a 32px square with the magnifier. English
-  switches at 272px and 114px. Each threshold is the width the label needs plus at least 6px. A browser
-  without container queries shows the square, which still opens the panel.
+  搜索市场、事件、钱包, from 96px 搜索 with the `/` key, from 72px 搜索 without the key, and under that it
+  is a 32px square with the magnifier. English switches at 272px, 114px and 90px. Each threshold is the
+  width the label needs plus at least 6px. The tier without the key came with the 资金 nav group
+  (2026-11-11): on an ordinary page at desktop widths it is what a signed-in Chinese visitor and a
+  signed-out English visitor see. A browser without container queries shows the square, which still
+  opens the panel.
 - **Three ways to open the panel**: a click, `/` (not while the cursor is in a field), and `Ctrl+K`,
   which also closes it. On a Mac only `⌘K` counts, because `Ctrl+K` there deletes to the end of the line
   inside a field. The rule is `shortcutAction` in `searchView.ts`.
@@ -704,7 +707,7 @@ wallet", from a pasted link or address or from a name.
 | Width   | Change                                                                                                                                                                                                                                                                            |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ≤1079px | The topbar clock and the separator before it are hidden (the English topbar shows the clock only in its drawer row)                                                                                                                                                               |
-| ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1040px. The search entry becomes a 36px square to the left of the menu button. The theme setting is a row at the bottom of the sheet |
+| ≤940px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1110px. The search entry becomes a 36px square to the left of the menu button. The theme setting is a row at the bottom of the sheet |
 | ≤340px  | The topbar wordmark drops to 16px and the gaps between topbar items to 6px, so the drawer row fits a 320px phone (it was 12px too wide, so every page scrolled sideways)                                                                                                          |
 | ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                                                                                                  |
 | ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                                                                                                      |
@@ -721,45 +724,51 @@ wallet", from a pasted link or address or from a name.
 not the window: 1080px of content on an ordinary page at any window width from 1120px up, and up to
 1360px on a wide page. So an ordinary page is the tight case at every width.
 
-The nav has had five entries since 2026-11-10: 总览 as the only direct link, then the groups 市场, 鲸鱼,
-信号与战绩 and 帮助 (`app/nav.ts`). Each entry has 8px of side padding in both languages, which makes the
-nav 331px wide in Chinese and 450px in English. The gap between the brand and the nav goes to the search
+The nav has had six entries since 2026-11-11: 总览 as the only direct link, then the groups 市场, 资金,
+鲸鱼, 信号与战绩 and 帮助 (`app/nav.ts`; 资金 joined the 2026-11-10 five once 未平仓量, 资金流向 and
+尾盘年化与加总偏离 were up). Each entry has 8px of side padding in both languages, which makes the nav
+391px wide in Chinese and 528px in English. The gap between the brand and the nav goes to the search
 entry (see Search above), which shows as much of itself as fits. The room it gets and the label that
 fits, measured on 2026-11-11 on an ordinary page (`/trades`) with the dot green and 实时 showing, which
 is the widest the clock gets:
 
-| Language | Window                     | Signed out        | Signed in, a 12-character name |
-| -------- | -------------------------- | ----------------- | ------------------------------ |
-| Chinese  | 901px                      | 125px, 搜索       | 62px, icon only                |
-| Chinese  | 1000px                     | 224px, long label | 161px, 搜索                    |
-| Chinese  | 1079px                     | 303px, long label | 240px, long label              |
-| Chinese  | 1080px (the clock appears) | 161px, 搜索       | 97px, 搜索                     |
-| Chinese  | ≥1120px                    | 201px, long label | 137px, 搜索                    |
-| English  | 1041px                     | 98px, icon only   | 50px, icon only                |
-| English  | 1080px                     | 137px, Search     | 89px, icon only                |
-| English  | ≥1120px                    | 177px, Search     | 129px, Search                  |
+| Language | Window                     | Signed out           | Signed in, a 12-character name |
+| -------- | -------------------------- | -------------------- | ------------------------------ |
+| Chinese  | 941px                      | 105px, 搜索          | 47px, icon only                |
+| Chinese  | 1000px                     | 164px, 搜索          | 106px, 搜索                    |
+| Chinese  | 1079px                     | 243px, long label    | 185px, 搜索                    |
+| Chinese  | 1080px (the clock appears) | 101px, 搜索          | 42px, icon only                |
+| Chinese  | ≥1120px                    | 141px, 搜索          | 82px, 搜索, no key             |
+| English  | 1111px                     | 89px, icon only      | 47px, icon only                |
+| English  | ≥1120px                    | 98px, Search, no key | 56px, icon only                |
 
-On a wide page (`/markets`) the entry reaches its 320px cap, with the long label, from a 1280px window
-in both languages when signed out, and in Chinese when signed in. Signed in, the English entry is 289px
-there, still with the long label.
+On a wide page (`/markets`) the entry shows the long label from a 1240px window in Chinese and from
+1340px in English, signed in (signed out a little earlier), and reaches its 320px cap from 1400px in
+both languages, signed in or out.
 
 The breakpoints were set from these numbers:
 
-- **8px of nav padding in both languages.** Chinese had 12px above 1100px. The 40px this frees is what
-  lets a signed-out Chinese visitor read the long label from 1120px up.
-- **The clock gives way at 1079px** (it was 1060px). The clock and its separator take 143px. At 1080px
-  a signed-in visitor's entry is 97px with the clock showing, one pixel more than the short label needs.
-  From 1061px to 1078px it would have been the icon alone.
-- **The English drawer starts at 1040px** (it was 1110px, set for the six-entry nav). At 1041px a
-  signed-in visitor with a 12-character name still has 50px for the entry's icon. The English bar has no
-  clock: its nav is 119px wider than the Chinese one, and the clock does not fit beside it.
+- **8px of nav padding in both languages.** Chinese had 12px above 1100px. The 40px this freed let a
+  signed-out Chinese visitor read the long label from 1120px up while the nav had five entries; with
+  资金 it reads 搜索 there.
+- **The clock gives way at 1079px** (it was 1060px). The clock and its separator take 143px. It was set
+  for the five-entry nav, where a signed-in visitor's entry at 1080px was 97px, one pixel more than 搜索
+  needs. With 资金 it is 42px there: the icon, with the 12-character name whole.
+- **The Chinese drawer starts at 940px** (it was 900px). With 资金 a signed-in visitor's name is cut from
+  901px to 925px. At 941px a 12-character name is whole and the entry has 47px for its icon.
+- **The English drawer starts at 1110px**: it was 1110px for the six direct links before 2026-11-10,
+  1040px for the five-entry nav, and is 1110px again with 资金 (Money, about 78px). At 1041px even
+  Sign in was cut, and a 12-character name stays whole only from 1096px. At 1111px a signed-in visitor
+  with a 12-character name has 47px for the entry's icon. The English bar has no clock: its nav is 137px
+  wider than the Chinese one, and the clock does not fit beside it.
 
-What gives way, in order: the search entry (long label, short label, icon, never under 32px), then the
-account button. Signed in, that button shows the account name, which can be 32 characters long. When the
-row is short the name is cut with an ellipsis (the full name is in the tooltip) before the nav is
-squeezed. With a 24-character name the entry on an ordinary page is the icon at every width, and the
-button is cut to between 125px and 180px. Anything added to the topbar has to be measured at these
-widths, in both languages, signed in and signed out, on an ordinary page.
+What gives way, in order: the search entry (long label, short label, short label without the `/` key,
+icon, never under 32px), then the account button. Signed in, that button shows the account name, which
+can be 32 characters long. When the row is short the name is cut with an ellipsis (the full name is in
+the tooltip) before the nav is squeezed. With a 24-character name the entry on an ordinary page is the
+icon at nearly every width (in Chinese 搜索 shows just before the clock appears), and the button is cut
+to between 113px and 180px. Anything added to the topbar has to be measured at these widths, in both
+languages, signed in and signed out, on an ordinary page.
 
 ## Copy
 
