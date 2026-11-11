@@ -567,4 +567,25 @@ export const DICT_GUIDE: Record<string, string> = {
     "A negative-risk market (one of several mutually exclusive outcomes of an event) has an open-interest reading that moves with price: it is shown in grey, left out of sorting and not counted in the totals. For these markets, read the event's open interest.",
   "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。":
     "Everything here is a research reading, not a signal: this page sends no alerts, is not part of any record and changes no wallet's score.",
+  // -------- 结算与开赛日历(/calendar,2026-11-11)。板块名「结算与开赛日历」的译文在 calendar 分片。
+  "往后 7 天什么要截止、哪些比赛要开赛——还有哪些市场卡在结算的哪一步。":
+    "What ends and which games start over the next 7 days — and which markets are stuck at which stage of resolution.",
+  "最上面四格：未来 24 小时和往后 7 天各有几个事件要截止或开赛，在挑战期的、被质疑的市场各几个。":
+    "Four figures at the top: how many events end or start in the next 24 hours and in the next 7 days, and how many markets are in a challenge window or challenged.",
+  "「截止与开赛」：往后 7 天要截止的市场和要开赛的比赛。比赛看开赛时刻，别的市场看写明的截止时间；同一个事件同一天的几个市场并成一行，写最早的时刻、领先的结果、整个事件的 24 小时成交和未平仓量。":
+    "“Ends & game starts”: markets that end and games that start in the next 7 days. Games use their start time and other markets their stated end time; markets of one event on the same day share a row with the earliest time, the leading outcome, and the whole event's 24-hour volume and open interest.",
+  "「正在结算」：在挑战期（已有人提交了结果）、被质疑（首个提议被质疑，等重新提议）或交了 UMA 投票（重新提议又被质疑）的市场，按未平仓量排。本站跟踪结算进度的市场还写着那份提议是哪个结果、上游预计几点结算。":
+    "“Being resolved”: markets in a challenge window (an outcome has been proposed), challenged (the first proposal was challenged and a new one is awaited) or at a UMA vote (the new proposal was challenged too), sorted by open interest. Markets whose resolution this site tracks also show which outcome was proposed and when upstream expects resolution.",
+  "日期条选一天（今天、明天……一直到第 7 天），旁边切只看截止或只看开赛；默认按日期排，同一天里按未平仓量从大到小，点表头可以换。这几样都写在地址里。":
+    "Pick a day on the date strip (today, tomorrow and so on up to the 7th day) and switch beside it between ends and game starts. Rows sort by day by default and by open interest, largest first, within a day; click a header to change it. All of this is written into the address.",
+  "顶栏下面的筛选条这一页只管品类和只看自选，两张表和四格指标都跟着变；时间窗和最小金额这一页没有，日历看的是往后，也不按单笔金额筛。":
+    "On this page the filter bar under the top bar sets only the category and “Watchlist only”, and both tables and the four figures follow it. There is no window or minimum size here: the calendar looks ahead and does not filter by fill size.",
+  "点名字在新标签页打开事件页（只有一个市场的打开市场卡）。页面每 60 秒自己刷新。":
+    "Click a name to open the event page in a new tab (the market card when there is only one market). The page refreshes itself every 60 seconds.",
+  "口径：只算最近一轮行情快照里的市场（24 小时成交最大的 1,000 个，不含几分钟一轮的短周期盘），更小的市场不在这里。日子按你这台设备的时区分，「今天」只算还没过去的部分。":
+    "Scope: only the markets in the latest market snapshot count (the 1,000 with the most 24-hour volume, leaving out short-window markets that roll every few minutes), so smaller markets are not here. Days follow this device's time zone, and “Today” covers only the part still ahead.",
+  "截止不等于结算：截止以后要有人提交结果，过了挑战期才算数，被质疑了还要更久。提议不是结果，挑战期内还能被质疑；本站的战绩和结算判定都不看它。":
+    "Ending is not resolving: after a market ends someone has to propose the outcome, it only counts once the challenge window has passed, and a challenge makes it take longer. A proposal is not the result and can still be challenged during the window; this site's track record and resolution checks never read it.",
+  "结算进度先看本站每 10 分钟查一次的 UMA 结算记录（只跟踪聪明钱持仓榜前列的市场），查过不到 30 分钟的才算；没有就看行情快照里 Polymarket 给的状态，它只分得出「有人提议」和「被质疑」，也没有那份提议和预计时刻。预计结算时刻是上游的估计，不是保证。":
+    "The resolution stage comes first from the UMA resolution records this site checks every 10 minutes (it tracks only the markets near the top of the smart-money holdings board), and only a check from the last 30 minutes counts. Otherwise it comes from the status Polymarket gives in the market snapshot, which only tells “proposed” from “challenged” and carries no proposal or expected time. The expected resolution time is upstream's estimate, not a guarantee.",
 };

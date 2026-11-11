@@ -26,6 +26,7 @@ import { DICT_MARKETS } from "./dict/markets";
 import { DICT_OVERVIEW } from "./dict/overview";
 import { DICT_SEARCH } from "./dict/search";
 import { DICT_FILTERS } from "./dict/filters";
+import { DICT_CALENDAR } from "./dict/calendar";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -67,6 +68,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["overview", DICT_OVERVIEW],
   ["search", DICT_SEARCH],
   ["filters", DICT_FILTERS],
+  ["calendar", DICT_CALENDAR],
 ];
 
 describe("DICT hygiene", () => {

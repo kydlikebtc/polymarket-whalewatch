@@ -30,6 +30,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "The 1,000 most actively traded Polymarket markets in one sortable table: price and change, 24-hour volume, liquidity, open interest, large-trade net flow and smart-money positioning. Polymarket 成交最活跃的 1,000 个市场,一张可以排序、筛选的总表。",
   },
+  "/calendar": {
+    title: "Settlement & game calendar — 结算与开赛日历",
+    description:
+      "What ends and which games start on Polymarket over the next 7 days, by day and by open interest, and which markets are in their UMA challenge period or disputed right now. Polymarket 往后 7 天要截止的市场、要开赛的比赛,和正在结算的市场。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:

@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — A settlement and game calendar (「结算与开赛日历」)
+
+The first topic page of the Coinglass-direction plan (phase 3, G25). The dashboard already showed the next 24 hours;
+there was no place to see the week ahead, or every market that is stuck between a proposal and a result. Same
+machine, same process, same SQLite file. No new table and no new loop: the page reads the 5-minute snapshot that the
+first batch of this plan fills and the resolution check the holdings page has run since round two. Nothing here
+changes a published number, and nothing in it is a signal.
+
+- **The next 7 days.** `/calendar` lists the markets that end and the games that start over the next 7 days, one row
+  per event per day: a game at its start time, any other market at its stated end time. Each row has the time, how
+  long until then, the leading outcome (the higher-priced side, or the highest-priced outcome of a neg-risk event),
+  the event's 24-hour volume and its open interest. Sorted by day and, within a day, by open interest; a date strip
+  picks one day and a switch shows only ends or only game starts. Days follow the visitor's own time zone, which the
+  page names.
+- **What is being resolved.** A second table lists every market of the snapshot that sits in a UMA challenge window,
+  has been challenged, or has gone to a UMA vote, by open interest. For the markets this site tracks (the top of the
+  holdings board, checked every 10 minutes) it adds the proposed outcome and upstream's expected resolution time;
+  for the rest it shows gamma's status, which tells only proposed from challenged. A check over 30 minutes old is not
+  used, and the table says so. A market the check saw resolved is dropped even while gamma still says proposed.
+- **The filter bar** gives this page category and watchlist only, applied in the browser: the calendar looks ahead,
+  so the window and the minimum size do not apply. The day, the switch and both sorts are written into the URL.
+- **No upstream cost.** `/api/calendar` takes no parameters and serves one cached, gzipped response for 30 seconds,
+  with an ETag that does not change while the calendar does not, so the page's minute-by-minute refresh is usually a
+  304. Same limiter as the dashboard's routes (60 a minute per IP, 600 globally).
+- **A proposal is not the result.** Nothing on the page enters alerts, the track record, scores or the signal bus,
+  and the page says so.
+- **Around it.** The page joins the 市场 menu after 全市场总表, the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu; the dashboard's next-24-hours panel links to it. `/docs` and `/guide` have a section for it,
+  with English, and the docs' 按目标找页面 list points to it.
+- **Docs.** ARCHITECTURE.md (the reader, the route, the limiter list), DESIGN.md (a section on the calendar, and the
+  left-aligned two-line cell), both READMEs.
+
+**One new page and one new endpoint, no new table (still 106).** The suite is now 4812 tests across 374 files.
+
 ### 2026-11-11 — One filter bar for the market pages, and a volume-surge list (「全局筛选条、放量榜」)
 
 The fifth and last page-layer step of the Coinglass-direction plan (phase 2). The dashboard and the all-markets table

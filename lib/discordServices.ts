@@ -5,6 +5,7 @@ export const DISCORD_SERVICES = [
     { command: "scan", label: "大单流", path: "/trades", mode: "summary", detail: "最近告警台账摘要；全市场筛选在网页" },
     { command: "scan", label: "实时告警", path: "/alerts", mode: "summary", detail: "大额成交与聪明钱告警记录" },
     { command: "services", label: "全市场总表", path: "/markets", mode: "link", detail: "页面入口" },
+    { command: "services", label: "结算与开赛日历", path: "/calendar", mode: "link", detail: "页面入口" },
     { command: "market", label: "市场卡", path: "/market", mode: "summary", detail: "共享市场窗口、缓存和健康预算" },
     { command: "accumulation", label: "拆单累计", path: "/accumulation", mode: "cache", detail: "部分已缓存市场摘要；全市场扫描在网页" },
     { command: "pulse", label: "市场脉搏", path: "/pulse", mode: "summary", detail: "最近完整 UTC 日汇总" },
