@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FILTER_PARAM } from "../../lib/siteFilterRules";
 import { legacyScanRedirect, SCAN_PARAM_KEYS } from "./legacyScanLink";
 
 const target = (query: string): string | null =>
@@ -21,6 +22,14 @@ describe("legacyScanRedirect", () => {
     for (const key of SCAN_PARAM_KEYS) {
       expect(target(`${key}=1`)).toBe(`/trades?${key}=1`);
     }
+  });
+
+  it("keeps a link with the site-wide filter on the dashboard", () => {
+    const scanKeys: readonly string[] = SCAN_PARAM_KEYS;
+    for (const key of Object.values(FILTER_PARAM)) {
+      expect(scanKeys).not.toContain(key);
+    }
+    expect(target("cat=Crypto&win=4h&min=10000&watch=1")).toBeNull();
   });
 
   it("redirects on a scanner parameter with no value", () => {

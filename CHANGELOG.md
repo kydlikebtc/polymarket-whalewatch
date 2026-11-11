@@ -85,7 +85,7 @@ changes a published number, and nothing in it is a signal.
   section on the filter bar, the heat-map scale, the table's column defaults), both READMEs, and the `/docs` and
   `/guide` sections for the dashboard and the all-markets table, with English.
 
-**No new page, no new table (still 106) and no new endpoint.** The suite is now 4770 tests across 371 files.
+**No new page, no new table (still 106) and no new endpoint.** The suite is now 4771 tests across 371 files.
 
 ### 2026-11-11 — Search in the top bar, and a title for every page (「顶栏搜索」)
 
