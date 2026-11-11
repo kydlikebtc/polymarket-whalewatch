@@ -4829,3 +4829,56 @@ body:has(.ds-main--wide) {
     max-width: none;
   }
 }
+
+/* =====================================================================
+   品类看板(/category 和 /category/[slug],Coinglass 方向第三期 ② G23,2026-11-11)。
+   品类页的块大多借首页的面板(.ov-grid、.ov-panel、.mv-row);这里只有页头底下换品类的
+   那一排、品类表里的占比条和近期结算那张不带名次的列表。
+   ===================================================================== */
+/* 换品类:一排小胶囊,现在这一个蓝底;放不下就折行,不横向滚。 */
+.cat-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+.cat-switch__item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-pill);
+  background: var(--ww-surface);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  color: var(--ww-text);
+  text-decoration: none;
+}
+.cat-switch__item:hover {
+  border-color: var(--ww-link);
+  color: var(--ww-link);
+  text-decoration: none;
+}
+.cat-switch__item:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+.cat-switch__item[aria-current="page"] {
+  border-color: var(--ww-link);
+  background: var(--ww-link-bg-active);
+  color: var(--ww-link);
+  font-weight: 600;
+}
+/* 品类表「占比」那一列:数底下一条灰的占比条(中性比例条,不带涨跌色)。 */
+/* 品类表里「成交最大的市场」的副行:价格和成交两段各自不折开。 */
+.cat-nowrap {
+  white-space: nowrap;
+}
+.cat-share {
+  width: 72px;
+}
+/* 近期结算:和异动榜一样的一行,只是没有名次那一格。 */
+.mv-row--norank {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

@@ -764,6 +764,35 @@ export const DICT_DOCS: Record<string, string> = {
     "The filters are written into the URL and remembered on this device: All markets opens with the same ones, and so does your next visit. “Watchlist only” is applied in your browser, so the markets you watch are never uploaded.",
   "以前的首页是大单扫描器，现在叫「大单流」。收藏过的带筛选的老链接会自动跳过去。":
     "The home page used to be the large-trade scanner, now called “Large trades”. Bookmarked links that carry filters are forwarded there automatically.",
+  // -------- 品类看板(/category,2026-11-11)。节名「品类看板」的译文在 category 分片。
+  "钱在哪些品类、某个品类现在怎么样？":
+    "Which categories is the money in, and how is one category doing right now?",
+  "钱在哪些品类：先看所有品类的一张表，再点进一个品类看它自己的一页。":
+    "Which categories the money sits in: one table of every category first, then a page of its own for each.",
+  "品类表：每个品类的市场数、24 小时成交和占比、未平仓量（都和 24 小时前比）、涨跌家数、大单成交、聪明钱持仓和成交最大的市场。":
+    "The category table: each category's market count, 24-hour volume and share, open interest (both against 24 hours earlier), up/down count, large trades, smart-money holdings and top market by volume.",
+  "一个品类一页：六格指标，这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、近 7 天结算的市场、二级品类和总表预览。":
+    "One page per category: six figures, plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the markets settled in the last 7 days, the subcategories and a preview of the table.",
+  "在品类表上点表头排序，点品类的名字打开它自己的一页。首页「品类资金分布」右上角的「品类看板」也到这里。":
+    "Click a header in the category table to sort, and a category name to open its own page. “Category boards” at the top right of Money by category on the home page leads here too.",
+  "在品类页的页头下面点另一个品类，直接换过去；这不会改你在首页和总表上选的品类。":
+    "Under the heading of a category page, click another category to switch straight to it; this does not change the category you picked on the home page and in All markets.",
+  "筛选条上的「时间窗」和「最小金额」管异动榜、热力图、动作流和总表预览；最上面的六格、聪明钱持仓、近期结算和二级品类一直是这个品类 24 小时的全部。":
+    "“Window” and “Minimum size” on the filter bar govern Movers, the heat map, the Whale feed and the table preview; the six figures at the top, smart-money holdings, recent settlements and subcategories always cover the whole category over 24 hours.",
+  "点市场名在新标签页打开它的市场卡；「看全部」带着这个品类去全市场总表或日历。":
+    "Click a market name to open its market card in a new tab; the “See all” links carry the category to All markets or the calendar.",
+  "只算成交最大的 1,000 个市场，所以每个品类的合计都比 Polymarket 官网上这个品类的全部小。":
+    "Only the 1,000 markets with the most volume count, so each category's totals are smaller than the whole category on Polymarket's own site.",
+  "「较 24h 前」显示「—」是还没有 24 小时前的读数可比，不是没变。":
+    "A “—” under “vs 24h ago” means there is no reading from 24 hours earlier to compare with yet, not that nothing changed.",
+  "近期结算里的「≥」是下限：上游只列输的一边前 100 名持有人，名单满了就可能还有更多人。":
+    "A “≥” in Recent settlements is a lower bound: the upstream lists only the losing side's top 100 holders, so a full list may leave more out.",
+  "品类页的地址就是品类的名字（比如 /category/sports），可以直接收藏或发给别人。":
+    "A category page's address is the category's name (for example /category/sports), so you can bookmark it or send it to someone.",
+  "手机上不显示热力图、日历和二级品类，别的都在。":
+    "A phone leaves out the heat map, the calendar and the subcategories; everything else is there.",
+  "想细看一个品类，点「品类资金分布」右上角的「品类看板」：每个品类有自己的一页。":
+    "For a closer look at one category, click “Category boards” at the top right of Money by category: every category has a page of its own.",
   // -------- 结算与开赛日历(/calendar,2026-11-11)。节名「结算与开赛日历」的译文在 calendar 分片,
   // 「最上面四格」那条的译文在 guide 分片(同一句)。
   "往后几天什么要截止、哪些市场正在结算？":

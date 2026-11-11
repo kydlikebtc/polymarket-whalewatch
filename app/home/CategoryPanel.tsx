@@ -14,7 +14,7 @@ import { Panel, PanelEmpty } from "./Panel";
 //
 // 这张表说的是全站,不跟全局筛选走(筛了品类它也还是列全部品类,不然就只剩一行了)。
 // 它反过来是筛选的一个入口:点品类的名字,这一页别的块就只看这个品类;选中的那一行
-// 标出来,再点一次回到全部品类。
+// 标出来,再点一次回到全部品类。每个品类自己的一页在品类看板(/category,标题条右边的链接)。
 
 /** 品类的 24h 成交变化不到 0.05% 显示成「0.0%」,颜色也跟着持平。 */
 const FLAT_PCT = 0.0005;
@@ -62,8 +62,8 @@ export function CategoryPanel({
       title={t("品类资金分布")}
       className="ov-panel--tall ov-desktop"
       tools={
-        <Link className="ov-more" href="/markets">
-          {t("全市场总表")} →
+        <Link className="ov-more" href="/category">
+          {t("品类看板")} →
         </Link>
       }
       caveat={

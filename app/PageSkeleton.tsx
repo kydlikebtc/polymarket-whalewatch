@@ -6,7 +6,7 @@
 // 的位置出现。wide 给宽页面用(.ds-main--wide,行情类的大表和首页仪表盘):骨架和
 // 落地后的页面一样宽,顶栏不会先窄后宽地跳一下。kpi 是指标条有几格(首页是六格)。
 // 宽页面在顶栏下面都有一条全局筛选条(app/filters/FilterBar.tsx),骨架也留出这一条,
-// 内容到的时候页头不会往下跳一截。
+// 内容到的时候页头不会往下跳一截。没有筛选条的宽页面(品类看板的首页)传 filterBar={false}。
 
 const ROW_WIDTHS = ["92%", "74%", "86%", "68%", "90%", "78%"];
 
@@ -17,13 +17,16 @@ const KPI_CELLS = { 4: [0, 1, 2, 3], 6: [0, 1, 2, 3, 4, 5] } as const;
 export function PageSkeleton({
   wide = false,
   kpi = 4,
+  filterBar = wide,
 }: {
   wide?: boolean;
   kpi?: 4 | 6;
+  /** 留不留全局筛选条那一条;缺省跟着 wide。 */
+  filterBar?: boolean;
 }) {
   return (
     <>
-      {wide ? (
+      {filterBar ? (
         <div className="gfilter" aria-hidden>
           <div className="gfilter__inner">
             <div

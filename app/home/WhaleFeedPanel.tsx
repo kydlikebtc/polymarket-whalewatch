@@ -32,6 +32,7 @@ import {
   watchedFeedItems,
   type FeedAction,
   type FeedWant,
+  type PanelScope,
 } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
@@ -212,14 +213,17 @@ export function WhaleFeedPanel({
   ready,
   watch,
   locale,
+  scope,
 }: {
-  /** 全局筛选。 */
+  /** 全局筛选。在品类页上,品类是那一页的,「只看自选」是关着的。 */
   filter: SiteFilter;
   /** 筛选认领过没有;之前不拉(否则先按默认值白拉一次)。 */
   ready: boolean;
   /** 访客的自选市场。 */
   watch: ReadonlySet<string>;
   locale: string;
+  /** 在品类页上:口径换成那一页的说法(overviewView.ts 的 PanelScope)。 */
+  scope?: PanelScope | null;
 }) {
   const { t } = useLang();
   const [kind, setKind] = useState<FeedKindFilter>("all");
@@ -339,17 +343,27 @@ export function WhaleFeedPanel({
               "大单只列引擎按告警门槛记下来的成交（默认单笔 $10,000 起）。最小金额调到这个门槛以下，多出来的是别的几类动作，不是更小的成交。",
             )}
           </p>
-          <p>
-            {t(
-              "往回看多久、金额多少起、只看哪个品类，都跟着顶上的筛选条走。品类是行情快照给的，只认现在还在成交前 1,000 名里的市场；组合单跨好几个市场，没有品类，选了品类就不列。",
-            )}
-          </p>
-          <p>
-            {t(
-              "「只看自选」是在你的浏览器里挑的：先取最近 {n} 条，再留下自选市场上的那些。自选的市场不会发给服务器。",
-              { n: FEED_WIDE_LIMIT },
-            )}
-          </p>
+          {scope ? (
+            <p>
+              {t(
+                "往回看多久、金额多少起跟着顶上的筛选条走，只列这个品类的市场上的动作。品类是行情快照给的，只认现在还在成交前 1,000 名里的市场；组合单跨好几个市场，没有品类，这里不列。",
+              )}
+            </p>
+          ) : (
+            <>
+              <p>
+                {t(
+                  "往回看多久、金额多少起、只看哪个品类，都跟着顶上的筛选条走。品类是行情快照给的，只认现在还在成交前 1,000 名里的市场；组合单跨好几个市场，没有品类，选了品类就不列。",
+                )}
+              </p>
+              <p>
+                {t(
+                  "「只看自选」是在你的浏览器里挑的：先取最近 {n} 条，再留下自选市场上的那些。自选的市场不会发给服务器。",
+                  { n: FEED_WIDE_LIMIT },
+                )}
+              </p>
+            </>
+          )}
           <p>
             {movesAt
               ? t(

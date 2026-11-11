@@ -28,6 +28,7 @@ import { DICT_OVERVIEW } from "./overview";
 import { DICT_SEARCH } from "./search";
 import { DICT_FILTERS } from "./filters";
 import { DICT_CALENDAR } from "./calendar";
+import { DICT_CATEGORY } from "./category";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -58,4 +59,5 @@ export const DICT: Record<string, string> = {
   ...DICT_SEARCH,
   ...DICT_FILTERS,
   ...DICT_CALENDAR,
+  ...DICT_CATEGORY,
 };

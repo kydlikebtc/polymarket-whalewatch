@@ -305,7 +305,7 @@ they are a sample, not a census.
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
-`calendarRules.ts` · `calendarBoard.ts`
+`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -712,6 +712,23 @@ carries the watchlist, and serves one 30-second packed response whose ETag leave
 unchanged calendar answers 304. `calendarRules.ts` holds what the page and the reader share and imports nothing.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
+`categoryBoard.ts` (2026-11-11) is the read layer of `/category` and `/category/[slug]`, the category boards (G23 of
+the plan). One pass over local tables builds the table of every category and the detail of each: market, event and
+subcategory counts and 24-hour volume from the newest round (`readSweepRows` of `overview.ts`, every market including
+short-window ones), event open interest counted once per event, both against the `series_cat_1h` hour 24 hours before
+the round (not read when the round is partial); breadth, the top market and large fills from the board
+(`marketsBoard.ts` at its default 24 hours and $2,000, buys and sells summed: net flow points at each market's own
+first outcome, so it is never added across markets); the pool's holdings from `loadHoldingsAggregate`, by the
+`event_category` of each position's event, when the snapshot is under 3 hours old; and the `settle_wipeout` rows of
+the last 7 days joined to `event_category`, with the record's coverage (`readWipeoutCoverage`). A category belongs to
+an event, so adding events over subcategories cannot count one twice. A market whose event has no `event_category`
+row counts in no category; a row with no category is 其他. `categoryRules.ts` holds the address rules the page shares
+(a slug is the name in lower case with dashes; when two names give one slug, the group without a category wins, then
+the first name in order) and imports only `siteFilterRules.ts`. `/api/category` keeps one 30-second read for every
+request and a packed response per slug (64 at most), so the table and a category page cost one database pass between
+them; a `slug` that is empty or longer than 60 characters is a 400 and an unknown one returns `detail: null`. A
+category page's movers, heat map, calendar and table preview come from `/api/overview?cat=` and its feed from
+`/api/whale-feed?cat=`. Display and research data only, like the calendar.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1055,10 +1072,11 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Four routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Five routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
-gzipped, polled every 30 seconds) and `/api/calendar` (about 190 KB, 23 KB gzipped, for
-400 markets in the window). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
+400 markets in the window) and `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
+category page). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1254,7 +1272,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar` is the same kind again (60 / 600). `/api/search` is local too and its responses are
+often). `/api/calendar` and `/api/category` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 
