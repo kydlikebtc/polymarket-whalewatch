@@ -157,6 +157,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'Enter from any table row\'s "market signal card" link, or paste a market link or type a market name into search in the top bar (the search box on the /market index also takes a link, a slug or a conditionId). URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
+  "想在价格到某条线时收到通知：点页头的「价格提醒」，在「我的 → 监控规则」填上价格线再保存（要登录）；已结算的市场没有这个按钮。":
+    'To be told when the price reaches a line: click "Price alert" in the page header, then enter the price line under "My account → Monitoring" and save (you need to sign in). Settled markets have no such button.',
   "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
     "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
   "成本分布是交易所「清算热力图」在预测市场上的对应物，但没有杠杆，水下不会被强平：它只说明价格到哪里时，名单里多少人的仓位会由赚转亏。只画名单里有成本价的人（转入、拆分、负风险转换来的份额没有成本价），按不含手续费的均价和这份快照的现价比；名单外的人不在图里，水下占比是前 100 名里的，不是全市场的。已结算的市场不画。":

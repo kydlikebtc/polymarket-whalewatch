@@ -8,7 +8,11 @@ export function WatchButton({ kind, wallet, market }: { kind?: string; wallet?: 
   if (kind) query.set("kind", kind);
   if (wallet) query.set("wallet", wallet);
   if (market) query.set("market", market);
+  // 市场卡的「价格提醒」(第四期 G27):预填一条价格穿越规则,价格线在服务中心里填。
+  const label = kind === "price_cross"
+    ? lang === "zh" ? "价格提醒" : "Price alert"
+    : lang === "zh" ? (wallet ? "关注钱包" : market ? "关注市场" : "订阅通知") : wallet ? "Watch wallet" : market ? "Watch market" : "Subscribe";
   return <Link className="ds-btn ds-btn--sm" href={`/me?${query}`}>
-    {lang === "zh" ? (wallet ? "关注钱包" : market ? "关注市场" : "订阅通知") : wallet ? "Watch wallet" : market ? "Watch market" : "Subscribe"}
+    {label}
   </Link>;
 }

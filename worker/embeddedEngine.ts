@@ -75,6 +75,7 @@ import {
   sweepLogLine,
   SWEEP_STEP_SEC,
 } from "../lib/marketSnapshot";
+import { marketAlertLogLine, runMarketAlerts } from "../lib/marketAlerts";
 import { recordGlobalSeries } from "../lib/seriesGlobal";
 import { hourlyOiLogLine, runHourlyOi } from "../lib/seriesOi";
 import {
@@ -1166,6 +1167,15 @@ export function startAlertEngine(): void {
       await fillSweepCategories(db);
     } catch (e) {
       console.error("[engine] snapshot category lookup failed", e);
+    }
+    // 行情提醒(第四期 G27):个人规则里的价格穿越、1 小时异动、成交放量跟着这一轮快照算,
+    // 排在补品类之后(规则的品类筛选要用)。规则点名、不在前 1,000 里的市场按 id 补查,
+    // 每轮最多 100 个(lib/marketAlerts.ts);翻转了的进个人通知,投递还是通知那条循环。
+    try {
+      const line = marketAlertLogLine(await runMarketAlerts(db));
+      if (line) console.log(line);
+    } catch (e) {
+      console.error("[engine] market alerts failed", e);
     }
     try {
       await recordGlobalSeries(db);
