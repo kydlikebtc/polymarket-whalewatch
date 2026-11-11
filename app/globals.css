@@ -4714,6 +4714,190 @@ body:has(.ds-main--wide) {
   background: var(--ww-surface-sunken);
 }
 
+/* 热力图页(/heatmap)。市场热力图是分组的(app/charts/GroupedTreemap.tsx):一组是一块
+   绝对定位的底,底色是边框色,组里的块四边收进 1px,组和组之间就露出一道线;够大的组
+   顶上一条 20px 的标题(组名、这一组的合计),能点的是按钮(只看这个品类)。块的样子和
+   首页那张一样(上面的 .heat__cell)。这一页上的图比首页高:一页只放两张。 */
+.hm-panel--grid {
+  margin-top: var(--s-4);
+}
+.hm-panel--map .heat {
+  min-height: 620px;
+}
+.heat__group {
+  position: absolute;
+  overflow: hidden;
+  background: var(--ww-border);
+}
+.heat__group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--ww-surface-sunken);
+  font: inherit;
+  font-size: var(--t-xs);
+  line-height: 20px;
+  color: var(--ww-text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+button.heat__group-head {
+  cursor: pointer;
+}
+button.heat__group-head:hover .heat__group-name {
+  color: var(--ww-link);
+  text-decoration: underline;
+}
+button.heat__group-head:focus-visible {
+  outline: 2px solid var(--ww-link);
+  outline-offset: -2px;
+}
+.heat__group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--ww-text);
+}
+.heat__group-sub {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 品类 × 时间(app/heatmap/HeatGrid.tsx):一行是行头(品类名)、一排格子、合计。格子的
+   颜色是字的颜色往卡面色里掺 --ink(3%–64%,页面给):这里没有涨跌,只有多少,所以是灰的
+   (DESIGN.md)。没有读数的格子是斜纹;只读到一部分的描一圈琥珀色(数是下限)。
+   不认 color-mix 的旧浏览器停在凹面色上,深浅看不出来,数还在悬停说明和合计里。
+   手机上行头和合计放一行,格子单起一行占满:四十八列挤在行头旁边就只剩两三像素一格。 */
+.hgrid {
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  font-size: var(--t-sm);
+  line-height: var(--lh-tight);
+}
+.hgrid__row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) 76px;
+  grid-template-areas: "head cells total";
+  align-items: center;
+  column-gap: var(--s-3);
+}
+.hgrid__row + .hgrid__row {
+  margin-top: 3px;
+}
+.hgrid__row--head {
+  margin-bottom: var(--s-1);
+  font-size: var(--t-xs);
+  color: var(--ww-text-muted);
+}
+.hgrid__head {
+  grid-area: head;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hgrid__axis,
+.hgrid__cells {
+  grid-area: cells;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  column-gap: 1px;
+  min-width: 0;
+}
+.hgrid__tick {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.hgrid__total {
+  grid-area: total;
+  text-align: right;
+  white-space: nowrap;
+}
+.hgrid__cell,
+.hgrid__swatch {
+  height: 22px;
+  border-radius: 2px;
+  background: var(--ww-surface-sunken);
+  background: color-mix(
+    in srgb,
+    var(--ww-text) var(--ink, 0%),
+    var(--ww-surface)
+  );
+}
+.hgrid__cell[data-cover="none"],
+.hgrid__swatch[data-cover="none"] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--ww-border) 0 1px,
+    transparent 1px 4px
+  );
+}
+.hgrid__cell[data-cover="partial"] {
+  box-shadow: inset 0 0 0 1px var(--ww-warn);
+}
+.hgrid__swatch {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  border: 1px solid var(--ww-border);
+}
+.hgrid__pick {
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ww-link);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hgrid__pick:hover {
+  text-decoration: underline;
+}
+.hgrid__pick:focus-visible {
+  outline: 2px solid var(--ww-link);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (max-width: 1099px) {
+  .hm-panel--map .heat {
+    min-height: 520px;
+  }
+}
+@media (max-width: 640px) {
+  .hm-panel--map .heat {
+    min-height: 440px;
+  }
+  .hgrid {
+    padding: var(--s-3);
+  }
+  .hgrid__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "head total"
+      "cells cells";
+    row-gap: 2px;
+  }
+  .hgrid__row + .hgrid__row {
+    margin-top: var(--s-2);
+  }
+  .hgrid__cell {
+    height: 16px;
+  }
+}
+
 /* 未来 24 小时:左边一栏是时刻(几点、还有多久),右边是事件和一行小字。 */
 .cal-row {
   display: grid;

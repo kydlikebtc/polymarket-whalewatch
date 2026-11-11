@@ -592,6 +592,31 @@ export const DICT_GUIDE: Record<string, string> = {
     "Recent settlements record only markets with $100,000 or more of all-time volume that settled one side at 1 and the other at 0. Loser counts and cost come from the losing side's top 100 holders as the upstream lists them; a full list is marked “≥” and is only a lower bound.",
   "品类资金分布标题条右边的「品类看板」打开每个品类自己的一页：指标、异动、聪明钱持仓和近期结算都只看这个品类。":
     "“Category boards” at the right of the Money by category title bar opens a page for each category, where the figures, movers, smart-money holdings and recent settlements cover that category only.",
+  // -------- 热力图(/heatmap,2026-11-11)。板块名「热力图」的译文在 heatmap 分片。
+  "钱在哪里、往哪边走——一块一个市场按品类分组，下面是每个品类每小时、每天的成交和大单。":
+    "Where the money is and which way it moves — a tile per market grouped by category, and below it each category's volume and large trades per hour and per day.",
+  "市场热力图：一块一个市场，按品类分组（选了品类就按二级品类分），最多 150 块。面积是 24 小时成交或未平仓量，颜色是筛选条上那个时间窗里的价格变化或未平仓量变化；组的标题写着这一组的合计。":
+    "Market heat map: a tile per market, grouped by category (by subcategory once a category is picked), up to 150 tiles. A tile is sized by 24-hour volume or open interest and colored by the change in price or open interest over the window on the filter bar; a group's title carries the group's total.",
+  "品类 × 时间：一行一个品类（选了品类就是它的二级品类），一列一个整点小时（最近 48 小时，按你这台设备的时区）或一个 UTC 日（最近 30 天，到昨天为止），格子里是成交额或大单成交，最右边是这一行的合计；排不下的品类并成最后一行「其余」。":
+    "Category × time: a row per category (per subcategory once a category is picked) and a column per clock hour (the last 48 hours, in this device's time zone) or per UTC day (the last 30 days, up to yesterday). The cells show volume or large trades and the right-hand column is the row's total; categories that do not fit are merged into a last row, “The rest”.",
+  "热力图标题条上切面积（24h 成交 / 未平仓量）和颜色（价格 / 未平仓量变化）；点组的标题只看这个品类，点一块开它的市场卡，鼠标停在块上看全名和数。":
+    "The heat map's title bar switches the size (24h volume / open interest) and the color (price / OI change). Click a group's title to show only that category, click a tile to open its market card, and hover a tile for its full name and figures.",
+  "格子的标题条上切 48 小时 / 30 天和成交额 / 大单成交；点品类名只看这个品类，鼠标停在格子上看那一格的数。":
+    "The grid's title bar switches between 48 hours / 30 days and Volume / Large trades. Click a category name to show only that category, and hover a cell for its figure.",
+  "顶栏下面的筛选条四样都管：品类管两张图（选了品类就只看它，按二级品类分），只看自选只管热力图（格子一格说的是一个品类的全部），时间窗管热力图的颜色，最小金额管格子里的大单。首页和品类页热力图右上角的「完整热力图」到这里，从品类页过来的带着那个品类。页面每 60 秒自己刷新。":
+    "All four controls of the filter bar under the top bar apply here: the category governs both charts (picking one shows only it, split by subcategory), “Watchlist only” governs only the heat map (a grid cell covers a whole category), the window sets the heat map's color and the minimum size sets the large trades in the grid. “Full heat map” at the top right of the heat map on the home page and on category pages leads here, carrying the category when it comes from a category page. The page refreshes itself every 60 seconds.",
+  "口径：只算本站行情快照里的市场（24 小时成交最大的 1,000 个，不含短周期涨跌盘）。品类是 Polymarket 给事件打的标签，有事件、没有标签的归在「其他」；本站还没查过品类的事件哪个品类都不算。":
+    "Scope: only the markets in this site's market snapshot count (the 1,000 with the most 24-hour volume, leaving out short-window up/down markets). The category is the tag Polymarket puts on an event; events without a tag go under “Other”, and events whose category this site has not looked up yet count toward no category.",
+  "未平仓量每小时读一次，只有成交前 500 名的市场有；负风险盘的读数跟着价格动，和别的市场比不了，按未平仓量画的时候不画它们，按未平仓量变化上色的时候是灰的。未平仓量没有 7 天的变化，选 7 日时按 24 小时上色。":
+    "Open interest is read hourly and only for the 500 markets with the most volume. A neg-risk market's reading moves with its price and cannot be compared with other markets, so such markets are left out when tiles are sized by open interest and are grey when tiles are colored by its change. Open interest has no 7-day change, so the 7d window colors by 24 hours.",
+  "格子的颜色是每一行和它自己最多的那一格比，看的是一个品类什么时候热闹，不是品类和品类比大小（那个看合计）。斜纹是没有读数（引擎停过、那一轮快照没读完，或者本站还没开始记），不是 0；描琥珀色边的格子只读到一部分，数和合计是下限。":
+    "A cell's color compares it with the largest cell in its own row: it shows when a category is busy, not how categories compare in size (the totals do that). Hatching means no reading (the engine was down, that snapshot round was not read in full, or this site had not started recording yet), not 0; a cell with an amber outline was read only in part, so it and the totals are lower bounds.",
+  "48 小时那一档的成交和大单都只算进过行情快照的市场，成交是相邻两个整点那两轮快照的累计成交相减，中途掉出前 1,000 的市场那一小时不算；30 天的大单是本站每天把前一天全天单笔 $2,000 以上的成交读一遍的合计，连没进过快照的小市场也算，两档不是同一个口径。":
+    "In the 48-hour view both volume and large trades count only markets that have been in the market snapshot, and volume is the difference in cumulative volume between the snapshot rounds at two adjacent clock hours, so a market that drops out of the top 1,000 midway is not counted for that hour. In the 30-day view, large trades come from this site's daily full read of the previous day's fills of $2,000 or more, which also counts small markets that never entered the snapshot, so the two views do not measure the same thing.",
+  "大单是买卖合计，不是净流：几个市场的净流加在一起说明不了方向。全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。":
+    "Large trades are buys and sells added together, not net flow: adding up the net flow of several markets says nothing about direction. Everything here is a research reading, not a signal: this page sends no alerts, does not enter the track record and changes no wallet's score.",
+  "热力图标题条右边的「完整热力图」打开热力图页：最多 150 个市场按品类分组，能换面积和颜色，下面还有品类 × 时间的格子。":
+    "“Full heat map” at the right of the heat map's title bar opens the heat map page: up to 150 markets grouped by category, with a choice of size and color, and a category × time grid below.",
   // -------- 结算与开赛日历(/calendar,2026-11-11)。板块名「结算与开赛日历」的译文在 calendar 分片。
   "往后 7 天什么要截止、哪些比赛要开赛——还有哪些市场卡在结算的哪一步。":
     "What ends and which games start over the next 7 days — and which markets are stuck at which stage of resolution.",

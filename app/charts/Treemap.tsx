@@ -65,38 +65,47 @@ export function Treemap({
 
   return (
     <div ref={ref} className="heat" role="list" aria-label={ariaLabel}>
-      {rects.map((r) => {
-        const it = items[r.index];
-        const label = treemapLabel(it.label, r.w, r.h);
-        const style: CSSProperties & Record<"--heat", string> = {
-          left: r.x,
-          top: r.y,
-          width: r.w,
-          height: r.h,
-          "--heat": `${it.pct}%`,
-        };
-        return (
-          <a
-            key={it.key}
-            role="listitem"
-            className="heat__cell"
-            data-tone={it.tone}
-            href={it.href}
-            target="_blank"
-            rel="noreferrer"
-            title={it.title}
-            aria-label={it.title}
-            style={style}
-          >
-            {label.nameLines > 0 ? (
-              <span className="heat__name" data-lines={label.nameLines}>
-                {it.label}
-              </span>
-            ) : null}
-            {label.sub ? <span className="heat__sub">{it.sub}</span> : null}
-          </a>
-        );
-      })}
+      {rects.map((r) => (
+        <TreemapCell key={items[r.index].key} item={items[r.index]} rect={r} />
+      ))}
     </div>
+  );
+}
+
+/** 一块:绝对定位的链接,位置和大小是摆法算好的。分组的那一种(./GroupedTreemap)也用它。 */
+export function TreemapCell({
+  item: it,
+  rect: r,
+}: {
+  item: TreemapItem;
+  rect: { x: number; y: number; w: number; h: number };
+}) {
+  const label = treemapLabel(it.label, r.w, r.h);
+  const style: CSSProperties & Record<"--heat", string> = {
+    left: r.x,
+    top: r.y,
+    width: r.w,
+    height: r.h,
+    "--heat": `${it.pct}%`,
+  };
+  return (
+    <a
+      role="listitem"
+      className="heat__cell"
+      data-tone={it.tone}
+      href={it.href}
+      target="_blank"
+      rel="noreferrer"
+      title={it.title}
+      aria-label={it.title}
+      style={style}
+    >
+      {label.nameLines > 0 ? (
+        <span className="heat__name" data-lines={label.nameLines}>
+          {it.label}
+        </span>
+      ) : null}
+      {label.sub ? <span className="heat__sub">{it.sub}</span> : null}
+    </a>
   );
 }

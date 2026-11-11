@@ -1,16 +1,26 @@
 "use client";
 
+import Link from "next/link";
 import type { CSSProperties } from "react";
 import { HOME_HEAT_CELLS } from "../../lib/overviewRules";
 import type { FilterWindow } from "../../lib/siteFilterRules";
 import { Treemap, type TreemapItem } from "../charts/Treemap";
 import { centsChange, priceCents, usdShort } from "../format";
 import { useLang } from "../i18n";
-import { HEAT_CAP, heatCells, heatTone, type DashLists } from "./overviewView";
+import {
+  HEAT_CAP,
+  heatCells,
+  heatTone,
+  scopedHref,
+  type DashLists,
+  type PanelScope,
+} from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 市场热力图的预览(G6):成交最大的几十个市场,面积是 24h 成交,颜色是价格变化。
 // 颜色看哪个时间窗跟着全局筛选走;面积一直是 24h 成交(上游只给这一个窗口的成交)。
+// 标题条右边链到完整的热力图页(/heatmap:按品类分组、能换面积和颜色,下面还有品类 ×
+// 时间的格子)。
 
 /**
  * 图例上的七格:跌到封顶、跌四成、跌一成、持平,涨的三格对称。和图上的块用同一个算法
@@ -23,6 +33,7 @@ export function HeatPanel({
   win,
   scopeEmpty,
   busy,
+  scope,
 }: {
   lists: DashLists;
   /** 全局筛选的时间窗:颜色看这段时间的价格变化。 */
@@ -30,6 +41,8 @@ export function HeatPanel({
   /** 筛选之后一个可以画的市场都没有的时候说什么;没筛是 null。 */
   scopeEmpty: string | null;
   busy: boolean;
+  /** 在品类页上:链接带上那个品类和筛选条的时间窗、最小金额(overviewView.ts 的 PanelScope)。 */
+  scope?: PanelScope | null;
 }) {
   const { t } = useLang();
   const cells = heatCells(l.top, HOME_HEAT_CELLS, win);
@@ -75,6 +88,11 @@ export function HeatPanel({
       title={t("市场热力图")}
       className="ov-panel--heat"
       busy={busy}
+      tools={
+        <Link className="ov-more" href={scopedHref("/heatmap", scope)}>
+          {t("完整热力图")} →
+        </Link>
+      }
       caveat={
         <>
           <p>

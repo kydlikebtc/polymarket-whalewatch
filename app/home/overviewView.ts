@@ -203,15 +203,16 @@ export function heatCells(
 /**
  * 一块的颜色:涨、跌、持平、没有读数,和掺色的深浅(百分数;持平和没有读数是 0)。
  * cap 是封顶的价格差。深浅按变化的平方根走:大多数市场一天只动一两分,按正比上色的话
- * 整张图都是最浅的那一档。
+ * 整张图都是最浅的那一档。flat 是持平的死区;热力图页按未平仓量变化上色时换成它自己的。
  */
 export function heatTone(
   ch: number | null,
   cap: number,
+  flat: number = FLAT_PRICE_DIFF,
 ): { tone: Tone; pct: number } {
   if (ch == null || !Number.isFinite(ch)) return { tone: "none", pct: 0 };
   const a = Math.abs(ch);
-  if (a <= FLAT_PRICE_DIFF) return { tone: "flat", pct: 0 };
+  if (a <= flat) return { tone: "flat", pct: 0 };
   const k = Math.sqrt(Math.min(1, a / cap));
   return {
     tone: ch > 0 ? "up" : "down",

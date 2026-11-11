@@ -558,6 +558,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                     win={filter.win}
                     scopeEmpty={scopeEmpty}
                     busy={busy}
+                    scope={scope}
                   />
                   <CalendarPanel
                     lists={lists}
