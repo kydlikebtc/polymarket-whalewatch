@@ -38,6 +38,52 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Endgame yield and set sums (「尾盘年化与加总偏离」)
+
+The fourth topic page of the Coinglass-direction plan (phase 3, G16 and G17): the prediction-market counterpart of a
+funding-rate table. Nothing on the site said what a nearly decided market still pays, or whether the prices of a
+negative-risk event's outcomes add up to $1. Same machine, same process, same SQLite file: one new table and one new
+loop in the engine process; the endgame yields themselves are computed from the 5-minute snapshot at read time.
+Nothing here changes a published number, and nothing in it is a signal or advice.
+
+- **Endgame yield.** `/yield` lists the snapshot's markets whose leading side shows 90¢ or more, that are accepting
+  orders and have a stated end time: the entry (the leading side's ask), the return after the taker fee (rate × p ×
+  (1 − p) a share, from gamma's fee schedule), the time to the end and the simple annual rate, the dollars offered
+  within 1¢ of the best ask, whether it is a negative-risk market, and its resolution stage as on the calendar, with a
+  warning when the proposal names the other side. By default only markets at least a day from their end are listed
+  (1 天以上 / 7 天以上 / 全部): closer than that, a cent of spread annualizes into thousands of percent. Markets with
+  no usable ask are counted, not listed. The page says what the rate leaves out: a resolution later than the end, and
+  losing almost the whole stake if the leading side loses.
+- **Set sums.** For the 150 negative-risk events with the most volume, what buying one Yes share of every outcome at
+  the ask costs and what selling one of each at the bid brings in, against $1, and the larger of the two gaps after
+  each outcome's taker fee. A missing bid counts as 0, so the sell side is a lower bound; a set with any ask missing
+  has no buy side; events that can still add outcomes are flagged, since a full set there is not guaranteed to be
+  worth $1. Only best prices are read, not the size behind them.
+- **A new loop and table.** Every 10 minutes (350 seconds past the mark, at most 270 seconds a pass) the engine asks
+  gamma's `/events/keyset` for those 150 events, ten at a time, into `neg_risk_sum`, and reads CLOB `/book` for the
+  leading side of the 300 endgame markets with the highest annual rate into five new `book_*` columns of
+  `market_latest` (50 ms apart, far under the route's 1,500 per 10 seconds). The snapshot now also stores both
+  outcomes' CLOB token ids (`token0`, `token1`). The columns are added to an existing database in place. No heartbeat,
+  like the other display loops: the 行情快照 card in `/manage` shows the last pass and turns amber after 40 minutes
+  without one, and the page stops listing books and sums older than 30 minutes.
+- **No upstream cost per visitor.** `/api/yield` reads local tables once every 30 seconds and serves one packed
+  response (about 21 KB gzipped in a seeded database), with the dashboard routes' limiter (60 a minute per IP, 600
+  globally). The filter bar's category applies to both tables and watchlist only to the endgame table, in the
+  browser.
+- **Around it.** The page joins the 市场 menu after 结算与开赛日历, the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面 list
+  points to it.
+- **Two fixes at 320px.** On a 320px phone the top bar (wordmark, clock, search and menu buttons) was 12px wider than
+  the screen, so every page scrolled sideways; up to 340px the wordmark is now a size smaller and the gaps 6px. And a
+  table's sort dropdown on a phone did not shrink with its row, so `/markets` and the dashboard's market table, whose
+  量比 option is long, made the page another 25px wider; it shrinks now.
+- **Docs.** ARCHITECTURE.md (the reader, the loop and its schedule, the new columns and table, the size note, the
+  limiter list, the table count), DESIGN.md (a section on the page, the 340px row, the phone sort dropdown), both
+  READMEs.
+
+**One new page, one new endpoint, one new loop and one new table (107).** The suite is now 4949 tests across 390
+files.
+
 ### 2026-11-11 — A heat map page (「热力图」)
 
 The third topic page of the Coinglass-direction plan (phase 3, G6 and G7). The dashboard's heat map showed the

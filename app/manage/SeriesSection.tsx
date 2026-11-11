@@ -19,6 +19,7 @@ import {
   windowLine,
   windowName,
   wipeoutLine,
+  yieldLine,
 } from "./seriesView";
 
 // 「健康度」tab 的行情快照卡(Coinglass 方向第一期,2026-11-10,lib/marketSnapshot.ts)。
@@ -26,8 +27,9 @@ import {
 // 回答三件事:快照还在不在按时跑、每一轮完整不完整;全站读数最近一次是什么时候;方案里
 // 的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。第一期 ② 起多两行:
 // 逐小时未平仓量这一小时读了多少个市场,大单资金流最近定稿到哪个小时。第一期 ③ 再多
-// 一行:结算清零记录近 24 小时记了几个市场、多少成本。只读本地记录,零上游;这些读数
-// 不进告警、信号和战绩。
+// 一行:结算清零记录近 24 小时记了几个市场、多少成本。第三期 ④ 又多一行:/yield 那条
+// 循环最近一轮读了多少个负风险事件、多少个盘口。只读本地记录,零上游;这些读数不进
+// 告警、信号和战绩。
 //
 // 这个文件跑在浏览器里,从 lib/seriesStatus 只引类型:关卡的两条线随读数一起传过来。
 
@@ -184,6 +186,18 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           这个标签是不是一直在出错。
         </div>
       )}
+      {status.yieldStale && status.yieldRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          尾盘年化与加总偏离那条循环超过 40 分钟没有跑成一轮（平时每 10
+          分钟一轮），上一次是 {utcStamp(status.yieldRun.lastOkAt)}{" "}
+          UTC。看一下引擎日志里的 [yield] 行，或者上面「上游调用」里
+          negRiskSums、tailBooks 这两个标签是不是一直在出错。/yield
+          上的加总和盘口读数超过 30 分钟就不再显示。
+        </div>
+      )}
       {status.wipeoutEmpty && (
         <div
           className="ds-callout ds-callout--warn"
@@ -298,6 +312,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {wipeoutLine(status.wipeout, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {yieldLine(status.yieldRun, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

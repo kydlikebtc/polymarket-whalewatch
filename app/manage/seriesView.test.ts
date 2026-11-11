@@ -23,6 +23,7 @@ import {
   windowLine,
   windowName,
   wipeoutLine,
+  yieldLine,
 } from "./seriesView";
 
 const win = (over: Partial<SweepWindow>): SweepWindow => ({
@@ -343,5 +344,83 @@ describe("wipeoutLine", () => {
     expect(HOLDERS_PER_SIDE).toBe(100);
     expect(WIPEOUT_STEP_SEC).toBe(10 * 60);
     expect(WIPEOUT_BACKFILL_SEC).toBe(24 * 3600);
+  });
+});
+
+describe("yieldLine", () => {
+  const NOW = Date.UTC(2026, 10, 11, 9, 10, 0) / 1000;
+  type Run = NonNullable<SeriesStatus["yieldRun"]>;
+  const run = (over: Partial<Run> = {}): Run => ({
+    startedAt: NOW - 240,
+    ms: 48_300,
+    events: 150,
+    eventsRead: 150,
+    groups: 163,
+    sumFailed: 0,
+    candidates: 300,
+    books: 297,
+    emptyBooks: 2,
+    bookFailed: 3,
+    noToken: 0,
+    timedOut: false,
+    error: null,
+    lastOkAt: NOW - 240,
+    ...over,
+  });
+  const HEAD = "尾盘年化与加总偏离（/yield 的两张表，每 10 分钟一轮）：";
+
+  it("最近一轮:什么时候、花了多久、读了几个事件和盘口", () => {
+    expect(yieldLine(run(), NOW)).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 48.3 秒；` +
+        "负风险事件读到 150 / 150 个，记下 163 组加总；" +
+        "尾盘市场的卖一盘口读到 297 / 300 个（2 个没人挂卖单），3 个没读到。",
+    );
+  });
+
+  it("没读到的批、超时、这一轮一样都没读到,都说出来", () => {
+    expect(
+      yieldLine(
+        run({
+          eventsRead: 0,
+          groups: 0,
+          sumFailed: 15,
+          books: 0,
+          emptyBooks: 0,
+          bookFailed: 300,
+          timedOut: true,
+          lastOkAt: NOW - 3600,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 48.3 秒；` +
+        "负风险事件读到 0 / 150 个，记下 0 组加总，15 批没读到；" +
+        "尾盘市场的卖一盘口读到 0 / 300 个，300 个没读到；超过 4 分半没读完，后面的这一轮没读。" +
+        "这一轮一样都没读到，上一次跑成是 11-11 08:10 UTC。",
+    );
+  });
+
+  it("还没跑过;快照停了没有要读的", () => {
+    expect(yieldLine(null, NOW)).toBe(
+      `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
+    );
+    expect(
+      yieldLine(
+        run({
+          events: 0,
+          eventsRead: 0,
+          groups: 0,
+          candidates: 0,
+          books: 0,
+          emptyBooks: 0,
+          bookFailed: 0,
+          lastOkAt: null,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 48.3 秒；` +
+        "没有要读的负风险事件（行情快照最近两轮一行都没有）；没有要读盘口的尾盘市场。还没跑成过一轮。",
+    );
   });
 });

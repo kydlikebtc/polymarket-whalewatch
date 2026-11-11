@@ -638,4 +638,27 @@ export const DICT_GUIDE: Record<string, string> = {
     "Ending is not resolving: after a market ends someone has to propose the outcome, it only counts once the challenge window has passed, and a challenge makes it take longer. A proposal is not the result and can still be challenged during the window; this site's track record and resolution checks never read it.",
   "结算进度先看本站每 10 分钟查一次的 UMA 结算记录（只跟踪聪明钱持仓榜前列的市场），查过不到 30 分钟的才算；没有就看行情快照里 Polymarket 给的状态，它只分得出「有人提议」和「被质疑」，也没有那份提议和预计时刻。预计结算时刻是上游的估计，不是保证。":
     "The resolution stage comes first from the UMA resolution records this site checks every 10 minutes (it tracks only the markets near the top of the smart-money holdings board), and only a check from the last 30 minutes counts. Otherwise it comes from the status Polymarket gives in the market snapshot, which only tells “proposed” from “challenged” and carries no proposal or expected time. The expected resolution time is upstream's estimate, not a guarantee.",
+  // -------- 尾盘年化与加总偏离(/yield,2026-11-11)。板块名的译文在 yield 分片;「全部是研究读数…」那条早就有了。
+  "快定局的市场按卖一买进、拿到结算还能多拿几分，折成年化是多少——还有负风险事件买齐、卖齐和 $1 差多少。":
+    "What a nearly decided market still pays if you buy at the ask and hold to resolution, as an annual rate — and how far buying or selling every outcome of a negative-risk event lands from $1.",
+  "最上面四格：尾盘市场有几个（其中几个在结算）、年化 10% 以上的有几个、读到了几组负风险事件的加总、扣过手续费还有偏离的有几组和最大的那个。":
+    "Four figures at the top: how many endgame markets there are (and how many are being resolved), how many annualize at 10% or more, how many negative-risk sums were read, and how many sets still show a gap after fees, with the largest one.",
+  "「尾盘年化」：领先一边的展示价不低于 90¢、在收单、写明了截止时间的市场。每行写买进价（那一边的卖一）、扣过吃单手续费的收益、离截止还有多久、折成的单利年化、卖一挂了多少钱；名字下面标着是不是负风险盘、在不在结算、那份提议是不是领先的这一边。":
+    "“Endgame yield”: markets whose leading side shows 90¢ or more, that are accepting orders and have a stated end time. Each row shows the entry (that side's ask), the return after the taker fee, the time left to the end, the simple annualized rate and how much is offered at the ask; tags under the name say whether it is a negative-risk market, whether it is being resolved and whether the proposal names the leading side.",
+  "「加总偏离」：负风险事件里每个结果的 Yes 按卖一买齐要花多少、按买一卖齐能收多少，和 $1 差多少；「扣费后」扣掉每个结果的吃单手续费，取大的那一边。旁边是展示价的加总、领先的结果、整个事件的成交和未平仓量。":
+    "“Set sums”: in a negative-risk event, what buying every outcome's Yes at the ask costs and what selling every one at the bid brings in, against $1; “After fees” takes off each outcome's taker fee and keeps the larger side. Beside it: the sum of displayed prices, the leading outcome, and the whole event's volume and open interest.",
+  "尾盘表标题条上切离截止多久：1 天以上（默认）、7 天以上、全部（连已经过了截止、在等结算的也列）。两张表点表头都能换排序，默认分别按年化、按扣费后的偏离从大到小。这几样都写在地址里。":
+    "Switch the time to end on the endgame table's title bar: 1 day+ (the default), 7 days+ or All (which adds markets past their end that are waiting to resolve). Click a header in either table to change the sort; by default they sort by annualized rate and by the after-fee gap, largest first. All of this is written into the address.",
+  "顶栏下面的筛选条这一页只管品类和只看自选：品类两张表都管，只看自选只管尾盘表（加总是按事件的）；时间窗和最小金额这一页没有。":
+    "On this page the filter bar under the top bar sets only the category and “Watchlist only”: the category applies to both tables, “Watchlist only” to the endgame table alone (the sums are per event). There is no window or minimum size here.",
+  "点市场名在新标签页打开市场卡，点事件名打开事件页。页面每 60 秒自己刷新。":
+    "Click a market name to open its market card in a new tab, or an event name for its event page. The page refreshes itself every 60 seconds.",
+  "口径：尾盘表只算最近一轮行情快照里的市场（24 小时成交最大的 1,000 个，不含短周期盘）；买进价是行情快照里的卖一。卖一深度是本站每 10 分钟给年化最高的 300 个读一次盘口，只用 30 分钟以内的。":
+    "Scope: the endgame table covers only the markets in the latest market snapshot (the 1,000 with the most 24-hour volume, without short-window markets), and the entry is the ask in that snapshot. Ask depth comes from this site reading the books of the 300 with the highest annualized rate every 10 minutes; only readings from the last 30 minutes are used.",
+  "年化是单利，按写明的截止算：结算可能比截止晚（截止以后要有人提交结果，过了挑战期才算数），晚一天年化就低一截。离截止只剩几个小时的，一点差价就折出几千 % 的年化，所以默认只列 1 天以上的。":
+    "The annualized rate is simple interest to the stated end: resolution can come later (after the end someone has to propose the outcome, and it only counts once the challenge window has passed), and every day late lowers it. A few hours from the end, a tiny spread annualizes into thousands of percent, so by default only markets at least a day out are listed.",
+  "年化不是无风险收益：押错了一边会亏掉几乎全部本金，这个数不反映。提议不是结果，挑战期内还能被质疑。":
+    "The annualized rate is not a risk-free return: if the leading side loses, almost all of the stake is gone, and this number does not show that. A proposal is not the result and can still be challenged during the challenge window.",
+  "加总只看最优价，那一档的量可能很少；没有买一的结果按 0 算，所以卖齐是下限。允许以后再加选项的事件标了出来：加进来的选项赢了，一整套 Yes 就落空。读的是成交最大的 150 个负风险事件，每 10 分钟一轮。":
+    "The sums use only best prices, and there may be little size at them; outcomes with no bid count as 0, so sell all is a lower bound. Events that allow new outcomes later are flagged: if an added outcome wins, a full set of Yes pays nothing. The 150 negative-risk events with the most volume are read every 10 minutes.",
 };

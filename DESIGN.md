@@ -259,7 +259,8 @@ the legend.
   preview draws 10 of its 50, because fifty cards are more than ten screens of scrolling), and it can
   replace the sentence beside the button (`moreNote`) when it has no totals above the table.
 - **Phones (≤640px).** No horizontal scrolling: each row folds into a card with three cells across, each
-  cell a small label above its value. The header row is gone, so sorting moves into a dropdown. A column
+  cell a small label above its value. The header row is gone, so sorting moves into a dropdown, which
+  shrinks with its row: an option can be longer than a 320px phone has room for. A column
   marked `minor` is off by default on a phone only, because every extra cell makes a thousand cards
   longer; 列 turns it back on. `card: "head"` makes a column the card's title, `card: "wide"` gives it two
   cells. Labels come from `menuLabel`, so keep those short (about 17 Latin characters) or they wrap.
@@ -317,9 +318,9 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 
 ## The site-wide filter bar (`app/filters/`)
 
-Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar`, `/heatmap` and a category page) share one
-filter bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
-(`/calendar` shows only the first and the last, a category page only the window and the minimum size). The rules are
+Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar`, `/heatmap`, `/yield` and a category page) share
+one filter bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
+(`/calendar` and `/yield` show only the first and the last, a category page only the window and the minimum size). The rules are
 `lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
 and `FilterBar.tsx` only draws.
 
@@ -442,6 +443,35 @@ and category pages link to it from their heat map's title bar (完整热力图 �
 - **Phones.** Unlike the dashboard's heat map this page works on a phone: a grid row puts the name and the total on
   one line and the cells under them across the full width.
 
+## Endgame yield and set sums (`app/yield/`)
+
+`/yield` has two tables. 尾盘年化 lists the markets whose leading side shows 90¢ or more, with what buying that side
+at the ask and holding to resolution pays after the taker fee, as a simple annual rate. 加总偏离 lists the
+negative-risk events, with what buying or selling one Yes share of every outcome comes to against $1. The numbers
+come from `/api/yield` (`lib/yieldBoard.ts`); the page's filtering, figures, number formats and address are
+`yieldView.ts` (pure and tested).
+
+- **No direction colors.** A yield or a gap is not a move up or down, and green would read as "buy". The figures
+  that matter are bold in the text color (`.yd-strong`: an annualized rate of 10% or more, a positive after-fee
+  gap) and a gap that fees eat is muted (`.yd-faint`). Amber is kept for warnings: a proposal that names the other
+  side, an event that can still add outcomes, a contested stage of resolution.
+- **研究读数 · 不是建议 sits in the title row.** Its `CaveatChip` says what the annualized rate leaves out (a late
+  resolution, losing the stake) and that only best prices are read, not the size behind them.
+- **The default view hides what tells nothing.** The endgame table lists only markets at least a day from their end
+  (a segmented control in its title bar: 1 天以上 / 7 天以上 / 全部): closer than that, a spread of a cent
+  annualizes into thousands of percent. 全部 adds the markets past their end, which have no annualized rate and sort
+  after the rest. A rate of 10,000% or more prints as ≥10,000%.
+- **A second line explains the first**: the return over the fee per share, the ask depth over the dollars at the
+  best ask, the ask sum over the buy-all gap, the after-fee gap over the side it comes from. `—` is no reading (a
+  book not read in the last 30 minutes, an incomplete set of quotes), and the cell's tooltip says which.
+- **Resolution stages use the calendar's tags**, plus 提议五五开 (plain) and 提议的是另一边 (amber) when this site's
+  own UMA record says what the proposal names.
+- **The filter bar shows category and watchlist only.** Category applies to both tables and the figures above
+  them; watchlist only applies to the endgame table, since a set sum covers an event, not a market. The time to end
+  and both sorts are this page's own address parameters (`end`, `sort` / `dir`, `ssort` / `sdir`).
+- **Phones.** Both tables fold into cards like every `DataTable`; liquidity, the displayed-price sum, open interest
+  and the end time are minor columns, off by default.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or
@@ -494,6 +524,7 @@ wallet", from a pasted link or address or from a name.
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ≤1079px | The topbar clock and the separator before it are hidden (the English topbar shows the clock only in its drawer row)                                                                                                                                                               |
 | ≤900px  | The topbar becomes one 56px row (`--h-nav`), and navigation moves into a bottom sheet (`NavSheet`) opened from 菜单. English does this from ≤1040px. The search entry becomes a 36px square to the left of the menu button. The theme setting is a row at the bottom of the sheet |
+| ≤340px  | The topbar wordmark drops to 16px and the gaps between topbar items to 6px, so the drawer row fits a 320px phone (it was 12px too wide, so every page scrolled sideways)                                                                                                          |
 | ≤640px  | The page title drops to `--t-xl`                                                                                                                                                                                                                                                  |
 | ≤640px  | Tables fold into one card per row. A cell is a label and value on one line; `col-block` puts the label above                                                                                                                                                                      |
 | ≤640px  | `kpi--fill-odd`: an odd last KPI cell spans the row instead of leaving an empty grey cell                                                                                                                                                                                         |

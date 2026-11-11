@@ -305,7 +305,8 @@ they are a sample, not a census.
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
-`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts`
+`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
+`yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -482,7 +483,10 @@ sent: the route answers open markets by default, and a row that says `closed` is
 `market_latest` is one wide row per market with what the row carries (both outcome prices, bid, ask, spread, the
 1-hour, 24-hour and 7-day price changes, 24-hour, weekly, monthly and all-time volume, liquidity, the event's open
 interest, end time, neg-risk, fee schedule, UMA status); a market that has not been in the top 1,000 for a day is
-dropped, so the table stays at a couple of thousand rows. `series_market_5m` is the history: one row per market per
+dropped, so the table stays at a couple of thousand rows. Since 2026-11-11 it also keeps both outcomes' CLOB token ids
+(`token0`, `token1`, from `clobTokenIds` when it lists exactly two) and five `book_*` columns that only the
+endgame-yield loop writes (`tailBooks.ts`); the snapshot's upsert never touches them, so a book reading survives the
+rounds between two reads. The columns are added to an older file in place when `seriesSchema.ts` opens it. `series_market_5m` is the history: one row per market per
 round with the first outcome's price, the spread, liquidity and **cumulative** volume (`volumeNum`), kept 14 days.
 The series tables (`seriesSchema.ts`) are laid out differently from the rest of the database, because they take
 close to 300,000 rows a day in the same process and the same file as everything else. Markets are integer ids from
@@ -590,12 +594,13 @@ and 72 hours (only slots that are over count, and a slot with no row counts as m
 reading, the loops' own upstream calls and 429s, how many of the top-500 markets have an open-interest reading
 this hour and had one the hour before, the last final hour of the flow buckets and how many of the last 24 hours
 that should be final were read whole, what the settlement wipe-out record took in over the last 24 hours with
-where it starts and any stretch it could not list, and the first gate of the plan, 3 days of recording with at
+where it starts and any stretch it could not list, the last pass of the endgame-yield loop (sets and books
+read), and the first gate of the plan, 3 days of recording with at
 least 99% of the rounds complete. The card warns when no complete round has landed for 20 minutes, when the
 site-wide row is more than 40 minutes old, when no market has had an open-interest reading for 90 minutes although
 the snapshot is running, when the flow buckets have not been recomputed for 30 minutes, when the wipe-out record
-has not completed a pass for 40 minutes, and when every market it read in the last 24 hours (10 or more) had an
-empty losing side.
+has not completed a pass for 40 minutes, when every market it read in the last 24 hours (10 or more) had an
+empty losing side, and when the endgame-yield loop has not completed a pass for 40 minutes.
 `marketsBoard.ts` (2026-11-10) is the first public reader of these tables and the read layer the market-data pages
 share: `/markets` now, the dashboard, rankings and category pages of the plan after it. It returns every market of the
 newest snapshot round (`market_latest`, at most 1,000) with this site's own readings beside gamma's: the hourly open
@@ -752,6 +757,29 @@ moves on. A cold read of a 1,000-market snapshot with 30 days of bars takes abou
 `known: false`, not an error. The window and the minimum size are not parameters: tiles carry every window and the
 grid every floor. Under watchlist only the page builds tiles from `/api/markets` with the same `tileOfRow`
 (`heatmapRules.ts`, which imports only browser-safe rule modules). Display and research data only.
+`yieldBoard.ts` (2026-11-11) is the read layer of `/yield`, endgame yield and set sums (G16 and G17 of the plan),
+the prediction-market counterpart of a funding-rate table. Both tables come from local tables only. The endgame table
+is computed at read time from the newest round of `market_latest` (rows seen within two rounds of the newest): a
+market qualifies when its leading side shows 90¢ or more (the first outcome at `price` ≥ 0.9, the second when `price`
+≤ 0.1), it is accepting orders, it is not short-window and it has an end time. The entry is the leading side's ask in
+the snapshot (`ask`, or `1 − bid` when the second outcome leads); the fee is gamma's per-share taker fee, rate × p ×
+(1 − p) (`feePerShare` in `yieldRules.ts`; null for any exponent but 1, the only one ever seen); the return is
+(1 − entry − fee) ÷ (entry + fee) and the annualized rate is the return × 365 days ÷ the seconds to the stated end,
+simple, and null once the end has passed. A market whose entry is missing, ≤ 0 or ≥ 1 is only counted
+(`tailNoQuote`), and one whose return is not positive is left out. Resolution progress is the calendar's
+(`settleOf` in `calendarBoard.ts`), with the proposal's outcome when `settlement_watch` has it, so the page can say
+when a proposal names the other side. Ask depth comes from the `book_*` columns and is shown only when read within
+30 minutes and for the side that leads now. The set-sums table reads the `neg_risk_sum` rows read within 30 minutes,
+each event's category looked up in `event_category` at read time as on `/category`. A full set of Yes shares is worth
+exactly $1 at resolution only when one of the listed outcomes wins, so an event that allows outcomes to be added later
+(`negRiskAugmented`) is flagged. Buy all = $1 − ask sum, sell all = bid sum − $1, and the after-fee gap is the larger
+of the two after each outcome's taker fee; the bid sum counts a missing bid as 0, so sell all is a lower bound, and
+an ask sum with any ask missing is null. Only best prices are read, not the size behind them. The server sorts both
+tables (annualized rate then return; after-fee gap with nulls last) and the page filters by time to end, category and
+watchlist in the browser (`app/yield/yieldView.ts`). `/api/yield` takes no parameters and serves one 30-second packed
+response; its ETag leaves out the build time, but seconds to the end and annualized rates move with every read, so a
+304 is rare. Display and research data only: nothing here writes `alerts` or reaches `/record`, the score, the signal
+bus or a push.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1095,12 +1123,13 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Six routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Seven routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
 400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
-category page) and `/api/heatmap` (about 85 KB, 19 KB gzipped for all categories; 40 to 65 KB, 7 to 13 KB gzipped
-for one). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+category page), `/api/heatmap` (about 85 KB, 19 KB gzipped for all categories; 40 to 65 KB, 7 to 13 KB gzipped
+for one) and `/api/yield` (about 115 KB, 21 KB gzipped, for 184 endgame markets and 26 sets in a seeded database:
+roughly 0.55 KB a row). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1154,6 +1183,7 @@ herd against the shared upstream budget.
 | `market snapshot`   | 70s       | 5 min, 20s past the 5-minute mark             | Read the 1,000 open markets with the most 24-hour volume from gamma (`/markets/keyset?order=volume24hr`, 10 pages of 100, meter label `marketSnapshot`) into `market_latest` (one row per market) and `series_market_5m` (compact history, kept 14 days; markets expiring within 2 hours stay out of it) and log the round in `series_sweep` (`lib/marketSnapshot.ts`); ask gamma for the category of up to 40 events new to the cache; once per 10 minutes store site-wide open interest and the PUSD supply in `series_global` (`lib/seriesGlobal.ts`, meter label `globalOi`); roll finished hours into `series_market_1h` / `series_market_1d`, store the hourly category totals in `series_cat_1h`, and prune (5-minute rows after 14 days once rolled, hourly bars after 400 days, the round log after 90; `lib/seriesRollup.ts`). The four steps fail separately. A round that could not read every page stores what it read and is logged as incomplete. Research and display data only: nothing here reaches alerts, signals or `/record`. No heartbeat, for the same reason as `smart positions`; the 行情快照 card in `/manage` turns amber after 20 minutes without a complete round, and `/status` lists the loop among the display-only ones (stale once `/markets` has had no new row for 20 minutes). | none |
 | `hourly open interest` | first mark 100s after start | 5 min, 150s past the 5-minute mark | Ask `/v2/oi?condition=` for the 60 best-ranked markets of the top 500 in `market_latest` that have no reading yet this clock hour, 3 at a time (meter label `hourlyOi`, no retry in place; at most 3 asks per market per hour; a pass stops after 8 failures or 90 seconds), and write each reading to `market_latest.oi` / `oi_at` and to the `oi` of that hour's bar in `series_market_1h` (`lib/seriesOi.ts`). Nine passes cover the set; the rest of the hour is for the ones that failed. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows how many markets were read this hour and turns amber after 90 minutes without a reading while the snapshot is running. | none |
 | `settlement wipe-out` | first mark 130s after start | 10 min, 270s past the 10-minute mark | List the markets gamma closed since the cursor, and for 2 hours before it, that have $100,000 or more of all-time volume (`/markets/keyset?closed=true&order=closedTime`, meter label `wipeoutList`), and for up to 30 not recorded yet, oldest first, read `/v2/holders?include_pnl=true` once each, 2 at a time (label `wipeoutHolders`, no retry in place; a pass stops after 6 unanswered requests or 120 seconds). One row per market goes to `settle_wipeout` (holders, shares and entry cost of the losing side's top 100) and its 10 biggest losers to `settle_wipeout_loser` (`lib/settleWipeout.ts`). A pass is usually one list request and one or two holder requests. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows what the last 24 hours recorded and turns amber after 40 minutes without a completed pass. | none |
+| `endgame yield` | first mark 160s after start | 10 min, 350s past the 10-minute mark | Two steps that fail separately, at most 270 seconds a pass (`lib/yieldSweep.ts`). First ask gamma `/events/keyset?slug=` ten events at a time (meter label `negRiskSums`, 20-second timeout) for the 150 negative-risk events with the most 24-hour volume among the snapshot's markets, and store each group of mutually exclusive outcomes in `neg_risk_sum`: the ask sum, the bid sum, the displayed-price sum, the taker fees of buying and selling the set, the leading outcome, the event's volume and open interest (`lib/negRiskSums.ts`; closed and not yet active outcomes are left out, a group whose closed outcome settled Yes is skipped, rows not read for 2 hours are dropped). Then read CLOB `/book` once for each of the 300 endgame markets with the highest annualized rate, 50 ms apart (the leading side's own token, from `market_latest.token0` / `token1`; meter label `tailBooks`), and write the best ask, the dollars offered at it and the dollars within 1¢ of it into the `book_*` columns of `market_latest` in one transaction (`lib/tailBooks.ts`). A pass is 15 gamma requests and up to 300 book reads. The run is kept in `config` (`yield_sweep_run`). Feeds `/yield` only. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows the last pass and turns amber after 40 minutes without one, and `/yield` drops books and sums older than 30 minutes. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -1165,8 +1195,8 @@ a cold database starts at "now" rather than firing a storm of historical alerts.
 
 ## Data model
 
-SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 106 tables, all created and migrated when
-`lib/db.ts` opens the file (62 in `db.ts` itself, 44 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
+SQLite in WAL mode, one file (`DASH_DB`, default `data.sqlite`), 107 tables, all created and migrated when
+`lib/db.ts` opens the file (62 in `db.ts` itself, 45 in the six schema modules it calls). The README's older claim that the database "holds only rebuildable caches — delete it and the
 system rebuilds itself" **was true early on and is not true now**. The honest split:
 
 ### Rebuildable caches — deleting costs time and API budget, not information
@@ -1186,6 +1216,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `settlement_crosscheck`                     | Asked again from `/v2/resolutions` and `/v2/tokens`, 60 markets a round; nothing is lost.                                                             |
 | `markout_crosscheck`                        | Read again from `/v2/prices-history`, 100 items a round, but only while a window is inside v2's 7-day 1-minute retention: older comparisons are lost. |
 | `market_latest`                             | The latest snapshot row of each market in gamma's top 1,000; the next round refills it in 5 minutes, the hourly loop its `oi` within the hour.        |
+| `neg_risk_sum`                              | The next 10-minute pass of the endgame-yield loop reads the 150 events again; the `book_*` columns of `market_latest` the same.                       |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -1296,7 +1327,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category` and `/api/heatmap` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap` and `/api/yield` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

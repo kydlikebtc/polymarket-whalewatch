@@ -88,6 +88,8 @@ import {
   wipeoutHourLine,
   wipeoutWarnLine,
 } from "../lib/settleWipeout";
+import { YIELD_STEP_SEC } from "../lib/yieldRules";
+import { runYieldPass, yieldLogLine, yieldNeedsWarn } from "../lib/yieldSweep";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1256,6 +1258,48 @@ export function startAlertEngine(): void {
     setTimeout(wipeoutLoop, untilNextWipeoutPass());
   }
   setTimeout(wipeoutLoop, untilNextWipeoutPass(130_000));
+
+  // --- 尾盘年化与加总偏离(Coinglass 方向第三期 ④,2026-11-11) ---------------------
+  // /yield 两张表要的两样上游读数,每 10 分钟一轮(lib/yieldSweep.ts):
+  //   - 负风险事件的价格加总:行情快照里成交最大的 150 个负风险事件,十个一批问 gamma
+  //     /events(15 次请求),存进 neg_risk_sum(lib/negRiskSums.ts);
+  //   - 尾盘市场领先一边的卖一盘口:年化最高的 300 个尾盘市场各问一次 CLOB /book(隔 50
+  //     毫秒一次),记到 market_latest 的 book_* 几列(lib/tailBooks.ts)。
+  // 尾盘年化本身只用行情快照里的数,在页面的读取层现算,不在这里。
+  //
+  // 排在每个 10 分钟格的第 350 秒:行情快照的第二轮(第 320 秒起,平时几秒)这时已经写完,
+  // 逐小时未平仓量(第 450 秒起)还没开始;一轮最多 4 分半,平时一分钟上下。首轮等到启动
+  // 160 秒之后的第一个这样的时刻:行情快照的第一轮已经跑完,总表里有市场可挑。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:要警告的轮次(有一批事件没读到、超时、一成以上的盘口没读到)每轮一行警告;别的
+  // 每个整点后的第一轮一行。
+  const YIELD_OFFSET_MS = 350_000;
+  const untilNextYieldPass = (notBeforeMs = 0) => {
+    const step = YIELD_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < YIELD_OFFSET_MS ? YIELD_OFFSET_MS - ms : step - ms + YIELD_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastYieldLogHour = -1;
+  async function yieldLoop() {
+    try {
+      const r = await runYieldPass(db);
+      const hour = seriesHourOf(r.startedAt);
+      if (yieldNeedsWarn(r)) {
+        console.warn(yieldLogLine(r));
+      } else if (hour !== lastYieldLogHour) {
+        lastYieldLogHour = hour;
+        console.log(yieldLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] yield pass failed", e);
+    }
+    setTimeout(yieldLoop, untilNextYieldPass());
+  }
+  setTimeout(yieldLoop, untilNextYieldPass(160_000));
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

@@ -846,4 +846,31 @@ export const DICT_DOCS: Record<string, string> = {
     "Only the 1,000 markets with the most volume count, so smaller ones are not here; for markets smart money holds heavily, the resolution stage also shows on “Smart-money holdings”.",
   "选的日子、截止还是开赛、排序都写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The day you pick, ends or starts, and the sort are all written into the URL: copy the address bar and send it, and it opens the same view.",
+  // -------- 尾盘年化与加总偏离(/yield,2026-11-11)。节名的译文在 yield 分片。
+  "快定局的市场还能多拿几分、折成年化多少？负风险事件买齐划不划算？":
+    "How much do nearly decided markets still pay, as an annual rate? Is buying every outcome of a negative-risk event worth it?",
+  "快定局的市场还能多拿几分、折成年化是多少；负风险事件买齐或卖齐，和 $1 差多少。":
+    "What nearly decided markets still pay, as an annual rate; and how far buying or selling every outcome of a negative-risk event lands from $1.",
+  "最上面四格：尾盘市场、年化 10% 以上的、读到的负风险事件加总、扣过手续费还有偏离的。":
+    "Four figures at the top: endgame markets, those at 10%+ annualized, the negative-risk sums read, and the sets with a gap left after fees.",
+  "「尾盘年化」：领先一边到了 90¢ 的市场，按那一边的卖一买进、拿到结算的收益扣过手续费，按离截止还有多久折成年化；旁边是卖一挂了多少钱和结算进度。":
+    "“Endgame yield”: markets whose leading side has reached 90¢, with the return from buying that side at the ask and holding to resolution, after fees, annualized by the time left to the end; beside it, how much is offered at the ask and the resolution stage.",
+  "「加总偏离」：负风险事件里每个结果的 Yes 买齐要花多少、卖齐能收多少，和 $1 差多少，扣费后取大的那一边。":
+    "“Set sums”: in a negative-risk event, what buying every outcome's Yes costs and what selling them all brings in, against $1, keeping the larger side after fees.",
+  "在尾盘表的标题条上选离截止多久：默认 1 天以上，「全部」连在等结算的也列。":
+    "Pick the time to end on the endgame table's title bar: 1 day+ by default; “All” also lists markets waiting to resolve.",
+  "点表头换排序：尾盘表默认按年化，加总表默认按扣费后的偏离。":
+    "Click a header to change the sort: the endgame table sorts by annualized rate by default, the sums table by the after-fee gap.",
+  "用顶栏下面筛选条里的「品类」缩小两张表，「只看自选」只缩小尾盘表。":
+    "Narrow both tables with “Category” on the filter bar under the top bar; “Watchlist only” narrows the endgame table alone.",
+  "点市场名打开市场卡，点事件名打开事件页，都在新标签页。":
+    "Click a market name for its market card or an event name for its event page, both in a new tab.",
+  "年化是按写明的截止算的单利：结算晚一天，年化就低一截；押错了一边几乎全亏，年化不反映这个风险。":
+    "The annualized rate is simple interest to the stated end: every day resolution runs late lowers it, and if the leading side loses almost everything is gone, a risk the rate does not show.",
+  "离截止只剩几个小时的市场，一点差价就折出几千 % 的年化，所以默认不列；想看就切到「全部」。":
+    "Markets a few hours from their end turn a tiny spread into thousands of percent, so they are hidden by default; switch to “All” to see them.",
+  "加总只看最优价，扣过手续费以后偏离多半就没了；标着「可再加选项」的事件，一整套不一定值 $1。":
+    "The sums use only best prices, and fees usually eat the gap; for events tagged “Open to new outcomes”, a full set is not guaranteed to be worth $1.",
+  "离截止多久和两张表的排序都写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The time to end and both tables' sort are written into the URL: copy the address bar and send it, and it opens the same view.",
 };

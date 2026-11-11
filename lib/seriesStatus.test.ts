@@ -21,6 +21,7 @@ import {
   WIPEOUT_SINCE_KEY,
   WIPEOUT_STEP_SEC,
 } from "./settleWipeout";
+import { YIELD_RUN_KEY, YIELD_STALE_AFTER_SEC } from "./yieldSweep";
 
 // 2026-11-10 03:00:00 UTC,在 5 分钟格上。
 const T0 = Date.UTC(2026, 10, 10, 3, 0, 0) / 1000;
@@ -94,6 +95,8 @@ describe("readSeriesStatus", () => {
       },
       wipeoutStale: false,
       wipeoutEmpty: false,
+      yieldRun: null,
+      yieldStale: false,
       gateA: {
         needDays: GATE_A_DAYS,
         needRatio: GATE_A_COMPLETE_RATIO,
@@ -251,6 +254,8 @@ describe("readSeriesStatus", () => {
     call.run(now - 300, "hourlyOi", 60, 3, 1);
     call.run(now - 300, "wipeoutList", 1, 0, 0);
     call.run(now - 300, "wipeoutHolders", 4, 1, 0);
+    call.run(now - 300, "negRiskSums", 15, 0, 0);
+    call.run(now - 300, "tailBooks", 300, 0, 4);
     call.run(now - 300, "fetchTrades", 500, 9, 9); // 别的循环的不算
     call.run(now - 25 * 3600, "marketSnapshot", 999, 0, 0); // 超过 24 小时的不算
 
@@ -270,6 +275,8 @@ describe("readSeriesStatus", () => {
       { label: "globalOi", calls: 2, rateLimited: 0, errors: 0 },
       { label: "hourlyOi", calls: 60, rateLimited: 3, errors: 1 },
       { label: "marketSnapshot", calls: 30, rateLimited: 1, errors: 2 },
+      { label: "negRiskSums", calls: 15, rateLimited: 0, errors: 0 },
+      { label: "tailBooks", calls: 300, rateLimited: 0, errors: 4 },
       { label: "wipeoutHolders", calls: 4, rateLimited: 1, errors: 0 },
       { label: "wipeoutList", calls: 1, rateLimited: 0, errors: 0 },
     ]);
@@ -598,6 +605,52 @@ describe("readSeriesStatus:结算清零记录", () => {
     expect(readSeriesStatus(db, at + 1).wipeoutStale).toBe(true);
     // 过期的线是连着四轮没跑成。
     expect(WIPEOUT_STALE_AFTER_SEC).toBe(4 * WIPEOUT_STEP_SEC);
+    db.close();
+  });
+});
+
+// ---------------------------------------------------------------- 尾盘年化与加总偏离
+
+describe("readSeriesStatus:尾盘年化与加总偏离", () => {
+  const setConfig = (db: DB, key: string, value: string): void => {
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      key,
+      value,
+    );
+  };
+
+  it("带上最近一轮;跑成过、却超过 40 分钟没再跑成算停了", () => {
+    const db = openDb(":memory:");
+    setConfig(
+      db,
+      YIELD_RUN_KEY,
+      JSON.stringify({
+        startedAt: T0,
+        events: 150,
+        eventsRead: 150,
+        lastOkAt: T0 - 600,
+      }),
+    );
+    const s = readSeriesStatus(db, T0);
+    expect(s.yieldRun).toMatchObject({
+      startedAt: T0,
+      eventsRead: 150,
+      lastOkAt: T0 - 600,
+    });
+    expect(s.yieldStale).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 600 + YIELD_STALE_AFTER_SEC).yieldStale,
+    ).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 600 + YIELD_STALE_AFTER_SEC + 1).yieldStale,
+    ).toBe(true);
+    // 还没跑成过:不算停了(运营页另说「还没跑成过」)。
+    setConfig(
+      db,
+      YIELD_RUN_KEY,
+      JSON.stringify({ startedAt: T0, lastOkAt: null }),
+    );
+    expect(readSeriesStatus(db, T0 + 86_400).yieldStale).toBe(false);
     db.close();
   });
 });
