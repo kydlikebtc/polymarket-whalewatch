@@ -685,8 +685,12 @@ export const DICT_GUIDE: Record<string, string> = {
   "加总只看最优价，那一档的量可能很少；没有买一的结果按 0 算，所以卖齐是下限。整组读数是本站每 10 分钟读一次的（成交最大的 150 个负风险事件），只用 30 分钟以内的；别的负风险事件这一列是「—」，领先的也只在表里的市场里挑。":
     "The sums use only best prices, and there may be little size at them; outcomes with no bid count as 0, so sell all is a lower bound. Full-set readings come from this site every 10 minutes (the 150 negative-risk events with the most volume), and only those from the last 30 minutes are used; other negative-risk events show “—” in that column, and their leader is picked from the markets in the table only.",
   // -------- 鲸鱼排行(/whales,2026-11-11)。板块名的译文在 whales 分片;「全部是研究读数…」那条早就有了。
-  "本站聪明钱池按评分排：近 7 天、近 30 天赚了多少，押着多少钱，主攻哪个品类；也能看 Polymarket 自己的盈利榜。":
-    "This site's smart-money pool ranked by score: what each wallet made over the last 7 and 30 days, how much it has at stake and which category it focuses on; plus Polymarket's own profit boards.",
+  "本站聪明钱池按评分排：近 7 天、近 30 天赚了多少，押着多少钱，主攻哪个品类；也能看 Polymarket 自己的盈利榜，和全站大单按金额、按钟点的分布。":
+    "This site's smart-money pool ranked by score: what each wallet made over the last 7 and 30 days, how much it has at stake and which category it focuses on; plus Polymarket's own profit boards, and how the site's large trades split by size and by hour.",
+  "大单金额分档（页面最上面）：Polymarket 全站单笔 $2,000 以上的主动成交，按单笔金额分 $2K–10K、$10K–50K、$50K–100K、$100K–1M、≥ $1M 五档，每档几笔、多少钱、占合计的多少，买入卖出加在一起。":
+    "Large trades by size (at the top of the page): taker fills of $2,000 or more across all of Polymarket, split by trade size into five tiers ($2K–10K, $10K–50K, $50K–100K, $100K–1M, ≥ $1M), with the fills, the dollars and the share of the total in each, buys and sells together.",
+  "鲸鱼时段热力（就在旁边）：一周 7 天 × 24 个钟点，每一格是这个钟点的大单金额，按你这台设备的时区折，看大单都在一周里的什么时候成交。默认是 4 周平均，也可以切到近 7 天，一格就是那一个小时。":
+    "Whale hours (right beside it): the 7 days × 24 hours of a week, each cell the large-trade dollars in that hour, in your device's time zone, to show when in the week large trades happen. It is a 4-week average by default; switch to 7 days and each cell is that one hour.",
   "池内钱包：聪明钱池里每个钱包一行：评分、近 7 天和近 30 天的盈亏、历史净盈亏、全口径盈亏、胜率（下面是已结算的市场数）、ROI、当前敞口（下面是几个仓）、主攻品类（下面是它占的份额），最后是它在哪几张官方榜上排第几。":
     "Pool wallets: one row per wallet in the smart-money pool: score, P/L over the last 7 and 30 days, net P/L to date, all-in P/L, win rate (with the number of settled markets below), ROI, exposure (with the number of positions below), main category (with its share below), and last, where it ranks on the official boards.",
   "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行是名次、钱包、这段时间的盈利、成交份数、本站怎么看它（白名单、池内、候选、没跟踪）和评分；池内的钱包再带上当前敞口和主攻品类。":
@@ -695,8 +699,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "The four figures at the top follow the view: for pool wallets, the number of wallets (and how many are whitelisted), total exposure, how many wallets are up and down over 7 days, and how many are on an official board (and how many on the weekly one); for an official board, the wallets on it, how many are in this site's pool, the candidates and their combined profit.",
   "表上面的切换选看哪一档；点表头换排序，池内钱包默认按评分从高到低，官方榜按名次。工具条上的搜索框搜名字，或者 0x 开头的地址。看哪一档、搜索词和排序都写在地址里。":
     "The switch above the table picks the view; click a header to change the sort: pool wallets sort by score, highest first, and official boards by rank. The search box on the toolbar finds a name or an address starting 0x. The view, the search and the sort are all written into the URL.",
-  "顶栏下面的筛选条这一页只管品类，而且只管池内钱包那一档：按主攻品类筛，没有仓的钱包不算在任何一个品类里。官方榜是全站的榜，不分品类。":
-    "On this page the filter bar under the top bar sets only the category, and only for the pool wallets view: it filters by main category, and a wallet with no positions is in no category. The official boards are site-wide and have no categories.",
+  "顶栏下面的筛选条：品类只管池内钱包那一档，按主攻品类筛，没有仓的钱包不算在任何一个品类里（官方榜和两块大单面板是全站的，不分品类）；时间窗管大单金额分档看哪一段；最小金额管鲸鱼时段热力从多大的单子算起。这一页没有只看自选。":
+    "The filter bar under the top bar: Category applies to the pool wallets view only and filters by main category, and a wallet with no positions is in no category (the official boards and the two large-trade panels are site-wide and have no categories); Window sets the span of Large trades by size; Minimum size sets the smallest trade Whale hours counts. This page has no Watchlist only.",
+  "鲸鱼时段热力右上角切「4 周平均」或「近 7 天」；鼠标停在格子上看这一格的数。":
+    "The switch at the top right of Whale hours picks “4-week avg” or “7 days”; hover a cell to see its figure.",
   "点钱包在新标签页打开钱包档案。页面每 60 秒自己刷新。":
     "Click a wallet to open its dossier in a new tab. The page refreshes itself every 60 seconds.",
   "评分是本站的评分，告警和信号按它挑钱包。盈亏和胜率是本站的战绩缓存（净盈亏和 Polymarket 个人主页的盈亏曲线是同一个数，不扣手续费）：每天补池子时重读榜上的钱包，别的钱包在有人打开它的档案、自测，或者它出现在大单流里时重读。":
@@ -705,6 +711,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "7 and 30 days: the newest point of Polymarket's P/L curve minus the point 7 or 30 days earlier, in the same read as the track record; a reading older than 36 hours says when it was taken. If the curve is too short, or the wallet's track record has not been re-read since this was added, it shows “—”.",
   "当前敞口：最新一张持仓快照（每小时一拍，做市商不拍）里还开着的仓的现值合计；仓太多、只读到现值最大的 200 个时写成「≥」，是下限。主攻品类是现值最大的那个品类，按市场所在事件的品类算。":
     "Exposure: the current value of the open positions in the latest holdings snapshot (taken hourly, market makers excluded); when a wallet has too many positions and only the 200 largest were read, it is written with “≥” as a lower bound. The main category is the one holding the most position value, by the category of each market's event.",
+  "两块大单面板读本站的大单资金流小时桶，和首页「大单成交 24h」同一份，全站所有市场都在。只算读全了的整点小时，所以「1h」是最近一个读全的整点小时，不是滚动的 60 分钟；有小时没读全（引擎停过）时数前面写「≥」，是下限。$100K、$1M 这两档是 2026-11-11 才开始分的，更早的小时不在分档表里，页面写着从哪个小时起；热力图不受影响。":
+    "The two large-trade panels read this site's hourly whale-flow buckets, the same source as “Large trades, 24h” on the home page, covering every market. Only clock hours read in full count, so “1h” is the last clock hour read in full, not a rolling 60 minutes; when some hours were not read in full (the engine was down), the figures carry “≥” as lower bounds. The $100K and $1M tiers have only been split since 2026-11-11, so earlier hours are not in the size table, and the page says from which hour; the hours grid is not affected.",
   "官方榜每 10 分钟读一次。日、周、月榜的盈利是这段时间的账面变化（已实现加浮动，扣掉出入金），总榜是历史已实现盈亏；成交是份数，不是美元；名次可以并列。自动生成的名字（地址加后缀）不显示。":
     "The official boards are read every 10 minutes. On the daily, weekly and monthly boards, profit is the marked change over the period (realized plus unrealized, net of deposits and withdrawals); on the all-time board it is realized P/L to date. Volume is in shares, not dollars, and ranks can tie. Auto-generated names (an address plus a suffix) are not shown.",
 };

@@ -42,6 +42,7 @@ export function HeatGrid({
   corner,
   totalHead,
   ariaLabel,
+  className,
 }: {
   cols: number;
   /** 表头每一列写的字;不写是 null。 */
@@ -50,6 +51,8 @@ export function HeatGrid({
   corner: string;
   totalHead: string;
   ariaLabel: string;
+  /** 加在 .hgrid 上的修饰类(比如鲸鱼排行页的星期 × 钟点格子)。 */
+  className?: string;
 }) {
   const style: CSSProperties & Record<"--cols", string> = {
     "--cols": String(cols),
@@ -62,7 +65,12 @@ export function HeatGrid({
     if (labels[i] != null) next = i;
   }
   return (
-    <div className="hgrid" style={style} role="table" aria-label={ariaLabel}>
+    <div
+      className={className ? `hgrid ${className}` : "hgrid"}
+      style={style}
+      role="table"
+      aria-label={ariaLabel}
+    >
       <div className="hgrid__row hgrid__row--head" role="row">
         <span className="hgrid__head" role="columnheader">
           {corner}

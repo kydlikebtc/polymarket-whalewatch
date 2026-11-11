@@ -83,7 +83,7 @@ export const PAGE_META: Record<string, PageMeta> = {
   "/whales": {
     title: "Whale rankings — 鲸鱼排行",
     description:
-      "This site's smart-money wallets ranked by score, with each wallet's 7- and 30-day P/L, current exposure and main category, beside Polymarket's own daily, weekly, monthly and all-time profit boards marked with how this site tracks each wallet. 聪明钱池按评分排:近 7 天、近 30 天盈亏、当前敞口、主攻品类,旁边是 Polymarket 自己的盈利榜。",
+      "This site's smart-money wallets ranked by score with 7- and 30-day P/L and exposure, Polymarket's own profit boards marked with how this site tracks each wallet, and site-wide large trades by size and by hour of the week. 聪明钱池按评分排,Polymarket 自己的盈利榜,全站大单的金额分档和时段热力。",
   },
   "/holdings": {
     title: "Smart-money holdings — 聪明钱持仓",

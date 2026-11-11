@@ -4,6 +4,7 @@ import {
   aggregateHourFlows,
   FLOW_BUCKET,
   FLOW_FLOOR_USD,
+  FLOW_HOUR_LINES,
   FLOW_KEEP_DAYS,
   FLOW_MARKET_OTHER,
   FLOW_MARKET_SHORT,
@@ -90,7 +91,27 @@ interface HourRow {
   updated_at: number;
 }
 const hours = (db: DB): HourRow[] =>
-  db.prepare("SELECT * FROM series_flow_hour ORDER BY ts").all() as HourRow[];
+  db
+    .prepare(
+      "SELECT ts, through, fills, usd, updated_at FROM series_flow_hour ORDER BY ts",
+    )
+    .all() as HourRow[];
+/** 每小时那四条线:[笔数, 金额] × FLOW_HOUR_LINES。 */
+const lines = (db: DB): { ts: number; lines: (number | null)[] }[] =>
+  (
+    db
+      .prepare(
+        `SELECT ts, ${FLOW_HOUR_LINES.map((l) => `fills_${l.key}, usd_${l.key}`).join(", ")}
+           FROM series_flow_hour ORDER BY ts`,
+      )
+      .all() as Record<string, number | null>[]
+  ).map((r) => ({
+    ts: r.ts as number,
+    lines: FLOW_HOUR_LINES.flatMap((l) => [
+      r[`fills_${l.key}`],
+      r[`usd_${l.key}`],
+    ]),
+  }));
 
 function dictMarket(db: DB, id: number): void {
   db.prepare(
@@ -230,6 +251,38 @@ describe("aggregateHourFlows", () => {
     );
     expect(r.fills).toBe(1);
     expect(r.skipped).toBe(3);
+  });
+
+  it("四条线:单笔不小于这条线的都算(正好压线也算),和分档是同一批成交", () => {
+    const flows = aggregateHourFlows(
+      [
+        trade({ ts: H2 + 1, usd: 2_000 }),
+        trade({ ts: H2 + 2, usd: 10_000, side: "SELL" }),
+        trade({ ts: H2 + 3, usd: 60_000, market: 2 }),
+        trade({ ts: H2 + 4, usd: 100_000, outcome: 1 }),
+        trade({ ts: H2 + 5, usd: 1_250_000.5, market: 3 }),
+        // 跳过的和窗口外的不算。
+        trade({ ts: H2 + 6, usd: 2_000_000, outcome: 2 }),
+        trade({ ts: H3, usd: 5_000_000 }),
+      ],
+      H2,
+      H3,
+      plainCtx,
+    );
+    expect(flows.fills).toBe(5);
+    expect(flows.lines).toEqual([
+      { fills: 4, usd: 1_420_000.5 },
+      { fills: 3, usd: 1_410_000.5 },
+      { fills: 2, usd: 1_350_000.5 },
+      { fills: 1, usd: 1_250_000.5 },
+    ]);
+    // 前两条线就是 2、3 档的下限。
+    const inBuckets = (min: number) =>
+      flows.cells
+        .filter((c) => c.bucket >= min && c.bucket <= FLOW_BUCKET.large)
+        .reduce((a, c) => a + c.n, 0);
+    expect(inBuckets(FLOW_BUCKET.mid)).toBe(flows.lines[0].fills);
+    expect(inBuckets(FLOW_BUCKET.large)).toBe(flows.lines[1].fills);
   });
 
   it("聪明钱是叠在金额档上面的一层,同一笔在两档里各出现一次", () => {
@@ -424,6 +477,35 @@ describe("runFlowBuckets", () => {
       { ts: H2, through: H3, fills: 2, usd: 22_400, updated_at: now },
       // 当前这一小时只读到窗口开始抓的那一刻。
       { ts: H3, through: now, fills: 1, usd: 70_000, updated_at: now },
+    ]);
+    db.close();
+  });
+
+  it("每小时的流水带上四条线(整美元),没有这么大的成交写 0", async () => {
+    const db = openDb(":memory:");
+    dictMarket(db, 1);
+    const now = H3 + 20 * 60;
+    await run(
+      db,
+      [
+        trade({ ts: H1 + 60, usd: 3_000 }),
+        trade({ ts: H2 + 60, usd: 20_000.4, side: "SELL" }),
+        trade({ ts: H2 + 90, usd: 150_000.4 }),
+        trade({ ts: H3 + 60, usd: 1_000_000 }),
+      ],
+      now,
+      { effectiveSinceSec: H1 },
+    );
+    expect(lines(db)).toEqual([
+      { ts: H1, lines: [0, 0, 0, 0, 0, 0, 0, 0] },
+      {
+        ts: H2,
+        lines: [2, 170_001, 1, 150_000, 1, 150_000, 0, 0],
+      },
+      {
+        ts: H3,
+        lines: [1, 1_000_000, 1, 1_000_000, 1, 1_000_000, 1, 1_000_000],
+      },
     ]);
     db.close();
   });

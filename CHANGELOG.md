@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Large trades by size and by hour of the week (「大单金额分档、鲸鱼时段热力」)
+
+The second half of step ⑥ of the Coinglass-direction plan (phase 3, G22 and G9): the prediction-market counterpart
+of an exchange's order-size split and its trading-hours heat map. The site already counted every large fill per hour,
+but only split it at $10,000 and $50,000, per market, and nothing showed when in the week large trades happen. Same
+machine, same process, same SQLite file: eight new columns on one table and no new loop or table. Nothing here
+changes a published number, and nothing in it is a signal.
+
+- **Four more lines per hour.** The hourly whale-flow record (`series_flow_hour`) now keeps, for the whole site, the
+  fills and dollars of the hour's trades of at least $10K, $50K, $100K and $1M, written by the same recomputation as
+  the hour's total. An older database gets the columns when it is opened: the $10K and $50K lines of the hours
+  already stored are filled in from the per-market buckets of the same fills, and the $100K and $1M lines stay empty
+  for them, since nothing split there before.
+- **Large trades by size.** A panel at the top of `/whales` splits taker fills of $2,000 or more across every market
+  into five tiers ($2K–10K, $10K–50K, $50K–100K, $100K–1M, ≥ $1M), with the fills, the dollars and the share of
+  each, over the 1-hour, 4-hour, 24-hour or 7-day window of the filter bar. It is the same source as the home page's
+  大单成交 24h.
+- **Whale hours.** Beside it, the 7 days × 24 hours of a week in the visitor's own time zone, each cell the dollars
+  of large trades in that hour from the filter bar's minimum size ($2K, $10K or $50K): the average of the last 4
+  weeks, or the last 168 hours one by one. The browser folds the hourly figures, so a daylight-saving week needs no
+  special case.
+- **Whole hours, honest bounds.** Both panels end at the newest clock hour read in full and say which, so "1h" is
+  that hour, not a rolling 60 minutes. An hour that was not read in full is never passed off as one or as 0: the
+  figures become lower bounds (`≥`) and the note says how many hours are missing, or from which hour the five tiers
+  began. When the newest whole hour is more than 90 minutes old, an amber callout says when the readings stopped.
+- **Cheap to serve.** The reader takes at most 672 rows of one table and adds about 8 KB to the gzipped `/api/whales`,
+  which keeps answering polls with 304s between whole hours.
+- **Around it.** The filter bar on `/whales` gains 时间窗 and 最小金额 for the two panels (品类 still governs the pool
+  view only). `/docs`, `/guide`, the page description and `llms.txt` mention the panels, with English.
+- **Docs.** ARCHITECTURE.md (the four lines and how an older file gets them, the reader, the size note, the module
+  list), DESIGN.md (the panels), both READMEs.
+
+**No new page, endpoint, loop or table; eight new columns.** The suite is now 5058 tests across 399 files.
+
 ### 2026-11-11 — Whale rankings (「鲸鱼排行」)
 
 The first half of step ⑥ of the Coinglass-direction plan (phase 3, G19): the prediction-market counterpart of a

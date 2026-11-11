@@ -37,6 +37,7 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { WalletTagChips } from "../walletTagChips";
+import { FlowPanels } from "./FlowPanels";
 import {
   bestRank,
   boardKpis,
@@ -66,15 +67,19 @@ import {
 //   - 官方榜:Polymarket 自己的日、周、月、总盈利榜前 100 名(本站每 10 分钟读一次存下来),
 //     每行标出本站怎么看这个钱包:白名单、池内、候选还是没跟踪。
 //
-// 数全部来自本地:/api/whales(lib/whalesBoard.ts)零上游。顶上的全局筛选条这一页只读
-// 品类,只管池内钱包那一档(按主攻品类);官方榜是全站的榜,不分品类。搜索框、看哪一档、
-// 排序是这一页自己的,都在浏览器里切。
+// 表上面是两块大单面板(第三期 ⑥b,./FlowPanels.tsx):大单金额分档(G22)和鲸鱼时段热力
+// (G9),全站的,和钱包无关。
+//
+// 数全部来自本地:/api/whales(lib/whalesBoard.ts)零上游。顶上的全局筛选条这一页读三样:
+// 品类只管池内钱包那一档(按主攻品类),官方榜和两块大单面板是全站的,不分品类;时间窗只管
+// 大单金额分档;最小金额只管鲸鱼时段热力。搜索框、看哪一档、排序是这一页自己的,都在浏览器
+// 里切。
 //
 // 只展示:这里的数不进告警、战绩、评分或信号总线。
 
 const REFRESH_MS = 60_000;
 /** 这一页读全局筛选的哪几样。 */
-const DIMS: readonly FilterDim[] = ["cat"];
+const DIMS: readonly FilterDim[] = ["cat", "win", "min"];
 
 function boardName(p: BoardPeriod, t: TFn): string {
   // 逐个写成字面量:翻译覆盖率测试只认得 t("…") 字面量。
@@ -737,7 +742,17 @@ export default function WhalesPage() {
             </li>
             <li>
               {t(
-                "官方榜是 Polymarket 全站的榜，不分品类：品类在日、周、月、总榜那几档不起作用。",
+                "官方榜是 Polymarket 全站的榜，不分品类：品类在日、周、月、总榜那几档不起作用。上面两块大单面板也是全站的，不分品类。",
+              )}
+            </li>
+            <li>
+              {t(
+                "时间窗：只管大单金额分档（1h 是最近一个读全的整点小时）。钱包表里的近 7 天、近 30 天和四张榜各看各的一段，不跟它变。",
+              )}
+            </li>
+            <li>
+              {t(
+                "最小金额：只管鲸鱼时段热力的格子；大单金额分档总是五档全列。",
               )}
             </li>
           </>
@@ -769,12 +784,17 @@ export default function WhalesPage() {
                     "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，本站每 10 分钟读一次。",
                   )}
                 </li>
+                <li>
+                  {t(
+                    "大单金额分档、鲸鱼时段热力：全站单笔 $2,000 以上的主动成交，来自本站的大单资金流小时桶，只算读全了的整点小时。",
+                  )}
+                </li>
                 <li>{t("这一页不发告警、不进战绩，也不改任何公开数字。")}</li>
               </ul>
             </CaveatChip>
           }
           desc={t(
-            "本站聪明钱池里的钱包按评分排：近 7 天、近 30 天赚了多少，现在押着多少钱，主攻哪个品类；也能看 Polymarket 自己的日、周、月、总盈利榜，榜上每个钱包本站跟没跟踪。",
+            "本站聪明钱池里的钱包按评分排：近 7 天、近 30 天赚了多少，现在押着多少钱，主攻哪个品类；也能看 Polymarket 自己的日、周、月、总盈利榜，榜上每个钱包本站跟没跟踪。上面两块看全站的大单：各金额档几笔、多少钱，一周里什么时候出手。",
           )}
           actions={
             <RefreshControl
@@ -803,6 +823,27 @@ export default function WhalesPage() {
 
         {board ? (
           <>
+            {board.flow.stale && board.flow.end != null ? (
+              <div
+                className="ds-callout ds-callout--warn"
+                style={{ marginBottom: "var(--s-4)" }}
+              >
+                {t(
+                  "大单读数停在 {time}（{ago}）：大单金额分档和鲸鱼时段热力是到那一刻为止的。小时桶恢复之后这里会自己接上。",
+                  {
+                    time: dateTime(board.flow.end),
+                    ago: agoText(board.flow.end, nowSec, t),
+                  },
+                )}
+              </div>
+            ) : null}
+            <FlowPanels
+              flow={board.flow}
+              win={filter.win}
+              min={filter.min}
+              locale={locale}
+            />
+
             <div className="wh-views">
               <Segmented<WhaleView>
                 className="ds-segmented--wrap"

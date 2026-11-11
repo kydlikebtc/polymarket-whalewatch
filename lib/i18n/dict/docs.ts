@@ -901,8 +901,12 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 鲸鱼排行(/whales,2026-11-11)。节名的译文在 whales 分片。
   "谁最会赚钱？本站跟着的是哪些钱包？":
     "Who makes the most money? Which wallets does this site follow?",
-  "谁最会赚钱：本站聪明钱池按评分排，也能看 Polymarket 自己的盈利榜，榜上每个钱包本站跟没跟踪。":
-    "Who makes the most money: this site's smart-money pool ranked by score, plus Polymarket's own profit boards, with whether this site tracks each wallet on them.",
+  "谁最会赚钱：本站聪明钱池按评分排，也能看 Polymarket 自己的盈利榜，榜上每个钱包本站跟没跟踪；最上面两块是全站大单按金额、按钟点的分布。":
+    "Who makes the most money: this site's smart-money pool ranked by score, plus Polymarket's own profit boards, with whether this site tracks each wallet on them; the two panels at the top show how the site's large trades split by size and by hour.",
+  "大单金额分档：全站单笔 $2,000 以上的主动成交按单笔金额分五档（$2K–10K 到 ≥ $1M），每档几笔、多少钱、占多少。":
+    "Large trades by size: taker fills of $2,000 or more across the site, split by trade size into five tiers ($2K–10K up to ≥ $1M), with the fills, the dollars and the share in each.",
+  "鲸鱼时段热力：一周 7 天 × 24 个钟点，每一格是这个钟点的大单金额，按你这台设备的时区折；看 4 周平均或近 7 天。":
+    "Whale hours: the 7 days × 24 hours of a week, each cell the large-trade dollars in that hour, in your device's time zone; as a 4-week average or over the last 7 days.",
   "池内钱包：本站聪明钱池里的每个钱包，评分、近 7 天和近 30 天的盈亏、历史净盈亏和全口径盈亏、胜率、ROI、当前敞口和主攻品类，还有它上了哪几张官方榜。":
     "Pool wallets: every wallet in this site's smart-money pool, with its score, P/L over the last 7 and 30 days, net and all-in P/L to date, win rate, ROI, exposure and main category, and which official boards it is on.",
   "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行标出本站怎么看这个钱包（白名单、池内、候选、没跟踪）和评分，池内的再带上敞口和主攻品类。":
@@ -913,6 +917,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Use the switch above the table to pick pool wallets or the daily, weekly, monthly or all-time board; click a header to change the sort: pool wallets sort by score by default, official boards by rank.",
   "工具条上的搜索框搜名字，或者输 0x 开头的地址；顶栏下面筛选条里的「品类」按主攻品类筛池内钱包。":
     "The search box on the toolbar finds a name, or an address if you type one starting 0x; “Category” on the filter bar under the top bar filters pool wallets by main category.",
+  "筛选条上的「时间窗」换大单金额分档看的那一段，「最小金额」换鲸鱼时段热力从多大的单子算起；热力右上角切 4 周平均或近 7 天。":
+    "“Window” on the filter bar changes the span of Large trades by size, and “Minimum size” the smallest trade Whale hours counts; the switch at the top right of Whale hours picks a 4-week average or 7 days.",
   "点钱包在新标签页打开钱包档案，看它的持仓、战绩和最近成交。":
     "Click a wallet to open its dossier in a new tab, with its positions, track record and recent trades.",
   "近 7 天、近 30 天是净盈亏这段时间的变化，和战绩同一次读数；读数超过 36 小时的写着是什么时候读的，刚进池子的钱包要等下一次重读。":
@@ -923,4 +929,6 @@ export const DICT_DOCS: Record<string, string> = {
     "On the official daily, weekly and monthly boards, profit is the marked change over the period; on the all-time board it is realized P/L to date. Volume is in shares, not dollars. The official boards have no categories.",
   "看哪一档、搜索词和排序写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The view, the search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
+  "两块大单面板只算读全了的整点小时：「1h」是最近一个读全的整点小时，不是滚动的 60 分钟；有小时没读全时，数前面写「≥」，是下限。":
+    "The two large-trade panels count only clock hours read in full: “1h” is the last clock hour read in full, not a rolling 60 minutes; when some hours were not read in full, the figures carry “≥” as lower bounds.",
 };

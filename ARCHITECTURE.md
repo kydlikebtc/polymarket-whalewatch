@@ -315,7 +315,7 @@ they are a sample, not a census.
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
-`officialBoards.ts` · `whalesBoard.ts`
+`officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -556,7 +556,16 @@ not 0. "Now" is the moment the window fetch started, not the moment this consume
 runs the buckets only once the snapshot loop has made its first attempt (the consensus loop's first round comes
 40 seconds before it), so the hours that round would finalize are not all filed under 0 on an empty dictionary.
 `series_flow_hour` records per hour how far it was read, the fills, the dollars and the time of the last
-recomputation. The table is clustered `(ts, market_id, bucket)` with no secondary index (a market's history is
+recomputation. Since 2026-11-11 it also keeps four site-wide lines per hour, written by the same recomputation: the
+fills and dollars of the hour's fills of at least $10,000, $50,000, $100,000 and $1,000,000 (`FLOW_HOUR_LINES`), so
+a reader that wants the size split of the whole site reads one row an hour instead of every market's buckets. The
+eight columns are added to an older file in place when `seriesSchema.ts` opens it, and in the same transaction the
+$10,000 and $50,000 lines of the hours already stored are filled in from buckets 2 and 3 of `series_flow_1h` (the
+same fills; an hour with no row in those buckets had none). The $100,000 and $1,000,000 lines stay NULL for those
+hours, since nothing split there before; a reader treats a NULL line as not split, never as 0. An hour that is
+already final is not recomputed, so after an upgrade the two upper lines start with the first hour the new code
+recomputes (the hour in progress, or the one before it during the first 10 minutes of an hour). `series_flow_1h` is
+clustered `(ts, market_id, bucket)` with no secondary index (a market's history is
 one primary-key seek per hour), 22 to 28 bytes a row measured (fewer when most of the four amounts are 0), kept
 400 days and pruned from the head, one day per round that finalizes an hour.
 `settleWipeout.ts` (2026-11-10) keeps the settlement wipe-out record, the nearest thing a prediction market has
@@ -831,6 +840,23 @@ old. Only real names are shown: an auto-generated one is dropped (`bigWinners.di
 parameters and serves one 30-second packed response; its ETag leaves out the time of the read, so the page's 60-second
 polls get 304s until a board, a stats reading or the holdings snapshot changes. Display and research data only:
 nothing here writes candidates, touches admission or reaches the score, the signals or a push.
+
+`whaleFlow.ts` (2026-11-11) is the read layer of the two large-trade panels at the top of `/whales` (G22 and G9 of
+the plan), and `whalesBoard.ts` hands its result on as `flow`. It reads at most 672 rows of `series_flow_hour` and no
+other table: site-wide totals, every market included (the ones outside the dictionary and the short-window ones
+too), the same source as the home page's 大单成交 24h. Both panels end at the newest hour read in full (`through` at
+or past the hour's end), so they cover whole clock hours and the page says which; the reading is stale when that end
+is more than 90 minutes old. The size split (G22) is computed for each window of the site filter (1, 4 and 24 hours,
+7 days): five tiers, $2,000 to $10,000, $10,000 to $50,000, $50,000 to $100,000, $100,000 to $1,000,000 and
+$1,000,000 and up, each the difference of two adjacent lines (a tier with no fill is $0, since a backfilled line can
+be a dollar off the row's total). An hour not read in full, or not split, is left out and counted, under `before`
+when it is older than the first split hour and `missing` otherwise, so the page can print lower bounds and say why.
+The hours grid (G9) gets one dollar figure an hour over the 4 weeks for each minimum size of the site filter
+($2,000, which is the row's own total, $10,000 and $50,000), null for an hour not read in full. The server does
+not fold them into weekdays: the browser does, in the visitor's own time zone (`app/whales/whaleFlowView.ts`), as
+the mean of the hours read in full per weekday and hour over 4 weeks, or the last 168 hours one by one, so a
+daylight-saving week needs no special case. The constants live in `whaleFlowRules.ts`, which imports nothing, so
+the page can use them without pulling the database code into the browser bundle.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1182,8 +1208,10 @@ category page), `/api/heatmap` (about 85 KB, 19 KB gzipped for all categories; 4
 for one), `/api/yield` (about 115 KB, 21 KB gzipped, for 184 endgame markets and 26 sets in a seeded database:
 roughly 0.55 KB a row), `/api/events` (about 410 KB, 79 KB gzipped, for 594 events over 964 markets in a seeded
 database with random condition ids; the ids, which barely compress, are about a third of the gzipped bytes) and
-`/api/whales` (about 134 KB, 21 KB gzipped, for 100 pool wallets and the four 100-row boards in a seeded database:
-roughly 0.45 KB a pool wallet and 0.22 KB a board row; with a 300-wallet pool it measured 223 KB, 34 KB gzipped). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+`/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
+hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
+flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
+before the flow was added). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1332,7 +1360,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   them empties what is drawn from them and restarts the 3-day gate on the `/manage` health tab, and changes no
   published number.
 - `series_flow_1h`, `series_flow_hour` — the hourly whale-flow buckets (kept 400 days) and the record of how far
-  each hour was read. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
+  each hour was read, with the site-wide lines above $10,000, $50,000, $100,000 and $1,000,000. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
   be computed again. Display and research only: losing them empties what is drawn from them and changes no
   published number.
 - `settle_wipeout`, `settle_wipeout_loser` — the settlement wipe-out record: one row per settled market with what
