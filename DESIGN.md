@@ -552,6 +552,52 @@ Above the views sit two site-wide large-trade panels (`FlowPanels.tsx`, page mod
   padding under 400 px). Both tables fold into cards; the all-in P&L, ROI and official-board ranks of the pool view
   and the board volume are minor columns, off by default on a phone.
 
+## Open interest (`app/oi/`)
+
+`/oi` is the money still sitting in Polymarket, top to bottom: four figures, the site-wide trend (two charts), a table
+by category and a table of markets. The numbers come from `/api/oi` (`lib/oiBoard.ts`); the windows, sums, sorts,
+address and chart periods are `oiView.ts` (pure and tested), and the chart is `app/charts/LevelChart.tsx` with its
+geometry in `levelGeometry.ts` (tested).
+
+- **Four figures.** 全站未平仓量 and PUSD 总量 each carry their change against the reading one window back (the
+  window of the filter bar), with a tooltip naming the ten-minute slot compared with; an amber `· 读数停在 HH:MM`
+  joins the line once the newest reading is more than 40 minutes old. 列出的二元市场 counts the markets in the table
+  (`（筛过的）` when the category or watchlist filter is on), their open interest and its share of the site, and the
+  negative-risk markets left out. 这些市场 {w} 增减 is the sum of their changes, with how many read as new money, money
+  out and changing hands.
+- **A chart is a line over bars, one scale each, no second axis.** The line is the reading in the text colour (75 %
+  opacity), its scale padded around its own range rather than starting at zero, broken where a slot has no reading;
+  a single reading is a dot. The bars under it are each period's net change, the period's last reading minus the
+  previous period's last reading, green up and red down from a zero line, on their own symmetric scale with their
+  own label (每小时净变化 / 每天净变化 / 每天净变化（UTC）). A period missing either end has no bar. The two charts
+  share one segmented control in the section head (近 24 小时 / 近 7 天 / 近 30 天, plus 全部 after 30 days of
+  readings), kept in component state and not in the URL; it opens on 近 24 小时 until there are 3 days of readings,
+  then on 近 7 天, so a new install does not show a short stub at the right of a week. Days are the visitor's own
+  (the note names the time zone) except in 全部, which uses UTC days and says so in the bar label.
+- **Hover and keys pick a period.** Moving over the plot, or the arrow keys once it has focus, shades that period at
+  6 % ink, enlarges the dot on its last reading and shows a tooltip: the period (到现在 for the current one), its last
+  reading and the change from the period before, or why there is none. The summary above each chart gives the
+  span's first and last reading, the change and how many periods rose and fell.
+- **The category table is the dashboard's category table.** `.cat-table` with the blue category name that filters
+  the page (the same as picking it in the bar; again to clear), a grey share bar of the listed markets' open
+  interest, the market count (`N 个市场，M 个可比` when only M have a reading from one window back), the change, and the
+  number of markets reading new money and money out (those two columns go under 640 px). It does not follow the
+  category or watchlist filter itself.
+- **The market table is the shared `DataTable`.** Market (sticky, star, card head), price (minor), open interest,
+  change in dollars and percent (toned, flat under 50¢ and 0.05 %), volume over the same span, change ÷ volume
+  (minor) and the reading as plain text: readings are words, not colours, since the same rise means different things
+  in a thin and a busy market. Sorted by the change, largest first; the reading sorts from new money down to money
+  out. `—` is no reading, and the footer says what was missing. The search box and the sort are this page's
+  own address parameters (`q`, `sort` / `dir`).
+- **What the filter bar does here.** 时间窗 sets the window of every change on the page except the charts, which have
+  their own control; 品类 and 只看自选 narrow the market table and the market figures only, never the two site-wide
+  figures or the category table. There is no 最小金额: open interest is not split by trade size. The caveat on the
+  table says all of this.
+- **Stale and empty say so.** An amber callout over the figures when site-wide readings are more than 40 minutes
+  old, another when the newest market reading is more than 90 minutes old (markets older than 2.5 hours drop out).
+  With no reading at all, the figures print `—` with the reason and each chart and table says what it is waiting
+  for.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or

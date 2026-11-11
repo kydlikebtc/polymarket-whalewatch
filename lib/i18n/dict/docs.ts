@@ -931,4 +931,31 @@ export const DICT_DOCS: Record<string, string> = {
     "The view, the search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
   "两块大单面板只算读全了的整点小时：「1h」是最近一个读全的整点小时，不是滚动的 60 分钟；有小时没读全时，数前面写「≥」，是下限。":
     "The two large-trade panels count only clock hours read in full: “1h” is the last clock hour read in full, not a rolling 60 minutes; when some hours were not read in full, the figures carry “≥” as lower bounds.",
+  // -------- 未平仓量(/oi,2026-11-11)。页面上的字在 oi 分片。
+  "钱是在流进 Polymarket 还是流出？哪些市场是新钱进场？":
+    "Is money flowing into Polymarket or out of it? Which markets are taking in new money?",
+  "还留在 Polymarket 里的钱：全站怎么走、每天进出多少，前 500 个市场是新钱进场还是只是换手。":
+    "The money still sitting in Polymarket: how the site-wide figures move, how much comes in or goes out each day, and whether the 500 most traded markets are taking in new money or just changing hands.",
+  "最上面四格：全站未平仓量、PUSD 总量和它们在所选时间窗里的增减，列出的二元市场有几个，这些市场这一段加起来进出多少。":
+    "The four figures at the top: site-wide open interest and the PUSD supply with their changes over the selected window, how many binary markets are listed, and how much these markets took in or let out together over the span.",
+  "「全站走势」：全站未平仓量和 PUSD 总量各一张图，线是读数，柱是每小时或每天的净变化。":
+    "“Site-wide trend”: one chart each for site-wide open interest and the PUSD supply; the line is the reading and the bars are the net change per hour or per day.",
+  "「按品类」和市场表：成交前 500 名里的二元市场这一段未平仓量增减多少、成交多少，读成新钱进场、只是换手、资金撤出还是两者都有。":
+    "“By category” and the market table: how much open interest the binary markets among the 500 most traded gained or lost over the span and how much they traded, read as new money, changing hands, money out or mixed.",
+  "用顶栏下面筛选条里的「时间窗」选和多久以前比：1 小时、4 小时、24 小时、7 天。":
+    "Use “Window” on the filter bar under the top bar to pick how far back to compare: 1 hour, 4 hours, 24 hours or 7 days.",
+  "在走势图上面选看近 24 小时、近 7 天还是近 30 天；鼠标放在图上逐段看读数和净变化。":
+    "Above the charts, pick 24 hours, 7 days or 30 days; hover a chart to step through its readings and net changes.",
+  "点品类表里的品类名（或者用筛选条里的「品类」）只看一个品类的市场；「只看自选」只留下你加了星标的。":
+    "Click a category name in the category table (or use “Category” on the filter bar) to see one category's markets only; “Watchlist only” keeps just the ones you starred.",
+  "点市场表的表头换排序，默认按增减从大到小；点市场名打开市场卡。":
+    "Click a header in the market table to change the sort (by default the change, largest first); click a market name to open its market card.",
+  "PUSD 总量是钱包里的现金加上锁在仓位里的抵押金，它的增减大致是整个平台的资金进出；未平仓量只是锁在仓位里的那部分。":
+    "The PUSD supply is the cash in wallets plus the collateral locked in positions, so its changes roughly track money coming into and leaving the whole platform; open interest is only the part locked in positions.",
+  "负风险市场（一个事件下几个互斥的结果）的未平仓量跟着价格动，不能比增减，这一页不列。":
+    "Negative-risk markets (several mutually exclusive outcomes under one event) have open interest that moves with the price and cannot be compared over time, so this page leaves them out.",
+  "读法看的是这一段的增减和成交之比：成交很大、未平仓量没怎么动是只是换手；未平仓量涨的比例接近成交，是新钱进场。做市商拆出来的库存也算，涨了不说明有人在押哪一边。":
+    "The reading compares the change over the span with the volume: heavy volume with little change in open interest is changing hands; open interest rising by close to the volume is new money. Inventory that market makers split from collateral counts too, so a rise does not mean anyone is betting on a side.",
+  "排序、搜索词和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The sort, the search and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
 };

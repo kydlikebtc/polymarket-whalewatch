@@ -73,3 +73,19 @@ export function oiReading(
   if (change <= -OI_MIN_CHANGE_USD) return "outflow";
   return null;
 }
+
+// 未平仓量页(/oi,Coinglass 方向第三期 ⑦,2026-11-11)。读取层在 lib/oiBoard.ts,页面
+// 读同一份数字。
+/** 全站读数:最近多少小时给 10 分钟一格(走势图「1 天」那一档的线)。 */
+export const OI_PAGE_RECENT_HOURS = 24;
+/** 全站读数:最近多少天给每个整点小时的最后一个读数(「7 天」「30 天」的线和按天的柱)。 */
+export const OI_PAGE_HOURLY_DAYS = 30;
+/** 全站读数和 N 小时前比:那一刻前后这么久以内最近的一格;再远就不比。 */
+export const OI_PAGE_REF_TOLERANCE_SEC = 1800;
+/** 一个市场一段时间的成交:两头各在这么久以内找最近的一轮行情快照。 */
+export const OI_PAGE_VOLUME_TOLERANCE_SEC = 600;
+/** 增减看几个小时:和全局筛选的四档时间窗(1h / 4h / 24h / 7 日)同序。 */
+export const OI_PAGE_WINDOW_HOURS = [1, 4, 24, 168] as const;
+/** 走势图的几档区间。「全部」只在本站的读数超过 OI_PAGE_HOURLY_DAYS 天以后才有。 */
+export const OI_CHART_RANGES = ["1d", "7d", "30d", "all"] as const;
+export type OiChartRange = (typeof OI_CHART_RANGES)[number];

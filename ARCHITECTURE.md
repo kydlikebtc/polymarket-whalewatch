@@ -315,7 +315,7 @@ they are a sample, not a census.
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
-`officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts`
+`officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -858,6 +858,28 @@ the mean of the hours read in full per weekday and hour over 4 weeks, or the las
 daylight-saving week needs no special case. The constants live in `whaleFlowRules.ts`, which imports nothing, so
 the page can use them without pulling the database code into the browser bundle.
 
+`oiBoard.ts` (2026-11-11) is the read layer of `/oi`, the open-interest page (G10, G11 and G12 of the plan), local
+tables only, in two parts. The site-wide part reads `series_global`, the site-wide open interest and PUSD supply the
+engine stores every 10 minutes, each column on its own since either can be missing: its newest reading (stale after
+40 minutes); its change over each window of the site filter (1, 4 and 24 hours, 7 days) against the reading nearest
+that time within 30 minutes either way, and no change when there is none; and three aligned series for the charts,
+the 144 ten-minute slots of the last 24 hours, the last reading of each clock hour for 30 days and the last reading of
+each UTC day since recording began, with nothing sent for the slots before the first reading. The browser turns the
+hourly closes into the visitor's own days for the 7- and 30-day views (`app/oi/oiView.ts`); "All" uses the UTC days
+and appears once there are more than 30 days of readings; the charts open on 24 hours until there are 3 days. The
+bucket step in those GROUP BY queries is written into the SQL as a checked integer, because better-sqlite3 binds a
+JavaScript number as REAL and `(ts / ?) * ?` would divide in floating point and give every row a bucket of its own.
+The market part lists the binary markets the hourly open-interest loop (`seriesOi.ts`, the 500 most traded) has read
+within the last 2.5 hours, the same freshness as `/markets`, in snapshot rank order. Negative-risk markets are only
+counted and summed: their readings move with the price, so a change would mix price and money. For each window a
+market gets the `series_market_1h` reading from that many hours before the hour of its latest reading, and the volume
+over the same span, the snapshot's cumulative volume (Polymarket's figure, every trade) at the reading minus at the
+start, each from the nearest 5-minute slot within 10 minutes; a missing end, or a volume that went down, is null.
+The browser reads each pair with the same `oiReading` lines as Market Pulse's daily board (new money, mixed, changing
+hands, money out), adds them up by category and applies the category and watchlist filters. `/api/oi` takes no
+parameters and serves one 30-second packed response; its ETag leaves out the time of the read, so the page's
+60-second polls get 304s until a reading changes. Display and research data only.
+
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
 the wallet, market and outcome groups with at least 3 buys, each under $10,000, whose retained cost (retained net
@@ -1200,7 +1222,7 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Nine routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Ten routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
 400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
@@ -1211,13 +1233,13 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added) and `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (29 files: 28 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (35 files: 34 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1411,7 +1433,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events` and `/api/whales` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales` and `/api/oi` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

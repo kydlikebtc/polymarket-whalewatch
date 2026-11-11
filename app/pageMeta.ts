@@ -55,6 +55,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Polymarket markets whose leading side is at 90¢ or more: what buying at the ask and holding to resolution pays after fees, as an annual rate; and how far buying or selling every outcome of a negative-risk event lands from $1. 快定局的市场按卖一买进到结算的年化,和负风险事件买齐、卖齐与 $1 的偏离。",
   },
+  "/oi": {
+    title: "Open interest — 未平仓量",
+    description:
+      "Money still sitting in Polymarket: site-wide open interest and the PUSD supply over time with each day's net change, and which of the 500 most traded markets take money in or out, and whether it is new money or just changing hands. 全站未平仓量和 PUSD 总量的走势与每天的净变化,前 500 个市场是新钱进场还是只是换手。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:
