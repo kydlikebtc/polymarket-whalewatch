@@ -355,6 +355,7 @@ export function llmsTxt(db: DB, base: string): string {
 - [Smart-money holdings](${base}/holdings): what whitelisted smart-money wallets hold right now, summed per market and side from an hourly position snapshot, and what they opened, added, trimmed or exited between snapshots (display only, not a signal)
 - [Accumulation](${base}/accumulation): split-buy positions built from many small orders
 - [Combo radar](${base}/combos): large combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state (display only, not a signal)
+- [Whale rankings](${base}/whales): this site's smart-money wallets ranked by score, with 7- and 30-day P/L, current exposure and main category, beside Polymarket's own daily, weekly, monthly and all-time profit boards marked with how this site tracks each wallet (research readings, not signals)
 - [Discovery](${base}/discovery): skilled-but-small wallets found by behavior channels, gated by a quality admission funnel
 - [User guide](${base}/docs): how to use every page — where to start, which page answers which question, step-by-step usage, tips and FAQ
 - [Glossary](${base}/glossary): every symbol, tag and metric definition used across the site

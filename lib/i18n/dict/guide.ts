@@ -684,4 +684,27 @@ export const DICT_GUIDE: Record<string, string> = {
     "Markets: for a negative-risk event with a set sum, the number of outcomes still open in that set (the line below says how many are in the table); otherwise only markets in the market snapshot count, and the event's quieter markets are left out.",
   "加总只看最优价，那一档的量可能很少；没有买一的结果按 0 算，所以卖齐是下限。整组读数是本站每 10 分钟读一次的（成交最大的 150 个负风险事件），只用 30 分钟以内的；别的负风险事件这一列是「—」，领先的也只在表里的市场里挑。":
     "The sums use only best prices, and there may be little size at them; outcomes with no bid count as 0, so sell all is a lower bound. Full-set readings come from this site every 10 minutes (the 150 negative-risk events with the most volume), and only those from the last 30 minutes are used; other negative-risk events show “—” in that column, and their leader is picked from the markets in the table only.",
+  // -------- 鲸鱼排行(/whales,2026-11-11)。板块名的译文在 whales 分片;「全部是研究读数…」那条早就有了。
+  "本站聪明钱池按评分排：近 7 天、近 30 天赚了多少，押着多少钱，主攻哪个品类；也能看 Polymarket 自己的盈利榜。":
+    "This site's smart-money pool ranked by score: what each wallet made over the last 7 and 30 days, how much it has at stake and which category it focuses on; plus Polymarket's own profit boards.",
+  "池内钱包：聪明钱池里每个钱包一行：评分、近 7 天和近 30 天的盈亏、历史净盈亏、全口径盈亏、胜率（下面是已结算的市场数）、ROI、当前敞口（下面是几个仓）、主攻品类（下面是它占的份额），最后是它在哪几张官方榜上排第几。":
+    "Pool wallets: one row per wallet in the smart-money pool: score, P/L over the last 7 and 30 days, net P/L to date, all-in P/L, win rate (with the number of settled markets below), ROI, exposure (with the number of positions below), main category (with its share below), and last, where it ranks on the official boards.",
+  "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行是名次、钱包、这段时间的盈利、成交份数、本站怎么看它（白名单、池内、候选、没跟踪）和评分；池内的钱包再带上当前敞口和主攻品类。":
+    "Official boards: the top 100 of Polymarket's own daily, weekly, monthly and all-time profit boards. Each row has the rank, the wallet, its profit over the period, the shares it traded, how this site sees it (whitelist, in pool, candidate, not tracked) and its score; pool wallets also show exposure and main category.",
+  "最上面四格跟着这一档变：池内钱包是钱包数（其中白名单）、当前敞口合计、近 7 天赚和亏的钱包数、上了官方榜的钱包数（其中周榜）；官方榜是榜上钱包数、在本站池子里的、候选和这些钱包的盈利合计。":
+    "The four figures at the top follow the view: for pool wallets, the number of wallets (and how many are whitelisted), total exposure, how many wallets are up and down over 7 days, and how many are on an official board (and how many on the weekly one); for an official board, the wallets on it, how many are in this site's pool, the candidates and their combined profit.",
+  "表上面的切换选看哪一档；点表头换排序，池内钱包默认按评分从高到低，官方榜按名次。工具条上的搜索框搜名字，或者 0x 开头的地址。看哪一档、搜索词和排序都写在地址里。":
+    "The switch above the table picks the view; click a header to change the sort: pool wallets sort by score, highest first, and official boards by rank. The search box on the toolbar finds a name or an address starting 0x. The view, the search and the sort are all written into the URL.",
+  "顶栏下面的筛选条这一页只管品类，而且只管池内钱包那一档：按主攻品类筛，没有仓的钱包不算在任何一个品类里。官方榜是全站的榜，不分品类。":
+    "On this page the filter bar under the top bar sets only the category, and only for the pool wallets view: it filters by main category, and a wallet with no positions is in no category. The official boards are site-wide and have no categories.",
+  "点钱包在新标签页打开钱包档案。页面每 60 秒自己刷新。":
+    "Click a wallet to open its dossier in a new tab. The page refreshes itself every 60 seconds.",
+  "评分是本站的评分，告警和信号按它挑钱包。盈亏和胜率是本站的战绩缓存（净盈亏和 Polymarket 个人主页的盈亏曲线是同一个数，不扣手续费）：每天补池子时重读榜上的钱包，别的钱包在有人打开它的档案、自测，或者它出现在大单流里时重读。":
+    "The score is this site's own; alerts and signals pick wallets by it. P/L and win rate come from this site's cached track record (net P/L is the same figure as the P/L curve on the wallet's Polymarket profile, before fees): the daily pool top-up re-reads the wallets on the boards, and other wallets are re-read when someone opens their dossier or self-test, or when they show up in Large trades.",
+  "近 7 天、近 30 天：Polymarket 盈亏曲线的最新一点减去 7 天、30 天前那一点，和战绩同一次读数；读数超过 36 小时的写着是什么时候读的。曲线不够长、或者这个钱包的战绩还没按新口径重读过，是「—」。":
+    "7 and 30 days: the newest point of Polymarket's P/L curve minus the point 7 or 30 days earlier, in the same read as the track record; a reading older than 36 hours says when it was taken. If the curve is too short, or the wallet's track record has not been re-read since this was added, it shows “—”.",
+  "当前敞口：最新一张持仓快照（每小时一拍，做市商不拍）里还开着的仓的现值合计；仓太多、只读到现值最大的 200 个时写成「≥」，是下限。主攻品类是现值最大的那个品类，按市场所在事件的品类算。":
+    "Exposure: the current value of the open positions in the latest holdings snapshot (taken hourly, market makers excluded); when a wallet has too many positions and only the 200 largest were read, it is written with “≥” as a lower bound. The main category is the one holding the most position value, by the category of each market's event.",
+  "官方榜每 10 分钟读一次。日、周、月榜的盈利是这段时间的账面变化（已实现加浮动，扣掉出入金），总榜是历史已实现盈亏；成交是份数，不是美元；名次可以并列。自动生成的名字（地址加后缀）不显示。":
+    "The official boards are read every 10 minutes. On the daily, weekly and monthly boards, profit is the marked change over the period (realized plus unrealized, net of deposits and withdrawals); on the all-time board it is realized P/L to date. Volume is in shares, not dollars, and ranks can tie. Auto-generated names (an address plus a suffix) are not shown.",
 };

@@ -11,6 +11,7 @@ import {
 } from "../../lib/settleWipeout";
 import {
   agoText,
+  boardsLine,
   durationText,
   flowLine,
   gateView,
@@ -421,6 +422,78 @@ describe("yieldLine", () => {
     ).toBe(
       `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 48.3 秒；` +
         "没有要读的负风险事件（行情快照最近两轮一行都没有）；没有要读盘口的尾盘市场。还没跑成过一轮。",
+    );
+  });
+});
+
+describe("boardsLine", () => {
+  const NOW = Date.UTC(2026, 10, 11, 9, 10, 0) / 1000;
+  type Run = NonNullable<SeriesStatus["boardsRun"]>;
+  const run = (over: Partial<Run> = {}): Run => ({
+    startedAt: NOW - 240,
+    ms: 1_840,
+    ok: ["day", "week", "month", "all"],
+    failed: [],
+    rows: 400,
+    error: null,
+    lastOkAt: NOW - 240,
+    ...over,
+  });
+  const HEAD = "官方盈利榜（/whales 的四张官方榜，每 10 分钟一轮）：";
+
+  it("最近一轮:读到了哪几张、共几行", () => {
+    expect(boardsLine(run(), NOW)).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 1.8 秒；` +
+        "读到日榜、周榜、月榜、总榜，共 400 行。",
+    );
+  });
+
+  it("有几张没读到:说这一轮没读到哪几张", () => {
+    expect(
+      boardsLine(
+        run({ ok: ["day", "all"], failed: ["week", "month"], rows: 200 }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 1.8 秒；` +
+        "读到日榜、总榜，共 200 行；周榜、月榜这一轮没读到。",
+    );
+  });
+
+  it("一张都没读到:说上一次读到是什么时候,或者还没读到过", () => {
+    const none = {
+      ok: [],
+      failed: ["day", "week", "month", "all"],
+      rows: 0,
+    } as const;
+    expect(
+      boardsLine(
+        run({
+          ...none,
+          failed: [...none.failed],
+          ok: [],
+          lastOkAt: NOW - 3600,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 1.8 秒；` +
+        "一张都没读到。上一次读到是 11-11 08:10 UTC。",
+    );
+    expect(
+      boardsLine(
+        run({ ...none, failed: [...none.failed], ok: [], lastOkAt: null }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-11 09:06 UTC（4 分钟前），花了 1.8 秒；` +
+        "一张都没读到。还没读到过。",
+    );
+  });
+
+  it("还没跑过", () => {
+    expect(boardsLine(null, NOW)).toBe(
+      `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
     );
   });
 });

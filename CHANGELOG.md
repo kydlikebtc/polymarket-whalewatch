@@ -38,6 +38,49 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Whale rankings (「鲸鱼排行」)
+
+The first half of step ⑥ of the Coinglass-direction plan (phase 3, G19): the prediction-market counterpart of a
+trader leaderboard. The site follows a pool of smart-money wallets, but no page listed them side by side with how they
+did lately, what they hold now and where they stand on Polymarket's own boards. Same machine, same process, same SQLite
+file: one new table, two new columns and one new loop in the engine process. Nothing here changes a published number,
+and nothing in it is a signal.
+
+- **The pool, side by side.** `/whales` lists every wallet in the smart-money pool with this site's score, its P&L
+  over the last 7 and 30 days, net and all-in P&L, win rate (with the settled count) and ROI, its current exposure
+  (the value of its open positions in the hourly holdings snapshot, with the position count), the category holding
+  most of it (with its share) and its ranks on the official boards. By default it sorts by score.
+- **7 and 30 days.** The wallet-stats read now asks `/v2/user-pnl` for a month of daily points instead of a week
+  (`interval=1m`), still one request a wallet. Every point is cumulative through its own time, so the net P&L, the
+  all-in P&L and the income tag read the same as before. The change over 7 and 30 days is the newest point minus the
+  last point at or before the boundary (or the curve's first point when it starts within 36 hours after it), cached in
+  `wallet_stats.pnl_7d` / `pnl_30d`. A wallet whose curve does not reach that far back reads `—`, and so does a row
+  cached before this change until its next refresh. Stats are refreshed on several paths, not on a timer, so a
+  reading more than 36 hours old says when it was taken. The upstream canary's user-pnl probe now warns when the
+  curve spans less than 25 days, which is what a dropped month window would look like.
+- **Polymarket's own boards.** A new engine loop reads Polymarket's daily, weekly, monthly and all-time profit boards
+  every 10 minutes, the first 100 rows of each (four requests a pass), into `official_board`; a board that fails to
+  read keeps its previous rows. The other four views of `/whales` list them, each wallet marked with how this site
+  sees it (whitelist, pool, candidate or not tracked) and its score, market makers tagged, and pool wallets with
+  their exposure and main category. A board's P&L is Polymarket's: the marked change net of flows on the daily,
+  weekly and monthly boards, the realized ledger on the all-time one; volume is in shares. A board not read for 40
+  minutes is marked on the page, and the 行情快照 card on `/manage` shows each pass and turns amber.
+- **Honest blanks.** Exposure is `—` when the snapshot never read the wallet (market makers are not read, and a new
+  pool wallet waits for the next hour), $0 when it read the wallet and found nothing, and a lower bound (`≥`) when only
+  the 200 largest positions were read. Auto-generated names are not shown.
+- **No upstream cost per visitor.** `/api/whales` reads local tables once every 30 seconds and serves one packed
+  response (about 21 KB gzipped for 100 pool wallets and the four boards in a seeded database, 34 KB for a
+  300-wallet pool), with the dashboard routes' limiter (60 a minute per IP, 600 globally). Category (pool view only,
+  by main category) comes from the filter bar; the view, the search box and the sort live in the URL.
+- **Around it.** The page joins the 鲸鱼 menu right after 组合单雷达, the sitemap, `llms.txt`, the page metadata and
+  the Discord services menu. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面 list
+  points to it.
+- **Docs.** ARCHITECTURE.md (the stats read's window, both modules, the loop, the table, the size note, the limiter
+  list), DESIGN.md (a section on the page), both READMEs.
+
+**One new page, one new endpoint, one new loop and one new table (108 now).** The suite is now 5036 tests across
+397 files.
+
 ### 2026-11-11 — An events board (「事件总表」)
 
 The fifth topic page of the Coinglass-direction plan (phase 3, G24). `/markets` lists markets, and its 按事件 view

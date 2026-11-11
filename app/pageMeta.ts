@@ -80,6 +80,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Large Polymarket combo (parlay) fills that the main scanner skips, with every leg's market, price and settlement state. Display only, not a signal. 主扫描跳过的大额组合单,每条腿押的市场、价格和结算状态。",
   },
+  "/whales": {
+    title: "Whale rankings — 鲸鱼排行",
+    description:
+      "This site's smart-money wallets ranked by score, with each wallet's 7- and 30-day P/L, current exposure and main category, beside Polymarket's own daily, weekly, monthly and all-time profit boards marked with how this site tracks each wallet. 聪明钱池按评分排:近 7 天、近 30 天盈亏、当前敞口、主攻品类,旁边是 Polymarket 自己的盈利榜。",
+  },
   "/holdings": {
     title: "Smart-money holdings — 聪明钱持仓",
     description:

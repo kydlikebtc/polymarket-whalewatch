@@ -8,6 +8,7 @@ import { clipError, sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
 import {
   agoText,
+  boardsLine,
   flowLine,
   gateView,
   oiLine,
@@ -198,6 +199,17 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           上的加总和盘口读数超过 30 分钟就不再显示。
         </div>
       )}
+      {status.boardsStale && status.boardsRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          官方盈利榜超过 40 分钟没有读到一张（平时每 10 分钟一轮），上一次是{" "}
+          {utcStamp(status.boardsRun.lastOkAt)} UTC。看一下引擎日志里的 [boards]
+          行，或者上面「上游调用」里 officialBoards
+          这个标签是不是一直在出错。/whales 的官方榜会一直标着旧。
+        </div>
+      )}
       {status.wipeoutEmpty && (
         <div
           className="ds-callout ds-callout--warn"
@@ -315,6 +327,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {yieldLine(status.yieldRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {boardsLine(status.boardsRun, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

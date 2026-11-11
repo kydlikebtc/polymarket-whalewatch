@@ -7,6 +7,7 @@ import {
   fetchResolvedOpenPositions,
   fetchUserPnl,
   getWalletStats,
+  pnlChangeOver,
   type ResolvedOpenPosition,
   type WalletStats,
 } from "./walletStats";
@@ -21,6 +22,8 @@ const stats = (over: Partial<WalletStats> = {}): WalletStats => ({
   isMarketMaker: false,
   economicPnl: null,
   walletIncome: null,
+  pnl7d: null,
+  pnl30d: null,
   ...over,
 });
 
@@ -70,6 +73,8 @@ describe("computeWalletStats", () => {
       isMarketMaker: false,
       economicPnl: null,
       walletIncome: null,
+      pnl7d: null,
+      pnl30d: null,
     });
   });
 
@@ -170,7 +175,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
       json: async () => ({
         data: {
           proxy_wallet: "0xabc",
-          interval: "1w",
+          interval: "1m",
           fidelity: "1d",
           source_fidelity: "1d",
           points,
@@ -202,6 +207,10 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
       tradePnl: 7,
       economicPnl: 3,
       walletIncome: 1,
+      pnl7d: null,
+      pnl30d: null,
+      oldestTs: 1,
+      newestTs: 1,
     });
   });
 
@@ -218,7 +227,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         pt(2, 120, { economic_pnl: null, wallet_income: null }),
       ]),
     );
-    expect(await fetchUserPnl("0xabc")).toEqual({
+    expect(await fetchUserPnl("0xabc")).toMatchObject({
       tradePnl: 120,
       economicPnl: 90,
       walletIncome: 30,
@@ -230,7 +239,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         pt(2, 120, { economic_pnl: "x", wallet_income: "x" }),
       ]),
     );
-    expect(await fetchUserPnl("0xabc")).toEqual({
+    expect(await fetchUserPnl("0xabc")).toMatchObject({
       tradePnl: 120,
       economicPnl: null,
       walletIncome: null,
@@ -266,6 +275,16 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     });
   });
 
+  const NO_PNL = {
+    tradePnl: null,
+    economicPnl: null,
+    walletIncome: null,
+    pnl7d: null,
+    pnl30d: null,
+    oldestTs: null,
+    newestTs: null,
+  };
+
   it("returns a null net P/L when no point carries a number, so the caller falls back to the settled sum", async () => {
     for (const points of [
       [],
@@ -281,11 +300,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         .fn()
         .mockResolvedValue({ ok: true, json: async () => ({ data: null }) }),
     );
-    expect(await fetchUserPnl("0xabc")).toEqual({
-      tradePnl: null,
-      economicPnl: null,
-      walletIncome: null,
-    });
+    expect(await fetchUserPnl("0xabc")).toEqual(NO_PNL);
     // The legacy host's bare [{t,p}] array is not a v2 body.
     vi.stubGlobal(
       "fetch",
@@ -293,11 +308,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
         .fn()
         .mockResolvedValue({ ok: true, json: async () => [{ t: 1, p: 5 }] }),
     );
-    expect(await fetchUserPnl("0xabc")).toEqual({
-      tradePnl: null,
-      economicPnl: null,
-      walletIncome: null,
-    });
+    expect(await fetchUserPnl("0xabc")).toEqual(NO_PNL);
   });
 
   it("throws on a non-transient non-ok response (caller catches and falls back)", async () => {
@@ -321,10 +332,81 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     expect(first).toContain("data-api.polymarket.com/v2/user-pnl?");
     expect(first).not.toContain("user-pnl-api");
     expect(param(first, "user")).toBe("0xAbC");
-    expect(param(first, "interval")).toBe("1w");
+    expect(param(first, "interval")).toBe("1m");
     expect(param(first, "fidelity")).toBe("1d");
     expect(param(first, "_cb")).toBeTruthy();
     expect(param(first, "_cb")).not.toBe(param(second, "_cb"));
+  });
+
+  it("reads the 7- and 30-day changes and the series span off the same month-long series", async () => {
+    const day = 86_400;
+    const t0 = 1_800_000_000;
+    // 31 daily points, trade_pnl = 10 × day index; the newest is day 30.
+    const points = Array.from({ length: 31 }, (_, i) =>
+      pt(t0 + i * day, 10 * i),
+    );
+    vi.stubGlobal("fetch", series(points));
+    expect(await fetchUserPnl("0xabc")).toMatchObject({
+      tradePnl: 300,
+      pnl7d: 70,
+      pnl30d: 300,
+      oldestTs: t0,
+      newestTs: t0 + 30 * day,
+    });
+  });
+});
+
+describe("pnlChangeOver", () => {
+  const day = 86_400;
+  const t0 = 1_800_000_000;
+  const p = (dayIndex: number, v: unknown, ts = t0 + dayIndex * day) => ({
+    timestamp: ts,
+    trade_pnl: v,
+  });
+
+  it("is the newest point minus the newest point at or before the window start", () => {
+    const pts = [p(0, 100), p(1, 120), p(2, 90), p(9, 400), p(10, 500)];
+    expect(pnlChangeOver(pts, 7)).toBe(500 - 90);
+    expect(pnlChangeOver(pts, 1)).toBe(500 - 400);
+    // Order does not matter.
+    expect(pnlChangeOver([...pts].reverse(), 7)).toBe(410);
+  });
+
+  it("can be negative", () => {
+    expect(pnlChangeOver([p(0, 1000), p(7, 200)], 7)).toBe(-800);
+  });
+
+  it("lets the oldest point stand in when the series starts just inside the window", () => {
+    // A month-long series that starts 20 hours after the 30-day mark.
+    const late = t0 + 20 * 3600;
+    const pts = [p(0, 50, late), p(30, 80)];
+    expect(pnlChangeOver(pts, 30)).toBe(30);
+  });
+
+  it("is unknown, never the whole total, when the series does not reach back far enough", () => {
+    // Only 8 days of points: no 30-day change.
+    const week = Array.from({ length: 8 }, (_, i) => p(i, 10 * i));
+    expect(pnlChangeOver(week, 7)).toBe(70);
+    expect(pnlChangeOver(week, 30)).toBeNull();
+  });
+
+  it("skips points without a timestamp or an amount, and needs two of them", () => {
+    expect(pnlChangeOver([], 7)).toBeNull();
+    expect(pnlChangeOver([p(7, 10)], 7)).toBeNull();
+    expect(
+      pnlChangeOver(
+        [
+          p(0, null),
+          { trade_pnl: 5 },
+          null,
+          "x",
+          p(1, 20),
+          p(8, 50),
+          p(9, "y"),
+        ],
+        7,
+      ),
+    ).toBe(30);
   });
 });
 
@@ -774,8 +856,22 @@ describe("getWalletStats", () => {
       netPnl: 1000,
       economicPnl: null,
       walletIncome: null,
+      pnl7d: null,
+      pnl30d: null,
     });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("round-trips the 7- and 30-day changes through the cache", async () => {
+    const db = openDb(":memory:");
+    const fetcher = vi.fn(async () => stats({ pnl7d: -250.5, pnl30d: 4200 }));
+    await getWalletStats(db, ["0xAAA"], { fetcher, nowSec: 1000 });
+    const second = await getWalletStats(db, ["0xAAA"], {
+      fetcher,
+      nowSec: 1000 + 100,
+    });
+    expect(second["0xaaa"]).toMatchObject({ pnl7d: -250.5, pnl30d: 4200 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("refetches after the TTL expires", async () => {

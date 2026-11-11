@@ -97,6 +97,12 @@ export interface WalletStats {
   // of economicPnl that is not trading. DISPLAY ONLY, like economicPnl — it
   // only drives the 「靠返佣奖励」 tag (lib/walletTags.ts, round two U9).
   walletIncome?: number | null;
+  // How much netPnl moved over the last 7 and 30 days (`trade_pnl` newest point
+  // minus the point that many days back, same read; see pnlChangeOver). DISPLAY
+  // ONLY: the /whales ranking shows them (Coinglass phase 3 ⑥, 2026-11-11); the
+  // score, admission and alerts never read them. Absent or null = unknown.
+  pnl7d?: number | null;
+  pnl30d?: number | null;
 }
 
 // v1 /closed-positions → /v2/positions?status=CLOSED (exited positions; v2's
@@ -289,6 +295,15 @@ export async function fetchResolvedOpenPositions(
 // yield and referrals inside it). They come back beside `trade_pnl` at no extra
 // request, for display only: the score and every gate keep `trade_pnl`.
 //
+// The window is one month (`interval=1m`) since 2026-11-11, one week before. The
+// reference lists `max`, `all`, `1m`, `1w`, `1d`, `12h` and `6h` and calls the
+// points "dense cumulative points on the requested grid, oldest first"; every
+// point is cumulative through its own `timestamp` (epoch seconds), so the
+// newest point, and with it the net P/L, the all-in P/L and the income, is the
+// same whichever window is asked for. The longer window adds the 7- and 30-day
+// changes the /whales ranking shows (pnlChangeOver), still one request a wallet:
+// about 31 daily points instead of 8.
+//
 // A point's amount is `null` while its source is not covered yet ("never
 // zero"), so for each field the newest numeric value wins. A field with none
 // comes back null (for `tradePnl` the caller then falls back to the settled
@@ -298,6 +313,69 @@ export interface UserPnlNow {
   tradePnl: number | null;
   economicPnl: number | null;
   walletIncome: number | null;
+  /** `trade_pnl` change over the last 7 / 30 days; null = the series does not reach that far back. */
+  pnl7d: number | null;
+  pnl30d: number | null;
+  /** Oldest and newest point timestamps (epoch seconds) of the series; null = no timed point. */
+  oldestTs: number | null;
+  newestTs: number | null;
+}
+
+/** The interval asked of /v2/user-pnl (see above). */
+export const USER_PNL_INTERVAL = "1m";
+/**
+ * A window's base point may sit this far after its exact start when the series
+ * begins there: a month-long series can start a few hours inside 30 days.
+ */
+export const PNL_WINDOW_SLACK_SEC = 36 * 3600;
+
+const finite = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+
+/**
+ * How much the cumulative `trade_pnl` moved over the last `days` days: the
+ * newest point minus the newest point at or before `days` days earlier. When
+ * the series starts after that moment, its oldest point stands in if it lies
+ * within PNL_WINDOW_SLACK_SEC of it; otherwise the change is unknown (null),
+ * never the whole total. Points without a timestamp or an amount are skipped.
+ */
+export function pnlChangeOver(points: unknown[], days: number): number | null {
+  const timed: { ts: number; v: number }[] = [];
+  for (const raw of points) {
+    const p = raw as Record<string, unknown> | null;
+    if (finite(p?.timestamp) && finite(p?.trade_pnl)) {
+      timed.push({ ts: p.timestamp, v: p.trade_pnl });
+    }
+  }
+  if (timed.length < 2) return null;
+  timed.sort((a, b) => a.ts - b.ts);
+  const newest = timed[timed.length - 1];
+  const target = newest.ts - days * 86_400;
+  let base: { ts: number; v: number } | null = null;
+  for (const p of timed) {
+    if (p.ts <= target) base = p;
+    else break;
+  }
+  if (base == null && timed[0].ts <= target + PNL_WINDOW_SLACK_SEC) {
+    base = timed[0];
+  }
+  if (base == null || base.ts >= newest.ts) return null;
+  return newest.v - base.v;
+}
+
+function timestampsOf(points: unknown[]): {
+  oldestTs: number | null;
+  newestTs: number | null;
+} {
+  let oldestTs: number | null = null;
+  let newestTs: number | null = null;
+  for (const raw of points) {
+    const ts = (raw as Record<string, unknown> | null)?.timestamp;
+    if (!finite(ts)) continue;
+    if (oldestTs == null || ts < oldestTs) oldestTs = ts;
+    if (newestTs == null || ts > newestTs) newestTs = ts;
+  }
+  return { oldestTs, newestTs };
 }
 
 export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
@@ -305,7 +383,7 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
     Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
   const url = dataApiV2Url("/user-pnl", {
     user: wallet,
-    interval: "1w",
+    interval: USER_PNL_INTERVAL,
     fidelity: "1d",
     _cb: cb,
   });
@@ -320,12 +398,23 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
   } | null;
   const points = raw?.data?.points;
   if (!Array.isArray(points)) {
-    return { tradePnl: null, economicPnl: null, walletIncome: null };
+    return {
+      tradePnl: null,
+      economicPnl: null,
+      walletIncome: null,
+      pnl7d: null,
+      pnl30d: null,
+      oldestTs: null,
+      newestTs: null,
+    };
   }
   return {
     tradePnl: newestNumber(points, "trade_pnl"),
     economicPnl: newestNumber(points, "economic_pnl"),
     walletIncome: incomeBesideEconomic(points),
+    pnl7d: pnlChangeOver(points, 7),
+    pnl30d: pnlChangeOver(points, 30),
+    ...timestampsOf(points),
   };
 }
 
@@ -395,6 +484,8 @@ export function computeWalletStats(
   marketsTraded: number | null = null,
   economicPnl: number | null = null,
   walletIncome: number | null = null,
+  pnl7d: number | null = null,
+  pnl30d: number | null = null,
 ): WalletStats {
   let wins = 0;
   let settledRealized = 0; // realized gains over settled positions (roi numerator)
@@ -431,6 +522,8 @@ export function computeWalletStats(
     // rebates, so an unknown all-in figure stays unknown.
     economicPnl,
     walletIncome,
+    pnl7d,
+    pnl30d,
   };
 }
 
@@ -452,6 +545,8 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
   const netPnl = pnlNow?.tradePnl ?? null;
   const economicPnl = pnlNow?.economicPnl ?? null;
   const walletIncome = pnlNow?.walletIncome ?? null;
+  const pnl7d = pnlNow?.pnl7d ?? null;
+  const pnl30d = pnlNow?.pnl30d ?? null;
 
   // Market maker → its win rate is meaningless AND its settled record runs to
   // thousands of positions (it would come back truncated, winRate null, anyway);
@@ -469,6 +564,8 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
       isMarketMaker: true,
       economicPnl,
       walletIncome,
+      pnl7d,
+      pnl30d,
     };
   }
 
@@ -485,6 +582,8 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
     marketsTraded,
     economicPnl,
     walletIncome,
+    pnl7d,
+    pnl30d,
   );
 }
 
@@ -525,12 +624,12 @@ export async function getWalletStats(
   } = opts;
   const distinct = [...new Set(wallets.map((w) => w.toLowerCase()))];
   const sel = db.prepare(
-    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, fetched_at FROM wallet_stats WHERE wallet = ?",
+    "SELECT win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, pnl_7d, pnl_30d, fetched_at FROM wallet_stats WHERE wallet = ?",
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO wallet_stats
-       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, pnl_7d, pnl_30d, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const result: Record<string, WalletStats | null> = {};
   const misses: string[] = [];
@@ -545,6 +644,8 @@ export async function getWalletStats(
           markets_traded: number | null;
           economic_pnl: number | null;
           wallet_income: number | null;
+          pnl_7d: number | null;
+          pnl_30d: number | null;
           fetched_at: number;
         }
       | undefined;
@@ -562,6 +663,8 @@ export async function getWalletStats(
         // row's next refresh (the 24h TTL), not a reason to refetch early.
         economicPnl: row.economic_pnl,
         walletIncome: row.wallet_income,
+        pnl7d: row.pnl_7d,
+        pnl30d: row.pnl_30d,
       };
     } else {
       misses.push(w);
@@ -596,6 +699,8 @@ export async function getWalletStats(
         s.marketsTraded,
         s.economicPnl ?? null,
         s.walletIncome ?? null,
+        s.pnl7d ?? null,
+        s.pnl30d ?? null,
         nowSec,
       );
     }

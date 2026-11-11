@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_SETTLE_SEC } from "./flowBuckets";
+import {
+  BOARDS_LABEL,
+  BOARDS_RUN_KEY,
+  BOARDS_STALE_AFTER_SEC,
+} from "./officialBoards";
 import { HOURLY_OI_TOP } from "./seriesOi";
 import { FIRST_HOUR_KEY, HOUR_SEC, ROLLED_HOUR_KEY } from "./seriesRollup";
 import {
@@ -97,6 +102,8 @@ describe("readSeriesStatus", () => {
       wipeoutEmpty: false,
       yieldRun: null,
       yieldStale: false,
+      boardsRun: null,
+      boardsStale: false,
       gateA: {
         needDays: GATE_A_DAYS,
         needRatio: GATE_A_COMPLETE_RATIO,
@@ -651,6 +658,67 @@ describe("readSeriesStatus:尾盘年化与加总偏离", () => {
       JSON.stringify({ startedAt: T0, lastOkAt: null }),
     );
     expect(readSeriesStatus(db, T0 + 86_400).yieldStale).toBe(false);
+    db.close();
+  });
+});
+
+// ---------------------------------------------------------------- 官方盈利榜
+
+describe("readSeriesStatus:官方盈利榜", () => {
+  const setConfig = (db: DB, key: string, value: string): void => {
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      key,
+      value,
+    );
+  };
+
+  it("带上最近一轮;读到过、却超过 40 分钟没再读到一张算停了", () => {
+    const db = openDb(":memory:");
+    setConfig(
+      db,
+      BOARDS_RUN_KEY,
+      JSON.stringify({
+        startedAt: T0,
+        ms: 900,
+        ok: [],
+        failed: ["day", "week", "month", "all"],
+        rows: 0,
+        error: "day: timeout",
+        lastOkAt: T0 - 600,
+      }),
+    );
+    const s = readSeriesStatus(db, T0);
+    expect(s.boardsRun).toMatchObject({
+      startedAt: T0,
+      failed: ["day", "week", "month", "all"],
+      lastOkAt: T0 - 600,
+    });
+    expect(s.boardsStale).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 600 + BOARDS_STALE_AFTER_SEC).boardsStale,
+    ).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 600 + BOARDS_STALE_AFTER_SEC + 1).boardsStale,
+    ).toBe(true);
+    // 还没读到过:不算停了(运营页另说「还没读到过」)。
+    setConfig(
+      db,
+      BOARDS_RUN_KEY,
+      JSON.stringify({ startedAt: T0, lastOkAt: null }),
+    );
+    expect(readSeriesStatus(db, T0 + 86_400).boardsStale).toBe(false);
+    db.close();
+  });
+
+  it("这条循环的上游调用也算进调用数", () => {
+    const db = openDb(":memory:");
+    db.prepare(
+      `INSERT INTO upstream_calls (bucket, label, calls, rate_limited, errors)
+       VALUES (?, ?, 4, 0, 1)`,
+    ).run(T0 - 3600, BOARDS_LABEL);
+    expect(readSeriesStatus(db, T0).upstream).toContainEqual(
+      expect.objectContaining({ label: BOARDS_LABEL, calls: 4, errors: 1 }),
+    );
     db.close();
   });
 });
