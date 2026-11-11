@@ -5561,3 +5561,72 @@ button.heat__group-head:focus-visible {
 .mc-cost .lag-tip--wide {
   max-width: 280px;
 }
+
+/* 成交额历史(app/volumeHistory/,Coinglass 方向第三期 G13):市场脉搏页、品类页的一块面板,
+   市场卡第 09 段。柱子借资金流向页的 FlowBars(单边、按截堆叠),这里只配三档的颜色、图例和
+   提示框。成交额没有涨跌,三档是灰的:字的颜色往卡面色里掺 --ink,越深单笔越大(鲸鱼在最
+   下面)。不认 color-mix 的旧浏览器三档都停在虚线边那个灰上,数还在提示框和摘要里。 */
+.vol-panel {
+  margin-bottom: var(--s-5);
+}
+.vol-panel > .ov-panel > .ov-panel__body {
+  padding-bottom: var(--s-3);
+}
+.vol-seg,
+.vol-swatch {
+  --ink: 50%;
+}
+.vol-seg--whale,
+.vol-swatch--whale {
+  --ink: 90%;
+}
+.vol-seg--mid,
+.vol-swatch--mid {
+  --ink: 70%;
+}
+.vol-seg--small,
+.vol-swatch--small {
+  --ink: 50%;
+}
+.vol-seg {
+  fill: var(--ww-border-dashed);
+  fill: color-mix(in srgb, var(--ww-text) var(--ink), var(--ww-surface));
+}
+.vol-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ww-border-dashed);
+  background: color-mix(in srgb, var(--ww-text) var(--ink), var(--ww-surface));
+}
+.vol-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.vol-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.vol-chart .lag-chart {
+  padding-top: var(--s-3);
+}
+.vol-tip__tier {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--ww-text-muted);
+}
+.vol-tip__tier > b {
+  margin-left: auto;
+  padding-left: var(--s-2);
+  font-weight: 400;
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}

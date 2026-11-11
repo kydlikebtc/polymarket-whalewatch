@@ -73,7 +73,7 @@ export const PAGE_META: Record<string, PageMeta> = {
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:
-      "A daily board of unusual Polymarket markets: volume and wallet-count anomalies, small orders against whales, price moves with no large trade behind them, and wash-like volume. Polymarket 每日异常市场榜:量能异动、小单与鲸鱼分歧、无鲸异动。",
+      "A daily board of unusual Polymarket markets (volume and wallet-count anomalies, small orders against whales, price moves with no large trade behind them, wash-like volume) and the site-wide daily volume of fills of $2,000 or more by size. Polymarket 每日异常市场榜和全站每天单笔 $2k 以上的成交额历史。",
   },
   "/market": {
     title: "Market card — 市场卡",

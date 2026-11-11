@@ -316,7 +316,7 @@ they are a sample, not a census.
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
-`flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts`
+`flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -937,6 +937,26 @@ drawn as lower bounds. Category sums, the category filter and the watchlist are 
 response per window (4 at most); its ETag leaves out the time of the read but keeps the stale flag, so the page's
 60-second polls get 304s between passes and a fresh 200 when the record stops. Display and research data only:
 nothing here writes alerts or reaches the score, the signals or a push.
+`volumeHistory.ts` (2026-11-11) is the read layer of the volume history (G13 of the plan): one bar a UTC day of the
+fills of $2,000 or more, for the site on `/pulse`, for a category on `/category/[slug]` and for one market in the
+market card's section 09. It reads `market_daily` only, the deep-window roll-up `/pulse` is built on, which has no
+retention rule (about 770 rows a day, kept since late August 2026), so the history is as long as the roll-up. The site
+read is one `GROUP BY day` over the last 400 days up to the newest (`VOLUME_HISTORY_MAX_DAYS`): the total, the $2k–10k
+(`small_usd`) and ≥ $50k (`whale_usd`) tiers with the $10k–50k tier as the rest, fills, markets, the 5- and 15-minute
+up/down markets' part (`MARKET_DAILY_SHORT_SQL`, now shared with `heatmap.ts`) and whether the day was cut at the page
+limit or its window started after midnight. Every day between the first and the last is listed: a day without rows is
+`null`, unknown and not zero, because the aggregation only ever builds yesterday and a day missed while the engine was
+down stays missing. Categories come from one more `GROUP BY day, category` joined to `event_category`, keyed by
+`filterCatKey` (NULL and the empty string are 其他; a market whose event has no row is in no category, as on
+`/category`); a category's day is 0 when the site has the day and the category had no fill, and inherits the site's
+lower-bound flag. A market's history starts on its first row and reads its rows by primary key; a day it did not trade
+is 0 with no wallets and no largest fill, and a day the site has no roll-up for is `null`. `volumeHistoryRules.ts` holds
+the response shape and the tier lines (pinned to `SMALL_MIN_USD`, `SMALL_MAX_USD` and `WHALE_MIN_USD` by a test) and
+imports nothing. `/api/volume` (`?cat=`; empty or over 60 characters is a 400, an unknown category is `category: null`
+with no days) keeps one 10-minute read of the site and every category and a packed response per category (64 at
+most); `/api/market/[conditionId]/volume` keeps the site read for 10 minutes and a packed response per market (256 at
+most), with the market card's per-subject limiter (60 / 600, anonymous visitors half). Both are cacheable for 5
+minutes, since the roll-up changes once a day. Display only.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1291,13 +1311,13 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets), `/api/volume` (about 10.6 KB, 2.3 KB gzipped, for 77 days of the site in a seeded database: roughly 137 bytes a day, so about 55 KB, 12 KB gzipped, at the 400-day cap; a category's is the same size) and `/api/market/[conditionId]/volume` (the same per day, from the market's first fill). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (37 files: 36 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (38 files: 37 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1492,7 +1512,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow` and `/api/wipeouts` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts` and `/api/volume` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

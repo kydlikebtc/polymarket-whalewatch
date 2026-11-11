@@ -19,6 +19,16 @@ export const WHALE_MIN_USD = 50_000;
 export const MARKET_DAILY_LAST_DAY_KEY = "market_daily_last_day";
 
 /**
+ * 每日聚合里认短周期盘的 SQL 条件(表的别名要叫 d):市场 slug 或事件 slug 是 5 分钟、15 分钟
+ * 涨跌盘的形状(`btc-updown-5m-<秒>`,lib/updown/slugs.ts)。热力图按天的大单把它们去掉,
+ * 成交额历史(lib/volumeHistory.ts)把它们单独记一份。
+ */
+export const MARKET_DAILY_SHORT_SQL = `(COALESCE(d.slug, '') GLOB '*-updown-5m-*'
+    OR COALESCE(d.slug, '') GLOB '*-updown-15m-*'
+    OR COALESCE(d.event_slug, '') GLOB '*-updown-5m-*'
+    OR COALESCE(d.event_slug, '') GLOB '*-updown-15m-*')`;
+
+/**
  * 每日深窗口的单边行数预算(2026-11-03)。v1 的 offset 在 3000 行处封顶,v2 的
  * 游标没有这道墙。按这个下限,一天的 BUY 侧会超过 3000 行:当天抽样 40 笔
  * ≥$2k 成交跨 12.5 分钟(约 190 笔/小时,其中 36 笔是 BUY),外推一天约 4000

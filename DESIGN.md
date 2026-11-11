@@ -728,6 +728,46 @@ what-if and the geometry (pure and tested), and `CostDistribution.tsx` draws a h
   side, so the underwater share is the list's, not the market's; the note strip says both. A settled market draws
   no chart: winners redeem and leave the list, so what remains says nothing (the losing side is on `/wipeouts`).
 
+## Volume history (`app/volumeHistory/`)
+
+One chart in three places (step G13): the site-wide one on `/pulse` under the four headline readings, one per
+category on `/category/[slug]` above the recent settlements, and the market card's last section, 09 成交额历史. Each
+bar is one UTC day of the fills of $2,000 or more that the daily roll-up counted (`market_daily`, the base `/pulse`
+reads), so the title, the caveat and the summary all say 单笔 ≥$2k: it is not all of the volume. The numbers come from
+`/api/volume` (the site, or `?cat=`) and `/api/market/[conditionId]/volume`; the ranges, the summary and the bars are
+`volumeView.ts` (pure and tested), and the chart is `FlowBars` in its one-sided mode with stacked segments.
+
+- **Three greys, whales at the bottom.** Volume has no direction, so the tiers are grey and never red or green: the
+  text colour mixed into the surface at 90 % for ≥ $50k, 70 % for $10k–50k and 50 % for $2k–10k, darker for bigger
+  fills, in both themes. A browser without `color-mix` draws all three in the dashed-border grey and the figures are
+  still in the tooltip. The whale tier sits on the baseline so its share compares from day to day. Segments split the
+  bar by their dollars, with a 1 px gap under every one but the top one when it is taller than 2 px. A legend sits
+  under the summary, and the tooltip repeats the tiers with the same swatches.
+- **The summary.** {range}单笔 ≥$2k 的成交 with the range's total (`≥` when a day is missing or partial); 日均 over the
+  days with a reading for the site and a category, 有成交的天 for a market; ≥$50k 占; and 最近一天 {date} with its
+  amount and how it compares with the average of the 7 days with a reading before it (only when at least 3 of them
+  have one and their average is above 0).
+- **Ranges.** 近 30 天, 近 90 天 and 全部, each offered only when shorter than the history, so three weeks of history
+  shows no switch. It opens on the shortest range with any fill, so a market quiet for a month does not open on a
+  row of empty days. The switch is in the panel's head on `/pulse` and the category page and on a row of its own
+  above the chart on the market card; it is component state, not in the address.
+- **Unknown is not zero.** A day with no roll-up (the engine was down: the daily aggregation only ever builds
+  yesterday, so a missed day stays missing) has no bar, and its tooltip says 这一天没有汇总（引擎停过），不知道. A day
+  with a roll-up and no such fill has no bar either, and says 这一天没有单笔 ≥$2k 的成交. A day whose window did not
+  cover the whole day (cut at the page limit, or not reaching midnight) is drawn at the partial opacity and its
+  amounts carry `≥`. The note under the chart counts both in the range, and a market's 全部 says which day it starts
+  from: the first day the market had such a fill, or the first day of the roll-up.
+- **The tooltip.** The UTC date with its weekday; the day's total; the three tiers with amount and share; fills with
+  markets (fills with wallets, then the largest fill, for a market); for the site and a category, the part from 5-
+  and 15-minute up/down markets, which are counted here; and the lower-bound line.
+- **A tap keeps the reading.** `FlowBars` now sets the cursor on pointer down and clears it on pointer leave only
+  for a mouse, as the cost distribution already did, so on a phone a tap's tooltip stays until focus leaves the
+  chart; a pointer cancel (the finger started a scroll) clears it, in both charts. This applies to `/flow` and
+  `/wipeouts` too.
+- **A category follows the event,** as on the category pages: a market whose event has no `event_category` row is in
+  no category and a row without one is 其他, so the categories can add up to less than the site. The caveat says so,
+  and the panel does not follow the filter bar.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or

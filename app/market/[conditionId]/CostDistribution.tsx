@@ -215,6 +215,8 @@ function CostChart({ d, label }: { d: CostDistribution; label: string }) {
         onPointerLeave={(e) => {
           if (e.pointerType === "mouse") setCursor(null);
         }}
+        // 手指按下去是要滚页面(浏览器接手了这一下):别留一个没人要的读数。
+        onPointerCancel={() => setCursor(null)}
         onFocus={() => setCursor((c) => c ?? priceIdx)}
         onBlur={() => setCursor(null)}
         onKeyDown={(e) => {

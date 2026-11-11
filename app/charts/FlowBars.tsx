@@ -18,7 +18,8 @@ import { periodAt, tickEvery, xScale } from "./levelGeometry";
 // 的段(partial)画浅一点:柱子是下限。
 //
 // oneSided:只有朝上的一种(结算清零页的清零成本,红的:那是亏掉的钱)。零线在最底下,
-// 左边刻度只写顶上的数和 0;颜色由 fill 给。
+// 左边刻度只写顶上的数和 0;颜色由 fill 给。段里给了 stack(成交额历史的三档)就按截画,
+// 每一截的颜色由 stackClasses 里同一位置的 class 给(globals.css 里配,能跟着主题变)。
 
 const PLOT_H = 168;
 const PAD = { l: 58, r: 12, t: 16 };
@@ -37,6 +38,7 @@ export function FlowBars({
   downLabel,
   oneSided = false,
   fill = "var(--ww-up)",
+  stackClasses,
   tickLabel,
   tickSteps,
   ticks,
@@ -55,6 +57,8 @@ export function FlowBars({
   oneSided?: boolean;
   /** 朝上那一截的颜色。 */
   fill?: string;
+  /** 段里给了 stack 时,从下往上每一截的 class(颜色在 CSS 里)。 */
+  stackClasses?: readonly string[];
   /** 第 i 段在横轴上写什么。 */
   tickLabel: (i: number) => string;
   /** 每隔几段写一个字:从这几个步长里挑。 */
@@ -100,10 +104,10 @@ export function FlowBars({
   };
 
   const cur = cursor != null && cursor < n ? periods[cursor] : null;
-  const half = Math.min(120, (g.x1 - g.x0) / 2);
-  const tipLeft = cur
-    ? Math.min(Math.max(mid(cur), g.x0 + half), g.x1 - half)
-    : 0;
+  // 提示框(最宽 240px,.lag-tip--wide)以 left 为中线;夹在整张图里,不是只夹在柱子那一格
+  // 里:手机上那一格比提示框还窄,夹在格里会让提示框从卡片右边出去、被裁掉。
+  const half = Math.min(120, W / 2);
+  const tipLeft = cur ? Math.min(Math.max(mid(cur), half), W - half) : 0;
 
   return (
     <div className="lag-chart">
@@ -114,7 +118,13 @@ export function FlowBars({
         tabIndex={0}
         aria-label={ariaLabel}
         onPointerMove={(e) => setCursor(pick(e.clientX, e.currentTarget))}
-        onPointerLeave={() => setCursor(null)}
+        onPointerDown={(e) => setCursor(pick(e.clientX, e.currentTarget))}
+        // 手指抬起也会触发 pointerleave:点一下的读数留着,点别处(失焦)才收。
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setCursor(null);
+        }}
+        // 手指按下去是要滚页面(浏览器接手了这一下):别留一个没人要的读数。
+        onPointerCancel={() => setCursor(null)}
         onFocus={() => setCursor((c) => c ?? (n > 0 ? n - 1 : null))}
         onBlur={() => setCursor(null)}
         onKeyDown={(e) => {
@@ -227,7 +237,22 @@ export function FlowBars({
           ) : null}
           {g.bars.map((b) => (
             <g key={b.i} opacity={b.partial ? PARTIAL_OPACITY : undefined}>
-              {b.buyH > 0 ? (
+              {b.segs
+                ? b.segs.map((sg, k) =>
+                    sg.h > 0 ? (
+                      <rect
+                        key={k}
+                        className={stackClasses?.[k]}
+                        x={b.x}
+                        y={sg.y}
+                        width={b.w}
+                        height={sg.h}
+                        rx={Math.min(1, b.w / 2, sg.h / 2)}
+                      />
+                    ) : null,
+                  )
+                : null}
+              {!b.segs && b.buyH > 0 ? (
                 <rect
                   x={b.x}
                   y={b.buyY}

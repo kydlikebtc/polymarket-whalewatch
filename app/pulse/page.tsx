@@ -19,6 +19,7 @@ import {
 } from "./boards";
 import type { Membership } from "./membership";
 import { buildMembership } from "./membership";
+import { VolumePanel } from "../volumeHistory/VolumeHistory";
 import { OiBoard } from "./OiBoard";
 
 // /pulse 市场脉搏。五个榜是分段标签页,一次只渲染一个 —— 2026-08-31 第二轮
@@ -61,7 +62,7 @@ const PANEL_MIN_HEIGHT = 360;
 /* ------------------------------------------------------------------ 页面 */
 
 export default function PulsePage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [report, setReport] = useState<PulsePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardKey>(DEFAULT_BOARD);
@@ -155,9 +156,12 @@ export default function PulsePage() {
             <span
               className="status-pill"
               title={t("每 UTC 日收盘后重建")}
+              // 英文在 320px 下一行放不下:让它换行,不把整页撑出横向滚动。
               style={{
-                height: "var(--h-btn)",
-                padding: "0 var(--s-3)",
+                minHeight: "var(--h-btn)",
+                height: "auto",
+                whiteSpace: "normal",
+                padding: "var(--s-1) var(--s-3)",
                 borderRadius: "var(--r-btn)",
                 fontSize: "var(--t-base)",
                 fontWeight: 400,
@@ -196,6 +200,15 @@ export default function PulsePage() {
           )}
 
           <PulseOverview report={report} />
+
+          {/* 全站成交额历史(Coinglass 方向第三期 G13):同一份日聚合,一天一根柱,按单笔金额
+              分三档;这一页的主图。数据自己拉(/api/volume),和榜单那一份互不等。 */}
+          <VolumePanel
+            url="/api/volume"
+            scope="site"
+            title={t("全站成交额历史")}
+            locale={lang === "en" ? "en-US" : "zh-CN"}
+          />
 
           {/* 榜单卡 —— 标签行在卡内顶部（设计稿：tab 行 → 标题条 → 表 →
               说明条，一张卡装完一个榜）。五个榜是同一天脉搏的五个侧面，

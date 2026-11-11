@@ -36,6 +36,7 @@ import { DICT_WHALES } from "./whales";
 import { DICT_OI } from "./oi";
 import { DICT_FLOW } from "./flow";
 import { DICT_WIPEOUT } from "./wipeout";
+import { DICT_VOLUME } from "./volume";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -74,4 +75,5 @@ export const DICT: Record<string, string> = {
   ...DICT_OI,
   ...DICT_FLOW,
   ...DICT_WIPEOUT,
+  ...DICT_VOLUME,
 };

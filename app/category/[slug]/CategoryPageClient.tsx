@@ -30,6 +30,7 @@ import {
 } from "../../ui";
 import { buildQueryString, replaceUrlQuery } from "../../urlQuery";
 import { useWatchlist } from "../../watchlist";
+import { VolumePanel } from "../../volumeHistory/VolumeHistory";
 import { SettledPanel, SmartPanel, SubcatPanel } from "../CategoryPanels";
 import {
   CATEGORY_PAGE_DIMS,
@@ -571,6 +572,15 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                 </div>
               </>
             ) : null}
+
+            {/* 成交额历史(Coinglass 方向第三期 G13):这个品类每天单笔 ≥ $2k 的成交,按单笔
+                金额分三档。数据自己拉(/api/volume?cat=…),不跟着筛选走。 */}
+            <VolumePanel
+              url={`/api/volume?cat=${encodeURIComponent(slug)}`}
+              scope="category"
+              title={t("成交额历史")}
+              locale={locale}
+            />
 
             <div
               className={
