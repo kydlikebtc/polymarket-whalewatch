@@ -41,8 +41,9 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 ### 2026-11-11 — An events board (「事件总表」)
 
 The fifth topic page of the Coinglass-direction plan (phase 3, G24). `/markets` lists markets, and its 按事件 view
-only adds up the markets in that table; nothing showed an event's own figures, which outcome leads it, or how far a
-negative-risk event's set lands from $1 next to its volume. Same machine, same process, same SQLite file. No new
+adds up the markets in that table, with the event's volume and open interest beside them; nothing showed which outcome
+leads an event, how many outcomes a negative-risk event really has, or how far its set lands from $1 next to its
+volume. Same machine, same process, same SQLite file. No new
 table, no new loop and no new upstream request: the page reads the 5-minute snapshot, whose rows already carry their
 event's figures, and the set sums the endgame-yield loop reads every 10 minutes. Nothing here changes a published
 number, and nothing in it is a signal.

@@ -480,8 +480,8 @@ numbers come from `/api/events` (`lib/eventsBoard.ts`); the page's filtering, fi
 (pure and tested).
 
 - **An event's own figures, not the table's sums.** Volume, open interest and liquidity are gamma's numbers for the
-  whole event, which is what sets this page apart from the 按事件 view of `/markets` (sums over the markets in that
-  table). The market count is complete only for a negative-risk event with a set reading; otherwise it counts the
+  whole event. The 按事件 view of `/markets` sums the markets in that table, with the event's volume and open interest
+  beside them but no leader or set sum. The market count is complete only for a negative-risk event with a set reading; otherwise it counts the
   markets of the snapshot, and when the two differ a second line says how many are in the table (表里 N 个).
 - **The leader cell has up to three lines**: the price, then the outcome (a negative-risk event) or the side, and for
   an event with several markets the market it comes from, linked to its market card (muted like the event link under

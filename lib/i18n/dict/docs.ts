@@ -894,8 +894,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Volume, open interest and liquidity are figures for the whole event, including markets not in the table; the market count is complete only for negative-risk events with a full-set reading, and otherwise counts only markets in the top 1,000 by volume.",
   "加总偏离只看最优价，扣过手续费以后多半就没了；标着「可再加选项」的事件，一整套不一定值 $1。":
     "Set sums use only best prices, and fees usually eat the gap; for events tagged “Open to new outcomes”, a full set is not guaranteed to be worth $1.",
-  "一个市场一行的看法在全市场总表里；那里切到「按事件」也能把市场合起来，给的是表里那几个市场的合计。":
-    "For one row per market, use All markets; its “By event” view also groups markets, but gives totals of the markets in that table.",
+  "一个市场一行的看法在全市场总表里；那里切到「按事件」也能把表里的市场合成一行（表里的合计，加上整个事件的成交和未平仓量），只是没有领先的结果和加总偏离。":
+    "For one row per market, use All markets; its “By event” view also groups the markets in that table (their totals, plus the whole event's volume and open interest), but without the leading outcome or the set-sum gap.",
   "搜索词和排序写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
 };
