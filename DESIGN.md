@@ -503,6 +503,27 @@ numbers come from `/api/events` (`lib/eventsBoard.ts`); the page's filtering, fi
 `/whales` has five views behind one segmented control: 池内钱包, every wallet in this site's smart-money pool, and
 Polymarket's own 日榜 / 周榜 / 月榜 / 总榜, the first 100 of each. The numbers come from `/api/whales`
 (`lib/whalesBoard.ts`); the page's filtering, figures, sorts and address are `whalesView.ts` (pure and tested).
+Above the views sit two site-wide large-trade panels (`FlowPanels.tsx`, page model `whaleFlowView.ts`, data
+`lib/whaleFlow.ts`).
+
+- **The two panels are about the whole site, not the pool.** 大单金额分档 (two fifths of the width) and 鲸鱼时段热力
+  (three fifths) sit side by side between the page head and the views, one above the other under 1,100 px. The filter
+  bar carries 时间窗 and 最小金额 on this page for them alone: the window sets the span of the size split, the minimum
+  size the floor of the grid. 品类 does not reach them, and each panel's tools say which span or floor it shows.
+- **The size split is a table with grey share bars**, the way the category tables draw shares: tier, fills,
+  dollars, share, and the total in the footer. When the window holds an hour that was not read in full or not
+  split, every figure prints with `≥`, and the note under the table says why (the hours before the split began, or
+  the hours not read in full) and which local hours it covers.
+- **The hours grid is the heat-map page's grey grid** (`HeatGrid` with `gridInk`): a row per weekday from Monday, 24
+  columns, colour against the largest cell, hatched where no hour was read, and the day's sum on the right (an
+  average day in the 4-week view, `≥` when a cell has no reading). Weekday names come from `Intl`, the fold is the
+  visitor's own time zone and the note names it. 4 周平均 / 近 7 天 is a segmented control in the panel, kept in
+  component state and not in the URL. A cell's tooltip gives its hour, its figure and how many hours it averages
+  (or the date, in the 7-day view).
+- **Stale and empty say so.** When the newest whole hour is more than 90 minutes old, an amber callout above the
+  panels says when the readings stopped. With no hour at all both panels say there is nothing yet; right after an
+  upgrade, the size table waits for its first split hour while the grid already reads the lines filled in for the
+  older hours.
 
 - **Green and red are P&L only.** The 7-day, 30-day, net, all-in and board P&L columns use `Toned` (a change
   under 50¢ is flat). The score, win rate, ROI, exposure and main category stay in the text color.

@@ -5169,3 +5169,34 @@ button.heat__group-head:focus-visible {
     padding: 0 var(--s-2);
   }
 }
+/* 表上面的两块大单面板(第三期 ⑥b,app/whales/FlowPanels.tsx):左边分档表窄,右边星期 ×
+   钟点的热力格宽;两栏放不下(平板以下)就上下叠。分档表借首页品类表的样子(.cat-table),
+   合计那一行在表脚,上面一道线。热力格借热力图页的(.hgrid),行头只是「周一」两个字,
+   不用那么宽;手机上照热力图页的排法(行头和合计一行,格子单起一行)。 */
+.wh-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--s-4);
+  margin-bottom: var(--s-5);
+}
+.wh-tiers tfoot td {
+  border-bottom: 0;
+  box-shadow: inset 0 1px 0 var(--ww-border);
+  font-weight: 500;
+}
+@media (min-width: 641px) {
+  .hgrid--week .hgrid__row {
+    grid-template-columns: 44px minmax(0, 1fr) 76px;
+  }
+}
+@media (max-width: 1099px) {
+  .wh-flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .wh-flow {
+    gap: var(--s-3);
+    margin-bottom: var(--s-4);
+  }
+}

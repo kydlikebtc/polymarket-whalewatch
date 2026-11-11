@@ -45,7 +45,11 @@ import type { DB } from "./db";
 //     扫描,读一个市场的一段是每小时一次主键前缀定位,所以也不另建二级索引。market_id
 //     有两个保留值:0 是不在字典里的市场合计,-1 是短周期盘合计。
 //   - series_flow_hour 是资金流每个小时的流水:读到了这一小时的哪一刻、多少笔、多少钱、
-//     最后一次重算在什么时候。through 不到整点 + 1 小时就是这一小时没读全。
+//     最后一次重算在什么时候。through 不到整点 + 1 小时就是这一小时没读全。fills / usd 是
+//     全站单笔 ≥ $2,000 的合计;fills_10k / usd_10k 到 fills_1m / usd_1m(第三期 ⑥b)是同一批
+//     成交里单笔不小于 $10,000、$50,000、$100,000、$1,000,000 的,按单笔金额分档的面板读它们。
+//     这四条线以前的老行:$10,000、$50,000 两条补列时从 2、3 档算好补上,$100,000、
+//     $1,000,000 那时候没分,是 NULL(不知道,不是 0)。
 //   - settle_wipeout 是结算清零记录(lib/settleWipeout.ts):一个结算了的市场一行,记输的
 //     一侧(结算价为 0 的那个结果)在上游按份额排的前 100 名持有人里有多少人、多少份额、
 //     多少建仓成本归了零。标题这些自己带着(结算的市场不一定进过字典),market_id 是
@@ -214,7 +218,15 @@ export function initializeSeriesSchema(db: DB): void {
       through INTEGER NOT NULL,
       fills INTEGER NOT NULL,
       usd INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      fills_10k INTEGER,
+      usd_10k INTEGER,
+      fills_50k INTEGER,
+      usd_50k INTEGER,
+      fills_100k INTEGER,
+      usd_100k INTEGER,
+      fills_1m INTEGER,
+      usd_1m INTEGER
     );
     CREATE TABLE IF NOT EXISTS settle_wipeout (
       id INTEGER PRIMARY KEY,
@@ -284,6 +296,61 @@ export function initializeSeriesSchema(db: DB): void {
       db.exec(`ALTER TABLE market_latest ADD COLUMN ${name} ${type}`);
     }
   }
+  // 第三期 ⑥b 给 series_flow_hour 加的四条线,老库补上。同样先看表结构,稳态下只读。
+  const flowHave = new Set(
+    (
+      db.prepare("PRAGMA table_info(series_flow_hour)").all() as {
+        name: string;
+      }[]
+    ).map((c) => c.name),
+  );
+  const flowMissing = FLOW_HOUR_ADDED_COLUMNS.filter((c) => !flowHave.has(c));
+  if (flowMissing.length > 0) {
+    db.transaction(() => {
+      for (const name of flowMissing) {
+        db.exec(`ALTER TABLE series_flow_hour ADD COLUMN ${name} INTEGER`);
+      }
+      if (flowMissing.includes("fills_10k")) backfillFlowLines(db);
+    })();
+  }
+}
+
+/** 第三期 ⑥b(2026-11-11)以后才有的 series_flow_hour 列:建表语句里有,老库靠补列。 */
+export const FLOW_HOUR_ADDED_COLUMNS: readonly string[] = [
+  "fills_10k",
+  "usd_10k",
+  "fills_50k",
+  "usd_50k",
+  "fills_100k",
+  "usd_100k",
+  "fills_1m",
+  "usd_1m",
+];
+
+/**
+ * 补列时给已经存下的小时补上 $10,000、$50,000 两条线:它们就是资金流小时桶 2、3 档
+ * (lib/flowBuckets.ts 的 FLOW_BUCKET.mid / large;这里不 import 它,免得 db.ts 绕一圈引回
+ * 自己)。和那一小时的 fills / usd 是同一次重算写下的同一批成交。一小时里没有 2、3 档的行
+ * 就是没有这么大的成交,是 0。$100,000、$1,000,000 两条线那时候没分,留 NULL。只在补列
+ * 那一次跑。
+ */
+function backfillFlowLines(db: DB): void {
+  db.exec(`
+    UPDATE series_flow_hour SET fills_10k = 0, usd_10k = 0, fills_50k = 0, usd_50k = 0;
+    UPDATE series_flow_hour
+       SET fills_10k = agg.n10, usd_10k = agg.u10, fills_50k = agg.n50, usd_50k = agg.u50
+      FROM (
+        SELECT ts,
+               SUM(n) AS n10,
+               SUM(buy0 + sell0 + buy1 + sell1) AS u10,
+               SUM(CASE WHEN bucket = 3 THEN n ELSE 0 END) AS n50,
+               SUM(CASE WHEN bucket = 3 THEN buy0 + sell0 + buy1 + sell1 ELSE 0 END) AS u50
+          FROM series_flow_1h
+         WHERE bucket IN (2, 3)
+         GROUP BY ts
+      ) AS agg
+     WHERE series_flow_hour.ts = agg.ts;
+  `);
 }
 
 /** 第三期 ④(2026-11-11)以后才有的 market_latest 列:建表语句里有,老库靠补列。 */

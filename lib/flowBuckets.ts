@@ -37,6 +37,11 @@ import { parseSlug } from "./updown/slugs";
 // 的开头(成交太密、窗口被截短,或者引擎停了很久)就不写这一小时:缺了就是不知道,
 // 不拿半小时的量冒充一小时。series_flow_hour 记着每个小时读到了哪一刻。
 //
+// series_flow_hour 每小时一行,除了这一小时 1–3 档的合计(fills、usd,就是单笔 ≥ $2,000
+// 的全部),还记四条线:同一批成交里单笔不小于 $10,000、$50,000、$100,000、$1,000,000 的
+// 笔数和金额(第三期 ⑥b,/whales 的大单金额分档和鲸鱼时段热力读它们)。这几条线是全站的,
+// 不分市场;$100,000 和 $1,000,000 两条只有这里有。
+//
 // 窗口是买、卖两边分开抓的。有一边整个没抓到(sideFailed)时这一轮什么都不写:只有
 // 一边的窗口里另一边全是 0,那不是真的 0。上一轮写下的留着,下一轮再算。
 //
@@ -55,6 +60,16 @@ export const FLOW_NEW_WALLET_DAYS = 7;
 /** 单笔金额分档的两条线(美元)。 */
 export const FLOW_MID_USD = 10_000;
 export const FLOW_LARGE_USD = 50_000;
+/**
+ * series_flow_hour 另外记的四条线(美元):这一小时全站单笔不小于它的笔数和金额,列名是
+ * fills_<key> / usd_<key>。前两条和 2、3 档的下限是同一条线。
+ */
+export const FLOW_HOUR_LINES = [
+  { usd: FLOW_MID_USD, key: "10k" },
+  { usd: FLOW_LARGE_USD, key: "50k" },
+  { usd: 100_000, key: "100k" },
+  { usd: 1_000_000, key: "1m" },
+] as const;
 
 export const FLOW_BUCKET = {
   small: 1,
@@ -104,6 +119,8 @@ export interface HourFlows {
   /** 这一小时计入的成交笔数和金额(1–3 档合计,美元)。 */
   fills: number;
   usd: number;
+  /** FLOW_HOUR_LINES 每一条线:单笔不小于它的笔数和金额(美元),顺序同 FLOW_HOUR_LINES。 */
+  lines: { fills: number; usd: number }[];
   /** 结果序号不是 0 / 1、或者金额不是正数,没计入的成交。 */
   skipped: number;
 }
@@ -119,7 +136,13 @@ export function aggregateHourFlows(
   ctx: FlowContext,
 ): HourFlows {
   const cells = new Map<string, FlowCell>();
-  const out: HourFlows = { cells: [], fills: 0, usd: 0, skipped: 0 };
+  const out: HourFlows = {
+    cells: [],
+    fills: 0,
+    usd: 0,
+    lines: FLOW_HOUR_LINES.map(() => ({ fills: 0, usd: 0 })),
+    skipped: 0,
+  };
   const add = (
     marketId: number,
     bucket: FlowBucket,
@@ -155,6 +178,12 @@ export function aggregateHourFlows(
     add(marketId, sizeBucket(usd), t, usd);
     out.fills++;
     out.usd += usd;
+    FLOW_HOUR_LINES.forEach((line, i) => {
+      if (usd >= line.usd) {
+        out.lines[i].fills++;
+        out.lines[i].usd += usd;
+      }
+    });
     const wallet = t.proxyWallet.toLowerCase();
     if (ctx.isSmart(wallet)) add(marketId, FLOW_BUCKET.smart, t, usd);
     const firstTs = ctx.firstTsOf(wallet);
@@ -302,9 +331,12 @@ export async function runFlowBuckets(
     `INSERT INTO series_flow_1h (ts, market_id, bucket, buy0, sell0, buy1, sell1, n)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
+  const lineCols = FLOW_HOUR_LINES.map(
+    (l) => `fills_${l.key}, usd_${l.key}`,
+  ).join(", ");
   const mark = db.prepare(
-    `INSERT OR REPLACE INTO series_flow_hour (ts, through, fills, usd, updated_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO series_flow_hour (ts, through, fills, usd, updated_at, ${lineCols})
+     VALUES (?, ?, ?, ?, ?${", ?, ?".repeat(FLOW_HOUR_LINES.length)})`,
   );
   const writeHour = db.transaction(
     (hour: number, through: number, flows: HourFlows) => {
@@ -321,7 +353,14 @@ export async function runFlowBuckets(
           c.n,
         );
       }
-      mark.run(hour, through, flows.fills, Math.round(flows.usd), now);
+      mark.run(
+        hour,
+        through,
+        flows.fills,
+        Math.round(flows.usd),
+        now,
+        ...flows.lines.flatMap((l) => [l.fills, Math.round(l.usd)]),
+      );
     },
   );
 

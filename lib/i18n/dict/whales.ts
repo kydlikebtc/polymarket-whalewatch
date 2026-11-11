@@ -8,8 +8,8 @@
 // holdings snapshot,战绩 = track record,账面变化 = marked change,份数 = shares。
 export const DICT_WHALES: Record<string, string> = {
   鲸鱼排行: "Whale rankings",
-  "本站聪明钱池里的钱包按评分排：近 7 天、近 30 天赚了多少，现在押着多少钱，主攻哪个品类；也能看 Polymarket 自己的日、周、月、总盈利榜，榜上每个钱包本站跟没跟踪。":
-    "This site's smart-money pool ranked by score: what each wallet made over the last 7 and 30 days, how much it has at stake now and which category it focuses on; plus Polymarket's own daily, weekly, monthly and all-time profit boards, with whether this site tracks each wallet on them.",
+  "本站聪明钱池里的钱包按评分排：近 7 天、近 30 天赚了多少，现在押着多少钱，主攻哪个品类；也能看 Polymarket 自己的日、周、月、总盈利榜，榜上每个钱包本站跟没跟踪。上面两块看全站的大单：各金额档几笔、多少钱，一周里什么时候出手。":
+    "This site's smart-money pool ranked by score: what each wallet made over the last 7 and 30 days, how much it has at stake now and which category it focuses on; plus Polymarket's own daily, weekly, monthly and all-time profit boards, with whether this site tracks each wallet on them. The two panels above show large trades across the site: how many and how much in each size tier, and when in the week they happen.",
   "池内钱包：本站聪明钱池里的钱包，每天从官方盈利榜和分类榜补进来，候选满足准入条件也会进来。评分是本站的评分，告警和信号按它挑钱包。":
     "Pool wallets: the wallets in this site's smart-money pool, topped up every day from the official profit boards and category boards, plus candidates that pass admission. The score is this site's own; alerts and signals pick wallets by it.",
   "近 7 天、近 30 天：净盈亏这段时间变了多少，来自 Polymarket 的盈亏曲线，和战绩同一次读数；每天补池子时重读榜上的钱包，读数超过 36 小时的写着是什么时候读的。":
@@ -20,8 +20,16 @@ export const DICT_WHALES: Record<string, string> = {
     "Official boards: the top 100 of Polymarket's own daily, weekly, monthly and all-time profit boards, read by this site every 10 minutes.",
   "品类：只管池内钱包那一档，按主攻品类（持仓现值最大的那个品类）筛；没有仓的钱包不算在任何一个品类里。下拉里的数是钱包个数。":
     "Category: applies to the pool wallets view only, by main category (the category with the most position value); a wallet with no positions is in no category. The numbers in the menu count wallets.",
-  "官方榜是 Polymarket 全站的榜，不分品类：品类在日、周、月、总榜那几档不起作用。":
-    "The official boards are Polymarket's site-wide boards and have no categories: the category does nothing on the daily, weekly, monthly and all-time views.",
+  "官方榜是 Polymarket 全站的榜，不分品类：品类在日、周、月、总榜那几档不起作用。上面两块大单面板也是全站的，不分品类。":
+    "The official boards are Polymarket's site-wide boards and have no categories: the category does nothing on the daily, weekly, monthly and all-time views. The two large-trade panels above are site-wide too and have no categories.",
+  "时间窗：只管大单金额分档（1h 是最近一个读全的整点小时）。钱包表里的近 7 天、近 30 天和四张榜各看各的一段，不跟它变。":
+    "Window: applies to the large trades by size panel only (1h is the last clock hour read in full). The 7-day and 30-day columns of the wallet table and the four boards each keep their own span.",
+  "最小金额：只管鲸鱼时段热力的格子；大单金额分档总是五档全列。":
+    "Minimum size: applies to the whale hours grid only; the size tiers always list all five.",
+  "大单金额分档、鲸鱼时段热力：全站单笔 $2,000 以上的主动成交，来自本站的大单资金流小时桶，只算读全了的整点小时。":
+    "Large trades by size and whale hours: taker fills of $2,000 or more across the site, from this site's hourly whale-flow buckets, counting only clock hours read in full.",
+  "大单读数停在 {time}（{ago}）：大单金额分档和鲸鱼时段热力是到那一刻为止的。小时桶恢复之后这里会自己接上。":
+    "Large-trade readings stopped at {time} ({ago}): the size tiers and the whale hours run up to that moment. They pick up again by themselves once the hourly buckets resume.",
 
   // 看哪一档
   看哪一档: "Which view",
@@ -151,4 +159,56 @@ export const DICT_WHALES: Record<string, string> = {
     "Candidate evidence in the last 30 days, not yet in the pool",
   盈利合计: "Total profit",
   表里这些钱包加起来: "Summed over the wallets in the table",
+
+  // 两块大单面板(第三期 ⑥b,app/whales/FlowPanels.tsx)。大单 = large trades,
+  // 主动成交 = taker fills,整点小时 = clock hour,读全 = read in full。
+  大单金额分档: "Large trades by size",
+  鲸鱼时段热力: "Whale hours",
+  "最近 1 个整点小时": "Last clock hour",
+  "最近 4 个整点小时": "Last 4 clock hours",
+  "最近 24 个整点小时": "Last 24 clock hours",
+  "最近 7 天": "Last 7 days",
+  "{range}（本地时间），{n} 个整点小时。": "{range} (local time), {n} h.",
+  "本站从 {time} 起才分这五档，这一段里更早的 {n} 个小时不在表里，数是下限。":
+    "This site has split trades into these five tiers only since {time}; the {n} earlier hours of this span are not in the table, so the figures are lower bounds.",
+  "有 {n} 个小时没读全（引擎停过，或者成交太密、窗口没盖住），数是下限。":
+    "{n} hours were not read in full (the engine was down, or trading was so dense the window did not reach back), so the figures are lower bounds.",
+  "Polymarket 全站所有市场（连没进快照前 1,000 的小市场和短周期涨跌盘）单笔 $2,000 以上的主动成交，按单笔金额分五档，每一档几笔、多少钱，买入卖出加在一起。和首页指标条上的「大单成交 24h」读的是同一份。":
+    "Taker fills of $2,000 or more across all of Polymarket (including small markets that never made the snapshot's top 1,000 and the short-window up/down markets), split into five size tiers: how many fills and how many dollars in each, buys and sells together. The same source as “Large trades, 24h” on the home page's indicator strip.",
+  "数来自本站的大单资金流小时桶：引擎每 5 分钟读一次近 6 小时、单笔 $2,000 以上的成交，按整点小时存下合计，不另问上游。只算读全了的整点小时，所以「1h」是最近一个读全的整点小时，不是滚动的 60 分钟；整点过后几分钟才轮到上一个小时。":
+    "From this site's hourly whale-flow buckets: every 5 minutes the engine reads the last 6 hours of fills of $2,000 or more and stores the totals by clock hour, with no extra upstream calls. Only clock hours read in full count, so “1h” is the last clock hour read in full, not a rolling 60 minutes; the previous hour comes in a few minutes after the hour.",
+  "时间窗跟着顶上筛选条走。这张表不分品类，也不跟最小金额走：五档总是全列。":
+    "The window follows the filter bar at the top. This table has no categories and ignores the minimum size: all five tiers are always listed.",
+  "还没有大单读数。引擎跑起来以后，每个整点过后几分钟就有上一个小时的。":
+    "No large-trade readings yet. Once the engine runs, each hour arrives a few minutes after it ends.",
+  "还没有分好档的整点小时：下一个整点过后几分钟就有。":
+    "No clock hour has been split into tiers yet: the first arrives a few minutes after the next full hour.",
+  "这个时间窗里没有读全的整点小时。":
+    "No clock hour in this window was read in full.",
+  单笔金额: "Trade size",
+  "合计（单笔 ≥ $2K）": "Total (trades ≥ $2K)",
+  "{day}：{total}，最多的是 {hour}（{usd}）":
+    "{day}: {total}, busiest {hour} ({usd})",
+  "{day}：没有读数": "{day}: no reading",
+  "{day} {hour} · 没有读数": "{day} {hour} · no reading",
+  "{day} {hour} · 平均每小时 {usd}（读到 {n} 个小时）":
+    "{day} {hour} · {usd} an hour on average ({n} hours read)",
+  "颜色 = 和最多的那一格比": "Color = against the largest cell",
+  "最多的一格：{day} {hour}（{usd}）。": "Largest cell: {day} {hour} ({usd}).",
+  "按本地时间（{tz}）折。": "Grouped by local time ({tz}).",
+  "按本地时间折。": "Grouped by local time.",
+  "这一段 {n} 个小时里读全了 {read} 个：本站从 {time} 起才有大单读数。":
+    "{read} of the {n} hours in this span were read in full: this site has large-trade readings only since {time}.",
+  "这一段 {n} 个小时里读全了 {read} 个，别的是引擎停过、或者成交太密窗口没盖住的时候。":
+    "{read} of the {n} hours in this span were read in full; the rest are times the engine was down or trading was too dense for the window.",
+  看多久: "Span",
+  "4 周平均": "4-week avg",
+  "一周 7 天 × 24 个钟点，看大单都在什么时候成交：每一格是这个钟点单笔不小于最小金额的主动成交金额（全站所有市场，买入卖出加在一起），按你这台设备的时区折。":
+    "The 7 days × 24 hours of a week, showing when large trades happen: each cell is the taker volume at that hour from fills no smaller than the minimum size (all markets, buys and sells together), grouped by this device's time zone.",
+  "4 周平均：最近 28 天里落在这个星期几、这个钟点的整点小时（最多 4 个），读全了的那几个的平均。近 7 天：最近 168 个整点小时，一格就是那一个小时。右边一列是这一天 24 格加起来（4 周平均时是平均一天）。":
+    "4-week avg: the clock hours of the last 28 days that fall on that weekday and hour (up to 4), averaged over those read in full. Last 7 days: the last 168 clock hours, one hour per cell. The right-hand column adds up the day's 24 cells (an average day for the 4-week average).",
+  "颜色和格子里最多的那一格比，越深越多；没有读数的格子是斜纹。最小金额跟着顶上筛选条走，三档就是本站存下来的三条线。不分品类。":
+    "Color is against the largest cell, darker means more; hatched cells have no reading. The minimum size follows the filter bar at the top; its three steps are the three lines this site stores. No categories.",
+  日均: "Avg day",
+  "星期 × 钟点的大单金额": "Large-trade volume by weekday and hour",
 };

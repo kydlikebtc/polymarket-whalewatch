@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "./db";
-import { LATEST_ADDED_COLUMNS } from "./seriesSchema";
+import { FLOW_BUCKET, FLOW_HOUR_LINES } from "./flowBuckets";
+import { FLOW_HOUR_ADDED_COLUMNS, LATEST_ADDED_COLUMNS } from "./seriesSchema";
 
 // 行情序列那几张表的建表和补列(lib/seriesSchema.ts)。openDb 每个请求、每个 tick 都跑一遍,
 // 所以稳态下它必须只读:别的连接正拿着写锁时,打开库不能等满 busy 超时再抛 SQLITE_BUSY
@@ -99,4 +100,127 @@ describe("market_latest 补列", () => {
     },
     LOCK_TIMEOUT,
   );
+});
+
+describe("series_flow_hour 补四条线", () => {
+  const flowColumns = (db: { prepare: Database.Database["prepare"] }) =>
+    (
+      db.prepare("PRAGMA table_info(series_flow_hour)").all() as {
+        name: string;
+      }[]
+    ).map((c) => c.name);
+
+  it("补列的单子就是写入端那四条线", () => {
+    expect(FLOW_HOUR_ADDED_COLUMNS).toEqual(
+      FLOW_HOUR_LINES.flatMap((l) => [`fills_${l.key}`, `usd_${l.key}`]),
+    );
+    // 补 $10,000、$50,000 两条线时按 2、3 档算(seriesSchema.ts 里写死了这两个数)。
+    expect([FLOW_BUCKET.mid, FLOW_BUCKET.large]).toEqual([2, 3]);
+    expect(FLOW_HOUR_LINES.slice(0, 2).map((l) => l.usd)).toEqual([
+      10_000, 50_000,
+    ]);
+  });
+
+  it("老库:补上四条线;$10,000、$50,000 从 2、3 档补齐,没有这么大的成交是 0,另两条是 NULL", () => {
+    const path = tempDbPath();
+    const old = new Database(path);
+    old.exec(`
+      CREATE TABLE series_flow_1h (
+        ts INTEGER NOT NULL,
+        market_id INTEGER NOT NULL,
+        bucket INTEGER NOT NULL,
+        buy0 INTEGER NOT NULL,
+        sell0 INTEGER NOT NULL,
+        buy1 INTEGER NOT NULL,
+        sell1 INTEGER NOT NULL,
+        n INTEGER NOT NULL,
+        PRIMARY KEY (ts, market_id, bucket)
+      ) WITHOUT ROWID;
+      CREATE TABLE series_flow_hour (
+        ts INTEGER PRIMARY KEY,
+        through INTEGER NOT NULL,
+        fills INTEGER NOT NULL,
+        usd INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      -- 3600:一笔 1 档、两笔 2 档(两个市场)、一笔 3 档,另有聪明钱那一层(4 档,不算)。
+      INSERT INTO series_flow_1h VALUES (3600, 1, 1, 3000, 0, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 1, 2, 12000, 0, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 2, 0, 0, 0, 15000, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 3, 0, 80000, 0, 0, 1);
+      INSERT INTO series_flow_1h VALUES (3600, 2, 4, 0, 80000, 0, 0, 1);
+      INSERT INTO series_flow_hour VALUES (3600, 7200, 4, 110000, 7800);
+      -- 7200:只有 1 档。
+      INSERT INTO series_flow_1h VALUES (7200, 1, 1, 2500, 0, 0, 0, 1);
+      INSERT INTO series_flow_hour VALUES (7200, 9000, 1, 2500, 9000);
+    `);
+    old.close();
+
+    const db = openDb(path);
+    try {
+      const cols = flowColumns(db);
+      for (const name of FLOW_HOUR_ADDED_COLUMNS) expect(cols).toContain(name);
+      expect(
+        db
+          .prepare(
+            `SELECT ts, fills, usd, fills_10k, usd_10k, fills_50k, usd_50k,
+                    fills_100k, usd_100k, fills_1m, usd_1m
+               FROM series_flow_hour ORDER BY ts`,
+          )
+          .all(),
+      ).toEqual([
+        {
+          ts: 3600,
+          fills: 4,
+          usd: 110000,
+          fills_10k: 3,
+          usd_10k: 107000,
+          fills_50k: 1,
+          usd_50k: 80000,
+          fills_100k: null,
+          usd_100k: null,
+          fills_1m: null,
+          usd_1m: null,
+        },
+        {
+          ts: 7200,
+          fills: 1,
+          usd: 2500,
+          fills_10k: 0,
+          usd_10k: 0,
+          fills_50k: 0,
+          usd_50k: 0,
+          fills_100k: null,
+          usd_100k: null,
+          fills_1m: null,
+          usd_1m: null,
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+    // 再开一次:列都在了,不再补(补过的数不会被改回 0)。
+    const again = openDb(path);
+    try {
+      expect(
+        again
+          .prepare("SELECT usd_10k FROM series_flow_hour WHERE ts = 3600")
+          .get(),
+      ).toEqual({ usd_10k: 107000 });
+    } finally {
+      again.close();
+    }
+  });
+
+  it("新库:建表语句里就有这几列,排在最后", () => {
+    const db = openDb(":memory:");
+    try {
+      const cols = flowColumns(db);
+      expect(cols.slice(-FLOW_HOUR_ADDED_COLUMNS.length)).toEqual([
+        ...FLOW_HOUR_ADDED_COLUMNS,
+      ]);
+    } finally {
+      db.close();
+    }
+  });
 });

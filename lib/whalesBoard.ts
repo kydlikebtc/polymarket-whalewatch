@@ -14,6 +14,7 @@ import {
 } from "./smartPositions";
 import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 import { getWalletTagsBatch, type WalletTag } from "./walletTags";
+import { readWhaleFlow, type WhaleFlow } from "./whaleFlow";
 
 // 鲸鱼排行(Coinglass 方向第三期 ⑥ G19,2026-11-11):/whales 的读取层,只读本地表。
 //
@@ -30,6 +31,8 @@ import { getWalletTagsBatch, type WalletTag } from "./walletTags";
 //   - 官方榜:Polymarket 全站盈利榜日、周、月、全部四张(lib/officialBoards.ts 每 10 分钟
 //     读一次存的表),每行带上本站怎么看这个钱包(白名单 / 池内 / 候选 / 没跟踪、评分、
 //     是不是做市),池内的再带上敞口和主攻品类。
+//   - 大单(第三期 ⑥b):全站大单按金额分档、按钟点的小时数,lib/whaleFlow.ts 读,和钱包无关,
+//     跟着同一份结果走,页面一次拿全。
 //
 // 全部只是展示:不写候选、不碰准入,不进评分、信号和推送。
 
@@ -101,6 +104,8 @@ export interface WhalesBoard {
   holdingsStale: boolean;
   /** 官方榜那条循环最近一次读到榜的时刻;null = 还没读到过。 */
   boardsOkAt: number | null;
+  /** 大单金额分档和鲸鱼时段热力(lib/whaleFlow.ts)。 */
+  flow: WhaleFlow;
 }
 
 interface Holding {
@@ -348,5 +353,6 @@ export function readWhalesBoard(
     holdingsStale:
       holdings.at != null && nowSec - holdings.at > STALE_AFTER_SEC,
     boardsOkAt: readBoardsRun(db)?.lastOkAt ?? null,
+    flow: readWhaleFlow(db, nowSec),
   };
 }
