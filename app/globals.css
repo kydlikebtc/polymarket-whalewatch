@@ -4787,3 +4787,45 @@ body:has(.ds-main--wide) {
     padding-right: var(--s-3);
   }
 }
+
+/* =====================================================================
+   结算与开赛日历(/calendar,Coinglass 方向第三期 G25,2026-11-11)。
+   两张表各占一段;上面那张的工具条第二行是日期条(一天一个钮,窄了就折行)。
+   ===================================================================== */
+.cal-section {
+  margin-bottom: var(--s-5);
+}
+.cal-days {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+/* 宽屏上日期条排到「列」和行高后面,自己占第二行;不然那两个钮被挤到第三行。手机上
+   工具条本来就一样一行,日期条留在排序前面。 */
+@media (min-width: 641px) {
+  .cal-days {
+    order: 1;
+  }
+}
+/* 左对齐的列里也有上下两行(时刻 + 还有多久,价格 + 领先的结果):两行都靠左。 */
+.cell-stack--start {
+  align-items: flex-start;
+}
+.cell-stack--start > .cell-sub {
+  text-align: left;
+}
+/* 领先的可能是一整个市场名:最多两行,多的用省略号,全名在悬停提示里。 */
+.cal-lead {
+  max-width: 220px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 640px) {
+  .cal-section {
+    margin-bottom: var(--s-4);
+  }
+  .cal-lead {
+    max-width: none;
+  }
+}

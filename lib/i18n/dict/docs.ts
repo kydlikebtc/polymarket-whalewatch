@@ -764,4 +764,30 @@ export const DICT_DOCS: Record<string, string> = {
     "The filters are written into the URL and remembered on this device: All markets opens with the same ones, and so does your next visit. “Watchlist only” is applied in your browser, so the markets you watch are never uploaded.",
   "以前的首页是大单扫描器，现在叫「大单流」。收藏过的带筛选的老链接会自动跳过去。":
     "The home page used to be the large-trade scanner, now called “Large trades”. Bookmarked links that carry filters are forwarded there automatically.",
+  // -------- 结算与开赛日历(/calendar,2026-11-11)。节名「结算与开赛日历」的译文在 calendar 分片,
+  // 「最上面四格」那条的译文在 guide 分片(同一句)。
+  "往后几天什么要截止、哪些市场正在结算？":
+    "What ends in the next few days, and which markets are being resolved?",
+  "往后 7 天的日程：什么要截止、哪些比赛要开赛，还有哪些市场正在结算。":
+    "The next 7 days at a glance: what ends, which games start, and which markets are being resolved.",
+  "「截止与开赛」：一个事件一天一行，写时刻、领先的结果、24 小时成交和未平仓量。比赛写开赛时刻，别的市场写截止时间。":
+    "“Ends & game starts”: one row per event per day, with the time, the leading outcome, 24-hour volume and open interest. Games show their start time, other markets their end time.",
+  "「正在结算」：在挑战期、被质疑或交了 UMA 投票的市场，按未平仓量排；本站跟踪结算进度的市场还写着提议的结果和预计结算时刻。":
+    "“Being resolved”: markets in a challenge window, challenged or at a UMA vote, sorted by open interest. Markets whose resolution this site tracks also show the proposed outcome and the expected resolution time.",
+  "在日期条上点一天只看那一天，点「7 天」看全部；旁边切「截止」或「开赛」只看一种。":
+    "Click a day on the date strip to see only that day, or “7d” to see them all; switch beside it to “Ends” or “Starts” to see only one kind.",
+  "点表头换排序：默认按日期排，同一天里钱多的在前。":
+    "Click a header to change the sort: by day by default, with the most money first within a day.",
+  "用顶栏下面筛选条里的「品类」和「只看自选」缩小范围；这一页没有时间窗和最小金额。":
+    "Narrow it down with “Category” and “Watchlist only” on the filter bar under the top bar; this page has no window or minimum size.",
+  "点事件名在新标签页打开事件页，只有一个市场的打开市场卡。":
+    "Click an event name to open its event page in a new tab, or the market card when there is only one market.",
+  "时刻按你这台设备的时区写，日子也按它分；表上的「口径」里写着是哪个时区。":
+    "Times are written in this device's time zone and days are split by it too; “Definitions” on the table names the time zone.",
+  "截止不等于结算：截止以后要有人提交结果，过了挑战期才算数。提议不是结果，挑战期内还能被质疑。":
+    "Ending is not resolving: after a market ends someone has to propose the outcome, and it only counts once the challenge window has passed. A proposal is not the result and can still be challenged during the window.",
+  "只算成交最大的 1,000 个市场，更小的不在这里；聪明钱押得重的市场，结算进度在「聪明钱持仓」也看得到。":
+    "Only the 1,000 markets with the most volume count, so smaller ones are not here; for markets smart money holds heavily, the resolution stage also shows on “Smart-money holdings”.",
+  "选的日子、截止还是开赛、排序都写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The day you pick, ends or starts, and the sort are all written into the URL: copy the address bar and send it, and it opens the same view.",
 };

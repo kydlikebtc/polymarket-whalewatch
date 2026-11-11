@@ -16,6 +16,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/follow", priority: 0.9 },
   // 全市场总表:行情类页面的门面(Coinglass 方向第二期)。
   { path: "/markets", priority: 0.8 },
+  // 结算与开赛日历(Coinglass 方向第三期 G25)。
+  { path: "/calendar", priority: 0.7 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
   { path: "/trades", priority: 0.8 },
   { path: "/consensus", priority: 0.8 },

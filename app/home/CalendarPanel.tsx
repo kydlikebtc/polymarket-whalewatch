@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CALENDAR_ITEMS } from "../../lib/overviewRules";
 import { count, usdShort } from "../format";
 import { useLang } from "../i18n";
@@ -9,6 +10,7 @@ import { sameLocalDay, type DashLists } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 未来 24 小时(G25 的预览):要截止的市场和要开赛的比赛,按事件归并;底下是结算进度。
+// 往后 7 天的全部日程和正在结算的全部市场在 /calendar(标题条右边的链接)。
 // 列哪些市场跟着全局筛选的品类和自选走;时间窗和最小金额跟它没关系(它看的是往后的
 // 24 小时,不是往回看)。
 
@@ -85,6 +87,11 @@ export function CalendarPanel({
     <Panel
       title={t("未来 24 小时")}
       busy={busy}
+      tools={
+        <Link className="ov-more" href="/calendar">
+          {t("往后 7 天")} →
+        </Link>
+      }
       caveat={
         <>
           <p>

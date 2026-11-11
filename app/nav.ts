@@ -24,6 +24,7 @@ export const NAV: NavEntry[] = [
     label: "市场",
     items: [
       { href: "/markets", label: "全市场总表" },
+      { href: "/calendar", label: "结算与开赛日历" },
       { href: "/pulse", label: "市场脉搏" },
     ],
   },

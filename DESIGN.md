@@ -317,8 +317,9 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 
 ## The site-wide filter bar (`app/filters/`)
 
-Since 2026-11-11 the market-data pages (`/` and `/markets`) share one filter bar under the top bar: 品类,
-时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选. The rules are
+Since 2026-11-11 the market-data pages (`/`, `/markets` and `/calendar`) share one filter bar under the
+top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选 (`/calendar`
+shows only the first and the last). The rules are
 `lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
 and `FilterBar.tsx` only draws.
 
@@ -349,6 +350,31 @@ and `FilterBar.tsx` only draws.
 - **Phones.** The bar folds into one row: a 筛选 button, with a count of the controls that are not at
   their default, and a line saying what is picked. The controls open under it. On wide pages the loading
   skeleton keeps a row of the bar's height, so the page head does not jump when the page arrives.
+
+## The settlement and game calendar (`app/calendar/`)
+
+`/calendar` lists what ends and which games start over the next 7 days, and which markets are being
+resolved. The data comes as UTC seconds from `/api/calendar`; everything that depends on the visitor is
+done in the browser (`calendarView.ts`, pure and tested).
+
+- **Days are the visitor's own.** The page splits days in the browser's time zone and names it (with
+  its UTC offset) in the table's 口径 chip. 今天 is only the rest of today. A date strip under the table
+  title has one button per day with its row count, plus 7 天 for all of them; it wraps on a narrow screen
+  and sits on a row of its own (`.cal-days`).
+- **One row per event per day.** Markets of one event that end or start on the same day share a row at
+  the earliest of their times. The default sort is by day and, within a day, by open interest: the page
+  sorts the rows by open interest first and relies on the table's sort being stable.
+- **Two tables, two cards.** Each table is a `DataTable` with its title in the toolbar. A `DataTable` is
+  a card itself, so it is never put inside a `Panel` (that would draw two borders).
+- **The event name is the first column**, as on every `DataTable`: it is the sticky column on a narrow
+  screen and the card head on a phone. Day and time come after it.
+- **Resolution stages use the holdings page's tags**: 挑战期 is a plain tag, 被质疑 · 等重新提议 and
+  UMA 投票中 are amber. A stage read from gamma says so in its tooltip, because it cannot tell the last two
+  apart and carries no proposal.
+- **Two lines in a left-aligned cell** (a time over "in 4 hours", a price over the leading outcome) use
+  `cell-stack cell-stack--start`; plain `cell-stack` is for right-aligned numbers.
+- **The filter bar** shows only category and watchlist only here: the calendar looks ahead, so a window
+  that looks back and a per-fill minimum do not apply.
 
 ## Search (`app/search/`)
 

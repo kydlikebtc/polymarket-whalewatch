@@ -304,7 +304,8 @@ they are a sample, not a census.
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
-`overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts`
+`overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
+`calendarRules.ts` · `calendarBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -694,6 +695,21 @@ pure and imports only types and constants, so the server uses it for `/api/overv
 function under watchlist only. The lists rank the markets `/markets` shows by default (not short-window, $1,000 or
 more of 24-hour volume); the calendar takes every market that is not short-window. It also counts markets per category
 for the filter bar's dropdown, so the dashboard and `/markets` show the same count.
+`calendarBoard.ts` (2026-11-11) is the read layer of `/calendar`, the settlement and game calendar (G25 of the plan).
+It reads the board (`marketsBoard.ts`, without sparklines) and `settlement_watch`, makes no upstream request, and
+returns two lists over the markets of the newest round that are not short-window. The first is every market that ends
+or starts within the next 8 days, a day more than the page shows, so the seventh day in any time zone is whole: a game
+at its start time (gamma's `gameStartTime`), any other market at its stated end time. The second is every market in a
+UMA challenge window, challenged or at a UMA vote. Its stage comes from `settlement_watch` (the engine's 10-minute
+check of `/v2/resolutions`, which tracks only the top of the holdings board and carries the proposal and upstream's
+expected time) when that row was checked within the last 30 minutes, and otherwise from gamma's `umaResolutionStatus`
+in the snapshot, which tells only "proposed" from "disputed"; the page shows gamma's "disputed" as challenged, since
+gamma cannot tell a wait for a second proposal from a vote. A market the check has seen resolved is left out whatever
+gamma says. Days, grouping by event, the leading outcome and the sorting are done in the browser
+(`app/calendar/calendarView.ts`, pure and tested), because a day is the visitor's own; the server deals in UTC seconds
+only. `/api/calendar` takes no parameters, since the page applies category and watchlist only itself and no request
+carries the watchlist, and serves one 30-second packed response whose ETag leaves out the time it was built, so an
+unchanged calendar answers 304. `calendarRules.ts` holds what the page and the reader share and imports nothing.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -1039,15 +1055,16 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Three routes use it so far: `/api/markets` (about 1 MB of
-JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped) and `/api/whale-feed` (about 34 KB, 6 KB
-gzipped, polled every 30 seconds). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+`Content-Encoding` passes through both untouched. Four routes use it so far: `/api/markets` (about 1 MB of
+JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
+gzipped, polled every 30 seconds) and `/api/calendar` (about 190 KB, 23 KB gzipped, for
+400 markets in the window). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (28 files: 27 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (29 files: 28 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1237,8 +1254,9 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/search` is local too and its responses are small, but one visitor typing sends a request at every
-pause, so its limiter is wider: 240 a minute per IP, 2,400 globally.
+often). `/api/calendar` is the same kind again (60 / 600). `/api/search` is local too and its responses are
+small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
+globally.
 
 `/` is the dashboard since 2026-11-10, and the large-trade scanner that used to be the home page is `/trades`. A
 link to the old home page that carries a scanner filter (`/?minUsd=50000&hours=6`) is answered with a 307 to the
