@@ -5120,3 +5120,33 @@ button.heat__group-head:focus-visible {
     max-width: none;
   }
 }
+
+/* =====================================================================
+   事件总表(/events,Coinglass 方向第三期 ⑤ G24,2026-11-11)。一张宽表,和 /yield 的
+   加总表同一套写法:偏离不带涨跌色,扣费以后还剩的用加粗的正文色,没剩的用淡色(.faint)。
+   ===================================================================== */
+.ev-strong {
+  color: var(--ww-text);
+  font-weight: 600;
+}
+/* 领先的结果名、那个市场的标题都可能很长:各自最多两行,全名在悬停提示里(同 .cal-lead)。 */
+.ev-lead {
+  max-width: 220px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* 几个市场的事件:领先的是哪个市场,写在结果名下面,点进它的市场卡;和名字下面的事件链接
+   一样平时是灰字,悬停变链接色。 */
+.ev-market {
+  color: var(--ww-text-muted);
+}
+.ev-market:hover {
+  color: var(--ww-link);
+}
+@media (max-width: 640px) {
+  .ev-lead {
+    max-width: none;
+  }
+}

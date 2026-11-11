@@ -16,6 +16,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/follow", priority: 0.9 },
   // 全市场总表:行情类页面的门面(Coinglass 方向第二期)。
   { path: "/markets", priority: 0.8 },
+  // 事件总表(Coinglass 方向第三期 G24):按事件一行。
+  { path: "/events", priority: 0.7 },
   // 品类看板(Coinglass 方向第三期 G23)。一个品类一页的 /category/[slug] 不进站点地图:
   // 品类会来会走,品类表链到它们。
   { path: "/category", priority: 0.7 },

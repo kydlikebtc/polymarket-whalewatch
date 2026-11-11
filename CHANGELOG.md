@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — An events board (「事件总表」)
+
+The fifth topic page of the Coinglass-direction plan (phase 3, G24). `/markets` lists markets, and its 按事件 view
+only adds up the markets in that table; nothing showed an event's own figures, which outcome leads it, or how far a
+negative-risk event's set lands from $1 next to its volume. Same machine, same process, same SQLite file. No new
+table, no new loop and no new upstream request: the page reads the 5-minute snapshot, whose rows already carry their
+event's figures, and the set sums the endgame-yield loop reads every 10 minutes. Nothing here changes a published
+number, and nothing in it is a signal.
+
+- **One row per event.** `/events` lists every event with at least one market in the latest snapshot (short-window
+  markets left out): its number of markets, the leading outcome and its price, the set-sum gap, and Polymarket's own
+  24-hour volume, open interest and liquidity for the whole event, which count markets outside the top 1,000 too,
+  with the earliest end. By default it sorts by the event's 24-hour volume.
+- **Who leads.** For a negative-risk event, the outcome with the highest displayed price, picked from the whole set
+  when the loop read it in the last 30 minutes (the 150 negative-risk events with the most volume) and from the
+  snapshot's markets otherwise, which the tooltip says. For any other event, the higher-priced side of its busiest
+  market in the snapshot; when the event has several markets, the cell names that market and links to its card.
+- **Market count.** A negative-risk event with a set reading counts the set's open outcomes, with how many are in the
+  snapshot underneath when the two differ; any other event counts only its markets in the snapshot, so a quiet market
+  outside the top 1,000 is not counted, as the column's tooltip says.
+- **Set sums.** The larger of buying every outcome's Yes at the ask and selling every one at the bid, against $1 and
+  after each outcome's taker fee: the same reading and the same rules as `/yield`, with the same tags (负风险,
+  可再加选项). A `—` says in its tooltip whether the event is not negative-risk, was not read, or has incomplete
+  quotes.
+- **No upstream cost per visitor.** `/api/events` reads local tables once every 30 seconds and serves one packed
+  response (about 79 KB gzipped for 594 events in a seeded database with random market ids), 304 between snapshot
+  rounds, with the dashboard routes' limiter (60 a minute per IP, 600 globally). Category and watchlist only come
+  from the filter bar (an event is watched when any of its markets is), and the table has its own search box with
+  the `/markets` rule; all of it is applied in the browser, and the search and the sort live in the URL.
+- **Around it.** The page joins the 市场 menu right after 全市场总表, the sitemap, `llms.txt`, the page metadata and
+  the Discord services menu. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面 list
+  points to it.
+- **Docs.** ARCHITECTURE.md (the reader, the size note, the limiter list), DESIGN.md (a section on the page, the
+  filter bar's page list), both READMEs.
+
+**One new page and one new endpoint; no new table (still 107).** The suite is now 4978 tests across 393
+files.
+
 ### 2026-11-11 — Endgame yield and set sums (「尾盘年化与加总偏离」)
 
 The fourth topic page of the Coinglass-direction plan (phase 3, G16 and G17): the prediction-market counterpart of a

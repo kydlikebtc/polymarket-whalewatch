@@ -661,4 +661,27 @@ export const DICT_GUIDE: Record<string, string> = {
     "The annualized rate is not a risk-free return: if the leading side loses, almost all of the stake is gone, and this number does not show that. A proposal is not the result and can still be challenged during the challenge window.",
   "加总只看最优价，那一档的量可能很少；没有买一的结果按 0 算，所以卖齐是下限。允许以后再加选项的事件标了出来：加进来的选项赢了，一整套 Yes 就落空。读的是成交最大的 150 个负风险事件，每 10 分钟一轮。":
     "The sums use only best prices, and there may be little size at them; outcomes with no bid count as 0, so sell all is a lower bound. Events that allow new outcomes later are flagged: if an added outcome wins, a full set of Yes pays nothing. The 150 negative-risk events with the most volume are read every 10 minutes.",
+  // -------- 事件总表(/events,2026-11-11)。板块名的译文在 events 分片;「全部是研究读数…」那条早就有了。
+  "一行一个事件：整个事件的成交和未平仓量、有几个市场、谁领先——还有负风险事件加起来离 $1 多远。":
+    "One row per event: the whole event's volume and open interest, how many markets it has, which outcome leads — and how far a negative-risk event's full set lands from $1.",
+  "最上面四格：表里有几个事件（其中几个是负风险事件）、这些事件的 24 小时成交合计、未平仓量合计（几个事件有读数）、扣过手续费还有加总偏离的有几个和最大的那个。":
+    "Four figures at the top: how many events the table holds (and how many are negative-risk), their combined 24-hour volume, their combined open interest (and how many events have a reading), and how many still show a set-sum gap after fees, with the largest one.",
+  "每行一个事件：市场数、领先的结果和价格、加总偏离、整个事件的 24 小时成交、未平仓量、流动性和最早的截止。事件名下面写品类，负风险事件标「负风险」，以后还能再加选项的标「可再加选项」。":
+    "Each row is an event: its number of markets, the leading outcome and its price, the set-sum gap, and the whole event's 24-hour volume, open interest, liquidity and earliest end. Under the name: the category, a “Neg-risk” tag on negative-risk events and “Open to new outcomes” on events that can still add outcomes.",
+  "领先：负风险事件（几个互斥的结果，至多一个是 Yes）是展示价最高的那个结果；别的事件是表里 24 小时成交最大的那个市场价格高的一边，几个市场的事件下面再写是哪个市场。":
+    "Leading: for a negative-risk event (several mutually exclusive outcomes, at most one resolves Yes), the outcome with the highest displayed price; for other events, the higher-priced side of the market with the most 24-hour volume in the table, with that market named underneath when the event has several.",
+  "加总偏离：负风险事件把每个结果的 Yes 按卖一买齐、按买一卖齐，和 $1 差多少，扣过每个结果的吃单手续费，取大的那一边。和尾盘年化与加总偏离页是同一份读数。":
+    "Set sums: how far buying every outcome's Yes at the ask, or selling every one at the bid, lands from $1 in a negative-risk event, after each outcome's taker fee, keeping the larger side. It is the same reading as the Endgame yield & set sums page.",
+  "点表头换排序，默认按事件的 24 小时成交从大到小；工具条上的搜索框搜事件名、市场名和 slug。搜索词和排序都写在地址里。":
+    "Click a header to change the sort; by default events sort by 24-hour volume, largest first. The search box on the toolbar matches event names, market names and slugs. The search and the sort are written into the address.",
+  "顶栏下面的筛选条这一页只管品类和只看自选：事件里有一个市场在自选里就列出来；时间窗和最小金额这一页没有。":
+    "On this page the filter bar under the top bar sets only the category and “Watchlist only”: an event is listed when one of its markets is on your watchlist. There is no window or minimum size here.",
+  "点事件名在新标签页打开事件页，那里是这个事件每个市场的价格和盘口。页面每 60 秒自己刷新。":
+    "Click an event name to open its event page in a new tab, with every market's price and order book. The page refreshes itself every 60 seconds.",
+  "口径：表里是最近一轮行情快照（24 小时成交最大的 1,000 个市场，每 5 分钟一轮，不含短周期盘）里至少有一个市场的事件。24 小时成交、未平仓量、流动性是 Polymarket 给的整个事件的数，含不在表里的市场。":
+    "Scope: the table holds every event with at least one market in the latest market snapshot (the 1,000 markets with the most 24-hour volume, refreshed every 5 minutes, without short-window markets). 24-hour volume, open interest and liquidity are Polymarket's figures for the whole event, including markets not in the table.",
+  "市场数：负风险事件有整组加总的，是那一组还开着的结果数（下面一行写表里有几个）；别的只数进了行情快照的市场，事件里更冷门的市场不算。":
+    "Markets: for a negative-risk event with a set sum, the number of outcomes still open in that set (the line below says how many are in the table); otherwise only markets in the market snapshot count, and the event's quieter markets are left out.",
+  "加总只看最优价，那一档的量可能很少；没有买一的结果按 0 算，所以卖齐是下限。整组读数是本站每 10 分钟读一次的（成交最大的 150 个负风险事件），只用 30 分钟以内的；别的负风险事件这一列是「—」，领先的也只在表里的市场里挑。":
+    "The sums use only best prices, and there may be little size at them; outcomes with no bid count as 0, so sell all is a lower bound. Full-set readings come from this site every 10 minutes (the 150 negative-risk events with the most volume), and only those from the last 30 minutes are used; other negative-risk events show “—” in that column, and their leader is picked from the markets in the table only.",
 };

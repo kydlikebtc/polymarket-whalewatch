@@ -306,7 +306,7 @@ they are a sample, not a census.
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
-`yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts`
+`yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -780,6 +780,24 @@ watchlist in the browser (`app/yield/yieldView.ts`). `/api/yield` takes no param
 response; its ETag leaves out the build time, but seconds to the end and annualized rates move with every read, so a
 304 is rare. Display and research data only: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
+`eventsBoard.ts` (2026-11-11) is the read layer of `/events`, the events board (G24 of the plan): one row per event,
+from local tables only. An event is listed when the newest round of `market_latest` (rows seen within two rounds of the
+newest, short-window markets left out) holds at least one of its markets. Its 24-hour volume, open interest and
+liquidity are gamma's figures for the whole event, which every snapshot row carries (`event_vol24`, `event_oi`,
+`event_liq`, taken from the newest row); with no event figure the volume and the liquidity fall back to the sum of the
+listed markets, but open interest does not, since a negative-risk market's own reading moves with its price. The
+leader of a negative-risk event is the outcome with the highest displayed price: from the event's `neg_risk_sum` row
+when one was read within 30 minutes (the group with the most outcomes when an event has more than one), and otherwise
+from its listed markets only, flagged `partial`. Any other event's leader is the higher-priced side of its listed
+market with the most 24-hour volume. The market count is the set's open outcomes when there is a set row (never less
+than the listed markets) and the listed markets otherwise, so a quiet market outside the top 1,000 is not counted. The
+set sum is passed through for the page to compute the after-fee gap with `sumEdges`, the same as `/yield`; a
+non-negative-risk event never takes one. The earliest end among the listed markets is the event's end. Each row also
+carries its markets' condition ids (watchlist only matches an event with any watched market, in the browser) and one
+lower-cased string of the event title, its slug, the market titles and the leading outcome for the search box, which
+uses the same token rule as `/markets`. `/api/events` takes no parameters and serves one 30-second packed response;
+its ETag leaves out the build time and nothing else moves between snapshot rounds, so the page's 60-second polls get
+304s. Display and research data only.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1123,13 +1141,14 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Seven routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Eight routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
 400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
 category page), `/api/heatmap` (about 85 KB, 19 KB gzipped for all categories; 40 to 65 KB, 7 to 13 KB gzipped
-for one) and `/api/yield` (about 115 KB, 21 KB gzipped, for 184 endgame markets and 26 sets in a seeded database:
-roughly 0.55 KB a row). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+for one), `/api/yield` (about 115 KB, 21 KB gzipped, for 184 endgame markets and 26 sets in a seeded database:
+roughly 0.55 KB a row) and `/api/events` (about 410 KB, 79 KB gzipped, for 594 events over 964 markets in a seeded
+database with random condition ids; the ids, which barely compress, are about a third of the gzipped bytes). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1327,7 +1346,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap` and `/api/yield` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield` and `/api/events` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 
