@@ -284,7 +284,7 @@ export default function CategoryIndexPage() {
                 {r.top.title || r.top.conditionId}
               </a>
               {/* 两段各自不折开,窄的时候只在中间换行。 */}
-              <span className="cell-sub">
+              <span className="cell-sub cat-top__sub">
                 <span className="cat-nowrap">
                   {namedOutcome(r.top.outcome0)
                     ? `${namedOutcome(r.top.outcome0)} ${priceCents(r.top.price)}`
