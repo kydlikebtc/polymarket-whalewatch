@@ -304,7 +304,7 @@ they are a sample, not a census.
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
-`overviewRules.ts` · `whaleFeed.ts`
+`overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -638,6 +638,25 @@ its own meaning of time and amount, written in the file header. The feed filters
 floors, looks back 24 hours and returns at most 60 rows, with a flag when older ones were left out. Every row is
 already public on another page. `/api/whale-feed` takes only the listed kinds and floors (anything else is a 400,
 not a silent default) and caches each combination for 15 seconds.
+`siteSearch.ts` (2026-11-10) is the read layer of the top-bar search. `buildSearchIndex` reads the latest round of
+`market_latest` (the 1,000 markets of the 5-minute snapshot), groups those markets by event, and lists the wallets
+a search by the start of an address may name: the pool (`smart_wallets`, by score), then the candidates with
+evidence in the last 30 days. `searchIndex` is a pure function over that index. Every word of the query has to
+appear in a market's title, its event's title or one of the two slugs; a `0x` word of four or more digits may be
+the start of a conditionId instead. The conditionId is not searched as text: it is 64 hex digits, and words such
+as "fed" or "ace" turn up inside it by chance. That one rule is `marketMatchesTokens` in `searchRules.ts`, and the
+filter box of `/markets` uses it too, so the panel's "see all N" row lands on N rows. Markets that are not
+short-window rank first, then titles that hold the whole query as a phrase, then 24-hour volume. A search returns
+at most 4 events (an event is listed only when the table holds two or more of its markets), 8 markets with the
+total that matched, and 5 wallets. `/api/search` keeps one index in process for 30 seconds and answers each
+keystroke from memory in about 5 ms: no database read per request and no upstream request, and the wallet list
+never leaves the server except as the few addresses that matched.
+`searchRules.ts` imports nothing and is shared with the browser. Besides the limits it holds
+`classifySearchInput`, which decides, without any request, what a pasted string is: a wallet address, a
+conditionId, a Polymarket event link, a link to this site, a Polymarket link to a single market (which carries only
+a slug and needs one upstream lookup), a profile link that carries only a username, or search words. The page a
+recognized string opens is always rebuilt from the recognized pieces, and an id that came back from an API is
+validated again before it goes into a path. Pasted text is never used as an address.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -990,7 +1009,7 @@ crawler taking thousands of pages a day would otherwise exhaust the same API bud
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (26 files: 25 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (27 files: 26 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1180,7 +1199,8 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often).
+often). `/api/search` is local too and its responses are small, but one visitor typing sends a request at every
+pause, so its limiter is wider: 240 a minute per IP, 2,400 globally.
 
 `/` is the dashboard since 2026-11-10, and the large-trade scanner that used to be the home page is `/trades`. A
 link to the old home page that carries a scanner filter (`/?minUsd=50000&hours=6`) is answered with a 307 to the
@@ -1195,6 +1215,27 @@ Every page also reads `/api/health` once a minute while its tab is in the foregr
 That reading is the evidence behind the top-bar dot: green only while the trade-scanning loop (`alert`) is on
 schedule, amber when it is behind, grey when there is no fresh reading (`app/engineLive.ts`). It is one point
 read of the heartbeat table per visitor per minute, and a hidden tab does not ask.
+
+Search is in the top bar of every page since 2026-11-10 (`app/search/`): a button shaped like an input that opens
+a panel on a click, on `/` or on `Ctrl+K`. What the visitor pastes or types is classified in the browser
+(`lib/searchRules.ts`). A recognized address, conditionId or event link opens its page with no request at all;
+search words go to `/api/search`, debounced, and the panel keeps the last 60 answers for 30 seconds; a link to a
+single market calls `/api/market/resolve` once, and only when the visitor presses Enter. That route says
+`notFound: true` when Polymarket answered and has no such market, so the panel can tell "no such market" from "the
+lookup failed" and offer a retry only for the second. The paste page `/market` is no longer in the nav, since
+search does the same job from every page, but it keeps its address.
+
+Every page has its own title, description and canonical (2026-11-10). Most page bodies are client components and
+cannot export metadata, so until then 20 pages shared the root layout's title and its canonical `/`, which tells a
+search engine that each of them is a copy of the home page. Each such page directory now holds a `layout.tsx` that
+only exports `pageMetadata("/path")`, with the text in one file, `app/pageMeta.ts`. `app/pageMeta.test.ts` walks
+`app/` and fails when a page has neither its own metadata (with a canonical) nor that layout, when a sitemap page
+has no entry or is marked noindex, or when an entry is unused. `/manage`, `/me` and `/updown` are noindex. Two
+details of Next's shallow metadata merge shaped it. A layout that sets `title` as a plain string replaces the root
+layout's title template for the routes below it, so `pageMetadata` returns the title with the template
+(`/market/[conditionId]` sits below `/market`). And the root layout's `openGraph` is inherited by every page, so
+it no longer carries `url`: with it, every page's `og:url` named the home page, and a scraper that treats `og:url`
+as the canonical address fetched the home page's card instead.
 
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap. The
 one way in from every page is the top-bar clock, which links to it (2026-11-10).

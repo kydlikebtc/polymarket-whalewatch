@@ -127,7 +127,11 @@ const summaryLine = (r: StorageRunSummary | null): MeasureTick => ({
  */
 export function createStorageMeasurer(deps: MeasurerDeps) {
   const clock = deps.nowSec ?? (() => Math.floor(Date.now() / 1000));
-  const inline = deps.inline ?? ((db: DB) => maybeMeasureStorage(db));
+  // 进程内量也用同一个钟:不传的话它自己看系统时间,和上面「今天量过了没有」问的可能
+  // 不是同一天。线上两边本来都是系统时间,没有差别;有差别的是给了假钟的测试 —— 那条
+  // 测试只在假钟那一天(2026-11-10)碰巧是绿的,过了那天就红。
+  const inline =
+    deps.inline ?? ((db: DB) => maybeMeasureStorage(db, { nowSec: clock }));
   let failDay = "";
   let failures = 0;
   let running = false;

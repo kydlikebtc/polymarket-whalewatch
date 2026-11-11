@@ -127,8 +127,31 @@ describe("filterRows", () => {
     expect(q("nba-lal")).toEqual([cid(2)]);
     expect(q("event 3")).toEqual([cid(3)]);
     expect(q(cid(2))).toEqual([cid(2)]);
+    expect(q(cid(2).toUpperCase().replace("0X", "0x"))).toEqual([cid(2)]);
     expect(q("   ")).toEqual([cid(1), cid(2), cid(3)]);
     expect(queryTokens("  Fed   CUT ")).toEqual(["fed", "cut"]);
+  });
+
+  it("市场 id 不当普通文字搜:「fed」不会带出 id 里碰巧有这三个字母的市场;0x 开头的半截按开头找", () => {
+    const withFedInId = "0x" + "fed".padStart(64, "0");
+    const more = [
+      ...rows,
+      {
+        ...rows[1],
+        conditionId: withFedInId,
+        slug: "nba-okc",
+        title: "Thunder",
+      },
+    ];
+    const q = (s: string) =>
+      ids(filterRows(more, { ...DEFAULT_FILTERS, q: s }, none));
+    expect(q("fed")).toEqual([cid(1)]);
+    expect(q("0x0000")).toEqual([cid(1), cid(2), cid(3), withFedInId]);
+    expect(q("0x0000 thunder")).toEqual([withFedInId]);
+    // 不到 4 位的半截不算(「0x0」能配上一大半市场)。
+    expect(q("0x0")).toEqual([]);
+    // 开头才算,中间的不算。
+    expect(q("0x0fed")).toEqual([]);
   });
 
   it("只看自选", () => {

@@ -25,6 +25,8 @@ import { NAV, type NavEntry, type NavItem } from "./nav";
 import { iconTip } from "./glossary";
 import { useLang } from "./i18n";
 import { useSession } from "./session";
+import { SearchEntry } from "./search/SearchEntry";
+import { lockPageScroll } from "./scrollLock";
 import { ThemeInline, ThemeMenu } from "./theme";
 import { liveState } from "./engineLive";
 import { useEngineLive } from "./useEngineLive";
@@ -294,12 +296,11 @@ function NavSheet({
     };
     document.addEventListener("keydown", onKey);
     // 抽屉开着时锁住页面滚动:否则在抽屉上滑动会把下面的页面一起拖走。
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll();
     panelRef.current?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      unlock();
     };
   }, [onClose]);
   return (
@@ -386,8 +387,11 @@ export function TopNav() {
           </span>
           WhaleWatch
         </span>
-        {/* 导航右靠（设计稿：字标居左，导航与右侧 chrome 连成一片） */}
-        <span style={{ flex: 1 }} />
+        {/* 导航右靠（设计稿：字标居左，导航与右侧 chrome 连成一片）。字标和导航之间
+            那段空当给搜索入口（2026-11-10），有多宽用多宽；抽屉档它排到菜单钮左边，
+            空当改由 .topbar__gap 撑开。打开搜索时把抽屉收起来。 */}
+        <SearchEntry onOpen={closeMenu} />
+        <span className="topbar__gap" aria-hidden />
         <div className="topbar__nav">
           {NAV.map((entry) =>
             "items" in entry ? (

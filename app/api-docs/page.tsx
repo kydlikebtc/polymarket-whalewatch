@@ -52,6 +52,8 @@ export const metadata: Metadata = {
   title: "Signals API — 接入文档",
   description:
     "WhaleWatch 信号 API 的接入说明：鉴权、tier 语义、响应结构、数据类型与格式、失败语义与拉取频率。",
+  // canonical 要自己写:不写就沿用根布局的「/」。
+  alternates: { canonical: "/api-docs" },
   // 内部对接文档,不进搜索索引。
   robots: { index: false, follow: false },
 };

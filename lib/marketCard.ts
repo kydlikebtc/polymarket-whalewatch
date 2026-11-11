@@ -294,6 +294,14 @@ export type ResolveResult =
     }
   | { kind: "error"; message: string };
 
+/**
+ * 上游答了、但这个 slug 既不是市场也不是事件时的那句话(机器人原样发给用户)。
+ * 别的 error 是取数失败。/api/market/resolve 据此多答一个 notFound,搜索面板好分清
+ * 「没有这个市场」和「没查成」。
+ */
+export const RESOLVE_NOT_FOUND =
+  "未找到该市场——请发送 Polymarket 市场链接、market slug 或 conditionId";
+
 export async function resolveMarketInput(
   input: string,
   /** 测试用;默认走 lib/gammaClient 的取数(keyset 先、旧路由兜底)。 */
@@ -344,11 +352,7 @@ export async function resolveMarketInput(
         eventSlug: typeof event?.slug === "string" ? event.slug : parsed.value,
       };
     }
-    return {
-      kind: "error",
-      message:
-        "未找到该市场——请发送 Polymarket 市场链接、market slug 或 conditionId",
-    };
+    return { kind: "error", message: RESOLVE_NOT_FOUND };
   } catch (e) {
     return {
       kind: "error",
