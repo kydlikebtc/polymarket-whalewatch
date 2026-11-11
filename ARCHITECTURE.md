@@ -315,7 +315,8 @@ they are a sample, not a census.
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
-`officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts`
+`officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
+`flowBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -564,7 +565,14 @@ $10,000 and $50,000 lines of the hours already stored are filled in from buckets
 same fills; an hour with no row in those buckets had none). The $100,000 and $1,000,000 lines stay NULL for those
 hours, since nothing split there before; a reader treats a NULL line as not split, never as 0. An hour that is
 already final is not recomputed, so after an upgrade the two upper lines start with the first hour the new code
-recomputes (the hour in progress, or the one before it during the first 10 minutes of an hour). `series_flow_1h` is
+recomputes (the hour in progress, or the one before it during the first 10 minutes of an hour). For the money-flow
+page (step ⑧, the same day) each row also keeps the taker-buy dollars of the $2,000, $10,000 and $50,000 lines (`buy`,
+`buy_10k`, `buy_50k`; the sells are the line's dollars minus its buys, not stored) and the site-wide fills, dollars
+and buys of the smart-money and fresh-wallet overlays, buckets 4 and 5 (`smart_fills`, `smart_usd`, `smart_buy`,
+`fresh_*` likewise), so the page's 30 days of hourly bars read one row an hour instead of every market's buckets.
+These nine columns are added to an older file in place too, and the hours already stored get them in one pass over
+`series_flow_1h`: the same fills, summed from rows rounded one by one, so a total can be a dollar or two off `usd`.
+`series_flow_1h` is
 clustered `(ts, market_id, bucket)` with no secondary index (a market's history is
 one primary-key seek per hour), 22 to 28 bytes a row measured (fewer when most of the four amounts are 0), kept
 400 days and pruned from the head, one day per round that finalizes an hour.
@@ -879,6 +887,32 @@ The browser reads each pair with the same `oiReading` lines as Market Pulse's da
 hands, money out), adds them up by category and applies the category and watchlist filters. `/api/oi` takes no
 parameters and serves one 30-second packed response; its ETag leaves out the time of the read, so the page's
 60-second polls get 304s until a reading changes. Display and research data only.
+
+`flowBoard.ts` (2026-11-11) is the read layer of `/flow`, the money-flow page (G14 and G15 of the plan), local tables
+only: the hourly whale-flow buckets and the newest smart-money holdings snapshot. It takes the site filter's window
+(1, 4 or 24 hours, 7 days) and minimum size ($2,000, $10,000 or $50,000; the route answers 400 to anything else)
+and ends at the newest hour read in full, like `whaleFlow.ts`; the reading is stale when that end is more than 90
+minutes old. The site-wide part reads `series_flow_hour` once, every hour since recording began (one row an hour,
+under 10,000 for the 400 days kept), and sums three things from it: the window's taker buys, sells and fills for the large
+trades of the chosen line and for the two overlays, which always count fills of $2,000 or more, with the window's
+hours split into read, `before` (older than the first stored hour) and `missing` (not read in full), so the page
+prints lower bounds; the last 30 days hour by hour (720 cells) for the chart; and every UTC day since recording
+began, each with how many of its hours were read in full. The browser folds the hourly cells into the visitor's own
+days for the 30-day view (`app/flow/flowView.ts`); a period with an hour not read in full, a part before recording
+began, or not over yet is drawn lighter as a lower bound. The market part lists the newest snapshot round's markets
+(short-window ones excepted, the 1,000 most traded), each with the buys and sells of both outcomes in the window
+for the three layers from `series_flow_1h` (hours read in full only, buckets from the chosen line up, 4 and 5) and
+its two sides in the holdings snapshot (`readBoardSmart`, shared with `/markets`; null when the snapshot is more than
+3 hours old); a market with neither is left out. A market's fills from before its dictionary `first_seen` sit in the
+outside-the-dictionary row (id 0) and cannot be told apart, so each row carries how many of the window's hours it
+covers. What the list leaves out is summed into three groups, dictionary markets no longer in the round, id 0 and
+the short-window markets (id -1), which close the category table to the site-wide total. Buy and sell are what the
+taker did; buying the first outcome and selling the second count as flow toward the first. Category and the
+watchlist are applied in the browser, and the watchlist is never sent. The 多空比 view's top-100 holders column is
+the one upstream read on the page, on demand per row through the market card's holders route (two requests, its
+2-minute cache and its limiter). `/api/flow` serves one 30-second packed response per window and minimum (12 at
+most); its ETag leaves out the time of the read, so the page's 60-second polls get 304s between recomputations of
+the buckets. Display and research data only: nothing here writes alerts or reaches the score, the signals or a push.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1222,7 +1256,7 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Ten routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Eleven routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
 400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
@@ -1233,13 +1267,13 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added) and `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series) and `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (35 files: 34 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (36 files: 35 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.
@@ -1382,7 +1416,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   them empties what is drawn from them and restarts the 3-day gate on the `/manage` health tab, and changes no
   published number.
 - `series_flow_1h`, `series_flow_hour` — the hourly whale-flow buckets (kept 400 days) and the record of how far
-  each hour was read, with the site-wide lines above $10,000, $50,000, $100,000 and $1,000,000. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
+  each hour was read, with the site-wide lines above $10,000, $50,000, $100,000 and $1,000,000, the taker buys of the
+  three filter lines and the smart-money and fresh-wallet totals. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
   be computed again. Display and research only: losing them empties what is drawn from them and changes no
   published number.
 - `settle_wipeout`, `settle_wipeout_loser` — the settlement wipe-out record: one row per settled market with what
@@ -1433,7 +1468,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales` and `/api/oi` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi` and `/api/flow` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

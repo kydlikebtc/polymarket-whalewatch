@@ -5262,3 +5262,96 @@ button.heat__group-head:focus-visible {
     white-space: normal;
   }
 }
+
+/* 资金流向页(/flow,Coinglass 方向第三期 ⑧)。全站买卖走势一张宽图(买入朝上、卖出朝下
+   的对开柱,app/charts/FlowBars.tsx),上面一条标题加两个切换(看哪一层、看多久),放不下就
+   折行。按品类那张表借首页的品类表(.cat-table),表脚是没列进市场表的几份和全站合计,上面
+   一道线;手机上收掉聪明钱、新钱包两列。市场表上面一条看法切换(资金流向 / 多空比)。 */
+.fl-chart {
+  margin-bottom: var(--s-5);
+}
+.fl-chart__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+.fl-chart__title {
+  margin: 0;
+  font-size: var(--t-md);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  color: var(--ww-text);
+}
+.fl-chart__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.fl-chart > .ov-panel > .ov-panel__body {
+  padding-bottom: var(--s-3);
+}
+.fl-cats {
+  margin-bottom: var(--s-5);
+}
+.fl-cat-table tfoot td {
+  border-bottom: 0;
+  color: var(--ww-text-muted);
+}
+.fl-cat-table tfoot tr:first-child td {
+  box-shadow: inset 0 1px 0 var(--ww-border);
+}
+.fl-cat-table tfoot .fl-cat-table__total td {
+  box-shadow: inset 0 1px 0 var(--ww-border);
+  font-weight: 500;
+  color: var(--ww-text);
+}
+.fl-views {
+  margin-bottom: var(--s-4);
+}
+@media (max-width: 640px) {
+  .fl-chart,
+  .fl-cats {
+    margin-bottom: var(--s-4);
+  }
+  .fl-cat-table__wide {
+    display: none;
+  }
+  /* 收掉两列以后,看得见的最后一列是净买入:右边距补回面板的那一档。市场数挪到品类名
+     下面一行。 */
+  .fl-cat-table th:nth-child(4),
+  .fl-cat-table td:nth-child(4) {
+    padding-right: var(--s-4);
+  }
+  .fl-cat-table .cat-table__n {
+    display: block;
+    margin-left: 0;
+    white-space: normal;
+  }
+}
+@media (max-width: 400px) {
+  .fl-chart__tools .ds-segmented > button,
+  .fl-views .ds-segmented > button {
+    padding: 0 var(--s-2);
+  }
+  /* 四列在 320px 上(英文表头更长)放不下:表头可以折行,数字列的左右边距收窄。 */
+  .fl-cat-table th {
+    white-space: normal;
+    vertical-align: bottom;
+  }
+  .fl-cat-table th,
+  .fl-cat-table td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+  .fl-cat-table th:first-child,
+  .fl-cat-table td:first-child {
+    padding-left: var(--s-4);
+  }
+  .fl-cat-table th:nth-child(4),
+  .fl-cat-table td:nth-child(4) {
+    padding-right: var(--s-3);
+  }
+}

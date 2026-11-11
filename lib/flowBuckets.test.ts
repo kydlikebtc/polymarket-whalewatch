@@ -270,11 +270,13 @@ describe("aggregateHourFlows", () => {
       plainCtx,
     );
     expect(flows.fills).toBe(5);
+    // 买入是各条线里主动买的那几笔:$10,000 那笔是卖。
+    expect(flows.buy).toBe(1_412_000.5);
     expect(flows.lines).toEqual([
-      { fills: 4, usd: 1_420_000.5 },
-      { fills: 3, usd: 1_410_000.5 },
-      { fills: 2, usd: 1_350_000.5 },
-      { fills: 1, usd: 1_250_000.5 },
+      { fills: 4, usd: 1_420_000.5, buy: 1_410_000.5 },
+      { fills: 3, usd: 1_410_000.5, buy: 1_410_000.5 },
+      { fills: 2, usd: 1_350_000.5, buy: 1_350_000.5 },
+      { fills: 1, usd: 1_250_000.5, buy: 1_250_000.5 },
     ]);
     // 前两条线就是 2、3 档的下限。
     const inBuckets = (min: number) =>
@@ -303,6 +305,33 @@ describe("aggregateHourFlows", () => {
     // 合计只数 1–3 档。
     expect(r.fills).toBe(2);
     expect(r.usd).toBe(15_000);
+    // 聪明钱那一层另有一份全站合计。
+    expect(r.smart).toEqual({ fills: 1, usd: 12_000, buy: 12_000 });
+    expect(r.fresh).toEqual({ fills: 0, usd: 0, buy: 0 });
+  });
+
+  it("两层的全站合计:买入只加主动买的,卖出不算进买入", () => {
+    const at = H3 + 100;
+    const r = aggregateHourFlows(
+      [
+        trade({ ts: at, usd: 3_000, wallet: W1 }),
+        trade({ ts: at, usd: 20_000, wallet: W1, side: "SELL", outcome: 1 }),
+        trade({ ts: at, usd: 5_000, wallet: W2, market: 2 }),
+        trade({ ts: at, usd: 7_000, wallet: W2, side: "SELL" }),
+        trade({ ts: at, usd: 9_000, wallet: W3 }),
+      ],
+      H3,
+      H3 + HOUR_SEC,
+      {
+        ...plainCtx,
+        isSmart: (w) => w === W1 || w === W3,
+        firstTsOf: (w) => (w === W2 || w === W3 ? at - DAY_SEC : undefined),
+      },
+    );
+    expect(r.smart).toEqual({ fills: 3, usd: 32_000, buy: 12_000 });
+    expect(r.fresh).toEqual({ fills: 3, usd: 21_000, buy: 14_000 });
+    expect(r.buy).toBe(17_000);
+    expect(r.usd).toBe(44_000);
   });
 
   it("新钱包:第一笔活动在这笔成交之前 7 天以内才算;不知道的不算", () => {
@@ -507,6 +536,58 @@ describe("runFlowBuckets", () => {
         lines: [1, 1_000_000, 1, 1_000_000, 1, 1_000_000, 1, 1_000_000],
       },
     ]);
+    db.close();
+  });
+
+  it("每小时的流水带上三条线的买入和两层的合计(整美元)", async () => {
+    const db = openDb(":memory:");
+    dictMarket(db, 1);
+    const now = H3 + 20 * 60;
+    await run(
+      db,
+      [
+        trade({ ts: H1 + 60, usd: 3_000.4 }),
+        trade({ ts: H1 + 70, usd: 12_000, side: "SELL" }),
+        trade({ ts: H1 + 80, usd: 60_000.6, wallet: W2 }),
+        trade({ ts: H1 + 90, usd: 4_000, wallet: W2, side: "SELL" }),
+        trade({ ts: H1 + 95, usd: 2_500, wallet: W3 }),
+      ],
+      now,
+      {
+        effectiveSinceSec: H1,
+        smart: new Map([
+          [W2, { score: 80, isMarketMaker: false } as unknown as SmartTag],
+          // 做市商不算聪明钱。
+          [W3, { score: 90, isMarketMaker: true } as unknown as SmartTag],
+        ]),
+      },
+    );
+    const row = db
+      .prepare(
+        `SELECT usd, buy, buy_10k, buy_50k, smart_fills, smart_usd, smart_buy,
+                fresh_fills, fresh_usd, fresh_buy
+           FROM series_flow_hour WHERE ts = ?`,
+      )
+      .get(H1);
+    expect(row).toEqual({
+      usd: 81_501,
+      buy: 65_501,
+      buy_10k: 60_001,
+      buy_50k: 60_001,
+      smart_fills: 2,
+      smart_usd: 64_001,
+      smart_buy: 60_001,
+      // wallet_age 里没有这几个钱包:新钱包一笔都认不出来,是 0。
+      fresh_fills: 0,
+      fresh_usd: 0,
+      fresh_buy: 0,
+    });
+    // 没有成交的小时也是读全了的:全是 0,不是 NULL。
+    expect(
+      db
+        .prepare("SELECT buy, smart_fills FROM series_flow_hour WHERE ts = ?")
+        .get(H2),
+    ).toEqual({ buy: 0, smart_fills: 0 });
     db.close();
   });
 

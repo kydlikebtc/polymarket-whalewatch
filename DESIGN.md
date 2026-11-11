@@ -598,6 +598,61 @@ geometry in `levelGeometry.ts` (tested).
   With no reading at all, the figures print `—` with the reason and each chart and table says what it is waiting
   for.
 
+## Money flow (`app/flow/`)
+
+`/flow` is where large-trade money goes, top to bottom: four figures, the site-wide buys and sells (one chart), a
+table by category and a table of markets with two views. The numbers come from `/api/flow` (`lib/flowBoard.ts`);
+the sums, shares, sorts, address and chart periods are `flowView.ts` (pure and tested), and the chart is
+`app/charts/FlowBars.tsx` with its geometry in `flowBarsGeometry.ts` (tested).
+
+- **Four figures.** 大单买卖 {w} is the window's taker buys plus sells of the filter bar's minimum size and up, with
+  the floor and the fill count under it; 大单买入占比 {w} is the buys' share of that, with the gap in dollars
+  (买入比卖出多 / 卖出比买入多); 聪明钱净买入 {w} and 新钱包净买入 {w} are buys minus sells of the two overlays, toned
+  green or red (flat under 50¢), with their buys, sells and fills under them. A window with an hour not read in
+  full prints `≥` on the dollar figures, and an amber callout says how many hours are missing; another amber
+  callout says when the newest whole hour is more than 90 minutes old, and a neutral one when the window starts
+  before this site began recording.
+- **The chart is buys up, sells down, one scale.** Each period is one bar pair from a zero line: buys in the up
+  green above, sells in the down red below, on one symmetric scale (the larger of the two sides), with 买入 and 卖出
+  in the axis gutter between the scale labels rather than under the plot, where they ran into the first date. Two
+  segmented controls in the section head pick the layer (大单 / 聪明钱 / 新钱包; the title names the layer and its
+  floor, the minimum size for 大单 and $2,000 for the overlays) and the span (近 24 小时 and 近 7 天 an hour a bar,
+  近 30 天 a day a bar in the visitor's own days, 全部 a UTC day a bar once there are more than 30 days), kept in
+  component state and not in the URL; it opens on 近 24 小时 until there are 3 days of records, then on 近 7 天. The
+  7-day view labels each local midnight, skipping one that would sit closer than 48 px to the next. An hour not read
+  in full has no bar (a gap, not 0); a period that is only a lower bound, with an hour not read in full, a part
+  before recording began or not over yet, is drawn at 45 % opacity and the legend says what lighter means. The
+  summary above the plot gives the span's buys and sells, the buy share, fills, the gap, how many periods had more
+  buying than selling and how many hours are missing.
+- **Hover and keys pick a period.** Moving over the plot, or the arrow keys once it has focus, shades that period at
+  6 % ink and shows a tooltip: the period (到 HH:MM for the last day), buys and sells, the gap, the buy share and
+  fills, and why it is a lower bound when it is one; a period with no reading says whether recording had not begun
+  or its hours were not read in full.
+- **The category table is the dashboard's category table, closed to the site total.** `.cat-table` with the blue
+  category name that filters the page (again to clear), the market count and a grey bar of the category's share of
+  the site's large trades; then 大单买卖 {w} with that share under it, 买入占比, 净买入 and the two overlays' net buys
+  (those two go under 640 px; under 400 px the headers wrap and the cell padding narrows so the four columns fit
+  320 px). The footer, in muted text above a rule, adds what the market table does not list: markets that fell out
+  of the top 1,000, the smaller markets outside the snapshot dictionary and the short-window markets, then 全站 in
+  regular weight, so the rows add up to the site. The table does not follow the category or watchlist filter
+  itself.
+- **The market table has two views.** A segmented control above it switches 资金流向 and 多空比 (`view=ls` in the
+  address; switching resets the sort). 资金流向 lists the markets with fills in the window: price, 大单净流 (flow
+  toward the first outcome minus toward the second, toned, the tooltip giving both sides), 大单买卖 with fills (and
+  只算了 N 小时 for a market that joined the dictionary inside the window), 买入占比, buys and sells (off by default)
+  and the two overlays' net flow; sorted by 大单买卖, largest first. 多空比 lists every market with fills or
+  smart-money holdings: the pool's holdings on each side with wallet counts, the share on the first outcome by
+  value (by wallets under it), the large-trade flow's share toward the first outcome, and the top 100 holders on
+  each side, which is read only when the visitor presses 读取 on that row (读取中…, 读得太勤了 when rate-limited, 没读到
+  with 重试 otherwise); a read stays on the page until it is reloaded. Shares are percentages of the first outcome
+  (the one in the price column), never colours. `—` is no reading, and the footer says what was missing.
+- **What the filter bar does here.** 时间窗 sets the window of the figures, the category table and the market table,
+  not the chart, which has its own control; 最小金额 sets the large-trade layer everywhere, the chart included, but
+  not the two overlays, which always count fills of $2,000 or more; 品类 and 只看自选 narrow the market table only.
+  The caveat on the bar says all of this.
+- **Empty says so.** With no hour read in full, the figures print `—` with 还没有读全的小时 and the chart and the
+  market table say what they are waiting for; the 多空比 view still lists the holdings.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or

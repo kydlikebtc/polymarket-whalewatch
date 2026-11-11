@@ -60,6 +60,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Money still sitting in Polymarket: site-wide open interest and the PUSD supply over time with each day's net change, and which of the 500 most traded markets take money in or out, and whether it is new money or just changing hands. 全站未平仓量和 PUSD 总量的走势与每天的净变化,前 500 个市场是新钱进场还是只是换手。",
   },
+  "/flow": {
+    title: "Money flow — 资金流向",
+    description:
+      "Where large Polymarket trades send money: site-wide taker buys and sells by hour and day, what smart money and fresh wallets are buying or selling, net flow by category and market, and each market's long/short split by smart-money holdings, large-trade flow and top holders. 全站大单的主动买卖走势,聪明钱和新钱包在买还是卖,各品类、各市场的净流向和多空比。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:

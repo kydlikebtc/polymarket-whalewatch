@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  flowBarsGeometry,
+  thinTicks,
+  type FlowBarsLayout,
+} from "./flowBarsGeometry";
+
+const L: FlowBarsLayout = {
+  width: 220,
+  plotH: 100,
+  padL: 10,
+  padR: 10,
+  padT: 10,
+  axisH: 16,
+};
+
+describe("flowBarsGeometry", () => {
+  it("买入从零线往上、卖出往下,两边同一个刻度", () => {
+    const g = flowBarsGeometry(
+      0,
+      100,
+      [
+        { t0: 0, t1: 50, buy: 200, sell: 100 },
+        { t0: 50, t1: 100, buy: 50, sell: 400 },
+      ],
+      L,
+    );
+    expect(g.top).toBe(10);
+    expect(g.bottom).toBe(110);
+    expect(g.mid).toBe(60);
+    expect(g.max).toBe(400);
+    expect(g.height).toBe(126);
+    expect(g.bars).toHaveLength(2);
+    const [a, b] = g.bars;
+    // 一段 100 像素宽,柱子最宽 14。
+    expect(a).toEqual({
+      i: 0,
+      x: 53,
+      w: 14,
+      buyY: 35,
+      buyH: 25,
+      sellH: 12.5,
+      partial: false,
+    });
+    expect(b).toMatchObject({ i: 1, buyH: 6.3, sellH: 50 });
+    expect(b.buyY).toBeCloseTo(60 - 6.25, 0);
+  });
+
+  it("没读数的段不画;读到了但是 0 的那一边也不画,再少的钱也给一像素半", () => {
+    const g = flowBarsGeometry(
+      0,
+      300,
+      [
+        { t0: 0, t1: 100, buy: null, sell: null },
+        { t0: 100, t1: 200, buy: 0, sell: 1 },
+        { t0: 200, t1: 300, buy: 10_000, sell: 0 },
+      ],
+      L,
+    );
+    expect(g.bars.map((b) => b.i)).toEqual([1, 2]);
+    expect(g.bars[0]).toMatchObject({ buyH: 0, sellH: 1.5 });
+    expect(g.bars[1]).toMatchObject({ buyH: 50, sellH: 0, buyY: 10 });
+  });
+
+  it("一根柱都没有:刻度是 1,不会除以 0", () => {
+    const g = flowBarsGeometry(0, 100, [], L);
+    expect(g.max).toBe(1);
+    expect(g.bars).toEqual([]);
+  });
+
+  it("一段很窄时柱子至少一像素半宽;范围外的段不画", () => {
+    const periods = Array.from({ length: 400 }, (_, i) => ({
+      t0: i,
+      t1: i + 1,
+      buy: 1,
+      sell: 1,
+    }));
+    const g = flowBarsGeometry(100, 400, periods, L);
+    expect(g.bars[0].i).toBe(100);
+    expect(g.bars).toHaveLength(300);
+    expect(Math.min(...g.bars.map((b) => b.w))).toBe(1.5);
+  });
+
+  it("只读到一部分的段照画,标成 partial", () => {
+    const g = flowBarsGeometry(
+      0,
+      200,
+      [
+        { t0: 0, t1: 100, buy: 10, sell: 5, partial: true },
+        { t0: 100, t1: 200, buy: 10, sell: 5 },
+      ],
+      L,
+    );
+    expect(g.bars.map((b) => b.partial)).toEqual([true, false]);
+  });
+});
+
+describe("thinTicks", () => {
+  it("从最后一个往前挑,挤的跳过", () => {
+    // 一段 2 像素:隔 24 段是 48 像素,刚好够;隔 12 段的不够。
+    expect(thinTicks([0, 12, 24, 36, 48], 2, 48)).toEqual([0, 24, 48]);
+    expect(thinTicks([0, 24, 48, 72], 1.9, 48)).toEqual([24, 72]);
+    expect(thinTicks([], 2, 48)).toEqual([]);
+    expect(thinTicks([5], 2, 48)).toEqual([5]);
+  });
+});

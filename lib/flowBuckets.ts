@@ -42,6 +42,14 @@ import { parseSlug } from "./updown/slugs";
 // 笔数和金额(第三期 ⑥b,/whales 的大单金额分档和鲸鱼时段热力读它们)。这几条线是全站的,
 // 不分市场;$100,000 和 $1,000,000 两条只有这里有。
 //
+// 第三期 ⑧(资金流向页)又加了两样,也是全站一小时一个数:
+//   - 主动买入的金额:单笔 ≥ $2,000 的记在 buy,$10,000、$50,000 两条线记在 buy_10k、
+//     buy_50k(全局筛选的三档最小金额)。卖出 = 那条线的金额 − 买入,不另存。
+//   - 聪明钱、新钱包两层(4、5 档)的全站合计:smart_fills / smart_usd / smart_buy,
+//     fresh_ 同理。
+// 它们和逐市场的行是同一次重算写下的同一批成交,只是先加好了:全站走势图一次读几百个
+// 小时,不用每次去加几十万行。
+//
 // 窗口是买、卖两边分开抓的。有一边整个没抓到(sideFailed)时这一轮什么都不写:只有
 // 一边的窗口里另一边全是 0,那不是真的 0。上一轮写下的留着,下一轮再算。
 //
@@ -70,6 +78,14 @@ export const FLOW_HOUR_LINES = [
   { usd: 100_000, key: "100k" },
   { usd: 1_000_000, key: "1m" },
 ] as const;
+
+/**
+ * series_flow_hour 里另记主动买入金额的线(第三期 ⑧):$2,000 那条是 buy 一列,这几条是
+ * buy_<key>。和全局筛选的三档最小金额是同几条线。
+ */
+export const FLOW_HOUR_BUY_LINES = ["10k", "50k"] as const;
+/** series_flow_hour 里另记全站合计的两层(第三期 ⑧):<层>_fills / _usd / _buy。 */
+export const FLOW_HOUR_LAYERS = ["smart", "fresh"] as const;
 
 export const FLOW_BUCKET = {
   small: 1,
@@ -114,13 +130,24 @@ export interface FlowContext {
   firstTsOf: (wallet: string) => number | undefined;
 }
 
-export interface HourFlows {
-  cells: FlowCell[];
-  /** 这一小时计入的成交笔数和金额(1–3 档合计,美元)。 */
+/** 一小时里一批成交的合计:笔数、金额,其中主动买入的金额(美元)。 */
+export interface FlowTotal {
   fills: number;
   usd: number;
-  /** FLOW_HOUR_LINES 每一条线:单笔不小于它的笔数和金额(美元),顺序同 FLOW_HOUR_LINES。 */
-  lines: { fills: number; usd: number }[];
+  buy: number;
+}
+
+export interface HourFlows {
+  cells: FlowCell[];
+  /** 这一小时计入的成交笔数和金额(1–3 档合计,美元),以及其中主动买入的金额。 */
+  fills: number;
+  usd: number;
+  buy: number;
+  /** FLOW_HOUR_LINES 每一条线:单笔不小于它的笔数、金额和其中的买入,顺序同 FLOW_HOUR_LINES。 */
+  lines: FlowTotal[];
+  /** 聪明钱、新钱包两层(4、5 档)这一小时的全站合计。 */
+  smart: FlowTotal;
+  fresh: FlowTotal;
   /** 结果序号不是 0 / 1、或者金额不是正数,没计入的成交。 */
   skipped: number;
 }
@@ -140,8 +167,16 @@ export function aggregateHourFlows(
     cells: [],
     fills: 0,
     usd: 0,
-    lines: FLOW_HOUR_LINES.map(() => ({ fills: 0, usd: 0 })),
+    buy: 0,
+    lines: FLOW_HOUR_LINES.map(() => ({ fills: 0, usd: 0, buy: 0 })),
+    smart: { fills: 0, usd: 0, buy: 0 },
+    fresh: { fills: 0, usd: 0, buy: 0 },
     skipped: 0,
+  };
+  const tally = (tot: FlowTotal, usd: number, buy: boolean): void => {
+    tot.fills++;
+    tot.usd += usd;
+    if (buy) tot.buy += usd;
   };
   const add = (
     marketId: number,
@@ -175,17 +210,19 @@ export function aggregateHourFlows(
       continue;
     }
     const marketId = ctx.marketIdOf(t);
+    const buy = t.side === "BUY";
     add(marketId, sizeBucket(usd), t, usd);
     out.fills++;
     out.usd += usd;
+    if (buy) out.buy += usd;
     FLOW_HOUR_LINES.forEach((line, i) => {
-      if (usd >= line.usd) {
-        out.lines[i].fills++;
-        out.lines[i].usd += usd;
-      }
+      if (usd >= line.usd) tally(out.lines[i], usd, buy);
     });
     const wallet = t.proxyWallet.toLowerCase();
-    if (ctx.isSmart(wallet)) add(marketId, FLOW_BUCKET.smart, t, usd);
+    if (ctx.isSmart(wallet)) {
+      add(marketId, FLOW_BUCKET.smart, t, usd);
+      tally(out.smart, usd, buy);
+    }
     const firstTs = ctx.firstTsOf(wallet);
     if (
       firstTs != null &&
@@ -193,6 +230,7 @@ export function aggregateHourFlows(
       t.timestamp - firstTs <= newWithin
     ) {
       add(marketId, FLOW_BUCKET.fresh, t, usd);
+      tally(out.fresh, usd, buy);
     }
   }
   out.cells = [...cells.values()].sort(
@@ -334,9 +372,22 @@ export async function runFlowBuckets(
   const lineCols = FLOW_HOUR_LINES.map(
     (l) => `fills_${l.key}, usd_${l.key}`,
   ).join(", ");
+  const buyCols = FLOW_HOUR_BUY_LINES.map((k) => `buy_${k}`).join(", ");
+  const layerCols = FLOW_HOUR_LAYERS.map(
+    (l) => `${l}_fills, ${l}_usd, ${l}_buy`,
+  ).join(", ");
+  const extra =
+    2 * FLOW_HOUR_LINES.length +
+    1 +
+    FLOW_HOUR_BUY_LINES.length +
+    3 * FLOW_HOUR_LAYERS.length;
   const mark = db.prepare(
-    `INSERT OR REPLACE INTO series_flow_hour (ts, through, fills, usd, updated_at, ${lineCols})
-     VALUES (?, ?, ?, ?, ?${", ?, ?".repeat(FLOW_HOUR_LINES.length)})`,
+    `INSERT OR REPLACE INTO series_flow_hour
+       (ts, through, fills, usd, updated_at, ${lineCols}, buy, ${buyCols}, ${layerCols})
+     VALUES (?, ?, ?, ?, ?${", ?".repeat(extra)})`,
+  );
+  const buyLineAt = FLOW_HOUR_BUY_LINES.map((k) =>
+    FLOW_HOUR_LINES.findIndex((l) => l.key === k),
   );
   const writeHour = db.transaction(
     (hour: number, through: number, flows: HourFlows) => {
@@ -360,6 +411,13 @@ export async function runFlowBuckets(
         Math.round(flows.usd),
         now,
         ...flows.lines.flatMap((l) => [l.fills, Math.round(l.usd)]),
+        Math.round(flows.buy),
+        ...buyLineAt.map((i) => Math.round(flows.lines[i].buy)),
+        ...FLOW_HOUR_LAYERS.flatMap((l) => [
+          flows[l].fills,
+          Math.round(flows[l].usd),
+          Math.round(flows[l].buy),
+        ]),
       );
     },
   );
