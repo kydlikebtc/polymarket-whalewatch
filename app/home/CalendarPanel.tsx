@@ -6,7 +6,12 @@ import { count, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { untilText } from "../markets/marketColumns";
 import { catLabelFineT, Tag } from "../ui";
-import { sameLocalDay, type DashLists } from "./overviewView";
+import {
+  sameLocalDay,
+  scopedHref,
+  type DashLists,
+  type PanelScope,
+} from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 未来 24 小时(G25 的预览):要截止的市场和要开赛的比赛,按事件归并;底下是结算进度。
@@ -20,6 +25,7 @@ export function CalendarPanel({
   busy,
   nowSec,
   locale,
+  scope,
 }: {
   lists: DashLists;
   /** 筛了品类或者只看自选:空的时候换一句话说。 */
@@ -27,6 +33,8 @@ export function CalendarPanel({
   busy: boolean;
   nowSec: number;
   locale: string;
+  /** 在品类页上:品类是那一页的,链接带上它(overviewView.ts 的 PanelScope)。 */
+  scope?: PanelScope | null;
 }) {
   const { t } = useLang();
   const cal = l.calendar;
@@ -88,7 +96,7 @@ export function CalendarPanel({
       title={t("未来 24 小时")}
       busy={busy}
       tools={
-        <Link className="ov-more" href="/calendar">
+        <Link className="ov-more" href={scopedHref("/calendar", scope)}>
           {t("往后 7 天")} →
         </Link>
       }
@@ -111,9 +119,13 @@ export function CalendarPanel({
             )}
           </p>
           <p>
-            {t(
-              "列哪些市场跟着顶上筛选条的品类和「只看自选」走；它看的是往后的 24 小时，时间窗和最小金额不管它。",
-            )}
+            {scope
+              ? t(
+                  "只列这个品类的市场；它看的是往后的 24 小时，筛选条上的时间窗和最小金额不管它。",
+                )
+              : t(
+                  "列哪些市场跟着顶上筛选条的品类和「只看自选」走；它看的是往后的 24 小时，时间窗和最小金额不管它。",
+                )}
           </p>
         </>
       }

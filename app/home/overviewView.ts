@@ -100,6 +100,30 @@ export function listsMatch(l: DashLists, f: SiteFilter): boolean {
   );
 }
 
+/**
+ * 品类页(/category/[slug])借用首页这几块的时候:品类是那一页定的,不是筛选条上选的。
+ * links 是这几块「看全部」的链接要带的参数(这个品类,加上筛选条现在的时间窗和最小金额),
+ * 打开总表、日历的时候还是这个品类。在首页是 null:那边的链接不带参数,打开的页面读的是
+ * 访客记着的同一份筛选。
+ */
+export interface PanelScope {
+  links: Array<[key: string, value: string | null]>;
+}
+
+/** 「看全部」链接:path 加上品类页要带的参数,再加上这个链接自己的(排序之类)。 */
+export function scopedHref(
+  path: string,
+  scope: PanelScope | null | undefined,
+  extra: Array<[key: string, value: string | null]> = [],
+): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of [...(scope?.links ?? []), ...extra]) {
+    if (v != null && v !== "") qs.set(k, v);
+  }
+  const s = qs.toString();
+  return s ? `${path}?${s}` : path;
+}
+
 // ---------------------------------------------------------------- 品类资金分布
 
 export interface CategoryRow {

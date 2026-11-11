@@ -38,6 +38,48 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Category boards (「品类看板」)
+
+The second topic page of the Coinglass-direction plan (phase 3, G23). The dashboard's money-by-category table showed
+how much each category traded against a day earlier, and clicking a name narrowed the dashboard to it; there was no
+place for everything about one category at once. Same machine, same process, same SQLite file. No new table and no
+new loop: both pages read what the first batch of this plan records (the 5-minute snapshot, the hourly category
+totals, the flow buckets, the settlement wipe-out record) and the holdings snapshot. Nothing here changes a published
+number, and nothing in it is a signal.
+
+- **Every category in one table.** `/category` lists the categories of the newest snapshot round with their market
+  and event counts, 24-hour volume and its share of the total, and open interest (counted once per event), each
+  against the clock hour 24 hours earlier; how many markets rose and fell over 24 hours (±0.5¢ is flat); large fills
+  over the last 24 whole hours, buys and sells added together, since net flow points at each market's own first
+  outcome and does not add up across markets; the smart-money pool's holdings; and the category's top market. The
+  three largest subcategories are named under each category.
+- **A page per category.** `/category/<name>` (the category in lower case with dashes, so `/category/pop-culture`)
+  has six figures and then, for that category only: movers and volume surge, the markets the pool holds most heavily
+  (the holdings page's ranking), the whale feed, the heat map, the next 24 hours, the markets settled in the last 7
+  days with the losing side's holders and entry cost, its subcategories against a day earlier, and its rows of the
+  all-markets table. A row of categories under the heading switches between them. An address that names no category
+  gets a page that says so, not a 404, since categories come and go.
+- **Honest about coverage.** A market's category is its event's; a market whose event this site never looked up
+  counts in no category. Holdings older than 3 hours are not used, and the page says so. A loser count or cost taken
+  from a full top-100 list is marked ≥, and so is a cost some holders lacked. The settlement record's start and the
+  spans it missed within the week are named under the list.
+- **The filter bar** gives a category page only the window and the minimum size, for the movers, the heat map, the
+  feed and the table. The category comes from the address: switching it on that page does not change the category
+  remembered for the other pages, and the panels' "see all" links carry the category, window and minimum size to
+  `/markets` and `/calendar`.
+- **No upstream cost.** `/api/category` reads the database once every 30 seconds for all categories and serves a
+  packed response per category (2 to 3 KB gzipped), 304 while nothing changed, with the same limiter as the
+  dashboard's routes (60 a minute per IP, 600 globally). The category page's movers, heat map, calendar and table
+  come from `/api/overview?cat=`, the dashboard's own cached route.
+- **Around it.** The pages join the 市场 menu after 全市场总表, the sitemap (the table only, since categories come and
+  go), `llms.txt`, the page metadata (each category page has its own title and canonical) and the Discord services
+  menu; the dashboard's money-by-category panel links to it. `/docs` and `/guide` have a section for it, with
+  English, and the docs' 按目标找页面 list points to it.
+- **Docs.** ARCHITECTURE.md (the reader, the route, the limiter list), DESIGN.md (a section on the category pages,
+  with the dashboard panels reused under a scope), both READMEs.
+
+**Two new pages and one new endpoint, no new table (still 106).** The suite is now 4849 tests across 378 files.
+
 ### 2026-11-11 — A settlement and game calendar (「结算与开赛日历」)
 
 The first topic page of the Coinglass-direction plan (phase 3, G25). The dashboard already showed the next 24 hours;

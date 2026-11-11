@@ -317,9 +317,9 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 
 ## The site-wide filter bar (`app/filters/`)
 
-Since 2026-11-11 the market-data pages (`/`, `/markets` and `/calendar`) share one filter bar under the
-top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选 (`/calendar`
-shows only the first and the last). The rules are
+Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar` and a category page) share one filter
+bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
+(`/calendar` shows only the first and the last, a category page only the window and the minimum size). The rules are
 `lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
 and `FilterBar.tsx` only draws.
 
@@ -375,6 +375,34 @@ done in the browser (`calendarView.ts`, pure and tested).
   `cell-stack cell-stack--start`; plain `cell-stack` is for right-aligned numbers.
 - **The filter bar** shows only category and watchlist only here: the calendar looks ahead, so a window
   that looks back and a per-fill minimum do not apply.
+
+## The category boards (`app/category/`)
+
+`/category` is a table of every category; `/category/<slug>` is one category's page. The numbers come from
+`/api/category` (`lib/categoryBoard.ts`); what the pages do with them is `categoryView.ts` (pure and tested).
+
+- **The table is a `DataTable`** whose first column is the category name: the sticky column and the phone card head.
+  Under the name, the market and event counts, then the three largest subcategories on a line of their own, so the
+  two never break into each other. The share column has the dashboard category table's grey bar (`.cat-share` sets
+  its width). The top market is a minor column, hidden on a phone; its second line has two parts that do not break
+  inside (`.cat-nowrap`).
+- **A category page reuses the dashboard's panels.** Movers, the whale feed, the heat map, the next 24 hours and the
+  table preview are the components in `app/home/`, given a `scope` (`PanelScope` in `overviewView.ts`). Their links
+  then carry the category with the window and the minimum size (`scopedHref`), and their 口径 notes say "this
+  category" where the dashboard says "follows the filter bar's category". Without a scope they are the dashboard's
+  panels, unchanged.
+- **The category comes from the address**, not from the filter bar. The page reads only the window and the minimum
+  size (`CATEGORY_PAGE_DIMS`), and a row of links under the page head (`.cat-switch`, `aria-current="page"` on the
+  current one) switches pages without touching the remembered filter. The bar's 筛选管什么 chip says so.
+- **Three panels of its own** (`CategoryPanels.tsx`): smart-money holdings (the movers panel's `mv-list` rows: the
+  side with more wallets and its value on the right, the other side and the hedged wallets under the name), recent
+  settlements (`mv-row--norank`, a row without a rank column: the losing side's cost on the right, `≥` when it is a
+  lower bound and 成本不明 when it is not known) and subcategories (the dashboard's `cat-table`). Each has a 口径 chip,
+  and the ones that do not follow the filter bar say so in it.
+- **The loading skeleton is per path** (`app/category/loading.tsx`). The table page has no filter bar, so it gets
+  `PageSkeleton` with `filterBar={false}`; a category page gets the bar and the six-figure strip.
+- **Phones.** The heat map, the 24-hour calendar and the subcategories are desktop only (`ov-desktop`), as on the
+  dashboard, and the six figures fold into two columns.
 
 ## Search (`app/search/`)
 

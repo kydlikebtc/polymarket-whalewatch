@@ -15,7 +15,7 @@ import { centsChange, priceCents, timesText, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { namedOutcome, Toned } from "../markets/marketColumns";
 import { catLabelFineT, Segmented, Tag } from "../ui";
-import type { DashLists } from "./overviewView";
+import { scopedHref, type DashLists, type PanelScope } from "./overviewView";
 import { Panel, PanelEmpty } from "./Panel";
 
 // 异动榜(G3)和放量榜(G4),一块面板两张榜。数在 lib/boardLists.ts 排好了,这里只摆。
@@ -41,6 +41,7 @@ export function MoversPanel({
   scopeEmpty,
   busy,
   locale,
+  scope,
 }: {
   lists: DashLists;
   /** 全局筛选的时间窗。 */
@@ -49,6 +50,8 @@ export function MoversPanel({
   scopeEmpty: string | null;
   busy: boolean;
   locale: string;
+  /** 在品类页上:链接带上那个品类(overviewView.ts 的 PanelScope)。 */
+  scope?: PanelScope | null;
 }) {
   const { t } = useLang();
   const [tab, setTab] = useState<Tab>("movers");
@@ -183,9 +186,13 @@ export function MoversPanel({
               )}
             </p>
             <p>
-              {t(
-                "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只跟品类和自选走。",
-              )}
+              {scope
+                ? t(
+                    "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只列这个品类的市场。",
+                  )
+                : t(
+                    "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只跟品类和自选走。",
+                  )}
             </p>
           </>
         )
@@ -217,7 +224,10 @@ export function MoversPanel({
             <span className="filter-row__label">
               {t("24h 成交 ÷ 7 日日均")}
             </span>
-            <Link className="ov-more ov-subbar__end" href="/markets?sort=surge">
+            <Link
+              className="ov-more ov-subbar__end"
+              href={scopedHref("/markets", scope, [["sort", "surge"]])}
+            >
               {t("在总表里按量比排")} →
             </Link>
           </>

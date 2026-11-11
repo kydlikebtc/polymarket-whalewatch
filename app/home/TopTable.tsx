@@ -9,7 +9,7 @@ import { useLang } from "../i18n";
 import { buildMarketColumns } from "../markets/marketColumns";
 import { DataTable, type DataColumn } from "../table/DataTable";
 import type { SortState } from "../table/tableModel";
-import type { DashLists } from "./overviewView";
+import { scopedHref, type DashLists, type PanelScope } from "./overviewView";
 
 // 全市场总表的预览(G2):24h 成交最大的几十个市场,列和 /markets 是同一套
 // (app/markets/marketColumns.tsx),连访客在那边勾的列也一起用(同一个表名)。
@@ -29,6 +29,7 @@ export function TopTable({
   nowSec,
   isWatched,
   toggleWatch,
+  scope,
 }: {
   lists: DashLists;
   /** 全局筛选条上现在选的时间窗。 */
@@ -40,6 +41,8 @@ export function TopTable({
   nowSec: number;
   isWatched: (conditionId: string) => boolean;
   toggleWatch: (conditionId: string) => void;
+  /** 在品类页上:「看全部」带上那个品类(overviewView.ts 的 PanelScope)。 */
+  scope?: PanelScope | null;
 }) {
   const { t } = useLang();
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
@@ -98,7 +101,7 @@ export function TopTable({
                     n: l.top.length,
                   })}
           </h2>
-          <Link className="ov-more" href="/markets">
+          <Link className="ov-more" href={scopedHref("/markets", scope)}>
             {l.markets === 0
               ? t("全市场总表")
               : t("看全部 {n} 个市场", { n: count(l.markets) })}{" "}

@@ -567,6 +567,31 @@ export const DICT_GUIDE: Record<string, string> = {
     "A negative-risk market (one of several mutually exclusive outcomes of an event) has an open-interest reading that moves with price: it is shown in grey, left out of sorting and not counted in the totals. For these markets, read the event's open interest.",
   "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。":
     "Everything here is a research reading, not a signal: this page sends no alerts, is not part of any record and changes no wallet's score.",
+  // -------- 品类看板(/category,2026-11-11)。板块名「品类看板」的译文在 category 分片。
+  "钱在哪些品类——再点进一个品类，看它自己的指标、异动、鲸鱼、聪明钱和结算。":
+    "Which categories the money sits in — then open one category for its own figures, movers, whales, smart money and settlements.",
+  "品类表：一个品类一行，写它在这一轮快照里有几个市场和事件、24 小时成交和占全部的比例、未平仓量（这两样都和 24 小时前那个整点比），还有 24 小时涨跌家数、单笔 $2,000 以上的大单成交、聪明钱持仓市值和这个品类成交最大的市场。":
+    "The category table: one row per category with its market and event counts in the current snapshot round, 24-hour volume and its share of the total, and open interest (both against the clock hour 24 hours earlier), plus the 24-hour up/down count, large trades of $2,000 or more per fill, smart-money position value and the category's top market by volume.",
+  "一个品类一页：最上面六格（24 小时成交、未平仓量、市场数、涨跌家数、大单成交、聪明钱持仓），下面是这个品类的异动榜和放量榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时要截止或开赛的市场。":
+    "One page per category: six figures at the top (24-hour volume, open interest, market count, up/down count, large trades, smart-money holdings), then the category's Movers and Volume surge, the markets smart money holds most heavily, the Whale feed, the heat map and the markets that end or start in the next 24 hours.",
+  "再往下是近 7 天结算的市场（结果、累计成交、输的一边还有多少人拿着、多少建仓成本归了零）、二级品类（这个品类的市场按 Polymarket 的二级标签分），最后是这个品类在全市场总表里按 24 小时成交排的头几十行。":
+    "Further down are the markets settled in the last 7 days (outcome, all-time volume, how many holders on the losing side were still holding and how much entry cost went to zero), the subcategories (the category's markets split by Polymarket's second-level tags), and last the category's top rows by 24-hour volume from All markets.",
+  "品类表点表头排序，点品类的名字进它自己的一页；首页「品类资金分布」标题条右边的「品类看板」也到这里。":
+    "Click a header in the category table to sort, and a category name to open its own page; “Category boards” at the right of the title bar of Money by category on the home page leads here too.",
+  "品类页的页头下面有一排品类，点一个直接换过去；换品类不改你在别的页上选的品类。顶栏下面的筛选条这一页只管时间窗和最小金额：异动榜、热力图、动作流和总表预览跟着变，六格指标、聪明钱持仓、近期结算和二级品类不跟着变。":
+    "Under the heading of a category page is a row of categories: click one to switch straight to it. Switching does not change the category you picked on other pages. On this page the filter bar under the top bar sets only the window and minimum size: Movers, the heat map, the Whale feed and the table preview follow it, while the six figures, smart-money holdings, recent settlements and subcategories do not.",
+  "放量榜的「在总表里按量比排」、未来 24 小时的「往后 7 天」和总表预览的「看全部」都带着这个品类去全市场总表和日历；聪明钱持仓的「看全部持仓」去持仓页（那一页不按品类分）。页面每 60 秒自己刷新。":
+    "“Rank by volume ratio in All markets” under Volume surge, “Next 7 days” on the next-24-hours panel and “See all” on the table preview carry the category to All markets and the calendar; “See all holdings” goes to the holdings page, which is not split by category. The page refreshes itself every 60 seconds.",
+  "口径：只算最近一轮行情快照里的市场（24 小时成交最大的 1,000 个），所以每个品类的合计都比 Polymarket 上这个品类的全部小。品类是 Polymarket 给事件打的标签，没有标签的归在「其他」。":
+    "Scope: only the markets in the latest market snapshot count (the 1,000 with the most 24-hour volume), so each category's totals are smaller than the whole category on Polymarket. The category is the tag Polymarket puts on an event; markets without one go under “Other”.",
+  "未平仓量是事件的读数，同一个事件只算一次。「较 24h 前」是和 24 小时前那个整点拍下的同一种合计比：本站记录不满一天、那个整点没拍到、或者最近一轮快照没读完，就是「—」，不是 0。":
+    "Open interest is the event's reading, and each event counts once. “vs 24h ago” compares with the same total recorded at the clock hour 24 hours earlier: when this site has less than a day of records, that hour was not captured or the latest snapshot round did not finish, it shows “—”, not 0.",
+  "大单是单笔 $2,000 以上的主动成交的买卖合计，不是净流：几个市场的净流加在一起说明不了方向。聪明钱只覆盖本站的聪明钱池，两边仓位差不多大的对冲钱包不算。":
+    "Large trades are the buys and sells of taker fills of $2,000 or more added together, not net flow: adding up the net flow of several markets says nothing about direction. Smart money covers only this site's smart-money pool, and hedged wallets with about equal positions on both sides are left out.",
+  "近期结算只记累计成交 $100,000 以上、一边结成 1 一边结成 0 的市场；输家人数和成本来自上游列出的输的一边前 100 名持有人，名单满了的写「≥」，只是下限。":
+    "Recent settlements record only markets with $100,000 or more of all-time volume that settled one side at 1 and the other at 0. Loser counts and cost come from the losing side's top 100 holders as the upstream lists them; a full list is marked “≥” and is only a lower bound.",
+  "品类资金分布标题条右边的「品类看板」打开每个品类自己的一页：指标、异动、聪明钱持仓和近期结算都只看这个品类。":
+    "“Category boards” at the right of the Money by category title bar opens a page for each category, where the figures, movers, smart-money holdings and recent settlements cover that category only.",
   // -------- 结算与开赛日历(/calendar,2026-11-11)。板块名「结算与开赛日历」的译文在 calendar 分片。
   "往后 7 天什么要截止、哪些比赛要开赛——还有哪些市场卡在结算的哪一步。":
     "What ends and which games start over the next 7 days — and which markets are stuck at which stage of resolution.",

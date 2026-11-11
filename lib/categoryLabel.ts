@@ -47,6 +47,9 @@ const SUBCATEGORY_ZH: Record<string, string> = {
   Geopolitics: "地缘政治",
 };
 
+/** 本站认得的一级品类(gamma 的品类名)。品类页的标题要在服务端写,不读库就靠这一份。 */
+export const KNOWN_CATEGORIES: readonly string[] = Object.keys(CATEGORY_ZH);
+
 // null/"" → 其他 (unknown category bucket).
 export function catLabel(category: string | null | undefined): string {
   if (!category) return "其他";

@@ -283,9 +283,9 @@ function readCategoryRef(
  * 这一轮快照见到的市场:和整点拍分品类合计时读的是同一批(lib/seriesRollup.ts 的
  * snapshotCategories:最近一轮完整的快照以后见到的行)。总表为了跨过正在写的那一轮,
  * 多留了上一轮的行(刚掉出前 1,000 名的那几个),合计里不算它们。最近一轮完整的快照
- * 太早(之后的几轮都没读完)就退回总表的那个下限。
+ * 太早(之后的几轮都没读完)就退回总表的那个下限。品类看板(lib/categoryBoard.ts)也读它。
  */
-function readSweepRows(db: DB, asOf: number): LatestForCat[] {
+export function readSweepRows(db: DB, asOf: number): LatestForCat[] {
   const sweep = db
     .prepare(
       "SELECT ts FROM series_sweep WHERE complete = 1 ORDER BY ts DESC LIMIT 1",
