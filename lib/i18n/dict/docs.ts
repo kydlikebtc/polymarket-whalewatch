@@ -873,4 +873,29 @@ export const DICT_DOCS: Record<string, string> = {
     "The sums use only best prices, and fees usually eat the gap; for events tagged “Open to new outcomes”, a full set is not guaranteed to be worth $1.",
   "离截止多久和两张表的排序都写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The time to end and both tables' sort are written into the URL: copy the address bar and send it, and it opens the same view.",
+  // -------- 事件总表(/events,2026-11-11)。节名的译文在 events 分片。
+  "按事件看：每个事件谁领先、多少钱，负风险事件加起来是不是 $1？":
+    "By event: which outcome leads each event and at what price, and does a negative-risk event's full set add up to $1?",
+  "按事件看：每个事件有几个市场、谁领先、多少钱；负风险事件买齐或卖齐，和 $1 差多少。":
+    "By event: how many markets each event has, which outcome leads and at what price; and how far buying or selling every outcome of a negative-risk event lands from $1.",
+  "最上面四格：事件数（其中负风险的）、24 小时成交合计、未平仓量合计、扣过手续费还有加总偏离的事件。":
+    "Four figures at the top: the number of events (and how many are negative-risk), combined 24-hour volume, combined open interest, and the events with a set-sum gap left after fees.",
+  "每行一个事件：市场数、领先的结果和价格、加总偏离、整个事件的 24 小时成交、未平仓量、流动性、最早的截止。":
+    "Each row is an event: its number of markets, the leading outcome and its price, the set-sum gap, and the whole event's 24-hour volume, open interest, liquidity and earliest end.",
+  "负风险事件（几个互斥的结果，至多一个是 Yes）领先的是价最高的那个结果；别的事件领先的是成交最大的那个市场价格高的一边。":
+    "For a negative-risk event (several mutually exclusive outcomes, at most one resolves Yes), the leader is the highest-priced outcome; for other events it is the higher-priced side of the market with the most volume.",
+  "点表头换排序：默认按事件的 24 小时成交，点「加总偏离」看哪个负风险事件离 $1 最远。":
+    "Click a header to change the sort: events sort by 24-hour volume by default; click “Set sums” to see which negative-risk event lands furthest from $1.",
+  "用工具条上的搜索框找事件名、市场名或 slug，用顶栏下面筛选条里的「品类」和「只看自选」缩小范围。":
+    "Use the search box on the toolbar for event names, market names or slugs, and “Category” and “Watchlist only” on the filter bar under the top bar to narrow the list.",
+  "点事件名在新标签页打开事件页，看这个事件每个市场的价格。":
+    "Click an event name to open its event page in a new tab, with the price of every market in it.",
+  "成交、未平仓量、流动性是整个事件的数，含不在表里的市场；市场数只有负风险事件的整组读数是全的，别的只数成交前 1,000 名的市场。":
+    "Volume, open interest and liquidity are figures for the whole event, including markets not in the table; the market count is complete only for negative-risk events with a full-set reading, and otherwise counts only markets in the top 1,000 by volume.",
+  "加总偏离只看最优价，扣过手续费以后多半就没了；标着「可再加选项」的事件，一整套不一定值 $1。":
+    "Set sums use only best prices, and fees usually eat the gap; for events tagged “Open to new outcomes”, a full set is not guaranteed to be worth $1.",
+  "一个市场一行的看法在全市场总表里；那里切到「按事件」也能把表里的市场合成一行（表里的合计，加上整个事件的成交和未平仓量），只是没有领先的结果和加总偏离。":
+    "For one row per market, use All markets; its “By event” view also groups the markets in that table (their totals, plus the whole event's volume and open interest), but without the leading outcome or the set-sum gap.",
+  "搜索词和排序写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The search and the sort are written into the URL: copy the address bar and send it, and it opens the same view.",
 };

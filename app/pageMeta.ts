@@ -30,6 +30,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "The 1,000 most actively traded Polymarket markets in one sortable table: price and change, 24-hour volume, liquidity, open interest, large-trade net flow and smart-money positioning. Polymarket 成交最活跃的 1,000 个市场,一张可以排序、筛选的总表。",
   },
+  "/events": {
+    title: "All events — 事件总表",
+    description:
+      "Polymarket by event rather than by market: each event's 24-hour volume, open interest and liquidity, how many markets it has, which outcome leads and at what price, and how far a negative-risk event's full set lands from $1. Polymarket 按事件一行:成交、未平仓量、领先结果和价格、加总偏离。",
+  },
   "/category": {
     title: "Category boards — 品类看板",
     description:

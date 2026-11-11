@@ -318,9 +318,9 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 
 ## The site-wide filter bar (`app/filters/`)
 
-Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar`, `/heatmap`, `/yield` and a category page) share
+Since 2026-11-11 the market-data pages (`/`, `/markets`, `/events`, `/calendar`, `/heatmap`, `/yield` and a category page) share
 one filter bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
-(`/calendar` and `/yield` show only the first and the last, a category page only the window and the minimum size). The rules are
+(`/events`, `/calendar` and `/yield` show only the first and the last, a category page only the window and the minimum size). The rules are
 `lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
 and `FilterBar.tsx` only draws.
 
@@ -471,6 +471,32 @@ come from `/api/yield` (`lib/yieldBoard.ts`); the page's filtering, figures, num
   and both sorts are this page's own address parameters (`end`, `sort` / `dir`, `ssort` / `sdir`).
 - **Phones.** Both tables fold into cards like every `DataTable`; liquidity, the displayed-price sum, open interest
   and the end time are minor columns, off by default.
+
+## All events (`app/events/`)
+
+`/events` lists one row per event: its number of markets, the leading outcome and its price, the set-sum gap of a
+negative-risk event, and the whole event's 24-hour volume, open interest and liquidity, with the earliest end. The
+numbers come from `/api/events` (`lib/eventsBoard.ts`); the page's filtering, figures and address are `eventsView.ts`
+(pure and tested).
+
+- **An event's own figures, not the table's sums.** Volume, open interest and liquidity are gamma's numbers for the
+  whole event. The 按事件 view of `/markets` sums the markets in that table, with the event's volume and open interest
+  beside them but no leader or set sum. The market count is complete only for a negative-risk event with a set reading; otherwise it counts the
+  markets of the snapshot, and when the two differ a second line says how many are in the table (表里 N 个).
+- **The leader cell has up to three lines**: the price, then the outcome (a negative-risk event) or the side, and for
+  an event with several markets the market it comes from, linked to its market card (muted like the event link under
+  a market name, the link color on hover). Each name line clamps at two lines (`.ev-lead`) with the full text in the
+  tooltip; a leader picked from the listed markets only says so in its tooltip.
+- **Set sums borrow `/yield`'s rules and look.** The after-fee gap is bold in the text color when positive
+  (`.ev-strong`) and muted when fees eat it (`.faint`), with 买齐 or 卖齐 under it, and no direction colors. A `—`
+  has a tooltip that names the reason: not a negative-risk event, not among the 150 sets read in the last 30 minutes,
+  or incomplete quotes.
+- **Tags under the name** are `/yield`'s: 负风险 (plain) and 可再加选项 (amber).
+- **The filter bar shows category and watchlist only.** Watchlist only lists an event when any of its markets is
+  watched, and the category menu counts events. The search box (the same token rule as `/markets`, a `0x` prefix
+  matching a market id) and the sort are this page's own address parameters (`q`, `sort` / `dir`).
+- **Phones.** The table folds into cards like every `DataTable`; liquidity is a minor column, off by default on a
+  phone.
 
 ## Search (`app/search/`)
 

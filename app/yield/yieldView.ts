@@ -10,6 +10,7 @@ import {
   TAIL_SPAN_SEC,
   TAIL_SPANS,
   YIELD_PARAM,
+  type SumQuotes,
   type SumRow,
   type TailRow,
   type TailSpan,
@@ -229,8 +230,8 @@ export function yieldQueryEntries(q: YieldQuery): [string, string | null][] {
 
 /* ---------------------------------------------------------------- 加总表的一格 */
 
-/** 扣费后大的那一边是买齐还是卖齐;两边都算不出是 null。 */
-export function bestSide(s: SumRow): "buy" | "sell" | null {
+/** 扣费后大的那一边是买齐还是卖齐;两边都算不出是 null。/events 的加总一列也用它。 */
+export function bestSide(s: SumQuotes): "buy" | "sell" | null {
   const e = sumEdges(s);
   if (e.best == null) return null;
   if (e.buyNet == null) return "sell";
