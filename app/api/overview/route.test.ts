@@ -30,16 +30,21 @@ beforeEach(async () => {
   ({ openDb } = await import("../../../lib/db"));
 });
 
-const call = async (headers: Record<string, string> = {}) => {
+const call = async (headers: Record<string, string> = {}, query = "") => {
   const res = await GET(
-    new Request("http://localhost/api/overview", { headers }),
+    new Request(`http://localhost/api/overview${query}`, { headers }),
   );
   return { res, body: (await res.json()) as Record<string, any> };
 };
 
 const cid = (k: number): string => "0x" + k.toString(16).padStart(64, "0");
 
-function seed(k: number, vol24: number, ch1h = 0.04): void {
+function seed(
+  k: number,
+  vol24: number,
+  ch1h = 0.04,
+  category: string | null = "Politics",
+): void {
   const db = openDb(process.env.DASH_DB as string);
   try {
     const now = Math.floor(Date.now() / 1000);
@@ -50,7 +55,7 @@ function seed(k: number, vol24: number, ch1h = 0.04): void {
     db.prepare(
       `INSERT INTO market_latest
          (condition_id, market_id, rank, seen_at, slug, title, category, price, ch1h, vol24, end_ts)
-       VALUES (?, ?, ?, ?, ?, ?, 'Politics', 0.4, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0.4, ?, ?, ?)`,
     ).run(
       cid(k),
       k,
@@ -58,6 +63,7 @@ function seed(k: number, vol24: number, ch1h = 0.04): void {
       now - 30,
       `m-${k}`,
       `Market ${k}?`,
+      category,
       ch1h,
       vol24,
       now + 7200,
@@ -66,6 +72,9 @@ function seed(k: number, vol24: number, ch1h = 0.04): void {
     db.close();
   }
 }
+
+const topOf = (body: Record<string, any>): string[] =>
+  body.top.map((r: { conditionId: string }) => r.conditionId);
 
 describe("GET /api/overview", () => {
   it("新库:什么都没有,不是错误", async () => {
@@ -77,8 +86,12 @@ describe("GET /api/overview", () => {
       partial: false,
       kpi: { oi: null, vol24: null, whale: null, smart: null },
       movers: { "5m": null, "30m": null, "1h": null, "24h": null },
+      surge: null,
       categories: { refAt: null, rows: [] },
       top: [],
+      cat: null,
+      flowWindowHours: 24,
+      flowMinUsd: 2000,
     });
   });
 
@@ -116,6 +129,78 @@ describe("GET /api/overview", () => {
     const second = await call();
     expect(first.body.top).toHaveLength(1);
     expect(second.body.top).toHaveLength(1);
+  });
+
+  it("cat:榜单、日历、总表预览只列这个品类的;指标条和品类分布还是全站", async () => {
+    seed(1, 90_000, 0.04, "Politics");
+    seed(2, 80_000, -0.09, "Sports");
+    seed(3, 70_000, 0.02, null);
+    const all = (await call()).body;
+    expect(all.cat).toBeNull();
+    expect(topOf(all)).toEqual([cid(1), cid(2), cid(3)]);
+    const sports = (await call({}, "?cat=Sports")).body;
+    expect(sports.cat).toBe("Sports");
+    expect(sports.markets).toBe(1);
+    expect(topOf(sports)).toEqual([cid(2)]);
+    expect(
+      sports.movers["1h"].map((m: { conditionId: string }) => m.conditionId),
+    ).toEqual([cid(2)]);
+    expect(sports.calendar.items).toHaveLength(1);
+    expect(sports.ending).toEqual({ markets: 1, events: 1 });
+    expect(sports.kpi).toEqual(all.kpi);
+    expect(sports.categories).toEqual(all.categories);
+    expect(topOf((await call({}, "?cat=other")).body)).toEqual([cid(3)]);
+    // 没有的品类是几张空榜,不是 400:品类名是上游给的,本站没有一份名单可对。
+    const none = await call({}, "?cat=Nope");
+    expect(none.res.status).toBe(200);
+    expect(none.body).toMatchObject({ cat: "Nope", markets: 0, top: [] });
+    // 不带、空的、all 都是全部品类。
+    for (const q of ["?cat=", "?cat=all", "?cat=%20"]) {
+      const { body } = await call({}, q);
+      expect(body.cat, q).toBeNull();
+      expect(topOf(body), q).toHaveLength(3);
+    }
+  });
+
+  it("win 和 min:总表预览的大单净流看多久、多少钱起", async () => {
+    seed(1, 90_000);
+    expect((await call({}, "?win=7d&min=50000")).body).toMatchObject({
+      flowWindowHours: 168,
+      flowMinUsd: 50_000,
+    });
+    expect((await call({}, "?win=4h&cat=Politics")).body).toMatchObject({
+      flowWindowHours: 4,
+      flowMinUsd: 2000,
+      cat: "Politics",
+    });
+  });
+
+  it("win 和 min 认不出来答 400,不悄悄换成默认值", async () => {
+    for (const q of [
+      "?win=2h",
+      "?win=",
+      "?min=5000",
+      "?min=abc",
+      "?min=",
+      "?cat=Sports&win=30m",
+    ]) {
+      const { res, body } = await call({}, q);
+      expect(res.status, q).toBe(400);
+      expect(body).toEqual({ error: "bad win or min" });
+    }
+  });
+
+  it("换品类不重新读库:同一个 30 秒里各个品类排的是同一份读数", async () => {
+    seed(1, 90_000, 0.04, "Politics");
+    expect(topOf((await call()).body)).toEqual([cid(1)]);
+    seed(2, 80_000, -0.09, "Sports");
+    // 读库的那一份还在缓存里:新来的 Sports 市场这 30 秒里哪个品类都看不到。
+    expect(topOf((await call({}, "?cat=Sports")).body)).toEqual([]);
+    expect(topOf((await call({}, "?cat=Politics")).body)).toEqual([cid(1)]);
+    // 换一组 win × min 才会重新读库。
+    expect(topOf((await call({}, "?cat=Sports&win=4h")).body)).toEqual([
+      cid(2),
+    ]);
   });
 
   it("收 gzip 的请求拿到压过的字节,解开和不压的那份是同一份", async () => {

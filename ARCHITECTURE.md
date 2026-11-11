@@ -304,7 +304,7 @@ they are a sample, not a census.
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
-`overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts`
+`overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -596,48 +596,67 @@ the snapshot is running, when the flow buckets have not been recomputed for 30 m
 has not completed a pass for 40 minutes, and when every market it read in the last 24 hours (10 or more) had an
 empty losing side.
 `marketsBoard.ts` (2026-11-10) is the first public reader of these tables and the read layer the market-data pages
-share: `/markets` now, the dashboard, rankings and category pages of the plan after it. It returns every market of
-the newest snapshot round (`market_latest`, at most 1,000) with this site's own readings beside gamma's: the
-hourly open interest and its change against the bar 1, 4 and 24 hours back (no reading newer than 2.5 hours means
-none, never an old one passed off as current); the net and gross of the large fills over the last 24 whole hours,
-summed from buckets 1 to 3 of `series_flow_1h` over the hours `series_flow_hour` marks as read in full, with how
-many hours each market's number covers; the pool's holdings on each side from the newest holdings snapshot, the
-whole column withheld once that snapshot is over 3 hours old; and a 7-day sparkline of one hourly close every 4
-hours, ending at the current price, with a gap where no bar exists. A reading the site does not have is `null`.
-The whole board is built in about 70 ms from local tables (one pass over the snapshot, the flow buckets and the
-holdings; per market, three primary-key reads for the open-interest bars and one range scan of its hourly bars
-for the sparkline) and makes no upstream request. `/api/markets` serves it from a 30-second promise cache that holds the serialized and gzipped
-bytes (`packedJson.ts`), so a visitor's refresh costs neither an upstream call nor a rebuild. It also says when
-the table is stale (newest row over 20 minutes old) and when the last round was incomplete, and the page prints
-both. The page itself (`app/markets/`) filters, groups by event and totals in the browser from that one response
-(`marketsView.ts`, pure and tested), keeps its filters and sort in the URL, and keeps the watchlist in the
-visitor's `localStorage` only (`app/watchlist.ts`): no account, no server state. The shared table component and
-its phone layout are described in DESIGN.md.
+share: `/markets` now, the dashboard, rankings and category pages of the plan after it. It returns every market of the
+newest snapshot round (`market_latest`, at most 1,000) with this site's own readings beside gamma's: the hourly open
+interest and its change against the bar 1, 4 and 24 hours back (no reading newer than 2.5 hours means none, never an
+old one passed off as current); the net and gross of the large fills over the last 24 whole hours, summed from buckets
+1 to 3 of `series_flow_1h` over the hours `series_flow_hour` marks as read in full, with how many hours each market's
+number covers (since 2026-11-11 the caller picks the span, 1, 4, 24 or 168 whole hours, and the floor, $2,000, $10,000
+or $50,000, which leaves out bucket 1 or buckets 1 and 2; the board returns the span and floor it used and how many of
+those hours were read in full, and the page writes its header and coverage line from those, not from its own filter);
+the pool's holdings on each side from the newest holdings snapshot, the whole column withheld once that snapshot is
+over 3 hours old; and a 7-day sparkline of one hourly close every 4 hours, ending at the current price, with a gap
+where no bar exists. Gamma gives price changes over 1 hour, 24 hours and 7 days; the changes over 5 minutes, 30
+minutes and 4 hours are this site's own subtraction of two snapshot rounds (`series_market_5m`): the newest complete
+round minus the round that long before, exactly for 5 and 30 minutes, within 10 minutes either way for 4 hours. A
+reference round that was not taken makes the whole column `null`, and `priceRefs` says which round each window used. A
+reading the site does not have is `null`. The whole board is built in about 70 ms from local tables (one pass over the
+snapshot, the flow buckets and the holdings; per market, three primary-key reads for the open-interest bars and one
+range scan of its hourly bars for the sparkline) and makes no upstream request. `/api/markets` serves it from a
+30-second promise cache that holds the serialized and gzipped bytes (`packedJson.ts`), so a visitor's refresh costs
+neither an upstream call nor a rebuild. It also says when the table is stale (newest row over 20 minutes old) and when
+the last round was incomplete, and the page prints both. The page itself (`app/markets/`) filters, groups by event and
+totals in the browser from that one response (`marketsView.ts`, pure and tested), keeps its filters and sort in the
+URL, and keeps the watchlist in the visitor's `localStorage` only (`app/watchlist.ts`): no account, no server state.
+The shared table component and its phone layout are described in DESIGN.md.
 `overview.ts` (2026-11-10) is the read layer of the home page, which became a dashboard that day. One call returns
-everything on the page except the feed. The site-wide strip: global open interest against the reading nearest 24
-hours back, the 24-hour volume of the markets in the newest round against the same total taken at the whole hour
-24 hours back, the large fills of the last 24 whole hours that were read in full, the pool's adds and cuts over 24
-hours, how many markets rose, fell and stayed flat, and how many end or start within 24 hours. Then the ten
-largest price moves over 5 minutes, 30 minutes, 1 hour and 24 hours; the market count, volume and open interest of
-each category; the eight largest events that end or kick off in the next 24 hours, with how many markets sit in a
-UMA challenge window or are disputed; and the first 50 rows of the board with their sparklines, which the heat map
-draws from as well. The 5 and 30-minute moves are this site's own subtraction of two snapshot rounds
+everything on the page except the feed. The site-wide strip: global open interest against the reading nearest 24 hours
+back, the 24-hour volume of the markets in the newest round against the same total taken at the whole hour 24 hours
+back, the large fills of the last 24 whole hours that were read in full, the pool's adds and cuts over 24 hours, how
+many markets rose, fell and stayed flat, and how many end or start within 24 hours. Then the ten largest price moves
+over 5 minutes, 30 minutes, 1 hour, 4 hours, 24 hours and 7 days; the volume-surge list (24-hour volume over the 7-day
+daily average, ranked only above 1×, from $10,000 of 24-hour volume, and not for a market whose 7-day volume is 95% or
+more of its lifetime volume, which is a new listing whose ratio would be inflated); the market count, volume and open
+interest of each category; the eight largest events that end or kick off in the next 24 hours, with how many markets
+sit in a UMA challenge window or are disputed; and the first 50 rows of the board with their sparklines, which the
+heat map draws from as well. The 5 and 30-minute moves are this site's own subtraction of two snapshot rounds
 (`series_market_5m`), and "the newest round" is the newest one with a `series_sweep` row, so a round still being
-written is never read. A 1-hour or 24-hour mover also says whether the site read a large fill in that market over
-the stretch; the answer is withheld when the fill reading is more than 10 minutes behind the snapshot, and for 24
-hours when under 20 of them were read in full. A comparison whose reference reading is missing is `null`, never a
-number borrowed from another moment. The build reuses `marketsBoard.ts` and takes about 45 ms on a full table;
-`/api/overview` caches the packed bytes for 30 seconds, the way `/api/markets` does. The constants the page needs
-too (windows, row counts, the flat band) live in `overviewRules.ts`, which imports nothing, so the browser bundle
-does not pull in the database layer.
-`whaleFeed.ts` (2026-11-10) merges six things the site already records into one time-ordered list, the
-dashboard's feed: large fills and consensus rows from `alerts` (a consensus that grew is recorded again, so only
-the newest row per market and side is kept), the pool's position changes from `smart_position_moves` (an exit only
-once the next comparison has confirmed it), `combo_fills`, `accum_alerts` and `big_win_sightings`. Each kind keeps
-its own meaning of time and amount, written in the file header. The feed filters by kind and by one of four amount
-floors, looks back 24 hours and returns at most 60 rows, with a flag when older ones were left out. Every row is
-already public on another page. `/api/whale-feed` takes only the listed kinds and floors (anything else is a 400,
-not a silent default) and caches each combination for 15 seconds.
+written is never read. A 1-hour or 24-hour mover also says whether the site read a large fill in that market over the
+stretch; the answer is withheld when the fill reading is more than 10 minutes behind the snapshot, and for 24 hours
+when under 20 of them were read in full. A comparison whose reference reading is missing is `null`, never a number
+borrowed from another moment. The lists are ranked by `boardLists.ts` from the board's rows. Since 2026-11-11 a call
+can be narrowed to one category (the lists, the calendar and the table preview; the site-wide strip and the category
+totals stay whole) and given the span and floor of the preview's net flow. The build reuses `marketsBoard.ts` and
+takes about 45 ms on a full table. `/api/overview` caches in two layers so that a category does not multiply the heavy
+step: the database read (`readOverviewSource`) per span and floor, at most 12 of them, and the ranked, serialized and
+gzipped answer (`overviewFromSource`, a few milliseconds) per span, floor and category, keyed by the time of the read
+it came from. Both live 30 seconds, so the database is read at most a dozen times a minute whatever the parameters.
+The constants the page needs too (windows, row counts, the flat band) live in `overviewRules.ts`, which imports
+nothing, so the browser bundle does not pull in the database layer.
+`whaleFeed.ts` (2026-11-10) merges six things the site already records into one time-ordered list, the dashboard's
+feed: large fills and consensus rows from `alerts` (a consensus that grew is recorded again, so only the newest row
+per market and side is kept), the pool's position changes from `smart_position_moves` (an exit only once the next
+comparison has confirmed it), `combo_fills`, `accum_alerts` and `big_win_sightings`. Each kind keeps its own meaning
+of time and amount, written in the file header. The feed filters by kind, by one of three amount floors ($2,000,
+$10,000 and $50,000, the filter bar's minimum size; it offered $1,000, $10,000, $50,000 and $100,000 until 2026-11-11,
+with $10,000 as the default) and by category, looks back 1, 4 or 24 hours or 7 days, and returns at most 60 rows, or
+240 with `wide=1`, with a flag when older ones were left out. A category is known only for markets in the latest
+snapshot, so a row on any other market, and every combo, is left out once a category is picked. Large trades are the
+fills the engine recorded at its alert threshold (`LARGE_THRESHOLDS`, $10,000 by default), so a floor under that
+threshold adds other kinds of action, not smaller fills, and the panel says so. Every row is already public on another
+page. `/api/whale-feed` takes only the listed kinds, floors, windows and `wide=1` (anything else is a 400, not a
+silent default) and caches each combination for 15 seconds, at most 64 of them, as packed bytes with a weak ETag
+(`packedJson.ts`).
 `siteSearch.ts` (2026-11-10) is the read layer of the top-bar search. `buildSearchIndex` reads the latest round of
 `market_latest` (the 1,000 markets of the 5-minute snapshot), groups those markets by event, and lists the wallets
 a search by the start of an address may name: the pool (`smart_wallets`, by score), then the candidates with
@@ -657,6 +676,24 @@ conditionId, a Polymarket event link, a link to this site, a Polymarket link to 
 a slug and needs one upstream lookup), a profile link that carries only a username, or search words. The page a
 recognized string opens is always rebuilt from the recognized pieces, and an id that came back from an API is
 validated again before it goes into a path. Pasted text is never used as an address.
+`siteFilterRules.ts` (2026-11-11) holds every rule of the site-wide filter bar of the market-data pages (`/` and
+`/markets`): category, window (1h, 4h, 24h, 7d), minimum size ($2,000, $10,000, $50,000, the three lines of
+`flowBuckets.ts`) and watchlist only. It imports nothing, so the pages and the routes read the same choices, defaults
+and parsers. Category and watchlist decide which markets are listed; the window decides how far back a change or a sum
+looks; the minimum size is the per-fill floor of net flow and the floor of the feed. Readings that have one column per
+period keep their own period, and site-wide figures do not follow the bar. The state is written to the URL (`cat`,
+`win`, `min`, `watch`) and to `localStorage` (`ww.filter`, in `app/filters/siteFilterStore.ts`), and a page adopts it
+once when it mounts: a URL with none of the page's filter parameters takes the remembered state, a URL with any of
+them sets all of them, and `cat=all` is an explicit reset. The watchlist is applied in the browser only: no request
+carries its market ids, so under it the dashboard fetches the whole board from `/api/markets` and ranks its lists
+itself. A route that takes these parameters answers 400 to a window or floor it does not know; an unknown category is
+an empty list, not an error.
+`boardLists.ts` (2026-11-11) ranks the dashboard's lists from the board's rows: the movers of each window, the
+volume-surge list, the next 24 hours and the table preview, for a scope of a category and an optional watchlist. It is
+pure and imports only types and constants, so the server uses it for `/api/overview` and the browser uses the same
+function under watchlist only. The lists rank the markets `/markets` shows by default (not short-window, $1,000 or
+more of 24-hour volume); the calendar takes every market that is not short-window. It also counts markets per category
+for the filter bar's dropdown, so the dashboard and `/markets` show the same count.
 All of it is display and research data: nothing here writes `alerts` or reaches `/record`, the score, the signal
 bus or a push.
 
@@ -1002,14 +1039,15 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Two routes use it so far: `/api/markets` (about 1 MB of JSON,
-215 KB gzipped) and `/api/overview` (about 70 KB, 17 KB gzipped). `seo.ts` carries an architectural red line stated
-in its header: the SEO layer reads local SQLite only and must never trigger an upstream request, because a
-crawler taking thousands of pages a day would otherwise exhaust the same API budget the engine runs on.
+`Content-Encoding` passes through both untouched. Three routes use it so far: `/api/markets` (about 1 MB of
+JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped) and `/api/whale-feed` (about 34 KB, 6 KB
+gzipped, polled every 30 seconds). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
+day would otherwise exhaust the same API budget the engine runs on.
 
 ### L. Bilingual dictionary
 
-`lib/i18n/core.ts` + `lib/i18n/dict/*` (27 files: 26 shards and the `index.ts` merge point)
+`lib/i18n/core.ts` + `lib/i18n/dict/*` (28 files: 27 shards and the `index.ts` merge point)
 
 Isomorphic, dependency-free zh/en layer where the **Chinese source string is the key**: `t("已结算胜率")`
 returns itself in zh, looks up the dictionary in en, and falls back to Chinese for a missing translation.

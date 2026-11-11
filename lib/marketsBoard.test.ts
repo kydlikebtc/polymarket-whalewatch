@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
 import {
+  BOARD_FLOW_HOUR_CHOICES,
   BOARD_FLOW_HOURS,
   BOARD_OI_FRESH_SEC,
   BOARD_SPARK_SLOTS,
@@ -10,6 +11,8 @@ import {
   sparkOf,
 } from "./marketsBoard";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
+import { MOVER_REF_TOLERANCE_SEC } from "./overviewRules";
+import { FILTER_WINDOW_HOURS, FILTER_WINDOWS } from "./siteFilterRules";
 import { FIRST_HOUR_KEY, HOUR_SEC } from "./seriesRollup";
 import { SNAPSHOT_STALE_AFTER_SEC } from "./seriesStatus";
 import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
@@ -378,6 +381,297 @@ describe("buildMarketsBoard:大单净流", () => {
       flowHours: 0,
       spark: null,
     });
+  });
+});
+
+describe("buildMarketsBoard:大单净流看多久、多少钱起(全局筛选)", () => {
+  /** 四个读全了的小时:1、3、20、100 小时前;每个小时里一笔,档位和方向各不相同。 */
+  function seedFlows(db: DB): void {
+    market(db, 1, { firstSeen: NOW - 30 * 86_400 });
+    const h = (back: number): number => H12 - back * HOUR_SEC;
+    for (const back of [1, 3, 20, 100]) flowHour(db, h(back));
+    flow(db, h(1), 1, FLOW_BUCKET.small, [3000, 0, 0, 0]);
+    flow(db, h(1), 1, FLOW_BUCKET.mid, [20_000, 0, 0, 0]);
+    flow(db, h(3), 1, FLOW_BUCKET.large, [0, 60_000, 0, 0]);
+    flow(db, h(20), 1, FLOW_BUCKET.small, [0, 0, 5000, 0]);
+    flow(db, h(100), 1, FLOW_BUCKET.mid, [15_000, 0, 0, 0]);
+  }
+  const flowOf = (
+    db: DB,
+    opts: { flowHours?: number; flowMinUsd?: number },
+  ) => {
+    const board = buildMarketsBoard(db, NOW, opts);
+    const r = board.rows[0];
+    return {
+      win: board.flowWindowHours,
+      min: board.flowMinUsd,
+      whole: board.flowHours,
+      net: r.flowNet,
+      gross: r.flowGross,
+      n: r.flowN,
+      hours: r.flowHours,
+    };
+  };
+
+  it("能选的小时数就是全局筛选的四个时间窗", () => {
+    expect([...BOARD_FLOW_HOUR_CHOICES]).toEqual(
+      FILTER_WINDOWS.map((w) => FILTER_WINDOW_HOURS[w]),
+    );
+    expect(BOARD_FLOW_HOUR_CHOICES).toContain(BOARD_FLOW_HOURS);
+  });
+
+  it("不给:近 24 个整点小时、单笔 $2,000 起;表头写着这一次看的是什么", () => {
+    const db = openDb(":memory:");
+    seedFlows(db);
+    expect(flowOf(db, {})).toEqual({
+      win: 24,
+      min: 2000,
+      whole: 3,
+      net: 3000 + 20_000 - 60_000 - 5000,
+      gross: 88_000,
+      n: 4,
+      hours: 3,
+    });
+  });
+
+  it("时间窗:1、4、168 个整点小时,只加窗口里的", () => {
+    const db = openDb(":memory:");
+    seedFlows(db);
+    expect(flowOf(db, { flowHours: 1 })).toEqual({
+      win: 1,
+      min: 2000,
+      whole: 1,
+      net: 23_000,
+      gross: 23_000,
+      n: 2,
+      hours: 1,
+    });
+    expect(flowOf(db, { flowHours: 4 })).toMatchObject({
+      win: 4,
+      whole: 2,
+      net: 23_000 - 60_000,
+      gross: 83_000,
+      n: 3,
+      hours: 2,
+    });
+    expect(flowOf(db, { flowHours: 168 })).toMatchObject({
+      win: 168,
+      whole: 4,
+      net: 23_000 - 60_000 - 5000 + 15_000,
+      gross: 103_000,
+      n: 5,
+      hours: 4,
+    });
+  });
+
+  it("最小金额:$10,000 起只加中档和大档,$50,000 起只加大档", () => {
+    const db = openDb(":memory:");
+    seedFlows(db);
+    expect(flowOf(db, { flowMinUsd: 10_000 })).toMatchObject({
+      win: 24,
+      min: 10_000,
+      net: 20_000 - 60_000,
+      gross: 80_000,
+      n: 2,
+      // 覆盖了几个小时不跟金额走:那几个小时都读全了,只是里面没有够大的成交。
+      hours: 3,
+    });
+    expect(flowOf(db, { flowMinUsd: 50_000 })).toMatchObject({
+      min: 50_000,
+      net: -60_000,
+      gross: 60_000,
+      n: 1,
+      hours: 3,
+    });
+    expect(flowOf(db, { flowHours: 168, flowMinUsd: 10_000 })).toMatchObject({
+      win: 168,
+      min: 10_000,
+      net: 20_000 - 60_000 + 15_000,
+      n: 3,
+      hours: 4,
+    });
+    // 窗口里读全了、但没有够大的成交:是真的 0,不是「不知道」。
+    expect(flowOf(db, { flowHours: 1, flowMinUsd: 50_000 })).toMatchObject({
+      net: 0,
+      gross: 0,
+      n: 0,
+      hours: 1,
+    });
+  });
+
+  it("认不出来的小时数回到 24;金额落在哪一档的线上就按哪一档,表头照实写", () => {
+    const db = openDb(":memory:");
+    seedFlows(db);
+    expect(flowOf(db, { flowHours: 2 })).toMatchObject({ win: 24, hours: 3 });
+    expect(flowOf(db, { flowHours: 0 })).toMatchObject({ win: 24 });
+    expect(flowOf(db, { flowMinUsd: 30_000 })).toMatchObject({
+      min: 10_000,
+      n: 2,
+    });
+    expect(flowOf(db, { flowMinUsd: 500 })).toMatchObject({ min: 2000, n: 4 });
+    expect(flowOf(db, { flowMinUsd: 9_000_000 })).toMatchObject({
+      min: 50_000,
+      n: 1,
+    });
+  });
+
+  it("7 日的窗口:市场进字典之前的小时照样不算在它头上", () => {
+    const db = openDb(":memory:");
+    const h = (back: number): number => H12 - back * HOUR_SEC;
+    market(db, 1, { firstSeen: h(50) + 600 });
+    for (const back of [10, 50, 51, 120]) flowHour(db, h(back));
+    flow(db, h(10), 1, FLOW_BUCKET.small, [4000, 0, 0, 0]);
+    flow(db, h(50), 1, FLOW_BUCKET.small, [0, 1000, 0, 0]);
+    expect(flowOf(db, { flowHours: 168 })).toMatchObject({
+      whole: 4,
+      net: 3000,
+      hours: 2,
+    });
+  });
+});
+
+describe("buildMarketsBoard:本站自己算的涨跌(5 分钟、30 分钟、4 小时)", () => {
+  // 最近一轮写完的快照是 12:15 那一格。
+  const SLOT = H12 + 900;
+  function sweep(db: DB, ts: number): void {
+    db.prepare(
+      `INSERT OR REPLACE INTO series_sweep (ts, started_at, ms, pages, listed, stored, complete, error)
+       VALUES (?, ?, 4000, 10, 1000, 990, 1, NULL)`,
+    ).run(ts, ts + 2);
+  }
+  function point(db: DB, ts: number, marketId: number, price: number): void {
+    db.prepare(
+      "INSERT INTO series_market_5m (ts, market_id, price, spread, liq, vol) VALUES (?, ?, ?, 100, 0, 0)",
+    ).run(ts, marketId, Math.round(price * 10_000));
+  }
+
+  it("4 小时:和四小时前那一轮比;每一行带着价格差,表头带着参照的是哪一轮", () => {
+    const db = openDb(":memory:");
+    market(db, 1);
+    market(db, 2);
+    market(db, 3);
+    for (const ts of [SLOT - 14_400, SLOT - 1800, SLOT - 300, SLOT]) {
+      sweep(db, ts);
+    }
+    point(db, SLOT, 1, 0.62);
+    point(db, SLOT, 2, 0.4);
+    point(db, SLOT, 3, 0.5);
+    point(db, SLOT - 300, 1, 0.61);
+    point(db, SLOT - 1800, 1, 0.6);
+    point(db, SLOT - 14_400, 1, 0.5);
+    point(db, SLOT - 14_400, 2, 0.47);
+    // 3 那一轮还不在表里:这一行没有数。
+    const board = buildMarketsBoard(db, NOW);
+    expect(board.priceRefs).toEqual({
+      "5m": SLOT - 300,
+      "30m": SLOT - 1800,
+      "4h": SLOT - 14_400,
+    });
+    const by = new Map(board.rows.map((r) => [r.conditionId, r]));
+    expect(by.get(cid(1))).toMatchObject({
+      ch5m: 0.01,
+      ch30m: 0.02,
+      ch4h: 0.12,
+    });
+    expect(by.get(cid(2))).toMatchObject({
+      ch5m: null,
+      ch30m: null,
+      ch4h: -0.07,
+    });
+    expect(by.get(cid(3))).toMatchObject({
+      ch5m: null,
+      ch30m: null,
+      ch4h: null,
+    });
+  });
+
+  it("4 小时前正好那一轮漏了:前后差两轮之内的那一轮也算,取最近的", () => {
+    const tol = MOVER_REF_TOLERANCE_SEC["4h"];
+    expect(tol).toBe(600);
+    const db = openDb(":memory:");
+    market(db, 1);
+    sweep(db, SLOT);
+    point(db, SLOT, 1, 0.62);
+    // 四小时前那一格没有;早 10 分钟和晚 5 分钟的各有一轮:取晚 5 分钟的那一轮。
+    sweep(db, SLOT - 14_400 - tol);
+    point(db, SLOT - 14_400 - tol, 1, 0.3);
+    sweep(db, SLOT - 14_400 + 300);
+    point(db, SLOT - 14_400 + 300, 1, 0.52);
+    const board = buildMarketsBoard(db, NOW);
+    expect(board.priceRefs["4h"]).toBe(SLOT - 14_400 + 300);
+    expect(board.rows[0].ch4h).toBe(0.1);
+    // 5 分钟和 30 分钟要正好那一轮:没有就是没有。
+    expect(board.priceRefs["5m"]).toBeNull();
+    expect(board.priceRefs["30m"]).toBeNull();
+  });
+
+  it("四小时前后两轮之外才有快照:这个窗口整列没有数", () => {
+    const db = openDb(":memory:");
+    market(db, 1);
+    sweep(db, SLOT);
+    point(db, SLOT, 1, 0.62);
+    sweep(db, SLOT - 14_400 - 900);
+    point(db, SLOT - 14_400 - 900, 1, 0.3);
+    sweep(db, SLOT - 14_400 + 900);
+    point(db, SLOT - 14_400 + 900, 1, 0.3);
+    const board = buildMarketsBoard(db, NOW);
+    expect(board.priceRefs["4h"]).toBeNull();
+    expect(board.rows[0].ch4h).toBeNull();
+  });
+
+  it("没有写完的快照轮次、短周期盘:都没有这三样", () => {
+    const db = openDb(":memory:");
+    market(db, 1);
+    market(db, 2, { marketId: null, shortWindow: true });
+    const board = buildMarketsBoard(db, NOW);
+    expect(board.priceRefs).toEqual({ "5m": null, "30m": null, "4h": null });
+    for (const r of board.rows) {
+      expect(r).toMatchObject({ ch5m: null, ch30m: null, ch4h: null });
+    }
+  });
+});
+
+describe("buildMarketsBoard:「期间没有大单」和体育市场", () => {
+  it("只按单笔 $2,000 以上判断,不跟所选的时间窗和最小金额走", () => {
+    const db = openDb(":memory:");
+    market(db, 1);
+    market(db, 2);
+    // 近 24 个整点小时全读全了,12 点这一小时读到了行情快照之后。
+    for (let back = 1; back <= 24; back++) flowHour(db, H12 - back * HOUR_SEC);
+    db.prepare(
+      "INSERT INTO series_flow_hour (ts, through, fills, usd, updated_at) VALUES (?, ?, 0, 0, ?)",
+    ).run(H12, NOW - 30, NOW - 30);
+    // 市场 1:20 小时前有一笔 $2,000 档的小单。
+    flow(db, H12 - 20 * HOUR_SEC, 1, FLOW_BUCKET.small, [3000, 0, 0, 0]);
+    const pick = (opts: { flowHours?: number; flowMinUsd?: number }) =>
+      buildMarketsBoard(db, NOW, opts).rows.map((r) => [
+        r.quiet1h,
+        r.quiet24h,
+        r.flowN,
+      ]);
+    // 默认:市场 1 近 1 小时没有、近 24 小时有;市场 2 都没有。
+    expect(pick({})).toEqual([
+      [true, false, 1],
+      [true, true, 0],
+    ]);
+    // 调到 $50,000 起、只看 1 小时:净流里那一笔不算了,「有没有大单」的判断不变。
+    expect(pick({ flowHours: 1, flowMinUsd: 50_000 })).toEqual([
+      [true, false, 0],
+      [true, true, 0],
+    ]);
+    expect(pick({ flowHours: 168, flowMinUsd: 10_000 })).toEqual([
+      [true, false, 0],
+      [true, true, 0],
+    ]);
+  });
+
+  it("sports:体育和电竞的市场(日历上看开赛时刻)", () => {
+    const db = openDb(":memory:");
+    market(db, 1, { category: "Sports" });
+    market(db, 2, { category: "Politics" });
+    market(db, 3, { category: null });
+    const rows = buildMarketsBoard(db, NOW).rows;
+    expect(rows.map((r) => r.sports)).toEqual([true, false, false]);
   });
 });
 

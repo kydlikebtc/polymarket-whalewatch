@@ -60,6 +60,12 @@ export function pctChange(f: number | null | undefined): string {
   return `${pct < 0 ? MINUS : "+"}${body}%`;
 }
 
+/** 倍数(3.2)→「3.2×」;不到 2 倍留两位小数「1.04×」,不然 1.04 倍会写成「1.0×」。 */
+export function timesText(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return DASH;
+  return `${v < 2 ? v.toFixed(2) : v.toFixed(1)}×`;
+}
+
 /** 整数加千分位:「1,234」。 */
 export function count(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return DASH;

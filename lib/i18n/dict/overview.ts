@@ -3,6 +3,7 @@
 // 必须同值(lib/i18n/dict.test.ts),仪表盘和总表共用的那些(「24h 成交合计」
 // 「大单成交 24h」、几条快照状态)留在 markets 分片。
 // 面板标题和时间窗的英文要短:三栏最窄的时候标题、口径标签和切换要排进一行。
+// 全局筛选条自己的字在 filters 分片;这一页上「筛选管什么」的那几条在这里。
 export const DICT_OVERVIEW: Record<string, string> = {
   // -------- 页头
   "Polymarket 现在什么在动：场内有多少钱、哪些市场的价格在变、钱在哪些品类、鲸鱼刚做了什么、未来 24 小时有什么要截止。":
@@ -13,6 +14,25 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "Site-wide open interest is Polymarket's own site-wide reading, read every 10 minutes. The other totals cover only the 1,000 largest markets by volume in this snapshot round, so they are smaller than Polymarket's site-wide figures.",
   "大单只算单笔 $2,000 以上的主动成交；聪明钱是本站聪明钱池里的钱包，不是全市场的持仓。":
     "Large trades are taker fills of $2,000 or more only. Smart money means the wallets in this site's smart-money pool, not the holdings of the whole market.",
+
+  // -------- 全局筛选条在这一页管什么
+  "品类和「只看自选」：异动榜、放量榜、热力图、未来 24 小时、鲸鱼动作流和底下的总表，只列这些市场。":
+    'Category and "Watchlist only": Movers, Volume surge, the heat map, Next 24 hours, the whale feed and the table below list only these markets.',
+  "时间窗：异动榜和热力图看这段时间的价格变化，动作流往回看这么久，总表里的大单净流加这么多个整点小时，这一段的涨跌那一列默认显示。":
+    "Window: Movers and the heat map show the price change over this period, the whale feed looks back this far, net flow in the table adds up this many clock hours, and the table shows this period's change column by default.",
+  "最小金额：动作流只列金额不小于它的，大单净流只加单笔不小于它的成交。":
+    "Minimum size: the whale feed lists only actions at or above it, and net flow adds only fills at or above it.",
+  "不跟筛选走的：指标条和品类资金分布说的是全站；放量榜一直是 24h 成交比 7 日日均；「无大单」一直按单笔 $2,000 以上算。":
+    'Not following the filters: the figures strip and Money by category describe the whole site, Volume surge always compares 24h volume with the 7-day daily average and "No large trades" always uses fills of $2,000 or more.',
+  "还没有自选市场。先关掉「只看自选」，在总表里点市场名前面的 ☆ 把市场加进来。":
+    'Your watchlist is empty. Turn off "Watchlist only", then click the ☆ in front of a market name in the table to add it.',
+  "自选的市场里，现在没有这个品类的、可以排的市场。":
+    "None of the markets on your watchlist is in this category and rankable right now.",
+  "自选的市场里现在没有可以排的：要在成交最大的 1,000 个市场里、24h 成交够 $1k、不是短周期盘。":
+    "None of the markets on your watchlist can be ranked right now: a market has to be among the 1,000 largest by volume, have 24h volume of $1k or more and not be short-window.",
+  "这个品类现在没有可以排的市场。":
+    "This category has no market to rank right now.",
+  看全部品类: "Show all categories",
 
   // -------- 指标条
   全站指标: "Site-wide figures",
@@ -51,6 +71,7 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "5 分钟": "5 min",
   "30 分钟": "30 min",
   "1 小时": "1h",
+  "4 小时": "4h",
   "{win}异动榜": "Movers, {win}",
   无大单: "No large trades",
   "近 24 小时里，本站没有读到这个市场单笔 $2,000 以上的主动成交（读全了至少 {n} 个整点小时）。":
@@ -69,11 +90,32 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "No market moved more than 0.5¢ in this window.",
   "涨跌是价格差：+4.2¢ 就是概率涨了 4.2 个百分点。只排 24h 成交 $1k 以上、不是短周期盘的市场，每个时间窗列变得最多的 {n} 个。":
     "Change is a price difference: +4.2¢ means the probability rose 4.2 points. Only markets with 24h volume of $1k or more that are not short-window are ranked, and each window lists the {n} biggest moves.",
-  "5 分钟和 30 分钟是本站两轮快照的价格相减，1 小时和 24 小时是 Polymarket 给的数。":
-    "The 5-minute and 30-minute changes are the price difference between two of this site's snapshot rounds. The 1-hour and 24-hour changes are Polymarket's own figures.",
-  "「无大单」只在 1 小时和 24 小时标：那段时间里本站没有读到这个市场单笔 $2,000 以上的主动成交。没有标的不等于有大单，也可能是本站那段时间没有读全。":
-    '"No large trades" is shown for the 1-hour and 24-hour windows only: this site read no taker fill of $2,000 or more in the market over that period. A missing tag does not mean there were large trades. It can also mean this site did not read the whole period.',
+  "时间窗跟着顶上的筛选条走。5 分和 30 分是这一栏自己的，比筛选条上最短的还短；筛选条上的时间窗一换，这一栏就回到跟着它走。":
+    "The window follows the filter bar at the top. 5m and 30m belong to this panel only, shorter than the shortest window on the bar. Change the window on the bar and this panel follows it again.",
+  "5 分钟、30 分钟、4 小时是本站两轮快照的价格相减，1 小时、24 小时、7 天是 Polymarket 给的数。":
+    "The 5-minute, 30-minute and 4-hour changes are the price difference between two of this site's snapshot rounds. The 1-hour, 24-hour and 7-day changes are Polymarket's own figures.",
+  "「无大单」只在 1 小时和 24 小时标：那段时间里本站没有读到这个市场单笔 $2,000 以上的主动成交。它不跟筛选条上的最小金额走。没有标的不等于有大单，也可能是本站那段时间没有读全。":
+    '"No large trades" is shown for the 1-hour and 24-hour windows only: this site read no taker fill of $2,000 or more in the market over that period. It does not follow the minimum size on the filter bar. A missing tag does not mean there were large trades. It can also mean this site did not read the whole period.',
   "24h 成交 {usd}": "24h vol {usd}",
+
+  // -------- 放量榜(和异动榜同一栏,标题条上切换)
+  放量榜: "Volume surge",
+  看异动榜还是放量榜: "Movers or Volume surge",
+  异动: "Movers",
+  放量: "Surge",
+  "24h 成交 ÷ 7 日日均": "24h vol ÷ 7d daily avg",
+  在总表里按量比排: "Rank by volume ratio in All markets",
+  "7 日日均 {usd}": "7d daily avg {usd}",
+  "24h 成交是 7 日日均的 {x} 倍":
+    "24h volume is {x} times the 7-day daily average",
+  "现在没有市场的 24h 成交超过自己的 7 日日均（只排 24h 成交 {usd} 以上、上线满 7 天的）。":
+    "No market's 24h volume is above its own 7-day daily average right now (only markets with 24h volume of {usd} or more that have been listed for 7 days are ranked).",
+  "倍数 = 24h 成交 ÷ 7 日日均（7 日成交 ÷ 7）。3.0× 就是这 24 小时的成交是平时一天的三倍。成交是 Polymarket 给的数。":
+    "Multiple = 24h volume ÷ 7-day daily average (7-day volume ÷ 7). 3.0× means the last 24 hours traded three times a normal day. Volume figures are Polymarket's own.",
+  "只排 24h 成交 {usd} 以上、倍数大于 1、不是短周期盘的市场，列倍数最大的 {n} 个。上线不满 7 天的不排：它的 7 日成交几乎就是全部成交，除以 7 得出的日均偏小，倍数是虚高的。":
+    "Only markets with 24h volume of {usd} or more and a multiple above 1 that are not short-window are ranked, and the {n} largest multiples are listed. Markets listed for less than 7 days are left out: their 7-day volume is nearly all their volume, so dividing by 7 gives a daily average that is too small and a multiple that is too high.",
+  "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只跟品类和自选走。":
+    "The maximum is 7.0×: all of the 7-day volume fell in the last 24 hours. Volume surge does not follow the window or minimum size on the filter bar, only the category and the watchlist.",
 
   // -------- 品类资金分布
   品类资金分布: "Money by category",
@@ -81,7 +123,8 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "较 24h 前": "vs 24h ago",
   "这个品类的 24h 成交合计，和 24 小时前那个整点拍下的合计比，变了百分之几。":
     "How much this category's total 24h volume changed, in percent, against the total recorded at the clock hour 24 hours earlier.",
-  在全市场总表里只看这个品类: "Show only this category in All markets",
+  回到全部品类: "Back to all categories",
+  这一页只看这个品类: "Show only this category on this page",
   "还没有行情快照，品类分布是空的。":
     "No market snapshot yet, so there is no category breakdown.",
   "最近一轮快照没有读完，合计可能缺一截，这一轮先不和 24 小时前比。":
@@ -90,12 +133,14 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "This site has no total from 24 hours ago to compare with yet: either the record is less than a day old or that clock hour was not captured.",
   "这一轮快照里的 {n} 个市场按品类合计（快照每轮读 24h 成交最大的 1,000 个市场）。占比是这个品类的 24h 成交占全部的比例；Polymarket 没有给品类的市场归在「其他」。":
     'The {n} markets in this snapshot round, totalled by category (each round reads the 1,000 markets with the largest 24h volume). Share is the category\'s part of all 24h volume. Markets Polymarket gives no category for are grouped under "Other".',
+  "市场数算的是快照里的全部市场，连总表默认不显示的两类（24h 成交不到 $1,000 的、短周期盘）也在内，所以会比筛选条里的数多一点。":
+    "The market count covers every market in the snapshot, including the two kinds All markets hides by default (under $1,000 of 24h volume, and short-window markets), so it can be slightly higher than the count in the filter bar.",
   "「较 24h 前」：这个品类的 24h 成交合计，和 {time} 那个整点拍下的同一种合计比，变了百分之几。":
     '"vs 24h ago": how much this category\'s total 24h volume changed, in percent, against the same total recorded at the {time} clock hour.',
   "「较 24h 前」：这个品类的 24h 成交合计，和 24 小时前那个整点拍下的同一种合计比，变了百分之几。":
     '"vs 24h ago": how much this category\'s total 24h volume changed, in percent, against the same total recorded at the clock hour 24 hours earlier.',
-  "点品类的名字，在全市场总表里只看这个品类。":
-    "Click a category name to see only that category in All markets.",
+  "点品类的名字，这一页的榜单、热力图、日历、动作流和总表就只看这个品类，和在顶上的筛选条里选是一回事；再点一次回到全部品类。这张表自己不跟筛选走，列的一直是全部品类。":
+    "Click a category name and the lists, heat map, calendar, whale feed and table on this page show only that category. It is the same as picking it in the filter bar at the top. Click it again to return to all categories. This table itself is not filtered: it always lists every category.",
 
   // -------- 鲸鱼动作流
   鲸鱼动作流: "Whale feed",
@@ -113,10 +158,25 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "This is the time of that holdings snapshot. The change happened during the hour before it.",
   "这是本站第一次在大赢家榜上看到它的时刻，不是结算的时刻。":
     "This is when this site first saw it on the big-winners list, not when the market settled.",
-  "近 24 小时没有符合这两个条件的动作。把金额档调低，或者换一个种类。":
-    "No action in the last 24 hours matches both filters. Lower the amount or pick another type.",
-  "近 24 小时、金额不小于所选那一档的动作，新的在前，最多 {n} 条。金额：大单和组合单是成交额，共识是这批钱包的净买入，持仓变动是变动的金额，拆单累计是留存成本，大赢家是盈利。":
-    "Actions from the last 24 hours at or above the chosen amount, newest first, up to {n}. The amount is the traded value for large trades and combos, the wallets' net buying for consensus, the size of the change for position changes, the retained cost for accumulation and the profit for big winners.",
+  "近 {win} · ≥ {usd}": "Last {win} · ≥ {usd}",
+  "近 {win}这个品类没有符合条件的动作。把时间窗放长、最小金额调低，或者换一个种类、换一个品类。":
+    "No action in this category in the last {win} matches. Lengthen the window, lower the minimum size, or pick another type or category.",
+  "近 {win}没有符合条件的动作。把时间窗放长、最小金额调低，或者换一个种类。":
+    "No action in the last {win} matches. Lengthen the window, lower the minimum size or pick another type.",
+  "还没有自选市场，所以这里是空的。":
+    "Your watchlist is empty, so there is nothing here.",
+  "最近 {n} 条符合条件的动作里，没有自选市场上的。把时间窗放长、最小金额调低，或者换一个种类。":
+    "None of the latest {n} matching actions is on a market you watch. Lengthen the window, lower the minimum size or pick another type.",
+  "近 {win}、金额不小于 {usd} 的动作，新的在前，最多 {n} 条。金额：大单和组合单是成交额，共识是这批钱包的净买入，持仓变动是变动的金额，拆单累计是留存成本，大赢家是盈利。":
+    "Actions from the last {win} of {usd} or more, newest first, up to {n}. The amount is the traded value for large trades and combos, the wallets' net buying for consensus, the size of the change for position changes, the retained cost for accumulation and the profit for big winners.",
+  "大单只列引擎按告警门槛记下来的成交（默认单笔 $10,000 起）。最小金额调到这个门槛以下，多出来的是别的几类动作，不是更小的成交。":
+    "Large trades are only the fills the engine recorded at its alert threshold ($10,000 or more per fill by default). Lowering the minimum size below that threshold adds other types of action, not smaller fills.",
+  "往回看多久、金额多少起、只看哪个品类，都跟着顶上的筛选条走。品类是行情快照给的，只认现在还在成交前 1,000 名里的市场；组合单跨好几个市场，没有品类，选了品类就不列。":
+    "How far back it looks, the minimum amount and the category all follow the filter bar at the top. Category comes from the market snapshot, so only markets still among the top 1,000 by volume have one. Combos span several markets and have no category, so they are not listed once a category is picked.",
+  "「只看自选」是在你的浏览器里挑的：先取最近 {n} 条，再留下自选市场上的那些。自选的市场不会发给服务器。":
+    '"Watchlist only" is applied in your browser: the latest {n} items are fetched, then only those on your watched markets are kept. The markets you watch are never sent to the server.',
+  "只从最近 {n} 条里挑了自选市场上的；更早的没有看：点每一条前面的标签，去那一页看全。":
+    "Only the latest {n} items were searched for your watched markets, and earlier ones were not checked. Click the tag in front of an item to see them all on its own page.",
   "持仓变动每小时比一次，最近比到 {time}；清仓要等下一次确认了才列。":
     "Position changes are compared once an hour, most recently at {time}. An exit is listed only after the next comparison confirms it.",
   "持仓变动每小时比一次；清仓要等下一次确认了才列。":
@@ -132,14 +192,18 @@ export const DICT_OVERVIEW: Record<string, string> = {
 
   // -------- 市场热力图
   市场热力图: "Market heat map",
-  "{title} · 24h 成交 {vol} · 24h {ch} · 现价 {price}":
-    "{title} · 24h vol {vol} · 24h {ch} · price {price}",
+  "{title} · 24h 成交 {vol} · {win} {ch} · 现价 {price}":
+    "{title} · 24h vol {vol} · {win} {ch} · price {price}",
   "面积 = 24h 成交": "Area = 24h volume",
-  "颜色 = 24h 价格变化": "Color = 24h price change",
+  "颜色 = {win}的价格变化": "Color = {win} price change",
   "还没有行情快照，热力图是空的。":
     "No market snapshot yet, so the heat map is empty.",
-  "面积是 24h 成交，颜色是 24 小时的价格变化：绿涨红跌，变得越多越深，±{cap}¢ 封顶；±0.5¢ 以内和上游没给变化的是灰的。":
-    "Area is 24h volume and color is the 24-hour price change: green is up, red is down, deeper means a bigger move, capped at ±{cap}¢. Moves within ±0.5¢ and markets with no change from the upstream are grey.",
+  "面积是 24h 成交，颜色是所选时间窗（现在是{win}）里的价格变化：绿涨红跌，变得越多越深，±{cap}¢ 封顶；±0.5¢ 以内和没有读数的是灰的。":
+    "Area is 24h volume and color is the price change over the selected window (now {win}): green is up, red is down, deeper means a bigger move, capped at ±{cap}¢. Moves within ±0.5¢ and markets with no reading are grey.",
+  "时间窗跟着顶上的筛选条走，越长封顶值越宽（1 小时 ±3¢、4 小时 ±5¢、24 小时 ±10¢、7 天 ±20¢）。面积不跟时间窗走，一直是 24h 成交。":
+    "The window follows the filter bar at the top, and a longer window has a wider cap (1h ±3¢, 4h ±5¢, 24h ±10¢, 7d ±20¢). Area does not follow the window: it is always 24h volume.",
+  "4 小时前那一轮快照本站没有拍到，这个时间窗现在没有颜色。换一个时间窗，或者等下一轮快照。":
+    "This site has no snapshot round from 4 hours ago, so this window has no color right now. Pick another window, or wait for the next round.",
   "只画 24h 成交最大的 {n} 个市场（不含短周期盘）。块太小放不下名字的时候只留颜色，鼠标停上去看得到全名和数；点一块打开它的市场卡。":
     "Only the {n} markets with the largest 24h volume are drawn (short-window markets excluded). A block too small for its name shows color only: hover to see the full name and figures. Click a block to open its market card.",
 
@@ -149,10 +213,14 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "还没有行情快照，这里是空的。": "No market snapshot yet, so this is empty.",
   "表里没有未来 24 小时截止或开赛的市场。":
     "No market in the table ends or starts in the next 24 hours.",
+  "筛出来的市场里没有未来 24 小时截止或开赛的。":
+    "None of the filtered markets ends or starts in the next 24 hours.",
   "未来 24 小时共 {m} 个市场（{e} 个事件）截止或开赛，这里列 24h 成交最大的 {n} 个事件。":
     "{m} markets ({e} events) end or start in the next 24 hours. The {n} events with the largest 24h volume are listed here.",
   "结算进度：表里现在没有在挑战期或被质疑的市场。":
     "Settlement: no market in the table is in a challenge window or challenged right now.",
+  "结算进度：筛出来的市场里现在没有在挑战期或被质疑的。":
+    "Settlement: none of the filtered markets is in a challenge window or challenged right now.",
   "结算进度：表里有 {p} 个市场有人提交了结果、还在挑战期；{d} 个被质疑。":
     "Settlement: {p} markets in the table have a proposed result and are in the challenge window; {d} are challenged.",
   "被质疑的：": "Challenged: ",
@@ -163,10 +231,15 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "Only the {n} events with the largest 24h volume are listed. Only markets in this snapshot round (the 1,000 largest by volume) are counted, and short-window markets are excluded.",
   "结算进度读的是 Polymarket 给的 UMA 结算状态：有人提交了结果就进挑战期，挑战期里有人反对就是被质疑。":
     "Settlement progress reads the UMA resolution status Polymarket reports: once a result is proposed the market enters the challenge window, and if someone objects during it the market is challenged.",
+  "列哪些市场跟着顶上筛选条的品类和「只看自选」走；它看的是往后的 24 小时，时间窗和最小金额不管它。":
+    'Which markets are listed follows the category and "Watchlist only" filters at the top. This panel looks 24 hours ahead, so the window and minimum size do not apply to it.',
 
   // -------- 总表预览
   "全市场总表 · 24h 成交最大的 {n} 个": "All markets · top {n} by 24h volume",
   "看全部 {n} 个市场": "See all {n} markets",
-  "这里只列 24h 成交最大的 {n} 个市场，排序也只在这 {n} 个里排。品类筛选、搜索、自选和其余的市场在全市场总表里。「—」是没有读数，不是 0。":
-    'Only the {n} markets with the largest 24h volume are listed here, and sorting covers just these {n}. Category filters, search, the watchlist and the rest of the markets are in All markets. "—" means no reading, not 0.',
+  "全市场总表 · {scope}": "All markets · {scope}",
+  "全市场总表 · {scope} · 24h 成交最大的 {n} 个":
+    "All markets · {scope} · top {n} by 24h volume",
+  "这里只列筛选之后 24h 成交最大的 {n} 个市场，排序也只在这 {n} 个里排。搜索和其余的市场在全市场总表里，筛选会原样跟过去。「—」是没有读数，不是 0。":
+    'Only the {n} filtered markets with the largest 24h volume are listed here, and sorting covers just these {n}. Search and the rest of the markets are in All markets, and your filters carry over as they are. "—" means no reading, not 0.',
 };

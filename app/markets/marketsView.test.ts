@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { BoardRow } from "../../lib/marketsBoard";
+import { FILTER_WINDOWS, type FilterWindow } from "../../lib/siteFilterRules";
 import {
+  EMPTY_PREFS,
+  visibleKeys,
+  type ColumnChoice,
+} from "../table/tableModel";
+import {
+  ALL_SCOPE,
   baseRows,
   boardTotals,
   CAT_OTHER,
@@ -12,6 +19,7 @@ import {
   marketsQueryEntries,
   parseMarketsQuery,
   queryTokens,
+  WINDOW_CHANGE_COLUMN,
 } from "./marketsView";
 
 const cid = (k: number): string => "0x" + k.toString(16).padStart(64, "0");
@@ -34,6 +42,9 @@ function row(k: number, over: Partial<BoardRow> = {}): BoardRow {
     ch1h: 0,
     ch24h: 0,
     ch7d: 0,
+    ch5m: null,
+    ch30m: null,
+    ch4h: null,
     vol24: 50_000,
     vol1w: 200_000,
     volTotal: 1_000_000,
@@ -49,11 +60,14 @@ function row(k: number, over: Partial<BoardRow> = {}): BoardRow {
     flowGross: null,
     flowN: null,
     flowHours: 0,
+    quiet1h: null,
+    quiet24h: null,
     smart: null,
     endTs: null,
     startTs: null,
     negRisk: false,
     shortWindow: false,
+    sports: false,
     umaStatus: null,
     sparkFrom: 0,
     spark: null,
@@ -105,23 +119,32 @@ describe("filterRows", () => {
     }),
     row(3, { title: "Bitcoin above $120k?", category: null }),
   ];
-  const none = new Set<string>();
+  const inCat = (cat: string | null) => ({ cat, watch: null });
 
-  it("品类:按 gamma 的名字;没有品类的归「其他」", () => {
-    expect(
-      ids(filterRows(rows, { ...DEFAULT_FILTERS, cat: "Sports" }, none)),
-    ).toEqual([cid(2)]);
-    expect(
-      ids(filterRows(rows, { ...DEFAULT_FILTERS, cat: CAT_OTHER }, none)),
-    ).toEqual([cid(3)]);
-    expect(filterRows(rows, { ...DEFAULT_FILTERS, cat: "Nope" }, none)).toEqual(
-      [],
-    );
+  it("品类(全局筛选的):按 gamma 的名字;没有品类的归「其他」", () => {
+    expect(ids(filterRows(rows, DEFAULT_FILTERS, inCat("Sports")))).toEqual([
+      cid(2),
+    ]);
+    expect(ids(filterRows(rows, DEFAULT_FILTERS, inCat(CAT_OTHER)))).toEqual([
+      cid(3),
+    ]);
+    expect(filterRows(rows, DEFAULT_FILTERS, inCat("Nope"))).toEqual([]);
+    // 不给就是全部品类、不按自选筛。
+    expect(ids(filterRows(rows, DEFAULT_FILTERS))).toEqual([
+      cid(1),
+      cid(2),
+      cid(3),
+    ]);
+    expect(ids(filterRows(rows, DEFAULT_FILTERS, ALL_SCOPE))).toEqual([
+      cid(1),
+      cid(2),
+      cid(3),
+    ]);
   });
 
   it("搜索:不分大小写,每个词都要出现;标题、事件名、slug、市场 id 都算", () => {
     const q = (s: string) =>
-      ids(filterRows(rows, { ...DEFAULT_FILTERS, q: s }, none));
+      ids(filterRows(rows, { ...DEFAULT_FILTERS, q: s }));
     expect(q("fed CUT")).toEqual([cid(1)]);
     expect(q("fed lakers")).toEqual([]);
     expect(q("nba-lal")).toEqual([cid(2)]);
@@ -144,7 +167,7 @@ describe("filterRows", () => {
       },
     ];
     const q = (s: string) =>
-      ids(filterRows(more, { ...DEFAULT_FILTERS, q: s }, none));
+      ids(filterRows(more, { ...DEFAULT_FILTERS, q: s }));
     expect(q("fed")).toEqual([cid(1)]);
     expect(q("0x0000")).toEqual([cid(1), cid(2), cid(3), withFedInId]);
     expect(q("0x0000 thunder")).toEqual([withFedInId]);
@@ -154,19 +177,29 @@ describe("filterRows", () => {
     expect(q("0x0fed")).toEqual([]);
   });
 
-  it("只看自选", () => {
+  it("只看自选(全局筛选的):给了自选就只留里面的;和品类、搜索词叠着筛", () => {
+    const watching = (list: string[], cat: string | null = null) => ({
+      cat,
+      watch: new Set(list),
+    });
+    expect(
+      ids(filterRows(rows, DEFAULT_FILTERS, watching([cid(3), cid(2)]))),
+    ).toEqual([cid(2), cid(3)]);
+    expect(filterRows(rows, DEFAULT_FILTERS, watching([]))).toEqual([]);
+    expect(
+      ids(
+        filterRows(rows, DEFAULT_FILTERS, watching([cid(3), cid(2)], "Sports")),
+      ),
+    ).toEqual([cid(2)]);
     expect(
       ids(
         filterRows(
           rows,
-          { ...DEFAULT_FILTERS, watch: true },
-          new Set([cid(3)]),
+          { ...DEFAULT_FILTERS, q: "bitcoin" },
+          watching([cid(3), cid(2)]),
         ),
       ),
     ).toEqual([cid(3)]);
-    expect(filterRows(rows, { ...DEFAULT_FILTERS, watch: true }, none)).toEqual(
-      [],
-    );
   });
 });
 
@@ -326,11 +359,9 @@ describe("URL 状态", () => {
     const q = {
       view: "event" as const,
       sort: { key: "markets", dir: "asc" as const },
-      cat: "Sports",
       q: "lakers",
       thin: true,
       short: true,
-      watch: true,
     };
     const qs = new URLSearchParams(
       marketsQueryEntries(q).filter((e): e is [string, string] => e[1] != null),
@@ -340,7 +371,7 @@ describe("URL 状态", () => {
 
   it("认不出来的参数回到默认", () => {
     const q = parseMarketsQuery(
-      "?view=grid&sort=nope&dir=sideways&thin=yes&watch=true&cat=%20%20",
+      "?view=grid&sort=nope&dir=sideways&thin=yes&short=true",
       keys,
     );
     expect(q).toEqual(DEFAULT_QUERY);
@@ -351,5 +382,88 @@ describe("URL 状态", () => {
       dir: "desc",
     });
     expect(parseMarketsQuery(`?q=${"x".repeat(200)}`, keys).q).toHaveLength(80);
+  });
+
+  it("全局筛选的四样不归这一页读写:地址栏里有也不进 MarketsQuery", () => {
+    const q = parseMarketsQuery(
+      "?cat=Sports&win=4h&min=10000&watch=1&q=fed",
+      keys,
+    );
+    expect(q).toEqual({ ...DEFAULT_QUERY, q: "fed" });
+    expect(marketsQueryEntries(q).map(([k]) => k)).toEqual([
+      "view",
+      "q",
+      "sort",
+      "dir",
+      "thin",
+      "short",
+    ]);
+  });
+});
+
+describe("所选时间窗的涨跌列", () => {
+  // 和 marketColumns.tsx 里那几列的写法一样:时间窗对着的那一列换成默认显示。
+  const cols = (win: FilterWindow): ColumnChoice[] => {
+    const k = WINDOW_CHANGE_COLUMN[win];
+    return [
+      { key: "title", locked: true },
+      { key: "ch1h", minor: k !== "ch1h" },
+      { key: "ch4h", defaultHidden: k !== "ch4h" },
+      { key: "ch24h" },
+      { key: "ch7d", minor: k !== "ch7d" },
+    ];
+  };
+
+  it("四个时间窗各对着一列,互不相同", () => {
+    const keys = FILTER_WINDOWS.map((w) => WINDOW_CHANGE_COLUMN[w]);
+    expect(keys).toEqual(["ch1h", "ch4h", "ch24h", "ch7d"]);
+    expect(new Set(keys).size).toBe(FILTER_WINDOWS.length);
+  });
+
+  it("宽屏:4h 那一列只在时间窗是 4h 的时候默认显示", () => {
+    expect(visibleKeys(cols("24h"), EMPTY_PREFS)).toEqual([
+      "title",
+      "ch1h",
+      "ch24h",
+      "ch7d",
+    ]);
+    expect(visibleKeys(cols("4h"), EMPTY_PREFS)).toEqual([
+      "title",
+      "ch1h",
+      "ch4h",
+      "ch24h",
+      "ch7d",
+    ]);
+  });
+
+  it("手机卡片:平时只放 24h 的涨跌,选了哪个时间窗多放哪一项", () => {
+    expect(visibleKeys(cols("24h"), EMPTY_PREFS, true)).toEqual([
+      "title",
+      "ch24h",
+    ]);
+    expect(visibleKeys(cols("1h"), EMPTY_PREFS, true)).toEqual([
+      "title",
+      "ch1h",
+      "ch24h",
+    ]);
+    expect(visibleKeys(cols("4h"), EMPTY_PREFS, true)).toEqual([
+      "title",
+      "ch4h",
+      "ch24h",
+    ]);
+    expect(visibleKeys(cols("7d"), EMPTY_PREFS, true)).toEqual([
+      "title",
+      "ch24h",
+      "ch7d",
+    ]);
+  });
+
+  it("只是换了默认:访客自己藏过的还藏着,自己勾过的换了时间窗还在", () => {
+    expect(
+      visibleKeys(cols("4h"), { shown: [], hidden: ["ch4h"] }),
+    ).not.toContain("ch4h");
+    expect(visibleKeys(cols("24h"), { shown: ["ch4h"], hidden: [] })).toContain(
+      "ch4h",
+    );
   });
 });

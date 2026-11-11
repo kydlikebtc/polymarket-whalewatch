@@ -16,6 +16,8 @@ export const DICT_MARKETS: Record<string, string> = {
   舒适: "Comfortable",
   "排序和上面的合计已经算上全部 {n} 行":
     "Sorting and the totals above already cover all {n} rows",
+  "正在按这一列排序，排着的时候它一直显示。":
+    "The table is sorted by this column, so it stays visible while the sort is on.",
 
   // -------- 页头
   全市场总表: "All markets",
@@ -28,10 +30,20 @@ export const DICT_MARKETS: Record<string, string> = {
     "The table holds the 1,000 Polymarket markets with the largest 24-hour volume, refreshed every 5 minutes. Price, change, volume, liquidity and spread are Polymarket's own figures from that round.",
   "未平仓量每小时读一次，只有成交前 500 名的市场有；变化是和 1、4、24 小时前那次读数比。":
     "Open interest is read once an hour, and only for the top 500 markets by volume. Its change compares with the reading 1, 4 and 24 hours earlier.",
-  "大单净流只算单笔 $2,000 以上的主动成交，而且只算读全了的整点小时；更小的成交这里看不到。":
-    "Net flow counts only taker fills of $2,000 or more, and only clock hours that were read in full. Smaller fills are not visible here.",
+  "大单净流只算单笔 $2,000 以上的主动成交（顶上的「最小金额」可以调到 $10,000 或 $50,000 起），而且只算读全了的整点小时；更小的成交这里看不到。":
+    'Net flow counts only taker fills of $2,000 or more (the "Minimum size" filter at the top can raise that to $10,000 or $50,000), and only clock hours that were read in full. Smaller fills are not visible here.',
   "聪明钱是本站聪明钱池里的钱包每小时一次的持仓快照，不是全市场的持仓。":
     "Smart money is the hourly holdings snapshot of the wallets in this site's smart-money pool, not the holdings of the whole market.",
+
+  // -------- 全局筛选条在这一页管什么
+  "品类和「只看自选」：表里只列这些市场，表上面的合计跟着表走。":
+    'Category and "Watchlist only": the table lists only these markets, and the totals above the table follow it.',
+  "时间窗和最小金额：只改「大单净流」这一列和合计里的「大单成交」，加近多少个整点小时、单笔多少钱起。":
+    'Window and minimum size: they change only the "Net flow" column and "Large trades" in the totals, that is how many clock hours are added up and from what fill size.',
+  "涨跌每一段各有一列（1h、4h、24h、7 日），每一列看的是自己名字里的那一段；时间窗只决定默认显示哪一列：选了哪一段，那一段的涨跌默认就显示（你在「列」里自己勾过的，以你勾的为准）。成交、未平仓量和它的变化不跟时间窗走。":
+    'Price change has one column per period (1h, 4h, 24h, 7d), each covering the period in its own name. The window only decides which one shows by default: the change column of the period you pick is shown (what you ticked yourself under "Columns" wins). Volume, open interest and its change do not follow the window.',
+  "搜索、薄市场、短周期盘是这张表自己的筛选，在表的工具条上。":
+    "Search, thin markets and short-window markets are this table's own filters, on the table's toolbar.",
 
   // -------- 状态
   "还没有行情快照。引擎启动后大约 5 分钟出第一轮，之后每 5 分钟一轮。":
@@ -56,11 +68,14 @@ export const DICT_MARKETS: Record<string, string> = {
   "{n} 个市场有读数 · 不含负风险盘":
     "{n} markets with a reading · negative-risk markets excluded",
   "大单成交 24h": "Large trades, 24h",
-  "{n} 笔 · 单笔 $2,000 以上的主动成交":
-    "{n} fills · taker fills of $2,000 or more",
-  "单笔 $2,000 以上的主动成交 · 还没有读全的小时":
-    "Taker fills of $2,000 or more · no fully read hour yet",
-  "单笔 $2,000 以上的主动成交": "Taker fills of $2,000 or more",
+  "大单成交 {win}": "Large trades, {win}",
+  "{n} 笔 · 单笔 {usd} 以上的主动成交":
+    "{n} fills · taker fills of {usd} or more",
+  "{n} 笔 · 单笔 {usd} 以上 · 读全了 {k} / {h} 个小时":
+    "{n} fills · {usd} or more each · {k} of {h} hours read in full",
+  "单笔 {usd} 以上的主动成交 · 还没有读全的小时":
+    "Taker fills of {usd} or more · no fully read hour yet",
+  "单笔 {usd} 以上的主动成交": "Taker fills of {usd} or more",
 
   // -------- 工具条
   一行是一个市场还是一个事件: "One row per market or per event",
@@ -101,6 +116,9 @@ export const DICT_MARKETS: Record<string, string> = {
   "24h 涨跌": "24h change",
   "7 日": "7d",
   "7 日涨跌": "7d change",
+  "4h 涨跌": "4h change",
+  "价格差，和 4 小时前本站拍的那一轮快照比（Polymarket 不给 4 小时的涨跌）。那一轮本站没拍到，或者那时候这个市场还不在表里，就是「—」。":
+    'Price difference against the snapshot round this site took 4 hours ago (Polymarket gives no 4-hour change). It is "—" when this site has no round from then, or the market was not in the table yet.',
   "价格差：+4.2¢ 就是价格涨了 4.2 美分，也就是概率涨了 4.2 个百分点，不是涨了 4.2%。±0.5¢ 以内显示成灰色。":
     "A price difference: +4.2¢ means the price rose 4.2 cents, which is 4.2 percentage points of probability, not 4.2%. Anything within ±0.5¢ is shown in grey.",
   "24h 成交": "24h vol",
@@ -109,6 +127,14 @@ export const DICT_MARKETS: Record<string, string> = {
   "7 日成交": "7d vol",
   "过去 7 天的成交额（Polymarket 给的数）。":
     "Volume over the past 7 days (Polymarket's figure).",
+  量比: "Vol ratio",
+  "量比（24h 成交 ÷ 7 日日均）": "Vol ratio, 24h/7d",
+  "24h 成交是 7 日日均（7 日成交 ÷ 7）的几倍，最大 7.0×。24h 成交不到 {usd} 的、上线不满 7 天的，灰字显示、不参与排序：前者的倍数说明不了什么，后者的日均偏小、倍数是虚高的。":
+    "How many times the 7-day daily average (7-day volume ÷ 7) the 24h volume is, at most 7.0×. Markets with 24h volume under {usd} or listed for less than 7 days are shown in grey and left out of sorting: for the first the multiple says little, and for the second the daily average is too small and the multiple too high.",
+  "上线不满 7 天（7 日成交几乎就是它的全部成交）：日均偏小，倍数是虚高的，不参与排序。":
+    "Listed for less than 7 days (its 7-day volume is nearly all its volume): the daily average is too small and the multiple too high, so it is left out of sorting.",
+  "24h 成交不到 {usd}：倍数说明不了什么，不参与排序。":
+    "24h volume under {usd}: the multiple says little, so it is left out of sorting.",
   累计成交: "Total vol",
   "这个市场开盘以来的成交额（Polymarket 给的数）。":
     "Volume since this market opened (Polymarket's figure).",
@@ -135,10 +161,9 @@ export const DICT_MARKETS: Record<string, string> = {
   事件未平仓量: "Event OI",
   "这个市场所属的整个事件的未平仓量（Polymarket 给的数）。负风险盘看这一列。":
     "Open interest of the whole event this market belongs to (Polymarket's figure). Use this column for negative-risk markets.",
-  大单净流: "Net flow",
-  "大单净流 24h": "Net flow, 24h",
-  "近 24 个整点小时里单笔 $2,000 以上的主动成交：买价格列那个结果、卖另一个结果算流入，反过来算流出。正数是净流向价格列那个结果。":
-    "Taker fills of $2,000 or more over the last 24 clock hours. Buying the outcome in the price column or selling the other one counts as inflow; the reverse counts as outflow. A positive number is net flow toward the outcome in the price column.",
+  "大单净流 {win}": "Net flow {win}",
+  "近 {h} 个整点小时里单笔 {usd} 以上的主动成交：买价格列那个结果、卖另一个结果算流入，反过来算流出。正数是净流向价格列那个结果。看多久、多少钱起，跟着顶上的筛选条走。":
+    "Taker fills of {usd} or more over the last {h} clock hours. Buying the outcome in the price column or selling the other one counts as inflow; the reverse counts as outflow. A positive number is net flow toward the outcome in the price column. How far back it looks and the minimum fill size follow the filter bar at the top.",
   "买卖合计 {gross} · {n} 笔 · 覆盖 {h} 个整点小时":
     "{gross} bought and sold · {n} fills · {h} clock hours covered",
   "本站聪明钱池里的钱包在这个市场两边的持仓市值之差（正数偏向价格列那个结果），后面是两边各有几个钱包。两边仓位差不多大的对冲钱包不计。":
@@ -172,9 +197,8 @@ export const DICT_MARKETS: Record<string, string> = {
     "Total order-book liquidity of this event's markets in the table.",
   "整个事件的未平仓量（Polymarket 给的数）。":
     "Open interest of the whole event (Polymarket's figure).",
-  大单成交: "Large-trade vol",
-  "表里这几个市场近 24 个整点小时里单笔 $2,000 以上的主动成交，买卖合计。":
-    "Taker fills of $2,000 or more over the last 24 clock hours in this event's markets in the table, buys and sells combined.",
+  "表里这几个市场近 {h} 个整点小时里单笔 {usd} 以上的主动成交，买卖合计。看多久、多少钱起，跟着顶上的筛选条走。":
+    "Taker fills of {usd} or more over the last {h} clock hours in this event's markets in the table, buys and sells combined. How far back it looks and the minimum fill size follow the filter bar at the top.",
   成交最大的市场: "Top market by volume",
   那个市场的价格: "Top market price",
   "成交最大的那个市场第一个结果的价格。":
@@ -191,8 +215,8 @@ export const DICT_MARKETS: Record<string, string> = {
     "“—” means no reading, not zero. Change, spread, end time: the upstream did not provide it. Open interest: the market is outside the top 500 by volume, or no reading arrived in the last two and a half hours. Net flow: the market has been in the table for less than one full clock hour, or it is a short-window market. Smart money: the holdings snapshot is missing or older than 3 hours. Trend: fewer than two hourly points so far.",
   "负风险盘（一个事件下几个互斥的结果）的未平仓量读数会跟着价格动：灰字显示，不参与排序，也不计入上面的合计。":
     "A negative-risk market (one of several mutually exclusive outcomes of an event) has an open-interest reading that moves with price: it is shown in grey, left out of sorting and not counted in the total above.",
-  "大单净流现在只覆盖近 24 小时里的 {n} 个整点小时。":
-    "Net flow currently covers only {n} clock hours of the last 24.",
+  "大单净流现在只覆盖近 {h} 个整点小时里的 {n} 个：别的小时本站还没有读全，或者还没有记录。":
+    "Net flow currently covers only {n} of the last {h} clock hours: this site has not read the other hours in full, or has no record of them yet.",
   "本站从 {time} 开始记录行情，走势线最早从那一刻画起。":
     "This site started recording market data at {time}; trend lines begin there at the earliest.",
 };

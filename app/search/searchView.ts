@@ -6,6 +6,7 @@ import {
   searchInputHref,
   type SearchInput,
 } from "../../lib/searchRules";
+import { FILTER_RESET_QUERY } from "../../lib/siteFilterRules";
 import type {
   SearchEventHit,
   SearchMarketHit,
@@ -95,10 +96,11 @@ function directRow(
 
 /**
  * 全市场总表带着同一个搜索词的地址。总表默认不显示成交很小的和短周期盘,这里把两样都
- * 打开,那边列出来的才和面板数的是同一批。
+ * 打开,那边列出来的才和面板数的是同一批。最后的 cat=all 明说「不带全局筛选」:不写的话
+ * 总表会用访客记着的筛选(某个品类、只看自选),列出来的就比面板数的少。
  */
 export function allMarketsHref(q: string): string {
-  return `/markets?${new URLSearchParams({ q, thin: "1", short: "1" }).toString()}`;
+  return `/markets?${new URLSearchParams({ q, thin: "1", short: "1" }).toString()}&${FILTER_RESET_QUERY}`;
 }
 
 /** 一个 slug 现在该列什么:还没查是「去查」那一行;查到一个事件是它的市场;查不到时退到链接里带的事件。 */

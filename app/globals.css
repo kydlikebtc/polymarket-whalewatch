@@ -3692,6 +3692,103 @@ body:has(.ds-main--wide) {
 }
 
 /* =====================================================================
+   全局筛选条(app/filters/FilterBar.tsx)—— 顶栏下面的一条:品类、时间窗、最小金额、
+   只看自选。行情类页面(宽页面)都有,读的是同一份状态,换一页筛选还在。
+   通栏的白底条,底下一条线;里面和顶栏、正文读同一个 --content-max,左右对齐。
+   不吸顶:顶栏已经吸顶了,再吸一条,手机上一屏的三分之一就没了。
+   手机上收成一行(「筛选」钮 + 现在选的是什么),点开才是那几样控件。
+   ===================================================================== */
+.gfilter {
+  background: var(--ww-surface);
+  border-bottom: 1px solid var(--ww-border);
+}
+.gfilter__inner {
+  max-width: var(--content-max);
+  min-height: 48px;
+  margin: 0 auto;
+  padding: var(--s-2) var(--gutter);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+}
+/* 控件那一组是一个 fieldset(认领筛选之前整组 disabled),把它自带的框和边距去掉。 */
+.gfilter__controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+}
+.gfilter__controls:disabled {
+  opacity: 0.55;
+}
+.gfilter__aside {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+.gfilter__toggle,
+.gfilter__summary {
+  display: none;
+}
+/* 「筛选」钮上的小圆点:现在有几样不是默认值。 */
+.gfilter__count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--ww-link-solid);
+  color: var(--ww-on-solid);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .gfilter__inner {
+    padding: var(--s-2) var(--s-3);
+    gap: var(--s-2) var(--s-3);
+  }
+  .gfilter__toggle {
+    display: inline-flex;
+    gap: var(--s-1);
+  }
+  .gfilter__summary {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--t-base);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ww-text-muted);
+  }
+  .gfilter__controls,
+  .gfilter__aside {
+    display: none;
+    flex: 1 0 100%;
+  }
+  .gfilter[data-open="1"] .gfilter__controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding-top: var(--s-1);
+  }
+  .gfilter[data-open="1"] .gfilter__aside {
+    display: flex;
+    margin-left: 0;
+    padding-bottom: var(--s-1);
+  }
+}
+
+/* =====================================================================
    总表 DataTable(app/table/DataTable.tsx)—— 行情类页面共用的大表。
    一张卡:工具条(页面的筛选在左,排序、列、行高在右)→ 自己滚动的表 → 说明条。
    表头和第一列固定:表在这张卡里上下左右滚,不跟着页面滚,往下翻几十行、往右翻
@@ -4273,6 +4370,14 @@ body:has(.ds-main--wide) {
 .ov-panel--tall > .ov-panel__body {
   overflow-y: auto;
 }
+/* 换了筛选、新的数还没回来:面板里还是上一组筛选的数,调暗,别让人当成新的读。
+   标题条不暗(上面的切换照常能点)。总表预览不是面板,暗的是它的表身。 */
+.ov-panel[aria-busy="true"] > .ov-panel__body,
+.ov-panel[aria-busy="true"] > .ov-panel__note,
+.ov-table[aria-busy="true"] .dt__frame {
+  opacity: 0.45;
+  transition: opacity var(--d-fast) var(--ease);
+}
 .ov-more {
   font-size: var(--t-base);
   white-space: nowrap;
@@ -4396,6 +4501,31 @@ body:has(.ds-main--wide) {
 .cat-table tbody tr:hover {
   background: var(--ww-surface-muted);
 }
+/* 品类的名字是一颗钮:点了这一页只看这个品类(全局筛选),选中的那一行蓝底。 */
+.cat-table__pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--ww-link);
+  cursor: pointer;
+}
+.cat-table__pick:hover {
+  text-decoration: underline;
+}
+.cat-table__pick:focus-visible {
+  outline: none;
+  border-radius: var(--r-sm);
+  box-shadow: var(--ring-focus);
+}
+.cat-table__pick[aria-pressed="true"] {
+  font-weight: 600;
+}
+.cat-table tbody tr[data-picked="1"],
+.cat-table tbody tr[data-picked="1"]:hover {
+  background: var(--ww-link-bg-active);
+}
 .cat-table__n {
   margin-left: 6px;
   font-size: var(--t-sm);
@@ -4419,8 +4549,9 @@ body:has(.ds-main--wide) {
   background: var(--ww-border-dashed);
 }
 
-/* 鲸鱼动作流。筛选那一行粘在滚动框顶上;一条动作两行:谁、多少钱 / 做了什么、多久前。 */
-.feed-filters {
+/* 面板里的第二行工具条(异动榜的时间窗、动作流的种类):粘在滚动框顶上。右边那一项
+   (.ov-subbar__end)靠右。 */
+.ov-subbar {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -4428,10 +4559,23 @@ body:has(.ds-main--wide) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2) var(--s-4);
+  min-height: 45px;
   padding: var(--s-2) var(--s-4);
   border-bottom: 1px solid var(--ww-border);
   background: var(--ww-surface);
 }
+.ov-subbar__end {
+  margin-left: auto;
+  font-size: var(--t-sm);
+  white-space: nowrap;
+}
+/* 和标题条里的切换一样小一档。 */
+.ov-subbar .ds-segmented > button {
+  padding: 0 var(--s-2);
+  font-size: var(--t-base);
+}
+
+/* 鲸鱼动作流。一条动作两行:谁、多少钱 / 做了什么、多久前。 */
 .feed-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -4627,8 +4771,10 @@ body:has(.ds-main--wide) {
   .ov-panel--tall > .ov-panel__body {
     overflow-y: visible;
   }
-  .feed-filters {
+  .ov-subbar {
     position: static;
+    padding-left: var(--s-3);
+    padding-right: var(--s-3);
   }
   .feed-list {
     max-height: 460px;

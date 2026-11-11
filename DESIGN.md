@@ -247,7 +247,11 @@ the legend.
   out (`data-more`); without that, a half-cut last column does not look scrollable.
 - **Columns.** 列 opens a two-column checklist. A column marked `defaultHidden` starts off. What a visitor
   changes is remembered on the device, per table (`ww.cols.<id>`), and only the changes are stored, so a
-  column added later still gets its own default.
+  column added later still gets its own default. The column the table is sorted by always shows, even a
+  hidden one, so a link such as `/markets?sort=surge` opens with the column it sorts by in view. A page may
+  move a column's default with its state: the change column of the window picked on the filter bar is
+  shown by default (4h is otherwise hidden, 1h and 7 日 are otherwise off on a phone). What a visitor
+  ticked still wins.
 - **Row height.** 紧凑 (the default: 13px text, 5px cell padding) or 舒适, remembered on the device and
   shared by every such table (`ww.density`).
 - **Many rows.** The first 100 rows are drawn; a button draws the rest. Sorting and the page's totals
@@ -288,9 +292,11 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
   hours ago") or says what is missing ("no reading from 24 hours ago to compare with"). A reading that
   has stopped arriving is written in amber, with the time it stopped at.
 - **The heat map** (`app/charts/Treemap.tsx`; the layout is `treemapLayout.ts`, with tests) is one link
-  per market. Area is 24h volume and color is the 24h price change. The fill is the up or down token
-  mixed into the card color with `color-mix()`, from 12% to 50%, on a square-root scale that reaches
-  its top at ±10¢. The scale is a square root because most markets move a cent or two in a day, and on
+  per market. Area is 24h volume and color is the price change over the window picked on the filter
+  bar. The fill is the up or down token mixed into the card color with `color-mix()`, from 12% to 50%,
+  on a square-root scale that reaches its top at ±3¢ for 1h, ±5¢ for 4h, ±10¢ for 24h and ±20¢ for
+  7 日: a longer window moves more, and one fixed top would paint a 1-hour map all pale and a 7-day map
+  all dark. The scale is a square root because most markets move a cent or two in a day, and on
   a straight scale they would all get the same palest color. The top is 50% because above about 52% the
   dark theme's text on a green tile falls under 4.5 contrast. A flat market and a market with no reading
   are grey tiles (`--ww-surface-sunken`), one step darker than the card, so a large flat tile does not
@@ -301,6 +307,48 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 - **The table preview** is the same `DataTable` as `/markets`, with the same columns
   (`app/markets/marketColumns.tsx`) and the same table id, so the columns a visitor picked there apply
   here too. Its sort stays on the page and is not written to the URL.
+- **One panel, two lists.** The movers panel switches between 异动 and 放量 in its title bar. Movers has
+  its own row of windows under it: 5 分, 30 分 and the window of the filter bar. The two short ones are a
+  local choice, not written anywhere, and a change of the bar's window drops it. The surge list (24h
+  volume over the 7-day daily average) has one fixed definition and follows only category and watchlist.
+- **The category table is also a way into the filter.** A category's name is a button: it sets the bar's
+  category, the picked row is marked, and a second click goes back to all categories. The table itself
+  always lists every category.
+
+## The site-wide filter bar (`app/filters/`)
+
+Since 2026-11-11 the market-data pages (`/` and `/markets`) share one filter bar under the top bar: 品类,
+时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选. The rules are
+`lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
+and `FilterBar.tsx` only draws.
+
+- **One meaning per control, on every page.** Category and watchlist decide which markets are listed. The
+  window decides how far back "how much did it change" and "how much was added up" look. The minimum size
+  is the per-fill floor of whale net flow and the amount floor of the feed; its three choices are the
+  three lines the flow buckets are stored at, so each one is a recorded figure, not an estimate. A reading
+  with one column per period (the change columns of the table) keeps its own period; only which of them
+  shows by default follows the window. Site-wide figures (the KPI strip, money by category) do not follow
+  the bar. Each page lists what follows and what does not in the bar's 筛选管什么 chip.
+- **What is on screen is what is remembered.** The state is written to the URL (`cat`, `win`, `min`,
+  `watch`; a default is left out) and to `localStorage` (`ww.filter`). A page adopts it once when it
+  mounts: a URL with none of the page's filter parameters gets the remembered state; a URL with any of
+  them defines all of the page's controls (a missing one is its default), and that becomes the remembered
+  state. `cat=all` is the explicit reset a link can carry. A change made in another tab does not reach a
+  page that is already open; it is read on the next page load.
+- **The watchlist never leaves the browser.** 只看自选 is applied in the browser on every page, and no
+  request carries the watchlist's market ids. Under it the dashboard fetches the whole board
+  (`/api/markets`) and ranks its lists with the same function the server uses (`lib/boardLists.ts`).
+- **Old numbers are dimmed, not hidden.** While the answer for a changed filter is on its way, the panels
+  that follow the bar keep the previous numbers at 45% opacity (`aria-busy`); their title bars stay live.
+  Headers and totals are written from what the data says it covers (`flowWindowHours`, `flowMinUsd`), not
+  from the bar, so a header never names the new span before its numbers arrive.
+- **Coverage is said beside the number.** When the window holds hours of large-trade flow that were not
+  read in full (the site started recording less than 7 days ago, or an hour was missed), the total says
+  "read in full: k of h hours" and the table's legend repeats it.
+- **Not sticky.** The top bar already is; a second sticky row would take a third of a phone screen.
+- **Phones.** The bar folds into one row: a 筛选 button, with a count of the controls that are not at
+  their default, and a line saying what is picked. The controls open under it. On wide pages the loading
+  skeleton keeps a row of the bar's height, so the page head does not jump when the page arrives.
 
 ## Search (`app/search/`)
 
@@ -362,6 +410,7 @@ wallet", from a pasted link or address or from a name.
 | ≤640px  | Filter-bar dividers (`.filter-bar__divider`) are hidden; market card section notes take their own line                                                                                                                                                                            |
 | ≥1240px | `kpi--six`: six KPI cells in one row. From 641px to 1239px they are 3 × 2, and on a phone 2 × 3                                                                                                                                                                                   |
 | ≤1099px | Dashboard: the row of three panels becomes two, with the feed across the full width under them. The row of two stacks                                                                                                                                                             |
+| ≤640px  | The site-wide filter bar folds into one row: a 筛选 button with a count and a summary line; the controls open under it                                                                                                                                                            |
 | ≤640px  | Dashboard: one column. The category, heat-map and next-24-hours panels (`.ov-desktop`) are hidden. Panels lose their fixed height, and only the feed keeps a scroll frame (460px). The table preview draws its first 10 cards                                                     |
 
 **The topbar's spare room belongs to the search entry.** The bar's width follows the content column,

@@ -6,6 +6,7 @@ import {
   pctChange,
   priceCents,
   signedUsdShort,
+  timesText,
   toneOf,
   untilParts,
   usdShort,
@@ -74,6 +75,16 @@ describe("centsChange / pctChange", () => {
     expect(pctChange(0.0002)).toBe("0.0%");
     expect(pctChange(12.5)).toBe("+999%+");
     expect(pctChange(null)).toBe("—");
+  });
+
+  it("倍数:2 倍以下留两位小数,以上留一位", () => {
+    expect(timesText(1.04)).toBe("1.04×");
+    expect(timesText(1.996)).toBe("2.00×");
+    expect(timesText(2)).toBe("2.0×");
+    expect(timesText(3.24)).toBe("3.2×");
+    expect(timesText(7)).toBe("7.0×");
+    expect(timesText(null)).toBe("—");
+    expect(timesText(Number.NaN)).toBe("—");
   });
 });
 

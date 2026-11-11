@@ -1,12 +1,104 @@
-import type { BoardRow } from "../../lib/marketsBoard";
-import type { CategoryShare } from "../../lib/overview";
+import { buildBoardLists, rowChange } from "../../lib/boardLists";
+import type { BoardRow, MarketsBoard } from "../../lib/marketsBoard";
+import type { CategoryShare, Overview } from "../../lib/overview";
 import { FLAT_PRICE_DIFF, type FeedKind } from "../../lib/overviewRules";
-import type { FeedItem } from "../../lib/whaleFeed";
+import {
+  FILTER_WINDOW_HOURS,
+  type FilterWindow,
+  type SiteFilter,
+} from "../../lib/siteFilterRules";
+import type { FeedItem, WhaleFeed } from "../../lib/whaleFeed";
 import type { Tone } from "../format";
 
 // 首页仪表盘的页面逻辑:纯函数,有测试。数是 lib/overview.ts 和 lib/whaleFeed.ts 算好的,
-// 这里只管把它们变成页面要摆的样子(占比、颜色深浅、一条动作该怎么说、点了去哪)。
-// 从 lib 只拿类型和不带依赖的常数:这个文件会打进浏览器的包。
+// 这里只管把它们变成页面要摆的样子(占比、颜色深浅、一条动作该怎么说、点了去哪),
+// 还有「手上这一份是不是现在这组筛选的」。
+// 从 lib 只拿类型、不带依赖的常数和纯函数(lib/boardLists.ts):这个文件会打进浏览器的包。
+
+// ---------------------------------------------------------------- 跟着筛选走的几张榜
+
+/**
+ * 首页上跟着全局筛选走的那几块要的数:异动榜、放量榜、热力图、未来 24 小时、总表预览。
+ * 平时是 /api/overview 排好的;「只看自选」时是页面拿 /api/markets 的整张表自己排的
+ * (自选的市场 id 不上传)。cat、watch、flowWindowHours、flowMinUsd 说的是这一份是
+ * 按什么筛出来的。
+ */
+export type DashLists = Pick<
+  Overview,
+  | "asOf"
+  | "stale"
+  | "cat"
+  | "markets"
+  | "movers"
+  | "priceRefs"
+  | "quietSpan"
+  | "surge"
+  | "calendar"
+  | "ending"
+  | "top"
+  | "flowWindowHours"
+  | "flowMinUsd"
+  | "flowHours"
+  | "sparkSlots"
+> & { watch: boolean };
+
+export function listsOfOverview(o: Overview): DashLists {
+  return {
+    asOf: o.asOf,
+    stale: o.stale,
+    cat: o.cat,
+    watch: false,
+    markets: o.markets,
+    movers: o.movers,
+    priceRefs: o.priceRefs,
+    quietSpan: o.quietSpan,
+    surge: o.surge,
+    calendar: o.calendar,
+    ending: o.ending,
+    top: o.top,
+    flowWindowHours: o.flowWindowHours,
+    flowMinUsd: o.flowMinUsd,
+    flowHours: o.flowHours,
+    sparkSlots: o.sparkSlots,
+  };
+}
+
+/** 「只看自选」:从整张总表里排。和服务端用的是同一个函数(lib/boardLists.ts)。 */
+export function listsOfBoard(
+  board: MarketsBoard,
+  cat: string | null,
+  watch: ReadonlySet<string>,
+): DashLists {
+  const lists = buildBoardLists(board, { cat, watch }, board.nowSec);
+  return {
+    asOf: board.asOf,
+    stale: board.stale,
+    cat,
+    watch: true,
+    markets: lists.markets,
+    movers: lists.movers,
+    priceRefs: board.priceRefs,
+    quietSpan: board.quietSpan,
+    surge: lists.surge,
+    calendar: lists.calendar,
+    ending: lists.ending,
+    top: lists.top,
+    flowWindowHours: board.flowWindowHours,
+    flowMinUsd: board.flowMinUsd,
+    flowHours: board.flowHours,
+    sparkSlots: board.sparkSlots,
+  };
+}
+
+/** 手上这一份是不是现在这组筛选的(换了筛选、新的还没回来时不是)。 */
+export function listsMatch(l: DashLists, f: SiteFilter): boolean {
+  return (
+    l.watch === f.watch &&
+    l.cat === f.cat &&
+    l.flowWindowHours === FILTER_WINDOW_HOURS[f.win] &&
+    l.flowMinUsd === f.min
+  );
+}
 
 // ---------------------------------------------------------------- 品类资金分布
 
@@ -38,14 +130,18 @@ export function categoryRows(rows: readonly CategoryShare[]): CategoryRow[] {
   }));
 }
 
-/** 品类点了去总表的哪个筛选:没有品类的那一行对应总表的「其他」。 */
-export const categoryHref = (key: string): string =>
-  `/markets?cat=${encodeURIComponent(key === "" ? "other" : key)}`;
-
 // ---------------------------------------------------------------- 热力图
 
-/** 价格变了这么多(价格差)颜色就到最深;再多也不更深。 */
-export const HEAT_CAP = 0.1;
+/**
+ * 价格在这个时间窗里变了这么多(价格差)颜色就到最深;再多也不更深。窗口越长市场动得
+ * 越多,封顶值跟着放宽:同一张图换一个时间窗,不会一片最浅或者一片最深。
+ */
+export const HEAT_CAP: Record<FilterWindow, number> = {
+  "1h": 0.03,
+  "4h": 0.05,
+  "24h": 0.1,
+  "7d": 0.2,
+};
 /** 颜色最浅和最深各掺几成(百分数):最浅也要看得出是涨是跌,最深不能盖住字。 */
 export const HEAT_MIN_PCT = 12;
 export const HEAT_MAX_PCT = 50;
@@ -55,13 +151,17 @@ export interface HeatCell {
   title: string;
   /** 面积:24h 成交。 */
   vol24: number;
-  /** 颜色:24 小时的价格差;上游没给是 null。 */
+  /** 颜色:所选时间窗里的价格差;没有读数是 null。 */
   ch: number | null;
   price: number | null;
 }
 
-/** 总表预览的头 n 行里有成交的那些。 */
-export function heatCells(top: readonly BoardRow[], n: number): HeatCell[] {
+/** 总表预览的头 n 行里有成交的那些;颜色看 win 这个时间窗的价格变化。 */
+export function heatCells(
+  top: readonly BoardRow[],
+  n: number,
+  win: FilterWindow,
+): HeatCell[] {
   const out: HeatCell[] = [];
   for (const r of top.slice(0, n)) {
     if (r.vol24 == null || !(r.vol24 > 0)) continue;
@@ -69,7 +169,7 @@ export function heatCells(top: readonly BoardRow[], n: number): HeatCell[] {
       conditionId: r.conditionId,
       title: r.title || r.slug || r.conditionId,
       vol24: r.vol24,
-      ch: r.ch24h,
+      ch: rowChange(r, win),
       price: r.price,
     });
   }
@@ -78,13 +178,17 @@ export function heatCells(top: readonly BoardRow[], n: number): HeatCell[] {
 
 /**
  * 一块的颜色:涨、跌、持平、没有读数,和掺色的深浅(百分数;持平和没有读数是 0)。
- * 深浅按变化的平方根走:大多数市场一天只动一两分,按正比上色的话整张图都是最浅的那一档。
+ * cap 是封顶的价格差。深浅按变化的平方根走:大多数市场一天只动一两分,按正比上色的话
+ * 整张图都是最浅的那一档。
  */
-export function heatTone(ch: number | null): { tone: Tone; pct: number } {
+export function heatTone(
+  ch: number | null,
+  cap: number,
+): { tone: Tone; pct: number } {
   if (ch == null || !Number.isFinite(ch)) return { tone: "none", pct: 0 };
   const a = Math.abs(ch);
   if (a <= FLAT_PRICE_DIFF) return { tone: "flat", pct: 0 };
-  const k = Math.sqrt(Math.min(1, a / HEAT_CAP));
+  const k = Math.sqrt(Math.min(1, a / cap));
   return {
     tone: ch > 0 ? "up" : "down",
     pct: Math.round(HEAT_MIN_PCT + (HEAT_MAX_PCT - HEAT_MIN_PCT) * k),
@@ -161,6 +265,39 @@ export function feedHref(item: FeedItem): string | null {
 /** 0x1234…abcd。 */
 export function shortWallet(w: string): string {
   return w.length > 12 ? `${w.slice(0, 6)}…${w.slice(-4)}` : w;
+}
+
+/** 页面想要的那一份动作流:种类、金额、品类、往回看几秒、要几条。 */
+export interface FeedWant {
+  kind: WhaleFeed["kind"];
+  minUsd: number;
+  cat: string | null;
+  windowSec: number;
+  limit: number;
+}
+
+/** 手上这一份动作流是不是页面现在想要的那一份(换了筛选、新的还没回来时不是)。 */
+export function feedMatches(feed: WhaleFeed, want: FeedWant): boolean {
+  return (
+    feed.kind === want.kind &&
+    feed.minUsd === want.minUsd &&
+    feed.cat === want.cat &&
+    feed.nowSec - feed.since === want.windowSec &&
+    feed.limit === want.limit
+  );
+}
+
+/**
+ * 「只看自选」:从多给的那一批里挑出自选市场上的动作。说不出是哪个市场的(组合单、
+ * 一部分大赢家)不算。自选在浏览器里挑,市场 id 不上传。
+ */
+export function watchedFeedItems(
+  items: readonly FeedItem[],
+  watch: ReadonlySet<string>,
+): FeedItem[] {
+  return items.filter(
+    (i) => i.conditionId != null && watch.has(i.conditionId.toLowerCase()),
+  );
 }
 
 // ---------------------------------------------------------------- 时刻

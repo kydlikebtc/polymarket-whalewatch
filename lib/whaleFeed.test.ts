@@ -7,6 +7,8 @@ import {
   FEED_LIMIT,
   FEED_WINDOW_SEC,
   readWhaleFeed,
+  type FeedOptions,
+  type WhaleFeed,
 } from "./whaleFeed";
 
 const NOW = Date.UTC(2026, 10, 10, 12, 20, 0) / 1000;
@@ -169,8 +171,21 @@ function win(
   );
 }
 
-const keys = (db: DB, opts = {}): string[] =>
-  readWhaleFeed(db, NOW, opts).items.map((i) => i.key);
+// 下面的用例是按 $10,000 这一档写的:2026-11-11 之前它是默认档;全局筛选之后默认是
+// 本站记大单的下限 $2,000,所以这里明说 $10,000。
+const TEN_K = 10_000;
+const read = (db: DB, opts: FeedOptions = {}, nowSec = NOW): WhaleFeed =>
+  readWhaleFeed(db, nowSec, { minUsd: TEN_K, ...opts });
+const keys = (db: DB, opts: FeedOptions = {}): string[] =>
+  read(db, opts).items.map((i) => i.key);
+
+/** 行情快照里的一行:动作流按品类筛的时候认它。 */
+function latest(db: DB, n: number, category: string | null): void {
+  db.prepare(
+    `INSERT INTO market_latest (condition_id, rank, seen_at, title, category)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(cid(n), n, NOW - 60, `Market ${n}?`, category);
+}
 
 describe("readWhaleFeed", () => {
   it("新库:一条都没有", () => {
@@ -178,7 +193,9 @@ describe("readWhaleFeed", () => {
       nowSec: NOW,
       kind: "all",
       minUsd: DEFAULT_FEED_MIN_USD,
+      cat: null,
       since: NOW - FEED_WINDOW_SEC,
+      limit: FEED_LIMIT,
       items: [],
       more: false,
       movesAt: null,
@@ -196,7 +213,7 @@ describe("readWhaleFeed", () => {
       fill(2, 30_000, 0.9, { side: "SELL" }),
       "t-2",
     );
-    const feed = readWhaleFeed(db, NOW);
+    const feed = read(db);
     expect(feed.items).toEqual([
       {
         key: "trade:t-1",
@@ -254,7 +271,7 @@ describe("readWhaleFeed", () => {
       fill(1, 10_000, 1.5, { eventSlug: "", side: "HOLD", outcome: " " }),
       null,
     );
-    const [item] = readWhaleFeed(db, NOW).items;
+    const [item] = read(db).items;
     expect(item).toMatchObject({
       usd: 15_000,
       eventSlug: "m-1",
@@ -294,7 +311,7 @@ describe("readWhaleFeed", () => {
       k("consensus", 3, 6),
     );
     alert(db, "consensus", NOW - 400, group(3, 5_000, 7), k("consensus", 3, 7));
-    const feed = readWhaleFeed(db, NOW);
+    const feed = read(db);
     expect(feed.items).toEqual([
       {
         key: `group:${k("consensus", 1, 5)}`,
@@ -337,7 +354,7 @@ describe("readWhaleFeed", () => {
     move(db, NOW - 4200, 4, "reduce", 15_000);
     move(db, NOW - 4200, 5, "add", 9_999); // 不到金额档
     move(db, NOW - 4200, 6, "merge", 99_000); // 不认识的种类
-    const feed = readWhaleFeed(db, NOW, { kind: "move" });
+    const feed = read(db, { kind: "move" });
     expect(feed.items).toEqual([
       {
         key: `move:${NOW - 600}:${wallet(1)}:${cid(1)}:1`,
@@ -373,7 +390,7 @@ describe("readWhaleFeed", () => {
     combo(db, 5, NOW - 500, 9_000); // 不到金额档
     accum(db, 6, NOW - FEED_WINDOW_SEC - 5, 300_000, 250_000); // 窗口之前
     win(db, 7, NOW - 600, 9_999);
-    expect(readWhaleFeed(db, NOW).items).toEqual([
+    expect(read(db).items).toEqual([
       expect.objectContaining({
         key: "combo:combo-1",
         kind: "combo",
@@ -422,7 +439,7 @@ describe("readWhaleFeed", () => {
     combo(db, 4, NOW - 300, 60_000);
     accum(db, 5, NOW - 200, 26_000, 25_000);
     win(db, 6, NOW - 400, 70_000);
-    expect(readWhaleFeed(db, NOW).items.map((i) => i.kind)).toEqual([
+    expect(read(db).items.map((i) => i.kind)).toEqual([
       "consensus",
       "accum",
       "combo",
@@ -431,7 +448,7 @@ describe("readWhaleFeed", () => {
       "trade",
     ]);
     for (const kind of FEED_KINDS) {
-      const feed = readWhaleFeed(db, NOW, { kind });
+      const feed = read(db, { kind });
       expect(feed.kind).toBe(kind);
       expect(feed.items.map((i) => i.kind)).toEqual([kind]);
     }
@@ -446,18 +463,18 @@ describe("readWhaleFeed", () => {
     for (let n = 1; n <= FEED_LIMIT; n++) {
       alert(db, "large", NOW - n * 10, fill(n, 40_000, 0.5), `t-${n}`);
     }
-    let feed = readWhaleFeed(db, NOW);
+    let feed = read(db);
     expect(feed.items).toHaveLength(FEED_LIMIT);
     expect(feed.more).toBe(false);
 
     combo(db, 900, NOW - 5, 30_000);
-    feed = readWhaleFeed(db, NOW);
+    feed = read(db);
     expect(feed.items).toHaveLength(FEED_LIMIT);
     expect(feed.more).toBe(true);
     expect(feed.items[0].key).toBe("combo:combo-900");
     expect(feed.items.at(-1)?.key).toBe(`trade:t-${FEED_LIMIT - 1}`);
 
-    feed = readWhaleFeed(db, NOW, { limit: 3 });
+    feed = read(db, { limit: 3 });
     expect(feed.items.map((i) => i.key)).toEqual([
       "combo:combo-900",
       "trade:t-1",
@@ -481,7 +498,7 @@ describe("readWhaleFeed", () => {
       alert(db, "large", NOW - n * 10, fill(n, 40_000, 0.5), `t-${n}`);
     }
     alert(db, "consensus", NOW - 100, group(5, 30_000, 3), "consensus:y:No:3");
-    expect(readWhaleFeed(db, NOW).items.map((i) => i.status)).toEqual([
+    expect(read(db).items.map((i) => i.status)).toEqual([
       "whitelist",
       "pool",
       "candidate",
@@ -495,10 +512,95 @@ describe("readWhaleFeed", () => {
     db.prepare(
       "INSERT INTO smart_positions_wallets (wallet, fetched_at, complete, held_at) VALUES (?, ?, 1, ?)",
     ).run(wallet(1), NOW - HOLDINGS_STALE_SEC, NOW);
-    expect(readWhaleFeed(db, NOW)).toMatchObject({
+    expect(read(db)).toMatchObject({
       movesAt: NOW - HOLDINGS_STALE_SEC,
       movesStale: false,
     });
-    expect(readWhaleFeed(db, NOW + 1)).toMatchObject({ movesStale: true });
+    expect(read(db, {}, NOW + 1)).toMatchObject({ movesStale: true });
+  });
+
+  it("不带金额档:默认是本站记大单的下限 $2,000", () => {
+    const db = openDb(":memory:");
+    alert(db, "large", NOW - 10, fill(1, 3_999, 0.5), "below"); // $1,999.5
+    alert(db, "large", NOW - 20, fill(2, 4_000, 0.5), "floor"); // 正好 $2,000
+    move(db, NOW - 30, 3, "add", 2_500);
+    expect(DEFAULT_FEED_MIN_USD).toBe(2_000);
+    expect(readWhaleFeed(db, NOW).items.map((i) => i.key)).toEqual([
+      "trade:floor",
+      `move:${NOW - 30}:${wallet(3)}:${cid(3)}:1`,
+    ]);
+  });
+
+  it("按品类筛:只列行情快照里这个品类的市场上的动作", () => {
+    const db = openDb(":memory:");
+    latest(db, 1, "Sports");
+    latest(db, 2, "Politics");
+    latest(db, 3, "Sports");
+    latest(db, 5, "Sports");
+    latest(db, 6, "Sports");
+    latest(db, 7, "Sports");
+    latest(db, 8, null);
+    latest(db, 9, "");
+    alert(db, "large", NOW - 100, fill(1, 40_000, 0.5), "t-1");
+    alert(db, "large", NOW - 110, fill(2, 40_000, 0.5), "t-2");
+    alert(db, "consensus", NOW - 120, group(3, 30_000, 3), "consensus:a:No:3");
+    alert(db, "consensus", NOW - 125, group(2, 30_000, 3), "consensus:b:No:3");
+    combo(db, 4, NOW - 130, 60_000);
+    move(db, NOW - 140, 5, "add", 11_000);
+    accum(db, 6, NOW - 150, 26_000, 25_000);
+    win(db, 7, NOW - 160, 70_000);
+    win(db, 3, NOW - 165, 70_000, null); // 没有市场 id 的大赢家
+    alert(db, "large", NOW - 170, fill(8, 40_000, 0.5), "t-8");
+    move(db, NOW - 180, 9, "add", 11_000);
+    alert(db, "large", NOW - 190, fill(10, 40_000, 0.5), "t-10"); // 不在快照里
+
+    const sports = read(db, { cat: "Sports" });
+    expect(sports.cat).toBe("Sports");
+    // 组合单跨好几个市场,没有品类;没有市场 id 的大赢家也说不出品类。
+    expect(sports.items.map((i) => i.key)).toEqual([
+      "trade:t-1",
+      "group:consensus:a:No:3",
+      `move:${NOW - 140}:${wallet(5)}:${cid(5)}:1`,
+      expect.stringMatching(/^accum:\d+$/),
+      "win:win-7",
+    ]);
+    expect(keys(db, { cat: "Politics" })).toEqual([
+      "trade:t-2",
+      "group:consensus:b:No:3",
+    ]);
+    // 「其他」是快照里没有品类的市场;不在快照里的市场哪个品类都不算。
+    expect(keys(db, { cat: "other" })).toEqual([
+      "trade:t-8",
+      `move:${NOW - 180}:${wallet(9)}:${cid(9)}:1`,
+    ]);
+    expect(keys(db, { cat: "Sports", kind: "combo" })).toEqual([]);
+    // 不筛品类的时候一条不少。
+    expect(read(db).items).toHaveLength(12);
+  });
+
+  it("快照里没有的品类:一条都没有,也不是错误", () => {
+    const db = openDb(":memory:");
+    latest(db, 1, "Sports");
+    alert(db, "large", NOW - 100, fill(1, 40_000, 0.5), "t-1");
+    expect(read(db, { cat: "Nope" })).toMatchObject({
+      cat: "Nope",
+      items: [],
+      more: false,
+    });
+    // 品类名走参数,不拼进 SQL。
+    expect(keys(db, { cat: "x') OR 1=1 --" })).toEqual([]);
+  });
+
+  it("往回看多久、最多几条由调用方定", () => {
+    const db = openDb(":memory:");
+    for (let n = 1; n <= 5; n++) {
+      alert(db, "large", NOW - n * 3600 + 60, fill(n, 40_000, 0.5), `t-${n}`);
+    }
+    expect(keys(db, { windowSec: 3600 })).toEqual(["trade:t-1"]);
+    expect(keys(db, { windowSec: 4 * 3600 })).toHaveLength(4);
+    const wide = read(db, { limit: 3 });
+    expect(wide).toMatchObject({ limit: 3, more: true });
+    expect(wide.items).toHaveLength(3);
+    expect(read(db, { windowSec: 3600 }).since).toBe(NOW - 3600);
   });
 });

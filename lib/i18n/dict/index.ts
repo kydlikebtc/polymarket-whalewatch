@@ -26,6 +26,7 @@ import { DICT_DOCS } from "./docs";
 import { DICT_MARKETS } from "./markets";
 import { DICT_OVERVIEW } from "./overview";
 import { DICT_SEARCH } from "./search";
+import { DICT_FILTERS } from "./filters";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -54,4 +55,5 @@ export const DICT: Record<string, string> = {
   ...DICT_MARKETS,
   ...DICT_OVERVIEW,
   ...DICT_SEARCH,
+  ...DICT_FILTERS,
 };

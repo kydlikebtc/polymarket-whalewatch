@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
-import { buildOverview } from "./overview";
+import {
+  buildOverview,
+  overviewFromSource,
+  readOverviewSource,
+} from "./overview";
 import {
   CALENDAR_ITEMS,
   HOME_TOP_ROWS,
@@ -10,6 +14,8 @@ import {
   MOVER_QUIET_MAX_LAG_SEC,
   MOVER_QUIET_MIN_HOURS,
   MOVERS_PER_WINDOW,
+  SURGE_MIN_VOL24_USD,
+  SURGE_ROWS,
 } from "./overviewRules";
 import { DAY_SEC, HOUR_SEC } from "./seriesRollup";
 import {
@@ -193,6 +199,17 @@ function move(
 const ids = (rows: { conditionId: string }[] | null): string[] | null =>
   rows == null ? null : rows.map((r) => r.conditionId);
 
+/** 给一行补上 market() 不写的几样:7 日成交、累计成交、7 天的涨跌。 */
+function extra(
+  db: DB,
+  n: number,
+  v: { vol1w?: number | null; volTotal?: number | null; ch7d?: number | null },
+): void {
+  db.prepare(
+    "UPDATE market_latest SET vol1w = ?, vol_total = ?, ch7d = ? WHERE condition_id = ?",
+  ).run(v.vol1w ?? null, v.volTotal ?? null, v.ch7d ?? null, cid(n));
+}
+
 describe("buildOverview:空的时候", () => {
   it("新库:什么读数都没有,没有就是 null,不是 0", () => {
     const o = buildOverview(openDb(":memory:"), NOW);
@@ -211,11 +228,25 @@ describe("buildOverview:空的时候", () => {
         breadth: { up: 0, down: 0, flat: 0 },
         ending: { markets: 0, events: 0 },
       },
-      movers: { "5m": null, "30m": null, "1h": null, "24h": null },
+      movers: {
+        "5m": null,
+        "30m": null,
+        "1h": null,
+        "4h": null,
+        "24h": null,
+        "7d": null,
+      },
+      priceRefs: { "5m": null, "30m": null, "4h": null },
       quietSpan: null,
+      surge: null,
       categories: { refAt: null, rows: [] },
+      filterCats: [],
       calendar: { events: 0, items: [], proposed: 0, disputed: 0 },
+      ending: { markets: 0, events: 0 },
       top: [],
+      cat: null,
+      flowWindowHours: 24,
+      flowMinUsd: 2000,
     });
   });
 });
@@ -810,5 +841,259 @@ describe("buildOverview:总表预览", () => {
     expect(o.top[0].spark?.filter((v) => v != null)).toEqual([4000, 5000]);
     expect(o.top[1].spark).toBeNull();
     expect(o.sparkSlots).toBeGreaterThan(0);
+  });
+});
+
+describe("buildOverview:4 小时和 7 天的异动榜", () => {
+  it("4 小时是本站两轮快照相减,7 天是上游给的数;「没有大单」这两个窗口不判断", () => {
+    const db = openDb(":memory:");
+    for (const ts of [SLOT - 14_400, SLOT]) sweep(db, ts);
+    market(db, 1);
+    market(db, 2);
+    market(db, 3);
+    point(db, SLOT, 1, 0.62);
+    point(db, SLOT, 2, 0.4);
+    point(db, SLOT, 3, 0.5);
+    point(db, SLOT - 14_400, 1, 0.5);
+    point(db, SLOT - 14_400, 2, 0.43);
+    point(db, SLOT - 14_400, 3, 0.503);
+    extra(db, 1, { ch7d: -0.02 });
+    extra(db, 2, { ch7d: 0.25 });
+    flowUpTo(db, SEEN);
+    const o = buildOverview(db, NOW);
+    expect(o.priceRefs["4h"]).toBe(SLOT - 14_400);
+    expect(o.movers["4h"]?.map((m) => [m.conditionId, m.ch, m.quiet])).toEqual([
+      [cid(1), 0.12, null],
+      [cid(2), -0.03, null],
+    ]);
+    expect(o.movers["7d"]?.map((m) => [m.conditionId, m.ch, m.quiet])).toEqual([
+      [cid(2), 0.25, null],
+      [cid(1), -0.02, null],
+    ]);
+  });
+
+  it("4 小时前那一轮没拍到:这个窗口是 null;7 天的照常", () => {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    market(db, 1);
+    point(db, SLOT, 1, 0.62);
+    extra(db, 1, { ch7d: 0.1 });
+    const o = buildOverview(db, NOW);
+    expect(o.priceRefs["4h"]).toBeNull();
+    expect(o.movers["4h"]).toBeNull();
+    expect(ids(o.movers["7d"])).toEqual([cid(1)]);
+  });
+});
+
+describe("buildOverview:放量榜", () => {
+  it("24h 成交是 7 日日均的几倍,从大到小;太小的、新上线的、没到日均的不排", () => {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    market(db, 1, { vol24: 60_000 });
+    extra(db, 1, { vol1w: 140_000, volTotal: 2_000_000 }); // 3 倍
+    market(db, 2, { vol24: 50_000 });
+    extra(db, 2, { vol1w: 70_000, volTotal: 900_000 }); // 5 倍
+    market(db, 3, { vol24: 20_000 });
+    extra(db, 3, { vol1w: 700_000, volTotal: 9_000_000 }); // 0.2 倍:没放量
+    market(db, 4, { vol24: SURGE_MIN_VOL24_USD - 1 });
+    extra(db, 4, { vol1w: 10_000, volTotal: 500_000 }); // 快 7 倍,但成交太小
+    market(db, 5, { vol24: 90_000 });
+    extra(db, 5, { vol1w: 100_000, volTotal: 100_000 }); // 上线不满 7 天
+    market(db, 6, { vol24: 80_000 }); // 上游没给 7 日成交
+    market(db, 7, { vol24: 300_000, shortWindow: true });
+    extra(db, 7, { vol1w: 400_000, volTotal: 9_000_000 }); // 短周期盘
+    const o = buildOverview(db, NOW);
+    expect(o.surge).toEqual([
+      {
+        conditionId: cid(2),
+        title: "Market 2?",
+        eventSlug: "event-2",
+        category: "Politics",
+        subcategory: null,
+        outcome0: "Yes",
+        price: 0.5,
+        ch24h: 0,
+        vol24: 50_000,
+        dayAvg: 10_000,
+        ratio: 5,
+      },
+      {
+        conditionId: cid(1),
+        title: "Market 1?",
+        eventSlug: "event-1",
+        category: "Politics",
+        subcategory: null,
+        outcome0: "Yes",
+        price: 0.5,
+        ch24h: 0,
+        vol24: 60_000,
+        dayAvg: 20_000,
+        ratio: 3,
+      },
+    ]);
+  });
+
+  it("最多列 SURGE_ROWS 个;有快照但没有市场放量是空榜,不是 null", () => {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    for (let n = 1; n <= SURGE_ROWS + 3; n++) {
+      market(db, n, { vol24: 20_000 + n * 1000 });
+      extra(db, n, { vol1w: 70_000, volTotal: 5_000_000 });
+    }
+    const o = buildOverview(db, NOW);
+    expect(o.surge).toHaveLength(SURGE_ROWS);
+    expect(o.surge?.[0].conditionId).toBe(cid(SURGE_ROWS + 3));
+
+    const calm = openDb(":memory:");
+    sweep(calm, SLOT);
+    market(calm, 1);
+    expect(buildOverview(calm, NOW).surge).toEqual([]);
+  });
+});
+
+describe("buildOverview:按品类(全局筛选)", () => {
+  function seedCats(db: DB): void {
+    sweep(db, SLOT);
+    market(db, 1, {
+      category: "Politics",
+      ch1h: 0.03,
+      vol24: 90_000,
+      endTs: NOW + 3600,
+    });
+    market(db, 2, {
+      category: "Sports",
+      ch1h: -0.08,
+      vol24: 80_000,
+      endTs: NOW + 7200,
+    });
+    market(db, 3, { category: "Sports", ch1h: 0.02, vol24: 70_000 });
+    market(db, 4, { category: null, ch1h: 0.3, vol24: 60_000 });
+    // 薄市场:榜上没有,但是要截止了,日历上有。
+    market(db, 5, { category: "Sports", vol24: 300, endTs: NOW + 600 });
+    extra(db, 2, { vol1w: 70_000, volTotal: 900_000 });
+    extra(db, 1, { vol1w: 140_000, volTotal: 900_000 });
+  }
+
+  it("榜单、日历、总表预览只列这个品类的", () => {
+    const db = openDb(":memory:");
+    seedCats(db);
+    const o = buildOverview(db, NOW, { cat: "Sports" });
+    expect(o.cat).toBe("Sports");
+    expect(o.markets).toBe(2);
+    expect(ids(o.top)).toEqual([cid(2), cid(3)]);
+    expect(ids(o.movers["1h"])).toEqual([cid(2), cid(3)]);
+    expect(ids(o.surge)).toEqual([cid(2)]);
+    expect(ids(o.calendar.items)).toEqual([cid(5), cid(2)]);
+    expect(o.ending).toEqual({ markets: 2, events: 2 });
+  });
+
+  it("指标条和品类资金分布说的还是全站,不跟品类走", () => {
+    const db = openDb(":memory:");
+    seedCats(db);
+    const all = buildOverview(db, NOW);
+    const sports = buildOverview(db, NOW, { cat: "Sports" });
+    expect(sports.kpi).toEqual(all.kpi);
+    expect(sports.categories).toEqual(all.categories);
+    expect(sports.listed).toBe(all.listed);
+    expect(all.kpi.ending).toEqual({ markets: 3, events: 3 });
+    expect(all.kpi.breadth).toEqual({ up: 0, down: 0, flat: 4 });
+    // 不筛的时候,这一页的「未来 24 小时」和指标条上的是同一个数。
+    expect(all.ending).toEqual(all.kpi.ending);
+    expect(all.cat).toBeNull();
+    expect(all.markets).toBe(4);
+  });
+
+  it("筛选条的品类下拉:数的是默认会显示的市场,和选了这个品类列出来的个数对得上", () => {
+    const db = openDb(":memory:");
+    seedCats(db);
+    // 短周期盘和薄市场一样,不进下拉的数(品类资金分布那张表照算)。
+    market(db, 6, { category: "Crypto", vol24: 40_000, shortWindow: true });
+    const all = buildOverview(db, NOW);
+    expect(all.filterCats).toEqual([
+      { key: "Sports", markets: 2, vol24: 150_000 },
+      { key: "Politics", markets: 1, vol24: 90_000 },
+      { key: "other", markets: 1, vol24: 60_000 },
+    ]);
+    const sports = buildOverview(db, NOW, { cat: "Sports" });
+    // 不跟品类走:选了一个品类,下拉里还是全部品类。
+    expect(sports.filterCats).toEqual(all.filterCats);
+    expect(sports.markets).toBe(all.filterCats[0].markets);
+    // 品类资金分布算的是快照里的全部市场:体育 3 个(含那个薄的),加密 1 个。
+    expect(all.categories.rows.map((r) => [r.category, r.markets])).toEqual([
+      ["Sports", 3],
+      ["Politics", 1],
+      ["", 1],
+      ["Crypto", 1],
+    ]);
+  });
+
+  it("「其他」是上游没给品类的市场;没有的品类是几张空榜,不是出错", () => {
+    const db = openDb(":memory:");
+    seedCats(db);
+    const other = buildOverview(db, NOW, { cat: "other" });
+    expect(ids(other.top)).toEqual([cid(4)]);
+    expect(ids(other.movers["1h"])).toEqual([cid(4)]);
+    const none = buildOverview(db, NOW, { cat: "Crypto" });
+    expect(none).toMatchObject({
+      cat: "Crypto",
+      markets: 0,
+      top: [],
+      surge: [],
+      calendar: { events: 0, items: [] },
+      ending: { markets: 0, events: 0 },
+    });
+    expect(none.movers["1h"]).toBeNull();
+    expect(none.asOf).toBe(SEEN);
+    expect(none.listed).toBe(5);
+  });
+
+  it("读一次库,排几个品类:结果和各读各的一样;补过走势的行不用再补", () => {
+    const db = openDb(":memory:");
+    seedCats(db);
+    db.prepare(
+      `INSERT INTO series_market_1h (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
+       VALUES (2, ?, 4000, 4000, 4000, 4000, NULL, NULL, NULL, NULL, 12)`,
+    ).run(H12 - 5 * HOUR_SEC);
+    const src = readOverviewSource(db, NOW);
+    // 读库那一步不带走势:一千行的走势只给列出来的几十行补。
+    expect(src.board.rows.every((r) => r.spark == null)).toBe(true);
+    const all = overviewFromSource(db, src);
+    const sports = overviewFromSource(db, src, "Sports");
+    expect(all).toEqual(buildOverview(db, NOW));
+    expect(sports).toEqual(buildOverview(db, NOW, { cat: "Sports" }));
+    expect(sports.top[0].spark?.filter((v) => v != null)).toEqual([4000, 5000]);
+    // 同一行在两份里是同一个对象(走势补在读好的那一份上)。
+    expect(sports.top[0]).toBe(all.top[1]);
+  });
+});
+
+describe("buildOverview:总表预览的大单净流看多久、多少钱起", () => {
+  it("照调用方给的时间窗和最小金额;指标条上的大单成交不跟着变", () => {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    market(db, 1);
+    const h = (back: number): number => H12 - back * HOUR_SEC;
+    for (const back of [1, 30]) {
+      flowHour(db, h(back), { fills: 3, usd: 40_000 });
+    }
+    flow(db, h(1), 1, FLOW_BUCKET.small);
+    flow(db, h(1), 1, FLOW_BUCKET.mid);
+    flow(db, h(30), 1, FLOW_BUCKET.large);
+    const day = buildOverview(db, NOW);
+    expect(day).toMatchObject({ flowWindowHours: 24, flowMinUsd: 2000 });
+    expect(day.top[0]).toMatchObject({ flowNet: 10_000, flowN: 2 });
+    const week = buildOverview(db, NOW, { flowHours: 168, flowMinUsd: 10_000 });
+    expect(week).toMatchObject({ flowWindowHours: 168, flowMinUsd: 10_000 });
+    expect(week.top[0]).toMatchObject({ flowNet: 10_000, flowN: 2 });
+    const hourBig = buildOverview(db, NOW, {
+      flowHours: 1,
+      flowMinUsd: 50_000,
+    });
+    expect(hourBig).toMatchObject({ flowWindowHours: 1, flowMinUsd: 50_000 });
+    expect(hourBig.top[0]).toMatchObject({ flowNet: 0, flowN: 0 });
+    // 指标条说的是全站近 24 小时、$2,000 以上:哪一组筛选下都一样。
+    expect(week.kpi.whale).toEqual(day.kpi.whale);
+    expect(hourBig.kpi.whale).toEqual(day.kpi.whale);
+    expect(day.kpi.whale).not.toBeNull();
   });
 });

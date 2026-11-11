@@ -94,17 +94,23 @@ export function parseColumnPrefs(raw: string | null): ColumnPrefs {
 /**
  * 这一刻显示哪些列(按列定义的顺序)。narrow = 窄屏:次要的列默认不显示。访客自己勾过
  * 或去掉过的列,宽屏窄屏都照他的来。
+ *
+ * sortKey 是正在按它排序的那一列:它一直显示,不管默认藏不藏、访客去没去掉。行按一个
+ * 看不见的数排着,访客看不出这张表为什么是这个顺序(带着 ?sort= 的链接打开时尤其是)。
+ * 这只是这一刻的显示,不改访客记着的列设置:换一列排序,它就回到原来藏着的样子。
  */
 export function visibleKeys(
   columns: readonly ColumnChoice[],
   prefs: ColumnPrefs,
   narrow = false,
+  sortKey: string | null = null,
 ): string[] {
   const shown = new Set(prefs.shown);
   const hidden = new Set(prefs.hidden);
   return columns
     .filter((c) => {
       if (c.locked) return true;
+      if (c.key === sortKey) return true;
       if (hidden.has(c.key)) return false;
       if (shown.has(c.key)) return true;
       return !hiddenByDefault(c, narrow);

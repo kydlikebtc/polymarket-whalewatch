@@ -1,47 +1,74 @@
+import { categoryCounts, type CategoryCount } from "../../lib/boardLists";
 import type { BoardRow } from "../../lib/marketsBoard";
 import {
   BOARD_THIN_VOL24_USD,
   FLAT_PRICE_DIFF as BOARD_FLAT_PRICE_DIFF,
 } from "../../lib/overviewRules";
 import { marketMatchesTokens } from "../../lib/searchRules";
+import {
+  FILTER_CAT_OTHER,
+  matchesFilterCat,
+  type FilterWindow,
+} from "../../lib/siteFilterRules";
 import type { SortState } from "../table/tableModel";
 
 // 全市场总表页面的纯逻辑(有测试):筛选、表上方的合计、按事件归并、URL 里的状态。
 // 页面 page.tsx 只负责摆;这里不碰 React,也不碰 localStorage。
+//
+// 筛选分两层(2026-11-11):
+//   - 全局筛选(顶栏下面那一条,lib/siteFilterRules.ts):品类、只看自选在这里筛行;
+//     时间窗和最小金额是 /api/markets 的参数,改的是大单净流那几个数,不筛行。
+//   - 这一页自己的:搜索词、含不含薄市场、含不含短周期盘,还有视图和排序。只有这几样
+//     在 MarketsQuery 里,由这一页写进地址栏。
 
 /** 24h 成交不到这个数的市场默认不显示(方案的取舍:薄市场不刷屏)。首页读同一个数。 */
 export const THIN_VOL24_USD = BOARD_THIN_VOL24_USD;
 /** 涨跌的死区:价格差在 ±0.5¢ 以内算持平(全站同一条)。 */
 export const FLAT_PRICE_DIFF = BOARD_FLAT_PRICE_DIFF;
-/** 「其他」品类(上游没给品类)在筛选和 URL 里的写法。gamma 的品类名首字母大写,撞不上。 */
-export const CAT_OTHER = "other";
+/** 「其他」品类(上游没给品类)在筛选和 URL 里的写法:全局筛选的那一个。 */
+export const CAT_OTHER = FILTER_CAT_OTHER;
+/**
+ * 全局筛选的时间窗对着哪一列涨跌。那一列默认显示(列在 ./marketColumns.tsx):4h 平时
+ * 默认不显示,1h 和 7 日在手机卡片上平时默认不显示,24h 一直显示。只是换了默认,访客在
+ * 「列」里自己勾过的以访客勾的为准(app/table/tableModel.ts 的 visibleKeys)。
+ */
+export const WINDOW_CHANGE_COLUMN: Record<
+  FilterWindow,
+  "ch1h" | "ch4h" | "ch24h" | "ch7d"
+> = {
+  "1h": "ch1h",
+  "4h": "ch4h",
+  "24h": "ch24h",
+  "7d": "ch7d",
+};
 /** 搜索词最长留多少个字符。 */
 export const QUERY_MAX_LEN = 80;
 
 export type MarketsView = "market" | "event";
 
+/** 这一页自己的筛选(品类和只看自选在全局筛选里)。 */
 export interface MarketFilters {
-  /** 品类(gamma 的名字)、CAT_OTHER,或 null = 全部。 */
-  cat: string | null;
   /** 搜索词:空格分开的每个词都要在标题、事件名或 slug 里出现。 */
   q: string;
   /** 把 24h 成交不到 $1k 的也显示出来。 */
   thin: boolean;
   /** 把短周期盘(几分钟一轮的涨跌盘)也显示出来。 */
   short: boolean;
-  /** 只看自选。 */
-  watch: boolean;
 }
 
 export const DEFAULT_FILTERS: MarketFilters = {
-  cat: null,
   q: "",
   thin: false,
   short: false,
-  watch: false,
 };
 
-const catKey = (row: BoardRow): string => row.category || CAT_OTHER;
+/** 全局筛选里筛行的那两样:品类(null = 全部)和自选(null = 不按自选筛)。 */
+export interface MarketScope {
+  cat: string | null;
+  watch: ReadonlySet<string> | null;
+}
+
+export const ALL_SCOPE: MarketScope = { cat: null, watch: null };
 
 /**
  * 「默认就藏起来」的两类行。24h 成交没有读数的市场和不到 $1k 的一起藏:没法说它够
@@ -79,45 +106,28 @@ export function queryTokens(q: string): string[] {
 export function filterRows(
   rows: readonly BoardRow[],
   f: MarketFilters,
-  watch: ReadonlySet<string>,
+  scope: MarketScope = ALL_SCOPE,
 ): BoardRow[] {
   const tokens = queryTokens(f.q);
   return baseRows(rows, f).filter((r) => {
-    if (f.cat != null && catKey(r) !== f.cat) return false;
-    if (f.watch && !watch.has(r.conditionId)) return false;
+    if (!matchesFilterCat(r.category, scope.cat)) return false;
+    if (scope.watch != null && !scope.watch.has(r.conditionId)) return false;
     return matchesQuery(r, tokens);
   });
 }
 
-export interface CategoryOption {
-  /** gamma 的品类名,或 CAT_OTHER。 */
-  key: string;
-  markets: number;
-  vol24: number;
-}
+export type CategoryOption = CategoryCount;
 
 /**
  * 品类下拉里的选项:默认筛选之后(含不含薄市场、短周期盘)每个品类有几个市场、24h 成交
- * 合计多少,按成交从大到小排。不看搜索词和自选,免得选项随着打字跳来跳去。
+ * 合计多少,按成交从大到小排。不看搜索词和自选,免得选项随着打字跳来跳去。数法和首页
+ * 筛选条的下拉是同一个函数(lib/boardLists.ts 的 categoryCounts)。
  */
 export function categoryOptions(
   rows: readonly BoardRow[],
   f: Pick<MarketFilters, "thin" | "short">,
 ): CategoryOption[] {
-  const by = new Map<string, CategoryOption>();
-  for (const r of baseRows(rows, f)) {
-    const key = catKey(r);
-    let o = by.get(key);
-    if (!o) {
-      o = { key, markets: 0, vol24: 0 };
-      by.set(key, o);
-    }
-    o.markets += 1;
-    o.vol24 += r.vol24 ?? 0;
-  }
-  return [...by.values()].sort(
-    (a, b) => b.vol24 - a.vol24 || a.key.localeCompare(b.key),
-  );
+  return categoryCounts(baseRows(rows, f));
 }
 
 export interface BoardTotals {
@@ -258,8 +268,9 @@ export const DEFAULT_QUERY: MarketsQuery = {
 const flag = (raw: string | null): boolean => raw === "1";
 
 /**
- * 读地址栏。每个参数都验过:认不出来的回到默认,手改的地址造不出坏状态。
- * sortKeys 是当前视图里能排序的列。
+ * 读地址栏里这一页自己的那几样(全局筛选的四样由 app/filters/siteFilterStore.ts 读)。
+ * 每个参数都验过:认不出来的回到默认,手改的地址造不出坏状态。sortKeys 是当前视图里
+ * 能排序的列。
  */
 export function parseMarketsQuery(
   search: string,
@@ -272,30 +283,28 @@ export function parseMarketsQuery(
     key != null && sortKeys(view).includes(key)
       ? { key, dir: p.get("dir") === "asc" ? "asc" : "desc" }
       : null;
-  const cat = (p.get("cat") ?? "").trim().slice(0, 40);
   return {
     view,
     sort,
-    cat: cat === "" ? null : cat,
     q: (p.get("q") ?? "").trim().slice(0, QUERY_MAX_LEN),
     thin: flag(p.get("thin")),
     short: flag(p.get("short")),
-    watch: flag(p.get("watch")),
   };
 }
 
-/** 写回地址栏的参数:等于默认的不写,默认视图就是一个干净的 /markets。 */
+/**
+ * 写回地址栏的参数(这一页自己的;页面把全局筛选的那几样接在后面):等于默认的不写,
+ * 默认视图就是一个干净的 /markets。
+ */
 export function marketsQueryEntries(
   q: MarketsQuery,
 ): Array<[key: string, value: string | null]> {
   return [
     ["view", q.view === "event" ? "event" : null],
-    ["cat", q.cat],
     ["q", q.q.trim() === "" ? null : q.q.trim()],
     ["sort", q.sort ? q.sort.key : null],
     ["dir", q.sort && q.sort.dir === "asc" ? "asc" : null],
     ["thin", q.thin ? "1" : null],
     ["short", q.short ? "1" : null],
-    ["watch", q.watch ? "1" : null],
   ];
 }

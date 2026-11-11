@@ -1,8 +1,17 @@
+import {
+  ALL_MARKETS,
+  buildBoardLists,
+  buildCalendar,
+  categoryCounts,
+  isDefaultRow,
+  type CategoryCount,
+  type Mover,
+  type OverviewCalendar,
+  type SurgeRow,
+} from "./boardLists";
 import type { DB } from "./db";
-import { FLOW_BUCKET } from "./flowBuckets";
-import { isSportsMarket } from "./gamePhase";
 import { DEFAULT_MOVE_MIN_USD, DEFAULT_MOVE_WINDOW } from "./holdingsRules";
-import { LATEST_FRESH_SEC, PRICE_SCALE } from "./marketSnapshot";
+import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import {
   buildMarketsBoard,
   fillSparks,
@@ -10,18 +19,10 @@ import {
   type MarketsBoard,
 } from "./marketsBoard";
 import {
-  BOARD_THIN_VOL24_USD,
-  CALENDAR_DISPUTED_SHOWN,
-  CALENDAR_ITEMS,
-  CALENDAR_WINDOW_SEC,
   FLAT_PRICE_DIFF,
-  HOME_TOP_ROWS,
   KPI_REF_TOLERANCE_SEC,
-  MOVER_LOOKBACK_SEC,
-  MOVER_QUIET_MAX_LAG_SEC,
-  MOVER_QUIET_MIN_HOURS,
-  MOVERS_PER_WINDOW,
   type MoverWindow,
+  type SnapshotWindow,
 } from "./overviewRules";
 import { latestComparedAt, queryMoves } from "./positionMoves";
 import {
@@ -31,11 +32,15 @@ import {
   hourOf,
   type LatestForCat,
 } from "./seriesRollup";
-import {
-  GLOBAL_STALE_AFTER_SEC,
-  SNAPSHOT_STALE_AFTER_SEC,
-} from "./seriesStatus";
+import { GLOBAL_STALE_AFTER_SEC } from "./seriesStatus";
 import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
+
+export type {
+  CalendarItem,
+  Mover,
+  OverviewCalendar,
+  SurgeRow,
+} from "./boardLists";
 
 // 首页仪表盘的读取层(Coinglass 方向第二期,2026-11-10)。
 //
@@ -45,8 +50,9 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 //   - 全站指标条(G1):全站未平仓量和它 24 小时的变化、表里市场的 24h 成交合计和它相对
 //     24 小时前的变化、近 24 个整点小时的大单笔数和金额、聪明钱池近 24 小时的加仓减仓、
 //     24 小时里价格涨的跌的各几个市场、未来 24 小时要截止的市场数。
-//   - 异动榜(G3):5 分钟、30 分钟、1 小时、24 小时四个窗口里价格变得最多的市场,每个
-//     带一个「这段时间有没有大单」。
+//   - 异动榜(G3):5 分钟、30 分钟、1 小时、4 小时、24 小时、7 天六个窗口里价格变得
+//     最多的市场,1 小时和 24 小时的带一个「这段时间有没有大单」。
+//   - 放量榜(G4):24h 成交是 7 日日均的几倍。
 //   - 品类资金分布(G5):每个品类的市场数、24h 成交、事件未平仓量,和 24 小时前比。
 //   - 未来 24 小时(G25 的预览):要截止的市场和要开赛的比赛,按事件归并;还有几个市场
 //     在挑战期、几个被质疑。
@@ -57,6 +63,14 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 // series_flow_hour)、持仓变动(smart_position_moves)。访客刷新首页不会多打一次
 // Polymarket。路由把整份结果缓存半分钟。
 //
+// 读库和排榜是分开的两步(2026-11-11,全局筛选):
+//   - readOverviewSource 读库:总表的行(lib/marketsBoard.ts)、指标条、品类合计。它
+//     只跟「大单净流看多久、多少钱起」有关,跟品类无关。
+//   - overviewFromSource 从读好的那一份里按品类排出榜单(lib/boardLists.ts 的纯函数),
+//     只为头几十行的迷你走势再碰一次库。换一个品类不用重读。
+// 指标条和品类分布说的是全站,不跟品类走。「只看自选」不经过这里:自选只存在访客的
+// 浏览器里,页面拿 /api/markets 的整张表,用 lib/boardLists.ts 的同一个函数自己排。
+//
 // 口径上要记住的几件事:
 //   - 「24h 成交合计」和品类分布加的是这一轮快照里开着的市场(成交前 1,000 名)。当天
 //     已经收盘的市场不在里面,所以它比 Polymarket 全站的日成交小。和它比的是 24 小时前
@@ -64,15 +78,9 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 //     市场」。最近一轮没读完的时候这一边可能缺一截,就不比。
 //   - 没有读数是 null,不是 0。参照读数缺了(本站还没记满一天、那个整点没拍到)就没有
 //     变化,不拿别的时刻的数凑。
-//   - 5 分钟、30 分钟的变化是本站两轮快照的价格相减:那一轮里没有这个市场就没有数。
-//     「最新一轮」认的是写完了的那一轮(series_sweep 里有它的行),正在写的不算。
-//   - 「没有大单」只按本站读到的单笔 $2,000 以上的主动成交判断(lib/flowBuckets.ts 的
-//     1–3 档),只给 1 小时和 24 小时两个窗口标。1 小时的看上一个整点小时起到大单读到的
-//     那一刻(比窗口宽,所以只会少标不会错标);24 小时的再加上之前读全了的整点小时,
-//     要覆盖够 MOVER_QUIET_MIN_HOURS 个才下判断。大单每 5 分钟读一次:读到的那一刻比
-//     行情快照早了 MOVER_QUIET_MAX_LAG_SEC 以上就不下判断(快照之前那一段可能有还没
-//     读到的成交)。5 分钟和 30 分钟的窗口比这个读数的间隔还短,说不准,不标。
-//     判断不了是 null。
+//   - 5 分钟、30 分钟、4 小时的涨跌和「没有大单」是总表那一层算的,口径写在
+//     lib/marketsBoard.ts 的文件头。「没有大单」只给 1 小时和 24 小时两个窗口标:5 分钟
+//     和 30 分钟比大单读数的间隔还短,4 小时和 7 天本站没有对得上的读法,都不标。
 //
 // 只是展示和研究读数:不写任何表,不进 alerts、战绩、评分、信号总线和推送。
 
@@ -111,24 +119,8 @@ export interface OverviewKpi {
    * 变化的不计。和 /markets 合计条上的「涨、跌、平」是同一种数法。
    */
   breadth: { up: number; down: number; flat: number };
-  /** 未来 24 小时里要截止或开赛的市场(不含短周期盘)。 */
+  /** 未来 24 小时里要截止或开赛的市场(不含短周期盘)。全站的数,不跟品类走。 */
   ending: { markets: number; events: number };
-}
-
-export interface Mover {
-  conditionId: string;
-  title: string | null;
-  eventSlug: string | null;
-  eventTitle: string | null;
-  category: string | null;
-  subcategory: string | null;
-  outcome0: string | null;
-  price: number | null;
-  /** 这个窗口里价格变了多少(价格差,0.042 = +4.2¢)。 */
-  ch: number;
-  vol24: number | null;
-  /** 这段时间里:true 没有读到大单,false 有,null 判断不了(5 分钟、30 分钟的窗口不判断)。 */
-  quiet: boolean | null;
 }
 
 export interface CategoryShare {
@@ -142,36 +134,6 @@ export interface CategoryShare {
   vol24Ref: number | null;
 }
 
-export interface CalendarItem {
-  /** 事件 slug;不属于事件的市场是它的 conditionId。 */
-  key: string;
-  eventSlug: string | null;
-  /** 这个事件在窗口里成交最大的那个市场。 */
-  conditionId: string;
-  title: string | null;
-  category: string | null;
-  subcategory: string | null;
-  /** 窗口里最早的那个时刻,和它是开赛还是截止。 */
-  at: number;
-  kind: "start" | "end";
-  /** 这个事件有几个市场落在窗口里。 */
-  markets: number;
-  /** 整个事件的 24h 成交(上游给的);没有就是窗口里这几个市场的合计。 */
-  vol24: number | null;
-  oi: number | null;
-}
-
-export interface OverviewCalendar {
-  /** 窗口里一共几个事件;items 只列成交最大的 CALENDAR_ITEMS 个,按时刻排。 */
-  events: number;
-  items: CalendarItem[];
-  /** 结算进度:有人提交了结果、还在挑战期的市场数;被质疑的市场数。 */
-  proposed: number;
-  disputed: number;
-  /** 被质疑的市场里成交最大的几个。 */
-  disputedTop: { conditionId: string; title: string | null }[];
-}
-
 export interface Overview {
   nowSec: number;
   /** 行情快照的状态,和总表(lib/marketsBoard.ts)同一个意思。 */
@@ -179,27 +141,43 @@ export interface Overview {
   stale: boolean;
   partial: boolean;
   historyFrom: number | null;
-  /** 总表里一共多少个市场;其中默认会显示的(不是短周期盘、24h 成交够 $1k)多少个。 */
+  /** 总表里一共多少个市场。 */
   listed: number;
+  /** 榜单、日历和总表预览这一次只列哪个品类的市场;null = 全部品类。 */
+  cat: string | null;
+  /** 这个品类里默认会显示的市场(不是短周期盘、24h 成交够 $1k)有多少个。 */
   markets: number;
   kpi: OverviewKpi;
   /** 每个窗口按变化幅度从大到小;这个窗口没有数是 null。 */
   movers: Record<MoverWindow, Mover[] | null>;
+  /** 5 分钟、30 分钟、4 小时的涨跌各是和哪一轮快照比的;没拍到是 null。 */
+  priceRefs: Record<SnapshotWindow, number | null>;
   /**
    * 「没有大单」看的最近那一段:从上一个整点小时起,到大单读到的那一刻。判断不了
    * (大单的读数落后行情快照太多、上一个小时没读过、行情快照停了)是 null。
    */
   quietSpan: { since: number; through: number } | null;
+  /** 放量榜:24h 成交是 7 日日均的几倍,从大到小;没有行情快照是 null。 */
+  surge: SurgeRow[] | null;
   categories: {
     /** 和哪个整点比的;没有参照是 null。 */
     refAt: number | null;
     /** 按 24h 成交从大到小。 */
     rows: CategoryShare[];
   };
+  /**
+   * 筛选条品类下拉的选项:默认会显示的市场按品类数,和总表那一页的下拉是同一份数。
+   * 不是上面品类分布的市场数:那张表算的是快照里的全部市场,连默认不显示的也在内。
+   */
+  filterCats: CategoryCount[];
   calendar: OverviewCalendar;
+  /** 这个品类里,未来 24 小时要截止或开赛的市场和事件各几个(指标条上的是全站的)。 */
+  ending: { markets: number; events: number };
   /** 总表默认排序(24h 成交)的头 HOME_TOP_ROWS 行,带迷你走势。 */
   top: BoardRow[];
   /** 下面这几个是给总表预览用的,意思同 MarketsBoard。 */
+  flowWindowHours: number;
+  flowMinUsd: number;
   flowHours: number;
   smartAt: number | null;
   sparkStart: number;
@@ -211,9 +189,6 @@ const round = (v: number, digits: number): number => {
   const k = 10 ** digits;
   return Math.round(v * k) / k;
 };
-
-const isDefaultRow = (r: BoardRow): boolean =>
-  !r.shortWindow && r.vol24 != null && r.vol24 >= BOARD_THIN_VOL24_USD;
 
 function readGlobalOi(db: DB, nowSec: number): OverviewKpi["oi"] {
   const last = db
@@ -304,169 +279,6 @@ function readCategoryRef(
   return { at, byCategory, total };
 }
 
-/** 本站最近一轮快照和 5 分钟、30 分钟前那一轮的价格差(市场 id → 价格差)。 */
-function readShortChanges(
-  db: DB,
-  nowSec: number,
-): Record<"5m" | "30m", Map<number, number> | null> {
-  const none = { "5m": null, "30m": null };
-  // 一轮快照分几批写进表里,写完了才在 series_sweep 记一行:认这一行,不认表里最大的
-  // 那个时刻(正在写的那一轮只有一部分市场)。
-  const head = db.prepare("SELECT MAX(ts) AS ts FROM series_sweep").get() as {
-    ts: number | null;
-  };
-  if (head.ts == null || nowSec - head.ts > SNAPSHOT_STALE_AFTER_SEC) {
-    return none;
-  }
-  const slot = db.prepare(
-    "SELECT market_id AS id, price FROM series_market_5m WHERE ts = ? AND price IS NOT NULL",
-  );
-  type Row = { id: number; price: number };
-  const now = new Map((slot.all(head.ts) as Row[]).map((r) => [r.id, r.price]));
-  const diff = (lookback: number): Map<number, number> | null => {
-    const ref = slot.all((head.ts as number) - lookback) as Row[];
-    if (ref.length === 0) return null;
-    const out = new Map<number, number>();
-    for (const r of ref) {
-      const p = now.get(r.id);
-      if (p != null) out.set(r.id, (p - r.price) / PRICE_SCALE);
-    }
-    return out;
-  };
-  return {
-    "5m": diff(MOVER_LOOKBACK_SEC["5m"]),
-    "30m": diff(MOVER_LOOKBACK_SEC["30m"]),
-  };
-}
-
-interface RecentFills {
-  since: number;
-  through: number;
-  /** 市场 id → 这一段里读到几笔大单(1–3 档);没有行就是没读到。 */
-  fills: Map<number, number>;
-}
-
-/**
- * 上一个整点小时起到大单读到的那一刻,每个市场读到几笔大单。读数比行情快照(asOf)早了
- * MOVER_QUIET_MAX_LAG_SEC 以上、或者上一个小时没读过,就是 null(判断不了)。
- */
-function readRecentFills(
-  db: DB,
-  nowSec: number,
-  asOf: number,
-): RecentFills | null {
-  const prev = hourOf(nowSec) - HOUR_SEC;
-  const head = db
-    .prepare("SELECT MAX(through) AS t FROM series_flow_hour")
-    .get() as { t: number | null };
-  if (head.t == null || head.t < asOf - MOVER_QUIET_MAX_LAG_SEC) return null;
-  const prevRow = db
-    .prepare("SELECT through FROM series_flow_hour WHERE ts = ?")
-    .get(prev) as { through: number } | undefined;
-  if (!prevRow) return null;
-  // 上一个小时要么读全了,要么读数的最新一刻就落在它里面(刚过整点、这个小时还没读过)。
-  if (prevRow.through < prev + HOUR_SEC && prevRow.through < head.t) {
-    return null;
-  }
-  const rows = db
-    .prepare(
-      `SELECT market_id AS id, SUM(n) AS n FROM series_flow_1h
-        WHERE ts >= ? AND market_id > 0 AND bucket IN (?, ?, ?)
-        GROUP BY market_id`,
-    )
-    .all(prev, FLOW_BUCKET.small, FLOW_BUCKET.mid, FLOW_BUCKET.large) as {
-    id: number;
-    n: number;
-  }[];
-  return {
-    since: prev,
-    through: head.t,
-    fills: new Map(rows.map((r) => [r.id, r.n])),
-  };
-}
-
-function toMover(r: BoardRow, ch: number, quiet: boolean | null): Mover {
-  return {
-    conditionId: r.conditionId,
-    title: r.title,
-    eventSlug: r.eventSlug,
-    eventTitle: r.eventTitle,
-    category: r.category,
-    subcategory: r.subcategory,
-    outcome0: r.outcome0,
-    price: r.price,
-    ch: round(ch, 4),
-    vol24: r.vol24,
-    quiet,
-  };
-}
-
-function buildMovers(
-  db: DB,
-  nowSec: number,
-  board: MarketsBoard,
-): Pick<Overview, "movers" | "quietSpan"> {
-  const none = { "5m": null, "30m": null, "1h": null, "24h": null };
-  const pool = board.rows.filter((r) => isDefaultRow(r) && r.price != null);
-  if (pool.length === 0 || board.asOf == null) {
-    return { movers: none, quietSpan: null };
-  }
-  const recent = board.stale ? null : readRecentFills(db, nowSec, board.asOf);
-  /** 最近那一段里这个市场读到几笔大单;分不出来(判断不了、还没进字典)是 null。 */
-  const recentFills = (r: BoardRow): number | null =>
-    recent == null || r.marketId == null
-      ? null
-      : (recent.fills.get(r.marketId) ?? 0);
-  // 市场进字典那一小时起才分得出它自己的成交:flowHours ≥ 1 说明它在一个读全了的整点
-  // 小时开始之前就在字典里了。
-  const quietHour = (r: BoardRow): boolean | null => {
-    const n = recentFills(r);
-    return n == null || r.flowHours < 1 ? null : n === 0;
-  };
-  const quietDay = (r: BoardRow): boolean | null => {
-    const n = recentFills(r);
-    if ((r.flowN ?? 0) > 0 || (n ?? 0) > 0) return false;
-    return n != null && r.flowHours >= MOVER_QUIET_MIN_HOURS ? true : null;
-  };
-  const rank = (
-    chOf: (r: BoardRow) => number | null | undefined,
-    quietOf: (r: BoardRow) => boolean | null,
-  ): Mover[] =>
-    pool
-      .flatMap((r) => {
-        const ch = chOf(r);
-        return ch != null && Math.abs(ch) > FLAT_PRICE_DIFF ? [{ r, ch }] : [];
-      })
-      .sort(
-        (a, b) =>
-          Math.abs(b.ch) - Math.abs(a.ch) ||
-          (b.r.vol24 ?? 0) - (a.r.vol24 ?? 0) ||
-          (a.r.conditionId < b.r.conditionId ? -1 : 1),
-      )
-      .slice(0, MOVERS_PER_WINDOW)
-      .map(({ r, ch }) => toMover(r, ch, quietOf(r)));
-
-  const short = board.stale
-    ? { "5m": null, "30m": null }
-    : readShortChanges(db, nowSec);
-  const fromSlots = (m: Map<number, number> | null): Mover[] | null =>
-    m == null
-      ? null
-      : rank(
-          (r) => (r.marketId == null ? null : m.get(r.marketId)),
-          () => null,
-        );
-  return {
-    movers: {
-      "5m": fromSlots(short["5m"]),
-      "30m": fromSlots(short["30m"]),
-      "1h": rank((r) => r.ch1h, quietHour),
-      "24h": rank((r) => r.ch24h, quietDay),
-    },
-    quietSpan: recent ? { since: recent.since, through: recent.through } : null,
-  };
-}
-
 /**
  * 这一轮快照见到的市场:和整点拍分品类合计时读的是同一批(lib/seriesRollup.ts 的
  * snapshotCategories:最近一轮完整的快照以后见到的行)。总表为了跨过正在写的那一轮,
@@ -512,149 +324,35 @@ function buildCategories(
   return { refAt: ref?.at ?? null, rows };
 }
 
-interface CalendarDbRow {
-  condition_id: string;
-  title: string | null;
-  event_slug: string | null;
-  event_title: string | null;
-  category: string | null;
-  subcategory: string | null;
-  end_ts: number | null;
-  start_ts: number | null;
-  vol24: number | null;
-  event_vol24: number | null;
-  event_oi: number | null;
-  fee_type: string | null;
+export interface OverviewOptions {
+  /** 榜单、日历、总表预览只列这个品类的市场(gamma 的品类名或 "other");null = 全部。 */
+  cat?: string | null;
+  /** 总表预览的大单净流看几个整点小时、单笔多少钱起(同 BoardOptions)。 */
+  flowHours?: number;
+  flowMinUsd?: number;
 }
 
-/** seenFrom:只看这一刻以后见到过的市场(调用方给总表用的那个下限)。 */
-function buildCalendar(
+/** 读一次库得到的全部东西。和品类无关:换一个品类从同一份里重排就行。 */
+export interface OverviewSource {
+  nowSec: number;
+  /** 不带迷你走势的总表;overviewFromSource 给它列出来的那几十行补。 */
+  board: MarketsBoard;
+  kpi: OverviewKpi;
+  categories: Overview["categories"];
+  filterCats: CategoryCount[];
+}
+
+/** 读库:总表的行、指标条、品类合计。nowSec 由调用方给,便于测试。 */
+export function readOverviewSource(
   db: DB,
   nowSec: number,
-  seenFrom: number,
-): { calendar: OverviewCalendar; ending: OverviewKpi["ending"] } {
-  const until = nowSec + CALENDAR_WINDOW_SEC;
-  const rows = db
-    .prepare(
-      `SELECT condition_id, title, event_slug, event_title, category, subcategory,
-              end_ts, start_ts, vol24, event_vol24, event_oi, fee_type
-         FROM market_latest
-        WHERE seen_at >= ? AND short_window = 0
-          AND ((end_ts > ? AND end_ts <= ?) OR (start_ts > ? AND start_ts <= ?))`,
-    )
-    .all(seenFrom, nowSec, until, nowSec, until) as CalendarDbRow[];
-
-  interface Acc extends CalendarItem {
-    leadVol: number;
-    sumVol: number | null;
-    eventVol: number | null;
-  }
-  const by = new Map<string, Acc>();
-  const inWindow = (ts: number | null): ts is number =>
-    ts != null && ts > nowSec && ts <= until;
-  for (const r of rows) {
-    // 比赛盘的截止时间就是开赛时刻(lib/marketSnapshot.ts 的 isShortWindow 上面写着),
-    // 所以体育市场有开赛时刻落在窗口里就算「开赛」;别的市场看截止时间。
-    const sports = isSportsMarket(r.category, r.subcategory, r.fee_type);
-    let at: number;
-    let kind: CalendarItem["kind"];
-    if (sports && inWindow(r.start_ts)) {
-      at = r.start_ts;
-      kind = "start";
-    } else if (inWindow(r.end_ts)) {
-      at = r.end_ts;
-      kind = "end";
-    } else {
-      continue;
-    }
-    const key = r.event_slug || r.condition_id;
-    const vol = r.vol24 ?? 0;
-    const a = by.get(key);
-    if (!a) {
-      by.set(key, {
-        key,
-        eventSlug: r.event_slug,
-        conditionId: r.condition_id,
-        title: r.event_title || r.title,
-        category: r.category,
-        subcategory: r.subcategory,
-        at,
-        kind,
-        markets: 1,
-        vol24: null,
-        oi: r.event_oi == null ? null : Math.round(r.event_oi),
-        leadVol: vol,
-        sumVol: r.vol24,
-        eventVol: r.event_vol24,
-      });
-      continue;
-    }
-    a.markets += 1;
-    if (r.vol24 != null) a.sumVol = (a.sumVol ?? 0) + r.vol24;
-    a.eventVol ??= r.event_vol24;
-    a.oi ??= r.event_oi == null ? null : Math.round(r.event_oi);
-    a.category ??= r.category;
-    a.subcategory ??= r.subcategory;
-    if (at < a.at) {
-      a.at = at;
-      a.kind = kind;
-    }
-    if (vol > a.leadVol) {
-      a.leadVol = vol;
-      a.conditionId = r.condition_id;
-      if (!r.event_title) a.title = r.title;
-    }
-  }
-  let markets = 0;
-  const all = [...by.values()].map((a) => {
-    markets += a.markets;
-    const vol = a.eventVol ?? a.sumVol;
-    const {
-      leadVol: _leadVol,
-      sumVol: _sumVol,
-      eventVol: _eventVol,
-      ...item
-    } = a;
-    return { ...item, vol24: vol == null ? null : Math.round(vol) };
+  opts: Pick<OverviewOptions, "flowHours" | "flowMinUsd"> = {},
+): OverviewSource {
+  const board = buildMarketsBoard(db, nowSec, {
+    spark: false,
+    flowHours: opts.flowHours,
+    flowMinUsd: opts.flowMinUsd,
   });
-  const items = all
-    .sort(
-      (a, b) => (b.vol24 ?? -1) - (a.vol24 ?? -1) || (a.key < b.key ? -1 : 1),
-    )
-    .slice(0, CALENDAR_ITEMS)
-    .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1));
-
-  const uma = db
-    .prepare(
-      `SELECT condition_id, title, uma_status, vol24 FROM market_latest
-        WHERE seen_at >= ? AND short_window = 0 AND uma_status IN ('proposed', 'disputed')
-        ORDER BY vol24 DESC, condition_id`,
-    )
-    .all(seenFrom) as {
-    condition_id: string;
-    title: string | null;
-    uma_status: string;
-    vol24: number | null;
-  }[];
-  const disputed = uma.filter((u) => u.uma_status === "disputed");
-  return {
-    calendar: {
-      events: all.length,
-      items,
-      proposed: uma.length - disputed.length,
-      disputed: disputed.length,
-      disputedTop: disputed.slice(0, CALENDAR_DISPUTED_SHOWN).map((u) => ({
-        conditionId: u.condition_id,
-        title: u.title,
-      })),
-    },
-    ending: { markets, events: all.length },
-  };
-}
-
-/** 首页仪表盘。nowSec 由调用方给,便于测试。 */
-export function buildOverview(db: DB, nowSec: number): Overview {
-  const board = buildMarketsBoard(db, nowSec, { spark: false });
   const kpi: OverviewKpi = {
     oi: readGlobalOi(db, nowSec),
     vol24: null,
@@ -663,33 +361,14 @@ export function buildOverview(db: DB, nowSec: number): Overview {
     breadth: { up: 0, down: 0, flat: 0 },
     ending: { markets: 0, events: 0 },
   };
-  const base: Overview = {
+  const src: OverviewSource = {
     nowSec,
-    asOf: board.asOf,
-    stale: board.stale,
-    partial: board.partial,
-    historyFrom: board.historyFrom,
-    listed: board.rows.length,
-    markets: 0,
+    board,
     kpi,
-    movers: { "5m": null, "30m": null, "1h": null, "24h": null },
-    quietSpan: null,
     categories: { refAt: null, rows: [] },
-    calendar: {
-      events: 0,
-      items: [],
-      proposed: 0,
-      disputed: 0,
-      disputedTop: [],
-    },
-    top: [],
-    flowHours: board.flowHours,
-    smartAt: board.smartAt,
-    sparkStart: board.sparkStart,
-    sparkStep: board.sparkStep,
-    sparkSlots: board.sparkSlots,
+    filterCats: [],
   };
-  if (board.asOf == null || board.rows.length === 0) return base;
+  if (board.asOf == null || board.rows.length === 0) return src;
 
   const sweepRows = readSweepRows(db, board.asOf);
   // 最近一轮没读完:这一边的合计可能缺一截,不和 24 小时前比。
@@ -702,27 +381,80 @@ export function buildOverview(db: DB, nowSec: number): Overview {
     ch24h:
       ref && ref.total > 0 ? round((vol24 - ref.total) / ref.total, 4) : null,
   };
-
-  const shown = board.rows.filter(isDefaultRow);
-  for (const r of shown) {
-    if (r.ch24h == null) continue;
+  for (const r of board.rows) {
+    if (!isDefaultRow(r) || r.ch24h == null) continue;
     if (r.ch24h > FLAT_PRICE_DIFF) kpi.breadth.up += 1;
     else if (r.ch24h < -FLAT_PRICE_DIFF) kpi.breadth.down += 1;
     else kpi.breadth.flat += 1;
   }
-  const top = shown.slice(0, HOME_TOP_ROWS);
-  fillSparks(db, top, board.sparkStart);
+  // 指标条上的「未来 24 小时」数的是全站,不跟品类走。
+  kpi.ending = buildCalendar(board.rows, nowSec).ending;
+  src.categories = buildCategories(sweepRows, ref);
+  src.filterCats = categoryCounts(board.rows.filter(isDefaultRow)).map((c) => ({
+    ...c,
+    vol24: Math.round(c.vol24),
+  }));
+  return src;
+}
 
-  // 日历读的是总表那一轮的行:下限和 buildMarketsBoard 用的是同一个。
-  const cal = buildCalendar(db, nowSec, board.asOf - LATEST_FRESH_SEC);
-  kpi.ending = cal.ending;
-
+/**
+ * 从读好的那一份里按品类排出首页。db 只用来给总表预览的那几十行补迷你走势(补在
+ * src.board 的行上:同一份再排别的品类时,补过的行不用再补)。
+ */
+export function overviewFromSource(
+  db: DB,
+  src: OverviewSource,
+  cat: string | null = null,
+): Overview {
+  const { board, nowSec } = src;
+  const lists = buildBoardLists(
+    board,
+    cat == null ? ALL_MARKETS : { cat },
+    nowSec,
+  );
+  fillSparks(
+    db,
+    lists.top.filter((r) => r.spark == null),
+    board.sparkStart,
+  );
   return {
-    ...base,
-    markets: shown.length,
-    ...buildMovers(db, nowSec, board),
-    categories: buildCategories(sweepRows, ref),
-    calendar: cal.calendar,
-    top,
+    nowSec,
+    asOf: board.asOf,
+    stale: board.stale,
+    partial: board.partial,
+    historyFrom: board.historyFrom,
+    listed: board.rows.length,
+    cat,
+    markets: lists.markets,
+    kpi: src.kpi,
+    movers: lists.movers,
+    priceRefs: board.priceRefs,
+    quietSpan: board.quietSpan,
+    surge: lists.surge,
+    categories: src.categories,
+    filterCats: src.filterCats,
+    calendar: lists.calendar,
+    ending: lists.ending,
+    top: lists.top,
+    flowWindowHours: board.flowWindowHours,
+    flowMinUsd: board.flowMinUsd,
+    flowHours: board.flowHours,
+    smartAt: board.smartAt,
+    sparkStart: board.sparkStart,
+    sparkStep: board.sparkStep,
+    sparkSlots: board.sparkSlots,
   };
+}
+
+/** 首页仪表盘。nowSec 由调用方给,便于测试。 */
+export function buildOverview(
+  db: DB,
+  nowSec: number,
+  opts: OverviewOptions = {},
+): Overview {
+  return overviewFromSource(
+    db,
+    readOverviewSource(db, nowSec, opts),
+    opts.cat ?? null,
+  );
 }
