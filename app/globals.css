@@ -693,33 +693,34 @@ a.topbar__clock:hover {
     animation: none;
   }
 }
-/* 顶栏放不下就让位。让的顺序（2026-11-10 加了搜索入口之后重新量过，各档的数字在
-   DESIGN.md 的响应式一节）：
+/* 顶栏放不下就让位。让的顺序（2026-11-10 加了搜索入口之后重新量过，2026-11-11 加了
+   「资金」一组之后又量了一遍，各档的数字在 DESIGN.md 的响应式一节）：
      1. 搜索入口先缩：从写着字的长条缩到只剩放大镜（它看自己的宽度，见「顶栏搜索
         入口」）；
      2. 再是账号钮：名字截成省略号（见 .nav-btn--account）；
-     3. ≤1079px 让出时钟和分隔线。这一档带着时钟的话，登录了的访客的搜索入口就只剩
-        放大镜；
-     4. ≤900px 换成抽屉导航（见本节末尾）。
-   导航本身不缩：五项一共约 331px（中文）。 */
+     3. ≤1079px 让出时钟和分隔线；
+     4. ≤940px 换成抽屉导航（见本节末尾）。
+   导航本身不缩：六项一共约 391px（中文）。 */
 @media (max-width: 1079px) {
   .topbar__clock,
   .topbar__sep {
     display: none;
   }
 }
-/* 英文标签更宽（导航约 450px），顶栏内容区又有最大宽度（普通页面 1080px，窗口再宽
+/* 英文标签更宽（导航约 528px），顶栏内容区又有最大宽度（普通页面 1080px，窗口再宽
    也不变），所以英文顶栏不放时钟（只在抽屉那一档露出圆点和时刻），抽屉导航也来得
-   早：≤1040px。规则与下面 ≤900px 那段相同，只是挂在 html[lang="en"] 上。
+   早：≤1110px。规则与下面 ≤940px 那段相同，只是挂在 html[lang="en"] 上。
 
-   2026-11-10 之前是 ≤1110px，那是给六个直达项、约 613px 宽的导航定的。重排成「总览」
-   加四个下拉组之后，1041px 的窗口里登录了的访客（12 个字符的账号名）还剩 50px 给搜索
-   入口，放得下放大镜。 */
+   2026-11-10 之前也是 ≤1110px，那是给六个直达项、约 613px 宽的导航定的；重排成「总览」
+   加四个下拉组之后放宽到 ≤1040px。2026-11-11 加了「资金」一组（Money，约 78px），
+   1041px 的窗口里连「Sign in」都要截掉，登录了的访客（12 个字符的账号名）要到 1096px
+   名字才不截，所以挪回 ≤1110px：1111px 的窗口里登录了的访客还剩 47px 给搜索入口，
+   放得下放大镜。 */
 html[lang="en"] .topbar__clock,
 html[lang="en"] .topbar__sep {
   display: none;
 }
-@media (max-width: 1040px) {
+@media (max-width: 1110px) {
   html[lang="en"] {
     --h-nav: 56px;
   }
@@ -947,13 +948,16 @@ html[lang="en"] .topbar__sep {
   background: var(--ww-link-bg);
 }
 
-/* ---- 窄屏：一行顶栏 + 底部导航抽屉（≤900px，2026-10-30 UI 评审）----
+/* ---- 窄屏：一行顶栏 + 底部导航抽屉（≤940px，2026-10-30 UI 评审）----
    此前 ≤640px 顶栏把字标、5 个导航项、3 颗次级钮换行成三行（约 110px，
    且 sticky，滚动时一直压着内容）；641–900px 导航被挤到互相遮挡。
    现在这一档顶栏只有「字标 · 绿点 + 时刻 · 菜单钮」，导航与次级钮进抽屉。
    抽屉从顶栏下沿铺到底：顶栏留在遮罩上面，菜单钮变成 ✕ 的样子，再点一次
-   就收起 —— 打开与关闭在同一个位置。 */
-@media (max-width: 900px) {
+   就收起 —— 打开与关闭在同一个位置。
+   2026-11-11 之前是 ≤900px。加了「资金」一组（约 60px）之后，901px 的窗口里登录了的
+   访客（12 个字符的账号名）名字要截掉，到 926px 才不截；挪到 ≤940px，941px 的窗口里
+   还剩 47px 给搜索入口。 */
+@media (max-width: 940px) {
   :root {
     --h-nav: 56px;
   }
@@ -992,7 +996,21 @@ html[lang="en"] .topbar__sep {
   overflow-y: auto;
   overscroll-behavior: contain;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  /* 一栏至少 160px（手机上两栏）；栏数最多是组数（--sheet-cols，TopNav 按 NAV 写上）：
+     五组一行排得下的宽度上就排一行五栏、各自摊宽，不在最右边多出一栏空的。 */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      max(
+        160px,
+        calc(
+          (100% - (var(--sheet-cols, 5) - 1) * var(--s-4)) /
+            var(--sheet-cols, 5)
+        )
+      ),
+      1fr
+    )
+  );
   align-content: start;
   gap: var(--s-4);
   padding: var(--s-5) var(--s-4)
@@ -1017,12 +1035,15 @@ html[lang="en"] .topbar__sep {
   letter-spacing: 0.02em;
   color: var(--ww-text-muted);
 }
-/* 40px 行高：触屏点击目标的下限（单列链接之间没有别的可误触物） */
+/* 40px 行高：触屏点击目标的下限（单列链接之间没有别的可误触物）。抽屉一行排五组的时候
+   （896px 起，中文到 940px、英文到 1110px），一栏 160–200px，长一点的英文名要折成两行：
+   上下各留 6px、行距收到 1.35，两个折行的名字之间才看得出是两项。 */
 .nav-sheet__link {
   display: flex;
   align-items: center;
   min-height: 40px;
-  padding: 0 var(--s-2);
+  padding: 6px var(--s-2);
+  line-height: var(--lh-snug);
   border-radius: var(--r-btn);
   font-size: 15px;
   color: var(--ww-text);
@@ -1083,11 +1104,13 @@ html[lang="en"] .topbar__sep {
    一颗长得像输入框的钮，占字标和导航之间那段空当，有多宽用多宽（上限 320px）。
    空当有多宽取决于登没登录、账号名多长、哪种语言、是不是宽页面，所以它不看窗口
    宽度，看自己的宽度（容器查询）：够宽写「搜索市场、事件、钱包」，窄一点只写
-   「搜索」，再窄只剩放大镜。两种语言的字宽不一样，所以门槛各写一组，都是「这一档
-   的内容自己要多宽」再加 6px 以上：中文短的 90px、长的 194px（汉字一个 13px，哪种
-   字体都一样），英文短的 107px、长的 258px（量的是 Inter，别的字体有出入，所以多留
-   了些）。不支持容器查询的旧浏览器看到的是只有放大镜的方钮，照样能点。各档实测的
-   宽度记在 DESIGN.md 的响应式一节。 */
+   「搜索」，再窄先让掉「/」键帽，最后只剩放大镜。两种语言的字宽不一样，所以门槛
+   各写一组，都是「这一档的内容自己要多宽」再加 6px 以上：中文不带键帽的 66px、短的
+   90px、长的 194px（汉字一个 13px，哪种字体都一样），英文不带键帽的 83px、短的
+   107px、长的 258px（量的是 Inter，别的字体有出入，所以多留了些）。不带键帽那一档是
+   2026-11-11 顶栏加了「资金」一组之后加的：桌面宽度上登录了的中文访客、没登录的英文
+   访客，搜索入口都落在这一档。不支持容器查询的旧浏览器看到的是只有放大镜的方钮，
+   照样能点。各档实测的宽度记在 DESIGN.md 的响应式一节。 */
 .topbar__gap {
   display: none;
   flex: 1;
@@ -1160,7 +1183,7 @@ html[lang="en"] .topbar__sep {
 .search-pill__kbd {
   margin-left: auto;
 }
-@container (min-width: 96px) {
+@container (min-width: 72px) {
   html:not([lang="en"]) .search-pill {
     flex: 1 1 auto;
     max-width: 320px;
@@ -1170,6 +1193,8 @@ html[lang="en"] .topbar__sep {
   html:not([lang="en"]) .search-pill__label--short {
     display: inline;
   }
+}
+@container (min-width: 96px) {
   html:not([lang="en"]) .search-pill__kbd {
     display: inline-flex;
   }
@@ -1182,7 +1207,7 @@ html[lang="en"] .topbar__sep {
     display: inline;
   }
 }
-@container (min-width: 114px) {
+@container (min-width: 90px) {
   html[lang="en"] .search-pill {
     flex: 1 1 auto;
     max-width: 320px;
@@ -1192,6 +1217,8 @@ html[lang="en"] .topbar__sep {
   html[lang="en"] .search-pill__label--short {
     display: inline;
   }
+}
+@container (min-width: 114px) {
   html[lang="en"] .search-pill__kbd {
     display: inline-flex;
   }
@@ -1205,10 +1232,10 @@ html[lang="en"] .topbar__sep {
   }
 }
 
-/* 抽屉导航那一档（≤900px；英文 ≤1040px）：搜索入口是菜单钮左边的一颗方钮，和菜单钮
+/* 抽屉导航那一档（≤940px；英文 ≤1110px）：搜索入口是菜单钮左边的一颗方钮，和菜单钮
    一样大。字标和右边这三样之间的空当由 .topbar__gap 撑开；时钟只在挂载后才出现，
    所以不能靠它的外边距去顶。 */
-@media (max-width: 900px) {
+@media (max-width: 940px) {
   .topbar__gap {
     display: block;
   }
@@ -1230,7 +1257,7 @@ html[lang="en"] .topbar__sep {
     order: 3;
   }
 }
-@media (max-width: 1040px) {
+@media (max-width: 1110px) {
   html[lang="en"] .topbar__gap {
     display: block;
   }
@@ -2201,7 +2228,7 @@ tr:hover .copy-btn,
     padding: var(--s-4) var(--s-3) var(--s-10);
   }
 
-  /* 顶栏在 ≤900px 已是一行 + 抽屉（见「顶栏」一节），这里不再另做换行。 */
+  /* 顶栏在 ≤940px 已是一行 + 抽屉（见「顶栏」一节），这里不再另做换行。 */
 
   /* KPI 分格卡：固定 2 列。minmax(0,1fr) 让长金额压缩轨道而不是撑破页面。 */
   .kpi {

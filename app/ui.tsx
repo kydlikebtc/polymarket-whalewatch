@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -74,8 +75,9 @@ function tipPopProps(tip: string) {
 
 /* ---------------------------------------------------------------- TopNav */
 
-// 顶栏信息架构:一个直达入口(总览,就是首页仪表盘)加四个下拉分组(市场 / 鲸鱼 /
-// 信号与战绩 / 帮助;2026-11-10 重排,分组的理由在 app/nav.ts)。
+// 顶栏信息架构:一个直达入口(总览,就是首页仪表盘)加五个下拉分组(市场 / 资金 /
+// 鲸鱼 / 信号与战绩 / 帮助;2026-11-10 重排,「资金」2026-11-11 加上,分组的理由在
+// app/nav.ts)。
 // 页面涨到 9 个后平铺会挤进 overflow-x 滚动区(用户实测「信号战绩看不到」),
 // 而分组同时解决拥挤与「这些页面彼此什么关系」的认知问题 —— 按用户在做
 // 什么分:看行情 / 追大钱 / 看策略战绩 / 查用法。
@@ -279,8 +281,12 @@ function TopNavButtons({ onNavigate }: { onNavigate?: () => void }) {
 // 窄屏导航抽屉(2026-10-30 UI 评审落地)。此前 ≤640px 顶栏把字标、5 个导航项
 // 和 3 颗次级钮换行成三行(约 110px,且 sticky,滚动时一直压着内容);641–900px
 // 之间更糟:导航被压窄后「说明」被右侧按钮盖住、「信号与战绩」的箭头撞上
-// TG 钮(768px 实测)。现在 ≤900px 顶栏只留一行「字标 · 实时点 · 菜单」,
-// 导航按分组摊进底部抽屉 —— 抽屉里不折叠分组,打开就看见全部入口。
+// TG 钮(768px 实测)。现在 ≤940px(英文 ≤1110px)顶栏只留一行「字标 · 实时点 ·
+// 菜单」,导航按分组摊进底部抽屉 —— 抽屉里不折叠分组,打开就看见全部入口。
+// 一行最多排「组数」那么多栏(--sheet-cols):栏数够的宽度上,各组摊开把一行排满,
+// 不在最右边留一栏空的。
+const SHEET_COLS = NAV.filter((e) => "items" in e).length;
+
 function NavSheet({
   pathname,
   onClose,
@@ -309,6 +315,7 @@ function NavSheet({
       <div
         ref={panelRef}
         className="nav-sheet__panel"
+        style={{ "--sheet-cols": SHEET_COLS } as CSSProperties}
         role="dialog"
         aria-modal="true"
         aria-label={t("导航")}

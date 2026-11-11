@@ -20,7 +20,7 @@ export const DICT_DOCS: Record<string, string> = {
   "打开 ↗": "open ↗",
   "数字怎么算、怎么读：功能说明书 →": "How the numbers are computed and read: Feature guide →",
 
-  // -------- 目录分组(市场 / 鲸鱼 / 信号与战绩 复用顶栏既有键)
+  // -------- 目录分组(市场 / 资金 / 鲸鱼 / 信号与战绩 复用顶栏既有键)
   "开始": "Getting started",
   "账户与推送": "Account & notifications",
   "更多": "More",
