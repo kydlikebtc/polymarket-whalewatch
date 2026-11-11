@@ -359,7 +359,19 @@ export interface HoldingMarket {
   hedged: HedgedWallet[];
 }
 
-const stake = (p: SmartPosition): number => Math.max(p.valueUsd, p.costUsd);
+/** 一个仓的金额:成本和现值取大的(人头门槛、仓位总表的金额下限都看它)。 */
+export const stake = (p: SmartPosition): number =>
+  Math.max(p.valueUsd, p.costUsd);
+
+/**
+ * 一个钱包在一个市场两边都有仓:大的一边市值不到小的一边 HEDGE_RATIO 倍(两边都是 0
+ * 也算)就是对冲。持仓榜(两边都不算人头)和仓位总表(照列、标出来)用同一条。
+ */
+export function isHedge(valueA: number, valueB: number): boolean {
+  const major = Math.max(valueA, valueB);
+  const minor = Math.min(valueA, valueB);
+  return !(major > 0 && major >= HEDGE_RATIO * minor);
+}
 
 function compareSides(a: HoldingSide, b: HoldingSide): number {
   return (
@@ -495,10 +507,7 @@ export function aggregateHoldings(rows: StoredPosition[]): HoldingMarket[] {
     for (const [wallet, [a, b]] of m.byWallet) {
       if (a && b) {
         const [major, minor] = a.valueUsd >= b.valueUsd ? [a, b] : [b, a];
-        if (
-          major.valueUsd > 0 &&
-          major.valueUsd >= HEDGE_RATIO * minor.valueUsd
-        ) {
+        if (!isHedge(a.valueUsd, b.valueUsd)) {
           if (stake(major) >= WALLET_FLOOR_USD) {
             perSide[major.outcomeIndex].push(toSideWallet(major, minor));
           }

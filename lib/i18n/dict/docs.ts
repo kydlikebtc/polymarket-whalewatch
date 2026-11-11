@@ -352,16 +352,20 @@ export const DICT_DOCS: Record<string, string> = {
     "Every hour the engine takes a snapshot of whitelisted wallets' positions (market-making bots excluded) and sums up both sides of each market: wallet count, value, average entry against the current price, unrealized P/L and holding time.",
   "排序先看人数再看金额，每个钱包最多按 $100k 计，一个大户撑不起一个市场。成本和市值都不到 $1,000 的小仓、两边都押的对冲仓不算人头。":
     "Ranking goes by wallet count first, then amount, with each wallet counted at no more than $100k, so one big player can't carry a market on its own. Small positions under $1,000 in both cost and value, and hedged positions on both sides, don't count as heads.",
+  "「按仓位」视图不加起来，每个仓一行：哪个钱包、哪个市场哪一边、市值、均价、现价、浮盈亏、拿了多久，大的在前。":
+    "The “By position” view doesn't add anything up: each position is a row showing the wallet, the market and side, value, average price, current price, unrealized P/L and how long it has been held, largest first.",
   "「变动」视图把每张快照和上一张对比，列出 $1,000 以上的新开、加仓、减仓和清仓。":
     "The “Moves” view compares each snapshot with the previous one and lists opens, adds, trims and exits of $1,000 or more.",
   "排名前 50 的市场标出 UMA 结算进度：挑战期、被质疑、UMA 投票、链上已结算。":
     "The top 50 markets show their UMA resolution progress: challenge window, challenged, UMA vote, resolved on-chain.",
-  "在「持仓」视图里，用「持有时长」筛「刚建仓」（这一边的钱包都在 7 天内首次建仓）或「拿了很久」（都已拿了 30 天以上），用「最少钱包」筛 ≥1 / 2 / 3 个，也可以按市场名搜索。":
-    "In the “Holdings” view, use “Duration” to filter for “Just entered” (every wallet on that side first entered within 7 days) or “Held for long” (all have held for over 30 days), use “Min wallets” for ≥1 / 2 / 3, or search by market name.",
+  "在「按市场」视图里，用「持有时长」筛「刚建仓」（这一边的钱包都在 7 天内首次建仓）或「拿了很久」（都已拿了 30 天以上），用「最少钱包」筛 ≥1 / 2 / 3 个，也可以按市场名搜索。":
+    "In the “By market” view, use “Duration” to filter for “Just entered” (every wallet on that side first entered within 7 days) or “Held for long” (all have held for over 30 days), use “Min wallets” for ≥1 / 2 / 3, or search by market name.",
   "「结算进度」选「结算中」，只看正在挑战期或有争议的市场。":
     "Set “Resolution” to “Resolving” to see only markets in the challenge window or under dispute.",
   "点一行展开，看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作。":
     "Click a row to see each wallet's value, average price, unrealized P/L, first entry and latest move.",
+  "切到「按仓位」视图，用「金额」选下限（≥$1k / ≥$10k / ≥$50k / ≥$100k），用「持有时长」筛刚建仓或拿了很久的仓，点表头排序；顶上的筛选条可以只看一个品类或自选市场。":
+    "Switch to the “By position” view, pick a floor with “Amount” (≥$1k / ≥$10k / ≥$50k / ≥$100k), use “Duration” for just-entered or long-held positions, and click a column header to sort; the filter bar at the top can narrow it to one category or to your watchlist.",
   "切到「变动」视图，按动作（新开 / 加仓 / 减仓 / 清仓）、时间（24 小时 / 7 天 / 30 天）和金额筛选，看谁刚动了。":
     "Switch to the “Moves” view and filter by move (Open / Add / Trim / Exit), time (24 hours / 7 days / 30 days) and amount to see who just moved.",
   "这是持仓快照，不是信号，不进告警和战绩。持仓变动可以在个人监控规则里订阅，消息会注明「研究读数，不是信号」。":

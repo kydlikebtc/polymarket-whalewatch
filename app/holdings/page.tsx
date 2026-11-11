@@ -51,6 +51,7 @@ import {
   replaceUrlQuery,
 } from "../urlQuery";
 import MovesSection from "./MovesSection";
+import PositionsSection from "./PositionsSection";
 import { SettlementMark, SettlementNote } from "./SettlementMark";
 import { majorSideIndex } from "../../lib/settlementAlign";
 
@@ -59,7 +60,8 @@ import { majorSideIndex } from "../../lib/settlementAlign";
 // 这页只读那张快照,按市场汇总两边。**只展示**:不发信号、不进战绩。
 // 「变动」视图(2026-11-04,./MovesSection)列每张快照和上一张比出来的新开、加仓、
 // 减仓、清仓(lib/positionMoves)。前列市场标出 UMA 结算进度(2026-11-04,
-// ./SettlementMark,lib/holdingsSettlement)。
+// ./SettlementMark,lib/holdingsSettlement)。「按仓位」视图(2026-11-11,G21,
+// ./PositionsSection,lib/positionsBoard)不加起来,一个仓一行。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -326,8 +328,8 @@ const HOLD_SET: readonly HoldFilter[] = HOLD_FILTERS;
 const MIN_SET: readonly number[] = MIN_WALLET_CHOICES;
 const SETTLE_SET: readonly SettleFilter[] = SETTLE_FILTERS;
 
-type HoldingsView = "board" | "moves";
-const VIEW_SET: readonly HoldingsView[] = ["board", "moves"];
+type HoldingsView = "board" | "positions" | "moves";
+const VIEW_SET: readonly HoldingsView[] = ["board", "positions", "moves"];
 
 export default function HoldingsPage() {
   const { t, lang } = useLang();
@@ -439,13 +441,19 @@ export default function HoldingsPage() {
         ariaLabel={t("视图切换")}
         value={view}
         onChange={setView}
+        className="ds-segmented--wrap"
         options={[
-          { label: t("持仓"), value: "board" },
+          { label: t("按市场"), value: "board" },
+          { label: t("按仓位"), value: "positions" },
           { label: t("变动"), value: "moves" },
         ]}
       />
     </div>
   );
+
+  if (view === "positions") {
+    return <PositionsSection viewSwitch={viewSwitch} />;
+  }
 
   if (view === "moves") {
     return (

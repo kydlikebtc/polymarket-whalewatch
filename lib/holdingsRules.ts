@@ -32,6 +32,19 @@ export type HoldFilter = (typeof HOLD_FILTERS)[number];
 export const MIN_WALLET_CHOICES = [1, 2, 3] as const;
 export const DEFAULT_MIN_WALLETS = 2;
 
+// ---------------------------------------------------------------- 仓位总表(「按仓位」视图)
+
+/**
+ * 金额下限:一个仓(成本和现值取大的,与人头门槛同一个意思)不到这个数不列。第一档就是
+ * 人头门槛 WALLET_FLOOR_USD。
+ */
+export const POSITION_MIN_USD_CHOICES = [
+  1_000, 10_000, 50_000, 100_000,
+] as const;
+export const DEFAULT_POSITION_MIN_USD = 10_000;
+/** 一次最多给多少个仓(按金额从大到小);这一档的仓比这还多,页面写明只列了前这么多个。 */
+export const POSITIONS_MAX_ROWS = 5_000;
+
 // ---------------------------------------------------------------- 持仓变动流
 
 /**
