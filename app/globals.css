@@ -5487,3 +5487,77 @@ button.heat__group-head:focus-visible {
     padding-right: var(--s-3);
   }
 }
+
+/* 市场卡 03 段的持有人成本分布(Coinglass 方向第三期 G8)。夹在 03 段的指标格和持有人表
+   之间,同一份名单:每边一张直方图(app/market/[conditionId]/CostDistribution.tsx),
+   桌面上两边并排、中间一条竖线,窄屏上下叠。图和提示框借 .lag-chart、.lag-tip;
+   这里只管排版。字一律用正文色和灰字,红绿只在柱子上。 */
+.mc-cost {
+  padding-bottom: var(--s-3);
+  border-bottom: 1px solid var(--ww-border);
+}
+.mc-cost__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+}
+.mc-cost__title {
+  font-weight: 500;
+  color: var(--ww-text);
+}
+.mc-cost__hint {
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.mc-cost__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mc-cost__grid > :only-child {
+  grid-column: 1 / -1;
+}
+.mc-cost__side {
+  min-width: 0;
+}
+.mc-cost__side + .mc-cost__side {
+  border-left: 1px solid var(--ww-border);
+}
+.mc-cost__sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mc-cost__name,
+.mc-cost__key {
+  color: var(--ww-text);
+}
+.mc-cost__name {
+  font-weight: 500;
+}
+.mc-cost__chart {
+  padding-top: var(--s-3);
+}
+.mc-cost__note {
+  padding: var(--s-2) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+@media (max-width: 760px) {
+  .mc-cost__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mc-cost__side + .mc-cost__side {
+    border-left: 0;
+    margin-top: var(--s-3);
+    border-top: 1px solid var(--ww-border);
+  }
+}
+.mc-cost .lag-tip--wide {
+  max-width: 280px;
+}

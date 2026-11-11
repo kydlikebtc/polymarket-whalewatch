@@ -264,6 +264,12 @@ export interface HolderSideView {
   outcome: string | null;
   /** 上游这一边给满了 limit 条 —— 名单外还有人,合计只是前 N 名的。 */
   capped: boolean;
+  /**
+   * 这一边的现价(0–1):和名单同一份快照,按各行的现值 ÷ 份额取中位数(上游的
+   * current_value 就是份额 × current_price)。一行现值都没有是 null。市场卡的成本
+   * 分布(G8)用它分水上水下;对外合约不带这个字段。
+   */
+  price: number | null;
   listedCount: number;
   listedValueUsd: number;
   /** 池内、非做市的聪明钱:人数与现值合计。 */
@@ -297,6 +303,18 @@ export interface HoldersMeta {
 // 合计比未平仓量多出这么一点仍算同一时刻(两个请求不是同一个快照);
 // 再多就是口径对不上,不印比例。
 const OI_SNAPSHOT_SLACK = 1.02;
+
+/** 一边的现价:各行现值 ÷ 份额的中位数,落在 0–1 以外的行不算;一行都没有是 null。 */
+export function sidePrice(holders: readonly RawHolder[]): number | null {
+  const prices = holders
+    .filter((h) => h.valueUsd != null && h.shares > 0)
+    .map((h) => (h.valueUsd as number) / h.shares)
+    .filter((p) => Number.isFinite(p) && p >= 0 && p <= 1)
+    .sort((a, b) => a - b);
+  if (prices.length === 0) return null;
+  const m = prices.length >> 1;
+  return prices.length % 2 === 1 ? prices[m] : (prices[m - 1] + prices[m]) / 2;
+}
 
 export function composeMarketHolders(
   conditionId: string,
@@ -372,6 +390,7 @@ export function composeMarketHolders(
       outcomeIndex,
       outcome,
       capped: g.served >= limitPerSide,
+      price: sidePrice(g.holders),
       listedCount: holders.length,
       listedValueUsd,
       smartCount,

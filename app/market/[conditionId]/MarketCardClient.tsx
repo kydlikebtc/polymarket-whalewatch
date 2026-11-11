@@ -18,6 +18,7 @@ import {
 } from "../../ui";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
+import { CostDistributionBlock } from "./CostDistribution";
 import { OiTrendSection } from "./OiTrendSection";
 import { ReplayLanes } from "./ReplayLanes";
 import {
@@ -1741,6 +1742,8 @@ type HolderSideView = {
   outcomeIndex: number | null;
   outcome: string | null;
   capped: boolean;
+  /** 这一边的现价(和名单同一份快照);没读到是 null。 */
+  price: number | null;
   listedCount: number;
   listedValueUsd: number;
   smartCount: number;
@@ -1847,7 +1850,7 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
             </span>
             <span className="ds-label" style={{ textTransform: "none" }}>
               {t(
-                "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记",
+                "每边按份额前 100 名 · 建仓均价和成本分布 · 市值 · 浮动盈亏 · 聪明钱标记",
               )}
             </span>
             {/* 重试就是上面那颗「拉一次持有人」。 */}
@@ -1908,6 +1911,19 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
                 </StatCard>
               ))}
             </section>
+            {/* 持有人成本分布(G8):同一份名单,不多打上游。已结算的市场不画 —— 赢的一边
+                会陆续赎回、走出名单,剩下的分布读不出东西(结算清零页 /wipeouts 看输的一边)。 */}
+            {!d.closed && (
+              <CostDistributionBlock
+                limitPerSide={d.limitPerSide}
+                sides={d.sides.map((s) => ({
+                  tokenId: s.tokenId,
+                  label: sideName(s),
+                  price: s.price,
+                  holders: s.holders,
+                }))}
+              />
+            )}
             <div
               className="ds-table-wrap"
               style={{ border: 0, borderRadius: 0, boxShadow: "none" }}
@@ -2101,6 +2117,13 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
                   "份额是这一边的毛持仓，两边都持有的钱包两边各列一次 · 均价与盈亏按不含手续费的成本算，上游成本为 0 的记「—」 · 🤖 做市不计入聪明钱合计 · 评分只有本站聪明钱池成员才有",
                 )}
               </div>
+              {!d.closed && (
+                <div>
+                  {t(
+                    "成本分布只画名单里有成本价的人：建仓均价高于这份快照的现价算水下（不含手续费）。选一格看价格到那里时的水下仓：现价左边的格按跌到它的下沿算，右边的按涨到它的上沿算。名单外的人不在图里，水下占比是名单里的，不是全市场的。",
+                  )}
+                </div>
+              )}
               {d.burnAddressExcluded && (
                 <div>
                   {t(
@@ -2109,7 +2132,9 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
                 </div>
               )}
               {d.closed && (
-                <div>{t("市场已结算：这里只剩还没赎回的仓位。")}</div>
+                <div>
+                  {t("市场已结算：这里只剩还没赎回的仓位，所以不画成本分布。")}
+                </div>
               )}
             </div>
           </>

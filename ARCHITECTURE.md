@@ -328,7 +328,11 @@ was the fix that eliminated phantom "net buys". `marketCard.ts` is shared verbat
 `marketHolders.ts` is the stock view beside that flow view: Data API v2's official holder list (top 100 per
 side, with P&L) and open interest, loaded on click from the market card through
 `/api/market/[conditionId]/holders`. It drops the neg-risk adapter's No-token burn address, which the
-upstream lists as a zero-cost holder.
+upstream lists as a zero-cost holder. Each side also carries its price from the same snapshot (the median of
+value ÷ shares across the list), which the internal route returns and the contract view leaves out. The market
+card draws that list as a cost distribution (step G8, 2026-11-11): `app/market/[conditionId]/costDistribution.ts`
+buckets each side's shares by average entry (0.1¢ to 2¢ wide, at most 50 buckets), splits them at the price into
+above and under water, and answers "what if the price got to this bucket" in the browser, with no new request.
 `marketReplay.ts` builds the market card's click-to-load replay (`/api/market/[conditionId]/replay`). The
 default view is the last seven days from `priceHistoryV2.ts` with every large fill on the market as a ring
 (`fetchMarketWindow` at the site's large-trade floor, taker side) under this site's alert dots; the other
