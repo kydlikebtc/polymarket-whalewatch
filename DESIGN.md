@@ -317,8 +317,8 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 
 ## The site-wide filter bar (`app/filters/`)
 
-Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar` and a category page) share one filter
-bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
+Since 2026-11-11 the market-data pages (`/`, `/markets`, `/calendar`, `/heatmap` and a category page) share one
+filter bar under the top bar: 品类, 时间窗 (1h / 4h / 24h / 7 日), 最小金额 (≥ $2K / $10K / $50K) and 只看自选
 (`/calendar` shows only the first and the last, a category page only the window and the minimum size). The rules are
 `lib/siteFilterRules.ts` (pure, with tests), the state in the browser is `app/filters/siteFilterStore.ts`,
 and `FilterBar.tsx` only draws.
@@ -403,6 +403,44 @@ done in the browser (`calendarView.ts`, pure and tested).
   `PageSkeleton` with `filterBar={false}`; a category page gets the bar and the six-figure strip.
 - **Phones.** The heat map, the 24-hour calendar and the subcategories are desktop only (`ov-desktop`), as on the
   dashboard, and the six figures fold into two columns.
+
+## The heat map page (`app/heatmap/`)
+
+`/heatmap` is the market heat map at full size, with a category × time grid under it. The numbers come from
+`/api/heatmap` (`lib/heatmap.ts`); what the page does with them is `heatmapView.ts` (pure and tested). The dashboard
+and category pages link to it from their heat map's title bar (完整热力图 →), a category page with its category.
+
+- **The map is grouped** (`app/charts/GroupedTreemap.tsx`; the layout is `groupedTreemapLayout.ts`, with tests). The
+  groups split the space by their totals, then each group lays out its own tiles with the same squarified layout and
+  the same `TreemapCell` as the dashboard's map. A group is a block in the border color with its tiles inset by 1px,
+  so the gap between two groups shows as a line. A group at least 72 × 52 px gets a 20px title strip with its name
+  and total; here the strip is a button that picks the category (by subcategory once one is picked). A smaller group
+  has no strip, and its name is in each tile's tooltip.
+- **How many tiles depends on the space**: one tile per 4,000 px² on average, from 12 up to 150, largest first
+  across all groups (`cutGroups`); a phone gets about 40. The map is taller than the dashboard's (620px, 520px under
+  1100px, 440px on a phone), because the page has two panels only.
+- **Two switches in the map's title bar**: size by 24h volume or open interest, color by price or open-interest
+  change. Open-interest change is a direction too (money in is green, money out is red), capped at ±4% for 1h, ±8%
+  for 4h and ±20% for 24h and flat within ±0.5%. A neg-risk market has no open interest here, because its reading
+  moves with its price: it is left out when tiles are sized by open interest and is grey when they are colored by
+  its change. 7 日 has no open-interest change, so it colors by 24 hours and the bottom strip says so.
+- **The grid has no direction, only amounts, so it is grey** (`HeatGrid.tsx`): a cell is the text color mixed into
+  the card color, 3% for zero and 8% to 64% in proportion to the row's own largest cell. Not on a square-root scale
+  like the map: the cells of one row are mostly within a few times of each other, and a square root would push them
+  all to the dark end and flatten the day's rhythm. Each row is compared with itself, so the color shows when a
+  category is busy; the totals on the right compare categories. A cell with no reading is hatched, a cell read only in part has an amber
+  inset outline and is a lower bound (its total gets ≥), and the bottom strip counts both.
+- **A cell is too small for text or a focus stop** (48 columns by up to 12 rows). Its figure is in the tooltip, a
+  screen reader reads one sentence per row (the total and the largest cell), and the total column is plain text. A
+  category name is a button that picks the category, like the map's group titles.
+- **Axis labels** start at their column and run to the next one: every 6 local hours (the date at midnight) for
+  hours, every 5th day from the first for days, and none within 5 columns of the right edge (a phone column is under
+  7px, and 18:00 needs 5), so a label never runs past the grid. Hours are the visitor's local time; days are UTC days and say so.
+- **The filter bar's four controls all apply.** Category picks the map's markets and the grid's rows (its
+  subcategories once a category is picked); watchlist only applies to the map alone, since a grid cell covers a
+  whole category; the window colors the map; the minimum size is the grid's large-trade floor.
+- **Phones.** Unlike the dashboard's heat map this page works on a phone: a grid row puts the name and the total on
+  one line and the cells under them across the full width.
 
 ## Search (`app/search/`)
 

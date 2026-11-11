@@ -305,7 +305,7 @@ they are a sample, not a census.
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
-`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts`
+`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -729,6 +729,29 @@ request and a packed response per slug (64 at most), so the table and a category
 them; a `slug` that is empty or longer than 60 characters is a 400 and an unknown one returns `detail: null`. A
 category page's movers, heat map, calendar and table preview come from `/api/overview?cat=` and its feed from
 `/api/whale-feed?cat=`. Display and research data only, like the calendar.
+`heatmap.ts` (2026-11-11) is the read layer of `/heatmap`, the market heat map and the category × time grid (G6 and
+G7 of the plan). It reads local tables only and adds no table and no loop. The map is the board's default rows
+(`marketsBoard.ts` without sparklines: not short-window, $1,000 or more of 24-hour volume), one tile per market with
+its 24-hour volume, open interest (none for a neg-risk market, whose reading moves with its price), price changes over
+the four windows and open-interest changes over three; for a category the response carries the top 150 by volume and
+the top 150 by open interest, so the page switches the tile size without another request. The grid has two spans. Per
+hour (the last 48 clock hours), volume is the difference in each market's cumulative volume between the first complete
+`series_market_5m` round within 15 minutes after a clock hour and the one after the next, for markets in both rounds,
+and large trades are buckets 1 to 3 of `series_flow_1h`, buys and sells summed, partial while `series_flow_hour.through`
+has not reached the end of the hour. Per day (the last 30 UTC days, up to yesterday), volume is the difference of
+`series_market_1d` bars, whole once the rollup has passed the day's last hour, and large trades are `market_daily`
+(≥ $10k is the total less the $2k–10k bucket, ≥ $50k the whale bucket), a lower bound on a day whose window did not
+reach midnight; short-window markets are recognized there by slug. A market belongs to the category of its event
+through `series_market.event_slug` and `event_category`, as on `/category`, and one whose event has no row counts in
+no category. The hourly large trades cover only markets in the dictionary while the daily ones also count small
+markets that never entered the snapshot; the page says so. Hours and days that are over do not change, so the route
+keeps a `HeatMemo` in the process: each finished hour's per-market figures (categories are looked up at read time,
+so a late lookup reaches earlier hours too) and the daily grid, rebuilt when the day, the rollup or `market_daily`
+moves on. A cold read of a 1,000-market snapshot with 30 days of bars takes about 200 ms and a warm one about 30 ms.
+`/api/heatmap?cat=` serves one 30-second read and a packed response per category (64 at most); an unknown category is
+`known: false`, not an error. The window and the minimum size are not parameters: tiles carry every window and the
+grid every floor. Under watchlist only the page builds tiles from `/api/markets` with the same `tileOfRow`
+(`heatmapRules.ts`, which imports only browser-safe rule modules). Display and research data only.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1072,11 +1095,12 @@ because `next start` does not: Next 16.2.9 appends a route handler's headers to 
 which stores `Content-Type` as an array, and its bundled compression middleware only recognizes a string there,
 so pages and static files are compressed and every `/api/*` response goes out as is. Whether a compressing proxy
 sits in front of the container is not something this repository controls. A response that already carries
-`Content-Encoding` passes through both untouched. Five routes use it so far: `/api/markets` (about 1 MB of
+`Content-Encoding` passes through both untouched. Six routes use it so far: `/api/markets` (about 1 MB of
 JSON, 215 KB gzipped), `/api/overview` (about 70 KB, 17 KB gzipped), `/api/whale-feed` (about 34 KB, 6 KB
 gzipped, polled every 30 seconds), `/api/calendar` (about 190 KB, 23 KB gzipped, for
-400 markets in the window) and `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
-category page). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+400 markets in the window), `/api/category` (6 to 12 KB, 2 to 3 KB gzipped: small, but polled by every open
+category page) and `/api/heatmap` (about 85 KB, 19 KB gzipped for all categories; 40 to 65 KB, 7 to 13 KB gzipped
+for one). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1272,7 +1296,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar` and `/api/category` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category` and `/api/heatmap` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

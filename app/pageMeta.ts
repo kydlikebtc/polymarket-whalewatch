@@ -35,6 +35,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Where the money on Polymarket sits by category: 24-hour volume and open interest against a day earlier, rising and falling markets, large trades and smart-money positions, and a page for each category. Polymarket 各品类的成交、未平仓量、涨跌家数、大单和聪明钱,每个品类还有自己的一页。",
   },
+  "/heatmap": {
+    title: "Heat map — 热力图",
+    description:
+      "Every actively traded Polymarket market as a tile, sized by 24-hour volume or open interest and colored by price or open-interest change, grouped by category; plus volume and large trades per category for each of the last 48 hours and 30 days. Polymarket 市场热力图,和每个品类每小时、每天的成交与大单。",
+  },
   "/calendar": {
     title: "Settlement & game calendar — 结算与开赛日历",
     description:

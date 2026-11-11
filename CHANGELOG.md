@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — A heat map page (「热力图」)
+
+The third topic page of the Coinglass-direction plan (phase 3, G6 and G7). The dashboard's heat map showed the
+largest markets by 24-hour volume colored by price change, and nothing showed when each category trades. Same
+machine, same process, same SQLite file. No new table and no new loop: the page reads what the first batch of this
+plan records (the 5-minute snapshot with its cumulative volume, the daily bars, the flow buckets, the hourly open
+interest) and the daily market aggregate. Nothing here changes a published number, and nothing in it is a signal.
+
+- **A grouped heat map.** `/heatmap` draws up to 150 markets, one tile each, grouped by category (by subcategory once
+  a category is picked); each group's title carries its total and picks the category. Tiles are sized by 24-hour
+  volume or open interest and colored by the price change over the filter bar's window or by the change in open
+  interest (money in is green, money out red). A neg-risk market has no comparable open interest, so it is left out
+  when sizing by it and grey when coloring by it; open interest has no 7-day change, so 7 日 colors by 24 hours and
+  says so. How many tiles are drawn depends on the space: about 40 on a phone.
+- **When each category trades.** Under the map, a grid with a row per category (per subcategory once one is picked)
+  and a column per clock hour of the last 48 hours or per UTC day of the last 30, showing volume or large trades at
+  the filter bar's minimum size. Each row is shaded against its own largest cell, in grey since an amount has no
+  direction; the totals on the right compare categories, and categories past the eleventh fold into a last row.
+  Hourly volume is the difference in cumulative volume between the snapshot rounds at two clock hours and daily
+  volume the difference of daily bars; hourly large trades come from the flow buckets and daily ones from the daily
+  aggregate, which also counts small markets, and the page says the two spans do not measure the same thing.
+- **Honest about coverage.** A column with no reading is hatched, not 0: the engine was down, that snapshot round did
+  not finish, or the site had not started recording (the strip under the grid says since when). A column read only in
+  part (an hour of flow not read to its end, a day whose window missed midnight) has an amber outline, and it and the
+  totals are lower bounds (≥). A market whose event this site never looked up counts in no category.
+- **The filter bar** applies in full: the category picks the map's markets and the grid's rows, watchlist only
+  narrows the map alone (the watchlist stays in the browser: the page then builds tiles from `/api/markets`), the
+  window colors the map and the minimum size sets the grid's large-trade floor.
+- **No upstream cost.** `/api/heatmap?cat=` reads the database once every 30 seconds and serves a packed response per
+  category (7 to 19 KB gzipped), 304 while nothing changed, with the dashboard routes' limiter (60 a minute per IP,
+  600 globally). Finished hours and days are kept in the process, so a warm read takes about 30 ms.
+- **Around it.** The page joins the 市场 menu after 品类看板, the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu; the heat maps on the dashboard and the category pages link to it (完整热力图 →), a
+  category page with its category. `/docs` and `/guide` have a section for it, with English, and the docs'
+  按目标找页面 list points to it.
+- **Docs.** ARCHITECTURE.md (the reader, the route, the size note, the limiter list), DESIGN.md (a section on the
+  page: the grouped map and the grey grid), both READMEs.
+
+**One new page and one new endpoint, no new table (still 106).** The suite is now 4885 tests across 382 files.
+
 ### 2026-11-11 — Category boards (「品类看板」)
 
 The second topic page of the Coinglass-direction plan (phase 3, G23). The dashboard's money-by-category table showed

@@ -793,6 +793,33 @@ export const DICT_DOCS: Record<string, string> = {
     "A phone leaves out the heat map, the calendar and the subcategories; everything else is there.",
   "想细看一个品类，点「品类资金分布」右上角的「品类看板」：每个品类有自己的一页。":
     "For a closer look at one category, click “Category boards” at the top right of Money by category: every category has a page of its own.",
+  // -------- 热力图(/heatmap,2026-11-11)。节名「热力图」的译文在 heatmap 分片。
+  "钱在哪里、往哪边走？哪个品类什么时候最热闹？":
+    "Where is the money and which way is it moving? When is each category busiest?",
+  "钱在哪里、往哪边走：上面一块一个市场，下面是每个品类每小时、每天的成交和大单。":
+    "Where the money is and which way it moves: a tile per market at the top, and each category's volume and large trades per hour and per day below.",
+  "市场热力图：成交最大的市场一块一块按品类摆在一起，面积是 24 小时成交或未平仓量，颜色是涨跌或未平仓量的变化。":
+    "Market heat map: the markets with the most volume laid out tile by tile and grouped by category, sized by 24-hour volume or open interest and colored by the price change or the change in open interest.",
+  "品类 × 时间：每个品类最近 48 小时每个小时、或最近 30 天每一天的成交额和大单成交，一眼看出哪个品类什么时候热闹。":
+    "Category × time: each category's volume and large trades for every hour of the last 48 hours or every day of the last 30, so you can see at a glance when each category is busy.",
+  "在热力图的标题条上切面积和颜色；点一组的标题只看那个品类，点一块打开那个市场的市场卡。":
+    "Switch the size and color on the heat map's title bar. Click a group's title to show only that category, and a tile to open that market's card.",
+  "在格子的标题条上切「48 小时 / 30 天」和「成交额 / 大单成交」；鼠标停在一格上看那一格的数，点品类名只看这个品类。":
+    "On the grid's title bar, switch between “48 hours / 30 days” and “Volume / Large trades”. Hover a cell for its figure, and click a category name to show only that category.",
+  "筛选条的「时间窗」管热力图的颜色，「最小金额」管格子里的大单；选了「品类」两张图都只看这个品类，「只看自选」只管热力图。":
+    "On the filter bar, “Window” sets the heat map's color and “Minimum size” the large trades in the grid; picking a “Category” narrows both charts to it, while “Watchlist only” applies to the heat map alone.",
+  "首页和品类页的热力图右上角点「完整热力图」也到这里。":
+    "“Full heat map” at the top right of the heat map on the home page and on category pages leads here too.",
+  "格子是每一行自己和自己比：颜色深说明这个品类那个时候比它平时热闹，品类之间比大小看右边的合计。":
+    "Each grid row is compared only with itself: a darker cell means the category was busier then than it usually is. To compare categories, use the totals on the right.",
+  "斜纹格子是没有读数，不是 0；带琥珀色边的格子只读到一部分，数是下限。":
+    "A hatched cell has no reading, which is not 0; a cell with an amber outline was read only in part, so its figure is a lower bound.",
+  "「只看自选」只管上面的热力图；下面的格子一格说的是一个品类的全部。":
+    "“Watchlist only” applies only to the heat map at the top; a cell in the grid below covers a whole category.",
+  "块太小放不下名字的时候只留颜色，鼠标停上去看得到全名。手机上画的块少一些。":
+    "A tile too small for its name shows only its color; hover to see the full name. A phone draws fewer tiles.",
+  "想看更多市场，点热力图右上角的「完整热力图」：按品类分组，下面还有每个品类每小时、每天的成交。":
+    "For more markets, click “Full heat map” at the top right of the heat map: markets grouped by category, with each category's volume per hour and per day below.",
   // -------- 结算与开赛日历(/calendar,2026-11-11)。节名「结算与开赛日历」的译文在 calendar 分片,
   // 「最上面四格」那条的译文在 guide 分片(同一句)。
   "往后几天什么要截止、哪些市场正在结算？":
