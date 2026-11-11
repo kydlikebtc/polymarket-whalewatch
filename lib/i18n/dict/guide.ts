@@ -141,8 +141,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Replay time machine: for settled markets, click to load the full timeline — price curve × this site's alert moments × settlement.",
   "复盘时光机：点一下加载价格曲线——默认近 7 天、1 分钟一个点，叠上本站告警和这段时间该市场的全部大额成交（空心圈），可放大到 24 小时、6 小时；切到「全程」看更早的告警和结算。":
     "Replay time machine: one click loads the price curve — by default the last 7 days at one point a minute, with this site's alerts and every large fill on the market in that time (rings) overlaid; zoom to 24h or 6h, or switch to All for earlier alerts and settlement.",
-  "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量。":
-    "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest.",
+  "持仓透视：点一下拉官方持仓快照——每边前 100 名持有人的建仓均价、市值与浮动盈亏，标出聪明钱池成员和两边都持的钱包，附前 10 名占未平仓量；上面一张成本分布图把两边的份额按建仓均价分格画出来、标出现价，写出水下（均价高于现价）的占比，选一格看价格到那里时水下会多出（少掉）多少。":
+    "Holders: one click loads the official holdings snapshot — the top 100 holders per side with avg entry, value and unrealized P/L, smart-pool members and wallets on both sides marked, plus the top-10 share of open interest; above it a cost distribution buckets each side's shares by avg entry, marks the current price and gives the share underwater (avg entry above the price), and picking a bucket shows how much more (or less) would be underwater if the price got there.",
   "结算进度：已过结束时间、或已有 UMA 动静的市场，页头可点一下查结算走到哪一步——提议了哪边、预计几点结算、有没有被质疑；只展示，不改本站的结算判定。":
     "Resolution: for a market past its end date or with UMA activity, one click in the header shows how far resolution has got — which side was proposed, when it is expected to settle, and whether it was challenged. Display only: it does not change how this site settles anything.",
   "复盘叠层：价格图下面三条窄带和它共用一条时间轴、各自一根纵轴——分歧轨迹（两边都有聪明钱净买 ≥ $5k 时，聪明钱押在曲线那一边的占比，每 5 分钟一行）、聪明钱持仓（每天一个读数，两边各一条线）、未平仓量（每天一读）；悬停、点按或用方向键，几条线对齐到同一时刻显示读数，下面有逐日表。全读本站自己攒的数据，不多打上游。":
@@ -157,6 +157,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
   "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
     "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
+  "成本分布是交易所「清算热力图」在预测市场上的对应物，但没有杠杆，水下不会被强平：它只说明价格到哪里时，名单里多少人的仓位会由赚转亏。只画名单里有成本价的人（转入、拆分、负风险转换来的份额没有成本价），按不含手续费的均价和这份快照的现价比；名单外的人不在图里，水下占比是前 100 名里的，不是全市场的。已结算的市场不画。":
+    "The cost distribution is the prediction-market counterpart of an exchange liquidation heatmap, but there is no leverage, so nobody underwater gets liquidated: it only shows at which prices how many listed positions turn from profit to loss. It plots only listed holders with a cost basis (shares received by transfer, split or neg-risk conversion have none), comparing the fee-exclusive avg entry with this snapshot's price; holders beyond the list are not in it, so the underwater share is the top 100's, not the whole market's. Settled markets get no chart.",
   "未平仓量走势看的是钱持续在进来，还是只进了一天：最大一天占了净增减的大半，就是那一天进来的。区间的终点是全站最近一次快照，市场近 3 天没有单笔 ≥$2k 的成交就不再读，最近几天会空着；价格是那天成交最多那边的第一笔、最后一笔大额成交，折到同一边，只作参考；负风险盘照画、不给读法。":
     "The open interest trend asks whether money kept coming in or came on one day: if the biggest day is most of the net change, it came that day. The range ends at the site's newest snapshot; a market with no fill of ≥$2k in 3 days is no longer read, so its latest days stay empty. Prices are the first and last large fills on the day's busiest side, folded onto one side, for reference only; neg-risk markets are drawn without a reading.",
   "回放里的告警点是本站当时真实发出的信号（存证台账），不是事后标注——这正是复盘的意义。":

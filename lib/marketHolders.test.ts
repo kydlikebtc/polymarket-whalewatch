@@ -8,6 +8,7 @@ import {
   parseHoldersBody,
   parseOpenInterest,
   type RawHolderGroup,
+  sidePrice,
 } from "./marketHolders";
 import type { SmartTag } from "./smartWallets";
 
@@ -549,5 +550,53 @@ describe("fetchOpenInterest", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("boom")));
     expect(await fetchOpenInterest(CID)).toBeNull();
+  });
+});
+
+describe("sidePrice (G8 cost distribution)", () => {
+  it("is the median of value ÷ shares; rows without a value or outside 0–1 do not count", () => {
+    expect(
+      sidePrice([
+        holder(w(1), 100, { valueUsd: 62 }),
+        holder(w(2), 50, { valueUsd: 31 }),
+        holder(w(3), 10, { valueUsd: 9 }),
+        holder(w(4), 10, { valueUsd: null }),
+        holder(w(5), 10, { valueUsd: 25 }),
+      ]),
+    ).toBeCloseTo(0.62);
+    // 偶数行取中间两行的平均
+    expect(
+      sidePrice([
+        holder(w(1), 100, { valueUsd: 40 }),
+        holder(w(2), 100, { valueUsd: 60 }),
+      ]),
+    ).toBeCloseTo(0.5);
+    expect(sidePrice([holder(w(1), 10, { valueUsd: null })])).toBeNull();
+    expect(sidePrice([])).toBeNull();
+  });
+
+  it("rides on each side of the composed view, from the same snapshot as the list", () => {
+    const view = composeMarketHolders(
+      CID,
+      [
+        {
+          tokenId: YES,
+          served: 2,
+          holders: [
+            holder(w(1), 100, { valueUsd: 62 }),
+            holder(w(2), 50, { valueUsd: 31 }),
+          ],
+        },
+        {
+          tokenId: NO,
+          served: 1,
+          holders: [holder(w(3), 10, { valueUsd: null })],
+        },
+      ],
+      new Map(),
+      META,
+      null,
+    );
+    expect(view.sides.map((s) => s.price)).toEqual([0.62, null]);
   });
 });

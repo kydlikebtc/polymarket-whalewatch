@@ -38,6 +38,31 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Holder cost distribution on the market card (「持有人成本分布」)
+
+Step G8 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's liquidation
+heat map. There is no leverage and nobody is liquidated, but every holder has a price at which their position turns
+from profit to loss, and the market card already loads the official top 100 holders per side with their entry cost.
+This draws that list. Same machine, same process, same SQLite file, and no new upstream request: the chart reads the
+list the 03 section loads on click. Nothing here changes a published number, and nothing in it is a signal.
+
+- **One histogram per side.** Between the 03 section's figures and its holder table, each outcome gets a chart on its
+  own price: bars are the shares whose average entry (entry cost ÷ shares, fees excluded, the same basis as the P/L
+  column) falls in each bucket, the current price is a line, green bars are above water and red ones under. Buckets
+  are as fine as the spread allows, from 0.1¢ for an endgame market to 2¢ for one spread across 0–100¢.
+- **What is underwater.** Above each chart: the price, the share of the listed shares with a cost basis that is
+  underwater with how many holders, and their paper loss. Holders without a cost basis (shares from transfers,
+  splits or negative-risk conversions) are counted under the chart, not drawn.
+- **What if the price got there.** Hover, tap or arrow-key to a bucket: left of the price it reads as the price
+  falling to the bucket's lower edge, right of it as rising to its upper edge. The tooltip gives the bucket's
+  holders and shares, the underwater share, holders, shares and paper loss at that price, and how many more or fewer
+  than now.
+- **Said, not implied.** The note strip says the chart covers only the list (so the underwater share is the top
+  100's, not the market's) and only holders with a cost basis. A settled market draws no chart.
+- **Under it.** The holder view's sides carry their price from the same snapshot (the median of value ÷ shares
+  across the list) on the internal route; the contract endpoint `/api/market-card/{cid}/holders` is unchanged.
+- **Docs.** `/guide` and `/docs` (with English), ARCHITECTURE.md, DESIGN.md (a section on the chart), both READMEs.
+
 ### 2026-11-11 — Settlement wipe-outs (「结算清零」)
 
 Step G26 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's liquidations

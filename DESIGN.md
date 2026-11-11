@@ -700,6 +700,34 @@ the largest single wipe-outs side by side, and a table of markets. The numbers c
   chart; 品类 and 只看自选 narrow the market table only; 最小金额 is about the size of a fill and this page has no
   fills, so it is not read. The caveat on the bar says all of this.
 
+## Holder cost distribution on the market card (`app/market/[conditionId]/`)
+
+The market card's 03 持仓透视 section draws the holder list it has already loaded as a cost distribution, the
+prediction-market counterpart of an exchange's liquidation heat map (step G8). It sits between the section's
+figures and the holder table and reads nothing new from upstream: `costDistribution.ts` holds the buckets, the
+what-if and the geometry (pure and tested), and `CostDistribution.tsx` draws a hand-written SVG.
+
+- **One histogram per side, on that side's own price.** The x axis is the outcome's price; each bar is the shares
+  whose average entry (entry cost ÷ shares, fees excluded, the P/L column's basis) falls in the bucket. The bucket
+  width is the finest of 0.1¢, 0.2¢, 0.5¢, 1¢ and 2¢ that keeps the axis to 50 buckets, so an endgame market at
+  97¢ still separates 97.2¢ from 98.6¢ and a spread across 0–100¢ fits; one empty bucket pads each end. The two
+  sides sit side by side with a rule between, stacked at 760 px and under.
+- **Green above water, red under.** A dark line marks the current price from the same snapshot (the median of
+  value ÷ shares across the list), labelled at its top. Bars left of it are green (average at or below the price)
+  and bars right of it red (above it); the bucket that holds the price is split, red on top. Text stays in text
+  colours: only the bars are red and green.
+- **The summary says what is underwater.** The outcome, 现价, 水下 {p} 的份额 · {n} 人 (a share of the listed shares
+  that have a cost basis) and 浮亏 (the paper loss at the price). Holders without a cost basis are counted under the
+  chart, not drawn.
+- **Picking a bucket answers "what if the price got there".** Hover, tap, or focus the chart and use the arrow
+  keys. A bucket left of the price reads as the price falling to its lower edge, one right of it as rising to its
+  upper edge, and the one holding the price as now. The tooltip gives the bucket's holders and shares, then the
+  underwater share at that price, its holders, shares and paper loss, and how many more or fewer than now; a dashed
+  line marks the price it assumes.
+- **What it is not.** There is no leverage, so nobody underwater is liquidated, and the list is the top 100 per
+  side, so the underwater share is the list's, not the market's; the note strip says both. A settled market draws
+  no chart: winners redeem and leave the list, so what remains says nothing (the losing side is on `/wipeouts`).
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or

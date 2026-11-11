@@ -237,8 +237,8 @@ export const DICT_MARKET: Record<string, string> = {
   拉一次持有人: "Fetch the holders once",
   "点一下才查持有人 —— 这页对上游仍是零请求":
     "Holders are fetched only when you click — this page stays at zero upstream requests",
-  "每边按份额前 100 名 · 建仓均价 · 市值 · 浮动盈亏 · 聪明钱标记":
-    "Top 100 per side by shares · avg entry · value · unrealized P/L · smart-money tags",
+  "每边按份额前 100 名 · 建仓均价和成本分布 · 市值 · 浮动盈亏 · 聪明钱标记":
+    "Top 100 per side by shares · avg entry and cost distribution · value · unrealized P/L · smart-money tags",
   上游没有这个市场的持仓数据: "Upstream has no holdings for this market",
   未平仓量: "Open interest",
   "前 {n} 名持有人占 {p}%": "Top {n} holders hold {p}%",
@@ -261,8 +261,8 @@ export const DICT_MARKET: Record<string, string> = {
     "Shares are the gross holding on that side, so a wallet holding both sides is listed on each · avg entry and P/L use the fee-exclusive cost, and a dash where the upstream cost is 0 · 🤖 market makers are left out of the smart-money totals · only members of this site's smart-money pool have a score",
   "已剔除负风险转换的 No 销毁地址：转换掉的 No 份额会转到那里作废，它不是持有人。":
     "The neg-risk No burn address is left out: converted No shares are sent there to be voided, so it is not a holder.",
-  "市场已结算：这里只剩还没赎回的仓位。":
-    "Market settled: only positions not yet redeemed are left here.",
+  "市场已结算：这里只剩还没赎回的仓位，所以不画成本分布。":
+    "Market settled: only positions not yet redeemed are left here, so there is no cost distribution.",
   // 结算进度(2026-11-03,/v2/resolutions)
   查结算进度: "Check resolution",
   "查询中…": "Checking…",
@@ -413,4 +413,28 @@ export const DICT_MARKET: Record<string, string> = {
     "The combo radar collects combo fills of ≥ {min} each and keeps them {d} days. Legs that carry a real market id are matched by it; legs that only come from the positions API are matched by the market slug. All-win side = betting this leg and every other leg win; not-all-win side = betting they do not all win, which says nothing about which way this market goes. Display only: not part of signals or the record.",
   "在组合单雷达里看近 {d} 天的逐笔成交":
     "See the last {d} days of fills in the combo radar",
+  // 持有人成本分布(G8,2026-11-11):03 段同一份名单按建仓均价分格
+  持有人成本分布: "Holder cost distribution",
+  "每边前 {n} 名里有成本价的份额，按建仓均价分格；现价线右边是水下":
+    "Shares with a cost basis among the top {n} per side, bucketed by avg entry; right of the price line is underwater",
+  现价没读到: "Price not read",
+  "水下 {p} 的份额 · {n} 人": "{p} of shares underwater · {n} holders",
+  "浮亏 ${v}": "Paper loss ${v}",
+  "名单里没有人有成本价，画不出分布":
+    "Nobody on the list has a cost basis, so there is no distribution",
+  "另有 {n} 人没有成本价（{s} 股），不在图里":
+    "{n} more without a cost basis ({s} shares), not in the chart",
+  "跌到 {p}：水下 {pct} 的份额": "Falls to {p}: {pct} of shares underwater",
+  "涨到 {p}：水下 {pct} 的份额": "Rises to {p}: {pct} of shares underwater",
+  "现价 {p}：水下 {pct} 的份额": "Now at {p}: {pct} of shares underwater",
+  "{n} 人 · {s} 股 · 浮亏 ${v}": "{n} holders · {s} shares · paper loss ${v}",
+  "比现在多 {n} 人 · {s} 股": "{n} holders · {s} shares more than now",
+  "比现在少 {n} 人 · {s} 股": "{n} holders · {s} shares fewer than now",
+  "{o} 持有人按建仓均价的份额分布":
+    "{o} holders' shares by average entry price",
+  "建仓均价 {r}": "Avg entry {r}",
+  "{n} 人 · {s} 股": "{n} holders · {s} shares",
+  没有人: "nobody",
+  "成本分布只画名单里有成本价的人：建仓均价高于这份快照的现价算水下（不含手续费）。选一格看价格到那里时的水下仓：现价左边的格按跌到它的下沿算，右边的按涨到它的上沿算。名单外的人不在图里，水下占比是名单里的，不是全市场的。":
+    "The cost distribution only plots listed holders with a cost basis: an avg entry above this snapshot's price counts as underwater (fees excluded). Pick a bucket to see what is underwater if the price gets there: buckets left of the price read as the price falling to their lower edge, buckets right of it as rising to their upper edge. Holders beyond the list are not in the chart, so the underwater share is the list's, not the whole market's.",
 };
