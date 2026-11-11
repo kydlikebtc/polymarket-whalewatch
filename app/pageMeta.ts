@@ -65,6 +65,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Where large Polymarket trades send money: site-wide taker buys and sells by hour and day, what smart money and fresh wallets are buying or selling, net flow by category and market, and each market's long/short split by smart-money holdings, large-trade flow and top holders. 全站大单的主动买卖走势,聪明钱和新钱包在买还是卖,各品类、各市场的净流向和多空比。",
   },
+  "/wipeouts": {
+    title: "Settlement wipe-outs — 结算清零",
+    description:
+      "What Polymarket settlement wiped out: in every market of $100,000 or more that resolved, how much entry cost the losing side's top 100 holders lost and how many people held it to the end, by hour and day, by category, and the largest single losses. 结算的市场里押错的一边被清零了多少建仓成本、多少人,按天、按品类,和单笔最大的清零。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:

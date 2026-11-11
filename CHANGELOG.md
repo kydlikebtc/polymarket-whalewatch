@@ -38,6 +38,50 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-11 — Settlement wipe-outs (「结算清零」)
+
+Step G26 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's liquidations
+page. A prediction market has no leverage and nothing is liquidated; the nearest thing is a settlement, when the
+losing side's shares go to zero and what its holders paid for them is gone. The engine has kept that record since
+2026-11-10 (one row per settled market with $100,000 or more of lifetime volume, the losing side's top 100 holders),
+but no page read it. Same machine, same process, same SQLite file: no new table, column or loop. Nothing here
+changes a published number, and nothing in it is a signal.
+
+- **Four figures.** `/wipeouts` opens with the entry cost the losing side of the window's settled markets had paid,
+  against the span of the same length before it; how many markets settled (and how many lists were never read); how
+  many holders were wiped out (and how many markets had a full list of 100); and the largest single loss, with the
+  wallet and the market. The window is measured by settlement time and ends at the record's latest pass, so the
+  figures hold still between two 10-minute passes; an amber callout says when the record has not completed a pass for
+  40 minutes.
+- **Lower bounds are said.** A full list counts only its 100 holders, a holder without a known cost (shares from a
+  transfer, split or negative-risk conversion) adds no cost, a window can reach back before recording began or across
+  a stretch the engine never listed, and markets after the record's cursor are still being read. Each makes a figure
+  a lower bound, marked `≥`, and the page says which. A market whose list was never read is unknown, not zero.
+- **Over time.** One chart of the cost wiped out, per hour over the last 24 hours or 7 days, per day over 30 days and
+  per UTC day over all of it once there are 30 days, in red; spans only partly recorded are lighter. `FlowBars` gained
+  a one-sided mode for it (`/flow` is unchanged).
+- **By category, and the largest losses.** The window's markets added up by their event's category with the site
+  total underneath (clicking a category filters the market table, as on `/flow`), and the 20 largest losses one
+  wallet took in one market across the site, the first 10 shown, with a grey 两边都有 tag when the wallet also held
+  the winning side.
+- **The markets.** One row per market that settled in the window: when, which outcome lost and which won, the cost
+  wiped out (and for how many holders the cost is known), holders and shares, the largest loser and the lifetime
+  volume; sorted by the cost, with the sort and search in the address.
+- **What the filter bar does.** The window governs everything except the chart, which has its own control; category
+  and the watchlist narrow the market table only; the minimum size is about fills and the page has none, so it is not
+  read.
+- **No upstream cost per visitor.** `/api/wipeouts` reads local tables and serves one packed 30-second response per
+  window (about 22 KB gzipped for the 24-hour window over 151 markets and 33 days of records in a seeded database), with
+  the dashboard routes' limiter (60 a minute per IP, 600 globally). Its ETag keeps the stale flag, so a stopped engine
+  reaches the page.
+- **Around it.** The page is the fourth in the 资金 menu, and joins the sitemap, `llms.txt`, the page metadata and the
+  Discord services menu. That menu now lists page entries one line each, label and link, in a section of their own,
+  with the bot-answered services and their commands above: with two lines a page it would have run past the 1,900
+  characters a reply is cut at. `/docs` and `/guide` have a section for it, with English, and the docs' 按目标找页面
+  list points to it.
+- **Docs.** ARCHITECTURE.md (the read layer, the size note, the limiter list, the module list, the dictionary shard
+  count), DESIGN.md (a section on the page), both READMEs, `docs/discord-setup.md`.
+
 ### 2026-11-11 — A 资金 group in the top bar (「资金」导航组)
 
 Step ⑧b of the Coinglass-direction plan: the nav the plan drew, 总览 then 市场, 资金, 鲸鱼, 信号与战绩 and 帮助. The

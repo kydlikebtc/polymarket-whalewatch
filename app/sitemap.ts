@@ -30,6 +30,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   // 未平仓量(Coinglass 方向第三期 G10–G12):全站资金曲线和前 500 个市场的增减。
   { path: "/oi", priority: 0.7 },
   { path: "/flow", priority: 0.7 },
+  // 结算清零(Coinglass 方向第三期 G26):结算时输的一侧清零了多少建仓成本。
+  { path: "/wipeouts", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
   { path: "/trades", priority: 0.8 },
   { path: "/consensus", priority: 0.8 },

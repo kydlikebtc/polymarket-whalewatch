@@ -34,6 +34,7 @@ import { DICT_EVENTS } from "./dict/events";
 import { DICT_WHALES } from "./dict/whales";
 import { DICT_OI } from "./dict/oi";
 import { DICT_FLOW } from "./dict/flow";
+import { DICT_WIPEOUT } from "./dict/wipeout";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -83,6 +84,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["whales", DICT_WHALES],
   ["oi", DICT_OI],
   ["flow", DICT_FLOW],
+  ["wipeout", DICT_WIPEOUT],
 ];
 
 describe("DICT hygiene", () => {

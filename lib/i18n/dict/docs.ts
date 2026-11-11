@@ -983,4 +983,31 @@ export const DICT_DOCS: Record<string, string> = {
     "Fills under $2,000 are not on this page: it is about large trades, not all trading.",
   "看法、排序、搜索词和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":
     "The view, the sort, the search and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
+  // -------- 结算清零(/wipeouts,2026-11-11)。页面上的字在 wipeout 分片。
+  "市场结算的时候谁被清零了？押错的一边亏掉了多少建仓成本？":
+    "Who was wiped out when markets settled? How much entry cost did the side that bet wrong lose?",
+  "市场结算的时候，押错的一边被清零了多少建仓成本、多少人，哪些品类最多，单笔最大的是谁。":
+    "When markets settle, how much entry cost the side that bet wrong lost and how many people held it, which categories lost the most, and who took the largest single loss.",
+  "最上面四格：所选时间窗里结算的市场输的一侧清零的建仓成本（和前一段比）、结算了几个市场、多少人，和单笔最大的一笔。":
+    "The four figures at the top: the entry cost wiped out on the losing side of the markets that settled in the selected window (against the previous span), how many markets settled, how many holders, and the largest single loss.",
+  "「结算清零走势」：一小时或一天一根的红柱，是那一段结算的市场清零的建仓成本。":
+    "“Wipe-outs over time”: red bars, one per hour or per day, showing the entry cost wiped out in the markets that settled in that span.",
+  "「按品类」和「单笔最大的清零」：各品类清零了多少、占全站多少；全站一个钱包在一个市场里清零最多的前 20 笔。":
+    "“By category” and “Largest single wipe-out”: how much each category lost and its share of the site; the 20 largest amounts one wallet lost in one market across the site.",
+  "市场表：这个时间窗里每个结算了的市场一行，输赢各是哪个结果、清零成本、人数和份额、清零最多的钱包。":
+    "The market table: one row per market that settled in the window, with the losing and winning outcomes, the cost wiped out, holders and shares, and the largest loser.",
+  "用顶栏下面筛选条里的「时间窗」选看多久：1 小时、4 小时、24 小时、7 天，按结算时刻算。":
+    "Use “Window” on the filter bar under the top bar to pick the span: 1 hour, 4 hours, 24 hours or 7 days, by settlement time.",
+  "在走势图上面选看多久；鼠标放在图上逐段看清零了多少、几个市场。":
+    "Above the chart, pick the span; hover the chart to step through how much was wiped out and in how many markets.",
+  "点表头换排序，默认按清零成本；点市场名打开市场卡，点钱包打开钱包档案。":
+    "Click a header to change the sort (by default the cost wiped out); click a market name to open its market card, or a wallet to open its profile.",
+  "名单是 Polymarket 给的输的一侧前 100 名持有人：名单满了的市场，人数、份额、成本都是下限，写成「≥」。":
+    "The list is Polymarket's top 100 holders of the losing side: in a market whose list is full, holders, shares and cost are lower bounds, written with “≥”.",
+  "成本是建仓成本，不含手续费；查不到成本的人（转账、拆分、负风险转换得来的份额）算人数，不算成本。":
+    "Cost is entry cost, excluding fees; holders with no known cost (shares from transfers, splits or negative-risk conversions) count as holders but add no cost.",
+  "只有拿到结算的人：结算前卖掉、止损的不在里面；标着「两边都有」的钱包在赢的一侧也有仓位，那一笔不等于它的盈亏。":
+    "Only people who held to settlement: anyone who sold or cut losses before it is not here; a wallet marked “Both sides” also held the winning side, so that figure is not its profit or loss.",
+  "结算后要过 10 分钟到几个小时才记进来，最近几个小时的数还会长。排序、搜索词和筛选都写在网址里。":
+    "A market is recorded 10 minutes to a few hours after it settles, so the latest few hours keep growing. The sort, the search and the filters are written into the URL.",
 };

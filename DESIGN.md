@@ -653,6 +653,53 @@ the sums, shares, sorts, address and chart periods are `flowView.ts` (pure and t
 - **Empty says so.** With no hour read in full, the figures print `—` with 还没有读全的小时 and the chart and the
   market table say what they are waiting for; the 多空比 view still lists the holdings.
 
+## Settlement wipe-outs (`app/wipeouts/`)
+
+`/wipeouts` is the counterpart of an exchange's liquidations page. A prediction market has no leverage and nothing
+is liquidated; the nearest thing is settlement, when the losing side's shares go to 0 and the money spent building
+those positions is gone. Top to bottom: four figures, the wipe-outs over time (one chart), the category table and
+the largest single wipe-outs side by side, and a table of markets. The numbers come from `/api/wipeouts`
+(`lib/wipeoutBoard.ts`, local tables only); the lower bounds, sorts, address, category sums and chart periods are
+`wipeoutView.ts` (pure and tested), and the chart is `FlowBars` in its one-sided mode.
+
+- **Four figures.** 清零的建仓成本 {w} is the losing side's known entry cost over the window, with the previous span
+  of the same length under it (前一段 {v}, or 前一段本站还没开始记录); 结算的市场 {w} counts the markets that settled,
+  with the volume floor and how many have no holder list; 被清零的人数 {w} counts the losing holders, with how many
+  markets had a full list; 单笔最大的清零 {w} is the largest loss one wallet took in one market, with the wallet and
+  the market under it in two lines at most. The window is measured by settlement time and ends at the latest pass
+  of the record, not at the visitor's clock, so the figures do not move between two 10-minute passes.
+- **`≥` is said, never implied.** A figure is a lower bound when a market's list was full (only the top 100 are
+  counted), a market's list was never read, some holders have no known cost (shares from transfers, splits or
+  negative-risk conversions), the window reaches back before recording began or across a stretch the engine never
+  listed, or markets after the record's cursor are still being read. Each case has its own sentence: an amber
+  callout when the record has not completed a pass for 40 minutes and when the window has an unlisted stretch, a
+  neutral one when it starts before recording, and the table's footer for the rest. `—` is no reading, not 0: a
+  market whose list was never read shows 名单没读到 in its cost cell, not $0.
+- **The chart is one-sided and red.** `FlowBars` gained `oneSided`: the zero line sits at the bottom, each period
+  is one bar going up, there is no second series and no axis label under the plot. The bars are the down red
+  because the money was lost; nothing else on the page is red. 近 24 小时 and 近 7 天 are an hour a bar, 近 30 天 a
+  day a bar in the visitor's own days and 全部 a UTC day a bar once there are more than 30 days, all ending at the
+  latest pass; it opens on 近 24 小时 until there are 3 days of records, then on 近 7 天. A period before recording
+  began, or wholly in an unlisted stretch, has no bar; one only partly recorded (it straddles the start, touches a
+  gap, is after the cursor or is not over yet) is drawn lighter, and the tooltip says which. The summary above
+  the plot gives the span's total, its markets and holders, and its largest period.
+- **Two panels side by side, stacked under 1100 px.** 按品类 is the dashboard's category table (`.cat-table`): the
+  blue category name filters the market table (again to clear), with the market count and a grey share bar; then
+  清零成本 {w} with its share of the site, 人数 and 没读到名单 (that column goes under 640 px), and the site total in
+  the footer above a rule. 单笔最大的清零 lists the 20 largest losses across the site: the wallet (with a grey 两边都有
+  tag when it also held the winning side when the list was read), the market with the losing outcome and how long
+  ago it settled, and the cost with the shares; the first 10, about the height of the category table, with a button
+  for the rest. Under 640 px the wallet column goes and the wallet leads the line under the market name. Neither
+  panel follows the category or watchlist filter.
+- **The market table** lists every market that settled in the window: the market (star, category, negative-risk,
+  event and slug actions as on `/markets`), 结算 (time and how long before the latest pass), 结果 (输：… above,
+  赢：… under it), 清零成本 (with 97/100 人有成本 when some costs are unknown), 人数 with the shares under it, 清零最多的
+  钱包 (the largest loser and their cost), 份额 (off by default) and 累计成交 (minor). Sorted by 清零成本, largest
+  first; the sort and the search are in the address.
+- **What the filter bar does here.** 时间窗 sets the window of the figures, both panels and the market table, not the
+  chart; 品类 and 只看自选 narrow the market table only; 最小金额 is about the size of a fill and this page has no
+  fills, so it is not read. The caveat on the bar says all of this.
+
 ## Search (`app/search/`)
 
 Search is in the top bar of every page. It answers one request, "take me to this market, event or
@@ -726,7 +773,8 @@ not the window: 1080px of content on an ordinary page at any window width from 1
 
 The nav has had six entries since 2026-11-11: 总览 as the only direct link, then the groups 市场, 资金,
 鲸鱼, 信号与战绩 and 帮助 (`app/nav.ts`; 资金 joined the 2026-11-10 five once 未平仓量, 资金流向 and
-尾盘年化与加总偏离 were up). Each entry has 8px of side padding in both languages, which makes the nav
+尾盘年化与加总偏离 were up, and 结算清零 became its fourth page the same day, which changes only the
+dropdown). Each entry has 8px of side padding in both languages, which makes the nav
 391px wide in Chinese and 528px in English. The gap between the brand and the nav goes to the search
 entry (see Search above), which shows as much of itself as fits. The room it gets and the label that
 fits, measured on 2026-11-11 on an ordinary page (`/trades`) with the dot green and 实时 showing, which

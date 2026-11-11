@@ -5,6 +5,9 @@
 // 刻度(两边里最大的那个数),所以同样高就是同样多的钱。没读数的段不画柱(断开),读到了
 // 但是 0 的那一边也不画。只读到一部分的段(一天里有几个小时没读全)照画,标成 partial,
 // 组件把它画浅一点:柱子是下限。
+//
+// oneSided:只有朝上的一种(结算清零页的清零成本)。零线落在最底下,柱子用满整格的高度,
+// sell 不看;buy 是 null 的段照样断开。
 
 import { xScale } from "./levelGeometry";
 
@@ -20,13 +23,15 @@ export interface FlowBarPeriod {
 
 export interface FlowBarsLayout {
   width: number;
-  /** 柱子那一格的高度(上下各一半)。 */
+  /** 柱子那一格的高度(上下各一半;oneSided 时整格朝上)。 */
   plotH: number;
   padL: number;
   padR: number;
   padT: number;
   /** 底下写日子那一行的高度。 */
   axisH: number;
+  /** 只有朝上的一种:零线在最底下,sell 不看。 */
+  oneSided?: boolean;
 }
 
 export interface FlowBar {
@@ -67,19 +72,20 @@ export function flowBarsGeometry(
   const x = xScale(from, to, x0, x1);
   const top = L.padT;
   const bottom = L.padT + L.plotH;
-  const mid = (top + bottom) / 2;
-  const half = L.plotH / 2;
+  const one = L.oneSided === true;
+  const mid = one ? bottom : (top + bottom) / 2;
+  const half = one ? L.plotH : L.plotH / 2;
 
   let max = 0;
   for (const p of periods) {
     if (p.buy != null) max = Math.max(max, p.buy);
-    if (p.sell != null) max = Math.max(max, p.sell);
+    if (p.sell != null && !one) max = Math.max(max, p.sell);
   }
   if (!(max > 0)) max = 1;
 
   const bars: FlowBar[] = [];
   periods.forEach((p, i) => {
-    if (p.buy == null || p.sell == null) return;
+    if (p.buy == null || (p.sell == null && !one)) return;
     const left = x(Math.max(p.t0, from));
     const right = x(Math.min(p.t1, to));
     if (!(right > left)) return;
@@ -88,7 +94,7 @@ export function flowBarsGeometry(
     // 读到的钱再少也给一像素半,看得出这一段不是空的。
     const h = (v: number) => (v > 0 ? Math.max(1.5, (v / max) * half) : 0);
     const buyH = h(p.buy);
-    const sellH = h(p.sell);
+    const sellH = one || p.sell == null ? 0 : h(p.sell);
     bars.push({
       i,
       x: r1(cx - w / 2),
