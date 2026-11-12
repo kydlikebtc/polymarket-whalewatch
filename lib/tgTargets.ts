@@ -26,6 +26,9 @@
 // 2026-11-05 追加事件类 accumulation(拆单累计过档,lib/accumAlerts,第二轮 U12):同一钱包
 // 近 6 小时拆成多笔小于 $10k 的买入、留存成本过了一档。研究读数不是信号,不进战绩;默认关。
 //
+// 2026-11-12 追加第五类汇总 overview(全站总览,lib/overviewDigest,Coinglass 方向第四期 G29):每 4
+// 小时一条,全站指标、4 小时异动前五、大单净流向前五。行情读数不是信号;同一条纪律,默认关。
+//
 // 凭据纪律:bot_token 进库(与 x_accounts 的 access token 同等对待),但
 // **永不出现在任何读取结构里** —— listTargets 的返回类型压根没有这个字段,
 // 让「不小心渲染到前端」在类型层就不可能。
@@ -44,6 +47,7 @@ export type TgKind =
   | "scorecard"
   | "weekly"
   | "moves"
+  | "overview"
   | "ops";
 
 export type TgKinds = Record<TgKind, boolean>;
@@ -64,6 +68,8 @@ export const DEFAULT_TG_KINDS: TgKinds = {
   weekly: false,
   // 每日聪明钱动向(2026-11-04):同一条纪律,默认关。
   moves: false,
+  // 全站总览(2026-11-12,G29,每 4 小时一条):同一条纪律,默认关。
+  overview: false,
   ops: false,
 };
 
@@ -125,6 +131,11 @@ export const TG_KINDS: { kind: TgKind; label: string; hint: string }[] = [
     kind: "moves",
     label: "③ 🧭 聪明钱动向(汇总)",
     hint: "每日一条:池内钱包持仓变动前几名、未平仓量新钱进场、最大的组合单、大赢家回溯。研究读数,不是信号;默认关",
+  },
+  {
+    kind: "overview",
+    label: "③ 🛰 全站总览(汇总)",
+    hint: "每 4 小时一条(UTC 00、04、08、12、16、20 点过 10 分钟):全站指标、4 小时异动前五、大单净流向前五。行情读数,不是信号;默认关",
   },
   {
     kind: "ops",
@@ -409,6 +420,7 @@ export function migrateEnvTargets(
         scorecard: false,
         weekly: false,
         moves: false,
+        overview: false,
         ops: true,
       }),
       env.publicDelayMin,
@@ -433,6 +445,7 @@ export function migrateEnvTargets(
         scorecard: false,
         weekly: false,
         moves: false,
+        overview: false,
         ops: false,
       }),
       0,

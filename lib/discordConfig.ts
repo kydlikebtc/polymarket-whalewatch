@@ -2,9 +2,13 @@ import { z } from "zod";
 import type { DB } from "./db";
 import { parseConfig } from "./config";
 // moves = 每日聪明钱动向(2026-11-04,第二轮 N2,lib/smartMoneyDigest):研究读数,不是信号。
-export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves"] as const;
-/** 每日 / 每周汇总:内容是已收盘的旧闻,公开频道也不需要实时信号那道延迟。 */
-export const DISCORD_DIGEST_KINDS: readonly DiscordKind[] = ["pulse", "scorecard", "weekly", "moves"];
+// overview = 全站总览(2026-11-12,G29,lib/overviewDigest):每 4 小时一条,行情读数,不是信号。
+export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", "overview"] as const;
+/**
+ * 汇总:每日 / 每周的是已收盘的旧闻;全站总览写的是网站上本来就公开的读数(首页、资金流向页不分档、
+ * 不延迟)。公开频道都不需要实时信号那道延迟。
+ */
+export const DISCORD_DIGEST_KINDS: readonly DiscordKind[] = ["pulse", "scorecard", "weekly", "moves", "overview"];
 export type DiscordKind = typeof DISCORD_KINDS[number];
 export function discordPublicDelaySec(): number { return parseConfig(process.env).signalPublicDelayMin * 60; }
 export const DiscordSnowflake = z.string().regex(/^\d{17,20}$/, "Discord ID must be a snowflake");

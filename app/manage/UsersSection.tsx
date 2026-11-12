@@ -68,6 +68,7 @@ const FREE_KIND_CHOICES: { kind: keyof TgKinds; label: string }[] = [
   { kind: "scorecard", label: "每日战报" },
   { kind: "weekly", label: "周报成绩单" },
   { kind: "moves", label: "聪明钱动向" },
+  { kind: "overview", label: "全站总览" },
 ];
 
 const PLAN_TEXT: Record<Plan, string> = {

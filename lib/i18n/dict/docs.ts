@@ -545,8 +545,8 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- rules
   "按你自己的条件订阅：盯住某个钱包、某个市场，或者某一类信号。":
     "Subscribe on your own terms: follow a wallet, a market or a kind of signal.",
-  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家、拆单累计五类研究读数，和价格穿越、1 小时异动、成交放量、未平仓量变化四类行情提醒。":
-    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), five research readings (holding moves, resolution progress, combos, big winners and split-buy accumulation) and four market alerts (price crosses, 1h moves, volume surges and open-interest changes).",
+  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总）、全站总览（每 4 小时一条），以及持仓变动、结算进度、组合单、大赢家、拆单累计五类研究读数，和价格穿越、1 小时异动、成交放量、未平仓量变化四类行情提醒。":
+    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), the market overview (one every 4 hours), five research readings (holding moves, resolution progress, combos, big winners and split-buy accumulation) and four market alerts (price crosses, 1h moves, volume surges and open-interest changes).",
   "条件可以填最低金额、最少钱包数、分类、市场 ID、钱包地址和策略，所有条件同时满足才会触发。":
     "Conditions can include a minimum amount, a minimum number of wallets, categories, a market ID, a wallet address and a strategy; a rule fires only when all of them are met.",
   "行情提醒的门槛是你自己填的：价格穿越是某个市场一个结果的价格涨破或跌破你画的那条线（要填市场 ID）；1 小时异动是第一个结果的价格 1 小时内变动超过 N 个百分点；成交放量是 24 小时成交到了 7 日日均的 N 倍；未平仓量变化是一个市场的未平仓量和 1、4 或 24 小时前比，增加或减少了 N%（而且至少 $10,000）。每 5 分钟一轮行情快照之后对一次，最低金额按这个市场的 24 小时成交算；行情提醒按市场算，不能和钱包地址、策略填在同一条规则里。":
@@ -573,6 +573,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Market alerts are market readings, not signals: every message says so, and they are neither part of the track record nor posted to the public channels. The first round after you save or edit a rule only records where things stand, and only later changes are sent; once a market has been sent, it is not sent again for an hour, so a price hovering around the line does not flood you.",
   "不填市场 ID 的 1 小时异动和成交放量扫的是按 24 小时成交排前 1,000、24 小时成交 $10,000 以上的市场，5 分钟、15 分钟这类短周期盘不看；上线不满 7 天的市场没有放量倍数。一轮里同一条规则、同一类提醒命中的市场合成一条消息，最多列 10 个。":
     "Without a market ID, 1h moves and volume surges scan the top 1,000 markets by 24-hour volume that traded at least $10,000 in the last 24 hours, leaving out short-window markets such as the 5- and 15-minute ones; markets listed for under 7 days have no surge ratio. In each round, the markets one rule hits for one alert type come in a single message that lists up to 10 of them.",
+  "全站总览每 4 小时一条（UTC 00、04、08、12、16、20 点过 10 分钟）：全站指标、4 小时异动前五、大单净流向前五，和首页总览是同一份数，标着「行情总览，不是信号」。它不属于哪个品类、也没有金额，规则里填了品类、金额、钱包数、市场 ID、钱包或策略就收不到它。":
+    "The market overview arrives every 4 hours (10 minutes past 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00 UTC): the site-wide figures, the five biggest 4-hour movers and the five biggest net large-trade flows, the same numbers as the home dashboard, labelled 行情总览，不是信号 (“market overview, not a signal”). It belongs to no category and carries no amount, so a rule with a category, amount, wallet count, market ID, wallet or strategy filter never receives it.",
   "未平仓量是本站每小时给成交前 500 名各读一次的，和总表的未平仓量 1 小时 / 4 小时 / 24 小时列同一个算法；负风险市场的读数跟着价格动、不看，填了市场 ID、它又不在前 500 里的时候读不到，不会提醒。本站记录不满 1 小时、4 小时或 1 天时还没有可比的读数。":
     "Open interest is read by this site once an hour for the 500 most traded markets, with the same arithmetic as the board's OI 1h / 4h / 24h columns. Negative-risk markets are left out because their readings move with the price, and a named market outside the top 500 has no reading, so it will not alert. Until the site has recorded 1 hour, 4 hours or a day of readings, there is nothing to compare with.",
   "「信号订阅」页签管理原有的 Telegram 策略订阅；免费账户通过公开频道接收信号。":
@@ -600,6 +602,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Sign-in links work only once and expire after 10 minutes; don't forward them.",
   "标着「研究读数，不是信号」的消息（每日聪明钱动向、拆单累计过档）和信号分开：只在运营者打开后才推，不附命中率，也不进战绩。":
     "Messages labelled 研究读数，不是信号 (“research reading, not a signal”), such as the daily smart money digest and split-buy tier crossings, are kept apart from signals: they are posted only when the operator turns them on, carry no hit rate, and don't count toward the track record.",
+  "运营者打开后，频道每 4 小时还会发一条「全站总览」：全站指标、4 小时异动前五、大单净流向前五，标着「行情总览，不是信号」，同样不进战绩。时段里行情快照旧了就跳过那一条，不补发。":
+    "Once the operator turns it on, the channel also posts a market overview every 4 hours: the site-wide figures, the five biggest 4-hour movers and the five biggest net large-trade flows, labelled 行情总览，不是信号 (“market overview, not a signal”), and it doesn't count toward the track record either. If the market snapshot is stale during a slot, that post is skipped, not sent late.",
 
   // -------- discord
   "Discord 社区": "Discord community",
@@ -619,6 +623,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Members can tick Discord direct messages as a notification channel in their monitoring rules.",
   "登录页如果写着「Discord 登录暂未开放」，说明站点还没开通 Discord，先用 Telegram。":
     "If the sign-in page says “Discord sign-in coming soon”, the site hasn't enabled Discord yet; use Telegram for now.",
+  "研究与服务区的「每日简报」频道还可以收每 4 小时一条的全站总览，运营者打开后才推。":
+    "The 每日简报 (daily briefing) channel in the research and services area can also carry the market overview every 4 hours, once the operator turns it on.",
 
   // -------- api
   "API 与 Webhook": "API & webhooks",

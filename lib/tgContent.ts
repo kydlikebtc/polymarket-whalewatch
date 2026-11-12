@@ -5,6 +5,7 @@ import {
   composeMovesMessage,
   digestHasContent,
 } from "./smartMoneyDigest";
+import { composeOverviewMessage, currentOverviewDigest } from "./overviewDigest";
 import { buildWeeklyReport } from "./xWeekly";
 import { utcWeekStart } from "./followAnalysis";
 import { cents, esc, usd, usdCompact } from "./tgFormat";
@@ -38,6 +39,10 @@ import { cents, esc, usd, usdCompact } from "./tgFormat";
 // 2026-11-04 加第四类 ④ 聪明钱动向(lib/smartMoneyDigest,第二轮 N2):池内钱包持仓变动、
 // 未平仓量新钱进场、最大的组合单、大赢家回溯,研究读数不是信号。同一个 14:00 UTC、同一套
 // 日门,四段全空的日子静默;同样默认关。
+//
+// 2026-11-12 加第五类 ⑤ 全站总览(lib/overviewDigest,Coinglass 方向第四期 G29):每 4 小时一条,
+// UTC 00、04、08、12、16、20 点过 10 分钟发,全站指标、4 小时异动前五、大单净流向前五。门标记还是
+// 这一套 claim-first,只是按时段(值是时段起点),过了 1 小时没发出去就跳过这一段。同样默认关。
 
 /** 日门/周门标记的 config 键前缀。 */
 const DAY_KEY = (kind: string) => `tg_content_last_day:${kind}`;
@@ -66,6 +71,7 @@ export interface TgContentDeps {
     scorecard?: (html: string) => Promise<void>;
     weekly?: (html: string) => Promise<void>;
     moves?: (html: string) => Promise<void>;
+    overview?: (html: string) => Promise<void>;
   };
   publicUrl: string;
   postUtcHour?: number;
@@ -234,7 +240,7 @@ interface SettledAlertRow {
 }
 
 /**
- * 四类内容各自到点后发一次。返回本轮发出的条数。
+ * 五类内容各自到点后发一次。返回本轮发出的条数。
  *
  * 发送失败**不抛**:内容帖失败不该扰动它搭车的投递循环(与 X 播报对
  * Telegram 路径的隔离同一条)。日门已经 claim,所以失败等于跳过这一天 ——
@@ -342,6 +348,20 @@ export async function runTgContentCycle(d: TgContentDeps): Promise<number> {
         sent++;
       } catch (e) {
         console.error("[tgContent] 聪明钱动向发送失败(本日跳过)", e);
+      }
+    }
+  }
+
+  // ⑤ 全站总览(G29,每 4 小时一条)。三个出口读同一份冻结的总览(currentOverviewDigest):不在
+  // 发送窗口里、或者行情快照旧了是 null。时段门同样 claim-first,失败最多丢这一段。
+  if (d.senders.overview) {
+    const digest = currentOverviewDigest(d.db, nowSec);
+    if (digest && claimDay(d.db, "overview", String(digest.slot))) {
+      try {
+        await d.senders.overview(composeOverviewMessage(digest, d.publicUrl));
+        sent++;
+      } catch (e) {
+        console.error("[tgContent] 全站总览发送失败(本时段跳过)", e);
       }
     }
   }
