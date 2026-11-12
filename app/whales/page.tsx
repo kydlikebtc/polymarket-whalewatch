@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { BoardPeriod } from "../../lib/officialBoards";
+import { BOARD_PERIODS, type BoardPeriod } from "../../lib/officialBoards";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
+import { isoTime } from "../../lib/tableCsv";
 import type {
   BoardWhaleRow,
   PoolWhaleRow,
@@ -36,7 +37,7 @@ import {
   WalletLink,
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
-import { WalletTagChips } from "../walletTagChips";
+import { tagLabel, WalletTagChips } from "../walletTagChips";
 import { FlowPanels } from "./FlowPanels";
 import {
   bestRank,
@@ -109,13 +110,38 @@ function rankShort(p: BoardPeriod, rank: number, t: TFn): string {
   }
 }
 
+function statusText(status: WhaleLocalStatus, t: TFn): string {
+  if (status === "whitelist") return t("白名单");
+  if (status === "pool") return t("池内");
+  if (status === "candidate") return t("候选");
+  return t("没跟踪");
+}
+
 function StatusTag({ status, t }: { status: WhaleLocalStatus; t: TFn }) {
   // 灰底:这是「本站怎么看它」的名称标签,不是状态色(DESIGN.md 的颜色语义)。
-  if (status === "whitelist") return <Tag>{t("白名单")}</Tag>;
-  if (status === "pool") return <Tag>{t("池内")}</Tag>;
-  if (status === "candidate") return <Tag>{t("候选")}</Tag>;
-  return <span className="muted">{t("没跟踪")}</span>;
+  if (status === "none") {
+    return <span className="muted">{statusText(status, t)}</span>;
+  }
+  return <Tag>{statusText(status, t)}</Tag>;
 }
+
+/** 导出时官方榜拆成四列:每张榜一个名次,没上榜是空格子。 */
+function rankCsvLabel(p: BoardPeriod, t: TFn): string {
+  switch (p) {
+    case "day":
+      return t("日榜名次");
+    case "week":
+      return t("周榜名次");
+    case "month":
+      return t("月榜名次");
+    default:
+      return t("总榜名次");
+  }
+}
+
+/** 敞口是不是下限(仓太多只读到前 200 个);没有读数是 null。 */
+const exposureLower = (exposure: number | null, full: boolean) =>
+  exposure == null ? null : full ? 0 : 1;
 
 const STATUS_ORDER: Record<WhaleLocalStatus, number> = {
   whitelist: 3,
@@ -361,6 +387,16 @@ export default function WhalesPage() {
         minWidth: 200,
         firstDir: "asc",
         sortValue: (r) => (r.name ?? r.address).toLowerCase(),
+        // 战绩读于跟着钱包这一列(它锁着、一定导出):近 7 天、近 30 天、净盈亏都按那一刻算。
+        csv: [
+          { label: t("钱包地址"), value: (r) => r.address },
+          { label: t("钱包名"), value: (r) => r.name },
+          {
+            label: t("标签"),
+            value: (r) => r.tags.map((x) => tagLabel(t, x.label)).join("; "),
+          },
+          { label: t("战绩读于"), value: (r) => isoTime(r.statsAt) },
+        ],
         render: (r) => (
           <WalletCell
             address={r.address}
@@ -436,6 +472,10 @@ export default function WhalesPage() {
         tip: t("已结算的市场里赚钱的比例，下面是已结算的市场数。"),
         align: "right",
         sortValue: (r) => r.winRate,
+        csv: [
+          { label: t("胜率"), value: (r) => r.winRate },
+          { label: t("已结算的市场数"), value: (r) => r.settled },
+        ],
         render: (r) =>
           r.winRate == null ? (
             <Dash />
@@ -467,6 +507,17 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.exposure,
+        csv: [
+          { label: t("当前敞口"), value: (r) => r.exposure },
+          {
+            label: t("敞口是下限"),
+            value: (r) => exposureLower(r.exposure, r.exposureFull),
+          },
+          {
+            label: t("仓位数"),
+            value: (r) => (r.exposure == null ? null : r.positions),
+          },
+        ],
         render: (r) =>
           exposureCell(r.exposure, r.exposureFull, r.positions, noExposureTip),
       },
@@ -481,6 +532,10 @@ export default function WhalesPage() {
         firstDir: "asc",
         sortValue: (r) =>
           r.mainCat ? catLabelFineT(t, r.mainCat, null) : null,
+        csv: [
+          { label: t("主攻品类"), value: (r) => r.mainCat },
+          { label: t("主攻品类占比"), value: (r) => r.mainCatShare },
+        ],
         render: (r) =>
           catCell(
             r.mainCat,
@@ -497,6 +552,10 @@ export default function WhalesPage() {
         minor: true,
         firstDir: "asc",
         sortValue: (r) => bestRank(r.ranks),
+        csv: BOARD_PERIODS.map((p) => ({
+          label: rankCsvLabel(p, t),
+          value: (r: PoolWhaleRow) => r.ranks[p],
+        })),
         render: (r) => {
           const list = rankList(r.ranks);
           if (list.length === 0) return <Dash />;
@@ -535,6 +594,11 @@ export default function WhalesPage() {
         minWidth: 180,
         firstDir: "asc",
         sortValue: (r) => (r.name ?? r.address).toLowerCase(),
+        csv: [
+          { label: t("钱包地址"), value: (r) => r.address },
+          { label: t("钱包名"), value: (r) => r.name },
+          { label: t("做市"), value: (r) => (r.isMarketMaker ? 1 : 0) },
+        ],
         render: (r) => (
           <WalletCell
             address={r.address}
@@ -580,6 +644,10 @@ export default function WhalesPage() {
           "本站怎么看这个钱包：白名单（手工加的）、池内（聪明钱池里，告警和信号会看它）、候选（30 天内有候选证据，还没进池子）、没跟踪。下面是本站的评分。",
         ),
         sortValue: (r) => STATUS_ORDER[r.status] * 1000 + (r.score ?? 0),
+        csv: [
+          { label: t("本站"), value: (r) => statusText(r.status, t) },
+          { label: t("评分"), value: (r) => r.score },
+        ],
         render: (r) => (
           <span className="cell-stack cell-stack--start">
             <StatusTag status={r.status} t={t} />
@@ -599,6 +667,13 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.exposure,
+        csv: [
+          { label: t("当前敞口"), value: (r) => r.exposure },
+          {
+            label: t("敞口是下限"),
+            value: (r) => exposureLower(r.exposure, r.exposureFull),
+          },
+        ],
         render: (r) =>
           exposureCell(
             r.exposure,
@@ -618,6 +693,7 @@ export default function WhalesPage() {
         firstDir: "asc",
         sortValue: (r) =>
           r.mainCat ? catLabelFineT(t, r.mainCat, null) : null,
+        csv: (r) => r.mainCat,
         render: (r) =>
           catCell(r.mainCat, null, r.exposure != null && r.exposure > 0),
       },

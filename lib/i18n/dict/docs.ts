@@ -681,18 +681,22 @@ export const DICT_DOCS: Record<string, string> = {
 
   // -------- embeds
   "嵌入卡": "Embed cards",
-  "把本站的战绩、运行状态和自测判决贴到别的网页上。":
-    "Put this site's track record, running status and self-test verdicts on other web pages.",
-  "三张不带脚本的嵌入卡：战绩卡（/embed/record）、状态徽章（/embed/status）、自测判决卡（/embed/selftest?address=钱包地址）。":
-    "Three script-free embed cards: the record card (/embed/record), the status badge (/embed/status) and the self-test verdict card (/embed/selftest?address=<wallet address>).",
+  "把本站的战绩、运行状态、自测判决和走势图贴到别的网页上。":
+    "Put this site's track record, running status, self-test verdicts and charts on other web pages.",
+  "五张不带脚本的嵌入卡：战绩卡（/embed/record）、状态徽章（/embed/status）、自测判决卡（/embed/selftest?address=钱包地址），以及两张走势图卡：一个市场的价格（/embed/market/市场的 conditionId）、全站未平仓量（/embed/oi）。":
+    "Five script-free embed cards: the record card (/embed/record), the status badge (/embed/status), the self-test verdict card (/embed/selftest?address=<wallet address>), and two chart cards: one market's price (/embed/market/<the market's conditionId>) and site-wide open interest (/embed/oi).",
   "卡片自带署名回链，内容缓存 60 秒。":
     "Each card carries its own attribution link back to this site, and its content is cached for 60 seconds.",
   "在「信号战绩」页底展开「嵌入此战绩卡」，在「系统状态」页复制状态徽章代码，或者在自测判决书上点「复制嵌入卡代码」。":
     "Open 嵌入此战绩卡 (“embed this record card”) at the bottom of “Signal Record”, copy the status badge code on “System Status”, or click “Copy embed code” on a self-test verdict.",
-  "把复制的 iframe 代码贴进你的网页；地址后加 ?theme=dark 得深色版。":
-    "Paste the copied iframe code into your page; add ?theme=dark to the URL for a dark version.",
+  "走势图卡在市场卡页底和「未平仓量」页的大图下面：展开「……嵌到别的网站」那一栏，复制代码。":
+    "The chart cards sit at the bottom of a market card and under the big chart on “Open Interest”: open the “Embed … on another site” bar and copy the code.",
+  "把复制的 iframe 代码贴进你的网页；地址后加 ?theme=dark 得深色版，走势图卡加 ?range=1d、7d、30d 或 all 换区间（两个一起用拿 & 连起来）。":
+    "Paste the copied iframe code into your page; add ?theme=dark to the URL for a dark version, and on a chart card ?range=1d, 7d, 30d or all to change the range (join the two with &).",
   "卡上的「Data as of」是数据时刻，最多晚 60 秒，不是实时。":
     "“Data as of” on a card is the time of the data, up to 60 seconds behind; it isn't live.",
+  "走势图卡的时间都是 UTC：近 24 小时画 5 分钟快照，7 天和 30 天画小时收盘，全部画日收盘；没读数的地方断开，不是 0。不写 range 时，本站记录不到 3 天的画近 24 小时，其余画近 7 天。":
+    "Chart cards keep time in UTC: the last 24 hours draw 5-minute snapshots, 7 and 30 days draw hourly closes, and “all” draws daily closes; the line breaks where there is no reading, which isn't zero. Without a range, a chart this site has recorded for under 3 days shows the last 24 hours, and any other shows the last 7 days.",
 
   // -------- faq
   "常见问题": "FAQ",
@@ -756,6 +760,8 @@ export const DICT_DOCS: Record<string, string> = {
     "“Window” and “Minimum size” on the filter bar control the “Net flow” column and “Large trades” above the table: how many hours are added up and from what fill size. The column header names the period in use.",
   "「列」里勾选要显示的列（4 小时涨跌、量比这些默认不显示；时间窗选了 4h，4 小时涨跌会自己显示出来），右边切换紧凑或舒适的行高；这两样也记在这台设备上。":
     "Under “Columns”, tick the columns to show (4-hour change, volume ratio and a few others are hidden by default; pick the 4h window and 4-hour change shows on its own), and switch between compact and comfortable row height on the right; both are remembered on this device too.",
+  "会员（付费和开发者）点「列」旁边的「导出 CSV」：拿到筛选之后的全部行（不只是这一页显示的），按现在的排序，只含显示的列。价格和比例写成小数（0.12 是 12¢ 或 12%），金额是美元，时间是 UTC，空格是没有读数；Excel 直接打开不乱码。别的总表也都有这个按钮。":
+    "Members (paid and developer) can click “Export CSV” next to “Columns” for every filtered row (not only the ones on screen), in the current sort, with just the visible columns. Prices and ratios are decimals (0.12 is 12¢ or 12%), amounts are in dollars, times are UTC, and an empty cell means no reading; Excel opens it without garbled text. Every other table has the same button.",
   "点市场名在新标签页打开它的市场卡，点下面的事件名打开事件页。":
     "Click a market name to open its market card in a new tab, or the event name below it to open the event page.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。未平仓量的变化才是百分比。":

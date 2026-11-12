@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EventRow, EventsBoard } from "../../lib/eventsBoard";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { sumEdges } from "../../lib/yieldRules";
+import { isoTime } from "../../lib/tableCsv";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, priceCents, usdShort } from "../format";
@@ -169,6 +170,12 @@ export default function EventsPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (e) => e.title,
+        csv: [
+          { label: t("事件"), value: (e) => e.title },
+          { label: t("事件 slug"), value: (e) => e.slug },
+          { label: t("品类"), value: (e) => e.category },
+          { label: t("负风险盘"), value: (e) => (e.negRisk ? 1 : 0) },
+        ],
         render: (e) => (
           <div className="mk-cell__body">
             <a
@@ -233,6 +240,15 @@ export default function EventsPage() {
         wrap: true,
         minWidth: 160,
         sortValue: (e) => e.lead?.price ?? null,
+        csv: [
+          { label: t("领先"), value: (e) => e.lead?.price },
+          { label: t("领先的结果"), value: (e) => e.lead?.label },
+          { label: t("领先的市场"), value: (e) => e.lead?.market },
+          {
+            label: t("领先的市场的 conditionId"),
+            value: (e) => e.lead?.conditionId,
+          },
+        ],
         render: (e) => {
           const l = e.lead;
           if (!l) return <Dash />;
@@ -346,6 +362,7 @@ export default function EventsPage() {
         align: "right",
         firstDir: "asc",
         sortValue: (e) => e.endTs,
+        csv: (e) => isoTime(e.endTs),
         render: (e) => {
           const u = untilText(e.endTs, nowSec, t);
           if (!u || e.endTs == null) return <Dash />;

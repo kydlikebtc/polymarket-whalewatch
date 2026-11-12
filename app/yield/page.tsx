@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SettlingPhase } from "../../lib/calendarRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
+import { isoTime } from "../../lib/tableCsv";
 import {
   sumEdges,
   TAIL_DEPTH_CENTS,
@@ -227,6 +228,13 @@ export default function YieldPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (r) => r.title,
+        csv: [
+          { label: t("市场"), value: (r) => r.title || r.conditionId },
+          { label: "conditionId", value: (r) => r.conditionId },
+          { label: t("品类"), value: (r) => r.category },
+          { label: t("事件"), value: (r) => r.eventTitle },
+          { label: t("负风险盘"), value: (r) => (r.negRisk ? 1 : 0) },
+        ],
         render: (r) => (
           <div className="mk-cell__body">
             <a
@@ -276,6 +284,10 @@ export default function YieldPage() {
         wrap: true,
         minWidth: 120,
         sortValue: (r) => r.lead,
+        csv: [
+          { label: t("领先"), value: (r) => r.lead },
+          { label: t("领先的结果"), value: (r) => r.outcome },
+        ],
         render: (r) => (
           <span className="cell-stack cell-stack--start">
             <span>{priceCents(r.lead)}</span>
@@ -305,6 +317,10 @@ export default function YieldPage() {
         ),
         align: "right",
         sortValue: (r) => r.ret,
+        csv: [
+          { label: t("收益"), value: (r) => r.ret },
+          { label: t("手续费/股"), value: (r) => r.fee },
+        ],
         render: (r) => (
           <span className="cell-stack">
             <span>{num(pctText(r.ret))}</span>
@@ -327,6 +343,7 @@ export default function YieldPage() {
         align: "right",
         firstDir: "asc",
         sortValue: (r) => r.secs,
+        csv: [{ label: t("截止"), value: (r) => isoTime(r.endTs) }],
         render: (r) => {
           const u = untilText(r.endTs, nowSec, t);
           return (
@@ -435,6 +452,12 @@ export default function YieldPage() {
         minWidth: 240,
         firstDir: "asc",
         sortValue: (s) => s.title,
+        csv: [
+          { label: t("事件"), value: (s) => s.title },
+          { label: t("事件 slug"), value: (s) => s.eventSlug },
+          { label: t("品类"), value: (s) => s.category },
+          { label: t("结果数"), value: (s) => s.markets },
+        ],
         render: (s) => (
           <div className="mk-cell__body">
             <a
@@ -565,6 +588,10 @@ export default function YieldPage() {
         wrap: true,
         minWidth: 140,
         sortValue: (s) => s.lead?.price ?? null,
+        csv: [
+          { label: t("领先"), value: (s) => s.lead?.price },
+          { label: t("领先的结果"), value: (s) => s.lead?.label },
+        ],
         render: (s) =>
           s.lead == null ? (
             <Dash />
@@ -600,6 +627,7 @@ export default function YieldPage() {
         minor: true,
         firstDir: "asc",
         sortValue: (s) => s.endTs,
+        csv: (s) => isoTime(s.endTs),
         render: (s) => (s.endTs == null ? <Dash /> : dateTime(s.endTs)),
       },
     ],

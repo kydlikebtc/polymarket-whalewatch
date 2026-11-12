@@ -3588,6 +3588,15 @@ tr:hover .copy-btn,
 }
 
 /* 嵌入代码片段（/record 与 /status 的「嵌入此卡」折叠块共用） */
+/* 「把这张图嵌到别的网站」(app/EmbedSnippet.tsx,G31):收起来的一张卡。 */
+.embed-box {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+}
+.embed-box summary {
+  cursor: pointer;
+  font-size: var(--t-md);
+}
 .embed-snippet {
   display: flex;
   align-items: flex-start;
@@ -4089,6 +4098,31 @@ body:has(.ds-main--wide) {
   white-space: nowrap;
 }
 
+/* 「导出 CSV」:会员点了直接下载;别人点了是这一小段说明,摆法同「列」菜单。 */
+.dt-export {
+  position: relative;
+}
+.dt-export__note {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  width: min(300px, calc(100vw - 32px));
+  padding: var(--s-3);
+  background: var(--ww-surface);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-card);
+  font-size: var(--t-md);
+  white-space: normal;
+}
+.dt-export__note > p {
+  margin: 0;
+}
+.dt-export__note > p + p {
+  margin-top: var(--s-2);
+}
+
 /* 市场格:星标 + 两行(市场名;品类、事件、行内动作)。市场名永不截断,换行。 */
 .mk-cell {
   display: flex;
@@ -4220,6 +4254,14 @@ body:has(.ds-main--wide) {
   .dt-cols__menu {
     left: 0;
     right: 0;
+  }
+  .dt-export {
+    position: static;
+  }
+  .dt-export__note {
+    left: 0;
+    right: 0;
+    width: auto;
   }
   .dt__frame::after {
     content: none;

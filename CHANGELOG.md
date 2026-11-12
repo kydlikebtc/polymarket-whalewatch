@@ -38,6 +38,44 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — CSV export and embeddable charts (「导出 CSV」「嵌入图卡」)
+
+Step G31 of the Coinglass-direction plan: every table can be taken away as a spreadsheet, and two charts can be put
+on someone else's page. Both build on what was there: the tables' own rows and columns, and the embed-card
+discipline of `/embed/record` and `/embed/status`. Same machine, same process, same SQLite file: no new table,
+column, loop or upstream request. Nothing here changes a published number, and nothing in it is a signal.
+
+- **Export CSV on every table.** The sixteen tables on `/`, `/markets` (by market and by event), `/events`, `/yield`
+  (both), `/calendar` (both), `/category`, `/oi`, `/flow` (both views), `/wipeouts`, `/holdings` (by position) and
+  `/whales` (the pool and the official boards) get an Export CSV button next to Columns. It exports the table as it
+  stands: every filtered row (not only the ones drawn so far), in the current sort, with the visible columns. A cell
+  that is a picture or a formatted string is written as the readings behind it: a market as its name, conditionId,
+  category and event; a price with the outcome it belongs to; a wallet as its address and name; a "≥" as a
+  separate lower-bound flag. Values are raw (prices and ratios as decimals, amounts in dollars, times in UTC ISO
+  8601, an empty cell for no reading, non-integers trimmed to 12 significant digits), the file starts with a BOM
+  so Excel reads the Chinese headers, and text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a
+  leading apostrophe, since market and wallet names are written by strangers. The file is built in the browser from
+  what the page already holds, so the watchlist filter, which never leaves the device, applies too.
+- **Who can export.** Paid and dev members, decided on the server: the root layout resolves the session's effective
+  tier (a lapsed membership counts as free) and passes the answer down. Anonymous and free visitors see the button and get
+  a short note with the way in (sign in, or the membership tab). Everything in a table is already on a public page,
+  so this is a membership perk, not access control; scheduled bulk pulls belong to the data API (§23).
+- **Two chart embed cards.** `/embed/market/{conditionId}` draws one market's price (its first outcome) and
+  `/embed/oi` site-wide open interest with the net change per hour or UTC day as bars, from the same local series as
+  the data API and `/oi`. `?range=1d|7d|30d|all` picks 5-minute snapshots, hourly closes or daily closes; without it,
+  a series recorded for under 3 days shows a day and anything else a week. Gaps are drawn as gaps, the card says
+  when recording began if that is inside the range, days are UTC (the server cannot know the reader's time zone),
+  and hovering a stretch shows its reading through SVG `<title>`, with no script. English text, light or dark
+  (`?theme=dark`), an attribution link to the market card or `/oi`, 60 seconds of cache, `noindex`, and the limiter
+  the other embed cards use (60 a minute per IP, 300 site-wide). An unknown market gets a card that says so; a
+  malformed id is a 400.
+- **Where to copy them.** A folded "Embed … on another site" block at the bottom of the market card and under the
+  chart on `/oi` holds the iframe snippet (600 × 360 for a market, 600 × 400 for open interest) and a preview link.
+- **Docs.** `docs/api-access.md` §13 (the two cards) and §23 (CSV versus the data API), `/docs` and `/guide` (with
+  English), ARCHITECTURE.md, both READMEs.
+
+**No new table, column, loop or upstream request; two new embed routes.** The suite is now 5429 tests across 426 files.
+
 ### 2026-11-12 — A tiered data API (「数据接口」)
 
 Step G30 of the Coinglass-direction plan: the prediction-market counterpart of an exchange data platform's history

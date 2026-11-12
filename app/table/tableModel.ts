@@ -1,4 +1,6 @@
-// 共用总表的模型(纯函数,有测试):排序、哪些列显示、本机记住的列和行高。
+import type { CsvValue } from "../../lib/tableCsv";
+
+// 共用总表的模型(纯函数,有测试):排序、哪些列显示、本机记住的列和行高、导出 CSV 的列。
 // 组件 DataTable.tsx 只负责摆;页面自己管筛选和 URL。
 
 export type SortDir = "asc" | "desc";
@@ -151,3 +153,60 @@ export function parseDensity(raw: string | null): Density {
 
 export const DENSITY_KEY = "ww.density";
 export const columnsKey = (tableId: string): string => `ww.cols.${tableId}`;
+
+// ------------------------------------------------------------------ CSV 导出
+
+/** CSV 里的一列:表头和每一行写什么(原始读数,见 lib/tableCsv.ts 的格式说明)。 */
+export interface CsvField<R> {
+  label: string;
+  value: (row: R) => CsvValue;
+}
+
+/**
+ * 一列在 CSV 里怎么写:false 是不导出;一个函数是导成一列(表头同这一列);一组 CsvField
+ * 是拆成几列(市场名之外再给 conditionId、两边各一列……)。不给就用排序用的那个数,
+ * 连排序的数都没有的列(迷你走势、操作按钮)不导出。
+ */
+export type ColumnCsv<R> =
+  | false
+  | ((row: R) => CsvValue)
+  | readonly CsvField<R>[];
+
+/** 算 CSV 只用得到列的这几样。 */
+export interface CsvColumnLike<R> {
+  label: string;
+  menuLabel?: string;
+  sortValue?: (row: R) => SortValue;
+  csv?: ColumnCsv<R>;
+}
+
+/** 这几列(按给的顺序)在 CSV 里是哪些列。 */
+export function csvFields<R>(
+  columns: readonly CsvColumnLike<R>[],
+): CsvField<R>[] {
+  const out: CsvField<R>[] = [];
+  for (const c of columns) {
+    const label = c.menuLabel ?? c.label;
+    if (c.csv === false) continue;
+    if (Array.isArray(c.csv)) out.push(...(c.csv as readonly CsvField<R>[]));
+    else if (typeof c.csv === "function") {
+      out.push({ label, value: c.csv as (row: R) => CsvValue });
+    } else if (c.sortValue) {
+      const sv = c.sortValue;
+      out.push({ label, value: (row) => sv(row) });
+    }
+  }
+  return out;
+}
+
+/** 表头和每一行的格子:按给的列、给的行(已经筛过、排好)。 */
+export function csvMatrix<R>(
+  columns: readonly CsvColumnLike<R>[],
+  rows: readonly R[],
+): { header: string[]; rows: CsvValue[][] } {
+  const fields = csvFields(columns);
+  return {
+    header: fields.map((f) => f.label),
+    rows: rows.map((row) => fields.map((f) => f.value(row))),
+  };
+}

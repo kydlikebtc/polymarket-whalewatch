@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { BoardRow, MarketsBoard } from "../../lib/marketsBoard";
+import { isoTime } from "../../lib/tableCsv";
 import {
   DEFAULT_FILTER_MIN_USD,
   DEFAULT_FILTER_WINDOW,
@@ -285,6 +286,12 @@ export default function MarketsPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (e) => e.title,
+        csv: [
+          { label: t("事件"), value: (e) => e.title || e.eventSlug || e.key },
+          { label: t("事件 slug"), value: (e) => e.eventSlug },
+          { label: t("品类"), value: (e) => e.category },
+          { label: t("二级品类"), value: (e) => e.subcategory },
+        ],
         render: (e) => (
           <div className="mk-cell">
             <div className="mk-cell__body">
@@ -372,6 +379,16 @@ export default function MarketsPage() {
         wrap: true,
         card: "wide",
         minWidth: 200,
+        csv: [
+          {
+            label: t("成交最大的市场"),
+            value: (e) => e.lead.title || e.lead.slug || e.lead.conditionId,
+          },
+          {
+            label: t("那个市场的 conditionId"),
+            value: (e) => e.lead.conditionId,
+          },
+        ],
         render: (e) => (
           <a
             href={`/market/${e.lead.conditionId}`}
@@ -390,6 +407,10 @@ export default function MarketsPage() {
         tip: t("成交最大的那个市场第一个结果的价格。"),
         align: "right",
         sortValue: (e) => e.lead.price,
+        csv: [
+          { label: t("那个市场的价格"), value: (e) => e.lead.price },
+          { label: t("价格对应的结果"), value: (e) => e.lead.outcome0 },
+        ],
         render: (e) => <PriceCell row={e.lead} />,
       },
       {
@@ -417,6 +438,7 @@ export default function MarketsPage() {
         align: "right",
         firstDir: "asc",
         sortValue: (e) => e.endTs,
+        csv: (e) => isoTime(e.endTs),
         render: (e) => {
           const u = untilText(e.endTs, nowSec, t);
           if (!u) return <Dash />;

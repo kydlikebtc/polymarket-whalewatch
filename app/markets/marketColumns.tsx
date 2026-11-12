@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { isNewListing, surgeRankable, surgeRatio } from "../../lib/boardLists";
 import type { BoardRow } from "../../lib/marketsBoard";
+import { isoTime } from "../../lib/tableCsv";
 import { FLAT_PRICE_DIFF, SURGE_MIN_VOL24_USD } from "../../lib/overviewRules";
 import {
   DEFAULT_FILTER_WINDOW,
@@ -193,6 +194,16 @@ export function buildMarketColumns(
       minWidth: 260,
       firstDir: "asc",
       sortValue: (r) => r.title,
+      // 导出时市场名之外再给能拿去对数据接口的 conditionId,以及格子里第二行那几样。
+      csv: [
+        { label: t("市场"), value: (r) => r.title || r.slug || r.conditionId },
+        { label: "conditionId", value: (r) => r.conditionId },
+        { label: t("品类"), value: (r) => r.category },
+        { label: t("二级品类"), value: (r) => r.subcategory },
+        { label: t("事件"), value: (r) => r.eventTitle },
+        { label: t("负风险盘"), value: (r) => (r.negRisk ? 1 : 0) },
+        { label: t("短周期盘"), value: (r) => (r.shortWindow ? 1 : 0) },
+      ],
       render: (r) => {
         const watched = isWatched(r.conditionId);
         const cat = catLabelFineT(t, r.category, r.subcategory);
@@ -257,6 +268,10 @@ export function buildMarketColumns(
       ),
       align: "right",
       sortValue: (r) => r.price,
+      csv: [
+        { label: t("价格"), value: (r) => r.price },
+        { label: t("价格对应的结果"), value: (r) => r.outcome0 },
+      ],
       render: (r) => <PriceCell row={r} />,
     },
     {
@@ -328,6 +343,8 @@ export function buildMarketColumns(
       align: "right",
       defaultHidden: true,
       sortValue: (r) => (surgeRankable(r) ? surgeRatio(r) : null),
+      // 灰字的倍数不参与排序,导出照样给原数。
+      csv: (r) => surgeRatio(r),
       render: (r) => {
         const x = surgeRatio(r);
         if (x == null) return <Dash />;
@@ -386,6 +403,7 @@ export function buildMarketColumns(
       ),
       align: "right",
       sortValue: (r) => (r.negRisk ? null : r.oi),
+      csv: (r) => r.oi,
       render: (r) => oiCell(r, usdShort(r.oi)),
     },
     {
@@ -396,6 +414,7 @@ export function buildMarketColumns(
       align: "right",
       defaultHidden: true,
       sortValue: (r) => (r.negRisk ? null : r.oiCh1h),
+      csv: (r) => r.oiCh1h,
       render: (r) => oiChange(r, r.oiCh1h),
     },
     {
@@ -406,6 +425,7 @@ export function buildMarketColumns(
       align: "right",
       defaultHidden: true,
       sortValue: (r) => (r.negRisk ? null : r.oiCh4h),
+      csv: (r) => r.oiCh4h,
       render: (r) => oiChange(r, r.oiCh4h),
     },
     {
@@ -416,6 +436,7 @@ export function buildMarketColumns(
       align: "right",
       minor: true,
       sortValue: (r) => (r.negRisk ? null : r.oiCh24h),
+      csv: (r) => r.oiCh24h,
       render: (r) => oiChange(r, r.oiCh24h),
     },
     {
@@ -464,6 +485,20 @@ export function buildMarketColumns(
       ),
       align: "right",
       sortValue: (r) => (r.smart ? r.smart.usd0 - r.smart.usd1 : null),
+      csv: [
+        {
+          label: t("聪明钱净额"),
+          value: (r) => (r.smart ? r.smart.usd0 - r.smart.usd1 : null),
+        },
+        {
+          label: t("聪明钱钱包（第一个结果）"),
+          value: (r) => r.smart?.w0,
+        },
+        {
+          label: t("聪明钱钱包（第二个结果）"),
+          value: (r) => r.smart?.w1,
+        },
+      ],
       render: (r) => {
         const s = r.smart;
         if (!s) return <Dash />;
@@ -496,6 +531,7 @@ export function buildMarketColumns(
       align: "right",
       firstDir: "asc",
       sortValue: (r) => r.endTs,
+      csv: (r) => isoTime(r.endTs),
       render: (r) => {
         const u = untilText(r.endTs, nowSec, t);
         if (!u) return <Dash />;
