@@ -634,6 +634,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The signals API only reads data this site has already recorded; it comes in real-time and delayed tiers, and each key is scoped to the signal types it may receive.",
   "数据接口给的是本站自己攒下的行情历史：总表、单个市场的日线/小时线/5 分钟快照、全站未平仓量和大单流向、分品类合计、鲸鱼排行。不带 key 也能用，按免费档给日线、近 7 天；付费会员的 key 加小时线、近 90 天。":
     "The data API serves the market history this site has collected: the market board, one market's daily, hourly or 5-minute bars, site-wide open interest and large-trade flow, category totals and the whale rankings. It works without a key on the free plan (daily bars, the last 7 days); a paid member's key adds hourly bars for 90 days.",
+  "实时流把首页「鲸鱼动作」那一栏（大单、共识、持仓变动、组合单、拆单过档、大赢家）用 Server-Sent Events 推给实时档的 key：有新的几秒内就到，断线重连接着补，最多补 1 小时。它不保证送达，要保证送达用 Webhook。":
+    "The live stream pushes the home page's whale-moves column (large trades, consensus, position changes, combos, split-buy tiers and big winners) to realtime-tier keys over Server-Sent Events: new items arrive within seconds, and a reconnect picks up where it left off, going back up to an hour. Delivery isn't guaranteed; for guaranteed delivery use a webhook.",
   "Webhook 把信号用 HMAC 签名推到你的服务器；另有公开的 CSV 数据集（CC BY 4.0），以及给 AI 助手用的 MCP 接口。":
     "Webhooks push signals to your server with an HMAC signature; there is also a public CSV dataset (CC BY 4.0) and an MCP interface for AI assistants.",
   "完整的端点、字段和接入要求都在「订阅方 API」文档页；要直接生成客户端，那一页页头的「OpenAPI 3.1」按钮是同一套接口的机读版。":
@@ -646,6 +648,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Call the API and verify signatures as described in the “Subscriber API” documentation.",
   "免费账户默认不发 API key；市场深度卡这类会消耗上游额度的能力要单独申请。":
     "Free accounts get no API keys by default; capabilities that use upstream quota, such as market depth cards, have to be requested separately.",
+  "实时流的 key 只认请求头，浏览器里的 EventSource 连不上，请从你自己的服务器连；同一把 key 最多同时开 2 条，每条最长 60 分钟，到点重连就接上。":
+    "The live stream takes the key only in a request header, so a browser's EventSource can't connect: connect from your own server. One key can hold at most 2 streams at a time, each for up to 60 minutes; reconnect when one ends and it picks up where it left off.",
   "推荐用法：把事件当触发器、把视图当渲染数据；别把每一条共识升级事件当成一个独立信号来数。":
     "Recommended use: treat events as triggers and views as the data to render; don't count every consensus-upgrade event as a separate signal.",
 

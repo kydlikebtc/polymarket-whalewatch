@@ -16,6 +16,7 @@ import type {
   SettlementOverview,
 } from "./holdingsSettlement";
 import type { HolderView } from "./marketHolders";
+import type { FeedKind } from "./overviewRules";
 import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
 import type { OiHistory } from "./oiHistory";
 import type { OiTrendSummary } from "./oiTrend";
@@ -23,6 +24,7 @@ import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
 import type { WalletPnlResult } from "./walletPnlService";
+import type { FeedItem } from "./whaleFeed";
 import type { WinnerBacktrack } from "./winnerBacktrack";
 import type { LeadsSummary } from "./winnerLeads";
 
@@ -410,6 +412,83 @@ export function toHoldingsMovesRun(
     exitsUnconfirmed: run.exitsUnconfirmed,
     retracted: run.retracted,
     inconsistent: run.inconsistent,
+  };
+}
+
+// ---------------------------------------------------------------- 实时流
+
+/**
+ * 实时流(§24)里的一条:首页「鲸鱼动作」那一栏的同一份(lib/whaleFeed.ts),多了本站第一次
+ * 看到它的时刻和它的品类。kind 是**开放集**:今天六个值,认不得的请跳过。key 整条流里唯一,
+ * 拿来去重,别解析它。一个共识人数涨了是新的一条(新的 key),不是改旧的那条。
+ */
+export interface StreamItem {
+  key: string;
+  kind: FeedKind;
+  /** 这件事的时刻:成交、共识、拆单过档是记下来的时刻,持仓变动是那一次快照的时刻,组合单是成交时刻,大赢家是本站看到的时刻。 */
+  ts: number;
+  /** 实时流第一次看到它的时刻;流开起来时已经在表里的那些写它自己的 ts。 */
+  seenAt: number;
+  /** 金额:成交和组合单是股数 × 价格,共识是这批钱包的净买入,持仓变动是变动的金额,拆单过档是留存成本,大赢家是盈利。 */
+  usd: number;
+  /** 钱包(小写);共识是一批钱包,没有。 */
+  wallet: string | null;
+  name: string | null;
+  /** 本站对这个钱包的读数;没有钱包(共识)是 null。 */
+  reading: WalletReading | null;
+  /** 市场标题;组合单是各条腿连起来的标题。 */
+  title: string;
+  outcome: string | null;
+  /** 组合单和一部分大赢家没有。 */
+  conditionId: string | null;
+  eventSlug: string | null;
+  /** 这个市场在本站行情快照里的一级品类;不在快照里、或没有品类是 null。 */
+  category: string | null;
+  /** 成交、组合单:买还是卖。 */
+  side: "BUY" | "SELL" | null;
+  /** 成交、组合单的成交价;共识、拆单的买入均价;新开和加仓加进来那部分的均价。 */
+  price: number | null;
+  /** 成交:出手的是不是聪明钱池里的钱包。 */
+  smart: boolean;
+  /** 持仓变动是哪一种:open / add / reduce / exit(开放集)。 */
+  move: MoveKind | null;
+  /** 共识:几个钱包。 */
+  wallets: number | null;
+  /** 共识:是不是「同批新钱包」。 */
+  cohort: boolean;
+  /** 拆单累计:过的是哪一档(美元)。 */
+  tierUsd: number | null;
+}
+
+export function toStreamItem(
+  item: FeedItem,
+  extra: {
+    seenAt: number;
+    category: string | null;
+    local: WalletLocal | null | undefined;
+  },
+): StreamItem {
+  return {
+    key: item.key,
+    kind: item.kind,
+    ts: item.ts,
+    seenAt: extra.seenAt,
+    usd: item.usd,
+    wallet: item.wallet,
+    name: item.name,
+    reading: item.wallet ? toWalletReading(extra.local) : null,
+    title: item.title,
+    outcome: item.outcome,
+    conditionId: item.conditionId,
+    eventSlug: item.eventSlug,
+    category: extra.category,
+    side: item.side,
+    price: item.price,
+    smart: item.smart,
+    move: item.move,
+    wallets: item.wallets,
+    cohort: item.cohort,
+    tierUsd: item.tierUsd,
   };
 }
 

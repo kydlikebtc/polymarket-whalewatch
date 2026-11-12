@@ -38,12 +38,14 @@ import type { MoveKindFilter } from "./holdingsRules";
 import type { MarketCard } from "./marketCard";
 import type { PulseReport } from "./marketPulse";
 import type { OiBoardReport } from "./oiSnapshot";
+import type { FeedKind } from "./overviewRules";
 import type { RecordFeed } from "./recordFeed";
 import type { SettlementRadar } from "./settlementRadar";
 import type { BusSignalRow } from "./signalBus";
 import type { SignalCatalog } from "./signalCatalog";
 import type { SignalFeed } from "./signalFeed";
 import type { HoldFilter } from "./smartPositions";
+import type { StreamByeReason } from "./streamRules";
 import type { StrategyFeed } from "./strategyFeed";
 import type { UpstreamLagHistory } from "./upstreamLag";
 import type { UpstreamStatusReport } from "./upstreamStatus";
@@ -51,6 +53,8 @@ import type { UpstreamStatusReport } from "./upstreamStatus";
 // webhook 两类事件体(§10)按文档里的名字导出,生成的 schema 也叫这两个名字。
 export type { BusEventV1 } from "./busWebhook";
 export type { SignalEventV1 } from "./webhookDelivery";
+// 实时流(§24)item 事件的 data,按文档里的名字导出。
+export type { StreamItem } from "./contractViews";
 
 // 对外契约(docs/api-access.md)每个端点的响应体,一个端点一个类型。
 //
@@ -408,3 +412,93 @@ export type DataWhalesResponse = DataEnvelope &
     /** 回显:池子和每张榜最多给几行。 */
     limit: number;
   };
+
+// ------------------------------------------------------------------ 实时流(§24)
+//
+// GET /api/stream 是 Server-Sent Events,不是一个 JSON 响应体:下面是各个事件 data 的形状
+// (item 事件的 data 是 StreamItem)。每个事件的 data 是一行 JSON。
+
+/** hello 事件的 data(§24):连上以后的第一条,写明这条连接按什么推、补了什么。 */
+export interface StreamHello {
+  /** 这一轮轮询的标识(事件 id 的第一段)。服务端重启、或者两分钟没人连,再开就是新的一轮。 */
+  run: string;
+  /** 服务端此刻的时间(unix 秒)。 */
+  nowSec: number;
+  /** 实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面。 */
+  kinds: FeedKind[];
+  /** 回显:金额不小于它的才推(美元)。 */
+  minUsd: number;
+  /** 回显:只推这个品类的;null = 全部。 */
+  cat: string | null;
+  backlog: StreamBacklog;
+  limits: StreamLimits;
+  notice: string;
+}
+
+/** 连上时补发了什么(紧跟在 hello 后面的那几条 item)。 */
+export interface StreamBacklog {
+  /**
+   * id = 按 Last-Event-ID 接着补,不丢不重;time = 按时间补(换了一轮,或者只给了 since),
+   * 可能和手里的重复,请按 key 去重;null = 没补。开放集。
+   */
+  by: "id" | "time" | null;
+  /** 按时间补时从哪一刻补起(已经截到服务端留着的最早那一刻);不是按时间补时为 null。 */
+  from: number | null;
+  /** 补了几条。 */
+  items: number;
+  /**
+   * 没补全:要的比服务端留着的早,或者合条件的超过上限、只补了最新的那些。缺的那段请用
+   * REST 端点补(§18、§20)。
+   */
+  truncated: boolean;
+}
+
+/** 这条连接的几个上限和节奏。 */
+export interface StreamLimits {
+  /** 服务端每隔几秒看一次本地表里有没有新的。 */
+  pollSec: number;
+  /** 一条连接最长多少秒;到了发 bye(max_age)再断开,带 Last-Event-ID 重连就接上了。 */
+  maxAgeSec: number;
+  /** 多少秒没有别的事件就发一行心跳注释。 */
+  pingSec: number;
+  /** 多少秒发一次 status。 */
+  statusSec: number;
+  /** 断线续传、since 最多往回补多少秒。 */
+  bufferSec: number;
+  /** 一次连接最多补几条。 */
+  backlogMax: number;
+  /** 一把 key 最多同时开几条连接。 */
+  maxConnectionsPerKey: number;
+}
+
+/** status 事件的 data(§24):连上时一条,之后每 statusSec 秒一条。 */
+export interface StreamStatus {
+  /** 服务端此刻的时间(unix 秒)。 */
+  nowSec: number;
+  /** 服务端最后一次读到本地表的时刻;落后 nowSec 一分钟以上,说明这台服务器读不了表了。 */
+  polledAt: number | null;
+  /**
+   * 引擎各个循环都在跑(和 /api/signals 的 healthy 同一个判断)。false 的时候流里没有新的,
+   * 不代表市场上没有动作。
+   */
+  healthy: boolean;
+  /** 停了的循环。 */
+  staleLoops: string[];
+  /** 持仓变动比到了哪一刻;null = 还没比过。 */
+  movesAt: number | null;
+  /** 持仓快照超过 3 小时没更新:这段时间的持仓变动还没有。 */
+  movesStale: boolean;
+  /** 这一轮里最新的一条(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。 */
+  lastItemAt: number | null;
+}
+
+/** bye 事件的 data(§24):服务端主动断开之前的最后一条。 */
+export interface StreamBye {
+  /**
+   * max_age = 连接到了最长时间,马上重连就行;access_changed = key 吊销了、主人会员到期了、
+   * 降成了延迟档或者范围变了,重连会拿到现在的答案(401 / 403,或者新的 hello)。开放集。
+   */
+  reason: StreamByeReason;
+  /** 服务端此刻的时间(unix 秒)。 */
+  nowSec: number;
+}

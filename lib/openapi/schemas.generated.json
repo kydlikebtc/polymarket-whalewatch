@@ -9116,6 +9116,384 @@
         "emittedAt"
       ]
     },
+    "StreamBacklog": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "id",
+            "time"
+          ],
+          "description": "id = 按 Last-Event-ID 接着补,不丢不重;time = 按时间补(换了一轮,或者只给了 since),可能和手里的重复,请按 key 去重;null = 没补。开放集。"
+        },
+        "from": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "按时间补时从哪一刻补起(已经截到服务端留着的最早那一刻);不是按时间补时为 null。"
+        },
+        "items": {
+          "type": "number",
+          "description": "补了几条。"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "没补全:要的比服务端留着的早,或者合条件的超过上限、只补了最新的那些。缺的那段请用REST 端点补(§18、§20)。"
+        }
+      },
+      "required": [
+        "by",
+        "from",
+        "items",
+        "truncated"
+      ],
+      "description": "连上时补发了什么(紧跟在 hello 后面的那几条 item)。"
+    },
+    "StreamBye": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "x-extensible-enum": [
+            "access_changed",
+            "max_age"
+          ],
+          "description": "max_age = 连接到了最长时间,马上重连就行;access_changed = key 吊销了、主人会员到期了、降成了延迟档或者范围变了,重连会拿到现在的答案(401 / 403,或者新的 hello)。开放集。"
+        },
+        "nowSec": {
+          "type": "number",
+          "description": "服务端此刻的时间(unix 秒)。"
+        }
+      },
+      "required": [
+        "reason",
+        "nowSec"
+      ],
+      "description": "bye 事件的 data(§24):服务端主动断开之前的最后一条。"
+    },
+    "StreamHello": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "这一轮轮询的标识(事件 id 的第一段)。服务端重启、或者两分钟没人连,再开就是新的一轮。"
+        },
+        "nowSec": {
+          "type": "number",
+          "description": "服务端此刻的时间(unix 秒)。"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "x-extensible-enum": [
+              "accum",
+              "combo",
+              "consensus",
+              "move",
+              "trade",
+              "win"
+            ]
+          },
+          "description": "实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面。"
+        },
+        "minUsd": {
+          "type": "number",
+          "description": "回显:金额不小于它的才推(美元)。"
+        },
+        "cat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:只推这个品类的;null = 全部。"
+        },
+        "backlog": {
+          "$ref": "#/components/schemas/StreamBacklog"
+        },
+        "limits": {
+          "$ref": "#/components/schemas/StreamLimits"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "nowSec",
+        "kinds",
+        "minUsd",
+        "cat",
+        "backlog",
+        "limits",
+        "notice"
+      ],
+      "description": "hello 事件的 data(§24):连上以后的第一条,写明这条连接按什么推、补了什么。"
+    },
+    "StreamItem": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "x-extensible-enum": [
+            "accum",
+            "combo",
+            "consensus",
+            "move",
+            "trade",
+            "win"
+          ]
+        },
+        "ts": {
+          "type": "number",
+          "description": "这件事的时刻:成交、共识、拆单过档是记下来的时刻,持仓变动是那一次快照的时刻,组合单是成交时刻,大赢家是本站看到的时刻。"
+        },
+        "seenAt": {
+          "type": "number",
+          "description": "实时流第一次看到它的时刻;流开起来时已经在表里的那些写它自己的 ts。"
+        },
+        "usd": {
+          "type": "number",
+          "description": "金额:成交和组合单是股数 × 价格,共识是这批钱包的净买入,持仓变动是变动的金额,拆单过档是留存成本,大赢家是盈利。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "钱包(小写);共识是一批钱包,没有。"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reading": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WalletReading"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本站对这个钱包的读数;没有钱包(共识)是 null。"
+        },
+        "title": {
+          "type": "string",
+          "description": "市场标题;组合单是各条腿连起来的标题。"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "组合单和一部分大赢家没有。"
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "这个市场在本站行情快照里的一级品类;不在快照里、或没有品类是 null。"
+        },
+        "side": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ],
+          "description": "成交、组合单:买还是卖。"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "成交、组合单的成交价;共识、拆单的买入均价;新开和加仓加进来那部分的均价。"
+        },
+        "smart": {
+          "type": "boolean",
+          "description": "成交:出手的是不是聪明钱池里的钱包。"
+        },
+        "move": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "add",
+            "exit",
+            "open",
+            "reduce"
+          ],
+          "description": "持仓变动是哪一种:open / add / reduce / exit(开放集)。"
+        },
+        "wallets": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "共识:几个钱包。"
+        },
+        "cohort": {
+          "type": "boolean",
+          "description": "共识:是不是「同批新钱包」。"
+        },
+        "tierUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "拆单累计:过的是哪一档(美元)。"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "ts",
+        "seenAt",
+        "usd",
+        "wallet",
+        "name",
+        "reading",
+        "title",
+        "outcome",
+        "conditionId",
+        "eventSlug",
+        "category",
+        "side",
+        "price",
+        "smart",
+        "move",
+        "wallets",
+        "cohort",
+        "tierUsd"
+      ],
+      "description": "实时流(§24)里的一条:首页「鲸鱼动作」那一栏的同一份(lib/whaleFeed.ts),多了本站第一次看到它的时刻和它的品类。kind 是**开放集**:今天六个值,认不得的请跳过。key 整条流里唯一,拿来去重,别解析它。一个共识人数涨了是新的一条(新的 key),不是改旧的那条。"
+    },
+    "StreamLimits": {
+      "type": "object",
+      "properties": {
+        "pollSec": {
+          "type": "number",
+          "description": "服务端每隔几秒看一次本地表里有没有新的。"
+        },
+        "maxAgeSec": {
+          "type": "number",
+          "description": "一条连接最长多少秒;到了发 bye(max_age)再断开,带 Last-Event-ID 重连就接上了。"
+        },
+        "pingSec": {
+          "type": "number",
+          "description": "多少秒没有别的事件就发一行心跳注释。"
+        },
+        "statusSec": {
+          "type": "number",
+          "description": "多少秒发一次 status。"
+        },
+        "bufferSec": {
+          "type": "number",
+          "description": "断线续传、since 最多往回补多少秒。"
+        },
+        "backlogMax": {
+          "type": "number",
+          "description": "一次连接最多补几条。"
+        },
+        "maxConnectionsPerKey": {
+          "type": "number",
+          "description": "一把 key 最多同时开几条连接。"
+        }
+      },
+      "required": [
+        "pollSec",
+        "maxAgeSec",
+        "pingSec",
+        "statusSec",
+        "bufferSec",
+        "backlogMax",
+        "maxConnectionsPerKey"
+      ],
+      "description": "这条连接的几个上限和节奏。"
+    },
+    "StreamStatus": {
+      "type": "object",
+      "properties": {
+        "nowSec": {
+          "type": "number",
+          "description": "服务端此刻的时间(unix 秒)。"
+        },
+        "polledAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "服务端最后一次读到本地表的时刻;落后 nowSec 一分钟以上,说明这台服务器读不了表了。"
+        },
+        "healthy": {
+          "type": "boolean",
+          "description": "引擎各个循环都在跑(和 /api/signals 的 healthy 同一个判断)。false 的时候流里没有新的,不代表市场上没有动作。"
+        },
+        "staleLoops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "停了的循环。"
+        },
+        "movesAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "持仓变动比到了哪一刻;null = 还没比过。"
+        },
+        "movesStale": {
+          "type": "boolean",
+          "description": "持仓快照超过 3 小时没更新:这段时间的持仓变动还没有。"
+        },
+        "lastItemAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这一轮里最新的一条(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。"
+        }
+      },
+      "required": [
+        "nowSec",
+        "polledAt",
+        "healthy",
+        "staleLoops",
+        "movesAt",
+        "movesStale",
+        "lastItemAt"
+      ],
+      "description": "status 事件的 data(§24):连上时一条,之后每 statusSec 秒一条。"
+    },
     "Tilt": {
       "type": "string",
       "x-extensible-enum": [

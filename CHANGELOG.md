@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — A live stream of whale moves (「实时流」)
+
+Step G32 of the Coinglass-direction plan, and the last of phase four: the home page's whale-moves column (G20) pushed
+to realtime keys as Server-Sent Events, next to the webhooks. Same machine, same process, same SQLite file: no new
+table, column, loop or upstream request. Nothing here changes a published number, and nothing in it is a signal.
+
+- **`GET /api/stream`.** Large trades, consensus, position changes, combos, split-buy tiers and big winners, the
+  same items as the column (`readWhaleFeed`), each with the site's wallet reading, the market's category and the
+  time the stream first saw it. Filters: `kind` (`all` or a comma list), `minUsd` (from $2,000), `cat` (as on the
+  home page's filter bar) and `since` (replay from a moment, up to an hour back). A value it cannot read is a 400, not
+  a silent default, since a stream runs for an hour and a wrong filter is hard to notice.
+- **One hub, however many listeners.** While anyone is connected the server reads the feed's last 10 minutes every 5
+  seconds and the position changes of the last 3 hours once a minute (an exit appears only once the next snapshot
+  confirms it), numbers what it has not seen, encodes each item once and writes it to every connection whose filters
+  match. A new item reached a client about 4 seconds after its row was written. The hub stops two minutes after the
+  last listener leaves.
+- **Resume.** Event ids are `<run>.<seq>.<seenAt>`. A reconnect with `Last-Event-ID` from the same run resumes by
+  sequence with nothing lost or repeated, from a buffer of the last hour (3,000 items at most); otherwise it replays
+  by first-seen time from 5 minutes before, so an exit confirmed while the client was away still comes back, and the
+  client dedupes by key. At most 500 items a reconnect; `hello.backlog` says how, from when, how many and whether
+  that was everything.
+- **Events.** `hello` (what the connection gets, limits, the notice), `item`, `status` every minute (engine
+  heartbeat, the last poll, whether position snapshots are stale), `bye` at 60 minutes or when the key, re-checked
+  every 5 minutes, is revoked, lapsed, no longer realtime or differently scoped, and a `: ping` after 15 idle seconds.
+- **Gate and limits.** Realtime keys only (delayed is a 403), sent in a header, never the query string. Large trades
+  need the `large` scope and consensus `consensus`, the boundary of the signal bus and the webhooks; a kind named
+  without its scope is a 403 that names it, and `kind=all` leaves it out (`hello.kinds` says what is sent). 50
+  connections site-wide and 2 per key, beyond which a 429 with Retry-After. A connection more than 1 MiB behind is
+  dropped and its queue freed, and keeps its slot until the client really closes it, so a client that connects and
+  never reads cannot pile up open sockets.
+- **Not guaranteed delivery.** The stream is there while you are connected; what it missed it can only replay from
+  the last hour. Guaranteed delivery, signed and retried, stays with the webhooks.
+- **OpenAPI.** The operation's 200 is `text/event-stream`, with `x-sse-events` pointing each event name at its schema
+  (`StreamHello`, `StreamItem`, `StreamStatus`, `StreamBye`), under a new 实时流 (stream) tag. No MCP tool: MCP tools
+  answer once.
+- **Docs.** `docs/api-access.md` §24 (and the overview, the endpoint classes, §4's scope notes and §16), `/docs` and
+  `/guide` (with English), ARCHITECTURE.md, both READMEs.
+
+**No new table, column, loop or upstream request; one new route.** The suite is now 5473 tests across 429 files.
+
 ### 2026-11-12 — CSV export and embeddable charts (「导出 CSV」「嵌入图卡」)
 
 Step G31 of the Coinglass-direction plan: every table can be taken away as a spreadsheet, and two charts can be put
