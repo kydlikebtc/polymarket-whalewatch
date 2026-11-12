@@ -1012,14 +1012,17 @@ cached until the catalog changes; candidates only from tokens in at most max(200
 cosine exact over all shared tokens; the scan yields every 50 events), kept at a score of 0.5 with a 0.05 lead over the
 runner-up, then made one-to-one greedily. Multivariate (combo) events are never matched. Then outcomes inside each
 matched event: a Yes/No market is one leg (its Yes), a market with two named outcomes is two; a lone leg against a
-lone open Kalshi market is matched directly (`single`, the event's score); otherwise each side's template words (in
-at least 60% of its labels, and every label when there are two or three) are removed, a lone Polymarket question also
-loses the words both event titles share, and legs are matched one-to-one at 0.5 with a 0.1 lead, only when
-their numbers agree: once the template is gone, two legs that both carry numbers need the same ones, so a price band never
-matches a price threshold (a lone market on each side needs one number in common). Legs with the same
-label are reduced to the one whose market title is closest to the event title, and a tie drops them all. Loose matches
-remain possible ("cut rates in December" against "Cut 25bps"); team nicknames against city names and three-way soccer
-markets do not match.
+lone open Kalshi market is matched directly (`single`, the event's score) once direction and numbers agree; otherwise
+each side's template words (in at least 60% of its labels, and every label when there are two or three) are removed,
+a lone Polymarket question also loses the words both event titles share, and legs are matched one-to-one at 0.5 with
+a 0.1 lead among the pairs whose direction and numbers agree (`legsAgree`, added after the live runs on PR #114). An
+"above" name never matches a "below" one ("less than $68,000" asks the opposite of "$68,000 or above"). When both
+names carry numbers, each leg's own numbers (what the template left) must appear in the other name, so a price band
+never matches a threshold and a number the template removed still counts ("by November 30" never matches "Before
+Nov 1, 2027"); a lone Polymarket question, which usually adds a date, needs only one of its own numbers in the Kalshi
+name. Legs with the same label are reduced to the one whose market title is closest to the event title, and a tie
+drops them all. Loose matches remain possible ("cut rates in December" against "Cut 25bps"); team nicknames against
+city names and three-way soccer markets do not match.
 `kalshiSweep.ts` is the engine's loop, one pass every 10 minutes in three steps that fail separately, at most 270
 seconds a pass, 400 ms between Kalshi requests. The catalog of open events lives in process memory only (titles and
 tokens by ticker): a listing starts when there is none or the last one finished 6 hours ago, takes up to 200 seconds

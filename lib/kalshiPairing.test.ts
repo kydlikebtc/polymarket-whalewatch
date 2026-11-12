@@ -1,20 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { KalshiEvent, KalshiMarket } from "./kalshi";
 import {
+  direction,
   distinctLegs,
   eventMaxPosting,
   gapStats,
   idfTable,
   kalshiEventIndex,
   kalshiEventTokens,
+  legFacts,
+  legsAgree,
   pairByTokens,
   pairEvents,
   pairEventsAsync,
   pairLegs,
   pmEventsFromRows,
   pmSideMid,
-  sameNumbers,
-  shareNumber,
   similarity,
   templateTokens,
   titleTokens,
@@ -621,8 +622,8 @@ describe("pairLegs", () => {
       ),
     )[0];
 
-  it("needs the same numbers on both sides once the template is gone", () => {
-    // 区间对门槛:都带 68,000,问的却不是一件事(PR #114 那一轮真跑实测配错过)
+  it("needs every number a leg has of its own in the other name, so a price band never matches a threshold", () => {
+    // 区间对门槛:都带 68,000,问的却不是一件事
     const ranges = btc(
       [
         [62, 64],
@@ -668,17 +669,112 @@ describe("pairLegs", () => {
     // 问题里多一个日期没关系
     expect(lone("Above $100,000")).toBe(1);
     expect(lone("Yes")).toBe(1);
+    // 方向相反的不配
+    expect(lone("Below $100,000")).toBe(0);
+  });
+
+  it("never pairs opposite directions: below a price is not that price or above", () => {
+    // PR #114 上第二轮真跑:「less than $68,000」配到了「$68,000 or above」,差了 98¢
+    const bands = btc([
+      `Will the price of Bitcoin be less than ${usd(68)} on November 13?`,
+      `Will the price of Bitcoin be between ${usd(68)} and ${usd(70)} on November 13?`,
+      `Will the price of Bitcoin be between ${usd(70)} and ${usd(72)} on November 13?`,
+      `Will the price of Bitcoin be greater than ${usd(72)} on November 13?`,
+    ]);
+    const wide = [64, 66, 68, 70, 72, 74, 76].map((k) =>
+      kMarket(`KXBTCD-26NOV1317-T${k}`, `${usd(k)} or above`),
+    );
+    expect(
+      pairLegs(bands, kBtc, wide, 0.8).map((l) => [
+        l.pm.label.match(/less|between|greater/)?.[0],
+        l.kalshi.ticker,
+      ]),
+    ).toEqual([["greater", "KXBTCD-26NOV1317-T72"]]);
+    // Polymarket 一边只剩这一个问题时也一样
+    const below = btc([
+      `Will the price of Bitcoin be less than ${usd(68)} on November 13?`,
+    ]);
+    expect(pairLegs(below, kBtc, wide, 0.8)).toEqual([]);
+    expect(pairLegs(below, kBtc, wide.slice(2, 3), 0.8)).toEqual([]);
+  });
+
+  it("numbers the template took off one side still have to be in its name", () => {
+    // PR #114 上第二轮真跑:「by November 30」配到了「Before Nov 1, 2027」(差 49¢):
+    // Kalshi 那边每一档都有「1」、大多数有「2027」,当模板去掉之后只剩「november」
+    const title = "Strait of Hormuz traffic returns to normal by...?";
+    const hz = (dates: string[]) =>
+      pmEventsFromRows(
+        dates.map((d) =>
+          row({
+            eventSlug: "hz",
+            eventTitle: title,
+            title: `Strait of Hormuz traffic returns to normal by ${d}?`,
+          }),
+        ),
+      )[0];
+    const kHz = kEvent(
+      "KXHORMUZNORM-26MAR17",
+      "When will Strait of Hormuz traffic return to normal?",
+    );
+    const before = [
+      "Dec 1, 2026",
+      "Jan 1, 2027",
+      "Mar 1, 2027",
+      "Jul 1, 2027",
+      "Nov 1, 2027",
+    ].map((d, i) => kMarket(`KXHORMUZNORM-26MAR17-B${i}`, `Before ${d}`));
+    expect(
+      pairLegs(hz(["November 30", "December 31"]), kHz, before, 0.8),
+    ).toEqual([]);
+    expect(pairLegs(hz(["November 30"]), kHz, before, 0.8)).toEqual([]);
   });
 });
 
-describe("sameNumbers and shareNumber", () => {
-  it("compare only the number words, and only when both sides have some", () => {
-    expect(sameNumbers(["68000", "70000"], ["68000", "above"])).toBe(false);
-    expect(sameNumbers(["cut", "25"], ["cut"])).toBe(true);
-    expect(sameNumbers(["4", "25"], ["above", "25", "4"])).toBe(true);
-    expect(shareNumber(["100000", "31"], ["100000"])).toBe(true);
-    expect(shareNumber(["100000", "31"], ["95000"])).toBe(false);
-    expect(shareNumber(["december"], ["95000"])).toBe(true);
+describe("direction and legsAgree", () => {
+  it("read up and down words; refuse opposite directions and numbers the other name does not carry", () => {
+    const dir = (s: string) => direction(titleTokens(s));
+    expect([
+      dir("$68,000 or above"),
+      dir("Will the price of Bitcoin be less than $68,000 on November 13?"),
+      dir("Cut >25bps"),
+      dir(
+        "Will the highest temperature in London be 46°F or below on November 11?",
+      ),
+      dir("At least 50%"),
+      dir("More or less"),
+      dir("Hold"),
+    ]).toEqual([1, -1, 1, -1, 1, 0, 0]);
+    const f = (raw: string[], kept: string[] = raw) => legFacts(raw, kept);
+    // 方向相反
+    expect(legsAgree(f(["less", "68000"]), f(["68000", "above"]))).toBe(false);
+    // 区间对门槛
+    expect(
+      legsAgree(
+        f(["66000", "68000", "13"], ["66000", "68000"]),
+        f(["68000", "above"], ["68000"]),
+      ),
+    ).toBe(false);
+    // 模板去掉了 Kalshi 那边的数字也躲不过
+    expect(
+      legsAgree(
+        f(["november", "30"]),
+        f(["november", "1", "2027"], ["november"]),
+      ),
+    ).toBe(false);
+    // Kalshi 那一档的数字是模板,Polymarket 自己的数字在它名字里就行
+    expect(
+      legsAgree(
+        f(["cut", "25", "2026"], ["cut", "25"]),
+        f(["cut", "25", "bps"], ["cut"]),
+      ),
+    ).toBe(true);
+    // 只有一边名字里有数字
+    expect(legsAgree(f(["hold", "2026"], ["hold"]), f(["hold"]))).toBe(true);
+    // lone:问题里多一个日期没关系,Kalshi 那一档自己的数字还是要在问题里
+    const q = f(["above", "100000", "december", "31"]);
+    expect(legsAgree(q, f(["above", "100000"]), true)).toBe(true);
+    expect(legsAgree(q, f(["above", "95000"]), true)).toBe(false);
+    expect(legsAgree(q, f(["above", "100000"]))).toBe(false);
   });
 });
 

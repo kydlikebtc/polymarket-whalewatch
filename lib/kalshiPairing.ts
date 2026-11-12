@@ -13,8 +13,9 @@ import type { SnapshotRow } from "./marketSnapshot";
 // 改去掉两边事件标题共有的词(「美联储 12 月降息 25 基点吗」对上「Cut 25bps」那一档)。
 // 同一个事件里结果名一样的几条腿(体育的胜负盘和让分盘、电竞的整场和单局，都是两队
 // 队名)只留市场标题最像事件标题的那一条，一样像就都不配。
-// 结果层两边(去掉模板之后)都带数字时，数字要一模一样：价位区间配不上价位门槛(PR #114
-// 那一轮真跑实测配错过);两边各只一个市场时，至少要有一个数字一样。
+// 结果层还核对方向和数字(PR #114 上两轮真跑实测配错过):「低于 68,000」配不上「68,000
+// 或以上」;两边名字里都有数字时，一边自己的数字(去掉模板之后剩下的)要出现在另一边的
+// 名字里，价位区间配不上价位门槛，模板去掉的年份也躲不过(legsAgree)。
 //
 // 门 C 实测(2026-11-12,lib/upstreamCanaryProbes.ts 当时的配对探针):Polymarket 前
 // 1,000 个市场的 438 个事件配上 126 对，前 40 对里配到结果的 154 对价差中位数 0.5 个
@@ -216,10 +217,10 @@ export interface PairOpts {
    */
   maxPosting?: number;
   /**
-   * 左右两个能不能配:不能配的那一个既不算候选,也不算第二名。不给就都能配。结果层拿它
-   * 核对数字(sameNumbers)。
+   * 左边第 i 个和右边第 j 个能不能配:不能配的那一个既不算候选,也不算第二名。不给就都
+   * 能配。结果层拿它核对方向和数字(legsAgree)。
    */
-  compatible?: (left: readonly string[], right: readonly string[]) => boolean;
+  compatible?: (i: number, j: number) => boolean;
 }
 
 /** 右边的倒排索引:配一轮之前建一次。 */
@@ -292,8 +293,7 @@ function bestFor<B>(
   let second = 0;
   for (const j of cands) {
     if (ix.norms[j] === 0) continue;
-    if (opts.compatible && !opts.compatible(tokens, ix.right[j].tokens))
-      continue;
+    if (opts.compatible && !opts.compatible(i, j)) continue;
     let dot = 0;
     const set = ix.sets[j];
     for (const t of toks) if (set.has(t)) dot += w(t) ** 2;
@@ -505,51 +505,80 @@ export function pmEventsFromRows(rows: readonly PmRow[]): PmEvent[] {
   return [...byKey.values()].sort((a, b) => b.vol24 - a.vol24);
 }
 
-// ---------------------------------------------------------------- 事件层
+// ---------------------------------------------------------------- 结果层的方向和数字
 
 /** 纯数字的词:价位、日期、年份、百分比、让分都分成这样的词(「$68,000」→「68000」)。 */
 const numberTokens = (tokens: readonly string[]): Set<string> =>
   new Set(tokens.filter((t) => /^\d+$/.test(t)));
 
-/**
- * 结果层的数字要对得上:两边(去掉模板之后)都带数字时,数字得一模一样。「between $66,000
- * and $68,000」配不上「$68,000 or above」(PR #114 上那一轮真跑实测配错过:区间对门槛,
- * 差了 97¢)。只有一边带数字的不管:「Cut 25bps」去掉模板之后对的是「cut」。
- */
-export function sameNumbers(
-  a: readonly string[],
-  b: readonly string[],
-): boolean {
-  const na = numberTokens(a);
-  const nb = numberTokens(b);
-  if (na.size === 0 || nb.size === 0) return true;
-  if (na.size !== nb.size) return false;
-  for (const t of na) if (!nb.has(t)) return false;
-  return true;
+/** 往上和往下的说法(「>」「<」分词时已经换成 over、under,「at least」只剩 least)。 */
+const UP_WORDS = new Set([
+  "above",
+  "over",
+  "greater",
+  "more",
+  "higher",
+  "least",
+  "exceed",
+]);
+const DOWN_WORDS = new Set(["below", "under", "less", "lower", "fewer", "dip"]);
+
+/** 一个名字往哪边:1 = 高于、以上;-1 = 低于、以下;0 = 没说,或者两边都说了。 */
+export function direction(tokens: readonly string[]): -1 | 0 | 1 {
+  let up = false;
+  let down = false;
+  for (const t of tokens) {
+    if (UP_WORDS.has(t)) up = true;
+    else if (DOWN_WORDS.has(t)) down = true;
+  }
+  return up === down ? 0 : up ? 1 : -1;
+}
+
+/** 结果层一条腿拿来核对的:名字的方向、名字里所有的数字、这一档自己的数字。 */
+export interface LegFacts {
+  dir: -1 | 0 | 1;
+  all: ReadonlySet<string>;
+  own: ReadonlySet<string>;
+}
+
+/** raw 是名字分出来的全部词,kept 是去掉模板(和共有的词)之后拿来打分的那些。 */
+export function legFacts(
+  raw: readonly string[],
+  kept: readonly string[],
+): LegFacts {
+  return {
+    dir: direction(raw),
+    all: numberTokens(raw),
+    own: numberTokens(kept),
+  };
 }
 
 /**
- * 两边各只剩一个市场、按事件的分直接配时松一点:两边都带数字的话,至少有一个一样。问题
- * 里常多一个日期(「above $100,000 on December 31」对「Above $100,000」),但「Above
- * $95,000」一个都不一样,不是一档。
+ * 两条腿能不能配(PR #114 上两轮真跑实测配错过,才加的):
+ * - 方向相反的不配:「less than $68,000」和「$68,000 or above」问的正好相反(差了 98¢)。
+ * - 两边名字里都有数字时,Kalshi 那一档自己的数字(去掉模板之后剩下的)都要出现在
+ *   Polymarket 的名字里,Polymarket 自己的数字也都要出现在 Kalshi 的名字里:区间
+ *   「between $66,000 and $68,000」配不上门槛「$68,000 or above」;模板去掉了 Kalshi 那边
+ *   的年份也躲不过(「by November 30」配不上「Before Nov 1, 2027」,差了 49¢)。
+ * - lone:Polymarket 一边只有一个问题。问题里常多一个日期,它自己的数字有一个出现在
+ *   Kalshi 的名字里就行(「above $100,000 on December 31」对「Above $100,000」)。
+ * 只有一边名字里有数字的不核对数字:Kalshi「Hold」对「No change … after December 2026
+ * meeting」。
  */
-export function shareNumber(
-  a: readonly string[],
-  b: readonly string[],
-): boolean {
-  const na = numberTokens(a);
-  const nb = numberTokens(b);
-  if (na.size === 0 || nb.size === 0) return true;
-  for (const t of na) if (nb.has(t)) return true;
-  return false;
+export function legsAgree(pm: LegFacts, k: LegFacts, lone = false): boolean {
+  if (pm.dir * k.dir < 0) return false;
+  if (pm.all.size === 0 || k.all.size === 0) return true;
+  for (const t of k.own) if (!pm.all.has(t)) return false;
+  if (pm.own.size === 0) return true;
+  let hit = 0;
+  for (const t of pm.own) if (k.all.has(t)) hit++;
+  return lone ? hit > 0 : hit === pm.own.size;
 }
+
+// ---------------------------------------------------------------- 事件层
 
 export const EVENT_PAIR_OPTS: PairOpts = { minScore: 0.5, minMargin: 0.05 };
-export const LEG_PAIR_OPTS: PairOpts = {
-  minScore: 0.5,
-  minMargin: 0.1,
-  compatible: sameNumbers,
-};
+export const LEG_PAIR_OPTS: PairOpts = { minScore: 0.5, minMargin: 0.1 };
 
 export const pmEventTokens = (e: PmEvent): string[] => titleTokens(e.title);
 export const kalshiEventTokens = (e: KalshiEvent): string[] =>
@@ -741,19 +770,23 @@ export function pairLegs(
   const pmTitle = new Set(pmEventTokens(pm));
   for (const t of kalshiEventTokens(kalshi))
     if (pmTitle.has(t)) titleShared.add(t);
+  const pmRaw = legs.map((l) => titleTokens(l.label));
+  const kRaw = open.map(kalshiLegTokens);
   if (legs.length === 1 && open.length === 1) {
-    // 各只一个:按事件的分直接配,只核对数字(「above $100,000」配不上「Above $95,000」)
-    const a = titleTokens(legs[0].label).filter((t) => !titleShared.has(t));
-    return shareNumber(a, kalshiLegTokens(open[0]))
-      ? [legPair(legs[0], open[0], true, eventScore)]
-      : [];
+    // 各只一个:按事件的分直接配,只核对方向和数字(「above $100,000」配不上「Above
+    // $95,000」);两边事件标题共有的词不算谁自己的
+    const notShared = (t: string) => !titleShared.has(t);
+    const ok = legsAgree(
+      legFacts(pmRaw[0], pmRaw[0].filter(notShared)),
+      legFacts(kRaw[0], kRaw[0].filter(notShared)),
+      true,
+    );
+    return ok ? [legPair(legs[0], open[0], true, eventScore)] : [];
   }
   // Polymarket 一边是单独一个问题时,它没有模板可去,改去掉两边事件标题共有的词和 Kalshi
   // 那几档的模板词(「Will the Fed cut rates by 25 bps in December?」只剩「cut」,对上
   // 「Cut 25bps」那一档去掉模板之后的「cut」)。有好几条腿时模板词已经去掉了该去的,再去
   // 共有的词会把对阵双方的名字也去掉(门 C 实测 UFC、板球、电竞的「A vs B」全配不上)。
-  const pmRaw = legs.map((l) => titleTokens(l.label));
-  const kRaw = open.map(kalshiLegTokens);
   const pmTpl = templateTokens(pmRaw);
   const kTpl = templateTokens(kRaw);
   const loneQuestion = legs.length === 1 && legs[0].kind === "question";
@@ -770,10 +803,13 @@ export function pairLegs(
     item,
     tokens: kRaw[j].filter((t) => !kTpl.has(t) && !shared.has(t)),
   }));
+  const pmFacts = left.map((d, i) => legFacts(pmRaw[i], d.tokens));
+  const kFacts = right.map((d, j) => legFacts(kRaw[j], d.tokens));
   const idf = idfTable([...left, ...right].map((d) => d.tokens));
-  return pairByTokens(left, right, idf, LEG_PAIR_OPTS).map((p) =>
-    legPair(p.a, p.b, false, p.score),
-  );
+  return pairByTokens(left, right, idf, {
+    ...LEG_PAIR_OPTS,
+    compatible: (i, j) => legsAgree(pmFacts[i], kFacts[j], loneQuestion),
+  }).map((p) => legPair(p.a, p.b, false, p.score));
 }
 
 export interface GapStats {

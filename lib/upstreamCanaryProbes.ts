@@ -2404,10 +2404,18 @@ function statsLine(what: string, s: CompareStats): string {
   );
 }
 
-function rowLine(r: CompareRow): string {
+/**
+ * 一对结果一行。full:标题不截,结果名的市场和 Kalshi 的事件标题也写上 —— 差得多的那几对
+ * 要看清两边问的是什么(截短的标题曾让人把「低于 $68,000」读成了价位区间)。
+ */
+function rowLine(r: CompareRow, full = false): string {
+  const [ev, lab, kl] = full ? [90, 140, 60] : [36, 28, 24];
+  const pmName =
+    full && r.kind === "outcome" && r.marketTitle ? `${r.label}(${clip(r.marketTitle, ev)})` : clip(r.label, lab);
   return (
-    `「${clip(r.eventTitle, 36)}」${clip(r.label, 28)} ${cents(r.pmPrice)}${r.pmTwoSided ? "" : "(参考)"}` +
-    ` ↔ ${r.ticker}「${clip(r.kalshiLabel ?? r.kalshiTitle, 24)}」${cents(r.kalshiPrice)}${r.kalshiTwoSided ? "" : "(参考)"}` +
+    `「${clip(r.eventTitle, ev)}」${pmName} ${cents(r.pmPrice)}${r.pmTwoSided ? "" : "(参考)"}` +
+    ` ↔ ${r.ticker}${full ? `「${clip(r.kalshiTitle, ev)}」` : ""}「${clip(r.kalshiLabel ?? r.kalshiTitle, kl)}」` +
+    `${cents(r.kalshiPrice)}${r.kalshiTwoSided ? "" : "(参考)"}` +
     `,差 ${r.gap == null ? "—" : `${(r.gap * 100).toFixed(1)}¢`},配对 ${(r.single ? r.eventScore : r.legScore).toFixed(2)}`
   );
 }
@@ -2465,7 +2473,7 @@ const kalshiSweepProbe: Probe = {
         .filter((r) => r.gap != null)
         .sort((a, b) => Math.abs(b.gap!) - Math.abs(a.gap!))
         .slice(0, 10);
-      for (const r of widest) c.info(`差得多:${rowLine(r)}`);
+      for (const r of widest) c.info(`差得多:${rowLine(r, true)}`);
     } finally {
       db.close();
     }

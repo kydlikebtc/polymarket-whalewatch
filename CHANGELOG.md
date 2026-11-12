@@ -55,8 +55,10 @@ Nothing here changes a published number, and nothing in it is a signal.
   listed again every 6 hours. Nothing pairs before the first listing completes, so a restart costs a pass or two.
   Pairing takes the 500 Polymarket events with the most 24-hour volume in the snapshot and matches events, then their
   outcomes, by IDF-weighted title similarity, one to one, with a minimum score and a lead over the runner-up; combo
-  events never match, and two outcomes that both name numbers must name the same ones (a price band never matches a
-  threshold). Quotes are read for the 200 matched events with the most volume, 20 to a request. A full
+  events never match, an "above" outcome never matches a "below" one, and when both names carry numbers, each
+  outcome's own numbers must appear in the other name (a price band never matches a threshold, and "by November 30"
+  never matches "Before Nov 1, 2027"). Quotes are read for the 200 matched events with the most volume, 20 to a
+  request. A full
   listing is about 120 requests and a quote step about 10.
 - **`cross_pair`.** One row per Polymarket market side: the Kalshi market it matched, both scores and the last quote
   (bid, ask, last price, 24-hour volume and open interest in contracts, close time, when it was read). A batch where
@@ -84,12 +86,12 @@ Nothing here changes a published number, and nothing in it is a signal.
   the market list and the batched event read the loop uses), 41 probes in all; the pairing probe written for the gate
   is gone. A pull request that touches the Kalshi loop also follows a row's link back to Kalshi and runs the loop for
   real, up to two passes from the market snapshot to the page's read layer, and logs the gap figures, sample pairs
-  and the widest gaps.
+  and the ten widest gaps with their titles in full.
 - **Docs.** `/docs` and `/guide` (with English), ARCHITECTURE.md (modules, the loop and cache tables, the limiter
   list), both READMEs (where the table count, last right at #98, now reads 111), the sitemap, llms.txt and the
   Discord services menu.
 
-**One new table, loop, upstream and route.** The suite is now 5545 tests across 435 files.
+**One new table, loop, upstream and route.** The suite is now 5547 tests across 435 files.
 
 ### 2026-11-12 — A live stream of whale moves (「实时流」)
 
