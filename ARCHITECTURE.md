@@ -316,7 +316,8 @@ they are a sample, not a census.
 `calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
-`flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts`
+`flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts` ·
+`dataApiRules.ts` · `dataApi.ts` · `dataRoute.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -967,6 +968,32 @@ with no days) keeps one 10-minute read of the site and every category and a pack
 most); `/api/market/[conditionId]/volume` keeps the site read for 10 minutes and a packed response per market (256 at
 most), with the market card's per-subject limiter (60 / 600, anonymous visitors half). Both are cacheable for 5
 minutes, since the roll-up changes once a day. Display only.
+`dataApi.ts` (2026-11-12, pure rules in `dataApiRules.ts`, response helpers in `dataRoute.ts`) is the read layer of
+the data API, `/api/data/*` (G30 of the plan, api-access §23): the series the snapshot loop and the hourly loops have
+been storing, served as history, plus the board and the whale rankings. Local tables only, five reads.
+`readDataBoard` is `buildMarketsBoard` without sparklines, projected field by field into `DataMarketRow` (prices and
+spreads back from the 1/10,000 integers, 4 digits) and kept 60 seconds by the route; `sliceDataBoard` applies the
+category (case-insensitive; NULL and the empty string are `other`) and the limit. `readMarketHistory` reads one
+market's `series_market_1d` or `series_market_1h` rows by primary key, and 5-minute rows with one point lookup a slot
+(the table is clustered by `(ts, market_id)`), with one bar before the window: a bar's volume is its cumulative volume
+minus the previous consecutive bar's, `null` when that bar is missing (a gap's volume cannot be put on one bar) and 0
+when upstream revised the cumulative figure down. Hourly and daily bars carry the large-trade flow, one point lookup
+an hour on `series_flow_1h` for buckets 1–3 (whale), 4 (smart) and 5 (fresh), counting only the hours
+`series_flow_hour.through` covers completely and the hours from the market's `first_seen` hour on (before that its
+fills sit in the out-of-dictionary totals). `readSiteHistory` buckets `series_global` (the last open-interest and PUSD
+reading in each bar) and `series_flow_hour` (the five size lines, with no buy total on the $100k and $1m lines, and the
+smart and fresh layers; a sum with a `null` hour in it is `null`, since those lines were split later).
+`readCategoryHistory` sums `series_cat_1h` over subcategories, an hour at a time or each UTC day's last snapshot, and
+hourly points need one category. `readDataWhales` projects `readWhalesBoard` with score bands, tag keys and ranks.
+Every window ends at the last finished bar: market bars at the rolled hour plus one (`series_rolled_hour`), so a daily
+bar waits for its day's last hour; 5-minute rows at the newest round in `series_sweep`, which is included; site and
+category points at the last whole hour or UTC day before now. `recordedSince` is when the site started having the
+reading (`series_first_hour`, the first 5-minute row, the first global, flow-hour or category row), so a caller can
+tell a stretch nobody recorded from a quiet one. `dataApiRules.ts` holds the plans (free: daily bars, 7 days; paid:
+hourly too, 90 days; dev: 5-minute rows too, up to what is kept, `DATA_KEEP_DAYS` being the prune rules' own
+constants), the parameter parsing that answers 400 instead of falling back to a default, the 403 for an interval the
+plan does not include and the windows; it imports nothing but those constants. Display and research data only: no
+event ids, nothing reaches the score, the signals or a push.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
@@ -1364,7 +1391,15 @@ database with random condition ids; the ids, which barely compress, are about a 
 `/api/whales` (about 152 KB, 29 KB gzipped, for 100 pool wallets, the four 100-row boards and 4 weeks of whale-flow
 hours in a seeded database: roughly 0.45 KB a pool wallet, 0.22 KB a board row and 17 KB, 8 KB gzipped, for the
 flow, whose 3 × 672 hourly figures barely compress; with a 300-wallet pool it measured 223 KB, 34 KB gzipped,
-before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets), `/api/volume` (about 10.6 KB, 2.3 KB gzipped, for 77 days of the site in a seeded database: roughly 137 bytes a day, so about 55 KB, 12 KB gzipped, at the 400-day cap; a category's is the same size), `/api/market/[conditionId]/volume` (the same per day, from the market's first fill) and `/api/holdings/positions` (about 1.1 MB, 200 KB gzipped, at the 5,000-row cap for the $1k floor over 288 wallets and 399 markets in a seeded database: roughly 0.22 KB, 39 bytes gzipped, a position, with random wallet addresses that barely compress; 609 KB, 108 KB gzipped, for the 2,255 positions of the default $10k floor). `seo.ts` carries an architectural red line stated in its header: the SEO layer
+before the flow was added), `/api/oi` (about 164 KB, 35 KB gzipped, for 300 binary markets and 40 days of site-wide readings in a seeded database: roughly 0.48 KB a market with its four windows, plus 20 KB, 8 KB gzipped, for the site-wide part and its three chart series), `/api/flow` (about 565 KB, 88 KB gzipped, for the 24-hour window over 940 markets and 35 days of hours in a seeded database: roughly 0.56 KB, 74 bytes gzipped, a market with its three layers and holdings, plus 40 KB, 17 KB gzipped, for the 720 hourly cells and the daily series; 276 KB, 48 KB gzipped, for 1 hour and 596 KB, 105 KB gzipped, for 7 days) and `/api/wipeouts` (about 117 KB, 22 KB gzipped, for the 24-hour window over 151 settled markets and 33 days of records in a seeded database: roughly 0.6 KB, 98 bytes gzipped, a market with its largest loser, plus 9 KB, 1.4 KB gzipped, for the 20 largest losses and 14 KB, 5.5 KB gzipped, for the 720 hourly cells and the daily series; 694 KB, 109 KB gzipped, for 7 days over 1,092 markets), `/api/volume` (about 10.6 KB, 2.3 KB gzipped, for 77 days of the site in a seeded database: roughly 137 bytes a day, so about 55 KB, 12 KB gzipped, at the 400-day cap; a category's is the same size), `/api/market/[conditionId]/volume` (the same per day, from the market's first fill) and `/api/holdings/positions` (about 1.1 MB, 200 KB gzipped, at the 5,000-row cap for the $1k floor over 288 wallets and 399 markets in a seeded database: roughly 0.22 KB, 39 bytes gzipped, a position, with random wallet addresses that barely compress; 609 KB, 108 KB gzipped, for the 2,255 positions of the default $10k floor), and the five data API routes, which
+keep their packed responses in `createPackedCache`, a 60-second cache bounded in bytes (raw plus gzipped) that drops
+the oldest entries first and never stores one larger than the bound: `/api/data/markets` (about 96 KB, 15 KB gzipped,
+for the default 100 rows and 959 KB, 118 KB gzipped, for 1,000 in a seeded database: roughly 0.96 KB, 118 bytes gzipped,
+a row; 4 MB), `/api/data/markets/{cid}/history` (about 0.41 KB, 54 bytes gzipped, an hourly bar with its flow, so about
+0.9 MB, 117 KB gzipped, for paid's 90 days and 4 MB, 0.5 MB gzipped, for dev's 400; 16 MB), `/api/data/site` (about
+0.4 KB, 76 bytes gzipped, an hourly point, so about 3.8 MB, 0.7 MB gzipped, for dev's 400 days; 16 MB),
+`/api/data/categories` (2.3 KB, 0.7 KB gzipped, for 7 daily points of 8 categories; 4 MB) and `/api/data/whales`
+(about 136 KB, 20 KB gzipped, for 100 pool wallets and the four 100-row boards; 4 MB). `seo.ts` carries an architectural red line stated in its header: the SEO layer
 reads local SQLite only and must never trigger an upstream request, because a crawler taking thousands of pages a
 day would otherwise exhaust the same API budget the engine runs on.
 
@@ -1662,6 +1697,18 @@ big winners touch only SQLite, and big winners relays the site's 10-minute share
 history names one market, but it reads only local snapshots, so it is a read, not a lookup on demand. Every one of these responses is built from a named list of fields
 (`lib/contractViews.ts`) rather than by spreading an internal shape, and gives a score band, never a raw
 score.
+
+The data API (`/api/data/*`, §23) goes through its own gate in the same module, because there a key is optional and
+decides depth rather than access. `gateData` makes no key the free plan; a key it cannot verify (wrong, revoked, or
+its owner's membership lapsed) is a 401 instead of a silent downgrade, since a caller who believes it has 90 days of
+hourly bars and gets 7 days of daily ones has a harder bug to find than an error; a key is read as its owner's
+effective tier at the time of the request (`apiKeyOwnerPlan`: paid, or dev for the operator's dev account), the env
+token and a non-public deployment are dev. Key scopes and the realtime/delayed tier are not read: these are market
+readings, and the delay protects signals. `limitData` charges keyed callers per key (120 a minute) and anonymous ones
+per IP (30), each kind against its own site-wide bucket (600), so a crowd of anonymous callers cannot starve the keyed
+ones; the five routes share the budget. The order is gate, parameters, limit, then the cache, so a bad request costs
+no read. Responses say `Cache-Control: private, max-age=60` and vary on `Authorization` and `X-Feed-Token`, because
+the body follows the plan; their ETag leaves out `updatedAt`, so an unchanged body is a 304.
 
 The same contract is published machine-readable at `/api-docs/openapi.json` (OpenAPI 3.1), and the response
 shapes in it are not written a second time. `lib/contractResponses.ts` names each endpoint's body as a TypeScript

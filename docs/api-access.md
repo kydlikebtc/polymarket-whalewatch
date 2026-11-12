@@ -21,6 +21,11 @@
 | `/api/big-winners`               | `GET`                 | API key       | 600s  | 大赢家 × 本站读数（读物，§18）                |
 | `/api/oi-history/{cid}`          | `GET`                 | API key       | 无    | 未平仓量走势（读物，每天一次快照，§21）       |
 | `/api/event-card/{slug}`         | `GET`                 | API key       | 无    | 事件卡：一个事件的子市场并排（§22）           |
+| `/api/data/markets`              | `GET`                 | 可选 API key  | 60s   | 数据接口：总表（§23）                         |
+| `/api/data/markets/{cid}/history`| `GET`                 | 可选 API key  | 60s   | 数据接口：一个市场的 K 线与大单流向（§23）    |
+| `/api/data/site`                 | `GET`                 | 可选 API key  | 60s   | 数据接口：全站未平仓量与大单（§23）           |
+| `/api/data/categories`           | `GET`                 | 可选 API key  | 60s   | 数据接口：分品类合计（§23）                   |
+| `/api/data/whales`               | `GET`                 | 可选 API key  | 60s   | 数据接口：聪明钱池与官方盈利榜（§23）         |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
@@ -47,6 +52,7 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
+| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`                       | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号             |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`、`/api/event-card/{slug}`                            | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
@@ -54,6 +60,7 @@
 深度卡不是信号：它没有事件 id、不可被推送、也不是任何事件的折叠。它是你点名一个
 市场、我们现算一份答案。接入前请读完 §14。2026-11-03 起新增的读物与按需查询端点
 （§18–§22）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
+2026-11-12 起的数据接口（§23）是另一回事：key 可带可不带，按会员档给历史深度，不分 tier。
 
 一条跨类别的恒定承诺：
 
@@ -121,6 +128,8 @@ key 形如 `wlk_` + 32 字符 base64url。
 `401`/`403` 的响应体是 `{ "error": "<说明>" }`，没有 feed 结构。
 `/api/signals` 不做请求数限流（30s 缓存即保护）；`/api/record` 限流见 §13；
 会打上游的按需查询端点按 key 限流，超限 `429` + `Retry-After`，见 §19。
+数据接口（§23）key 可带可不带：不带按免费档给；带了就要对，错的、吊销了的、主人会员到期了的
+key 回 `401`，不会悄悄降成免费档。
 
 ---
 
@@ -1419,6 +1428,17 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-12** 新增五条**数据接口**（§23）：`GET /api/data/markets`（总表）、
+  `GET /api/data/markets/{cid}/history`（一个市场的日线 / 小时线 / 5 分钟快照：价格的开高低收、
+  这一根里的成交、流动性、价差、未平仓量，日线和小时线带大单流向）、`GET /api/data/site`（全站
+  未平仓量、PUSD、按单笔金额分档的大单）、`GET /api/data/categories`（分品类合计）、
+  `GET /api/data/whales`（聪明钱池和四张官方盈利榜，评分只给档位）。全部读本站自己攒的表，零上游。
+  key 可带可不带：不带是免费档（日线、往回 7 天），付费会员的 key 加小时线、往回 90 天，dev 的 key
+  加 5 分钟快照、本站存着的全部；带错 key 回 `401`，不会悄悄降成免费档。不带 key 按 IP 每分钟 30
+  次、带 key 按 key 每分钟 120 次，超了 `429` + `Retry-After`。OpenAPI 里这五条的 `security` 多一个
+  空对象（不带 key 也行），标签是「数据」。新路径，既有端点与字段零变更，不升版本号；`plan`、
+  市场历史的 `status` 和官方榜一行里的 `status` 是开放集。MCP server 这次不加工具。
 
 - **2026-11-10** `GET /api/display-loops`（§13）多一条 `market_snapshot`：行情快照（每 5 分钟读
   一遍 24 小时成交最大的前 1,000 个市场，喂站内新的全市场总表 `/markets`），过期线 20 分钟，
@@ -2761,3 +2781,354 @@ interface EventCard {
   增减照给、不判读法（同 §21）。
 - **本站告警**按告警里的 `conditionId` 落到子市场；`byType` 与 `total` 是全量，`recent` 只列最近
   30 条。
+
+## 23. 数据接口：总表 · 市场历史 · 全站 · 品类 · 鲸鱼排行
+
+2026-11-12 新增：本站自己攒下的行情序列——每 5 分钟一轮的前 1,000 个市场快照、由它卷出来的小时线和
+日线、每 10 分钟一次的全站未平仓量、每小时的大单桶、每个整点的分品类合计——再加上鲸鱼排行。上游
+大多只给此刻，这里给的是历史。全部读本地表，**零上游**；不是信号：没有事件 id、不推送、不进战绩。
+
+**key 可带可不带**，带了按 key 主人此刻的会员档给历史深度：
+
+| 档     | 怎么来                            | 粒度                          | 最多往回       |
+| ------ | --------------------------------- | ----------------------------- | -------------- |
+| `free` | 不带 key                          | 日线 `1d`                     | 7 天           |
+| `paid` | 付费会员的 key                    | 日线、小时线 `1h`             | 90 天          |
+| `dev`  | dev 的 key（或运营者的 env 令牌） | 日线、小时线、5 分钟快照 `5m` | 本站存着的全部 |
+
+- **本站每种粒度留多久：** 5 分钟快照 14 天，小时线 400 天，日线一直留。所以 dev 的 5 分钟快照最多
+  14 天、小时线最多 400 天；响应里的 `maxDays` 是这一档、这种粒度的上限。
+- **本站从 2026-11 才开始记录**，「90 天」要等真攒够了天数。每个历史响应带 `recordedSince`：本站从
+  什么时候开始有这种读数。在那之前的时段没有点，不是 0。
+- **档位只管历史深度和粒度。** 总表和鲸鱼排行是此刻的快照，网站上本来就公开，各档一样。不分
+  `realtime` / `delayed`、不看范围：这些是行情读数，延迟档要护着的是信号。
+- **带了 key 就要对：** 错的、吊销了的、主人会员到期了的回 `401`，不会悄悄降成免费档（以为拿到的是
+  90 天小时线、其实是 7 天日线，比报错更难查）。要了这一档拿不到的粒度回 `403`，`error` 写明要哪一档。
+  参数不对一律回 `400`，不静默回落默认值。天数超过上限截到上限，响应里的 `days` 是实际给的天数。
+- **限流：** 不带 key 按 IP 每分钟 30 次，带 key 按 key 每分钟 120 次；两种调用方各有一个全站上限
+  （每分钟 600 次），一群匿名访客用完了自己的上限，挤不掉带 key 的。五条端点共用这份预算。超了回
+  `429` + `Retry-After: 60`。
+- **缓存：** 同一份响应在服务端缓存 60 秒，`updatedAt` 是它生成的时刻。响应头
+  `Cache-Control: private, max-age=60`，按 `Authorization`、`X-Feed-Token` 两个头 `Vary`（内容跟着
+  档位走）；带 `ETag`，`If-None-Match` 对得上回 `304`。
+- 每个响应都带 `updatedAt`、`plan`（这次按哪一档给的：`free` / `paid` / `dev`，开放集）和 `notice`。
+
+```bash
+# 不带 key：总表前 10 行、一个市场近 7 天的日线
+curl -s "https://whalewatch.wired.fund/api/data/markets?limit=10" | jq '.rows[] | {title, price, volume24h}'
+curl -s "https://whalewatch.wired.fund/api/data/markets/0x…/history" | jq '.points[] | {ts, close, volume}'
+
+# 付费会员的 key：近 30 天的小时线
+curl -s -H "x-feed-token: $WHALEWATCH_KEY" \
+  "https://whalewatch.wired.fund/api/data/markets/0x…/history?interval=1h&days=30" | jq '.points | length'
+```
+
+五条端点共用的口径：
+
+- **只给已经过完的一根。** 市场的日线、小时线从小时线卷到的那一刻往前数（整点过后几分钟卷好上一个
+  小时），日线要等那一天最后一个小时卷完；5 分钟快照到最近一轮写完了的为止。全站和品类到现在之前
+  最后一个整点（日线是 UTC 0 点）为止。窗口是 `window.from` 到 `window.to`，含头不含尾。
+- **时间都是 unix 秒，UTC。** 一根的 `ts` 是它的起点；日线的起点是 UTC 0 点。
+- **价格是第一个结果的，0–1**（`outcome0` 是它的名字）；价差同样是 0–1。涨跌是价格差：`0.042` 是涨了
+  4.2 个百分点。
+- **「这一根里的成交」是累计成交和前一根相减。** 前一根没有（本站那会儿没拍到这个市场，或者它就是
+  第一根）是 `null`，不是 0：一段空档里的量不能算到一根上。上游偶尔把累计成交往回改一点，减出负数记 0。
+- **大单流向只加读全了的小时**（这一小时的成交窗口完整盖住了整个小时），每一根的 `flow.hours` 写明
+  加了几个，一个都没有是 `null`。这个市场第一次进行情快照之前的那几个小时，它的成交合在「字典外合计」
+  里分不出来，不算。买卖说的都是主动成交（吃单）那一方；`net` 朝第一个结果：买第一个、卖第二个算
+  流进，反过来算流出。`smart`（聪明钱池里、不是做市商的钱包）和 `fresh`（第一笔活动距这笔成交不到
+  7 天的钱包）是 `whale` 的两个子集，不能和它相加。
+- **没有读数是 `null`，不是 0。**
+
+### `GET /api/data/markets`
+
+行情快照最新一轮的前 1,000 个市场（按 24 小时成交排），站内 `/markets` 读的同一份。
+
+| 参数       | 说明                                                                    |
+| ---------- | ----------------------------------------------------------------------- |
+| `category` | 只要这个一级品类的市场；不分大小写，没有品类的叫 `other`（1–80 个字）   |
+| `limit`    | 最多给几行，1–1000，默认 100                                            |
+
+```typescript
+interface DataMarkets {
+  updatedAt: number;
+  plan: string; // free / paid / dev —— 开放集
+  asOf: number | null; // 最新一轮快照的时刻；一轮都没有为 null
+  stale: boolean; // 最新一轮超过 20 分钟没更新（引擎停着或上游出问题）
+  partial: boolean; // 最近一轮没读完，表里可能缺一截
+  recordedSince: number | null; // 本站从哪个小时开始有小时线
+  priceRefs: {
+    change5m: number | null; // 5 分钟、30 分钟、4 小时的涨跌各是和哪一轮快照比的
+    change30m: number | null; // 那一轮没拍到为 null（这一列整列是 null）
+    change4h: number | null;
+  };
+  whaleWindowHours: number; // 24：大单那几列看近几个整点小时
+  whaleMinUsd: number; // 2000：单笔多少美元起
+  whaleHoursRead: number; // 那几个整点小时里读全了几个
+  smartAt: number | null; // 聪明钱持仓快照的时刻；没有或超过 3 小时没更新为 null
+  total: number; // 符合 category 的市场一共几个（limit 截之前）
+  category: string | null; // 回显
+  limit: number; // 回显
+  rows: {
+    conditionId: string;
+    rank: number; // 这一轮里按 24h 成交排第几（1 起）
+    slug: string | null;
+    title: string | null;
+    eventSlug: string | null;
+    eventTitle: string | null;
+    category: string | null; // 一级、二级品类；没有为 null
+    subcategory: string | null;
+    outcome0: string | null;
+    outcome1: string | null;
+    price: number | null; // 第一个结果的价格
+    spread: number | null;
+    change5m: number | null; // 5 分钟、30 分钟、4 小时：本站两轮快照相减
+    change30m: number | null;
+    change1h: number | null; // 1 小时、24 小时、7 天：gamma 给的
+    change4h: number | null;
+    change24h: number | null;
+    change7d: number | null;
+    volume24h: number | null; // 美元
+    volume7d: number | null;
+    volumeTotal: number | null; // 累计成交
+    liquidity: number | null;
+    oi: number | null; // 这个市场的未平仓量（成交前 500 名每小时读一次）；读数超过 2.5 小时为 null
+    oiAt: number | null;
+    oiChange1h: number | null; // 相对 1、4、24 小时前那一根小时线上的读数（0.12 = +12%）
+    oiChange4h: number | null;
+    oiChange24h: number | null;
+    eventOi: number | null; // 所属事件的未平仓量、24h 成交（gamma 给的）
+    eventVolume24h: number | null;
+    whaleNet24h: number | null; // 近 24 个整点小时单笔 ≥$2k 主动成交的净流向（正 = 流向第一个结果）
+    whaleGross24h: number | null; // 同一批的买卖合计
+    whaleFills24h: number | null; // 同一批的笔数
+    whaleHours: number; // 上面三个数覆盖了几个整点小时；为 0 时三个都是 null
+    smartWallets0: number | null; // 聪明钱池押第一个、第二个结果的钱包数和仓位市值
+    smartUsd0: number | null; // 快照旧了为 null；两边仓位差不多大的对冲钱包不算
+    smartWallets1: number | null;
+    smartUsd1: number | null;
+    endTs: number | null;
+    startTs: number | null;
+    negRisk: boolean;
+    shortWindow: boolean; // 5 分钟、15 分钟、整点涨跌这类短周期盘：本站不存它们的历史
+    umaStatus: string | null;
+  }[];
+  notice: string;
+}
+```
+
+### `GET /api/data/markets/{cid}/history`
+
+一个市场的 K 线：日线、小时线或 5 分钟快照。`cid` 格式不对回 `400`；本站没有这个市场的序列（从没进过
+行情快照的前 1,000，或者是短周期盘）不是错误，回 `200`、`status: "none"`、`points` 为空。
+
+| 参数       | 说明                                                                          |
+| ---------- | ----------------------------------------------------------------------------- |
+| `interval` | `1d`（默认）/ `1h` / `5m`；这一档拿不到回 `403`                               |
+| `days`     | 往回几天，正整数，默认 7；超过这一档、这种粒度的上限截到上限（见上面的分档表） |
+
+```typescript
+interface DataMarketHistory {
+  updatedAt: number;
+  plan: string;
+  interval: string; // 回显：1d / 1h / 5m
+  days: number; // 实际给的天数
+  maxDays: number; // 这一档、这种粒度最多几天
+  conditionId: string; // 小写
+  status: string; // ok / none —— 开放集
+  title: string | null;
+  slug: string | null;
+  eventSlug: string | null;
+  outcome0: string | null;
+  outcome1: string | null;
+  endTs: number | null;
+  firstSeen: number | null; // 这个市场第一次进行情快照的时刻
+  window: { from: number; to: number } | null; // 本站还没卷出过这种粒度为 null
+  recordedSince: number | null; // 本站从什么时候开始有这种粒度（全站，不是这个市场）
+  points: {
+    ts: number; // 这一根的起点
+    open: number | null; // 第一个结果的价格；5 分钟快照的四个价是同一个读数
+    high: number | null;
+    low: number | null;
+    close: number | null;
+    volume: number | null; // 这一根里的成交（美元）：累计成交和前一根相减；没有前一根为 null
+    volumeTotal: number | null; // 这一根结束时的累计成交
+    liquidity: number | null; // 这一根里最后一个读数
+    spread: number | null;
+    oi: number | null; // 未平仓量（美元，这一根里最后一次读数；只有成交前 500 名有）；5 分钟快照为 null
+    readings: number; // 这一根里几个 5 分钟读数（小时线满 12，日线满 288，5 分钟快照是 1）
+    flow: {
+      hours: number; // 加了几个读全了的整点小时（小时线是 1，日线最多 24）
+      whale: FlowSide; // 单笔 $2,000 以上的全部
+      smart: FlowSide; // 其中聪明钱池里的钱包
+      fresh: FlowSide; // 其中新钱包
+    } | null; // 一个读全了的小时都没有，或 5 分钟快照，为 null
+  }[]; // 按 ts 升序；本站没拍到这个市场的那几根没有这一项
+  notice: string;
+}
+
+interface FlowSide {
+  buy0: number; // 主动买入、卖出第一个结果（美元）
+  sell0: number;
+  buy1: number; // 主动买入、卖出第二个结果
+  sell1: number;
+  fills: number; // 笔数
+  net: number; // buy0 + sell1 − sell0 − buy1：正 = 钱流向第一个结果
+}
+```
+
+- **小时线的一根**是那个整点小时里的 5 分钟读数（满的是 12 个）；**日线的一根**是那一天的小时线卷起来的。
+  `readings` 少，说明那段时间这个市场掉出了前 1,000，或者引擎停过。
+- **未平仓量**是逐小时那条循环读的（成交前 500 名），小时线上是那个小时的读数，日线上是那一天最后一次。
+
+### `GET /api/data/site`
+
+全站读数：全站未平仓量（`/v2/oi` 的全站行）和 PUSD 总量，每 10 分钟读一次；全站大单按单笔金额分的
+五条线（$2,000、$10,000、$50,000、$100,000、$1,000,000），和聪明钱、新钱包两层。大单是全部市场的，连
+没进过前 1,000 的小市场和短周期盘都在。只有日线和小时线。
+
+| 参数       | 说明                                            |
+| ---------- | ----------------------------------------------- |
+| `interval` | `1d`（默认）/ `1h`；`5m` 回 `400`               |
+| `days`     | 同市场历史                                      |
+
+```typescript
+interface DataSite {
+  updatedAt: number;
+  plan: string;
+  interval: string;
+  days: number;
+  maxDays: number;
+  window: { from: number; to: number };
+  recordedSince: { oi: number | null; flow: number | null }; // 本站从什么时候开始有全站读数、大单小时读数
+  points: {
+    ts: number;
+    oi: number | null; // 全站未平仓量（美元）：这一根里最后一次读数
+    pusd: number | null; // PUSD 总量（美元）：同上
+    flow: {
+      hours: number; // 加了几个读全了的整点小时
+      lines: {
+        minUsd: number; // 2000 / 10000 / 50000 / 100000 / 1000000
+        fills: number | null; // 单笔不小于 minUsd 的主动成交笔数、金额（美元）
+        usd: number | null;
+        buy: number | null; // 其中主动买入的金额，卖出 = usd − buy；$100,000、$1,000,000 两条不记，为 null
+      }[];
+      smart: { fills: number | null; usd: number | null; buy: number | null }; // 聪明钱池里的钱包，单笔 ≥$2k
+      fresh: { fills: number | null; usd: number | null; buy: number | null }; // 新钱包，单笔 ≥$2k
+    } | null; // 一个读全了的小时都没有为 null
+  }[]; // 按 ts 升序；未平仓量和大单都没有的那几根没有这一项
+  notice: string;
+}
+```
+
+- **一条线在某一根里是 `null`：** 这一根里有一个小时没分出这条线。$100,000、$1,000,000 两条是后来才加的，
+  加之前的小时是 `null`（不知道，不是 0）。
+- 全站的大单不分市场、不分结果，所以只有买入和金额，没有朝哪一边的净流向。
+
+### `GET /api/data/categories`
+
+每个整点拍的分品类合计：当时行情快照里的市场，一级品类下面的二级品类加在一起。日线读每一天最后拍的
+那一张。
+
+| 参数       | 说明                                                                       |
+| ---------- | -------------------------------------------------------------------------- |
+| `interval` | `1d`（默认）/ `1h`；**`1h` 要先给 `category`**（一次给全部品类的小时线太大） |
+| `days`     | 同市场历史                                                                 |
+| `category` | 只要这个一级品类；不分大小写，没有品类的叫 `other`                         |
+
+```typescript
+interface DataCategories {
+  updatedAt: number;
+  plan: string;
+  interval: string;
+  days: number;
+  maxDays: number;
+  category: string | null; // 回显
+  window: { from: number; to: number };
+  recordedSince: number | null; // 本站从什么时候开始拍分品类合计
+  categories: {
+    category: string; // 品类名；没有品类的市场合在 other 里
+    points: {
+      ts: number; // 这一根的起点
+      at: number; // 读的是哪个整点拍的那一张
+      markets: number;
+      events: number;
+      volume24h: number | null; // 24h 成交、流动性的合计（美元）
+      liquidity: number | null;
+      oi: number | null; // 事件未平仓量之和（同一个事件只算一次）；一个都没有读数为 null
+    }[];
+  }[]; // 按最后一个点的 24h 成交从大到小
+  notice: string;
+}
+```
+
+- 合计的是**那一刻在快照里的市场**：一个品类的市场掉出前 1,000，它的成交就不在里面了。和网站
+  `/category` 页「较 24 小时前」比的是同一张表。
+- 这个整点没拍到（那段时间一轮完整的快照都没有）就没有这一点，不拿晚了的读数补。
+
+### `GET /api/data/whales`
+
+聪明钱池里的钱包和四张官方盈利榜（日、周、月、全部），站内 `/whales` 读的同一份。评分只给档位（§14）。
+
+| 参数    | 说明                                    |
+| ------- | --------------------------------------- |
+| `limit` | 池子和每张榜最多给几行，1–1000，默认 100 |
+
+```typescript
+interface DataWhales {
+  updatedAt: number;
+  plan: string;
+  limit: number; // 回显
+  poolTotal: number; // 池里一共几个钱包（limit 截之前）
+  pool: {
+    address: string; // 小写
+    name: string | null;
+    isWhitelist: boolean;
+    scoreBand: string | null; // high ≥ 80 / mid ≥ 60 / low —— 开放集
+    pnl7d: number | null; // 近 7 天、近 30 天的盈亏（美元）
+    pnl30d: number | null;
+    netPnl: number | null; // 已实现盈亏（按成交价，未扣手续费）
+    economicPnl: number | null; // 全口径盈亏
+    winRate: number | null;
+    roi: number | null;
+    settled: number | null; // 已结算的市场数；没有战绩读数为 null
+    isMarketMaker: boolean;
+    statsAt: number | null; // 盈亏、胜率那一次读数的时刻
+    exposure: number | null; // 还开着的仓的现值合计；持仓快照里没有这个钱包为 null
+    exposureFull: boolean; // false 时 exposure 是下限
+    positions: number;
+    mainCategory: string | null; // 现值最大的品类和它占的份额（0–1）
+    mainCategoryShare: number | null;
+    tags: string[]; // 标签的键：whitelist、bot、src:…、ch:… —— 开放集
+    ranks: { day: number | null; week: number | null; month: number | null; all: number | null }; // 在官方榜上的名次
+  }[]; // 按评分从高到低，同分按已实现盈亏
+  boards: {
+    day: WhaleBoard;
+    week: WhaleBoard;
+    month: WhaleBoard;
+    all: WhaleBoard;
+  };
+  holdingsAt: number | null; // 持仓快照的时刻
+  holdingsStale: boolean; // 持仓快照超过 3 小时没更新：敞口和主攻品类是旧的
+  boardsOkAt: number | null; // 官方榜最近一次读到的时刻
+  notice: string;
+}
+
+interface WhaleBoard {
+  readAt: number | null; // 这张榜读到的时刻；还没读到过为 null
+  stale: boolean; // 读到过，但超过 40 分钟没再读到
+  rows: {
+    rank: number;
+    address: string;
+    name: string | null;
+    pnl: number; // 这段时间的盈亏（美元）
+    volume: number | null; // 这段时间的成交，单位是份数，不是美元
+    status: string; // 本站怎么看这个钱包：whitelist / pool / candidate / none —— 开放集
+    scoreBand: string | null;
+    isMarketMaker: boolean;
+    exposure: number | null; // 池内钱包才有
+    exposureFull: boolean;
+    mainCategory: string | null;
+  }[];
+}
+```

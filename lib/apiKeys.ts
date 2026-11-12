@@ -2,7 +2,7 @@
 // 不了 "node:" scheme,裸内置名在 webpack 与 turbopack 都工作。
 import { createHash, randomBytes } from "crypto";
 import type { DB } from "./db";
-import { ensureDevUser, getUser } from "./users";
+import { ensureDevUser, getUser, type Plan } from "./users";
 import { effectiveTierFor, entitlementFor } from "./planEntitlements";
 
 // 对外信号批次 2:多租户只读密钥。
@@ -94,6 +94,28 @@ export function getApiKeyAccessById(
     tier: row.tier === "realtime" && tier !== "free" ? "realtime" : "delayed",
     busTypes: parseBusTypes(row.bus_types),
   };
+}
+
+/**
+ * 这把 key 的主人此刻算哪一档(到期感知,effectiveTierFor)。数据接口(docs/api-access.md
+ * §23)按它给历史深度。key 已吊销、没有主人、主人被停用是 null。只读:不碰 last_used_at
+ * (那是 verifyApiKey 的事,调这个之前它已经核过一次 key 了)。
+ */
+export function apiKeyOwnerPlan(
+  db: DB,
+  id: number,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): Plan | null {
+  const row = db
+    .prepare(
+      "SELECT owner_user_id FROM api_keys WHERE id = ? AND revoked_at IS NULL",
+    )
+    .get(id) as { owner_user_id: number | null } | undefined;
+  if (!row || row.owner_user_id == null) return null;
+  const owner = getUser(db, row.owner_user_id);
+  if (!owner || owner.status !== "active") return null;
+  const tier = effectiveTierFor(owner, nowSec);
+  return tier === "anon" ? "free" : tier;
 }
 
 /** Verify revocation, current owner status and current entitlement at every read. */

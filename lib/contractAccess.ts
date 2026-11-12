@@ -1,9 +1,11 @@
 import {
   guardExpensive,
+  isPublicDeployment,
   type EnvLike,
   type ExpensiveLimits,
 } from "./apiGuard";
-import { keyAllows } from "./apiKeys";
+import { apiKeyOwnerPlan, keyAllows } from "./apiKeys";
+import { DATA_RATE, type DataPlan } from "./dataApiRules";
 import type { DB } from "./db";
 import { checkFeedAccess, type FeedAccess } from "./feedAuth";
 
@@ -108,3 +110,93 @@ export function gateContract(
 /** 地址与市场 id 的格式闸(与站内路由同一套正则)。 */
 export const CONDITION_ID_RE = /^0x[0-9a-fA-F]{64}$/;
 export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+// ---------------------------------------------------------------- 数据接口(§23)
+//
+// 数据接口(2026-11-12,Coinglass 方向第四期 G30)是另一种门:key 可带可不带。
+//   1. 不带 key 是免费档(免费账户本来就不发 key),按 IP 限流,和公开端点一样;
+//   2. 带了 key 就要对:对不上(错的、吊销了的、主人会员到期了的)回 401,不悄悄降成
+//      免费档 —— 订阅方以为拿到的是 90 天小时线、其实是 7 天日线,比报错更难查;
+//   3. 对上了的 key 按主人此刻的会员档给历史深度(apiKeyOwnerPlan,到期感知),按 key
+//      限流;env 令牌(SIGNAL_FEED_TOKEN)和本地开发是 dev 档;
+//   4. 不看范围、不分 realtime / delayed:这些是网站上本来就公开的行情读数,延迟档要护着
+//      的是信号。
+// 限流放在参数校验之后(lib/dataApiRules 的 DATA_RATE):不带 key 和带 key 的各有一个
+// 全站上限,一群匿名访客用完了自己的上限,挤不掉付费的 key。
+
+export interface DataCaller {
+  plan: DataPlan;
+  /** api_keys 的行号;不带 key、env 令牌和本地开发是 null。 */
+  keyId: number | null;
+  /** 带了 key(含 env 令牌):按 key 限流,走 key 的那个全站上限。 */
+  keyed: boolean;
+}
+
+export type DataGate =
+  | { ok: true; caller: DataCaller }
+  | { ok: false; response: Response };
+
+/** 带了 key 却对不上时的说明。 */
+export const DATA_BAD_KEY_ERROR =
+  "API key 无效、已吊销或会员已到期（x-feed-token 或 Bearer）；不带 key 按免费档给（日线、近 7 天）";
+
+export function gateData(
+  req: Request,
+  db: DB,
+  env: EnvLike = process.env,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): DataGate {
+  if (!isPublicDeployment(env)) {
+    return { ok: true, caller: { plan: "dev", keyId: null, keyed: false } };
+  }
+  const provided = (
+    req.headers.get("x-feed-token") ??
+    (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "")
+  ).trim();
+  if (!provided) {
+    return { ok: true, caller: { plan: "free", keyId: null, keyed: false } };
+  }
+  const bad: DataGate = {
+    ok: false,
+    response: Response.json({ error: DATA_BAD_KEY_ERROR }, { status: 401 }),
+  };
+  const access = checkFeedAccess(req, db, env, nowSec);
+  if (!access.ok) return bad;
+  if (access.keyId == null) {
+    return { ok: true, caller: { plan: "dev", keyId: null, keyed: true } };
+  }
+  const plan = apiKeyOwnerPlan(db, access.keyId, nowSec);
+  if (plan == null) return bad;
+  return { ok: true, caller: { plan, keyId: access.keyId, keyed: true } };
+}
+
+/** 数据接口的限流:超了回 429 + Retry-After,没超是 null。本地开发不限。 */
+export function limitData(
+  req: Request,
+  caller: DataCaller,
+  env: EnvLike = process.env,
+): Response | null {
+  const rate = caller.keyed ? DATA_RATE.key : DATA_RATE.anon;
+  const subject = caller.keyed
+    ? {
+        key: caller.keyId != null ? `apikey:${caller.keyId}` : "feed-token",
+        limit: rate.perSubject,
+      }
+    : undefined;
+  const limited = guardExpensive(
+    req,
+    rate.route,
+    { perIp: rate.perSubject, global: rate.global },
+    {},
+    env,
+    subject,
+  );
+  if (!limited) return null;
+  return Response.json(
+    { error: "rate limited — retry after the Retry-After seconds" },
+    {
+      status: 429,
+      headers: { "retry-after": String(CONTRACT_RETRY_AFTER_SEC) },
+    },
+  );
+}

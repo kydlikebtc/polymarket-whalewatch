@@ -42,6 +42,11 @@ const TAGS: Record<OperationTag, { name: string; description: string }> = {
     description:
       "本站榜单背后的研究数据(§18、§20、§21),realtime 专属,不是信号。",
   },
+  data: {
+    name: "数据",
+    description:
+      "本站自己攒的行情序列(§23):总表、市场历史、全站、品类、鲸鱼排行。key 可带可不带,带了按会员档给历史深度;零上游;不是信号。",
+  },
   public: {
     name: "公开端点",
     description: "无需 key(§13)。限流按 IP。",
@@ -112,7 +117,13 @@ function operation(op: OperationSpec, base: string): Json {
     summary: op.summary,
     description: op.description,
     externalDocs: { url: `${base}/api-docs#${encodeURI(op.anchor)}` },
-    security: op.auth === "key" ? [{ feedToken: [] }, { bearer: [] }] : [],
+    security:
+      op.auth === "key"
+        ? [{ feedToken: [] }, { bearer: [] }]
+        : op.auth === "optional"
+          ? // 空对象 = 不带 key 也行(OpenAPI 3.1 的写法)。
+            [{}, { feedToken: [] }, { bearer: [] }]
+          : [],
   };
   if (op.params?.length) {
     out.parameters = op.params.map((p) => ({

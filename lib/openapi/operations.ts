@@ -1,5 +1,18 @@
 import { COMBO_MIN_CHOICES, COMBO_STATUS_FILTERS } from "../comboRules";
 import {
+  DATA_CATEGORY_INTERVALS,
+  DATA_CATEGORY_MAX_LEN,
+  DATA_DEFAULT_DAYS,
+  DATA_MARKET_INTERVALS,
+  DATA_MARKETS_DEFAULT_LIMIT,
+  DATA_MARKETS_MAX_LIMIT,
+  DATA_MAX_DAYS_PARAM,
+  DATA_SITE_INTERVALS,
+  DATA_WHALES_DEFAULT_LIMIT,
+  DATA_WHALES_MAX_LIMIT,
+  type DataInterval,
+} from "../dataApiRules";
+import {
   DEFAULT_MIN_WALLETS,
   DEFAULT_MOVE_MIN_USD,
   DEFAULT_MOVE_WINDOW,
@@ -23,7 +36,12 @@ import {
 // 账号端点(§17,浏览器会话 cookie)和可嵌入的 HTML 卡片(/embed/*)不进这份描述:
 // 前者不是 API key 的接入面,后者不是 JSON。
 
-export type OperationTag = "signals" | "lookups" | "readings" | "public";
+export type OperationTag =
+  | "signals"
+  | "lookups"
+  | "readings"
+  | "data"
+  | "public";
 
 /** 除 200 外,一个端点可能回的状态码。 */
 export type ErrorStatus = 400 | 401 | 403 | 404 | 429 | 500 | 502 | 503;
@@ -44,8 +62,8 @@ export interface OperationSpec {
   description: string;
   /** docs/api-access.md 里讲这条端点的小节在 /api-docs 上的锚点。 */
   anchor: string;
-  /** key = 要 API key;public = 公开。 */
-  auth: "key" | "public";
+  /** key = 要 API key;optional = 可带可不带(数据接口,§23);public = 公开。 */
+  auth: "key" | "optional" | "public";
   params?: ParamSpec[];
   /** 200 的响应体:lib/contractResponses 导出的类型名;csv = text/csv。 */
   ok: string;
@@ -114,6 +132,49 @@ const READING =
 const sharedCache = (ttl: string) =>
   `上游数据经全站一份 ${ttl}的短缓存转述,订阅方再多,上游开销也不涨;最多晚一个缓存周期。`;
 const REALTIME_ONLY = "要 realtime tier(此刻的快照,回不到 30 分钟前)。";
+
+// 数据接口(§23)的参数:非法值一律回 400,不静默回落(与上面 choice 的约定不同)。
+const DATA_NOTE =
+  "数据接口:读本站自己攒的行情序列,零上游;key 可带可不带,带了按会员档给历史深度(§23)。不是信号。";
+const dataInterval = (
+  offered: readonly DataInterval[],
+  extra = "",
+): ParamSpec => ({
+  name: "interval",
+  in: "query",
+  description: `粒度:1d 日线 / 1h 小时线 / 5m 5 分钟快照(这条端点给 ${offered.join("、")})。不认识回 400;这一档拿不到回 403,error 写明要哪一档。${extra}`,
+  schema: { type: "string", enum: [...offered], default: "1d" },
+});
+const dataDays: ParamSpec = {
+  name: "days",
+  in: "query",
+  description:
+    "往回几天。不是正整数回 400;超过这一档、这种粒度的上限截到上限,实际天数在响应的 days 里回显(上限是 maxDays)。",
+  schema: {
+    type: "integer",
+    minimum: 1,
+    maximum: DATA_MAX_DAYS_PARAM,
+    default: DATA_DEFAULT_DAYS,
+  },
+};
+const dataLimit = (dflt: number, max: number, what: string): ParamSpec => ({
+  name: "limit",
+  in: "query",
+  description: `${what}不是 1–${max} 的整数回 400。`,
+  schema: { type: "integer", minimum: 1, maximum: max, default: dflt },
+});
+const dataCategory = (what: string): ParamSpec => ({
+  name: "category",
+  in: "query",
+  description: `${what}不分大小写;没有品类的市场叫 other。去掉首尾空白后为空或超过 ${DATA_CATEGORY_MAX_LEN} 个字回 400。`,
+  schema: { type: "string", minLength: 1, maxLength: DATA_CATEGORY_MAX_LEN },
+});
+const DATA_ERROR_NOTES: Partial<Record<ErrorStatus, string>> = {
+  400: "参数不对。数据接口的参数非法时一律回 400,不静默回落默认值。",
+  401: "带了 key 却对不上(错的、已吊销,或主人的会员已到期)。不带 key 不会 401:按免费档给。",
+  403: "这一档拿不到要的粒度,error 写明要哪一档。",
+  429: "超了每分钟预算(不带 key 按 IP,带 key 按 key),或全站上限。按 Retry-After 退避。",
+};
 
 export const OPERATIONS: OperationSpec[] = [
   // ---------------------------------------------------------------- 信号
@@ -382,6 +443,98 @@ export const OPERATIONS: OperationSpec[] = [
     params: [cidPath],
     ok: "OiHistoryResponse",
     errors: [400, 401, 403, 500],
+  },
+
+  // ---------------------------------------------------------------- 数据接口
+  {
+    path: "/api/data/markets",
+    operationId: "getDataMarkets",
+    tag: "data",
+    summary: "总表:行情快照最新一轮的市场",
+    description: `${DATA_NOTE}此刻的快照,各档一样(只是限流不同)。60 秒缓存。`,
+    anchor: "get-apidatamarkets",
+    auth: "optional",
+    params: [
+      dataCategory("只要这个一级品类的市场。"),
+      dataLimit(
+        DATA_MARKETS_DEFAULT_LIMIT,
+        DATA_MARKETS_MAX_LIMIT,
+        "最多给几行(按 24h 成交排)。",
+      ),
+    ],
+    ok: "DataMarketsResponse",
+    errors: [400, 401, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/markets/{conditionId}/history",
+    operationId: "getDataMarketHistory",
+    tag: "data",
+    summary: "市场历史:一个市场的 K 线、成交、未平仓量和大单流向",
+    description: `${DATA_NOTE}只给已经过完的那几根。这个市场本站没有序列不是错误:回 200、status 为 none、points 为空。60 秒缓存。`,
+    anchor: "get-apidatamarketscidhistory",
+    auth: "optional",
+    params: [cidPath, dataInterval(DATA_MARKET_INTERVALS), dataDays],
+    ok: "DataMarketHistoryResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/site",
+    operationId: "getDataSite",
+    tag: "data",
+    summary: "全站:未平仓量、PUSD 和按单笔金额分档的大单",
+    description: `${DATA_NOTE}到现在之前最后一根过完的为止。60 秒缓存。`,
+    anchor: "get-apidatasite",
+    auth: "optional",
+    params: [dataInterval(DATA_SITE_INTERVALS), dataDays],
+    ok: "DataSiteResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/categories",
+    operationId: "getDataCategories",
+    tag: "data",
+    summary: "品类:每个整点拍的分品类合计",
+    description: `${DATA_NOTE}到现在之前最后一根过完的为止。60 秒缓存。`,
+    anchor: "get-apidatacategories",
+    auth: "optional",
+    params: [
+      dataInterval(
+        DATA_CATEGORY_INTERVALS,
+        "1h 要先给 category(一次给全部品类的小时线太大)。",
+      ),
+      dataDays,
+      dataCategory("只要这个一级品类。"),
+    ],
+    ok: "DataCategoriesResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
+  },
+  {
+    path: "/api/data/whales",
+    operationId: "getDataWhales",
+    tag: "data",
+    summary: "鲸鱼排行:聪明钱池和四张官方盈利榜",
+    description: `${DATA_NOTE}此刻的快照,各档一样(只是限流不同)。评分只给档位(§14)。60 秒缓存。`,
+    anchor: "get-apidatawhales",
+    auth: "optional",
+    params: [
+      dataLimit(
+        DATA_WHALES_DEFAULT_LIMIT,
+        DATA_WHALES_MAX_LIMIT,
+        "池子和每张榜最多给几行。",
+      ),
+    ],
+    ok: "DataWhalesResponse",
+    errors: [400, 401, 429, 500],
+    retryAfter: true,
+    errorNotes: DATA_ERROR_NOTES,
   },
 
   // ---------------------------------------------------------------- 公开端点

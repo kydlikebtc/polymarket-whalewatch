@@ -2,9 +2,11 @@ import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   acceptsGzip,
+  createPackedCache,
   etagMatches,
   packJson,
   packedResponse,
+  type PackedJson,
 } from "./packedJson";
 
 const req = (headers: Record<string, string> = {}) =>
@@ -140,5 +142,102 @@ describe("packedResponse", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(body);
+  });
+
+  it("另给了 Vary(任何大小写):并在 Accept-Encoding 后面,不顶掉它", async () => {
+    const keyed = {
+      "Cache-Control": "private, max-age=60",
+      vary: "X-Feed-Token",
+    };
+    const ok = packedResponse(
+      req({ "accept-encoding": "gzip" }),
+      packed,
+      keyed,
+    );
+    expect(ok.headers.get("vary")).toBe("Accept-Encoding, X-Feed-Token");
+    expect(ok.headers.get("cache-control")).toBe("private, max-age=60");
+    const notModified = packedResponse(
+      req({ "if-none-match": packed.etag }),
+      packed,
+      keyed,
+    );
+    expect(notModified.status).toBe(304);
+    expect(notModified.headers.get("vary")).toBe(
+      "Accept-Encoding, X-Feed-Token",
+    );
+  });
+});
+
+describe("createPackedCache", () => {
+  // 一份 n 字节上下的响应(原文 + 压过的),内容按 tag 区分。
+  const sized = (tag: string, n: number): PackedJson =>
+    packJson({ tag, pad: "x".repeat(n) });
+  const bytesOf = (p: PackedJson) => p.json.length + p.gzip.length;
+
+  it("60 秒内同一个 key 只算一次,过了重算", () => {
+    const cached = createPackedCache(1_000_000, 60_000);
+    let loads = 0;
+    const load = () => {
+      loads += 1;
+      return sized(`v${loads}`, 10);
+    };
+    const first = cached("a", load, 0);
+    expect(cached("a", load, 59_999)).toBe(first);
+    expect(loads).toBe(1);
+    const second = cached("a", load, 60_000);
+    expect(second).not.toBe(first);
+    expect(loads).toBe(2);
+  });
+
+  it("按字节封顶:放不下先丢最早放进去的", () => {
+    const one = bytesOf(sized("a", 1000));
+    const cached = createPackedCache(one * 2 + 10, 60_000);
+    let loads = 0;
+    const load = (tag: string) => () => {
+      loads += 1;
+      return sized(tag, 1000);
+    };
+    cached("a", load("a"), 0);
+    cached("b", load("b"), 1);
+    cached("c", load("c"), 2); // a 被挤掉
+    expect(loads).toBe(3);
+    cached("b", load("b"), 3);
+    cached("c", load("c"), 4);
+    expect(loads).toBe(3);
+    cached("a", load("a"), 5);
+    expect(loads).toBe(4);
+  });
+
+  it("比上限还大的一份照样返回,但不留(也不挤掉别的)", () => {
+    const small = bytesOf(sized("s", 10));
+    const cached = createPackedCache(small * 3, 60_000);
+    let loads = 0;
+    const load = (n: number) => () => {
+      loads += 1;
+      return sized(`n${n}`, n);
+    };
+    cached("small", load(10), 0);
+    const big = cached("big", load(100_000), 1);
+    expect(JSON.parse(big.json.toString("utf8")).pad).toHaveLength(100_000);
+    cached("big", load(100_000), 2);
+    expect(loads).toBe(3);
+    cached("small", load(10), 3);
+    expect(loads).toBe(3);
+  });
+
+  it("过期的不占地方:新放进来的时候先清掉", () => {
+    const one = bytesOf(sized("a", 1000));
+    const cached = createPackedCache(one * 2 + 10, 60_000);
+    let loads = 0;
+    const load = (tag: string) => () => {
+      loads += 1;
+      return sized(tag, 1000);
+    };
+    cached("a", load("a"), 0);
+    cached("b", load("b"), 50_000);
+    // a 过期了;c 进来时先清掉 a,b 不用被挤掉。
+    cached("c", load("c"), 70_000);
+    cached("b", load("b"), 70_001);
+    expect(loads).toBe(3);
   });
 });

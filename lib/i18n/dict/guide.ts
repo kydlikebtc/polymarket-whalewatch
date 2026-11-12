@@ -482,6 +482,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Two signal-bus event lines (raw events / strategy events) plus collapsed views; tiered API keys (realtime/delayed) with scope control.",
   "HMAC 签名 webhook 推送、每日摘要存证链、公开 CSV 数据集（CC BY 4.0）、MCP server（npm run mcp）、机读版 OpenAPI 3.1（/api-docs/openapi.json）。":
     "HMAC-signed webhook delivery, the daily digest evidence chain, the public CSV dataset (CC BY 4.0), an MCP server (npm run mcp), and a machine-readable OpenAPI 3.1 description (/api-docs/openapi.json).",
+  "数据接口（§23）：本站攒下的行情历史，key 可带可不带——免费日线 7 天、付费小时线 90 天、dev 5 分钟快照。":
+    "The data API (§23): the market history this site has collected, with the key optional — daily bars for 7 days free, hourly bars for 90 days paid, 5-minute snapshots for dev.",
   "先读 /api-docs 的端点总览与可靠性承诺表；令牌在 /manage 签发；webhook 配好后用测试事件验签。":
     "Start with the endpoint overview and reliability-promise table on /api-docs; keys are issued in /manage; after wiring a webhook, verify the signature with a test event.",
   "推荐消费模式「事件做触发、视图做渲染」——把每条共识升级事件当独立信号计数是唯一的坑（一个组会被数成多个）。":

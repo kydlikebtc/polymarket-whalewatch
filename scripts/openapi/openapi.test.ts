@@ -126,17 +126,25 @@ describe("文档自身的结构", () => {
     }
   });
 
-  it("要 key 的端点带两种鉴权写法,公开端点明确不要", () => {
+  it("要 key 的端点带两种鉴权写法,可选 key 的还能不带,公开端点明确不要", () => {
     for (const op of OPERATIONS) {
       const sec = DOC.paths[op.path].get.security;
       expect(sec, op.path).toEqual(
-        op.auth === "key" ? [{ feedToken: [] }, { bearer: [] }] : [],
+        op.auth === "key"
+          ? [{ feedToken: [] }, { bearer: [] }]
+          : op.auth === "optional"
+            ? [{}, { feedToken: [] }, { bearer: [] }]
+            : [],
       );
       const statuses = Object.keys(DOC.paths[op.path].get.responses);
       if (op.auth === "key") {
         expect(statuses, op.path).toEqual(
           expect.arrayContaining(["401", "403"]),
         );
+      }
+      // 可选 key:带错了是 401,不带不报错(按免费档给)。
+      if (op.auth === "optional") {
+        expect(statuses, op.path).toEqual(expect.arrayContaining(["401"]));
       }
     }
   });
@@ -214,7 +222,11 @@ describe("路径表与接入文档", () => {
       .filter((p) => p.startsWith("/") && !EXCLUDED.test(p))
       .map((p) => ({
         path: p.replace("{cid}", "{conditionId}"),
-        auth: r[2].includes("API key") ? "key" : "public",
+        auth: r[2].includes("可选")
+          ? "optional"
+          : r[2].includes("API key")
+            ? "key"
+            : "public",
       })),
   );
 
