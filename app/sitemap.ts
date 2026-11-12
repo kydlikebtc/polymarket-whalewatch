@@ -32,6 +32,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/flow", priority: 0.7 },
   // 结算清零(Coinglass 方向第三期 G26):结算时输的一侧清零了多少建仓成本。
   { path: "/wipeouts", priority: 0.6 },
+  // 跨平台价差(Coinglass 方向第五期 G18):同一件事在 Polymarket 和 Kalshi 上的价。
+  { path: "/compare", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
   { path: "/trades", priority: 0.8 },
   { path: "/consensus", priority: 0.8 },

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_SETTLE_SEC } from "./flowBuckets";
+import { KALSHI_LABEL } from "./kalshi";
+import { KALSHI_RUN_KEY, KALSHI_STALE_AFTER_SEC } from "./kalshiSweep";
 import {
   BOARDS_LABEL,
   BOARDS_RUN_KEY,
@@ -104,6 +106,8 @@ describe("readSeriesStatus", () => {
       yieldStale: false,
       boardsRun: null,
       boardsStale: false,
+      kalshiRun: null,
+      kalshiStale: false,
       gateA: {
         needDays: GATE_A_DAYS,
         needRatio: GATE_A_COMPLETE_RATIO,
@@ -719,6 +723,66 @@ describe("readSeriesStatus:官方盈利榜", () => {
     expect(readSeriesStatus(db, T0).upstream).toContainEqual(
       expect.objectContaining({ label: BOARDS_LABEL, calls: 4, errors: 1 }),
     );
+    db.close();
+  });
+});
+
+// ---------------------------------------------------------------- 跨平台价差(Kalshi)
+
+describe("readSeriesStatus:跨平台价差", () => {
+  const setConfig = (db: DB, key: string, value: string): void => {
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      key,
+      value,
+    );
+  };
+
+  it("带上最近一轮;读到过报价、却超过 40 分钟没再读到算停了;上游调用算进来", () => {
+    const db = openDb(":memory:");
+    setConfig(
+      db,
+      KALSHI_RUN_KEY,
+      JSON.stringify({
+        startedAt: T0,
+        catalogEvents: 23_000,
+        eventPairs: 120,
+        quotedEvents: 0,
+        quoteFailed: 10,
+        lastOkAt: T0 - 600,
+      }),
+    );
+    db.prepare(
+      `INSERT INTO upstream_calls (bucket, label, calls, rate_limited, errors)
+       VALUES (?, ?, 40, 2, 0)`,
+    ).run(T0 - 3600, KALSHI_LABEL);
+    const s = readSeriesStatus(db, T0);
+    expect(s.kalshiRun).toMatchObject({
+      startedAt: T0,
+      catalogEvents: 23_000,
+      quoteFailed: 10,
+      lastOkAt: T0 - 600,
+    });
+    expect(s.kalshiStale).toBe(false);
+    expect(s.upstream).toContainEqual(
+      expect.objectContaining({
+        label: KALSHI_LABEL,
+        calls: 40,
+        rateLimited: 2,
+      }),
+    );
+    expect(
+      readSeriesStatus(db, T0 - 600 + KALSHI_STALE_AFTER_SEC).kalshiStale,
+    ).toBe(false);
+    expect(
+      readSeriesStatus(db, T0 - 600 + KALSHI_STALE_AFTER_SEC + 1).kalshiStale,
+    ).toBe(true);
+    // 还没读到过报价(目录还在翻):不算停了。
+    setConfig(
+      db,
+      KALSHI_RUN_KEY,
+      JSON.stringify({ startedAt: T0, catalogListing: true, lastOkAt: null }),
+    );
+    expect(readSeriesStatus(db, T0 + 86_400).kalshiStale).toBe(false);
     db.close();
   });
 });

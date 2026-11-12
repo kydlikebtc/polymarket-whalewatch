@@ -814,4 +814,27 @@ export const DICT_GUIDE: Record<string, string> = {
     "Only people who held to settlement: anyone who sold or cut losses before it is not here. The same wallet may have made money on the other side (hedging, market making), and “Both sides” is a lower bound (winners redeem over time and drop off the list). The cost wiped out is nobody's net loss; do not read it as profit or loss.",
   "结算后要过 10 分钟到几个小时才记进来（刚结算、持有人接口还没把输的一侧标成 0 的最多等 6 小时），所以最近几个小时的数还会长；本站开始记录以前、引擎停了没列到的那几段不在里面，页面会写出来。":
     "A market is recorded 10 minutes to a few hours after it settles (one that has just settled, where the holders endpoint has not yet marked the losing side as 0, waits up to 6 hours), so the latest few hours keep growing; spans before this site started recording, or never listed while the engine was down, are not included, and the page says so.",
+  // -------- 跨平台价差(/compare,2026-11-12)。页面上的字在 compare 分片。
+  "交易所行情里「各交易所价格对比」的对应物：同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少。":
+    "The counterpart of an exchange data site's price comparison across exchanges: what the same question trades at on Polymarket and on Kalshi, and how far apart the two are.",
+  "最上面四格：配上的事件和结果对、两边价差的中位数（按绝对值）、差 5¢ 以内的有几对、差超过 10¢ 的有几对。":
+    "The four figures at the top: matched events and outcome pairs, the median gap between the two (by size), how many pairs are within 5¢ and how many are more than 10¢ apart.",
+  "价差表：一行一对结果，Polymarket 这一边（Yes/No 市场是 Yes，两个结果各有名字的市场是那个结果）对 Kalshi 一个市场的 Yes：两边的中间价、Kalshi 减 Polymarket 的价差、Polymarket 上事件和市场的 24 小时成交、Kalshi 的 24 小时成交和未平仓张数、截止时间。":
+    "The gap table: one row per outcome pair, a Polymarket side (Yes for a Yes/No market, that outcome for a market with two named outcomes) against the Yes of one Kalshi market: both midpoints, the gap (Kalshi minus Polymarket), the 24-hour volume of the event and the market on Polymarket, Kalshi's 24-hour volume and open contracts, and the end time.",
+  "每一行都链回两边：事件名打开本站的事件页，结果名打开市场卡，「Kalshi：」那一行打开 Kalshi 上那个系列的页面。":
+    "Every row links to both sides: the event name opens this site's event page, the outcome name opens the market card, and the “Kalshi:” line opens that series' page on Kalshi.",
+  "表的标题条上选价差至少多少（全部、2¢、5¢、10¢ 以上，按绝对值）；「只看两边都有挂单」只留下两边都有买一和卖一的。":
+    "On the table's title bar, pick the smallest gap to list (All, or 2¢, 5¢ or 10¢ or more, by size); “Both books quoted” keeps only pairs with a bid and an ask on both sides.",
+  "顶栏下面的筛选条这一页读两样：品类（Polymarket 的品类）和只看自选；时间窗和最小金额这一页没有。":
+    "This page uses two parts of the filter bar under the top bar: Category (Polymarket's category) and “Watchlist only”; it has no time window or minimum size.",
+  "点表头换排序（默认按 Polymarket 事件的 24 小时成交，同一个事件的几行排在一起）；「列」里能勾上「配对」看配对的相似度。价差档、排序和筛选都写在地址里。页面每 60 秒自己刷新。":
+    "Click a header to change the sort (by default the Polymarket event's 24-hour volume, which keeps an event's rows together); tick “Match” under Columns to see how similar each match is. The gap band, the sort and the filters are written into the URL. The page refreshes itself every 60 seconds.",
+  "口径：本站引擎每 10 分钟一轮，拿行情快照里成交最大的 500 个 Polymarket 事件按名字去配 Kalshi 的事件（Kalshi 的目录每 6 小时翻一遍），配上的再按结果名配到 Kalshi 的市场，按成交取前 200 个事件读 Kalshi 的报价；页面只用 30 分钟以内读到的报价，Polymarket 一边的价从最新的行情快照现读。":
+    "Scope: every 10 minutes this site's engine matches the 500 Polymarket events with the most volume in the market snapshot to Kalshi events by name (Kalshi's catalog is listed again every 6 hours), matches the outcomes of each matched event to Kalshi markets by name, and reads Kalshi quotes for the 200 matched events with the most volume; the page uses only quotes read in the last 30 minutes, and the Polymarket side's prices come straight from the latest market snapshot.",
+  "中间价是买一卖一的中点；有一边没挂单，退到展示价（Polymarket）或最新成交（Kalshi），写「参考价」，那不是能成交的价。":
+    "The midpoint is halfway between the bid and the ask; when a side has no resting orders it falls back to the displayed price (Polymarket) or the last trade (Kalshi), marked “Indicative”, which is not a price you can trade at.",
+  "配对是按名字自动配的，配错、配漏都有可能：名字像不等于是同一件事，截止时间、结算口径、「至少」还是「恰好」都可能不一样。差超过 10¢ 的标着「先核对规则」，多半是这个原因，先去两边看规则再读这个差。":
+    "Matching is automatic and by name, so wrong and missed matches are possible: similar names do not make the same question, and the end time, the resolution source, or “at least” versus “exactly” can all differ. Gaps over 10¢ are marked “Check rules” because that is usually the reason; read both rule pages before reading the gap.",
+  "两边的手续费、资金占用、结算时间都不一样，价差不能直接当成套利。全部是研究读数：这一页不发告警、不进战绩；Kalshi 的数据只在这一页展示，以 Kalshi 页面为准，不进数据接口、CSV 导出和嵌入图。":
+    "Fees, capital lock-up and resolution timing differ between the two, so a gap is not an arbitrage by itself. Everything here is a research reading: this page sends no alerts and feeds no track record; Kalshi data is shown on this page only, Kalshi's own pages are authoritative, and it is not in the data API, the CSV exports or the embeds.",
 };

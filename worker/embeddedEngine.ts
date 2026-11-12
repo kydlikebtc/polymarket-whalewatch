@@ -92,6 +92,13 @@ import {
 import { YIELD_STEP_SEC } from "../lib/yieldRules";
 import { runYieldPass, yieldLogLine, yieldNeedsWarn } from "../lib/yieldSweep";
 import {
+  createKalshiCatalog,
+  KALSHI_STEP_SEC,
+  kalshiLogLine,
+  kalshiNeedsWarn,
+  runKalshiPass,
+} from "../lib/kalshiSweep";
+import {
   BOARDS_STEP_SEC,
   boardsLogLine,
   boardsNeedWarn,
@@ -1357,6 +1364,50 @@ export function startAlertEngine(): void {
     setTimeout(boardsLoop, untilNextBoardsPass());
   }
   setTimeout(boardsLoop, untilNextBoardsPass(60_000));
+
+  // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
+  // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件
+  // 目录(两万多个,只放在这个进程的内存里,翻完一遍以后每 6 小时重翻),和行情快照里成交
+  // 最大的 500 个事件按标题配对,给配上的前 200 个事件 20 个一批读 Kalshi 的报价,存进
+  // cross_pair。问的是 Kalshi,不占 Polymarket 的额度;两次请求之间隔 400 毫秒。
+  //
+  // 排在每个 10 分钟格的第 500 秒:逐小时未平仓量的第二轮(第 450 秒起)和尾盘年化(第 350
+  // 秒起)平时这时已经跑完,下一格的行情快照(第 620 秒)还没开始。一轮最多 4 分半:目录要
+  // 重翻的那一轮最长,平时十来秒。首轮等到启动 180 秒之后的第一个这样的时刻:行情快照的
+  // 第一轮已经写完,有事件可配。进程刚起来的头一两轮只翻目录,翻完一遍才配。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:要警告的轮次(有一批报价没读到、超时、出错而什么都没读到)每轮一行警告;别的每个
+  // 整点后的第一轮一行。
+  const KALSHI_OFFSET_MS = 500_000;
+  const untilNextKalshiPass = (notBeforeMs = 0) => {
+    const step = KALSHI_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < KALSHI_OFFSET_MS
+        ? KALSHI_OFFSET_MS - ms
+        : step - ms + KALSHI_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  const kalshiCatalog = createKalshiCatalog();
+  let lastKalshiLogHour = -1;
+  async function kalshiLoop() {
+    try {
+      const r = await runKalshiPass(db, kalshiCatalog);
+      const hour = seriesHourOf(r.startedAt);
+      if (kalshiNeedsWarn(r)) {
+        console.warn(kalshiLogLine(r));
+      } else if (hour !== lastKalshiLogHour) {
+        lastKalshiLogHour = hour;
+        console.log(kalshiLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] kalshi pass failed", e);
+    }
+    setTimeout(kalshiLoop, untilNextKalshiPass());
+  }
+  setTimeout(kalshiLoop, untilNextKalshiPass(180_000));
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

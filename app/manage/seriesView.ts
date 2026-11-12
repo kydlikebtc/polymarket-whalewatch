@@ -275,6 +275,49 @@ export function boardsLine(
   return `${head}${when}；${read}${failed}。${ok}`;
 }
 
+/** 目录还没翻完一遍的那一句:进程刚起来的头一两轮都是它,和「还没开始配对」说的是一回事。 */
+const KALSHI_LISTING_NOTE = "目录还没翻完一遍";
+
+/** 跨平台价差那条循环(/compare 的 Kalshi 报价)最近一轮:目录翻到哪、配上几个、读了几个。 */
+export function kalshiLine(
+  r: SeriesStatus["kalshiRun"],
+  nowSec: number,
+): string {
+  const head = "跨平台价差（/compare 的 Kalshi 报价，每 10 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const catalog =
+    `Kalshi 的目录 ${count(r.catalogEvents)} 个事件` +
+    (r.catalogPages > 0 ? `（这一轮翻了 ${count(r.catalogPages)} 页）` : "") +
+    (r.catalogAt != null
+      ? `，上一次翻完一遍是 ${utcStamp(r.catalogAt)} UTC` +
+        (r.catalogListing ? "，正在重翻" : "")
+      : "，还没翻完过一遍");
+  const pairs =
+    r.catalogAt == null
+      ? "翻完一遍才开始配对"
+      : `Polymarket 的 ${count(r.pmEvents)} 个事件配上 ${count(r.eventPairs)} 个，` +
+        `读了 ${count(r.quotedEvents)} 个事件的报价，存下 ${count(r.legPairs)} 对结果` +
+        (r.quoteFailed > 0 ? `，${count(r.quoteFailed)} 批没读到` : "");
+  const asked = `问了 Kalshi ${count(r.requests)} 次（${trimZero((r.bytes / 1e6).toFixed(1))} MB）`;
+  const late = r.timedOut ? "；超过 4 分半没做完，后面的这一轮没做" : "";
+  const err =
+    r.error != null && !r.error.startsWith(KALSHI_LISTING_NOTE)
+      ? `；第一个报错：${r.error}`
+      : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读到过报价。"
+      : r.lastOkAt !== r.startedAt
+        ? `这一轮没有存下报价，上一次存下是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${catalog}；${pairs}；${asked}${late}${err}。${ok}`;
+}
+
 /** 这条循环近 24 小时问了上游几次、被限流几次。 */
 export function upstreamLine(u: SeriesStatus["upstream"]): string {
   if (u.length === 0) return "近 24 小时还没有这条循环的上游调用记录。";

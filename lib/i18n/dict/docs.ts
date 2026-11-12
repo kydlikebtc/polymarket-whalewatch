@@ -1062,4 +1062,27 @@ export const DICT_DOCS: Record<string, string> = {
     "Only people who held to settlement: anyone who sold or cut losses before it is not here; a wallet marked “Both sides” also held the winning side, so that figure is not its profit or loss.",
   "结算后要过 10 分钟到几个小时才记进来，最近几个小时的数还会长。排序、搜索词和筛选都写在网址里。":
     "A market is recorded 10 minutes to a few hours after it settles, so the latest few hours keep growing. The sort, the search and the filters are written into the URL.",
+  // -------- 跨平台价差(/compare,2026-11-12)。页面上的字在 compare 分片。
+  "同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少；每一行都链回 Kalshi。":
+    "What the same question trades at on Polymarket and on Kalshi, and how far apart the two are; every row links back to Kalshi.",
+  "最上面四格：配上的事件和结果对、价差中位数、差 5¢ 以内的、差超过 10¢ 的。":
+    "The four figures at the top: matched events and outcome pairs, the median gap, pairs within 5¢ and pairs more than 10¢ apart.",
+  "价差表：一行一对结果，两边的中间价、Kalshi 减 Polymarket 的价差、两边的 24 小时成交、截止时间。":
+    "The gap table: one row per outcome pair, with both midpoints, the gap (Kalshi minus Polymarket), 24-hour volume on both sides and the end time.",
+  "在表的标题条上选价差至少多少，或者打开「只看两边都有挂单」，只看两边都有买一卖一的。":
+    "On the table's title bar, pick the smallest gap to list, or turn on “Both books quoted” to see only pairs with a bid and an ask on both sides.",
+  "用顶栏下面筛选条里的「品类」和「只看自选」缩小范围；点表头换排序，默认按 Polymarket 事件的 24 小时成交。":
+    "Use Category and “Watchlist only” on the filter bar under the top bar to narrow it down; click a header to change the sort, by default the Polymarket event's 24-hour volume.",
+  "点事件名打开事件页，点结果名打开市场卡，点「Kalshi：」那一行打开 Kalshi 上的页面，都在新标签页。":
+    "Click an event name to open the event page, an outcome name to open the market card, or the “Kalshi:” line to open the page on Kalshi, each in a new tab.",
+  "两边是按名字自动配的：差超过 10¢ 的多半是两边问的不完全是一件事（截止时间、结算口径），标着「先核对规则」，先去两边看规则。":
+    "The two sides are matched automatically by name: a gap over 10¢ usually means the two are not asking quite the same question (end time, resolution source), so it is marked “Check rules”; read both rule pages first.",
+  "写着「参考价」的一边没有挂单，用的是展示价或最新成交，不是能成交的价。":
+    "A side marked “Indicative” has no resting orders and uses the displayed price or the last trade, which is not a price you can trade at.",
+  "Kalshi 的报价本站每 10 分钟读一次，只用 30 分钟以内的；这张表不能导出 CSV，Kalshi 的数据也不进数据接口。":
+    "This site reads Kalshi quotes every 10 minutes and uses only those from the last 30 minutes; this table has no CSV export, and Kalshi data is not in the data API.",
+  "价差档、排序和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":
+    "The gap band, the sort and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
+  "同一件事在 Kalshi 上是什么价？两边差多少？":
+    "What does the same question trade at on Kalshi, and how far apart are the two?",
 };

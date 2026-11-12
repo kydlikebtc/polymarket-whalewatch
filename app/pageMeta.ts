@@ -70,6 +70,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "What Polymarket settlement wiped out: in every market of $100,000 or more that resolved, how much entry cost the losing side's top 100 holders lost and how many people held it to the end, by hour and day, by category, and the largest single losses. 结算的市场里押错的一边被清零了多少建仓成本、多少人,按天、按品类,和单笔最大的清零。",
   },
+  "/compare": {
+    title: "Polymarket vs Kalshi — 跨平台价差",
+    description:
+      "The same questions on Polymarket and on Kalshi side by side: each venue's midpoint, the gap in cents, 24-hour volume on both and when each closes, matched by name and linked back to Kalshi (research readings, not advice). 同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少,按名字配对,链回 Kalshi。",
+  },
   "/pulse": {
     title: "Market pulse — 市场脉搏",
     description:

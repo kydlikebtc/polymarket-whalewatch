@@ -317,6 +317,7 @@ export function DataTable<R>({
   capNarrow,
   moreNote,
   csvName,
+  exportable = true,
 }: {
   /** 这张表的名字:本机按它记列设置。 */
   id: string;
@@ -342,6 +343,11 @@ export function DataTable<R>({
   moreNote?: ReactNode;
   /** 导出的文件名里这张表叫什么;不给用 id。 */
   csvName?: string;
+  /**
+   * 有没有「导出 CSV」,默认有。别家的数据不能再分发的表传 false(跨平台价差那页的 Kalshi
+   * 报价),按钮就不画。
+   */
+  exportable?: boolean;
 }) {
   const { t } = useLang();
   // 首帧用默认值(服务端渲染没有 localStorage),挂载后再读本机存的。
@@ -487,7 +493,9 @@ export function DataTable<R>({
               onChange={changeDensity}
             />
           </span>
-          <ExportCsv name={csvName ?? id} columns={shown} rows={sorted} />
+          {exportable ? (
+            <ExportCsv name={csvName ?? id} columns={shown} rows={sorted} />
+          ) : null}
         </div>
       </div>
 

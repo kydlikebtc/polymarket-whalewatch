@@ -11,6 +11,7 @@ import {
   boardsLine,
   flowLine,
   gateView,
+  kalshiLine,
   oiLine,
   ratioText,
   sweepLine,
@@ -29,7 +30,8 @@ import {
 // 的第一道关卡(连续记录满 3 天、完整的轮次不少于 99%)过了没有。第一期 ② 起多两行:
 // 逐小时未平仓量这一小时读了多少个市场,大单资金流最近定稿到哪个小时。第一期 ③ 再多
 // 一行:结算清零记录近 24 小时记了几个市场、多少成本。第三期 ④ 又多一行:/yield 那条
-// 循环最近一轮读了多少个负风险事件、多少个盘口。只读本地记录,零上游;这些读数不进
+// 循环最近一轮读了多少个负风险事件、多少个盘口。第五期 G18 再多一行:/compare 那条循环
+// 最近一轮 Kalshi 的目录翻到哪、配上几个事件、读了几个事件的报价。只读本地记录,零上游;这些读数不进
 // 告警、信号和战绩。
 //
 // 这个文件跑在浏览器里,从 lib/seriesStatus 只引类型:关卡的两条线随读数一起传过来。
@@ -210,6 +212,18 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           这个标签是不是一直在出错。/whales 的官方榜会一直标着旧。
         </div>
       )}
+      {status.kalshiStale && status.kalshiRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          跨平台价差那条循环超过 40 分钟没有读到 Kalshi 的报价（平时每 10
+          分钟一轮），上一次是 {utcStamp(status.kalshiRun.lastOkAt)}{" "}
+          UTC。看一下引擎日志里的 [kalshi] 行，或者上面「上游调用」里 kalshi
+          这个标签是不是一直在出错、被限流。/compare 上 30
+          分钟以前的报价不再显示。
+        </div>
+      )}
       {status.wipeoutEmpty && (
         <div
           className="ds-callout ds-callout--warn"
@@ -330,6 +344,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {boardsLine(status.boardsRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {kalshiLine(status.kalshiRun, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

@@ -5672,3 +5672,25 @@ button.heat__group-head:focus-visible {
   color: var(--ww-text);
   font-variant-numeric: tabular-nums;
 }
+
+/* =====================================================================
+   跨平台价差(/compare,Coinglass 方向第五期 G18,2026-11-12)。一张宽表。价差不带涨跌色
+   (它不是价格的方向,是两边的分歧):差得多的用加粗的正文色,旁边一个琥珀色的「先核对规则」。
+   ===================================================================== */
+.cp-strong {
+  color: var(--ww-text);
+  font-weight: 600;
+}
+/* 结果名可能很长:最多两行,全名在悬停提示里(同 .yd-lead)。 */
+.cp-label {
+  max-width: 240px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 640px) {
+  .cp-label {
+    max-width: none;
+  }
+}
