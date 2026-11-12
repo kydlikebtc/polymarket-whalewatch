@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-11-10",
+  "contractDate": "2026-11-12",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -1878,6 +1878,1512 @@
         "minSyncedBlock",
         "mostLagged"
       ]
+    },
+    "DataBarFlow": {
+      "type": "object",
+      "properties": {
+        "hours": {
+          "type": "number",
+          "description": "加了几个读全了的整点小时(小时线是 1,日线最多 24)。"
+        },
+        "whale": {
+          "$ref": "#/components/schemas/DataFlowSide",
+          "description": "单笔 $2,000 以上的全部。"
+        },
+        "smart": {
+          "$ref": "#/components/schemas/DataFlowSide",
+          "description": "其中聪明钱池里(不是做市商)的钱包。"
+        },
+        "fresh": {
+          "$ref": "#/components/schemas/DataFlowSide",
+          "description": "其中新钱包(第一笔活动距这笔成交不到 7 天)。"
+        }
+      },
+      "required": [
+        "hours",
+        "whale",
+        "smart",
+        "fresh"
+      ],
+      "description": "一根里的大单流向(主动成交,吃单那一方)。"
+    },
+    "DataBoardWhale": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pnl": {
+          "type": "number",
+          "description": "这段时间的盈亏(美元)。"
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这段时间的成交,单位是份数,不是美元。"
+        },
+        "status": {
+          "$ref": "#/components/schemas/PoolStatus",
+          "description": "本站怎么看这个钱包:whitelist / pool / candidate / none —— 开放集。"
+        },
+        "scoreBand": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "high",
+            "low",
+            "mid"
+          ]
+        },
+        "isMarketMaker": {
+          "type": "boolean"
+        },
+        "exposure": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "池内钱包才有。"
+        },
+        "exposureFull": {
+          "type": "boolean"
+        },
+        "mainCategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rank",
+        "address",
+        "name",
+        "pnl",
+        "volume",
+        "status",
+        "scoreBand",
+        "isMarketMaker",
+        "exposure",
+        "exposureFull",
+        "mainCategory"
+      ],
+      "description": "官方盈利榜的一行。"
+    },
+    "DataCategoriesResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "window": {
+          "$ref": "#/components/schemas/DataWindow"
+        },
+        "recordedSince": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "本站从什么时候开始拍分品类合计;还没有是 null。"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataCategorySeries"
+          },
+          "description": "按最后一个点的 24h 成交从大到小。"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:只要了哪个品类;全部是 null。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "window",
+        "recordedSince",
+        "categories",
+        "category"
+      ],
+      "description": "GET /api/data/categories 的响应体(§23):分品类合计。"
+    },
+    "DataCategoryPoint": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number",
+          "description": "这一根的起点。"
+        },
+        "at": {
+          "type": "number",
+          "description": "读的是哪个整点拍的那一张(日线是那一天最后一张)。"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "events": {
+          "type": "number"
+        },
+        "volume24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "24h 成交、流动性的合计(美元)。"
+        },
+        "liquidity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "oi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "事件未平仓量之和(同一个事件只算一次);一个都没有读数是 null。"
+        }
+      },
+      "required": [
+        "ts",
+        "at",
+        "markets",
+        "events",
+        "volume24h",
+        "liquidity",
+        "oi"
+      ],
+      "description": "一个品类在某个整点拍下的合计(当时行情快照里的市场,二级品类加起来)。"
+    },
+    "DataCategorySeries": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "品类名;没有品类的市场合在 other 里。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataCategoryPoint"
+          }
+        }
+      },
+      "required": [
+        "category",
+        "points"
+      ]
+    },
+    "DataFlowSide": {
+      "type": "object",
+      "properties": {
+        "buy0": {
+          "type": "number",
+          "description": "主动买入第一个结果(美元)。"
+        },
+        "sell0": {
+          "type": "number",
+          "description": "主动卖出第一个结果。"
+        },
+        "buy1": {
+          "type": "number",
+          "description": "主动买入第二个结果。"
+        },
+        "sell1": {
+          "type": "number",
+          "description": "主动卖出第二个结果。"
+        },
+        "fills": {
+          "type": "number",
+          "description": "笔数。"
+        },
+        "net": {
+          "type": "number",
+          "description": "buy0 + sell1 − sell0 − buy1:正 = 钱流向第一个结果。"
+        }
+      },
+      "required": [
+        "buy0",
+        "sell0",
+        "buy1",
+        "sell1",
+        "fills",
+        "net"
+      ],
+      "description": "一种成交的买卖(美元)和笔数;net 朝第一个结果。"
+    },
+    "DataMarketHistoryResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "conditionId": {
+          "type": "string",
+          "description": "小写。"
+        },
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "none",
+            "ok"
+          ],
+          "description": "none = 本站没有这个市场的序列(从没进过行情快照的前 1,000,或者是短周期盘)/ ok。"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome0": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome1": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endTs": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "firstSeen": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这个市场第一次进行情快照的时刻;status 为 none 时是 null。"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataWindow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "这一次的时间窗;本站还没卷出过这种粒度是 null。"
+        },
+        "recordedSince": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "本站从什么时候开始有这种粒度(全站,不是这个市场);还没有是 null。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataMarketPoint"
+          },
+          "description": "按 ts 升序;本站没拍到这个市场的那几根没有这一项。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "conditionId",
+        "status",
+        "title",
+        "slug",
+        "eventSlug",
+        "outcome0",
+        "outcome1",
+        "endTs",
+        "firstSeen",
+        "window",
+        "recordedSince",
+        "points"
+      ],
+      "description": "GET /api/data/markets/{cid}/history 的响应体(§23):一个市场的 K 线。"
+    },
+    "DataMarketPoint": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number",
+          "description": "这一根的起点(unix 秒,UTC)。"
+        },
+        "open": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这一根里第一个价格读数。"
+        },
+        "high": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最高。"
+        },
+        "low": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最低。"
+        },
+        "close": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最后一个价格读数。"
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这一根里成交了多少美元:累计成交和前一根相减;没有前一根是 null。"
+        },
+        "volumeTotal": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这一根结束时的累计成交(美元)。"
+        },
+        "liquidity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "流动性(美元):这一根里最后一个读数。"
+        },
+        "spread": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "价差(0–1):这一根里最后一个读数。"
+        },
+        "oi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这个市场的未平仓量(美元,这一根里最后一次读数);5 分钟快照不带,是 null。"
+        },
+        "readings": {
+          "type": "number",
+          "description": "这一根里有几个 5 分钟读数(小时线满的是 12,日线 288,5 分钟快照是 1)。"
+        },
+        "flow": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataBarFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "大单流向(日线、小时线);一个读全了的小时都没有,或 5 分钟快照,是 null。"
+        }
+      },
+      "required": [
+        "ts",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "volumeTotal",
+        "liquidity",
+        "spread",
+        "oi",
+        "readings",
+        "flow"
+      ],
+      "description": "一根 K 线(5 分钟快照是一个读数,开高低收是同一个价)。价格是第一个结果的,0–1。"
+    },
+    "DataMarketRow": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "rank": {
+          "type": "number",
+          "description": "这一轮里按 24h 成交排第几(1 起)。"
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eventTitle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "一级、二级品类;没有是 null。"
+        },
+        "subcategory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome0": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome1": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "第一个结果的价格(0–1)。"
+        },
+        "spread": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "change5m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "5 分钟的价格差(0.042 = 涨了 4.2 个百分点):本站两轮快照相减。"
+        },
+        "change30m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "30 分钟的价格差:本站两轮快照相减。"
+        },
+        "change1h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "1 小时的价格差:gamma 给的。"
+        },
+        "change4h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "4 小时的价格差:本站两轮快照相减。"
+        },
+        "change24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "24 小时的价格差:gamma 给的。"
+        },
+        "change7d": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "7 天的价格差:gamma 给的。"
+        },
+        "volume24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "24 小时成交(美元,gamma 给的)。"
+        },
+        "volume7d": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "7 天成交(美元)。"
+        },
+        "volumeTotal": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "累计成交(美元)。"
+        },
+        "liquidity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "流动性(美元)。"
+        },
+        "oi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这个市场的未平仓量(美元,成交前 500 名每小时读一次);读数超过 2.5 小时是 null。"
+        },
+        "oiAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "oiChange1h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "未平仓量相对 1 小时前那一根小时线上的读数(0.12 = +12%);那一根没有读数是 null。"
+        },
+        "oiChange4h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "相对 4 小时前,同上。"
+        },
+        "oiChange24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "相对 24 小时前,同上。"
+        },
+        "eventOi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "所属事件的未平仓量(事件里所有市场合计,gamma 给的)。"
+        },
+        "eventVolume24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "所属事件的 24h 成交。"
+        },
+        "whaleNet24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "近 24 个整点小时里单笔 $2,000 以上的主动成交的净流向(美元,正 = 流向第一个结果)。只加读全了的小时;一个小时都没覆盖是 null。"
+        },
+        "whaleGross24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同一批成交的买卖合计(美元)。"
+        },
+        "whaleFills24h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同一批成交的笔数。"
+        },
+        "whaleHours": {
+          "type": "number",
+          "description": "上面三个数覆盖了几个整点小时(最多 24)。"
+        },
+        "smartWallets0": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最新一张聪明钱持仓快照里押第一个结果的池内钱包数;快照超过 3 小时没更新是 null。两边仓位差不多大的对冲钱包不算进任何一边。"
+        },
+        "smartUsd0": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这些钱包在第一个结果上的仓位市值(美元)。"
+        },
+        "smartWallets1": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "押第二个结果的池内钱包数。"
+        },
+        "smartUsd1": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这些钱包在第二个结果上的仓位市值(美元)。"
+        },
+        "endTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "截止时刻(unix 秒)。"
+        },
+        "startTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "gamma 给的开始时刻(unix 秒)。"
+        },
+        "negRisk": {
+          "type": "boolean",
+          "description": "负风险盘(多选一事件里的一个结果)。"
+        },
+        "shortWindow": {
+          "type": "boolean",
+          "description": "5 分钟、15 分钟、整点涨跌这类短周期盘:本站不存它们的历史。"
+        },
+        "umaStatus": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "UMA 结算进度(gamma 给的原样字符串)。"
+        }
+      },
+      "required": [
+        "conditionId",
+        "rank",
+        "slug",
+        "title",
+        "eventSlug",
+        "eventTitle",
+        "category",
+        "subcategory",
+        "outcome0",
+        "outcome1",
+        "price",
+        "spread",
+        "change5m",
+        "change30m",
+        "change1h",
+        "change4h",
+        "change24h",
+        "change7d",
+        "volume24h",
+        "volume7d",
+        "volumeTotal",
+        "liquidity",
+        "oi",
+        "oiAt",
+        "oiChange1h",
+        "oiChange4h",
+        "oiChange24h",
+        "eventOi",
+        "eventVolume24h",
+        "whaleNet24h",
+        "whaleGross24h",
+        "whaleFills24h",
+        "whaleHours",
+        "smartWallets0",
+        "smartUsd0",
+        "smartWallets1",
+        "smartUsd1",
+        "endTs",
+        "startTs",
+        "negRisk",
+        "shortWindow",
+        "umaStatus"
+      ],
+      "description": "总表一行:行情快照最新一轮里的一个市场。价格都是第一个结果的,0–1。"
+    },
+    "DataMarketsResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "asOf": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "最新一轮快照的时刻;一轮都没有是 null。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "最新一轮超过 20 分钟没更新(引擎停着或上游出问题)。"
+        },
+        "partial": {
+          "type": "boolean",
+          "description": "最近一轮没读完,表里可能缺一截。"
+        },
+        "recordedSince": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "小时线从哪个小时开始有(本站开始记录的时刻)。"
+        },
+        "priceRefs": {
+          "$ref": "#/components/schemas/DataPriceRefs"
+        },
+        "whaleWindowHours": {
+          "type": "number",
+          "description": "大单那几列看的是近几个整点小时、单笔多少美元起(24、2000)。"
+        },
+        "whaleMinUsd": {
+          "type": "number"
+        },
+        "whaleHoursRead": {
+          "type": "number",
+          "description": "那几个整点小时里读全了几个。"
+        },
+        "smartAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "聪明钱持仓快照的时刻;没有或太旧是 null。"
+        },
+        "total": {
+          "type": "number",
+          "description": "符合品类的市场一共几个(limit 截之前)。"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataMarketRow"
+          }
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按哪个品类筛的;没筛是 null。"
+        },
+        "limit": {
+          "type": "number",
+          "description": "回显:最多给几行。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "asOf",
+        "stale",
+        "partial",
+        "recordedSince",
+        "priceRefs",
+        "whaleWindowHours",
+        "whaleMinUsd",
+        "whaleHoursRead",
+        "smartAt",
+        "total",
+        "rows",
+        "category",
+        "limit"
+      ],
+      "description": "GET /api/data/markets 的响应体(§23):行情快照最新一轮的总表。"
+    },
+    "DataPoolWhale": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "小写。"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isWhitelist": {
+          "type": "boolean"
+        },
+        "scoreBand": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "high",
+            "low",
+            "mid"
+          ],
+          "description": "本站评分的档位(high ≥ 80 / mid ≥ 60 / low);不给原始分(§14)。"
+        },
+        "pnl7d": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pnl30d": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "netPnl": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已实现盈亏(按成交价,未扣手续费)。"
+        },
+        "economicPnl": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "全口径盈亏(含手续费、返佣、未结算的按市值)。"
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "roi": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "settled": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已结算的市场数;没有战绩读数是 null。"
+        },
+        "isMarketMaker": {
+          "type": "boolean"
+        },
+        "statsAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "盈亏、胜率那一次读数的时刻;null = 用的是池子里存的。"
+        },
+        "exposure": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "还开着的仓的现值合计;持仓快照里没有这个钱包是 null。"
+        },
+        "exposureFull": {
+          "type": "boolean",
+          "description": "false 时 exposure 是下限(只拿到了市值最大的 200 个仓)。"
+        },
+        "positions": {
+          "type": "number"
+        },
+        "mainCategory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "现值最大的品类和它占的份额(0–1)。"
+        },
+        "mainCategoryShare": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "标签的键(whitelist、bot、src:…、ch:… —— 开放集)。"
+        },
+        "ranks": {
+          "$ref": "#/components/schemas/DataWhaleRanks"
+        }
+      },
+      "required": [
+        "address",
+        "name",
+        "isWhitelist",
+        "scoreBand",
+        "pnl7d",
+        "pnl30d",
+        "netPnl",
+        "economicPnl",
+        "winRate",
+        "roi",
+        "settled",
+        "isMarketMaker",
+        "statsAt",
+        "exposure",
+        "exposureFull",
+        "positions",
+        "mainCategory",
+        "mainCategoryShare",
+        "tags",
+        "ranks"
+      ],
+      "description": "聪明钱池里的一个钱包。金额是美元;null = 不知道,不是 0。"
+    },
+    "DataPriceRefs": {
+      "type": "object",
+      "properties": {
+        "change5m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "change30m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "change4h": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "change5m",
+        "change30m",
+        "change4h"
+      ],
+      "description": "5 分钟、30 分钟、4 小时的涨跌各是和哪一轮快照比的;那一轮没拍到是 null。"
+    },
+    "DataSiteFlow": {
+      "type": "object",
+      "properties": {
+        "hours": {
+          "type": "number",
+          "description": "加了几个读全了的整点小时。"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataSiteLine"
+          },
+          "description": "$2,000、$10,000、$50,000、$100,000、$1,000,000 五条线(都是全站,不分市场)。"
+        },
+        "smart": {
+          "$ref": "#/components/schemas/DataSiteLayer"
+        },
+        "fresh": {
+          "$ref": "#/components/schemas/DataSiteLayer"
+        }
+      },
+      "required": [
+        "hours",
+        "lines",
+        "smart",
+        "fresh"
+      ]
+    },
+    "DataSiteLayer": {
+      "type": "object",
+      "properties": {
+        "fills": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "buy": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fills",
+        "usd",
+        "buy"
+      ],
+      "description": "全站一层(聪明钱、新钱包)的单笔 $2,000 以上主动成交。"
+    },
+    "DataSiteLine": {
+      "type": "object",
+      "properties": {
+        "minUsd": {
+          "type": "number"
+        },
+        "fills": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "笔数、金额(美元);有一个小时没分出这条线(老读数)是 null。"
+        },
+        "usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "buy": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "其中主动买入的金额(卖出 = usd − buy);$100,000、$1,000,000 两条不记,是 null。"
+        }
+      },
+      "required": [
+        "minUsd",
+        "fills",
+        "usd",
+        "buy"
+      ],
+      "description": "全站一条金额线:这一根里单笔不小于 minUsd 的主动成交。"
+    },
+    "DataSitePoint": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number"
+        },
+        "oi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "全站未平仓量、PUSD 总量(美元):这一根里最后一次读数(每 10 分钟读一次);没读到是 null。"
+        },
+        "pusd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flow": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DataSiteFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "一个读全了的小时都没有是 null。"
+        }
+      },
+      "required": [
+        "ts",
+        "oi",
+        "pusd",
+        "flow"
+      ]
+    },
+    "DataSiteResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "window": {
+          "$ref": "#/components/schemas/DataWindow"
+        },
+        "recordedSince": {
+          "type": "object",
+          "properties": {
+            "oi": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "flow": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "oi",
+            "flow"
+          ],
+          "description": "本站从什么时候开始有全站读数、大单小时读数;还没有是 null。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataSitePoint"
+          },
+          "description": "按 ts 升序;未平仓量和大单都没有的那几根没有这一项。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "window",
+        "recordedSince",
+        "points"
+      ],
+      "description": "GET /api/data/site 的响应体(§23):全站未平仓量、PUSD 和大单。"
+    },
+    "DataWhaleBoard": {
+      "type": "object",
+      "properties": {
+        "readAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张榜读到的时刻;还没读到过是 null。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "读到过,但超过 40 分钟没再读到。"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataBoardWhale"
+          }
+        }
+      },
+      "required": [
+        "readAt",
+        "stale",
+        "rows"
+      ]
+    },
+    "DataWhaleBoards": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "$ref": "#/components/schemas/DataWhaleBoard"
+        },
+        "week": {
+          "$ref": "#/components/schemas/DataWhaleBoard"
+        },
+        "month": {
+          "$ref": "#/components/schemas/DataWhaleBoard"
+        },
+        "all": {
+          "$ref": "#/components/schemas/DataWhaleBoard"
+        }
+      },
+      "required": [
+        "day",
+        "week",
+        "month",
+        "all"
+      ]
+    },
+    "DataWhaleRanks": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "week": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "month": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "all": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "day",
+        "week",
+        "month",
+        "all"
+      ],
+      "description": "一个钱包在四张官方盈利榜上的名次;不在那张榜上是 null。"
+    },
+    "DataWhalesResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "poolTotal": {
+          "type": "number",
+          "description": "池里一共几个钱包(limit 截之前)。"
+        },
+        "pool": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataPoolWhale"
+          },
+          "description": "按评分从高到低,同分按已实现盈亏。"
+        },
+        "boards": {
+          "$ref": "#/components/schemas/DataWhaleBoards"
+        },
+        "holdingsAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "持仓快照的时刻;还没拍过是 null。"
+        },
+        "holdingsStale": {
+          "type": "boolean",
+          "description": "持仓快照超过 3 小时没更新:敞口和主攻品类是旧的。"
+        },
+        "boardsOkAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "官方榜那条循环最近一次读到榜的时刻。"
+        },
+        "limit": {
+          "type": "number",
+          "description": "回显:池子和每张榜最多给几行。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "poolTotal",
+        "pool",
+        "boards",
+        "holdingsAt",
+        "holdingsStale",
+        "boardsOkAt",
+        "limit"
+      ],
+      "description": "GET /api/data/whales 的响应体(§23):聪明钱池和四张官方盈利榜。"
+    },
+    "DataWindow": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "number",
+          "description": "第一根的起点(unix 秒,含)。"
+        },
+        "to": {
+          "type": "number",
+          "description": "最后一根的终点(unix 秒,不含):这之前的每一根都已经过完了。"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "description": "一段时间窗;本站还什么都没有时是 null。"
     },
     "DigestDay": {
       "type": "object",

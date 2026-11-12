@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — A tiered data API (「数据接口」)
+
+Step G30 of the Coinglass-direction plan: the prediction-market counterpart of an exchange data platform's history
+API. Five endpoints serve what the site has been collecting since phase 1 (the 5-minute snapshot of the top 1,000
+markets, the hourly and daily bars rolled from it, site-wide open interest every 10 minutes, the hourly large-trade
+buckets and the hourly category totals) plus the whale rankings. Upstream mostly answers with the present; these
+answer with history. Same machine, same process, same SQLite file: no new table, column or loop, and no upstream
+request. Nothing here changes a published number, and nothing in it is a signal.
+
+- **Five endpoints.** `/api/data/markets`: the board's top 1,000 by 24-hour volume, one row a market with price and
+  its changes, volume, liquidity, open interest and its changes, the 24-hour whale flow and smart money on each side
+  (`category`, `limit` 1–1000). `/api/data/markets/{conditionId}/history`: one market's bars, with open, high, low and
+  close, the bar's volume, liquidity, spread, open interest and readings, and on hourly and daily bars the large-trade
+  flow with its smart-money and new-wallet layers. `/api/data/site`: site-wide open interest and PUSD supply, the
+  five fill-size lines and the same two layers. `/api/data/categories`: markets, events, 24-hour volume, liquidity and
+  open interest per category, daily for all of them or hourly for one. `/api/data/whales`: the pool with score bands,
+  tags and ranks, and the four official boards.
+- **Plans.** The key is optional and decides the depth, read from its owner's membership at the moment of the
+  request. No key is free (daily bars, the last 7 days); a paid member's key adds hourly bars for 90 days; a dev key or
+  the operator's env token adds 5-minute snapshots and everything the site keeps (5-minute rows 14 days, hourly bars
+  400 days, daily bars for good). The board and the rankings are the same for every plan, since the site shows them
+  publicly. Key scopes and the realtime/delayed tier do not apply: these are market readings, not signals.
+- **Errors, never a silent fallback.** A wrong, revoked or lapsed key is a 401 rather than a quiet free plan; an
+  interval the plan does not include is a 403 that names the plan it needs; a bad parameter is a 400. `days` above the
+  cap is cut to the cap and the response says so (`days`, `maxDays`).
+- **What a bar means.** Finished bars only: market bars up to the hour the roll-up last finished, 5-minute rows up to
+  the newest round, site and category points up to the last whole hour or UTC day. A bar's volume is its cumulative
+  volume minus the previous bar's, `null` (not 0) when that bar is missing; the flow adds whole hours only and says
+  how many. `recordedSince` says when the site began recording each reading, since recording began in November 2026
+  and "90 days" fills up over time. A missing reading is `null`, not 0.
+- **Limits and caching.** 30 requests a minute per IP without a key and 120 per key with one, each kind with its own
+  site-wide 600, shared by the five endpoints; a 429 carries `Retry-After: 60`. Responses are cached on the server for
+  60 seconds, say `Cache-Control: private, max-age=60`, vary on the two key headers and answer an unchanged body
+  with a 304.
+- **Docs.** `docs/api-access.md` §23 (also at `/api-docs`), with the endpoints in the OpenAPI document under a new
+  数据 (data) tag; the MCP server gets no tools this time. `/docs` and `/guide` (with English) for the API, ARCHITECTURE.md,
+  both READMEs.
+
+**No new page, table, column or loop; five new endpoints.** The suite is now 5400 tests across 424 files.
+
 ### 2026-11-12 — A market overview every four hours (「全站总览」)
 
 Step G29 of the Coinglass-direction plan: the prediction-market counterpart of an exchange's scheduled market

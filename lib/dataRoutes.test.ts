@@ -1,0 +1,410 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { GET as categories } from "../app/api/data/categories/route";
+import { GET as history } from "../app/api/data/markets/[conditionId]/history/route";
+import { GET as markets } from "../app/api/data/markets/route";
+import { GET as site } from "../app/api/data/site/route";
+import { GET as whales } from "../app/api/data/whales/route";
+import { contractErrors } from "../scripts/openapi/contractCheck";
+import { resetRateLimiter } from "./apiGuard";
+import { issueApiKey } from "./apiKeys";
+import { DATA_BAD_KEY_ERROR } from "./contractAccess";
+import { VIEW_NOTICE } from "./contractViews";
+import { openDb, type DB } from "./db";
+import { FLOW_BUCKET } from "./flowBuckets";
+import { FIRST_HOUR_KEY, HOUR_SEC, ROLLED_HOUR_KEY } from "./seriesRollup";
+import { ensureDevUser, grantPlan, upsertUserByTgChat } from "./users";
+
+// 数据接口的五条路由走一遍门(docs/api-access.md §23):公开部署 + 真库 + 真 key。
+// 读取层的口径在 lib/dataApi.test.ts;这里钉的是五条路由一致的那部分 —— 不带 key 是
+// 免费档、带错 key 401、key 按主人的会员档给深度、粒度和天数的上限、限流、缓存头,
+// 以及每个响应(200 和各个错误)逐字段对 /api-docs/openapi.json。
+
+const saved = {
+  dashDb: process.env.DASH_DB,
+  publicReadonly: process.env.PUBLIC_READONLY,
+  feedToken: process.env.SIGNAL_FEED_TOKEN,
+};
+const dir = mkdtempSync(join(tmpdir(), "data-routes-"));
+const NOW = Math.floor(Date.now() / 1000);
+const CUR_HOUR = Math.floor(NOW / HOUR_SEC) * HOUR_SEC;
+const cid = (n: number): string => "0x" + n.toString(16).padStart(64, "0");
+const wallet = (n: number): string => "0x" + n.toString(16).padStart(40, "0");
+const CID = cid(1);
+
+function seed(db: DB): void {
+  const config = db.prepare(
+    "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+  );
+  config.run(ROLLED_HOUR_KEY, String(CUR_HOUR - HOUR_SEC));
+  config.run(FIRST_HOUR_KEY, String(CUR_HOUR - 72 * HOUR_SEC));
+  db.prepare(
+    `INSERT INTO series_market (id, condition_id, slug, title, event_slug, outcome0, outcome1,
+                                end_ts, first_seen, updated_at)
+     VALUES (1, ?, 'm-1', 'Market 1', 'e-1', 'Yes', 'No', ?, ?, ?)`,
+  ).run(CID, NOW + 30 * 86_400, CUR_HOUR - 72 * HOUR_SEC, NOW);
+  const hour = db.prepare(
+    `INSERT INTO series_market_1h (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
+     VALUES (1, ?, 5000, 5100, 4900, 5050, ?, 4000, 100, 70000, 12)`,
+  );
+  const day = db.prepare(
+    `INSERT OR REPLACE INTO series_market_1d (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
+     VALUES (1, ?, 5000, 5100, 4900, 5050, ?, 4000, 100, 70000, 288)`,
+  );
+  for (let k = 1; k <= 72; k++) {
+    const ts = CUR_HOUR - k * HOUR_SEC;
+    hour.run(ts, 100_000 - k * 100);
+    day.run(Math.floor(ts / 86_400) * 86_400, 100_000 - k * 100);
+  }
+  const slot = Math.floor(NOW / 300) * 300 - 300;
+  for (let k = 0; k < 4; k++) {
+    const ts = slot - k * 300;
+    db.prepare(
+      "INSERT INTO series_market_5m (ts, market_id, price, spread, liq, vol) VALUES (?, 1, 5050, 100, 4000, ?)",
+    ).run(ts, 100_000 - k * 10);
+    db.prepare(
+      "INSERT INTO series_sweep (ts, started_at, ms, pages, listed, stored, complete) VALUES (?, ?, 1000, 2, 1000, 1000, 1)",
+    ).run(ts, ts);
+  }
+  for (let k = 1; k <= 6; k++) {
+    const ts = CUR_HOUR - k * HOUR_SEC;
+    db.prepare(
+      `INSERT INTO series_flow_hour
+         (ts, through, fills, usd, updated_at, fills_10k, usd_10k, fills_50k, usd_50k,
+          fills_100k, usd_100k, fills_1m, usd_1m, buy, buy_10k, buy_50k,
+          smart_fills, smart_usd, smart_buy, fresh_fills, fresh_usd, fresh_buy)
+       VALUES (?, ?, 10, 50000, ?, 3, 30000, 1, 20000, 0, 0, 0, 0, 30000, 18000, 12000, 2, 8000, 5000, 1, 3000, 1000)`,
+    ).run(ts, ts + HOUR_SEC, ts + HOUR_SEC + 600);
+    db.prepare(
+      "INSERT INTO series_flow_1h (ts, market_id, bucket, buy0, sell0, buy1, sell1, n) VALUES (?, 1, ?, 4000, 1000, 500, 2500, 3)",
+    ).run(ts, FLOW_BUCKET.small);
+    db.prepare(
+      "INSERT INTO series_global (ts, oi, pusd, read_at) VALUES (?, ?, ?, ?)",
+    ).run(ts, 400_000_000, 1_300_000_000, ts + 30);
+    db.prepare(
+      `INSERT INTO series_cat_1h (ts, category, subcategory, markets, events, vol24, liq, oi)
+       VALUES (?, 'Sports', 'NFL', 3, 2, 900000, 50000, 700000)`,
+    ).run(ts);
+  }
+  db.prepare(
+    `INSERT INTO market_latest (condition_id, market_id, rank, seen_at, slug, title, category,
+                                subcategory, outcome0, outcome1, price, vol24, liq)
+     VALUES (?, 1, 1, ?, 'm-1', 'Market 1', 'Sports', 'NFL', 'Yes', 'No', 0.505, 90000, 4000)`,
+  ).run(CID, NOW - 60);
+  db.prepare(
+    `INSERT INTO smart_wallets (address, score, realized_pnl, win_rate, roi, is_whitelist, updated_at, source)
+     VALUES (?, 82, 9000, 0.6, 0.2, 0, ?, 'leaderboard')`,
+  ).run(wallet(1), NOW - 3600);
+  db.prepare(
+    `INSERT INTO official_board (period, rank, wallet, name, pnl, volume, read_at)
+     VALUES ('day', 1, ?, 'One', 50000, 9000, ?)`,
+  ).run(wallet(1), NOW - 300);
+}
+
+beforeAll(() => {
+  process.env.DASH_DB = join(dir, "test.sqlite");
+  process.env.PUBLIC_READONLY = "true";
+  delete process.env.SIGNAL_FEED_TOKEN;
+  const db = openDb(process.env.DASH_DB);
+  try {
+    seed(db);
+  } finally {
+    db.close();
+  }
+});
+afterAll(() => {
+  process.env.DASH_DB = saved.dashDb;
+  process.env.PUBLIC_READONLY = saved.publicReadonly;
+  if (saved.feedToken == null) delete process.env.SIGNAL_FEED_TOKEN;
+  else process.env.SIGNAL_FEED_TOKEN = saved.feedToken;
+  rmSync(dir, { recursive: true, force: true });
+});
+beforeEach(() => resetRateLimiter());
+
+let seq = 0;
+function withDb<T>(f: (db: DB) => T): T {
+  const db = openDb(process.env.DASH_DB!);
+  try {
+    return f(db);
+  } finally {
+    db.close();
+  }
+}
+const devKey = () =>
+  withDb(
+    (db) =>
+      issueApiKey(db, {
+        label: "数据接口 dev",
+        tier: "realtime",
+        ownerUserId: ensureDevUser(db, "data-dev", 1000).id,
+      }).key,
+  );
+function paidKey(
+  o: {
+    expired?: boolean;
+    tier?: "realtime" | "delayed";
+    scopes?: string[];
+  } = {},
+): string {
+  return withDb((db) => {
+    const user = upsertUserByTgChat(db, { chatId: `chat-${++seq}` }, NOW);
+    grantPlan(db, { id: user.id, plan: "paid", days: 30 }, NOW);
+    if (o.expired) {
+      db.prepare("UPDATE users SET plan_until = ? WHERE id = ?").run(
+        NOW - 10,
+        user.id,
+      );
+    }
+    return issueApiKey(db, {
+      label: `paid-${seq}`,
+      tier: o.tier ?? "realtime",
+      busTypes: o.scopes ?? null,
+      ownerUserId: user.id,
+    }).key;
+  });
+}
+
+const get = (path: string, headers: Record<string, string> = {}) =>
+  new Request(`http://localhost${path}`, { headers });
+const keyHeaders = (key?: string): Record<string, string> =>
+  key ? { "x-feed-token": key } : {};
+
+interface RouteCase {
+  name: string;
+  call: (query?: string, headers?: Record<string, string>) => Promise<Response>;
+}
+const ROUTES: RouteCase[] = [
+  {
+    name: "/api/data/markets",
+    call: (q = "", h) => markets(get(`/api/data/markets${q}`, h)),
+  },
+  {
+    name: "/api/data/markets/{conditionId}/history",
+    call: (q = "", h) =>
+      history(get(`/api/data/markets/${CID}/history${q}`, h), {
+        params: Promise.resolve({ conditionId: CID }),
+      }),
+  },
+  {
+    name: "/api/data/site",
+    call: (q = "", h) => site(get(`/api/data/site${q}`, h)),
+  },
+  {
+    name: "/api/data/categories",
+    call: (q = "", h) => categories(get(`/api/data/categories${q}`, h)),
+  },
+  {
+    name: "/api/data/whales",
+    call: (q = "", h) => whales(get(`/api/data/whales${q}`, h)),
+  },
+];
+const route = (name: string) => ROUTES.find((r) => r.name === name)!;
+const HISTORY = route("/api/data/markets/{conditionId}/history");
+
+async function read(r: RouteCase, res: Response) {
+  const body = (await res.json()) as Record<string, any>;
+  expect(contractErrors(r.name, res.status, body), r.name).toEqual([]);
+  return body;
+}
+
+function allKeys(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) for (const x of v) allKeys(x, out);
+  else if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      out.add(k);
+      allKeys(x, out);
+    }
+  }
+  return out;
+}
+
+describe("数据接口的门(公开部署)", () => {
+  // 放在最前面:这时一把 key 都还没发,也没配 env 令牌(信号 feed 是关着的)。
+  it("一把 key 都没发时带了 token:401,不是信号 feed 的 403", async () => {
+    for (const r of ROUTES) {
+      const res = await r.call("", keyHeaders("wlk_nope"));
+      expect(res.status, r.name).toBe(401);
+      expect(await read(r, res)).toEqual({ error: DATA_BAD_KEY_ERROR });
+    }
+  });
+
+  for (const r of ROUTES) {
+    describe(r.name, () => {
+      it("不带 key:免费档 200;private 缓存 60 秒,按 key 的两个头 Vary;不漏原始评分", async () => {
+        const res = await r.call();
+        expect(res.status).toBe(200);
+        expect(res.headers.get("cache-control")).toBe("private, max-age=60");
+        expect(res.headers.get("vary")).toBe(
+          "Accept-Encoding, Authorization, X-Feed-Token",
+        );
+        const body = await read(r, res);
+        expect(body.plan).toBe("free");
+        expect(body.notice).toBe(VIEW_NOTICE);
+        expect(typeof body.updatedAt).toBe("number");
+        expect(allKeys(body).has("score")).toBe(false);
+      });
+
+      it("带错 key:401,响应体只有 {error},不悄悄降成免费档", async () => {
+        const res = await r.call("", { authorization: "Bearer wlk_wrong" });
+        expect(res.status).toBe(401);
+        expect(Object.keys(await read(r, res))).toEqual(["error"]);
+      });
+
+      it("dev 的 key、env 令牌都是 dev 档", async () => {
+        const res = await r.call("", keyHeaders(devKey()));
+        expect(res.status).toBe(200);
+        expect((await read(r, res)).plan).toBe("dev");
+        process.env.SIGNAL_FEED_TOKEN = "env-feed-token";
+        try {
+          const viaEnv = await r.call("", {
+            authorization: "Bearer env-feed-token",
+          });
+          expect((await read(r, viaEnv)).plan).toBe("dev");
+        } finally {
+          delete process.env.SIGNAL_FEED_TOKEN;
+        }
+      });
+
+      it("ETag 对得上回 304", async () => {
+        const first = await r.call();
+        const etag = first.headers.get("etag")!;
+        expect(etag).toMatch(/^W\/"/);
+        const again = await r.call("", { "if-none-match": etag });
+        expect(again.status).toBe(304);
+        expect(again.headers.get("vary")).toContain("X-Feed-Token");
+      });
+    });
+  }
+
+  it("付费会员的 key:小时线 90 天;要 5 分钟快照 403,写明要 dev", async () => {
+    const key = paidKey();
+    const res = await HISTORY.call("?interval=1h&days=365", keyHeaders(key));
+    expect(res.status).toBe(200);
+    const body = await read(HISTORY, res);
+    expect(body).toMatchObject({
+      plan: "paid",
+      interval: "1h",
+      days: 90,
+      maxDays: 90,
+      status: "ok",
+    });
+    // 种下的 72 根都在 90 天里;最早那一根前面没有一根可减,成交是 null(不是 0)。
+    expect(body.points.length).toBe(72);
+    expect(body.points[0].volume).toBeNull();
+    expect(body.points[1].volume).not.toBeNull();
+    expect(body.points.at(-1).flow.whale.net).toBe(4000 + 2500 - 1000 - 500);
+    const five = await HISTORY.call("?interval=5m", keyHeaders(key));
+    expect(five.status).toBe(403);
+    expect((await read(HISTORY, five)).error).toBe(
+      "interval 5m needs a dev key (this caller is on the paid plan)",
+    );
+  });
+
+  it("不带 key:要小时线 403(写明要 paid),天数截到 7", async () => {
+    const res = await HISTORY.call("?interval=1h");
+    expect(res.status).toBe(403);
+    expect((await read(HISTORY, res)).error).toContain("needs a paid key");
+    const days = await read(HISTORY, await HISTORY.call("?days=30"));
+    expect(days).toMatchObject({ interval: "1d", days: 7, maxDays: 7 });
+  });
+
+  it("dev 的 key:5 分钟快照最多 14 天", async () => {
+    const res = await HISTORY.call(
+      "?interval=5m&days=30",
+      keyHeaders(devKey()),
+    );
+    const body = await read(HISTORY, res);
+    expect(body).toMatchObject({ interval: "5m", days: 14, maxDays: 14 });
+    expect(body.points).toHaveLength(4);
+  });
+
+  it("delayed 的 key、只授予了 strategy 范围的 key:照样按主人的会员档给", async () => {
+    const res = await HISTORY.call(
+      "?interval=1h",
+      keyHeaders(paidKey({ tier: "delayed", scopes: ["strategy"] })),
+    );
+    expect(res.status).toBe(200);
+    expect((await read(HISTORY, res)).plan).toBe("paid");
+  });
+
+  it("主人的会员到期了:401(不是悄悄给免费档)", async () => {
+    const res = await HISTORY.call("", keyHeaders(paidKey({ expired: true })));
+    expect(res.status).toBe(401);
+    expect(await read(HISTORY, res)).toEqual({ error: DATA_BAD_KEY_ERROR });
+  });
+
+  it("参数不对一律 400,不静默回落", async () => {
+    const cases: [RouteCase, string][] = [
+      [route("/api/data/markets"), "?limit=0"],
+      [route("/api/data/markets"), "?limit=1001"],
+      [route("/api/data/markets"), "?category=%20"],
+      [HISTORY, "?interval=1w"],
+      [HISTORY, "?days=0"],
+      [route("/api/data/site"), "?interval=5m"],
+      [route("/api/data/categories"), "?interval=1h"],
+      [route("/api/data/whales"), "?limit=abc"],
+    ];
+    for (const [r, q] of cases) {
+      const res = await r.call(q, keyHeaders(devKey()));
+      expect(res.status, `${r.name}${q}`).toBe(400);
+      await read(r, res);
+    }
+    const cats = await route("/api/data/categories").call("?interval=1h");
+    expect((await cats.json()).error).toBe(
+      "interval must be one of 1d (1h needs a category: all categories come as daily points only)",
+    );
+    const bad = await history(get("/api/data/markets/0xnope/history"), {
+      params: Promise.resolve({ conditionId: "0xnope" }),
+    });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "invalid conditionId" });
+  });
+
+  it("品类给了 category 才有小时线", async () => {
+    const r = route("/api/data/categories");
+    const res = await r.call(
+      "?interval=1h&category=sports",
+      keyHeaders(paidKey()),
+    );
+    expect(res.status).toBe(200);
+    const body = await read(r, res);
+    expect(body.category).toBe("sports");
+    expect(
+      body.categories.map((c: { category: string }) => c.category),
+    ).toEqual(["Sports"]);
+    expect(body.categories[0].points).toHaveLength(6);
+  });
+
+  it("不带 key 按 IP 每分钟 30 次,超了 429 + Retry-After;带 key 的另有一个桶", async () => {
+    const r = route("/api/data/markets");
+    const ip = { "x-forwarded-for": "203.0.113.9" };
+    for (let i = 0; i < 30; i++)
+      expect((await r.call("", ip)).status).toBe(200);
+    const res = await r.call("", ip);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    await read(r, res);
+    // 别的 IP、带 key 的照常。
+    expect(
+      (await r.call("", { "x-forwarded-for": "203.0.113.10" })).status,
+    ).toBe(200);
+    expect((await r.call("", { ...ip, ...keyHeaders(devKey()) })).status).toBe(
+      200,
+    );
+  });
+
+  it("带 key 按 key 每分钟 120 次,五条端点共用", async () => {
+    const key = keyHeaders(devKey());
+    for (let i = 0; i < 120; i++) {
+      const r = ROUTES[i % ROUTES.length];
+      expect((await r.call("", key)).status, r.name).toBe(200);
+    }
+    const res = await route("/api/data/whales").call("", key);
+    expect(res.status).toBe(429);
+    expect(
+      (await route("/api/data/whales").call("", keyHeaders(devKey()))).status,
+    ).toBe(200);
+  });
+});

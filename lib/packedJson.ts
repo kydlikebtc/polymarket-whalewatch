@@ -71,17 +71,24 @@ export function etagMatches(req: Request, etag: string): boolean {
 
 /**
  * 打包好的 JSON → 响应:对得上 ETag 答 304(没有正文),收 gzip 的发压过的,其余发原文。
- * headers 里放 Cache-Control 之类;Vary、ETag、Content-Type、Content-Length 这里管。
+ * headers 里放 Cache-Control 之类;ETag、Content-Type、Content-Length 这里管。Vary 一定
+ * 带 Accept-Encoding,headers 里另给了 Vary(比如按 key 给不同内容的接口)就并在后面。
  */
 export function packedResponse(
   req: Request,
   packed: PackedJson,
   headers: Record<string, string> = {},
 ): Response {
+  const rest: Record<string, string> = {};
+  let vary = "Accept-Encoding";
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === "vary") vary = `${vary}, ${value}`;
+    else rest[name] = value;
+  }
   const common: Record<string, string> = {
-    ...headers,
+    ...rest,
     ETag: packed.etag,
-    Vary: "Accept-Encoding",
+    Vary: vary,
   };
   if (etagMatches(req, packed.etag)) {
     return new Response(null, { status: 304, headers: common });
@@ -97,4 +104,47 @@ export function packedResponse(
       ...(gz ? { "Content-Encoding": "gzip" } : {}),
     },
   });
+}
+
+/**
+ * 打包好的响应在进程里留一会儿(按 key),一共不超过 maxBytes(原文加压过的):超了先丢
+ * 最早放进去的,比 maxBytes 还大的那一份不留。数据接口(§23)用它:dev key 一次能要
+ * 几千根小时线,只按条数限的缓存会被几份大的撑到上百 MB,而网站和引擎在同一个进程里。
+ *
+ * 同步的:读本地库的 load 本身是同步的(better-sqlite3),同时进来的请求在单线程里本来
+ * 就排着队,不会两个一起算,不用像 lib/promiseCache 那样存 promise。
+ */
+export function createPackedCache(maxBytes: number, ttlMs: number) {
+  const entries = new Map<
+    string,
+    { at: number; packed: PackedJson; bytes: number }
+  >();
+  let total = 0;
+  const drop = (key: string) => {
+    const e = entries.get(key);
+    if (!e) return;
+    entries.delete(key);
+    total -= e.bytes;
+  };
+  return function cached(
+    key: string,
+    load: () => PackedJson,
+    nowMs: number = Date.now(),
+  ): PackedJson {
+    const hit = entries.get(key);
+    if (hit && nowMs - hit.at < ttlMs) return hit.packed;
+    drop(key);
+    const packed = load();
+    const bytes = packed.json.length + packed.gzip.length;
+    for (const [k, e] of entries) if (nowMs - e.at >= ttlMs) drop(k);
+    if (bytes <= maxBytes) {
+      entries.set(key, { at: nowMs, packed, bytes });
+      total += bytes;
+      for (const k of entries.keys()) {
+        if (total <= maxBytes) break;
+        drop(k);
+      }
+    }
+    return packed;
+  };
 }

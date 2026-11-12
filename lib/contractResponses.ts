@@ -3,6 +3,14 @@ import type { CalibrationReport } from "./calibration";
 import type { ComboStatusFilter } from "./comboRules";
 import type { ContinuityReport } from "./continuity";
 import type {
+  DataCategoryHistory,
+  DataMarketHistory,
+  DataMarkets,
+  DataSiteHistory,
+  DataWhales,
+} from "./dataApi";
+import type { DataInterval, DataPlan } from "./dataApiRules";
+import type {
   BigWinnersBody,
   ComboRadarFill,
   ComboRadarMarket,
@@ -348,3 +356,55 @@ export type UpstreamHistoryResponse = UpstreamLagHistory;
 
 /** GET /api/record/radar 的响应体(§13):已发布未结算信号的 UMA 结算进度。 */
 export type SettlementRadarResponse = SettlementRadar;
+
+// ------------------------------------------------------------------ 数据接口(§23)
+
+/** 数据接口每个响应都带的几项(不导出:并进每个响应体,不单独成 schema)。 */
+interface DataEnvelope {
+  /** 这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。 */
+  updatedAt: number;
+  /** 这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。 */
+  plan: DataPlan;
+  notice: string;
+}
+
+/** 历史端点回显的参数。 */
+interface DataHistoryEcho {
+  interval: DataInterval;
+  /** 实际给的天数:要的超过这一档的上限就截到上限。 */
+  days: number;
+  /** 这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。 */
+  maxDays: number;
+}
+
+/** GET /api/data/markets 的响应体(§23):行情快照最新一轮的总表。 */
+export type DataMarketsResponse = DataEnvelope &
+  DataMarkets & {
+    /** 回显:按哪个品类筛的;没筛是 null。 */
+    category: string | null;
+    /** 回显:最多给几行。 */
+    limit: number;
+  };
+
+/** GET /api/data/markets/{cid}/history 的响应体(§23):一个市场的 K 线。 */
+export type DataMarketHistoryResponse = DataEnvelope &
+  DataHistoryEcho &
+  DataMarketHistory;
+
+/** GET /api/data/site 的响应体(§23):全站未平仓量、PUSD 和大单。 */
+export type DataSiteResponse = DataEnvelope & DataHistoryEcho & DataSiteHistory;
+
+/** GET /api/data/categories 的响应体(§23):分品类合计。 */
+export type DataCategoriesResponse = DataEnvelope &
+  DataHistoryEcho &
+  DataCategoryHistory & {
+    /** 回显:只要了哪个品类;全部是 null。 */
+    category: string | null;
+  };
+
+/** GET /api/data/whales 的响应体(§23):聪明钱池和四张官方盈利榜。 */
+export type DataWhalesResponse = DataEnvelope &
+  DataWhales & {
+    /** 回显:池子和每张榜最多给几行。 */
+    limit: number;
+  };
