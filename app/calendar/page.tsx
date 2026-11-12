@@ -15,6 +15,7 @@ import {
   type SettlingPhase,
 } from "../../lib/calendarRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
+import { isoTime } from "../../lib/tableCsv";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, priceCents, usdShort } from "../format";
@@ -71,12 +72,19 @@ const DIMS: readonly FilterDim[] = ["cat", "watch"];
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
+function phaseText(phase: SettlingPhase, t: TFn): string {
+  if (phase === "proposed") return t("挑战期");
+  if (phase === "challenged") return t("被质疑 · 等重新提议");
+  return t("UMA 投票中");
+}
+
 function phaseTag(phase: SettlingPhase, t: TFn) {
-  if (phase === "proposed") return <Tag>{t("挑战期")}</Tag>;
-  if (phase === "challenged") {
-    return <Tag variant="warn">{t("被质疑 · 等重新提议")}</Tag>;
-  }
-  return <Tag variant="warn">{t("UMA 投票中")}</Tag>;
+  const text = phaseText(phase, t);
+  return phase === "proposed" ? (
+    <Tag>{text}</Tag>
+  ) : (
+    <Tag variant="warn">{text}</Tag>
+  );
 }
 
 function phaseTip(s: SettlingMarket, t: TFn): string {
@@ -233,6 +241,12 @@ export default function CalendarPage() {
       weekday: "short",
     });
   };
+  /** 导出用:本地第几天 → 这台设备时区里的年-月-日。 */
+  const dayIso = (i: number): string => {
+    const d = new Date((localDayStart(i, nowSec, offsetMin) + 43_200) * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
   const clock = (sec: number): string =>
     new Date(sec * 1000).toLocaleTimeString(locale, {
       hour: "2-digit",
@@ -267,6 +281,15 @@ export default function CalendarPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (e) => e.title,
+        csv: [
+          { label: t("事件"), value: (e) => e.title || e.key },
+          { label: t("事件 slug"), value: (e) => e.eventSlug },
+          {
+            label: t("开赛还是截止"),
+            value: (e) => (e.kind === "start" ? t("开赛") : t("截止")),
+          },
+          { label: t("品类"), value: (e) => e.category },
+        ],
         render: (e) => (
           <div className="mk-cell__body">
             <a
@@ -302,6 +325,7 @@ export default function CalendarPage() {
         label: t("日期"),
         firstDir: "asc",
         sortValue: (e) => e.day,
+        csv: (e) => dayIso(e.day),
         render: (e) => dayLabel(e.day),
       },
       {
@@ -312,6 +336,7 @@ export default function CalendarPage() {
         ),
         firstDir: "asc",
         sortValue: (e) => e.at,
+        csv: (e) => isoTime(e.at),
         render: (e) => {
           const u = untilText(e.at, nowSec, t);
           return (
@@ -335,6 +360,10 @@ export default function CalendarPage() {
         wrap: true,
         minWidth: 140,
         sortValue: (e) => e.lead.price,
+        csv: [
+          { label: t("领先"), value: (e) => e.lead.price },
+          { label: t("领先的结果"), value: (e) => e.lead.text },
+        ],
         render: (e) =>
           e.lead.price == null ? (
             <Dash />
@@ -404,6 +433,12 @@ export default function CalendarPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (s) => s.title,
+        csv: [
+          { label: t("市场"), value: (s) => s.title || s.conditionId },
+          { label: "conditionId", value: (s) => s.conditionId },
+          { label: t("品类"), value: (s) => s.category },
+          { label: t("事件"), value: (s) => s.eventTitle },
+        ],
         render: (s) => (
           <div className="mk-cell__body">
             <a
@@ -437,6 +472,13 @@ export default function CalendarPage() {
         firstDir: "desc",
         sortValue: (s) =>
           s.phase === "disputed" ? 3 : s.phase === "challenged" ? 2 : 1,
+        csv: [
+          { label: t("进度"), value: (s) => phaseText(s.phase, t) },
+          {
+            label: t("本站看到这个状态的时刻"),
+            value: (s) => isoTime(s.since),
+          },
+        ],
         render: (s) => (
           <span
             title={[
@@ -458,6 +500,7 @@ export default function CalendarPage() {
         tip: t(
           "挑战期内的那份提议；重新提议过的取最新一份。提议不是结果，挑战期内可被质疑。只有本站跟踪结算进度的市场有。",
         ),
+        csv: (s) => verdictText(s),
         render: (s) => verdictText(s) ?? <Dash />,
       },
       {
@@ -468,6 +511,7 @@ export default function CalendarPage() {
         ),
         firstDir: "asc",
         sortValue: (s) => s.expectedAt,
+        csv: (s) => isoTime(s.expectedAt),
         render: (s) => {
           if (s.expectedAt == null) return <Dash />;
           const u = untilText(s.expectedAt, nowSec, t);
@@ -489,6 +533,7 @@ export default function CalendarPage() {
         minor: true,
         firstDir: "asc",
         sortValue: (s) => s.endTs,
+        csv: (s) => isoTime(s.endTs),
         render: (s) => (s.endTs == null ? <Dash /> : dateTime(s.endTs)),
       },
       {

@@ -38,6 +38,8 @@
 | `/api/record/radar`              | `GET`                 | 无（公开）    | 120s  | 结算雷达：已发布未结算信号的 UMA 进度（§13）  |
 | `/api-docs/openapi.json`         | `GET`                 | 无（公开）    | 3600s | 机读版接口描述：OpenAPI 3.1（§1）             |
 | `/embed/record` `/embed/status`  | `GET`                 | 无（公开）    | 60s   | 可嵌入 HTML 卡片：战绩卡 / 状态徽章（§13）    |
+| `/embed/market/{cid}`            | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：一个市场的价格（§13）         |
+| `/embed/oi`                      | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：全站未平仓量（§13）           |
 | `/api/auth/login`                | `GET`                 | 一次性登录码  | 无    | 消费 Telegram bot 签发的登录码，置会话（§17） |
 | `/api/auth/telegram`             | `GET`                 | HMAC 签名验证 | 无    | Telegram Login Widget 回调（§17）             |
 | `/api/auth/logout`               | `POST`                | 会话 cookie   | 无    | 登出：吊销会话并清 cookie（§17）              |
@@ -1051,6 +1053,36 @@ HTML、零脚本、60s 缓存、`noindex`，固定携带署名回链。`?theme=d
   style="border:0"
   loading="lazy"
   title="WhaleWatch status"
+></iframe>
+```
+
+### `GET /embed/market/{cid}` · `GET /embed/oi`
+
+2026-11-12 新增的两张可嵌入走势图卡（iframe 用），和上面两张同一套纪律：自包含 HTML、零脚本、
+`noindex`、60s 缓存、固定携带署名回链，`?theme=dark` 得深色版。卡上的字是英文的。
+
+- `/embed/market/{cid}`：一个市场第一个结果的价格走势。数据和 §23 的市场历史同源（本站自己攒的行情
+  序列）：近 24 小时是 5 分钟快照，近 7 天、近 30 天是小时线，全部是日线。本站没记录的市场（不在 24h
+  成交前 1,000 名，或者是短周期盘）回一张说明卡，不画图；`{cid}` 不是 `0x` 加 64 位十六进制回 `400`。
+- `/embed/oi`：全站未平仓量。一条线是每 10 分钟的读数，下面的柱是每一段的净变化（近 24 小时按小时，
+  别的按 UTC 日），和 `/oi` 页那张走势图同一份数。
+- `?range=1d|7d|30d|all` 选区间，不给按记录长短挑：本站（或这个市场）记录不满 3 天看近 24 小时，不然
+  看近 7 天。别的值当作没给。
+- 画法：没读数的时段断开，不画成 0；本站开始记录之前那一段不画，卡上写从哪天开始记录。服务端不知道
+  看的人在哪个时区，日子一律按 UTC。悬停一段，浏览器自己的提示框写这一段的读数（SVG `<title>`）。
+- **零上游**：只读本地表，嵌入卡被看多少次都不打 Polymarket。限流和另外三张卡共用：每 IP 每分钟
+  60 次、全站每分钟 300 次，超了回 `429`（纯文本）。
+- 复制即用的嵌入代码在市场卡最底下和 `/oi` 页走势图下面的「嵌到别的网站」折叠块里。卡的高度是固定的，
+  建议 iframe 宽 600、高 360（市场）/ 400（未平仓量）；窄于 600 时卡会跟着缩，字不会变小。
+
+```html
+<iframe
+  src="https://whalewatch.wired.fund/embed/oi?range=30d&theme=dark"
+  width="600"
+  height="400"
+  style="border:0;max-width:100%"
+  loading="lazy"
+  title="WhaleWatch · Polymarket open interest"
 ></iframe>
 ```
 
@@ -2812,6 +2844,8 @@ interface EventCard {
   `Cache-Control: private, max-age=60`，按 `Authorization`、`X-Feed-Token` 两个头 `Vary`（内容跟着
   档位走）；带 `ETag`，`If-None-Match` 对得上回 `304`。
 - 每个响应都带 `updatedAt`、`plan`（这次按哪一档给的：`free` / `paid` / `dev`，开放集）和 `notice`。
+- 网站上每张总表工具条里的「导出 CSV」（付费会员和 dev）导出的是那张表此刻的样子：页面上的筛选、排序
+  和显示的列，在浏览器里生成。要按程序定时批量取数，走这里。
 
 ```bash
 # 不带 key：总表前 10 行、一个市场近 7 天的日线

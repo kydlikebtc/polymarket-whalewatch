@@ -104,6 +104,15 @@ export default function CategoryIndexPage() {
         minWidth: 200,
         firstDir: "asc",
         sortValue: (r) => catName(r.key),
+        csv: [
+          // 和别的总表一样给 gamma 的品类名(不翻译);「其他」那一桶没有名字,写「其他」。
+          {
+            label: t("品类"),
+            value: (r) => (r.key === FILTER_CAT_OTHER ? t("其他") : r.key),
+          },
+          { label: t("市场数"), value: (r) => r.markets },
+          { label: t("事件数"), value: (r) => r.events },
+        ],
         render: (r) => {
           const subs = topSubs(r);
           return (
@@ -202,6 +211,11 @@ export default function CategoryIndexPage() {
         ),
         align: "right",
         sortValue: (r) => r.breadth.up - r.breadth.down,
+        csv: [
+          { label: t("24h 涨的市场"), value: (r) => r.breadth.up },
+          { label: t("24h 跌的市场"), value: (r) => r.breadth.down },
+          { label: t("24h 持平的市场"), value: (r) => r.breadth.flat },
+        ],
         render: (r) =>
           r.breadth.up + r.breadth.down + r.breadth.flat === 0 ? (
             <Dash />
@@ -230,6 +244,10 @@ export default function CategoryIndexPage() {
         ),
         align: "right",
         sortValue: (r) => r.whale?.usd ?? null,
+        csv: [
+          { label: t("大单 24h"), value: (r) => r.whale?.usd },
+          { label: t("大单 24h 笔数"), value: (r) => r.whale?.fills },
+        ],
         render: (r) =>
           r.whale == null ? (
             <Dash />
@@ -250,6 +268,10 @@ export default function CategoryIndexPage() {
         ),
         align: "right",
         sortValue: (r) => r.smart?.usd ?? null,
+        csv: [
+          { label: t("聪明钱持仓"), value: (r) => r.smart?.usd },
+          { label: t("聪明钱钱包数"), value: (r) => r.smart?.wallets },
+        ],
         render: (r) =>
           r.smart == null ? (
             <Dash />
@@ -265,11 +287,25 @@ export default function CategoryIndexPage() {
       {
         key: "top",
         label: t("成交最大的市场"),
-        tip: t("这个品类里 24h 成交最大的市场（总表默认会显示的里面），和它的现价。"),
+        tip: t(
+          "这个品类里 24h 成交最大的市场（总表默认会显示的里面），和它的现价。",
+        ),
         wrap: true,
         minWidth: 220,
         minor: true,
         sortValue: (r) => r.top?.vol24 ?? null,
+        csv: [
+          {
+            label: t("成交最大的市场"),
+            value: (r) => (r.top ? r.top.title || r.top.conditionId : null),
+          },
+          {
+            label: t("那个市场的 conditionId"),
+            value: (r) => r.top?.conditionId,
+          },
+          { label: t("那个市场的价格"), value: (r) => r.top?.price },
+          { label: t("那个市场的 24h 成交"), value: (r) => r.top?.vol24 },
+        ],
         render: (r) =>
           r.top == null ? (
             <Dash />
@@ -369,9 +405,7 @@ export default function CategoryIndexPage() {
           onRetry={() => void load()}
         />
       ) : null}
-      {!board && !error ? (
-        <div className="ds-empty">{t("加载中…")}</div>
-      ) : null}
+      {!board && !error ? <div className="ds-empty">{t("加载中…")}</div> : null}
 
       {board ? (
         <>

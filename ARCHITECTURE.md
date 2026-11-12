@@ -1639,6 +1639,28 @@ layout's title template for the routes below it, so `pageMetadata` returns the t
 it no longer carries `url`: with it, every page's `og:url` named the home page, and a scraper that treats `og:url`
 as the canonical address fetched the home page's card instead.
 
+The embed cards (`/embed/record`, `/embed/status`, `/embed/selftest`, and since 2026-11-12 the chart cards
+`/embed/market/[conditionId]` and `/embed/oi`) are route handlers that answer a self-contained HTML page: inline
+styles, no script, English text, an attribution link back to the page it came from, `?theme=dark`,
+`Cache-Control: public, max-age=60` and `X-Robots-Tag: noindex`. `lib/embedCards.ts` holds the shell and the
+palette, `app/embed/chartCards.ts` the two charts. All five read local tables only (the chart cards
+`readMarketHistory` and `readOiGlobal`, the same reads as the data API and `/oi`), keep each rendered page for 60
+seconds in process, and share one limiter (`embed`, 60 a minute per IP, 300 globally). A chart is an SVG drawn
+with `preserveAspectRatio="none"` and `vector-effect: non-scaling-stroke`, so one drawing fits any iframe width;
+the axis labels are HTML laid over it, and the hover readings are `<title>` elements on transparent bands, which
+needs no script. `?range=1d|7d|30d|all` picks 5-minute snapshots, hourly closes (7 and 30 days) or daily closes;
+without it, a market or a site-wide series recorded for under 3 days shows a day and anything else a week. The
+copy-paste snippets sit at the bottom of the market card and under the chart on `/oi` (`app/EmbedSnippet.tsx`).
+
+The CSV export on every table (2026-11-12) is built in the browser from the rows and columns the table already has
+(`csvMatrix` in `app/table/tableModel.ts`, the format in `lib/tableCsv.ts`: BOM, CRLF, RFC 4180 quoting, a guard
+against formula injection, raw values, UTC times, an empty cell for no reading), so the server sends nothing new
+and a filter that only the browser knows (the device's watchlist) is applied too. A column can name its own CSV
+fields (`csv` on `DataColumn`) where the cell is a picture or a formatted string. Who may export is still the
+server's call: the root layout resolves the session's effective tier and puts `csvExport` into the session
+context, true for paid and dev members and on a non-public deployment. Everything in a table is on a public page
+already, so this is a membership perk, not access control; bulk access goes through the data API.
+
 `/status` is a third state — public, no token, but removed from the site navigation and the sitemap. The
 one way in from every page is the top-bar clock, which links to it (2026-11-10).
 "Is the engine alive" is something every subscriber has a right to check without asking; "which tiers are

@@ -30,6 +30,8 @@ export const EMBED_PALETTE: Record<
     up: string;
     down: string;
     link: string;
+    /** 走势图卡悬停那一段的底色(app/embed/chartCards.ts),淡到不挡线。 */
+    hover: string;
   }
 > = {
   // light 是站点本体的 Etherscan 风点值(与 app/globals.css 的 --ww-* 一一
@@ -44,6 +46,7 @@ export const EMBED_PALETTE: Record<
     up: "#00a186",
     down: "#dc3545",
     link: "#0784c3",
+    hover: "rgba(8,29,53,0.06)",
   },
   dark: {
     bg: "#081d35",
@@ -53,6 +56,7 @@ export const EMBED_PALETTE: Record<
     up: "#3fd6b8",
     down: "#ff7b86",
     link: "#4db8e8",
+    hover: "rgba(255,255,255,0.08)",
   },
 };
 
@@ -64,12 +68,17 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-const shell = (
+/**
+ * 一张卡的外壳:样式、正文、署名回链。css 是这张卡另外要的样式(走势图卡用,
+ * app/embed/chartCards.ts),接在共用样式后面。
+ */
+export const embedShell = (
   theme: EmbedTheme,
   title: string,
   inner: string,
   footerHref: string,
   host: string,
+  css = "",
 ): string => {
   const p = EMBED_PALETTE[theme];
   return `<!doctype html>
@@ -88,7 +97,7 @@ const shell = (
   .down{color:${p.down}}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:baseline}
   .foot{margin-top:8px;padding-top:7px;border-top:1px solid ${p.border};font-size:11px}
-  a{color:${p.link};text-decoration:none}
+  a{color:${p.link};text-decoration:none}${css}
 </style></head><body><div class="wrap">${inner}
 <div class="foot"><a href="${footerHref}" target="_blank" rel="noopener">${escapeHtml(host)} →</a></div>
 </div></body></html>`;
@@ -144,7 +153,7 @@ export function renderRecordEmbed(
 <table><tr class="muted"><th>tier</th><th style="text-align:right">pushed</th><th style="text-align:right">settled record</th></tr>${trs}</table>${more}
 <div class="muted" style="margin-top:6px">Updated ${new Date(feed.updatedAt * 1000).toISOString().slice(0, 16)}Z${digest}</div>`;
   }
-  return shell(
+  return embedShell(
     opts.theme,
     "WhaleWatch record",
     inner,
@@ -261,7 +270,7 @@ export function renderSelfTestEmbed(
 <div class="muted" style="margin-top:4px">${escapeHtml(bar)}</div>
 <div class="muted" style="margin-top:4px">Track-record checkup against this site's pool-admission bar — not certification, not investment advice. Percentiles vs the current pool (picked by this site's own bar, not all traders).</div>`;
   }
-  return shell(
+  return embedShell(
     opts.theme,
     `WhaleWatch self-test ${addr}`,
     inner,
@@ -293,7 +302,7 @@ export function renderStatusEmbed(
         (cont.gateReached ? " · 30d gate ✓" : "");
   const inner = `<p class="title" style="margin-bottom:4px"><span class="dot" style="background:${dotColor}"></span>${escapeHtml(headline)}</p>
 <div class="muted">${escapeHtml(streak)}</div>`;
-  return shell(
+  return embedShell(
     opts.theme,
     "WhaleWatch status",
     inner,

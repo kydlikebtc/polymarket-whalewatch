@@ -16,20 +16,32 @@ interface SessionCtx {
   /** 已登录时的展示名(@username 或 dev 账号的 label);未登录为 null。 */
   identity: string | null;
   signedIn: boolean;
+  /**
+   * 总表的「导出 CSV」给不给用(2026-11-12,G31):layout 按会话解出的有效档位算
+   * (lib/tableCsv.ts 的 csvExportAllowed)。只决定按钮点了是导出还是一句说明 ——
+   * 表里的数本来就在页面上,这不是访问控制。
+   */
+  csvExport: boolean;
 }
 
-const Ctx = createContext<SessionCtx>({ identity: null, signedIn: false });
+const Ctx = createContext<SessionCtx>({
+  identity: null,
+  signedIn: false,
+  csvExport: false,
+});
 
 export function SessionProvider({
   identity,
+  csvExport = false,
   children,
 }: {
   identity: string | null;
+  csvExport?: boolean;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ identity, signedIn: identity != null }),
-    [identity],
+    () => ({ identity, signedIn: identity != null, csvExport }),
+    [identity, csvExport],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

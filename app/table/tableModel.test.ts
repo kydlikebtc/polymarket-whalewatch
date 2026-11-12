@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  csvFields,
+  csvMatrix,
   EMPTY_PREFS,
   nextSort,
   parseColumnPrefs,
@@ -8,6 +10,7 @@ import {
   toggleColumn,
   visibleKeys,
   type ColumnChoice,
+  type CsvColumnLike,
 } from "./tableModel";
 
 describe("sortRows", () => {
@@ -217,5 +220,59 @@ describe("列的显示与本机记录", () => {
     expect(parseDensity("compact")).toBe("compact");
     expect(parseDensity(null)).toBe("compact");
     expect(parseDensity("huge")).toBe("compact");
+  });
+});
+
+describe("导出 CSV 的列", () => {
+  interface Row {
+    cid: string;
+    title: string;
+    price: number | null;
+    end: number | null;
+    up: number;
+    down: number;
+  }
+  const rows: Row[] = [
+    { cid: "0xa", title: "A", price: 0.5, end: 1794441600, up: 3, down: 1 },
+    { cid: "0xb", title: "B", price: null, end: null, up: 0, down: 2 },
+  ];
+  const columns: CsvColumnLike<Row>[] = [
+    {
+      label: "市场",
+      sortValue: (r) => r.title,
+      csv: [
+        { label: "市场", value: (r) => r.title },
+        { label: "conditionId", value: (r) => r.cid },
+      ],
+    },
+    { label: "价格", sortValue: (r) => r.price },
+    {
+      label: "截",
+      menuLabel: "截止",
+      sortValue: (r) => r.end,
+      csv: (r) => (r.end == null ? null : `t${r.end}`),
+    },
+    { label: "走势" },
+    { label: "钱包", sortValue: (r) => r.up - r.down, csv: false },
+  ];
+
+  it("给了数组拆成几列;给函数是一列(表头用菜单里的名字);不给用排序的数;都没有、或 false 不导出", () => {
+    expect(csvFields(columns).map((f) => f.label)).toEqual([
+      "市场",
+      "conditionId",
+      "价格",
+      "截止",
+    ]);
+  });
+
+  it("按给的行和顺序出格子,没有读数是 null", () => {
+    expect(csvMatrix(columns, rows)).toEqual({
+      header: ["市场", "conditionId", "价格", "截止"],
+      rows: [
+        ["A", "0xa", 0.5, "t1794441600"],
+        ["B", "0xb", null, null],
+      ],
+    });
+    expect(csvMatrix(columns, []).rows).toEqual([]);
   });
 });

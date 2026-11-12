@@ -10,11 +10,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { buildCsv, csvFileName } from "../../lib/tableCsv";
 import { count } from "../format";
 import { useLang } from "../i18n";
+import { useSession } from "../session";
 import { Segmented } from "../ui";
 import {
   columnsKey,
+  csvMatrix,
   DENSITY_KEY,
   EMPTY_PREFS,
   nextSort,
@@ -23,6 +26,7 @@ import {
   sortRows,
   toggleColumn,
   visibleKeys,
+  type ColumnCsv,
   type ColumnPrefs,
   type Density,
   type SortDir,
@@ -44,6 +48,9 @@ import {
 //   - 行数多的时候先画前 cap 行,其余点一下再画;排序和页面上的合计始终按全部行算。
 //   - 手机上不横向滚动:每行折成一张卡片(globals.css 的 .dt 一节),排序改用下拉;
 //     标了 minor 的列在手机上默认不显示(卡片每多一格就多一截高度),「列」里可以勾上。
+//   - 「导出 CSV」(2026-11-12,G31):这张表现在的样子 —— 页面筛过的全部行(不只是先画的
+//     那一截)、现在的排序、现在显示的列,在浏览器里生成。每一列写什么见 DataColumn.csv;
+//     会员才能导出(useSession().csvExport,layout 按档位算),别人点了是一句说明。
 //
 // 它不管的事:筛选、拉数据、「—」的图例(页面通过 toolbar 和 footer 放进来)。
 
@@ -73,6 +80,12 @@ export interface DataColumn<R> {
   minWidth?: number;
   /** 内容可以换行(市场名)。 */
   wrap?: boolean;
+  /**
+   * 导出 CSV 时这一列写什么(原始读数,格式见 lib/tableCsv.ts)。不给就用 sortValue;
+   * 给数组是拆成几列(市场名之外再给 conditionId),false 是不导出。没有 sortValue 也没给
+   * 这一项的列不导出。
+   */
+  csv?: ColumnCsv<R>;
 }
 
 function readLocal(key: string): string | null {
@@ -200,6 +213,95 @@ function ColumnMenu<R>({
   );
 }
 
+/**
+ * 「导出 CSV」:会员点了直接下载这张表现在的样子;别人点了打开一句说明(登录或开通会员),
+ * 和「列」菜单一样点外面或按 Esc 关。
+ */
+function ExportCsv<R>({
+  name,
+  columns,
+  rows,
+}: {
+  name: string;
+  /** 现在显示的列,按显示的顺序。 */
+  columns: readonly DataColumn<R>[];
+  /** 筛过、排好的全部行。 */
+  rows: readonly R[];
+}) {
+  const { t } = useLang();
+  const { csvExport, signedIn } = useSession();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  const noteId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const download = (): void => {
+    const m = csvMatrix(columns, rows);
+    const blob = new Blob([buildCsv(m.header, m.rows)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = csvFileName(name, Date.now());
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // 下一轮再收回地址:有的浏览器在 click() 返回之后才开始读它。
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  return (
+    <div ref={ref} className="dt-export">
+      <button
+        type="button"
+        className="ds-btn ds-btn--sm"
+        title={t(
+          "导出这张表现在的样子：筛选之后的全部 {n} 行、现在的排序、显示的列",
+          { n: count(rows.length) },
+        )}
+        aria-expanded={csvExport ? undefined : open}
+        aria-controls={csvExport ? undefined : noteId}
+        disabled={rows.length === 0}
+        onClick={() => (csvExport ? download() : setOpen((v) => !v))}
+      >
+        {t("导出 CSV")}
+      </button>
+      {csvExport ? null : (
+        <div id={noteId} className="dt-export__note" hidden={!open}>
+          <p>
+            {t(
+              "导出 CSV 是会员权益：每张总表都能一键导出当前的筛选、排序和显示的列。",
+            )}
+          </p>
+          <p>
+            {signedIn ? (
+              <a href="/me?tab=membership">{t("开通会员")} →</a>
+            ) : (
+              <a href="/login">{t("登录")} →</a>
+            )}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DataTable<R>({
   id,
   ariaLabel,
@@ -214,6 +316,7 @@ export function DataTable<R>({
   cap = 100,
   capNarrow,
   moreNote,
+  csvName,
 }: {
   /** 这张表的名字:本机按它记列设置。 */
   id: string;
@@ -237,6 +340,8 @@ export function DataTable<R>({
   capNarrow?: number;
   /** 「显示其余 N 行」旁边那句话;不给就是「排序和上面的合计已经算上全部 N 行」。 */
   moreNote?: ReactNode;
+  /** 导出的文件名里这张表叫什么;不给用 id。 */
+  csvName?: string;
 }) {
   const { t } = useLang();
   // 首帧用默认值(服务端渲染没有 localStorage),挂载后再读本机存的。
@@ -382,6 +487,7 @@ export function DataTable<R>({
               onChange={changeDensity}
             />
           </span>
+          <ExportCsv name={csvName ?? id} columns={shown} rows={sorted} />
         </div>
       </div>
 

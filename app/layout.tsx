@@ -11,6 +11,9 @@ import { THEME_COOKIE, pickTheme, themeAttr } from "../lib/theme";
 import { siteBase } from "../lib/seo";
 import { openDb } from "../lib/db";
 import { SESSION_COOKIE, verifySession } from "../lib/sessions";
+import { isPublicDeployment } from "../lib/apiGuard";
+import { effectiveTierFor } from "../lib/planEntitlements";
+import { csvExportAllowed } from "../lib/tableCsv";
 
 const BASE = siteBase();
 
@@ -92,14 +95,21 @@ export default async function RootLayout({
   // 登录态同样在服务端解出 —— 顶栏首帧即正确,不闪。verifySession 是只读的
   // (lib/sessions.ts 有测试锁死它不产生写事务),每次渲染多一次 SQLite 点查。
   let signedInAs: string | null = null;
+  // 总表能不能导出 CSV(G31):按这个访客此刻的有效档位(到期感知),本地开发一律能。
+  let csvExport = !isPublicDeployment();
   try {
     const db = openDb(process.env.DASH_DB || "data.sqlite");
-    const u = verifySession(
-      db,
-      jar.get(SESSION_COOKIE)?.value ?? "",
-      Math.floor(Date.now() / 1000),
+    const nowSec = Math.floor(Date.now() / 1000);
+    const u = verifySession(db, jar.get(SESSION_COOKIE)?.value ?? "", nowSec);
+    signedInAs = u
+      ? u.tgUsername
+        ? `@${u.tgUsername}`
+        : (u.label ?? "我的")
+      : null;
+    csvExport = csvExportAllowed(
+      u ? effectiveTierFor(u, nowSec) : "anon",
+      isPublicDeployment(),
     );
-    signedInAs = u ? (u.tgUsername ? `@${u.tgUsername}` : (u.label ?? "我的")) : null;
   } catch (e) {
     // 登录态拿不到不该整站白屏 —— 降级成「未登录」。
     console.error("[layout] session lookup failed:", e);
@@ -128,7 +138,7 @@ export default async function RootLayout({
         <script type="application/ld+json">{JSON_LD}</script>
       </head>
       <body>
-        <SessionProvider identity={signedInAs}>
+        <SessionProvider identity={signedInAs} csvExport={csvExport}>
           <LangProvider initial={lang}>
             <ThemeProvider initial={theme}>
               <TopNav />

@@ -6,6 +6,7 @@ import {
   siteFilterEntries,
   type FilterDim,
 } from "../../lib/siteFilterRules";
+import { isoTime } from "../../lib/tableCsv";
 import type { WipeoutBoard, WipeoutMarketRow } from "../../lib/wipeoutBoard";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
@@ -202,6 +203,16 @@ export default function WipeoutsPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (r) => r.title,
+        csv: [
+          {
+            label: t("市场"),
+            value: (r) => r.title || r.slug || r.conditionId,
+          },
+          { label: "conditionId", value: (r) => r.conditionId },
+          { label: t("品类"), value: (r) => r.category },
+          { label: t("事件"), value: (r) => r.eventTitle },
+          { label: t("负风险盘"), value: (r) => (r.negRisk ? 1 : 0) },
+        ],
         render: (r) => {
           const watched = isWatched(r.conditionId);
           return (
@@ -271,6 +282,7 @@ export default function WipeoutsPage() {
         ),
         align: "right",
         sortValue: (r) => r.closedAt,
+        csv: (r) => isoTime(r.closedAt),
         render: (r) => (
           <span className="cell-stack">
             <span>{dateTime(r.closedAt)}</span>
@@ -284,6 +296,15 @@ export default function WipeoutsPage() {
         tip: t(
           "结成 0 的那个结果（输的一边，这一页说的都是它），下面是结成 1 的那个。",
         ),
+        csv: [
+          {
+            label: t("输的结果"),
+            value: (r) =>
+              r.loserName ??
+              (r.loser === 0 ? t("第一个结果") : t("第二个结果")),
+          },
+          { label: t("赢的结果"), value: (r) => r.winnerName },
+        ],
         render: (r) => (
           <span className="cell-stack cell-stack--start">
             <span>
@@ -308,6 +329,15 @@ export default function WipeoutsPage() {
         ),
         align: "right",
         sortValue: (r) => r.cost,
+        // 「≥」在导出里是单独一列 1/0:格子里的数照原样,下限不下限另说。
+        csv: [
+          { label: t("清零成本"), value: (r) => r.cost },
+          {
+            label: t("成本是下限"),
+            value: (r) => (r.holders == null ? null : rowCostLower(r) ? 1 : 0),
+          },
+          { label: t("有成本的人数"), value: (r) => r.costHolders },
+        ],
         render: (r) => {
           if (r.holders == null) {
             return (
@@ -346,6 +376,14 @@ export default function WipeoutsPage() {
         ),
         align: "right",
         sortValue: (r) => r.holders,
+        csv: [
+          { label: t("人数"), value: (r) => r.holders },
+          {
+            label: t("人数是下限"),
+            value: (r) =>
+              r.holders == null ? null : rowHoldersLower(r) ? 1 : 0,
+          },
+        ],
         render: (r) =>
           r.holders == null ? (
             <Dash />
@@ -368,6 +406,15 @@ export default function WipeoutsPage() {
         ),
         align: "right",
         sortValue: (r) => r.top?.cost ?? null,
+        csv: [
+          { label: t("清零最多的钱包"), value: (r) => r.top?.wallet },
+          { label: t("那个钱包的成本"), value: (r) => r.top?.cost },
+          { label: t("那个钱包的份额"), value: (r) => r.top?.shares },
+          {
+            label: t("那个钱包两边都有"),
+            value: (r) => (r.top ? (r.top.bothSides ? 1 : 0) : null),
+          },
+        ],
         render: (r) => {
           const top = r.top;
           if (!top) return <Dash />;

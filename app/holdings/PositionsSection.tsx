@@ -18,6 +18,7 @@ import {
   type HoldFilter,
 } from "../../lib/holdingsRules";
 import type { PositionsBoard } from "../../lib/positionsBoard";
+import { isoTime } from "../../lib/tableCsv";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
@@ -207,6 +208,14 @@ export default function PositionsSection({
         minWidth: 240,
         firstDir: "asc",
         sortValue: (r) => r.title,
+        csv: [
+          {
+            label: t("市场"),
+            value: (r) => r.title || r.slug || r.conditionId,
+          },
+          { label: "conditionId", value: (r) => r.conditionId },
+          { label: t("结束日期"), value: (r) => r.endDate },
+        ],
         render: (r) => {
           const watched = isWatched(r.conditionId);
           return (
@@ -258,6 +267,11 @@ export default function PositionsSection({
         ),
         firstDir: "asc",
         sortValue: (r) => r.outcome || null,
+        csv: [
+          { label: t("方向"), value: (r) => r.outcome || null },
+          { label: t("另一边的现值"), value: (r) => r.otherUsd },
+          { label: t("对冲"), value: (r) => (r.hedged ? 1 : 0) },
+        ],
         render: (r) => (
           <span className="cell-stack cell-stack--start">
             <span>
@@ -289,6 +303,15 @@ export default function PositionsSection({
         card: "wide",
         firstDir: "asc",
         sortValue: (r) => (r.name ?? r.wallet).toLowerCase(),
+        csv: [
+          { label: t("钱包地址"), value: (r) => r.wallet },
+          { label: t("钱包名"), value: (r) => r.name },
+          { label: t("手动白名单"), value: (r) => (r.isWhitelist ? 1 : 0) },
+          {
+            label: t("沿用的快照时刻"),
+            value: (r) => isoTime(r.carriedAt),
+          },
+        ],
         render: (r) => (
           <span className="cell-stack cell-stack--start">
             <span
@@ -393,6 +416,15 @@ export default function PositionsSection({
         tip: t("从首次建仓到快照时刻，按天四舍五入；上游没给建仓时间是「—」。"),
         align: "right",
         sortValue: (r) => r.heldSec,
+        // 格子里四舍五入到天;导出给两位小数的天数和首次建仓的时刻。
+        csv: [
+          {
+            label: t("持有天数"),
+            value: (r) =>
+              r.heldSec == null ? null : Math.round(r.heldSec / 864) / 100,
+          },
+          { label: t("首次建仓"), value: (r) => isoTime(r.firstEntryAt) },
+        ],
         render: (r) => {
           const d = heldDays(r.heldSec);
           return d == null ? <Dash /> : t("{n} 天", { n: d });
@@ -407,6 +439,7 @@ export default function PositionsSection({
         align: "right",
         minor: true,
         sortValue: (r) => r.lastEventAt,
+        csv: (r) => isoTime(r.lastEventAt),
         render: (r) =>
           r.lastEventAt == null ? (
             <Dash />
@@ -430,6 +463,10 @@ export default function PositionsSection({
         minor: true,
         firstDir: "asc",
         sortValue: (r) => catLabelFineT(t, r.category, r.subcategory),
+        csv: [
+          { label: t("品类"), value: (r) => r.category },
+          { label: t("二级品类"), value: (r) => r.subcategory },
+        ],
         render: (r) => catLabelFineT(t, r.category, r.subcategory),
       },
       {

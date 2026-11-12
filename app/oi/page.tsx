@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OiBoard, OiChange, OiLevel } from "../../lib/oiBoard";
+import { isoTime } from "../../lib/tableCsv";
 import {
   OI_MIN_CHANGE_USD,
   OI_MIN_VOLUME_USD,
@@ -34,6 +35,7 @@ import {
   Toned,
   usdPlain,
 } from "../markets/marketColumns";
+import { EmbedSnippet } from "../EmbedSnippet";
 import { DataTable, type DataColumn } from "../table/DataTable";
 import type { SortState } from "../table/tableModel";
 import {
@@ -256,6 +258,15 @@ export default function OiPage() {
         minWidth: 260,
         firstDir: "asc",
         sortValue: (m) => m.row.title,
+        csv: [
+          {
+            label: t("市场"),
+            value: (m) => m.row.title || m.row.slug || m.row.conditionId,
+          },
+          { label: "conditionId", value: (m) => m.row.conditionId },
+          { label: t("品类"), value: (m) => m.row.category },
+          { label: t("事件"), value: (m) => m.row.eventTitle },
+        ],
         render: (m) => {
           const r = m.row;
           const watched = isWatched(r.conditionId);
@@ -316,6 +327,10 @@ export default function OiPage() {
         align: "right",
         minor: true,
         sortValue: (m) => m.row.price,
+        csv: [
+          { label: t("价格"), value: (m) => m.row.price },
+          { label: t("价格对应的结果"), value: (m) => m.row.outcome0 },
+        ],
         render: (m) => {
           const name = namedOutcome(m.row.outcome0);
           if (m.row.price == null) return <Dash />;
@@ -335,6 +350,10 @@ export default function OiPage() {
         ),
         align: "right",
         sortValue: (m) => m.row.oi,
+        csv: [
+          { label: t("未平仓量"), value: (m) => m.row.oi },
+          { label: t("读于"), value: (m) => isoTime(m.row.oiAt) },
+        ],
         render: (m) => (
           <span title={t("读于 {time}", { time: dateTime(m.row.oiAt) })}>
             {usdShort(m.row.oi)}
@@ -350,6 +369,13 @@ export default function OiPage() {
         ),
         align: "right",
         sortValue: (m) => m.delta,
+        csv: [
+          { label: t("{w} 增减", { w: winLabel }), value: (m) => m.delta },
+          {
+            label: t("{w}的读数", { w: agoLabel(win, t) }),
+            value: (m) => m.ref,
+          },
+        ],
         render: (m) =>
           m.delta == null ? (
             <Dash />
@@ -412,6 +438,7 @@ export default function OiPage() {
           },
         ),
         sortValue: (m) => readingRank(m.reading),
+        csv: (m) => readingText(m.reading, t),
         render: (m) => readingText(m.reading, t) ?? <Dash />,
       },
     ],
@@ -716,6 +743,13 @@ export default function OiPage() {
             </section>
 
             <GlobalCharts g={global} nowSec={nowSec} locale={locale} />
+            <EmbedSnippet
+              path="/embed/oi"
+              title="WhaleWatch · Polymarket open interest"
+              summary={t("把全站未平仓量这张图嵌到别的网站")}
+              width={600}
+              height={400}
+            />
 
             <CategoryPanel
               rows={cats}

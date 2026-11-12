@@ -61,6 +61,15 @@ export function holdersShare(e: HoldersEntry | undefined): number | null {
   return e?.state === "ok" ? shareOf(e.split.v0, e.split.v1) : null;
 }
 
+/** 导出用:读到了是一边的现值(美元),别的是 null(空格子)。 */
+export function holderSide(
+  e: HoldersEntry | undefined,
+  side: 0 | 1,
+): number | null {
+  if (e?.state !== "ok") return null;
+  return side === 0 ? e.split.v0 : e.split.v1;
+}
+
 export function HoldersCell({
   entry,
   onLoad,

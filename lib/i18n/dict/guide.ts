@@ -516,12 +516,12 @@ export const DICT_GUIDE: Record<string, string> = {
   // -------- 嵌入卡与站外出口
   "把可验证的战绩带出站——嵌入卡、Telegram 频道与 𝕏 播报。":
     "Take the verifiable record off-site — embed cards, the Telegram channel, and 𝕏 broadcasting.",
-  "三张零脚本嵌入卡：/embed/record（战绩）、/embed/status（状态）、/embed/selftest（自测判决）——自包含 HTML、60 秒缓存、带署名回链。":
-    "Three zero-script embed cards: /embed/record (record), /embed/status (status), /embed/selftest (self-test verdict) — self-contained HTML, 60-second cache, attribution backlink.",
+  "五张零脚本嵌入卡：/embed/record（战绩）、/embed/status（状态）、/embed/selftest（自测判决），以及走势图卡 /embed/market/<conditionId>（一个市场的价格）、/embed/oi（全站未平仓量）——自包含 HTML、60 秒缓存、带署名回链。":
+    "Five zero-script embed cards: /embed/record (record), /embed/status (status), /embed/selftest (self-test verdict), and the chart cards /embed/market/<conditionId> (one market's price) and /embed/oi (site-wide open interest) — self-contained HTML, 60-second cache, attribution backlink.",
   "Telegram 频道实时推送分档信号；𝕏 自动播报带结算自回复、每日战报榜与周报卡（默认关，后台开关）。":
     "The Telegram channel pushes tiered signals in real time; 𝕏 auto-broadcasting carries settlement self-replies, a daily card and a weekly report card (off by default, toggled in ops).",
-  "嵌入卡复制 iframe 片段即用，theme=dark 换暗色；Telegram 从导航顶栏进频道。":
-    "Embed cards work by copying the iframe snippet; theme=dark switches the palette; the Telegram channel is reachable from the top nav.",
+  "嵌入卡复制 iframe 片段即用，theme=dark 换暗色，走势图卡用 range=1d、7d、30d、all 换区间；走势图卡的片段在市场卡页底和未平仓量页的大图下面。Telegram 从导航顶栏进频道。":
+    "Embed cards work by copying the iframe snippet; theme=dark switches the palette, and range=1d, 7d, 30d or all changes a chart card's range; the chart cards' snippets sit at the bottom of a market card and under the big chart on the open-interest page. The Telegram channel is reachable from the top nav.",
   "嵌入卡刻意 noindex——它是分发面不是搜索位；卡上的「Data as of」是数据时刻,别当实时读。":
     "Embed cards are deliberately noindex — they are a distribution surface, not a search slot; the card's \"Data as of\" is the data moment, don't read it as live.",
   "𝕏 播报的每条结算自回复都是公开的自我打分——错了也回帖,这是频道存在的前提而非缺陷;自回复是挂在原帖下的凭证,每日战报榜才是让它被看见的那一层。":
@@ -571,6 +571,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Click the ☆ in front of a market name to add it to your watchlist, then turn on “Watchlist only” on the filter bar. The watchlist lives only in this device's browser: no login, nothing uploaded, and no notifications (use a personal monitoring rule for those).",
   "「列」里勾选要看的列（4 小时涨跌、7 天成交、量比、累计成交、价差、未平仓量 1 小时和 4 小时变化、事件未平仓量默认不显示；筛选条上选的那个时间窗的涨跌、正在按它排序的那一列会自己显示出来），行高可以在紧凑和舒适之间切；这两样也只记在这台设备上。手机上的卡片另外默认少放四项（1 小时和 7 天涨跌、流动性、未平仓量 24 小时变化），也在「列」里勾回来。市场名点进市场卡，事件名点进事件页。":
     "Under “Columns”, tick the columns you want (4-hour change, 7-day volume, volume ratio, total volume, spread, 1-hour and 4-hour open-interest change and event open interest are hidden by default; the change column of the window picked on the filter bar and the column the table is sorted by show on their own), and switch the row height between compact and comfortable; both are remembered on this device only. On a phone the cards leave out four more fields by default (1-hour and 7-day change, liquidity, 24-hour open-interest change); tick them under “Columns” to bring them back. A market name opens its market card, an event name opens the event page.",
+  "会员（付费和开发者）可以点「列」旁边的「导出 CSV」：导出的是筛选之后的全部行（不只是这一页显示的），按现在的排序，只含显示的列。别的总表都有同一个按钮。文件开头带 BOM，Excel 直接打开不乱码；价格和比例写成小数（0.12 是 12¢ 或 12%），金额是美元，时间是 UTC，空格是没有读数；开头是 = + - @ 的文字前面加了一个单引号，免得被表格软件当成公式。":
+    "Members (paid and developer) can click “Export CSV” next to “Columns”: it exports every filtered row (not only the ones on screen), in the current sort, with just the visible columns. Every other table has the same button. The file starts with a BOM so Excel opens it without garbled text; prices and ratios are decimals (0.12 is 12¢ or 12%), amounts are in dollars, times are UTC, and an empty cell means no reading; text starting with =, +, - or @ gets a leading apostrophe so spreadsheet software doesn't read it as a formula.",
   "涨跌写的是价格差，不是百分比：+4.2¢ 是价格涨了 4.2 美分，也就是概率涨了 4.2 个百分点。只有金额的变化（未平仓量）才写百分比。±0.5¢ 以内显示成灰色。":
     "Change is a price difference, not a percentage: +4.2¢ means the price rose 4.2 cents, which is 4.2 percentage points of probability. Only changes in dollar amounts (open interest) are written as percentages. Anything within ±0.5¢ is shown in grey.",
   "「—」是没有读数，不是 0：上游没给；市场不在前 500 名，所以没有未平仓量；刚进表还没攒够一个整点小时；持仓快照超过 3 小时。本站开始记录之前的时段，走势线不画。":

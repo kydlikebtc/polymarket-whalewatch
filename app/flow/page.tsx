@@ -54,7 +54,12 @@ import {
   type FlowSide,
   type FlowView,
 } from "./flowView";
-import { HoldersCell, holdersShare, useHolders } from "./HoldersCell";
+import {
+  HoldersCell,
+  holderSide,
+  holdersShare,
+  useHolders,
+} from "./HoldersCell";
 
 // 资金流向(Coinglass 方向第三期 ⑧ G14、G15,2026-11-11)。交易所那边的「资金流向」「主动
 // 买卖量」「多空比」三页,在预测市场上合成这一页:
@@ -238,6 +243,15 @@ export default function FlowPage() {
       minWidth: 260,
       firstDir: "asc",
       sortValue: (m) => m.row.title,
+      csv: [
+        {
+          label: t("市场"),
+          value: (m) => m.row.title || m.row.slug || m.row.conditionId,
+        },
+        { label: "conditionId", value: (m) => m.row.conditionId },
+        { label: t("品类"), value: (m) => m.row.category },
+        { label: t("事件"), value: (m) => m.row.eventTitle },
+      ],
       render: (m) => {
         const r = m.row;
         const watched = isWatched(r.conditionId);
@@ -301,6 +315,10 @@ export default function FlowPage() {
       align: "right",
       minor: true,
       sortValue: (m) => m.row.price,
+      csv: [
+        { label: t("价格"), value: (m) => m.row.price },
+        { label: t("价格对应的结果"), value: (m) => m.row.outcome0 },
+      ],
       render: (m) => {
         const name = namedOutcome(m.row.outcome0);
         if (m.row.price == null) return <Dash />;
@@ -359,6 +377,17 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.whale?.gross ?? null,
+        csv: [
+          {
+            label: t("大单买卖 {w}", { w: winLabel }),
+            value: (m) => m.whale?.gross,
+          },
+          {
+            label: t("大单笔数 {w}", { w: winLabel }),
+            value: (m) => m.whale?.fills,
+          },
+          { label: t("这个市场算了几个小时"), value: (m) => m.row.hours },
+        ],
         render: (m) => {
           const s = m.whale;
           if (s == null) return <Dash />;
@@ -456,6 +485,24 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.smartUsd,
+        csv: [
+          {
+            label: t("聪明钱持仓（第一个结果）"),
+            value: (m) => m.row.holdings?.usd0,
+          },
+          {
+            label: t("聪明钱持仓（第二个结果）"),
+            value: (m) => m.row.holdings?.usd1,
+          },
+          {
+            label: t("聪明钱钱包（第一个结果）"),
+            value: (m) => m.row.holdings?.w0,
+          },
+          {
+            label: t("聪明钱钱包（第二个结果）"),
+            value: (m) => m.row.holdings?.w1,
+          },
+        ],
         render: (m) => {
           const h = m.row.holdings;
           if (!h) return <Dash />;
@@ -490,6 +537,13 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.smartUsdShare,
+        csv: [
+          { label: t("聪明钱占比"), value: (m) => m.smartUsdShare },
+          {
+            label: t("聪明钱占比（按人数）"),
+            value: (m) => m.smartWalletShare,
+          },
+        ],
         render: (m) =>
           m.smartUsdShare == null ? (
             <Dash />
@@ -511,6 +565,20 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.flowShare,
+        csv: [
+          {
+            label: t("大单流向占比 {w}", { w: winLabel }),
+            value: (m) => m.flowShare,
+          },
+          {
+            label: t("大单流向第一个结果 {w}", { w: winLabel }),
+            value: (m) => m.whale?.to0,
+          },
+          {
+            label: t("大单流向第二个结果 {w}", { w: winLabel }),
+            value: (m) => m.whale?.to1,
+          },
+        ],
         render: (m) =>
           m.whale == null || m.flowShare == null ? (
             <Dash />
@@ -531,6 +599,21 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => holdersShare(holders.entries.get(m.row.conditionId)),
+        // 只有点过「读取」的市场有数,别的是空格子。
+        csv: [
+          {
+            label: t("前 100 名持有人（第一个结果的份额）"),
+            value: (m) => holdersShare(holders.entries.get(m.row.conditionId)),
+          },
+          {
+            label: t("前 100 名持有人现值（第一个结果）"),
+            value: (m) => holderSide(holders.entries.get(m.row.conditionId), 0),
+          },
+          {
+            label: t("前 100 名持有人现值（第二个结果）"),
+            value: (m) => holderSide(holders.entries.get(m.row.conditionId), 1),
+          },
+        ],
         render: (m) => (
           <HoldersCell
             entry={holders.entries.get(m.row.conditionId)}

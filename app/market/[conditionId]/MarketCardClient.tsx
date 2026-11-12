@@ -16,6 +16,7 @@ import {
   Tag,
   WalletLink,
 } from "../../ui";
+import { EmbedSnippet } from "../../EmbedSnippet";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { CostDistributionBlock } from "./CostDistribution";
@@ -1025,6 +1026,16 @@ export default function MarketCard() {
 
       {/* 09 成交额历史(Coinglass 方向第三期 G13)—— 读市场日聚合,零上游,打开就读。 */}
       <VolumeSection conditionId={conditionId} />
+
+      {/* 10 把这个市场的价格走势嵌到别的网站(Coinglass 方向第四期 G31):卡读本站的行情
+          序列(/embed/market/[conditionId]),零上游;本站没记录的市场卡上会说明。 */}
+      <EmbedSnippet
+        path={`/embed/market/${conditionId}`}
+        title="WhaleWatch · market price"
+        summary={t("把这个市场的价格走势嵌到别的网站")}
+        width={600}
+        height={360}
+      />
     </main>
   );
 }
