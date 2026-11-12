@@ -1,6 +1,12 @@
 import type { DB } from "./db";
 import { FLOW_SETTLE_SEC } from "./flowBuckets";
 import {
+  KALSHI_LABELS,
+  KALSHI_STALE_AFTER_SEC,
+  readKalshiRun,
+  type KalshiRun,
+} from "./kalshiSweep";
+import {
   LATEST_FRESH_SEC,
   SWEEP_LABEL,
   SWEEP_STEP_SEC,
@@ -52,6 +58,9 @@ import {
 //
 // 第三期 ⑥ 再加一块:官方盈利榜那条循环最近一轮读到了哪几张榜(lib/officialBoards.ts),
 // 它的上游标签也算进调用数。
+//
+// 第五期 G18 再加一块:跨平台价差那条循环最近一轮 Kalshi 的目录翻到哪、配上几个事件、读了
+// 几个事件的报价(lib/kalshiSweep.ts),它的上游标签(kalshi)也算进调用数。
 //
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
 // 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
@@ -204,6 +213,10 @@ export interface SeriesStatus {
   boardsRun: BoardsRun | null;
   /** 读到过,但超过 40 分钟没有再读到一张榜。 */
   boardsStale: boolean;
+  /** 跨平台价差那条循环(Kalshi)的最近一轮;null = 还没跑过。 */
+  kalshiRun: KalshiRun | null;
+  /** 读到过报价,但超过 40 分钟没有再读到。 */
+  kalshiStale: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -323,7 +336,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?, ?)
+          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?, ?, ?)
           GROUP BY label ORDER BY label`,
     )
     .all(
@@ -335,12 +348,14 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
       WIPEOUT_HOLDERS_LABEL,
       ...YIELD_LABELS,
       BOARDS_LABEL,
+      ...KALSHI_LABELS,
     ) as SeriesStatus["upstream"];
   const oi = readOiStatus(db, nowSec);
   const flow = readFlowStatus(db, nowSec);
   const wipeout = readWipeoutStatus(db, nowSec);
   const yieldRun = readYieldRun(db);
   const boardsRun = readBoardsRun(db);
+  const kalshiRun = readKalshiRun(db);
   const recentSweeps = (
     db
       .prepare(
@@ -405,6 +420,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     boardsStale:
       boardsRun?.lastOkAt != null &&
       nowSec - boardsRun.lastOkAt > BOARDS_STALE_AFTER_SEC,
+    kalshiRun,
+    kalshiStale:
+      kalshiRun?.lastOkAt != null &&
+      nowSec - kalshiRun.lastOkAt > KALSHI_STALE_AFTER_SEC,
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,

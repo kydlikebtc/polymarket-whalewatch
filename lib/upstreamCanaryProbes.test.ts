@@ -3,6 +3,7 @@ import type { Trade } from "./types";
 import { canaryStatus, renderReport } from "./upstreamCanary";
 import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
+  KALSHI_PASS_ENV,
   PROBES,
   canonicalField,
   diffEvents,
@@ -272,7 +273,7 @@ function gammaRoute(url: URL): unknown {
   return keyset ? { [kind]: rows, ...(next ? { next_cursor: next } : {}) } : rows;
 }
 
-// Kalshi(门 C 的探针):两页开着的事件,其中两个和全市场快照里的「Top event 7 / 12」
+// Kalshi(跨平台价差的探针):两页开着的事件,其中两个和全市场快照里的「Top event 7 / 12」
 // 同名;按票号一批读时嵌着市场。字段按 2026-11 的官方 OpenAPI:价格是美元字符串,
 // 张数是定点字符串。
 const KALSHI_EVENTS = [
@@ -542,6 +543,12 @@ function makeFetch(opts: { gamma?: (url: URL) => Response | undefined } = {}): t
     if (url.host === "docs.polymarket.com" && url.pathname === "/changelog.md") {
       return new Response(CHANGELOG, { headers: { "content-type": "text/markdown" } });
     }
+    // 跨平台价差链回 Kalshi 的地址(kalshi-link):系列页是一页 HTML。
+    if (url.host === "kalshi.com" && url.pathname.startsWith("/markets/")) {
+      return new Response("<html><title>Kalshi</title></html>", {
+        headers: { "content-type": "text/html" },
+      });
+    }
     if (url.host === "gamma-api.polymarket.com" && opts.gamma) {
       const r = opts.gamma(url);
       if (r) return r;
@@ -595,12 +602,15 @@ afterEach(() => {
 
 describe("runCanary against a fake upstream", () => {
   it("passes every probe when each route answers in the shape the parsers read", async () => {
-    const run = await runCanary({ fetch: fakeFetch, wsFactory: bookSocket, gapMs: 0 });
+    const run = await runCanary({ fetch: fakeFetch, wsFactory: bookSocket, gapMs: 0, env: {} });
     const notPass = run.probes
       .filter((p) => p.status !== "pass")
       .map((p) => ({ id: p.id, skip: p.skipReason, findings: p.findings }));
     expect(notPass).toEqual([]);
-    expect(run.probes.map((p) => p.id)).toEqual(PROBES.map((p) => p.id));
+    // 只在 PR 上跑的(optIn)不在每天这一轮里。
+    const daily = PROBES.filter((p) => p.optIn == null);
+    expect(daily.length).toBe(PROBES.length - 2);
+    expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);
     // 跑完把全局 fetch 换回来
@@ -1072,20 +1082,20 @@ describe("the WebSocket probe", () => {
   });
 });
 
-describe("Kalshi(门 C:连不连得上、字段、和 Polymarket 配对)", () => {
+describe("Kalshi(跨平台价差:连不连得上、字段、按票号一批读;PR 上真跑一轮循环)", () => {
   const kalshiOnly = PROBES.filter((p) => p.group === "kalshi");
   const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
     (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
 
-  it("reads status, both pages of open events, one event's markets, and pairs by title", async () => {
-    const run = await runCanary({ fetch: fakeFetch, probes: kalshiOnly, gapMs: 0 });
+  it("reads status, the first pages of open events, one event's markets and a batch by ticker; the PR-only probes stay out", async () => {
+    const run = await runCanary({ fetch: fakeFetch, probes: kalshiOnly, gapMs: 0, env: {} });
     const byId = new Map(run.probes.map((p) => [p.id, p]));
     expect(run.probes.map((p) => [p.id, p.status])).toEqual([
       ["kalshi-status", "pass"],
       ["kalshi-alt-host", "pass"],
       ["kalshi-events", "pass"],
       ["kalshi-markets", "pass"],
-      ["kalshi-pairing", "pass"],
+      ["kalshi-batch", "pass"],
     ]);
     expect(infos(byId.get("kalshi-status"))).toEqual(["exchange_active true,trading_active true"]);
     const events = infos(byId.get("kalshi-events"));
@@ -1093,12 +1103,54 @@ describe("Kalshi(门 C:连不连得上、字段、和 Polymarket 配对)", () =>
     expect(events[1]).toContain("开着的事件 3 个(2 页");
     expect(events[1]).toContain("翻到了头");
     expect(infos(byId.get("kalshi-markets"))[0]).toContain("价格是美元字符串,张数是定点字符串");
-    const pairing = infos(byId.get("kalshi-pairing"));
-    // 「Top event 7 / 12」两对;快照里 Top market 是 54¢/56¢,Kalshi 53¢/55¢:差 1 个百分点。
-    expect(pairing[0]).toContain("标题配上 2 对");
-    expect(pairing.join("\n")).toContain("问了 2 个,回了 2 个所问的;逐个补读 0 个");
-    expect(pairing.join("\n")).toContain("两边都有买一卖一的 2 对:价差绝对值中位 1.0 个百分点,≤5 个百分点 2(100%)");
-    expect(pairing.some((l) => l.startsWith("PM「Top event 7」") && l.includes("KXTOP-7"))).toBe(true);
+    expect(infos(byId.get("kalshi-batch"))[0]).toMatch(
+      /^问了 KXTOP-7,KXTOP-12,KXRAINNYC-26NOV;回了 3 个所问的\(\d+ KB\),3 个带着市场,共 3 个$/,
+    );
+  });
+
+  it("fails the batch when none of the asked events come back, warns when they carry no markets", async () => {
+    const batch = (rows: (e: (typeof KALSHI_EVENTS)[number]) => object | null) =>
+      (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.host === "external-api.kalshi.com" && url.searchParams.get("tickers")) {
+          return json({ events: KALSHI_EVENTS.map(rows).filter((r) => r != null), cursor: "" });
+        }
+        return fakeFetch(input, init);
+      }) as typeof fetch;
+    const probes = kalshiOnly.filter((p) => p.id === "kalshi-events" || p.id === "kalshi-batch");
+    const none = await runCanary({ fetch: batch(() => null), probes, gapMs: 0, env: {} });
+    const empty = none.probes.find((p) => p.id === "kalshi-batch")!;
+    const codes = (p: { findings: { severity: string; code: string }[] }) =>
+      p.findings.filter((f) => f.severity !== "info").map((f) => f.code);
+    expect([empty.status, codes(empty)]).toEqual(["fail", ["kalshi_batch_empty"]]);
+    const bare = await runCanary({ fetch: batch((e) => e), probes, gapMs: 0, env: {} });
+    const flat = bare.probes.find((p) => p.id === "kalshi-batch")!;
+    expect([flat.status, codes(flat)]).toEqual(["warn", ["kalshi_batch_no_nested"]]);
+  });
+
+  it("with CANARY_KALSHI_PASS=1 opens the link back to Kalshi and runs the real loop end to end", async () => {
+    const run = await runCanary({
+      fetch: fakeFetch,
+      probes: kalshiOnly,
+      gapMs: 0,
+      env: { [KALSHI_PASS_ENV]: "1" },
+    });
+    const byId = new Map(run.probes.map((p) => [p.id, p]));
+    expect(run.probes.map((p) => [p.id, p.status]).slice(5)).toEqual([
+      ["kalshi-link", "pass"],
+      ["kalshi-sweep", "pass"],
+    ]);
+    expect(infos(byId.get("kalshi-link"))[0]).toMatch(/^https:\/\/kalshi\.com\/markets\/kxtop → 200,/);
+    const sweep = infos(byId.get("kalshi-sweep"));
+    expect(sweep[0]).toMatch(/^行情快照:\d+ 页,\d+ 个市场/);
+    // 一轮就够:目录两页翻完,「Top event 7 / 12」两对各配上一个市场,读到报价。
+    expect(sweep[1]).toMatch(/^第 1 轮:\[kalshi\] catalog 3 events \(\+2 pages\) · pairs 2\/\d+ events, quoted 2, 2 outcomes/);
+    expect(sweep.some((l) => l.startsWith("第 2 轮"))).toBe(false);
+    // 快照里 Top market 是 54¢/56¢,Kalshi 53¢/55¢:差 1 个百分点。
+    expect(sweep[2]).toContain("2 个事件、2 对结果");
+    expect(sweep[2]).toContain("两边都有买一卖一的 2 对:价差绝对值中位 1.0 个百分点,≤5 个百分点 2(100%)");
+    expect(sweep.filter((l) => l.startsWith("样本:「Top event"))).toHaveLength(2);
+    expect(sweep.filter((l) => l.startsWith("差得多:"))).toHaveLength(2);
   });
 
   it("fails status and events when Kalshi refuses, and skips what needs their fixtures", async () => {
@@ -1107,14 +1159,14 @@ describe("Kalshi(门 C:连不连得上、字段、和 Polymarket 配对)", () =>
       if (url.host.endsWith("kalshi.com")) return json({ error: "forbidden" }, 403);
       return fakeFetch(input, init);
     }) as typeof fetch;
-    const run = await runCanary({ fetch: refused, probes: kalshiOnly, gapMs: 0 });
+    const run = await runCanary({ fetch: refused, probes: kalshiOnly, gapMs: 0, env: {} });
     expect(run.probes.map((p) => [p.id, p.status])).toEqual([
       ["kalshi-status", "fail"],
       // 旧主机只是看看:答不上来是提醒
       ["kalshi-alt-host", "warn"],
       ["kalshi-events", "fail"],
       ["kalshi-markets", "skip"],
-      ["kalshi-pairing", "skip"],
+      ["kalshi-batch", "skip"],
     ]);
   });
 
@@ -1128,7 +1180,7 @@ describe("Kalshi(门 C:连不连得上、字段、和 Polymarket 配对)", () =>
       }
       return fakeFetch(input, init);
     }) as typeof fetch;
-    const run = await runCanary({ fetch: noPrice, probes: kalshiOnly.slice(0, 4), gapMs: 0 });
+    const run = await runCanary({ fetch: noPrice, probes: kalshiOnly.slice(0, 4), gapMs: 0, env: {} });
     const markets = run.probes.find((p) => p.id === "kalshi-markets")!;
     expect(markets.status).toBe("fail");
     expect(markets.findings.map((f) => f.code)).toContain("kalshi_price_fields");

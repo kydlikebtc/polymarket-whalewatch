@@ -69,6 +69,13 @@ import type { DB } from "./db";
 //     24h 成交最大的 150 个负风险事件。卖一、买一、展示价各自的加总和两边的吃单手续费,
 //     还有这一组几个结果、几个有报价、几个还没开放。两个小时没再读到的行删掉,所以它
 //     有界(一两百行),用普通写法。
+//   - cross_pair 是跨平台价差(第五期 G18,lib/kalshiSweep.ts):一行 = Polymarket 一个
+//     市场的一边(side 0 是第一个结果,Yes/No 市场就是 Yes)按标题配上的 Kalshi 一个市场,
+//     带着配对时的两边名字、两层的分(事件、结果)和 Kalshi 那边最近一次读到的报价(美元,
+//     0–1;成交和未平仓量是张数,一张到期付 $1)。Polymarket 一边的价格不存,页面从
+//     market_latest 现读。每 10 分钟给配上的事件重读一遍,一个事件读到了就整个事件换掉,
+//     不再配得上的删掉,一天没再读到的删掉,所以它有界(几百行),用普通写法。Kalshi 的
+//     事件目录(两万多个)不进库,只在引擎内存里。
 //
 // 都是上游不给历史的读数:5 分钟快照卷进小时线之后才删,小时线、日线、分品类、全站这
 // 几张删了就补不回来。只给展示页和数据接口读,不进战绩、评分、信号和推送。
@@ -294,6 +301,32 @@ export function initializeSeriesSchema(db: DB): void {
       end_ts INTEGER,
       PRIMARY KEY (event_slug, grp)
     );
+    CREATE TABLE IF NOT EXISTS cross_pair (
+      condition_id TEXT NOT NULL,
+      side INTEGER NOT NULL,
+      pm_event TEXT NOT NULL,
+      pm_label TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      ticker TEXT NOT NULL,
+      event_ticker TEXT NOT NULL,
+      series_ticker TEXT,
+      kalshi_title TEXT NOT NULL,
+      kalshi_sub TEXT,
+      kalshi_label TEXT,
+      single INTEGER NOT NULL DEFAULT 0,
+      event_score REAL NOT NULL,
+      leg_score REAL NOT NULL,
+      status TEXT,
+      close_ts INTEGER,
+      yes_bid REAL,
+      yes_ask REAL,
+      last_price REAL,
+      volume_24h REAL,
+      open_interest REAL,
+      quoted_at INTEGER NOT NULL,
+      PRIMARY KEY (condition_id, side)
+    );
+    CREATE INDEX IF NOT EXISTS idx_cross_pair_event ON cross_pair(pm_event);
   `);
   // 第三期 ④ 给 market_latest 加的列,老库补上。先看表结构:稳态下这一步只读。
   const have = new Set(

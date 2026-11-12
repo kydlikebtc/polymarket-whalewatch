@@ -38,6 +38,58 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — Polymarket vs Kalshi (「跨平台价差」)
+
+Step G18 of the Coinglass-direction plan, and with it the plan's last item: the same question on Polymarket and on
+Kalshi side by side, the prediction-market counterpart of an exchange-price comparison. Same machine, same process,
+same SQLite file: one new table, one new engine loop and one new upstream, Kalshi's public market-data API (no key).
+Nothing here changes a published number, and nothing in it is a signal.
+
+- **Gate C first.** The development containers cannot reach Kalshi, so the plan's gate was a live probe from the
+  upstream canary on a GitHub runner (`d0ed311`): the API answers without a key, lists over 20,000 open events
+  (far-dated first) and answers unpaced paging with 429s. Matching the snapshot's busiest events by title paired 126
+  of 438 Polymarket events; over the 154 outcome pairs quoted, the median gap was 0.5 points and 94% were within 5.
+- **The loop.** `cross-platform compare`, every 10 minutes (500 s past the mark), at most 270 seconds a pass and 400 ms
+  between Kalshi requests, in three steps that fail separately. The catalog of open events lives in process memory
+  only: listed 200 a page, up to 200 seconds and 300 pages a pass, resumed from its cursor on the next pass and
+  listed again every 6 hours. Nothing pairs before the first listing completes, so a restart costs a pass or two.
+  Pairing takes the 500 Polymarket events with the most 24-hour volume in the snapshot and matches events, then their
+  outcomes, by IDF-weighted title similarity, one to one, with a minimum score and a lead over the runner-up; combo
+  events never match. Quotes are read for the 200 matched events with the most volume, 20 to a request. A full
+  listing is about 120 requests and a quote step about 10.
+- **`cross_pair`.** One row per Polymarket market side: the Kalshi market it matched, both scores and the last quote
+  (bid, ask, last price, 24-hour volume and open interest in contracts, close time, when it was read). A batch where
+  none of the asked events came back keeps the old rows, the rows of an event that no longer matches are deleted, and
+  rows not quoted for a day are pruned. Rebuildable: a pass or two after a listing fills it again.
+- **The page, `/compare`**, in the 市场 group after 市场脉搏. Each row is an outcome pair: one side of a Polymarket
+  market (Yes for a Yes/No market, each outcome of a market with two named outcomes) against the Yes of its Kalshi
+  match, with both midpoints (the middle of bid and ask when both are quoted, otherwise the displayed price or the last
+  trade, marked 参考价), the gap in cents (Kalshi minus Polymarket), the event's and the market's 24-hour volume on
+  Polymarket, Kalshi's 24-hour volume and open interest in contracts, and Kalshi's close when it is a day or more from
+  Polymarket's end. Four figures: matched events and pairs, the median gap, the share within 5¢ and the pairs more
+  than 10¢ apart. A gap over 10¢ is marked 先核对规则: matching is by name, and a wide gap usually means the two are
+  not asking quite the same question. Filters for a smallest gap (2, 5 or 10¢), both books quoted, category
+  (Polymarket's) and the watchlist, applied in the browser and kept in the address bar. Quotes older than 30 minutes
+  are not shown, and a market that left the snapshot's top 1,000 or stopped taking orders drops out. `/api/compare`
+  reads local tables only and serves one 30-second packed response, behind the 60 / 600 limiter.
+- **Kalshi's data stays on the page.** No license text for redistributing Kalshi's data was found, so the page names
+  the source and links every row back to its Kalshi page, the table has no CSV export (`DataTable` gains
+  `exportable`, on by default), and Kalshi data stays out of the data API, the embeds, the OpenAPI document and the
+  MCP server.
+- **Operations.** No heartbeat, like the other display-only loops. The 行情快照 card in `/manage` gains a line for
+  the loop (the catalog, the pairing, the quotes, the requests and megabytes it used) and turns amber after 40 minutes
+  without a stored quote.
+- **Canary.** The daily run keeps five light Kalshi probes (the status route, the alternative host, the event list,
+  the market list and the batched event read the loop uses), 41 probes in all; the pairing probe written for the gate
+  is gone. A pull request that touches the Kalshi loop also follows a row's link back to Kalshi and runs the loop for
+  real, up to two passes from the market snapshot to the page's read layer, and logs the gap figures, sample pairs
+  and the widest gaps.
+- **Docs.** `/docs` and `/guide` (with English), ARCHITECTURE.md (modules, the loop and cache tables, the limiter
+  list), both READMEs (where the table count, last right at #98, now reads 111), the sitemap, llms.txt and the
+  Discord services menu.
+
+**One new table, loop, upstream and route.** The suite is now 5542 tests across 435 files.
+
 ### 2026-11-12 — A live stream of whale moves (「实时流」)
 
 Step G32 of the Coinglass-direction plan, and the last of phase four: the home page's whale-moves column (G20) pushed

@@ -1,18 +1,27 @@
 import { kalshiMid, type KalshiEvent, type KalshiMarket } from "./kalshi";
 import type { SnapshotRow } from "./marketSnapshot";
 
-// 跨平台配对:Polymarket 的事件和结果 ↔ Kalshi 的事件和市场(G18 的前置探针,门 C,
-// 2026-11-12)。
+// 跨平台配对:Polymarket 的事件和结果 ↔ Kalshi 的事件和市场(G18 跨平台价差,门 C 的
+// 探针 2026-11-12 先用它估过配错率)。
 //
 // 只看标题文字。先分词：去掉虚词，把常见的写法归一，包括月份缩写、复数和几个固定说法。
 // 再按 IDF 加权的余弦相似度打分。左边每一个只认分最高的右边，而且要比第二名高出一截，
 // 认不准就不配。最后从高分到低分一对一地分配。
 //
-// 结果层(多结果事件里的每一档)先去掉两样词：同一事件里大多数档都有的「模板词」，
-// 以及两边事件标题共有的词。剩下的才拿来比，一般是人名、队名、档位。
+// 结果层(多结果事件里的每一档)先去掉同一事件里大多数档都有的「模板词」，剩下的才拿
+// 来比，一般是人名、队名、档位。Polymarket 一边只有一个 Yes/No 问题时没有模板可去，
+// 改去掉两边事件标题共有的词(「美联储 12 月降息 25 基点吗」对上「Cut 25bps」那一档)。
+// 同一个事件里结果名一样的几条腿(体育的胜负盘和让分盘、电竞的整场和单局，都是两队
+// 队名)只留市场标题最像事件标题的那一条，一样像就都不配。
 //
-// 这是探针用的粗配：不认队名缩写，不认「降息 25 基点」和「Cut 25bps」这种换说法，
-// 也不核对两边的结算规则。配上的结果价格对不对得上，是探针拿来估计配错率的办法。
+// 门 C 实测(2026-11-12,lib/upstreamCanaryProbes.ts 当时的配对探针):Polymarket 前
+// 1,000 个市场的 438 个事件配上 126 对，前 40 对里配到结果的 154 对价差中位数 0.5 个
+// 百分点,94% 在 5 个百分点以内。有配错的事件(全国大选配到了 D.C. 的选举人票，就是
+// 「D.C.」拆成两个单字母丢了),结果层没配上。
+//
+// 仍是粗配：不认队名和城市名的换说法(「Lakers」和「Los Angeles L」),不认「降息 25
+// 基点」和「Cut 25bps」以外的换说法，也不核对两边的结算规则。页面上标明是按标题自动
+// 配的，价差大的提示先核对规则。
 
 const STOP = new Set([
   "the",
@@ -56,6 +65,9 @@ const STOP = new Set([
   "it",
   "his",
   "her",
+  // 利率类标题里几乎都有,区分不出档位(「Fed cut rates by 25 bps」对「Cut 25bps」)
+  "rate",
+  "interest",
 ]);
 
 const MONTHS: Record<string, string> = {
@@ -77,6 +89,9 @@ const MONTHS: Record<string, string> = {
 const PHRASES: [RegExp, string][] = [
   [/\bu\.\s?s\.?(?=\s|$|[^a-z])/g, " us "],
   [/\bunited states\b/g, " us "],
+  // 「D.C.」不归一就拆成两个单字母、整个丢掉,和全国的事件分不开(门 C 实测配错过一对)
+  [/\bd\.\s?c\.?(?=\s|$|[^a-z])/g, " dc "],
+  [/\bdistrict of columbia\b/g, " dc "],
   [/\bnew york city\b/g, " nyc "],
   [/\bfederal reserve\b/g, " fed "],
   [/\bpro basketball\b/g, " nba "],
@@ -88,6 +103,9 @@ const PHRASES: [RegExp, string][] = [
   [/\bbitcoin\b/g, " btc "],
   [/\bethereum\b/g, " eth "],
   [/\bno change\b/g, " hold "],
+  // 「Cut >25bps」和「Cut 25bps」是两档,不归一就分不开
+  [/>\s*(?=\d)/g, " over "],
+  [/<\s*(?=\d)/g, " under "],
   [/&/g, " and "],
 ];
 
@@ -101,6 +119,7 @@ const WORDS: Record<string, string> = {
   increase: "hike",
   raise: "hike",
   pause: "hold",
+  draw: "tie",
 };
 
 /** 一段标题的词(去重,保留第一次出现的顺序)。 */
@@ -122,6 +141,8 @@ export function titleTokens(text: string): string[] {
         w = w.slice(0, -1);
       }
       w = WORDS[w] ?? w;
+      // 去掉复数、归一之后再查一次虚词(「rates」→「rate」)
+      if (STOP.has(w)) continue;
       if (w.length < 2 && !/^\d$/.test(w)) continue;
       out.push(w);
     }
@@ -186,65 +207,109 @@ export interface PairOpts {
   minScore: number;
   /** 最好的要比第二好的至少高这么多;一样高(重名)就不配。 */
   minMargin: number;
+  /**
+   * 找候选时跳过右边出现在这么多个以上标题里的词(「2026」「november」「win」这种):
+   * 只靠它们才沾上边的那一对本来就过不了线,也分不出第二名。分数照样用全部的词算。
+   * 不给就不跳过。两万多个 Kalshi 事件不跳的话,配一轮要好几秒。
+   */
+  maxPosting?: number;
 }
 
-/**
- * 左边每一个找右边分最高的那个(过线、领先第二名一截),再从高分到低分一对一
- * 地分:右边已经给了更高分的那一对,就不再给别人。
- */
-export function pairByTokens<A, B>(
-  left: readonly TokenDoc<A>[],
+/** 右边的倒排索引:配一轮之前建一次。 */
+export interface PairIndex<B> {
+  right: readonly TokenDoc<B>[];
+  sets: Set<string>[];
+  norms: number[];
+  postings: Map<string, number[]>;
+  idf: IdfTable;
+}
+
+export function pairIndex<B>(
   right: readonly TokenDoc<B>[],
   idf: IdfTable,
-  opts: PairOpts,
-): Paired<A, B>[] {
-  const w = weightOf(idf);
-  const norm = (toks: Iterable<string>) => {
-    let s = 0;
-    for (const t of toks) s += w(t) ** 2;
-    return Math.sqrt(s);
+): PairIndex<B> {
+  const ix: PairIndex<B> = {
+    right,
+    sets: [],
+    norms: [],
+    postings: new Map(),
+    idf,
   };
-  const rightSets = right.map((d) => new Set(d.tokens));
-  const rightNorms = rightSets.map(norm);
-  const index = new Map<string, number[]>();
-  rightSets.forEach((set, j) => {
-    for (const t of set) {
-      const list = index.get(t);
-      if (list) list.push(j);
-      else index.set(t, [j]);
+  for (let j = 0; j < right.length; j++) indexDoc(ix, j);
+  return ix;
+}
+
+function indexDoc<B>(ix: PairIndex<B>, j: number): void {
+  const w = weightOf(ix.idf);
+  const set = new Set(ix.right[j].tokens);
+  let s = 0;
+  for (const t of set) {
+    s += w(t) ** 2;
+    const list = ix.postings.get(t);
+    if (list) list.push(j);
+    else ix.postings.set(t, [j]);
+  }
+  ix.sets.push(set);
+  ix.norms.push(Math.sqrt(s));
+}
+
+interface Cand {
+  i: number;
+  j: number;
+  score: number;
+  runnerUp: number;
+}
+
+/** 左边一个标题在右边的最好和第二好;过不了线、领先不够是 null。 */
+function bestFor<B>(
+  i: number,
+  tokens: readonly string[],
+  ix: PairIndex<B>,
+  opts: PairOpts,
+): Cand | null {
+  const w = weightOf(ix.idf);
+  const toks = new Set(tokens);
+  let na = 0;
+  for (const t of toks) na += w(t) ** 2;
+  na = Math.sqrt(na);
+  if (na === 0) return null;
+  const cap = opts.maxPosting ?? Infinity;
+  const cands = new Set<number>();
+  for (const t of toks) {
+    const list = ix.postings.get(t);
+    if (!list || list.length > cap) continue;
+    for (const j of list) cands.add(j);
+  }
+  let best = -1;
+  let bestScore = 0;
+  let second = 0;
+  for (const j of cands) {
+    if (ix.norms[j] === 0) continue;
+    let dot = 0;
+    const set = ix.sets[j];
+    for (const t of toks) if (set.has(t)) dot += w(t) ** 2;
+    const s = dot / (na * ix.norms[j]);
+    if (s > bestScore) {
+      second = bestScore;
+      bestScore = s;
+      best = j;
+    } else if (s > second) {
+      second = s;
     }
-  });
-  const cands: { i: number; j: number; score: number; runnerUp: number }[] = [];
-  left.forEach((d, i) => {
-    const toks = new Set(d.tokens);
-    const na = norm(toks);
-    if (na === 0) return;
-    const dot = new Map<number, number>();
-    for (const t of toks) {
-      const x = w(t) ** 2;
-      for (const j of index.get(t) ?? []) dot.set(j, (dot.get(j) ?? 0) + x);
-    }
-    let best = -1;
-    let bestScore = 0;
-    let second = 0;
-    for (const [j, v] of dot) {
-      const s = rightNorms[j] > 0 ? v / (na * rightNorms[j]) : 0;
-      if (s > bestScore) {
-        second = bestScore;
-        bestScore = s;
-        best = j;
-      } else if (s > second) {
-        second = s;
-      }
-    }
-    if (
-      best >= 0 &&
-      bestScore >= opts.minScore &&
-      bestScore - second >= opts.minMargin
-    ) {
-      cands.push({ i, j: best, score: bestScore, runnerUp: second });
-    }
-  });
+  }
+  return best >= 0 &&
+    bestScore >= opts.minScore &&
+    bestScore - second >= opts.minMargin
+    ? { i, j: best, score: bestScore, runnerUp: second }
+    : null;
+}
+
+/** 从高分到低分一对一地分:右边已经给了更高分的那一对,就不再给别人。 */
+function assign<A, B>(
+  left: readonly TokenDoc<A>[],
+  right: readonly TokenDoc<B>[],
+  cands: Cand[],
+): Paired<A, B>[] {
   cands.sort((x, y) => y.score - x.score || x.i - y.i);
   const usedLeft = new Set<number>();
   const usedRight = new Set<number>();
@@ -263,26 +328,100 @@ export function pairByTokens<A, B>(
   return out;
 }
 
-/** 一组标题里大多数(≥ share)都有的词;不到两条时没有模板。 */
+/**
+ * 左边每一个找右边分最高的那个(过线、领先第二名一截),再从高分到低分一对一
+ * 地分:右边已经给了更高分的那一对,就不再给别人。
+ */
+export function pairByTokens<A, B>(
+  left: readonly TokenDoc<A>[],
+  right: readonly TokenDoc<B>[],
+  idf: IdfTable,
+  opts: PairOpts,
+): Paired<A, B>[] {
+  const ix = pairIndex(right, idf);
+  const cands: Cand[] = [];
+  left.forEach((d, i) => {
+    const c = bestFor(i, d.tokens, ix, opts);
+    if (c) cands.push(c);
+  });
+  return assign(left, right, cands);
+}
+
+/**
+ * 同 pairByTokens,左边每 chunk 个之间 await pause() 一次:引擎和网站在同一个进程里,
+ * 一轮配对不能一口气占住事件循环。
+ */
+export async function pairByTokensAsync<A, B>(
+  left: readonly TokenDoc<A>[],
+  ix: PairIndex<B>,
+  opts: PairOpts,
+  pause: () => Promise<void>,
+  chunk = 50,
+): Promise<Paired<A, B>[]> {
+  const cands: Cand[] = [];
+  for (let i = 0; i < left.length; i++) {
+    if (i > 0 && i % chunk === 0) await pause();
+    const c = bestFor(i, left[i].tokens, ix, opts);
+    if (c) cands.push(c);
+  }
+  return assign(left, ix.right, cands);
+}
+
+/**
+ * 一组标题里大多数(≥ share)都有的词,而且至少三条都有(只有两三条时就是每一条都有);
+ * 不到两条时没有模板。只有三条的时候「三条里两条有」不算模板:美联储「Cut >25bps / Cut
+ * 25bps / Hold」三档里的「cut」「25」是用来分档的,对阵「A 赢 / 平局 / B 赢」三条里的队名
+ * 也是。
+ */
 export function templateTokens(
   lists: readonly (readonly string[])[],
   share = 0.6,
 ): Set<string> {
   const out = new Set<string>();
-  if (lists.length < 2) return out;
+  const n = lists.length;
+  if (n < 2) return out;
+  const need = Math.max(Math.ceil(share * n - 1e-9), Math.min(n, 3));
   const df = new Map<string, number>();
   for (const l of lists)
     for (const t of new Set(l)) df.set(t, (df.get(t) ?? 0) + 1);
-  for (const [t, c] of df) if (c / lists.length >= share) out.add(t);
+  for (const [t, c] of df) if (c >= need) out.add(t);
   return out;
 }
 
 // ---------------------------------------------------------------- Polymarket 一边
 
+/**
+ * 配对读的快照字段:gamma 读来的快照行(lib/marketSnapshot.ts)和总表 market_latest 读出来
+ * 的行都合得上。
+ */
+export type PmRow = Pick<
+  SnapshotRow,
+  | "conditionId"
+  | "title"
+  | "eventSlug"
+  | "eventTitle"
+  | "outcome0"
+  | "outcome1"
+  | "price"
+  | "lastTrade"
+  | "bid"
+  | "ask"
+  | "vol24"
+  | "shortWindow"
+  | "accepting"
+>;
+
+export type PmSide = 0 | 1;
+
 export interface PmLeg {
   conditionId: string;
-  /** 这条腿的名字:Yes/No 市场是问题本身,两个结果的市场是结果名。 */
+  /** 0 = 第一个结果(Yes/No 市场就是 Yes),1 = 第二个结果。 */
+  side: PmSide;
+  /** question:Yes/No 市场,名字是问题本身;outcome:两个结果各有名字,名字是结果名。 */
+  kind: "question" | "outcome";
   label: string;
+  /** 这条腿所在市场的标题(结果名一样的几条腿只留标题最像事件标题的那一条)。 */
+  market: string | null;
   /** 这一边的价格(0–1):两边都有挂单取中点,不然退到展示价、最新成交。 */
   mid: number | null;
   twoSided: boolean;
@@ -296,34 +435,45 @@ export interface PmEvent {
   markets: number;
 }
 
-function pmLegs(r: SnapshotRow): PmLeg[] {
+/**
+ * 一个市场一边的价格。买一卖一是第一个结果的:两边都有挂单(0 < 买一 ≤ 卖一 < 1)取中点,
+ * 不然退到展示价、最新成交;第二个结果是 1 减它。读的时候(lib/compareBoard.ts)和配对的
+ * 时候用同一个。
+ */
+export function pmSideMid(
+  r: Pick<PmRow, "bid" | "ask" | "price" | "lastTrade">,
+  side: PmSide,
+): { mid: number | null; twoSided: boolean } {
   const twoSided =
     r.bid != null && r.ask != null && r.bid > 0 && r.ask < 1 && r.ask >= r.bid;
-  const mid = twoSided ? (r.bid! + r.ask!) / 2 : (r.price ?? r.lastTrade);
+  const m0 = twoSided ? (r.bid! + r.ask!) / 2 : (r.price ?? r.lastTrade);
+  const mid = m0 == null ? null : side === 0 ? m0 : 1 - m0;
+  return { mid, twoSided };
+}
+
+function pmLegs(r: PmRow): PmLeg[] {
   const o0 = r.outcome0?.trim() ?? "";
   const o1 = r.outcome1?.trim() ?? "";
+  const leg = (side: PmSide, kind: PmLeg["kind"], label: string): PmLeg => ({
+    conditionId: r.conditionId,
+    side,
+    kind,
+    label,
+    market: r.title,
+    ...pmSideMid(r, side),
+  });
   if (o0.toLowerCase() === "yes" && o1.toLowerCase() === "no") {
-    return r.title
-      ? [{ conditionId: r.conditionId, label: r.title, mid, twoSided }]
-      : [];
+    return r.title ? [leg(0, "question", r.title)] : [];
   }
   if (!o0 || !o1) return [];
-  return [
-    { conditionId: r.conditionId, label: o0, mid, twoSided },
-    {
-      conditionId: r.conditionId,
-      label: o1,
-      mid: mid == null ? null : 1 - mid,
-      twoSided,
-    },
-  ];
+  return [leg(0, "outcome", o0), leg(1, "outcome", o1)];
 }
 
 /**
- * 全市场快照的行按事件归组,按事件 24h 成交从大到小。短周期涨跌盘和不再接单的
- * 市场不算:前者几分钟一轮,后者已经停了。
+ * 快照的行按事件归组,按事件 24h 成交从大到小。短周期涨跌盘和不再接单的市场不算:前者
+ * 几分钟一轮,后者已经停了。
  */
-export function pmEventsFromRows(rows: readonly SnapshotRow[]): PmEvent[] {
+export function pmEventsFromRows(rows: readonly PmRow[]): PmEvent[] {
   const byKey = new Map<string, PmEvent>();
   for (const r of rows) {
     if (r.shortWindow || !r.accepting) continue;
@@ -355,18 +505,80 @@ export const pmEventTokens = (e: PmEvent): string[] => titleTokens(e.title);
 export const kalshiEventTokens = (e: KalshiEvent): string[] =>
   titleTokens(`${e.title} ${e.subTitle ?? ""}`);
 
-/** 事件配对:多元组合事件不参加。 */
+/** 两万多个 Kalshi 事件时找候选跳过的常见词:右边百分之一以上的标题里都有(至少 200 个)。 */
+export const eventMaxPosting = (kalshiEvents: number): number =>
+  Math.max(200, Math.ceil(kalshiEvents * 0.01));
+
+/**
+ * 事件配对:多元组合事件不参加。tokensOf 给 Kalshi 一边的词(引擎那条循环把两万多个
+ * 事件的词缓存着,不每一轮重新分词);不给就现分。
+ */
 export function pairEvents(
   pm: readonly PmEvent[],
   kalshi: readonly KalshiEvent[],
   opts: PairOpts = EVENT_PAIR_OPTS,
+  tokensOf: (e: KalshiEvent) => readonly string[] = kalshiEventTokens,
 ): Paired<PmEvent, KalshiEvent>[] {
   const left = pm.map((item) => ({ item, tokens: pmEventTokens(item) }));
   const right = kalshi
     .filter((e) => !e.multivariate)
-    .map((item) => ({ item, tokens: kalshiEventTokens(item) }));
+    .map((item) => ({ item, tokens: tokensOf(item) }));
   const idf = idfTable([...left, ...right].map((d) => d.tokens));
   return pairByTokens(left, right, idf, opts);
+}
+
+/** 建 Kalshi 一边的索引时,每这么多个标题让出一次事件循环。 */
+const INDEX_CHUNK = 5_000;
+
+/**
+ * Kalshi 一边事件的倒排索引(引擎那条循环按目录的版本缓存它,目录不变就不重建)。IDF
+ * 只按 Kalshi 的标题算:左边几百个 Polymarket 事件放不放进去差不了多少,放进去索引就
+ * 每一轮都得重建。只在 Polymarket 一边出现的词按最罕见算(idfTable 的 fallback)。四万个
+ * 标题建一次一百来毫秒,所以分段建、段与段之间 await pause()。
+ */
+export async function kalshiEventIndex(
+  docs: readonly TokenDoc<KalshiEvent>[],
+  pause: () => Promise<void> = async () => {},
+): Promise<PairIndex<KalshiEvent>> {
+  const right = docs.filter((d) => !d.item.multivariate);
+  const df = new Map<string, number>();
+  for (let i = 0; i < right.length; i++) {
+    if (i > 0 && i % INDEX_CHUNK === 0) await pause();
+    for (const t of new Set(right[i].tokens)) df.set(t, (df.get(t) ?? 0) + 1);
+  }
+  const n = Math.max(1, right.length);
+  const weights = new Map<string, number>();
+  for (const [t, c] of df) weights.set(t, Math.log(1 + n / c));
+  const ix: PairIndex<KalshiEvent> = {
+    right,
+    sets: [],
+    norms: [],
+    postings: new Map(),
+    idf: { weights, fallback: Math.log(1 + n) },
+  };
+  for (let j = 0; j < right.length; j++) {
+    if (j % INDEX_CHUNK === 0) await pause();
+    indexDoc(ix, j);
+  }
+  return ix;
+}
+
+/**
+ * 引擎那条循环用的事件配对:和 pairEvents 同一套打分,找候选时跳过常见词
+ * (eventMaxPosting),左边分段算、段与段之间让出事件循环。
+ */
+export function pairEventsAsync(
+  pm: readonly PmEvent[],
+  ix: PairIndex<KalshiEvent>,
+  pause: () => Promise<void>,
+): Promise<Paired<PmEvent, KalshiEvent>[]> {
+  const left = pm.map((item) => ({ item, tokens: pmEventTokens(item) }));
+  return pairByTokensAsync(
+    left,
+    ix,
+    { ...EVENT_PAIR_OPTS, maxPosting: eventMaxPosting(ix.right.length) },
+    pause,
+  );
 }
 
 // ---------------------------------------------------------------- 结果层
@@ -391,6 +603,16 @@ const OPEN_STATUS = new Set(["active", "open"]);
 export const kalshiOpen = (m: KalshiMarket): boolean =>
   m.status == null || OPEN_STATUS.has(m.status.toLowerCase());
 
+/** Kalshi 一个市场拿来配结果的名字:yes_sub_title,没有退到 title。 */
+export const kalshiLegLabel = (m: KalshiMarket): string | null =>
+  m.yesSubTitle ?? m.title;
+
+/** 那个名字的词:yes_sub_title 分不出词(全是虚词)时也退到 title。 */
+function kalshiLegTokens(m: KalshiMarket): string[] {
+  const sub = m.yesSubTitle ? titleTokens(m.yesSubTitle) : [];
+  return sub.length > 0 ? sub : titleTokens(m.title ?? "");
+}
+
 function legPair(
   pm: PmLeg,
   k: KalshiMarket,
@@ -410,6 +632,50 @@ function legPair(
   };
 }
 
+function jaccard(a: readonly string[], b: ReadonlySet<string>): number {
+  const sa = new Set(a);
+  let both = 0;
+  for (const t of sa) if (b.has(t)) both++;
+  const union = sa.size + b.size - both;
+  return union > 0 ? both / union : 0;
+}
+
+/**
+ * 结果名(分词以后)一样的几条腿只留一条:所在市场的标题和事件标题最像的那个(体育的
+ * 胜负盘一般就叫事件名,让分盘、大小分、电竞的单局都多几个字)。一样像的就都不留:分不
+ * 出哪一条是对得上 Kalshi 那一档的。
+ */
+export function distinctLegs(pm: PmEvent): PmLeg[] {
+  const groups = new Map<string, PmLeg[]>();
+  const order: string[] = [];
+  for (const leg of pm.legs) {
+    const key = [...titleTokens(leg.label)].sort().join(" ");
+    const g = groups.get(key);
+    if (g) g.push(leg);
+    else {
+      groups.set(key, [leg]);
+      order.push(key);
+    }
+  }
+  const eventToks = new Set(pmEventTokens(pm));
+  const out: PmLeg[] = [];
+  for (const key of order) {
+    const g = groups.get(key)!;
+    if (g.length === 1) {
+      out.push(g[0]);
+      continue;
+    }
+    const scored = g
+      .map((leg) => ({
+        leg,
+        s: jaccard(titleTokens(leg.market ?? ""), eventToks),
+      }))
+      .sort((x, y) => y.s - x.s);
+    if (scored[0].s > scored[1].s) out.push(scored[0].leg);
+  }
+  return out;
+}
+
 /** 一对事件里的结果配对。eventScore 是事件层的分。 */
 export function pairLegs(
   pm: PmEvent,
@@ -418,22 +684,28 @@ export function pairLegs(
   eventScore: number,
 ): LegPair[] {
   const open = markets.filter(kalshiOpen);
-  if (pm.legs.length === 0 || open.length === 0) return [];
-  if (pm.legs.length === 1 && open.length === 1) {
-    return [legPair(pm.legs[0], open[0], true, eventScore)];
+  const legs = distinctLegs(pm);
+  if (legs.length === 0 || open.length === 0) return [];
+  if (legs.length === 1 && open.length === 1) {
+    return [legPair(legs[0], open[0], true, eventScore)];
   }
-  const pmTitle = new Set(pmEventTokens(pm));
-  const shared = new Set(
-    kalshiEventTokens(kalshi).filter((t) => pmTitle.has(t)),
-  );
-  const pmRaw = pm.legs.map((l) => titleTokens(l.label));
-  const kRaw = open.map((m) => {
-    const sub = m.yesSubTitle ? titleTokens(m.yesSubTitle) : [];
-    return sub.length > 0 ? sub : titleTokens(m.title ?? "");
-  });
+  // Polymarket 一边是单独一个问题时,它没有模板可去,改去掉两边事件标题共有的词和 Kalshi
+  // 那几档的模板词(「Will the Fed cut rates by 25 bps in December?」只剩「cut」,对上
+  // 「Cut 25bps」那一档去掉模板之后的「cut」)。有好几条腿时模板词已经去掉了该去的,再去
+  // 共有的词会把对阵双方的名字也去掉(门 C 实测 UFC、板球、电竞的「A vs B」全配不上)。
+  const pmRaw = legs.map((l) => titleTokens(l.label));
+  const kRaw = open.map(kalshiLegTokens);
   const pmTpl = templateTokens(pmRaw);
   const kTpl = templateTokens(kRaw);
-  const left = pm.legs.map((item, i) => ({
+  const loneQuestion = legs.length === 1 && legs[0].kind === "question";
+  const shared = new Set<string>();
+  if (loneQuestion) {
+    const pmTitle = new Set(pmEventTokens(pm));
+    for (const t of kalshiEventTokens(kalshi))
+      if (pmTitle.has(t)) shared.add(t);
+    for (const t of kTpl) shared.add(t);
+  }
+  const left = legs.map((item, i) => ({
     item,
     tokens: pmRaw[i].filter((t) => !pmTpl.has(t) && !shared.has(t)),
   }));

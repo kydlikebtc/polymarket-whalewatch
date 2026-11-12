@@ -317,7 +317,8 @@ they are a sample, not a census.
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
 `flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts` ·
-`dataApiRules.ts` · `dataApi.ts` · `dataRoute.ts`
+`dataApiRules.ts` · `dataApi.ts` · `dataRoute.ts` · `kalshi.ts` · `kalshiPairing.ts` · `kalshiSweep.ts` ·
+`compareRules.ts` · `compareBoard.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -995,6 +996,52 @@ constants), the parameter parsing that answers 400 instead of falling back to a 
 plan does not include and the windows; it imports nothing but those constants. Display and research data only: no
 event ids, nothing reaches the score, the signals or a push.
 
+`kalshiSweep.ts` and `compareBoard.ts` (2026-11-12) are the two halves of `/compare`, the cross-platform gaps (G18 of
+the plan): the same question on Polymarket and on Kalshi side by side, the prediction-market counterpart of an
+exchange-price comparison, and the only venue besides Polymarket the site reads. `kalshi.ts` is the client for Kalshi's public
+market-data API (`external-api.kalshi.com/trade-api/v2`, no key; meter label `kalshi`, 15-second timeout, the shared
+`fetchWithRetry` policy): `/events?status=open` by cursor, `/events?tickers=…&with_nested_markets=true` (up to 20
+events with their markets in one request, only the asked events kept) and `/markets?event_ticker=`, with prices read
+from the dollar strings (or the older integer cents) and counts from the fixed-point strings. Gate C of the plan was a
+live probe from a GitHub runner on 2026-11-12, since the development containers cannot reach Kalshi: over 20,000 open events,
+listed far-dated first, and unpaced paging draws 429s. `kalshiPairing.ts` matches by name: titles are tokenized
+(lower case, accents and punctuation off, a few number and word forms joined, stop words dropped) and compared by
+IDF-weighted cosine. Events first: the 500 Polymarket events with the most 24-hour volume in the snapshot (short-window
+and non-accepting markets left out), each against an index of the Kalshi catalog (IDF over the Kalshi documents only,
+cached until the catalog changes; candidates only from tokens in at most max(200, 1% of the catalog) documents, the
+cosine exact over all shared tokens; the scan yields every 50 events), kept at a score of 0.5 with a 0.05 lead over the
+runner-up, then made one-to-one greedily. Multivariate (combo) events are never matched. Then outcomes inside each
+matched event: a Yes/No market is one leg (its Yes), a market with two named outcomes is two; a lone leg against a
+lone open Kalshi market is matched directly (`single`, the event's score); otherwise each side's template words (in
+at least 60% of its labels, and every label when there are two or three) are removed, a lone Polymarket question also
+loses the words both event titles share, and legs are matched one-to-one at 0.5 with a 0.1 lead. Legs with the same
+label are reduced to the one whose market title is closest to the event title, and a tie drops them all. Loose matches
+remain possible ("cut rates in December" against "Cut 25bps"); team nicknames against city names and three-way soccer
+markets do not match.
+`kalshiSweep.ts` is the engine's loop, one pass every 10 minutes in three steps that fail separately, at most 270
+seconds a pass, 400 ms between Kalshi requests. The catalog of open events lives in process memory only (titles and
+tokens by ticker): a listing starts when there is none or the last one finished 6 hours ago, takes up to 200 seconds
+and 300 pages a pass and resumes from its cursor on the next pass, drops events it did not see once it reaches the end,
+and starts over after three passes that end in an error; nothing pairs before the first listing completes, so a
+restart costs a pass or two. Pairing then reads the 500 events from `market_latest`, and quotes are read for the 200
+matched events with the most volume, 20 to a request; a batch where none of the asked events comes back counts as
+failed and keeps the old rows, an asked event missing from a good batch is deleted, and up to 10 events a pass that came
+back without markets are read through `/markets`. `cross_pair` holds one row per Polymarket market side (`condition_id`,
+`side`): the Kalshi market it matched, both scores and the last quote (bid, ask, last price, 24-hour volume and open
+interest in contracts, close time, when read). Rows of an event that no longer matches are deleted, rows not quoted for
+a day are pruned every pass. The run is kept in `config` (`kalshi_sweep_run`).
+`compareBoard.ts` is the read layer, local tables only: `cross_pair` rows quoted within 30 minutes joined to the
+market's `market_latest` row from the newest two rounds that is still accepting orders, so a market that left the top
+1,000 drops out. Both prices are midpoints, the bid–ask middle when both are there (Polymarket's second side is 1 − the
+first's) and otherwise the displayed price or last trade (Polymarket) or the last price (Kalshi), flagged as not two
+sided; the gap is Kalshi − Polymarket, 4 digits. The label and the category are read live from the snapshot, and the
+event's 24-hour volume is the snapshot sum over all its markets, which is also the default order. `/api/compare` takes no
+parameters and serves one 30-second packed response; the page filters by gap, both books, category and watchlist in
+the browser (`app/compare/compareView.ts`). Display and research data only: nothing writes `alerts` or reaches
+`/record`, the score, the signal bus or a push. No license text was found for redistributing Kalshi's data, so the page
+names the source and links every row back to Kalshi, the table has no CSV export, and Kalshi data stays out of the data
+API, the embeds, the OpenAPI document and the MCP server.
+
 `whaleStream.ts` (2026-11-12, rules and constants in `streamRules.ts`) is the push layer of the live stream,
 `GET /api/stream` (G32 of the plan, api-access §24): the home page's whale feed (`readWhaleFeed`) sent to realtime
 keys as Server-Sent Events, next to the webhooks. One hub per process (kept on `globalThis`, so a hot reload or a
@@ -1479,6 +1526,7 @@ herd against the shared upstream budget.
 | `settlement wipe-out` | first mark 130s after start | 10 min, 270s past the 10-minute mark | List the markets gamma closed since the cursor, and for 2 hours before it, that have $100,000 or more of all-time volume (`/markets/keyset?closed=true&order=closedTime`, meter label `wipeoutList`), and for up to 30 not recorded yet, oldest first, read `/v2/holders?include_pnl=true` once each, 2 at a time (label `wipeoutHolders`, no retry in place; a pass stops after 6 unanswered requests or 120 seconds). One row per market goes to `settle_wipeout` (holders, shares and entry cost of the losing side's top 100) and its 10 biggest losers to `settle_wipeout_loser` (`lib/settleWipeout.ts`). A pass is usually one list request and one or two holder requests. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows what the last 24 hours recorded and turns amber after 40 minutes without a completed pass. | none |
 | `endgame yield` | first mark 160s after start | 10 min, 350s past the 10-minute mark | Two steps that fail separately, at most 270 seconds a pass (`lib/yieldSweep.ts`). First ask gamma `/events/keyset?slug=` ten events at a time (meter label `negRiskSums`, 20-second timeout) for the 150 negative-risk events with the most 24-hour volume among the snapshot's markets, and store each group of mutually exclusive outcomes in `neg_risk_sum`: the ask sum, the bid sum, the displayed-price sum, the taker fees of buying and selling the set, the leading outcome, the event's volume and open interest (`lib/negRiskSums.ts`; closed and not yet active outcomes are left out, a group whose closed outcome settled Yes is skipped, rows not read for 2 hours are dropped). Then read CLOB `/book` once for each of the 300 endgame markets with the highest annualized rate, 50 ms apart (the leading side's own token, from `market_latest.token0` / `token1`; meter label `tailBooks`), and write the best ask, the dollars offered at it and the dollars within 1¢ of it into the `book_*` columns of `market_latest` in one transaction (`lib/tailBooks.ts`). A pass is 15 gamma requests and up to 300 book reads. The run is kept in `config` (`yield_sweep_run`). Feeds `/yield` only. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows the last pass and turns amber after 40 minutes without one, and `/yield` drops books and sums older than 30 minutes. | none |
 | `official boards` | first mark 60s after start | 10 min, 100s past the 10-minute mark | Read Polymarket's four profit boards from `/v2/leaderboard` (site-wide, ordered by P&L: day, week, month and all time, the first 100 rows of each, one request a board with a cache-buster; meter label `officialBoards`) and replace each board's rows in `official_board` in one transaction (`lib/officialBoards.ts`); a board that errors or comes back empty keeps its previous rows. A pass is 4 data-api requests, a second or two, so it does not compete with the gamma reads around it. The run is kept in `config` (`official_boards_run`). Feeds `/whales` only. Research and display data only: nothing writes candidates or touches admission. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows the last pass and turns amber after 40 minutes without a board read, and `/whales` marks a board older than 40 minutes. | none |
+| `cross-platform compare` | first mark 180s after start | 10 min, 500s past the 10-minute mark | Three steps that fail separately, at most 270 seconds a pass, 400 ms between requests (`lib/kalshiSweep.ts`, meter label `kalshi`). List Kalshi's open events into an in-memory catalog (`/events?status=open`, 200 a page, up to 200 seconds and 300 pages a pass, resumed from its cursor next pass; re-listed every 6 hours, unseen events dropped). Once the catalog has been listed whole: match the 500 Polymarket events with the most 24-hour volume in `market_latest` to Kalshi events and then outcomes by name (`lib/kalshiPairing.ts`), read quotes for the 200 matched events with the most volume (`/events?tickers=…&with_nested_markets=true`, 20 a request; `/markets?event_ticker=` for up to 10 events that came back without markets) and rewrite each quoted event's rows in `cross_pair` in one transaction; prune rows not quoted for a day. A full listing is about 120 requests and a quote step about 10. The run is kept in `config` (`kalshi_sweep_run`). Feeds `/compare` only. Research and display data only. No heartbeat, for the same reason as `market snapshot`; the 行情快照 card in `/manage` shows the last pass and turns amber after 40 minutes without a stored quote, and `/compare` drops quotes older than 30 minutes. | none |
 | `signal delivery`   | 45s       | 30s                                           | Rebuild the channel list each pass (Telegram targets flagged for strategy signals + active webhook endpoints), fan out `strategy_signals`, run the daily digest and the Telegram content posts (pulse / scorecard / weekly / smart-money digest / the 4-hourly market overview). Freezes delivery while any loop is stale — silence beats misleading output — but beats unconditionally so a frozen cycle is not misread as death. | `delivery`         |
 | `updown sim`        | 20s       | 10s                                           | Up/Down paper simulator (`lib/updown/loop.ts`): discover upcoming 5m/15m markets via gamma, hold one CLOB market WebSocket per market (two tokens, opened when the market is armed and closed once its window is evaluated), run the split-and-stop cycles against the recorded ladder, settle and prune. Always ticks; the `/manage` toggle only decides whether connections are opened. Writes its live status to `config` each tick. Withholds the heartbeat only when discovery has stalled ≥ 600 s, so a dead upstream turns the loop red while gamma hiccups and pending resolutions stay warnings.                                                                                                                                             | `updown_sim`       |
 | `upstream lag`      | next minute + 5s | 60s, aligned to the minute             | Ask `/v2/status` once and write the minute's verdict and lag into `upstream_lag` (kept 24 hours) for the curve on `/status` (`lib/upstreamLag.ts`); logs only when the verdict changes. No heartbeat, for the same reason as `smart positions`; a stopped loop shows as a run of minutes with no record on the curve. | none               |
@@ -1513,6 +1561,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 | `market_latest`                             | The latest snapshot row of each market in gamma's top 1,000; the next round refills it in 5 minutes, the hourly loop its `oi` within the hour.        |
 | `neg_risk_sum`                              | The next 10-minute pass of the endgame-yield loop reads the 150 events again; the `book_*` columns of `market_latest` the same.                       |
 | `official_board`                            | The next 10-minute pass reads the four official boards again; nothing is lost.                                                                        |
+| `cross_pair`                                | The cross-platform loop matches and quotes again within a pass or two after the catalog is listed; nothing is lost (the catalog itself is memory only). |
 | `bus_signals`                               | Projected from source tables, but only within a 1-hour projection window — older signals are not re-projected, so this is _time-limited_ rebuildable. |
 
 ### Non-rebuildable state — deleting is permanent loss
@@ -1624,7 +1673,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts`, `/api/volume` and `/api/holdings/positions` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts`, `/api/volume`, `/api/holdings/positions` and `/api/compare` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 

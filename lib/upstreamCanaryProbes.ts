@@ -25,6 +25,15 @@ import { fetchWalletMarketPositions } from "./holdings";
 import { fetchLeaderboard } from "./leaderboard";
 import { fetchMarketWindow } from "./marketBrief";
 import { resolveMarketInput } from "./marketCard";
+import { readCompareBoard } from "./compareBoard";
+import {
+  bothTwoSided,
+  compareStats,
+  kalshiPageUrl,
+  type CompareRow,
+  type CompareStats,
+} from "./compareRules";
+import { openDb } from "./db";
 import {
   fetchKalshiEvents,
   fetchKalshiEventsByTicker,
@@ -33,20 +42,19 @@ import {
   KALSHI_API_ALT,
   kalshiUrl,
   type KalshiEvent,
-  type KalshiMarket,
 } from "./kalshi";
 import {
-  gapStats,
-  pairEvents,
-  pairLegs,
-  pmEventsFromRows,
-  type GapStats,
-  type LegPair,
-  type Paired,
-  type PmEvent,
-} from "./kalshiPairing";
+  createKalshiCatalog,
+  kalshiLogLine,
+  runKalshiPass,
+  type KalshiRun,
+} from "./kalshiSweep";
 import { fetchMarketHolders } from "./marketHolders";
-import { readTopMarkets, type TopMarketsRead } from "./marketSnapshot";
+import {
+  readTopMarkets,
+  runMarketSweep,
+  type TopMarketsRead,
+} from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
@@ -338,6 +346,13 @@ export interface Probe {
    * 也不算「取数退回了旧路由」。别的探针碰到旧路由都记失败(gammaLegacyFindings)。
    */
   legacyGamma?: boolean;
+  /** 这个探针自己的时限;缺省是 PROBE_TIMEOUT_MS(真跑一轮循环的那种要几分钟)。 */
+  timeoutMs?: number;
+  /**
+   * 只在这个环境变量是 "1" 时跑(工作流只在 PR 上设):不设就不在这一轮里,报告里也没有它。
+   * 给一天跑一次嫌太重、改到相关代码时才值得真跑的探针用。
+   */
+  optIn?: string;
   run(ctx: ProbeCtx): Promise<void>;
 }
 
@@ -2132,13 +2147,17 @@ const changelogProbe: Probe = {
   },
 };
 
-// ------------------------------------------------------------- Kalshi(门 C)
+// ------------------------------------------------------------- Kalshi(跨平台价差)
 
-// 脑暴文档第五期(跨平台价差 G18)的前置:「先用金丝雀从真实客户端探一次 Kalshi
-// 再定」。前三个探针看连不连得上、字段是不是本站读的那样;配对探针用本站全市场快照
-// 的同一个读法取 Polymarket 前 1,000 个市场,按标题和 Kalshi 开着的事件配对,给前
-// 几十对读 Kalshi 的市场、配到结果、比两边的价格。配对探针只出读数(soft):它回答
-// 的是「值不值得做」,不是「本站读不读得动」。
+// 门 C(脑暴文档第五期的前置,2026-11-12 过了)用这几个探针从真实客户端探了一次 Kalshi。
+// 现在引擎里有那条循环(lib/kalshiSweep.ts),每天这一轮只看它读的几条路由还是不是那样:
+// 交易所状态、开着的事件(只翻前两页,看字段和翻页)、一个事件下的市场(价格、张数的写法)、
+// 按票号一批读事件带嵌套的市场(循环读报价就靠它)。
+//
+// 改到那条循环的 PR 上(工作流设 CANARY_KALSHI_PASS=1)再多跑两个:链回 Kalshi 的地址
+// 打不打得开,和真跑一轮循环 —— 本站的行情快照读一轮 Polymarket,Kalshi 的目录从头翻一遍,
+// 配对、读报价、存进表,再用页面的读取层读出来,报价差和配对的样本。这两个只出读数和提醒
+// (soft):一天跑一次嫌太重,每天去开 Kalshi 的网页也没必要。
 
 /** Kalshi 事件行里本站要读的字段(lib/kalshi.ts parseKalshiEvent 和配对)。 */
 export const KALSHI_EVENT_KEYS = [
@@ -2156,16 +2175,20 @@ export const KALSHI_MARKET_KEYS = [
   "close_time",
   "yes_sub_title",
 ] as const;
-/** 开着的事件最多翻这么多页(一页 200 个)、这么久(探针总时限 90 秒)。 */
-export const KALSHI_EVENT_PAGES = 100;
-export const KALSHI_EVENT_BUDGET_MS = 50_000;
-/** 配对:读 Polymarket 多少页市场(和引擎一轮一样)、给前多少对事件读市场。 */
-export const KALSHI_PAIR_PM_PAGES = 10;
-export const KALSHI_PAIR_DEEP = 40;
-/** 按票号一批读事件,一批多少个(官方没写上限,探针顺带看看)。 */
-export const KALSHI_PAIR_BATCH = 20;
-const KALSHI_PAIR_SAMPLES = 25;
-const KALSHI_PAIR_BUDGET_MS = 60_000;
+/** 开着的事件只翻这么多页(一页 200 个)、这么久:看字段和翻页,不是把目录翻完。 */
+export const KALSHI_EVENT_PAGES = 2;
+export const KALSHI_EVENT_BUDGET_MS = 20_000;
+/** 按票号一批读:拿开着的事件里前几个(不含多元组合)去问。 */
+export const KALSHI_BATCH_PROBE_TICKERS = 3;
+/** 真跑那条循环的探针:只在这个环境变量是 "1" 时跑(工作流只在 PR 上设)。 */
+export const KALSHI_PASS_ENV = "CANARY_KALSHI_PASS";
+/**
+ * 真跑一轮:循环自己一轮最多 4 分半,目录在一轮里翻不完就再跑一轮(接着上一轮的游标),
+ * 最多两轮;加上先读一轮行情快照,10 分钟够了。
+ */
+export const KALSHI_SWEEP_PASSES = 2;
+export const KALSHI_SWEEP_TIMEOUT_MS = 600_000;
+const KALSHI_SWEEP_SAMPLES = 20;
 /** 看一眼这些响应头:限额、缓存、前面有没有 CDN。 */
 const KALSHI_HEADERS = [
   "server",
@@ -2219,7 +2242,7 @@ const kalshiAltHostProbe: Probe = {
 const kalshiEventsProbe: Probe = {
   id: "kalshi-events",
   group: "kalshi",
-  label: "GET /events?status=open · 开着的事件(按游标翻)",
+  label: "GET /events?status=open · 开着的事件(按游标翻前两页)",
   async run(c) {
     // 先要一个事件,只为看响应头(限额、缓存、CDN);URL 和下面翻页的不同,报告里
     // 不会被当成同一个请求的重试。
@@ -2251,18 +2274,18 @@ const kalshiEventsProbe: Probe = {
         : read.stop === "budget"
           ? `${KALSHI_EVENT_BUDGET_MS / 1000} 秒没翻完`
           : read.stop === "pages"
-            ? `${KALSHI_EVENT_PAGES} 页没翻完`
+            ? `只翻前 ${KALSHI_EVENT_PAGES} 页,还有下一页`
             : `翻到第 ${read.pages + 1} 页出错:${read.error}`;
     if (read.stop === "error") {
+      // 循环翻目录时也会碰到:它记下游标,下一轮接着翻。
       c.warn("kalshi_events_partial", `开着的事件只读到前 ${read.pages} 页:${read.error}`);
     }
     const mve = read.events.filter((e) => e.multivariate).length;
     c.info(
       `开着的事件 ${read.events.length} 个(${read.pages} 页,${(read.bytes / 1e6).toFixed(1)} MB,${stop});` +
         `多元组合 ${mve} 个,缺票号或标题 ${read.unreadable} 行,系列 ${new Set(read.events.map((e) => e.seriesTicker)).size} 个,` +
-        `互斥 ${read.events.filter((e) => e.mutuallyExclusive).length} 个,带 strike_date ${read.events.filter((e) => e.strikeTs != null).length} 个`,
+        `互斥 ${read.events.filter((e) => e.mutuallyExclusive).length} 个`,
     );
-    c.info(`事件行的分类(category,官方标了弃用):${countTop(read.events, (e) => e.category ?? "—", 14)}`);
     c.info(
       `前 5 个:${read.events
         .slice(0, 5)
@@ -2304,6 +2327,69 @@ const kalshiMarketsProbe: Probe = {
   },
 };
 
+/** 拿去试的几个事件:开着的事件里前几个,不含多元组合(循环也不配它们)。 */
+const probeTickers = (events: readonly KalshiEvent[], n: number): string[] =>
+  events
+    .filter((e) => !e.multivariate)
+    .slice(0, n)
+    .map((e) => e.eventTicker);
+
+const kalshiBatchProbe: Probe = {
+  id: "kalshi-batch",
+  group: "kalshi",
+  label: "GET /events?tickers=…&with_nested_markets=true · 按票号一批读(循环读报价用)",
+  needs: ["kalshiEvents"],
+  async run(c) {
+    const tickers = probeTickers(c.fx.kalshiEvents!, KALSHI_BATCH_PROBE_TICKERS);
+    if (tickers.length === 0) {
+      c.info("开着的事件全是多元组合:没有拿得出来试的");
+      return;
+    }
+    const r = await fetchKalshiEventsByTicker(tickers);
+    const nested = r.events.filter((e) => e.markets != null);
+    const markets = nested.reduce((n, e) => n + (e.markets?.length ?? 0), 0);
+    if (r.events.length === 0) {
+      // 循环把这一批当成没读到,旧的报价留着、慢慢过期:/compare 会空掉。
+      c.fail(
+        "kalshi_batch_empty",
+        `问了 ${tickers.length} 个事件,一个都没回${r.foreign > 0 ? `(回了 ${r.foreign} 个没问的:上游可能不认 tickers 了)` : ""}`,
+      );
+    } else if (r.foreign > 0) {
+      c.warn("kalshi_batch_foreign", `回了 ${r.foreign} 个没问的事件(本站只收所问的,不影响读数)`);
+    }
+    if (r.events.length > 0 && nested.length === 0) {
+      // 循环会退到一个事件一个事件地读市场,一轮最多补 10 个:大部分报价会读不到。
+      c.warn("kalshi_batch_no_nested", "回来的事件都没带 markets:with_nested_markets 不灵了");
+    }
+    c.info(
+      `问了 ${tickers.join(",")};回了 ${r.events.length} 个所问的(${(r.bytes / 1e3).toFixed(0)} KB),` +
+        `${nested.length} 个带着市场,共 ${markets} 个`,
+    );
+  },
+};
+
+const kalshiLinkProbe: Probe = {
+  id: "kalshi-link",
+  group: "kalshi",
+  label: "kalshi.com/markets/<系列> · 跨平台价差链回 Kalshi 的地址",
+  needs: ["kalshiEvents"],
+  soft: true,
+  optIn: KALSHI_PASS_ENV,
+  async run(c) {
+    const e = c.fx.kalshiEvents!.find((x) => !x.multivariate) ?? c.fx.kalshiEvents![0];
+    const url = kalshiPageUrl(e.seriesTicker, e.eventTicker);
+    const res = await fetch(url, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = await res.text();
+    // 非 2xx 由请求层报(soft:提醒)。
+    c.info(
+      `${url} → ${res.status}${res.redirected ? `(跳到 ${res.url})` : ""},${(body.length / 1e3).toFixed(0)} KB`,
+    );
+  },
+};
+
 const pp = (v: number | null): string =>
   v == null ? "—" : `${(v * 100).toFixed(1)} 个百分点`;
 const share = (k: number, n: number): string =>
@@ -2311,130 +2397,78 @@ const share = (k: number, n: number): string =>
 const cents = (v: number | null): string => (v == null ? "—" : `${Math.round(v * 100)}¢`);
 const clip = (s: string, n = 40): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-function gapLine(what: string, g: GapStats): string {
+function statsLine(what: string, s: CompareStats): string {
   return (
-    `${what} ${g.n} 对:价差绝对值中位 ${pp(g.medianAbs)},≤5 个百分点 ${share(g.within5, g.n)},` +
-    `≤10 个百分点 ${share(g.within10, g.n)},>25 个百分点 ${share(g.over25, g.n)}`
+    `${what} ${s.priced} 对:价差绝对值中位 ${pp(s.medianAbs)},≤5 个百分点 ${share(s.within5, s.priced)},` +
+    `>10 个百分点 ${share(s.over10, s.priced)}`
   );
 }
 
-function sampleLine(
-  p: Paired<PmEvent, KalshiEvent>,
-  legs: readonly LegPair[],
-  markets: number,
-): string {
-  const k = p.b;
-  const head =
-    `PM「${clip(p.a.title)}」${fmtUsd(p.a.vol24)} ↔ ${k.eventTicker}「${clip(k.title)}` +
-    `${k.subTitle ? ` · ${clip(k.subTitle, 24)}` : ""}」${p.score.toFixed(2)}(次 ${p.runnerUp.toFixed(2)}),${markets} 个市场`;
-  if (legs.length === 0) return `${head}:结果没配上`;
-  const shown = legs
-    .slice(0, 3)
-    .map(
-      (l) =>
-        `${clip(l.pm.label, 28)} → ${clip(l.kalshi.yesSubTitle ?? l.kalshi.title ?? l.kalshi.ticker, 24)} ` +
-        `${cents(l.pmMid)}/${cents(l.kalshiMid)}`,
-    )
-    .join(",");
-  return `${head}:${shown}${legs.length > 3 ? ` 等 ${legs.length} 对` : ""}`;
+function rowLine(r: CompareRow): string {
+  return (
+    `「${clip(r.eventTitle, 36)}」${clip(r.label, 28)} ${cents(r.pmPrice)}${r.pmTwoSided ? "" : "(参考)"}` +
+    ` ↔ ${r.ticker}「${clip(r.kalshiLabel ?? r.kalshiTitle, 24)}」${cents(r.kalshiPrice)}${r.kalshiTwoSided ? "" : "(参考)"}` +
+    `,差 ${r.gap == null ? "—" : `${(r.gap * 100).toFixed(1)}¢`},配对 ${(r.single ? r.eventScore : r.legScore).toFixed(2)}`
+  );
 }
 
-const kalshiPairingProbe: Probe = {
-  id: "kalshi-pairing",
+const kalshiSweepProbe: Probe = {
+  id: "kalshi-sweep",
   group: "kalshi",
-  label: "Kalshi × Polymarket · 事件配对与价差(门 C)",
-  needs: ["kalshiEvents"],
+  label: "跨平台价差那条循环 · 真跑一轮(快照 → 目录 → 配对 → 报价 → 读取层)",
   soft: true,
+  optIn: KALSHI_PASS_ENV,
+  timeoutMs: KALSHI_SWEEP_TIMEOUT_MS,
   async run(c) {
-    const started = Date.now();
-    const top = await readTopMarkets({ maxPages: KALSHI_PAIR_PM_PAGES });
-    if (top.rows.length === 0) {
-      c.warn(
-        "pm_top_empty",
-        `Polymarket 全市场快照没读到${top.error ? `(${top.error})` : ""},没法配对`,
-      );
-      return;
-    }
-    const pm = pmEventsFromRows(top.rows);
-    const kalshi = c.fx.kalshiEvents!;
-    const pairs = pairEvents(pm, kalshi);
-    const rank = new Map(pm.map((e, i) => [e.key, i]));
-    const rankOf = (p: Paired<PmEvent, KalshiEvent>) => rank.get(p.a.key) ?? pm.length;
-    const inTop = (n: number) => pairs.filter((p) => rankOf(p) < n).length;
-    c.info(
-      `Polymarket 前 ${top.rows.length} 个市场(${top.pages} 页)分属 ${pm.length} 个事件(不含短周期盘、停止接单的);` +
-        `Kalshi 开着的事件 ${kalshi.length} 个。标题配上 ${pairs.length} 对(相似度 ≥0.5、领先第二名 ≥0.05),` +
-        `其中 ≥0.7 的 ${pairs.filter((p) => p.score >= 0.7).length} 对;` +
-        `成交前 50 的事件配上 ${inTop(50)} 个,前 200 的 ${inTop(200)} 个`,
-    );
-    if (pairs.length > 0) {
-      c.info(`配上的 Kalshi 事件按分类:${countTop(pairs, (p) => p.b.category ?? "—", 12)}`);
-    }
-    const missed = pm.filter((e) => !pairs.some((p) => p.a.key === e.key)).slice(0, 12);
-    if (missed.length > 0) {
-      c.info(`成交靠前、没配上的:${missed.map((e) => `「${clip(e.title, 36)}」`).join("、")}`);
-    }
-
-    const deep = [...pairs].sort((x, y) => rankOf(x) - rankOf(y)).slice(0, KALSHI_PAIR_DEEP);
-    const marketsBy = new Map<string, KalshiMarket[]>();
-    let asked = 0;
-    let got = 0;
-    let foreign = 0;
-    let noNested = 0;
-    const batchErrors: string[] = [];
-    for (let i = 0; i < deep.length; i += KALSHI_PAIR_BATCH) {
-      const tickers = deep.slice(i, i + KALSHI_PAIR_BATCH).map((p) => p.b.eventTicker);
-      asked += tickers.length;
-      try {
-        const r = await fetchKalshiEventsByTicker(tickers);
-        foreign += r.foreign;
-        for (const e of r.events) {
-          got++;
-          if (e.markets) marketsBy.set(e.event.eventTicker, e.markets);
-          else noNested++;
-        }
-      } catch (e) {
-        batchErrors.push(errorMessage(e));
-      }
-    }
-    let oneByOne = 0;
-    for (const p of deep) {
-      if (marketsBy.has(p.b.eventTicker)) continue;
-      if (Date.now() - started > KALSHI_PAIR_BUDGET_MS) break;
-      try {
-        marketsBy.set(p.b.eventTicker, (await fetchKalshiMarkets(p.b.eventTicker)).markets);
-        oneByOne++;
-      } catch {
-        // 请求层已经记了这次交换;这一对不比
-      }
-    }
-    if (deep.length > 0) {
+    const db = openDb(":memory:");
+    try {
+      const sweep = await runMarketSweep(db);
       c.info(
-        `按票号一批读(tickers=…&with_nested_markets=true):问了 ${asked} 个,回了 ${got} 个所问的` +
-          `${foreign > 0 ? `、${foreign} 个没问的` : ""}${noNested > 0 ? `,${noNested} 个没带 markets` : ""}` +
-          `${batchErrors.length > 0 ? `,出错 ${batchErrors.join(" / ")}` : ""};逐个补读 ${oneByOne} 个`,
+        `行情快照:${sweep.pages} 页,${sweep.listed} 个市场(短周期盘 ${sweep.shortWindow} 个)` +
+          `${sweep.complete ? "" : ",没读完"}${sweep.error ? `:${sweep.error}` : ""}`,
       );
-    }
-
-    const legPairs: LegPair[] = [];
-    const lines: string[] = [];
-    let eventsWithLegs = 0;
-    for (const p of deep) {
-      const markets = marketsBy.get(p.b.eventTicker);
-      if (!markets) continue;
-      const legs = pairLegs(p.a, p.b, markets, p.score);
-      if (legs.length > 0) eventsWithLegs++;
-      legPairs.push(...legs);
-      if (lines.length < KALSHI_PAIR_SAMPLES) lines.push(sampleLine(p, legs, markets.length));
-    }
-    if (deep.length > 0) {
+      if (sweep.listed === 0) {
+        c.warn("pm_top_empty", "Polymarket 的行情快照一个市场都没读到,没法配对");
+        return;
+      }
+      const cat = createKalshiCatalog();
+      let run: KalshiRun | null = null;
+      for (let i = 0; i < KALSHI_SWEEP_PASSES; i++) {
+        run = await runKalshiPass(db, cat);
+        c.info(`第 ${i + 1} 轮:${kalshiLogLine(run)}`);
+        // 存下了报价,或者目录翻完了却什么都没配上(再跑也一样):不用再跑。
+        if (run.lastOkAt != null || (cat.completeAt != null && run.eventPairs === 0)) break;
+      }
+      if (run == null || run.lastOkAt == null) {
+        c.warn(
+          "kalshi_sweep_no_quotes",
+          `跑了 ${KALSHI_SWEEP_PASSES} 轮没存下报价${run?.error ? `:${run.error}` : ""}`,
+        );
+        return;
+      }
+      if (run.quoteFailed > 0 || run.timedOut) {
+        c.warn(
+          "kalshi_sweep_partial",
+          `最后一轮${run.quoteFailed > 0 ? ` ${run.quoteFailed} 批报价没读到` : ""}${run.timedOut ? ",时间到了没做完" : ""}`,
+        );
+      }
+      const board = readCompareBoard(db, Math.floor(Date.now() / 1000));
+      const all = compareStats(board.rows);
       c.info(
-        `前 ${deep.length} 对事件里 ${eventsWithLegs} 对配到了结果,共 ${legPairs.length} 对结果。` +
-          `${gapLine("两边都有价的", gapStats(legPairs))}。` +
-          `${gapLine("两边都有买一卖一的", gapStats(legPairs.filter((l) => l.bothTwoSided)))}`,
+        `读取层(/api/compare 读的那一份):${all.events} 个事件、${all.pairs} 对结果。` +
+          `${statsLine("两边都有价的", all)}。` +
+          `${statsLine("两边都有买一卖一的", compareStats(board.rows.filter(bothTwoSided)))}`,
       );
+      for (const r of board.rows.slice(0, KALSHI_SWEEP_SAMPLES)) c.info(`样本:${rowLine(r)}`);
+      // 差得最多的几对:多半是配错了、或者两边问的不是一件事,看这里调配对。
+      const widest = board.rows
+        .filter((r) => r.gap != null)
+        .sort((a, b) => Math.abs(b.gap!) - Math.abs(a.gap!))
+        .slice(0, 10);
+      for (const r of widest) c.info(`差得多:${rowLine(r)}`);
+    } finally {
+      db.close();
     }
-    for (const line of lines) c.info(line);
   },
 };
 
@@ -2480,7 +2514,10 @@ export const PROBES: Probe[] = [
   kalshiAltHostProbe,
   kalshiEventsProbe,
   kalshiMarketsProbe,
-  kalshiPairingProbe,
+  kalshiBatchProbe,
+  // 下面两个只在 CANARY_KALSHI_PASS=1 时跑(改到那条循环的 PR 上)。
+  kalshiLinkProbe,
+  kalshiSweepProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
@@ -2511,6 +2548,8 @@ const defaultWsFactory: WsFactory = (url) =>
 export interface CanaryDeps {
   /** 真正发请求的 fetch(默认全局 fetch);跑的时候全局 fetch 换成它的记录器。 */
   fetch?: typeof fetch;
+  /** 读 Probe.optIn 的环境变量(默认 process.env)。 */
+  env?: Record<string, string | undefined>;
   wsFactory?: WsFactory;
   /** 墙钟(epoch 毫秒)。 */
   nowMs?: () => number;
@@ -2533,6 +2572,10 @@ export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
     wsFactory: deps.wsFactory ?? defaultWsFactory,
     wsTimeoutMs: deps.wsTimeoutMs ?? 20_000,
   };
+  const optedIn = deps.env ?? process.env;
+  const probes = (deps.probes ?? PROBES).filter(
+    (p) => p.optIn == null || optedIn[p.optIn] === "1",
+  );
   const original = globalThis.fetch;
   const rec = createRecorder(deps.fetch ?? original.bind(globalThis));
   globalThis.fetch = rec.fetch;
@@ -2540,7 +2583,7 @@ export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
   const results: ProbeResult[] = [];
   const startedAt = nowMs();
   try {
-    for (const p of deps.probes ?? PROBES) {
+    for (const p of probes) {
       const t0 = nowMs();
       const missing = (p.needs ?? []).filter((k) => fx[k] == null);
       if (missing.length > 0) {
@@ -2561,7 +2604,7 @@ export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
       const ctx = new ProbeCtx(fx, Math.floor(t0 / 1000), exchanges, env);
       let threw: unknown = null;
       try {
-        await withTimeout(p.run(ctx), timeoutMs);
+        await withTimeout(p.run(ctx), p.timeoutMs ?? timeoutMs);
       } catch (e) {
         threw = e;
       }

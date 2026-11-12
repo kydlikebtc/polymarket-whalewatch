@@ -15,6 +15,7 @@ import {
   durationText,
   flowLine,
   gateView,
+  kalshiLine,
   oiLine,
   ratioText,
   sweepLine,
@@ -493,6 +494,91 @@ describe("boardsLine", () => {
 
   it("还没跑过", () => {
     expect(boardsLine(null, NOW)).toBe(
+      `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
+    );
+  });
+});
+
+describe("kalshiLine", () => {
+  const NOW = Date.UTC(2026, 10, 12, 9, 10, 0) / 1000;
+  type Run = NonNullable<SeriesStatus["kalshiRun"]>;
+  const run = (over: Partial<Run> = {}): Run => ({
+    startedAt: NOW - 240,
+    ms: 61_200,
+    catalogEvents: 23_456,
+    catalogPages: 0,
+    catalogListing: false,
+    catalogAt: NOW - 3 * 3600,
+    pmEvents: 500,
+    eventPairs: 131,
+    quotedEvents: 131,
+    quoteFailed: 0,
+    legPairs: 402,
+    requests: 9,
+    bytes: 1_840_000,
+    timedOut: false,
+    error: null,
+    lastOkAt: NOW - 240,
+    ...over,
+  });
+  const HEAD = "跨平台价差（/compare 的 Kalshi 报价，每 10 分钟一轮）：";
+
+  it("最近一轮:目录、配上几个、读了几个、问了几次", () => {
+    expect(kalshiLine(run(), NOW)).toBe(
+      `${HEAD}最近一轮 11-12 09:06 UTC（4 分钟前），花了 61.2 秒；` +
+        "Kalshi 的目录 23,456 个事件，上一次翻完一遍是 11-12 06:10 UTC；" +
+        "Polymarket 的 500 个事件配上 131 个，读了 131 个事件的报价，存下 402 对结果；" +
+        "问了 Kalshi 9 次（1.8 MB）。",
+    );
+  });
+
+  it("目录还在翻:不配对,那句提示不当报错重复说", () => {
+    expect(
+      kalshiLine(
+        run({
+          catalogEvents: 9_800,
+          catalogPages: 49,
+          catalogListing: true,
+          catalogAt: null,
+          eventPairs: 0,
+          quotedEvents: 0,
+          legPairs: 0,
+          requests: 49,
+          error: "目录还没翻完一遍,这一轮不配对",
+          lastOkAt: null,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-12 09:06 UTC（4 分钟前），花了 61.2 秒；` +
+        "Kalshi 的目录 9,800 个事件（这一轮翻了 49 页），还没翻完过一遍；翻完一遍才开始配对；" +
+        "问了 Kalshi 49 次（1.8 MB）。还没读到过报价。",
+    );
+  });
+
+  it("没读到的批、超时、报错、这一轮没存下,都说出来;还没跑过", () => {
+    expect(
+      kalshiLine(
+        run({
+          catalogPages: 3,
+          catalogListing: true,
+          quotedEvents: 0,
+          legPairs: 0,
+          quoteFailed: 7,
+          timedOut: true,
+          error: "quotes: kalshi /events 429",
+          lastOkAt: NOW - 3600,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}最近一轮 11-12 09:06 UTC（4 分钟前），花了 61.2 秒；` +
+        "Kalshi 的目录 23,456 个事件（这一轮翻了 3 页），上一次翻完一遍是 11-12 06:10 UTC，正在重翻；" +
+        "Polymarket 的 500 个事件配上 131 个，读了 0 个事件的报价，存下 0 对结果，7 批没读到；" +
+        "问了 Kalshi 9 次（1.8 MB）；超过 4 分半没做完，后面的这一轮没做；第一个报错：quotes: kalshi /events 429。" +
+        "这一轮没有存下报价，上一次存下是 11-12 08:10 UTC。",
+    );
+    expect(kalshiLine(null, NOW)).toBe(
       `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
     );
   });

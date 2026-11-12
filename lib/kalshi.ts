@@ -164,7 +164,9 @@ export function parseKalshiMarket(row: unknown): KalshiMarket | null {
 }
 
 /** 一个市场的中间价:两边都有挂单取中点,不然退到最新成交价。 */
-export function kalshiMid(m: KalshiMarket): number | null {
+export function kalshiMid(
+  m: Pick<KalshiMarket, "yesBid" | "yesAsk" | "lastPrice">,
+): number | null {
   if (m.yesBid != null && m.yesAsk != null && m.yesAsk >= m.yesBid) {
     return (m.yesBid + m.yesAsk) / 2;
   }
@@ -252,6 +254,7 @@ export async function fetchKalshiStatus(
 }
 
 export interface KalshiEventsRead {
+  /** 读到的事件(给了 onPage 时不攒在这里,是空的)。 */
   events: KalshiEvent[];
   pages: number;
   /** 上游给了多少行(解析之前)。 */
@@ -265,11 +268,21 @@ export interface KalshiEventsRead {
   /** 读到的响应正文一共多少字节。 */
   bytes: number;
   error: string | null;
+  /**
+   * 没翻到头时,下一次从哪个游标接着翻(出错时是出错那一页的游标,接着翻就是重试那一页;
+   * 从第一页起就出错是 null)。翻到头了是 null。
+   */
+  next: string | null;
 }
 
 /**
  * 按游标翻 /events,最多 maxPages 页或 budgetMs。从不抛:出错、到了上限都带着已经
- * 读到的那几页回来(complete = false,stop 说停在哪,出错时 error 说原因)。
+ * 读到的那几页回来(complete = false,stop 说停在哪,出错时 error 说原因,next 说从哪
+ * 接着翻)。
+ *
+ * 引擎那条循环一轮只翻一段:cursor 从上一轮停下的地方接着翻,pause 在两页之间等一下
+ * (不等的话上游答 429,门 C 实测连翻 100 页重试了 63 次),onPage 每读到一页就交出去
+ * (两万多个事件不攒在一个数组里,分词也跟着一页一页做)。
  */
 export async function fetchKalshiEvents(
   opts: KalshiDeps & {
@@ -277,6 +290,9 @@ export async function fetchKalshiEvents(
     maxPages: number;
     budgetMs?: number;
     pageSize?: number;
+    cursor?: string | null;
+    pause?: () => Promise<void>;
+    onPage?: (events: KalshiEvent[]) => void;
   },
 ): Promise<KalshiEventsRead> {
   const fetcher = opts.fetcher ?? defaultFetcher;
@@ -291,15 +307,19 @@ export async function fetchKalshiEvents(
     stop: "error",
     bytes: 0,
     error: null,
+    next: null,
   };
   const seen = new Set<string>();
-  let cursor: string | null = null;
+  let cursor: string | null = opts.cursor ?? null;
   try {
     for (let page = 0; page < opts.maxPages; page++) {
       if (opts.budgetMs != null && nowMs() - started > opts.budgetMs) {
         out.stop = "budget";
+        out.next = cursor;
         return out;
       }
+      if (page > 0 && opts.pause) await opts.pause();
+      out.next = cursor;
       const { body, bytes } = await getJson(
         kalshiUrl("/events", {
           status: opts.status ?? "open",
@@ -313,22 +333,27 @@ export async function fetchKalshiEvents(
       out.pages++;
       out.bytes += bytes;
       out.raw += read.rows.length;
+      const got: KalshiEvent[] = [];
       for (const row of read.rows) {
         const e = parseKalshiEvent(row);
         if (!e) out.unreadable++;
         else if (!seen.has(e.eventTicker)) {
           seen.add(e.eventTicker);
-          out.events.push(e);
+          got.push(e);
         }
       }
+      if (opts.onPage) opts.onPage(got);
+      else out.events.push(...got);
       if (!read.cursor || read.rows.length === 0) {
         out.complete = true;
         out.stop = "end";
+        out.next = null;
         return out;
       }
       cursor = read.cursor;
     }
     out.stop = "pages";
+    out.next = cursor;
   } catch (e) {
     out.stop = "error";
     out.error = e instanceof Error ? e.message : String(e);
@@ -340,14 +365,20 @@ export async function fetchKalshiEvents(
 export async function fetchKalshiMarkets(
   eventTicker: string,
   deps: KalshiDeps = {},
-): Promise<{ markets: KalshiMarket[]; raw: number; unreadable: number }> {
+): Promise<{
+  markets: KalshiMarket[];
+  raw: number;
+  unreadable: number;
+  bytes: number;
+}> {
   const fetcher = deps.fetcher ?? defaultFetcher;
   const markets: KalshiMarket[] = [];
   let raw = 0;
   let unreadable = 0;
+  let bytes = 0;
   let cursor: string | null = null;
   for (let page = 0; page < MARKET_PAGES_MAX; page++) {
-    const { body } = await getJson(
+    const got = await getJson(
       kalshiUrl("/markets", {
         event_ticker: eventTicker,
         limit: KALSHI_MARKETS_PAGE,
@@ -355,7 +386,8 @@ export async function fetchKalshiMarkets(
       }),
       fetcher,
     );
-    const read = readKalshiPage("markets", body);
+    bytes += got.bytes;
+    const read = readKalshiPage("markets", got.body);
     if (!read) throw new Error("kalshi /markets: 形状认不出");
     raw += read.rows.length;
     for (const row of read.rows) {
@@ -366,7 +398,7 @@ export async function fetchKalshiMarkets(
     if (!read.cursor || read.rows.length === 0) break;
     cursor = read.cursor;
   }
-  return { markets, raw, unreadable };
+  return { markets, raw, unreadable, bytes };
 }
 
 export interface KalshiNestedEvent {
@@ -383,10 +415,15 @@ export interface KalshiNestedEvent {
 export async function fetchKalshiEventsByTicker(
   tickers: readonly string[],
   deps: KalshiDeps = {},
-): Promise<{ events: KalshiNestedEvent[]; raw: number; foreign: number }> {
-  if (tickers.length === 0) return { events: [], raw: 0, foreign: 0 };
+): Promise<{
+  events: KalshiNestedEvent[];
+  raw: number;
+  foreign: number;
+  bytes: number;
+}> {
+  if (tickers.length === 0) return { events: [], raw: 0, foreign: 0, bytes: 0 };
   const want = new Set(tickers);
-  const { body } = await getJson(
+  const { body, bytes } = await getJson(
     kalshiUrl("/events", {
       tickers: tickers.join(","),
       with_nested_markets: true,
@@ -415,5 +452,5 @@ export async function fetchKalshiEventsByTicker(
         : null,
     });
   }
-  return { events, raw: read.rows.length, foreign };
+  return { events, raw: read.rows.length, foreign, bytes };
 }

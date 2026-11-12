@@ -316,6 +316,50 @@ describe("fetchKalshiEvents", () => {
       "error",
       "kalshi /events: 形状认不出",
     ]);
+    // 从第一页起就出错:没有能接着翻的游标
+    expect(shape.next).toBeNull();
+  });
+
+  it("resumes from a cursor, pauses between pages, hands each page over and says where to go on", async () => {
+    let n = 0;
+    const s = scripted([
+      () => json({ events: [eventRow("KXA-1")], cursor: "c2" }),
+      () => json({ events: [eventRow("KXB-1")], cursor: "c3" }),
+      () => json({ error: "busy" }, 429),
+    ]);
+    const pages: string[][] = [];
+    const r = await fetchKalshiEvents({
+      fetcher: s.fetcher,
+      maxPages: 10,
+      cursor: "c1",
+      pause: async () => {
+        n++;
+      },
+      onPage: (events) => pages.push(events.map((e) => e.eventTicker)),
+    });
+    expect(s.urls).toEqual([
+      `${KALSHI_API}/events?status=open&limit=200&cursor=c1`,
+      `${KALSHI_API}/events?status=open&limit=200&cursor=c2`,
+      `${KALSHI_API}/events?status=open&limit=200&cursor=c3`,
+    ]);
+    expect(pages).toEqual([["KXA-1"], ["KXB-1"]]);
+    // 给了 onPage 就不攒
+    expect(r.events).toEqual([]);
+    expect([r.pages, r.stop, r.next, n]).toEqual([2, "error", "c3", 2]);
+
+    const capped = await fetchKalshiEvents({
+      fetcher: scripted([
+        () => json({ events: [eventRow("KXC-1")], cursor: "c9" }),
+      ]).fetcher,
+      maxPages: 1,
+    });
+    expect([capped.stop, capped.next]).toEqual(["pages", "c9"]);
+    const done = await fetchKalshiEvents({
+      fetcher: scripted([() => json({ events: [], cursor: "" })]).fetcher,
+      maxPages: 3,
+      cursor: "c9",
+    });
+    expect([done.complete, done.next]).toEqual([true, null]);
   });
 });
 
@@ -377,7 +421,7 @@ describe("fetchKalshiEventsByTicker", () => {
     ]);
     expect([r.raw, r.foreign]).toEqual([3, 1]);
     expect(await fetchKalshiEventsByTicker([], { fetcher: s.fetcher })).toEqual(
-      { events: [], raw: 0, foreign: 0 },
+      { events: [], raw: 0, foreign: 0, bytes: 0 },
     );
     expect(s.urls).toHaveLength(1);
   });

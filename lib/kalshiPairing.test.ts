@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { KalshiEvent, KalshiMarket } from "./kalshi";
 import {
+  distinctLegs,
+  eventMaxPosting,
   gapStats,
   idfTable,
+  kalshiEventIndex,
+  kalshiEventTokens,
   pairByTokens,
   pairEvents,
+  pairEventsAsync,
   pairLegs,
   pmEventsFromRows,
+  pmSideMid,
   similarity,
   templateTokens,
   titleTokens,
@@ -136,7 +142,21 @@ describe("titleTokens", () => {
       "champion",
     ]);
     expect(titleTokens("Cut 25bps")).toEqual(["cut", "25", "bps"]);
+    expect(titleTokens("Cut >25bps")).toEqual(["cut", "over", "25", "bps"]);
     expect(titleTokens("25 bps decrease")).toEqual(["25", "bps", "cut"]);
+    // 利率两个字是虚词,去掉复数以后也认得出
+    expect(
+      titleTokens("Will the Fed cut interest rates by 25 bps in December?"),
+    ).toEqual(["fed", "cut", "25", "bps", "december"]);
+    // 「D.C.」不能拆成两个单字母丢掉(门 C 实测配错过全国的事件)
+    expect(titleTokens("Washington D.C. electoral votes")).toEqual([
+      "washington",
+      "dc",
+      "electoral",
+      "vote",
+    ]);
+    expect(titleTokens("District of Columbia")).toEqual(["dc"]);
+    expect(titleTokens("Draw")).toEqual(["tie"]);
     expect(titleTokens("No change")).toEqual(["hold"]);
     expect(titleTokens("Pokémon & Café")).toEqual(["pokemon", "cafe"]);
     // 去重、保留第一次出现的顺序;「ss」结尾不当复数
@@ -283,6 +303,34 @@ describe("pmEventsFromRows", () => {
       ["Will Mamdani win?", 0.5, true],
       ["Will Cuomo win?", 0.5, true],
     ]);
+    expect(events[0].legs.map((l) => [l.side, l.kind, l.market])).toEqual([
+      [0, "outcome", "Lakers vs. Celtics"],
+      [1, "outcome", "Lakers vs. Celtics"],
+    ]);
+    expect(events[1].legs.map((l) => [l.side, l.kind])).toEqual([
+      [0, "question"],
+      [0, "question"],
+    ]);
+  });
+});
+
+describe("pmSideMid", () => {
+  it("takes the book mid when both sides quote, else the displayed price, else the last trade; side 1 is one minus", () => {
+    const book = { bid: 0.6, ask: 0.62, price: 0.5, lastTrade: 0.4 };
+    expect(pmSideMid(book, 0).mid).toBeCloseTo(0.61, 10);
+    expect(pmSideMid(book, 1).mid).toBeCloseTo(0.39, 10);
+    expect(pmSideMid(book, 0).twoSided).toBe(true);
+    // 卖一是 1(没人挂卖单)不算两边都有
+    expect(pmSideMid({ ...book, ask: 1 }, 0)).toEqual({
+      mid: 0.5,
+      twoSided: false,
+    });
+    expect(
+      pmSideMid({ bid: null, ask: null, price: null, lastTrade: 0.4 }, 0).mid,
+    ).toBe(0.4);
+    expect(
+      pmSideMid({ bid: null, ask: null, price: null, lastTrade: null }, 1),
+    ).toEqual({ mid: null, twoSided: false });
   });
 });
 
@@ -302,6 +350,61 @@ describe("pairEvents", () => {
     expect(pairs.map((p) => [p.a.key, p.b.eventTicker])).toEqual([
       ["fed-dec", "KXFEDDECISION-26DEC"],
     ]);
+  });
+
+  it("the engine's chunked version pairs the same, skipping words most titles share only when looking for candidates", async () => {
+    const pm = pmEventsFromRows([
+      row({ eventSlug: "fed-dec", eventTitle: "Fed decision in December?" }),
+      row({ eventSlug: "nyc", eventTitle: "New York City Mayoral Election" }),
+    ]);
+    const kalshi = [
+      kEvent("KXFEDDECISION-26DEC", "Fed decision in Dec 2026?"),
+      kEvent("KXFEDDECISION-27JAN", "Fed decision in Jan 2027?"),
+      kEvent("KXMVENYC-1", "NYC mayor election", { multivariate: true }),
+      kEvent("KXHIGHNY-26NOV12", "Highest temperature in NYC today?"),
+    ];
+    let pauses = 0;
+    const ix = await kalshiEventIndex(
+      kalshi.map((item) => ({ item, tokens: kalshiEventTokens(item) })),
+      async () => {
+        pauses++;
+      },
+    );
+    expect(ix.right.map((d) => d.item.eventTicker)).not.toContain("KXMVENYC-1");
+    const pairs = await pairEventsAsync(pm, ix, async () => {
+      pauses++;
+    });
+    expect(pairs.map((p) => [p.a.key, p.b.eventTicker])).toEqual([
+      ["fed-dec", "KXFEDDECISION-26DEC"],
+    ]);
+    expect(pauses).toBeGreaterThan(0);
+    expect(eventMaxPosting(3)).toBe(200);
+    expect(eventMaxPosting(40_000)).toBe(400);
+  });
+
+  it("a word in more titles than maxPosting does not bring in candidates, but still counts in the score", () => {
+    const right = [
+      { item: "K1", tokens: ["common", "alpha"] },
+      { item: "K2", tokens: ["common", "beta"] },
+      { item: "K3", tokens: ["common", "gamma"] },
+    ];
+    const idf = idfTable(right.map((d) => d.tokens));
+    const opts = { minScore: 0.1, minMargin: 0.05 };
+    // 只靠 common 沾边:跳过它就没有候选
+    expect(
+      pairByTokens([{ item: "P", tokens: ["common"] }], right, idf, {
+        ...opts,
+        maxPosting: 2,
+      }),
+    ).toEqual([]);
+    const both = pairByTokens(
+      [{ item: "P", tokens: ["common", "alpha"] }],
+      right,
+      idf,
+      { ...opts, maxPosting: 2 },
+    );
+    expect(both.map((p) => p.b)).toEqual(["K1"]);
+    expect(both[0].score).toBeCloseTo(1, 10);
   });
 });
 
@@ -363,6 +466,111 @@ describe("pairLegs", () => {
     expect(legs.every((l) => l.bothTwoSided)).toBe(true);
   });
 
+  it("keeps matchup names: two named outcomes are not cut by the words both event titles share", () => {
+    const ufc = pmEventsFromRows([
+      row({
+        eventSlug: "ufc",
+        eventTitle: "UFC 322: Jack Della Maddalena vs. Islam Makhachev",
+        title: "UFC 322: Della Maddalena vs. Makhachev",
+        outcome0: "Jack Della Maddalena",
+        outcome1: "Islam Makhachev",
+        bid: 0.3,
+        ask: 0.32,
+      }),
+    ])[0];
+    const legs = pairLegs(
+      ufc,
+      kEvent("KXUFCFIGHT-25NOV15JDMIM", "Della Maddalena vs Makhachev"),
+      [
+        kMarket("KXUFCFIGHT-25NOV15JDMIM-JDM", "Jack Della Maddalena", {
+          yesBid: 0.31,
+          yesAsk: 0.33,
+        }),
+        kMarket("KXUFCFIGHT-25NOV15JDMIM-IM", "Islam Makhachev", {
+          yesBid: 0.67,
+          yesAsk: 0.69,
+        }),
+      ],
+      0.7,
+    );
+    expect(legs.map((l) => [l.pm.side, l.kalshi.ticker])).toEqual([
+      [0, "KXUFCFIGHT-25NOV15JDMIM-JDM"],
+      [1, "KXUFCFIGHT-25NOV15JDMIM-IM"],
+    ]);
+    expect(legs[0].gap).toBeCloseTo(0.01, 10);
+    expect(legs[1].pmMid).toBeCloseTo(0.69, 10);
+  });
+
+  it("a lone Yes/No question drops the shared title words and Kalshi's template, so it lands on one band", () => {
+    const fed = pmEventsFromRows([
+      row({
+        eventSlug: "fed",
+        eventTitle: "Fed decision in December?",
+        title: "Will the Fed cut rates by 25 bps in December?",
+      }),
+    ])[0];
+    const legs = pairLegs(
+      fed,
+      kEvent("KXFEDDECISION-26DEC", "Fed decision in Dec 2026"),
+      [
+        kMarket("KXFEDDECISION-26DEC-C26", "Cut >25bps"),
+        kMarket("KXFEDDECISION-26DEC-C25", "Cut 25bps"),
+        kMarket("KXFEDDECISION-26DEC-H0", "Hold"),
+        kMarket("KXFEDDECISION-26DEC-H25", "Hike 25bps"),
+      ],
+      0.8,
+    );
+    expect(legs.map((l) => l.kalshi.ticker)).toEqual([
+      "KXFEDDECISION-26DEC-C25",
+    ]);
+  });
+
+  it("several Fed bands each find theirs; a band whose words are all template is left alone", () => {
+    const fed = pmEventsFromRows(
+      [
+        "Fed decreases interest rates by 50+ bps after December 2026 meeting?",
+        "Fed decreases interest rates by 25 bps after December 2026 meeting?",
+        "No change in Fed interest rates after December 2026 meeting?",
+        "Fed increases interest rates by 25+ bps after December 2026 meeting?",
+      ].map((title) =>
+        row({
+          eventSlug: "fed",
+          eventTitle: "Fed decision in December?",
+          title,
+        }),
+      ),
+    )[0];
+    const legs = pairLegs(
+      fed,
+      kEvent("KXFEDDECISION-26DEC", "Fed decision in Dec 2026"),
+      [
+        kMarket("KXFEDDECISION-26DEC-C26", "Cut >25bps"),
+        kMarket("KXFEDDECISION-26DEC-C25", "Cut 25bps"),
+        kMarket("KXFEDDECISION-26DEC-H0", "Hold"),
+        kMarket("KXFEDDECISION-26DEC-H25", "Hike 25bps"),
+        kMarket("KXFEDDECISION-26DEC-H26", "Hike >25bps"),
+      ],
+      0.8,
+    );
+    const byLabel = new Map(legs.map((l) => [l.pm.label, l.kalshi.ticker]));
+    expect(
+      byLabel.get(
+        "Fed decreases interest rates by 25 bps after December 2026 meeting?",
+      ),
+    ).toBe("KXFEDDECISION-26DEC-C25");
+    expect(
+      byLabel.get(
+        "No change in Fed interest rates after December 2026 meeting?",
+      ),
+    ).toBe("KXFEDDECISION-26DEC-H0");
+    // 「50+」只剩一个 50,和哪一档都不够像
+    expect(
+      byLabel.has(
+        "Fed decreases interest rates by 50+ bps after December 2026 meeting?",
+      ),
+    ).toBe(false);
+  });
+
   it("pairs a lone market on each side directly, with the event score", () => {
     const pm = pmEventsFromRows([
       row({
@@ -389,6 +597,64 @@ describe("pairLegs", () => {
       legs[0].bothTwoSided,
     ]).toEqual([true, 0.9, 0.2, 0.41, false]);
     expect(pairLegs(pm, kEvent("KX-1", "x"), [], 0.9)).toEqual([]);
+  });
+});
+
+describe("distinctLegs", () => {
+  it("of legs with the same name keeps the one whose market reads most like the event, and none on a tie", () => {
+    const lol = pmEventsFromRows([
+      row({
+        eventSlug: "lol",
+        eventTitle: "LoL: T1 vs Gen.G (BO5) - Worlds Final",
+        title: "LoL: T1 vs Gen.G - Game 1 Winner",
+        outcome0: "T1",
+        outcome1: "Gen.G",
+        bid: 0.5,
+        ask: 0.52,
+      }),
+      row({
+        eventSlug: "lol",
+        eventTitle: "LoL: T1 vs Gen.G (BO5) - Worlds Final",
+        title: "LoL: T1 vs Gen.G (BO5) - Worlds Final",
+        outcome0: "T1",
+        outcome1: "Gen.G",
+        bid: 0.55,
+        ask: 0.57,
+      }),
+    ])[0];
+    const legs = distinctLegs(lol);
+    expect(legs.map((l) => [l.label, l.market])).toEqual([
+      ["T1", "LoL: T1 vs Gen.G (BO5) - Worlds Final"],
+      ["Gen.G", "LoL: T1 vs Gen.G (BO5) - Worlds Final"],
+    ]);
+    const paired = pairLegs(
+      lol,
+      kEvent("KXLOLGAME-25NOV09T1GEN", "T1 vs Gen.G"),
+      [
+        kMarket("KXLOLGAME-25NOV09T1GEN-T1", "T1"),
+        kMarket("KXLOLGAME-25NOV09T1GEN-GEN", "Gen.G"),
+      ],
+      0.7,
+    );
+    expect(paired.map((l) => l.pmMid)).toEqual([0.56, expect.any(Number)]);
+
+    const tie = pmEventsFromRows([
+      row({
+        eventSlug: "g",
+        eventTitle: "Lakers vs. Celtics",
+        title: "Spread: Lakers (-3.5)",
+        outcome0: "Lakers",
+        outcome1: "Celtics",
+      }),
+      row({
+        eventSlug: "g",
+        eventTitle: "Lakers vs. Celtics",
+        title: "Spread: Lakers (-4.5)",
+        outcome0: "Lakers",
+        outcome1: "Celtics",
+      }),
+    ])[0];
+    expect(distinctLegs(tie)).toEqual([]);
   });
 });
 
