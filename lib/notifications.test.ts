@@ -38,7 +38,7 @@ describe("personal monitoring", () => {
   it("market alert parameters: old rules read with defaults, a price cross needs a market and a line, never a wallet or strategy", () => {
     const {db,user}=fixture();
     db.prepare("INSERT INTO watch_rules(owner_user_id,definition,active,created_at,starts_at) VALUES(?,?,1,?,?)").run(user.id,JSON.stringify({name:"Old",kinds:["consensus"],channels:["inbox"]}),NOW,NOW);
-    expect(listWatchRules(db,user.id)[0]).toMatchObject({crossCents:null,crossOutcome:0,crossDirection:"either",movePp:10,moveDirection:"either",surgeRatio:3});
+    expect(listWatchRules(db,user.id)[0]).toMatchObject({crossCents:null,crossOutcome:0,crossDirection:"either",movePp:10,moveDirection:"either",surgeRatio:3,oiHours:24,oiPct:20,oiDirection:"either"});
     const cid="0x"+"a".repeat(64);
     expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["price_cross"],crossCents:60,channels:["inbox"]},NOW)).toThrow(/市场 ID/);
     expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["price_cross"],conditionId:cid,channels:["inbox"]},NOW)).toThrow(/价格线/);
@@ -46,6 +46,14 @@ describe("personal monitoring", () => {
     expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["volume_surge"],strategyIds:[2],channels:["inbox"]},NOW)).toThrow(/策略/);
     expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["price_move"],movePp:0.5,channels:["inbox"]},NOW)).toThrow();
     expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["volume_surge"],surgeRatio:8,channels:["inbox"]},NOW)).toThrow();
+    // 未平仓量变化:和 1、4、24 小时前比,5%–100%,和钱包不能一起填。
+    expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["oi_change"],oiHours:2,channels:["inbox"]},NOW)).toThrow();
+    expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["oi_change"],oiPct:4,channels:["inbox"]},NOW)).toThrow();
+    expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["oi_change"],oiPct:101,channels:["inbox"]},NOW)).toThrow();
+    expect(()=>saveWatchRule(db,user.id,{name:"P",kinds:["oi_change"],wallet:"0x"+"1".repeat(40),channels:["inbox"]},NOW)).toThrow(/钱包/);
+    const o=saveWatchRule(db,user.id,{name:"O",kinds:["oi_change"],oiHours:4,oiPct:35,oiDirection:"down",channels:["inbox"]},NOW);
+    expect(o).toMatchObject({oiHours:4,oiPct:35,oiDirection:"down"});
+    removeWatchRule(db,user.id,o.id);
     const ok=saveWatchRule(db,user.id,{name:"P",kinds:["price_cross"],conditionId:"0x"+"A".repeat(64),crossCents:62.5,crossDirection:"up",channels:["inbox"]},NOW);
     expect(ok).toMatchObject({conditionId:cid,crossCents:62.5,crossDirection:"up"});
     // 市场 ID 只在有行情提醒的规则里改成小写:别的规则照存原样,匹配时本来就不看大小写。

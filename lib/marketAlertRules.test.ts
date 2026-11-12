@@ -8,6 +8,9 @@ import {
   MARKET_ALERT_STATE_KEEP_SEC,
   marketAlertProblem,
   moveHit,
+  OI_ALERT_MIN_CHANGE_USD,
+  oiChangeOf,
+  oiHit,
   passesFilters,
   stepAlert,
   surgeHit,
@@ -33,6 +36,9 @@ const reading = (o: Partial<AlertReading> = {}): AlertReading => ({
   volTotal: 2_000_000,
   shortWindow: false,
   rank: 10,
+  oi: null,
+  oiAt: null,
+  oiRefs: [null, null, null],
   ...o,
 });
 
@@ -47,6 +53,9 @@ const params = (o: Partial<MarketAlertParams> = {}): MarketAlertParams => ({
   movePp: 10,
   moveDirection: "either",
   surgeRatio: 3,
+  oiHours: 24,
+  oiPct: 20,
+  oiDirection: "either",
   ...o,
 });
 
@@ -87,6 +96,47 @@ describe("行情提醒的读数", () => {
       surgeHit(reading({ vol1w: 140_000, volTotal: 140_000 }), 1.5),
     ).toBeNull();
     expect(surgeHit(reading({ vol1w: null }), 1.5)).toBeNull();
+  });
+
+  it("未平仓量和 1、4、24 小时前那根小时线比;没读数或那根是 0 的读不到", () => {
+    // 1 小时前 $1M、4 小时前 $800k、24 小时前没读数。
+    const r = reading({
+      oi: 1_250_000,
+      oiAt: 1_800_000_000,
+      oiRefs: [1_000_000, 800_000, null],
+    });
+    expect(oiChangeOf(r, 1)).toEqual({
+      now: 1_250_000,
+      ref: 1_000_000,
+      delta: 250_000,
+      pct: 25,
+    });
+    expect(oiChangeOf(r, 4)?.pct).toBeCloseTo(56.25, 9);
+    expect(oiChangeOf(r, 24)).toBeNull();
+    expect(oiChangeOf(reading({ oi: 1_000, oiRefs: [0, 0, 0] }), 1)).toBeNull();
+    expect(
+      oiChangeOf(reading({ oiRefs: [1_000, 1_000, 1_000] }), 1),
+    ).toBeNull();
+  });
+
+  it("未平仓量变化分方向,门槛含等于;增减不到 $10k 的算不够", () => {
+    const up = reading({ oi: 1_200_000, oiRefs: [1_000_000, null, null] });
+    const down = reading({ oi: 800_000, oiRefs: [1_000_000, null, null] });
+    expect(oiHit(up, 1, 20, "up")).toBe(true);
+    expect(oiHit(up, 1, 20, "down")).toBe(false);
+    expect(oiHit(down, 1, 20, "down")).toBe(true);
+    expect(oiHit(down, 1, 20, "up")).toBe(false);
+    expect(oiHit(down, 1, 20, "either")).toBe(true);
+    expect(oiHit(up, 1, 20.5, "either")).toBe(false);
+    // $5k → $8k 是 +60%,但只差 $3k:读到了,不够。
+    const small = reading({ oi: 8_000, oiRefs: [5_000, null, null] });
+    expect(oiHit(small, 1, 20, "either")).toBe(false);
+    const edge = reading({
+      oi: 50_000 + OI_ALERT_MIN_CHANGE_USD,
+      oiRefs: [50_000, null, null],
+    });
+    expect(oiHit(edge, 1, 20, "up")).toBe(true);
+    expect(oiHit(up, 24, 20, "either")).toBeNull();
   });
 
   it("品类和最低金额(按 24h 成交)缺读数时不过", () => {
@@ -154,10 +204,13 @@ describe("行情提醒的状态", () => {
       on: true,
     });
     expect(firstRead.fire).toBeNull();
-    // 另外两类没有状态当作不够:头一回进到范围里就够了,推。
+    // 另外几类没有状态当作不够:头一回进到范围里就够了,推。
     expect(
       stepAlert({ ...base, kind: "volume_surge", prev: undefined, on: true })
         .fire,
+    ).toBe("on");
+    expect(
+      stepAlert({ ...base, kind: "oi_change", prev: undefined, on: true }).fire,
     ).toBe("on");
   });
 
@@ -228,7 +281,7 @@ describe("行情提醒的状态", () => {
     ).toBeNull();
   });
 
-  it("价格穿越的状态一直留;另外两类不够门槛又过了冷却的就删", () => {
+  it("价格穿越的状态一直留;另外几类不够门槛又过了冷却的就删", () => {
     expect(
       keepState(
         "price_cross",
@@ -259,6 +312,12 @@ describe("行情提醒的状态", () => {
         { on: false, firedAt: null, value: 1, at: R },
         R,
       ),
+    ).toBe(false);
+    expect(
+      keepState("oi_change", { on: true, firedAt: R, value: 25, at: R }, R),
+    ).toBe(true);
+    expect(
+      keepState("oi_change", { on: false, firedAt: null, value: 3, at: R }, R),
     ).toBe(false);
     expect(
       keepState(
@@ -311,6 +370,12 @@ describe("存规则时的检查", () => {
       rule({ kinds: ["price_move", "large"], wallet: "0x" + "1".repeat(40) }),
     ).toMatch(/钱包/);
     expect(rule({ kinds: ["volume_surge"], strategyIds: [3] })).toMatch(/策略/);
+    expect(rule({ kinds: ["oi_change"], wallet: "0x" + "1".repeat(40) })).toBe(
+      "行情提醒按市场算，不能同时填钱包地址",
+    );
     expect(rule({ kinds: ["price_move"] })).toBeNull();
+    // 未平仓量变化可以不填市场 ID(扫前 500),也可以填。
+    expect(rule({ kinds: ["oi_change"] })).toBeNull();
+    expect(rule({ kinds: ["oi_change"], conditionId: cid })).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ describe("personal notification API",()=>{
   });
   it("lists the market alert kinds and explains what a price-cross rule is missing",async()=>{
     const listed=await (await GET(req())).json();
-    expect(listed.kinds).toEqual(expect.arrayContaining(["price_cross","price_move","volume_surge"]));
+    expect(listed.kinds).toEqual(expect.arrayContaining(["price_cross","price_move","volume_surge","oi_change"]));
     const missing=await POST(req({action:"save",rule:{name:"C",kinds:["price_cross"],crossCents:60,channels:["inbox"]}}));
     expect(missing.status).toBe(400);
     expect((await missing.json()).error).toBe("价格穿越要填市场 ID（0x 开头的 64 位十六进制）");

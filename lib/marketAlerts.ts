@@ -19,6 +19,9 @@ import {
   MARKET_ALERT_STATE_KEEP_SEC,
   moveHit,
   movePpOf,
+  OI_ALERT_HOURS,
+  oiChangeOf,
+  oiHit,
   passesFilters,
   stepAlert,
   surgeHit,
@@ -29,6 +32,7 @@ import {
   type MarketAlertKind,
 } from "./marketAlertRules";
 import { parseSnapshotRow, type SnapshotRow } from "./marketSnapshot";
+import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
 import {
   enqueueNotifications,
   listWatchRules,
@@ -37,6 +41,7 @@ import {
   type WatchRule,
 } from "./notifications";
 import { MARKET_ALERT_LABEL, RESEARCH_FOOTER } from "./researchCopy";
+import { HOUR_SEC, hourOf } from "./seriesRollup";
 import { getUser } from "./users";
 
 // 个人规则的三类行情提醒(Coinglass 方向第四期 G27,2026-11-11),跟在每一轮行情快照
@@ -53,6 +58,12 @@ import { getUser } from "./users";
 //
 // 口径(都在 lib/marketAlertRules.ts):规则刚存、刚改、刚恢复之后的第一轮只记状态不推;
 // 同一条规则同一个市场推过之后一小时内不再推;读不到的市场这一轮不动它的状态。
+//
+// 未平仓量变化(G28,2026-11-12)走同一套:读数是 market_latest 上逐小时那条循环写的 oi / oi_at
+// (BOARD_OI_FRESH_SEC 以内,和总表一样),拿来比的是 series_market_1h 上读数所在的小时往回数
+// 1、4、24 个小时那一根的 oi。有规则要这一类的时候才去读小时线。gamma 的市场行不带未平仓量,
+// 所以只有这一类的规则点名的市场不补查。
+//
 // 只是行情读数:不进告警、战绩、评分、信号总线,频道路由也不收。
 
 /** 补查的上游计量标签(运营页的计量表按它分)。 */
@@ -110,6 +121,7 @@ const ruleMarket = (rule: WatchRule): string | null => {
 
 interface LatestRow {
   condition_id: string;
+  market_id: number | null;
   rank: number;
   title: string | null;
   slug: string | null;
@@ -124,7 +136,12 @@ interface LatestRow {
   vol1w: number | null;
   vol_total: number | null;
   short_window: number;
+  oi: number | null;
+  oi_at: number | null;
+  neg_risk: number;
 }
+
+const NO_OI_REFS: readonly (number | null)[] = OI_ALERT_HOURS.map(() => null);
 
 const toReading = (r: LatestRow, rank: number | null): AlertReading => ({
   conditionId: r.condition_id,
@@ -142,27 +159,65 @@ const toReading = (r: LatestRow, rank: number | null): AlertReading => ({
   volTotal: r.vol_total,
   shortWindow: r.short_window === 1,
   rank,
+  oi: null,
+  oiAt: null,
+  oiRefs: NO_OI_REFS,
 });
 
-/** 这一轮的读数:前 1,000(market_latest)在前,补查的只补前 1,000 里没有的。 */
+/**
+ * 这一轮的读数:前 1,000(market_latest)在前,补查的只补前 1,000 里没有的。oi 给了时刻(有
+ * 规则要未平仓量变化),再给读数新鲜的二元市场带上未平仓量和 1、4、24 小时前那几根小时线。
+ */
 export function roundReadings(
   db: DB,
   startedAt: number,
+  oi: { nowSec: number } | null = null,
 ): Map<string, AlertReading> {
   const out = new Map<string, AlertReading>();
   const latest = db
     .prepare(
-      `SELECT condition_id, rank, title, slug, event_slug, outcome0, outcome1, category,
-              price, price1, ch1h, vol24, vol1w, vol_total, short_window
+      `SELECT condition_id, market_id, rank, title, slug, event_slug, outcome0, outcome1, category,
+              price, price1, ch1h, vol24, vol1w, vol_total, short_window, oi, oi_at, neg_risk
          FROM market_latest WHERE seen_at >= ?`,
     )
     .all(startedAt) as LatestRow[];
-  for (const r of latest) out.set(r.condition_id, toReading(r, r.rank));
+  const bar = oi
+    ? db.prepare(
+        "SELECT oi FROM series_market_1h WHERE market_id = ? AND ts = ?",
+      )
+    : null;
+  for (const r of latest) {
+    const reading = toReading(r, r.rank);
+    if (
+      bar &&
+      oi &&
+      r.market_id != null &&
+      r.oi != null &&
+      r.oi_at != null &&
+      r.oi_at >= oi.nowSec - BOARD_OI_FRESH_SEC &&
+      r.neg_risk !== 1 &&
+      r.short_window !== 1
+    ) {
+      const hour = hourOf(r.oi_at);
+      reading.oi = r.oi;
+      reading.oiAt = r.oi_at;
+      reading.oiRefs = OI_ALERT_HOURS.map(
+        (h) =>
+          (
+            bar.get(r.market_id, hour - h * HOUR_SEC) as
+              | { oi: number | null }
+              | undefined
+          )?.oi ?? null,
+      );
+    }
+    out.set(r.condition_id, reading);
+  }
   const quotes = db
     .prepare(
-      `SELECT q.condition_id, 0 AS rank, q.title, q.slug, q.event_slug, q.outcome0, q.outcome1,
-              ec.category AS category, q.price, q.price1, q.ch1h, q.vol24, q.vol1w, q.vol_total,
-              q.short_window
+      `SELECT q.condition_id, NULL AS market_id, 0 AS rank, q.title, q.slug, q.event_slug,
+              q.outcome0, q.outcome1, ec.category AS category, q.price, q.price1, q.ch1h,
+              q.vol24, q.vol1w, q.vol_total, q.short_window, NULL AS oi, NULL AS oi_at,
+              0 AS neg_risk
          FROM market_alert_quotes q
          LEFT JOIN event_category ec ON ec.event_slug = q.event_slug
         WHERE q.seen_at >= ?`,
@@ -177,6 +232,10 @@ export function roundReadings(
 // ---------------------------------------------------------------- 补查
 
 export type AlertLookup = (ids: string[]) => Promise<SnapshotRow[]>;
+
+/** 补查回来的价格、成交用得上的几类(未平仓量变化用不上:gamma 的市场行不带未平仓量)。 */
+const needsQuote = (k: string): boolean =>
+  isMarketAlertKind(k) && k !== "oi_change";
 
 export interface LookupDeps {
   nowSec?: () => number;
@@ -248,6 +307,8 @@ export async function refreshAlertQuotes(
   const now = (deps.nowSec ?? (() => Math.floor(Date.now() / 1000)))();
   const named: string[] = [];
   for (const rule of rules) {
+    // 只要未平仓量变化的规则不补查:gamma 的市场行不带未平仓量。
+    if (!rule.kinds.some(needsQuote)) continue;
     const cid = ruleMarket(rule);
     if (cid && /^0x[0-9a-f]{64}$/.test(cid) && !named.includes(cid))
       named.push(cid);
@@ -372,6 +433,12 @@ function readingOf(
     const on = moveHit(r, rule.movePp, rule.moveDirection);
     return on == null ? null : { on, value: movePpOf(r) };
   }
+  if (kind === "oi_change") {
+    const on = oiHit(r, rule.oiHours, rule.oiPct, rule.oiDirection);
+    return on == null
+      ? null
+      : { on, value: oiChangeOf(r, rule.oiHours)?.pct ?? null };
+  }
   const on = surgeHit(r, rule.surgeRatio);
   return on == null ? null : { on, value: surgeOf(r) };
 }
@@ -398,7 +465,11 @@ export function evaluateMarketAlerts(
   rules: readonly WatchRule[],
   nowSec: number,
 ): EvaluateResult {
-  const readings = roundReadings(db, round.startedAt);
+  const readings = roundReadings(
+    db,
+    round.startedAt,
+    rules.some((r) => r.kinds.includes("oi_change")) ? { nowSec } : null,
+  );
   const base = discordPublicUrl();
   const result: EvaluateResult = {
     round: round.ts,
@@ -550,11 +621,17 @@ const LABELS: Record<MarketAlertKind, string> = {
   price_cross: "价格穿越",
   price_move: "1 小时异动",
   volume_surge: "成交放量",
+  oi_change: "未平仓量变化",
 };
+
+/** 百分比,带正负,一位小数:+23.5%、−12.0%。 */
+const pctText = (v: number) => `${pp(v)}%`;
 
 function sortFired(kind: MarketAlertKind, items: Fired[]): Fired[] {
   const size = (f: Fired) =>
-    kind === "price_move" ? Math.abs(f.value ?? 0) : (f.value ?? 0);
+    kind === "price_move" || kind === "oi_change"
+      ? Math.abs(f.value ?? 0)
+      : (f.value ?? 0);
   return [...items].sort(
     (a, b) =>
       size(b) - size(a) ||
@@ -574,6 +651,17 @@ function marketLine(kind: MarketAlertKind, rule: WatchRule, f: Fired): string {
   }
   const price =
     r.price == null ? null : `${sideName(r, 0)} ${cents(r.price * 100)}`;
+  if (kind === "oi_change") {
+    const c = oiChangeOf(r, rule.oiHours);
+    return [
+      c
+        ? `未平仓量 ${rule.oiHours} 小时 ${pctText(c.pct)}（${money(c.ref)} → ${money(c.now)}）`
+        : null,
+      price,
+    ]
+      .filter(Boolean)
+      .join("，");
+  }
   if (kind === "price_move") {
     return [price, f.value == null ? null : `1 小时 ${pp(f.value)} 个百分点`]
       .filter(Boolean)
@@ -607,6 +695,15 @@ function headlineOf(
   if (kind === "volume_surge") {
     return `${n} 个市场 24 小时成交到了 7 日日均的 ${Number(rule.surgeRatio.toFixed(1))} 倍以上`;
   }
+  if (kind === "oi_change") {
+    const verb =
+      rule.oiDirection === "up"
+        ? "增加"
+        : rule.oiDirection === "down"
+          ? "减少"
+          : "变动";
+    return `${n} 个市场未平仓量 ${rule.oiHours} 小时${verb} ${Number(rule.oiPct.toFixed(1))}% 以上`;
+  }
   return `${n} 个市场穿过 ${cents(rule.crossCents ?? 0)}`;
 }
 
@@ -623,11 +720,15 @@ function alertEvent(
   const single = items.length === 1 ? items[0].r : null;
   const head = `${LABELS[kind]} · ${MARKET_ALERT_LABEL}`;
   const headline = headlineOf(kind, rule, items);
-  // 只有一个市场的时候补一行 24h 成交(放量那一行里已经有了)。
-  const extra =
+  // 只有一个市场的时候补一行 24h 成交(放量那一行里已经有了);未平仓量再补一行读到它的时刻。
+  const extra = [
     single && kind !== "volume_surge" && single.vol24 != null
-      ? [`24h 成交 ${money(single.vol24)}`]
-      : [];
+      ? `24h 成交 ${money(single.vol24)}`
+      : null,
+    single && kind === "oi_change" && single.oiAt != null
+      ? `未平仓量读数 ${utc(single.oiAt)}`
+      : null,
+  ].filter((l): l is string => l != null);
   const lines = [
     ...shown.map((f) =>
       single
@@ -640,12 +741,13 @@ function alertEvent(
       : null,
     `规则「${clean(rule.name)}」`,
   ].filter((l): l is string => Boolean(l));
+  // 几个市场的消息链到总表;未平仓量变化链到未平仓量页(那里按增减排)。
   const url = single
     ? base
       ? `${base}/market/${encodeURIComponent(single.conditionId)}`
       : null
     : base
-      ? `${base}/markets`
+      ? `${base}${kind === "oi_change" ? "/oi" : "/markets"}`
       : null;
   const core = [`【${head}】`, headline, ...lines].join("\n").slice(0, 1400);
   return {
@@ -667,7 +769,11 @@ function alertEvent(
         emittedAt: nowSec,
         publicUrl: base,
         url,
-        linkLabel: single ? "查看市场" : "查看总表",
+        linkLabel: single
+          ? "查看市场"
+          : kind === "oi_change"
+            ? "查看未平仓量"
+            : "查看总表",
       },
     ),
     url,

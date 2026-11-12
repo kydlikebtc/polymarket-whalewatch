@@ -38,6 +38,33 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — Open-interest change alerts (「未平仓量变化」)
+
+Step G28 of the Coinglass-direction plan: a fourth market-alert kind in personal monitoring rules. 未平仓量变化
+(OI changes) fires when a market's open interest rises or falls by N% against 1, 4 or 24 hours earlier. It rides
+the machinery of the price, move and volume alerts below (state, priming, cooldown, one message per rule, kind and
+round) and reads the hourly open-interest readings phase 1 started collecting: no new table, column or loop.
+Nothing here changes a published number, and nothing in it is a signal.
+
+- **The reading.** The newest hourly reading against the hourly bar 1, 4 or 24 hours before it, the arithmetic of
+  the OI 1h / 4h / 24h columns on `/markets`. Only binary markets the hourly loop reads (the top 500 by 24-hour
+  volume) have one; negative-risk markets (their readings move with the price) and short-window markets are left
+  out, and a change under $10,000 never counts, however large the percentage (the floor of Market Pulse's
+  open-interest board). The threshold is 5–100% (default 20), up, down or either way; the window defaults to 24 hours.
+- **Scope and timing.** Without a market ID the rule scans the same pool as the 1h move and the volume surge. A
+  named market outside the top 500 has no reading and never alerts: gamma's market rows carry no open interest, so
+  rules with only this kind cause no by-id lookups. A market's reading changes once an hour, so its alert goes out
+  in the first snapshot round after the reading that crosses the threshold. Until the site has 1 hour, 4 hours or a
+  day of hourly bars there is nothing to compare with, and nothing fires.
+- **The message.** 「【未平仓量变化 · 行情提醒，不是信号】」 and one line per market, largest change first
+  (「未平仓量 24 小时 +35.2%（$740,000 → $1,000,000），Yes 57¢」). A one-market message adds the 24-hour volume and
+  the reading's time; a message about several markets links to `/oi`.
+- **Where to start.** The rule editor's 行情提醒的门槛 fieldset gains the window, the percentage and the direction,
+  with a note on the scope; the rule list shows 「未平仓量变化 24h ±20%」. `/oi` has an 未平仓量提醒 (OI alert)
+  button in its header that opens a prefilled rule. The save-time error for a wallet or strategy now reads
+  「行情提醒按市场算，…」 for all four kinds.
+- **Docs.** `/docs` (with English) for monitoring rules and `/oi`, `/guide` for `/oi`, ARCHITECTURE.md, both READMEs.
+
 ### 2026-11-11 — Price, move and volume alerts (「行情提醒」)
 
 Step G27 of the Coinglass-direction plan, the first of phase 4: the prediction-market counterpart of an exchange's

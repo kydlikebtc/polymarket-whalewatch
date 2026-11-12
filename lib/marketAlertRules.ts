@@ -1,4 +1,5 @@
 import { surgeRankable, surgeRatio } from "./boardLists";
+import { OI_MIN_CHANGE_USD } from "./oiRules";
 import { SURGE_MIN_VOL24_USD } from "./overviewRules";
 
 // 个人规则里的三类行情提醒(Coinglass 方向第四期 G27,2026-11-11):价格穿过一条线、
@@ -11,12 +12,20 @@ import { SURGE_MIN_VOL24_USD } from "./overviewRules";
 // 价格的 1 小时差(总表的 1h 列),「放量」是 24h 成交 ÷ 7 日日均(首页放量榜的倍数,
 // 成交不到 $10k 的、上线不满 7 天的不算)。
 //
+// 第四类「未平仓量变化」(G28,2026-11-12):一个市场的未平仓量和 1、4 或 24 小时前比,变动
+// 超过 N%。读数是逐小时那条循环(lib/seriesOi.ts)给成交前 500 名读的,和总表的未平仓量
+// 1h / 4h / 24h 列同一个算法:最新读数比读数所在的小时往回数 N 个小时那根小时线上的读数。
+// 负风险市场的读数跟着价格动、短周期盘不读,都不看;变动不到 OI_ALERT_MIN_CHANGE_USD 的
+// 不算(小市场几千美元的进出就能变几十个百分点)。规则点名的市场不在前 500 里就读不到:
+// gamma 的市场行不带未平仓量,补查补不了它,也就不为它补查。
+//
 // 只是行情读数:不进告警、战绩、评分、信号总线,频道路由也不收。
 
 export const MARKET_ALERT_KINDS = [
   "price_cross",
   "price_move",
   "volume_surge",
+  "oi_change",
 ] as const;
 export type MarketAlertKind = (typeof MARKET_ALERT_KINDS)[number];
 
@@ -55,6 +64,20 @@ export const SURGE_X_MIN = 1.5;
 export const SURGE_X_MAX = 7;
 export const SURGE_X_DEFAULT = 3;
 
+/** 未平仓量和多久以前比(小时):总表的未平仓量 1h / 4h / 24h 三列。 */
+export const OI_ALERT_HOURS = [1, 4, 24] as const;
+export type OiAlertHours = (typeof OI_ALERT_HOURS)[number];
+export const OI_HOURS_DEFAULT: OiAlertHours = 24;
+/** 未平仓量变动的门槛(%):上下限和默认值。减少最多也就 100%。 */
+export const OI_PCT_MIN = 5;
+export const OI_PCT_MAX = 100;
+export const OI_PCT_DEFAULT = 20;
+/**
+ * 增减的绝对值不到这么多,百分比再大也不算:和市场脉搏未平仓量榜「涨得最多」的入榜门槛
+ * 同一个数。$5k → $8k 是 +60%,但只是几笔小单。
+ */
+export const OI_ALERT_MIN_CHANGE_USD = OI_MIN_CHANGE_USD;
+
 /** 一个市场在这一轮里的读数。null = 上游没给,不是 0。 */
 export interface AlertReading {
   conditionId: string;
@@ -75,6 +98,14 @@ export interface AlertReading {
   shortWindow: boolean;
   /** 在前 1,000 里的名次;按 id 补查来的是 null。 */
   rank: number | null;
+  /**
+   * 未平仓量:逐小时那条循环最新的读数(美元)和读到它的时刻。只有读数新鲜的二元市场有
+   * (成交前 500 名);负风险市场、短周期盘、按 id 补查来的都是 null。
+   */
+  oi: number | null;
+  oiAt: number | null;
+  /** 和 OI_ALERT_HOURS 同序:读数所在的小时往回数 1、4、24 个小时那根小时线上的读数;没有是 null。 */
+  oiRefs: readonly (number | null)[];
 }
 
 /** 规则里和行情提醒有关的那几项。 */
@@ -89,6 +120,9 @@ export interface MarketAlertParams {
   movePp: number;
   moveDirection: AlertDirection;
   surgeRatio: number;
+  oiHours: OiAlertHours;
+  oiPct: number;
+  oiDirection: AlertDirection;
 }
 
 /** 浮点误差:0.6 × 100 = 60.00000000000001,不该让「≥ 60¢」差一点不成立。 */
@@ -133,6 +167,44 @@ export function surgeHit(r: AlertReading, ratio: number): boolean | null {
   return v == null ? null : v >= ratio - EPS;
 }
 
+/** 未平仓量这一段的变化:最新读数、拿来比的读数、增减(美元)和百分比(20 = +20%)。 */
+export interface OiChangeReading {
+  now: number;
+  ref: number;
+  delta: number;
+  pct: number;
+}
+
+/** 未平仓量和 hours 小时前比;最新读数或那根小时线没读数(或是 0)是 null。 */
+export function oiChangeOf(
+  r: AlertReading,
+  hours: OiAlertHours,
+): OiChangeReading | null {
+  const i = OI_ALERT_HOURS.indexOf(hours);
+  const ref = i < 0 ? null : (r.oiRefs[i] ?? null);
+  if (r.oi == null || ref == null || !(ref > 0)) return null;
+  const delta = r.oi - ref;
+  return { now: r.oi, ref, delta, pct: (delta / ref) * 100 };
+}
+
+/**
+ * 未平仓量变化够不够门槛,按方向看。增减不到 OI_ALERT_MIN_CHANGE_USD 的算不够(读到了,
+ * 只是不够)。读不到是 null。
+ */
+export function oiHit(
+  r: AlertReading,
+  hours: OiAlertHours,
+  pct: number,
+  dir: AlertDirection,
+): boolean | null {
+  const c = oiChangeOf(r, hours);
+  if (!c) return null;
+  if (Math.abs(c.delta) < OI_ALERT_MIN_CHANGE_USD) return false;
+  if (dir === "up") return c.pct >= pct - EPS;
+  if (dir === "down") return c.pct <= -pct + EPS;
+  return Math.abs(c.pct) >= pct - EPS;
+}
+
 /**
  * 规则的品类和最低金额(行情提醒按这个市场的 24h 成交算)过不过。没有品类、没有 24h
  * 成交的读数碰到对应的门槛就不过,和别的个人规则同一个口径。
@@ -164,17 +236,17 @@ export function inAnyMarketPool(
 
 /** 一条规则在一个市场、一类提醒上记着的状态。 */
 export interface AlertState {
-  /** 价格穿越:价格在线上;另外两类:够门槛。 */
+  /** 价格穿越:价格在线上;另外几类:够门槛。 */
   on: boolean;
   /** 上一次推的那一轮;没推过是 null。 */
   firedAt: number | null;
-  /** 上一次的读数(价格穿越是那一边的价格,¢;1 小时异动是个百分点;放量是倍数)。 */
+  /** 上一次的读数(价格穿越是那一边的价格,¢;1 小时异动是个百分点;放量是倍数;未平仓量是 %)。 */
   value: number | null;
   /** 上一次读到的那一轮。 */
   at: number;
 }
 
-/** 这一轮推不推:涨破 / 跌破(价格穿越),「够了」(另外两类)。 */
+/** 这一轮推不推:涨破 / 跌破(价格穿越),「够了」(另外几类)。 */
 export type AlertFire = "up" | "down" | "on";
 
 /**
@@ -226,7 +298,7 @@ export function stepAlert(o: {
 }
 
 /**
- * 这一行状态还要不要留着。价格穿越的状态一直留(下一次穿要拿它比);另外两类不够门槛、
+ * 这一行状态还要不要留着。价格穿越的状态一直留(下一次穿要拿它比);另外几类不够门槛、
  * 也过了冷却的,和没有这一行是一回事,删掉,扫整张总表的规则才不会攒下上千行。
  */
 export function keepState(
@@ -248,8 +320,8 @@ export function marketAlertProblem(
 ): string | null {
   const kinds = p.kinds.filter(isMarketAlertKind);
   if (!kinds.length) return null;
-  if (p.wallet) return "价格和异动提醒按市场算，不能同时填钱包地址";
-  if (p.strategyIds.length) return "价格和异动提醒按市场算，不能同时选策略";
+  if (p.wallet) return "行情提醒按市场算，不能同时填钱包地址";
+  if (p.strategyIds.length) return "行情提醒按市场算，不能同时选策略";
   if (kinds.includes("price_cross")) {
     if (!p.conditionId || !/^0x[0-9a-fA-F]{64}$/.test(p.conditionId)) {
       return "价格穿越要填市场 ID（0x 开头的 64 位十六进制）";

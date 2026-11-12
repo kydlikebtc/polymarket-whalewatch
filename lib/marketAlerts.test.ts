@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import { MARKET_ALERT_COOLDOWN_SEC } from "./marketAlertRules";
+import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
 import {
   activeMarketRules,
   marketAlertLogLine,
@@ -22,7 +23,10 @@ const C = "0x" + "c".repeat(64);
 const D = "0x" + "d".repeat(64);
 const E = "0x" + "e".repeat(64);
 const dbs: DB[] = [];
-afterEach(() => dbs.splice(0).forEach((db) => db.close()));
+afterEach(() => {
+  dbs.splice(0).forEach((db) => db.close());
+  vi.unstubAllEnvs();
+});
 
 function fixture(plan: "paid" | "free" = "paid") {
   const db = openDb(":memory:");
@@ -75,6 +79,32 @@ function round(db: DB, ts: number, markets: Market[]) {
       m.shortWindow ? 1 : 0,
     ),
   );
+}
+
+/**
+ * 逐小时那条循环读到的未平仓量:写进 market_latest(要在这一轮的 round() 之后),读数所在的
+ * 那根小时线和往回数 h 个小时那几根(refs 里 [h, 读数];读数 null = 那一小时没读到)。
+ */
+function oi(
+  db: DB,
+  o: {
+    cid: string;
+    id: number;
+    oi: number;
+    at: number;
+    negRisk?: boolean;
+    refs: [number, number | null][];
+  },
+) {
+  db.prepare(
+    "UPDATE market_latest SET market_id = ?, oi = ?, oi_at = ?, neg_risk = ? WHERE condition_id = ?",
+  ).run(o.id, o.oi, o.at, o.negRisk ? 1 : 0, o.cid);
+  const hour = Math.floor(o.at / 3600) * 3600;
+  const put = db.prepare(
+    "INSERT OR REPLACE INTO series_market_1h (market_id, ts, oi, n) VALUES (?, ?, ?, 0)",
+  );
+  put.run(o.id, hour, Math.round(o.oi));
+  for (const [h, v] of o.refs) put.run(o.id, hour - h * 3600, v);
 }
 
 const run = (db: DB, ts: number, lookup?: AlertLookup) =>
@@ -403,6 +433,187 @@ describe("1 小时异动和成交放量", () => {
     expect(surge.content).toContain(
       "24h 成交 $50,000，7 日日均的 2.5 倍，Yes 41¢",
     );
+  });
+});
+
+describe("未平仓量变化", () => {
+  it("点名的市场:第一轮只记,1 小时增加够 20% 推一次;只要这一类的规则不补查", async () => {
+    const { db, user } = fixture();
+    const rule = saveWatchRule(
+      db,
+      user.id,
+      {
+        name: "C 进钱",
+        kinds: ["oi_change"],
+        conditionId: C,
+        oiHours: 1,
+        oiPct: 20,
+        oiDirection: "up",
+        channels: ["inbox"],
+      },
+      NOW,
+    );
+    expect(rule).toMatchObject({ oiHours: 1, oiPct: 20, oiDirection: "up" });
+    const asked: string[][] = [];
+    const lookup: AlertLookup = async (ids) => {
+      asked.push(ids);
+      return [];
+    };
+    // 1 小时前那根 $950k。
+    round(db, T0, [{ cid: C }]);
+    oi(db, { cid: C, id: 7, oi: 1_000_000, at: T0 - 60, refs: [[1, 950_000]] });
+    const first = await run(db, T0, lookup);
+    expect(first.result).toMatchObject({ primed: 1, messages: 0 });
+    // 减少 40% 不推(只要增加的)。
+    round(db, T0 + 300, [{ cid: C }]);
+    oi(db, { cid: C, id: 7, oi: 570_000, at: T0 + 240, refs: [[1, 950_000]] });
+    await run(db, T0 + 300, lookup);
+    expect(inbox(db, user.id, T0 + 300)).toHaveLength(0);
+
+    round(db, T0 + 600, [{ cid: C, vol24: 123_456 }]);
+    oi(db, {
+      cid: C,
+      id: 7,
+      oi: 1_250_000,
+      at: T0 + 540,
+      refs: [[1, 950_000]],
+    });
+    const hit = await run(db, T0 + 600, lookup);
+    expect(hit.result).toMatchObject({ messages: 1, markets: 1, queued: 1 });
+    const [n] = inbox(db, user.id, T0 + 600);
+    expect(n.kind).toBe("oi_change");
+    expect(n.title).toBe("Market cc");
+    expect(n.content).toContain("【未平仓量变化 · 行情提醒，不是信号】");
+    expect(n.content).toContain(
+      "未平仓量 1 小时 +31.6%（$950,000 → $1,250,000），Yes 50¢",
+    );
+    expect(n.content).toContain("24h 成交 $123,456");
+    expect(n.content).toContain("未平仓量读数 2026-10-10 06:19 UTC");
+    expect(n.eventKey).toBe(`market_alert:oi_change:${rule.id}:${T0 + 600}`);
+
+    // 还在线上的读数不再推;C 就在这一轮的前 1,000 里,也从来没问过 gamma。
+    round(db, T0 + 900, [{ cid: C }]);
+    oi(db, {
+      cid: C,
+      id: 7,
+      oi: 1_300_000,
+      at: T0 + 840,
+      refs: [[1, 950_000]],
+    });
+    await run(db, T0 + 900, lookup);
+    expect(inbox(db, user.id, T0 + 900)).toHaveLength(1);
+    // 不在这一轮里的市场:只要未平仓量的规则也不补查(gamma 的市场行不带未平仓量)。
+    saveWatchRule(
+      db,
+      user.id,
+      {
+        name: "D",
+        kinds: ["oi_change"],
+        conditionId: D,
+        channels: ["inbox"],
+      },
+      T0 + 950,
+    );
+    round(db, T0 + 1200, [{ cid: C }]);
+    const off = await run(db, T0 + 1200, lookup);
+    expect(off.lookup).toEqual({ wanted: 0, asked: 0, found: 0 });
+    expect(asked).toEqual([]);
+  });
+
+  it("扫前 500:负风险、读数旧了、增减不到 $10k、没有可比的小时线都不算;一条消息链到未平仓量页", async () => {
+    vi.stubEnv("PUBLIC_URL", "https://ww.example");
+    const { db, user } = fixture();
+    saveWatchRule(
+      db,
+      user.id,
+      {
+        name: "一天进出 20%",
+        kinds: ["oi_change"],
+        channels: ["inbox"],
+      },
+      NOW,
+    );
+    const A = "0x" + "a".repeat(64);
+    const B = "0x" + "b".repeat(64);
+    const F = "0x" + "f".repeat(64);
+    const markets = [
+      { cid: A },
+      { cid: B },
+      { cid: C },
+      { cid: D },
+      { cid: E },
+      { cid: F },
+    ];
+    const readings = (ts: number, hit: boolean) => {
+      const at = ts - 120;
+      const ref: [number, number | null][] = [[24, 1_000_000]];
+      oi(db, { cid: A, id: 1, oi: hit ? 1_300_000 : 1_050_000, at, refs: ref });
+      oi(db, { cid: B, id: 2, oi: hit ? 600_000 : 980_000, at, refs: ref });
+      // 负风险:读数跟着价格动,不看。
+      oi(db, {
+        cid: C,
+        id: 3,
+        oi: hit ? 1_500_000 : 1_000_000,
+        at,
+        negRisk: true,
+        refs: ref,
+      });
+      // 读数旧了(掉出前 500 以后留下的)。
+      oi(db, {
+        cid: D,
+        id: 4,
+        oi: hit ? 1_500_000 : 1_000_000,
+        at: ts - BOARD_OI_FRESH_SEC - 60,
+        refs: ref,
+      });
+      // $5k → $14k 是 +180%,但只差 $9k。
+      oi(db, {
+        cid: E,
+        id: 5,
+        oi: hit ? 14_000 : 5_000,
+        at,
+        refs: [[24, 5_000]],
+      });
+      // 24 小时前那一小时没读到:比不了。
+      oi(db, {
+        cid: F,
+        id: 6,
+        oi: hit ? 1_500_000 : 1_000_000,
+        at,
+        refs: [
+          [1, 1_000_000],
+          [24, null],
+        ],
+      });
+    };
+    round(db, T0, markets);
+    readings(T0, false);
+    await run(db, T0);
+    round(db, T0 + 300, markets);
+    readings(T0 + 300, true);
+    const r = await run(db, T0 + 300);
+    expect(r.result).toMatchObject({ messages: 1, markets: 2 });
+    const [n] = inbox(db, user.id, T0 + 300);
+    expect(n.title).toBe("2 个市场未平仓量 24 小时变动 20% 以上");
+    const lines = n.content.split("\n");
+    const b = lines.findIndex((l) => l.startsWith("· Market bb"));
+    const a = lines.findIndex((l) => l.startsWith("· Market aa"));
+    expect(lines[b]).toBe(
+      "· Market bb：未平仓量 24 小时 −40.0%（$1,000,000 → $600,000），Yes 50¢",
+    );
+    expect(lines[a]).toBe(
+      "· Market aa：未平仓量 24 小时 +30.0%（$1,000,000 → $1,300,000），Yes 50¢",
+    );
+    expect(b).toBeGreaterThan(0);
+    expect(a).toBeGreaterThan(b);
+    expect(n.url).toBe("https://ww.example/oi");
+    expect(n.content).not.toContain("未平仓量读数");
+    const states = db
+      .prepare(
+        "SELECT condition_id AS cid FROM market_alert_state WHERE kind = 'oi_change' ORDER BY condition_id",
+      )
+      .all();
+    expect(states).toEqual([{ cid: A }, { cid: B }]);
   });
 });
 

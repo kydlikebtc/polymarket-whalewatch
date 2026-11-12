@@ -6,7 +6,8 @@ import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
 import {
   ALERT_DIRECTIONS, CROSS_CENTS_MAX, CROSS_CENTS_MIN, isMarketAlertKind, MARKET_ALERT_KINDS, marketAlertProblem,
-  MOVE_PP_DEFAULT, MOVE_PP_MAX, MOVE_PP_MIN, SURGE_X_DEFAULT, SURGE_X_MAX, SURGE_X_MIN,
+  MOVE_PP_DEFAULT, MOVE_PP_MAX, MOVE_PP_MIN, OI_HOURS_DEFAULT, OI_PCT_DEFAULT, OI_PCT_MAX, OI_PCT_MIN,
+  SURGE_X_DEFAULT, SURGE_X_MAX, SURGE_X_MIN,
 } from "./marketAlertRules";
 
 /**
@@ -19,7 +20,8 @@ export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winne
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
 // moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。
 // price_cross / price_move / volume_surge(行情提醒,Coinglass 方向第四期 G27,2026-11-11):门槛是每条规则自己的,
-// 每一轮行情快照之后按规则算(lib/marketAlerts.ts),只进个人规则,频道路由不收。
+// 每一轮行情快照之后按规则算(lib/marketAlerts.ts),只进个人规则,频道路由不收。oi_change(未平仓量变化,G28,
+// 2026-11-12)是同一套。
 export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS, ...MARKET_ALERT_KINDS] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /**
@@ -45,6 +47,10 @@ export const WatchRuleInput = z.object({
   movePp: z.number().finite().min(MOVE_PP_MIN).max(MOVE_PP_MAX).default(MOVE_PP_DEFAULT),
   moveDirection: z.enum(ALERT_DIRECTIONS).default("either"),
   surgeRatio: z.number().finite().min(SURGE_X_MIN).max(SURGE_X_MAX).default(SURGE_X_DEFAULT),
+  // 未平仓量和几小时前比(总表的 1h / 4h / 24h 三列)、变动多少 %、只看增加 / 减少还是两边。
+  oiHours: z.union([z.literal(1), z.literal(4), z.literal(24)]).default(OI_HOURS_DEFAULT),
+  oiPct: z.number().finite().min(OI_PCT_MIN).max(OI_PCT_MAX).default(OI_PCT_DEFAULT),
+  oiDirection: z.enum(ALERT_DIRECTIONS).default("either"),
 });
 export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
 export type NotificationChannel = WatchRule["channels"][number];
