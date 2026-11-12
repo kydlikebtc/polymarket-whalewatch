@@ -1014,7 +1014,9 @@ runner-up, then made one-to-one greedily. Multivariate (combo) events are never 
 matched event: a Yes/No market is one leg (its Yes), a market with two named outcomes is two; a lone leg against a
 lone open Kalshi market is matched directly (`single`, the event's score); otherwise each side's template words (in
 at least 60% of its labels, and every label when there are two or three) are removed, a lone Polymarket question also
-loses the words both event titles share, and legs are matched one-to-one at 0.5 with a 0.1 lead. Legs with the same
+loses the words both event titles share, and legs are matched one-to-one at 0.5 with a 0.1 lead, only when
+their numbers agree: once the template is gone, two legs that both carry numbers need the same ones, so a price band never
+matches a price threshold (a lone market on each side needs one number in common). Legs with the same
 label are reduced to the one whose market title is closest to the event title, and a tie drops them all. Loose matches
 remain possible ("cut rates in December" against "Cut 25bps"); team nicknames against city names and three-way soccer
 markets do not match.

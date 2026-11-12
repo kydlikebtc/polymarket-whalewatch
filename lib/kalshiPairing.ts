@@ -13,6 +13,8 @@ import type { SnapshotRow } from "./marketSnapshot";
 // 改去掉两边事件标题共有的词(「美联储 12 月降息 25 基点吗」对上「Cut 25bps」那一档)。
 // 同一个事件里结果名一样的几条腿(体育的胜负盘和让分盘、电竞的整场和单局，都是两队
 // 队名)只留市场标题最像事件标题的那一条，一样像就都不配。
+// 结果层两边(去掉模板之后)都带数字时，数字要一模一样：价位区间配不上价位门槛(PR #114
+// 那一轮真跑实测配错过);两边各只一个市场时，至少要有一个数字一样。
 //
 // 门 C 实测(2026-11-12,lib/upstreamCanaryProbes.ts 当时的配对探针):Polymarket 前
 // 1,000 个市场的 438 个事件配上 126 对，前 40 对里配到结果的 154 对价差中位数 0.5 个
@@ -213,6 +215,11 @@ export interface PairOpts {
    * 不给就不跳过。两万多个 Kalshi 事件不跳的话,配一轮要好几秒。
    */
   maxPosting?: number;
+  /**
+   * 左右两个能不能配:不能配的那一个既不算候选,也不算第二名。不给就都能配。结果层拿它
+   * 核对数字(sameNumbers)。
+   */
+  compatible?: (left: readonly string[], right: readonly string[]) => boolean;
 }
 
 /** 右边的倒排索引:配一轮之前建一次。 */
@@ -285,6 +292,8 @@ function bestFor<B>(
   let second = 0;
   for (const j of cands) {
     if (ix.norms[j] === 0) continue;
+    if (opts.compatible && !opts.compatible(tokens, ix.right[j].tokens))
+      continue;
     let dot = 0;
     const set = ix.sets[j];
     for (const t of toks) if (set.has(t)) dot += w(t) ** 2;
@@ -498,8 +507,49 @@ export function pmEventsFromRows(rows: readonly PmRow[]): PmEvent[] {
 
 // ---------------------------------------------------------------- 事件层
 
+/** 纯数字的词:价位、日期、年份、百分比、让分都分成这样的词(「$68,000」→「68000」)。 */
+const numberTokens = (tokens: readonly string[]): Set<string> =>
+  new Set(tokens.filter((t) => /^\d+$/.test(t)));
+
+/**
+ * 结果层的数字要对得上:两边(去掉模板之后)都带数字时,数字得一模一样。「between $66,000
+ * and $68,000」配不上「$68,000 or above」(PR #114 上那一轮真跑实测配错过:区间对门槛,
+ * 差了 97¢)。只有一边带数字的不管:「Cut 25bps」去掉模板之后对的是「cut」。
+ */
+export function sameNumbers(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  const na = numberTokens(a);
+  const nb = numberTokens(b);
+  if (na.size === 0 || nb.size === 0) return true;
+  if (na.size !== nb.size) return false;
+  for (const t of na) if (!nb.has(t)) return false;
+  return true;
+}
+
+/**
+ * 两边各只剩一个市场、按事件的分直接配时松一点:两边都带数字的话,至少有一个一样。问题
+ * 里常多一个日期(「above $100,000 on December 31」对「Above $100,000」),但「Above
+ * $95,000」一个都不一样,不是一档。
+ */
+export function shareNumber(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  const na = numberTokens(a);
+  const nb = numberTokens(b);
+  if (na.size === 0 || nb.size === 0) return true;
+  for (const t of na) if (nb.has(t)) return true;
+  return false;
+}
+
 export const EVENT_PAIR_OPTS: PairOpts = { minScore: 0.5, minMargin: 0.05 };
-export const LEG_PAIR_OPTS: PairOpts = { minScore: 0.5, minMargin: 0.1 };
+export const LEG_PAIR_OPTS: PairOpts = {
+  minScore: 0.5,
+  minMargin: 0.1,
+  compatible: sameNumbers,
+};
 
 export const pmEventTokens = (e: PmEvent): string[] => titleTokens(e.title);
 export const kalshiEventTokens = (e: KalshiEvent): string[] =>
@@ -686,8 +736,17 @@ export function pairLegs(
   const open = markets.filter(kalshiOpen);
   const legs = distinctLegs(pm);
   if (legs.length === 0 || open.length === 0) return [];
+  // 两边事件标题共有的词
+  const titleShared = new Set<string>();
+  const pmTitle = new Set(pmEventTokens(pm));
+  for (const t of kalshiEventTokens(kalshi))
+    if (pmTitle.has(t)) titleShared.add(t);
   if (legs.length === 1 && open.length === 1) {
-    return [legPair(legs[0], open[0], true, eventScore)];
+    // 各只一个:按事件的分直接配,只核对数字(「above $100,000」配不上「Above $95,000」)
+    const a = titleTokens(legs[0].label).filter((t) => !titleShared.has(t));
+    return shareNumber(a, kalshiLegTokens(open[0]))
+      ? [legPair(legs[0], open[0], true, eventScore)]
+      : [];
   }
   // Polymarket 一边是单独一个问题时,它没有模板可去,改去掉两边事件标题共有的词和 Kalshi
   // 那几档的模板词(「Will the Fed cut rates by 25 bps in December?」只剩「cut」,对上
@@ -700,9 +759,7 @@ export function pairLegs(
   const loneQuestion = legs.length === 1 && legs[0].kind === "question";
   const shared = new Set<string>();
   if (loneQuestion) {
-    const pmTitle = new Set(pmEventTokens(pm));
-    for (const t of kalshiEventTokens(kalshi))
-      if (pmTitle.has(t)) shared.add(t);
+    for (const t of titleShared) shared.add(t);
     for (const t of kTpl) shared.add(t);
   }
   const left = legs.map((item, i) => ({

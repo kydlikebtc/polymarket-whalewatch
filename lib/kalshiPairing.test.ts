@@ -13,6 +13,8 @@ import {
   pairLegs,
   pmEventsFromRows,
   pmSideMid,
+  sameNumbers,
+  shareNumber,
   similarity,
   templateTokens,
   titleTokens,
@@ -597,6 +599,86 @@ describe("pairLegs", () => {
       legs[0].bothTwoSided,
     ]).toEqual([true, 0.9, 0.2, 0.41, false]);
     expect(pairLegs(pm, kEvent("KX-1", "x"), [], 0.9)).toEqual([]);
+  });
+
+  const usd = (k: number) => `$${k},000`;
+  const kBtc = kEvent(
+    "KXBTCD-26NOV1317",
+    "Bitcoin price on Nov 13, 2026 at 5pm EST?",
+    { mutuallyExclusive: false },
+  );
+  const strikes = [68, 70, 72].map((k) =>
+    kMarket(`KXBTCD-26NOV1317-T${k}`, `${usd(k)} or above`),
+  );
+  const btc = (titles: string[]) =>
+    pmEventsFromRows(
+      titles.map((title) =>
+        row({
+          eventSlug: "btc",
+          eventTitle: "Bitcoin price on November 13?",
+          title,
+        }),
+      ),
+    )[0];
+
+  it("needs the same numbers on both sides once the template is gone", () => {
+    // 区间对门槛:都带 68,000,问的却不是一件事(PR #114 那一轮真跑实测配错过)
+    const ranges = btc(
+      [
+        [62, 64],
+        [64, 66],
+        [66, 68],
+      ].map(
+        ([lo, hi]) =>
+          `Will the price of Bitcoin be between ${usd(lo)} and ${usd(hi)} on November 13?`,
+      ),
+    );
+    expect(pairLegs(ranges, kBtc, strikes, 0.8)).toEqual([]);
+    // 门槛对门槛:各配各的
+    const above = btc(
+      [68, 70, 72].map(
+        (k) => `Will the price of Bitcoin be above ${usd(k)} on November 13?`,
+      ),
+    );
+    expect(
+      pairLegs(above, kBtc, strikes, 0.8).map((l) => [
+        l.pm.label.match(/\$[\d,]+/)?.[0],
+        l.kalshi.ticker,
+        l.score,
+      ]),
+    ).toEqual([
+      ["$68,000", "KXBTCD-26NOV1317-T68", 1],
+      ["$70,000", "KXBTCD-26NOV1317-T70", 1],
+      ["$72,000", "KXBTCD-26NOV1317-T72", 1],
+    ]);
+  });
+
+  it("pairs a lone market on each side only when their numbers overlap", () => {
+    const pm = pmEventsFromRows([
+      row({
+        eventSlug: "b",
+        eventTitle: "Bitcoin above $100k on December 31?",
+        title: "Will Bitcoin be above $100,000 on December 31?",
+      }),
+    ])[0];
+    const kYear = kEvent("KXBTCY-26", "Bitcoin price at the end of 2026");
+    const lone = (label: string) =>
+      pairLegs(pm, kYear, [kMarket("KXBTCY-26-X", label)], 0.8).length;
+    expect(lone("Above $95,000")).toBe(0);
+    // 问题里多一个日期没关系
+    expect(lone("Above $100,000")).toBe(1);
+    expect(lone("Yes")).toBe(1);
+  });
+});
+
+describe("sameNumbers and shareNumber", () => {
+  it("compare only the number words, and only when both sides have some", () => {
+    expect(sameNumbers(["68000", "70000"], ["68000", "above"])).toBe(false);
+    expect(sameNumbers(["cut", "25"], ["cut"])).toBe(true);
+    expect(sameNumbers(["4", "25"], ["above", "25", "4"])).toBe(true);
+    expect(shareNumber(["100000", "31"], ["100000"])).toBe(true);
+    expect(shareNumber(["100000", "31"], ["95000"])).toBe(false);
+    expect(shareNumber(["december"], ["95000"])).toBe(true);
   });
 });
 
