@@ -18,11 +18,12 @@ import {
 // accumulation(拆单累计过档,第二轮 U12,2026-11-05)也是研究读数:同样只进个人规则,频道路由不收。
 export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner", "accumulation"] as const;
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
-// moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。
+// moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。overview(全站总览,G29,
+// 2026-11-12,每 4 小时一条)是第十一类,同样。
 // price_cross / price_move / volume_surge(行情提醒,Coinglass 方向第四期 G27,2026-11-11):门槛是每条规则自己的,
 // 每一轮行情快照之后按规则算(lib/marketAlerts.ts),只进个人规则,频道路由不收。oi_change(未平仓量变化,G28,
 // 2026-11-12)是同一套。
-export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS, ...MARKET_ALERT_KINDS] as const;
+export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", "overview", ...RESEARCH_KINDS, ...MARKET_ALERT_KINDS] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /**
  * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉

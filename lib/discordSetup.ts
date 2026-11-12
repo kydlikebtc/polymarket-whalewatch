@@ -173,8 +173,11 @@ export async function setupDiscordGuild(db: DB, deps: DiscordClientDeps & {
                     add("weekly");
                 // 每日聪明钱动向(2026-11-04)和日榜同一个频道,路由先建成暂停的:新能力默认关,
                 // 运营者在 /manage → Discord → 推送规则里恢复才推。
-                if (spec.key === "pulse")
+                if (spec.key === "pulse") {
                     add("moves", false);
+                    // 全站总览(2026-11-12,G29,每 4 小时一条)也在这个频道,同样先建成暂停的。
+                    add("overview", false);
+                }
             }
         }
         await discordRequest(`/applications/${c.applicationId}/guilds/${c.guildId}/commands`, "PUT", DISCORD_COMMANDS, deps);

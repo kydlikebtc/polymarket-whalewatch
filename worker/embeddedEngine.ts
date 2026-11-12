@@ -334,6 +334,8 @@ export function startAlertEngine(): void {
   const sendWeeklyContent = kindSender("weekly");
   // 每日聪明钱动向(2026-11-04,第二轮 N2):研究读数,不是信号;默认关。
   const sendMovesContent = kindSender("moves");
+  // 全站总览(2026-11-12,G29,每 4 小时一条):行情读数,不是信号;默认关。
+  const sendOverviewContent = kindSender("overview");
   // 运维通知(日报自检 / 断更 / 熔断通报 / 存证摘要 / 启动 ping)。
   const sendOps = kindSender("ops");
   // Backfill window: resume from the last seen trade (bounded by the cap) so a
@@ -1787,6 +1789,7 @@ export function startAlertEngine(): void {
             scorecard: sendScorecardContent,
             weekly: sendWeeklyContent,
             moves: sendMovesContent,
+            overview: sendOverviewContent,
           },
           publicUrl: cfg.publicUrl,
         })

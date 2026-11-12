@@ -38,6 +38,41 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — A market overview every four hours (「全站总览」)
+
+Step G29 of the Coinglass-direction plan: the prediction-market counterpart of an exchange's scheduled market
+summary. Every four hours one post folds the top of the home dashboard into a message: the site-wide figures, the
+five biggest 4-hour moves and the five largest net flows of large trades. It can go to Telegram targets, Discord's
+daily-brief channel and personal rules, and every outlet starts off. Same machine, same process, same SQLite file:
+no new table, column, loop or endpoint, and no upstream request. Nothing here changes a published number, and
+nothing in it is a signal.
+
+- **When.** UTC 00, 04, 08, 12, 16 and 20, ten minutes past the hour, by when the hour just ended has normally been
+  read in full and a new snapshot round is in. A slot that cannot go out within the hour after that (the engine
+  stopped, the snapshot is stale) is skipped, not sent late: an old "now" is worse than none.
+- **What.** Three blocks. 全站指标 (Site-wide figures): the home KPI strip's numbers, that is open interest against
+  24 hours earlier, 24-hour volume, large trades in the last 24 hours, smart money's adds and trims, how many markets
+  went up, down or stayed flat, and how many end or start in the next 24 hours. 4 小时异动前五 (Top five 4-hour
+  moves): the binary markets with $10,000 or more of 24-hour volume whose price moved most between the board's two
+  snapshots 4 hours apart, with price, change and volume (the home movers' ranking; the floor is $1,000 there, raised
+  because a channel post names markets to everyone). 大单净流向前五 (Top five net large-trade flows): `/flow`'s 4-hour
+  reading for fills of $2,000 and over, the site-wide buy and sell totals and the markets with the most net money
+  toward one outcome; when one of the four hours is not fully read the block says so and its numbers are a lower
+  bound. A block whose reading is stale or missing says so instead of listing.
+- **One build per slot.** Whichever outlet asks first builds the slot from local tables and freezes it, so the
+  channel post, the Discord message and the personal copies carry the same numbers. A stale snapshot is not built
+  and is looked at again a minute later.
+- **The outlets.** A Telegram switch 🛰 全站总览 (Market overview) on each delivery target in `/manage`; a Discord
+  kind `overview`, whose route the guild setup adds, paused, in the 每日简报 channel; and a kind personal rules can
+  pick in `/me` (a rule with categories or a minimum amount never receives it, since the overview has neither).
+  Every copy says 「行情总览，不是信号」 and ends with the research footer. The Telegram copy links to the home
+  overview and to `/flow`'s 4-hour view, the others to the home page; the Discord and plain copies cut long titles,
+  so a slot never loses a block to the length limit.
+- **Docs.** `/docs` (with English) for monitoring rules, Telegram and Discord, `docs/discord-setup.md`,
+  `docs/membership-services.md`, ARCHITECTURE.md, both READMEs.
+
+**No new page, loop, table or endpoint.** The suite is now 5335 tests across 421 files.
+
 ### 2026-11-12 — Open-interest change alerts (「未平仓量变化」)
 
 Step G28 of the Coinglass-direction plan: a fourth market-alert kind in personal monitoring rules. 未平仓量变化

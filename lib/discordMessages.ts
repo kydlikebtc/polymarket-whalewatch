@@ -192,3 +192,17 @@ export function composeDiscordMoves(v: DigestView, opts: { span: string; label: 
   const blocks = v.blocks.map(b => [`**${text(b.title, 64)}**`, ...b.lines.map(l => l.map(seg).join(""))].join("\n"));
   return finish([`🧭 **聪明钱动向 · ${text(v.label)}${text(opts.span)}**\n${text(opts.label, 64)}`, ...blocks], { ...ctx, linkLabel: "查看持仓变动" }, text(v.scope, 400), opts.disclaimer);
 }
+
+/**
+ * 全站总览(G29,每 4 小时一条)。内容是 overviewView 给的三段(不带行内链接:一条消息装不下十个
+ * 市场链接);链接只留尾巴上那一个(首页总览)。行情读数,不是信号,尾巴用调用方给的那句免责。
+ */
+export function composeDiscordOverview(v: DigestView, opts: { subline: string; disclaimer: string }, ctx: DiscordMessageContext): string {
+  const seg = (s: DigestSeg) => {
+    const raw = typeof s === "string" ? s : s.text;
+    const body = typeof s === "string" || !s.href ? text(raw, 240) : link(text(raw, 90), s.href);
+    return `${/^\s/.test(raw) ? " " : ""}${body}${/\s$/.test(raw) ? " " : ""}`;
+  };
+  const blocks = v.blocks.map(b => [`**${text(b.title, 64)}**`, ...b.lines.map(l => l.map(seg).join(""))].join("\n"));
+  return finish([`🛰 **${text(v.label)}**\n${text(opts.subline, 80)}`, ...blocks], { ...ctx, linkLabel: "查看首页总览" }, text(v.scope, 400), opts.disclaimer);
+}

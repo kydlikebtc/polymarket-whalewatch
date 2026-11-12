@@ -4,9 +4,10 @@ import { buildPulse } from "./marketPulse";
 import { buildWeeklyReport } from "./xWeekly";
 import { composePulseMessage, composeScorecardMessage, composeWeeklyMessage, pickTgScorecardRows } from "./tgContent";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
-import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, composeDiscordMoves, type DiscordMessageContext } from "./discordMessages";
+import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, composeDiscordMoves, composeDiscordOverview, type DiscordMessageContext } from "./discordMessages";
 import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
+import { composeOverviewPlain, currentOverviewDigest, OVERVIEW_TITLE_MAX, overviewSubline, overviewView } from "./overviewDigest";
 import { readGamePhases } from "./gamePhaseRead";
 export interface DiscordEvent {
     eventKey: string;
@@ -37,7 +38,7 @@ const parse = (v: string): Record<string, unknown> => { try {
 catch {
     return {};
 } };
-const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单", moves: "聪明钱动向" };
+const labels: Record<DiscordKind, string> = { large: "大额成交", consensus: "聪明钱共识", cohort: "同批新钱包", discovery: "聪明钱发现", strategy_entry: "策略模拟入场", strategy_settle: "策略模拟结算", pulse: "市场脉搏日榜", scorecard: "每日战报", weekly: "周报成绩单", moves: "聪明钱动向", overview: "全站总览" };
 function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKey" | "kind" | "emittedAt">, eventSlug?: string | null, render?: (ctx: DiscordMessageContext) => string, disclaimer = SIGNAL_DISCLAIMER): DiscordEvent {
     const category = data.category ?? (eventSlug ? (db.prepare("SELECT category FROM event_category WHERE event_slug=?").get(eventSlug) as {
         category: string | null;
@@ -169,6 +170,18 @@ function discordContentEvents(db: DB, since: number, now: number): DiscordEvent[
         catch (e) {
             console.error("[discordEvents] 聪明钱动向读不出来(本轮跳过):", e instanceof Error ? e.message : String(e));
         }
+    }
+    // 全站总览(G29):每 4 小时一条,发送窗口里才有(过了 1 小时跳过这一段)。三个出口读同一份冻结的
+    // 总览,事件键 overview:<时段起点>,事件时刻是该发的那一刻。纯文本那份不带行内链接。
+    try {
+        const overview = currentOverviewDigest(db, now);
+        if (overview) {
+            const view = overviewView(overview, discordPublicUrl(), { links: false, titleMax: OVERVIEW_TITLE_MAX.discord });
+            out.push(event(db, { eventKey: `overview:${overview.slot}`, kind: "overview", emittedAt: overview.postAt, title: labels.overview, content: composeOverviewPlain(overview), url: discordPublicUrl() ? `${discordPublicUrl()}/` : null }, null, ctx => composeDiscordOverview(view, { subline: overviewSubline(overview), disclaimer: RESEARCH_FOOTER }, ctx), RESEARCH_FOOTER));
+        }
+    }
+    catch (e) {
+        console.error("[discordEvents] 全站总览读不出来(本轮跳过):", e instanceof Error ? e.message : String(e));
     }
     const weeklyAt = dayStart + 13 * 3600;
     if (new Date(now * 1000).getUTCDay() === 1 && weeklyAt <= now) {
