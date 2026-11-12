@@ -157,6 +157,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'Enter from any table row\'s "market signal card" link, or paste a market link or type a market name into search in the top bar (the search box on the /market index also takes a link, a slug or a conditionId). URLs are directly shareable.',
   "复盘时点击「加载回放」——曲线按需拉取，不点不花预算。":
     'Click "load replay" to fetch the curve on demand — no click, no budget spent.',
+  "想在价格到某条线时收到通知：点页头的「价格提醒」，在「我的 → 监控规则」填上价格线再保存（要登录）；已结算的市场没有这个按钮。":
+    'To be told when the price reaches a line: click "Price alert" in the page header, then enter the price line under "My account → Monitoring" and save (you need to sign in). Settled markets have no such button.',
   "持仓透视看存量（谁押着不放），留存敞口看近 24h 流量（谁刚买），两者对不上是常态；份额是单边毛持仓，标「两边都持」的钱包别读成方向仓。":
     "Holders show the stock (who keeps holding); retained exposure shows the last 24h of flow (who just bought) — the two often disagree. Shares are gross per side, so don't read a wallet marked as holding both sides as a directional bet.",
   "成本分布是交易所「清算热力图」在预测市场上的对应物，但没有杠杆，水下不会被强平：它只说明价格到哪里时，名单里多少人的仓位会由赚转亏。只画名单里有成本价的人（转入、拆分、负风险转换来的份额没有成本价），按不含手续费的均价和这份快照的现价比；名单外的人不在图里，水下占比是前 100 名里的，不是全市场的。已结算的市场不画。":
@@ -744,6 +746,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The switch above the charts picks the span for both charts at once; hover a chart (or click it and use the left and right arrow keys) to step through the periods and see each one's last reading and how much it rose or fell from the one before.",
   "市场表点表头换排序，默认按这一段的增减从大到小；搜索框按标题、事件名或 slug 找。排序和搜索词写在地址里。点市场名在新标签页打开市场卡。页面每 60 秒自己刷新。":
     "Click a header in the market table to change the sort; by default it sorts by the change over the span, largest first. The search box finds markets by title, event name or slug. The sort and the search are written into the URL. Click a market name to open its market card in a new tab. The page refreshes itself every 60 seconds.",
+  "想在未平仓量大进大出时收到通知：点页头的「未平仓量提醒」，在「我的 → 监控规则」选好和多久以前比（1、4 或 24 小时）、变动多少和方向再保存（要登录）。读数和这一页同一份：每小时一次、只有成交前 500 名、负风险市场不看，变动不到 $10,000 的不算。":
+    "To be told when open interest moves sharply: click “OI alert” in the page header, then under My account → Monitoring pick how far back to compare (1, 4 or 24 hours), the size of the change and the direction, and save (sign-in required). The readings are the same as on this page: once an hour, only the 500 most traded markets, negative-risk markets left out, and a change under $10,000 does not count.",
   "口径：全站未平仓量是 Polymarket 给的全站读数，PUSD 总量是链上的 totalSupply，本站各每 10 分钟读一次存下来；上游只给现在，所以走势从本站开始记录的那一刻起。按天的柱按这台设备的时区分日子（「全部」按 UTC 日）。":
     "Scope: site-wide open interest is Polymarket's own site-wide reading and the PUSD supply is the on-chain totalSupply, each read and stored by this site every 10 minutes; upstream gives only the present, so the trend starts when this site started recording. Daily bars follow this device's time zone (“All” uses UTC days).",
   "PUSD 总量包括钱包里没下注的现金和锁在仓位里的抵押金，所以它的增减大致是平台整体的资金进出；未平仓量只是锁在仓位里的那一部分。":

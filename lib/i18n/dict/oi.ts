@@ -121,4 +121,6 @@ export const DICT_OI: Record<string, string> = {
     "Click a category name and the market totals on the figures strip and the table below show only that category, the same as picking it in the filter bar at the top; click again to go back to all categories. This table itself does not follow the filter.",
   "还没有市场的未平仓量读数。": "No market open-interest readings yet.",
   "{n} 个市场，{m} 个可比": "{n} markets, {m} comparable",
+  "这一页不发告警、不进战绩，也不改任何公开数字。想在未平仓量变动时收到通知：点「未平仓量提醒」，在「我的 → 监控规则」设一条个人规则（行情提醒，同样不是信号）。":
+    "This page sends no alerts, is not part of any record and changes no public number. To be told when open interest moves, click “OI alert” and set up a personal rule under Me → Monitoring (a market alert, not a signal either).",
 };

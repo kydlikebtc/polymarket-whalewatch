@@ -4,6 +4,11 @@ import type { DiscordEvent } from "./discordEvents";
 import { getUser } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
+import {
+  ALERT_DIRECTIONS, CROSS_CENTS_MAX, CROSS_CENTS_MIN, isMarketAlertKind, MARKET_ALERT_KINDS, marketAlertProblem,
+  MOVE_PP_DEFAULT, MOVE_PP_MAX, MOVE_PP_MIN, OI_HOURS_DEFAULT, OI_PCT_DEFAULT, OI_PCT_MAX, OI_PCT_MIN,
+  SURGE_X_DEFAULT, SURGE_X_MAX, SURGE_X_MIN,
+} from "./marketAlertRules";
 
 /**
  * 研究读数(第二轮 N1,2026-11-04):持仓变动、重仓市场结算进度、组合单、大赢家。数据都是
@@ -14,13 +19,16 @@ import { getDiscordIdentity } from "./userIdentities";
 export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner", "accumulation"] as const;
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
 // moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。
-export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS] as const;
+// price_cross / price_move / volume_surge(行情提醒,Coinglass 方向第四期 G27,2026-11-11):门槛是每条规则自己的,
+// 每一轮行情快照之后按规则算(lib/marketAlerts.ts),只进个人规则,频道路由不收。oi_change(未平仓量变化,G28,
+// 2026-11-12)是同一套。
+export const NOTIFICATION_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", ...RESEARCH_KINDS, ...MARKET_ALERT_KINDS] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /**
  * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉
  * 几个市场的事件(组合单的各条腿):规则填的市场 ID 碰到其中一个就算。
  */
-export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[] };
+export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number };
 export const WatchRuleInput = z.object({
   id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(80),
   kinds: z.array(z.enum(NOTIFICATION_KINDS)).min(1).max(NOTIFICATION_KINDS.length),
@@ -32,6 +40,17 @@ export const WatchRuleInput = z.object({
   strategyIds: z.array(z.number().int().positive()).max(100).default([]),
   channels: z.array(z.enum(["inbox", "telegram", "discord"])).min(1).max(3),
   active: z.boolean().default(true),
+  // 行情提醒的参数,另外几类不读;老规则没有这几项,按默认值读。价格线是美分,看第几个结果(0 / 1)。
+  crossCents: z.number().finite().min(CROSS_CENTS_MIN).max(CROSS_CENTS_MAX).nullable().default(null),
+  crossOutcome: z.number().int().min(0).max(1).default(0),
+  crossDirection: z.enum(ALERT_DIRECTIONS).default("either"),
+  movePp: z.number().finite().min(MOVE_PP_MIN).max(MOVE_PP_MAX).default(MOVE_PP_DEFAULT),
+  moveDirection: z.enum(ALERT_DIRECTIONS).default("either"),
+  surgeRatio: z.number().finite().min(SURGE_X_MIN).max(SURGE_X_MAX).default(SURGE_X_DEFAULT),
+  // 未平仓量和几小时前比(总表的 1h / 4h / 24h 三列)、变动多少 %、只看增加 / 减少还是两边。
+  oiHours: z.union([z.literal(1), z.literal(4), z.literal(24)]).default(OI_HOURS_DEFAULT),
+  oiPct: z.number().finite().min(OI_PCT_MIN).max(OI_PCT_MAX).default(OI_PCT_DEFAULT),
+  oiDirection: z.enum(ALERT_DIRECTIONS).default("either"),
 });
 export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
 export type NotificationChannel = WatchRule["channels"][number];
@@ -46,6 +65,10 @@ export function initializeNotificationsSchema(db: DB) {
     CREATE INDEX IF NOT EXISTS idx_user_notifications_owner ON user_notifications(owner_user_id,available_at);
     CREATE TABLE IF NOT EXISTS notification_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, notification_id INTEGER NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL, lease_until INTEGER, last_error TEXT, sent_at INTEGER, UNIQUE(notification_id,channel));
     CREATE INDEX IF NOT EXISTS idx_notification_jobs_due ON notification_jobs(status,due_at);
+    -- 行情提醒(lib/marketAlerts.ts):每条规则、每一类、每个市场上一轮的样子(on_line 1 = 价格在线上 / 够门槛),
+    -- kind 和 condition_id 都是空串的那一行是规则的起点标记(value 记 starts_at)。补查表存规则点名、不在前 1,000 的市场。
+    CREATE TABLE IF NOT EXISTS market_alert_state(rule_id INTEGER NOT NULL, kind TEXT NOT NULL, condition_id TEXT NOT NULL, on_line INTEGER NOT NULL, fired_at INTEGER, value REAL, at INTEGER NOT NULL, PRIMARY KEY(rule_id,kind,condition_id)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS market_alert_quotes(condition_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL, title TEXT, slug TEXT, event_slug TEXT, outcome0 TEXT, outcome1 TEXT, price REAL, price1 REAL, ch1h REAL, vol24 REAL, vol1w REAL, vol_total REAL, short_window INTEGER NOT NULL DEFAULT 0);
   `);
 }
 
@@ -72,6 +95,10 @@ export function listWatchRules(db: DB, userId: number): WatchRule[] {
 }
 export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = nowSeconds()): WatchRule {
   const value = WatchRuleInput.parse(input);
+  const problem = marketAlertProblem(value);
+  if (problem) throw new Error(problem);
+  // 行情提醒拿市场 ID 去对快照(都是小写),存的时候就统一成小写。
+  if (value.kinds.some(isMarketAlertKind) && value.conditionId) value.conditionId = value.conditionId.toLowerCase();
   const user = getUser(db, userId);
   if (!user || user.status !== "active") throw new Error("账户不可用");
   const limits = notificationLimits(db, userId, nowSec);
@@ -93,6 +120,8 @@ export function removeWatchRule(db: DB, userId: number, id: number) {
 }
 export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   if (!rule.active || event.emittedAt <= rule.startsAt || !rule.kinds.includes(event.kind)) return false;
+  // 行情提醒按规则自己的门槛算出来,只给算出它的那一条:品类、金额、市场在算的时候已经用过。
+  if (event.ruleId != null || isMarketAlertKind(event.kind)) return event.ruleId === rule.id;
   if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;

@@ -545,14 +545,20 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- rules
   "按你自己的条件订阅：盯住某个钱包、某个市场，或者某一类信号。":
     "Subscribe on your own terms: follow a wallet, a market or a kind of signal.",
-  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家、拆单累计五类研究读数。":
-    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), and five research readings: holding moves, resolution progress, combos, big winners and split-buy accumulation.",
+  "一条规则 = 要接收的事件 + 筛选条件 + 通知渠道。事件有大额成交、聪明钱共识、同批新钱包、聪明钱发现、策略进场、策略结算、市场日榜、每日战报、每周报告、聪明钱动向（每天一条汇总），以及持仓变动、结算进度、组合单、大赢家、拆单累计五类研究读数，和价格穿越、1 小时异动、成交放量、未平仓量变化四类行情提醒。":
+    "A rule = the events you want + filter conditions + notification channels. Events include large trades, smart-money consensus, new wallet cohorts, smart-money discovery, strategy entries, strategy settlements, the daily market pulse, the daily scorecard, the weekly report, the smart money digest (one summary a day), five research readings (holding moves, resolution progress, combos, big winners and split-buy accumulation) and four market alerts (price crosses, 1h moves, volume surges and open-interest changes).",
   "条件可以填最低金额、最少钱包数、分类、市场 ID、钱包地址和策略，所有条件同时满足才会触发。":
     "Conditions can include a minimum amount, a minimum number of wallets, categories, a market ID, a wallet address and a strategy; a rule fires only when all of them are met.",
+  "行情提醒的门槛是你自己填的：价格穿越是某个市场一个结果的价格涨破或跌破你画的那条线（要填市场 ID）；1 小时异动是第一个结果的价格 1 小时内变动超过 N 个百分点；成交放量是 24 小时成交到了 7 日日均的 N 倍；未平仓量变化是一个市场的未平仓量和 1、4 或 24 小时前比，增加或减少了 N%（而且至少 $10,000）。每 5 分钟一轮行情快照之后对一次，最低金额按这个市场的 24 小时成交算；行情提醒按市场算，不能和钱包地址、策略填在同一条规则里。":
+    "Market alerts use thresholds you set yourself: a price cross is the price of one outcome in a market rising above or falling below the line you draw (it needs a market ID); a 1h move is the first outcome's price moving by more than N percentage points within an hour; a volume surge is 24-hour volume reaching N times the 7-day daily average; an open-interest change is a market's open interest rising or falling by N% (and by at least $10,000) against 1, 4 or 24 hours earlier. They are checked after every 5-minute market snapshot, the minimum amount means the market's 24-hour volume, and because market alerts work per market they cannot share a rule with a wallet address or a strategy.",
   "匹配到的事件进「通知中心」（站内通知）；会员还可以选 Telegram 私信和 Discord 私信。":
     "Matching events go to the “Inbox” (on-site notifications); members can also choose Telegram and Discord direct messages.",
   "最快的方法：在钱包档案点「关注钱包」，在市场卡点「关注市场」，在共识或发现页点「订阅通知」，会自动带好条件跳到新建规则。":
     "The quickest way: click “Watch wallet” on a wallet dossier, “Watch market” on a market card, or “Subscribe” on the consensus or discovery page; you land on a new rule with the conditions already filled in.",
+  "要在价格到某条线时收到通知：在市场卡点「价格提醒」，会带好市场 ID 跳到新建规则，填上价格线、选好看哪个结果和方向再保存。":
+    "To be told when a price reaches a line: click “Price alert” on a market card and you land on a new rule with the market ID filled in. Enter the price line, pick the outcome and the direction, then save.",
+  "要在未平仓量大进大出时收到通知：在未平仓量页点「未平仓量提醒」，跳到新建规则，选好和多久以前比、变动多少和方向再保存；不填市场 ID 就扫前 500 个市场。":
+    "To be told when open interest moves sharply: click “OI alert” on the open-interest page and you land on a new rule. Pick how far back to compare, the size of the change and the direction, then save; without a market ID it scans the top 500 markets.",
   "也可以在「我的 → 监控规则」从头新建：起名、勾事件、填条件、选渠道，点「保存规则」。":
     "Or start from scratch under “My account → Monitoring”: name the rule, tick the events, fill in the conditions, choose channels and click “Save rule”.",
   "规则随时可以编辑、暂停、恢复或删除；收到的通知在「通知中心」查看，可以标为已读。":
@@ -563,6 +569,12 @@ export const DICT_DOCS: Record<string, string> = {
     "The number of rules, the inbox delay and the hourly message cap depend on your plan, and the top of the page shows your current allowance. By default a free account gets 3 rules, a 30-minute inbox delay and no direct-message delivery.",
   "持仓变动、结算进度、组合单、大赢家、拆单累计是研究读数，不是信号：每条消息都会注明，也不进战绩。清仓要等下一张快照确认，所以会晚一小时左右。":
     "Holding moves, resolution progress, combos, big winners and split-buy accumulation are research readings, not signals: every message says so, and none of them count toward the track record. Exits wait for the next snapshot to confirm them, so they arrive about an hour late.",
+  "行情提醒是行情读数，不是信号：每条消息都会注明，不进战绩，也不进公开频道。规则存好或改过之后的第一轮只记下现在的样子，之后的变化才推；同一个市场推过之后一小时内不再推，价格在线附近来回不会刷屏。":
+    "Market alerts are market readings, not signals: every message says so, and they are neither part of the track record nor posted to the public channels. The first round after you save or edit a rule only records where things stand, and only later changes are sent; once a market has been sent, it is not sent again for an hour, so a price hovering around the line does not flood you.",
+  "不填市场 ID 的 1 小时异动和成交放量扫的是按 24 小时成交排前 1,000、24 小时成交 $10,000 以上的市场，5 分钟、15 分钟这类短周期盘不看；上线不满 7 天的市场没有放量倍数。一轮里同一条规则、同一类提醒命中的市场合成一条消息，最多列 10 个。":
+    "Without a market ID, 1h moves and volume surges scan the top 1,000 markets by 24-hour volume that traded at least $10,000 in the last 24 hours, leaving out short-window markets such as the 5- and 15-minute ones; markets listed for under 7 days have no surge ratio. In each round, the markets one rule hits for one alert type come in a single message that lists up to 10 of them.",
+  "未平仓量是本站每小时给成交前 500 名各读一次的，和总表的未平仓量 1 小时 / 4 小时 / 24 小时列同一个算法；负风险市场的读数跟着价格动、不看，填了市场 ID、它又不在前 500 里的时候读不到，不会提醒。本站记录不满 1 小时、4 小时或 1 天时还没有可比的读数。":
+    "Open interest is read by this site once an hour for the 500 most traded markets, with the same arithmetic as the board's OI 1h / 4h / 24h columns. Negative-risk markets are left out because their readings move with the price, and a named market outside the top 500 has no reading, so it will not alert. Until the site has recorded 1 hour, 4 hours or a day of readings, there is nothing to compare with.",
   "「信号订阅」页签管理原有的 Telegram 策略订阅；免费账户通过公开频道接收信号。":
     "The “Signal subscriptions” tab manages the original Telegram strategy subscriptions; free accounts receive signals through the public channel.",
 
@@ -974,6 +986,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The PUSD supply is the cash in wallets plus the collateral locked in positions, so its changes roughly track money coming into and leaving the whole platform; open interest is only the part locked in positions.",
   "负风险市场（一个事件下几个互斥的结果）的未平仓量跟着价格动，不能比增减，这一页不列。":
     "Negative-risk markets (several mutually exclusive outcomes under one event) have open interest that moves with the price and cannot be compared over time, so this page leaves them out.",
+  "想在未平仓量大进大出时收到通知：点页头的「未平仓量提醒」，在「我的 → 监控规则」设一条未平仓量变化规则（要登录）。":
+    "To be told when open interest moves sharply: click “OI alert” in the page header and set up an open-interest change rule under My account → Monitoring (sign-in required).",
   "读法看的是这一段的增减和成交之比：成交很大、未平仓量没怎么动是只是换手；未平仓量涨的比例接近成交，是新钱进场。做市商拆出来的库存也算，涨了不说明有人在押哪一边。":
     "The reading compares the change over the span with the volume: heavy volume with little change in open interest is changing hands; open interest rising by close to the volume is new money. Inventory that market makers split from collateral counts too, so a rise does not mean anyone is betting on a side.",
   "排序、搜索词和筛选都写在网址里，复制地址栏发给别人，打开是同一个视图。":

@@ -335,6 +335,11 @@ export default function MarketCard() {
         actions={
           <>
             <WatchButton market={data.conditionId} />
+            {/* 价格提醒(第四期 G27):去服务中心预填一条这个市场的价格穿越规则。
+                已结算的市场价格不会再动,不给入口。 */}
+            {!meta?.closed && (
+              <WatchButton kind="price_cross" market={data.conditionId} />
+            )}
             {identity?.eventSlug && (
               <Link
                 className="ds-btn"

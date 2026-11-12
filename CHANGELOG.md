@@ -38,6 +38,75 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-12 — Open-interest change alerts (「未平仓量变化」)
+
+Step G28 of the Coinglass-direction plan: a fourth market-alert kind in personal monitoring rules. 未平仓量变化
+(OI changes) fires when a market's open interest rises or falls by N% against 1, 4 or 24 hours earlier. It rides
+the machinery of the price, move and volume alerts below (state, priming, cooldown, one message per rule, kind and
+round) and reads the hourly open-interest readings phase 1 started collecting: no new table, column or loop.
+Nothing here changes a published number, and nothing in it is a signal.
+
+- **The reading.** The newest hourly reading against the hourly bar 1, 4 or 24 hours before it, the arithmetic of
+  the OI 1h / 4h / 24h columns on `/markets`. Only binary markets the hourly loop reads (the top 500 by 24-hour
+  volume) have one; negative-risk markets (their readings move with the price) and short-window markets are left
+  out, and a change under $10,000 never counts, however large the percentage (the floor of Market Pulse's
+  open-interest board). The threshold is 5–100% (default 20), up, down or either way; the window defaults to 24 hours.
+- **Scope and timing.** Without a market ID the rule scans the same pool as the 1h move and the volume surge. A
+  named market outside the top 500 has no reading and never alerts: gamma's market rows carry no open interest, so
+  rules with only this kind cause no by-id lookups. A market's reading changes once an hour, so its alert goes out
+  in the first snapshot round after the reading that crosses the threshold. Until the site has 1 hour, 4 hours or a
+  day of hourly bars there is nothing to compare with, and nothing fires.
+- **The message.** 「【未平仓量变化 · 行情提醒，不是信号】」 and one line per market, largest change first
+  (「未平仓量 24 小时 +35.2%（$740,000 → $1,000,000），Yes 57¢」). A one-market message adds the 24-hour volume and
+  the reading's time; a message about several markets links to `/oi`.
+- **Where to start.** The rule editor's 行情提醒的门槛 fieldset gains the window, the percentage and the direction,
+  with a note on the scope; the rule list shows 「未平仓量变化 24h ±20%」. `/oi` has an 未平仓量提醒 (OI alert)
+  button in its header that opens a prefilled rule. The save-time error for a wallet or strategy now reads
+  「行情提醒按市场算，…」 for all four kinds.
+- **Docs.** `/docs` (with English) for monitoring rules and `/oi`, `/guide` for `/oi`, ARCHITECTURE.md, both READMEs.
+
+### 2026-11-11 — Price, move and volume alerts (「行情提醒」)
+
+Step G27 of the Coinglass-direction plan, the first of phase 4: the prediction-market counterpart of an exchange's
+price alerts. Personal monitoring rules (`/me` → 监控规则) gain three kinds whose threshold belongs to the rule, so
+there is no site-wide event to filter: the engine checks each rule against every 5-minute market snapshot. Same
+machine, same process, same SQLite file: two new tables and one more step in the market snapshot loop, no new loop.
+Nothing here changes a published number, and nothing in it is a signal.
+
+- **Three kinds.** 价格穿越 (Price crosses): one named market's price for the chosen outcome rises above or falls
+  below a line in cents (0.5–99.5¢), up, down or either way. 1 小时异动 (1h moves): gamma's one-hour change of the
+  first outcome's price (the 1h column on `/markets`) reaches N percentage points (1–50, default 10), up, down or
+  either. 成交放量 (Volume surges): 24-hour volume reaches N times the 7-day daily average (1.5–7×, default 3), with
+  the home surge board's floors ($10k of 24-hour volume, listed 7 days). The last two watch one named market or the
+  whole snapshot: the top 1,000 by 24-hour volume minus short-window markets and anything under $10k, then the
+  rule's categories and minimum amount, which for these kinds means the market's 24-hour volume.
+- **When a message goes out.** Only on a change, per rule and market: the price crosses the line, or the reading
+  newly reaches the threshold, not every round it stays there. The first round after a rule is saved, edited or
+  resumed only records where things stand, and a market that fired stays quiet for an hour, so a price hovering at
+  the line does not flood anyone. A market a rule names outside the top 1,000 is asked from gamma by id (at most
+  100 a round within 20 seconds, taking turns past that); a market the round could not read keeps its state.
+- **The message.** One per rule, kind and round, listing up to 10 markets largest first with the reading
+  (「Yes 涨破 55¢：现价 57¢（上一轮 52¢）」, 「1 小时 +12.4 个百分点」, 「24h 成交 $36,984,047，7 日日均的 4.4 倍」),
+  the snapshot time, a link to the market card or `/markets`, and the rule's name. It goes the ordinary way (inbox,
+  Telegram and Discord DMs, the plan's rule count, hourly cap and free inbox delay) and to that rule only. Every
+  copy says 「行情提醒，不是信号」 and carries the research footer; channel routes, `/record`, the scorecard and
+  signals never see these.
+- **Where to start.** The rule editor gets a 行情提醒的门槛 (Market alert thresholds) fieldset: price line, outcome,
+  cross direction, move size and direction, surge multiple. A price cross needs a market ID, and a rule with any of
+  the three cannot also name a wallet or a strategy (the save answers with the reason). The rule list shows each
+  threshold (「价格穿越 ↑60¢」, 「1 小时异动 ±10pp」, 「成交放量 3×」). The market card's header has a 价格提醒 (Price
+  alert) button that opens a prefilled price-cross rule; settled markets have none.
+- **Under it.** `lib/marketAlertRules.ts` holds the pure rules (readings, filters, the state step, validation);
+  `lib/marketAlerts.ts` reads the round, asks for the missing markets, steps every state in one transaction and
+  queues the events (`market_alert:<kind>:<rule>:<round>`, carrying `ruleId`). New tables `market_alert_state` (one
+  row per rule, kind and market plus a marker row per rule; a row not read for 7 days is dropped, and a row of the
+  two threshold kinds goes once it is under the threshold and past the cooldown) and `market_alert_quotes` (the
+  by-id readings, kept a day and only while a rule names the market). Old rules read the new fields as defaults.
+- **Docs.** `/docs` (with English) for monitoring rules, `/guide` for the market card, ARCHITECTURE.md (the
+  paragraph, the snapshot loop row, the module list, the table count), both READMEs.
+
+**No new page, loop or endpoint; two new tables.** The suite is now 5316 tests across 420 files.
+
 ### 2026-11-11 — Smart-money positions table (「按仓位」)
 
 Step G21 of the Coinglass-direction plan (phase 3): the prediction-market counterpart of an exchange's position

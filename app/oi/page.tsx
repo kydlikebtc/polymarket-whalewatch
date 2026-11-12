@@ -46,6 +46,7 @@ import {
   StatCard,
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
+import { WatchButton } from "../WatchButton";
 import { useWatchlist } from "../watchlist";
 import { CategoryPanel } from "./CategoryPanel";
 import { GlobalCharts } from "./GlobalCharts";
@@ -78,7 +79,8 @@ import {
 // 「只看自选」:时间窗管指标条上的增减、品类表和市场表;品类和自选只管指标条里的市场合计
 // 和市场表(全站的两个数说的是全站)。自选在浏览器里筛,不上传。
 //
-// 只展示:这里的数不进告警、战绩、评分或信号总线。
+// 只展示:这里的数不进告警、战绩、评分或信号总线。页头的「未平仓量提醒」(第四期 G28)只是
+// 跳到「我的 → 监控规则」预填一条未平仓量变化规则,推送由个人规则那一套做(lib/marketAlerts.ts)。
 
 const REFRESH_MS = 60_000;
 /** 这一页读全局筛选的哪几样。 */
@@ -570,7 +572,11 @@ export default function OiPage() {
                     "新钱还是换手：这一段未平仓量的增减和同一段的成交比，和市场脉搏的未平仓量榜是同四种读法、同几条线；那边按天、成交只算单笔 ≥$2k 的，这边按小时、成交是所有成交。",
                   )}
                 </li>
-                <li>{t("这一页不发告警、不进战绩，也不改任何公开数字。")}</li>
+                <li>
+                  {t(
+                    "这一页不发告警、不进战绩，也不改任何公开数字。想在未平仓量变动时收到通知：点「未平仓量提醒」，在「我的 → 监控规则」设一条个人规则（行情提醒，同样不是信号）。",
+                  )}
+                </li>
               </ul>
             </CaveatChip>
           }
@@ -578,15 +584,18 @@ export default function OiPage() {
             "还留在 Polymarket 里的钱：全站未平仓量和 PUSD 总量怎么走、每天进出多少，前 500 个市场里哪些在进钱、哪些在撤钱，是新钱进场还是只是换手。",
           )}
           actions={
-            <RefreshControl
-              updatedAt={updatedAt}
-              loading={loading}
-              failed={error != null}
-              auto={auto}
-              onAutoChange={setAuto}
-              intervalLabel={t("每 60 秒自动刷新")}
-              onRefresh={() => void load()}
-            />
+            <>
+              <WatchButton kind="oi_change" />
+              <RefreshControl
+                updatedAt={updatedAt}
+                loading={loading}
+                failed={error != null}
+                auto={auto}
+                onAutoChange={setAuto}
+                intervalLabel={t("每 60 秒自动刷新")}
+                onRefresh={() => void load()}
+              />
+            </>
           }
         />
 
