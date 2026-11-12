@@ -47,6 +47,11 @@ const TAGS: Record<OperationTag, { name: string; description: string }> = {
     description:
       "本站自己攒的行情序列(§23):总表、市场历史、全站、品类、鲸鱼排行。key 可带可不带,带了按会员档给历史深度;零上游;不是信号。",
   },
+  stream: {
+    name: "实时流",
+    description:
+      "大单和鲸鱼动作的推流(§24):Server-Sent Events,realtime 专属;零上游;连接数有上限;不是信号,也不保证送达(要保证送达用 webhook)。",
+  },
   public: {
     name: "公开端点",
     description: "无需 key(§13)。限流按 IP。",
@@ -79,7 +84,23 @@ function responses(op: OperationSpec): Json {
             description: "CSV(UTF-8,首行是表头)。",
             content: { "text/csv": { schema: { type: "string" } } },
           }
-        : { description: "成功。", content: json(ref(op.ok)) },
+        : op.ok === "sse"
+          ? {
+              description:
+                "Server-Sent Events。每个事件一个 event 名,data 是一行 JSON,形状按事件名见 x-sse-events;认不得的事件请跳过。item 带 id(断线重连时作为 Last-Event-ID 带回);空闲时有 `: ping` 注释行。",
+              content: {
+                "text/event-stream": {
+                  schema: { type: "string" },
+                  "x-sse-events": Object.fromEntries(
+                    Object.entries(op.events ?? {}).map(([name, type]) => [
+                      name,
+                      ref(type),
+                    ]),
+                  ),
+                },
+              },
+            }
+          : { description: "成功。", content: json(ref(op.ok)) },
   };
   for (const status of op.errors) {
     const note =

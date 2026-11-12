@@ -22,6 +22,7 @@ import {
 } from "../../lib/openapi/operations";
 import { siteBase } from "../../lib/seo";
 import { SIGNAL_WINDOW_HOURS } from "../../lib/signalFeed";
+import { STREAM_EVENTS } from "../../lib/streamRules";
 import { API_DOC, buildGenerated, GENERATED } from "./generated";
 
 // /api-docs/openapi.json 的守卫。文档有三个来源,每一处都可能和代码漂开:
@@ -166,8 +167,32 @@ describe("路径表与路由文件", () => {
   });
 
   it("每条 JSON 端点的 200 响应体在路由里 `satisfies` 文档点名的那个类型", () => {
-    for (const op of OPERATIONS.filter((o) => o.ok !== "csv")) {
+    for (const op of OPERATIONS.filter(
+      (o) => o.ok !== "csv" && o.ok !== "sse",
+    )) {
       expect(routeSource(op.path), op.path).toContain(`satisfies ${op.ok}`);
+    }
+  });
+
+  it("SSE 端点:事件名是 STREAM_EVENTS 那一套,每个事件的 data 在路由或推送层里 `satisfies` 文档点名的类型", () => {
+    const sse = OPERATIONS.filter((o) => o.ok === "sse");
+    expect(sse.map((o) => o.path)).toEqual(["/api/stream"]);
+    for (const op of sse) {
+      expect(Object.keys(op.events ?? {}).sort(), op.path).toEqual(
+        [...STREAM_EVENTS].sort(),
+      );
+      const source =
+        routeSource(op.path) +
+        readFileSync(join(ROOT, "lib", "whaleStream.ts"), "utf8");
+      for (const type of Object.values(op.events ?? {})) {
+        expect(source, `${op.path} ${type}`).toContain(`satisfies ${type}`);
+        expect(DOC.components.schemas[type], type).toBeDefined();
+      }
+      const media =
+        DOC.paths[op.path].get.responses["200"].content["text/event-stream"];
+      expect(Object.keys(media["x-sse-events"]).sort()).toEqual(
+        [...STREAM_EVENTS].sort(),
+      );
     }
   });
 

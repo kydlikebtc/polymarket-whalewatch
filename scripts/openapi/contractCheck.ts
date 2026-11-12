@@ -32,3 +32,30 @@ export function contractErrors(
   if (!schema) return [`${path} ${status}: 文档里不是 JSON 响应`];
   return strictErrors(schema, body, { root: d });
 }
+
+/**
+ * 实时流(text/event-stream)里的一个事件对 /api-docs/openapi.json:200 的 x-sse-events 把事件名
+ * 指到它的 schema。没写进文档的事件名也列出来。
+ *
+ *   expect(sseEventErrors("/api/stream", "item", JSON.parse(data))).toEqual([]);
+ */
+export function sseEventErrors(
+  path: string,
+  event: string,
+  data: unknown,
+): string[] {
+  const d = theDoc();
+  const op = (d.paths as Record<string, Json | undefined>)[path]?.get as
+    | Json
+    | undefined;
+  if (!op) return [`${path}: 不在 OpenAPI 路径表里`];
+  const res = (op.responses as Record<string, Json | undefined>)["200"];
+  const content = res?.content as
+    | Record<string, { "x-sse-events"?: Record<string, Json> }>
+    | undefined;
+  const events = content?.["text/event-stream"]?.["x-sse-events"];
+  if (!events) return [`${path} 200: 文档里不是 text/event-stream`];
+  const schema = events[event];
+  if (!schema) return [`${path}: 事件 ${event} 没写进 x-sse-events`];
+  return strictErrors(schema, data, { root: d });
+}

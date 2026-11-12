@@ -26,6 +26,7 @@
 | `/api/data/site`                 | `GET`                 | 可选 API key  | 60s   | 数据接口：全站未平仓量与大单（§23）           |
 | `/api/data/categories`           | `GET`                 | 可选 API key  | 60s   | 数据接口：分品类合计（§23）                   |
 | `/api/data/whales`               | `GET`                 | 可选 API key  | 60s   | 数据接口：聪明钱池与官方盈利榜（§23）         |
+| `/api/stream`                    | `GET`                 | API key       | 无    | 实时流：大单和鲸鱼动作（SSE，§24）            |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
@@ -54,7 +55,8 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **信号**         | `/api/signals`、`/api/signals/list`、webhook、`/api/record`、`/api/continuity`、`/api/dataset/record.csv`、`/api/pulse`、`/api/calibration` | **零上游调用**——全部字段来自已持久化状态，你的请求不会失败于上游抖动                                     |
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
-| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`                       | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号             |
+| **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`                        | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
+| **实时流**       | `/api/stream`                                                                                                                               | **零上游调用**——每 5 秒读一次本地表，有新的就推；断线最多补 1 小时，**不保证送达**；不是信号             |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`、`/api/event-card/{slug}`                            | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
@@ -63,6 +65,8 @@
 市场、我们现算一份答案。接入前请读完 §14。2026-11-03 起新增的读物与按需查询端点
 （§18–§22）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
 2026-11-12 起的数据接口（§23）是另一回事：key 可带可不带，按会员档给历史深度，不分 tier。
+同一天的实时流（§24）和 §18–§22 一样 `realtime` 专属，把首页「鲸鱼动作」那一栏推给你；
+要保证送达的推送用 webhook。
 
 一条跨类别的恒定承诺：
 
@@ -166,6 +170,8 @@ key 回 `401`，不会悄悄降成免费档。
 - key 不含 `strategy` 时 `strategies` 段是空结构（形状不变，不必判空）。
 - 视图字段（`active[]`/`settled[]`/`record30d`，§9）**不受范围约束**，任何
   有效 key 都能拿到。§18、§20、§21 的读物同理，不需要范围（但要 `realtime`）。
+- 实时流（§24）跟着这张表走：大单要 `large`、共识要 `consensus`；另外四类（持仓变动、组合单、
+  拆单过档、大赢家）是读物，不需要范围。
 - `market` 不顶替 `wallet`，反之亦然：钱包不是市场，两项分开授予。
 
 **当前开放状态**（本页渲染时按运营开关实时生成）：
@@ -1460,6 +1466,15 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-11-12** 新增**实时流**（§24）：`GET /api/stream`，把首页「鲸鱼动作」那一栏（大单、共识、
+  持仓变动、组合单、拆单过档、大赢家）用 Server-Sent Events 推给 `realtime` 档的 key，补在 webhook
+  旁边。零上游：服务端每 5 秒读一次本地表，有新的就推。大单要 `large`、共识要 `consensus` 范围，和
+  `bus[]`、webhook 同一道边界；另外四类不需要范围。key 只认请求头。断线带 `Last-Event-ID` 续传，服务端
+  留最近 1 小时；不保证送达，要保证送达用 webhook。全站 50 条、每把 key 2 条连接，超了 `429` +
+  `Retry-After`；每条最长 60 分钟。OpenAPI 里这条的 `200` 是 `text/event-stream`，`x-sse-events` 列出
+  四种事件的 schema，标签是「实时流」。新路径，既有端点与字段零变更，不升版本号；`kind`、`move`、
+  `bye.reason` 是开放集。MCP server 这次不加工具（MCP 的工具一问一答，接不了流）。
 
 - **2026-11-12** 新增五条**数据接口**（§23）：`GET /api/data/markets`（总表）、
   `GET /api/data/markets/{cid}/history`（一个市场的日线 / 小时线 / 5 分钟快照：价格的开高低收、
@@ -3164,5 +3179,219 @@ interface WhaleBoard {
     exposureFull: boolean;
     mainCategory: string | null;
   }[];
+}
+```
+
+## 24. 实时流：大单和鲸鱼动作
+
+2026-11-12 新增：首页「鲸鱼动作」那一栏的同一份数据（大单、共识、持仓变动、组合单、拆单过档、
+大赢家），用 Server-Sent Events 推给 `realtime` 档的 key，补在 webhook 旁边。服务端每 5 秒读一次
+本地表，有新的就推，**零上游**。不是信号：这里的大单和共识是首页那一栏的读数，没有事件 id、不进
+战绩；要签名、失败重试、按事件 id 去重的推送，用 webhook（§10）。
+
+| 规则     | 说明                                                                                                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 鉴权     | API key（§2），**只认请求头**（`X-Feed-Token` 或 `Authorization: Bearer`），不认查询参数：key 不进地址栏、访问日志和浏览器历史。所以浏览器里原生的 `EventSource` 连不上（它带不了请求头），请从你的服务端连                                |
+| tier     | **`realtime` 专属**，延迟档 `403`：推的是此刻，没有「晚 30 分钟的流」                                                                                                                                                                      |
+| 范围     | 大单要 `large`、共识要 `consensus`，和 `bus[]`、webhook 同一道边界（§4）；另外四类是读物，不需要范围。不点名（`kind=all`）时没有范围的那两类不推，`hello.kinds` 写着实际推哪几类；点名要了没有范围的那一类回 `403`，`error` 写明缺哪个范围 |
+| 参数     | 认不出来回 `400`，不悄悄换成默认值：流一开就是一个小时，筛错了不容易发现                                                                                                                                                                   |
+| 连接     | 全站最多 50 条、每把 key 最多 2 条，超了回 `429` + `Retry-After: 60`；每条最长 60 分钟，到点发 `bye` 再关，带上 `Last-Event-ID` 重连就接上                                                                                                 |
+| 钱包读数 | 有钱包的每条带 `reading`（§18 同形）；共识是一批钱包，`reading` 是 `null`                                                                                                                                                                  |
+
+```bash
+# -N：来一行显示一行，不攒
+curl -N -H "x-feed-token: $WHALEWATCH_KEY" \
+  "https://whalewatch.wired.fund/api/stream?kind=trade,move&minUsd=25000"
+```
+
+### `GET /api/stream`
+
+| 参数     | 取值                                                                      | 默认   | 说明                                                                  |
+| -------- | ------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------- |
+| `kind`   | `all`，或逗号隔开的几类：`trade` `consensus` `move` `combo` `accum` `win` | `all`  | 只推这几类                                                            |
+| `minUsd` | `2000`–`100000000`                                                        | `2000` | 金额不小于它（美元；每一类的金额是什么见下表）                        |
+| `cat`    | 一个品类名，或 `other`                                                    | 全部   | 只推这个品类的市场上的；不带、空的、`all` 是全部                      |
+| `since`  | unix 秒                                                                   | —      | 连上时先补这个时刻以后的，最多往回 1 小时；写成毫秒（在未来）回 `400` |
+
+- **品类**和首页、`/markets` 的筛选同一个写法，来自行情快照（近 24 小时成交前 1,000 的市场）。不在
+  快照里的市场说不出是哪个品类，选了品类就不推；组合单跨好几个市场，选了品类也不推。`other` 是在快照
+  里、但没有品类的市场。
+- 错误都是 `{error}` JSON，连接没开起来：`400` 参数不对，`401` 没带 key 或 key 不对，`403` 延迟档或
+  缺范围，`429` 连接满了，`500` 服务端读库失败。
+
+六类（`kind` 是开放集，认不得的跳过）：
+
+| `kind`      | 是什么                                                                                                                          | `ts`             | `usd`                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------- |
+| `trade`     | 大单：引擎按当时的告警门槛记下的大额成交，一行一笔                                                                              | 成交时刻         | 股数 × 价格          |
+| `consensus` | 聪明钱共识和同批新钱包（`cohort`）。人数涨了是新的一条（新的 `key`），不是改旧的那条                                            | 记下的时刻       | 这批钱包的净买入     |
+| `move`      | 池内钱包的持仓变动：新开、加仓、减仓、清仓（`move`），每小时比一次持仓得出（§20）。清仓要等下一次比过确认了才推，会晚一个多小时 | 那一次快照的时刻 | 变动的金额           |
+| `combo`     | 组合单成交（§18 组合单雷达）                                                                                                    | 成交时刻         | 股数 × 价格          |
+| `accum`     | 拆单累计过档：一个钱包在一个市场拆单买入的留存成本第一次过 $25k / $50k / $100k / $250k 里的一档（`tierUsd`）                    | 记下的时刻       | 过档那一刻的留存成本 |
+| `win`       | 大赢家：本站第一次在大赢家榜上看到的一笔结算盈利                                                                                | 本站看到的时刻   | 盈利                 |
+
+#### 事件
+
+```text
+retry: 5000
+
+event: hello
+data: {"run":"k3x9a0qz","nowSec":1794463200,"kinds":["trade","move"],"minUsd":25000,"cat":null,"backlog":{"by":null,"from":null,"items":0,"truncated":false},"limits":{…},"notice":"…"}
+
+event: status
+data: {"nowSec":1794463200,"polledAt":1794463198,"healthy":true,"staleLoops":[],"movesAt":1794459600,"movesStale":false,"lastItemAt":1794463190}
+
+id: k3x9a0qz.418.1794463215
+event: item
+data: {"key":"trade:…","kind":"trade","ts":1794463211,"seenAt":1794463215,"usd":41250,…}
+
+: ping
+```
+
+- 连上先是 `retry: 5000`（断了 5 秒后重连）、一条 `hello`、补发的几条 `item`、一条 `status`，然后有
+  新的就推。每帧的 `data` 是一行 JSON。
+- 只有 `item` 带 `id`：`Last-Event-ID` 总是指着你收到的最后一条。
+- 15 秒没有别的东西就写一行 `: ping` 注释（标准客户端会忽略），每 60 秒一条 `status`。
+- `bye` 是服务端要关这条连接了：`reason` 是 `max_age`（满 60 分钟）或 `access_changed`（每 5 分钟
+  重新核一次 key：吊销了、主人会员到期了、不再是 `realtime`、范围变了）。开放集。`access_changed`
+  之后重连拿到的是新的结论（多半是 `401` 或 `403`）。
+
+```typescript
+interface StreamItem {
+  key: string; // 整条流里唯一：拿来去重，别解析它
+  kind: string; // trade / consensus / move / combo / accum / win —— 开放集
+  ts: number; // 这件事的时刻（见上表）
+  seenAt: number; // 第一次出现在流里的时刻；流开起来时已经在表里的那些写它自己的 ts
+  usd: number; // 见上表
+  wallet: string | null; // 小写；共识没有
+  name: string | null;
+  reading: WalletReading | null; // §18；没有钱包是 null
+  title: string; // 市场标题；组合单是各条腿连起来的标题
+  outcome: string | null;
+  conditionId: string | null; // 组合单和一部分大赢家没有
+  eventSlug: string | null;
+  category: string | null; // 行情快照里的一级品类；不在快照里或没有品类是 null
+  side: "BUY" | "SELL" | null; // 大单、组合单
+  price: number | null; // 成交价；共识、拆单是买入均价；新开、加仓是加进来那部分的均价
+  smart: boolean; // 大单：出手的是不是聪明钱池里的钱包
+  move: string | null; // open / add / reduce / exit —— 开放集
+  wallets: number | null; // 共识：几个钱包
+  cohort: boolean; // 共识：是不是「同批新钱包」
+  tierUsd: number | null; // 拆单过档：过的是哪一档（美元）
+}
+
+interface StreamHello {
+  run: string; // 服务端这一轮的编号（见续传）
+  nowSec: number;
+  kinds: string[]; // 实际推哪几类：kind=all 时去掉了没有范围的
+  minUsd: number; // 回显
+  cat: string | null;
+  backlog: {
+    by: "id" | "time" | null; // 怎么补的；null = 没补（没带 since 也没带 Last-Event-ID）
+    from: number | null; // 按时间补时从这一刻（seenAt）起
+    items: number; // 补了几条
+    truncated: boolean; // 没补全：要的比服务端留着的早，或者超过 500 条只补了最新的
+  };
+  limits: {
+    pollSec: number; // 5：多久读一次本地表
+    maxAgeSec: number; // 3600：一条连接最长多久
+    pingSec: number; // 15
+    statusSec: number; // 60
+    bufferSec: number; // 3600：服务端留多久，续传最多补到这么早
+    backlogMax: number; // 500：一次最多补几条
+    maxConnectionsPerKey: number; // 2
+  };
+  notice: string;
+}
+
+interface StreamStatus {
+  nowSec: number;
+  polledAt: number | null; // 服务端最近一次读本地表的时刻；老了是读库出错（它会接着试）
+  healthy: boolean; // 引擎的心跳，和 /api/health 同一个判断
+  staleLoops: string[]; // 心跳过期的循环
+  movesAt: number | null; // 持仓变动最近一次比过的快照时刻；null = 还没比过
+  movesStale: boolean; // 持仓快照超过 3 小时没更新：这段时间的持仓变动还没有
+  lastItemAt: number | null; // 服务端这一轮最后一条的 seenAt（不分过滤条件）
+}
+
+interface StreamBye {
+  reason: string; // max_age / access_changed —— 开放集
+  nowSec: number;
+}
+```
+
+一段时间没有 `item` 不等于坏了，看 `status`：`healthy` 是 `true`、`polledAt` 是新的，就是这段时间没有
+够你门槛的鲸鱼动作；`polledAt` 老了是服务端读库出错；`healthy` 是 `false` 是引擎停了，表里没有新东西。
+
+#### 续传
+
+- 事件 id 是 `<run>.<seq>.<seenAt>`：服务端这一轮的编号、这一轮里的序号、第一次出现在流里的时刻。
+- 断线重连带 `Last-Event-ID` 请求头（标准的 SSE 客户端会自己带；自己写的记下最后一个 `item` 的 `id`）：
+  - 同一轮、那个序号之后的都还在服务端留着（最近 1 小时、最多 3,000 条）：**按序号接着补，不丢不重**，
+    `backlog.by` 是 `"id"`。
+  - 不然（服务端重启过、没人连了两分钟停过、断得太久）：**按时间补**，从那个 `seenAt` 往前 5 分钟起，
+    `backlog.by` 是 `"time"`。会有重复，按 `key` 去重。
+- 第一次连想先补一段，带 `since`；两样都带时 `Last-Event-ID` 优先。按时间补比的是 `seenAt`，所以那段
+  时间里才确认的清仓（`ts` 早一个多小时）也补得上。
+- 一次最多补 500 条，多了只补最新的 500 条；要的比服务端留着的早也补不了。这两种情况
+  `backlog.truncated` 是 `true`。更早的这条流给不了：持仓变动读 `/api/holdings-moves`（§20），组合单读
+  `/api/combo-radar`（§18），大额成交和共识的信号走 `bus[]` 和 webhook。
+
+#### 不保证送达
+
+- 这条流是「连着就有」：连接期间不重发、不等你确认；断开期间的只能靠续传补，服务端只留最近 1 小时。
+  要保证送达（签名、失败重试、按事件 id 去重）用 webhook（§10），它推的是信号。
+- **读得太慢会被断开**：服务端给每条连接排着的最多大约 1 MiB，再多就不再往里写，排着的丢掉（不发 `bye`）。
+  你那头关掉它之前，它照样算在每把 key 的 2 条里（最多算到开起来以后 60 分钟）。关掉、带 `Last-Event-ID`
+  重连就补上。
+- **中间有代理的**：确认它不攒包（响应头带了 `X-Accel-Buffering: no`，nginx 认这个），读超时不短于 60 秒
+  （服务端至少每 15 秒写一行）。
+- 机读版（§1）里这条的 `200` 是 `text/event-stream`，`x-sse-events` 把四种事件分别指到 `StreamHello`、
+  `StreamItem`、`StreamStatus`、`StreamBye`。
+
+Node 18 以上，不用装包：
+
+```typescript
+// 断了就带上最后一个 id 重连；同一条可能来两次，按 key 去重。
+let lastId: string | null = null;
+const seen = new Set<string>();
+
+async function connect(): Promise<void> {
+  const res = await fetch(
+    "https://whalewatch.wired.fund/api/stream?minUsd=10000",
+    {
+      headers: {
+        "x-feed-token": process.env.WHALEWATCH_KEY!,
+        ...(lastId ? { "last-event-id": lastId } : {}),
+      },
+    },
+  );
+  // 429：等 Retry-After 秒再连
+  if (!res.ok) throw new Error(`${res.status} ${(await res.json()).error}`);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return; // 服务端关了（bye 之后）：重连
+    buf += value;
+    let end: number;
+    while ((end = buf.indexOf("\n\n")) >= 0) {
+      const lines = buf.slice(0, end).split("\n");
+      buf = buf.slice(end + 2);
+      const field = (k: string) =>
+        lines.find((l) => l.startsWith(`${k}: `))?.slice(k.length + 2);
+      if (field("event") !== "item") continue; // hello、status、bye、ping
+      lastId = field("id") ?? lastId;
+      const item = JSON.parse(field("data")!);
+      if (seen.has(item.key)) continue;
+      seen.add(item.key);
+      console.log(item.kind, item.usd, item.title);
+    }
+  }
+}
+
+for (;;) {
+  await connect().catch((e) => console.error(e));
+  await new Promise((r) => setTimeout(r, 5_000));
 }
 ```

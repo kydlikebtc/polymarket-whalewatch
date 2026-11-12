@@ -12,6 +12,12 @@ import {
   DATA_WHALES_MAX_LIMIT,
   type DataInterval,
 } from "../dataApiRules";
+import { FEED_KINDS } from "../overviewRules";
+import {
+  STREAM_BUFFER_SEC,
+  STREAM_FLOOR_USD,
+  STREAM_MAX_MIN_USD,
+} from "../streamRules";
 import {
   DEFAULT_MIN_WALLETS,
   DEFAULT_MOVE_MIN_USD,
@@ -41,6 +47,7 @@ export type OperationTag =
   | "lookups"
   | "readings"
   | "data"
+  | "stream"
   | "public";
 
 /** 除 200 外,一个端点可能回的状态码。 */
@@ -65,8 +72,13 @@ export interface OperationSpec {
   /** key = 要 API key;optional = 可带可不带(数据接口,§23);public = 公开。 */
   auth: "key" | "optional" | "public";
   params?: ParamSpec[];
-  /** 200 的响应体:lib/contractResponses 导出的类型名;csv = text/csv。 */
+  /**
+   * 200 的响应体:lib/contractResponses 导出的类型名;csv = text/csv;sse = Server-Sent
+   * Events(text/event-stream),各个事件 data 的类型写在 events 里。
+   */
   ok: string;
+  /** ok 为 sse 时:事件名 → 它的 data 是 lib/contractResponses 里的哪个类型。 */
+  events?: Record<string, string>;
   errors: ErrorStatus[];
   /** 429 带 Retry-After(按 key 限流的按需查询与市场深度卡)。 */
   retryAfter?: boolean;
@@ -535,6 +547,63 @@ export const OPERATIONS: OperationSpec[] = [
     errors: [400, 401, 429, 500],
     retryAfter: true,
     errorNotes: DATA_ERROR_NOTES,
+  },
+
+  // ---------------------------------------------------------------- 实时流
+  {
+    path: "/api/stream",
+    operationId: "getStream",
+    tag: "stream",
+    summary: "实时流:大单和鲸鱼动作(Server-Sent Events)",
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}首页「鲸鱼动作」那一栏的同一份:服务端每 5 秒看一次本地表,有新的就推。大单(trade)要 large 范围、共识(consensus)要 consensus 范围,其余四类不看范围。key 只认请求头;断线重连带 Last-Event-ID 请求头,同一轮里按序号接着补,不然按时间补(按 key 去重)。全站 50 条连接、每把 key 2 条,每条最长 60 分钟。不保证送达:要保证送达用 webhook。`,
+    anchor: "get-apistream",
+    auth: "key",
+    params: [
+      {
+        name: "kind",
+        in: "query",
+        description: `all(默认),或者逗号隔开的几类:${FEED_KINDS.join(", ")}。认不出来回 400;点名要了 key 没有范围的那一类回 403。`,
+        schema: { type: "string", default: "all" },
+      },
+      {
+        name: "minUsd",
+        in: "query",
+        description: `金额不小于它才推(美元)。${STREAM_FLOOR_USD} 到 ${STREAM_MAX_MIN_USD},超出回 400。`,
+        schema: {
+          type: "number",
+          minimum: STREAM_FLOOR_USD,
+          maximum: STREAM_MAX_MIN_USD,
+          default: STREAM_FLOOR_USD,
+        },
+      },
+      {
+        name: "cat",
+        in: "query",
+        description:
+          "只推这个一级品类的市场上的(gamma 的品类名,大小写要一样;other = 在行情快照里但没有品类的)。不带、空的、all 是全部;不在行情快照里的市场和组合单选了品类就不推。",
+        schema: { type: "string" },
+      },
+      {
+        name: "since",
+        in: "query",
+        description: `连上时先补这个时刻(unix 秒)以后的,最多往回 ${STREAM_BUFFER_SEC} 秒(更早的从能补的最早那一刻补起,hello 里写明)。在未来(比如写成了毫秒)回 400。带了能接上的 Last-Event-ID 时不看它。`,
+        schema: { type: "integer", minimum: 0 },
+      },
+    ],
+    ok: "sse",
+    events: {
+      hello: "StreamHello",
+      item: "StreamItem",
+      status: "StreamStatus",
+      bye: "StreamBye",
+    },
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "参数不对(kind、minUsd、since 认不出来),一律回 400,不静默回落默认值。",
+      403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade 要 large,consensus 要 consensus)。error 写明是哪一条。",
+      429: "连接满了:这把 key 已经开着 2 条,或者全站 50 条。关掉一条,或者按 Retry-After 退避。",
+    },
   },
 
   // ---------------------------------------------------------------- 公开端点

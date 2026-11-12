@@ -995,6 +995,30 @@ constants), the parameter parsing that answers 400 instead of falling back to a 
 plan does not include and the windows; it imports nothing but those constants. Display and research data only: no
 event ids, nothing reaches the score, the signals or a push.
 
+`whaleStream.ts` (2026-11-12, rules and constants in `streamRules.ts`) is the push layer of the live stream,
+`GET /api/stream` (G32 of the plan, api-access §24): the home page's whale feed (`readWhaleFeed`) sent to realtime
+keys as Server-Sent Events, next to the webhooks. One hub per process (kept on `globalThis`, so a hot reload or a
+bundle that copies the module still counts one set of connections) runs only while someone is connected. Every 5
+seconds it reads the feed's last 10 minutes, all six kinds at the $2,000 floor, and once a minute the position changes
+of the last 3 hours, because a change carries its snapshot's time and an exit appears only once the next comparison
+confirms it. A key it has not seen is new: new items are numbered in time order, encoded once and written to every
+connection whose kinds, floor and category match, so one read and one encode serve any number of connections. A start
+takes a new 8-character run id and primes a 1-hour, 3,000-item buffer from the database without pushing it; the hub
+stops 120 seconds after the last connection leaves. Event ids are `<run>.<seq>.<seenAt>`: a `Last-Event-ID` from the
+same run whose sequence is still buffered resumes by sequence, with nothing lost or repeated; any other resumes by
+time from its seenAt minus 5 minutes (or from `since`), comparing first-seen times rather than event times so an exit
+confirmed while the client was away still comes back, and the client dedupes by key; at most 500 items. Each
+connection gets `: ping` after 15 idle seconds, a `status` every minute (engine heartbeat, last poll, holdings
+staleness), a `bye` and a clean close at 60 minutes, and its key re-checked every 5 minutes (`getApiKeyAccessById`,
+which does not touch `last_used_at`; revoked, lapsed, no longer realtime or a different scope set is
+`bye access_changed`). Memory is bounded by 50 connections site-wide and 2 per key, the buffer's 3,000 items, and
+`streamBody`, which errors a connection whose unread backlog passes 1 MiB and so drops its queue. A connection
+dropped that way keeps its slot until its socket really closes (the route sees the request's abort signal), and at
+most until 60 minutes after it opened: the route cannot close the socket itself, since `next start` waits for the
+client to drain what was already written, and without the slot a client that connects and never reads could pile up
+open sockets. Local tables only, zero upstream; it writes nothing. Display only: no signal-bus event ids, nothing reaches `/record`, the scorecard or a
+signal.
+
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
 `accumulate.aggregate` over the round's own 6-hour, $2k-floor window, so it adds no upstream request, and keeps
 the wallet, market and outcome groups with at least 3 buys, each under $10,000, whose retained cost (retained net
@@ -1731,6 +1755,15 @@ per IP (30), each kind against its own site-wide bucket (600), so a crowd of ano
 ones; the five routes share the budget. The order is gate, parameters, limit, then the cache, so a bad request costs
 no read. Responses say `Cache-Control: private, max-age=60` and vary on `Authorization` and `X-Feed-Token`, because
 the body follows the plan; their ETag leaves out `updatedAt`, so an unchanged body is a 304.
+
+The live stream (`/api/stream`, §24) passes `gateContract` like the reads (realtime only, delayed is a 403), then the
+signal bus's scope boundary per kind: trade items need `large` and consensus items `consensus`; a kind named without
+its scope is a 403 and `kind=all` leaves it out. Bad parameters are a 400 and a full house a 429 with Retry-After. The
+key is read from the headers only, never the query string, so it stays out of URLs and logs, and a browser
+`EventSource`, which cannot set headers, cannot connect. `next start` passes the response through as it is written,
+uncompressed and with backpressure: on the built app the first frames arrive with the headers, a new item within one
+poll, and a client that stops reading is dropped once 1 MiB is queued. The response says `X-Accel-Buffering: no` for
+nginx, and the server writes at least every 15 seconds, so a proxy read timeout of 60 seconds or more holds.
 
 The same contract is published machine-readable at `/api-docs/openapi.json` (OpenAPI 3.1), and the response
 shapes in it are not written a second time. `lib/contractResponses.ts` names each endpoint's body as a TypeScript

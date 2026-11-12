@@ -21,6 +21,7 @@ import {
   toMarketReplay,
   toMarketResolution,
   toOiHistory,
+  toStreamItem,
   toWalletPnl,
   toWalletReading,
   VIEW_NOTICE,
@@ -37,6 +38,7 @@ import type { MarketReplayBody } from "./replayService";
 import type { ResolutionState } from "./resolutions";
 import type { HoldingMarket, SideWallet, SnapshotRun } from "./smartPositions";
 import type { WalletPnlResult } from "./walletPnlService";
+import type { FeedItem } from "./whaleFeed";
 
 // 对外投影层的键集金样。这些测试**就是**契约的一部分:对外字段只增不改,
 // 加一个字段 = 先改这里、再改 docs/api-access.md §18/§19。站内类型多长一个字段,
@@ -1568,5 +1570,81 @@ describe("toEventCard", () => {
     expect(out.flow).toBeNull();
     expect(out.flowError).toBe(v.flowError);
     expect(out.markets.every((m) => m.flow === null)).toBe(true);
+  });
+});
+
+describe("toStreamItem", () => {
+  const feedItem = (over: Partial<FeedItem> = {}): FeedItem => ({
+    key: "trade:abc",
+    kind: "trade",
+    ts: 1_794_463_211,
+    usd: 41_250,
+    wallet: "0xab00000000000000000000000000000000000001",
+    name: "whale",
+    status: "pool",
+    title: "Will it rain?",
+    outcome: "Yes",
+    conditionId: "0x" + "1".repeat(64),
+    eventSlug: "rain",
+    side: "BUY",
+    price: 0.55,
+    smart: true,
+    move: null,
+    wallets: null,
+    cohort: false,
+    tierUsd: null,
+    ...over,
+  });
+
+  it("键集金样:站内的 status 换成 reading,多了 seenAt 和 category", () => {
+    const out = toStreamItem({ ...feedItem(), [LEAK]: 1 } as FeedItem, {
+      seenAt: 1_794_463_215,
+      category: "Weather",
+      local: local(),
+    });
+    expect(sorted(out)).toEqual(
+      [
+        "key",
+        "kind",
+        "ts",
+        "seenAt",
+        "usd",
+        "wallet",
+        "name",
+        "reading",
+        "title",
+        "outcome",
+        "conditionId",
+        "eventSlug",
+        "category",
+        "side",
+        "price",
+        "smart",
+        "move",
+        "wallets",
+        "cohort",
+        "tierUsd",
+      ].sort(),
+    );
+    expect(out).toMatchObject({ seenAt: 1_794_463_215, category: "Weather" });
+    expect(out.reading).toEqual({
+      poolStatus: "pool",
+      scoreBand: "high",
+      winRate: 0.61,
+      isMarketMaker: false,
+    });
+    expectNoLeak(out, ["status"]);
+  });
+
+  it("没有钱包(共识)reading 是 null;有钱包但本站没读数是 none", () => {
+    const consensus = toStreamItem(
+      feedItem({ kind: "consensus", wallet: null, status: null, wallets: 3 }),
+      { seenAt: 1, category: null, local: null },
+    );
+    expect(consensus.reading).toBeNull();
+    expect(
+      toStreamItem(feedItem(), { seenAt: 1, category: null, local: undefined })
+        .reading?.poolStatus,
+    ).toBe("none");
   });
 });
