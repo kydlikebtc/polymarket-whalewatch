@@ -24,7 +24,13 @@ import { createHash } from "node:crypto";
 export type Severity = "fail" | "warn" | "info";
 export type ProbeStatus = "pass" | "warn" | "fail" | "skip";
 export type CanaryStatus = "pass" | "warn" | "fail";
-export type ProbeGroup = "data-api" | "gamma" | "clob" | "chain" | "docs";
+export type ProbeGroup =
+  | "data-api"
+  | "gamma"
+  | "clob"
+  | "chain"
+  | "docs"
+  | "kalshi";
 
 export interface Finding {
   severity: Severity;
@@ -662,6 +668,7 @@ const GROUP_LABEL: Record<ProbeGroup, string> = {
   clob: "CLOB",
   chain: "Polygon RPC",
   docs: "官方变更日志",
+  kalshi: "Kalshi",
 };
 
 const STATUS_LABEL: Record<ProbeStatus, string> = {

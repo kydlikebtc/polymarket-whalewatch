@@ -25,6 +25,26 @@ import { fetchWalletMarketPositions } from "./holdings";
 import { fetchLeaderboard } from "./leaderboard";
 import { fetchMarketWindow } from "./marketBrief";
 import { resolveMarketInput } from "./marketCard";
+import {
+  fetchKalshiEvents,
+  fetchKalshiEventsByTicker,
+  fetchKalshiMarkets,
+  fetchKalshiStatus,
+  KALSHI_API_ALT,
+  kalshiUrl,
+  type KalshiEvent,
+  type KalshiMarket,
+} from "./kalshi";
+import {
+  gapStats,
+  pairEvents,
+  pairLegs,
+  pmEventsFromRows,
+  type GapStats,
+  type LegPair,
+  type Paired,
+  type PmEvent,
+} from "./kalshiPairing";
 import { fetchMarketHolders } from "./marketHolders";
 import { readTopMarkets, type TopMarketsRead } from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
@@ -190,6 +210,10 @@ export interface Fixtures {
   resolved?: { conditionId: string; resolvedAt: number; title: string };
   /** 当前这一轮 BTC 5 分钟涨跌盘的 Up token:一定在交易。 */
   updownToken?: string;
+  /** Kalshi 开着的事件(配对探针用)。 */
+  kalshiEvents?: KalshiEvent[];
+  /** Kalshi 一个开着的事件的票号(读市场用)。 */
+  kalshiEvent?: string;
 }
 
 const FIXTURE_LABEL: Record<keyof Fixtures, string> = {
@@ -199,6 +223,8 @@ const FIXTURE_LABEL: Record<keyof Fixtures, string> = {
   lbWallet: "周盈利榜钱包",
   resolved: "已结算市场",
   updownToken: "涨跌盘 token",
+  kalshiEvents: "Kalshi 开着的事件",
+  kalshiEvent: "Kalshi 取样事件",
 };
 
 export interface ProbeEnv {
@@ -2106,6 +2132,312 @@ const changelogProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Kalshi(门 C)
+
+// 脑暴文档第五期(跨平台价差 G18)的前置:「先用金丝雀从真实客户端探一次 Kalshi
+// 再定」。前三个探针看连不连得上、字段是不是本站读的那样;配对探针用本站全市场快照
+// 的同一个读法取 Polymarket 前 1,000 个市场,按标题和 Kalshi 开着的事件配对,给前
+// 几十对读 Kalshi 的市场、配到结果、比两边的价格。配对探针只出读数(soft):它回答
+// 的是「值不值得做」,不是「本站读不读得动」。
+
+/** Kalshi 事件行里本站要读的字段(lib/kalshi.ts parseKalshiEvent 和配对)。 */
+export const KALSHI_EVENT_KEYS = [
+  "event_ticker",
+  "series_ticker",
+  "title",
+  "sub_title",
+  "mutually_exclusive",
+] as const;
+/** Kalshi 市场行里本站要读的字段;价格、张数两种写法另外核对。 */
+export const KALSHI_MARKET_KEYS = [
+  "ticker",
+  "event_ticker",
+  "status",
+  "close_time",
+  "yes_sub_title",
+] as const;
+/** 开着的事件最多翻这么多页(一页 200 个)、这么久(探针总时限 90 秒)。 */
+export const KALSHI_EVENT_PAGES = 100;
+export const KALSHI_EVENT_BUDGET_MS = 50_000;
+/** 配对:读 Polymarket 多少页市场(和引擎一轮一样)、给前多少对事件读市场。 */
+export const KALSHI_PAIR_PM_PAGES = 10;
+export const KALSHI_PAIR_DEEP = 40;
+/** 按票号一批读事件,一批多少个(官方没写上限,探针顺带看看)。 */
+export const KALSHI_PAIR_BATCH = 20;
+const KALSHI_PAIR_SAMPLES = 25;
+const KALSHI_PAIR_BUDGET_MS = 60_000;
+/** 看一眼这些响应头:限额、缓存、前面有没有 CDN。 */
+const KALSHI_HEADERS = [
+  "server",
+  "via",
+  "cf-ray",
+  "cf-cache-status",
+  "cache-control",
+  "age",
+  "content-encoding",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "ratelimit",
+  "ratelimit-policy",
+  "retry-after",
+];
+
+const countTop = <T>(items: readonly T[], key: (t: T) => string, n: number): string =>
+  [...items.reduce((m, t) => m.set(key(t), (m.get(key(t)) ?? 0) + 1), new Map<string, number>())]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([k, v]) => `${k} ${v}`)
+    .join("、");
+
+const kalshiStatusProbe: Probe = {
+  id: "kalshi-status",
+  group: "kalshi",
+  label: "GET /exchange/status · 交易所状态(连不连得上)",
+  async run(c) {
+    const s = await fetchKalshiStatus();
+    c.requireKeys(
+      c.firstRow(),
+      ["exchange_active", "trading_active"],
+      "Kalshi /exchange/status",
+    );
+    c.info(`exchange_active ${s.exchangeActive},trading_active ${s.tradingActive}`);
+  },
+};
+
+const kalshiAltHostProbe: Probe = {
+  id: "kalshi-alt-host",
+  group: "kalshi",
+  label: "GET /exchange/status · 旧主机 api.elections.kalshi.com",
+  // 本站读的是推荐主机;旧主机只是看看它还在不在,答不上来只算提醒。
+  soft: true,
+  async run(c) {
+    const s = await fetchKalshiStatus({ base: KALSHI_API_ALT });
+    c.info(`旧主机也答:exchange_active ${s.exchangeActive}`);
+  },
+};
+
+const kalshiEventsProbe: Probe = {
+  id: "kalshi-events",
+  group: "kalshi",
+  label: "GET /events?status=open · 开着的事件(按游标翻)",
+  async run(c) {
+    // 先要一个事件,只为看响应头(限额、缓存、CDN);URL 和下面翻页的不同,报告里
+    // 不会被当成同一个请求的重试。
+    const peek = await fetch(kalshiUrl("/events", { status: "open", limit: 1 }), {
+      signal: AbortSignal.timeout(15_000),
+    });
+    await peek.text();
+    const seen = KALSHI_HEADERS.flatMap((h) => {
+      const v = peek.headers.get(h);
+      return v == null ? [] : [`${h}: ${v.slice(0, 80)}`];
+    });
+    c.info(`响应头:${seen.length > 0 ? seen.join(",") : "没有限额、缓存相关的头"}`);
+    const read = await fetchKalshiEvents({
+      maxPages: KALSHI_EVENT_PAGES,
+      budgetMs: KALSHI_EVENT_BUDGET_MS,
+    });
+    c.requireKeys(c.firstRow(), KALSHI_EVENT_KEYS, "Kalshi /events 的行");
+    if (read.stop === "error" && read.pages === 0) {
+      // 非 2xx 由请求层报;这里兜住「答了 2xx 但形状认不出」。
+      if (read.error && /形状认不出|不是 JSON/.test(read.error)) {
+        c.fail("kalshi_events_shape", `第一页就读不动:${read.error}`);
+      }
+      return;
+    }
+    c.expectRows(read.events.length, "Kalshi 开着的事件");
+    const stop =
+      read.stop === "end"
+        ? "翻到了头"
+        : read.stop === "budget"
+          ? `${KALSHI_EVENT_BUDGET_MS / 1000} 秒没翻完`
+          : read.stop === "pages"
+            ? `${KALSHI_EVENT_PAGES} 页没翻完`
+            : `翻到第 ${read.pages + 1} 页出错:${read.error}`;
+    if (read.stop === "error") {
+      c.warn("kalshi_events_partial", `开着的事件只读到前 ${read.pages} 页:${read.error}`);
+    }
+    const mve = read.events.filter((e) => e.multivariate).length;
+    c.info(
+      `开着的事件 ${read.events.length} 个(${read.pages} 页,${(read.bytes / 1e6).toFixed(1)} MB,${stop});` +
+        `多元组合 ${mve} 个,缺票号或标题 ${read.unreadable} 行,系列 ${new Set(read.events.map((e) => e.seriesTicker)).size} 个,` +
+        `互斥 ${read.events.filter((e) => e.mutuallyExclusive).length} 个,带 strike_date ${read.events.filter((e) => e.strikeTs != null).length} 个`,
+    );
+    c.info(`事件行的分类(category,官方标了弃用):${countTop(read.events, (e) => e.category ?? "—", 14)}`);
+    c.info(
+      `前 5 个:${read.events
+        .slice(0, 5)
+        .map((e) => `${e.eventTicker}「${e.title}${e.subTitle ? ` · ${e.subTitle}` : ""}」`)
+        .join(",")}`,
+    );
+    if (read.events.length > 0) {
+      c.fx.kalshiEvents = read.events;
+      c.fx.kalshiEvent = read.events[0].eventTicker;
+    }
+  },
+};
+
+const kalshiMarketsProbe: Probe = {
+  id: "kalshi-markets",
+  group: "kalshi",
+  label: "GET /markets?event_ticker= · 一个事件下的市场(价格、张数的写法)",
+  needs: ["kalshiEvent"],
+  async run(c) {
+    const r = await fetchKalshiMarkets(c.fx.kalshiEvent!);
+    const row = c.firstRow();
+    c.requireKeys(row, KALSHI_MARKET_KEYS, "Kalshi /markets 的行");
+    c.expectRows(r.markets.length, "Kalshi 市场");
+    if (!row) return;
+    const has = (k: string) => k in row;
+    const price = has("yes_bid_dollars") ? "美元字符串" : has("yes_bid") ? "整数分" : null;
+    const count = has("volume_24h_fp") ? "定点字符串" : has("volume_24h") ? "整数" : null;
+    if (!price) {
+      c.fail("kalshi_price_fields", "市场行里没有 yes_bid_dollars 也没有 yes_bid:读不出价格");
+    }
+    if (!count) {
+      c.warn("kalshi_volume_fields", "市场行里没有 volume_24h_fp 也没有 volume_24h:读不出成交");
+    }
+    c.info(
+      `${c.fx.kalshiEvent} 有 ${r.markets.length} 个市场;价格是${price ?? "—"},张数是${count ?? "—"};` +
+        `status ${countTop(r.markets, (m) => m.status ?? "—", 5)};` +
+        `有买一卖一的 ${r.markets.filter((m) => m.yesBid != null && m.yesAsk != null).length} 个`,
+    );
+  },
+};
+
+const pp = (v: number | null): string =>
+  v == null ? "—" : `${(v * 100).toFixed(1)} 个百分点`;
+const share = (k: number, n: number): string =>
+  n === 0 ? "—" : `${k}(${Math.round((k / n) * 100)}%)`;
+const cents = (v: number | null): string => (v == null ? "—" : `${Math.round(v * 100)}¢`);
+const clip = (s: string, n = 40): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+function gapLine(what: string, g: GapStats): string {
+  return (
+    `${what} ${g.n} 对:价差绝对值中位 ${pp(g.medianAbs)},≤5 个百分点 ${share(g.within5, g.n)},` +
+    `≤10 个百分点 ${share(g.within10, g.n)},>25 个百分点 ${share(g.over25, g.n)}`
+  );
+}
+
+function sampleLine(
+  p: Paired<PmEvent, KalshiEvent>,
+  legs: readonly LegPair[],
+  markets: number,
+): string {
+  const k = p.b;
+  const head =
+    `PM「${clip(p.a.title)}」${fmtUsd(p.a.vol24)} ↔ ${k.eventTicker}「${clip(k.title)}` +
+    `${k.subTitle ? ` · ${clip(k.subTitle, 24)}` : ""}」${p.score.toFixed(2)}(次 ${p.runnerUp.toFixed(2)}),${markets} 个市场`;
+  if (legs.length === 0) return `${head}:结果没配上`;
+  const shown = legs
+    .slice(0, 3)
+    .map(
+      (l) =>
+        `${clip(l.pm.label, 28)} → ${clip(l.kalshi.yesSubTitle ?? l.kalshi.title ?? l.kalshi.ticker, 24)} ` +
+        `${cents(l.pmMid)}/${cents(l.kalshiMid)}`,
+    )
+    .join(",");
+  return `${head}:${shown}${legs.length > 3 ? ` 等 ${legs.length} 对` : ""}`;
+}
+
+const kalshiPairingProbe: Probe = {
+  id: "kalshi-pairing",
+  group: "kalshi",
+  label: "Kalshi × Polymarket · 事件配对与价差(门 C)",
+  needs: ["kalshiEvents"],
+  soft: true,
+  async run(c) {
+    const started = Date.now();
+    const top = await readTopMarkets({ maxPages: KALSHI_PAIR_PM_PAGES });
+    if (top.rows.length === 0) {
+      c.warn(
+        "pm_top_empty",
+        `Polymarket 全市场快照没读到${top.error ? `(${top.error})` : ""},没法配对`,
+      );
+      return;
+    }
+    const pm = pmEventsFromRows(top.rows);
+    const kalshi = c.fx.kalshiEvents!;
+    const pairs = pairEvents(pm, kalshi);
+    const rank = new Map(pm.map((e, i) => [e.key, i]));
+    const rankOf = (p: Paired<PmEvent, KalshiEvent>) => rank.get(p.a.key) ?? pm.length;
+    const inTop = (n: number) => pairs.filter((p) => rankOf(p) < n).length;
+    c.info(
+      `Polymarket 前 ${top.rows.length} 个市场(${top.pages} 页)分属 ${pm.length} 个事件(不含短周期盘、停止接单的);` +
+        `Kalshi 开着的事件 ${kalshi.length} 个。标题配上 ${pairs.length} 对(相似度 ≥0.5、领先第二名 ≥0.05),` +
+        `其中 ≥0.7 的 ${pairs.filter((p) => p.score >= 0.7).length} 对;` +
+        `成交前 50 的事件配上 ${inTop(50)} 个,前 200 的 ${inTop(200)} 个`,
+    );
+    if (pairs.length > 0) {
+      c.info(`配上的 Kalshi 事件按分类:${countTop(pairs, (p) => p.b.category ?? "—", 12)}`);
+    }
+    const missed = pm.filter((e) => !pairs.some((p) => p.a.key === e.key)).slice(0, 12);
+    if (missed.length > 0) {
+      c.info(`成交靠前、没配上的:${missed.map((e) => `「${clip(e.title, 36)}」`).join("、")}`);
+    }
+
+    const deep = [...pairs].sort((x, y) => rankOf(x) - rankOf(y)).slice(0, KALSHI_PAIR_DEEP);
+    const marketsBy = new Map<string, KalshiMarket[]>();
+    let asked = 0;
+    let got = 0;
+    let foreign = 0;
+    let noNested = 0;
+    const batchErrors: string[] = [];
+    for (let i = 0; i < deep.length; i += KALSHI_PAIR_BATCH) {
+      const tickers = deep.slice(i, i + KALSHI_PAIR_BATCH).map((p) => p.b.eventTicker);
+      asked += tickers.length;
+      try {
+        const r = await fetchKalshiEventsByTicker(tickers);
+        foreign += r.foreign;
+        for (const e of r.events) {
+          got++;
+          if (e.markets) marketsBy.set(e.event.eventTicker, e.markets);
+          else noNested++;
+        }
+      } catch (e) {
+        batchErrors.push(errorMessage(e));
+      }
+    }
+    let oneByOne = 0;
+    for (const p of deep) {
+      if (marketsBy.has(p.b.eventTicker)) continue;
+      if (Date.now() - started > KALSHI_PAIR_BUDGET_MS) break;
+      try {
+        marketsBy.set(p.b.eventTicker, (await fetchKalshiMarkets(p.b.eventTicker)).markets);
+        oneByOne++;
+      } catch {
+        // 请求层已经记了这次交换;这一对不比
+      }
+    }
+    if (deep.length > 0) {
+      c.info(
+        `按票号一批读(tickers=…&with_nested_markets=true):问了 ${asked} 个,回了 ${got} 个所问的` +
+          `${foreign > 0 ? `、${foreign} 个没问的` : ""}${noNested > 0 ? `,${noNested} 个没带 markets` : ""}` +
+          `${batchErrors.length > 0 ? `,出错 ${batchErrors.join(" / ")}` : ""};逐个补读 ${oneByOne} 个`,
+      );
+    }
+
+    const legPairs: LegPair[] = [];
+    const lines: string[] = [];
+    let eventsWithLegs = 0;
+    for (const p of deep) {
+      const markets = marketsBy.get(p.b.eventTicker);
+      if (!markets) continue;
+      const legs = pairLegs(p.a, p.b, markets, p.score);
+      if (legs.length > 0) eventsWithLegs++;
+      legPairs.push(...legs);
+      if (lines.length < KALSHI_PAIR_SAMPLES) lines.push(sampleLine(p, legs, markets.length));
+    }
+    if (deep.length > 0) {
+      c.info(
+        `前 ${deep.length} 对事件里 ${eventsWithLegs} 对配到了结果,共 ${legPairs.length} 对结果。` +
+          `${gapLine("两边都有价的", gapStats(legPairs))}。` +
+          `${gapLine("两边都有买一卖一的", gapStats(legPairs.filter((l) => l.bothTwoSided)))}`,
+      );
+    }
+    for (const line of lines) c.info(line);
+  },
+};
+
 /** 跑的顺序:先跑取夹具的(成交流、榜单、大赢家、涨跌盘),再跑依赖它们的。 */
 export const PROBES: Probe[] = [
   tradesProbe,
@@ -2144,6 +2476,11 @@ export const PROBES: Probe[] = [
   rpcProbe,
   supplyProbe,
   changelogProbe,
+  kalshiStatusProbe,
+  kalshiAltHostProbe,
+  kalshiEventsProbe,
+  kalshiMarketsProbe,
+  kalshiPairingProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

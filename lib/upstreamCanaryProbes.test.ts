@@ -272,6 +272,83 @@ function gammaRoute(url: URL): unknown {
   return keyset ? { [kind]: rows, ...(next ? { next_cursor: next } : {}) } : rows;
 }
 
+// Kalshi(门 C 的探针):两页开着的事件,其中两个和全市场快照里的「Top event 7 / 12」
+// 同名;按票号一批读时嵌着市场。字段按 2026-11 的官方 OpenAPI:价格是美元字符串,
+// 张数是定点字符串。
+const KALSHI_EVENTS = [
+  {
+    event_ticker: "KXTOP-7",
+    series_ticker: "KXTOP",
+    title: "Top event 7",
+    sub_title: "This week",
+    mutually_exclusive: false,
+    collateral_return_type: "",
+    category: "Politics",
+    strike_date: null,
+  },
+  {
+    event_ticker: "KXTOP-12",
+    series_ticker: "KXTOP",
+    title: "Top event 12",
+    sub_title: "This week",
+    mutually_exclusive: false,
+    collateral_return_type: "",
+    category: "Politics",
+    strike_date: null,
+  },
+  {
+    event_ticker: "KXRAINNYC-26NOV",
+    series_ticker: "KXRAINNYC",
+    title: "Rain in NYC this month?",
+    sub_title: "In Nov 2026",
+    mutually_exclusive: true,
+    collateral_return_type: "MECNET",
+    category: "Climate and Weather",
+    strike_date: iso(NOW + 10 * 86_400),
+  },
+];
+const kalshiMarket = (event: string) => ({
+  ticker: `${event}-YES`,
+  event_ticker: event,
+  market_type: "binary",
+  title: "Top market?",
+  yes_sub_title: "Top market",
+  no_sub_title: "Not top market",
+  status: "active",
+  close_time: iso(NOW + 5 * 86_400),
+  yes_bid_dollars: "0.5300",
+  yes_ask_dollars: "0.5500",
+  last_price_dollars: "0.5400",
+  volume_24h_fp: "1200.00",
+  open_interest_fp: "5000.00",
+});
+
+function kalshiRoute(url: URL): unknown {
+  const p = url.pathname.replace(/^\/trade-api\/v2/, "");
+  const q = url.searchParams;
+  if (p === "/exchange/status") return { exchange_active: true, trading_active: true };
+  if (p === "/events") {
+    const tickers = q.get("tickers");
+    if (tickers) {
+      const want = tickers.split(",");
+      return {
+        events: KALSHI_EVENTS.filter((e) => want.includes(e.event_ticker)).map((e) => ({
+          ...e,
+          markets: [kalshiMarket(e.event_ticker)],
+        })),
+        cursor: "",
+      };
+    }
+    if (q.get("cursor") === "k-p2") return { events: KALSHI_EVENTS.slice(2), cursor: "" };
+    return { events: KALSHI_EVENTS.slice(0, 2), cursor: "k-p2", milestones: [] };
+  }
+  if (p === "/markets") {
+    const ev = q.get("event_ticker");
+    return { markets: ev ? [kalshiMarket(ev)] : [], cursor: "" };
+  }
+  return undefined;
+}
+
 function route(url: URL, init?: RequestInit): unknown {
   const q = url.searchParams;
   const p = url.pathname;
@@ -413,6 +490,9 @@ function route(url: URL, init?: RequestInit): unknown {
       break;
     case "gamma-api.polymarket.com":
       return gammaRoute(url);
+    case "external-api.kalshi.com":
+    case "api.elections.kalshi.com":
+      return kalshiRoute(url);
     case "clob.polymarket.com":
       if (p === "/prices-history") {
         return { history: [{ t: NOW - 3_600, p: 0.6 }, { t: NOW - 1_800, p: 0.61 }] };
@@ -989,6 +1069,69 @@ describe("the WebSocket probe", () => {
       }),
     );
     expect(p.findings.map((f) => f.code)).toEqual(["ws_book_shape"]);
+  });
+});
+
+describe("Kalshi(门 C:连不连得上、字段、和 Polymarket 配对)", () => {
+  const kalshiOnly = PROBES.filter((p) => p.group === "kalshi");
+  const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
+    (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
+
+  it("reads status, both pages of open events, one event's markets, and pairs by title", async () => {
+    const run = await runCanary({ fetch: fakeFetch, probes: kalshiOnly, gapMs: 0 });
+    const byId = new Map(run.probes.map((p) => [p.id, p]));
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([
+      ["kalshi-status", "pass"],
+      ["kalshi-alt-host", "pass"],
+      ["kalshi-events", "pass"],
+      ["kalshi-markets", "pass"],
+      ["kalshi-pairing", "pass"],
+    ]);
+    expect(infos(byId.get("kalshi-status"))).toEqual(["exchange_active true,trading_active true"]);
+    const events = infos(byId.get("kalshi-events"));
+    expect(events[0]).toBe("响应头:没有限额、缓存相关的头");
+    expect(events[1]).toContain("开着的事件 3 个(2 页");
+    expect(events[1]).toContain("翻到了头");
+    expect(infos(byId.get("kalshi-markets"))[0]).toContain("价格是美元字符串,张数是定点字符串");
+    const pairing = infos(byId.get("kalshi-pairing"));
+    // 「Top event 7 / 12」两对;快照里 Top market 是 54¢/56¢,Kalshi 53¢/55¢:差 1 个百分点。
+    expect(pairing[0]).toContain("标题配上 2 对");
+    expect(pairing.join("\n")).toContain("问了 2 个,回了 2 个所问的;逐个补读 0 个");
+    expect(pairing.join("\n")).toContain("两边都有买一卖一的 2 对:价差绝对值中位 1.0 个百分点,≤5 个百分点 2(100%)");
+    expect(pairing.some((l) => l.startsWith("PM「Top event 7」") && l.includes("KXTOP-7"))).toBe(true);
+  });
+
+  it("fails status and events when Kalshi refuses, and skips what needs their fixtures", async () => {
+    const refused = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host.endsWith("kalshi.com")) return json({ error: "forbidden" }, 403);
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    const run = await runCanary({ fetch: refused, probes: kalshiOnly, gapMs: 0 });
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([
+      ["kalshi-status", "fail"],
+      // 旧主机只是看看:答不上来是提醒
+      ["kalshi-alt-host", "warn"],
+      ["kalshi-events", "fail"],
+      ["kalshi-markets", "skip"],
+      ["kalshi-pairing", "skip"],
+    ]);
+  });
+
+  it("fails the markets probe when no price field is in either spelling", async () => {
+    const noPrice = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host === "external-api.kalshi.com" && url.pathname.endsWith("/markets")) {
+        const { yes_bid_dollars: _a, yes_ask_dollars: _b, last_price_dollars: _c, ...rest } =
+          kalshiMarket("KXTOP-7");
+        return json({ markets: [rest], cursor: "" });
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    const run = await runCanary({ fetch: noPrice, probes: kalshiOnly.slice(0, 4), gapMs: 0 });
+    const markets = run.probes.find((p) => p.id === "kalshi-markets")!;
+    expect(markets.status).toBe("fail");
+    expect(markets.findings.map((f) => f.code)).toContain("kalshi_price_fields");
   });
 });
 
