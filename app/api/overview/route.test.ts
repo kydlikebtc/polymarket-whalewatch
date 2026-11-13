@@ -113,6 +113,7 @@ describe("GET /api/overview", () => {
         vol24: 95_000,
         oi: null,
         vol24Ref: null,
+        week: null,
       },
     ]);
     expect(body.calendar.items).toHaveLength(2);

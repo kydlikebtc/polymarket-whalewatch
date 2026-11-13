@@ -47,6 +47,20 @@ export interface Mover {
   vol24: number | null;
   /** 这段时间里:true 没有读到大单,false 有,null 判断不了(只有 1 小时和 24 小时判断)。 */
   quiet: boolean | null;
+  /**
+   * 近 24 小时的小走势(图表化 V7):服务端排的榜才有(lib/overview.ts 补);「只看自选」在
+   * 浏览器里排的没有(自选不发给服务器,没处去取)。null 是读数不到两个点。
+   */
+  path?: MiniPath | null;
+}
+
+/**
+ * 一条小走势:points[0] 落在横轴第 from 格;null 是没读到(断开)。价格是 ×10,000 的整数
+ * (同总表的迷你走势)。
+ */
+export interface MiniPath {
+  from: number;
+  points: (number | null)[];
 }
 
 export interface SurgeRow {

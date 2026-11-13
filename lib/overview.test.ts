@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
+import { BOARD_SPARK_SLOTS, BOARD_SPARK_STEP_SEC } from "./marketsBoard";
 import {
   buildOverview,
+  miniPath,
+  moverPath,
   overviewFromSource,
+  readCategoryWeek,
   readOverviewSource,
 } from "./overview";
 import {
   CALENDAR_ITEMS,
   HOME_TOP_ROWS,
   KPI_REF_TOLERANCE_SEC,
+  MOVER_PATH_HOURS,
   MOVER_QUIET_MAX_LAG_SEC,
   MOVER_QUIET_MIN_HOURS,
   MOVERS_PER_WINDOW,
@@ -647,6 +652,14 @@ describe("buildOverview:品类资金分布", () => {
     catRef(db, ref, "Sports", "NBA", 250_000);
     catRef(db, ref, "Sports", "NFL", 150_000);
     catRef(db, ref, "", "", 60_000);
+    // 近 7 天的线:24 小时前那个整点落在第 at 格,最后补这一轮的数。
+    const sparkStart =
+      H12 + HOUR_SEC - BOARD_SPARK_SLOTS * BOARD_SPARK_STEP_SEC;
+    const at = Math.floor((ref - sparkStart) / BOARD_SPARK_STEP_SEC);
+    const week = (then: number, now: number) => ({
+      from: at,
+      points: [then, ...new Array(BOARD_SPARK_SLOTS - 1 - at).fill(null), now],
+    });
     expect(buildOverview(db, NOW).categories).toEqual({
       refAt: ref,
       rows: [
@@ -656,6 +669,7 @@ describe("buildOverview:品类资金分布", () => {
           vol24: 500_000,
           oi: 1_000_000,
           vol24Ref: 400_000,
+          week: week(400_000, 500_000),
         },
         {
           category: "Sports",
@@ -663,17 +677,120 @@ describe("buildOverview:品类资金分布", () => {
           vol24: 400_000,
           oi: 500_000,
           vol24Ref: 400_000,
+          week: week(400_000, 400_000),
         },
-        { category: "", markets: 1, vol24: 50_000, oi: null, vol24Ref: 60_000 },
+        {
+          category: "",
+          markets: 1,
+          vol24: 50_000,
+          oi: null,
+          vol24Ref: 60_000,
+          week: week(60_000, 50_000),
+        },
+        // 7 天里没拍到过:只有这一轮一个点,不画。
         {
           category: "Crypto",
           markets: 1,
           vol24: 500,
           oi: null,
           vol24Ref: null,
+          week: null,
         },
       ],
     });
+  });
+
+  it("近 7 天的线:每 4 小时一格取最后一个整点,二级品类加起来;窗口外的、没有成交读数的不算", () => {
+    const db = openDb(":memory:");
+    const start = H12 + HOUR_SEC - BOARD_SPARK_SLOTS * BOARD_SPARK_STEP_SEC;
+    catRef(db, start - HOUR_SEC, "Politics", "", 999); // 窗口以前
+    catRef(db, start, "Politics", "", 100);
+    catRef(db, start + HOUR_SEC, "Politics", "", 110);
+    catRef(db, start + 3 * HOUR_SEC, "Politics", "", 130); // 第 0 格最后一个整点
+    catRef(db, start + 3 * HOUR_SEC, "Politics", "US", 20);
+    catRef(db, start + BOARD_SPARK_STEP_SEC, "Politics", "", null); // 没有读数
+    catRef(db, start + 2 * BOARD_SPARK_STEP_SEC, "Sports", "NBA", 70);
+    catRef(db, H12 + HOUR_SEC, "Sports", "NBA", 999); // 窗口以后
+    const week = readCategoryWeek(db, start);
+    const politics = new Array(BOARD_SPARK_SLOTS).fill(null);
+    politics[0] = 150;
+    const sports = new Array(BOARD_SPARK_SLOTS).fill(null);
+    sports[2] = 70;
+    expect(Object.fromEntries(week)).toEqual({
+      Politics: politics,
+      Sports: sports,
+    });
+  });
+
+  it("小走势不到两个点不画;从第一个有读数的格起", () => {
+    expect(miniPath([null, null], null)).toBeNull();
+    expect(miniPath([null, 5], null)).toBeNull();
+    expect(miniPath([null, null], 7)).toBeNull();
+    expect(miniPath([null, 5, null], 7)).toEqual({
+      from: 1,
+      points: [5, null, 7],
+    });
+    expect(miniPath([3, 5], null)).toEqual({ from: 0, points: [3, 5, null] });
+  });
+});
+
+describe("buildOverview:异动榜的小走势", () => {
+  it("近 24 个整点小时的收盘加现价;没有小时线的、只有现价的没有线;同一个市场几个窗口共用一份", () => {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    market(db, 1, { ch1h: 0.09, ch24h: 0.09, price: 0.6 });
+    market(db, 2, { ch1h: -0.08, ch24h: -0.08, price: 0.3 });
+    market(db, 3, { ch1h: 0.07, ch24h: 0.07 });
+    const bar = (id: number, ts: number, c: number | null) =>
+      db
+        .prepare(
+          `INSERT INTO series_market_1h (market_id, ts, o, h, l, c, vol, liq, spread, oi, n)
+           VALUES (?, ?, NULL, NULL, NULL, ?, NULL, NULL, NULL, NULL, 12)`,
+        )
+        .run(id, ts, c);
+    const first = H12 - MOVER_PATH_HOURS * HOUR_SEC;
+    bar(1, first - HOUR_SEC, 1000); // 窗口以前
+    bar(1, first, 5000);
+    bar(1, first + 5 * HOUR_SEC, null); // 没有收盘价
+    bar(1, H12 - HOUR_SEC, 5500);
+    bar(2, H12 - 3 * HOUR_SEC, 4000);
+    const o = buildOverview(db, NOW);
+    const path1 = [
+      5000,
+      ...new Array(MOVER_PATH_HOURS - 2).fill(null),
+      5500,
+      6000,
+    ];
+    expect(o.movers["1h"]?.map((m) => [m.conditionId, m.path])).toEqual([
+      [cid(1), { from: 0, points: path1 }],
+      [
+        cid(2),
+        { from: MOVER_PATH_HOURS - 3, points: [4000, null, null, 3000] },
+      ],
+      [cid(3), null],
+    ]);
+    expect(o.movers["24h"]?.[0].path).toEqual({ from: 0, points: path1 });
+  });
+
+  it("走势的格子:读数所在小时往回 24 格,不在整点上的行不算", () => {
+    const hour = H12;
+    const first = hour - MOVER_PATH_HOURS * HOUR_SEC;
+    expect(
+      moverPath(
+        [
+          { ts: first + 30, c: 1 },
+          { ts: first + HOUR_SEC, c: 2 },
+          { ts: hour, c: 3 }, // 这一小时还没卷:不该有,有也不算
+        ],
+        hour,
+        0.0004,
+      ),
+    ).toEqual({
+      from: 1,
+      points: [2, ...new Array(MOVER_PATH_HOURS - 2).fill(null), 4],
+    });
+    expect(moverPath([], hour, 0.5)).toBeNull();
+    expect(moverPath([{ ts: first, c: 2 }], hour, null)).toBeNull();
   });
 });
 

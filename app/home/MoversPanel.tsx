@@ -4,13 +4,18 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   FLAT_PRICE_DIFF,
+  MOVER_PATH_HOURS,
   MOVER_QUIET_MIN_HOURS,
   MOVERS_PER_WINDOW,
+  SURGE_DAYS,
   SURGE_MIN_VOL24_USD,
   SURGE_ROWS,
   type MoverWindow,
 } from "../../lib/overviewRules";
 import type { FilterWindow } from "../../lib/siteFilterRules";
+import { AmountBar, SignedBar } from "../charts/Bars";
+import { maxAbsOf } from "../charts/barGeometry";
+import { Sparkline } from "../charts/Sparkline";
 import { centsChange, priceCents, timesText, usdShort } from "../format";
 import { useLang } from "../i18n";
 import { namedOutcome, Toned } from "../markets/marketColumns";
@@ -24,6 +29,16 @@ import { Panel, PanelEmpty } from "./Panel";
 //         7 日);5 分和 30 分比筛选条上最短的还短,是这一栏自己的,点了只改这一栏。
 //         全局的时间窗一换,这一栏回到跟着它走。
 //   放量:24h 成交是 7 日日均的几倍。它的口径是固定的,不跟时间窗走。
+//
+// 图表化 V7(2026-11-13):异动榜每行的涨跌下面一根以 0 为轴的正负条(这张榜里变得最多的
+// 那个最长),名字右边一条近 24 小时的价格小走势(服务端排的榜才有:「只看自选」是浏览器
+// 自己排的,没处去取,不画这一列);放量榜的倍数下面一根灰条,刻度固定 0–7×(7× 是 7 天的
+// 成交全在这 24 小时里),换一批市场条也不重新伸缩。
+
+/** 小走势的纵轴至少撑开 2¢:几乎不动的市场画出来是平的,不是放大的锯齿。 */
+const PATH_MIN_RANGE = 200;
+/** 小走势首尾差不到 0.5¢ 是灰的(同榜上的持平线)。 */
+const PATH_FLAT = Math.round(FLAT_PRICE_DIFF * 10_000);
 
 type Tab = "movers" | "surge";
 type ShortWindow = "5m" | "30m";
@@ -130,6 +145,9 @@ export function MoversPanel({
     namedOutcome(outcome0)
       ? `${namedOutcome(outcome0)} ${priceCents(p)}`
       : priceCents(p);
+  // 服务端排的榜每行都带 path(没有线是 null);浏览器自己排的没有这个字段。
+  const withPaths = (list ?? []).some((m) => m.path !== undefined);
+  const chMax = maxAbsOf((list ?? []).map((m) => m.ch));
 
   return (
     <Panel
@@ -171,6 +189,11 @@ export function MoversPanel({
                 "「无大单」只在 1 小时和 24 小时标：那段时间里本站没有读到这个市场单笔 $2,000 以上的主动成交。它不跟筛选条上的最小金额走。没有标的不等于有大单，也可能是本站那段时间没有读全。",
               )}
             </p>
+            <p>
+              {t(
+                "涨跌下面的条以 0 为轴，往右绿是涨、往左红是跌，这张榜里变得最多的那个最长。名字右边的小走势不管选哪个时间窗都是近 24 小时：每个整点的收盘价，最后一个点是现价，只看形状。「只看自选」的时候不画小走势：自选的市场不发给服务器。",
+              )}
+            </p>
           </>
         ) : (
           <>
@@ -193,6 +216,11 @@ export function MoversPanel({
                 : t(
                     "最大是 7.0×：7 天的成交全在这 24 小时里。放量榜不跟筛选条上的时间窗和最小金额走，只跟品类和自选走。",
                   )}
+            </p>
+            <p>
+              {t(
+                "倍数下面的灰条刻度固定，满格是 7.0×，换一批市场也不重新伸缩。",
+              )}
             </p>
           </>
         )
@@ -242,7 +270,10 @@ export function MoversPanel({
             aria-label={t("{win}异动榜", { win: winLabel[win] })}
           >
             {(list ?? []).map((m, i) => (
-              <li key={m.conditionId} className="mv-row">
+              <li
+                key={m.conditionId}
+                className={withPaths ? "mv-row mv-row--spark" : "mv-row"}
+              >
                 <span className="mv-row__rank">{i + 1}</span>
                 <div className="mv-row__main">
                   <a
@@ -265,6 +296,25 @@ export function MoversPanel({
                     ) : null}
                   </div>
                 </div>
+                {withPaths ? (
+                  <span
+                    className="mv-row__spark"
+                    title={t(
+                      "近 24 小时的价格：每个整点的收盘，最后一个点是现价。涨了是绿线、跌了是红线；没读到的整点断开。",
+                    )}
+                  >
+                    <Sparkline
+                      points={m.path?.points ?? null}
+                      from={m.path?.from}
+                      total={MOVER_PATH_HOURS + 1}
+                      width={64}
+                      height={24}
+                      minRange={PATH_MIN_RANGE}
+                      flatWithin={PATH_FLAT}
+                      label={t("近 24 小时价格走势")}
+                    />
+                  </span>
+                ) : null}
                 <div className="mv-row__nums">
                   <span className="mv-row__ch">
                     <Toned
@@ -273,6 +323,7 @@ export function MoversPanel({
                       text={centsChange(m.ch)}
                     />
                   </span>
+                  <SignedBar value={m.ch} maxAbs={chMax} />
                   <span className="mv-row__price">
                     {price(m.outcome0, m.price)}
                   </span>
@@ -314,6 +365,7 @@ export function MoversPanel({
                 >
                   {timesText(s.ratio)}
                 </span>
+                <AmountBar value={s.ratio} max={SURGE_DAYS} />
                 <span className="mv-row__price">
                   {price(s.outcome0, s.price)}
                 </span>

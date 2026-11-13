@@ -4934,6 +4934,31 @@ body:has(.ds-main--wide) {
   font-weight: 500;
   white-space: nowrap;
 }
+/* 图表化 V7:异动榜名字右边一条近 24 小时的小走势(服务端排的榜才有这一列),涨跌和放量
+   倍数下面一根 4px 的细条(以 0 为轴的正负条、灰的倍数条),宽度固定,一张榜里条和条能比。 */
+.mv-row--spark {
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+}
+.mv-row__spark {
+  align-self: center;
+  line-height: 0;
+}
+.mv-row__nums > .cell-bar,
+.mv-row__nums > .cell-dbar {
+  width: 64px;
+  min-width: 0;
+  height: 4px;
+  margin: 1px 0;
+}
+/* 最窄的手机上市场名只剩一百来像素宽:小走势让给名字,条留着。 */
+@media (max-width: 360px) {
+  .mv-row--spark {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+  }
+  .mv-row__spark {
+    display: none;
+  }
+}
 /* 现价前面可能带结果名(不是 Yes 的时候):名字长了在空格处换行,不把市场名挤没。 */
 .mv-row__price {
   max-width: 132px;
@@ -5011,6 +5036,12 @@ body:has(.ds-main--wide) {
 .cat-table tbody tr[data-picked="1"],
 .cat-table tbody tr[data-picked="1"]:hover {
   background: var(--ww-link-bg-active);
+}
+/* 近 7 天(图表化 V7):灰的小走势,和数一样靠右;单元格不再加高。 */
+.cat-table td.cat-table__week {
+  padding-top: 6px;
+  padding-bottom: 0;
+  line-height: 0;
 }
 .cat-table__n {
   margin-left: 6px;

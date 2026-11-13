@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Bars and small trends in the home lists (「榜单小图」)
+
+Item V7 of the charting plan: the three lists under the trend chart get small marks, so a move or a surge can be
+compared at a glance. Display only: every number, ranking and definition stays as it was.
+
+- **Movers.** Each change gets a bar under it, centred on 0 (green to the right, red to the left), scaled to the
+  largest move in that list. Right of the name is the market's price over the last 24 hours: the close of each
+  clock hour plus the current price, green or red by its own start and end, broken where an hour was not read. It
+  is the same 24 hours whatever window is picked. Lists ranked in the browser for "Watchlist only" have no trend,
+  because the watchlist never reaches the server; the narrowest phones (under 360px) leave it out for the names.
+- **Surge.** A grey bar under each multiple on a fixed scale: a full bar is 7.0×, the most a 24-hour volume can be
+  against its own 7-day average, so the bars never rescale between sets of markets.
+- **Money by category.** A new 7-day column: the category's 24-hour volume every 4 hours (the last whole hour
+  captured in each), ending at the current round's figure, drawn as a grey line.
+- The same movers panel on the category pages gets the same marks. `/api/overview` gains `path` on each mover and
+  `week` on each category row (about 3 KB more gzipped); `Sparkline` gains a neutral grey tone for amounts. The user
+  guide and docs explain how to read them.
+
 ### 2026-11-13 — A site-wide trend chart on the home page (「全站走势」)
 
 Item V6 of the charting plan: the home page gets its first full-size chart, under the figures and beside the heat

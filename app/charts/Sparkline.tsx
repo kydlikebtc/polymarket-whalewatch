@@ -5,7 +5,8 @@ import { sparkGeometry } from "./sparkGeometry";
 //
 // 颜色跟着「窗口里最后一个读数比第一个读数高还是低」走:高了绿、低了红、差得不到
 // flatWithin 就是灰。它说的是这条线自己的首尾,不是哪一列的涨跌数(记录不满一个窗口的
-// 市场,线的起点比窗口的起点晚)。没有无障碍说明的图读屏读不出来,所以 label 必给。
+// 市场,线的起点比窗口的起点晚)。金额这种没有方向的读数(成交)给 tone="neutral",一直是
+// 灰的。没有无障碍说明的图读屏读不出来,所以 label 必给。
 
 export function Sparkline({
   points,
@@ -15,6 +16,7 @@ export function Sparkline({
   height = 26,
   minRange,
   flatWithin = 0,
+  tone = "auto",
   label,
 }: {
   /** 读数;null 是缺口(画成断开)。整个是 null 就是没有走势可画。 */
@@ -29,6 +31,8 @@ export function Sparkline({
   minRange?: number;
   /** 首尾差得不到这么多算持平(灰)。 */
   flatWithin?: number;
+  /** auto:涨绿跌红;neutral:一直是灰的(金额没有方向)。 */
+  tone?: "auto" | "neutral";
   /** 给读屏的一句话(已经过 t())。 */
   label: string;
 }) {
@@ -38,7 +42,10 @@ export function Sparkline({
   if (!g || !g.last || g.firstValue == null || g.lastValue == null) {
     return <span className="faint">{DASH}</span>;
   }
-  const color = TONE_COLOR[toneOf(g.lastValue - g.firstValue, flatWithin)];
+  const color =
+    tone === "neutral"
+      ? TONE_COLOR.flat
+      : TONE_COLOR[toneOf(g.lastValue - g.firstValue, flatWithin)];
   return (
     <svg
       className="spark"

@@ -5,6 +5,7 @@ import {
   categoryCounts,
   isDefaultRow,
   type CategoryCount,
+  type MiniPath,
   type Mover,
   type OverviewCalendar,
   type SurgeRow,
@@ -13,6 +14,8 @@ import type { DB } from "./db";
 import { DEFAULT_MOVE_MIN_USD, DEFAULT_MOVE_WINDOW } from "./holdingsRules";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import {
+  BOARD_SPARK_SLOTS,
+  BOARD_SPARK_STEP_SEC,
   buildMarketsBoard,
   fillSparks,
   type BoardRow,
@@ -21,6 +24,7 @@ import {
 import {
   FLAT_PRICE_DIFF,
   KPI_REF_TOLERANCE_SEC,
+  MOVER_PATH_HOURS,
   type MoverWindow,
   type SnapshotWindow,
 } from "./overviewRules";
@@ -38,6 +42,7 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 
 export type {
   CalendarItem,
+  MiniPath,
   Mover,
   OverviewCalendar,
   SurgeRow,
@@ -58,6 +63,9 @@ export type {
 //   - 未来 24 小时(G25 的预览):要截止的市场和要开赛的比赛,按事件归并;还有几个市场
 //     在挑战期、几个被质疑。
 //   - 总表的头 50 行(G2 的预览,带迷你走势);热力图预览(G6)画的也是这几十行。
+//   - 小走势(图表化 V7,2026-11-13):异动榜每行近 24 小时的价格(每个整点小时的收盘,
+//     series_market_1h,再加现价),品类资金分布每行近 7 天的 24h 成交(每 4 小时取最后一个
+//     整点拍下的合计,series_cat_1h,再加这一轮的数)。只画形状,没读到的格断开。
 //
 // 全部读本地表,零上游:行情快照(market_latest、series_market_5m)、分品类合计
 // (series_cat_1h)、全站读数(series_global)、大单小时桶(series_flow_1h、
@@ -133,6 +141,11 @@ export interface CategoryShare {
   oi: number | null;
   /** 24 小时前那个整点这个品类的 24h 成交;没有是 null。 */
   vol24Ref: number | null;
+  /**
+   * 近 7 天的 24h 成交(图表化 V7):每 4 小时一格(格子同总表的迷你走势,sparkSlots 格),
+   * 取格子里最后一个整点拍下的合计,最后再加这一轮的 vol24;整美元。不到两个点是 null。
+   */
+  week: MiniPath | null;
 }
 
 export interface Overview {
@@ -303,22 +316,78 @@ export function readSweepRows(db: DB, asOf: number): LatestForCat[] {
     .all(Math.max(sweep?.ts ?? 0, asOf - LATEST_FRESH_SEC)) as LatestForCat[];
 }
 
+/**
+ * 每个一级品类近 7 天的 24h 成交:格子同总表的迷你走势(sparkStart 起 BOARD_SPARK_SLOTS 格,
+ * 每格 4 小时),每格取落在里面最后一个整点拍下的合计(各二级品类加起来)。没拍到的格是 null。
+ */
+export function readCategoryWeek(
+  db: DB,
+  sparkStart: number,
+): Map<string, (number | null)[]> {
+  const rows = db
+    .prepare(
+      `SELECT ts, category, SUM(vol24) AS v, COUNT(vol24) AS k
+         FROM series_cat_1h
+        WHERE ts >= ? AND ts < ?
+        GROUP BY ts, category
+        ORDER BY ts`,
+    )
+    .all(sparkStart, sparkStart + BOARD_SPARK_SLOTS * BOARD_SPARK_STEP_SEC) as {
+    ts: number;
+    category: string;
+    v: number | null;
+    k: number;
+  }[];
+  const out = new Map<string, (number | null)[]>();
+  for (const r of rows) {
+    if (r.k === 0 || r.v == null) continue;
+    const i = Math.floor((r.ts - sparkStart) / BOARD_SPARK_STEP_SEC);
+    if (i < 0 || i >= BOARD_SPARK_SLOTS) continue;
+    let slots = out.get(r.category);
+    if (!slots) {
+      slots = new Array(BOARD_SPARK_SLOTS).fill(null);
+      out.set(r.category, slots);
+    }
+    // 按时刻排好了:同一格里后拍的盖掉先拍的。
+    slots[i] = Math.round(r.v);
+  }
+  return out;
+}
+
+/** 一条小走势:slots 是格子里的读数,last 是最后补的那一个点;不到两个点是 null。 */
+export function miniPath(
+  slots: readonly (number | null)[],
+  last: number | null,
+): MiniPath | null {
+  const all = [...slots, last];
+  const from = all.findIndex((v) => v != null);
+  if (from === -1) return null;
+  const points = all.slice(from);
+  return points.filter((v) => v != null).length >= 2 ? { from, points } : null;
+}
+
 function buildCategories(
   sweepRows: LatestForCat[],
   ref: ReturnType<typeof readCategoryRef>,
+  week: Map<string, (number | null)[]>,
 ): Overview["categories"] {
   // 只看一级品类(整点拍的那一份分到二级,读参照的时候按一级加起来)。
   const totals = categoryTotals(
     sweepRows.map((r) => ({ ...r, subcategory: null })),
   );
+  const empty: (number | null)[] = new Array(BOARD_SPARK_SLOTS).fill(null);
   const rows: CategoryShare[] = totals
-    .map((t) => ({
-      category: t.category,
-      markets: t.markets,
-      vol24: t.vol24 == null ? null : Math.round(t.vol24),
-      oi: t.oi == null ? null : Math.round(t.oi),
-      vol24Ref: ref ? (ref.byCategory.get(t.category) ?? null) : null,
-    }))
+    .map((t) => {
+      const vol24 = t.vol24 == null ? null : Math.round(t.vol24);
+      return {
+        category: t.category,
+        markets: t.markets,
+        vol24,
+        oi: t.oi == null ? null : Math.round(t.oi),
+        vol24Ref: ref ? (ref.byCategory.get(t.category) ?? null) : null,
+        week: miniPath(week.get(t.category) ?? empty, vol24),
+      };
+    })
     .sort(
       (a, b) =>
         (b.vol24 ?? -1) - (a.vol24 ?? -1) ||
@@ -344,6 +413,11 @@ export interface OverviewSource {
   trend: HomeKpiTrend;
   categories: Overview["categories"];
   filterCats: CategoryCount[];
+  /**
+   * 异动榜的小走势,按 conditionId 记:overviewFromSource 排到哪个市场才读它,同一份再排
+   * 别的品类时读过的不再读。
+   */
+  moverPaths: Map<string, MiniPath | null>;
 }
 
 /** 读库:总表的行、指标条、品类合计。nowSec 由调用方给,便于测试。 */
@@ -376,6 +450,7 @@ export function readOverviewSource(
     }),
     categories: { refAt: null, rows: [] },
     filterCats: [],
+    moverPaths: new Map(),
   };
   if (board.asOf == null || board.rows.length === 0) return src;
 
@@ -398,7 +473,11 @@ export function readOverviewSource(
   }
   // 指标条上的「未来 24 小时」数的是全站,不跟品类走。
   kpi.ending = buildCalendar(board.rows, nowSec).ending;
-  src.categories = buildCategories(sweepRows, ref);
+  src.categories = buildCategories(
+    sweepRows,
+    ref,
+    readCategoryWeek(db, board.sparkStart),
+  );
   src.filterCats = categoryCounts(board.rows.filter(isDefaultRow)).map((c) => ({
     ...c,
     vol24: Math.round(c.vol24),
@@ -426,6 +505,7 @@ export function overviewFromSource(
     lists.top.filter((r) => r.spark == null),
     board.sparkStart,
   );
+  fillMoverPaths(db, src, lists.movers);
   return {
     nowSec,
     asOf: board.asOf,
@@ -454,6 +534,65 @@ export function overviewFromSource(
     sparkStep: board.sparkStep,
     sparkSlots: board.sparkSlots,
   };
+}
+
+/**
+ * 异动榜一行的小走势:hour 以前 MOVER_PATH_HOURS 个整点小时的收盘价(bars 是这个市场那几个
+ * 小时的小时线),最后再加现价一个点。价格是 ×10,000 的整数(同总表的迷你走势)。
+ */
+export function moverPath(
+  bars: readonly { ts: number; c: number | null }[],
+  hour: number,
+  price: number | null,
+): MiniPath | null {
+  const first = hour - MOVER_PATH_HOURS * HOUR_SEC;
+  const slots: (number | null)[] = new Array(MOVER_PATH_HOURS).fill(null);
+  for (const b of bars) {
+    const i = (b.ts - first) / HOUR_SEC;
+    if (b.c != null && Number.isInteger(i) && i >= 0 && i < MOVER_PATH_HOURS) {
+      slots[i] = b.c;
+    }
+  }
+  return miniPath(slots, price == null ? null : Math.round(price * 10_000));
+}
+
+/**
+ * 给榜上的市场补小走势(就地改 Mover)。一个市场读一次它近 24 根小时线,记在 src 上:
+ * 六个时间窗的榜大多是同一批市场,换一个品类再排也不再读。
+ */
+function fillMoverPaths(
+  db: DB,
+  src: OverviewSource,
+  movers: Overview["movers"],
+): void {
+  const hour = hourOf(src.nowSec);
+  let byId: Map<string, BoardRow> | null = null;
+  const bars = db.prepare(
+    "SELECT ts, c FROM series_market_1h WHERE market_id = ? AND ts >= ? AND ts < ? ORDER BY ts",
+  );
+  for (const list of Object.values(movers)) {
+    for (const m of list ?? []) {
+      let path = src.moverPaths.get(m.conditionId);
+      if (path === undefined) {
+        byId ??= new Map(src.board.rows.map((r) => [r.conditionId, r]));
+        const row = byId.get(m.conditionId);
+        path =
+          row?.marketId == null
+            ? null
+            : moverPath(
+                bars.all(
+                  row.marketId,
+                  hour - MOVER_PATH_HOURS * HOUR_SEC,
+                  hour,
+                ) as { ts: number; c: number | null }[],
+                hour,
+                row.price,
+              );
+        src.moverPaths.set(m.conditionId, path);
+      }
+      m.path = path;
+    }
+  }
 }
 
 /** 首页仪表盘。nowSec 由调用方给,便于测试。 */
