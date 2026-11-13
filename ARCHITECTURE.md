@@ -364,6 +364,12 @@ each wallet at $100,000. Those numbers live in `holdingsRules.ts`, which imports
 prints the same values the server counts with. It is display only. Each snapshot also rewrites the day's rows
 in `smart_positions_daily`, which exists so a later decision on publishing holdings as a signal has history to
 validate against.
+`holdingsMap.ts` (2026-11-13, charting item V24) turns that aggregate into the position map at the top of `/holdings`:
+by category, one tile per market side with the side's value, cost, unrealized P&L and wallet count, grouped by the
+event's `event_category` (no row is other), the 120 largest; by wallet, the 12 wallets holding the most with their 10
+largest positions and the whole wallet's totals. It is the whole snapshot, not the page's filters, and is kept once
+per aggregate (the same array `loadHoldingsAggregate` hands back until the snapshot changes), so the categories are
+read once per snapshot. `/api/holdings` carries it as `map` (site only, not in the contract). Display only.
 `positionsBoard.ts` (2026-11-11, G21) reads the same snapshot without summing it, for the By position view of
 `/holdings` (`/api/holdings/positions`, site only, not in the contract): one row per wallet, market and side,
 from the same 3-hour row window as the board, so a wallet missed this round keeps its last rows and each such

@@ -246,4 +246,30 @@ export const DICT_HOLDINGS: Record<string, string> = {
     "challenge window {a} · challenged {b} · UMA vote {c} · checked at {time}",
   "提议不是结果：挑战期内可被质疑，战绩和结算判定都不看它；预计结算时间是上游估计。":
     "A proposal is not the outcome: it can be challenged during the window, and neither the record nor this site's settlement looks at it. The expected time is an upstream estimate.",
+  // 聪明钱仓位地图(图表化 V24)
+  聪明钱仓位地图: "Smart-money position map",
+  "聪明钱仓位地图，按品类分组": "Smart-money position map, grouped by category",
+  "聪明钱仓位地图，按钱包分组": "Smart-money position map, grouped by wallet",
+  怎么分组: "Grouping",
+  按钱包: "By wallet",
+  "市值 {v}": "Value {v}",
+  "浮盈亏 {v}（{p}）": "Unrealized {v} ({p})",
+  "{name}：画出来的这几块合计 {v}": "{name}: the tiles drawn add up to {v}",
+  "{name}：{n} 个仓合计 {v}，浮盈亏 {pnl}。点一下打开钱包档案":
+    "{name}: {n} positions worth {v}, unrealized {pnl}. Click to open the wallet dossier",
+  "下面那张表的同一张持仓快照，整张画，不跟上面的持有时长、最少钱包、结算进度和搜索走；口径也一样：一个钱包在一边的仓成本和现值都不到门槛的不算，两边差不多大的对冲仓两边都不算。":
+    "The same holdings snapshot as the table below, drawn whole: it does not follow the holding time, minimum wallets, settlement or search above. The rules are the same too: a wallet's position on one side counts only if its cost or value reaches the floor, and hedged positions of similar size on both sides count on neither.",
+  "按品类：一块是一个市场的一边（押 Yes 的聪明钱和押 No 的聪明钱各是一块），面积是这一边的现值合计，按市场所在事件的品类分组，最多画现值最大的 {n} 块。按钱包：一组是一个钱包，现值最大的 {w} 个钱包，每个画它最大的 {k} 个仓（手机上只画前 {m} 个钱包）；组的标题写着这个钱包所有仓的合计和浮盈亏，点标题打开钱包档案。":
+    "By category: a tile is one side of a market (smart money on Yes and on No are separate tiles), its area the side's total current value, grouped by the category of the market's event, up to the {n} largest tiles. By wallet: a group is a wallet, the {w} wallets holding the most, each with its {k} largest positions (only the first {m} wallets on a phone); the group heading gives the total and unrealized P&L of all the wallet's positions, and clicking it opens the wallet dossier.",
+  "颜色是浮盈亏 %：现值 ÷ 成本 − 1，和表里「浮盈亏」同一个成本口径（不含手续费）。绿的赚、红的亏，越多越深，到 ±{cap} 封顶；±1% 以内算持平。上色沿用热力图的规矩。":
+    "Color is unrealized P&L %: value ÷ cost − 1, on the same cost basis as the table's Unrealized P&L (before fees). Green gains, red losses, darker the larger, capped at ±{cap}; within ±1% counts as flat. The shading follows the heat map's rules.",
+  "画多少块看地方多大，块太小放不下名字的只留颜色，鼠标停上去看得到全名和数；点一块在新标签页打开市场卡。只是展示，不进信号与战绩。":
+    "How many tiles are drawn depends on the space; tiles too small for a name keep only the color, and hovering shows the full name and figures. Click a tile to open the market card in a new tab. Display only, not part of signals and track record.",
+  "面积 = 现在的市值": "Area = current value",
+  "颜色 = 浮盈亏 %": "Color = unrealized P&L %",
+  "画了 {n} 块：快照里一共 {total} 块（市场的一边）可以画，按市值从大到小。":
+    "{n} tiles drawn: the snapshot has {total} (sides of a market) to draw, largest value first.",
+  "画了 {g} 个钱包的 {n} 个仓：快照里一共 {total} 个钱包有仓，按市值从大到小。":
+    "{n} positions of {g} wallets drawn: {total} wallets hold positions in the snapshot, largest value first.",
+  "这张快照里没有算了人头的仓。": "No position in this snapshot counts.",
 };

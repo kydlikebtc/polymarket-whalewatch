@@ -1,5 +1,6 @@
 import { lookupWallets } from "../../../lib/bigWinners";
 import { openDb } from "../../../lib/db";
+import { readHoldingsMap } from "../../../lib/holdingsMap";
 import { SETTLE_FILTERS, type SettleFilter } from "../../../lib/holdingsRules";
 import { isSettling, settlementView } from "../../../lib/holdingsSettlement";
 import {
@@ -22,7 +23,8 @@ export const dynamic = "force-dynamic";
 // 拍一次(lib/smartPositions.ts)。汇总结果按「最新快照时刻 + 行数」记一份
 // (loadHoldingsAggregate,与对外的 /api/holdings-board 共用);筛选、搜索、本站
 // 读数每次现算。前列市场的 UMA 结算进度(2026-11-04)也是引擎查好存在本地的
-// (lib/holdingsSettlement.ts),这里只读表。
+// (lib/holdingsSettlement.ts),这里只读表。最上面的仓位地图(图表化 V24,lib/holdingsMap.ts)
+// 按同一份汇总记一份,不跟筛选走。
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -105,6 +107,7 @@ export async function GET(req: Request) {
       total: view.total,
       walletsInPlay: memo.walletsInPlay,
       markets,
+      map: readHoldingsMap(db, memo.markets),
     };
     return Response.json(body, {
       headers: { "Cache-Control": "public, max-age=60" },

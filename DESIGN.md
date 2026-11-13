@@ -761,6 +761,22 @@ Above the views sit two site-wide large-trade panels (`FlowPanels.tsx`, page mod
   padding under 400 px). Both tables fold into cards; the all-in P&L, ROI and official-board ranks of the pool view
   and the board volume are minor columns, off by default on a phone.
 
+## Smart-money position map (`app/holdings/HoldingsMap.tsx`)
+
+Charting item V24, at the top of the 按市场 view of `/holdings`, model `holdingsMapView.ts`, data `lib/holdingsMap.ts`.
+
+- **The heat map page's grouped treemap, with a different colour.** Area is the smart money's current value; colour
+  is unrealized P&L % (value ÷ cost − 1, the table's cost basis), drawn with `heatTone` at a cap of ±50% and a flat
+  band of ±1%: green gains, red losses, grey for flat or no cost. The legend under the map is the heat map page's
+  seven swatches with ±50% at the ends.
+- **按品类 / 按钱包 in the panel head**, component state only. By category a tile is one side of a market (Yes and No
+  holders are separate tiles), grouped by the event's category, up to the 120 largest; by wallet a group is one of the
+  12 wallets holding the most (6 under 640 px, so the heading has room for the name), with its 10 largest positions,
+  and its heading gives the whole wallet's total and P&L % and opens the dossier.
+- **The whole snapshot, not the filters.** It sits under the filter bar but follows none of 持有时长, 最少钱包, 结算进度
+  or the search, and its caveat says so; the note counts what was drawn against what the snapshot holds. Tiles open
+  the market card in a new tab, with the full name and figures in the tile's title.
+
 ## Open interest (`app/oi/`)
 
 `/oi` is the money still sitting in Polymarket, top to bottom: four figures, the site-wide trend (two charts), a table

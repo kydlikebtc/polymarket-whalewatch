@@ -8,6 +8,7 @@ import type {
   HoldingSettlement,
   SettlementOverview,
 } from "./holdingsSettlement";
+import type { HoldingsMap } from "./holdingsMap";
 import {
   FRESH_DAYS,
   HEDGE_RATIO,
@@ -642,6 +643,11 @@ export interface HoldingsResponse {
   /** 快照里至少在一个市场算了人头的钱包数。 */
   walletsInPlay: number;
   markets: HoldingsMarketRow[];
+  /**
+   * 页面最上面的聪明钱仓位地图(图表化 V24,lib/holdingsMap.ts):整张快照,不跟上面
+   * 这几个筛选走。
+   */
+  map: HoldingsMap;
   error?: string;
 }
 

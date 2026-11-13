@@ -66,6 +66,7 @@ describe("GET /api/holdings", () => {
       total: 0,
       walletsInPlay: 0,
       markets: [],
+      map: { byCat: [], byWallet: [], sides: 0, wallets: 0 },
     });
     // 结算进度也还没查过:总览照给,计数全 0。
     expect(body.settlement).toMatchObject({
@@ -151,6 +152,14 @@ describe("GET /api/holdings", () => {
     const one = await call("?min=1&q=LAKERS");
     expect(one.body.markets.map((x: any) => x.conditionId)).toEqual([M_SOLO]);
     expect(one.body).toMatchObject({ minWallets: 1, q: "LAKERS", total: 1 });
+    // 仓位地图是整张快照,不跟筛选走。
+    expect(one.body.map).toEqual(body.map);
+    expect(body.map.sides).toBeGreaterThanOrEqual(2);
+    expect(
+      body.map.byCat.flatMap((g: any) =>
+        g.tiles.map((x: any) => x.conditionId),
+      ),
+    ).toEqual(expect.arrayContaining([M_PAIR, M_SOLO]));
     // 持有时长按快照时刻算:这些仓都是快照前 1 天进的 → 刚建仓
     const fresh = await call("?hold=fresh");
     expect(fresh.body.total).toBe(1);

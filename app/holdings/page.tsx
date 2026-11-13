@@ -51,6 +51,7 @@ import {
   parseChoiceParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import { HoldingsMap } from "./HoldingsMap";
 import MovesSection from "./MovesSection";
 import PositionsSection from "./PositionsSection";
 import { SettlementMark, SettlementNote } from "./SettlementMark";
@@ -62,7 +63,8 @@ import { majorSideIndex } from "../../lib/settlementAlign";
 // 「变动」视图(2026-11-04,./MovesSection)列每张快照和上一张比出来的新开、加仓、
 // 减仓、清仓(lib/positionMoves)。前列市场标出 UMA 结算进度(2026-11-04,
 // ./SettlementMark,lib/holdingsSettlement)。「按仓位」视图(2026-11-11,G21,
-// ./PositionsSection,lib/positionsBoard)不加起来,一个仓一行。
+// ./PositionsSection,lib/positionsBoard)不加起来,一个仓一行。「按市场」视图最上面是聪明钱
+// 仓位地图(图表化 V24,./HoldingsMap,lib/holdingsMap):整张快照的方块树图,不跟筛选走。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -670,6 +672,8 @@ export default function HoldingsPage() {
           )}
         </div>
       ) : null}
+
+      {data && snapshotAt != null ? <HoldingsMap map={data.map} /> : null}
 
       {!data ? (
         !error && (
