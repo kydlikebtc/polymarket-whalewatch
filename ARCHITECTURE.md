@@ -782,7 +782,11 @@ the first name in order) and imports only `siteFilterRules.ts`. `/api/category` 
 request and a packed response per slug (64 at most), so the table and a category page cost one database pass between
 them; a `slug` that is empty or longer than 60 characters is a 400 and an unknown one returns `detail: null`. A
 category page's movers, heat map, calendar and table preview come from `/api/overview?cat=` and its feed from
-`/api/whale-feed?cat=`. Display and research data only, like the calendar.
+`/api/whale-feed?cat=`. Since 2026-11-13 each detail also carries the small 24-hour trends under three of its figures
+(`readCategoryTrends` in `kpiTrend.ts`): the category's `series_cat_1h` volume and event open interest per clock hour
+(subcategories summed), and its large fills per clock hour from `series_flow_1h` buckets 1 to 3 for the markets of the
+current round, the same markets as the figure, so the whole hours add up to it; an hour the site did not read is
+`null`, an hour read without a fill in the category is 0. Display and research data only, like the calendar.
 `heatmap.ts` (2026-11-11) is the read layer of `/heatmap`, the market heat map and the category × time grid (G6 and
 G7 of the plan). It reads local tables only and adds no table and no loop. The map is the board's default rows
 (`marketsBoard.ts` without sparklines: not short-window, $1,000 or more of 24-hour volume), one tile per market with

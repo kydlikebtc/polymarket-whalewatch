@@ -36,10 +36,12 @@ import { CalendarPanel } from "./CalendarPanel";
 import { CategoryPanel } from "./CategoryPanel";
 import { HeatPanel } from "./HeatPanel";
 import {
+  dayAxis,
   EndingSpark,
-  OiSpark,
+  LevelSpark,
+  ONE_HOUR,
   SmartSpark,
-  Vol24Spark,
+  TEN_MINUTES,
   WhaleSpark,
 } from "./KpiSparks";
 import { MoversPanel } from "./MoversPanel";
@@ -359,8 +361,13 @@ export function Dashboard() {
               <StatCard
                 label={t("全站未平仓量")}
                 spark={
-                  <OiSpark
-                    trend={o.trend}
+                  <LevelSpark
+                    axis={dayAxis(o.nowSec)}
+                    start={o.trend.from}
+                    step={TEN_MINUTES}
+                    values={o.trend.oi}
+                    label={t("全站未平仓量近 24 小时的走势")}
+                    name={t("全站未平仓量")}
                     ctx={{ t, clock, nowSec: o.nowSec }}
                   />
                 }
@@ -406,13 +413,18 @@ export function Dashboard() {
               <StatCard
                 label={t("24h 成交合计")}
                 spark={
-                  <Vol24Spark
-                    trend={o.trend}
+                  <LevelSpark
+                    axis={dayAxis(o.nowSec)}
+                    start={o.trend.from}
+                    step={ONE_HOUR}
+                    values={o.trend.vol24}
                     now={
                       kpi.vol24 && o.asOf != null && !o.partial
                         ? { at: o.asOf, value: kpi.vol24.value }
                         : null
                     }
+                    label={t("24h 成交合计近 24 小时的走势")}
+                    name={t("24h 成交合计")}
                     ctx={{ t, clock, nowSec: o.nowSec }}
                   />
                 }
@@ -453,7 +465,9 @@ export function Dashboard() {
                 label={t("大单成交 24h")}
                 spark={
                   <WhaleSpark
-                    trend={o.trend}
+                    axis={dayAxis(o.nowSec)}
+                    hours={o.trend.whale}
+                    label={t("大单成交每小时的合计")}
                     ctx={{ t, clock, nowSec: o.nowSec }}
                   />
                 }

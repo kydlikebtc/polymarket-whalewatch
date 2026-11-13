@@ -300,6 +300,81 @@ describe("readCategorySource:每个品类一行", () => {
   });
 });
 
+describe("readCategorySource:指标条下面的小走势", () => {
+  /** 横轴起点:现在所在的整点往前 24 小时(就是 24 小时前那个整点)。 */
+  const FROM = H12 - DAY_SEC;
+
+  function seeded(): DB {
+    const db = openDb(":memory:");
+    sweep(db, SLOT);
+    market(db, 1, { vol24: 300_000, event: "election", eventOi: 900_000 });
+    market(db, 2, { vol24: 100_000, event: "election", eventOi: 900_000 });
+    market(db, 3, { category: "Sports", subcategory: "NBA", vol24: 80_000 });
+    market(db, 7, { category: null, vol24: 5_000 });
+    return db;
+  }
+
+  function catAt(
+    db: DB,
+    ts: number,
+    category: string,
+    subcategory: string,
+    vol24: number | null,
+    oi: number | null,
+  ): void {
+    db.prepare(
+      `INSERT INTO series_cat_1h (ts, category, subcategory, markets, events, vol24, liq, oi)
+       VALUES (?, ?, ?, 1, 1, ?, NULL, ?)`,
+    ).run(ts, category, subcategory, vol24, oi);
+  }
+
+  it("24h 成交和未平仓量:每个整点把二级品类加起来,没拍到的整点是 null", () => {
+    const db = seeded();
+    catAt(db, FROM, "Sports", "NBA", 50_000, 20_000);
+    catAt(db, FROM, "Sports", "Soccer", 100_000, null);
+    catAt(db, H12, "Sports", "NBA", 70_000.4, 30_000);
+    catAt(db, H12, "", "", 4_000, null);
+    catAt(db, FROM - HOUR_SEC, "Sports", "NBA", 1, 1); // 横轴以前
+    const { details } = readCategorySource(db, NOW);
+    const sports = details.get("Sports")!.trend;
+    expect(sports.from).toBe(FROM);
+    expect(sports.vol24[0]).toBe(150_000);
+    expect(sports.oi[0]).toBe(20_000);
+    expect(sports.vol24[1]).toBeNull();
+    expect(sports.vol24[24]).toBe(70_000);
+    expect(details.get("other")!.trend.vol24[24]).toBe(4_000);
+    expect(details.get("other")!.trend.oi[24]).toBeNull();
+    // 没有任何整点读数的品类:横轴照给,全是 null。
+    const pol = details.get("Politics")!.trend;
+    expect(pol.from).toBe(FROM);
+    expect(pol.vol24.every((v) => v === null)).toBe(true);
+  });
+
+  it("大单:读全的小时 whole,读到一半的不是;读了没有大单是 0,没读是 null;读全的加起来就是指标条上的数", () => {
+    const db = seeded();
+    flowCovered(db);
+    flow(db, 1, 20_000, 2);
+    flow(db, 2, 5_000);
+    flow(db, 3, 3_000);
+    flow(db, 99, 7_000); // 不在这一轮快照里的市场不算
+    const { board, details } = readCategorySource(db, NOW);
+    const pol = details.get("Politics")!.trend.whale;
+    expect(pol[23]).toEqual({ usd: 25_000, fills: 3, whole: true });
+    expect(pol[24]).toEqual({ usd: 0, fills: 0, whole: false });
+    expect(pol[22]).toBeNull();
+    expect(details.get("Sports")!.trend.whale[23]).toMatchObject({
+      usd: 3_000,
+    });
+    expect(details.get("other")!.trend.whale[23]).toEqual({
+      usd: 0,
+      fills: 0,
+      whole: true,
+    });
+    const whole = pol.reduce((a, h) => a + (h?.whole ? h.usd : 0), 0);
+    expect(whole).toBe(board.rows[0].whale!.usd);
+  });
+});
+
 describe("readCategorySource:聪明钱持仓", () => {
   it("按事件分类归到品类:市值两边都算,钱包去重;查不到分类的哪个品类都不算", () => {
     const db = openDb(":memory:");

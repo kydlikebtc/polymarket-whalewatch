@@ -14,6 +14,12 @@ import { useSiteFilter } from "../../filters/siteFilterStore";
 import { count, DASH, pctChange, usdShort } from "../../format";
 import { CalendarPanel } from "../../home/CalendarPanel";
 import { HeatPanel } from "../../home/HeatPanel";
+import {
+  dayAxis,
+  LevelSpark,
+  ONE_HOUR,
+  WhaleSpark,
+} from "../../home/KpiSparks";
 import { MoversPanel } from "../../home/MoversPanel";
 import { listsMatch, listsOfOverview } from "../../home/overviewView";
 import { TopTable } from "../../home/TopTable";
@@ -56,6 +62,9 @@ import {
 //     拉 /api/whale-feed?cat=…。
 // 全局筛选条这一页只管时间窗和最小金额:品类是地址定的(换品类走切换条,不改访客记着的
 // 筛选),「只看自选」在首页和总表上。
+//
+// 指标条的 24h 成交、未平仓量、大单三格下面各有一条近 24 小时的小走势(图表化 V3,
+// detail.trend,app/home/KpiSparks.tsx);市场数、涨跌家数、聪明钱持仓没有历史读数,不画。
 //
 // 只展示:这里没有任何一个数会进告警、战绩、评分或信号总线。
 
@@ -167,6 +176,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
       minute: "2-digit",
       hour12: false,
     });
+  const sparkCtx = { t, clock, nowSec };
 
   const scopeEmpty = t("这个品类现在没有可以排的市场。");
   const tableEmpty =
@@ -362,7 +372,25 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
               className="kpi kpi--six"
               aria-label={t("{cat}的指标", { cat: name ?? "" })}
             >
-              <StatCard label={t("24h 成交")}>
+              <StatCard
+                label={t("24h 成交")}
+                spark={
+                  <LevelSpark
+                    axis={dayAxis(page.nowSec)}
+                    start={detail.trend.from}
+                    step={ONE_HOUR}
+                    values={detail.trend.vol24}
+                    now={
+                      stat.vol24 != null && page.asOf != null && !page.partial
+                        ? { at: page.asOf, value: stat.vol24 }
+                        : null
+                    }
+                    label={t("这个品类 24h 成交近 24 小时的走势")}
+                    name={t("24h 成交")}
+                    ctx={sparkCtx}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -395,7 +423,25 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                 </div>
               </StatCard>
 
-              <StatCard label={t("未平仓量")}>
+              <StatCard
+                label={t("未平仓量")}
+                spark={
+                  <LevelSpark
+                    axis={dayAxis(page.nowSec)}
+                    start={detail.trend.from}
+                    step={ONE_HOUR}
+                    values={detail.trend.oi}
+                    now={
+                      stat.oi != null && page.asOf != null && !page.partial
+                        ? { at: page.asOf, value: stat.oi }
+                        : null
+                    }
+                    label={t("这个品类未平仓量近 24 小时的走势")}
+                    name={t("未平仓量")}
+                    ctx={sparkCtx}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -476,7 +522,17 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                 </div>
               </StatCard>
 
-              <StatCard label={t("大单成交 24h")}>
+              <StatCard
+                label={t("大单成交 24h")}
+                spark={
+                  <WhaleSpark
+                    axis={dayAxis(page.nowSec)}
+                    hours={detail.trend.whale}
+                    label={t("这个品类大单成交每小时的合计")}
+                    ctx={sparkCtx}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(

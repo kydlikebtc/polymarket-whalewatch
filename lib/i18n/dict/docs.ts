@@ -821,8 +821,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Which categories the money sits in: one table of every category first, then a page of its own for each.",
   "品类表：每个品类的市场数、24 小时成交和占比、未平仓量（都和 24 小时前比）、涨跌家数、大单成交、聪明钱持仓和成交最大的市场。":
     "The category table: each category's market count, 24-hour volume and share, open interest (both against 24 hours earlier), up/down count, large trades, smart-money holdings and top market by volume.",
-  "一个品类一页：六格指标，这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、成交额历史（每天单笔 ≥$2k 的成交，分三档）、近 7 天结算的市场、二级品类和总表预览。":
-    "One page per category: six figures, plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the volume history (fills of $2k or more each day, in three tiers), the markets settled in the last 7 days, the subcategories and a preview of the table.",
+  "一个品类一页：六格指标（24 小时成交、未平仓量和大单成交下面各有一条近 24 小时的小走势），这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、成交额历史（每天单笔 ≥$2k 的成交，分三档）、近 7 天结算的市场、二级品类和总表预览。":
+    "One page per category: six figures (24-hour volume, open interest and large trades each with a small 24-hour trend under them), plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the volume history (fills of $2k or more each day, in three tiers), the markets settled in the last 7 days, the subcategories and a preview of the table.",
   "在品类表上点表头排序，点品类的名字打开它自己的一页。首页「品类资金分布」右上角的「品类看板」也到这里。":
     "Click a header in the category table to sort, and a category name to open its own page. “Category boards” at the top right of Money by category on the home page leads here too.",
   "在品类页的页头下面点另一个品类，直接换过去；这不会改你在首页和总表上选的品类。":
@@ -988,8 +988,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Is money flowing into Polymarket or out of it? Which markets are taking in new money?",
   "还留在 Polymarket 里的钱：全站怎么走、每天进出多少，前 500 个市场是新钱进场还是只是换手。":
     "The money still sitting in Polymarket: how the site-wide figures move, how much comes in or goes out each day, and whether the 500 most traded markets are taking in new money or just changing hands.",
-  "最上面四格：全站未平仓量、PUSD 总量和它们在所选时间窗里的增减，列出的二元市场有几个，这些市场这一段加起来进出多少。":
-    "The four figures at the top: site-wide open interest and the PUSD supply with their changes over the selected window, how many binary markets are listed, and how much these markets took in or let out together over the span.",
+  "最上面四格：全站未平仓量、PUSD 总量和它们在所选时间窗里的增减（各带一条近 24 小时的小走势），列出的二元市场有几个，这些市场这一段加起来进出多少。":
+    "The four figures at the top: site-wide open interest and the PUSD supply with their changes over the selected window (each with a small 24-hour trend), how many binary markets are listed, and how much these markets took in or let out together over the span.",
   "「全站走势」：全站未平仓量和 PUSD 总量各一张图，线是读数，柱是每小时或每天的净变化。":
     "“Site-wide trend”: one chart each for site-wide open interest and the PUSD supply; the line is the reading and the bars are the net change per hour or per day.",
   "「按品类」和市场表：成交前 500 名里的二元市场这一段未平仓量增减多少、成交多少，读成新钱进场、只是换手、资金撤出还是两者都有。":

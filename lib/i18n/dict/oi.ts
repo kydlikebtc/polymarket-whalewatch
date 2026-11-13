@@ -57,6 +57,7 @@ export const DICT_OI: Record<string, string> = {
     "Market open interest stopped at {time} ({ago}), with nothing new for over 90 minutes; markets whose reading is more than 2.5 hours old are no longer listed.",
   未平仓量指标: "Open-interest figures",
   "PUSD 总量": "PUSD supply",
+  "PUSD 总量近 24 小时的走势": "PUSD supply over the last 24 hours",
   "Polymarket 的美元抵押代币在链上一共有多少（totalSupply），每 10 分钟读一次。":
     "How much of Polymarket's dollar collateral token exists on chain (totalSupply), read every 10 minutes.",
   列出的二元市场: "Binary markets listed",
