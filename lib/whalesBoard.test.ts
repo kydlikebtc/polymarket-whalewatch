@@ -369,6 +369,14 @@ describe("readWhalesBoard", () => {
       mainCat: "crypto",
     });
     expect(week.rows[2]).toMatchObject({ score: 88, volume: null });
+    // Win rate: a pool wallet carries its pool row's (stats first, then the pool's own);
+    // an outside wallet has one only when the site has read its stats.
+    expect(week.rows.map((r) => [r.winRate, r.settled])).toEqual([
+      [null, null],
+      [0.55, 40],
+      [0.6, null],
+      [null, null],
+    ]);
     expect(b.boards.all.stale).toBe(true);
     expect(b.boards.day.rows).toEqual([]);
 
@@ -376,6 +384,15 @@ describe("readWhalesBoard", () => {
     const pooledRow = b.pool.find((r) => r.address === pooled)!;
     expect(pooledRow.ranks).toEqual({ week: 2, all: 7 });
     expect(b.pool.find((r) => r.address === white)!.ranks).toEqual({ week: 3 });
+  });
+
+  it("reads an outside board wallet's win rate from its stats when the site has them", () => {
+    const db = openDb(":memory:");
+    const outside = addr(9);
+    walletStats(db, outside, { win: 0.71234, settled: 88 });
+    boardRow(db, "month", 1, outside);
+    const row = readWhalesBoard(db, NOW).boards.month.rows[0];
+    expect(row).toMatchObject({ status: "none", winRate: 0.7123, settled: 88 });
   });
 
   it("names a pool wallet from a board before its holdings", () => {

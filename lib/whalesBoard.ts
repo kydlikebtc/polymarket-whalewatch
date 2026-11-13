@@ -84,6 +84,12 @@ export interface BoardWhaleRow {
   exposure: number | null;
   exposureFull: boolean;
   mainCat: string | null;
+  /**
+   * 本站对这个钱包的胜率读数(wallet_stats,池内钱包和池子那一行同一个数)和已结算市场数;
+   * 本站没读过这个钱包是 null。鲸鱼页的钱包分布散点(图表化 V22)拿它当纵轴。
+   */
+  winRate: number | null;
+  settled: number | null;
 }
 
 export interface WhaleBoardTable {
@@ -316,6 +322,26 @@ export function readWhalesBoard(
     ...new Set(BOARD_PERIODS.flatMap((p) => stored[p].map((r) => r.wallet))),
   ];
   const local = lookupWallets(db, boardWallets, nowSec);
+  // 榜上钱包的胜率:池内的用池子那一行(上面已经按 wallet_stats 优先取过),其余的有
+  // wallet_stats 行就用它(候选、以前读过的),没有是 null。
+  const poolByAddr = new Map(pool.map((p) => [p.address, p]));
+  const statsOf = db.prepare(
+    "SELECT win_rate, settled_count FROM wallet_stats WHERE wallet = ?",
+  );
+  const winOf = (
+    wallet: string,
+  ): { winRate: number | null; settled: number | null } => {
+    const p = poolByAddr.get(wallet);
+    if (p) return { winRate: p.winRate, settled: p.settled };
+    const r = statsOf.get(wallet) as
+      | { win_rate: number | null; settled_count: number | null }
+      | undefined;
+    return {
+      winRate: round4(r?.win_rate ?? null),
+      settled: r?.settled_count ?? null,
+    };
+  };
+  const wins = new Map(boardWallets.map((w) => [w, winOf(w)]));
   const boards = {} as Record<BoardPeriod, WhaleBoardTable>;
   for (const period of BOARD_PERIODS) {
     const rows = stored[period];
@@ -340,6 +366,8 @@ export function readWhalesBoard(
           exposure: held?.exposure ?? null,
           exposureFull: held?.exposureFull ?? false,
           mainCat: held?.mainCat ?? null,
+          winRate: wins.get(r.wallet)?.winRate ?? null,
+          settled: wins.get(r.wallet)?.settled ?? null,
         };
       }),
     };

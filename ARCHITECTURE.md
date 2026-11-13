@@ -928,7 +928,10 @@ found empty, unknown for one it never read (market makers are not read), and a l
 boards the wallet is on. Each board view lists one stored board with what this site makes of each wallet
 (`bigWinners.lookupWallets`: whitelist, pool, candidate or not tracked, its score, a market-maker flag), and pool and
 whitelist wallets also get their exposure and main category; a board is stale when its rows are more than 40 minutes
-old. Only real names are shown: an auto-generated one is dropped (`bigWinners.displayName`). `/api/whales` takes no
+old. Since 2026-11-13 (charting item V22) a board row also carries this site's win rate and settled count
+(`winRate`, `settled`): the pool row's figures for a pool wallet, otherwise the wallet's `wallet_stats` reading when
+the site has read it (a candidate, a dossier someone opened), else null; the wallet map on the page uses them for
+its y-axis. Only real names are shown: an auto-generated one is dropped (`bigWinners.displayName`). `/api/whales` takes no
 parameters and serves one 30-second packed response; its ETag leaves out the time of the read, so the page's 60-second
 polls get 304s until a board, a stats reading or the holdings snapshot changes. Display and research data only:
 nothing here writes candidates, touches admission or reaches the score, the signals or a push.

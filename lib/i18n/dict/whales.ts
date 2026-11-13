@@ -211,4 +211,40 @@ export const DICT_WHALES: Record<string, string> = {
     "Color is against the largest cell, darker means more; hatched cells have no reading. The minimum size follows the filter bar at the top; its three steps are the three lines this site stores. No categories.",
   日均: "Avg day",
   "星期 × 钟点的大单金额": "Large-trade volume by weekday and hour",
+  // 钱包分布散点(图表化 V22)
+  钱包分布: "Wallet map",
+  画哪些钱包: "Which wallets",
+  两个都看: "Both",
+  盈亏的时间段: "PnL span",
+  "近 7 天盈亏": "7-day PnL",
+  "近 30 天盈亏": "30-day PnL",
+  "聪明钱池 {n} 个": "Smart-money pool: {n}",
+  "官方周榜 {n} 个": "Official weekly board: {n}",
+  "官方月榜 {n} 个": "Official monthly board: {n}",
+  "面积是现在的敞口 · 点一个点打开钱包档案":
+    "Area is current exposure · click a dot to open the wallet dossier",
+  "{n} 个池内钱包还没有这段时间的盈亏读数，没画。":
+    "{n} pool wallets have no PnL reading for this span yet and are not drawn.",
+  "{n} 个钱包本站没有胜率读数（做市商不算胜率，官方榜上本站没读过的钱包也没有），没画。":
+    "{n} wallets have no win rate on this site (market makers get none, nor do board wallets this site has never read) and are not drawn.",
+  "一个钱包一个点。横轴是这段时间的盈亏，按对称对数画：±$10k 以内是线性的，往外按数量级收，几个大赢家不会把其余的挤成一团。纵轴是本站的胜率：已结算的市场里赚钱的比例，和下面池子表那一列是同一个数。面积是现在的敞口（还开着的仓的现值）。":
+    "One dot per wallet. The x-axis is PnL over the span on a symmetric log scale: linear within ±$10k, then compressed by orders of magnitude, so a few big winners don't squeeze the rest into a clump. The y-axis is this site's win rate: the share of settled markets that made money, the same number as the column in the pool table below. Area is current exposure (the present value of positions still open).",
+  "蓝点是聪明钱池里的钱包，盈亏是本站从上游 1 个月盈亏曲线算出的近 7 天或近 30 天变化。橙点是 Polymarket 官方周榜（7 天）或月榜（30 天）上、不在池里的钱包，盈亏是榜上写的那个数；本站读过它才有胜率；敞口只有池内钱包才拍，不在池里的橙点都画成最小的。同时在池里和榜上的钱包只画一次，画成蓝点。":
+    "Blue dots are smart-money pool wallets; their PnL is the 7- or 30-day change this site works out from the upstream 1-month PnL curve. Orange dots are wallets on Polymarket's official weekly (7 days) or monthly (30 days) board that are not in the pool; their PnL is the figure on the board. They have a win rate only if this site has read them; only pool wallets get their holdings snapshotted, so orange dots outside the pool are all drawn at the smallest size. A wallet both in the pool and on the board is drawn once, as a blue dot.",
+  "整个池子和整张榜，不跟上面的品类筛选和下面的搜索走。名字写在盈亏离零最远的几个点旁边（两边都画时池内、榜上各两个）。悬停、点按或用方向键看一个钱包；点一下（手机上点两下）在新标签页打开它的钱包档案。研究读数，不是信号，不进信号与战绩。":
+    "The whole pool and the whole board: it does not follow the category filter above or the search below. Names go next to the dots furthest from zero PnL (two from the pool and two from the board when both are drawn). Hover, tap or use the arrow keys to read a wallet; click it (tap twice on a phone) to open its wallet dossier in a new tab. A research reading, not a signal, and not part of signals and track record.",
+  "还没读到过官方周榜。": "The official weekly board has not been read yet.",
+  "还没读到过官方月榜。": "The official monthly board has not been read yet.",
+  "这段时间还没有既有盈亏、又有胜率读数的钱包。":
+    "No wallet has both a PnL and a win-rate reading for this span yet.",
+  "钱包分布：{n} 个钱包，横轴是{s}，纵轴是胜率，面积是现在的敞口。用左右方向键逐个查看，回车在新标签页打开钱包档案。":
+    "Wallet map: {n} wallets, x-axis {s}, y-axis win rate, area current exposure. Use the left and right arrow keys to step through them; Enter opens the wallet dossier in a new tab.",
+  聪明钱池: "Smart-money pool",
+  官方盈利榜: "Official PnL board",
+  "（{n} 个已结算）": " ({n} settled)",
+  现在的敞口: "Current exposure",
+  周榜名次: "Weekly board rank",
+  月榜名次: "Monthly board rank",
+  持仓快照里没有: "Not in the holdings snapshot",
+  "不在池里，不拍": "None: not in pool",
 };

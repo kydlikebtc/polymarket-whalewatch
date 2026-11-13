@@ -747,6 +747,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Large trades by size (at the top of the page): taker fills of $2,000 or more across all of Polymarket, split by trade size into five tiers ($2K–10K, $10K–50K, $50K–100K, $100K–1M, ≥ $1M), with the fills, the dollars and the share of the total in each, buys and sells together.",
   "鲸鱼时段热力（就在旁边）：一周 7 天 × 24 个钟点，每一格是这个钟点的大单金额，按你这台设备的时区折，看大单都在一周里的什么时候成交。默认是 4 周平均，也可以切到近 7 天，一格就是那一个小时。":
     "Whale hours (right beside it): the 7 days × 24 hours of a week, each cell the large-trade dollars in that hour, in your device's time zone, to show when in the week large trades happen. It is a 4-week average by default; switch to 7 days and each cell is that one hour.",
+  "钱包分布（两块大单面板下面）：一个钱包一个点，横轴是近 30 天（或近 7 天）的盈亏，纵轴是胜率，点的面积是现在的敞口；蓝点是聪明钱池里的钱包，橙点是官方月榜（或周榜）上不在池里的钱包。一眼看出谁赚得多、谁赢得稳、谁现在押得重。":
+    "Wallet map (under the two large-trade panels): one dot per wallet, with 30-day (or 7-day) P/L across, win rate up the side and the dot's area its current exposure; blue dots are smart-money pool wallets, orange dots wallets on the official monthly (or weekly) board that are not in the pool. It shows at a glance who made the most, who wins most steadily and who has the most at stake now.",
   "池内钱包：聪明钱池里每个钱包一行：评分、近 7 天和近 30 天的盈亏、历史净盈亏、全口径盈亏、胜率（下面是已结算的市场数）、ROI、当前敞口（下面是几个仓）、主攻品类（下面是它占的份额），最后是它在哪几张官方榜上排第几。":
     "Pool wallets: one row per wallet in the smart-money pool: score, P/L over the last 7 and 30 days, net P/L to date, all-in P/L, win rate (with the number of settled markets below), ROI, exposure (with the number of positions below), main category (with its share below), and last, where it ranks on the official boards.",
   "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行是名次、钱包、这段时间的盈利、成交份数、本站怎么看它（白名单、池内、候选、没跟踪）和评分；池内的钱包再带上当前敞口和主攻品类。":
@@ -759,6 +761,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The filter bar under the top bar: Category applies to the pool wallets view only and filters by main category, and a wallet with no positions is in no category (the official boards and the two large-trade panels are site-wide and have no categories); Window sets the span of Large trades by size; Minimum size sets the smallest trade Whale hours counts. This page has no Watchlist only.",
   "鲸鱼时段热力右上角切「4 周平均」或「近 7 天」；鼠标停在格子上看这一格的数。":
     "The switch at the top right of Whale hours picks “4-week avg” or “7 days”; hover a cell to see its figure.",
+  "钱包分布右上角切画哪些钱包（池内、官方榜、两个都看）和盈亏看近 7 天还是近 30 天；鼠标停在点上看这个钱包的盈亏、胜率、敞口和主攻品类，点一下（手机上点两下）在新标签页打开钱包档案。它画的是整个池子和整张榜，不跟筛选条和搜索走。":
+    "The switches at the top right of Wallet map pick which wallets to draw (in pool, official boards, both) and whether P/L covers 7 or 30 days; hover a dot for the wallet's P/L, win rate, exposure and main category, and click it (tap twice on a phone) to open the wallet dossier in a new tab. It draws the whole pool and the whole board and does not follow the filter bar or the search.",
   "点钱包在新标签页打开钱包档案。页面每 60 秒自己刷新。":
     "Click a wallet to open its dossier in a new tab. The page refreshes itself every 60 seconds.",
   "评分是本站的评分，告警和信号按它挑钱包。盈亏和胜率是本站的战绩缓存（净盈亏和 Polymarket 个人主页的盈亏曲线是同一个数，不扣手续费）：每天补池子时重读榜上的钱包，别的钱包在有人打开它的档案、自测，或者它出现在大单流里时重读。":

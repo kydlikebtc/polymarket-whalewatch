@@ -723,6 +723,16 @@ Above the views sit two site-wide large-trade panels (`FlowPanels.tsx`, page mod
   panels says when the readings stopped. With no hour at all both panels say there is nothing yet; right after an
   upgrade, the size table waits for its first split hour while the grid already reads the lines filled in for the
   older hours.
+- **The wallet map sits under the panels** (`WalletScatter.tsx`, model `walletScatter.ts`, charting item V22): one
+  dot per wallet, P&L over 30 (or 7) days across on a symmetric log axis (linear within ±$10k), win rate up the side,
+  area for current exposure. Blue (`--ww-series-1`) is the pool and orange (`--ww-series-2`) the official monthly or
+  weekly board, the only two categorical hues a scatter uses; a wallet on both is drawn once, blue. Board wallets
+  outside the pool have no exposure and take the smallest dot (8 px across, still easy to hit). The axis stops at
+  zero on a side with no dots, so the board alone does not leave half the plot empty. Two segmented controls in the
+  panel head pick the wallets (池内 / 官方榜 / 两个都看, default both) and the span (default 30 days); component
+  state, not the URL. Names go beside the two dots furthest from zero on each side (one each under 440 px), the
+  note counts the wallets left out for want of a P&L or a win rate, and a click opens the dossier in a new tab. It
+  draws the whole pool and board and follows neither the filter bar nor the search.
 
 - **Green and red are P&L only.** The 7-day, 30-day, net, all-in and board P&L columns use `Toned` (a change
   under 50¢ is flat). The score, win rate, ROI, exposure and main category stay in the text color.

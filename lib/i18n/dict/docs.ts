@@ -987,6 +987,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Large trades by size: taker fills of $2,000 or more across the site, split by trade size into five tiers ($2K–10K up to ≥ $1M), with the fills, the dollars and the share in each.",
   "鲸鱼时段热力：一周 7 天 × 24 个钟点，每一格是这个钟点的大单金额，按你这台设备的时区折；看 4 周平均或近 7 天。":
     "Whale hours: the 7 days × 24 hours of a week, each cell the large-trade dollars in that hour, in your device's time zone; as a 4-week average or over the last 7 days.",
+  "钱包分布：一个钱包一个点，横轴是近 30 天或近 7 天的盈亏，纵轴是胜率，面积是现在的敞口；蓝的是池内钱包，橙的是官方榜上不在池里的。":
+    "Wallet map: one dot per wallet, with 30- or 7-day P/L across, win rate up the side and area for current exposure; blue for pool wallets, orange for wallets on the official board that are not in the pool.",
   "池内钱包：本站聪明钱池里的每个钱包，评分、近 7 天和近 30 天的盈亏、历史净盈亏和全口径盈亏、胜率、ROI、当前敞口和主攻品类，还有它上了哪几张官方榜。":
     "Pool wallets: every wallet in this site's smart-money pool, with its score, P/L over the last 7 and 30 days, net and all-in P/L to date, win rate, ROI, exposure and main category, and which official boards it is on.",
   "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，每行标出本站怎么看这个钱包（白名单、池内、候选、没跟踪）和评分，池内的再带上敞口和主攻品类。":
@@ -999,6 +1001,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The search box on the toolbar finds a name, or an address if you type one starting 0x; “Category” on the filter bar under the top bar filters pool wallets by main category.",
   "筛选条上的「时间窗」换大单金额分档看的那一段，「最小金额」换鲸鱼时段热力从多大的单子算起；热力右上角切 4 周平均或近 7 天。":
     "“Window” on the filter bar changes the span of Large trades by size, and “Minimum size” the smallest trade Whale hours counts; the switch at the top right of Whale hours picks a 4-week average or 7 days.",
+  "钱包分布右上角切池内、官方榜或两个都看，和近 7 天或近 30 天；点一个点在新标签页打开那个钱包的档案。":
+    "At the top right of Wallet map, switch between in pool, official boards or both, and 7 or 30 days; click a dot to open that wallet's dossier in a new tab.",
   "点钱包在新标签页打开钱包档案，看它的持仓、战绩和最近成交。":
     "Click a wallet to open its dossier in a new tab, with its positions, track record and recent trades.",
   "近 7 天、近 30 天是净盈亏这段时间的变化，和战绩同一次读数；读数超过 36 小时的写着是什么时候读的，刚进池子的钱包要等下一次重读。":

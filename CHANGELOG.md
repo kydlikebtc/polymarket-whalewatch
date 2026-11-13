@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Wallet map on /whales (「钱包分布」)
+
+Item V22 of the charting plan.
+
+- **One dot per wallet under the two large-trade panels**: P&L over the last 30 or 7 days across (symmetric log),
+  this site's win rate up the side, current exposure as the area. Blue for the smart-money pool, orange for the
+  official monthly or weekly board; a wallet on both is drawn once, blue. Switch between pool, board or both and
+  between 7 and 30 days; a click opens the wallet dossier.
+- `/api/whales` board rows gain `winRate` and `settled` (internal endpoint; the data API maps its own fields, so it
+  does not change). Display only.
+
 ### 2026-11-13 — Conviction gauge on /pulse (「确信指数」)
 
 Item V15 of the charting plan, the counterpart of an exchange's fear and greed index.

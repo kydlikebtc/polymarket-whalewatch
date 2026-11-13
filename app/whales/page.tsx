@@ -39,6 +39,7 @@ import {
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { tagLabel, WalletTagChips } from "../walletTagChips";
 import { FlowPanels } from "./FlowPanels";
+import { WalletScatter } from "./WalletScatter";
 import {
   bestRank,
   boardKpis,
@@ -69,7 +70,8 @@ import {
 //     每行标出本站怎么看这个钱包:白名单、池内、候选还是没跟踪。
 //
 // 表上面是两块大单面板(第三期 ⑥b,./FlowPanels.tsx):大单金额分档(G22)和鲸鱼时段热力
-// (G9),全站的,和钱包无关。
+// (G9),全站的,和钱包无关。再下面是钱包分布散点(图表化 V22,./WalletScatter.tsx):池内
+// 钱包和官方周榜 / 月榜上的钱包,盈亏 × 胜率 × 敞口,整个池子和整张榜,不跟筛选走。
 //
 // 数全部来自本地:/api/whales(lib/whalesBoard.ts)零上游。顶上的全局筛选条这一页读三样:
 // 品类只管池内钱包那一档(按主攻品类),官方榜和两块大单面板是全站的,不分品类;时间窗只管
@@ -938,6 +940,11 @@ export default function WhalesPage() {
               win={filter.win}
               min={filter.min}
               locale={locale}
+            />
+            <WalletScatter
+              pool={board.pool}
+              week={board.boards.week}
+              month={board.boards.month}
             />
 
             <div className="wh-views">
