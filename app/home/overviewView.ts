@@ -1,6 +1,6 @@
 import { buildBoardLists, rowChange } from "../../lib/boardLists";
 import type { BoardRow, MarketsBoard } from "../../lib/marketsBoard";
-import type { CategoryShare, Overview } from "../../lib/overview";
+import type { CategoryShare, MiniPath, Overview } from "../../lib/overview";
 import { FLAT_PRICE_DIFF, type FeedKind } from "../../lib/overviewRules";
 import {
   FILTER_WINDOW_HOURS,
@@ -136,6 +136,8 @@ export interface CategoryRow {
   share: number | null;
   /** 24h 成交相对 24 小时前那个整点变了多少(0.12 = +12%);没有参照是 null。 */
   change: number | null;
+  /** 近 7 天的 24h 成交(图表化 V7);不到两个点是 null。 */
+  week: MiniPath | null;
 }
 
 export function categoryRows(rows: readonly CategoryShare[]): CategoryRow[] {
@@ -151,6 +153,7 @@ export function categoryRows(rows: readonly CategoryShare[]): CategoryRow[] {
       r.vol24 != null && r.vol24Ref != null && r.vol24Ref > 0
         ? (r.vol24 - r.vol24Ref) / r.vol24Ref
         : null,
+    week: r.week,
   }));
 }
 

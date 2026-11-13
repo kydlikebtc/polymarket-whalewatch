@@ -48,6 +48,11 @@ export const MOVERS_PER_WINDOW = 10;
 export const MOVER_QUIET_MIN_HOURS = 20;
 /** 「期间没有大单」:大单读到的那一刻最多比行情快照早这么多秒,再早就不下判断。 */
 export const MOVER_QUIET_MAX_LAG_SEC = 600;
+/**
+ * 每行的小走势(图表化 V7):这一小时以前这么多个整点小时的收盘价,再加现价一个点。
+ * 不管看的是哪个时间窗,走势都是这 24 小时。
+ */
+export const MOVER_PATH_HOURS = 24;
 
 // ---------------------------------------------------------------- 放量榜
 

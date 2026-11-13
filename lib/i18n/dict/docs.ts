@@ -814,6 +814,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The small trends under the figures: hover (or tap on a phone) to read one hour. A lighter bar is an hour that was not read in full; an empty space means no reading, not 0.",
   "全站走势：鼠标移上去（手机上点一下）看那一小时或那一天的三样读数。成交只算成交最大的 1,000 个市场；大单净买入是单笔 $2,000 以上的主动买入减主动卖出，买 No 也算买入。":
     "Site-wide trend: hover (or tap on a phone) to read all three for one hour or one day. Volume only counts the 1,000 markets with the most volume; large-trade net buying is taker buys minus taker sells on fills of $2,000 or more, and buying No counts as buying.",
+  "异动榜每行名字右边的小走势是近 24 小时的价格，不跟着时间窗换；涨跌下面的条是这张榜里互相比长短。放量榜倍数下面的灰条满格是 7.0×；品类资金分布的「近 7 天」是那个品类 24 小时成交的走势。":
+    "The small trend right of each Movers name is the price over the last 24 hours and does not change with the window; the bar under each change compares the rows of that list. The grey bar under a Surge multiple is full at 7.0×; “7 days” in Money by category is the trend of that category's 24-hour volume.",
   "手机上只显示指标条、全站走势、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
     "A phone shows only the figures strip, the site-wide trend, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
   "筛选写在网址里，也记在这台设备上：换到全市场总表、下次再来都还是它。「只看自选」是在你的浏览器里筛的，自选的市场不会上传。":

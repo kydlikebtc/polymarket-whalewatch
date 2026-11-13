@@ -300,4 +300,15 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "大单：{why}": "Large trades: {why}",
   这一段什么都没读到: "Nothing was read in this slot",
   "{usd}（{pct}）": "{usd} ({pct})",
+  // 图表化 V7:异动榜、放量榜、品类资金分布的小图
+  "涨跌下面的条以 0 为轴，往右绿是涨、往左红是跌，这张榜里变得最多的那个最长。名字右边的小走势不管选哪个时间窗都是近 24 小时：每个整点的收盘价，最后一个点是现价，只看形状。「只看自选」的时候不画小走势：自选的市场不发给服务器。":
+    "The bar under each change is centred on 0: green to the right is up, red to the left is down, and the biggest move in this list is the longest. The small trend right of the name is always the last 24 hours, whatever the window: the close of each clock hour, with the current price as the last point; only its shape matters. With “Watchlist only” there is no trend, because the watchlist is never sent to the server.",
+  "倍数下面的灰条刻度固定，满格是 7.0×，换一批市场也不重新伸缩。":
+    "The grey bar under each multiple has a fixed scale: a full bar is 7.0×, and it does not rescale for a different set of markets.",
+  "近 24 小时的价格：每个整点的收盘，最后一个点是现价。涨了是绿线、跌了是红线；没读到的整点断开。":
+    "Price over the last 24 hours: the close of each clock hour, with the current price as the last point. Green if it went up, red if it went down; an hour with no reading is a gap.",
+  "近 24 小时价格走势": "Price over the last 24 hours",
+  "这个品类的 24h 成交，近 7 天每 4 小时一个点（那几个小时里最后一个整点拍下的合计），最后一个点是这一轮的数。只看形状；没拍到的那几个小时断开。":
+    "This category's 24-hour volume over the last 7 days, one point every 4 hours (the total captured at the last clock hour in them), with this round's figure as the last point. Only its shape matters; hours that were not captured are gaps.",
+  "{cat}近 7 天的 24h 成交走势": "{cat}: 24-hour volume over the last 7 days",
 };

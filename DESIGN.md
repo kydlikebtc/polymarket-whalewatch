@@ -413,6 +413,15 @@ and the trend chart, `/api/whale-feed` for the feed and `/api/site-trend` for th
   its own row of windows under it: 5 分, 30 分 and the window of the filter bar. The two short ones are a
   local choice, not written anywhere, and a change of the bar's window drops it. The surge list (24h
   volume over the 7-day daily average) has one fixed definition and follows only category and watchlist.
+- **Marks in the lists** (charting item V7). Under each move sits a 64px `SignedBar` centred on 0, scaled
+  to the largest move in that list; right of the name a 64×24 `Sparkline` of the last 24 hours (hourly
+  closes plus the current price, green or red by its own first and last point, flat within 0.5¢, its
+  scale opened to at least 2¢ so a quiet market draws flat). The trend is the same 24 hours whatever the
+  window, and lists ranked in the browser for the watchlist have none, so that column is left out there;
+  it is also left out under 360px, where the name needs the room. Under each surge multiple sits a grey
+  `AmountBar` on a fixed 0–7× scale (7× is the ceiling of the ratio), so a bar never rescales between
+  sets of markets. The category table gains a 近 7 天 column: a grey (`tone="neutral"`) 72×22 line of the
+  category's 24-hour volume, each row scaled to itself with at least a quarter of its peak as range.
 - **The category table is also a way into the filter.** A category's name is a button: it sets the bar's
   category, the picked row is marked, and a second click goes back to all categories. The table itself
   always lists every category.

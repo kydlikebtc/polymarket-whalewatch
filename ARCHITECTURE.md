@@ -698,6 +698,14 @@ gzipped answer (`overviewFromSource`, a few milliseconds) per span, floor and ca
 it came from. Both live 30 seconds, so the database is read at most a dozen times a minute whatever the parameters.
 The constants the page needs too (windows, row counts, the flat band) live in `overviewRules.ts`, which imports
 nothing, so the browser bundle does not pull in the database layer.
+Since 2026-11-13 (charting item V7) two kinds of small trend ride along. Every mover gets `path`: the closes of its
+last 24 whole hours from `series_market_1h` plus the current price, as ×10,000 integers. `overviewFromSource` reads
+them only for the markets the lists show, one primary-key range per market, and keeps them on the cached read so
+another category or another window does not read them again. Lists ranked in the browser for "watchlist only" carry
+no `path`, since the watchlist never reaches the server. Every category row gets `week`: its 24-hour volume taken
+from `series_cat_1h` on the board's sparkline grid (the last whole hour in each 4-hour slot over 7 days, subcategories
+summed) plus the current round's figure. Both change only when the hour turns or a reading lands, so the ETag still
+holds between polls. They add about 3 KB to the gzipped answer.
 `kpiTrend.ts` (2026-11-13) reads the small 24-hour trends under five of the strip's figures into the same answer
 (`trend`), each counted the way its figure is: the 10-minute site-wide open interest from `series_global`, the
 per-category 24-hour volume captured at each clock hour from `series_cat_1h` summed, the hourly large-fill totals from

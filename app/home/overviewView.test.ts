@@ -207,9 +207,30 @@ describe("categoryRows", () => {
   it("占比按全部品类的 24h 成交算;变化和 24 小时前那个整点比", () => {
     expect(
       categoryRows([
-        { category: "Politics", markets: 3, vol24: 600, oi: 90, vol24Ref: 400 },
-        { category: "Sports", markets: 2, vol24: 300, oi: null, vol24Ref: 400 },
-        { category: "", markets: 1, vol24: 100, oi: null, vol24Ref: null },
+        {
+          category: "Politics",
+          markets: 3,
+          vol24: 600,
+          oi: 90,
+          vol24Ref: 400,
+          week: { from: 40, points: [500, 600] },
+        },
+        {
+          category: "Sports",
+          markets: 2,
+          vol24: 300,
+          oi: null,
+          vol24Ref: 400,
+          week: null,
+        },
+        {
+          category: "",
+          markets: 1,
+          vol24: 100,
+          oi: null,
+          vol24Ref: null,
+          week: null,
+        },
       ]),
     ).toEqual([
       {
@@ -219,6 +240,7 @@ describe("categoryRows", () => {
         oi: 90,
         share: 0.6,
         change: 0.5,
+        week: { from: 40, points: [500, 600] },
       },
       {
         key: "Sports",
@@ -227,16 +249,39 @@ describe("categoryRows", () => {
         oi: null,
         share: 0.3,
         change: -0.25,
+        week: null,
       },
-      { key: "", markets: 1, vol24: 100, oi: null, share: 0.1, change: null },
+      {
+        key: "",
+        markets: 1,
+        vol24: 100,
+        oi: null,
+        share: 0.1,
+        change: null,
+        week: null,
+      },
     ]);
   });
 
   it("没有成交读数就没有占比和变化;参照是 0 不除", () => {
     expect(
       categoryRows([
-        { category: "A", markets: 1, vol24: null, oi: null, vol24Ref: 50 },
-        { category: "B", markets: 1, vol24: 0, oi: null, vol24Ref: 0 },
+        {
+          category: "A",
+          markets: 1,
+          vol24: null,
+          oi: null,
+          vol24Ref: 50,
+          week: null,
+        },
+        {
+          category: "B",
+          markets: 1,
+          vol24: 0,
+          oi: null,
+          vol24Ref: 0,
+          week: null,
+        },
       ]),
     ).toEqual([
       {
@@ -246,8 +291,17 @@ describe("categoryRows", () => {
         oi: null,
         share: null,
         change: null,
+        week: null,
       },
-      { key: "B", markets: 1, vol24: 0, oi: null, share: null, change: null },
+      {
+        key: "B",
+        markets: 1,
+        vol24: 0,
+        oi: null,
+        share: null,
+        change: null,
+        week: null,
+      },
     ]);
     expect(categoryRows([])).toEqual([]);
   });
