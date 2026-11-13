@@ -10,6 +10,8 @@
 //   - bars:每段一根从 0 往上的柱(成交额)。没读数的段不画;读到 0 也不画,提示框里照写 0。
 //   - diverging:每段一根以 0 为轴的正负柱(净买入、净变化),上下同一个刻度。没读数的段
 //     不画;正好是 0 的段画一根灰的矮柱,和「没读数」分开。
+//   - updown:每段两根从 0 出发的柱,上面一根往上(买入,绿)、下面一根往下(卖出,红),上下同一个
+//     刻度(资金流向页的主动买卖)。没读数的段不画;两边都读到 0 画一根灰的矮柱。
 //   - stack:几个系列按固定顺序从下往上堆(按品类的未平仓量),画成面积或柱;percent 时每段
 //     换成占比,堆满 100%。一段里全部系列都没读数就断开;某个系列缺读数当 0 堆。
 //   - candles:每段一根蜡烛(开高低收)。收比开高是绿、低是红、一样是灰。给了 max 的纵轴
@@ -109,6 +111,12 @@ export type PaneSpec = PaneBase &
       }
     | { kind: "bars"; values: readonly (number | null)[] }
     | { kind: "diverging"; values: readonly (number | null)[] }
+    | {
+        kind: "updown";
+        /** 往上那一根(买入)、往下那一根(卖出),都是非负的数;null 是没读数。 */
+        up: readonly (number | null)[];
+        down: readonly (number | null)[];
+      }
     | {
         kind: "stack";
         series: readonly StackSeries[];
@@ -598,6 +606,66 @@ export function timePanesGeometry(
           partial: slots[i].partial === true,
         });
       });
+      return finish(domain, { bars, zeroY: r1(mid) });
+    }
+
+    if (p.kind === "updown") {
+      let max = 0;
+      for (const v of p.up) if (finite(v)) max = Math.max(max, Math.abs(v));
+      for (const v of p.down) if (finite(v)) max = Math.max(max, Math.abs(v));
+      const domain = L.tight
+        ? tightDomain([max], "symmetric")
+        : symmetricDomain(max);
+      const mid = (top + bottom) / 2;
+      const half = h / 2;
+      const bars: BarGeom[] = [];
+      for (let i = 0; i < slots.length; i++) {
+        const u = p.up[i];
+        const d = p.down[i];
+        if (!finite(u) && !finite(d)) continue;
+        const sw = slotW(i);
+        if (!(sw > 0)) continue;
+        const w = markWidth(sw, 1.5, 14);
+        const x = r1(slotGeom[i].mid - w / 2);
+        const partial = slots[i].partial === true;
+        const len = (v: number) =>
+          Math.max(MIN_BAR, (Math.abs(v) / domain.hi) * half);
+        if (finite(u) && u !== 0) {
+          const bh = len(u);
+          bars.push({
+            i,
+            x,
+            y: r1(mid - bh),
+            w: r1(w),
+            h: r1(bh),
+            sign: 1,
+            partial,
+          });
+        }
+        if (finite(d) && d !== 0) {
+          const bh = len(d);
+          bars.push({
+            i,
+            x,
+            y: r1(mid),
+            w: r1(w),
+            h: r1(bh),
+            sign: -1,
+            partial,
+          });
+        }
+        if ((!finite(u) || u === 0) && (!finite(d) || d === 0)) {
+          bars.push({
+            i,
+            x,
+            y: r1(mid - MIN_BAR / 2),
+            w: r1(w),
+            h: MIN_BAR,
+            sign: 0,
+            partial,
+          });
+        }
+      }
       return finish(domain, { bars, zeroY: r1(mid) });
     }
 

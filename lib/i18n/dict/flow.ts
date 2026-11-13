@@ -81,8 +81,8 @@ export const DICT_FLOW: Record<string, string> = {
     "Days with more buying: {up}, with more selling: {down}",
   "有 {m} 个小时没读全，数是下限":
     "Hours not read in full: {m}, so this is a lower bound",
-  "{title}，{range}：买入 {b}，卖出 {s}。用左右方向键逐段查看。":
-    "{title}, {range}: buys {b}, sells {s}. Use the left and right arrow keys to step through it.",
+  "{title}，{range}：买入 {b}，卖出 {s}。下面一格是这一段的累计净买入。用左右方向键逐段查看。":
+    "{title}, {range}: buys {b}, sells {s}. The panel underneath is the running net buying over the range. Use the left and right arrow keys to step through it.",
   本站这时候还没开始记录: "This site was not recording yet",
   "这一小时没读全，不知道": "This hour was not read in full, so it is unknown",
   "这一天的小时都没读全，不知道":
@@ -187,4 +187,11 @@ export const DICT_FLOW: Record<string, string> = {
     "The bars under the shares: how much is on each side.",
   "第一个结果（价格那一列的结果）":
     "First outcome (the one in the price column)",
+
+  // 累计净买入(图表化 V18,2026-11-13)
+  "下面一格是这一段的累计净买入：从左边第一根起，每根的买入减卖出一路加上去，在 0 上面是这一段买得比卖得多。没读全的小时不在柱里，也不算进累计，线在那儿断开。":
+    "The panel underneath is the running net buying over the range: starting from the first bar on the left, each bar's buys minus sells added up, so above 0 means more was bought than sold so far. Hours not read in full are not in the bars or in the running total, and the line breaks there.",
+  "主动买入（往上）· 主动卖出（往下）": "Taker buys (up) · taker sells (down)",
+  这一段累计净买入: "Running net buying",
+  "这一段累计 {v}": "Running total {v}",
 };

@@ -978,7 +978,9 @@ hours split into read, `before` (older than the first stored hour) and `missing`
 prints lower bounds; the last 30 days hour by hour (720 cells) for the chart; and every UTC day since recording
 began, each with how many of its hours were read in full. The browser folds the hourly cells into the visitor's own
 days for the 30-day view (`app/flow/flowView.ts`); a period with an hour not read in full, a part before recording
-began, or not over yet is drawn lighter as a lower bound. The market part lists the newest snapshot round's markets
+began, or not over yet is drawn lighter as a lower bound, and `cumulativeNet` adds the periods' buys minus sells
+from the left for the running-total pane under the bars (a period with no reading is skipped and breaks the line).
+The market part lists the newest snapshot round's markets
 (short-window ones excepted, the 1,000 most traded), each with the buys and sells of both outcomes in the window
 for the three layers from `series_flow_1h` (hours read in full only, buckets from the chosen line up, 4 and 5) and
 its two sides in the holdings snapshot (`readBoardSmart`, shared with `/markets`; null when the snapshot is more than

@@ -632,3 +632,18 @@ export function holderSplit(j: {
     at: j.fetchedAt ?? 0,
   };
 }
+
+/**
+ * 这一段累计净买入(图表化 V18,买卖柱下面那一格):从区间的第一段起,每段的买入减卖出一路
+ * 加上去,点落在段的正中。没读数的段是 null(线断开),后面接着加读到的段:累计里不含它。
+ */
+export function cumulativeNet(
+  periods: readonly FlowChartPeriod[],
+): ({ t: number; v: number } | null)[] {
+  let acc = 0;
+  return periods.map((p) => {
+    if (p.buy == null || p.sell == null) return null;
+    acc += p.buy - p.sell;
+    return { t: (p.t0 + p.t1) / 2, v: Math.round(acc) };
+  });
+}

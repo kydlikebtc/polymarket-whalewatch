@@ -338,6 +338,41 @@ describe("stackCumulative", () => {
   });
 });
 
+describe("updown 格", () => {
+  it("每段两根:买入往上、卖出往下,同一个刻度;没读数不画,两边都是 0 画灰的矮柱", () => {
+    const g = timePanesGeometry(
+      0,
+      100,
+      slotsOf(4, (i) => ({ partial: i === 0 })),
+      [
+        {
+          kind: "updown",
+          h: 100,
+          up: [40, null, 0, 10],
+          down: [20, null, 0, 0],
+        },
+      ],
+      L,
+    );
+    const p = g.panes[0];
+    expect(p.domain.lo).toBe(-p.domain.hi);
+    expect(p.domain.hi).toBeGreaterThanOrEqual(40);
+    expect(p.bars.map((b) => [b.i, b.sign])).toEqual([
+      [0, 1],
+      [0, -1],
+      [2, 0],
+      [3, 1],
+    ]);
+    const [up, down] = p.bars;
+    // 往上那根的底、往下那根的顶都在零线上;买入 40 是卖出 20 的两倍高。
+    expect(up.y + up.h).toBeCloseTo(p.zeroY as number, 0);
+    expect(down.y).toBe(p.zeroY);
+    expect(up.h / down.h).toBeCloseTo(2, 1);
+    expect(up.partial).toBe(true);
+    expect(p.bars[3].partial).toBe(false);
+  });
+});
+
 describe("stack 格", () => {
   const series = [
     { values: [10, 10, null, 10], color: "var(--ww-series-1)" },
