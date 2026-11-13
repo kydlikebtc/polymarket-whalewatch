@@ -202,8 +202,8 @@ export const DICT_DOCS: Record<string, string> = {
     "One card per market: the large trades, smart money, split orders, fresh wallets and site alerts it has seen, all on one page.",
   "页头给出各结果的现价、24 小时成交量、流动性和距结算的时间，以及这个市场眼下是聪明钱共识、分歧，还是都没有。":
     "The header shows each outcome's current price, 24-hour volume, liquidity and time to resolution, and whether the market currently has smart-money consensus, disagreement or neither.",
-  "下面九段依次是：01 复盘（价格曲线叠上本站告警和大额成交，下面三条窄带是分歧轨迹、聪明钱持仓和未平仓量）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏，上面一张按建仓均价画的成本分布）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）、08 出现在哪些组合单里（组合单雷达收录的、有一条腿押在这个市场上的组合单）、09 成交额历史（这个市场每天单笔 ≥$2k 的成交，按单笔金额分三档）。":
-    "Below come nine sections: 01 Replay (the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side, with a cost distribution by average entry above), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results), 08 Combos that include this market (combos collected by the combo radar with a leg on this market) and 09 Volume history (this market's fills of $2k or more each day, split into three tiers by fill size).",
+  "下面九段依次是：01 复盘（默认是 K 线：蜡烛下面是成交、大单净流入和未平仓量；也可以切到价格曲线，叠上本站告警和大额成交，下面三条窄带是分歧轨迹、聪明钱持仓和未平仓量）、02 聪明钱留存敞口（白名单钱包净买了多少、站哪边）、03 持仓透视（每边前 100 名持有人的均价、市值和浮盈亏，上面一张按建仓均价画的成本分布）、04 未平仓量走势、05 拆单累计、06 新钱包异常流（账龄 ≤7 天、单笔 ≥$5k 的买入）、07 本工具告警史（近 90 天，带验证结果）、08 出现在哪些组合单里（组合单雷达收录的、有一条腿押在这个市场上的组合单）、09 成交额历史（这个市场每天单笔 ≥$2k 的成交，按单笔金额分三档）。":
+    "Below come nine sections: 01 Replay (candles by default, with volume, large-trade net flow and open interest underneath; or switch to the price curve with this site's alerts and large trades overlaid, with three strips underneath for the split track, smart-money holdings and open interest), 02 Smart-money retained exposure (how much whitelisted wallets net-bought, and on which side), 03 Holders (average price, value and unrealized P/L of the top 100 holders on each side, with a cost distribution by average entry above), 04 Open interest trend, 05 Accumulation, 06 Fresh-wallet unusual flow (buys of ≥$5k from wallets ≤7 days old), 07 This tool's alert history (last 90 days, with validation results), 08 Combos that include this market (combos collected by the combo radar with a leg on this market) and 09 Volume history (this market's fills of $2k or more each day, split into three tiers by fill size).",
   "已过结束时间或已进入 UMA 结算流程的市场，页头可以点一下查结算走到哪一步：谁提议了哪个结果、预计几点结算、有没有被质疑。":
     "For a market past its end date or already in UMA resolution, one click in the header shows how far resolution has got: which outcome was proposed, when it is expected to settle and whether it has been challenged.",
   "点顶栏的搜索（或按 / 键），粘贴 Polymarket 的市场链接或 0x 开头的 conditionId，或者输入市场的名字，按回车打开。":
@@ -212,14 +212,18 @@ export const DICT_DOCS: Record<string, string> = {
     "The search box on the “Market Card” page itself also takes a Polymarket link, a market slug or a conditionId: paste it and click “View”; if the event has several markets, pick one from the list, or click “See the whole event side by side” above the list to open the event page.",
   "也可以从任何列表行的 🎯 直接打开；卡的网址可以直接分享。":
     "You can also open a card straight from 🎯 on any list row; the card's URL can be shared as is.",
-  "复盘和持仓透视点一下才加载。复盘默认近 7 天、1 分钟一个点，可以切到 24 小时、6 小时或「全程」。":
-    "Replay and Holders load only when you click. Replay defaults to the last 7 days at one point per minute; you can switch to 24 hours, 6 hours or “All”.",
+  "复盘的 K 线打开就有：可以切 5 分钟、1 小时、1 天，大单门槛切 ≥$2k、≥$10k、≥$50k；在图上悬停、点按，或点一下图再按左右方向键逐根看开收高低、成交、大单流入流出和未平仓量。":
+    "Replay candles are there when the card opens: switch between 5 minutes, 1 hour and 1 day and set the large-trade floor to ≥$2k, ≥$10k or ≥$50k; hover, tap, or click the chart and use the left and right arrow keys to read each candle's open, close, high and low, volume, large-trade in and out flow and open interest.",
+  "复盘的价格曲线和持仓透视点一下才加载。价格曲线默认近 7 天、1 分钟一个点，可以切到 24 小时、6 小时或「全程」。":
+    "Replay's price curve and Holders load only when you click. The price curve defaults to the last 7 days at one point per minute; you can switch to 24 hours, 6 hours or “All”.",
   "持仓透视加载后，在成本分布图上悬停、点按，或点一下图再按左右方向键选一格：现价左边的格读成价格跌到那里，右边的读成涨到那里，提示框写那时水下有几个人、多少份额、比现在多（少）多少。":
     "Once Holders has loaded, hover or tap the cost distribution, or click it and use the left and right arrow keys, to pick a bucket: a bucket left of the price reads as the price falling there, one right of it as rising there, and the tooltip says how many holders and shares would then be underwater, and how many more (or fewer) than now.",
   "想以后收到这个市场的动静，点页头的「关注市场」，会带着这个市场去新建一条监控规则。":
     "To hear about this market later, click “Watch market” in the header: it starts a new monitoring rule with this market filled in.",
   "复盘图上的告警点是本站当时真实发出的告警，不是事后补标的；空心圈是这段时间所有人的大额成交，不一定是本站告警。":
     "Alert points on the replay chart are alerts this site really sent at the time, not marks added afterwards; hollow rings are everyone's large trades in that period and are not necessarily site alerts.",
+  "K 线的最高最低只在本站每 5 分钟一次的快照里取，两次快照之间的尖刺看不到；没进过行情快照（成交最大的 1,000 个）的市场没有 K 线，只有价格曲线。":
+    "A candle's high and low come only from this site's 5-minute snapshots, so a spike between two snapshots does not show; markets never in the market snapshot (the 1,000 largest by volume) have no candles, only the price curve.",
   "持仓透视看谁还拿着，留存敞口看最近谁在买，两者对不上很正常。":
     "Holders show who is still holding; retained exposure shows who has been buying lately. It's normal for the two to disagree.",
   "成本分布只算名单里有成本价的人，水下占比是每边前 100 名里的，不是全市场的；预测市场没有杠杆，水下不会被强平。":

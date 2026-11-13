@@ -20,6 +20,7 @@ import { EmbedSnippet } from "../../EmbedSnippet";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { CostDistributionBlock } from "./CostDistribution";
+import { KlineView, useMarketKline } from "./KlineView";
 import { OiTrendSection } from "./OiTrendSection";
 import { ReplayLanes } from "./ReplayLanes";
 import {
@@ -1180,7 +1181,14 @@ function RingKey({ r, label }: { r: number; label: string }) {
 }
 
 function ReplaySection({ conditionId }: { conditionId: string }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
+  // K 线(图表化 V8):读本站存的快照,打开就读;进过行情快照的市场默认看它,没进过的
+  // (status none)只有下面的价格曲线。拉到之前先不摆价格曲线,免得闪一下。
+  const kl = useMarketKline(conditionId);
+  const [mode, setMode] = useState<"kline" | "line" | null>(null);
+  const klineOk = kl.status === "ok";
+  const showKline = klineOk && (mode ?? "kline") === "kline";
+  const deciding = kl.status == null && kl.error == null;
   const [views, setViews] = useState<Partial<Record<ReplayView, ReplayData>>>(
     {},
   );
@@ -1262,9 +1270,51 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
         <SectionBar
           n="01"
           title={t("复盘")}
-          note={t("价格曲线 × 本站告警 × 大额成交 × 结算")}
+          note={
+            showKline
+              ? t("K 线 × 成交 × 大单流向 × 未平仓量")
+              : t("价格曲线 × 本站告警 × 大额成交 × 结算")
+          }
         />
-        {!d && (
+        {klineOk && (
+          <div className="replay-mode">
+            <Segmented<"kline" | "line">
+              options={[
+                { value: "kline", label: t("K 线") },
+                { value: "line", label: t("价格曲线") },
+              ]}
+              value={showKline ? "kline" : "line"}
+              onChange={(v) => {
+                setCursor(null);
+                setMode(v);
+              }}
+              ariaLabel={t("复盘视图")}
+            />
+            <span className="ds-hint">
+              {showKline
+                ? t("本站存的快照，打开就画")
+                : t("价格曲线点一下才向上游拉")}
+            </span>
+          </div>
+        )}
+        {kl.status === "none" && (
+          <div className="replay-mode">
+            <span className="ds-hint">
+              {t(
+                "这个市场没进过行情快照（成交最大的 1,000 个），没有 K 线，只有价格曲线。",
+              )}
+            </span>
+          </div>
+        )}
+        {deciding && (
+          <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+            {t("加载中…")}
+          </div>
+        )}
+        {showKline && (
+          <KlineView kl={kl} locale={lang === "en" ? "en-US" : "zh-CN"} />
+        )}
+        {!deciding && !showKline && !d && (
           // 未加载态:灰底居中带 —— 一个主按钮 + 为什么要点它 + 点完能看到什么。
           // 空态必须给内容和出路,不返回 null。
           <div
@@ -1312,7 +1362,7 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
             {error && <InlineLoadError error={error} center />}
           </div>
         )}
-        {d && (
+        {!deciding && !showKline && d && (
           <>
             {(options.length > 0 || d.series.length > 0) && (
               <div style={{ padding: "var(--s-4)" }}>

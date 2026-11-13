@@ -437,4 +437,65 @@ export const DICT_MARKET: Record<string, string> = {
   没有人: "nobody",
   "成本分布只画名单里有成本价的人：建仓均价高于这份快照的现价算水下（不含手续费）。选一格看价格到那里时的水下仓：现价左边的格按跌到它的下沿算，右边的按涨到它的上沿算。名单外的人不在图里，水下占比是名单里的，不是全市场的。":
     "The cost distribution only plots listed holders with a cost basis: an avg entry above this snapshot's price counts as underwater (fees excluded). Pick a bucket to see what is underwater if the price gets there: buckets left of the price read as the price falling to their lower edge, buckets right of it as rising to their upper edge. Holders beyond the list are not in the chart, so the underwater share is the list's, not the whole market's.",
+
+  // -------- 01 复盘的 K 线视图(图表化 V8,KlineView.tsx)
+  "K 线": "Candles",
+  价格曲线: "Price curve",
+  复盘视图: "Replay view",
+  "K 线 × 成交 × 大单流向 × 未平仓量":
+    "Candles × volume × large-trade flow × open interest",
+  "本站存的快照，打开就画": "From this site's own snapshots, drawn on open",
+  价格曲线点一下才向上游拉:
+    "The price curve is fetched from upstream only when you click",
+  "这个市场没进过行情快照（成交最大的 1,000 个），没有 K 线，只有价格曲线。":
+    "This market has never been in the market snapshot (the 1,000 largest by volume), so there are no candles, only the price curve.",
+  "1 天": "1d",
+  "K 线粒度": "Candle interval",
+  大单门槛: "Large-trade floor",
+  "{o} 的价格": "{o} price",
+  "每 5 分钟成交": "Volume per 5 min",
+  "大单净流入 {o}（{tier}）": "Large-trade net flow into {o} ({tier})",
+  "这段时间没有 5 分钟快照：5 分钟读数只留 14 天，这个市场最后一次进快照更早。换小时线或日线看。":
+    "No 5-minute snapshots in this span: 5-minute readings are kept for 14 days and this market was last in the snapshot before that. Switch to hourly or daily candles.",
+  "这段时间没有快照。": "No snapshots in this span.",
+  "大单净流入（{tier}）": "Large-trade net flow ({tier})",
+  "（流入 {a} · 流出 {b}）": " (in {a} · out {b})",
+  "快照停在 {time}": "Snapshots stop at {time}",
+  "K 线，{iv}一根：{o} 的价格、成交{flow}{oi}。用左右方向键逐根查看。":
+    "Candles, one per {iv}: {o} price, volume{flow}{oi}. Use the left and right arrow keys to step through the candles.",
+  "、大单净流入": ", large-trade net flow",
+  "、未平仓量": ", open interest",
+  比上一次: "vs. previous",
+  "开 / 收": "Open / close",
+  "高 / 低": "High / low",
+  涨跌: "Change",
+  前一根没拍到: "Previous candle not captured",
+  大单净流入: "Large-trade net flow",
+  "流入 / 流出": "In / out",
+  "这一根只拍到 {n} / {full} 次快照":
+    "Only {n} of {full} snapshots in this candle",
+  这一根没有快照: "No snapshot in this candle",
+  "蜡烛是 {o} 一侧的价格，取自本站每 5 分钟一轮的行情快照：一根里第一次快照是开、最后一次是收，最高最低只在这些快照里取，两次快照之间的尖刺看不到。":
+    "The candles show the {o} price from this site's market snapshot, taken every 5 minutes: the first snapshot in a candle is its open and the last its close, and the high and low come only from those snapshots, so a spike between two snapshots does not show.",
+  "5 分钟线一根就一次快照，开是上一根的收。":
+    "A 5-minute candle holds one snapshot; its open is the previous candle's close.",
+  "日线按 UTC 0 点分日。": "Daily candles split at 00:00 UTC.",
+  "成交是累计成交和前一根相减，前一根没拍到就不知道，不是 0。":
+    "Volume is the cumulative volume minus the previous candle's; when the previous candle was not captured it is unknown, not 0.",
+  "大单净流入是单笔 {tier} 的主动成交里，买 {o0}、卖 {o1} 的减去卖 {o0}、买 {o1} 的，按整点小时汇总。":
+    "Large-trade net flow is, among taker fills of {tier} each, buying {o0} and selling {o1} minus selling {o0} and buying {o1}, summed per clock hour.",
+  "大单流向按小时汇总，5 分钟线没有这一格。":
+    "Large-trade flow is summed per hour, so 5-minute candles have no flow row.",
+  "未平仓量每小时读一次，只读成交最大的 500 个市场。":
+    "Open interest is read once an hour, for the 500 largest markets by volume only.",
+  "这是负风险盘，读数跟着价格动，只看形状。":
+    "This is a neg-risk market: the reading moves with the price, so read only its shape.",
+  "浅色的蜡烛和柱是下限：那一根还没走完，或者快照不到一半。":
+    "Light candles and bars are lower bounds: the candle is still running or has fewer than half its snapshots.",
+  "灰底那一段没有快照：断开，不补 0。":
+    "A grey stretch has no snapshots: the chart breaks there instead of filling in 0.",
+  "屏幕太窄，只画了最近 {n} 根。":
+    "The screen is narrow, so only the latest {n} candles are drawn.",
+  "全是本站自己存的读数，打开就画，不打上游；只是展示，不进信号与战绩。":
+    "All of this is readings this site stored itself, drawn on open with no upstream request; display only, never used for signals or the record.",
 };

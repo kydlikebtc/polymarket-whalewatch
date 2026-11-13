@@ -350,6 +350,14 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   the table stay on the same batch. It draws at most the 600 largest fills (150 on a card under 480px), says in the
   card's bottom strip how many are only in the table, and shades the stretch the sweep could not read in full. A
   click (a second tap on a phone, or Enter) opens the market card in a new tab, like the table's 🎯.
+- **The market card's candles** (`app/market/[conditionId]/KlineView.tsx`, item V8) are the default view of section 01
+  (a switch on top goes back to the click-to-load price curve; a market never in the snapshot only has the curve).
+  `TimePanes` with up to four panes: the first outcome's candles in cents (the axis never pads past 100¢: the candle
+  pane takes `max`), volume as grey bars, large-trade net flow into the first outcome as a diverging pane on 1-hour
+  and 1-day candles with a ≥ $2k / $10k / $50k floor switch, and open interest as a filled grey line when the market
+  has hourly readings. A running candle and one with fewer than half its snapshots are drawn light; a candle with no
+  snapshot is the sunken grey. Under the width where a candle gets 4px, only the latest candles are drawn and the
+  note says how many.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a

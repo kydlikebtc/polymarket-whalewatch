@@ -102,6 +102,12 @@ describe("paddedDomain", () => {
     expect(paddedDomain([-5, 10], 3).lo).toBeLessThan(-5);
   });
 
+  it("给了 max:留白不越过它(价格不过 100¢);读数越过了照撑", () => {
+    expect(paddedDomain([28, 97], 3).hi).toBeGreaterThan(100);
+    expect(paddedDomain([28, 97], 3, { max: 100 }).hi).toBe(100);
+    expect(paddedDomain([28, 120], 4, { max: 100 }).hi).toBeGreaterThan(120);
+  });
+
   it("参考线框进来", () => {
     const d = paddedDomain([0.2, 0.3], 2, { extra: [0.5] });
     expect(d.hi).toBeGreaterThanOrEqual(0.5);

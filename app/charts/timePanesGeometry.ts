@@ -12,7 +12,8 @@
 //     不画;正好是 0 的段画一根灰的矮柱,和「没读数」分开。
 //   - stack:几个系列按固定顺序从下往上堆(按品类的未平仓量),画成面积或柱;percent 时每段
 //     换成占比,堆满 100%。一段里全部系列都没读数就断开;某个系列缺读数当 0 堆。
-//   - candles:每段一根蜡烛(开高低收)。收比开高是绿、低是红、一样是灰。
+//   - candles:每段一根蜡烛(开高低收)。收比开高是绿、低是红、一样是灰。给了 max 的纵轴
+//     留白不越过它(价格不过 100¢)。
 //
 // 只读到一部分的段(partial:一天里有几个小时没读全、这一段还没走完)照画,组件把柱子和蜡烛
 // 画浅一点:它们是下限。整段没读到的段(missing)垫一条灰底,提示框说为什么。
@@ -105,7 +106,12 @@ export type PaneSpec = PaneBase &
         shape: "area" | "bars";
         percent?: boolean;
       }
-    | { kind: "candles"; candles: readonly (Candle | null)[] }
+    | {
+        kind: "candles";
+        candles: readonly (Candle | null)[];
+        /** 纵轴的留白不越过这个数(价格的 100¢)。 */
+        max?: number;
+      }
   );
 
 export interface TimePanesLayout {
@@ -653,7 +659,7 @@ export function timePanesGeometry(
     for (const c of p.candles) {
       if (c && [c.o, c.h, c.l, c.c].every(Number.isFinite)) vals.push(c.l, c.h);
     }
-    const domain = paddedDomain(vals, count);
+    const domain = paddedDomain(vals, count, { max: p.max });
     const yv = linear(domain.lo, domain.hi, bottom, top);
     const candles: CandleGeom[] = [];
     p.candles.forEach((c, i) => {
