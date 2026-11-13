@@ -18,6 +18,7 @@ import {
   siteFilterEntries,
   type FilterDim,
 } from "../../lib/siteFilterRules";
+import { SplitKey } from "../charts/Bars";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { centsChange, count, DASH, usdShort } from "../format";
@@ -333,6 +334,7 @@ export default function MarketsPage() {
         align: "right",
         sortValue: (e) => e.vol24,
         render: (e) => num(usdShort(e.vol24)),
+        bar: { kind: "amount", value: (e) => e.vol24 },
       },
       {
         key: "eventVol24",
@@ -361,6 +363,7 @@ export default function MarketsPage() {
         align: "right",
         sortValue: (e) => e.eventOi,
         render: (e) => num(usdShort(e.eventOi)),
+        bar: { kind: "amount", value: (e) => e.eventOi },
       },
       {
         key: "flowGross",
@@ -372,6 +375,7 @@ export default function MarketsPage() {
         align: "right",
         sortValue: (e) => e.flowGross,
         render: (e) => num(usdShort(e.flowGross)),
+        bar: { kind: "amount", value: (e) => e.flowGross },
       },
       {
         key: "lead",
@@ -542,6 +546,13 @@ export default function MarketsPage() {
           "涨跌是价格差：+4.2¢ 就是概率涨了 4.2 个百分点；只有金额的变化才写百分比。大单净流和聪明钱的正数，都是偏向价格列那个结果。",
         )}
       </div>
+      {query.view === "event" ? null : (
+        <SplitKey
+          label={t("聪明钱下面的条：两边的持仓市值各占多少。")}
+          a={t("价格那一列的结果")}
+          b={t("另一个结果")}
+        />
+      )}
       <div>
         {t(
           "「—」是没有读数，不是 0。涨跌、价差、截止：上游没给。未平仓量：市场不在成交前 500 名，或者最近两个半小时没读到。大单净流：市场进表还不满一个整点小时，或者是短周期盘。聪明钱：持仓快照没有或超过 3 小时。走势：小时线还不到两个点。",

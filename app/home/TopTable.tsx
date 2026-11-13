@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import type { BoardRow } from "../../lib/marketsBoard";
 import type { FilterWindow } from "../../lib/siteFilterRules";
+import { SplitKey } from "../charts/Bars";
 import { count } from "../format";
 import { useLang } from "../i18n";
 import { buildMarketColumns } from "../markets/marketColumns";
@@ -114,19 +115,26 @@ export function TopTable({
       footer={
         l.top.length > 0 ? (
           <div className="note-strip">
-            {t(
-              "这里只列筛选之后 24h 成交最大的 {n} 个市场，排序也只在这 {n} 个里排。搜索和其余的市场在全市场总表里，筛选会原样跟过去。「—」是没有读数，不是 0。",
-              { n: l.top.length },
-            )}
-            {l.flowHours < l.flowWindowHours ? (
-              <>
-                {" "}
-                {t(
-                  "大单净流现在只覆盖近 {h} 个整点小时里的 {n} 个：别的小时本站还没有读全，或者还没有记录。",
-                  { h: l.flowWindowHours, n: l.flowHours },
-                )}
-              </>
-            ) : null}
+            <div>
+              {t(
+                "这里只列筛选之后 24h 成交最大的 {n} 个市场，排序也只在这 {n} 个里排。搜索和其余的市场在全市场总表里，筛选会原样跟过去。「—」是没有读数，不是 0。",
+                { n: l.top.length },
+              )}
+              {l.flowHours < l.flowWindowHours ? (
+                <>
+                  {" "}
+                  {t(
+                    "大单净流现在只覆盖近 {h} 个整点小时里的 {n} 个：别的小时本站还没有读全，或者还没有记录。",
+                    { h: l.flowWindowHours, n: l.flowHours },
+                  )}
+                </>
+              ) : null}
+            </div>
+            <SplitKey
+              label={t("聪明钱下面的条：两边的持仓市值各占多少。")}
+              a={t("价格那一列的结果")}
+              b={t("另一个结果")}
+            />
           </div>
         ) : undefined
       }

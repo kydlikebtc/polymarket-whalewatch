@@ -417,6 +417,10 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.score,
+        bar: {
+          kind: "share",
+          value: (r) => (r.score == null ? null : r.score / 100),
+        },
         render: (r) => (r.score == null ? <Dash /> : Math.round(r.score)),
       },
       {
@@ -427,6 +431,7 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.pnl7d,
+        bar: { kind: "signed", value: (r) => r.pnl7d },
         render: (r) =>
           withReadAge(
             signed(r.pnl7d, t("战绩缓存里还没有这一段，下一次刷新补上。")),
@@ -439,6 +444,7 @@ export default function WhalesPage() {
         tip: t("净盈亏这 30 天变了多少（同上）。曲线不满 30 天的钱包是「—」。"),
         align: "right",
         sortValue: (r) => r.pnl30d,
+        bar: { kind: "signed", value: (r) => r.pnl30d },
         render: (r) =>
           withReadAge(
             signed(r.pnl30d, t("战绩缓存里还没有这一段，或者曲线不满 30 天。")),
@@ -453,6 +459,7 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.netPnl,
+        bar: { kind: "signed", value: (r) => r.netPnl },
         render: (r) => signed(r.netPnl),
       },
       {
@@ -464,6 +471,7 @@ export default function WhalesPage() {
         align: "right",
         minor: true,
         sortValue: (r) => r.economicPnl,
+        bar: { kind: "signed", value: (r) => r.economicPnl },
         render: (r) => signed(r.economicPnl),
       },
       {
@@ -507,6 +515,12 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.exposure,
+        // 仓太多、只读到前 200 个的是下限(写成「≥」):条画浅。
+        bar: {
+          kind: "amount",
+          value: (r) => r.exposure,
+          partial: (r) => !r.exposureFull,
+        },
         csv: [
           { label: t("当前敞口"), value: (r) => r.exposure },
           {
@@ -626,6 +640,7 @@ export default function WhalesPage() {
               ),
         align: "right",
         sortValue: (r) => r.pnl,
+        bar: { kind: "signed", value: (r) => r.pnl },
         render: (r) => signed(r.pnl),
       },
       {
@@ -667,6 +682,11 @@ export default function WhalesPage() {
         ),
         align: "right",
         sortValue: (r) => r.exposure,
+        bar: {
+          kind: "amount",
+          value: (r) => r.exposure,
+          partial: (r) => !r.exposureFull,
+        },
         csv: [
           { label: t("当前敞口"), value: (r) => r.exposure },
           {

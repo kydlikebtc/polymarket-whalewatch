@@ -7,6 +7,11 @@
 //   - 正负条以中线为 0,往右是正、往左是负,两边同一个刻度(maxAbs);是 0 的画一道灰的竖线。
 //   - 哑铃:两个读数(比如 Polymarket 和 Kalshi 的价)在同一根轴上各一个点,中间连一段;轴的
 //     范围按读数撑开取整,也可以给死(0–100¢)。
+//   - 份额条(图表化 V4):0–1 的份额或概率,刻度固定在 0–100%,长短的规矩同金额条。
+//   - 两边对比条(V4):两边各占多少(两边持仓、买和卖),两段加起来 100;有一边没读数,或者
+//     两边都是 0(判不了,不是一半一半),不画。很小的一边也给一点(minPct)。
+//   - 表格里一列的刻度(V4,DataColumn.bar):金额是这一列里最大的那个,正负是绝对值最大的;
+//     按表里全部的行算(不只是先画的那一截),换排序不改条的长短。
 
 import { niceDomain, type NiceDomain } from "./scale";
 
@@ -111,4 +116,50 @@ export function dumbbellLayout(
       };
     }),
   };
+}
+
+/** 份额条的长度(0–100 的百分数):value 是 0–1 的份额或概率;没读数是 null。 */
+export function sharePct(
+  value: number | null | undefined,
+  minPct = 1.5,
+): number | null {
+  return amountPct(value, 1, minPct);
+}
+
+export interface SplitParts {
+  /** 两段的长度(百分数),加起来是 100;是 0 的那一段不画。 */
+  a: number;
+  b: number;
+}
+
+/** 两边对比条:a、b 是两边的读数(不是负数才有意义,负的按 0 算)。 */
+export function splitParts(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  minPct = 4,
+): SplitParts | null {
+  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) {
+    return null;
+  }
+  const x = Math.max(0, a);
+  const y = Math.max(0, b);
+  if (!(x + y > 0)) return null;
+  let pa = (x / (x + y)) * 100;
+  if (x > 0 && pa < minPct) pa = minPct;
+  if (y > 0 && pa > 100 - minPct) pa = 100 - minPct;
+  pa = pct1(pa);
+  return { a: pa, b: pct1(100 - pa) };
+}
+
+/** 表格里一列的刻度:金额是最大的那个(没有正数是 0),正负是绝对值最大的。 */
+export function columnScale(
+  kind: "amount" | "signed",
+  values: readonly (number | null | undefined)[],
+): number {
+  if (kind === "signed") return maxAbsOf(values);
+  let m = 0;
+  for (const v of values) {
+    if (v != null && Number.isFinite(v) && v > m) m = v;
+  }
+  return m;
 }

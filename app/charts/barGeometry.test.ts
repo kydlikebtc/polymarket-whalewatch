@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { amountPct, dumbbellLayout, maxAbsOf, signedBar } from "./barGeometry";
+import {
+  amountPct,
+  columnScale,
+  dumbbellLayout,
+  maxAbsOf,
+  sharePct,
+  signedBar,
+  splitParts,
+} from "./barGeometry";
 
 describe("amountPct", () => {
   it("按 value ÷ max;很小也给一点;没读数是 null,0 是 0", () => {
@@ -49,5 +57,46 @@ describe("dumbbellLayout", () => {
     expect(L.domain).toMatchObject({ lo: 0, hi: 100 });
     expect(L.rows[0]).toMatchObject({ a: 40, b: 47, segLeft: 40, segWidth: 7 });
     expect(L.ticks.map((t) => t.pct)).toEqual([0, 25, 50, 75, 100]);
+  });
+});
+
+describe("sharePct", () => {
+  it("0–1 的份额,刻度固定;超出夹到两头,很小也给一点,没读数是 null", () => {
+    expect(sharePct(0.62)).toBe(62);
+    expect(sharePct(1.2)).toBe(100);
+    expect(sharePct(0.001)).toBe(1.5);
+    expect(sharePct(0)).toBe(0);
+    expect(sharePct(-0.1)).toBe(0);
+    expect(sharePct(null)).toBeNull();
+    expect(sharePct(Number.NaN)).toBeNull();
+  });
+});
+
+describe("splitParts", () => {
+  it("两段加起来 100", () => {
+    expect(splitParts(3, 1)).toEqual({ a: 75, b: 25 });
+    expect(splitParts(1, 2)).toEqual({ a: 33.3, b: 66.7 });
+  });
+
+  it("有一边是 0 就是一整段;很小的一边也给一点", () => {
+    expect(splitParts(5, 0)).toEqual({ a: 100, b: 0 });
+    expect(splitParts(0, 5)).toEqual({ a: 0, b: 100 });
+    expect(splitParts(1, 999)).toEqual({ a: 4, b: 96 });
+    expect(splitParts(999, 1)).toEqual({ a: 96, b: 4 });
+  });
+
+  it("有一边没读数、两边都是 0:判不了,不画(不是一半一半)", () => {
+    expect(splitParts(null, 5)).toBeNull();
+    expect(splitParts(5, undefined)).toBeNull();
+    expect(splitParts(0, 0)).toBeNull();
+    expect(splitParts(-3, 0)).toBeNull();
+  });
+});
+
+describe("columnScale", () => {
+  it("金额取最大的正数,正负取绝对值最大的;跳过没读数的", () => {
+    expect(columnScale("amount", [3, null, 9, -20])).toBe(9);
+    expect(columnScale("amount", [null, -1])).toBe(0);
+    expect(columnScale("signed", [3, null, -20])).toBe(20);
   });
 });

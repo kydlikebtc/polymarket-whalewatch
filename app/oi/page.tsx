@@ -14,6 +14,7 @@ import {
   OI_MIN_CHANGE_USD,
   OI_MIN_VOLUME_USD,
   OI_NEW_MONEY_RATIO,
+  OI_PAGE_PATH_HOURS,
   OI_TURNOVER_RATIO,
   type OiReading,
 } from "../../lib/oiRules";
@@ -42,6 +43,7 @@ import {
   Toned,
   usdPlain,
 } from "../markets/marketColumns";
+import { Sparkline } from "../charts/Sparkline";
 import { EmbedSnippet } from "../EmbedSnippet";
 import { dayAxis, LevelSpark } from "../home/KpiSparks";
 import { DataTable, type DataColumn } from "../table/DataTable";
@@ -85,6 +87,8 @@ import {
 //   - 按品类:下面那张表里的市场按品类加。
 //   - 市场(G10、G12):成交前 500 名里读数新鲜的二元市场,这个时间窗里未平仓量增减多少、
 //     这一段成交多少,照 /pulse 那四种读法判新钱进场、只是换手、资金撤出还是两者都有。
+//     表里的数下面有细条(图表化 V4:未平仓量是灰的金额条,增减是正负条),最后一列是近 24
+//     小时每个整点的小走势。
 //
 // 数全部来自本地:/api/oi(lib/oiBoard.ts),零上游。全局筛选条这一页读品类、时间窗和
 // 「只看自选」:时间窗管指标条上的增减、品类表和市场表;品类和自选只管指标条里的市场合计
@@ -98,6 +102,12 @@ const REFRESH_MS = 60_000;
 const DIMS: readonly FilterDim[] = ["cat", "win", "watch"];
 /** 带正负的美元四舍五入到整美元以后是 0 就算持平;比例不到 0.05% 算持平。 */
 const FLAT_USD = 0.5;
+/**
+ * 近 24 小时小走势的读数是相对最新读数的万分比:首尾差不到 0.05% 算持平(灰),纵轴至少撑开
+ * 1%(一条只在 0.1% 里抖的线不该被放大成满格的锯齿)。
+ */
+const PATH_FLAT = 5;
+const PATH_MIN_RANGE = 100;
 const FLAT_PCT = 0.0005;
 
 type T = (zh: string, params?: Record<string, string | number>) => string;
@@ -368,6 +378,7 @@ export default function OiPage() {
             {usdShort(m.row.oi)}
           </span>
         ),
+        bar: { kind: "amount", value: (m) => m.row.oi },
       },
       {
         key: "delta",
@@ -378,6 +389,7 @@ export default function OiPage() {
         ),
         align: "right",
         sortValue: (m) => m.delta,
+        bar: { kind: "signed", value: (m) => m.delta },
         csv: [
           { label: t("{w} 增减", { w: winLabel }), value: (m) => m.delta },
           {
@@ -449,6 +461,25 @@ export default function OiPage() {
         sortValue: (m) => readingRank(m.reading),
         csv: (m) => readingText(m.reading, t),
         render: (m) => readingText(m.reading, t) ?? <Dash />,
+      },
+      {
+        key: "path",
+        label: t("24h 走势"),
+        tip: t(
+          "近 24 小时每个整点本站读到的未平仓量，最后一个点是最新读数。只看形状：涨了是绿线、跌了是红线；那个整点没读到画成断开，本站开始读这个市场以前没有线。",
+        ),
+        align: "right",
+        card: "wide",
+        render: (m) => (
+          <Sparkline
+            points={m.row.path}
+            from={m.row.pathFrom}
+            total={OI_PAGE_PATH_HOURS + 1}
+            minRange={PATH_MIN_RANGE}
+            flatWithin={PATH_FLAT}
+            label={t("近 24 小时未平仓量走势")}
+          />
+        ),
       },
     ],
     // dateTime 只读 locale、thisYear。

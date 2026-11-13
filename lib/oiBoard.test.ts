@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
-import { readOiBoard, readOiGlobal, readOiMarkets } from "./oiBoard";
+import { oiPath, readOiBoard, readOiGlobal, readOiMarkets } from "./oiBoard";
 import {
   OI_PAGE_HOURLY_DAYS,
+  OI_PAGE_PATH_HOURS,
   OI_PAGE_RECENT_HOURS,
   OI_PAGE_WINDOW_HOURS,
 } from "./oiRules";
@@ -283,6 +284,38 @@ describe("readOiMarkets", () => {
     bar(db, id, HOUR - HOUR_SEC, 90_000);
     snap(db, id, Math.floor((NOW - 60 - HOUR_SEC) / 300) * 300, 1_000);
     expect(readOiMarkets(db, NOW).markets[0].win[0]).toEqual([90_000, null]);
+  });
+});
+
+describe("近 24 小时的小走势", () => {
+  it("读数所在小时往回 24 个整点各一格,最后一格是最新读数;相对它的万分比,缺的整点是 null", () => {
+    const db = openDb(":memory:");
+    const at = HOUR + 1350;
+    const id = market(db, { cid: "0xa", oi: 200_000, oiAt: at });
+    bar(db, id, HOUR - 24 * HOUR_SEC, 100_000); // 第一格
+    bar(db, id, HOUR - 23 * HOUR_SEC, null); // 读了没读到
+    bar(db, id, HOUR - 12 * HOUR_SEC, 150_000);
+    bar(db, id, HOUR - 25 * HOUR_SEC, 1); // 窗口以前
+    bar(db, id, HOUR, 199_000); // 读数所在那一小时:用最新读数
+    const row = readOiMarkets(db, NOW).markets[0];
+    expect(row.pathFrom).toBe(0);
+    expect(row.path).toHaveLength(OI_PAGE_PATH_HOURS + 1);
+    expect(row.path![0]).toBe(-5_000);
+    expect(row.path![1]).toBeNull();
+    expect(row.path![12]).toBe(-2_500);
+    expect(row.path![OI_PAGE_PATH_HOURS]).toBe(0);
+  });
+
+  it("本站开始读这个市场以前的整点不给;不到两个点是 null", () => {
+    const hour = HOUR;
+    expect(oiPath([{ ts: hour - 3 * HOUR_SEC, oi: 90 }], hour, 100)).toEqual({
+      from: OI_PAGE_PATH_HOURS - 3,
+      points: [-1_000, null, null, 0],
+    });
+    expect(oiPath([], hour, 100)).toBeNull();
+    expect(oiPath([{ ts: hour - HOUR_SEC, oi: 90 }], hour, 0)).toBeNull();
+    // 没对齐整点的行不算。
+    expect(oiPath([{ ts: hour - 1800, oi: 90 }], hour, 100)).toBeNull();
   });
 });
 

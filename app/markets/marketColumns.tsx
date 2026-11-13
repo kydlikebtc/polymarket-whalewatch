@@ -37,6 +37,10 @@ import { WINDOW_CHANGE_COLUMN } from "./marketsView";
 // 大单净流那一列看多久、单笔多少钱起,跟着全局筛选的时间窗和最小金额走(2026-11-11):
 // 表头和悬停说明照这一份数据实际用的那两个数写(flowWindowHours、flowMinUsd),不照
 // 筛选条上现在选的写。换了筛选、新的数还没回来的那一会儿,表头说的仍然是表里的数。
+//
+// 单元格图(图表化 V4,2026-11-13,DataColumn.bar):24h 成交、未平仓量是灰的金额条,大单
+// 净流是正负条,聪明钱是两边对比条(第一个结果、第二个结果的持仓市值,身份色 1、2)。负风险
+// 盘的未平仓量不画条,和它不参与排序是一个道理。
 
 /** 涨跌以外带正负的数(净流、聪明钱差额)四舍五入到整美元以后是 0 就算持平。 */
 const FLAT_USD = 0.5;
@@ -322,6 +326,7 @@ export function buildMarketColumns(
       align: "right",
       sortValue: (r) => r.vol24,
       render: (r) => num(usdShort(r.vol24)),
+      bar: { kind: "amount", value: (r) => r.vol24 },
     },
     {
       key: "vol1w",
@@ -405,6 +410,7 @@ export function buildMarketColumns(
       sortValue: (r) => (r.negRisk ? null : r.oi),
       csv: (r) => r.oi,
       render: (r) => oiCell(r, usdShort(r.oi)),
+      bar: { kind: "amount", value: (r) => (r.negRisk ? null : r.oi) },
     },
     {
       key: "oiCh1h",
@@ -461,6 +467,7 @@ export function buildMarketColumns(
       ),
       align: "right",
       sortValue: (r) => r.flowNet,
+      bar: { kind: "signed", value: (r) => r.flowNet },
       render: (r) =>
         r.flowNet == null ? (
           <Dash />
@@ -485,6 +492,10 @@ export function buildMarketColumns(
       ),
       align: "right",
       sortValue: (r) => (r.smart ? r.smart.usd0 - r.smart.usd1 : null),
+      bar: {
+        kind: "split",
+        value: (r) => (r.smart ? [r.smart.usd0, r.smart.usd1] : null),
+      },
       csv: [
         {
           label: t("聪明钱净额"),
