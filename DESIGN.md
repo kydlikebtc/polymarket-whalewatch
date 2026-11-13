@@ -272,6 +272,53 @@ dead band, and a gap where readings are missing. `app/format.ts` holds the numbe
 share (`usdShort`, `signedUsdShort`, `priceCents`, `centsChange`, `pctChange`, `count`); all of them print
 "—" for a missing reading.
 
+## Charts (`app/charts/`, since 2026-11-13)
+
+The charts are hand-written SVG with no chart library, so the theme tokens and the color test reach every mark.
+Each chart is a pure geometry module with tests (`*Geometry.ts`, `scale.ts`) and a component that only draws and
+handles hover. The rules below come from the 2026-11-13 charting plan (items V1 and V2) and apply to every new chart.
+
+- **Series colors are for identity only.** `--ww-series-1` to `--ww-series-4` (blue, orange, violet, magenta, each
+  with a dark-theme value) answer "which one is this": a category, an outcome of an event, one of two wallet pools.
+  They never mean up, down, good or attention, so the palette has no cyan, green, red or yellow. Hand them out in a
+  fixed order and keep the color with the thing: filtering out one category does not repaint the others. The fifth
+  and later series fold into a grey "other" (`--ww-series-other`). A scatter or bubble chart uses only the first two,
+  because any two of its points can sit side by side and only blue and orange stay apart under color-vision
+  deficiency (blue and violet are 4.5 apart there). The four were checked with the dataviz palette validator
+  (OKLab ΔE × 100): on white the worst adjacent pair is 19.9 under color-vision deficiency and 28.1 for normal
+  vision, on the dark card 16.0 and 19.7. Light magenta is only 2.69 against white, so a chart that uses it labels
+  its series on the chart or has the same numbers in a table beside it.
+- **Text wears text colors.** Axis labels, legends and direct labels are muted text; the series color goes on the
+  mark beside them (a swatch, a short line), never on the words.
+- **Amounts are grey, direction is green and red.** A bar of volume or of a share is grey (`.tp-bar`, the text
+  color mixed 34% into the card); a net change, a net buy or a candle is green up and red down, and exactly zero is a
+  short grey stub so that zero and "no reading" look different.
+- **One axis per pane.** Two quantities of different scale go into two panes on one time axis
+  (`TimePanes`), never onto two y-axes over one plot. A line's scale is padded around its own range and does not
+  start at zero (non-negative readings never go below zero); a bar's scale starts at zero; a net scale is symmetric
+  around zero. Ticks fall on round numbers (1, 2, 2.5 or 5 times a power of ten), at most two intervals in a pane
+  under 72px, three under 150px and four above.
+- **Missing is not zero.** A gap breaks a line, and a lone reading between gaps is a dot. A period with no reading
+  has no bar or candle; a period nobody read at all can be marked `missing` and gets a sunken band across every
+  pane. A period read only in part (an hour not read in full, the period still running) is drawn at 45% opacity
+  (`PARTIAL_OPACITY`), and its tooltip says why it is a lower bound. Periods before the site began recording are not
+  drawn.
+- **Hover, tap and keys pick the same period** (`useChartCursor`, shared by `LevelChart`, `FlowBars` and
+  `TimePanes`). The mouse follows the pointer and leaving the plot clears it; a tap keeps its reading until the plot
+  loses focus; a scroll that starts on the chart clears it. Focus picks the newest period, the arrow keys move one
+  period and Home and End jump to the ends. The picked period is shaded at 6% ink (a dashed line when it is under
+  4px wide), each line's last reading inside it is enlarged, and the page writes the tooltip (`ChartTip`, kept inside
+  the chart's width so it is never cut off on a phone). The table under a chart stays: hover is not the only way to
+  read a number.
+- **`TimePanes`** (`TimePanes.tsx`, geometry in `timePanesGeometry.ts`) stacks panes of five kinds on one time
+  axis: `line` (one or more lines with their own timestamps, an optional dashed reference line, direct labels at the
+  right end that move apart when they would touch and are dropped when they would take more than 30% of the width),
+  `bars`, `diverging`, `stack` (areas or bars in series colors, optionally as shares of 100%, separated by a 1px line
+  of the card color) and `candles` (open, high, low and close per period). Each pane has its own height, a smaller
+  one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
+  dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
+  one.
+
 ## The dashboard (`app/home/`)
 
 The home page answers "what is moving on Polymarket right now" on one screen. Every number on it comes

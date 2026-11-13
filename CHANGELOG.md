@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Chart base, part one: series colors and a multi-pane time chart (「图表底座」)
+
+Items V2 and the first half of V1 of the charting plan (「图表化升级」, 2026-11-13), which answers "the site is mostly
+text next to Coinglass" by drawing the data the site already keeps. This batch is the base the later items draw with;
+no page changes yet, and nothing here changes a published number.
+
+- **Four series colors.** `--ww-series-1` to `--ww-series-4` (blue, orange, violet, magenta) in all three token
+  blocks, plus `--ww-series-other` for the fifth series and up. They mark identity only (a category, an outcome, a
+  wallet pool), never direction. Checked with the dataviz palette validator against white and against the dark card;
+  scatter charts use only the first two. DESIGN.md gains a Charts section with the rules.
+- **One interaction layer.** `useChartCursor` (hover, a tap that keeps its reading, arrow keys, Home and End) and
+  `ChartTip` (a tooltip kept inside the chart's width) are shared by `LevelChart` (`/oi`), `FlowBars` (`/flow`,
+  `/wipeouts`, volume history) and the new chart. `LevelChart` picks up the touch behaviour `FlowBars` already had: a
+  tap on a phone now keeps the reading instead of dropping it when the finger lifts.
+- **`TimePanes`.** Panes on one time axis, each with its own scale: lines (gaps break them, direct labels at the
+  right end), grey amount bars, green and red net bars, stacked areas or bars in series colors (also as shares of
+  100%) and candles. Partial periods are lighter, unread periods get a grey band, ticks fall on round numbers, and
+  each pane is shorter under 520px. `ChartLegend` draws the legends.
+
 ### 2026-11-12 — Polymarket vs Kalshi (「跨平台价差」)
 
 Step G18 of the Coinglass-direction plan, and with it the plan's last item: the same question on Polymarket and on

@@ -1,21 +1,25 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useElementWidth } from "../useElementWidth";
+import { ChartTip } from "./ChartTip";
+import { svgX } from "./cursor";
 import {
   flowBarsGeometry,
   thinTicks,
   type FlowBarPeriod,
 } from "./flowBarsGeometry";
 import { periodAt, tickEvery, xScale } from "./levelGeometry";
+import { PARTIAL_OPACITY } from "./scale";
+import { useChartCursor } from "./useChartCursor";
 
 // 「买入朝上、卖出朝下」的对开柱(资金流向页的全站大单买卖):一条零线,每一段一根柱,买入
 // 往上是绿的、卖出往下是红的(买绿卖红是方向语义,和大单流的比例条同一个配色),上下同一个
 // 刻度。几何在 ./flowBarsGeometry.ts(有测试),这里只画和管悬停。
 //
-// 悬停或者用方向键选中一段:那一段整条竖着淡淡地垫一层,提示框写什么由页面给。图按容器
-// 实测宽度画,手机上不会撑出横向滚动(和未平仓量页的 LevelChart 同一套交互)。只读到一部分
-// 的段(partial)画浅一点:柱子是下限。
+// 悬停、手指点按或者用方向键选中一段(useChartCursor,和未平仓量页的 LevelChart 同一套交互):
+// 那一段整条竖着淡淡地垫一层,提示框写什么由页面给。图按容器实测宽度画,手机上不会撑出横向
+// 滚动。只读到一部分的段(partial)画浅一点:柱子是下限。
 //
 // oneSided:只有朝上的一种(结算清零页的清零成本,红的:那是亏掉的钱)。零线在最底下,
 // 左边刻度只写顶上的数和 0;颜色由 fill 给。段里给了 stack(成交额历史的三档)就按截画,
@@ -26,7 +30,6 @@ const PAD = { l: 58, r: 12, t: 16 };
 const FONT = 11;
 /** 横轴上两个字之间至少隔这么宽。 */
 const TICK_GAP = 48;
-const PARTIAL_OPACITY = 0.45;
 
 export function FlowBars({
   from,
@@ -69,7 +72,6 @@ export function FlowBars({
   tip: (i: number) => ReactNode;
 }) {
   const [box, boxWidth] = useElementWidth();
-  const [cursor, setCursor] = useState<number | null>(null);
   const W = Math.max(260, Math.round(boxWidth ?? 560));
   const g = flowBarsGeometry(from, to, periods, {
     width: W,
@@ -94,20 +96,16 @@ export function FlowBars({
   const mid = (p: FlowBarPeriod) =>
     (x(Math.max(p.t0, from)) + x(Math.min(p.t1, to))) / 2;
 
-  const pick = (clientX: number, el: HTMLElement): number | null => {
+  const { cursor, handlers } = useChartCursor(n, (clientX, _clientY, el) => {
     if (n === 0) return null;
     const r = el.getBoundingClientRect();
-    const px = ((clientX - r.left) / Math.max(1, r.width)) * W;
+    const px = svgX(clientX, r.left, r.width, W);
     const t = from + ((px - g.x0) / Math.max(1, g.x1 - g.x0)) * (to - from);
     const i = periodAt(periods, Math.min(Math.max(t, from), to - 1));
     return i < 0 ? null : i;
-  };
+  });
 
-  const cur = cursor != null && cursor < n ? periods[cursor] : null;
-  // 提示框(最宽 240px,.lag-tip--wide)以 left 为中线;夹在整张图里,不是只夹在柱子那一格
-  // 里:手机上那一格比提示框还窄,夹在格里会让提示框从卡片右边出去、被裁掉。
-  const half = Math.min(120, W / 2);
-  const tipLeft = cur ? Math.min(Math.max(mid(cur), half), W - half) : 0;
+  const cur = cursor != null ? periods[cursor] : null;
 
   return (
     <div className="lag-chart">
@@ -117,33 +115,7 @@ export function FlowBars({
         role="group"
         tabIndex={0}
         aria-label={ariaLabel}
-        onPointerMove={(e) => setCursor(pick(e.clientX, e.currentTarget))}
-        onPointerDown={(e) => setCursor(pick(e.clientX, e.currentTarget))}
-        // 手指抬起也会触发 pointerleave:点一下的读数留着,点别处(失焦)才收。
-        onPointerLeave={(e) => {
-          if (e.pointerType === "mouse") setCursor(null);
-        }}
-        // 手指按下去是要滚页面(浏览器接手了这一下):别留一个没人要的读数。
-        onPointerCancel={() => setCursor(null)}
-        onFocus={() => setCursor((c) => c ?? (n > 0 ? n - 1 : null))}
-        onBlur={() => setCursor(null)}
-        onKeyDown={(e) => {
-          if (n === 0) return;
-          const base = cursor ?? n - 1;
-          const next =
-            e.key === "ArrowLeft"
-              ? base - 1
-              : e.key === "ArrowRight"
-                ? base + 1
-                : e.key === "Home"
-                  ? 0
-                  : e.key === "End"
-                    ? n - 1
-                    : null;
-          if (next == null) return;
-          e.preventDefault();
-          setCursor(Math.min(n - 1, Math.max(0, next)));
-        }}
+        {...handlers}
       >
         <svg
           width={W}
@@ -295,13 +267,9 @@ export function FlowBars({
           ))}
         </svg>
         {cur && cursor != null ? (
-          <div
-            className="lag-tip lag-tip--wide"
-            role="status"
-            style={{ left: tipLeft }}
-          >
+          <ChartTip x={mid(cur)} width={W}>
             {tip(cursor)}
-          </div>
+          </ChartTip>
         ) : null}
       </div>
     </div>
