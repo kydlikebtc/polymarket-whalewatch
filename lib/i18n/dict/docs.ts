@@ -146,6 +146,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The summary line at the top of the table gives the number of fills, the total, the buy share and the largest fill, and always matches the rows shown in the table.",
   "体育和电竞的成交多一个灰色标签：开赛前写「赛前 2.5 小时」，开赛后写「赛中 40 分钟」。":
     "Sports and esports fills carry an extra grey tag: “Pre-game 2.5 h” before kick-off, “In-play 40 min” after it.",
+  "表格上方的大单气泡带把同一批成交画成泡泡：越往上单笔越大（对数刻度），泡泡越大金额越大，绿色买入、红色卖出；鼠标停在泡泡上看市场、价格和钱包，点一下在新标签页打开市场卡。":
+    "The large-trade bubble band above the table draws the same fills as bubbles: higher means a bigger fill (log scale), a bigger bubble means more money, green is a buy and red a sell. Hover a bubble for the market, price and wallet; click it to open the market card in a new tab.",
   "先用最常用的三个筛选：最低金额（$10k / $50k / $100k，或自己输入）、买卖方向、时间窗（1h / 6h / 24h）。":
     "Start with the three most-used filters: minimum amount ($10k / $50k / $100k, or type your own), side (buy or sell) and window (1h / 6h / 24h).",
   "要更细就点「更多筛选」：价格区间、市场类型（体育细到联盟）、地址年龄（≤1 天 / ≤7 天 / ≤30 天）。收起时，生效中的筛选以标签露在外面，可以逐个移除或「全部清除」。":
@@ -160,6 +162,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Big doesn't mean smart: this site's own audit found no edge in trade size alone. Treat a large trade as a lead worth clicking into, then judge it with the badges and the track record.",
   "单笔视角会漏掉把仓位拆成小单的人，配合「拆单累计」一起看。":
     "A fill-by-fill view misses people who split a position into small orders; use it together with “Accumulation”.",
+  "气泡带太密时只画金额最大的 600 笔（手机上 150 笔），其余的只在表里；泡泡大小的刻度固定（$1M 画最大），安静的一段看上去就是安静的。":
+    "When the bubble band is too dense it draws only the 600 largest fills (150 on a phone); the rest are only in the table. Bubble sizes are on a fixed scale (a $1M fill is drawn largest), so a quiet stretch looks quiet.",
   "这一页每次刷新都现拉 Polymarket 的公开数据，不存历史；第一次拉 24 小时可能要 5 到 15 秒，嫌慢就先切到 1h。":
     "This page fetches Polymarket's public data fresh on every refresh and stores no history; the first 24-hour load can take 5 to 15 seconds, so switch to 1h if that feels slow.",
   "这一页以前是首页。收藏过的带筛选的老链接（比如 /?minUsd=50000）会自动跳到这里，筛选不变。":

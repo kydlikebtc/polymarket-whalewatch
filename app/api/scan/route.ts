@@ -46,6 +46,11 @@ type ScanResponse = {
   filters: { minUsd: number; side: "BUY" | "SELL" | "ALL"; hours: number };
   stats: ScanStats;
   truncated: boolean;
+  // 这一批的窗口(秒):起点是读窗口那一刻往前 hours 小时(窗口缓存约 20 秒,所以是那一次
+  // 读的时刻,不是这次请求的时刻);coveredFrom 是买卖两边都读全的起点,没截断时等于
+  // sinceSec。大单气泡带(V21)的横轴和「没读全」那一段按它画。失败、限流时没有。
+  sinceSec?: number;
+  coveredFrom?: number;
   trades: ScanTrade[];
   error?: string;
 };
@@ -184,6 +189,8 @@ export async function GET(req: Request) {
       filters,
       stats: computeStats(filtered),
       truncated: base.truncated,
+      sinceSec: base.sinceSec,
+      coveredFrom: base.effectiveSinceSec,
       trades: filtered,
     };
     return Response.json(body);

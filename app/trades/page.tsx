@@ -23,6 +23,7 @@ import { useLang } from "../i18n";
 import { GamePhaseTag } from "../GamePhaseTag";
 import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
+import { TradeBubbles } from "./TradeBubbles";
 import { useAutoRetryOnError } from "../autoRetry";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
@@ -69,6 +70,9 @@ type ScanResponse = {
   filters: { minUsd: number; side: "BUY" | "SELL" | "ALL"; hours: number };
   stats: ScanStats;
   truncated: boolean;
+  // 这一批的窗口起点和两边都读全的起点(秒),气泡带的横轴按它画;失败、限流时没有。
+  sinceSec?: number;
+  coveredFrom?: number;
   trades: ScanTrade[];
   error?: string;
 };
@@ -893,6 +897,25 @@ export default function Page() {
         >
           {t("成交太密集，API 回看深度已用满 —— 窗口尾部未全覆盖")}
         </div>
+      ) : null}
+
+      {/* 大单气泡带(V21)—— 表里这一批成交画成泡泡,跟着全部筛选走,只在下面画出表的时候
+          画;更多筛选把这一批全筛掉时不画(表卡说是谁筛掉的)。轴用这一批自己的服务端筛选
+          (data.filters):换了筛选、新的一批还没回来时,图和表一起停在上一批。 */}
+      {!autoRetrying &&
+      view === "rows" &&
+      data &&
+      displayedTrades.length > 0 ? (
+        <TradeBubbles
+          trades={displayedTrades}
+          hours={data.filters.hours}
+          minUsd={data.filters.minUsd}
+          side={data.filters.side}
+          sinceSec={data.sinceSec}
+          coveredFrom={data.coveredFrom}
+          truncated={data.truncated}
+          smart={smart}
+        />
       ) : null}
 
       {/* 主表卡 —— 卡内：汇总行 → 表头 → 行 → 说明条 */}

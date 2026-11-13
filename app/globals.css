@@ -3015,6 +3015,28 @@ tr:hover .copy-btn,
   }
 }
 
+/* 大单流的大单气泡带(图表化 V21,app/trades/TradeBubbles.tsx):表卡上面一张面板,
+   壳是首页那种 Panel;图和提示框借 .lag-chart、.lag-tip。标题条右边那句说这一批的时间窗和
+   金额门槛,窄屏上折到标题下面。 */
+.scan-bubbles {
+  margin-bottom: var(--s-4);
+}
+.scan-bubbles .lag-chart {
+  padding-bottom: var(--s-2);
+}
+.scan-bubbles__scope {
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scan-bubbles__market {
+  margin: 2px 0 var(--s-1);
+  color: var(--ww-text);
+  overflow-wrap: anywhere;
+  line-height: var(--lh-snug);
+}
+
 /* 卡内标题条 —— 表卡顶部那一行「共 N 笔符合筛选（显示前 300 条）」 */
 .card-bar {
   display: flex;

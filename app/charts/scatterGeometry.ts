@@ -6,7 +6,8 @@
 // 0–100¢、大单的「最近 3 小时」)。须线出了范围的那头截在图边上。
 //
 // 气泡的面积和它的数成正比(半径按平方根),最小 rMin 像素(没给数的点也画这么大),最大
-// rMax。大的先画、小的后画,小泡泡不会被盖住;每个泡泡描一圈卡面色的细边,叠在一起时分得开。
+// rMax:缺省是这一批里最大的那个画 rMax,给了 sizeRef 就是固定刻度。大的先画、小的后画,
+// 小泡泡不会被盖住;每个泡泡描一圈卡面色的细边,叠在一起时分得开。
 // 悬停找离指针最近的那个点(算上半径),太远就不选;方向键按横坐标从左到右一个个走。
 
 import {
@@ -57,6 +58,11 @@ export interface ScatterLayout {
   padB: number;
   rMin: number;
   rMax: number;
+  /**
+   * 画成 rMax 的那个数(固定刻度):给了就按它,更大的也画 rMax;不给按这一批里最大的那个。
+   * 换一批点泡泡大小不跟着变的图(大单气泡带)给它。
+   */
+  sizeRef?: number;
 }
 
 export interface PlacedPoint {
@@ -255,9 +261,10 @@ export function scatterGeometry(
     if (p.yHi != null) yVals.push(p.yHi);
   }
   const yScale = axisScale(ys, yVals, bottom, top, tickCountFor(bottom - top));
-  let sizeMax = 0;
-  for (const p of points)
-    if (p.size != null && p.size > sizeMax) sizeMax = p.size;
+  let sizeMax = L.sizeRef != null && L.sizeRef > 0 ? L.sizeRef : 0;
+  if (sizeMax === 0)
+    for (const p of points)
+      if (p.size != null && p.size > sizeMax) sizeMax = p.size;
 
   const clampY = (py: number) => r1(Math.min(bottom, Math.max(top, py)));
   const placed: PlacedPoint[] = [];

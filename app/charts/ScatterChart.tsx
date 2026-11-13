@@ -24,6 +24,10 @@ import { useChartCursor } from "./useChartCursor";
 // 都可能挨着,四个类别色里只有这两个在色盲下也分得开;表达方向时(大单买卖)用涨跌色。每个
 // 泡泡七成实、描一圈卡面色的细边,叠在一起也分得开。网格、刻度、象限的字、色带是灰的。
 //
+// 两种色带:band 是横着的一条(读数的一段,比如零线附近的「只是换手」);xBand 是竖着的一段
+// (横轴的一段,比如大单气泡带里回看深度用满、没读全的那一截),和时间图里「没读到」的那种
+// 沉底灰一样。
+//
 // 悬停、手指点按、方向键(按横坐标从左到右)选中一个点:描一圈正文色,提示框放在点的上面,
 // 写什么由页面给。给了 onOpen 的:鼠标点一下、回车打开;手指先点一下看读数,再点同一个点才
 // 打开(手机上没有悬停,第一下得先给人看清是哪个)。
@@ -54,9 +58,11 @@ export function ScatterChart({
   onOpen,
   quads,
   band,
+  xBand,
   diag = false,
   rMin = 2.5,
   rMax = 22,
+  sizeRef,
   padL = 52,
 }: {
   points: readonly ScatterPoint[];
@@ -74,10 +80,14 @@ export function ScatterChart({
   quads?: { tl?: string; tr?: string; bl?: string; br?: string };
   /** 一条横着的灰带(读数单位),比如零线附近的「只是换手」。 */
   band?: { y0: number; y1: number; label?: string };
+  /** 一段竖着的灰带(横轴的读数单位),比如没读全的那一段时间;字写在它的左上角。 */
+  xBand?: { x0: number; x1: number; label?: string };
   /** 画一条 y = x 的虚线(校准曲线)。 */
   diag?: boolean;
   rMin?: number;
   rMax?: number;
+  /** 画成最大泡泡的那个数(固定刻度);不给按这一批里最大的那个。 */
+  sizeRef?: number;
   /** 左边刻度栏的宽度。 */
   padL?: number;
 }) {
@@ -95,6 +105,7 @@ export function ScatterChart({
     padB: FONT + 14,
     rMin,
     rMax: rMax * scale,
+    sizeRef,
   });
   const n = g.order.length;
   // 方向键的第几个 → 画的顺序里的第几个,反过来也要。
@@ -119,6 +130,23 @@ export function ScatterChart({
           const h = Math.abs(a - b);
           return Number.isFinite(top) && h > 0 ? { top, h } : null;
         })()
+      : null;
+  const xBandRect =
+    xBand != null
+      ? (() => {
+          const a = g.xOf(Math.max(xBand.x0, g.xLo));
+          const b = g.xOf(Math.min(xBand.x1, g.xHi));
+          const left = Math.min(a, b);
+          const w = Math.abs(a - b);
+          return Number.isFinite(left) && w > 0 ? { left, w } : null;
+        })()
+      : null;
+  // 竖带的字放得下才写(比带子窄就不写,图下的说明里还有)。
+  const xBandLabel =
+    xBandRect &&
+    xBand?.label &&
+    textWidth(xBand.label, FONT) + 12 <= xBandRect.w
+      ? xBand.label
       : null;
   // 横轴刻度的字:两头往里收、挤的藏掉(先保零);点的名字;四个角的读法给点的名字让路。
   const xLabels = g.xTicks.map((tk) => x.fmt(tk.v));
@@ -188,6 +216,26 @@ export function ScatterChart({
               height={bandRect.h}
               fill="var(--ww-surface-sunken)"
             />
+          ) : null}
+          {xBandRect ? (
+            <rect
+              x={xBandRect.left}
+              y={g.top}
+              width={xBandRect.w}
+              height={g.bottom - g.top}
+              fill="var(--ww-surface-sunken)"
+            />
+          ) : null}
+          {xBandRect && xBandLabel ? (
+            <text
+              x={xBandRect.left + 6}
+              y={g.top + FONT + 4}
+              textAnchor="start"
+              fontSize={FONT}
+              fill="var(--ww-text-muted)"
+            >
+              {xBandLabel}
+            </text>
           ) : null}
           {bandRect && band?.label ? (
             <text

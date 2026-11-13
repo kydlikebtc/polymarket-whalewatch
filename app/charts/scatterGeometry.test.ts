@@ -79,6 +79,30 @@ describe("scatterGeometry", () => {
     expect(byI.get(2)!.cy).toBeLessThan(byI.get(1)!.cy);
   });
 
+  it("给了 sizeRef 是固定刻度:换一批点泡泡大小不变,比它大的也只画 rMax", () => {
+    const radii = (sizes: number[]) =>
+      new Map(
+        scatterGeometry(
+          sizes.map((s, k) => ({ x: k, y: k, size: s })),
+          {},
+          {},
+          { ...L, sizeRef: 100 },
+        ).points.map((p) => [p.i, p.r]),
+      );
+    // 一批里最大的是 25:不撑到 rMax,还是 100 那把尺子上的一半。
+    expect(radii([25, 1]).get(0)).toBe(10);
+    expect(radii([25, 400]).get(0)).toBe(10);
+    expect(radii([25, 400]).get(1)).toBe(20);
+    // 不给(或给 0)还按这一批里最大的那个。
+    const rel = scatterGeometry(
+      [{ x: 0, y: 0, size: 25 }],
+      {},
+      {},
+      { ...L, sizeRef: 0 },
+    );
+    expect(rel.points[0].r).toBe(20);
+  });
+
   it("给死的范围照用;对数轴上的 0 和负数不画", () => {
     const g = scatterGeometry(
       [
