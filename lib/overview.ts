@@ -24,6 +24,7 @@ import {
   type MoverWindow,
   type SnapshotWindow,
 } from "./overviewRules";
+import { readHomeKpiTrend, type HomeKpiTrend } from "./kpiTrend";
 import { latestComparedAt, queryMoves } from "./positionMoves";
 import {
   categoryTotals,
@@ -148,6 +149,8 @@ export interface Overview {
   /** 这个品类里默认会显示的市场(不是短周期盘、24h 成交够 $1k)有多少个。 */
   markets: number;
   kpi: OverviewKpi;
+  /** 指标条下面的小走势(图表化 V3,lib/kpiTrend.ts)。全站的,不跟品类走。 */
+  trend: HomeKpiTrend;
   /** 每个窗口按变化幅度从大到小;这个窗口没有数是 null。 */
   movers: Record<MoverWindow, Mover[] | null>;
   /** 5 分钟、30 分钟、4 小时的涨跌各是和哪一轮快照比的;没拍到是 null。 */
@@ -338,6 +341,7 @@ export interface OverviewSource {
   /** 不带迷你走势的总表;overviewFromSource 给它列出来的那几十行补。 */
   board: MarketsBoard;
   kpi: OverviewKpi;
+  trend: HomeKpiTrend;
   categories: Overview["categories"];
   filterCats: CategoryCount[];
 }
@@ -365,6 +369,11 @@ export function readOverviewSource(
     nowSec,
     board,
     kpi,
+    trend: readHomeKpiTrend(db, nowSec, {
+      smartAt: kpi.smart?.at ?? null,
+      smartMinUsd: DEFAULT_MOVE_MIN_USD,
+      rows: board.asOf == null ? null : board.rows,
+    }),
     categories: { refAt: null, rows: [] },
     filterCats: [],
   };
@@ -427,6 +436,7 @@ export function overviewFromSource(
     cat,
     markets: lists.markets,
     kpi: src.kpi,
+    trend: src.trend,
     movers: lists.movers,
     priceRefs: board.priceRefs,
     quietSpan: board.quietSpan,

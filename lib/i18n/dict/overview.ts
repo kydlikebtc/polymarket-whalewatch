@@ -58,6 +58,22 @@ export const DICT_OVERVIEW: Record<string, string> = {
   聪明钱的持仓还没有比过: "Smart-money holdings have not been compared yet",
   "加 {buy} · 减 {sell} · {n} 笔": "{buy} added · {sell} cut · {n} moves",
   "持仓快照停在 {time}": "holdings snapshot stopped at {time}",
+  // 指标条下面的小走势(图表化 V3)
+  "全站未平仓量近 24 小时的走势":
+    "Site-wide open interest over the last 24 hours",
+  "24h 成交合计近 24 小时的走势": "24h volume total over the last 24 hours",
+  大单成交每小时的合计: "Large trades per hour",
+  聪明钱每小时的净变动: "Smart money net change per hour",
+  "未来 24 小时每小时截止或开赛的市场":
+    "Markets closing or starting per hour over the next 24 hours",
+  这个整点没有拍到: "Not captured at this hour",
+  大单合计: "Large trades",
+  这一小时还没走完: "This hour is still running",
+  "这一小时没读全，是下限": "Hour not read in full: a lower bound",
+  净变动: "Net change",
+  "没有记下 $1,000 以上的变动": "No change of $1,000 or more recorded",
+  截止或开赛: "Closing or starting",
+  昨天: "Yesterday",
   "24h 涨跌家数": "24h up / down",
   "平 {n} · ±0.5¢ 以内算持平": "{n} flat · within ±0.5¢ counts as flat",
   "未来 24 小时": "Next 24 hours",

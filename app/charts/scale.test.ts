@@ -9,6 +9,7 @@ import {
   spreadLabels,
   symmetricDomain,
   textWidth,
+  tightDomain,
   timeTicks,
   tickCountFor,
   tipLeft,
@@ -124,6 +125,38 @@ describe("zeroDomain / symmetricDomain", () => {
       step: 10e6,
       ticks: [-10e6, 0, 10e6],
     });
+  });
+});
+
+describe("tightDomain", () => {
+  it("padded:最低到最高上下各留一成,不取整,没有刻度", () => {
+    expect(tightDomain([100, 110, 120], "padded")).toEqual({
+      lo: 98,
+      hi: 122,
+      step: 24,
+      ticks: [],
+    });
+  });
+
+  it("padded:非负的读数下端不低于 0;有负数可以往下撑", () => {
+    expect(tightDomain([1, 100], "padded").lo).toBe(0);
+    expect(tightDomain([-10, 10], "padded")).toMatchObject({ lo: -12, hi: 12 });
+  });
+
+  it("padded:全是同一个数上下撑 5%,0 撑到 1;没有读数是 0…1", () => {
+    expect(tightDomain([200, 200], "padded")).toMatchObject({
+      lo: 190,
+      hi: 210,
+    });
+    expect(tightDomain([0], "padded")).toMatchObject({ lo: 0, hi: 1 });
+    expect(tightDomain([NaN], "padded")).toMatchObject({ lo: 0, hi: 1 });
+  });
+
+  it("zero 从 0 到最高;symmetric 两头是最大绝对值;全是 0 退回 1", () => {
+    expect(tightDomain([3, 7], "zero")).toMatchObject({ lo: 0, hi: 7 });
+    expect(tightDomain([0], "zero")).toMatchObject({ lo: 0, hi: 1 });
+    expect(tightDomain([-9, 4], "symmetric")).toMatchObject({ lo: -9, hi: 9 });
+    expect(tightDomain([0], "symmetric")).toMatchObject({ lo: -1, hi: 1 });
   });
 });
 

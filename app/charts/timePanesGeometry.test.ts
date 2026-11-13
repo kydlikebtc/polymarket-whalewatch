@@ -276,6 +276,50 @@ describe("diverging 格", () => {
   });
 });
 
+describe("tight(小走势)", () => {
+  const T: TimePanesLayout = { ...L, tight: true };
+
+  it("线占满整格高(上下各留一成),不按刻度取整", () => {
+    const panes: PaneSpec[] = [
+      {
+        kind: "line",
+        h: 100,
+        series: [
+          {
+            points: [
+              { t: 10, v: 1_010 },
+              { t: 90, v: 1_090 },
+            ],
+          },
+        ],
+      },
+    ];
+    const g = timePanesGeometry(0, 100, slotsOf(2), panes, T);
+    expect(g.panes[0].domain).toMatchObject({ lo: 1_002, hi: 1_098 });
+    expect(g.panes[0].ticks).toEqual([]);
+  });
+
+  it("柱子最高那根顶到上沿;正负柱最长那根顶到上沿或下沿", () => {
+    const bars = timePanesGeometry(
+      0,
+      100,
+      slotsOf(2),
+      [{ kind: "bars", h: 100, values: [3, 7] }],
+      T,
+    ).panes[0];
+    expect(bars.bars[1]).toMatchObject({ y: bars.top, h: 100 });
+    const div = timePanesGeometry(
+      0,
+      100,
+      slotsOf(2),
+      [{ kind: "diverging", h: 100, values: [2, -8] }],
+      T,
+    ).panes[0];
+    expect(div.bars[1]).toMatchObject({ y: div.top + 50, h: 50 });
+    expect(div.bars[0].h).toBe(12.5);
+  });
+});
+
 describe("stackCumulative", () => {
   it("从下往上累计;某个系列缺读数当 0;整段没读数是 null", () => {
     const series = [
@@ -405,6 +449,17 @@ describe("小工具", () => {
     );
     expect(r.paths).toEqual(["M0,0 L10,1"]);
     expect(r.dots).toEqual([{ x: 30, y: 3 }]);
+    expect(r.areas).toEqual([]);
+  });
+
+  it("lineRuns:给了底就每段连续的线一块面积,落单的点没有", () => {
+    const r = lineRuns(
+      [{ t: 0, v: 0 }, { t: 1, v: 1 }, null, { t: 3, v: 3 }],
+      (t) => t * 10,
+      (v) => v,
+      20,
+    );
+    expect(r.areas).toEqual(["M0,0 L10,1 L10,20 L0,20 Z"]);
   });
 
   it("lastPointIn:这一段里的最后一个读数", () => {

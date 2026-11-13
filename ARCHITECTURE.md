@@ -691,6 +691,13 @@ gzipped answer (`overviewFromSource`, a few milliseconds) per span, floor and ca
 it came from. Both live 30 seconds, so the database is read at most a dozen times a minute whatever the parameters.
 The constants the page needs too (windows, row counts, the flat band) live in `overviewRules.ts`, which imports
 nothing, so the browser bundle does not pull in the database layer.
+`kpiTrend.ts` (2026-11-13) reads the small 24-hour trends under five of the strip's figures into the same answer
+(`trend`), each counted the way its figure is: the 10-minute site-wide open interest from `series_global`, the
+per-category 24-hour volume captured at each clock hour from `series_cat_1h` summed, the hourly large-fill totals from
+`series_flow_hour` (an hour whose `through` stops short of its end is a lower bound), the pool's moves of $1,000 or
+more netted per hour over the same 24 hours as the figure (so the hours add up to it), and the markets ending or
+starting in each hour ahead from the same rows the calendar counts. A slot or hour with no reading is `null`. It is
+site-wide like the strip, so a category call carries the same series.
 `whaleFeed.ts` (2026-11-10) merges six things the site already records into one time-ordered list, the dashboard's
 feed: large fills and consensus rows from `alerts` (a consensus that grew is recorded again, so only the newest row
 per market and side is kept), the pool's position changes from `smart_position_moves` (an exit only once the next

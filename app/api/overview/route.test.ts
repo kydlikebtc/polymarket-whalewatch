@@ -224,6 +224,8 @@ describe("GET /api/overview", () => {
 
   it("带着上一份的 ETag 再来:内容没变答 304;隔一会儿重算,内容没变还是同一个", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    // 定在一个整点小时的中间:指标条下面小走势的横轴按整点走,跨了整点内容本来就该变。
+    vi.setSystemTime(Date.UTC(2026, 10, 13, 12, 10, 0));
     try {
       seed(1, 90_000);
       const first = await call();

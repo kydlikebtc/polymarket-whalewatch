@@ -116,6 +116,42 @@ export function symmetricDomain(maxAbs: number): NiceDomain {
   return { lo: -m, hi: m, step: m, ticks: [-m, 0, m] };
 }
 
+/**
+ * 不取整的纵轴,给不写刻度的小走势用:让读数占满整格高(ticks 是空的)。
+ *   - "padded":最低到最高上下各留 pad;全是非负数时下端不低于 0;全是同一个数时上下撑 5%
+ *     (是 0 就撑到 1)。
+ *   - "zero":0 到最高(柱子)。
+ *   - "symmetric":负的最大绝对值到正的最大绝对值(正负柱)。
+ * 没有读数(柱子、正负柱是全为 0)时是 0…1 或 −1…1。
+ */
+export function tightDomain(
+  values: readonly number[],
+  shape: "padded" | "zero" | "symmetric",
+  pad = 0.1,
+): NiceDomain {
+  const make = (lo: number, hi: number): NiceDomain => ({
+    lo,
+    hi,
+    step: hi - lo,
+    ticks: [],
+  });
+  let lo = Infinity;
+  let hi = -Infinity;
+  let maxAbs = 0;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    maxAbs = Math.max(maxAbs, Math.abs(v));
+  }
+  if (shape === "zero") return make(0, hi > 0 ? hi : 1);
+  if (shape === "symmetric")
+    return maxAbs > 0 ? make(-maxAbs, maxAbs) : make(-1, 1);
+  if (lo > hi) return make(0, 1);
+  const p = hi > lo ? (hi - lo) * pad : lo === 0 ? 1 : Math.abs(lo) * 0.05;
+  return make(lo >= 0 ? Math.max(0, lo - p) : lo - p, hi + p);
+}
+
 /** 一格高 h 像素大约分几段:矮的格两段,高的四段。 */
 export function tickCountFor(h: number): number {
   return h < 72 ? 2 : h < 150 ? 3 : 4;

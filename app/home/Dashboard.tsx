@@ -35,12 +35,22 @@ import { useWatchlist } from "../watchlist";
 import { CalendarPanel } from "./CalendarPanel";
 import { CategoryPanel } from "./CategoryPanel";
 import { HeatPanel } from "./HeatPanel";
+import {
+  EndingSpark,
+  OiSpark,
+  SmartSpark,
+  Vol24Spark,
+  WhaleSpark,
+} from "./KpiSparks";
 import { MoversPanel } from "./MoversPanel";
 import { listsMatch, listsOfBoard, listsOfOverview } from "./overviewView";
 import { TopTable } from "./TopTable";
 import { WhaleFeedPanel } from "./WhaleFeedPanel";
 
 // 首页仪表盘(Coinglass 方向第二期 G1、G3、G5、G20 和 G6、G25、G2 的预览,2026-11-10)。
+//
+// 指标条的卡片下面各有一条近 24 小时的小走势(图表化 V3,2026-11-13,./KpiSparks.tsx);
+// 涨跌家数那张卡下面本来就是一根比例条,不另画。
 //
 // 从上到下:全站指标条 → 三栏(异动榜、品类资金分布、鲸鱼动作流)→ 两栏(市场热力图、
 // 未来 24 小时)→ 全市场总表的头 50 行。手机上只留指标条、异动榜、动作流和总表(总表
@@ -346,7 +356,15 @@ export function Dashboard() {
             ) : null}
 
             <section className="kpi kpi--six" aria-label={t("全站指标")}>
-              <StatCard label={t("全站未平仓量")}>
+              <StatCard
+                label={t("全站未平仓量")}
+                spark={
+                  <OiSpark
+                    trend={o.trend}
+                    ctx={{ t, clock, nowSec: o.nowSec }}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -385,7 +403,20 @@ export function Dashboard() {
                 </div>
               </StatCard>
 
-              <StatCard label={t("24h 成交合计")}>
+              <StatCard
+                label={t("24h 成交合计")}
+                spark={
+                  <Vol24Spark
+                    trend={o.trend}
+                    now={
+                      kpi.vol24 && o.asOf != null && !o.partial
+                        ? { at: o.asOf, value: kpi.vol24.value }
+                        : null
+                    }
+                    ctx={{ t, clock, nowSec: o.nowSec }}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -418,7 +449,15 @@ export function Dashboard() {
                 </div>
               </StatCard>
 
-              <StatCard label={t("大单成交 24h")}>
+              <StatCard
+                label={t("大单成交 24h")}
+                spark={
+                  <WhaleSpark
+                    trend={o.trend}
+                    ctx={{ t, clock, nowSec: o.nowSec }}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -446,7 +485,15 @@ export function Dashboard() {
                 </div>
               </StatCard>
 
-              <StatCard label={t("聪明钱 24h 净变动")}>
+              <StatCard
+                label={t("聪明钱 24h 净变动")}
+                spark={
+                  <SmartSpark
+                    trend={o.trend}
+                    ctx={{ t, clock, nowSec: o.nowSec }}
+                  />
+                }
+              >
                 <div
                   className="kpi-value"
                   title={t(
@@ -538,7 +585,15 @@ export function Dashboard() {
                 </div>
               </StatCard>
 
-              <StatCard label={t("未来 24 小时")}>
+              <StatCard
+                label={t("未来 24 小时")}
+                spark={
+                  <EndingSpark
+                    trend={o.trend}
+                    ctx={{ t, clock, nowSec: o.nowSec }}
+                  />
+                }
+              >
                 <div className="kpi-value">
                   {o.asOf == null ? (
                     <span className="faint">{DASH}</span>

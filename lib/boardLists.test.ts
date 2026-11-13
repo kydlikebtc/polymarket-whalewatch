@@ -3,6 +3,7 @@ import {
   ALL_MARKETS,
   buildBoardLists,
   buildCalendar,
+  endingByHour,
   buildMovers,
   categoryCounts,
   inScope,
@@ -372,6 +373,36 @@ describe("未来 24 小时", () => {
     ]);
     expect(ending).toEqual({ markets: 3, events: 3 });
     expect(calendar.events).toBe(3);
+  });
+
+  it("endingByHour:按整点小时数市场,和日历同一批,加起来就是那张卡上的数", () => {
+    const rows = [
+      row({
+        conditionId: "0xgame",
+        sports: true,
+        startTs: soon,
+        endTs: soon + 86_400 * 3,
+      }),
+      row({ conditionId: "0xend", endTs: soon + 60 }),
+      row({ conditionId: "0xedge", endTs: NOW + CALENDAR_WINDOW_SEC }),
+      row({ conditionId: "0xshort", endTs: soon, shortWindow: true }),
+      row({ conditionId: "0xpast", endTs: NOW }),
+    ];
+    const e = endingByHour(rows, NOW);
+    expect(e).toEqual({ from: NOW, hours: expect.any(Array) });
+    expect(e.hours).toHaveLength(25);
+    expect(e.hours[1]).toBe(2);
+    expect(e.hours[24]).toBe(1);
+    expect(e.hours.reduce((a, b) => a + b, 0)).toBe(
+      buildCalendar(rows, NOW).ending.markets,
+    );
+    // 不在整点:从现在所在的整点起,还是 25 个小时。
+    const off = endingByHour(rows, NOW + 1800);
+    expect(off.from).toBe(NOW);
+    expect(off.hours).toHaveLength(25);
+    expect(off.hours[1]).toBe(2);
+    // 同一个整点小时里、没有市场进出窗口,结果就不变(总览的 ETag 看它)。
+    expect(endingByHour(rows, NOW + 1801)).toEqual(off);
   });
 
   it("体育市场的开赛时刻不在窗口里,就看它的截止时间", () => {

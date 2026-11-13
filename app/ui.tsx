@@ -1172,17 +1172,23 @@ export function Field({
 // 档位语义(🐳 🏆 🔥 与全部档策略符号)—— 图标位上的 emoji 逼读者先判断
 // 「这个有含义还是只是好看」。真正在报状态的那几格(推送通道、引擎心跳、
 // 市场开 / 关)改用 StatusDot,颜色与 .status-pill 同源。
+//
+// spark(图表化 V3,2026-11-13):数字下面那条近 24 小时的小走势(TimePanes 的 spark 画法),
+// 压在卡底,同一排几张卡的小走势落在同一条线上。
 export function StatCard({
   label,
   children,
+  spark,
 }: {
   label: string;
   children: ReactNode;
+  spark?: ReactNode;
 }) {
   return (
-    <div className="kpi-card">
+    <div className={spark ? "kpi-card kpi-card--spark" : "kpi-card"}>
       <div className="ds-label">{label}</div>
       {children}
+      {spark ? <div className="kpi-spark">{spark}</div> : null}
     </div>
   );
 }
