@@ -45,6 +45,7 @@ function row(
     oi,
     oiAt: 0,
     win,
+    dp: win.map(() => null),
     pathFrom: 0,
     path: null,
   };

@@ -275,7 +275,7 @@ describe("pointLabelBox / quadLabels", () => {
       bl: "撤钱推跌",
       br: "撤钱推涨",
     };
-    expect(quadLabels(g, q, 11, false, []).map((b) => b.text)).toEqual([
+    expect(quadLabels(g, q, 11, null, []).map((b) => b.text)).toEqual([
       "新钱推跌",
       "新钱推涨",
       "撤钱推跌",
@@ -292,13 +292,28 @@ describe("pointLabelBox / quadLabels", () => {
       },
       11,
     )!;
-    expect(quadLabels(g, q, 11, true, [name]).map((b) => b.text)).toEqual([
+    expect(quadLabels(g, q, 11, "价格", [name]).map((b) => b.text)).toEqual([
       "新钱推涨",
       "撤钱推跌",
       "撤钱推涨",
     ]);
     // 右下角写着横轴名:往上让一行。
-    const [br] = quadLabels(g, { br: "撤钱推涨" }, 11, true, []);
+    const [br] = quadLabels(g, { br: "撤钱推涨" }, 11, "价格", []);
     expect(br.y).toBe(300 - 8 - 15);
+  });
+
+  it("窄图上左右两个角碰头、左下角碰到横轴名:后放的那个不写", () => {
+    const g = { x0: 50, x1: 200, top: 20, bottom: 300 };
+    const q = {
+      tl: "New money, price down",
+      tr: "New money, price up",
+      bl: "Money out, price down",
+      br: "撤钱",
+    };
+    expect(
+      quadLabels(g, q, 11, "24h price change (first outcome)", []).map(
+        (b) => b.text,
+      ),
+    ).toEqual(["New money, price down", "撤钱"]);
   });
 });

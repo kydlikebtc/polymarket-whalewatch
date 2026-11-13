@@ -202,10 +202,16 @@ function bar(db: DB, id: number, ts: number, oi: number | null): void {
   ).run(id, ts, oi);
 }
 
-function snap(db: DB, id: number, ts: number, vol: number | null): void {
+function snap(
+  db: DB,
+  id: number,
+  ts: number,
+  vol: number | null,
+  price: number | null = 4200,
+): void {
   db.prepare(
-    `INSERT INTO series_market_5m (ts, market_id, price, vol) VALUES (?, ?, 4200, ?)`,
-  ).run(ts, id, vol);
+    `INSERT INTO series_market_5m (ts, market_id, price, vol) VALUES (?, ?, ?, ?)`,
+  ).run(ts, id, price, vol);
 }
 
 describe("readOiMarkets", () => {
@@ -276,6 +282,22 @@ describe("readOiMarkets", () => {
       [null, null],
       [null, 4_000_000],
     ]);
+  });
+
+  it("价格变化(四象限的横轴):两头各取最近一轮有价格的快照,缺一头是 null", () => {
+    const db = openDb(":memory:");
+    const at = HOUR + 1350;
+    const id = market(db, { cid: "0xa", oiAt: at });
+    // 读数那一刻那一格没有价格,往前 5 分钟那一轮有。
+    snap(db, id, HOUR + 1200, 5_000_000, null);
+    snap(db, id, HOUR + 900, 4_990_000, 4_530);
+    // 1 小时前:3,900;4 小时前:5,000;24 小时前没有价格;7 日前差 15 分钟,太远。
+    snap(db, id, HOUR + 1200 - HOUR_SEC, 4_900_000, 3_900);
+    snap(db, id, HOUR + 1200 - 4 * HOUR_SEC, 4_000_000, 5_000);
+    snap(db, id, HOUR + 1200 - 24 * HOUR_SEC, 3_000_000, null);
+    snap(db, id, HOUR + 1200 - 168 * HOUR_SEC - 900, 1_000_000, 100);
+    const row = readOiMarkets(db, NOW).markets[0];
+    expect(row.dp).toEqual([0.063, -0.047, null, null]);
   });
 
   it("现在这一头没有快照:四个时间窗的成交都是 null", () => {

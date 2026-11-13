@@ -867,4 +867,12 @@ export const DICT_GUIDE: Record<string, string> = {
     "Matching is automatic and by name, so wrong and missed matches are possible: similar names do not make the same question, and the end time, the resolution source, or “at least” versus “exactly” can all differ. Gaps over 10¢ are marked “Check rules” because that is usually the reason; read both rule pages before reading the gap.",
   "两边的手续费、资金占用、结算时间都不一样，价差不能直接当成套利。全部是研究读数：这一页不发告警、不进战绩；Kalshi 的数据只在这一页展示，以 Kalshi 页面为准，不进数据接口、CSV 导出和嵌入图。":
     "Fees, capital lock-up and resolution timing differ between the two, so a gap is not an arbitrage by itself. Everything here is a research reading: this page sends no alerts and feeds no track record; Kalshi data is shown on this page only, Kalshi's own pages are authoritative, and it is not in the data API, the CSV exports or the embeds.",
+
+  // 未平仓量页的四象限(图表化 V12,2026-11-13)
+  "「价格变化 × 未平仓量变化」：市场表上面一张四象限气泡图，画表里这一段成交最大的 60 个市场（手机上 30 个）。横轴是第一个结果的价格变化，纵轴是未平仓量变化，泡泡面积是这一段的成交；四个角是四种情形（新钱推涨、新钱推跌、撤钱推涨、撤钱推跌），泡泡的颜色是表里的读法：蓝的新钱进场、橙的资金撤出、灰的其余。":
+    "“Price change × open-interest change”: a four-quadrant bubble chart above the market table, drawing the 60 markets in the table with the most volume in the window (30 on a phone). Across is the first outcome's price change, up is the open-interest change, and bubble area is the volume traded in the window. The four corners are the four cases (money in with the price up or down, money out with the price up or down), and the colour is the table's reading: blue for new money, orange for money out, grey for the rest.",
+  "四象限跟着表走：时间窗、品类、只看自选和搜索词变了，图也跟着换。鼠标放在泡泡上（手机上点一下）看这个市场的价格变化、现价、未平仓量增减、成交和读法；点泡泡（手机上点两下）在新标签页打开市场卡。":
+    "The quadrant chart follows the table: change the window, category, watchlist-only or search and the chart changes with it. Hover over a bubble (tap once on a phone) for that market's price change, current price, open-interest change, volume and reading; click a bubble (tap twice on a phone) to open its market card in a new tab.",
+  "四象限的两根轴都按对称对数画：价格 ±1¢、未平仓量 ±10% 以内是线性的，往外按数量级收；涨了的未平仓量不一定是新钱（成交大的话只是换手），所以「只是换手」看颜色，不看纵轴上的位置。":
+    "Both axes of the quadrant chart are symmetric-log: linear within ±1¢ of price and ±10% of open interest, then compressed by orders of magnitude. Rising open interest is not always new money (with heavy volume it is just changing hands), so read “changing hands” from the colour, not from the position on the vertical axis.",
 };

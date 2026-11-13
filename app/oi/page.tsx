@@ -62,6 +62,7 @@ import { WatchButton } from "../WatchButton";
 import { useWatchlist } from "../watchlist";
 import { CategoryPanel } from "./CategoryPanel";
 import { GlobalCharts } from "./GlobalCharts";
+import { OiQuadrant } from "./OiQuadrant";
 import {
   categoryOptions,
   categoryRows,
@@ -814,6 +815,12 @@ export default function OiPage() {
               rows={cats}
               cat={filter.cat}
               onPick={(c) => patchFilter({ cat: c })}
+              winLabel={winLabel}
+              ago={agoLabel(win, t)}
+            />
+
+            <OiQuadrant
+              moves={rows}
               winLabel={winLabel}
               ago={agoLabel(win, t)}
             />

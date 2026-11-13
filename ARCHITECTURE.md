@@ -949,6 +949,8 @@ counted and summed: their readings move with the price, so a change would mix pr
 market gets the `series_market_1h` reading from that many hours before the hour of its latest reading, and the volume
 over the same span, the snapshot's cumulative volume (Polymarket's figure, every trade) at the reading minus at the
 start, each from the nearest 5-minute slot within 10 minutes; a missing end, or a volume that went down, is null.
+The first outcome's price change over the same span (`dp`, for the page's quadrant chart, charting item V12) comes
+from the snapshot prices the same way, each end the nearest slot within 10 minutes that has a price.
 Each market also carries a 24-hour path for the table's small trend (`oiPath`): the `series_market_1h` reading at
 each of the 24 clock hours before the hour of its latest reading, then the latest reading, sent as basis points of
 that latest reading because the trend only shows a shape; an hour with no reading is null and the hours before the

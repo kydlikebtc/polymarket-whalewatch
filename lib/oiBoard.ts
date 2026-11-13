@@ -1,5 +1,5 @@
 import type { DB } from "./db";
-import { sweepSlot, SWEEP_STEP_SEC } from "./marketSnapshot";
+import { PRICE_SCALE, sweepSlot, SWEEP_STEP_SEC } from "./marketSnapshot";
 import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
 import {
   OI_PAGE_HOURLY_DAYS,
@@ -33,6 +33,8 @@ import { GLOBAL_STALE_AFTER_SEC, OI_STALE_AFTER_SEC } from "./seriesStatus";
 //     一头在最新读数那一刻、一头在 N 小时前,各取 OI_PAGE_VOLUME_TOLERANCE_SEC 以内最近的
 //     一轮;缺一头,或者后一头比前一头小(上游改过数),是 null。
 //   页面拿这两个数照 /pulse 那四种读法(lib/oiRules.ts 的 oiReading)判新钱还是换手。
+//   - 这一段第一个结果的价格变化(图表化 V12,四象限的横轴):同样两头各取最近一轮有价格的
+//     行情快照相减;缺一头是 null。
 //   - 近 24 小时的小走势(图表化 V4,表里那一列):读数所在小时往回 OI_PAGE_PATH_HOURS 个整点
 //     各一格,是那根小时线上的读数,最后一格是最新读数;没读到的整点是 null(画成断开),本站
 //     开始读这个市场以前的整点不给。只画形状,所以写成相对最新读数的万分比(整数)。
@@ -111,6 +113,12 @@ export interface OiMarketRow {
    * 这一段的成交]。没有是 null。
    */
   win: [number | null, number | null][];
+  /**
+   * 和 win 同序:这一段第一个结果的价格变化(0–1,四位小数)。两头是行情快照里的价格,一头在
+   * 最新读数那一刻、一头在 N 小时前,各取 OI_PAGE_VOLUME_TOLERANCE_SEC 以内最近的一轮;缺一头是
+   * null。
+   */
+  dp: (number | null)[];
   /**
    * 近 24 小时的小走势:相对最新读数的万分比,path[0] 落在第 pathFrom 格(一共
    * OI_PAGE_PATH_HOURS + 1 格,最后一格是最新读数,是 0);不到两个点是 null。
@@ -360,16 +368,22 @@ export function readOiMarkets(
     `SELECT ts, oi FROM series_market_1h
       WHERE market_id = ? AND ts >= ? AND ts < ? AND oi IS NOT NULL`,
   );
-  const vol5m = db.prepare(
-    "SELECT vol FROM series_market_5m WHERE ts = ? AND market_id = ?",
+  const snap5m = db.prepare(
+    "SELECT vol, price FROM series_market_5m WHERE ts = ? AND market_id = ?",
   );
-  const volNear = (marketId: number, at: number): number | null => {
+  /** 离 at 最近、这一样有数的一轮快照(先早后晚,10 分钟以内)。 */
+  const near = (
+    marketId: number,
+    at: number,
+    key: "vol" | "price",
+  ): number | null => {
     const slot = sweepSlot(at);
     for (const d of VOLUME_OFFSETS) {
-      const r = vol5m.get(slot + d, marketId) as
-        | { vol: number | null }
+      const r = snap5m.get(slot + d, marketId) as
+        | { vol: number | null; price: number | null }
         | undefined;
-      if (r?.vol != null) return r.vol;
+      const v = r?.[key];
+      if (v != null) return v;
     }
     return null;
   };
@@ -383,14 +397,17 @@ export function readOiMarkets(
       continue;
     }
     const hour = hourOf(r.oi_at);
-    const volNow = volNear(r.market_id, r.oi_at);
+    const volNow = near(r.market_id, r.oi_at, "vol");
+    const priceNow = near(r.market_id, r.oi_at, "price");
     const win = OI_PAGE_WINDOW_HOURS.map(
       (h): [number | null, number | null] => {
         const ref = bar.get(r.market_id, hour - h * HOUR_SEC) as
           | { oi: number | null }
           | undefined;
         const volRef =
-          volNow == null ? null : volNear(r.market_id, r.oi_at - h * HOUR_SEC);
+          volNow == null
+            ? null
+            : near(r.market_id, r.oi_at - h * HOUR_SEC, "vol");
         const vol =
           volNow != null && volRef != null && volNow >= volRef
             ? Math.round(volNow - volRef)
@@ -398,6 +415,11 @@ export function readOiMarkets(
         return [ref?.oi ?? null, vol];
       },
     );
+    const dp = OI_PAGE_WINDOW_HOURS.map((h): number | null => {
+      if (priceNow == null) return null;
+      const before = near(r.market_id, r.oi_at - h * HOUR_SEC, "price");
+      return before == null ? null : round4((priceNow - before) / PRICE_SCALE);
+    });
     const path = oiPath(
       pathBars.all(r.market_id, hour - OI_PAGE_PATH_HOURS * HOUR_SEC, hour) as {
         ts: number;
@@ -420,6 +442,7 @@ export function readOiMarkets(
       oi: Math.round(r.oi),
       oiAt: r.oi_at,
       win,
+      dp,
       pathFrom: path?.from ?? 0,
       path: path?.points ?? null,
     });

@@ -334,7 +334,8 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   carry their own fill (series 1 and 2 for identity, green and red for direction, grey otherwise), an optional ring
   (amber for a point that needs attention), an optional direct label with a card-colored halo, and optional
   whiskers that stop at the plot's edge. The chart can add a grey band (a "just changing hands" strip), a dashed
-  y = x line (calibration) and four corner notes (quadrants), which give way to a point's label. Axis titles sit at
+  y = x line (calibration) and four corner notes (quadrants), which give way to a point's label, the x axis title
+  and a corner already placed (on a narrow card the later of two colliding corners is dropped). Axis titles sit at
   the plot's top left (y) and bottom right (x). X tick labels at the ends move inward, and crowded ones are dropped
   (zero is kept first). Hover, tap and the arrow keys (left to right by x) pick a point: it gets a ring of text color
   and the tooltip sits above it, or below it when the point is near the top. With `onOpen`, a click or Enter opens
@@ -376,6 +377,14 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   all outcomes in percent against a dashed 100% reference, in text colour; it breaks wherever an outcome misses
   an hour. A line breaks at a gap of more than three hours. The tooltip sits inside the chart and lists every line
   plus the sum.
+- **The open-interest quadrant** (`app/oi/OiQuadrant.tsx`, item V12) sits above the `/oi` market table and draws the
+  table's own rows (window, category, watchlist and search): the 60 with the most volume in the window (30 under
+  480px) as `ScatterChart` bubbles, the first outcome's price change in cents across, the open-interest change in
+  percent up, area by the window's volume. Both axes are `symlog` (linear within ±1¢ and ±10%) with ranges symmetric
+  around zero, so the four corner notes (money in or out, price up or down) sit on the four cases. The fill is the
+  table's reading, not a direction: `--ww-series-1` for new money, `--ww-series-2` for money out and
+  `--ww-series-other` for the rest. "Just changing hands" depends on volume, not on the vertical position, so there is
+  no grey band. The three largest are named (22 characters at most); a click opens the market card in a new tab.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a

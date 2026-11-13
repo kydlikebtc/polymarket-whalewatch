@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Price × open-interest quadrant on /oi (「未平仓量四象限」)
+
+Item V12 of the charting plan: the open-interest page gets a bubble chart above its market table.
+
+- **Where each market sits.** Across is the first outcome's price change over the chosen window, up is the change in
+  open interest, and a bubble's area is the volume traded in the window. The four corners name the four cases: money
+  in with the price up or down, money out with the price up or down.
+- **The table's reading as colour.** Blue is new money, orange is money out, grey is changing hands, mixed or too
+  little volume to judge, the same rule as the table's Reading column.
+- **The table's own markets.** It draws the 60 rows with the most volume in the window (30 on a phone) and follows the
+  window, category, watchlist and search; hover for the figures, click to open the market card.
+- The `/oi` response now carries each market's price change per window. Display only.
+
 ### 2026-11-13 — Outcome trend on the event page (「事件页结果走势」)
 
 Item V9 of the charting plan: the event page opens with a chart of how every outcome's price moved over the last
