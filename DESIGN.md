@@ -318,6 +318,12 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
   dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
   one.
+- **Sparklines** are `TimePanes` with `spark`: one pane, no ticks, no time labels and no axis gutter, under a
+  figure on a stat card (`StatCard`'s `spark`, pinned to the card's bottom). The scale is tight (`tightDomain`): a
+  line spans its lowest to highest reading with 10% room, and the tallest bar reaches the top, because the card
+  already writes the number and the trend is there for its shape. A line can carry a 7% ink fill under it (`fill`),
+  and its last reading gets a small dot. Gaps, partial periods, hover, tap and keys behave as in the big charts; the
+  tooltip is at most 180px wide so it stays inside the card.
 - **`ScatterChart`** (`ScatterChart.tsx`, geometry in `scatterGeometry.ts`) draws dots and bubbles. Each axis is
   `linear` (scaled to the readings and rounded out, or fixed with `min` and `max`), `log` (positive readings only,
   ticks on powers of ten, with 2 and 5 added when it spans under three decades), `symlog` (linear within `c` of zero

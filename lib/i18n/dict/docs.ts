@@ -782,8 +782,8 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 总览(首页仪表盘,2026-11-10)。节名「总览」的译文在 follow 分片(同键同值)。
   "首页仪表盘：一屏看完 Polymarket 现在什么在动。":
     "The home dashboard: one screen for what is moving on Polymarket right now.",
-  "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。":
-    "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours.",
+  "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。除了涨跌家数，每格下面一条近 24 小时的小走势。":
+    "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours. Every figure except up/down has a small 24-hour trend under it.",
   "顶栏下面有一条筛选：品类、时间窗、最小金额、只看自选。榜单、热力图、日历、动作流和最下面的总表跟着它走；六格指标和品类资金分布说的是全站。":
     "Under the top bar is a filter bar: category, window, minimum size and “Watchlist only”. The lists, heat map, calendar, whale feed and the table at the bottom follow it; the six figures and Money by category describe the whole site.",
   "中间三块：异动榜（价格变得最多的市场，可以切到放量榜）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
@@ -806,6 +806,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The grey “No large trades” tag in Movers means this site read no single fill of $2,000 or more in the market over that period; it is shown for the 1h and 24h windows only.",
   "除了全站未平仓量，别的合计只算成交最大的 1,000 个市场，所以比 Polymarket 官网上的全站数字小。":
     "Apart from site-wide open interest, the totals cover only the 1,000 largest markets by volume, so they are smaller than the site-wide numbers on Polymarket's own site.",
+  "指标格下面的小走势：鼠标移上去（手机上点一下）看那一小时的读数。画浅的柱子是没读全的小时，空着的地方是没有读数，不是 0。":
+    "The small trends under the figures: hover (or tap on a phone) to read one hour. A lighter bar is an hour that was not read in full; an empty space means no reading, not 0.",
   "手机上只显示指标条、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
     "A phone shows only the figures strip, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
   "筛选写在网址里，也记在这台设备上：换到全市场总表、下次再来都还是它。「只看自选」是在你的浏览器里筛的，自选的市场不会上传。":

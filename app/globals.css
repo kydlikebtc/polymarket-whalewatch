@@ -3525,6 +3525,24 @@ tr:hover .copy-btn,
   fill: var(--ww-border-dashed);
   fill: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
 }
+/* 线下面垫的那一层面积(全站未平仓量这种单独一条的水位线):正文色、很淡。 */
+.tp-fill {
+  fill: var(--ww-text);
+  fill-opacity: 0.07;
+}
+/* 指标卡下面的小走势(V3):没有外边距,贴着卡片的内容宽度画;卡片里的小走势压到卡底,
+   同一排几张卡的小走势落在同一条线上。 */
+.tp-spark {
+  min-width: 0;
+}
+.kpi-card--spark {
+  display: flex;
+  flex-direction: column;
+}
+.kpi-spark {
+  margin-top: auto;
+  padding-top: var(--s-2);
+}
 .tp-tip__row {
   display: flex;
   align-items: center;

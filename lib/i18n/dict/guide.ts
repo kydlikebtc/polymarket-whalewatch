@@ -57,6 +57,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The home dashboard: one screen for what is moving on Polymarket right now.",
   "最上面一条六格指标：全站未平仓量和它 24 小时的变化、24 小时成交合计、大单成交、聪明钱 24 小时净变动、24 小时涨跌家数、未来 24 小时要截止或开赛的市场数。":
     "A strip of six figures on top: site-wide open interest and its 24-hour change, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, how many markets are up and down over 24 hours, and how many markets end or start in the next 24 hours.",
+  "除了涨跌家数，每格下面有一条近 24 小时的小走势：未平仓量每 10 分钟一个读数，24 小时成交合计是每个整点拍下的合计，大单成交和聪明钱净变动每个整点小时一根柱，未来 24 小时是往后每小时要截止或开赛的市场数。鼠标移上去、点一下或者用方向键看某一小时的读数。":
+    "Under every figure except up/down there is a small 24-hour trend: open interest has a reading every 10 minutes, total 24-hour volume is the total captured at each clock hour, large trades and the smart-money net change have one bar per clock hour, and the next-24-hours figure counts the markets ending or starting in each hour ahead. Hover, tap or use the arrow keys to read one hour.",
   "异动榜：价格变得最多的 10 个市场，时间窗跟着筛选条走（1 小时、4 小时、24 小时、7 日），另有 5 分钟和 30 分钟两档；同一栏可以切到放量榜，看 24 小时成交是 7 日日均几倍的市场。品类资金分布：每个品类的 24 小时成交、占比，和 24 小时前那个整点比变了多少。":
     "Movers: the 10 markets whose price changed most. The window follows the filter bar (1 hour, 4 hours, 24 hours, 7 days), with two shorter ones of its own (5 and 30 minutes). The same panel switches to Volume surge, the markets whose 24-hour volume is several times their 7-day daily average. Money by category: each category's 24-hour volume, its share, and how much it changed against the clock hour 24 hours earlier.",
   "鲸鱼动作流：大单、聪明钱共识、池内钱包的持仓变动、组合单、拆单累计过档、大赢家并成一条时间线，可以按种类筛；往回看多久、金额多少起跟着筛选条走。":
@@ -81,6 +83,8 @@ export const DICT_GUIDE: Record<string, string> = {
     '"No large trades" only says this site read no taker fill of $2,000 or more in the market over that period, and it is shown for the 1-hour and 24-hour windows only. A missing tag does not mean there were large trades. A price that moved without large trades is not a signal in either direction.',
   "「—」是没有读数，不是 0：本站的记录还不满一天时没有「较 24 小时前」；最近一轮快照没读完时品类不和 24 小时前比。":
     '"—" means no reading, not 0: there is no "vs 24h ago" while this site\'s record is less than a day old, and categories are not compared with 24 hours ago when the latest snapshot round did not finish.',
+  "小走势只看形状：线的纵轴不从 0 起，按这 24 小时里的最低和最高撑满，数写在格子上。没读全的小时（包括还没走完的这一小时）柱子画浅，是下限；没有读数的地方空着、线断开，不是 0。聪明钱的柱子是那一小时记下的 $1,000 以上变动加减相抵，加起来就是格子上的净变动。":
+    "The small trends show shape only: a line's scale does not start at 0 but spans the lowest to the highest reading of those 24 hours, and the figure itself is written on the card. Hours that were not read in full (including the hour still running) have lighter bars and are lower bounds; where there is no reading the space is empty and the line breaks, which is not 0. A smart-money bar is that hour's recorded moves of $1,000 or more, additions minus cuts, and the bars add up to the net change on the card.",
   "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不改任何钱包的评分。动作流只是把别的页面已经有的记录按时间排在一起。":
     "Everything here is a research reading, not a signal: this page sends no alerts, is not part of any record and changes no wallet's score. The feed only puts records that other pages already hold into time order.",
 

@@ -29,6 +29,10 @@ import { useChartCursor } from "./useChartCursor";
 // 那一段整条竖着淡淡地垫一层(段太窄就画一条竖线),线上落在这一段里的最后一个读数放大,
 // 提示框写什么由页面给。只读到一部分的段柱子和蜡烛画浅(PARTIAL_OPACITY),整段没读到的段
 // 垫灰底。图按容器实测宽度画,窄屏(< 520px)每格用 hNarrow(缺省 h 的四分之三)。
+//
+// spark:指标卡下面的小走势(图表化 V3)。一格,不写刻度和时间、不留刻度栏,线头画一个
+// 小点;纵轴不取整(tight),线和柱子占满整格高,看的是形状,数在卡片上。悬停、点按、方向键
+// 照旧,提示框窄一点(卡片比大图窄)。高度就是那一格的 h。
 
 export type TimePane = PaneSpec & {
   /** 这一格纵轴刻度怎么写。 */
@@ -60,6 +64,7 @@ export function TimePanes({
   ticks,
   tip,
   padL = 58,
+  spark = false,
 }: {
   from: number;
   to: number;
@@ -67,30 +72,54 @@ export function TimePanes({
   slots: readonly Slot[];
   panes: readonly TimePane[];
   ariaLabel: string;
-  /** 第 i 段在横轴上写什么。 */
-  tickLabel: (i: number) => string;
+  /** 第 i 段在横轴上写什么(spark 不写,可以不给)。 */
+  tickLabel?: (i: number) => string;
   /** 每隔几段写一个字:从这几个步长里挑。 */
-  tickSteps: readonly number[];
+  tickSteps?: readonly number[];
   /** 想在哪几段写字(比如每天 0 点所在的那一小时);给了就不按步长挑,挤的跳过。 */
   ticks?: readonly number[];
   /** 选中第 i 段时提示框里写什么。 */
   tip: (i: number) => ReactNode;
   /** 左边刻度栏的宽度。 */
   padL?: number;
+  /** 指标卡下面的小走势(见文件头)。 */
+  spark?: boolean;
 }) {
   const [box, boxWidth] = useElementWidth();
-  const W = Math.max(260, Math.round(boxWidth ?? 560));
-  const g = timePanesGeometry(from, to, slots, panes, {
-    width: W,
-    padL,
-    padR: 12,
-    padT: 6,
-    gap: 10,
-    labelH: 18,
-    axisH: FONT + 12,
-    fontSize: FONT,
-    narrow: W < NARROW,
-  });
+  const W = Math.max(
+    spark ? 60 : 260,
+    Math.round(boxWidth ?? (spark ? 180 : 560)),
+  );
+  const g = timePanesGeometry(
+    from,
+    to,
+    slots,
+    panes,
+    spark
+      ? {
+          width: W,
+          padL: 1,
+          padR: 4,
+          padT: 4,
+          gap: 0,
+          labelH: 0,
+          axisH: 2,
+          fontSize: FONT,
+          narrow: false,
+          tight: true,
+        }
+      : {
+          width: W,
+          padL,
+          padR: 12,
+          padT: 6,
+          gap: 10,
+          labelH: 18,
+          axisH: FONT + 12,
+          fontSize: FONT,
+          narrow: W < NARROW,
+        },
+  );
   const n = slots.length;
   const { cursor, handlers } = useChartCursor(n, (clientX, _clientY, el) => {
     if (n === 0) return null;
@@ -99,18 +128,20 @@ export function TimePanes({
     return i < 0 ? null : i;
   });
 
-  const every = tickEvery(n, g.x1 - g.x0, TICK_GAP, tickSteps);
-  const labelled = (
-    ticks
-      ? thinTicks(ticks, (g.x1 - g.x0) / Math.max(1, n), TICK_GAP)
-      : slots.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0)
-  ).filter((i) => i >= 0 && i < n);
+  const every = tickEvery(n, g.x1 - g.x0, TICK_GAP, tickSteps ?? [1]);
+  const labelled =
+    spark || !tickLabel
+      ? []
+      : (ticks
+          ? thinTicks(ticks, (g.x1 - g.x0) / Math.max(1, n), TICK_GAP)
+          : slots.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0)
+        ).filter((i) => i >= 0 && i < n);
 
   const cur = cursor != null ? g.slots[cursor] : null;
   const curSlot = cursor != null ? slots[cursor] : null;
 
   return (
-    <div className="lag-chart">
+    <div className={spark ? "tp-spark" : "lag-chart"}>
       <div
         ref={box}
         className="lag-chart__plot"
@@ -167,6 +198,8 @@ export function TimePanes({
               x1={g.x1}
               xOf={g.xOf}
               hot={curSlot}
+              spark={spark}
+              range={[from, to]}
             />
           ))}
           {labelled.map((i) => (
@@ -178,12 +211,12 @@ export function TimePanes({
               fontSize={FONT}
               fill="var(--ww-text-muted)"
             >
-              {tickLabel(i)}
+              {tickLabel?.(i)}
             </text>
           ))}
         </svg>
         {cur && cursor != null ? (
-          <ChartTip x={cur.mid} width={W}>
+          <ChartTip x={cur.mid} width={W} maxW={spark ? Math.min(180, W) : 240}>
             {tip(cursor)}
           </ChartTip>
         ) : null}
@@ -199,6 +232,8 @@ function Pane({
   x1,
   xOf,
   hot,
+  spark,
+  range,
 }: {
   p: PaneGeometry;
   spec: TimePane;
@@ -207,6 +242,10 @@ function Pane({
   xOf: (t: number) => number;
   /** 选中的那一段:线上落在这一段里的最后一个读数放大。 */
   hot: Slot | null;
+  /** 小走势:不画刻度,线头画一个小点。 */
+  spark: boolean;
+  /** 横轴的范围(线头那个点只找这里面的读数)。 */
+  range: [number, number];
 }) {
   return (
     <g>
@@ -215,8 +254,8 @@ function Pane({
           {spec.label}
         </text>
       ) : null}
-      {/* 网格是发丝线;零线、底线是边框色(画在数据后面那一条见下)。 */}
-      {p.ticks.map((tk) => (
+      {/* 网格是发丝线;零线、底线是边框色(画在数据后面那一条见下)。小走势不画。 */}
+      {(spark ? [] : p.ticks).map((tk) => (
         <g key={tk.v}>
           {tk.y !== p.zeroY ? (
             <line
@@ -328,6 +367,11 @@ function Pane({
         />
       ) : null}
 
+      {p.lines.map((ln, k) =>
+        ln.areas.map((d, j) => (
+          <path key={`f${k}-${j}`} d={d} className="tp-fill" />
+        )),
+      )}
       {p.lines.map((ln, k) => (
         <g key={`l${k}`} opacity={ln.opacity}>
           {ln.paths.map((d, j) => (
@@ -347,6 +391,20 @@ function Pane({
           ))}
         </g>
       ))}
+      {spark && spec.kind === "line"
+        ? spec.series.map((s, k) => {
+            const pt = lastPointIn(s.points, range[0], range[1] + 1);
+            return pt ? (
+              <circle
+                key={`d${k}`}
+                cx={xOf(pt.t)}
+                cy={p.yOf(pt.v)}
+                r={2}
+                fill={s.color ?? "var(--ww-text)"}
+              />
+            ) : null;
+          })
+        : null}
       {hot && spec.kind === "line"
         ? spec.series.map((s, k) => {
             const pt = lastPointIn(s.points, hot.t0, hot.t1);

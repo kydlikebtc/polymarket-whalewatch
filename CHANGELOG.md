@@ -38,6 +38,27 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Small 24-hour trends under the home figures (「KPI 小走势」)
+
+Item V3 of the charting plan, first part: five of the six figures on the home page get a small trend of the last 24
+hours under them. Display only: no number on the page changes, and nothing here feeds alerts, records, scores or
+pushes.
+
+- **What each trend draws.** Site-wide open interest: the 10-minute readings as a line. Total 24-hour volume: the
+  total captured at each clock hour (the same per-category sums the "vs 24h ago" figure compares with), plus the
+  current round's total. Large trades: one grey bar per clock hour. Smart-money net change: one green or red bar per
+  hour, the recorded moves of $1,000 or more netted, counted over the same 24 hours and threshold as the figure, so
+  the bars add up to it. Next 24 hours: one bar per hour ahead for the markets ending or starting in it, the same
+  markets the calendar counts. Up/down keeps its split bar.
+- **Missing is not zero.** A 10-minute slot or clock hour with no reading leaves a gap; an hour not read in full
+  (including the one still running) is a lighter bar and its tooltip says it is a lower bound. A smart-money hour
+  with no recorded move is empty, because the site keeps no record of which hours were compared without a change.
+- **Reading one hour.** Hover, tap or the arrow keys pick an hour; the tooltip gives its reading in the visitor's
+  local time.
+- `/api/overview` gains a `trend` object with these series (`lib/kpiTrend.ts`). `TimePanes` gains a `spark` mode
+  (one pane, no ticks, a tight scale, a dot on the line's last reading) and line fills; `StatCard` takes a `spark`.
+  The user guide and docs describe the trends.
+
 ### 2026-11-13 — Chart base, part two: scatter, bars, dumbbell and gauge (「图表底座」)
 
 The second half of item V1 of the charting plan: the remaining chart shapes the later items need. Still no page

@@ -318,6 +318,51 @@ export function rankSurge(
  * 未来 24 小时:要截止的市场和要开赛的比赛,按事件归并;还有几个市场在挑战期、几个被质疑。
  * rows 是已经筛过品类和自选的行;短周期盘在这里去掉。
  */
+/**
+ * 一个市场落在日历窗口 (nowSec, until] 里的时刻和种类;不在窗口里是 null。比赛盘的截止时间
+ * 就是开赛时刻(lib/marketSnapshot.ts 的 isShortWindow 上面写着),所以体育市场有开赛时刻
+ * 落在窗口里就算「开赛」;别的市场看截止时间。
+ */
+export function calendarTime(
+  r: Pick<BoardRow, "sports" | "startTs" | "endTs">,
+  nowSec: number,
+  until: number,
+): { at: number; kind: CalendarItem["kind"] } | null {
+  const inWindow = (ts: number | null): ts is number =>
+    ts != null && ts > nowSec && ts <= until;
+  if (r.sports && inWindow(r.startTs)) return { at: r.startTs, kind: "start" };
+  if (inWindow(r.endTs)) return { at: r.endTs, kind: "end" };
+  return null;
+}
+
+const HOUR = 3600;
+
+/**
+ * 未来 24 小时每个整点小时里要截止或开赛的市场个数(指标条上「未来 24 小时」那张卡的小
+ * 走势):和 buildCalendar 数的是同一批市场(不含短周期盘),加起来就是那张卡上的市场数。
+ * 第 i 个是 from + i 小时那一小时;from 是现在所在的整点,所以头尾两个小时只有一部分在
+ * 窗口里(现在到 CALENDAR_WINDOW_SEC 以后)。窗口的两头不写进结果:它们每秒都在变,写进去
+ * 总览的 ETag 就每次都不一样了;页面按响应里的 nowSec 自己算。
+ */
+export function endingByHour(
+  rows: readonly BoardRow[],
+  nowSec: number,
+): { from: number; hours: number[] } {
+  const until = nowSec + CALENDAR_WINDOW_SEC;
+  const from = Math.floor(nowSec / HOUR) * HOUR;
+  const hours = new Array<number>(Math.floor((until - from) / HOUR) + 1).fill(
+    0,
+  );
+  for (const r of rows) {
+    if (r.shortWindow) continue;
+    const c = calendarTime(r, nowSec, until);
+    if (!c) continue;
+    const i = Math.floor((c.at - from) / HOUR);
+    if (i >= 0 && i < hours.length) hours[i] += 1;
+  }
+  return { from, hours };
+}
+
 export function buildCalendar(
   rows: readonly BoardRow[],
   nowSec: number,
@@ -329,23 +374,11 @@ export function buildCalendar(
     eventVol: number | null;
   }
   const by = new Map<string, Acc>();
-  const inWindow = (ts: number | null): ts is number =>
-    ts != null && ts > nowSec && ts <= until;
   const longRows = rows.filter((r) => !r.shortWindow);
   for (const r of longRows) {
-    // 比赛盘的截止时间就是开赛时刻(lib/marketSnapshot.ts 的 isShortWindow 上面写着),
-    // 所以体育市场有开赛时刻落在窗口里就算「开赛」;别的市场看截止时间。
-    let at: number;
-    let kind: CalendarItem["kind"];
-    if (r.sports && inWindow(r.startTs)) {
-      at = r.startTs;
-      kind = "start";
-    } else if (inWindow(r.endTs)) {
-      at = r.endTs;
-      kind = "end";
-    } else {
-      continue;
-    }
+    const c = calendarTime(r, nowSec, until);
+    if (!c) continue;
+    const { at, kind } = c;
     const key = r.eventSlug || r.conditionId;
     const vol = r.vol24 ?? 0;
     const a = by.get(key);

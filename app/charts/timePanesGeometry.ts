@@ -5,7 +5,8 @@
 // 每格是下面五种之一:
 //   - line:一条或几条线。读数带自己的时刻(未平仓量每 10 分钟一个,不必和段对齐);null 把线
 //     断开,前后都是缺口的落单点画成小圆点。纵轴按读数的最低、最高各留 8% 再取整,不从 0
-//     起;读数全是非负的,下端不低于 0。可以给一条虚的参考线(50¢、100%)。
+//     起;读数全是非负的,下端不低于 0。可以给一条虚的参考线(50¢、100%)。fill 的线下面
+//     垫一层浅灰的面积(到这一格的底),一段连续的线一块。
 //   - bars:每段一根从 0 往上的柱(成交额)。没读数的段不画;读到 0 也不画,提示框里照写 0。
 //   - diverging:每段一根以 0 为轴的正负柱(净买入、净变化),上下同一个刻度。没读数的段
 //     不画;正好是 0 的段画一根灰的矮柱,和「没读数」分开。
@@ -27,6 +28,7 @@ import {
   symmetricDomain,
   textWidth,
   tickCountFor,
+  tightDomain,
   zeroDomain,
   type NiceDomain,
 } from "./scale";
@@ -64,6 +66,8 @@ export interface LineSeries {
   dashed?: boolean;
   /** 缺省 1;单独一条正文色的线用 0.75(和 LevelChart 一样)。 */
   opacity?: number;
+  /** 线下面垫一层浅灰的面积(一条单独的水位线:全站未平仓量)。 */
+  fill?: boolean;
 }
 
 export interface StackSeries {
@@ -119,10 +123,17 @@ export interface TimePanesLayout {
   fontSize: number;
   /** 窄屏:用 hNarrow。 */
   narrow?: boolean;
+  /**
+   * 纵轴不取整到刻度,让线和柱子占满整格高(scale.ts 的 tightDomain)。只给不写刻度的小走势
+   * 用;线、柱、正负柱三种格认它,堆叠和 K 线照旧取整。
+   */
+  tight?: boolean;
 }
 
 export interface LineGeom {
   paths: string[];
+  /** fill 的线:每段连续的线下面那块面积(闭合到这一格的底);不 fill 是空的。 */
+  areas: string[];
   dots: { x: number; y: number }[];
   color: string;
   width: number;
@@ -230,21 +241,31 @@ export function markWidth(slotW: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, slotW * 0.7));
 }
 
-/** 读数 → 一段段连续的折线和落单的点(null 断开)。 */
+/**
+ * 读数 → 一段段连续的折线和落单的点(null 断开)。给了 baseY 的,每段连续的线再给一块闭合到
+ * baseY 的面积(落单的点没有面积)。
+ */
 export function lineRuns(
   points: readonly (TimePoint | null)[],
   x: (t: number) => number,
   y: (v: number) => number,
-): { paths: string[]; dots: { x: number; y: number }[] } {
+  baseY?: number,
+): { paths: string[]; dots: { x: number; y: number }[]; areas: string[] } {
   const paths: string[] = [];
   const dots: { x: number; y: number }[] = [];
+  const areas: string[] = [];
   let run: { x: number; y: number }[] = [];
   const flush = () => {
     if (run.length === 1) dots.push(run[0]);
     else if (run.length > 1) {
-      paths.push(
-        run.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" "),
-      );
+      const d = run
+        .map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`)
+        .join(" ");
+      paths.push(d);
+      if (baseY != null) {
+        const b = r1(baseY);
+        areas.push(`${d} L${run[run.length - 1].x},${b} L${run[0].x},${b} Z`);
+      }
     }
     run = [];
   };
@@ -253,7 +274,7 @@ export function lineRuns(
     else run.push({ x: r1(x(p.t)), y: r1(y(p.v)) });
   }
   flush();
-  return { paths, dots };
+  return { paths, dots, areas };
 }
 
 /** 落在 [t0, t1) 里的最后一个读数(悬停时把它放大)。 */
@@ -419,12 +440,13 @@ export function timePanesGeometry(
             vals.push(pt.v);
         }
       }
+      const extra = p.ref != null ? [p.ref] : [];
       const domain =
         p.min != null && p.max != null
           ? niceDomain(p.min, p.max, count)
-          : paddedDomain(vals, count, {
-              extra: p.ref != null ? [p.ref] : [],
-            });
+          : L.tight
+            ? tightDomain([...vals, ...extra], "padded")
+            : paddedDomain(vals, count, { extra });
       const yv = linear(domain.lo, domain.hi, bottom, top);
       const lines: LineGeom[] = p.series.map((s) => {
         const inRange = s.points.map((pt) =>
@@ -435,7 +457,7 @@ export function timePanesGeometry(
           (pt) => pt !== undefined,
         ) as (TimePoint | null)[];
         return {
-          ...lineRuns(pts, x, yv),
+          ...lineRuns(pts, x, yv, s.fill ? bottom : undefined),
           color: s.color ?? "var(--ww-text)",
           width: s.width ?? 2,
           dashed: s.dashed === true,
@@ -490,7 +512,9 @@ export function timePanesGeometry(
     if (p.kind === "bars") {
       let max = 0;
       for (const v of p.values) if (finite(v)) max = Math.max(max, v);
-      const domain = zeroDomain(max, count);
+      const domain = L.tight
+        ? tightDomain([max], "zero")
+        : zeroDomain(max, count);
       const bars: BarGeom[] = [];
       p.values.forEach((v, i) => {
         if (i >= slots.length || !finite(v) || v <= 0) return;
@@ -514,7 +538,9 @@ export function timePanesGeometry(
     if (p.kind === "diverging") {
       let max = 0;
       for (const v of p.values) if (finite(v)) max = Math.max(max, Math.abs(v));
-      const domain = symmetricDomain(max);
+      const domain = L.tight
+        ? tightDomain([max], "symmetric")
+        : symmetricDomain(max);
       const mid = (top + bottom) / 2;
       const half = h / 2;
       const bars: BarGeom[] = [];

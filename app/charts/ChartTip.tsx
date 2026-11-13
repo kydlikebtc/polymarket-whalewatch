@@ -32,6 +32,7 @@ export function ChartTip({
       role="status"
       style={{
         left: tipLeft(x, width, maxW),
+        maxWidth: maxW,
         ...(y != null ? { top: y } : null),
       }}
     >
