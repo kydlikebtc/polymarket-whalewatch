@@ -6,7 +6,9 @@ import type { DB } from "./db";
 //
 //   1. 把已经过完的整点小时从 series_market_5m 卷进 series_market_1h(每个市场一行:
 //      价格的开高低收、累计成交、流动性、价差、这一小时有几个读数),再把碰到的市场
-//      当天那一行 series_market_1d 重算一遍。都是按主键覆盖,重跑不出两份。
+//      当天那一行 series_market_1d 重算一遍。都是按主键覆盖,重跑不出两份。顺手记下这一
+//      小时的全站成交(series_vol_1h:每个市场这一小时的累计成交减上一小时的,加起来;
+//      图表化 V6)。这张表上线之前卷好的小时,第一次跑时从小时线一次补算。
 //   2. 每个整点拍一张分品类合计(series_cat_1h),「跟昨天这个时候比」读它。
 //   3. 清理:5 分钟读数留 14 天,小时线留 400 天,每轮的流水留 90 天。日线、分品类、
 //      全站读数很小,一直留。
@@ -34,6 +36,8 @@ const WRITE_CHUNK = 250;
 export const ROLLED_HOUR_KEY = "series_rolled_hour";
 export const FIRST_HOUR_KEY = "series_first_hour";
 export const PRUNE_CURSOR_KEY = "series_prune_cursor";
+/** config 表里记着 series_vol_1h 从小时线补算过了(只补一次)。 */
+export const VOL_BACKFILL_KEY = "series_vol_backfilled";
 
 export const hourOf = (sec: number): number =>
   Math.floor(sec / HOUR_SEC) * HOUR_SEC;
@@ -149,6 +153,10 @@ export function aggregateDay(
 /**
  * 把 [hour, hour + 1h) 的 5 分钟读数卷成小时线,并重算碰到的市场当天的日线。回卷了几个
  * 市场。小时线的 oi 列不碰(那是另一条循环写的),日线的 oi 从小时线里取。
+ *
+ * 写完记下这一小时的全站成交(series_vol_1h):有累计成交读数的市场逐个减上一小时那根
+ * 小时线的累计成交。上一小时没有、或者累计成交往回走了(上游改过数)的市场不算进去,
+ * 只记个数(listed 和 markets 的差)。
  */
 async function rollHour(
   db: DB,
@@ -184,9 +192,23 @@ async function rollHour(
        vol = excluded.vol, liq = excluded.liq, spread = excluded.spread,
        oi = excluded.oi, n = excluded.n`,
   );
+  const prevVol = db.prepare(
+    "SELECT vol FROM series_market_1h WHERE market_id = ? AND ts = ?",
+  );
+  const site = { vol: 0, markets: 0, listed: 0 };
   const write = db.transaction((from: number, to: number) => {
     for (let i = from; i < to; i++) {
       const [id, b] = bars[i];
+      if (b.vol != null) {
+        site.listed++;
+        const p = prevVol.get(id, hour - HOUR_SEC) as
+          | { vol: number | null }
+          | undefined;
+        if (p?.vol != null && b.vol >= p.vol) {
+          site.vol += b.vol - p.vol;
+          site.markets++;
+        }
+      }
       upsertHour.run(id, hour, b.o, b.h, b.l, b.c, b.vol, b.liq, b.spread, b.n);
       const d = aggregateDay(
         dayHours.all(id, day, day + DAY_SEC) as (SeriesBar & {
@@ -212,7 +234,34 @@ async function rollHour(
     write(i, Math.min(i + WRITE_CHUNK, bars.length));
     await pause();
   }
+  db.prepare(
+    "INSERT OR REPLACE INTO series_vol_1h (ts, vol, markets, listed) VALUES (?, ?, ?, ?)",
+  ).run(hour, Math.round(site.vol), site.markets, site.listed);
   return bars.length;
+}
+
+/**
+ * series_vol_1h 上线之前就卷好的小时:从小时线一次补算,口径和 rollHour 里的一样。已经有
+ * 的小时不碰。小时线按市场聚簇,按小时合计是一次全表扫描(配上一小时那根是主键查找);
+ * 上线时表里只有几天的小时线,几十万行以内,所以一次做完,config 记一笔,以后不再跑。
+ * 补了几个小时。
+ */
+function backfillHourlyVolume(db: DB): number {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO series_vol_1h (ts, vol, markets, listed)
+       SELECT b.ts,
+              COALESCE(SUM(CASE WHEN p.vol IS NOT NULL AND b.vol >= p.vol
+                                THEN b.vol - p.vol END), 0),
+              SUM(CASE WHEN p.vol IS NOT NULL AND b.vol >= p.vol THEN 1 ELSE 0 END),
+              COUNT(*)
+         FROM series_market_1h b
+         LEFT JOIN series_market_1h p
+           ON p.market_id = b.market_id AND p.ts = b.ts - ${HOUR_SEC}
+        WHERE b.vol IS NOT NULL
+        GROUP BY b.ts`,
+    )
+    .run().changes;
 }
 
 /** 下一个该卷的小时:上次卷到的那个之后、有 5 分钟读数的第一个小时;没有就是 null。 */
@@ -435,6 +484,8 @@ export interface RollupResult {
   hours: number[];
   /** 写了多少根小时线。 */
   bars: number;
+  /** series_vol_1h 第一次从小时线补算了几个小时(只有那一轮不是 0)。 */
+  volBackfilled: number;
   /** 这次拍的分品类合计有几行(没拍是 0)。 */
   categories: number;
   pruned5m: number;
@@ -457,12 +508,22 @@ export async function runSeriesRollup(
   const result: RollupResult = {
     hours: [],
     bars: 0,
+    volBackfilled: 0,
     categories: 0,
     pruned5m: 0,
     pruned1h: 0,
     prunedSweeps: 0,
   };
   let failure: unknown = null;
+
+  try {
+    if (readInt(db, VOL_BACKFILL_KEY) == null) {
+      result.volBackfilled = backfillHourlyVolume(db);
+      writeInt(db, VOL_BACKFILL_KEY, 1);
+    }
+  } catch (e) {
+    failure = e;
+  }
 
   try {
     let next = nextHourToRoll(db);
@@ -512,6 +573,9 @@ export function rollupLogLine(r: RollupResult): string | null {
         ? `${at(r.hours[0])}h`
         : `${at(r.hours[0])}h … ${at(r.hours[r.hours.length - 1])}h`;
     parts.push(`rolled ${span} (${r.bars} bars)`);
+  }
+  if (r.volBackfilled > 0) {
+    parts.push(`backfilled ${r.volBackfilled} hourly site-volume rows`);
   }
   if (r.categories > 0) parts.push(`${r.categories} category rows`);
   const pruned = r.pruned5m + r.pruned1h + r.prunedSweeps;

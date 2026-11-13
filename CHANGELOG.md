@@ -38,6 +38,31 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — A site-wide trend chart on the home page (「全站走势」)
+
+Item V6 of the charting plan: the home page gets its first full-size chart, under the figures and beside the heat
+map. Display only: no published number changes, and nothing here feeds alerts, records, scores or pushes.
+
+- **Three panes on one time axis.** Site-wide open interest as a line (the series `/oi` draws), volume as grey bars,
+  and large-trade net buying as green and red bars around zero: taker buys minus taker sells on fills of $2,000 or
+  more, the same fills as the "Large trades" figure. One hover line, a tap or the arrow keys read all three for a
+  slot, and the line above the chart gives the period's change in open interest, its volume and its net buying.
+- **24 hours, 7 days or 30 days.** One slot per clock hour for the first two and one per day for 30 days, split by
+  the visitor's time zone. Like `/oi` and `/flow` it opens on 24 hours while the site has less than three days of
+  history, then on 7 days. All three are site-wide and do not follow the filter bar.
+- **Hourly site-wide volume is new.** The rollup now writes `series_vol_1h` as it rolls each hour: every market's
+  cumulative volume minus its previous hourly bar, added up; its first run filled in every hour the hourly bars
+  already held. The running hour is worked out on read from the newest complete snapshot. Only the snapshot's 1,000
+  markets count, so the figure is below Polymarket's site-wide volume. The running hour, and an hour where fewer than
+  80% of the markets could be counted, are lower bounds, drawn light and marked "≥".
+- **Missing is not zero; before is not missing.** A slot where nothing was read is shaded grey and breaks the line;
+  slots before the site began recording are left blank, not shaded, and a note says when recording began.
+- **The home layout moved.** The trend and the heat map share the row under the figures, Movers, Money by category
+  and the whale feed follow, and the next-24-hours calendar now spans the full width (two columns on wide screens).
+  Phones show the trend and still leave out the heat map and the calendar.
+- New page route `/api/site-trend` (`lib/siteTrend.ts`; the slots are cut in the browser by
+  `app/home/siteTrendView.ts`). It is not part of the public data API. The user guide and docs describe the panel.
+
 ### 2026-11-13 — Bars inside the tables (「表格内嵌图」)
 
 Item V4 of the charting plan: the big tables on six pages now draw a thin bar under their headline numbers, so a

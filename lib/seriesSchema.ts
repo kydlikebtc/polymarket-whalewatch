@@ -35,6 +35,12 @@ import type { DB } from "./db";
 //     subcategory 为 '' 表示没有。
 //   - series_global 是全站读数:未平仓量(/v2/oi 的 GLOBAL 行)和 PUSD 总量,每 10 分钟
 //     一行。
+//   - series_vol_1h 是每个整点小时的全站成交(图表化 V6,2026-11-13,首页「全站走势」读它):
+//     卷线卷完一小时,把这一小时有累计成交读数的市场逐个拿这一小时的累计成交减上一小时的,
+//     加起来(整美元)。listed 是这一小时有累计成交读数的市场数,markets 是两头都有、而且
+//     没往回走的那些(只有它们算进 vol)。上一小时没读数的市场(刚进前 1,000、引擎停过)
+//     不算,所以 markets 比 listed 少很多的小时是下限;markets 为 0 是不知道,不是 0。一小时
+//     一行,一直留。
 //   - series_sweep 是每一轮快照的流水(读了几页、几个市场、完整不完整),「三天、99%
 //     完整」那道关卡读它。
 //   - market_latest 是每个市场最新的一行(宽表,REAL),页面读它;一天没再进前 1,000 的
@@ -149,6 +155,12 @@ export function initializeSeriesSchema(db: DB): void {
       oi INTEGER,
       pusd INTEGER,
       read_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS series_vol_1h (
+      ts INTEGER PRIMARY KEY,
+      vol INTEGER NOT NULL,
+      markets INTEGER NOT NULL,
+      listed INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS series_sweep (
       ts INTEGER PRIMARY KEY,

@@ -4745,10 +4745,11 @@ body:has(.ds-main--wide) {
 }
 
 /* =====================================================================
-   首页仪表盘(app/home/)—— 指标条 → 三栏面板 → 两栏面板 → 总表预览。
+   首页仪表盘(app/home/)—— 指标条 → 两栏(全站走势、热力图)→ 三栏面板 → 未来 24 小时
+   → 总表预览。
    面板的壳是全站那张白卡加卡内标题条;这一节只管它们怎么排、每块里面的行长什么样。
    三栏那一排三块一样高,内容在各自的框里滚:一屏看得到三块的头几行,哪一块长也
-   不把别的块顶下去。手机上只留指标条、异动榜、动作流和总表(.ov-desktop 的块收掉),
+   不把别的块顶下去。手机上只留指标条、全站走势、异动榜、动作流和总表(.ov-desktop 的块收掉),
    单列往下排,块不再限高。
    ===================================================================== */
 
@@ -5388,6 +5389,18 @@ button.heat__group-head:focus-visible {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr);
   gap: var(--s-3);
+}
+/* 首页上它一个人占一整行(图表化 V6 把热力图提到了全站走势旁边):宽屏上列表分两列,
+   先排满左边一列再排右边,时间还是从上往下读;两列中间一条竖线。 */
+@media (min-width: 1100px) {
+  .ov-panel--wide .cal-list {
+    column-count: 2;
+    column-gap: 0;
+    column-rule: 1px solid var(--ww-border);
+  }
+  .ov-panel--wide .cal-row {
+    break-inside: avoid;
+  }
 }
 .cal-row__when {
   display: flex;

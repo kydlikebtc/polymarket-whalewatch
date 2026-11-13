@@ -26,6 +26,7 @@ export function CalendarPanel({
   nowSec,
   locale,
   scope,
+  wide = false,
 }: {
   lists: DashLists;
   /** 筛了品类或者只看自选:空的时候换一句话说。 */
@@ -35,6 +36,8 @@ export function CalendarPanel({
   locale: string;
   /** 在品类页上:品类是那一页的,链接带上它(overviewView.ts 的 PanelScope)。 */
   scope?: PanelScope | null;
+  /** 一个人占一整行(首页):宽屏上列表分两列。 */
+  wide?: boolean;
 }) {
   const { t } = useLang();
   const cal = l.calendar;
@@ -94,6 +97,7 @@ export function CalendarPanel({
   return (
     <Panel
       title={t("未来 24 小时")}
+      className={wide ? "ov-panel--wide" : undefined}
       busy={busy}
       tools={
         <Link className="ov-more" href={scopedHref("/calendar", scope)}>

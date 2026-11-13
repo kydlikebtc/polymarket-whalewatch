@@ -786,12 +786,14 @@ export const DICT_DOCS: Record<string, string> = {
     "The home dashboard: one screen for what is moving on Polymarket right now.",
   "最上面六格指标：全站未平仓量、24 小时成交合计、大单成交、聪明钱 24 小时净变动、涨跌家数、未来 24 小时要截止或开赛的市场数。除了涨跌家数，每格下面一条近 24 小时的小走势。":
     "Six figures on top: site-wide open interest, total 24-hour volume, large trades, the 24-hour net change in smart-money positions, markets up and down, and how many markets end or start in the next 24 hours. Every figure except up/down has a small 24-hour trend under it.",
-  "顶栏下面有一条筛选：品类、时间窗、最小金额、只看自选。榜单、热力图、日历、动作流和最下面的总表跟着它走；六格指标和品类资金分布说的是全站。":
-    "Under the top bar is a filter bar: category, window, minimum size and “Watchlist only”. The lists, heat map, calendar, whale feed and the table at the bottom follow it; the six figures and Money by category describe the whole site.",
+  "指标条下面左边是全站走势：全站未平仓量、成交和大单净买入三格共用一条时间轴，能切近 24 小时、近 7 天和近 30 天；右边是市场热力图。":
+    "Below the strip, on the left, is the site-wide trend: site-wide open interest, volume and large-trade net buying in three panes on one time axis, switchable between 24 hours, 7 days and 30 days; on the right is the market heat map.",
+  "顶栏下面有一条筛选：品类、时间窗、最小金额、只看自选。榜单、热力图、日历、动作流和最下面的总表跟着它走；六格指标、全站走势和品类资金分布说的是全站。":
+    "Under the top bar is a filter bar: category, window, minimum size and “Watchlist only”. The lists, heat map, calendar, whale feed and the table at the bottom follow it; the six figures, the site-wide trend and Money by category describe the whole site.",
   "中间三块：异动榜（价格变得最多的市场，可以切到放量榜）、品类资金分布（钱在哪些品类）、鲸鱼动作流（大单、共识、持仓变动、组合单、拆单累计、大赢家排成一条时间线）。":
     "Three panels in the middle: Movers (the markets whose price changed most, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
-  "下面是市场热力图和未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
-    "Below them are the market heat map and the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
+  "再下面是未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
+    "Further down is the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
   "先扫一眼指标条：场内的钱比昨天多了还是少了，涨的市场多还是跌的多。":
     "Glance at the figures strip first: is there more or less money in play than yesterday, and are more markets up or down?",
   "在筛选条上选时间窗（1h / 4h / 24h / 7 日）：异动榜、热力图和动作流一起换。异动榜自己还有 5 分和 30 分两档；点「放量」看 24 小时成交是 7 日日均几倍的市场。点市场名打开它的市场卡。":
@@ -810,8 +812,10 @@ export const DICT_DOCS: Record<string, string> = {
     "Apart from site-wide open interest, the totals cover only the 1,000 largest markets by volume, so they are smaller than the site-wide numbers on Polymarket's own site.",
   "指标格下面的小走势：鼠标移上去（手机上点一下）看那一小时的读数。画浅的柱子是没读全的小时，空着的地方是没有读数，不是 0。":
     "The small trends under the figures: hover (or tap on a phone) to read one hour. A lighter bar is an hour that was not read in full; an empty space means no reading, not 0.",
-  "手机上只显示指标条、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
-    "A phone shows only the figures strip, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
+  "全站走势：鼠标移上去（手机上点一下）看那一小时或那一天的三样读数。成交只算成交最大的 1,000 个市场；大单净买入是单笔 $2,000 以上的主动买入减主动卖出，买 No 也算买入。":
+    "Site-wide trend: hover (or tap on a phone) to read all three for one hour or one day. Volume only counts the 1,000 markets with the most volume; large-trade net buying is taker buys minus taker sells on fills of $2,000 or more, and buying No counts as buying.",
+  "手机上只显示指标条、全站走势、异动榜、鲸鱼动作流和总表；品类分布、热力图和日历在电脑上看。":
+    "A phone shows only the figures strip, the site-wide trend, Movers, the Whale feed and the table; the category breakdown, the heat map and the calendar are on desktop.",
   "筛选写在网址里，也记在这台设备上：换到全市场总表、下次再来都还是它。「只看自选」是在你的浏览器里筛的，自选的市场不会上传。":
     "The filters are written into the URL and remembered on this device: All markets opens with the same ones, and so does your next visit. “Watchlist only” is applied in your browser, so the markets you watch are never uploaded.",
   "以前的首页是大单扫描器，现在叫「大单流」。收藏过的带筛选的老链接会自动跳过去。":
