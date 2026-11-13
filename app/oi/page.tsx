@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { OiBoard, OiChange, OiLevel } from "../../lib/oiBoard";
 import { isoTime } from "../../lib/tableCsv";
 import {
@@ -36,6 +43,7 @@ import {
   usdPlain,
 } from "../markets/marketColumns";
 import { EmbedSnippet } from "../EmbedSnippet";
+import { dayAxis, LevelSpark } from "../home/KpiSparks";
 import { DataTable, type DataColumn } from "../table/DataTable";
 import type { SortState } from "../table/tableModel";
 import {
@@ -72,7 +80,8 @@ import {
 // 未平仓量(Coinglass 方向第三期 ⑦ G10–G12,2026-11-11)。交易所那边的「持仓」页在预测
 // 市场上对应的是未平仓量:还留在市场里的钱。这一页三块:
 //   - 全站(G11,ETF 资金流的对应物):全站未平仓量和 PUSD 总量,指标条上是现在和所选时间窗
-//     里的增减,下面两张走势图(线 + 每小时 / 每天的净变化柱)。
+//     里的增减,数下面一条近 24 小时的小走势(图表化 V3,global.recent),再下面两张走势图
+//     (线 + 每小时 / 每天的净变化柱)。
 //   - 按品类:下面那张表里的市场按品类加。
 //   - 市场(G10、G12):成交前 500 名里读数新鲜的二元市场,这个时间窗里未平仓量增减多少、
 //     这一段成交多少,照 /pulse 那四种读法判新钱进场、只是换手、资金撤出还是两者都有。
@@ -495,8 +504,9 @@ export default function OiPage() {
     level: OiLevel | null,
     ch: OiChange | null,
     hint: string,
+    spark: ReactNode,
   ) => (
-    <StatCard label={label}>
+    <StatCard label={label} spark={spark}>
       <div className="kpi-value" title={hint}>
         {num(usdShort(level?.value))}
       </div>
@@ -687,6 +697,15 @@ export default function OiPage() {
                 t(
                   "还留在 Polymarket 全部市场里的钱（Polymarket 给的全站读数），每 10 分钟读一次。",
                 ),
+                <LevelSpark
+                  axis={dayAxis(board.nowSec)}
+                  start={global.recent.t0}
+                  step={global.recent.step}
+                  values={global.recent.oi}
+                  label={t("全站未平仓量近 24 小时的走势")}
+                  name={t("全站未平仓量")}
+                  ctx={{ t, clock, nowSec: board.nowSec }}
+                />,
               )}
               {levelCard(
                 t("PUSD 总量"),
@@ -695,6 +714,15 @@ export default function OiPage() {
                 t(
                   "Polymarket 的美元抵押代币在链上一共有多少（totalSupply），每 10 分钟读一次。",
                 ),
+                <LevelSpark
+                  axis={dayAxis(board.nowSec)}
+                  start={global.recent.t0}
+                  step={global.recent.step}
+                  values={global.recent.pusd}
+                  label={t("PUSD 总量近 24 小时的走势")}
+                  name={t("PUSD 总量")}
+                  ctx={{ t, clock, nowSec: board.nowSec }}
+                />,
               )}
               <StatCard label={t("列出的二元市场") + scopeNote}>
                 <div className="kpi-value">

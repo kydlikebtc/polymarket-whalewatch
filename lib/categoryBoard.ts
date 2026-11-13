@@ -8,6 +8,11 @@ import {
 } from "./categoryRules";
 import type { DB } from "./db";
 import { categoriesFor, type EventCategory } from "./eventCategory";
+import {
+  emptyCategoryTrend,
+  readCategoryTrends,
+  type CategoryTrend,
+} from "./kpiTrend";
 import { buildMarketsBoard } from "./marketsBoard";
 import { readSweepRows } from "./overview";
 import { FLAT_PRICE_DIFF } from "./overviewRules";
@@ -54,6 +59,7 @@ import {
 //     对冲钱包不算进任何一边,和 /holdings 一样),快照超过 3 小时没更新就不给。市场的
 //     品类按事件分类缓存查:本站从没给这个事件查过分类的(从没进过行情快照),哪个品类
 //     都不算,不归到「其他」。
+//   - 指标条下面的小走势(24h 成交、未平仓量、大单)见 lib/kpiTrend.ts 的 readCategoryTrends。
 //   - 近期结算是结算清零记录(lib/settleWipeout.ts):累计成交 $100,000 以上、一边
 //     结成 1 一边结成 0 的市场,结算以后读一次输的一边的持有人。人数、成本是上游前 100 名
 //     持有人里的,capped 表示名单满了,只是下限;成本只覆盖查得到成本的那些人。品类同样
@@ -189,6 +195,8 @@ export interface CategoryDetail {
     /** 近 7 天里没列到的几段(lib/settleWipeout.ts 的 readWipeoutCoverage)。 */
     gaps: WipeoutGap[];
   };
+  /** 指标条下面的小走势(lib/kpiTrend.ts 的 readCategoryTrends)。 */
+  trend: CategoryTrend;
 }
 
 /** 一次读库得到的全部东西:品类表,和每个品类的那两张小榜。 */
@@ -395,6 +403,14 @@ export function readCategorySource(db: DB, nowSec: number): CategorySource {
     }
   }
 
+  // ---- 小走势:大单只加这一轮快照里的市场,和上面的大单是同一批。
+  const marketCategory = new Map<number, string>();
+  for (const r of board.asOf == null ? [] : board.rows) {
+    if (r.marketId != null)
+      marketCategory.set(r.marketId, filterCatKey(r.category));
+  }
+  const trends = readCategoryTrends(db, nowSec, marketCategory);
+
   const details = new Map<string, CategoryDetail>();
   const detailOf = (key: string): CategoryDetail => {
     let d = details.get(key);
@@ -405,6 +421,7 @@ export function readCategorySource(db: DB, nowSec: number): CategorySource {
         stat: stats.get(key) ?? emptyStat(key),
         smart: null,
         settled: { day: 0, week: 0, rows: [], since: null, gaps: [] },
+        trend: trends.byKey.get(key) ?? emptyCategoryTrend(trends.from),
       };
       details.set(key, d);
     }

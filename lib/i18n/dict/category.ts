@@ -74,6 +74,11 @@ export const DICT_CATEGORY: Record<string, string> = {
   "这一轮行情快照里没有这个品类的市场：下面只有本站记下的聪明钱持仓和结算。":
     "The current market snapshot has no market in this category, so below are only the smart-money holdings and settlements this site recorded.",
   "{cat}的指标": "{cat} figures",
+  "这个品类 24h 成交近 24 小时的走势":
+    "This category's 24h volume over the last 24 hours",
+  "这个品类未平仓量近 24 小时的走势":
+    "This category's open interest over the last 24 hours",
+  "这个品类大单成交每小时的合计": "This category's large trades per hour",
   "占全部 {pct}": "{pct} of all",
   "{e} 个事件 · 默认显示 {s} 个": "{e} events · {s} shown by default",
   "持仓快照还没有拍过，或者超过 3 小时没更新":

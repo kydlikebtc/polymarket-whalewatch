@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { HomeKpiTrend } from "../../lib/kpiTrend";
+import type { HomeKpiTrend, WhaleHour } from "../../lib/kpiTrend";
 import { CALENDAR_WINDOW_SEC } from "../../lib/overviewRules";
 import { TimePanes, type TimePane } from "../charts/TimePanes";
 import {
@@ -11,18 +11,20 @@ import {
 } from "../charts/timePanesGeometry";
 import { count, signedUsdShort, usdShort } from "../format";
 
-// 首页指标条下面的小走势(图表化 V3,2026-11-13)。读数从 /api/overview 的 trend 来
-// (lib/kpiTrend.ts,每条的数法写在那个文件头),这里只把它摊成 TimePanes 的小走势:
+// 指标条下面的小走势(图表化 V3,2026-11-13)。读数由页面给(首页是 /api/overview 的
+// trend,品类页是 /api/category 的 detail.trend,未平仓量页是 /api/oi 的 global.recent;
+// 数法写在 lib/kpiTrend.ts 的文件头),这里只把它摊成 TimePanes 的小走势:
 //
-//   - 全站未平仓量、24h 成交合计:一条正文色的线,下面垫浅灰。读数停了线就停在那一刻。
-//   - 大单成交:每个整点小时一根灰柱;没读全的小时(包括还没走完的这一小时)画浅,是下限;
-//     没有读数的小时空着。
-//   - 聪明钱净变动:每小时一根正负柱(加得多是绿、减得多是红)。
-//   - 未来 24 小时:往后数,每小时要截止或开赛的市场一根灰柱。
+//   - LevelSpark:一个读数随时间的线(未平仓量、24h 成交合计),下面垫浅灰。读数停了线就
+//     停在那一刻,没读到的地方断开。
+//   - WhaleSpark:每个整点小时一根灰柱(大单成交);没读全的小时(包括还没走完的这一小时)
+//     画浅,是下限;没有读数的小时空着。
+//   - SmartSpark:每小时一根正负柱(聪明钱净变动,加得多是绿、减得多是红)。只在首页。
+//   - EndingSpark:往后数,每小时要截止或开赛的市场一根灰柱。只在首页。
 //
-// 悬停、点按、方向键看某一小时;提示框写那一小时的读数,时刻是访客自己的时区,不是今天
-// 的写「昨天」「明天」(往前 24 小时和往后 24 小时都会跨一次零点)。图都是全站的,不跟
-// 筛选走(和上面的数一样)。
+// 横轴都是 25 个整点小时:前 24 个加上还没走完的这一小时(未来 24 小时那条往后数)。悬停、
+// 点按、方向键看某一小时;提示框写那一小时的读数,时刻是访客自己的时区,不是今天的写
+// 「昨天」「明天」(往前 24 小时和往后 24 小时都会跨一次零点)。
 
 const H = 30;
 const HOUR = 3600;
@@ -95,31 +97,69 @@ function Spark({
   );
 }
 
-const axis = () => "";
+const blank = () => "";
 
-export function OiSpark({
-  trend,
+/** 读数的间隔:全站未平仓量 10 分钟一格,整点合计一小时一格。 */
+export const TEN_MINUTES = 600;
+export const ONE_HOUR = 3600;
+
+/** 小时段横轴:from 起 hours 个整点小时。 */
+export interface SparkAxis {
+  from: number;
+  hours: number;
+}
+
+/** 现在所在的整点往前 24 小时起、25 个小时的横轴(和 lib/kpiTrend.ts 的 from 一样)。 */
+export function dayAxis(nowSec: number): SparkAxis {
+  return { from: Math.floor(nowSec / HOUR) * HOUR - 24 * HOUR, hours: 25 };
+}
+
+/**
+ * 一个读数的线:values[i] 是 start + i × step 那一格的读数(没读数是 null),now 是接在最后
+ * 的那个读数(比如这一轮快照的合计)。step 是一小时的,没读数的段写「这个整点没有拍到」。
+ */
+export function LevelSpark({
+  axis,
+  start,
+  step,
+  values,
+  now = null,
+  label,
+  name,
   ctx,
 }: {
-  trend: HomeKpiTrend;
+  axis: SparkAxis;
+  start: number;
+  step: number;
+  values: readonly (number | null)[];
+  now?: { at: number; value: number } | null;
+  /** 读屏念的图名。 */
+  label: string;
+  /** 提示框里那一行的名字。 */
+  name: string;
   ctx: SparkCtx;
 }) {
   const { t } = ctx;
   const when = stamps(ctx);
-  const points: (TimePoint | null)[] = trend.oi.map((v, i) =>
-    v == null ? null : { t: trend.from + i * 600, v },
+  const points: (TimePoint | null)[] = values.map((v, i) =>
+    v == null ? null : { t: start + i * step, v },
   );
-  if (!points.some((p) => p != null)) return null;
-  const sl = slots(trend.from, 25);
+  if (now) points.push({ t: now.at, v: now.value });
+  const sl = slots(axis.from, axis.hours);
+  const to = axis.from + axis.hours * HOUR;
+  if (!points.some((p) => p != null && p.t >= axis.from && p.t <= to)) {
+    return null;
+  }
+  const hourly = step >= HOUR;
   return (
     <Spark
-      from={trend.from}
+      from={axis.from}
       sl={sl}
-      label={t("全站未平仓量近 24 小时的走势")}
+      label={label}
       pane={{
         kind: "line",
         h: H,
-        axis,
+        axis: blank,
         series: [{ points, width: 1.5, opacity: 0.75, fill: true }],
       }}
       tip={(i) => {
@@ -128,9 +168,14 @@ export function OiSpark({
           <>
             <div>{when.at(pt.t)}</div>
             <div className="tp-tip__row">
-              {t("全站未平仓量")}
+              {name}
               <b>{usdShort(pt.v)}</b>
             </div>
+          </>
+        ) : hourly ? (
+          <>
+            <div>{when.at(sl[i].t0)}</div>
+            <div className="faint">{t("这个整点没有拍到")}</div>
           </>
         ) : (
           <>
@@ -143,81 +188,34 @@ export function OiSpark({
   );
 }
 
-export function Vol24Spark({
-  trend,
-  now,
-  ctx,
-}: {
-  trend: HomeKpiTrend;
-  /** 这一轮快照的合计(指标条上那个数)和它的时刻;没有是 null。 */
-  now: { at: number; value: number } | null;
-  ctx: SparkCtx;
-}) {
-  const { t } = ctx;
-  const when = stamps(ctx);
-  const points: (TimePoint | null)[] = trend.vol24.map((v, i) =>
-    v == null ? null : { t: trend.from + i * HOUR, v },
-  );
-  if (now) points.push({ t: now.at, v: now.value });
-  if (!points.some((p) => p != null)) return null;
-  const sl = slots(trend.from, 25);
-  return (
-    <Spark
-      from={trend.from}
-      sl={sl}
-      label={t("24h 成交合计近 24 小时的走势")}
-      pane={{
-        kind: "line",
-        h: H,
-        axis,
-        series: [{ points, width: 1.5, opacity: 0.75, fill: true }],
-      }}
-      tip={(i) => {
-        const pt = lastPointIn(points, sl[i].t0, sl[i].t1);
-        return pt ? (
-          <>
-            <div>{when.at(pt.t)}</div>
-            <div className="tp-tip__row">
-              {t("24h 成交合计")}
-              <b>{usdShort(pt.v)}</b>
-            </div>
-          </>
-        ) : (
-          <>
-            <div>{when.at(sl[i].t0)}</div>
-            <div className="faint">{t("这个整点没有拍到")}</div>
-          </>
-        );
-      }}
-    />
-  );
-}
-
+/** 每个整点小时的大单:hours[i] 是 axis.from 起第 i 个小时;没有读数是 null。 */
 export function WhaleSpark({
-  trend,
+  axis,
+  hours,
+  label,
   ctx,
 }: {
-  trend: HomeKpiTrend;
+  axis: SparkAxis;
+  hours: readonly (WhaleHour | null)[];
+  label: string;
   ctx: SparkCtx;
 }) {
-  const { t } = ctx;
+  const { t, nowSec } = ctx;
   const when = stamps(ctx);
-  const hours = trend.whale;
   if (!hours.some((h) => h != null)) return null;
-  const last = hours.length - 1;
-  const sl = slots(trend.from, hours.length, (i) => ({
+  const sl = slots(axis.from, axis.hours, (i) => ({
     partial: hours[i] != null && !hours[i]!.whole,
   }));
   return (
     <Spark
-      from={trend.from}
+      from={axis.from}
       sl={sl}
-      label={t("大单成交每小时的合计")}
+      label={label}
       pane={{
         kind: "bars",
         h: H,
-        axis,
-        values: hours.map((h) => (h == null ? null : h.usd)),
+        axis: blank,
+        values: sl.map((_, i) => hours[i]?.usd ?? null),
       }}
       tip={(i) => {
         const h = hours[i];
@@ -236,7 +234,7 @@ export function WhaleSpark({
                 </div>
                 {h.whole ? null : (
                   <div className="faint">
-                    {i === last
+                    {sl[i].t1 > nowSec
                       ? t("这一小时还没走完")
                       : t("这一小时没读全，是下限")}
                   </div>
@@ -272,7 +270,7 @@ export function SmartSpark({
       pane={{
         kind: "diverging",
         h: H,
-        axis,
+        axis: blank,
         values: s.hours.map((h) => (h == null ? null : h.net)),
       }}
       tip={(i) => {
@@ -324,7 +322,7 @@ export function EndingSpark({
       from={e.from}
       sl={sl}
       label={t("未来 24 小时每小时截止或开赛的市场")}
-      pane={{ kind: "bars", h: H, axis, values: e.hours }}
+      pane={{ kind: "bars", h: H, axis: blank, values: e.hours }}
       tip={(i) => {
         const t0 = Math.max(sl[i].t0, nowSec);
         const t1 = Math.min(sl[i].t1, nowSec + CALENDAR_WINDOW_SEC);

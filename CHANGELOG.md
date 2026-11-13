@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Small 24-hour trends on the category pages and /oi (「KPI 小走势」, part two)
+
+Item V3 of the charting plan, second part: the trends now also sit under the figures of a category page and of
+`/oi`. Display only, as before.
+
+- **Category page.** 24-hour volume and open interest: the category's totals captured at each clock hour, then the
+  current snapshot's figure. Large trades: one grey bar per clock hour for the category's markets in the current
+  round, lighter for an hour not read in full; the whole hours add up to the figure. Market count, up/down and
+  smart-money holdings keep no history, so they get no trend.
+- **`/oi`.** Site-wide open interest and PUSD supply: the 10-minute readings of the last 24 hours that the page
+  already loads for its charts. The two filtered market figures get no trend.
+- **Not on `/flow`, `/wipeouts` and `/whales`.** The first two already open with a full chart of the same hourly or
+  daily series right under their figures, and the pool figures on `/whales` keep no history.
+- `/api/category`'s `detail` gains `trend` (`readCategoryTrends` in `lib/kpiTrend.ts`). The home page's sparkline
+  components became generic (`LevelSpark`, `WhaleSpark`) so the three pages share them. The user guide and docs
+  describe the new trends.
+
 ### 2026-11-13 — Small 24-hour trends under the home figures (「KPI 小走势」)
 
 Item V3 of the charting plan, first part: five of the six figures on the home page get a small trend of the last 24

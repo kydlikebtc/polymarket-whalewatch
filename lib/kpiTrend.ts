@@ -1,8 +1,10 @@
 import { endingByHour } from "./boardLists";
 import type { DB } from "./db";
+import { FLOW_BUCKET } from "./flowBuckets";
 import type { BoardRow } from "./marketsBoard";
 import { GLOBAL_STEP_SEC } from "./seriesGlobal";
 import { DAY_SEC, HOUR_SEC, hourOf } from "./seriesRollup";
+import { filterCatKey } from "./siteFilterRules";
 
 // 首页指标条下面的小走势(图表化 V3,2026-11-13)的读取层。零上游,只读本地表;每条走势和
 // 它上面那个数是同一种数法,只是摊到了时间上:
@@ -20,6 +22,10 @@ import { DAY_SEC, HOUR_SEC, hourOf } from "./seriesRollup";
 //     一段、同一个门槛,加起来就是它。一小时里没记下变动是 null:分不清是比过了没变化,还是
 //     那一小时没比(持仓快照只留最近一次的统计)。
 //   - 未来 24 小时:lib/boardLists.ts 的 endingByHour,和日历数的是同一批市场。
+//
+// 品类页指标条上的三条(readCategoryTrends)是同样的数法按品类拆开:分品类的整点合计里这个
+// 品类的 24h 成交和事件未平仓量(各二级品类加起来),和这个品类的市场的大单小时桶(只算这一轮
+// 快照里的市场,和品类页的大单是同一批)。
 //
 // 只是展示和研究读数:不写任何表,不进 alerts、战绩、评分、信号总线和推送。
 
@@ -182,4 +188,127 @@ export function readHomeKpiTrend(
     smart: readSmartHours(db, ctx.smartAt, ctx.smartMinUsd),
     ending: ctx.rows ? endingByHour(ctx.rows, nowSec) : null,
   };
+}
+
+/** 一个品类的小走势(品类页指标条)。横轴和首页的一样:from 起 25 个整点小时。 */
+export interface CategoryTrend {
+  from: number;
+  /** 每个整点拍下的这个品类的 24h 成交合计(各二级品类加起来);没拍到是 null。 */
+  vol24: (number | null)[];
+  /** 同一个整点这个品类的事件未平仓量之和;没拍到或一个读数都没有是 null。 */
+  oi: (number | null)[];
+  /**
+   * 每个整点小时这个品类的市场单笔 $2,000 以上的主动成交,只算这一轮快照里的市场(和品类页
+   * 指标条上的大单是同一批)。本站没有那一小时的读数是 null;读了、这个品类没有大单是 0。
+   */
+  whale: (WhaleHour | null)[];
+}
+
+/** 一个品类还什么读数都没有时的小走势。 */
+export function emptyCategoryTrend(from: number): CategoryTrend {
+  return {
+    from,
+    vol24: new Array(TREND_HOURS).fill(null),
+    oi: new Array(TREND_HOURS).fill(null),
+    whale: new Array(TREND_HOURS).fill(null),
+  };
+}
+
+/**
+ * 读每个品类的小走势。marketCategory 是这一轮快照里的市场(市场 id → 筛选里的品类名,
+ * lib/siteFilterRules.ts 的 filterCatKey),大单只加这些市场。返回横轴起点和按品类名的走势;
+ * 没出现的品类用 emptyCategoryTrend(from)。
+ */
+export function readCategoryTrends(
+  db: DB,
+  nowSec: number,
+  marketCategory: ReadonlyMap<number, string>,
+): { from: number; byKey: Map<string, CategoryTrend> } {
+  const from = hourOf(nowSec) - (TREND_HOURS - 1) * HOUR_SEC;
+  const end = from + TREND_HOURS * HOUR_SEC;
+  const byKey = new Map<string, CategoryTrend>();
+  const trendOf = (key: string): CategoryTrend => {
+    let tr = byKey.get(key);
+    if (!tr) {
+      tr = emptyCategoryTrend(from);
+      byKey.set(key, tr);
+    }
+    return tr;
+  };
+  const slotOf = (ts: number): number | null => {
+    const i = (ts - from) / HOUR_SEC;
+    return Number.isInteger(i) && i >= 0 && i < TREND_HOURS ? i : null;
+  };
+
+  // 分品类的整点合计:二级品类加起来。
+  const cats = db
+    .prepare(
+      `SELECT ts, category, SUM(vol24) AS v, COUNT(vol24) AS kv,
+              SUM(oi) AS o, COUNT(oi) AS ko
+         FROM series_cat_1h
+        WHERE ts >= ? AND ts < ?
+        GROUP BY ts, category`,
+    )
+    .all(from, end) as {
+    ts: number;
+    category: string;
+    v: number | null;
+    kv: number;
+    o: number | null;
+    ko: number;
+  }[];
+  for (const r of cats) {
+    const i = slotOf(r.ts);
+    if (i == null) continue;
+    const tr = trendOf(filterCatKey(r.category));
+    if (r.kv > 0 && r.v != null) tr.vol24[i] = (tr.vol24[i] ?? 0) + r.v;
+    if (r.ko > 0 && r.o != null) tr.oi[i] = (tr.oi[i] ?? 0) + r.o;
+  }
+  for (const tr of byKey.values()) {
+    tr.vol24 = tr.vol24.map((v) => (v == null ? null : Math.round(v)));
+    tr.oi = tr.oi.map((v) => (v == null ? null : Math.round(v)));
+  }
+
+  // 大单:本站读到了哪些小时(没读全的 whole = false),再把市场的小时桶按品类加起来。
+  const read = new Map<number, boolean>();
+  const hours = db
+    .prepare(
+      "SELECT ts, through FROM series_flow_hour WHERE ts >= ? AND ts < ?",
+    )
+    .all(from, end) as { ts: number; through: number }[];
+  for (const h of hours) {
+    const i = slotOf(h.ts);
+    if (i != null) read.set(i, h.through >= h.ts + HOUR_SEC);
+  }
+  if (read.size === 0 || marketCategory.size === 0) return { from, byKey };
+  for (const key of new Set(marketCategory.values())) {
+    const tr = trendOf(key);
+    for (const [i, whole] of read) tr.whale[i] = { usd: 0, fills: 0, whole };
+  }
+  const flows = db
+    .prepare(
+      `SELECT ts, market_id, SUM(buy0 + sell0 + buy1 + sell1) AS gross, SUM(n) AS n
+         FROM series_flow_1h
+        WHERE ts >= ? AND ts < ? AND market_id > 0 AND bucket IN (?, ?, ?)
+        GROUP BY ts, market_id`,
+    )
+    .all(from, end, FLOW_BUCKET.small, FLOW_BUCKET.mid, FLOW_BUCKET.large) as {
+    ts: number;
+    market_id: number;
+    gross: number;
+    n: number;
+  }[];
+  for (const r of flows) {
+    const key = marketCategory.get(r.market_id);
+    const i = slotOf(r.ts);
+    if (key == null || i == null) continue;
+    const w = byKey.get(key)?.whale[i];
+    if (!w) continue;
+    w.usd += r.gross;
+    w.fills += r.n;
+  }
+  for (const tr of byKey.values()) {
+    for (const w of tr.whale) if (w) w.usd = Math.round(w.usd);
+  }
+  return { from, byKey };
 }
