@@ -162,4 +162,25 @@ export const DICT_OI: Record<string, string> = {
     "Hover, tap or use the arrow keys to read a market; click a bubble (tap twice on a phone) to open its market card in a new tab. Display only, not part of signals or records.",
   "价格变化 × 未平仓量变化：{n} 个市场，横轴是 {w} 第一个结果的价格变化，纵轴是未平仓量变化，面积是这一段的成交。用左右方向键逐个查看，回车在新标签页打开市场卡。":
     "Price change × open-interest change: {n} markets, across is the first outcome's {w} price change, up is the open-interest change, and area is the volume traded in the window. Use the left and right arrow keys to step through them and Enter to open the market card in a new tab.",
+
+  // 全站未平仓量按品类(图表化 V17,2026-11-13)
+  "全站未平仓量 · 按品类": "Site-wide open interest by category",
+  金额还是占比: "Amount or share",
+  "还没有按品类的未平仓量读数。": "No open-interest readings by category yet.",
+  "合计 {v}": "Total {v}",
+  一天一格: "one cell a day",
+  一小时一格: "one cell an hour",
+  没拍到: "Not recorded",
+  "全站未平仓量按品类的堆叠面积，{r}，{u}。用左右方向键逐格查看。":
+    "Site-wide open interest stacked by category, {r}, {u}. Use the left and right arrow keys to step through the cells.",
+  "最近一个整点（{time}）这几层合计 {v}，是全站读数（{g}）的 {p}；其余在没进行情快照的市场里。":
+    "At the latest hour ({time}) these layers add up to {v}, {p} of the site-wide reading ({g}); the rest is in markets outside the market snapshot.",
+  "本站从 {date} 起按品类记录，更早的没有。":
+    "This site has recorded open interest by category since {date}; there is nothing earlier.",
+  "每个整点本站把行情快照（成交前 1,000 个市场）按品类加一次：一个事件的未平仓量只算一次（Polymarket 给的事件读数），按事件的品类归。所以几层加起来不是全站读数，是这些事件的那一部分，图下写着最近一个整点占全站多少。":
+    "Every hour this site adds up the market snapshot (the 1,000 most traded markets) by category: each event's open interest counts once (Polymarket's event reading) and goes to the event's category. So the layers do not add up to the site-wide reading but to these events' part of it; the note under the chart says how much of the site it covered at the latest hour.",
+  "最近一个整点未平仓量最大的 4 个品类各占一层，从下往上由大到小，其余的品类和没有品类的并成灰色的「其他」；层由最近一个整点定，换区间颜色不变。「占比」把每一格堆满 100%，看的是分布，不是多少。":
+    "The 4 categories with the most open interest at the latest hour get a layer each, largest at the bottom, and the remaining categories plus markets with no category form the grey “Other”. The layers are set by the latest hour, so colours do not change with the range. “Share” stacks every cell to 100%: it shows the split, not the amount.",
+  "「近 24 小时」到「近 30 天」一小时一格，「全部」一天一格（每个 UTC 日最后拍到的那个整点）。那个整点没拍到就断开。这张图是全站的分布，不跟筛选条走。只是展示，不进信号与战绩。":
+    "From “Last 24 hours” to “Last 30 days” there is one cell an hour; “All” has one cell a day (the last hour recorded on each UTC day). An hour that was not recorded is a gap. The chart is the site-wide split and does not follow the filter bar. Display only, not part of signals or records.",
 };

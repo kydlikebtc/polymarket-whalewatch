@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Open interest by category on /oi (「未平仓量按品类」)
+
+Item V17 of the charting plan, the counterpart of an exchange's open interest by venue: a stacked area of open
+interest by category on the open-interest page.
+
+- **Four categories and the rest.** The four largest categories at the latest hour get a coloured layer each and
+  everything else is grey "Other", named at the right end. Switch between amounts and shares, over 24 hours, 7 days,
+  30 days or (after 30 days of records) everything.
+- **What it covers.** It adds up the open interest of the events behind the market snapshot (the 1,000 most traded
+  markets), each event once, so it is less than the site-wide reading; the note under the chart says how much of it
+  the latest hour covered.
+- Hourly from the totals the site has recorded since 11-10, no upstream request. Display only.
+
 ### 2026-11-13 — Price × open-interest quadrant on /oi (「未平仓量四象限」)
 
 Item V12 of the charting plan: the open-interest page gets a bubble chart above its market table.

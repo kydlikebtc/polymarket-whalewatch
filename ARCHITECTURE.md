@@ -951,6 +951,13 @@ over the same span, the snapshot's cumulative volume (Polymarket's figure, every
 start, each from the nearest 5-minute slot within 10 minutes; a missing end, or a volume that went down, is null.
 The first outcome's price change over the same span (`dp`, for the page's quadrant chart, charting item V12) comes
 from the snapshot prices the same way, each end the nearest slot within 10 minutes that has a price.
+`oiCatStack.ts` (charting item V17) adds the board's `cats`: the hourly `series_cat_1h` totals summed per category,
+the open interest of the events behind the market snapshot, each event once. The four categories with the most at
+the newest hour are layers, everything else (and no category) one more; the last 30 days hour by hour (an hour with
+no row is null, a category missing from a recorded hour is 0) and every UTC day's last recorded hour since the
+first, one index lookup per day rather than a scan. The newest hour's total goes out with the site-wide reading
+nearest it within 30 minutes, so the page can say how much of the site the layers cover. About 36 KB (10 KB
+gzipped) at 30 days; it changes once an hour, so the 60-second polls still get 304s in between.
 Each market also carries a 24-hour path for the table's small trend (`oiPath`): the `series_market_1h` reading at
 each of the 24 clock hours before the hour of its latest reading, then the latest reading, sent as basis points of
 that latest reading because the trend only shows a shape; an hour with no reading is null and the hours before the

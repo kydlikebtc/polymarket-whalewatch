@@ -384,7 +384,9 @@ export function timePanesGeometry(
   // 右端直接标名要的宽度。
   let labelRoom = 0;
   for (const p of panes) {
-    if (p.kind !== "line") continue;
+    // 线和面积堆叠可以在右端直接标名(堆叠柱不标:柱子本身就到右端)。
+    if (p.kind !== "line" && !(p.kind === "stack" && p.shape === "area"))
+      continue;
     for (const s of p.series) {
       if (s.label)
         labelRoom = Math.max(labelRoom, 14 + textWidth(s.label, L.fontSize));
@@ -677,7 +679,39 @@ export function timePanesGeometry(
           });
         }
       });
-      return finish(domain, { areas, zeroY: bottom });
+      // 右端直接标名:最后一段有读数的那一格,每层写在自己那一截的中间(挤的往两边推开)。
+      const endLabels: EndLabel[] = [];
+      const lastRun = runs[runs.length - 1];
+      const lastI = lastRun ? lastRun[lastRun.length - 1] : -1;
+      if (showLabels && lastI >= 0) {
+        const c = cum[lastI] as number[];
+        const want: { text: string; y: number; color: string }[] = [];
+        p.series.forEach((s2, k) => {
+          if (!s2.label) return;
+          const lo = k > 0 ? c[k - 1] : 0;
+          if (!(c[k] > lo)) return;
+          want.push({
+            text: s2.label,
+            y: (yv(c[k]) + yv(lo)) / 2,
+            color: s2.color,
+          });
+        });
+        const ys = spreadLabels(
+          want.map((w) => w.y),
+          L.fontSize + 3,
+          top + L.fontSize / 2,
+          bottom - 2,
+        );
+        want.forEach((w, k) =>
+          endLabels.push({
+            text: w.text,
+            x: r1(x1 + 6),
+            y: ys[k],
+            color: w.color,
+          }),
+        );
+      }
+      return finish(domain, { areas, endLabels, zeroY: bottom });
     }
 
     // candles

@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import { PRICE_SCALE, sweepSlot, SWEEP_STEP_SEC } from "./marketSnapshot";
 import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
+import { readOiCatStack, type OiCatStack } from "./oiCatStack";
 import {
   OI_PAGE_HOURLY_DAYS,
   OI_PAGE_PATH_HOURS,
@@ -138,6 +139,8 @@ export interface OiBoard {
   markets: OiMarketRow[];
   /** 读数新鲜、但没列的负风险市场:几个、读数加起来多少。 */
   negRisk: { markets: number; oi: number };
+  /** 全站未平仓量按品类(图表化 V17,lib/oiCatStack.ts)。 */
+  cats: OiCatStack;
 }
 
 const round4 = (v: number): number => Math.round(v * 1e4) / 1e4;
@@ -461,5 +464,6 @@ export function readOiBoard(db: DB, nowSec: number): OiBoard {
     nowSec,
     global: readOiGlobal(db, nowSec),
     ...readOiMarkets(db, nowSec),
+    cats: readOiCatStack(db),
   };
 }

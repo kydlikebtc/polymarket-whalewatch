@@ -3037,6 +3037,33 @@ tr:hover .copy-btn,
   line-height: var(--lh-snug);
 }
 
+/* 未平仓量页的「全站未平仓量 · 按品类」(图表化 V17,app/oi/CatStackPanel.tsx):标题条右边两组
+   切换(金额 / 占比、区间),窄屏折到下一行。提示框里每行前面一小块层的颜色。 */
+.oi-cat-stack {
+  margin-bottom: var(--s-4);
+}
+.oi-cat-stack__tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+}
+.oi-cat-stack .lag-chart {
+  padding-bottom: var(--s-2);
+}
+.oi-cat-stack__tipname {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.oi-cat-stack__sw {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
 /* 未平仓量页的四象限(图表化 V12,app/oi/OiQuadrant.tsx):市场表上面一张 Panel,图和提示框
    借 .lag-chart、.lag-tip,和大单气泡带同一个写法。 */
 .oi-quad {

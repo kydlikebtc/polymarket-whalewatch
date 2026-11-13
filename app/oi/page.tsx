@@ -60,6 +60,7 @@ import {
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { WatchButton } from "../WatchButton";
 import { useWatchlist } from "../watchlist";
+import { CatStackPanel } from "./CatStackPanel";
 import { CategoryPanel } from "./CategoryPanel";
 import { GlobalCharts } from "./GlobalCharts";
 import { OiQuadrant } from "./OiQuadrant";
@@ -810,6 +811,8 @@ export default function OiPage() {
               width={600}
               height={400}
             />
+
+            <CatStackPanel cats={board.cats} nowSec={nowSec} locale={locale} />
 
             <CategoryPanel
               rows={cats}
