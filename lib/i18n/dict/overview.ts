@@ -22,8 +22,8 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "Window: Movers and the heat map show the price change over this period, the whale feed looks back this far, net flow in the table adds up this many clock hours, and the table shows this period's change column by default.",
   "最小金额：动作流只列金额不小于它的，大单净流只加单笔不小于它的成交。":
     "Minimum size: the whale feed lists only actions at or above it, and net flow adds only fills at or above it.",
-  "不跟筛选走的：指标条和品类资金分布说的是全站；放量榜一直是 24h 成交比 7 日日均；「无大单」一直按单笔 $2,000 以上算。":
-    'Not following the filters: the figures strip and Money by category describe the whole site, Volume surge always compares 24h volume with the 7-day daily average and "No large trades" always uses fills of $2,000 or more.',
+  "不跟筛选走的：指标条、全站走势和品类资金分布说的是全站；放量榜一直是 24h 成交比 7 日日均；「无大单」一直按单笔 $2,000 以上算。":
+    'Not following the filters: the figures strip, Site-wide trend and Money by category describe the whole site, Volume surge always compares 24h volume with the 7-day daily average and "No large trades" always uses fills of $2,000 or more.',
   "还没有自选市场。先关掉「只看自选」，在总表里点市场名前面的 ☆ 把市场加进来。":
     'Your watchlist is empty. Turn off "Watchlist only", then click the ☆ in front of a market name in the table to add it.',
   "自选的市场里，现在没有这个品类的、可以排的市场。":
@@ -258,4 +258,46 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "All markets · {scope} · top {n} by 24h volume",
   "这里只列筛选之后 24h 成交最大的 {n} 个市场，排序也只在这 {n} 个里排。搜索和其余的市场在全市场总表里，筛选会原样跟过去。「—」是没有读数，不是 0。":
     'Only the {n} filtered markets with the largest 24h volume are listed here, and sorting covers just these {n}. Search and the rest of the markets are in All markets, and your filters carry over as they are. "—" means no reading, not 0.',
+  // -------- 全站走势(图表化 V6,2026-11-13)
+  "全站未平仓量是 Polymarket 给的全站读数（所有市场），每 10 分钟读一次，和未平仓量页的走势图是同一份。":
+    "Site-wide open interest is Polymarket's own site-wide reading (all markets), taken every 10 minutes; it is the same series as the chart on the Open interest page.",
+  "成交只算行情快照里的市场（成交最大的 1,000 个）：每个市场这一小时的累计成交减上一小时的，加起来。刚进前 1,000 的市场头一个小时减不了，所以比 Polymarket 全站的成交小；还没走完的这一小时算到最新一轮快照为止。":
+    "Volume counts only the markets in the market snapshot (the 1,000 with the most volume): each market's cumulative volume at the end of the hour minus the hour before, added up. A market's first hour in the top 1,000 can't be differenced, so this is smaller than Polymarket's site-wide volume; the current hour runs up to the latest snapshot.",
+  "大单净买入是单笔 $2,000 以上的主动买入减主动卖出，和指标条上的「大单成交」是同一批成交。买哪一边都算买入：买 No 也是买入。":
+    'Large-trade net buying is taker buys minus taker sells of fills of $2,000 or more, the same fills as "Large trades" in the figures strip. Buying either side counts as buying: buying No is a buy too.',
+  "「近 24 小时」「近 7 天」一小时一段，「近 30 天」一天一段，按这台设备的时区分日子。三样都是全站的数，不跟顶上的筛选条走。只是读数，不是信号。":
+    '"24 hours" and "7 days" have one slot per hour, "30 days" one per day, split into days in this device\'s time zone. All three are site-wide figures and don\'t follow the filter bar at the top. Readings only, not signals.',
+  "还没有读数。引擎每 10 分钟读一次全站未平仓量、每 5 分钟存一轮行情快照，过了整点这里就有柱了。":
+    "No readings yet. The engine reads site-wide open interest every 10 minutes and stores a market snapshot every 5 minutes; bars appear here after the next full hour.",
+  每小时成交: "Volume per hour",
+  每天成交: "Volume per day",
+  "大单净买入（≥ $2k）": "Large-trade net buying (≥ $2k)",
+  "{head}（还没走完）": "{head} (in progress)",
+  "{head}（今天，还没过完）": "{head} (today, in progress)",
+  "这一小时还没走完，是下限": "This hour isn't over yet: a lower bound",
+  "这一小时只读到一部分，是下限":
+    "Only part of this hour was read: a lower bound",
+  "今天还没过完，是下限": "Today isn't over yet: a lower bound",
+  "读全了 {r} / {n} 个小时，是下限":
+    "{r} of {n} hours fully read: a lower bound",
+  "本站从 {date} 起记录，更早的没有存。":
+    "This site has been recording since {date}; nothing earlier is stored.",
+  "线是全站未平仓量；灰柱是成交；绿柱、红柱是大单买得多、卖得多。":
+    "The line is site-wide open interest, grey bars are volume, and green and red bars show large trades buying more or selling more.",
+  "浅色的柱是下限：那一段还没走完，或者有小时没读全。":
+    "Pale bars are lower bounds: the slot isn't over yet, or some hours weren't fully read.",
+  "灰底那一段什么都没读到：断开，不补 0。":
+    "A grey band means nothing was read in that slot: the line breaks there and nothing is filled in as 0.",
+  "，这一段": ", over this period",
+  这一段成交: "Volume over this period",
+  大单净买入: "Large-trade net buying",
+  "（买 {b} · 卖 {s}）": "(bought {b} · sold {s})",
+  "未平仓量读数停在 {time}": "Open interest reading stopped at {time}",
+  "全站走势，{range}：全站未平仓量、成交、大单净买入。用左右方向键逐段查看。":
+    "Site-wide trend, {range}: site-wide open interest, volume and large-trade net buying. Use the left and right arrow keys to step through it.",
+  "大单 买 / 卖": "Large trades bought / sold",
+  "成交：{why}": "Volume: {why}",
+  "大单：{why}": "Large trades: {why}",
+  这一段什么都没读到: "Nothing was read in this slot",
+  "{usd}（{pct}）": "{usd} ({pct})",
 };

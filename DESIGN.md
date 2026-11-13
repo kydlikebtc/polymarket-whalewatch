@@ -133,8 +133,9 @@ a `DataTable` (below) in place of the plain table card: its toolbar holds the pa
 legend goes into its footer. A skeleton for a wide page passes `wide` to `PageSkeleton`.
 
 **The dashboard (`/`, since 2026-11-10).** The home page is a wide page made of panels instead of one
-table card: a six-cell KPI strip (`kpi--six`), a row of three panels, a row of two, then the first 50
-rows of the `/markets` table. Its parts are described under "The dashboard" below. Its skeleton passes
+table card: a six-cell KPI strip (`kpi--six`), a row of two (the site-wide trend and the heat map), a row
+of three panels, the next-24-hours calendar across the full width, then the first 50 rows of the
+`/markets` table. Its parts are described under "The dashboard" below. Its skeleton passes
 `kpi={6}` to `PageSkeleton` as well.
 
 ## Components (`app/ui.tsx`)
@@ -367,8 +368,8 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
 ## The dashboard (`app/home/`)
 
 The home page answers "what is moving on Polymarket right now" on one screen. Every number on it comes
-from the site's own tables, through two page endpoints: `/api/overview` for everything except the feed,
-and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, scores or the signal bus.
+from the site's own tables, through three page endpoints: `/api/overview` for everything except the feed
+and the trend chart, `/api/whale-feed` for the feed and `/api/site-trend` for the trend chart. Nothing on it enters alerts, track records, scores or the signal bus.
 
 - **A panel** is `Panel` (`app/home/Panel.tsx`): the white card, a title bar with the panel's own
   switches on the right (`.ov-panel__tools`), the content, and an optional `.note-strip` at the bottom.
@@ -384,6 +385,14 @@ and `/api/whale-feed` for the feed. Nothing on it enters alerts, track records, 
 - **A KPI value's definition is its tooltip.** The line under the value carries the comparison ("vs 24
   hours ago") or says what is missing ("no reading from 24 hours ago to compare with"). A reading that
   has stopped arriving is written in amber, with the time it stopped at.
+- **The site-wide trend** (`SiteTrendPanel.tsx`; the slots are cut by `siteTrendView.ts`, with tests) is
+  the first chart under the strip: a `TimePanes` of three panes on one axis, open interest as a line over a
+  grey fill with its latest reading at the end, volume as grey bars, and large-trade net buying as green and
+  red bars around zero. Its range (24 hours / 7 days / 30 days) is the panel's own switch and is not written
+  to the URL; it is site-wide like the strip. It takes three fifths of the row, and the heat map beside it
+  stretches to its height. On a phone the trend stays and the heat map goes.
+- **The calendar** spans the whole width under the row of three. On a wide screen its list runs in two
+  columns, the left one filled first, so time still reads from top to bottom.
 - **The heat map** (`app/charts/Treemap.tsx`; the layout is `treemapLayout.ts`, with tests) is one link
   per market. Area is 24h volume and color is the price change over the window picked on the filter
   bar. The fill is the up or down token mixed into the card color with `color-mix()`, from 12% to 50%,
@@ -421,8 +430,8 @@ and `FilterBar.tsx` only draws.
   is the per-fill floor of whale net flow and the amount floor of the feed; its three choices are the
   three lines the flow buckets are stored at, so each one is a recorded figure, not an estimate. A reading
   with one column per period (the change columns of the table) keeps its own period; only which of them
-  shows by default follows the window. Site-wide figures (the KPI strip, money by category) do not follow
-  the bar. Each page lists what follows and what does not in the bar's 筛选管什么 chip.
+  shows by default follows the window. Site-wide figures (the KPI strip, the site-wide trend, money by
+  category) do not follow the bar. Each page lists what follows and what does not in the bar's 筛选管什么 chip.
 - **What is on screen is what is remembered.** The state is written to the URL (`cat`, `win`, `min`,
   `watch`; a default is left out) and to `localStorage` (`ww.filter`). A page adopts it once when it
   mounts: a URL with none of the page's filter parameters gets the remembered state; a URL with any of

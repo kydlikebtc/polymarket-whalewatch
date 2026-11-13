@@ -46,6 +46,7 @@ import {
 } from "./KpiSparks";
 import { MoversPanel } from "./MoversPanel";
 import { listsMatch, listsOfBoard, listsOfOverview } from "./overviewView";
+import { SiteTrendPanel } from "./SiteTrendPanel";
 import { TopTable } from "./TopTable";
 import { WhaleFeedPanel } from "./WhaleFeedPanel";
 
@@ -54,17 +55,19 @@ import { WhaleFeedPanel } from "./WhaleFeedPanel";
 // 指标条的卡片下面各有一条近 24 小时的小走势(图表化 V3,2026-11-13,./KpiSparks.tsx);
 // 涨跌家数那张卡下面本来就是一根比例条,不另画。
 //
-// 从上到下:全站指标条 → 三栏(异动榜、品类资金分布、鲸鱼动作流)→ 两栏(市场热力图、
-// 未来 24 小时)→ 全市场总表的头 50 行。手机上只留指标条、异动榜、动作流和总表(总表
-// 折成卡片),别的块在 globals.css 里收起来。
+// 从上到下:全站指标条 → 两栏(全站走势、市场热力图;图表化 V6 把这一排提到了三栏前面,
+// 第一屏是两张图)→ 三栏(异动榜、品类资金分布、鲸鱼动作流)→ 未来 24 小时(一整行,
+// 宽屏分两列)→ 全市场总表的头 50 行。手机上只留指标条、全站走势、异动榜、动作流和总表
+// (总表折成卡片),别的块在 globals.css 里收起来。
 //
-// 数全部来自本站自己攒的本地表:/api/overview 一次给齐动作流以外的全部内容
-// (lib/overview.ts,每个数的口径写在那个文件头),动作流自己拉 /api/whale-feed。
+// 数全部来自本站自己攒的本地表:/api/overview 一次给齐动作流和全站走势以外的全部内容
+// (lib/overview.ts,每个数的口径写在那个文件头),动作流自己拉 /api/whale-feed,全站走势
+// 自己拉 /api/site-trend(lib/siteTrend.ts)。
 // 访客刷新不会多打一次 Polymarket。
 //
 // 顶栏下面是全局筛选条(app/filters/,2026-11-11):品类、时间窗、最小金额、只看自选。
-// 这一页上它管的是异动榜、放量榜、热力图、未来 24 小时、动作流和总表预览;指标条和
-// 品类资金分布说的是全站,不跟它走。品类、时间窗、最小金额是 /api/overview 的参数。
+// 这一页上它管的是异动榜、放量榜、热力图、未来 24 小时、动作流和总表预览;指标条、
+// 全站走势和品类资金分布说的是全站,不跟它走。品类、时间窗、最小金额是 /api/overview 的参数。
 // 「只看自选」不是:自选只存在访客的浏览器里,所以这时页面另外把整张总表
 // (/api/markets)拉下来,用服务端排榜的同一个函数(lib/boardLists.ts)自己排,市场 id
 // 不上传。
@@ -268,7 +271,7 @@ export function Dashboard() {
             </li>
             <li>
               {t(
-                "不跟筛选走的：指标条和品类资金分布说的是全站；放量榜一直是 24h 成交比 7 日日均；「无大单」一直按单笔 $2,000 以上算。",
+                "不跟筛选走的：指标条、全站走势和品类资金分布说的是全站；放量榜一直是 24h 成交比 7 日日均；「无大单」一直按单笔 $2,000 以上算。",
               )}
             </li>
           </>
@@ -625,6 +628,17 @@ export function Dashboard() {
               </StatCard>
             </section>
 
+            <div className="ov-grid ov-grid--two">
+              <SiteTrendPanel locale={locale} />
+              <HeatPanel
+                lists={lists}
+                win={filter.win}
+                scopeEmpty={scopeEmpty}
+                busy={busy}
+                className="ov-desktop"
+              />
+            </div>
+
             <div className="ov-grid ov-grid--three">
               <MoversPanel
                 lists={lists}
@@ -647,19 +661,14 @@ export function Dashboard() {
               />
             </div>
 
-            <div className="ov-grid ov-grid--two ov-desktop">
-              <HeatPanel
-                lists={lists}
-                win={filter.win}
-                scopeEmpty={scopeEmpty}
-                busy={busy}
-              />
+            <div className="ov-grid ov-desktop">
               <CalendarPanel
                 lists={lists}
                 scoped={scoped}
                 busy={busy}
                 nowSec={nowSec}
                 locale={locale}
+                wide
               />
             </div>
 

@@ -34,6 +34,7 @@ export function HeatPanel({
   scopeEmpty,
   busy,
   scope,
+  className,
 }: {
   lists: DashLists;
   /** 全局筛选的时间窗:颜色看这段时间的价格变化。 */
@@ -43,6 +44,8 @@ export function HeatPanel({
   busy: boolean;
   /** 在品类页上:链接带上那个品类和筛选条的时间窗、最小金额(overviewView.ts 的 PanelScope)。 */
   scope?: PanelScope | null;
+  /** 加在面板上的类(首页上它和全站走势一排,手机上收掉:ov-desktop)。 */
+  className?: string;
 }) {
   const { t } = useLang();
   const cells = heatCells(l.top, HOME_HEAT_CELLS, win);
@@ -86,7 +89,7 @@ export function HeatPanel({
   return (
     <Panel
       title={t("市场热力图")}
-      className="ov-panel--heat"
+      className={className ? `ov-panel--heat ${className}` : "ov-panel--heat"}
       busy={busy}
       tools={
         <Link className="ov-more" href={scopedHref("/heatmap", scope)}>

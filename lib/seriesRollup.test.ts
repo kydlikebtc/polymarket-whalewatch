@@ -15,6 +15,7 @@ import {
   SERIES_1H_KEEP_DAYS,
   SERIES_5M_KEEP_DAYS,
   SWEEP_LOG_KEEP_DAYS,
+  VOL_BACKFILL_KEY,
 } from "./seriesRollup";
 
 // 2026-11-10 03:00:00 UTC:整点,也在 5 分钟格上。
@@ -423,11 +424,81 @@ describe("runSeriesRollup:卷线", () => {
     db.close();
   });
 
+  it("每小时的全站成交:两头都有的市场相减加起来;上一小时没有的、累计成交往回走的只算进 listed", async () => {
+    const db = openDb(":memory:");
+    // 02:00 这一小时:三个市场。没有更早的小时线,所以一个都减不了。
+    point(db, H3 - 3600, 1, 5000, 1000);
+    point(db, H3 - 300, 1, 5000, 1600);
+    point(db, H3 - 600, 2, 300, 50);
+    point(db, H3 - 600, 3, 300, 900);
+    // 03:00 这一小时:市场 1 涨了 900;市场 2 的累计成交往回走了;市场 3 没有成交读数;
+    // 市场 4 是新来的。
+    point(db, H3 + 600, 1, 5000, 2000);
+    point(db, H3 + 3300, 1, 5000, 2500);
+    point(db, H3 + 600, 2, 300, 40);
+    point(db, H3 + 600, 3, 300, null);
+    point(db, H3 + 600, 4, 300, 300);
+
+    await roll(db, H3 + 25);
+    expect(all(db, "SELECT * FROM series_vol_1h")).toEqual([
+      { ts: H3 - 3600, vol: 0, markets: 0, listed: 3 },
+    ]);
+    await roll(db, H3 + 3625);
+    expect(all(db, "SELECT * FROM series_vol_1h ORDER BY ts")).toEqual([
+      { ts: H3 - 3600, vol: 0, markets: 0, listed: 3 },
+      { ts: H3, vol: 900, markets: 1, listed: 3 },
+    ]);
+    db.close();
+  });
+
+  it("每小时的全站成交:上线之前卷好的小时从小时线补算一次;已有的小时不碰,补过就不再补", async () => {
+    const db = openDb(":memory:");
+    const bar = (id: number, ts: number, vol: number | null) =>
+      db
+        .prepare(
+          "INSERT INTO series_market_1h (market_id, ts, vol, n) VALUES (?, ?, ?, 12)",
+        )
+        .run(id, ts, vol);
+    bar(1, H3 - 10800, 100);
+    bar(1, H3 - 7200, 400);
+    bar(2, H3 - 7200, 70);
+    bar(1, H3 - 3600, 450);
+    bar(2, H3 - 3600, 60);
+    bar(3, H3 - 3600, null);
+    db.prepare(
+      "INSERT INTO series_vol_1h (ts, vol, markets, listed) VALUES (?, 999, 9, 9)",
+    ).run(H3 - 3600);
+    db.prepare("INSERT INTO config (key, value) VALUES (?, ?)").run(
+      ROLLED_HOUR_KEY,
+      String(H3 - 3600),
+    );
+
+    const r = await roll(db, H3 + 25);
+    expect(r.volBackfilled).toBe(2);
+    expect(rollupLogLine(r)).toBe(
+      "[series] backfilled 2 hourly site-volume rows",
+    );
+    expect(all(db, "SELECT * FROM series_vol_1h ORDER BY ts")).toEqual([
+      { ts: H3 - 10800, vol: 0, markets: 0, listed: 1 },
+      { ts: H3 - 7200, vol: 300, markets: 1, listed: 2 },
+      { ts: H3 - 3600, vol: 999, markets: 9, listed: 9 },
+    ]);
+    expect(cfg(db, VOL_BACKFILL_KEY)).toBe("1");
+
+    db.prepare("DELETE FROM series_vol_1h WHERE ts = ?").run(H3 - 10800);
+    expect((await roll(db, H3 + 625)).volBackfilled).toBe(0);
+    expect(all(db, "SELECT COUNT(*) AS n FROM series_vol_1h")).toEqual([
+      { n: 2 },
+    ]);
+    db.close();
+  });
+
   it("日志行", async () => {
     expect(
       rollupLogLine({
         hours: [H3],
         bars: 990,
+        volBackfilled: 0,
         categories: 14,
         pruned5m: 0,
         pruned1h: 0,
@@ -438,6 +509,7 @@ describe("runSeriesRollup:卷线", () => {
       rollupLogLine({
         hours: [H3, H3 + 3600],
         bars: 5,
+        volBackfilled: 0,
         categories: 0,
         pruned5m: 12000,
         pruned1h: 3,
