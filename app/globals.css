@@ -3593,6 +3593,18 @@ tr:hover .copy-btn,
   gap: var(--s-2);
   padding: 0 var(--s-4);
 }
+/* K 线提示框里一条告警前面的色点(和蜡烛上的点同色)。 */
+.kline-tip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.kline-tip-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
 .chart-legend {
   display: flex;
   flex-wrap: wrap;
@@ -3619,6 +3631,18 @@ tr:hover .copy-btn,
   width: 14px;
   height: 2px;
   border-radius: 1px;
+}
+.chart-legend__sw--dashed {
+  width: 14px;
+  height: 0;
+  border-radius: 0;
+  border-top: 2px dashed;
+}
+.chart-legend__sw--vline {
+  width: 0;
+  height: 12px;
+  border-radius: 0;
+  border-left: 1.5px dashed;
 }
 .chart-legend__sw--dot {
   border-radius: 50%;

@@ -1,12 +1,16 @@
-import type { DB } from "./db";
+import { ALERT_MARKET_EXPR, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
 import {
   KLINE_BARS,
+  KLINE_MARK_CAP,
   KLINE_FLOW_TIERS,
   KLINE_STEP_SEC,
+  KLINE_UMA_PHASES,
   type KlineBar,
   type KlineFlow,
   type KlineInterval,
+  type KlineUma,
+  type KlineUmaPhase,
   type MarketKline,
 } from "./marketKlineRules";
 import {
@@ -15,6 +19,8 @@ import {
   SWEEP_STEP_SEC,
   sweepSlot,
 } from "./marketSnapshot";
+import { alertToMarker, type ReplayMarker } from "./marketReplay";
+import { loadReplayOverlay } from "./replayOverlay";
 import {
   aggregateHour,
   dayOf,
@@ -39,6 +45,14 @@ import {
 //     (按小时汇总的)。
 //   - 未平仓量:小时线里的 oi(每小时一个读数,只读成交前 500 的市场);日线一天取最后一个。
 //     负风险盘的读数跟着价格动,页面照画、不给读法。
+//   - 本站告警:alerts 按市场的表达式索引(idx_alerts_market)读,换成复盘的标记
+//     (lib/marketReplay.ts 的 alertToMarker:价格换到第一个结果那一侧);拆单累计过档
+//     (accum_alerts,按写入时刻的索引读)也换成标记,价格是过档那一刻那一边的价。两样
+//     合起来最新的 KLINE_MARK_CAP 条。
+//   - UMA 结算进度:settlement_changes(按市场的索引),只有持仓榜前列的市场有;时刻是
+//     本站查到的那一轮。
+//   - 复盘的三条叠层(分歧轨迹、聪明钱持仓、每天一读的未平仓量):lib/replayOverlay.ts,
+//     和价格曲线那边同一份。不在前 500 的市场,未平仓量就用每天那一读。
 //
 // 时间窗:最后一根是最后一次快照所在的那一根(还在快照里的市场就是最新一轮),往前
 // KLINE_BARS 根;市场进字典之前的那几根不给。
@@ -312,6 +326,116 @@ function readFlows(
   return { since, byBar };
 }
 
+/**
+ * 本站在这个市场上的告警,时刻落在 [from, to) 里的,最新的 KLINE_MARK_CAP 条(升序)。告警
+ * 的写入时刻比成交晚几分钟(组告警是这一组最后一笔),所以按写入时刻往后多读一小时再按
+ * 标记自己的时刻筛。
+ */
+function readMarks(
+  db: DB,
+  cid: string,
+  from: number,
+  to: number,
+): { marks: ReplayMarker[]; capped: boolean } {
+  const rows = db
+    .prepare(
+      `SELECT type, payload, created_at FROM alerts
+        WHERE ${ALERT_MARKET_EXPR} = ? AND created_at >= ? AND created_at < ?
+        ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(cid, from, to + HOUR_SEC, KLINE_MARK_CAP + 1) as {
+    type: string | null;
+    payload: string | null;
+    created_at: number | null;
+  }[];
+  const capped = rows.length > KLINE_MARK_CAP;
+  const marks: ReplayMarker[] = [];
+  for (const r of rows.slice(0, KLINE_MARK_CAP)) {
+    const m = alertToMarker(r, cid);
+    if (m && m.ts >= from && m.ts < to) marks.push(m);
+  }
+  marks.sort((a, b) => a.ts - b.ts);
+  return { marks, capped };
+}
+
+/**
+ * 拆单累计过档 → 标记。price_at 是过档那一刻那一边的价(没取到的不标);第二个结果那一边
+ * 按 1 − p 换到第一个结果那一侧,不是二元的只标第一个结果那一边。
+ */
+function readAccumMarks(
+  db: DB,
+  cid: string,
+  from: number,
+  to: number,
+  binary: boolean,
+): { marks: ReplayMarker[]; capped: boolean } {
+  const rows = db
+    .prepare(
+      `SELECT outcome_index, outcome, price_at, exposure_usd, created_at
+         FROM accum_alerts
+        WHERE created_at >= ? AND created_at < ? AND condition_id = ?
+        ORDER BY created_at DESC, id DESC LIMIT ?`,
+    )
+    .all(from, to, cid, KLINE_MARK_CAP + 1) as {
+    outcome_index: number;
+    outcome: string | null;
+    price_at: number | null;
+    exposure_usd: number;
+    created_at: number;
+  }[];
+  const out: ReplayMarker[] = [];
+  for (const r of rows.slice(0, KLINE_MARK_CAP)) {
+    const p = r.price_at;
+    if (p == null || !(p >= 0 && p <= 1)) continue;
+    if (r.outcome_index !== 0 && !(binary && r.outcome_index === 1)) continue;
+    const other = r.outcome_index === 1;
+    out.push({
+      ts: r.created_at,
+      type: "accum",
+      side: "BUY",
+      price: other ? round(1 - p, 4) : p,
+      usd: r.exposure_usd,
+      outcome: r.outcome,
+      mappedFromOtherSide: other,
+    });
+  }
+  return { marks: out, capped: rows.length > KLINE_MARK_CAP };
+}
+
+const UMA_PHASES = new Set<string>(KLINE_UMA_PHASES);
+
+/** 本站看到的 UMA 结算进度变化(升序);没跟踪过的市场是空的。 */
+function readUma(db: DB, cid: string, from: number, to: number): KlineUma[] {
+  const rows = db
+    .prepare(
+      `SELECT at, to_phase, verdict FROM settlement_changes
+        WHERE condition_id = ? AND at >= ? AND at < ?
+        ORDER BY at, id`,
+    )
+    .all(cid, from, to) as {
+    at: number;
+    to_phase: string;
+    verdict: string | null;
+  }[];
+  const out: KlineUma[] = [];
+  for (const r of rows) {
+    if (!UMA_PHASES.has(r.to_phase)) continue;
+    out.push({
+      ts: r.at,
+      phase: r.to_phase as KlineUmaPhase,
+      verdict:
+        r.verdict === "0"
+          ? 0
+          : r.verdict === "1"
+            ? 1
+            : r.verdict === "split"
+              ? "split"
+              : null,
+    });
+  }
+  return out;
+}
+
 export function readMarketKline(
   db: DB,
   conditionId: string,
@@ -354,6 +478,10 @@ export function readMarketKline(
     oi: [],
     flowSince: null,
     firstSeen: market?.first_seen ?? null,
+    marks: [],
+    marksCapped: false,
+    uma: [],
+    overlay: null,
   };
   if (!market) return base;
 
@@ -410,6 +538,31 @@ export function readMarketKline(
       flow: flows.byBar.get(ts) ?? null,
     });
   }
+  const binary = market.outcome1 != null;
+  const alertMarks = readMarks(db, cid, from, to);
+  const accum = readAccumMarks(db, cid, from, to, binary);
+  // 两样合起来按时刻排,超过上限留最新的。
+  const merged = [...alertMarks.marks, ...accum.marks].sort(
+    (a, b) => a.ts - b.ts,
+  );
+  const marks = merged.slice(-KLINE_MARK_CAP);
+  const capped =
+    alertMarks.capped || accum.capped || merged.length > KLINE_MARK_CAP;
+  // 叠层读失败只记日志,K 线照给(和价格曲线那边一样)。
+  let ov: ReturnType<typeof loadReplayOverlay> | null = null;
+  try {
+    ov = loadReplayOverlay(db, cid, {
+      startTs: from,
+      endTs: to,
+      curveOutcome: market.outcome0,
+      otherOutcome: market.outcome1,
+      binary,
+    });
+  } catch (e) {
+    console.warn(
+      `[kline] overlay failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   return {
     ...base,
     asOf,
@@ -419,5 +572,17 @@ export function readMarketKline(
     bars,
     oi: readOi(db, market.id, interval, from, to, asOf),
     flowSince: interval === "5m" ? null : flows.since,
+    marks,
+    marksCapped: capped,
+    uma: readUma(db, cid, from, to),
+    overlay: ov && {
+      rules: ov.rules,
+      // 页面只画占比:领先边、少数边净买不带(一周的分歧一行一行带着有几十 KB)。
+      tilt: ov.tilt.map((p) => ({ ts: p.ts, share: round(p.share, 4) })),
+      tiltUnsupported: ov.tiltUnsupported,
+      holdings: ov.holdings,
+      oi: ov.oi,
+      oiNegRisk: ov.oiNegRisk,
+    },
   };
 }

@@ -1002,12 +1002,19 @@ hour from `series_flow_1h` buckets 1 to 3, split into flowing in (buying the fir
 out; each candle says how many hours it should have (from the market's first hour in the dictionary and the first
 `series_flow_hour` row), how many were read and how many of those were whole, and a candle with no hour read has no
 flow. 5-minute candles have none. Open interest is the hourly `oi` of the hour bars (top 500 only), one point per day
-on daily candles. The window ends at the snapshot the market was last stored in (`market_latest.seen_at`, or the
+on daily candles. The response also carries what the replay draws (V8's second part): this site's alerts on the market
+(`alerts` through `idx_alerts_market`, turned into markers by `marketReplay.alertToMarker`, the price mapped to the
+first outcome) and accumulation tier crossings (`accum_alerts` through its `created_at` index, priced at `price_at`,
+mapped the same way, none without a price), the newest 300 of both together with a `marksCapped` flag; UMA settlement
+progress changes from `settlement_changes` (only markets the holdings board tracks, timed at the check that saw
+them); and the replay overlay (`replayOverlay.loadReplayOverlay` over the same window, the split track trimmed to
+time and share), `null` when it fails to read. The page draws the overlay's daily open interest when a market has no
+hourly reading. The window ends at the snapshot the market was last stored in (`market_latest.seen_at`, or the
 last hour bar once that row is gone), 144, 168 or 90 candles back, never before the market entered the dictionary.
 A read is a few milliseconds (90 daily candles are about 2,200 point reads of the flow table); the route keeps a
 packed response per interval and market for 60 seconds (256 at most) behind the market card's per-subject limiter
-(60 / 600), cacheable for 60 seconds. About 40 KB (7 KB gzipped) for 168 hourly candles, 14 KB for 5-minute and 11 KB
-for daily. Display only.
+(60 / 600), cacheable for 60 seconds. With a week of split track, about 72 KB (13 KB gzipped) for 168 hourly
+candles, 19 KB (4 KB) for 5-minute and 56 KB (12 KB) for daily. Display only.
 `volumeHistory.ts` (2026-11-11) is the read layer of the volume history (G13 of the plan): one bar a UTC day of the
 fills of $2,000 or more, for the site on `/pulse`, for a category on `/category/[slug]` and for one market in the
 market card's section 09. It reads `market_daily` only, the deep-window roll-up `/pulse` is built on, which has no

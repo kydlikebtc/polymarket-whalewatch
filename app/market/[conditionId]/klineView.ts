@@ -7,8 +7,14 @@ import {
   flowAtTier,
   flowLower,
   type KlineBar,
+  type KlineUma,
   type MarketKline,
 } from "../../../lib/marketKlineRules";
+import type { ReplayMarker } from "../../../lib/marketReplay";
+import type { HoldingPoint } from "../../../lib/replayOverlay";
+
+/** 聪明钱持仓、每天一读的未平仓量都是一天一个读数:隔了一天多就是缺了一天,线断开。 */
+export const DAILY_GAP_SEC = 26 * 3600;
 
 /** 一根蜡烛至少这么宽(像素):窄屏放不下全部时只画最近的几根。 */
 export const KLINE_MIN_BAR_PX = 4;
@@ -39,7 +45,18 @@ export interface KlineModel {
   vol: (number | null)[];
   /** 选中那一档的净流入;没读到是 null。小时线、日线才有。 */
   net: (number | null)[] | null;
-  oi: TimePoint[];
+  /** 未平仓量;每天一读的缺一天断开(null)。 */
+  oi: (TimePoint | null)[];
+  /** 未平仓量用的是每天一读(不在前 500 的市场没有每小时的读数)。 */
+  oiDaily: boolean;
+  /** 横轴范围里的本站告警和拆单累计过档。 */
+  marks: ReplayMarker[];
+  /** 横轴范围里本站看到的 UMA 结算进度变化。 */
+  uma: KlineUma[];
+  /** 分歧轨迹:聪明钱押第一个结果的占比(%);不在分歧里的时段断开。没有一个点是 null。 */
+  tilt: (TimePoint | null)[] | null;
+  /** 聪明钱持仓的市值:第一个结果那一边、另一边;缺一天断开。两边都没有是 null。 */
+  holdings: { curve: (TimePoint | null)[]; other: (TimePoint | null)[] } | null;
   /** 窄屏没画出来的根数。 */
   cropped: number;
   summary: KlineSummary;
@@ -60,6 +77,74 @@ export interface KlineSummary {
 }
 
 const cents = (v: number): number => Math.round(v * 1000) / 10;
+
+/**
+ * 按时刻排好的读数 → 线上的点:值是 null 的、和前一个隔得比 gap 久的地方断开(插一个 null)。
+ */
+export function gapLine<T extends { ts: number }>(
+  rows: readonly T[],
+  value: (r: T) => number | null,
+  gap: number,
+): (TimePoint | null)[] {
+  const out: (TimePoint | null)[] = [];
+  let prev: number | null = null;
+  for (const r of rows) {
+    const v = value(r);
+    if (v == null || !Number.isFinite(v)) {
+      out.push(null);
+      prev = null;
+      continue;
+    }
+    if (prev != null && r.ts - prev > gap) out.push(null);
+    out.push({ t: r.ts, v });
+    prev = r.ts;
+  }
+  return out;
+}
+
+/**
+ * 到 t1 为止(不含)最近的一个读数,隔得比 maxAge 久就不算:每天一读的线落在一根小时线里
+ * 时,那一根读的是这一天之前最近那一读。
+ */
+export function readingBefore(
+  points: readonly (TimePoint | null)[],
+  t1: number,
+  maxAge: number,
+): TimePoint | null {
+  let hit: TimePoint | null = null;
+  for (const p of points) {
+    if (p == null || !Number.isFinite(p.v)) continue;
+    if (p.t >= t1) break;
+    hit = p;
+  }
+  return hit != null && t1 - hit.t <= maxAge ? hit : null;
+}
+
+/**
+ * 每天一读的线:窗口开始前最近的那一读(不比 maxAge 旧、和后面的读数没断开)挪到左边界 from,
+ * 线从左边接进来;图上只画横轴范围里的点,不挪的话第一天要等到那天的读数才有线。
+ */
+export function enterLeft(
+  pts: readonly (TimePoint | null)[],
+  from: number,
+  maxAge: number,
+): (TimePoint | null)[] {
+  const out = pts.slice();
+  let j = -1;
+  for (let i = 0; i < out.length; i++) {
+    const p = out[i];
+    if (p != null && p.t >= from) break;
+    j = p == null ? -1 : i;
+  }
+  if (j >= 0) {
+    const p = out[j]!;
+    if (from - p.t <= maxAge) out[j] = { t: from, v: p.v };
+  }
+  return out;
+}
+
+const inRange = (pts: (TimePoint | null)[], from: number, to: number) =>
+  pts.some((p) => p != null && p.t >= from && p.t <= to);
 
 export function klineModel(
   k: MarketKline,
@@ -94,7 +179,39 @@ export function klineModel(
     k.interval === "5m"
       ? null
       : keep.map((b) => (b.flow ? flowAtTier(b.flow, tier).net : null));
-  const oi = k.oi.filter((p) => p.t >= from && p.t < to);
+  const ov = k.overlay;
+  const hourlyOi = k.oi.filter((p) => p.t >= from && p.t < to);
+  // 不在前 500 的市场没有每小时的读数:用每天 UTC 0 点后那一读(带窗口前的一个,线从左边接进来)。
+  const dailyOi =
+    hourlyOi.length === 0 && ov
+      ? enterLeft(
+          gapLine(ov.oi, (r) => r.valueUsd, DAILY_GAP_SEC),
+          from,
+          DAILY_GAP_SEC,
+        )
+      : [];
+  const oiDaily = hourlyOi.length === 0 && inRange(dailyOi, from, to);
+  const oi: (TimePoint | null)[] = oiDaily ? dailyOi : hourlyOi;
+  const marks = (k.marks ?? []).filter((x) => x.ts >= from && x.ts < to);
+  const uma = (k.uma ?? []).filter((x) => x.ts >= from && x.ts < to);
+  const tiltPts = ov
+    ? gapLine(ov.tilt, (r) => r.share * 100, ov.rules.tiltGapSec)
+    : [];
+  const tilt = inRange(tiltPts, from, to) ? tiltPts : null;
+  const daily = (value: (h: HoldingPoint) => number | null) =>
+    ov
+      ? enterLeft(
+          gapLine(ov.holdings, value, DAILY_GAP_SEC),
+          from,
+          DAILY_GAP_SEC,
+        )
+      : [];
+  const curve = daily((r) => r.curve?.valueUsd ?? null);
+  const other = daily((r) => r.other?.valueUsd ?? null);
+  const holdings =
+    inRange(curve, from, to) || inRange(other, from, to)
+      ? { curve, other }
+      : null;
 
   let open: number | null = null;
   let close: number | null = null;
@@ -132,6 +249,11 @@ export function klineModel(
     vol,
     net,
     oi,
+    oiDaily,
+    marks,
+    uma,
+    tilt,
+    holdings,
     cropped,
     summary: {
       open,

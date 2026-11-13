@@ -64,60 +64,74 @@ export function collectReplayMarkers(
   }[];
   const out: ReplayMarker[] = [];
   for (const r of rows) {
-    if (!r.payload) continue;
-    let p: Record<string, unknown>;
-    try {
-      p = JSON.parse(r.payload) as Record<string, unknown>;
-    } catch {
-      continue;
-    }
-    if (p.conditionId !== conditionId) continue; // LIKE 是粗筛,这里精配
-    const idx = typeof p.outcomeIndex === "number" ? p.outcomeIndex : 0;
-    const grouped = r.type === "consensus" || r.type === "cohort";
-    const rawPrice = grouped
-      ? typeof p.avgBuyPrice === "number"
-        ? p.avgBuyPrice
-        : null
-      : typeof p.price === "number"
-        ? p.price
-        : null;
-    if (rawPrice == null || !(rawPrice > 0 && rawPrice < 1)) continue;
-    let price = rawPrice;
-    let mapped = false;
-    if (idx !== 0) {
-      if (outcomeCount === 2 && idx === 1) {
-        price = 1 - rawPrice;
-        mapped = true;
-      } else {
-        continue; // 多结果市场的其它边:无等价映射,不硬造
-      }
-    }
-    const ts = grouped
-      ? typeof p.lastTs === "number"
-        ? p.lastTs
-        : (r.created_at ?? 0)
-      : typeof p.timestamp === "number"
-        ? p.timestamp
-        : (r.created_at ?? 0);
-    const usd = grouped
-      ? typeof p.totalNetUsd === "number"
-        ? p.totalNetUsd
-        : 0
-      : typeof p.size === "number" && typeof p.price === "number"
-        ? p.size * p.price
-        : 0;
-    out.push({
-      ts,
-      type: r.type ?? "large",
-      side: p.side === "SELL" ? "SELL" : "BUY",
-      price,
-      usd,
-      outcome: typeof p.outcome === "string" ? p.outcome : null,
-      mappedFromOtherSide: mapped,
-    });
+    const m = alertToMarker(r, conditionId, outcomeCount);
+    if (m) out.push(m);
   }
   out.sort((a, b) => a.ts - b.ts);
   return out;
+}
+
+/**
+ * 一行告警 → 复盘标记;不是这个市场的、价格不在 (0, 1) 里的、多结果市场其它边的给 null。
+ * 坐标统一到 outcomeIndex 0(二元市场的另一边按 1 − p 映射)。市场卡 K 线(lib/marketKline)
+ * 按索引读告警以后也用它。
+ */
+export function alertToMarker(
+  r: { type: string | null; payload: string | null; created_at: number | null },
+  conditionId: string,
+  outcomeCount = 2,
+): ReplayMarker | null {
+  if (!r.payload) return null;
+  let p: Record<string, unknown>;
+  try {
+    p = JSON.parse(r.payload) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (p.conditionId !== conditionId) return null; // LIKE 是粗筛,这里精配
+  const idx = typeof p.outcomeIndex === "number" ? p.outcomeIndex : 0;
+  const grouped = r.type === "consensus" || r.type === "cohort";
+  const rawPrice = grouped
+    ? typeof p.avgBuyPrice === "number"
+      ? p.avgBuyPrice
+      : null
+    : typeof p.price === "number"
+      ? p.price
+      : null;
+  if (rawPrice == null || !(rawPrice > 0 && rawPrice < 1)) return null;
+  let price = rawPrice;
+  let mapped = false;
+  if (idx !== 0) {
+    if (outcomeCount === 2 && idx === 1) {
+      price = 1 - rawPrice;
+      mapped = true;
+    } else {
+      return null; // 多结果市场的其它边:无等价映射,不硬造
+    }
+  }
+  const ts = grouped
+    ? typeof p.lastTs === "number"
+      ? p.lastTs
+      : (r.created_at ?? 0)
+    : typeof p.timestamp === "number"
+      ? p.timestamp
+      : (r.created_at ?? 0);
+  const usd = grouped
+    ? typeof p.totalNetUsd === "number"
+      ? p.totalNetUsd
+      : 0
+    : typeof p.size === "number" && typeof p.price === "number"
+      ? p.size * p.price
+      : 0;
+  return {
+    ts,
+    type: r.type ?? "large",
+    side: p.side === "SELL" ? "SELL" : "BUY",
+    price,
+    usd,
+    outcome: typeof p.outcome === "string" ? p.outcome : null,
+    mappedFromOtherSide: mapped,
+  };
 }
 
 /** 曲线区间:有告警从首告警前推 4h,无告警回看 48h;收盘截到结算后 2h。 */

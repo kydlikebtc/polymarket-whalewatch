@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { KlineBar, MarketKline } from "../../../lib/marketKlineRules";
+import type { ReplayMarker } from "../../../lib/marketReplay";
+import { OVERLAY_RULES } from "../../../lib/replayOverlay";
 import {
+  DAILY_GAP_SEC,
+  enterLeft,
+  gapLine,
   klineModel,
   klineTicks,
   maxBarsFor,
+  readingBefore,
   KLINE_MIN_BARS,
 } from "./klineView";
 
@@ -50,6 +56,10 @@ function kline(bars: KlineBar[], over: Partial<MarketKline> = {}): MarketKline {
     ],
     flowSince: H0,
     firstSeen: H0,
+    marks: [],
+    marksCapped: false,
+    uma: [],
+    overlay: null,
     ...over,
   };
 }
@@ -124,6 +134,194 @@ describe("klineModel", () => {
     expect(m.from).toBe(bars[20].ts);
     expect(m.slots.at(-1)!.running).toBe(true);
     expect(m.slots.filter((s) => s.running)).toHaveLength(1);
+  });
+});
+
+describe("叠层和标记", () => {
+  const DAY = 86_400;
+  const D0 = Date.UTC(2026, 10, 10, 0, 0, 0) / 1000;
+  const mark = (ts: number, type = "large"): ReplayMarker => ({
+    ts,
+    type,
+    side: "BUY",
+    price: 0.5,
+    usd: 1,
+    outcome: "Yes",
+    mappedFromOtherSide: false,
+  });
+  const overlay = (
+    over: Partial<NonNullable<MarketKline["overlay"]>> = {},
+  ): NonNullable<MarketKline["overlay"]> => ({
+    rules: OVERLAY_RULES,
+    tilt: [],
+    tiltUnsupported: null,
+    holdings: [],
+    oi: [],
+    oiNegRisk: null,
+    ...over,
+  });
+
+  it("gapLine:值是 null、隔得太久的地方断开", () => {
+    const rows = [
+      { ts: 0, v: 1 },
+      { ts: 10, v: null },
+      { ts: 20, v: 2 },
+      { ts: 25, v: 3 },
+      { ts: 100, v: 4 },
+    ];
+    expect(gapLine(rows, (r) => r.v, 30)).toEqual([
+      { t: 0, v: 1 },
+      null,
+      { t: 20, v: 2 },
+      { t: 25, v: 3 },
+      null,
+      { t: 100, v: 4 },
+    ]);
+  });
+
+  it("readingBefore:到这一根结束为止最近的一读,太旧不算", () => {
+    const pts = [{ t: 0, v: 1 }, null, { t: 50, v: 2 }];
+    expect(readingBefore(pts, 50, 100)).toEqual({ t: 0, v: 1 });
+    expect(readingBefore(pts, 51, 100)).toEqual({ t: 50, v: 2 });
+    expect(readingBefore(pts, 200, 100)).toBeNull();
+    expect(readingBefore(pts, 0, 100)).toBeNull();
+  });
+
+  it("enterLeft:窗口前那一读挪到左边界;断开的、太旧的不挪", () => {
+    expect(
+      enterLeft(
+        [
+          { t: 0, v: 1 },
+          { t: 50, v: 2 },
+          { t: 150, v: 3 },
+        ],
+        100,
+        80,
+      ),
+    ).toEqual([
+      { t: 0, v: 1 },
+      { t: 100, v: 2 },
+      { t: 150, v: 3 },
+    ]);
+    expect(
+      enterLeft([{ t: 50, v: 2 }, null, { t: 150, v: 3 }], 100, 80),
+    ).toEqual([{ t: 50, v: 2 }, null, { t: 150, v: 3 }]);
+    expect(
+      enterLeft(
+        [
+          { t: 0, v: 2 },
+          { t: 150, v: 3 },
+        ],
+        100,
+        80,
+      ),
+    ).toEqual([
+      { t: 0, v: 2 },
+      { t: 150, v: 3 },
+    ]);
+  });
+
+  it("告警和 UMA 只留横轴范围里的", () => {
+    const bars = [bar(0), bar(1)];
+    const k = kline(bars, {
+      marks: [mark(H0 - 10), mark(H0 + 100), mark(H0 + 7200)],
+      uma: [
+        { ts: H0 + 3700, phase: "proposed", verdict: 0 },
+        { ts: H0 + 7200, phase: "resolved", verdict: 0 },
+      ],
+    });
+    const m = klineModel(k, 0, null);
+    expect(m.marks.map((x) => x.ts)).toEqual([H0 + 100]);
+    expect(m.uma.map((x) => x.ts)).toEqual([H0 + 3700]);
+  });
+
+  it("分歧轨迹换成百分比、按断线间隔断开;这段时间一点都没有就不画", () => {
+    const bars = [bar(0), bar(1)];
+    const tilt = [
+      { ts: H0 + 300, share: 0.3, lead: "No", minorNetUsd: 6000 },
+      { ts: H0 + 600, share: 0.35, lead: "No", minorNetUsd: 6000 },
+      { ts: H0 + 3600, share: 0.6, lead: "Yes", minorNetUsd: 7000 },
+    ];
+    const m = klineModel(kline(bars, { overlay: overlay({ tilt }) }), 0, null);
+    expect(m.tilt).toEqual([
+      { t: H0 + 300, v: 30 },
+      { t: H0 + 600, v: 35 },
+      null,
+      { t: H0 + 3600, v: 60 },
+    ]);
+    const before = tilt.map((p) => ({ ...p, ts: p.ts - 10 * DAY }));
+    expect(
+      klineModel(kline(bars, { overlay: overlay({ tilt: before }) }), 0, null)
+        .tilt,
+    ).toBeNull();
+  });
+
+  it("聪明钱持仓两边各一条线,缺一天断开,窗口前那一读接到左边", () => {
+    const bars = Array.from({ length: 72 }, (_, i) => bar(i));
+    const hold = (ts: number, a: number | null, b: number | null) => ({
+      ts,
+      day: "",
+      curve: a == null ? null : { valueUsd: a, costUsd: a, wallets: 2 },
+      other: b == null ? null : { valueUsd: b, costUsd: b, wallets: 2 },
+    });
+    const holdings = [
+      hold(H0 - 600, 10, null),
+      hold(H0 + DAY - 600, 20, 5),
+      hold(H0 + 3 * DAY - 600, 30, 6),
+    ];
+    const m = klineModel(
+      kline(bars, { overlay: overlay({ holdings }) }),
+      0,
+      null,
+    );
+    expect(m.holdings!.curve).toEqual([
+      { t: H0, v: 10 },
+      { t: H0 + DAY - 600, v: 20 },
+      null,
+      { t: H0 + 3 * DAY - 600, v: 30 },
+    ]);
+    expect(m.holdings!.other).toEqual([
+      null,
+      { t: H0 + DAY - 600, v: 5 },
+      null,
+      { t: H0 + 3 * DAY - 600, v: 6 },
+    ]);
+    // 小时线里的一根读的是到它结束为止最近那一读。
+    expect(
+      readingBefore(m.holdings!.curve, H0 + 5 * 3600, DAILY_GAP_SEC),
+    ).toEqual({ t: H0, v: 10 });
+    expect(klineModel(kline(bars), 0, null).holdings).toBeNull();
+  });
+
+  it("没有每小时的未平仓量才用每天一读;每天一读也不在这段时间就不画", () => {
+    const bars = [bar(0), bar(1)];
+    const daily = [
+      { ts: D0 + 600, day: "", valueUsd: 100 },
+      { ts: H0 + 600, day: "", valueUsd: 120 },
+    ];
+    const withHourly = klineModel(
+      kline(bars, { overlay: overlay({ oi: daily }) }),
+      0,
+      null,
+    );
+    expect(withHourly.oiDaily).toBe(false);
+    expect(withHourly.oi).toEqual([{ t: H0 + 1800, v: 2 }]);
+    const m = klineModel(
+      kline(bars, { oi: [], overlay: overlay({ oi: daily }) }),
+      0,
+      null,
+    );
+    expect(m.oiDaily).toBe(true);
+    expect(m.oi.filter((p) => p != null && p.t >= H0)).toEqual([
+      { t: H0 + 600, v: 120 },
+    ]);
+    const none = klineModel(
+      kline(bars, { oi: [], overlay: overlay({ oi: daily.slice(0, 1) }) }),
+      0,
+      null,
+    );
+    expect(none.oiDaily).toBe(false);
+    expect(none.oi).toEqual([]);
   });
 });
 

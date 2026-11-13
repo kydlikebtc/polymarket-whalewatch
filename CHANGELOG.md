@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Alerts and overlays on the market card's candles (「K 线叠告警和窄带」)
+
+Item V8 of the charting plan, second part: everything the price curve showed is now on the candles too, under one
+crosshair.
+
+- **Marks on the candles.** This site's alerts on the market (large trade, smart money, consensus, fresh-wallet cohort)
+  in the same colours as on the price curve, plus accumulation tier crossings, placed at the first outcome's price
+  (the other side mapped as 1 − p). A change in UMA settlement progress, for markets the holdings board tracks, is a
+  dashed vertical line. The tooltip lists the alerts inside a candle.
+- **Two more panes.** The split track (smart money's share on the first outcome while both sides have smart-money
+  net buying) and smart-money holdings on both sides, the same readings as the strips under the price curve.
+- **Open interest for every market.** Markets outside the 500 largest have no hourly reading, so the pane uses the
+  once-a-day reading instead and says so.
+- The long tooltip now sits inside the chart, on the far side from the crosshair. A legend under the chart lists what
+  is drawn. Still no upstream request and display only.
+
 ### 2026-11-13 — Candles on the market card (「市场卡 K 线」)
 
 Item V8 of the charting plan, first part: section 01 of the market card opens on candles instead of a button. The

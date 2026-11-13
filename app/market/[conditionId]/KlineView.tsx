@@ -10,8 +10,11 @@ import {
   KLINE_FULL_READINGS,
   KLINE_INTERVALS,
   type KlineInterval,
+  type KlineUma,
   type MarketKline,
 } from "../../../lib/marketKlineRules";
+import type { ReplayMarker } from "../../../lib/marketReplay";
+import { ChartLegend, type LegendItem } from "../../charts/ChartLegend";
 import { lastPointIn } from "../../charts/timePanesGeometry";
 import { TimePanes, type TimePane } from "../../charts/TimePanes";
 import {
@@ -26,11 +29,19 @@ import { Toned } from "../../markets/marketColumns";
 import { InlineLoadError, Segmented } from "../../ui";
 import { useElementWidth } from "../../useElementWidth";
 import {
+  DAILY_GAP_SEC,
   klineModel,
   klineTicks,
   maxBarsFor,
+  readingBefore,
   type KlineSlot,
 } from "./klineView";
+import {
+  MARKER_COLOR,
+  MARKER_FALLBACK,
+  MARKER_RADIUS,
+  MARKER_RADIUS_FALLBACK,
+} from "./replayMarks";
 
 // 市场卡 01 复盘的「K 线」视图(图表化 V8,2026-11-13)。数据在 /api/market/[cid]/kline
 // (lib/marketKline.ts,只读本站存的行情快照、小时线、日线和大单流向,零上游),所以和 04、09
@@ -40,9 +51,12 @@ import {
 //   - 每一根的成交(灰柱);
 //   - 大单净流入第一个结果(以 0 为轴的正负柱,门槛可选 $2k / $10k / $50k;5 分钟线没有,
 //     大单按小时汇总);
-//   - 未平仓量(线;只读成交前 500 的市场,别的市场没有这一格)。
-// 5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛不到 4 像素时只画最近的
-// 几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
+//   - 未平仓量(线;成交前 500 的市场每小时一读,别的市场用每天 UTC 0 点后那一读);
+//   - 分歧轨迹(聪明钱押第一个结果的占比,50% 一条虚线)和聪明钱持仓(两边的市值),和价格
+//     曲线下面那两条窄带同一份读数(lib/replayOverlay.ts),这段时间没有就不画这一格。
+// 蜡烛上叠本站告警和拆单累计过档(颜色、半径和价格曲线那边一样,./replayMarks),UMA 结算
+// 进度变化是一条竖虚线。5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛
+// 不到 4 像素时只画最近的几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
 
 const REFRESH_MS = 5 * 60_000;
 /** 价格差不到 0.5¢ 算持平(全站同一个死区)。 */
@@ -113,6 +127,36 @@ function intervalLabel(iv: KlineInterval, t: T): string {
 
 const tierLabel = (k: number): string => `≥ ${usdShort(KLINE_FLOW_TIERS[k])}`;
 
+/** 0–1 的价格 → 美分(一位小数),和蜡烛同单位。 */
+const toCents = (p: number): number => Math.round(p * 1000) / 10;
+
+/** 图例里标记的顺序(和价格曲线那边一样,拆单在最后)。 */
+const MARK_TYPES = ["large", "smart", "consensus", "cohort", "accum"] as const;
+
+function markLabel(type: string, t: T): string {
+  if (type === "large") return t("大单");
+  if (type === "smart") return t("聪明钱");
+  if (type === "consensus") return t("共识");
+  if (type === "cohort") return t("同批新钱包");
+  if (type === "accum") return t("拆单累计");
+  return type;
+}
+
+/** UMA 竖虚线:被质疑、投票中是琥珀,提议和结算是灰。 */
+const umaWarn = (u: KlineUma): boolean =>
+  u.phase === "challenged" || u.phase === "disputed";
+
+/** 提示框里一行告警的值:买 / 卖哪一边、多少钱。 */
+function markText(mk: ReplayMarker, t: T): string {
+  const verb =
+    mk.type === "accum"
+      ? t("累计买入")
+      : mk.side === "BUY"
+        ? t("买入")
+        : t("卖出");
+  return [verb, mk.outcome, usdShort(mk.usd)].filter(Boolean).join(" ");
+}
+
 export function KlineView({
   kl,
   locale,
@@ -175,8 +219,8 @@ export function KlineView({
   const o0 = k.outcome0 ?? t("第一个结果");
   const o1 = k.outcome1 ?? t("第二个结果");
   const read = m.slots.some((s) => s.bar.n > 0);
-  const hasOi = m.oi.length > 0;
-  const step = k.step;
+  const hasOi = m.oi.some((p) => p != null);
+  const ov = k.overlay;
 
   const thisYear = new Date((k.asOf ?? 0) * 1000).getFullYear();
   const shortDate = (sec: number, utc = false): string =>
@@ -208,6 +252,23 @@ export function KlineView({
         : `${shortDate(s.t0)} ${hourText(s.t0)}–${hourText(s.t1)}`;
     return s.running ? t("{head}（还没走完）", { head: span }) : span;
   };
+  const umaText = (u: KlineUma): string => {
+    const side =
+      u.verdict === 0
+        ? o0
+        : u.verdict === 1
+          ? o1
+          : u.verdict === "split"
+            ? t("五五开")
+            : null;
+    if (u.phase === "proposed")
+      return side
+        ? t("有人提议了 {o}，进挑战期", { o: side })
+        : t("有人提议了结果，进挑战期");
+    if (u.phase === "challenged") return t("被质疑 · 等重新提议");
+    if (u.phase === "disputed") return t("UMA 投票中");
+    return side ? t("结算为 {o}", { o: side }) : t("已结算");
+  };
 
   const tierText = tierLabel(tier);
   const panes: TimePane[] = [
@@ -219,6 +280,16 @@ export function KlineView({
       axis: (v) => `${+v.toFixed(1)}¢`,
       candles: m.candles,
       max: 100,
+      marks: m.marks.map((mk) => ({
+        t: mk.ts,
+        v: toCents(mk.price),
+        color: MARKER_COLOR[mk.type] ?? MARKER_FALLBACK,
+        r: MARKER_RADIUS[mk.type] ?? MARKER_RADIUS_FALLBACK,
+      })),
+      flags: m.uma.map((u) => ({
+        t: u.ts,
+        color: umaWarn(u) ? "var(--ww-warn)" : "var(--ww-text-muted)",
+      })),
     },
     {
       kind: "bars",
@@ -251,13 +322,91 @@ export function KlineView({
             kind: "line" as const,
             h: 64,
             hNarrow: 48,
-            label: t("未平仓量"),
+            label: m.oiDaily ? t("未平仓量（每天一读）") : t("未平仓量"),
             axis: usdShort,
             series: [{ points: m.oi, fill: true, opacity: 0.75 }],
           },
         ]
       : []),
+    ...(m.tilt
+      ? [
+          {
+            kind: "line" as const,
+            h: 56,
+            hNarrow: 44,
+            label: t("分歧轨迹：聪明钱押 {o} 的占比", { o: o0 }),
+            axis: (v: number) => `${Math.round(v)}%`,
+            series: [{ points: m.tilt, color: "var(--ww-link)" }],
+            ref: 50,
+            min: 0,
+            max: 100,
+          },
+        ]
+      : []),
+    ...(m.holdings
+      ? [
+          {
+            kind: "line" as const,
+            h: 56,
+            hNarrow: 44,
+            label: t("聪明钱持仓（市值）"),
+            axis: usdShort,
+            series: [
+              { points: m.holdings.curve, color: "var(--ww-text)" },
+              {
+                points: m.holdings.other,
+                color: "var(--ww-text-muted)",
+                dashed: true,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
+
+  // 图例:蜡烛上有的那几类标记、UMA 竖线、持仓的两条线。分歧轨迹只有一条线,格子的小标就是名字。
+  const legend: LegendItem[] = [];
+  for (const type of MARK_TYPES) {
+    if (!m.marks.some((mk) => mk.type === type)) continue;
+    legend.push({
+      label: markLabel(type, t),
+      color: MARKER_COLOR[type],
+      shape: "dot",
+      size: MARKER_RADIUS[type] * 2,
+    });
+  }
+  if (m.uma.some((u) => !umaWarn(u)))
+    legend.push({
+      label: t("UMA 提议 / 结算"),
+      color: "var(--ww-text-muted)",
+      shape: "vline",
+    });
+  if (m.uma.some(umaWarn))
+    legend.push({
+      label: t("UMA 被质疑 / 投票"),
+      color: "var(--ww-warn)",
+      shape: "vline",
+    });
+  if (m.holdings) {
+    legend.push({
+      label: t("聪明钱持仓 · {o}", { o: o0 }),
+      color: "var(--ww-text)",
+      shape: "line",
+    });
+    legend.push({
+      label: t("聪明钱持仓 · {o}", { o: o1 }),
+      color: "var(--ww-text-muted)",
+      shape: "dashed",
+    });
+  }
+  const lanes = [
+    m.net && hasFlow ? t("、大单净流入") : "",
+    hasOi ? t("、未平仓量") : "",
+    m.tilt ? t("、分歧轨迹") : "",
+    m.holdings ? t("、聪明钱持仓") : "",
+  ].join("");
+  /** 提示框里一根最多列几条告警。 */
+  const TIP_MARKS = 3;
 
   /** 大单流向为什么没有。 */
   const flowWhy = (s: KlineSlot): string =>
@@ -351,14 +500,18 @@ export function KlineView({
             slots={m.slots}
             panes={panes}
             ariaLabel={t(
-              "K 线，{iv}一根：{o} 的价格、成交{flow}{oi}。用左右方向键逐根查看。",
+              "K 线，{iv}一根：{o} 的价格、成交{lanes}{marks}。用左右方向键逐根查看。",
               {
                 iv: intervalLabel(interval, t),
                 o: o0,
-                flow: m.net && hasFlow ? t("、大单净流入") : "",
-                oi: hasOi ? t("、未平仓量") : "",
+                lanes,
+                marks:
+                  m.marks.length > 0 || m.uma.length > 0
+                    ? t("，蜡烛上标着本站告警")
+                    : "",
               },
             )}
+            tipInside
             ticks={tickIdx ?? undefined}
             tickSteps={
               interval === "1d" ? [1, 2, 3, 5, 7, 14, 30] : [1, 2, 3, 6, 12, 24]
@@ -373,7 +526,20 @@ export function KlineView({
               const x = m.slots[i];
               const b = x.bar;
               const f = b.flow ? flowAtTier(b.flow, tier) : null;
-              const oi = lastPointIn(m.oi, x.t0, x.t1);
+              const oi = m.oiDaily
+                ? readingBefore(m.oi, x.t1, DAILY_GAP_SEC)
+                : lastPointIn(m.oi, x.t0, x.t1);
+              const tilt = m.tilt ? lastPointIn(m.tilt, x.t0, x.t1) : null;
+              const hold = m.holdings
+                ? {
+                    a: readingBefore(m.holdings.curve, x.t1, DAILY_GAP_SEC),
+                    b: readingBefore(m.holdings.other, x.t1, DAILY_GAP_SEC),
+                  }
+                : null;
+              const here = m.marks.filter(
+                (mk) => mk.ts >= x.t0 && mk.ts < x.t1,
+              );
+              const umaHere = m.uma.filter((u) => u.ts >= x.t0 && u.ts < x.t1);
               const lower = flowLowerWhy(x);
               const full = KLINE_FULL_READINGS[interval];
               const prevC = i > 0 ? m.slots[i - 1].bar.c : null;
@@ -449,6 +615,51 @@ export function KlineView({
                       <b>{oi ? usdShort(oi.v) : DASH}</b>
                     </div>
                   ) : null}
+                  {m.tilt ? (
+                    <div className="tp-tip__row">
+                      {t("分歧：押 {o}", { o: o0 })}
+                      <b>{tilt ? `${Math.round(tilt.v)}%` : t("不在分歧里")}</b>
+                    </div>
+                  ) : null}
+                  {hold ? (
+                    <div className="tp-tip__row">
+                      {t("聪明钱持仓 {a} / {b}", { a: o0, b: o1 })}
+                      <b>
+                        {hold.a ? usdShort(hold.a.v) : DASH} /{" "}
+                        {hold.b ? usdShort(hold.b.v) : DASH}
+                      </b>
+                    </div>
+                  ) : null}
+                  {here.slice(-TIP_MARKS).map((mk, j) => (
+                    <div className="tp-tip__row" key={`m${j}`}>
+                      <span className="kline-tip-key">
+                        <span
+                          className="kline-tip-dot"
+                          style={{
+                            background:
+                              MARKER_COLOR[mk.type] ?? MARKER_FALLBACK,
+                          }}
+                          aria-hidden
+                        />
+                        {markLabel(mk.type, t)}
+                      </span>
+                      <b>
+                        {markText(mk, t)}
+                        {mk.mappedFromOtherSide ? " ↔" : ""}
+                      </b>
+                    </div>
+                  ))}
+                  {here.length > TIP_MARKS ? (
+                    <div className="faint">
+                      {t("还有 {n} 条更早的", { n: here.length - TIP_MARKS })}
+                    </div>
+                  ) : null}
+                  {umaHere.map((u, j) => (
+                    <div className="tp-tip__row" key={`u${j}`}>
+                      {t("UMA 结算")}
+                      <b>{umaText(u)}</b>
+                    </div>
+                  ))}
                   {lower ? <div className="faint">{lower}</div> : null}
                   {!x.running && x.partial ? (
                     <div className="faint">
@@ -465,6 +676,7 @@ export function KlineView({
               );
             }}
           />
+          {legend.length > 0 ? <ChartLegend items={legend} /> : null}
         </>
       )}
       <div className="note-strip" style={{ marginTop: "var(--s-3)" }}>
@@ -491,9 +703,50 @@ export function KlineView({
         </div>
         {hasOi ? (
           <div>
-            {t("未平仓量每小时读一次，只读成交最大的 500 个市场。")}
-            {k.negRisk
+            {m.oiDaily
+              ? t(
+                  "这个市场不在成交前 500，没有每小时的读数：未平仓量用的是每天 UTC 0 点后读的那一次，缺一天断开。",
+                )
+              : t("未平仓量每小时读一次，只读成交最大的 500 个市场。")}
+            {k.negRisk || (m.oiDaily && ov?.oiNegRisk)
               ? ` ${t("这是负风险盘，读数跟着价格动，只看形状。")}`
+              : ""}
+          </div>
+        ) : null}
+        {m.marks.length > 0 || m.uma.length > 0 ? (
+          <div>
+            {m.marks.length > 0
+              ? t(
+                  "蜡烛上的点是本站在这个市场上发的告警和拆单累计过档，价格换到 {o} 一侧（另一侧按 1−p，提示框里带 ↔）。",
+                  { o: o0 },
+                )
+              : ""}
+            {m.uma.length > 0
+              ? ` ${t(
+                  "竖虚线是本站查到的 UMA 结算进度变化，时刻是查到的那一轮，不是链上的时刻；只跟踪持仓榜前列的市场。",
+                )}`
+              : ""}
+          </div>
+        ) : null}
+        {ov && (m.tilt || m.holdings) ? (
+          <div>
+            {m.tilt
+              ? t(
+                  "分歧轨迹：两边都有聪明钱净买 ≥ {usd} 的时段里，近 {h} 小时单笔 ≥ {floor} 的成交中聪明钱按质量加权的净买押在 {o} 的占比，每 5 分钟一行，不在分歧里就断开，虚线是 50%；只留 {d} 天。",
+                  {
+                    usd: usdShort(ov.rules.tiltMinPerSideUsd),
+                    h: ov.rules.tiltWindowSec / 3600,
+                    floor: usdShort(ov.rules.tiltTradeFloorUsd),
+                    o: o0,
+                    d: ov.rules.tiltKeepDays,
+                  },
+                )
+              : ""}
+            {m.holdings
+              ? ` ${t(
+                  "聪明钱持仓是每天最后一张快照里 ≥ {n} 个池内钱包持有的那一边的市值，实线 {o0}、虚线 {o1}，缺一天断开。",
+                  { n: ov.rules.holdingsMinWallets, o0, o1 },
+                )}`
               : ""}
           </div>
         ) : null}
@@ -513,6 +766,20 @@ export function KlineView({
             "全是本站自己存的读数，打开就画，不打上游；只是展示，不进信号与战绩。",
           )}
         </div>
+        {k.marksCapped ? (
+          <div style={{ color: "var(--ww-warn)" }}>
+            {t("告警和拆单太多，只标了最新的 {n} 条。", {
+              n: k.marks.length,
+            })}
+          </div>
+        ) : null}
+        {k.overlay == null ? (
+          <div style={{ color: "var(--ww-warn)" }}>
+            {t(
+              "叠层（分歧轨迹、持仓、每天一读的未平仓量）没读出来，这里没画。",
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -461,10 +461,13 @@ export const DICT_MARKET: Record<string, string> = {
   "大单净流入（{tier}）": "Large-trade net flow ({tier})",
   "（流入 {a} · 流出 {b}）": " (in {a} · out {b})",
   "快照停在 {time}": "Snapshots stop at {time}",
-  "K 线，{iv}一根：{o} 的价格、成交{flow}{oi}。用左右方向键逐根查看。":
-    "Candles, one per {iv}: {o} price, volume{flow}{oi}. Use the left and right arrow keys to step through the candles.",
+  "K 线，{iv}一根：{o} 的价格、成交{lanes}{marks}。用左右方向键逐根查看。":
+    "Candles, one per {iv}: {o} price, volume{lanes}{marks}. Use the left and right arrow keys to step through the candles.",
   "、大单净流入": ", large-trade net flow",
   "、未平仓量": ", open interest",
+  "、分歧轨迹": ", split track",
+  "、聪明钱持仓": ", smart-money holdings",
+  "，蜡烛上标着本站告警": ", with this site's alerts marked on the candles",
   比上一次: "vs. previous",
   "开 / 收": "Open / close",
   "高 / 低": "High / low",
@@ -498,4 +501,33 @@ export const DICT_MARKET: Record<string, string> = {
     "The screen is narrow, so only the latest {n} candles are drawn.",
   "全是本站自己存的读数，打开就画，不打上游；只是展示，不进信号与战绩。":
     "All of this is readings this site stored itself, drawn on open with no upstream request; display only, never used for signals or the record.",
+  // K 线的告警、UMA 和叠层(图表化 V8 第二部分)
+  累计买入: "Accumulated buy",
+  "有人提议了 {o}，进挑战期": "{o} proposed, challenge period open",
+  "有人提议了结果，进挑战期": "Outcome proposed, challenge period open",
+  "结算为 {o}": "Settled as {o}",
+  "未平仓量（每天一读）": "Open interest (one reading a day)",
+  "分歧轨迹：聪明钱押 {o} 的占比": "Split track: smart money's share on {o}",
+  "聪明钱持仓（市值）": "Smart-money holdings (market value)",
+  "UMA 提议 / 结算": "UMA proposal / settlement",
+  "UMA 被质疑 / 投票": "UMA challenge / vote",
+  "聪明钱持仓 · {o}": "Smart-money holdings · {o}",
+  "分歧：押 {o}": "Split: on {o}",
+  "聪明钱持仓 {a} / {b}": "Smart-money holdings {a} / {b}",
+  "还有 {n} 条更早的": "{n} earlier",
+  "UMA 结算": "UMA settlement",
+  "这个市场不在成交前 500，没有每小时的读数：未平仓量用的是每天 UTC 0 点后读的那一次，缺一天断开。":
+    "This market is outside the 500 largest by volume, so there is no hourly reading: open interest is the one read each day just after 00:00 UTC, and the line breaks where a day is missing.",
+  "蜡烛上的点是本站在这个市场上发的告警和拆单累计过档，价格换到 {o} 一侧（另一侧按 1−p，提示框里带 ↔）。":
+    "The dots on the candles are this site's alerts on this market and accumulation tier crossings, placed at the {o} price (the other side mapped as 1−p, marked ↔ in the tooltip).",
+  "竖虚线是本站查到的 UMA 结算进度变化，时刻是查到的那一轮，不是链上的时刻；只跟踪持仓榜前列的市场。":
+    "A dashed vertical line is a change in UMA settlement progress as this site saw it, timed at the check that found it rather than on-chain; only markets near the top of the holdings board are tracked.",
+  "分歧轨迹：两边都有聪明钱净买 ≥ {usd} 的时段里，近 {h} 小时单笔 ≥ {floor} 的成交中聪明钱按质量加权的净买押在 {o} 的占比，每 5 分钟一行，不在分歧里就断开，虚线是 50%；只留 {d} 天。":
+    "Split track: while smart money has net buying of ≥ {usd} on both sides, the quality-weighted share of smart-money net buying on {o} among fills of ≥ {floor} each over the last {h} hours, one row every 5 minutes; the line breaks outside a split and the dashed line is 50%. Kept for {d} days.",
+  "聪明钱持仓是每天最后一张快照里 ≥ {n} 个池内钱包持有的那一边的市值，实线 {o0}、虚线 {o1}，缺一天断开。":
+    "Smart-money holdings are the market value of a side held by ≥ {n} pool wallets in each day's last snapshot: solid {o0}, dashed {o1}; the line breaks where a day is missing.",
+  "告警和拆单太多，只标了最新的 {n} 条。":
+    "Too many alerts and accumulation crossings: only the latest {n} are marked.",
+  "叠层（分歧轨迹、持仓、每天一读的未平仓量）没读出来，这里没画。":
+    "The overlays (split track, holdings, daily open interest) could not be read, so they are not drawn.",
 };
