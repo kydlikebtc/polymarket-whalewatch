@@ -372,12 +372,16 @@ export const DICT_DOCS: Record<string, string> = {
     "The “Moves” view compares each snapshot with the previous one and lists opens, adds, trims and exits of $1,000 or more.",
   "排名前 50 的市场标出 UMA 结算进度：挑战期、被质疑、UMA 投票、链上已结算。":
     "The top 50 markets show their UMA resolution progress: challenge window, challenged, UMA vote, resolved on-chain.",
+  "最上面的聪明钱仓位地图把整张快照画成方块树图：面积是市值，颜色是浮盈亏 %，按品类或按钱包分组。":
+    "The smart-money position map at the top draws the whole snapshot as a treemap: area is value, color is unrealized P&L %, grouped by category or by wallet.",
   "在「按市场」视图里，用「持有时长」筛「刚建仓」（这一边的钱包都在 7 天内首次建仓）或「拿了很久」（都已拿了 30 天以上），用「最少钱包」筛 ≥1 / 2 / 3 个，也可以按市场名搜索。":
     "In the “By market” view, use “Duration” to filter for “Just entered” (every wallet on that side first entered within 7 days) or “Held for long” (all have held for over 30 days), use “Min wallets” for ≥1 / 2 / 3, or search by market name.",
   "「结算进度」选「结算中」，只看正在挑战期或有争议的市场。":
     "Set “Resolution” to “Resolving” to see only markets in the challenge window or under dispute.",
   "点一行展开，看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作。":
     "Click a row to see each wallet's value, average price, unrealized P/L, first entry and latest move.",
+  "仓位地图右上角切按品类或按钱包，点一块在新标签页打开市场卡。":
+    "Switch the position map between by category and by wallet at its top right; click a tile to open the market card in a new tab.",
   "切到「按仓位」视图，用「金额」选下限（≥$1k / ≥$10k / ≥$50k / ≥$100k），用「持有时长」筛刚建仓或拿了很久的仓，点表头排序；顶上的筛选条可以只看一个品类或自选市场。":
     "Switch to the “By position” view, pick a floor with “Amount” (≥$1k / ≥$10k / ≥$50k / ≥$100k), use “Duration” for just-entered or long-held positions, and click a column header to sort; the filter bar at the top can narrow it to one category or to your watchlist.",
   "切到「变动」视图，按动作（新开 / 加仓 / 减仓 / 清仓）、时间（24 小时 / 7 天 / 30 天）和金额筛选，看谁刚动了。":

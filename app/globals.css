@@ -6527,3 +6527,28 @@ button.heat__group-head:focus-visible {
     margin-bottom: var(--s-4);
   }
 }
+
+/* 持仓榜最上面的聪明钱仓位地图(图表化 V24,app/holdings/HoldingsMap.tsx):热力图页的
+   分组方块树图(.heat--grouped),高度比热力图页矮一截,手机上再矮一点。 */
+.hold-map {
+  margin-bottom: var(--s-4);
+}
+.hold-map .heat {
+  min-height: 460px;
+}
+@media (max-width: 1099px) {
+  .hold-map .heat {
+    min-height: 400px;
+  }
+}
+@media (max-width: 640px) {
+  .hold-map .heat {
+    min-height: 360px;
+  }
+}
+.hold-map__box {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}

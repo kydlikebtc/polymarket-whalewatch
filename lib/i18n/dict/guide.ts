@@ -301,10 +301,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "A wallet counts once per market: a position under $1,000 in both cost and value does not count; a wallet holding both sides whose larger side is under 2× the smaller one is a hedge, counts on neither side and is listed separately in the expanded row.",
   "排序先看人数、再看金额；金额每个钱包最多计 $100k，一个大户撑不起一个市场。":
     "Ranking goes by wallet count first, then value; value counts at most $100k per wallet, so one whale cannot carry a market.",
+  "聪明钱仓位地图（「按市场」视图最上面）：同一张快照画成方块树图，一块是一个市场的一边，面积是聪明钱在这一边的市值，颜色是浮盈亏 %（绿赚红亏，到 ±50% 封顶），按品类分组；也可以切到按钱包，一组是一个钱包，一块是它的一个仓。":
+    "Smart-money position map (at the top of the By market view): the same snapshot drawn as a treemap, one tile per side of a market, its area the smart money's value on that side and its color the unrealized P&L % (green gains, red losses, capped at ±50%), grouped by category; switch to by wallet for one group per wallet and one tile per position.",
   "「刚建仓」筛这一边钱包都是 7 天内首次建仓的市场，「拿了很久」筛都已拿了 30 天以上的；最少钱包可选 ≥1 / ≥2 / ≥3 个，也可以按市场名搜索。":
     '"Just entered" keeps markets where every wallet on a side first bought within 7 days; "Held for long" keeps those where every wallet has held for 30 days or more. Minimum wallets can be ≥1 / ≥2 / ≥3, and markets can be searched by name.',
   "行展开看每个钱包的市值、均价、浮盈亏、首次建仓和最近动作；点地址进钱包档案。":
     "Expand a row for each wallet's value, average entry, unrealized P&L, first entry and latest activity; click an address for the wallet dossier.",
+  "仓位地图右上角切「按品类」或「按钱包」；鼠标停在一块上看全名、市值和浮盈亏，点一块在新标签页打开市场卡，按钱包时点组的标题打开钱包档案。地图画整张快照，不跟持有时长、最少钱包、结算进度和搜索走。":
+    "Switch the position map between “By category” and “By wallet” at its top right; hover a tile for the full name, value and unrealized P&L, click it to open the market card in a new tab, and by wallet click a group's heading to open the wallet dossier. The map draws the whole snapshot and does not follow the holding time, minimum wallets, settlement or search.",
   "「按仓位」视图不加起来：每个钱包在每个市场每一边的仓一行（钱包、市场、方向、市值、均价、现价、浮盈亏、持有时长），默认市值大的在前，每一列都能排序。金额下限可选 ≥$1k / ≥$10k / ≥$50k / ≥$100k（成本和现值取大的），也能按持有时长、品类、自选和搜索词筛；两边都有仓的写着另一边多少，差不到 2 倍的标「对冲」。":
     "The By position view does not add anything up: each wallet's position on each side of each market is a row (wallet, market, side, value, average price, current price, unrealized P&L, holding time), largest value first, and every column sorts. The amount floor can be ≥$1k / ≥$10k / ≥$50k / ≥$100k (the larger of cost and value), and rows filter by holding time, category, watchlist and search; a wallet holding both sides shows how much is on the other side, and one within 2× is marked Hedge.",
   "「变动」页看谁刚动了：每张快照和每个钱包的上一份比，列出 $1,000 以上的新开、加仓、减仓、清仓，可以按动作、时间、金额筛。":

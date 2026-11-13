@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Smart-money position map on /holdings (「聪明钱仓位地图」)
+
+Item V24 of the charting plan, the counterpart of an exchange's liquidation heat map.
+
+- **A grouped treemap at the top of the by-market view**: one tile per side of a market, its area the smart money's
+  current value there and its colour the unrealized P&L % (green gains, red losses, capped at ±50%), grouped by
+  category. Switch to by wallet for the 12 wallets holding the most, each with its largest positions; a tile opens
+  the market card and a wallet heading the dossier.
+- It draws the whole latest snapshot, not the page's filters. `/api/holdings` gains `map` (site only). Display only.
+
 ### 2026-11-13 — Wallet map on /whales (「钱包分布」)
 
 Item V22 of the charting plan.
