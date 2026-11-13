@@ -1043,6 +1043,8 @@ export const DICT_DOCS: Record<string, string> = {
     "“Site-wide buys and sells”: mirrored bars with buys going up and sells going down, one per hour or per day, switchable between the large-trade, smart-money and fresh-wallet layers; the line underneath is the running net buying over the range.",
   "「按品类」和市场表：各品类、各市场的大单买卖和净流；市场表切到「多空比」看聪明钱、大单和前 100 名持有人在两边各占多少。":
     "“By category” and the market table: large trades and net flow by category and by market; switch the market table to “Long/short” to see how smart money, large trades and the top 100 holders split between the two sides.",
+  "页尾「大单每天净买入 · 按品类」：近 30 天每天各品类的大单净买入，正的往上堆、负的往下堆。":
+    "At the bottom, “Daily large-trade net buying by category”: each category's large-trade net buying per day over the last 30 days, positive stacked up and negative stacked down.",
   "用顶栏下面筛选条里的「时间窗」选看多久：1 小时、4 小时、24 小时、7 天；「最小金额」选大单从 $2,000、$10,000 还是 $50,000 起。":
     "Use “Window” on the filter bar under the top bar to pick the span: 1 hour, 4 hours, 24 hours or 7 days; use “Minimum size” to start large trades at $2,000, $10,000 or $50,000.",
   "在走势图上面选看哪一层、看多久；鼠标放在图上逐段看买入和卖出。":

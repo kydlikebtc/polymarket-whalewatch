@@ -105,6 +105,7 @@ describe("GET /api/flow", () => {
       hourly: null,
       daily: null,
       markets: [],
+      cats: null,
     });
   });
 
@@ -126,6 +127,15 @@ describe("GET /api/flow", () => {
       body.markets.map((m: { conditionId: string }) => m.conditionId),
     ).toEqual([cid(1), cid(2)]);
     expect(body.markets[0].whale).toEqual([20_000, 0, 0, 0, 1]);
+    // 页尾按品类的每天净流:跟着最小金额,不跟时间窗;这两个市场的事件没有品类,都在「其他」。
+    expect(body.cats).toMatchObject({
+      minUsd: 10_000,
+      keys: [null],
+      t0: Date.UTC(2026, 10, 11) / 1000,
+      net: [[40_000]],
+      hours: [1],
+      end: H13 + 3600,
+    });
   });
 
   it("30 秒内同一组参数用缓存;换一组参数是另一份", async () => {

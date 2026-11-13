@@ -467,6 +467,51 @@ describe("stack 格", () => {
   });
 });
 
+describe("stack 格 signed", () => {
+  it("正的从 0 往上堆、负的从 0 往下堆;同一边第二截让出 1px;全没读数的段不画", () => {
+    const g = timePanesGeometry(
+      0,
+      100,
+      slotsOf(3),
+      [
+        {
+          kind: "stack",
+          h: 100,
+          shape: "bars",
+          signed: true,
+          series: [
+            { values: [30, -20, null], color: "a" },
+            { values: [10, -20, null], color: "b" },
+            { values: [-10, 0, null], color: "c" },
+          ],
+        },
+      ],
+      L,
+    );
+    const p = g.panes[0];
+    expect(p.domain.lo).toBeLessThanOrEqual(-40);
+    expect(p.domain.hi).toBeGreaterThanOrEqual(40);
+    expect(p.stacks.map((b) => b.i)).toEqual([0, 1]);
+    const zy = p.zeroY as number;
+    expect(zy).toBeGreaterThan(p.top);
+    expect(zy).toBeLessThan(p.bottom);
+    const [a0, b0, c0] = p.stacks[0].segs;
+    // 第一截贴着 0 往上,第二截叠在它上面,中间 1px 缝。
+    expect(a0.y + a0.h).toBeCloseTo(zy, 0);
+    expect(b0.y + b0.h).toBeCloseTo(a0.y - 1, 0);
+    // 负的从 0 往下。
+    expect(c0.y).toBeCloseTo(zy, 0);
+    expect(c0.h).toBeGreaterThan(0);
+    // 第二段两截都往下,读到 0 的那一层没有高度。
+    const [a1, b1, c1] = p.stacks[1].segs;
+    expect(a1.y).toBeCloseTo(zy, 0);
+    expect(b1.y).toBeCloseTo(a1.y + a1.h + 1, 0);
+    expect(c1.h).toBe(0);
+    // 往上 40 和往下 40 一样长。
+    expect(a1.h + b1.h + 1).toBeCloseTo(a0.h + b0.h + 1, 0);
+  });
+});
+
 describe("candles 格", () => {
   it("实体从开到收,影线从低到高;收高是绿、收低是红、一样是灰", () => {
     const g = timePanesGeometry(

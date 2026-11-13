@@ -6,6 +6,7 @@ import {
   FLOW_MARKET_SHORT,
   FLOW_MID_USD,
 } from "./flowBuckets";
+import type { FlowCatDaily } from "./flowCatDaily";
 import { FLOW_PAGE_HOURLY_DAYS, FLOW_PAGE_STALE_SEC } from "./flowRules";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import { readBoardSmart, type BoardSmart } from "./marketsBoard";
@@ -151,6 +152,9 @@ export interface FlowBoard {
   markets: FlowMarketRow[];
   others: { unlisted: FlowGroup; outside: FlowGroup; short: FlowGroup };
 }
+
+/** /api/flow 的响应:资金流向页再加页尾按品类的每天净流(路由另缓存,lib/flowCatDaily.ts)。 */
+export type FlowResponse = FlowBoard & { cats: FlowCatDaily | null };
 
 export interface FlowBoardOptions {
   win?: FilterWindow;

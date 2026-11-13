@@ -995,6 +995,14 @@ the one upstream read on the page, on demand per row through the market card's h
 most); its ETag leaves out the time of the read, so the page's 60-second polls get 304s between recomputations of
 the buckets. Display and research data only: nothing here writes alerts or reaches the score, the signals or a push.
 
+`lib/flowCatDaily.ts` adds the page's last panel, daily large-trade net buying by category, to the same response as
+`cats`: `series_flow_1h` over the last 30 UTC days, buckets from the chosen minimum up to 3, whole hours only, summed
+per day and market first and then joined to `series_market.event_slug` → `event_category` (no row, no category);
+the 4 categories with the most buying and selling over those days get a layer each and everything else, including
+ids 0 and −1, is the null layer, so the layers add up to the site at that size. Each day carries how many hours were
+read; a day with none is null. The route caches it 10 minutes per minimum size and newest whole hour, apart from
+the 30-second board cache, because it is the heaviest read on the page.
+
 `wipeoutBoard.ts` (2026-11-11) is the read layer of `/wipeouts`, the settlement wipe-out page (G26 of the plan), the
 nearest thing a prediction market has to an exchange's liquidations: it reads only the record `settleWipeout.ts`
 keeps, no upstream. It takes the site filter's window (1, 4 or 24 hours, 7 days; the route answers 400 to anything

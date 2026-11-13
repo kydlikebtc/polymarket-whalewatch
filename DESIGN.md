@@ -314,9 +314,10 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
 - **`TimePanes`** (`TimePanes.tsx`, geometry in `timePanesGeometry.ts`) stacks panes of six kinds on one time
   axis: `line` (one or more lines with their own timestamps, an optional dashed reference line, direct labels at the
   right end that move apart when they would touch and are dropped when they would take more than 30% of the width),
-  `bars`, `diverging`, `updown` (two bars per period from one zero line, buys up in the up colour and
-  sells down in the down colour, on one scale), `stack` (areas or bars in series colors, optionally as shares of 100%, separated by a 1px line
-  of the card color) and `candles` (open, high, low and close per period). Each pane has its own height, a smaller
+  `bars`, `diverging`, `updown` (two bars per period from one zero line, buys up in the up colour and sells down in
+  the down colour, on one scale), `stack` (areas or bars in series colors, optionally as shares of 100%, separated by
+  a 1px line of the card color; `signed` bars stack positive values up and negative values down from a drawn zero
+  line, in the same series order) and `candles` (open, high, low and close per period). Each pane has its own height, a smaller
   one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
   dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
   one.
@@ -814,6 +815,13 @@ chart is `TimePanes`: an `updown` pane over a `line` pane.
   not the chart, which has its own control; 最小金额 sets the large-trade layer everywhere, the chart included, but
   not the two overlays, which always count fills of $2,000 or more; 品类 and 只看自选 narrow the market table only.
   The caveat on the bar says all of this.
+- **Daily net buying by category closes the page.** Under the market table, a `Panel` (大单每天净买入 · 按品类, with the
+  minimum size) draws the last 30 UTC days as signed stacked bars (`FlowCatDailyPanel.tsx`): the 4 categories with
+  the most large-trade buying and selling over those days in series colours 1–4 and grey 其他 for the rest, each
+  layer that day's buys minus sells. The legend gives each layer's total over the days with the sum as its note; a
+  day with an hour not read in full is lighter (the note says so), a day with none read is a grey gap, and the
+  tooltip lists every layer, the day's total and, on a lighter day, how many of its 24 hours were read. It follows
+  最小金额 only.
 - **Empty says so.** With no hour read in full, the figures print `—` with 还没有读全的小时 and the chart and the
   market table say what they are waiting for; the 多空比 view still lists the holdings.
 

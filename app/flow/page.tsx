@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FlowBoard, FlowSums } from "../../lib/flowBoard";
+import type { FlowResponse, FlowSums } from "../../lib/flowBoard";
 import { FLOW_LAYER_FLOOR_USD } from "../../lib/flowRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { SplitKey } from "../charts/Bars";
@@ -32,6 +32,7 @@ import {
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { useWatchlist } from "../watchlist";
 import { FlowCategoryPanel } from "./FlowCategoryPanel";
+import { FlowCatDailyPanel } from "./FlowCatDailyPanel";
 import { FlowChart } from "./FlowChart";
 import {
   categoryOptions,
@@ -99,7 +100,7 @@ function balanceText(s: FlowSums, t: T): string {
 export default function FlowPage() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
-  const [board, setBoard] = useState<FlowBoard | null>(null);
+  const [board, setBoard] = useState<FlowResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -126,7 +127,7 @@ export default function FlowPage() {
     setLoading(true);
     try {
       const res = await fetch(url);
-      const j = (await res.json()) as FlowBoard & { error?: string };
+      const j = (await res.json()) as FlowResponse & { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (mine !== seq.current) return;
       setBoard(j);
@@ -1066,6 +1067,8 @@ export default function FlowPage() {
                 </div>
               }
             />
+
+            <FlowCatDailyPanel cats={board.cats ?? null} locale={locale} />
           </>
         ) : null}
       </main>
