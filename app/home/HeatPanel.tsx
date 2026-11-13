@@ -88,6 +88,7 @@ export function HeatPanel({
 
   return (
     <Panel
+      actions
       title={t("市场热力图")}
       className={className ? `ov-panel--heat ${className}` : "ov-panel--heat"}
       busy={busy}

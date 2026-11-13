@@ -117,6 +117,7 @@ export function FlowCatDailyPanel({
 
   return (
     <Panel
+      actions
       title={title}
       className="fl-cat-daily"
       caveat={caveat}

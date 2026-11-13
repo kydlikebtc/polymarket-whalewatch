@@ -398,6 +398,7 @@ export function VolumePanel({
   return (
     <div className="vol-panel">
       <Panel
+        actions
         title={title}
         caveat={<VolumeCaveat scope={scope} />}
         tools={

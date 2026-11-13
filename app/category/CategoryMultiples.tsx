@@ -133,6 +133,7 @@ export function CategoryMultiples({
 
   return (
     <Panel
+      actions
       title={title}
       className="cat-mult"
       caveat={caveat}

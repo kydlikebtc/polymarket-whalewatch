@@ -77,6 +77,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The blue tag in front of each feed item opens the full page for that type (Live Alerts, Consensus / Disagreement, Smart-money holdings, Combo radar, Accumulation, Discovery). You can turn on a sound that plays when a new action arrives.",
   "每块标题旁边的「口径」点开是这一块的算法和限制。页面每 60 秒自己刷新，动作流每 30 秒一次。手机上只留指标条、全站走势、异动榜、动作流和总表。":
     'The "Definitions" chip beside each panel title opens how that panel is calculated and what its limits are. The page refreshes itself every 60 seconds and the feed every 30. On a phone only the figures strip, the site-wide trend, Movers, the feed and the table are shown.',
+  "画着图的面板，标题条最右边有几个小按钮：下载 PNG（图底下带 WhaleWatch 署名、网址和导出时刻，方便转发）、全屏（再点一下或按 Esc 退出），有嵌入卡的图（全站未平仓量）还有复制嵌入代码。全站的图都一样。":
+    "Panels with a chart have a few small buttons at the far right of their title bar: download PNG (with a WhaleWatch credit, the address and the export time under the chart, ready to share), full screen (click again or press Esc to leave), and for charts with an embed card (open interest, site-wide) copy embed code. Every chart on the site works the same way.",
   "原来的首页（大单扫描器）搬到了「大单流」：带着筛选参数的老链接会自动转过去，打开的还是同一张表。":
     "The former home page (the large-trade scanner) moved to Large trades: old links that carry filter parameters are forwarded automatically and open the same table.",
   "口径：全站未平仓量是 Polymarket 给的全站读数；别的合计只算最近一轮行情快照里成交最大的 1,000 个市场，当天已经收盘的市场不在里面，所以比 Polymarket 全站的数小。":

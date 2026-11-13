@@ -159,6 +159,7 @@ export function YieldCurve({
 
   return (
     <Panel
+      actions
       title={t("尾盘收益曲线")}
       className="yd-curve"
       caveat={caveat}

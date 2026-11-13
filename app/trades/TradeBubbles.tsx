@@ -193,6 +193,7 @@ export function TradeBubbles({
 
   return (
     <Panel
+      actions
       title={t("大单气泡带")}
       className="scan-bubbles"
       caveat={caveat}

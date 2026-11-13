@@ -1,6 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { PanelActions } from "../charts/PanelActions";
+import type { PanelEmbed } from "../charts/panelExport";
 import { useLang } from "../i18n";
 import { CaveatChip } from "../ui";
 
@@ -11,6 +13,9 @@ import { CaveatChip } from "../ui";
 // 口径放在标题旁边的口径标签里(点开才展开),不常驻在卡底:一屏上有五块面板,每块底下
 // 都压一段说明的话,数就被挤到第二屏去了。卡底那一条只留给「现在这一块缺了什么」
 // (快照没读完、没有可比的读数、还有更早的没列出来)和图例。
+//
+// 画着图的面板给 actions(图表化 V5):标题条最右边多三个小按钮,下载 PNG、全屏、复制嵌入
+// 代码(给了 embed 才有),在 ../charts/PanelActions.tsx。列表、表格那种面板不给。
 export function Panel({
   title,
   caveat,
@@ -18,6 +23,7 @@ export function Panel({
   note,
   className,
   busy,
+  actions,
   children,
 }: {
   title: string;
@@ -30,11 +36,15 @@ export function Panel({
   className?: string;
   /** 里面还是上一组筛选的数,新的在路上:内容调暗,别让人当成新的读。 */
   busy?: boolean;
+  /** 这是一张图:标题条上放下载 PNG、全屏(和有嵌入卡时的复制嵌入代码)。 */
+  actions?: boolean | { embed: PanelEmbed };
   children: ReactNode;
 }) {
   const { t } = useLang();
+  const self = useRef<HTMLElement | null>(null);
   return (
     <section
+      ref={self}
       className={
         className ? `ds-card ov-panel ${className}` : "ds-card ov-panel"
       }
@@ -43,7 +53,18 @@ export function Panel({
       <header className="card-bar ov-panel__bar">
         <h2 className="ov-panel__title">{title}</h2>
         {caveat ? <CaveatChip label={t("口径")}>{caveat}</CaveatChip> : null}
-        {tools ? <div className="ov-panel__tools">{tools}</div> : null}
+        {tools || actions ? (
+          <div className="ov-panel__tools">
+            {tools}
+            {actions ? (
+              <PanelActions
+                target={self}
+                title={title}
+                embed={typeof actions === "object" ? actions.embed : undefined}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </header>
       <div className="ov-panel__body">{children}</div>
       {note ? <div className="note-strip ov-panel__note">{note}</div> : null}

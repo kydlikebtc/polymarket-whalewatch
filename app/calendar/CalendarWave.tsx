@@ -116,6 +116,7 @@ export function CalendarWave({
 
   return (
     <Panel
+      actions
       title={t("结算潮")}
       className="cal-wave"
       caveat={caveat}

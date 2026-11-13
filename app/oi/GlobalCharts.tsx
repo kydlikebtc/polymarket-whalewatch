@@ -5,6 +5,7 @@ import type { OiCol, OiGlobal } from "../../lib/oiBoard";
 import type { OiChartRange } from "../../lib/oiRules";
 import { LevelChart } from "../charts/LevelChart";
 import { pctChange, signedUsdShort, usdShort } from "../format";
+import type { PanelEmbed } from "../charts/panelExport";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
 import { Segmented } from "../ui";
@@ -35,6 +36,14 @@ function signedPctText(f: number | null): string {
   return f == null ? "" : pctChange(f);
 }
 
+/** 全站未平仓量的嵌入卡(G31),和页底「把这张图嵌到别的网站」同一段代码。 */
+const OI_EMBED: PanelEmbed = {
+  path: "/embed/oi",
+  title: "WhaleWatch · Polymarket open interest",
+  width: 600,
+  height: 400,
+};
+
 function OneChart({
   g,
   col,
@@ -44,6 +53,7 @@ function OneChart({
   nowSec,
   locale,
   tz,
+  embed,
 }: {
   g: OiGlobal;
   col: OiCol;
@@ -53,6 +63,8 @@ function OneChart({
   nowSec: number;
   locale: string;
   tz: string | null;
+  /** 站里有对应嵌入卡的(全站未平仓量 → /embed/oi):标题条上多一个复制嵌入代码。 */
+  embed?: PanelEmbed;
 }) {
   const { t } = useLang();
   const s = chartSummary(model);
@@ -109,6 +121,7 @@ function OneChart({
     <Panel
       title={title}
       caveat={caveat}
+      actions={embed ? { embed } : true}
       note={
         (hasLine || hasBars) && (note || tzNote) ? (
           <>
@@ -300,6 +313,7 @@ export function GlobalCharts({
           col="oi"
           model={oi}
           title={t("全站未平仓量")}
+          embed={OI_EMBED}
           nowSec={nowSec}
           locale={locale}
           tz={tz}

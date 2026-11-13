@@ -251,6 +251,7 @@ export function FlowChart({
         {tools}
       </div>
       <Panel
+        actions
         title={title}
         caveat={caveat}
         note={

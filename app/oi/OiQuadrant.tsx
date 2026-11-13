@@ -177,6 +177,7 @@ export function OiQuadrant({
 
   return (
     <Panel
+      actions
       title={t("价格变化 × 未平仓量变化")}
       className="oi-quad"
       caveat={caveat}

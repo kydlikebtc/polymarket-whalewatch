@@ -562,6 +562,7 @@ export default function HeatmapPage() {
             ) : null}
 
             <Panel
+              actions
               title={t("市场热力图")}
               className="ov-panel--heat hm-panel hm-panel--map"
               busy={mapBusy && tiles.length > 0}
@@ -693,6 +694,7 @@ export default function HeatmapPage() {
             </Panel>
 
             <Panel
+              actions
               title={
                 filter.cat == null
                   ? t("品类 × 时间")

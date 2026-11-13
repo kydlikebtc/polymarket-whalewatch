@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { embedSnippet } from "./charts/panelExport";
 import { useLang } from "./i18n";
 import { CopyButton } from "./ui";
 
@@ -28,7 +29,7 @@ export function EmbedSnippet({
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
   if (!origin) return null;
-  const snippet = `<iframe src="${origin}${path}" width="${width}" height="${height}" style="border:0;max-width:100%" loading="lazy" title="${title}"></iframe>`;
+  const snippet = embedSnippet(origin, { path, title, width, height });
   return (
     <details className="ds-card embed-box">
       <summary>{summary}</summary>

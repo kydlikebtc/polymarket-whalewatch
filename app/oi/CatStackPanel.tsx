@@ -186,6 +186,7 @@ export function CatStackPanel({
 
   return (
     <Panel
+      actions
       title={t("全站未平仓量 · 按品类")}
       className="oi-cat-stack"
       caveat={caveat}

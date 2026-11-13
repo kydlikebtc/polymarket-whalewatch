@@ -263,6 +263,7 @@ export function SiteTrendPanel({ locale }: { locale: string }) {
 
   return (
     <Panel
+      actions
       title={t("全站走势")}
       className="ov-panel--trend"
       tools={tools}
