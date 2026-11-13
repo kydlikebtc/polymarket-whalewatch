@@ -3,6 +3,7 @@ import { sweepSlot, SWEEP_STEP_SEC } from "./marketSnapshot";
 import { BOARD_OI_FRESH_SEC } from "./marketsBoard";
 import {
   OI_PAGE_HOURLY_DAYS,
+  OI_PAGE_PATH_HOURS,
   OI_PAGE_RECENT_HOURS,
   OI_PAGE_REF_TOLERANCE_SEC,
   OI_PAGE_VOLUME_TOLERANCE_SEC,
@@ -32,6 +33,9 @@ import { GLOBAL_STALE_AFTER_SEC, OI_STALE_AFTER_SEC } from "./seriesStatus";
 //     一头在最新读数那一刻、一头在 N 小时前,各取 OI_PAGE_VOLUME_TOLERANCE_SEC 以内最近的
 //     一轮;缺一头,或者后一头比前一头小(上游改过数),是 null。
 //   页面拿这两个数照 /pulse 那四种读法(lib/oiRules.ts 的 oiReading)判新钱还是换手。
+//   - 近 24 小时的小走势(图表化 V4,表里那一列):读数所在小时往回 OI_PAGE_PATH_HOURS 个整点
+//     各一格,是那根小时线上的读数,最后一格是最新读数;没读到的整点是 null(画成断开),本站
+//     开始读这个市场以前的整点不给。只画形状,所以写成相对最新读数的万分比(整数)。
 //   负风险市场(market_latest.neg_risk = 1)的读数跟着价格动,不列,只数个数和读数合计;
 //   短周期盘不在逐小时那条循环里。
 //
@@ -107,6 +111,12 @@ export interface OiMarketRow {
    * 这一段的成交]。没有是 null。
    */
   win: [number | null, number | null][];
+  /**
+   * 近 24 小时的小走势:相对最新读数的万分比,path[0] 落在第 pathFrom 格(一共
+   * OI_PAGE_PATH_HOURS + 1 格,最后一格是最新读数,是 0);不到两个点是 null。
+   */
+  pathFrom: number;
+  path: (number | null)[] | null;
 }
 
 export interface OiBoard {
@@ -295,6 +305,33 @@ const VOLUME_OFFSETS = (() => {
   return out;
 })();
 
+/**
+ * 一个市场近 24 小时的小走势:bars 是读数所在小时(hour)以前 OI_PAGE_PATH_HOURS 个整点的小时线,
+ * latest 是最新读数(落在最后一格)。相对 latest 的万分比;不到两个点、latest 不是正数是 null。
+ */
+export function oiPath(
+  bars: readonly { ts: number; oi: number }[],
+  hour: number,
+  latest: number,
+): { from: number; points: (number | null)[] } | null {
+  if (!(latest > 0)) return null;
+  const first = hour - OI_PAGE_PATH_HOURS * HOUR_SEC;
+  const vals: (number | null)[] = new Array(OI_PAGE_PATH_HOURS + 1).fill(null);
+  for (const b of bars) {
+    const i = (b.ts - first) / HOUR_SEC;
+    if (Number.isInteger(i) && i >= 0 && i < OI_PAGE_PATH_HOURS) vals[i] = b.oi;
+  }
+  vals[OI_PAGE_PATH_HOURS] = latest;
+  const from = vals.findIndex((v) => v != null);
+  if (from >= OI_PAGE_PATH_HOURS) return null;
+  return {
+    from,
+    points: vals
+      .slice(from)
+      .map((v) => (v == null ? null : Math.round((v / latest - 1) * 10_000))),
+  };
+}
+
 export function readOiMarkets(
   db: DB,
   nowSec: number,
@@ -318,6 +355,10 @@ export function readOiMarkets(
 
   const bar = db.prepare(
     "SELECT oi FROM series_market_1h WHERE market_id = ? AND ts = ?",
+  );
+  const pathBars = db.prepare(
+    `SELECT ts, oi FROM series_market_1h
+      WHERE market_id = ? AND ts >= ? AND ts < ? AND oi IS NOT NULL`,
   );
   const vol5m = db.prepare(
     "SELECT vol FROM series_market_5m WHERE ts = ? AND market_id = ?",
@@ -357,6 +398,14 @@ export function readOiMarkets(
         return [ref?.oi ?? null, vol];
       },
     );
+    const path = oiPath(
+      pathBars.all(r.market_id, hour - OI_PAGE_PATH_HOURS * HOUR_SEC, hour) as {
+        ts: number;
+        oi: number;
+      }[],
+      hour,
+      r.oi,
+    );
     markets.push({
       conditionId: r.condition_id,
       slug: r.slug,
@@ -371,6 +420,8 @@ export function readOiMarkets(
       oi: Math.round(r.oi),
       oiAt: r.oi_at,
       win,
+      pathFrom: path?.from ?? 0,
+      path: path?.points ?? null,
     });
   }
   negRisk.oi = Math.round(negRisk.oi);

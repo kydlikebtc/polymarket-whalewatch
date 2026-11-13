@@ -1,6 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { amountPct, dumbbellLayout, maxAbsOf, signedBar } from "./barGeometry";
+import {
+  amountPct,
+  dumbbellLayout,
+  maxAbsOf,
+  sharePct,
+  signedBar,
+  splitParts,
+} from "./barGeometry";
 
 // 横条一族(图表化 V1,2026-11-13)。几何在 ./barGeometry.ts(有测试);都是 HTML 的块按百分比
 // 摆,放进表格单元格和窄卡片也跟着变,不用量宽度。样式在 globals.css 的「横条一族」。
@@ -10,21 +17,34 @@ import { amountPct, dumbbellLayout, maxAbsOf, signedBar } from "./barGeometry";
 //   - BarList:横条榜。一行一个名字、一根条、一个数;amount 是灰条,signed 是正负条。
 //   - Dumbbell:每行两个点(两个来源的同一个读数)连一段,线越长差得越多。两个点是身份
 //     (--ww-series-1、-2),不是涨跌。
+//   - ShareBar(V4):0–1 的份额或概率(灰),刻度固定;mid 在 50% 处留一道缺口。
+//   - SplitBar(V4):两边各占多少。outcome 是两个结果(身份色 1、2:第一个结果、第二个结果),
+//     trade 是买和卖(绿、红,和大单买卖柱同一个意思)。
 //
+// 金额条和正负条的 partial 是「只读到一部分,是下限」:画浅(PARTIAL_OPACITY),和图里一样。
 // 条都是 aria-hidden:数就写在旁边,读屏读数,不读条。
+
+/** 读到了、不是 0 的条最短几像素:表格里的条只有 70–100px 宽,1% 不到一像素看不出来。 */
+const MIN_PX = 3;
 
 export function AmountBar({
   value,
   max,
+  partial,
 }: {
   value: number | null | undefined;
   max: number;
+  partial?: boolean;
 }) {
   const pct = amountPct(value, max);
   if (pct == null) return null;
   return (
-    <span className="cell-bar" aria-hidden>
-      <span style={{ width: `${pct}%` }} />
+    <span
+      className="cell-bar"
+      data-partial={partial ? "1" : undefined}
+      aria-hidden
+    >
+      <span style={{ width: `${pct}%`, minWidth: pct > 0 ? MIN_PX : 0 }} />
     </span>
   );
 }
@@ -32,24 +52,117 @@ export function AmountBar({
 export function SignedBar({
   value,
   maxAbs,
+  partial,
 }: {
   value: number | null | undefined;
   maxAbs: number;
+  partial?: boolean;
 }) {
   const b = signedBar(value, maxAbs);
   if (!b) return null;
   return (
-    <span className="cell-dbar" aria-hidden>
+    <span
+      className="cell-dbar"
+      data-partial={partial ? "1" : undefined}
+      aria-hidden
+    >
       {b.sign === 0 ? (
         <span className="cell-dbar__zero" />
       ) : (
         <span
           className="cell-dbar__fill"
           data-sign={b.sign > 0 ? "up" : "down"}
-          style={{ left: `${b.left}%`, width: `${b.width}%` }}
+          // 从中线往外长:正的贴着中线的左沿,负的贴着中线的右沿,最短 MIN_PX 也是往外长。
+          style={
+            b.sign > 0
+              ? { left: "50%", width: `${b.width}%`, minWidth: MIN_PX }
+              : { right: "50%", width: `${b.width}%`, minWidth: MIN_PX }
+          }
         />
       )}
     </span>
+  );
+}
+
+export function ShareBar({
+  value,
+  mid,
+}: {
+  /** 0–1。 */
+  value: number | null | undefined;
+  /** 在 50% 处留一道缺口(过半有意义的时候:概率、胜率)。 */
+  mid?: boolean;
+}) {
+  const pct = sharePct(value);
+  if (pct == null) return null;
+  return (
+    <span className="cell-bar" data-mid={mid ? "1" : undefined} aria-hidden>
+      <span style={{ width: `${pct}%`, minWidth: pct > 0 ? MIN_PX : 0 }} />
+    </span>
+  );
+}
+
+export function SplitBar({
+  a,
+  b,
+  tone = "outcome",
+}: {
+  a: number | null | undefined;
+  b: number | null | undefined;
+  tone?: "outcome" | "trade";
+}) {
+  const p = splitParts(a, b);
+  if (!p) return null;
+  // 两段之间留 2px 的缝(卡片底色):按比例分的是去掉缝以后的长度。
+  return (
+    <span className="cell-split" data-tone={tone} aria-hidden>
+      {p.a > 0 ? (
+        <span className="cell-split__a" style={{ flexGrow: p.a }} />
+      ) : null}
+      {p.b > 0 ? (
+        <span className="cell-split__b" style={{ flexGrow: p.b }} />
+      ) : null}
+    </span>
+  );
+}
+
+/** 两边对比条的色块(图例、表里每一边的前面):side 0 是条的左边那一段。 */
+export function SplitSwatch({
+  side,
+  tone = "outcome",
+}: {
+  side: 0 | 1;
+  tone?: "outcome" | "trade";
+}) {
+  return (
+    <span className="split-sw" data-tone={tone} data-side={side} aria-hidden />
+  );
+}
+
+/** 两边对比条的图例:一句读法,再是两边各一个色块加名字。放在表脚的说明条里。 */
+export function SplitKey({
+  label,
+  a,
+  b,
+  tone = "outcome",
+}: {
+  label: ReactNode;
+  a: ReactNode;
+  b: ReactNode;
+  tone?: "outcome" | "trade";
+}) {
+  return (
+    <div className="split-key">
+      <span>{label}</span>
+      <span>
+        <SplitSwatch side={0} tone={tone} />
+        {a}
+      </span>
+      <span>
+        <SplitSwatch side={1} tone={tone} />
+        {b}
+      </span>
+    </div>
   );
 }
 

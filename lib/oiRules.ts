@@ -86,6 +86,8 @@ export const OI_PAGE_REF_TOLERANCE_SEC = 1800;
 export const OI_PAGE_VOLUME_TOLERANCE_SEC = 600;
 /** 增减看几个小时:和全局筛选的四档时间窗(1h / 4h / 24h / 7 日)同序。 */
 export const OI_PAGE_WINDOW_HOURS = [1, 4, 24, 168] as const;
+/** 市场表那一列小走势(图表化 V4):读数所在小时往回几个整点,一共这么多再加一格。 */
+export const OI_PAGE_PATH_HOURS = 24;
 /** 走势图的几档区间。「全部」只在本站的读数超过 OI_PAGE_HOURLY_DAYS 天以后才有。 */
 export const OI_CHART_RANGES = ["1d", "7d", "30d", "all"] as const;
 export type OiChartRange = (typeof OI_CHART_RANGES)[number];

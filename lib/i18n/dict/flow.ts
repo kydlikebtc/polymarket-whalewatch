@@ -181,4 +181,10 @@ export const DICT_FLOW: Record<string, string> = {
     "The smart-money holdings snapshot is over 3 hours old (or missing), so the two smart-money columns are left empty for now.",
   "数到 {time} 为止（最近一个读全的整点小时）。":
     "Numbers run to {time} (the last hour read in full).",
+  "买入占比下面的条：大单里主动买入、卖出各占多少。浅色的条只算了几个小时。":
+    "The bar under buy share: how much of the large trades were taker buys and how much were sells. A light bar covers only a few hours.",
+  "占比下面的条：两边各占多少。":
+    "The bars under the shares: how much is on each side.",
+  "第一个结果（价格那一列的结果）":
+    "First outcome (the one in the price column)",
 };

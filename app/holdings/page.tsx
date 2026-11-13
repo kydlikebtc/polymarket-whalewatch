@@ -32,6 +32,7 @@ import type {
   HoldingsResponse,
   SideWallet,
 } from "../../lib/smartPositions";
+import { SplitBar, SplitSwatch } from "../charts/Bars";
 import { useLang } from "../i18n";
 import {
   CaveatChip,
@@ -119,6 +120,26 @@ function Lines({
   );
 }
 
+/**
+ * 两边的持仓市值,按结果的顺序(第一个结果在前):只有一边有人头的,另一边是 0。表里的
+ * 两边对比条(图表化 V4)按它画,颜色跟着结果走(身份色 1、2),和每一边前面的色块一样。
+ */
+function sideValues(sides: HoldingSide[]): [number, number] {
+  const v: [number, number] = [0, 0];
+  for (const s of sides) v[s.outcomeIndex] += s.valueUsd;
+  return v;
+}
+
+/** 两边对比条:市值那一格的两行下面。 */
+function SideSplit({ sides }: { sides: HoldingSide[] }) {
+  const [a, b] = sideValues(sides);
+  return (
+    <span className="side-split">
+      <SplitBar a={a} b={b} />
+    </span>
+  );
+}
+
 // 窄屏:每边一块,两行 —— 结果 · 人数 · 市值 · 浮盈亏 / 均价 → 现价 · 持有时长。
 function MobileSides({
   sides,
@@ -144,7 +165,10 @@ function MobileSides({
               gap: "var(--s-2)",
             }}
           >
-            <Tag>{s.outcome || "—"}</Tag>
+            <span>
+              <SplitSwatch side={s.outcomeIndex} />
+              <Tag>{s.outcome || "—"}</Tag>
+            </span>
             <span>{t("{n} 个钱包", { n: s.walletCount })}</span>
             <span className="mono">{usd(s.valueUsd)}</span>
             <span className="mono">
@@ -157,6 +181,9 @@ function MobileSides({
           </div>
         </div>
       ))}
+      <div style={{ marginTop: "var(--s-2)", maxWidth: 240 }}>
+        <SideSplit sides={sides} />
+      </div>
     </div>
   );
 }
@@ -816,7 +843,12 @@ export default function HoldingsPage() {
                         <td className="col-desktop" data-label={t("结果")}>
                           <Lines
                             sides={m.sides}
-                            render={(s) => <Tag>{s.outcome || "—"}</Tag>}
+                            render={(s) => (
+                              <>
+                                <SplitSwatch side={s.outcomeIndex} />
+                                <Tag>{s.outcome || "—"}</Tag>
+                              </>
+                            )}
                           />
                         </td>
                         <td
@@ -836,6 +868,7 @@ export default function HoldingsPage() {
                             sides={m.sides}
                             render={(s) => usd(s.valueUsd)}
                           />
+                          <SideSplit sides={m.sides} />
                         </td>
                         <td
                           className="col-desktop is-right mono"

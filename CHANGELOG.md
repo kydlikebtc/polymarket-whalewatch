@@ -38,6 +38,30 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Bars inside the tables (「表格内嵌图」)
+
+Item V4 of the charting plan: the big tables on six pages now draw a thin bar under their headline numbers, so a
+column can be compared at a glance. Display only: the numbers, sorting, CSV export and every API stay as they were,
+except that `/api/oi` gains each market's 24-hour path.
+
+- **Four kinds of bar**, one option on a table column (`DataColumn.bar` in `app/table/DataTable.tsx`): grey amounts,
+  green and red net figures around a center line, grey 0–100% shares with a notch at half, and two-part splits (blue
+  for the first outcome and orange for the other, or green buys and red sells). The scale is every filtered row, so
+  sorting never changes a bar; a cell with no reading has no bar, and a lower bound is drawn light.
+- **Where.** `/markets` (24-hour volume, open interest, large-trade net flow, smart money's two sides; by event:
+  volume, event open interest, large trades) and the market table on the home page; `/events` (the leader's price
+  as a probability, volume, open interest); `/oi` (open interest, change); `/flow` (the three net flows, large-trade
+  total, buy share in green and red; in the long/short view smart-money holdings, smart-money share, large-trade
+  flow share and the top-100 holders once read); `/whales` (score, the four profit-and-loss columns, exposure, a
+  light bar when it is a lower bound; on the official boards profit and exposure); `/holdings` (by position: value
+  and unrealised profit; by market: a two-part bar of the two sides' market value under that column, with a matching
+  swatch before each outcome).
+- **A 24-hour trend on `/oi`.** The market table's last column draws each market's open interest at the last 24
+  clock hours and its latest reading (`oiPath` in `lib/oiBoard.ts`), green when it went up and red when it went
+  down, broken where an hour was not read.
+- Tables with two-part bars carry a key under them. DESIGN.md describes the rules; the user guide and docs explain
+  how to read the bars.
+
 ### 2026-11-13 — Small 24-hour trends on the category pages and /oi (「KPI 小走势」, part two)
 
 Item V3 of the charting plan, second part: the trends now also sit under the figures of a category page and of

@@ -124,4 +124,8 @@ export const DICT_OI: Record<string, string> = {
   "{n} 个市场，{m} 个可比": "{n} markets, {m} comparable",
   "这一页不发告警、不进战绩，也不改任何公开数字。想在未平仓量变动时收到通知：点「未平仓量提醒」，在「我的 → 监控规则」设一条个人规则（行情提醒，同样不是信号）。":
     "This page sends no alerts, is not part of any record and changes no public number. To be told when open interest moves, click “OI alert” and set up a personal rule under Me → Monitoring (a market alert, not a signal either).",
+  "24h 走势": "24h trend",
+  "近 24 小时每个整点本站读到的未平仓量，最后一个点是最新读数。只看形状：涨了是绿线、跌了是红线；那个整点没读到画成断开，本站开始读这个市场以前没有线。":
+    "Open interest this site read at each hour of the last 24 hours, ending with the newest reading. It shows the shape only: a green line went up, a red one went down; an hour with no reading is a gap, and there is no line before this site began reading the market.",
+  "近 24 小时未平仓量走势": "Open interest over the last 24 hours",
 };

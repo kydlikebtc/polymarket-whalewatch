@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FlowBoard, FlowSums } from "../../lib/flowBoard";
 import { FLOW_LAYER_FLOOR_USD } from "../../lib/flowRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
+import { SplitKey } from "../charts/Bars";
 import { FilterBar } from "../filters/FilterBar";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, priceCents, signedUsdShort, usdShort } from "../format";
@@ -333,6 +334,10 @@ export default function FlowPage() {
     [t],
   );
 
+  /** 这个市场进本站快照字典以前的成交分不出来:只算了几个小时,条画浅。 */
+  const partialRow = (m: FlowMove): boolean =>
+    board?.site != null && m.row.hours < board.site.read;
+
   /** 一层的净流:正数是流向第一个结果。 */
   const netCell = (m: FlowMove, s: FlowSide | null) => {
     if (s == null) return <Dash />;
@@ -366,6 +371,11 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.whale?.net ?? null,
+        bar: {
+          kind: "signed",
+          value: (m) => m.whale?.net,
+          partial: (m) => partialRow(m),
+        },
         render: (m) => netCell(m, m.whale),
       },
       {
@@ -377,6 +387,11 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.whale?.gross ?? null,
+        bar: {
+          kind: "amount",
+          value: (m) => m.whale?.gross,
+          partial: (m) => partialRow(m),
+        },
         csv: [
           {
             label: t("大单买卖 {w}", { w: winLabel }),
@@ -391,7 +406,7 @@ export default function FlowPage() {
         render: (m) => {
           const s = m.whale;
           if (s == null) return <Dash />;
-          const partial = board?.site != null && m.row.hours < board.site.read;
+          const partial = partialRow(m);
           return (
             <span className="cell-stack">
               <span className={s.fills === 0 ? "faint" : undefined}>
@@ -443,6 +458,12 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.buyShare,
+        // 买绿卖红,和上面的大单买卖柱同一个意思。
+        bar: {
+          kind: "split",
+          tone: "trade",
+          value: (m) => (m.whale ? [m.whale.buy, m.whale.sell] : null),
+        },
         render: (m) => (m.buyShare == null ? <Dash /> : sharePct(m.buyShare)),
       },
       {
@@ -454,6 +475,11 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.smart?.net ?? null,
+        bar: {
+          kind: "signed",
+          value: (m) => m.smart?.net,
+          partial: (m) => partialRow(m),
+        },
         render: (m) => netCell(m, m.smart),
       },
       {
@@ -465,10 +491,15 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.fresh?.net ?? null,
+        bar: {
+          kind: "signed",
+          value: (m) => m.fresh?.net,
+          partial: (m) => partialRow(m),
+        },
         render: (m) => netCell(m, m.fresh),
       },
     ],
-    // netCell 只读 t。
+    // netCell 只读 t;partialRow 只读 board。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [t, marketCol, priceCol, winLabel, usd, layerUsd, board],
   );
@@ -485,6 +516,7 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.smartUsd,
+        bar: { kind: "amount", value: (m) => m.smartUsd },
         csv: [
           {
             label: t("聪明钱持仓（第一个结果）"),
@@ -537,6 +569,11 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.smartUsdShare,
+        bar: {
+          kind: "split",
+          value: (m) =>
+            m.row.holdings ? [m.row.holdings.usd0, m.row.holdings.usd1] : null,
+        },
         csv: [
           { label: t("聪明钱占比"), value: (m) => m.smartUsdShare },
           {
@@ -565,6 +602,10 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => m.flowShare,
+        bar: {
+          kind: "split",
+          value: (m) => (m.whale ? [m.whale.to0, m.whale.to1] : null),
+        },
         csv: [
           {
             label: t("大单流向占比 {w}", { w: winLabel }),
@@ -599,6 +640,15 @@ export default function FlowPage() {
         ),
         align: "right",
         sortValue: (m) => holdersShare(holders.entries.get(m.row.conditionId)),
+        bar: {
+          kind: "split",
+          value: (m) => {
+            const e = holders.entries.get(m.row.conditionId);
+            const v0 = holderSide(e, 0);
+            const v1 = holderSide(e, 1);
+            return v0 == null || v1 == null ? null : [v0, v1];
+          },
+        },
         // 只有点过「读取」的市场有数,别的是空格子。
         csv: [
           {
@@ -963,6 +1013,24 @@ export default function FlowPage() {
               }
               footer={
                 <div className="note-strip">
+                  {rows.length > 0 ? (
+                    view === "flow" ? (
+                      <SplitKey
+                        tone="trade"
+                        label={t(
+                          "买入占比下面的条：大单里主动买入、卖出各占多少。浅色的条只算了几个小时。",
+                        )}
+                        a={t("买入")}
+                        b={t("卖出")}
+                      />
+                    ) : (
+                      <SplitKey
+                        label={t("占比下面的条：两边各占多少。")}
+                        a={t("第一个结果（价格那一列的结果）")}
+                        b={t("第二个结果")}
+                      />
+                    )
+                  ) : null}
                   {rows.length > 0 ? (
                     <div>
                       {t(

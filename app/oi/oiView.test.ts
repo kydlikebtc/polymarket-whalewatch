@@ -45,6 +45,8 @@ function row(
     oi,
     oiAt: 0,
     win,
+    pathFrom: 0,
+    path: null,
   };
 }
 

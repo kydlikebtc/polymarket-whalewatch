@@ -3641,6 +3641,107 @@ tr:hover .copy-btn,
   width: 2px;
   background: var(--ww-text-muted);
 }
+/* 只读到一部分(是下限)的条画浅,和图里没读全的那一段一样(PARTIAL_OPACITY)。 */
+.cell-bar[data-partial="1"] > span,
+.cell-dbar[data-partial="1"] > .cell-dbar__fill {
+  opacity: 0.45;
+}
+/* 份额条在 50% 处留一道缺口(卡片底色):概率、胜率过没过半。 */
+.cell-bar[data-mid="1"]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ww-surface);
+}
+/* 两边对比条:两段之间留 2px 的缝。两个结果是身份色 1、2,买和卖是绿、红。 */
+.cell-split {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  min-width: 48px;
+  height: 6px;
+}
+.cell-split > span {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  border-radius: 2px;
+}
+.cell-split[data-tone="outcome"] > .cell-split__a {
+  background: var(--ww-series-1);
+}
+.cell-split[data-tone="outcome"] > .cell-split__b {
+  background: var(--ww-series-2);
+}
+.cell-split[data-tone="trade"] > .cell-split__a {
+  background: var(--ww-up);
+}
+.cell-split[data-tone="trade"] > .cell-split__b {
+  background: var(--ww-down);
+}
+
+/* 单元格图(图表化 V4,DataColumn.bar):数在上,一根 4px 的细条在下,条和这一列一样宽。
+   手机上表折成卡片,条和卡片里那一格一样宽。 */
+.cell-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 64px;
+}
+.cell-chart > .cell-bar,
+.cell-chart > .cell-dbar,
+.cell-chart > .cell-split {
+  height: 4px;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .dt .ds-table td > .cell-chart {
+    align-self: stretch;
+    min-width: 0;
+  }
+}
+/* 两边对比条的色块(SplitSwatch)和图例(SplitKey):和条同色,side 0 是左边那一段。 */
+.split-sw {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  background: var(--ww-series-1);
+}
+.split-sw[data-side="1"] {
+  background: var(--ww-series-2);
+}
+.split-sw[data-tone="trade"] {
+  background: var(--ww-up);
+}
+.split-sw[data-tone="trade"][data-side="1"] {
+  background: var(--ww-down);
+}
+.split-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+}
+.split-key > span {
+  display: inline-flex;
+  align-items: center;
+}
+/* 聪明钱持仓榜(/holdings 按市场):市值那一格的两行下面一根两边对比条。 */
+.side-split {
+  display: block;
+  min-width: 72px;
+  margin: 2px 0 6px;
+}
+.side-split > .cell-split {
+  height: 4px;
+}
 
 .bar-list {
   margin: 0;

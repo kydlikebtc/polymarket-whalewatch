@@ -360,6 +360,7 @@ export default function PositionsSection({
         tip: t("快照时的现值：股数 × 现价。"),
         align: "right",
         sortValue: (r) => r.valueUsd,
+        bar: { kind: "amount", value: (r) => r.valueUsd },
         render: (r) => usdShort(r.valueUsd),
       },
       {
@@ -386,6 +387,7 @@ export default function PositionsSection({
         ),
         align: "right",
         sortValue: (r) => r.pnlUsd,
+        bar: { kind: "signed", value: (r) => r.pnlUsd },
         render: (r) => (
           <span className="cell-stack">
             <Toned

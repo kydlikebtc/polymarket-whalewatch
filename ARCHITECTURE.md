@@ -910,6 +910,10 @@ counted and summed: their readings move with the price, so a change would mix pr
 market gets the `series_market_1h` reading from that many hours before the hour of its latest reading, and the volume
 over the same span, the snapshot's cumulative volume (Polymarket's figure, every trade) at the reading minus at the
 start, each from the nearest 5-minute slot within 10 minutes; a missing end, or a volume that went down, is null.
+Each market also carries a 24-hour path for the table's small trend (`oiPath`): the `series_market_1h` reading at
+each of the 24 clock hours before the hour of its latest reading, then the latest reading, sent as basis points of
+that latest reading because the trend only shows a shape; an hour with no reading is null and the hours before the
+site first read the market are left out.
 The browser reads each pair with the same `oiReading` lines as Market Pulse's daily board (new money, mixed, changing
 hands, money out), adds them up by category and applies the category and watchlist filters. `/api/oi` takes no
 parameters and serves one 30-second packed response; its ETag leaves out the time of the read, so the page's

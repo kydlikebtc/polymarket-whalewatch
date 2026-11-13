@@ -766,6 +766,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Under “Columns”, tick the columns to show (4-hour change, volume ratio and a few others are hidden by default; pick the 4h window and 4-hour change shows on its own), and switch between compact and comfortable row height on the right; both are remembered on this device too.",
   "会员（付费和开发者）点「列」旁边的「导出 CSV」：拿到筛选之后的全部行（不只是这一页显示的），按现在的排序，只含显示的列。价格和比例写成小数（0.12 是 12¢ 或 12%），金额是美元，时间是 UTC，空格是没有读数；Excel 直接打开不乱码。别的总表也都有这个按钮。":
     "Members (paid and developer) can click “Export CSV” next to “Columns” for every filtered row (not only the ones on screen), in the current sort, with just the visible columns. Prices and ratios are decimals (0.12 is 12¢ or 12%), amounts are in dollars, times are UTC, and an empty cell means no reading; Excel opens it without garbled text. Every other table has the same button.",
+  "数下面的细条帮你在一列里比大小：灰条是金额，绿红条是净流和盈亏，两段的条是两边各占多少（蓝是价格那一列的结果，橙是另一个）。刻度是筛选之后的全部行，换排序不变。别的总表也一样。":
+    "The thin bars under the numbers help you compare down a column: grey bars are amounts, green and red bars are net flows and profit or loss, and two-part bars show how much is on each side (blue is the outcome in the price column, orange the other). The scale is every filtered row, so changing the sort does not change them. The other tables work the same way.",
   "点市场名在新标签页打开它的市场卡，点下面的事件名打开事件页。":
     "Click a market name to open its market card in a new tab, or the event name below it to open the event page.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。未平仓量的变化才是百分比。":
@@ -992,8 +994,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The four figures at the top: site-wide open interest and the PUSD supply with their changes over the selected window (each with a small 24-hour trend), how many binary markets are listed, and how much these markets took in or let out together over the span.",
   "「全站走势」：全站未平仓量和 PUSD 总量各一张图，线是读数，柱是每小时或每天的净变化。":
     "“Site-wide trend”: one chart each for site-wide open interest and the PUSD supply; the line is the reading and the bars are the net change per hour or per day.",
-  "「按品类」和市场表：成交前 500 名里的二元市场这一段未平仓量增减多少、成交多少，读成新钱进场、只是换手、资金撤出还是两者都有。":
-    "“By category” and the market table: how much open interest the binary markets among the 500 most traded gained or lost over the span and how much they traded, read as new money, changing hands, money out or mixed.",
+  "「按品类」和市场表：成交前 500 名里的二元市场这一段未平仓量增减多少、成交多少，读成新钱进场、只是换手、资金撤出还是两者都有。市场表最后一列是近 24 小时每个整点的未平仓量小走势。":
+    "“By category” and the market table: how much open interest the binary markets among the 500 most traded gained or lost over the span and how much they traded, read as new money, changing hands, money out or mixed. The market table's last column is a small trend of open interest at each hour of the last 24 hours.",
   "用顶栏下面筛选条里的「时间窗」选和多久以前比：1 小时、4 小时、24 小时、7 天。":
     "Use “Window” on the filter bar under the top bar to pick how far back to compare: 1 hour, 4 hours, 24 hours or 7 days.",
   "在走势图上面选看近 24 小时、近 7 天还是近 30 天；鼠标放在图上逐段看读数和净变化。":

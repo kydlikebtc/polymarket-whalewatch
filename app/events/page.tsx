@@ -240,6 +240,8 @@ export default function EventsPage() {
         wrap: true,
         minWidth: 160,
         sortValue: (e) => e.lead?.price ?? null,
+        // 领先的价格就是市场给的概率:画成 0–100% 的条,50% 处一道缺口。
+        bar: { kind: "share", value: (e) => e.lead?.price, mid: true },
         csv: [
           { label: t("领先"), value: (e) => e.lead?.price },
           { label: t("领先的结果"), value: (e) => e.lead?.label },
@@ -337,6 +339,7 @@ export default function EventsPage() {
         align: "right",
         sortValue: (e) => e.vol24,
         render: (e) => num(usdShort(e.vol24)),
+        bar: { kind: "amount", value: (e) => e.vol24 },
       },
       {
         key: "oi",
@@ -345,6 +348,7 @@ export default function EventsPage() {
         align: "right",
         sortValue: (e) => e.oi,
         render: (e) => num(usdShort(e.oi)),
+        bar: { kind: "amount", value: (e) => e.oi },
       },
       {
         key: "liq",

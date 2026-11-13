@@ -11,6 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { buildCsv, csvFileName } from "../../lib/tableCsv";
+import { AmountBar, ShareBar, SignedBar, SplitBar } from "../charts/Bars";
+import { columnScale } from "../charts/barGeometry";
 import { count } from "../format";
 import { useLang } from "../i18n";
 import { useSession } from "../session";
@@ -51,8 +53,37 @@ import {
 //   - 「导出 CSV」(2026-11-12,G31):这张表现在的样子 —— 页面筛过的全部行(不只是先画的
 //     那一截)、现在的排序、现在显示的列,在浏览器里生成。每一列写什么见 DataColumn.csv;
 //     会员才能导出(useSession().csvExport,layout 按档位算),别人点了是一句说明。
+//   - 单元格图(2026-11-13,图表化 V4):给了 DataColumn.bar 的列,格子里的数下面画一根细条
+//     (CellBar)。金额和正负条的刻度按全部的行算,换排序、点「显示其余」都不改条的长短。
 //
 // 它不管的事:筛选、拉数据、「—」的图例(页面通过 toolbar 和 footer 放进来)。
+
+/**
+ * 单元格图(图表化 V4):数下面一根细条,帮眼睛在一列里比大小。条是 aria-hidden,读屏读上面
+ * 的数;value 是 null 的格子不画条(没读数不是 0)。
+ *   - amount:金额(灰),刻度是表里全部的行(页面筛过的,不只是先画的那一截)里最大的那个。
+ *   - signed:正负(涨绿跌红),以中线为 0,刻度是全部的行里绝对值最大的。
+ *   - share:0–1 的份额或概率(灰),刻度固定;mid 在 50% 处留一道缺口。
+ *   - split:两边各占多少。outcome 是两个结果(身份色 1、2,第一个结果在左),trade 是买和卖
+ *     (绿、红)。两边都是 0 不画。
+ * partial 的条画浅:这一格的数只读到一部分,是下限。
+ */
+export type CellBar<R> =
+  | {
+      kind: "amount" | "signed";
+      value: (row: R) => number | null | undefined;
+      partial?: (row: R) => boolean;
+    }
+  | {
+      kind: "share";
+      value: (row: R) => number | null | undefined;
+      mid?: boolean;
+    }
+  | {
+      kind: "split";
+      value: (row: R) => readonly [number, number] | null | undefined;
+      tone?: "outcome" | "trade";
+    };
 
 export interface DataColumn<R> {
   key: string;
@@ -86,6 +117,42 @@ export interface DataColumn<R> {
    * 这一项的列不导出。
    */
   csv?: ColumnCsv<R>;
+  /** 格子里的数下面画一根细条(见 CellBar)。 */
+  bar?: CellBar<R>;
+}
+
+/** 格子里的东西:有 bar 的列在数下面加一根细条;scale 是这一列的刻度(金额、正负条)。 */
+function cellContent<R>(
+  c: DataColumn<R>,
+  row: R,
+  scale: number | undefined,
+): ReactNode {
+  const body = c.render(row);
+  const b = c.bar;
+  if (!b) return body;
+  let bar: ReactNode;
+  if (b.kind === "split") {
+    const v = b.value(row);
+    if (v == null) return body;
+    bar = <SplitBar a={v[0]} b={v[1]} tone={b.tone} />;
+  } else {
+    const v = b.value(row);
+    if (v == null || !Number.isFinite(v)) return body;
+    bar =
+      b.kind === "share" ? (
+        <ShareBar value={v} mid={b.mid} />
+      ) : b.kind === "signed" ? (
+        <SignedBar value={v} maxAbs={scale ?? 0} partial={b.partial?.(row)} />
+      ) : (
+        <AmountBar value={v} max={scale ?? 0} partial={b.partial?.(row)} />
+      );
+  }
+  return (
+    <div className="cell-chart">
+      {body}
+      {bar}
+    </div>
+  );
 }
 
 function readLocal(key: string): string | null {
@@ -426,6 +493,17 @@ export function DataTable<R>({
     const col = columns.find((c) => c.key === sort.key);
     return col?.sortValue ? sortRows(rows, col.sortValue, sort.dir) : [...rows];
   }, [rows, columns, sort]);
+  // 单元格图的刻度:按全部的行算,换排序、点「显示其余」都不改条的长短。
+  const barScales = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of columns) {
+      const b = c.bar;
+      if (b && (b.kind === "amount" || b.kind === "signed")) {
+        m.set(c.key, columnScale(b.kind, rows.map(b.value)));
+      }
+    }
+    return m;
+  }, [columns, rows]);
 
   const firstRows = narrow && capNarrow != null ? capNarrow : cap;
   const visible = showAll ? sorted : sorted.slice(0, firstRows);
@@ -587,7 +665,7 @@ export function DataTable<R>({
                               : (c.menuLabel ?? c.label)
                           }
                         >
-                          {c.render(row)}
+                          {cellContent(c, row, barScales.get(c.key))}
                         </td>
                       );
                     })}

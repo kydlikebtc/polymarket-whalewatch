@@ -291,4 +291,8 @@ export const DICT_MARKETS: Record<string, string> = {
     "Embed the open-interest chart on another site",
   "60 秒缓存 · 不带脚本 · 自带署名回链 · 地址后加 ?theme=dark 是深色版；?range=1d、7d、30d、all 换区间（两个一起用就拿 & 连起来）":
     "Cached for 60 seconds · no scripts · carries an attribution link · add ?theme=dark to the address for a dark version, and ?range=1d, 7d, 30d or all to change the range (join the two with &)",
+  "聪明钱下面的条：两边的持仓市值各占多少。":
+    "The bar under smart money: how the holdings' market value splits between the two sides.",
+  价格那一列的结果: "The outcome in the price column",
+  另一个结果: "The other outcome",
 };

@@ -347,6 +347,18 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   own row. `Dumbbell` puts two readings of the same thing on one row (series 1 and 2, such as Polymarket and Kalshi)
   joined by a grey segment, with a shared axis above the rows; a missing reading is a single dot. Bars are
   `aria-hidden`: the number beside them is what a screen reader reads.
+- **Bars in table cells** (item V4) come from `DataColumn.bar` in `DataTable`: a 4px bar under the number, as wide
+  as the column (as wide as its slot in a phone card). `amount` is grey and grows from the left; `signed` grows
+  green to the right or red to the left of a center line; `share` is a grey 0–100% bar for a probability, a share or
+  a 0–100 score, with a notch at 50% when crossing half means something; `split` is two parts with a 2px gap, how
+  much is on each side, in series 1 and 2 for the two outcomes (the first outcome, the one in the price column, on
+  the left) or green and red for buys and sells, and it is not drawn when both sides are zero. Amount and signed
+  bars share one scale per column, the largest value (or absolute value) among all the filtered rows the table was
+  given, not only the rows drawn so far, so changing the sort or showing the rest never changes a bar. A cell with
+  no reading has no bar; a figure read only in part (a lower bound, written `≥` or "only N hours") gets a 45% bar;
+  a value above zero is at least 3px long. Bars go on a table's headline columns only (size, net flow, profit and
+  loss, the two sides), never on every number. A table with two-part bars puts a key under it (`SplitKey`: a
+  sentence and one swatch per side) or a swatch before each side (`SplitSwatch`).
 - **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it
