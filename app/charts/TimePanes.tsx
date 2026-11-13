@@ -1,0 +1,390 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useElementWidth } from "../useElementWidth";
+import { ChartTip } from "./ChartTip";
+import { svgX } from "./cursor";
+import { thinTicks } from "./flowBarsGeometry";
+import { tickEvery } from "./levelGeometry";
+import { PARTIAL_OPACITY } from "./scale";
+import {
+  lastPointIn,
+  nearestSlot,
+  timePanesGeometry,
+  type PaneGeometry,
+  type PaneSpec,
+  type Slot,
+} from "./timePanesGeometry";
+import { useChartCursor } from "./useChartCursor";
+
+// 多格时间图(图表化 V1,2026-11-13):几格上下排、共用一条时间轴和一条悬停竖条,每格自己一根
+// 纵轴。几何在 ./timePanesGeometry.ts(有测试,五种格的画法和缺数规矩写在那个文件头),这里
+// 只画和管悬停。
+//
+// 颜色:线缺省是正文色;柱子(金额)是灰的;正负柱和蜡烛是涨跌色(涨绿跌红,0 是灰);堆叠
+// 用页面给的类别色(--ww-series-*)。网格、刻度、小标是灰的。直接标名的字是灰的,前面一小段
+// 线是那条线的颜色:字不穿系列色。
+//
+// 悬停、手指点按或者用方向键选中一段(useChartCursor,和 LevelChart、FlowBars 同一套手感):
+// 那一段整条竖着淡淡地垫一层(段太窄就画一条竖线),线上落在这一段里的最后一个读数放大,
+// 提示框写什么由页面给。只读到一部分的段柱子和蜡烛画浅(PARTIAL_OPACITY),整段没读到的段
+// 垫灰底。图按容器实测宽度画,窄屏(< 520px)每格用 hNarrow(缺省 h 的四分之三)。
+
+export type TimePane = PaneSpec & {
+  /** 这一格纵轴刻度怎么写。 */
+  axis: (v: number) => string;
+  /** bars 的填充(令牌);缺省是灰的(.tp-bar)。 */
+  fill?: string;
+};
+
+const FONT = 11;
+const NARROW = 520;
+/** 横轴上两个字之间至少隔这么宽。 */
+const TICK_GAP = 48;
+
+const toneFill = (sign: 1 | 0 | -1): string =>
+  sign > 0
+    ? "var(--ww-up)"
+    : sign < 0
+      ? "var(--ww-down)"
+      : "var(--ww-text-muted)";
+
+export function TimePanes({
+  from,
+  to,
+  slots,
+  panes,
+  ariaLabel,
+  tickLabel,
+  tickSteps,
+  ticks,
+  tip,
+  padL = 58,
+}: {
+  from: number;
+  to: number;
+  /** 横轴上的段(悬停、柱子、蜡烛都按段);和各格的 values / candles 一一对应。 */
+  slots: readonly Slot[];
+  panes: readonly TimePane[];
+  ariaLabel: string;
+  /** 第 i 段在横轴上写什么。 */
+  tickLabel: (i: number) => string;
+  /** 每隔几段写一个字:从这几个步长里挑。 */
+  tickSteps: readonly number[];
+  /** 想在哪几段写字(比如每天 0 点所在的那一小时);给了就不按步长挑,挤的跳过。 */
+  ticks?: readonly number[];
+  /** 选中第 i 段时提示框里写什么。 */
+  tip: (i: number) => ReactNode;
+  /** 左边刻度栏的宽度。 */
+  padL?: number;
+}) {
+  const [box, boxWidth] = useElementWidth();
+  const W = Math.max(260, Math.round(boxWidth ?? 560));
+  const g = timePanesGeometry(from, to, slots, panes, {
+    width: W,
+    padL,
+    padR: 12,
+    padT: 6,
+    gap: 10,
+    labelH: 18,
+    axisH: FONT + 12,
+    fontSize: FONT,
+    narrow: W < NARROW,
+  });
+  const n = slots.length;
+  const { cursor, handlers } = useChartCursor(n, (clientX, _clientY, el) => {
+    if (n === 0) return null;
+    const r = el.getBoundingClientRect();
+    const i = nearestSlot(g.slots, svgX(clientX, r.left, r.width, W));
+    return i < 0 ? null : i;
+  });
+
+  const every = tickEvery(n, g.x1 - g.x0, TICK_GAP, tickSteps);
+  const labelled = (
+    ticks
+      ? thinTicks(ticks, (g.x1 - g.x0) / Math.max(1, n), TICK_GAP)
+      : slots.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0)
+  ).filter((i) => i >= 0 && i < n);
+
+  const cur = cursor != null ? g.slots[cursor] : null;
+  const curSlot = cursor != null ? slots[cursor] : null;
+
+  return (
+    <div className="lag-chart">
+      <div
+        ref={box}
+        className="lag-chart__plot"
+        role="group"
+        tabIndex={0}
+        aria-label={ariaLabel}
+        {...handlers}
+      >
+        <svg
+          width={W}
+          height={g.height}
+          viewBox={`0 0 ${W} ${g.height}`}
+          aria-hidden
+        >
+          {g.slots.map((s, i) =>
+            slots[i].missing ? (
+              <rect
+                key={`m${i}`}
+                x={s.left}
+                y={g.top}
+                width={Math.max(1, s.right - s.left)}
+                height={g.bottom - g.top}
+                fill="var(--ww-surface-sunken)"
+              />
+            ) : null,
+          )}
+          {cur ? (
+            cur.right - cur.left >= 4 ? (
+              <rect
+                x={cur.left}
+                y={g.top}
+                width={cur.right - cur.left}
+                height={g.bottom - g.top}
+                fill="var(--ww-text)"
+                opacity={0.06}
+              />
+            ) : (
+              <line
+                x1={cur.mid}
+                x2={cur.mid}
+                y1={g.top}
+                y2={g.bottom}
+                stroke="var(--ww-text-faint)"
+                strokeDasharray="3 3"
+              />
+            )
+          ) : null}
+          {g.panes.map((p, k) => (
+            <Pane
+              key={k}
+              p={p}
+              spec={panes[k]}
+              x0={g.x0}
+              x1={g.x1}
+              xOf={g.xOf}
+              hot={curSlot}
+            />
+          ))}
+          {labelled.map((i) => (
+            <text
+              key={`t${i}`}
+              x={g.slots[i].mid}
+              y={g.axisY}
+              textAnchor="middle"
+              fontSize={FONT}
+              fill="var(--ww-text-muted)"
+            >
+              {tickLabel(i)}
+            </text>
+          ))}
+        </svg>
+        {cur && cursor != null ? (
+          <ChartTip x={cur.mid} width={W}>
+            {tip(cursor)}
+          </ChartTip>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Pane({
+  p,
+  spec,
+  x0,
+  x1,
+  xOf,
+  hot,
+}: {
+  p: PaneGeometry;
+  spec: TimePane;
+  x0: number;
+  x1: number;
+  xOf: (t: number) => number;
+  /** 选中的那一段:线上落在这一段里的最后一个读数放大。 */
+  hot: Slot | null;
+}) {
+  return (
+    <g>
+      {p.labelY != null && spec.label ? (
+        <text x={x0} y={p.labelY} fontSize={FONT} fill="var(--ww-text-muted)">
+          {spec.label}
+        </text>
+      ) : null}
+      {/* 网格是发丝线;零线、底线是边框色(画在数据后面那一条见下)。 */}
+      {p.ticks.map((tk) => (
+        <g key={tk.v}>
+          {tk.y !== p.zeroY ? (
+            <line
+              x1={x0}
+              x2={x1}
+              y1={tk.y}
+              y2={tk.y}
+              stroke="var(--ww-gridline)"
+            />
+          ) : null}
+          <text
+            x={x0 - 6}
+            y={tk.y + 4}
+            textAnchor="end"
+            fontSize={FONT}
+            fill="var(--ww-text-muted)"
+          >
+            {spec.axis(tk.v)}
+          </text>
+        </g>
+      ))}
+
+      {p.areas.map((a, k) => (
+        <g key={`a${k}`}>
+          <path d={a.d} fill={a.color} opacity={0.9} />
+          {a.layer > 0 ? (
+            <path
+              d={a.edge}
+              fill="none"
+              stroke="var(--ww-surface)"
+              strokeWidth={1}
+            />
+          ) : null}
+        </g>
+      ))}
+      {p.stacks.map((b) => (
+        <g key={`s${b.i}`} opacity={b.partial ? PARTIAL_OPACITY : undefined}>
+          {b.segs.map((sg, k) =>
+            sg.h > 0 ? (
+              <rect
+                key={k}
+                x={b.x}
+                y={sg.y}
+                width={b.w}
+                height={sg.h}
+                rx={Math.min(1, b.w / 2, sg.h / 2)}
+                fill={sg.color}
+              />
+            ) : null,
+          )}
+        </g>
+      ))}
+      {p.bars.map((b) => (
+        <rect
+          key={`b${b.i}`}
+          className={p.kind === "bars" && !spec.fill ? "tp-bar" : undefined}
+          x={b.x}
+          y={b.y}
+          width={b.w}
+          height={b.h}
+          rx={Math.min(2, b.w / 2, b.h / 2)}
+          fill={p.kind === "bars" ? (spec.fill ?? undefined) : toneFill(b.sign)}
+          opacity={b.partial ? PARTIAL_OPACITY : undefined}
+        />
+      ))}
+      {p.candles.map((c) => {
+        const color = toneFill(c.sign);
+        return (
+          <g key={`c${c.i}`} opacity={c.partial ? PARTIAL_OPACITY : undefined}>
+            <line
+              x1={c.cx}
+              x2={c.cx}
+              y1={c.wickTop}
+              y2={c.wickBottom}
+              stroke={color}
+              strokeWidth={1}
+            />
+            {c.w >= 2.5 ? (
+              <rect
+                x={c.cx - c.w / 2}
+                y={c.bodyY}
+                width={c.w}
+                height={c.bodyH}
+                rx={Math.min(1, c.w / 2)}
+                fill={color}
+              />
+            ) : null}
+          </g>
+        );
+      })}
+
+      {p.zeroY != null ? (
+        <line
+          x1={x0}
+          x2={x1}
+          y1={p.zeroY}
+          y2={p.zeroY}
+          stroke="var(--ww-border)"
+        />
+      ) : null}
+      {p.refY != null ? (
+        <line
+          x1={x0}
+          x2={x1}
+          y1={p.refY}
+          y2={p.refY}
+          stroke="var(--ww-text-faint)"
+          strokeDasharray="4 3"
+        />
+      ) : null}
+
+      {p.lines.map((ln, k) => (
+        <g key={`l${k}`} opacity={ln.opacity}>
+          {ln.paths.map((d, j) => (
+            <path
+              key={j}
+              d={d}
+              fill="none"
+              stroke={ln.color}
+              strokeWidth={ln.width}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              strokeDasharray={ln.dashed ? "4 3" : undefined}
+            />
+          ))}
+          {ln.dots.map((d, j) => (
+            <circle key={j} cx={d.x} cy={d.y} r={2.5} fill={ln.color} />
+          ))}
+        </g>
+      ))}
+      {hot && spec.kind === "line"
+        ? spec.series.map((s, k) => {
+            const pt = lastPointIn(s.points, hot.t0, hot.t1);
+            if (!pt) return null;
+            return (
+              <circle
+                key={`h${k}`}
+                cx={xOf(pt.t)}
+                cy={p.yOf(pt.v)}
+                r={4.5}
+                fill={s.color ?? "var(--ww-text)"}
+                stroke="var(--ww-surface)"
+                strokeWidth={2}
+              />
+            );
+          })
+        : null}
+      {p.endLabels.map((l) => (
+        <g key={`e${l.text}`}>
+          <line
+            x1={l.x}
+            x2={l.x + 8}
+            y1={l.y}
+            y2={l.y}
+            stroke={l.color}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+          <text
+            x={l.x + 12}
+            y={l.y + 4}
+            fontSize={FONT}
+            fill="var(--ww-text-muted)"
+          >
+            {l.text}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}

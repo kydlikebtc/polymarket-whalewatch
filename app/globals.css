@@ -93,6 +93,21 @@
   --ww-warn-wash-2: rgba(255, 193, 7, 0.06); /* KPI 末段换底 */
   --ww-warn-frame: rgba(255, 193, 7, 0.35); /* 独立口径框边 */
 
+  /* 类别色（图表化 V2，2026-11-13）—— 只回答「这是哪一个」：品类、事件里的结果、
+     两个钱包池。不表达涨跌、好坏、要留神，所以不用青、绿、红、黄（会和涨、跌、
+     琥珀撞意思）。按固定顺序分给对象，颜色跟着对象走：筛掉一个品类时，其余的不
+     重新上色。第五个起并进灰色「其他」（--ww-series-other）。
+     四个色用 dataviz 的 validate_palette.js 校验过（OKLab 色差 ×100）：白底上
+     相邻两色在色盲模拟下最差 19.9、常人最差 28.1；深色卡面上 16.0 和 19.7。
+     散点和气泡里任意两点都可能挨着，只用 1 和 2（蓝和紫在色盲下只差 4.5）。
+     浅色的品红对白底只有 2.69 的对比：用到它的图要在图上直接标名字。
+     字永远用文字色，类别色只上在线、面、点和图例的色块上。 */
+  --ww-series-1: #2a78d6; /* 蓝 */
+  --ww-series-2: #eb6834; /* 橙 */
+  --ww-series-3: #6250d6; /* 紫 */
+  --ww-series-4: #e87ba4; /* 品红 */
+  --ww-series-other: var(--ww-border-dashed); /* 第五个起合并的「其他」 */
+
   /* 品牌深蓝 —— 页面 chrome 不用，保留给页脚 / 营销页 */
   --ww-navy: #21325b;
 
@@ -341,6 +356,12 @@
     --ww-warn-wash-2: rgba(226, 172, 66, 0.07);
     --ww-warn-frame: rgba(226, 172, 66, 0.35);
 
+    /* 类别色：深色卡面上重新挑的一档，同一套顺序 */
+    --ww-series-1: #3987e5;
+    --ww-series-2: #d95926;
+    --ww-series-3: #9085e9;
+    --ww-series-4: #d55181;
+
     /* 代码面板和轻点提示：比卡片亮一档 */
     --ww-code-bg: #1c2531;
 
@@ -406,6 +427,12 @@
   --ww-warn-wash: rgba(226, 172, 66, 0.1);
   --ww-warn-wash-2: rgba(226, 172, 66, 0.07);
   --ww-warn-frame: rgba(226, 172, 66, 0.35);
+
+  /* 类别色：深色卡面上重新挑的一档，同一套顺序 */
+  --ww-series-1: #3987e5;
+  --ww-series-2: #d95926;
+  --ww-series-3: #9085e9;
+  --ww-series-4: #d55181;
 
   /* 代码面板和轻点提示：比卡片亮一档 */
   --ww-code-bg: #1c2531;
@@ -3485,6 +3512,62 @@ tr:hover .copy-btn,
 .lag-tip--wide {
   max-width: 240px;
   width: max-content;
+}
+
+/* 图表底座(图表化 V1,2026-11-13):多格时间图 TimePanes 和图例 ChartLegend 的几条规则。
+   图和提示框借上面的 .lag-chart、.lag-tip。
+   金额柱是灰的(金额没有涨跌):正文色往卡面色里掺三成多。不认 color-mix 的旧浏览器停在
+   虚线边那个灰上。 */
+.tp-bar {
+  fill: var(--ww-border-dashed);
+  fill: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
+}
+.tp-tip__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--ww-text-muted);
+}
+.tp-tip__row > b {
+  margin-left: auto;
+  padding-left: var(--s-3);
+  font-weight: 400;
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  padding: var(--s-2) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.chart-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+/* 色块:方块是面积和柱子,短线是线,圆点是散点。颜色由组件给(令牌)。 */
+.chart-legend__sw {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.chart-legend__sw--line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+.chart-legend__sw--dot {
+  border-radius: 50%;
+}
+.chart-legend__sw--grey {
+  background: var(--ww-border-dashed);
+  background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
 }
 
 /* 市场卡 01 复盘图下的三条叠层窄带(第二轮 U10)。窄带的 SVG 不加横向留白:

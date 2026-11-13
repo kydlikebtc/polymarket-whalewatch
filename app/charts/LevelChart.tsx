@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useElementWidth } from "../useElementWidth";
+import { ChartTip } from "./ChartTip";
+import { svgX } from "./cursor";
 import {
   levelGeometry,
   periodAt,
@@ -10,13 +12,15 @@ import {
   type LevelPeriod,
   type LevelPoint,
 } from "./levelGeometry";
+import { useChartCursor } from "./useChartCursor";
 
 // 「水位线 + 净变化柱」(未平仓量页的全站未平仓量、PUSD 总量):上格一条线是读数,下格
 // 是每一段(一小时、一天)的净变化。几何在 ./levelGeometry.ts(有测试),这里只画和管悬停。
 //
-// 颜色:线是正文色,柱是涨跌色(涨绿跌红,0 是灰),网格和刻度是灰的。悬停或者用方向键
-// 选中一段:那一段整条竖着淡淡地垫一层,线上这一段最后一个读数的点放大,提示框写什么由
-// 页面给。图按容器实测宽度画,手机上不会撑出横向滚动。
+// 颜色:线是正文色,柱是涨跌色(涨绿跌红,0 是灰),网格和刻度是灰的。悬停、手指点按或者
+// 用方向键选中一段(useChartCursor,各张图同一套手感):那一段整条竖着淡淡地垫一层,线上这
+// 一段最后一个读数的点放大,提示框写什么由页面给。图按容器实测宽度画,手机上不会撑出横向
+// 滚动。
 
 const LINE_H = 120;
 const BAR_H = 56;
@@ -56,7 +60,6 @@ export function LevelChart({
   tip: (i: number) => ReactNode;
 }) {
   const [box, boxWidth] = useElementWidth();
-  const [cursor, setCursor] = useState<number | null>(null);
   const W = Math.max(260, Math.round(boxWidth ?? 560));
   const g = levelGeometry(from, to, line, periods, {
     width: W,
@@ -79,16 +82,16 @@ export function LevelChart({
   const mid = (p: LevelPeriod) =>
     (x(Math.max(p.t0, from)) + x(Math.min(p.t1, to))) / 2;
 
-  const pick = (clientX: number, el: HTMLElement): number | null => {
+  const { cursor, handlers } = useChartCursor(n, (clientX, _clientY, el) => {
     if (n === 0) return null;
     const r = el.getBoundingClientRect();
-    const px = ((clientX - r.left) / Math.max(1, r.width)) * W;
+    const px = svgX(clientX, r.left, r.width, W);
     const t = from + ((px - g.x0) / Math.max(1, g.x1 - g.x0)) * (to - from);
     const i = periodAt(periods, Math.min(Math.max(t, from), to - 1));
     return i < 0 ? null : i;
-  };
+  });
 
-  const cur = cursor != null && cursor < n ? periods[cursor] : null;
+  const cur = cursor != null ? periods[cursor] : null;
   // 线上这一段最后一个读数。
   let hot: LevelPoint | null = null;
   if (cur) {
@@ -96,11 +99,6 @@ export function LevelChart({
       if (p != null && p.t >= cur.t0 && p.t < cur.t1) hot = p;
     }
   }
-  const half = Math.min(120, (g.x1 - g.x0) / 2);
-  const tipLeft = cur
-    ? Math.min(Math.max(mid(cur), g.x0 + half), g.x1 - half)
-    : 0;
-
   return (
     <div className="lag-chart">
       <div
@@ -109,27 +107,7 @@ export function LevelChart({
         role="group"
         tabIndex={0}
         aria-label={ariaLabel}
-        onPointerMove={(e) => setCursor(pick(e.clientX, e.currentTarget))}
-        onPointerLeave={() => setCursor(null)}
-        onFocus={() => setCursor((c) => c ?? (n > 0 ? n - 1 : null))}
-        onBlur={() => setCursor(null)}
-        onKeyDown={(e) => {
-          if (n === 0) return;
-          const base = cursor ?? n - 1;
-          const next =
-            e.key === "ArrowLeft"
-              ? base - 1
-              : e.key === "ArrowRight"
-                ? base + 1
-                : e.key === "Home"
-                  ? 0
-                  : e.key === "End"
-                    ? n - 1
-                    : null;
-          if (next == null) return;
-          e.preventDefault();
-          setCursor(Math.min(n - 1, Math.max(0, next)));
-        }}
+        {...handlers}
       >
         <svg
           width={W}
@@ -289,13 +267,9 @@ export function LevelChart({
           ))}
         </svg>
         {cur && cursor != null ? (
-          <div
-            className="lag-tip lag-tip--wide"
-            role="status"
-            style={{ left: tipLeft }}
-          >
+          <ChartTip x={mid(cur)} width={W}>
             {tip(cursor)}
-          </div>
+          </ChartTip>
         ) : null}
       </div>
     </div>
