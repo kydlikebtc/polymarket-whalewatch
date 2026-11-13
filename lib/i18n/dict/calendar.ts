@@ -100,4 +100,21 @@ export const DICT_CALENDAR: Record<string, string> = {
   "「—」是没有读数，不是 0。未平仓量：上游没给事件的数，市场的数也没有（不在成交前 500 名、最近两个半小时没读到，或者是负风险盘）。提议和预计结算：只有本站跟踪结算进度的市场才有。":
     '"—" means no reading, not 0. Open interest: upstream gave no event figure and there is no market figure either (the market is outside the top 500 by volume, was not read in the last two and a half hours, or is neg-risk). Proposal and expected resolution: only markets whose resolution this site tracks have them.',
   "快照 {time}（{ago}）。": "Snapshot {time} ({ago}).",
+
+  // 结算潮(图表化 V13,2026-11-13)
+  结算潮: "Settlement wave",
+  "往后 {n} 天，每天截止（比赛盘是开赛）的事件的未平仓量，按你这台设备的时区分天。一个事件同一天几个市场并成一份：有整个事件的未平仓量就用它，没有就把市场的加起来，和下面表里「未平仓量」那一列是同一个算法。":
+    "Over the next {n} days, the open interest of the events ending each day (starting, for games), split into days in this device's time zone. An event's markets on the same day count once: the whole event's open interest when there is one, otherwise its markets' added up, the same as the “Open interest” column in the table below.",
+  "这 {n} 天未平仓量最多的 4 个品类各占一层，其余品类和没有品类的并成灰色的「其他」。只算这一轮行情快照里的市场（成交前 1,000 名，不含短周期盘），更小的市场不在里面；截止时间是写明的那个，结算往往更晚。":
+    "The 4 categories with the most open interest over these {n} days get a layer each; other categories and events with no category make up the grey “Other”. Only markets in the latest snapshot count (the 1,000 most traded, short-window markets excluded), so smaller markets are missing; the end time is the stated one, and resolution often comes later.",
+  "点一根柱子（手机上点两下）把下面的表筛到那一天；表只列 {d} 天，更远的只能在这里看。这张图是全站的分布，不跟筛选条走。只是展示，不进信号与战绩。":
+    "Click a bar (tap twice on a phone) to narrow the table below to that day; the table lists {d} days, so later days can only be seen here. The chart is the site-wide spread and does not follow the filter bar. Display only, not part of signals or the track record.",
+  "往后 {n} 天没有读得到未平仓量的截止或开赛。":
+    "No end or start with an open-interest reading in the next {n} days.",
+  "另有 {n} 个事件没有未平仓量读数，不在柱子里（表里照列）。":
+    "{n} more events have no open-interest reading and are not in the bars (the table still lists them).",
+  "结算潮：往后 {n} 天每天截止或开赛的事件的未平仓量，按品类堆叠。用左右方向键逐天查看，回车把下面的表筛到那一天。":
+    "Settlement wave: the open interest of events ending or starting each day over the next {n} days, stacked by category. Use the left and right arrow keys to step through the days and Enter to narrow the table below to that day.",
+  点一下把下面的表筛到这一天: "Click to narrow the table to this day",
+  "表里只列 {d} 天": "The table lists {d} days only",
 };

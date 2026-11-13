@@ -1,6 +1,7 @@
 import {
   CALENDAR_HORIZON_SEC,
   CALENDAR_WATCH_FRESH_SEC,
+  CALENDAR_WAVE_HORIZON_SEC,
   type SettlingPhase,
 } from "./calendarRules";
 import type { DB } from "./db";
@@ -24,6 +25,9 @@ import {
 //     和首页「未来 24 小时」(lib/boardLists.ts 的 buildCalendar)是同一条规矩,只是往后看
 //     得更久。按天分、按事件并、按什么排都是页面的事:分天要用访客自己的时区,所以这里
 //     只给 UTC 秒。
+//   - wave:顶上「结算潮」(图表化 V13)要的那几个数,往后 CALENDAR_WAVE_HORIZON_SEC 里每个
+//     市场一小条(时刻、事件、品类、未平仓量),时刻的规矩和 markets 一样。页面按访客的天、
+//     按事件并(和表里「未平仓量」那一列同一个算法),再按品类堆。
 //   - settling:正在结算的市场(挑战期、被质疑、UMA 投票),一行一个市场。阶段先看本站
 //     每 10 分钟查一次的 /v2/resolutions 记录(lib/holdingsSettlement.ts;只跟踪聪明钱持仓
 //     榜前列的市场,能分出三档,还有那份提议和上游预计的结算时刻),查过不到
@@ -89,6 +93,18 @@ export interface SettlingMarket {
   eventOi: number | null;
 }
 
+/** 结算潮的一条:一个市场落在往后 30 天里的时刻和它的未平仓量。 */
+export interface CalendarWaveItem {
+  at: number;
+  /** 事件 slug;没有事件是市场自己的 conditionId。同一个事件同一天并成一份。 */
+  ev: string;
+  cat: string | null;
+  /** 市场的未平仓量;负风险市场是 null(同 CalendarMarket.oi)。 */
+  oi: number | null;
+  /** gamma 给的整个事件的未平仓量。 */
+  eoi: number | null;
+}
+
 export interface CalendarBoard {
   nowSec: number;
   /** 行情快照的状态,和总表(lib/marketsBoard.ts)同一个意思。 */
@@ -99,6 +115,10 @@ export interface CalendarBoard {
   until: number;
   /** 按时刻从早到晚。 */
   markets: CalendarMarket[];
+  /** 结算潮:wave 列到哪个时刻为止。 */
+  waveUntil: number;
+  /** 往后 30 天(多一天)里每个市场一条,按时刻从早到晚。 */
+  wave: CalendarWaveItem[];
   /** 按未平仓量从大到小(事件的读数,没有就是市场的)。 */
   settling: SettlingMarket[];
   /** 结算进度最近一轮查成的时刻;null = 还没查过。 */
@@ -177,6 +197,10 @@ export function calendarFromRows(
   const until = nowSec + CALENDAR_HORIZON_SEC;
   const inWindow = (ts: number | null): ts is number =>
     ts != null && ts > nowSec && ts <= until;
+  const waveUntil = nowSec + CALENDAR_WAVE_HORIZON_SEC;
+  const inWave = (ts: number | null): ts is number =>
+    ts != null && ts > nowSec && ts <= waveUntil;
+  const wave: CalendarWaveItem[] = [];
   const markets: CalendarMarket[] = [];
   const settling: SettlingMarket[] = [];
   for (const r of rows) {
@@ -203,6 +227,22 @@ export function calendarFromRows(
         vol24: roundOrNull(r.vol24),
         oi,
         eventOi: roundOrNull(r.eventOi),
+      });
+    }
+    // 结算潮:和下面同一条规矩,只是看得更远。
+    const waveAt =
+      r.sports && inWave(r.startTs)
+        ? r.startTs
+        : inWave(r.endTs)
+          ? r.endTs
+          : null;
+    if (waveAt != null) {
+      wave.push({
+        at: waveAt,
+        ev: r.eventSlug || r.conditionId,
+        cat: r.category,
+        oi,
+        eoi: roundOrNull(r.eventOi),
       });
     }
     // 比赛盘的截止时间就是开赛时刻(lib/marketSnapshot.ts 的 isShortWindow 上面写着),
@@ -241,6 +281,7 @@ export function calendarFromRows(
   markets.sort(
     (a, b) => a.at - b.at || (a.conditionId < b.conditionId ? -1 : 1),
   );
+  wave.sort((a, b) => a.at - b.at || (a.ev < b.ev ? -1 : a.ev > b.ev ? 1 : 0));
   const weight = (s: SettlingMarket): number => s.eventOi ?? s.oi ?? -1;
   settling.sort(
     (a, b) =>
@@ -255,6 +296,8 @@ export function calendarFromRows(
     partial: head.partial,
     until,
     markets,
+    waveUntil,
+    wave,
     settling,
     settleCheckedAt,
     settleStale:

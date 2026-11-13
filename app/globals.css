@@ -3052,14 +3052,16 @@ tr:hover .copy-btn,
   padding-bottom: var(--s-2);
 }
 .oi-cat-stack__tipname,
-.fl-cat-daily__tipname {
+.fl-cat-daily__tipname,
+.cal-wave__tipname {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 .oi-cat-stack__sw,
-.fl-cat-daily__sw {
+.fl-cat-daily__sw,
+.cal-wave__sw {
   flex: 0 0 auto;
   width: 8px;
   height: 8px;
@@ -5817,6 +5819,14 @@ button.heat__group-head:focus-visible {
 .yd-section {
   margin-bottom: var(--s-5);
 }
+/* 日历顶上的结算潮(图表化 V13,app/calendar/CalendarWave.tsx):表上面一张 Panel。 */
+.cal-wave {
+  margin-bottom: var(--s-4);
+}
+.cal-wave .lag-chart {
+  padding-bottom: var(--s-2);
+}
+
 /* 尾盘年化页顶上的收益曲线(图表化 V19,app/yield/YieldCurve.tsx):尾盘表上面一张 Panel。 */
 .yd-curve {
   margin-bottom: var(--s-4);

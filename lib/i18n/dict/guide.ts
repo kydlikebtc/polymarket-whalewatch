@@ -668,12 +668,14 @@ export const DICT_GUIDE: Record<string, string> = {
     "What ends and which games start over the next 7 days — and which markets are stuck at which stage of resolution.",
   "最上面四格：未来 24 小时和往后 7 天各有几个事件要截止或开赛，在挑战期的、被质疑的市场各几个。":
     "Four figures at the top: how many events end or start in the next 24 hours and in the next 7 days, and how many markets are in a challenge window or challenged.",
+  "「结算潮」（四格下面）：往后 30 天每天截止或开赛的事件的未平仓量，按品类堆成柱子（这 30 天最多的 4 个品类各一层，其余是灰色的「其他」）。一天的数和表里那一天「未平仓量」那一列加起来一样。":
+    "“Settlement wave” (under the four figures): the open interest of events ending or starting each day over the next 30 days, stacked by category (a layer each for the 4 largest over those days, the rest in grey “Other”). A day's figure matches the sum of that day's “Open interest” column in the table.",
   "「截止与开赛」：往后 7 天要截止的市场和要开赛的比赛。比赛看开赛时刻，别的市场看写明的截止时间；同一个事件同一天的几个市场并成一行，写最早的时刻、领先的结果、整个事件的 24 小时成交和未平仓量。":
     "“Ends & game starts”: markets that end and games that start in the next 7 days. Games use their start time and other markets their stated end time; markets of one event on the same day share a row with the earliest time, the leading outcome, and the whole event's 24-hour volume and open interest.",
   "「正在结算」：在挑战期（已有人提交了结果）、被质疑（首个提议被质疑，等重新提议）或交了 UMA 投票（重新提议又被质疑）的市场，按未平仓量排。本站跟踪结算进度的市场还写着那份提议是哪个结果、上游预计几点结算。":
     "“Being resolved”: markets in a challenge window (an outcome has been proposed), challenged (the first proposal was challenged and a new one is awaited) or at a UMA vote (the new proposal was challenged too), sorted by open interest. Markets whose resolution this site tracks also show which outcome was proposed and when upstream expects resolution.",
-  "日期条选一天（今天、明天……一直到第 7 天），旁边切只看截止或只看开赛；默认按日期排，同一天里按未平仓量从大到小，点表头可以换。这几样都写在地址里。":
-    "Pick a day on the date strip (today, tomorrow and so on up to the 7th day) and switch beside it between ends and game starts. Rows sort by day by default and by open interest, largest first, within a day; click a header to change it. All of this is written into the address.",
+  "日期条选一天（今天、明天……一直到第 7 天），或者在结算潮上点那一天的柱子（手机上点两下），旁边切只看截止或只看开赛；默认按日期排，同一天里按未平仓量从大到小，点表头可以换。这几样都写在地址里。结算潮看得比表远，第 8 天以后的柱子只看不点。":
+    "Pick a day on the date strip (today, tomorrow and so on up to the 7th day), or click that day's bar in the settlement wave (tap twice on a phone), and switch beside it between ends and game starts. Rows sort by day by default and by open interest, largest first, within a day; click a header to change it. All of this is written into the address. The settlement wave looks further ahead than the table: bars after the 7th day can be read but not clicked.",
   "顶栏下面的筛选条这一页只管品类和只看自选，两张表和四格指标都跟着变；时间窗和最小金额这一页没有，日历看的是往后，也不按单笔金额筛。":
     "On this page the filter bar under the top bar sets only the category and “Watchlist only”, and both tables and the four figures follow it. There is no window or minimum size here: the calendar looks ahead and does not filter by fill size.",
   "点名字在新标签页打开事件页（只有一个市场的打开市场卡）。页面每 60 秒自己刷新。":

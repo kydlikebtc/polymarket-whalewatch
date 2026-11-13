@@ -900,6 +900,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The next 7 days at a glance: what ends, which games start, and which markets are being resolved.",
   "「截止与开赛」：一个事件一天一行，写时刻、领先的结果、24 小时成交和未平仓量。比赛写开赛时刻，别的市场写截止时间。":
     "“Ends & game starts”: one row per event per day, with the time, the leading outcome, 24-hour volume and open interest. Games show their start time, other markets their end time.",
+  "「结算潮」：往后 30 天每天到期的未平仓量，按品类堆成柱子；点一根把表筛到那一天。":
+    "“Settlement wave”: the open interest coming due each day over the next 30 days, stacked by category; click a bar to narrow the table to that day.",
   "「正在结算」：在挑战期、被质疑或交了 UMA 投票的市场，按未平仓量排；本站跟踪结算进度的市场还写着提议的结果和预计结算时刻。":
     "“Being resolved”: markets in a challenge window, challenged or at a UMA vote, sorted by open interest. Markets whose resolution this site tracks also show the proposed outcome and the expected resolution time.",
   "在日期条上点一天只看那一天，点「7 天」看全部；旁边切「截止」或「开赛」只看一种。":

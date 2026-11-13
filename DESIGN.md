@@ -318,8 +318,9 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   the down colour, on one scale), `stack` (areas or bars in series colors, optionally as shares of 100%, separated by
   a 1px line of the card color; `signed` bars stack positive values up and negative values down from a drawn zero
   line, in the same series order) and `candles` (open, high, low and close per period). Each pane has its own height, a smaller
-  one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
-  dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
+  one under 520px, and an optional label above it. With `onOpen` a click, Enter or a second tap on the same period
+  hands that period to the page, as `ScatterChart` does with a point. `ChartLegend` draws the legend: a swatch (box,
+  short line, dot or ring) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
   one.
 - **Sparklines** are `TimePanes` with `spark`: one pane, no ticks, no time labels and no axis gutter, under a
   figure on a stat card (`StatCard`'s `spark`, pinned to the card's bottom). The scale is tight (`tightDomain`): a
@@ -524,6 +525,13 @@ and `FilterBar.tsx` only draws.
 resolved. The data comes as UTC seconds from `/api/calendar`; everything that depends on the visitor is
 done in the browser (`calendarView.ts`, pure and tested).
 
+- **The settlement wave sits above the tables** (`CalendarWave.tsx`, model in `calendarWave.ts`, charting item V13).
+  A `TimePanes` stack of bars, one per visitor day over the next 30 days: the open interest of the events ending (or
+  starting, for games) that day, grouped per event and day exactly like the table's 未平仓量 column, in series colours
+  1–4 for the 4 largest categories over the span and grey 其他 for the rest. The legend gives each layer's total, the
+  note how many events have no reading. A click (a second tap on a phone, Enter from the keyboard) on one of the first
+  7 days sets the table's day; later bars only show their tooltip, which says the table lists 7 days. It does not
+  follow the filter bar.
 - **Days are the visitor's own.** The page splits days in the browser's time zone and names it (with
   its UTC offset) in the table's 口径 chip. 今天 is only the rest of today. A date strip under the table
   title has one button per day with its row count, plus 7 天 for all of them; it wraps on a narrow screen

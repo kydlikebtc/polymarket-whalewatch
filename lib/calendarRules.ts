@@ -13,6 +13,13 @@ export const CALENDAR_PAGE_DAYS = 7;
 export const CALENDAR_HORIZON_SEC = (CALENDAR_PAGE_DAYS + 1) * 86_400;
 
 /**
+ * 顶上「结算潮」(图表化 V13)看多少天;接口多给一天,理由同上。表还是只列
+ * CALENDAR_PAGE_DAYS 天,图上更远的日子点不进表。
+ */
+export const CALENDAR_WAVE_DAYS = 30;
+export const CALENDAR_WAVE_HORIZON_SEC = (CALENDAR_WAVE_DAYS + 1) * 86_400;
+
+/**
  * 结算进度的三档,和 lib/resolutions.ts 的阶段同名:
  *   proposed   有人提交了结果,还在挑战期,能被质疑;
  *   challenged 首个提议被质疑,等有人重新提议;
