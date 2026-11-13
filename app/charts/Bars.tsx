@@ -53,10 +53,13 @@ export function SignedBar({
   value,
   maxAbs,
   partial,
+  neutral,
 }: {
   value: number | null | undefined;
   maxAbs: number;
   partial?: boolean;
+  /** 正负不说涨跌(加总偏离):两边都画灰的。 */
+  neutral?: boolean;
 }) {
   const b = signedBar(value, maxAbs);
   if (!b) return null;
@@ -64,6 +67,7 @@ export function SignedBar({
     <span
       className="cell-dbar"
       data-partial={partial ? "1" : undefined}
+      data-neutral={neutral ? "1" : undefined}
       aria-hidden
     >
       {b.sign === 0 ? (

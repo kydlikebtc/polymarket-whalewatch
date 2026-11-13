@@ -3089,7 +3089,8 @@ tr:hover .copy-btn,
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.oi-quad__market {
+.oi-quad__market,
+.yd-curve__market {
   margin: 0 0 var(--s-1);
   color: var(--ww-text);
   font-weight: 600;
@@ -3783,6 +3784,12 @@ tr:hover .copy-btn,
 .chart-legend__sw--dot {
   border-radius: 50%;
 }
+.chart-legend__sw--ring {
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid;
+  background: transparent;
+}
 .chart-legend__sw--grey {
   background: var(--ww-border-dashed);
   background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
@@ -3829,6 +3836,11 @@ tr:hover .copy-btn,
 }
 .cell-dbar__fill[data-sign="down"] {
   background: var(--ww-down);
+}
+/* 不说涨跌的正负(加总偏离):两边都是金额条那种灰。 */
+.cell-dbar[data-neutral="1"] > .cell-dbar__fill {
+  background: var(--ww-border-dashed);
+  background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
 }
 .cell-dbar__zero {
   position: absolute;
@@ -5804,6 +5816,10 @@ button.heat__group-head:focus-visible {
    ===================================================================== */
 .yd-section {
   margin-bottom: var(--s-5);
+}
+/* 尾盘年化页顶上的收益曲线(图表化 V19,app/yield/YieldCurve.tsx):尾盘表上面一张 Panel。 */
+.yd-curve {
+  margin-bottom: var(--s-4);
 }
 .yd-strong {
   color: var(--ww-text);

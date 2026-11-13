@@ -48,6 +48,7 @@ import {
   yieldQueryEntries,
   type YieldQuery,
 } from "./yieldView";
+import { YieldCurve } from "./YieldCurve";
 
 // 尾盘年化与加总偏离(Coinglass 方向第三期 ④ G16 + G17,2026-11-11):资金费率那一类表在
 // 预测市场里的对应物。
@@ -548,6 +549,8 @@ export default function YieldPage() {
         ),
         align: "right",
         sortValue: (s) => sumEdges(s).best,
+        // 以 0 为轴的灰色正负条:偏离不是涨跌,这一页不用涨跌色。
+        bar: { kind: "signed", value: (s) => sumEdges(s).best, neutral: true },
         render: (s) => {
           const e = sumEdges(s);
           if (e.best == null) {
@@ -906,6 +909,8 @@ export default function YieldPage() {
                 </div>
               </StatCard>
             </section>
+
+            <YieldCurve rows={tail} locale={locale} />
 
             <section className="yd-section">
               <DataTable<TailRow>

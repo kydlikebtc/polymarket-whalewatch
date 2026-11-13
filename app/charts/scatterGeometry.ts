@@ -397,6 +397,34 @@ export function pointLabelBox(p: PlacedPoint, font: number): TextBox | null {
 }
 
 /**
+ * 全部点的名字,按给点的顺序(先给的要紧)放:和先放下的名字压在一起、或者出了 [left, right]
+ * (图的左边是纵轴刻度那一栏的右沿)就换到另一边(左右互换、上下互换),还不行就不写。读数都在
+ * 提示框里,名字只是帮着认几个点。
+ */
+export function pointLabels(
+  points: readonly PlacedPoint[],
+  font: number,
+  left: number = Number.NEGATIVE_INFINITY,
+  right: number = Number.POSITIVE_INFINITY,
+): TextBox[] {
+  const flip = { l: "r", r: "l", t: "b", b: "t" } as const;
+  const out: TextBox[] = [];
+  const free = (b: TextBox) =>
+    b.l >= left && b.r <= right && !out.some((o) => overlaps(o, b, 2));
+  for (const p of [...points].sort((a, b) => a.i - b.i)) {
+    const first = pointLabelBox(p, font);
+    if (!first) continue;
+    if (free(first)) {
+      out.push(first);
+      continue;
+    }
+    const other = pointLabelBox({ ...p, labelSide: flip[p.labelSide] }, font);
+    if (other && free(other)) out.push(other);
+  }
+  return out;
+}
+
+/**
  * 四个角上写的象限读法。右下角写着横轴名时(xTitle),右下那个往上让一行。和点的名字、横轴名、
  * 先放下的角压在一起的那个角不写(窄屏上左右两个角会碰头):点的名字说的是哪一个,比角上的
  * 读法要紧。

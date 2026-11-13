@@ -7,7 +7,7 @@ import { svgX } from "./cursor";
 import { placeTickLabels, textWidth } from "./scale";
 import {
   nearestPoint,
-  pointLabelBox,
+  pointLabels,
   quadLabels,
   scatterGeometry,
   type AxisSpec,
@@ -157,9 +157,7 @@ export function ScatterChart({
     8,
     g.xTicks.findIndex((tk) => tk.v === 0),
   );
-  const names = g.points
-    .map((p) => pointLabelBox(p, FONT))
-    .filter((b): b is TextBox => b != null);
+  const names = pointLabels(g.points, FONT, g.x0, W);
   const corners = quads
     ? quadLabels(g, quads, FONT, x.title ?? null, names)
     : [];
