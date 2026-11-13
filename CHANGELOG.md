@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Settlement wave on /calendar (「结算潮」)
+
+Item V13 of the charting plan, the counterpart of an exchange's options expiry chart.
+
+- **Thirty days of open interest coming due.** Above the calendar's tables, one bar per day (in your own time zone)
+  over the next 30 days: the open interest of the events ending or starting that day, stacked by category, counted
+  the same way as the table's open-interest column.
+- **Click a bar to jump the table to that day** (a second tap on a phone); the table still lists 7 days, so later
+  bars are for reading only. Display only, from the snapshot the page already reads.
+
 ### 2026-11-13 — Yield curve on /yield (「尾盘收益曲线」)
 
 Item V19 of the charting plan, the counterpart of an exchange's funding-rate and yield views.

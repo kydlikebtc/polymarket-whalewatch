@@ -3,6 +3,7 @@ import { calendarFromRows, readCalendarBoard } from "./calendarBoard";
 import {
   CALENDAR_HORIZON_SEC,
   CALENDAR_WATCH_FRESH_SEC,
+  CALENDAR_WAVE_HORIZON_SEC,
 } from "./calendarRules";
 import { openDb, type DB } from "./db";
 import {
@@ -138,6 +139,50 @@ describe("calendarFromRows:往后要截止、要开赛的", () => {
   it("在结算的市场在日历里也标出它在哪一档", () => {
     const r = row({ endTs: NOW + HOUR, umaStatus: "proposed" });
     expect(build([r]).markets[0].settling).toBe("proposed");
+  });
+});
+
+describe("calendarFromRows:结算潮", () => {
+  it("往后 30 天(多一天)每个市场一条,时刻的规矩和日历一样;短周期盘、太远的不列", () => {
+    const near = row({
+      endTs: NOW + HOUR,
+      eventSlug: "e1",
+      category: "Sports",
+    });
+    const far = row({ endTs: NOW + 20 * DAY, eventSlug: "", oi: 12_345.6 });
+    const game = row({
+      sports: true,
+      startTs: NOW + 2 * DAY,
+      endTs: NOW + 40 * DAY,
+      eventSlug: "g",
+    });
+    const neg = row({
+      endTs: NOW + 5 * DAY,
+      eventSlug: "n",
+      negRisk: true,
+      oi: 999,
+      eventOi: 50_000.4,
+    });
+    const edge = row({ endTs: NOW + CALENDAR_WAVE_HORIZON_SEC });
+    const beyond = row({ endTs: NOW + CALENDAR_WAVE_HORIZON_SEC + 1 });
+    const short = row({ endTs: NOW + HOUR, shortWindow: true });
+    const cal = build([far, near, game, neg, edge, beyond, short]);
+    expect(CALENDAR_WAVE_HORIZON_SEC).toBe(31 * DAY);
+    expect(cal.waveUntil).toBe(NOW + CALENDAR_WAVE_HORIZON_SEC);
+    expect(cal.wave.map((w) => w.at)).toEqual([
+      NOW + HOUR,
+      NOW + 2 * DAY,
+      NOW + 5 * DAY,
+      NOW + 20 * DAY,
+      NOW + CALENDAR_WAVE_HORIZON_SEC,
+    ]);
+    expect(cal.wave[0]).toMatchObject({ ev: "e1", cat: "Sports" });
+    // 没有事件:用市场自己的 conditionId;金额取整。
+    expect(cal.wave[3]).toMatchObject({ ev: far.conditionId, oi: 12_346 });
+    // 负风险:市场的不算,事件的照给。
+    expect(cal.wave[2]).toMatchObject({ ev: "n", oi: null, eoi: 50_000 });
+    // 表还是只列 8 天。
+    expect(cal.markets).toHaveLength(3);
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useElementWidth } from "../useElementWidth";
 import { ChartTip } from "./ChartTip";
 import { svgX } from "./cursor";
@@ -28,7 +28,9 @@ import { useChartCursor } from "./useChartCursor";
 // 悬停、手指点按或者用方向键选中一段(useChartCursor,和 LevelChart、FlowBars 同一套手感):
 // 那一段整条竖着淡淡地垫一层(段太窄就画一条竖线),线上落在这一段里的最后一个读数放大,
 // 提示框写什么由页面给。只读到一部分的段柱子和蜡烛画浅(PARTIAL_OPACITY),整段没读到的段
-// 垫灰底。图按容器实测宽度画,窄屏(< 520px)每格用 hNarrow(缺省 h 的四分之三)。
+// 垫灰底。图按容器实测宽度画,窄屏(< 520px)每格用 hNarrow(缺省 h 的四分之三)。给了
+// onOpen 的(和 ScatterChart 一样):鼠标点一下、回车打开选中的那一段;手指先点一下看读数,
+// 再点同一段才打开(日历顶上的结算潮点柱子把表筛到那一天)。
 //
 // spark:指标卡下面的小走势(图表化 V3)。一格,不写刻度和时间、不留刻度栏,线头画一个
 // 小点;纵轴不取整(tight),线和柱子占满整格高,看的是形状,数在卡片上。悬停、点按、方向键
@@ -69,6 +71,7 @@ export function TimePanes({
   padL = 58,
   spark = false,
   tipInside = false,
+  onOpen,
 }: {
   from: number;
   to: number;
@@ -93,6 +96,8 @@ export function TimePanes({
    * (K 线)放在图上面会盖住上面的按钮。
    */
   tipInside?: boolean;
+  /** 点一下(手指点第二下)或回车「打开」第 i 段;页面决定做什么。 */
+  onOpen?: (i: number) => void;
 }) {
   const [box, boxWidth] = useElementWidth();
   const W = Math.max(
@@ -148,6 +153,11 @@ export function TimePanes({
 
   const cur = cursor != null ? g.slots[cursor] : null;
   const curSlot = cursor != null ? slots[cursor] : null;
+  const lastDown = useRef<{ type: string; same: boolean } | null>(null);
+  const slotAt = (clientX: number, el: HTMLElement): number => {
+    const r = el.getBoundingClientRect();
+    return nearestSlot(g.slots, svgX(clientX, r.left, r.width, W));
+  };
 
   return (
     <div className={spark ? "tp-spark" : "lag-chart"}>
@@ -158,6 +168,31 @@ export function TimePanes({
         tabIndex={0}
         aria-label={ariaLabel}
         {...handlers}
+        onPointerDown={(e) => {
+          const before = cursor;
+          handlers.onPointerDown(e);
+          if (!onOpen) return;
+          const i = slotAt(e.clientX, e.currentTarget);
+          lastDown.current = {
+            type: e.pointerType,
+            same: i >= 0 && before === i,
+          };
+        }}
+        onClick={() => {
+          if (!onOpen || cursor == null) return;
+          const d = lastDown.current;
+          if (d && d.type !== "mouse" && !d.same) return;
+          onOpen(cursor);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onOpen && cursor != null) {
+            e.preventDefault();
+            onOpen(cursor);
+            return;
+          }
+          handlers.onKeyDown(e);
+        }}
+        style={onOpen && cursor != null ? { cursor: "pointer" } : undefined}
       >
         <svg
           width={W}

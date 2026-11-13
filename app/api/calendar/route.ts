@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 // 要用访客自己的时区,也是页面的事。别的参数不看。
 //
 // 缓存里放的是序列化、gzip 过的字节(lib/packedJson.ts 写了为什么路由自己压)。ETag 不看
-// nowSec 和 until(都跟着生成时刻走):页面一分钟拉一次,内容没变就答 304。
+// nowSec、until 和 waveUntil(都跟着生成时刻走):页面一分钟拉一次,内容没变就答 304。
 const CACHE_TTL_MS = 30_000;
 const cache = createPromiseCache<PackedJson>(CACHE_TTL_MS, 1);
 
@@ -36,7 +36,12 @@ export async function GET(req: Request) {
       const db = openDb(process.env.DASH_DB ?? "data.sqlite");
       try {
         const board = readCalendarBoard(db, Math.floor(Date.now() / 1000));
-        const { nowSec: _nowSec, until: _until, ...content } = board;
+        const {
+          nowSec: _nowSec,
+          until: _until,
+          waveUntil: _waveUntil,
+          ...content
+        } = board;
         return packJson(board, content);
       } finally {
         db.close();

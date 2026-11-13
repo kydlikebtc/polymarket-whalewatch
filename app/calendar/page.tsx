@@ -53,6 +53,7 @@ import {
   type CalendarEvent,
   type CalendarQuery,
 } from "./calendarView";
+import { CalendarWave } from "./CalendarWave";
 
 // 结算与开赛日历(Coinglass 方向第三期 G25,2026-11-11)。
 //
@@ -814,6 +815,15 @@ export default function CalendarPage() {
                 </div>
               </StatCard>
             </section>
+
+            <CalendarWave
+              wave={board.wave}
+              nowSec={nowSec}
+              offsetMin={offsetMin}
+              locale={locale}
+              dayLabel={dayLabel}
+              onPickDay={(day) => patch({ day })}
+            />
 
             <section className="cal-section">
               <DataTable<CalendarEvent>

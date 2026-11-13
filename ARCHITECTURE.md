@@ -790,7 +790,7 @@ more of 24-hour volume); the calendar takes every market that is not short-windo
 for the filter bar's dropdown, so the dashboard and `/markets` show the same count.
 `calendarBoard.ts` (2026-11-11) is the read layer of `/calendar`, the settlement and game calendar (G25 of the plan).
 It reads the board (`marketsBoard.ts`, without sparklines) and `settlement_watch`, makes no upstream request, and
-returns two lists over the markets of the newest round that are not short-window. The first is every market that ends
+returns three lists over the markets of the newest round that are not short-window. The first is every market that ends
 or starts within the next 8 days, a day more than the page shows, so the seventh day in any time zone is whole: a game
 at its start time (gamma's `gameStartTime`), any other market at its stated end time. The second is every market in a
 UMA challenge window, challenged or at a UMA vote. Its stage comes from `settlement_watch` (the engine's 10-minute
@@ -889,7 +889,10 @@ carries its markets' condition ids (watchlist only matches an event with any wat
 lower-cased string of the event title, its slug, the market titles and the leading outcome for the search box, which
 uses the same token rule as `/markets`. `/api/events` takes no parameters and serves one 30-second packed response;
 its ETag leaves out the build time and nothing else moves between snapshot rounds, so the page's 60-second polls get
-304s. Display and research data only.
+304s. Display and research data only. The third, `wave` (charting item V13), is
+one small entry per market (time, event, category, market and event open interest) over the next 31 days under the
+same time rule, for the settlement wave above the tables; the page groups it per event and visitor day like the
+table and stacks it by category.
 
 `officialBoards.ts` and `whalesBoard.ts` (2026-11-11) are the two halves of `/whales`, the whale ranking (G19 of the
 plan). `officialBoards.ts` is the engine's half: every 10 minutes it reads Polymarket's own profit boards from
