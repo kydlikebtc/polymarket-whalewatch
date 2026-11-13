@@ -5827,6 +5827,66 @@ button.heat__group-head:focus-visible {
   padding-bottom: var(--s-2);
 }
 
+/* 品类表上方的小倍图(图表化 V14,app/category/CategoryMultiples.tsx):一个品类一张小卡,
+   桌面一排四五张,手机一排两张。卡里两条小走势按卡宽画。 */
+.cat-mult {
+  margin-bottom: var(--s-4);
+}
+.cat-mult__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: var(--s-2);
+  padding: var(--s-4);
+}
+.cat-mult__card {
+  min-width: 0;
+  padding: var(--s-2) var(--s-3) var(--s-2);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-btn);
+  background: var(--ww-surface);
+}
+.cat-mult__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+.cat-mult__name a {
+  color: var(--ww-text);
+}
+.cat-mult__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+  font-size: 12px;
+  color: var(--ww-text-muted);
+}
+.cat-mult__row > span {
+  min-width: 0;
+}
+/* 金额和 7 天变化各自不折,卡窄了(320px 一排两张)变化换到下一行,不出卡。 */
+.cat-mult__row > b {
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--ww-text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cat-mult__row > b > span {
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .cat-mult__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--s-3);
+  }
+  .cat-mult__card {
+    padding: var(--s-2);
+  }
+}
+
 /* 尾盘年化页顶上的收益曲线(图表化 V19,app/yield/YieldCurve.tsx):尾盘表上面一张 Panel。 */
 .yd-curve {
   margin-bottom: var(--s-4);

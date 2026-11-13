@@ -325,7 +325,9 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
 - **Sparklines** are `TimePanes` with `spark`: one pane, no ticks, no time labels and no axis gutter, under a
   figure on a stat card (`StatCard`'s `spark`, pinned to the card's bottom). The scale is tight (`tightDomain`): a
   line spans its lowest to highest reading with 10% room, and the tallest bar reaches the top, because the card
-  already writes the number and the trend is there for its shape. A line can carry a 7% ink fill under it (`fill`),
+  already writes the number and the trend is there for its shape. Small multiples that must compare across cards
+  pass the shared range instead: `max` on a bars pane, `min` and `max` on a line pane, used as given without
+  rounding. A line can carry a 7% ink fill under it (`fill`),
   and its last reading gets a small dot. Gaps, partial periods, hover, tap and keys behave as in the big charts; the
   tooltip is at most 180px wide so it stays inside the card.
 - **`ScatterChart`** (`ScatterChart.tsx`, geometry in `scatterGeometry.ts`) draws dots and bubbles. Each axis is
@@ -561,6 +563,14 @@ done in the browser (`calendarView.ts`, pure and tested).
   two never break into each other. The share column has the dashboard category table's grey bar (`.cat-share` sets
   its width). The top market is a minor column, hidden on a phone; its second line has two parts that do not break
   inside (`.cat-nowrap`).
+- **Category trends sit above the table** (`CategoryMultiples.tsx`, model in `multiplesView.ts`, charting item V14):
+  small multiples, one card per category in the table's order, in a grid of cards at least 196px wide (two per row
+  on a phone). Each card has two sparklines: daily volume from fills of $2k or more over 30 UTC days as bars in
+  `--ww-series-1`, and event open interest at each clock hour over 7 days as a filled `--ww-series-3` line, each
+  under a row with its figure (the 30-day total; the latest open interest and its 7-day change in the up/down tone).
+  The default 同一刻度 gives every card the same scale per figure (bars from 0 to the largest day, the line from 0 to
+  the largest hour), so heights compare across cards; 各自刻度 lets each card fit its own readings for the shape.
+  Days the site did not aggregate and hours it did not record get the sunken band; partial days are light.
 - **A category page reuses the dashboard's panels.** Movers, the whale feed, the heat map, the next 24 hours and the
   table preview are the components in `app/home/`, given a `scope` (`PanelScope` in `overviewView.ts`). Their links
   then carry the category with the window and the minimum size (`scopedHref`), and their 口径 notes say "this

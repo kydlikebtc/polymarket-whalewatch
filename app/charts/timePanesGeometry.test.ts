@@ -241,6 +241,26 @@ describe("bars 格", () => {
     expect(p.bars[1]).toMatchObject({ y: 6, h: 100, partial: true });
   });
 
+  it("给了 max:纵轴至少到 max(几张小图同一把刻度);读数更高按读数", () => {
+    const shared = timePanesGeometry(
+      0,
+      100,
+      slotsOf(2),
+      [{ kind: "bars", h: 100, values: [10, 25], max: 100 }],
+      { ...L, tight: true },
+    ).panes[0];
+    expect(shared.domain).toMatchObject({ lo: 0, hi: 100 });
+    expect(shared.bars[1]).toMatchObject({ h: 25 });
+    const over = timePanesGeometry(
+      0,
+      100,
+      slotsOf(2),
+      [{ kind: "bars", h: 100, values: [10, 250], max: 100 }],
+      { ...L, tight: true },
+    ).panes[0];
+    expect(over.domain.hi).toBe(250);
+  });
+
   it("再少的钱也给一像素半", () => {
     const g = timePanesGeometry(
       0,
@@ -297,6 +317,22 @@ describe("tight(小走势)", () => {
     const g = timePanesGeometry(0, 100, slotsOf(2), panes, T);
     expect(g.panes[0].domain).toMatchObject({ lo: 1_002, hi: 1_098 });
     expect(g.panes[0].ticks).toEqual([]);
+  });
+
+  it("线给了 min、max:就用这个范围,不取整;读数更高按读数", () => {
+    const line = (v: number): PaneSpec[] => [
+      {
+        kind: "line",
+        h: 100,
+        min: 0,
+        max: 5_000,
+        series: [{ points: [{ t: 10, v }] }],
+      },
+    ];
+    const g = timePanesGeometry(0, 100, slotsOf(2), line(1_234), T);
+    expect(g.panes[0].domain).toMatchObject({ lo: 0, hi: 5_000 });
+    const over = timePanesGeometry(0, 100, slotsOf(2), line(6_000), T);
+    expect(over.panes[0].domain).toMatchObject({ lo: 0, hi: 6_000 });
   });
 
   it("柱子最高那根顶到上沿;正负柱最长那根顶到上沿或下沿", () => {

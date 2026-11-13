@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Category trends on /category (「各品类走势」)
+
+Item V14 of the charting plan, the counterpart of an exchange's per-coin small cards.
+
+- **One small card per category above the table**, in the table's order: bars of each UTC day's volume from fills
+  of $2k or more over the last 30 days, and a line of event open interest at every clock hour over the last 7 days,
+  with the 30-day total, the current open interest and its 7-day change written on the card.
+- **One scale per figure across every card** by default, so a category's height compares directly with the
+  others; 各自刻度 stretches each card to its own readings to show the shape. Days the site did not aggregate and
+  hours it did not record are shown as gaps, not zeros. Display only, from the daily aggregate and hourly
+  by-category totals the site already keeps.
+
 ### 2026-11-13 — Settlement wave on /calendar (「结算潮」)
 
 Item V13 of the charting plan, the counterpart of an exchange's options expiry chart.

@@ -79,6 +79,8 @@ describe("GET /api/category", () => {
       refAt: null,
       smartAt: null,
       rows: [],
+      // 表格上方的小倍图(图表化 V14):日聚合、分品类的整点合计都还没有。
+      multiples: { vol: null, oi: null },
     });
     expect(body.detail).toBeUndefined();
   });
@@ -120,6 +122,8 @@ describe("GET /api/category", () => {
       "Pop Culture",
     );
     expect((await call("?slug=weather")).body.detail).toBeNull();
+    // 小倍图只在品类表那一份里。
+    expect(hit.body.multiples).toBeUndefined();
     const bad = await call("?slug=");
     expect(bad.res.status).toBe(400);
   });
@@ -132,6 +136,45 @@ describe("GET /api/category", () => {
     expect(first.body.rows).toHaveLength(1);
     expect(second.body.rows).toHaveLength(1);
     expect(second.body.detail).toBeNull();
+  });
+
+  it("小倍图带着近 30 天的成交和近 7 天的未平仓量;单独缓存,30 秒那一份重算也不重读", async () => {
+    seed(1, "Politics");
+    const db = openDb(process.env.DASH_DB as string);
+    const hour = Math.floor(Date.now() / 3_600_000) * 3600;
+    try {
+      db.prepare(
+        `INSERT INTO series_cat_1h (ts, category, subcategory, markets, events, vol24, liq, oi)
+         VALUES (?, 'Politics', '', 1, 1, 0, 0, 5000)`,
+      ).run(hour);
+    } finally {
+      db.close();
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await call();
+      expect(first.body.multiples.vol).toBeNull();
+      expect(first.body.multiples.oi.byCat.Politics.at(-1)).toBe(5000);
+      const db2 = openDb(process.env.DASH_DB as string);
+      try {
+        db2
+          .prepare(
+            `INSERT INTO series_cat_1h (ts, category, subcategory, markets, events, vol24, liq, oi)
+             VALUES (?, 'Politics', '', 1, 1, 0, 0, 9000)`,
+          )
+          .run(hour + 3600);
+      } finally {
+        db2.close();
+      }
+      vi.setSystemTime(Date.now() + 31_000);
+      const again = await call();
+      expect(again.body.multiples.oi.byCat.Politics.at(-1)).toBe(5000);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      const later = await call();
+      expect(later.body.multiples.oi.byCat.Politics.at(-1)).toBe(9000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("收 gzip 的请求拿到压过的字节,解开和不压的那份是同一份", async () => {
