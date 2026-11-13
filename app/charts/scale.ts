@@ -92,7 +92,7 @@ export function niceDomain(lo: number, hi: number, count: number): NiceDomain {
 export function paddedDomain(
   values: readonly number[],
   count: number,
-  opts: { pad?: number; extra?: readonly number[] } = {},
+  opts: { pad?: number; extra?: readonly number[]; max?: number } = {},
 ): NiceDomain {
   const all = [...values, ...(opts.extra ?? [])].filter((v) =>
     Number.isFinite(v),
@@ -102,7 +102,12 @@ export function paddedDomain(
   const hi = Math.max(...all);
   const padV = (hi - lo) * (opts.pad ?? 0.08);
   const plo = lo >= 0 ? Math.max(0, lo - padV) : lo - padV;
-  return niceDomain(plo, hi + padV, count);
+  // max:留白不越过这个数(价格不过 100¢);读数本身越过了照撑。
+  const phi =
+    opts.max != null && hi <= opts.max
+      ? Math.min(opts.max, hi + padV)
+      : hi + padV;
+  return niceDomain(plo, phi, count);
 }
 
 /** 从 0 起的纵轴(柱子、堆叠):上端扩到整数刻度。全是 0 或没有读数时是 0…1。 */

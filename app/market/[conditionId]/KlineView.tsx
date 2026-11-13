@@ -1,0 +1,519 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  flowAtTier,
+  flowLower,
+  KLINE_DEFAULT_INTERVAL,
+  KLINE_DEFAULT_TIER,
+  KLINE_FLOW_TIERS,
+  KLINE_FULL_READINGS,
+  KLINE_INTERVALS,
+  type KlineInterval,
+  type MarketKline,
+} from "../../../lib/marketKlineRules";
+import { lastPointIn } from "../../charts/timePanesGeometry";
+import { TimePanes, type TimePane } from "../../charts/TimePanes";
+import {
+  centsChange,
+  DASH,
+  priceCents,
+  signedUsdShort,
+  usdShort,
+} from "../../format";
+import { useLang } from "../../i18n";
+import { Toned } from "../../markets/marketColumns";
+import { InlineLoadError, Segmented } from "../../ui";
+import { useElementWidth } from "../../useElementWidth";
+import {
+  klineModel,
+  klineTicks,
+  maxBarsFor,
+  type KlineSlot,
+} from "./klineView";
+
+// 市场卡 01 复盘的「K 线」视图(图表化 V8,2026-11-13)。数据在 /api/market/[cid]/kline
+// (lib/marketKline.ts,只读本站存的行情快照、小时线、日线和大单流向,零上游),所以和 04、09
+// 段一样打开就读,不用像价格曲线那样点一下。四格上下排、共用一条时间轴和一条悬停竖条
+// (TimePanes):
+//   - 第一个结果的价格蜡烛(涨绿跌红,美分);
+//   - 每一根的成交(灰柱);
+//   - 大单净流入第一个结果(以 0 为轴的正负柱,门槛可选 $2k / $10k / $50k;5 分钟线没有,
+//     大单按小时汇总);
+//   - 未平仓量(线;只读成交前 500 的市场,别的市场没有这一格)。
+// 5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛不到 4 像素时只画最近的
+// 几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
+
+const REFRESH_MS = 5 * 60_000;
+/** 价格差不到 0.5¢ 算持平(全站同一个死区)。 */
+const FLAT_CENTS = 0.005;
+/** 净流入四舍五入到整美元以后是 0 算持平。 */
+const FLAT_USD = 0.5;
+
+type T = ReturnType<typeof useLang>["t"];
+
+/** 三种粒度的数据各拉各的、各留一份;选中的那种每 5 分钟重拉一次(标签页在后台时不拉)。 */
+export function useMarketKline(conditionId: string) {
+  const [interval, pick] = useState<KlineInterval>(KLINE_DEFAULT_INTERVAL);
+  const [data, setData] = useState<Partial<Record<KlineInterval, MarketKline>>>(
+    {},
+  );
+  const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
+
+  const load = useCallback(
+    async (iv: KlineInterval) => {
+      const mine = ++seq.current;
+      try {
+        const res = await fetch(
+          `/api/market/${conditionId}/kline?interval=${iv}`,
+        );
+        const j = (await res.json()) as MarketKline & { error?: string };
+        if (!res.ok || j.error)
+          throw new Error(j.error ?? `HTTP ${res.status}`);
+        setData((d) => ({ ...d, [iv]: j }));
+        if (mine === seq.current) setError(null);
+      } catch (e) {
+        // 留着上一份,只把错误挂出来。
+        if (mine === seq.current)
+          setError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [conditionId],
+  );
+
+  useEffect(() => {
+    void load(interval);
+    const id = setInterval(() => {
+      if (!document.hidden) void load(interval);
+    }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [load, interval]);
+
+  const k = data[interval] ?? null;
+  const any = k ?? Object.values(data)[0] ?? null;
+  return {
+    interval,
+    pick,
+    k,
+    /** none = 没进过行情快照;还没拉到是 null。 */
+    status: any?.status ?? null,
+    error,
+    retry: () => void load(interval),
+  };
+}
+
+export type MarketKlineState = ReturnType<typeof useMarketKline>;
+
+function intervalLabel(iv: KlineInterval, t: T): string {
+  if (iv === "5m") return t("5 分钟");
+  if (iv === "1h") return t("1 小时");
+  return t("1 天");
+}
+
+const tierLabel = (k: number): string => `≥ ${usdShort(KLINE_FLOW_TIERS[k])}`;
+
+export function KlineView({
+  kl,
+  locale,
+}: {
+  kl: MarketKlineState;
+  locale: string;
+}) {
+  const { t } = useLang();
+  const [tier, setTier] = useState(KLINE_DEFAULT_TIER);
+  const [box, width] = useElementWidth();
+  const { k, interval } = kl;
+  // 图在 .lag-chart 里,左右各留 var(--s-4)。
+  const maxBars = maxBarsFor(width == null ? null : width - 32);
+  const m = useMemo(
+    () => (k && k.status === "ok" ? klineModel(k, tier, maxBars) : null),
+    [k, tier, maxBars],
+  );
+
+  const hasFlow = interval !== "5m" && k?.flowSince != null;
+  const tools = (
+    <div className="kline-tools">
+      <Segmented<KlineInterval>
+        ariaLabel={t("K 线粒度")}
+        options={KLINE_INTERVALS.map((v) => ({
+          value: v,
+          label: intervalLabel(v, t),
+        }))}
+        value={interval}
+        onChange={kl.pick}
+      />
+      {hasFlow ? (
+        <Segmented<number>
+          ariaLabel={t("大单门槛")}
+          options={KLINE_FLOW_TIERS.map((_, i) => ({
+            value: i,
+            label: tierLabel(i),
+          }))}
+          value={tier}
+          onChange={setTier}
+        />
+      ) : null}
+    </div>
+  );
+
+  if (!m || !k) {
+    return (
+      <div ref={box}>
+        {tools}
+        <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+          {kl.error ? (
+            <InlineLoadError error={kl.error} center onRetry={kl.retry} />
+          ) : (
+            t("加载中…")
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const o0 = k.outcome0 ?? t("第一个结果");
+  const o1 = k.outcome1 ?? t("第二个结果");
+  const read = m.slots.some((s) => s.bar.n > 0);
+  const hasOi = m.oi.length > 0;
+  const step = k.step;
+
+  const thisYear = new Date((k.asOf ?? 0) * 1000).getFullYear();
+  const shortDate = (sec: number, utc = false): string =>
+    new Date(sec * 1000).toLocaleDateString(locale, {
+      month: "numeric",
+      day: "numeric",
+      ...(utc ? { timeZone: "UTC" } : {}),
+    });
+  const hourText = (sec: number): string =>
+    new Date(sec * 1000).toLocaleTimeString(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  const dayText = (sec: number): string => {
+    const dt = new Date(sec * 1000);
+    return dt.toLocaleDateString(locale, {
+      ...(dt.getUTCFullYear() !== thisYear ? { year: "numeric" } : {}),
+      month: "numeric",
+      day: "numeric",
+      weekday: "short",
+      timeZone: "UTC",
+    });
+  };
+  const head = (s: KlineSlot): string => {
+    const span =
+      interval === "1d"
+        ? `${dayText(s.t0)} UTC`
+        : `${shortDate(s.t0)} ${hourText(s.t0)}–${hourText(s.t1)}`;
+    return s.running ? t("{head}（还没走完）", { head: span }) : span;
+  };
+
+  const tierText = tierLabel(tier);
+  const panes: TimePane[] = [
+    {
+      kind: "candles",
+      h: 200,
+      hNarrow: 150,
+      label: t("{o} 的价格", { o: o0 }),
+      axis: (v) => `${+v.toFixed(1)}¢`,
+      candles: m.candles,
+      max: 100,
+    },
+    {
+      kind: "bars",
+      h: 56,
+      hNarrow: 44,
+      label:
+        interval === "5m"
+          ? t("每 5 分钟成交")
+          : interval === "1h"
+            ? t("每小时成交")
+            : t("每天成交"),
+      axis: usdShort,
+      values: m.vol,
+    },
+    ...(m.net && hasFlow
+      ? [
+          {
+            kind: "diverging" as const,
+            h: 64,
+            hNarrow: 48,
+            label: t("大单净流入 {o}（{tier}）", { o: o0, tier: tierText }),
+            axis: signedUsdShort,
+            values: m.net,
+          },
+        ]
+      : []),
+    ...(hasOi
+      ? [
+          {
+            kind: "line" as const,
+            h: 64,
+            hNarrow: 48,
+            label: t("未平仓量"),
+            axis: usdShort,
+            series: [{ points: m.oi, fill: true, opacity: 0.75 }],
+          },
+        ]
+      : []),
+  ];
+
+  /** 大单流向为什么没有。 */
+  const flowWhy = (s: KlineSlot): string =>
+    k.flowSince != null && s.t1 <= k.flowSince
+      ? t("本站这时候还没开始记录")
+      : t("没有读数");
+  const flowLowerWhy = (s: KlineSlot): string | null => {
+    const f = s.bar.flow;
+    if (!f || !flowLower(f)) return null;
+    if (interval === "1h")
+      return s.running
+        ? t("这一小时还没走完，是下限")
+        : t("这一小时只读到一部分，是下限");
+    return t("读全了 {r} / {n} 个小时，是下限", { r: f.whole, n: f.span });
+  };
+
+  const s = m.summary;
+  const change = s.open != null && s.close != null ? s.close - s.open : null;
+  const tickIdx = klineTicks(m, interval);
+  const anyPartial = m.slots.some((x) => x.partial);
+  const anyMissing = m.slots.some((x) => x.missing);
+
+  return (
+    <div ref={box}>
+      {tools}
+      {!read ? (
+        <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
+          {interval === "5m"
+            ? t(
+                "这段时间没有 5 分钟快照：5 分钟读数只留 14 天，这个市场最后一次进快照更早。换小时线或日线看。",
+              )
+            : t("这段时间没有快照。")}
+        </div>
+      ) : (
+        <>
+          <div className="lag-summary">
+            <span>
+              {t("最新")} <b>{priceCents(s.close)}</b>
+              {change != null ? (
+                <>
+                  {t("，这一段")}{" "}
+                  <Toned
+                    value={change}
+                    dead={FLAT_CENTS}
+                    text={centsChange(change)}
+                  />
+                </>
+              ) : null}
+            </span>
+            <span>
+              {t("这一段成交")}{" "}
+              <b>
+                {s.vol == null
+                  ? DASH
+                  : s.volLower
+                    ? `≥ ${usdShort(s.vol)}`
+                    : usdShort(s.vol)}
+              </b>
+            </span>
+            {hasFlow ? (
+              <span>
+                {t("大单净流入（{tier}）", { tier: tierText })}{" "}
+                {s.flowIn == null || s.flowOut == null ? (
+                  <b>{DASH}</b>
+                ) : (
+                  <>
+                    <Toned
+                      value={s.flowIn - s.flowOut}
+                      dead={FLAT_USD}
+                      text={signedUsdShort(s.flowIn - s.flowOut)}
+                    />{" "}
+                    {t("（流入 {a} · 流出 {b}）", {
+                      a: usdShort(s.flowIn),
+                      b: usdShort(s.flowOut),
+                    })}
+                  </>
+                )}
+              </span>
+            ) : null}
+            {!k.live && k.asOf != null ? (
+              <span style={{ color: "var(--ww-warn)" }}>
+                {t("快照停在 {time}", {
+                  time: `${shortDate(k.asOf)} ${hourText(k.asOf)}`,
+                })}
+              </span>
+            ) : null}
+          </div>
+          <TimePanes
+            from={m.from}
+            to={m.to}
+            slots={m.slots}
+            panes={panes}
+            ariaLabel={t(
+              "K 线，{iv}一根：{o} 的价格、成交{flow}{oi}。用左右方向键逐根查看。",
+              {
+                iv: intervalLabel(interval, t),
+                o: o0,
+                flow: m.net && hasFlow ? t("、大单净流入") : "",
+                oi: hasOi ? t("、未平仓量") : "",
+              },
+            )}
+            ticks={tickIdx ?? undefined}
+            tickSteps={
+              interval === "1d" ? [1, 2, 3, 5, 7, 14, 30] : [1, 2, 3, 6, 12, 24]
+            }
+            tickLabel={(i) => {
+              const x = m.slots[i];
+              if (interval === "1d") return shortDate(x.t0, true);
+              if (interval === "1h" && tickIdx) return shortDate(x.t0);
+              return hourText(x.t0);
+            }}
+            tip={(i) => {
+              const x = m.slots[i];
+              const b = x.bar;
+              const f = b.flow ? flowAtTier(b.flow, tier) : null;
+              const oi = lastPointIn(m.oi, x.t0, x.t1);
+              const lower = flowLowerWhy(x);
+              const full = KLINE_FULL_READINGS[interval];
+              const prevC = i > 0 ? m.slots[i - 1].bar.c : null;
+              return (
+                <>
+                  <div className="lag-tip__value">{head(x)}</div>
+                  {b.c == null ? null : interval === "5m" ? (
+                    <>
+                      <div className="tp-tip__row">
+                        {t("价格")}
+                        <b>{priceCents(b.c)}</b>
+                      </div>
+                      {prevC != null ? (
+                        <div className="tp-tip__row">
+                          {t("比上一次")}
+                          <b>{centsChange(b.c - prevC)}</b>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <div className="tp-tip__row">
+                        {t("开 / 收")}
+                        <b>
+                          {priceCents(b.o)} / {priceCents(b.c)}
+                        </b>
+                      </div>
+                      <div className="tp-tip__row">
+                        {t("高 / 低")}
+                        <b>
+                          {priceCents(b.h)} / {priceCents(b.l)}
+                        </b>
+                      </div>
+                      {b.o != null ? (
+                        <div className="tp-tip__row">
+                          {t("涨跌")}
+                          <b>{centsChange(b.c - b.o)}</b>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                  <div className="tp-tip__row">
+                    {t("成交")}
+                    <b>
+                      {b.vol != null
+                        ? x.running
+                          ? `≥ ${usdShort(b.vol)}`
+                          : usdShort(b.vol)
+                        : b.n > 0
+                          ? t("前一根没拍到")
+                          : t("没有读数")}
+                    </b>
+                  </div>
+                  {hasFlow ? (
+                    <>
+                      <div className="tp-tip__row">
+                        {t("大单净流入")}
+                        <b>{f ? signedUsdShort(f.net) : flowWhy(x)}</b>
+                      </div>
+                      {f ? (
+                        <div className="tp-tip__row">
+                          {t("流入 / 流出")}
+                          <b>
+                            {usdShort(f.in)} / {usdShort(f.out)}
+                          </b>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {hasOi ? (
+                    <div className="tp-tip__row">
+                      {t("未平仓量")}
+                      <b>{oi ? usdShort(oi.v) : DASH}</b>
+                    </div>
+                  ) : null}
+                  {lower ? <div className="faint">{lower}</div> : null}
+                  {!x.running && x.partial ? (
+                    <div className="faint">
+                      {t("这一根只拍到 {n} / {full} 次快照", {
+                        n: b.n,
+                        full,
+                      })}
+                    </div>
+                  ) : null}
+                  {b.n === 0 ? (
+                    <div className="faint">{t("这一根没有快照")}</div>
+                  ) : null}
+                </>
+              );
+            }}
+          />
+        </>
+      )}
+      <div className="note-strip" style={{ marginTop: "var(--s-3)" }}>
+        <div>
+          {t(
+            "蜡烛是 {o} 一侧的价格，取自本站每 5 分钟一轮的行情快照：一根里第一次快照是开、最后一次是收，最高最低只在这些快照里取，两次快照之间的尖刺看不到。",
+            { o: o0 },
+          )}
+          {interval === "5m"
+            ? ` ${t("5 分钟线一根就一次快照，开是上一根的收。")}`
+            : ""}
+          {interval === "1d" ? ` ${t("日线按 UTC 0 点分日。")}` : ""}
+        </div>
+        <div>
+          {t("成交是累计成交和前一根相减，前一根没拍到就不知道，不是 0。")}
+          {hasFlow
+            ? ` ${t(
+                "大单净流入是单笔 {tier} 的主动成交里，买 {o0}、卖 {o1} 的减去卖 {o0}、买 {o1} 的，按整点小时汇总。",
+                { tier: tierText, o0, o1 },
+              )}`
+            : interval === "5m"
+              ? ` ${t("大单流向按小时汇总，5 分钟线没有这一格。")}`
+              : ""}
+        </div>
+        {hasOi ? (
+          <div>
+            {t("未平仓量每小时读一次，只读成交最大的 500 个市场。")}
+            {k.negRisk
+              ? ` ${t("这是负风险盘，读数跟着价格动，只看形状。")}`
+              : ""}
+          </div>
+        ) : null}
+        {anyPartial || anyMissing || m.cropped > 0 ? (
+          <div>
+            {anyPartial
+              ? t("浅色的蜡烛和柱是下限：那一根还没走完，或者快照不到一半。")
+              : ""}
+            {anyMissing ? ` ${t("灰底那一段没有快照：断开，不补 0。")}` : ""}
+            {m.cropped > 0
+              ? ` ${t("屏幕太窄，只画了最近 {n} 根。", { n: m.slots.length })}`
+              : ""}
+          </div>
+        ) : null}
+        <div>
+          {t(
+            "全是本站自己存的读数，打开就画，不打上游；只是展示，不进信号与战绩。",
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

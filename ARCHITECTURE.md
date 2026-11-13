@@ -990,6 +990,24 @@ drawn as lower bounds. Category sums, the category filter and the watchlist are 
 response per window (4 at most); its ETag leaves out the time of the read but keeps the stale flag, so the page's
 60-second polls get 304s between passes and a fresh 200 when the record stops. Display and research data only:
 nothing here writes alerts or reaches the score, the signals or a push.
+`marketKline.ts` (2026-11-13, charting item V8; constants, types and reading rules in `marketKlineRules.ts`) is the
+read layer of the replay section's candle view, which is the section's default view for a market the snapshot loop
+has ever stored and loads with the card (`/api/market/[conditionId]/kline?interval=5m|1h|1d`, no upstream request).
+Candles come from the market's own series: 5-minute candles are the snapshots themselves (open = the previous
+snapshot's price, close = this one), hourly ones are `series_market_1h` and daily ones `series_market_1d` (UTC days).
+The hours after `series_rolled_hour` are rolled on the fly from the 5-minute rows with the roll-up's own
+`aggregateHour`, and a daily candle takes them in, so the last candle runs up to the newest snapshot. A candle's volume
+is the cumulative volume minus the previous candle's (`null` when that one is missing). Large-trade flow is read per
+hour from `series_flow_1h` buckets 1 to 3, split into flowing in (buying the first outcome, selling the second) and
+out; each candle says how many hours it should have (from the market's first hour in the dictionary and the first
+`series_flow_hour` row), how many were read and how many of those were whole, and a candle with no hour read has no
+flow. 5-minute candles have none. Open interest is the hourly `oi` of the hour bars (top 500 only), one point per day
+on daily candles. The window ends at the snapshot the market was last stored in (`market_latest.seen_at`, or the
+last hour bar once that row is gone), 144, 168 or 90 candles back, never before the market entered the dictionary.
+A read is a few milliseconds (90 daily candles are about 2,200 point reads of the flow table); the route keeps a
+packed response per interval and market for 60 seconds (256 at most) behind the market card's per-subject limiter
+(60 / 600), cacheable for 60 seconds. About 40 KB (7 KB gzipped) for 168 hourly candles, 14 KB for 5-minute and 11 KB
+for daily. Display only.
 `volumeHistory.ts` (2026-11-11) is the read layer of the volume history (G13 of the plan): one bar a UTC day of the
 fills of $2,000 or more, for the site on `/pulse`, for a category on `/category/[slug]` and for one market in the
 market card's section 09. It reads `market_daily` only, the deep-window roll-up `/pulse` is built on, which has no

@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Candles on the market card (「市场卡 K 线」)
+
+Item V8 of the charting plan, first part: section 01 of the market card opens on candles instead of a button. The
+price curve with this site's alerts and large trades is still one switch away and behaves as before.
+
+- **Candles from the site's own snapshots.** 5-minute (last 12 hours), 1-hour (last 7 days) and 1-day (last 90
+  days, UTC) candles of the first outcome's price, built from the market snapshot taken every 5 minutes. The last
+  candle runs up to the newest snapshot. They load with the card and make no upstream request; a market that has
+  never been among the 1,000 largest has no candles and keeps the price curve only.
+- **Three panes under them on the same time axis.** Each candle's volume, the large-trade net flow into the first
+  outcome (fills of ≥ $2k, $10k or $50k, your pick; hourly and daily candles only) and the market's open interest
+  (top-500 markets, read hourly). Hover, a tap or the arrow keys read a candle's open, close, high, low, volume, flow
+  in and out and open interest.
+- **Honest about gaps.** A running candle or one with fewer than half its snapshots is drawn light, a candle with no
+  snapshot is grey, an unknown volume is not shown as 0, and flow hours that were not read in full make the reading a
+  lower bound. Under the chart a note says the high and low come only from the snapshots, so a spike between two of
+  them does not show. New page endpoint `/api/market/[conditionId]/kline`; the candle pane gains a top limit so a
+  price axis stops at 100¢. The user guide and docs explain how to read it.
+
 ### 2026-11-13 — A bubble chart of large trades on /trades (「大单气泡带」)
 
 Item V21 of the charting plan, the counterpart of Coinglass's large-trade bubbles: `/trades` gets a chart above its
