@@ -53,6 +53,9 @@ const toneFill = (sign: 1 | 0 | -1): string =>
       ? "var(--ww-down)"
       : "var(--ww-text-muted)";
 
+/** 提示框最宽多少(.lag-tip--wide)。 */
+const TIP_W = 240;
+
 export function TimePanes({
   from,
   to,
@@ -65,6 +68,7 @@ export function TimePanes({
   tip,
   padL = 58,
   spark = false,
+  tipInside = false,
 }: {
   from: number;
   to: number;
@@ -84,6 +88,11 @@ export function TimePanes({
   padL?: number;
   /** 指标卡下面的小走势(见文件头)。 */
   spark?: boolean;
+  /**
+   * 提示框放进图里、贴着第一格的上沿,摆在竖条的另一边(左半边选中就放右边):行数多的提示框
+   * (K 线)放在图上面会盖住上面的按钮。
+   */
+  tipInside?: boolean;
 }) {
   const [box, boxWidth] = useElementWidth();
   const W = Math.max(
@@ -216,9 +225,28 @@ export function TimePanes({
           ))}
         </svg>
         {cur && cursor != null ? (
-          <ChartTip x={cur.mid} width={W} maxW={spark ? Math.min(180, W) : 240}>
-            {tip(cursor)}
-          </ChartTip>
+          tipInside ? (
+            <ChartTip
+              x={
+                cur.mid > (g.x0 + g.x1) / 2
+                  ? g.x0 + TIP_W / 2 + 4
+                  : g.x1 - TIP_W / 2 - 4
+              }
+              y={g.top}
+              below
+              width={W}
+            >
+              {tip(cursor)}
+            </ChartTip>
+          ) : (
+            <ChartTip
+              x={cur.mid}
+              width={W}
+              maxW={spark ? Math.min(180, W) : 240}
+            >
+              {tip(cursor)}
+            </ChartTip>
+          )
         ) : null}
       </div>
     </div>
@@ -346,6 +374,31 @@ function Pane({
           </g>
         );
       })}
+
+      {p.flags.map((f, k) => (
+        <line
+          key={`f${k}`}
+          x1={f.x}
+          x2={f.x}
+          y1={p.top}
+          y2={p.bottom}
+          stroke={f.color}
+          strokeWidth={1.5}
+          strokeDasharray="4 3"
+        />
+      ))}
+
+      {p.marks.map((mk, k) => (
+        <circle
+          key={`k${k}`}
+          cx={mk.x}
+          cy={mk.y}
+          r={mk.r}
+          fill={mk.color}
+          stroke="var(--ww-surface)"
+          strokeWidth={1.5}
+        />
+      ))}
 
       {p.zeroY != null ? (
         <line

@@ -21,6 +21,13 @@ import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { CostDistributionBlock } from "./CostDistribution";
 import { KlineView, useMarketKline } from "./KlineView";
+import {
+  MARKER_COLOR,
+  MARKER_FALLBACK,
+  MARKER_RADIUS,
+  MARKER_RADIUS_FALLBACK,
+  MarkerKey,
+} from "./replayMarks";
 import { OiTrendSection } from "./OiTrendSection";
 import { ReplayLanes } from "./ReplayLanes";
 import {
@@ -1090,29 +1097,6 @@ type ReplayData = {
   error?: string;
 };
 
-// 标记点编码 —— 四类信号的分类编码(不是状态)。一律走 --ww-* 令牌,不写死点值:
-// 令牌一调,曲线上的点跟着走(全站其余 SVG 图表都是这么写的)。
-// 绿/红这里一个都不用:同一屏内绿=买/涨、红=卖/跌(07 告警史的方向列就是),
-// 画在价格曲线上的绿点红点会被直接读成「这里涨了/跌了」。改成三色 + 半径:
-//   灰 = 大单(中性)· 琥珀 = 同批新钱包(需留神的口径,与表内 🆕 徽章同色)
-//   蓝 = 聪明钱系,共识是「多个聪明钱同向」→ 同色更大的点(半径承担第四类)
-const MARKER_COLOR: Record<string, string> = {
-  large: "var(--ww-text-muted)",
-  smart: "var(--ww-link)",
-  consensus: "var(--ww-link)",
-  cohort: "var(--ww-warn)",
-};
-// 半径是编码的一部分,图例的色点直径必须跟着走(2r),否则图上的大点在图例里
-// 找不到对应项 —— 那正是这次改色要修的「颜色无从解码」。
-const MARKER_RADIUS: Record<string, number> = {
-  large: 4,
-  smart: 4,
-  consensus: 5.5,
-  cohort: 4,
-};
-const MARKER_FALLBACK = "var(--ww-text-faint)";
-const MARKER_RADIUS_FALLBACK = 4;
-
 // 大额成交的空心圈(2026-11-03):这段时间该市场的全部大额成交,不论本站
 // 有没有为它告警。它们是背景,本站告警是前景 —— 所以用最淡的中性灰、只描边、
 // 画在曲线下面;实心点照旧画在最上层。半径按金额档(本站大单门槛 / 🐳 门槛),
@@ -1127,33 +1111,6 @@ function tradeRadius(usd: number, tiers: number[]): number {
 const ZOOM_SEC = { "6h": 6 * 3600, "24h": 24 * 3600 } as const;
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
-
-// 卡底图例的一枚:色点 + 类型名。名字不带 emoji —— 正文句子里不放 emoji
-// (readme §1),这里要的是「这个颜色是哪一类」,emoji 帮不上忙。
-function MarkerKey({ type, label }: { type: string; label: string }) {
-  const d = (MARKER_RADIUS[type] ?? MARKER_RADIUS_FALLBACK) * 2;
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "var(--s-1)",
-      }}
-    >
-      <span
-        aria-hidden
-        style={{
-          width: d,
-          height: d,
-          borderRadius: 99,
-          flex: "0 0 auto",
-          background: MARKER_COLOR[type] ?? MARKER_FALLBACK,
-        }}
-      />
-      {label}
-    </span>
-  );
-}
 
 // 空心圈图例的一枚:圈 + 金额档。
 function RingKey({ r, label }: { r: number; label: string }) {

@@ -438,6 +438,42 @@ describe("candles 格", () => {
     );
     expect(g.panes[0].candles[0]).toMatchObject({ sign: 0, bodyH: 1 });
   });
+
+  it("叠的点和竖虚线:点让纵轴框进来,横轴范围外的都不画;max 管留白", () => {
+    const g = timePanesGeometry(
+      0,
+      100,
+      slotsOf(2),
+      [
+        {
+          kind: "candles",
+          h: 100,
+          max: 100,
+          candles: [
+            { o: 40, h: 60, l: 30, c: 50 },
+            { o: 50, h: 55, l: 35, c: 40 },
+          ],
+          marks: [
+            { t: 25, v: 97, color: "a", r: 4 },
+            { t: 150, v: -50, color: "b", r: 4 },
+          ],
+          flags: [
+            { t: 50, color: "f" },
+            { t: -10, color: "g" },
+          ],
+        },
+      ],
+      L,
+    );
+    const p = g.panes[0];
+    expect(p.marks).toHaveLength(1);
+    expect(p.marks[0]).toMatchObject({ color: "a", r: 4 });
+    expect(p.domain.hi).toBe(100);
+    expect(p.domain.lo).toBeGreaterThanOrEqual(0);
+    expect(p.marks[0].y).toBeCloseTo(p.yOf(97), 0);
+    // 竖虚线也只画横轴范围里的。
+    expect(p.flags).toEqual([{ x: (g.x0 + g.x1) / 2, color: "f" }]);
+  });
 });
 
 describe("小工具", () => {

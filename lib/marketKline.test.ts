@@ -364,6 +364,128 @@ describe("readMarketKline", () => {
   });
 });
 
+describe("readMarketKline 的告警和叠层", () => {
+  function alert(db: DB, type: string, createdAt: number, payload: object) {
+    db.prepare(
+      "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES (?, ?, ?, ?)",
+    ).run(type, `${type}:${createdAt}`, JSON.stringify(payload), createdAt);
+  }
+
+  it("按市场读本站告警:另一边换成 1 − p,组告警用最后一笔的时刻;窗口外和别的市场不要", () => {
+    const db = openDb(":memory:");
+    market(db, H - 3 * 86_400);
+    sweep(db, SWEEP);
+    rolled(db, H - 3600);
+    alert(db, "large", H - 2 * 3600 + 120, {
+      conditionId: CID,
+      outcomeIndex: 1,
+      outcome: "No",
+      side: "BUY",
+      price: 0.3,
+      size: 100_000,
+      timestamp: H - 2 * 3600,
+    });
+    alert(db, "consensus", H - 3600 + 300, {
+      conditionId: CID,
+      outcomeIndex: 0,
+      outcome: "Yes",
+      avgBuyPrice: 0.62,
+      totalNetUsd: 80_000,
+      lastTs: H - 3600 + 100,
+    });
+    // 窗口(近 7 天,但市场三天前才进字典)之前的、别的市场的。
+    alert(db, "large", H - 5 * 86_400, {
+      conditionId: CID,
+      price: 0.5,
+      size: 1,
+      timestamp: H - 5 * 86_400,
+    });
+    alert(db, "large", H - 3600, {
+      conditionId: `0x${"cd".repeat(32)}`,
+      price: 0.5,
+      size: 1,
+      timestamp: H - 3600,
+    });
+    db.prepare(
+      `INSERT INTO market_tilt_history (condition_id, ts, lead_outcome, minor_outcome, minor_net_usd, tilt_pct)
+       VALUES (?, ?, 'No', 'Yes', 6000, 0.7)`,
+    ).run(CID, H - 1800);
+    const k = readMarketKline(db, CID, "1h", NOW);
+    expect(
+      k.marks.map((m) => [m.type, m.ts, m.price, m.mappedFromOtherSide]),
+    ).toEqual([
+      ["large", H - 2 * 3600, 0.7, true],
+      ["consensus", H - 3600 + 100, 0.62, false],
+    ]);
+    expect(k.marks[0].usd).toBe(30_000);
+    expect(k.marksCapped).toBe(false);
+    // 分歧轨迹:领先的是 No,曲线那一边(Yes)的占比是 0.3。
+    // 只带时刻和占比。
+    expect(k.overlay?.tilt).toEqual([{ ts: H - 1800, share: 0.3 }]);
+    db.close();
+  });
+
+  it("拆单累计过档换成标记(另一边按 1 − p,没取到价的不标),和告警按时刻排;UMA 只要四个阶段", () => {
+    const db = openDb(":memory:");
+    market(db, H - 3 * 86_400);
+    sweep(db, SWEEP);
+    rolled(db, H - 3600);
+    const accum = db.prepare(
+      `INSERT INTO accum_alerts (wallet, condition_id, outcome_index, outcome, tier_usd, exposure_usd,
+         buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts,
+         window_sec, floor_usd, rule_version, created_at)
+       VALUES ('0xw', ?, ?, ?, 25000, ?, 30000, 0, 9, 4000, 0.4, ?, 0, 0, 86400, 500, 1, ?)`,
+    );
+    accum.run(CID, 1, "No", 26_000, 0.4, H - 3 * 3600);
+    accum.run(CID, 0, "Yes", 51_000, null, H - 2 * 3600);
+    accum.run(`0x${"cd".repeat(32)}`, 0, "Yes", 51_000, 0.5, H - 2 * 3600);
+    alert(db, "large", H - 3600 + 60, {
+      conditionId: CID,
+      outcomeIndex: 0,
+      outcome: "Yes",
+      side: "SELL",
+      price: 0.55,
+      size: 40_000,
+      timestamp: H - 3600,
+    });
+    const change = db.prepare(
+      `INSERT INTO settlement_changes (condition_id, at, from_phase, to_phase, verdict, contested, title)
+       VALUES (?, ?, ?, ?, ?, 0, 't')`,
+    );
+    change.run(CID, H - 4 * 3600, null, "proposed", "1");
+    change.run(CID, H - 3600, "proposed", "unknown", null);
+    change.run(CID, H - 1800, "proposed", "challenged", null);
+    change.run(CID, H - 10 * 86_400, null, "proposed", "0");
+    const k = readMarketKline(db, CID, "1h", NOW);
+    expect(
+      k.marks.map((m) => [m.type, m.ts, m.price, m.mappedFromOtherSide]),
+    ).toEqual([
+      ["accum", H - 3 * 3600, 0.6, true],
+      ["large", H - 3600, 0.55, false],
+    ]);
+    expect(k.marks[0]).toMatchObject({
+      side: "BUY",
+      usd: 26_000,
+      outcome: "No",
+    });
+    expect(k.uma).toEqual([
+      { ts: H - 4 * 3600, phase: "proposed", verdict: 1 },
+      { ts: H - 1800, phase: "challenged", verdict: null },
+    ]);
+    db.close();
+  });
+
+  it("没进过行情快照的市场没有标记、UMA 和叠层", () => {
+    const db = openDb(":memory:");
+    const k = readMarketKline(db, CID, "1h", NOW);
+    expect(k.status).toBe("none");
+    expect(k.marks).toEqual([]);
+    expect(k.uma).toEqual([]);
+    expect(k.overlay).toBeNull();
+    db.close();
+  });
+});
+
 describe("marketKlineRules", () => {
   it("认得三种粒度", () => {
     expect(parseKlineInterval("5m")).toBe("5m");

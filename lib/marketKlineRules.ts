@@ -1,3 +1,6 @@
+import type { ReplayMarker } from "./marketReplay";
+import type { ReplayOverlay, TiltPoint } from "./replayOverlay";
+
 // 市场卡 K 线(图表化 V8,2026-11-13)的常量、类型和几条读法。浏览器和服务端共用,不碰数据库;
 // 读表在 ./marketKline.ts。
 
@@ -16,6 +19,8 @@ export const KLINE_BARS: Record<KlineInterval, number> = {
   "1h": 168,
   "1d": 90,
 };
+/** K 线上最多标几条本站告警(最新的)。 */
+export const KLINE_MARK_CAP = 300;
 /** 一根读满是几次 5 分钟快照。 */
 export const KLINE_FULL_READINGS: Record<KlineInterval, number> = {
   "5m": 1,
@@ -48,6 +53,23 @@ export interface KlineFlow {
   span: number;
   /** 三档,和 KLINE_FLOW_TIERS 一一对应:$2k–10k、$10k–50k、≥ $50k。 */
   tiers: KlineTierFlow[];
+}
+
+/** UMA 结算走到的那一步(lib/resolutions.ts 的四个阶段)。 */
+export type KlineUmaPhase = "proposed" | "challenged" | "disputed" | "resolved";
+export const KLINE_UMA_PHASES: readonly KlineUmaPhase[] = [
+  "proposed",
+  "challenged",
+  "disputed",
+  "resolved",
+];
+
+/** 一次 UMA 结算进度变化:ts 是本站查到的那一轮,不是链上的时刻。 */
+export interface KlineUma {
+  ts: number;
+  phase: KlineUmaPhase;
+  /** 提议(或结算)的是哪一边:0、1、五五开;不知道是 null。 */
+  verdict: 0 | 1 | "split" | null;
 }
 
 /** 一根 K 线。价格是第一个结果的,0–1;没读到是 null,不是 0。 */
@@ -90,6 +112,27 @@ export interface MarketKline {
   oi: { t: number; v: number }[];
   /** 本站从哪个整点开始记大单流向;没有是 null。 */
   flowSince: number | null;
+  /**
+   * 本站在这个市场上发的告警(大单、聪明钱、共识、同批新钱包)和拆单累计过档(type
+   * "accum"),落在 [from, to) 里的,按时刻升序;价格已经换到第一个结果那一侧(另一侧按
+   * 1 − p,mappedFromOtherSide)。
+   */
+  marks: ReplayMarker[];
+  /** 超过 KLINE_MARK_CAP 条,只标了最新的那些。 */
+  marksCapped: boolean;
+  /** 本站看到的 UMA 结算进度变化(只跟踪持仓榜前列的市场),落在 [from, to) 里的,升序。 */
+  uma: KlineUma[];
+  /**
+   * 复盘的三条叠层(分歧轨迹、聪明钱持仓、每天一读的未平仓量),和价格曲线那边是同一份
+   * (lib/replayOverlay.ts),窗口是 [from, to];分歧轨迹每 5 分钟一行,只带时刻和占比。
+   * 读失败是 null。
+   */
+  overlay:
+    | (Pick<
+        ReplayOverlay,
+        "rules" | "tiltUnsupported" | "holdings" | "oi" | "oiNegRisk"
+      > & { tilt: Pick<TiltPoint, "ts" | "share">[] })
+    | null;
   /** 这个市场第一次进行情快照的时刻。 */
   firstSeen: number | null;
 }

@@ -13,7 +13,8 @@
 //   - stack:几个系列按固定顺序从下往上堆(按品类的未平仓量),画成面积或柱;percent 时每段
 //     换成占比,堆满 100%。一段里全部系列都没读数就断开;某个系列缺读数当 0 堆。
 //   - candles:每段一根蜡烛(开高低收)。收比开高是绿、低是红、一样是灰。给了 max 的纵轴
-//     留白不越过它(价格不过 100¢)。
+//     留白不越过它(价格不过 100¢)。marks 是叠在上面的点(市场卡的本站告警),flags 是
+//     从上到下的一条竖虚线(UMA 结算进度变化),都自带时刻,不必和段对齐。
 //
 // 只读到一部分的段(partial:一天里有几个小时没读全、这一段还没走完)照画,组件把柱子和蜡烛
 // 画浅一点:它们是下限。整段没读到的段(missing)垫一条灰底,提示框说为什么。
@@ -53,6 +54,14 @@ export interface Candle {
   h: number;
   l: number;
   c: number;
+}
+
+/** 蜡烛格上叠的一个点(本站告警):时刻、和蜡烛同单位的值、颜色(令牌)、半径。 */
+export interface PaneMark {
+  t: number;
+  v: number;
+  color: string;
+  r: number;
 }
 
 export interface LineSeries {
@@ -111,6 +120,10 @@ export type PaneSpec = PaneBase &
         candles: readonly (Candle | null)[];
         /** 纵轴的留白不越过这个数(价格的 100¢)。 */
         max?: number;
+        /** 叠在蜡烛上的点;纵轴把它们也框进来,横轴范围外的不画。 */
+        marks?: readonly PaneMark[];
+        /** 一个时刻的竖虚线(颜色是令牌);横轴范围外的不画。 */
+        flags?: readonly { t: number; color: string }[];
       }
   );
 
@@ -186,6 +199,13 @@ export interface CandleGeom {
   partial: boolean;
 }
 
+export interface MarkGeom {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+}
+
 export interface EndLabel {
   text: string;
   /** 色块那一小段线的起点;字从 x + 12 起。 */
@@ -211,6 +231,10 @@ export interface PaneGeometry {
   areas: AreaGeom[];
   stacks: StackBarGeom[];
   candles: CandleGeom[];
+  /** 蜡烛格上叠的点,按给的顺序(后画的在上面)。 */
+  marks: MarkGeom[];
+  /** 蜡烛格上的竖虚线。 */
+  flags: { x: number; color: string }[];
   endLabels: EndLabel[];
   /** 读数 → 这一格里的纵坐标(悬停时放大的那个点用)。 */
   yOf: (v: number) => number;
@@ -417,6 +441,8 @@ export function timePanesGeometry(
       areas: [],
       stacks: [],
       candles: [],
+      marks: [],
+      flags: [],
       endLabels: [],
     };
     const finish = (
@@ -659,6 +685,10 @@ export function timePanesGeometry(
     for (const c of p.candles) {
       if (c && [c.o, c.h, c.l, c.c].every(Number.isFinite)) vals.push(c.l, c.h);
     }
+    const marks = (p.marks ?? []).filter(
+      (m) => Number.isFinite(m.v) && m.t >= from && m.t <= to,
+    );
+    for (const m of marks) vals.push(m.v);
     const domain = paddedDomain(vals, count, { max: p.max });
     const yv = linear(domain.lo, domain.hi, bottom, top);
     const candles: CandleGeom[] = [];
@@ -688,7 +718,18 @@ export function timePanesGeometry(
         partial: slots[i].partial === true,
       });
     });
-    return finish(domain, { candles });
+    return finish(domain, {
+      candles,
+      marks: marks.map((m) => ({
+        x: r1(x(m.t)),
+        y: r1(yv(m.v)),
+        r: m.r,
+        color: m.color,
+      })),
+      flags: (p.flags ?? [])
+        .filter((f) => Number.isFinite(f.t) && f.t >= from && f.t <= to)
+        .map((f) => ({ x: r1(x(f.t)), color: f.color })),
+    });
   }
 
   const top = out.length ? out[0].top : L.padT;

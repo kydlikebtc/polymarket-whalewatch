@@ -357,7 +357,15 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   and 1-day candles with a ≥ $2k / $10k / $50k floor switch, and open interest as a filled grey line when the market
   has hourly readings. A running candle and one with fewer than half its snapshots are drawn light; a candle with no
   snapshot is the sunken grey. Under the width where a candle gets 4px, only the latest candles are drawn and the
-  note says how many.
+  note says how many. The candle pane carries the replay's markers (`marks`: the same colours and radii as on the
+  price curve, from `replayMarks.tsx`, plus accumulation crossings in `--ww-series-3`) and UMA settlement changes
+  (`flags`: a dashed vertical line, amber when challenged or in a vote, muted otherwise). The split track (share in
+  percent, 0–100 with a dashed 50% reference, `--ww-link`) and smart-money holdings (first outcome solid in text
+  colour, the other dashed and muted) are two more line panes, so one crosshair reads everything; open interest
+  falls back to the once-a-day reading for markets outside the top 500 and the pane says so. A `ChartLegend` under
+  the chart lists only what is drawn (it gained `dashed`, `vline` and a dot `size` that matches the marker radius).
+  The tooltip is long here, so it sits inside the chart at the top, on the far side from the crosshair
+  (`TimePanes` `tipInside`), instead of above the chart where it covered the switches.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a
