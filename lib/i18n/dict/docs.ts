@@ -1039,8 +1039,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Where large-trade money goes: whether the site is buying or selling, what smart money and fresh wallets are doing, which markets take money in and how much sits on each side.",
   "最上面四格：所选时间窗里全站的大单买卖合计、买入占比，聪明钱和新钱包的净买入。":
     "The four figures at the top: the site's large trades over the selected window, the buy share, and the net buys of smart money and fresh wallets.",
-  "「全站买卖走势」：买入朝上、卖出朝下的对开柱，一小时或一天一根，可以切大单、聪明钱、新钱包三层。":
-    "“Site-wide buys and sells”: mirrored bars with buys going up and sells going down, one per hour or per day, switchable between the large-trade, smart-money and fresh-wallet layers.",
+  "「全站买卖走势」：买入朝上、卖出朝下的对开柱，一小时或一天一根，可以切大单、聪明钱、新钱包三层；下面一条线是这一段的累计净买入。":
+    "“Site-wide buys and sells”: mirrored bars with buys going up and sells going down, one per hour or per day, switchable between the large-trade, smart-money and fresh-wallet layers; the line underneath is the running net buying over the range.",
   "「按品类」和市场表：各品类、各市场的大单买卖和净流；市场表切到「多空比」看聪明钱、大单和前 100 名持有人在两边各占多少。":
     "“By category” and the market table: large trades and net flow by category and by market; switch the market table to “Long/short” to see how smart money, large trades and the top 100 holders split between the two sides.",
   "用顶栏下面筛选条里的「时间窗」选看多久：1 小时、4 小时、24 小时、7 天；「最小金额」选大单从 $2,000、$10,000 还是 $50,000 起。":

@@ -11,6 +11,7 @@ import type { LocalDays } from "../oi/oiView";
 import {
   categoryOptions,
   categoryRows,
+  cumulativeNet,
   dayStartTicks,
   DEFAULT_FLOW_QUERY,
   defaultFlowRange,
@@ -30,6 +31,7 @@ import {
   sideOf,
   sortOf,
   viewMoves,
+  type FlowChartPeriod,
 } from "./flowView";
 
 const HOUR = 3600;
@@ -564,5 +566,39 @@ describe("前 100 名持有人", () => {
     });
     expect(holderSplit({ sides: [side(null, 50, 3)] })).toBeNull();
     expect(holderSplit({})).toBeNull();
+  });
+});
+
+describe("cumulativeNet", () => {
+  const per = (
+    t0: number,
+    buy: number | null,
+    sell: number | null,
+  ): FlowChartPeriod => ({
+    t0,
+    t1: t0 + 3600,
+    buy,
+    sell,
+    fills: buy == null ? null : 1,
+    span: 1,
+    read: buy == null ? 0 : 1,
+    before: 0,
+    open: false,
+  });
+
+  it("从第一段起一路加买入减卖出,点在段的正中;没读数的段断开,后面接着加", () => {
+    expect(
+      cumulativeNet([
+        per(0, 100, 40),
+        per(3600, 10, 50),
+        per(7200, null, null),
+        per(10_800, 5, 0),
+      ]),
+    ).toEqual([
+      { t: 1800, v: 60 },
+      { t: 5400, v: 20 },
+      null,
+      { t: 12_600, v: 25 },
+    ]);
   });
 });

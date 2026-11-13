@@ -311,10 +311,11 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   4px wide), each line's last reading inside it is enlarged, and the page writes the tooltip (`ChartTip`, kept inside
   the chart's width so it is never cut off on a phone). The table under a chart stays: hover is not the only way to
   read a number.
-- **`TimePanes`** (`TimePanes.tsx`, geometry in `timePanesGeometry.ts`) stacks panes of five kinds on one time
+- **`TimePanes`** (`TimePanes.tsx`, geometry in `timePanesGeometry.ts`) stacks panes of six kinds on one time
   axis: `line` (one or more lines with their own timestamps, an optional dashed reference line, direct labels at the
   right end that move apart when they would touch and are dropped when they would take more than 30% of the width),
-  `bars`, `diverging`, `stack` (areas or bars in series colors, optionally as shares of 100%, separated by a 1px line
+  `bars`, `diverging`, `updown` (two bars per period from one zero line, buys up in the up colour and
+  sells down in the down colour, on one scale), `stack` (areas or bars in series colors, optionally as shares of 100%, separated by a 1px line
   of the card color) and `candles` (open, high, low and close per period). Each pane has its own height, a smaller
   one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
   dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
@@ -763,8 +764,8 @@ geometry in `levelGeometry.ts` (tested).
 
 `/flow` is where large-trade money goes, top to bottom: four figures, the site-wide buys and sells (one chart), a
 table by category and a table of markets with two views. The numbers come from `/api/flow` (`lib/flowBoard.ts`);
-the sums, shares, sorts, address and chart periods are `flowView.ts` (pure and tested), and the chart is
-`app/charts/FlowBars.tsx` with its geometry in `flowBarsGeometry.ts` (tested).
+the sums, shares, sorts, address, chart periods and running total are `flowView.ts` (pure and tested), and the
+chart is `TimePanes`: an `updown` pane over a `line` pane.
 
 - **Four figures.** 大单买卖 {w} is the window's taker buys plus sells of the filter bar's minimum size and up, with
   the floor and the fill count under it; 大单买入占比 {w} is the buys' share of that, with the gap in dollars
@@ -774,8 +775,10 @@ the sums, shares, sorts, address and chart periods are `flowView.ts` (pure and t
   callout says when the newest whole hour is more than 90 minutes old, and a neutral one when the window starts
   before this site began recording.
 - **The chart is buys up, sells down, one scale.** Each period is one bar pair from a zero line: buys in the up
-  green above, sells in the down red below, on one symmetric scale (the larger of the two sides), with 买入 and 卖出
-  in the axis gutter between the scale labels rather than under the plot, where they ran into the first date. Two
+  green above, sells in the down red below, on one symmetric scale (the larger of the two sides), with the pane label 主动买入（往上）· 主动卖出（往下）
+  above it. Under it a shorter pane draws the span's running net buying: each period's buys minus sells added up
+  from the left, a dashed 0 line, in the text colour, broken where a period has no reading (that period is not added
+  either), and the tooltip adds 这一段累计 to the period's rows. Two
   segmented controls in the section head pick the layer (大单 / 聪明钱 / 新钱包; the title names the layer and its
   floor, the minimum size for 大单 and $2,000 for the overlays) and the span (近 24 小时 and 近 7 天 an hour a bar,
   近 30 天 a day a bar in the visitor's own days, 全部 a UTC day a bar once there are more than 30 days), kept in

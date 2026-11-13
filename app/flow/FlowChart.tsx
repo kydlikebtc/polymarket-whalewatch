@@ -3,14 +3,16 @@
 import { useMemo, useState } from "react";
 import type { FlowBoard } from "../../lib/flowBoard";
 import { FLOW_LAYER_FLOOR_USD } from "../../lib/flowRules";
-import { FlowBars } from "../charts/FlowBars";
-import { count, usdShort } from "../format";
+import { lastPointIn } from "../charts/timePanesGeometry";
+import { TimePanes, type TimePane } from "../charts/TimePanes";
+import { count, signedUsdShort, usdShort } from "../format";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
 import { usdPlain } from "../markets/marketColumns";
 import { browserDays } from "../oi/oiView";
 import { Segmented } from "../ui";
 import {
+  cumulativeNet,
   dayStartTicks,
   defaultFlowRange,
   FLOW_LAYERS,
@@ -30,6 +32,10 @@ import {
 // 聪明钱 / 新钱包)、看多久(近 24 小时 / 近 7 天 / 近 30 天,记录满 30 天以后多一档「全部」)。
 // 都只画读全了的整点小时,最右边一根到最近一个读全的整点小时为止;按天的柱按这台设备的
 // 时区分日子(「全部」按 UTC 日),图下写着是哪个时区。
+//
+// 柱下面一格是这一段的累计净买入(图表化 V18,2026-11-13;Coinglass「主动买卖」下面那条累计
+// 线):从区间的第一根起一路加买入减卖出,对着 0 的虚线,看的是这一段钱整体往哪边走、在哪儿
+// 拐的头。两格共用一条竖条(TimePanes 的 updown 格加一条线)。
 
 type T = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -130,6 +136,11 @@ export function FlowChart({
       </p>
       <p>
         {t(
+          "下面一格是这一段的累计净买入：从左边第一根起，每根的买入减卖出一路加上去，在 0 上面是这一段买得比卖得多。没读全的小时不在柱里，也不算进累计，线在那儿断开。",
+        )}
+      </p>
+      <p>
+        {t(
           "只画读全了的整点小时，最右边一根到上一个读全的整点为止。「近 24 小时」「近 7 天」一小时一根，「近 30 天」一天一根，按这台设备的时区分日子；「全部」按 UTC 日。没读全的小时不画；有几个小时没读全的那一天，和还没过完的最后一天，画浅一点（数是下限）。",
         )}
       </p>
@@ -204,6 +215,34 @@ export function FlowChart({
   };
 
   const ticks = range === "7d" ? dayStartTicks(model, browserDays) : undefined;
+  const slots = model.periods.map((p) => ({
+    t0: p.t0,
+    t1: p.t1,
+    partial: isPartial(p),
+    // 本站开始记录以前的段不垫灰底:那时候还没有这张表,不是没读到。
+    missing: p.buy == null && !(p.span === 0 && p.before > 0),
+  }));
+  const cumPts = cumulativeNet(model.periods);
+  const panes: TimePane[] = [
+    {
+      kind: "updown",
+      h: 168,
+      hNarrow: 130,
+      label: t("主动买入（往上）· 主动卖出（往下）"),
+      axis: (v) => usdShort(Math.abs(v)),
+      up: model.periods.map((p) => p.buy),
+      down: model.periods.map((p) => p.sell),
+    },
+    {
+      kind: "line",
+      h: 84,
+      hNarrow: 64,
+      label: t("这一段累计净买入"),
+      axis: (v) => signedUsdShort(v),
+      ref: 0,
+      series: [{ points: cumPts, color: "var(--ww-text)" }],
+    },
+  ];
 
   return (
     <section className="fl-chart" aria-label={t("全站买卖走势")}>
@@ -262,18 +301,15 @@ export function FlowChart({
                 </span>
               ) : null}
             </div>
-            <FlowBars
+            <TimePanes
               from={model.from}
               to={model.to}
-              periods={model.periods.map((p) => ({
-                t0: p.t0,
-                t1: p.t1,
-                buy: p.buy,
-                sell: p.sell,
-                partial: isPartial(p),
-              }))}
+              slots={slots}
+              panes={panes}
+              padL={58}
+              tipInside
               ariaLabel={t(
-                "{title}，{range}：买入 {b}，卖出 {s}。用左右方向键逐段查看。",
+                "{title}，{range}：买入 {b}，卖出 {s}。下面一格是这一段的累计净买入。用左右方向键逐段查看。",
                 {
                   title,
                   range: rangeLabel(model.range, t),
@@ -281,9 +317,6 @@ export function FlowChart({
                   s: usdShort(s.sell),
                 },
               )}
-              axis={usdShort}
-              upLabel={t("买入")}
-              downLabel={t("卖出")}
               tickSteps={
                 unit === "hour" ? [1, 2, 3, 6, 12] : [1, 2, 3, 5, 7, 14, 30]
               }
@@ -298,6 +331,7 @@ export function FlowChart({
               }}
               tip={(i) => {
                 const p = model.periods[i];
+                const cum = lastPointIn(cumPts, p.t0, p.t1);
                 return (
                   <>
                     <div className="lag-tip__value">{head(p)}</div>
@@ -327,6 +361,13 @@ export function FlowChart({
                           {" · "}
                           {t("{n} 笔", { n: count(p.fills) })}
                         </div>
+                        {cum ? (
+                          <div className="ds-hint">
+                            {t("这一段累计 {v}", {
+                              v: signedUsdShort(cum.v),
+                            })}
+                          </div>
+                        ) : null}
                         {p.read < p.span ? (
                           <div className="ds-hint">
                             {t("读全了 {r} / {n} 个小时，数是下限", {

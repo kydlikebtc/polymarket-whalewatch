@@ -338,7 +338,7 @@ function Pane({
       ))}
       {p.bars.map((b) => (
         <rect
-          key={`b${b.i}`}
+          key={`b${b.i}${b.sign < 0 ? "d" : ""}`}
           className={p.kind === "bars" && !spec.fill ? "tp-bar" : undefined}
           x={b.x}
           y={b.y}
