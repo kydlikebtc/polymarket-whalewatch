@@ -1113,4 +1113,8 @@ export const DICT_DOCS: Record<string, string> = {
     "“Price change × open-interest change”: the markets in the table with the most volume in the window as bubbles, price change across, open-interest change up and volume as area. The four corners are money in with the price up or down and money out with the price up or down; the colour is the table's reading.",
   "在四象限上看一个市场：鼠标放在泡泡上看读数，点泡泡在新标签页打开市场卡；它跟着时间窗、品类、只看自选和搜索词走。":
     "To read one market on the quadrant chart, hover over its bubble; click it to open the market card in a new tab. The chart follows the window, category, watchlist-only and search.",
+
+  // 全站未平仓量按品类(图表化 V17,2026-11-13)
+  "「全站未平仓量 · 按品类」：行情快照里的事件按品类堆起来的未平仓量，前 4 个品类各一层、其余灰色，可以切成占比看分布怎么变。":
+    "“Site-wide open interest by category”: the open interest of the events in the market snapshot, stacked by category, with a layer for each of the top 4 and grey for the rest; switch to share to see how the split changes.",
 };

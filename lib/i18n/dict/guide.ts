@@ -875,4 +875,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "The quadrant chart follows the table: change the window, category, watchlist-only or search and the chart changes with it. Hover over a bubble (tap once on a phone) for that market's price change, current price, open-interest change, volume and reading; click a bubble (tap twice on a phone) to open its market card in a new tab.",
   "四象限的两根轴都按对称对数画：价格 ±1¢、未平仓量 ±10% 以内是线性的，往外按数量级收；涨了的未平仓量不一定是新钱（成交大的话只是换手），所以「只是换手」看颜色，不看纵轴上的位置。":
     "Both axes of the quadrant chart are symmetric-log: linear within ±1¢ of price and ±10% of open interest, then compressed by orders of magnitude. Rising open interest is not always new money (with heavy volume it is just changing hands), so read “changing hands” from the colour, not from the position on the vertical axis.",
+
+  // 全站未平仓量按品类(图表化 V17,2026-11-13)
+  "「全站未平仓量 · 按品类」：一张堆叠面积，每个整点本站把行情快照（成交前 1,000 个市场）所在事件的未平仓量按品类加一次，最大的 4 个品类各一层，其余并成灰色的「其他」，右端直接标名；可以切成占比（每一格堆满 100%），区间和「全站走势」同几档。":
+    "“Site-wide open interest by category”: a stacked area chart. Every hour this site adds up the open interest of the events behind the market snapshot (the 1,000 most traded markets) by category; the 4 largest categories get a layer each, the rest form the grey “Other”, and each layer is named at the right end. It can switch to share (every cell stacked to 100%) and has the same ranges as “Site-wide trend”.",
+  "按品类那张图一个事件只算一次、按事件的品类归，只覆盖进过行情快照的事件，所以几层加起来比全站读数少，图下写着最近一个整点占全站多少；它是全站的分布，不跟筛选条走。":
+    "The by-category chart counts each event once, under the event's category, and covers only events in the market snapshot, so the layers add up to less than the site-wide reading; the note under the chart says how much of it the latest hour covered. It is the site-wide split and does not follow the filter bar.",
 };

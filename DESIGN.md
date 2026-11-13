@@ -385,6 +385,12 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   table's reading, not a direction: `--ww-series-1` for new money, `--ww-series-2` for money out and
   `--ww-series-other` for the rest. "Just changing hands" depends on volume, not on the vertical position, so there is
   no grey band. The three largest are named (22 characters at most); a click opens the market card in a new tab.
+- **Open interest by category** (`app/oi/CatStackPanel.tsx`, item V17) is a `TimePanes` stacked-area pane on `/oi`
+  under the site-wide charts: the four categories with the most open interest at the latest hour in series colours
+  from the bottom up, the rest as grey "Other", each named at the right end (stacked areas now take end labels like
+  lines; stacked bars do not). The layers are fixed by the latest hour, so the colours stay put across ranges. A
+  switch shows amounts or shares (every cell stacked to 100%), the ranges are the site-wide charts' own, and the
+  legend carries each layer's latest amount and share. The tooltip sits inside the chart.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a

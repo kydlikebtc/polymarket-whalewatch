@@ -91,3 +91,7 @@ export const OI_PAGE_PATH_HOURS = 24;
 /** 走势图的几档区间。「全部」只在本站的读数超过 OI_PAGE_HOURLY_DAYS 天以后才有。 */
 export const OI_CHART_RANGES = ["1d", "7d", "30d", "all"] as const;
 export type OiChartRange = (typeof OI_CHART_RANGES)[number];
+
+// 全站未平仓量按品类(图表化 V17,2026-11-13):/oi 上那张堆叠面积。
+/** 最近一个整点未平仓量最大的几个品类各占一层(用系列色),其余并成一层「其他」。 */
+export const OI_CAT_LAYERS = 4;

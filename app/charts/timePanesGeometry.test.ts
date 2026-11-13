@@ -379,6 +379,38 @@ describe("stack 格", () => {
     expect(topLayer.every((a) => a.edge.includes(`,${p.top}`))).toBe(true);
   });
 
+  it("面积右端直接标名:最后一段,每层写在自己那一截的中间;一点厚度都没有的层不标", () => {
+    const labelled = [
+      { values: [10, 10, null, 10], color: "a", label: "Sports" },
+      { values: [30, 30, null, 0], color: "b", label: "Other" },
+      { values: [5, 5, null, 30], color: "c", label: "Crypto" },
+    ];
+    const g = timePanesGeometry(
+      0,
+      100,
+      slotsOf(4),
+      [{ kind: "stack", h: 100, shape: "area", series: labelled }],
+      { ...L, width: 400 },
+    );
+    const p = g.panes[0];
+    // 右边让出名字的宽度。
+    expect(g.x1).toBeLessThan(400 - 10);
+    expect(p.endLabels.map((l) => l.text)).toEqual(["Sports", "Crypto"]);
+    for (const l of p.endLabels) expect(l.x).toBeCloseTo(g.x1 + 6, 0);
+    // Sports 在下面(0–10),Crypto 在上面(10–40):纵坐标 Sports 更大。
+    expect(p.endLabels[0].y).toBeGreaterThan(p.endLabels[1].y);
+    // 柱子不标。
+    const bars = timePanesGeometry(
+      0,
+      100,
+      slotsOf(4),
+      [{ kind: "stack", h: 100, shape: "bars", series: labelled }],
+      { ...L, width: 400 },
+    );
+    expect(bars.panes[0].endLabels).toEqual([]);
+    expect(bars.x1).toBe(400 - 10);
+  });
+
   it("柱子:每段一根,按截分颜色,只读到一部分的段标出来", () => {
     const g = timePanesGeometry(
       0,
