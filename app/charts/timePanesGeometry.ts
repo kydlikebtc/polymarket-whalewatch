@@ -5,9 +5,11 @@
 // 每格是下面六种之一:
 //   - line:一条或几条线。读数带自己的时刻(未平仓量每 10 分钟一个,不必和段对齐);null 把线
 //     断开,前后都是缺口的落单点画成小圆点。纵轴按读数的最低、最高各留 8% 再取整,不从 0
-//     起;读数全是非负的,下端不低于 0。可以给一条虚的参考线(50¢、100%)。fill 的线下面
+//     起;读数全是非负的,下端不低于 0。给了 min、max 就用这个范围(小走势不取整)。可以给一条
+//     虚的参考线(50¢、100%)。fill 的线下面
 //     垫一层浅灰的面积(到这一格的底),一段连续的线一块。
 //   - bars:每段一根从 0 往上的柱(成交额)。没读数的段不画;读到 0 也不画,提示框里照写 0。
+//     给了 max 的纵轴至少到 max(品类小倍图几张卡同一把刻度)。
 //   - diverging:每段一根以 0 为轴的正负柱(净买入、净变化),上下同一个刻度。没读数的段
 //     不画;正好是 0 的段画一根灰的矮柱,和「没读数」分开。
 //   - updown:每段两根从 0 出发的柱,上面一根往上(买入,绿)、下面一根往下(卖出,红),上下同一个
@@ -110,7 +112,12 @@ export type PaneSpec = PaneBase &
         min?: number;
         max?: number;
       }
-    | { kind: "bars"; values: readonly (number | null)[] }
+    | {
+        kind: "bars";
+        values: readonly (number | null)[];
+        /** 纵轴至少到这么高(几张小图用同一把刻度时给同一个数)。 */
+        max?: number;
+      }
     | { kind: "diverging"; values: readonly (number | null)[] }
     | {
         kind: "updown";
@@ -489,9 +496,12 @@ export function timePanesGeometry(
         }
       }
       const extra = p.ref != null ? [p.ref] : [];
+      // 小走势给了范围(品类小倍图几张卡同一把刻度):就用这个范围,不取整,读数更高按读数。
       const domain =
         p.min != null && p.max != null
-          ? niceDomain(p.min, p.max, count)
+          ? L.tight
+            ? tightDomain([p.min, p.max, ...vals], "padded", 0)
+            : niceDomain(p.min, p.max, count)
           : L.tight
             ? tightDomain([...vals, ...extra], "padded")
             : paddedDomain(vals, count, { extra });
@@ -558,7 +568,7 @@ export function timePanesGeometry(
     }
 
     if (p.kind === "bars") {
-      let max = 0;
+      let max = p.max != null && p.max > 0 ? p.max : 0;
       for (const v of p.values) if (finite(v)) max = Math.max(max, v);
       const domain = L.tight
         ? tightDomain([max], "zero")

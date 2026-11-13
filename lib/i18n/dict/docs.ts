@@ -841,6 +841,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Which categories the money sits in: one table of every category first, then a page of its own for each.",
   "品类表：每个品类的市场数、24 小时成交和占比、未平仓量（都和 24 小时前比）、涨跌家数、大单成交、聪明钱持仓和成交最大的市场。":
     "The category table: each category's market count, 24-hour volume and share, open interest (both against 24 hours earlier), up/down count, large trades, smart-money holdings and top market by volume.",
+  "「各品类走势」：表上面一个品类一张小卡，近 30 天每天的成交和近 7 天的未平仓量，同一个指标所有卡一把刻度，可以切到各自刻度看形状。":
+    "“Category trends”: one small card per category above the table, with daily volume over the last 30 days and open interest over the last 7, one scale per figure across every card, with a switch to each card's own scale to see the shape.",
   "一个品类一页：六格指标（24 小时成交、未平仓量和大单成交下面各有一条近 24 小时的小走势），这个品类的异动榜、聪明钱押得最重的市场、鲸鱼动作流、热力图、未来 24 小时的日历、成交额历史（每天单笔 ≥$2k 的成交，分三档）、近 7 天结算的市场、二级品类和总表预览。":
     "One page per category: six figures (24-hour volume, open interest and large trades each with a small 24-hour trend under them), plus the category's Movers, the markets smart money holds most heavily, the Whale feed, the heat map, the next-24-hours calendar, the volume history (fills of $2k or more each day, in three tiers), the markets settled in the last 7 days, the subcategories and a preview of the table.",
   "在品类表上点表头排序，点品类的名字打开它自己的一页。首页「品类资金分布」右上角的「品类看板」也到这里。":

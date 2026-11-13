@@ -56,9 +56,9 @@ function dayBounds(db: DB): { first: string | null; last: string | null } {
   return { first: r?.first ?? null, last: r?.last ?? null };
 }
 
-/** 窗口的第一天:不早于 first,也不早于 last 往前 VOLUME_HISTORY_MAX_DAYS − 1 天。 */
-function windowStart(first: string, last: string): string {
-  const cap = shiftDay(last, -(VOLUME_HISTORY_MAX_DAYS - 1));
+/** 窗口的第一天:不早于 first,也不早于 last 往前 maxDays − 1 天。 */
+function windowStart(first: string, last: string, maxDays: number): string {
+  const cap = shiftDay(last, -(maxDays - 1));
   return first > cap ? first : cap;
 }
 
@@ -110,13 +110,19 @@ const SUMS = `SUM(d.volume_usd) AS usd,
        COUNT(*) AS markets,
        SUM(CASE WHEN ${MARKET_DAILY_SHORT_SQL} THEN d.volume_usd ELSE 0 END) AS short`;
 
-/** 全站:窗口里每一天(没聚合的那天是 null)。品类和单个市场从这一份借「哪天有读数」。 */
-export function readSiteVolume(db: DB): VolumeHistory {
+/**
+ * 全站:窗口里每一天(没聚合的那天是 null)。品类和单个市场从这一份借「哪天有读数」。
+ * maxDays 缺省是接口的上限;品类小倍图(lib/categoryMultiples.ts)只要最近 30 天。
+ */
+export function readSiteVolume(
+  db: DB,
+  maxDays = VOLUME_HISTORY_MAX_DAYS,
+): VolumeHistory {
   const { first, last } = dayBounds(db);
   if (first == null || last == null) {
     return { scope: "site", first: null, last: null, days: [] };
   }
-  const from = windowStart(first, last);
+  const from = windowStart(first, last, maxDays);
   const rows = db
     .prepare(
       `SELECT d.day AS day, ${SUMS},

@@ -78,7 +78,7 @@ export const DICT_CATEGORY: Record<string, string> = {
     "This category's 24h volume over the last 24 hours",
   "这个品类未平仓量近 24 小时的走势":
     "This category's open interest over the last 24 hours",
-  "这个品类大单成交每小时的合计": "This category's large trades per hour",
+  这个品类大单成交每小时的合计: "This category's large trades per hour",
   "占全部 {pct}": "{pct} of all",
   "{e} 个事件 · 默认显示 {s} 个": "{e} events · {s} shown by default",
   "持仓快照还没有拍过，或者超过 3 小时没更新":
@@ -122,13 +122,12 @@ export const DICT_CATEGORY: Record<string, string> = {
   "近 {d} 天结算的市场，新的在前。只记累计成交 $100,000 以上、一个结果结成 1、另一个结成 0 的市场（五五开、退款的不记），结算以后读一次输的那一边还有谁拿着。":
     "Markets settled in the last {d} days, newest first. Only markets with $100,000 or more of all-time volume that settled one outcome at 1 and the other at 0 are recorded (50-50 and refunded markets are not), and after settlement the losing side's remaining holders are read once.",
   "人数和成本是上游列出的输的一边前 100 名持有人里的：名单满了的写「≥」，只是下限；成本是他们的建仓成本（不含手续费），有人查不到成本的也写「≥」。拿到最后的人才在里面，结算前卖掉的不在。":
-    "Counts and cost come from the losing side's top 100 holders as the upstream lists them: a full list is marked \"≥\" and is only a lower bound. Cost is their entry cost (fees excluded), also marked \"≥\" when someone's cost could not be found. Only those who held to the end are included, not those who sold before settlement.",
+    'Counts and cost come from the losing side\'s top 100 holders as the upstream lists them: a full list is marked "≥" and is only a lower bound. Cost is their entry cost (fees excluded), also marked "≥" when someone\'s cost could not be found. Only those who held to the end are included, not those who sold before settlement.',
   "品类按事件查。本站从没给它的事件查过品类的不算在任何一个品类里。":
     "Category is looked up by event. A market whose event this site never looked up counts in no category.",
   "近 24 小时本站记下这个品类 {d} 个结算，近 {w} 天 {n} 个。":
     "This site recorded {d} settlements in this category over the last 24 hours, and {n} over the last {w} days.",
-  "结算记录还没有跑过一轮。":
-    "The settlement record has not run a round yet.",
+  "结算记录还没有跑过一轮。": "The settlement record has not run a round yet.",
   "结算记录从 {time} 开始，更早的不在这里。":
     "The settlement record starts at {time}; anything earlier is not here.",
   "{from} 到 {to} 之间结算的市场本站没有列到。":
@@ -151,4 +150,32 @@ export const DICT_CATEGORY: Record<string, string> = {
     '"vs 24h ago": the subcategory\'s total 24h volume against the one recorded at the {time} clock hour.',
   "「较 24h 前」：同一个二级品类的 24h 成交合计，和 24 小时前那个整点拍下的比。":
     '"vs 24h ago": the subcategory\'s total 24h volume against the one recorded at the clock hour 24 hours earlier.',
+
+  // 品类小倍图(图表化 V14)
+  各品类走势: "Category trends",
+  刻度: "Scale",
+  同一刻度: "Shared scale",
+  各自刻度: "Own scale",
+  "一个品类一张卡，顺序和下面的表一样。柱子是近 {d} 个 UTC 日每天单笔 ≥ $2k 的成交，和品类页「成交额历史」是同一份日聚合：更小的单子不在里面，所以比表里的 24h 成交少。浅色的那天窗口没盖住全天，是下限；灰底的那天本站没有聚合，不知道。":
+    "One card per category, in the same order as the table below. The bars are each UTC day's volume from fills of $2k or more over the last {d} days, from the same daily aggregate as \"Volume history\" on the category page: smaller fills are not in it, so it is less than the table's 24h volume. A lighter bar is a day whose window did not cover the whole day and is a lower bound; a grey band is a day the site did not aggregate, so it is unknown.",
+  "线是近 {d} 天每个整点拍下的事件未平仓量：那一刻行情快照里（成交前 1,000 名）的市场所在的事件，同一个事件只算一次，和未平仓量页按品类堆叠的是同一种数。没拍到的整点断开。卡上的变化是最近一个整点比 {d} 天里最早拍到的那个。":
+    "The line is event open interest recorded at every clock hour over the last {d} days: the events of the markets in that moment's snapshot (top 1,000 by volume), each event counted once, the same figure as the by-category stack on the open interest page. Hours that were not recorded leave a gap. The change on a card is the latest hour against the earliest one recorded in those {d} days.",
+  "同一刻度：所有卡的柱子用同一把尺，线也用同一把尺（从 0 起），高低可以直接比，小品类会贴着底。各自刻度：每张卡按自己的读数撑满，看的是形状，不能跨卡比高低。只是展示，不进信号与战绩。":
+    "Shared scale: every card's bars use one scale and every line uses another (from 0), so heights compare directly and small categories sit near the bottom. Own scale: each card stretches to its own readings, which shows the shape but does not compare heights across cards. Display only; not part of signals or the track record.",
+  "还没有日聚合，也还没有拍过分品类的整点合计。":
+    "No daily aggregate yet, and no hourly by-category totals recorded yet.",
+  "成交到 {day}（UTC）为止：日聚合在 UTC 零点过后补前一天。":
+    "Volume runs through {day} (UTC): the daily aggregate adds the previous day just after UTC midnight.",
+  "未平仓量到 {time} 那个整点为止。":
+    "Open interest runs through the {time} clock hour.",
+  "{d} 天成交": "{d}-day volume",
+  "{name}：近 {d} 个 UTC 日每天单笔 ≥ $2k 的成交":
+    "{name}: daily volume from fills of $2k or more over the last {d} UTC days",
+  这一天本站没有聚合: "The site did not aggregate this day",
+  "单笔 ≥ $2k 的成交": "Fills ≥ $2k",
+  "窗口没盖住全天，是下限": "Window did not cover the whole day; lower bound",
+  "最近一个整点比 {d} 天里最早拍到的那个":
+    "Latest hour against the earliest recorded in {d} days",
+  "{name}：近 {d} 天每个整点的事件未平仓量":
+    "{name}: event open interest at every clock hour over the last {d} days",
 };

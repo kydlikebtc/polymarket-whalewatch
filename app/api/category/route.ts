@@ -4,6 +4,11 @@ import {
   readCategorySource,
   type CategorySource,
 } from "../../../lib/categoryBoard";
+import {
+  readCategoryMultiples,
+  type CategoryIndex,
+  type CategoryMultiples,
+} from "../../../lib/categoryMultiples";
 import { parseCategorySlug } from "../../../lib/categoryRules";
 import { openDb } from "../../../lib/db";
 import {
@@ -28,15 +33,26 @@ export const dynamic = "force-dynamic";
 // 品类页上跟着全局筛选走的那几块(异动、热力图、未来 24 小时、总表预览)不在这里,页面拿
 // /api/overview?cat=…,和首页选了这个品类时是同一份数。
 //
+// 不带 slug 的那份还带着表格上方小倍图的数(multiples,图表化 V14,lib/categoryMultiples.ts):
+// 近 30 天每天的成交(日聚合一天才多一行)和近 7 天每个整点的未平仓量(一小时才多一格),
+// 所以单独缓存 10 分钟,不跟着 30 秒那一份重算。
+//
 // 缓存分两层:读库按 30 秒一份;按品类挑出来、序列化、gzip 的结果按「那一份读库的时刻 +
-// 品类」缓存,最多 64 份(地址是谁都能编的,不能无限攒)。ETag 不看生成时刻 nowSec:
-// 页面一分钟拉一次,数据没变的那几次答 304。
+// 小倍图那一份的时刻 + 品类」缓存,最多 64 份(地址是谁都能编的,不能无限攒)。ETag 不看
+// 生成时刻 nowSec:页面一分钟拉一次,数据没变的那几次答 304。
 const CACHE_TTL_MS = 30_000;
+const MULTIPLES_TTL_MS = 10 * 60_000;
 const sources = createPromiseCache<{ at: number; src: CategorySource }>(
   CACHE_TTL_MS,
   1,
 );
+const multiplesCache = createPromiseCache<{
+  at: number;
+  multiples: CategoryMultiples;
+}>(MULTIPLES_TTL_MS, 1);
 const packs = createPromiseCache<PackedJson>(CACHE_TTL_MS, 64);
+
+const dbPath = (): string => process.env.DASH_DB ?? "data.sqlite";
 
 export async function GET(req: Request) {
   const raw = new URL(req.url).searchParams.get("slug");
@@ -53,7 +69,7 @@ export async function GET(req: Request) {
   if (limited) return limited;
   try {
     const { at, src } = await sources("all", async () => {
-      const db = openDb(process.env.DASH_DB ?? "data.sqlite");
+      const db = openDb(dbPath());
       try {
         const nowSec = Math.floor(Date.now() / 1000);
         return { at: nowSec, src: readCategorySource(db, nowSec) };
@@ -61,11 +77,31 @@ export async function GET(req: Request) {
         db.close();
       }
     });
-    const packed = await packs(`${at}:${slug ?? ""}`, async () => {
-      const body = slug == null ? src.board : categoryPageOf(src, slug);
-      const { nowSec: _nowSec, ...content } = body;
-      return packJson(body, content);
-    });
+    const m =
+      slug == null
+        ? await multiplesCache("all", async () => {
+            const db = openDb(dbPath());
+            try {
+              return { at: Date.now(), multiples: readCategoryMultiples(db) };
+            } finally {
+              db.close();
+            }
+          })
+        : null;
+    const packed = await packs(
+      `${at}:${m?.at ?? ""}:${slug ?? ""}`,
+      async () => {
+        const body =
+          slug == null
+            ? ({
+                ...src.board,
+                multiples: m?.multiples ?? null,
+              } satisfies CategoryIndex)
+            : categoryPageOf(src, slug);
+        const { nowSec: _nowSec, ...content } = body;
+        return packJson(body, content);
+      },
+    );
     return packedResponse(req, packed, {
       "Cache-Control": "public, max-age=30",
     });

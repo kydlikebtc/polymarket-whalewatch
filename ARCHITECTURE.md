@@ -313,7 +313,8 @@ they are a sample, not a census.
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
 `flowBuckets.ts` · `settleWipeout.ts` · `seriesStatus.ts` · `marketsBoard.ts` · `overview.ts` ·
 `overviewRules.ts` · `whaleFeed.ts` · `siteSearch.ts` · `searchRules.ts` · `siteFilterRules.ts` · `boardLists.ts` ·
-`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `heatmapRules.ts` · `heatmap.ts` ·
+`calendarRules.ts` · `calendarBoard.ts` · `categoryRules.ts` · `categoryBoard.ts` · `categoryMultiples.ts` ·
+`heatmapRules.ts` · `heatmap.ts` ·
 `yieldRules.ts` · `negRiskSums.ts` · `tailBooks.ts` · `yieldSweep.ts` · `yieldBoard.ts` · `eventsBoard.ts` ·
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
 `flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts` ·
@@ -798,7 +799,10 @@ check of `/v2/resolutions`, which tracks only the top of the holdings board and 
 expected time) when that row was checked within the last 30 minutes, and otherwise from gamma's `umaResolutionStatus`
 in the snapshot, which tells only "proposed" from "disputed"; the page shows gamma's "disputed" as challenged, since
 gamma cannot tell a wait for a second proposal from a vote. A market the check has seen resolved is left out whatever
-gamma says. Days, grouping by event, the leading outcome and the sorting are done in the browser
+gamma says. The third, `wave` (charting item V13), is one small entry per market (time, event, category, market and
+event open interest) over the next 31 days under the same time rule, for the settlement wave above the tables; the
+page groups it per event and visitor day like the table and stacks it by category. Days, grouping by event, the
+leading outcome and the sorting are done in the browser
 (`app/calendar/calendarView.ts`, pure and tested), because a day is the visitor's own; the server deals in UTC seconds
 only. `/api/calendar` takes no parameters, since the page applies category and watchlist only itself and no request
 carries the watchlist, and serves one 30-second packed response whose ETag leaves out the time it was built, so an
@@ -826,6 +830,15 @@ category page's movers, heat map, calendar and table preview come from `/api/ove
 (subcategories summed), and its large fills per clock hour from `series_flow_1h` buckets 1 to 3 for the markets of the
 current round, the same markets as the figure, so the whole hours add up to it; an hour the site did not read is
 `null`, an hour read without a fill in the category is 0. Display and research data only, like the calendar.
+`categoryMultiples.ts` (2026-11-13, charting item V14) adds `multiples` to the table's response only (not to a
+category page): per category, the last 30 UTC days of `market_daily` volume from fills of $2k or more
+(`readSiteVolume` with a 30-day window and `readCategoryVolumes` of `volumeHistory.ts`, the same counting as a
+category page's volume history: a day without any aggregate is `null`, a category without fills that day is 0, a
+day whose window did not cover it is partial) and the last 7 days of `series_cat_1h` event open interest per clock
+hour up to the newest recorded one (subcategories summed; an hour with no row or no `oi` reading is `null`, a
+category absent from a recorded hour is 0), both keyed like the table's rows (`filterCatKey`). It has its own
+10-minute cache, since the daily aggregate grows once a day and the hourly totals once an hour, and the packed
+response is keyed by both reads' times. Display data only.
 `heatmap.ts` (2026-11-11) is the read layer of `/heatmap`, the market heat map and the category × time grid (G6 and
 G7 of the plan). It reads local tables only and adds no table and no loop. The map is the board's default rows
 (`marketsBoard.ts` without sparklines: not short-window, $1,000 or more of 24-hour volume), one tile per market with
@@ -889,10 +902,7 @@ carries its markets' condition ids (watchlist only matches an event with any wat
 lower-cased string of the event title, its slug, the market titles and the leading outcome for the search box, which
 uses the same token rule as `/markets`. `/api/events` takes no parameters and serves one 30-second packed response;
 its ETag leaves out the build time and nothing else moves between snapshot rounds, so the page's 60-second polls get
-304s. Display and research data only. The third, `wave` (charting item V13), is
-one small entry per market (time, event, category, market and event open interest) over the next 31 days under the
-same time rule, for the settlement wave above the tables; the page groups it per event and visitor day like the
-table and stacks it by category.
+304s. Display and research data only.
 
 `officialBoards.ts` and `whalesBoard.ts` (2026-11-11) are the two halves of `/whales`, the whale ranking (G19 of the
 plan). `officialBoards.ts` is the engine's half: every 10 minutes it reads Polymarket's own profit boards from

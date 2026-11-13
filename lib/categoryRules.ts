@@ -10,6 +10,9 @@ export const CATEGORY_SETTLED_DAYS = 7;
 export const CATEGORY_SETTLED_ROWS = 8;
 /** 「聪明钱持仓」列几个市场。 */
 export const CATEGORY_SMART_ROWS = 8;
+/** 品类小倍图(图表化 V14):每张小卡画近几个 UTC 日的成交、近几天每个整点的未平仓量。 */
+export const CATEGORY_MULTIPLES_VOL_DAYS = 30;
+export const CATEGORY_MULTIPLES_OI_DAYS = 7;
 /** 地址里的品类名最长多少个字:再长的不是本站给的链接,直接当成没有这个品类。 */
 export const CATEGORY_SLUG_MAX_LEN = 60;
 

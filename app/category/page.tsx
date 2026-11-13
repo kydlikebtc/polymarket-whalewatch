@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CategoryBoard, CategoryStat } from "../../lib/categoryBoard";
+import type { CategoryStat } from "../../lib/categoryBoard";
+import type { CategoryIndex } from "../../lib/categoryMultiples";
 import { categoryHref } from "../../lib/categoryRules";
 import { subLabel } from "../../lib/categoryLabel";
 import { FILTER_CAT_OTHER } from "../../lib/siteFilterRules";
@@ -24,6 +25,7 @@ import {
   PageHead,
   RefreshControl,
 } from "../ui";
+import { CategoryMultiples } from "./CategoryMultiples";
 import { changeOf, shareOf, topSubs } from "./categoryView";
 
 // 品类看板的首页(Coinglass 方向第三期 ② G23,2026-11-11):每个品类一行,点进去是那个
@@ -32,7 +34,8 @@ import { changeOf, shareOf, topSubs } from "./categoryView";
 // 数全部来自本地:/api/category(lib/categoryBoard.ts)从行情快照、分品类的整点合计、
 // 大单小时桶、聪明钱持仓快照现算,零上游。这一页的数都是固定口径(24 小时、单笔
 // $2,000 以上),说的是每个品类的全部,所以不放全局筛选条;品类页上跟着筛选条走的那几块
-// (异动、热力图、总表)在那一页。
+// (异动、热力图、总表)在那一页。表格上方是品类小倍图(图表化 V14,./CategoryMultiples.tsx):
+// 一个品类一张小卡,近 30 天的成交和近 7 天的未平仓量,同一个指标一把刻度。
 //
 // 只展示:这里没有任何一个数会进告警、战绩、评分或信号总线。
 
@@ -44,7 +47,7 @@ const DEFAULT_SORT: SortState = { key: "vol24", dir: "desc" };
 export default function CategoryIndexPage() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
-  const [board, setBoard] = useState<CategoryBoard | null>(null);
+  const [board, setBoard] = useState<CategoryIndex | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -57,7 +60,7 @@ export default function CategoryIndexPage() {
     setLoading(true);
     try {
       const res = await fetch("/api/category");
-      const j = (await res.json()) as CategoryBoard & { error?: string };
+      const j = (await res.json()) as CategoryIndex & { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (mine !== seq.current) return;
       setBoard(j);
@@ -92,6 +95,8 @@ export default function CategoryIndexPage() {
       key === FILTER_CAT_OTHER ? t("其他") : catLabelFineT(t, key, null),
     [t],
   );
+  const rows = board?.rows;
+  const rowKeys = useMemo(() => (rows ?? []).map((r) => r.key), [rows]);
 
   const columns = useMemo<DataColumn<CategoryStat>[]>(
     () => [
@@ -431,6 +436,15 @@ export default function CategoryIndexPage() {
                 "最近一轮快照没有读完（上游超时或报错），表里可能缺一部分市场，下一轮会补上。",
               )}
             </div>
+          ) : null}
+
+          {board.rows.length > 0 ? (
+            <CategoryMultiples
+              keys={rowKeys}
+              multiples={board.multiples ?? null}
+              locale={locale}
+              catName={catName}
+            />
           ) : null}
 
           <DataTable<CategoryStat>
