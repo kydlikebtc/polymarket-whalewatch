@@ -61,6 +61,7 @@ describe("buildConvictionIndex — 空库与门槛", () => {
     expect(r.latestDay).toBeNull();
     expect(r.days).toBe(0);
     expect(r.categories).toEqual([]);
+    expect(r.site).toBeNull();
   });
 
   it("品类日总量低于门槛 → 该品类当日不进榜(1 笔小单的对峙度也是满分,材料性门槛防噪声)", () => {
@@ -194,5 +195,79 @@ describe("buildConvictionIndex — 自身基线与序列", () => {
       "2026-08-26",
       "2026-08-27",
     ]);
+  });
+});
+
+describe("buildConvictionIndex — 全站(V15)", () => {
+  it("同一个公式把所有品类并成一桶;没有自身基线时量能按 0.5", () => {
+    const db = openDb(":memory:");
+    put(db, "2026-08-27", "m1", {
+      category: "Sports",
+      volume_usd: 60_000,
+      one_sided: 0.8,
+      price_first: 0.5,
+      price_last: 0.6,
+    });
+    put(db, "2026-08-27", "m2", {
+      category: "Politics",
+      volume_usd: 40_000,
+      one_sided: 0.3,
+    });
+    const r = buildConvictionIndex(db);
+    expect(r.site).not.toBeNull();
+    if (!r.site) return;
+    expect(r.site.volumeUsd).toBeCloseTo(100_000);
+    expect(r.site.markets).toBe(2);
+    // contest = (60k·0.2 + 40k·0.7) / 100k = 0.4;priceMove = 60k·0.5 / 100k = 0.3
+    expect(r.site.components.contest).toBeCloseTo(0.4);
+    expect(r.site.components.divergence).toBe(0);
+    expect(r.site.components.priceMove).toBeCloseTo(0.3);
+    expect(r.site.components.volSurge).toBe(0.5);
+    expect(r.site.volBaselineDays).toBe(0);
+    // round(100·(0.3·0.4 + 0 + 0.2·0.3 + 0.2·0.5)) = 28
+    expect(r.site.score).toBe(28);
+    expect(r.site.series).toEqual([{ day: "2026-08-27", score: 28 }]);
+    // 品类那份照旧用横截面分位(Sports 量大 = 1),和全站不是同一个数。
+    expect(r.categories[0].components.volSurge).toBeCloseTo(1);
+  });
+
+  it("全站自身基线 ≥3 天:volSurge = clamp01(log10(今日量/基线均值))", () => {
+    const db = openDb(":memory:");
+    for (const [i, day] of [
+      "2026-08-24",
+      "2026-08-25",
+      "2026-08-26",
+    ].entries()) {
+      put(db, day, `b${i}`, { volume_usd: 10_000, category: "Politics" });
+    }
+    put(db, "2026-08-27", "b9", { volume_usd: 100_000 });
+    const r = buildConvictionIndex(db);
+    expect(r.site?.volBaselineDays).toBe(3);
+    expect(r.site?.components.volSurge).toBeCloseTo(1);
+    expect(r.site?.series.map((d) => d.day)).toEqual([
+      "2026-08-24",
+      "2026-08-25",
+      "2026-08-26",
+      "2026-08-27",
+    ]);
+  });
+
+  it("全站走势看 siteDays 个日子,品类只看 days 个;最新日全站不过门槛是 null", () => {
+    const db = openDb(":memory:");
+    put(db, "2026-08-20", "a", { volume_usd: 50_000 });
+    put(db, "2026-08-25", "b", { volume_usd: 50_000 });
+    put(db, "2026-08-26", "c", { volume_usd: 5_000 }); // 低于门槛:缺席
+    put(db, "2026-08-27", "d", { volume_usd: 50_000 });
+    const r = buildConvictionIndex(db, { days: 2, siteDays: 3 });
+    expect(r.categories[0].series.map((d) => d.day)).toEqual(["2026-08-27"]);
+    expect(r.site?.series.map((d) => d.day)).toEqual([
+      "2026-08-25",
+      "2026-08-27",
+    ]);
+
+    const thin = openDb(":memory:");
+    put(thin, "2026-08-26", "a", { volume_usd: 50_000 });
+    put(thin, "2026-08-27", "b", { volume_usd: CONVICTION_MIN_VOLUME_USD - 1 });
+    expect(buildConvictionIndex(thin).site).toBeNull();
   });
 });

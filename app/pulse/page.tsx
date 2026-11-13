@@ -20,6 +20,7 @@ import {
 import type { Membership } from "./membership";
 import { buildMembership } from "./membership";
 import { VolumePanel } from "../volumeHistory/VolumeHistory";
+import { ConvictionPanels } from "./ConvictionPanels";
 import { OiBoard } from "./OiBoard";
 
 // /pulse 市场脉搏。五个榜是分段标签页,一次只渲染一个 —— 2026-08-31 第二轮
@@ -200,6 +201,12 @@ export default function PulsePage() {
           )}
 
           <PulseOverview report={report} />
+
+          {/* 确信指数的仪表、90 天走势和品类小倍图(图表化 V15):同一份 conviction。 */}
+          <ConvictionPanels
+            conviction={report.conviction}
+            locale={lang === "en" ? "en-US" : "zh-CN"}
+          />
 
           {/* 全站成交额历史(Coinglass 方向第三期 G13):同一份日聚合,一天一根柱,按单笔金额
               分三档;这一页的主图。数据自己拉(/api/volume),和榜单那一份互不等。 */}

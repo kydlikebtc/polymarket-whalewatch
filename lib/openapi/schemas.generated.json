@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-11-12",
+  "contractDate": "2026-11-13",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -1786,12 +1786,57 @@
           "items": {
             "$ref": "#/components/schemas/ConvictionCategory"
           }
+        },
+        "site": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ConvictionSite"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "latestDay",
         "days",
-        "categories"
+        "categories",
+        "site"
+      ]
+    },
+    "ConvictionSite": {
+      "type": "object",
+      "properties": {
+        "score": {
+          "type": "number"
+        },
+        "components": {
+          "$ref": "#/components/schemas/ConvictionComponents"
+        },
+        "volumeUsd": {
+          "type": "number"
+        },
+        "markets": {
+          "type": "number"
+        },
+        "volBaselineDays": {
+          "type": "number"
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ConvictionDay"
+          }
+        }
+      },
+      "required": [
+        "score",
+        "components",
+        "volumeUsd",
+        "markets",
+        "volBaselineDays",
+        "series"
       ]
     },
     "DataApiFreshness": {

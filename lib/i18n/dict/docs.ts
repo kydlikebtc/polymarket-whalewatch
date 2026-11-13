@@ -276,6 +276,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Six boards: 01 Conviction index (whether each category is hotly contested or one-sided), 02 Anomaly board (the markets most unusual on volume, one-sidedness, whale participation and price movement combined), 03 Directional splits (small traders and whales bought opposite outcomes), 04 Ghost moves (the price moved 10¢ or more without a single trade over $10k), 05 Wash board (the share of volume from the same wallet buying and selling the same market that day) and 06 Open interest (new money coming in, positions just changing hands, or money leaving).",
   "页头四个读数（最激辩品类、最异常市场、方向分歧、入榜市场）先给你一个总印象。":
     "Four readings at the top (Most contentious category, Most anomalous market, Directional splits, Markets charted) give you the overall picture first.",
+  "四个读数下面是确信指数的仪表和走势：全站今天落在确信还是激辩、近 90 天怎么走，旁边每个大品类一张小卡，同一把 0–100 的刻度。":
+    "Under the four figures sit the conviction gauge and trend: whether the whole site is leaning toward conviction or contention today and how that moved over 90 days, with a small card for each large category beside it on the same 0–100 scale.",
   "四个读数下面是全站成交额历史：本站每天汇总的单笔 ≥$2k 的成交，一天一根柱，按单笔金额从下往上分 ≥$50k（鲸鱼）、$10k–50k、$2k–10k 三档。":
     "Under the four readings is the site-wide volume history: the fills of $2k or more this site rolls up each day, one bar a day, split by fill size from the bottom up into $50k or more (whales), $10k–50k and $2k–10k.",
   "先看确信指数找到最激烈的品类，再去异常日榜和方向分歧里找具体市场。":

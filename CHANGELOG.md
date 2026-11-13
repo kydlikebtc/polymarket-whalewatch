@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Conviction gauge on /pulse (「确信指数」)
+
+Item V15 of the charting plan, the counterpart of an exchange's fear and greed index.
+
+- **A site-wide conviction index.** The category index's formula, with every category pooled into one, gets a
+  half-circle gauge from conviction to contention, its band, the change against the day before and a week
+  earlier, its four components, and a 90-day line underneath.
+- **Category cards on one scale.** Beside it, a small card for each of the largest categories with its last 30
+  days on the same 0–100 scale, so they compare at a glance.
+- `/api/pulse` adds `conviction.site` (additive, in the contract and its OpenAPI description). Display only.
+
 ### 2026-11-13 — Category trends on /category (「各品类走势」)
 
 Item V14 of the charting plan, the counterpart of an exchange's per-coin small cards.
