@@ -318,6 +318,33 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   one under 520px, and an optional label above it. `ChartLegend` draws the legend: a swatch (box, short line or
   dot) and muted text per item, with an optional reading note on the right. Every chart with two or more series has
   one.
+- **`ScatterChart`** (`ScatterChart.tsx`, geometry in `scatterGeometry.ts`) draws dots and bubbles. Each axis is
+  `linear` (scaled to the readings and rounded out, or fixed with `min` and `max`), `log` (positive readings only,
+  ticks on powers of ten, with 2 and 5 added when it spans under three decades), `symlog` (linear within `c` of zero
+  and logarithmic beyond, so −$1M and +$4M fit on one axis) or `time` (seconds, not rounded out, ticks on whole
+  minutes, hours or days). A bubble's area is proportional to its number (from `rMin` to `rMax` pixels); big bubbles
+  are drawn first so small ones stay on top, and every bubble is 72% opaque with a thin card-colored edge. Points
+  carry their own fill (series 1 and 2 for identity, green and red for direction, grey otherwise), an optional ring
+  (amber for a point that needs attention), an optional direct label with a card-colored halo, and optional
+  whiskers that stop at the plot's edge. The chart can add a grey band (a "just changing hands" strip), a dashed
+  y = x line (calibration) and four corner notes (quadrants), which give way to a point's label. Axis titles sit at
+  the plot's top left (y) and bottom right (x). X tick labels at the ends move inward, and crowded ones are dropped
+  (zero is kept first). Hover, tap and the arrow keys (left to right by x) pick a point: it gets a ring of text color
+  and the tooltip sits above it, or below it when the point is near the top. With `onOpen`, a click or Enter opens
+  the point; on a touch screen the first tap shows the reading and a second tap on the same point opens it. Under
+  440px the chart is shorter and the bubbles smaller.
+- **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
+  narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
+  the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a
+  center line on one scale for both sides, and exactly zero is a short grey stub. `BarList` is a ranked list with a
+  name (optionally linked, with a small second line), a bar and the formatted number; under 420px the name takes its
+  own row. `Dumbbell` puts two readings of the same thing on one row (series 1 and 2, such as Polymarket and Kalshi)
+  joined by a grey segment, with a shared axis above the rows; a missing reading is a single dot. Bars are
+  `aria-hidden`: the number beside them is what a screen reader reads.
+- **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
+  a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
+  below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it
+  draws the track and a grey dash. It shrinks with a card narrower than its width.
 
 ## The dashboard (`app/home/`)
 

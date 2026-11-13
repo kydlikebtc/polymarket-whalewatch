@@ -5,9 +5,11 @@ import {
   niceDomain,
   niceStep,
   paddedDomain,
+  placeTickLabels,
   spreadLabels,
   symmetricDomain,
   textWidth,
+  timeTicks,
   tickCountFor,
   tipLeft,
   zeroDomain,
@@ -162,6 +164,63 @@ describe("spreadLabels", () => {
 
   it("夹在上沿下面", () => {
     expect(spreadLabels([-10], 12, 5, 200)).toEqual([5]);
+  });
+});
+
+describe("placeTickLabels", () => {
+  it("贴着两头的往里收", () => {
+    const p = placeTickLabels([0, 100, 200], [30, 30, 30], 200);
+    expect(p.map((q) => q.anchor)).toEqual(["start", "middle", "end"]);
+    expect(p[0].x).toBe(1);
+    expect(p[2].x).toBe(199);
+    expect(p.every((q) => q.show)).toBe(true);
+  });
+
+  it("挤在一起的藏掉:先保零,再从左往右", () => {
+    // 五个字各 30 宽、间距 20:从左往右隔一个写一个。
+    const xs = [40, 60, 80, 100, 120];
+    expect(
+      placeTickLabels(
+        xs,
+        xs.map(() => 30),
+        300,
+      ).map((q) => q.show),
+    ).toEqual([true, false, true, false, true]);
+    // 零在第二个:先放零,它左右两个让开。
+    expect(
+      placeTickLabels(
+        xs,
+        xs.map(() => 30),
+        300,
+        6,
+        1,
+      ).map((q) => q.show),
+    ).toEqual([false, true, false, true, false]);
+  });
+});
+
+describe("timeTicks", () => {
+  it("取段数不超过要求的整步长,刻度落在整点上", () => {
+    const h = 3600;
+    // 三小时、最多 6 段:半小时一个,从 10:00 起。
+    expect(timeTicks(10 * h, 13 * h, 6)).toEqual([
+      10 * h,
+      10.5 * h,
+      11 * h,
+      11.5 * h,
+      12 * h,
+      12.5 * h,
+      13 * h,
+    ]);
+    // 最多 3 段:一小时一个;不整的两头往里收。
+    expect(timeTicks(10 * h + 600, 13 * h + 60, 3)).toEqual([
+      11 * h,
+      12 * h,
+      13 * h,
+    ]);
+    // 一周、最多 7 段:一天一个。
+    expect(timeTicks(0, 7 * 86400, 7)).toHaveLength(8);
+    expect(timeTicks(5, 5, 4)).toEqual([]);
   });
 });
 

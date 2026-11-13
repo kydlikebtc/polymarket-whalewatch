@@ -3513,6 +3513,9 @@ tr:hover .copy-btn,
   max-width: 240px;
   width: max-content;
 }
+.lag-tip--below {
+  transform: translate(-50%, 6px);
+}
 
 /* 图表底座(图表化 V1,2026-11-13):多格时间图 TimePanes 和图例 ChartLegend 的几条规则。
    图和提示框借上面的 .lag-chart、.lag-tip。
@@ -3568,6 +3571,199 @@ tr:hover .copy-btn,
 .chart-legend__sw--grey {
   background: var(--ww-border-dashed);
   background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
+}
+
+/* 横条一族(app/charts/Bars.tsx):按百分比摆的 HTML 块,放进表格单元格也跟着变。
+   金额条是灰的(和首页品类表那根灰占比条同一套:沉底的槽、虚线边那个灰的条);正负条以中线
+   为 0,涨绿跌红,0 是一道灰竖线。 */
+.cell-bar,
+.cell-dbar {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 48px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--ww-surface-sunken);
+  overflow: hidden;
+}
+.cell-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ww-border-dashed);
+  background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
+}
+.cell-dbar::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ww-border-dashed);
+}
+.cell-dbar__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+}
+.cell-dbar__fill[data-sign="up"] {
+  background: var(--ww-up);
+}
+.cell-dbar__fill[data-sign="down"] {
+  background: var(--ww-down);
+}
+.cell-dbar__zero {
+  position: absolute;
+  left: calc(50% - 1px);
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: var(--ww-text-muted);
+}
+
+.bar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bar-list__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 34%) auto;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  padding: 6px var(--s-4);
+  border-top: 1px solid var(--ww-border);
+  font-size: var(--t-base);
+}
+.bar-list__row:first-child {
+  border-top: 0;
+}
+.bar-list__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar-list__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.bar-list__value {
+  min-width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 420px) {
+  .bar-list__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bar-list__name {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 哑铃:每行两个点(两个来源的同一个读数,身份色 1 和 2)连一段灰线。 */
+.db-list {
+  padding: var(--s-2) 0;
+  font-size: var(--t-base);
+}
+.db-row {
+  display: grid;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 5px var(--s-4);
+}
+.db-row--axis {
+  padding-top: 0;
+  padding-bottom: var(--s-1);
+}
+.db-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-track {
+  position: relative;
+  height: 14px;
+  margin: 0 7px;
+}
+.db-track::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  right: -7px;
+  top: 50%;
+  height: 1px;
+  background: var(--ww-gridline);
+}
+.db-track--axis {
+  height: 16px;
+}
+.db-track--axis::before {
+  content: none;
+}
+.db-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: var(--t-xs);
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.db-seg {
+  position: absolute;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--ww-border-dashed);
+}
+.db-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ww-surface);
+}
+.db-dot--a {
+  background: var(--ww-series-1);
+}
+.db-dot--b {
+  background: var(--ww-series-2);
+}
+.db-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 420px) {
+  .db-row {
+    grid-template-columns: minmax(0, 1fr) 56px;
+  }
+  .db-label {
+    grid-column: 1 / -1;
+  }
+  .db-row--axis > div:first-child,
+  .db-row--axis > div:last-child {
+    display: none;
+  }
+  .db-track {
+    grid-column: 1;
+  }
+}
+
+/* 半圆仪表:按给的宽度画,卡片比它窄时跟着缩。 */
+.gauge {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 /* 市场卡 01 复盘图下的三条叠层窄带(第二轮 U10)。窄带的 SVG 不加横向留白:

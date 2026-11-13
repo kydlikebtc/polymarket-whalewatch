@@ -121,6 +121,31 @@ export function tickCountFor(h: number): number {
   return h < 72 ? 2 : h < 150 ? 3 : 4;
 }
 
+/** 时间轴(秒)的步长,从一分钟到一周。 */
+const TIME_STEPS = [
+  60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800,
+  604800,
+];
+
+/**
+ * 时间轴(秒)的刻度:取第一个让刻度不超过 count + 1 个的整步长(1、2、5、10、15、30 分钟,
+ * 1、2、3、6、12 小时,1、2、7 天),刻度落在步长的整数倍上(UTC 的整点、整天)。范围不往外
+ * 取整,所以数的是落在范围里的刻度,不是段数。
+ */
+export function timeTicks(lo: number, hi: number, count: number): number[] {
+  if (!(hi > lo) || !Number.isFinite(lo) || !Number.isFinite(hi)) return [];
+  const most = Math.max(1, count) + 1;
+  const inRange = (s: number) => Math.floor(hi / s) - Math.ceil(lo / s) + 1;
+  let step = TIME_STEPS.find((s) => inRange(s) <= most);
+  if (step == null) {
+    const week = TIME_STEPS[TIME_STEPS.length - 1];
+    step = week * Math.ceil((hi - lo) / (week * Math.max(1, count)));
+  }
+  const out: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) out.push(t);
+  return out;
+}
+
 /** 线性比例尺:d0…d1 映到 r0…r1(屏幕上 y 往下长,所以纵轴传 bottom, top)。 */
 export function linear(
   d0: number,
@@ -152,6 +177,53 @@ export function textWidth(s: string, fontSize: number): number {
     else w += 0.55;
   }
   return w * fontSize;
+}
+
+export interface TickLabelPos {
+  x: number;
+  anchor: "start" | "middle" | "end";
+  /** 挤在一起藏起来的是 false(网格线照画)。 */
+  show: boolean;
+}
+
+/**
+ * 横轴刻度字的位置:贴着两头的往里收(不出图;最右那个刻度常常就在图边上);挤在一起的藏掉
+ * 一些:先放 prefer(零),再从左往右放,和已经放下的字挨得比 gap 像素近就不写。
+ */
+export function placeTickLabels(
+  xs: readonly number[],
+  widths: readonly number[],
+  width: number,
+  gap = 6,
+  prefer = -1,
+): TickLabelPos[] {
+  const pos = xs.map((x, i) => {
+    const w = widths[i] ?? 0;
+    if (x + w / 2 > width - 1)
+      return {
+        x: width - 1,
+        anchor: "end" as const,
+        lo: width - 1 - w,
+        hi: width - 1,
+      };
+    if (x - w / 2 < 1)
+      return { x: 1, anchor: "start" as const, lo: 1, hi: 1 + w };
+    return { x, anchor: "middle" as const, lo: x - w / 2, hi: x + w / 2 };
+  });
+  const order = xs.map((_, i) => i);
+  if (prefer >= 0 && prefer < xs.length) {
+    order.splice(prefer, 1);
+    order.unshift(prefer);
+  }
+  const placed: { lo: number; hi: number }[] = [];
+  const show = xs.map(() => false);
+  for (const i of order) {
+    const p = pos[i];
+    if (placed.some((q) => p.lo < q.hi + gap && p.hi > q.lo - gap)) continue;
+    placed.push(p);
+    show[i] = true;
+  }
+  return pos.map((p, i) => ({ x: r1(p.x), anchor: p.anchor, show: show[i] }));
 }
 
 /**
