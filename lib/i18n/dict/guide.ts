@@ -113,6 +113,10 @@ export const DICT_GUIDE: Record<string, string> = {
     'A "—" in the record column is not zero: it means "unjudgeable" (truncated record or HF market maker), strictly distinct from "measured and got zero".',
   "单笔视角天然漏掉拆单建仓（实测漏约六成 ≥$10k 的累计买家）——要看全貌需配合拆单累计榜。":
     "The single-fill view inherently misses split-order accumulation (measured: ~60% of ≥$10k cumulative buyers slip through) — pair it with the accumulation board for the full picture.",
+  "表格上方的大单气泡带把这一批成交画成泡泡：横轴是成交时间，纵轴是单笔金额（对数），泡泡面积和金额成正比（刻度固定，$1M 一笔画最大），绿色买入、红色卖出。它跟着表的全部筛选走，不另外请求；鼠标停在泡泡上看市场、结果、价格和钱包，点一下（手机上点两下）在新标签页打开市场卡。":
+    "The large-trade bubble band above the table draws the same batch of fills as bubbles: fill time across, fill size up (log scale), bubble area proportional to size on a fixed scale (a $1M fill is drawn largest), green for buys and red for sells. It follows every filter of the table and makes no request of its own; hover a bubble for the market, outcome, price and wallet, and click it (tap twice on a phone) to open the market card in a new tab.",
+  "气泡带太密时只画金额最大的 600 笔（手机上 150 笔），其余的只在表里，纵轴的底跟着画出来的最小一笔往上走；回看深度用满时，没读全的那一段铺成灰色，那里的泡泡比实际少。":
+    "When the band is too dense it draws only the 600 largest fills (150 on a phone); the rest are only in the table, and the bottom of the vertical axis rises to the smallest fill drawn. When the lookback depth is used up, the stretch that wasn't fully read is shaded grey and has fewer bubbles than it should.",
   "体育和电竞的成交多一个灰色标签：成交在开赛之前写「赛前 2.5 小时」，之后写「赛中 40 分钟」；鼠标停在上面看开赛时刻（本地时间）。":
     'Sports and esports fills get a grey tag: "Pre-game 2.5 h" when the fill came before kick-off, "In-play 40 min" after it; hover it for the kick-off time (local time).',
   "「赛中」只是开赛之后：上游只给开赛时刻、不给终场时刻，打完了还没结算的成交也算赛中，所以标签一律写开赛多久。开赛时刻只认市场自己的那一个：冠军盘这类长期盘、本站还没存过资料的市场不标。":

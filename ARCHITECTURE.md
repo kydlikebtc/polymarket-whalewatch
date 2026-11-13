@@ -1733,6 +1733,14 @@ a crawler or a link preview does not follow. Which parameters count is one rule 
 with a test that fails when the scanner gains a URL parameter the rule does not know. `proxy.ts` runs for `/` and
 `/me/*` only; on `/me/*` it is the fast path that sends a visitor without a session cookie to `/login`.
 
+Since 2026-11-13 (charting item V21) `/trades` draws a large-trade bubble band above its table
+(`app/trades/TradeBubbles.tsx`, pure parts in `tradeBubblesView.ts`): one bubble per fill of the rows the table
+shows after every filter, so it adds no request. `/api/scan` also returns the window it read: `sinceSec` (when the
+cached window was read, minus the hours) and `coveredFrom` (where both sides were read in full, later than
+`sinceSec` only when the sweep ran out of depth). The time axis runs over that window, and the stretch that was not
+read in full is shaded. At most 600 fills are drawn (150 on a card under 480px), the largest first, and the bubble
+area is on a fixed scale ($1M is the largest bubble). Display only.
+
 Every page also reads `/api/health` once a minute while its tab is in the foreground (`app/useEngineLive.ts`).
 That reading is the evidence behind the top-bar dot: green only while the trade-scanning loop (`alert`) is on
 schedule, amber when it is behind, grey when there is no fresh reading (`app/engineLive.ts`). It is one point

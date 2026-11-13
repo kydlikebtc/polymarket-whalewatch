@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — A bubble chart of large trades on /trades (「大单气泡带」)
+
+Item V21 of the charting plan, the counterpart of Coinglass's large-trade bubbles: `/trades` gets a chart above its
+table. Display only: the table, its summary line and every filter behave as before.
+
+- **One bubble per fill.** Time across, fill size up on a log axis, area proportional to size, green for buys and
+  red for sells. The bubble sizes are on a fixed scale (a $1M fill is the largest bubble), so a quiet window looks
+  quiet instead of being stretched to fill the chart. The largest fill has its amount written beside it.
+- **The same batch as the table.** It draws the rows the table shows after every filter, including price, type and
+  wallet age, and makes no request of its own. Hover, a tap or the arrow keys show a fill's time, side, outcome,
+  price, size, market and wallet (marked when it is a smart-money wallet); a click, a second tap on a phone or Enter
+  opens the market card in a new tab.
+- **Honest when it cannot draw everything.** Above 600 fills (150 on a phone) only the largest are drawn and the
+  card says how many are only in the table. When the scan runs out of lookback depth, the stretch it could not read
+  in full is shaded grey. `/api/scan` now returns `sinceSec` and `coveredFrom` for this; `ScatterChart` gains a
+  fixed size scale and a shaded stretch of the x axis. The user guide and docs explain how to read it.
+
 ### 2026-11-13 — Bars and small trends in the home lists (「榜单小图」)
 
 Item V7 of the charting plan: the three lists under the trend chart get small marks, so a move or a surge can be

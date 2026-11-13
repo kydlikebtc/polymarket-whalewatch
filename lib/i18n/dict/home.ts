@@ -152,4 +152,28 @@ export const DICT_HOME: Record<string, string> = {
   "汇总行已包含全部 {n} 笔": "The summary row already includes all {n} trades",
   "一直停着就点页头的「刷新」。":
     "If it stays here, click Refresh in the page header.",
+
+  // 大单气泡带(V21,app/trades/TradeBubbles.tsx)
+  大单气泡带: "Large-trade bubbles",
+  "近 {h} 小时 · 单笔 ≥ {usd}": "Last {h}h · single fills ≥ {usd}",
+  "单笔金额（对数）": "Fill size (log scale)",
+  "面积和金额成正比 · 点泡泡打开市场卡":
+    "Area is proportional to size · click a bubble to open the market card",
+  没读全: "Not fully read",
+  "泡泡太密：只画了金额最大的 {n} 笔（≥ {usd}），其余 {m} 笔只在下面的表里。":
+    "Too dense to draw them all: only the {n} largest fills (≥ {usd}) are drawn; the other {m} are only in the table below.",
+  "回看深度用满：{time} 以前没读全，灰色那一段的泡泡比实际少。":
+    "Lookback depth used up: trades before {time} were not fully read, so the grey stretch has fewer bubbles than it should.",
+  "画的是下面那张表里的同一批成交：顶上的金额、方向、时间窗，和「更多筛选」里的价格、类型、地址年龄，都一起作用在这张图上，不另外请求。":
+    "The chart draws the same trades as the table below: the amount, side and window at the top and the price, type and wallet-age filters under More filters all apply to it. It makes no request of its own.",
+  "横轴是成交时间（这台设备的时区），从时间窗的起点画到这一批读到的那一刻；纵轴是单笔金额，按对数画，$10K 到 $100K 和 $100K 到 $1M 一样高。绿色是买入，红色是卖出。":
+    "The horizontal axis is the fill time (in this device's timezone), from the start of the window to the moment this batch was read. The vertical axis is the fill size on a log scale, so $10K to $100K is as tall as $100K to $1M. Green is a buy, red is a sell.",
+  "泡泡面积和金额成正比，刻度固定：{ref} 一笔画最大，更大的也画这么大，换时间窗、换筛选都不重新伸缩。最大的那一笔旁边写着金额。":
+    "A bubble's area is proportional to the fill size on a fixed scale: a {ref} fill is drawn largest, bigger ones are drawn the same size, and changing the window or the filters never rescales them. The largest fill has its amount written beside it.",
+  "太密时只画金额最大的 {n} 笔（窄屏上 {m} 笔），其余的只在表里，纵轴的底跟着画出来的最小一笔走。":
+    "When there are too many, only the {n} largest fills are drawn ({m} on a narrow screen); the rest are only in the table, and the bottom of the vertical axis moves up to the smallest fill drawn.",
+  "悬停、点按或用方向键看一笔的时间、结果、价格、金额和钱包；点一下泡泡（手机上点两下）在新标签页打开它的市场卡。":
+    "Hover, tap or use the arrow keys to read a fill's time, outcome, price, size and wallet. Click a bubble (tap twice on a phone) to open its market card in a new tab.",
+  "大单气泡带：近 {h} 小时 {n} 笔，横轴是成交时间，纵轴是单笔金额（对数），面积和金额成正比。用左右方向键逐笔查看，回车在新标签页打开市场卡。":
+    "Large-trade bubbles: {n} fills in the last {h} hours, time across, fill size up (log scale), area proportional to size. Use the left and right arrow keys to step through the fills; Enter opens the market card in a new tab.",
 };

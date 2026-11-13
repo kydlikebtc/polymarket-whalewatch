@@ -339,7 +339,17 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   (zero is kept first). Hover, tap and the arrow keys (left to right by x) pick a point: it gets a ring of text color
   and the tooltip sits above it, or below it when the point is near the top. With `onOpen`, a click or Enter opens
   the point; on a touch screen the first tap shows the reading and a second tap on the same point opens it. Under
-  440px the chart is shorter and the bubbles smaller.
+  440px the chart is shorter and the bubbles smaller. `sizeRef` fixes the size scale (that number gets the largest
+  bubble, bigger ones are drawn the same size) for a chart whose bubbles must not grow when the batch gets quieter;
+  `xBand` shades a stretch of the x axis in the sunken grey, with a short label in its top left corner when it fits,
+  for a stretch that was not read in full.
+- **The large-trade bubble band** (`app/trades/TradeBubbles.tsx`, item V21) sits above the `/trades` table and draws
+  the rows the table shows: time across, fill size up on a log axis that starts at the batch's amount floor, area on
+  a fixed scale ($1M is the largest bubble), green for buys and red for sells, and the amount written beside the
+  largest bubble only. Its axes come from the batch's own server filters, so while new filters load the chart and
+  the table stay on the same batch. It draws at most the 600 largest fills (150 on a card under 480px), says in the
+  card's bottom strip how many are only in the table, and shades the stretch the sweep could not read in full. A
+  click (a second tap on a phone, or Enter) opens the market card in a new tab, like the table's 🎯.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a

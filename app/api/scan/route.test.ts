@@ -6,7 +6,11 @@ import { join } from "path";
 // 扫描器:只打网络边界(成交窗口);分类和市场资料都从临时库的缓存读,不打 gamma。
 const KICKOFF = Date.UTC(2026, 10, 4, 19, 0) / 1000; // 2026-11-04 19:00 UTC
 
-const upstream = vi.hoisted(() => ({ trades: [] as unknown[] }));
+const upstream = vi.hoisted(() => ({
+  trades: [] as unknown[],
+  truncated: false,
+  effectiveSinceSec: undefined as number | undefined,
+}));
 
 vi.mock("../../../lib/polymarket", async (importOriginal) => {
   const actual =
@@ -15,7 +19,8 @@ vi.mock("../../../lib/polymarket", async (importOriginal) => {
     ...actual,
     getTradesWindowDeep: async () => ({
       trades: upstream.trades,
-      truncated: false,
+      truncated: upstream.truncated,
+      effectiveSinceSec: upstream.effectiveSinceSec,
     }),
   };
 });
@@ -113,5 +118,28 @@ describe("GET /api/scan 的体育相位", () => {
       ["t2", "Sports", "inplay", KICKOFF],
       ["t3", "Crypto", null, null],
     ]);
+  });
+});
+
+describe("GET /api/scan 的窗口", () => {
+  it("带上这一批的窗口起点,和买卖两边都读全的起点(截断时比起点晚)", async () => {
+    // 换一个时间窗:窗口按「下限:小时数」缓存 20 秒,上一个用例的 24 小时还在缓存里。
+    const before = Math.floor(Date.now() / 1000);
+    upstream.trades = [];
+    upstream.truncated = true;
+    upstream.effectiveSinceSec = before - 2 * 3600;
+    const res = await GET(
+      new Request("http://localhost/api/scan?minUsd=10000&hours=6"),
+    );
+    const after = Math.floor(Date.now() / 1000);
+    const body = (await res.json()) as {
+      truncated: boolean;
+      sinceSec?: number;
+      coveredFrom?: number;
+    };
+    expect(body.truncated).toBe(true);
+    expect(body.sinceSec).toBeGreaterThanOrEqual(before - 6 * 3600);
+    expect(body.sinceSec).toBeLessThanOrEqual(after - 6 * 3600);
+    expect(body.coveredFrom).toBe(before - 2 * 3600);
   });
 });
