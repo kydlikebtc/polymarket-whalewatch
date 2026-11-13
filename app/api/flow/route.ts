@@ -1,6 +1,7 @@
 import { guardExpensive } from "../../../lib/apiGuard";
 import { openDb } from "../../../lib/db";
 import { readFlowBoard } from "../../../lib/flowBoard";
+import { readFlowCatDaily, type FlowCatDaily } from "../../../lib/flowCatDaily";
 import {
   packJson,
   packedResponse,
@@ -26,6 +27,11 @@ export const dynamic = "force-dynamic";
 // nowSec(跟着生成时刻走),别的数只跟着小时桶换:页面一分钟拉一次,两次重算之间答 304。
 const CACHE_TTL_MS = 30_000;
 const cache = createPromiseCache<PackedJson>(CACHE_TTL_MS, 16);
+// 页尾「按品类的每天净流」(lib/flowCatDaily.ts)要把 30 天的逐市场小时桶加一遍,比别的重:
+// 按最小金额和最近一个读全了的整点小时各算一份,10 分钟内不重算(最新那个整点小时的桶在
+// 成交窗口滑过以前还会被重写)。时间窗不管它。
+const CATS_TTL_MS = 10 * 60_000;
+const catsCache = createPromiseCache<FlowCatDaily | null>(CATS_TTL_MS, 8);
 
 export async function GET(req: Request) {
   const flow = flowParamsFromSearch(new URL(req.url).searchParams);
@@ -39,8 +45,12 @@ export async function GET(req: Request) {
       const db = openDb(process.env.DASH_DB ?? "data.sqlite");
       try {
         const board = readFlowBoard(db, Math.floor(Date.now() / 1000), flow);
-        const { nowSec: _nowSec, ...content } = board;
-        return packJson(board, content);
+        const cats = await catsCache(`${flow.min}:${board.end}`, async () =>
+          readFlowCatDaily(db, board.end, flow.min),
+        );
+        const page = { ...board, cats };
+        const { nowSec: _nowSec, ...content } = page;
+        return packJson(page, content);
       } finally {
         db.close();
       }

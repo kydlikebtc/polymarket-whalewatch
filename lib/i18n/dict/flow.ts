@@ -194,4 +194,22 @@ export const DICT_FLOW: Record<string, string> = {
   "主动买入（往上）· 主动卖出（往下）": "Taker buys (up) · taker sells (down)",
   这一段累计净买入: "Running net buying",
   "这一段累计 {v}": "Running total {v}",
+
+  // 按品类的每天净流(图表化 V18,2026-11-13)
+  "大单每天净买入 · 按品类（单笔 ≥ {min}）":
+    "Daily large-trade net buying by category (fills ≥ {min})",
+  "大单每天净买入 · 按品类": "Daily large-trade net buying by category",
+  "一个 UTC 日一根：那一天单笔不小于最小金额的大单，每个品类主动买入减主动卖出，正的往上堆、负的往下堆。和上面品类表的「净买入」是同一个口径，只是按天分开。市场按它的事件归品类。":
+    "One bar per UTC day: that day's large trades of at least the minimum size, taker buys minus taker sells per category, positive stacked up and negative stacked down. It is the same measure as the category table's “Net buy” above, split by day. A market counts in its event's category.",
+  "这 30 天大单买卖最多的 4 个品类各占一层，其余品类、没有品类的事件、不在快照字典里的小市场和短周期涨跌盘并成灰色的「其他」，所以几层加起来是全站这一档的净买入。":
+    "The 4 categories with the most large-trade buying and selling over these 30 days get a layer each; other categories, events with no category, the smaller markets outside the snapshot dictionary and the short-window up/down markets make up the grey “Other”, so the layers add up to the site-wide net buying at this size.",
+  "只算读全了的整点小时：一天里有小时没读全（或者今天还没过完），那根画浅一点，是读到的那些小时的合计；一个读全的小时都没有的那天不画。最小金额跟着筛选条走，时间窗和品类不管它。只是展示，不进信号与战绩。":
+    "Only whole hours read in full count: a day with an hour not read in full (or today, which is not over) is drawn lighter and is the sum of the hours that were read; a day with no hour read in full has no bar. The minimum size follows the filter bar; the window and category do not apply. Display only, not part of signals or the track record.",
+  "浅色的柱子是下限：那一天有小时没读全，或者还没过完。":
+    "Lighter bars are lower bounds: that day has an hour not read in full, or is not over yet.",
+  "最后一根到 {time}（UTC）为止。": "The last bar runs to {time} (UTC).",
+  "{n} 天合计 {v}": "{n}-day total {v}",
+  "大单每天净买入按品类的正负堆叠柱，近 {n} 个 UTC 日，一天一根。用左右方向键逐天查看。":
+    "Daily large-trade net buying by category as stacked bars above and below zero, the last {n} UTC days, one bar per day. Use the left and right arrow keys to step through the days.",
+  "读全了 {h} / 24 小时，是下限": "{h} of 24 hours read in full, a lower bound",
 };

@@ -2,7 +2,7 @@
 //
 // 几格上下排,共用一条时间轴和同一组「段」(一小时、一天、5 分钟一根蜡烛),每格自己一根
 // 纵轴(一格一个纵轴,不叠双轴:两个量级不同的数放上下两格,对齐的是时间,不是刻度)。
-// 每格是下面五种之一:
+// 每格是下面六种之一:
 //   - line:一条或几条线。读数带自己的时刻(未平仓量每 10 分钟一个,不必和段对齐);null 把线
 //     断开,前后都是缺口的落单点画成小圆点。纵轴按读数的最低、最高各留 8% 再取整,不从 0
 //     起;读数全是非负的,下端不低于 0。可以给一条虚的参考线(50¢、100%)。fill 的线下面
@@ -13,7 +13,8 @@
 //   - updown:每段两根从 0 出发的柱,上面一根往上(买入,绿)、下面一根往下(卖出,红),上下同一个
 //     刻度(资金流向页的主动买卖)。没读数的段不画;两边都读到 0 画一根灰的矮柱。
 //   - stack:几个系列按固定顺序从下往上堆(按品类的未平仓量),画成面积或柱;percent 时每段
-//     换成占比,堆满 100%。一段里全部系列都没读数就断开;某个系列缺读数当 0 堆。
+//     换成占比,堆满 100%。一段里全部系列都没读数就断开;某个系列缺读数当 0 堆。signed 的柱
+//     读数有正有负(每天各品类的净流):正的从 0 往上堆,负的从 0 往下堆,同一个系列顺序。
 //   - candles:每段一根蜡烛(开高低收)。收比开高是绿、低是红、一样是灰。给了 max 的纵轴
 //     留白不越过它(价格不过 100¢)。marks 是叠在上面的点(市场卡的本站告警),flags 是
 //     从上到下的一条竖虚线(UMA 结算进度变化),都自带时刻,不必和段对齐。
@@ -122,6 +123,11 @@ export type PaneSpec = PaneBase &
         series: readonly StackSeries[];
         shape: "area" | "bars";
         percent?: boolean;
+        /**
+         * 只给柱:读数有正有负,正的从 0 往上按系列顺序堆,负的从 0 往下堆(每天各品类的净流)。
+         * 纵轴从最低的负堆到最高的正堆,0 那条线画出来。
+         */
+        signed?: boolean;
       }
     | {
         kind: "candles";
@@ -667,6 +673,61 @@ export function timePanesGeometry(
         }
       }
       return finish(domain, { bars, zeroY: r1(mid) });
+    }
+
+    if (p.kind === "stack" && p.shape === "bars" && p.signed) {
+      let hi = 0;
+      let lo = 0;
+      for (let i = 0; i < slots.length; i++) {
+        let pos = 0;
+        let neg = 0;
+        for (const s2 of p.series) {
+          const v = s2.values[i];
+          if (!finite(v)) continue;
+          if (v > 0) pos += v;
+          else neg += v;
+        }
+        hi = Math.max(hi, pos);
+        lo = Math.min(lo, neg);
+      }
+      const domain = niceDomain(lo, hi > 0 || lo < 0 ? hi : 1, count);
+      const yv = linear(domain.lo, domain.hi, bottom, top);
+      const zy = yv(0);
+      const stacks: StackBarGeom[] = [];
+      for (let i = 0; i < slots.length; i++) {
+        const vals = p.series.map((s2) => s2.values[i]);
+        if (!vals.some(finite)) continue;
+        const sw = slotW(i);
+        if (!(sw > 0)) continue;
+        const w = markWidth(sw, 1.5, 18);
+        let up = 0;
+        let down = 0;
+        const segs = vals.map((v, k) => {
+          const color = p.series[k].color;
+          if (!finite(v) || v === 0) return { y: r1(zy), h: 0, color };
+          const from = v > 0 ? up : down;
+          const to = from + v;
+          if (v > 0) up = to;
+          else down = to;
+          const yTop = Math.min(yv(from), yv(to));
+          const raw = Math.abs(yv(to) - yv(from));
+          // 同一边第二截起,靠 0 那头让出 1px 的缝。
+          const gap = from !== 0 && raw > 2 ? 1 : 0;
+          return {
+            y: r1(v < 0 ? yTop + gap : yTop),
+            h: r1(raw - gap),
+            color,
+          };
+        });
+        stacks.push({
+          i,
+          x: r1(slotGeom[i].mid - w / 2),
+          w: r1(w),
+          segs,
+          partial: slots[i].partial === true,
+        });
+      }
+      return finish(domain, { stacks, zeroY: r1(zy) });
     }
 
     if (p.kind === "stack") {

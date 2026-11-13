@@ -38,16 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
-### 2026-11-13 — Running net buying on /flow (「累计净买入」)
+### 2026-11-13 — Running net buying and daily flow by category on /flow (「累计净买入」「每天净流」)
 
-Item V18 of the charting plan, the counterpart of an exchange's taker buy/sell volume with its cumulative line.
+Item V18 of the charting plan, the counterpart of an exchange's taker buy/sell volume with its cumulative line and
+of daily fund flows by issuer.
 
 - **Running total under the bars.** The site-wide buys and sells on the money-flow page now have a second, shorter
   panel: each period's buys minus sells added up from the left, so a line above 0 means the span has bought more
   than it sold so far. An hour not read in full is not added, and where a whole period has no reading the line
   breaks. The tooltip gives the running total up to the period.
+- **Daily net buying by category at the bottom.** One bar per UTC day over the last 30 days: the 4 categories with
+  the most large-trade buying and selling in a colour each and grey "Other" for the rest, each day's net buying
+  stacked up when positive and down when negative, so the layers add up to the site at the chosen minimum size.
 - The bars themselves read the same; the chart moved onto the shared time-axis chart, which gained a buys-up,
-  sells-down pane for it. Display only.
+  sells-down pane and signed stacked bars for this. Display only, from the hourly totals the site already keeps.
 
 ### 2026-11-13 — Open interest by category on /oi (「未平仓量按品类」)
 

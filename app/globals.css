@@ -3051,17 +3051,28 @@ tr:hover .copy-btn,
 .oi-cat-stack .lag-chart {
   padding-bottom: var(--s-2);
 }
-.oi-cat-stack__tipname {
+.oi-cat-stack__tipname,
+.fl-cat-daily__tipname {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.oi-cat-stack__sw {
+.oi-cat-stack__sw,
+.fl-cat-daily__sw {
   flex: 0 0 auto;
   width: 8px;
   height: 8px;
   border-radius: 2px;
+}
+
+/* 资金流向页页尾「大单每天净买入 · 按品类」(图表化 V18,app/flow/FlowCatDailyPanel.tsx):市场表
+   下面一张 Panel;提示框的色块和上面那张按品类的未平仓量共用。 */
+.fl-cat-daily {
+  margin-top: var(--s-4);
+}
+.fl-cat-daily .lag-chart {
+  padding-bottom: var(--s-2);
 }
 
 /* 未平仓量页的四象限(图表化 V12,app/oi/OiQuadrant.tsx):市场表上面一张 Panel,图和提示框
