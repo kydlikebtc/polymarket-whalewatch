@@ -6502,3 +6502,28 @@ button.heat__group-head:focus-visible {
     max-width: none;
   }
 }
+
+/* 鲸鱼页的钱包分布散点(图表化 V22,app/whales/WalletScatter.tsx):两块大单面板下面、切换
+   条上面一张 Panel,图和提示框借 .lag-chart、.lag-tip,和未平仓量四象限同一个写法。标题条
+   里两组切换放不下就折到标题下面。 */
+.wh-scatter {
+  margin-bottom: var(--s-5);
+}
+.wh-scatter .lag-chart {
+  padding-bottom: var(--s-2);
+}
+.wh-scatter .ov-panel__tools {
+  flex-wrap: wrap;
+}
+.wh-scatter__who {
+  margin: 0 0 var(--s-1);
+  color: var(--ww-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-snug);
+}
+@media (max-width: 640px) {
+  .wh-scatter {
+    margin-bottom: var(--s-4);
+  }
+}

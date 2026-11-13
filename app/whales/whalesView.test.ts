@@ -60,6 +60,8 @@ const board = (
   exposure: null,
   exposureFull: false,
   mainCat: null,
+  winRate: null,
+  settled: null,
   ...over,
 });
 
