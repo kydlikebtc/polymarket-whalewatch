@@ -133,4 +133,33 @@ export const DICT_EVENT: Record<string, string> = {
     "This site sent no alerts on this event in the last 30 days",
   "只列最近 {n} 条；每个子市场的条数见 01 段。":
     "Only the latest {n} are listed; section 01 has the count per sub-market.",
+  // 结果走势(图表化 V9)
+  结果走势: "Outcome trend",
+  "近 7 天，一小时一个读数": "Last 7 days, one reading an hour",
+  "各结果 Yes 的价格": "Yes price of each outcome",
+  "价格加总（{n} 个结果）": "Price sum ({n} outcomes)",
+  各结果的现价: "Current price of each outcome",
+  "这个结果近 7 天没有走势读数":
+    "No trend readings for this outcome in the last 7 days",
+  "点一下把这条线挑出来，再点一下还原":
+    "Click to pick out this line; click again to restore",
+  "近 7 天各结果 Yes 的价格，一小时一个读数{sum}。用左右方向键逐小时查看。":
+    "Yes price of each outcome over the last 7 days, one reading an hour{sum}. Use the left and right arrow keys to step through the hours.",
+  "，下面一格是价格加总": ", with the price sum underneath",
+  "（还没走完）": "(still running)",
+  "这些结果近 7 天没有走势读数。":
+    "None of these outcomes has trend readings in the last 7 days.",
+  "每条线是一个结果 Yes 的价格，一小时一个读数（那一小时的收盘）：进过本站行情快照（成交最大的 1,000 个市场）的读本站的快照，其余的按现价从高到低最多读 {n} 个上游，一个市场读一次。":
+    "Each line is one outcome's Yes price, one reading an hour (that hour's close): outcomes that have been in this site's market snapshot (the 1,000 largest markets by volume) come from that snapshot, and for the rest up to {n}, highest price first, are read from upstream, once per market.",
+  "另有 {n} 个结果没有画线。": "{n} more outcomes have no line.",
+  "价格加总没画：有 {n} 个结果没有读数，它们现在的价格合计 {p}，差得太多。":
+    "The price sum is not drawn: {n} outcomes have no readings and their current prices add up to {p}, too much to leave out.",
+  "价格加总是全部结果 Yes 价格之和，负风险事件至多一个结果是 Yes，所以应该在 100% 附近；偏得多就去尾盘年化页看加总偏离。哪个小时少了一个结果的读数就断开。":
+    "The price sum adds up every outcome's Yes price. In a neg-risk event at most one outcome is Yes, so it should sit near 100%; when it drifts far, the yield page shows the set-sum gap. The line breaks in any hour that misses an outcome's reading.",
+  "有 {n} 个结果没有读数（现价合计 {p}），没算进去。":
+    "{n} outcomes have no readings (current prices adding up to {p}) and are left out.",
+  "有 {n} 个结果的上游价格这次没取到，过几分钟再试。":
+    "The upstream price of {n} outcomes could not be read this time; try again in a few minutes.",
+  "只是展示，不进信号与战绩。":
+    "Display only, never used for signals or the record.",
 };

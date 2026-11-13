@@ -366,6 +366,16 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   the chart lists only what is drawn (it gained `dashed`, `vline` and a dot `size` that matches the marker radius).
   The tooltip is long here, so it sits inside the chart at the top, on the far side from the crosshair
   (`TimePanes` `tipInside`), instead of above the chart where it covered the switches.
+- **The event page's outcome trend** (`app/event/[slug]/EventTrend.tsx`, item V9) sits between the readings and
+  section 01: one line per outcome (its Yes price in cents, one reading an hour over 7 days) in `TimePanes`, the first
+  four in the series colours in the event's order and the rest in `--ww-series-other` at 1.5px, drawn under the
+  coloured ones. The column on the left (on top under 760px) is the legend and the current price at once: swatch,
+  name, a grey `ShareBar` of the price (hidden under 480px so the name keeps its room), the price and the 24-hour
+  change in cents with the half-cent dead band. Clicking a row picks its line out (2.5px, the others at 25%
+  opacity, the other rows dimmed); clicking again restores. A neg-risk event gets a short second pane with the sum of
+  all outcomes in percent against a dashed 100% reference, in text colour; it breaks wherever an outcome misses
+  an hour. A line breaks at a gap of more than three hours. The tooltip sits inside the chart and lists every line
+  plus the sum.
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a

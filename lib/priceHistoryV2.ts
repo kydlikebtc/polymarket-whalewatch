@@ -177,3 +177,38 @@ export async function fetchFineSeries(
     truncated: results.some((r) => r.truncated),
   };
 }
+
+/** 事件页结果走势(图表化 V9)用的整点曲线:一小时一个读数。 */
+export const HOUR_BUCKET_SEC = 3600;
+
+/**
+ * 某个 token 从 startTs 到现在的小时曲线(/v2/prices-history,bucket_seconds = 3600):7 天是 168
+ * 行,一页装得下,一次请求。读数的时刻对齐到整点;末尾那行实时成交点(resolution_seconds = 0)
+ * 并进它所在的那个小时(后来的覆盖前面的)。上游答不上来抛。只用于展示。
+ */
+export async function fetchHourlySeries(
+  tokenId: string,
+  startTs: number,
+  opts: { fetcher?: Fetcher } = {},
+): Promise<FinePoint[]> {
+  const fetcher = opts.fetcher ?? defaultFetcher;
+  const start = Math.floor(startTs / HOUR_BUCKET_SEC) * HOUR_BUCKET_SEC;
+  const res = await fetcher(
+    dataApiV2PageUrl(
+      "/prices-history",
+      { token_id: tokenId, start, bucket_seconds: HOUR_BUCKET_SEC },
+      PAGE_LIMIT,
+      null,
+    ),
+  );
+  if (!res.ok) throw new Error(`fetchHourlySeries ${res.status}`);
+  const { rows } = readV2Page(await res.json());
+  const byHour = new Map<number, number>();
+  for (const r of parseFineRows(rows).sort((a, b) => a.t - b.t)) {
+    if (r.t < start) continue;
+    byHour.set(Math.floor(r.t / HOUR_BUCKET_SEC) * HOUR_BUCKET_SEC, r.p);
+  }
+  return [...byHour.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, p]) => ({ t, p }));
+}

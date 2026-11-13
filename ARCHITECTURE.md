@@ -501,6 +501,19 @@ split buys under $10,000 stay on `/accumulation`. Holdings (the holdings board's
 open-interest snapshots and this site's alerts (through `idx_alerts_market`) come from local tables. When the
 window fails the rest of the page still loads, with a fixed note where the flow would be; the upstream error goes
 to the log only. `/v2/live-volume` is not used: it repeats gamma's all-time volume per market. Display only.
+`eventTrend.ts` (2026-11-13, charting item V9) is the read layer of the outcome trend at the top of the event page
+(`/api/event/[slug]/trend`, page-only, not in the contract): the last 168 hours of each open sub-market's first-outcome
+price, one hourly close per hour. A sub-market the snapshot loop has stored reads the closes of `series_market_1h`
+(rows with `n > 0`) up to `series_rolled_hour` and, after it, the last 5-minute snapshot of each hour. The others,
+highest current price first (gamma's order), get one upstream `/v2/prices-history` read each, at most 8
+(`EVENT_TREND_UPSTREAM`), through `priceHistoryV2.fetchHourlySeries` (one request with `bucket_seconds=3600`, rows
+aligned to the hour) and a 10-minute per-token cache; a failed read is counted and left out. Lines are the first 10
+open sub-markets, the rest counted as folded. A neg-risk event with two or more open sub-markets gets the sum per hour
+over the sub-markets that have readings; an hour where one of them has no reading within the last three hours is left
+out, and the sum is not drawn at all when the sub-markets without readings add up to more than 1% at current prices.
+The event row is `fetchGammaEvent`'s 60-second cache; the route keeps one packed response per event for 5 minutes (128
+at most), cacheable for 5 minutes, behind a per-visitor limiter (`event-trend`, 60 / 240 a minute, cost 2) because a
+cold read is up to one gamma and eight upstream requests. About 29 KB (5 KB gzipped) for six outcomes. Display only.
 
 `marketSnapshot.ts` (2026-11-10) starts the market-data series: this site's own history of readings gamma only
 serves for now. Every 5 minutes, 20 seconds past the mark, it reads the 1,000 open markets with the most 24-hour

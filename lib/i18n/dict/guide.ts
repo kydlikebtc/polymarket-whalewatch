@@ -553,6 +553,8 @@ export const DICT_GUIDE: Record<string, string> = {
   // 事件页(第二轮 N3,2026-11-05);板块名「事件页」复用 event 分片的键
   "一个事件下的子市场并排——选举、冠军盘这类多选项事件一页看完。":
     "Every sub-market of one event side by side: election and championship events with many outcomes on one page.",
+  "结果走势：页面顶部把近 7 天每个结果的 Yes 价格画成一条线（一小时一个读数），左边是现价横条和 24 小时变动，点一行把那条线挑出来、别的压淡；负风险事件下面多一格全部结果的价格加总，对着 100% 的虚线。":
+    "Outcome trend: at the top of the page, each outcome's Yes price over the last 7 days as one line, one reading an hour. On the left are current-price bars and 24-hour changes; click a row to pick its line out and dim the rest. A negative-risk event adds a panel underneath with the sum of all outcomes' prices against a dashed 100% line.",
   "子市场并排：每个子市场的 Yes 价和 24 小时变动、买一 / 卖一、24 小时成交额、大额净流、聪明钱持仓、未平仓量、近 30 天本站告警条数。":
     "Sub-markets side by side: each one's Yes price and 24-hour change, bid / ask, 24-hour volume, large net flow, smart-money holdings, open interest and how many alerts this site sent on it in 30 days.",
   "价格加总：负风险事件（至多一个结果是 Yes）把各子市场的 Yes 中间价加起来，另给按卖一价买齐、按买一价卖齐两条可成交的加总。":
@@ -571,6 +573,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Large-fill flow sees only single fills of $10k or more; split buys below that are not here, and the accumulation page covers them per market. Net is on a cash-flow basis: buying any outcome counts as a buy, and Yes and No are not netted against each other.",
   "持仓只覆盖本站的聪明钱池；负风险市场的未平仓量跟着价格动，增减只作参考。这一页只展示：不发告警、不进战绩。":
     "Holdings cover only this site's smart-money pool, and a negative-risk market's open interest moves with price, so its change is for reference only. This page is display only: it sends no alerts and is not part of any record.",
+  "结果走势先读本站的行情快照（成交最大的 1,000 个市场），快照里没有的结果按现价从高到低最多读 8 个上游，还没有的不画线；价格加总哪个小时少了一个结果的读数就断开，没读数的结果现价合计超过 1% 就整格不画。只展示，不进信号与战绩。":
+    "The outcome trend reads this site's market snapshot first (the 1,000 markets with the most volume). Outcomes not in the snapshot get up to 8 upstream reads, highest current price first, and any still without readings get no line. The price sum breaks in any hour that misses one outcome's reading, and the whole panel is left out when the outcomes without readings add up to more than 1% at current prices. Display only, not part of signals or records.",
 
   // -------- 全市场总表(/markets,2026-11-10)。板块名「全市场总表」的译文在 markets 分片。
   "成交最活跃的 1,000 个市场放在一张表里——先看全场，再挑市场。":

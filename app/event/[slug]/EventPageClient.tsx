@@ -14,6 +14,7 @@ import type {
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import { useLang } from "../../i18n";
 import { SectionBar } from "../../market/[conditionId]/SectionBar";
+import { EventTrendSection } from "./EventTrend";
 import {
   CaveatChip,
   fmtSignedUsdCompact,
@@ -989,6 +990,8 @@ export default function EventPageClient() {
       {data && !missing && (
         <>
           <Kpis data={data} />
+          {/* 结果走势(图表化 V9):事件在了再读,gamma 事件行这时是热的。 */}
+          <EventTrendSection slug={data.slug} locale={locale} />
           <MarketsSection data={data} />
           <FlowSection
             data={data}
