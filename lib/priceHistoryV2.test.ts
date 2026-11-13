@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FINE_CHUNK_SEC,
   fetchFineSeries,
+  fetchHourlySeries,
   parseFineRows,
   splitFineWindow,
   stitchFineRows,
@@ -271,5 +272,38 @@ describe("fetchFineSeries", () => {
       fetcher,
     });
     expect(got.points.map((p) => p.t)).toEqual([start, start + 60]);
+  });
+});
+
+describe("fetchHourlySeries", () => {
+  it("一次请求一小时一行;时刻对齐到整点,末尾的实时成交点并进它那一小时;失败抛", async () => {
+    const H0 = Math.floor(NOW / 3600) * 3600;
+    const fetcher = vi.fn(async (_url: string) =>
+      page([
+        { timestamp: H0 - 2 * 3600, price: 0.4, resolution_seconds: 3600 },
+        { timestamp: H0 - 3600, price: 0.42, resolution_seconds: 3600 },
+        { timestamp: H0, price: 0.43, resolution_seconds: 3600 },
+        { timestamp: NOW - 13, price: 0.45, resolution_seconds: 0 },
+        { timestamp: H0 - 3600, price: 7, resolution_seconds: 3600 },
+      ]),
+    );
+    const got = await fetchHourlySeries(TOKEN, H0 - 2 * 3600 + 120, {
+      fetcher,
+    });
+    expect(got).toEqual([
+      { t: H0 - 2 * 3600, p: 0.4 },
+      { t: H0 - 3600, p: 0.42 },
+      { t: H0, p: 0.45 },
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const q = new URL(fetcher.mock.calls[0][0]).searchParams;
+    expect(q.get("bucket_seconds")).toBe("3600");
+    expect(q.get("start")).toBe(String(H0 - 2 * 3600));
+    expect(q.get("token_id")).toBe(TOKEN);
+    await expect(
+      fetchHourlySeries(TOKEN, H0, {
+        fetcher: async () => new Response("busy", { status: 503 }),
+      }),
+    ).rejects.toThrow("fetchHourlySeries 503");
   });
 });

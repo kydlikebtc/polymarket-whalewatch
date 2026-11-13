@@ -119,6 +119,8 @@ export interface EventMarket {
   volumeUsd: number | null;
   liquidityUsd: number | null;
   endDate: string | null;
+  /** 第一个结果的 CLOB token(gamma clobTokenIds[0]);没有是 null。站内走势用,不进对外投影。 */
+  token0: string | null;
 }
 
 export interface GammaEvent {
@@ -186,6 +188,7 @@ function parseMarket(m: GammaRow): EventMarket | null {
     volumeUsd: usd(m.volumeNum) ?? usd(m.volume),
     liquidityUsd: usd(m.liquidityNum) ?? usd(m.liquidity),
     endDate: str(m.endDate),
+    token0: str(gammaJsonArray(m.clobTokenIds).map(String)[0]),
   };
 }
 

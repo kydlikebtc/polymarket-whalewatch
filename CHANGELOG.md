@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Outcome trend on the event page (「事件页结果走势」)
+
+Item V9 of the charting plan: the event page opens with a chart of how every outcome's price moved over the last
+7 days, above the sub-market table.
+
+- **One line per outcome.** Each open sub-market's Yes price, one reading an hour (that hour's close). The first four
+  outcomes are coloured, the rest grey, up to ten lines; the page says how many more are not drawn.
+- **A legend that is also the current board.** The column beside the chart lists each outcome's current price as a
+  bar with its 24-hour change; click a row to pick its line out and dim the others.
+- **The price sum over time.** For a negative-risk event, a second pane adds every outcome's price up per hour against
+  a dashed 100% line. It breaks in an hour that misses one outcome's reading and is not drawn when the outcomes
+  without readings are worth more than 1% between them.
+- **Where the readings come from.** Outcomes in this site's market snapshot read the snapshot; the rest get up to 8
+  upstream reads per event, highest price first, cached for 10 minutes. Display only.
+
 ### 2026-11-13 — Alerts and overlays on the market card's candles (「K 线叠告警和窄带」)
 
 Item V8 of the charting plan, second part: everything the price curve showed is now on the candles too, under one

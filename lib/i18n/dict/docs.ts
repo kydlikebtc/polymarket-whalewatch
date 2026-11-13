@@ -244,6 +244,8 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- event(节名「事件页」复用 event 分片的键;按钮名对齐事件页英文界面)
   "同一个事件下的子市场并排放在一页，选举、冠军盘这类多选项事件一次看全。":
     "Every sub-market of one event side by side on one page, so multi-outcome events such as elections and championships can be read at a glance.",
+  "顶部的结果走势：近 7 天每个结果一条线，画的是它 Yes 的价格，一小时一个读数（那一小时的收盘）。左边一列是各结果的现价横条和 24 小时涨跌，同时是图例，点一行把那条线挑出来，再点一下还原。负风险事件下面多一格「价格加总」，对着 100% 的虚线看各结果加起来偏了多少。":
+    "The outcome trend at the top: one line per outcome over the last 7 days, drawing its Yes price at one reading an hour (that hour's close). The column on the left shows each outcome's current-price bar and 24-hour change and doubles as the legend: click a row to pick its line out, and click again to restore. A negative-risk event adds a “Price sum” panel underneath, so you can see against a dashed 100% line how far the outcomes add up away from it.",
   "01 子市场并排：每个子市场的 Yes 价和 24 小时涨跌、买一 / 卖一、24 小时成交额、大额净流、聪明钱持仓、未平仓量，以及本站近 30 天在它上面发过几条告警。":
     "01 Sub-markets side by side: each sub-market's Yes price and 24-hour change, bid / ask, 24-hour volume, large net flow, smart-money holdings and open interest, plus how many alerts this site sent on it in the last 30 days.",
   "负风险事件（结果互斥，至多一个是 Yes）的顶部读数里多一个「价格加总」：各子市场的 Yes 中间价加起来，下面再给「按卖一价买齐」和「按买一价卖齐」两个真能成交的加总。":
@@ -262,6 +264,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The price sum is not an arbitrage signal: a midpoint sum away from 100% is mostly just the bid-ask spread. The page shows “Book sum crosses 100%” only when buying every outcome at the ask costs under 100% or selling every outcome at the bid brings in over 100%, and even then fees and book depth are not counted.",
   "大额流向只看得到单笔 ≥$10k 的成交，更小的拆单去「拆单累计」看；买哪个结果都算买入，Yes 和 No 不互相抵消。":
     "Large-fill flow sees only fills of $10k or more each; for smaller split orders, use “Accumulation”. Buying any outcome counts as a buy, and Yes and No are not netted against each other.",
+  "结果走势进过本站行情快照（成交最大的 1,000 个市场）的结果读本站的快照，其余的按现价从高到低最多读 8 个上游；价格加总哪个小时少了一个结果的读数就断开，不拿少了一个结果的数去和 100% 比，没读数的结果现价合计超过 1% 就不画。":
+    "In the outcome trend, outcomes that are in this site's market snapshot (the 1,000 markets with the most volume) read the snapshot; the rest get up to 8 upstream reads, highest current price first. The price sum breaks in any hour that misses one outcome's reading rather than compare a sum short one outcome with 100%, and it is not drawn when the outcomes without readings add up to more than 1% at current prices.",
   "这一页只展示，不发告警，也不进战绩。":
     "This page is display only: it sends no alerts and is not part of any record.",
 

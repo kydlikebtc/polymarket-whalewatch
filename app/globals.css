@@ -3593,6 +3593,82 @@ tr:hover .copy-btn,
   gap: var(--s-2);
   padding: 0 var(--s-4);
 }
+/* 事件页结果走势(图表化 V9):左边现价横条兼图例(点一行挑出那条线),右边线图;窄屏上下排。 */
+.ev-trend {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+}
+.ev-trend__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+}
+.ev-trend__row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 56px 48px 44px;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  color: var(--ww-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ev-trend__row:hover,
+.ev-trend__row[aria-pressed="true"] {
+  background: var(--ww-surface-sunken);
+}
+.ev-trend__row[data-dim="1"] {
+  opacity: 0.55;
+}
+.ev-trend__sw {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 3px;
+  border-radius: 1px;
+}
+.ev-trend__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ev-trend__price,
+.ev-trend__chg {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ev-trend__chart {
+  min-width: 0;
+  padding: 0;
+}
+.ev-trend__tipname {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .ev-trend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* 很窄的屏幕把横条让给名字。 */
+@media (max-width: 480px) {
+  .ev-trend__row {
+    grid-template-columns: 10px minmax(0, 1fr) 48px 44px;
+  }
+  .ev-trend__bar {
+    display: none;
+  }
+}
 /* K 线提示框里一条告警前面的色点(和蜡烛上的点同色)。 */
 .kline-tip-key {
   display: inline-flex;
