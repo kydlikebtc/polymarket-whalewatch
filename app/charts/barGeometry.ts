@@ -1,0 +1,114 @@
+// 横条一族(Bars.tsx:表格里的金额条、以零为轴的正负条、横条榜、哑铃)的几何(纯函数,有
+// 测试)。这几种都画成 HTML 的块、按百分比摆,不量宽度:放在表格单元格和窄卡片里也跟着变。
+//
+// 规矩:
+//   - 金额条从左往右,长度按 value ÷ max;读到了但很小也给一点点长度(minPct),看得出不是空的;
+//     没读数(null)不画条,和 0 分开。
+//   - 正负条以中线为 0,往右是正、往左是负,两边同一个刻度(maxAbs);是 0 的画一道灰的竖线。
+//   - 哑铃:两个读数(比如 Polymarket 和 Kalshi 的价)在同一根轴上各一个点,中间连一段;轴的
+//     范围按读数撑开取整,也可以给死(0–100¢)。
+
+import { niceDomain, type NiceDomain } from "./scale";
+
+const pct1 = (v: number): number => Math.round(v * 10) / 10;
+
+/** 金额条的长度(0–100 的百分数);没读数是 null,读到 0 是 0。 */
+export function amountPct(
+  value: number | null | undefined,
+  max: number,
+  minPct = 1.5,
+): number | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  if (!(value > 0) || !(max > 0)) return 0;
+  return pct1(Math.max(minPct, Math.min(100, (value / max) * 100)));
+}
+
+export interface SignedBar {
+  /** 条从哪(百分数,0 在左沿)开始、多长。 */
+  left: number;
+  width: number;
+  sign: 1 | 0 | -1;
+}
+
+/** 以中线为 0 的正负条;没读数是 null。正好是 0 的宽度是 0(组件画一道灰竖线)。 */
+export function signedBar(
+  value: number | null | undefined,
+  maxAbs: number,
+  minPct = 1,
+): SignedBar | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  if (value === 0 || !(maxAbs > 0)) return { left: 50, width: 0, sign: 0 };
+  const half = Math.max(minPct, Math.min(50, (Math.abs(value) / maxAbs) * 50));
+  return value > 0
+    ? { left: 50, width: pct1(half), sign: 1 }
+    : { left: pct1(50 - half), width: pct1(half), sign: -1 };
+}
+
+/** 一列数里绝对值最大的(正负条的刻度);全是 null 或 0 是 0。 */
+export function maxAbsOf(
+  values: readonly (number | null | undefined)[],
+): number {
+  let m = 0;
+  for (const v of values) {
+    if (v != null && Number.isFinite(v)) m = Math.max(m, Math.abs(v));
+  }
+  return m;
+}
+
+export interface DumbbellRow {
+  a: number | null;
+  b: number | null;
+}
+
+export interface DumbbellPlaced {
+  /** 两个点的位置(百分数);没读数是 null。 */
+  a: number | null;
+  b: number | null;
+  /** 中间那一段的左端和长度;两个点有一个没读数就是 null。 */
+  segLeft: number | null;
+  segWidth: number | null;
+}
+
+export interface DumbbellLayout {
+  domain: NiceDomain;
+  ticks: { v: number; pct: number }[];
+  rows: DumbbellPlaced[];
+}
+
+export function dumbbellLayout(
+  rows: readonly DumbbellRow[],
+  opts: { min?: number; max?: number; count?: number } = {},
+): DumbbellLayout {
+  const vals: number[] = [];
+  for (const r of rows) {
+    if (r.a != null && Number.isFinite(r.a)) vals.push(r.a);
+    if (r.b != null && Number.isFinite(r.b)) vals.push(r.b);
+  }
+  const lo = opts.min ?? (vals.length ? Math.min(...vals) : 0);
+  const hi = opts.max ?? (vals.length ? Math.max(...vals) : 1);
+  const domain =
+    opts.min != null && opts.max != null
+      ? { ...niceDomain(lo, hi, opts.count ?? 4), lo, hi }
+      : niceDomain(lo, hi, opts.count ?? 4);
+  const span = domain.hi - domain.lo || 1;
+  const at = (v: number | null): number | null =>
+    v == null || !Number.isFinite(v)
+      ? null
+      : pct1(Math.min(100, Math.max(0, ((v - domain.lo) / span) * 100)));
+  return {
+    domain,
+    ticks: domain.ticks
+      .filter((v) => v >= domain.lo && v <= domain.hi)
+      .map((v) => ({ v, pct: at(v) as number })),
+    rows: rows.map((r) => {
+      const a = at(r.a);
+      const b = at(r.b);
+      return {
+        a,
+        b,
+        segLeft: a != null && b != null ? Math.min(a, b) : null,
+        segWidth: a != null && b != null ? pct1(Math.abs(a - b)) : null,
+      };
+    }),
+  };
+}

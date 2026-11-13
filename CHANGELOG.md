@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Chart base, part two: scatter, bars, dumbbell and gauge (「图表底座」)
+
+The second half of item V1 of the charting plan: the remaining chart shapes the later items need. Still no page
+changes, and nothing here changes a published number.
+
+- **`ScatterChart`.** Dots and bubbles on linear, log, symlog (−$1M to +$4M on one axis) or time axes, bubble area
+  proportional to the number, big ones drawn first. Optional whiskers, direct labels, an attention ring, a grey band,
+  a y = x line and quadrant notes that give way to point labels. Hover, tap and the arrow keys pick a point; with an
+  open action a click or Enter opens it, and on a phone the first tap shows the reading and the second opens it.
+  This is what the price × open-interest quadrants, the whale-trade bubble band, the wallet map and the calibration
+  curve will use.
+- **Bars.** `AmountBar` (grey, for amounts in table cells), `SignedBar` (green right, red left from a center line,
+  zero a grey stub), `BarList` (a ranked list of name, bar and number) and `Dumbbell` (two readings of one thing,
+  such as the Polymarket and Kalshi price, joined by a segment). They are HTML sized in percent, so they fit table
+  cells and narrow cards.
+- **`Gauge`.** A half circle for one 0–100 reading, grey with a needle and no colored zones.
+- `scale.ts` gains time ticks (whole minutes, hours and days) and tick-label placement (labels at the ends move in,
+  crowded ones are dropped). DESIGN.md's Charts section describes the new parts.
+
 ### 2026-11-13 — Chart base, part one: series colors and a multi-pane time chart (「图表底座」)
 
 Items V2 and the first half of V1 of the charting plan (「图表化升级」, 2026-11-13), which answers "the site is mostly
