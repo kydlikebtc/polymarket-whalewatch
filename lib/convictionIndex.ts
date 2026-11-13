@@ -41,17 +41,40 @@ export interface ConvictionCategory {
   series: ConvictionDay[];
 }
 
+/**
+ * 全站(2026-11-13,图表化 V15:/pulse 顶上的仪表和 90 天走势):同一个公式,把所有品类的
+ * 市场并成一桶。量能异动的基线是全站自己前 ≤14 天的日量;不足 3 天按 0.5 算(只有一桶,
+ * 没有横截面可排,和品类那边「单类 0.5」同一个备胎)。
+ */
+export interface ConvictionSite {
+  /** 最新日 0-100。 */
+  score: number;
+  components: ConvictionComponents;
+  volumeUsd: number;
+  markets: number;
+  volBaselineDays: number;
+  /** ≤ siteDays 天的逐日分数,升序;低于门槛的日子缺席(不是 0 分)。 */
+  series: ConvictionDay[];
+}
+
 export interface ConvictionReport {
   latestDay: string | null;
   /** 窗口内实有天数(≤ opts.days)。 */
   days: number;
   /** 最新日量能降序,≤ topN。 */
   categories: ConvictionCategory[];
+  /**
+   * 全站(2026-11-13 追加,additive):最新日全站日总量低于门槛、或者还没有日聚合是 null。
+   * 老的缓存 payload 里没有这个键,消费方按缺席处理。
+   */
+  site: ConvictionSite | null;
 }
 
 /** 材料性门槛:品类日总量低于它不给分(1 笔小单的对峙度也是满分,纯噪声)。 */
 export const CONVICTION_MIN_VOLUME_USD = 10_000;
 const WINDOW_DAYS = 30;
+/** 全站走势往回看几个有日聚合的日子。 */
+export const CONVICTION_SITE_DAYS = 90;
 const TOP_N = 8;
 const BASELINE_DAYS = 14;
 const MIN_BASELINE_DAYS = 3;
@@ -88,24 +111,106 @@ interface Agg {
   moveDen: number;
 }
 
+const emptyAgg = (): Agg => ({
+  vol: 0,
+  markets: 0,
+  contestNum: 0,
+  contestDen: 0,
+  divVol: 0,
+  moveNum: 0,
+  moveDen: 0,
+});
+
+/** 一行市场日聚合攒进一个桶(品类桶和全站桶用的是同一条)。 */
+function addRow(a: Agg, r: Row): void {
+  const w = r.volume_usd;
+  a.vol += w;
+  a.markets += 1;
+  if (r.one_sided != null) {
+    a.contestNum += w * clamp01(1 - r.one_sided);
+    a.contestDen += w;
+  }
+  if (
+    r.small_top_outcome != null &&
+    r.whale_top_outcome != null &&
+    r.small_top_outcome !== r.whale_top_outcome &&
+    (r.small_net_usd ?? 0) >= DIVERGENCE_SMALL_MIN_USD &&
+    (r.whale_net_usd ?? 0) >= DIVERGENCE_WHALE_MIN_USD
+  ) {
+    a.divVol += w;
+  }
+  if (r.price_first != null && r.price_last != null) {
+    a.moveNum += w * clamp01(Math.abs(r.price_last - r.price_first) / 0.2);
+    a.moveDen += w;
+  }
+}
+
+function scoreOf(
+  a: Agg,
+  volSurge: number,
+): { score: number; components: ConvictionComponents } {
+  const contest = a.contestDen > 0 ? a.contestNum / a.contestDen : 0;
+  const divergence = a.vol > 0 ? a.divVol / a.vol : 0;
+  const priceMove = a.moveDen > 0 ? a.moveNum / a.moveDen : 0;
+  const components = { contest, divergence, priceMove, volSurge };
+  const score = Math.round(
+    100 *
+      (WEIGHTS.contest * contest +
+        WEIGHTS.divergence * divergence +
+        WEIGHTS.priceMove * priceMove +
+        WEIGHTS.volSurge * volSurge),
+  );
+  return { score, components };
+}
+
+const dayCutoff = (day: string): string =>
+  new Date(new Date(`${day}T00:00:00Z`).getTime() - BASELINE_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+/** 自身基线:当日前 ≤14 天的日量均值(≥3 天才用);不足是 null,由调用方给备胎。 */
+function ownSurge(
+  days: Map<string, Agg>,
+  day: string,
+  vol: number,
+): { v: number | null; n: number } {
+  const cutoff = dayCutoff(day);
+  const prior: number[] = [];
+  for (const [d, a] of days) {
+    if (d < day && d >= cutoff) prior.push(a.vol);
+  }
+  if (prior.length >= MIN_BASELINE_DAYS) {
+    const mean = prior.reduce((s, v) => s + v, 0) / prior.length;
+    const ratio = mean > 0 ? vol / mean : 1;
+    return { v: clamp01(Math.log10(Math.max(ratio, 1))), n: prior.length };
+  }
+  return { v: null, n: prior.length };
+}
+
 export function buildConvictionIndex(
   db: DB,
-  opts: { days?: number; topN?: number } = {},
+  opts: { days?: number; topN?: number; siteDays?: number } = {},
 ): ConvictionReport {
   const windowDays = opts.days ?? WINDOW_DAYS;
   const topN = opts.topN ?? TOP_N;
-  // day 是 yyyy-mm-dd 文本,字典序即时间序(market_daily 既有裁决)。
-  const daysDesc = (
+  const siteDays = opts.siteDays ?? CONVICTION_SITE_DAYS;
+  // day 是 yyyy-mm-dd 文本,字典序即时间序(market_daily 既有裁决)。品类看最近 windowDays
+  // 个日子,全站走势看最近 siteDays 个:一次读两者里多的那些天。
+  const allDesc = (
     db
       .prepare(
         "SELECT DISTINCT day FROM market_daily ORDER BY day DESC LIMIT ?",
       )
-      .all(windowDays) as { day: string }[]
+      .all(Math.max(windowDays, siteDays)) as { day: string }[]
   ).map((r) => r.day);
-  if (daysDesc.length === 0) {
-    return { latestDay: null, days: 0, categories: [] };
+  if (allDesc.length === 0) {
+    return { latestDay: null, days: 0, categories: [], site: null };
   }
+  const daysDesc = allDesc.slice(0, windowDays);
   const daysAsc = [...daysDesc].reverse();
+  const inWindow = new Set(daysDesc);
+  const siteAsc = allDesc.slice(0, siteDays).reverse();
+  const inSite = new Set(siteAsc);
   const latestDay = daysDesc[0];
 
   const rows = db
@@ -113,100 +218,49 @@ export function buildConvictionIndex(
       `SELECT day, category, volume_usd, one_sided,
               small_net_usd, small_top_outcome, whale_net_usd, whale_top_outcome,
               price_first, price_last
-         FROM market_daily WHERE day IN (${daysAsc.map(() => "?").join(",")})`,
+         FROM market_daily WHERE day >= ? AND day <= ?`,
     )
-    .all(...daysAsc) as Row[];
+    .all(allDesc[allDesc.length - 1], latestDay) as Row[];
 
-  // (品类, 日) 聚合。品类 null 归 "" 桶 —— 不发明「未分类」字面量,标签是 UI 的事。
+  // (品类, 日) 聚合只用品类窗口里的日子(基线也只在窗口里找,和全站那桶分开)。品类 null
+  // 归 "" 桶 —— 不发明「未分类」字面量,标签是 UI 的事。全站按日一桶。
   const byCatDay = new Map<string, Map<string, Agg>>();
+  const siteByDay = new Map<string, Agg>();
   for (const r of rows) {
+    if (inSite.has(r.day)) {
+      let a = siteByDay.get(r.day);
+      if (!a) siteByDay.set(r.day, (a = emptyAgg()));
+      addRow(a, r);
+    }
+    if (!inWindow.has(r.day)) continue;
     const key = r.category ?? "";
     const days = byCatDay.get(key) ?? new Map<string, Agg>();
     byCatDay.set(key, days);
-    const a = days.get(r.day) ?? {
-      vol: 0,
-      markets: 0,
-      contestNum: 0,
-      contestDen: 0,
-      divVol: 0,
-      moveNum: 0,
-      moveDen: 0,
-    };
-    days.set(r.day, a);
-    const w = r.volume_usd;
-    a.vol += w;
-    a.markets += 1;
-    if (r.one_sided != null) {
-      a.contestNum += w * clamp01(1 - r.one_sided);
-      a.contestDen += w;
-    }
-    if (
-      r.small_top_outcome != null &&
-      r.whale_top_outcome != null &&
-      r.small_top_outcome !== r.whale_top_outcome &&
-      (r.small_net_usd ?? 0) >= DIVERGENCE_SMALL_MIN_USD &&
-      (r.whale_net_usd ?? 0) >= DIVERGENCE_WHALE_MIN_USD
-    ) {
-      a.divVol += w;
-    }
-    if (r.price_first != null && r.price_last != null) {
-      a.moveNum += w * clamp01(Math.abs(r.price_last - r.price_first) / 0.2);
-      a.moveDen += w;
-    }
+    let a = days.get(r.day);
+    if (!a) days.set(r.day, (a = emptyAgg()));
+    addRow(a, r);
   }
 
   // 逐日给分。volSurge 基线 = 该品类窗口内、当日前 ≤14 天的日量均值(≥3 天才用);
   // 不足时退化为「当日各品类日量的横截面分位」(单类 0.5)—— 与 pulse 同款备胎。
-  const dayCutoff = (day: string): string =>
-    new Date(
-      new Date(`${day}T00:00:00Z`).getTime() - BASELINE_DAYS * 86_400_000,
-    )
-      .toISOString()
-      .slice(0, 10);
-  const scoreOf = (
-    a: Agg,
-    volSurge: number,
-  ): { score: number; components: ConvictionComponents } => {
-    const contest = a.contestDen > 0 ? a.contestNum / a.contestDen : 0;
-    const divergence = a.vol > 0 ? a.divVol / a.vol : 0;
-    const priceMove = a.moveDen > 0 ? a.moveNum / a.moveDen : 0;
-    const components = { contest, divergence, priceMove, volSurge };
-    const score = Math.round(
-      100 *
-        (WEIGHTS.contest * contest +
-          WEIGHTS.divergence * divergence +
-          WEIGHTS.priceMove * priceMove +
-          WEIGHTS.volSurge * volSurge),
-    );
-    return { score, components };
-  };
-
   const categories: ConvictionCategory[] = [];
   for (const [key, days] of byCatDay) {
     const latest = days.get(latestDay);
     if (!latest || latest.vol < CONVICTION_MIN_VOLUME_USD) continue;
 
     const surgeOf = (day: string, vol: number): { v: number; n: number } => {
-      const cutoff = dayCutoff(day);
-      const prior: number[] = [];
-      for (const [d, a] of days) {
-        if (d < day && d >= cutoff) prior.push(a.vol);
-      }
-      if (prior.length >= MIN_BASELINE_DAYS) {
-        const mean = prior.reduce((s, v) => s + v, 0) / prior.length;
-        const ratio = mean > 0 ? vol / mean : 1;
-        return { v: clamp01(Math.log10(Math.max(ratio, 1))), n: prior.length };
-      }
+      const own = ownSurge(days, day, vol);
+      if (own.v != null) return { v: own.v, n: own.n };
       // 横截面分位:当日所有过门槛品类的日量排位。
       const vols: number[] = [];
       for (const d2 of byCatDay.values()) {
         const a2 = d2.get(day);
         if (a2 && a2.vol >= CONVICTION_MIN_VOLUME_USD) vols.push(a2.vol);
       }
-      if (vols.length <= 1) return { v: 0.5, n: prior.length };
+      if (vols.length <= 1) return { v: 0.5, n: own.n };
       let below = 0;
       for (const x of vols) if (x < vol) below++;
-      return { v: below / (vols.length - 1), n: prior.length };
+      return { v: below / (vols.length - 1), n: own.n };
     };
 
     const series: ConvictionDay[] = [];
@@ -234,5 +288,36 @@ export function buildConvictionIndex(
     latestDay,
     days: daysAsc.length,
     categories: categories.slice(0, topN),
+    site: siteOf(siteByDay, siteAsc, latestDay),
+  };
+}
+
+/** 全站那一桶:逐日给分(过门槛的日子),最新日不过门槛是 null。 */
+function siteOf(
+  byDay: Map<string, Agg>,
+  daysAsc: readonly string[],
+  latestDay: string,
+): ConvictionSite | null {
+  const latest = byDay.get(latestDay);
+  if (!latest || latest.vol < CONVICTION_MIN_VOLUME_USD) return null;
+  const surgeOf = (day: string, vol: number) => {
+    const own = ownSurge(byDay, day, vol);
+    return { v: own.v ?? 0.5, n: own.n };
+  };
+  const series: ConvictionDay[] = [];
+  for (const day of daysAsc) {
+    const a = byDay.get(day);
+    if (!a || a.vol < CONVICTION_MIN_VOLUME_USD) continue;
+    series.push({ day, score: scoreOf(a, surgeOf(day, a.vol).v).score });
+  }
+  const s = surgeOf(latestDay, latest.vol);
+  const { score, components } = scoreOf(latest, s.v);
+  return {
+    score,
+    components,
+    volumeUsd: latest.vol,
+    markets: latest.markets,
+    volBaselineDays: s.n,
+    series,
   };
 }

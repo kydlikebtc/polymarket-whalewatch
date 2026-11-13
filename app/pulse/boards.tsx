@@ -147,7 +147,7 @@ function CompChips({
 
 // 确信指数四分量微条(复用 .pulse-comp 系列样式;标签集与日榜的不同,不硬套
 // CompChips 的类型)。
-function ConvictionChips({
+export function ConvictionChips({
   c,
 }: {
   c: {

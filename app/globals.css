@@ -5827,6 +5827,89 @@ button.heat__group-head:focus-visible {
   padding-bottom: var(--s-2);
 }
 
+/* 市场脉搏顶上的确信指数(图表化 V15,app/pulse/ConvictionPanels.tsx):宽屏左边全站仪表和
+   90 天走势、右边品类小倍图,窄了上下排。读数没有好坏,不上涨跌色。 */
+.pulse-conv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .pulse-conv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pulse-conv__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-4) 0;
+}
+.pulse-conv__head .gauge {
+  flex: 0 0 auto;
+}
+.pulse-conv__read {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.pulse-conv__band {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  color: var(--ww-text);
+}
+.pulse-conv__deltas b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.pulse-conv__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--s-2);
+  padding: var(--s-4);
+}
+.pulse-conv__card {
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-btn);
+  background: var(--ww-surface);
+}
+.pulse-conv__cardhead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+.pulse-conv__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pulse-conv__cardhead > b {
+  margin-left: auto;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pulse-conv__cardband {
+  font-size: 12px;
+  color: var(--ww-text-muted);
+  margin-bottom: var(--s-1);
+}
+@media (max-width: 520px) {
+  .pulse-conv__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--s-3);
+  }
+}
+
 /* 品类表上方的小倍图(图表化 V14,app/category/CategoryMultiples.tsx):一个品类一张小卡,
    桌面一排四五张,手机一排两张。卡里两条小走势按卡宽画。 */
 .cat-mult {

@@ -212,4 +212,40 @@ export const DICT_PULSE: Record<string, string> = {
     "Not ranked yet: {n} market(s) with notable moves whose neg-risk status is still unknown.",
   "{n} 个当天成交够大的市场前一天还没有读数（刚进快照），算不出增减。":
     "No change for {n} market(s) that traded enough that day: no reading the day before (they just joined the snapshot).",
+
+  // 确信指数的仪表、走势和品类小倍图(图表化 V15)
+  "确信指数 · 全站": "Conviction index · whole site",
+  "确信指数 · 按品类": "Conviction index · by category",
+  确信: "Conviction",
+  激辩: "Contention",
+  很确信: "Strong conviction",
+  偏确信: "Leaning conviction",
+  居中: "Middle",
+  偏激辩: "Leaning contention",
+  很激辩: "Strong contention",
+  较前一天: "vs the day before",
+  "较 7 天前": "vs 7 days earlier",
+  "近 {d} 天": "Last {d} days",
+  "全站确信指数 {v}，{band}；0 是确信，100 是激辩":
+    "Site-wide conviction index {v}, {band}; 0 is conviction, 100 is contention",
+  "{d}（UTC）全站 · {m} 个市场 · 成交 {usd}":
+    "{d} (UTC), whole site · {m} markets · {usd} volume",
+  "{d}（UTC）全站的日总量不到 {min}，这一天不给分。":
+    "On {d} (UTC) the whole site traded less than {min}, so the day has no score.",
+  "全站确信指数近 {d} 天的走势，0–100，虚线是 50。用左右方向键逐天查看。":
+    "Site-wide conviction index over the last {d} days, 0–100, dashed line at 50. Use the left and right arrow keys to step through the days.",
+  "那天全站的日总量不到 {min}，或者本站没有聚合":
+    "The site traded less than {min} that day, or the site did not aggregate it",
+  "{name}的确信指数，近 {d} 天，0–100":
+    "{name} conviction index over the last {d} days, 0–100",
+  "那天这个品类的日总量不到 {min}，没有分":
+    "The category traded less than {min} that day; no score",
+  "全站确信指数：和下面品类那张表同一个公式，把所有品类的市场并成一桶。四个分量（阵营对峙、小单和鲸鱼的方向对立、价格动荡、量能异动）加权成 0–100：高是激辩（两边对峙、价格动荡、放量），低是确信（一边倒、平静）。":
+    "Site-wide conviction index: the same formula as the category table below, with every category's markets pooled into one. Four components (two camps facing off, small fills against whales, price swings, volume surge) are weighted into 0–100: high is contention (camps facing off, prices swinging, volume surging), low is conviction (one-sided and calm).",
+  "读的是每个 UTC 日收盘后重建的市场日聚合（单笔 ≥ $2k 的成交），所以最新一天是昨天（UTC）。全站日总量不到 {min} 的日子不给分，线在那里断开；全站自己不足 3 天的基线时，量能异动按 0.5 算。":
+    "It reads the daily market aggregate rebuilt after each UTC day closes (fills of $2k or more), so the newest day is yesterday (UTC). Days on which the whole site traded less than {min} have no score and leave a gap; while the site has under 3 days of its own baseline, the volume component counts as 0.5.",
+  "研究读数：说的是市场之间分歧大不大，不说该买什么。不进信号与战绩。":
+    "A research reading: it says how divided markets are, not what to buy. Not part of signals or the track record.",
+  "成交最大的 {n} 个品类各一张卡，近 {d} 个有日聚合的日子，一天一个点；刻度都是 0–100，虚线是 50，卡和卡之间可以直接比高低。品类那天的日总量不到 {min} 没有分，线在那里断开。下面「确信指数」标签页列着每个品类的四个分量。":
+    "One card for each of the {n} categories with the most volume, over the last {d} days with a daily aggregate, one point a day; every scale is 0–100 with a dashed line at 50, so heights compare directly across cards. A day on which the category traded less than {min} has no score and leaves a gap. The Conviction index tab below lists each category's four components.",
 };

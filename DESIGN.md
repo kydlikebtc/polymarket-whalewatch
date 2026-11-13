@@ -423,6 +423,12 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it
   draws the track and a grey dash. It shrinks with a card narrower than its width.
+- **The conviction index on `/pulse`** (`app/pulse/ConvictionPanels.tsx`, model in `convictionView.ts`, charting
+  item V15) sits under the four headline readings in two panels side by side (stacked under 1100px). The site panel
+  has the `Gauge` (确信 on the left, 激辩 on the right) beside its band (很确信 to 很激辩 in steps of 20), the change
+  against the day before and 7 days earlier in plain text with no up/down color, and the four component bars; under
+  them a 90-day `TimePanes` line from 0 to 100 with a dashed 50. The category panel is a grid of small cards, each
+  with its score, band and a 30-day sparkline on the same fixed 0–100 range. A day without a score is a gap.
 
 ## The dashboard (`app/home/`)
 

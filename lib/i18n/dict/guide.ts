@@ -205,6 +205,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Wash board: the share of volume matched between buys and sells by the same wallet in the same market that day (both legs counted); a market ranks at ≥20% share and ≥$10k volume.",
   "品类确信指数：阵营对峙 + 对立度 + 价格动荡 + 量能异动四分量的每日加权求和（0.30/0.30/0.20/0.20），高 = 激辩，低 = 确信（VIX 语义）。":
     "Category conviction index: a daily weighted sum of four components — contest + opposition + price churn + volume surge (0.30/0.30/0.20/0.20); high = contention, low = conviction (VIX semantics).",
+  "页头读数下面是确信指数的两块：左边是全站的半圆仪表（同一个公式把所有品类并成一桶，写它落在哪一档、较前一天和较 7 天前、四个分量）和近 90 天的走势；右边是成交最大的几个品类各一张小卡，近 30 天的走势，刻度都是 0–100，可以直接比。":
+    "Under the header figures the conviction index has two panels: on the left a half-circle gauge for the whole site (the same formula with every category pooled into one, with its band, the change against the day before and 7 days earlier, and the four components) above its last 90 days; on the right a small card for each of the largest categories with its last 30 days, all on the same 0–100 scale so they compare directly.",
   "展示最近一个完整的 UTC 日，每天 UTC 收盘后重建；榜单行点入市场卡追根；确信指数按品类切换。":
     "Shows the latest complete UTC day, rebuilt after each UTC close; board rows link into the market card; the conviction index switches by category.",
   "洗量分是结构描述不是指控——高分说「这个盘的成交结构可疑」，不点名任何钱包作弊。":

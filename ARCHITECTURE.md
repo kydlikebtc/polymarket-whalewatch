@@ -476,6 +476,11 @@ whose flag is still unknown are counted, not ranked. When the day's `market_dail
 leaves volume, ratio and reading blank rather than reading the change by its direction. The thresholds live in
 `oiRules.ts`, which imports nothing. `/api/pulse` gains an additive `oi` key that reads only this table and
 degrades to null on failure. Display only.
+Since 2026-11-13 (charting item V15) the conviction index in `convictionIndex.ts` also returns `site`: the same
+four components and weights with every category's `market_daily` rows pooled into one bucket per day, over the
+newest 90 days with a daily aggregate (the categories keep their 30), a volume baseline of the site's own prior
+14 days and 0.5 while it has fewer than 3, and `null` when the newest day's site total is under $10,000. It is an
+additive field of `/api/pulse` in the contract; the page draws it as a gauge and a 90-day line above the boards.
 `oiHistory.ts` reads the same table back over time for the market card's open-interest section (04, fetched when
 the card opens through `/api/market/[conditionId]/oi`, and `/api/oi-history/{cid}` in the contract): one market's readings
 over the last 30 days, the day-by-day changes beside that day's `market_daily` volume and prices, and summaries
