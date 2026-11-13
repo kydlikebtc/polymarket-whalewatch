@@ -48,6 +48,8 @@ export interface OiMove {
   ratio: number | null;
   /** 成交不知道(null)就不判:分不出新钱还是换手。 */
   reading: OiReading | null;
+  /** 这一段第一个结果的价格变化(0–1);缺一头是 null。 */
+  dPrice: number | null;
 }
 
 export function marketMove(row: OiMarketRow, idx: number): OiMove {
@@ -64,6 +66,7 @@ export function marketMove(row: OiMarketRow, idx: number): OiMove {
         ? delta / vol
         : null,
     reading: delta != null && vol != null ? oiReading(delta, vol) : null,
+    dPrice: row.dp?.[idx] ?? null,
   };
 }
 

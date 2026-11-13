@@ -160,7 +160,9 @@ export function ScatterChart({
   const names = g.points
     .map((p) => pointLabelBox(p, FONT))
     .filter((b): b is TextBox => b != null);
-  const corners = quads ? quadLabels(g, quads, FONT, !!x.title, names) : [];
+  const corners = quads
+    ? quadLabels(g, quads, FONT, x.title ?? null, names)
+    : [];
 
   const diagEnds =
     diag && Math.max(g.xLo, g.yLo) < Math.min(g.xHi, g.yHi)

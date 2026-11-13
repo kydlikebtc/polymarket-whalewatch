@@ -397,18 +397,24 @@ export function pointLabelBox(p: PlacedPoint, font: number): TextBox | null {
 }
 
 /**
- * 四个角上写的象限读法。右下角写着横轴名时(lift),右下那个往上让一行。和点的名字压在一起
- * 的那个角不写:点的名字说的是哪一个,比角上的读法要紧。
+ * 四个角上写的象限读法。右下角写着横轴名时(xTitle),右下那个往上让一行。和点的名字、横轴名、
+ * 先放下的角压在一起的那个角不写(窄屏上左右两个角会碰头):点的名字说的是哪一个,比角上的
+ * 读法要紧。
  */
 export function quadLabels(
   g: { x0: number; x1: number; top: number; bottom: number },
   quads: { tl?: string; tr?: string; bl?: string; br?: string },
   font: number,
-  lift: boolean,
+  xTitle: string | null,
   avoid: readonly TextBox[],
 ): TextBox[] {
   const pad = 8;
   const out: TextBox[] = [];
+  // 横轴名的位置和 ScatterChart 画它的地方一样:右下角,线上面。它和别的角只要不碰上就行
+  // (右下角就在它上面一行),点的名字要多留一点。
+  const near: TextBox[] = xTitle
+    ? [textBox(xTitle, g.x1 - 8, g.bottom - 6, "end", font)]
+    : [];
   const add = (
     s: string | undefined,
     x: number,
@@ -417,11 +423,14 @@ export function quadLabels(
   ) => {
     if (!s) return;
     const b = textBox(s, x, y, a, font);
-    if (!avoid.some((o) => overlaps(b, o, 8))) out.push(b);
+    if (avoid.some((o) => overlaps(b, o, 8))) return;
+    if (near.some((o) => overlaps(b, o, 2))) return;
+    out.push(b);
+    near.push(b);
   };
   add(quads.tl, g.x0 + pad, g.top + font + pad, "start");
   add(quads.tr, g.x1 - pad, g.top + font + pad, "end");
   add(quads.bl, g.x0 + pad, g.bottom - pad, "start");
-  add(quads.br, g.x1 - pad, g.bottom - pad - (lift ? font + 4 : 0), "end");
+  add(quads.br, g.x1 - pad, g.bottom - pad - (xTitle ? font + 4 : 0), "end");
   return out;
 }

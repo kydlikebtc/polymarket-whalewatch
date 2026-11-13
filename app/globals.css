@@ -3037,6 +3037,28 @@ tr:hover .copy-btn,
   line-height: var(--lh-snug);
 }
 
+/* 未平仓量页的四象限(图表化 V12,app/oi/OiQuadrant.tsx):市场表上面一张 Panel,图和提示框
+   借 .lag-chart、.lag-tip,和大单气泡带同一个写法。 */
+.oi-quad {
+  margin-bottom: var(--s-4);
+}
+.oi-quad .lag-chart {
+  padding-bottom: var(--s-2);
+}
+.oi-quad__scope {
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.oi-quad__market {
+  margin: 0 0 var(--s-1);
+  color: var(--ww-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  line-height: var(--lh-snug);
+}
+
 /* 卡内标题条 —— 表卡顶部那一行「共 N 笔符合筛选（显示前 300 条）」 */
 .card-bar {
   display: flex;

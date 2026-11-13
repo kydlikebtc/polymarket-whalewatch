@@ -128,4 +128,38 @@ export const DICT_OI: Record<string, string> = {
   "近 24 小时每个整点本站读到的未平仓量，最后一个点是最新读数。只看形状：涨了是绿线、跌了是红线；那个整点没读到画成断开，本站开始读这个市场以前没有线。":
     "Open interest this site read at each hour of the last 24 hours, ending with the newest reading. It shows the shape only: a green line went up, a red one went down; an hour with no reading is a gap, and there is no line before this site began reading the market.",
   "近 24 小时未平仓量走势": "Open interest over the last 24 hours",
+
+  // 四象限(图表化 V12,2026-11-13)
+  "价格变化 × 未平仓量变化": "Price change × open-interest change",
+  "{w} · 成交最大的 {n} 个": "{w} · {n} most traded",
+  "{w} 价格变化": "{w} price change",
+  价格变化: "Price change",
+  "{o} 价格变化": "{o} price change",
+  不判: "No reading",
+  "换手、两者都有或不判": "Changing hands, mixed or no reading",
+  "面积是这一段的成交 · 点泡泡打开市场卡":
+    "Area is the volume traded in the window · click a bubble to open its market card",
+  "↖ 新钱推跌": "↖ In, price down",
+  "新钱推涨 ↗": "In, price up ↗",
+  "↙ 撤钱推跌": "↙ Out, price down",
+  "撤钱推涨 ↘": "Out, price up ↘",
+  "只画了这一段成交最大的 {n} 个，其余 {m} 个只在下面的表里。":
+    "Only the {n} most traded in this window are drawn; the other {m} are in the table below only.",
+  "{n} 个市场缺 {ago}的读数、价格或成交的一头，没画（表里那一行是「—」）。":
+    "{n} markets lack a reading, a price or a volume figure from {ago} and are not drawn (their rows show “—”).",
+  "没有符合筛选的市场。": "No market matches the filters.",
+  "还没有能和 {ago}比的市场：缺那时的读数或行情快照。":
+    "No market can be compared with {ago} yet: the reading or market snapshot from then is missing.",
+  "画的是下面那张表里的市场（成交前 500 名里读数新鲜的二元市场），跟着品类、只看自选和搜索走；这一段成交最大的 {n} 个（窄屏 {m} 个）。":
+    "It draws the markets in the table below (binary markets among the 500 most traded with a fresh reading) and follows the category, watchlist-only and search; the {n} most traded in the window ({m} on a narrow screen).",
+  "横轴是这一段第一个结果的价格变化：最新读数那一刻和 {ago}的行情快照各取 10 分钟以内最近的一轮相减。纵轴是未平仓量变化，和表里「增减 %」是同一个数。面积是这一段的成交（所有成交）。":
+    "Across is the first outcome's price change over the window: the market snapshots nearest the newest reading and {ago}, each within 10 minutes, subtracted. Up is the open-interest change, the same figure as “Change %” in the table. Area is the volume traded in the window (all trades).",
+  "两根轴都按对称对数画：价格 ±1¢、未平仓量 ±10% 以内是线性的，往外按数量级收，大动的市场不会把其余的挤成一团；范围对零对称，四个角就是四种情形。":
+    "Both axes are symmetric-log: linear within ±1¢ of price and ±10% of open interest, then compressed by orders of magnitude, so a few big movers do not squeeze the rest into a clump. The ranges are symmetric around zero, so the four corners are the four cases.",
+  "颜色是表里那一列读法（增减 ÷ 成交）：蓝的新钱进场，橙的资金撤出，灰的只是换手、两者都有或成交不够不判。未平仓量涨了不一定是新钱，成交大的话只是换手，所以换手不是纵轴上的一段，看颜色。":
+    "The colour is the table's Reading column (change ÷ volume): blue is new money, orange is money out, grey is changing hands, mixed, or too little volume to judge. Rising open interest is not always new money: with heavy volume it is just changing hands, so changing hands is not a stretch of the vertical axis; read it from the colour.",
+  "悬停、点按或用方向键看一个市场；点一下泡泡（手机上点两下）在新标签页打开它的市场卡。只是展示，不进信号与战绩。":
+    "Hover, tap or use the arrow keys to read a market; click a bubble (tap twice on a phone) to open its market card in a new tab. Display only, not part of signals or records.",
+  "价格变化 × 未平仓量变化：{n} 个市场，横轴是 {w} 第一个结果的价格变化，纵轴是未平仓量变化，面积是这一段的成交。用左右方向键逐个查看，回车在新标签页打开市场卡。":
+    "Price change × open-interest change: {n} markets, across is the first outcome's {w} price change, up is the open-interest change, and area is the volume traded in the window. Use the left and right arrow keys to step through them and Enter to open the market card in a new tab.",
 };

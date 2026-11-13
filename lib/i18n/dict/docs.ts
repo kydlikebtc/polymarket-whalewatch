@@ -1107,4 +1107,10 @@ export const DICT_DOCS: Record<string, string> = {
     "The gap band, the sort and the filters are written into the URL: copy the address bar and send it, and it opens the same view.",
   "同一件事在 Kalshi 上是什么价？两边差多少？":
     "What does the same question trade at on Kalshi, and how far apart are the two?",
+
+  // 未平仓量页的四象限(图表化 V12,2026-11-13)
+  "「价格变化 × 未平仓量变化」：表里这一段成交最大的市场画成气泡，横轴价格变化、纵轴未平仓量变化、面积是成交，四个角是新钱推涨、新钱推跌、撤钱推涨、撤钱推跌，颜色是表里的读法。":
+    "“Price change × open-interest change”: the markets in the table with the most volume in the window as bubbles, price change across, open-interest change up and volume as area. The four corners are money in with the price up or down and money out with the price up or down; the colour is the table's reading.",
+  "在四象限上看一个市场：鼠标放在泡泡上看读数，点泡泡在新标签页打开市场卡；它跟着时间窗、品类、只看自选和搜索词走。":
+    "To read one market on the quadrant chart, hover over its bubble; click it to open the market card in a new tab. The chart follows the window, category, watchlist-only and search.",
 };
