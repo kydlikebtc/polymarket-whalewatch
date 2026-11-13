@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Yield curve on /yield (「尾盘收益曲线」)
+
+Item V19 of the charting plan, the counterpart of an exchange's funding-rate and yield views.
+
+- **A curve above the endgame table.** Each market in the table is a point: days to its end across, the
+  annualized return after fees up, both on log scales, so the usual line from short-dated high rates to long-dated
+  low ones shows at a glance. Area is how much is offered within 1¢ of the best ask, an amber ring marks a challenged
+  or disputed resolution or a proposal for the other side, and a click opens the market card.
+- **Grey bars under the set-sum gaps.** The after-fee gap column gets a bar centred on 0, grey on both sides: a gap
+  is not a price move.
+- Direct labels on any scatter chart now give way to each other instead of overlapping. Display only, from the data
+  the page already had.
+
 ### 2026-11-13 — Running net buying and daily flow by category on /flow (「累计净买入」「每天净流」)
 
 Item V18 of the charting plan, the counterpart of an exchange's taker buy/sell volume with its cumulative line and

@@ -927,6 +927,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Four figures at the top: endgame markets, those at 10%+ annualized, the negative-risk sums read, and the sets with a gap left after fees.",
   "「尾盘年化」：领先一边到了 90¢ 的市场，按那一边的卖一买进、拿到结算的收益扣过手续费，按离截止还有多久折成年化；旁边是卖一挂了多少钱和结算进度。":
     "“Endgame yield”: markets whose leading side has reached 90¢, with the return from buying that side at the ask and holding to resolution, after fees, annualized by the time left to the end; beside it, how much is offered at the ask and the resolution stage.",
+  "「尾盘收益曲线」：尾盘表里的市场按离截止的天数和年化画成点，面积是卖一附近能买进多少。":
+    "“Endgame yield curve”: the markets in the endgame table drawn as points by days to end and annualized return, with area showing how much can be bought near the ask.",
   "「加总偏离」：负风险事件里每个结果的 Yes 买齐要花多少、卖齐能收多少，和 $1 差多少，扣费后取大的那一边。":
     "“Set sums”: in a negative-risk event, what buying every outcome's Yes costs and what selling them all brings in, against $1, keeping the larger side after fees.",
   "在尾盘表的标题条上选离截止多久：默认 1 天以上，「全部」连在等结算的也列。":

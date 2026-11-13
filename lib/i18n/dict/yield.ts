@@ -153,4 +153,36 @@ export const DICT_YIELD: Record<string, string> = {
   // 页脚
   "「—」是没有读数，不是 0。卖一深度：最近 30 分钟没读到那一边的盘口（只读年化最高的 300 个），或者领先的换了一边。加总：报价不齐，或者有结果的手续费读不懂。":
     '"—" means no reading, not 0. Ask depth: no book for that side in the last 30 minutes (only the 300 with the highest annualized figure are read), or the lead switched sides. Sums: quotes are incomplete, or an outcome\'s fee could not be read.',
+
+  // 收益曲线和加总偏离条(图表化 V19,2026-11-13)
+  尾盘收益曲线: "Endgame yield curve",
+  "离截止（天）": "To end (days)",
+  "年化（扣过手续费）": "Annualized (after fees)",
+  "尾盘市场，面积是卖一往上 {c}¢ 以内挂的钱":
+    "Endgame markets; area is the money offered within {c}¢ of the best ask",
+  "提议被质疑、在 UMA 投票，或者提议的是另一边":
+    "Proposal challenged, in a UMA vote, or for the other side",
+  "只画了年化最高的 {n} 个，其余 {m} 个只在下面的表里。":
+    "Only the {n} with the highest annualized figure are drawn; the other {m} are in the table below.",
+  "{n} 个已经过了截止、在等结算，没有年化，没画。":
+    "{n} are past their end time and waiting for settlement, with no annualized figure, so they are not drawn.",
+  "{n} 个扣过手续费以后没有收益，或者手续费读不懂，没画。":
+    "{n} have no return after fees, or a fee that could not be read, so they are not drawn.",
+  "画的是下面那张尾盘表里的市场，跟着「离截止多久」、品类和只看自选走。横轴是离写明的截止时间还有几天，纵轴是按卖一买进、拿到结算、扣过手续费的单利年化，两根轴都按对数画：离截止越近，同样的差价折出的年化越高，所以点大多沿着一条从左上到右下的线。":
+    "It draws the markets in the endgame table below, following “Time to end”, category and watchlist only. Across is how many days are left to the stated end time; up is the simple annualized return of buying at the best ask and holding to settlement, after fees. Both axes are logarithmic: the closer the end, the higher the same spread annualizes, so most points lie along a line from top left to bottom right.",
+  "面积是领先那一边卖一往上 {c}¢ 以内挂着的钱，就是按差不多的价能买进多少；本站没读到盘口（或者读的不是现在领先的那一边）的画成最小的点。年化高、点又小的，多半只是挂着一点点。名字写在挂着至少 {d} 的点里年化最高的 {n} 个旁边。":
+    "Area is the money offered on the leading side within {c}¢ of the best ask, so roughly how much can be bought near that price; a market whose book this site has not read (or read for the side that no longer leads) is the smallest dot. A high figure on a small dot is usually only a little on offer. Names are written next to the {n} highest among the points with at least {d} on offer.",
+  "琥珀圈和表里琥珀色的标一样：提议被质疑、在 UMA 投票，或者提议的是另一边。悬停、点按或用方向键看一个市场；点一下（手机上点两下）在新标签页打开它的市场卡。只是展示，不是建议，不进信号与战绩。":
+    "The amber ring matches the amber tags in the table: the proposal was challenged, is in a UMA vote, or is for the other side. Hover, tap or use the arrow keys to read a market; click it (tap twice on a phone) to open its market card in a new tab. Display only, not advice, not part of signals or the track record.",
+  "没有符合筛选的尾盘市场。": "No endgame market matches the filters.",
+  "这一批里没有算得出年化的市场。":
+    "None of these markets has an annualized figure.",
+  "尾盘收益曲线：{n} 个市场，横轴是离截止的天数，纵轴是扣过手续费的年化，两根轴都是对数，面积是卖一附近挂的钱。用左右方向键逐个查看，回车在新标签页打开市场卡。":
+    "Endgame yield curve: {n} markets, days to end across, annualized return after fees up, both logarithmic, area the money offered near the best ask. Use the left and right arrow keys to step through them and Enter to open a market card in a new tab.",
+  "买 {o} 的卖一": "Best ask for {o}",
+  "收益（扣费）": "Return (after fees)",
+  "卖一往上 {c}¢ 以内": "Within {c}¢ of the ask",
+  没读到盘口: "No book read",
+  "结算有争议，或者提议的是另一边":
+    "Settlement disputed, or proposed for the other side",
 };

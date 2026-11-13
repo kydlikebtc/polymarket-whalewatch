@@ -62,7 +62,8 @@ import {
  * 单元格图(图表化 V4):数下面一根细条,帮眼睛在一列里比大小。条是 aria-hidden,读屏读上面
  * 的数;value 是 null 的格子不画条(没读数不是 0)。
  *   - amount:金额(灰),刻度是表里全部的行(页面筛过的,不只是先画的那一截)里最大的那个。
- *   - signed:正负(涨绿跌红),以中线为 0,刻度是全部的行里绝对值最大的。
+ *   - signed:正负(涨绿跌红),以中线为 0,刻度是全部的行里绝对值最大的;neutral 时两边都是
+ *     灰的(正负不说涨跌,比如加总偏离)。
  *   - share:0–1 的份额或概率(灰),刻度固定;mid 在 50% 处留一道缺口。
  *   - split:两边各占多少。outcome 是两个结果(身份色 1、2,第一个结果在左),trade 是买和卖
  *     (绿、红)。两边都是 0 不画。
@@ -73,6 +74,7 @@ export type CellBar<R> =
       kind: "amount" | "signed";
       value: (row: R) => number | null | undefined;
       partial?: (row: R) => boolean;
+      neutral?: boolean;
     }
   | {
       kind: "share";
@@ -142,7 +144,12 @@ function cellContent<R>(
       b.kind === "share" ? (
         <ShareBar value={v} mid={b.mid} />
       ) : b.kind === "signed" ? (
-        <SignedBar value={v} maxAbs={scale ?? 0} partial={b.partial?.(row)} />
+        <SignedBar
+          value={v}
+          maxAbs={scale ?? 0}
+          partial={b.partial?.(row)}
+          neutral={b.neutral}
+        />
       ) : (
         <AmountBar value={v} max={scale ?? 0} partial={b.partial?.(row)} />
       );

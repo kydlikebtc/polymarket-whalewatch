@@ -4,6 +4,7 @@ import {
   logTicks,
   nearestPoint,
   pointLabelBox,
+  pointLabels,
   quadLabels,
   scatterGeometry,
   symlogTicks,
@@ -265,6 +266,60 @@ describe("pointLabelBox / quadLabels", () => {
     expect(
       pointLabelBox({ ...base, cx: 1, cy: 1, r: 2, labelSide: "r" }, 11),
     ).toBeNull();
+  });
+
+  it("名字压着先放下的那个就换到另一边,还压着就不写;按给点的顺序放", () => {
+    const pts = [
+      // 后给的(i = 2)排在前面:按 i 放,不按数组顺序。
+      {
+        ...base,
+        i: 2,
+        cx: 104,
+        cy: 52,
+        r: 4,
+        label: "Third",
+        labelSide: "r" as const,
+      },
+      {
+        ...base,
+        i: 0,
+        cx: 100,
+        cy: 50,
+        r: 4,
+        label: "First",
+        labelSide: "r" as const,
+      },
+      {
+        ...base,
+        i: 1,
+        cx: 102,
+        cy: 51,
+        r: 4,
+        label: "Second",
+        labelSide: "r" as const,
+      },
+    ];
+    const out = pointLabels(pts, 11);
+    expect(out.map((b) => b.text)).toEqual(["First", "Second"]);
+    expect(out[0].anchor).toBe("start");
+    // 第二个换到了左边。
+    expect(out[1].anchor).toBe("end");
+    // 出了图的左边:换到右边;两边都放不下就不写。
+    const edge = pointLabels(
+      [{ ...base, cx: 10, cy: 50, r: 4, label: "Edge", labelSide: "l" }],
+      11,
+      0,
+      400,
+    );
+    expect(edge.map((b) => b.anchor)).toEqual(["start"]);
+    expect(
+      pointLabels(
+        [{ ...base, cx: 10, cy: 50, r: 4, label: "Edge", labelSide: "l" }],
+        11,
+        0,
+        30,
+      ),
+    ).toEqual([]);
   });
 
   it("四个角都写;和点的名字压在一起的那个角不写", () => {

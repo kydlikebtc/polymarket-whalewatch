@@ -334,7 +334,9 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   minutes, hours or days). A bubble's area is proportional to its number (from `rMin` to `rMax` pixels); big bubbles
   are drawn first so small ones stay on top, and every bubble is 72% opaque with a thin card-colored edge. Points
   carry their own fill (series 1 and 2 for identity, green and red for direction, grey otherwise), an optional ring
-  (amber for a point that needs attention), an optional direct label with a card-colored halo, and optional
+  (amber for a point that needs attention; the legend's `ring` swatch), an optional direct label with a
+  card-colored halo (placed in the points' order; one that would overlap an earlier label or leave the plot tries
+  the other side and is otherwise dropped), and optional
   whiskers that stop at the plot's edge. The chart can add a grey band (a "just changing hands" strip), a dashed
   y = x line (calibration) and four corner notes (quadrants), which give way to a point's label, the x axis title
   and a corner already placed (on a narrow card the later of two colliding corners is dropped). Axis titles sit at
@@ -396,7 +398,8 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
 - **Bars** (`Bars.tsx`, geometry in `barGeometry.ts`) are HTML blocks sized in percent, so they fit table cells and
   narrow cards without measuring. `AmountBar` is a grey bar for an amount in a table cell (at least 1.5% long when
   the amount is above zero, nothing when there is no reading); `SignedBar` grows right (green) or left (red) from a
-  center line on one scale for both sides, and exactly zero is a short grey stub. `BarList` is a ranked list with a
+  center line on one scale for both sides (grey on both sides with `neutral`, for a sign that is not a direction),
+  and exactly zero is a short grey stub. `BarList` is a ranked list with a
   name (optionally linked, with a small second line), a bar and the formatted number; under 420px the name takes its
   own row. `Dumbbell` puts two readings of the same thing on one row (series 1 and 2, such as Polymarket and Kalshi)
   joined by a grey segment, with a shared axis above the rows; a missing reading is a single dot. Bars are
@@ -617,7 +620,16 @@ come from `/api/yield` (`lib/yieldBoard.ts`); the page's filtering, figures, num
 - **No direction colors.** A yield or a gap is not a move up or down, and green would read as "buy". The figures
   that matter are bold in the text color (`.yd-strong`: an annualized rate of 10% or more, a positive after-fee
   gap) and a gap that fees eat is muted (`.yd-faint`). Amber is kept for warnings: a proposal that names the other
-  side, an event that can still add outcomes, a contested stage of resolution.
+  side, an event that can still add outcomes, a contested stage of resolution. The after-fee gap's cell bar is a
+  `SignedBar` in grey on both sides (`neutral`), centred on 0.
+- **The yield curve sits above the endgame table** (`YieldCurve.tsx`, model in `yieldCurve.ts`). A `ScatterChart` of
+  the table's rows (it follows the time to end, category and watchlist): days to end across and the after-fee
+  annualized rate up, both logarithmic, each range padded a little past its points so none sits on an axis line.
+  Points are grey; area is the money within 1¢ of the best ask (no book read is the smallest dot), and an amber ring
+  marks what the table tags in amber (a challenged or disputed stage, a proposal for the other side). Names go next
+  to the 4 highest rates among points with at least $1K on offer, so a rate propped up by a few dollars is not
+  named. Rows past their end time or without a positive rate are counted in the note, not drawn. A click opens the
+  market card in a new tab.
 - **研究读数 · 不是建议 sits in the title row.** Its `CaveatChip` says what the annualized rate leaves out (a late
   resolution, losing the stake) and that only best prices are read, not the size behind them.
 - **The default view hides what tells nothing.** The endgame table lists only markets at least a day from their end
