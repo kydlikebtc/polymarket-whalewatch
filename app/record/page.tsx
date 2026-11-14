@@ -11,6 +11,7 @@ import {
   StatCard,
   Tag,
 } from "../ui";
+import { RecordCurve } from "./RecordCurve";
 import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
 
@@ -403,6 +404,9 @@ export default function RecordPage() {
           </div>
         </div>
       )}
+      {/* 战绩曲线(图表化 V28):各档累计等额纸面盈亏和挑中那一档的每月命中率。自己单独取数,
+          失败只影响这一块。 */}
+      {feed && feed.strategies.length > 0 && <RecordCurve />}
       {feed?.strategies.map((s) => (
         <StrategyCard key={s.id} s={s} />
       ))}

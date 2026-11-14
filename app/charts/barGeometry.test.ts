@@ -4,6 +4,7 @@ import {
   columnScale,
   dumbbellLayout,
   maxAbsOf,
+  rateBar,
   sharePct,
   signedBar,
   splitParts,
@@ -98,5 +99,34 @@ describe("columnScale", () => {
     expect(columnScale("amount", [3, null, 9, -20])).toBe(9);
     expect(columnScale("amount", [null, -1])).toBe(0);
     expect(columnScale("signed", [3, null, -20])).toBe(20);
+  });
+});
+
+describe("rateBar", () => {
+  it("刻度固定 0–100%,条从 0 画起;区间和基准换成百分数", () => {
+    expect(rateBar({ value: 0.58, lo: 0.52, hi: 0.641, mark: 0.5 })).toEqual({
+      width: 58,
+      lo: 52,
+      hi: 64.1,
+      mark: 50,
+    });
+  });
+  it("没读数是 null;超出 0–1 夹回去;区间不全或倒过来不画须线", () => {
+    expect(rateBar({ value: null })).toBeNull();
+    expect(rateBar({ value: Number.NaN })).toBeNull();
+    expect(rateBar({ value: 1.2, lo: -0.1, hi: 1.5 })).toEqual({
+      width: 100,
+      lo: 0,
+      hi: 100,
+      mark: null,
+    });
+    expect(rateBar({ value: 0.4, lo: 0.3 })).toMatchObject({
+      lo: null,
+      hi: null,
+    });
+    expect(rateBar({ value: 0.4, lo: 0.5, hi: 0.3 })).toMatchObject({
+      lo: null,
+      hi: null,
+    });
   });
 });

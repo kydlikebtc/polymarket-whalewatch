@@ -6613,3 +6613,233 @@ button.heat__group-head:focus-visible {
     display: none;
   }
 }
+
+/* 比率条(图表化 V28,app/charts/RateBars.tsx):一组一个名字、组里一到几根灰条,刻度固定
+   0–100%,条从 0 画起。须线是 95% 区间(正文色的细线带两头的短竖),短竖线是基准,整列一道虚
+   参考线。组里几根按深浅分(10 分钟、1 小时、24 小时由浅到深),不是身份色;样本太少的画浅。 */
+.rate-bars {
+  /* 右边写字那一栏的宽度:轴、组、组里每一行都按它对齐。 */
+  --rb-val: 172px;
+  padding: var(--s-2) 0 var(--s-3);
+  font-size: var(--t-sm);
+}
+.rate-bars__axis,
+.rate-bars__group {
+  display: grid;
+  grid-template-columns: minmax(84px, 18%) minmax(0, 1fr) var(--rb-val);
+  gap: var(--s-1) var(--s-3);
+  padding: 0 var(--s-4);
+}
+.rate-bars__axis {
+  height: 18px;
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rate-bars__scale {
+  position: relative;
+}
+.rate-bars__tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.rate-bars__tick[data-edge="start"] {
+  transform: none;
+}
+.rate-bars__tick[data-edge="end"] {
+  transform: translateX(-100%);
+}
+.rate-bars__group {
+  align-items: center;
+  padding-top: var(--s-2);
+  padding-bottom: var(--s-2);
+  border-top: 1px solid var(--ww-border);
+}
+.rate-bars__label {
+  min-width: 0;
+  color: var(--ww-text);
+  font-size: var(--t-base);
+  overflow-wrap: anywhere;
+}
+.rate-bars__sub {
+  color: var(--ww-text-muted);
+  font-size: var(--t-sm);
+}
+.rate-bars__rows {
+  display: grid;
+  grid-column: 2 / 4;
+  gap: 4px;
+}
+.rate-bars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--rb-val);
+  column-gap: var(--s-3);
+  align-items: center;
+}
+.rate-bars__track {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--ww-surface-sunken);
+}
+.rate-bars__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--ww-border-dashed);
+}
+.rate-bars__bar[data-shade="1"] {
+  background: color-mix(in srgb, var(--ww-text) 18%, var(--ww-surface));
+}
+.rate-bars__bar[data-shade="2"] {
+  background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
+}
+.rate-bars__bar[data-shade="3"] {
+  background: color-mix(in srgb, var(--ww-text) 52%, var(--ww-surface));
+}
+.rate-bars__row[data-faded="1"] .rate-bars__bar,
+.rate-bars__row[data-faded="1"] .rate-bars__ci {
+  opacity: 0.45;
+}
+.rate-bars__row[data-faded="1"] .rate-bars__value {
+  color: var(--ww-text-muted);
+}
+.rate-bars__ref {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-left: 1px dashed var(--ww-text-muted);
+}
+.rate-bars__ci {
+  position: absolute;
+  top: 50%;
+  height: 0;
+  border-top: 1px solid var(--ww-text);
+}
+.rate-bars__ci::before,
+.rate-bars__ci::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  height: 7px;
+  border-left: 1px solid var(--ww-text);
+}
+.rate-bars__ci::before {
+  left: 0;
+}
+.rate-bars__ci::after {
+  right: 0;
+}
+.rate-bars__mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 0;
+  border-left: 2px solid var(--ww-text);
+  transform: translateX(-1px);
+}
+.rate-bars__value {
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rate-bars__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* 窄屏:名字占一行,条和字在下面;右边那一栏窄一点。 */
+@media (max-width: 560px) {
+  .rate-bars {
+    --rb-val: 146px;
+  }
+  .rate-bars__value {
+    white-space: normal;
+    line-height: var(--lh-snug);
+  }
+  .rate-bars__tick[data-mid="1"] {
+    display: none;
+  }
+  .rate-bars__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rate-bars__rows {
+    grid-column: 1;
+  }
+  .rate-bars__axis {
+    grid-template-columns: minmax(0, 1fr) var(--rb-val);
+  }
+  .rate-bars__axis > div:first-child {
+    display: none;
+  }
+}
+
+/* 战绩页顶上的战绩曲线(图表化 V28,app/record/RecordCurve.tsx):左边图例兼挑选、右边线图
+   (借事件页结果走势的 .ev-trend),下面挑中那一档的每月命中率。 */
+.rec-curve {
+  margin-bottom: var(--s-8);
+}
+.rec-curve__row {
+  grid-template-columns: 10px minmax(0, 1fr) 60px 76px;
+}
+.rec-curve__top {
+  padding-bottom: var(--s-2);
+}
+.rec-curve__months {
+  border-top: 1px solid var(--ww-border);
+}
+.rec-curve__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+  font-weight: 600;
+}
+.rec-curve__head .muted {
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+.rec-curve__row .ev-trend__chg {
+  white-space: nowrap;
+}
+
+/* 告警页的命中率条(图表化 V28,app/alerts/AlertHitRates.tsx):信号验证那条下面一张 Panel;
+   卡底是三档深浅的图例。 */
+.al-hits {
+  margin-bottom: var(--s-4);
+}
+.al-hits__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+}
+.al-hits__key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.al-hits__sw {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  border-radius: 1px;
+}
+.al-hits__sw[data-shade="1"] {
+  background: color-mix(in srgb, var(--ww-text) 18%, var(--ww-surface));
+}
+.al-hits__sw[data-shade="2"] {
+  background: color-mix(in srgb, var(--ww-text) 34%, var(--ww-surface));
+}
+.al-hits__sw[data-shade="3"] {
+  background: color-mix(in srgb, var(--ww-text) 52%, var(--ww-surface));
+}

@@ -176,4 +176,25 @@ export const DICT_ALERTS: Record<string, string> = {
     "Signal validation · at public market prices, not your fills",
   "暂无告警 — 监控引擎抓到大单后会出现在这里":
     "No alerts yet — they appear here once the monitor catches a large trade",
+
+  // 告警命中率条(图表化 V28)
+  "10 分钟": "10m",
+  "{mark} {rate} · {n} 条": "{mark} {rate} · {n}",
+  "{name}，{mark}：还没有能评的": "{name}, {mark}: nothing gradeable yet",
+  "{name}，{mark}：方向对了 {hits}/{n}（{rate}），95% 区间 {lo}–{hi}，{m} 个市场{small}":
+    "{name}, {mark}: right direction {hits}/{n} ({rate}), 95% interval {lo}–{hi}, {m} markets{small}",
+  "，样本不足": ", small sample",
+  "方向对了 {hits}/{n}，95% 区间 {lo}–{hi}，{m} 个市场":
+    "Right direction {hits}/{n}, 95% interval {lo}–{hi}, {m} markets",
+  告警命中率: "Alert hit rates",
+  "和上面那条「信号验证」同一批样本、同一个算法：列表里这些告警，按公开市价看告警之后 10 分钟、1 小时、24 小时价格往告警的方向走了没有（买入看涨、卖出看跌），±0.5¢ 以内算平局，不进分母；同一个共识升级重发的几条只算一条。不是你的成交。":
+    "Same sample and same method as the “Signal validation” strip above: the alerts in this list, checked at public market prices 10 minutes, 1 hour and 24 hours later for whether the price moved the alert’s way (up for a buy, down for a sell). A move within ±0.5¢ is a push and leaves the denominator; a consensus re-sent as it escalated counts once. Not your fills.",
+  "须线是 95% 区间，按市场数算（同一个市场的几条告警共用一次结果）；不到 {n} 个市场的画浅，算样本不足。虚线是 50%：方向猜对的比例落在虚线附近，说明这类告警和抛硬币差不多。":
+    "Whiskers are 95% intervals computed over markets (alerts on one market share a single outcome); bars resting on fewer than {n} markets are drawn faint as small samples. The dashed line is 50%: a hit rate near it means that alert type does about as well as a coin flip.",
+  "后续价格是打开页面以后陆续算出来的，条会跟着长。":
+    "Follow-up prices are computed after the page opens, so the bars fill in as they arrive.",
+  "须线 = 95% 区间": "Whisker = 95% interval",
+  "虚线 = 50%": "Dashed = 50%",
+  "各类告警 10 分钟、1 小时、24 小时后的方向命中率":
+    "Direction hit rate of each alert type 10 minutes, 1 hour and 24 hours later",
 };

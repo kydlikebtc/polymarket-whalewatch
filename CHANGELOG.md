@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Record curve on /record and hit-rate bars on /alerts (「每档累计纸面盈亏」「告警命中率」)
+
+Item V28 of the charting plan.
+
+- **/record opens with a record curve**: one line per published tier, the cumulative paper P&L of its settled
+  signals with every signal counted at $100 (paper P&L ÷ position size × $100, so a large position does not drag a
+  line), over the last 90 days or all time. The four tiers with the most signals get colours, the rest are grey.
+  Click a tier on the left and the bars below show its hit rate per settlement month against the market's own
+  expectation at those entry prices (the same `gradeRows` grading as the tier cards). Tiers are drawn separately and
+  never summed, as the page's 口径 already says. Data comes from a new page-only route, `/api/record/history`
+  (zero upstream, 5-minute cache); the `/api/record` contract is unchanged.
+- **/alerts gets hit-rate bars** under the validation strip: the same sample and the same method, split by alert
+  type, one grey bar each for 10 minutes, 1 hour and 24 hours with a 95% interval clustered by market, against a
+  dashed 50% line. Fewer than 10 markets is drawn faint.
+- New chart part `RateBars` (0–100% fixed scale, bar from zero, whisker, benchmark tick, reference line).
+- Display only.
+
 ### 2026-11-13 — Download, full screen and embed on chart panels
 
 Item V5 of the charting plan.

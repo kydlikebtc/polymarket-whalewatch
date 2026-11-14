@@ -1335,6 +1335,12 @@ asks `resolutions.ts` where each market stands, and splits them into proposals i
 and challenged or disputed markets. One site-wide copy is cached for two minutes and at most 60 markets are
 checked per refresh, so its upstream cost does not grow with traffic. It never writes back.
 
+`recordHistory.ts` (2026-11-14, charting item V28) feeds the record curve at the top of `/record`
+(`/api/record/history`, page-only, not in the contract, zero upstream, one 5-minute packed copy). It reads the
+same published, settled signals (`PUSHED_EXISTS`) and sums, per tier and per UTC settlement day, an equal-stake
+paper P&L (`realized_pnl ÷ size_usd × $100`; rows missing either are counted in `skipped`), plus per UTC settlement
+month the `gradeRows` record (last 12 months). Tiers stay separate: nothing sums across them.
+
 `personalEvents.ts` gives personal watch rules (`notifications.ts`, the 30-second notification cycle in
 `notificationDelivery.ts`) five research readings from the display-only pages, and only them: Discord channel
 routes do not carry these five (their research kinds are the daily digest, `moves`, and the market overview, `overview`, both below). Each is built from local tables by the time this site learned
