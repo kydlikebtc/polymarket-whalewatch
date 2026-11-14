@@ -20,6 +20,7 @@ import { EmbedSnippet } from "../../EmbedSnippet";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { CostDistributionBlock } from "./CostDistribution";
+import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
 import {
   MARKER_COLOR,
@@ -1940,6 +1941,16 @@ function HoldersSection({ conditionId }: { conditionId: string }) {
             </section>
             {/* 持有人成本分布(G8):同一份名单,不多打上游。已结算的市场不画 —— 赢的一边
                 会陆续赎回、走出名单,剩下的分布读不出东西(结算清零页 /wipeouts 看输的一边)。 */}
+            {/* 两边对比和集中度(图表化 V10):同一份名单。已结算的不画,理由同下面的成本分布。 */}
+            {!d.closed && (
+              <HolderConcentration
+                limitPerSide={d.limitPerSide}
+                sides={d.sides.map((s) => ({
+                  label: sideName(s),
+                  holders: s.holders,
+                }))}
+              />
+            )}
             {!d.closed && (
               <CostDistributionBlock
                 limitPerSide={d.limitPerSide}
