@@ -199,3 +199,73 @@ export function rateBar(r: {
     mark: at(r.mark),
   };
 }
+
+export interface WaterfallStep {
+  key: string;
+  /** 这一步加多少(total 是那一刻的合计);null 是没有读数,不画也不往下累。 */
+  value: number | null;
+  /** 合计:从 0 画到 value,之后接着从它往下累。 */
+  total?: boolean;
+}
+
+export interface WaterfallRow {
+  key: string;
+  total: boolean;
+  /** 没有读数(value 是 null):这一行不画条。 */
+  missing: boolean;
+  /** 读数单位:这一根从哪到哪(合计从 0 起)。 */
+  from: number;
+  to: number;
+  /** 百分比(0–100):条的左边和宽度。 */
+  left: number;
+  width: number;
+  /** 加了还是减了;合计按它自己的正负。 */
+  sign: 1 | 0 | -1;
+}
+
+/**
+ * 横着的瀑布图(V30 盈亏拆解):每一步从上一步的终点接着画,合计从 0 画起,之后从合计接着累
+ * (所以分项读不全、和合计对不上的时候,合计照样是上游给的那个数)。刻度从所有端点和 0 里取最小、
+ * 最大;zero 是 0 的位置(百分比)。
+ */
+export function waterfallRows(steps: readonly WaterfallStep[]): {
+  rows: WaterfallRow[];
+  zero: number;
+} {
+  let running = 0;
+  const raw = steps.map((s) => {
+    const v = s.value != null && Number.isFinite(s.value) ? s.value : null;
+    if (v == null) {
+      return { s, from: running, to: running, missing: true };
+    }
+    const from = s.total ? 0 : running;
+    const to = s.total ? v : running + v;
+    running = to;
+    return { s, from, to, missing: false };
+  });
+  let lo = 0;
+  let hi = 0;
+  for (const r of raw) {
+    if (r.missing) continue;
+    lo = Math.min(lo, r.from, r.to);
+    hi = Math.max(hi, r.from, r.to);
+  }
+  if (!(hi > lo)) hi = lo + 1;
+  const at = (x: number): number => pct1(((x - lo) / (hi - lo)) * 100);
+  const rows = raw.map((r): WaterfallRow => {
+    const a = at(Math.min(r.from, r.to));
+    const b = at(Math.max(r.from, r.to));
+    const d = r.s.total ? r.to : r.to - r.from;
+    return {
+      key: r.s.key,
+      total: !!r.s.total,
+      missing: r.missing,
+      from: r.from,
+      to: r.to,
+      left: a,
+      width: r.missing ? 0 : pct1(b - a),
+      sign: d > 0 ? 1 : d < 0 ? -1 : 0,
+    };
+  });
+  return { rows, zero: at(0) };
+}

@@ -28,6 +28,7 @@ import { useLang } from "../../i18n";
 import { WalletTagChips } from "../../walletTagChips";
 import SelfTestBlock from "./SelfTestBlock";
 import PnlBreakdownBlock from "./PnlBreakdownBlock";
+import { CategoryBar, HoldingsMap } from "./WalletCharts";
 import WalletCombosBlock from "./WalletCombosBlock";
 import WalletTimelineBlock from "./WalletTimelineBlock";
 import { subLabel } from "../../../lib/categoryLabel";
@@ -910,6 +911,8 @@ export default function WalletPage() {
                     {data.holdings.truncated ? t(" · 仅前若干页") : ""}
                   </span>
                 </div>
+                {/* 方块树图(图表化 V30):同一批仓,面积是市值,颜色是浮盈亏 %。 */}
+                <HoldingsMap holdings={data.holdings.holdings} />
                 <table className="ds-table">
                   <thead>
                     <tr>
@@ -1034,19 +1037,9 @@ export default function WalletPage() {
                 <div className="card-bar">
                   {t("专攻类别 · 按头部市场成交额")}
                 </div>
-                <div
-                  style={{
-                    padding: "var(--s-4)",
-                    display: "flex",
-                    gap: "var(--s-2)",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  {data.categories.map((c) => (
-                    <Tag key={c.category} variant="default">
-                      {t(catLabel(c.category))} {Math.round(c.share * 100)}%
-                    </Tag>
-                  ))}
+                {/* 分段条(图表化 V30):前 4 个品类各一个系列色,其余并成灰的「其他」。 */}
+                <div style={{ padding: "var(--s-4)" }}>
+                  <CategoryBar categories={data.categories} />
                 </div>
               </div>
             </section>

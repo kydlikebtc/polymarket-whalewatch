@@ -446,6 +446,11 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   V10) uses `SplitBar` at 10px for the two outcomes (identity colours, the same as the table bars) and a `TimePanes`
   line pane whose slots are ranks, not time: tick labels are rank numbers and the legend note says "横轴是名次". No end
   labels, because every line ends at 100%; the legend carries the top-10 reading instead.
+- **`Waterfall`** (`Bars.tsx`, geometry `waterfallRows`, item V30) is a horizontal waterfall in HTML rows: label,
+  track, exact amount. Steps are green or red by sign and start where the previous one ended; totals are grey from
+  zero and reset the running sum, so a total always shows the upstream figure even when its items do not add up. Under
+  480px the track drops below the label. The wallet dossier also reuses `Treemap` for positions (holdings-map colour
+  scale) and `SegmentBar` for focus categories (four series colours, then grey).
 - **The tier timeline on `/accumulation`** (`app/accumulation/AccumTimeline.tsx`, item V27) reuses the `/trades`
   bubble band's recipe (time across, log amount up, area by amount on a fixed scale) with the tier values as the only
   y ticks, so the grid lines are the thresholds. Colour is identity (wallet standing), so it uses series colours, not

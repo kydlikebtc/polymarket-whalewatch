@@ -8,6 +8,7 @@ import {
   sharePct,
   signedBar,
   splitParts,
+  waterfallRows,
 } from "./barGeometry";
 
 describe("amountPct", () => {
@@ -128,5 +129,70 @@ describe("rateBar", () => {
       lo: null,
       hi: null,
     });
+  });
+});
+
+describe("waterfallRows", () => {
+  it("steps start where the last one ended, totals start from zero", () => {
+    const { rows, zero } = waterfallRows([
+      { key: "a", value: 100 },
+      { key: "b", value: -40 },
+      { key: "sub", value: 60, total: true },
+      { key: "c", value: 20 },
+      { key: "all", value: 80, total: true },
+    ]);
+    expect(zero).toBe(0);
+    expect(rows.map((r) => [r.from, r.to])).toEqual([
+      [0, 100],
+      [100, 60],
+      [0, 60],
+      [60, 80],
+      [0, 80],
+    ]);
+    expect(rows.map((r) => [r.left, r.width])).toEqual([
+      [0, 100],
+      [60, 40],
+      [0, 60],
+      [60, 20],
+      [0, 80],
+    ]);
+    expect(rows.map((r) => r.sign)).toEqual([1, -1, 1, 1, 1]);
+  });
+
+  it("a total resets the running sum even when the steps do not add up to it", () => {
+    const { rows } = waterfallRows([
+      { key: "a", value: 50 },
+      { key: "sub", value: 30, total: true },
+      { key: "b", value: 10 },
+    ]);
+    expect(rows[2].from).toBe(30);
+    expect(rows[2].to).toBe(40);
+  });
+
+  it("negative totals put zero inside the scale", () => {
+    const { rows, zero } = waterfallRows([
+      { key: "a", value: 100 },
+      { key: "b", value: -300 },
+      { key: "all", value: -200, total: true },
+    ]);
+    expect(zero).toBe(66.7);
+    expect(rows[1]).toMatchObject({ left: 0, width: 100, sign: -1 });
+    expect(rows[2]).toMatchObject({ left: 0, width: 66.7, sign: -1 });
+  });
+
+  it("a missing step draws nothing and leaves the sum alone", () => {
+    const { rows } = waterfallRows([
+      { key: "a", value: 10 },
+      { key: "gap", value: null },
+      { key: "b", value: 5 },
+    ]);
+    expect(rows[1]).toMatchObject({ missing: true, width: 0 });
+    expect(rows[2].from).toBe(10);
+  });
+
+  it("all zero still has a scale", () => {
+    const { rows, zero } = waterfallRows([{ key: "a", value: 0 }]);
+    expect(zero).toBe(0);
+    expect(rows[0]).toMatchObject({ width: 0, sign: 0 });
   });
 });

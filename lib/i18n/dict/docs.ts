@@ -1159,4 +1159,6 @@ export const DICT_DOCS: Record<string, string> = {
     "Scroll down to the tier timeline to see every crossing the engine recorded in the last 7 days; hover or tap a bubble for the market, retained cost and wallet, and click it to open the market card.",
   "看指标条下面的「每天的组合单买入」：上面一格是每天几笔，下面一格是每天多少钱，悬停看某一天。":
     "Look at “Combo buys per day” under the stat strip: fills per day on top, money per day below; hover to read a day.",
+  "盈亏拆解画成一张瀑布图，一项项加上去看全口径盈亏怎么来的；当前持仓上面有一张方块图，块越大市值越大，绿赚红亏；专攻类别是一根分段条。":
+    "The P/L breakdown is drawn as a waterfall, adding item by item to show where the all-in P/L comes from; above current positions is a treemap, bigger tiles for bigger positions, green gains and red losses; focus categories are one segmented bar.",
 };

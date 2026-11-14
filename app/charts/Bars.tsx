@@ -7,6 +7,8 @@ import {
   sharePct,
   signedBar,
   splitParts,
+  waterfallRows,
+  type WaterfallStep,
 } from "./barGeometry";
 
 // 横条一族(图表化 V1,2026-11-13)。几何在 ./barGeometry.ts(有测试);都是 HTML 的块按百分比
@@ -21,6 +23,8 @@ import {
 //   - SplitBar(V4):两边各占多少。outcome 是两个结果(身份色 1、2:第一个结果、第二个结果),
 //     trade 是买和卖(绿、红,和大单买卖柱同一个意思)。mid(V26)在 50% 处加一道刻度。
 //   - SegmentBar(V20):一个整体分成几段(品类),每段一个系列色,不到 1 的部分留空。
+//   - Waterfall(V30):横着的瀑布图,一行一步,每一步从上一步的终点接着画(加绿减红),合计
+//     (灰)从 0 画起。名字在左,数在右,0 是一道竖线。
 //
 // 金额条和正负条的 partial 是「只读到一部分,是下限」:画浅(PARTIAL_OPACITY),和图里一样。
 // 条都是 aria-hidden:数就写在旁边,读屏读数,不读条。
@@ -355,6 +359,48 @@ export function Dumbbell({
               ) : null}
             </div>
             <div className="db-value">{r.text}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface WaterfallItem extends WaterfallStep {
+  label: ReactNode;
+  /** 右边写的数(已经格式化)。 */
+  text: ReactNode;
+}
+
+/** 横着的瀑布图(V30):一行一步,合计那一行加粗、上面一道线。条是 aria-hidden,数写在右边。 */
+export function Waterfall({ items }: { items: readonly WaterfallItem[] }) {
+  const { rows, zero } = waterfallRows(items);
+  return (
+    <div className="wf">
+      {items.map((it, i) => {
+        const r = rows[i];
+        return (
+          <div
+            key={it.key}
+            className={r.total ? "wf__row wf__row--total" : "wf__row"}
+          >
+            <span className="wf__label">{it.label}</span>
+            <span className="wf__track" aria-hidden>
+              <span className="wf__zero" style={{ left: `${zero}%` }} />
+              {r.missing ? null : (
+                <span
+                  className="wf__bar"
+                  data-sign={r.sign}
+                  data-total={r.total ? "1" : undefined}
+                  style={{
+                    left: `${r.left}%`,
+                    width: `${r.width}%`,
+                    minWidth: r.from !== r.to ? MIN_PX : 0,
+                  }}
+                />
+              )}
+            </span>
+            <span className="wf__value">{it.text}</span>
           </div>
         );
       })}
