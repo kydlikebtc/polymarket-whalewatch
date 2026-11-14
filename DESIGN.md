@@ -409,6 +409,10 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   `aria-hidden`: the number beside them is what a screen reader reads. On /compare (item V16) the dumbbell has a
   fixed 0–100¢ axis, so a 30¢ gap looks the same length wherever it sits, and its distribution beside it is a
   `TimePanes` bars pane over 1¢ bins rather than time, with both ends folded so one outlier cannot stretch the axis.
+  `SegmentBar` (item V20) splits one whole into a few segments with 2px gaps: at most the 4 series colours, in
+  ranked order, then one grey segment for everything folded (the same grey as "其他" in the category stack). Widths
+  are shares of the true total, so a part that is not listed stays an empty sunken track instead of stretching the
+  rest. On /wipeouts the table rows under it reuse their segment's colour on their thin share bar.
 - **Bars in table cells** (item V4) come from `DataColumn.bar` in `DataTable`: a 4px bar under the number, as wide
   as the column (as wide as its slot in a phone card). `amount` is grey and grows from the left; `signed` grows
   green to the right or red to the left of a center line; `share` is a grey 0–100% bar for a probability, a share or

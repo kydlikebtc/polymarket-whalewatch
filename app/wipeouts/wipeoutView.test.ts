@@ -11,6 +11,8 @@ import {
   addRow,
   categoryOptions,
   categoryRows,
+  categorySegments,
+  segmentColor,
   costLower,
   dayStartTicks,
   defaultWipeoutRange,
@@ -477,5 +479,54 @@ describe("走势图", () => {
     const empty = wipeoutChartSummary({ ...m, periods: [] });
     expect(empty.peak).toBeNull();
     expect(empty.lower).toBe(false);
+  });
+});
+
+describe("categorySegments", () => {
+  const row = (key: string, cost: number, share: number | null) => ({
+    key,
+    totals: { ...zero, markets: 1, cost },
+    share,
+  });
+
+  it("colours the top four named categories and folds the rest with 其他", () => {
+    const segs = categorySegments([
+      row("Sports", 500, 0.5),
+      row("other", 150, 0.15),
+      row("Politics", 100, 0.1),
+      row("Crypto", 90, 0.09),
+      row("Economy", 80, 0.08),
+      row("Tech", 50, 0.05),
+      row("Weather", 30, 0.03),
+    ]);
+    expect(segs.map((s) => [s.keys, s.color])).toEqual([
+      [["Sports"], 1],
+      [["Politics"], 2],
+      [["Crypto"], 3],
+      [["Economy"], 4],
+      [["other", "Tech", "Weather"], null],
+    ]);
+    expect(segs[4].cost).toBe(230);
+    expect(segs[4].share).toBeCloseTo(0.23);
+    expect(segmentColor(segs, "Crypto")).toBe(3);
+    expect(segmentColor(segs, "Tech")).toBeNull();
+    expect(segmentColor(segs, "other")).toBeNull();
+  });
+
+  it("keeps the shares of the site total, so a truncated table does not fill the bar", () => {
+    const segs = categorySegments([
+      row("Sports", 300, 0.3),
+      row("Crypto", 100, 0.1),
+    ]);
+    expect(segs.reduce((a, s) => a + s.share, 0)).toBeCloseTo(0.4);
+    expect(segs.every((s) => s.color != null)).toBe(true);
+  });
+
+  it("skips zero-cost categories and draws nothing without a site total", () => {
+    expect(
+      categorySegments([row("Sports", 0, 0), row("Crypto", 10, 1)]),
+    ).toEqual([{ keys: ["Crypto"], cost: 10, share: 1, color: 1 }]);
+    expect(categorySegments([row("Sports", 10, null)])).toEqual([]);
+    expect(categorySegments([])).toEqual([]);
   });
 });
