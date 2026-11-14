@@ -319,6 +319,8 @@ export interface UserPnlNow {
   /** Oldest and newest point timestamps (epoch seconds) of the series; null = no timed point. */
   oldestTs: number | null;
   newestTs: number | null;
+  /** The month's cumulative `trade_pnl` points (see pnlCurveOf); null = fewer than two. */
+  curve: PnlCurve | null;
 }
 
 /** The interval asked of /v2/user-pnl (see above). */
@@ -361,6 +363,57 @@ export function pnlChangeOver(points: unknown[], days: number): number | null {
   }
   if (base == null || base.ts >= newest.ts) return null;
   return newest.v - base.v;
+}
+
+/**
+ * The month window's cumulative `trade_pnl` as `[epoch seconds, whole dollars]`,
+ * oldest first: the per-wallet 30-day sparkline on /whales (charting item V23,
+ * 2026-11-14). DISPLAY ONLY, like pnl7d / pnl30d: cached in
+ * `wallet_stats.pnl_curve` beside them and never read by the score, admission or
+ * alerts. Points without a timestamp or an amount are skipped, a repeated
+ * timestamp keeps its last point, and fewer than two points is null (no line).
+ */
+export type PnlCurve = [number, number][];
+
+/** At most this many points are kept (the month window has about 31 daily ones). */
+export const PNL_CURVE_MAX_POINTS = 40;
+
+export function pnlCurveOf(points: unknown[]): PnlCurve | null {
+  const byTs = new Map<number, number>();
+  for (const raw of points) {
+    const p = raw as Record<string, unknown> | null;
+    if (finite(p?.timestamp) && finite(p?.trade_pnl)) {
+      byTs.set(Math.floor(p.timestamp), Math.round(p.trade_pnl));
+    }
+  }
+  if (byTs.size < 2) return null;
+  const out = [...byTs.entries()].sort((a, b) => a[0] - b[0]);
+  return out.slice(-PNL_CURVE_MAX_POINTS);
+}
+
+/** `wallet_stats.pnl_curve` text: JSON of the pairs; null stays NULL. */
+export function encodePnlCurve(c: PnlCurve | null | undefined): string | null {
+  return c && c.length >= 2 ? JSON.stringify(c) : null;
+}
+
+/** Reads `wallet_stats.pnl_curve` back; anything malformed is null (no line). */
+export function decodePnlCurve(
+  text: string | null | undefined,
+): PnlCurve | null {
+  if (!text) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(raw)) return null;
+  const out: PnlCurve = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || !finite(p[0]) || !finite(p[1])) return null;
+    out.push([p[0], p[1]]);
+  }
+  return out.length >= 2 ? out : null;
 }
 
 function timestampsOf(points: unknown[]): {
@@ -406,6 +459,7 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
       pnl30d: null,
       oldestTs: null,
       newestTs: null,
+      curve: null,
     };
   }
   return {
@@ -415,6 +469,7 @@ export async function fetchUserPnl(wallet: string): Promise<UserPnlNow> {
     pnl7d: pnlChangeOver(points, 7),
     pnl30d: pnlChangeOver(points, 30),
     ...timestampsOf(points),
+    curve: pnlCurveOf(points),
   };
 }
 
@@ -527,7 +582,14 @@ export function computeWalletStats(
   };
 }
 
-async function fetchWalletStats(wallet: string): Promise<WalletStats> {
+/**
+ * What a fetch returns: the record plus the month's P/L curve, which goes to
+ * `wallet_stats.pnl_curve` and nowhere else (getWalletStats drops it from what
+ * it hands back, so no API response grows by it).
+ */
+export type FetchedWalletStats = WalletStats & { pnlCurve?: PnlCurve | null };
+
+async function fetchWalletStats(wallet: string): Promise<FetchedWalletStats> {
   // Two cheap probes first: distinct markets (/v2/user-stats) to classify
   // market makers, and the authoritative net P/L (/v2/user-pnl).
   const [marketsTraded, pnlNow] = await Promise.all([
@@ -547,6 +609,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
   const walletIncome = pnlNow?.walletIncome ?? null;
   const pnl7d = pnlNow?.pnl7d ?? null;
   const pnl30d = pnlNow?.pnl30d ?? null;
+  const pnlCurve = pnlNow?.curve ?? null;
 
   // Market maker → its win rate is meaningless AND its settled record runs to
   // thousands of positions (it would come back truncated, winRate null, anyway);
@@ -566,6 +629,7 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
       walletIncome,
       pnl7d,
       pnl30d,
+      pnlCurve,
     };
   }
 
@@ -574,17 +638,20 @@ async function fetchWalletStats(wallet: string): Promise<WalletStats> {
     fetchClosedPositions(wallet),
     fetchResolvedOpenPositions(wallet),
   ]);
-  return computeWalletStats(
-    closed.positions,
-    closed.truncated || open.truncated,
-    open.positions,
-    netPnl,
-    marketsTraded,
-    economicPnl,
-    walletIncome,
-    pnl7d,
-    pnl30d,
-  );
+  return {
+    ...computeWalletStats(
+      closed.positions,
+      closed.truncated || open.truncated,
+      open.positions,
+      netPnl,
+      marketsTraded,
+      economicPnl,
+      walletIncome,
+      pnl7d,
+      pnl30d,
+    ),
+    pnlCurve,
+  };
 }
 
 const DEFAULT_TTL_SEC = 86_400; // track records move slowly; a day is fresh enough
@@ -594,7 +661,7 @@ const DEFAULT_TTL_SEC = 86_400; // track records move slowly; a day is fresh eno
 // pull the settled-positions lists, with the loser's INSERT OR REPLACE
 // overwriting the winner's for no gain. Keyed by lowercased wallet; entries
 // drop once settled so failures retry next call.
-const inFlightStats = new Map<string, Promise<WalletStats>>();
+const inFlightStats = new Map<string, Promise<FetchedWalletStats>>();
 
 // Returns wallet(lowercased) -> WalletStats|null. SQLite-cached with a TTL
 // (unlike wallet_age, a track record CHANGES as markets settle, so entries
@@ -607,9 +674,9 @@ export async function getWalletStats(
   opts: {
     concurrency?: number;
     ttlSec?: number;
-    fetcher?: (w: string) => Promise<WalletStats>;
+    fetcher?: (w: string) => Promise<FetchedWalletStats>;
     nowSec?: number;
-    inFlight?: Map<string, Promise<WalletStats>>;
+    inFlight?: Map<string, Promise<FetchedWalletStats>>;
   } = {},
 ): Promise<Record<string, WalletStats | null>> {
   const {
@@ -628,8 +695,8 @@ export async function getWalletStats(
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO wallet_stats
-       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, pnl_7d, pnl_30d, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, economic_pnl, wallet_income, pnl_7d, pnl_30d, pnl_curve, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const result: Record<string, WalletStats | null> = {};
   const misses: string[] = [];
@@ -701,10 +768,17 @@ export async function getWalletStats(
         s.walletIncome ?? null,
         s.pnl7d ?? null,
         s.pnl30d ?? null,
+        encodePnlCurve(s.pnlCurve),
         nowSec,
       );
     }
-    result[w] = s;
+    // The curve is cached for /whales only; callers get the plain record.
+    if (s) {
+      const { pnlCurve: _curve, ...plain } = s;
+      result[w] = plain;
+    } else {
+      result[w] = null;
+    }
   });
   return result;
 }

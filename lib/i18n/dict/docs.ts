@@ -1011,8 +1011,8 @@ export const DICT_DOCS: Record<string, string> = {
     "At the top right of Wallet map, switch between in pool, official boards or both, and 7 or 30 days; click a dot to open that wallet's dossier in a new tab.",
   "点钱包在新标签页打开钱包档案，看它的持仓、战绩和最近成交。":
     "Click a wallet to open its dossier in a new tab, with its positions, track record and recent trades.",
-  "近 7 天、近 30 天是净盈亏这段时间的变化，和战绩同一次读数；读数超过 36 小时的写着是什么时候读的，刚进池子的钱包要等下一次重读。":
-    "7 and 30 days are how much the net P/L moved over that span, in the same read as the track record; a reading older than 36 hours says when it was taken, and a wallet that just joined the pool waits for its next re-read.",
+  "近 7 天、近 30 天是净盈亏这段时间的变化，旁边的 30 日走势是同一条曲线一天一个点，都和战绩同一次读数；读数超过 36 小时的写着是什么时候读的，刚进池子的钱包要等下一次重读。走势每行各按自己的高低画，只看形状。":
+    "7 and 30 days are how much the net P/L moved over that span, and the 30-day trend beside them is the same curve one point a day, all in the same read as the track record; a reading older than 36 hours says when it was taken, and a wallet that just joined the pool waits for its next re-read. Each trend line has its own scale, so read its shape only.",
   "当前敞口来自每小时一张的持仓快照，做市商不拍；仓太多只读到前 200 个的写成「≥」，是下限。":
     "Exposure comes from the hourly holdings snapshot, which leaves out market makers; when only the top 200 positions were read, it is written with “≥” as a lower bound.",
   "官方日、周、月榜的盈利是这段时间的账面变化，总榜是历史已实现盈亏；成交是份数，不是美元。官方榜不分品类。":

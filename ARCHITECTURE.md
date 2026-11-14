@@ -207,6 +207,11 @@ The clients also carry the field-tested facts that are easy to get wrong:
   `wallet_stats.pnl_7d` / `pnl_30d` and shown on `/whales` only; a row cached before the columns existed reads
   unknown until its next refresh. The upstream canary's `user-pnl` probe warns when the curve spans less than 25
   days, which is what a dropped month window would look like.
+  Since 2026-11-14 (charting item V23) the same read also keeps the month's points themselves (`pnlCurveOf`:
+  `[timestamp, whole dollars]`, oldest first, at most 40) in `wallet_stats.pnl_curve` as JSON, for the 30-day
+  sparkline on `/whales` (`lib/whalesBoard.ts` `pnlSparkSlots`: 31 daily slots counted back from the curve's own
+  newest point). `getWalletStats` writes it and drops it from what it returns, so no API response carries it;
+  display only, and a row cached before the column existed draws no line until its next refresh.
 - `walletPnl.ts` backs the dossier's click-to-load P/L breakdown (`/api/wallet/[address]/pnl`): the whole
   `/v2/user-pnl` history in one request (`interval=all&fidelity=1d` gives daily points plus a last point at
   request time; `interval=max` returns the same series) and `/v2/user-stats` for the join date, biggest win

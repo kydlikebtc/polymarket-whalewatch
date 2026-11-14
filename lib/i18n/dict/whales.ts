@@ -247,4 +247,9 @@ export const DICT_WHALES: Record<string, string> = {
   月榜名次: "Monthly board rank",
   持仓快照里没有: "Not in the holdings snapshot",
   "不在池里，不拍": "None: not in pool",
+  // 30 日走势(图表化 V23)
+  "30 日走势": "30-day trend",
+  "近 30 天的累计净盈亏，一天一个点，和战绩同一次读数（最后一个点是那次读到的最新一天）。线的首尾比：高了绿、低了红。每行各按自己的高低画，只看形状，不能拿两行的线比大小。战绩缓存里还没存这条曲线的钱包是「—」，下一次刷新补上。":
+    'Cumulative net P/L over the last 30 days, one point a day, from the same read as the track record (the last point is the newest day of that read). Green when the line ends higher than it starts, red when lower. Each row has its own scale, so read the shape only and do not compare two rows\' lines by height. Wallets whose curve is not in the track-record cache yet show "—" until the next refresh.',
+  "近 30 天净盈亏走势": "Net P/L over the last 30 days",
 };
