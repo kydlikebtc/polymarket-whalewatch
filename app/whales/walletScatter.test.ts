@@ -22,6 +22,7 @@ const pool = (n: number, over: Partial<PoolWhaleRow> = {}): PoolWhaleRow => ({
   score: 70,
   pnl7d: 100,
   pnl30d: 1000,
+  pnlSpark: null,
   netPnl: 1000,
   economicPnl: null,
   winRate: 0.6,

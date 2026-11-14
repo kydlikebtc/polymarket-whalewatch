@@ -6,8 +6,11 @@ import {
   fetchMarketsTraded,
   fetchResolvedOpenPositions,
   fetchUserPnl,
+  decodePnlCurve,
+  encodePnlCurve,
   getWalletStats,
   pnlChangeOver,
+  pnlCurveOf,
   type ResolvedOpenPosition,
   type WalletStats,
 } from "./walletStats";
@@ -211,6 +214,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
       pnl30d: null,
       oldestTs: 1,
       newestTs: 1,
+      curve: null,
     });
   });
 
@@ -283,6 +287,7 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
     pnl30d: null,
     oldestTs: null,
     newestTs: null,
+    curve: null,
   };
 
   it("returns a null net P/L when no point carries a number, so the caller falls back to the settled sum", async () => {
@@ -353,6 +358,10 @@ describe("fetchUserPnl (/v2/user-pnl)", () => {
       oldestTs: t0,
       newestTs: t0 + 30 * day,
     });
+    const curve = (await fetchUserPnl("0xabc")).curve;
+    expect(curve).toHaveLength(31);
+    expect(curve?.[0]).toEqual([t0, 0]);
+    expect(curve?.[30]).toEqual([t0 + 30 * day, 300]);
   });
 });
 
@@ -959,5 +968,82 @@ describe("getWalletStats", () => {
     expect(second["0xaaa"]?.truncated).toBe(true);
     expect(second["0xaaa"]?.netPnl).toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pnlCurveOf / encodePnlCurve / decodePnlCurve (charting V23)", () => {
+  const day = 86_400;
+  const t0 = 1_800_000_000;
+  const p = (d: number, v: unknown, ts: unknown = t0 + d * day) => ({
+    timestamp: ts,
+    trade_pnl: v,
+  });
+
+  it("keeps timed numeric points oldest first, in whole dollars", () => {
+    expect(
+      pnlCurveOf([
+        p(2, 300.4),
+        p(0, 100.6),
+        p(1, null),
+        p(3, -20.5),
+        p(4, 9, "x"),
+      ]),
+    ).toEqual([
+      [t0, 101],
+      [t0 + 2 * day, 300],
+      [t0 + 3 * day, -20],
+    ]);
+  });
+
+  it("a repeated timestamp keeps its last point; fewer than two points is no curve", () => {
+    expect(pnlCurveOf([p(0, 1), p(1, 2), p(1, 5)])).toEqual([
+      [t0, 1],
+      [t0 + day, 5],
+    ]);
+    expect(pnlCurveOf([p(0, 1)])).toBeNull();
+    expect(pnlCurveOf([])).toBeNull();
+  });
+
+  it("keeps at most the newest 40 points", () => {
+    const pts = Array.from({ length: 50 }, (_, i) => p(i, i));
+    const c = pnlCurveOf(pts)!;
+    expect(c).toHaveLength(40);
+    expect(c[0]).toEqual([t0 + 10 * day, 10]);
+  });
+
+  it("round-trips through the column text and rejects anything malformed", () => {
+    const c: [number, number][] = [
+      [t0, 1],
+      [t0 + day, -3],
+    ];
+    expect(decodePnlCurve(encodePnlCurve(c))).toEqual(c);
+    expect(encodePnlCurve(null)).toBeNull();
+    expect(encodePnlCurve([[t0, 1]])).toBeNull();
+    expect(decodePnlCurve(null)).toBeNull();
+    expect(decodePnlCurve("not json")).toBeNull();
+    expect(decodePnlCurve('{"a":1}')).toBeNull();
+    expect(decodePnlCurve('[[1,2],[3,"x"]]')).toBeNull();
+    expect(decodePnlCurve("[[1,2]]")).toBeNull();
+  });
+
+  it("getWalletStats caches the curve in wallet_stats.pnl_curve but hands back the plain record", async () => {
+    const db = openDb(":memory:");
+    const curve: [number, number][] = [
+      [t0, 10],
+      [t0 + day, 25],
+    ];
+    const fetcher = vi.fn(async () => ({ ...stats(), pnlCurve: curve }));
+    const r = await getWalletStats(db, ["0xAAA"], { fetcher, nowSec: 1000 });
+    expect(r["0xaaa"]).toEqual(stats());
+    expect(r["0xaaa"]).not.toHaveProperty("pnlCurve");
+    const row = db
+      .prepare("SELECT pnl_curve FROM wallet_stats WHERE wallet = '0xaaa'")
+      .get() as { pnl_curve: string | null };
+    expect(decodePnlCurve(row.pnl_curve)).toEqual(curve);
+    const again = await getWalletStats(db, ["0xAAA"], {
+      fetcher,
+      nowSec: 1100,
+    });
+    expect(again["0xaaa"]).toEqual(stats());
   });
 });

@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — 30-day P/L sparkline on /whales (「30 日走势」)
+
+Item V23 of the charting plan.
+
+- **The pool table on /whales gets a 「30 日走势」 column** after 近 30 天: each wallet's cumulative net P/L over the
+  last 30 days, one point a day, green when it ends higher than it starts and red when lower. Each line has its own
+  scale (shape only), missing days break the line, and a wallet without a stored curve shows 「—」. Not in the CSV.
+- The curve comes from the `/v2/user-pnl` month window the track record already reads (`interval=1m&fidelity=1d`):
+  no extra request. It is cached as JSON in the new `wallet_stats.pnl_curve` column (`pnlCurveOf`, at most 40
+  points) and laid out by `pnlSparkSlots` in `lib/whalesBoard.ts` (both tested). `getWalletStats` drops the curve
+  from what it returns, so no API response grows. Display only: the score, admission and alerts never read it.
+  Rows cached before the column draw no line until their next refresh (within a day).
+
 ### 2026-11-14 — Category segments and loser bars on /wipeouts (「按品类」「单笔最大的清零」)
 
 Item V20 of the charting plan.

@@ -12,7 +12,11 @@ import {
   ROW_MAX_AGE_SEC,
   STALE_AFTER_SEC,
 } from "./smartPositions";
-import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
+import {
+  decodePnlCurve,
+  MARKET_MAKER_MIN_MARKETS,
+  type PnlCurve,
+} from "./walletStats";
 import { getWalletTagsBatch, type WalletTag } from "./walletTags";
 import { readWhaleFlow, type WhaleFlow } from "./whaleFlow";
 
@@ -45,6 +49,12 @@ export interface PoolWhaleRow {
   score: number | null;
   pnl7d: number | null;
   pnl30d: number | null;
+  /**
+   * 近 30 天净盈亏的小走势(图表化 V23):PNL_SPARK_SLOTS 格,一天一格,最后一格是战绩那次读数
+   * 曲线上最新的一点;读数是累计净盈亏(整美元),null 是那天没有点。没存过曲线(旧行、读不到)
+   * 是 null。
+   */
+  pnlSpark: (number | null)[] | null;
   netPnl: number | null;
   economicPnl: number | null;
   winRate: number | null;
@@ -192,6 +202,33 @@ export function mainCategory(
   return { cat: best, share: Math.min(1, bestV / total) };
 }
 
+/** 30 天小走势的格数:最新一点那天往回 30 天,一天一格。 */
+export const PNL_SPARK_SLOTS = 31;
+const DAY_SEC = 86_400;
+
+/**
+ * 存下的盈亏曲线(wallet_stats.pnl_curve)→ 小走势的格子:按这条曲线自己最新的那一点往回数
+ * 天(四舍五入到整天),最新的在最后一格;30 天以前的不要,同一格有两个点留后一个,没点的格
+ * 是 null(画成断开)。不到两个点是 null(没有线)。各行的最新一点不一定是同一天(战绩缓存
+ * 一天一刷),所以只看形状,不跨行对齐。
+ */
+export function pnlSparkSlots(
+  curve: PnlCurve | null,
+): (number | null)[] | null {
+  if (!curve || curve.length < 2) return null;
+  const newest = curve[curve.length - 1][0];
+  const out: (number | null)[] = new Array(PNL_SPARK_SLOTS).fill(null);
+  let known = 0;
+  for (const [ts, v] of curve) {
+    const back = Math.round((newest - ts) / DAY_SEC);
+    if (back < 0 || back >= PNL_SPARK_SLOTS) continue;
+    const i = PNL_SPARK_SLOTS - 1 - back;
+    if (out[i] == null) known++;
+    out[i] = v;
+  }
+  return known >= 2 ? out : null;
+}
+
 const round2 = (v: number | null): number | null =>
   v == null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100;
 const round4 = (v: number | null): number | null =>
@@ -207,7 +244,7 @@ export function readWhalesBoard(
               sw.realized_pnl AS sw_pnl, sw.win_rate AS sw_win, sw.roi AS sw_roi,
               ws.win_rate, ws.realized_pnl, ws.roi, ws.settled_count,
               ws.markets_traded, ws.economic_pnl, ws.pnl_7d, ws.pnl_30d,
-              ws.fetched_at
+              ws.pnl_curve, ws.fetched_at
          FROM smart_wallets sw
          LEFT JOIN wallet_stats ws ON ws.wallet = lower(sw.address)
         ORDER BY sw.is_whitelist DESC, sw.address`,
@@ -228,6 +265,7 @@ export function readWhalesBoard(
     economic_pnl: number | null;
     pnl_7d: number | null;
     pnl_30d: number | null;
+    pnl_curve: string | null;
     fetched_at: number | null;
   }[];
 
@@ -293,6 +331,7 @@ export function readWhalesBoard(
       score: round2(r.score),
       pnl7d: round2(r.pnl_7d),
       pnl30d: round2(r.pnl_30d),
+      pnlSpark: pnlSparkSlots(decodePnlCurve(r.pnl_curve)),
       netPnl: round2(hasStats ? r.realized_pnl : r.sw_pnl),
       economicPnl: round2(r.economic_pnl),
       winRate: round4(hasStats ? r.win_rate : r.sw_win),

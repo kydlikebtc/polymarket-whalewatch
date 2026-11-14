@@ -26,7 +26,7 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT, dedup_key TEXT, payload TEXT, created_at INTEGER);
     CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS wallet_age (wallet TEXT PRIMARY KEY, first_ts INTEGER, fetched_at INTEGER);
-    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER, economic_pnl REAL, wallet_income REAL, pnl_7d REAL, pnl_30d REAL);
+    CREATE TABLE IF NOT EXISTS wallet_stats (wallet TEXT PRIMARY KEY, win_rate REAL, realized_pnl REAL, roi REAL, settled_count INTEGER, truncated INTEGER, markets_traded INTEGER, fetched_at INTEGER, economic_pnl REAL, wallet_income REAL, pnl_7d REAL, pnl_30d REAL, pnl_curve TEXT);
     CREATE TABLE IF NOT EXISTS market_meta (condition_id TEXT PRIMARY KEY, meta_json TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS event_category (event_slug TEXT PRIMARY KEY, category TEXT, subcategory TEXT, fetched_at INTEGER);
     CREATE TABLE IF NOT EXISTS consensus_state (condition_id TEXT, outcome TEXT, wallet_count INTEGER, total_usd REAL, last_alert_ts INTEGER, PRIMARY KEY (condition_id, outcome));
@@ -194,6 +194,15 @@ export function openDb(path = "data.sqlite") {
     } catch {
       // column already present
     }
+  }
+  // ...and pnl_curve (2026-11-14, charting item V23): the same month's daily
+  // cumulative P/L points as JSON `[[ts, dollars], …]`, for the /whales 30-day
+  // sparkline (lib/walletStats.pnlCurveOf). Display only, same rule: old rows
+  // read NULL (no line) until their next refresh.
+  try {
+    db.prepare("ALTER TABLE wallet_stats ADD COLUMN pnl_curve TEXT").run();
+  } catch {
+    // column already present
   }
 
   // api_keys 增订阅范围(bus_types):JSON 数组,记录该 key 订阅哪些信号类型。

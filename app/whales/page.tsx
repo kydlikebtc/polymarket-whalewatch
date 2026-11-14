@@ -18,6 +18,7 @@ import type {
   WhaleLocalStatus,
 } from "../../lib/whalesBoard";
 import { FilterBar } from "../filters/FilterBar";
+import { Sparkline } from "../charts/Sparkline";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, pctChange, signedUsdShort, usdShort } from "../format";
 import { shortWallet } from "../home/overviewView";
@@ -78,9 +79,17 @@ import {
 // 大单金额分档;最小金额只管鲸鱼时段热力。搜索框、看哪一档、排序是这一页自己的,都在浏览器
 // 里切。
 //
+// 池内钱包那张表每行有一条 30 日走势(图表化 V23):战绩那次读到的一个月盈亏曲线,存在
+// wallet_stats.pnl_curve,读数和近 7 天、近 30 天同一次。
+//
 // 只展示:这里的数不进告警、战绩、评分或信号总线。
 
 const REFRESH_MS = 60_000;
+/**
+ * 30 日走势(图表化 V23)的纵轴至少撑开这么多美元:一个月只动了几十块的钱包画成一条平线,
+ * 不把小波动放大成大起大落。
+ */
+const PNL_SPARK_MIN_RANGE = 1_000;
 /** 这一页读全局筛选的哪几样。 */
 const DIMS: readonly FilterDim[] = ["cat", "win", "min"];
 
@@ -452,6 +461,24 @@ export default function WhalesPage() {
             signed(r.pnl30d, t("战绩缓存里还没有这一段，或者曲线不满 30 天。")),
             r.pnl30d == null ? null : r.statsAt,
           ),
+      },
+      {
+        key: "pnlSpark",
+        label: t("30 日走势"),
+        tip: t(
+          "近 30 天的累计净盈亏，一天一个点，和战绩同一次读数（最后一个点是那次读到的最新一天）。线的首尾比：高了绿、低了红。每行各按自己的高低画，只看形状，不能拿两行的线比大小。战绩缓存里还没存这条曲线的钱包是「—」，下一次刷新补上。",
+        ),
+        align: "right",
+        card: "wide",
+        csv: false,
+        render: (r) => (
+          <Sparkline
+            points={r.pnlSpark}
+            minRange={PNL_SPARK_MIN_RANGE}
+            flatWithin={1}
+            label={t("近 30 天净盈亏走势")}
+          />
+        ),
       },
       {
         key: "netPnl",

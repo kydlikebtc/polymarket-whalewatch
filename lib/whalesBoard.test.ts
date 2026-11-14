@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { BOARDS_RUN_KEY } from "./officialBoards";
-import { mainCategory, readWhalesBoard } from "./whalesBoard";
+import {
+  mainCategory,
+  PNL_SPARK_SLOTS,
+  pnlSparkSlots,
+  readWhalesBoard,
+} from "./whalesBoard";
 
 const NOW = 1_800_000_000;
 const HOUR = 3600;
@@ -47,12 +52,13 @@ function walletStats(
     econ: number | null;
     pnl7d: number | null;
     pnl30d: number | null;
+    curve: string | null;
     at: number;
   }> = {},
 ): void {
   db.prepare(
-    `INSERT INTO wallet_stats (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at, economic_pnl, wallet_income, pnl_7d, pnl_30d)
-     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO wallet_stats (wallet, win_rate, realized_pnl, roi, settled_count, truncated, markets_traded, fetched_at, economic_pnl, wallet_income, pnl_7d, pnl_30d, pnl_curve)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?, ?)`,
   ).run(
     wallet,
     over.win === undefined ? 0.55 : over.win,
@@ -64,6 +70,7 @@ function walletStats(
     over.econ === undefined ? 5200 : over.econ,
     over.pnl7d === undefined ? 300 : over.pnl7d,
     over.pnl30d === undefined ? 1200 : over.pnl30d,
+    over.curve ?? null,
   );
 }
 
@@ -420,5 +427,63 @@ describe("readWhalesBoard", () => {
       }),
     );
     expect(readWhalesBoard(db, NOW).boardsOkAt).toBe(NOW - 3000);
+  });
+});
+
+describe("pnlSparkSlots (charting V23)", () => {
+  const DAY = 86_400;
+  const t = 1_800_000_000;
+
+  it("counts days back from the curve's own newest point, newest in the last slot", () => {
+    const s = pnlSparkSlots([
+      [t - 30 * DAY, 100],
+      [t - 2 * DAY - 3600, 400],
+      [t, 900],
+    ])!;
+    expect(s).toHaveLength(PNL_SPARK_SLOTS);
+    expect(s[0]).toBe(100);
+    expect(s[PNL_SPARK_SLOTS - 3]).toBe(400);
+    expect(s[PNL_SPARK_SLOTS - 1]).toBe(900);
+    expect(s.filter((v) => v != null)).toHaveLength(3);
+  });
+
+  it("drops points older than 30 days and keeps the later point of a shared day", () => {
+    const s = pnlSparkSlots([
+      [t - 40 * DAY, 1],
+      [t - DAY - 7200, 5],
+      [t - DAY + 7200, 6],
+      [t, 7],
+    ])!;
+    expect(s[PNL_SPARK_SLOTS - 2]).toBe(6);
+    expect(s.filter((v) => v != null)).toEqual([6, 7]);
+  });
+
+  it("is null without two days of points", () => {
+    expect(pnlSparkSlots(null)).toBeNull();
+    expect(pnlSparkSlots([[t, 1]])).toBeNull();
+    expect(
+      pnlSparkSlots([
+        [t - 50 * DAY, 1],
+        [t, 2],
+      ]),
+    ).toBeNull();
+  });
+
+  it("readWhalesBoard puts the stored curve on pool rows; no stored curve is null", () => {
+    const db = openDb(":memory:");
+    const a = addr(1);
+    const b = addr(2);
+    poolWallet(db, a, { score: 80 });
+    walletStats(db, a, {
+      curve: JSON.stringify([
+        [t - DAY, -50],
+        [t, 120],
+      ]),
+    });
+    poolWallet(db, b, { score: 70 });
+    walletStats(db, b, { curve: "garbage" });
+    const pool = readWhalesBoard(db, NOW).pool;
+    expect(pool[0].pnlSpark?.slice(-2)).toEqual([-50, 120]);
+    expect(pool[1].pnlSpark).toBeNull();
   });
 });
