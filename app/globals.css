@@ -7042,3 +7042,21 @@ button.heat__group-head:focus-visible {
     flex-basis: 100%;
   }
 }
+
+/* /compare 顶上的两张图(图表化 V16,app/compare/CompareCharts.tsx):指标卡和表之间,左边价差最大的
+   15 对哑铃、右边价差分布。两张卡各自是 Panel,宽屏并排 3:2,窄了上下叠。 */
+.cmp-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s-4);
+  align-items: start;
+  margin-bottom: var(--s-5);
+}
+.cmp-charts__hist .lag-chart {
+  padding-bottom: var(--s-2);
+}
+@media (max-width: 1100px) {
+  .cmp-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

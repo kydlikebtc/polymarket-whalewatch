@@ -1109,6 +1109,8 @@ export const DICT_DOCS: Record<string, string> = {
     "What the same question trades at on Polymarket and on Kalshi, and how far apart the two are; every row links back to Kalshi.",
   "最上面四格：配上的事件和结果对、价差中位数、差 5¢ 以内的、差超过 10¢ 的。":
     "The four figures at the top: matched events and outcome pairs, the median gap, pairs within 5¢ and pairs more than 10¢ apart.",
+  "两张图：价差最大的 15 对（每行两个点连一条线）和价差分布（按 Kalshi − Polymarket 每 1¢ 一格数有几对），都跟着表的筛选走。":
+    "Two charts: the 15 widest gaps (two dots joined by a line on each row) and the gap distribution (pairs counted in 1¢ bins of Kalshi − Polymarket), both following the table's filters.",
   "价差表：一行一对结果，两边的中间价、Kalshi 减 Polymarket 的价差、两边的 24 小时成交、截止时间。":
     "The gap table: one row per outcome pair, with both midpoints, the gap (Kalshi minus Polymarket), 24-hour volume on both sides and the end time.",
   "在表的标题条上选价差至少多少，或者打开「只看两边都有挂单」，只看两边都有买一卖一的。":

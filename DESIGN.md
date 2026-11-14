@@ -406,7 +406,9 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   name (optionally linked, with a small second line), a bar and the formatted number; under 420px the name takes its
   own row. `Dumbbell` puts two readings of the same thing on one row (series 1 and 2, such as Polymarket and Kalshi)
   joined by a grey segment, with a shared axis above the rows; a missing reading is a single dot. Bars are
-  `aria-hidden`: the number beside them is what a screen reader reads.
+  `aria-hidden`: the number beside them is what a screen reader reads. On /compare (item V16) the dumbbell has a
+  fixed 0–100¢ axis, so a 30¢ gap looks the same length wherever it sits, and its distribution beside it is a
+  `TimePanes` bars pane over 1¢ bins rather than time, with both ends folded so one outlier cannot stretch the axis.
 - **Bars in table cells** (item V4) come from `DataColumn.bar` in `DataTable`: a 4px bar under the number, as wide
   as the column (as wide as its slot in a phone card). `amount` is grey and grows from the left; `signed` grows
   green to the right or red to the left of a center line; `share` is a grey 0–100% bar for a probability, a share or

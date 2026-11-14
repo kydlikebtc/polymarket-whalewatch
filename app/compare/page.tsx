@@ -50,6 +50,7 @@ import {
   sideLabel,
   type CompareQuery,
 } from "./compareView";
+import { CompareCharts } from "./CompareCharts";
 
 // 跨平台价差(Coinglass 方向第五期 G18,2026-11-12):Coinglass 上「各交易所价格对比」那一类
 // 页面在预测市场里的对应物。同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少。
@@ -729,6 +730,8 @@ export default function ComparePage() {
                 <div className="kpi-sub">{t("先核对两边的规则")}</div>
               </StatCard>
             </section>
+
+            <CompareCharts rows={rows} />
 
             <DataTable<CompareRow>
               id="compare-pairs"
