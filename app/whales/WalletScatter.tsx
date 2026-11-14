@@ -198,6 +198,7 @@ export function WalletScatter({
 
   return (
     <Panel
+      actions
       title={t("钱包分布")}
       className="wh-scatter"
       caveat={caveat}

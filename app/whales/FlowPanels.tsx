@@ -373,6 +373,7 @@ function HoursPanel({
 
   return (
     <Panel
+      actions
       title={t("鲸鱼时段热力")}
       tools={
         <>

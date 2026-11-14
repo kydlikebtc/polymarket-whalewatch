@@ -180,6 +180,7 @@ export function WipeoutChart({
         {tools}
       </div>
       <Panel
+        actions
         title={title}
         caveat={caveat}
         note={

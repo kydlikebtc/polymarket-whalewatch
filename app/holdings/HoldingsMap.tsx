@@ -218,6 +218,7 @@ export function HoldingsMap({ map }: { map: MapData | null | undefined }) {
 
   return (
     <Panel
+      actions
       title={t("聪明钱仓位地图")}
       className="ov-panel--heat hold-map"
       caveat={caveat}

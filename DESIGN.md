@@ -430,6 +430,19 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   them a 90-day `TimePanes` line from 0 to 100 with a dashed 50. The category panel is a grid of small cards, each
   with its score, band and a 30-day sparkline on the same fixed 0–100 range. A day without a score is a gap.
 
+### Chart panel actions (`PanelActions.tsx`, `panelExport.ts`, charting item V5)
+
+- **A panel that draws a chart passes `actions`** to `Panel` and gets two or three small icon buttons at the far right
+  of its title bar, in the tools cell after the switches (they wrap with them on a phone and sit right): download PNG,
+  full screen, and copy embed code when the site has an embed card for that chart (`actions={{ embed }}`; today the
+  site-wide open interest chart, `/embed/oi`). List and table panels do not get them. Faint icon colour, text colour on
+  hover; the full-screen button is left out where the browser has no element full screen (iPhone Safari).
+- **The PNG is the panel as it looks**, theme and switches included, drawn at 2× with a footer strip: WhaleWatch · 研究读数，
+  不是信号 on the left, the host and the local export time on the right. The buttons themselves are left out
+  (`data-export-skip`). File names are ASCII (`whalewatch-<page>-<ASCII words of the title>-<yyyymmdd-hhmm>.png`).
+- **Full screen fills the screen with the panel**; fixed-height charts sit in the middle, grown ones (heat maps, the
+  position map) fill it.
+
 ## The dashboard (`app/home/`)
 
 The home page answers "what is moving on Polymarket right now" on one screen. Every number on it comes

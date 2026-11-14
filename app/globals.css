@@ -6552,3 +6552,64 @@ button.heat__group-head:focus-visible {
   flex-direction: column;
   min-width: 0;
 }
+
+/* 图表面板标题条最右边的三个小按钮(图表化 V5,app/charts/PanelActions.tsx):下载 PNG、
+   全屏、复制嵌入代码。和切换放在同一个工具格里、排在最后,窄屏跟着切换一起折行;弱图标
+   色,悬停变正文色。全屏时面板铺满屏幕,内容多了能滚;按钮不进导出的图(data-export-skip)。 */
+.panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  /* 折到自己一行时靠右;和切换同一行时工具格本来就只有内容那么宽,不多占地方。 */
+  margin-left: auto;
+}
+.panel-actions__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: transparent;
+  color: var(--ww-text-faint);
+  cursor: pointer;
+}
+.panel-actions__btn:hover,
+.panel-actions__btn[aria-pressed="true"] {
+  color: var(--ww-text);
+  background: var(--ww-surface-muted);
+}
+.panel-actions__btn:focus-visible {
+  outline: 2px solid var(--ww-link-border);
+  outline-offset: 0;
+}
+.panel-actions__btn:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.panel-actions__live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.ov-panel:fullscreen {
+  overflow: auto;
+  border-radius: 0;
+  border: 0;
+}
+/* 定高的图(走势、散点)在全屏里放在中间,不贴着顶留一大片空;热力图那种会撑满的照样撑满。 */
+.ov-panel:fullscreen > .ov-panel__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+@media print {
+  .panel-actions {
+    display: none;
+  }
+}

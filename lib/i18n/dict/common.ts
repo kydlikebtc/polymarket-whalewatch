@@ -110,4 +110,15 @@ export const DICT_COMMON: Record<string, string> = {
   "赛前 {d}": "Pre-game {d}",
   "赛中 {d}": "In-play {d}",
   "开赛 {time}（本地时间）": "Kick-off {time} (local time)",
+  // 图表面板的下载 PNG、全屏、复制嵌入代码(图表化 V5)
+  "WhaleWatch · 研究读数，不是信号": "WhaleWatch · research reading, not a signal",
+  "正在生成图片…": "Making the image…",
+  已下载: "Downloaded",
+  这个浏览器生成不了图片: "This browser can't make the image",
+  "下载 PNG": "Download PNG",
+  已复制嵌入代码: "Embed code copied",
+  "没能复制，换个浏览器试试": "Couldn't copy; try another browser",
+  复制嵌入代码: "Copy embed code",
+  全屏: "Full screen",
+  退出全屏: "Exit full screen",
 };

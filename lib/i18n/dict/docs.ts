@@ -822,6 +822,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Click a category name and this page shows only that category (click again to undo); click a block in the heat map to open that market's card.",
   "每块标题旁的「口径」点开，写着这一块的数怎么算、有什么限制。":
     "Open “Definitions” beside a panel title to read how that panel's figures are calculated and what their limits are.",
+  "画着图的面板标题条最右边能下载 PNG、全屏；全站未平仓量那张还能复制嵌入代码。":
+    "Panels with a chart can be downloaded as PNG or opened full screen from the far right of their title bar; the site-wide open interest chart can also copy its embed code.",
   "涨跌写的是价格差：+4.2¢ 是概率涨了 4.2 个百分点，不是涨了 4.2%。":
     "Change is a price difference: +4.2¢ means the probability rose 4.2 points, not 4.2%.",
   "异动榜上的灰色「无大单」是说那段时间本站没读到这个市场 $2,000 以上的单笔成交，只在 1h 和 24h 两个时间窗标。":

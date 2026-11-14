@@ -81,6 +81,7 @@ export function ConvictionPanels({
       />
       {cats.length > 0 && catAxis ? (
         <Panel
+          actions
           title={t("确信指数 · 按品类")}
           className="pulse-conv__cats"
           caveat={
@@ -199,7 +200,7 @@ function SitePanel({
   const d7 = convictionDelta(site.series, latestDay, 7);
   const points = axis ? seriesPoints(axis, site.series) : [];
   return (
-    <Panel title={title} className="pulse-conv__site" caveat={caveat}>
+    <Panel actions title={title} className="pulse-conv__site" caveat={caveat}>
       <div className="pulse-conv__head">
         <Gauge
           value={site.score}

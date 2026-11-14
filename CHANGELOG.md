@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-13 — Download, full screen and embed on chart panels
+
+Item V5 of the charting plan.
+
+- **Every chart panel gets small buttons in its title bar**: download the panel as a PNG (at 2×, with a WhaleWatch
+  credit, the address and the export time underneath), full screen, and, for the site-wide open interest chart, copy
+  its embed code. About twenty panels across the home page, /trades, /oi, /flow, /yield, /calendar, /category,
+  /heatmap, /pulse, /whales, /holdings, /wipeouts and the market card's volume history.
+- No library: the panel is copied with its computed styles into an SVG `foreignObject` and drawn on a canvas.
+
 ### 2026-11-13 — Smart-money position map on /holdings (「聪明钱仓位地图」)
 
 Item V24 of the charting plan, the counterpart of an exchange's liquidation heat map.
