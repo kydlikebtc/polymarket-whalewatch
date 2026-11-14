@@ -10,6 +10,7 @@ import {
 } from "./ui";
 import { useLang } from "./i18n";
 import { useMarketPositions } from "./useMarketPositions";
+import { SegmentBar, SplitBar, SplitKey, SplitSwatch } from "./charts/Bars";
 
 export type DisagreementWallet = {
   wallet: string;
@@ -66,8 +67,10 @@ function fmtTime(tsSec: number): string {
 // Quality-weighted balance across a market's sides. Pure fact: how the smart
 // money's weight leans — no follow/skip advice.
 //
-// 设计稿版式:两侧金额直接落在条的两端(领先侧左、落后侧右),条 6px 直角、
-// 深浅灰区分 —— 于是不需要色块图例,也不需要蓝色(全站蓝只表示可点击)。
+// 分歧条(图表化 V26):两边的质量加权金额各占多少。条按结果的顺序摆 —— 第一个结果在左(身份色 1)、
+// 第二个在右(身份色 2),颜色跟着结果走、不跟谁领先走,和全站的两边对比条(SplitBar)同一个意思;
+// 中间那道刻度是 50%,条的分界离它越远越一边倒。两端写结果名和加权金额,领先的那一边用正文色加粗,
+// 落后的灰。三个结果以上(少见)画成分段条,不画刻度。条是 aria-hidden,数就在两端。
 function BalanceBar({
   sides,
   total,
@@ -76,63 +79,59 @@ function BalanceBar({
   total: number;
 }) {
   const { t } = useLang();
-  // 侧序 = 质量加权降序,所以 [0] 是领先侧。
-  const lead = sides[0];
-  const rest = sides.slice(1);
+  // 侧序 = 质量加权降序,所以 sides[0] 是领先侧;条和两端按结果的顺序。
+  const lead = sides[0]?.outcome;
+  const ordered = [...sides].sort((a, b) => a.outcomeIndex - b.outcomeIndex);
+  const end = (s: DisagreementSide) => (
+    <span
+      key={s.outcome}
+      className={
+        s.outcome === lead ? "ds-balance__side is-lead" : "ds-balance__side"
+      }
+    >
+      {s.outcome} <b>${fmtUsd(s.weightedUsd)}</b>
+    </span>
+  );
+  const title = ordered
+    .map((s) =>
+      t("{outcome} · 质量加权 ${usd} · 窗口净买入 ${net}", {
+        outcome: s.outcome,
+        usd: fmtUsd(s.weightedUsd),
+        net: fmtUsd(s.netUsd),
+      }),
+    )
+    .join("\n");
+  const two = ordered.length === 2;
   return (
-    <>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: "var(--s-3)",
-          fontSize: "var(--t-base)",
-          lineHeight: "var(--lh-snug)",
-        }}
-      >
-        <span style={{ color: "var(--ww-text)", overflowWrap: "anywhere" }}>
-          {lead?.outcome}{" "}
-          <span style={{ fontWeight: 600 }}>
-            ${fmtUsd(lead?.weightedUsd ?? 0)}
-          </span>
+    <div className="ds-balance" title={title}>
+      <div className="ds-balance__ends">
+        <span>
+          {two ? <SplitSwatch side={0} /> : null}
+          {ordered[0] ? end(ordered[0]) : null}
         </span>
-        <span
-          style={{
-            color: "var(--ww-text-muted)",
-            textAlign: "right",
-            overflowWrap: "anywhere",
-          }}
-        >
-          {rest
-            .map((s) => `${s.outcome} $${fmtUsd(s.weightedUsd)}`)
-            .join(" · ")}
+        <span className="ds-balance__right">
+          {ordered.slice(1).map((s, i) => (
+            <Fragment key={s.outcome}>
+              {i > 0 ? " · " : null}
+              {two ? <SplitSwatch side={1} /> : null}
+              {end(s)}
+            </Fragment>
+          ))}
         </span>
       </div>
-      <div
-        className="split-bar"
-        style={{ marginTop: 6, borderRadius: 0 }}
-        aria-hidden
-      >
-        {sides.map((s, i) => {
-          const pct = total > 0 ? (s.weightedUsd / total) * 100 : 0;
-          return (
-            <div
-              key={s.outcome}
-              title={t("{outcome} · 质量加权 ${usd}", {
-                outcome: s.outcome,
-                usd: fmtUsd(s.weightedUsd),
-              })}
-              style={{
-                width: `${pct}%`,
-                background:
-                  i === 0 ? "var(--ww-text)" : "var(--ww-border-dashed)",
-              }}
-            />
-          );
-        })}
-      </div>
-    </>
+      {two ? (
+        <SplitBar a={ordered[0].weightedUsd} b={ordered[1].weightedUsd} mid />
+      ) : (
+        <SegmentBar
+          segments={ordered.map((s, i) => ({
+            key: s.outcome,
+            share: total > 0 ? s.weightedUsd / total : 0,
+            color:
+              i < 4 ? `var(--ww-series-${i + 1})` : "var(--ww-series-other)",
+          }))}
+        />
+      )}
+    </div>
   );
 }
 
@@ -492,9 +491,18 @@ export function DisagreementSection({
           胜率的 — 与「当前持仓」的 —(ui.tsx HoldingCell 无仓位时也渲染 —)
           含义不同。天平的加权口径已进「质量加权天平」列头 title。 */}
       <div className="note-strip">
-        {t(
-          "— 两种成因，都不是 0：评分 / 胜率栏＝该钱包无已结算样本 · 当前持仓栏＝此刻在该结果已无持仓。",
-        )}
+        <SplitKey
+          label={t(
+            "天平的条：两边质量加权后各占多少，中间的刻度是 50%，分界离它越远越一边倒；两端加粗的是领先的一边。",
+          )}
+          a={t("第一个结果")}
+          b={t("第二个结果")}
+        />
+        <div>
+          {t(
+            "— 两种成因，都不是 0：评分 / 胜率栏＝该钱包无已结算样本 · 当前持仓栏＝此刻在该结果已无持仓。",
+          )}
+        </div>
       </div>
     </div>
   );

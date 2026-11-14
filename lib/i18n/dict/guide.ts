@@ -923,4 +923,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "Smart-money exposure by category (below the position map): every UTC day the site keeps one copy of the holdings (the sides of markets held by at least 2 pool wallets in that day's last snapshot, kept 180 days), and this adds their current value up by event category as a stacked area; the 4 largest categories on the last day get a layer each and the rest fold into a grey “Other”. Switch it to shares at the top right.",
   "按品类的敞口只数聪明钱扎堆的那部分仓（只有一个池内钱包押着的不在存档里），现值也跟着价格变：面积变大不一定是加仓。":
     "Exposure by category only counts the positions smart money crowds into (a side held by a single pool wallet is not archived), and value moves with price: a growing area is not necessarily adding.",
+  "分歧 tab 每行一根分歧条：两边质量加权后各占多少，第一个结果在左（蓝）、第二个在右（橙），颜色跟着结果走；中间的刻度是 50%，分界离它越远越一边倒，两端加粗的是领先的一边。":
+    "On the Disagreement tab each row has a divergence bar: each side's share after quality weighting, the first outcome on the left (blue) and the second on the right (orange), the colours following the outcome; the tick in the middle is 50%, the further the split sits from it the more one-sided, and the bold end is the side in the lead.",
 };

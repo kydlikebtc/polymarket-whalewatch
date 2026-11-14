@@ -166,7 +166,10 @@ export const DICT_CONSENSUS: Record<string, string> = {
   "势均力敌 {pct}%": "Balanced {pct}%",
 
   // ---- 分歧各侧明细
-  "{outcome} · 质量加权 ${usd}": "{outcome} · quality-weighted ${usd}",
+  "{outcome} · 质量加权 ${usd} · 窗口净买入 ${net}":
+    "{outcome} · quality-weighted ${usd} · net buy in the window ${net}",
+  "天平的条：两边质量加权后各占多少，中间的刻度是 50%，分界离它越远越一边倒；两端加粗的是领先的一边。":
+    "The balance bar: each side's share after quality weighting; the tick in the middle is 50%, and the further the split sits from it, the more one-sided; the bold end is the side in the lead.",
   "{n} 个钱包 · 净买 ${net} · 质量加权 ${weighted} · 建仓均价 {avg}":
     "{n} wallets · net buy ${net} · quality-weighted ${weighted} · avg entry {avg}",
   " · {n} 个钱包 · 净买 ${net} · 质量加权 ${weighted} · 建仓均价 {avg}":

@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Divergence bars on /consensus (「质量加权天平」)
+
+Item V26 of the charting plan.
+
+- **Each row of the 分歧 tab gets a divergence bar** in place of the grey balance bar: each side's quality-weighted
+  share, the first outcome on the left in series colour 1 and the second on the right in colour 2 (the colour follows
+  the outcome, not who leads, like the two-sided bars elsewhere), with a tick at 50% so the distance from an even
+  split reads at a glance. Both ends keep the outcome name and weighted amount, the leading side in bold; the tooltip
+  adds each side's raw net buy. A legend line under the table explains it. Markets with more than two sides (rare)
+  draw a segmented bar without the tick.
+- `SplitBar` gains a `mid` option for the tick. Same rows as before: no new request, no change to the API.
+
 ### 2026-11-14 — Smart-money exposure by category on /holdings (「聪明钱敞口 · 按品类」)
 
 Item V25 of the charting plan.
