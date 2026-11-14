@@ -19,6 +19,7 @@ import {
 import { EmbedSnippet } from "../../EmbedSnippet";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
+import { BookSection } from "./BookSection";
 import { CostDistributionBlock } from "./CostDistribution";
 import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
@@ -1036,7 +1037,14 @@ export default function MarketCard() {
       {/* 09 成交额历史(Coinglass 方向第三期 G13)—— 读市场日聚合,零上游,打开就读。 */}
       <VolumeSection conditionId={conditionId} />
 
-      {/* 10 把这个市场的价格走势嵌到别的网站(Coinglass 方向第四期 G31):卡读本站的行情
+      {/* 10 盘口深度(图表化 V11)—— 点一下读一次 CLOB 盘口,已结算的不画。 */}
+      <BookSection
+        conditionId={conditionId}
+        outcomes={outcomes}
+        closed={meta?.closed === true}
+      />
+
+      {/* 把这个市场的价格走势嵌到别的网站(Coinglass 方向第四期 G31):卡读本站的行情
           序列(/embed/market/[conditionId]),零上游;本站没记录的市场卡上会说明。 */}
       <EmbedSnippet
         path={`/embed/market/${conditionId}`}

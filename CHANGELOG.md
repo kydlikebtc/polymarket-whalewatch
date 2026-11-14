@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Order book depth on the market card (「10 盘口深度」)
+
+Item V11 of the charting plan.
+
+- **The market card gets a tenth section, 盘口深度**, between volume history and the embed snippet. Nothing is read
+  until the visitor clicks 「读一次盘口」: then one CLOB `/book` for the first outcome (the outcome switch reads the
+  other one on demand, and 「再读一次」 reads again). The chart is a depth chart: bids step out to the left and asks
+  to the right, each the resting order value (price × shares) added up outward from its best price, with the spread
+  shaded grey and the midpoint dashed. View 5¢ or 10¢ either side of the midpoint, or 0–100¢; levels outside the
+  window are counted under the chart. Hover, tap or the arrow keys read one level. Settled markets do not show the
+  section.
+- Page-only route `/api/market/[conditionId]/book?outcome=i` (`lib/marketBook.ts`): 15-second cache per token, rate
+  limited like the holders route, best levels first whatever order CLOB sends, nothing stored. Display only: no
+  alerts, records or scores read it, and order-wall history is still not built. New primitive
+  `app/charts/DepthChart.tsx` with geometry in `depthGeometry.ts` (tested).
+
 ### 2026-11-14 — Both sides and concentration on the market card (「两边对比和集中度」)
 
 Item V10 of the charting plan, the first of phase 5.

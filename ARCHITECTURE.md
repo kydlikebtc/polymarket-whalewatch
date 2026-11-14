@@ -1341,6 +1341,12 @@ same published, settled signals (`PUSHED_EXISTS`) and sums, per tier and per UTC
 paper P&L (`realized_pnl ÷ size_usd × $100`; rows missing either are counted in `skipped`), plus per UTC settlement
 month the `gradeRows` record (last 12 months). Tiers stay separate: nothing sums across them.
 
+`marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
+(`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
+when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
+token, parsed with best levels first whatever order CLOB sends, same prices merged, at most 400 levels a side. A
+settled market is not read. Nothing is stored, so there is no history of order walls.
+
 `personalEvents.ts` gives personal watch rules (`notifications.ts`, the 30-second notification cycle in
 `notificationDelivery.ts`) five research readings from the display-only pages, and only them: Discord channel
 routes do not carry these five (their research kinds are the daily digest, `moves`, and the market overview, `overview`, both below). Each is built from local tables by the time this site learned

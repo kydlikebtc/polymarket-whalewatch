@@ -546,4 +546,40 @@ export const DICT_MARKET: Record<string, string> = {
     "Value is at each side's current price, so the cheaper side is worth less for the same shares. Both sides have the same total shares (the two outcomes are minted in pairs), so the side whose top holders hold more shares is the side whose shares sit more in those few hands.",
   "没读到现价、市值里没算的：{n} 人。":
     "Holders with no current price, left out of the value: {n}.",
+
+  // -------- 盘口深度(图表化 V11,BookSection.tsx)
+  盘口深度: "Order book depth",
+  "CLOB 盘口 · 点一下读一次 · 只展示":
+    "CLOB order book · read once per click · display only",
+  读一次盘口: "Read the order book",
+  "点一下才读盘口 —— 这页对上游仍是零请求":
+    "The book is read only when you click — this page makes no upstream requests otherwise",
+  "最优买卖价 · 价差 · 两边从最优价往外累计的挂单金额":
+    "Best bid and ask · spread · resting orders added up outward from the best price on each side",
+  看哪个结果的盘口: "Which outcome's book",
+  看中间价左右多宽: "How far either side of the midpoint",
+  再读一次: "Read again",
+  "{o} · {time} 读的": "{o} · read at {time}",
+  最优买价: "Best bid",
+  最优卖价: "Best ask",
+  "这一刻两边都没有挂单。": "No resting orders on either side at this moment.",
+  "买单：价不低于这里的累计": "Bids: total at this price or higher",
+  "卖单：价不高于这里的累计": "Asks: total at this price or lower",
+  "纵轴是挂单金额（价 × 份额）": "Up: order value (price × shares)",
+  "价差 {c}": "Spread {c}",
+  "{o} 的盘口深度：买单往左、卖单往右，纵轴是从最优价往外累计的挂单金额。用左右方向键逐档查看。":
+    "{o} order book depth: bids to the left, asks to the right, with resting order value added up outward from the best price. Use the left and right arrow keys to step through the levels.",
+  买单: "Bid",
+  卖单: "Ask",
+  这一档: "This level",
+  从最优买价累计到这里: "From the best bid to here",
+  从最优卖价累计到这里: "From the best ask to here",
+  档数: "Levels",
+  离中间价: "From the midpoint",
+  "窗口外还有买单 {b} 档、卖单 {a} 档没画，切到「全部」看。":
+    '{b} bid levels and {a} ask levels are outside the window and not drawn; switch to "All" to see them.',
+  "盘口只在点的那一刻读一次，不存，也不进告警和战绩；挂单随时会撤，图上的墙不一定真的吃得到。金额按每一档自己的价算，没算手续费。":
+    "The book is read once, at the moment you click; it is not stored and feeds no alerts or records. Orders can be pulled at any time, so a wall on the chart may never fill. Values use each level's own price, before fees.",
+  "买卖两边各自从最优价往外加：横轴上某个价，买单那条的高度是出价不低于它的买单一共多少钱，卖单那条是要价不高于它的卖单一共多少钱。":
+    "Each side adds up outward from its best price: at a price on the axis, the bid line is the total value of bids at that price or higher, and the ask line is the total value of asks at that price or lower.",
 };

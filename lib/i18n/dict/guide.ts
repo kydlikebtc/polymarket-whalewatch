@@ -915,4 +915,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "A calibration curve above the table: one dot per odds band, implied probability across and realized rate up, the dashed line is perfect calibration, whiskers are 95% intervals, area is the sample size; bands with a significant gap get an amber ring and are listed on the right.",
   "持仓透视里成本分布上面还有一块两边对比和集中度：两根对比条比两边前 100 名的市值和份额（颜色是两个结果），旁边每边一条线，读数是前几名占这一边名单份额的多少，图例写出前 10 名的那一点。":
     "Above the cost distribution in the holders view is a both-sides block: two split bars compare the two sides' top-100 value and shares (coloured by outcome), and beside them one line per side reads how much of that side's listed shares the top holders hold, with the top-10 reading in the legend.",
+  "盘口深度：点一下读一次 CLOB 盘口（想看另一个结果再点一次），买单一条台阶往左、卖单一条往右，纵轴是从最优价往外累计的挂单金额，中间垫灰的是价差；看中间价左右 5¢、10¢ 或全部。只在点的那一刻读，不存，没有挂单墙的历史。":
+    "Order book depth: one click reads the CLOB book once (click again for the other outcome); bids step out to the left and asks to the right, with resting order value added up outward from the best price, and the grey band is the spread; view 5¢ or 10¢ either side of the midpoint, or everything. It is read only at the moment you click and is not stored, so there is no history of order walls.",
 };

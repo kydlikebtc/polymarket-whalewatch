@@ -6996,3 +6996,49 @@ button.heat__group-head:focus-visible {
     border-top: 1px solid var(--ww-border);
   }
 }
+
+/* 市场卡第 10 段「盘口深度」(图表化 V11,app/market/[conditionId]/BookSection.tsx):没读之前
+   和 03 段同一个按钮块;读了以后一行工具(哪个结果、多宽、再读一次、读的时刻),一行最优价,
+   下面是深度图(app/charts/DepthChart.tsx,借 .lag-chart、.lag-tip)。 */
+.mk-book__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: var(--s-5) var(--s-4);
+  background: var(--ww-surface-muted);
+  text-align: center;
+}
+.mk-book__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding: var(--s-3) var(--s-4) 0;
+}
+.mk-book__at {
+  margin-left: auto;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.mk-book__sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-5);
+  padding: var(--s-3) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mk-book__sum b {
+  font-weight: 600;
+}
+.mk-book__sum b:not(.up):not(.down) {
+  color: var(--ww-text);
+}
+@media (max-width: 560px) {
+  .mk-book__at {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
