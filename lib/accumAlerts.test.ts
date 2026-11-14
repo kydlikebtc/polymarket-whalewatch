@@ -6,6 +6,7 @@ import {
   detectAccumCandidates,
   formatAccumAlert,
   readAccumPushes,
+  readAccumTimeline,
   runAccumCycle,
   type AccumAlert,
 } from "./accumAlerts";
@@ -345,6 +346,44 @@ describe("readAccumPushes", () => {
       W(2).toLowerCase(),
     ]);
     expect(readAccumPushes(db, NOW, { limit: 1 }).pushes).toHaveLength(1);
+  });
+});
+
+describe("readAccumTimeline", () => {
+  it("近 7 天全部的过档,从旧到新;超过上限只给最新的,标截断", async () => {
+    await runAccumCycle({
+      db,
+      trades: buys(4, 7_000),
+      nowSec: NOW - 8 * 86_400,
+    });
+    await runAccumCycle({
+      db,
+      trades: buys(4, 7_000, { proxyWallet: W(2) }),
+      nowSec: NOW - 3600,
+    });
+    await runAccumCycle({
+      db,
+      trades: buys(6, 9_000, { proxyWallet: W(3) }),
+      nowSec: NOW - 60,
+    });
+    const v = readAccumTimeline(db, NOW);
+    expect(v.truncated).toBe(false);
+    expect(v.points.map((p) => p.wallet)).toEqual([
+      W(2).toLowerCase(),
+      W(3).toLowerCase(),
+    ]);
+    expect(v.points[1]).toMatchObject({
+      tierUsd: 50_000,
+      buyCount: 6,
+      walletStatus: "none",
+      title: "Will it rain?",
+      outcome: "Yes",
+    });
+    expect(v.points[1].exposureUsd).toBeGreaterThanOrEqual(50_000);
+    const capped = readAccumTimeline(db, NOW, { cap: 1 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.points.map((p) => p.wallet)).toEqual([W(3).toLowerCase()]);
+    expect(readAccumTimeline(db, NOW, { days: 30 }).points).toHaveLength(3);
   });
 });
 

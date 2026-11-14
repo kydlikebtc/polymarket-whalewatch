@@ -925,4 +925,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Exposure by category only counts the positions smart money crowds into (a side held by a single pool wallet is not archived), and value moves with price: a growing area is not necessarily adding.",
   "分歧 tab 每行一根分歧条：两边质量加权后各占多少，第一个结果在左（蓝）、第二个在右（橙），颜色跟着结果走；中间的刻度是 50%，分界离它越远越一边倒，两端加粗的是领先的一边。":
     "On the Disagreement tab each row has a divergence bar: each side's share after quality weighting, the first outcome on the left (blue) and the second on the right (orange), the colours following the outcome; the tick in the middle is 50%, the further the split sits from it the more one-sided, and the bold end is the side in the lead.",
+  "「引擎推过的过档」上面的过档时间轴把近 7 天记下的每一条画成一个泡泡：横轴是记下的时刻，纵轴是留存成本（对数，四道横线是四档），颜色是钱包在本站的身份（白名单、池内、候选、都不是）；点泡泡在新标签页打开市场卡。":
+    "Above “Tier crossings the engine recorded”, the tier timeline draws every crossing recorded in the last 7 days as a bubble: across is when it was recorded, up is the retained cost (log, the four lines are the four tiers), and colour is the wallet's standing on this site (whitelist, pool, candidate, none); click a bubble to open the market card in a new tab.",
+  "指标条下面「每天的组合单买入」两格柱子：每个 UTC 日收到几笔、多少钱，最多 90 天，不跟筛选走；第一天和今天只收了一部分，画浅。":
+    "Below the stat strip, “Combo buys per day” has two bar panes: how many fills and how much money came in each UTC day, up to 90 days, not following the filters; the first day and today are only partly collected and drawn lighter.",
 };

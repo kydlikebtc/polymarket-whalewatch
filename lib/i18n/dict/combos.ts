@@ -182,4 +182,17 @@ export const DICT_COMBOS: Record<string, string> = {
     'The leg product only uses combos whose legs were read within {m} minutes of the fill, compared with those combos\' own all-win rate; "—" = no such combo in this group.',
   "不计：还没到时间 {pending} 个 · 过了时间还没结算完 {overdue} 个 · 部分赔付 {partial} 个 · 腿结束得太晚、引擎不再刷新 {unobservable} 个 · 没有买全中那边的 {noYesBuy} 个 · 腿还没查到 {noLegs} 个。":
     "Not counted: not due yet {pending} · past due but not settled {overdue} · partly paid {partial} · legs end too late for the engine to keep checking {unobservable} · no all-win buy {noYesBuy} · legs not looked up yet {noLegs}.",
+  "每个 UTC 日一格：上面一格是那天收到的组合单买入有几笔，下面一格是加起来多少钱，一格一个纵轴。收的是金额 ≥ {min} 的买入，和上面「近 24 小时」同一个口径，不跟下面的筛选走。":
+    "One cell per UTC day: the top pane is how many combo buys came in that day, the bottom pane what they add up to, each pane on its own axis. It counts buys of {min} or more, the same basis as the last-24-hours figures above, and does not follow the filters below.",
+  "成交留 90 天，所以最多画 90 天；从库里最早一笔画起。第一天（开始收或被清理切了一半）和今天（还没过完）只收了一部分，画浅，读数是下限。引擎停过的日子也会读少，图上分不出来。":
+    "Fills are kept 90 days, so it draws at most 90 days, starting from the oldest stored fill. The first day (collection started, or cleanup cut it in half) and today (not over yet) are only partly collected, drawn lighter, and read as lower bounds. Days the engine was down also read low, and the chart cannot tell them apart.",
+  "只是展示，不推送，不进信号和战绩。":
+    "Display only: no pushes, not in signals or the record.",
+  每天的组合单买入: "Combo buys per day",
+  "{n} 天 · {k} 笔 · {usd}": "{n} days · {k} fills · {usd}",
+  "从 {date} 起，第一天和今天只收了一部分，画浅。":
+    "Since {date}; the first day and today are only partly collected and drawn lighter.",
+  "每天的组合单买入：上面一格是笔数，下面一格是金额，一天一格。用左右方向键逐格查看。":
+    "Combo buys per day: fills in the top pane, amount in the bottom, one cell per day. Use the left and right arrow keys to step through the days.",
+  只收了一部分: "partly collected",
 };

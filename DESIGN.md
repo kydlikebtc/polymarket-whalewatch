@@ -446,6 +446,11 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   V10) uses `SplitBar` at 10px for the two outcomes (identity colours, the same as the table bars) and a `TimePanes`
   line pane whose slots are ranks, not time: tick labels are rank numbers and the legend note says "横轴是名次". No end
   labels, because every line ends at 100%; the legend carries the top-10 reading instead.
+- **The tier timeline on `/accumulation`** (`app/accumulation/AccumTimeline.tsx`, item V27) reuses the `/trades`
+  bubble band's recipe (time across, log amount up, area by amount on a fixed scale) with the tier values as the only
+  y ticks, so the grid lines are the thresholds. Colour is identity (wallet standing), so it uses series colours, not
+  up/down. **Combo buys per day on `/combos`** (`ComboDailyPanel.tsx`) is two grey `TimePanes` bar panes, count over
+  amount, one axis each; partial first and last days are drawn at the partial opacity.
 - **The divergence bar on `/consensus`** (`BalanceBar` in `app/DisagreementSection.tsx`, item V26) is an 8px
   `SplitBar` with `mid`: a 2px tick in text colour at 50%, taller than the bar, so the distance from an even split is
   the reading. The sides keep outcome order and identity colours (never "lead on the left"), and the lead is marked

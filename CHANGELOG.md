@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Tier timeline on /accumulation and daily combo bars on /combos (「过档时间轴」「每天的组合单买入」)
+
+Item V27 of the charting plan.
+
+- **/accumulation gets a bubble timeline above 「引擎推过的过档」**: every tier crossing the engine recorded in the last
+  7 days (the table below still lists the latest 50), across by when it was recorded, up by retained cost on a log
+  scale whose four grid lines are the four tiers, area by retained cost on a fixed scale ($250K largest). Colour is
+  the wallet's standing (whitelist, pool, candidate in series colours 1–3, grey for none). Hover, tap or arrow keys
+  read one; a click opens the market card in a new tab. `readAccumTimeline` in `lib/accumAlerts.ts` (tested, at most
+  1,000 points, `timelineTruncated` beyond) feeds the new `timeline` field of `/api/accumulation/pushes`.
+- **/combos gets 「每天的组合单买入」 under the stat strip**: two bar panes, buys per UTC day and their dollar total,
+  from the oldest stored fill (at most the 90 kept days) to today. Same basis as the 24-hour stat cards (buys of
+  $1,000 or more), not the filters. The first day and today are partial and drawn lighter. `lib/comboDaily.ts`
+  (tested, cached on the combo table head) feeds the new `daily` field of `/api/combos`.
+- Both are page endpoints; the API contract, OpenAPI and MCP are unchanged. Display only.
+
 ### 2026-11-14 — Divergence bars on /consensus (「质量加权天平」)
 
 Item V26 of the charting plan.

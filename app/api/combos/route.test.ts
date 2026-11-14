@@ -94,6 +94,7 @@ describe("GET /api/combos", () => {
       fills: [],
       markets: [],
       pendingLegs: 0,
+      daily: { days: [], fills: [], usd: [], wallets: [], partial: [] },
       record: {
         groups: RECORD_GROUP_KEYS.map((key) => ({
           key,

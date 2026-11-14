@@ -1155,4 +1155,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Switch the exposure chart between “Amount” and “Share” at its top right; hover, tap or use the arrow keys to read each category on a day.",
   "分歧标签里每行一根分歧条：中间的刻度是 50%，蓝的一段是第一个结果、橙的是第二个，分界离刻度越远，聪明钱越偏向一边。":
     "On the Disagreement tab each row has a divergence bar: the tick in the middle is 50%, blue is the first outcome and orange the second, and the further the split sits from the tick, the more smart money leans one way.",
+  "往下翻到过档时间轴，看近 7 天引擎记下的每一条过档；悬停或点按一个泡泡看市场、留存成本和钱包，点它打开市场卡。":
+    "Scroll down to the tier timeline to see every crossing the engine recorded in the last 7 days; hover or tap a bubble for the market, retained cost and wallet, and click it to open the market card.",
+  "看指标条下面的「每天的组合单买入」：上面一格是每天几笔，下面一格是每天多少钱，悬停看某一天。":
+    "Look at “Combo buys per day” under the stat strip: fills per day on top, money per day below; hover to read a day.",
 };
