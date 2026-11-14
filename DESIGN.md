@@ -446,6 +446,10 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   V10) uses `SplitBar` at 10px for the two outcomes (identity colours, the same as the table bars) and a `TimePanes`
   line pane whose slots are ranks, not time: tick labels are rank numbers and the legend note says "横轴是名次". No end
   labels, because every line ends at 100%; the legend carries the top-10 reading instead.
+- **The divergence bar on `/consensus`** (`BalanceBar` in `app/DisagreementSection.tsx`, item V26) is an 8px
+  `SplitBar` with `mid`: a 2px tick in text colour at 50%, taller than the bar, so the distance from an even split is
+  the reading. The sides keep outcome order and identity colours (never "lead on the left"), and the lead is marked
+  in the end labels by weight and text colour instead.
 - **`DepthChart`** (`DepthChart.tsx`, geometry in `depthGeometry.ts`, item V11) is an order book depth chart: price
   across in cents, cumulative resting order value up from zero. Bids are a step line in the up colour going left from
   the best bid, asks a step line in the down colour going right from the best ask (buy and sell, as in the large-trade

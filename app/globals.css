@@ -3894,6 +3894,56 @@ tr:hover .copy-btn,
   background: var(--ww-down);
 }
 
+/* 分歧条(V26):50% 处一道比条高的刻度,看离对半有多远。 */
+.cell-split[data-mid="1"] {
+  position: relative;
+}
+.cell-split[data-mid="1"]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ww-text);
+}
+
+/* /consensus 分歧表的天平格:两端是结果名和加权金额(领先的一边正文色加粗),下面一根分歧条。 */
+.ds-balance__ends {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--t-base);
+  line-height: var(--lh-snug);
+  margin-bottom: 8px;
+}
+.ds-balance__ends > span {
+  overflow-wrap: anywhere;
+}
+.ds-balance__right {
+  text-align: right;
+}
+.ds-balance__side {
+  color: var(--ww-text-muted);
+}
+.ds-balance__side > b {
+  font-weight: 400;
+}
+.ds-balance__side.is-lead {
+  color: var(--ww-text);
+}
+.ds-balance__side.is-lead > b {
+  font-weight: 600;
+}
+.ds-balance > .cell-split {
+  height: 8px;
+}
+.ds-balance > .seg-bar {
+  height: 8px;
+}
+
 /* 单元格图(图表化 V4,DataColumn.bar):数在上,一根 4px 的细条在下,条和这一列一样宽。
    手机上表折成卡片,条和卡片里那一格一样宽。 */
 .cell-chart {

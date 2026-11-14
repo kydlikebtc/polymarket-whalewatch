@@ -19,7 +19,7 @@ import {
 //     (--ww-series-1、-2),不是涨跌。
 //   - ShareBar(V4):0–1 的份额或概率(灰),刻度固定;mid 在 50% 处留一道缺口。
 //   - SplitBar(V4):两边各占多少。outcome 是两个结果(身份色 1、2:第一个结果、第二个结果),
-//     trade 是买和卖(绿、红,和大单买卖柱同一个意思)。
+//     trade 是买和卖(绿、红,和大单买卖柱同一个意思)。mid(V26)在 50% 处加一道刻度。
 //   - SegmentBar(V20):一个整体分成几段(品类),每段一个系列色,不到 1 的部分留空。
 //
 // 金额条和正负条的 partial 是「只读到一部分,是下限」:画浅(PARTIAL_OPACITY),和图里一样。
@@ -111,16 +111,24 @@ export function SplitBar({
   a,
   b,
   tone = "outcome",
+  mid = false,
 }: {
   a: number | null | undefined;
   b: number | null | undefined;
   tone?: "outcome" | "trade";
+  /** 在 50% 处画一道比条高的刻度(分歧条:离对半有多远)。 */
+  mid?: boolean;
 }) {
   const p = splitParts(a, b);
   if (!p) return null;
   // 两段之间留 2px 的缝(卡片底色):按比例分的是去掉缝以后的长度。
   return (
-    <span className="cell-split" data-tone={tone} aria-hidden>
+    <span
+      className="cell-split"
+      data-tone={tone}
+      data-mid={mid ? "1" : undefined}
+      aria-hidden
+    >
       {p.a > 0 ? (
         <span className="cell-split__a" style={{ flexGrow: p.a }} />
       ) : null}

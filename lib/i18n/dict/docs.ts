@@ -1153,4 +1153,6 @@ export const DICT_DOCS: Record<string, string> = {
     "Below the position map, “Smart-money exposure by category” draws the daily holdings archive as a stacked area by category, showing how crowded smart-money positions move between categories.",
   "敞口图右上角切「金额」或「占比」；悬停、点按或用方向键看某一天每个品类多少。":
     "Switch the exposure chart between “Amount” and “Share” at its top right; hover, tap or use the arrow keys to read each category on a day.",
+  "分歧标签里每行一根分歧条：中间的刻度是 50%，蓝的一段是第一个结果、橙的是第二个，分界离刻度越远，聪明钱越偏向一边。":
+    "On the Disagreement tab each row has a divergence bar: the tick in the middle is 50%, blue is the first outcome and orange the second, and the further the split sits from the tick, the more smart money leans one way.",
 };
