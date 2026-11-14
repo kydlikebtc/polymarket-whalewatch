@@ -436,6 +436,10 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   (one series, so no identity colours), whiskers for the clustered 95% interval and an amber ring on a significant
   band, the same ring the tail-yield curve uses for "look at this". The plot stops at 620px wide so the diagonal stays
   close to 45°; the space beside it lists the significant bands in words.
+- **Both sides and concentration on the market card** (`app/market/[conditionId]/HolderConcentration.tsx`, item
+  V10) uses `SplitBar` at 10px for the two outcomes (identity colours, the same as the table bars) and a `TimePanes`
+  line pane whose slots are ranks, not time: tick labels are rank numbers and the legend note says "横轴是名次". No end
+  labels, because every line ends at 100%; the legend carries the top-10 reading instead.
 - **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it

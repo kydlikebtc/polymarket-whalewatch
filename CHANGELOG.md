@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Both sides and concentration on the market card (「两边对比和集中度」)
+
+Item V10 of the charting plan, the first of phase 5.
+
+- **Section 03 持仓透视 gets a block above the cost distribution**, read from the same holders list (no extra upstream
+  call). Two split bars compare the two outcomes' top-100 value and shares, in the outcomes' identity colours. Value is
+  at each side's own price, so the cheaper side is worth less for the same shares; both sides have the same total
+  shares, so the side whose top 100 hold more shares is the side whose shares sit in fewer hands. Holders with no
+  price are counted under the bars, not in the value.
+- Beside them, one line per side adds shares up by rank: the reading at rank k is the share of that side's listed
+  shares held by its top k, and the legend gives the top-10 reading (or says the list is shorter). Hover, tap or the
+  arrow keys read a rank. With only one side on the list the comparison is left out and the line takes the row.
+  Settled markets are not drawn, as with the cost distribution.
+- Display only: `app/market/[conditionId]/holderConcentration.ts` (tested) and `HolderConcentration.tsx`; no route or
+  contract change.
+
 ### 2026-11-14 — Calibration curve on /calibration (「校准曲线」)
 
 Item V29 of the charting plan.

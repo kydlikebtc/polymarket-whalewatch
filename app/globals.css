@@ -6919,3 +6919,80 @@ button.heat__group-head:focus-visible {
     padding: 0 var(--s-4) var(--s-4);
   }
 }
+
+/* 市场卡 03 持仓透视的「两边对比和集中度」(图表化 V10,app/market/[conditionId]/HolderConcentration.tsx):
+   卡内 KPI 和成本分布之间,标题行借 .mc-cost__head。桌面上左边两根对比条、右边集中度线,
+   中间一道竖线;窄屏上下叠。对比条借 .cell-split(身份色),这里加粗到 10px。 */
+.mc-conc {
+  border-bottom: 1px solid var(--ww-border);
+}
+.mc-conc__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.mc-conc__cmp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4) var(--s-3);
+  min-width: 0;
+}
+.mc-conc__curve {
+  min-width: 0;
+  padding-bottom: var(--s-2);
+  border-left: 1px solid var(--ww-border);
+}
+.mc-conc__row-name {
+  margin-bottom: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+}
+.mc-conc__ends {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  margin-bottom: 6px;
+  font-size: var(--t-sm);
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+.mc-conc__ends > span:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.mc-conc__ends .split-sw[data-side="1"] {
+  margin-right: 0;
+  margin-left: 6px;
+}
+.mc-conc__row > .cell-split {
+  height: 10px;
+}
+.mc-conc__grid[data-one="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mc-conc__grid[data-one="1"] > .mc-conc__curve {
+  border-left: 0;
+}
+.mc-conc__notes {
+  display: grid;
+  gap: var(--s-1);
+}
+.mc-conc__note {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  line-height: var(--lh-snug);
+}
+.mc-conc__chart > .lag-chart {
+  padding-top: var(--s-2);
+}
+@media (max-width: 760px) {
+  .mc-conc__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mc-conc__curve {
+    border-left: 0;
+    border-top: 1px solid var(--ww-border);
+  }
+}

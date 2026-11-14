@@ -530,4 +530,20 @@ export const DICT_MARKET: Record<string, string> = {
     "Too many alerts and accumulation crossings: only the latest {n} are marked.",
   "叠层（分歧轨迹、持仓、每天一读的未平仓量）没读出来，这里没画。":
     "The overlays (split track, holdings, daily open interest) could not be read, so they are not drawn.",
+
+  // -------- 两边对比和集中度(图表化 V10,HolderConcentration.tsx)
+  两边对比和集中度: "Both sides and concentration",
+  "每边前 {n} 名；集中度是前 k 名占这一边名单份额的多少":
+    "Top {n} per side; concentration is the share of the side's listed shares held by the top k",
+  "{o} · 前 {k} 名占 {p}": "{o} · top {k} hold {p}",
+  "{o} · 名单只有 {n} 人": "{o} · only {n} on the list",
+  横轴是名次: "Across: rank",
+  "前 {k} 名": "Top {k}",
+  "名单只有 {n} 人": "only {n} listed",
+  "持有人集中度：每边按名次累加份额，读数是前几名占这一边名单份额的多少。用左右方向键逐个名次查看。":
+    "Holder concentration: shares added up by rank on each side; the reading is how much of the side's listed shares the top holders hold. Use the left and right arrow keys to step through the ranks.",
+  "市值按这一边的现价算，便宜的一边同样多的份额市值更少。两边的总份额一样多（两个结果的份额是成对铸出来的），所以哪一边前几名的份额多，那一边的份额就更多攥在这几个人手里。":
+    "Value is at each side's current price, so the cheaper side is worth less for the same shares. Both sides have the same total shares (the two outcomes are minted in pairs), so the side whose top holders hold more shares is the side whose shares sit more in those few hands.",
+  "没读到现价、市值里没算的：{n} 人。":
+    "Holders with no current price, left out of the value: {n}.",
 };
