@@ -1149,4 +1149,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The calibration curve above the table draws the same readings: a dot on the dashed line means that price level is priced right, above it is underpriced and below it overpriced; longer whiskers mean fewer samples, and an amber ring marks a band with a significant gap.",
   "持仓透视的成本分布上面，两根对比条比两边前 100 名的市值和份额，旁边的集中度线读的是前几名占这一边名单份额的多少；悬停、点按或用方向键看某个名次。":
     "Above the cost distribution in the holders view, two split bars compare the two sides' top-100 value and shares, and the concentration lines beside them read how much of each side's listed shares the top holders hold; hover, tap or use the arrow keys to read a rank.",
+  "仓位地图下面的「聪明钱敞口 · 按品类」把每天的持仓存档按品类画成堆叠面积，看聪明钱扎堆的仓在品类之间怎么挪。":
+    "Below the position map, “Smart-money exposure by category” draws the daily holdings archive as a stacked area by category, showing how crowded smart-money positions move between categories.",
+  "敞口图右上角切「金额」或「占比」；悬停、点按或用方向键看某一天每个品类多少。":
+    "Switch the exposure chart between “Amount” and “Share” at its top right; hover, tap or use the arrow keys to read each category on a day.",
 };

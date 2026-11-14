@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Smart-money exposure by category on /holdings (「聪明钱敞口 · 按品类」)
+
+Item V25 of the charting plan.
+
+- **/holdings gets a stacked-area panel below the position map**: the daily holdings archive (each UTC day's last
+  snapshot, market sides held by at least 2 pool wallets, kept 180 days) added up by the market's event category,
+  one cell per day. The 4 largest categories on the last day get a series colour each, from the bottom up; other
+  categories, markets without one and unknown events fold into a grey 「其他」. A 金额 / 占比 switch fills each day to
+  100%; a day without archive is a gap. It does not follow the filters, like the map above it.
+- The archive learned each row's event: the new `smart_positions_daily.event_slug` column is written with every
+  snapshot and filled once on upgrade from the tables that already map a market to its event (`smart_positions`,
+  `smart_position_moves`, `token_map`, `market_daily`; `backfillDailyEventSlugs`). Rows it cannot place stay NULL and
+  count as 其他. The reader is `lib/holdingsCatTrend.ts` (tested), cached per archive tip and served as `catTrend` in
+  `/api/holdings`. Display only: no signal, alert or record reads it.
+
 ### 2026-11-14 — 30-day P/L sparkline on /whales (「30 日走势」)
 
 Item V23 of the charting plan.

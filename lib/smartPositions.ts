@@ -8,6 +8,7 @@ import type {
   HoldingSettlement,
   SettlementOverview,
 } from "./holdingsSettlement";
+import type { HoldingsCatTrend } from "./holdingsCatTrend";
 import type { HoldingsMap } from "./holdingsMap";
 import {
   FRESH_DAYS,
@@ -648,6 +649,8 @@ export interface HoldingsResponse {
    * 这几个筛选走。
    */
   map: HoldingsMap;
+  /** 聪明钱敞口 · 按品类(图表化 V25,lib/holdingsCatTrend.ts):按天存档按品类加,不跟筛选走。 */
+  catTrend: HoldingsCatTrend;
   error?: string;
 }
 
@@ -844,8 +847,8 @@ const utcDay = (sec: number): string =>
 function writeDaily(db: DB, markets: HoldingMarket[], snapshotAt: number) {
   const day = utcDay(snapshotAt);
   const ins = db.prepare(
-    `INSERT OR REPLACE INTO smart_positions_daily (day, condition_id, outcome_index, outcome, title, wallets, value_usd, cost_usd, size, cur_price, first_entry_min, first_entry_max, hedged, snapshot_ts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO smart_positions_daily (day, condition_id, outcome_index, outcome, title, wallets, value_usd, cost_usd, size, cur_price, first_entry_min, first_entry_max, hedged, snapshot_ts, event_slug)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   db.transaction(() => {
     db.prepare("DELETE FROM smart_positions_daily WHERE day = ?").run(day);
@@ -867,6 +870,7 @@ function writeDaily(db: DB, markets: HoldingMarket[], snapshotAt: number) {
           s.firstEntryMax,
           m.hedged.length,
           snapshotAt,
+          m.eventSlug || null,
         );
       }
     }

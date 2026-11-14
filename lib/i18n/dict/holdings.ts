@@ -272,4 +272,19 @@ export const DICT_HOLDINGS: Record<string, string> = {
   "画了 {g} 个钱包的 {n} 个仓：快照里一共 {total} 个钱包有仓，按市值从大到小。":
     "{n} positions of {g} wallets drawn: {total} wallets hold positions in the snapshot, largest value first.",
   "这张快照里没有算了人头的仓。": "No position in this snapshot counts.",
+  // 聪明钱敞口 · 按品类(图表化 V25)
+  "聪明钱敞口 · 按品类": "Smart-money exposure · by category",
+  "本站每个 UTC 日存一份持仓快照（那天最后一张），只存至少 2 个池内钱包押着的市场的一边，留 180 天。这里把每天那一份的现值按市场所在事件的品类加起来：看的是聪明钱扎堆的那部分仓位在品类之间怎么挪，不是池子的全部敞口，只有一个钱包押着的仓不在里面。":
+    "This site keeps one holdings snapshot per UTC day (the day's last), and only the sides of markets that at least 2 pool wallets hold, for 180 days. Here each day's copy is added up by the category of the market's event: it shows how the crowded part of smart money's positions moves between categories, not the pool's whole exposure, since a position only one wallet holds is not in it.",
+  "最后一天现值最大的 4 个品类各占一层，从下往上由大到小，其余的品类、没有品类的和查不到事件的并成灰色的「其他」。「占比」把每一天堆满 100%，看的是分布，不是多少。那一天没有存档就断开。":
+    'The 4 categories with the most value on the last day get a layer each, largest at the bottom; the other categories, markets without one and those whose event is unknown fold into a grey "Other". "Share" fills each day to 100%, so it shows the split, not the amount. A day with no archive is a gap.',
+  "现值是那张快照里的市值（份额 × 当时的价），价格涨跌也会让面积变大变小，不一定是加仓减仓。和上面的仓位地图一样不跟筛选走。只是展示，不进信号与战绩。":
+    "Value is the market value in that snapshot (shares × the price then), so price moves also grow or shrink the area; it is not necessarily buying or selling. Like the position map above, it does not follow the filters. Display only; it does not feed signals or the record.",
+  "还没有按天的持仓存档：每天第一次快照之后就有第一格。":
+    "No daily holdings archive yet: the first day appears after the day's first snapshot.",
+  "按天存档从 {date} 起，{n} 天。": "Daily archive since {date}, {n} days.",
+  "{date} 合计 {v}": "{date} total {v}",
+  "聪明钱敞口按品类的堆叠面积，一天一格。用左右方向键逐格查看。":
+    "Stacked area of smart-money exposure by category, one cell per day. Use the left and right arrow keys to step through the days.",
+  那天没有存档: "No archive that day",
 };

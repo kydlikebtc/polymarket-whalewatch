@@ -51,6 +51,7 @@ import {
   parseChoiceParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import { CatTrendPanel } from "./CatTrendPanel";
 import { HoldingsMap } from "./HoldingsMap";
 import MovesSection from "./MovesSection";
 import PositionsSection from "./PositionsSection";
@@ -65,6 +66,8 @@ import { majorSideIndex } from "../../lib/settlementAlign";
 // ./SettlementMark,lib/holdingsSettlement)。「按仓位」视图(2026-11-11,G21,
 // ./PositionsSection,lib/positionsBoard)不加起来,一个仓一行。「按市场」视图最上面是聪明钱
 // 仓位地图(图表化 V24,./HoldingsMap,lib/holdingsMap):整张快照的方块树图,不跟筛选走。
+// 聪明钱敞口 · 按品类(图表化 V25,./CatTrendPanel,lib/holdingsCatTrend):按天存档按品类的堆叠
+// 面积,在地图下面,也不跟筛选走;还没有存档时不画。
 
 type TFn = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -674,6 +677,9 @@ export default function HoldingsPage() {
       ) : null}
 
       {data && snapshotAt != null ? <HoldingsMap map={data.map} /> : null}
+      {data?.catTrend && data.catTrend.days.length > 0 ? (
+        <CatTrendPanel trend={data.catTrend} />
+      ) : null}
 
       {!data ? (
         !error && (
