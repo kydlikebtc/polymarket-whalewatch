@@ -584,6 +584,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
     lead: "同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少；每一行都链回 Kalshi。",
     what: [
       "最上面四格：配上的事件和结果对、价差中位数、差 5¢ 以内的、差超过 10¢ 的。",
+      "两张图：价差最大的 15 对（每行两个点连一条线）和价差分布（按 Kalshi − Polymarket 每 1¢ 一格数有几对），都跟着表的筛选走。",
       "价差表：一行一对结果，两边的中间价、Kalshi 减 Polymarket 的价差、两边的 24 小时成交、截止时间。",
     ],
     steps: [

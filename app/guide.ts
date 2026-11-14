@@ -366,6 +366,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tagline: "交易所行情里「各交易所价格对比」的对应物：同一件事在 Polymarket 和 Kalshi 上各是什么价、差多少。",
     what: [
       "最上面四格：配上的事件和结果对、两边价差的中位数（按绝对值）、差 5¢ 以内的有几对、差超过 10¢ 的有几对。",
+      "两张图：左边是筛完以后价差最大的 15 对，每行两个点（蓝的是 Polymarket、橙的是 Kalshi），连线越长差得越多；右边是价差分布，按 Kalshi − Polymarket 每 1¢ 一格数有几对，看两边是大体一致还是有一边整体更贵。两张图都跟着下面那张表的筛选走。",
       "价差表：一行一对结果，Polymarket 这一边（Yes/No 市场是 Yes，两个结果各有名字的市场是那个结果）对 Kalshi 一个市场的 Yes：两边的中间价、Kalshi 减 Polymarket 的价差、Polymarket 上事件和市场的 24 小时成交、Kalshi 的 24 小时成交和未平仓张数、截止时间。",
       "每一行都链回两边：事件名打开本站的事件页，结果名打开市场卡，「Kalshi：」那一行打开 Kalshi 上那个系列的页面。",
     ],

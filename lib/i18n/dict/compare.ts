@@ -111,4 +111,32 @@ export const DICT_COMPARE: Record<string, string> = {
     '"—" means no reading, not 0. "Indicative": that side has no bid or no ask, so the displayed price (Polymarket) or the last trade (Kalshi) is used, which is not a price you can trade at.',
   "Kalshi 的价格、成交和未平仓取自 Kalshi（kalshi.com）公开的行情接口，以 Kalshi 页面为准。":
     "Kalshi prices, volume and open interest come from Kalshi's (kalshi.com) public market-data API; Kalshi's own pages are authoritative.",
+  // 顶上两张图(图表化 V16)
+  "Polymarket {pm} · Kalshi {k} · 价差 {g}{ref}":
+    "Polymarket {pm} · Kalshi {k} · gap {g}{ref}",
+  "（有一边是参考价）": " (one side is indicative)",
+  "Kalshi 低 {c}¢ 以上": "Kalshi lower by more than {c}¢",
+  "Kalshi 高 {c}¢ 以上": "Kalshi higher by {c}¢ or more",
+  "持平，或 Kalshi 高不到 1¢": "Even, or Kalshi higher by under 1¢",
+  "Kalshi 低不到 1¢": "Kalshi lower by under 1¢",
+  "Kalshi 高 {a}–{b}¢": "Kalshi higher by {a}–{b}¢",
+  "Kalshi 低 {a}–{b}¢": "Kalshi lower by {a}–{b}¢",
+  "价差最大的 {n} 对": "{n} widest gaps",
+  "下面那张表筛完以后两边都有价的结果对里，价差（绝对值）最大的 {n} 对，一样大的按事件成交排。一行一对：蓝点是 Polymarket 这一边的中间价，橙点是 Kalshi 的，连线越长差得越多；右边是 Kalshi − Polymarket。":
+    "Of the outcome pairs priced on both sides after the table's filters below, the {n} with the widest gap (absolute value); ties go by event volume. One row per pair: the blue dot is the Polymarket side's midpoint, the orange dot is Kalshi's, and the longer the line the wider the gap; the number on the right is Kalshi − Polymarket.",
+  "差得最大的多半不是机会，而是两边说的不是同一件事（截止时间、结算口径、「至少」还是「恰好」），先去两边核对规则。带 * 的有一边没有买一或卖一，用的是参考价。点事件名打开 Polymarket 的市场卡。":
+    'The widest gaps are usually not opportunities but two sides asking different questions (deadline, settlement source, "at least" versus "exactly"); check both sides\' rules first. Rows marked * have one side with no bid or no ask, so an indicative price is used. Click an event name to open its Polymarket market card.',
+  "* 有一边是参考价（没有买一或卖一），差出来的不一定能成交。":
+    "* One side is indicative (no bid or no ask), so the gap may not be tradable.",
+  "右边是 Kalshi − Polymarket": "Right column: Kalshi − Polymarket",
+  "价差最大的结果对：每行两个点，Polymarket 和 Kalshi 的中间价":
+    "Widest-gap outcome pairs: two dots per row, the Polymarket and Kalshi midpoints",
+  "没有两边都有价的结果对。": "No outcome pair is priced on both sides.",
+  价差分布: "Gap distribution",
+  "同一批两边都有价的结果对，按 Kalshi − Polymarket 每 1¢ 一格数有几对，差超过 {e}¢ 的两头各并成一格。柱子挤在 0 附近说明两边大体一致；偏向一边说明那一边整体更贵。价差走势要另存一张表，这一版没有。":
+    "The same outcome pairs priced on both sides, counted in 1¢ bins of Kalshi − Polymarket; gaps beyond {e}¢ are folded into one bin at each end. Bars bunched around 0 mean the two sides broadly agree; a lean to one side means that side is pricier overall. A gap trend would need a new stored table, so this version has none.",
+  "{n} 对两边都有价": "{n} pairs priced on both sides",
+  "价差分布：按 Kalshi − Polymarket 每 1¢ 一格数结果对。用左右方向键逐格查看。":
+    "Gap distribution: outcome pairs counted in 1¢ bins of Kalshi − Polymarket. Use the left and right arrow keys to step through the bins.",
+  结果对: "Outcome pairs",
 };

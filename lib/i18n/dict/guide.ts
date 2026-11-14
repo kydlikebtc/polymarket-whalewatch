@@ -873,6 +873,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The counterpart of an exchange data site's price comparison across exchanges: what the same question trades at on Polymarket and on Kalshi, and how far apart the two are.",
   "最上面四格：配上的事件和结果对、两边价差的中位数（按绝对值）、差 5¢ 以内的有几对、差超过 10¢ 的有几对。":
     "The four figures at the top: matched events and outcome pairs, the median gap between the two (by size), how many pairs are within 5¢ and how many are more than 10¢ apart.",
+  "两张图：左边是筛完以后价差最大的 15 对，每行两个点（蓝的是 Polymarket、橙的是 Kalshi），连线越长差得越多；右边是价差分布，按 Kalshi − Polymarket 每 1¢ 一格数有几对，看两边是大体一致还是有一边整体更贵。两张图都跟着下面那张表的筛选走。":
+    "Two charts: on the left, the 15 widest gaps after the filters, two dots per row (blue is Polymarket, orange is Kalshi), and the longer the line the wider the gap; on the right, the gap distribution, counting pairs in 1¢ bins of Kalshi − Polymarket, which shows whether the two sides broadly agree or one side is pricier overall. Both charts follow the filters of the table below.",
   "价差表：一行一对结果，Polymarket 这一边（Yes/No 市场是 Yes，两个结果各有名字的市场是那个结果）对 Kalshi 一个市场的 Yes：两边的中间价、Kalshi 减 Polymarket 的价差、Polymarket 上事件和市场的 24 小时成交、Kalshi 的 24 小时成交和未平仓张数、截止时间。":
     "The gap table: one row per outcome pair, a Polymarket side (Yes for a Yes/No market, that outcome for a market with two named outcomes) against the Yes of one Kalshi market: both midpoints, the gap (Kalshi minus Polymarket), the 24-hour volume of the event and the market on Polymarket, Kalshi's 24-hour volume and open contracts, and the end time.",
   "每一行都链回两边：事件名打开本站的事件页，结果名打开市场卡，「Kalshi：」那一行打开 Kalshi 上那个系列的页面。":

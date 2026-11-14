@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Widest gaps and the gap distribution on /compare (「价差最大的 15 对」「价差分布」)
+
+Item V16 of the charting plan.
+
+- **/compare gets two charts between the figures and the table**, both following the table's filters (gap tier,
+  both sides quoted, category, watchlist). On the left, the 15 outcome pairs with the widest gap (absolute value; ties
+  by event volume) as a dumbbell: one row per pair, a blue dot for the Polymarket midpoint and an orange one for
+  Kalshi's on a fixed 0–100¢ axis, Kalshi − Polymarket on the right, rows with an indicative price marked `*`, and
+  the event name opens the market card. On the right, the gap distribution: pairs counted in 1¢ bins of
+  Kalshi − Polymarket from −10¢ to +10¢, with everything beyond folded into one bin at each end; hover, tap or the
+  arrow keys read one bin. Readings in `app/compare/compareCharts.ts` (tested).
+- Display only, from the same board the table reads: no new route, table or upstream call. A gap trend would need a
+  new stored table and is not built.
+
 ### 2026-11-14 — Order book depth on the market card (「10 盘口深度」)
 
 Item V11 of the charting plan.
