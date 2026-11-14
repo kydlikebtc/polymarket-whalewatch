@@ -440,6 +440,12 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   V10) uses `SplitBar` at 10px for the two outcomes (identity colours, the same as the table bars) and a `TimePanes`
   line pane whose slots are ranks, not time: tick labels are rank numbers and the legend note says "横轴是名次". No end
   labels, because every line ends at 100%; the legend carries the top-10 reading instead.
+- **`DepthChart`** (`DepthChart.tsx`, geometry in `depthGeometry.ts`, item V11) is an order book depth chart: price
+  across in cents, cumulative resting order value up from zero. Bids are a step line in the up colour going left from
+  the best bid, asks a step line in the down colour going right from the best ask (buy and sell, as in the large-trade
+  bars), each over a 14% area of its own colour. The spread is a sunken grey band with its width written above it and
+  the midpoint dashed. Both steps start at zero at the best price, so the first vertical is the best level itself.
+  The tooltip sits inside the plot, under its top edge, so it never covers the tools above.
 - **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it
