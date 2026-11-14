@@ -163,3 +163,39 @@ export function columnScale(
   }
   return m;
 }
+
+export interface RateBarGeom {
+  /** 条的长度(0–100 的百分数)。 */
+  width: number;
+  /** 须线(区间)从哪到哪;没给区间是 null。 */
+  lo: number | null;
+  hi: number | null;
+  /** 基准那道短竖线在哪;没给是 null。 */
+  mark: number | null;
+}
+
+/**
+ * 比率条(图表化 V28:命中率):读数是 0–1 的比率,刻度固定在 0–100%,条从 0 画起(条长就是
+ * 比率,不截轴);须线是区间,短竖线是基准。没读数是 null。超出 0–1 的夹回去。
+ */
+export function rateBar(r: {
+  value: number | null | undefined;
+  lo?: number | null;
+  hi?: number | null;
+  mark?: number | null;
+}): RateBarGeom | null {
+  if (r.value == null || !Number.isFinite(r.value)) return null;
+  const at = (v: number | null | undefined): number | null =>
+    v == null || !Number.isFinite(v)
+      ? null
+      : pct1(Math.max(0, Math.min(1, v)) * 100);
+  const lo = at(r.lo);
+  const hi = at(r.hi);
+  const ci = lo != null && hi != null && hi >= lo;
+  return {
+    width: at(r.value) ?? 0,
+    lo: ci ? lo : null,
+    hi: ci ? hi : null,
+    mark: at(r.mark),
+  };
+}

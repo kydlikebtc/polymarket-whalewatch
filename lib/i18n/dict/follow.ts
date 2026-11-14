@@ -470,4 +470,42 @@ export const DICT_FOLLOW: Record<string, string> = {
   "结算净值、ROI、胜率等战绩列要等第一笔仓位结算后才有数，届时这里自动换成完整对比表。":
     "Record columns such as settled equity, ROI and win rate fill in once the first position settles; this view then switches to the full comparison table automatically.",
   "纸面模拟 · 不含执行成本": "Paper simulation · no execution costs",
+
+  // /record 战绩曲线(图表化 V28)
+  每档累计纸面盈亏: "Cumulative paper P&L by tier",
+  时间范围: "Time range",
+  "只算经信号通道公开发出过、已经结算的信号，和下面各档的卡片同一个准入。每条信号按 $100 算：盈亏 = 纸面盈亏 ÷ 开仓金额 × $100。各档开仓金额不一样，这样线的形状只看信号本身；所以它和卡片里按纸面金额加起来的「纸面盈亏」不是一个数。不含真实执行成本。":
+    "Only signals published through the signal channel that have settled, the same admission as the tier cards below. Each signal counts as $100: P&L = paper P&L ÷ position size × $100. Tiers open different sizes, so this keeps the shape of a line about the signals alone; it is therefore not the same number as the cards’ “Paper P&L”, which adds up paper dollars. No real execution costs.",
+  "线只在有信号结算的那天动（按结算那天，UTC）；近 90 天从左边的 0 起算，看的是这 90 天里挣了多少。条数最多的 4 档有颜色，其余灰。":
+    "A line moves only on days a signal settles (by settlement day, UTC); the 90-day view starts from 0 at the left edge, so it shows what those 90 days made. The 4 tiers with the most signals get colors, the rest are grey.",
+  "下面是挑中那一档每个结算月的命中率：结算的信号里中了几条（平局不算）。短竖线是同一批信号按入场价算出来市场预期该中几成（基准），过了基准才算比市场看得准；落在基准附近说明和市场差不多。不到 {n} 条的月份和还没过完的本月画浅。":
+    "Below is the picked tier’s hit rate per settlement month: how many settled signals won (pushes excluded). The short tick is the share the market expected to win at those entry prices (the benchmark); only beating it means calling things better than the market, and sitting near it means doing about as well as the market. Months with fewer than {n} signals and the unfinished current month are drawn faint.",
+  "各档分开看，没有合计：同一市场常被多档重叠开仓，战绩不可跨档相加。只是展示，不是投资建议。":
+    "Tiers are shown separately with no total: several tiers often open the same market, so records cannot be added across tiers. Display only, not investment advice.",
+  "累计纸面盈亏（每条 $100）": "Cumulative paper P&L ($100 per signal)",
+  还没过完: "In progress",
+  "{rate} · 基准 {bench} · {n} 条": "{rate} · benchmark {bench} · {n}",
+  "{month}：命中率 {rate}，基准 {bench}，{n} 条":
+    "{month}: hit rate {rate}, benchmark {bench}, {n} signals",
+  "每条信号按 $100 算，不含真实执行成本；各档分开，不可相加。":
+    "$100 per signal, no real execution costs; tiers are separate and cannot be added up.",
+  "有 {n} 条已结算的信号缺纸面盈亏或开仓金额，没画进线里。":
+    "{n} settled signals lack paper P&L or position size and are left out of the lines.",
+  各档这段时间的累计: "Each tier’s total over this range",
+  "点一下把这一档挑出来，下面换成它的每月命中率；再点一下还原":
+    "Click to pick this tier and show its monthly hit rate below; click again to reset",
+  "各档已结算信号的累计纸面盈亏，每条按 $100 算，一天一格。用左右方向键逐天查看。":
+    "Cumulative paper P&L of each tier’s settled signals at $100 per signal, one slot per day. Use the left and right arrow keys to step through days.",
+  "（今天还没过完）": " (today, in progress)",
+  "（当天结算 {n} 条）": " ({n} settled that day)",
+  "近 90 天没有已结算的公开信号，切到「全部」看更早的。":
+    "No published signals settled in the last 90 days; switch to “All” for earlier ones.",
+  "还没有已结算的公开信号。": "No published signals have settled yet.",
+  "{name} · 每月命中率": "{name} · monthly hit rate",
+  "短竖线 = 基准（市场预期）": "Tick = benchmark (market expectation)",
+  "{name}每个结算月的命中率和基准":
+    "{name}: hit rate and benchmark per settlement month",
+  "这一档在这段时间里没有能评的结算。":
+    "This tier has no gradeable settlements in this range.",
+  "{n} 条信号": "{n} signals",
 };

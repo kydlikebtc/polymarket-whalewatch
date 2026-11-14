@@ -1137,4 +1137,10 @@ export const DICT_DOCS: Record<string, string> = {
   // 全站未平仓量按品类(图表化 V17,2026-11-13)
   "「全站未平仓量 · 按品类」：行情快照里的事件按品类堆起来的未平仓量，前 4 个品类各一层、其余灰色，可以切成占比看分布怎么变。":
     "“Site-wide open interest by category”: the open interest of the events in the market snapshot, stacked by category, with a layer for each of the top 4 and grey for the rest; switch to share to see how the split changes.",
+
+  // 图表化 V28
+  "命中率条把上面的汇总按告警类型拆开：三档各一根条，须线是 95% 区间，虚线是 50%。":
+    "Hit-rate bars split the summary above by alert type: one bar per horizon, whiskers are 95% intervals, the dashed line is 50%.",
+  "最上面的战绩曲线：每档一条线，是已结算信号按每条 $100 算的累计纸面盈亏；点左边一档，下面换成它每个月的命中率和市场预期。":
+    "The record curve at the top: one line per tier, the cumulative paper P&L of settled signals at $100 each; click a tier on the left and the bars below show its monthly hit rate against the market expectation.",
 };

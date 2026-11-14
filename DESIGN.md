@@ -419,6 +419,18 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   a value above zero is at least 3px long. Bars go on a table's headline columns only (size, net flow, profit and
   loss, the two sides), never on every number. A table with two-part bars puts a key under it (`SplitKey`: a
   sentence and one swatch per side) or a swatch before each side (`SplitSwatch`).
+- **`RateBars`** (`RateBars.tsx`, geometry `rateBar` in `barGeometry.ts`, charting item V28) draws rates such as hit
+  rates: one row per group (a month, an alert type) with one or more grey bars on a fixed 0–100% scale, always from
+  zero so a bar's length is the rate. A whisker is the 95% interval, a short dark tick is the benchmark (the market's
+  own expectation), and an optional dashed line runs down the whole column (50% for direction hits). Bars inside a
+  group differ by shade only (light to dark for 10 minutes, 1 hour, 24 hours), never by series colour; a small sample
+  is drawn faint and says so in words. The text column on the right has one width for the axis and every row, so
+  the tracks line up; on a phone the group name takes its own line.
+- **The record curve on `/record`** (`app/record/RecordCurve.tsx`, model in `recordCurveView.ts`, item V28) is a
+  `TimePanes` line per tier with the event page's legend-and-picker list on the left. Lines start at 0 on the left
+  edge of the range, so the 90-day view shows what those 90 days made; colours follow the all-time signal count,
+  so changing the range never repaints a tier. The monthly `RateBars` below belong to the picked tier only: the page
+  never adds tiers together.
 - **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it

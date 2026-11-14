@@ -31,6 +31,7 @@ import {
   clusteredInterval,
   type OutcomeStat,
 } from "../../lib/outcomeStats";
+import { AlertHitRates } from "./AlertHitRates";
 
 type AlertView = {
   id: number;
@@ -667,6 +668,15 @@ export default function Page() {
             <StatLine label={t("已结算胜率")} stat={summary.settled} />
           </div>
         </div>
+      ) : null}
+
+      {/* 告警命中率条(图表化 V28):上面那条的三档方向命中按类型拆开画。 */}
+      {hasStats ? (
+        <AlertHitRates
+          alerts={data.alerts}
+          outcomes={outcomes}
+          typeName={TYPE_NAME}
+        />
       ) : null}
 
       {/* 主卡 —— 卡内：标题条 → 表头 → 行 → 灰底等待态。

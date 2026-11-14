@@ -49,7 +49,7 @@ export interface SignalRecord {
 
 const WINDOW_DAYS = 30;
 // Below this, any inference is numerology — show the raw tally, labeled.
-const MIN_RECORD_SAMPLE = 5;
+export const MIN_RECORD_SAMPLE = 5;
 // |excess| beyond this many SDs is reported as clearing the noise floor.
 const SIGNIFICANCE_SD = 2;
 

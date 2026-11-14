@@ -905,4 +905,10 @@ export const DICT_GUIDE: Record<string, string> = {
     "“Site-wide open interest by category”: a stacked area chart. Every hour this site adds up the open interest of the events behind the market snapshot (the 1,000 most traded markets) by category; the 4 largest categories get a layer each, the rest form the grey “Other”, and each layer is named at the right end. It can switch to share (every cell stacked to 100%) and has the same ranges as “Site-wide trend”.",
   "按品类那张图一个事件只算一次、按事件的品类归，只覆盖进过行情快照的事件，所以几层加起来比全站读数少，图下写着最近一个整点占全站多少；它是全站的分布，不跟筛选条走。":
     "The by-category chart counts each event once, under the event's category, and covers only events in the market snapshot, so the layers add up to less than the site-wide reading; the note under the chart says how much of it the latest hour covered. It is the site-wide split and does not follow the filter bar.",
+
+  // 图表化 V28
+  "命中率条：上面那条汇总按告警类型拆开画，10 分钟、1 小时、24 小时三档各一根灰条（由浅到深），须线是按市场聚簇的 95% 区间，整列对着 50% 的虚线；不到 10 个市场的画浅。":
+    "Hit-rate bars: the summary above split by alert type, one grey bar each for 10 minutes, 1 hour and 24 hours (light to dark); whiskers are 95% intervals clustered by market, against a dashed 50% line; bars resting on fewer than 10 markets are drawn faint.",
+  "战绩曲线（页面最上面）：每档一条线，是已结算信号按每条 $100 算的累计纸面盈亏，看近 90 天或全部；点左边一档把它挑出来，下面换成它每个结算月的命中率，短竖线是同一批信号按入场价算出的市场预期。各档分开画，没有合计。":
+    "Record curve (top of the page): one line per tier, the cumulative paper P&L of settled signals at $100 each, over 90 days or all time; click a tier on the left to pick it and the bars below switch to its hit rate per settlement month, with a tick for the market expectation at those entry prices. Tiers are drawn separately with no total.",
 };
