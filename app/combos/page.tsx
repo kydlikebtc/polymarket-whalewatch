@@ -30,6 +30,7 @@ import {
   type ComboStatusFilter,
 } from "../../lib/comboRules";
 import { useLang } from "../i18n";
+import { ComboDailyPanel } from "./ComboDailyPanel";
 import {
   CaveatChip,
   CopyButton,
@@ -1088,6 +1089,11 @@ export default function CombosPage() {
             </div>
           </StatCard>
         </section>
+      ) : null}
+
+      {/* 每天的买入笔数和金额(图表化 V27):收录的全部,和上面的指标条一样不跟筛选走。 */}
+      {data?.daily && run ? (
+        <ComboDailyPanel daily={data.daily} minUsd={DEFAULT_MIN} />
       ) : null}
 
       <div className="filter-bar filter-bar--groups">

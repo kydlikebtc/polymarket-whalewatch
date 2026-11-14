@@ -273,6 +273,76 @@ export function readAccumPushes(
   return { days, total, byTier, pushes };
 }
 
+/** 过档时间轴(图表化 V27)上的一个泡泡:一条记下的过档,只留画图和提示框要的几样。 */
+export interface AccumTimelinePoint {
+  id: number;
+  createdAt: number;
+  wallet: string;
+  walletStatus: PoolStatus;
+  conditionId: string;
+  title: string | null;
+  outcome: string | null;
+  tierUsd: number;
+  exposureUsd: number;
+  buyCount: number;
+}
+
+/** 时间轴最多画几个泡泡(按记下时刻取最新的这么多)。 */
+export const ACCUM_TIMELINE_CAP = 1_000;
+
+/**
+ * /accumulation「引擎推过的过档」那张卡上的时间轴(图表化 V27,2026-11-14):近 days 天记下的
+ * 每一条过档,不像下面的表只给最新 50 条。超过 cap 条只给最新的 cap 条,truncated 为 true。
+ * 按记下时刻从旧到新。只读 accum_alerts,零上游;研究读数,不是信号。
+ */
+export function readAccumTimeline(
+  db: DB,
+  nowSec: number,
+  opts: { days?: number; cap?: number } = {},
+): { points: AccumTimelinePoint[]; truncated: boolean } {
+  const days = opts.days ?? 7;
+  const cap = opts.cap ?? ACCUM_TIMELINE_CAP;
+  const rows = db
+    .prepare(
+      `SELECT id, created_at, wallet, wallet_status, condition_id, title, outcome,
+              tier_usd, exposure_usd, buy_count
+         FROM accum_alerts
+        WHERE created_at >= ?
+        ORDER BY created_at DESC, id DESC LIMIT ?`,
+    )
+    .all(nowSec - days * 86_400, cap + 1) as {
+    id: number;
+    created_at: number;
+    wallet: string;
+    wallet_status: string | null;
+    condition_id: string;
+    title: string | null;
+    outcome: string | null;
+    tier_usd: number;
+    exposure_usd: number;
+    buy_count: number;
+  }[];
+  const truncated = rows.length > cap;
+  const points = rows
+    .slice(0, cap)
+    .reverse()
+    .map((r) => ({
+      id: r.id,
+      createdAt: r.created_at,
+      wallet: r.wallet,
+      walletStatus: (r.wallet_status && STATUSES.has(r.wallet_status)
+        ? r.wallet_status
+        : "none") as PoolStatus,
+      conditionId: r.condition_id,
+      title: r.title,
+      outcome: r.outcome,
+      tierUsd: r.tier_usd,
+      exposureUsd: r.exposure_usd,
+      buyCount: r.buy_count,
+    }));
+  return { points, truncated };
+}
+
 /** 删掉超过 keepDays 的行;返回删了几行。 */
 export function pruneAccumAlerts(db: DB, nowSec: number): number {
   return db

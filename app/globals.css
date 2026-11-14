@@ -3037,6 +3037,21 @@ tr:hover .copy-btn,
   line-height: var(--lh-snug);
 }
 
+/* 拆单累计页的过档时间轴(图表化 V27,app/accumulation/AccumTimeline.tsx):「引擎推过的过档」
+   那张卡上面一张面板;标题条右边那句和提示框里的市场名借大单气泡带的样式。 */
+.accum-timeline {
+  margin-top: var(--s-4);
+}
+
+/* 组合单雷达的「每天的组合单买入」(图表化 V27,app/combos/ComboDailyPanel.tsx):指标条和筛选条
+   之间一张面板,两格柱子。 */
+.combo-daily {
+  margin-bottom: var(--s-5);
+}
+.combo-daily .lag-chart {
+  padding-bottom: var(--s-2);
+}
+
 /* 未平仓量页的「全站未平仓量 · 按品类」(图表化 V17,app/oi/CatStackPanel.tsx):标题条右边两组
    切换(金额 / 占比、区间),窄屏折到下一行。提示框里每行前面一小块层的颜色。 */
 .oi-cat-stack {

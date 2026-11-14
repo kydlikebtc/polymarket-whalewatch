@@ -150,4 +150,21 @@ export const DICT_ACCUMULATION: Record<string, string> = {
     "Every 5 minutes the engine reads the last 6 hours of fills of $2k or more. When one wallet has made at least {b} buys of the same outcome in the same market, each under {c}, and its retained cost crosses one of the {tiers} tiers, it records one line and pushes it to the Telegram targets that turned on Split-buy accumulation and to personal rules that subscribe to it. The same wallet, market and outcome is recorded again within {h} hours only when it reaches a higher tier; suspected hedges, suspected market making and wallets that have traded 1,000 or more markets are left out. At most {cap} are pushed one by one in a round; the rest go into one summary.",
   "这是研究读数，不是信号：不进战绩，攒满 30 天前向记录再决定进不进 /record。上面的榜按你的筛选现算，这里是引擎当时记下的，两边数字不一定一样。":
     "This is a research reading, not a signal: it is not part of the record, and whether it enters /record will be decided after 30 days of forward records. The board above is computed now from your filters; this is what the engine recorded at the time, so the numbers need not match.",
+  "留存成本（对数）": "Retained cost (log)",
+  "一个泡泡是引擎记下的一条过档：横轴是记下的时刻（日期按 UTC），纵轴是那一刻的留存成本，按对数画；$25K、$50K、$100K、$250K 四道横线就是四档，泡泡落在哪两道线之间就是过了哪一档。面积和留存成本成正比，刻度固定，{ref} 画最大。":
+    "One bubble is one tier crossing the engine recorded: across is when it was recorded (dates in UTC), up is the retained cost at that moment on a log scale; the four lines at $25K, $50K, $100K and $250K are the four tiers, so the two lines a bubble sits between tell which tier it passed. Area is proportional to the retained cost on a fixed scale, with {ref} drawn largest.",
+  "颜色是记下那一刻这个钱包在本站的身份：白名单、池内（不在白名单）、发现页的候选，都不是的画灰。同一个钱包、市场、结果升档会再记一条，所以一串往上走的泡泡常常是同一个人在加。":
+    "Colour is the wallet's standing on this site when it was recorded: whitelist, in the pool (not whitelisted), a candidate from Discovery, and grey for none of these. The same wallet, market and outcome is recorded again when it moves up a tier, so a run of rising bubbles is often one wallet adding.",
+  "和下面的表是同一份记录：表只列最新 50 条，这里画近 {d} 天的全部。悬停、点按或用方向键看一条；点一下泡泡（手机上点两下）在新标签页打开市场卡。研究读数，不是信号，不进战绩。":
+    "Same record as the table below: the table lists only the latest 50, this draws all of the last {d} days. Hover, tap or use the arrow keys to read one; click a bubble (tap twice on a phone) to open its market card in a new tab. A research reading, not a signal, and not in the record.",
+  过档时间轴: "Tier crossings over time",
+  "近 {d} 天 {n} 条": "{n} in the last {d} days",
+  "太多了：只画了最新的 {n} 条，更早的没画。":
+    "Too many: only the latest {n} are drawn, older ones are not.",
+  "面积和留存成本成正比 · 点泡泡打开市场卡":
+    "Area is proportional to retained cost · click a bubble to open the market card",
+  "过档时间轴：近 {d} 天 {n} 条，横轴是记下的时刻，纵轴是留存成本（对数），面积和留存成本成正比。用左右方向键逐条查看，回车在新标签页打开市场卡。":
+    "Tier crossings over time: {n} in the last {d} days, across is when each was recorded, up is the retained cost (log), area proportional to it. Use the left and right arrow keys to step through them; Enter opens the market card in a new tab.",
+  "过 {tier} 档": "passed {tier}",
+  都不是: "None of these",
 };

@@ -2,7 +2,9 @@ import {
   ACCUM_RULES,
   ACCUM_TIERS,
   readAccumPushes,
+  readAccumTimeline,
   type AccumAlert,
+  type AccumTimelinePoint,
 } from "../../../../lib/accumAlerts";
 import { openDb } from "../../../../lib/db";
 
@@ -12,6 +14,8 @@ export const dynamic = "force-dynamic";
 // 拆单累计页的「引擎推过的」(第二轮 U12,2026-11-05)。只读本地 accum_alerts,**零上游**:
 // 引擎每轮在 consensus 循环的 6 小时窗口里看拆单买入,留存成本过了一档就记一行
 // (lib/accumAlerts.ts)。研究读数,不是信号,不进战绩;这里只把记下的行原样给页面。
+// timeline(图表化 V27,2026-11-14)是同样 7 天里全部的过档(最多 ACCUM_TIMELINE_CAP 条),
+// 给卡片上的气泡时间轴;pushes 还是最新 50 条给表。
 
 const DAYS = 7;
 const LIMIT = 50;
@@ -22,6 +26,10 @@ export interface AccumPushesResponse {
   total: number;
   byTier: Record<string, number>;
   pushes: AccumAlert[];
+  /** 同样 days 天里全部的过档,从旧到新(气泡时间轴)。 */
+  timeline: AccumTimelinePoint[];
+  /** timeline 超过上限、只给了最新的那些。 */
+  timelineTruncated: boolean;
   rules: {
     tiers: number[];
     minBuyCount: number;
@@ -48,9 +56,12 @@ export async function GET() {
   try {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
     const view = readAccumPushes(db, nowSec, { days: DAYS, limit: LIMIT });
+    const tl = readAccumTimeline(db, nowSec, { days: DAYS });
     const body: AccumPushesResponse = {
       updatedAt: nowSec,
       ...view,
+      timeline: tl.points,
+      timelineTruncated: tl.truncated,
       rules: RULES,
     };
     return Response.json(body, {
@@ -67,6 +78,8 @@ export async function GET() {
       total: 0,
       byTier: {},
       pushes: [],
+      timeline: [],
+      timelineTruncated: false,
       rules: RULES,
       error: "accumulation pushes unavailable",
     };

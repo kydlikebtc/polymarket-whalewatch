@@ -11,6 +11,7 @@ import {
   COMBO_VIEW_DAYS,
   type ComboStatusFilter,
 } from "./comboRules";
+import type { ComboDaily } from "./comboDaily";
 import type { ComboRecord } from "./comboRecord";
 import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
@@ -1435,6 +1436,8 @@ export interface ComboResponse {
   pendingLegs: number;
   /** 结算战绩(lib/comboRecord.ts):收录的全部组合单,不受筛选影响。 */
   record: ComboRecord;
+  /** 每天的买入笔数和金额(lib/comboDaily.ts,图表化 V27):收录的全部,不受筛选影响。 */
+  daily: ComboDaily;
   error?: string;
 }
 
