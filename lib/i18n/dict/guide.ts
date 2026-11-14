@@ -929,4 +929,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "Above “Tier crossings the engine recorded”, the tier timeline draws every crossing recorded in the last 7 days as a bubble: across is when it was recorded, up is the retained cost (log, the four lines are the four tiers), and colour is the wallet's standing on this site (whitelist, pool, candidate, none); click a bubble to open the market card in a new tab.",
   "指标条下面「每天的组合单买入」两格柱子：每个 UTC 日收到几笔、多少钱，最多 90 天，不跟筛选走；第一天和今天只收了一部分，画浅。":
     "Below the stat strip, “Combo buys per day” has two bar panes: how many fills and how much money came in each UTC day, up to 90 days, not following the filters; the first day and today are only partly collected and drawn lighter.",
+  "三张小图：盈亏拆解里的瀑布图（每一项从上一项的终点接着画，加绿减红，两个小计和全口径灰色从 0 画起）；当前持仓表上面的方块树图（面积是市值，颜色是浮盈亏 %，和持仓榜的仓位地图同一把尺）；专攻类别一根分段条（前 4 个品类各一色，其余并成灰色的「其他」）。":
+    "Three small charts: a waterfall in the P/L breakdown (each item starts where the last one ended, green adds and red subtracts, the two subtotals and the all-in total are grey from 0); a treemap above the current positions table (area is value, colour is unrealized P/L %, on the same scale as the holdings map); and one segmented bar for the focus categories (the top 4 get a colour each, the rest fold into a grey “Other”).",
 };

@@ -3052,6 +3052,104 @@ tr:hover .copy-btn,
   padding-bottom: var(--s-2);
 }
 
+/* 横着的瀑布图(图表化 V30,Bars.tsx Waterfall):名字、一条轨道、数三列;每一步从上一步的终点
+   接着画,加绿减红,合计灰色从 0 画起、那一行加粗、上面一道线。0 是一道竖线。窄屏名字占一行。 */
+.wf {
+  display: grid;
+  gap: 2px;
+}
+.wf__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) minmax(84px, auto);
+  align-items: center;
+  gap: var(--s-3);
+  padding: 4px 0;
+  font-size: var(--t-base);
+  line-height: var(--lh-snug);
+}
+.wf__row--total {
+  border-top: 1px solid var(--ww-border);
+  font-weight: 600;
+  padding-top: 6px;
+}
+.wf__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wf__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wf__track {
+  position: relative;
+  height: 14px;
+}
+.wf__zero {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--ww-text-muted);
+}
+.wf__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--ww-text-muted);
+}
+.wf__bar[data-sign="1"] {
+  background: var(--ww-up);
+}
+.wf__bar[data-sign="-1"] {
+  background: var(--ww-down);
+}
+.wf__bar[data-total="1"] {
+  background: var(--ww-text-muted);
+}
+@media (max-width: 480px) {
+  .wf__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--s-3);
+  }
+  .wf__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+/* 钱包档案的两张小图(图表化 V30,app/wallet/[address]/WalletCharts.tsx):「当前持仓」表上面的
+   方块树图(比热力图矮),「专攻类别」的分段条加图例。 */
+.wd-hold-map {
+  padding: var(--s-3) var(--s-4) var(--s-2);
+  border-bottom: 1px solid var(--ww-border);
+}
+.wd-hold-map .heat {
+  min-height: 240px;
+}
+.wd-hold-map__note {
+  margin-top: var(--s-2);
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  line-height: var(--lh-note);
+}
+@media (max-width: 640px) {
+  .wd-hold-map .heat {
+    min-height: 200px;
+  }
+}
+.wd-cat-bar {
+  display: grid;
+  gap: var(--s-3);
+}
+.wd-cat-bar > .seg-bar {
+  height: 12px;
+}
+.wd-cat-bar > .chart-legend {
+  padding: 0;
+}
+
 /* 未平仓量页的「全站未平仓量 · 按品类」(图表化 V17,app/oi/CatStackPanel.tsx):标题条右边两组
    切换(金额 / 占比、区间),窄屏折到下一行。提示框里每行前面一小块层的颜色。 */
 .oi-cat-stack {

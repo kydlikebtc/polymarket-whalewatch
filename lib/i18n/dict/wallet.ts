@@ -234,13 +234,11 @@ export const DICT_WALLET: Record<string, string> = {
   组合单已实现: "Realized, combos",
   "AMM 做市已实现": "Realized, AMM liquidity",
   持仓浮动: "Unrealized, open positions",
-  小计: "Subtotal",
   挂单返佣: "Maker rebates",
   吃单返佣: "Taker rebates",
   流动性奖励: "Liquidity rewards",
   持仓收益: "Holding yield",
   推荐收入: "Referral income",
-  "全口径盈亏 = 两项小计相加": "All-in P/L = both subtotals added",
   "手续费净支出 ${fees}，已经算在上面的买卖与持仓里{refund}。":
     "Net fees of ${fees} are already deducted in trading & positions above{refund}.",
   "（另有 ${r} 被退还）": " (another ${r} was refunded)",
@@ -309,4 +307,14 @@ export const DICT_WALLET: Record<string, string> = {
   "（记录从 {time} 起）": " (records start {time})",
   "在持仓页「变动」里看这个钱包近 {d} 天的全部变动":
     "See all of this wallet's moves from the last {d} days on the Holdings page (Moves)",
+  买卖与持仓小计: "Trading and positions subtotal",
+  返佣与奖励小计: "Rebates and rewards subtotal",
+  "买卖与持仓（已扣手续费）一项项加上去，再加返佣与奖励：绿的是加、红的是减，灰的是小计和合计，从 0 画起。":
+    "Trading and positions (after fees) added up item by item, then rebates and rewards: green adds, red subtracts, grey bars are the subtotals and the total, drawn from 0.",
+  "当前持仓的方块树图：面积是市值，颜色是浮盈亏百分比，点一块打开市场卡。":
+    "Treemap of current positions: area is value, colour is unrealized P/L %, click a tile to open the market card.",
+  "面积是市值，颜色是浮盈亏 %（绿赚红亏，±50% 封顶）；点一块打开市场卡。":
+    "Area is value, colour is unrealized P/L % (green gains, red losses, capped at ±50%); click a tile to open the market card.",
+  "只画了市值最大的 {n} 个，其余 {m} 个在下面的表里。":
+    "Only the {n} largest are drawn; the other {m} are in the table below.",
 };

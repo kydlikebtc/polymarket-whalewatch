@@ -8,6 +8,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useLang } from "../../i18n";
 import { InlineLoadError, StatCard, fmtSignedUsdCompact } from "../../ui";
 import type { WalletPnlView } from "../../../lib/walletPnl";
+import { Waterfall, type WaterfallItem } from "../../charts/Bars";
 
 type PnlResponse = WalletPnlView & { fetchedAt: number };
 type T = (zh: string, params?: Record<string, string | number>) => string;
@@ -248,74 +249,51 @@ function PnlChart({ d, t }: { d: PnlResponse; t: T }) {
 
 // ---------------------------------------------------------------- 拆解表
 
-function Row({
-  label,
-  v,
-  total,
-  hint,
-}: {
-  label: ReactNode;
-  v: number | null;
-  total?: boolean;
-  hint?: string;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        gap: "var(--s-3)",
-        padding: "6px 0",
-        borderTop: total ? "1px solid var(--ww-border)" : undefined,
-        fontWeight: total ? 600 : undefined,
-      }}
-      title={hint}
-    >
-      <span style={{ minWidth: 0 }}>{label}</span>
-      <Amount v={v} bold={total} />
-    </div>
-  );
-}
-
 function Breakdown({ d, t }: { d: PnlResponse; t: T }) {
   const l = d.latest;
   if (!l) return null;
+  // 瀑布图(图表化 V30):每一项从上一项的终点接着画,两个小计和全口径从 0 画起。AMM 做市
+  // 已实现只有非 0 才列(和原来的拆解表一样)。没有读数的项写「—」、不画条、不往下累。
+  const items: WaterfallItem[] = [
+    { key: "market", label: t("单个市场已实现"), value: l.realizedMarket },
+    { key: "combo", label: t("组合单已实现"), value: l.realizedCombo },
+    ...(l.realizedLp != null && l.realizedLp !== 0
+      ? [{ key: "lp", label: t("AMM 做市已实现"), value: l.realizedLp }]
+      : []),
+    { key: "unrealized", label: t("持仓浮动"), value: l.unrealized },
+    {
+      key: "position",
+      label: t("买卖与持仓小计"),
+      value: l.positionPnl,
+      total: true,
+    },
+    { key: "maker", label: t("挂单返佣"), value: l.makerRebate },
+    { key: "taker", label: t("吃单返佣"), value: l.takerRebate },
+    { key: "reward", label: t("流动性奖励"), value: l.rewardIncome },
+    { key: "yield", label: t("持仓收益"), value: l.yieldIncome },
+    { key: "referral", label: t("推荐收入"), value: l.referralIncome },
+    {
+      key: "income",
+      label: t("返佣与奖励小计"),
+      value: l.walletIncome,
+      total: true,
+    },
+    {
+      key: "economic",
+      label: t("全口径盈亏"),
+      value: l.economicPnl,
+      total: true,
+    },
+  ].map((it) => ({ ...it, text: <Amount v={it.value} bold={it.total} /> }));
   return (
     <div style={{ display: "grid", gap: "var(--s-2)" }}>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-            "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
-          gap: "var(--s-2) var(--s-6)",
-        }}
-      >
-        <div>
-          <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
-            {t("买卖与持仓（已扣手续费）")}
-          </div>
-          <Row label={t("单个市场已实现")} v={l.realizedMarket} />
-          <Row label={t("组合单已实现")} v={l.realizedCombo} />
-          {l.realizedLp != null && l.realizedLp !== 0 ? (
-            <Row label={t("AMM 做市已实现")} v={l.realizedLp} />
-          ) : null}
-          <Row label={t("持仓浮动")} v={l.unrealized} />
-          <Row label={t("小计")} v={l.positionPnl} total />
-        </div>
-        <div>
-          <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
-            {t("返佣与奖励")}
-          </div>
-          <Row label={t("挂单返佣")} v={l.makerRebate} />
-          <Row label={t("吃单返佣")} v={l.takerRebate} />
-          <Row label={t("流动性奖励")} v={l.rewardIncome} />
-          <Row label={t("持仓收益")} v={l.yieldIncome} />
-          <Row label={t("推荐收入")} v={l.referralIncome} />
-          <Row label={t("小计")} v={l.walletIncome} total />
-        </div>
+      <div className="ds-label">
+        {t(
+          "买卖与持仓（已扣手续费）一项项加上去，再加返佣与奖励：绿的是加、红的是减，灰的是小计和合计，从 0 画起。",
+        )}
       </div>
+      <Waterfall items={items} />
       <div>
-        <Row label={t("全口径盈亏 = 两项小计相加")} v={l.economicPnl} total />
         <div
           className="ds-hint"
           style={{

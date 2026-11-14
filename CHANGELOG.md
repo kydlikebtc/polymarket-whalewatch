@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — P/L waterfall, holdings treemap and category bar on the wallet dossier
+
+Item V30 of the charting plan, the last of the five phases.
+
+- **The P/L breakdown becomes a waterfall** (`Waterfall` in `app/charts/Bars.tsx`, geometry `waterfallRows` in
+  `barGeometry.ts`, tested): one row per item, each step starting where the last one ended (green adds, red
+  subtracts), the trading subtotal, the rebates-and-rewards subtotal and the all-in P/L as grey bars from zero, with
+  the exact amounts at the right. Items without a reading show 「—」 and draw nothing. It replaces the two columns of
+  rows; the fee and homepage-basis notes stay.
+- **A treemap above the current positions table**: one tile per position, area by current value, colour by unrealized
+  P/L % on the holdings map's scale (±50% cap); the largest 40 are drawn and the rest are counted. A tile opens the
+  market card.
+- **Focus categories become a segmented bar**: the top four categories in series colours, the rest folded into grey
+  「其他」, with a legend of names and shares (`app/wallet/[address]/walletCharts.ts`, tested).
+- Nothing new is requested: all three draw what the dossier already loads. Display only.
+
 ### 2026-11-14 — Tier timeline on /accumulation and daily combo bars on /combos (「过档时间轴」「每天的组合单买入」)
 
 Item V27 of the charting plan.
