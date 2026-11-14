@@ -6843,3 +6843,79 @@ button.heat__group-head:focus-visible {
 .al-hits__sw[data-shade="3"] {
   background: color-mix(in srgb, var(--ww-text) 52%, var(--ww-surface));
 }
+
+/* 市场校准的校准曲线(图表化 V29,app/calibration/CalibrationChart.tsx):筛选条和表之间一张
+   Panel。桌面上图在左(宽到 620px 为止,两根轴都是 0–100%,太宽对角线就躺平了),右边列出
+   显著偏离的带;窄屏上下叠。图和提示框借 .lag-chart、.lag-tip。 */
+.cal-curve {
+  margin-bottom: var(--s-4);
+}
+.cal-curve__body {
+  display: grid;
+  grid-template-columns: minmax(0, 620px) minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+.cal-curve .lag-chart {
+  padding-bottom: var(--s-3);
+}
+.cal-curve__side {
+  padding: var(--s-6) var(--s-4) var(--s-4) 0;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  line-height: var(--lh-snug);
+}
+.cal-curve__side-head {
+  margin-bottom: var(--s-3);
+  color: var(--ww-text);
+  font-weight: 600;
+}
+.cal-curve__none {
+  margin: 0;
+}
+.cal-curve__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-3);
+}
+.cal-curve__list > li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: start;
+}
+.cal-curve__list b {
+  color: var(--ww-text);
+  font-variant-numeric: tabular-nums;
+}
+.cal-curve__ring {
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 2px solid var(--ww-warn);
+}
+.cal-curve__gap,
+.cal-curve__sub {
+  font-variant-numeric: tabular-nums;
+}
+.cal-curve__sub {
+  margin-top: 2px;
+  color: var(--ww-text-faint);
+}
+.cal-curve__tip-head {
+  margin: 0 0 var(--s-1);
+  color: var(--ww-text);
+  font-weight: 600;
+}
+@media (max-width: 900px) {
+  .cal-curve__body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3);
+  }
+  .cal-curve__side {
+    padding: 0 var(--s-4) var(--s-4);
+  }
+}

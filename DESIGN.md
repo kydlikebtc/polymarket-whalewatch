@@ -431,6 +431,11 @@ handles hover. The rules below come from the 2026-11-13 charting plan (items V1 
   edge of the range, so the 90-day view shows what those 90 days made; colours follow the all-time signal count,
   so changing the range never repaints a tier. The monthly `RateBars` below belong to the picked tier only: the page
   never adds tiers together.
+- **The calibration curve on `/calibration`** (`app/calibration/CalibrationChart.tsx`, item V29) is a
+  `ScatterChart` with both axes fixed at 0–100% and the `diag` line, one dot per odds band in the first series colour
+  (one series, so no identity colours), whiskers for the clustered 95% interval and an amber ring on a significant
+  band, the same ring the tail-yield curve uses for "look at this". The plot stops at 620px wide so the diagonal stays
+  close to 45°; the space beside it lists the significant bands in words.
 - **`Gauge`** (`Gauge.tsx`, geometry in `gaugeGeometry.ts`) is a half circle for one 0–100 reading: a sunken track,
   a grey fill, a short needle in text color, the reading in large type at the center and the meaning of each end
   below it. It has no red, amber and green zones, because the reading is neither good nor bad. With no reading it

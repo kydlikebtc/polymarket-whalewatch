@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLang } from "../i18n";
 import { catLabel } from "../../lib/categoryLabel";
-import type { CalibrationBand, CalibrationReport } from "../../lib/calibration";
+import type { CalibrationReport } from "../../lib/calibration";
+import { CalibrationChart } from "./CalibrationChart";
+import { gapText, isSignificant, pct } from "./calibrationView";
 import {
   CaveatChip,
   LoadError,
@@ -17,22 +19,13 @@ import {
 // 隐含概率 vs 最终结算」,回答的是 Polymarket 价格本身准不准。选择偏差声明
 // 是本页的可信度底线(observations 不是随机抽样),砍谁不能砍它。
 
-const pct = (p: number): string => `${(p * 100).toFixed(1)}%`;
-
-// 偏差的带号写法:正号 +,负号用真减号 U+2212(不是 ASCII 连字符)——
-// 整列右对齐时两种符号宽度不同会看出参差。
-const gapText = (gap: number): string =>
-  `${gap >= 0 ? "+" : "−"}${pct(Math.abs(gap))}`;
+// 百分比、偏差的带号写法和「显著」的判据在 ./calibrationView.ts,表和上面的校准曲线
+// (图表化 V29)共用。
 
 // 涨绿跌红只留给真正有方向的数,±0.5 个百分点内记平推(1pp 就是 1¢,与全站
 // 的 ±0.5¢ 死区同一把尺)—— 把半个 ¢ 的噪声染成绿/红是在画方向。
 const gapTone = (gap: number): string =>
   Math.abs(gap) < 0.005 ? "faint" : gap > 0 ? "up" : "down";
-
-// 「显著」的唯一判据,与表下读法说明同一句话:隐含均值落在聚簇 95% 区间之外。
-// 纯展示派生,不改 lib/calibration 里的任何统计。
-const isSignificant = (b: CalibrationBand): boolean =>
-  b.implied < b.ciLo || b.implied > b.ciHi;
 
 export default function CalibrationPage() {
   const { t } = useLang();
@@ -151,6 +144,9 @@ export default function CalibrationPage() {
               {t("偏差 = 实际发生率 − 隐含均值")}
             </span>
           </div>
+
+          {/* 校准曲线(图表化 V29):下面这张表换成图,同一批带,跟着上面的分组走。 */}
+          <CalibrationChart bands={bands} />
 
           <div className="ds-table-wrap">
             <table className="ds-table">

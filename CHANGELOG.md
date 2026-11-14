@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Calibration curve on /calibration (「校准曲线」)
+
+Item V29 of the charting plan.
+
+- **/calibration draws its table as a calibration curve** above it: one dot per odds band, the band's mean implied
+  probability across and the realized rate up, a dashed y = x line for perfect calibration, a whisker for the 95%
+  interval clustered by market and dot area for the number of observations. A band whose implied mean falls outside
+  its interval (the table's 「显著」, same test) gets an amber ring and its name beside the dot, and the bands with a
+  significant gap are listed beside the chart (under it on a phone) with their readings. The chart follows the
+  page's 总体 / category switch. Hover, tap or the arrow keys read one band.
+- Display only: the same `/api/calibration` readings, no change to `lib/calibration.ts` or the contract. The table's
+  percent, gap and significance helpers moved to `app/calibration/calibrationView.ts` so table and chart share them.
+
 ### 2026-11-14 — Record curve on /record and hit-rate bars on /alerts (「每档累计纸面盈亏」「告警命中率」)
 
 Item V28 of the charting plan.

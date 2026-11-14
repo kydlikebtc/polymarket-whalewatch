@@ -911,4 +911,6 @@ export const DICT_GUIDE: Record<string, string> = {
     "Hit-rate bars: the summary above split by alert type, one grey bar each for 10 minutes, 1 hour and 24 hours (light to dark); whiskers are 95% intervals clustered by market, against a dashed 50% line; bars resting on fewer than 10 markets are drawn faint.",
   "战绩曲线（页面最上面）：每档一条线，是已结算信号按每条 $100 算的累计纸面盈亏，看近 90 天或全部；点左边一档把它挑出来，下面换成它每个结算月的命中率，短竖线是同一批信号按入场价算出的市场预期。各档分开画，没有合计。":
     "Record curve (top of the page): one line per tier, the cumulative paper P&L of settled signals at $100 each, over 90 days or all time; click a tier on the left to pick it and the bars below switch to its hit rate per settlement month, with a tick for the market expectation at those entry prices. Tiers are drawn separately with no total.",
+  "表上面一张校准曲线：每个赔率带一个点，横轴隐含概率、纵轴实际发生率，虚线是完全校准，须线是 95% 区间，面积是样本数，显著偏离的带描琥珀圈并在右边列出。":
+    "A calibration curve above the table: one dot per odds band, implied probability across and realized rate up, the dashed line is perfect calibration, whiskers are 95% intervals, area is the sample size; bands with a significant gap get an amber ring and are listed on the right.",
 };
