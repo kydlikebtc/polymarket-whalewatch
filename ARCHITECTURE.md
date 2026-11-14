@@ -1729,7 +1729,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
 - `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
 - `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
   positions cannot be read back upstream, and this is the history any later holdings signal would be
-  validated on.
+  validated on. Each row carries the market's `event_slug` (since 2026-11-14; older rows were filled once from
+  the local tables that know it, the rest stay NULL), which the /holdings exposure-by-category chart groups by.
 - `smart_position_moves` — the opens, adds, trims and exits found between hourly snapshots, kept 30 days.
   Each one is a diff against rows that the next snapshot replaces, so deleted moves cannot be recomputed.
   Display only: losing them empties the Moves view, not a published number.

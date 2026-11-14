@@ -919,4 +919,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Above the cost distribution in the holders view is a both-sides block: two split bars compare the two sides' top-100 value and shares (coloured by outcome), and beside them one line per side reads how much of that side's listed shares the top holders hold, with the top-10 reading in the legend.",
   "盘口深度：点一下读一次 CLOB 盘口（想看另一个结果再点一次），买单一条台阶往左、卖单一条往右，纵轴是从最优价往外累计的挂单金额，中间垫灰的是价差；看中间价左右 5¢、10¢ 或全部。只在点的那一刻读，不存，没有挂单墙的历史。":
     "Order book depth: one click reads the CLOB book once (click again for the other outcome); bids step out to the left and asks to the right, with resting order value added up outward from the best price, and the grey band is the spread; view 5¢ or 10¢ either side of the midpoint, or everything. It is read only at the moment you click and is not stored, so there is no history of order walls.",
+  "聪明钱敞口 · 按品类（仓位地图下面）：本站每个 UTC 日存一份持仓（那天最后一张快照里至少 2 个池内钱包押着的市场的一边，留 180 天），按事件的品类把现值加起来画成堆叠面积；最后一天最大的 4 个品类各一层，其余并成灰色的「其他」，右上角可以切成占比。":
+    "Smart-money exposure by category (below the position map): every UTC day the site keeps one copy of the holdings (the sides of markets held by at least 2 pool wallets in that day's last snapshot, kept 180 days), and this adds their current value up by event category as a stacked area; the 4 largest categories on the last day get a layer each and the rest fold into a grey “Other”. Switch it to shares at the top right.",
+  "按品类的敞口只数聪明钱扎堆的那部分仓（只有一个池内钱包押着的不在存档里），现值也跟着价格变：面积变大不一定是加仓。":
+    "Exposure by category only counts the positions smart money crowds into (a side held by a single pool wallet is not archived), and value moves with price: a growing area is not necessarily adding.",
 };

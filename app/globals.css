@@ -7093,3 +7093,12 @@ button.heat__group-head:focus-visible {
     min-width: 88px;
   }
 }
+
+/* 持仓榜的「聪明钱敞口 · 按品类」(图表化 V25,app/holdings/CatTrendPanel.tsx):仓位地图下面
+   一张 Panel,提示框借 .oi-cat-stack__tipname / __sw。 */
+.hd-cat-trend {
+  margin-bottom: var(--s-4);
+}
+.hd-cat-trend .lag-chart {
+  padding-bottom: var(--s-2);
+}

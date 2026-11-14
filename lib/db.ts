@@ -16,6 +16,34 @@ import { initializeSeriesSchema } from "./seriesSchema";
 export const ALERT_MARKET_EXPR =
   "lower(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.conditionId') END)";
 
+/**
+ * 给按天存档里还没有事件 slug 的行补上(加列那一次,见上)。一个 condition_id 在几张表里的
+ * slug 取哪个都一样(市场只属于一个事件),先放进一张带主键的临时表再一次更新,不做逐行子查询
+ * 扫大表。
+ */
+export function backfillDailyEventSlugs(db: Database.Database): void {
+  db.exec(`
+    CREATE TEMP TABLE IF NOT EXISTS _cid_event (condition_id TEXT PRIMARY KEY, event_slug TEXT NOT NULL);
+    DELETE FROM _cid_event;
+    INSERT OR IGNORE INTO _cid_event (condition_id, event_slug)
+      SELECT condition_id, event_slug FROM smart_positions
+       WHERE condition_id IS NOT NULL AND event_slug IS NOT NULL AND event_slug != '';
+    INSERT OR IGNORE INTO _cid_event (condition_id, event_slug)
+      SELECT condition_id, event_slug FROM smart_position_moves
+       WHERE condition_id IS NOT NULL AND event_slug IS NOT NULL AND event_slug != '';
+    INSERT OR IGNORE INTO _cid_event (condition_id, event_slug)
+      SELECT condition_id, event_slug FROM token_map
+       WHERE condition_id IS NOT NULL AND event_slug IS NOT NULL AND event_slug != '';
+    INSERT OR IGNORE INTO _cid_event (condition_id, event_slug)
+      SELECT condition_id, event_slug FROM market_daily
+       WHERE condition_id IS NOT NULL AND event_slug IS NOT NULL AND event_slug != '';
+    UPDATE smart_positions_daily
+       SET event_slug = (SELECT e.event_slug FROM _cid_event e WHERE e.condition_id = smart_positions_daily.condition_id)
+     WHERE event_slug IS NULL;
+    DROP TABLE _cid_event;
+  `);
+}
+
 export function openDb(path = "data.sqlite") {
   const db = new Database(path);
   db.pragma("journal_mode = WAL");
@@ -911,7 +939,7 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS smart_positions (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, size REAL NOT NULL, cost_usd REAL NOT NULL, cur_price REAL, value_usd REAL NOT NULL, first_entry_at INTEGER, last_event_at INTEGER, mergeable INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL, PRIMARY KEY (wallet, condition_id, outcome_index));
     CREATE INDEX IF NOT EXISTS idx_smart_positions_fetched ON smart_positions(fetched_at);
-    CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, PRIMARY KEY (day, condition_id, outcome_index));
+    CREATE TABLE IF NOT EXISTS smart_positions_daily (day TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, wallets INTEGER NOT NULL, value_usd REAL NOT NULL, cost_usd REAL NOT NULL, size REAL NOT NULL, cur_price REAL, first_entry_min INTEGER, first_entry_max INTEGER, hedged INTEGER NOT NULL DEFAULT 0, snapshot_ts INTEGER NOT NULL, event_slug TEXT, PRIMARY KEY (day, condition_id, outcome_index));
   `);
   // 持仓变动流(2026-11-04,lib/positionMoves.ts)。smart_positions_wallets 记每个
   // 钱包表里那份持仓是哪一刻、是不是整本(没有下一页)取到的 —— 下一轮拿它判断
@@ -936,6 +964,18 @@ export function openDb(path = "data.sqlite") {
     db.prepare(
       "UPDATE smart_position_moves SET confirmed_at = ts WHERE kind = 'exit'",
     ).run();
+  } catch {
+    // column already present
+  }
+  // 按天存档带上事件 slug(2026-11-14,图表化 V25):/holdings 的「聪明钱敞口 · 按品类」把每天
+  // 的存档按事件的品类(event_category)加。往后写存档时直接带上(lib/smartPositions.ts 的
+  // writeDaily);加列那一刻已有的行从本地几张带 condition_id 和事件 slug 的表里补(持仓快照、
+  // 持仓变动、token 映射、每日成交),补不到的留 NULL,读的时候算「其他」。
+  try {
+    db.prepare(
+      "ALTER TABLE smart_positions_daily ADD COLUMN event_slug TEXT",
+    ).run();
+    backfillDailyEventSlugs(db);
   } catch {
     // column already present
   }
