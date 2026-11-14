@@ -1143,4 +1143,6 @@ export const DICT_DOCS: Record<string, string> = {
     "Hit-rate bars split the summary above by alert type: one bar per horizon, whiskers are 95% intervals, the dashed line is 50%.",
   "最上面的战绩曲线：每档一条线，是已结算信号按每条 $100 算的累计纸面盈亏；点左边一档，下面换成它每个月的命中率和市场预期。":
     "The record curve at the top: one line per tier, the cumulative paper P&L of settled signals at $100 each; click a tier on the left and the bars below show its monthly hit rate against the market expectation.",
+  "表上面的校准曲线把同一份读数画成图：点落在虚线上说明那个价位定价准，在虚线上方是被低估、下方是被高估；须线越长样本越少，描琥珀圈的是显著偏离的带。":
+    "The calibration curve above the table draws the same readings: a dot on the dashed line means that price level is priced right, above it is underpriced and below it overpriced; longer whiskers mean fewer samples, and an amber ring marks a band with a significant gap.",
 };
