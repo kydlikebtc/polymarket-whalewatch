@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { WipeoutLoserRow } from "../../lib/wipeoutBoard";
+import { AmountBar } from "../charts/Bars";
 import { count, usdShort } from "../format";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { shortWallet } from "../home/overviewView";
@@ -15,6 +16,9 @@ import { Tag, WalletLink } from "../ui";
 //
 // 先画 10 行,和旁边按品类那张表差不多高,下面一颗钮显示其余的。手机上三列放不下:钱包那一列
 // 收掉,钱包挪到市场名下面那一行的开头(.wo-loser-table__who,桌面上不显示)。
+//
+// 清零成本那一列每行一根灰的横条(图表化 V20),按这 20 行里最大的那一笔画满,和表格里的金额条
+// (V4)一个画法。
 
 /** 先画几行。 */
 const FIRST_ROWS = 10;
@@ -34,6 +38,8 @@ export function WipeoutLosersPanel({
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? rows : rows.slice(0, FIRST_ROWS);
   const hidden = rows.length - shown.length;
+  // 按全部 20 行的最大值画,点「显示其余」之后前 10 行的条不变。
+  const maxCost = rows.reduce((m, r) => Math.max(m, r.cost ?? 0), 0);
   return (
     <Panel
       title={t("单笔最大的清零 {w}", { w: winLabel })}
@@ -127,13 +133,16 @@ export function WipeoutLosersPanel({
                     })}
                   </span>
                 </td>
-                <td className="is-right">
-                  <span className="cell-stack">
-                    <span>{usdShort(r.cost)}</span>
-                    <span className="cell-sub">
-                      {t("{n} 份", { n: count(r.shares) })}
+                <td className="is-right wo-loser-table__cost">
+                  <div className="cell-chart">
+                    <span className="cell-stack">
+                      <span>{usdShort(r.cost)}</span>
+                      <span className="cell-sub">
+                        {t("{n} 份", { n: count(r.shares) })}
+                      </span>
                     </span>
-                  </span>
+                    <AmountBar value={r.cost} max={maxCost} />
+                  </div>
                 </td>
               </tr>
             ))}

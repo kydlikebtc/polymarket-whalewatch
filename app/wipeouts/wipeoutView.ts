@@ -11,7 +11,11 @@ import {
   WIPEOUT_PAGE_SHORT_HISTORY_SEC,
 } from "../../lib/wipeoutRules";
 import { marketMatchesTokens } from "../../lib/searchRules";
-import { filterCatKey, matchesFilterCat } from "../../lib/siteFilterRules";
+import {
+  FILTER_CAT_OTHER,
+  filterCatKey,
+  matchesFilterCat,
+} from "../../lib/siteFilterRules";
 import { queryTokens, QUERY_MAX_LEN } from "../markets/marketsView";
 import type { LocalDays } from "../oi/oiView";
 import type { SortState } from "../table/tableModel";
@@ -480,4 +484,59 @@ export function dayStartTicks(m: WipeoutChartModel, days: LocalDays): number[] {
     if (days.start(p.t1 - 1) >= p.t0) out.push(i);
   });
   return out;
+}
+
+/* ---------------------------------------------------------------- 按品类的分段条(图表化 V20) */
+
+/** 分段条上单独上色的品类最多几个(系列色只有 4 个),其余并成一段灰的。 */
+export const CAT_SEGMENTS = 4;
+
+export interface CatSegment {
+  /** 这一段的品类;并起来的那一段是好几个。 */
+  keys: string[];
+  cost: number;
+  /** 占全站清零成本多少,0–1(和表里那一列同一个分母)。 */
+  share: number;
+  /** 系列色的序号 1–4;并起来的、「其他」是 null(灰)。 */
+  color: number | null;
+}
+
+/**
+ * 按品类那张表上面的分段条:清零成本最多的前 n 个品类各一段(系列色,按表里的顺序),其余的和
+ * 「其他」(查不到品类的)并成最后一段灰的。宽度是占全站的比例:市场表截断时各段加起来不到
+ * 100%,剩下的留空,不撑满。全站没有清零成本时没有分段条。
+ */
+export function categorySegments(
+  rows: readonly WipeoutCategoryRow[],
+  n = CAT_SEGMENTS,
+): CatSegment[] {
+  const out: CatSegment[] = [];
+  const rest: CatSegment = { keys: [], cost: 0, share: 0, color: null };
+  for (const r of rows) {
+    if (r.share == null || !(r.totals.cost > 0)) continue;
+    if (r.key !== FILTER_CAT_OTHER && out.length < n) {
+      out.push({
+        keys: [r.key],
+        cost: r.totals.cost,
+        share: r.share,
+        color: out.length + 1,
+      });
+    } else {
+      rest.keys.push(r.key);
+      rest.cost += r.totals.cost;
+      rest.share += r.share;
+    }
+  }
+  if (rest.keys.length > 0) out.push(rest);
+  return out;
+}
+
+/** 表里这一行的条用哪个系列色;不在前几段里的是 null(灰)。 */
+export function segmentColor(
+  segs: readonly CatSegment[],
+  key: string,
+): number | null {
+  return (
+    segs.find((s) => s.keys.length === 1 && s.keys[0] === key)?.color ?? null
+  );
 }

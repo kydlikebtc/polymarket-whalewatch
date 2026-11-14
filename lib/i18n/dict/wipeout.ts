@@ -153,4 +153,8 @@ export const DICT_WIPEOUT: Record<string, string> = {
     "Too many markets settled in this window: the table has only the latest {n}; the totals in the figures are complete.",
   "记到 {time} 为止（最近一轮记录）。":
     "Recorded up to {time} (the latest pass).",
+  // 按品类的分段条(图表化 V20)
+  "其余 {n} 个品类": "{n} other categories",
+  "上面那根分段条：清零成本最多的 4 个品类各一段，其余的（连同「其他」）并成一段灰的，宽度是占全站的比例；表里每一行名字下面的细条是同一个颜色。":
+    "The segmented bar on top: the 4 categories with the most wiped-out cost get a segment each, and the rest (with 'Other') are folded into one grey segment; widths are shares of the site total. The thin bar under each name in the table has the same colour.",
 };

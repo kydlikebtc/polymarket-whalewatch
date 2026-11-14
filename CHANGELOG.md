@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-11-14 — Category segments and loser bars on /wipeouts (「按品类」「单笔最大的清零」)
+
+Item V20 of the charting plan.
+
+- **「按品类」 gets a segmented bar above its table**: the 4 categories with the most cost wiped out get a segment each
+  in the series colours, and the rest, with 「其他」, fold into one grey segment. Widths are shares of the site total,
+  so when the market list is truncated the bar does not fill and the remainder stays empty. A legend gives each
+  segment's share, and each table row's thin bar now has its segment's colour (grey for the folded ones).
+- **「单笔最大的清零」 gets a bar per row** under the cost, scaled to the largest of the 20 (the same grey amount bar
+  as the table cells of item V4), so the first ten keep their lengths after 「显示其余」.
+- New primitive `SegmentBar` in `app/charts/Bars.tsx`; the segments come from `categorySegments` in
+  `app/wipeouts/wipeoutView.ts` (tested). Display only, from the same board: no route, table or upstream change.
+
 ### 2026-11-14 — Widest gaps and the gap distribution on /compare (「价差最大的 15 对」「价差分布」)
 
 Item V16 of the charting plan.

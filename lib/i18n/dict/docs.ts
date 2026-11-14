@@ -1086,8 +1086,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The four figures at the top: the entry cost wiped out on the losing side of the markets that settled in the selected window (against the previous span), how many markets settled, how many holders, and the largest single loss.",
   "「结算清零走势」：一小时或一天一根的红柱，是那一段结算的市场清零的建仓成本。":
     "“Wipe-outs over time”: red bars, one per hour or per day, showing the entry cost wiped out in the markets that settled in that span.",
-  "「按品类」和「单笔最大的清零」：各品类清零了多少、占全站多少；全站一个钱包在一个市场里清零最多的前 20 笔。":
-    "“By category” and “Largest single wipe-out”: how much each category lost and its share of the site; the 20 largest amounts one wallet lost in one market across the site.",
+  "「按品类」和「单笔最大的清零」：各品类清零了多少、占全站多少（上面一根分段条，前 4 个品类各一段颜色）；全站一个钱包在一个市场里清零最多的前 20 笔，每行一根横条。":
+    "“By category” and “Largest single wipe-out”: how much each category lost and its share of the site (a segmented bar on top gives the top 4 categories a colour each); the 20 largest amounts one wallet lost in one market across the site, each with a bar.",
   "市场表：这个时间窗里每个结算了的市场一行，输赢各是哪个结果、清零成本、人数和份额、清零最多的钱包。":
     "The market table: one row per market that settled in the window, with the losing and winning outcomes, the cost wiped out, holders and shares, and the largest loser.",
   "用顶栏下面筛选条里的「时间窗」选看多久：1 小时、4 小时、24 小时、7 天，按结算时刻算。":

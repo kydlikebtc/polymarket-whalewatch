@@ -20,6 +20,7 @@ import {
 //   - ShareBar(V4):0–1 的份额或概率(灰),刻度固定;mid 在 50% 处留一道缺口。
 //   - SplitBar(V4):两边各占多少。outcome 是两个结果(身份色 1、2:第一个结果、第二个结果),
 //     trade 是买和卖(绿、红,和大单买卖柱同一个意思)。
+//   - SegmentBar(V20):一个整体分成几段(品类),每段一个系列色,不到 1 的部分留空。
 //
 // 金额条和正负条的 partial 是「只读到一部分,是下限」:画浅(PARTIAL_OPACITY),和图里一样。
 // 条都是 aria-hidden:数就写在旁边,读屏读数,不读条。
@@ -125,6 +126,41 @@ export function SplitBar({
       ) : null}
       {p.b > 0 ? (
         <span className="cell-split__b" style={{ flexGrow: p.b }} />
+      ) : null}
+    </span>
+  );
+}
+
+export interface Segment {
+  key: string;
+  /** 占整体多少,0–1。 */
+  share: number;
+  /** 这一段的颜色(令牌)。 */
+  color: string;
+  /** 悬停说明。 */
+  title?: string;
+}
+
+/**
+ * 分段条(V20):几段是同一个整体的几份,每段一个颜色,段间留 2px 的缝;几段加起来不到 1 的
+ * 那部分留成凹底,不撑满(比如表截断了,各品类加起来不到全站)。
+ */
+export function SegmentBar({ segments }: { segments: readonly Segment[] }) {
+  const used = segments.reduce((a, s) => a + Math.max(0, s.share), 0);
+  const rest = Math.max(0, 1 - used);
+  return (
+    <span className="seg-bar" aria-hidden>
+      {segments.map((s) =>
+        s.share > 0 ? (
+          <span
+            key={s.key}
+            title={s.title}
+            style={{ flexGrow: s.share, background: s.color }}
+          />
+        ) : null,
+      )}
+      {rest > 1e-6 ? (
+        <span className="seg-bar__rest" style={{ flexGrow: rest }} />
       ) : null}
     </span>
   );
