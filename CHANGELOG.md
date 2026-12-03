@@ -38,6 +38,35 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order calibration: did split-buy alerts beat the market (「合单校准」「拆单累计评估」)
+
+Item P7 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S9). Four new columns on
+`accum_alerts`; no push, score, accumulation rule or published number changes.
+
+- **Settlement for split-buy tier crossings (`resolved`, `resolution_price`, `won`, `checked_at` on `accum_alerts`,
+  `lib/accumOutcomes.ts`).** The outcome backfill loop runs one more step each round, with its own try/catch. It
+  settles the way large alerts are settled: from the cached gamma market metadata (`getMarketMeta`: closed markets are
+  cached for good, open ones for an hour), and once a market is closed and not under a UMA dispute it writes that
+  outcome's settlement price and the win or loss against the wallet's average buy price (`settleWon`; a ruling near
+  50¢ is a push and leaves `won` NULL). Every row since the feature went live is filled, not only new ones, so the
+  backlog clears a few rounds after deploy. Budget: at most 200 markets a round, rows never checked first, then those
+  checked longest ago; an unsettled market is checked again after an hour. An uncached market costs a gamma request per
+  20 (an open sweep, then a closed sweep for the rest), so a round makes at most 20 requests every 10 minutes, far
+  under gamma's 300 per 10 seconds on `/markets`; cached markets cost nothing. A failed metadata read writes nothing
+  and the next round retries.
+- **The 「拆单累计评估」 card in 合单校准 (`/api/admin/accum-eval`, admin only, zero upstream).** For every split-buy tier
+  crossing on record, grouped by rule version and tier ($25K, $50K, $100K, $250K, then all tiers): the alerts and
+  their markets, how many settled (and how many the loop has not checked yet), the hit rate with a 95% interval
+  clustered by market, the hits the market expected at the alert-time price (the sum of each alert's price when it was
+  recorded, the last fill of that outcome in the round's window), the excess in alerts and percentage points with how
+  many standard deviations it is (alerts on one outcome of one market share a settlement, so they count as one draw:
+  √Σ k²·p̄(1−p̄)), and the average return per dollar bought at the wallet's average price and at the alert-time price.
+  Under 30 decided alerts a group reads 「样本不足」 and carries no hit rate, expectation, excess or return. The card ends
+  with one sentence on the current rule version: whether there is an excess beyond 2 standard deviations, whether the
+  sample is enough to say, and what that means for the stage-4 position layer under the plan (merged into split-buy
+  alerts only with an excess, otherwise display only). The rules behind the numbers fold under the card.
+- No switch: rollback is a revert (the columns stay behind, unused).
+
 ### 2026-12-03 — Order calibration: how much is left when following late (「合单校准」「可跟性」)
 
 Item P6 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S8). Three new columns on
