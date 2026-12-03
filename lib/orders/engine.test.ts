@@ -408,6 +408,38 @@ describe("合单引擎：收单", () => {
     db.close();
   });
 
+  it("同键来了一笔接不上的新成交：前一张照样等到末笔之后 135 秒才收单，新成交开链上的下一张", async () => {
+    const db = openDb(":memory:");
+    const engine = freshEngine(db, T - 60);
+    const k = (n: number, ts: number) =>
+      fill(n, ts, 20_000, { proxyWallet: fakeWallet(95), asset: "7105" });
+    // 第二笔离第一笔 125 秒（间隔 120 秒，接不上），T+130 就看得到：这时第一张的宽限还没过完。
+    const feed = [k(1, T), k(2, T + 125)];
+    const opts = { minTimestamp: T - 60 };
+    for (let now = T + LAG; now <= T + 134; now += 1) {
+      await round(db, engine, visible(feed, now), now, opts);
+    }
+    expect(
+      ordersOf(db, fakeWallet(95)).map((o) => [
+        o.first_ts - T,
+        o.role,
+        o.state,
+      ]),
+    ).toEqual([
+      [0, "root", "open"],
+      [125, "add", "open"],
+    ]);
+    await round(db, engine, visible(feed, T + 135), T + 135, opts);
+    const after = ordersOf(db, fakeWallet(95));
+    expect(after[0]).toMatchObject({
+      state: "closed",
+      close_reason: "gap",
+      closed_at: T + 135,
+    });
+    expect(after[1]).toMatchObject({ role: "add", state: "open", fills: 1 });
+    db.close();
+  });
+
   it("从首笔起满最长时长（再加 15 秒宽限）强制收单，之后的成交开下一张、挂在同一条链上", async () => {
     const db = openDb(":memory:");
     const engine = freshEngine(db, T - 60);

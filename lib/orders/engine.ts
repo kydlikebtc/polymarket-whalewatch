@@ -292,24 +292,13 @@ export class OrderEngine {
     const route = (f: EngineFill) => {
       const k = orderKey(f);
       const opens = this.open.get(k) ?? [];
-      let target = [...opens]
+      // 接不上任何一张还开着的合单时，那几张照样按计时收单（第 4 步：静默超过间隔、或者满最长
+      // 时长，再加宽限）：宽限是留给晚到的成交的，不因为同键来了一笔接不上的新成交就提前收。
+      // 内存里的首末笔时间可能落后于库（别的进程刚并进了成交），落库时 persistOrder 按库里的
+      // 时间再判一次接管。
+      const target = [...opens]
         .reverse()
         .find((o) => fitsWindow(o, f.ts, gap, span));
-      if (!target && opens.length > 0) {
-        const latest = opens[opens.length - 1];
-        if (f.ts > latest.lastTs) {
-          // 这笔接不上最近那张：那张不会再有成交了，先收单（按库里的时间再判一次，
-          // 别的进程刚并进了能接上的成交就不收）。
-          const closed = closeWith(latest, (o) => {
-            if (fitsWindow(o, f.ts, gap, span)) return null;
-            if (this.restartIds.has(o.id)) return "restart";
-            return f.ts - o.firstTs > span && f.ts - o.lastTs <= gap
-              ? "span"
-              : "gap";
-          });
-          if (!closed) target = latest;
-        }
-      }
       if (target) {
         const r = appendFills(this.db, target.id, [f], nowSec);
         if (r.open && r.order) {
