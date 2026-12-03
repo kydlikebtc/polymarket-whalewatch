@@ -47,6 +47,11 @@ export const LOOP_META: Record<string, LoopMeta> = {
     cadence: "每 10 秒",
     impact: "涨跌模拟单停止录制与结算,/updown 数据停在旧窗口",
   },
+  orders: {
+    label: "合单引擎",
+    cadence: "每 4 秒",
+    impact: "成交不再归并成合单（影子运行中，推送不受影响）",
+  },
   // 𝕏 播报只在配了 X 凭证的部署里启动,因此**不在** lib/health 的
   // LOOP_STALE_AFTER_SEC 里(没配就永远不该判它缺席)。但它一旦跑起来就会
   // 打心跳,于是会出现在 /status 与 /manage 的循环表里 —— 没有这一条,

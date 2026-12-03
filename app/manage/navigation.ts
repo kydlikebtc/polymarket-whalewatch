@@ -76,4 +76,5 @@ export const SECTION_TAB: Record<string, TabId> = {
   bus: "lines",
   moves: "lines",
   rules: "pipes",
+  "order-engine": "pipes",
 };

@@ -13,6 +13,7 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
+import { ORDER_FILLS_KEEP_DAYS } from "./orders/store";
 import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
 import {
   SERIES_1H_KEEP_DAYS,
@@ -175,6 +176,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "成交间隔的每日计数（合单校准）",
     prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "order_fills",
+    column: "ts",
+    unit: "sec",
+    keepDays: ORDER_FILLS_KEEP_DAYS,
+    archive: false,
+    what: "合单的成交明细（合单、链和事件一直留）",
+    prunedBy: "大额成交告警（每天一次）",
   },
   {
     table: "big_win_sightings",

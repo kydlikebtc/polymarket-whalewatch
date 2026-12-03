@@ -1,0 +1,547 @@
+import type { AlertConditions } from "../alertConditions";
+import type { DB } from "../db";
+import type { MarketMeta } from "../gamma";
+import { tradeMarketContext } from "../gamma";
+import { dedupKey, notionalUsd } from "../trades";
+import type { Trade } from "../types";
+import {
+  markOrderEngineSince,
+  ORDER_RULE_VERSION,
+  type OrderEngineConfig,
+} from "./config";
+import { ORDER_CLOSE_GRACE_SEC } from "./replay";
+import { orderKey } from "./sessionize";
+import {
+  appendFills,
+  closeOrder,
+  fitsWindow,
+  knownFillKeys,
+  loadLiveState,
+  markAnchored,
+  persistOrder,
+  saveParams,
+  type CloseReason,
+  type EngineFill,
+  type LiveChain,
+  type LiveOrder,
+  type OrderMode,
+} from "./store";
+
+// 合单引擎（拆单聚合 S10）。骑在提醒循环上，每轮拿到两样东西：这一轮抓到的成交，和逐笔规则这一轮
+// 认可了哪几笔（runAlertCycle 的 onMatched）。同一钱包、同一结果代币、同一方向的成交按间隔归并成
+// 合单；合单触发了才落库，之后同键的成交一到就并进去或挂到同一条跟进链上；静默超时就收单。
+//
+// 一轮的步骤：
+// 1. 吃进成交：去掉吃过的，按提醒条件判能不能进合单（方向、价格区间、不低于抓取下限），再路由：
+//    并进还开着的合单、挂到活跃的链上（立刻落库，role = add），或者进内存里的候选会话；
+// 2. 补锚点：逐笔规则晚一轮才认可的成交，在候选会话里就标上，已经落库的就改库；
+// 3. 触发：含锚点的候选会话，或者没有一笔单独过门槛、合计过门槛的候选会话（钱包和市场条件用
+//    同样的函数再判一次，查不到就等下一轮），落库成合单；没有同键活跃链的成为根，开链、写 open；
+// 4. 收单：静默超过间隔再加 15 秒宽限、或者从首笔起满最长时长再加宽限的合单收单，写 final；
+//    静默超时的候选会话丢弃；
+// 5. 到期的链从内存里拿掉，去重集合里过了时限的键清掉。
+//
+// 这一版只影子运行：不调用任何发送函数，mode 一律记 shadow，事件的 push_state 留空。加码、撤退、
+// 反手的判定由之后的改动加上；链上的成交在这一版只做同向累计。
+//
+// 起算时刻：进程启动时引擎已开着的，是逐笔规则的回补起点；运行中才打开的，是打开的那一刻。
+// 早于起算时刻的成交只计入合计，不触发。
+
+/** 去重集合里的键留到成交时间之后多久；更早的成交不再吃进。 */
+export const ORDER_DEDUP_HOLD_SEC = 30 * 60;
+
+export interface OrderEngineDeps {
+  db: DB;
+  /** 聪明钱名单（同步读库）。不给就当谁都不在名单里，只推聪明钱时全小单合单不触发。 */
+  getSmart?: (wallets: string[]) => Record<string, unknown>;
+  /** 钱包年龄（天），语义同逐笔规则：null 是查实了没有记录，缺席是没查到。 */
+  getAges?: (wallets: string[]) => Promise<Record<string, number | null>>;
+  /** 市场信息，距结算的条件用。 */
+  getMarketMeta?: (
+    conditionIds: string[],
+  ) => Promise<Record<string, MarketMeta>>;
+}
+
+export interface OrderRoundInput {
+  trades: readonly Trade[];
+  conditions: AlertConditions;
+  config: OrderEngineConfig;
+  nowSec: number;
+}
+
+export interface OrderRoundResult {
+  /** 这一轮新吃进的、能进合单的成交。 */
+  ingested: number;
+  /** 新落库的合单（触发的、挂到链上的、晚到锚点补出来的）。 */
+  created: number;
+  /** 其中新开的链。 */
+  opened: number;
+  /** 写进已有合单的成交。 */
+  appended: number;
+  /** 补上的锚点。 */
+  anchored: number;
+  closed: number;
+  /** 静默超时丢弃的候选会话。 */
+  dropped: number;
+}
+
+interface Candidate {
+  key: string;
+  fills: EngineFill[];
+  firstTs: number;
+  lastTs: number;
+  /** 全小单路径上钱包和市场条件的结论：pass、fail，或者还没判 / 上一轮没查到（undefined）。 */
+  verdict?: "pass" | "fail";
+}
+
+const emptyResult = (): OrderRoundResult => ({
+  ingested: 0,
+  created: 0,
+  opened: 0,
+  appended: 0,
+  anchored: 0,
+  closed: 0,
+  dropped: 0,
+});
+
+function toFill(
+  t: Trade,
+  caughtAt: number | null,
+  anchored: boolean,
+): EngineFill {
+  return {
+    key: dedupKey(t),
+    wallet: t.proxyWallet.toLowerCase(),
+    asset: t.asset,
+    side: t.side,
+    conditionId: t.conditionId,
+    outcome: t.outcome,
+    outcomeIndex: t.outcomeIndex,
+    title: t.title,
+    slug: t.slug,
+    eventSlug: t.eventSlug,
+    ts: t.timestamp,
+    size: t.size,
+    price: t.price,
+    usd: notionalUsd(t),
+    tx: t.transactionHash,
+    caughtAt,
+    anchored,
+  };
+}
+
+const push = <V>(m: Map<string, V[]>, k: string, v: V) => {
+  const list = m.get(k);
+  if (list) list.push(v);
+  else m.set(k, [v]);
+};
+
+export class OrderEngine {
+  private readonly db: DB;
+  private readonly deps: OrderEngineDeps;
+  private startTs: number | null = null;
+  private ingestFloorTs = 0;
+  /** 这一次开始抓的时刻：在它之前发生的成交不记抓到时刻（见 EngineFill.caughtAt）。 */
+  private liveFrom = 0;
+  private readonly seen = new Map<string, number>();
+  private readonly candidates = new Map<string, Candidate[]>();
+  private readonly open = new Map<string, LiveOrder[]>();
+  private readonly chains = new Map<string, LiveChain>();
+  private readonly anchors = new Map<string, Trade>();
+  /** 启动时载入、第一轮里收单的合单记 restart。 */
+  private restartIds = new Set<number>();
+
+  constructor(deps: OrderEngineDeps) {
+    this.db = deps.db;
+    this.deps = deps;
+  }
+
+  get running(): boolean {
+    return this.startTs != null;
+  }
+
+  /** 起算时刻；没在跑是 null。 */
+  get startedAt(): number | null {
+    return this.startTs;
+  }
+
+  /**
+   * 开始跑：载入还开着的合单和活跃的链。startTs 是起算时刻，lookbackSec 是起算时刻之前还吃进
+   * 多久的成交（只计入合计；重启时候选会话丢了，靠它补回来）。
+   */
+  start(startTs: number, lookbackSec: number, nowSec: number): void {
+    this.stop();
+    this.startTs = startTs;
+    this.ingestFloorTs = startTs - Math.max(0, lookbackSec);
+    this.liveFrom = nowSec;
+    // 影子期起点：这一次连续开着的第一次启动才写（重启不动它）。
+    markOrderEngineSince(this.db, nowSec);
+    const state = loadLiveState(this.db, nowSec);
+    for (const o of state.orders) push(this.open, o.key, o);
+    for (const c of state.chains) this.chains.set(c.key, c);
+    this.restartIds = new Set(state.orders.map((o) => o.id));
+  }
+
+  /** 停下：内存里的东西全部丢掉，库里的不动（还开着的合单下次启动时按重启收单）。 */
+  stop(): void {
+    this.startTs = null;
+    this.seen.clear();
+    this.candidates.clear();
+    this.open.clear();
+    this.chains.clear();
+    this.anchors.clear();
+    this.restartIds = new Set();
+  }
+
+  private caughtAt(t: Trade, nowSec: number): number | null {
+    return t.timestamp >= this.liveFrom ? nowSec : null;
+  }
+
+  /** 交给 runAlertCycle 的 onMatched：逐笔规则写进 alerts 的成交。 */
+  readonly noteMatched = (t: Trade): void => {
+    if (this.startTs == null) return;
+    this.anchors.set(dedupKey(t), t);
+  };
+
+  async runRound(input: OrderRoundInput): Promise<OrderRoundResult> {
+    const out = emptyResult();
+    if (this.startTs == null) return out;
+    const { conditions, config, nowSec } = input;
+    const liveStart = this.startTs;
+    const mode: OrderMode = "shadow";
+    const gap = config.gapSec;
+    const span = config.maxSpanSec;
+    const quietSec = gap + ORDER_CLOSE_GRACE_SEC;
+    const spanSec = span + ORDER_CLOSE_GRACE_SEC;
+    const horizon = Math.max(this.ingestFloorTs, nowSec - ORDER_DEDUP_HOLD_SEC);
+    const floorUsd = Math.min(config.floorUsd, conditions.minUsd);
+    const minPrice = conditions.minPrice ?? 0;
+    const maxPrice = conditions.maxPrice ?? 1;
+    const eligible = (t: Trade) =>
+      (conditions.side === "ALL" || t.side === conditions.side) &&
+      t.price >= minPrice &&
+      t.price <= maxPrice &&
+      notionalUsd(t) >= floorUsd;
+
+    let paramsHash: string | null = null;
+    const params = () =>
+      (paramsHash ??= saveParams(
+        this.db,
+        {
+          ruleVersion: ORDER_RULE_VERSION,
+          conditions,
+          engine: {
+            gapSec: gap,
+            maxSpanSec: span,
+            floorUsd: config.floorUsd,
+            trackHours: config.trackHours,
+            tiers: config.tiers,
+          },
+        },
+        nowSec,
+      ));
+    const smartOf = (wallet: string) =>
+      !!this.deps.getSmart?.([wallet])?.[wallet];
+
+    // 落库一组成交（触发、挂链、晚到的锚点），登记成内存里还开着的合单。
+    const persist = (fills: EngineFill[], smallOnly: boolean): boolean => {
+      const res = persistOrder(this.db, {
+        fills,
+        nowSec,
+        gapSec: gap,
+        maxSpanSec: span,
+        trackHours: config.trackHours,
+        smallOnly,
+        smart: smartOf(fills[0].wallet),
+        mode,
+        paramsHash: params(),
+        ruleVersion: ORDER_RULE_VERSION,
+      });
+      if (!res) return false;
+      if (res.created) out.created++;
+      else out.appended += res.inserted;
+      if (res.opened) out.opened++;
+      if (res.chain) this.chains.set(res.chain.key, res.chain);
+      if (res.open) this.trackOpen(res.order);
+      return true;
+    };
+
+    const closeWith = (
+      o: LiveOrder,
+      reason: (o: LiveOrder) => CloseReason | null,
+    ) => {
+      const r = closeOrder(this.db, o.id, reason, nowSec);
+      if (r.status === "fresh") {
+        o.firstTs = r.order.firstTs;
+        o.lastTs = r.order.lastTs;
+        return false;
+      }
+      this.dropOpen(o);
+      if (r.status === "closed") out.closed++;
+      return true;
+    };
+    const timedOut = (o: LiveOrder): CloseReason | null => {
+      const quiet = nowSec - o.lastTs >= quietSec;
+      const spanned = nowSec - o.firstTs >= spanSec;
+      if (!quiet && !spanned) return null;
+      if (this.restartIds.has(o.id)) return "restart";
+      return quiet ? "gap" : "span";
+    };
+
+    // 一笔成交该去哪：还开着的合单、活跃的链、候选会话。
+    const route = (f: EngineFill) => {
+      const k = orderKey(f);
+      const opens = this.open.get(k) ?? [];
+      let target = [...opens]
+        .reverse()
+        .find((o) => fitsWindow(o, f.ts, gap, span));
+      if (!target && opens.length > 0) {
+        const latest = opens[opens.length - 1];
+        if (f.ts > latest.lastTs) {
+          // 这笔接不上最近那张：那张不会再有成交了，先收单（按库里的时间再判一次，
+          // 别的进程刚并进了能接上的成交就不收）。
+          const closed = closeWith(latest, (o) => {
+            if (fitsWindow(o, f.ts, gap, span)) return null;
+            if (this.restartIds.has(o.id)) return "restart";
+            return f.ts - o.firstTs > span && f.ts - o.lastTs <= gap
+              ? "span"
+              : "gap";
+          });
+          if (!closed) target = latest;
+        }
+      }
+      if (target) {
+        const r = appendFills(this.db, target.id, [f], nowSec);
+        if (r.open && r.order) {
+          target.firstTs = r.order.firstTs;
+          target.lastTs = r.order.lastTs;
+          out.appended += r.inserted;
+          return;
+        }
+        this.dropOpen(target);
+      }
+      const chain = this.chains.get(k);
+      if (chain && chain.trackingUntil > nowSec && f.ts >= liveStart) {
+        // 活跃的链：起算时刻之后同键的成交一到就落库，不用再过门槛。起算时刻之前的（启动时回看到的）
+        // 只进候选会话、计入合计：上一个进程看过它们，没进合单就是没触发，挂上链等于让旧成交触发。
+        if (persist([f], false)) return;
+      }
+      const list = this.candidates.get(k) ?? [];
+      const s = [...list].reverse().find((c) => fitsWindow(c, f.ts, gap, span));
+      if (s) {
+        s.fills.push(f);
+        s.fills.sort((a, b) => a.ts - b.ts);
+        s.firstTs = Math.min(s.firstTs, f.ts);
+        s.lastTs = Math.max(s.lastTs, f.ts);
+        return;
+      }
+      push(this.candidates, k, {
+        key: k,
+        fills: [f],
+        firstTs: f.ts,
+        lastTs: f.ts,
+      });
+    };
+
+    // 1. 吃进成交。
+    const anchorKeys = new Set(this.anchors.keys());
+    let fresh: EngineFill[] = [];
+    for (const t of input.trades) {
+      if (t.timestamp < horizon) continue;
+      const k = dedupKey(t);
+      if (this.seen.has(k)) continue;
+      this.seen.set(k, t.timestamp);
+      const anchored = anchorKeys.has(k);
+      if (!anchored && !eligible(t)) continue;
+      fresh.push(toFill(t, this.caughtAt(t, nowSec), anchored));
+    }
+    if (fresh.length > 0) {
+      // 已经在库里的（重启后回看到的、别的进程刚落库的）不再吃。
+      const known = knownFillKeys(
+        this.db,
+        fresh.map((f) => f.key),
+      );
+      fresh = fresh.filter((f) => !known.has(f.key));
+      fresh.sort((a, b) => a.ts - b.ts);
+      for (const f of fresh) {
+        if (f.anchored) this.anchors.delete(f.key);
+        route(f);
+      }
+      out.ingested = fresh.length;
+    }
+
+    // 2. 补锚点：这一轮之前就吃进了的成交。
+    const lateKeys: string[] = [];
+    const late: Trade[] = [];
+    for (const [k, t] of this.anchors) {
+      const inCandidate = this.findCandidateFill(k);
+      if (inCandidate) {
+        inCandidate.anchored = true;
+        out.anchored++;
+        continue;
+      }
+      lateKeys.push(k);
+      late.push(t);
+    }
+    this.anchors.clear();
+    if (lateKeys.length > 0) {
+      out.anchored += markAnchored(this.db, lateKeys, nowSec);
+      // 哪里都找不到的（候选会话已经丢了，或者太晚才抓到）：按一笔新成交重新路由，带着锚点。
+      const known = knownFillKeys(this.db, lateKeys);
+      for (const t of late) {
+        const k = dedupKey(t);
+        if (known.has(k)) continue;
+        this.seen.set(k, t.timestamp);
+        route(toFill(t, this.caughtAt(t, nowSec), true));
+        out.ingested++;
+      }
+    }
+
+    // 3. 触发。提醒条件整个关掉时不触发（逐笔规则这时也不认可任何成交）。
+    const startTs = this.startTs;
+    for (const [k, list] of conditions.enabled ? this.candidates : []) {
+      for (const s of [...list]) {
+        if (s.lastTs < startTs) continue;
+        let smallOnly = false;
+        const anchored = s.fills.some((f) => f.anchored && f.ts >= startTs);
+        if (!anchored) {
+          if (!(await this.smallOnlyReady(s, conditions, nowSec))) continue;
+          smallOnly = true;
+        }
+        if (persist(s.fills, smallOnly)) {
+          list.splice(list.indexOf(s), 1);
+        }
+      }
+      if (list.length === 0) this.candidates.delete(k);
+    }
+
+    // 4. 收单；静默超时的候选会话丢弃。
+    for (const list of [...this.open.values()]) {
+      for (const o of [...list]) {
+        if (timedOut(o) != null) closeWith(o, timedOut);
+      }
+    }
+    for (const [k, list] of this.candidates) {
+      const keep = list.filter((s) => nowSec - s.lastTs < quietSec);
+      out.dropped += list.length - keep.length;
+      if (keep.length === 0) this.candidates.delete(k);
+      else this.candidates.set(k, keep);
+    }
+    this.restartIds = new Set();
+
+    // 5. 到期的链、过了时限的去重键。
+    for (const [k, c] of this.chains) {
+      if (c.trackingUntil <= nowSec) this.chains.delete(k);
+    }
+    const holdFrom = Math.max(
+      this.ingestFloorTs,
+      nowSec - ORDER_DEDUP_HOLD_SEC,
+    );
+    for (const [k, ts] of this.seen) {
+      if (ts < holdFrom) this.seen.delete(k);
+    }
+    return out;
+  }
+
+  /** 内存里还开着的合单、候选会话和活跃的链各有多少（日志和测试用）。 */
+  sizes(): { open: number; candidates: number; chains: number; seen: number } {
+    let open = 0;
+    for (const l of this.open.values()) open += l.length;
+    let candidates = 0;
+    for (const l of this.candidates.values()) candidates += l.length;
+    return {
+      open,
+      candidates,
+      chains: this.chains.size,
+      seen: this.seen.size,
+    };
+  }
+
+  private trackOpen(o: LiveOrder): void {
+    const list = this.open.get(o.key) ?? [];
+    const i = list.findIndex((x) => x.id === o.id);
+    if (i >= 0) list[i] = o;
+    else list.push(o);
+    list.sort((a, b) => a.lastTs - b.lastTs);
+    this.open.set(o.key, list);
+  }
+
+  private dropOpen(o: LiveOrder): void {
+    const list = this.open.get(o.key);
+    if (!list) return;
+    const keep = list.filter((x) => x.id !== o.id);
+    if (keep.length === 0) this.open.delete(o.key);
+    else this.open.set(o.key, keep);
+  }
+
+  private findCandidateFill(key: string): EngineFill | null {
+    for (const list of this.candidates.values()) {
+      for (const s of list) {
+        const f = s.fills.find((x) => x.key === key);
+        if (f) return f;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 全小单路径：没有一笔单独过门槛、合计过门槛，钱包和市场条件和逐笔规则一样判（只推聪明钱、
+   * 钱包年龄、距结算）。查不到的条件这一轮不判，留到下一轮；判了不过的记住，不再查。
+   */
+  private async smallOnlyReady(
+    s: Candidate,
+    c: AlertConditions,
+    nowSec: number,
+  ): Promise<boolean> {
+    let total = 0;
+    for (const f of s.fills) {
+      if (f.usd >= c.minUsd) return false;
+      total += f.usd;
+    }
+    if (total < c.minUsd) return false;
+    if (s.verdict === "fail") return false;
+    if (s.verdict === "pass") return true;
+    const wallet = s.fills[0].wallet;
+    const cid = s.fills[0].conditionId;
+    if (c.smartOnly && !this.deps.getSmart?.([wallet])?.[wallet]) {
+      s.verdict = "fail";
+      return false;
+    }
+    if (c.maxAgeDays != null) {
+      if (!this.deps.getAges) return false;
+      let ages: Record<string, number | null>;
+      try {
+        ages = await this.deps.getAges([wallet]);
+      } catch {
+        return false;
+      }
+      const age = ages[wallet];
+      if (age === undefined) return false;
+      if (
+        typeof age !== "number" ||
+        !Number.isFinite(age) ||
+        age > c.maxAgeDays
+      ) {
+        s.verdict = "fail";
+        return false;
+      }
+    }
+    if (c.maxHoursToEnd != null) {
+      if (!this.deps.getMarketMeta) return false;
+      let meta: MarketMeta | undefined;
+      try {
+        meta = (await this.deps.getMarketMeta([cid]))[cid];
+      } catch {
+        return false;
+      }
+      if (!meta) return false;
+      const ctx = tradeMarketContext(total, meta, nowSec);
+      if (ctx?.hoursToEnd == null || ctx.hoursToEnd > c.maxHoursToEnd) {
+        s.verdict = "fail";
+        return false;
+      }
+    }
+    s.verdict = "pass";
+    return true;
+  }
+}

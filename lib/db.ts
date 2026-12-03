@@ -1148,6 +1148,37 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS order_gap_stats (day TEXT NOT NULL, kind TEXT NOT NULL, bucket TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, bucket));
   `);
+  // 合单引擎(2026-12-03,拆单聚合 S10,lib/orders/engine.ts、lib/orders/store.ts)。同一钱包、
+  // 同一结果代币、同一方向、间隔不超过 gapSec 的成交并成一张合单,触发了才落库:
+  // - orders:一张合单。open_key(钱包、代币、方向、首笔时间)唯一,两个进程抢同一张时兜底;
+  //   root_id / seq 是所属跟进链的根和链里第几次出手(根为 0)。合计只算成功写进 order_fills
+  //   的成交。永久。
+  // - order_fills:合单里的一笔成交,主键 dedup_key 和 alerts.dedup_key 同一个算法,一查就能
+  //   对上逐笔提醒;caught_at 是引擎第一次抓到它的时刻(延迟读数用;引擎开始抓之前就发生的成交为
+  //   NULL,那时它没在跑)。留 90 天。
+  // - order_chains:跟进链,同一钱包、同一代币、同一方向的累计;tracking_until 之前同键的成交
+  //   一到就挂上来。永久。
+  // - order_events:开单、收单这些该让读者知道的变化,(root_id, kind, seq) 唯一;影子运行时
+  //   push_state 留空。永久。
+  // - order_params:触发条件的快照,按内容的哈希去重。永久。
+  // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, open_key TEXT NOT NULL UNIQUE, root_id INTEGER, seq INTEGER NOT NULL, role TEXT NOT NULL, flip_of INTEGER, wallet TEXT NOT NULL, asset TEXT NOT NULL, side TEXT NOT NULL, condition_id TEXT NOT NULL, outcome TEXT, outcome_index INTEGER, title TEXT, slug TEXT, event_slug TEXT, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, fills INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, shares REAL NOT NULL DEFAULT 0, vwap REAL, min_price REAL, max_price REAL, anchored INTEGER NOT NULL DEFAULT 0, anchored_usd REAL NOT NULL DEFAULT 0, small_only INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', close_reason TEXT, closed_at INTEGER, fired_at INTEGER NOT NULL, mode TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, smart INTEGER NOT NULL DEFAULT 0, params_hash TEXT, rule_version INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_orders_key ON orders(wallet, asset, side, last_ts);
+    CREATE INDEX IF NOT EXISTS idx_orders_root ON orders(root_id, seq);
+    CREATE INDEX IF NOT EXISTS idx_orders_state ON orders(state);
+    CREATE INDEX IF NOT EXISTS idx_orders_fired ON orders(fired_at);
+    CREATE INDEX IF NOT EXISTS idx_orders_market ON orders(condition_id, fired_at);
+    CREATE TABLE IF NOT EXISTS order_fills (dedup_key TEXT PRIMARY KEY, order_id INTEGER NOT NULL, root_id INTEGER NOT NULL, ts INTEGER NOT NULL, usd REAL NOT NULL, size REAL NOT NULL, price REAL NOT NULL, tx TEXT, anchored INTEGER NOT NULL DEFAULT 0, taker INTEGER NOT NULL DEFAULT 1, counted INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL DEFAULT 'feed', caught_at INTEGER);
+    CREATE INDEX IF NOT EXISTS idx_order_fills_order ON order_fills(order_id);
+    CREATE INDEX IF NOT EXISTS idx_order_fills_root ON order_fills(root_id);
+    CREATE INDEX IF NOT EXISTS idx_order_fills_ts ON order_fills(ts);
+    CREATE TABLE IF NOT EXISTS order_chains (root_id INTEGER PRIMARY KEY, wallet TEXT NOT NULL, asset TEXT NOT NULL, side TEXT NOT NULL, condition_id TEXT NOT NULL, flip_asset TEXT, orders INTEGER NOT NULL DEFAULT 0, fills INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, shares REAL NOT NULL DEFAULT 0, vwap REAL, anchored_usd REAL NOT NULL DEFAULT 0, exit_usd REAL NOT NULL DEFAULT 0, exit_shares REAL NOT NULL DEFAULT 0, known_usd REAL, known_tier INTEGER, last_notify_at INTEGER, pending_add INTEGER NOT NULL DEFAULT 0, exit_level INTEGER NOT NULL DEFAULT 0, flip_root_id INTEGER, flipped_at INTEGER, tracking_until INTEGER NOT NULL, ended_reason TEXT, mode TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_order_chains_key ON order_chains(wallet, asset, side, tracking_until);
+    CREATE INDEX IF NOT EXISTS idx_order_chains_until ON order_chains(tracking_until);
+    CREATE TABLE IF NOT EXISTS order_events (id INTEGER PRIMARY KEY AUTOINCREMENT, root_id INTEGER NOT NULL, order_id INTEGER NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL, usd REAL NOT NULL, anchored_usd REAL NOT NULL, known_before REAL, tier INTEGER, payload TEXT NOT NULL, mode TEXT NOT NULL, push_state TEXT NOT NULL DEFAULT '', claimed_at INTEGER, created_at INTEGER NOT NULL, UNIQUE (root_id, kind, seq));
+    CREATE TABLE IF NOT EXISTS order_params (hash TEXT PRIMARY KEY, json TEXT NOT NULL, created_at INTEGER NOT NULL);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

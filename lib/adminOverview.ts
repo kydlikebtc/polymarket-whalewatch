@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { readOrderLag, type LagReading } from "./orders/shadow";
 import { ENTRY_MAX_AGE_SEC } from "./signalDelivery";
 import { DIGEST_DAY_KEY, DIGEST_PREV_KEY } from "./signalDigest";
 import type { SignalRecord } from "./signalRecord";
@@ -377,6 +378,12 @@ export interface AdminSignalOverview {
       eligible: number;
       stale: boolean;
     } | null;
+    /**
+     * 合单引擎（拆单聚合 S10）近 24 小时的抓取延迟：成交时间到引擎第一次抓到它的那一轮，按合单
+     * 的成交明细算。收单在间隔之外只等 15 秒，延迟常常超过它就该加大宽限。n = 0 是近 24 小时
+     * 没有成交进合单（引擎关着、或者市场很静），不是延迟为 0。
+     */
+    orderLag: LagReading;
   };
 }
 
@@ -602,6 +609,7 @@ export function buildAdminSignalOverview(
           ? { ...m, stale: nowSec - m.computedAt > SKILL_MAX_AGE_SEC }
           : null;
       })(),
+      orderLag: readOrderLag(db, nowSec),
     },
   };
 }

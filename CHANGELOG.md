@@ -38,6 +38,61 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — The order engine, running in shadow (合单引擎影子运行)
+
+Item P8 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S10). Five new tables,
+three new config keys and one more heartbeat; no push, alert row, score or published number changes.
+
+- **Merging fills into orders (`lib/orders/engine.ts`, `lib/orders/store.ts`).** The engine rides the 4-second alert
+  loop, and each round fetches once: the same fills go to the per-fill rule and to the engine
+  (`lib/orders/alertRound.ts`). Fills of one wallet, outcome token and side merge in memory when each is at most 120
+  seconds after the previous one (`gapSec`) and at most 600 seconds after the first (`maxSpanSec`); fills in the same
+  second always merge. A fill can enter when its side and price fit the alert conditions (above 95¢ never, as for
+  alerts) and it is worth at least the lower of $2,000 and the alert threshold. A session becomes an order, and only
+  then is written, when it holds a fill the per-fill rule recorded in `alerts` (the rule reports each one through a
+  new `onMatched` callback where it records the row), or when no fill reaches the threshold alone but the total does
+  and the wallet and market conditions pass the same checks as for alerts (smart money only, wallet age, hours to
+  the end; an answer that is not in yet waits a round). Fills before the engine started count toward totals but
+  never trigger. The first order of a key opens a follow chain for 24 hours (`trackHours`): later fills of that key
+  are written as they arrive, as more orders on the same chain. An order closes in the first round at least 15
+  seconds past its gap after the last fill, or past its span after the first, and writes a `final` event; sessions
+  that never triggered are dropped. This version writes only `open` and `final` events; adds, exits and flips come
+  with P10.
+- **Fetch floor.** While the engine is on, the alert loop fetches fills down to the lower of its floor and `floorUsd`
+  ($2,000); the per-fill rule still filters at its threshold in memory, so alerts and pushes are as before. With the
+  engine off the floor is the old `min(minUsd, $10,000)` and the engine reads and writes nothing.
+- **Kept apart.** When the per-fill rule throws after the fetch, the engine still finishes its round with the fills,
+  and the `alert` heartbeat behaves as before (none for that round). An engine error is only logged. The new `orders`
+  heartbeat (stale after 5 minutes) beats on every completed round, rounds with the engine switched off included, so
+  a missing beat is a real fault.
+- **Restarts and two processes on one database.** Every write is one immediate transaction: an order is taken over
+  when an open order of the key fits the fills, `open_key` is unique as a second guard, fills go in with
+  `INSERT OR IGNORE` and totals grow only by the rows inserted, and closing checks the stored times again. On start
+  the engine loads open orders and active chains, and an order already past its time closes in the first round with
+  the reason `restart`. The startup fetch reaches `maxSpanSec` further back so the sessions lost with memory refill;
+  those fills count toward totals only, and they never join an active chain (the previous process saw them and
+  they triggered nothing then).
+- **Shadow readings (`lib/orders/shadow.ts`).** Notice coverage replays each chain under the order rules: the opening
+  notice in the round the root order triggered, then another notice whenever `shouldNotifyAdd` holds (the first at
+  once, later ones at least 60 seconds apart, a held one at its time or when its order closes), all timed by the round
+  each fill was caught. The numerator is the dollars of fills the per-fill rule recorded that some notice included;
+  the denominator is the large and smart rows of `alerts` in the same period, so the two are the same fills and the
+  reading never exceeds 100%. An all-small root while all-small pushes are off is not a notice; such a chain speaks
+  first when a recorded fill joins it. On the full December 3 fixture the engine gives 23 opening notices and 95.8%,
+  the same as the P4 ledger replay. The period starts when the engine was switched on (`order_engine_since` in
+  `config`; switching it off and on starts again).
+- **`/manage`.** 管线 → Telegram has a 合单引擎 card below the alert conditions (`/api/admin/order-engine`, admin
+  only, zero upstream): the switch, gap, maximum span and fetch floor (saved to `order_engine` in `config`, journaled
+  in `config_history`, read by the next round), and the readings: active chains, open orders, today's orders, and for
+  each of the last 8 UTC days the orders, new chains, all-small orders, large alerts, notice coverage and fetch lag.
+  Gate A's second criterion reads the 7 full days before today and passes at 90%; 合单校准 → 成交间隔 now shows it
+  too. The health tab has a 合单 · 抓取延迟 card for the last 24 hours (fill time to the round that caught it; the
+  close waits only 15 seconds past the gap). Fills that happened before the engine started polling (the startup
+  look-back, a restart's catch-up) carry no catch time and stay out of the lag: they would measure the downtime.
+- **Retention.** `order_fills` keeps 90 days, pruned once a UTC day in the alert loop's prune slot; orders, chains,
+  events and trigger snapshots are kept.
+- Rollback: switch the engine off on `/manage`; the fetch floor goes back and the tables stay, unused.
+
 ### 2026-12-03 — Order calibration: did split-buy alerts beat the market (「合单校准」「拆单累计评估」)
 
 Item P7 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S9). Four new columns on

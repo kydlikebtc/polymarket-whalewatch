@@ -27,6 +27,9 @@ export const LOOP_STALE_AFTER_SEC: Record<string, number> = {
   // 10s cadence(涨跌模拟单录制与结算,2026-10-13)。30 拍没心跳 = 5 分钟,
   // 刚好一个 5m 窗口整窗无人录制 —— 超过这个就不是慢,是停了。
   updown_sim: 5 * 60,
+  // 合单引擎(拆单聚合 S10,2026-12-03)骑在提醒循环上,每 4 秒一轮,和 alert 同一个阈值。
+  // 引擎在配置里关掉时这一步照样跑完(什么都不做)、照样打心跳,所以缺席或停跳就是真故障。
+  orders: 5 * 60,
 };
 export const DEFAULT_STALE_AFTER_SEC = 60 * 60;
 

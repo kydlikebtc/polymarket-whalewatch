@@ -1,0 +1,193 @@
+import type {
+  OrderEngineConfig,
+  ORDER_ENGINE_LIMITS,
+} from "../../lib/orders/config";
+import type {
+  LagReading,
+  OrderEngineStatus,
+  ShadowDay,
+  ShadowGate,
+} from "../../lib/orders/shadow";
+import { count, money, pct } from "./orderCalibrationView";
+
+// 「管线」页签合单引擎卡片的纯展示逻辑（拆单聚合 S10；和渲染分开，才测得动）。读数照接口给；
+// null 由调用方画成灰色的「—」，不当 0。
+
+export interface OrderEnginePayload {
+  config: OrderEngineConfig;
+  defaults: OrderEngineConfig;
+  limits: typeof ORDER_ENGINE_LIMITS;
+  status: OrderEngineStatus;
+}
+
+/** 表单：数字框里是用户敲的原文，保存时才校验。 */
+export interface EngineForm {
+  enabled: boolean;
+  gapSec: string;
+  maxSpanSec: string;
+  floorUsd: string;
+}
+
+export const formFromConfig = (c: OrderEngineConfig): EngineForm => ({
+  enabled: c.enabled,
+  gapSec: String(c.gapSec),
+  maxSpanSec: String(c.maxSpanSec),
+  floorUsd: String(c.floorUsd),
+});
+
+export type EngineFormResult =
+  | {
+      ok: true;
+      body: Pick<
+        OrderEngineConfig,
+        "enabled" | "gapSec" | "maxSpanSec" | "floorUsd"
+      >;
+    }
+  | { ok: false; error: string };
+
+/** 保存前校验：都是整数、在范围里，最长时长不短于间隔。错了给一句能照着改的话。 */
+export function parseEngineForm(
+  form: EngineForm,
+  limits: typeof ORDER_ENGINE_LIMITS,
+): EngineFormResult {
+  const field = (
+    raw: string,
+    [lo, hi]: readonly [number, number],
+    label: string,
+    unit: string,
+  ): number | string => {
+    const t = raw.trim().replace(/,/g, "");
+    const n = Number(t);
+    if (t === "" || !Number.isInteger(n) || n < lo || n > hi) {
+      return `${label}要填 ${count(lo)} 到 ${count(hi)} 之间的整数（${unit}）`;
+    }
+    return n;
+  };
+  const gapSec = field(form.gapSec, limits.gapSec, "间隔", "秒");
+  if (typeof gapSec === "string") return { ok: false, error: gapSec };
+  const maxSpanSec = field(
+    form.maxSpanSec,
+    limits.maxSpanSec,
+    "最长时长",
+    "秒",
+  );
+  if (typeof maxSpanSec === "string") return { ok: false, error: maxSpanSec };
+  const floorUsd = field(form.floorUsd, limits.floorUsd, "抓取下限", "美元");
+  if (typeof floorUsd === "string") return { ok: false, error: floorUsd };
+  if (maxSpanSec < gapSec) {
+    return { ok: false, error: "最长时长不能短于间隔" };
+  }
+  return {
+    ok: true,
+    body: { enabled: form.enabled, gapSec, maxSpanSec, floorUsd },
+  };
+}
+
+/** unix 秒 →「2026-12-03 06:20 UTC」。 */
+export function utcMinute(sec: number): string {
+  return `${new Date(sec * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** 「2026-12-05」→「12-05」。 */
+export const md = (day: string): string => day.slice(5);
+
+/** 多久以前：秒、分钟、小时。 */
+export function agoText(sec: number | null, nowSec: number): string {
+  if (sec == null) return "从没跑过";
+  const d = Math.max(0, nowSec - sec);
+  if (d < 60) return `${d} 秒前`;
+  if (d < 3_600) return `${Math.floor(d / 60)} 分钟前`;
+  return `${(d / 3_600).toFixed(1)} 小时前`;
+}
+
+/**
+ * 「引擎上一轮」那一格。引擎关着时提醒循环照样每轮打 `orders` 心跳（这一步跑完了），引擎本身
+ * 什么都不读不写：时刻后面注一句，免得把心跳当成引擎还在合单。
+ */
+export function lastRoundText(s: OrderEngineStatus): string {
+  const ago = agoText(s.lastBeat, s.nowSec);
+  return s.config.enabled || s.lastBeat == null
+    ? ago
+    : `${ago}（引擎关着：只打心跳，不读不写）`;
+}
+
+/** 卡片标题下那句话：引擎在不在跑、影子期从哪天起、今天合了几张。 */
+export function engineHeadline(s: OrderEngineStatus): string {
+  const today = s.days[s.days.length - 1];
+  if (!s.config.enabled) {
+    return "合单引擎关着：抓取下限和逐笔提醒都和引擎上线前一样，合单的几张表不再写入。";
+  }
+  const since =
+    s.since == null
+      ? "还没跑过第一轮"
+      : `影子运行，从 ${utcMinute(s.since)} 起`;
+  const small =
+    today.smallOnly > 0 ? `（其中全小单 ${count(today.smallOnly)} 张）` : "";
+  return `${since}。今天（UTC）合了 ${count(today.orders)} 张${small}，新开 ${count(today.opens)} 条链；${count(s.live.activeChains)} 条链在跟进，${count(s.live.openOrders)} 张还没收单。`;
+}
+
+/** 延迟三个数：中位、九成、最长；没有成交是 null。 */
+export function lagText(l: LagReading): string | null {
+  if (l.n === 0 || l.p50 == null || l.p90 == null || l.max == null) {
+    return null;
+  }
+  return `中位 ${l.p50} 秒 · 九成 ${l.p90} 秒 · 最长 ${count(l.max)} 秒`;
+}
+
+/** 超过宽限的占比；没有成交是 null。 */
+export function lagOverText(l: LagReading): string | null {
+  if (l.n === 0 || l.overShare == null) return null;
+  return `超过 ${l.warnSec} 秒 ${pct(l.overShare)}（${count(l.over)} / ${count(l.n)} 笔）`;
+}
+
+/**
+ * 覆盖率往下取到 0.1%：闸门是「不低于 90%」，四舍五入会把 89.97% 写成 90.0% 却判没过。
+ * 往下取之后，写出来的数不低于 90.0% 就一定过了。
+ */
+export const coveragePct = (v: number | null): string | null =>
+  v == null || !Number.isFinite(v)
+    ? null
+    : `${(Math.floor(v * 1000 + 1e-9) / 10).toFixed(1)}%`;
+
+/** 超过宽限的成交多到该加宽限了：占比过一成。 */
+export const lagIsSlow = (l: LagReading): boolean =>
+  l.overShare != null && l.overShare > 0.1;
+
+/** 每天一行的「覆盖率」格：不在影子期里写 null（画成「—」）。 */
+export function dayCoverageLines(d: ShadowDay): [string, string] | null {
+  if (!d.inPeriod || d.coverage == null) return null;
+  return [
+    coveragePct(d.coverage) ?? "—",
+    `${money(d.coveredUsd)} / ${money(d.ledgerUsd)}`,
+  ];
+}
+
+/**
+ * 每天一行的日期格：今天写「今天」；整天在影子期里的只写日期；影子期从当天中间开始的写「不是整天」；
+ * 整天都在影子期之外的（影子期开始之前、引擎关着）写「影子期外」。
+ */
+export function dayLabel(d: ShadowDay, today: string): string {
+  if (d.day === today) return `${md(d.day)}（今天）`;
+  if (d.full) return md(d.day);
+  return d.inPeriod ? `${md(d.day)}（不是整天）` : `${md(d.day)}（影子期外）`;
+}
+
+/** 闸门 A 第 2 条的读数：覆盖率和分子分母。 */
+export function gateReading(g: ShadowGate): string {
+  if (g.window === "empty") return "合单引擎没在跑，没有影子期读数";
+  if (g.ledgerUsd === 0) return "影子期里还没有大额提醒，算不出覆盖率";
+  return `${coveragePct(g.coverage) ?? "—"}（通知写到 ${money(g.coveredUsd)} / 账本 ${money(g.ledgerUsd)}）`;
+}
+
+/** 闸门 A 第 2 条读的是哪几天。 */
+export function gateBasis(g: ShadowGate, days: number): string {
+  if (g.window === "empty") return `满 ${days} 个整天才下结论`;
+  const span =
+    g.days.length === 0
+      ? ""
+      : g.days.length === 1
+        ? `${md(g.days[0])}`
+        : `${md(g.days[0])} 到 ${md(g.days[g.days.length - 1])}`;
+  if (g.window === "full") return `读 ${span}（UTC）${days} 个整天`;
+  return `影子期还不满 ${days} 个整天（目前 ${g.fullDays} 个），先读 ${span}（UTC）`;
+}

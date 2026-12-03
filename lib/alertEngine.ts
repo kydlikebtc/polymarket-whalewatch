@@ -97,6 +97,11 @@ export interface EngineDeps {
   // Deadline for the per-push wallet-age lookup (default
   // NEW_WALLET_AGE_WAIT_MS).
   ageWaitMs?: number;
+  // 拆单聚合 S10: told about every fill this cycle records to `alerts`, at
+  // the recordAlert call itself, so the order engine can mark it as its
+  // order's anchor. Optional; a throwing callback is logged and never
+  // affects the cycle.
+  onMatched?: (t: Trade, type: "large" | "smart") => void;
 }
 
 /**
@@ -151,6 +156,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     maxPushesPerCycle = MAX_PUSHES_PER_CYCLE,
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
     ageWaitMs = NEW_WALLET_AGE_WAIT_MS,
+    onMatched,
   } = deps;
   // The push moment on the cycle's clock: nowSec plus the real seconds spent
   // since the cycle began (upstream fetches, enrichment, throttle waits). Only
@@ -659,6 +665,16 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
         t.timestamp,
       );
       fired++;
+      if (onMatched) {
+        try {
+          onMatched(t, smart ? "smart" : "large");
+        } catch (e) {
+          console.error(
+            `[alertEngine] onMatched failed for ${dedupKey(t)} (alert recorded, order engine only):`,
+            e,
+          );
+        }
+      }
     }
 
     if (add) {

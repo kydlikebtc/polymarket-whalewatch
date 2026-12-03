@@ -3,6 +3,7 @@ import type { DB } from "../db";
 import { notionalUsd } from "../trades";
 import type { Trade } from "../types";
 import { orderKey, sessionize } from "./sessionize";
+import { loadShadowGate, type ShadowGate } from "./shadow";
 
 // S7 成交间隔的七天实测（拆单聚合 P5）。共识循环每 5 分钟拉一次 6 小时、2,000 美元下限的成交
 // 窗口；这里是那个窗口的又一个消费者，不加任何请求。能进合单的成交（方向和价格区间符合提醒
@@ -505,7 +506,8 @@ export interface GapStatsReport {
       gapSec: number | null;
       verdict: GateVerdict;
     };
-    c2: { verdict: GateVerdict };
+    /** 合单引擎影子期的通知覆盖率（lib/orders/shadow.ts）。没给读数时 verdict 是 pending。 */
+    c2: ShadowGate;
     c3: {
       /** 按哪个间隔算的：第 1 条有结论用它，否则用默认的 120 秒。 */
       gapSec: number;
@@ -579,10 +581,22 @@ export function pickGapWindow(
     : { kind: "empty", days: [] };
 }
 
-/** 按读到的计数出报告，纯函数。 */
+/** 还没有影子期读数时第 2 条的样子。 */
+const PENDING_SHADOW: ShadowGate = {
+  window: "empty",
+  days: [],
+  fullDays: 0,
+  ledgerUsd: 0,
+  coveredUsd: 0,
+  coverage: null,
+  verdict: "pending",
+};
+
+/** 按读到的计数出报告，纯函数。第 2 条的读数由调用方给（loadShadowGate）。 */
 export function buildGapStatsReport(input: {
   rows: readonly StatRow[];
   nowSec: number;
+  shadow?: ShadowGate;
 }): GapStatsReport {
   const today = utcDay(input.nowSec);
   const window = pickGapWindow(input.rows, today);
@@ -732,7 +746,7 @@ export function buildGapStatsReport(input: {
       sufficient,
       reason,
       c1: { byCount, byUsd, gapSec: c1Gap, verdict: c1Verdict },
-      c2: { verdict: "pending" },
+      c2: input.shadow ?? PENDING_SHADOW,
       c3: {
         gapSec: c3Gap,
         smallOnly: c3Cand?.sessions.small_only.n ?? 0,
@@ -757,7 +771,7 @@ export function gapDeclarations(rules: GapStatsReport["rules"]): string[] {
     "间隔：每笔成交和同键上一笔隔多少秒，落进哪个桶；窗口里没有上一笔的单独算一类。占比的分母是全部成交，包括没有上一笔的。181 到 300 秒、301 到 600 秒各切成两段，这样 120 秒、180 秒两档的「g 到 2g」也能按桶算准。",
     `合单：按 ${cands} 秒各切一遍，相邻两笔不超过间隔、离首笔不超过 ${rules.maxSpanSec} 秒算同一张，在收单的那一轮记一次，记在收单那天。合计过门槛的合单里，含一笔单独过门槛成交的算「含过门槛单笔」，一笔都没有的算「全小单」。`,
     `闸门 A 第 1 条：在 ${cands} 秒里找最小的 g，使间隔大于 g、不超过 2g 的成交不到 ${pctOf(rules.betweenMax)}；按笔数和按金额各找一次，取较大的那个。四个都不满足算不过。`,
-    "闸门 A 第 2 条：影子期的通知覆盖率不低于 90%，合单引擎上线后才有读数。",
+    "闸门 A 第 2 条：合单引擎影子期的通知覆盖率不低于 90%，今天之前 7 个整天都在影子期里才下结论；覆盖率的口径写在「管线」页签合单引擎那张卡上。",
     `闸门 A 第 3 条：按第 1 条取的间隔（没有结论时按 ${rules.defaultGapSec} 秒），全小单合单的张数除以含过门槛单笔的合单张数，不超过 ${pctOf(rules.smallOnlyMax)} 算过。`,
     `读今天之前 ${rules.days} 个记全了的 UTC 日；不满 ${rules.days} 天，或者缺口超过（处理加缺口）时长的 ${pctOf(rules.maxMissing)}，第 1、3 条写「数据不足」，不给结论。`,
     "这些读数只是定合单规则用的，不进推送，不改任何已发布的数字。",
@@ -776,5 +790,9 @@ export function readGapStatsRows(db: DB, nowSec: number): StatRow[] {
 
 /** 管理接口用。 */
 export function loadGapStatsReport(db: DB, nowSec: number): GapStatsReport {
-  return buildGapStatsReport({ rows: readGapStatsRows(db, nowSec), nowSec });
+  return buildGapStatsReport({
+    rows: readGapStatsRows(db, nowSec),
+    nowSec,
+    shadow: loadShadowGate(db, nowSec),
+  });
 }

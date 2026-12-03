@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GapStatsReport, GateVerdict } from "../../lib/orders/gapStats";
 import { Dot, Foldable, SectionHead } from "./bits";
 import { count, money, pct } from "./orderCalibrationView";
+import { gateBasis, gateReading } from "./orderEngineView";
 import {
   betweenLines,
   c1Text,
@@ -222,7 +223,15 @@ export default function OrderGapCard({ token }: { token: string }) {
                         ]}
                       />
                     </td>
-                    <td data-label="读数">合单引擎上线后才有读数</td>
+                    <td data-label="读数">
+                      <Stack
+                        start
+                        lines={[
+                          gateReading(ready.gateA.c2),
+                          `${gateBasis(ready.gateA.c2, ready.rules.days)}；口径在「管线」的合单引擎卡上`,
+                        ]}
+                      />
+                    </td>
                     <td data-label="判定">
                       <Verdict v={ready.gateA.c2.verdict} />
                     </td>
@@ -355,7 +364,7 @@ export default function OrderGapCard({ token }: { token: string }) {
           <Foldable
             storageKey="manageOrderGapRules"
             title="成交间隔的口径（事先定好，不按结果改）"
-            summary={`${count(ready.rules.days)} 个整天、四个候选间隔、闸门 A 第 1 和第 3 条怎么判`}
+            summary={`${count(ready.rules.days)} 个整天、四个候选间隔、闸门 A 三条怎么判`}
             flush
           >
             <ol

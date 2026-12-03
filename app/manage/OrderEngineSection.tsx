@@ -1,0 +1,403 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Segmented } from "../ui";
+import { Dot, Foldable, SectionHead } from "./bits";
+import { count } from "./orderCalibrationView";
+import {
+  dayCoverageLines,
+  dayLabel,
+  engineHeadline,
+  formFromConfig,
+  gateBasis,
+  gateReading,
+  lagIsSlow,
+  lagOverText,
+  lagText,
+  lastRoundText,
+  parseEngineForm,
+  type EngineForm,
+  type OrderEnginePayload,
+} from "./orderEngineView";
+import { verdictLabel, verdictTone } from "./orderGapView";
+import { sectionView } from "./sectionGate";
+import { authHeaders } from "./shared";
+
+// 「管线」页签的合单引擎（拆单聚合 S10），住在 TG 触发条件旁边：开关、间隔、最长时长、抓取下限，
+// 和状态卡（活跃的链、今天的合单、影子期每天的读数、闸门 A 第 2 条、抓取延迟）。数据面是
+// /api/admin/order-engine；读数只读，设置改的是 config 的 order_engine，引擎每轮热读。
+
+const ON_OFF = [
+  { value: 1, label: "开" },
+  { value: 0, label: "关" },
+] as const;
+
+const dash = <span className="faint">—</span>;
+
+function Stack({
+  lines,
+  start = false,
+}: {
+  lines: readonly string[];
+  /** 左对齐的列（文字列）用；数字列靠右。 */
+  start?: boolean;
+}) {
+  return (
+    <span className={start ? "cell-stack cell-stack--start" : "cell-stack"}>
+      {lines.map((line, i) => (
+        <span key={i} className={i > 0 ? "ds-hint" : undefined}>
+          {line}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export default function OrderEngineSection({ token }: { token: string }) {
+  const [data, setData] = useState<OrderEnginePayload | null>(null);
+  const [form, setForm] = useState<EngineForm | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const alive = useRef(true);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/order-engine", {
+        headers: authHeaders(token),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!alive.current) return;
+      if (!res.ok || !body.status || !body.config) {
+        setError(body.error ?? `HTTP ${res.status}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setForm(formFromConfig(body.config));
+      setError(null);
+    } catch (e) {
+      if (alive.current) setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [token]);
+
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    return () => {
+      alive.current = false;
+    };
+  }, [load]);
+
+  const save = async () => {
+    if (!form || !data) return;
+    const parsed = parseEngineForm(form, data.limits);
+    if (!parsed.ok) {
+      setMsg(parsed.error);
+      return;
+    }
+    setSaving(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify(parsed.body),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setMsg(`保存失败：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setForm(formFromConfig(body.config));
+      setMsg("已保存，引擎下一轮（4 秒内）生效");
+    } catch (e) {
+      setMsg(`保存失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const upd = (patch: Partial<EngineForm>) =>
+    setForm((f) => (f ? { ...f, ...patch } : f));
+
+  const view = sectionView(data, error);
+  const ready = view.kind === "ready" ? view.data : null;
+  const s = ready?.status ?? null;
+  const today = s ? s.days[s.days.length - 1].day : "";
+
+  const numField = (
+    label: string,
+    key: "gapSec" | "maxSpanSec" | "floorUsd",
+    hint: string,
+  ) => (
+    <div>
+      <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
+        {label}
+      </div>
+      <input
+        className="ds-input ds-input--mono"
+        style={{ width: "100%" }}
+        inputMode="numeric"
+        value={form?.[key] ?? ""}
+        onChange={(e) => upd({ [key]: e.target.value })}
+      />
+      <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+        {hint}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <section
+        id="order-engine"
+        className="ds-card"
+        style={{
+          padding: "var(--s-5)",
+          marginBottom: "var(--s-5)",
+          scrollMarginTop: "var(--s-6)",
+        }}
+      >
+        <SectionHead
+          title="合单引擎 · 影子运行"
+          hint="同一钱包、同一结果、同一方向的连续成交归并成一张合单，落库、产出事件。影子运行：不发任何消息，逐笔提醒照旧。改动下一轮（4 秒内）生效。"
+        />
+        {view.kind === "loading" && (
+          <div className="ds-empty">正在读合单引擎的设置和读数…</div>
+        )}
+        {view.kind === "error" && (
+          <>
+            <div
+              className="ds-callout ds-callout--error"
+              style={{ marginBottom: "var(--s-3)" }}
+            >
+              加载失败：{view.message}
+            </div>
+            <div className="ds-empty">读不到合单引擎的设置。</div>
+          </>
+        )}
+        {ready && s && form && (
+          <>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+                gap: "var(--s-4)",
+                marginBottom: "var(--s-4)",
+              }}
+            >
+              <div>
+                <div
+                  className="ds-label"
+                  style={{ marginBottom: "var(--s-1)" }}
+                >
+                  引擎开关
+                </div>
+                <Segmented
+                  ariaLabel="合单引擎开关"
+                  options={ON_OFF}
+                  value={form.enabled ? 1 : 0}
+                  onChange={(v) => upd({ enabled: v === 1 })}
+                />
+                <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+                  关掉后抓取下限回到原样
+                </div>
+              </div>
+              {numField(
+                "间隔 秒",
+                "gapSec",
+                `相邻两笔不超过它算同一张，默认 ${ready.defaults.gapSec}`,
+              )}
+              {numField(
+                "最长时长 秒",
+                "maxSpanSec",
+                `从首笔起满它强制收单，默认 ${ready.defaults.maxSpanSec}`,
+              )}
+              {numField(
+                "抓取下限 $",
+                "floorUsd",
+                `每轮抓这么大以上的成交，默认 ${count(ready.defaults.floorUsd)}`,
+              )}
+            </div>
+            <div className="filter-row">
+              <button className="ds-btn" disabled={saving} onClick={save}>
+                {saving ? "保存中…" : "保存设置"}
+              </button>
+              {msg && <span className="ds-hint">{msg}</span>}
+            </div>
+
+            <p
+              style={{
+                margin: "var(--s-4) 0 var(--s-3)",
+                lineHeight: "var(--lh-snug)",
+              }}
+            >
+              <b>{engineHeadline(s)}</b>
+            </p>
+            <div className="ds-table-wrap">
+              <table className="ds-table ds-table--compact">
+                <thead>
+                  <tr>
+                    <th>看什么</th>
+                    <th>读数</th>
+                    <th>判定</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <Stack
+                        start
+                        lines={[
+                          "闸门 A 第 2 条",
+                          "影子期的通知覆盖率不低于 90%",
+                        ]}
+                      />
+                    </td>
+                    <td data-label="读数">
+                      <Stack
+                        start
+                        lines={[
+                          gateReading(s.gate),
+                          gateBasis(s.gate, s.rules.gateDays),
+                        ]}
+                      />
+                    </td>
+                    <td data-label="判定">
+                      <Dot tone={verdictTone(s.gate.verdict)}>
+                        {verdictLabel(s.gate.verdict)}
+                      </Dot>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <Stack
+                        start
+                        lines={["抓取延迟", "近 24 小时进了合单的成交"]}
+                      />
+                    </td>
+                    <td data-label="读数">
+                      {lagText(s.lag24h) == null ? (
+                        dash
+                      ) : (
+                        <Stack
+                          start
+                          lines={[lagText(s.lag24h)!, lagOverText(s.lag24h)!]}
+                        />
+                      )}
+                    </td>
+                    <td data-label="判定">
+                      {s.lag24h.n === 0 ? (
+                        dash
+                      ) : lagIsSlow(s.lag24h) ? (
+                        <Dot tone="warn">慢，考虑加大宽限</Dot>
+                      ) : (
+                        <Dot tone="up">宽限够用</Dot>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <Stack
+                        start
+                        lines={["引擎上一轮", "每 4 秒一轮，骑在提醒循环上"]}
+                      />
+                    </td>
+                    <td data-label="读数">{lastRoundText(s)}</td>
+                    <td data-label="判定">{dash}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="ds-table-wrap" style={{ marginTop: "var(--s-4)" }}>
+              <table className="ds-table ds-table--compact">
+                <thead>
+                  <tr>
+                    <th>日期（UTC）</th>
+                    <th className="is-right">合单</th>
+                    <th className="is-right">新开的链</th>
+                    <th className="is-right">全小单</th>
+                    <th className="is-right">大额提醒</th>
+                    <th className="is-right">通知覆盖率</th>
+                    <th className="is-right">抓取延迟</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...s.days].reverse().map((d) => {
+                    const cov = dayCoverageLines(d);
+                    const lag = lagText(d.lag);
+                    return (
+                      <tr key={d.day}>
+                        <td>{dayLabel(d, today)}</td>
+                        <td className="is-right" data-label="合单">
+                          {count(d.orders)} 张
+                        </td>
+                        <td className="is-right" data-label="新开的链">
+                          {count(d.opens)} 条
+                        </td>
+                        <td className="is-right" data-label="全小单">
+                          {count(d.smallOnly)} 张
+                        </td>
+                        <td className="is-right" data-label="大额提醒">
+                          {d.inPeriod ? `${count(d.ledgerRows)} 行` : dash}
+                        </td>
+                        <td className="is-right" data-label="通知覆盖率">
+                          {cov ? <Stack lines={cov} /> : dash}
+                        </td>
+                        <td className="is-right" data-label="抓取延迟">
+                          {lag ? (
+                            <Stack lines={[lag, lagOverText(d.lag)!]} />
+                          ) : (
+                            dash
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="note-strip">
+              合单按触发的那一轮计在那一天；大额提醒、通知覆盖率按成交时间计，只算影子期里的；抓取延迟按成交时间计。「—」是没有读数，不是
+              0。
+            </div>
+          </>
+        )}
+      </section>
+
+      {s && (
+        <section
+          className="ds-card"
+          style={{ overflow: "hidden", marginBottom: "var(--s-5)" }}
+        >
+          <Foldable
+            storageKey="manageOrderEngineRules"
+            title="合单引擎读数的口径（事先定好，不按结果改）"
+            summary="影子期怎么算、通知覆盖率的分子分母、闸门 A 第 2 条、抓取延迟"
+            flush
+          >
+            <ol
+              style={{
+                margin: 0,
+                padding: "var(--s-4) var(--s-4) var(--s-4) 2.4em",
+                lineHeight: "var(--lh-note)",
+              }}
+            >
+              {s.declarations.map((d) => (
+                <li key={d} style={{ marginBottom: "var(--s-2)" }}>
+                  {d}
+                </li>
+              ))}
+            </ol>
+          </Foldable>
+        </section>
+      )}
+    </>
+  );
+}

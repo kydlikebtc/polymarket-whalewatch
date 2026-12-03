@@ -200,6 +200,31 @@ describe("buildAdminSignalOverview", () => {
     db.close();
   });
 
+  it("ops.orderLag:近 24 小时进了合单的成交从发生到被抓到的延迟;没有成交是 n = 0,不是 0 秒", () => {
+    const db = openDb(":memory:");
+    expect(buildAdminSignalOverview(db, { nowSec: NOW }).ops.orderLag).toMatchObject({
+      n: 0,
+      p90: null,
+    });
+    const ins = db.prepare(
+      `INSERT INTO order_fills (dedup_key, order_id, root_id, ts, usd, size, price, tx, caught_at)
+       VALUES (?, 1, 1, ?, 5000, 10000, 0.5, 'tx', ?)`,
+    );
+    ins.run("k1", NOW - 600, NOW - 594);
+    ins.run("k2", NOW - 300, NOW - 280);
+    ins.run("k3", NOW - 90_000, NOW - 89_990); // 24 小时以前,不算
+    expect(buildAdminSignalOverview(db, { nowSec: NOW }).ops.orderLag).toEqual({
+      n: 2,
+      p50: 6,
+      p90: 20,
+      max: 20,
+      over: 1,
+      overShare: 0.5,
+      warnSec: 15,
+    });
+    db.close();
+  });
+
   it("ops.skillPool:从未计算为 null;算过后带出人数与是否过期", () => {
     const db = openDb(":memory:");
     expect(
