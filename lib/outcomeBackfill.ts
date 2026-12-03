@@ -1,5 +1,11 @@
 import type { DB } from "./db";
-import { computeAlertOutcomes, type OutcomeDeps } from "./alertOutcomes";
+import {
+  computeAlertOutcomes,
+  MINUTE_ALERT_TYPES,
+  MINUTE_RETRY_HORIZON_SEC,
+  readMinuteMarksSince,
+  type OutcomeDeps,
+} from "./alertOutcomes";
 
 // Worker-driven outcome backfill. computeAlertOutcomes used to run only when
 // someone opened the dashboard (/api/alert-outcomes), so the "validation loop"
@@ -59,12 +65,27 @@ export interface OutcomeBackfillResult {
 // and null marks the 6h backoff will retry. price_10m(2026-08-28 加列)让
 // 全部历史已终态行重新入选一次 —— 历史价不可变,借既有 500 条/轮预算滴灌
 // 补齐,每行至多多付一次 prices-history。
+// 一分钟标记(price_1m/5m/15m,拆单聚合 P6)只对加列之后的买入大额提醒、成交 7 天以内
+// 的行算未完:@minuteFrom = max(加列时刻, 现在 - 7 天)。老行和其余类型的提醒这三列一直
+// 是空值,不因此重新入选。payload 先过 json_valid(坏 JSON 上 json_extract 会报错)。
 const CANDIDATE_WHERE = `
   (ao.alert_id IS NULL
    OR ao.resolved = 0
    OR ao.price_10m IS NULL
    OR ao.price_1h IS NULL
-   OR ao.price_24h IS NULL)`;
+   OR ao.price_24h IS NULL
+   OR (a.created_at >= @minuteFrom
+       AND +a.type IN (${MINUTE_ALERT_TYPES.map((t) => `'${t}'`).join(", ")})
+       AND CASE WHEN json_valid(a.payload)
+                THEN json_extract(a.payload, '$.side') END = 'BUY'
+       AND (ao.price_1m IS NULL OR ao.price_5m IS NULL OR ao.price_15m IS NULL)))`;
+
+/** 一分钟标记的候选从哪一刻的提醒算起;没开(没有加列时刻)时给一个够不着的数。 */
+export function minuteCandidateFrom(db: DB, nowSec: number): number {
+  const since = readMinuteMarksSince(db);
+  if (since == null) return Number.MAX_SAFE_INTEGER;
+  return Math.max(since, nowSec - MINUTE_RETRY_HORIZON_SEC);
+}
 
 const DEFAULT_MAX_PER_CYCLE = 500;
 const DEFAULT_BATCH_SIZE = 100;
@@ -79,6 +100,10 @@ export async function runOutcomeBackfillCycle(
     batchSize = DEFAULT_BATCH_SIZE,
     compute = computeAlertOutcomes,
   } = opts;
+  // Same clock as computeAlertOutcomes (its nowSec seam), so the minute-mark
+  // horizon here and the due check there never disagree.
+  const nowSec = opts.outcomes.nowSec ?? Math.floor(Date.now() / 1000);
+  const named = { minuteFrom: minuteCandidateFrom(db, nowSec) };
 
   const rawPending = (
     db
@@ -87,7 +112,7 @@ export async function runOutcomeBackfillCycle(
          LEFT JOIN alert_outcomes ao ON ao.alert_id = a.id
          WHERE ${CANDIDATE_WHERE}`,
       )
-      .get() as { n: number }
+      .get(named) as { n: number }
   ).n;
   // Untrackable ids always match the WHERE (they never get an outcome row),
   // so subtracting the set size keeps `pending` an honest work count.
@@ -108,6 +133,7 @@ export async function runOutcomeBackfillCycle(
         state.cursorId,
         state.cursorId,
         maxPerCycle + state.untrackable.size,
+        named,
       ) as { id: number }[]
   ).map((r) => r.id);
 

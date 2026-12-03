@@ -284,7 +284,16 @@ skipped (the marker stays, so the next window counts that stretch), and a stretc
 gap, never as zero. A round claims its stretch with a compare-and-set on the marker inside an immediate transaction,
 so the embedded engine and a standalone worker on one database never count it twice. The counts live in
 `order_gap_stats` (400 days); the 成交间隔 card (`/api/admin/order-gaps`) reads the 7 full UTC days before today and
-judges gate A's first and third criteria.
+judges gate A's first and third criteria. `followReport.ts` (2026-12-03) is the 可跟性 card (`/api/admin/order-follow`,
+zero upstream, read only): for the buy alerts of the large and smart kinds in the last 30 days it buys at the whale's
+fill price and at the prices 1, 5, 10 and 15 minutes, 1 hour and 24 hours later (`alert_outcomes`), and gives per
+delay the hit rate against the settlement, the average return per dollar (settlement over entry, less one, before
+fees), the same rows bought at the whale's price beside them, and how the return retention spreads (the payout per
+dollar left after the move: 90% and up, 70 to 90, 50 to 70, under 50, the last being what the order push will flag
+as 已跑远). Under 30 decided rows a delay gives no hit rate or return. A row whose market had stopped trading by that
+moment is left out of that delay (`closedBy`; the close is the window in a 5- or 15-minute up/down slug, else the
+cached gamma `endDate` from `market_meta`, never for sports, whose `endDate` is the start). It changes no published
+number.
 
 ### C. Smart-money pool and discovery
 
@@ -1282,11 +1291,23 @@ the immutable price paths of already-settled positions.
 `alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts` ·
 `markoutCrosscheck.ts`
 
-The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 1h/24h follow-through
-prices and the final settlement for each alert; because historical prices are immutable, results are
-cached permanently and a cold alert costs at most two `prices-history` calls, ever. `outcomeBackfill` runs
+The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 10-minute, 1h and 24h
+follow-through prices and the final settlement for each alert; because historical prices are immutable, results are
+cached permanently and a cold alert costs one `prices-history` call per mark. `outcomeBackfill` runs
 this on a worker cadence rather than on page view, so the win-rate denominator is _all_ alerts, not just
 the ones somebody happened to open.
+
+Since 2026-12-03 (split-order plan P6, for the 可跟性 card) it also stores the prices 1, 5 and 15 minutes after the
+fill (`price_1m`, `price_5m`, `price_15m`), only for buy alerts of the large and smart kinds created after the columns
+were added (`outcome_minute_since` in `config`, written once by the migration); older rows stay empty, nothing is
+filled backwards. The three come from one CLOB `prices-history` request at one-minute fidelity (`fetchMinuteMarks`),
+made once the 15-minute mark is 5 minutes past: each mark takes the last point at or before it and at most 2 minutes
+old, and all three stay empty when that stretch is not at one-minute grain, so a coarser candle never stands in. A
+missing mark is retried every 6 hours until 7 days after the fill, and the backfill counts such a row as unfinished
+only within those 7 days. That is one extra request per qualifying alert, from whichever lookup gets there first (the
+backfill loop or `/api/alert-outcomes`, each at most 4 at a time), far under CLOB's 1,000 requests per 10 seconds on
+that route. A PR-only canary probe (`clob-prices-history-1m`) checked on 2026-12-03 that one-minute history reaches
+back at least 90 days.
 
 `outcomeStats.ts` is the single source of truth for win/loss and for uncertainty. It carries an
 `OUTCOME_EPSILON = 0.005` dead zone, settles against the executed price rather than a fixed 0.5, and
@@ -1677,7 +1698,7 @@ herd against the shared upstream budget.
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
 | `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
-| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
+| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |

@@ -2,9 +2,15 @@ import { describe, it, expect, vi } from "vitest";
 import { openDb } from "./db";
 import {
   createBackfillState,
+  minuteCandidateFrom,
   runOutcomeBackfillCycle,
 } from "./outcomeBackfill";
-import { computeAlertOutcomes, type AlertOutcome } from "./alertOutcomes";
+import {
+  computeAlertOutcomes,
+  MINUTE_MARKS_SINCE_KEY,
+  MINUTE_RETRY_HORIZON_SEC,
+  type AlertOutcome,
+} from "./alertOutcomes";
 
 const T0 = 1_700_000_000;
 
@@ -305,5 +311,90 @@ describe("price_10m 历史滴灌", () => {
     expect(r.pending).toBe(1);
     expect(compute).toHaveBeenCalledTimes(1);
     expect(compute.mock.calls[0][1]).toEqual([id]);
+  });
+});
+
+// --- 一分钟标记(拆单聚合 P6):加列之后的买入大额提醒,成交 7 天内缺标记就还算未完 ---
+
+describe("一分钟标记的候选", () => {
+  const SINCE = T0 - 3_600;
+
+  function setup(since: number | null = SINCE) {
+    const db = openDb(":memory:");
+    if (since == null) {
+      db.prepare("DELETE FROM config WHERE key = ?").run(MINUTE_MARKS_SINCE_KEY);
+    } else {
+      db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+        MINUTE_MARKS_SINCE_KEY,
+        String(since),
+      );
+    }
+    return db;
+  }
+
+  // 其余标记齐全、已结算的行(按原来的规则已经是终态);一分钟三列按 minute 给。
+  function terminal(
+    db: ReturnType<typeof openDb>,
+    opts: { type?: string; createdAt?: number; payload?: string; minute?: (number | null)[] } = {},
+  ): number {
+    const payload =
+      opts.payload ??
+      JSON.stringify({ asset: "tok1", conditionId: "0xc1", price: 0.6, timestamp: T0, side: "BUY", outcomeIndex: 0 });
+    const id = Number(
+      db
+        .prepare("INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES (?, ?, ?, ?)")
+        .run(opts.type ?? "large", `m${keySeq++}`, payload, opts.createdAt ?? T0).lastInsertRowid,
+    );
+    const [m1, m5, m15] = opts.minute ?? [null, null, null];
+    db.prepare(
+      `INSERT INTO alert_outcomes
+         (alert_id, price_10m, price_1h, price_24h, price_1m, price_5m, price_15m, resolved, resolution_price, won, checked_at)
+       VALUES (?, 0.65, 0.7, 0.9, ?, ?, ?, 1, 1, 1, ?)`,
+    ).run(id, m1, m5, m15, T0 + 90_000);
+    return id;
+  }
+
+  const cycle = (db: ReturnType<typeof openDb>, nowSec: number) => {
+    const compute = vi.fn(computeAll);
+    return runOutcomeBackfillCycle(db, createBackfillState(), {
+      outcomes: { getMeta: noMeta, nowSec },
+      compute,
+    }).then((r) => ({ r, ids: compute.mock.calls.flatMap((c) => c[1]) }));
+  };
+
+  it("加列之后的买入大额提醒,成交 7 天内缺一分钟标记:还算未完,会被选中", async () => {
+    const db = setup();
+    const missing = terminal(db);
+    const partial = terminal(db, { type: "smart", minute: [0.61, null, 0.66] });
+    terminal(db, { minute: [0.61, 0.63, 0.66] }); // 取齐了:终态
+    const { r, ids } = await cycle(db, T0 + 90_000);
+    expect(r.pending).toBe(2);
+    expect(ids.sort()).toEqual([missing, partial].sort());
+  });
+
+  it("成交满 7 天、加列之前、卖出、共识类、没有加列时刻:不因一分钟标记入选", async () => {
+    const db = setup();
+    terminal(db, { createdAt: SINCE - 1 });
+    terminal(db, {
+      payload: JSON.stringify({ asset: "tok1", conditionId: "0xc1", price: 0.6, timestamp: T0, side: "SELL", outcomeIndex: 0 }),
+    });
+    terminal(db, { type: "consensus" });
+    // 坏 JSON 的大额行:json_valid 挡住,查询不报错
+    terminal(db, { payload: "{not json" });
+    expect((await cycle(db, T0 + 90_000)).r.pending).toBe(0);
+    const fresh = setup();
+    terminal(fresh);
+    expect((await cycle(fresh, T0 + MINUTE_RETRY_HORIZON_SEC)).r.pending).toBe(1);
+    expect((await cycle(fresh, T0 + MINUTE_RETRY_HORIZON_SEC + 1)).r.pending).toBe(0);
+    const off = setup(null);
+    terminal(off);
+    expect((await cycle(off, T0 + 90_000)).r.pending).toBe(0);
+  });
+
+  it("候选的起点 = max(加列时刻, 现在 - 7 天);没有加列时刻时够不着", () => {
+    const db = setup();
+    expect(minuteCandidateFrom(db, T0)).toBe(SINCE);
+    expect(minuteCandidateFrom(db, T0 + 30 * 86_400)).toBe(T0 + 30 * 86_400 - MINUTE_RETRY_HORIZON_SEC);
+    expect(minuteCandidateFrom(setup(null), T0)).toBe(Number.MAX_SAFE_INTEGER);
   });
 });

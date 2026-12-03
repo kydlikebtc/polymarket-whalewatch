@@ -6,12 +6,14 @@ import { guardExpensive } from "../../../lib/apiGuard";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Each cold alert can cost up to three prices-history calls; results are cached
-// permanently (immutable history), so only first views pay.
+// Each cold alert can cost up to three prices-history calls (one more for the
+// 1/5/15-minute marks of a buy alert of the large or smart kinds, see
+// lib/alertOutcomes.ts); results are cached permanently (immutable history), so
+// only first views pay.
 const MAX = 100;
 
 // Public-deployment abuse cap, charged in ALERT IDS (each cold one can cost
-// two prices-history calls). The worker backfill loop covers every alert on
+// several prices-history calls, as above). The worker backfill loop covers every alert on
 // its own, so the interactive path only needs enough budget for real browsing
 // (the alerts page already self-throttles to one call per 60s).
 const LIMITS = { perIp: 400, global: 1500 };

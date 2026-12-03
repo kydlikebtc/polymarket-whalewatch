@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { openDb } from "./db";
-import { computeAlertOutcomes } from "./alertOutcomes";
+import {
+  computeAlertOutcomes,
+  MINUTE_MARKS_SINCE_KEY,
+  MINUTE_RETRY_HORIZON_SEC,
+  readMinuteMarksSince,
+  wantsMinuteMarks,
+} from "./alertOutcomes";
 import type { MarketMeta } from "./gamma";
 
 const T0 = 1_700_000_000;
@@ -437,5 +443,177 @@ describe("price_10m 十分钟标记", () => {
     });
     expect(out[id].price10m).toBeNull();
     expect(fetchPrice).not.toHaveBeenCalled();
+  });
+});
+
+// --- 一分钟标记(可跟性报告,拆单聚合 P6):price_1m / price_5m / price_15m ---
+
+describe("一分钟标记 price_1m / 5m / 15m", () => {
+  const SINCE = T0 - 3_600; // 加列时刻:T0 之前一小时
+  const DUE = T0 + 900 + 300; // 最后一个标记(15 分钟)加结算余量
+
+  function setup(since: number | null = SINCE) {
+    const db = openDb(":memory:");
+    if (since == null) {
+      db.prepare("DELETE FROM config WHERE key = ?").run(MINUTE_MARKS_SINCE_KEY);
+    } else {
+      db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+        MINUTE_MARKS_SINCE_KEY,
+        String(since),
+      );
+    }
+    return db;
+  }
+
+  function insert(
+    db: ReturnType<typeof openDb>,
+    opts: { type?: string; createdAt?: number; payload?: Record<string, unknown> } = {},
+  ): number {
+    const payload = {
+      asset: "tok1",
+      conditionId: "0xc1",
+      price: 0.6,
+      timestamp: T0,
+      side: "BUY",
+      outcomeIndex: 0,
+      title: "M",
+      ...opts.payload,
+    };
+    const r = db
+      .prepare("INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES (?, ?, ?, ?)")
+      .run(opts.type ?? "large", `m${keySeq++}`, JSON.stringify(payload), opts.createdAt ?? T0);
+    return Number(r.lastInsertRowid);
+  }
+
+  const minuteRow = (db: ReturnType<typeof openDb>, id: number) =>
+    db
+      .prepare("SELECT price_1m, price_5m, price_15m, price_10m, checked_at FROM alert_outcomes WHERE alert_id = ?")
+      .get(id) as
+      | { price_1m: number | null; price_5m: number | null; price_15m: number | null; price_10m: number | null; checked_at: number }
+      | undefined;
+
+  const deps = (fetchMinute: ReturnType<typeof vi.fn>, nowSec: number) => ({
+    fetchPrice: vi.fn(async () => 0.7),
+    fetchMinute: fetchMinute as never,
+    getMeta: async () => ({}),
+    nowSec,
+  });
+
+  it("迁移记下加列时刻(只写一次);读不出正数就是 null", () => {
+    const db = openDb(":memory:");
+    const since = readMinuteMarksSince(db);
+    expect(since).not.toBeNull();
+    expect(Math.abs((since as number) - Date.now() / 1000)).toBeLessThan(60);
+    db.prepare("UPDATE config SET value = '' WHERE key = ?").run(MINUTE_MARKS_SINCE_KEY);
+    expect(readMinuteMarksSince(db)).toBeNull();
+    db.prepare("UPDATE config SET value = 'abc' WHERE key = ?").run(MINUTE_MARKS_SINCE_KEY);
+    expect(readMinuteMarksSince(db)).toBeNull();
+    const cols = (db.prepare("PRAGMA table_info(alert_outcomes)").all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toEqual(expect.arrayContaining(["price_1m", "price_5m", "price_15m"]));
+    db.close();
+  });
+
+  it("只给加列之后入库的买入大额提醒(大额、聪明钱)取", () => {
+    expect(wantsMinuteMarks("large", "BUY", SINCE, SINCE)).toBe(true);
+    expect(wantsMinuteMarks("smart", "BUY", SINCE + 1, SINCE)).toBe(true);
+    expect(wantsMinuteMarks("large", "BUY", SINCE - 1, SINCE)).toBe(false); // 加列之前
+    expect(wantsMinuteMarks("large", "SELL", T0, SINCE)).toBe(false);
+    expect(wantsMinuteMarks("consensus", "BUY", T0, SINCE)).toBe(false);
+    expect(wantsMinuteMarks("large", "BUY", T0, null)).toBe(false); // 没有加列时刻
+    expect(wantsMinuteMarks(null, "BUY", T0, SINCE)).toBe(false);
+  });
+
+  it("15 分钟标记过了结算余量才取,一次请求填三列;之后不再取", async () => {
+    const db = setup();
+    const id = insert(db);
+    const fetchMinute = vi.fn(async () => [0.61, 0.63, 0.66]);
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE - 1));
+    expect(fetchMinute).not.toHaveBeenCalled();
+    expect(minuteRow(db, id)?.price_1m ?? null).toBeNull();
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE));
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    expect(fetchMinute).toHaveBeenCalledWith("tok1", T0);
+    expect(minuteRow(db, id)).toMatchObject({ price_1m: 0.61, price_5m: 0.63, price_15m: 0.66 });
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE + 90_000));
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+
+  it("取不到的标记留空(null,不写 0);隔 6 小时只补空着的那几个,已有的不覆盖", async () => {
+    const db = setup();
+    const id = insert(db);
+    const fetchMinute = vi
+      .fn()
+      .mockResolvedValueOnce([0.61, null, null])
+      .mockResolvedValueOnce([0.99, 0.64, null]);
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE));
+    expect(minuteRow(db, id)).toMatchObject({ price_1m: 0.61, price_5m: null, price_15m: null });
+    // 6 小时之内不再试(这一轮 1 小时标记到点、写了库,退避从这一刻重新算)
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE + 3_600));
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE + 3_600 + 6 * 3_600));
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    await computeAlertOutcomes(db, [id], deps(fetchMinute, DUE + 3_600 + 6 * 3_600 + 1));
+    expect(fetchMinute).toHaveBeenCalledTimes(2);
+    // 1 分钟的已有值 0.61 不被第二次的 0.99 覆盖;15 分钟仍是空值
+    expect(minuteRow(db, id)).toMatchObject({ price_1m: 0.61, price_5m: 0.64, price_15m: null });
+    db.close();
+  });
+
+  it("成交满 7 天还没取齐就不再试", async () => {
+    const db = setup();
+    const late = insert(db);
+    const edge = insert(db);
+    const fetchMinute = vi.fn(async () => [null, null, null]);
+    await computeAlertOutcomes(db, [late], deps(fetchMinute, T0 + MINUTE_RETRY_HORIZON_SEC + 1));
+    expect(fetchMinute).not.toHaveBeenCalled();
+    expect(minuteRow(db, late)?.price_10m).toBe(0.7); // 别的标记照取
+    await computeAlertOutcomes(db, [edge], deps(fetchMinute, T0 + MINUTE_RETRY_HORIZON_SEC));
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+
+  it("加列之前的提醒、卖出、共识类、没有加列时刻:一次都不取,三列一直空着", async () => {
+    const db = setup();
+    const before = insert(db, { createdAt: SINCE - 1 });
+    const sell = insert(db, { payload: { side: "SELL" } });
+    const consensus = insert(db, {
+      type: "consensus",
+      payload: { avgBuyPrice: 0.6, lastTs: T0, walletCount: 3 },
+    });
+    const fetchMinute = vi.fn(async () => [0.61, 0.63, 0.66]);
+    await computeAlertOutcomes(db, [before, sell, consensus], deps(fetchMinute, DUE + 90_000));
+    expect(fetchMinute).not.toHaveBeenCalled();
+    for (const id of [before, sell, consensus]) {
+      expect(minuteRow(db, id)).toMatchObject({ price_1m: null, price_5m: null, price_15m: null });
+      expect(minuteRow(db, id)?.price_10m).toBe(0.7); // 其余标记照常
+    }
+    db.close();
+    const off = setup(null);
+    const id = insert(off);
+    await computeAlertOutcomes(off, [id], deps(fetchMinute, DUE));
+    expect(fetchMinute).not.toHaveBeenCalled();
+    off.close();
+  });
+
+  it("上游出错:不写库(没有别的变化时),下一次照常再试", async () => {
+    const db = setup();
+    const id = insert(db);
+    const fetchMinute = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("upstream 503"))
+      .mockResolvedValueOnce([0.61, 0.63, 0.66]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // 先把别的标记都取齐,让这一行只差一分钟标记
+    await computeAlertOutcomes(db, [id], { ...deps(vi.fn(async () => [null, null, null]), T0 + 900 + 299) });
+    const first = { ...deps(fetchMinute, DUE), fetchPrice: vi.fn(async () => null) };
+    await computeAlertOutcomes(db, [id], first);
+    expect(fetchMinute).toHaveBeenCalledTimes(1);
+    expect(minuteRow(db, id)?.price_1m ?? null).toBeNull();
+    await computeAlertOutcomes(db, [id], { ...first, nowSec: DUE + 60 });
+    expect(fetchMinute).toHaveBeenCalledTimes(2);
+    expect(minuteRow(db, id)).toMatchObject({ price_1m: 0.61, price_5m: 0.63, price_15m: 0.66 });
+    warn.mockRestore();
+    db.close();
   });
 });

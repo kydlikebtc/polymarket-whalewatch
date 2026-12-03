@@ -1,6 +1,10 @@
 import type { DB } from "./db";
 import type { MarketMeta } from "./gamma";
-import { fetchPriceAt } from "./priceHistory";
+import {
+  fetchMinuteMarks,
+  fetchPriceAt,
+  MINUTE_MARKS_SEC,
+} from "./priceHistory";
 import { mapLimit } from "./mapLimit";
 import { settleWon } from "./outcomeStats";
 
@@ -98,8 +102,46 @@ export const SETTLE_MARGIN_SEC = 300;
 // A null price (inactive market) retries at most this often, not per request.
 const NULL_RETRY_SEC = 6 * HOUR;
 
+// 一分钟标记(可跟性报告,拆单聚合 P6,2026-12-03):成交后 1、5、15 分钟的价格,存在
+// alert_outcomes 的 price_1m、price_5m、price_15m。只给买入的大额提醒(大额、聪明钱两类,
+// 和报告的口径一致)取,而且只取加列之后的:加列的时刻由 lib/db.ts 的迁移记在 config 的
+// 这个键里,更早的行一直是空值,不往回补。三个标记一次请求取齐(fidelity=1),最后一个
+// 标记过了 SETTLE_MARGIN_SEC 才取;取不到的留空,隔 NULL_RETRY_SEC 再试,成交满
+// MINUTE_RETRY_HORIZON_SEC 之后不再试。
+export const MINUTE_MARKS_SINCE_KEY = "outcome_minute_since";
+export const MINUTE_RETRY_HORIZON_SEC = 7 * DAY;
+export const MINUTE_ALERT_TYPES: readonly string[] = ["large", "smart"];
+
+/** 一分钟标记从哪一刻起的提醒才取(unix 秒);没有这个键或者值不对是 null(一个都不取)。 */
+export function readMinuteMarksSince(db: DB): number | null {
+  const row = db
+    .prepare("SELECT value FROM config WHERE key = ?")
+    .get(MINUTE_MARKS_SINCE_KEY) as { value: string | null } | undefined;
+  const v = row?.value == null ? NaN : Number(row.value);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** 这条提醒取不取一分钟标记:买入的大额提醒,而且是加列之后的。 */
+export function wantsMinuteMarks(
+  type: string | null,
+  side: "BUY" | "SELL",
+  createdAt: number | null,
+  since: number | null,
+): boolean {
+  return (
+    since != null &&
+    createdAt != null &&
+    createdAt >= since &&
+    side === "BUY" &&
+    type != null &&
+    MINUTE_ALERT_TYPES.includes(type)
+  );
+}
+
 export interface OutcomeDeps {
   fetchPrice?: typeof fetchPriceAt;
+  /** 成交后 1、5、15 分钟的价格,一次请求(测试替身用)。 */
+  fetchMinute?: typeof fetchMinuteMarks;
   getMeta: (conditionIds: string[]) => Promise<Record<string, MarketMeta>>;
   nowSec?: number;
   concurrency?: number;
@@ -119,6 +161,7 @@ export async function computeAlertOutcomes(
 ): Promise<Record<number, AlertOutcome>> {
   const {
     fetchPrice = fetchPriceAt,
+    fetchMinute = fetchMinuteMarks,
     getMeta,
     nowSec = Math.floor(Date.now() / 1000),
     concurrency = 4,
@@ -128,21 +171,35 @@ export async function computeAlertOutcomes(
   const placeholders = ids.map(() => "?").join(",");
   const alerts = db
     .prepare(
-      `SELECT id, type, payload FROM alerts WHERE id IN (${placeholders})`,
+      `SELECT id, type, payload, created_at FROM alerts WHERE id IN (${placeholders})`,
     )
     .all(...ids) as {
     id: number;
     type: string | null;
     payload: string | null;
+    created_at: number | null;
   }[];
 
+  const minuteSince = readMinuteMarksSince(db);
   const trackable = alerts
-    .map((a) => ({ id: a.id, p: parseTrackable(a.type, a.payload) }))
-    .filter((a): a is { id: number; p: TrackablePayload } => a.p !== null);
+    .map((a) => {
+      const p = parseTrackable(a.type, a.payload);
+      return {
+        id: a.id,
+        p,
+        minute:
+          p != null &&
+          wantsMinuteMarks(a.type, p.side, a.created_at, minuteSince),
+      };
+    })
+    .filter(
+      (a): a is { id: number; p: TrackablePayload; minute: boolean } =>
+        a.p !== null,
+    );
   if (trackable.length === 0) return {};
 
   const selOut = db.prepare(
-    "SELECT price_10m, price_1h, price_24h, resolved, resolution_price, won, checked_at FROM alert_outcomes WHERE alert_id = ?",
+    "SELECT price_10m, price_1h, price_24h, price_1m, price_5m, price_15m, resolved, resolution_price, won, checked_at FROM alert_outcomes WHERE alert_id = ?",
   );
   // MERGE, not replace: every fact here is immutable once known (historical
   // prices, settlement), so an existing non-null column always wins over the
@@ -155,12 +212,16 @@ export async function computeAlertOutcomes(
   // attempt so the null-retry backoff stays honest.
   const upsert = db.prepare(
     `INSERT INTO alert_outcomes
-       (alert_id, price_10m, price_1h, price_24h, resolved, resolution_price, won, checked_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       (alert_id, price_10m, price_1h, price_24h, price_1m, price_5m, price_15m,
+        resolved, resolution_price, won, checked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(alert_id) DO UPDATE SET
        price_10m = COALESCE(alert_outcomes.price_10m, excluded.price_10m),
        price_1h = COALESCE(alert_outcomes.price_1h, excluded.price_1h),
        price_24h = COALESCE(alert_outcomes.price_24h, excluded.price_24h),
+       price_1m = COALESCE(alert_outcomes.price_1m, excluded.price_1m),
+       price_5m = COALESCE(alert_outcomes.price_5m, excluded.price_5m),
+       price_15m = COALESCE(alert_outcomes.price_15m, excluded.price_15m),
        resolved = MAX(alert_outcomes.resolved, excluded.resolved),
        resolution_price = COALESCE(alert_outcomes.resolution_price, excluded.resolution_price),
        won = COALESCE(alert_outcomes.won, excluded.won),
@@ -176,6 +237,9 @@ export async function computeAlertOutcomes(
             price_10m: number | null;
             price_1h: number | null;
             price_24h: number | null;
+            price_1m: number | null;
+            price_5m: number | null;
+            price_15m: number | null;
             resolved: number;
             resolution_price: number | null;
             won: number | null;
@@ -201,11 +265,14 @@ export async function computeAlertOutcomes(
   }
 
   const out: Record<number, AlertOutcome> = {};
-  await mapLimit(trackable, concurrency, async ({ id, p }) => {
+  await mapLimit(trackable, concurrency, async ({ id, p, minute }) => {
     const cached = cachedRows.get(id);
     let price10m = cached?.price_10m ?? null;
     let price1h = cached?.price_1h ?? null;
     let price24h = cached?.price_24h ?? null;
+    let price1m = cached?.price_1m ?? null;
+    let price5m = cached?.price_5m ?? null;
+    let price15m = cached?.price_15m ?? null;
     let resolved = !!cached?.resolved;
     let resolutionPrice = cached?.resolution_price ?? null;
     let won: boolean | null = cached?.won == null ? null : cached.won === 1;
@@ -266,12 +333,41 @@ export async function computeAlertOutcomes(
       }
     }
 
+    // 一分钟标记:三个一起取,一次请求;已经有的不覆盖(价格不可变)。时机和退避同上面
+    // 的标记,按最后一个标记(15 分钟)判;成交满 MINUTE_RETRY_HORIZON_SEC 不再试。
+    if (minute && (price1m == null || price5m == null || price15m == null)) {
+      const lastMark = Math.max(0, ...MINUTE_MARKS_SEC);
+      const markAt = p.timestamp + lastMark + SETTLE_MARGIN_SEC;
+      const attempted = cached != null && cached.checked_at >= markAt;
+      if (
+        nowSec >= markAt &&
+        nowSec - p.timestamp <= MINUTE_RETRY_HORIZON_SEC &&
+        !(attempted && nowSec - cached.checked_at <= NULL_RETRY_SEC)
+      ) {
+        try {
+          const [m1, m5, m15] = await fetchMinute(p.asset, p.timestamp);
+          price1m ??= m1 ?? null;
+          price5m ??= m5 ?? null;
+          price15m ??= m15 ?? null;
+          dirty = true;
+        } catch (e) {
+          console.warn(
+            `[alertOutcomes] minute marks fetch failed (alert ${id}):`,
+            e,
+          );
+        }
+      }
+    }
+
     if (dirty) {
       upsert.run(
         id,
         price10m,
         price1h,
         price24h,
+        price1m,
+        price5m,
+        price15m,
         resolved ? 1 : 0,
         resolutionPrice,
         won == null ? null : won ? 1 : 0,

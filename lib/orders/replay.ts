@@ -346,9 +346,13 @@ export function replayOrderRules(
   };
 }
 
-type Verdict = boolean | null | "pending";
+export type Verdict = boolean | null | "pending";
 
-function tallyHitRate(
+/**
+ * 命中率读数：verdict 是 true/false 的进分母，null 是平局，"pending" 是还在等。区间按市场数
+ * 算（clusteredInterval）。可跟性报告（./followReport.ts）也用它。
+ */
+export function tallyHitRate(
   items: Iterable<{ verdict: Verdict; conditionId: string }>,
 ): HitRateReading {
   let n = 0;

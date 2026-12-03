@@ -338,6 +338,25 @@ export function openDb(path = "data.sqlite") {
   } catch {
     // column already present
   }
+  // alert_outcomes 一分钟标记(拆单聚合 P6,2026-12-03):成交后 1、5、15 分钟的价格,
+  // 可跟性报告用(lib/orders/followReport.ts)。只给加列之后的买入大额提醒回填:加列的
+  // 时刻记在 config 的 outcome_minute_since(只在没有这个键时写一次),更早的行一直是
+  // 空值,不往回补。回填规则见 lib/alertOutcomes.ts。先读后写:稳态下打开库不写任何
+  // 东西,别的连接拿着写锁时也不会卡住(seriesSchema / identitySchema 的稳态测试)。
+  for (const col of ["price_1m REAL", "price_5m REAL", "price_15m REAL"]) {
+    try {
+      db.prepare(`ALTER TABLE alert_outcomes ADD COLUMN ${col}`).run();
+    } catch {
+      // column already present
+    }
+  }
+  if (
+    !db.prepare("SELECT 1 FROM config WHERE key = 'outcome_minute_since'").get()
+  ) {
+    db.prepare(
+      "INSERT OR IGNORE INTO config (key, value) VALUES ('outcome_minute_since', ?)",
+    ).run(String(Math.floor(Date.now() / 1000)));
+  }
   // strategy_signals gained wallets_json(2026-08-28,walk-forward v2 前置,
   // 设计见 docs/plans/2026-08-28-signal-forward-facts-design.md):触发钱包 +
   // 检测时评分 + 逐钱包金额的 JSON 快照 —— score 维与真逐钱包阈值只能向前记、
