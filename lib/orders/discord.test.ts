@@ -648,6 +648,53 @@ describe("跟进（S12）在 Discord 里", () => {
     expect(edited.replace("\n已卖出 57%", "")).toBe(first);
   });
 
+  it("同一轮里先买后卖：根消息发出去时就是全貌（已卖出 60%），撤退不另发；不管哪个任务先轮到", async () => {
+    target();
+    pushOn(A0 - 100);
+    const run = engineRunner({ push: "on" }, [
+      fill({ n: 11, ts: T, usd: 40_000, price: 0.5 }),
+      // 80,000 份里卖出 48,000 份，1 秒之后，同一轮抓到。
+      fill({ n: 12, ts: T + 1, usd: 26_400, price: 0.55, side: "SELL" }),
+    ]);
+    const api = discordApi();
+    await run(T + 6);
+    await cycle(api, T + 7);
+    await cycle(api, T + 30);
+    expect(api.posts()).toHaveLength(1);
+    expect(content(api.posts()[0]).split("\n").slice(0, 3)).toEqual([
+      "💰 **买入 $40K · Yes @ 50¢**",
+      "**Market 71**",
+      "已卖出 60%",
+    ]);
+    const root = (
+      db.prepare("SELECT id FROM orders WHERE role = 'root'").get() as {
+        id: number;
+      }
+    ).id;
+    expect(
+      db
+        .prepare(
+          "SELECT event_key, status, last_error FROM discord_jobs ORDER BY event_key",
+        )
+        .all(),
+    ).toEqual([
+      {
+        event_key: `order:${root}:exit:0`,
+        status: "cancelled",
+        last_error: "Superseded by the chain's root message",
+      },
+      { event_key: `order:${root}:open:0`, status: "sent", last_error: null },
+    ]);
+    // 根消息登记在开头的事件下面。
+    expect(
+      db
+        .prepare(
+          "SELECT m.role, e.kind FROM order_messages m JOIN order_events e ON e.id = m.event_id WHERE m.outlet = 'discord'",
+        )
+        .all(),
+    ).toEqual([{ role: "root", kind: "open" }]);
+  });
+
   it("撤退回复在根消息下面；反手链的根消息回复在旧链的根消息下面，之后各自编辑", async () => {
     target();
     pushOn(A0 - 100);

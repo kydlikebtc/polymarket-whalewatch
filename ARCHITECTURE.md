@@ -351,8 +351,9 @@ place. `delivery.ts` sends follow-ups in event order within the round's 15 sends
 root (`role = 'reply'` in `order_messages`, never edited), a flip's root as a reply to the old root; a follow-up waits
 while its root is unsent and is `folded` when the root was not sent, went out after it, or a later exit supersedes it.
 A transient add failure restores `known_usd` and marks the add pending, so the next round decides once more. On
-Discord, a follow-up for a channel that has no root of the chain is a full card registered as the root; later ones
-reply with the snapshot of their moment. The 合单引擎 card carries the push switch, behind a confirmation giving gate A's
+Discord, a follow-up for a channel that has no root of the chain is a full card registered as the root (unless that
+channel's root job is still queued, which goes out showing the chain as it stands); later ones reply with the
+snapshot of their moment. The 合单引擎 card carries the push switch, behind a confirmation giving gate A's
 first two readings, and the last 24 hours of deliveries (`readOrderPushStats`); the notice coverage counts a buy
 chain's sells as covered when caught no later than its last exit event.
 

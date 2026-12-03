@@ -276,8 +276,25 @@ export function planOrderDiscord(
     }
     return card(replyTo);
   }
-  // 跟进。这个频道还没见过这条链：发一张全貌，当根消息。
-  if (!root) return card(null);
+  // 跟进。这个频道还没有这条链的根消息：根消息的任务还在排队（同一轮里开头和跟进一起来，或者它在
+  // 等重试）时，它发出去就是此刻的全貌，这条跟进不发；否则发一张全貌，当根消息。
+  if (!root) {
+    const queued = db
+      .prepare(
+        `SELECT 1 FROM discord_jobs
+          WHERE target_id = ? AND event_key IN (?, ?) AND status IN ('pending', 'sending')
+          LIMIT 1`,
+      )
+      .get(
+        targetId,
+        `order:${order.rootId}:open:0`,
+        `order:${order.rootId}:flip:0`,
+      );
+    if (queued) {
+      return { send: false, reason: "Superseded by the chain's root message" };
+    }
+    return card(null);
+  }
   if (root.created_at >= e.created_at) {
     return { send: false, reason: "Superseded by the chain's root message" };
   }

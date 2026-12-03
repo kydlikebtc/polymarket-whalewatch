@@ -80,7 +80,8 @@ and the shadow events now include the follow-ups a live run would send.
   no root in that channel (the opening was under the route's minimum) goes out as a full card of the chain and becomes
   its root, edited from then on; otherwise it is a reply (`message_reference`) with the snapshot of its moment, never
   edited (「🐳 **加码 +$111.4K · 累计 $259.3K**」). A follow-up whose channel root went out after it, or that a later exit
-  supersedes, is `cancelled` with the reason in `last_error`.
+  supersedes, is `cancelled` with the reason in `last_error`; so is one whose channel root is still queued (an opening
+  and a follow-up decided in the same round), since that root renders the chain as it stands when it goes out.
 - **The switch on `/manage`.** The 合单引擎 card (管线 → Telegram) has a 合单推送 button, apart from 保存设置. It asks first:
   switching on, the confirmation gives gate A's first criterion (the merge gap by count and by dollars, with its
   verdict, and why there is none yet) and second (the shadow notice coverage, the days it reads, its verdict), and
