@@ -53,10 +53,11 @@ export type QuoteRowStatus = BookReadStatus | "pending" | "expired";
 export const QUOTE_READS_PER_ROUND = 8;
 /** 同一个代币多久之内复用同一次读数（秒）。 */
 export const QUOTE_REUSE_SEC = 30;
-/** 发送、定稿、回复之前最多等盘口多久（毫秒）。 */
+/**
+ * 读一次盘口最多等多久（毫秒）：发送、定稿、回复之前，和后台补读都一样。投递在提醒循环的同一轮里跑，
+ * 等的时候下一次抓成交也跟着等，后台读数没有读者在等，也不多等。
+ */
 export const QUOTE_WAIT_MS = 1500;
-/** 后台读数最多等多久（毫秒）：没有读者在等。 */
-export const QUOTE_BACKGROUND_WAIT_MS = 5000;
 /** 后台读数排了这么久还没轮到就放弃（秒）。 */
 export const QUOTE_GIVE_UP_SEC = 5 * 60;
 /** 「现在跟 $100」。 */

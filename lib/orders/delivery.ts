@@ -18,7 +18,6 @@ import {
 import {
   completeQuote,
   OrderQuoteReader,
-  QUOTE_BACKGROUND_WAIT_MS,
   QUOTE_GIVE_UP_SEC,
   QUOTE_WAIT_MS,
   queueQuote,
@@ -106,10 +105,8 @@ export interface OrderDeliveryDeps extends Omit<OrderRenderDeps, "db"> {
    * 里没有价格行，也不记 order_quotes。
    */
   getBook?: BookReader;
-  /** 发送、定稿、回复之前最多等盘口多久（毫秒），默认 QUOTE_WAIT_MS（1.5 秒）。 */
+  /** 读一次盘口最多等多久（毫秒；发送、定稿、回复之前和后台补读都是它），默认 QUOTE_WAIT_MS（1.5 秒）。 */
   quoteWaitMs?: number;
-  /** 后台补读最多等多久（毫秒），默认 QUOTE_BACKGROUND_WAIT_MS。 */
-  quoteBackgroundWaitMs?: number;
   /** 每轮最多读几次盘口，默认 QUOTE_READS_PER_ROUND（8）。 */
   quoteReads?: number;
 }
@@ -220,7 +217,6 @@ export class OrderDelivery {
   /** 盘口读取（预算、30 秒复用）；没给 getBook 是 null。缓存跨轮保留。 */
   private readonly quotes: OrderQuoteReader | null;
   private readonly quoteWaitMs: number;
-  private readonly quoteBackgroundWaitMs: number;
 
   constructor(private readonly deps: OrderDeliveryDeps) {
     this.db = deps.db;
@@ -237,8 +233,6 @@ export class OrderDelivery {
       ? new OrderQuoteReader(deps.getBook, { readsPerRound: deps.quoteReads })
       : null;
     this.quoteWaitMs = deps.quoteWaitMs ?? QUOTE_WAIT_MS;
-    this.quoteBackgroundWaitMs =
-      deps.quoteBackgroundWaitMs ?? QUOTE_BACKGROUND_WAIT_MS;
   }
 
   /** 一轮投递。没有正式模式的事件时只是几次带索引的查询。 */
@@ -255,8 +249,21 @@ export class OrderDelivery {
     this.quotes?.beginRound(input.nowSec);
     const stopped = await this.sends(sender, input, sendNowSec, out);
     if (!stopped) {
-      const pendingFinals = await this.finals(sender, active, input, out);
-      await this.liveEdits(sender, active, input, pendingFinals, out);
+      const pendingFinals = await this.finals(
+        sender,
+        active,
+        input,
+        sendNowSec,
+        out,
+      );
+      await this.liveEdits(
+        sender,
+        active,
+        input,
+        sendNowSec,
+        pendingFinals,
+        out,
+      );
       await this.backgroundQuotes(input, sendNowSec);
     }
     out.quotes = this.quotes?.reads ?? 0;
@@ -934,6 +941,7 @@ export class OrderDelivery {
     sender: OrderSender,
     active: ReadonlySet<string>,
     input: OrderDeliveryInput,
+    nowSec: () => number,
     out: OrderDeliveryResult,
   ): Promise<Set<number>> {
     const rows = this.db
@@ -986,16 +994,18 @@ export class OrderDelivery {
         pending.add(rootId);
         continue;
       }
-      // 现价段：收单时离末笔成交超过 quoteAfterSec，定稿编辑之前读一次盘口。这一轮的预算用完了就
-      // 留到下一轮，收单 5 分钟后不再等，照常改（不带价格行）。
+      // 现价段：编辑那一刻离末笔成交超过 quoteAfterSec，定稿编辑之前读一次盘口（时刻按这一轮的走表，
+      // 前面发了多少条都算进去）。这一轮的预算用完了就留到下一轮，收单 5 分钟后不再等，照常改（不带
+      // 价格行）。
       let read: BookReading | null = null;
+      const at = nowSec();
       if (
         this.quotes &&
         behind &&
         !isStaticRoot(v) &&
-        this.wantsQuote(input, input.nowSec, v.lastTs)
+        this.wantsQuote(input, at, v.lastTs)
       ) {
-        read = await this.quotes.read(v.asset, input.nowSec, this.quoteWaitMs);
+        read = await this.quotes.read(v.asset, at, this.quoteWaitMs);
         if (!read && input.nowSec - latest < QUOTE_GIVE_UP_SEC) {
           pending.add(rootId);
           continue;
@@ -1039,6 +1049,7 @@ export class OrderDelivery {
     sender: OrderSender,
     active: ReadonlySet<string>,
     input: OrderDeliveryInput,
+    nowSec: () => number,
     pendingFinals: ReadonlySet<number>,
     out: OrderDeliveryResult,
   ): Promise<void> {
@@ -1074,10 +1085,11 @@ export class OrderDelivery {
         (m) => m.renderedRev < v.rev && m.lastAt <= input.nowSec - gapSec,
       );
       if (msgs.length === 0) continue;
-      // 进行中的编辑不读盘口：离末笔成交超过 quoteAfterSec 时，30 秒内读过的才用上。
+      // 进行中的编辑不读盘口：离末笔成交超过 quoteAfterSec 时，30 秒内读过的才用上（按这一轮的走表算）。
+      const at = nowSec();
       const read =
-        this.quotes && this.wantsQuote(input, input.nowSec, v.lastTs)
-          ? this.quotes.cached(v.asset, input.nowSec)
+        this.quotes && this.wantsQuote(input, at, v.lastTs)
+          ? this.quotes.cached(v.asset, at)
           : null;
       try {
         const r = await this.renderEdit(sender, v, msgs, input, out, read);
@@ -1092,7 +1104,8 @@ export class OrderDelivery {
   }
 
   // 4. 后台读数（S13）：发出去的首发排着的 post 读数，用这一轮剩下的预算补上（同一个代币一次），
-  // 轮不到的留到下一轮；排了 5 分钟还没读的放弃（expired）。几个代币一起读，最多等 5 秒。
+  // 轮不到的留到下一轮；排了 5 分钟还没读的放弃（expired）。几个代币一起读，和发送之前一样最多等
+  // 1.5 秒（这一步在提醒循环的同一轮里，等的时候下一次抓成交也在等）。
   private async backgroundQuotes(
     input: OrderDeliveryInput,
     nowSec: () => number,
@@ -1114,11 +1127,7 @@ export class OrderDelivery {
     }
     await Promise.all(
       [...byAsset].map(async ([asset, rows]) => {
-        const read = await quotes.read(
-          asset,
-          nowSec(),
-          this.quoteBackgroundWaitMs,
-        );
+        const read = await quotes.read(asset, nowSec(), this.quoteWaitMs);
         if (!read) return;
         for (const q of rows) {
           completeQuote(

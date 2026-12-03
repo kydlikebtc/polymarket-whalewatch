@@ -2124,9 +2124,10 @@ const clobBookProbe: Probe = {
     const bid = both.bids[0]?.price ?? null;
     const ask = both.asks[0]?.price ?? null;
     if (bid == null || ask == null) {
-      c.warn(
-        "book_side_empty",
-        `当前涨跌盘有一边是空的(买盘 ${both.bids.length} 档,卖盘 ${both.asks.length} 档)`,
+      // 快到点、结果已经定了的涨跌盘一边空着是常事,不是上游变了:只记一笔,不让每天这一轮因此
+      // 变成提醒(main 上提醒会开 issue)。现价段那边空的一边写「现在没有卖单」或不写。
+      c.info(
+        `两边:买盘 ${both.bids.length} 档,卖盘 ${both.asks.length} 档(有一边是空的,市场状态,不是契约变化)`,
       );
     } else if (bid >= ask) {
       c.warn("book_crossed", `买一 ${bid} 不低于卖一 ${ask}:盘口交叉`);

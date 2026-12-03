@@ -1055,6 +1055,12 @@ const eventId = (db: DB, kind: string, rootId?: number) =>
   ).id;
 
 const Q0 = 1_801_200_000;
+const eventIds = (db: DB, kind: string) =>
+  (
+    db
+      .prepare("SELECT id FROM order_events WHERE kind = ? ORDER BY id")
+      .all(kind) as { id: number }[]
+  ).map((r) => r.id);
 
 describe("P11 验收 2 · 首发离成交不超过 60 秒", () => {
   it("消息没有现价段；发完之后在后台读一次，order_quotes 多一行 post 读数", async () => {
@@ -1318,4 +1324,136 @@ describe("P11 · 定稿和回复", () => {
     expect(books.calls).toHaveLength(0);
     expect(h.sends()).toHaveLength(1);
   });
+});
+
+// 第一次读给这本簿，之后一直不回（读数超时）。
+function bookThenHang(book: Book) {
+  const calls: string[] = [];
+  const getBook: BookReader = async (asset) => {
+    calls.push(asset);
+    if (calls.length === 1) return book;
+    return new Promise<Book | null>(() => {});
+  };
+  return { calls, getBook };
+}
+
+describe("P11 验收第一轮", () => {
+  it("F2 · 一轮里先发了几条（约 20 秒），之后的定稿编辑按读的那一刻记读数时刻", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    books.holder.clock = h.clock;
+    // 一张两笔的合单（Q0、Q0+5），4 秒一轮跑着；收单（末笔之后 120 秒加 15 秒的余量）那一轮，另有
+    // 7 条晚到的首发先发。
+    const chain = [
+      trade({ n: 70, wallet: 90, ts: Q0, usd: 20_000 }),
+      trade({ n: 71, wallet: 90, ts: Q0 + 5, usd: 20_000 }),
+    ];
+    await h.run(chain, Q0 - 10, Q0 + 138);
+    expect(eventIds(h.db, "final")).toEqual([]);
+    const late = Array.from({ length: 7 }, (_, i) =>
+      trade({ n: 80 + i, wallet: 91 + i, ts: Q0 + 60, usd: 50_000 }),
+    );
+    const R = Q0 + 142;
+    await h.round([...chain, ...late], R);
+    const sendsInR = h.sends().filter((c) => c.at >= R * 1000);
+    expect(sendsInR).toHaveLength(7);
+    expect(sendsInR.every((c) => c.text.includes("现价 52¢"))).toBe(true);
+    const final = quoteRows(h.db).find((r) => r.kind === "final")!;
+    expect(final).toMatchObject({ root_id: 1, status: "ok" });
+    const lastRead = books.calls[books.calls.length - 1];
+    expect(lastRead.asset).toBe("990");
+    // 读的那一刻在 7 条发送之后，比这一轮开始晚了将近 20 秒。
+    expect(lastRead.atMs).toBeGreaterThan((R + 18) * 1000);
+    expect(final.at).toBe(Math.floor(lastRead.atMs / 1000));
+    const lastEdit = h.edits()[h.edits().length - 1];
+    expect(lastEdit.text).toContain("已收单");
+    expect(lastEdit.text).toContain("现价 52¢ · 比其均价贵 2¢ · 回报保留 92%");
+  });
+
+  it("F3 · 后台读数也最多等 1.5 秒：盘口一直不回，这一轮在 1.5 秒左右结束，post 行记 timeout", async () => {
+    const books = fakeBooks(null, { "999": "hang" });
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const feed = [trade({ n: 90, wallet: 99, ts: Q0, usd: 50_000 })];
+    const started = Date.now();
+    await h.round(feed, Q0 + 6);
+    const waited = Date.now() - started;
+    expect(h.sends()).toHaveLength(1);
+    expect(h.sends()[0].text).not.toContain("现价");
+    expect(books.calls).toHaveLength(1);
+    expect(waited).toBeGreaterThanOrEqual(1_400);
+    expect(waited).toBeLessThan(3_000);
+    expect(quoteRows(h.db)).toEqual([
+      expect.objectContaining({
+        kind: "post",
+        status: "timeout",
+        best_ask: null,
+        best_bid: null,
+        retention: null,
+      }),
+    ]);
+  }, 15_000);
+
+  it("F4 · 撤退回复读盘口超时：照发，不带现价段（也没有「成交于」）；follow 行记 timeout，价格列空着", async () => {
+    const W = 98;
+    const books = bookThenHang({
+      asks: [{ price: 0.57, size: 100_000 }],
+      bids: [{ price: 0.55, size: 100_000 }],
+    });
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const feed = [
+      trade({ n: 100, wallet: W, ts: Q0, usd: 50_000 }),
+      trade({
+        n: 101,
+        wallet: W,
+        ts: Q0 + 300,
+        usd: 34_200,
+        price: 0.6,
+        side: "SELL",
+      }),
+    ];
+    await h.run(feed.slice(0, 1), Q0 - 10, Q0 + 366);
+    await h.round(feed, Q0 + 370);
+    const reply = h.sends().find((c) => c.replyTo != null)!;
+    expect(reply.text.split("\n")[0]).toBe(
+      "🔴撤退 · 已卖出 <b>$34,200</b>，约占买入份额的 57%",
+    );
+    expect(reply.text).not.toContain("现价");
+    expect(reply.text).not.toContain("成交于");
+    expect(books.calls).toEqual([`9${W}`, `9${W}`]);
+    expect(quoteRows(h.db).map((r) => [r.kind, r.status])).toEqual([
+      ["post", "ok"],
+      ["follow", "timeout"],
+    ]);
+    expect(quoteRows(h.db)[1]).toMatchObject({
+      best_ask: null,
+      best_bid: null,
+      ask_100: null,
+      retention: null,
+      stale: 0,
+    });
+  }, 15_000);
+
+  it("F4 · 定稿编辑读盘口超时：照常改到已收单，不带价格行；final 行记 timeout，价格列空着", async () => {
+    const books = bookThenHang({
+      asks: [{ price: 0.59, size: 100_000 }],
+      bids: [{ price: 0.56, size: 100_000 }],
+    });
+    const h = harness(A0 - 10, { getBook: books.getBook });
+    await h.run(A_FEED, A0 - 10, A0 + 400);
+    const edits = h.edits();
+    const last = edits[edits.length - 1].text;
+    expect(last.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    expect(last).not.toContain("现价");
+    expect(books.calls).toHaveLength(2);
+    expect(quoteRows(h.db).map((r) => [r.kind, r.status])).toEqual([
+      ["post", "ok"],
+      ["final", "timeout"],
+    ]);
+    expect(quoteRows(h.db)[1]).toMatchObject({
+      best_ask: null,
+      best_bid: null,
+      ask_100: null,
+      retention: null,
+    });
+  }, 15_000);
 });

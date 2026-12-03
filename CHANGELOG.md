@@ -46,15 +46,16 @@ Item P11 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation
 alert row, score or published number changes.
 
 - **When it reads (`lib/orders/quotes.ts`, `lib/orders/delivery.ts`).** One test decides: a send or edit more than
-  `quoteAfterSec` after the chain's last fill carries a price block, since the fill price is no longer today's price.
-  An opening sent within 60 seconds has no price lines; its book is read after the send, in the background, from the
+  `quoteAfterSec` after the chain's last fill carries a price block, since the fill price is no longer today's price. An
+  opening sent within 60 seconds has no price lines; its book is read after the send, in the background, from the
   round's leftover budget (the next round's when none is left; given up as `expired` after 5 minutes). An opening sent
-  later reads the book first and waits at most 1.5 seconds; when the book is not back it goes out without price lines.
-  A multi-fill order's closing edit reads before editing; with no reads left it waits for the next round, and from 5
-  minutes after closing it edits without price lines. Add, exit and close-out replies read only past 60 seconds and
-  show the lines only when they read. In-progress edits never read; they reuse a reading from the last 30 seconds. At
-  most 8 reads a round, a token read once per 30 seconds (a failed read too), and a read with a reader waiting goes
-  before a background one. The delivery log line counts the reads.
+  later reads the book first; when the book is not back it goes out without price lines. Every read, a background one
+  too, waits at most 1.5 seconds, since the alert loop's next fetch waits with it, and its time is the moment it was
+  read, not the start of the round. A multi-fill order's closing edit reads before editing; with no reads left it waits
+  for the next round, and from 5 minutes after closing it edits without price lines. Add, exit and close-out replies
+  read only past 60 seconds and show the lines only when they read. In-progress edits never read; they reuse a reading
+  from the last 30 seconds. At most 8 reads a round, a token read once per 30 seconds (a failed read too), and a read
+  with a reader waiting goes before a background one. The delivery log line counts the reads.
 - **What it shows (`lib/orders/format.ts`).** On a buy, the price is the best ask: 「现价 59¢ · 比其均价贵 2¢ · 回报保留 92%」 over
   「现在跟 $100 → 若中净赚 $69」. Retention is `((1 − price) / price) ÷ ((1 − avg) / avg)`, the share of the whale's return
   per dollar a reader buying now keeps; following $100 walks the asks level by level, net of the taker fee per level
@@ -74,7 +75,8 @@ alert row, score or published number changes.
   a past book cannot be read again. Losing it changes no message already sent and no published number.
 - **The book (`lib/orderBook.ts`).** `parseBook` and `fetchBook` read both sides of CLOB `/book`, best level first (asks
   ascending, bids descending, whatever order they arrive in); `fetchAskBook` is unchanged. The upstream canary's
-  `clob-book` probe now also reads both sides and reports the raw order of each.
+  `clob-book` probe now also reads both sides and reports the raw order of each. One empty side is a note, not a
+  warning (a market about to settle often quotes one side only); a best bid at or above the best ask is a warning.
 - **Tests.** P11's six checks: every row of the spec's two tables (when to read, what to show), an opening within 60
   seconds (no price lines, one `post` row read after the send), a book not back in 1.5 seconds (sent without price
   lines, the row with null prices), the budget (ten late openings in one round make 8 reads and 2 background reads in
