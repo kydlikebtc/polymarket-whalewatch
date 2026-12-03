@@ -134,6 +134,8 @@ describe("orderMessageExtras", () => {
       settledCount: 41,
       truncated: false,
       isMarketMaker: false,
+      netPnl: null,
+      marketsTraded: 30,
     });
     expect(x.walletAgeDays).toBe(3);
     expect(x.ctx?.impact24h).toBeCloseTo(v.usd / 1_440_000, 9);
@@ -185,18 +187,41 @@ describe("orderMessageExtras", () => {
 });
 
 describe("walletRecordLabel", () => {
-  it("没有这一行、没有场数是 null；做过 1,000 个市场以上标做市", () => {
+  it("没有这一行、没有场数是 null；做过 1,000 个市场以上标做市；带上净盈亏和市场数（S14）", () => {
     const db = openDb(":memory:");
     expect(walletRecordLabel(db, "0xnone")).toBeNull();
     db.prepare(
-      "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded) VALUES ('0xmm', 0.5, 300, 1, 1500), ('0xnew', NULL, NULL, 0, 2)",
+      "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl) VALUES ('0xmm', 0.5, 300, 1, 1500, -5100), ('0xnew', NULL, NULL, 0, 2, NULL)",
     ).run();
     expect(walletRecordLabel(db, "0xmm")).toEqual({
       winRate: 0.5,
       settledCount: 300,
       truncated: true,
       isMarketMaker: true,
+      netPnl: -5100,
+      marketsTraded: 1500,
     });
+    // 地址大小写不同也读得到（wallet_stats 存小写）。
+    expect(walletRecordLabel(db, "0xMM")).toMatchObject({ settledCount: 300 });
     expect(walletRecordLabel(db, "0xnew")).toBeNull();
+  });
+
+  it("名单外的钱包也读（S14）：资质里带这一行，聪明钱标签是空的", async () => {
+    const db = openDb(":memory:");
+    const root = await runCaseA(db, T0 + 600);
+    db.prepare(
+      "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, 1)",
+    ).run(W05);
+    const v = loadOrderChainView(db, root)!;
+    const x = await orderMessageExtras({ db }, v, {
+      nowSec: T0 + 600,
+      minUsd: 10_000,
+    });
+    expect(x.smart).toBeNull();
+    expect(x.walletRecord).toMatchObject({
+      winRate: 0.64,
+      settledCount: 36,
+      netPnl: 32_700,
+    });
   });
 });

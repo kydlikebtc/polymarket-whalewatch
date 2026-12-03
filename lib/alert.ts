@@ -38,6 +38,10 @@ export interface WalletRecordLabel {
   settledCount: number; // 已结算场数
   truncated: boolean; // 战绩读到上限被截断：胜率不可算
   isMarketMaker: boolean; // 做过的市场数达到做市线：这一行不给胜率
+  // S14 名单外钱包的质量行：净盈亏（wallet_stats.realized_pnl，存的是 trade_pnl，和聪明钱标签
+  // 的盈亏同一个口径）和做过的市场数。缺席或 null 是不知道，那一段不写。
+  netPnl?: number | null;
+  marketsTraded?: number | null;
 }
 
 // 不少于这么多场才写胜率，否则写「胜率样本不足（3 场）」。
@@ -97,6 +101,76 @@ export function formatSmartTag(
     );
   }
   return parts.length > 0 ? `🏆 聪明钱 ${joinDots(parts)}` : "🏆 聪明钱";
+}
+
+// S14 名单外钱包的战绩行里胜率那一段：做市钱包没有这一段；截断写「已结算 1,000+ 场」（读到的场数
+// 加「+」），不足 5 场写「胜率样本不足（3 场）」，否则「胜率 64%（36 场）」。和聪明钱标签同一套
+// 规则，写法照规格带空格。
+function walletRecordWinSegment(r: WalletRecordLabel): string | null {
+  if (r.isMarketMaker) return null;
+  const n = r.settledCount;
+  if (r.truncated)
+    return n > 0 ? `已结算 ${n.toLocaleString("en-US")}+ 场` : null;
+  if (n < MIN_SETTLED_FOR_WIN_RATE) return `胜率样本不足（${n} 场）`;
+  return r.winRate != null
+    ? `胜率 ${Math.round(r.winRate * 100)}%（${n.toLocaleString("en-US")} 场）`
+    : null;
+}
+
+// 名单外钱包战绩行的盈亏金额，照规格带一位小数：「$32.7K」「$1.2M」（聪明钱标签的 usdCompact 把 K
+// 取整，这一行写的是一个钱包的总盈亏，取整太粗）。正负由前面的「盈」「亏」写出。
+function pnlAmount(n: number): string {
+  const abs = Math.abs(n);
+  const one = (x: number) => x.toFixed(1).replace(/\.0$/, "");
+  if (abs >= 999_950) return `$${one(abs / 1_000_000)}M`;
+  if (abs >= 1_000) return `$${one(abs / 1_000)}K`;
+  return `$${Math.round(abs)}`;
+}
+
+/**
+ * 名单外钱包的战绩行（S14）：「钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K」。胜率和场数、盈亏都取
+ * wallet_stats 同一行；没有这一行、或者胜率和盈亏两段都没有时返回 null（不写「未知」）。
+ */
+export function formatWalletRecordLine(
+  record: WalletRecordLabel | null | undefined,
+): string | null {
+  if (!record) return null;
+  const parts: string[] = [];
+  const win = walletRecordWinSegment(record);
+  if (win) parts.push(win);
+  const pnl = record.netPnl;
+  if (pnl != null && Number.isFinite(pnl)) {
+    parts.push(`${pnl < 0 ? "亏" : "盈"} ${pnlAmount(pnl)}`);
+  }
+  return parts.length > 0 ? joinDots(["钱包战绩", ...parts]) : null;
+}
+
+/**
+ * 做市嫌疑行（S14）：「做过 1,240 个市场，疑似做市」。只在这一行标了做市（做过的市场数达到
+ * walletStats 的 MARKET_MAKER_MIN_MARKETS，1,000）并且有市场数时写。
+ */
+export function formatMarketMakerLine(
+  record: WalletRecordLabel | null | undefined,
+): string | null {
+  const n = record?.marketsTraded;
+  if (!record?.isMarketMaker || n == null || !Number.isFinite(n)) return null;
+  return `做过 ${Math.round(n).toLocaleString("en-US")} 个市场，疑似做市`;
+}
+
+/**
+ * 资质段末尾的两行（S14），排在新钱包行后面：名单外钱包的战绩行（名单内的钱包不写，聪明钱标签里
+ * 已经有胜率和盈利）、做市嫌疑行（名单内外都写）。
+ */
+export function walletQualityLines(
+  record: WalletRecordLabel | null | undefined,
+  onList: boolean,
+): string[] {
+  const lines: string[] = [];
+  const recordLine = onList ? null : formatWalletRecordLine(record);
+  if (recordLine) lines.push(recordLine);
+  const mm = formatMarketMakerLine(record);
+  if (mm) lines.push(mm);
+  return lines;
 }
 
 // S5 新钱包：首笔成交不超过这么多天，资质段里多一行。
@@ -242,7 +316,8 @@ export function formatLagLine(lagSec: number): string | null {
 //   block 1  decision head + title (lock-screen preview reads line 1 alone),
 //            then the return line 「投入 … → 若中净赚 …」 on buys (S3)
 //   block 2  smart credentials (win rate with its sample, S4) + the
-//            wallet's 📐 track record + 🆕 新钱包 (S5), whichever apply
+//            wallet's 📐 track record + 🆕 新钱包 (S5) + the off-list
+//            wallet's record and the market-maker line (S14), whichever apply
 //   block 3  「成交于 3 分钟前」 when the push goes out more than
 //            LAG_NOTE_AFTER_SEC after the (last) fill (S3), followed by
 //            the order push's price lines (S13, `opts.quoteLines`)
@@ -254,8 +329,10 @@ export function formatLagLine(lagSec: number): string | null {
 // the group's total, average price and fill count instead of one fill's.
 // `opts.ret` comes from buyReturn over the same fills and is ignored on
 // sells; `opts.lagSec` is the push moment minus the last fill's time.
-// `opts.walletRecord` is the wallet's wallet_stats row for the smart tag;
-// `opts.walletAgeDays` its age, for the 🆕 line. `opts.quoteLines` are the
+// `opts.walletRecord` is the wallet's wallet_stats row, whatever its age and
+// whether or not the wallet is on the smart list: the smart tag's sample (S4),
+// or for an off-list wallet 「钱包战绩 · …」, and 「做过 N 个市场，疑似做市」 for
+// either (S14); `opts.walletAgeDays` its age, for the 🆕 line. `opts.quoteLines` are the
 // 现价段 lines of an order push (lib/orders/quotes.ts); the per-fill path never
 // passes them.
 export function formatLargeTradeAlert(
@@ -294,12 +371,14 @@ export function formatLargeTradeAlert(
       `<b>${esc(t.title)}</b>${retLine}`,
   );
 
-  // 资质段的顺序固定：聪明钱标签、战绩行、新钱包行。
+  // 资质段的顺序固定：聪明钱标签、战绩行、新钱包行、名单外钱包的战绩行、做市嫌疑行（S14，
+  // walletRecord 是 wallet_stats 那一行，名单内外都给）。
   const cred: string[] = [];
   if (tag) cred.push(tag);
   if (opts.recordLine) cred.push(opts.recordLine);
   const newWallet = formatNewWalletLine(opts.walletAgeDays);
   if (newWallet) cred.push(newWallet);
+  cred.push(...walletQualityLines(opts.walletRecord, smart != null));
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
   // 单独成段，放在资质段和语境段之间（合单消息里现价段的位置，S13 的价格行跟在它后面）。

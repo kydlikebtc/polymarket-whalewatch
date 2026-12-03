@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — An off-list wallet's record and the market-maker line (合单推送和大额提醒：名单外钱包的质量行)
+
+Item P12 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S14). No new tables or
+config keys. The two lines come from `wallet_stats`, the cache the wallet pages already fill; no score, alert row or
+published number changes.
+
+- **Two lines (`lib/alert.ts`).** The credentials block ends with two more lines, after the 🆕 line. A wallet that is not
+  on the smart-money list gets its settled record, 「钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K」: win rate and count from the same
+  `wallet_stats` row (under 5 settled 「胜率样本不足（3 场）」, a truncated record 「已结算 1,000+ 场」 with no win rate), and the net
+  P/L to one decimal (「亏 $5.1K」 on a loss). A wallet on the list gets no such line, its tag already carries the win rate
+  and P/L. A wallet that has traded at least 1,000 markets gets 「做过 1,240 个市场，疑似做市」, on the list or not; a market
+  maker's record line has no win rate. No row, or nothing to show, means no line: never 「未知」.
+- **Per-fill large alerts (`lib/alertEngine.ts`).** The Telegram large alert shows both lines when the wallet has a
+  `wallet_stats` row, whatever its age, read from the table only. This is the one change while order pushes stay off: an
+  off-list wallet with a cached record, or a market maker, gets the lines on its large alert. The per-fill path never
+  looks a wallet up.
+- **Order pushes (`lib/orders/walletLookups.ts`, `lib/orders/delivery.ts`).** The root message reads the same row. When
+  an opening goes out for an off-list wallet with no row from the last 24 hours, the wallet is looked up in the
+  background with `getWalletStats` (the result is written to `wallet_stats`, which the next 24 hours reuse): one wallet
+  at a time, started at the end of a delivery round, at most 20 started per 5 minutes, and one queued for 30 minutes is
+  dropped until the wallet's next opening. A lookup not back in 2 minutes gives up its place. Once found, every chain
+  whose opening went out without the line moves up one version, so an order still in progress shows the line at its next
+  edit and at its close. An order already closed, or a root that never changes (one fill, nothing sold), gets one silent
+  edit, which shares the 5 closing edits a round and, like a closing edit, reads the book first when the last fill is
+  more than 60 seconds old (no `order_quotes` row). A row that lands between the opening's render and its send (a wallet
+  page, or the wallet's previous lookup) is used at once, without a lookup. A row older than 24 hours is shown on the
+  opening and refreshed in the background; that refresh edits no message, unless the old row gave no record line (a
+  market maker whose P/L was unknown). A lookup that fails, comes back empty or throws changes nothing and is not
+  retried. The delivery log line counts the lookups started and the silent edits.
+- **Tests.** P12's five checks: a cached record on the opening, no row (the opening without it, the lookup after the
+  send, then the next edit of an order in progress, or one silent edit of a closed order or of a one-fill root), the
+  budget (one at a time, 20 per 5 minutes, dropped after 30 minutes), the list wallet without the line and the
+  1,240-market wallet with the market-maker line, and a failed lookup (the push unchanged, no 「未知」). Also: the silent
+  edit waits a round when the closing edits used the budget, a late one-fill opening keeps its price lines and loses
+  「成交于」 on that edit, a row written while the opening was being sent still reaches the message, a refresh of a row older
+  than 24 hours edits nothing, one whose old row gave no record line adds it with one silent edit, and the 5-minute
+  window counts from the moment a lookup starts (the end of a round).
+- Rollback: switch pushes off for the lookups and the silent edits; the lines on large alerts go with a revert of this
+  change. Nothing to migrate: the rows written to `wallet_stats` are the same as a wallet page writes.
+
 ### 2026-12-03 — Order pushes show the price now (合单推送：现价、追价成本和「已跑远」)
 
 Item P11 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S13). One new table

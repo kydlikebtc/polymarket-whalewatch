@@ -2328,3 +2328,105 @@ function recordRow(db: ReturnType<typeof openDb>, t: Trade, createdAt: number) {
     "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('large', ?, ?, ?)",
   ).run(dedupKey(t), JSON.stringify({ ...t, params: cond() }), createdAt);
 }
+
+describe("S14 名单外钱包的质量行（P12，逐笔路径只读库）", () => {
+  const statsRow = (
+    db: ReturnType<typeof openDb>,
+    r: {
+      win_rate: number | null;
+      settled_count: number;
+      truncated?: number;
+      markets_traded?: number | null;
+      realized_pnl?: number | null;
+    },
+  ) =>
+    db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES ('0xwallet', ?, ?, ?, ?, ?, 1)",
+      )
+      .run(
+        r.win_rate,
+        r.settled_count,
+        r.truncated ?? 0,
+        r.markets_traded ?? null,
+        r.realized_pnl ?? null,
+      );
+  const pushOne = async (
+    db: ReturnType<typeof openDb>,
+    getSmart?: (ws: string[]) => Record<string, { score: number }>,
+  ) => {
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getSmart,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    return send.mock.calls[0][0] as string;
+  };
+  const cred = (html: string) => html.split("\n\n")[1];
+
+  it("验收 1：库里有战绩的名单外钱包，推送就带「钱包战绩 · …」", async () => {
+    const db = openDb(":memory:");
+    statsRow(db, { win_rate: 0.64, settled_count: 36, realized_pnl: 32_700 });
+    expect(cred(await pushOne(db))).toBe(
+      "钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K",
+    );
+  });
+
+  it("验收 4：名单内的钱包不出现这一行；做过 1,240 个市场的钱包出现做市嫌疑行（名单内外都有）", async () => {
+    const db = openDb(":memory:");
+    statsRow(db, { win_rate: 0.64, settled_count: 36, realized_pnl: 32_700 });
+    const smart = () => ({ "0xwallet": { score: 82 } });
+    expect(cred(await pushOne(db, smart))).toBe(
+      "🏆 聪明钱 82分 · 胜率64%（36 场）",
+    );
+
+    // 同一笔成交在一个库里只推一次，名单内外各用一个库。
+    const mmDb = () => {
+      const d = openDb(":memory:");
+      statsRow(d, {
+        win_rate: null,
+        settled_count: 0,
+        markets_traded: 1240,
+        realized_pnl: -5_100,
+      });
+      return d;
+    };
+    expect(cred(await pushOne(mmDb()))).toBe(
+      "钱包战绩 · 亏 $5.1K\n做过 1,240 个市场，疑似做市",
+    );
+    expect(cred(await pushOne(mmDb(), smart))).toBe(
+      "🏆 聪明钱 82分\n做过 1,240 个市场，疑似做市",
+    );
+  });
+
+  it("库里没有这一行：不写，也不去上游查（逐笔路径只读库）", async () => {
+    const db = openDb(":memory:");
+    const html = await pushOne(db);
+    expect(html).not.toContain("钱包战绩");
+    expect(html).not.toContain("未知");
+    // 资质段整段没有：第二段直接是链接段。
+    expect(cred(html)).toMatch(/^🔗/);
+  });
+
+  it("读 wallet_stats 出错：不写这两行，照常推送", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const db = openDb(":memory:");
+    statsRow(db, { win_rate: 0.64, settled_count: 36, realized_pnl: 32_700 });
+    const realPrepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
+      if (sql.includes("FROM wallet_stats")) throw new Error("SQLITE_IOERR");
+      return realPrepare(sql);
+    }) as typeof db.prepare);
+    const html = await pushOne(db);
+    spy.mockRestore();
+    warn.mockRestore();
+    expect(html).not.toContain("钱包战绩");
+  });
+});

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { WalletRecordLabel } from "./alert";
 import type { DB } from "./db";
 import { fetchWithRetry } from "./fetchWithRetry";
 import { mapLimit } from "./mapLimit";
@@ -655,6 +656,67 @@ async function fetchWalletStats(wallet: string): Promise<FetchedWalletStats> {
 }
 
 const DEFAULT_TTL_SEC = 86_400; // track records move slowly; a day is fresh enough
+
+/** getWalletStats 的缓存多久算新鲜（秒）：过了就重查。 */
+export const WALLET_STATS_TTL_SEC = DEFAULT_TTL_SEC;
+
+/**
+ * 钱包在 wallet_stats 里的那一行，推送的资质段用（S4 聪明钱标签的场数；S14 名单外钱包的战绩行和
+ * 做市嫌疑行）。只读库、不调上游、不管新旧；没有这一行、没有场数、读出错都是 null，那几行就不写。
+ * 逐笔路径和合单消息共用这一个读法。
+ */
+export function readWalletRecordLabel(
+  db: DB,
+  wallet: string,
+): WalletRecordLabel | null {
+  try {
+    const r = db
+      .prepare(
+        "SELECT win_rate, settled_count, truncated, markets_traded, realized_pnl FROM wallet_stats WHERE wallet = ?",
+      )
+      .get(wallet.toLowerCase()) as
+      | {
+          win_rate: number | null;
+          settled_count: number | null;
+          truncated: number | null;
+          markets_traded: number | null;
+          realized_pnl: number | null; // stores netPnl (trade_pnl)
+        }
+      | undefined;
+    if (!r || r.settled_count == null) return null;
+    return {
+      winRate: r.win_rate,
+      settledCount: r.settled_count,
+      truncated: !!r.truncated,
+      isMarketMaker: isMarketMaker(r.markets_traded),
+      netPnl: r.realized_pnl,
+      marketsTraded: r.markets_traded,
+    };
+  } catch (e) {
+    console.warn(`[walletStats] wallet_stats read failed for ${wallet}:`, e);
+    return null;
+  }
+}
+
+/**
+ * 这个钱包在 wallet_stats 里有没有 24 小时内查过的一行（getWalletStats 会直接用、不重查的那种）。
+ * 读出错当作没有。
+ */
+export function hasFreshWalletStats(
+  db: DB,
+  wallet: string,
+  nowSec: number,
+  ttlSec: number = DEFAULT_TTL_SEC,
+): boolean {
+  try {
+    const r = db
+      .prepare("SELECT fetched_at FROM wallet_stats WHERE wallet = ?")
+      .get(wallet.toLowerCase()) as { fetched_at: number | null } | undefined;
+    return r?.fetched_at != null && nowSec - r.fetched_at < ttlSec;
+  } catch {
+    return false;
+  }
+}
 
 // In-flight dedup across concurrent calls (same pattern as walletAge): a
 // wallet page and the daily seed enriching the same cold wallet would each

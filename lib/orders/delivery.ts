@@ -1,4 +1,4 @@
-import type { MarketFees } from "../alert";
+import { formatWalletRecordLine, type MarketFees } from "../alert";
 import { MAX_PUSHES_PER_CYCLE, SEND_MIN_GAP_MS } from "../alertEngine";
 import type { DB } from "../db";
 import { isPermanentSendError } from "../telegram";
@@ -37,6 +37,11 @@ import {
   orderMessageExtras,
   type OrderRenderDeps,
 } from "./view";
+import {
+  WalletLookupQueue,
+  type WalletLookup,
+  type WalletLookupQueueOptions,
+} from "./walletLookups";
 
 // 合单推送的 Telegram 投递（拆单聚合 S11，「推送管线」）。引擎只写 order_events，这里每轮读正式
 // 模式（mode = live）的事件，发根消息、原地编辑：
@@ -55,6 +60,7 @@ import {
 //      累计（lib/orders/follow.ts），只发一条。撤退、清仓瞬时失败：改回空，下一轮重发。
 // 2. 定稿编辑。final 事件把根消息改成「已收单」，每轮最多 5 条；没轮到的留到下一轮，收单 30 分钟
 //    后还没改成就放弃（记 failed）。定型的根消息（单笔、买入链上没有卖出）和逐笔提醒一样，不编辑。
+//    名单外钱包的战绩查到后补的静默编辑（S14，见下）和定稿共用这 5 条，定型的根消息也补这一次。
 // 3. 进行中的编辑。链的版本号比消息上的新、又没有待办的定稿时，改一次，每轮最多 5 条，同一条
 //    消息两次编辑（或者发出后第一次编辑）至少隔 editMinGapSec。没轮到的不补，下一次变化或收单时
 //    自然会被覆盖。
@@ -71,6 +77,13 @@ import {
 // order_quotes 留一行 post 读数：发之前读了的就记那一次，没读的排着，这一轮最后用剩下的预算在后台
 // 补读，5 分钟没轮到的放弃。每轮最多读 8 次，同一个代币 30 秒内复用同一次读数。没给 getBook 时不读、
 // 不记，消息和改动前一样。
+//
+// 名单外钱包的质量行（S14，./walletLookups.ts）：消息里的「钱包战绩 · …」和做市嫌疑行只读
+// wallet_stats。首发发出去时钱包不在聪明钱名单里、库里又没有它 24 小时内的一行，就排进后台查询
+// （一次一个，每 5 分钟最多 20 个，排 30 分钟没轮到的放弃）。查到以后，这段时间里首发没带这一行的链
+// rev 加一：进行中的合单下一次编辑自然带上这一行；已经收单、或者根消息定型（单笔）的补一次静默编辑，
+// 和定稿编辑共用每轮的预算，离末笔成交超过 quoteAfterSec 时也和定稿一样先读盘口。首发已经带了这一行
+// （那一行过了 24 小时）的只刷新缓存，不改消息。查不到的不写这一行。没给 lookupWalletStats 时不查。
 //
 // 限速：发送、编辑、汇总共用一个限速器，任意两次调用至少隔 3.2 秒（同 SEND_MIN_GAP_MS），
 // 状态跨轮保留。一次调用是一个动作：发给全部目标、或者改全部目标里的同一条，和逐笔路径一样
@@ -109,6 +122,13 @@ export interface OrderDeliveryDeps extends Omit<OrderRenderDeps, "db"> {
   quoteWaitMs?: number;
   /** 每轮最多读几次盘口，默认 QUOTE_READS_PER_ROUND（8）。 */
   quoteReads?: number;
+  /**
+   * 名单外钱包的战绩（S14）：查一个钱包、结果写回 wallet_stats，返回查到了没有（worker 传
+   * getWalletStats）。没给就不查：库里有的照写，没有的不写。
+   */
+  lookupWalletStats?: WalletLookup;
+  /** 后台查询的预算，默认一次一个、每 5 分钟 20 个、排 30 分钟放弃、2 分钟不回让位（测试改小）。 */
+  lookupOptions?: WalletLookupQueueOptions;
 }
 
 export interface OrderDeliveryBudgets {
@@ -151,6 +171,10 @@ export interface OrderDeliveryResult {
   calls: number;
   /** 这一轮读了几次盘口（复用的不算）。 */
   quotes: number;
+  /** 这一轮开始查的名单外钱包（S14）。 */
+  lookups: number;
+  /** 补的静默编辑（S14，调了接口的）。 */
+  refreshed: number;
   /** 首发或回复瞬时失败、这一轮提前停下时的错误。 */
   error?: unknown;
 }
@@ -166,6 +190,8 @@ const emptyResult = (): OrderDeliveryResult => ({
   edits: 0,
   calls: 0,
   quotes: 0,
+  lookups: 0,
+  refreshed: 0,
 });
 
 interface EventRow {
@@ -217,6 +243,10 @@ export class OrderDelivery {
   /** 盘口读取（预算、30 秒复用）；没给 getBook 是 null。缓存跨轮保留。 */
   private readonly quotes: OrderQuoteReader | null;
   private readonly quoteWaitMs: number;
+  /** 名单外钱包的后台查询（S14）；没给 lookupWalletStats 是 null。 */
+  private readonly lookups: WalletLookupQueue | null;
+  /** 等着补一次静默编辑的链 → 查到的时刻（S14）。 */
+  private readonly refresh = new Map<number, number>();
 
   constructor(private readonly deps: OrderDeliveryDeps) {
     this.db = deps.db;
@@ -233,6 +263,13 @@ export class OrderDelivery {
       ? new OrderQuoteReader(deps.getBook, { readsPerRound: deps.quoteReads })
       : null;
     this.quoteWaitMs = deps.quoteWaitMs ?? QUOTE_WAIT_MS;
+    this.lookups = deps.lookupWalletStats
+      ? new WalletLookupQueue(
+          deps.db,
+          deps.lookupWalletStats,
+          deps.lookupOptions,
+        )
+      : null;
   }
 
   /** 一轮投递。没有正式模式的事件时只是几次带索引的查询。 */
@@ -247,27 +284,56 @@ export class OrderDelivery {
     const active: ReadonlySet<string> = new Set(sender.activeKeys());
     if (active.size === 0) return out;
     this.quotes?.beginRound(input.nowSec);
+    this.applyLookups(input.nowSec);
     const stopped = await this.sends(sender, input, sendNowSec, out);
     if (!stopped) {
+      // 定稿和静默编辑共用每轮的定稿预算。
+      const finalsBudget = { used: 0 };
       const pendingFinals = await this.finals(
         sender,
         active,
         input,
         sendNowSec,
+        finalsBudget,
         out,
       );
-      await this.liveEdits(
+      const waiting = await this.refreshes(
         sender,
         active,
         input,
         sendNowSec,
+        finalsBudget,
         pendingFinals,
         out,
       );
+      await this.liveEdits(sender, active, input, sendNowSec, waiting, out);
       await this.backgroundQuotes(input, sendNowSec);
     }
     out.quotes = this.quotes?.reads ?? 0;
+    // 查询在这一轮的最后才开始：额度的窗口按这一刻的真实时刻算，不取整（一轮发得多时，比这一轮开始的
+    // 时刻晚几十秒；按整秒的走表算会早一两秒放进第 21 个）。
+    out.lookups = this.lookups?.tick(this.clock() / 1000).started ?? 0;
     return out;
+  }
+
+  // 查到了的名单外钱包（S14）：首发没带这一行的链 rev 加一，进行中的合单下一次编辑自然带上那一行；
+  // 已经收单、或者根消息定型（单笔，之后不会再编辑）的记下来，补一次静默编辑（重新排版和消息上的一样
+  // 时不调接口，比如查到的那一行写不出战绩行）。
+  private applyLookups(nowSec: number): void {
+    if (!this.lookups) return;
+    const bump = this.db.prepare(
+      "UPDATE order_chains SET rev = rev + 1 WHERE root_id = ?",
+    );
+    for (const found of this.lookups.takeFound()) {
+      for (const rootId of found.roots) {
+        const v = loadOrderChainView(this.db, rootId);
+        if (!v) continue;
+        bump.run(rootId);
+        if ((!v.open || isStaticRoot(v)) && !this.refresh.has(rootId)) {
+          this.refresh.set(rootId, nowSec);
+        }
+      }
+    }
   }
 
   // 离末笔成交超过 quoteAfterSec：这次发送或编辑要带现价段。
@@ -404,11 +470,15 @@ export class OrderDelivery {
     input: OrderDeliveryInput,
     out: OrderDeliveryResult,
     read: BookReading | null = null,
+    /** 静默编辑（S14）：不管消息上的版本号、定型的根消息也改；内容没变照样不调接口。 */
+    force = false,
   ): Promise<{ called: boolean; transient: boolean }> {
-    const behind = msgs.filter((m) => m.renderedRev < v.rev);
+    const behind = force
+      ? [...msgs]
+      : msgs.filter((m) => m.renderedRev < v.rev);
     if (behind.length === 0) return { called: false, transient: false };
-    // 定型的根消息（单笔、买入链上没有卖出）和逐笔提醒逐字相同，之后不编辑。
-    if (isStaticRoot(v)) {
+    // 定型的根消息（单笔、买入链上没有卖出）和逐笔提醒逐字相同，之后不编辑（静默编辑除外）。
+    if (!force && isStaticRoot(v)) {
       this.markRendered(
         behind.map((m) => m.id),
         v.rev,
@@ -645,6 +715,15 @@ export class OrderDelivery {
         }
       })();
       out.sent++;
+      // 名单外钱包、库里没有它 24 小时内的战绩（S14）：排进后台查询。这条首发没带战绩行的（没有那一行，
+      // 或者那一行写不出），查到后补到消息上；带了的（那一行过了 24 小时）只刷新缓存。
+      if (this.lookups && !x.smart) {
+        this.lookups.enqueue(
+          v.wallet,
+          formatWalletRecordLine(x.walletRecord) ? null : e.root_id,
+          input.nowSec,
+        );
+      }
       return false;
     } catch (err) {
       if (isPermanentSendError(err)) {
@@ -942,6 +1021,7 @@ export class OrderDelivery {
     active: ReadonlySet<string>,
     input: OrderDeliveryInput,
     nowSec: () => number,
+    budget: { used: number },
     out: OrderDeliveryResult,
   ): Promise<Set<number>> {
     const rows = this.db
@@ -962,7 +1042,6 @@ export class OrderDelivery {
     const openState = this.db.prepare(
       "SELECT push_state FROM order_events WHERE root_id = ? AND kind IN ('open', 'flip') AND seq = 0",
     );
-    let used = 0;
     for (const [rootId, events] of byRoot) {
       const done = (state: "sent" | "failed") => {
         let n = 0;
@@ -990,7 +1069,7 @@ export class OrderDelivery {
         continue;
       }
       const behind = msgs.some((m) => m.renderedRev < v.rev);
-      if (behind && !isStaticRoot(v) && used >= this.budgets.finals) {
+      if (behind && !isStaticRoot(v) && budget.used >= this.budgets.finals) {
         pending.add(rootId);
         continue;
       }
@@ -1030,7 +1109,7 @@ export class OrderDelivery {
             this.figures(read, v.side, vwap, null, input),
           );
         }
-        if (r.called) used++;
+        if (r.called) budget.used++;
         if (r.transient) {
           pending.add(rootId);
           continue;
@@ -1044,13 +1123,84 @@ export class OrderDelivery {
     return pending;
   }
 
+  // 2b. 静默编辑（S14）。名单外钱包的战绩查到时，链上的合单已经收单、或者根消息定型（单笔）：之后
+  // 不会再有编辑把那一行带上，就补改一次。和定稿编辑共用每轮的预算；离末笔成交超过 quoteAfterSec
+  // 时和定稿一样先读盘口（这一轮的读数预算用完了就留到下一轮，查到 5 分钟后不再等，照常改、不带价格
+  // 行），不记 order_quotes。定稿还没做的交给定稿（定稿就是链此刻的样子）；链又进行起来（单笔之后
+  // 又进来一笔）的交给进行中的编辑；查到 30 分钟还没改成的放弃。返回进行中的编辑不碰的链：还没做的
+  // 定稿和留到下一轮的静默编辑。
+  private async refreshes(
+    sender: OrderSender,
+    active: ReadonlySet<string>,
+    input: OrderDeliveryInput,
+    nowSec: () => number,
+    budget: { used: number },
+    pendingFinals: ReadonlySet<number>,
+    out: OrderDeliveryResult,
+  ): Promise<Set<number>> {
+    const waiting = new Set<number>(pendingFinals);
+    for (const [rootId, since] of [...this.refresh]) {
+      if (input.nowSec - since > ORDER_FINAL_GIVE_UP_SEC) {
+        this.refresh.delete(rootId);
+        continue;
+      }
+      if (pendingFinals.has(rootId)) {
+        this.refresh.delete(rootId);
+        continue;
+      }
+      const v = loadOrderChainView(this.db, rootId);
+      const msgs = v ? this.messages(rootId, active) : [];
+      if (!v || msgs.length === 0 || (v.open && !isStaticRoot(v))) {
+        this.refresh.delete(rootId);
+        continue;
+      }
+      if (budget.used >= this.budgets.finals) {
+        waiting.add(rootId);
+        continue;
+      }
+      let read: BookReading | null = null;
+      const at = nowSec();
+      if (this.quotes && this.wantsQuote(input, at, v.lastTs)) {
+        read = await this.quotes.read(v.asset, at, this.quoteWaitMs);
+        if (!read && input.nowSec - since < QUOTE_GIVE_UP_SEC) {
+          waiting.add(rootId);
+          continue;
+        }
+      }
+      try {
+        const r = await this.renderEdit(
+          sender,
+          v,
+          msgs,
+          input,
+          out,
+          read,
+          true,
+        );
+        if (r.called) {
+          budget.used++;
+          out.refreshed++;
+        }
+        if (r.transient) {
+          waiting.add(rootId);
+          continue;
+        }
+        this.refresh.delete(rootId);
+      } catch (err) {
+        waiting.add(rootId);
+        console.error(`[orders] silent edit failed for chain #${rootId}:`, err);
+      }
+    }
+    return waiting;
+  }
+
   // 3. 进行中的编辑。
   private async liveEdits(
     sender: OrderSender,
     active: ReadonlySet<string>,
     input: OrderDeliveryInput,
     nowSec: () => number,
-    pendingFinals: ReadonlySet<number>,
+    skip: ReadonlySet<number>,
     out: OrderDeliveryResult,
   ): Promise<void> {
     const gapSec = Math.max(0, input.editMinGapSec);
@@ -1077,7 +1227,7 @@ export class OrderDelivery {
     let used = 0;
     for (const { root_id: rootId } of roots) {
       if (used >= this.budgets.edits) break;
-      if (pendingFinals.has(rootId)) continue;
+      if (skip.has(rootId)) continue;
       const v = loadOrderChainView(this.db, rootId);
       if (!v) continue;
       // 同一条消息两次编辑至少隔 editMinGapSec（发出后的第一次编辑从发出时算）。

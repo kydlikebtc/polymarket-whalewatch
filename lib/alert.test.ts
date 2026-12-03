@@ -4,10 +4,13 @@ import {
   formatAddAlert,
   formatLagLine,
   formatLargeTradeAlert,
+  formatMarketMakerLine,
   formatNewWalletLine,
   formatReturnLine,
   formatSmartTag,
+  formatWalletRecordLine,
   LAG_NOTE_AFTER_SEC,
+  walletQualityLines,
   type MarketFees,
   type WalletRecordLabel,
 } from "./alert";
@@ -645,6 +648,122 @@ describe("S5 新钱包行", () => {
     expect(blocks[1]).toBe("🆕 新钱包 · 首笔成交 3 天前");
     expect(formatLargeTradeAlert(t, null, null, { walletAgeDays: 31 })).toBe(
       formatLargeTradeAlert(t),
+    );
+  });
+});
+
+describe("S14 名单外钱包的质量行", () => {
+  // wallet_stats 的一行：胜率 64%、36 场、盈 $32,700、做过 40 个市场。
+  const rec = (over: Partial<WalletRecordLabel> = {}): WalletRecordLabel => ({
+    winRate: 0.64,
+    settledCount: 36,
+    truncated: false,
+    isMarketMaker: false,
+    netPnl: 32_700,
+    marketsTraded: 40,
+    ...over,
+  });
+  const mm = rec({
+    winRate: null,
+    settledCount: 0,
+    isMarketMaker: true,
+    netPnl: 1_234_567,
+    marketsTraded: 1240,
+  });
+
+  it.each([
+    ["规格的例子", rec(), "钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K"],
+    [
+      "不足 5 场",
+      rec({ winRate: 0.67, settledCount: 3 }),
+      "钱包战绩 · 胜率样本不足（3 场）· 盈 $32.7K",
+    ],
+    [
+      "没有结算过",
+      rec({ winRate: null, settledCount: 0 }),
+      "钱包战绩 · 胜率样本不足（0 场）· 盈 $32.7K",
+    ],
+    [
+      "刚好 5 场",
+      rec({ winRate: 0.6, settledCount: 5 }),
+      "钱包战绩 · 胜率 60%（5 场）· 盈 $32.7K",
+    ],
+    [
+      "截断：不写胜率，只写场数",
+      rec({ winRate: null, settledCount: 1000, truncated: true }),
+      "钱包战绩 · 已结算 1,000+ 场 · 盈 $32.7K",
+    ],
+    ["亏损", rec({ netPnl: -5_100 }), "钱包战绩 · 胜率 64%（36 场）· 亏 $5.1K"],
+    [
+      "不到 $1,000",
+      rec({ netPnl: 640 }),
+      "钱包战绩 · 胜率 64%（36 场）· 盈 $640",
+    ],
+    [
+      "快到 $1M 时进位成 M",
+      rec({ netPnl: 999_960 }),
+      "钱包战绩 · 胜率 64%（36 场）· 盈 $1M",
+    ],
+    ["不知道盈亏", rec({ netPnl: null }), "钱包战绩 · 胜率 64%（36 场）"],
+    ["盈亏缺席", rec({ netPnl: undefined }), "钱包战绩 · 胜率 64%（36 场）"],
+    ["做市钱包：没有胜率那一段", mm, "钱包战绩 · 盈 $1.2M"],
+    ["做市钱包、不知道盈亏：没有这一行", { ...mm, netPnl: null }, null],
+    ["没有这一行", null, null],
+  ])("%s", (_name, record, want) => {
+    expect(formatWalletRecordLine(record)).toBe(want);
+  });
+
+  it.each([
+    [1240, true, "做过 1,240 个市场，疑似做市"],
+    [1000, true, "做过 1,000 个市场，疑似做市"],
+    [999, false, null],
+    [40, false, null],
+  ])("做过 %s 个市场 →「%s」", (n, isMarketMaker, want) => {
+    expect(
+      formatMarketMakerLine(rec({ marketsTraded: n, isMarketMaker })),
+    ).toBe(want);
+  });
+
+  it("做市嫌疑行要有市场数：标了做市却没有市场数、没有这一行都不写", () => {
+    expect(formatMarketMakerLine({ ...mm, marketsTraded: null })).toBeNull();
+    expect(formatMarketMakerLine(null)).toBeNull();
+  });
+
+  it("名单内的钱包不写战绩行（聪明钱标签里已经有），做市嫌疑行名单内外都写", () => {
+    expect(walletQualityLines(rec(), false)).toEqual([
+      "钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K",
+    ]);
+    expect(walletQualityLines(rec(), true)).toEqual([]);
+    expect(walletQualityLines(mm, false)).toEqual([
+      "钱包战绩 · 盈 $1.2M",
+      "做过 1,240 个市场，疑似做市",
+    ]);
+    expect(walletQualityLines(mm, true)).toEqual([
+      "做过 1,240 个市场，疑似做市",
+    ]);
+    expect(walletQualityLines(null, false)).toEqual([]);
+  });
+
+  it("推送里：资质段的最后两行，排在新钱包行后面；查不到时没有这一段，也不写「未知」", () => {
+    const html = formatLargeTradeAlert(t, null, null, {
+      walletRecord: mm,
+      walletAgeDays: 3,
+    });
+    expect(html.split("\n\n")[1].split("\n")).toEqual([
+      "🆕 新钱包 · 首笔成交 3 天前",
+      "钱包战绩 · 盈 $1.2M",
+      "做过 1,240 个市场，疑似做市",
+    ]);
+    const none = formatLargeTradeAlert(t, null, null, { walletRecord: null });
+    expect(none).toBe(formatLargeTradeAlert(t));
+    expect(none).not.toContain("未知");
+  });
+
+  it("名单内的钱包：标签带场数，不多出战绩行", () => {
+    const smart = { score: 72, winRate: 0.68, netPnl: 1_200_000 };
+    const html = formatLargeTradeAlert(t, smart, null, { walletRecord: rec() });
+    expect(html.split("\n\n")[1]).toBe(
+      "🏆 聪明钱 72分 · 胜率64%（36 场）· 盈$1.2M",
     );
   });
 });
