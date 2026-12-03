@@ -12,6 +12,7 @@ import {
   diffEvents,
   diffFields,
   makerOnlyRows,
+  makerSideAgreement,
   minuteAgeVerdict,
   minuteReachDays,
   pickMarketFixture,
@@ -1473,11 +1474,28 @@ describe("data-wallet-trades-reread(合单的点名补读按钱包读成交,只�
     { ...tradeRow({ size: 1_000, timestamp: NOW - 1_150, transaction_hash: "0xmk1" }), taker: false },
     { ...tradeRow({ size: 2_000, timestamp: NOW - 1_400, transaction_hash: "0xmk2" }), taker: false },
   ];
-  /** 按钱包读的假上游;`honour` 关掉某一项就当上游不认那个参数。 */
-  function walletFetch(honour: { window?: boolean; takerOnly?: boolean } = {}): typeof fetch {
+  // 市场的成交流(只有吃单):两笔挂单成交对面的吃方。0xmk1 同一代币,0xmk2 对立代币(铸造)。
+  const OTHER = `0x${"c".repeat(40)}`;
+  const counterparties = (makerSide: "wallet" | "taker") => [
+    tradeRow({ proxy_wallet: OTHER, side: makerSide === "wallet" ? "SELL" : "BUY", size: 1_000, timestamp: NOW - 1_150, transaction_hash: "0xmk1" }),
+    tradeRow({ proxy_wallet: OTHER, token_id: "222", outcome: "No", outcome_index: 1, size: 2_000, timestamp: NOW - 1_400, transaction_hash: "0xmk2" }),
+    tradeRow({ proxy_wallet: OTHER, timestamp: NOW - 1_500, transaction_hash: "0xelse" }),
+  ];
+  /**
+   * 按钱包读的假上游;`honour` 关掉某一项就当上游不认那个参数。按市场读(带 condition、不带 user)
+   * 给挂单成交对面的吃方:makerSide 是 taker 时,同一代币那一笔吃方和挂单行同向(挂单行写的是吃方的
+   * 方向)。
+   */
+  function walletFetch(
+    honour: { window?: boolean; takerOnly?: boolean } = {},
+    makerSide: "wallet" | "taker" = "wallet",
+  ): typeof fetch {
     return (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
       const q = url.searchParams;
+      if (url.host === "data-api.polymarket.com" && url.pathname === "/v2/trades" && q.get("condition") && !q.get("user")) {
+        return json(page(counterparties(makerSide).filter((r) => r.condition_id === q.get("condition"))));
+      }
       if (url.host !== "data-api.polymarket.com" || url.pathname !== "/v2/trades" || !q.get("user")) {
         return fakeFetch(input, init);
       }
@@ -1519,6 +1537,48 @@ describe("data-wallet-trades-reread(合单的点名补读按钱包读成交,只�
     expect(makerOnlyRows({ rows: all.slice(0, 2), truncated: true }, { rows: taker, truncated: false })).toEqual([]);
   });
 
+  it("makerSideAgreement:同一代币和吃方反向、对立代币同向才对;一笔交易里吃方不止一行的不比", () => {
+    const t = (over: Partial<Trade>): Trade => ({
+      proxyWallet: WALLET,
+      side: "BUY",
+      asset: "111",
+      conditionId: CID,
+      size: 10,
+      price: 0.5,
+      timestamp: 100,
+      title: "t",
+      slug: "s",
+      eventSlug: "e",
+      outcome: "Yes",
+      outcomeIndex: 0,
+      transactionHash: "0xa",
+      ...over,
+    });
+    const other = `0x${"c".repeat(40)}`;
+    const maker = [
+      t({ transactionHash: "0xa" }),
+      t({ transactionHash: "0xb" }),
+      t({ transactionHash: "0xc" }),
+      t({ transactionHash: "0xd" }),
+      t({ transactionHash: "0xe" }),
+    ];
+    const takers = [
+      // 同一代币、吃方卖:对。
+      t({ proxyWallet: other, side: "SELL", transactionHash: "0xA" }),
+      // 对立代币、吃方也买(铸造):对。
+      t({ proxyWallet: other, asset: "222", transactionHash: "0xb" }),
+      // 同一代币、吃方也买:对不上。
+      t({ proxyWallet: other, transactionHash: "0xc" }),
+      // 吃方两行:不比。
+      t({ proxyWallet: other, side: "SELL", transactionHash: "0xd" }),
+      t({ proxyWallet: `0x${"d".repeat(40)}`, side: "SELL", transactionHash: "0xd" }),
+      // 吃方是这个钱包自己:不比。
+      t({ side: "SELL", transactionHash: "0xe" }),
+    ];
+    expect(makerSideAgreement(maker, takers)).toEqual({ matched: 3, agree: 2, disagree: 1 });
+    expect(makerSideAgreement(maker, [])).toEqual({ matched: 0, agree: 0, disagree: 0 });
+  });
+
   it("不设 CANARY_REREAD_PASS 不跑;上游认时间窗和挂单参数:通过,结论写明可以改默认值", async () => {
     const off = await runCanary({ fetch: walletFetch(), probes: rereadOnly, gapMs: 0, env: {} });
     expect(off.probes).toEqual([]);
@@ -1534,7 +1594,42 @@ describe("data-wallet-trades-reread(合单的点名补读按钱包读成交,只�
     expect(lines[0]).toBe("钱包 0xbbbb…bbbb:前后 10 分钟读到吃单 2 行、连挂单 4 行(挂单成交 2 行,$1,800)");
     expect(lines[1]).toMatch(/^补读一次\(两个请求\)用时:中位数 \d+ 毫秒,最长 \d+ 毫秒/);
     expect(lines[2]).toBe("taker_only=false 多给了挂单成交:1 个钱包、2 行");
-    expect(lines[3]).toBe("结论:时间窗和挂单参数都生效,rereadOnFire 的默认值可以改成开");
+    expect(lines[3]).toBe(
+      "挂单行的方向:和同一笔交易里吃方的行对上 2 行,都是钱包自己的方向(同一代币和吃方相反,对立代币相同)",
+    );
+    expect(lines[4]).toBe("结论:时间窗和挂单参数都生效,rereadOnFire 的默认值可以改成开");
+  });
+
+  it("挂单行写的是吃方的方向:提醒,默认值先不改;市场的成交流里对不上同一笔交易:不算,照常通过", async () => {
+    const taker = await runCanary({
+      fetch: walletFetch({}, "taker"),
+      probes: rereadOnly,
+      gapMs: 0,
+      env: { [REREAD_PASS_ENV]: "1" },
+    });
+    expect(taker.probes[0].status).toBe("warn");
+    expect(codes(taker.probes[0])).toEqual(["warn:reread_maker_side"]);
+    expect(infos(taker.probes[0]).some((l) => l.startsWith("结论"))).toBe(false);
+
+    // 市场的成交流交给通用的假上游(只有成交流里那一笔,不是挂单成交的交易)。
+    const plain = walletFetch();
+    const noMatch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/v2/trades" && url.searchParams.get("condition") && !url.searchParams.get("user")) {
+        return fakeFetch(input, init);
+      }
+      return plain(input, init);
+    }) as typeof fetch;
+    const run = await runCanary({
+      fetch: noMatch,
+      probes: rereadOnly,
+      gapMs: 0,
+      env: { [REREAD_PASS_ENV]: "1" },
+    });
+    expect(run.probes[0].status).toBe("pass");
+    expect(infos(run.probes[0])).toContain(
+      "挂单行的方向:挂单成交所在的 1 个市场最新一页的成交里没有同一笔交易,这次没核对",
+    );
   });
 
   it("上游不认时间窗:失败;不认挂单参数:提醒,默认值先不改", async () => {

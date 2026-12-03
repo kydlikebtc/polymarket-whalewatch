@@ -62,7 +62,9 @@ import { rereadVia } from "./orders/reread";
 import {
   getLargeTrades,
   getWalletTrades,
+  parseTradesPage,
   tradesPageUrl,
+  WALLET_TRADES_PAGE_LIMIT,
   type WalletTradesResult,
 } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
@@ -2093,6 +2095,9 @@ const clobMinuteHistoryProbe: Probe = {
 // - 时间窗挪到那一笔之后再读一次:那一笔不该再出现(时间窗真的生效了,不是碰巧都在窗里);
 // - 还没找到挂单成交时,前 24 小时、不限市场,连挂单的和只要吃单的各读一次,比一比有没有多出来
 //   的行(挂单参数生效的证据;哪一份被页数截断了,只比两份都读全了的那一段)。
+// 找到了挂单成交,再核对挂单行的方向口径:补读按方向筛挂单成交,要的是行里的 side 是钱包自己的
+// 方向。取挂单成交最新的两个市场,各读一页市场的成交流(只有吃单),按交易哈希和吃方的行对上:同一
+// 代币的方向应当相反,对立代币(铸造、合并)的应当相同(makerSideAgreement)。对不上是提醒。
 export const REREAD_PASS_ENV = "CANARY_REREAD_PASS";
 /** 最多挑几个钱包。 */
 export const REREAD_PROBE_WALLETS = 5;
@@ -2100,6 +2105,8 @@ export const REREAD_PROBE_WALLETS = 5;
 export const REREAD_PROBE_HALF_SEC = 600;
 /** 找挂单成交的时间窗:读数时刻往前这么多秒(到读数时刻前 1 分钟)。 */
 export const REREAD_MAKER_SPAN_SEC = 86_400;
+/** 核对挂单行的方向时读几个市场的成交流(各一页)。 */
+export const REREAD_SIDE_MARKETS = 2;
 
 /**
  * 连挂单的那份里多出来的行(只要吃单的那份里没有的去重键)。哪一份被页数截断了,只比两份都读全了
@@ -2118,6 +2125,38 @@ export function makerOnlyRows(
   return all.rows.filter(
     (t) => t.timestamp > from && !takerKeys.has(dedupKey(t)),
   );
+}
+
+/**
+ * 挂单行的方向口径:挂单行和同一笔交易里吃方的行(市场的成交流,只有吃单)对上,同一个代币的
+ * 方向应当相反,对立的代币(铸造、合并)方向应当相同;这时挂单行的 side 是钱包自己的方向。一笔
+ * 交易在这一页里正好有一行别的钱包、同一个市场的吃方时才比,其余的不算。
+ */
+export function makerSideAgreement(
+  maker: readonly Trade[],
+  takers: readonly Trade[],
+): { matched: number; agree: number; disagree: number } {
+  const byTx = new Map<string, Trade[]>();
+  for (const t of takers) {
+    const k = t.transactionHash.toLowerCase();
+    byTx.set(k, [...(byTx.get(k) ?? []), t]);
+  }
+  let agree = 0;
+  let disagree = 0;
+  for (const m of maker) {
+    const w = m.proxyWallet.toLowerCase();
+    const other = (byTx.get(m.transactionHash.toLowerCase()) ?? []).filter(
+      (t) =>
+        t.proxyWallet.toLowerCase() !== w &&
+        t.conditionId.toLowerCase() === m.conditionId.toLowerCase(),
+    );
+    if (other.length !== 1) continue;
+    const t = other[0];
+    const ok = t.asset === m.asset ? t.side !== m.side : t.side === m.side;
+    if (ok) agree++;
+    else disagree++;
+  }
+  return { matched: agree + disagree, agree, disagree };
 }
 
 const shortWallet = (w: string): string => `${w.slice(0, 6)}…${w.slice(-4)}`;
@@ -2187,6 +2226,8 @@ const rereadProbe: Probe = {
     const ms: number[] = [];
     let makerWallets = 0;
     let makerRows = 0;
+    /** 第一个读出挂单成交的钱包的那些挂单行(核对方向用)。 */
+    let makerSample: Trade[] = [];
     for (const t of picks) {
       const wallet = t.proxyWallet.toLowerCase();
       const who = `钱包 ${shortWallet(wallet)}`;
@@ -2248,6 +2289,7 @@ const rereadProbe: Probe = {
       });
       checkRows(who, after.rows, later, market);
       let maker = windowMaker.length;
+      if (makerSample.length === 0) makerSample = windowMaker;
       if (makerWallets === 0 && maker === 0) {
         const span = {
           wallet,
@@ -2259,6 +2301,7 @@ const rereadProbe: Probe = {
         checkRows(who, [...all.rows, ...taker.rows], span);
         const extra = makerOnlyRows(all, taker);
         maker = extra.length;
+        if (makerSample.length === 0) makerSample = extra;
         c.info(
           `${who}:近 24 小时、不限市场读到吃单 ${taker.rows.length} 行、连挂单 ${all.rows.length} 行(多出 ${extra.length} 行)${all.truncated || taker.truncated ? ",页数用完了,只比两份都读全的那一段" : ""}`,
         );
@@ -2281,6 +2324,50 @@ const rereadProbe: Probe = {
       c.info(
         `taker_only=false 多给了挂单成交:${makerWallets} 个钱包、${makerRows} 行`,
       );
+    }
+    // 挂单行的方向口径:和挂单成交最新的两个市场的成交流按交易对一对。
+    if (makerSample.length > 0) {
+      const markets = [
+        ...new Set(
+          [...makerSample]
+            .sort((a, b) => b.timestamp - a.timestamp)
+            .map((t) => t.conditionId),
+        ),
+      ].slice(0, REREAD_SIDE_MARKETS);
+      let matched = 0;
+      let disagree = 0;
+      for (const cid of markets) {
+        const res = await fetchWithRetry(
+          tradesPageUrl({ minUsd: 1, condition: cid }, null, WALLET_TRADES_PAGE_LIMIT),
+          {
+            timeoutMs: 12_000,
+            headers: { "User-Agent": "polymarket-monitor" },
+            label: "canary",
+          },
+        );
+        if (!res.ok) continue; // 请求层发现会报
+        const takers = parseTradesPage(await res.json(), "canary").rows;
+        const r = makerSideAgreement(
+          makerSample.filter((t) => t.conditionId === cid),
+          takers,
+        );
+        matched += r.matched;
+        disagree += r.disagree;
+      }
+      if (disagree > 0) {
+        c.warn(
+          "reread_maker_side",
+          `挂单行的方向:和同一笔交易里吃方的行对上 ${matched} 行,${disagree} 行对不上(同一代币和吃方同向,或对立代币和吃方反向):挂单行的 side 可能不是钱包自己的方向,补读按方向筛挂单成交会筛错`,
+        );
+      } else if (matched > 0) {
+        c.info(
+          `挂单行的方向:和同一笔交易里吃方的行对上 ${matched} 行,都是钱包自己的方向(同一代币和吃方相反,对立代币相同)`,
+        );
+      } else {
+        c.info(
+          `挂单行的方向:挂单成交所在的 ${markets.length} 个市场最新一页的成交里没有同一笔交易,这次没核对`,
+        );
+      }
     }
     if (!c.findings.some((f) => f.severity !== "info")) {
       c.info(
