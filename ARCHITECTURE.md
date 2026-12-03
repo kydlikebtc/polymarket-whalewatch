@@ -237,7 +237,7 @@ The clients also carry the field-tested facts that are easy to get wrong:
 ### B. Alert engine
 
 `alertEngine.ts` · `alertConditions.ts` · `alert.ts` · `alertHits.ts` · `poll.ts` · `seen.ts` ·
-`trades.ts` · `types.ts` · `gamePhase.ts` · `gamePhaseRead.ts`
+`trades.ts` · `types.ts` · `gamePhase.ts` · `gamePhaseRead.ts` · `orders/`
 
 The original product. Every cycle re-reads the user-editable conditions from the `config` table (so an
 edit takes effect on the next 4-second tick), selects unseen trades, claims them in `seen_trades`, renders
@@ -263,6 +263,19 @@ judges from the meta the engine has just fetched; consensus, cohort, Discord, `/
 bus read the local cache when they run and never call upstream for it, so an uncached market gets no tag. On the
 bus it is computed on read and never stored (`gamePhase` and `gameStartTs`, api-access §7), so the immutable
 ledger is unchanged. Display only: it filters nothing and reaches no score, strategy or record.
+
+`orders/` holds the split-order plan's order layer (`docs/plans/2026-12-03-split-order-aggregation-design.md`).
+`tiers.ts` decides when a running total deserves another notice (`shouldNotifyAdd`: at least 25% more and the next
+tier crossed, or doubled with $25,000 more); the per-fill path uses it for the 「加码」 inside the cooldown.
+`sessionize.ts` merges fills into orders: same wallet, outcome token and side, each fill at most `gapSec` after the
+previous one and at most `maxSpanSec` after the first, and fills in the same second always together. `replay.ts`
+(2026-12-03) replays the last 30 days of the `alerts` ledger as orders for the 合单校准 card in `/manage`
+(`/api/admin/order-replay`, zero upstream, read only): order counts and spreads at gaps of 30, 60, 120 and 300
+seconds, the share of the ledger's dollars the notices spelled out under the current rules as first written (the
+30-minute cooldown, each push carrying its own fill; without the later same-cycle totals and in-cooldown adds, so a
+floor) and under the order rules (an opening notice per chain plus `shouldNotifyAdd` adds), and the hit rate counted
+per fill and per order. The ledger holds only fills above the threshold, so the replay understates orders; it changes
+no published number.
 
 ### C. Smart-money pool and discovery
 

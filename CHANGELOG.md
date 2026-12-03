@@ -38,6 +38,34 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order calibration: the ledger replayed as orders (「合单校准」「账本回放」)
+
+Item P4 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S6). A read-only report:
+no table, push or published number changes.
+
+- **Merging fills into orders (`lib/orders/sessionize.ts`).** `sessionize(fills, { gapSec, maxSpanSec })` groups fills
+  by wallet, outcome token and side, sorts them by time, and keeps a fill in the current order while it is at most
+  `gapSec` after the previous fill and at most `maxSpanSec` after the first; fills in the same second are always in
+  the same order. The ledger replay, the gap measurement and the order engine share this one function.
+- **Ledger replay (`lib/orders/replay.ts`, `GET /api/admin/order-replay`, admin only).** Reads the large and smart
+  rows of `alerts` from the last 30 days with their backfilled settlement results, never calls upstream, and merges
+  them at gaps of 30, 60, 120 and 300 seconds (600 seconds at most per order). For each gap: the order count, how many
+  orders hold more than one fill, how fill counts and durations spread, and the hit rate counted per order. The
+  current rules are replayed once, as per-fill pushes were written before P1 (a 30-minute cooldown per wallet and
+  market, each push carrying only its own fill; no same-cycle totals or in-cooldown adds, so their coverage is a floor
+  for what goes out today), as is the hit rate counted per fill. The order rules send one opening notice per wallet,
+  token and side and then a 「加码」 whenever `shouldNotifyAdd` says so, the first at once and later ones at least 60
+  seconds apart; coverage is the share of the ledger's dollars the notices spelled out. On the 12-03 sample (fixture
+  in `lib/orders/fixtures/`, wallets and transaction hashes replaced) the 35 alertable fills make 28 orders at 30
+  seconds and 25 at 60, 120 and 300; the order rules send 23 openings and 5 adds covering 95.8%, the current rules 23
+  pushes covering 61.3%. Sixty thousand ledger rows replay in about 0.6 seconds.
+- **「合单校准」 on the 阈值重推 tab of `/manage`.** A new group whose first card is 「账本回放」: the current rules and
+  each gap side by side, the fill-count and duration spreads, and the rules behind the numbers. An empty ledger shows
+  「还没有数据」, not zeros, and a hit rate under 30 decided samples shows 「样本不足」. The card says that the ledger
+  only holds fills above the threshold, so orders read fewer, shorter and smaller than they are; the 7-day gap
+  measurement (P5) gives the full picture.
+- No switch: rollback is a revert.
+
 ### 2026-12-03 — Smart-money tags show their sample size; new wallets are labelled (「胜率68%（41 场）」「🆕 新钱包」)
 
 Item P3 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S4 and S5). Push copy only:
