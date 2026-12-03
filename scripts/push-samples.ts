@@ -50,7 +50,7 @@ async function main() {
     excess: 3,
     sd: Math.sqrt(18 * 0.25),
   });
-  // 回报行按收手续费的市场算（费率 0.05）；成交距今按 3 分钟演示。
+  // 回报行按收手续费的市场算（费率 0.05）；成交距今按 3 分钟、新钱包按 3 天演示。
   const t1 = trade({});
   const m1 = formatLargeTradeAlert(t1, null, {
     impact24h: 0.18,
@@ -67,6 +67,7 @@ async function main() {
       feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 },
     }),
     lagSec: 180,
+    walletAgeDays: 3,
   });
 
   // 2) 🐳 巨鲸卖出（聪明钱标注 + 冷却折叠后缀）
@@ -99,6 +100,12 @@ async function main() {
       publicUrl: PUB,
       recordLine: rec2 ?? undefined,
       burstNote: "⏳ 该钱包本轮在此市场另有 2 笔，冷却 30 分钟内仅入库",
+      walletRecord: {
+        winRate: 0.68,
+        settledCount: 41,
+        truncated: false,
+        isMarketMaker: false,
+      },
     },
   );
 

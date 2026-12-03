@@ -4,10 +4,12 @@ import {
   formatAddAlert,
   formatLagLine,
   formatLargeTradeAlert,
+  formatNewWalletLine,
   formatReturnLine,
   formatSmartTag,
   LAG_NOTE_AFTER_SEC,
   type MarketFees,
+  type WalletRecordLabel,
 } from "./alert";
 import { takerFeeUsd, type FeeSchedule } from "./fees";
 const t = {
@@ -348,7 +350,7 @@ describe("S3 回报换算（buyReturn、formatReturnLine）", () => {
 
   it("验收 3：费率资料缺失时照写，行尾有「未计手续费」", () => {
     const fills = [{ size: 10_000, price: 0.5 }];
-    const want = "投入 $5,000 → 若中净赚 $5,000（+100%） · 未计手续费";
+    const want = "投入 $5,000 → 若中净赚 $5,000（+100%）· 未计手续费";
     // 收手续费但费率表取不到。
     expect(line(fills, { feesEnabled: true, feeSchedule: null })).toBe(want);
     // 费率表是没见过的形状（exponent 不是 1）。
@@ -497,5 +499,152 @@ describe("S3 回报行和成交距今在推送里的位置", () => {
     [Number.NaN, null],
   ])("formatLagLine(%s) → %s", (sec, want) => {
     expect(formatLagLine(sec)).toBe(want);
+  });
+});
+
+describe("S4 胜率带场数（wallet_stats 同一行）", () => {
+  const smart = { score: 72, winRate: 0.68, netPnl: 1_200_000 };
+  const row = (over: Partial<WalletRecordLabel> = {}): WalletRecordLabel => ({
+    winRate: 0.68,
+    settledCount: 41,
+    truncated: false,
+    isMarketMaker: false,
+    ...over,
+  });
+
+  // 验收 1：四种情况各一个用例。
+  it.each([
+    ["41 场", row(), "🏆 聪明钱 72分 · 胜率68%（41 场）· 盈$1.2M"],
+    [
+      "3 场",
+      row({ winRate: 0.67, settledCount: 3 }),
+      "🏆 聪明钱 72分 · 胜率样本不足（3 场）· 盈$1.2M",
+    ],
+    [
+      "截断",
+      row({ winRate: null, settledCount: 1000, truncated: true }),
+      "🏆 聪明钱 72分 · 已结算 1,000+ 场 · 盈$1.2M",
+    ],
+    ["没有这一行", null, "🏆 聪明钱 72分 · 胜率68% · 盈$1.2M"],
+  ])("验收 1：%s", (_name, record, want) => {
+    expect(formatSmartTag(smart, record)).toBe(want);
+  });
+
+  it("胜率和场数都取这一行，不和名单里的胜率混用", () => {
+    expect(formatSmartTag(smart, row({ winRate: 0.6 }))).toBe(
+      "🏆 聪明钱 72分 · 胜率60%（41 场）· 盈$1.2M",
+    );
+    // 名单里没有胜率，这一行有：照样写这一行的。
+    expect(formatSmartTag({ ...smart, winRate: null }, row())).toBe(
+      "🏆 聪明钱 72分 · 胜率68%（41 场）· 盈$1.2M",
+    );
+  });
+
+  it.each([
+    [5, "胜率68%（5 场）"], // 刚好 5 场：写胜率
+    [4, "胜率样本不足（4 场）"],
+    [0, "胜率样本不足（0 场）"],
+    [1240, "胜率68%（1,240 场）"],
+  ])("场数边界：%s 场 →「%s」", (n, seg) => {
+    const winRate = n === 0 ? null : 0.68;
+    expect(
+      formatSmartTag(
+        { score: null, netPnl: null },
+        row({ winRate, settledCount: n }),
+      ),
+    ).toBe(`🏆 聪明钱 ${seg}`);
+  });
+
+  it("截断时写读到的场数加「+」", () => {
+    expect(
+      formatSmartTag(
+        { score: 72 },
+        row({ winRate: null, settledCount: 1020, truncated: true }),
+      ),
+    ).toBe("🏆 聪明钱 72分 · 已结算 1,020+ 场");
+  });
+
+  it("做市钱包那一行、截断却没有场数：和没有这一行一样", () => {
+    const unchanged = "🏆 聪明钱 72分 · 胜率68% · 盈$1.2M";
+    expect(
+      formatSmartTag(
+        smart,
+        row({ winRate: null, settledCount: 0, isMarketMaker: true }),
+      ),
+    ).toBe(unchanged);
+    expect(
+      formatSmartTag(
+        smart,
+        row({ winRate: null, settledCount: 0, truncated: true }),
+      ),
+    ).toBe(unchanged);
+  });
+
+  it("标签以场数收尾时没有多余的点；没有标签就没有这一行", () => {
+    expect(formatSmartTag({ score: 72, winRate: 0.68 }, row())).toBe(
+      "🏆 聪明钱 72分 · 胜率68%（41 场）",
+    );
+    expect(formatSmartTag(null, row())).toBe("");
+  });
+
+  it("推送里：标签带场数，其余逐字不变", () => {
+    const withRow = formatLargeTradeAlert(t, smart, null, {
+      walletRecord: row(),
+    });
+    expect(withRow).toBe(
+      formatLargeTradeAlert(t, smart).replace(
+        "胜率68% · 盈",
+        "胜率68%（41 场）· 盈",
+      ),
+    );
+  });
+
+  it("回报行的「未计手续费」也按同样的写法接在括号后面", () => {
+    expect(
+      formatReturnLine({ costUsd: 1_000, netUsd: 500, feeCounted: false }),
+    ).toBe("投入 $1,000 → 若中净赚 $500（+50%）· 未计手续费");
+  });
+});
+
+describe("S5 新钱包行", () => {
+  it.each([
+    [3, "🆕 新钱包 · 首笔成交 3 天前"],
+    [3.9, "🆕 新钱包 · 首笔成交 3 天前"],
+    [30, "🆕 新钱包 · 首笔成交 30 天前"], // 刚好 30 天：写
+    [30.01, null],
+    [31, null],
+    [1, "🆕 新钱包 · 首笔成交 1 天前"],
+    [0.25, "🆕 新钱包 · 首笔成交 6 小时前"],
+    [0.0001, "🆕 新钱包 · 首笔成交 1 分钟前"],
+    [-0.001, "🆕 新钱包 · 首笔成交 1 分钟前"], // 时钟偏差，按 0 算
+    [null, null], // 查过：没有任何成交
+    [undefined, null], // 没查到（失败或超时）
+    [Number.NaN, null],
+  ])("formatNewWalletLine(%s) → %s", (age, want) => {
+    expect(formatNewWalletLine(age)).toBe(want);
+  });
+
+  it("资质段的顺序：聪明钱标签、战绩行、新钱包行", () => {
+    const html = formatLargeTradeAlert(
+      t,
+      { score: 72, winRate: 0.68, netPnl: 1_200_000 },
+      null,
+      { recordLine: "📐 该钱包 30d 信号:9/12 中", walletAgeDays: 3 },
+    );
+    expect(html.split("\n\n")[1]).toBe(
+      "🏆 聪明钱 72分 · 胜率68% · 盈$1.2M\n" +
+        "📐 该钱包 30d 信号:9/12 中\n" +
+        "🆕 新钱包 · 首笔成交 3 天前",
+    );
+  });
+
+  it("不是聪明钱也写，单独成一个资质段；31 天不写", () => {
+    const blocks = formatLargeTradeAlert(t, null, null, {
+      walletAgeDays: 3,
+    }).split("\n\n");
+    expect(blocks[1]).toBe("🆕 新钱包 · 首笔成交 3 天前");
+    expect(formatLargeTradeAlert(t, null, null, { walletAgeDays: 31 })).toBe(
+      formatLargeTradeAlert(t),
+    );
   });
 });

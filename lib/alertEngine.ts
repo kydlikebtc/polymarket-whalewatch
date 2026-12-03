@@ -13,7 +13,9 @@ import {
   formatLargeTradeAlert,
   type AddAlertInput,
   type SmartTagLabel,
+  type WalletRecordLabel,
 } from "./alert";
+import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
 import { replayKnownUsd, shouldNotifyAdd } from "./orders/tiers";
 import { esc, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
@@ -43,6 +45,12 @@ export const MAX_PUSHES_PER_CYCLE = 15;
 // S2: how far back a cooldown-suppressed group looks for its key's earlier
 // fills (same wallet, outcome token, side) when deciding on a 加码 push.
 export const ADD_WINDOW_HOURS = 6;
+
+// S5: the longest a push waits for its wallet's age (the 🆕 新钱包 line) when
+// the age condition did not already look it up. The lookup starts before the
+// throttle gap, so it mostly hides inside it; past the deadline the push goes
+// out without the line.
+export const NEW_WALLET_AGE_WAIT_MS = 1500;
 
 // Cross-cycle retry ledger for the age-deferred path: dedupKey -> consecutive
 // cycles the wallet-age lookup has failed. Module-level because runAlertCycle
@@ -86,6 +94,9 @@ export interface EngineDeps {
   sendMinGapMs?: number;
   maxPushesPerCycle?: number;
   sleep?: (ms: number) => Promise<void>;
+  // Deadline for the per-push wallet-age lookup (default
+  // NEW_WALLET_AGE_WAIT_MS).
+  ageWaitMs?: number;
 }
 
 /**
@@ -139,6 +150,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     sendMinGapMs = SEND_MIN_GAP_MS,
     maxPushesPerCycle = MAX_PUSHES_PER_CYCLE,
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    ageWaitMs = NEW_WALLET_AGE_WAIT_MS,
   } = deps;
   // The push moment on the cycle's clock: nowSec plus the real seconds spent
   // since the cycle began (upstream fetches, enrichment, throttle waits). Only
@@ -213,12 +225,16 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   // sweep so they re-evaluate next cycle; after MAX_AGE_LOOKUP_CYCLES
   // consecutive failures the trade is given up (falls through to the sweep)
   // with a warn. `null` = VERIFIED no activity → deterministic drop.
+  // The age filter's answers, kept for the 🆕 line (S5) so a push never looks
+  // the same wallet up twice. null = the condition is off.
+  let knownAges: Record<string, number | null> | null = null;
   if (conditions.maxAgeDays != null && survivors.length > 0) {
     const cap = conditions.maxAgeDays;
     const wallets = [
       ...new Set(survivors.map((t) => t.proxyWallet.toLowerCase())),
     ];
     const ages = await getAges(wallets);
+    knownAges = ages;
     const ageDeferred = new Set<string>();
     survivors = survivors.filter((t) => {
       const w = t.proxyWallet.toLowerCase();
@@ -350,14 +366,17 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   let pushAttempts = 0;
   const overflow: { usd: number; title: string; fills: number }[] = [];
   // A message may be given as a builder, run after the gap wait, so copy that
-  // depends on the send moment (S3's 「成交于 N 前」) counts the wait too.
-  const throttledSend = async (msg: string | (() => string)) => {
+  // depends on the send moment (S3's 「成交于 N 前」) counts the wait too and
+  // a lookup started before the wait (S5's wallet age) can finish during it.
+  const throttledSend = async (
+    msg: string | (() => string | Promise<string>),
+  ) => {
     if (!send) return;
     const wait =
       lastPushAtMs === 0 ? 0 : sendMinGapMs - (Date.now() - lastPushAtMs);
     if (wait > 0) await sleep(wait);
     try {
-      await send(typeof msg === "function" ? msg() : msg);
+      await send(typeof msg === "function" ? await msg() : msg);
     } finally {
       lastPushAtMs = Date.now();
       pushAttempts++;
@@ -392,6 +411,66 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           ),
         }
       : null;
+  };
+
+  // S4: the pushed smart wallet's wallet_stats row, read from the table only
+  // (never upstream), whatever its age. A failed read costs the sample, not
+  // the push: the tag falls back to the list's win rate.
+  let walletRecordStmt: ReturnType<DB["prepare"]> | null = null;
+  const walletRecordFor = (wallet: string): WalletRecordLabel | null => {
+    try {
+      walletRecordStmt ??= db.prepare(
+        "SELECT win_rate, settled_count, truncated, markets_traded FROM wallet_stats WHERE wallet = ?",
+      );
+      const r = walletRecordStmt.get(wallet) as
+        | {
+            win_rate: number | null;
+            settled_count: number | null;
+            truncated: number | null;
+            markets_traded: number | null;
+          }
+        | undefined;
+      if (!r || r.settled_count == null) return null;
+      return {
+        winRate: r.win_rate,
+        settledCount: r.settled_count,
+        truncated: !!r.truncated,
+        isMarketMaker:
+          r.markets_traded != null &&
+          r.markets_traded >= MARKET_MAKER_MIN_MARKETS,
+      };
+    } catch (e) {
+      console.warn(`[alertEngine] wallet_stats read failed for ${wallet}:`, e);
+      return null;
+    }
+  };
+
+  // S5: the pushed wallet's age in days for the 🆕 line. The age condition's
+  // answers are reused when it ran; otherwise each wallet that pushes is
+  // looked up once per cycle, waiting at most ageWaitMs. undefined = unknown
+  // (failed or late): the line is left out, the push is never held longer.
+  const ageLookups = new Map<string, Promise<number | null | undefined>>();
+  const ageFor = (wallet: string): Promise<number | null | undefined> => {
+    if (knownAges) return Promise.resolve(knownAges[wallet]);
+    let p = ageLookups.get(wallet);
+    if (!p) {
+      p = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(undefined), ageWaitMs);
+        Promise.resolve()
+          .then(() => getAges([wallet]))
+          .then((r) => resolve(r?.[wallet]))
+          .catch((e) => {
+            console.warn(
+              `[alertEngine] age lookup for the 🆕 line failed (${wallet}):`,
+              e,
+            );
+            resolve(undefined);
+          })
+          .finally(() => clearTimeout(timer));
+      });
+      ageLookups.set(wallet, p);
+    }
+    return p;
   };
 
   // --- S1: one push per same-cycle group ----------------------------------
@@ -488,27 +567,39 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
             first.side === "SELL"
               ? null
               : buyReturn(claimed, metaByCid[first.conditionId]);
-          await throttledSend(() =>
-            formatLargeTradeAlert(first, smart, contextFor(first, groupUsd), {
-              publicUrl,
-              recordLine:
-                formatRecordLine(
-                  "该钱包",
-                  walletSignalRecord(db, first.proxyWallet, { nowSec }),
-                ) ?? undefined,
-              burstNote:
-                others > 0
-                  ? `⏳ 该钱包本轮在此市场另有 ${others} 笔，冷却 ${conditions.cooldownMinutes} 分钟内仅入库`
-                  : undefined,
-              group: {
-                fills: claimed.length,
-                usd: groupUsd,
-                shares: groupShares,
+          // S4 / S5: the smart tag's sample and the 🆕 line. The age lookup
+          // starts now and runs through the throttle gap.
+          const walletRecord = smart ? walletRecordFor(wallet) : null;
+          const age = ageFor(wallet);
+          await throttledSend(async () => {
+            const walletAgeDays = await age;
+            return formatLargeTradeAlert(
+              first,
+              smart,
+              contextFor(first, groupUsd),
+              {
+                publicUrl,
+                recordLine:
+                  formatRecordLine(
+                    "该钱包",
+                    walletSignalRecord(db, first.proxyWallet, { nowSec }),
+                  ) ?? undefined,
+                burstNote:
+                  others > 0
+                    ? `⏳ 该钱包本轮在此市场另有 ${others} 笔，冷却 ${conditions.cooldownMinutes} 分钟内仅入库`
+                    : undefined,
+                group: {
+                  fills: claimed.length,
+                  usd: groupUsd,
+                  shares: groupShares,
+                },
+                ret,
+                lagSec: sendNowSec() - lastTs,
+                walletRecord,
+                walletAgeDays,
               },
-              ret,
-              lagSec: sendNowSec() - lastTs,
-            }),
-          );
+            );
+          });
           pushedThisCycle.add(ck);
         } catch (e) {
           if (isPermanentSendError(e)) {

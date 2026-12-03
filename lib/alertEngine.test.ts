@@ -1065,7 +1065,7 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
     // 回报行（P2）按整组算，这一轮没有市场资料，所以行尾写「未计手续费」。
     expect(send.mock.calls[0][0]).toBe(
       "🐳 🟢买入 <b>$148,000</b> · Yes 均价 56.9¢ · 2 笔\n<b>Market</b>\n" +
-        "投入 $148,000 → 若中净赚 $112,000（+76%） · 未计手续费\n\n" +
+        "投入 $148,000 → 若中净赚 $112,000（+76%）· 未计手续费\n\n" +
         '🔗 <a href="https://ww.example/market/0xc">🎯 信号卡</a> · ' +
         '<a href="https://ww.example/wallet/0xwallet">0xWALL…LLET</a> · ' +
         '<a href="https://polymarket.com/event/event">市场</a> · ' +
@@ -1971,7 +1971,7 @@ describe("S3 回报换算和成交距今（P2）", () => {
 
   it("验收 3：费率资料缺失时照写，行尾有「未计手续费」", async () => {
     const fill = [mk({ size: 100_000, price: 0.5 })];
-    const want = "投入 $50,000 → 若中净赚 $50,000（+100%） · 未计手续费";
+    const want = "投入 $50,000 → 若中净赚 $50,000（+100%）· 未计手续费";
     // 收手续费但费率表取不到。
     const [a] = await pushes(fill, {
       nowSec: 1000,
@@ -2058,6 +2058,266 @@ describe("S3 回报换算和成交距今（P2）", () => {
     expect(sent).toHaveLength(2);
     expect(sent[0]).not.toContain("成交于"); // 30 秒
     expect(sent[1]).toContain("\n\n成交于 1 分钟前\n\n"); // 30 + 45 = 75 秒
+  });
+});
+
+describe("S4 胜率带场数、S5 新钱包（P3）", () => {
+  const smartOf = () => ({
+    "0xwallet": { score: 82, winRate: 0.68, netPnl: 1_200_000 },
+  });
+  const statsRow = (
+    db: ReturnType<typeof openDb>,
+    r: {
+      win_rate: number | null;
+      settled_count: number;
+      truncated?: number;
+      markets_traded?: number | null;
+    },
+  ) =>
+    db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, fetched_at) VALUES ('0xwallet', ?, ?, ?, ?, 1)",
+      )
+      .run(
+        r.win_rate,
+        r.settled_count,
+        r.truncated ?? 0,
+        r.markets_traded ?? null,
+      );
+  // 资质段（第二段）的文本。
+  const cred = (html: string) => html.split("\n\n")[1];
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  it.each([
+    [
+      "41 场",
+      { win_rate: 0.68, settled_count: 41 },
+      "🏆 聪明钱 82分 · 胜率68%（41 场）· 盈$1.2M",
+    ],
+    [
+      "3 场",
+      { win_rate: 0.67, settled_count: 3 },
+      "🏆 聪明钱 82分 · 胜率样本不足（3 场）· 盈$1.2M",
+    ],
+    [
+      "截断",
+      { win_rate: null, settled_count: 1000, truncated: 1 },
+      "🏆 聪明钱 82分 · 已结算 1,000+ 场 · 盈$1.2M",
+    ],
+    ["没有这一行", null, "🏆 聪明钱 82分 · 胜率68% · 盈$1.2M"],
+  ])("验收 1：%s", async (_name, row, want) => {
+    const db = openDb(":memory:");
+    if (row) statsRow(db, row);
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getSmart: smartOf,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+    });
+    expect(cred(send.mock.calls[0][0])).toBe(want);
+  });
+
+  it("读 wallet_stats 出错：标签和改动前一样，照常推送", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const db = openDb(":memory:");
+    statsRow(db, { win_rate: 0.68, settled_count: 41 });
+    const realPrepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
+      if (sql.includes("FROM wallet_stats")) throw new Error("SQLITE_IOERR");
+      return realPrepare(sql);
+    }) as typeof db.prepare);
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getSmart: smartOf,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+    });
+    spy.mockRestore();
+    warn.mockRestore();
+    expect(fired).toBe(1);
+    expect(cred(send.mock.calls[0][0])).toBe(
+      "🏆 聪明钱 82分 · 胜率68% · 盈$1.2M",
+    );
+  });
+
+  it("验收 2：年龄 3 天写新钱包行，31 天不写", async () => {
+    const run = async (days: number) => {
+      const db = openDb(":memory:");
+      const send = vi.fn().mockResolvedValue(undefined);
+      await runAlertCycle({
+        db,
+        fetchTrades: async () => [mk()],
+        conditions: cond({ minUsd: 10000 }),
+        getAges: async (ws) => ({ [ws[0]]: days }),
+        send,
+        minTimestamp: 0,
+        nowSec: 1000,
+      });
+      return send.mock.calls[0][0] as string;
+    };
+    expect(cred(await run(3))).toBe("🆕 新钱包 · 首笔成交 3 天前");
+    expect(await run(31)).not.toContain("🆕");
+  });
+
+  describe("验收 2：查询超时", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("年龄查询一直不返回：推送只等 1.5 秒，不带新钱包行", async () => {
+      const db = openDb(":memory:");
+      const send = vi.fn().mockResolvedValue(undefined);
+      const getAges = vi.fn(
+        () => new Promise<Record<string, number | null>>(() => {}),
+      );
+      const run = runAlertCycle({
+        db,
+        fetchTrades: async () => [mk()],
+        conditions: cond({ minUsd: 10000 }),
+        getAges,
+        send,
+        minTimestamp: 0,
+        nowSec: 1000,
+      });
+      await flush();
+      expect(getAges).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(send).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await run).toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0]).not.toContain("🆕");
+    });
+  });
+
+  it("年龄查询出错：不带新钱包行，照常推送", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: async () => {
+        throw new Error("activity 503");
+      },
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+    });
+    expect(fired).toBe(1);
+    expect(send.mock.calls[0][0]).not.toContain("🆕");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("age lookup for the 🆕 line failed"),
+      expect.anything(),
+    );
+    warn.mockRestore();
+  });
+
+  it("验收 3：没有年龄条件时，只查本轮要推送的钱包，每个钱包一轮只查一次", async () => {
+    const db = openDb(":memory:");
+    // B 在冷却期内推过 $250k：这一轮的 $50k 只入库，不推（也不够补「加码」），
+    // 不查年龄。
+    recordRow(
+      db,
+      mk({
+        transactionHash: "0xold",
+        proxyWallet: "0xBBB",
+        size: 500_000,
+        timestamp: 900,
+      }),
+      900,
+    );
+    const send = vi.fn().mockResolvedValue(undefined);
+    const getAges = vi.fn(
+      async (ws: string[]): Promise<Record<string, number | null>> =>
+        Object.fromEntries(ws.map((w) => [w, 100])),
+    );
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        mk({ transactionHash: "0xa", proxyWallet: "0xAAA" }),
+        mk({ transactionHash: "0xb", proxyWallet: "0xBBB" }),
+        // C 在两个市场各推一条。
+        mk({ transactionHash: "0xc1", proxyWallet: "0xCCC" }),
+        mk({
+          transactionHash: "0xc2",
+          proxyWallet: "0xCCC",
+          conditionId: "0xd",
+          asset: "asset9",
+        }),
+      ],
+      conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+      getAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+      sendMinGapMs: 0,
+    });
+    expect(send).toHaveBeenCalledTimes(3);
+    const asked = getAges.mock.calls.flatMap((c) => c[0]);
+    expect(asked).toEqual(["0xaaa", "0xccc"]);
+  });
+
+  it("设了年龄条件时直接用条件查到的年龄，不再查第二次", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const getAges = vi.fn(
+      async (): Promise<Record<string, number | null>> => ({ "0xwallet": 3 }),
+    );
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [mk()],
+      conditions: cond({ minUsd: 10000, maxAgeDays: 7 }),
+      getAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+    });
+    expect(getAges).toHaveBeenCalledTimes(1);
+    expect(cred(send.mock.calls[0][0])).toBe("🆕 新钱包 · 首笔成交 3 天前");
+  });
+
+  it("被冷却压住的组和超过推送上限折叠的组都不查年龄", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const getAges = vi.fn(
+      async (ws: string[]): Promise<Record<string, number | null>> =>
+        Object.fromEntries(ws.map((w) => [w, 100])),
+    );
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        mk({ transactionHash: "0x1", proxyWallet: "0xW1" }),
+        mk({ transactionHash: "0x2", proxyWallet: "0xW2" }),
+        mk({ transactionHash: "0x3", proxyWallet: "0xW3" }),
+      ],
+      conditions: cond({ minUsd: 10000 }),
+      getAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1000,
+      maxPushesPerCycle: 1,
+      sendMinGapMs: 0,
+    });
+    // 一条推送加一条折叠汇总；只查了推出去的那个钱包。
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(getAges.mock.calls.flatMap((c) => c[0])).toEqual(["0xw1"]);
   });
 });
 
