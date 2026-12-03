@@ -53,19 +53,22 @@ export async function fetchPriceAt(
 }
 
 /**
- * 区间内的完整价格序列(~10min 蜡烛)。用途:反事实退出分析的路径回填 ——
+ * 区间内的完整价格序列(默认 ~10min 蜡烛)。用途:反事实退出分析的路径回填 ——
  * 价格不可变,每仓终生只取一次(lib/exitCounterfactual.ts)。返回未过滤的
  * 有效点(t/p 皆有限数),排序与区间卫生由消费方(simulatePosition)负责,
  * 这里只做传输层校验。空数组 = 无点(过期/失活 token),调用方据此写墓碑。
+ * fidelityMin 是蜡烛的分钟数(上游的 fidelity 参数),现有调用都用默认的 10;
+ * 上游金丝雀拿 1 去探一分钟粒度能回看多久(可跟性报告,拆单聚合 S8)。
  */
 export async function fetchPriceSeries(
   tokenId: string,
   startTs: number,
   endTs: number,
+  fidelityMin = 10,
 ): Promise<{ t: number; p: number }[]> {
   const url =
     `${CLOB_API}/prices-history?market=${tokenId}` +
-    `&startTs=${startTs}&endTs=${endTs}&fidelity=10`;
+    `&startTs=${startTs}&endTs=${endTs}&fidelity=${fidelityMin}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(15_000),
     headers: { "User-Agent": "polymarket-monitor" },
@@ -80,4 +83,35 @@ export async function fetchPriceSeries(
       Number.isFinite(pt.t) &&
       Number.isFinite(pt.p),
   );
+}
+
+/** 一段价格点的粒度读数。 */
+export interface SeriesStep {
+  /** [startTs, endTs] 里的点数(上游会在 endTs 之后补一个现价点,不算)。 */
+  points: number;
+  /** 相邻两点间隔的中位数(秒);不到两个点是 null。 */
+  medianStepSec: number | null;
+}
+
+/** 数 [startTs, endTs] 里有几个点、相邻两点隔多久(中位数)。纯函数,点的顺序不论。 */
+export function seriesStep(
+  points: readonly { t: number; p: number }[],
+  startTs: number,
+  endTs: number,
+): SeriesStep {
+  const ts = points
+    .map((pt) => pt.t)
+    .filter((t) => Number.isFinite(t) && t >= startTs && t <= endTs)
+    .sort((a, b) => a - b);
+  const steps: number[] = [];
+  for (let i = 1; i < ts.length; i++) steps.push(ts[i] - ts[i - 1]);
+  steps.sort((a, b) => a - b);
+  const mid = steps.length >> 1;
+  const medianStepSec =
+    steps.length === 0
+      ? null
+      : steps.length % 2 === 1
+        ? steps[mid]
+        : (steps[mid - 1] + steps[mid]) / 2;
+  return { points: ts.length, medianStepSec };
 }

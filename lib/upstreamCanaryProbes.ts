@@ -53,13 +53,14 @@ import { fetchMarketHolders } from "./marketHolders";
 import {
   readTopMarkets,
   runMarketSweep,
+  type SnapshotRow,
   type TopMarketsRead,
 } from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
-import { fetchPriceAt, fetchPriceSeries } from "./priceHistory";
+import { fetchPriceAt, fetchPriceSeries, seriesStep } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution } from "./resolutions";
@@ -1923,6 +1924,148 @@ const clobHistoryProbe: Probe = {
   },
 };
 
+// 可跟性报告(拆单聚合 S8)要的一分钟价格:CLOB /prices-history 带 fidelity=1 给不给一分钟
+// 一个点、能往回看多久。规格的做法是先探后做:取得到,alert_outcomes 才加 price_1m、price_5m、
+// price_15m 三列并回填;取不到,报告只用现有的 10 分钟、1 小时、24 小时三列。只在 PR 上跑
+// (工作流设 CANARY_PRICE_1M_PASS=1):结论写进那个 PR 的说明,每天那一轮不跑。
+//
+// 每档往回看一小时,同一小时再按 10 分钟一个点要一次做对照:十分钟档有点、一分钟档稀了,
+// 才说明一分钟的数据那时已经没了;两档都没点,是那时市场还没开或者没成交,这一档不算。
+// 市场挑全市场快照第一页里一个月以前成交最多的(累计成交减近一个月),它多半开了很久。
+export const PRICE_1M_PASS_ENV = "CANARY_PRICE_1M_PASS";
+/** 往回看的几档(天前)。 */
+export const MINUTE_PROBE_AGES_DAYS: readonly number[] = [
+  0, 1, 3, 7, 14, 30, 60, 90,
+];
+/** 每档看多长(秒)。 */
+export const MINUTE_PROBE_SPAN_SEC = 3_600;
+/** 算一分钟粒度:一小时里至少这么多个点,相邻两点间隔的中位数不超过 MINUTE_MAX_STEP_SEC。 */
+export const MINUTE_MIN_POINTS = 30;
+export const MINUTE_MAX_STEP_SEC = 90;
+/** 十分钟档至少这么多个点,才算那一小时市场在交易(对照)。 */
+const TEN_MIN_CONTROL_POINTS = 3;
+
+/** 挑一个开了很久、成交多的市场:一个月以前的成交(累计减近一个月)最多的那个。 */
+export function pickOldMarket(
+  rows: readonly SnapshotRow[],
+): SnapshotRow | null {
+  let best: SnapshotRow | null = null;
+  let bestOld = 0;
+  for (const r of rows) {
+    if (!r.token0 || r.shortWindow || r.volTotal == null) continue;
+    const old = r.volTotal - (r.vol1m ?? 0);
+    if (old > bestOld) {
+      best = r;
+      bestOld = old;
+    }
+  }
+  return best;
+}
+
+export type MinuteAgeVerdict = "minute" | "coarse" | "idle";
+
+/** 一档的判定:一分钟粒度、比一分钟粗(十分钟档有点)、那时没成交(两档都没点,不算)。 */
+export function minuteAgeVerdict(
+  minute: { points: number; medianStepSec: number | null },
+  tenMin: { points: number },
+): MinuteAgeVerdict {
+  if (
+    minute.points >= MINUTE_MIN_POINTS &&
+    minute.medianStepSec != null &&
+    minute.medianStepSec <= MINUTE_MAX_STEP_SEC
+  ) {
+    return "minute";
+  }
+  return tenMin.points >= TEN_MIN_CONTROL_POINTS ? "coarse" : "idle";
+}
+
+/**
+ * 一分钟粒度能回看到几天前:从近到远,碰到第一档「比一分钟粗」就停,取停之前最远的「一分钟」
+ * 档;「那时没成交」的档跳过。近 1 小时就不是一分钟时是 null。
+ */
+export function minuteReachDays(
+  ages: readonly { days: number; verdict: MinuteAgeVerdict }[],
+): number | null {
+  let reach: number | null = null;
+  for (const a of ages) {
+    if (a.verdict === "coarse") break;
+    if (a.verdict === "minute") reach = a.days;
+  }
+  return reach;
+}
+
+const MINUTE_VERDICT_TEXT: Record<MinuteAgeVerdict, string> = {
+  minute: "一分钟粒度",
+  coarse: "比一分钟粗",
+  idle: "那时没成交,不算",
+};
+
+const clobMinuteHistoryProbe: Probe = {
+  id: "clob-prices-history-1m",
+  group: "clob",
+  label:
+    "GET /prices-history?fidelity=1 · 一分钟价格能回看多久(可跟性报告,只在 PR 上跑)",
+  optIn: PRICE_1M_PASS_ENV,
+  // 8 档、每档两次,每次最多 15 秒。
+  timeoutMs: 300_000,
+  async run(c) {
+    const top = await readTopMarkets({ maxPages: 1 });
+    const old = pickOldMarket(top.rows);
+    const token = old?.token0 ?? c.fx.market?.tokenId ?? null;
+    if (!token) {
+      c.warn(
+        "minute_no_market",
+        "全市场快照和取样市场都没给出 token,这一轮没验",
+      );
+      return;
+    }
+    c.info(
+      old
+        ? `市场:「${old.title ?? old.conditionId}」(累计成交 ${fmtUsd(old.volTotal ?? 0)},近一个月 ${fmtUsd(old.vol1m ?? 0)})`
+        : `市场:取样市场「${c.fx.market!.title}」(快照里没挑到老市场,往回看的档可能是它还没开)`,
+    );
+    const ages: { days: number; verdict: MinuteAgeVerdict }[] = [];
+    for (const days of MINUTE_PROBE_AGES_DAYS) {
+      // 近 1 小时那档离现在留 5 分钟:上游最新的几分钟可能还没落定。
+      const end = c.nowSec - days * 86_400 - (days === 0 ? 300 : 0);
+      const start = end - MINUTE_PROBE_SPAN_SEC;
+      const minute = seriesStep(
+        await fetchPriceSeries(token, start, end, 1),
+        start,
+        end,
+      );
+      const tenMin = seriesStep(
+        await fetchPriceSeries(token, start, end, 10),
+        start,
+        end,
+      );
+      const verdict = minuteAgeVerdict(minute, tenMin);
+      ages.push({ days, verdict });
+      const step =
+        minute.medianStepSec == null
+          ? ""
+          : `,间隔中位数 ${minute.medianStepSec} 秒`;
+      const when = days === 0 ? "近 1 小时" : `${days} 天前`;
+      c.info(
+        `${when}(${isoMinute(start)} 起):一分钟档 ${minute.points} 个点${step};十分钟档 ${tenMin.points} 个点 → ${MINUTE_VERDICT_TEXT[verdict]}`,
+      );
+    }
+    const reach = minuteReachDays(ages);
+    if (reach == null) {
+      c.warn(
+        "minute_history_unavailable",
+        "近 1 小时就取不到一分钟粒度:可跟性报告只用现有的 10 分钟、1 小时、24 小时价格",
+      );
+    } else {
+      c.info(
+        reach === 0
+          ? "一分钟粒度只在近 1 小时里取得到"
+          : `一分钟粒度能回看到 ${reach} 天前(往回看的档:${MINUTE_PROBE_AGES_DAYS.join("、")} 天)`,
+      );
+    }
+  },
+};
+
 const clobBookProbe: Probe = {
   id: "clob-book",
   group: "clob",
@@ -2526,6 +2669,8 @@ export const PROBES: Probe[] = [
   // 下面两个只在 CANARY_KALSHI_PASS=1 时跑(改到那条循环的 PR 上)。
   kalshiLinkProbe,
   kalshiSweepProbe,
+  // 只在 CANARY_PRICE_1M_PASS=1 时跑(可跟性报告的 PR 上)。
+  clobMinuteHistoryProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

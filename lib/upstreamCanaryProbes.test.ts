@@ -4,11 +4,16 @@ import { canaryStatus, renderReport } from "./upstreamCanary";
 import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
   KALSHI_PASS_ENV,
+  MINUTE_PROBE_AGES_DAYS,
+  PRICE_1M_PASS_ENV,
   PROBES,
   canonicalField,
   diffEvents,
   diffFields,
+  minuteAgeVerdict,
+  minuteReachDays,
   pickMarketFixture,
+  pickOldMarket,
   pickOpenCids,
   runCanary,
   topListFindings,
@@ -609,7 +614,7 @@ describe("runCanary against a fake upstream", () => {
     expect(notPass).toEqual([]);
     // 只在 PR 上跑的(optIn)不在每天这一轮里。
     const daily = PROBES.filter((p) => p.optIn == null);
-    expect(daily.length).toBe(PROBES.length - 2);
+    expect(daily.length).toBe(PROBES.length - 3);
     expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);
@@ -1294,6 +1299,114 @@ describe("topListFindings(全市场快照读的那份列表)", () => {
       topListFindings(read({ error: "the list came back empty", complete: false }, [])),
     ).toEqual([
       { severity: "fail", code: "top_list_error", message: "没读完:the list came back empty" },
+    ]);
+  });
+});
+
+describe("clob-prices-history-1m(可跟性报告要的一分钟价格,只在 PR 上跑)", () => {
+  const minuteOnly = PROBES.filter((p) => p.id === "clob-prices-history-1m");
+  const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
+    (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
+
+  it("挑全市场快照里一个月以前成交最多的市场;没有 token 的、短窗口的不挑", () => {
+    const row = (i: number, total: number, month: number, over: Row = {}) =>
+      parseSnapshotRow({
+        ...topRow(i),
+        volumeNum: total,
+        volume1mo: month,
+        clobTokenIds: `["${100 + i}","${200 + i}"]`,
+        ...over,
+      })!;
+    const rows = [
+      row(0, 5_000_000, 4_900_000), // 一个月以前只有 10 万
+      row(1, 3_000_000, 500_000), // 250 万:挑它
+      row(2, 9_000_000, 100_000, { clobTokenIds: "[]" }), // 认不出 token
+      row(3, 2_000_000, 1_000_000),
+    ];
+    expect(pickOldMarket(rows)?.token0).toBe("101");
+    expect(pickOldMarket([])).toBeNull();
+  });
+
+  it("每档的判定和能回看到几天前:碰到第一档比一分钟粗就停,那时没成交的档跳过", () => {
+    const m = (points: number, step: number | null) => ({ points, medianStepSec: step });
+    expect(minuteAgeVerdict(m(60, 60), { points: 6 })).toBe("minute");
+    expect(minuteAgeVerdict(m(30, 90), { points: 6 })).toBe("minute");
+    expect(minuteAgeVerdict(m(29, 60), { points: 6 })).toBe("coarse");
+    expect(minuteAgeVerdict(m(40, 91), { points: 6 })).toBe("coarse");
+    expect(minuteAgeVerdict(m(6, 600), { points: 6 })).toBe("coarse");
+    expect(minuteAgeVerdict(m(0, null), { points: 2 })).toBe("idle");
+    const v = (days: number, verdict: "minute" | "coarse" | "idle") => ({ days, verdict });
+    expect(minuteReachDays([v(0, "minute"), v(1, "minute"), v(3, "idle"), v(7, "minute"), v(14, "coarse"), v(30, "minute")])).toBe(7);
+    expect(minuteReachDays([v(0, "minute"), v(1, "coarse")])).toBe(0);
+    expect(minuteReachDays([v(0, "coarse"), v(1, "minute")])).toBeNull();
+    expect(minuteReachDays([v(0, "idle"), v(1, "idle")])).toBeNull();
+  });
+
+  it("不设 CANARY_PRICE_1M_PASS 不跑;设了按一分钟、十分钟各问一次,报出能回看到几天前", async () => {
+    const off = await runCanary({ fetch: fakeFetch, probes: minuteOnly, gapMs: 0, env: {} });
+    expect(off.probes).toEqual([]);
+
+    // 假上游:一分钟的数据留 8 天,十分钟的留 70 天(再早那时还没开);每次都在 endTs 之后补一个现价点。
+    const asked: URLSearchParams[] = [];
+    const minuteFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host !== "clob.polymarket.com" || url.pathname !== "/prices-history") {
+        return fakeFetch(input, init);
+      }
+      asked.push(url.searchParams);
+      const start = Number(url.searchParams.get("startTs"));
+      const end = Number(url.searchParams.get("endTs"));
+      const fidelity = Number(url.searchParams.get("fidelity"));
+      const age = NOW - end;
+      const step = fidelity === 1 && age <= 8 * 86_400 ? 60 : 600;
+      const history: { t: number; p: number }[] = [];
+      if (age <= 70 * 86_400) {
+        for (let t = start; t <= end; t += step) history.push({ t, p: 0.5 });
+      }
+      history.push({ t: NOW, p: 0.55 });
+      return json({ history });
+    }) as typeof fetch;
+    const run = await runCanary({
+      fetch: minuteFetch,
+      probes: minuteOnly,
+      gapMs: 0,
+      env: { [PRICE_1M_PASS_ENV]: "1" },
+    });
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([["clob-prices-history-1m", "pass"]]);
+    // 每档两次:fidelity=1 和 fidelity=10,窗口一小时。
+    expect(asked).toHaveLength(MINUTE_PROBE_AGES_DAYS.length * 2);
+    expect(asked.map((q) => q.get("fidelity"))).toEqual(MINUTE_PROBE_AGES_DAYS.flatMap(() => ["1", "10"]));
+    expect(asked.every((q) => Number(q.get("endTs")) - Number(q.get("startTs")) === 3_600)).toBe(true);
+    const lines = infos(run.probes[0]);
+    expect(lines[0]).toMatch(/^市场:「Top market 0\?」/);
+    expect(lines[1]).toMatch(/^近 1 小时\(.+ 起\):一分钟档 61 个点,间隔中位数 60 秒;十分钟档 7 个点 → 一分钟粒度$/);
+    expect(lines[4]).toMatch(/^7 天前.*→ 一分钟粒度$/);
+    expect(lines[5]).toMatch(/^14 天前.*一分钟档 7 个点,间隔中位数 600 秒;十分钟档 7 个点 → 比一分钟粗$/);
+    expect(lines[8]).toMatch(/^90 天前.*一分钟档 0 个点;十分钟档 0 个点 → 那时没成交,不算$/);
+    expect(lines[9]).toBe("一分钟粒度能回看到 7 天前(往回看的档:0、1、3、7、14、30、60、90 天)");
+  });
+
+  it("近 1 小时就不是一分钟:提醒,报告只用现有的三列", async () => {
+    const coarse = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host !== "clob.polymarket.com" || url.pathname !== "/prices-history") {
+        return fakeFetch(input, init);
+      }
+      const start = Number(url.searchParams.get("startTs"));
+      const end = Number(url.searchParams.get("endTs"));
+      const history: { t: number; p: number }[] = [];
+      for (let t = start; t <= end; t += 600) history.push({ t, p: 0.5 });
+      return json({ history });
+    }) as typeof fetch;
+    const run = await runCanary({
+      fetch: coarse,
+      probes: minuteOnly,
+      gapMs: 0,
+      env: { [PRICE_1M_PASS_ENV]: "1" },
+    });
+    expect(run.probes[0].status).toBe("warn");
+    expect(run.probes[0].findings.filter((f) => f.severity === "warn").map((f) => f.code)).toEqual([
+      "minute_history_unavailable",
     ]);
   });
 });
