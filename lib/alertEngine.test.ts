@@ -1730,6 +1730,56 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
       ]);
     });
 
+    it("加码判定读账本出错：只记日志，这一组照常入库、标成已见，不抛错", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const db = openDb(":memory:");
+      const send = vi.fn().mockResolvedValue(undefined);
+      const base = {
+        db,
+        conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+        getAges: noAges,
+        send,
+        minTimestamp: 0,
+        sendMinGapMs: 0,
+      };
+      await runAlertCycle({
+        ...base,
+        fetchTrades: async () => [
+          usdFill(12_000, { transactionHash: "0xb1", timestamp: 1000 }),
+        ],
+        nowSec: 1000,
+      });
+      // 第 2 轮：只让加码那条账本查询抛错，其余语句照常。
+      const realPrepare = db.prepare.bind(db);
+      const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) =>
+        sql.includes("'$.asset'")
+          ? ({
+              all: () => {
+                throw new Error("SQLITE_IOERR");
+              },
+            } as unknown as ReturnType<typeof realPrepare>)
+          : realPrepare(sql)) as typeof db.prepare);
+      const second = [
+        usdFill(15_000, { transactionHash: "0xb2", timestamp: 1600 }),
+        usdFill(16_000, { transactionHash: "0xb3", timestamp: 1601 }),
+      ];
+      const fired = await runAlertCycle({
+        ...base,
+        fetchTrades: async () => second,
+        nowSec: 1601,
+      });
+      spy.mockRestore();
+      expect(fired).toBe(2);
+      expect(countAlerts(db)).toBe(3);
+      expect(seenCount(db)).toBe(3);
+      expect(send).toHaveBeenCalledTimes(1); // 只有第 1 轮那一条
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining("加码 check failed"),
+        expect.anything(),
+      );
+      errSpy.mockRestore();
+    });
+
     it("「加码」发送失败只记日志：不抛错，不回滚入库和已见", async () => {
       const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       const send = vi

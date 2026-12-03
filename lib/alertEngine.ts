@@ -519,10 +519,20 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
 
     // S2: a suppressed group whose key's running total crossed the next tier
     // gets a standalone 加码. Decided BEFORE the group's own rows land, so
-    // the replay sees only earlier fills.
-    const add = suppress
-      ? addAlertFor(first, groupUsd, groupShares, !!smart)
-      : null;
+    // the replay sees only earlier fills. The group is already claimed here,
+    // so a failed ledger read must not abort the cycle before its rows are
+    // recorded: best effort, like the add push itself.
+    let add: AddAlertInput | null = null;
+    if (suppress) {
+      try {
+        add = addAlertFor(first, groupUsd, groupShares, !!smart);
+      } catch (e) {
+        console.error(
+          `[alertEngine] 加码 check failed for ${head} (skipped, group still recorded):`,
+          e,
+        );
+      }
+    }
 
     for (const t of claimed) {
       // Each fill's row keeps its own amount in marketCtx: the ledger is per
