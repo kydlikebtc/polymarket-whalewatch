@@ -31,6 +31,11 @@ import {
 //    消息两次编辑（或者发出后第一次编辑）至少隔 editMinGapSec。没轮到的不补，下一次变化或收单时
 //    自然会被覆盖。
 //
+// 目标：只发给、只改现在收合单推送的目标（订阅了大额、没暂停、没删的，每轮读一次）。别的目标
+// 上的旧消息不挑出来，不占限速器的位置；目标恢复后，跟进期里落后的消息照常改到链此刻的样子。
+// 一个这样的目标都没有时和 Telegram 整体没配置一样，这一轮什么都不做，事件留着：之后有了目标，
+// 链上末笔还在 30 分钟内的首发照发，更早的不再发，定稿同样 30 分钟后放弃。
+//
 // 限速：发送、编辑、汇总共用一个限速器，任意两次调用至少隔 3.2 秒（同 SEND_MIN_GAP_MS），
 // 状态跨轮保留。一次调用是一个动作：发给全部目标、或者改全部目标里的同一条，和逐笔路径一样
 // 逐个目标紧接着发。编辑不带「成交于」那一行（编辑不提醒读者，这一行会过时）；消息正文按
@@ -149,10 +154,12 @@ export class OrderDelivery {
     // 发送那一刻（「成交于」用）：这一轮的时刻加上这一轮实际过去的秒数（等限速、查上游）。
     const sendNowSec = () =>
       input.nowSec + Math.max(0, Math.floor((this.clock() - started) / 1000));
+    const active: ReadonlySet<string> = new Set(sender.activeKeys());
+    if (active.size === 0) return out;
     const stopped = await this.opens(sender, input, sendNowSec, out);
     if (stopped) return out;
-    const pendingFinals = await this.finals(sender, input, out);
-    await this.liveEdits(sender, input, pendingFinals, out);
+    const pendingFinals = await this.finals(sender, active, input, out);
+    await this.liveEdits(sender, active, input, pendingFinals, out);
     return out;
   }
 
@@ -200,7 +207,8 @@ export class OrderDelivery {
     );
   }
 
-  private messages(rootId: number): MessageRow[] {
+  // 一条链在现在收合单推送的目标里的根消息。
+  private messages(rootId: number, active: ReadonlySet<string>): MessageRow[] {
     return (
       this.db
         .prepare(
@@ -219,15 +227,17 @@ export class OrderDelivery {
         rendered_hash: string | null;
         last_at: number;
       }[]
-    ).map((r) => ({
-      id: r.id,
-      targetKey: r.target_key,
-      chatId: r.chat_id,
-      messageId: r.message_id,
-      renderedRev: r.rendered_rev,
-      renderedHash: r.rendered_hash,
-      lastAt: r.last_at,
-    }));
+    )
+      .filter((r) => active.has(r.target_key))
+      .map((r) => ({
+        id: r.id,
+        targetKey: r.target_key,
+        chatId: r.chat_id,
+        messageId: r.message_id,
+        renderedRev: r.rendered_rev,
+        renderedHash: r.rendered_hash,
+        lastAt: r.last_at,
+      }));
   }
 
   private markRendered(
@@ -419,6 +429,7 @@ export class OrderDelivery {
   // 2. 定稿编辑。返回还留着没做的定稿属于哪些链（进行中的编辑不碰它们）。
   private async finals(
     sender: OrderSender,
+    active: ReadonlySet<string>,
     input: OrderDeliveryInput,
     out: OrderDeliveryResult,
   ): Promise<Set<number>> {
@@ -459,9 +470,10 @@ export class OrderDelivery {
         pending.add(rootId);
         continue;
       }
-      const msgs = this.messages(rootId);
+      const msgs = this.messages(rootId, active);
       const v = msgs.length > 0 ? loadOrderChainView(this.db, rootId) : null;
-      // 没有可改的消息（首发被折叠、失败、全小单压着，或者没拿到编号）：定稿没有要做的。
+      // 没有可改的消息（首发被折叠、失败、全小单压着、没拿到编号，或者收到它的目标现在不收合单
+      // 推送）：定稿没有要做的。
       if (!v) {
         out.finals += done("sent");
         continue;
@@ -490,6 +502,7 @@ export class OrderDelivery {
   // 3. 进行中的编辑。
   private async liveEdits(
     sender: OrderSender,
+    active: ReadonlySet<string>,
     input: OrderDeliveryInput,
     pendingFinals: ReadonlySet<number>,
     out: OrderDeliveryResult,
@@ -503,10 +516,15 @@ export class OrderDelivery {
           WHERE c.tracking_until > ? AND c.ended_reason IS NULL AND c.mode = 'live'
             AND m.role = 'root' AND m.rendered_rev < c.rev
             AND COALESCE(m.edited_at, m.created_at) <= ?
+            AND m.target_key IN (SELECT value FROM json_each(?))
           GROUP BY m.root_id
           ORDER BY last_at, m.root_id`,
       )
-      .all(input.nowSec, input.nowSec - gapSec) as {
+      .all(
+        input.nowSec,
+        input.nowSec - gapSec,
+        JSON.stringify([...active]),
+      ) as {
       root_id: number;
       last_at: number;
     }[];
@@ -517,7 +535,7 @@ export class OrderDelivery {
       const v = loadOrderChainView(this.db, rootId);
       if (!v) continue;
       // 同一条消息两次编辑至少隔 editMinGapSec（发出后的第一次编辑从发出时算）。
-      const msgs = this.messages(rootId).filter(
+      const msgs = this.messages(rootId, active).filter(
         (m) => m.renderedRev < v.rev && m.lastAt <= input.nowSec - gapSec,
       );
       if (msgs.length === 0) continue;

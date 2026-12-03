@@ -22,9 +22,11 @@ import { isSingleFill, renderedHash } from "./format";
 import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
 
 // 合单消息在 Discord 频道路由里的样子（拆单聚合 S11）。合单推送开着时：
-// - 事件来源：推送开着的时段里，大额的逐笔行不再出事件（lib/discordEvents.ts），改出这里列的合单
-//   事件，类别仍是 large，事件键 order:<root_id>:<kind>:<seq>。路由的最小金额按事件发生时的链累计比。
-//   之前已经入队的逐笔事件照常发完。
+// - 事件来源：逐笔规则那一轮没推的大额行（编号落在 order_push_alert_ids 的范围里）不再出事件
+//   （lib/discordEvents.ts，和 Telegram 是同一个判断），改出这里列的合单事件，类别仍是 large，事件键
+//   order:<root_id>:<kind>:<seq>。路由的最小金额按事件发生时的链累计比。之前已经入队的逐笔事件
+//   照常发完。
+// - 文案沿用 Discord 的大额提醒（composeDiscordOrder）：单笔合单和这一笔的大额提醒逐字相同。
 // - 投递时渲染：内容按链此刻的样子生成（只读库和缓存，不调上游），有延迟的路由拿到的是投递时的
 //   数字。投递成功后把消息编号登记进 order_messages（outlet = discord）。
 // - 编辑：投递循环每轮多做一步，链最近 30 分钟里有变化、消息上的版本落后的，原地改。有延迟的路由
@@ -111,20 +113,20 @@ export interface RenderedOrderDiscord {
   content: string;
   /** 渲染时链的版本号。 */
   rev: number;
-  /** 不带「成交于」那个样子的哈希（编辑时比对）。 */
+  /** 正文的哈希（编辑时比对，没变就不调接口）。 */
   hash: string;
   /** 只有一笔成交：之后不编辑。 */
   single: boolean;
 }
 
 /**
- * 按链此刻的样子渲染一条 Discord 合单消息；链不在库里是 null。send 为真（投递那一刻）时带
- * 「成交于」，编辑时不带。只读库和缓存。
+ * 按链此刻的样子渲染一条 Discord 合单消息（投递和编辑用同一个样子：Discord 的大额提醒没有「成交于」）；
+ * 链不在库里是 null。只读库和缓存。
  */
 export function renderOrderDiscord(
   db: DB,
   rootId: number,
-  opts: { nowSec: number; ctx: DiscordMessageContext; send: boolean },
+  opts: { nowSec: number; ctx: DiscordMessageContext },
 ): RenderedOrderDiscord | null {
   const v = loadOrderChainView(db, rootId);
   if (!v) return null;
@@ -133,17 +135,11 @@ export function renderOrderDiscord(
     minUsd: getAlertConditions(db).minUsd,
     publicUrl: opts.ctx.publicUrl || undefined,
   });
-  const edit = composeDiscordOrder(v, x, opts.ctx);
+  const content = composeDiscordOrder(v, x, opts.ctx);
   return {
-    content: opts.send
-      ? composeDiscordOrder(
-          v,
-          { ...x, lagSec: opts.nowSec - v.lastTs },
-          opts.ctx,
-        )
-      : edit,
+    content,
     rev: v.rev,
-    hash: renderedHash(edit),
+    hash: renderedHash(content),
     single: isSingleFill(v),
   };
 }
@@ -274,7 +270,6 @@ export async function processDiscordOrderEdits(
         publicUrl: discordPublicUrl(),
         url: marketUrl(r.condition_id),
       },
-      send: false,
     });
     if (!out || out.single || out.hash === r.rendered_hash) {
       skipTo.run(out?.rev ?? r.chain_rev, r.id);

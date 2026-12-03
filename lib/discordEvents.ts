@@ -9,7 +9,7 @@ import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
 import { composeOverviewPlain, currentOverviewDigest, OVERVIEW_TITLE_MAX, overviewSubline, overviewView } from "./overviewDigest";
 import { readGamePhases } from "./gamePhaseRead";
-import { inPushPeriod, readPushPeriods } from "./orders/config";
+import { inRanges, readPushAlertIds } from "./orders/config";
 import { listLiveOrderEvents } from "./orders/discord";
 export interface DiscordEvent {
     eventKey: string;
@@ -77,15 +77,16 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         payload: string;
         created_at: number;
     }[];
-    // 合单推送（拆单聚合 S11）开着的时段里，大额的逐笔行不再出事件，改出下面的合单事件（按成交
-    // 时刻判，和账本行的 created_at 一致）。之前已经入队的逐笔事件照常发完。
-    const pushPeriods = readPushPeriods(db);
+    // 合单推送（拆单聚合 S11）开着的那些轮里逐笔规则记下的大额行（编号落在 order_push_alert_ids
+    // 的范围里）不再出事件，改出下面的合单事件：和 Telegram 是同一个判断（那一轮逐笔推没推），开关
+    // 翻动那几秒的成交不丢也不重复。之前已经入队的逐笔事件照常发完。
+    const pushAlertIds = readPushAlertIds(db);
     const parsed = alerts.map(a => parse(a.payload));
     // 体育相位(U13):一批只读本地缓存,按告警入库时刻判。
     const phases = readGamePhases(db, alerts.map((a, i) => ({ conditionId: str(parsed[i].conditionId), eventSlug: str(parsed[i].eventSlug), ts: a.created_at })));
     for (const [i, a] of alerts.entries()) {
         const p = parsed[i];
-        if ((a.type === "large" || a.type === "smart") && inPushPeriod(pushPeriods, a.created_at))
+        if ((a.type === "large" || a.type === "smart") && inRanges(pushAlertIds, a.id))
             continue;
         const kind = a.type === "smart" ? "large" : a.type as DiscordKind;
         const size = num(p.size), price = num(p.price);

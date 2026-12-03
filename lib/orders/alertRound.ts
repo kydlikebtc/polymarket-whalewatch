@@ -19,6 +19,8 @@ import type { OrderEngine, OrderRoundResult } from "./engine";
 // - 合单推送（S11）开着时（引擎开着、push 是 on），逐笔规则这一轮拿不到推送函数（perFillPush 为
 //   false），只入库；Telegram 改由合单投递发。投递在引擎这一步之后跑，不管引擎这一轮成没成（之前
 //   轮次的事件照样要发、要改）；投递出错同样只回报。推送关着时逐笔规则和改动前完全一样。
+// - 逐笔规则开跑之前先告诉调用方这一轮推不推（notePushMode），调用方记下这一轮写的提醒行属于
+//   哪一边（markPushAlertIds）。Discord 按它分逐笔事件和合单事件，和 Telegram 是同一个判断。
 // 心跳由调用方打（worker/embeddedEngine.ts 里的 beat 调用是循环登记表的判据）。
 
 export interface AlertRoundInput {
@@ -38,6 +40,11 @@ export interface AlertRoundInput {
     onMatched?: (t: Trade) => void;
     perFillPush: boolean;
   }) => Promise<number>;
+  /**
+   * 逐笔规则开跑之前调用，live 是这一轮合单推送开着（逐笔规则不推送）。调用方据此记下这一轮逐笔
+   * 规则写的提醒行属于哪一边（lib/orders/config.ts 的 markPushAlertIds）。抛错算逐笔规则这一轮失败。
+   */
+  notePushMode?: (live: boolean) => void;
   /** 合单推送的投递（lib/orders/delivery.ts），引擎这一步之后跑；没给就不投递。 */
   deliver?: () => Promise<OrderDeliveryResult>;
   nowSec: number;
@@ -98,6 +105,7 @@ export async function runAlertRound(
 
   let alert: AlertRoundResult["alert"];
   try {
+    input.notePushMode?.(!perFillPush);
     const fired = await input.runAlert({
       fetchTrades: fetchOnce,
       onMatched: engine.running ? engine.noteMatched : undefined,

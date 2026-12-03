@@ -322,17 +322,19 @@ same period (from `order_engine_since` in `config`), so it never exceeds 100%. I
 `delivery.ts` (2026-12-03, S11) sends order pushes, off by default (`push` in `order_engine`, set through
 `/api/admin/order-engine` only until P10 puts a switch on the page). While the engine is on and `push` is `on`, the
 engine writes chains in `live` mode and `alertRound.ts` hands the per-fill rule no push function, so it records
-alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`, and
-`order_push_periods` in `config` keeps the times it was live. After the engine's step each round, `delivery.ts`
-claims the new `open` events, sends each to every Telegram target subscribed to large alerts (`makeOrderSender`),
+alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`,
+`order_push_periods` in `config` keeps the times it was live, and `order_push_alert_ids` the `alerts` ids recorded
+in rounds that did not push (written before each per-fill round, `markPushAlertIds`). After the engine's step each round, `delivery.ts`
+claims the new `open` events, sends each to every Telegram target that takes large alerts now (`makeOrderSender`;
+messages on paused or unsubscribed targets are left out of edits),
 records the message ids in `order_messages` and edits the messages in place as the chain changes and when it closes.
 `format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited, more fills
 show total, average price, fills, duration and state. Sends and edits share one limiter (3.2 seconds between any
 two calls, across rounds); a round sends at most 15 opens and folds the rest into one summary, then makes at most 5
 closing and 5 in-progress edits. `view.ts` loads a chain and the extras its message needs, live for Telegram and
-from caches only for Discord. `discord.ts` does the Discord side: for the time pushes are live, `discordEvents.ts`
-emits the live `open` events instead of the per-fill large rows, `discordDelivery.ts` renders them at delivery and
-registers the message, and each Discord cycle edits the messages of chains that changed in the last 30 minutes,
+from caches only for Discord. `discord.ts` does the Discord side: `discordEvents.ts` emits the live `open` events
+instead of the per-fill large rows in `order_push_alert_ids`, `discordDelivery.ts` renders them at delivery in the
+style of the Discord large alert (`composeDiscordOrder`) and registers the message, and each Discord cycle edits the messages of chains that changed in the last 30 minutes,
 never those of delayed routes.
 
 ### C. Smart-money pool and discovery

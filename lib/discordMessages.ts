@@ -3,8 +3,8 @@ import { phaseTextZh, type GamePhaseFact } from "./gamePhase";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
-import { formatLagLine, formatMarketCtxLine, formatNewWalletLine, formatReturnLine, formatSmartTag, WHALE_TIER_USD } from "./alert";
-import { isSingleFill, ORDER_TITLE_MAX, orderStateLine, type OrderChainView, type OrderMessageExtras } from "./orders/format";
+import { WHALE_TIER_USD } from "./alert";
+import { isSingleFill, orderStateLine, type OrderChainView, type OrderMessageExtras } from "./orders/format";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -54,6 +54,16 @@ const wallet = (ctx: DiscordMessageContext, address: string) => link(text(addres
   ? `${ctx.publicUrl}/wallet/${encodeURIComponent(address)}` : `https://polymarket.com/profile/${encodeURIComponent(address)}`);
 const title = (value: unknown) => `**${text(value) || "未命名市场"}**`;
 
+// 体育相位那一行，at 是判赛前赛中的时刻；开赛时刻用 Discord 的本地时间标记，读者看到的是自己时区。
+const phaseLine = (fact: GamePhaseFact | null | undefined, at: number) => fact ? `${phaseTextZh(fact, at)} · 开赛 <t:${fact.startTs}:f>` : "";
+
+// 大额提醒的市场语境：占 24h 量、流动性、距结算。
+function largeFacts(marketCtx: unknown): string {
+  const c = record(marketCtx);
+  const impact = number(c.impact24h), liquidity = money(c.liquidity), hours = number(c.hoursToEnd);
+  return join([impact != null ? `占 24h 量 ${Math.round(impact * 100)}%` : null, liquidity ? `流动性 ${liquidity}` : null, hours != null && hours >= 0 ? `距结算 ${hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}天`}` : null]);
+}
+
 function finish(blocks: string[], ctx: DiscordMessageContext, scope?: string, disclaimer = SIGNAL_DISCLAIMER): string {
   const at = Number.isSafeInteger(ctx.emittedAt) && ctx.emittedAt >= 0 ? `记录 <t:${ctx.emittedAt}:f>` : null;
   const footer = [scope ? `口径：${scope}` : null, join([ctx.url ? link(ctx.linkLabel ?? "查看市场", ctx.url) : null, at]), disclaimer].filter(Boolean).join("\n");
@@ -79,16 +89,12 @@ export function composeDiscordAlert(p: Payload, opts: {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
   const quote = price(p.avgBuyPrice) ?? price(p.price);
-  // 开赛时刻用 Discord 的本地时间标记,读者看到的是自己时区。
-  const phase = opts.gamePhase ? `${phaseTextZh(opts.gamePhase, ctx.emittedAt)} · 开赛 <t:${opts.gamePhase.startTs}:f>` : "";
+  const phase = phaseLine(opts.gamePhase, ctx.emittedAt);
   if (opts.kind === "large") {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
     const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
-    const c = record(p.marketCtx);
-    const impact = number(c.impact24h), liquidity = money(c.liquidity), hours = number(c.hoursToEnd);
-    const facts = join([impact != null ? `占 24h 量 ${Math.round(impact * 100)}%` : null, liquidity ? `流动性 ${liquidity}` : null, hours != null && hours >= 0 ? `距结算 ${hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}天`}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}`, phase, facts, opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -210,30 +216,28 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
 }
 
 /**
- * 合单消息（拆单聚合 S11）：和 Telegram 根消息同样的行（lib/orders/format.ts），换成 Discord 的
- * Markdown。投递时按链此刻的样子渲染，之后原地编辑；「成交于」只在发送时给。只有一笔成交时第 1 行
- * 写「@ 成交价」、没有状态行，其余同多笔。
+ * 合单消息（拆单聚合 S11），沿用 Discord 大额提醒（composeDiscordAlert 的 large）的样子。只有一笔成交
+ * 时直接交给它，和这一笔在逐笔路径上的 Discord 提醒逐字相同（记录时刻同样是成交时刻）。多笔的第 1
+ * 行把「@ 成交价」换成「均价」，市场标题下加一行状态（笔数、时长、进行中或已收单），全小单用 🧩 和
+ * 「拆单买入」；之后是体育相位、市场语境、钱包，和大额提醒一样。大额提醒没有回报行、资质段和
+ * 「成交于」，这里也不写。投递时按链此刻的样子渲染，之后原地编辑。
  */
 export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
-  const single = isSingleFill(v);
+  const smart = x.smart != null;
+  if (isSingleFill(v)) {
+    return composeDiscordAlert(
+      { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null },
+      { ...ctx, emittedAt: v.first.ts },
+    );
+  }
   const sell = v.side === "SELL";
-  const tag = formatSmartTag(x.smart, x.walletRecord);
-  const icon = v.smallOnly && !single ? "🧩" : v.usd >= WHALE_TIER_USD ? "🐳" : "💰";
-  const side = v.smallOnly && !single ? (sell ? "🔴拆单卖出" : "🟢拆单买入") : sell ? "🔴卖出" : "🟢买入";
-  const quote = single ? `@ ${cents(v.first.price)}` : v.shares > 0 ? `均价 ${cents(v.usd / v.shares)}` : "";
-  const amount = `$${Math.round(v.usd).toLocaleString("en-US")}`;
+  const action = v.smallOnly ? (sell ? "拆单卖出" : "拆单买入") : sell ? "卖出" : "买入";
+  const icon = smart ? "🏆" : v.smallOnly ? "🧩" : v.usd >= WHALE_TIER_USD ? "🐳" : "💰";
   const outcome = text(v.outcome, 64);
-  const head = [
-    `${icon} ${tag ? "🏆 " : ""}${side} **${amount}** · ${outcome}${quote ? ` ${quote}` : ""}`,
-    `**${text(v.title, ORDER_TITLE_MAX) || "未命名市场"}**`,
-    single ? "" : text(orderStateLine(v, x.minUsd), 240),
-    x.ret && !sell ? text(formatReturnLine(x.ret), 240) : "",
-  ].filter(Boolean).join("\n");
-  const cred = [tag, x.recordLine ?? "", formatNewWalletLine(x.walletAgeDays) ?? ""].filter(Boolean).map(l => text(l, 240)).join("\n");
-  const lag = x.lagSec == null ? null : formatLagLine(x.lagSec);
-  // 开赛时刻用 Discord 的本地时间标记，读者看到的是自己时区；赛前赛中按首笔成交的时刻判。
-  const phase = x.ctx?.gamePhase ? `🏟 ${phaseTextZh(x.ctx.gamePhase, v.first.ts)} · 开赛 <t:${x.ctx.gamePhase.startTs}:f>` : "";
-  const facts = formatMarketCtxLine(x.ctx);
-  const context = [phase, facts ? text(facts, 240) : ""].filter(Boolean).join("\n");
-  return finish([head, cred, lag ? text(lag, 80) : "", context, `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+  const avg = v.shares > 0 ? price(v.usd / v.shares) : null;
+  const head = join([`${smart ? "聪明钱 · " : ""}${action} ${money(v.usd) ?? ""}`.trim(), outcome ? `${outcome}${avg ? ` 均价 ${avg}` : ""}` : avg ? `均价 ${avg}` : null]);
+  const state = text(orderStateLine(v, x.minUsd, n => money(n) ?? ""), 240);
+  // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
+  return finish([`${icon} **${head}**\n${title(v.title)}\n${state}`, phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }

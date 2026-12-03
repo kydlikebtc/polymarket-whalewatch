@@ -135,14 +135,21 @@ const clip = (s: string, max: number): string => {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : s;
 };
 
-/** 状态行：「4 笔 · 42 秒 · 已收单」，链上不止一张时「3 次出手 · 9 笔 · …」。 */
-export function orderStateLine(v: OrderChainView, minUsd: number): string {
+/**
+ * 状态行：「4 笔 · 42 秒 · 已收单」，链上不止一张时「3 次出手 · 9 笔 · …」。money 写全小单那句的
+ * 门槛，默认是 Telegram 的写法（$10,000），Discord 传自己的（$10K）。
+ */
+export function orderStateLine(
+  v: OrderChainView,
+  minUsd: number,
+  money: (n: number) => string = usd,
+): string {
   const parts: string[] = [];
   if (v.orders > 1) parts.push(`${v.orders} 次出手`);
   parts.push(`${v.fills} 笔`);
   parts.push(orderDurText(v.lastTs - v.firstTs));
   parts.push(v.open ? "进行中" : "已收单");
-  if (v.smallOnly) parts.push(`每笔都低于 ${usd(minUsd)}`);
+  if (v.smallOnly) parts.push(`每笔都低于 ${money(minUsd)}`);
   return parts.join(" · ");
 }
 

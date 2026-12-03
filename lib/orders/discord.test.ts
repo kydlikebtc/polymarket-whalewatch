@@ -16,8 +16,11 @@ import {
 import { initializeDiscordSchema } from "../discordSchema";
 import { beat } from "../heartbeat";
 import type { Trade } from "../types";
+import { runAlertRound } from "./alertRound";
 import {
   DEFAULT_ORDER_ENGINE,
+  getOrderEngineConfig,
+  markPushAlertIds,
   setOrderEngineConfig,
   type OrderEngineConfig,
 } from "./config";
@@ -115,32 +118,47 @@ function discordApi(opts: { patchStatus?: number } = {}) {
   };
 }
 
-/** 逐笔规则和引擎按 4 秒一轮跑（成交流晚 5 秒）。 */
-function engineRunner(config: Partial<OrderEngineConfig>) {
+/**
+ * 逐笔规则和引擎按 4 秒一轮跑（成交流晚 5 秒），和 worker 一样走 runAlertRound：逐笔规则开跑之前
+ * 记下这一轮推不推（markPushAlertIds）。没给 config 时每轮从库里现读（看开关翻动）。
+ */
+function engineRunner(
+  config?: Partial<OrderEngineConfig>,
+  feed: readonly Trade[] = A_FEED,
+) {
   const engine = new OrderEngine({ db });
   engine.start(A0 - 10, DEFAULT_ORDER_ENGINE.maxSpanSec, A0 - 10);
-  const cfg = { ...DEFAULT_ORDER_ENGINE, ...config };
   let at = A0 - 10;
   return async (until: number) => {
     for (; at <= until; at += 4) {
-      const trades: Trade[] = A_FEED.filter((t) => t.timestamp + 5 <= at).sort(
-        (a, b) => b.timestamp - a.timestamp,
-      );
-      await runAlertCycle({
-        db,
+      const now = at;
+      const trades: Trade[] = feed
+        .filter((t) => t.timestamp + 5 <= now)
+        .sort((a, b) => b.timestamp - a.timestamp);
+      const round = await runAlertRound({
+        engine,
+        conditions: DEFAULT_CONDITIONS,
+        orderConfig: config
+          ? { ...DEFAULT_ORDER_ENGINE, ...config }
+          : getOrderEngineConfig(db),
+        baseFloorUsd: DEFAULT_CONDITIONS.minUsd,
         fetchTrades: async () => [...trades],
-        conditions: DEFAULT_CONDITIONS,
-        getAges: async () => ({}),
-        minTimestamp: A0 - 10,
-        nowSec: at,
-        onMatched: engine.noteMatched,
+        runAlert: ({ fetchTrades, onMatched }) =>
+          runAlertCycle({
+            db,
+            fetchTrades,
+            conditions: DEFAULT_CONDITIONS,
+            getAges: async () => ({}),
+            minTimestamp: A0 - 10,
+            nowSec: now,
+            onMatched,
+          }),
+        notePushMode: (live) => markPushAlertIds(db, live, now),
+        nowSec: now,
+        startAt: () => ({ startTs: A0 - 10, lookbackSec: 0 }),
       });
-      await engine.runRound({
-        trades,
-        conditions: DEFAULT_CONDITIONS,
-        config: cfg,
-        nowSec: at,
-      });
+      if (!round.alert.ok) throw round.alert.error;
+      if (round.orders.status === "error") throw round.orders.error;
     }
   };
 }
@@ -167,8 +185,12 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     const posts = api.posts();
     expect(posts).toHaveLength(1);
     expect(posts[0].path).toBe(`/channels/${CHANNEL}/messages`);
-    expect(content(posts[0])).toContain("**$147,933**");
-    expect(content(posts[0])).toContain("2 笔 · 同一秒 · 进行中");
+    // Discord 大额提醒的样子：金额用 K/M，「@ 成交价」换成「均价」，标题下是状态行。
+    expect(content(posts[0]).split("\n").slice(0, 3)).toEqual([
+      "🐳 **买入 $147.9K · Knicks 均价 57¢**",
+      "**Knicks vs. Bucks**",
+      "2 笔 · 同一秒 · 进行中",
+    ]);
 
     await run(A0 + 38);
     await cycle(api, A0 + 39);
@@ -185,12 +207,13 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     }
     expect(content(patches[0])).toContain("3 笔 · 30 秒 · 进行中");
     const last = content(patches[patches.length - 1]);
-    expect(last).toContain("**$259,307**");
+    expect(last).toContain("🐳 **买入 $259.3K · Knicks 均价 57¢**");
     expect(last).toContain("4 笔 · 42 秒 · 已收单");
     expect(last).not.toContain("成交于");
+    expect(last).not.toContain("若中净赚");
     expect(api.posts()).toHaveLength(1);
 
-    // 列出来的只有合单事件：推送开着的时段里，大额的逐笔行不出事件。
+    // 列出来的只有合单事件：推送开着的那些轮里记下的大额逐笔行不出事件。
     const keys = listDiscordEvents(db, SINCE, A0 + 401).map((e) => e.eventKey);
     expect(keys).toEqual([expect.stringMatching(/^order:\d+:open:0$/)]);
     const msg = db
@@ -216,7 +239,9 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     const posts = api.posts();
     expect(posts).toHaveLength(1);
     // 事件发生时链上是 $147,933；投递时四笔都到了。
-    expect(content(posts[0])).toContain("**$259,307**");
+    expect(content(posts[0])).toContain(
+      "🐳 **买入 $259.3K · Knicks 均价 57¢**",
+    );
     expect(content(posts[0])).toContain("4 笔 · 42 秒 · 进行中");
     await run(A0 + 400);
     await cycle(api, A0 + 401);
@@ -254,6 +279,35 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     await cycle(api, A0 + 401);
     // 首发那一刻链上 $147,933，低于这条路由的 $200,000。
     expect(api.posts()).toHaveLength(0);
+  });
+});
+
+describe("开关翻动那几秒：Discord 和 Telegram 按同一个判断分（那一轮逐笔推没推）", () => {
+  // 案例 A 的头两笔在 A0 成交，A0 + 5 才进成交流；开关在 A0 + 3 翻动，它们是翻动之后那一轮记下的。
+  it("开之前成交、开之后才记下：Telegram 这一轮没逐笔推，Discord 也不出逐笔事件，只出合单事件", async () => {
+    target();
+    const run = engineRunner();
+    await run(A0 + 2);
+    pushOn(A0 + 3);
+    await run(A0 + 400);
+    const keys = listDiscordEvents(db, SINCE, A0 + 401).map((e) => e.eventKey);
+    expect(keys).toEqual([expect.stringMatching(/^order:\d+:open:0$/)]);
+  });
+
+  it("关之前成交、关之后才记下：Telegram 这一轮逐笔推了，Discord 也出逐笔事件", async () => {
+    target();
+    pushOn(A0 - 100);
+    const run = engineRunner();
+    await run(A0 + 2);
+    setOrderEngineConfig(db, { ...DEFAULT_ORDER_ENGINE, push: "off" }, A0 + 3);
+    await run(A0 + 400);
+    const keys = listDiscordEvents(db, SINCE, A0 + 401).map((e) => e.eventKey);
+    expect(keys.map((k) => k.split(":")[0])).toEqual([
+      "large",
+      "large",
+      "large",
+      "large",
+    ]);
   });
 });
 
@@ -402,12 +456,84 @@ describe("Discord 客户端：回复引用和原地编辑", () => {
     );
     expect(text.length).toBeLessThanOrEqual(2_000);
     const lines = text.split("\n");
+    // 聪明钱和大额提醒一样：🏆 打头，前面写「聪明钱 · 」。
     expect(lines[0]).toBe(
-      "🐳 🏆 🟢买入 **$147,933** · Knicks \\*bold\\* \\[x\\]\\(y\\) 均价 57¢",
+      "🏆 **聪明钱 · 买入 $147.9K · Knicks \\*bold\\* \\[x\\]\\(y\\) 均价 57¢**",
     );
+    expect(lines[1]).toBe(`**${"长".repeat(159)}…**`);
     expect(lines[2]).toBe("2 笔 · 同一秒 · 进行中");
-    expect(lines[3]).toBe("投入 $147,933 → 若中净赚 $111,598（+75%）");
-    expect(text).toContain("成交于 7 分钟前");
-    expect(text).toContain("🆕 新钱包 · 首笔成交 3 天前");
+    expect(text).toContain("占 24h 量 18% · 流动性 $229.1K · 距结算 5h");
+    expect(text).toContain("钱包 [0xfa4e…0005]");
+    // Discord 的大额提醒没有回报行、资质段和「成交于」，合单也不写。
+    for (const absent of ["若中净赚", "成交于", "🆕", "📐", "胜率"]) {
+      expect(text).not.toContain(absent);
+    }
+  });
+
+  it("全小单：🧩、「拆单买入」，门槛用 K/M", async () => {
+    const { composeDiscordOrder } = await import("../discordMessages");
+    const fills = [
+      { size: 8_000, price: 0.5 },
+      { size: 8_000, price: 0.5 },
+      { size: 8_000, price: 0.5 },
+    ];
+    const text = composeDiscordOrder(
+      {
+        rootId: 1,
+        rev: 3,
+        wallet: W05,
+        asset: "1",
+        side: "BUY",
+        conditionId: "0xc",
+        outcome: "Yes",
+        outcomeIndex: 0,
+        title: "Market",
+        slug: "s",
+        eventSlug: "e",
+        orders: 1,
+        fills: 3,
+        usd: 12_000,
+        shares: 24_000,
+        firstTs: A0,
+        lastTs: A0 + 185,
+        first: { ts: A0, size: 8_000, price: 0.5, tx: "0x1" },
+        open: false,
+        smallOnly: true,
+        fillList: fills,
+      },
+      { minUsd: 10_000 },
+      { emittedAt: A0 + 6, publicUrl: "https://example.com", url: null },
+    );
+    expect(text.split("\n").slice(0, 3)).toEqual([
+      "🧩 **拆单买入 $12K · Yes 均价 50¢**",
+      "**Market**",
+      "3 笔 · 3 分 5 秒 · 已收单 · 每笔都低于 $10K",
+    ]);
+  });
+
+  it("只有一笔成交：和这一笔在逐笔路径上的 Discord 大额提醒逐字相同，之后不改", async () => {
+    const feed = [A_FEED[0]];
+    async function posted(push: "on" | "off") {
+      db.close();
+      db = openDb(":memory:");
+      initializeDiscordSchema(db);
+      target();
+      if (push === "on") pushOn(A0 - 100);
+      const run = engineRunner({ push }, feed);
+      const api = discordApi();
+      await run(A0 + 6);
+      await cycle(api, A0 + 7);
+      await run(A0 + 400);
+      await cycle(api, A0 + 401);
+      return api;
+    }
+    const perFill = await posted("off");
+    const order = await posted("on");
+    expect(perFill.posts()).toHaveLength(1);
+    expect(order.posts()).toHaveLength(1);
+    const text = content(order.posts()[0]);
+    expect(text).toBe(content(perFill.posts()[0]));
+    expect(text.split("\n")[0]).toBe("💰 **买入 $10.3K · Knicks @ 57¢**");
+    expect(order.patches()).toHaveLength(0);
   });
 });

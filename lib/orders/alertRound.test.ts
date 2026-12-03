@@ -266,6 +266,40 @@ describe("runAlertRound", () => {
     db.close();
   });
 
+  it("逐笔规则开跑之前告诉调用方这一轮推不推；记不下来算逐笔规则这一轮失败", async () => {
+    const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    for (const [config, live] of [
+      [DEFAULT_ORDER_ENGINE, false],
+      [on, true],
+      [{ ...on, enabled: false }, false],
+    ] as const) {
+      const { db, input } = setup({ config });
+      const noted: { live: boolean; alerts: number }[] = [];
+      await runAlertRound({
+        ...input(),
+        notePushMode: (l) => {
+          noted.push({ live: l, alerts: rows(db, "alerts") });
+        },
+      });
+      // 在逐笔规则写下这一轮的提醒行之前。
+      expect(noted).toEqual([{ live, alerts: 0 }]);
+      expect(rows(db, "alerts")).toBe(2);
+      db.close();
+    }
+    const { db, input, fetchTrades } = setup({ config: on });
+    const r = await runAlertRound({
+      ...input(),
+      notePushMode: () => {
+        throw new Error("config write failed");
+      },
+    });
+    expect(r.alert.ok).toBe(false);
+    expect(r.orders).toEqual({ status: "no-fetch" });
+    expect(fetchTrades).not.toHaveBeenCalled();
+    expect(rows(db, "alerts")).toBe(0);
+    db.close();
+  });
+
   it("投递出错只回报，不影响逐笔规则、引擎和心跳", async () => {
     const config = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
     const { db, input } = setup({ config });

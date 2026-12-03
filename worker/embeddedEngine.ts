@@ -39,7 +39,7 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
-import { getOrderEngineConfig } from "../lib/orders/config";
+import { getOrderEngineConfig, markPushAlertIds } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
@@ -587,6 +587,9 @@ export function startAlertEngine(): void {
             publicUrl: cfg.publicUrl,
             onMatched,
           }),
+        // 记下这一轮逐笔规则写的提醒行推没推（Discord 按它分逐笔事件和合单事件）。
+        notePushMode: (live) =>
+          markPushAlertIds(db, live, Math.floor(Date.now() / 1000)),
         nowSec: Math.floor(Date.now() / 1000),
         // 进程启动时就开着：起算时刻是逐笔规则的回补起点，回看 maxSpanSec；中途才打开的从
         // 打开那一刻算，不回看。

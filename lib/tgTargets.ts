@@ -598,6 +598,11 @@ export type OrderEditOutcome = TgEditOutcome | "failed" | "skipped";
 
 export interface OrderSender {
   /**
+   * 现在收合单推送的目标键（订阅了大额、没暂停、没删的）。投递每轮读一次，只挑这些目标的消息去
+   * 改：别的目标的消息编辑了也是 skipped，不该占限速器的位置。
+   */
+  activeKeys(): string[];
+  /**
    * 逐个目标发一条，返回发出去的每一条。replyTo 按目标键给要回复的消息编号；没有的发成独立消息。
    * 失败隔离和「部分成功算成功」同 makeKindSender：全部失败才抛（抛第一个错误）。
    */
@@ -644,6 +649,8 @@ export function makeOrderSender(
   );
 
   return {
+    activeKeys: () => largeTargets().map((t) => orderTargetKey(t.id)),
+
     async post(html, replyTo) {
       const out: OrderPosted[] = [];
       const errors: unknown[] = [];

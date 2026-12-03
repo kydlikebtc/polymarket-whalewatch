@@ -20,10 +20,19 @@ export const ORDER_ENGINE_SINCE_KEY = "order_engine_since";
 
 /**
  * 合单推送开着的时段（unix 秒），存在 config 里：[[打开的时刻, 关上的时刻或 null], ...]。「开着」
- * 指引擎开着并且 push 是 on（orderPushLive）。拉取式的出口用它划界：Discord 不再为落在时段里的
- * 逐笔大额行出事件，改读合单事件。只留最近 8 天内还相关的时段。
+ * 指引擎开着并且 push 是 on（orderPushLive）。配置存下的那一刻写（setOrderEngineConfig），状态卡的
+ * pushSince 读它。只留最近 8 天内还相关的时段。
  */
 export const ORDER_PUSH_PERIODS_KEY = "order_push_periods";
+
+/**
+ * 合单推送开着的那些轮里，逐笔规则记下的提醒行（alerts.id）的范围，存在 config 里：[[起, 止或
+ * null], ...]，起含止不含，止是 null 表示还开着。逐笔规则每轮开跑之前按这一轮推不推送记一下
+ * （markPushAlertIds）。Discord 按它分：落在范围里的大额和聪明钱行，Telegram 那一轮没有逐笔推，
+ * Discord 也不出逐笔事件，改出合单事件。按「那一轮推没推」分，不按成交时刻分：成交流晚 3 到 9 秒
+ * （停机后的回补更久），开关翻动那几秒的成交按成交时刻分，会在 Discord 上丢一条或者发两次。
+ */
+export const ORDER_PUSH_ALERT_IDS_KEY = "order_push_alert_ids";
 
 /** 合单规则的版本号：规则的含义变了就加一，写进每张合单。 */
 export const ORDER_RULE_VERSION = 1;
@@ -229,7 +238,7 @@ export function setOrderEngineConfig(
 
 // ---------------------------------------------------------------- 合单推送的时段
 
-/** 一个合单推送开着的时段：[起, 止)，止是 null 表示现在还开着。 */
+/** 一段 [起, 止)，止是 null 表示现在还开着：合单推送开着的时段（秒），或者那些轮里的提醒编号。 */
 export type PushPeriod = readonly [from: number, to: number | null];
 
 /** 收尾超过这么久的时段不再留（Discord 只回看 7 天）。 */
@@ -242,9 +251,18 @@ export const orderPushLive = (
 
 /** 读合单推送开过的时段，按时间排好；认不出来的行当没有。 */
 export function readPushPeriods(db: DB): [number, number | null][] {
-  const row = db
-    .prepare("SELECT value FROM config WHERE key = ?")
-    .get(ORDER_PUSH_PERIODS_KEY) as { value: string | null } | undefined;
+  return readRanges(db, ORDER_PUSH_PERIODS_KEY);
+}
+
+/** 读合单推送开着的那些轮里逐笔规则记下的提醒编号范围，按编号排好；认不出来的行当没有。 */
+export function readPushAlertIds(db: DB): [number, number | null][] {
+  return readRanges(db, ORDER_PUSH_ALERT_IDS_KEY);
+}
+
+function readRanges(db: DB, key: string): [number, number | null][] {
+  const row = db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
+    | { value: string | null }
+    | undefined;
   if (!row?.value) return [];
   let raw: unknown;
   try {
@@ -272,12 +290,45 @@ export function pushSince(periods: readonly PushPeriod[]): number | null {
   return last && last[1] == null ? last[0] : null;
 }
 
-/** 这个时刻落在合单推送开着的某一段里没有。 */
-export function inPushPeriod(
-  periods: readonly PushPeriod[],
-  ts: number,
-): boolean {
-  return periods.some(([from, to]) => ts >= from && (to == null || ts < to));
+/** x 落在某一段 [起, 止) 里没有。 */
+export function inRanges(ranges: readonly PushPeriod[], x: number): boolean {
+  return ranges.some(([from, to]) => x >= from && (to == null || x < to));
+}
+
+/**
+ * 逐笔规则每轮开跑之前调用，live 是这一轮合单推送开着（逐笔规则只入库、不推送）。只在和上一次
+ * 不一样时写：开着而没有开着的范围，开一段，起点是下一个要分配的提醒编号；关着而最后一段还开着，
+ * 收尾在下一个要分配的编号上。立即事务里读了再写，两个进程各调一遍也只写一次。翻动时顺手清掉
+ * Discord 再也读不到的范围（它只回看 7 天）。
+ */
+export function markPushAlertIds(db: DB, live: boolean, nowSec: number): void {
+  const isOpen = (r: readonly PushPeriod[]) =>
+    r.length > 0 && r[r.length - 1][1] == null;
+  // 绝大多数轮没有翻动：先读一下，不拿写锁。
+  if (live === isOpen(readPushAlertIds(db))) return;
+  db.transaction(() => {
+    const ranges = readPushAlertIds(db);
+    if (live === isOpen(ranges)) return;
+    const last = ranges[ranges.length - 1];
+    // alerts.id 是 AUTOINCREMENT：sqlite_sequence 里是分配过的最大编号，行删了也不回退。
+    const seq = db
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name = 'alerts'")
+      .get() as { seq: number } | undefined;
+    const next = (seq?.seq ?? 0) + 1;
+    if (live) ranges.push([next, null]);
+    else ranges[ranges.length - 1] = [last[0], next];
+    // 收尾的范围里的编号都比 8 天内最早的提醒小：那些行比 8 天还早，Discord 不会再读到。
+    const oldest = db
+      .prepare("SELECT MIN(id) AS id FROM alerts WHERE created_at >= ?")
+      .get(nowSec - PUSH_PERIOD_KEEP_SEC) as { id: number | null };
+    const kept = ranges.filter(
+      ([, to]) => to == null || (oldest.id != null && to > oldest.id),
+    );
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      ORDER_PUSH_ALERT_IDS_KEY,
+      JSON.stringify(kept),
+    );
+  }).immediate();
 }
 
 /** 引擎开始跑的时候调用：影子期起点还没有就写成这一刻，已经有了不动。 */

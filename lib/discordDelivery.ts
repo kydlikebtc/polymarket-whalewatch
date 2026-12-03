@@ -121,7 +121,7 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
             let order: RenderedOrderDiscord | null = null;
             if (event.order) {
                 try {
-                    order = renderOrderDiscord(db, event.order.rootId, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() }, send: true });
+                    order = renderOrderDiscord(db, event.order.rootId, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() } });
                 }
                 catch (e) {
                     console.error("[discord] order render failed, sending the queued text:", e instanceof Error ? e.message : String(e));

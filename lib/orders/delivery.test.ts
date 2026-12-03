@@ -4,7 +4,12 @@ import { runAlertCycle } from "../alertEngine";
 import { openDb, type DB } from "../db";
 import type { MarketMeta } from "../gamma";
 import { TelegramPermanentError, type TgEditOutcome } from "../telegram";
-import { addTarget, makeOrderSender, updateTarget } from "../tgTargets";
+import {
+  addTarget,
+  makeOrderSender,
+  setPaused,
+  updateTarget,
+} from "../tgTargets";
 import type { Trade } from "../types";
 import { DEFAULT_ORDER_ENGINE, type OrderEngineConfig } from "./config";
 import { OrderDelivery, type OrderDeliveryResult } from "./delivery";
@@ -532,13 +537,66 @@ describe("全小单和推送开关", () => {
     expect(pushStates(h.db, "final")).toEqual(["sent"]);
   });
 
-  it("目标不再订阅大额：发不出去，也不编辑它的旧消息", async () => {
+  it("目标不再订阅大额：发不出去，也不编辑它的旧消息，也不进限速器", async () => {
     const h = harness(A0 - 10);
     await h.run(A_FEED, A0 - 10, A0 + 34);
     expect(h.sends()).toHaveLength(1);
     updateTarget(h.db, h.targetId, { kinds: { large: false } });
+    const before = h.results.length;
     await h.run(A_FEED, A0 + 38, A0 + 400);
     expect(h.edits()).toHaveLength(0);
+    expect(h.results.slice(before).every((r) => r.calls === 0)).toBe(true);
+    // 一个收合单推送的目标都没有：定稿留着，等有了目标再说（收单 30 分钟后放弃）。
+    expect(pushStates(h.db, "final")).toEqual([""]);
+  });
+
+  it("一个目标暂停：投递不再为它调用、不占限速；另一个照改；恢复后改到链此刻的样子", async () => {
+    const h = harness(A0 - 10);
+    const second = addTarget(h.db, {
+      label: "第二个频道",
+      botToken: "bot:test",
+      chatId: "@second",
+      kinds: { large: true },
+      nowSec: 1,
+    });
+    await h.run(A_FEED, A0 - 10, A0 + 34);
+    expect(h.sends().map((c) => c.chatId)).toEqual(["@whales", "@second"]);
+    setPaused(h.db, second, true);
+    await h.run(A_FEED, A0 + 38, A0 + 400);
+    // 收单之后链还在跟进期里，暂停的目标上那条消息一直落后：再跑几轮，投递一次都不调。
+    const before = h.results.length;
+    await h.run(A_FEED, A0 + 404, A0 + 480);
+    expect(h.results.slice(before).map((r) => r.calls)).toEqual(
+      Array(h.results.length - before).fill(0),
+    );
+    const edits = h.edits();
+    expect(edits.every((c) => c.chatId === "@whales")).toBe(true);
+    expect(edits.at(-1)!.text.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    expect(pushStates(h.db, "final")).toEqual(["sent"]);
+
+    // 恢复：跟进期里落后的那条改一次，改到链此刻的样子。
+    setPaused(h.db, second, false);
+    await h.run(A_FEED, A0 + 484, A0 + 520);
+    const resumed = h.edits().filter((c) => c.chatId === "@second");
+    expect(resumed).toHaveLength(1);
+    expect(resumed[0].text.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+  });
+
+  it("没有收合单推送的目标：什么都不调，事件留着；有了目标之后，30 分钟内的首发照发", async () => {
+    const h = harness(A0 - 10);
+    updateTarget(h.db, h.targetId, { kinds: { large: false } });
+    await h.run(A_FEED, A0 - 10, A0 + 400);
+    expect(h.calls).toHaveLength(0);
+    expect(pushStates(h.db, "open")).toEqual([""]);
+    expect(pushStates(h.db, "final")).toEqual([""]);
+    updateTarget(h.db, h.targetId, { kinds: { large: true } });
+    await h.round(A_FEED, A0 + 404);
+    // 链上末笔在 A0 + 42，还没过 30 分钟：首发照发，就是链此刻的样子；定稿没有要改的。
+    const sends = h.sends();
+    expect(sends).toHaveLength(1);
+    expect(sends[0].text.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    expect(h.edits()).toHaveLength(0);
+    expect(pushStates(h.db, "open")).toEqual(["sent"]);
     expect(pushStates(h.db, "final")).toEqual(["sent"]);
   });
 });

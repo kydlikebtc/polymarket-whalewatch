@@ -577,6 +577,10 @@ describe("makeOrderSender", () => {
       { targetKey: `tg:${a}`, targetId: a, chatId: "@chan1", messageId: 41 },
       { targetKey: `tg:${c}`, targetId: c, chatId: "777", messageId: 42 },
     ]);
+    // 收合单推送的目标键：订阅了大额、没暂停的，每次调用重新读。
+    expect(sender.activeKeys()).toEqual([`tg:${a}`, `tg:${c}`]);
+    setPaused(db, a, true);
+    expect(sender.activeKeys()).toEqual([`tg:${c}`]);
     void b;
   });
 
