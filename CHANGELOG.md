@@ -64,8 +64,12 @@ Item P6 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-
   the same alerts bought at the whale's price beside them and the difference (what following late costs), the median
   return retention, and how retention spreads over four groups (90% and up, 70 to 90, 50 to 70, under 50, the last
   being what the order push will flag as 已跑远) with each group's hit rate and return. Under 30 decided alerts a delay
-  or group reads 「样本不足」 and the report carries no hit rate or return for it. The rules behind the numbers fold
-  under the card.
+  or group reads 「样本不足」 and the report carries no hit rate or return for it. An alert whose market had stopped
+  trading by that moment is left out of that delay and counted beside it (「另有 N 条已收盘」): 5- and 15-minute up/down
+  markets close at the window in their slug, other markets at the cached gamma `endDate`, except sports, whose
+  `endDate` is the start. Sports close times are therefore unknown, so the 1-hour and 24-hour prices are mostly from
+  after the game and stay in the table as reference; the headline sentence stops at 15 minutes. The rules behind the
+  numbers fold under the card.
 - No switch: rollback is a revert (the columns and the config key stay behind, unused).
 
 ### 2026-12-03 — Order calibration: the 7-day gap measurement (「合单校准」「成交间隔」)

@@ -151,12 +151,15 @@ describe("pickMinuteMarks(成交后 1、5、15 分钟的价格,可跟性报告)"
     expect(pickMinuteMarks(every(91), FILL)).toEqual([null, null, null]);
   });
 
-  it("价格不在 0 到 1 之间、或不是有限数的点不用", () => {
+  it("价格不在 (0, 1] 里(0、大于 1)、或不是有限数的点不用", () => {
     const pts = grid().map((x) => (x.t > FILL + 840 && x.t <= FILL + 900 ? { ...x, p: 1.2 } : x));
     const out = pickMinuteMarks(pts, FILL);
     // 15 分钟标记往前最近的点坏了,退一格用前一分钟的点
     expect(out[2]).toBe(grid().filter((x) => x.t <= FILL + 840).at(-1)?.p);
     expect(pickMinuteMarks([{ t: FILL + 60, p: Number.NaN }], FILL)).toEqual([null, null, null]);
+    // 价格是 0 的点也不用(存成 0 分不出是真价格还是没取到):1 分钟标记退一格
+    const zero = grid().map((x) => (x.t === FILL + 30 ? { ...x, p: 0 } : x));
+    expect(pickMinuteMarks(zero, FILL)[0]).toBe(grid().find((x) => x.t === FILL - 30)?.p);
   });
 
   it("fetchMinuteMarks:一次请求,fidelity=1,从成交前 2 分钟到最后一个标记后 1 分钟", async () => {

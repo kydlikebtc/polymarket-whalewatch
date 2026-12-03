@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FollowReport } from "../../lib/orders/followReport";
 import { Foldable, SectionHead } from "./bits";
-import { count, pct } from "./orderCalibrationView";
+import { pct } from "./orderCalibrationView";
 import {
   delayCost,
   followEmptyText,
@@ -13,6 +13,7 @@ import {
   isEmptyFollow,
   minuteNotice,
   ppText,
+  pricedLines,
   retentionGroupLabel,
   retentionLines,
   tierHitLines,
@@ -204,7 +205,7 @@ export default function OrderFollowCard({ token }: { token: string }) {
                           />
                         </td>
                         <td className="is-right" data-label="有价格的提醒">
-                          {count(t.priced)} 条
+                          <Stack lines={pricedLines(t)} />
                         </td>
                         <td className="is-right" data-label="命中率">
                           <Stack lines={[hit.main, ...hit.lines]} />
@@ -265,7 +266,7 @@ export default function OrderFollowCard({ token }: { token: string }) {
               </table>
             </div>
             <div className="note-strip">
-              {`每 1 美元的回报 = 结算价 ÷ 买入价 − 1，不含手续费；「晚跟的代价」是这一档的平均回报减去同一批提醒按鲸鱼成交价买入的。价格历史上的价不是卖一价，真去买还要多付半个价差，所以每一档都偏乐观。保留率是若中时每 1 美元的净赚还剩几成，低于 ${stale}% 的就是合单推送里会标「已跑远」的那种；分布按有价格的全部提醒算，各组的命中率和回报只算已结算的。分出输赢的不到 ${min} 条写「样本不足」，不给命中率和回报。「—」是没有读数，不是 0。`}
+              {`每 1 美元的回报 = 结算价 ÷ 买入价 − 1，不含手续费；「晚跟的代价」是这一档的平均回报减去同一批提醒按鲸鱼成交价买入的。价格历史上的价不是卖一价，真去买还要多付半个价差，所以每一档都偏乐观。那一刻市场已经停止交易的提醒不算进那一档；1 小时、24 小时两档里比赛盘多半已经收盘，只当参考。保留率是若中时每 1 美元的净赚还剩几成，低于 ${stale}% 的就是合单推送里会标「已跑远」的那种；分布按有价格的全部提醒算，各组的命中率和回报只算已结算的。分出输赢的不到 ${min} 条写「样本不足」，不给命中率和回报。「—」是没有读数，不是 0。`}
             </div>
           </>
         )}

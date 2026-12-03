@@ -13,6 +13,7 @@ import {
   isEmptyFollow,
   minuteNotice,
   ppText,
+  pricedLines,
   retentionGroupLabel,
   retentionLines,
   signedPct,
@@ -118,6 +119,18 @@ describe("可跟性卡片的文案", () => {
     );
   });
 
+  it("有价格的提醒：条数；那一刻已经收盘、这一档不算的另起一行", () => {
+    expect(pricedLines({ priced: 1_151, afterClose: 0 })).toEqual(["1,151 条"]);
+    expect(pricedLines({ priced: 225, afterClose: 12 })).toEqual([
+      "225 条",
+      "另有 12 条已收盘",
+    ]);
+    expect(pricedLines({ priced: 0, afterClose: 3 })).toEqual([
+      "0 条",
+      "另有 3 条已收盘",
+    ]);
+  });
+
   it("百分比带符号，差写成百分点；null 不当 0", () => {
     expect(signedPct(0.0823)).toBe("+8.2%");
     expect(signedPct(-0.031)).toBe("−3.1%");
@@ -207,10 +220,12 @@ describe("可跟性卡片的文案", () => {
 
   it("标题那句话：按鲸鱼价的回报，各档比同一批少多少；样本不够时直说", () => {
     const r = fullReport(true);
+    // 只说到 15 分钟；1 小时那一档（−28.6 个百分点）留在表里当参考
     expect(followHeadline(r)).toBe(
       "按鲸鱼成交价买入，每 1 美元平均回报 0.0%（命中 50.0%）。晚跟比同一批按鲸鱼价买入：" +
-        "1 分钟 −2.0 个百分点，5 分钟 −3.8 个百分点，10 分钟 −9.1 个百分点，15 分钟 −10.7 个百分点，1 小时 −28.6 个百分点。",
+        "1 分钟 −2.0 个百分点，5 分钟 −3.8 个百分点，10 分钟 −9.1 个百分点，15 分钟 −10.7 个百分点。",
     );
+    expect(ppText(delayCost(tierOf(r, "1h")))).toBe("−28.6 个百分点");
     const thin = buildFollowReport({
       rows: [row(1, {}, 1)],
       skipped: 0,
@@ -224,7 +239,7 @@ describe("可跟性卡片的文案", () => {
 
   it("一分钟三档还没有价格时给提示条；有了就不给", () => {
     expect(minuteNotice(fullReport())).toBe(
-      "1、5、15 分钟三档从 12-03 09:05 UTC 起入库的提醒才有（提醒入库后约 20 分钟回填），现在还没有取到价格；要等这些提醒结算才有命中率和回报。",
+      "1、5、15 分钟三档从 12-03 09:05 UTC 起入库的提醒才有（成交 20 分钟之后的下一轮回填才取），现在还没有取到价格；要等这些提醒结算才有命中率和回报。",
     );
     expect(minuteNotice({ ...fullReport(), minuteSince: null })).toBe(
       "1、5、15 分钟三档还没有加列的记录，这三档都是空的。",

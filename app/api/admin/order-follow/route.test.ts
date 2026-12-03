@@ -52,7 +52,7 @@ describe("/api/admin/order-follow", () => {
     expect(report.tiers).toHaveLength(7);
     expect(report.tiers[0].atTier.hit.rate).toBeNull();
     expect(report.tiers[0].atTier.ret.mean).toBeNull();
-    expect(report.declarations).toHaveLength(11);
+    expect(report.declarations).toHaveLength(12);
   });
 
   it("有提醒和结果：报告读到；?download=1 给附件；没碰上游", async () => {

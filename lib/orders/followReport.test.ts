@@ -9,6 +9,7 @@ import {
   FOLLOW_WINDOW_DAYS,
   followTier,
   loadFollowReport,
+  marketCloseTs,
   readFollowRows,
   retention,
   retentionGroup,
@@ -208,6 +209,45 @@ describe("每一档的读数", () => {
     expect(t.medianRetention).toBeCloseTo(retention(0.5, 0.56) as number, 10);
   });
 
+  it("到那一刻市场已经停止交易的行，这一档不算，计进 afterClose；收盘不晚于成交的不当收盘", () => {
+    const fill = NOW - 86_400; // row() 的 createdAt，大额提醒入库时记的就是成交时间
+    const rows = [
+      // 收盘在成交后 3 分钟：1 分钟档算，5 分钟及以后不算
+      row({
+        conditionId: "0xa",
+        closeTs: fill + 180,
+        marks: { "1m": 0.55, "5m": 0.6, "10m": 0.62, "1h": 0.9 },
+      }),
+      // 收盘正好在 5 分钟那一刻：那一刻已经买不到，5 分钟档也不算
+      row({
+        conditionId: "0xb",
+        closeTs: fill + 300,
+        marks: { "1m": 0.55, "5m": 0.6 },
+      }),
+      // 收盘在成交之前（endDate 写早了）：不当收盘，各档照算
+      row({
+        conditionId: "0xc",
+        closeTs: fill - 60,
+        marks: { "1m": 0.55, "5m": 0.6, "1h": 0.7 },
+      }),
+      // 不知道收盘时间：照算
+      row({ conditionId: "0xd", marks: { "5m": 0.6 } }),
+    ];
+    const at = (key: string) => {
+      const t = followTier(tier(key), rows);
+      return { priced: t.priced, afterClose: t.afterClose };
+    };
+    expect(at("whale")).toEqual({ priced: 4, afterClose: 0 });
+    expect(at("1m")).toEqual({ priced: 3, afterClose: 0 });
+    expect(at("5m")).toEqual({ priced: 2, afterClose: 2 });
+    expect(at("10m")).toEqual({ priced: 0, afterClose: 1 });
+    expect(at("1h")).toEqual({ priced: 1, afterClose: 1 });
+    // 没有这一档价格的行不计进 afterClose（本来就不算）
+    expect(at("24h")).toEqual({ priced: 0, afterClose: 0 });
+    // 同一批按鲸鱼价也只算留下的行
+    expect(followTier(tier("5m"), rows).atWhale?.hit.n).toBe(2);
+  });
+
   it("这一档的价格不在 (0, 1] 里（0、大于 1、不是有限数）的行不算进这一档", () => {
     const rows = [
       row({ marks: { "5m": 0 } }),
@@ -219,6 +259,50 @@ describe("每一档的读数", () => {
     expect(t.priced).toBe(1);
     expect(t.atTier.hit).toMatchObject({ n: 0, pushes: 1 });
     expect(t.retention?.find((x) => x.key === "lt50")?.rows).toBe(1);
+  });
+});
+
+describe("市场的收盘时间", () => {
+  it("5、15 分钟涨跌盘按 slug 里的窗口；别的看缓存的 endDate，比赛盘和旧形状的缓存不用", () => {
+    const start = 1_796_299_200; // 900 的整数倍
+    expect(marketCloseTs({ slug: `btc-updown-5m-${start}` })).toBe(start + 300);
+    expect(
+      marketCloseTs({
+        slug: "some-market",
+        eventSlug: `eth-updown-15m-${start}`,
+      }),
+    ).toBe(start + 900);
+    // 窗口起点没对齐：不是涨跌盘的 slug，退到缓存（这里没有）
+    expect(marketCloseTs({ slug: `btc-updown-15m-${start + 300}` })).toBeNull();
+    const meta = (
+      over: Partial<{
+        endDate: string | null;
+        gameStartTime: string | null;
+        v: number | null;
+      }>,
+    ) => ({
+      meta: {
+        endDate: "2026-12-03T17:00:00Z",
+        gameStartTime: null,
+        v: 4,
+        ...over,
+      },
+    });
+    expect(marketCloseTs(meta({}))).toBe(Date.UTC(2026, 11, 3, 17) / 1000);
+    // 比赛盘：endDate 是开赛时刻，比赛中还在交易
+    expect(
+      marketCloseTs(meta({ gameStartTime: "2026-12-03 17:00:00+00" })),
+    ).toBeNull();
+    // 旧形状的缓存（v < 4）分不出是不是比赛盘
+    expect(marketCloseTs(meta({ v: 3 }))).toBeNull();
+    expect(marketCloseTs(meta({ v: null }))).toBeNull();
+    expect(marketCloseTs(meta({ endDate: null }))).toBeNull();
+    expect(marketCloseTs(meta({ endDate: "not a date" }))).toBeNull();
+    // 涨跌盘的 slug 优先于缓存
+    expect(marketCloseTs({ slug: `btc-updown-5m-${start}`, ...meta({}) })).toBe(
+      start + 300,
+    );
+    expect(marketCloseTs({})).toBeNull();
   });
 });
 
@@ -253,8 +337,9 @@ describe("整份报告", () => {
       toSec: NOW,
       days: FOLLOW_WINDOW_DAYS,
     });
-    expect(r.declarations).toHaveLength(11);
+    expect(r.declarations).toHaveLength(12);
     expect(r.declarations[2]).toContain("2026-12-03 09:05 UTC");
+    expect(r.declarations[3]).toContain("已收盘");
     const none = buildFollowReport({
       rows: [],
       skipped: 0,
@@ -372,12 +457,52 @@ describe("读库", () => {
       },
       resolved: true,
       resolutionPrice: 1,
+      closeTs: null,
     });
     expect(rows[1]).toMatchObject({
       conditionId: "0xc2",
       marks: noMarks(),
       resolved: false,
       resolutionPrice: null,
+    });
+    db.close();
+  });
+
+  it("收盘时间：涨跌盘读 payload 里的 slug；别的读本地缓存的市场信息；没有缓存、坏缓存是 null", () => {
+    const db = openDb(":memory:");
+    const start = 1_796_299_200;
+    insert(db, {
+      payload: {
+        conditionId: "0xu",
+        slug: `btc-updown-5m-${start}`,
+        eventSlug: `btc-updown-5m-${start}`,
+      },
+    });
+    insert(db, { payload: { conditionId: "0xd", slug: "btc-above-100k" } });
+    insert(db, { payload: { conditionId: "0xs", slug: "nba-lal-bos" } });
+    insert(db, { payload: { conditionId: "0xo", slug: "old-shape" } });
+    insert(db, { payload: { conditionId: "0xb", slug: "bad-cache" } });
+    insert(db, { payload: { conditionId: "0xn", slug: "no-cache" } });
+    const put = db.prepare(
+      "INSERT INTO market_meta (condition_id, meta_json, fetched_at) VALUES (?, ?, ?)",
+    );
+    const metaJson = (o: Record<string, unknown>) =>
+      JSON.stringify({ endDate: "2026-12-03T17:00:00Z", v: 4, ...o });
+    put.run("0xd", metaJson({ gameStartTime: null }), NOW);
+    put.run("0xs", metaJson({ gameStartTime: "2026-12-03 17:00:00+00" }), NOW);
+    put.run("0xo", metaJson({ v: 3 }), NOW);
+    put.run("0xb", "{bad json", NOW);
+    put.run("0xu", metaJson({ endDate: "2027-01-01T00:00:00Z" }), NOW); // 涨跌盘看 slug，不看缓存
+    const { rows } = readFollowRows(db, NOW);
+    expect(
+      Object.fromEntries(rows.map((r) => [r.conditionId, r.closeTs])),
+    ).toEqual({
+      "0xu": start + 300,
+      "0xd": Date.UTC(2026, 11, 3, 17) / 1000,
+      "0xs": null,
+      "0xo": null,
+      "0xb": null,
+      "0xn": null,
     });
     db.close();
   });

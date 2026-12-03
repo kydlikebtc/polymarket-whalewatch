@@ -1,7 +1,9 @@
 import { MINUTE_ALERT_TYPES, readMinuteMarksSince } from "../alertOutcomes";
 import type { DB } from "../db";
+import { parseGammaTs } from "../gamma";
 import { settleWon } from "../outcomeStats";
 import { MINUTE_PICK_TOLERANCE_SEC } from "../priceHistory";
+import { DURATION_SEC, parseSlug } from "../updown/slugs";
 import { tallyHitRate, type HitRateReading, type Verdict } from "./replay";
 
 // 可跟性离线报告（拆单聚合 P6，规格 S8）：晚 1、5、15 分钟跟，还剩多少。
@@ -13,8 +15,8 @@ import { tallyHitRate, type HitRateReading, type Verdict } from "./replay";
 // （四组，低于 50% 的就是合单推送里会标「已跑远」的那种）。
 //
 // 1、5、15 分钟三档的价格是这个改动加的三列，只给加列之后的提醒回填（lib/alertOutcomes.ts）；
-// 10 分钟、1 小时、24 小时三档用回填循环一直在存的价格。报告是离线读数，不进推送，不改
-// 任何已发布的数字。
+// 10 分钟、1 小时、24 小时三档用回填循环一直在存的价格。到那一刻市场已经停止交易的行，那一档
+// 不算（跟不了）。报告是离线读数，不进推送，不改任何已发布的数字。
 
 /** 读近多少天的提醒（按入库时间）。 */
 export const FOLLOW_WINDOW_DAYS = 30;
@@ -71,10 +73,53 @@ export interface FollowRow {
   conditionId: string;
   /** 鲸鱼成交价。 */
   price: number;
+  /** 入库时间，大额和聪明钱提醒记的就是成交时间（lib/seen.ts 的 recordAlert）。 */
   createdAt: number;
   marks: Record<FollowMarkKey, number | null>;
   resolved: boolean;
   resolutionPrice: number | null;
+  /**
+   * 市场停止交易的时刻（unix 秒），见 marketCloseTs；不知道是 null（不排除任何一档）。
+   */
+  closeTs?: number | null;
+}
+
+/**
+ * 到 delaySec 那一刻，这个市场是不是已经停止交易了：收盘落在成交之后、那一刻或之前。
+ * 收盘不晚于成交说明那个时刻不是真的收盘时间（endDate 写早了），不当收盘用。
+ */
+export function closedBy(row: FollowRow, delaySec: number): boolean {
+  const close = row.closeTs;
+  return (
+    delaySec > 0 &&
+    close != null &&
+    close > row.createdAt &&
+    close <= row.createdAt + delaySec
+  );
+}
+
+/**
+ * 市场停止交易的时刻（unix 秒），不知道是 null。5、15 分钟涨跌盘按 slug 里的窗口算（市场
+ * 或事件的 slug，精确）；别的市场用本地缓存的 gamma endDate，但比赛盘不用：带 gameStartTime
+ * 的市场 endDate 就是开赛时刻，比赛中还在交易。缓存的形状太旧（没有 gameStartTime 这个
+ * 字段，v < 4）时分不出是不是比赛盘，也不用。
+ */
+export function marketCloseTs(input: {
+  slug?: string | null;
+  eventSlug?: string | null;
+  meta?: {
+    endDate: string | null;
+    gameStartTime: string | null;
+    v: number | null;
+  } | null;
+}): number | null {
+  for (const s of [input.slug, input.eventSlug]) {
+    const w = typeof s === "string" ? parseSlug(s) : null;
+    if (w) return w.windowStart + DURATION_SEC[w.duration];
+  }
+  const m = input.meta;
+  if (!m || m.v == null || m.v < 4 || m.gameStartTime) return null;
+  return parseGammaTs(m.endDate);
 }
 
 /**
@@ -127,8 +172,10 @@ export interface RetentionReading {
 }
 
 export interface FollowTierReading extends FollowTierDef {
-  /** 有这一档价格的行（已结算和还在等的都算）。 */
+  /** 有这一档价格的行（已结算和还在等的都算），不含那一刻已经收盘的。 */
   priced: number;
+  /** 有这一档的价格，但到那一刻市场已经停止交易、这一档不算的行。 */
+  afterClose: number;
   /** 按这一档的价格买入。 */
   atTier: FollowSide;
   /** 同一批行按鲸鱼成交价买入；鲸鱼成交价那一档是 null。 */
@@ -231,10 +278,15 @@ export function followTier(
   rules: FollowRules = DEFAULT_FOLLOW_RULES,
 ): FollowTierReading {
   const entries: Entry[] = [];
+  let afterClose = 0;
   for (const r of rows) {
     if (!(r.price > 0 && r.price < 1)) continue;
     const entry = def.key === "whale" ? r.price : r.marks[def.key];
     if (!validEntry(entry)) continue;
+    if (closedBy(r, def.delaySec)) {
+      afterClose++;
+      continue;
+    }
     entries.push({
       conditionId: r.conditionId,
       entry,
@@ -247,6 +299,7 @@ export function followTier(
     return {
       ...def,
       priced: entries.length,
+      afterClose,
       atTier,
       atWhale: null,
       retention: null,
@@ -266,6 +319,7 @@ export function followTier(
   return {
     ...def,
     priced: entries.length,
+    afterClose,
     atTier,
     atWhale: sideReading(entries, (e) => e.whale, rules.minSample),
     retention: RETENTION_GROUPS.map((g) => {
@@ -295,11 +349,12 @@ export function followDeclarations(
   const since =
     minuteSince == null
       ? "这三列还没有加列的记录，所以三档都是空的。"
-      : `这三列是 ${utcDayText(minuteSince)} UTC 加的，只给那之后入库的提醒回填，更早的提醒是空值，不往回补；提醒入库后约 20 分钟回填。`;
+      : `这三列是 ${utcDayText(minuteSince)} UTC 加的，只给那之后入库的提醒回填，更早的提醒是空值，不往回补；成交 20 分钟之后的下一轮回填才取（回填 10 分钟一轮）。`;
   return [
     `只读 alerts 里近 ${rules.windowDays} 天买入的大额提醒（大额和聪明钱两类；每笔成交一行，冷却期内只入库、没有推送的也算）和 alert_outcomes 里回填好的价格与结算结果，不调上游，不写任何表。`,
     `延迟从鲸鱼成交的那一刻算。1、5、15 分钟三档取 CLOB 价格历史一分钟档里那一刻之前最近的点（最多往前 ${Math.round(rules.minuteToleranceSec / 60)} 分钟，那一段不是一分钟粒度就留空）；10 分钟、1 小时、24 小时三档用回填循环一直在存的价格（十分钟一个点，取离那一刻最近的点，前后可能差 5 分钟）。`,
     `1、5、15 分钟三档：${since}`,
+    "到那一刻市场已经停止交易的行，这一档不算，跟不了（卡片上写「另有几条已收盘」）。收盘时间：5、15 分钟涨跌盘按 slug 里的窗口算；别的市场按本地缓存的 gamma endDate 算，比赛盘不用（它的 endDate 是开赛时刻，比赛中还在交易），成交时已经过了 endDate 的也不用。比赛盘的收盘时间不知道，大多在 24 小时内就打完了，1 小时、24 小时两档多半是收盘后的价，只当参考；标题那句话只说到 15 分钟。",
     "价格历史上的价不是卖一价，真去买还要多付半个价差，盘口薄的市场更多，所以每一档的读数都偏乐观。",
     "命中：结算价高于买入价算中，低于算不中，和逐笔战绩同一个判法；结算价在 50¢ 附近，或者等于买入价的算平局，不进分母。结算是 0 或 1 的市场，买入价几乎不影响中不中，晚跟的代价主要落在回报上。",
     "每 1 美元的回报 = 结算价 ÷ 买入价 − 1，不含手续费；平均是每条提醒各投 1 美元的平均，平局也算进去。便宜的冷门结果一旦猜中回报很高，会把平均拉上去。",
@@ -354,7 +409,8 @@ export function buildFollowReport(input: {
  * 它会挑 idx_alerts_type_dedup，把全部历史走一遍）。
  */
 export const FOLLOW_LEDGER_SQL = `SELECT CASE WHEN json_valid(a.payload)
-                   THEN json_extract(a.payload, '$.conditionId', '$.side', '$.price')
+                   THEN json_extract(a.payload, '$.conditionId', '$.side', '$.price',
+                                     '$.slug', '$.eventSlug')
               END AS j,
               a.created_at,
               o.price_1m, o.price_5m, o.price_10m, o.price_15m, o.price_1h, o.price_24h,
@@ -379,8 +435,59 @@ interface LedgerRow {
 
 const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
+const str = (v: unknown): string | null =>
+  typeof v === "string" && v !== "" ? v : null;
 
-/** 读窗口里买入的大额行，连同各档价格和结算结果。缺字段的行计入 skipped，卖出的不算。 */
+/**
+ * 本地缓存的 gamma 市场信息（market_meta）里算收盘时间要用的三个字段，按 conditionId。
+ * 只读缓存，不调上游；没有缓存的市场不在结果里。
+ */
+export function readCloseMeta(
+  db: DB,
+  conditionIds: readonly string[],
+): Map<
+  string,
+  { endDate: string | null; gameStartTime: string | null; v: number | null }
+> {
+  const out = new Map<
+    string,
+    { endDate: string | null; gameStartTime: string | null; v: number | null }
+  >();
+  const ids = [...new Set(conditionIds)];
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const rows = db
+      .prepare(
+        `SELECT condition_id,
+                CASE WHEN json_valid(meta_json)
+                     THEN json_extract(meta_json, '$.endDate', '$.gameStartTime', '$.v')
+                END AS j
+           FROM market_meta
+          WHERE condition_id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(...chunk) as { condition_id: string; j: string | null }[];
+    for (const r of rows) {
+      let v: unknown[] | null = null;
+      try {
+        v = r.j == null ? null : (JSON.parse(r.j) as unknown[]);
+      } catch {
+        v = null;
+      }
+      if (!Array.isArray(v)) continue;
+      out.set(r.condition_id, {
+        endDate: str(v[0]),
+        gameStartTime: str(v[1]),
+        v: num(v[2]),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 读窗口里买入的大额行，连同各档价格、结算结果和市场的收盘时间（marketCloseTs；涨跌盘
+ * 看 slug，别的读本地缓存的市场信息）。缺字段的行计入 skipped，卖出的不算。
+ */
 export function readFollowRows(
   db: DB,
   nowSec: number,
@@ -402,7 +509,7 @@ export function readFollowRows(
       skipped++;
       continue;
     }
-    const [conditionId, side, price] = v;
+    const [conditionId, side, price, slug, eventSlug] = v;
     if (
       typeof conditionId !== "string" ||
       (side !== "BUY" && side !== "SELL") ||
@@ -426,7 +533,16 @@ export function readFollowRows(
       },
       resolved: r.resolved === 1,
       resolutionPrice: num(r.resolution_price),
+      closeTs: marketCloseTs({ slug: str(slug), eventSlug: str(eventSlug) }),
     });
+  }
+  const metas = readCloseMeta(
+    db,
+    rows.filter((r) => r.closeTs == null).map((r) => r.conditionId),
+  );
+  for (const r of rows) {
+    if (r.closeTs != null) continue;
+    r.closeTs = marketCloseTs({ meta: metas.get(r.conditionId) ?? null });
   }
   return { rows, skipped };
 }

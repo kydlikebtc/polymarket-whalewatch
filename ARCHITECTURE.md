@@ -290,7 +290,10 @@ fill price and at the prices 1, 5, 10 and 15 minutes, 1 hour and 24 hours later 
 delay the hit rate against the settlement, the average return per dollar (settlement over entry, less one, before
 fees), the same rows bought at the whale's price beside them, and how the return retention spreads (the payout per
 dollar left after the move: 90% and up, 70 to 90, 50 to 70, under 50, the last being what the order push will flag
-as 已跑远). Under 30 decided rows a delay gives no hit rate or return. It changes no published number.
+as 已跑远). Under 30 decided rows a delay gives no hit rate or return. A row whose market had stopped trading by that
+moment is left out of that delay (`closedBy`; the close is the window in a 5- or 15-minute up/down slug, else the
+cached gamma `endDate` from `market_meta`, never for sports, whose `endDate` is the start). It changes no published
+number.
 
 ### C. Smart-money pool and discovery
 

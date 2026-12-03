@@ -38,6 +38,18 @@ export function tierLabel(
   return `晚 ${t.delaySec / 60} 分钟`;
 }
 
+/**
+ * 「有价格的提醒」那一格：条数；有价格但那一刻市场已经停止交易、这一档不算的，另起一行。
+ */
+export function pricedLines(
+  t: Pick<FollowTierReading, "priced" | "afterClose">,
+): string[] {
+  return [
+    `${count(t.priced)} 条`,
+    ...(t.afterClose > 0 ? [`另有 ${count(t.afterClose)} 条已收盘`] : []),
+  ];
+}
+
 /** 这一档的价格从哪来（延迟那一格的第二行）。 */
 export function tierSourceText(t: FollowTierReading, r: FollowReport): string {
   if (t.source === "whale") return "鲸鱼自己的成交价";
@@ -147,7 +159,13 @@ export function retentionLines(
   ];
 }
 
-/** 卡片标题下那句话：按鲸鱼价的回报，以及各档比同一批按鲸鱼价少多少。 */
+/**
+ * 标题那句话只说到这个延迟：规格问的是晚 1、5、15 分钟；1 小时、24 小时两档里比赛盘多半
+ * 已经收盘（收盘时间不知道，排除不了），留在表里当参考。
+ */
+export const HEADLINE_MAX_DELAY_SEC = 900;
+
+/** 卡片标题下那句话：按鲸鱼价的回报，以及 15 分钟以内各档比同一批按鲸鱼价少多少。 */
 export function followHeadline(r: FollowReport): string {
   const whale = r.tiers.find((t) => t.key === "whale");
   const base = whale ? signedPct(whale.atTier.ret.mean) : null;
@@ -156,7 +174,7 @@ export function followHeadline(r: FollowReport): string {
   }
   const head = `按鲸鱼成交价买入，每 1 美元平均回报 ${base}（命中 ${pct(whale.atTier.hit.rate) ?? "—"}）。`;
   const costs = r.tiers
-    .filter((t) => t.key !== "whale")
+    .filter((t) => t.key !== "whale" && t.delaySec <= HEADLINE_MAX_DELAY_SEC)
     .map((t) => ({ t, d: delayCost(t) }))
     .filter((x): x is { t: FollowTierReading; d: number } => x.d != null);
   if (costs.length === 0) {
@@ -175,5 +193,5 @@ export function minuteNotice(r: FollowReport): string | null {
   if (r.minuteSince == null) {
     return "1、5、15 分钟三档还没有加列的记录，这三档都是空的。";
   }
-  return `1、5、15 分钟三档从 ${utcStamp(r.minuteSince)} UTC 起入库的提醒才有（提醒入库后约 20 分钟回填），现在还没有取到价格；要等这些提醒结算才有命中率和回报。`;
+  return `1、5、15 分钟三档从 ${utcStamp(r.minuteSince)} UTC 起入库的提醒才有（成交 20 分钟之后的下一轮回填才取），现在还没有取到价格；要等这些提醒结算才有命中率和回报。`;
 }

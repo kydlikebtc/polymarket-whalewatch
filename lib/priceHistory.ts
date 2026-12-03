@@ -103,8 +103,8 @@ const MINUTE_SPAN_AFTER_SEC = 60;
  *
  * 只用标记时刻及之前的点(跟单的人在那一刻看到的价,不前视),最多往前找
  * MINUTE_PICK_TOLERANCE_SEC 秒。这一段的点间隔中位数超过 MINUTE_STEP_MAX_SEC 时
- * (上游给的不是一分钟粒度)三个标记全部留空,不拿粗粒度的点冒充;价格不在 0 到 1
- * 之间的点不用。取不到的标记是 null,不是 0。
+ * (上游给的不是一分钟粒度)三个标记全部留空,不拿粗粒度的点冒充;价格不在 (0, 1]
+ * 里的点不用(0 也不用,存下来分不出是真价格还是没取到)。取不到的标记是 null,不是 0。
  */
 export function pickMinuteMarks(
   points: readonly { t: number; p: number }[],
@@ -113,7 +113,7 @@ export function pickMinuteMarks(
 ): (number | null)[] {
   const valid = points.filter(
     (pt) =>
-      Number.isFinite(pt.t) && Number.isFinite(pt.p) && pt.p >= 0 && pt.p <= 1,
+      Number.isFinite(pt.t) && Number.isFinite(pt.p) && pt.p > 0 && pt.p <= 1,
   );
   const step = seriesStep(
     valid,
