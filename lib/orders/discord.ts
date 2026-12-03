@@ -60,14 +60,16 @@ import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
 // listDelayedOrderCards 列的卡片，一张合单收单后最多一张：
 // - 链对读者开口的那张合单（./opening.ts，一般是根合单）收单后，一张首发样子的卡片，内容是链上到它
 //   为止的定稿；之后的合单只有产生过加码事件的才有，写成加码的样子、金额带累计（「加码 +$152.6K ·
-//   累计 $211.1K」，加号后面比的是这条路由上一张卡片的累计）。撤退、清仓、没到加码的出手不发。
+//   累计 $211.1K」，加号后面比的是链上上一张卡片的累计：开口那张或上一张加码；有最小金额的路由可能
+//   没收到那一张，累计照写）。撤退、清仓、没到加码的出手不发。
 // - 到期时间取「触发时刻加延迟」和「收单时刻」里较晚的一个（lib/discordDelivery.ts 的
 //   discordDueAt）；路由的最小金额比的是卡片上的链累计（到这一张为止）。
 // - 渲染之前读一次盘口（离末笔成交超过 quoteAfterSec 时），卡片带现价段，order_quotes 记一行 delayed。
 //   这一轮的读数预算用完了就等下一轮，到期 5 分钟后照发、不带价格行。
 // - 不登记消息编号，不编辑，不回复。
-// 这一套从 discord_state 的 order_delayed_since 起算（这一版第一次跑 Discord 投递循环的时刻）：之前的
-// 合单事件已经按老办法进了延迟路由，之前触发的合单也不再补卡片。
+// 这一套按链从 discord_state 的 order_delayed_since 起算（这一版第一次跑 Discord 投递循环的时刻）：根合单
+// 在它之后触发的链，过程事件只给没有延迟的路由、有延迟的路由收卡片；之前开的链整条照老办法（过程事件
+// 给所有路由，没有卡片），上线那一刻还在走的链不重、不漏。
 
 /** 链最近一次变化之后多久内还去改它的 Discord 消息。 */
 export const ORDER_DISCORD_EDIT_WINDOW_SEC = 30 * 60;
@@ -106,6 +108,8 @@ export interface LiveOrderEvent {
   /** 事件发生时的链累计。 */
   usd: number;
   createdAt: number;
+  /** 链的根合单触发的时刻：和起算标记比，决定这条链走哪一套（S16，见文件头）。 */
+  rootFiredAt: number;
   wallet: string;
   side: string;
   conditionId: string;
@@ -127,7 +131,7 @@ export function listLiveOrderEvents(
 ): LiveOrderEvent[] {
   const rows = db
     .prepare(
-      `SELECT e.id, e.root_id, e.kind, e.seq, e.usd, e.created_at,
+      `SELECT e.id, e.root_id, e.kind, e.seq, e.usd, e.created_at, o.fired_at AS root_fired_at,
               o.wallet, o.side, o.condition_id, o.outcome, o.title, o.event_slug, o.smart
          FROM order_events e JOIN orders o ON o.id = e.root_id
         WHERE e.created_at >= ? AND e.created_at <= ?
@@ -142,6 +146,7 @@ export function listLiveOrderEvents(
     seq: number;
     usd: number;
     created_at: number;
+    root_fired_at: number;
     wallet: string;
     side: string;
     condition_id: string;
@@ -157,6 +162,7 @@ export function listLiveOrderEvents(
     seq: r.seq,
     usd: r.usd,
     createdAt: r.created_at,
+    rootFiredAt: r.root_fired_at,
     wallet: r.wallet,
     side: r.side,
     conditionId: r.condition_id,
@@ -583,8 +589,8 @@ function cardKind(
 }
 
 /**
- * 有延迟的路由的卡片：正式模式下收单时刻落在 [since, now] 里、firedSince 之后触发的同向合单，按
- * cardKind 出（见文件头）。只读库。
+ * 有延迟的路由的卡片：正式模式下收单时刻落在 [since, now] 里的同向合单，链的根合单在 firedSince（起算）
+ * 之后触发的，按 cardKind 出（见文件头）。只读库。
  */
 export function listDelayedOrderCards(
   db: DB,
@@ -601,7 +607,7 @@ export function listDelayedOrderCards(
          JOIN orders r ON r.id = e.root_id
         WHERE e.created_at >= ? AND e.created_at <= ?
           AND e.kind = 'final' AND e.mode = 'live'
-          AND o.role != 'exit' AND o.fired_at >= ?
+          AND o.role != 'exit' AND r.fired_at >= ?
         ORDER BY e.id`,
     )
     .all(since, now, firedSince) as {
@@ -751,7 +757,8 @@ export async function planDelayedOrderDiscord(
   if (card === "opening") {
     content = composeDiscordOrder(v, x, opts.ctx, discordPriceBlock(priced));
   } else {
-    // 加号后面比的是这条路由上一张卡片的累计：开口那张，或者之后上一张产生过加码事件的合单。
+    // 加号后面比的是链上上一张卡片的累计：开口那张，或者之后上一张产生过加码事件的合单（有最小金额的
+    // 路由可能没收到那一张，累计照写）。
     const prev = db
       .prepare(
         `SELECT MAX(o.seq) AS seq FROM orders o

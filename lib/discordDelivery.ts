@@ -200,7 +200,7 @@ export async function runDiscordCycle(db: DB, deps: {
         return { ...disabled, reason: "not_configured" };
     if (state(db, "global_retry_at") > now)
         return { enabled: true, sent: 0, queued: 0, queries: 0, roles: 0, rateLimited: true };
-    // 有延迟的路由改收合单卡片（S16）从这一版第一次跑到这里起算（之前的合单事件已经按老办法入了队）。
+    // 有延迟的路由改收合单卡片（S16）从这一版第一次跑到这里起算，按链分：之前开的链整条照老办法。
     markOrderDelayedSince(db, now);
     deps.quotes?.beginRound(now);
     const cursor = state(db, "events_cursor") || now;

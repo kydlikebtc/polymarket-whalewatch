@@ -49,13 +49,14 @@ before; no alert row, score or `/record` figure changes.
   route now gets one card per order, after it closes, due at the later of the trigger time plus the delay and the
   close. The chain's opening order (the root, or for a held small-only chain the first order with an anchor fill) gets
   the opening card; a later buy order gets a card only when it had an add event, in the add style with the chain total
-  (「加码 +$152.6K · 累计 $211.1K」, the plus counted from the previous card); sells and the 9,000-dollar middle order of case C
-  get none. The route's minimum is compared with the chain total on the card. A card shows the order as it closed (the
+  (「加码 +$152.6K · 累计 $211.1K」, the plus counted from the chain's previous card, which a route with a minimum may not have
+  had); sells and the 9,000-dollar middle order of case C get none. The route's minimum is compared with the chain total on the card. A card shows the order as it closed (the
   chain through that order), with the price block: 「成交于 N 前」 and, when the last fill is more than 60 seconds old, the
-  price lines from a book read by the Discord loop (`delayed` row in `order_quotes`; with no reads left it waits up to 5
-  minutes, then goes without them). No message id is registered, nothing is edited or sent as a reply. Routes without
-  a delay keep the live events (open, edits, replies). Events from before the first Discord cycle of this version stay
-  on the old path, so deploying sends no burst of old cards. Cards are not offered to personal rules or the inbox.
+  price lines from a book read by the Discord loop (one `delayed` row in `order_quotes` per order; with no reads left it
+  waits up to 5 minutes, then goes without them). No message id is registered, nothing is edited or sent as a reply. Routes without
+  a delay keep the live events (open, edits, replies). Chains opened before the first Discord cycle of this version stay
+  on the old path to their end, so deploying sends no burst of old cards and a chain running across the deploy is
+  neither repeated nor cut short. Cards are not offered to personal rules or the inbox.
 - **X (`lib/xBroadcast.ts`, `lib/xSettled.ts`).** Large and smart alerts recorded while pushes were on are posted per
   chain: once the chain's opening order closes, its alerts make one post with the chain total through it and the
   average price (case A: 「🚨 WHALE: $259K says Knicks @ 57¢」, where per fill it was the $138K fill), and alerts of the
@@ -63,12 +64,14 @@ before; no alert row, score or `/record` figure changes.
   the post has an outcome. Quota, the same-market dedup and the 30-minute window are unchanged (an order lasts at most
   600 seconds). The settled reply takes its entry price from the same average, so it matches the post.
 - **Readings taken.** 「发卡片时的链累计」 is the total the card shows, through its order, so a card never shows an amount under
-  the route's minimum; X's 「合计」 is the total through the opening order, the number the post was waiting for.
+  the route's minimum; X's 「合计」 is the total through the opening order, the number the post was waiting for. X's minimum
+  is compared with that total too, so a chain of fills each under the minimum whose total passes it now gets one post.
 - **Tests.** P14's four checks: a 30-minute route gets one card for case A, $259,307, at fire + 30 minutes with the
   price block; a 1-minute route sends after the order closes; case C gets two cards (root, third order's add) and the
   9,000-dollar order none; X posts once each for case A and case C. Also: a $100,000 route takes only case C's add, the
   read budget running out, undelayed routes unchanged, pushes off unchanged on Discord and X, a held small-only chain
-  opening at its released order on Discord and X, the as-of chain view, and the settled reply's entry price.
+  opening at its released order on Discord and X, the as-of chain view, the settled reply's entry price, and two chains
+  running across the deploy (acceptance F1: an add decided after it, a held chain released after it).
 - Rollback: turning order pushes off returns both outlets to per-fill sends from the next round. Reverting the code
   needs no migration; the `discord_state` key and `delayed` quote rows are then ignored.
 

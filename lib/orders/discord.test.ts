@@ -599,6 +599,64 @@ describe("P14 · 有延迟的路由只收定稿", () => {
     ]);
   });
 
+  it("上线那一刻跨着的链（验收 F1）：根合单在起算之前触发，起算之后才判出加码，加码照老办法进有延迟的路由", async () => {
+    target(30);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    const run = engineRunner({ push: "on" });
+    // 根合单 A0 + 6 触发，投递循环 A0 + 7 第一次跑（起算）。
+    await run(A0 + 6);
+    await cycle(api, A0 + 7);
+    // 首发到期（A0 + 36）发出，这时链上三笔；第四笔 A0 + 47 进来，加码在起算之后判出。
+    await run(A0 + 40);
+    await cycle(api, A0 + 41);
+    await run(A0 + 400);
+    for (const at of [A0 + 120, A0 + 401, A0 + 2000]) await cycle(api, at);
+    const posts = api.posts();
+    expect(posts).toHaveLength(2);
+    expect(content(posts[1]).split("\n")[0]).toMatch(/^🐳 \*\*加码 \+\$/);
+    expect(posts[1].body?.message_reference).toEqual(
+      expect.objectContaining({ message_id: expect.any(String) }),
+    );
+    expect(jobs().map((j) => [j.event_key.split(":")[2], j.status])).toEqual([
+      ["open", "sent"],
+      ["add", "sent"],
+    ]);
+  });
+
+  it("上线那一刻跨着的链（验收 F1）：全小单链的根合单在起算之前触发、首条压着，起算之后放出来：整条照老办法，不再多一张卡片", async () => {
+    const T0 = 1796270000;
+    const synth = (n: number, at: number, size: number): Trade => ({
+      ...DEC03_FEED[0],
+      proxyWallet: fakeWallet(90),
+      size,
+      price: 0.4,
+      timestamp: at,
+      transactionHash: fakeTxHash(900 + n),
+    });
+    target(60, 1000, T0 - 1000);
+    pushOn(T0 - 100);
+    const api = discordApi();
+    const run = engineRunner(
+      { push: "on" },
+      [
+        synth(1, T0, 10_000),
+        synth(2, T0 + 20, 10_000),
+        synth(3, T0 + 40, 10_000),
+        synth(4, T0 + 400, 50_000),
+      ],
+      T0 - 10,
+    );
+    // 根合单 T0 + 46 触发（全小单，首条压着），投递循环 T0 + 51 第一次跑（起算）。
+    await run(T0 + 50);
+    await cycle(api, T0 + 51);
+    await run(T0 + 1200);
+    for (let at = T0 + 60; at <= T0 + 1300; at += 60) await cycle(api, at);
+    // 放出来的首发照老办法进这个频道（投递时渲染全貌）；放出来的那张合单不再多一张卡片。
+    expect(api.posts()).toHaveLength(1);
+    expect(jobs().map((j) => j.event_key.split(":")[2])).toEqual(["open"]);
+  });
+
   it("全小单链压着：根合单的定稿没有卡片；放出来的那张合单收单后发一张开口卡片，金额是链到它为止的合计", async () => {
     // 假钱包 W90 在 dec03 第一行的市场上：三笔 4,000 美元（合单 12,000 美元触发，全小单，首条压着），
     // 根合单收单之后一笔 2 万美元（逐笔规则认可，锚点），链放出来。

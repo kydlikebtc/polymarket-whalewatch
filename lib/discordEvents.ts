@@ -40,7 +40,7 @@ export interface DiscordEvent {
     };
     /**
      * 只给哪一类路由（S16）：live 只给没有延迟的，delayed 只给有延迟的；没有是都给（逐笔事件、起算之前
-     * 的合单事件，和改动前一样）。
+     * 开的链的合单事件，和改动前一样）。
      */
     routes?: "live" | "delayed";
 }
@@ -120,8 +120,9 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
         add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
     }
     // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
-    // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）从
-    // order_delayed_since 起不收这些过程事件，改收下面的合单卡片：一张合单收单后最多一张。
+    // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）不收
+    // 根合单在 order_delayed_since 之后触发的链的过程事件，改收下面的合单卡片（一张合单收单后最多一张）；
+    // 之前开的链整条照老办法。
     const delayedSince = orderDelayedSince(db);
     const orderContent = (o: { title: string | null; side: string; outcome: string | null; usd: number; wallet: string }) => [
         `**${labels.large}** · ${clean(o.title ?? "未知市场")}`,
@@ -130,7 +131,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
         `钱包 ${clean(o.wallet)}`,
     ].join("\n");
     for (const o of listLiveOrderEvents(db, since, nowSec)) {
-        const routes = delayedSince > 0 && o.createdAt >= delayedSince ? "live" as const : undefined;
+        const routes = delayedSince > 0 && o.rootFiredAt >= delayedSince ? "live" as const : undefined;
         add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content: orderContent(o), order: { rootId: o.rootId, eventId: o.id }, ...(routes ? { routes } : {}) }, o.eventSlug));
     }
     if (opts.delayedCards && delayedSince > 0) {
