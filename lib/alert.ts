@@ -30,18 +30,65 @@ export interface SmartTagLabel {
   netPnl?: number | null; // net P/L (realized + unrealized)
 }
 
+// S4 胜率带场数：钱包在 wallet_stats 里的那一行（推送路径只读库，不调上游）。
+// 胜率和场数必须来自同一行：名单里的胜率是另一次计算的结果，和这一行的场数
+// 拼在一起会对不上。
+export interface WalletRecordLabel {
+  winRate: number | null; // 已结算市场里赢的比例；截断、没有结算或做市钱包时为 null
+  settledCount: number; // 已结算场数
+  truncated: boolean; // 战绩读到上限被截断：胜率不可算
+  isMarketMaker: boolean; // 做过的市场数达到做市线：这一行不给胜率
+}
+
+// 不少于这么多场才写胜率，否则写「胜率样本不足（3 场）」。
+export const MIN_SETTLED_FOR_WIN_RATE = 5;
+
+// 用「 · 」把几段连起来；前一段以全角括号收尾时省掉点前的空格，
+// 「胜率68%（41 场）· 盈$1.2M」。
+function joinDots(parts: readonly string[]): string {
+  let out = "";
+  for (const p of parts) {
+    out += out === "" ? p : (out.endsWith("）") ? "· " : " · ") + p;
+  }
+  return out;
+}
+
+// 标签里胜率那一段。有这一行时只用它：截断写「已结算 1,000+ 场」，不足 5 场写
+// 「胜率样本不足（3 场）」，否则「胜率68%（41 场）」。没有这一行（或这一行是
+// 做市钱包、截断却没有场数这类不给胜率的情况）时和改动前一样，只写名单里的胜率。
+function winRateSegment(
+  smart: SmartTagLabel,
+  record: WalletRecordLabel | null | undefined,
+): string | null {
+  if (record && !record.isMarketMaker) {
+    const n = record.settledCount;
+    if (record.truncated) {
+      if (n > 0) return `已结算 ${n.toLocaleString("en-US")}+ 场`;
+    } else if (n < MIN_SETTLED_FOR_WIN_RATE) {
+      return `胜率样本不足（${n} 场）`;
+    } else if (record.winRate != null) {
+      return `胜率${Math.round(record.winRate * 100)}%（${n.toLocaleString("en-US")} 场）`;
+    }
+  }
+  return smart.winRate != null
+    ? `胜率${Math.round(smart.winRate * 100)}%`
+    : null;
+}
+
 // Standalone credentials line: "🏆 聪明钱 72分 · 胜率68% · 盈$1.2M" (null
 // segments omitted — an all-null tag degrades to the bare "🏆 聪明钱"). Used
 // as its own message line; the headline carries only a compact 🏆 marker so
-// the decision head stays scannable.
+// the decision head stays scannable. With the wallet's wallet_stats row (S4)
+// the win rate carries its sample: "胜率68%（41 场）".
 export function formatSmartTag(
   smart: SmartTagLabel | null | undefined,
+  record?: WalletRecordLabel | null,
 ): string {
   if (!smart) return "";
   const parts: string[] = [];
   if (smart.score != null) parts.push(`${Math.round(smart.score)}分`);
-  if (smart.winRate != null)
-    parts.push(`胜率${Math.round(smart.winRate * 100)}%`);
+  const win = winRateSegment(smart, record);
+  if (win) parts.push(win);
   if (smart.netPnl != null) {
     parts.push(
       smart.netPnl < 0
@@ -49,7 +96,22 @@ export function formatSmartTag(
         : `盈${usdCompact(smart.netPnl)}`,
     );
   }
-  return parts.length > 0 ? `🏆 聪明钱 ${parts.join(" · ")}` : "🏆 聪明钱";
+  return parts.length > 0 ? `🏆 聪明钱 ${joinDots(parts)}` : "🏆 聪明钱";
+}
+
+// S5 新钱包：首笔成交不超过这么多天，资质段里多一行。
+export const NEW_WALLET_MAX_DAYS = 30;
+
+// 「🆕 新钱包 · 首笔成交 3 天前」；超过 30 天、查不到（null）或者没查到（undefined）
+// 时返回 null。不到一天写小时或分钟（沿用 durText）。
+export function formatNewWalletLine(
+  ageDays: number | null | undefined,
+): string | null {
+  if (ageDays == null || !Number.isFinite(ageDays)) return null;
+  if (ageDays > NEW_WALLET_MAX_DAYS) return null;
+  const d = Math.max(0, ageDays);
+  const ago = d >= 1 ? `${Math.floor(d)} 天` : durText(d * 86_400);
+  return `🆕 新钱包 · 首笔成交 ${ago}前`;
 }
 
 // "占24h量 18% · 流动性 $229,073 · 距结算 5h" — whichever parts are known.
@@ -144,7 +206,7 @@ export function buyReturn(
 }
 
 // 「投入 $147,933 → 若中净赚 $111,598（+75%）」；手续费没算进去时行尾加
-// 「 · 未计手续费」。金额四舍五入到整数美元；净回报率取整数，低于 10% 时保留
+// 「· 未计手续费」。金额四舍五入到整数美元；净回报率取整数，低于 10% 时保留
 // 一位小数（95¢ 买入写「+5.3%」）。
 export function formatReturnLine(r: BuyReturn): string {
   const net =
@@ -152,7 +214,8 @@ export function formatReturnLine(r: BuyReturn): string {
       ? `-${usd(-r.netUsd)}`
       : usd(Math.max(0, r.netUsd));
   const pct = returnPct((r.netUsd / r.costUsd) * 100);
-  return `投入 ${usd(r.costUsd)} → 若中净赚 ${net}（${pct}）${r.feeCounted ? "" : " · 未计手续费"}`;
+  const line = `投入 ${usd(r.costUsd)} → 若中净赚 ${net}（${pct}）`;
+  return r.feeCounted ? line : joinDots([line, "未计手续费"]);
 }
 
 function returnPct(pct: number): string {
@@ -178,7 +241,8 @@ export function formatLagLine(lagSec: number): string | null {
 // Telegram's only grouping primitive; one fact per line; bold anchors):
 //   block 1  decision head + title (lock-screen preview reads line 1 alone),
 //            then the return line 「投入 … → 若中净赚 …」 on buys (S3)
-//   block 2  smart credentials + the wallet's 📐 track record (when either)
+//   block 2  smart credentials (win rate with its sample, S4) + the
+//            wallet's 📐 track record + 🆕 新钱包 (S5), whichever apply
 //   block 3  「成交于 3 分钟前」 when the push goes out more than
 //            LAG_NOTE_AFTER_SEC after the (last) fill (S3)
 //   block 4  market context + operational notes (burst folding)
@@ -189,6 +253,8 @@ export function formatLagLine(lagSec: number): string | null {
 // the group's total, average price and fill count instead of one fill's.
 // `opts.ret` comes from buyReturn over the same fills and is ignored on
 // sells; `opts.lagSec` is the push moment minus the last fill's time.
+// `opts.walletRecord` is the wallet's wallet_stats row for the smart tag;
+// `opts.walletAgeDays` its age, for the 🆕 line.
 export function formatLargeTradeAlert(
   t: Trade,
   smart?: SmartTagLabel | null,
@@ -200,6 +266,8 @@ export function formatLargeTradeAlert(
     group?: TradeGroupTotals;
     ret?: BuyReturn | null;
     lagSec?: number;
+    walletRecord?: WalletRecordLabel | null;
+    walletAgeDays?: number | null;
   } = {},
 ): string {
   const group =
@@ -207,7 +275,7 @@ export function formatLargeTradeAlert(
       ? opts.group
       : null;
   const n = group ? group.usd : notionalUsd(t);
-  const tag = formatSmartTag(smart);
+  const tag = formatSmartTag(smart, opts.walletRecord);
   const whale = n >= WHALE_TIER_USD ? "🐳" : "💰";
   const side = t.side === "SELL" ? "🔴卖出" : "🟢买入";
   const price = group
@@ -222,9 +290,12 @@ export function formatLargeTradeAlert(
       `<b>${esc(t.title)}</b>${retLine}`,
   );
 
+  // 资质段的顺序固定：聪明钱标签、战绩行、新钱包行。
   const cred: string[] = [];
   if (tag) cred.push(tag);
   if (opts.recordLine) cred.push(opts.recordLine);
+  const newWallet = formatNewWalletLine(opts.walletAgeDays);
+  if (newWallet) cred.push(newWallet);
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
   // 单独成段，放在资质段和语境段之间（合单消息里现价段的位置）。

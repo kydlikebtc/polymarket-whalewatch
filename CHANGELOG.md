@@ -38,6 +38,24 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Smart-money tags show their sample size; new wallets are labelled (「胜率68%（41 场）」「🆕 新钱包」)
+
+Item P3 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S4 and S5). Push copy only:
+the `alerts` ledger, its payloads and every published number are unchanged.
+
+- **Win rate with its sample (S4).** When a pushed smart wallet has a `wallet_stats` row, the 🏆 tag takes both the win
+  rate and the settled count from that one row: 「胜率68%（41 场）」 from 5 settled markets up, 「胜率样本不足（3 场）」 below,
+  and 「已结算 1,000+ 场」 (the count read, plus "+") when the record was truncated and has no win rate. Without a row, or
+  when the row is a market maker's, the tag reads as before. The push path only reads the table; it never calls
+  upstream for this.
+- **「🆕 新钱包 · 首笔成交 3 天前」 (S5).** A wallet whose first trade is at most 30 days old gets this line after the
+  smart tag and the 📐 record. When the alert's age condition already looked the wallet up, that answer is reused;
+  otherwise only wallets that actually push are looked up, once per cycle, and a push waits at most 1.5 seconds for
+  the answer (the lookup starts before the gap between pushes). A failed, late or empty lookup leaves the line out.
+- After a full-width bracket the dot separator drops its leading space, as the spec writes it: 「（41 场）· 盈$1.2M」,
+  and the return line from P2 now ends 「（+75%）· 未计手续费」.
+- No switch: rollback is a revert.
+
 ### 2026-12-03 — Large-trade pushes spell out the payoff and say when a fill is old (「若中净赚」「成交于 N 前」)
 
 Item P2 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S3). Push copy only: the
