@@ -20,6 +20,7 @@ import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
+import OrderCalibrationSection from "./OrderCalibrationSection";
 import SeriesSection from "./SeriesSection";
 import StorageLedgerSection from "./StorageLedgerSection";
 import DiscordSection from "./DiscordSection";
@@ -527,6 +528,7 @@ export default function ManagePage() {
               <HoldingsValidationSection token={token} />
               <SettlementCrosscheckSection token={token} />
               <MarkoutCrosscheckSection token={token} />
+              <OrderCalibrationSection token={token} />
             </>
           )}
           {tab === "health" && (

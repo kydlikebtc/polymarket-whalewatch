@@ -35,7 +35,7 @@ export const TABS = [
     label: "阈值重推",
     group: "系统维护",
     description:
-      "检查策略参数，运行回测与阈值评估，看持仓榜能不能当信号，核对结算口径和 markout 价格源。",
+      "检查策略参数，运行回测与阈值评估，看持仓榜能不能当信号，核对结算口径和 markout 价格源，校准合单规则。",
   },
   {
     id: "health",
