@@ -9,9 +9,9 @@ import { DEFAULT_TIERS_USD } from "./tiers";
 // 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec，它的
 // 现价段（S13）用 quoteAfterSec 和 staleRetention；点名补读（S15）看 rereadOnFire。
 //
-// 存下的是整份配置，存的那一刻没改的项也按当时的默认值写了进去。rereadOnFire 的默认值要等 PR 上的
-// 探针确认以后才改，旧的一行不能把它钉在旧的默认值上：只有管理接口明确设过（rereadSet 是 true）
-// 才按存下的值读，否则按代码里的默认值。
+// 存下的是整份配置，存的那一刻没改的项也按当时的默认值写了进去。rereadOnFire 的默认值在 PR 上的
+// 探针确认以后改成了开，P13 之前存下的一行带着当时的默认值（关），不能把它钉在旧的默认值上：只有
+// 管理接口明确设过（rereadSet 是 true）才按存下的值读，否则按代码里的默认值。
 
 export const ORDER_ENGINE_KEY = "order_engine";
 
@@ -83,7 +83,7 @@ export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   smallOnlyPush: false,
   quoteAfterSec: 60,
   staleRetention: 0.5,
-  rereadOnFire: false,
+  rereadOnFire: true,
   rereadSet: false,
 };
 

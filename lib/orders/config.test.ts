@@ -38,7 +38,7 @@ describe("normalizeOrderEngineConfig", () => {
       smallOnlyPush: false,
       quoteAfterSec: 60,
       staleRetention: 0.5,
-      rereadOnFire: false,
+      rereadOnFire: true,
       rereadSet: false,
     });
     expect(DEFAULT_ORDER_ENGINE.tiers).toEqual(DEFAULT_TIERS_USD);

@@ -399,9 +399,10 @@ also lets a one-fill root be edited). `OrderRereads` keeps the queue in memory a
 at the start of a round and again before closing, holds an order due to close until its close reread is back (45
 seconds at most, `mayClose`; closes by the push switch or a close-out do not wait), judges a chain that gained fills
 for an add, and at the end of the round starts at most 6, close rereads first, never more than 6 in flight.
-`rereadOnFire` switches it; off, nothing is requested and the queue is dropped. A saved config holds every key at the
-default of when it was saved, so `normalizeOrderEngineConfig` reads `rereadOnFire` only when `rereadSet` says the
-admin API set it. The shadow coverage replays counted fills only, and the capture lag feed fills only.
+`rereadOnFire` switches it (on by default since the pull-request probe passed); off, nothing is requested and the
+queue is dropped. A saved config holds every key at the default of when it was saved, so `normalizeOrderEngineConfig`
+reads `rereadOnFire` only when `rereadSet` says the admin API set it. The shadow coverage replays counted fills only,
+and the capture lag feed fills only.
 
 ### C. Smart-money pool and discovery
 

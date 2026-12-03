@@ -42,6 +42,7 @@ const LAG = 5;
 const STEP = 4;
 
 const ON: OrderEngineConfig = { ...DEFAULT_ORDER_ENGINE, rereadOnFire: true };
+const OFF: OrderEngineConfig = { ...DEFAULT_ORDER_ENGINE, rereadOnFire: false };
 
 const visible = (feed: readonly Trade[], nowSec: number): Trade[] =>
   feed
@@ -417,7 +418,7 @@ describe("点名补读：整份夹具", () => {
   it("验收 4：开关关着时一个请求都不发，库里的内容和没给补读函数时逐项相同", async () => {
     const base = openDb(":memory:");
     await run(base, engineWith(base), null, DEC03_ENGINE_FEED, START, END, {
-      config: DEFAULT_ORDER_ENGINE,
+      config: OFF,
     });
     const db = openDb(":memory:");
     const up: Upstream = { now: START, calls: [] };
@@ -429,10 +430,9 @@ describe("点名补读：整份夹具", () => {
       START,
       END,
       {
-        config: DEFAULT_ORDER_ENGINE,
+        config: OFF,
       },
     );
-    expect(DEFAULT_ORDER_ENGINE.rereadOnFire).toBe(false);
     expect(up.calls).toHaveLength(0);
     expect(count(db, "SELECT COUNT(*) AS n FROM order_rereads")).toBe(0);
     const all = (d: DB) =>
@@ -447,6 +447,47 @@ describe("点名补读：整份夹具", () => {
     ).toBe(true);
     db.close();
     base.close();
+  });
+
+  it("默认开（PR 上的探针确认以后）：没明确设过开关的配置照样补读，结果和明确打开时逐项相同", async () => {
+    expect(DEFAULT_ORDER_ENGINE.rereadOnFire).toBe(true);
+    const on = openDb(":memory:");
+    const upOn: Upstream = { now: START, calls: [] };
+    await run(
+      on,
+      engineWith(on, fakeReread(upOn)),
+      upOn,
+      DEC03_ENGINE_FEED,
+      START,
+      END,
+    );
+    const db = openDb(":memory:");
+    const up: Upstream = { now: START, calls: [] };
+    await run(
+      db,
+      engineWith(db, fakeReread(up)),
+      up,
+      DEC03_ENGINE_FEED,
+      START,
+      END,
+      {
+        config: DEFAULT_ORDER_ENGINE,
+      },
+    );
+    expect(up.calls.length).toBeGreaterThan(0);
+    expect(up.calls.length).toBe(upOn.calls.length);
+    const all = (d: DB) =>
+      d
+        .prepare(
+          "SELECT wallet, asset, first_ts, last_ts, fills, ROUND(usd, 4) AS usd, state, close_reason, closed_at FROM orders ORDER BY wallet, asset, first_ts",
+        )
+        .all();
+    expect(all(db)).toEqual(all(on));
+    expect(count(db, "SELECT COUNT(*) AS n FROM order_rereads")).toBe(
+      count(on, "SELECT COUNT(*) AS n FROM order_rereads"),
+    );
+    db.close();
+    on.close();
   });
 
   it("读失败：合单照常收单，什么都不补，记 error", async () => {
@@ -609,7 +650,7 @@ describe("点名补读：预算、时限和收单", () => {
     warn.mockRestore();
     expect(rounds[rounds.length - 1].r.closeWaiting).toBe(1);
     const off = await run(db, engine, up, feed, T + 144, T + 148, {
-      config: DEFAULT_ORDER_ENGINE,
+      config: OFF,
     });
     expect(off[0].r.closed).toBe(1);
     for (const resolve of late) {

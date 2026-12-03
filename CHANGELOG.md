@@ -42,10 +42,10 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 Item P13 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S15). One new table
 (`order_rereads`) and one new config key (`rereadSet`, beside `rereadOnFire`, which `order_engine` has stored since P8).
-The switch `rereadOnFire` is off by default until a pull request's canary pass confirms the reads (below); while it is
-off the engine sends no extra request and nothing changes. With it on, an order's total can grow by fills under the
-fetch floor, which moves the order totals on the 合单引擎 card and in order pushes; no alert row, score or published
-figure outside the order engine changes.
+The switch `rereadOnFire` is on by default: the pull request's canary pass confirmed the time window and the maker
+parameter (below). An order's total can now grow by fills under the fetch floor, which moves the order totals on the
+合单引擎 card and in order pushes; no alert row, score or published figure outside the order engine changes. Switched
+off, the engine sends no extra request and nothing changes.
 
 - **What it reads (`lib/polymarket.ts`, `lib/orders/reread.ts`).** The trade feed gives taker fills at or above the
   fetch floor only, so an order's total missed the wallet's smaller fills around it. Each new order (not the sells on
@@ -83,15 +83,19 @@ figure outside the order engine changes.
   `CANARY_REREAD_PASS=1` in the workflow) takes up to five wallets from the large-trade feed and checks that a reread
   stays inside its window and wallet, returns the feed's fill with the same dedup key, keeps the taker answer inside
   the other one, loses the fill once the window moves past it, and that `taker_only=false` adds maker fills for at
-  least one wallet (over the last 24 hours when the order's own window has none). Its result goes in the pull
-  request; the switch's default turns on only once it passes.
+  least one wallet (over the last 24 hours when the order's own window has none). It then matches those maker rows by
+  transaction against the market's taker feed (`makerSideAgreement`): on the same token the taker's side must be the
+  opposite, on the complementary token (a mint or a merge) the same, so a maker row's `side` is the wallet's own. It
+  passed twice on this item's pull request (five wallets each time; maker rows for one wallet, then for three; 13 maker
+  rows matched to their takers, all on the wallet's own side; a reread took about 0.4 seconds), so the switch is on
+  by default.
 - **Tests.** P13's five checks: case B gains its three small fills ($76,898 → $77,321) with its times unchanged and no
   alert rows; case A stores 17 maker fills ($1,840) uncounted and shows the line; answers that repeat rows add nothing
   twice; at most two rereads an order and six a round, and none with the switch off (orders identical to a run
   without rereads). Also: eight orders due to close in one round (six closed after their rereads, then two), a
   timeout at 45 seconds with the late answer ignored, the switch turned off while a close waits, a restart close, a
-  failed reread, another process's reread still running, the maker line on Telegram and Discord, and the shadow
-  readings with reread and maker rows.
+  failed reread, another process's reread still running, the maker line on Telegram and Discord, the shadow
+  readings with reread and maker rows, and the probe's side check.
 - Rollback: `{"rereadOnFire": false}` through the admin API: from the next round no reread starts, the queue is dropped
   and an answer in flight is not written. Orders already grown keep their reread fills, marked `source = 'reread'`.
   Nothing to migrate.
