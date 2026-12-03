@@ -299,7 +299,26 @@ wallet's average buy price), the hits the market expected at the alert-time pric
 many standard deviations it is (alerts on one outcome of one market count as one draw), and the return per dollar at
 the average price and at `price_at`; under 30 decided alerts a group gives none of these. A closing sentence on the
 current rule version says whether there is an excess and what that means for the stage-4 position layer. It changes no
-published number.
+published number. `engine.ts` (2026-12-03) is the order engine, running in shadow: it rides the alert loop, and
+`alertRound.ts` hands it the round's one fetch together with the per-fill rule, which reports every fill it records in
+`alerts` through the `onMatched` callback of `runAlertCycle`. While it is on (`order_engine` in `config`, `config.ts`)
+the fetch floor drops to the lower of the old floor and `floorUsd` ($2,000); the per-fill rule still filters at its
+threshold. Fills of one key merge in memory under `sessionize.ts`'s rules (side and price band as in the alert
+conditions, at least the lower of $2,000 and the threshold), and a session is written as an order once it holds a
+recorded fill, or once its small fills reach the threshold together and the wallet and market conditions pass; fills
+before the engine's start count toward totals but never trigger. The first order of a key opens a follow chain for
+`trackHours`, and later fills of the key are written as they arrive. An order closes 15 seconds past its gap or span
+and writes a `final` event. `store.ts` does every write in one immediate transaction (take over an open order that
+fits, `open_key` unique, `INSERT OR IGNORE` fills with totals grown only by inserted rows, closing re-checked against
+the stored times), so a restart and a second process never double count; on start, open orders and active chains
+load, and one already past its time closes with the reason `restart`. Nothing is sent and `push_state` stays empty.
+An engine error is only logged and never stops the per-fill rule or its `alert` heartbeat; the `orders` heartbeat
+beats on every completed round. `shadow.ts` gives the readings for the 合单引擎 card (`/api/admin/order-engine`)
+and gate A's second criterion: per UTC day the orders, new chains, all-small orders and fetch lag (fill time to the
+round that caught it), and the notice coverage, which replays each chain under the order rules (an opening notice in
+the root's trigger round, then `shouldNotifyAdd` with at least `followMinGapSec` between adds, timed by the caught
+rounds) and divides the dollars of recorded fills the notices included by the large and smart `alerts` rows of the
+same period (from `order_engine_since` in `config`), so it never exceeds 100%. It changes no published number.
 
 ### C. Smart-money pool and discovery
 
@@ -1706,7 +1725,7 @@ herd against the shared upstream budget.
 
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
-| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
+| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` (with the order engine on, at most `floorUsd`, $2,000) — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist; hand the same fills to the order engine (shadow, heartbeat `orders`). Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` and `order_fills` prune, and 🩺 self-check.                                                                                                       | `alert`            |
 | `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also settles split-buy tier crossings in `accum_alerts` (at most 200 markets a cycle from cached gamma metadata), runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
@@ -1817,6 +1836,12 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   `order_gap_through` in `config`. The trade window they come from reaches back 6 hours at most, so a lost day cannot
   be counted again. Calibration only: losing them restarts the 7 days gate A waits for, and changes no published
   number.
+- `orders`, `order_fills`, `order_chains`, `order_events`, `order_params` — the order engine's orders, their fills
+  (kept 90 days, pruned once a UTC day by the alert loop), the follow chains, the events every outlet will read once
+  order pushes are on, and the trigger snapshots they point to. The feed they come from is gone within the hour and
+  sub-threshold fills are stored nowhere else, so a lost order cannot be rebuilt. While the engine runs in shadow,
+  losing them empties the 合单引擎 card and restarts the 7 days of gate A's second criterion, and changes no
+  published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.

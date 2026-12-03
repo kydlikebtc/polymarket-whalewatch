@@ -21,6 +21,7 @@ import HoldingsValidationSection from "./HoldingsValidationSection";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
 import OrderCalibrationSection from "./OrderCalibrationSection";
+import OrderEngineSection from "./OrderEngineSection";
 import SeriesSection from "./SeriesSection";
 import StorageLedgerSection from "./StorageLedgerSection";
 import DiscordSection from "./DiscordSection";
@@ -256,7 +257,8 @@ export default function ManagePage() {
     selectTab(SECTION_TAB[id] ?? "lines");
     if (LINE_SUBS.some((x) => x.id === id)) selectLineSub(id as LineSub);
     if (PIPE_SUBS.some((x) => x.id === id)) selectPipeSub(id as PipeSub);
-    if (id === "rules") selectPipeSub("tg"); // 告警条件住在 🅐 里
+    // 告警条件和合单引擎住在 🅐 里
+    if (id === "rules" || id === "order-engine") selectPipeSub("tg");
     if (id === "bus" || id === "moves") selectLineSub("events"); // 旧 id 兼容
   };
 
@@ -514,6 +516,7 @@ export default function ManagePage() {
                 <>
                   <TgTargetsSection token={token} />
                   <AlertRulesSection token={token} />
+                  <OrderEngineSection token={token} />
                 </>
               )}
               {pipeSub === "keys" && <KeysSection token={token} />}

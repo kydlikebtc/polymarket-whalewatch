@@ -111,6 +111,10 @@ export const DICT_STATUS: Record<string, string> = {
   "每 60 秒": "every 60s",
   "X 上停止自动发帖(Telegram 与站内不受影响)":
     "Posting to X stops (Telegram and this site are unaffected)",
+  // 2026-12-03 拆单聚合 S10:合单引擎骑在提醒循环上,「每 4 秒」沿用上面那条。
+  合单引擎: "Order engine",
+  "成交不再归并成合单（影子运行中，推送不受影响）":
+    "Fills stop being merged into orders (shadow run; pushes are unaffected)",
 
   // 2026-10-30 UI 评审落地:宽限期内还没有心跳的循环不再显示「正常」
   // 「等待首轮」沿用 updown 分片的译文(同键同值,见 dict.test 第 4 条)

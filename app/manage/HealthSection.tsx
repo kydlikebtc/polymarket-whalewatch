@@ -5,6 +5,7 @@ import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { loopMeta } from "../loopMeta";
 import { StatCard, Tag } from "../ui";
 import { Dot, SectionHead } from "./bits";
+import { lagIsSlow, lagOverText, lagText } from "./orderEngineView";
 import { reconcileCardView } from "./reconcileView";
 import { agoText } from "./shared";
 
@@ -412,6 +413,40 @@ export default function HealthSection({
                       .join(" · ")}
                   </div>
                 )}
+              </>
+            )}
+          </StatCard>
+          {/* 合单引擎的抓取延迟(拆单聚合 S10):收单只在间隔之外等 15 秒,超过它的
+              成交多了就该加大宽限。「—」= 近 24 小时没有成交进合单,不是 0 秒。 */}
+          <StatCard label="合单 · 抓取延迟(近 24 小时)">
+            {ops.orderLag.n === 0 || ops.orderLag.p90 == null ? (
+              <>
+                <div
+                  className="kpi-value"
+                  style={{ color: "var(--ww-text-faint)" }}
+                >
+                  —
+                </div>
+                <div className="kpi-sub">近 24 小时没有成交进合单</div>
+              </>
+            ) : (
+              <>
+                {/* 超过 15 秒的占比过一成就染琥珀:宽限可能不够。 */}
+                <div
+                  className="kpi-value"
+                  style={
+                    lagIsSlow(ops.orderLag)
+                      ? { color: "var(--ww-warn)" }
+                      : undefined
+                  }
+                >
+                  {ops.orderLag.p90}
+                  <span className="muted" style={{ fontSize: "0.72em" }}>
+                    {" 秒(九成)"}
+                  </span>
+                </div>
+                <div className="kpi-sub">{lagText(ops.orderLag)}</div>
+                <div className="kpi-sub">{lagOverText(ops.orderLag)}</div>
               </>
             )}
           </StatCard>

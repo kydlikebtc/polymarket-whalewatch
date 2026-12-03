@@ -38,6 +38,10 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
+import { getOrderEngineConfig } from "../lib/orders/config";
+import { OrderEngine } from "../lib/orders/engine";
+import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
+import { maybePruneOrderFills } from "../lib/orders/store";
 import {
   backfillEvidenceMarketContext,
   collectFirehoseEvidence,
@@ -399,13 +403,30 @@ export function startAlertEngine(): void {
   // the old 1000-row depth instead of silently dropping the overflow.
   const POLL_PAGE_LIMIT = 250;
   const POLL_MAX_PAGES = 4; // 4 × 250 = the previous single-page depth
-  // `conditions` is read fresh each cycle, so fetchTrades must take the floor as
-  // an argument rather than closing over a startup value.
-  const fetchTrades = (minUsd: number) =>
-    getLargeTrades(Math.min(minUsd, SAFE_FLOOR), POLL_PAGE_LIMIT, {
+  // 合单引擎（拆单聚合 S10）：骑在这条循环上，和逐笔规则共用每一轮的那一次抓取
+  // （lib/orders/alertRound.ts）。进程启动时它开着，回看起点往前放 maxSpanSec：重启丢了内存里的
+  // 候选会话，靠第一轮重新吃这段成交补回合计（早于起算时刻的只计入合计，不触发）；逐笔规则照旧
+  // 把这段当回补窗口之前的旧账标成已见，不会提醒。关着启动时抓取和改动前完全一样。
+  const orderEngine = new OrderEngine({
+    db,
+    getSmart: (wallets) => getSmartTags(db, wallets),
+    getAges,
+    getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
+  });
+  const orderCfgAtStart = getOrderEngineConfig(db);
+  const orderLookbackSec = orderCfgAtStart.enabled
+    ? orderCfgAtStart.maxSpanSec
+    : 0;
+  let orderEngineStartedOnce = false;
+  // The floor is computed per cycle (conditions and the order engine's config
+  // are read fresh each cycle), so fetchTrades takes it as an argument rather
+  // than closing over a startup value.
+  const fetchTrades = (floorUsd: number) =>
+    getLargeTrades(floorUsd, POLL_PAGE_LIMIT, {
       // Stop paginating at the startup backfill boundary — deeper rows are
-      // pre-window backlog runAlertCycle would drop anyway.
-      sinceSec: minTimestamp,
+      // pre-window backlog runAlertCycle would drop anyway (with the order
+      // engine on at startup, maxSpanSec further back: see above).
+      sinceSec: minTimestamp - orderLookbackSec,
       maxPages: POLL_MAX_PAGES,
       // Batched seen probe, one indexed IN(...) query per full page (the
       // all-time feed always fills page 0, so this runs ~once per cycle —
@@ -484,6 +505,15 @@ export function startAlertEngine(): void {
       // pays for it. 7d retention dwarfs every fetch window (see
       // maybePruneSeen), so this can never resurrect a duplicate alert.
       maybePruneSeen(db);
+      // 合单成交明细（order_fills）留 90 天，同一个每天一次的清理槽；合单、链和事件一直留。
+      try {
+        const removed = maybePruneOrderFills(db, Math.floor(Date.now() / 1000));
+        if (removed != null && removed > 0) {
+          console.log(`[orders] daily prune: removed ${removed} order fill(s) older than 90d`);
+        }
+      } catch (e) {
+        console.error("[orders] order_fills prune failed:", e);
+      }
 
       // 用户体系的两张短命表(2026-09-15)。挂在这里而不是新起一个循环:
       // 单容器单进程是部署硬约束,新增常驻逻辑一律做成既有循环的一部分。
@@ -506,17 +536,57 @@ export function startAlertEngine(): void {
       }
 
       const conditions = getAlertConditions(db);
-      const fired = await runAlertCycle({
-        db,
-        fetchTrades: () => fetchTrades(conditions.minUsd),
+      const orderConfig = getOrderEngineConfig(db);
+      // One fetch per cycle, handed to both the per-fill rule and the order
+      // engine (lib/orders/alertRound.ts). Neither side's failure leaks into
+      // the other: a throwing alert cycle still lets the engine finish with
+      // what was fetched, and an engine error is only logged here.
+      const round = await runAlertRound({
+        engine: orderEngine,
         conditions,
-        getAges,
-        getSmart: (wallets) => getSmartTags(db, wallets),
-        getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
-        send: sendLarge,
-        minTimestamp,
-        publicUrl: cfg.publicUrl,
+        orderConfig,
+        baseFloorUsd: Math.min(conditions.minUsd, SAFE_FLOOR),
+        fetchTrades,
+        runAlert: ({ fetchTrades: fetchOnce, onMatched }) =>
+          runAlertCycle({
+            db,
+            fetchTrades: fetchOnce,
+            conditions,
+            getAges,
+            getSmart: (wallets) => getSmartTags(db, wallets),
+            getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
+            send: sendLarge,
+            minTimestamp,
+            publicUrl: cfg.publicUrl,
+            onMatched,
+          }),
+        nowSec: Math.floor(Date.now() / 1000),
+        // 进程启动时就开着：起算时刻是逐笔规则的回补起点，回看 maxSpanSec；中途才打开的从
+        // 打开那一刻算，不回看。
+        startAt: () => {
+          const first = !orderEngineStartedOnce && orderLookbackSec > 0;
+          orderEngineStartedOnce = true;
+          return first
+            ? { startTs: minTimestamp, lookbackSec: orderLookbackSec }
+            : { startTs: Math.floor(Date.now() / 1000), lookbackSec: 0 };
+        },
       });
+      // 合单引擎这一轮：出错只记日志；关着的轮次也打心跳（这一步跑完了，只是什么都不做），
+      // 抓取失败、引擎没跑的那一轮不打（roundBeats）。
+      if (round.orders.status === "error") {
+        console.error("[orders] round error", round.orders.error);
+      } else if (round.orders.status === "ok") {
+        const r = round.orders.result;
+        if (r.created > 0 || r.closed > 0 || r.anchored > 0) {
+          console.log(
+            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.dropped} candidate(s) dropped`,
+          );
+        }
+      }
+      if (roundBeats(round).orders) beat(db, "orders");
+      // 逐笔规则抛错的那一轮照旧往外抛，不打 alert 心跳（和改动前一样）。
+      if (!round.alert.ok) throw round.alert.error;
+      const fired = round.alert.fired;
       if (fired > 0) console.log(`[engine] cycle fired ${fired} alert(s)`);
       // Liveness: beat AFTER a successful cycle (a beat means "this loop
       // completed", not "this loop was scheduled"), then the day-gated

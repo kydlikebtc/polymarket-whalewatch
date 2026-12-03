@@ -1,0 +1,139 @@
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+
+// 合单引擎的设置和状态卡：真库（临时文件），零上游，fetch 被换成一碰就报错的桩。
+const saved = {
+  dashDb: process.env.DASH_DB,
+  publicReadonly: process.env.PUBLIC_READONLY,
+  adminToken: process.env.ADMIN_TOKEN,
+};
+const dir = mkdtempSync(join(tmpdir(), "order-engine-admin-"));
+process.env.DASH_DB = join(dir, "test.sqlite");
+process.env.PUBLIC_READONLY = "1";
+process.env.ADMIN_TOKEN = "test-admin-secret";
+const upstream = vi.fn(() => {
+  throw new Error("合单引擎的设置和读数不该调上游");
+});
+vi.stubGlobal("fetch", upstream);
+afterAll(() => {
+  vi.unstubAllGlobals();
+  rmSync(dir, { recursive: true, force: true });
+  process.env.DASH_DB = saved.dashDb;
+  process.env.PUBLIC_READONLY = saved.publicReadonly;
+  process.env.ADMIN_TOKEN = saved.adminToken;
+});
+
+const { GET, POST } = await import("./route");
+const { openDb } = await import("../../../../lib/db");
+const { ORDER_ENGINE_KEY, ORDER_ENGINE_SINCE_KEY } =
+  await import("../../../../lib/orders/config");
+
+const ADMIN = { "x-admin-token": "test-admin-secret" };
+const URL_ = "http://x/api/admin/order-engine";
+const post = (body: unknown, headers: Record<string, string> = ADMIN) =>
+  POST(
+    new Request(URL_, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+const configRow = (key: string) => {
+  const db = openDb(process.env.DASH_DB as string);
+  try {
+    return (
+      db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
+        | { value: string }
+        | undefined
+    )?.value;
+  } finally {
+    db.close();
+  }
+};
+
+describe("/api/admin/order-engine", () => {
+  it("没有令牌 401；空库给默认配置和一份空的状态卡", async () => {
+    expect((await GET(new Request(URL_))).status).toBe(401);
+    expect((await post({ enabled: false }, {})).status).toBe(401);
+    const res = await GET(new Request(URL_, { headers: ADMIN }));
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.config).toEqual(j.defaults);
+    expect(j.config).toMatchObject({
+      enabled: true,
+      push: "off",
+      gapSec: 120,
+      maxSpanSec: 600,
+      floorUsd: 2000,
+    });
+    expect(j.limits.gapSec).toEqual([10, 600]);
+    expect(j.status.since).toBeNull();
+    expect(j.status.days).toHaveLength(8);
+    expect(j.status.live).toEqual({ openOrders: 0, activeChains: 0 });
+    expect(j.status.gate).toMatchObject({
+      window: "empty",
+      verdict: "insufficient",
+    });
+    expect(j.status.lag24h.n).toBe(0);
+  });
+
+  it("越界、类型不对、多余字段、最长时长短于间隔：400，什么都不写", async () => {
+    for (const bad of [
+      { gapSec: 5 },
+      { floorUsd: 2000.5 },
+      { enabled: "no" },
+      { push: "on" },
+      { gapSec: 300, maxSpanSec: 200 },
+    ]) {
+      const res = await post(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+      expect((await res.json()).error).toBeTruthy();
+    }
+    expect(configRow(ORDER_ENGINE_KEY)).toBeUndefined();
+  });
+
+  it("保存：只改给了的几项，其余原样；关掉时删掉影子期起点，再打开写成那一刻；没碰上游", async () => {
+    const db = openDb(process.env.DASH_DB as string);
+    db.prepare("INSERT INTO config (key, value) VALUES (?, ?)").run(
+      ORDER_ENGINE_SINCE_KEY,
+      "1000",
+    );
+    db.close();
+    const res = await post({ gapSec: 90, floorUsd: 5000 });
+    expect(res.status).toBe(200);
+    const j = await res.json();
+    expect(j.config).toMatchObject({
+      enabled: true,
+      gapSec: 90,
+      maxSpanSec: 600,
+      floorUsd: 5000,
+      trackHours: 24,
+    });
+    expect(JSON.parse(configRow(ORDER_ENGINE_KEY) as string).gapSec).toBe(90);
+    expect(configRow(ORDER_ENGINE_SINCE_KEY)).toBe("1000");
+
+    const off = await (await post({ enabled: false })).json();
+    expect(off.config.enabled).toBe(false);
+    expect(off.config.gapSec).toBe(90);
+    expect(off.status.since).toBeNull();
+    expect(configRow(ORDER_ENGINE_SINCE_KEY)).toBeUndefined();
+
+    const before = Math.floor(Date.now() / 1000);
+    const on = await (await post({ enabled: true })).json();
+    expect(on.status.since).toBeGreaterThanOrEqual(before);
+    const hist = (() => {
+      const d = openDb(process.env.DASH_DB as string);
+      try {
+        return d
+          .prepare("SELECT COUNT(*) AS n FROM config_history WHERE key = ?")
+          .get(ORDER_ENGINE_KEY) as { n: number };
+      } finally {
+        d.close();
+      }
+    })();
+    expect(hist.n).toBe(3);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});

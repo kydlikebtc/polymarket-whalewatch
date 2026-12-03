@@ -1,0 +1,124 @@
+import type { AlertConditions } from "../alertConditions";
+import type { Trade } from "../types";
+import { orderFetchFloor, type OrderEngineConfig } from "./config";
+import type { OrderEngine, OrderRoundResult } from "./engine";
+
+// 提醒循环的一轮（拆单聚合 S10 起）：只抓一次成交，同时交给逐笔规则和合单引擎。
+//
+// - 抓取下限：引擎开着时取现有下限和 floorUsd 里较小的一个；关着时和改动前一样。逐笔规则自己在
+//   内存里按 minUsd 筛，行为不变。
+// - 逐笔规则这一轮抛错（抓取之后），引擎照样用已经抓到的成交跑完自己这一轮；抓取本身失败时两边
+//   都没有成交，引擎这一轮不跑。提醒条件整个关掉时逐笔规则不抓取（和改动前一样），引擎用空的
+//   一轮收掉该收的单。
+// - 引擎出错只回报给调用方记日志，不影响逐笔规则的结果和它的心跳。
+// 心跳由调用方打（worker/embeddedEngine.ts 里的 beat 调用是循环登记表的判据）。
+
+export interface AlertRoundInput {
+  engine: OrderEngine;
+  conditions: AlertConditions;
+  orderConfig: OrderEngineConfig;
+  /** 引擎之外的现有下限（今天是 min(minUsd, 10,000)）。 */
+  baseFloorUsd: number;
+  /** 按下限抓一次成交。 */
+  fetchTrades: (floorUsd: number) => Promise<Trade[]>;
+  /** 跑逐笔规则：拿到只抓一次的抓取函数和锚点回调（引擎没在跑时是 undefined）。 */
+  runAlert: (io: {
+    fetchTrades: () => Promise<Trade[]>;
+    onMatched?: (t: Trade) => void;
+  }) => Promise<number>;
+  nowSec: number;
+  /** 引擎这一轮之前要先启动时的起算时刻和回看秒数（由调用方按「进程启动时开着」还是「中途打开」给）。 */
+  startAt: () => { startTs: number; lookbackSec: number };
+}
+
+export type AlertRoundOrders =
+  /** 引擎关着：这一轮什么都不读不写。 */
+  | { status: "disabled" }
+  /** 抓取失败，没有成交可吃，引擎这一轮不跑。 */
+  | { status: "no-fetch" }
+  | { status: "ok"; result: OrderRoundResult }
+  | { status: "error"; error: unknown };
+
+export interface AlertRoundResult {
+  alert: { ok: true; fired: number } | { ok: false; error: unknown };
+  orders: AlertRoundOrders;
+  /** 这一轮实际用的抓取下限；没抓是 null。 */
+  floorUsd: number | null;
+  /** 抓到几行；没抓或抓取失败是 null。 */
+  fetched: number | null;
+}
+
+export async function runAlertRound(
+  input: AlertRoundInput,
+): Promise<AlertRoundResult> {
+  const { engine, conditions, orderConfig, nowSec } = input;
+  if (orderConfig.enabled && !engine.running) {
+    const { startTs, lookbackSec } = input.startAt();
+    engine.start(startTs, lookbackSec, nowSec);
+  } else if (!orderConfig.enabled && engine.running) {
+    engine.stop();
+  }
+
+  const floorUsd = orderFetchFloor(input.baseFloorUsd, orderConfig);
+  // 抓取在逐笔规则里面发生；结果放进这个盒子，引擎从这里拿。
+  const box: { trades: Trade[] | null; floorUsd: number | null } = {
+    trades: null,
+    floorUsd: null,
+  };
+  const fetchOnce = async () => {
+    box.floorUsd = floorUsd;
+    const trades = await input.fetchTrades(floorUsd);
+    box.trades = trades;
+    return trades;
+  };
+
+  let alert: AlertRoundResult["alert"];
+  try {
+    const fired = await input.runAlert({
+      fetchTrades: fetchOnce,
+      onMatched: engine.running ? engine.noteMatched : undefined,
+    });
+    alert = { ok: true, fired };
+  } catch (error) {
+    alert = { ok: false, error };
+  }
+
+  let orders: AlertRoundOrders;
+  const trades: readonly Trade[] | null =
+    box.trades ?? (conditions.enabled ? null : []);
+  if (!engine.running) orders = { status: "disabled" };
+  else if (trades == null) orders = { status: "no-fetch" };
+  else {
+    try {
+      const result = await engine.runRound({
+        trades,
+        conditions,
+        config: orderConfig,
+        nowSec,
+      });
+      orders = { status: "ok", result };
+    } catch (error) {
+      orders = { status: "error", error };
+    }
+  }
+  return {
+    alert,
+    orders,
+    floorUsd: box.floorUsd,
+    fetched: box.trades == null ? null : box.trades.length,
+  };
+}
+
+/**
+ * 这一轮该打哪几个心跳。alert：逐笔规则这一轮没抛错（和改动前一样，抛错的那一轮不打）。
+ * orders：引擎这一步跑完了，包括配置里关掉、什么都不做的轮次；抓取失败没跑、或者出错的不打。
+ */
+export function roundBeats(round: AlertRoundResult): {
+  alert: boolean;
+  orders: boolean;
+} {
+  return {
+    alert: round.alert.ok,
+    orders: round.orders.status === "ok" || round.orders.status === "disabled",
+  };
+}
