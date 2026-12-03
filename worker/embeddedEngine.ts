@@ -3,7 +3,7 @@
 import { spawn } from "child_process";
 import { parseConfig } from "../lib/config";
 import { openDb, type DB } from "../lib/db";
-import { getLargeTrades, getTradesWindowDeep } from "../lib/polymarket";
+import { getLargeTrades, getTradesWindowDeep, getWalletTrades } from "../lib/polymarket";
 import { maybePruneSeen, seenKeySet } from "../lib/seen";
 import { pruneLoginCodes } from "../lib/linkCodes";
 import { pruneSessions } from "../lib/sessions";
@@ -42,6 +42,7 @@ import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
+import { rereadVia } from "../lib/orders/reread";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
 import { maybePruneOrderFills, maybePruneOrderMessages } from "../lib/orders/store";
@@ -409,12 +410,15 @@ export function startAlertEngine(): void {
   // 合单引擎（拆单聚合 S10）：骑在这条循环上，和逐笔规则共用每一轮的那一次抓取
   // （lib/orders/alertRound.ts）。进程启动时它开着，回看起点往前放 maxSpanSec：重启丢了内存里的
   // 候选会话，靠第一轮重新吃这段成交补回合计（早于起算时刻的只计入合计，不触发）；逐笔规则照旧
-  // 把这段当回补窗口之前的旧账标成已见，不会提醒。关着启动时抓取和改动前完全一样。
+  // 把这段当回补窗口之前的旧账标成已见，不会提醒。关着启动时抓取和改动前完全一样。点名补读（S15）：
+  // 新落库的合单在触发和收单时按钱包、时间窗再读一次 /v2/trades（连挂单的一次、只要吃单的一次），
+  // 每轮最多开始 6 次，读在后台、之后一轮落库；开关是配置里的 rereadOnFire。
   const orderEngine = new OrderEngine({
     db,
     getSmart: (wallets) => getSmartTags(db, wallets),
     getAges,
     getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
+    rereadTrades: rereadVia(getWalletTrades),
   });
   // 合单推送（拆单聚合 S11）的 Telegram 投递：推送开着时引擎写正式模式的事件，这里每轮发根消息、
   // 原地编辑（lib/orders/delivery.ts）。发送器每轮重新取（目标在管理页改完下一轮生效）；发送记
@@ -625,9 +629,9 @@ export function startAlertEngine(): void {
         console.error("[orders] round error", round.orders.error);
       } else if (round.orders.status === "ok") {
         const r = round.orders.result;
-        if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0 || r.adds > 0 || r.exits > 0) {
+        if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0 || r.adds > 0 || r.exits > 0 || r.rereads > 0 || r.rereadsDone > 0) {
           console.log(
-            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s), ${r.flips} flip(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.adds} add(s), ${r.exits} exit(s) (${r.closedOut} closed out), ${r.dropped} candidate(s) dropped, ${r.switched} chain(s) ended by the push switch`,
+            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s), ${r.flips} flip(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.adds} add(s), ${r.exits} exit(s) (${r.closedOut} closed out), ${r.dropped} candidate(s) dropped, ${r.switched} chain(s) ended by the push switch; rereads ${r.rereads} started, ${r.rereadsDone} done (${r.rereadsFailed} failed), ${r.rereadFills} small fill(s) $${Math.round(r.rereadUsd)} counted, ${r.makerFills} maker fill(s) $${Math.round(r.makerUsd)} not counted, ${r.closeWaiting} close(s) waiting`,
           );
         }
       }

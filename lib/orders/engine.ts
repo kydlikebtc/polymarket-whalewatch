@@ -11,6 +11,12 @@ import {
   type OrderEngineConfig,
 } from "./config";
 import { followChain, pendingFollowRoots } from "./follow";
+import {
+  OrderRereads,
+  type OrderRereadsOptions,
+  type RereadSettled,
+  type RereadTrades,
+} from "./reread";
 import { ORDER_CLOSE_GRACE_SEC } from "./replay";
 import { orderKey } from "./sessionize";
 import {
@@ -60,6 +66,12 @@ import {
 //
 // 起算时刻：进程启动时引擎已开着的，是逐笔规则的回补起点；运行中才打开的，是打开的那一刻。
 // 早于起算时刻的成交只计入合计，不触发。
+//
+// 点名补读（S15，./reread.ts，开关 rereadOnFire）：新落库的合单（买入链上的卖出合单除外）在这一轮
+// 的最后开始读触发时的那一次；该收单的合单先不收，等收单那一次读完（或者失败、超时）再收。读在
+// 后台，结果在之后某一轮的开头落库：抓取下限以下的吃单成交计入合计，挂单成交落库不计入；有新成交
+// 写进去的链再判一次跟进。每轮最多开始 6 次，超出的顺延。开关关着、或者没给 rereadTrades 时，和
+// 改动前完全一样。
 
 /** 去重集合里的键留到成交时间之后多久；更早的成交不再吃进。 */
 export const ORDER_DEDUP_HOLD_SEC = 30 * 60;
@@ -74,6 +86,13 @@ export interface OrderEngineDeps {
   getMarketMeta?: (
     conditionIds: string[],
   ) => Promise<Record<string, MarketMeta>>;
+  /**
+   * 点名补读（S15）按钱包和时间窗读一次（worker 传 rereadVia(getWalletTrades)）。不给就不补读，
+   * rereadOnFire 开着也一样。
+   */
+  rereadTrades?: RereadTrades;
+  /** 补读的预算和时限（测试改小），默认每轮 6 次、45 秒放弃。 */
+  rereadOptions?: OrderRereadsOptions;
 }
 
 export interface OrderRoundInput {
@@ -105,6 +124,18 @@ export interface OrderRoundResult {
   flips: number;
   /** 清仓之后结束的链。 */
   closedOut: number;
+  /** 点名补读（S15）：这一轮开始读的次数，读完的次数（含失败、超时）和其中失败、超时的。 */
+  rereads: number;
+  rereadsDone: number;
+  rereadsFailed: number;
+  /** 补读写进去、计入合计的小单：笔数、金额。 */
+  rereadFills: number;
+  rereadUsd: number;
+  /** 补读写进去、不计入的挂单成交：笔数、金额。 */
+  makerFills: number;
+  makerUsd: number;
+  /** 该收单、还在等收单那一次补读的合单。 */
+  closeWaiting: number;
 }
 
 interface Candidate {
@@ -129,7 +160,25 @@ const emptyResult = (): OrderRoundResult => ({
   exits: 0,
   flips: 0,
   closedOut: 0,
+  rereads: 0,
+  rereadsDone: 0,
+  rereadsFailed: 0,
+  rereadFills: 0,
+  rereadUsd: 0,
+  makerFills: 0,
+  makerUsd: 0,
+  closeWaiting: 0,
 });
+
+// 补读落库的结果加进这一轮的计数。
+function addSettled(out: OrderRoundResult, r: RereadSettled): void {
+  out.rereadsDone += r.done;
+  out.rereadsFailed += r.failed;
+  out.rereadFills += r.added;
+  out.rereadUsd += r.addedUsd;
+  out.makerFills += r.maker;
+  out.makerUsd += r.makerUsd;
+}
 
 function toFill(
   t: Trade,
@@ -179,10 +228,15 @@ export class OrderEngine {
   private restartIds = new Set<number>();
   /** 上一次按哪种模式（shadow / live）清过另一种模式的活跃链；启动后还没清过是 null。 */
   private sweptMode: OrderMode | null = null;
+  /** 点名补读（S15）；没给 rereadTrades 是 null。 */
+  private readonly rereads: OrderRereads | null;
 
   constructor(deps: OrderEngineDeps) {
     this.db = deps.db;
     this.deps = deps;
+    this.rereads = deps.rereadTrades
+      ? new OrderRereads(deps.db, deps.rereadTrades, deps.rereadOptions)
+      : null;
   }
 
   get running(): boolean {
@@ -228,6 +282,7 @@ export class OrderEngine {
     this.anchors.clear();
     this.restartIds = new Set();
     this.sweptMode = null;
+    this.rereads?.clear();
   }
 
   private caughtAt(t: Trade, nowSec: number): number | null {
@@ -292,6 +347,19 @@ export class OrderEngine {
     /** 这一轮有新成交、新锚点的链（第 3 步之后判跟进）。 */
     const touched = new Set<number>();
 
+    // 0. 点名补读（S15）：开关关着就把排着的、在读的都丢掉；开着时先把读回来的落库，写进了新成交的
+    // 链和这一轮有新成交的链一样再判跟进。
+    const rereads = config.rereadOnFire ? this.rereads : null;
+    if (!rereads) this.rereads?.clear(nowSec);
+    const settle = (): Set<number> => {
+      if (!rereads) return new Set();
+      const r = rereads.settle(nowSec);
+      addSettled(out, r);
+      for (const rootId of r.roots) touched.add(rootId);
+      return r.roots;
+    };
+    settle();
+
     // 落库一组成交（触发、挂链、晚到的锚点），登记成内存里还开着的合单。chainOnly：只往活跃的链上挂。
     const persist = (
       fills: EngineFill[],
@@ -314,8 +382,10 @@ export class OrderEngine {
         ruleVersion: ORDER_RULE_VERSION,
       });
       if (!res) return false;
-      if (res.created) out.created++;
-      else out.appended += res.inserted;
+      if (res.created) {
+        out.created++;
+        rereads?.queueFire(res.order.id);
+      } else out.appended += res.inserted;
       if (res.opened) out.opened++;
       if (res.flipOf != null) out.flips++;
       if (res.chain) this.chains.set(res.chain.key, res.chain);
@@ -602,20 +672,38 @@ export class OrderEngine {
       follow(rootId);
     }
 
-    // 4. 收单；静默超时的候选会话丢弃。收了单的链再判一次跟进（压着的加码在收单时补发）。
+    // 4. 收单；静默超时的候选会话丢弃。收了单的链再判一次跟进（压着的加码在收单时补发）。补读开着
+    // 时，收单那一次还没读完的先不收（重启后第一轮该按 restart 收的，下一轮照样记 restart）；收单
+    // 之前再落一次读回来的。
+    const lateRoots = settle();
+    const holding = new Set<number>();
     for (const list of [...this.open.values()]) {
       for (const o of [...list]) {
-        if (timedOut(o) != null) closeWith(o, timedOut);
+        if (timedOut(o) == null) continue;
+        if (
+          rereads &&
+          o.key !== exitOrderKey(o.rootId) &&
+          !rereads.mayClose(o.id, nowSec)
+        ) {
+          holding.add(o.id);
+          continue;
+        }
+        closeWith(o, timedOut);
       }
     }
-    for (const rootId of closedRoots) follow(rootId);
+    for (const rootId of new Set([...closedRoots, ...lateRoots])) {
+      follow(rootId);
+    }
     for (const [k, list] of this.candidates) {
       const keep = list.filter((s) => nowSec - s.lastTs < quietSec);
       out.dropped += list.length - keep.length;
       if (keep.length === 0) this.candidates.delete(k);
       else this.candidates.set(k, keep);
     }
-    this.restartIds = new Set();
+    this.restartIds = new Set(
+      [...this.restartIds].filter((id) => holding.has(id)),
+    );
+    out.closeWaiting = holding.size;
 
     // 5. 到期的链、过了时限的去重键。
     for (const [k, c] of this.chains) {
@@ -627,6 +715,16 @@ export class OrderEngine {
     );
     for (const [k, ts] of this.seen) {
       if (ts < holdFrom) this.seen.delete(k);
+    }
+
+    // 6. 点名补读：按预算开始读，收单的先，触发时的后（./reread.ts）。
+    if (rereads) {
+      out.rereads = rereads.startDue(nowSec, {
+        floorUsd,
+        minPrice,
+        maxPrice,
+        gapSec: gap,
+      });
     }
     return out;
   }

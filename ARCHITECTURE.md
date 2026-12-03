@@ -123,6 +123,11 @@ settlement reads gamma's `outcomePrices[outcomeIndex]`, the reverse controls fli
 by condition and outcome — so `parseTradeRows` skips them (`isUnlabeledTrade`) and logs the skip at most every
 ten minutes. The dossier drops the same trades from `/v2/activity`, where they carry `is_combo: true`.
 
+`getWalletTrades` (2026-12-03) reads one wallet's fills rather than the feed: `user` with `start` and `end` (the bare
+feed ignores both), `condition` and `side` when given, and `taker_only=false` to add the wallet's own maker fills.
+Rows carry no maker flag, so the order engine's reread asks twice and takes the difference. It sends no CASH floor,
+reads 500-row pages, two at most (`truncated` past that), and throws on any page that fails.
+
 The wallet routes moved with it: `/activity` → `/v2/activity`, `/positions` and `/closed-positions` →
 `/v2/positions` (status `OPEN`, the default superset that still holds resolved-but-unredeemed rows, and
 `CLOSED`), `/traded` → `/v2/user-stats` (`data.trades`). `dataApiV2.ts` is their shared plumbing:
@@ -382,6 +387,21 @@ shows the line at its next edit; a closed order or a static root gets one silent
 closing edits and reads the book as a closing edit does, without an `order_quotes` row. A row that lands while the
 opening is being sent hands the chain back without a lookup; a row older than 24 hours is shown and refreshed without an
 edit, unless it gave no record line. A failed lookup is not retried. No row means no line, never 「未知」.
+`reread.ts` (2026-12-03, S15) rereads orders by wallet. The feed carries taker fills at or above the fetch floor only,
+so each new order (not a buy chain's `exit` orders) is read again from `/v2/trades` with `getWalletTrades`, for its
+first fill to its last fill plus `gapSec`: once when it is written (`fire`) and once when it is due to close (`close`),
+each a pair of requests, `taker_only=false` first and then the taker-only default. Taker rows under the floor, inside
+the alert price band, join the order as `source = 'reread'` fills (`appendRereadFills` in `store.ts`: totals, average
+and price range grow; first and last times, anchors and `alerts` do not); rows in the first answer and not the second
+are the wallet's own maker fills, stored with `counted = 0` and shown as 「另有挂单成交 $X，未计入」 (`makerFillsText`, which
+also lets a one-fill root be edited). `OrderRereads` keeps the queue in memory and one `order_rereads` row per reread
+(the claim, its status `running`, `ok`, `error`, `timeout` or `dropped`, and what it added). The engine writes answers
+at the start of a round and again before closing, holds an order due to close until its close reread is back (45
+seconds at most, `mayClose`; closes by the push switch or a close-out do not wait), judges a chain that gained fills
+for an add, and at the end of the round starts at most 6, close rereads first, never more than 6 in flight.
+`rereadOnFire` switches it; off, nothing is requested and the queue is dropped. A saved config holds every key at the
+default of when it was saved, so `normalizeOrderEngineConfig` reads `rereadOnFire` only when `rereadSet` says the
+admin API set it. The shadow coverage replays counted fills only, and the capture lag feed fills only.
 
 ### C. Smart-money pool and discovery
 
@@ -1904,7 +1924,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   be counted again. Calibration only: losing them restarts the 7 days gate A waits for, and changes no published
   number.
 - `orders`, `order_fills`, `order_chains`, `order_events`, `order_params` — the order engine's orders, their fills
-  (kept 90 days, pruned once a UTC day by the alert loop), the follow chains, the events every outlet will read once
+  (kept 90 days, pruned once a UTC day by the alert loop; `source` says whether the feed or a reread brought a fill,
+  `counted = 0` marks a maker fill kept out of the totals), the follow chains, the events every outlet will read once
   order pushes are on, and the trigger snapshots they point to. The feed they come from is gone within the hour and
   sub-threshold fills are stored nowhere else, so a lost order cannot be rebuilt. While the engine runs in shadow,
   losing them empties the 合单引擎 card and restarts the 7 days of gate A's second criterion, and changes no
@@ -1919,6 +1940,11 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   已跑远 flag; prices are null when a side was empty or the read failed. Kept for good: a past book cannot be read
   again, and the followability statistics planned later (S26) read it. Losing it changes no message already sent
   and no published number.
+- `order_rereads` — one row per reread of an order by wallet (S15: `fire` when the order is written, `close` when it
+  is due to close), with its window, status, the rows each answer had, and the fills and dollars it added and stored
+  as maker fills; kept 90 days like `order_fills`, pruned once a UTC day by the alert loop. It is the claim that keeps
+  two processes from reading one order twice, and the record of what the reads added. Losing it changes no order
+  (the fills it added stay in `order_fills` as `source = 'reread'`) and no published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.

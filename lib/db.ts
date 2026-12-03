@@ -1169,6 +1169,12 @@ export function openDb(path = "data.sqlite") {
   //   (每条发出的首发一行)、final(收单时的定稿编辑)、follow(加码、撤退、清仓的回复);
   //   status 是 ok、timeout、error,或者 pending(首发之后排着等后台读)、expired(排了 5 分钟
   //   没轮到)。读不到时价格列留空,不写 0。(event_id, kind) 唯一。永久。
+  // - order_rereads(S15):合单的点名补读,一张合单最多两行,kind 是 fire(触发时)或 close(收单
+  //   时),(order_id, kind) 是主键,两个进程抢同一次补读时兜底。status 是 running(读着)、ok、
+  //   error、timeout(45 秒没回来)、dropped(开关关掉时还没落库的);start_ts、end_ts 是读的时间窗
+  //   (首笔到末笔之后一个合并间隔);added、added_usd 是计入合计的小单,maker、maker_usd 是落库
+  //   但不计入的挂单成交;truncated 是上游的页数用完了还有(这时不写挂单成交)。补读写进 order_fills
+  //   的行 source 是 reread,挂单成交 taker 和 counted 都是 0。留 90 天,和 order_fills 一起清。
   // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字;合单推送打开后才写 order_messages
   // 和 order_quotes。
   db.exec(`
@@ -1196,6 +1202,8 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_order_quotes_root ON order_quotes(root_id);
     CREATE INDEX IF NOT EXISTS idx_order_quotes_kind ON order_quotes(kind, at);
     CREATE INDEX IF NOT EXISTS idx_order_quotes_pending ON order_quotes(id) WHERE status = 'pending';
+    CREATE TABLE IF NOT EXISTS order_rereads (order_id INTEGER NOT NULL, kind TEXT NOT NULL, root_id INTEGER NOT NULL, status TEXT NOT NULL, at INTEGER NOT NULL, done_at INTEGER, start_ts INTEGER NOT NULL, end_ts INTEGER NOT NULL, taker_rows INTEGER, all_rows INTEGER, added INTEGER NOT NULL DEFAULT 0, added_usd REAL NOT NULL DEFAULT 0, maker INTEGER NOT NULL DEFAULT 0, maker_usd REAL NOT NULL DEFAULT 0, truncated INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (order_id, kind));
+    CREATE INDEX IF NOT EXISTS idx_order_rereads_at ON order_rereads(at);
   `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条

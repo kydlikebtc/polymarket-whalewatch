@@ -27,6 +27,7 @@ import {
 import { OrderEngine } from "./engine";
 import { CASE_TAKER_FEED } from "./fixtures/cases";
 import { fakeWallet } from "./fixtures/dec03";
+import type { OrderChainView } from "./format";
 
 // 合单消息在 Discord 频道路由里（拆单聚合 S11）：验收 7（同一条链在同一个频道里更新同一条消息；
 // 有延迟的路由拿到的是投递时的数字）和验收 8 的 Discord 一半（推送关着时逐笔事件和改动前一样）。
@@ -564,6 +565,80 @@ describe("Discord 客户端：回复引用和原地编辑", () => {
       "**Market**",
       "3 笔 · 3 分 5 秒 · 已收单 · 每笔都低于 $10K",
     ]);
+  });
+
+  it("点名补读的挂单成交（S15）：状态行之后、「已卖出」之前一行；单笔的在标题下面", async () => {
+    const { composeDiscordOrder } = await import("../discordMessages");
+    const fills = [
+      { size: 18_090.09, price: 0.57 },
+      { size: 241_441.19, price: 0.57 },
+    ];
+    const multi: OrderChainView = {
+      rootId: 1,
+      rev: 4,
+      wallet: W05,
+      asset: "1",
+      side: "BUY",
+      conditionId: "0xc",
+      outcome: "Knicks",
+      outcomeIndex: 0,
+      title: "Market",
+      slug: "s",
+      eventSlug: "e",
+      orders: 1,
+      fills: 2,
+      usd: 147_932.83,
+      shares: 259_531.28,
+      firstTs: A0,
+      lastTs: A0,
+      first: { ts: A0, size: fills[0].size, price: 0.57, tx: "0x1" },
+      open: false,
+      smallOnly: false,
+      fillList: fills,
+      exitUsd: 80_000,
+      exitShares: 129_765.64,
+      flip: null,
+      makerUsd: 1_840.44,
+    };
+    const ctx = {
+      emittedAt: A0 + 6,
+      publicUrl: "https://example.com",
+      url: null,
+    };
+    expect(
+      composeDiscordOrder(multi, { minUsd: 10_000 }, ctx)
+        .split("\n")
+        .slice(2, 5),
+    ).toEqual([
+      "2 笔 · 同一秒 · 已收单",
+      "另有挂单成交 $1.8K，未计入",
+      "已卖出 50%",
+    ]);
+    const single: OrderChainView = {
+      ...multi,
+      fills: 1,
+      usd: 50_000,
+      shares: 100_000,
+      first: { ts: A0, size: 100_000, price: 0.5, tx: "0x1" },
+      fillList: [{ size: 100_000, price: 0.5 }],
+      exitUsd: 34_200,
+      exitShares: 57_000,
+    };
+    const text = composeDiscordOrder(single, { minUsd: 10_000 }, ctx);
+    expect(text.split("\n").slice(0, 4)).toEqual([
+      "🐳 **买入 $50K · Knicks @ 50¢**",
+      "**Market**",
+      "另有挂单成交 $1.8K，未计入",
+      "已卖出 57%",
+    ]);
+    // 不到 $1 不写，和没有补读到时逐字相同。
+    expect(
+      composeDiscordOrder(
+        { ...single, makerUsd: 0.4 },
+        { minUsd: 10_000 },
+        ctx,
+      ),
+    ).toBe(text.replace("\n另有挂单成交 $1.8K，未计入", ""));
   });
 
   it("只有一笔成交：和这一笔在逐笔路径上的 Discord 大额提醒逐字相同，之后不改", async () => {

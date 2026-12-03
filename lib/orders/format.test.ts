@@ -17,6 +17,7 @@ import {
   formatOrderRoot,
   isSingleFill,
   isStaticRoot,
+  makerFillsText,
   ORDER_TITLE_MAX,
   orderDurText,
   orderStateLine,
@@ -534,6 +535,51 @@ describe("formatOrderRoot · 跟进", () => {
         ret: buyReturn(single.fillList, NO_FEES),
       }),
     );
+  });
+});
+
+describe("挂单成交（S15）", () => {
+  const MAKER = "另有挂单成交 $1,840，未计入";
+  it("makerFillsText：四舍五入到美元；不到 $1、没有、不给都是 null", () => {
+    expect(makerFillsText({ makerUsd: 1_840.44 })).toBe(MAKER);
+    expect(makerFillsText({ makerUsd: 1 })).toBe("另有挂单成交 $1，未计入");
+    expect(makerFillsText({ makerUsd: 0.99 })).toBeNull();
+    expect(makerFillsText({ makerUsd: 0 })).toBeNull();
+    expect(makerFillsText({})).toBeNull();
+  });
+  it("多笔：语境段多一行，在「已卖出」之前；其余不变", () => {
+    const base = view({ fillList: FINAL_FILLS, open: false });
+    const v = { ...base, makerUsd: 1_840.44 };
+    const html = formatOrderRoot(v, extras(v));
+    expect(html).toContain(`${NL}${MAKER}${BLOCK}🔗`);
+    expect(html.replace(`${NL}${MAKER}`, "")).toBe(
+      formatOrderRoot(base, extras(base)),
+    );
+    const sold = { ...v, exitShares: 129_765.64, exitUsd: 80_000 };
+    expect(formatOrderRoot(sold, extras(sold))).toContain(
+      `${NL}${MAKER}${NL}已卖出 28%${BLOCK}🔗`,
+    );
+  });
+  it("单笔：仍是大额提醒的样子，这一行在语境段末尾、「已卖出」之前；有了这一行就不再定型", () => {
+    const single = view({ fillList: [fill(100_000, 0.5)] });
+    const v = { ...single, makerUsd: 1_840.44 };
+    expect(isStaticRoot(single)).toBe(true);
+    expect(isStaticRoot(v)).toBe(false);
+    expect(isStaticRoot({ ...single, makerUsd: 0.4 })).toBe(true);
+    const x = extras(v, { publicUrl: "https://ww.example" });
+    const alert = (burstNote?: string) =>
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        publicUrl: x.publicUrl,
+        ret: x.ret,
+        walletRecord: x.walletRecord,
+        burstNote,
+      });
+    expect(formatOrderRoot(v, x)).toBe(alert(MAKER));
+    expect(formatOrderRoot(v, x).replace(`${NL}${MAKER}`, "")).toBe(
+      formatOrderRoot(single, x),
+    );
+    const sold = { ...v, exitShares: 57_000, exitUsd: 34_200 };
+    expect(formatOrderRoot(sold, x)).toBe(alert(`${MAKER}${NL}已卖出 57%`));
   });
 });
 

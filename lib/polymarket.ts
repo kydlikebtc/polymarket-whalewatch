@@ -294,6 +294,94 @@ export async function getLargeTrades(
   return out;
 }
 
+// ---------------------------------------------------------------- 按钱包读成交
+
+// 合单的点名补读（拆单聚合 S15）：按钱包和时间窗把一个市场上的成交再读一遍。v2 只在带 user 时认
+// start / end（裸的成交流不认，2026-12-03 探测）；taker_only 是 false 时多出这个钱包自己的挂单成交，
+// 行里没有吃单、挂单的标记，所以要分开两边得各读一次（lib/orders/reread.ts）。不带 CASH 下限：补读
+// 要的就是抓取下限以下的小单。行照样是新的在前，翻页用游标。
+
+/** 按钱包读成交的一次请求。 */
+export interface WalletTradesQuery {
+  /** 钱包（发给上游时转小写）。 */
+  wallet: string;
+  /** 只要这个市场的（conditionId）。 */
+  condition?: string;
+  side?: "BUY" | "SELL";
+  /** 时间窗（unix 秒，两端都含）：start 往下取整，end 往上取整。 */
+  start: number;
+  end: number;
+  /** true：只要吃单成交（上游的默认）；false：连这个钱包自己的挂单成交一起。 */
+  takerOnly: boolean;
+}
+
+/** 按钱包读成交每页多少行（上游第一页最多 1,000）。 */
+export const WALLET_TRADES_PAGE_LIMIT = 500;
+/** 最多翻几页；翻完了还有下一页就算截断。 */
+export const WALLET_TRADES_MAX_PAGES = 2;
+
+/** 按钱包读成交的一页。第一页带 limit，之后的页带上一页的游标、同样的条件。 */
+export function walletTradesUrl(
+  q: WalletTradesQuery,
+  cursor: string | null,
+  limit: number,
+): string {
+  const p = new URLSearchParams();
+  p.set("user", q.wallet.toLowerCase());
+  if (q.condition) p.set("condition", q.condition);
+  if (q.side) p.set("side", q.side);
+  p.set("start", String(Math.floor(q.start)));
+  p.set("end", String(Math.ceil(q.end)));
+  p.set("taker_only", q.takerOnly ? "true" : "false");
+  if (cursor != null) p.set("cursor", cursor);
+  else p.set("limit", String(limit));
+  return `${TRADES_V2_URL}?${p.toString()}`;
+}
+
+export interface WalletTradesResult {
+  rows: Trade[];
+  /** 页数用完了还有下一页：rows 不是这个时间窗里的全部。 */
+  truncated: boolean;
+}
+
+export interface WalletTradesOpts {
+  limit?: number;
+  maxPages?: number;
+  /** 每次请求的时限（毫秒），默认 8 秒。 */
+  timeoutMs?: number;
+  /** 每次请求最多试几次（瞬时错误才重试），默认 2。 */
+  attempts?: number;
+}
+
+/**
+ * 按钱包、时间窗读一个市场上的成交。请求失败（重试完还是错，或者不是 200）就抛错，由调用方当作
+ * 这次没读到；翻页时后面的页失败同样抛错（前面读到的不算数：缺了中间的页，分不清吃单和挂单）。
+ */
+export async function getWalletTrades(
+  q: WalletTradesQuery,
+  opts: WalletTradesOpts = {},
+): Promise<WalletTradesResult> {
+  const limit = opts.limit ?? WALLET_TRADES_PAGE_LIMIT;
+  const maxPages = opts.maxPages ?? WALLET_TRADES_MAX_PAGES;
+  const rows: Trade[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await fetchWithRetry(walletTradesUrl(q, cursor, limit), {
+      timeoutMs: opts.timeoutMs ?? 8_000,
+      attempts: opts.attempts ?? 2,
+      label: "fetchWalletTrades",
+    });
+    if (!res.ok) throw new Error(`getWalletTrades ${res.status}`);
+    const parsed = parseTradesPage(await res.json(), "getWalletTrades");
+    rows.push(...parsed.rows);
+    if (parsed.nextCursor == null || parsed.nextCursor === cursor) {
+      return { rows, truncated: false };
+    }
+    cursor = parsed.nextCursor;
+  }
+  return { rows, truncated: true };
+}
+
 export interface TradesWindowQuery {
   minUsd: number;
   side?: "BUY" | "SELL";

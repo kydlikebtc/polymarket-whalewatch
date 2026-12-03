@@ -199,6 +199,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "大额成交告警（每天一次）",
   },
   {
+    table: "order_rereads",
+    column: "at",
+    unit: "sec",
+    keepDays: ORDER_FILLS_KEEP_DAYS,
+    archive: false,
+    what: "合单的点名补读记录（每张合单最多两次）",
+    prunedBy: "大额成交告警（每天一次）",
+  },
+  {
     table: "big_win_sightings",
     column: "first_seen_at",
     unit: "sec",

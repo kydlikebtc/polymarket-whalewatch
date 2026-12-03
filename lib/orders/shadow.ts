@@ -28,6 +28,10 @@ import { shouldNotifyAdd } from "./tiers";
 //
 // 影子期从 config 的 order_engine_since 算起（引擎这一次连续开着的起点）；起点之前的成交和账本行
 // 不进覆盖率。整天都在影子期里的 UTC 日才算「记全了」，今天不算。
+//
+// 点名补读（S15）写进来的行：计入合计的小单照样进重放（它们改变累计，就可能改变通知的时机，抓到的
+// 时刻是落库的那一轮），挂单成交（counted = 0）不进；抓取延迟只算成交流抓到的（source = feed），
+// 补读的「抓到时刻」量的是补读什么时候读，不是成交流的延迟。
 
 /** 闸门 A 第 2 条要的整天数（和第 1、3 条一样是 7 天）。 */
 export const SHADOW_GATE_DAYS = 7;
@@ -368,6 +372,8 @@ interface FillRow {
   caughtAt: number | null;
   /** 买入链上的卖出（所在合单 role = exit）。 */
   exit: number;
+  /** 成交流抓到的（feed），还是点名补读写进来的（reread）。 */
+  source: string;
 }
 
 interface ChainInfoRow {
@@ -384,7 +390,7 @@ const CHAINS_IN = "SELECT DISTINCT root_id FROM order_fills WHERE ts >= ?";
 export function readOrderLag(db: DB, nowSec: number): LagReading {
   const rows = db
     .prepare(
-      "SELECT caught_at - ts AS lag FROM order_fills WHERE ts >= ? AND caught_at IS NOT NULL",
+      "SELECT caught_at - ts AS lag FROM order_fills WHERE ts >= ? AND caught_at IS NOT NULL AND source = 'feed'",
     )
     .all(nowSec - DAY_SEC) as { lag: number }[];
   return lagReading(rows.map((r) => r.lag));
@@ -458,17 +464,17 @@ export function loadOrderEngineStatus(
   const fills = db
     .prepare(
       `SELECT f.dedup_key AS key, f.order_id AS orderId, f.root_id AS rootId, f.ts, f.usd,
-              f.anchored, f.caught_at AS caughtAt,
+              f.anchored, f.caught_at AS caughtAt, f.source,
               CASE WHEN o.role = 'exit' THEN 1 ELSE 0 END AS exit
          FROM order_fills f JOIN orders o ON o.id = f.order_id
-        WHERE f.root_id IN (${CHAINS_IN})`,
+        WHERE f.root_id IN (${CHAINS_IN}) AND f.counted = 1`,
     )
     .all(from) as FillRow[];
 
   // 延迟按成交时间分到各天。
   const lagsByDay = new Map<string, number[]>();
   for (const f of fills) {
-    if (f.ts < from || f.caughtAt == null) continue;
+    if (f.ts < from || f.caughtAt == null || f.source !== "feed") continue;
     const day = utcDay(f.ts);
     const list = lagsByDay.get(day) ?? [];
     list.push(f.caughtAt - f.ts);

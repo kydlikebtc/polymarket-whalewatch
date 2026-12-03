@@ -7,7 +7,11 @@ import { DEFAULT_TIERS_USD } from "./tiers";
 //
 // 引擎用到 enabled、push、gapSec、maxSpanSec、floorUsd、trackHours、tiers 和 smallOnlyPush；状态卡的
 // 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec，它的
-// 现价段（S13）用 quoteAfterSec 和 staleRetention。rereadOnFire 先按规格的默认值存着，由 S15 接上。
+// 现价段（S13）用 quoteAfterSec 和 staleRetention；点名补读（S15）看 rereadOnFire。
+//
+// 存下的是整份配置，存的那一刻没改的项也按当时的默认值写了进去。rereadOnFire 的默认值要等 PR 上的
+// 探针确认以后才改，旧的一行不能把它钉在旧的默认值上：只有管理接口明确设过（rereadSet 是 true）
+// 才按存下的值读，否则按代码里的默认值。
 
 export const ORDER_ENGINE_KEY = "order_engine";
 
@@ -60,7 +64,10 @@ export interface OrderEngineConfig {
   smallOnlyPush: boolean;
   quoteAfterSec: number;
   staleRetention: number;
+  /** 点名补读（S15）开不开；没明确设过（rereadSet 不是 true）时是代码里的默认值。 */
   rereadOnFire: boolean;
+  /** rereadOnFire 是不是管理接口明确设过的（见文件头）。 */
+  rereadSet: boolean;
 }
 
 export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
@@ -77,6 +84,7 @@ export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   quoteAfterSec: 60,
   staleRetention: 0.5,
   rereadOnFire: false,
+  rereadSet: false,
 };
 
 /** 管理页能改的几项各自的取值范围（含两端）。 */
@@ -143,6 +151,7 @@ export function normalizeOrderEngineConfig(raw: unknown): OrderEngineConfig {
     b.staleRetention <= 1
       ? b.staleRetention
       : d.staleRetention;
+  const rereadSet = b.rereadSet === true;
   return {
     enabled: boolOr(b.enabled, d.enabled),
     push: b.push === "on" ? "on" : "off",
@@ -160,7 +169,10 @@ export function normalizeOrderEngineConfig(raw: unknown): OrderEngineConfig {
     smallOnlyPush: boolOr(b.smallOnlyPush, d.smallOnlyPush),
     quoteAfterSec: intIn(b.quoteAfterSec, L.quoteAfterSec, d.quoteAfterSec),
     staleRetention: retention,
-    rereadOnFire: boolOr(b.rereadOnFire, d.rereadOnFire),
+    rereadOnFire: rereadSet
+      ? boolOr(b.rereadOnFire, d.rereadOnFire)
+      : d.rereadOnFire,
+    rereadSet,
   };
 }
 

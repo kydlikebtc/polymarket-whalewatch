@@ -3,9 +3,11 @@ import {
   getLargeTrades,
   getTradesWindow,
   getTradesWindowDeep,
+  getWalletTrades,
   isUnlabeledTrade,
   parseTradesPage,
   tradesPageUrl,
+  walletTradesUrl,
 } from "./polymarket";
 
 // A factory for valid /v2/trades rows — snake_case, exactly as v2 serves them
@@ -166,6 +168,84 @@ it("tradesPageUrl scopes a market with `condition` (v2 rejects `market`) and URL
   expect(param(next, "limit")).toBeNull();
   expect(param(next, "condition")).toBe("0xc1");
   expect(param(next, "filter_amount")).toBe("500");
+});
+
+// 点名补读（拆单聚合 S15）：按钱包和时间窗读，不带 CASH 下限，taker_only 两边都要能发。
+it("walletTradesUrl asks one wallet's window with no CASH floor and an explicit taker_only", () => {
+  const first = walletTradesUrl(
+    {
+      wallet: "0xABC",
+      condition: "0xc1",
+      side: "BUY",
+      start: 1796264212.6,
+      end: 1796264374.2,
+      takerOnly: false,
+    },
+    null,
+    500,
+  );
+  expect(new URL(first).pathname).toBe("/v2/trades");
+  expect(param(first, "user")).toBe("0xabc");
+  expect(param(first, "condition")).toBe("0xc1");
+  expect(param(first, "side")).toBe("BUY");
+  // Both ends inclusive: start floors, end ceils.
+  expect(param(first, "start")).toBe("1796264212");
+  expect(param(first, "end")).toBe("1796264375");
+  expect(param(first, "taker_only")).toBe("false");
+  expect(param(first, "filter_type")).toBeNull();
+  expect(param(first, "filter_amount")).toBeNull();
+  expect(param(first, "limit")).toBe("500");
+  expect(param(first, "offset")).toBeNull();
+  const next = walletTradesUrl(
+    { wallet: "0xabc", start: 1, end: 2, takerOnly: true },
+    "eyJ+a/b==",
+    500,
+  );
+  expect(param(next, "taker_only")).toBe("true");
+  expect(param(next, "cursor")).toBe("eyJ+a/b==");
+  expect(param(next, "limit")).toBeNull();
+  expect(param(next, "condition")).toBeNull();
+  expect(param(next, "side")).toBeNull();
+});
+
+it("getWalletTrades walks the cursor pages and says when the page budget cut the window short", async () => {
+  const q = { wallet: "0xw", start: 100, end: 300, takerOnly: true };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 300, transaction_hash: "0xa" })], "c1"),
+    )
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 200, transaction_hash: "0xb" })], null),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  const done = await getWalletTrades(q);
+  expect(done.rows.map((t) => t.transactionHash)).toEqual(["0xa", "0xb"]);
+  expect(done.truncated).toBe(false);
+  expect(param(fetchMock.mock.calls[1][0] as string, "cursor")).toBe("c1");
+  expect(param(fetchMock.mock.calls[1][0] as string, "user")).toBe("0xw");
+
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(okPage([trade({ timestamp: 250 })], "m1"))
+      .mockResolvedValueOnce(okPage([trade({ timestamp: 240 })], "m2")),
+  );
+  const cut = await getWalletTrades(q, { maxPages: 2 });
+  expect(cut.rows).toHaveLength(2);
+  expect(cut.truncated).toBe(true);
+});
+
+it("getWalletTrades throws on a non-ok answer instead of returning a partial window", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(okPage([trade()], "c1"))
+    .mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) });
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(
+    getWalletTrades({ wallet: "0xw", start: 1, end: 2, takerOnly: false }),
+  ).rejects.toThrow("getWalletTrades 400");
 });
 
 it("warns when the page budget runs out with more rows behind it", async () => {

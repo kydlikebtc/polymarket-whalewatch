@@ -101,6 +101,8 @@ describe("/api/admin/order-engine", () => {
       { enabled: "no" },
       { push: "yes" },
       { push: true },
+      { rereadOnFire: "on" },
+      { rereadSet: true },
       { gapSec: 300, maxSpanSec: 200 },
     ]) {
       const res = await post(bad);
@@ -150,6 +152,41 @@ describe("/api/admin/order-engine", () => {
       }
     })();
     expect(hist.n).toBe(3);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("点名补读：没设过时跟着代码里的默认值；设过以后按设的值，别的保存不动它", async () => {
+    const { DEFAULT_ORDER_ENGINE } =
+      await import("../../../../lib/orders/config");
+    const d = DEFAULT_ORDER_ENGINE.rereadOnFire;
+    const db = openDb(process.env.DASH_DB as string);
+    // P13 之前整份存下的一行：带着当时的默认值，没有 rereadSet。
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      ORDER_ENGINE_KEY,
+      JSON.stringify({
+        ...DEFAULT_ORDER_ENGINE,
+        rereadOnFire: !d,
+        rereadSet: undefined,
+      }),
+    );
+    db.close();
+    const old = await (await GET(new Request(URL_, { headers: ADMIN }))).json();
+    expect(old.config).toMatchObject({ rereadOnFire: d, rereadSet: false });
+
+    const set = await (await post({ rereadOnFire: !d })).json();
+    expect(set.config).toMatchObject({ rereadOnFire: !d, rereadSet: true });
+    expect(JSON.parse(configRow(ORDER_ENGINE_KEY) as string)).toMatchObject({
+      rereadOnFire: !d,
+      rereadSet: true,
+    });
+    const page = await (await post({ gapSec: 110 })).json();
+    expect(page.config).toMatchObject({
+      gapSec: 110,
+      rereadOnFire: !d,
+      rereadSet: true,
+    });
+    const back = await (await post({ rereadOnFire: d })).json();
+    expect(back.config).toMatchObject({ rereadOnFire: d, rereadSet: true });
     expect(upstream).not.toHaveBeenCalled();
   });
 

@@ -40,7 +40,8 @@ import { quoteLines, type QuoteFigures } from "./quotes";
 //   现价 59¢ · 比其均价贵 2¢ · 回报保留 92%
 //   现在跟 $100 → 若中净赚 $69
 //
-//   语境段（赛前赛中、占 24h 量按链的累计算、流动性、距结算）
+//   语境段（赛前赛中、占 24h 量按链的累计算、流动性、距结算；点名补读读到了这个钱包自己的挂单
+//   成交时多一行「另有挂单成交 $1,840，未计入」，S15）
 //
 //   🔗 链接段（多笔时 tx 指向首笔）
 //
@@ -72,6 +73,8 @@ import { quoteLines, type QuoteFigures } from "./quotes";
 
 /** 市场标题超过这么多字符时截断（根消息控制在 1,200 字符以内）。 */
 export const ORDER_TITLE_MAX = 120;
+/** 挂单成交（S15）不到这么多美元就不写那一行（四舍五入后会写成 $0）。 */
+export const ORDER_MAKER_LINE_MIN_USD = 1;
 
 /** 一条跟进链此刻的样子，根消息按它渲染。 */
 export interface OrderChainView {
@@ -110,6 +113,11 @@ export interface OrderChainView {
   exitShares: number;
   /** 反手链：旧链在反手那一刻的样子；不是反手链是 null。 */
   flip: OrderFlipInfo | null;
+  /**
+   * 点名补读（S15）读到的这个钱包自己的挂单成交（链上同向的合单），落库但不计入合计；没有是 0，
+   * 不给也当 0。
+   */
+  makerUsd?: number;
 }
 
 /** 反手链的旧链（S12），取自新链首条事件（flip）的快照。 */
@@ -185,12 +193,24 @@ export const isSingleFill = (v: OrderChainView): boolean =>
 export const rootSoldText = (v: OrderChainView): string | null =>
   v.side === "SELL" ? null : soldShareText(v.exitShares, v.shares);
 
+/** 挂单成交那一行（S15）：「另有挂单成交 $1,840，未计入」；没有（不到 1 美元）是 null。 */
+export function makerFillsText(
+  v: Pick<OrderChainView, "makerUsd">,
+  money: (n: number) => string = usd,
+): string | null {
+  const m = v.makerUsd ?? 0;
+  return m >= ORDER_MAKER_LINE_MIN_USD
+    ? `另有挂单成交 ${money(m)}，未计入`
+    : null;
+}
+
 /**
- * 根消息定型、之后不编辑：单笔合单，买入链上也没有卖出。单笔的买入链卖出以后，根消息多一行「已卖出
- * 57%」（S12），和多笔的一样照常编辑。
+ * 根消息定型、之后不编辑：单笔合单，买入链上也没有卖出，也没有补读到的挂单成交。单笔的买入链卖出
+ * 以后，根消息多一行「已卖出 57%」（S12）；补读到挂单成交以后多一行「另有挂单成交」（S15），都和多笔
+ * 的一样照常编辑。
  */
 export const isStaticRoot = (v: OrderChainView): boolean =>
-  isSingleFill(v) && rootSoldText(v) == null;
+  isSingleFill(v) && rootSoldText(v) == null && makerFillsText(v) == null;
 
 /**
  * 卖出占买入份额的比例那句：「已卖出 57%」，超过买入份额写「已全部卖出」；没有卖出是 null。百分比
@@ -302,8 +322,11 @@ export function formatOrderRoot(
 ): string {
   const t = firstFillTrade(v);
   const sold = rootSoldText(v);
+  const maker = makerFillsText(v);
   if (isSingleFill(v) && !v.flip) {
-    // 卖出以后语境段末尾多一行「已卖出 57%」，和多笔的根消息同一个位置。
+    // 补读到挂单成交、卖出以后，语境段末尾多一行「另有挂单成交」「已卖出 57%」，和多笔的根消息同一个
+    // 位置。
+    const notes = [maker, sold].filter((s): s is string => s != null);
     return formatLargeTradeAlert(t, x.smart, x.ctx, {
       publicUrl: x.publicUrl,
       recordLine: x.recordLine,
@@ -311,7 +334,7 @@ export function formatOrderRoot(
       lagSec: x.lagSec,
       walletRecord: x.walletRecord,
       walletAgeDays: x.walletAgeDays,
-      burstNote: sold ?? undefined,
+      burstNote: notes.length > 0 ? notes.join("\n") : undefined,
       quoteLines: priceLines(x),
     });
   }
@@ -367,6 +390,7 @@ export function formatOrderRoot(
   if (phaseLine) context.push(phaseLine);
   const ctxLine = formatMarketCtxLine(x.ctx);
   if (ctxLine) context.push(ctxLine);
+  if (maker) context.push(maker);
   if (sold) context.push(sold);
   if (context.length > 0) blocks.push(context.join("\n"));
 

@@ -58,7 +58,13 @@ import {
 } from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook, fetchBook } from "./orderBook";
-import { getLargeTrades, tradesPageUrl } from "./polymarket";
+import { rereadVia } from "./orders/reread";
+import {
+  getLargeTrades,
+  getWalletTrades,
+  tradesPageUrl,
+  type WalletTradesResult,
+} from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
 import {
   MINUTE_STEP_MAX_SEC,
@@ -77,6 +83,7 @@ import {
   type LosingSide,
 } from "./settleWipeout";
 import { fetchWalletBook } from "./smartPositions";
+import { dedupKey } from "./trades";
 import type { Trade } from "./types";
 import { discoverMarkets } from "./updown/discovery";
 import { MARKET_WS_URL, type WsFactory, type WsLike } from "./updown/recorder";
@@ -2074,6 +2081,215 @@ const clobMinuteHistoryProbe: Probe = {
   },
 };
 
+// 点名补读(拆单聚合 S15)按钱包和时间窗读成交:/v2/trades 带 user、condition、side、start、end 和
+// taker_only(lib/polymarket.ts 的 getWalletTrades,引擎用 rereadVia 拼成一次补读)。规格的做法是
+// 先探后开:这个探针在 PR 上确认时间窗生效、taker_only=false 多给了钱包自己的挂单成交,才把
+// rereadOnFire 的默认值改成开。只在 PR 上跑(工作流设 CANARY_REREAD_PASS=1):结论写进那个 PR 的
+// 说明,每天那一轮不跑。
+//
+// 钱包从大额成交流里挑:15 分钟以前的、标得出市场的成交,最多 5 个不同的钱包。每个钱包:
+// - 按那一笔的市场、方向和前后 10 分钟补读一次(和引擎一样的两个请求):行都要在窗里、都是这个
+//   钱包的;那一笔要读得到,去重键要和成交流的一样;只要吃单的那份要在连挂单的那份里;
+// - 时间窗挪到那一笔之后再读一次:那一笔不该再出现(时间窗真的生效了,不是碰巧都在窗里);
+// - 还没找到挂单成交时,前 24 小时、不限市场,连挂单的和只要吃单的各读一次,比一比有没有多出来
+//   的行(挂单参数生效的证据;哪一份被页数截断了,只比两份都读全了的那一段)。
+export const REREAD_PASS_ENV = "CANARY_REREAD_PASS";
+/** 最多挑几个钱包。 */
+export const REREAD_PROBE_WALLETS = 5;
+/** 补读的时间窗:那一笔前后各这么多秒。 */
+export const REREAD_PROBE_HALF_SEC = 600;
+/** 找挂单成交的时间窗:读数时刻往前这么多秒(到读数时刻前 1 分钟)。 */
+export const REREAD_MAKER_SPAN_SEC = 86_400;
+
+/**
+ * 连挂单的那份里多出来的行(只要吃单的那份里没有的去重键)。哪一份被页数截断了,只比两份都读全了
+ * 的那一段:各自最旧的那一秒之后(不含那一秒,同一秒的几行可能被页切开)。
+ */
+export function makerOnlyRows(
+  all: WalletTradesResult,
+  taker: WalletTradesResult,
+): Trade[] {
+  const oldest = (r: WalletTradesResult): number =>
+    r.truncated && r.rows.length > 0
+      ? Math.min(...r.rows.map((t) => t.timestamp))
+      : -Infinity;
+  const from = Math.max(oldest(all), oldest(taker));
+  const takerKeys = new Set(taker.rows.map(dedupKey));
+  return all.rows.filter(
+    (t) => t.timestamp > from && !takerKeys.has(dedupKey(t)),
+  );
+}
+
+const shortWallet = (w: string): string => `${w.slice(0, 6)}…${w.slice(-4)}`;
+
+const rereadProbe: Probe = {
+  id: "data-wallet-trades-reread",
+  group: "data-api",
+  label:
+    "GET /v2/trades?user= · 按钱包和时间窗补读(合单的点名补读,只在 PR 上跑)",
+  optIn: REREAD_PASS_ENV,
+  // 每个钱包 3 到 5 次请求,每次最多试两回、一回 8 秒。
+  timeoutMs: 300_000,
+  async run(c) {
+    const feed = usableTrades(await getLargeTrades(LARGE_TRADE_USD, 100));
+    const picks: Trade[] = [];
+    for (const t of feed) {
+      if (t.timestamp > c.nowSec - FIXTURE_MIN_AGE_SEC) continue;
+      const w = t.proxyWallet.toLowerCase();
+      if (picks.some((p) => p.proxyWallet.toLowerCase() === w)) continue;
+      picks.push(t);
+      if (picks.length >= REREAD_PROBE_WALLETS) break;
+    }
+    if (picks.length === 0) {
+      c.warn(
+        "reread_no_wallet",
+        "大额成交流里没有 15 分钟以前、标得出市场的成交,这一轮没验",
+      );
+      return;
+    }
+    const reread = rereadVia((q) => getWalletTrades(q));
+    // 读回来的行:时间窗、钱包不对是失败(补读会读错),市场、方向不对只是提醒(补读自己会再筛)。
+    const checkRows = (
+      who: string,
+      rows: readonly Trade[],
+      q: { wallet: string; start: number; end: number },
+      market?: { conditionId: string; side: string },
+    ) => {
+      const outside = rows.filter(
+        (r) => r.timestamp < q.start || r.timestamp > q.end,
+      );
+      if (outside.length > 0) {
+        c.fail(
+          "reread_window_ignored",
+          `${who}:读回来的 ${rows.length} 行里有 ${outside.length} 行在时间窗(${isoMinute(q.start)} 到 ${isoMinute(q.end)})外:start、end 没生效`,
+        );
+      }
+      const others = rows.filter((r) => r.proxyWallet.toLowerCase() !== q.wallet);
+      if (others.length > 0) {
+        c.fail(
+          "reread_user_ignored",
+          `${who}:读回来的行里有 ${others.length} 行不是这个钱包的:user 没生效`,
+        );
+      }
+      if (!market) return;
+      const off = rows.filter(
+        (r) =>
+          r.conditionId.toLowerCase() !== market.conditionId.toLowerCase() ||
+          r.side !== market.side,
+      );
+      if (off.length > 0) {
+        c.warn(
+          "reread_filter_ignored",
+          `${who}:读回来的行里有 ${off.length} 行不是这个市场或方向的:condition、side 没生效(补读会再筛一遍,只是多读了)`,
+        );
+      }
+    };
+    const ms: number[] = [];
+    let makerWallets = 0;
+    let makerRows = 0;
+    for (const t of picks) {
+      const wallet = t.proxyWallet.toLowerCase();
+      const who = `钱包 ${shortWallet(wallet)}`;
+      const market = { conditionId: t.conditionId, side: t.side };
+      const q = {
+        wallet,
+        conditionId: t.conditionId,
+        side: t.side,
+        start: t.timestamp - REREAD_PROBE_HALF_SEC,
+        end: t.timestamp + REREAD_PROBE_HALF_SEC,
+      };
+      const t0 = Date.now();
+      const a = await reread(q);
+      ms.push(Date.now() - t0);
+      checkRows(who, [...a.all, ...a.taker], q, market);
+      const key = dedupKey(t);
+      if (!a.taker.some((r) => dedupKey(r) === key)) {
+        const sameTx = a.taker.find(
+          (r) => r.transactionHash === t.transactionHash,
+        );
+        if (sameTx) {
+          c.warn(
+            "reread_key_differs",
+            `${who}:读得到成交流的那一笔,但去重键不一样(成交流 ${t.size} 份,补读 ${sameTx.size} 份):两边的行认不出是同一笔`,
+          );
+        } else {
+          c.fail(
+            "reread_known_missing",
+            `${who}:只要吃单的那份里没有成交流给过的那一笔(${isoMinute(t.timestamp)},${fmtUsd(t.size * t.price)}):补读读不到成交流里的成交`,
+          );
+        }
+      }
+      const allKeys = new Set(a.all.map(dedupKey));
+      const notInAll = a.taker.filter((r) => !allKeys.has(dedupKey(r)));
+      if (!a.truncated && notInAll.length > 0) {
+        c.fail(
+          "reread_taker_not_subset",
+          `${who}:只要吃单的那份有 ${notInAll.length} 行不在连挂单的那份里:挂单成交没法按两份的差认出来`,
+        );
+      }
+      const windowMaker = makerOnlyRows(
+        { rows: [...a.all], truncated: a.truncated },
+        { rows: [...a.taker], truncated: a.truncated },
+      );
+      c.info(
+        `${who}:前后 10 分钟读到吃单 ${a.taker.length} 行、连挂单 ${a.all.length} 行(挂单成交 ${windowMaker.length} 行,${fmtUsd(windowMaker.reduce((s, r) => s + r.size * r.price, 0))})${a.truncated ? ",页数用完了" : ""}`,
+      );
+      // 时间窗挪到那一笔之后:那一笔不该再出现。
+      const later = {
+        wallet,
+        start: t.timestamp + 1,
+        end: t.timestamp + 1 + REREAD_PROBE_HALF_SEC,
+      };
+      const after = await getWalletTrades({
+        ...later,
+        condition: t.conditionId,
+        side: t.side,
+        takerOnly: true,
+      });
+      checkRows(who, after.rows, later, market);
+      let maker = windowMaker.length;
+      if (makerWallets === 0 && maker === 0) {
+        const span = {
+          wallet,
+          start: c.nowSec - REREAD_MAKER_SPAN_SEC,
+          end: c.nowSec - 60,
+        };
+        const all = await getWalletTrades({ ...span, takerOnly: false });
+        const taker = await getWalletTrades({ ...span, takerOnly: true });
+        checkRows(who, [...all.rows, ...taker.rows], span);
+        const extra = makerOnlyRows(all, taker);
+        maker = extra.length;
+        c.info(
+          `${who}:近 24 小时、不限市场读到吃单 ${taker.rows.length} 行、连挂单 ${all.rows.length} 行(多出 ${extra.length} 行)${all.truncated || taker.truncated ? ",页数用完了,只比两份都读全的那一段" : ""}`,
+        );
+      }
+      if (maker > 0) {
+        makerWallets++;
+        makerRows += maker;
+      }
+    }
+    ms.sort((x, y) => x - y);
+    c.info(
+      `补读一次(两个请求)用时:中位数 ${ms[Math.floor((ms.length - 1) / 2)]} 毫秒,最长 ${ms[ms.length - 1]} 毫秒(引擎 45 秒没回来就放弃)`,
+    );
+    if (makerWallets === 0) {
+      c.warn(
+        "reread_no_maker_evidence",
+        `挑的 ${picks.length} 个钱包都没读出挂单成交:taker_only=false 生不生效还看不出,rereadOnFire 的默认值先不改`,
+      );
+    } else {
+      c.info(
+        `taker_only=false 多给了挂单成交:${makerWallets} 个钱包、${makerRows} 行`,
+      );
+    }
+    if (!c.findings.some((f) => f.severity !== "info")) {
+      c.info(
+        "结论:时间窗和挂单参数都生效,rereadOnFire 的默认值可以改成开",
+      );
+    }
+  },
+};
+
 // 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
 function rawSideOrder(levels: unknown): string {
   if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
@@ -2724,6 +2940,8 @@ export const PROBES: Probe[] = [
   kalshiSweepProbe,
   // 只在 CANARY_PRICE_1M_PASS=1 时跑(可跟性报告的 PR 上)。
   clobMinuteHistoryProbe,
+  // 只在 CANARY_REREAD_PASS=1 时跑(合单点名补读的 PR 上)。
+  rereadProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
