@@ -692,8 +692,9 @@ export function startAlertEngine(): void {
       }
       // 成交间隔的每日计数(第八个深窗口消费者,2026-12-03,拆单聚合 S7):同一钱包、同一结果、
       // 同一方向的相邻成交隔多久,各候选间隔下切出几张合单(lib/orders/gapStats)。零新增上游,
-      // 只读本轮已抓的 win.trades;处理到哪里记在 config,每笔只算一次,窗口够不着的那段记成
-      // 缺口。只给管理页「合单校准」定闸门 A,不进推送。自带 try/catch:失败不得扰动共识节奏。
+      // 只读本轮已抓的 win.trades;处理到哪里记在 config,写库时按它认领(两个引擎同库也不重复),
+      // 每笔只算一次;买卖有一边没抓到的窗口跳过,窗口够不着的那段记成缺口。只给管理页「合单校准」
+      // 定闸门 A,不进推送。自带 try/catch:失败不得扰动共识节奏。
       try {
         const gaps = runGapStats({
           db,
@@ -707,6 +708,11 @@ export function startAlertEngine(): void {
         if (gaps.missingSec > 0) {
           console.warn(
             `[engine] order gaps: ${gaps.missingSec}s not covered by the window — recorded as a gap`,
+          );
+        }
+        if (gaps.claimedElsewhere) {
+          console.log(
+            "[engine] order gaps: this stretch was already counted by another engine process",
           );
         }
       } catch (e) {

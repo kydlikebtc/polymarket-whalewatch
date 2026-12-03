@@ -52,8 +52,11 @@ daily counts and one new config key; no push, score or published number changes.
   90, 120 and 180 seconds cut (`sess60` to `sess180`), each counted once, in the round its close falls in: all orders,
   those whose total reaches the alert threshold, of those how many hold a fill that reaches it alone and how many are
   all small fills, and the alertable fills inside them. A fill is counted only with 13 minutes of window before it
-  (the 600-second span plus the largest candidate); a stretch the window cannot cover, because it was truncated, lost
-  one side or the engine stopped for longer than the window, is recorded as a gap (`cover`), never as zero. Counts
+  (the 600-second span plus the largest candidate). A round whose window lost one side writes nothing and leaves the
+  marker where it was, so the next round's window counts that stretch; a stretch no window can cover, because the
+  window was truncated or the engine (or the lost side) stayed out longer than the window reaches back, is recorded as
+  a gap (`cover`), never as zero. Each round claims its stretch by comparing and setting the marker in one immediate
+  transaction, so the embedded engine and a standalone worker on one database never count a stretch twice. Counts
   only, no fills stored, kept 400 days in `order_gap_stats` (registered in the storage ledger). The spec's 181 to 300
   and 301 to 600 second buckets are each split in two, so the share between g and 2g is exact at 120 and 180 seconds.
 - **The 「成交间隔」 card in 合单校准 (`/api/admin/order-gaps`, admin only).** It reads the 7 UTC days before today once each is

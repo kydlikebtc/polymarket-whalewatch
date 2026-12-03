@@ -10,9 +10,10 @@ import { orderKey, sessionize } from "./sessionize";
 //   - gap：每笔成交和同键上一笔隔多久，落进哪个桶；
 //   - sess60、sess90、sess120、sess180：按各候选间隔切出的合单，在收单的那一轮计一次。
 // 处理进度标记（config 的 order_gap_through）保证每笔成交只算一次：每轮只处理成交时间在
-// [标记, 抓窗口的时刻 − 600 秒) 的那一段，处理完把标记推到段尾。每笔往前至少要看 780 秒的窗口，
-// 窗口没盖住、或者往前看不够的那部分记成缺口，不当成 0。只存每日计数，不存逐笔成交。读数只进
-// 管理页「合单校准」，定闸门 A 的第 1、3 条，不进推送，不改任何已发布的数字。
+// [标记, 抓窗口的时刻 − 600 秒) 的那一段，写库时先按读到的标记认领这一段（两个引擎进程同库也不会
+// 重复），再把标记推到段尾。每笔往前至少要看 780 秒的窗口，窗口没盖住、或者往前看不够的那部分
+// 记成缺口，不当成 0；买卖有一边没抓到的窗口整轮跳过，下一轮从原处接着算。只存每日计数，不存逐笔
+// 成交。读数只进管理页「合单校准」，定闸门 A 的第 1、3 条，不进推送，不改任何已发布的数字。
 
 /** 闸门 A 第 1 条在这几个候选间隔（秒）里挑。 */
 export const GAP_CANDIDATES_SEC: readonly number[] = [60, 90, 120, 180];
@@ -260,10 +261,11 @@ export interface GapRoundPlan {
 
 /**
  * 这一轮处理哪一段。段尾是抓窗口的时刻减 600 秒；段首离窗口最早的一端至少 GAP_LOOKBACK_SEC。
- * 没有标记（第一次）时从窗口最早的一端往后 GAP_LOOKBACK_SEC 开始；一边方向没抓到的窗口第一次不处理、
- * 也不立标记。有标记时：段尾不比标记新就什么都不做（同一个窗口再喂一次就是这样）；一边方向没
- * 抓到，整段记缺口；窗口截断或者停机太久、窗口够不着标记，够不着的那段记缺口，剩下的照常处理。
- * 标记只往前走。
+ * 买卖有一边没抓到的窗口整轮跳过，标记不动：这一段下一轮的 6 小时窗口一般还看得到（和资金流小时桶
+ * 跳过这种窗口一样）；一直看不到时，恢复后的那一轮够不着标记，够不着的那段在下面记成缺口。
+ * 没有标记（第一次）时从窗口最早的一端往后 GAP_LOOKBACK_SEC 开始。有标记时：段尾不比标记新就什么
+ * 都不做（同一个窗口再喂一次就是这样）；窗口截断或者停机太久、窗口够不着标记，够不着的那段记缺口，
+ * 剩下的照常处理。标记只往前走。
  */
 export function planGapRound(args: {
   through: number | null;
@@ -271,11 +273,11 @@ export function planGapRound(args: {
   effectiveSinceSec: number;
   sideFailed: boolean;
 }): GapRoundPlan | null {
+  if (args.sideFailed) return null;
   const to = args.windowAtSec - GAP_LAG_SEC;
   // 窗口里从这里往后的成交，往前都看得够远。
   const edge = Math.min(args.effectiveSinceSec + GAP_LOOKBACK_SEC, to);
   if (args.through == null) {
-    if (args.sideFailed) return null;
     return {
       process: edge < to ? { from: edge, to } : null,
       missing: null,
@@ -284,9 +286,6 @@ export function planGapRound(args: {
   }
   const through = args.through;
   if (to <= through) return null;
-  if (args.sideFailed) {
-    return { process: null, missing: { from: through, to }, to };
-  }
   if (edge > through) {
     return {
       process: edge < to ? { from: edge, to } : null,
@@ -297,29 +296,25 @@ export function planGapRound(args: {
   return { process: { from: through, to }, missing: null, to };
 }
 
-export function readGapThrough(db: DB): number | null {
+/** 标记在 config 里的原文；没有这一行是 undefined。 */
+function readThroughText(db: DB): string | null | undefined {
   const row = db
     .prepare("SELECT value FROM config WHERE key = ?")
     .get(GAP_THROUGH_KEY) as { value: string | null } | undefined;
-  const v = row?.value == null ? NaN : Number(row.value);
-  return Number.isFinite(v) ? v : null;
+  return row === undefined ? undefined : row.value;
 }
 
-export interface GapStatsRun {
-  /** 这一轮处理的段；什么都没做时是 null。 */
-  processed: { from: number; to: number } | null;
-  missingSec: number;
-  /** 记进 gap 的成交笔数。 */
-  fills: number;
-  /** 标记推到了哪里；没动是 null。 */
-  through: number | null;
+/** 标记的原文换成 unix 秒。空的、不是数的、不是正数的都当没有标记（空串不能当成 1970 年）。 */
+function parseThrough(text: string | null | undefined): number | null {
+  const v = text == null ? NaN : Number(text);
+  return Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/**
- * 共识循环里的一轮：读标记、定段、计数、写库、推标记，同一个事务。顺手清掉 400 天以前的行。
- * 只读传进来的窗口，不调上游。
- */
-export function runGapStats(input: {
+export function readGapThrough(db: DB): number | null {
+  return parseThrough(readThroughText(db));
+}
+
+export interface GapRoundInput {
   db: DB;
   trades: readonly Trade[];
   windowAtSec: number;
@@ -327,15 +322,28 @@ export function runGapStats(input: {
   truncated: boolean;
   sideFailed: boolean;
   conditions: GapConditions;
-}): GapStatsRun {
-  const { db } = input;
+}
+
+/** 算好、还没写库的一轮。 */
+export interface GapRound {
+  /** 开头读到的标记原文（没有这一行是 undefined）：写库时拿它认领这一段。 */
+  seen: string | null | undefined;
+  plan: GapRoundPlan;
+  counts: GapCount[];
+  /** 记进 gap 的成交笔数。 */
+  fills: number;
+}
+
+/** 读标记、定段、计数，不写库。这一轮什么都不用做时是 null。只读传进来的窗口，不调上游。 */
+export function prepareGapRound(input: GapRoundInput): GapRound | null {
+  const seen = readThroughText(input.db);
   const plan = planGapRound({
-    through: readGapThrough(db),
+    through: parseThrough(seen),
     windowAtSec: input.windowAtSec,
     effectiveSinceSec: input.effectiveSinceSec,
     sideFailed: input.sideFailed,
   });
-  if (!plan) return { processed: null, missingSec: 0, fills: 0, through: null };
+  if (!plan) return null;
 
   const acc: Acc = new Map();
   let fills = 0;
@@ -352,28 +360,81 @@ export function runGapStats(input: {
   const roundDay = utcDay(plan.to - 1);
   add(acc, roundDay, "cover", "rounds", 1, 0);
   if (input.truncated) add(acc, roundDay, "cover", "truncated_rounds", 1, 0);
+  return { seen, plan, counts: [...acc.values()], fills };
+}
 
+/**
+ * 写一轮，一个 BEGIN IMMEDIATE 事务：先认领这一段，标记还是开头读到的原文才把它推到段尾，再累加
+ * 计数、清掉 400 天以前的行。嵌入式引擎和独立 worker 同库跑是写明支持的部署，两个进程可能读到
+ * 同一个标记；后写的那个在这里认领不到，什么都不写，返回 false，这一段已经由先写的那个算过，
+ * 它的下一轮从新标记接着算。
+ */
+export function commitGapRound(db: DB, round: GapRound): boolean {
+  const to = String(round.plan.to);
   const upsert = db.prepare(
     `INSERT INTO order_gap_stats (day, kind, bucket, n, usd) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(day, kind, bucket) DO UPDATE SET n = n + excluded.n, usd = usd + excluded.usd`,
   );
-  const mark = db.prepare(
-    `INSERT INTO config (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  );
   const prune = db.prepare("DELETE FROM order_gap_stats WHERE day < ?");
-  db.transaction(() => {
-    for (const r of acc.values())
-      upsert.run(r.day, r.kind, r.bucket, r.n, r.usd);
-    mark.run(GAP_THROUGH_KEY, String(plan.to));
-    prune.run(utcDay(plan.to - GAP_KEEP_DAYS * DAY_SEC));
-  })();
+  return db
+    .transaction((): boolean => {
+      const claimed =
+        round.seen === undefined
+          ? db
+              .prepare(
+                "INSERT INTO config (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+              )
+              .run(GAP_THROUGH_KEY, to)
+          : db
+              .prepare(
+                "UPDATE config SET value = ? WHERE key = ? AND value IS ?",
+              )
+              .run(to, GAP_THROUGH_KEY, round.seen);
+      if (claimed.changes === 0) return false;
+      for (const r of round.counts)
+        upsert.run(r.day, r.kind, r.bucket, r.n, r.usd);
+      prune.run(utcDay(round.plan.to - GAP_KEEP_DAYS * DAY_SEC));
+      return true;
+    })
+    .immediate();
+}
 
+export interface GapStatsRun {
+  /** 这一轮处理的段；什么都没做时是 null。 */
+  processed: { from: number; to: number } | null;
+  missingSec: number;
+  /** 记进 gap 的成交笔数。 */
+  fills: number;
+  /** 标记推到了哪里；没动是 null。 */
+  through: number | null;
+  /** 这一段已经被同库的另一个引擎进程认领、算过，这一轮什么都没写。 */
+  claimedElsewhere: boolean;
+}
+
+/**
+ * 共识循环里的一轮：读标记、定段、计数（prepareGapRound），再在一个事务里认领这一段、写库、推标记
+ * （commitGapRound）。只读传进来的窗口，不调上游。
+ */
+export function runGapStats(input: GapRoundInput): GapStatsRun {
+  const idle = {
+    processed: null,
+    missingSec: 0,
+    fills: 0,
+    through: null,
+    claimedElsewhere: false,
+  };
+  const round = prepareGapRound(input);
+  if (!round) return idle;
+  if (!commitGapRound(input.db, round)) {
+    return { ...idle, claimedElsewhere: true };
+  }
+  const { plan } = round;
   return {
     processed: plan.process,
     missingSec: plan.missing ? plan.missing.to - plan.missing.from : 0,
-    fills,
+    fills: round.fills,
     through: plan.to,
+    claimedElsewhere: false,
   };
 }
 
@@ -692,7 +753,7 @@ export function gapDeclarations(rules: GapStatsReport["rules"]): string[] {
   return [
     `只用共识循环每 5 分钟已经拉到的成交窗口（近 6 小时、每笔 2,000 美元以上），不多打一次上游；只存每天的计数，不存逐笔成交，留 ${rules.keepDays} 天。`,
     "能进合单的成交才算：方向和价格区间符合提醒条件（默认价格高于 95¢ 的不算）。同一钱包、同一结果代币、同一方向是一个归并键。",
-    `每轮只处理成交时间在上次处理到的地方之后、抓窗口那一刻 ${rules.lagSec / 60} 分钟之前的那一段，每笔只算一次；每笔往前至少看 ${rules.lookbackSec / 60} 分钟（合单最长 ${rules.maxSpanSec / 60} 分钟加最大的候选间隔）。窗口没盖住、或者往前看不够的那一段记成缺口，写在卡片上，不当成 0。`,
+    `每轮只处理成交时间在上次处理到的地方之后、抓窗口那一刻 ${rules.lagSec / 60} 分钟之前的那一段，每笔只算一次；每笔往前至少看 ${rules.lookbackSec / 60} 分钟（合单最长 ${rules.maxSpanSec / 60} 分钟加最大的候选间隔）。买卖有一边没抓到的那一轮跳过，下一轮从原处接着算。窗口没盖住、或者往前看不够的那一段记成缺口，写在卡片上，不当成 0。`,
     "间隔：每笔成交和同键上一笔隔多少秒，落进哪个桶；窗口里没有上一笔的单独算一类。占比的分母是全部成交，包括没有上一笔的。181 到 300 秒、301 到 600 秒各切成两段，这样 120 秒、180 秒两档的「g 到 2g」也能按桶算准。",
     `合单：按 ${cands} 秒各切一遍，相邻两笔不超过间隔、离首笔不超过 ${rules.maxSpanSec} 秒算同一张，在收单的那一轮记一次，记在收单那天。合计过门槛的合单里，含一笔单独过门槛成交的算「含过门槛单笔」，一笔都没有的算「全小单」。`,
     `闸门 A 第 1 条：在 ${cands} 秒里找最小的 g，使间隔大于 g、不超过 2g 的成交不到 ${pctOf(rules.betweenMax)}；按笔数和按金额各找一次，取较大的那个。四个都不满足算不过。`,

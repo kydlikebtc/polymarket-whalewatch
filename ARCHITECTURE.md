@@ -279,9 +279,12 @@ no published number. `gapStats.ts` (2026-12-03) is the consensus loop's calibrat
 window it already fetched, it counts per UTC day how far each fill that could enter an order sits from the previous
 fill of its key, and how many orders gaps of 60, 90, 120 and 180 seconds cut (all, reaching the alert threshold, with
 or without a single fill that reaches it alone), each fill once through the `order_gap_through` marker in `config` and
-each order once, in the round it closes. A fill needs 13 minutes of window before it; a stretch the window cannot
-cover is recorded as a gap, never as zero. The counts live in `order_gap_stats` (400 days); the 成交间隔 card
-(`/api/admin/order-gaps`) reads the 7 full UTC days before today and judges gate A's first and third criteria.
+each order once, in the round it closes. A fill needs 13 minutes of window before it; a window that lost one side is
+skipped (the marker stays, so the next window counts that stretch), and a stretch no window can cover is recorded as a
+gap, never as zero. A round claims its stretch with a compare-and-set on the marker inside an immediate transaction,
+so the embedded engine and a standalone worker on one database never count it twice. The counts live in
+`order_gap_stats` (400 days); the 成交间隔 card (`/api/admin/order-gaps`) reads the 7 full UTC days before today and
+judges gate A's first and third criteria.
 
 ### C. Smart-money pool and discovery
 

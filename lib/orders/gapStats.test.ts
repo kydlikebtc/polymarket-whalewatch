@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONDITIONS } from "../alertConditions";
 import { openDb, type DB } from "../db";
@@ -5,6 +8,7 @@ import type { Trade } from "../types";
 import { fakeTxHash, fakeWallet } from "./fixtures/dec03";
 import {
   buildGapStatsReport,
+  commitGapRound,
   countRound,
   eligibleFills,
   FULL_DAY_SLACK_SEC,
@@ -20,6 +24,7 @@ import {
   NO_PREV_BUCKET,
   pickGapWindow,
   planGapRound,
+  prepareGapRound,
   readGapThrough,
   runGapStats,
   utcDay,
@@ -370,19 +375,17 @@ describe("planGapRound", () => {
     }
   });
 
-  it("一边方向没抓到：整段记缺口，标记照样往前走", () => {
-    expect(
-      planGapRound({
-        through: at - 900,
-        windowAtSec: at,
-        effectiveSinceSec: at - 200,
-        sideFailed: true,
-      }),
-    ).toEqual({
-      process: null,
-      missing: { from: at - 900, to: at - 600 },
-      to: at - 600,
-    });
+  it("有标记时一边方向没抓到：整轮跳过，标记不动（这一段留给下一轮的窗口）", () => {
+    for (const effectiveSinceSec of [at - 200, full]) {
+      expect(
+        planGapRound({
+          through: at - 900,
+          windowAtSec: at,
+          effectiveSinceSec,
+          sideFailed: true,
+        }),
+      ).toBeNull();
+    }
   });
 
   it("窗口截断、够不着标记：够不着的那段记缺口，剩下的照常处理", () => {
@@ -452,6 +455,7 @@ describe("runGapStats", () => {
         missingSec: 0,
         fills: 0,
         through: null,
+        claimedElsewhere: false,
       });
       expect(rowsOf(db)).toEqual(after1);
       // 更早的窗口：标记不往回走。
@@ -543,21 +547,148 @@ describe("runGapStats", () => {
     }
   });
 
-  it("一边方向没抓到的一轮：整段记缺口、标记往前走；第一次碰上就什么都不写", () => {
+  it("一边方向没抓到的一轮什么都不写、标记不动；下一轮从原处接着算，没有缺口", () => {
     const db = openDb(":memory:");
     try {
       const at = D3 + 9 * HOUR;
-      const all = [tr(at - HOUR, 3000)];
+      const all = [tr(at - HOUR, 3000), tr(at - 500, 4000), tr(at - 250, 5000)];
+      // 第一次就碰上：不立标记。
       const none = round(db, all, at, { sideFailed: true, truncated: true });
       expect(none.through).toBeNull();
       expect(rowsOf(db)).toEqual([]);
       expect(readGapThrough(db)).toBeNull();
       round(db, all, at);
-      const r = round(db, all, at + 300, { sideFailed: true, truncated: true });
-      expect(r).toMatchObject({ processed: null, missingSec: 300, fills: 0 });
-      expect(tally(rowsOf(db), "cover", "missing").n).toBe(300);
+      expect(readGapThrough(db)).toBe(at - 600);
+      const before = rowsOf(db);
+      // 有标记以后碰上两轮：库和标记都不动。
+      for (const next of [at + 300, at + 600]) {
+        const r = round(db, all, next, { sideFailed: true, truncated: true });
+        expect(r).toMatchObject({ processed: null, missingSec: 0, fills: 0 });
+        expect(r.through).toBeNull();
+      }
+      expect(rowsOf(db)).toEqual(before);
+      expect(readGapThrough(db)).toBe(at - 600);
+      // 恢复后的一轮把这 15 分钟一次算完：两笔都记上，没有缺口。
+      const back = round(db, all, at + 900);
+      expect(back).toMatchObject({
+        processed: { from: at - 600, to: at + 300 },
+        missingSec: 0,
+        fills: 2,
+      });
+      const rows = rowsOf(db);
+      expect(tally(rows, "cover", "missing").n).toBe(0);
+      expect(tally(rows, "cover", "rounds").n).toBe(2);
+      expect(
+        rows.filter((r) => r.kind === "gap").reduce((s, r) => s + r.n, 0),
+      ).toBe(3);
     } finally {
       db.close();
+    }
+  });
+
+  it("一边方向连着失败、比窗口能回看的还久：恢复后够不着的那段记缺口", () => {
+    const db = openDb(":memory:");
+    try {
+      const at = D3 + 2 * HOUR;
+      round(db, [], at);
+      // 7 个小时里每轮都只抓到一边。
+      for (let next = at + 300; next < at + 7 * HOUR; next += 300) {
+        round(db, [], next, { sideFailed: true, truncated: true });
+      }
+      expect(readGapThrough(db)).toBe(at - 600);
+      const back = at + 7 * HOUR;
+      const r = round(db, [], back);
+      const edge = back - WINDOW_SEC + GAP_LOOKBACK_SEC;
+      expect(r).toMatchObject({
+        processed: { from: edge, to: back - 600 },
+        missingSec: edge - (at - 600),
+      });
+      expect(tally(rowsOf(db), "cover", "missing").n).toBe(edge - (at - 600));
+    } finally {
+      db.close();
+    }
+  });
+
+  it("两个引擎进程同库：读到同一个标记的两轮只有先写的那轮算数，后写的什么都不写", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gap-claim-"));
+    const path = join(dir, "db.sqlite");
+    const a = openDb(path);
+    const b = openDb(path);
+    try {
+      const t0 = D3 + 3 * HOUR;
+      const all = [tr(t0, 3000), tr(t0 + 40, 4000), tr(t0 + 100, 12_000)];
+      const input = (db: DB, at: number) => ({
+        db,
+        trades: windowOf(all, at),
+        windowAtSec: at,
+        effectiveSinceSec: at - WINDOW_SEC,
+        truncated: false,
+        sideFailed: false,
+        conditions: COND,
+      });
+      const gapTotal = () =>
+        rowsOf(a)
+          .filter((r) => r.kind === "gap")
+          .reduce((s, r) => s + r.n, 0);
+
+      // 第一次：两个进程都还没看到标记。b 先写完，a 后写认领不到。
+      const at = t0 + 3_000;
+      const pendingA = prepareGapRound(input(a, at));
+      expect(pendingA?.seen).toBeUndefined();
+      expect(runGapStats(input(b, at + 20))).toMatchObject({
+        through: at + 20 - 600,
+        fills: 3,
+        claimedElsewhere: false,
+      });
+      expect(commitGapRound(a, pendingA!)).toBe(false);
+      expect(gapTotal()).toBe(3);
+      expect(readGapThrough(a)).toBe(at + 20 - 600);
+
+      // 有标记以后同样：a 读完标记，b 先推了标记，a 写不进去。
+      const next = at + 300;
+      const pendingA2 = prepareGapRound(input(a, next));
+      expect(pendingA2?.seen).toBe(String(at + 20 - 600));
+      runGapStats(input(b, next + 10));
+      expect(commitGapRound(a, pendingA2!)).toBe(false);
+      expect(readGapThrough(a)).toBe(next + 10 - 600);
+      // a 的下一轮从 b 推到的地方接着算。
+      expect(runGapStats(input(a, next + 300))).toMatchObject({
+        processed: { from: next + 10 - 600, to: next + 300 - 600 },
+        claimedElsewhere: false,
+      });
+      expect(gapTotal()).toBe(3);
+      expect(tally(rowsOf(a), "cover", "rounds").n).toBe(3);
+      // 反过来也一样：b 读完标记，a 先推了标记，b 写不进去。
+      const pendingB = prepareGapRound(input(b, next + 600));
+      runGapStats(input(a, next + 610));
+      expect(commitGapRound(b, pendingB!)).toBe(false);
+    } finally {
+      a.close();
+      b.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("标记的原文是空串或不是正数：当没有标记，从窗口开头起算，并改写成正常的标记", () => {
+    for (const bad of ["", "0", "-5", "abc"]) {
+      const db = openDb(":memory:");
+      try {
+        db.prepare("INSERT INTO config (key, value) VALUES (?, ?)").run(
+          GAP_THROUGH_KEY,
+          bad,
+        );
+        expect(readGapThrough(db)).toBeNull();
+        const at = D3 + 7 * HOUR;
+        const r = round(db, [tr(at - HOUR, 3000)], at);
+        expect(r).toMatchObject({
+          processed: { from: at - WINDOW_SEC + GAP_LOOKBACK_SEC, to: at - 600 },
+          missingSec: 0,
+          claimedElsewhere: false,
+        });
+        expect(readGapThrough(db)).toBe(at - 600);
+      } finally {
+        db.close();
+      }
     }
   });
 
