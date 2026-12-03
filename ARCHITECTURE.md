@@ -271,10 +271,11 @@ tier crossed, or doubled with $25,000 more); the per-fill path uses it for the �
 previous one and at most `maxSpanSec` after the first, and fills in the same second always together. `replay.ts`
 (2026-12-03) replays the last 30 days of the `alerts` ledger as orders for the 合单校准 card in `/manage`
 (`/api/admin/order-replay`, zero upstream, read only): order counts and spreads at gaps of 30, 60, 120 and 300
-seconds, the share of the ledger's dollars the notices spelled out under the current rules (the 30-minute cooldown,
-each push carrying its own fill) and under the order rules (an opening notice per chain plus `shouldNotifyAdd`
-adds), and the hit rate counted per fill and per order. The ledger holds only fills above the threshold, so the
-replay understates orders; it changes no published number.
+seconds, the share of the ledger's dollars the notices spelled out under the current rules as first written (the
+30-minute cooldown, each push carrying its own fill; without the later same-cycle totals and in-cooldown adds, so a
+floor) and under the order rules (an opening notice per chain plus `shouldNotifyAdd` adds), and the hit rate counted
+per fill and per order. The ledger holds only fills above the threshold, so the replay understates orders; it changes
+no published number.
 
 ### C. Smart-money pool and discovery
 

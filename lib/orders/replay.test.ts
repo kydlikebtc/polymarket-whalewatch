@@ -12,6 +12,7 @@ import {
   perFillHitRate,
   perOrderHitRate,
   readReplayLedger,
+  REPLAY_LEDGER_SQL,
   REPLAY_WINDOW_DAYS,
   replayGap,
   replayLedger,
@@ -422,6 +423,10 @@ describe("报告", () => {
     expect(r.elapsedMs).toBeNull();
     expect(r.declarations.length).toBeGreaterThanOrEqual(7);
     expect(r.declarations.join("")).toContain("账本里只有过门槛的成交");
+    // 现有规则是逐笔推送原来的写法：同轮合计和冷却期内的「加码」不在里面，口径要写明。
+    expect(r.declarations.join("")).toContain(
+      "同轮合计和冷却期内的「加码」不算在里面",
+    );
   });
 
   it("账本概况：笔数、金额、钱包数、市场数、起止时间", () => {
@@ -457,6 +462,20 @@ function writeLedger(db: ReturnType<typeof openDb>, trades: readonly Trade[]) {
 
 describe("读账本（readReplayLedger、loadOrderReplayReport）", () => {
   const NOW = 1_796_266_000;
+
+  it("读账本的查询走 created_at 的索引，只碰窗口里的行", () => {
+    const db = openDb(":memory:");
+    const plan = (
+      db.prepare(`EXPLAIN QUERY PLAN ${REPLAY_LEDGER_SQL}`).all(0, 1) as {
+        detail: string;
+      }[]
+    )
+      .map((r) => r.detail)
+      .join(" | ");
+    expect(plan).toContain("idx_alerts_created_at");
+    expect(plan).not.toContain("idx_alerts_type_dedup");
+    db.close();
+  });
 
   it("按引擎的写法入库的样本，回放出同样的读数", () => {
     const db = openDb(":memory:");

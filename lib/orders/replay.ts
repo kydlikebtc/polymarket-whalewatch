@@ -38,7 +38,7 @@ export const FILL_COUNT_BUCKETS: readonly (readonly [number, number | null])[] =
     [6, 10],
     [11, null],
   ];
-/** 多笔合单的时长分布（秒）：同一秒、1 到 30、31 到 60、61 到 120、121 到 300、301 到 600。 */
+/** 多笔合单的时长分布（秒）：同一秒、1 到 30、31 到 60、61 到 120、121 到 300、301 以上（合单最长 600 秒）。 */
 export const DURATION_BUCKETS: readonly (readonly [number, number | null])[] = [
   [0, 0],
   [1, 30],
@@ -493,7 +493,7 @@ export function replayDeclarations(rules: ReplayRules): string[] {
     `只读 alerts 里近 ${REPLAY_WINDOW_DAYS} 天的大额行（大额和聪明钱两类），不调上游，不写任何表。每一行是一笔过了门槛、符合提醒条件的成交。`,
     "账本里只有过门槛的成交，没过门槛的小单不在里面，所以这里的合单偏少、偏短，合计也偏低。完整的画面看成交间隔的七天实测。",
     `合单：同一钱包、同一结果代币、同一方向的成交，相邻两笔相差不超过间隔、离首笔不超过 ${rules.maxSpanSec} 秒，就算同一张；同一秒的成交一定在同一张里。间隔取 ${gaps} 秒四档。`,
-    `现有规则：同一钱包同一市场，前 ${rules.cooldownSec / 60} 分钟内账本里已有行的只入库，不推送；其余每一笔各推一条，只写自己这一笔的金额。`,
+    `现有规则：同一钱包同一市场，前 ${rules.cooldownSec / 60} 分钟内账本里已有行的只入库，不推送；其余每一笔各推一条，只写自己这一笔的金额。这是逐笔推送原来的写法：12 月 3 日加上的同轮合计和冷却期内的「加码」不算在里面，所以这一行是下限，线上现在的推送写出的金额不会比它少。`,
     `合单规则：同一钱包、代币、方向的第一张合单发首条，写当时同一秒的合计；之后 ${rules.trackHours} 小时内这个键的成交都挂在这条链上，累计满足「加码」条件时再通知一次。第一次「加码」立刻发，之后两次至少隔 ${rules.followMinGapSec} 秒；被压住的那次在到点或所在合单收单（静默超过间隔再等 ${rules.closeGraceSec} 秒）时补发，金额取当时的累计。卖出按自己的键另起一条链，撤退、清仓、反手的判定不在回放里。`,
     "通知覆盖率：通知里写出的金额占账本金额的比例。现有规则是推送过的那些成交的金额；合单规则是每条链最后一次通知写到的累计。",
     `命中率：逐笔口径每一行算一个样本，用回填好的结算结果；合单口径每张合单算一个样本，按这张的成交均价和结算价判输赢。结算价在 50¢ 附近，或者等于入场价（不是 0 或 1 的结算，差不到半美分也算）的算平局，不进分母；还没结算或结果还没回填的不算。区间是按市场数算的 95% 区间，分出输赢的样本不到 ${rules.minHitSample} 个时不给命中率。`,
@@ -557,16 +557,14 @@ const isNum = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
 
 /**
- * 读近 30 天的大额行，连同结算结果。json_valid 挡住坏行（json_extract 遇到坏 JSON 会让整条
- * 查询报错）；一次 json_extract 取齐要用的字段，每行只解析一次载荷。缺字段的行计入 skipped。
+ * 读账本的查询，参数是窗口的起止（unix 秒）。json_valid 挡住坏行（json_extract 遇到坏 JSON
+ * 会让整条查询报错）；一次 json_extract 取齐要用的字段，每行只解析一次载荷。
+ *
+ * 类型条件写成 `+a.type`，查询才走 idx_alerts_created_at，只碰窗口里的行。写成 a.type 时，
+ * 没有统计信息的查询规划会挑 (type, dedup_key) 那个索引，把全部历史的大额行扫一遍再按时间
+ * 筛；账本只增不删，历史越长越慢。
  */
-export function readReplayLedger(
-  db: DB,
-  nowSec: number,
-): { fills: ReplayFill[]; skipped: number } {
-  const rows = db
-    .prepare(
-      `SELECT CASE WHEN json_valid(a.payload)
+export const REPLAY_LEDGER_SQL = `SELECT CASE WHEN json_valid(a.payload)
                    THEN json_extract(a.payload, '$.proxyWallet', '$.asset',
                                      '$.conditionId', '$.side', '$.size',
                                      '$.price', '$.timestamp')
@@ -575,8 +573,15 @@ export function readReplayLedger(
          FROM alerts a
          LEFT JOIN alert_outcomes o ON o.alert_id = a.id
         WHERE a.created_at >= ? AND a.created_at <= ?
-          AND a.type IN ('large', 'smart')`,
-    )
+          AND +a.type IN ('large', 'smart')`;
+
+/** 读近 30 天的大额行，连同结算结果。缺字段的行计入 skipped。 */
+export function readReplayLedger(
+  db: DB,
+  nowSec: number,
+): { fills: ReplayFill[]; skipped: number } {
+  const rows = db
+    .prepare(REPLAY_LEDGER_SQL)
     .all(nowSec - REPLAY_WINDOW_DAYS * 86_400, nowSec) as LedgerRow[];
   const fills: ReplayFill[] = [];
   let skipped = 0;
