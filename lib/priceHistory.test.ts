@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchPriceAt, fetchPriceSeries, seriesStep } from "./priceHistory";
+import {
+  fetchMinuteMarks,
+  fetchPriceAt,
+  fetchPriceSeries,
+  MINUTE_MARKS_SEC,
+  pickMinuteMarks,
+  seriesStep,
+} from "./priceHistory";
 
 // CLOB prices-history 桩:{history:[{t,p}]}(实测形状,见 priceHistory.ts 注释)。
 const stubHistory = (points: { t: number; p: number }[]) => {
@@ -98,5 +105,71 @@ describe("seriesStep(一段价格点的粒度)", () => {
       points: 1,
       medianStepSec: null,
     });
+  });
+});
+
+describe("pickMinuteMarks(成交后 1、5、15 分钟的价格,可跟性报告)", () => {
+  const FILL = 1_000_030; // 成交在整分之后 30 秒
+  // 一分钟一个点,从成交前 3 分钟到成交后 17 分钟;价格每分钟涨 1¢。
+  const grid = (from = FILL - 210, to = FILL + 1_050) => {
+    const out: { t: number; p: number }[] = [];
+    for (let t = from; t <= to; t += 60) out.push({ t, p: Number((0.5 + (t - from) / 6_000).toFixed(4)) });
+    return out;
+  };
+
+  it("取每个标记时刻之前最近的点(不前视)", () => {
+    const pts = grid();
+    const at = (t: number) => pts.filter((x) => x.t <= t).at(-1)?.p ?? null;
+    expect(MINUTE_MARKS_SEC).toEqual([60, 300, 900]);
+    expect(pickMinuteMarks(pts, FILL)).toEqual([at(FILL + 60), at(FILL + 300), at(FILL + 900)]);
+    // 点刚好落在标记时刻上:用它(≤ 含等号)
+    const exact = [...pts, { t: FILL + 300, p: 0.99 }];
+    expect(pickMinuteMarks(exact, FILL)[1]).toBe(0.99);
+  });
+
+  it("标记时刻之前 2 分钟内没有点:那个标记留空(null,不是 0),别的照取", () => {
+    // 去掉 FILL+780 到 FILL+900 之间的点(15 分钟标记往前 2 分钟内一个都没有)
+    const pts = grid().filter((x) => !(x.t > FILL + 780 && x.t <= FILL + 900));
+    const out = pickMinuteMarks(pts, FILL);
+    expect(out[0]).not.toBeNull();
+    expect(out[1]).not.toBeNull();
+    expect(out[2]).toBeNull();
+  });
+
+  it("这一段不是一分钟粒度(十分钟一个点):三个标记全部留空,不拿粗点冒充", () => {
+    const coarse: { t: number; p: number }[] = [];
+    for (let t = FILL - 600; t <= FILL + 1_200; t += 600) coarse.push({ t, p: 0.5 });
+    expect(pickMinuteMarks(coarse, FILL)).toEqual([null, null, null]);
+    expect(pickMinuteMarks([], FILL)).toEqual([null, null, null]);
+    // 间隔中位数 90 秒还算,91 秒不算
+    const every = (step: number) => {
+      const out: { t: number; p: number }[] = [];
+      for (let t = FILL - 120; t <= FILL + 960; t += step) out.push({ t, p: 0.5 });
+      return out;
+    };
+    expect(pickMinuteMarks(every(90), FILL)[2]).toBe(0.5);
+    expect(pickMinuteMarks(every(91), FILL)).toEqual([null, null, null]);
+  });
+
+  it("价格不在 0 到 1 之间、或不是有限数的点不用", () => {
+    const pts = grid().map((x) => (x.t > FILL + 840 && x.t <= FILL + 900 ? { ...x, p: 1.2 } : x));
+    const out = pickMinuteMarks(pts, FILL);
+    // 15 分钟标记往前最近的点坏了,退一格用前一分钟的点
+    expect(out[2]).toBe(grid().filter((x) => x.t <= FILL + 840).at(-1)?.p);
+    expect(pickMinuteMarks([{ t: FILL + 60, p: Number.NaN }], FILL)).toEqual([null, null, null]);
+  });
+
+  it("fetchMinuteMarks:一次请求,fidelity=1,从成交前 2 分钟到最后一个标记后 1 分钟", async () => {
+    const fetchMock = stubHistory(grid());
+    const out = await fetchMinuteMarks("tok", FILL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(url.pathname).toBe("/prices-history");
+    expect(url.searchParams.get("market")).toBe("tok");
+    expect(url.searchParams.get("fidelity")).toBe("1");
+    expect(url.searchParams.get("startTs")).toBe(String(FILL - 120));
+    expect(url.searchParams.get("endTs")).toBe(String(FILL + 960));
+    expect(out).toEqual(pickMinuteMarks(grid(), FILL));
+    expect(out.every((p) => typeof p === "number")).toBe(true);
   });
 });

@@ -85,6 +85,72 @@ export async function fetchPriceSeries(
   );
 }
 
+/** 成交后的三个一分钟标记(可跟性报告,拆单聚合 P6):1、5、15 分钟。 */
+export const MINUTE_MARKS_SEC: readonly number[] = [60, 300, 900];
+/**
+ * 相邻两点间隔的中位数不超过这么多秒,才算一分钟粒度。金丝雀的一分钟探针用同一条线
+ * (lib/upstreamCanaryProbes.ts 的 MINUTE_MAX_STEP_SEC)。
+ */
+export const MINUTE_STEP_MAX_SEC = 90;
+/** 标记时刻之前最近的点,最多往前找这么久;再早的点不用,宁可留空。 */
+export const MINUTE_PICK_TOLERANCE_SEC = 120;
+/** 一次请求盖住三个标记:成交前 2 分钟起,到最后一个标记后 1 分钟。 */
+const MINUTE_SPAN_BEFORE_SEC = 120;
+const MINUTE_SPAN_AFTER_SEC = 60;
+
+/**
+ * 从一分钟档的一段价格里取成交后各个标记时刻的价格。纯函数。
+ *
+ * 只用标记时刻及之前的点(跟单的人在那一刻看到的价,不前视),最多往前找
+ * MINUTE_PICK_TOLERANCE_SEC 秒。这一段的点间隔中位数超过 MINUTE_STEP_MAX_SEC 时
+ * (上游给的不是一分钟粒度)三个标记全部留空,不拿粗粒度的点冒充;价格不在 0 到 1
+ * 之间的点不用。取不到的标记是 null,不是 0。
+ */
+export function pickMinuteMarks(
+  points: readonly { t: number; p: number }[],
+  fillTs: number,
+  marksSec: readonly number[] = MINUTE_MARKS_SEC,
+): (number | null)[] {
+  const valid = points.filter(
+    (pt) =>
+      Number.isFinite(pt.t) && Number.isFinite(pt.p) && pt.p >= 0 && pt.p <= 1,
+  );
+  const step = seriesStep(
+    valid,
+    fillTs - MINUTE_SPAN_BEFORE_SEC,
+    fillTs + Math.max(0, ...marksSec) + MINUTE_SPAN_AFTER_SEC,
+  );
+  if (step.medianStepSec == null || step.medianStepSec > MINUTE_STEP_MAX_SEC) {
+    return marksSec.map(() => null);
+  }
+  return marksSec.map((d) => {
+    const target = fillTs + d;
+    let best: { t: number; p: number } | null = null;
+    for (const pt of valid) {
+      if (pt.t > target || pt.t < target - MINUTE_PICK_TOLERANCE_SEC) continue;
+      if (!best || pt.t > best.t) best = pt;
+    }
+    return best ? best.p : null;
+  });
+}
+
+/**
+ * 成交后 1、5、15 分钟的价格,一次请求(fidelity=1)取齐。上游出错照常抛出,
+ * 由调用方决定什么时候再试(lib/alertOutcomes.ts)。
+ */
+export async function fetchMinuteMarks(
+  tokenId: string,
+  fillTs: number,
+): Promise<(number | null)[]> {
+  const points = await fetchPriceSeries(
+    tokenId,
+    fillTs - MINUTE_SPAN_BEFORE_SEC,
+    fillTs + Math.max(0, ...MINUTE_MARKS_SEC) + MINUTE_SPAN_AFTER_SEC,
+    1,
+  );
+  return pickMinuteMarks(points, fillTs);
+}
+
 /** 一段价格点的粒度读数。 */
 export interface SeriesStep {
   /** [startTs, endTs] 里的点数(上游会在 endTs 之后补一个现价点,不算)。 */

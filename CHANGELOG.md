@@ -38,6 +38,36 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order calibration: how much is left when following late (「合单校准」「可跟性」)
+
+Item P6 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S8). Three new columns on
+`alert_outcomes` and one new config key; no push, score or published number changes.
+
+- **Probe first.** A canary probe that runs only on pull requests (`clob-prices-history-1m`, switched on by
+  `CANARY_PRICE_1M_PASS` in the workflow) reads one hour of CLOB `prices-history` at one-minute and ten-minute fidelity
+  on the market with the most trading history, 0, 1, 3, 7, 14, 30, 60 and 90 days back. On this pull request it found
+  one-minute points at every age (60 an hour, a median step of 59 to 61 seconds), so one-minute history reaches back
+  at least 90 days. The daily canary run does not change.
+- **Prices 1, 5 and 15 minutes after the fill (`price_1m`, `price_5m`, `price_15m`).** The outcome lookup fills them
+  (the backfill loop, or the alerts page when it gets there first) for buy alerts of the large and smart kinds created
+  after the columns were added (`outcome_minute_since` in `config`, written once by the migration); older rows stay
+  empty and nothing is filled backwards. One request at one-minute fidelity covers the three, once the 15-minute mark
+  is 5 minutes past: each mark takes the last point at or before it and at most 2 minutes old, and all three stay
+  empty when that stretch is not at one-minute grain, so a coarser candle never stands in and a missing price is never
+  written as 0. A missing mark is retried every 6 hours until 7 days after the fill. That is one more request per such
+  alert, from either lookup (each runs at most 4 at a time), far under CLOB's 1,000 requests per 10 seconds on
+  `/prices-history`.
+- **The 「可跟性」 card in 合单校准 (`/api/admin/order-follow`, admin only, zero upstream).** For the buy alerts of the
+  large and smart kinds in the last 30 days, it buys at the whale's fill price and at the prices 1, 5, 10 and 15
+  minutes, 1 hour and 24 hours later, and gives per delay: the alerts with a price, the hit rate against the settlement
+  (the same rule as the per-fill record), the average return per dollar (settlement over entry, less one, before fees),
+  the same alerts bought at the whale's price beside them and the difference (what following late costs), the median
+  return retention, and how retention spreads over four groups (90% and up, 70 to 90, 50 to 70, under 50, the last
+  being what the order push will flag as 已跑远) with each group's hit rate and return. Under 30 decided alerts a delay
+  or group reads 「样本不足」 and the report carries no hit rate or return for it. The rules behind the numbers fold
+  under the card.
+- No switch: rollback is a revert (the columns and the config key stay behind, unused).
+
 ### 2026-12-03 — Order calibration: the 7-day gap measurement (「合单校准」「成交间隔」)
 
 Item P5 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S7). One new table of

@@ -60,7 +60,12 @@ import { fetchOiValue } from "./oiSnapshot";
 import { fetchAskBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
-import { fetchPriceAt, fetchPriceSeries, seriesStep } from "./priceHistory";
+import {
+  MINUTE_STEP_MAX_SEC,
+  fetchPriceAt,
+  fetchPriceSeries,
+  seriesStep,
+} from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution } from "./resolutions";
@@ -1939,9 +1944,12 @@ export const MINUTE_PROBE_AGES_DAYS: readonly number[] = [
 ];
 /** 每档看多长(秒)。 */
 export const MINUTE_PROBE_SPAN_SEC = 3_600;
-/** 算一分钟粒度:一小时里至少这么多个点,相邻两点间隔的中位数不超过 MINUTE_MAX_STEP_SEC。 */
+/**
+ * 算一分钟粒度:一小时里至少这么多个点,相邻两点间隔的中位数不超过 MINUTE_MAX_STEP_SEC
+ * (和结果回填取一分钟标记时用的是同一条线,lib/priceHistory.ts)。
+ */
 export const MINUTE_MIN_POINTS = 30;
-export const MINUTE_MAX_STEP_SEC = 90;
+export const MINUTE_MAX_STEP_SEC = MINUTE_STEP_MAX_SEC;
 /** 十分钟档至少这么多个点,才算那一小时市场在交易(对照)。 */
 const TEN_MIN_CONTROL_POINTS = 3;
 
