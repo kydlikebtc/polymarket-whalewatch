@@ -1105,6 +1105,14 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS storage_ledger (day TEXT NOT NULL, name TEXT NOT NULL, row_count INTEGER, bytes INTEGER, index_bytes INTEGER, oldest_sec INTEGER, measured_at INTEGER NOT NULL, PRIMARY KEY (day, name));
     CREATE TABLE IF NOT EXISTS storage_ledger_runs (day TEXT PRIMARY KEY, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, ms INTEGER NOT NULL, page_size INTEGER NOT NULL, page_count INTEGER NOT NULL, freelist_count INTEGER NOT NULL, file_bytes INTEGER, wal_bytes INTEGER, backup_count INTEGER NOT NULL, backup_bytes INTEGER NOT NULL, disk_free_bytes INTEGER, disk_total_bytes INTEGER, tables INTEGER NOT NULL, failed INTEGER NOT NULL, first_error TEXT);
   `);
+  // 成交间隔的每日计数(2026-12-03,拆单聚合 S7,lib/orders/gapStats.ts)。一行 = 某个 UTC 日
+  // 的一类计数:kind 是 gap(每笔成交和同键上一笔的间隔落进哪个桶)、sess60/90/120/180(按各
+  // 候选间隔切出的合单,在收单那天计)或 cover(处理了几秒、缺了几秒、几轮);n 是笔数、张数或
+  // 秒数,usd 是金额。只存计数,不存逐笔成交;处理到哪里记在 config 的 order_gap_through。留
+  // 400 天,只给 /manage「阈值重推」页的「合单校准」看,不进推送,不动任何公开数字。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS order_gap_stats (day TEXT NOT NULL, kind TEXT NOT NULL, bucket TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, bucket));
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

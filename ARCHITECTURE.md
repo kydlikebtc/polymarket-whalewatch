@@ -275,7 +275,16 @@ seconds, the share of the ledger's dollars the notices spelled out under the cur
 30-minute cooldown, each push carrying its own fill; without the later same-cycle totals and in-cooldown adds, so a
 floor) and under the order rules (an opening notice per chain plus `shouldNotifyAdd` adds), and the hit rate counted
 per fill and per order. The ledger holds only fills above the threshold, so the replay understates orders; it changes
-no published number.
+no published number. `gapStats.ts` (2026-12-03) is the consensus loop's calibration consumer: over the 6-hour, $2,000
+window it already fetched, it counts per UTC day how far each fill that could enter an order sits from the previous
+fill of its key, and how many orders gaps of 60, 90, 120 and 180 seconds cut (all, reaching the alert threshold, with
+or without a single fill that reaches it alone), each fill once through the `order_gap_through` marker in `config` and
+each order once, in the round it closes. A fill needs 13 minutes of window before it; a window that lost one side is
+skipped (the marker stays, so the next window counts that stretch), and a stretch no window can cover is recorded as a
+gap, never as zero. A round claims its stretch with a compare-and-set on the marker inside an immediate transaction,
+so the embedded engine and a standalone worker on one database never count it twice. The counts live in
+`order_gap_stats` (400 days); the 成交间隔 card (`/api/admin/order-gaps`) reads the 7 full UTC days before today and
+judges gate A's first and third criteria.
 
 ### C. Smart-money pool and discovery
 
@@ -1666,7 +1675,7 @@ herd against the shared upstream budget.
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by six consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`) and `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only); then `projectBusSignals`.                                                                                                                                                                         | `consensus`        |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 1h/24h follow-through and settlement. Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
@@ -1770,6 +1779,11 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   The 6-hour window it came from is gone hours later, so a lost row cannot be rebuilt, and these rows are the
   forward record the decision on making it a signal waits on. Display only: losing them empties the card under
   `/accumulation` and can repeat a push, never changes a published number.
+- `order_gap_stats` — the split-order calibration's daily counts of fill gaps and of the orders each candidate gap
+  cuts, with how much of each day was processed and how much was a gap, kept 400 days; how far it has counted is
+  `order_gap_through` in `config`. The trade window they come from reaches back 6 hours at most, so a lost day cannot
+  be counted again. Calibration only: losing them restarts the 7 days gate A waits for, and changes no published
+  number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.
