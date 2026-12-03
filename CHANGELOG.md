@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Large-trade pushes spell out the payoff and say when a fill is old (「若中净赚」「成交于 N 前」)
+
+Item P2 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S3). Push copy only: the
+`alerts` ledger, its payloads and every published number are unchanged.
+
+- **Return line on buys.** Under the market title a buy push now reads 「投入 $147,933 → 若中净赚 $111,598（+75%）」: the
+  cost, what the position nets if it wins (shares − cost − taker fees, since a winning share pays $1) and that net over
+  the cost. A same-cycle group is priced on its total cost and shares, with each fill's taker fee worked out at its own
+  price. Markets without fees count no fee; when a market charges fees but its schedule is unknown, or its metadata
+  could not be read, no fee is taken off and the line ends 「 · 未计手续费」. Amounts round to whole dollars; the rate is
+  a whole percent, with one decimal under 10% (「+5.3%」 for a buy at 95¢). Sells get no such line: their profit
+  depends on a purchase price the push does not know. The conversion is `buyReturn` in `lib/alert.ts`, which the order
+  messages and the 「现在跟 $100」 line will reuse.
+- **「成交于 3 分钟前」.** When a push goes out more than 60 seconds after the fill (the last fill of a group), a block of
+  its own between the credentials and the market context says how long ago it traded. The send moment counts the
+  time the cycle spent on upstream calls and the waits between pushes.
+- The standalone 「加码」 push from P1 is unchanged.
+- No switch: rollback is a revert.
+
 ### 2026-12-03 — Large-trade pushes stop understating split orders (「同轮合计」「冷却期内的加码」)
 
 Item P1 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S1 and S2). Push copy only:

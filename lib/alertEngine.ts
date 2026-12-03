@@ -8,6 +8,7 @@ import { categoriesForChunked, gamePhaseFromMeta } from "./gamePhaseRead";
 import { selectNewTrades } from "./poll";
 import { dedupKey, notionalUsd } from "./trades";
 import {
+  buyReturn,
   formatAddAlert,
   formatLargeTradeAlert,
   type AddAlertInput,
@@ -139,6 +140,12 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     maxPushesPerCycle = MAX_PUSHES_PER_CYCLE,
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
   } = deps;
+  // The push moment on the cycle's clock: nowSec plus the real seconds spent
+  // since the cycle began (upstream fetches, enrichment, throttle waits). Only
+  // the 「成交于 N 前」 line (S3) reads it; every rule keeps the fixed nowSec.
+  const cycleStartMs = Date.now();
+  const sendNowSec = () =>
+    nowSec + Math.max(0, Math.floor((Date.now() - cycleStartMs) / 1000));
 
   if (!conditions.enabled) return 0;
 
@@ -342,13 +349,15 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   let lastPushAtMs = 0;
   let pushAttempts = 0;
   const overflow: { usd: number; title: string; fills: number }[] = [];
-  const throttledSend = async (html: string) => {
+  // A message may be given as a builder, run after the gap wait, so copy that
+  // depends on the send moment (S3's 「成交于 N 前」) counts the wait too.
+  const throttledSend = async (msg: string | (() => string)) => {
     if (!send) return;
     const wait =
       lastPushAtMs === 0 ? 0 : sendMinGapMs - (Date.now() - lastPushAtMs);
     if (wait > 0) await sleep(wait);
     try {
-      await send(html);
+      await send(typeof msg === "function" ? msg() : msg);
     } finally {
       lastPushAtMs = Date.now();
       pushAttempts++;
@@ -427,9 +436,11 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     const ck = cooldownKey(first);
     let groupUsd = 0;
     let groupShares = 0;
+    let lastTs = first.timestamp;
     for (const t of claimed) {
       groupUsd += notionalUsd(t);
       groupShares += t.size;
+      if (t.timestamp > lastTs) lastTs = t.timestamp;
     }
 
     // Cooldown disposition BEFORE the push, once per group (every fill shares
@@ -471,11 +482,14 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           // note counts only this wallet's other fills on the market.
           const others =
             (burstCount.get(ck) ?? members.length) - members.length;
-          const html = formatLargeTradeAlert(
-            first,
-            smart,
-            contextFor(first, groupUsd),
-            {
+          // S3: the return line over the group's fills with the market's fee
+          // facts (missing meta → 「未计手续费」); buys only.
+          const ret =
+            first.side === "SELL"
+              ? null
+              : buyReturn(claimed, metaByCid[first.conditionId]);
+          await throttledSend(() =>
+            formatLargeTradeAlert(first, smart, contextFor(first, groupUsd), {
               publicUrl,
               recordLine:
                 formatRecordLine(
@@ -491,9 +505,10 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
                 usd: groupUsd,
                 shares: groupShares,
               },
-            },
+              ret,
+              lagSec: sendNowSec() - lastTs,
+            }),
           );
-          await throttledSend(html);
           pushedThisCycle.add(ck);
         } catch (e) {
           if (isPermanentSendError(e)) {

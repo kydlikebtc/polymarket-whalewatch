@@ -1,5 +1,6 @@
 import type { Trade } from "./types";
-import type { TradeMarketContext } from "./gamma";
+import type { MarketMeta, TradeMarketContext } from "./gamma";
+import { takerFeeUsd } from "./fees";
 import { gamePhaseLine } from "./gamePhase";
 import { notionalUsd } from "./trades";
 import {
@@ -81,16 +82,113 @@ export interface TradeGroupTotals {
   shares: number; // 合计份额
 }
 
+// S3 回报换算。一份结果代币命中时兑付 1 美元，所以若中净赚不需要外部数据：
+//   投入 = 各笔成交金额之和，份额 = 各笔份额之和
+//   手续费 = 各笔按 takerFeeUsd 算出的吃单手续费之和
+//   净赚 = 份额 − 投入 − 手续费，净回报率 = 净赚 ÷ 投入
+// 逐笔提醒（同轮合计按整组算）、之后的合单消息和「现在跟 $100」共用 buyReturn。
+// 只对买入有意义：卖出赚多少取决于当初的买入成本，这里不知道。
+export interface BuyReturn {
+  costUsd: number; // 投入
+  netUsd: number; // 若中净赚
+  // 手续费算进去了没有。false：市场收手续费但费率表取不到（或者是没见过的形状），
+  // 或者市场资料没查到。这时净赚没减手续费，文案行尾加「未计手续费」。
+  feeCounted: boolean;
+}
+
+// 市场资料里和手续费有关的两项（MarketMeta 本身就满足）。
+export type MarketFees = Pick<MarketMeta, "feesEnabled" | "feeSchedule">;
+
+// `fees` 为 null 或 undefined 表示市场资料没查到。份额为 0 的成交跳过；
+// 份额或价格不是有限数、份额为负、价格不在 (0, 1] 里时整体返回 null（不写回报行，
+// 坏数据不写一个错数）；投入合计不大于 0 时也返回 null。
+export function buyReturn(
+  fills: readonly { size: number; price: number }[],
+  fees: MarketFees | null | undefined,
+): BuyReturn | null {
+  let cost = 0;
+  let shares = 0;
+  let fee = 0;
+  let feeCounted = fees != null;
+  for (const f of fills) {
+    if (
+      !Number.isFinite(f.size) ||
+      !Number.isFinite(f.price) ||
+      f.size < 0 ||
+      f.price <= 0 ||
+      f.price > 1
+    ) {
+      return null;
+    }
+    if (f.size === 0) continue;
+    const sizeUsd = f.size * f.price;
+    cost += sizeUsd;
+    shares += f.size;
+    if (fees && feeCounted) {
+      const one = takerFeeUsd({
+        sizeUsd,
+        price: f.price,
+        feesEnabled: fees.feesEnabled,
+        schedule: fees.feeSchedule,
+      });
+      if (one == null) feeCounted = false;
+      else fee += one;
+    }
+  }
+  if (!(cost > 0)) return null;
+  return {
+    costUsd: cost,
+    netUsd: shares - cost - (feeCounted ? fee : 0),
+    feeCounted,
+  };
+}
+
+// 「投入 $147,933 → 若中净赚 $111,598（+75%）」；手续费没算进去时行尾加
+// 「 · 未计手续费」。金额四舍五入到整数美元；净回报率取整数，低于 10% 时保留
+// 一位小数（95¢ 买入写「+5.3%」）。
+export function formatReturnLine(r: BuyReturn): string {
+  const net =
+    Math.round(r.netUsd) < 0
+      ? `-${usd(-r.netUsd)}`
+      : usd(Math.max(0, r.netUsd));
+  const pct = returnPct((r.netUsd / r.costUsd) * 100);
+  return `投入 ${usd(r.costUsd)} → 若中净赚 ${net}（${pct}）${r.feeCounted ? "" : " · 未计手续费"}`;
+}
+
+function returnPct(pct: number): string {
+  const tenth = Math.round(pct * 10) / 10;
+  const abs = Math.abs(tenth);
+  // 9.96% 先按一位小数进到 10.0，这时按整数写「10%」，不写「10.0%」。
+  const body = abs < 10 ? abs.toFixed(1) : String(Math.abs(Math.round(pct)));
+  return `${tenth < 0 ? "-" : "+"}${body}%`;
+}
+
+// S3 成交距今：推送时刻离（同轮合计的末笔）成交超过这么多秒，才写「成交于 N 前」。
+// 不超过时成交价就是现价，不写。合单消息的现价段用同一个门槛。
+export const LAG_NOTE_AFTER_SEC = 60;
+
+// 「成交于 3 分钟前」，不到门槛返回 null。时长沿用 durText 的写法。
+export function formatLagLine(lagSec: number): string | null {
+  return Number.isFinite(lagSec) && lagSec > LAG_NOTE_AFTER_SEC
+    ? `成交于 ${durText(lagSec)}前`
+    : null;
+}
+
 // Sectioned layout, same principles as the bot's 🎯 card (blank lines are
 // Telegram's only grouping primitive; one fact per line; bold anchors):
-//   block 1  decision head + title (lock-screen preview reads line 1 alone)
+//   block 1  decision head + title (lock-screen preview reads line 1 alone),
+//            then the return line 「投入 … → 若中净赚 …」 on buys (S3)
 //   block 2  smart credentials + the wallet's 📐 track record (when either)
-//   block 3  market context + operational notes (burst folding)
-//   block 4  🔗 links — signal card + dossier deep links when a public
+//   block 3  「成交于 3 分钟前」 when the push goes out more than
+//            LAG_NOTE_AFTER_SEC after the (last) fill (S3)
+//   block 4  market context + operational notes (burst folding)
+//   block 5  🔗 links — signal card + dossier deep links when a public
 //            deployment URL is configured, polymarket profile as fallback
 // With `opts.group` (S1, two fills or more) `t` is the group's FIRST fill: its
 // timestamp judges 赛前/赛中 and its tx is the one linked; the head carries
 // the group's total, average price and fill count instead of one fill's.
+// `opts.ret` comes from buyReturn over the same fills and is ignored on
+// sells; `opts.lagSec` is the push moment minus the last fill's time.
 export function formatLargeTradeAlert(
   t: Trade,
   smart?: SmartTagLabel | null,
@@ -100,6 +198,8 @@ export function formatLargeTradeAlert(
     recordLine?: string;
     burstNote?: string;
     group?: TradeGroupTotals;
+    ret?: BuyReturn | null;
+    lagSec?: number;
   } = {},
 ): string {
   const group =
@@ -115,15 +215,21 @@ export function formatLargeTradeAlert(
     : `@ ${cents(t.price)}`;
   const blocks: string[] = [];
 
+  const retLine =
+    opts.ret && t.side !== "SELL" ? `\n${formatReturnLine(opts.ret)}` : "";
   blocks.push(
     `${whale} ${tag ? "🏆 " : ""}${side} <b>${usd(n)}</b> · ${esc(t.outcome)} ${price}\n` +
-      `<b>${esc(t.title)}</b>`,
+      `<b>${esc(t.title)}</b>${retLine}`,
   );
 
   const cred: string[] = [];
   if (tag) cred.push(tag);
   if (opts.recordLine) cred.push(opts.recordLine);
   if (cred.length > 0) blocks.push(cred.join("\n"));
+
+  // 单独成段，放在资质段和语境段之间（合单消息里现价段的位置）。
+  const lagLine = opts.lagSec == null ? null : formatLagLine(opts.lagSec);
+  if (lagLine) blocks.push(lagLine);
 
   const context: string[] = [];
   // 体育相位(U13)单独一行、排在市场数字前:「赛前 / 赛中」是读这笔钱的第一层语境,

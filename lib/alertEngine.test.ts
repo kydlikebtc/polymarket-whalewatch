@@ -1,4 +1,12 @@
-import { describe, it, expect, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  it,
+  expect,
+  vi,
+  type Mock,
+} from "vitest";
 import { openDb } from "./db";
 import {
   MAX_AGE_LOOKUP_CYCLES,
@@ -9,6 +17,7 @@ import { DEFAULT_CONDITIONS, type AlertConditions } from "./alertConditions";
 import { dedupKey } from "./trades";
 import { markSeen } from "./seen";
 import { TelegramPermanentError } from "./telegram";
+import type { MarketMeta } from "./gamma";
 import type { Trade } from "./types";
 
 // Trade factory. size*price = notional; defaults clear the 10k default minUsd.
@@ -1053,8 +1062,10 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
     expect(fired).toBe(2);
     expect(send).toHaveBeenCalledTimes(1);
     // 均价 = 合计金额 ÷ 合计份额 = 148,000 / 260,000 = 56.9¢；tx 指向首笔。
+    // 回报行（P2）按整组算，这一轮没有市场资料，所以行尾写「未计手续费」。
     expect(send.mock.calls[0][0]).toBe(
-      "🐳 🟢买入 <b>$148,000</b> · Yes 均价 56.9¢ · 2 笔\n<b>Market</b>\n\n" +
+      "🐳 🟢买入 <b>$148,000</b> · Yes 均价 56.9¢ · 2 笔\n<b>Market</b>\n" +
+        "投入 $148,000 → 若中净赚 $112,000（+76%） · 未计手续费\n\n" +
         '🔗 <a href="https://ww.example/market/0xc">🎯 信号卡</a> · ' +
         '<a href="https://ww.example/wallet/0xwallet">0xWALL…LLET</a> · ' +
         '<a href="https://polymarket.com/event/event">市场</a> · ' +
@@ -1803,8 +1814,9 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
     });
   });
 
-  it("验收 7：一轮只有单笔成交时，推送文案和改动前逐字相同", async () => {
-    // 期望值是改动前的主干（1b17307 之后的 main）对同一输入的输出。
+  it("验收 7：一轮只有单笔成交时，推送文案和改动前逐字相同（P2 起市场标题下多一行回报行）", async () => {
+    // 期望值是改动前的主干（1b17307 之后的 main）对同一输入的输出，P2 在市场
+    // 标题下加了回报行（这个市场不收手续费），其余逐字不变。
     const db = openDb(":memory:");
     db.prepare(
       "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES (?, ?, ?, 1)",
@@ -1850,7 +1862,8 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
       publicUrl: "https://ww.example",
     });
     expect(send.mock.calls[0][0]).toBe(
-      "💰 🏆 🟢买入 <b>$33,000</b> · Yes @ 55¢\n<b>Market</b>\n\n" +
+      "💰 🏆 🟢买入 <b>$33,000</b> · Yes @ 55¢\n<b>Market</b>\n" +
+        "投入 $33,000 → 若中净赚 $27,000（+82%）\n\n" +
         "🏆 聪明钱 82分 · 胜率68% · 盈$1.2M\n\n" +
         "🏟 赛前 3 分钟 · 开赛 01-01 00:20 UTC\n" +
         "占24h量 8.3% · 流动性 $50K\n\n" +
@@ -1859,6 +1872,192 @@ describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
         '<a href="https://polymarket.com/event/nba-game">市场</a> · ' +
         '<a href="https://polygonscan.com/tx/0xtx">tx</a>',
     );
+  });
+});
+
+describe("S3 回报换算和成交距今（P2）", () => {
+  // 推送时刻 = nowSec 加上这一轮开始后真实过去的秒数。冻住 Date，让它只在
+  // 测试显式推进（限速等待）时才走。
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const meta = (over: Partial<MarketMeta> = {}): MarketMeta => ({
+    conditionId: "0xc",
+    volume24hr: null,
+    liquidity: null,
+    endDate: null,
+    closed: false,
+    category: null,
+    outcomes: ["Yes", "No"],
+    outcomePrices: [0.5, 0.5],
+    clobTokenIds: ["asset1", "asset2"],
+    feesEnabled: false,
+    feeType: null,
+    feeSchedule: null,
+    umaDisputed: false,
+    gameStartTime: null,
+    eventStartTime: null,
+    ...over,
+  });
+  const sched = { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 };
+
+  // 跑一轮，返回推出去的文本。meta：undefined = 不配市场资料，null = 查不到。
+  async function pushes(
+    trades: Trade[],
+    opts: {
+      nowSec: number;
+      meta?: MarketMeta | null;
+      getMarketMeta?: (cids: string[]) => Promise<Record<string, MarketMeta>>;
+      sendMinGapMs?: number;
+      sleep?: (ms: number) => Promise<void>;
+    },
+  ): Promise<string[]> {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const m = opts.meta;
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => trades,
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getMarketMeta:
+        opts.getMarketMeta ??
+        (m === undefined
+          ? undefined
+          : async (): Promise<Record<string, MarketMeta>> =>
+              m ? { "0xc": m } : {}),
+      send,
+      minTimestamp: 0,
+      nowSec: opts.nowSec,
+      sendMinGapMs: opts.sendMinGapMs ?? 0,
+      sleep: opts.sleep,
+    });
+    return send.mock.calls.map((c) => c[0] as string);
+  }
+  const lines = (html: string) => html.split("\n");
+
+  it("验收 1：57¢ 买入 $147,933、不收手续费的市场，回报行紧跟市场标题", async () => {
+    const [html] = await pushes([mk({ size: 259_531, price: 0.57 })], {
+      nowSec: 1000,
+      meta: meta(),
+    });
+    expect(lines(html).slice(0, 3)).toEqual([
+      "🐳 🟢买入 <b>$147,933</b> · Yes @ 57¢",
+      "<b>Market</b>",
+      "投入 $147,933 → 若中净赚 $111,598（+75%）",
+    ]);
+  });
+
+  it("验收 2：收手续费且费率表已知，同轮合计的手续费按每笔的价格算再相加", async () => {
+    // 40¢ 买 $20,000、60¢ 买 $30,000：手续费 20,000 × 0.05 × 0.6 = 600，
+    // 30,000 × 0.05 × 0.4 = 600。净赚 = 100,000 份 − 50,000 − 1,200。
+    const [html] = await pushes(
+      [
+        mk({ transactionHash: "0xf1", size: 50_000, price: 0.4 }),
+        mk({ transactionHash: "0xf2", size: 50_000, price: 0.6 }),
+      ],
+      { nowSec: 1000, meta: meta({ feesEnabled: true, feeSchedule: sched }) },
+    );
+    expect(lines(html).slice(0, 3)).toEqual([
+      "🐳 🟢买入 <b>$50,000</b> · Yes 均价 50¢ · 2 笔",
+      "<b>Market</b>",
+      "投入 $50,000 → 若中净赚 $48,800（+98%）",
+    ]);
+  });
+
+  it("验收 3：费率资料缺失时照写，行尾有「未计手续费」", async () => {
+    const fill = [mk({ size: 100_000, price: 0.5 })];
+    const want = "投入 $50,000 → 若中净赚 $50,000（+100%） · 未计手续费";
+    // 收手续费但费率表取不到。
+    const [a] = await pushes(fill, {
+      nowSec: 1000,
+      meta: meta({ feesEnabled: true, feeSchedule: null }),
+    });
+    expect(lines(a)[2]).toBe(want);
+    // 市场资料没查到。
+    const [b] = await pushes(fill, { nowSec: 1000, meta: null });
+    expect(lines(b)[2]).toBe(want);
+    // 市场资料查询出错（这一轮照常推）。
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [c] = await pushes(fill, {
+      nowSec: 1000,
+      getMarketMeta: async () => {
+        throw new Error("gamma down");
+      },
+    });
+    warn.mockRestore();
+    expect(lines(c)[2]).toBe(want);
+    // 没有配市场资料。
+    const [d] = await pushes(fill, { nowSec: 1000 });
+    expect(lines(d)[2]).toBe(want);
+  });
+
+  it("验收 4：卖出没有回报行；95¢ 买入的回报率写一位小数", async () => {
+    const [sell] = await pushes([mk({ side: "SELL" })], {
+      nowSec: 1000,
+      meta: meta(),
+    });
+    expect(sell).not.toContain("投入");
+    expect(sell).not.toContain("若中净赚");
+    const [buy] = await pushes([mk({ size: 20_000, price: 0.95 })], {
+      nowSec: 1000,
+      meta: meta(),
+    });
+    expect(lines(buy)[2]).toBe("投入 $19,000 → 若中净赚 $1,000（+5.3%）");
+  });
+
+  it("验收 5：推送离成交 3 分钟写「成交于 3 分钟前」，单独成段；不超过 60 秒不写", async () => {
+    const late = await pushes([mk({ timestamp: 1000 })], {
+      nowSec: 1180,
+      meta: meta(),
+    });
+    const blocks = late[0].split("\n\n");
+    // 第一段（标题、回报行），成交距今，链接。
+    expect(blocks).toHaveLength(3);
+    expect(blocks[1]).toBe("成交于 3 分钟前");
+    expect(blocks[2].startsWith("🔗 ")).toBe(true);
+
+    const onTime = await pushes([mk({ timestamp: 1000 })], {
+      nowSec: 1060,
+      meta: meta(),
+    });
+    expect(onTime[0]).not.toContain("成交于");
+  });
+
+  it("同轮合计按末笔成交算成交距今", async () => {
+    // 首笔 10 分钟前、末笔 3 分钟前：写 3 分钟。
+    const [html] = await pushes(
+      [
+        mk({ transactionHash: "0xl1", timestamp: 1000 }),
+        mk({ transactionHash: "0xl2", timestamp: 1420 }),
+      ],
+      { nowSec: 1600, meta: meta() },
+    );
+    expect(html).toContain("· 2 笔");
+    expect(html).toContain("\n\n成交于 3 分钟前\n\n");
+    expect(html).not.toContain("10 分钟");
+  });
+
+  it("限速排队的等待也算进成交距今：消息在等完之后才写", async () => {
+    // 两个钱包各一笔，都在 30 秒前成交；两条推送之间要等 45 秒。
+    const sleep = vi.fn(async (ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+    });
+    const sent = await pushes(
+      [
+        mk({ transactionHash: "0xq1", proxyWallet: "0xA", timestamp: 1000 }),
+        mk({ transactionHash: "0xq2", proxyWallet: "0xB", timestamp: 1000 }),
+      ],
+      { nowSec: 1030, meta: meta(), sendMinGapMs: 45_000, sleep },
+    );
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toContain("成交于"); // 30 秒
+    expect(sent[1]).toContain("\n\n成交于 1 分钟前\n\n"); // 30 + 45 = 75 秒
   });
 });
 
