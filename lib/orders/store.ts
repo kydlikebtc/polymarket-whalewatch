@@ -651,6 +651,9 @@ export function persistOrder(
           ...orderSnapshot(row),
           smallOnly: input.smallOnly,
           smart: input.smart,
+          // 首条压着（S16 的延迟出口和 X 据此找链对读者开口的那张合单：压着的链放出来时是第一张
+          // 进来锚点成交的合单，不是根合单）。
+          held: held && input.mode === "live",
           ...(prev
             ? {
                 flipOf: prev.root_id,

@@ -10,7 +10,7 @@ import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, span
 import { composeOverviewPlain, currentOverviewDigest, OVERVIEW_TITLE_MAX, overviewSubline, overviewView } from "./overviewDigest";
 import { readGamePhases } from "./gamePhaseRead";
 import { inRanges, readPushAlertIds } from "./orders/config";
-import { listLiveOrderEvents } from "./orders/discord";
+import { listDelayedOrderCards, listLiveOrderEvents, orderDelayedSince } from "./orders/discord";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
@@ -32,7 +32,17 @@ export interface DiscordEvent {
     order?: {
         rootId: number;
         eventId: number;
+        /**
+         * 有延迟的路由的合单卡片（S16）：eventId 是那张合单的 final 事件，emittedAt 是收单时刻，firedAt 是它
+         * 触发的时刻（到期时间取 firedAt 加延迟和收单时刻里较晚的一个）。不登记、不编辑、不回复。
+         */
+        delayed?: { firedAt: number };
     };
+    /**
+     * 只给哪一类路由（S16）：live 只给没有延迟的，delayed 只给有延迟的；没有是都给（逐笔事件、起算之前
+     * 的合单事件，和改动前一样）。
+     */
+    routes?: "live" | "delayed";
 }
 const str = (v: unknown): string | null => typeof v === "string" && v.length > 0 ? v : null;
 const num = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -62,8 +72,11 @@ function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKe
     if (render) out.discordContent = render({ emittedAt: out.emittedAt, url, publicUrl: discordPublicUrl() });
     return out;
 }
-/** Shared local projections. Facts honor the time window; today's reports stay eligible until ready. */
-export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): DiscordEvent[] {
+/**
+ * Shared local projections. Facts honor the time window; today's reports stay eligible until ready.
+ * delayedCards：连有延迟的路由的合单卡片一起列（S16，只有 Discord 的投递循环要；站内通知和个人规则不收）。
+ */
+export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts: { delayedCards?: boolean } = {}): DiscordEvent[] {
     const since = Math.max(Math.floor(sinceSec), nowSec - 7 * 86400);
     if (since > nowSec)
         return [];
@@ -107,15 +120,22 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
     }
     // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
-    // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。
+    // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）从
+    // order_delayed_since 起不收这些过程事件，改收下面的合单卡片：一张合单收单后最多一张。
+    const delayedSince = orderDelayedSince(db);
+    const orderContent = (o: { title: string | null; side: string; outcome: string | null; usd: number; wallet: string }) => [
+        `**${labels.large}** · ${clean(o.title ?? "未知市场")}`,
+        `${o.side === "SELL" ? "卖出" : "买入"} ${clean(o.outcome ?? "结果未知")}`,
+        `金额 ${money(o.usd)} · 钱包 1`,
+        `钱包 ${clean(o.wallet)}`,
+    ].join("\n");
     for (const o of listLiveOrderEvents(db, since, nowSec)) {
-        const content = [
-            `**${labels.large}** · ${clean(o.title ?? "未知市场")}`,
-            `${o.side === "SELL" ? "卖出" : "买入"} ${clean(o.outcome ?? "结果未知")}`,
-            `金额 ${money(o.usd)} · 钱包 1`,
-            `钱包 ${clean(o.wallet)}`,
-        ].join("\n");
-        add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content, order: { rootId: o.rootId, eventId: o.id } }, o.eventSlug));
+        const routes = delayedSince > 0 && o.createdAt >= delayedSince ? "live" as const : undefined;
+        add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content: orderContent(o), order: { rootId: o.rootId, eventId: o.id }, ...(routes ? { routes } : {}) }, o.eventSlug));
+    }
+    if (opts.delayedCards && delayedSince > 0) {
+        for (const c of listDelayedOrderCards(db, since, nowSec, delayedSince))
+            add(event(db, { eventKey: `order:${c.rootId}:final:${c.seq}`, kind: "large", emittedAt: c.closedAt, title: c.title ?? "", conditionId: c.conditionId, wallets: [c.wallet], usd: c.usd, walletCount: 1, content: orderContent(c), order: { rootId: c.rootId, eventId: c.eventId, delayed: { firedAt: c.firedAt } }, routes: "delayed" }, c.eventSlug));
     }
     // Admission writes ordinary aging members (is_whitelist=0), tagged discovered:<channel>.
     // Manual whitelist additions remain supported; each wallet has one stable key per target.
@@ -153,8 +173,16 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         out.set(e.eventKey, e);
     return [...out.values()].sort((a, b) => a.emittedAt - b.emittedAt || a.eventKey.localeCompare(b.eventKey));
 }
+/**
+ * 一条事件在一条路由上什么时候到期：事件时刻加延迟。有延迟的路由的合单卡片（S16）取「触发时刻加延迟」和
+ * 「收单时刻」里较晚的一个。
+ */
+export function discordDueAt(e: DiscordEvent, route: DiscordRoute): number {
+    const d = e.order?.delayed;
+    return d ? Math.max(d.firedAt + route.delaySec, e.emittedAt) : e.emittedAt + route.delaySec;
+}
 export function discordRouteMatches(route: DiscordRoute, e: DiscordEvent): boolean {
-    return route.enabled && route.kind === e.kind && (route.minUsd == null || (e.usd != null && e.usd >= route.minUsd)) && (route.minWallets == null || (e.walletCount != null && e.walletCount >= route.minWallets)) && (route.categories.length === 0 || (e.category != null && route.categories.includes(e.category))) && (route.strategyIds.length === 0 || (e.strategyId != null && route.strategyIds.includes(e.strategyId)));
+    return route.enabled && route.kind === e.kind && (e.routes == null || (e.routes === "delayed") === route.delaySec > 0) && (route.minUsd == null || (e.usd != null && e.usd >= route.minUsd)) && (route.minWallets == null || (e.walletCount != null && e.walletCount >= route.minWallets)) && (route.categories.length === 0 || (e.category != null && route.categories.includes(e.category))) && (route.strategyIds.length === 0 || (e.strategyId != null && route.strategyIds.includes(e.strategyId)));
 }
 /** Convert our trusted TG formatter output, retaining links and denominators. */
 export function discordFromHtml(html: string): string {

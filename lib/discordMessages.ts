@@ -5,6 +5,8 @@ import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
 import { WHALE_TIER_USD } from "./alert";
 import { exitHeadText, flipPrevLine, isSingleFill, makerFillsText, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
+import { quoteLines } from "./orders/quotes";
+import { formatLagLine } from "./alert";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -87,6 +89,8 @@ export function composeDiscordAlert(p: Payload, opts: {
   gamePhase?: GamePhaseFact | null;
   /** 只对 large:标题下面多一行(单笔合单的买入链卖出以后的「已卖出 57%」)。 */
   note?: string | null;
+  /** 只对 large:标题那一段之后的现价段(有延迟的路由的合单卡片,S16)。 */
+  price?: string | null;
 }, ctx: DiscordMessageContext): string {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
@@ -96,7 +100,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
     const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, opts.price ?? "", phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -229,7 +233,20 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
  * $211.1K，已卖出 57%」。点名补读（S15）读到这个钱包自己的挂单成交时，「已卖出」前面多一行「另有挂单
  * 成交 $1.8K，未计入」（单笔的同样在标题下面）。
  */
-export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
+/**
+ * 现价段（S13）的 Discord 写法，只有有延迟的路由的合单卡片带（S16，由调用方传给 composeDiscordOrder、
+ * composeDiscordOrderAdd）：「成交于 N 前」在最前面，之后是价格行（金额用 K/M）。市场已经关了没有价格行；
+ * 没给 lagSec、也没读到盘口是 null。实时路由的消息不带（投递时按缓存渲染，不读盘口；之后原地编辑，这几行
+ * 会过时）。
+ */
+export function discordPriceBlock(x: Pick<OrderMessageExtras, "quote" | "marketClosed" | "lagSec">): string | null {
+  const lag = x.lagSec == null ? null : formatLagLine(x.lagSec);
+  const lines = [...(lag ? [lag] : []), ...(x.marketClosed ? [] : quoteLines(x.quote, n => money(n) ?? ""))];
+  return lines.length > 0 ? lines.join("\n") : null;
+}
+
+// priceBlock：有延迟的路由的合单卡片（S16）在标题那一段之后带现价段（discordPriceBlock），实时路由不带。
+export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext, priceBlock: string | null = null): string {
   const smart = x.smart != null;
   const single = isSingleFill(v);
   const sold = rootSoldText(v);
@@ -239,7 +256,7 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
     const note = [maker, sold].filter((s): s is string => s != null).join("\n") || null;
     return composeDiscordAlert(
       { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
-      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note, price: priceBlock },
       { ...ctx, emittedAt: v.first.ts },
     );
   }
@@ -256,7 +273,7 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
   if (maker) lines.push(maker);
   if (sold) lines.push(sold);
   // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
-  return finish([lines.join("\n"), phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+  return finish([lines.join("\n"), priceBlock ?? "", phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }
 
 // 合单和跟进回复第 1 行的图标：聪明钱 🏆，全小单 🧩，按金额 🐳 或 💰（同大额提醒的分界）。
@@ -269,14 +286,15 @@ function orderIcon(v: OrderChainView, usd: number, smart: boolean): string {
  * 第 1 行「加码 +$152.6K · 累计 $211.1K」（卖出链写「继续卖出」），之后标题、均价和出手次数、距首次
  * 提醒，钱包。和 Discord 的大额提醒一样不写回报行。
  */
-export function composeDiscordOrderAdd(v: OrderChainView, e: OrderAddSnapshot, x: Pick<OrderMessageExtras, "smart">, ctx: DiscordMessageContext): string {
+export function composeDiscordOrderAdd(v: OrderChainView, e: OrderAddSnapshot, x: Pick<OrderMessageExtras, "smart">, ctx: DiscordMessageContext, priceBlock: string | null = null): string {
   const smart = x.smart != null;
   const plus = money(Math.max(0, e.usd - e.knownBefore)) ?? "";
   const head = `${smart ? "聪明钱 · " : ""}${v.side === "SELL" ? "继续卖出" : "加码"} +${plus} · 累计 ${money(e.usd) ?? ""}`;
   const avg = e.shares > 0 ? price(e.usd / e.shares) : null;
   const outcome = text(v.outcome, 64);
   const facts = join([outcome ? `${outcome}${avg ? ` 均价 ${avg}` : ""}` : avg ? `均价 ${avg}` : null, e.orders > 1 ? `第 ${e.orders} 次出手` : `${e.fills} 笔`, `距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`]);
-  return finish([`${orderIcon(v, e.usd, smart)} **${head}**\n${title(v.title)}\n${facts}`, `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+  // priceBlock：有延迟的路由的加码卡片（S16）带现价段，实时路由的回复不带。
+  return finish([`${orderIcon(v, e.usd, smart)} **${head}**\n${title(v.title)}\n${facts}`, priceBlock ?? "", `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }
 
 /** 「撤退」「清仓」回复（拆单聚合 S12）：卖出金额和占买入份额的比例、两边的均价、距首次提醒，钱包。 */

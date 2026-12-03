@@ -25,8 +25,10 @@ import {
   type OrderEngineConfig,
 } from "./config";
 import { OrderEngine } from "./engine";
-import { CASE_TAKER_FEED } from "./fixtures/cases";
-import { fakeWallet } from "./fixtures/dec03";
+import { OrderQuoteReader } from "./quotes";
+import { CASE_EXPECTED, CASE_TAKER_FEED } from "./fixtures/cases";
+import { formatLagLine } from "../alert";
+import { DEC03_FEED, fakeTxHash, fakeWallet } from "./fixtures/dec03";
 import type { OrderChainView } from "./format";
 
 // 合单消息在 Discord 频道路由里（拆单聚合 S11）：验收 7（同一条链在同一个频道里更新同一条消息；
@@ -58,7 +60,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function target(delaySec = 0, minUsd = 1000): number {
+function target(delaySec = 0, minUsd = 1000, createdAt = SINCE): number {
   setDiscordSettings(db, { enabled: true, memberRoleId: ROLE });
   const id = upsertDiscordTarget(
     db,
@@ -68,12 +70,12 @@ function target(delaySec = 0, minUsd = 1000): number {
       channelId: CHANNEL,
       audience: "member",
     },
-    SINCE,
+    createdAt,
   );
   upsertDiscordRoute(
     db,
     { targetId: id, kind: "large", delaySec, minUsd },
-    SINCE,
+    createdAt,
   );
   return id;
 }
@@ -126,10 +128,11 @@ function discordApi(opts: { patchStatus?: number } = {}) {
 function engineRunner(
   config?: Partial<OrderEngineConfig>,
   feed: readonly Trade[] = A_FEED,
+  start = A0 - 10,
 ) {
   const engine = new OrderEngine({ db });
-  engine.start(A0 - 10, DEFAULT_ORDER_ENGINE.maxSpanSec, A0 - 10);
-  let at = A0 - 10;
+  engine.start(start, DEFAULT_ORDER_ENGINE.maxSpanSec, start);
+  let at = start;
   return async (until: number) => {
     for (; at <= until; at += 4) {
       const now = at;
@@ -150,13 +153,13 @@ function engineRunner(
             fetchTrades,
             conditions: DEFAULT_CONDITIONS,
             getAges: async () => ({}),
-            minTimestamp: A0 - 10,
+            minTimestamp: start,
             nowSec: now,
             onMatched,
           }),
         notePushMode: (live) => markPushAlertIds(db, live, now),
         nowSec: now,
-        startAt: () => ({ startTs: A0 - 10, lookbackSec: 0 }),
+        startAt: () => ({ startTs: start, lookbackSec: 0 }),
       });
       if (!round.alert.ok) throw round.alert.error;
       if (round.orders.status === "error") throw round.orders.error;
@@ -167,9 +170,13 @@ function engineRunner(
 const pushOn = (at: number) =>
   setOrderEngineConfig(db, { ...DEFAULT_ORDER_ENGINE, push: "on" }, at);
 
-async function cycle(api: ReturnType<typeof discordApi>, nowSec: number) {
+async function cycle(
+  api: ReturnType<typeof discordApi>,
+  nowSec: number,
+  quotes?: OrderQuoteReader,
+) {
   beat(db, "alert", nowSec);
-  return runDiscordCycle(db, { nowSec, fetchFn: api.fetchFn });
+  return runDiscordCycle(db, { nowSec, fetchFn: api.fetchFn, quotes });
 }
 
 const content = (r: Req) => String(r.body?.content ?? "");
@@ -246,7 +253,9 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     );
   });
 
-  it("有延迟的路由：投递时按链此刻的样子渲染，之后不再改", async () => {
+  // S16 之后有延迟的路由只收定稿（下面「P14」那一组）；这一条是起算之前的样子：这一版的投递循环第一次跑
+  // 之前写的合单事件照旧进有延迟的路由，之前触发的合单也不再补卡片。
+  it("起算之前的合单事件：有延迟的路由照旧收，投递时按链此刻的样子渲染，之后不再改", async () => {
     target(60);
     pushOn(A0 - 100);
     const run = engineRunner({ push: "on" });
@@ -279,6 +288,12 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
       ["add", "cancelled"],
     ]);
     expect(jobs[1].last_error).toBe("Superseded by the chain's root message");
+    // 起算是第一次跑投递循环的那一刻（A0 + 67），根合单在那之前触发：不再补一张卡片。
+    expect(
+      listDiscordEvents(db, SINCE, A0 + 401, { delayedCards: true }).map(
+        (e) => e.eventKey.split(":")[2],
+      ),
+    ).toEqual(["open", "add"]);
   });
 
   it("消息不在了（404）：登记行标 dead，之后不再改", async () => {
@@ -325,6 +340,321 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     ]);
     expect(db.prepare("SELECT role FROM order_messages").all()).toEqual([
       { role: "root" },
+    ]);
+  });
+});
+
+// 有延迟的路由只收定稿（拆单聚合 S16）：一张合单收单后最多一张卡片，到期时间取「触发时刻加延迟」和
+// 「收单时刻」里较晚的一个；渲染之前读盘口，卡片带现价段；不登记、不编辑、不回复。
+describe("P14 · 有延迟的路由只收定稿", () => {
+  const W03 = fakeWallet(3);
+  const C_FEED = CASE_TAKER_FEED.filter((t) => t.proxyWallet === W03);
+  const C0 = C_FEED[0].timestamp;
+
+  // 假的 CLOB 盘口：卖一价、买一价各一档，深度够吃 100 美元。
+  const book = (ask: number, bid: number) =>
+    new OrderQuoteReader(async () => ({
+      asks: [{ price: ask, size: 50_000 }],
+      bids: [{ price: bid, size: 50_000 }],
+    }));
+
+  const jobs = () =>
+    db
+      .prepare(
+        "SELECT event_key, status, due_at, delivered_at, last_error FROM discord_jobs ORDER BY id",
+      )
+      .all() as {
+      event_key: string;
+      status: string;
+      due_at: number;
+      delivered_at: number | null;
+      last_error: string | null;
+    }[];
+  const orderRows = () =>
+    db
+      .prepare(
+        "SELECT id, seq, fired_at, closed_at, usd FROM orders ORDER BY id",
+      )
+      .all() as {
+      id: number;
+      seq: number;
+      fired_at: number;
+      closed_at: number;
+      usd: number;
+    }[];
+  const blocks = (r: Req) => content(r).split("\n\n");
+
+  it("验收 1 · 延迟 30 分钟：案例 A 只收到一张卡片，$259,307，不早于触发后 30 分钟，带现价段", async () => {
+    target(1800);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    const quotes = book(0.59, 0.56);
+    // 这一版的投递循环先跑一次（起算），之后合单才触发。
+    await cycle(api, A0 - 20, quotes);
+    await engineRunner({ push: "on" })(A0 + 400);
+    const [root] = orderRows();
+    expect(Math.round(root.usd)).toBe(CASE_EXPECTED.A.usd);
+    for (const at of [A0 + 7, A0 + 60, A0 + 300, root.fired_at + 1799]) {
+      await cycle(api, at, quotes);
+    }
+    expect(api.posts()).toHaveLength(0);
+    // 收单早就过了，到期时间是触发时刻加 30 分钟。
+    expect(jobs().map((j) => [j.event_key.split(":")[2], j.due_at])).toEqual([
+      ["final", root.fired_at + 1800],
+    ]);
+    await cycle(api, root.fired_at + 1800, quotes);
+    await cycle(api, root.fired_at + 4000, quotes);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    const b = blocks(posts[0]);
+    expect(b[0].split("\n")).toEqual([
+      "🐳 **买入 $259.3K · Knicks 均价 57¢**",
+      "**Knicks vs. Bucks**",
+      "4 笔 · 42 秒 · 已收单",
+    ]);
+    // 现价段：「成交于 N 前」在最前面，之后是价格行（金额用 K/M 的写法）。
+    const lines = b[1].split("\n");
+    expect(lines[0]).toBe(
+      formatLagLine(root.fired_at + 1800 - (A0 + CASE_EXPECTED.A.durationSec)),
+    );
+    expect(lines[1]).toMatch(/^现价 59¢ · 比其均价贵 2¢ · 回报保留 \d+%$/);
+    expect(lines[2]).toMatch(/^现在跟 \$100 → 若中净赚 \$\d+/);
+    const [job] = jobs();
+    expect(job.status).toBe("sent");
+    expect(job.delivered_at).toBeGreaterThanOrEqual(root.fired_at + 1800);
+    // 不登记、不编辑、不回复。
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM order_messages").get(),
+    ).toEqual({ n: 0 });
+    expect(api.patches()).toHaveLength(0);
+    expect(posts[0].body?.message_reference).toBeUndefined();
+    // 读数记一行 delayed。
+    expect(
+      db
+        .prepare(
+          "SELECT kind, status, best_ask, best_bid, last_fill_ts FROM order_quotes",
+        )
+        .all(),
+    ).toEqual([
+      {
+        kind: "delayed",
+        status: "ok",
+        best_ask: 0.59,
+        best_bid: 0.56,
+        last_fill_ts: A0 + CASE_EXPECTED.A.durationSec,
+      },
+    ]);
+  });
+
+  it("验收 2 · 延迟 1 分钟：触发后 1 分钟合单还开着，不发；收单之后才发定稿", async () => {
+    target(60);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    await cycle(api, A0 - 20);
+    await engineRunner({ push: "on" })(A0 + 400);
+    const [root] = orderRows();
+    // 触发加 1 分钟早就到了，合单还没收单。
+    expect(root.fired_at + 60).toBeLessThan(root.closed_at);
+    for (const at of [
+      root.fired_at + 60,
+      root.fired_at + 100,
+      root.closed_at - 1,
+    ]) {
+      await cycle(api, at);
+    }
+    expect(api.posts()).toHaveLength(0);
+    await cycle(api, root.closed_at);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    expect(blocks(posts[0])[0].split("\n")).toEqual([
+      "🐳 **买入 $259.3K · Knicks 均价 57¢**",
+      "**Knicks vs. Bucks**",
+      "4 笔 · 42 秒 · 已收单",
+    ]);
+    const [job] = jobs();
+    expect(job.due_at).toBe(root.closed_at);
+    expect(job.delivered_at).toBeGreaterThanOrEqual(root.closed_at);
+    // 没给盘口读取：现价段只有「成交于」那一行。
+    expect(blocks(posts[0])[1]).toBe(
+      formatLagLine(root.closed_at - (A0 + CASE_EXPECTED.A.durationSec)),
+    );
+  });
+
+  it("验收 3 · 案例 C：两张卡片，根合单的定稿和第三次出手的加码；9,000 美元那一次不发", async () => {
+    target(1800, 1000, C0 - 1000);
+    pushOn(C0 - 100);
+    const api = discordApi();
+    const quotes = book(0.78, 0.74);
+    await cycle(api, C0 - 20, quotes);
+    await engineRunner({ push: "on" }, C_FEED, C0 - 10)(C0 + 1800);
+    const orders = orderRows();
+    expect(orders.map((o) => Math.round(o.usd))).toEqual([
+      ...CASE_EXPECTED.C.orders,
+    ]);
+    for (let at = C0; at <= orders[2].fired_at + 1900; at += 300) {
+      await cycle(api, at, quotes);
+    }
+    await cycle(api, orders[2].fired_at + 1800, quotes);
+    const posts = api.posts();
+    expect(posts).toHaveLength(2);
+    // 根合单（单笔）：和这一笔的大额提醒一样的样子，多一段现价。
+    expect(blocks(posts[0])[0].split("\n")[0]).toMatch(
+      /^🐳 \*\*买入 \$58\.5K · .+ @ 75¢\*\*$/,
+    );
+    expect(blocks(posts[0])[1].split("\n")[1]).toMatch(
+      /^现价 78¢ · 比其均价贵 3¢/,
+    );
+    // 第三次出手：加码的样子，金额带累计，加号后面比的是上一张卡片（根合单）的累计。
+    const add = blocks(posts[1]);
+    expect(add[0].split("\n")[0]).toBe("🐳 **加码 +$152.6K · 累计 $211.1K**");
+    expect(add[0].split("\n")[2]).toMatch(
+      / 均价 75\.7¢ · 第 3 次出手 · 距首次提醒 26 分钟$/,
+    );
+    expect(add[1].split("\n")[1]).toMatch(/^现价 78¢ · 比其均价贵 2\.3¢/);
+    // 9,000 美元那一次（第 2 次出手）没有加码事件：没有卡片。
+    expect(
+      jobs().map((j) => [j.event_key.split(":").slice(2).join(":"), j.status]),
+    ).toEqual([
+      ["final:0", "sent"],
+      ["final:2", "sent"],
+    ]);
+    const delivered = jobs().map((j) => j.delivered_at!);
+    expect(delivered[0]).toBeGreaterThanOrEqual(orders[0].fired_at + 1800);
+    expect(delivered[1]).toBeGreaterThanOrEqual(orders[2].fired_at + 1800);
+  });
+
+  it("路由的最小金额比卡片上的链累计：$100,000 的路由不收 $58,500 的根合单，收累计 $211,140 的加码", async () => {
+    target(1800, 100_000, C0 - 1000);
+    pushOn(C0 - 100);
+    const api = discordApi();
+    await cycle(api, C0 - 20);
+    await engineRunner({ push: "on" }, C_FEED, C0 - 10)(C0 + 1800);
+    const orders = orderRows();
+    for (let at = C0; at <= orders[2].fired_at + 1900; at += 300) {
+      await cycle(api, at);
+    }
+    await cycle(api, orders[2].fired_at + 1800);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    expect(content(posts[0]).split("\n")[0]).toBe(
+      "🐳 **加码 +$152.6K · 累计 $211.1K**",
+    );
+  });
+
+  it("这一轮的读数预算用完：卡片等下一轮，到期 5 分钟后照发、只带「成交于」那一行", async () => {
+    target(60);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    const quotes = new OrderQuoteReader(
+      async () => ({ asks: [{ price: 0.59, size: 50_000 }], bids: [] }),
+      { readsPerRound: 0 },
+    );
+    await cycle(api, A0 - 20, quotes);
+    await engineRunner({ push: "on" })(A0 + 400);
+    const [root] = orderRows();
+    await cycle(api, root.closed_at, quotes);
+    await cycle(api, root.closed_at + 299, quotes);
+    expect(api.posts()).toHaveLength(0);
+    expect(jobs()[0]).toMatchObject({
+      status: "pending",
+      last_error: "Waiting for this round's book read budget",
+    });
+    await cycle(api, root.closed_at + 300, quotes);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    expect(blocks(posts[0])[1]).toBe(
+      formatLagLine(root.closed_at + 300 - (A0 + CASE_EXPECTED.A.durationSec)),
+    );
+    expect(db.prepare("SELECT COUNT(*) AS n FROM order_quotes").get()).toEqual({
+      n: 0,
+    });
+  });
+
+  it("没有延迟的路由照旧收过程事件，不收卡片；站内通知和个人规则用的列表里没有卡片", async () => {
+    target(0);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    await cycle(api, A0 - 20);
+    await engineRunner({ push: "on" })(A0 + 400);
+    await cycle(api, A0 + 7);
+    await cycle(api, A0 + 401);
+    await cycle(api, A0 + 4000);
+    expect(jobs().map((j) => j.event_key.split(":")[2])).toEqual([
+      "open",
+      "add",
+    ]);
+    expect(
+      listDiscordEvents(db, SINCE, A0 + 401).map(
+        (e) => e.eventKey.split(":")[2],
+      ),
+    ).toEqual(["open", "add"]);
+    expect(
+      listDiscordEvents(db, SINCE, A0 + 401, { delayedCards: true }).map(
+        (e) => [e.eventKey.split(":")[2], e.routes],
+      ),
+    ).toEqual([
+      ["open", "live"],
+      ["add", "live"],
+      ["final", "delayed"],
+    ]);
+  });
+
+  it("全小单链压着：根合单的定稿没有卡片；放出来的那张合单收单后发一张开口卡片，金额是链到它为止的合计", async () => {
+    // 假钱包 W90 在 dec03 第一行的市场上：三笔 4,000 美元（合单 12,000 美元触发，全小单，首条压着），
+    // 根合单收单之后一笔 2 万美元（逐笔规则认可，锚点），链放出来。
+    const T0 = 1796270000;
+    const synth = (n: number, at: number, size: number): Trade => ({
+      ...DEC03_FEED[0],
+      proxyWallet: fakeWallet(90),
+      size,
+      price: 0.4,
+      timestamp: at,
+      transactionHash: fakeTxHash(900 + n),
+    });
+    target(60, 1000, T0 - 1000);
+    pushOn(T0 - 100);
+    const api = discordApi();
+    await cycle(api, T0 - 20);
+    await engineRunner(
+      { push: "on" },
+      [
+        synth(1, T0, 10_000),
+        synth(2, T0 + 20, 10_000),
+        synth(3, T0 + 40, 10_000),
+        synth(4, T0 + 400, 50_000),
+      ],
+      T0 - 10,
+    )(T0 + 1200);
+    const orders = orderRows();
+    expect(orders.map((o) => [o.seq, Math.round(o.usd)])).toEqual([
+      [0, 12_000],
+      [1, 20_000],
+    ]);
+    for (let at = T0; at <= T0 + 1300; at += 60) await cycle(api, at);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    // 读者从这张合单开始知道这条链：开口卡片的样子，数字是链到它为止的（前面压着的 12,000 美元也在里面）。
+    expect(blocks(posts[0])[0].split("\n")).toEqual([
+      "💰 **买入 $32K · Under 均价 40¢**",
+      "**Raptors vs. Spurs: O/U 214.5**",
+      "2 次出手 · 4 笔 · 6 分 40 秒 · 已收单",
+    ]);
+    expect(
+      jobs().map((j) => j.event_key.split(":").slice(2).join(":")),
+    ).toEqual(["final:1"]);
+  });
+
+  it("推送关着：有延迟的路由和改动前一样收逐笔事件，没有卡片", async () => {
+    target(60);
+    const api = discordApi();
+    await cycle(api, A0 - 20);
+    await engineRunner({ push: "off" })(A0 + 400);
+    await cycle(api, A0 + 401);
+    expect(jobs().map((j) => j.event_key.split(":")[0])).toEqual([
+      "large",
+      "large",
+      "large",
+      "large",
     ]);
   });
 });

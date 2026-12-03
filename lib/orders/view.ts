@@ -88,22 +88,27 @@ function flipInfo(
 
 /**
  * 链上计入主金额的成交（买入链上的卖出不算），asOf 给了就只取引擎在那一刻之前看到的（回复的回报行
- * 按事件那一刻的样子算）。
+ * 按事件那一刻的样子算），throughSeq 给了就只取链上到第几次出手为止的合单里的（S16 延迟出口的卡片）。
  */
 export function chainFills(
   db: DB,
   rootId: number,
   asOf?: number,
+  throughSeq?: number,
 ): { ts: number; size: number; price: number; tx: string }[] {
+  const args: number[] = [rootId];
+  if (asOf != null) args.push(asOf);
+  if (throughSeq != null) args.push(throughSeq);
   return db
     .prepare(
       `SELECT f.ts, f.size, f.price, f.tx
          FROM order_fills f JOIN orders o ON o.id = f.order_id
         WHERE f.root_id = ? AND f.counted = 1 AND o.role != 'exit'
           ${asOf == null ? "" : "AND COALESCE(f.caught_at, f.ts) <= ?"}
+          ${throughSeq == null ? "" : "AND o.seq <= ?"}
         ORDER BY f.ts, f.dedup_key`,
     )
-    .all(...(asOf == null ? [rootId] : [rootId, asOf])) as {
+    .all(...args) as {
     ts: number;
     size: number;
     price: number;
@@ -111,11 +116,29 @@ export function chainFills(
   }[];
 }
 
-/** 一条链此刻的样子；链或根合单不在库里是 null。 */
+/** 链上到第几次出手为止的样子（S16 延迟出口的卡片按它渲染）：同向的合单加起来，买入链上的卖出只算它之前开始的。 */
+interface ThroughRow {
+  orders: number;
+  fills: number | null;
+  usd: number | null;
+  shares: number | null;
+  anchored_usd: number | null;
+  first: number | null;
+  last: number | null;
+  open: number | null;
+}
+
+/**
+ * 一条链此刻的样子；链或根合单不在库里是 null。throughSeq 给了是链上到这一次出手（orders.seq）为止的
+ * 样子：合计、笔数、首末笔、全小单与否只算 seq 不超过它的同向合单，买入链上的卖出只算 seq 比它小的
+ * （S16：延迟出口的卡片是那一张合单收单时的定稿，之后链上再进来的不算进去）。
+ */
 export function loadOrderChainView(
   db: DB,
   rootId: number,
+  opts: { throughSeq?: number } = {},
 ): OrderChainView | null {
+  const through = opts.throughSeq;
   const c = db
     .prepare(
       "SELECT root_id, rev, orders, fills, usd, shares, anchored_usd, exit_usd, exit_shares FROM order_chains WHERE root_id = ?",
@@ -129,28 +152,44 @@ export function loadOrderChainView(
     )
     .get(rootId) as RootRow | undefined;
   if (!c || !root) return null;
-  const fills = chainFills(db, rootId);
+  const fills = chainFills(db, rootId, undefined, through);
+  const seqCut = through == null ? "" : "AND seq <= ?";
+  const seqArgs = through == null ? [rootId] : [rootId, through];
   // 时长和「进行中」只看同向的合单：买入链上的卖出合单不算。
   const span = db
     .prepare(
-      `SELECT MIN(first_ts) AS first, MAX(last_ts) AS last,
+      `SELECT COUNT(*) AS orders, SUM(fills) AS fills, SUM(usd) AS usd, SUM(shares) AS shares,
+              SUM(anchored_usd) AS anchored_usd, MIN(first_ts) AS first, MAX(last_ts) AS last,
               SUM(CASE WHEN state = 'open' THEN 1 ELSE 0 END) AS open
-         FROM orders WHERE root_id = ? AND role != 'exit'`,
+         FROM orders WHERE root_id = ? AND role != 'exit' ${seqCut}`,
     )
-    .get(rootId) as {
-    first: number | null;
-    last: number | null;
-    open: number | null;
-  };
+    .get(...seqArgs) as ThroughRow;
+  // 到第几次出手为止：合计按这几张合单加，卖出只算这一张之前开始的。
+  if (through != null) {
+    const ex = db
+      .prepare(
+        `SELECT COALESCE(SUM(usd), 0) AS usd, COALESCE(SUM(shares), 0) AS shares
+           FROM orders WHERE root_id = ? AND role = 'exit' AND seq < ?`,
+      )
+      .get(rootId, through) as { usd: number; shares: number };
+    c.orders = span.orders;
+    c.fills = span.fills ?? 0;
+    c.usd = span.usd ?? 0;
+    c.shares = span.shares ?? 0;
+    c.anchored_usd = span.anchored_usd ?? 0;
+    c.exit_usd = ex.usd;
+    c.exit_shares = ex.shares;
+  }
   const head = fills[0];
   // 点名补读（S15）读到的挂单成交：落库但不计入合计，消息里单列一行（买入链上的卖出合单不补读）。
   const maker = db
     .prepare(
       `SELECT COALESCE(SUM(f.usd), 0) AS usd
          FROM order_fills f JOIN orders o ON o.id = f.order_id
-        WHERE f.root_id = ? AND f.counted = 0 AND f.taker = 0 AND o.role != 'exit'`,
+        WHERE f.root_id = ? AND f.counted = 0 AND f.taker = 0 AND o.role != 'exit'
+          ${through == null ? "" : "AND o.seq <= ?"}`,
     )
-    .get(rootId) as { usd: number };
+    .get(...seqArgs) as { usd: number };
   return {
     rootId,
     rev: c.rev,
