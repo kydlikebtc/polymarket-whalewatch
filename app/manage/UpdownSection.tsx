@@ -327,10 +327,22 @@ export default function UpdownSection({ token }: { token: string }) {
             ],
           ] as const
         ).map(([key, label]) => (
+          // 按钮样式默认不换行：390 宽时最长那句把整页撑出 149px。这里允许折行，
+          // 高度随内容，单行时和原来一样高。
           <label
             key={key}
             className="ds-btn ds-btn--sm"
-            style={{ cursor: "pointer", fontWeight: 400 }}
+            style={{
+              cursor: "pointer",
+              fontWeight: 400,
+              whiteSpace: "normal",
+              height: "auto",
+              minHeight: "var(--h-btn-s)",
+              padding: "2px var(--s-2)",
+              maxWidth: "100%",
+              justifyContent: "flex-start",
+              textAlign: "left",
+            }}
           >
             <input
               type="checkbox"

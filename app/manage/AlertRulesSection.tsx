@@ -126,8 +126,11 @@ export default function AlertRulesSection({ token }: { token: string }) {
       <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
         {label}
       </div>
+      {/* 输入框按列宽排：不写宽度时浏览器给的默认宽度比 190px 的列宽，
+          1440 宽时最右一列的框伸出卡片，整页多出 14px 的横向滚动。 */}
       <input
         className="ds-input ds-input--mono"
+        style={{ width: "100%" }}
         value={String(form?.[key] ?? "")}
         placeholder={placeholder}
         onChange={(e) => upd({ [key]: e.target.value } as never)}
