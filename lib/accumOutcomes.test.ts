@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ACCUM_OUTCOME_RULES,
+  accumMetaReader,
   accumResolution,
   runAccumOutcomeCycle,
 } from "./accumOutcomes";
 import { openDb, type DB } from "./db";
-import type { MarketMeta } from "./gamma";
+import { getMarketMeta, type MarketMeta } from "./gamma";
 import { fakeWallet } from "./orders/fixtures/dec03";
 
 // 拆单累计提醒的结算结果（拆单聚合 P7）：结果回填循环里的一步，每轮有市场数预算。
@@ -319,7 +320,7 @@ describe("runAccumOutcomeCycle", () => {
     expect(asked()[3]).toBe("0xc1,0xc2");
   });
 
-  it("读市场信息出错：什么都不写，下一轮再来", async () => {
+  it("getMeta 抛错：什么都不写，下一轮再来", async () => {
     const id = insertAccum();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const r = await runAccumOutcomeCycle(db, {
@@ -357,6 +358,99 @@ describe("runAccumOutcomeCycle", () => {
       }),
       nowSec: NOW,
     });
+    expect(row(id)).toMatchObject({ resolved: 1, resolution_price: 1, won: 1 });
+  });
+});
+
+describe("accumMetaReader（真的 getMarketMeta，假的上游）", () => {
+  const closedYes = (cid: string) =>
+    meta({ conditionId: cid, closed: true, outcomePrices: [1, 0] });
+
+  it("上游抛错：getMarketMeta 只降级成「没回来」，这里认出来，这一轮什么都不写，下一轮再来", async () => {
+    const id = insertAccum();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const down = vi.fn(async () => {
+      throw new Error("gamma 503");
+    });
+    const r = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, down),
+      nowSec: NOW,
+    });
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(r).toEqual({ markets: 0, settled: 0, pending: 1, unchecked: 1 });
+    expect(row(id).checked_at).toBeNull();
+    // 下一轮上游好了：同一个市场照常查到、结算
+    const up = vi.fn(async (ids: string[]) =>
+      Object.fromEntries(ids.map((c) => [c, closedYes(c)])),
+    );
+    const r2 = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, up),
+      nowSec: NOW + 600,
+    });
+    expect(up).toHaveBeenCalledWith(["0xc1"]);
+    expect(r2).toMatchObject({ markets: 1, settled: 1 });
+    expect(row(id)).toMatchObject({
+      resolved: 1,
+      won: 1,
+      checked_at: NOW + 600,
+    });
+  });
+
+  it("上游一个都不回（每一批都失败了）：同样什么都不写", async () => {
+    const a = insertAccum({ conditionId: "0xc1" });
+    const b = insertAccum({ conditionId: "0xc2", wallet: fakeWallet(2) });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const empty = vi.fn(async () => ({}));
+    const r = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, empty),
+      nowSec: NOW,
+    });
+    expect(r).toEqual({ markets: 0, settled: 0, pending: 2, unchecked: 2 });
+    expect(row(a).checked_at).toBeNull();
+    expect(row(b).checked_at).toBeNull();
+  });
+
+  it("只回一部分：回来的照常结算，没回来的按开着的记下查的时刻，一小时内不再占名额", async () => {
+    const a = insertAccum({ conditionId: "0xc1" });
+    const b = insertAccum({ conditionId: "0xc2", wallet: fakeWallet(2) });
+    const partial = vi.fn(async (ids: string[]) =>
+      Object.fromEntries(
+        ids.filter((c) => c === "0xc1").map((c) => [c, closedYes(c)]),
+      ),
+    );
+    const r = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, partial),
+      nowSec: NOW,
+    });
+    expect(r).toEqual({ markets: 2, settled: 1, pending: 1, unchecked: 0 });
+    expect(row(a)).toMatchObject({ resolved: 1, won: 1 });
+    expect(row(b)).toEqual({
+      resolved: 0,
+      resolution_price: null,
+      won: null,
+      checked_at: NOW,
+    });
+    const r2 = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, partial),
+      nowSec: NOW + 600,
+    });
+    expect(r2.markets).toBe(0);
+    expect(partial).toHaveBeenCalledTimes(1);
+  });
+
+  it("全在缓存里：不问上游，照常结算", async () => {
+    const id = insertAccum();
+    // 大额提醒那一步先把这个市场读进了缓存（已结算的永久缓存）
+    await getMarketMeta(db, ["0xc1"], {
+      fetcher: async () => ({ "0xc1": closedYes("0xc1") }),
+    });
+    const never = vi.fn(async () => ({}));
+    const r = await runAccumOutcomeCycle(db, {
+      getMeta: accumMetaReader(db, never),
+      nowSec: NOW,
+    });
+    expect(never).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ markets: 1, settled: 1 });
     expect(row(id)).toMatchObject({ resolved: 1, resolution_price: 1, won: 1 });
   });
 });

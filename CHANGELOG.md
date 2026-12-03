@@ -50,10 +50,14 @@ Item P7 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-
   outcome's settlement price and the win or loss against the wallet's average buy price (`settleWon`; a ruling near
   50¢ is a push and leaves `won` NULL). Every row since the feature went live is filled, not only new ones, so the
   backlog clears a few rounds after deploy. Budget: at most 200 markets a round, rows never checked first, then those
-  checked longest ago; an unsettled market is checked again after an hour. An uncached market costs a gamma request per
-  20 (an open sweep, then a closed sweep for the rest), so a round makes at most 20 requests every 10 minutes, far
-  under gamma's 300 per 10 seconds on `/markets`; cached markets cost nothing. A failed metadata read writes nothing
-  and the next round retries.
+  checked longest ago; an unsettled market is checked again after an hour. Uncached markets are looked up 20 at a time
+  (an open sweep, then a closed sweep for the rest), so a round makes at most 20 lookups every 10 minutes; a lookup
+  that hits errors is retried and falls back to the legacy route under the shared gamma client (at most 8 requests),
+  so the worst round is 160 requests, still far under gamma's 300 per 10 seconds on `/markets`; cached markets cost
+  nothing. `getMarketMeta` turns upstream errors into missing markets rather than throwing, so the step reads through
+  `accumMetaReader`: a round whose lookups bring back none of the markets they asked for (gamma down) writes nothing
+  and the next round asks again; a market that does not come back while others do is stamped like an open one and
+  waits the hour, so a market gamma does not know cannot take a slot every round.
 - **The 「拆单累计评估」 card in 合单校准 (`/api/admin/accum-eval`, admin only, zero upstream).** For every split-buy tier
   crossing on record, grouped by rule version and tier ($25K, $50K, $100K, $250K, then all tiers): the alerts and
   their markets, how many settled (and how many the loop has not checked yet), the hit rate with a 95% interval

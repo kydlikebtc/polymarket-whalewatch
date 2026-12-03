@@ -1256,7 +1256,8 @@ signal bus or the readers of the alert ledger. Research reading only: whether it
 backfill loop reads the cached gamma metadata for at most 200 markets a round (never-checked rows first, an
 unsettled market again after an hour) and, once a market is closed and not disputed, writes `resolved`,
 `resolution_price`, `won` (`settleWon` against the average buy price) and `checked_at` on its rows, those recorded
-before the columns existed included.
+before the columns existed included. A round whose gamma lookups bring back none of the markets they asked for
+writes nothing (`accumMetaReader`: `getMarketMeta` reports upstream errors as missing markets, not by throwing).
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
