@@ -249,7 +249,9 @@ describe("runAlertRound", () => {
         .get() as { n: number };
       return {
         sent: opens.n,
+        replies: 0,
         folded: 0,
+        superseded: 0,
         failed: 0,
         expired: 0,
         finals: 0,
@@ -339,6 +341,68 @@ describe("runAlertRound", () => {
     expect(r.orders).toMatchObject({ status: "error" });
     expect(roundBeats(r)).toEqual({ alert: true, orders: false });
     expect(rows(db, "alerts")).toBe(2);
+    db.close();
+  });
+});
+
+describe("P10 验收 6 · 合单推送开关两个方向翻动", () => {
+  it("关到开：下一轮起逐笔不推、照常入库，影子链结束；开到关：逐笔推送恢复，冷却照常从账本算；每笔成交都进了账本", async () => {
+    const send = vi.fn(async () => {});
+    const feed: Trade[] = [trade(1, T - 30, 25_000)];
+    const { db, input } = setup({ send, feed });
+    const off = DEFAULT_ORDER_ENGINE;
+    const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    const chains = () =>
+      (
+        db
+          .prepare(
+            "SELECT wallet, mode, ended_reason FROM order_chains ORDER BY root_id",
+          )
+          .all() as { wallet: string; mode: string; ended_reason: string }[]
+      ).map((c) => [c.wallet.slice(-2), c.mode, c.ended_reason]);
+
+    // 影子：逐笔照推。
+    let r = await runAlertRound(input(T, { orderConfig: off }));
+    expect(r.perFillPush).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(chains()).toEqual([["71", "shadow", null]]);
+
+    // 关到开：这一轮逐笔只入库；影子链结束（switch），新成交开正式链。
+    feed.push(trade(2, T + 1, 30_000));
+    r = await runAlertRound(input(T + 4, { orderConfig: on }));
+    expect(r.perFillPush).toBe(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(rows(db, "alerts")).toBe(2);
+    expect(r.orders).toMatchObject({ status: "ok", result: { switched: 1 } });
+    expect(chains()).toEqual([
+      ["71", "shadow", "switch"],
+      ["72", "live", null],
+    ]);
+
+    // 开到关：逐笔推送恢复。钱包 72 在同一市场 30 分钟内已有账本行（正式模式那一轮记下、没逐笔推），
+    // 冷却照常：只入库（累计 $42,000 没跨档，也没有冷却里的加码）；钱包 70 是新的：推送。
+    feed.push(trade(5, T + 5, 12_000), trade(3, T + 6, 40_000));
+    r = await runAlertRound(input(T + 8, { orderConfig: off }));
+    expect(r.perFillPush).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect((send.mock.calls[1] as unknown[])[0]).toContain("$40,000");
+    expect(r.orders).toMatchObject({ status: "ok", result: { switched: 1 } });
+    expect(chains()).toEqual([
+      ["71", "shadow", "switch"],
+      ["72", "live", "switch"],
+      ["72", "shadow", null],
+      ["70", "shadow", null],
+    ]);
+
+    // 两个方向上都没有既不推也不记的成交：四笔都在账本里。
+    const ledger = (
+      db
+        .prepare(
+          "SELECT json_extract(payload, '$.transactionHash') AS tx FROM alerts ORDER BY id",
+        )
+        .all() as { tx: string }[]
+    ).map((a) => a.tx);
+    expect(ledger.sort()).toEqual(feed.map((t) => t.transactionHash).sort());
     db.close();
   });
 });

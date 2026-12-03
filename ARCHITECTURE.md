@@ -319,8 +319,8 @@ round that caught it), and the notice coverage, which replays each chain under t
 the root's trigger round, then `shouldNotifyAdd` with at least `followMinGapSec` between adds, timed by the caught
 rounds) and divides the dollars of recorded fills the notices included by the large and smart `alerts` rows of the
 same period (from `order_engine_since` in `config`), so it never exceeds 100%. It changes no published number.
-`delivery.ts` (2026-12-03, S11) sends order pushes, off by default (`push` in `order_engine`, set through
-`/api/admin/order-engine` only until P10 puts a switch on the page). While the engine is on and `push` is `on`, the
+`delivery.ts` (2026-12-03, S11) sends order pushes, off by default (`push` in `order_engine`, set on the
+合单引擎 card or through `/api/admin/order-engine`). While the engine is on and `push` is `on`, the
 engine writes chains in `live` mode and `alertRound.ts` hands the per-fill rule no push function, so it records
 alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`,
 `order_push_periods` in `config` keeps the times it was live, and `order_push_alert_ids` the `alerts` ids recorded
@@ -328,14 +328,34 @@ in rounds that did not push (written before each per-fill round, `markPushAlertI
 claims the new `open` events, sends each to every Telegram target that takes large alerts now (`makeOrderSender`;
 messages on paused or unsubscribed targets are left out of edits),
 records the message ids in `order_messages` and edits the messages in place as the chain changes and when it closes.
-`format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited, more fills
-show total, average price, fills, duration and state. Sends and edits share one limiter (3.2 seconds between any
+`format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited unless its buy
+chain sells (it then gains the 「已卖出 N%」 line, `isStaticRoot`), more fills show total, average price, fills,
+duration and state. Sends and edits share one limiter (3.2 seconds between any
 two calls, across rounds); a round sends at most 15 opens and folds the rest into one summary, then makes at most 5
 closing and 5 in-progress edits. `view.ts` loads a chain and the extras its message needs, live for Telegram and
 from caches only for Discord. `discord.ts` does the Discord side: `discordEvents.ts` emits the live `open` events
 instead of the per-fill large rows in `order_push_alert_ids`, `discordDelivery.ts` renders them at delivery in the
 style of the Discord large alert (`composeDiscordOrder`) and registers the message, and each Discord cycle edits the messages of chains that changed in the last 30 minutes,
 never those of delayed routes.
+`follow.ts` (2026-12-03, S12) decides a chain's follow-ups, each a reply to its root message, which take over from the
+per-fill rule's 30-minute cooldown: an `add` event when the chain's same-side total passes `shouldNotifyAdd` against
+`known_usd`, what readers were last told (the first add at once, later ones at least `followMinGapSec` after the last
+notice, a held one firing when due or when the chain's orders all close, at the total of that moment); an `exit` event
+on a buy chain once the shares sold reach 50% (撤退) or 90% (清仓, which ends the chain as `closed_out`) of the shares
+bought, the sells joining the chain as `exit` orders that grow `exit_usd` and `exit_shares` (a sell caught while the
+wallet's buy of that token is still a candidate session waits for the round's trigger step); and `flip`, the first
+event `store.ts` writes for a chain opened on the other outcome while the wallet's buy chain on that market is active,
+the two linked by `flip_of` and `flip_root_id`. Each chain is decided in one immediate transaction, `known_usd` moving
+only from the value read; in live mode an unsent add is redecided against what readers knew before it and refreshed in
+place. `delivery.ts` sends follow-ups in event order within the round's 15 sends, as replies to the chain's Telegram
+root (`role = 'reply'` in `order_messages`, never edited), a flip's root as a reply to the old root; a follow-up waits
+while its root is unsent and is `folded` when the root was not sent, went out after it, or a later exit supersedes it.
+A transient add failure restores `known_usd` and marks the add pending, so the next round decides once more. On
+Discord, a follow-up for a channel that has no root of the chain is a full card registered as the root (unless that
+channel's root job is still queued, which goes out showing the chain as it stands); later ones reply with the
+snapshot of their moment. The 合单引擎 card carries the push switch, behind a confirmation giving gate A's
+first two readings, and the last 24 hours of deliveries (`readOrderPushStats`); the notice coverage counts a buy
+chain's sells as covered when caught no later than its last exit event.
 
 ### C. Smart-money pool and discovery
 

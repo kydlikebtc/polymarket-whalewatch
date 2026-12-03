@@ -14,7 +14,11 @@ import type { Trade } from "../types";
 import { DEFAULT_ORDER_ENGINE, type OrderEngineConfig } from "./config";
 import { OrderDelivery, type OrderDeliveryResult } from "./delivery";
 import { OrderEngine } from "./engine";
-import { CASE_EXPECTED, CASE_TAKER_FEED } from "./fixtures/cases";
+import {
+  CASE_EXPECTED,
+  CASE_TAKER_FEED,
+  DEC03_ENGINE_FEED,
+} from "./fixtures/cases";
 import { fakeTxHash, fakeWallet } from "./fixtures/dec03";
 
 // 合单推送的 Telegram 投递（拆单聚合 S11）的验收，跑在假 Telegram 上：发送返回递增的消息编号，
@@ -31,6 +35,8 @@ interface Call {
   chatId: string;
   text: string;
   messageId?: number;
+  /** 发送：回复的是哪条消息。 */
+  replyTo?: number;
 }
 
 const visible = (feed: readonly Trade[], nowSec: number): Trade[] =>
@@ -44,12 +50,15 @@ const trade = (o: {
   ts: number;
   usd: number;
   price?: number;
+  side?: "BUY" | "SELL";
+  /** 同一市场的对立结果（另一个代币，No）。 */
+  other?: boolean;
 }): Trade => {
   const price = o.price ?? 0.5;
   return {
     proxyWallet: fakeWallet(o.wallet),
-    side: "BUY",
-    asset: `9${o.wallet}`,
+    side: o.side ?? "BUY",
+    asset: `${o.other ? 8 : 9}${o.wallet}`,
     conditionId: `0xc9${o.wallet}`,
     size: o.usd / price,
     price,
@@ -57,8 +66,8 @@ const trade = (o: {
     title: `Market ${o.wallet}`,
     slug: `m-${o.wallet}`,
     eventSlug: `e-${o.wallet}`,
-    outcome: "Yes",
-    outcomeIndex: 0,
+    outcome: o.other ? "No" : "Yes",
+    outcomeIndex: o.other ? 1 : 0,
     transactionHash: fakeTxHash(9000 + o.n),
   };
 };
@@ -93,12 +102,14 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     sender: async (
       creds: { chatId: string },
       html: string,
+      o: { replyTo?: number },
     ): Promise<number | null> => {
       calls.push({
         at: clock.ms,
         kind: "send",
         chatId: creds.chatId,
         text: html,
+        ...(o.replyTo != null ? { replyTo: o.replyTo } : {}),
       });
       const err = tg.sendErrors.shift();
       if (err) throw err;
@@ -210,16 +221,28 @@ const W05 = fakeWallet(5);
 const A_FEED = CASE_TAKER_FEED.filter((t) => t.proxyWallet === W05);
 const A0 = A_FEED[0].timestamp;
 
-describe("验收 1 · 案例 A：一条首发，之后原地编辑到定稿", () => {
-  it("首发 $147,933（2 笔，进行中），编辑三次，定稿 $259,307 · 4 笔 · 42 秒 · 已收单", async () => {
+describe("验收 1 · 案例 A：一条首发，原地编辑到定稿，中间一条加码", () => {
+  it("首发 $147,933（2 笔，进行中）；第 4 笔把累计带过下一档时回复一条加码；定稿 $259,307 · 4 笔 · 42 秒 · 已收单", async () => {
     const h = harness(A0 - 10);
     await h.run(A_FEED, A0 - 10, A0 + 400);
     const sends = h.sends();
-    expect(sends).toHaveLength(1);
+    // P10 验收 2：4 秒一轮，首发之后只有一条加码，没有第三条通知。
+    expect(sends).toHaveLength(2);
     expect(sends[0].text).toContain(
       `<b>$${CASE_EXPECTED.A.firstUsd.toLocaleString("en-US")}</b>`,
     );
     expect(sends[0].text.split("\n")[2]).toBe("2 笔 · 同一秒 · 进行中");
+    expect(sends[0].replyTo).toBeUndefined();
+    // 第 3 笔（$160,986）还不到再说一次的程度，只编辑；第 4 笔进来时（A0 + 50 那一轮）回复。
+    expect(sends[1].replyTo).toBe(500);
+    expect(sends[1].text.split("\n").slice(0, 4)).toEqual([
+      "🐳 🟢加码 <b>+$111,374</b> · 累计 $259,307",
+      "<b>Knicks vs. Bucks</b> · Knicks 均价 57¢",
+      "4 笔 · 距首次提醒 44 秒",
+      "投入 $259,307 → 若中净赚 $195,617（+75%）· 未计手续费",
+    ]);
+    // 回复的链接段不带 tx（那一刻有好几笔）。
+    expect(sends[1].text).not.toContain(">tx<");
 
     const edits = h.edits();
     expect(edits.map((e) => e.text.split("\n")[2])).toEqual([
@@ -230,21 +253,33 @@ describe("验收 1 · 案例 A：一条首发，之后原地编辑到定稿", ()
     const last = edits[edits.length - 1].text;
     expect(last.split("\n")[0]).toContain("<b>$259,307</b>");
     expect(last).not.toContain("成交于");
-    // 都改的是首发那一条；读者只在首发时收到一次提醒（编辑不提醒）。
+    // 改的都是首发那一条（回复发出后不改）。
     expect(new Set(edits.map((e) => e.messageId))).toEqual(new Set([500]));
 
     expect(pushStates(h.db, "open")).toEqual(["sent"]);
+    expect(pushStates(h.db, "add")).toEqual(["sent"]);
     expect(pushStates(h.db, "final")).toEqual(["sent"]);
-    const msg = h.db
+    const msgs = h.db
       .prepare(
-        "SELECT m.rendered_rev AS r, c.rev AS rev, m.state FROM order_messages m JOIN order_chains c ON c.root_id = m.root_id",
+        "SELECT m.role, m.message_id, m.rendered_rev AS r, c.rev AS rev, m.state FROM order_messages m JOIN order_chains c ON c.root_id = m.root_id ORDER BY m.id",
       )
-      .get() as { r: number; rev: number; state: string };
-    expect(msg).toEqual({ r: msg.rev, rev: msg.rev, state: "live" });
+      .all() as {
+      role: string;
+      message_id: string;
+      r: number;
+      rev: number;
+      state: string;
+    }[];
+    expect(msgs.map((m) => [m.role, m.message_id, m.state])).toEqual([
+      ["root", "500", "live"],
+      ["reply", "501", "live"],
+    ]);
+    expect(msgs[0].r).toBe(msgs[0].rev);
+    // 读者已知的金额：首发记 $147,933，加码把它带到 $259,307。
     const known = h.db.prepare("SELECT known_usd FROM order_chains").get() as {
       known_usd: number;
     };
-    expect(Math.round(known.known_usd)).toBe(CASE_EXPECTED.A.firstUsd);
+    expect(Math.round(known.known_usd)).toBe(CASE_EXPECTED.A.usd);
     // 验收 6：任意两次调用不少于 3.2 秒。
     expect(minGap(h.calls)).toBeGreaterThanOrEqual(GAP_MS);
   });
@@ -598,5 +633,356 @@ describe("全小单和推送开关", () => {
     expect(h.edits()).toHaveLength(0);
     expect(pushStates(h.db, "open")).toEqual(["sent"]);
     expect(pushStates(h.db, "final")).toEqual(["sent"]);
+  });
+});
+
+// 跟进回复（拆单聚合 S12，开发文档 P10 的验收）。
+const head3 = (text: string) => text.split("\n").slice(0, 3);
+const chainRow = (db: DB, rootId: number) =>
+  db
+    .prepare(
+      "SELECT known_usd, pending_add, exit_level, ended_reason, flip_root_id, flip_asset FROM order_chains WHERE root_id = ?",
+    )
+    .get(rootId) as {
+    known_usd: number | null;
+    pending_add: number;
+    exit_level: number;
+    ended_reason: string | null;
+    flip_root_id: number | null;
+    flip_asset: string | null;
+  };
+
+describe("P10 验收 1 · 案例 C：9,000 美元那一笔只编辑，26 分钟后回复加码", () => {
+  it("首发 $58,500；第 3 次出手后回复「加码 +$152,640 · 累计 $211,140」，写明第 3 次出手", async () => {
+    const W03 = fakeWallet(3);
+    const feed = CASE_TAKER_FEED.filter((t) => t.proxyWallet === W03);
+    const C0 = feed[0].timestamp;
+    const h = harness(C0 - 10);
+    await h.run(feed, C0 - 10, C0 + 1_700);
+    const sends = h.sends();
+    expect(sends).toHaveLength(2);
+    expect(sends[0].text.split("\n")[0]).toContain("<b>$58,500</b>");
+    // 9,000 美元那一笔（第 2 次出手）只改了根消息，没有通知。
+    const edited = h.edits().map((e) => e.text.split("\n")[0]);
+    expect(edited.some((l) => l.includes("<b>$67,500</b>"))).toBe(true);
+    expect(sends[1].replyTo).toBe(500);
+    const reply = head3(sends[1].text);
+    expect(reply[0]).toBe("🐳 🟢加码 <b>+$152,640</b> · 累计 $211,140");
+    expect(reply[1]).toMatch(/ 均价 75\.7¢$/);
+    expect(reply[2]).toBe("第 3 次出手 · 距首次提醒 26 分钟");
+    expect(pushStates(h.db, "add")).toEqual(["sent"]);
+  });
+});
+
+describe("P10 验收 3 · 60 秒内连续三次跨档", () => {
+  it("只发两条跟进：第一条立刻发，后两次跨档压到间隔到点，金额是那一刻的累计", async () => {
+    const T = 1_800_800_000;
+    const feed = [
+      trade({ n: 1, wallet: 51, ts: T, usd: 20_000 }),
+      trade({ n: 2, wallet: 51, ts: T + 10, usd: 10_000 }),
+      trade({ n: 3, wallet: 51, ts: T + 20, usd: 35_000 }),
+      trade({ n: 4, wallet: 51, ts: T + 30, usd: 60_000 }),
+    ];
+    const h = harness(T - 10);
+    await h.run(feed, T - 10, T + 400);
+    const sends = h.sends();
+    expect(sends.map((c) => c.text.split("\n")[0])).toEqual([
+      "💰 🟢买入 <b>$20,000</b> · Yes @ 50¢",
+      "💰 🟢加码 <b>+$10,000</b> · 累计 $30,000",
+      "🐳 🟢加码 <b>+$95,000</b> · 累计 $125,000",
+    ]);
+    expect(sends.slice(1).map((c) => c.replyTo)).toEqual([500, 500]);
+    // 第一条加码在 T + 18 那一轮，第二条等满 60 秒（followMinGapSec），在 T + 78 那一轮。
+    expect(sends.slice(1).map((c) => Math.floor(c.at / 1000) - T)).toEqual([
+      18, 78,
+    ]);
+    expect(pushStates(h.db, "add")).toEqual(["sent", "sent"]);
+  });
+});
+
+describe("P10 验收 4 · 撤退和清仓", () => {
+  it("卖出 57% 回复撤退，到 90% 以上回复清仓、链结束；之后再买是新的首发", async () => {
+    const T = 1_800_900_000;
+    const W = 52;
+    const feed = [
+      // 同一秒的两笔：首发就是 $50,000 · 2 笔（多笔的根消息之后会改）。
+      trade({ n: 1, wallet: W, ts: T, usd: 30_000 }),
+      trade({ n: 2, wallet: W, ts: T, usd: 20_000 }),
+      // 100,000 份里卖出 57,000 份（$34,200），之后再卖 34,000 份（$18,700），合计 91%。
+      trade({
+        n: 3,
+        wallet: W,
+        ts: T + 60,
+        usd: 34_200,
+        price: 0.6,
+        side: "SELL",
+      }),
+      trade({
+        n: 4,
+        wallet: W,
+        ts: T + 120,
+        usd: 18_700,
+        price: 0.55,
+        side: "SELL",
+      }),
+      trade({ n: 5, wallet: W, ts: T + 300, usd: 25_000 }),
+    ];
+    const h = harness(T - 10);
+    await h.run(feed, T - 10, T + 110);
+    const sends = h.sends();
+    expect(sends).toHaveLength(2);
+    expect(sends[1].replyTo).toBe(500);
+    expect(head3(sends[1].text)).toEqual([
+      "🔴撤退 · 已卖出 <b>$34,200</b>，约占买入份额的 57%",
+      "<b>Market 52</b> · Yes 卖出均价 60¢，买入均价 50¢",
+      "距首次提醒 1 分钟",
+    ]);
+    // 根消息（多笔）改成带「已卖出 57%」的样子；买入的金额、笔数不变。
+    const lastEdit = h.edits().at(-1)!.text;
+    expect(lastEdit.split("\n")[0]).toContain("<b>$50,000</b>");
+    expect(lastEdit).toContain("\n已卖出 57%");
+    const root = (
+      h.db.prepare("SELECT MIN(root_id) AS r FROM order_chains").get() as {
+        r: number;
+      }
+    ).r;
+    expect(chainRow(h.db, root)).toMatchObject({
+      exit_level: 50,
+      ended_reason: null,
+    });
+
+    await h.run(feed, T + 114, T + 200);
+    const after = h.sends();
+    expect(after).toHaveLength(3);
+    expect(after[2].replyTo).toBe(500);
+    expect(after[2].text.split("\n")[0]).toBe(
+      "🔴清仓 · 已卖出 <b>$52,900</b>，约占买入份额的 91%",
+    );
+    expect(chainRow(h.db, root)).toMatchObject({
+      exit_level: 90,
+      ended_reason: "closed_out",
+    });
+    expect(
+      h.db.prepare("SELECT DISTINCT state, close_reason FROM orders").all(),
+    ).toEqual([{ state: "closed", close_reason: "closed_out" }]);
+    // 根消息改成「已收单」。
+    expect(h.edits().at(-1)!.text.split("\n")[2]).toMatch(/已收单$/);
+
+    // 同一钱包再买：新的一条链，新的首发（不是回复）。
+    await h.run(feed, T + 304, T + 320);
+    const last = h.sends().at(-1)!;
+    expect(h.sends()).toHaveLength(4);
+    expect(last.replyTo).toBeUndefined();
+    expect(last.text.split("\n")[0]).toBe(
+      "💰 🟢买入 <b>$25,000</b> · Yes @ 50¢",
+    );
+    expect(pushStates(h.db, "open")).toEqual(["sent", "sent"]);
+    expect(pushStates(h.db, "exit")).toEqual(["sent", "sent"]);
+  });
+});
+
+describe("P10 验收 4 · 单笔的买入链", () => {
+  it("卖出过半、到九成时根消息同样改，多一行「已卖出 N%」，其余和首发一样；没卖之前不改", async () => {
+    const T = 1_800_950_000;
+    const W = 54;
+    const feed = [
+      trade({ n: 11, wallet: W, ts: T, usd: 50_000 }),
+      trade({
+        n: 12,
+        wallet: W,
+        ts: T + 60,
+        usd: 34_200,
+        price: 0.6,
+        side: "SELL",
+      }),
+      trade({
+        n: 13,
+        wallet: W,
+        ts: T + 120,
+        usd: 18_700,
+        price: 0.55,
+        side: "SELL",
+      }),
+    ];
+    const h = harness(T - 10);
+    await h.run(feed, T - 10, T + 50);
+    expect(h.sends()).toHaveLength(1);
+    const first = h.sends()[0].text;
+    expect(first.split("\n")[0]).toBe("🐳 🟢买入 <b>$50,000</b> · Yes @ 50¢");
+    // 单笔、没有卖出：和大额提醒逐字相同，收了单也不改。
+    expect(h.edits()).toHaveLength(0);
+
+    await h.run(feed, T + 54, T + 110);
+    expect(h.sends().map((s) => s.replyTo)).toEqual([undefined, 500]);
+    expect(h.edits()).toHaveLength(1);
+    const e1 = h.edits()[0];
+    expect(e1.messageId).toBe(500);
+    expect(e1.text).toContain("\n已卖出 57%\n\n🔗");
+    expect(e1.text.replace(/\n+已卖出 57%/, "")).toBe(first);
+
+    await h.run(feed, T + 114, T + 200);
+    expect(h.sends().map((s) => s.replyTo)).toEqual([undefined, 500, 500]);
+    expect(h.edits()).toHaveLength(2);
+    const e2 = h.edits()[1];
+    expect(e2.messageId).toBe(500);
+    expect(e2.text.replace(/\n+已卖出 91%/, "")).toBe(first);
+    expect(chainRow(h.db, 1)).toMatchObject({ ended_reason: "closed_out" });
+  });
+});
+
+describe("P10 验收 5 · 反手", () => {
+  it("买入链活跃时在对立结果上触发新合单：新根消息回复在旧根消息下面，两条链互相指向", async () => {
+    const T = 1_801_000_000;
+    const W = 53;
+    const feed = [
+      trade({ n: 1, wallet: W, ts: T, usd: 50_000 }),
+      trade({
+        n: 2,
+        wallet: W,
+        ts: T + 60,
+        usd: 40_000,
+        price: 0.4,
+        other: true,
+      }),
+    ];
+    const h = harness(T - 10);
+    await h.run(feed, T - 10, T + 120);
+    const sends = h.sends();
+    expect(sends).toHaveLength(2);
+    expect(sends[1].replyTo).toBe(500);
+    const lines = sends[1].text.split("\n");
+    expect(lines.slice(0, 3)).toEqual([
+      "💰 🟢反手买入 <b>$40,000</b> · No @ 40¢",
+      "<b>Market 53</b>",
+      "此前买入 Yes $50,000",
+    ]);
+    const roots = h.db
+      .prepare("SELECT id, asset, flip_of FROM orders ORDER BY id")
+      .all() as { id: number; asset: string; flip_of: number | null }[];
+    expect(roots).toHaveLength(2);
+    const [oldRoot, newRoot] = roots;
+    expect(newRoot.flip_of).toBe(oldRoot.id);
+    expect(chainRow(h.db, oldRoot.id)).toMatchObject({
+      flip_root_id: newRoot.id,
+      flip_asset: newRoot.asset,
+    });
+    expect(chainRow(h.db, newRoot.id)).toMatchObject({
+      flip_asset: oldRoot.asset,
+    });
+    expect(pushStates(h.db, "flip")).toEqual(["sent"]);
+    // 新链的根消息登记在新链名下，之后照常编辑。
+    expect(
+      h.db
+        .prepare(
+          "SELECT root_id, role, message_id FROM order_messages ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      { root_id: oldRoot.id, role: "root", message_id: "500" },
+      { root_id: newRoot.id, role: "root", message_id: "501" },
+    ]);
+  });
+});
+
+describe("P10 验收 7 · 回复瞬时失败", () => {
+  it("读者已知的金额回到旧值，下一轮重新判定，只发出一条加码", async () => {
+    const h = harness(A0 - 10);
+    await h.run(A_FEED, A0 - 10, A0 + 46);
+    expect(h.sends()).toHaveLength(1);
+    const root = (
+      h.db.prepare("SELECT root_id FROM order_chains").get() as {
+        root_id: number;
+      }
+    ).root_id;
+    // 第 4 笔进来的那一轮：加码判了、发送瞬时失败。
+    h.tg.sendErrors.push(new Error("telegram sendMessage failed (status 502)"));
+    await h.round(A_FEED, A0 + 50);
+    expect(h.results.at(-1)!.error).toBeInstanceOf(Error);
+    expect(pushStates(h.db, "add")).toEqual([""]);
+    const reverted = chainRow(h.db, root);
+    expect(Math.round(reverted.known_usd!)).toBe(CASE_EXPECTED.A.firstUsd);
+    expect(reverted.pending_add).toBe(1);
+
+    // 下一轮引擎重新判定：还是那一条事件（累计没变，照原样），这一次发出去。
+    await h.round(A_FEED, A0 + 54);
+    expect(pushStates(h.db, "add")).toEqual(["sent"]);
+    const ev = h.db
+      .prepare(
+        "SELECT created_at, known_before FROM order_events WHERE kind = 'add'",
+      )
+      .get() as { created_at: number; known_before: number };
+    expect(ev.created_at).toBe(A0 + 50);
+    expect(Math.round(ev.known_before)).toBe(CASE_EXPECTED.A.firstUsd);
+    const replies = h.sends().filter((c) => c.text.includes("加码"));
+    // 两次尝试（第一次失败），读者只收到一条。
+    expect(replies).toHaveLength(2);
+    expect(replies[1].text.split("\n")[0]).toBe(
+      "🐳 🟢加码 <b>+$111,374</b> · 累计 $259,307",
+    );
+    expect(
+      (
+        h.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM order_messages WHERE role = 'reply'",
+          )
+          .get() as { n: number }
+      ).n,
+    ).toBe(1);
+    const after = chainRow(h.db, root);
+    expect(Math.round(after.known_usd!)).toBe(CASE_EXPECTED.A.usd);
+    expect(after.pending_add).toBe(0);
+    await h.run(A_FEED, A0 + 58, A0 + 400);
+    expect(h.sends().filter((c) => c.text.includes("加码"))).toHaveLength(2);
+  });
+
+  it("首发晚发（判定之后才发出去）：根消息上已经是那之后的累计，加码不再单发", async () => {
+    const h = harness(A0 - 10);
+    // 首发一直发不出去，直到第 4 笔进来、加码判过之后。
+    for (let i = 0; i < 12; i++) {
+      h.tg.sendErrors.push(new Error("network down"));
+    }
+    await h.run(A_FEED, A0 - 10, A0 + 50);
+    expect(pushStates(h.db, "open")).toEqual([""]);
+    expect(pushStates(h.db, "add")).toEqual([""]);
+    await h.run(A_FEED, A0 + 54, A0 + 400);
+    expect(pushStates(h.db, "open")).toEqual(["sent"]);
+    expect(pushStates(h.db, "add")).toEqual(["folded"]);
+    const delivered = h
+      .sends()
+      .filter((c, i, all) => all.findIndex((x) => x.text === c.text) === i);
+    expect(delivered.at(-1)!.text.split("\n")[0]).toContain("<b>$259,307</b>");
+    expect(h.sends().some((c) => c.text.includes("加码"))).toBe(false);
+  });
+});
+
+describe("P10 验收 8 · 整份夹具，推送开着、真的投递", () => {
+  it("读者收到的通知（发出去的首发和加码）写到的金额覆盖账本的 95.8%，和影子期的读数、P4 的回放一致", async () => {
+    const first = DEC03_ENGINE_FEED[0].timestamp;
+    const last = DEC03_ENGINE_FEED[DEC03_ENGINE_FEED.length - 1].timestamp;
+    const h = harness(first - 10);
+    await h.run(DEC03_ENGINE_FEED, first - 10, last + 300);
+    const told = h.db
+      .prepare(
+        `SELECT SUM(m) AS usd FROM (
+           SELECT MAX(anchored_usd) AS m FROM order_events
+            WHERE kind IN ('open', 'flip', 'add') AND push_state = 'sent' GROUP BY root_id)`,
+      )
+      .get() as { usd: number };
+    const ledger = h.db
+      .prepare(
+        `SELECT SUM(json_extract(payload, '$.size') * json_extract(payload, '$.price')) AS usd
+           FROM alerts WHERE type IN ('large', 'smart')`,
+      )
+      .get() as { usd: number };
+    expect(told.usd / ledger.usd).toBeCloseTo(0.958, 3);
+    expect(pushStates(h.db, "open").every((s) => s === "sent")).toBe(true);
+    expect(pushStates(h.db, "add").every((s) => s === "sent")).toBe(true);
+    // 发出去的条数：每条首发一条，每条加码一条（回复在根消息下面）。
+    const replies = h.sends().filter((c) => c.replyTo != null);
+    expect(replies).toHaveLength(pushStates(h.db, "add").length);
+    expect(h.sends()).toHaveLength(
+      pushStates(h.db, "open").length + replies.length,
+    );
+    expect(minGap(h.calls)).toBeGreaterThanOrEqual(GAP_MS);
   });
 });

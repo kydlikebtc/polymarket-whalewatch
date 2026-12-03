@@ -1,17 +1,21 @@
 import { MAX_PUSHES_PER_CYCLE, SEND_MIN_GAP_MS } from "../alertEngine";
 import type { DB } from "../db";
 import { isPermanentSendError } from "../telegram";
-import type { OrderMessageRef, OrderSender } from "../tgTargets";
+import type { OrderMessageRef, OrderReplyRef, OrderSender } from "../tgTargets";
+import { lastNotifyBeforeOf } from "./follow";
 import {
+  formatOrderAdd,
+  formatOrderExit,
   formatOrderFold,
   formatOrderRoot,
-  isSingleFill,
+  isStaticRoot,
   renderedHash,
   type OrderChainView,
   type OrderMessageExtras,
 } from "./format";
 import { tierOf } from "./tiers";
 import {
+  chainFills,
   loadOrderChainView,
   orderMessageExtras,
   type OrderRenderDeps,
@@ -20,13 +24,20 @@ import {
 // 合单推送的 Telegram 投递（拆单聚合 S11，「推送管线」）。引擎只写 order_events，这里每轮读正式
 // 模式（mode = live）的事件，发根消息、原地编辑：
 //
-// 1. 首发。open 事件按先后发，每轮最多 15 条（同逐笔路径的 MAX_PUSHES_PER_CYCLE）；超出的记
-//    folded，合成一条「📦 本轮另有 N 张合单」。先抢占（push_state 从空改成 claimed）再发：瞬时失败
-//    把抢占改回去、这一轮到此为止，下一轮重发；永久失败记 failed，合单留档。链上末笔成交已经
-//    过去 30 分钟的首发不再发（同逐笔路径回补窗口的上限），记 failed。发出去的消息编号登记进
-//    order_messages，读者已知的金额记成消息上的累计。
+// 1. 首发和回复。open、flip（反手链的首发）、add（加码）、exit（撤退、清仓）事件按先后发，共用每轮
+//    15 条（同逐笔路径的 MAX_PUSHES_PER_CYCLE）。先抢占（push_state 从空改成 claimed）再发：瞬时
+//    失败这一轮到此为止，永久失败记 failed，合单留档。发出去的消息编号登记进 order_messages。
+//    - 首发：超出预算的记 folded，合成一条「📦 本轮另有 N 张合单」；瞬时失败把抢占改回去，下一轮
+//      重发；链上末笔成交已经过去 30 分钟的不再发（同逐笔路径回补窗口的上限），记 failed。读者已知
+//      的金额记成消息上的累计。反手链的首发回复在旧链的根消息下面。
+//    - 回复（S12）：挂在这条链的根消息下面，没有根消息的目标（首发被折叠、失败，或者目标是后来才
+//      加的）发成独立消息。内容是事件那一刻的快照。超出预算的留到下一轮，不折叠；判定已经过去 30
+//      分钟的不再发。根消息是在判定之后才发出去的（首发晚发了），根消息上已经是那之后的累计，这条
+//      回复记 folded 不发；同一条链后面又有了新的撤退（清仓盖过撤退）也一样。加码瞬时失败：读者
+//      已知的金额改回这条之前的值，事件改回空，下一轮引擎重新判定，要发就把它原地换成那一刻的
+//      累计（lib/orders/follow.ts），只发一条。撤退、清仓瞬时失败：改回空，下一轮重发。
 // 2. 定稿编辑。final 事件把根消息改成「已收单」，每轮最多 5 条；没轮到的留到下一轮，收单 30 分钟
-//    后还没改成就放弃（记 failed）。单笔合单的消息和逐笔提醒一样，没有变化，不编辑。
+//    后还没改成就放弃（记 failed）。定型的根消息（单笔、买入链上没有卖出）和逐笔提醒一样，不编辑。
 // 3. 进行中的编辑。链的版本号比消息上的新、又没有待办的定稿时，改一次，每轮最多 5 条，同一条
 //    消息两次编辑（或者发出后第一次编辑）至少隔 editMinGapSec。没轮到的不补，下一次变化或收单时
 //    自然会被覆盖。
@@ -41,7 +52,7 @@ import {
 // 逐个目标紧接着发。编辑不带「成交于」那一行（编辑不提醒读者，这一行会过时）；消息正文按
 // 「不带这一行」的样子记哈希，内容没变就不调接口。
 
-/** 每轮首发（和之后的跟进回复）最多几条。 */
+/** 每轮首发和跟进回复合起来最多几条。 */
 export const ORDER_OPENS_PER_ROUND = MAX_PUSHES_PER_CYCLE;
 /** 每轮定稿编辑最多几条。 */
 export const ORDER_FINAL_EDITS_PER_ROUND = 5;
@@ -82,13 +93,17 @@ export interface OrderDeliveryInput {
 }
 
 export interface OrderDeliveryResult {
-  /** 发出的首发。 */
+  /** 发出的首发（含反手链的首发）。 */
   sent: number;
+  /** 发出的回复（加码、撤退、清仓）。 */
+  replies: number;
   /** 超出每轮预算、并进汇总的首发。 */
   folded: number;
-  /** 永久失败的首发（合单留档）。 */
+  /** 被根消息或更新的撤退盖过去、不再发的回复。 */
+  superseded: number;
+  /** 永久失败的首发和回复（合单留档）。 */
   failed: number;
-  /** 太晚了不再发的首发、放弃的定稿。 */
+  /** 太晚了不再发的首发和回复、放弃的定稿。 */
   expired: number;
   /** 做完的定稿（改成「已收单」，或者没有要改的）。 */
   finals: number;
@@ -96,13 +111,15 @@ export interface OrderDeliveryResult {
   edits: number;
   /** 这一轮调了几次 Telegram（发送、编辑、汇总）。 */
   calls: number;
-  /** 首发瞬时失败、这一轮提前停下时的错误。 */
+  /** 首发或回复瞬时失败、这一轮提前停下时的错误。 */
   error?: unknown;
 }
 
 const emptyResult = (): OrderDeliveryResult => ({
   sent: 0,
+  replies: 0,
   folded: 0,
+  superseded: 0,
   failed: 0,
   expired: 0,
   finals: 0,
@@ -113,8 +130,28 @@ const emptyResult = (): OrderDeliveryResult => ({
 interface EventRow {
   id: number;
   root_id: number;
+  kind: string;
+  usd: number;
+  known_before: number | null;
+  payload: string;
   created_at: number;
 }
+
+const OPENING_KINDS: ReadonlySet<string> = new Set(["open", "flip"]);
+
+function parsePayload(text: string): Record<string, unknown> {
+  try {
+    const p = JSON.parse(text) as unknown;
+    return p && typeof p === "object" && !Array.isArray(p)
+      ? (p as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const num = (v: unknown, fallback = 0): number =>
+  typeof v === "number" && Number.isFinite(v) ? v : fallback;
 
 interface MessageRow extends OrderMessageRef {
   renderedRev: number;
@@ -156,7 +193,7 @@ export class OrderDelivery {
       input.nowSec + Math.max(0, Math.floor((this.clock() - started) / 1000));
     const active: ReadonlySet<string> = new Set(sender.activeKeys());
     if (active.size === 0) return out;
-    const stopped = await this.opens(sender, input, sendNowSec, out);
+    const stopped = await this.sends(sender, input, sendNowSec, out);
     if (stopped) return out;
     const pendingFinals = await this.finals(sender, active, input, out);
     await this.liveEdits(sender, active, input, pendingFinals, out);
@@ -177,8 +214,12 @@ export class OrderDelivery {
     }
   }
 
-  private post(sender: OrderSender, html: string) {
-    const run = () => sender.post(html);
+  private post(
+    sender: OrderSender,
+    html: string,
+    replyTo?: ReadonlyMap<string, OrderReplyRef>,
+  ) {
+    const run = () => sender.post(html, replyTo);
     return this.deps.wrapPost ? this.deps.wrapPost(run) : run();
   }
 
@@ -265,8 +306,8 @@ export class OrderDelivery {
   ): Promise<{ called: boolean; transient: boolean }> {
     const behind = msgs.filter((m) => m.renderedRev < v.rev);
     if (behind.length === 0) return { called: false, transient: false };
-    // 单笔合单的消息和逐笔提醒逐字相同，之后也不编辑。
-    if (isSingleFill(v)) {
+    // 定型的根消息（单笔、买入链上没有卖出）和逐笔提醒逐字相同，之后不编辑。
+    if (isStaticRoot(v)) {
       this.markRendered(
         behind.map((m) => m.id),
         v.rev,
@@ -301,8 +342,62 @@ export class OrderDelivery {
     return { called: true, transient };
   }
 
-  // 1. 首发。返回 true 表示瞬时失败、这一轮到此为止。
-  private async opens(
+  // 一条链在全部目标里还在的根消息，按目标键（回复挂在它下面）。
+  private replyRefs(rootId: number): Map<string, OrderReplyRef> {
+    const rows = this.db
+      .prepare(
+        `SELECT target_key, chat_id, message_id FROM order_messages
+          WHERE root_id = ? AND outlet = 'tg' AND role = 'root' AND state = 'live'
+          ORDER BY id`,
+      )
+      .all(rootId) as {
+      target_key: string;
+      chat_id: string;
+      message_id: string;
+    }[];
+    const out = new Map<string, OrderReplyRef>();
+    for (const r of rows) {
+      const id = Number(r.message_id);
+      if (Number.isSafeInteger(id) && !out.has(r.target_key)) {
+        out.set(r.target_key, { chatId: r.chat_id, messageId: id });
+      }
+    }
+    return out;
+  }
+
+  // 发出去的消息登记进 order_messages。
+  private register(
+    e: EventRow,
+    posted: Awaited<ReturnType<OrderSender["post"]>>,
+    role: "root" | "reply",
+    rev: number,
+    hash: string,
+    nowSec: number,
+  ): void {
+    const ins = this.db.prepare(
+      `INSERT OR IGNORE INTO order_messages
+         (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev,
+          rendered_hash, state, created_at)
+       VALUES (?, ?, 'tg', ?, ?, ?, ?, ?, ?, 'live', ?)`,
+    );
+    for (const p of posted) {
+      if (p.messageId == null) continue;
+      ins.run(
+        e.root_id,
+        e.id,
+        p.targetKey,
+        p.chatId,
+        String(p.messageId),
+        role,
+        rev,
+        hash,
+        nowSec,
+      );
+    }
+  }
+
+  // 1. 首发和回复。返回 true 表示瞬时失败、这一轮到此为止。
+  private async sends(
     sender: OrderSender,
     input: OrderDeliveryInput,
     sendNowSec: () => number,
@@ -310,105 +405,26 @@ export class OrderDelivery {
   ): Promise<boolean> {
     const rows = this.db
       .prepare(
-        `SELECT id, root_id, created_at FROM order_events
-          WHERE mode = 'live' AND push_state = '' AND kind = 'open'
+        `SELECT id, root_id, kind, usd, known_before, payload, created_at FROM order_events
+          WHERE mode = 'live' AND push_state = '' AND kind IN ('open', 'flip', 'add', 'exit')
           ORDER BY id`,
       )
       .all() as EventRow[];
     const folded: { usd: number; title: string }[] = [];
-    let used = 0;
+    const budget = { used: 0 };
     for (const e of rows) {
-      const v = loadOrderChainView(this.db, e.root_id);
-      if (!v) {
-        if (this.cas(e.id, "", "failed", input.nowSec)) out.failed++;
-        continue;
-      }
-      if (input.nowSec - v.lastTs > ORDER_OPEN_STALE_SEC) {
-        if (this.cas(e.id, "", "failed", input.nowSec)) {
-          out.expired++;
-          console.warn(
-            `[orders] open for chain #${e.root_id} not sent: last fill ${input.nowSec - v.lastTs}s ago (> ${ORDER_OPEN_STALE_SEC}s)`,
-          );
-        }
-        continue;
-      }
-      if (used >= this.budgets.opens) {
-        if (this.cas(e.id, "", "folded", input.nowSec)) {
-          folded.push({ usd: v.usd, title: v.title });
-          out.folded++;
-        }
-        continue;
-      }
-      if (!this.cas(e.id, "", "claimed", input.nowSec)) continue;
-      used++;
-      try {
-        // 资质和语境先查（钱包年龄最多等 1.5 秒，和限速的等待叠在一起），发送那一刻才定「成交于」。
-        const x = await this.extras(v, input);
-        const editForm = formatOrderRoot(v, x);
-        const posted = await this.call(out, () =>
-          this.post(
+      const stop = OPENING_KINDS.has(e.kind)
+        ? await this.sendOpening(
             sender,
-            formatOrderRoot(v, { ...x, lagSec: sendNowSec() - v.lastTs }),
-          ),
-        );
-        const hash = renderedHash(editForm);
-        this.db.transaction(() => {
-          const ins = this.db.prepare(
-            `INSERT OR IGNORE INTO order_messages
-               (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev,
-                rendered_hash, state, created_at)
-             VALUES (?, ?, 'tg', ?, ?, ?, 'root', ?, ?, 'live', ?)`,
-          );
-          for (const p of posted) {
-            if (p.messageId == null) continue;
-            ins.run(
-              e.root_id,
-              e.id,
-              p.targetKey,
-              p.chatId,
-              String(p.messageId),
-              v.rev,
-              hash,
-              input.nowSec,
-            );
-          }
-          this.db
-            .prepare(
-              "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",
-            )
-            .run(e.id);
-          // 读者已知的金额只在首发和回复时更新：记成这条消息上的累计。
-          this.db
-            .prepare(
-              "UPDATE order_chains SET known_usd = ?, known_tier = ?, last_notify_at = ? WHERE root_id = ?",
-            )
-            .run(v.usd, tierOf(v.usd), input.nowSec, e.root_id);
-        })();
-        out.sent++;
-      } catch (err) {
-        if (isPermanentSendError(err)) {
-          // 毒消息：重发也不会成，合单留档，不挡后面的。
-          this.cas(e.id, "claimed", "failed");
-          out.failed++;
-          console.error(
-            `[orders] permanent send failure for chain #${e.root_id} — kept, not retried:`,
-            err,
-          );
-          continue;
-        }
-        // 瞬时失败：抢占改回去，下一轮重发。Telegram 多半整体不通，这一轮后面的都不再试。
-        this.db
-          .prepare(
-            "UPDATE order_events SET push_state = '', claimed_at = NULL WHERE id = ? AND push_state = 'claimed'",
+            e,
+            input,
+            sendNowSec,
+            out,
+            folded,
+            budget,
           )
-          .run(e.id);
-        out.error = err;
-        console.error(
-          `[orders] send failed for chain #${e.root_id} — will retry next round:`,
-          err,
-        );
-        return true;
-      }
+        : await this.sendReply(sender, e, input, out, budget);
+      if (stop) return true;
     }
     if (folded.length > 0) {
       // 尽力而为：汇总发不出去只记日志，被折叠的合单都已入库。
@@ -424,6 +440,311 @@ export class OrderDelivery {
       }
     }
     return false;
+  }
+
+  // 首发（open，或者反手链的 flip）。返回 true 表示瞬时失败、这一轮到此为止。
+  private async sendOpening(
+    sender: OrderSender,
+    e: EventRow,
+    input: OrderDeliveryInput,
+    sendNowSec: () => number,
+    out: OrderDeliveryResult,
+    folded: { usd: number; title: string }[],
+    budget: { used: number },
+  ): Promise<boolean> {
+    const v = loadOrderChainView(this.db, e.root_id);
+    if (!v) {
+      if (this.cas(e.id, "", "failed", input.nowSec)) out.failed++;
+      return false;
+    }
+    if (input.nowSec - v.lastTs > ORDER_OPEN_STALE_SEC) {
+      if (this.cas(e.id, "", "failed", input.nowSec)) {
+        out.expired++;
+        console.warn(
+          `[orders] ${e.kind} for chain #${e.root_id} not sent: last fill ${input.nowSec - v.lastTs}s ago (> ${ORDER_OPEN_STALE_SEC}s)`,
+        );
+      }
+      return false;
+    }
+    if (budget.used >= this.budgets.opens) {
+      if (this.cas(e.id, "", "folded", input.nowSec)) {
+        folded.push({ usd: v.usd, title: v.title });
+        out.folded++;
+      }
+      return false;
+    }
+    if (!this.cas(e.id, "", "claimed", input.nowSec)) return false;
+    budget.used++;
+    // 反手链的首发回复在旧链的根消息下面。
+    const flipOf =
+      e.kind === "flip"
+        ? (v.flip?.flipOf ?? num(parsePayload(e.payload).flipOf, NaN))
+        : NaN;
+    const replyTo = Number.isSafeInteger(flipOf)
+      ? this.replyRefs(flipOf)
+      : undefined;
+    try {
+      // 资质和语境先查（钱包年龄最多等 1.5 秒，和限速的等待叠在一起），发送那一刻才定「成交于」。
+      const x = await this.extras(v, input);
+      const editForm = formatOrderRoot(v, x);
+      const posted = await this.call(out, () =>
+        this.post(
+          sender,
+          formatOrderRoot(v, { ...x, lagSec: sendNowSec() - v.lastTs }),
+          replyTo,
+        ),
+      );
+      const hash = renderedHash(editForm);
+      this.db.transaction(() => {
+        this.register(e, posted, "root", v.rev, hash, input.nowSec);
+        this.db
+          .prepare(
+            "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",
+          )
+          .run(e.id);
+        // 读者已知的金额只在首发和回复时更新：记成这条消息上的累计。
+        this.db
+          .prepare(
+            "UPDATE order_chains SET known_usd = ?, known_tier = ?, last_notify_at = ? WHERE root_id = ?",
+          )
+          .run(v.usd, tierOf(v.usd), input.nowSec, e.root_id);
+      })();
+      out.sent++;
+      return false;
+    } catch (err) {
+      if (isPermanentSendError(err)) {
+        // 毒消息：重发也不会成，合单留档，不挡后面的。
+        this.cas(e.id, "claimed", "failed");
+        out.failed++;
+        console.error(
+          `[orders] permanent send failure for chain #${e.root_id} — kept, not retried:`,
+          err,
+        );
+        return false;
+      }
+      // 瞬时失败：抢占改回去，下一轮重发。Telegram 多半整体不通，这一轮后面的都不再试。
+      this.db
+        .prepare(
+          "UPDATE order_events SET push_state = '', claimed_at = NULL WHERE id = ? AND push_state = 'claimed'",
+        )
+        .run(e.id);
+      out.error = err;
+      console.error(
+        `[orders] send failed for chain #${e.root_id} — will retry next round:`,
+        err,
+      );
+      return true;
+    }
+  }
+
+  // 回复（加码、撤退、清仓）。返回 true 表示瞬时失败、这一轮到此为止。
+  private async sendReply(
+    sender: OrderSender,
+    row: EventRow,
+    input: OrderDeliveryInput,
+    out: OrderDeliveryResult,
+    budget: { used: number },
+  ): Promise<boolean> {
+    const opening = (
+      this.db
+        .prepare(
+          "SELECT push_state FROM order_events WHERE root_id = ? AND kind IN ('open', 'flip') AND seq = 0",
+        )
+        .get(row.root_id) as { push_state: string } | undefined
+    )?.push_state;
+    // 首发还没发出去（等着重发、正在发、全小单压着）：回复等它。
+    if (opening === "" || opening === "claimed" || opening === "held") {
+      return false;
+    }
+    // 首发没到读者那里（被折叠、失败、太晚没发）：读者没见过这条链，回复不单独发。
+    if (opening !== "sent") {
+      if (this.cas(row.id, "", "folded", input.nowSec)) out.superseded++;
+      return false;
+    }
+    // 根消息在判定之后才发出去：上面已经是那之后的累计。同一条链后面又有了新的撤退：发新的那条。
+    const firstRoot = this.db
+      .prepare(
+        "SELECT MIN(created_at) AS at FROM order_messages WHERE root_id = ? AND outlet = 'tg' AND role = 'root'",
+      )
+      .get(row.root_id) as { at: number | null };
+    const laterExit =
+      row.kind === "exit" &&
+      this.db
+        .prepare(
+          "SELECT 1 FROM order_events WHERE root_id = ? AND kind = 'exit' AND id > ? AND push_state != 'failed' LIMIT 1",
+        )
+        .get(row.root_id, row.id) != null;
+    if ((firstRoot.at != null && firstRoot.at >= row.created_at) || laterExit) {
+      if (this.cas(row.id, "", "folded", input.nowSec)) out.superseded++;
+      return false;
+    }
+    const v = loadOrderChainView(this.db, row.root_id);
+    if (!v) {
+      if (this.cas(row.id, "", "failed", input.nowSec)) out.failed++;
+      return false;
+    }
+    // 陈旧：判定、或者引起它的那笔成交（加码看链上的末笔买入，撤退看末笔卖出）已经过去 30 分钟。
+    const lastFillTs =
+      row.kind === "exit"
+        ? ((
+            this.db
+              .prepare(
+                "SELECT MAX(last_ts) AS ts FROM orders WHERE root_id = ? AND role = 'exit'",
+              )
+              .get(row.root_id) as { ts: number | null }
+          ).ts ?? row.created_at)
+        : v.lastTs;
+    const age = input.nowSec - Math.min(row.created_at, lastFillTs);
+    if (age > ORDER_OPEN_STALE_SEC) {
+      if (this.cas(row.id, "", "failed", input.nowSec)) {
+        out.expired++;
+        // 读者没收到这条加码：已知的金额改回去（不再判定，等链上进来新的成交）。
+        if (row.kind === "add") this.revertKnown(row, false);
+        console.warn(
+          `[orders] ${row.kind} reply for chain #${row.root_id} not sent: ${age}s old (> ${ORDER_OPEN_STALE_SEC}s)`,
+        );
+      }
+      return false;
+    }
+    if (budget.used >= this.budgets.opens) return false;
+    if (!this.cas(row.id, "", "claimed", input.nowSec)) return false;
+    budget.used++;
+    // 抢到之后再读一次：引擎可能刚把这条加码原地换成了新的累计。
+    const e = this.db
+      .prepare(
+        "SELECT id, root_id, kind, usd, known_before, payload, created_at FROM order_events WHERE id = ?",
+      )
+      .get(row.id) as EventRow;
+    try {
+      const html = await this.renderReply(v, e, input);
+      const posted = await this.call(out, () =>
+        this.post(sender, html, this.replyRefs(e.root_id)),
+      );
+      this.db.transaction(() => {
+        this.register(
+          e,
+          posted,
+          "reply",
+          v.rev,
+          renderedHash(html),
+          input.nowSec,
+        );
+        this.db
+          .prepare(
+            "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",
+          )
+          .run(e.id);
+        if (e.kind === "add") {
+          // 引擎判定时已经把读者已知记成了这条的累计；退回过又照原样发出去的，在这里补上。
+          this.db
+            .prepare(
+              `UPDATE order_chains
+                  SET known_usd = MAX(COALESCE(known_usd, 0), ?), known_tier = MAX(COALESCE(known_tier, 0), ?),
+                      last_notify_at = MAX(COALESCE(last_notify_at, 0), ?)
+                WHERE root_id = ?`,
+            )
+            .run(e.usd, tierOf(e.usd), e.created_at, e.root_id);
+        }
+      })();
+      out.replies++;
+      return false;
+    } catch (err) {
+      if (isPermanentSendError(err)) {
+        this.cas(e.id, "claimed", "failed");
+        out.failed++;
+        console.error(
+          `[orders] permanent ${e.kind} reply failure for chain #${e.root_id} — kept, not retried:`,
+          err,
+        );
+        return false;
+      }
+      this.db.transaction(() => {
+        this.db
+          .prepare(
+            "UPDATE order_events SET push_state = '', claimed_at = NULL WHERE id = ? AND push_state = 'claimed'",
+          )
+          .run(e.id);
+        // 读者没收到：已知的金额改回这条之前的值，下一轮引擎重新判定（./follow.ts）。
+        if (e.kind === "add") this.revertKnown(e, true);
+      })();
+      out.error = err;
+      console.error(
+        `[orders] ${e.kind} reply failed for chain #${e.root_id} — will retry next round:`,
+        err,
+      );
+      return true;
+    }
+  }
+
+  // 一条没发出去的加码：链上读者已知的金额改回它之前的值（链的已知还是它的累计时才改）。recheck 时
+  // 下一轮引擎重新判定这条链（pending_add），要发就把这条原地换成那一刻的累计。
+  private revertKnown(e: EventRow, recheck: boolean): void {
+    if (e.known_before == null) return;
+    this.db
+      .prepare(
+        `UPDATE order_chains
+            SET known_usd = ?, known_tier = ?, last_notify_at = COALESCE(?, last_notify_at),
+                pending_add = CASE WHEN ? THEN 1 ELSE pending_add END
+          WHERE root_id = ? AND known_usd = ?`,
+      )
+      .run(
+        e.known_before,
+        tierOf(e.known_before),
+        lastNotifyBeforeOf(e.payload),
+        recheck ? 1 : 0,
+        e.root_id,
+        e.usd,
+      );
+  }
+
+  // 回复的正文：事件那一刻的快照。加码的回报行按引擎在那一刻看到的成交算（不调上游以外的东西）。
+  private async renderReply(
+    v: OrderChainView,
+    e: EventRow,
+    input: OrderDeliveryInput,
+  ): Promise<string> {
+    const p = parsePayload(e.payload);
+    const { publicUrl } = this.deps;
+    if (e.kind === "exit") {
+      return formatOrderExit(
+        v,
+        {
+          level: num(p.level),
+          exitUsd: num(p.exitUsd),
+          exitShares: num(p.exitShares),
+          shares: num(p.shares),
+          usd: num(p.usd, e.usd),
+          sinceFirstSec: num(p.sinceFirstSec),
+        },
+        { publicUrl },
+      );
+    }
+    const asOf: OrderChainView = {
+      ...v,
+      fillList: chainFills(this.db, e.root_id, e.created_at).map((f) => ({
+        size: f.size,
+        price: f.price,
+      })),
+    };
+    const { db, getSmart, getMarketMeta } = this.deps;
+    // 回复里没有资质段和 🆕：不等钱包年龄。
+    const x = await orderMessageExtras(
+      { db, getSmart, getMarketMeta, publicUrl },
+      asOf,
+      { nowSec: input.nowSec, minUsd: input.minUsd },
+    );
+    return formatOrderAdd(
+      v,
+      {
+        usd: e.usd,
+        knownBefore: e.known_before ?? num(p.knownBefore),
+        shares: num(p.shares),
+        orders: num(p.orders, 1),
+        fills: num(p.fills, 1),
+        sinceFirstSec: num(p.sinceFirstSec),
+      },
+      x,
+    );
   }
 
   // 2. 定稿编辑。返回还留着没做的定稿属于哪些链（进行中的编辑不碰它们）。
@@ -449,7 +770,7 @@ export class OrderDelivery {
     }
     const pending = new Set<number>();
     const openState = this.db.prepare(
-      "SELECT push_state FROM order_events WHERE root_id = ? AND kind = 'open'",
+      "SELECT push_state FROM order_events WHERE root_id = ? AND kind IN ('open', 'flip') AND seq = 0",
     );
     let used = 0;
     for (const [rootId, events] of byRoot) {
@@ -479,7 +800,7 @@ export class OrderDelivery {
         continue;
       }
       const behind = msgs.some((m) => m.renderedRev < v.rev);
-      if (behind && !isSingleFill(v) && used >= this.budgets.finals) {
+      if (behind && !isStaticRoot(v) && used >= this.budgets.finals) {
         pending.add(rootId);
         continue;
       }

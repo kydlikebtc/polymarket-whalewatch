@@ -4,7 +4,7 @@ import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
 import { WHALE_TIER_USD } from "./alert";
-import { isSingleFill, orderStateLine, type OrderChainView, type OrderMessageExtras } from "./orders/format";
+import { exitHeadText, flipPrevLine, isSingleFill, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -85,6 +85,8 @@ export function composeDiscordAlert(p: Payload, opts: {
   wallets: string[];
   /** 体育相位(U13),按告警入库时刻(ctx.emittedAt)判;没有就不出那一行。 */
   gamePhase?: GamePhaseFact | null;
+  /** 只对 large:标题下面多一行(单笔合单的买入链卖出以后的「已卖出 57%」)。 */
+  note?: string | null;
 }, ctx: DiscordMessageContext): string {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
@@ -94,7 +96,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
     const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -221,23 +223,64 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
  * 行把「@ 成交价」换成「均价」，市场标题下加一行状态（笔数、时长、进行中或已收单），全小单用 🧩 和
  * 「拆单买入」；之后是体育相位、市场语境、钱包，和大额提醒一样。大额提醒没有回报行、资质段和
  * 「成交于」，这里也不写。投递时按链此刻的样子渲染，之后原地编辑。
+ *
+ * 跟进（S12）：买入链上有卖出时状态行后面多一行「已卖出 57%」（单笔的仍是大额提醒的样子，这一行在
+ * 标题下面）；反手链第 1 行写「反手买入」（单笔也是，写「@ 成交价」），状态行后面一行「此前买入 Suns
+ * $211.1K，已卖出 57%」。
  */
 export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
   const smart = x.smart != null;
-  if (isSingleFill(v)) {
+  const single = isSingleFill(v);
+  const sold = rootSoldText(v);
+  if (single && !v.flip) {
     return composeDiscordAlert(
       { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
-      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note: sold },
       { ...ctx, emittedAt: v.first.ts },
     );
   }
   const sell = v.side === "SELL";
-  const action = v.smallOnly ? (sell ? "拆单卖出" : "拆单买入") : sell ? "卖出" : "买入";
-  const icon = smart ? "🏆" : v.smallOnly ? "🧩" : v.usd >= WHALE_TIER_USD ? "🐳" : "💰";
+  const action = v.flip ? (v.smallOnly ? "反手拆单买入" : "反手买入") : v.smallOnly ? (sell ? "拆单卖出" : "拆单买入") : sell ? "卖出" : "买入";
+  const icon = orderIcon(v, v.usd, smart);
   const outcome = text(v.outcome, 64);
-  const avg = v.shares > 0 ? price(v.usd / v.shares) : null;
-  const head = join([`${smart ? "聪明钱 · " : ""}${action} ${money(v.usd) ?? ""}`.trim(), outcome ? `${outcome}${avg ? ` 均价 ${avg}` : ""}` : avg ? `均价 ${avg}` : null]);
-  const state = text(orderStateLine(v, x.minUsd, n => money(n) ?? ""), 240);
+  const quote = v.fills === 1 ? price(v.first.price) : v.shares > 0 ? price(v.usd / v.shares) : null;
+  const avg = quote ? `${v.fills === 1 ? "@" : "均价"} ${quote}` : null;
+  const head = join([`${smart ? "聪明钱 · " : ""}${action} ${money(v.usd) ?? ""}`.trim(), outcome ? `${outcome}${avg ? ` ${avg}` : ""}` : avg]);
+  const lines = [`${icon} **${head}**`, title(v.title)];
+  if (!single) lines.push(text(orderStateLine(v, x.minUsd, n => money(n) ?? ""), 240));
+  if (v.flip) lines.push(text(flipPrevLine(v.flip, n => money(n) ?? "", s => s), 240));
+  if (sold) lines.push(sold);
   // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
-  return finish([`${icon} **${head}**\n${title(v.title)}\n${state}`, phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+  return finish([lines.join("\n"), phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+}
+
+// 合单和跟进回复第 1 行的图标：聪明钱 🏆，全小单 🧩，按金额 🐳 或 💰（同大额提醒的分界）。
+function orderIcon(v: OrderChainView, usd: number, smart: boolean): string {
+  return smart ? "🏆" : v.smallOnly ? "🧩" : usd >= WHALE_TIER_USD ? "🐳" : "💰";
+}
+
+/**
+ * 「加码」回复（拆单聚合 S12），挂在这条链在本频道的根消息下面，内容是事件那一刻的快照、发出后不改：
+ * 第 1 行「加码 +$152.6K · 累计 $211.1K」（卖出链写「继续卖出」），之后标题、均价和出手次数、距首次
+ * 提醒，钱包。和 Discord 的大额提醒一样不写回报行。
+ */
+export function composeDiscordOrderAdd(v: OrderChainView, e: OrderAddSnapshot, x: Pick<OrderMessageExtras, "smart">, ctx: DiscordMessageContext): string {
+  const smart = x.smart != null;
+  const plus = money(Math.max(0, e.usd - e.knownBefore)) ?? "";
+  const head = `${smart ? "聪明钱 · " : ""}${v.side === "SELL" ? "继续卖出" : "加码"} +${plus} · 累计 ${money(e.usd) ?? ""}`;
+  const avg = e.shares > 0 ? price(e.usd / e.shares) : null;
+  const outcome = text(v.outcome, 64);
+  const facts = join([outcome ? `${outcome}${avg ? ` 均价 ${avg}` : ""}` : avg ? `均价 ${avg}` : null, e.orders > 1 ? `第 ${e.orders} 次出手` : `${e.fills} 笔`, `距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`]);
+  return finish([`${orderIcon(v, e.usd, smart)} **${head}**\n${title(v.title)}\n${facts}`, `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+}
+
+/** 「撤退」「清仓」回复（拆单聚合 S12）：卖出金额和占买入份额的比例、两边的均价、距首次提醒，钱包。 */
+export function composeDiscordOrderExit(v: OrderChainView, e: OrderExitSnapshot, ctx: DiscordMessageContext): string {
+  const h = exitHeadText(e, n => money(n) ?? "");
+  const outcome = text(v.outcome, 64);
+  const sellAvg = e.exitShares > 0 ? price(e.exitUsd / e.exitShares) : null;
+  const buyAvg = e.shares > 0 ? price(e.usd / e.shares) : null;
+  const avgs = [sellAvg ? `卖出均价 ${sellAvg}` : null, buyAvg ? `买入均价 ${buyAvg}` : null].filter(Boolean).join("，");
+  const facts = join([[outcome, avgs].filter(Boolean).join(" ") || null, `距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`]);
+  return finish([`🔴 **${h.label} · ${h.amount}${h.share ? `，${h.share}` : ""}**\n${title(v.title)}\n${facts}`, `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }

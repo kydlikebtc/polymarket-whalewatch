@@ -8,13 +8,20 @@ import {
 import type { TradeMarketContext } from "../gamma";
 import { fakeTxHash, fakeWallet } from "./fixtures/dec03";
 import {
+  exitHeadText,
   firstFillTrade,
+  flipPrevLine,
+  formatOrderAdd,
+  formatOrderExit,
   formatOrderFold,
   formatOrderRoot,
   isSingleFill,
+  isStaticRoot,
   ORDER_TITLE_MAX,
   orderDurText,
   orderStateLine,
+  sinceFirstText,
+  soldShareText,
   type OrderChainView,
   type OrderMessageExtras,
 } from "./format";
@@ -64,6 +71,9 @@ function view(over: Partial<OrderChainView> = {}): OrderChainView {
     open: true,
     smallOnly: false,
     fillList: fills,
+    exitUsd: 0,
+    exitShares: 0,
+    flip: null,
     ...over,
   };
 }
@@ -300,6 +310,228 @@ describe("formatOrderFold", () => {
       ),
     ).toBe(
       "📦 本轮另有 3 张合单 ≥$10,000，最大 $84,000（Lakers &lt;vs&gt; Kings），明细已全部入库",
+    );
+  });
+});
+
+// 跟进（S12）的几种文案。案例 C 的链：三次出手合计 $211,140（278,953.4 份，均价 75.7¢），读者此前
+// 已知首发的 $58,500。
+const C_FILLS = [
+  fill(78_000, 0.75),
+  fill(12_000, 0.75),
+  fill(86_290.57, 0.76),
+  fill(102_709.43, 0.76),
+];
+const NL = "\n";
+const BLOCK = "\n\n";
+
+describe("跟进的小工具", () => {
+  it("soldShareText：往下取整；超过买入份额写「已全部卖出」；没有卖出是 null", () => {
+    expect(soldShareText(57_000, 100_000)).toBe("已卖出 57%");
+    expect(soldShareText(89_600, 100_000)).toBe("已卖出 89%");
+    expect(soldShareText(120_000, 100_000)).toBe("已全部卖出");
+    expect(soldShareText(0, 100_000)).toBeNull();
+    expect(soldShareText(10, 0)).toBeNull();
+  });
+  it("sinceFirstText：不到一分钟写秒，之后同 durText", () => {
+    expect(sinceFirstText(44)).toBe("44 秒");
+    expect(sinceFirstText(1_552)).toBe("26 分钟");
+    expect(sinceFirstText(11_520)).toBe("3.2 小时");
+  });
+  it("flipPrevLine：旧链的结果、买入累计、卖出比例", () => {
+    expect(
+      flipPrevLine({
+        flipOf: 3,
+        outcome: "Suns",
+        usd: 211_140,
+        shares: 278_953.4,
+        exitShares: 159_010,
+      }),
+    ).toBe("此前买入 Suns $211,140，已卖出 57%");
+    expect(
+      flipPrevLine({
+        flipOf: 3,
+        outcome: "<b>",
+        usd: 50_000,
+        shares: 100_000,
+        exitShares: 0,
+      }),
+    ).toBe("此前买入 &lt;b&gt; $50,000");
+  });
+  it("exitHeadText：撤退、清仓，超过买入份额时不写比例", () => {
+    const e = {
+      level: 50,
+      exitUsd: 34_200,
+      exitShares: 57_000,
+      shares: 100_000,
+      usd: 50_000,
+      sinceFirstSec: 60,
+    };
+    const money = (n: number) => `$${n}`;
+    expect(exitHeadText(e, money)).toEqual({
+      label: "撤退",
+      amount: "已卖出 $34200",
+      share: "约占买入份额的 57%",
+    });
+    expect(
+      exitHeadText({ ...e, level: 90, exitShares: 130_000 }, money),
+    ).toEqual({ label: "清仓", amount: "已全部卖出 $34200", share: null });
+  });
+});
+
+describe("formatOrderAdd", () => {
+  it("案例 C：「加码 +$152,640 · 累计 $211,140」，第 3 次出手，回报行按这一刻的累计，链接不带 tx", () => {
+    const v = view({
+      fillList: C_FILLS,
+      orders: 3,
+      outcome: "Suns",
+      title: "Kings vs. Suns",
+    });
+    const html = formatOrderAdd(
+      v,
+      {
+        usd: v.usd,
+        knownBefore: 58_500,
+        shares: v.shares,
+        orders: 3,
+        fills: 4,
+        sinceFirstSec: 1_552,
+      },
+      extras(v, { publicUrl: "https://ww.example" }),
+    );
+    const [head, links] = html.split(BLOCK);
+    expect(head.split(NL)).toEqual([
+      "🐳 🏆 🟢加码 <b>+$152,640</b> · 累计 $211,140",
+      "<b>Kings vs. Suns</b> · Suns 均价 75.7¢",
+      "第 3 次出手 · 距首次提醒 26 分钟",
+      expect.stringMatching(/^投入 \$211,140 → 若中净赚 /),
+    ]);
+    expect(links).toContain("信号卡");
+    expect(links).not.toContain(">tx<");
+  });
+  it("卖出链写「继续卖出」，没有回报行；只有一张合单时写笔数", () => {
+    const v = view({ side: "SELL" });
+    const html = formatOrderAdd(
+      v,
+      {
+        usd: 140_000,
+        knownBefore: 60_000,
+        shares: 250_000,
+        orders: 1,
+        fills: 5,
+        sinceFirstSec: 42,
+      },
+      extras(v, { ret: null }),
+    );
+    expect(html.split(NL).slice(0, 3)).toEqual([
+      "🐳 🏆 🔴继续卖出 <b>+$80,000</b> · 累计 $140,000",
+      "<b>Knicks vs. Bucks</b> · Knicks 均价 56¢",
+      "5 笔 · 距首次提醒 42 秒",
+    ]);
+    expect(html).not.toContain("若中净赚");
+  });
+});
+
+describe("formatOrderExit", () => {
+  it("撤退：卖出金额、占买入份额的比例、两边的均价、距首次提醒", () => {
+    const v = view({ outcome: "Suns", title: "Kings vs. Suns" });
+    const html = formatOrderExit(
+      v,
+      {
+        level: 50,
+        exitUsd: 128_790,
+        exitShares: 159_010,
+        shares: 278_953.4,
+        usd: 211_140,
+        sinceFirstSec: 11_520,
+      },
+      { publicUrl: "https://ww.example" },
+    );
+    expect(html.split(BLOCK)[0].split(NL)).toEqual([
+      "🔴撤退 · 已卖出 <b>$128,790</b>，约占买入份额的 57%",
+      "<b>Kings vs. Suns</b> · Suns 卖出均价 81¢，买入均价 75.7¢",
+      "距首次提醒 3.2 小时",
+    ]);
+    expect(html).not.toContain(">tx<");
+  });
+  it("清仓；卖出份额超过买入份额（链开始前就有持仓）写「已全部卖出」", () => {
+    const v = view();
+    const html = formatOrderExit(
+      v,
+      {
+        level: 90,
+        exitUsd: 90_000,
+        exitShares: 300_000,
+        shares: 259_531.28,
+        usd: 147_932.83,
+        sinceFirstSec: 600,
+      },
+      {},
+    );
+    expect(html.split(NL)[0]).toBe("🔴清仓 · 已全部卖出 <b>$90,000</b>");
+  });
+});
+
+describe("formatOrderRoot · 跟进", () => {
+  it("买入链上有卖出：语境段多一行「已卖出 N%」", () => {
+    const v = view({ exitShares: 129_765.64, exitUsd: 80_000 });
+    const html = formatOrderRoot(v, extras(v));
+    expect(html).toContain(`${NL}已卖出 50%`);
+  });
+  it("单笔的买入链卖出以后：仍是大额提醒的样子，语境段末尾多一行「已卖出 57%」，之后照常编辑", () => {
+    const single = view({ fillList: [fill(100_000, 0.5)] });
+    expect(isStaticRoot(single)).toBe(true);
+    const v = { ...single, exitShares: 57_000, exitUsd: 34_200 };
+    expect(isSingleFill(v)).toBe(true);
+    expect(isStaticRoot(v)).toBe(false);
+    const x = extras(v, { publicUrl: "https://ww.example" });
+    const html = formatOrderRoot(v, x);
+    expect(html).toBe(
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        publicUrl: x.publicUrl,
+        ret: x.ret,
+        walletRecord: x.walletRecord,
+        burstNote: "已卖出 57%",
+      }),
+    );
+    // 和多笔的根消息同一个位置：语境段的最后一行，后面是链接段。
+    expect(html).toContain(`${NL}已卖出 57%${NL}${NL}🔗`);
+    expect(html.replace(`${NL}已卖出 57%`, "")).toBe(
+      formatOrderRoot(single, x),
+    );
+    // 卖出链没有「已卖出」这一行，单笔的照旧定型。
+    const sell = { ...v, side: "SELL" as const };
+    expect(isStaticRoot(sell)).toBe(true);
+  });
+  it("反手链：「🟢反手买入」，状态行之后一行旧链的样子；单笔也用这个样子（写成交价）", () => {
+    const flip = {
+      flipOf: 3,
+      outcome: "Suns",
+      usd: 211_140,
+      shares: 278_953.4,
+      exitShares: 159_010,
+    };
+    const multi = view({ flip });
+    expect(formatOrderRoot(multi, extras(multi)).split(NL).slice(0, 4)).toEqual(
+      [
+        "🐳 🏆 🟢反手买入 <b>$147,933</b> · Knicks 均价 57¢",
+        "<b>Knicks vs. Bucks</b>",
+        "2 笔 · 同一秒 · 进行中",
+        "此前买入 Suns $211,140，已卖出 57%",
+      ],
+    );
+    const single = view({ flip, fillList: [fill(70_000, 0.43)] });
+    const html = formatOrderRoot(single, extras(single, { smart: null }));
+    expect(html.split(NL).slice(0, 3)).toEqual([
+      "💰 🟢反手买入 <b>$30,100</b> · Knicks @ 43¢",
+      "<b>Knicks vs. Bucks</b>",
+      "此前买入 Suns $211,140，已卖出 57%",
+    ]);
+    // 单笔的反手和逐笔提醒不一样（逐笔路径没有「反手」）。
+    expect(html).not.toBe(
+      formatLargeTradeAlert(firstFillTrade(single), null, CTX, {
+        ret: buyReturn(single.fillList, NO_FEES),
+      }),
     );
   });
 });

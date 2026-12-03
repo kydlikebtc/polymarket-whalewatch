@@ -8,6 +8,8 @@ import {
   dayCoverageLines,
   dayLabel,
   engineHeadline,
+  engineHint,
+  engineTitle,
   formFromConfig,
   gateBasis,
   gateReading,
@@ -16,6 +18,11 @@ import {
   lagText,
   lastRoundText,
   parseEngineForm,
+  pushConfirmText,
+  pushFailures,
+  pushIdle,
+  pushStateText,
+  pushStatsLines,
   type EngineForm,
   type OrderEnginePayload,
 } from "./orderEngineView";
@@ -26,6 +33,10 @@ import { authHeaders } from "./shared";
 // 「管线」页签的合单引擎（拆单聚合 S10），住在 TG 触发条件旁边：开关、间隔、最长时长、抓取下限，
 // 和状态卡（活跃的链、今天的合单、影子期每天的读数、闸门 A 第 2 条、抓取延迟）。数据面是
 // /api/admin/order-engine；读数只读，设置改的是 config 的 order_engine，引擎每轮热读。
+//
+// 合单推送（S12）单独一个按钮，不跟「保存设置」走：翻动前弹确认框，打开时写明闸门 A 第 1、2 条
+// 当前的读数；确认了才只提交 push 这一项，表单里没保存的改动原样留着。状态卡多一行近 24 小时的
+// 投递计数（首发、回复、编辑、失败）。
 
 const ON_OFF = [
   { value: 1, label: "开" },
@@ -37,15 +48,18 @@ const dash = <span className="faint">—</span>;
 function Stack({
   lines,
   start = false,
+  plain = false,
 }: {
   lines: readonly string[];
   /** 左对齐的列（文字列）用；数字列靠右。 */
   start?: boolean;
+  /** 几行一样重要（投递计数）：都用正文的颜色，不把第 2 行起画成说明。 */
+  plain?: boolean;
 }) {
   return (
     <span className={start ? "cell-stack cell-stack--start" : "cell-stack"}>
       {lines.map((line, i) => (
-        <span key={i} className={i > 0 ? "ds-hint" : undefined}>
+        <span key={i} className={i > 0 && !plain ? "ds-hint" : undefined}>
           {line}
         </span>
       ))}
@@ -59,6 +73,8 @@ export default function OrderEngineSection({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [flipping, setFlipping] = useState(false);
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -122,6 +138,39 @@ export default function OrderEngineSection({ token }: { token: string }) {
     }
   };
 
+  // 只提交 push 这一项；表单（用户可能改了还没保存）不跟着重置。
+  const flipPush = async () => {
+    if (!data) return;
+    const to = data.config.push === "on" ? "off" : "on";
+    if (!window.confirm(pushConfirmText(data, to))) return;
+    setFlipping(true);
+    setPushMsg(null);
+    try {
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ push: to }),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setPushMsg(`没改成：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setPushMsg(
+        to === "on"
+          ? "已打开，下一轮（4 秒内）起合单推送接手"
+          : "已关掉，下一轮（4 秒内）起回到逐笔推送",
+      );
+    } catch (e) {
+      setPushMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFlipping(false);
+    }
+  };
+
   const upd = (patch: Partial<EngineForm>) =>
     setForm((f) => (f ? { ...f, ...patch } : f));
 
@@ -163,10 +212,7 @@ export default function OrderEngineSection({ token }: { token: string }) {
           scrollMarginTop: "var(--s-6)",
         }}
       >
-        <SectionHead
-          title="合单引擎 · 影子运行"
-          hint="同一钱包、同一结果、同一方向的连续成交归并成一张合单，落库、产出事件。影子运行：不发任何消息，逐笔提醒照旧。改动下一轮（4 秒内）生效。"
-        />
+        <SectionHead title={engineTitle(s)} hint={engineHint(s)} />
         {view.kind === "loading" && (
           <div className="ds-empty">正在读合单引擎的设置和读数…</div>
         )}
@@ -229,6 +275,38 @@ export default function OrderEngineSection({ token }: { token: string }) {
                 {saving ? "保存中…" : "保存设置"}
               </button>
               {msg && <span className="ds-hint">{msg}</span>}
+            </div>
+
+            <div
+              style={{
+                marginTop: "var(--s-4)",
+                paddingTop: "var(--s-4)",
+                borderTop: "1px solid var(--ww-border)",
+              }}
+            >
+              <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
+                合单推送
+              </div>
+              <div className="filter-row">
+                <span>{pushStateText(s)}</span>
+                <button
+                  className="ds-btn"
+                  disabled={flipping}
+                  onClick={flipPush}
+                >
+                  {flipping
+                    ? "提交中…"
+                    : ready.config.push === "on"
+                      ? "关掉合单推送"
+                      : "打开合单推送"}
+                </button>
+                {pushMsg && <span className="ds-hint">{pushMsg}</span>}
+              </div>
+              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+                打开后 Telegram 和 Discord
+                的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；翻动前会弹出确认框，写明闸门
+                A 第 1、2 条当前的读数
+              </div>
             </div>
 
             <p
@@ -298,6 +376,28 @@ export default function OrderEngineSection({ token }: { token: string }) {
                         <Dot tone="warn">慢，考虑加大宽限</Dot>
                       ) : (
                         <Dot tone="up">宽限够用</Dot>
+                      )}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <Stack
+                        start
+                        lines={["合单推送", "近 24 小时，按事件的时刻"]}
+                      />
+                    </td>
+                    <td data-label="读数">
+                      <Stack start plain lines={pushStatsLines(s.push)} />
+                    </td>
+                    <td data-label="判定">
+                      {pushIdle(s.push) ? (
+                        dash
+                      ) : pushFailures(s.push) > 0 ? (
+                        <Dot tone="warn">
+                          失败 {count(pushFailures(s.push))} 条
+                        </Dot>
+                      ) : (
+                        <Dot tone="up">没有失败</Dot>
                       )}
                     </td>
                   </tr>

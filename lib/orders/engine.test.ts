@@ -278,7 +278,8 @@ describe("合单引擎：整份夹具", () => {
     expect(chain.fills).toBe(4);
     expect(Math.round(chain.usd)).toBe(CASE_EXPECTED.C.chainUsd);
     expect(chain.vwap).toBeCloseTo(CASE_EXPECTED.C.chainVwap, 3);
-    // 一条链只有一条 open，三张各一条 final。
+    // 一条链只有一条 open，三张各一条 final；第三张把累计从读者已知的 $58,500 带到 $211,140，跨了
+    // 档，写一条加码（S12）。
     expect(
       db
         .prepare(
@@ -286,6 +287,7 @@ describe("合单引擎：整份夹具", () => {
         )
         .all(c[0].root_id),
     ).toEqual([
+      { kind: "add", seq: 0 },
       { kind: "final", seq: 0 },
       { kind: "final", seq: 1 },
       { kind: "final", seq: 2 },
