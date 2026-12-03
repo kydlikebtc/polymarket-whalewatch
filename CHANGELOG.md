@@ -38,6 +38,68 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Orders reread the wallet's own fills (合单的点名补读)
+
+Item P13 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S15). One new table
+(`order_rereads`) and one new config key (`rereadSet`, beside `rereadOnFire`, which `order_engine` has stored since P8).
+The switch `rereadOnFire` is on by default: the pull request's canary pass confirmed the time window and the maker
+parameter (below). An order's total can now grow by fills under the fetch floor, which moves the order totals on the
+合单引擎 card and in order pushes; no alert row, score or published figure outside the order engine changes. Switched
+off, the engine sends no extra request and nothing changes.
+
+- **What it reads (`lib/polymarket.ts`, `lib/orders/reread.ts`).** The trade feed gives taker fills at or above the
+  fetch floor only, so an order's total missed the wallet's smaller fills around it. Each new order (not the sells on
+  a buy chain) is read again by wallet: `getWalletTrades` asks `/v2/trades` for the wallet's fills on that market and
+  side from the order's first fill to its last fill plus one merge gap, once with `taker_only=false` and once with the
+  default, taker fills only. Rows carry no maker or taker flag, so a row in the first answer and not in the second is
+  the wallet's own maker fill. At most two rereads an order: when it is written (`fire`) and when it is due to close
+  (`close`).
+- **What it writes (`lib/orders/store.ts`).** Taker fills under the fetch floor, in the window and inside the alert
+  price band, join the order (`order_fills.source = 'reread'`): the order and chain totals, fill count, average and
+  price range grow; the first and last fill times, the anchors and the alert ledger do not change. Fills at or above
+  the floor are the feed's and are skipped, so the feed's own copy, when it comes, still moves the last fill time.
+  Maker fills are stored and not counted (`counted = 0`); an answer cut short by the page budget (two pages of 500)
+  writes none. A fill already stored, by the feed or by the other reread, is skipped by its dedup key.
+- **When (`lib/orders/engine.ts`).** Rereads run in the background: started at the end of a round and written at the
+  start of a later one, so a round never waits on them. At most 6 start in a round and at most 6 are in flight; the
+  rest wait, close rereads first. An order due to close waits for its close reread (or its failure, or 45 seconds) and
+  closes in the round after, so the final total has the small fills; a close by the push switch or by a close-out does
+  not wait, and a restart close keeps its reason. A chain that gained fills is judged for an add again, like a chain
+  with new feed fills. A failed or timed-out reread is recorded and changes nothing. Switching it off drops the queue,
+  and an answer still in flight is not written (`dropped`). Two processes on one database claim each reread once
+  (`order_rereads` primary key), and a close waits for the other process's reread while it runs. The worker's
+  `[orders] round:` line counts the rereads started and done, and what they added.
+- **Messages (`lib/orders/format.ts`, `lib/orders/view.ts`, `lib/discordMessages.ts`).** An order with maker fills shows
+  「另有挂单成交 $1,840，未计入」 in the context block, before 「已卖出」 (on Discord 「$1.8K」); a one-fill root that gains the
+  line is edited like a multi-fill one. Under $1, no line.
+- **Shadow readings (`lib/orders/shadow.ts`).** The notice coverage replays counted fills only, so maker fills never
+  move it; reread fills do (they change the total, and so when a notice fires). The capture lag counts feed fills
+  only: a reread's catch time is when it read, not the feed's delay.
+- **The switch (`lib/orders/config.ts`, `/api/admin/order-engine`).** `rereadOnFire` is set through the admin API
+  (`{"rereadOnFire": false}`), which also stores `rereadSet: true`. A saved config holds every key at the default of
+  the moment it was saved, so without `rereadSet` the stored `rereadOnFire` is ignored and the code's default applies:
+  a row saved before P13 does not pin the old default.
+- **Probe first.** A canary probe that runs only on pull requests (`data-wallet-trades-reread`, switched on by
+  `CANARY_REREAD_PASS=1` in the workflow) takes up to five wallets from the large-trade feed and checks that a reread
+  stays inside its window and wallet, returns the feed's fill with the same dedup key, keeps the taker answer inside
+  the other one, loses the fill once the window moves past it, and that `taker_only=false` adds maker fills for at
+  least one wallet (over the last 24 hours when the order's own window has none). It then matches those maker rows by
+  transaction against the market's taker feed (`makerSideAgreement`): on the same token the taker's side must be the
+  opposite, on the complementary token (a mint or a merge) the same, so a maker row's `side` is the wallet's own. It
+  passed twice on this item's pull request (five wallets each time; maker rows for one wallet, then for three; 13 maker
+  rows matched to their takers, all on the wallet's own side; a reread took about 0.4 seconds), so the switch is on
+  by default.
+- **Tests.** P13's five checks: case B gains its three small fills ($76,898 → $77,321) with its times unchanged and no
+  alert rows; case A stores 17 maker fills ($1,840) uncounted and shows the line; answers that repeat rows add nothing
+  twice; at most two rereads an order and six a round, and none with the switch off (orders identical to a run
+  without rereads). Also: eight orders due to close in one round (six closed after their rereads, then two), a
+  timeout at 45 seconds with the late answer ignored, the switch turned off while a close waits, a restart close, a
+  failed reread, another process's reread still running, the maker line on Telegram and Discord, the shadow
+  readings with reread and maker rows, and the probe's side check.
+- Rollback: `{"rereadOnFire": false}` through the admin API: from the next round no reread starts, the queue is dropped
+  and an answer in flight is not written. Orders already grown keep their reread fills, marked `source = 'reread'`.
+  Nothing to migrate.
+
 ### 2026-12-03 — An off-list wallet's record and the market-maker line (合单推送和大额提醒：名单外钱包的质量行)
 
 Item P12 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S14). No new tables or

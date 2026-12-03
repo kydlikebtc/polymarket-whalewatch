@@ -38,9 +38,41 @@ describe("normalizeOrderEngineConfig", () => {
       smallOnlyPush: false,
       quoteAfterSec: 60,
       staleRetention: 0.5,
-      rereadOnFire: false,
+      rereadOnFire: true,
+      rereadSet: false,
     });
     expect(DEFAULT_ORDER_ENGINE.tiers).toEqual(DEFAULT_TIERS_USD);
+  });
+
+  it("点名补读的开关：明确设过（rereadSet）才按存下的值，否则跟着代码里的默认值", () => {
+    const d = DEFAULT_ORDER_ENGINE.rereadOnFire;
+    // 旧的一行（P13 之前整份存下的）带着当时的默认值，没有 rereadSet：按现在的默认值读。
+    for (const v of [true, false]) {
+      expect(normalizeOrderEngineConfig({ rereadOnFire: v }).rereadOnFire).toBe(
+        d,
+      );
+      expect(
+        normalizeOrderEngineConfig({ rereadOnFire: v, rereadSet: true }),
+      ).toMatchObject({ rereadOnFire: v, rereadSet: true });
+    }
+    expect(
+      normalizeOrderEngineConfig({ rereadOnFire: "yes", rereadSet: true }),
+    ).toMatchObject({ rereadOnFire: d, rereadSet: true });
+    expect(
+      normalizeOrderEngineConfig({ rereadOnFire: !d, rereadSet: 1 }),
+    ).toMatchObject({ rereadOnFire: d, rereadSet: false });
+    // 存进去再读出来：设过的一直按设的值。
+    const db = openDb(":memory:");
+    setOrderEngineConfig(db, {
+      ...DEFAULT_ORDER_ENGINE,
+      rereadOnFire: !d,
+      rereadSet: true,
+    });
+    expect(getOrderEngineConfig(db)).toMatchObject({
+      rereadOnFire: !d,
+      rereadSet: true,
+    });
+    db.close();
   });
 
   it("每个字段单独判：认得的留下，认不出或越界的取默认值，其余字段不受牵连", () => {

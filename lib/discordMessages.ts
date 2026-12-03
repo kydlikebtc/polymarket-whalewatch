@@ -4,7 +4,7 @@ import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
 import { WHALE_TIER_USD } from "./alert";
-import { exitHeadText, flipPrevLine, isSingleFill, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
+import { exitHeadText, flipPrevLine, isSingleFill, makerFillsText, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -226,16 +226,20 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
  *
  * 跟进（S12）：买入链上有卖出时状态行后面多一行「已卖出 57%」（单笔的仍是大额提醒的样子，这一行在
  * 标题下面）；反手链第 1 行写「反手买入」（单笔也是，写「@ 成交价」），状态行后面一行「此前买入 Suns
- * $211.1K，已卖出 57%」。
+ * $211.1K，已卖出 57%」。点名补读（S15）读到这个钱包自己的挂单成交时，「已卖出」前面多一行「另有挂单
+ * 成交 $1.8K，未计入」（单笔的同样在标题下面）。
  */
 export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
   const smart = x.smart != null;
   const single = isSingleFill(v);
   const sold = rootSoldText(v);
+  // 点名补读（S15）读到的挂单成交，写在「已卖出」之前，和 Telegram 同一个顺序。
+  const maker = makerFillsText(v, n => money(n) ?? "");
   if (single && !v.flip) {
+    const note = [maker, sold].filter((s): s is string => s != null).join("\n") || null;
     return composeDiscordAlert(
       { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
-      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note: sold },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note },
       { ...ctx, emittedAt: v.first.ts },
     );
   }
@@ -249,6 +253,7 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
   const lines = [`${icon} **${head}**`, title(v.title)];
   if (!single) lines.push(text(orderStateLine(v, x.minUsd, n => money(n) ?? ""), 240));
   if (v.flip) lines.push(text(flipPrevLine(v.flip, n => money(n) ?? "", s => s), 240));
+  if (maker) lines.push(maker);
   if (sold) lines.push(sold);
   // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
   return finish([lines.join("\n"), phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);

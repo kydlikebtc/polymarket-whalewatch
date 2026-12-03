@@ -143,6 +143,14 @@ export function loadOrderChainView(
     open: number | null;
   };
   const head = fills[0];
+  // 点名补读（S15）读到的挂单成交：落库但不计入合计，消息里单列一行（买入链上的卖出合单不补读）。
+  const maker = db
+    .prepare(
+      `SELECT COALESCE(SUM(f.usd), 0) AS usd
+         FROM order_fills f JOIN orders o ON o.id = f.order_id
+        WHERE f.root_id = ? AND f.counted = 0 AND f.taker = 0 AND o.role != 'exit'`,
+    )
+    .get(rootId) as { usd: number };
   return {
     rootId,
     rev: c.rev,
@@ -176,6 +184,7 @@ export function loadOrderChainView(
     exitUsd: c.exit_usd,
     exitShares: c.exit_shares,
     flip: root.flip_of == null ? null : flipInfo(db, rootId, root.flip_of),
+    makerUsd: maker.usd,
   };
 }
 

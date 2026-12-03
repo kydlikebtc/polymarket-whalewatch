@@ -23,6 +23,7 @@ import {
   type CoverageChain,
   type CoverageFill,
 } from "./shadow";
+import { appendRereadFills, type EngineFill } from "./store";
 import { DEFAULT_TIERS_USD } from "./tiers";
 
 // 合单引擎的影子期读数（拆单聚合 S10）：通知覆盖率的重放、每天的读数、闸门 A 第 2 条、抓取延迟。
@@ -487,6 +488,86 @@ describe("买入链上的卖出（S12）在通知覆盖率里", () => {
     // 五笔都进了账本：$149,400。覆盖 = 两条首发 $90,000 + 撤退之前的卖出 $34,200。
     expect(day.ledgerUsd).toBeCloseTo(149_400, 6);
     expect(day.coveredUsd).toBeCloseTo(124_200, 6);
+    db.close();
+  });
+});
+
+describe("点名补读（S15）写进来的行在影子读数里", () => {
+  interface RootRow {
+    id: number;
+    wallet: string;
+    asset: string;
+    side: "BUY" | "SELL";
+    conditionId: string;
+    firstTs: number;
+    lastTs: number;
+  }
+  const roots = (db: DB): RootRow[] =>
+    db
+      .prepare(
+        `SELECT id, wallet, asset, side, condition_id AS conditionId, first_ts AS firstTs,
+                last_ts AS lastTs
+           FROM orders WHERE role = 'root' ORDER BY id`,
+      )
+      .all() as RootRow[];
+  // 每条链的根合单补一笔 $10M：计入的话每条链都会跨档再通知一次，之前没覆盖到的成交也覆盖了。
+  const big = (r: RootRow, tag: string): EngineFill => ({
+    key: `${tag}:${r.id}`,
+    wallet: r.wallet,
+    asset: r.asset,
+    side: r.side,
+    conditionId: r.conditionId,
+    outcome: "Yes",
+    outcomeIndex: 0,
+    title: "t",
+    slug: "s",
+    eventSlug: "e",
+    ts: r.firstTs + 1,
+    size: 20_000_000,
+    price: 0.5,
+    usd: 10_000_000,
+    tx: `0x${tag}${r.id}`,
+    caughtAt: null,
+    anchored: false,
+  });
+  // 补读在链上最后一次抓到成交之后落库（抓到的时刻比成交晚得多）：计入的话这一步跨档，通知写到链上
+  // 全部成交。
+  const reread = (db: DB, tag: "rr" | "mk") => {
+    for (const r of roots(db)) {
+      const f = [big(r, tag)];
+      const last = db
+        .prepare("SELECT MAX(caught_at) FROM order_fills WHERE root_id = ?")
+        .pluck()
+        .get(r.id) as number;
+      appendRereadFills(
+        db,
+        r.id,
+        tag === "rr" ? f : [],
+        tag === "mk" ? f : [],
+        Math.min(last + 1, END),
+      );
+    }
+  };
+
+  it("挂单成交（不计入）不进覆盖率重放；计入的照样进，抓取延迟两种都不算", async () => {
+    const db = openDb(":memory:");
+    await runFixture(db);
+    const before = loadOrderEngineStatus(db, END).days[7];
+    const lag = readOrderLag(db, END);
+    expect(before.coverage).toBeCloseTo(0.958, 3);
+
+    reread(db, "mk");
+    const maker = loadOrderEngineStatus(db, END).days[7];
+    expect(maker.coveredUsd).toBe(before.coveredUsd);
+    expect(maker.coverage).toBe(before.coverage);
+    expect(maker.lag).toEqual(before.lag);
+    expect(readOrderLag(db, END)).toEqual(lag);
+
+    reread(db, "rr");
+    const counted = loadOrderEngineStatus(db, END).days[7];
+    expect(counted.coverage).toBeCloseTo(1, 9);
+    expect(counted.lag).toEqual(before.lag);
+    expect(readOrderLag(db, END)).toEqual(lag);
     db.close();
   });
 });

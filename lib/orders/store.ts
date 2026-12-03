@@ -19,6 +19,10 @@ import { tierOf } from "./tiers";
 // 跟进（S12）：买入链上同一代币的卖出记成链上的卖出合单（role = exit，persistExit），金额进链的
 // exit_usd、exit_shares，不进同向累计；同一市场对立结果上新开的买入链用 flip_of 指回旧链，首条事件
 // 写 flip（不是 open），两条链互相指向。加码、撤退、清仓的判定在 ./follow.ts。
+//
+// 点名补读（S15）回来的成交走 appendRereadFills：抓取下限以下的吃单成交计入合计（source 记
+// reread），不改首末时间、不算锚点；挂单成交落库（taker、counted 都是 0）不计入。挑哪些行在
+// ./reread.ts。
 
 export type OrderMode = "shadow" | "live";
 /** 收单原因；closed_out 是清仓之后链结束、链上还开着的合单跟着收（S12）。 */
@@ -895,6 +899,139 @@ export function markAnchored(
     .immediate();
 }
 
+export interface RereadWrite {
+  /** 这张合单所在的链；合单不在库里、或者是买入链上的卖出合单时是 null（什么都没写）。 */
+  rootId: number | null;
+  /** 新写进去、计入合计的吃单成交。 */
+  added: number;
+  addedUsd: number;
+  /** 新写进去、不计入的挂单成交。 */
+  maker: number;
+  makerUsd: number;
+}
+
+/**
+ * 点名补读回来的成交落库（S15），一个立即事务。counted 是抓取下限以下的吃单成交：计入这张合单和
+ * 链的合计（笔数、金额、份额、均价、最高最低价），来源记 reread，抓到的时刻记 nowSec；不改合单的
+ * 首末时间，不算锚点，不动全小单的标记。maker 是这个钱包自己的挂单成交：落库，taker、counted 都是
+ * 0，不计入任何合计。已经在库里的（成交流先到了、上一次补读读过）跳过。有写进去的就让合单和链的
+ * 版本号加一，消息据此重新排版。合单已经收单的照样写（收单之后才回来的补读，消息靠进行中的编辑
+ * 补上）。买入链上的卖出合单不补读，这里也不接。
+ */
+export function appendRereadFills(
+  db: DB,
+  orderId: number,
+  counted: readonly EngineFill[],
+  maker: readonly EngineFill[],
+  nowSec: number,
+): RereadWrite {
+  return db
+    .transaction((): RereadWrite => {
+      const out: RereadWrite = {
+        rootId: null,
+        added: 0,
+        addedUsd: 0,
+        maker: 0,
+        makerUsd: 0,
+      };
+      const row = getOrder(db, orderId);
+      if (!row || row.role === "exit") return out;
+      out.rootId = row.root_id;
+      const ins = db.prepare(
+        `INSERT OR IGNORE INTO order_fills
+           (dedup_key, order_id, root_id, ts, usd, size, price, tx, anchored, taker, counted, source, caught_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'reread', ?)`,
+      );
+      let shares = 0;
+      let minPrice = Infinity;
+      let maxPrice = -Infinity;
+      for (const f of counted) {
+        const r = ins.run(
+          f.key,
+          row.id,
+          row.root_id,
+          f.ts,
+          f.usd,
+          f.size,
+          f.price,
+          f.tx,
+          1,
+          1,
+          nowSec,
+        );
+        if (r.changes !== 1) continue;
+        out.added++;
+        out.addedUsd += f.usd;
+        shares += f.size;
+        minPrice = Math.min(minPrice, f.price);
+        maxPrice = Math.max(maxPrice, f.price);
+      }
+      for (const f of maker) {
+        const r = ins.run(
+          f.key,
+          row.id,
+          row.root_id,
+          f.ts,
+          f.usd,
+          f.size,
+          f.price,
+          f.tx,
+          0,
+          0,
+          nowSec,
+        );
+        if (r.changes !== 1) continue;
+        out.maker++;
+        out.makerUsd += f.usd;
+      }
+      if (out.added > 0) {
+        db.prepare(
+          `UPDATE orders SET
+             fills = fills + ?, usd = usd + ?, shares = shares + ?,
+             vwap = CASE WHEN shares + ? > 0 THEN (usd + ?) / (shares + ?) ELSE NULL END,
+             min_price = MIN(COALESCE(min_price, ?), ?), max_price = MAX(COALESCE(max_price, ?), ?),
+             rev = rev + 1
+           WHERE id = ?`,
+        ).run(
+          out.added,
+          out.addedUsd,
+          shares,
+          shares,
+          out.addedUsd,
+          shares,
+          minPrice,
+          minPrice,
+          maxPrice,
+          maxPrice,
+          row.id,
+        );
+        db.prepare(
+          `UPDATE order_chains SET
+             fills = fills + ?, usd = usd + ?, shares = shares + ?,
+             vwap = CASE WHEN shares + ? > 0 THEN (usd + ?) / (shares + ?) ELSE NULL END,
+             rev = rev + 1, updated_at = ?
+           WHERE root_id = ?`,
+        ).run(
+          out.added,
+          out.addedUsd,
+          shares,
+          shares,
+          out.addedUsd,
+          shares,
+          nowSec,
+          row.root_id,
+        );
+      } else if (out.maker > 0) {
+        db.prepare("UPDATE orders SET rev = rev + 1 WHERE id = ?").run(row.id);
+        db.prepare(
+          "UPDATE order_chains SET rev = rev + 1, updated_at = ? WHERE root_id = ?",
+        ).run(nowSec, row.root_id);
+      }
+      return out;
+    })
+    .immediate();
+}
+
 export type CloseOutcome =
   | { status: "closed" }
   /** 库里那一行已经不开着了。 */
@@ -1005,7 +1142,7 @@ export function endOtherModeChains(
 
 // ---------------------------------------------------------------- 保留期
 
-/** order_fills 留多少天（合单、链、事件一直留）。 */
+/** order_fills 留多少天（合单、链、事件一直留）；点名补读的记录 order_rereads 同样留这么久。 */
 export const ORDER_FILLS_KEEP_DAYS = 90;
 const PRUNE_DAY_KEY = "order_fills_prune_last_day";
 
@@ -1019,9 +1156,12 @@ export function maybePruneOrderFills(db: DB, nowSec: number): number | null {
     .prepare("SELECT value FROM config WHERE key = ?")
     .get(PRUNE_DAY_KEY) as { value: string | null } | undefined;
   if (row?.value === today) return null;
+  const cutoff = nowSec - ORDER_FILLS_KEEP_DAYS * 86_400;
   const removed = db
     .prepare("DELETE FROM order_fills WHERE ts < ?")
-    .run(nowSec - ORDER_FILLS_KEEP_DAYS * 86_400).changes;
+    .run(cutoff).changes;
+  // 点名补读的记录（S15）跟着成交明细留 90 天（按开始读的时刻）。
+  db.prepare("DELETE FROM order_rereads WHERE at < ?").run(cutoff);
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
     PRUNE_DAY_KEY,
     today,
