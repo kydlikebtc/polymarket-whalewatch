@@ -15,7 +15,7 @@ import {
   type SmartTagLabel,
   type WalletRecordLabel,
 } from "./alert";
-import { MARKET_MAKER_MIN_MARKETS } from "./walletStats";
+import { readWalletRecordLabel } from "./walletStats";
 import { replayKnownUsd, shouldNotifyAdd } from "./orders/tiers";
 import { esc, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
@@ -419,37 +419,13 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
       : null;
   };
 
-  // S4: the pushed smart wallet's wallet_stats row, read from the table only
-  // (never upstream), whatever its age. A failed read costs the sample, not
-  // the push: the tag falls back to the list's win rate.
-  let walletRecordStmt: ReturnType<DB["prepare"]> | null = null;
-  const walletRecordFor = (wallet: string): WalletRecordLabel | null => {
-    try {
-      walletRecordStmt ??= db.prepare(
-        "SELECT win_rate, settled_count, truncated, markets_traded FROM wallet_stats WHERE wallet = ?",
-      );
-      const r = walletRecordStmt.get(wallet) as
-        | {
-            win_rate: number | null;
-            settled_count: number | null;
-            truncated: number | null;
-            markets_traded: number | null;
-          }
-        | undefined;
-      if (!r || r.settled_count == null) return null;
-      return {
-        winRate: r.win_rate,
-        settledCount: r.settled_count,
-        truncated: !!r.truncated,
-        isMarketMaker:
-          r.markets_traded != null &&
-          r.markets_traded >= MARKET_MAKER_MIN_MARKETS,
-      };
-    } catch (e) {
-      console.warn(`[alertEngine] wallet_stats read failed for ${wallet}:`, e);
-      return null;
-    }
-  };
+  // S4 / S14: the pushing wallet's wallet_stats row, read from the table only
+  // (never upstream), whatever its age, smart list or not: a smart tag's
+  // sample, or an off-list wallet's 「钱包战绩 · …」 line, plus the
+  // market-maker line for either. A failed read costs those lines, not the
+  // push: the tag falls back to the list's win rate.
+  const walletRecordFor = (wallet: string): WalletRecordLabel | null =>
+    readWalletRecordLabel(db, wallet);
 
   // S5: the pushed wallet's age in days for the 🆕 line. The age condition's
   // answers are reused when it ran; otherwise each wallet that pushes is
@@ -573,9 +549,10 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
             first.side === "SELL"
               ? null
               : buyReturn(claimed, metaByCid[first.conditionId]);
-          // S4 / S5: the smart tag's sample and the 🆕 line. The age lookup
-          // starts now and runs through the throttle gap.
-          const walletRecord = smart ? walletRecordFor(wallet) : null;
+          // S4 / S5 / S14: the wallet's wallet_stats row (smart tag sample,
+          // off-list record and market-maker lines) and the 🆕 line. The age
+          // lookup starts now and runs through the throttle gap.
+          const walletRecord = walletRecordFor(wallet);
           const age = ageFor(wallet);
           await throttledSend(async () => {
             const walletAgeDays = await age;

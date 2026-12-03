@@ -12,7 +12,7 @@ import {
 import { categoriesForChunked, gamePhaseFromMeta } from "../gamePhaseRead";
 import { formatRecordLine, walletSignalRecord } from "../signalRecord";
 import { getSmartTags } from "../smartWallets";
-import { MARKET_MAKER_MIN_MARKETS } from "../walletStats";
+import { readWalletRecordLabel } from "../walletStats";
 import type {
   OrderChainView,
   OrderFlipInfo,
@@ -194,37 +194,15 @@ export interface OrderRenderDeps {
   ageWaitMs?: number;
 }
 
-/** 钱包在 wallet_stats 里的那一行（聪明钱标签的胜率带场数用），同逐笔路径的读法。 */
+/**
+ * 钱包在 wallet_stats 里的那一行（聪明钱标签的胜率带场数，S14 名单外钱包的战绩行和做市嫌疑行），
+ * 和逐笔路径同一个读法（lib/walletStats.ts 的 readWalletRecordLabel）。
+ */
 export function walletRecordLabel(
   db: DB,
   wallet: string,
 ): WalletRecordLabel | null {
-  try {
-    const r = db
-      .prepare(
-        "SELECT win_rate, settled_count, truncated, markets_traded FROM wallet_stats WHERE wallet = ?",
-      )
-      .get(wallet) as
-      | {
-          win_rate: number | null;
-          settled_count: number | null;
-          truncated: number | null;
-          markets_traded: number | null;
-        }
-      | undefined;
-    if (!r || r.settled_count == null) return null;
-    return {
-      winRate: r.win_rate,
-      settledCount: r.settled_count,
-      truncated: !!r.truncated,
-      isMarketMaker:
-        r.markets_traded != null &&
-        r.markets_traded >= MARKET_MAKER_MIN_MARKETS,
-    };
-  } catch (e) {
-    console.warn(`[orders] wallet_stats read failed for ${wallet}:`, e);
-    return null;
-  }
+  return readWalletRecordLabel(db, wallet);
 }
 
 // 钱包年龄：最多等 waitMs，没查到（失败或者太慢）给 undefined，这一行不写。
@@ -274,7 +252,8 @@ function assembleExtras(
     : null;
   return {
     smart,
-    walletRecord: smart ? walletRecordLabel(db, v.wallet) : null,
+    // 名单内外都读：名单内的给聪明钱标签带场数，名单外的写成「钱包战绩 · …」（S14），做市嫌疑行都有。
+    walletRecord: walletRecordLabel(db, v.wallet),
     recordLine:
       formatRecordLine(
         "该钱包",

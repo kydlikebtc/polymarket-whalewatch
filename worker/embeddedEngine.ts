@@ -24,6 +24,7 @@ import {
   type TgKind,
 } from "../lib/tgTargets";
 import { getWalletAges } from "../lib/walletAge";
+import { getWalletStats } from "../lib/walletStats";
 import { getAlertConditions } from "../lib/alertConditions";
 import { runAlertCycle } from "../lib/alertEngine";
 import {
@@ -39,7 +40,7 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
-import { getOrderEngineConfig, markPushAlertIds } from "../lib/orders/config";
+import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
@@ -418,7 +419,9 @@ export function startAlertEngine(): void {
   // 合单推送（拆单聚合 S11）的 Telegram 投递：推送开着时引擎写正式模式的事件，这里每轮发根消息、
   // 原地编辑（lib/orders/delivery.ts）。发送器每轮重新取（目标在管理页改完下一轮生效）；发送记
   // 推送健康，自诊断走大额那一类的发送器。限速器的状态跨轮保留，所以只建一个。现价段（S13）读
-  // CLOB 的盘口（每轮最多 8 次，同一个代币 30 秒内复用），只在合单推送开着、有消息要发时读。
+  // CLOB 的盘口（每轮最多 8 次，同一个代币 30 秒内复用），只在合单推送开着、有消息要发时读。名单外
+  // 钱包的战绩（S14）：首发发出去时库里没有的钱包在后台用 getWalletStats 查（一次一个，每 5 分钟最多
+  // 20 个），结果写回 wallet_stats，查到后补到消息上。
   const orderDelivery = new OrderDelivery({
     db,
     sender: () => makeOrderSender(db),
@@ -431,6 +434,8 @@ export function startAlertEngine(): void {
     getAges,
     publicUrl: cfg.publicUrl,
     getBook: (asset, timeoutMs) => fetchBook(asset, timeoutMs),
+    lookupWalletStats: async (wallet) =>
+      (await getWalletStats(db, [wallet]))[wallet.toLowerCase()] != null,
   });
   const orderCfgAtStart = getOrderEngineConfig(db);
   const orderLookbackSec = orderCfgAtStart.enabled
@@ -606,6 +611,8 @@ export function startAlertEngine(): void {
         deliver: () =>
           orderDelivery.runRound({
             nowSec: Math.floor(Date.now() / 1000),
+            // 推送关着时，名单外钱包的后台查询和静默编辑（S14）都停：排着的清掉。
+            walletLookups: orderPushLive(orderConfig),
             minUsd: conditions.minUsd,
             editMinGapSec: orderConfig.editMinGapSec,
             quoteAfterSec: orderConfig.quoteAfterSec,
@@ -626,10 +633,10 @@ export function startAlertEngine(): void {
       }
       if (round.delivery.status === "error") {
         console.error("[orders] delivery error", round.delivery.error);
-      } else if (round.delivery.status === "ok" && (round.delivery.result.calls > 0 || round.delivery.result.quotes > 0)) {
+      } else if (round.delivery.status === "ok" && (round.delivery.result.calls > 0 || round.delivery.result.quotes > 0 || round.delivery.result.lookups > 0)) {
         const d = round.delivery.result;
         console.log(
-          `[orders] delivery: ${d.sent} sent, ${d.replies} repl${d.replies === 1 ? "y" : "ies"}, ${d.folded} folded, ${d.superseded} superseded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s), ${d.quotes} book read(s)`,
+          `[orders] delivery: ${d.sent} sent, ${d.replies} repl${d.replies === 1 ? "y" : "ies"}, ${d.folded} folded, ${d.superseded} superseded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.refreshed} silent edit(s), ${d.calls} Telegram call(s), ${d.quotes} book read(s), ${d.lookups} wallet lookup(s)`,
         );
       }
       if (roundBeats(round).orders) beat(db, "orders");

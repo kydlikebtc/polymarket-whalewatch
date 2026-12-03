@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONDITIONS } from "../alertConditions";
 import { runAlertCycle } from "../alertEngine";
 import { openDb, type DB } from "../db";
@@ -11,7 +11,11 @@ import {
   updateTarget,
 } from "../tgTargets";
 import type { Trade } from "../types";
-import { DEFAULT_ORDER_ENGINE, type OrderEngineConfig } from "./config";
+import {
+  DEFAULT_ORDER_ENGINE,
+  orderPushLive,
+  type OrderEngineConfig,
+} from "./config";
 import { OrderDelivery, type OrderDeliveryResult } from "./delivery";
 import { OrderEngine } from "./engine";
 import {
@@ -22,6 +26,7 @@ import {
 import { fakeTxHash, fakeWallet } from "./fixtures/dec03";
 import type { Book } from "../orderBook";
 import type { BookReader } from "./quotes";
+import type { WalletLookup, WalletLookupQueueOptions } from "./walletLookups";
 
 // 合单推送的 Telegram 投递（拆单聚合 S11）的验收，跑在假 Telegram 上：发送返回递增的消息编号，
 // 编辑按队列给结果；时钟是假的，只在限速器等待时往前走，每一轮开始时对齐到这一轮的时刻。
@@ -84,6 +89,10 @@ interface HarnessOpts {
   getBook?: BookReader;
   quoteWaitMs?: number;
   quoteReads?: number;
+  /** 名单外钱包的后台查询（S14）；没给就不查。 */
+  lookupWalletStats?: WalletLookup;
+  lookupOptions?: WalletLookupQueueOptions;
+  budgets?: { opens?: number; finals?: number; edits?: number };
 }
 
 function harness(startTs: number, opts: HarnessOpts = {}) {
@@ -103,6 +112,8 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     sendErrors: [] as unknown[],
     /** 下几次编辑依次给的结果（空了是 ok）。 */
     editOutcomes: [] as (TgEditOutcome | Error)[],
+    /** 每次发送时调一下（P12：模拟发送期间别处把战绩写进 wallet_stats）。 */
+    onSend: null as ((html: string) => void) | null,
   };
   const fake = {
     sender: async (
@@ -117,6 +128,7 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
         text: html,
         ...(o.replyTo != null ? { replyTo: o.replyTo } : {}),
       });
+      tg.onSend?.(html);
       const err = tg.sendErrors.shift();
       if (err) throw err;
       return nextId++;
@@ -156,6 +168,9 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     getBook: opts.getBook,
     quoteWaitMs: opts.quoteWaitMs,
     quoteReads: opts.quoteReads,
+    lookupWalletStats: opts.lookupWalletStats,
+    lookupOptions: opts.lookupOptions,
+    budgets: opts.budgets,
   });
   let config: OrderEngineConfig = {
     ...DEFAULT_ORDER_ENGINE,
@@ -185,6 +200,7 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     });
     const r = await delivery.runRound({
       nowSec: now,
+      walletLookups: orderPushLive(config),
       minUsd: DEFAULT_CONDITIONS.minUsd,
       editMinGapSec: config.editMinGapSec,
       quoteAfterSec: config.quoteAfterSec,
@@ -1456,4 +1472,570 @@ describe("P11 验收第一轮", () => {
       retention: null,
     });
   }, 15_000);
+});
+
+// 名单外钱包的后台查询（S14）的假 getWalletStats：查到就往 wallet_stats 写一行（同 getWalletStats），
+// 记下每次查的钱包和那一刻的时钟。"hold" 的先挂着，release 之后才写、才回来。
+type StatsAnswer =
+  | {
+      win_rate: number | null;
+      settled_count: number;
+      truncated?: number;
+      markets_traded?: number | null;
+      realized_pnl?: number | null;
+    }
+  | "none"
+  | "throw"
+  | "hold";
+
+function fakeStats(answers: Record<string, StatsAnswer>) {
+  const box: { db?: DB; clock?: { ms: number } } = {};
+  const calls: { wallet: string; atMs: number }[] = [];
+  const held = new Map<string, () => void>();
+  const write = (w: string, a: Exclude<StatsAnswer, string>) =>
+    box
+      .db!.prepare(
+        "INSERT OR REPLACE INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        w,
+        a.win_rate,
+        a.settled_count,
+        a.truncated ?? 0,
+        a.markets_traded ?? null,
+        a.realized_pnl ?? null,
+        Math.floor((box.clock?.ms ?? 0) / 1000),
+      );
+  const lookup: WalletLookup = async (w) => {
+    calls.push({ wallet: w, atMs: box.clock?.ms ?? 0 });
+    const a = answers[w] ?? "none";
+    if (a === "throw") throw new Error("data-api 503");
+    if (a === "none") return false;
+    if (a === "hold") {
+      return new Promise<boolean>((resolve) => {
+        held.set(w, () => {
+          const later = answers[`${w}:later`];
+          if (later && typeof later === "object") {
+            write(w, later);
+            resolve(true);
+          } else resolve(false);
+        });
+      });
+    }
+    write(w, a);
+    return true;
+  };
+  return {
+    box,
+    calls,
+    lookup,
+    release: (w: string) => held.get(w)?.(),
+  };
+}
+
+const SPEC_ROW = {
+  win_rate: 0.64,
+  settled_count: 36,
+  markets_traded: 40,
+  realized_pnl: 32_700,
+};
+const SPEC_LINE = "钱包战绩 · 胜率 64%（36 场）· 盈 $32.7K";
+
+describe("P12 验收（S14 名单外钱包的质量行）", () => {
+  const P0 = 1_801_500_000;
+
+  it("验收 1：库里已有战绩的名单外钱包，首发就带这一行，不去查", async () => {
+    const w = fakeWallet(41);
+    const stats = fakeStats({});
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    h.db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+      )
+      .run(w.toLowerCase(), P0 - 3600);
+    await h.run(
+      [trade({ n: 1, wallet: 41, ts: P0, usd: 30_000 })],
+      P0 - 10,
+      P0 + 200,
+    );
+    expect(h.sends()).toHaveLength(1);
+    expect(h.sends()[0].text.split("\n\n")[1]).toBe(SPEC_LINE);
+    expect(stats.calls).toEqual([]);
+    expect(h.edits()).toHaveLength(0);
+  });
+
+  it("验收 2：库里没有（单笔）：首发不带；发完后在后台查，查到后补一次静默编辑，之后不再改", async () => {
+    const w = fakeWallet(42).toLowerCase();
+    const stats = fakeStats({ [w]: SPEC_ROW });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    await h.run(
+      [trade({ n: 2, wallet: 42, ts: P0, usd: 30_000 })],
+      P0 - 10,
+      P0 + 400,
+    );
+    const [open] = h.sends();
+    expect(h.sends()).toHaveLength(1);
+    expect(open.text).not.toContain("钱包战绩");
+    // 首发那一轮的最后开始查（发送之后），只查一次。
+    expect(stats.calls).toEqual([{ wallet: w, atMs: open.at }]);
+    const edits = h.edits();
+    expect(edits).toHaveLength(1);
+    // 下一轮补上：资质段多了这一行，其余和首发逐字相同（单笔照样是逐笔提醒的排版）。
+    expect(edits[0].at).toBe((P0 + 10) * 1000);
+    const blocks = edits[0].text.split("\n\n");
+    expect(blocks[1]).toBe(SPEC_LINE);
+    expect([blocks[0], ...blocks.slice(2)].join("\n\n")).toBe(open.text);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(1);
+    expect(h.results.map((r) => r.lookups).reduce((a, b) => a + b)).toBe(1);
+  });
+
+  it("验收 2：库里没有（多笔、进行中）：查到后链的版本号加一，下一次编辑带上，定稿也带", async () => {
+    const stats = fakeStats({ [W05.toLowerCase()]: SPEC_ROW });
+    const h = harness(A0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    await h.run(A_FEED, A0 - 10, A0 + 400);
+    const sends = h.sends();
+    expect(sends[0].text).not.toContain("钱包战绩");
+    expect(stats.calls).toHaveLength(1);
+    const edits = h.edits();
+    // 查到之后的每一次编辑都带这一行，最后一次是定稿。
+    expect(edits.length).toBeGreaterThan(0);
+    for (const e of edits) expect(e.text).toContain(SPEC_LINE);
+    expect(edits[edits.length - 1].text.split("\n")[2]).toBe(
+      "4 笔 · 42 秒 · 已收单",
+    );
+    // 第一次编辑就是版本号加一带来的那一次：首发之后隔够 editMinGapSec 的第一轮。
+    expect(edits[0].at).toBe((A0 + 18) * 1000);
+    expect(edits[0].text.split("\n")[2]).toBe("2 笔 · 同一秒 · 进行中");
+    // 进行中的合单不补静默编辑。
+    expect(h.results.every((r) => r.refreshed === 0)).toBe(true);
+  });
+
+  it("验收 2：已经收单的多笔合单：查到后补一次静默编辑，占用定稿编辑的预算", async () => {
+    const W = W05.toLowerCase();
+    const stats = fakeStats({ [W]: "hold", [`${W}:later`]: SPEC_ROW });
+    const h = harness(A0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    await h.run(A_FEED, A0 - 10, A0 + 400);
+    expect(pushStates(h.db, "final")).toEqual(["sent"]);
+    const before = h.edits();
+    expect(before[before.length - 1].text).not.toContain("钱包战绩");
+    stats.release(W);
+    await Promise.resolve();
+    await h.run(A_FEED, A0 + 404, A0 + 440);
+    const after = h.edits().slice(before.length);
+    expect(after).toHaveLength(1);
+    expect(after[0].text).toContain(SPEC_LINE);
+    expect(after[0].text.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    // 除了多出这一段（资质段原来是空的），和定稿逐字相同。
+    expect(after[0].text.replace(`\n\n${SPEC_LINE}`, "")).toBe(
+      before[before.length - 1].text,
+    );
+  });
+
+  it.each([
+    [1, "同一轮里定稿先改，静默编辑留到下一轮"],
+    [5, "预算够的时候同一轮里都改"],
+  ])("静默编辑和定稿共用每轮的定稿预算（%s 条）：%s", async (finals) => {
+    const X = fakeWallet(43).toLowerCase();
+    const stats = fakeStats({ [X]: "hold", [`${X}:later`]: SPEC_ROW });
+    const h = harness(A0 - 10, {
+      lookupWalletStats: stats.lookup,
+      // 案例 A 的钱包在名单里（不查），另一个名单外的单笔钱包要查。
+      getSmart: (ws) =>
+        ws.includes(W05.toLowerCase())
+          ? { [W05.toLowerCase()]: { score: 70 } }
+          : {},
+      budgets: { finals },
+    });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    const feed = [...A_FEED, trade({ n: 3, wallet: 43, ts: A0, usd: 30_000 })];
+    await h.run(feed, A0 - 10, A0 + 174);
+    // 单笔的那张早就收单了（定型的根消息，定稿不改）；案例 A 还没收单。
+    expect(pushStates(h.db, "final")).toEqual(["sent"]);
+    stats.release(X);
+    await Promise.resolve();
+    await h.round(feed, A0 + 178);
+    // 这一轮案例 A 收单，定稿先改。
+    expect(pushStates(h.db, "final")).toEqual(["sent", "sent"]);
+    const inRound = h.edits().filter((e) => e.at >= (A0 + 178) * 1000);
+    expect(inRound[0].text.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    if (finals === 1) {
+      expect(inRound).toHaveLength(1);
+      await h.round(feed, A0 + 182);
+      const next = h.edits().filter((e) => e.at >= (A0 + 182) * 1000);
+      expect(next).toHaveLength(1);
+      expect(next[0].text).toContain(SPEC_LINE);
+    } else {
+      expect(inRound).toHaveLength(2);
+      expect(inRound[1].text).toContain(SPEC_LINE);
+    }
+  });
+
+  it("晚发的单笔首发（带现价段）：静默编辑和定稿一样先读盘口（30 秒内的复用），不带「成交于」，不记 order_quotes", async () => {
+    const w = fakeWallet(50).toLowerCase();
+    const stats = fakeStats({ [w]: SPEC_ROW });
+    const books = fakeBooks(null);
+    const h = harness(P0 - 10, {
+      lookupWalletStats: stats.lookup,
+      getBook: books.getBook,
+    });
+    books.holder.clock = h.clock;
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    // 成交 90 秒后才进成交流：首发发之前读了盘口。
+    const feed = [trade({ n: 10, wallet: 50, ts: P0, usd: 30_000 })];
+    await h.run(feed, P0 + 90, P0 + 110);
+    const [open] = h.sends();
+    expect(open.text).toContain("成交于 2 分钟前\n现价 52¢ · 比其均价贵 2¢");
+    expect(open.text).not.toContain("钱包战绩");
+    const [edit] = h.edits();
+    expect(h.edits()).toHaveLength(1);
+    // 补的那一次：资质段多了这一行，现价段照旧（复用 30 秒内的读数），「成交于」去掉（编辑不带）。
+    expect(edit.text).toBe(
+      open.text.replace("\n\n成交于 2 分钟前\n", `\n\n${SPEC_LINE}\n\n`),
+    );
+    expect(books.calls).toHaveLength(1);
+    expect(quoteRows(h.db).map((r) => r.kind)).toEqual(["post"]);
+  });
+
+  it("验收 3：同一时刻只查一个钱包：前一个没回来，后一个排着", async () => {
+    const a = fakeWallet(44).toLowerCase();
+    const b = fakeWallet(45).toLowerCase();
+    const stats = fakeStats({
+      [a]: "hold",
+      [`${a}:later`]: SPEC_ROW,
+      [b]: SPEC_ROW,
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    const feed = [
+      trade({ n: 4, wallet: 44, ts: P0, usd: 30_000 }),
+      trade({ n: 5, wallet: 45, ts: P0, usd: 30_000 }),
+    ];
+    await h.run(feed, P0 - 10, P0 + 30);
+    expect(h.sends()).toHaveLength(2);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([a]);
+    stats.release(a);
+    await Promise.resolve();
+    await h.run(feed, P0 + 34, P0 + 60);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([a, b]);
+    // 两条单笔首发各补一次静默编辑。
+    const edits = h.edits();
+    expect(edits).toHaveLength(2);
+    for (const e of edits) expect(e.text).toContain(SPEC_LINE);
+  });
+
+  it("验收 4：名单内的钱包不出现这一行、不查；做过 1,240 个市场的钱包出现做市嫌疑行", async () => {
+    const listed = fakeWallet(46).toLowerCase();
+    const mm = fakeWallet(47).toLowerCase();
+    const stats = fakeStats({
+      [mm]: {
+        win_rate: null,
+        settled_count: 0,
+        markets_traded: 1240,
+        realized_pnl: 1_234_567,
+      },
+    });
+    const h = harness(P0 - 10, {
+      lookupWalletStats: stats.lookup,
+      getSmart: (ws) =>
+        ws.includes(listed) ? { [listed]: { score: 75 } } : {},
+    });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    h.db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+      )
+      .run(listed, P0);
+    await h.run(
+      [
+        trade({ n: 6, wallet: 46, ts: P0, usd: 30_000 }),
+        trade({ n: 7, wallet: 47, ts: P0, usd: 30_000 }),
+      ],
+      P0 - 10,
+      P0 + 200,
+    );
+    const [listedSend, mmSend] = h.sends();
+    expect(listedSend.text.split("\n\n")[1]).toBe(
+      "🏆 聪明钱 75分 · 胜率64%（36 场）",
+    );
+    expect(listedSend.text).not.toContain("钱包战绩");
+    expect(stats.calls.map((c) => c.wallet)).toEqual([mm]);
+    const mmEdit = h.edits().find((e) => e.messageId === 501)!;
+    expect(mmSend.text).not.toContain("疑似做市");
+    expect(mmEdit.text.split("\n\n")[1]).toBe(
+      "钱包战绩 · 盈 $1.2M\n做过 1,240 个市场，疑似做市",
+    );
+  });
+
+  it("首发渲染以后、排队之前别处刚把这一行写上：不再查，下一轮补一次静默编辑", async () => {
+    const w = fakeWallet(53).toLowerCase();
+    const stats = fakeStats({ [w]: SPEC_ROW });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    // 首发已经排好版、正在发：钱包页这时查完，写进了 wallet_stats。
+    h.tg.onSend = () => {
+      h.db
+        .prepare(
+          "INSERT OR REPLACE INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+        )
+        .run(w, Math.floor(h.clock.ms / 1000));
+      h.tg.onSend = null;
+    };
+    await h.run(
+      [trade({ n: 13, wallet: 53, ts: P0, usd: 30_000 })],
+      P0 - 10,
+      P0 + 200,
+    );
+    const [open] = h.sends();
+    expect(open.text).not.toContain("钱包战绩");
+    expect(stats.calls).toEqual([]);
+    const edits = h.edits();
+    expect(edits).toHaveLength(1);
+    expect(edits[0].text.split("\n\n")[1]).toBe(SPEC_LINE);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(1);
+  });
+
+  it("那一行过了 24 小时：首发照样带上；后台刷新缓存，不改消息", async () => {
+    const w = fakeWallet(54).toLowerCase();
+    const stats = fakeStats({
+      [w]: {
+        win_rate: 0.7,
+        settled_count: 40,
+        markets_traded: 45,
+        realized_pnl: 40_100,
+      },
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    h.db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+      )
+      .run(w, P0 - 90_000);
+    await h.run(
+      [trade({ n: 14, wallet: 54, ts: P0, usd: 30_000 })],
+      P0 - 10,
+      P0 + 200,
+    );
+    const [open] = h.sends();
+    expect(open.text.split("\n\n")[1]).toBe(SPEC_LINE);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([w]);
+    expect(h.edits()).toHaveLength(0);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(0);
+    // 缓存刷新了：之后的消息用新的这一行。
+    const row = h.db
+      .prepare(
+        "SELECT win_rate, settled_count, fetched_at FROM wallet_stats WHERE wallet = ?",
+      )
+      .get(w) as {
+      win_rate: number;
+      settled_count: number;
+      fetched_at: number;
+    };
+    expect(row).toMatchObject({ win_rate: 0.7, settled_count: 40 });
+    expect(row.fetched_at).toBeGreaterThanOrEqual(P0);
+  });
+
+  it("那一行过了 24 小时、却写不出战绩行（做市钱包，不知道盈亏）：刷新以后写得出，补一次静默编辑", async () => {
+    const w = fakeWallet(59).toLowerCase();
+    const stats = fakeStats({
+      [w]: {
+        win_rate: null,
+        settled_count: 0,
+        markets_traded: 1_240,
+        realized_pnl: 1_200_000,
+      },
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    h.db
+      .prepare(
+        "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, NULL, 0, 0, 1240, NULL, ?)",
+      )
+      .run(w, P0 - 90_000);
+    await h.run(
+      [trade({ n: 19, wallet: 59, ts: P0, usd: 30_000 })],
+      P0 - 10,
+      P0 + 200,
+    );
+    const [open] = h.sends();
+    expect(open.text.split("\n\n")[1]).toBe("做过 1,240 个市场，疑似做市");
+    expect(stats.calls.map((c) => c.wallet)).toEqual([w]);
+    const edits = h.edits();
+    expect(edits).toHaveLength(1);
+    expect(edits[0].text.split("\n\n")[1]).toBe(
+      "钱包战绩 · 盈 $1.2M\n做过 1,240 个市场，疑似做市",
+    );
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(1);
+  });
+
+  it("查到了却写不出这一行（截断、没有场数、不知道盈亏）：重新排版和消息上的一样，不改", async () => {
+    const w = fakeWallet(55).toLowerCase();
+    const stats = fakeStats({
+      [w]: {
+        win_rate: null,
+        settled_count: 0,
+        truncated: 1,
+        markets_traded: 40,
+        realized_pnl: null,
+      },
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    // 晚 90 秒的单笔：首发带「成交于」，补编辑的话会把这一行去掉，所以看得出改没改。
+    await h.run(
+      [trade({ n: 15, wallet: 55, ts: P0, usd: 30_000 })],
+      P0 + 90,
+      P0 + 300,
+    );
+    expect(stats.calls.map((c) => c.wallet)).toEqual([w]);
+    const [open] = h.sends();
+    expect(open.text).toContain("成交于 2 分钟前");
+    expect(h.edits()).toHaveLength(0);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(0);
+  });
+
+  it("一轮发得多时，查询不等这一轮发完：每次等限速的时候看一次队列，前一个查完就开始下一个", async () => {
+    const ws = [73, 74, 75, 76, 77, 78];
+    const stats = fakeStats(
+      Object.fromEntries(
+        ws.map((n) => [fakeWallet(n).toLowerCase(), SPEC_ROW]),
+      ),
+    );
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    await h.run(
+      ws.map((n, i) => trade({ n: 23 + i, wallet: n, ts: P0, usd: 30_000 })),
+      P0 - 10,
+      P0 + 6,
+    );
+    const sends = h.sends();
+    expect(sends).toHaveLength(6);
+    // 六条首发隔 3.2 秒，发完要 16 秒。每条发出去就排上，等下一条的限速时开始查（假上游马上回来），最后
+    // 一条在这一轮的最后：六个都在这一轮里开始，不是一轮一个。
+    expect(new Set(stats.calls.map((c) => c.wallet))).toEqual(
+      new Set(ws.map((n) => fakeWallet(n).toLowerCase())),
+    );
+    expect(stats.calls.map((c) => c.atMs)).toEqual(sends.map((s) => s.at));
+    expect(h.results.map((r) => r.lookups)).toEqual([0, 0, 0, 0, 6]);
+  });
+
+  it("额度的窗口按查询真正开始的时刻算：查询在一轮的后半段才开始，窗口从那一刻起算，不从这一轮的走表算", async () => {
+    const ws = [56, 57, 58, 68, 69];
+    // 先发的两个钱包库里有新鲜的一行（首发带上，不查），要查的五个是这一轮的第 3 到第 7 条首发。
+    const known = [66, 67];
+    const stats = fakeStats(
+      Object.fromEntries(
+        ws.map((n) => [fakeWallet(n).toLowerCase(), SPEC_ROW]),
+      ),
+    );
+    const h = harness(P0 - 10, {
+      lookupWalletStats: stats.lookup,
+      lookupOptions: { perWindow: 2, windowSec: 60 },
+    });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    for (const n of known) {
+      h.db
+        .prepare(
+          "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+        )
+        .run(fakeWallet(n).toLowerCase(), P0 - 3600);
+    }
+    await h.run(
+      [
+        ...known.map((n, i) =>
+          trade({ n: 14 + i, wallet: n, ts: P0 - 1, usd: 30_000 }),
+        ),
+        ...ws.map((n, i) =>
+          trade({ n: 16 + i, wallet: n, ts: P0, usd: 30_000 }),
+        ),
+      ],
+      P0 - 10,
+      P0 + 200,
+    );
+    const sends = h.sends();
+    expect(sends).toHaveLength(7);
+    for (const s of sends.slice(0, 2)) expect(s.text).toContain(SPEC_LINE);
+    const at = stats.calls.map((c) => c.atMs);
+    expect(at).toHaveLength(5);
+    // 前两个在首发那一轮里、等限速的时候开始：比这一轮的走表晚 6.4 秒、9.6 秒。
+    expect(at.slice(0, 2)).toEqual([sends[2].at, sends[3].at]);
+    expect(at[0] - (P0 + 6) * 1000).toBe(6_400);
+    // 每 60 秒最多开始两个，按真正开始的时刻算：隔一个的两次查询至少隔 60 秒（按这一轮的走表算，第三个
+    // 会早 6.4 秒开始）。
+    for (let i = 0; i + 2 < at.length; i++) {
+      expect(at[i + 2] - at[i]).toBeGreaterThanOrEqual(60_000);
+    }
+  });
+
+  it("关掉合单推送：排着的不再查，查着的回来以后不补编辑；再打开推送也不补", async () => {
+    const wa = fakeWallet(71).toLowerCase();
+    const wb = fakeWallet(72).toLowerCase();
+    const stats = fakeStats({
+      [wa]: "hold",
+      [`${wa}:later`]: SPEC_ROW,
+      [wb]: SPEC_ROW,
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    const feed = [
+      trade({ n: 21, wallet: 71, ts: P0, usd: 30_000 }),
+      trade({ n: 22, wallet: 72, ts: P0, usd: 30_000 }),
+    ];
+    await h.run(feed, P0 - 10, P0 + 22);
+    expect(h.sends()).toHaveLength(2);
+    // 第一个查着（挂起），第二个排着。
+    expect(stats.calls.map((c) => c.wallet)).toEqual([wa]);
+    h.setConfig({ push: "off" });
+    await h.run(feed, P0 + 26, P0 + 62);
+    stats.release(wa);
+    await h.run(feed, P0 + 66, P0 + 122);
+    h.setConfig({ push: "on" });
+    await h.run(feed, P0 + 126, P0 + 400);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([wa]);
+    expect(h.edits().filter((e) => e.text.includes("钱包战绩"))).toEqual([]);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(0);
+  });
+
+  it("验收 5：查询失败不影响推送，也不写「未知」；之后不再重试", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = fakeWallet(48).toLowerCase();
+    const b = fakeWallet(49).toLowerCase();
+    const stats = fakeStats({ [a]: "throw", [b]: "none" });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    const feed = [
+      trade({ n: 8, wallet: 48, ts: P0, usd: 30_000 }),
+      trade({ n: 9, wallet: 49, ts: P0 + 20, usd: 30_000 }),
+    ];
+    await h.run(feed, P0 - 10, P0 + 400);
+    warn.mockRestore();
+    expect(h.sends()).toHaveLength(2);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([a, b]);
+    expect(h.edits()).toHaveLength(0);
+    for (const c of h.calls) {
+      expect(c.text).not.toContain("未知");
+      expect(c.text).not.toContain("钱包战绩");
+    }
+    expect(pushStates(h.db, "open")).toEqual(["sent", "sent"]);
+  });
 });

@@ -7,6 +7,7 @@ import {
   formatReturnLine,
   formatSmartTag,
   linksLine,
+  walletQualityLines,
   WHALE_TIER_USD,
   type BuyReturn,
   type MarketFees,
@@ -30,7 +31,9 @@ import { quoteLines, type QuoteFigures } from "./quotes";
 //   2 笔 · 同一秒 · 进行中
 //   投入 $147,933 → 若中净赚 $111,598（+75%）
 //
-//   资质段（聪明钱标签、📐 战绩行、🆕 新钱包行）
+//   资质段（聪明钱标签、📐 战绩行、🆕 新钱包行、名单外钱包的战绩行、做市嫌疑行；S14 的两行在
+//   lib/alert.ts 的 walletQualityLines，wallet_stats 里没有这个钱包时首发不写，投递在后台查到后
+//   补到消息上，见 ./delivery.ts）
 //
 //   现价段（S13，离末笔成交超过 60 秒才有；价格行见 ./quotes.ts）：
 //   成交于 3 分钟前（只在发送时有，编辑不带）
@@ -149,6 +152,7 @@ export interface OrderExitSnapshot {
 /** 排版要用、但得查库或上游的几样。 */
 export interface OrderMessageExtras {
   smart?: SmartTagLabel | null;
+  /** 钱包在 wallet_stats 里的那一行（名单内外都给，S4、S14）。 */
   walletRecord?: WalletRecordLabel | null;
   /** 📐 该钱包的 30 天信号战绩行。 */
   recordLine?: string;
@@ -344,12 +348,13 @@ export function formatOrderRoot(
   if (x.ret && !sell) head.push(formatReturnLine(x.ret));
   blocks.push(head.join("\n"));
 
-  // 资质段的顺序固定：聪明钱标签、战绩行、新钱包行（同逐笔路径）。
+  // 资质段的顺序固定：聪明钱标签、战绩行、新钱包行、名单外钱包的战绩行、做市嫌疑行（同逐笔路径）。
   const cred: string[] = [];
   if (tag) cred.push(tag);
   if (x.recordLine) cred.push(x.recordLine);
   const newWallet = formatNewWalletLine(x.walletAgeDays);
   if (newWallet) cred.push(newWallet);
+  cred.push(...walletQualityLines(x.walletRecord, x.smart != null));
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
   // 现价段：「成交于 N 前」（只在发送时）和价格行（S13）。
