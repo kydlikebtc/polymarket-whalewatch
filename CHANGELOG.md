@@ -38,6 +38,27 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Large-trade pushes stop understating split orders (「同轮合计」「冷却期内的加码」)
+
+Item P1 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S1 and S2). Push copy only:
+the `alerts` ledger, its payloads and every published number are unchanged.
+
+- **One push per same-cycle group (S1).** Fills caught in the same poll for the same wallet, outcome token and side
+  push as one message: the head carries the total, the average price (total ÷ shares) and the fill count, e.g.
+  「🐳 🟢买入 $148,000 · Yes 均价 56.9¢ · 2 笔」, and the 🐳 tier follows the total. 占24h量 uses the total, 赛前/赛中 and the
+  tx link use the first fill. Each fill still claims and records its own row; a transient send failure rolls the whole
+  group back so it retries as one push. A single fill reads exactly as before.
+- **The cooldown note counts only the fills outside the group**: 「⏳ 该钱包本轮在此市场另有 1 笔，冷却 30 分钟内仅入库」.
+  The per-cycle push cap counts messages; the folded summary counts fills and names the largest group total.
+- **「加码」 inside the cooldown (S2).** When the cooldown holds a group back, the engine replays that wallet's rows on the
+  same outcome and side from the last 6 hours (rows in one second as one step) to infer what readers already saw; if
+  the group takes the total past the next tier ($25k, $50k, $100k, $250k, $500k, $1M, then every doubling), or doubles
+  it by at least $25k, with at least 25% growth either way, it pushes a standalone 「🟢加码 +$15,000 · 近 6 小时累计
+  $27,000」 (「🔴继续卖出」 for sells), with the average price over the total and the time since the previous fill. Best
+  effort: it takes a slot of the push cap, is dropped when the cap is used up, and a failed send rolls nothing back.
+  The tier rule lives in `lib/orders/tiers.ts` (tested) and is the one the order engine will share.
+- No switch: rollback is a revert.
+
 ### 2026-11-14 — P/L waterfall, holdings treemap and category bar on the wallet dossier
 
 Item V30 of the charting plan, the last of the five phases.

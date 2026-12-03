@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, type Mock } from "vitest";
 import { openDb } from "./db";
 import {
   MAX_AGE_LOOKUP_CYCLES,
@@ -39,6 +39,9 @@ const countAlerts = (db: ReturnType<typeof openDb>) =>
   (db.prepare("SELECT COUNT(*) AS c FROM alerts").get() as { c: number }).c;
 
 const noAges = async () => ({});
+
+// A recording Telegram send, as the tests below pass it to runAlertCycle.
+type SendMock = Mock<(html: string) => Promise<void>>;
 
 describe("runAlertCycle", () => {
   it("(a) only trades passing ALL conditions are sent + recorded", async () => {
@@ -599,7 +602,7 @@ describe("runAlertCycle", () => {
     expect(countAlerts(db)).toBe(0);
   });
 
-  it("(o) cooldown: a same-cycle (wallet,market) burst pushes ONE message with the ×N summary, all recorded", async () => {
+  it("(o) cooldown: a same-cycle burst on one outcome pushes ONE grouped message (S1), all recorded", async () => {
     const db = openDb(":memory:");
     const t1 = mk({ transactionHash: "0xb1", timestamp: 1000 });
     const t2 = mk({ transactionHash: "0xb2", timestamp: 1001 });
@@ -615,11 +618,16 @@ describe("runAlertCycle", () => {
       nowSec: 1001,
     });
 
-    // Both matches are real alerts (recorded), only the first one pushes.
+    // Both matches are real alerts (recorded); one message carries both.
     expect(fired).toBe(2);
     expect(countAlerts(db)).toBe(2);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][0] as string).toContain("共 2 笔");
+    const msg = send.mock.calls[0][0] as string;
+    expect(msg.split("\n")[0]).toBe(
+      "🐳 🟢买入 <b>$100,000</b> · Yes 均价 50¢ · 2 笔",
+    );
+    // No fill outside the group → no cooldown note.
+    expect(msg).not.toContain("⏳");
   });
 
   it("(p) cooldown: a later cycle inside the window records without pushing; past the window it pushes again", async () => {
@@ -644,11 +652,12 @@ describe("runAlertCycle", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0] as string).not.toContain("共 1 笔");
 
-    // Cycle 2, 10 min later: same wallet+market → record-only.
+    // Cycle 2, 10 min later: same wallet+market → record-only. ($15k on top
+    // of the $50k pushed crosses no tier, so no 加码 either — S2.)
     const fired2 = await runAlertCycle({
       ...base,
       fetchTrades: async () => [
-        mk({ transactionHash: "0xc2", timestamp: 1600 }),
+        mk({ transactionHash: "0xc2", size: 30000, timestamp: 1600 }),
       ],
       nowSec: 1600,
     });
@@ -700,8 +709,16 @@ describe("runAlertCycle", () => {
   it("(r) cooldownMinutes=0 disables suppression entirely", async () => {
     const db = openDb(":memory:");
     const send = vi.fn().mockResolvedValue(undefined);
+    // Same wallet + market, the other outcome: a separate group (S1), so
+    // without a cooldown both push.
     const t1 = mk({ transactionHash: "0xz1", timestamp: 1000 });
-    const t2 = mk({ transactionHash: "0xz2", timestamp: 1001 });
+    const t2 = mk({
+      transactionHash: "0xz2",
+      asset: "asset2",
+      outcome: "No",
+      outcomeIndex: 1,
+      timestamp: 1001,
+    });
 
     await runAlertCycle({
       db,
@@ -715,7 +732,7 @@ describe("runAlertCycle", () => {
     });
     expect(send).toHaveBeenCalledTimes(2);
     const sent = send.mock.calls.map((c) => c[0] as string);
-    expect(sent.some((m) => m.includes("共"))).toBe(false);
+    expect(sent.some((m) => m.includes("⏳"))).toBe(false);
   });
 
   it("(n) send failure rolls the claim back so the trade retries next cycle", async () => {
@@ -1000,3 +1017,805 @@ describe("体育相位(U13)", () => {
     db.close();
   });
 });
+
+describe("S1 同轮合计、S2 冷却期内的加码（P1）", () => {
+  const yes = (over: Partial<Trade> = {}) => mk(over);
+  const no = (over: Partial<Trade> = {}) =>
+    mk({ asset: "asset2", outcome: "No", outcomeIndex: 1, ...over });
+  const usdFill = (usd: number, over: Partial<Trade> = {}) =>
+    mk({ size: usd * 2, price: 0.5, ...over }); // price 0.5 → notional = usd
+  const sentTexts = (send: SendMock) =>
+    send.mock.calls.map((c) => c[0] as string);
+  const seenCount = (db: ReturnType<typeof openDb>) =>
+    (db.prepare("SELECT COUNT(*) AS c FROM seen_trades").get() as { c: number })
+      .c;
+
+  it("验收 1：一轮里同钱包同代币同方向的两笔只推一条，写合计、均价和笔数；两笔各自入库、各自标成已见", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const t1 = mk({ transactionHash: "0xg1", size: 100_000, price: 0.56 }); // $56,000
+    const t2 = mk({
+      transactionHash: "0xg2",
+      size: 160_000,
+      price: 0.575, // $92,000
+      timestamp: 1002,
+    });
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => [t1, t2],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1002,
+      publicUrl: "https://ww.example",
+    });
+    expect(fired).toBe(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    // 均价 = 合计金额 ÷ 合计份额 = 148,000 / 260,000 = 56.9¢；tx 指向首笔。
+    expect(send.mock.calls[0][0]).toBe(
+      "🐳 🟢买入 <b>$148,000</b> · Yes 均价 56.9¢ · 2 笔\n<b>Market</b>\n\n" +
+        '🔗 <a href="https://ww.example/market/0xc">🎯 信号卡</a> · ' +
+        '<a href="https://ww.example/wallet/0xwallet">0xWALL…LLET</a> · ' +
+        '<a href="https://polymarket.com/event/event">市场</a> · ' +
+        '<a href="https://polygonscan.com/tx/0xg1">tx</a>',
+    );
+    const rows = db
+      .prepare("SELECT dedup_key, payload, created_at FROM alerts ORDER BY id")
+      .all() as { dedup_key: string; payload: string; created_at: number }[];
+    expect(rows.map((r) => r.dedup_key)).toEqual([dedupKey(t1), dedupKey(t2)]);
+    // 载荷的形状不变：每行还是自己那一笔。
+    expect(JSON.parse(rows[1].payload).size).toBe(160_000);
+    expect(rows[1].created_at).toBe(1002);
+    expect(seenCount(db)).toBe(2);
+  });
+
+  it("验收 2：三笔里有一笔在对立结果上，推一条两笔的合计，另一笔只入库，备注行写组外的 1 笔", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fills = [
+      yes({ transactionHash: "0xa1", timestamp: 1000 }),
+      no({ transactionHash: "0xa2", timestamp: 1001 }),
+      yes({ transactionHash: "0xa3", timestamp: 1002 }),
+    ];
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => fills,
+      conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1002,
+    });
+    expect(fired).toBe(3);
+    expect(countAlerts(db)).toBe(3);
+    // 对立结果那一笔同键近 6 小时没有账本行，所以也不补「加码」。
+    expect(send).toHaveBeenCalledTimes(1);
+    const msg = send.mock.calls[0][0] as string;
+    expect(msg.split("\n")[0]).toBe(
+      "🐳 🟢买入 <b>$100,000</b> · Yes 均价 50¢ · 2 笔",
+    );
+    expect(msg).toContain(
+      "⏳ 该钱包本轮在此市场另有 1 笔，冷却 30 分钟内仅入库",
+    );
+  });
+
+  it("单笔的组旁边有对立结果的成交：备注行同样只数组外的笔数", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        yes({ transactionHash: "0xs1", timestamp: 1000 }),
+        no({ transactionHash: "0xs2", timestamp: 1001 }),
+      ],
+      conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+      nowSec: 1001,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    const msg = send.mock.calls[0][0] as string;
+    expect(msg.split("\n")[0]).toBe("🐳 🟢买入 <b>$50,000</b> · Yes @ 50¢");
+    expect(msg).toContain(
+      "⏳ 该钱包本轮在此市场另有 1 笔，冷却 30 分钟内仅入库",
+    );
+  });
+
+  it("验收 3：每笔都不到 5 万、合计超过 5 万，图标是 🐳", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        usdFill(30_000, { transactionHash: "0xw1" }),
+        usdFill(25_000, { transactionHash: "0xw2", timestamp: 1001 }),
+      ],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+    });
+    expect((send.mock.calls[0][0] as string).split("\n")[0]).toBe(
+      "🐳 🟢买入 <b>$55,000</b> · Yes 均价 50¢ · 2 笔",
+    );
+  });
+
+  it("多笔的组：占 24h 量按合计算，赛前赛中按首笔判，各行载荷仍按各自那一笔", async () => {
+    const db = openDb(":memory:");
+    db.prepare(
+      "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES (?, ?, ?, 1)",
+    ).run("nba-game", "Sports", "NBA");
+    const meta = {
+      conditionId: "0xgame",
+      volume24hr: 100_000,
+      liquidity: 50_000,
+      endDate: null,
+      closed: false,
+      category: null,
+      feesEnabled: false,
+      feeType: null,
+      feeSchedule: null,
+      umaDisputed: false,
+      // 开赛 1970-01-01 00:20 UTC = 1200 秒：首笔在赛前，第二笔在赛中。
+      gameStartTime: "1970-01-01 00:20:00+00",
+      eventStartTime: null,
+      outcomes: ["Yes", "No"],
+      clobTokenIds: ["tok-a", "tok-b"],
+      outcomePrices: [0.5, 0.5],
+    };
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        usdFill(30_000, {
+          transactionHash: "0xp1",
+          conditionId: "0xgame",
+          eventSlug: "nba-game",
+          timestamp: 1000,
+        }),
+        usdFill(20_000, {
+          transactionHash: "0xp2",
+          conditionId: "0xgame",
+          eventSlug: "nba-game",
+          timestamp: 1300,
+        }),
+      ],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getMarketMeta: async () => ({ "0xgame": meta }),
+      send,
+      minTimestamp: 0,
+      nowSec: 1310,
+    });
+    const msg = send.mock.calls[0][0] as string;
+    expect(msg).toContain("🏟 赛前 3 分钟 · 开赛 01-01 00:20 UTC");
+    expect(msg).toContain("占24h量 50%"); // ($30k + $20k) / $100k
+    expect(msg).toContain("polygonscan.com/tx/0xp1");
+    const ctxs = (
+      db.prepare("SELECT payload FROM alerts ORDER BY id").all() as {
+        payload: string;
+      }[]
+    ).map((r) => JSON.parse(r.payload).marketCtx);
+    expect(ctxs.map((c) => c.impact24h)).toEqual([0.3, 0.2]);
+    expect(ctxs.map((c) => c.gamePhase.phase)).toEqual(["pregame", "inplay"]);
+  });
+
+  it("验收 4：瞬时失败时整组的抢占一起回滚并抛错，下一轮重试只推一条", async () => {
+    const db = openDb(":memory:");
+    const fills = [
+      mk({ transactionHash: "0xr1" }),
+      mk({ transactionHash: "0xr2", timestamp: 1001 }),
+    ];
+    const base = {
+      db,
+      fetchTrades: async () => fills,
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      minTimestamp: 0,
+    };
+    await expect(
+      runAlertCycle({
+        ...base,
+        send: vi.fn().mockRejectedValue(new Error("telegram 500")),
+      }),
+    ).rejects.toThrow("telegram 500");
+    expect(seenCount(db)).toBe(0);
+    expect(countAlerts(db)).toBe(0);
+
+    const send = vi.fn().mockResolvedValue(undefined);
+    expect(await runAlertCycle({ ...base, send })).toBe(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0] as string).toContain("· 2 笔");
+    expect(countAlerts(db)).toBe(2);
+  });
+
+  it("验收 4：永久失败时抢占保留，整组入库，不推，下一轮也不再推", async () => {
+    const db = openDb(":memory:");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fills = [
+      mk({ transactionHash: "0xq1" }),
+      mk({ transactionHash: "0xq2", timestamp: 1001 }),
+    ];
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new TelegramPermanentError("tg 400"))
+      .mockResolvedValue(undefined);
+    const base = {
+      db,
+      fetchTrades: async () => fills,
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+    };
+    expect(await runAlertCycle(base)).toBe(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(countAlerts(db)).toBe(2);
+    expect(seenCount(db)).toBe(2);
+    expect(await runAlertCycle(base)).toBe(0);
+    expect(send).toHaveBeenCalledTimes(1);
+    errSpy.mockRestore();
+  });
+
+  it("组里有一笔被另一个进程抢走：只推自己抢到的那一笔，那一笔留给对方入库", async () => {
+    const db = openDb(":memory:");
+    const t1 = mk({ transactionHash: "0xc1", proxyWallet: "0xRACE" });
+    const t2 = mk({
+      transactionHash: "0xc2",
+      proxyWallet: "0xRACE",
+      timestamp: 1001,
+    });
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => [t1, t2],
+      conditions: cond({ minUsd: 10000, maxAgeDays: 7 }),
+      getAges: async () => {
+        markSeen(db, dedupKey(t2), t2.timestamp); // 另一个进程先抢到 t2
+        return { "0xrace": 1 };
+      },
+      send,
+      minTimestamp: 0,
+    });
+    expect(fired).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0][0] as string).split("\n")[0]).toBe(
+      "🐳 🟢买入 <b>$50,000</b> · Yes @ 50¢",
+    );
+    expect(countAlerts(db)).toBe(1);
+  });
+
+  it("冷却关着时同轮的一组也只推一条", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        mk({ transactionHash: "0xn1" }),
+        mk({ transactionHash: "0xn2", timestamp: 1001 }),
+      ],
+      conditions: cond({ minUsd: 10000, cooldownMinutes: 0 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0] as string).toContain("· 2 笔");
+  });
+
+  it("推送上限按条数算：一组算一条，折叠汇总写成交笔数和组的合计", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fills = [
+      usdFill(10_500, {
+        transactionHash: "0xk1",
+        proxyWallet: "0xK1",
+        conditionId: "0xk1",
+        title: "Market 1",
+        timestamp: 1000,
+      }),
+      usdFill(30_000, {
+        transactionHash: "0xk2",
+        proxyWallet: "0xK2",
+        conditionId: "0xk2",
+        title: "Market 2",
+        timestamp: 1001,
+      }),
+      usdFill(30_000, {
+        transactionHash: "0xk3",
+        proxyWallet: "0xK2",
+        conditionId: "0xk2",
+        title: "Market 2",
+        timestamp: 1002,
+      }),
+      usdFill(52_000, {
+        transactionHash: "0xk4",
+        proxyWallet: "0xK3",
+        conditionId: "0xk3",
+        title: "Market 3",
+        timestamp: 1003,
+      }),
+    ];
+    const fired = await runAlertCycle({
+      db,
+      fetchTrades: async () => fills,
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+      sendMinGapMs: 0,
+      maxPushesPerCycle: 2,
+    });
+    expect(fired).toBe(4);
+    expect(countAlerts(db)).toBe(4);
+    const sent = sentTexts(send);
+    // 第一组 1 笔、第二组 2 笔各占一条，第三组折进汇总。
+    expect(sent).toHaveLength(3);
+    expect(sent[1].split("\n")[0]).toBe(
+      "🐳 🟢买入 <b>$60,000</b> · Yes 均价 50¢ · 2 笔",
+    );
+    expect(sent[2]).toBe(
+      "📦 本轮另有 1 笔 ≥$10,000 成交，最大 $52,000（Market 3），明细已全部入库",
+    );
+  });
+
+  it("折叠汇总里的笔数按成交笔数写，最大金额按组的合计写", async () => {
+    const db = openDb(":memory:");
+    const send = vi.fn().mockResolvedValue(undefined);
+    const fills = [
+      usdFill(10_500, {
+        transactionHash: "0xf1",
+        proxyWallet: "0xF1",
+        conditionId: "0xf1",
+        title: "Market 1",
+      }),
+      usdFill(30_000, {
+        transactionHash: "0xf2",
+        proxyWallet: "0xF2",
+        conditionId: "0xf2",
+        title: "Market 2",
+        timestamp: 1001,
+      }),
+      usdFill(30_000, {
+        transactionHash: "0xf3",
+        proxyWallet: "0xF2",
+        conditionId: "0xf2",
+        title: "Market 2",
+        timestamp: 1002,
+      }),
+      usdFill(52_000, {
+        transactionHash: "0xf4",
+        proxyWallet: "0xF3",
+        conditionId: "0xf3",
+        title: "Market 3",
+        timestamp: 1003,
+      }),
+    ];
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => fills,
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      send,
+      minTimestamp: 0,
+      sendMinGapMs: 0,
+      maxPushesPerCycle: 1,
+    });
+    const sent = sentTexts(send);
+    expect(sent).toHaveLength(2);
+    // 折进去的是 2 笔的一组（$60,000）和 1 笔的一组（$52,000）：共 3 笔，最大按组的合计。
+    expect(sent[1]).toBe(
+      "📦 本轮另有 3 笔 ≥$10,000 成交，最大 $60,000（Market 2），明细已全部入库",
+    );
+  });
+
+  describe("S2 冷却期内的加码", () => {
+    // 第 1 轮推一笔，第 2 轮（10 分钟后）同键的一组被冷却压住。
+    const twoCycles = async (
+      first: Trade[],
+      second: Trade[],
+      over: Partial<AlertConditions> = {},
+      extra: {
+        maxPushesPerCycle?: number;
+        send?: SendMock;
+      } = {},
+    ) => {
+      const db = openDb(":memory:");
+      const send = extra.send ?? vi.fn().mockResolvedValue(undefined);
+      const base = {
+        db,
+        conditions: cond({ minUsd: 10000, cooldownMinutes: 30, ...over }),
+        getAges: noAges,
+        send,
+        minTimestamp: 0,
+        sendMinGapMs: 0,
+        maxPushesPerCycle: extra.maxPushesPerCycle,
+      };
+      await runAlertCycle({
+        ...base,
+        fetchTrades: async () => first,
+        nowSec: 1000,
+      });
+      const fired = await runAlertCycle({
+        ...base,
+        fetchTrades: async () => second,
+        nowSec: 1600,
+      });
+      return { db, send, fired };
+    };
+
+    it("验收 5：累计从 1.2 万到 2.7 万，推一条「加码」，加号后面是 1.5 万，累计写 2.7 万", async () => {
+      const { db, send, fired } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xd1", timestamp: 1000 })],
+        [usdFill(15_000, { transactionHash: "0xd2", timestamp: 1600 })],
+      );
+      expect(fired).toBe(1);
+      expect(countAlerts(db)).toBe(2);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0]).toBe(
+        "💰 🟢加码 <b>+$15,000</b> · 近 6 小时累计 $27,000\n" +
+          "<b>Market</b> · Yes 均价 50¢\n" +
+          "距上一笔 10 分钟\n\n" +
+          '🔗 <a href="https://polymarket.com/profile/0xWALLET">0xWALL…LLET</a> · ' +
+          '<a href="https://polymarket.com/event/event">市场</a> · ' +
+          '<a href="https://polygonscan.com/tx/0xd2">tx</a>',
+      );
+    });
+
+    it("「加码」的均价和图标按累计算，聪明钱带 🏆，多笔的组加号后面是组的合计", async () => {
+      const db = openDb(":memory:");
+      const send = vi.fn().mockResolvedValue(undefined);
+      const base = {
+        db,
+        conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+        getAges: noAges,
+        getSmart: () => ({ "0xwallet": { score: 70 } }),
+        send,
+        minTimestamp: 0,
+        sendMinGapMs: 0,
+        publicUrl: "https://ww.example",
+      };
+      // 第 1 轮：$58,500（117,000 份 @ 50¢）。
+      await runAlertCycle({
+        ...base,
+        fetchTrades: async () => [
+          mk({ transactionHash: "0xe1", size: 117_000, price: 0.5 }),
+        ],
+        nowSec: 1000,
+      });
+      // 第 2 轮，26 分钟后：两笔共 $143,640（189,000 份）。
+      await runAlertCycle({
+        ...base,
+        fetchTrades: async () => [
+          mk({
+            transactionHash: "0xe2",
+            size: 100_000,
+            price: 0.76,
+            timestamp: 2560,
+          }),
+          mk({
+            transactionHash: "0xe3",
+            size: 89_000,
+            price: 0.76,
+            timestamp: 2561,
+          }),
+        ],
+        nowSec: 2561,
+      });
+      expect(send).toHaveBeenCalledTimes(2);
+      // 累计 $202,140 / 306,000 份 = 66.1¢。
+      expect(send.mock.calls[1][0]).toBe(
+        "🐳 🏆 🟢加码 <b>+$143,640</b> · 近 6 小时累计 $202,140\n" +
+          "<b>Market</b> · Yes 均价 66.1¢\n" +
+          "距上一笔 26 分钟\n\n" +
+          '🔗 <a href="https://ww.example/market/0xc">🎯 信号卡</a> · ' +
+          '<a href="https://ww.example/wallet/0xwallet">0xWALL…LLET</a> · ' +
+          '<a href="https://polymarket.com/event/event">市场</a> · ' +
+          '<a href="https://polygonscan.com/tx/0xe2">tx</a>',
+      );
+    });
+
+    it("验收 5：累计从 2.4 万到 2.6 万，不推", async () => {
+      const { send, fired } = await twoCycles(
+        [usdFill(24_000, { transactionHash: "0xh1", timestamp: 1000 })],
+        [usdFill(2_000, { transactionHash: "0xh2", timestamp: 1600 })],
+        { minUsd: 1000 },
+      );
+      expect(fired).toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("验收 5：同键近 6 小时没有账本行，不推（冷却是对立结果触发的）", async () => {
+      const { db, send } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xi1", timestamp: 1000 })],
+        [
+          no({
+            transactionHash: "0xi2",
+            size: 80_000,
+            price: 0.5,
+            timestamp: 1600,
+          }),
+        ],
+      );
+      expect(countAlerts(db)).toBe(2);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("同键的账本行超过 6 小时就不算：只有更早的行时，不推", async () => {
+      const db = openDb(":memory:");
+      const send = vi.fn().mockResolvedValue(undefined);
+      // 6 小时零 1 秒之前的一行，加上冷却里的一行（不同结果，只为触发冷却）。
+      recordRow(db, usdFill(12_000, { transactionHash: "0xold" }), 1000);
+      recordRow(
+        db,
+        no({ transactionHash: "0xcool", size: 24_000 }),
+        1000 + 6 * 3600 - 60,
+      );
+      await runAlertCycle({
+        db,
+        fetchTrades: async () => [
+          usdFill(15_000, {
+            transactionHash: "0xnew",
+            timestamp: 1001 + 6 * 3600,
+          }),
+        ],
+        conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+        getAges: noAges,
+        send,
+        minTimestamp: 0,
+        nowSec: 1001 + 6 * 3600,
+      });
+      expect(countAlerts(db)).toBe(3);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it("验收 6：冷却关闭时不会出现「加码」", async () => {
+      const { send } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xj1", timestamp: 1000 })],
+        [usdFill(15_000, { transactionHash: "0xj2", timestamp: 1600 })],
+        { cooldownMinutes: 0 },
+      );
+      const sent = sentTexts(send);
+      expect(sent).toHaveLength(2);
+      expect(sent.some((m) => m.includes("加码"))).toBe(false);
+      expect(sent[1].split("\n")[0]).toBe(
+        "💰 🟢买入 <b>$15,000</b> · Yes @ 50¢",
+      );
+    });
+
+    it("验收 6：没有推送函数时只入库，也没有「加码」", async () => {
+      const db = openDb(":memory:");
+      const base = {
+        db,
+        conditions: cond({ minUsd: 10000, cooldownMinutes: 30 }),
+        getAges: noAges,
+        minTimestamp: 0,
+      };
+      await runAlertCycle({
+        ...base,
+        fetchTrades: async () => [usdFill(12_000, { transactionHash: "0xu1" })],
+        nowSec: 1000,
+      });
+      expect(
+        await runAlertCycle({
+          ...base,
+          fetchTrades: async () => [
+            usdFill(15_000, { transactionHash: "0xu2", timestamp: 1600 }),
+          ],
+          nowSec: 1600,
+        }),
+      ).toBe(1);
+      expect(countAlerts(db)).toBe(2);
+    });
+
+    it("验收 8：账本里同一秒的 6 万和 3 万按一步重放，之后被压住的 1.2 万不推「加码」", async () => {
+      const { db, send } = await twoCycles(
+        [
+          usdFill(60_000, { transactionHash: "0xm1", timestamp: 1000 }),
+          usdFill(30_000, { transactionHash: "0xm2", timestamp: 1000 }),
+        ],
+        [usdFill(12_000, { transactionHash: "0xm3", timestamp: 1600 })],
+      );
+      expect(countAlerts(db)).toBe(3);
+      expect(send).toHaveBeenCalledTimes(1); // 只有第 1 轮那一条
+    });
+
+    it("账本里的 6 万和 3 万不在同一秒：按两步重放，已知停在 6 万，1.2 万之后补一条「加码」", async () => {
+      // 推算的已知金额偏小时会多补一条，这是规格里写明的取舍；消息里的金额仍然取自账本。
+      const { send } = await twoCycles(
+        [
+          usdFill(60_000, { transactionHash: "0xm1", timestamp: 1000 }),
+          usdFill(30_000, { transactionHash: "0xm2", timestamp: 1001 }),
+        ],
+        [usdFill(12_000, { transactionHash: "0xm3", timestamp: 1600 })],
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+      expect((send.mock.calls[1][0] as string).split("\n")[0]).toBe(
+        "🐳 🟢加码 <b>+$12,000</b> · 近 6 小时累计 $102,000",
+      );
+    });
+
+    it("验收 8：卖出的组补发时写「继续卖出」", async () => {
+      const { send } = await twoCycles(
+        [
+          usdFill(12_000, {
+            transactionHash: "0xv1",
+            side: "SELL",
+            timestamp: 1000,
+          }),
+        ],
+        [
+          usdFill(15_000, {
+            transactionHash: "0xv2",
+            side: "SELL",
+            timestamp: 1600,
+          }),
+        ],
+      );
+      expect(send).toHaveBeenCalledTimes(2);
+      expect((send.mock.calls[1][0] as string).split("\n")[0]).toBe(
+        "💰 🔴继续卖出 <b>+$15,000</b> · 近 6 小时累计 $27,000",
+      );
+    });
+
+    it("买入和卖出各算各的键：之前的买入不会让卖出补「加码」", async () => {
+      const { send } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xx1", timestamp: 1000 })],
+        [
+          usdFill(15_000, {
+            transactionHash: "0xx2",
+            side: "SELL",
+            timestamp: 1600,
+          }),
+        ],
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("「加码」占推送条数：条数用完时不发，也不进折叠汇总", async () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      const { db } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xy1", timestamp: 1000 })],
+        [
+          // 另一个钱包先占掉这一轮唯一的一条
+          usdFill(20_000, {
+            transactionHash: "0xy0",
+            proxyWallet: "0xOTHER",
+            conditionId: "0xother",
+            timestamp: 1599,
+          }),
+          usdFill(15_000, { transactionHash: "0xy2", timestamp: 1600 }),
+        ],
+        {},
+        { maxPushesPerCycle: 1, send },
+      );
+      const sent = sentTexts(send);
+      expect(sent).toHaveLength(2); // 第 1 轮一条，第 2 轮另一个钱包一条
+      expect(sent.some((m) => m.includes("加码"))).toBe(false);
+      expect(sent.some((m) => m.includes("📦"))).toBe(false);
+      expect(countAlerts(db)).toBe(3);
+    });
+
+    it("「加码」占一条推送：之后的组按剩下的条数推，超出的折叠", async () => {
+      const send = vi.fn().mockResolvedValue(undefined);
+      await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xz1", timestamp: 1000 })],
+        [
+          usdFill(15_000, { transactionHash: "0xz2", timestamp: 1600 }),
+          usdFill(20_000, {
+            transactionHash: "0xz3",
+            proxyWallet: "0xB",
+            conditionId: "0xb",
+            title: "Market B",
+            timestamp: 1601,
+          }),
+          usdFill(21_000, {
+            transactionHash: "0xz4",
+            proxyWallet: "0xC",
+            conditionId: "0xc3",
+            title: "Market C",
+            timestamp: 1602,
+          }),
+        ],
+        {},
+        { maxPushesPerCycle: 2, send },
+      );
+      const sent = sentTexts(send).slice(1); // 去掉第 1 轮
+      expect(sent.map((m) => m.split("\n")[0])).toEqual([
+        "💰 🟢加码 <b>+$15,000</b> · 近 6 小时累计 $27,000",
+        "💰 🟢买入 <b>$20,000</b> · Yes @ 50¢",
+        "📦 本轮另有 1 笔 ≥$10,000 成交，最大 $21,000（Market C），明细已全部入库",
+      ]);
+    });
+
+    it("「加码」发送失败只记日志：不抛错，不回滚入库和已见", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(undefined) // 第 1 轮的首推
+        .mockRejectedValueOnce(new Error("telegram 500")); // 加码
+      const { db, fired } = await twoCycles(
+        [usdFill(12_000, { transactionHash: "0xt1", timestamp: 1000 })],
+        [usdFill(15_000, { transactionHash: "0xt2", timestamp: 1600 })],
+        {},
+        { send },
+      );
+      expect(fired).toBe(1);
+      expect(countAlerts(db)).toBe(2);
+      expect(seenCount(db)).toBe(2);
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining("加码 send failed"),
+        expect.anything(),
+      );
+      errSpy.mockRestore();
+    });
+  });
+
+  it("验收 7：一轮只有单笔成交时，推送文案和改动前逐字相同", async () => {
+    // 期望值是改动前的主干（1b17307 之后的 main）对同一输入的输出。
+    const db = openDb(":memory:");
+    db.prepare(
+      "INSERT INTO event_category (event_slug, category, subcategory, fetched_at) VALUES (?, ?, ?, 1)",
+    ).run("nba-game", "Sports", "NBA");
+    const send = vi.fn().mockResolvedValue(undefined);
+    await runAlertCycle({
+      db,
+      fetchTrades: async () => [
+        mk({
+          eventSlug: "nba-game",
+          conditionId: "0xgame",
+          size: 60000,
+          price: 0.55,
+        }),
+      ],
+      conditions: cond({ minUsd: 10000 }),
+      getAges: noAges,
+      getSmart: () => ({
+        "0xwallet": { score: 82, winRate: 0.68, netPnl: 1_200_000 },
+      }),
+      getMarketMeta: async () => ({
+        "0xgame": {
+          conditionId: "0xgame",
+          volume24hr: 400_000,
+          liquidity: 50_000,
+          endDate: null,
+          closed: false,
+          category: null,
+          feesEnabled: false,
+          feeType: null,
+          feeSchedule: null,
+          umaDisputed: false,
+          gameStartTime: "1970-01-01 00:20:00+00",
+          eventStartTime: null,
+          outcomes: ["Yes", "No"],
+          clobTokenIds: ["tok-a", "tok-b"],
+          outcomePrices: [0.5, 0.5],
+        },
+      }),
+      send,
+      minTimestamp: 0,
+      nowSec: 1010,
+      publicUrl: "https://ww.example",
+    });
+    expect(send.mock.calls[0][0]).toBe(
+      "💰 🏆 🟢买入 <b>$33,000</b> · Yes @ 55¢\n<b>Market</b>\n\n" +
+        "🏆 聪明钱 82分 · 胜率68% · 盈$1.2M\n\n" +
+        "🏟 赛前 3 分钟 · 开赛 01-01 00:20 UTC\n" +
+        "占24h量 8.3% · 流动性 $50K\n\n" +
+        '🔗 <a href="https://ww.example/market/0xgame">🎯 信号卡</a> · ' +
+        '<a href="https://ww.example/wallet/0xwallet">0xWALL…LLET</a> · ' +
+        '<a href="https://polymarket.com/event/nba-game">市场</a> · ' +
+        '<a href="https://polygonscan.com/tx/0xtx">tx</a>',
+    );
+  });
+});
+
+// A ledger row exactly as runAlertCycle writes it (type large, trade time as
+// created_at), for tests that need rows outside the cycle under test.
+function recordRow(db: ReturnType<typeof openDb>, t: Trade, createdAt: number) {
+  db.prepare(
+    "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('large', ?, ?, ?)",
+  ).run(dedupKey(t), JSON.stringify({ ...t, params: cond() }), createdAt);
+}
