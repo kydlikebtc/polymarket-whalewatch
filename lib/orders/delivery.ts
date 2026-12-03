@@ -8,7 +8,7 @@ import {
   formatOrderExit,
   formatOrderFold,
   formatOrderRoot,
-  isSingleFill,
+  isStaticRoot,
   renderedHash,
   type OrderChainView,
   type OrderMessageExtras,
@@ -37,7 +37,7 @@ import {
 //      已知的金额改回这条之前的值，事件改回空，下一轮引擎重新判定，要发就把它原地换成那一刻的
 //      累计（lib/orders/follow.ts），只发一条。撤退、清仓瞬时失败：改回空，下一轮重发。
 // 2. 定稿编辑。final 事件把根消息改成「已收单」，每轮最多 5 条；没轮到的留到下一轮，收单 30 分钟
-//    后还没改成就放弃（记 failed）。单笔合单的消息和逐笔提醒一样，没有变化，不编辑。
+//    后还没改成就放弃（记 failed）。定型的根消息（单笔、买入链上没有卖出）和逐笔提醒一样，不编辑。
 // 3. 进行中的编辑。链的版本号比消息上的新、又没有待办的定稿时，改一次，每轮最多 5 条，同一条
 //    消息两次编辑（或者发出后第一次编辑）至少隔 editMinGapSec。没轮到的不补，下一次变化或收单时
 //    自然会被覆盖。
@@ -306,8 +306,8 @@ export class OrderDelivery {
   ): Promise<{ called: boolean; transient: boolean }> {
     const behind = msgs.filter((m) => m.renderedRev < v.rev);
     if (behind.length === 0) return { called: false, transient: false };
-    // 单笔合单的消息和逐笔提醒逐字相同，之后也不编辑。
-    if (isSingleFill(v)) {
+    // 定型的根消息（单笔、买入链上没有卖出）和逐笔提醒逐字相同，之后不编辑。
+    if (isStaticRoot(v)) {
       this.markRendered(
         behind.map((m) => m.id),
         v.rev,
@@ -800,7 +800,7 @@ export class OrderDelivery {
         continue;
       }
       const behind = msgs.some((m) => m.renderedRev < v.rev);
-      if (behind && !isSingleFill(v) && used >= this.budgets.finals) {
+      if (behind && !isStaticRoot(v) && used >= this.budgets.finals) {
         pending.add(rootId);
         continue;
       }

@@ -157,9 +157,23 @@ export interface OrderMessageExtras {
   minUsd: number;
 }
 
-/** 单笔合单：链上只有一张合单、一笔成交。它的消息和逐笔路径的大额提醒逐字相同，之后也不编辑。 */
+/**
+ * 单笔合单：链上只有一张合单、一笔成交（买入链上的卖出合单不算）。它的消息和逐笔路径的大额提醒逐字
+ * 相同；买入链上没有卖出时之后也不编辑（isStaticRoot）。
+ */
 export const isSingleFill = (v: OrderChainView): boolean =>
   v.orders === 1 && v.fills === 1;
+
+/** 根消息上「已卖出 57%」那一行：只对买入链，没有卖出是 null。 */
+export const rootSoldText = (v: OrderChainView): string | null =>
+  v.side === "SELL" ? null : soldShareText(v.exitShares, v.shares);
+
+/**
+ * 根消息定型、之后不编辑：单笔合单，买入链上也没有卖出。单笔的买入链卖出以后，根消息多一行「已卖出
+ * 57%」（S12），和多笔的一样照常编辑。
+ */
+export const isStaticRoot = (v: OrderChainView): boolean =>
+  isSingleFill(v) && rootSoldText(v) == null;
 
 /**
  * 卖出占买入份额的比例那句：「已卖出 57%」，超过买入份额写「已全部卖出」；没有卖出是 null。百分比
@@ -253,7 +267,9 @@ export function formatOrderRoot(
   x: OrderMessageExtras,
 ): string {
   const t = firstFillTrade(v);
+  const sold = rootSoldText(v);
   if (isSingleFill(v) && !v.flip) {
+    // 卖出以后语境段末尾多一行「已卖出 57%」，和多笔的根消息同一个位置。
     return formatLargeTradeAlert(t, x.smart, x.ctx, {
       publicUrl: x.publicUrl,
       recordLine: x.recordLine,
@@ -261,6 +277,7 @@ export function formatOrderRoot(
       lagSec: x.lagSec,
       walletRecord: x.walletRecord,
       walletAgeDays: x.walletAgeDays,
+      burstNote: sold ?? undefined,
     });
   }
 
@@ -313,7 +330,6 @@ export function formatOrderRoot(
   if (phaseLine) context.push(phaseLine);
   const ctxLine = formatMarketCtxLine(x.ctx);
   if (ctxLine) context.push(ctxLine);
-  const sold = sell ? null : soldShareText(v.exitShares, v.shares);
   if (sold) context.push(sold);
   if (context.length > 0) blocks.push(context.join("\n"));
 

@@ -52,7 +52,8 @@ import {
 // 还开着的合单收单，原因记 switch。
 //
 // 跟进（S12）：买入链上同一代币的卖出（不看提醒条件的方向和价格区间，抓取下限以上都算）挂到链上，
-// 记成卖出合单；同一市场对立结果上的买入照常走候选会话，触发时成为新链的根，用 flip_of 指回旧链。
+// 记成卖出合单；卖出到的时候买入还在候选会话里的（同一轮里先买后卖，或者买入在等锚点），等第 3 步
+// 触发之后再挂。同一市场对立结果上的买入照常走候选会话，触发时成为新链的根，用 flip_of 指回旧链。
 // 第 3 步之后判跟进（./follow.ts）：这一轮有新成交、新锚点的链，和压着加码的链，按规则写加码、
 // 撤退、清仓；第 4 步收单之后，刚收了单的链再判一次（压着的加码在收单时补发）。清仓的链结束，
 // 之后同一钱包再买按新的根处理。
@@ -468,16 +469,39 @@ export class OrderEngine {
       });
     };
 
-    // 买入链上的卖出不看提醒条件的方向和价格区间：同一钱包同一代币有活跃的买入链、抓取下限以上就吃。
-    const exitCandidate = (t: Trade) =>
-      t.side === "SELL" &&
-      notionalUsd(t) >= floorUsd &&
-      this.chains.has(
-        orderKey({ wallet: t.proxyWallet, asset: t.asset, side: "BUY" }),
-      );
-
     // 1. 吃进成交。
     const anchorKeys = new Set(this.anchors.keys());
+    const buyKey = (wallet: string, asset: string) =>
+      orderKey({ wallet, asset, side: "BUY" });
+    // 这一批里能进合单的买入（这一轮可能触发成链）。
+    const batchBuys = new Set<string>();
+    for (const t of input.trades) {
+      if (
+        t.side === "BUY" &&
+        t.timestamp >= horizon &&
+        (anchorKeys.has(dedupKey(t)) || eligible(t))
+      ) {
+        batchBuys.add(buyKey(t.proxyWallet, t.asset));
+      }
+    }
+    // 买入链上的卖出不看提醒条件的方向和价格区间：同一钱包同一代币有活跃的买入链（或者买入还在
+    // 候选会话里、这一批里有，这一轮可能触发）、抓取下限以上就吃。
+    const exitCandidate = (t: Trade) => {
+      if (t.side !== "SELL" || notionalUsd(t) < floorUsd) return false;
+      const k = buyKey(t.proxyWallet, t.asset);
+      return this.chains.has(k) || this.candidates.has(k) || batchBuys.has(k);
+    };
+    // 卖出到的时候同一钱包同一代币还没有活跃的买入链、买入在候选会话里：先放一边，第 3 步触发之后
+    // 再挂。路由按成交时间先后，卖出早于这一批里的买入时还没有候选会话，不算这条链的卖出。
+    const waiting: EngineFill[] = [];
+    const waitsForBuy = (f: EngineFill) => {
+      if (f.side !== "SELL" || f.ts < liveStart || f.usd < floorUsd) {
+        return false;
+      }
+      const k = buyKey(f.wallet, f.asset);
+      const chain = this.chains.get(k);
+      return !(chain && chain.trackingUntil > nowSec) && this.candidates.has(k);
+    };
     let fresh: EngineFill[] = [];
     /** 只因为能挂到买入链上才吃进来的卖出（挂不上就丢掉）。 */
     const exitOnly = new Set<string>();
@@ -503,7 +527,8 @@ export class OrderEngine {
       fresh.sort((a, b) => a.ts - b.ts);
       for (const f of fresh) {
         if (f.anchored) this.anchors.delete(f.key);
-        route(f, !exitOnly.has(f.key));
+        if (waitsForBuy(f)) waiting.push(f);
+        else route(f, !exitOnly.has(f.key));
       }
       out.ingested = fresh.length;
     }
@@ -537,7 +562,9 @@ export class OrderEngine {
 
     // 3. 触发。提醒条件整个关掉时不触发（逐笔规则这时也不认可任何成交）。
     const startTs = this.startTs;
-    for (const [k, list] of conditions.enabled ? this.candidates : []) {
+    const trigger = async (k: string) => {
+      const list = this.candidates.get(k);
+      if (!list) return;
       for (const s of [...list]) {
         if (s.lastTs < startTs) continue;
         let smallOnly = false;
@@ -551,6 +578,20 @@ export class OrderEngine {
         }
       }
       if (list.length === 0) this.candidates.delete(k);
+    };
+    if (conditions.enabled) {
+      for (const k of [...this.candidates.keys()]) await trigger(k);
+    }
+    // 等买入触发的卖出：挂得上就挂。挂不上的照常路由，能进合单的进候选会话、当轮再判一次触发（和
+    // 没等过一样，不晚一轮）；只为挂链才吃进来的丢掉。
+    const again = new Set<string>();
+    for (const f of waiting) {
+      if (exitTo(f) || exitOnly.has(f.key)) continue;
+      route(f);
+      again.add(orderKey(f));
+    }
+    if (conditions.enabled) {
+      for (const k of again) await trigger(k);
     }
 
     // 跟进：这一轮有新成交、新锚点的链，和压着加码的链（到没到点每轮都要再判）。

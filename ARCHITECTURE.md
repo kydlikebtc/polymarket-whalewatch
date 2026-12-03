@@ -328,8 +328,9 @@ in rounds that did not push (written before each per-fill round, `markPushAlertI
 claims the new `open` events, sends each to every Telegram target that takes large alerts now (`makeOrderSender`;
 messages on paused or unsubscribed targets are left out of edits),
 records the message ids in `order_messages` and edits the messages in place as the chain changes and when it closes.
-`format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited, more fills
-show total, average price, fills, duration and state. Sends and edits share one limiter (3.2 seconds between any
+`format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited unless its buy
+chain sells (it then gains the 「已卖出 N%」 line, `isStaticRoot`), more fills show total, average price, fills,
+duration and state. Sends and edits share one limiter (3.2 seconds between any
 two calls, across rounds); a round sends at most 15 opens and folds the rest into one summary, then makes at most 5
 closing and 5 in-progress edits. `view.ts` loads a chain and the extras its message needs, live for Telegram and
 from caches only for Discord. `discord.ts` does the Discord side: `discordEvents.ts` emits the live `open` events
@@ -341,7 +342,8 @@ per-fill rule's 30-minute cooldown: an `add` event when the chain's same-side to
 `known_usd`, what readers were last told (the first add at once, later ones at least `followMinGapSec` after the last
 notice, a held one firing when due or when the chain's orders all close, at the total of that moment); an `exit` event
 on a buy chain once the shares sold reach 50% (撤退) or 90% (清仓, which ends the chain as `closed_out`) of the shares
-bought, the sells joining the chain as `exit` orders that grow `exit_usd` and `exit_shares`; and `flip`, the first
+bought, the sells joining the chain as `exit` orders that grow `exit_usd` and `exit_shares` (a sell caught while the
+wallet's buy of that token is still a candidate session waits for the round's trigger step); and `flip`, the first
 event `store.ts` writes for a chain opened on the other outcome while the wallet's buy chain on that market is active,
 the two linked by `flip_of` and `flip_root_id`. Each chain is decided in one immediate transaction, `known_usd` moving
 only from the value read; in live mode an unsent add is redecided against what readers knew before it and refreshed in

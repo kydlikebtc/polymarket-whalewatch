@@ -21,7 +21,7 @@ import {
 } from "../discordMessages";
 import { getSmartTags } from "../smartWallets";
 import { getOrderEngineConfig } from "./config";
-import { isSingleFill, renderedHash } from "./format";
+import { isStaticRoot, renderedHash } from "./format";
 import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
 
 // 合单消息在 Discord 频道路由里的样子（拆单聚合 S11）。合单推送开着时：
@@ -33,7 +33,8 @@ import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
 // - 投递时渲染：内容按链此刻的样子生成（只读库和缓存，不调上游），有延迟的路由拿到的是投递时的
 //   数字。投递成功后把消息编号登记进 order_messages（outlet = discord）。
 // - 编辑：投递循环每轮多做一步，链最近 30 分钟里有变化、消息上的版本落后的，原地改。有延迟的路由
-//   不改（投递时的数字就是它该看到的，编辑会把实时的数字带进延迟频道）。单笔合单不改。
+//   不改（投递时的数字就是它该看到的，编辑会把实时的数字带进延迟频道）。单笔合单不改，买入链卖出
+//   以后除外（标题下多一行「已卖出 57%」）。
 // - 跟进（S12）：反手链的首发（flip）回复在旧链在本频道的根消息下面。加码、撤退、清仓（add、
 //   exit）按频道看：这条链在本频道还没有根消息（首发没过这条路由的最小金额，链长大以后才过）时，
 //   发一张链此刻的全貌，登记成根消息，之后照常编辑；有根消息时发成它的回复，内容是事件那一刻的
@@ -125,8 +126,8 @@ export interface RenderedOrderDiscord {
   rev: number;
   /** 正文的哈希（编辑时比对，没变就不调接口）。 */
   hash: string;
-  /** 只有一笔成交：之后不编辑。 */
-  single: boolean;
+  /** 根消息定型（单笔、买入链上没有卖出）：之后不编辑。 */
+  frozen: boolean;
 }
 
 /**
@@ -150,7 +151,7 @@ export function renderOrderDiscord(
     content,
     rev: v.rev,
     hash: renderedHash(content),
-    single: isSingleFill(v),
+    frozen: isStaticRoot(v),
   };
 }
 
@@ -445,7 +446,7 @@ export async function processDiscordOrderEdits(
         url: marketUrl(r.condition_id),
       },
     });
-    if (!out || out.single || out.hash === r.rendered_hash) {
+    if (!out || out.frozen || out.hash === r.rendered_hash) {
       skipTo.run(out?.rev ?? r.chain_rev, r.id);
       continue;
     }

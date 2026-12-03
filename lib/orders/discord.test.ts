@@ -626,6 +626,28 @@ describe("跟进（S12）在 Discord 里", () => {
     fill({ n: 3, ts: T + 120, usd: 40_000, price: 0.4, other: true }),
   ];
 
+  it("单笔的买入链卖出过半：根消息改成多一行「已卖出 57%」，其余和首发逐字相同", async () => {
+    target();
+    pushOn(A0 - 100);
+    const run = engineRunner({ push: "on" }, feed.slice(0, 2));
+    const api = discordApi();
+    await run(T + 6);
+    await cycle(api, T + 7);
+    const first = content(api.posts()[0]);
+    await run(T + 66);
+    await cycle(api, T + 67);
+    await cycle(api, T + 90);
+    expect(api.posts()).toHaveLength(2);
+    expect(api.patches()).toHaveLength(1);
+    const edited = content(api.patches()[0]);
+    expect(edited.split("\n").slice(0, 3)).toEqual([
+      "🐳 **买入 $50K · Yes @ 50¢**",
+      "**Market 71**",
+      "已卖出 57%",
+    ]);
+    expect(edited.replace("\n已卖出 57%", "")).toBe(first);
+  });
+
   it("撤退回复在根消息下面；反手链的根消息回复在旧链的根消息下面，之后各自编辑", async () => {
     target();
     pushOn(A0 - 100);

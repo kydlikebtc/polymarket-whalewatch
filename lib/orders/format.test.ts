@@ -16,6 +16,7 @@ import {
   formatOrderFold,
   formatOrderRoot,
   isSingleFill,
+  isStaticRoot,
   ORDER_TITLE_MAX,
   orderDurText,
   orderStateLine,
@@ -476,6 +477,31 @@ describe("formatOrderRoot · 跟进", () => {
     const v = view({ exitShares: 129_765.64, exitUsd: 80_000 });
     const html = formatOrderRoot(v, extras(v));
     expect(html).toContain(`${NL}已卖出 50%`);
+  });
+  it("单笔的买入链卖出以后：仍是大额提醒的样子，语境段末尾多一行「已卖出 57%」，之后照常编辑", () => {
+    const single = view({ fillList: [fill(100_000, 0.5)] });
+    expect(isStaticRoot(single)).toBe(true);
+    const v = { ...single, exitShares: 57_000, exitUsd: 34_200 };
+    expect(isSingleFill(v)).toBe(true);
+    expect(isStaticRoot(v)).toBe(false);
+    const x = extras(v, { publicUrl: "https://ww.example" });
+    const html = formatOrderRoot(v, x);
+    expect(html).toBe(
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        publicUrl: x.publicUrl,
+        ret: x.ret,
+        walletRecord: x.walletRecord,
+        burstNote: "已卖出 57%",
+      }),
+    );
+    // 和多笔的根消息同一个位置：语境段的最后一行，后面是链接段。
+    expect(html).toContain(`${NL}已卖出 57%${NL}${NL}🔗`);
+    expect(html.replace(`${NL}已卖出 57%`, "")).toBe(
+      formatOrderRoot(single, x),
+    );
+    // 卖出链没有「已卖出」这一行，单笔的照旧定型。
+    const sell = { ...v, side: "SELL" as const };
+    expect(isStaticRoot(sell)).toBe(true);
   });
   it("反手链：「🟢反手买入」，状态行之后一行旧链的样子；单笔也用这个样子（写成交价）", () => {
     const flip = {

@@ -781,6 +781,55 @@ describe("P10 验收 4 · 撤退和清仓", () => {
   });
 });
 
+describe("P10 验收 4 · 单笔的买入链", () => {
+  it("卖出过半、到九成时根消息同样改，多一行「已卖出 N%」，其余和首发一样；没卖之前不改", async () => {
+    const T = 1_800_950_000;
+    const W = 54;
+    const feed = [
+      trade({ n: 11, wallet: W, ts: T, usd: 50_000 }),
+      trade({
+        n: 12,
+        wallet: W,
+        ts: T + 60,
+        usd: 34_200,
+        price: 0.6,
+        side: "SELL",
+      }),
+      trade({
+        n: 13,
+        wallet: W,
+        ts: T + 120,
+        usd: 18_700,
+        price: 0.55,
+        side: "SELL",
+      }),
+    ];
+    const h = harness(T - 10);
+    await h.run(feed, T - 10, T + 50);
+    expect(h.sends()).toHaveLength(1);
+    const first = h.sends()[0].text;
+    expect(first.split("\n")[0]).toBe("🐳 🟢买入 <b>$50,000</b> · Yes @ 50¢");
+    // 单笔、没有卖出：和大额提醒逐字相同，收了单也不改。
+    expect(h.edits()).toHaveLength(0);
+
+    await h.run(feed, T + 54, T + 110);
+    expect(h.sends().map((s) => s.replyTo)).toEqual([undefined, 500]);
+    expect(h.edits()).toHaveLength(1);
+    const e1 = h.edits()[0];
+    expect(e1.messageId).toBe(500);
+    expect(e1.text).toContain("\n已卖出 57%\n\n🔗");
+    expect(e1.text.replace(/\n+已卖出 57%/, "")).toBe(first);
+
+    await h.run(feed, T + 114, T + 200);
+    expect(h.sends().map((s) => s.replyTo)).toEqual([undefined, 500, 500]);
+    expect(h.edits()).toHaveLength(2);
+    const e2 = h.edits()[1];
+    expect(e2.messageId).toBe(500);
+    expect(e2.text.replace(/\n+已卖出 91%/, "")).toBe(first);
+    expect(chainRow(h.db, 1)).toMatchObject({ ended_reason: "closed_out" });
+  });
+});
+
 describe("P10 验收 5 · 反手", () => {
   it("买入链活跃时在对立结果上触发新合单：新根消息回复在旧根消息下面，两条链互相指向", async () => {
     const T = 1_801_000_000;

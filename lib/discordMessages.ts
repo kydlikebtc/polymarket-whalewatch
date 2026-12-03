@@ -4,7 +4,7 @@ import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
 import { WHALE_TIER_USD } from "./alert";
-import { exitHeadText, flipPrevLine, isSingleFill, orderStateLine, sinceFirstText, soldShareText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
+import { exitHeadText, flipPrevLine, isSingleFill, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -85,6 +85,8 @@ export function composeDiscordAlert(p: Payload, opts: {
   wallets: string[];
   /** 体育相位(U13),按告警入库时刻(ctx.emittedAt)判;没有就不出那一行。 */
   gamePhase?: GamePhaseFact | null;
+  /** 只对 large:标题下面多一行(单笔合单的买入链卖出以后的「已卖出 57%」)。 */
+  note?: string | null;
 }, ctx: DiscordMessageContext): string {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
@@ -94,7 +96,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
     const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -222,16 +224,18 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
  * 「拆单买入」；之后是体育相位、市场语境、钱包，和大额提醒一样。大额提醒没有回报行、资质段和
  * 「成交于」，这里也不写。投递时按链此刻的样子渲染，之后原地编辑。
  *
- * 跟进（S12）：买入链上有卖出时状态行后面多一行「已卖出 57%」；反手链第 1 行写「反手买入」（单笔
- * 也是，写「@ 成交价」），状态行后面一行「此前买入 Suns $211.1K，已卖出 57%」。
+ * 跟进（S12）：买入链上有卖出时状态行后面多一行「已卖出 57%」（单笔的仍是大额提醒的样子，这一行在
+ * 标题下面）；反手链第 1 行写「反手买入」（单笔也是，写「@ 成交价」），状态行后面一行「此前买入 Suns
+ * $211.1K，已卖出 57%」。
  */
 export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
   const smart = x.smart != null;
   const single = isSingleFill(v);
+  const sold = rootSoldText(v);
   if (single && !v.flip) {
     return composeDiscordAlert(
       { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
-      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note: sold },
       { ...ctx, emittedAt: v.first.ts },
     );
   }
@@ -245,7 +249,6 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
   const lines = [`${icon} **${head}**`, title(v.title)];
   if (!single) lines.push(text(orderStateLine(v, x.minUsd, n => money(n) ?? ""), 240));
   if (v.flip) lines.push(text(flipPrevLine(v.flip, n => money(n) ?? "", s => s), 240));
-  const sold = sell ? null : soldShareText(v.exitShares, v.shares);
   if (sold) lines.push(sold);
   // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
   return finish([lines.join("\n"), phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);

@@ -52,7 +52,9 @@ and the shadow events now include the follow-ups a live run would send.
   total of that moment. An `exit` event on a buy chain when the shares sold of the same token reach 50% of the shares
   bought (撤退) or 90% (清仓; a round that jumps past 90% sends only 清仓). 清仓 ends the chain (`closed_out`) and closes its
   open orders, so a later buy by the wallet opens a new chain. Sells on an active buy chain join it as orders with the
-  role `exit` and grow `exit_usd` and `exit_shares`, not its buy total. A `flip` event is the first event of a chain
+  role `exit` and grow `exit_usd` and `exit_shares`, not its buy total; a sell caught while the wallet's buy of that
+  token still sits in a candidate session (the same round, or waiting for its anchor) waits for the round's trigger
+  step and joins the chain it opens, or else is routed as before in that same round. A `flip` event is the first event of a chain
   opened on the other outcome of a market where the wallet's buy chain is still active (`flip_of` on the order,
   `flip_root_id` and `flip_asset` on the old chain). Each chain is decided in one immediate transaction and
   `known_usd` moves only from the value read, so two engine processes on one database write one event. Shadow and live
@@ -70,7 +72,8 @@ and the shadow events now include the follow-ups a live run would send.
   exit failure is retried; a permanent failure is recorded. Copy: 「🐳 🟢加码 +$152,640 · 累计 $211,140」 over 「第 3 次出手 ·
   距首次提醒 26 分钟」 and the return line; 「🔴撤退 · 已卖出 $34,200，约占买入份额的 57%」 with the sell and buy average prices, 「🔴清仓 …」 from
   90%; 「💰 🟢反手买入 $40,000 · No @ 40¢」 with 「此前买入 Yes $50,000」. A buy chain's root gains an 「已卖出 N%」 line once it has
-  sold (an edit).
+  sold (an edit), an order of one fill too: it keeps the per-fill alert's text and adds the line at the end of the
+  context block, where a longer order has it (`isStaticRoot`: only a one-fill root with no sells is never edited).
 - **Discord (`lib/orders/discord.ts`, `lib/discordDelivery.ts`, `lib/discordMessages.ts`).** Channel routes take the
   live `add`, `exit` and `flip` events too (key `order:<root>:<kind>:<seq>`, the route minimum against the chain total
   when the event happened). Per channel: a flip replies to the old chain's root in that channel; an add or exit with

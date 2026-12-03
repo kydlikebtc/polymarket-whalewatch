@@ -90,7 +90,11 @@ const trade = (o: {
   };
 };
 
-function engineRun(startTs: number, config: Partial<OrderEngineConfig> = {}) {
+function engineRun(
+  startTs: number,
+  config: Partial<OrderEngineConfig> = {},
+  conditions = DEFAULT_CONDITIONS,
+) {
   const db = openDb(":memory:");
   const engine = new OrderEngine({ db });
   engine.start(startTs, DEFAULT_ORDER_ENGINE.maxSpanSec, startTs);
@@ -103,7 +107,7 @@ function engineRun(startTs: number, config: Partial<OrderEngineConfig> = {}) {
       await runAlertCycle({
         db,
         fetchTrades: async () => [...trades],
-        conditions: DEFAULT_CONDITIONS,
+        conditions,
         getAges: async () => ({}),
         minTimestamp: startTs,
         nowSec: now,
@@ -111,7 +115,7 @@ function engineRun(startTs: number, config: Partial<OrderEngineConfig> = {}) {
       });
       await engine.runRound({
         trades,
-        conditions: DEFAULT_CONDITIONS,
+        conditions,
         config: cfg,
         nowSec: now,
       });
@@ -244,6 +248,86 @@ describe("引擎 · 买入链上的卖出", () => {
     );
     expect(db.prepare("SELECT role, side FROM orders").all()).toEqual([
       { role: "root", side: "SELL" },
+    ]);
+    expect(events(db, "exit")).toHaveLength(0);
+  });
+});
+
+describe("引擎 · 同一轮里先买后卖", () => {
+  // 买入 $50,000（100,000 份），隔 1 秒卖出 57,000 份：成交流晚 5 秒、4 秒一轮，两笔在同一轮里
+  // 抓到；买入的链要到这一轮的触发那一步才有。
+  const T = 1_802_300_000;
+  const pair = (wallet: number, n: number, buyUsd = 50_000) => [
+    trade({ n, wallet, ts: T, usd: buyUsd }),
+    trade({
+      n: n + 1,
+      wallet,
+      ts: T + 1,
+      usd: 34_200,
+      price: 0.6,
+      side: "SELL",
+    }),
+  ];
+  const BUY_ONLY = { ...DEFAULT_CONDITIONS, side: "BUY" as const };
+  const roles = (db: DB) =>
+    db.prepare("SELECT role, side, fired_at FROM orders ORDER BY id").all();
+
+  it("卖出按提醒条件也够格（逐笔规则认可了它）：挂成买入链上的卖出、写撤退，不另开一条卖出链", async () => {
+    const { db, run } = engineRun(T - 10);
+    await run(pair(65, 41), T - 10, T + 30);
+    expect(roles(db)).toEqual([
+      { role: "root", side: "BUY", fired_at: T + 6 },
+      { role: "exit", side: "SELL", fired_at: T + 6 },
+    ]);
+    expect(events(db).map((e) => e.kind)).toEqual(["open", "exit"]);
+    expect(chain(db, events(db, "open")[0].root_id)).toMatchObject({
+      exit_shares: 57_000,
+      exit_level: 50,
+    });
+  });
+
+  it("卖出不在提醒条件里（只看买入）：同样挂上", async () => {
+    const { db, run } = engineRun(T - 10, {}, BUY_ONLY);
+    await run(pair(66, 43), T - 10, T + 30);
+    expect(roles(db)).toEqual([
+      { role: "root", side: "BUY", fired_at: T + 6 },
+      { role: "exit", side: "SELL", fired_at: T + 6 },
+    ]);
+    expect(events(db).map((e) => e.kind)).toEqual(["open", "exit"]);
+  });
+
+  it("买入这一轮没触发：够格的卖出当轮照常成一条卖出链（不晚一轮），只为挂链吃进来的丢掉", async () => {
+    // 买入 $5,000：低于门槛、没有锚点，也凑不够全小单。
+    const a = engineRun(T - 10);
+    await a.run(pair(67, 45, 5_000), T - 10, T + 30);
+    expect(roles(a.db)).toEqual([
+      { role: "root", side: "SELL", fired_at: T + 6 },
+    ]);
+    const b = engineRun(T - 10, {}, BUY_ONLY);
+    await b.run(pair(68, 47, 5_000), T - 10, T + 30);
+    expect(roles(b.db)).toEqual([]);
+  });
+
+  it("卖出早于买入：不算这条链的卖出", async () => {
+    const { db, run } = engineRun(T - 10);
+    await run(
+      [
+        trade({
+          n: 49,
+          wallet: 69,
+          ts: T,
+          usd: 34_200,
+          price: 0.6,
+          side: "SELL",
+        }),
+        trade({ n: 50, wallet: 69, ts: T + 1, usd: 50_000 }),
+      ],
+      T - 10,
+      T + 30,
+    );
+    expect(roles(db)).toEqual([
+      { role: "root", side: "SELL", fired_at: T + 6 },
+      { role: "root", side: "BUY", fired_at: T + 6 },
     ]);
     expect(events(db, "exit")).toHaveLength(0);
   });
