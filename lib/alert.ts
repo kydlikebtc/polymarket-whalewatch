@@ -318,8 +318,9 @@ export function formatLargeTradeAlert(
 }
 
 // 🔗 links block shared by the large-trade push and the 加码 push: signal card
-// (public deployment only), wallet, market, tx of the given fill.
-function linksLine(t: Trade, publicUrl?: string): string {
+// (public deployment only), wallet, market, tx of the given fill. The order
+// messages (拆单聚合 S11) use it too, with the chain's first fill.
+export function linksLine(t: Trade, publicUrl?: string): string {
   const walletHref = publicUrl
     ? `${publicUrl}/wallet/${urlSeg(t.proxyWallet.toLowerCase())}`
     : `https://polymarket.com/profile/${urlSeg(t.proxyWallet)}`;

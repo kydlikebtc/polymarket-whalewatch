@@ -3,9 +3,17 @@ import { openDb } from "../db";
 import {
   DEFAULT_ORDER_ENGINE,
   getOrderEngineConfig,
+  inRanges,
+  markPushAlertIds,
   normalizeOrderEngineConfig,
   ORDER_ENGINE_KEY,
+  ORDER_PUSH_ALERT_IDS_KEY,
+  ORDER_PUSH_PERIODS_KEY,
   orderFetchFloor,
+  orderPushLive,
+  pushSince,
+  readPushAlertIds,
+  readPushPeriods,
   setOrderEngineConfig,
 } from "./config";
 import { DEFAULT_TIERS_USD } from "./tiers";
@@ -158,5 +166,135 @@ describe("orderFetchFloor", () => {
     expect(orderFetchFloor(10_000, { enabled: false, floorUsd: 2_000 })).toBe(
       10_000,
     );
+  });
+});
+
+describe("合单推送的时段（S11）", () => {
+  const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+  const off = { ...DEFAULT_ORDER_ENGINE, push: "off" as const };
+
+  it("推送开着 = 引擎开着并且 push 是 on", () => {
+    expect(orderPushLive(on)).toBe(true);
+    expect(orderPushLive(off)).toBe(false);
+    expect(orderPushLive({ ...on, enabled: false })).toBe(false);
+  });
+
+  it("从关到开记一段的起点，从开到关收尾；关掉引擎也算推送关上", () => {
+    const db = openDb(":memory:");
+    expect(readPushPeriods(db)).toEqual([]);
+    setOrderEngineConfig(db, off, 1_000);
+    expect(readPushPeriods(db)).toEqual([]);
+    setOrderEngineConfig(db, on, 2_000);
+    expect(readPushPeriods(db)).toEqual([[2_000, null]]);
+    expect(pushSince(readPushPeriods(db))).toBe(2_000);
+    // 改别的配置项不动时段。
+    setOrderEngineConfig(db, { ...on, gapSec: 90 }, 2_500);
+    expect(readPushPeriods(db)).toEqual([[2_000, null]]);
+    setOrderEngineConfig(db, { ...on, gapSec: 90, enabled: false }, 3_000);
+    expect(readPushPeriods(db)).toEqual([[2_000, 3_000]]);
+    expect(pushSince(readPushPeriods(db))).toBeNull();
+    setOrderEngineConfig(db, on, 4_000);
+    setOrderEngineConfig(db, off, 5_000);
+    const periods = readPushPeriods(db);
+    expect(periods).toEqual([
+      [2_000, 3_000],
+      [4_000, 5_000],
+    ]);
+    expect(inRanges(periods, 1_999)).toBe(false);
+    expect(inRanges(periods, 2_000)).toBe(true);
+    expect(inRanges(periods, 2_999)).toBe(true);
+    expect(inRanges(periods, 3_000)).toBe(false);
+    expect(inRanges(periods, 4_500)).toBe(true);
+    expect(inRanges([[6_000, null]], 9_999_999)).toBe(true);
+  });
+
+  it("收尾超过 8 天的时段在下一次翻动时清掉；坏的一行当没有", () => {
+    const db = openDb(":memory:");
+    setOrderEngineConfig(db, on, 1_000);
+    setOrderEngineConfig(db, off, 2_000);
+    const later = 2_000 + 8 * 86_400 + 1;
+    setOrderEngineConfig(db, on, later);
+    expect(readPushPeriods(db)).toEqual([[later, null]]);
+    db.prepare("UPDATE config SET value = ? WHERE key = ?").run(
+      "not json",
+      ORDER_PUSH_PERIODS_KEY,
+    );
+    expect(readPushPeriods(db)).toEqual([]);
+    db.prepare("UPDATE config SET value = ? WHERE key = ?").run(
+      JSON.stringify([[1, 2], "x", [3], ["a", null], [5, null]]),
+      ORDER_PUSH_PERIODS_KEY,
+    );
+    expect(readPushPeriods(db)).toEqual([
+      [1, 2],
+      [5, null],
+    ]);
+  });
+});
+
+// 合单推送开着的那些轮里逐笔规则记下的提醒行：Discord 按这个分逐笔事件和合单事件，和 Telegram
+// 那一轮推没推是同一个判断。
+describe("合单推送那些轮的提醒编号", () => {
+  const NOW = 1_800_000_000;
+  const alert = (db: ReturnType<typeof openDb>, createdAt = NOW) =>
+    Number(
+      db
+        .prepare(
+          "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('large', ?, '{}', ?)",
+        )
+        .run(`k${Math.random()}`, createdAt).lastInsertRowid,
+    );
+
+  it("只在翻动时写：开一段从下一个要分配的编号起，收尾在下一个编号上", () => {
+    const db = openDb(":memory:");
+    markPushAlertIds(db, false, NOW);
+    expect(
+      db
+        .prepare("SELECT value FROM config WHERE key = ?")
+        .get(ORDER_PUSH_ALERT_IDS_KEY),
+    ).toBeUndefined();
+    alert(db);
+    const deleted = alert(db);
+    // 最后一行删了也不回退：编号是 AUTOINCREMENT 分配的。
+    db.prepare("DELETE FROM alerts WHERE id = ?").run(deleted);
+    markPushAlertIds(db, true, NOW);
+    expect(readPushAlertIds(db)).toEqual([[deleted + 1, null]]);
+    const a = alert(db);
+    const b = alert(db);
+    expect(a).toBe(deleted + 1);
+    markPushAlertIds(db, true, NOW + 4);
+    expect(readPushAlertIds(db)).toEqual([[deleted + 1, null]]);
+    markPushAlertIds(db, false, NOW + 8);
+    const c = alert(db);
+    const ranges = readPushAlertIds(db);
+    expect(ranges).toEqual([[deleted + 1, b + 1]]);
+    expect([deleted - 1, a, b, c].map((id) => inRanges(ranges, id))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    markPushAlertIds(db, false, NOW + 12);
+    markPushAlertIds(db, true, NOW + 16);
+    expect(readPushAlertIds(db)).toEqual([
+      [deleted + 1, b + 1],
+      [c + 1, null],
+    ]);
+  });
+
+  it("翻动时清掉 Discord 再也读不到的范围（编号都比 8 天内最早的提醒小）；坏的一行当没有", () => {
+    const db = openDb(":memory:");
+    markPushAlertIds(db, true, NOW);
+    alert(db, NOW);
+    markPushAlertIds(db, false, NOW);
+    expect(readPushAlertIds(db)).toEqual([[1, 2]]);
+    const later = NOW + 8 * 86_400 + 1;
+    const recent = alert(db, later);
+    markPushAlertIds(db, true, later);
+    expect(readPushAlertIds(db)).toEqual([[recent + 1, null]]);
+    db.prepare("UPDATE config SET value = ? WHERE key = ?").run(
+      "not json",
+      ORDER_PUSH_ALERT_IDS_KEY,
+    );
+    expect(readPushAlertIds(db)).toEqual([]);
   });
 });

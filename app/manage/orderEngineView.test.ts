@@ -67,6 +67,7 @@ const status = (over: Partial<OrderEngineStatus> = {}): OrderEngineStatus => ({
   nowSec: NOW,
   config: DEFAULT_ORDER_ENGINE,
   since: Date.parse("2026-12-03T06:20:00Z") / 1000,
+  pushSince: null,
   lastBeat: NOW - 3,
   live: { openOrders: 2, activeChains: 23 },
   days: [
@@ -143,6 +144,19 @@ describe("状态卡", () => {
     expect(engineHeadline(status({ since: null }))).toMatch(
       /^还没跑过第一轮。/,
     );
+    // 合单推送开着：不再写「影子运行」，写这一段从什么时候开着。
+    const live = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    expect(
+      engineHeadline(
+        status({
+          config: live,
+          pushSince: Date.parse("2026-12-09T02:00:00Z") / 1000,
+        }),
+      ),
+    ).toMatch(
+      /^合单推送开着，从 2026-12-09 02:00 UTC 起。今天（UTC）合了 26 张/,
+    );
+    expect(engineHeadline(status({ config: live }))).toMatch(/^合单推送开着。/);
     expect(
       engineHeadline(
         status({ config: { ...DEFAULT_ORDER_ENGINE, enabled: false } }),

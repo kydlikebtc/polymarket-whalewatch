@@ -4,6 +4,7 @@ import { openDb, type DB } from "./db";
 import {
   getTelegramHealth,
   TG_FAILURE_DIAG_THRESHOLD,
+  withSendHealth,
   wrapSendWithHealth,
 } from "./telegramHealth";
 
@@ -139,6 +140,29 @@ describe("wrapSendWithHealth", () => {
       wrapSendWithHealth(d, send, { nowSec: () => T0 })("b"),
     ).rejects.toThrow();
     expect(getTelegramHealth(d)!.consecutiveSendFailures).toBe(2);
+  });
+});
+
+describe("withSendHealth (合单推送的发送，拆单聚合 S11)", () => {
+  it("returns what the push returned, and keeps the same streak ledger", async () => {
+    const d = db();
+    const diag = vi.fn().mockResolvedValue(undefined);
+    const fail = () => Promise.reject(new Error("boom 502"));
+    for (let i = 0; i < TG_FAILURE_DIAG_THRESHOLD; i++) {
+      await expect(
+        withSendHealth(d, fail, diag, { nowSec: () => T0 }),
+      ).rejects.toThrow("boom 502");
+    }
+    // The diagnostic goes out through the given channel at the threshold.
+    expect(diag).toHaveBeenCalledTimes(1);
+    expect(getTelegramHealth(d)!.failing).toBe(true);
+    const ids = await withSendHealth(d, async () => [41, 42], diag, {
+      nowSec: () => T0 + 5,
+    });
+    expect(ids).toEqual([41, 42]);
+    const h = getTelegramHealth(d)!;
+    expect(h.consecutiveSendFailures).toBe(0);
+    expect(h.lastOkAt).toBe(T0 + 5);
   });
 });
 

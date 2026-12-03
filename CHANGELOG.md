@@ -38,6 +38,57 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order pushes: send once, then edit in place (合单推送：先发后改)
+
+Item P9 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S11). One new table and
+three new config keys. Off by default; while it stays off, no push, alert row, score or published number changes.
+
+- **The switch.** `push` in `order_engine` (`config`) is `off` by default and, for now, set only through
+  `POST /api/admin/order-engine`; the `/manage` switch with its confirmation comes with P10. Order pushes are live
+  while the engine is on and `push` is `on`. In the first round after that flips, the active chains of the other mode
+  end and their open orders close (reason `switch`), so later fills open chains in the new mode (`shadow` or
+  `live`) and the two rules never each push half. The times it was live are kept in `order_push_periods`
+  (`config`), and the 合单引擎 card says since when. Before each per-fill round, `order_push_alert_ids` (`config`)
+  notes whether that round pushes, as a range of `alerts` ids, so Discord splits exactly where Telegram does.
+- **Telegram (`lib/orders/delivery.ts`, `lib/orders/format.ts`).** While live, the per-fill rule gets no push
+  function: it still records every alert, so its cooldown and the ledger carry on, but it sends nothing. After the
+  engine's step, each round sends the new `open` events of live chains to every target subscribed to large alerts
+  (`makeOrderSender` in `lib/tgTargets.ts`: failures isolated per target as in `makeKindSender`, all failing throws),
+  records each message id in `order_messages`, and edits the message in place as fills join the chain
+  (`editMessageText`; edits notify nobody). An order of one fill reads exactly like the per-fill large alert and is
+  never edited; a longer one shows its total, average price, fills, duration and 进行中, and 已收单 after its
+  `final` event. The 「成交于 … 前」 line is on the send only. Only targets that take large alerts now (subscribed,
+  not paused, not deleted) are sent to or edited; with none, the round does nothing and the events wait (opens
+  still go out within their 30 minutes once a target is back), and a resumed target's message catches up with the
+  chain while it is followed.
+- **One limiter, three budgets.** Sends and edits share one limiter: at least 3.2 seconds between any two Telegram
+  calls, across rounds too (a fan-out to several targets is one action, as for per-fill pushes). Each round sends at
+  most 15 opens, marking the rest `folded` in one 「📦 本轮另有 N 张合单」 summary; then makes at most 5 closing edits
+  (the rest wait for the next round, given up 30 minutes after the close); then at most 5 in-progress edits, the
+  same message at most every `editMinGapSec` (10 seconds), not carried over.
+- **Failures.** An open is claimed before it is sent. A transient failure puts the claim back and ends the round's
+  sends, so the next round sends it again and only one goes out; a permanent one marks the event `failed` and keeps
+  the order. 「message is not modified」 counts as done; a message that is gone or can no longer be edited is marked
+  `dead` and left alone. An open whose chain's last fill is more than 30 minutes old is given up as `failed` (the
+  per-fill path never backfills further either). With all-small pushes off, an all-small root waits as `held` and
+  goes out as the opening message when a recorded fill joins its chain.
+- **Discord (`lib/orders/discord.ts`).** `listDiscordEvents` no longer emits the per-fill large and smart rows
+  recorded in rounds that did not push them (ids in `order_push_alert_ids`), not by fill time: fills arrive 3 to 9
+  seconds late, so a flip would otherwise lose a Discord alert or send it twice. It lists the live `open` events
+  instead (kind `large`, key `order:<root>:open:0`, a route's minimum compared with the chain total when the event
+  happened). Events queued before keep going out as they were. The copy follows the Discord large alert: an order
+  of one fill reads exactly like it; more fills put the total and average price on the first line (K/M amounts),
+  add a state line under the market title, and use 🧩 and 「拆单买入」 when every fill is small; no return line,
+  wallet record or 「成交于」, as the Discord large alert has none. Content is rendered at delivery from the chain as
+  it stands, from the database and caches only, and the message id goes into `order_messages`. The delivery loop then edits the messages of chains
+  that changed in the last 30 minutes (at most 5 a cycle; 404 and 403 mark the row `dead`, 429 waits as deliveries
+  do). Delayed routes are never edited: they keep the numbers they were delivered with. `sendDiscordMessage` can
+  send a reply (`message_reference`, `fail_if_not_exists: false`) for P10's follow-ups.
+- **Retention.** `order_messages` keeps 30 days, pruned once a UTC day in the alert loop's prune slot.
+- Rollback: `POST /api/admin/order-engine` with `{"push":"off"}`. Per-fill pushes resume in the next round and live
+  chains end with the reason `switch`; opens already written still go out within their 30 minutes, and the closing
+  edits run as usual.
+
 ### 2026-12-03 — The order engine, running in shadow (合单引擎影子运行)
 
 Item P8 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S10). Five new tables,

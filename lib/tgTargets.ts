@@ -34,7 +34,14 @@
 // 让「不小心渲染到前端」在类型层就不可能。
 import { z } from "zod";
 import type { DB } from "./db";
-import { sendMessage, type TgCreds } from "./telegram";
+import {
+  editMessageText,
+  isPermanentSendError,
+  sendMessage,
+  sendMessageWithId,
+  type TgCreds,
+  type TgEditOutcome,
+} from "./telegram";
 import { isDeliverable } from "./users";
 
 export type TgKind =
@@ -556,5 +563,159 @@ export function makeKindSender(
     }
     // 全部失败才抛:保住上游 claim 回滚重试的语义(见函数头第 3 条)。
     if (ok === 0 && errors.length > 0) throw errors[0];
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 合单推送（拆单聚合 S11）：一条跟进链在每个目标里一条根消息，发出去拿回编号，之后原地编辑。
+// 面向订阅了 large 的全部目标，和逐笔大额提醒同一批读者。
+
+/** 一个目标在 order_messages 里的键。 */
+export const orderTargetKey = (targetId: number): string => `tg:${targetId}`;
+
+/** 发出去的一条：哪个目标、哪个对话、消息编号（接口没给编号时是 null，以后编辑不了）。 */
+export interface OrderPosted {
+  targetKey: string;
+  targetId: number;
+  chatId: string;
+  messageId: number | null;
+}
+
+/** 已登记的一条消息（order_messages 的一行）。 */
+export interface OrderMessageRef {
+  id: number;
+  targetKey: string;
+  chatId: string;
+  messageId: string;
+}
+
+/**
+ * 一条消息这次编辑的结果。ok、unchanged 是读者看到的已经是这份内容；gone 是消息不在了或者编辑
+ * 不了，登记行已经标成 dead；failed 是瞬时失败，下一轮按最新状态再编辑；skipped 是目标暂停了、
+ * 删了或者不再订阅大额，这次不碰它。
+ */
+export type OrderEditOutcome = TgEditOutcome | "failed" | "skipped";
+
+export interface OrderSender {
+  /**
+   * 现在收合单推送的目标键（订阅了大额、没暂停、没删的）。投递每轮读一次，只挑这些目标的消息去
+   * 改：别的目标的消息编辑了也是 skipped，不该占限速器的位置。
+   */
+  activeKeys(): string[];
+  /**
+   * 逐个目标发一条，返回发出去的每一条。replyTo 按目标键给要回复的消息编号；没有的发成独立消息。
+   * 失败隔离和「部分成功算成功」同 makeKindSender：全部失败才抛（抛第一个错误）。
+   */
+  post(
+    html: string,
+    replyTo?: ReadonlyMap<string, number>,
+  ): Promise<OrderPosted[]>;
+  /** 逐条编辑，按登记行的 id 返回结果。gone 和永久失败的行标成 dead，以后不再编辑。 */
+  edit(
+    messages: readonly OrderMessageRef[],
+    html: string,
+  ): Promise<Map<number, OrderEditOutcome>>;
+}
+
+/**
+ * 造合单推送的发送器。和 makeKindSender 一样，返回 undefined 只代表 TG 整体没配置（一个目标都
+ * 没有）；目标每次调用时重新解析，管理页改完下一条就生效。中途新开的目标没有这条链的根消息：
+ * 编辑不碰它，回复对它发成独立消息。
+ */
+export function makeOrderSender(
+  db: DB,
+  opts: {
+    /** 注入点：测试替身。默认走真实 Telegram API。 */
+    sender?: (
+      creds: TgCreds,
+      html: string,
+      o: { replyTo?: number },
+    ) => Promise<number | null>;
+    editor?: (
+      creds: TgCreds,
+      messageId: number,
+      html: string,
+    ) => Promise<TgEditOutcome>;
+    nowSec?: () => number;
+  } = {},
+): OrderSender | undefined {
+  const send = opts.sender ?? ((c, html, o) => sendMessageWithId(c, html, o));
+  const edit = opts.editor ?? ((c, id, html) => editMessageText(c, id, html));
+  const now = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
+  if (resolveTargets(db).length === 0) return undefined;
+  const largeTargets = () => resolveTargets(db).filter((t) => t.kinds.large);
+  const markDead = db.prepare(
+    "UPDATE order_messages SET state = 'dead' WHERE id = ?",
+  );
+
+  return {
+    activeKeys: () => largeTargets().map((t) => orderTargetKey(t.id)),
+
+    async post(html, replyTo) {
+      const out: OrderPosted[] = [];
+      const errors: unknown[] = [];
+      for (const t of largeTargets()) {
+        const key = orderTargetKey(t.id);
+        try {
+          const messageId = await send(t.creds, html, {
+            replyTo: replyTo?.get(key),
+          });
+          out.push({
+            targetKey: key,
+            targetId: t.id,
+            chatId: t.chatId,
+            messageId,
+          });
+          markSendResult(db, t.id, { ok: true, nowSec: now() });
+        } catch (e) {
+          errors.push(e);
+          const msg = e instanceof Error ? e.message : String(e);
+          markSendResult(db, t.id, { ok: false, error: msg, nowSec: now() });
+          console.error(
+            `[tg] order send failed for target ${t.label} (${t.chatId}): ${msg}`,
+          );
+        }
+      }
+      if (out.length === 0 && errors.length > 0) throw errors[0];
+      return out;
+    },
+
+    async edit(messages, html) {
+      const out = new Map<number, OrderEditOutcome>();
+      const byKey = new Map(
+        largeTargets().map((t) => [orderTargetKey(t.id), t]),
+      );
+      for (const m of messages) {
+        const t = byKey.get(m.targetKey);
+        const id = Number(m.messageId);
+        if (!t || !Number.isSafeInteger(id)) {
+          out.set(m.id, "skipped");
+          continue;
+        }
+        try {
+          // 消息在登记时的那个对话里；凭据用目标现在的 bot。
+          const r = await edit(
+            { botToken: t.creds.botToken, chatId: m.chatId },
+            id,
+            html,
+          );
+          if (r === "gone") markDead.run(m.id);
+          out.set(m.id, r);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (isPermanentSendError(e)) {
+            // 纯文本也编辑不了（比如 bot 被移出了频道）：这条以后不再试。
+            markDead.run(m.id);
+            out.set(m.id, "gone");
+          } else {
+            out.set(m.id, "failed");
+          }
+          console.error(
+            `[tg] order edit failed for target ${t.label} (${m.chatId}#${m.messageId}): ${msg}`,
+          );
+        }
+      }
+      return out;
+    },
   };
 }

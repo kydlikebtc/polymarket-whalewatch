@@ -5,8 +5,8 @@ import { DEFAULT_TIERS_USD } from "./tiers";
 // 管理页可改，引擎每轮热读、下一轮生效。缺字段、坏 JSON、越界的值一律按默认值读，引擎不会
 // 因为这一行坏了而停。
 //
-// 这一版（P8）引擎只影子运行：引擎用到 enabled、gapSec、maxSpanSec、floorUsd、trackHours 和
-// tiers；状态卡的通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；push、editMinGapSec、
+// 引擎用到 enabled、push、gapSec、maxSpanSec、floorUsd、trackHours、tiers 和 smallOnlyPush；状态卡的
+// 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec。
 // quoteAfterSec、staleRetention、rereadOnFire 先按规格的默认值存着，由之后的改动接上。
 
 export const ORDER_ENGINE_KEY = "order_engine";
@@ -18,13 +18,32 @@ export const ORDER_ENGINE_KEY = "order_engine";
  */
 export const ORDER_ENGINE_SINCE_KEY = "order_engine_since";
 
+/**
+ * 合单推送开着的时段（unix 秒），存在 config 里：[[打开的时刻, 关上的时刻或 null], ...]。「开着」
+ * 指引擎开着并且 push 是 on（orderPushLive）。配置存下的那一刻写（setOrderEngineConfig），状态卡的
+ * pushSince 读它。只留最近 8 天内还相关的时段。
+ */
+export const ORDER_PUSH_PERIODS_KEY = "order_push_periods";
+
+/**
+ * 合单推送开着的那些轮里，逐笔规则记下的提醒行（alerts.id）的范围，存在 config 里：[[起, 止或
+ * null], ...]，起含止不含，止是 null 表示还开着。逐笔规则每轮开跑之前按这一轮推不推送记一下
+ * （markPushAlertIds）。Discord 按它分：落在范围里的大额和聪明钱行，Telegram 那一轮没有逐笔推，
+ * Discord 也不出逐笔事件，改出合单事件。按「那一轮推没推」分，不按成交时刻分：成交流晚 3 到 9 秒
+ * （停机后的回补更久），开关翻动那几秒的成交按成交时刻分，会在 Discord 上丢一条或者发两次。
+ */
+export const ORDER_PUSH_ALERT_IDS_KEY = "order_push_alert_ids";
+
 /** 合单规则的版本号：规则的含义变了就加一，写进每张合单。 */
 export const ORDER_RULE_VERSION = 1;
 
 export interface OrderEngineConfig {
   /** 引擎跑不跑。关掉后抓取下限回到原样，引擎不读不写。 */
   enabled: boolean;
-  /** 合单推送开关；off 是影子运行。这一版只有影子运行，这个值先不读。 */
+  /**
+   * 合单推送开关；off 是影子运行。只能通过配置接口翻动（管理页还没有按钮）。开着时逐笔规则只入库
+   * 不推送，Telegram 改由合单推送发；引擎关着时这个值不起作用。
+   */
   push: "off" | "on";
   /** 相邻两笔最多相差多少秒还算同一张。 */
   gapSec: number;
@@ -163,7 +182,8 @@ export function getOrderEngineConfig(db: DB): OrderEngineConfig {
 
 /**
  * 存配置。真有改动才记一行 config_history，同样的内容再存一次什么都不记。开关从开到关时删掉
- * 影子期起点，从关到开时把起点写成这一刻。
+ * 影子期起点，从关到开时把起点写成这一刻。合单推送（引擎开着并且 push 是 on）从关到开时记下
+ * 一个新时段的起点，从开到关时把它收尾。
  */
 export function setOrderEngineConfig(
   db: DB,
@@ -173,7 +193,8 @@ export function setOrderEngineConfig(
   const next = normalizeOrderEngineConfig(cfg);
   const value = JSON.stringify(next);
   db.transaction(() => {
-    const was = getOrderEngineConfig(db).enabled;
+    const before = getOrderEngineConfig(db);
+    const was = before.enabled;
     const prev = db
       .prepare("SELECT value FROM config WHERE key = ?")
       .get(ORDER_ENGINE_KEY) as { value: string | null } | undefined;
@@ -195,8 +216,119 @@ export function setOrderEngineConfig(
         "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
       ).run(ORDER_ENGINE_SINCE_KEY, String(nowSec));
     }
+    const wasLive = orderPushLive(before);
+    const isLive = orderPushLive(next);
+    if (wasLive !== isLive) {
+      const periods = readPushPeriods(db).filter(
+        ([, to]) => to == null || to >= nowSec - PUSH_PERIOD_KEEP_SEC,
+      );
+      const last = periods[periods.length - 1];
+      if (isLive) {
+        if (!last || last[1] != null) periods.push([nowSec, null]);
+      } else if (last && last[1] == null) {
+        periods[periods.length - 1] = [last[0], nowSec];
+      }
+      db.prepare(
+        "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+      ).run(ORDER_PUSH_PERIODS_KEY, JSON.stringify(periods));
+    }
   })();
   return next;
+}
+
+// ---------------------------------------------------------------- 合单推送的时段
+
+/** 一段 [起, 止)，止是 null 表示现在还开着：合单推送开着的时段（秒），或者那些轮里的提醒编号。 */
+export type PushPeriod = readonly [from: number, to: number | null];
+
+/** 收尾超过这么久的时段不再留（Discord 只回看 7 天）。 */
+const PUSH_PERIOD_KEEP_SEC = 8 * 86_400;
+
+/** 合单推送此刻开着没有：引擎开着、push 是 on。 */
+export const orderPushLive = (
+  cfg: Pick<OrderEngineConfig, "enabled" | "push">,
+): boolean => cfg.enabled && cfg.push === "on";
+
+/** 读合单推送开过的时段，按时间排好；认不出来的行当没有。 */
+export function readPushPeriods(db: DB): [number, number | null][] {
+  return readRanges(db, ORDER_PUSH_PERIODS_KEY);
+}
+
+/** 读合单推送开着的那些轮里逐笔规则记下的提醒编号范围，按编号排好；认不出来的行当没有。 */
+export function readPushAlertIds(db: DB): [number, number | null][] {
+  return readRanges(db, ORDER_PUSH_ALERT_IDS_KEY);
+}
+
+function readRanges(db: DB, key: string): [number, number | null][] {
+  const row = db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
+    | { value: string | null }
+    | undefined;
+  if (!row?.value) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(row.value);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: [number, number | null][] = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || p.length !== 2) continue;
+    const [from, to] = p as unknown[];
+    if (typeof from !== "number" || !Number.isFinite(from)) continue;
+    if (to != null && (typeof to !== "number" || !Number.isFinite(to))) {
+      continue;
+    }
+    out.push([from, to == null ? null : (to as number)]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** 现在这一段合单推送是从什么时候开的（pushSince）；没开着是 null。 */
+export function pushSince(periods: readonly PushPeriod[]): number | null {
+  const last = periods[periods.length - 1];
+  return last && last[1] == null ? last[0] : null;
+}
+
+/** x 落在某一段 [起, 止) 里没有。 */
+export function inRanges(ranges: readonly PushPeriod[], x: number): boolean {
+  return ranges.some(([from, to]) => x >= from && (to == null || x < to));
+}
+
+/**
+ * 逐笔规则每轮开跑之前调用，live 是这一轮合单推送开着（逐笔规则只入库、不推送）。只在和上一次
+ * 不一样时写：开着而没有开着的范围，开一段，起点是下一个要分配的提醒编号；关着而最后一段还开着，
+ * 收尾在下一个要分配的编号上。立即事务里读了再写，两个进程各调一遍也只写一次。翻动时顺手清掉
+ * Discord 再也读不到的范围（它只回看 7 天）。
+ */
+export function markPushAlertIds(db: DB, live: boolean, nowSec: number): void {
+  const isOpen = (r: readonly PushPeriod[]) =>
+    r.length > 0 && r[r.length - 1][1] == null;
+  // 绝大多数轮没有翻动：先读一下，不拿写锁。
+  if (live === isOpen(readPushAlertIds(db))) return;
+  db.transaction(() => {
+    const ranges = readPushAlertIds(db);
+    if (live === isOpen(ranges)) return;
+    const last = ranges[ranges.length - 1];
+    // alerts.id 是 AUTOINCREMENT：sqlite_sequence 里是分配过的最大编号，行删了也不回退。
+    const seq = db
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name = 'alerts'")
+      .get() as { seq: number } | undefined;
+    const next = (seq?.seq ?? 0) + 1;
+    if (live) ranges.push([next, null]);
+    else ranges[ranges.length - 1] = [last[0], next];
+    // 收尾的范围里的编号都比 8 天内最早的提醒小：那些行比 8 天还早，Discord 不会再读到。
+    const oldest = db
+      .prepare("SELECT MIN(id) AS id FROM alerts WHERE created_at >= ?")
+      .get(nowSec - PUSH_PERIOD_KEEP_SEC) as { id: number | null };
+    const kept = ranges.filter(
+      ([, to]) => to == null || (oldest.id != null && to > oldest.id),
+    );
+    db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+      ORDER_PUSH_ALERT_IDS_KEY,
+      JSON.stringify(kept),
+    );
+  }).immediate();
 }
 
 /** 引擎开始跑的时候调用：影子期起点还没有就写成这一刻，已经有了不动。 */

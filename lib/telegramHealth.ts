@@ -103,19 +103,33 @@ export function wrapSendWithHealth(
   send: (html: string) => Promise<void>,
   opts: HealthSendOpts = {},
 ): (html: string) => Promise<void> {
+  return (html: string) => withSendHealth(db, () => send(html), send, opts);
+}
+
+/**
+ * The same accounting around any one push attempt, whatever it returns: the
+ * order pipeline's post (拆单聚合 S11) returns the per-target message ids.
+ * `diag` carries the self-diagnostic through the same channel.
+ */
+export async function withSendHealth<T>(
+  db: DB,
+  run: () => Promise<T>,
+  diag: (html: string) => Promise<void>,
+  opts: HealthSendOpts = {},
+): Promise<T> {
   const threshold = opts.threshold ?? TG_FAILURE_DIAG_THRESHOLD;
   const nowSec = opts.nowSec ?? (() => Math.floor(Date.now() / 1000));
-  return async (html: string) => {
-    try {
-      await send(html);
-    } catch (e) {
-      const now = nowSec();
-      const streak = recordSendFailure(db, e, now);
-      await maybeSendDiagnostic(db, send, streak, threshold, now);
-      throw e;
-    }
-    recordSendSuccess(db, nowSec());
-  };
+  let out: T;
+  try {
+    out = await run();
+  } catch (e) {
+    const now = nowSec();
+    const streak = recordSendFailure(db, e, now);
+    await maybeSendDiagnostic(db, diag, streak, threshold, now);
+    throw e;
+  }
+  recordSendSuccess(db, nowSec());
+  return out;
 }
 
 function recordSendSuccess(db: DB, now: number): void {

@@ -9,6 +9,8 @@ import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
 import { composeOverviewPlain, currentOverviewDigest, OVERVIEW_TITLE_MAX, overviewSubline, overviewView } from "./overviewDigest";
 import { readGamePhases } from "./gamePhaseRead";
+import { inRanges, readPushAlertIds } from "./orders/config";
+import { listLiveOrderEvents } from "./orders/discord";
 export interface DiscordEvent {
     eventKey: string;
     kind: DiscordKind;
@@ -26,6 +28,11 @@ export interface DiscordEvent {
     strategyId: number | null;
     signalId?: number;
     signalEvent?: "entry" | "settle";
+    /** 合单事件（拆单聚合 S11）：投递时按这条链此刻的样子渲染，投递后登记消息编号、之后原地编辑。 */
+    order?: {
+        rootId: number;
+        eventId: number;
+    };
 }
 const str = (v: unknown): string | null => typeof v === "string" && v.length > 0 ? v : null;
 const num = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -70,11 +77,17 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         payload: string;
         created_at: number;
     }[];
+    // 合单推送（拆单聚合 S11）开着的那些轮里逐笔规则记下的大额行（编号落在 order_push_alert_ids
+    // 的范围里）不再出事件，改出下面的合单事件：和 Telegram 是同一个判断（那一轮逐笔推没推），开关
+    // 翻动那几秒的成交不丢也不重复。之前已经入队的逐笔事件照常发完。
+    const pushAlertIds = readPushAlertIds(db);
     const parsed = alerts.map(a => parse(a.payload));
     // 体育相位(U13):一批只读本地缓存,按告警入库时刻判。
     const phases = readGamePhases(db, alerts.map((a, i) => ({ conditionId: str(parsed[i].conditionId), eventSlug: str(parsed[i].eventSlug), ts: a.created_at })));
     for (const [i, a] of alerts.entries()) {
         const p = parsed[i];
+        if ((a.type === "large" || a.type === "smart") && inRanges(pushAlertIds, a.id))
+            continue;
         const kind = a.type === "smart" ? "large" : a.type as DiscordKind;
         const size = num(p.size), price = num(p.price);
         const usd = num(p.totalNetUsd) ?? num(p.usd) ?? (size != null && price != null ? size * price : null);
@@ -92,6 +105,17 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number): Dis
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
         add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
+    }
+    // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
+    // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。
+    for (const o of listLiveOrderEvents(db, since, nowSec)) {
+        const content = [
+            `**${labels.large}** · ${clean(o.title ?? "未知市场")}`,
+            `${o.side === "SELL" ? "卖出" : "买入"} ${clean(o.outcome ?? "结果未知")}`,
+            `金额 ${money(o.usd)} · 钱包 1`,
+            `钱包 ${clean(o.wallet)}`,
+        ].join("\n");
+        add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content, order: { rootId: o.rootId, eventId: o.id } }, o.eventSlug));
     }
     // Admission writes ordinary aging members (is_whitelist=0), tagged discovered:<channel>.
     // Manual whitelist additions remain supported; each wallet has one stable key per target.

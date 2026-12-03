@@ -52,6 +52,8 @@ function setup(opts: {
   feed?: Trade[];
   alertThrows?: boolean;
   fetchThrows?: boolean;
+  /** 逐笔规则的推送函数（这一轮 perFillPush 为真时才交给它）。 */
+  send?: (html: string) => Promise<void>;
 }) {
   const db = openDb(":memory:");
   const engine = new OrderEngine({ db });
@@ -75,7 +77,7 @@ function setup(opts: {
       orderConfig: over.orderConfig ?? opts.config ?? DEFAULT_ORDER_ENGINE,
       baseFloorUsd: Math.min(conditions.minUsd, SAFE_FLOOR),
       fetchTrades,
-      runAlert: async ({ fetchTrades: fetchOnce, onMatched }) => {
+      runAlert: async ({ fetchTrades: fetchOnce, onMatched, perFillPush }) => {
         const fired = await runAlertCycle({
           db,
           fetchTrades: fetchOnce,
@@ -84,6 +86,8 @@ function setup(opts: {
           minTimestamp: T - 60,
           nowSec,
           onMatched,
+          send: perFillPush ? opts.send : undefined,
+          sendMinGapMs: 0,
         });
         if (opts.alertThrows) {
           throw new Error("alert cycle blew up after the fetch");
@@ -213,6 +217,116 @@ describe("runAlertRound", () => {
     expect(again.orders.status).toBe("ok");
     expect(engine.startedAt).toBe(T + 8);
     db.close();
+  });
+
+  it("验收 8：合单推送关着（默认），逐笔规则照常推送，不投递", async () => {
+    const send = vi.fn(async () => {});
+    const { db, input } = setup({ send });
+    const r = await runAlertRound(input());
+    expect(r.perFillPush).toBe(true);
+    expect(r.delivery).toEqual({ status: "skipped" });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(rows(db, "alerts")).toBe(2);
+    db.close();
+  });
+
+  it("合单推送开着：逐笔规则只入库不推送；投递在引擎这一步之后跑", async () => {
+    const send = vi.fn(async () => {});
+    const config = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    const { db, input, engine } = setup({ send, config });
+    const order: string[] = [];
+    const runRound = engine.runRound.bind(engine);
+    engine.runRound = async (i) => {
+      order.push("engine");
+      return runRound(i);
+    };
+    const deliver = vi.fn(async () => {
+      order.push("deliver");
+      const opens = db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM order_events WHERE kind = 'open' AND mode = 'live'",
+        )
+        .get() as { n: number };
+      return {
+        sent: opens.n,
+        folded: 0,
+        failed: 0,
+        expired: 0,
+        finals: 0,
+        edits: 0,
+        calls: opens.n,
+      };
+    });
+    const r = await runAlertRound({ ...input(), deliver });
+    expect(r.perFillPush).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(rows(db, "alerts")).toBe(2);
+    expect(order).toEqual(["engine", "deliver"]);
+    expect(r.delivery).toMatchObject({ status: "ok", result: { sent: 2 } });
+    db.close();
+  });
+
+  it("逐笔规则开跑之前告诉调用方这一轮推不推；记不下来算逐笔规则这一轮失败", async () => {
+    const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    for (const [config, live] of [
+      [DEFAULT_ORDER_ENGINE, false],
+      [on, true],
+      [{ ...on, enabled: false }, false],
+    ] as const) {
+      const { db, input } = setup({ config });
+      const noted: { live: boolean; alerts: number }[] = [];
+      await runAlertRound({
+        ...input(),
+        notePushMode: (l) => {
+          noted.push({ live: l, alerts: rows(db, "alerts") });
+        },
+      });
+      // 在逐笔规则写下这一轮的提醒行之前。
+      expect(noted).toEqual([{ live, alerts: 0 }]);
+      expect(rows(db, "alerts")).toBe(2);
+      db.close();
+    }
+    const { db, input, fetchTrades } = setup({ config: on });
+    const r = await runAlertRound({
+      ...input(),
+      notePushMode: () => {
+        throw new Error("config write failed");
+      },
+    });
+    expect(r.alert.ok).toBe(false);
+    expect(r.orders).toEqual({ status: "no-fetch" });
+    expect(fetchTrades).not.toHaveBeenCalled();
+    expect(rows(db, "alerts")).toBe(0);
+    db.close();
+  });
+
+  it("投递出错只回报，不影响逐笔规则、引擎和心跳", async () => {
+    const config = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+    const { db, input } = setup({ config });
+    const r = await runAlertRound({
+      ...input(),
+      deliver: async () => {
+        throw new Error("delivery bug");
+      },
+    });
+    expect(r.alert).toEqual({ ok: true, fired: 2 });
+    expect(r.orders.status).toBe("ok");
+    expect(r.delivery).toMatchObject({ status: "error" });
+    expect(roundBeats(r)).toEqual({ alert: true, orders: true });
+    db.close();
+  });
+
+  it("引擎关着时推送开关不起作用：逐笔规则照常推送", async () => {
+    const send = vi.fn(async () => {});
+    const config = {
+      ...DEFAULT_ORDER_ENGINE,
+      enabled: false,
+      push: "on" as const,
+    };
+    const { input } = setup({ send, config });
+    const r = await runAlertRound(input());
+    expect(r.perFillPush).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("引擎出错只回报给调用方，不影响逐笔规则的结果", async () => {

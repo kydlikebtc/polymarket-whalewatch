@@ -50,19 +50,31 @@ export function discordText(text: string, max = 1800): string {
 }
 export async function sendDiscordMessage(channelId: string, content: string, deps: DiscordClientDeps & {
     eventKey?: string;
+    /** 回复同一频道里的这条消息（合单的跟进，拆单聚合 S11）；原消息没了照发成独立消息。 */
+    replyTo?: string;
 } = {}): Promise<{
     id: string;
 }> {
     DiscordSnowflake.parse(channelId);
+    if (deps.replyTo != null) DiscordSnowflake.parse(deps.replyTo);
     const nonce = deps.eventKey ? createHash("sha256").update(`${channelId}:${deps.eventKey}`).digest("hex").slice(0, 24) : undefined;
     const result = await discordRequest<{
         id: string;
     }>(`/channels/${channelId}/messages`, "POST", {
         content: discordText(content), allowed_mentions: { parse: [] }, ...(nonce ? { nonce, enforce_nonce: true } : {}),
+        ...(deps.replyTo != null ? { message_reference: { message_id: deps.replyTo, fail_if_not_exists: false } } : {}),
     }, deps);
     if (!result?.id)
         throw new DiscordApiError(0, 0, false, true);
     return { id: result.id };
+}
+/** 原地改一条已发出的消息的正文（合单消息，拆单聚合 S11）。不提醒读者，也不改提及设置。 */
+export async function editDiscordMessage(channelId: string, messageId: string, content: string, deps: DiscordClientDeps = {}): Promise<void> {
+    DiscordSnowflake.parse(channelId);
+    DiscordSnowflake.parse(messageId);
+    await discordRequest<unknown>(`/channels/${channelId}/messages/${messageId}`, "PATCH", {
+        content: discordText(content), allowed_mentions: { parse: [] },
+    }, deps);
 }
 export async function sendDiscordDirectMessage(recipientId: string, content: string, deps: DiscordClientDeps & {
     eventKey?: string;

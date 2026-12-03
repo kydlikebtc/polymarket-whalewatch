@@ -17,6 +17,7 @@ import { dedupKey } from "../lib/trades";
 import { sendMessage } from "../lib/telegram";
 import {
   makeKindSender,
+  makeOrderSender,
   markSendResult,
   migrateEnvTargets,
   resolveTargets,
@@ -38,10 +39,11 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
-import { getOrderEngineConfig } from "../lib/orders/config";
+import { getOrderEngineConfig, markPushAlertIds } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
-import { maybePruneOrderFills } from "../lib/orders/store";
+import { OrderDelivery } from "../lib/orders/delivery";
+import { maybePruneOrderFills, maybePruneOrderMessages } from "../lib/orders/store";
 import {
   backfillEvidenceMarketContext,
   collectFirehoseEvidence,
@@ -112,7 +114,7 @@ import {
 } from "../lib/officialBoards";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
-import { wrapSendWithHealth } from "../lib/telegramHealth";
+import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
 import {
   createBackfillState,
   runOutcomeBackfillCycle,
@@ -413,6 +415,21 @@ export function startAlertEngine(): void {
     getAges,
     getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
   });
+  // 合单推送（拆单聚合 S11）的 Telegram 投递：推送开着时引擎写正式模式的事件，这里每轮发根消息、
+  // 原地编辑（lib/orders/delivery.ts）。发送器每轮重新取（目标在管理页改完下一轮生效）；发送记
+  // 推送健康，自诊断走大额那一类的发送器。限速器的状态跨轮保留，所以只建一个。
+  const orderDelivery = new OrderDelivery({
+    db,
+    sender: () => makeOrderSender(db),
+    wrapPost: (run) =>
+      withSendHealth(db, run, async (html) => {
+        await makeKindSender(db, "large")?.(html);
+      }),
+    getSmart: (wallets) => getSmartTags(db, wallets),
+    getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
+    getAges,
+    publicUrl: cfg.publicUrl,
+  });
   const orderCfgAtStart = getOrderEngineConfig(db);
   const orderLookbackSec = orderCfgAtStart.enabled
     ? orderCfgAtStart.maxSpanSec
@@ -514,6 +531,15 @@ export function startAlertEngine(): void {
       } catch (e) {
         console.error("[orders] order_fills prune failed:", e);
       }
+      // 合单消息的编号（order_messages）留 30 天：跟进链最长 24 小时，过了就不会再编辑。
+      try {
+        const removed = maybePruneOrderMessages(db, Math.floor(Date.now() / 1000));
+        if (removed != null && removed > 0) {
+          console.log(`[orders] daily prune: removed ${removed} order message id(s) older than 30d`);
+        }
+      } catch (e) {
+        console.error("[orders] order_messages prune failed:", e);
+      }
 
       // 用户体系的两张短命表(2026-09-15)。挂在这里而不是新起一个循环:
       // 单容器单进程是部署硬约束,新增常驻逻辑一律做成既有循环的一部分。
@@ -547,7 +573,7 @@ export function startAlertEngine(): void {
         orderConfig,
         baseFloorUsd: Math.min(conditions.minUsd, SAFE_FLOOR),
         fetchTrades,
-        runAlert: ({ fetchTrades: fetchOnce, onMatched }) =>
+        runAlert: ({ fetchTrades: fetchOnce, onMatched, perFillPush }) =>
           runAlertCycle({
             db,
             fetchTrades: fetchOnce,
@@ -555,11 +581,15 @@ export function startAlertEngine(): void {
             getAges,
             getSmart: (wallets) => getSmartTags(db, wallets),
             getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
-            send: sendLarge,
+            // 合单推送开着时逐笔规则只入库，Telegram 由下面的投递发（S11）。
+            send: perFillPush ? sendLarge : undefined,
             minTimestamp,
             publicUrl: cfg.publicUrl,
             onMatched,
           }),
+        // 记下这一轮逐笔规则写的提醒行推没推（Discord 按它分逐笔事件和合单事件）。
+        notePushMode: (live) =>
+          markPushAlertIds(db, live, Math.floor(Date.now() / 1000)),
         nowSec: Math.floor(Date.now() / 1000),
         // 进程启动时就开着：起算时刻是逐笔规则的回补起点，回看 maxSpanSec；中途才打开的从
         // 打开那一刻算，不回看。
@@ -570,6 +600,13 @@ export function startAlertEngine(): void {
             ? { startTs: minTimestamp, lookbackSec: orderLookbackSec }
             : { startTs: Math.floor(Date.now() / 1000), lookbackSec: 0 };
         },
+        // 合单推送的投递：只读正式模式的事件，推送没开过时只是几次带索引的空查询。
+        deliver: () =>
+          orderDelivery.runRound({
+            nowSec: Math.floor(Date.now() / 1000),
+            minUsd: conditions.minUsd,
+            editMinGapSec: orderConfig.editMinGapSec,
+          }),
       });
       // 合单引擎这一轮：出错只记日志；关着的轮次也打心跳（这一步跑完了，只是什么都不做），
       // 抓取失败、引擎没跑的那一轮不打（roundBeats）。
@@ -577,11 +614,19 @@ export function startAlertEngine(): void {
         console.error("[orders] round error", round.orders.error);
       } else if (round.orders.status === "ok") {
         const r = round.orders.result;
-        if (r.created > 0 || r.closed > 0 || r.anchored > 0) {
+        if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0) {
           console.log(
-            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.dropped} candidate(s) dropped`,
+            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.dropped} candidate(s) dropped, ${r.switched} chain(s) ended by the push switch`,
           );
         }
+      }
+      if (round.delivery.status === "error") {
+        console.error("[orders] delivery error", round.delivery.error);
+      } else if (round.delivery.status === "ok" && round.delivery.result.calls > 0) {
+        const d = round.delivery.result;
+        console.log(
+          `[orders] delivery: ${d.sent} sent, ${d.folded} folded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s)`,
+        );
       }
       if (roundBeats(round).orders) beat(db, "orders");
       // 逐笔规则抛错的那一轮照旧往外抛，不打 alert 心跳（和改动前一样）。

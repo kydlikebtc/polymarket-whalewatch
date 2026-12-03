@@ -327,6 +327,8 @@ const DEFAULT_TTL_SEC = 3600;
 //   2 → 3: clobTokenIds(反向对照档翻边定位对面 token 用)
 //   3 → 4: gameStartTime / eventStartTime(第五批赛前/滚球巨鲸 phase 护栏用)
 const META_V = 4;
+/** market_meta 缓存行的形状版本：只读缓存、不打上游的读者（合单的 Discord 消息）用它认出旧形状的行。 */
+export const MARKET_META_VERSION = META_V;
 
 // A closed-but-DISPUTED market is not final — UMA can overturn it — so it must
 // keep refreshing instead of inheriting the permanent-cache rule.

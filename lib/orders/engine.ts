@@ -7,6 +7,7 @@ import type { Trade } from "../types";
 import {
   markOrderEngineSince,
   ORDER_RULE_VERSION,
+  orderPushLive,
   type OrderEngineConfig,
 } from "./config";
 import { ORDER_CLOSE_GRACE_SEC } from "./replay";
@@ -14,6 +15,7 @@ import { orderKey } from "./sessionize";
 import {
   appendFills,
   closeOrder,
+  endOtherModeChains,
   fitsWindow,
   knownFillKeys,
   loadLiveState,
@@ -41,8 +43,11 @@ import {
 //    静默超时的候选会话丢弃；
 // 5. 到期的链从内存里拿掉，去重集合里过了时限的键清掉。
 //
-// 这一版只影子运行：不调用任何发送函数，mode 一律记 shadow，事件的 push_state 留空。加码、撤退、
-// 反手的判定由之后的改动加上；链上的成交在这一版只做同向累计。
+// 引擎自己不调用任何发送函数，只写 order_events。合单推送（config.push，S11）关着时 mode 记 shadow、
+// 事件的 push_state 留空；开着时 mode 记 live，由投递（lib/orders/delivery.ts）读事件发送和编辑，
+// 全小单推送关着时全小单根合单的首发记 held。推送开关翻动后的第一轮，另一种模式的活跃链全部结束、
+// 还开着的合单收单，原因记 switch。加码、撤退、反手的判定由之后的改动加上；链上的成交在这一版只做
+// 同向累计。
 //
 // 起算时刻：进程启动时引擎已开着的，是逐笔规则的回补起点；运行中才打开的，是打开的那一刻。
 // 早于起算时刻的成交只计入合计，不触发。
@@ -83,6 +88,8 @@ export interface OrderRoundResult {
   closed: number;
   /** 静默超时丢弃的候选会话。 */
   dropped: number;
+  /** 推送开关翻动后结束的链（另一种模式的）。 */
+  switched: number;
 }
 
 interface Candidate {
@@ -102,6 +109,7 @@ const emptyResult = (): OrderRoundResult => ({
   anchored: 0,
   closed: 0,
   dropped: 0,
+  switched: 0,
 });
 
 function toFill(
@@ -150,6 +158,8 @@ export class OrderEngine {
   private readonly anchors = new Map<string, Trade>();
   /** 启动时载入、第一轮里收单的合单记 restart。 */
   private restartIds = new Set<number>();
+  /** 上一次按哪种模式（shadow / live）清过另一种模式的活跃链；启动后还没清过是 null。 */
+  private sweptMode: OrderMode | null = null;
 
   constructor(deps: OrderEngineDeps) {
     this.db = deps.db;
@@ -176,10 +186,17 @@ export class OrderEngine {
     this.liveFrom = nowSec;
     // 影子期起点：这一次连续开着的第一次启动才写（重启不动它）。
     markOrderEngineSince(this.db, nowSec);
+    this.loadState(nowSec);
+    this.restartIds = new Set([...this.open.values()].flat().map((o) => o.id));
+  }
+
+  // 从库里载入还开着的合单和活跃的链（内存里原有的丢掉）。
+  private loadState(nowSec: number): void {
+    this.open.clear();
+    this.chains.clear();
     const state = loadLiveState(this.db, nowSec);
     for (const o of state.orders) push(this.open, o.key, o);
     for (const c of state.chains) this.chains.set(c.key, c);
-    this.restartIds = new Set(state.orders.map((o) => o.id));
   }
 
   /** 停下：内存里的东西全部丢掉，库里的不动（还开着的合单下次启动时按重启收单）。 */
@@ -191,6 +208,7 @@ export class OrderEngine {
     this.chains.clear();
     this.anchors.clear();
     this.restartIds = new Set();
+    this.sweptMode = null;
   }
 
   private caughtAt(t: Trade, nowSec: number): number | null {
@@ -208,7 +226,17 @@ export class OrderEngine {
     if (this.startTs == null) return out;
     const { conditions, config, nowSec } = input;
     const liveStart = this.startTs;
-    const mode: OrderMode = "shadow";
+    const live = orderPushLive(config);
+    const mode: OrderMode = live ? "live" : "shadow";
+    // 推送开关翻过（或者刚启动）：另一种模式的活跃链全部结束、还开着的合单收单，原因记 switch，
+    // 之后的成交按这一种模式开新链。两个进程各清一遍也只收一次；清完从库里重新载入。
+    if (this.sweptMode !== mode) {
+      const r = endOtherModeChains(this.db, mode, nowSec);
+      out.closed += r.closed;
+      out.switched += r.ended;
+      if (r.closed > 0 || r.ended > 0) this.loadState(nowSec);
+      this.sweptMode = mode;
+    }
     const gap = config.gapSec;
     const span = config.maxSpanSec;
     const quietSec = gap + ORDER_CLOSE_GRACE_SEC;
@@ -254,6 +282,8 @@ export class OrderEngine {
         smallOnly,
         smart: smartOf(fills[0].wallet),
         mode,
+        // 全小单推送关着：全小单根合单先不推，链上进来锚点成交时再当作首发发出。
+        holdOpen: live && smallOnly && !config.smallOnlyPush,
         paramsHash: params(),
         ruleVersion: ORDER_RULE_VERSION,
       });

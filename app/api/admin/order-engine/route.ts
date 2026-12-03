@@ -14,14 +14,17 @@ export const dynamic = "force-dynamic";
 
 // /manage「管线」页签的合单引擎（拆单聚合 S10；ADMIN_TOKEN 后，非公开 API）：
 //   GET   当前配置、默认值、可改范围，和状态卡的读数（零上游：读合单的几张表和 alerts）
-//   POST  改开关、间隔、最长时长、抓取下限；其余配置项原样保留。引擎每轮热读，下一轮生效
+//   POST  改开关、合单推送（push）、间隔、最长时长、抓取下限；其余配置项原样保留。引擎每轮热读，
+//         下一轮生效
 //
-// 这一版只有影子运行：推送开关不在这里，也不在页面上。
+// 合单推送（S11）只能在这里翻动，页面上还没有按钮（S12 加上，带二次确认），默认仍是影子。推送开着
+// 的时段记在 order_push_periods 里，状态卡的 pushSince 是现在这一段的起点。
 
 const L = ORDER_ENGINE_LIMITS;
 const Body = z
   .object({
     enabled: z.boolean(),
+    push: z.enum(["off", "on"]),
     gapSec: z.number().int().min(L.gapSec[0]).max(L.gapSec[1]),
     maxSpanSec: z.number().int().min(L.maxSpanSec[0]).max(L.maxSpanSec[1]),
     floorUsd: z.number().int().min(L.floorUsd[0]).max(L.floorUsd[1]),
@@ -78,7 +81,7 @@ export async function POST(req: Request) {
   } catch {
     return Response.json(
       {
-        error: `参数不对：间隔 ${L.gapSec[0]}–${L.gapSec[1]} 秒，最长时长 ${L.maxSpanSec[0]}–${L.maxSpanSec[1]} 秒，抓取下限 ${L.floorUsd[0]}–${L.floorUsd[1]} 美元，都是整数`,
+        error: `参数不对：推送只能是 off 或 on，间隔 ${L.gapSec[0]}–${L.gapSec[1]} 秒，最长时长 ${L.maxSpanSec[0]}–${L.maxSpanSec[1]} 秒，抓取下限 ${L.floorUsd[0]}–${L.floorUsd[1]} 美元，都是整数`,
       },
       { status: 400 },
     );

@@ -111,7 +111,10 @@ export function lastRoundText(s: OrderEngineStatus): string {
     : `${ago}（引擎关着：只打心跳，不读不写）`;
 }
 
-/** 卡片标题下那句话：引擎在不在跑、影子期从哪天起、今天合了几张。 */
+/**
+ * 卡片标题下那句话：引擎在不在跑、影子期（或者合单推送这一段）从哪天起、今天合了几张。合单推送
+ * 开着时不再写「影子运行」：Telegram 和 Discord 的大额提醒这时由合单推送发。
+ */
 export function engineHeadline(s: OrderEngineStatus): string {
   const today = s.days[s.days.length - 1];
   if (!s.config.enabled) {
@@ -120,7 +123,11 @@ export function engineHeadline(s: OrderEngineStatus): string {
   const since =
     s.since == null
       ? "还没跑过第一轮"
-      : `影子运行，从 ${utcMinute(s.since)} 起`;
+      : s.config.push === "on"
+        ? s.pushSince == null
+          ? "合单推送开着"
+          : `合单推送开着，从 ${utcMinute(s.pushSince)} 起`
+        : `影子运行，从 ${utcMinute(s.since)} 起`;
   const small =
     today.smallOnly > 0 ? `（其中全小单 ${count(today.smallOnly)} 张）` : "";
   return `${since}。今天（UTC）合了 ${count(today.orders)} 张${small}，新开 ${count(today.opens)} 条链；${count(s.live.activeChains)} 条链在跟进，${count(s.live.openOrders)} 张还没收单。`;

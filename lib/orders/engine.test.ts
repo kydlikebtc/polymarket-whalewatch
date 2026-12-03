@@ -829,6 +829,63 @@ describe("合单引擎：触发", () => {
     db.close();
   });
 
+  it("合单推送翻动：另一种模式的活跃链在下一轮结束、开着的合单收单（switch），之后按新模式开链；事件的 push_state 只在正式模式里用", async () => {
+    const db = openDb(":memory:");
+    const engine = freshEngine(db, T - 60);
+    const shadow = { minTimestamp: T - 60, config: DEFAULT_ORDER_ENGINE };
+    const live = {
+      minTimestamp: T - 60,
+      config: { ...DEFAULT_ORDER_ENGINE, push: "on" as const },
+    };
+    // 影子：开一张合单，还没收单。
+    await run(db, engine, [fill(1, T, 15_000)], T, T + 8, shadow);
+    expect(ordersOf(db, fakeWallet(95)).map((o) => [o.mode, o.state])).toEqual([
+      ["shadow", "open"],
+    ]);
+    // 推送打开：下一轮影子链结束，开着的合单收单；同键的新成交按正式模式开新链。
+    const r = await round(db, engine, [fill(2, T + 10, 15_000)], T + 16, live);
+    expect(r.switched).toBe(1);
+    expect(r.closed).toBe(1);
+    const after = ordersOf(db, fakeWallet(95));
+    expect(after.map((o) => [o.mode, o.role, o.state, o.close_reason])).toEqual(
+      [
+        ["shadow", "root", "closed", "switch"],
+        ["live", "root", "open", null],
+      ],
+    );
+    expect(
+      db
+        .prepare("SELECT mode, ended_reason FROM order_chains ORDER BY root_id")
+        .all(),
+    ).toEqual([
+      { mode: "shadow", ended_reason: "switch" },
+      { mode: "live", ended_reason: null },
+    ]);
+    expect(
+      db
+        .prepare("SELECT mode, kind, push_state FROM order_events ORDER BY id")
+        .all(),
+    ).toEqual([
+      { mode: "shadow", kind: "open", push_state: "" },
+      { mode: "shadow", kind: "final", push_state: "" },
+      { mode: "live", kind: "open", push_state: "" },
+    ]);
+    // 同一种模式下再跑一轮不再清。
+    const again = await round(db, engine, [], T + 20, live);
+    expect(again.switched).toBe(0);
+    // 推送关上：正式链结束，回到影子。
+    const back = await round(db, engine, [], T + 24, shadow);
+    expect(back.switched).toBe(1);
+    expect(back.closed).toBe(1);
+    expect(
+      count(
+        db,
+        "SELECT COUNT(*) AS n FROM order_chains WHERE ended_reason IS NULL",
+      ),
+    ).toBe(0);
+    db.close();
+  });
+
   it("停下之后什么都不读不写，noteMatched 也不记", async () => {
     const db = openDb(":memory:");
     const engine = freshEngine(db, T - 60);

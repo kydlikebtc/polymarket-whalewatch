@@ -1,0 +1,310 @@
+import {
+  buyReturn,
+  type SmartTagLabel,
+  type WalletRecordLabel,
+} from "../alert";
+import type { DB } from "../db";
+import {
+  MARKET_META_VERSION,
+  tradeMarketContext,
+  type MarketMeta,
+} from "../gamma";
+import { categoriesForChunked, gamePhaseFromMeta } from "../gamePhaseRead";
+import { formatRecordLine, walletSignalRecord } from "../signalRecord";
+import { getSmartTags } from "../smartWallets";
+import { MARKET_MAKER_MIN_MARKETS } from "../walletStats";
+import type { OrderChainView, OrderMessageExtras } from "./format";
+
+// 合单消息要的数据（拆单聚合 S11）：一条链此刻的样子（只读库），和排版要的几样资质、语境（查库，
+// 市场信息和钱包年龄可能走上游）。Telegram 的投递和 Discord 的投递时渲染都从这里取，规则和逐笔
+// 路径的大额提醒一样，所以单笔合单的消息和逐笔提醒逐字相同。
+
+interface ChainRow {
+  root_id: number;
+  rev: number;
+  orders: number;
+  fills: number;
+  usd: number;
+  shares: number;
+  anchored_usd: number;
+}
+
+interface RootRow {
+  wallet: string;
+  asset: string;
+  side: string;
+  condition_id: string;
+  outcome: string | null;
+  outcome_index: number | null;
+  title: string | null;
+  slug: string | null;
+  event_slug: string | null;
+  first_ts: number;
+  last_ts: number;
+  vwap: number | null;
+}
+
+/** 一条链此刻的样子；链或根合单不在库里是 null。 */
+export function loadOrderChainView(
+  db: DB,
+  rootId: number,
+): OrderChainView | null {
+  const c = db
+    .prepare(
+      "SELECT root_id, rev, orders, fills, usd, shares, anchored_usd FROM order_chains WHERE root_id = ?",
+    )
+    .get(rootId) as ChainRow | undefined;
+  const root = db
+    .prepare(
+      `SELECT wallet, asset, side, condition_id, outcome, outcome_index, title, slug, event_slug,
+              first_ts, last_ts, vwap
+         FROM orders WHERE id = ?`,
+    )
+    .get(rootId) as RootRow | undefined;
+  if (!c || !root) return null;
+  const fills = db
+    .prepare(
+      "SELECT ts, size, price, tx FROM order_fills WHERE root_id = ? AND counted = 1 ORDER BY ts, dedup_key",
+    )
+    .all(rootId) as { ts: number; size: number; price: number; tx: string }[];
+  const span = db
+    .prepare(
+      `SELECT MIN(first_ts) AS first, MAX(last_ts) AS last,
+              SUM(CASE WHEN state = 'open' THEN 1 ELSE 0 END) AS open
+         FROM orders WHERE root_id = ?`,
+    )
+    .get(rootId) as {
+    first: number | null;
+    last: number | null;
+    open: number | null;
+  };
+  const head = fills[0];
+  return {
+    rootId,
+    rev: c.rev,
+    wallet: root.wallet.toLowerCase(),
+    asset: root.asset,
+    side: root.side === "SELL" ? "SELL" : "BUY",
+    conditionId: root.condition_id,
+    outcome: root.outcome ?? "",
+    outcomeIndex: root.outcome_index ?? 0,
+    title: root.title ?? "",
+    slug: root.slug ?? "",
+    eventSlug: root.event_slug ?? "",
+    orders: c.orders,
+    fills: c.fills,
+    usd: c.usd,
+    shares: c.shares,
+    firstTs: span.first ?? root.first_ts,
+    lastTs: span.last ?? root.last_ts,
+    // 明细只留 90 天；跟进链只有 24 小时，正常总在。没有时退回根合单的首笔时间和均价。
+    first: head
+      ? { ts: head.ts, size: head.size, price: head.price, tx: head.tx ?? "" }
+      : {
+          ts: root.first_ts,
+          size: c.shares,
+          price: root.vwap ?? (c.shares > 0 ? c.usd / c.shares : 0),
+          tx: "",
+        },
+    open: (span.open ?? 0) > 0,
+    smallOnly: c.anchored_usd <= 0,
+    fillList: fills.map((f) => ({ size: f.size, price: f.price })),
+  };
+}
+
+/** 排版要的资质和语境从哪里来（和逐笔规则用的是同一套）。 */
+export interface OrderRenderDeps {
+  db: DB;
+  /** 聪明钱标签（同步读库）。 */
+  getSmart?: (wallets: string[]) => Record<string, SmartTagLabel | undefined>;
+  getMarketMeta?: (
+    conditionIds: string[],
+  ) => Promise<Record<string, MarketMeta>>;
+  /** 钱包年龄（天）：null 是查实了没有记录，缺席是没查到。 */
+  getAges?: (wallets: string[]) => Promise<Record<string, number | null>>;
+  publicUrl?: string;
+  /** 钱包年龄最多等多久（毫秒），同逐笔路径的 NEW_WALLET_AGE_WAIT_MS。 */
+  ageWaitMs?: number;
+}
+
+/** 钱包在 wallet_stats 里的那一行（聪明钱标签的胜率带场数用），同逐笔路径的读法。 */
+export function walletRecordLabel(
+  db: DB,
+  wallet: string,
+): WalletRecordLabel | null {
+  try {
+    const r = db
+      .prepare(
+        "SELECT win_rate, settled_count, truncated, markets_traded FROM wallet_stats WHERE wallet = ?",
+      )
+      .get(wallet) as
+      | {
+          win_rate: number | null;
+          settled_count: number | null;
+          truncated: number | null;
+          markets_traded: number | null;
+        }
+      | undefined;
+    if (!r || r.settled_count == null) return null;
+    return {
+      winRate: r.win_rate,
+      settledCount: r.settled_count,
+      truncated: !!r.truncated,
+      isMarketMaker:
+        r.markets_traded != null &&
+        r.markets_traded >= MARKET_MAKER_MIN_MARKETS,
+    };
+  } catch (e) {
+    console.warn(`[orders] wallet_stats read failed for ${wallet}:`, e);
+    return null;
+  }
+}
+
+// 钱包年龄：最多等 waitMs，没查到（失败或者太慢）给 undefined，这一行不写。
+function ageWithin(
+  deps: OrderRenderDeps,
+  wallet: string,
+  waitMs: number,
+): Promise<number | null | undefined> {
+  const getAges = deps.getAges;
+  if (!getAges) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), waitMs);
+    Promise.resolve()
+      .then(() => getAges([wallet]))
+      .then((r) => resolve(r?.[wallet]))
+      .catch(() => resolve(undefined))
+      .finally(() => clearTimeout(timer));
+  });
+}
+
+// 资质和语境里只读库的部分，加上调用方查好的聪明钱标签、市场信息和钱包年龄，拼成排版要的那几样。
+function assembleExtras(
+  db: DB,
+  v: OrderChainView,
+  got: {
+    smart: SmartTagLabel | null;
+    meta: MarketMeta | undefined;
+    walletAgeDays: number | null | undefined;
+  },
+  opts: {
+    nowSec: number;
+    minUsd: number;
+    lagSec?: number;
+    publicUrl?: string;
+  },
+): OrderMessageExtras {
+  const { smart, meta } = got;
+  let cat;
+  try {
+    cat = categoriesForChunked(db, [v.eventSlug])[v.eventSlug];
+  } catch (e) {
+    console.warn("[orders] event category read failed:", e);
+  }
+  const base = tradeMarketContext(v.usd, meta, opts.nowSec);
+  const ctx = base
+    ? { ...base, gamePhase: gamePhaseFromMeta(meta, cat, v.first.ts) }
+    : null;
+  return {
+    smart,
+    walletRecord: smart ? walletRecordLabel(db, v.wallet) : null,
+    recordLine:
+      formatRecordLine(
+        "该钱包",
+        walletSignalRecord(db, v.wallet, { nowSec: opts.nowSec }),
+      ) ?? undefined,
+    walletAgeDays: got.walletAgeDays,
+    ctx,
+    ret: v.side === "SELL" ? null : buyReturn(v.fillList, meta),
+    lagSec: opts.lagSec,
+    publicUrl: opts.publicUrl,
+    minUsd: opts.minUsd,
+  };
+}
+
+/**
+ * 一条链的根消息要的资质和语境。nowSec 判距结算；lagSec 只在发送时给（「成交于 N 前」）。市场信息
+ * 查不到时语境段不写、回报行写「未计手续费」；钱包年龄查不到时没有 🆕 那一行。
+ */
+export async function orderMessageExtras(
+  deps: OrderRenderDeps,
+  v: OrderChainView,
+  opts: { nowSec: number; minUsd: number; lagSec?: number },
+): Promise<OrderMessageExtras> {
+  const { db } = deps;
+  const smart = deps.getSmart?.([v.wallet])?.[v.wallet] ?? null;
+  const age = ageWithin(deps, v.wallet, deps.ageWaitMs ?? 1500);
+  let meta: MarketMeta | undefined;
+  if (deps.getMarketMeta) {
+    try {
+      meta = (await deps.getMarketMeta([v.conditionId]))[v.conditionId];
+    } catch (e) {
+      console.warn("[orders] market meta read failed:", e);
+    }
+  }
+  return assembleExtras(
+    db,
+    v,
+    { smart, meta, walletAgeDays: await age },
+    { ...opts, publicUrl: deps.publicUrl },
+  );
+}
+
+// 只读缓存：market_meta 里这个市场的那一行（形状版本对不上的当没有，不管新旧：只用于展示）。
+function cachedMarketMeta(db: DB, conditionId: string): MarketMeta | undefined {
+  try {
+    const row = db
+      .prepare("SELECT meta_json FROM market_meta WHERE condition_id = ?")
+      .get(conditionId) as { meta_json: string | null } | undefined;
+    if (!row?.meta_json) return undefined;
+    const meta = JSON.parse(row.meta_json) as MarketMeta & { v?: number };
+    return meta && meta.v === MARKET_META_VERSION ? meta : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// 只读缓存：wallet_age 里查实了的首笔成交时间换成天数；没有这一行、查实了没有记录都是 undefined。
+function cachedWalletAgeDays(
+  db: DB,
+  wallet: string,
+  nowSec: number,
+): number | undefined {
+  try {
+    const row = db
+      .prepare("SELECT first_ts FROM wallet_age WHERE wallet = ?")
+      .get(wallet.toLowerCase()) as { first_ts: number | null } | undefined;
+    return typeof row?.first_ts === "number"
+      ? Math.max(0, nowSec - row.first_ts) / 86_400
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 同 orderMessageExtras，但一律只读库、不调上游（Discord 投递循环里用）：聪明钱标签读名单表，
+ * 市场信息读 market_meta 缓存，钱包年龄读 wallet_age 缓存。缓存里没有的那一行不写。
+ */
+export function cachedOrderMessageExtras(
+  db: DB,
+  v: OrderChainView,
+  opts: { nowSec: number; minUsd: number; lagSec?: number; publicUrl?: string },
+): OrderMessageExtras {
+  let smart: SmartTagLabel | null = null;
+  try {
+    smart = getSmartTags(db, [v.wallet])[v.wallet.toLowerCase()] ?? null;
+  } catch (e) {
+    console.warn("[orders] smart tag read failed:", e);
+  }
+  return assembleExtras(
+    db,
+    v,
+    {
+      smart,
+      meta: cachedMarketMeta(db, v.conditionId),
+      walletAgeDays: cachedWalletAgeDays(db, v.wallet, opts.nowSec),
+    },
+    opts,
+  );
+}

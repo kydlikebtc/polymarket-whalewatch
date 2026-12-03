@@ -319,6 +319,23 @@ round that caught it), and the notice coverage, which replays each chain under t
 the root's trigger round, then `shouldNotifyAdd` with at least `followMinGapSec` between adds, timed by the caught
 rounds) and divides the dollars of recorded fills the notices included by the large and smart `alerts` rows of the
 same period (from `order_engine_since` in `config`), so it never exceeds 100%. It changes no published number.
+`delivery.ts` (2026-12-03, S11) sends order pushes, off by default (`push` in `order_engine`, set through
+`/api/admin/order-engine` only until P10 puts a switch on the page). While the engine is on and `push` is `on`, the
+engine writes chains in `live` mode and `alertRound.ts` hands the per-fill rule no push function, so it records
+alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`,
+`order_push_periods` in `config` keeps the times it was live, and `order_push_alert_ids` the `alerts` ids recorded
+in rounds that did not push (written before each per-fill round, `markPushAlertIds`). After the engine's step each round, `delivery.ts`
+claims the new `open` events, sends each to every Telegram target that takes large alerts now (`makeOrderSender`;
+messages on paused or unsubscribed targets are left out of edits),
+records the message ids in `order_messages` and edits the messages in place as the chain changes and when it closes.
+`format.ts` renders a chain: one fill reads exactly like the per-fill large alert and is never edited, more fills
+show total, average price, fills, duration and state. Sends and edits share one limiter (3.2 seconds between any
+two calls, across rounds); a round sends at most 15 opens and folds the rest into one summary, then makes at most 5
+closing and 5 in-progress edits. `view.ts` loads a chain and the extras its message needs, live for Telegram and
+from caches only for Discord. `discord.ts` does the Discord side: `discordEvents.ts` emits the live `open` events
+instead of the per-fill large rows in `order_push_alert_ids`, `discordDelivery.ts` renders them at delivery in the
+style of the Discord large alert (`composeDiscordOrder`) and registers the message, and each Discord cycle edits the messages of chains that changed in the last 30 minutes,
+never those of delayed routes.
 
 ### C. Smart-money pool and discovery
 
@@ -1513,6 +1530,10 @@ env-configured bot+channel into manageable rows (per-kind switches, per-target d
 falls back to env when the table is empty — that fallback is a production safety line, because an upgrade
 must never silently stop the push. `telegramHealth.ts` counts consecutive failures in `config`, pushes a
 self-diagnosis at 3, and **rethrows the original error** so upstream claim-rollback semantics survive.
+Order pushes (S11) add `sendMessageWithId`, which returns the message id and can reply to a message, and
+`editMessageText`, which answers `ok`, `unchanged` or `gone`; both keep `sendMessage`'s retries, rate-limit waits
+and error classes. `makeOrderSender` posts to every target subscribed to large alerts (resolved on every call) and
+edits the messages registered in `order_messages`, marking one `dead` when it is gone.
 The admin route checks the switches against `TgKindsPatch`, built from `DEFAULT_TG_KINDS`, so a new kind's
 switch cannot be stripped silently (a hand-written list dropped the cohort, pulse, scorecard and weekly
 switches until 2026-11-04; X's switches are checked the same way).
@@ -1725,7 +1746,7 @@ herd against the shared upstream budget.
 
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
-| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` (with the order engine on, at most `floorUsd`, $2,000) — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist; hand the same fills to the order engine (shadow, heartbeat `orders`). Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` and `order_fills` prune, and 🩺 self-check.                                                                                                       | `alert`            |
+| `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` (with the order engine on, at most `floorUsd`, $2,000) — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist; hand the same fills to the order engine (heartbeat `orders`), then send and edit order pushes when they are on (`lib/orders/delivery.ts`; the per-fill rule then pushes nothing). Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades`, `order_fills` and `order_messages` prune, and 🩺 self-check.                                                                                                       | `alert`            |
 | `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also settles split-buy tier crossings in `accum_alerts` (at most 200 markets a cycle from cached gamma metadata), runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
@@ -1842,6 +1863,10 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   sub-threshold fills are stored nowhere else, so a lost order cannot be rebuilt. While the engine runs in shadow,
   losing them empties the 合单引擎 card and restarts the 7 days of gate A's second criterion, and changes no
   published number.
+- `order_messages` — the id of each order message in each outlet (a Telegram target or a Discord channel), with the
+  chain version and text hash it last showed, kept 30 days, pruned once a UTC day by the alert loop. Only the
+  outlet knew the id, so it cannot be rebuilt. Losing it stops the edits of messages already sent (they keep the
+  numbers they last showed) and changes no published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.
