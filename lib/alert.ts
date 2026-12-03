@@ -244,7 +244,8 @@ export function formatLagLine(lagSec: number): string | null {
 //   block 2  smart credentials (win rate with its sample, S4) + the
 //            wallet's 📐 track record + 🆕 新钱包 (S5), whichever apply
 //   block 3  「成交于 3 分钟前」 when the push goes out more than
-//            LAG_NOTE_AFTER_SEC after the (last) fill (S3)
+//            LAG_NOTE_AFTER_SEC after the (last) fill (S3), followed by
+//            the order push's price lines (S13, `opts.quoteLines`)
 //   block 4  market context + operational notes (burst folding)
 //   block 5  🔗 links — signal card + dossier deep links when a public
 //            deployment URL is configured, polymarket profile as fallback
@@ -254,7 +255,9 @@ export function formatLagLine(lagSec: number): string | null {
 // `opts.ret` comes from buyReturn over the same fills and is ignored on
 // sells; `opts.lagSec` is the push moment minus the last fill's time.
 // `opts.walletRecord` is the wallet's wallet_stats row for the smart tag;
-// `opts.walletAgeDays` its age, for the 🆕 line.
+// `opts.walletAgeDays` its age, for the 🆕 line. `opts.quoteLines` are the
+// 现价段 lines of an order push (lib/orders/quotes.ts); the per-fill path never
+// passes them.
 export function formatLargeTradeAlert(
   t: Trade,
   smart?: SmartTagLabel | null,
@@ -268,6 +271,7 @@ export function formatLargeTradeAlert(
     lagSec?: number;
     walletRecord?: WalletRecordLabel | null;
     walletAgeDays?: number | null;
+    quoteLines?: readonly string[];
   } = {},
 ): string {
   const group =
@@ -298,9 +302,13 @@ export function formatLargeTradeAlert(
   if (newWallet) cred.push(newWallet);
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
-  // 单独成段，放在资质段和语境段之间（合单消息里现价段的位置）。
+  // 单独成段，放在资质段和语境段之间（合单消息里现价段的位置，S13 的价格行跟在它后面）。
   const lagLine = opts.lagSec == null ? null : formatLagLine(opts.lagSec);
-  if (lagLine) blocks.push(lagLine);
+  const priceBlock = [
+    ...(lagLine ? [lagLine] : []),
+    ...(opts.quoteLines ?? []),
+  ];
+  if (priceBlock.length > 0) blocks.push(priceBlock.join("\n"));
 
   const context: string[] = [];
   // 体育相位(U13)单独一行、排在市场数字前:「赛前 / 赛中」是读这笔钱的第一层语境,

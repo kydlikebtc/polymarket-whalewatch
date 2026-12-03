@@ -52,7 +52,7 @@ import { maybeDailyDiscovery } from "../lib/admission";
 import { stampWinnerLeads } from "../lib/winnerLeads";
 import { runFollowCycle, type FollowCycleResult } from "../lib/follow";
 import { maybeComputeSkillPool } from "../lib/skillPool";
-import { fetchAskBook } from "../lib/orderBook";
+import { fetchAskBook, fetchBook } from "../lib/orderBook";
 import { fetchPriceAt, fetchPriceSeries } from "../lib/priceHistory";
 import { runExitSimBackfill } from "../lib/exitCounterfactual";
 import {
@@ -417,7 +417,8 @@ export function startAlertEngine(): void {
   });
   // 合单推送（拆单聚合 S11）的 Telegram 投递：推送开着时引擎写正式模式的事件，这里每轮发根消息、
   // 原地编辑（lib/orders/delivery.ts）。发送器每轮重新取（目标在管理页改完下一轮生效）；发送记
-  // 推送健康，自诊断走大额那一类的发送器。限速器的状态跨轮保留，所以只建一个。
+  // 推送健康，自诊断走大额那一类的发送器。限速器的状态跨轮保留，所以只建一个。现价段（S13）读
+  // CLOB 的盘口（每轮最多 8 次，同一个代币 30 秒内复用），只在合单推送开着、有消息要发时读。
   const orderDelivery = new OrderDelivery({
     db,
     sender: () => makeOrderSender(db),
@@ -429,6 +430,7 @@ export function startAlertEngine(): void {
     getMarketMeta: (conditionIds) => getMarketMeta(db, conditionIds),
     getAges,
     publicUrl: cfg.publicUrl,
+    getBook: (asset, timeoutMs) => fetchBook(asset, timeoutMs),
   });
   const orderCfgAtStart = getOrderEngineConfig(db);
   const orderLookbackSec = orderCfgAtStart.enabled
@@ -606,6 +608,8 @@ export function startAlertEngine(): void {
             nowSec: Math.floor(Date.now() / 1000),
             minUsd: conditions.minUsd,
             editMinGapSec: orderConfig.editMinGapSec,
+            quoteAfterSec: orderConfig.quoteAfterSec,
+            staleRetention: orderConfig.staleRetention,
           }),
       });
       // 合单引擎这一轮：出错只记日志；关着的轮次也打心跳（这一步跑完了，只是什么都不做），
@@ -622,10 +626,10 @@ export function startAlertEngine(): void {
       }
       if (round.delivery.status === "error") {
         console.error("[orders] delivery error", round.delivery.error);
-      } else if (round.delivery.status === "ok" && round.delivery.result.calls > 0) {
+      } else if (round.delivery.status === "ok" && (round.delivery.result.calls > 0 || round.delivery.result.quotes > 0)) {
         const d = round.delivery.result;
         console.log(
-          `[orders] delivery: ${d.sent} sent, ${d.replies} repl${d.replies === 1 ? "y" : "ies"}, ${d.folded} folded, ${d.superseded} superseded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s)`,
+          `[orders] delivery: ${d.sent} sent, ${d.replies} repl${d.replies === 1 ? "y" : "ies"}, ${d.folded} folded, ${d.superseded} superseded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s), ${d.quotes} book read(s)`,
         );
       }
       if (roundBeats(round).orders) beat(db, "orders");

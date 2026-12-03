@@ -1087,6 +1087,53 @@ describe("the WebSocket probe", () => {
   });
 });
 
+describe("clob-book(纸面跟单读卖盘,合单推送的现价段读两边)", () => {
+  // 「找涨跌 token」给盘口探针夹具。
+  const bookOnly = PROBES.filter((p) => p.id === "gamma-updown" || p.id === "clob-book");
+  const runBook = (book: unknown) =>
+    runCanary({
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (url.host === "clob.polymarket.com" && url.pathname === "/book") return json(book);
+        return fakeFetch(input, init);
+      }) as typeof fetch,
+      gapMs: 0,
+      probes: bookOnly,
+    }).then((run) => run.probes.find((p) => p.id === "clob-book")!);
+  const level = (price: string, size = "10") => ({ price, size });
+
+  it("两边都有:通过,写出原始顺序和两边的最优价", async () => {
+    const p = await runBook({
+      bids: [level("0.01"), level("0.48"), level("0.5")],
+      asks: [level("0.99"), level("0.53"), level("0.52")],
+    });
+    expect(p.status).toBe("pass");
+    const notes = p.findings.map((f) => f.message).join("\n");
+    expect(notes).toContain("原始顺序:买盘由低到高(0.01、0.48…),卖盘由高到低(0.99、0.53…)");
+    expect(notes).toContain("两边:买盘 3 档、买一 0.5,卖盘 3 档、卖一 0.52");
+  });
+
+  it("一边是空的(快到点、结果已经定了的涨跌盘):照样通过,只记一条说明,不让每天的金丝雀为这个开 issue", async () => {
+    const p = await runBook({ bids: [], asks: [level("0.999"), level("0.99"), level("0.001")] });
+    expect(p.findings.filter((f) => f.severity !== "info")).toEqual([]);
+    expect(p.status).toBe("pass");
+    expect(p.findings.map((f) => f.message).join("\n")).toContain("买盘 0 档");
+  });
+
+  it("买一不低于卖一:提醒(两边可能换了位置)", async () => {
+    const p = await runBook({ bids: [level("0.6")], asks: [level("0.55")] });
+    expect(p.findings.filter((f) => f.severity !== "info").map((f) => [f.severity, f.code])).toEqual([
+      ["warn", "book_crossed"],
+    ]);
+  });
+
+  it("bids 不是数组:失败(现价段会读不出),卖盘照常读", async () => {
+    const p = await runBook({ bids: "none", asks: [level("0.52")] });
+    expect(p.status).toBe("fail");
+    expect(p.findings.filter((f) => f.severity === "fail").map((f) => f.code)).toEqual(["book_sides_shape"]);
+  });
+});
+
 describe("Kalshi(跨平台价差:连不连得上、字段、按票号一批读;PR 上真跑一轮循环)", () => {
   const kalshiOnly = PROBES.filter((p) => p.group === "kalshi");
   const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>

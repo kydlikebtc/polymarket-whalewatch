@@ -257,6 +257,7 @@ describe("runAlertRound", () => {
         finals: 0,
         edits: 0,
         calls: opens.n,
+        quotes: 0,
       };
     });
     const r = await runAlertRound({ ...input(), deliver });
