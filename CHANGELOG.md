@@ -57,13 +57,14 @@ published number changes.
 - **Order pushes (`lib/orders/walletLookups.ts`, `lib/orders/delivery.ts`).** The root message reads the same row. When
   an opening goes out for an off-list wallet with no row from the last 24 hours, the wallet is looked up in the
   background with `getWalletStats` (the result is written to `wallet_stats`, which the next 24 hours reuse): one wallet
-  at a time, started at the end of a delivery round, at most 20 started per 5 minutes, and one queued for 30 minutes is
-  dropped until the wallet's next opening. A wallet whose opening went out without the line goes before one that is only
-  being refreshed. A lookup not back in 2 minutes gives up its place. Once found, every chain whose opening went out
-  without the line moves up one version, so an order still in progress shows the line at its next edit and at its close.
-  An order already closed, or a root that never changes (one fill, nothing sold), gets one silent edit, which shares the
-  5 closing edits a round and, like a closing edit, reads the book first when the last fill is more than 60 seconds old
-  (no `order_quotes` row). A row that lands between the opening's render and its send (a wallet page, or the wallet's
+  at a time, the next one started as soon as the last is back (delivery looks at the queue before every Telegram call
+  and at the end of each round), at most 20 started per 5 minutes, and one queued for 30 minutes is dropped until the
+  wallet's next opening. A wallet whose opening went out without the line goes before one that is only being refreshed.
+  A lookup not back in 2 minutes gives up its place. Once found, every chain whose opening went out without the line
+  moves up one version, so an order still in progress shows the line at its next edit and at its close. An order already
+  closed, or a root that never changes (one fill, nothing sold), gets one silent edit, which shares the 5 closing edits
+  a round and, like a closing edit, reads the book first when the last fill is more than 60 seconds old (no
+  `order_quotes` row). A row that lands between the opening's render and its send (a wallet page, or the wallet's
   previous lookup) is used at once, without a lookup. A row older than 24 hours is shown on the opening and refreshed in
   the background; that refresh edits no message, unless the old row gave no record line (a market maker whose P/L was
   unknown). A lookup that fails, comes back empty or throws changes nothing and is not retried. The delivery log line
@@ -75,8 +76,9 @@ published number changes.
   edit waits a round when the closing edits used the budget, a late one-fill opening keeps its price lines and loses
   「成交于」 on that edit, a row written while the opening was being sent still reaches the message, a refresh of a row older
   than 24 hours edits nothing, one whose old row gave no record line adds it with one silent edit, the 5-minute window
-  counts from the moment a lookup starts (the end of a round), a wallet waiting for the line goes before a refresh, and
-  switching pushes off drops the queue and the pending silent edits.
+  counts from the moment a lookup starts (not the round's own time), a busy round keeps starting lookups while its sends
+  wait on the rate limit (not one at its end), a wallet waiting for the line goes before a refresh, and switching pushes
+  off drops the queue and the pending silent edits.
 - Rollback: switch pushes off for the lookups and the silent edits (from the next round nothing new starts, the queue
   and the pending silent edits are dropped, and a lookup in flight changes no message); the lines on large alerts go
   with a revert of this change. Nothing to migrate: the rows written to `wallet_stats` are the same as a wallet page

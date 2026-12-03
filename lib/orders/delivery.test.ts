@@ -1910,8 +1910,36 @@ describe("P12 验收（S14 名单外钱包的质量行）", () => {
     expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(0);
   });
 
-  it("额度的窗口按查询真正开始的时刻算：一轮发了五条首发、最后才开始查，窗口从那一刻起算", async () => {
+  it("一轮发得多时，查询不等这一轮发完：每次等限速的时候看一次队列，前一个查完就开始下一个", async () => {
+    const ws = [73, 74, 75, 76, 77, 78];
+    const stats = fakeStats(
+      Object.fromEntries(
+        ws.map((n) => [fakeWallet(n).toLowerCase(), SPEC_ROW]),
+      ),
+    );
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    await h.run(
+      ws.map((n, i) => trade({ n: 23 + i, wallet: n, ts: P0, usd: 30_000 })),
+      P0 - 10,
+      P0 + 6,
+    );
+    const sends = h.sends();
+    expect(sends).toHaveLength(6);
+    // 六条首发隔 3.2 秒，发完要 16 秒。每条发出去就排上，等下一条的限速时开始查（假上游马上回来），最后
+    // 一条在这一轮的最后：六个都在这一轮里开始，不是一轮一个。
+    expect(new Set(stats.calls.map((c) => c.wallet))).toEqual(
+      new Set(ws.map((n) => fakeWallet(n).toLowerCase())),
+    );
+    expect(stats.calls.map((c) => c.atMs)).toEqual(sends.map((s) => s.at));
+    expect(h.results.map((r) => r.lookups)).toEqual([0, 0, 0, 0, 6]);
+  });
+
+  it("额度的窗口按查询真正开始的时刻算：查询在一轮的后半段才开始，窗口从那一刻起算，不从这一轮的走表算", async () => {
     const ws = [56, 57, 58, 68, 69];
+    // 先发的两个钱包库里有新鲜的一行（首发带上，不查），要查的五个是这一轮的第 3 到第 7 条首发。
+    const known = [66, 67];
     const stats = fakeStats(
       Object.fromEntries(
         ws.map((n) => [fakeWallet(n).toLowerCase(), SPEC_ROW]),
@@ -1923,19 +1951,35 @@ describe("P12 验收（S14 名单外钱包的质量行）", () => {
     });
     stats.box.db = h.db;
     stats.box.clock = h.clock;
+    for (const n of known) {
+      h.db
+        .prepare(
+          "INSERT INTO wallet_stats (wallet, win_rate, settled_count, truncated, markets_traded, realized_pnl, fetched_at) VALUES (?, 0.64, 36, 0, 40, 32700, ?)",
+        )
+        .run(fakeWallet(n).toLowerCase(), P0 - 3600);
+    }
     await h.run(
-      ws.map((n, i) => trade({ n: 16 + i, wallet: n, ts: P0, usd: 30_000 })),
+      [
+        ...known.map((n, i) =>
+          trade({ n: 14 + i, wallet: n, ts: P0 - 1, usd: 30_000 }),
+        ),
+        ...ws.map((n, i) =>
+          trade({ n: 16 + i, wallet: n, ts: P0, usd: 30_000 }),
+        ),
+      ],
       P0 - 10,
       P0 + 200,
     );
     const sends = h.sends();
-    expect(sends).toHaveLength(5);
+    expect(sends).toHaveLength(7);
+    for (const s of sends.slice(0, 2)) expect(s.text).toContain(SPEC_LINE);
     const at = stats.calls.map((c) => c.atMs);
     expect(at).toHaveLength(5);
-    // 第一个在首发那一轮的最后才开始：五条首发隔 3.2 秒发完以后（这一轮比走表多用了十几秒，之后几轮
-    // 补静默编辑也在走表前面）。
-    expect(at[0]).toBe(sends[4].at);
-    // 每 60 秒最多开始两个，按真正开始的时刻算：隔一个的两次查询至少隔 60 秒。
+    // 前两个在首发那一轮里、等限速的时候开始：比这一轮的走表晚 6.4 秒、9.6 秒。
+    expect(at.slice(0, 2)).toEqual([sends[2].at, sends[3].at]);
+    expect(at[0] - (P0 + 6) * 1000).toBe(6_400);
+    // 每 60 秒最多开始两个，按真正开始的时刻算：隔一个的两次查询至少隔 60 秒（按这一轮的走表算，第三个
+    // 会早 6.4 秒开始）。
     for (let i = 0; i + 2 < at.length; i++) {
       expect(at[i + 2] - at[i]).toBeGreaterThanOrEqual(60_000);
     }

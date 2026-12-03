@@ -253,6 +253,8 @@ export class OrderDelivery {
   private readonly lookups: WalletLookupQueue | null;
   /** 等着补一次静默编辑的链 → 查到的时刻（S14）。 */
   private readonly refresh = new Map<number, number>();
+  /** 这一轮合单推送开着没有（S14）：开着时才看查询的队列。 */
+  private lookupsLive = false;
 
   constructor(private readonly deps: OrderDeliveryDeps) {
     this.db = deps.db;
@@ -281,9 +283,9 @@ export class OrderDelivery {
   /** 一轮投递。没有正式模式的事件时只是几次带索引的查询。 */
   async runRound(input: OrderDeliveryInput): Promise<OrderDeliveryResult> {
     const out = emptyResult();
-    const lookupsOn = input.walletLookups !== false;
+    this.lookupsLive = input.walletLookups !== false;
     // 合单推送关着（S14）：不查名单外钱包，也不补静默编辑；排着的、等着补的都清掉。
-    if (!lookupsOn) this.dropLookups();
+    if (!this.lookupsLive) this.dropLookups();
     const sender = this.deps.sender();
     if (!sender) return out;
     const started = this.clock();
@@ -319,12 +321,16 @@ export class OrderDelivery {
       await this.backgroundQuotes(input, sendNowSec);
     }
     out.quotes = this.quotes?.reads ?? 0;
-    // 查询在这一轮的最后才开始：额度的窗口按这一刻的真实时刻算，不取整（一轮发得多时，比这一轮开始的
-    // 时刻晚几十秒；按整秒的走表算会早一两秒放进第 21 个）。
-    out.lookups = lookupsOn
-      ? (this.lookups?.tick(this.clock() / 1000).started ?? 0)
-      : 0;
+    this.tickLookups(out);
     return out;
+  }
+
+  // 名单外钱包的查询（S14）不等这一轮发完：每次调用 Telegram 之前（查询和等限速的几秒重叠）和这一轮的
+  // 最后各看一次队列，前一个查完就开始下一个（一轮发得多时要几十秒，只在最后看一次的话一轮最多开始一个）。
+  // 额度的窗口按这一刻的真实时刻算，不取整（按这一轮的走表、或者按整秒算，会早几秒放进第 21 个）。
+  private tickLookups(out: OrderDeliveryResult): void {
+    if (!this.lookups || !this.lookupsLive) return;
+    out.lookups += this.lookups.tick(this.clock() / 1000).started;
   }
 
   // 合单推送关掉（S14）：排着的查询、等着补的静默编辑都不做了（回退时说停就停）。
@@ -383,8 +389,10 @@ export class OrderDelivery {
     });
   }
 
-  // 限速器：离上一次调用结束不到 minGapMs 就先等；调用结束（成功或失败）记下时刻。
+  // 限速器：离上一次调用结束不到 minGapMs 就先等；调用结束（成功或失败）记下时刻。等之前先看一次查询的
+  // 队列。
   private async call<T>(out: OrderDeliveryResult, run: () => Promise<T>) {
+    this.tickLookups(out);
     if (this.lastCallAtMs != null) {
       const wait = this.lastCallAtMs + this.minGapMs - this.clock();
       if (wait > 0) await this.sleep(wait);
