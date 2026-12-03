@@ -10,6 +10,11 @@ import { tierOf } from "./tiers";
 // - 收单是条件更新：库里那一行还开着、并且按库里的末笔时间也该收了，才收；写 final 事件时
 //   (root_id, kind, seq) 唯一，重复写什么都不发生。
 // 这里不判规则（能不能进合单、该不该触发），只照引擎的决定落库。
+//
+// 合单推送（S11）开着时：全小单推送关着，全小单的根合单的 open 事件记 held，不推；链上第一次进来
+// 逐笔规则认可过的成交（锚点）时改回空，由投递当作首发发出。收单让链的版本号加一，原地编辑的
+// 消息据此知道要改成「已收单」。推送开关翻动时，另一种模式的活跃链全部结束、还开着的合单收单，
+// 原因都记 switch（endOtherModeChains）。
 
 export type OrderMode = "shadow" | "live";
 export type CloseReason = "gap" | "span" | "restart" | "switch";
@@ -106,6 +111,7 @@ interface OrderRow {
   usd: number;
   shares: number;
   vwap: number | null;
+  anchored: number;
   anchored_usd: number;
   mode: string;
 }
@@ -262,7 +268,15 @@ function insertFills(
        anchored_usd = anchored_usd + ?, rev = rev + 1, updated_at = ?
      WHERE root_id = ?`,
   ).run(n, usd, shares, shares, usd, shares, anchoredUsd, nowSec, rootId);
+  if (anchored > 0) releaseHeld(db, rootId);
   return n;
+}
+
+// 链上进来了锚点成交：压着的全小单首发改回空，下一次投递当作首发发出。
+function releaseHeld(db: DB, rootId: number): void {
+  db.prepare(
+    "UPDATE order_events SET push_state = '' WHERE root_id = ? AND kind = 'open' AND push_state = 'held'",
+  ).run(rootId);
 }
 
 const getOrder = (db: DB, id: number) =>
@@ -300,6 +314,8 @@ export interface PersistInput {
   /** 触发时钱包在聪明钱名单里。 */
   smart: boolean;
   mode: OrderMode;
+  /** 新开链时 open 事件记 held、先不推（正式模式下全小单推送关着时的全小单根合单）。 */
+  holdOpen?: boolean;
   paramsHash: string | null;
   ruleVersion: number;
 }
@@ -522,7 +538,7 @@ export function persistOrder(
       db.prepare(
         `INSERT OR IGNORE INTO order_events
            (root_id, order_id, kind, seq, usd, anchored_usd, known_before, tier, payload, mode, push_state, created_at)
-         VALUES (?, ?, 'open', 0, ?, ?, NULL, ?, ?, ?, '', ?)`,
+         VALUES (?, ?, 'open', 0, ?, ?, NULL, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         id,
@@ -535,6 +551,7 @@ export function persistOrder(
           smart: input.smart,
         }),
         input.mode,
+        input.holdOpen && row.anchored === 0 ? "held" : "",
         nowSec,
       );
       return {
@@ -608,6 +625,7 @@ export function markAnchored(
         upFill.run(k);
         upOrder.run(f.usd, f.order_id);
         upChain.run(f.usd, nowSec, f.root_id);
+        releaseHeld(db, f.root_id);
         n++;
       }
       return n;
@@ -638,40 +656,85 @@ export function closeOrder(
       if (!row || row.state !== "open") return { status: "gone" };
       const reason = decide(liveOrder(row));
       if (reason == null) return { status: "fresh", order: liveOrder(row) };
-      db.prepare(
-        "UPDATE orders SET state = 'closed', close_reason = ?, closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open'",
-      ).run(reason, nowSec, orderId);
-      const chain = getChain(db, row.root_id);
-      const chainUsd = chain?.usd ?? row.usd;
-      db.prepare(
-        `INSERT OR IGNORE INTO order_events
-           (root_id, order_id, kind, seq, usd, anchored_usd, known_before, tier, payload, mode, push_state, created_at)
-         VALUES (?, ?, 'final', ?, ?, ?, ?, ?, ?, ?, '', ?)`,
-      ).run(
-        row.root_id,
-        row.id,
-        row.seq,
-        chainUsd,
-        chain?.anchored_usd ?? row.anchored_usd,
-        chain?.known_usd ?? null,
-        tierOf(chainUsd),
-        JSON.stringify({
-          ...orderSnapshot(row),
-          reason,
-          chain: chain
-            ? {
-                orders: chain.orders,
-                fills: chain.fills,
-                usd: chain.usd,
-                shares: chain.shares,
-                vwap: chain.vwap,
-              }
-            : null,
-        }),
-        row.mode,
-        nowSec,
-      );
+      closeRow(db, row, reason, nowSec);
       return { status: "closed" };
+    })
+    .immediate();
+}
+
+// 收掉库里这一行（调用方的事务里跑，已经确认它还开着）：改成 closed，链的版本号加一（原地编辑的
+// 消息据此改成「已收单」），写 final 事件（同一张只写一条）。
+function closeRow(
+  db: DB,
+  row: OrderRow,
+  reason: CloseReason,
+  nowSec: number,
+): void {
+  db.prepare(
+    "UPDATE orders SET state = 'closed', close_reason = ?, closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open'",
+  ).run(reason, nowSec, row.id);
+  db.prepare(
+    "UPDATE order_chains SET rev = rev + 1, updated_at = ? WHERE root_id = ?",
+  ).run(nowSec, row.root_id);
+  const chain = getChain(db, row.root_id);
+  const chainUsd = chain?.usd ?? row.usd;
+  db.prepare(
+    `INSERT OR IGNORE INTO order_events
+       (root_id, order_id, kind, seq, usd, anchored_usd, known_before, tier, payload, mode, push_state, created_at)
+     VALUES (?, ?, 'final', ?, ?, ?, ?, ?, ?, ?, '', ?)`,
+  ).run(
+    row.root_id,
+    row.id,
+    row.seq,
+    chainUsd,
+    chain?.anchored_usd ?? row.anchored_usd,
+    chain?.known_usd ?? null,
+    tierOf(chainUsd),
+    JSON.stringify({
+      ...orderSnapshot(row),
+      reason,
+      chain: chain
+        ? {
+            orders: chain.orders,
+            fills: chain.fills,
+            usd: chain.usd,
+            shares: chain.shares,
+            vwap: chain.vwap,
+          }
+        : null,
+    }),
+    row.mode,
+    nowSec,
+  );
+}
+
+/**
+ * 推送开关翻动（拆单聚合 S11）：另一种模式的活跃链全部结束，链上还开着的合单收单，原因都记
+ * switch；之后的成交按新模式开新链。一个立即事务；两个进程各做一遍也只收一次。返回收掉的合单数
+ * 和结束的链数。
+ */
+export function endOtherModeChains(
+  db: DB,
+  mode: OrderMode,
+  nowSec: number,
+): { closed: number; ended: number } {
+  return db
+    .transaction(() => {
+      const rows = db
+        .prepare(
+          "SELECT * FROM orders WHERE state = 'open' AND mode != ? ORDER BY id",
+        )
+        .all(mode) as OrderRow[];
+      for (const r of rows) closeRow(db, r, "switch", nowSec);
+      const ended = db
+        .prepare(
+          `UPDATE order_chains
+              SET ended_reason = 'switch', tracking_until = MIN(tracking_until, ?),
+                  rev = rev + 1, updated_at = ?
+            WHERE mode != ? AND ended_reason IS NULL AND tracking_until > ?`,
+        )
+        .run(nowSec, nowSec, mode, nowSec).changes;
+      return { closed: rows.length, ended };
     })
     .immediate();
 }
@@ -697,6 +760,27 @@ export function maybePruneOrderFills(db: DB, nowSec: number): number | null {
     .run(nowSec - ORDER_FILLS_KEEP_DAYS * 86_400).changes;
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
     PRUNE_DAY_KEY,
+    today,
+  );
+  return removed;
+}
+
+/** order_messages 留多少天（S11）：跟进链最长 24 小时，过了就不会再编辑。 */
+export const ORDER_MESSAGES_KEEP_DAYS = 30;
+const MESSAGES_PRUNE_DAY_KEY = "order_messages_prune_last_day";
+
+/** 每个 UTC 日清一次 30 天以前登记的合单消息编号；今天清过了返回 null。 */
+export function maybePruneOrderMessages(db: DB, nowSec: number): number | null {
+  const today = new Date(nowSec * 1000).toISOString().slice(0, 10);
+  const row = db
+    .prepare("SELECT value FROM config WHERE key = ?")
+    .get(MESSAGES_PRUNE_DAY_KEY) as { value: string | null } | undefined;
+  if (row?.value === today) return null;
+  const removed = db
+    .prepare("DELETE FROM order_messages WHERE created_at < ?")
+    .run(nowSec - ORDER_MESSAGES_KEEP_DAYS * 86_400).changes;
+  db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
+    MESSAGES_PRUNE_DAY_KEY,
     today,
   );
   return removed;

@@ -1,7 +1,10 @@
 import type { DB } from "../db";
 import {
   getOrderEngineConfig,
+  orderPushLive,
+  pushSince,
   readOrderEngineSince,
+  readPushPeriods,
   type OrderEngineConfig,
 } from "./config";
 import type { GateVerdict } from "./gapStats";
@@ -243,6 +246,8 @@ export interface OrderEngineStatus {
   config: OrderEngineConfig;
   /** 影子期起点；引擎关着、或者还没跑过是 null。 */
   since: number | null;
+  /** 合单推送现在这一段是从什么时候开着的；推送没开着是 null。 */
+  pushSince: number | null;
   /** orders 心跳最近一次；从没跑过是 null。 */
   lastBeat: number | null;
   live: {
@@ -538,6 +543,7 @@ export function loadOrderEngineStatus(
     nowSec,
     config,
     since,
+    pushSince: orderPushLive(config) ? pushSince(readPushPeriods(db)) : null,
     lastBeat: beat?.last_ts ?? null,
     live: {
       openOrders: count(

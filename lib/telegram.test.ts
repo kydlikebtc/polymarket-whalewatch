@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  editMessageText,
   isPermanentSendError,
   sendMessage,
+  sendMessageWithId,
   stripHtml,
   TelegramPermanentError,
 } from "./telegram";
@@ -208,5 +210,179 @@ describe("isPermanentSendError", () => {
     expect(isPermanentSendError(new Error("x"))).toBe(false);
     expect(isPermanentSendError(null)).toBe(false);
     expect(isPermanentSendError("permanent")).toBe(false);
+  });
+});
+
+// 合单推送（拆单聚合 S11）的两个调用。
+const sentRes = (messageId: number) => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ ok: true, result: { message_id: messageId } }),
+});
+const badRequest = (description: string) =>
+  errRes(400, { error_code: 400, description });
+
+describe("sendMessageWithId", () => {
+  it("returns the new message's id; HTML, no link preview, no reply by default", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sentRes(42));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      sendMessageWithId({ botToken: "T", chatId: "@c" }, "<b>hi</b>"),
+    ).resolves.toBe(42);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain("/botT/sendMessage");
+    const body = JSON.parse(init.body);
+    expect(body).toMatchObject({
+      chat_id: "@c",
+      text: "<b>hi</b>",
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+    });
+    expect(body.reply_parameters).toBeUndefined();
+  });
+
+  it("replies with reply_parameters and still sends when the original is gone", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sentRes(43));
+    vi.stubGlobal("fetch", fetchMock);
+    await sendMessageWithId({ botToken: "T", chatId: "@c" }, "x", {
+      replyTo: 7,
+    });
+    expect(
+      JSON.parse(fetchMock.mock.calls[0][1].body).reply_parameters,
+    ).toEqual({ message_id: 7, allow_sending_without_reply: true });
+  });
+
+  it("a success without a message id returns null (sent, but not editable)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, result: {} }),
+      }),
+    );
+    await expect(
+      sendMessageWithId({ botToken: "T", chatId: "@c" }, "x"),
+    ).resolves.toBeNull();
+  });
+
+  it("same failure rules as sendMessage: permanent 4xx downgrades to plain text once", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(badRequest("Bad Request: can't parse entities"))
+      .mockResolvedValueOnce(sentRes(44));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      sendMessageWithId({ botToken: "T", chatId: "@c" }, "<b>a &amp; b</b>"),
+    ).resolves.toBe(44);
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(second.parse_mode).toBeUndefined();
+    expect(second.text).toBe("a & b");
+  });
+
+  it("transient failures throw a non-permanent error after the retries", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(errRes(502)));
+    let caught: unknown;
+    await sendMessageWithId({ botToken: "T", chatId: "@c" }, "x", {
+      sleep: sleepSpy(),
+    }).catch((e) => (caught = e));
+    expect(caught).toBeInstanceOf(Error);
+    expect(isPermanentSendError(caught)).toBe(false);
+  });
+});
+
+describe("editMessageText", () => {
+  it("POSTs editMessageText with the chat, message id and HTML", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sentRes(9));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      editMessageText({ botToken: "T", chatId: "@c" }, 9, "<b>new</b>"),
+    ).resolves.toBe("ok");
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain("/botT/editMessageText");
+    expect(JSON.parse(init.body)).toMatchObject({
+      chat_id: "@c",
+      message_id: 9,
+      text: "<b>new</b>",
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+    });
+  });
+
+  it("「内容没变」 is unchanged, not a failure, and is not retried", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        badRequest(
+          "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message",
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      editMessageText({ botToken: "T", chatId: "@c" }, 9, "same"),
+    ).resolves.toBe("unchanged");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "Bad Request: message to edit not found",
+    "Bad Request: message can't be edited",
+    "Bad Request: MESSAGE_ID_INVALID",
+  ])("「%s」 is gone", async (description) => {
+    const fetchMock = vi.fn().mockResolvedValue(badRequest(description));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      editMessageText({ botToken: "T", chatId: "@c" }, 9, "x"),
+    ).resolves.toBe("gone");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("another permanent 4xx downgrades to plain text once, then classifies again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(badRequest("Bad Request: can't parse entities"))
+      .mockResolvedValueOnce(
+        badRequest("Bad Request: message is not modified"),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      editMessageText({ botToken: "T", chatId: "@c" }, 9, "<b>x</b>"),
+    ).resolves.toBe("unchanged");
+    expect(
+      JSON.parse(fetchMock.mock.calls[1][1].body).parse_mode,
+    ).toBeUndefined();
+  });
+
+  it("a permanent failure after the downgrade throws a permanent-marked error", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        errRes(403, {
+          description: "Forbidden: bot was kicked from the channel chat",
+        }),
+      ),
+    );
+    let caught: unknown;
+    await editMessageText({ botToken: "T", chatId: "@c" }, 9, "x").catch(
+      (e) => (caught = e),
+    );
+    expect(isPermanentSendError(caught)).toBe(true);
+  });
+
+  it("rate limits wait like sendMessage, then succeed", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errRes(429, { parameters: { retry_after: 2 } }))
+      .mockResolvedValueOnce(sentRes(9));
+    vi.stubGlobal("fetch", fetchMock);
+    const sleep = sleepSpy();
+    await expect(
+      editMessageText({ botToken: "T", chatId: "@c" }, 9, "x", { sleep }),
+    ).resolves.toBe("ok");
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([2000]);
   });
 });

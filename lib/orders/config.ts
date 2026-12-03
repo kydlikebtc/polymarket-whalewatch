@@ -5,8 +5,8 @@ import { DEFAULT_TIERS_USD } from "./tiers";
 // 管理页可改，引擎每轮热读、下一轮生效。缺字段、坏 JSON、越界的值一律按默认值读，引擎不会
 // 因为这一行坏了而停。
 //
-// 这一版（P8）引擎只影子运行：引擎用到 enabled、gapSec、maxSpanSec、floorUsd、trackHours 和
-// tiers；状态卡的通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；push、editMinGapSec、
+// 引擎用到 enabled、push、gapSec、maxSpanSec、floorUsd、trackHours、tiers 和 smallOnlyPush；状态卡的
+// 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec。
 // quoteAfterSec、staleRetention、rereadOnFire 先按规格的默认值存着，由之后的改动接上。
 
 export const ORDER_ENGINE_KEY = "order_engine";
@@ -18,13 +18,23 @@ export const ORDER_ENGINE_KEY = "order_engine";
  */
 export const ORDER_ENGINE_SINCE_KEY = "order_engine_since";
 
+/**
+ * 合单推送开着的时段（unix 秒），存在 config 里：[[打开的时刻, 关上的时刻或 null], ...]。「开着」
+ * 指引擎开着并且 push 是 on（orderPushLive）。拉取式的出口用它划界：Discord 不再为落在时段里的
+ * 逐笔大额行出事件，改读合单事件。只留最近 8 天内还相关的时段。
+ */
+export const ORDER_PUSH_PERIODS_KEY = "order_push_periods";
+
 /** 合单规则的版本号：规则的含义变了就加一，写进每张合单。 */
 export const ORDER_RULE_VERSION = 1;
 
 export interface OrderEngineConfig {
   /** 引擎跑不跑。关掉后抓取下限回到原样，引擎不读不写。 */
   enabled: boolean;
-  /** 合单推送开关；off 是影子运行。这一版只有影子运行，这个值先不读。 */
+  /**
+   * 合单推送开关；off 是影子运行。只能通过配置接口翻动（管理页还没有按钮）。开着时逐笔规则只入库
+   * 不推送，Telegram 改由合单推送发；引擎关着时这个值不起作用。
+   */
   push: "off" | "on";
   /** 相邻两笔最多相差多少秒还算同一张。 */
   gapSec: number;
@@ -163,7 +173,8 @@ export function getOrderEngineConfig(db: DB): OrderEngineConfig {
 
 /**
  * 存配置。真有改动才记一行 config_history，同样的内容再存一次什么都不记。开关从开到关时删掉
- * 影子期起点，从关到开时把起点写成这一刻。
+ * 影子期起点，从关到开时把起点写成这一刻。合单推送（引擎开着并且 push 是 on）从关到开时记下
+ * 一个新时段的起点，从开到关时把它收尾。
  */
 export function setOrderEngineConfig(
   db: DB,
@@ -173,7 +184,8 @@ export function setOrderEngineConfig(
   const next = normalizeOrderEngineConfig(cfg);
   const value = JSON.stringify(next);
   db.transaction(() => {
-    const was = getOrderEngineConfig(db).enabled;
+    const before = getOrderEngineConfig(db);
+    const was = before.enabled;
     const prev = db
       .prepare("SELECT value FROM config WHERE key = ?")
       .get(ORDER_ENGINE_KEY) as { value: string | null } | undefined;
@@ -195,8 +207,77 @@ export function setOrderEngineConfig(
         "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
       ).run(ORDER_ENGINE_SINCE_KEY, String(nowSec));
     }
+    const wasLive = orderPushLive(before);
+    const isLive = orderPushLive(next);
+    if (wasLive !== isLive) {
+      const periods = readPushPeriods(db).filter(
+        ([, to]) => to == null || to >= nowSec - PUSH_PERIOD_KEEP_SEC,
+      );
+      const last = periods[periods.length - 1];
+      if (isLive) {
+        if (!last || last[1] != null) periods.push([nowSec, null]);
+      } else if (last && last[1] == null) {
+        periods[periods.length - 1] = [last[0], nowSec];
+      }
+      db.prepare(
+        "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+      ).run(ORDER_PUSH_PERIODS_KEY, JSON.stringify(periods));
+    }
   })();
   return next;
+}
+
+// ---------------------------------------------------------------- 合单推送的时段
+
+/** 一个合单推送开着的时段：[起, 止)，止是 null 表示现在还开着。 */
+export type PushPeriod = readonly [from: number, to: number | null];
+
+/** 收尾超过这么久的时段不再留（Discord 只回看 7 天）。 */
+const PUSH_PERIOD_KEEP_SEC = 8 * 86_400;
+
+/** 合单推送此刻开着没有：引擎开着、push 是 on。 */
+export const orderPushLive = (
+  cfg: Pick<OrderEngineConfig, "enabled" | "push">,
+): boolean => cfg.enabled && cfg.push === "on";
+
+/** 读合单推送开过的时段，按时间排好；认不出来的行当没有。 */
+export function readPushPeriods(db: DB): [number, number | null][] {
+  const row = db
+    .prepare("SELECT value FROM config WHERE key = ?")
+    .get(ORDER_PUSH_PERIODS_KEY) as { value: string | null } | undefined;
+  if (!row?.value) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(row.value);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const out: [number, number | null][] = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || p.length !== 2) continue;
+    const [from, to] = p as unknown[];
+    if (typeof from !== "number" || !Number.isFinite(from)) continue;
+    if (to != null && (typeof to !== "number" || !Number.isFinite(to))) {
+      continue;
+    }
+    out.push([from, to == null ? null : (to as number)]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** 现在这一段合单推送是从什么时候开的（pushSince）；没开着是 null。 */
+export function pushSince(periods: readonly PushPeriod[]): number | null {
+  const last = periods[periods.length - 1];
+  return last && last[1] == null ? last[0] : null;
+}
+
+/** 这个时刻落在合单推送开着的某一段里没有。 */
+export function inPushPeriod(
+  periods: readonly PushPeriod[],
+  ts: number,
+): boolean {
+  return periods.some(([from, to]) => ts >= from && (to == null || ts < to));
 }
 
 /** 引擎开始跑的时候调用：影子期起点还没有就写成这一刻，已经有了不动。 */

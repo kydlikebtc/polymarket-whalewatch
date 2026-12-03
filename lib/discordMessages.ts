@@ -3,6 +3,8 @@ import { phaseTextZh, type GamePhaseFact } from "./gamePhase";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
 import type { composePulseMessage, composeScorecardMessage, composeWeeklyMessage } from "./tgContent";
 import type { DigestSeg, DigestView } from "./smartMoneyDigest";
+import { formatLagLine, formatMarketCtxLine, formatNewWalletLine, formatReturnLine, formatSmartTag, WHALE_TIER_USD } from "./alert";
+import { isSingleFill, ORDER_TITLE_MAX, orderStateLine, type OrderChainView, type OrderMessageExtras } from "./orders/format";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -205,4 +207,33 @@ export function composeDiscordOverview(v: DigestView, opts: { subline: string; d
   };
   const blocks = v.blocks.map(b => [`**${text(b.title, 64)}**`, ...b.lines.map(l => l.map(seg).join(""))].join("\n"));
   return finish([`🛰 **${text(v.label)}**\n${text(opts.subline, 80)}`, ...blocks], { ...ctx, linkLabel: "查看首页总览" }, text(v.scope, 400), opts.disclaimer);
+}
+
+/**
+ * 合单消息（拆单聚合 S11）：和 Telegram 根消息同样的行（lib/orders/format.ts），换成 Discord 的
+ * Markdown。投递时按链此刻的样子渲染，之后原地编辑；「成交于」只在发送时给。只有一笔成交时第 1 行
+ * 写「@ 成交价」、没有状态行，其余同多笔。
+ */
+export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ctx: DiscordMessageContext): string {
+  const single = isSingleFill(v);
+  const sell = v.side === "SELL";
+  const tag = formatSmartTag(x.smart, x.walletRecord);
+  const icon = v.smallOnly && !single ? "🧩" : v.usd >= WHALE_TIER_USD ? "🐳" : "💰";
+  const side = v.smallOnly && !single ? (sell ? "🔴拆单卖出" : "🟢拆单买入") : sell ? "🔴卖出" : "🟢买入";
+  const quote = single ? `@ ${cents(v.first.price)}` : v.shares > 0 ? `均价 ${cents(v.usd / v.shares)}` : "";
+  const amount = `$${Math.round(v.usd).toLocaleString("en-US")}`;
+  const outcome = text(v.outcome, 64);
+  const head = [
+    `${icon} ${tag ? "🏆 " : ""}${side} **${amount}** · ${outcome}${quote ? ` ${quote}` : ""}`,
+    `**${text(v.title, ORDER_TITLE_MAX) || "未命名市场"}**`,
+    single ? "" : text(orderStateLine(v, x.minUsd), 240),
+    x.ret && !sell ? text(formatReturnLine(x.ret), 240) : "",
+  ].filter(Boolean).join("\n");
+  const cred = [tag, x.recordLine ?? "", formatNewWalletLine(x.walletAgeDays) ?? ""].filter(Boolean).map(l => text(l, 240)).join("\n");
+  const lag = x.lagSec == null ? null : formatLagLine(x.lagSec);
+  // 开赛时刻用 Discord 的本地时间标记，读者看到的是自己时区；赛前赛中按首笔成交的时刻判。
+  const phase = x.ctx?.gamePhase ? `🏟 ${phaseTextZh(x.ctx.gamePhase, v.first.ts)} · 开赛 <t:${x.ctx.gamePhase.startTs}:f>` : "";
+  const facts = formatMarketCtxLine(x.ctx);
+  const context = [phase, facts ? text(facts, 240) : ""].filter(Boolean).join("\n");
+  return finish([head, cred, lag ? text(lag, 80) : "", context, `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }

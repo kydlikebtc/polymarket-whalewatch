@@ -3,12 +3,15 @@ import { openDb, type DB } from "../db";
 import {
   appendFills,
   closeOrder,
+  endOtherModeChains,
   fitsWindow,
   knownFillKeys,
   loadLiveState,
   markAnchored,
   maybePruneOrderFills,
+  maybePruneOrderMessages,
   ORDER_FILLS_KEEP_DAYS,
+  ORDER_MESSAGES_KEEP_DAYS,
   persistOrder,
   saveParams,
   type EngineFill,
@@ -395,5 +398,135 @@ describe("loadLiveState / knownFillKeys / saveParams / 保留期", () => {
     expect(one(db, "SELECT COUNT(*) AS n FROM orders")).toEqual({ n: 2 });
     expect(maybePruneOrderFills(db, T + 86_400)).toBe(0);
     db.close();
+  });
+});
+
+describe("合单推送（S11）：压着的首发、收单的版本号、开关翻动、消息编号的保留期", () => {
+  const openState = (db: DB) =>
+    one<{ push_state: string }>(
+      db,
+      "SELECT push_state FROM order_events WHERE kind = 'open'",
+    ).push_state;
+
+  it("全小单的根合单在正式模式下压着（held）；进来锚点成交时放出来", () => {
+    const db = openDb(":memory:");
+    const r = persistOrder(
+      db,
+      input(
+        [fill(1, T, 4_000), fill(2, T + 20, 4_000), fill(3, T + 40, 4_000)],
+        {
+          smallOnly: true,
+          mode: "live",
+          holdOpen: true,
+        },
+      ),
+    )!;
+    expect(openState(db)).toBe("held");
+    appendFills(db, r.order.id, [fill(4, T + 60, 3_000)], T + 210);
+    expect(openState(db)).toBe("held");
+    appendFills(
+      db,
+      r.order.id,
+      [fill(5, T + 80, 15_000, { anchored: true })],
+      T + 220,
+    );
+    expect(openState(db)).toBe("");
+  });
+
+  it("晚到的锚点（markAnchored）同样放出压着的首发；有锚点的合单从一开始就不压", () => {
+    const db = openDb(":memory:");
+    persistOrder(
+      db,
+      input([fill(1, T, 6_000), fill(2, T + 20, 6_000)], {
+        smallOnly: true,
+        mode: "live",
+        holdOpen: true,
+      }),
+    );
+    expect(openState(db)).toBe("held");
+    markAnchored(db, [fill(2, T + 20, 6_000).key], T + 230);
+    expect(openState(db)).toBe("");
+
+    const db2 = openDb(":memory:");
+    persistOrder(
+      db2,
+      input([fill(1, T, 20_000, { anchored: true })], {
+        mode: "live",
+        holdOpen: true,
+      }),
+    );
+    expect(openState(db2)).toBe("");
+  });
+
+  it("收单让链的版本号加一（原地编辑的消息据此改成「已收单」）", () => {
+    const db = openDb(":memory:");
+    const r = persistOrder(db, input([fill(1, T, 20_000)]))!;
+    const rev = () =>
+      one<{ rev: number }>(db, "SELECT rev FROM order_chains").rev;
+    const before = rev();
+    expect(closeOrder(db, r.order.id, () => "gap", T + 400)).toEqual({
+      status: "closed",
+    });
+    expect(rev()).toBe(before + 1);
+  });
+
+  it("开关翻动：另一种模式的活跃链结束、开着的合单收单，原因都记 switch；再跑一遍什么都不做", () => {
+    const db = openDb(":memory:");
+    persistOrder(db, input([fill(1, T, 20_000)], { mode: "shadow" }));
+    persistOrder(
+      db,
+      input([fill(2, T, 30_000, { wallet: "0xw2", key: "k2" })], {
+        mode: "live",
+      }),
+    );
+    expect(endOtherModeChains(db, "live", T + 300)).toEqual({
+      closed: 1,
+      ended: 1,
+    });
+    expect(
+      all(db, "SELECT wallet, state, close_reason FROM orders ORDER BY id"),
+    ).toEqual([
+      { wallet: "0xw1", state: "closed", close_reason: "switch" },
+      { wallet: "0xw2", state: "open", close_reason: null },
+    ]);
+    expect(
+      all(
+        db,
+        "SELECT wallet, ended_reason, tracking_until FROM order_chains ORDER BY root_id",
+      ),
+    ).toEqual([
+      { wallet: "0xw1", ended_reason: "switch", tracking_until: T + 300 },
+      {
+        wallet: "0xw2",
+        ended_reason: null,
+        tracking_until: T + 200 + 24 * 3600,
+      },
+    ]);
+    expect(
+      one<{ n: number }>(
+        db,
+        "SELECT COUNT(*) AS n FROM order_events WHERE kind = 'final' AND mode = 'shadow'",
+      ).n,
+    ).toBe(1);
+    expect(endOtherModeChains(db, "live", T + 304)).toEqual({
+      closed: 0,
+      ended: 0,
+    });
+  });
+
+  it("order_messages 每个 UTC 日清一次 30 天以前登记的行", () => {
+    const db = openDb(":memory:");
+    const ins = db.prepare(
+      `INSERT INTO order_messages (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev, state, created_at)
+       VALUES (1, ?, 'tg', 'tg:1', '@c', '5', 'root', 1, 'live', ?)`,
+    );
+    const now = T + 40 * 86_400;
+    ins.run(1, now - ORDER_MESSAGES_KEEP_DAYS * 86_400 - 1);
+    ins.run(2, now - ORDER_MESSAGES_KEEP_DAYS * 86_400 + 60);
+    expect(maybePruneOrderMessages(db, now)).toBe(1);
+    expect(maybePruneOrderMessages(db, now + 60)).toBeNull();
+    expect(
+      one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM order_messages").n,
+    ).toBe(1);
   });
 });

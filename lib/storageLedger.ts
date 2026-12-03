@@ -13,7 +13,10 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
-import { ORDER_FILLS_KEEP_DAYS } from "./orders/store";
+import {
+  ORDER_FILLS_KEEP_DAYS,
+  ORDER_MESSAGES_KEEP_DAYS,
+} from "./orders/store";
 import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
 import {
   SERIES_1H_KEEP_DAYS,
@@ -184,6 +187,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: ORDER_FILLS_KEEP_DAYS,
     archive: false,
     what: "合单的成交明细（合单、链和事件一直留）",
+    prunedBy: "大额成交告警（每天一次）",
+  },
+  {
+    table: "order_messages",
+    column: "created_at",
+    unit: "sec",
+    keepDays: ORDER_MESSAGES_KEEP_DAYS,
+    archive: false,
+    what: "合单消息在各出口的消息编号（原地编辑用）",
     prunedBy: "大额成交告警（每天一次）",
   },
   {

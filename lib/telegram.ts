@@ -5,6 +5,7 @@ export interface TgCreds {
 
 interface TgResponse {
   ok: boolean;
+  result?: unknown;
   error_code?: number;
   description?: string;
   parameters?: { retry_after?: number };
@@ -17,9 +18,12 @@ interface TgResponse {
 // poison message pins the head of the oldest-first queue every cycle.
 export class TelegramPermanentError extends Error {
   readonly permanent = true;
-  constructor(message: string) {
+  /** Telegram's own `description` for the refused request, when it gave one. */
+  readonly description?: string;
+  constructor(message: string, description?: string) {
     super(message);
     this.name = "TelegramPermanentError";
+    this.description = description;
   }
 }
 
@@ -116,6 +120,38 @@ async function postWithRetry(
   htmlMode: boolean,
   opts: TgSendOpts,
 ): Promise<void> {
+  await callWithRetry(
+    creds,
+    "sendMessage",
+    {
+      chat_id: creds.chatId,
+      text,
+      ...(htmlMode ? { parse_mode: "HTML" } : {}),
+      disable_web_page_preview: true,
+      ...replyMarkup(opts),
+    },
+    opts,
+  );
+}
+
+const replyMarkup = (opts: TgSendOpts) =>
+  opts.buttons && opts.buttons.length > 0
+    ? {
+        reply_markup: {
+          inline_keyboard: opts.buttons.map((b) => [b]),
+        },
+      }
+    : {};
+
+// One Bot API call with the shared failure handling (see sendMessage): 10s
+// timeout, 5xx / network retries, capped 429 waits, other 4xx permanent.
+// Returns the response's `result`.
+async function callWithRetry(
+  creds: TgCreds,
+  method: string,
+  payload: Record<string, unknown>,
+  opts: TgSendOpts,
+): Promise<unknown> {
   const sleep = opts.sleep ?? defaultSleep;
   let transientAttempt = 0; // consumed by 5xx AND network-level failures
   let rateAttempt = 0; // consumed by capped 429 waits
@@ -124,23 +160,11 @@ async function postWithRetry(
     let res: Response;
     try {
       res = await fetch(
-        `https://api.telegram.org/bot${creds.botToken}/sendMessage`,
+        `https://api.telegram.org/bot${creds.botToken}/${method}`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            chat_id: creds.chatId,
-            text,
-            ...(htmlMode ? { parse_mode: "HTML" } : {}),
-            disable_web_page_preview: true,
-            ...(opts.buttons && opts.buttons.length > 0
-              ? {
-                  reply_markup: {
-                    inline_keyboard: opts.buttons.map((b) => [b]),
-                  },
-                }
-              : {}),
-          }),
+          body: JSON.stringify(payload),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         },
       );
@@ -149,7 +173,7 @@ async function postWithRetry(
       const msg = e instanceof Error ? e.message : String(e);
       if (transientAttempt >= TRANSIENT_BACKOFF_MS.length) {
         throw new Error(
-          `telegram sendMessage network failure after ${transientAttempt + 1} attempt(s): ${msg}`,
+          `telegram ${method} network failure after ${transientAttempt + 1} attempt(s): ${msg}`,
         );
       }
       const delay = TRANSIENT_BACKOFF_MS[transientAttempt++];
@@ -161,7 +185,7 @@ async function postWithRetry(
     }
 
     const data: TgResponse = await res.json().catch(() => ({ ok: false }));
-    if (data.ok) return;
+    if (data.ok) return data.result;
 
     const retryAfter = data.parameters?.retry_after;
     if (res.status === 429 || retryAfter !== undefined) {
@@ -170,12 +194,12 @@ async function postWithRetry(
           `[telegram] rate limited with retry_after=${retryAfter}s (> ${RETRY_AFTER_CAP_SEC}s cap) — throwing for next-cycle re-send instead of blocking the loop`,
         );
         throw new Error(
-          `telegram sendMessage rate limited: retry_after=${retryAfter}s exceeds the ${RETRY_AFTER_CAP_SEC}s cap`,
+          `telegram ${method} rate limited: retry_after=${retryAfter}s exceeds the ${RETRY_AFTER_CAP_SEC}s cap`,
         );
       }
       if (rateAttempt >= MAX_RATE_RETRIES) {
         throw new Error(
-          `telegram sendMessage still rate limited after ${rateAttempt} wait(s): ${JSON.stringify(data)}`,
+          `telegram ${method} still rate limited after ${rateAttempt} wait(s): ${JSON.stringify(data)}`,
         );
       }
       const waitSec = Math.min(retryAfter ?? 1, RETRY_AFTER_CAP_SEC);
@@ -190,7 +214,7 @@ async function postWithRetry(
     if (res.status >= 500) {
       if (transientAttempt >= TRANSIENT_BACKOFF_MS.length) {
         throw new Error(
-          `telegram sendMessage failed (status ${res.status}) after ${transientAttempt + 1} attempt(s): ${JSON.stringify(data)}`,
+          `telegram ${method} failed (status ${res.status}) after ${transientAttempt + 1} attempt(s): ${JSON.stringify(data)}`,
         );
       }
       const delay = TRANSIENT_BACKOFF_MS[transientAttempt++];
@@ -204,14 +228,149 @@ async function postWithRetry(
     if (res.status >= 400 && res.status < 500) {
       // Non-429 4xx: bad entities / bot kicked / chat not found — permanent.
       throw new TelegramPermanentError(
-        `telegram sendMessage failed permanently (status ${res.status}): ${JSON.stringify(data)}`,
+        `telegram ${method} failed permanently (status ${res.status}): ${JSON.stringify(data)}`,
+        typeof data.description === "string" ? data.description : undefined,
       );
     }
 
     // ok:false with a non-error HTTP status (or an unparsable body) — treat as
     // transient-shaped and let the at-least-once path retry next cycle.
     throw new Error(
-      `telegram sendMessage failed (status ${res.status}): ${JSON.stringify(data)}`,
+      `telegram ${method} failed (status ${res.status}): ${JSON.stringify(data)}`,
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 合单推送（拆单聚合 S11）：一条消息先发出去，拿回编号，之后原地编辑。重试、限流等待、纯文本
+// 降级和永久错误的分类都和 sendMessage 一样；sendMessage 本身不变。
+
+export interface TgOrderSendOpts extends TgSendOpts {
+  /**
+   * 回复哪一条（同一个对话里的消息编号）。原消息没了也照发（allow_sending_without_reply），
+   * 发成一条独立消息。
+   */
+  replyTo?: number;
+}
+
+const noPreview = { link_preview_options: { is_disabled: true } };
+
+/**
+ * 发一条消息并返回它的编号。失败的处理同 sendMessage：瞬时错误抛普通错误，永久错误先去掉
+ * parse_mode 按纯文本重发一次，再失败抛 TelegramPermanentError。接口回了成功、却没有编号时返回
+ * null（消息已经发出去了，只是以后编辑不了）。
+ */
+export async function sendMessageWithId(
+  creds: TgCreds,
+  html: string,
+  opts: TgOrderSendOpts = {},
+): Promise<number | null> {
+  const payload = (text: string, htmlMode: boolean) => ({
+    chat_id: creds.chatId,
+    text,
+    ...(htmlMode ? { parse_mode: "HTML" } : {}),
+    ...noPreview,
+    ...(opts.replyTo != null
+      ? {
+          reply_parameters: {
+            message_id: opts.replyTo,
+            allow_sending_without_reply: true,
+          },
+        }
+      : {}),
+    ...replyMarkup(opts),
+  });
+  let result: unknown;
+  try {
+    result = await callWithRetry(
+      creds,
+      "sendMessage",
+      payload(html, true),
+      opts,
+    );
+  } catch (e) {
+    if (!isPermanentSendError(e)) throw e;
+    console.warn(
+      `[telegram] permanent failure with parse_mode=HTML — downgrading to plain text once: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    try {
+      result = await callWithRetry(
+        creds,
+        "sendMessage",
+        payload(stripHtml(html), false),
+        opts,
+      );
+    } catch (e2) {
+      throw new TelegramPermanentError(
+        `telegram send failed even after plain-text downgrade: ${e2 instanceof Error ? e2.message : String(e2)}`,
+      );
+    }
+  }
+  const id = (result as { message_id?: unknown } | null | undefined)
+    ?.message_id;
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
+}
+
+/** 编辑的结果：改好了、内容本来就一样、消息不在了（或者不能再编辑）。 */
+export type TgEditOutcome = "ok" | "unchanged" | "gone";
+
+// 接口的 400 里，哪些说的是「内容没变」，哪些说的是「这条消息编辑不了了」。
+const NOT_MODIFIED = /message is not modified/i;
+const GONE =
+  /message to edit not found|message can't be edited|message not found|MESSAGE_ID_INVALID/i;
+
+function editOutcomeOf(e: unknown): TgEditOutcome | null {
+  if (!isPermanentSendError(e)) return null;
+  const d = (e as TelegramPermanentError).description ?? "";
+  if (NOT_MODIFIED.test(d)) return "unchanged";
+  if (GONE.test(d)) return "gone";
+  return null;
+}
+
+/**
+ * 原地编辑一条消息的正文。接口说内容没变算 unchanged，说消息不存在或不能编辑算 gone，两种都不
+ * 抛。其余失败同 sendMessage：瞬时错误抛普通错误；别的永久错误先按纯文本重试一次，再失败抛
+ * TelegramPermanentError。
+ */
+export async function editMessageText(
+  creds: TgCreds,
+  messageId: number,
+  html: string,
+  opts: TgSendOpts = {},
+): Promise<TgEditOutcome> {
+  const payload = (text: string, htmlMode: boolean) => ({
+    chat_id: creds.chatId,
+    message_id: messageId,
+    text,
+    ...(htmlMode ? { parse_mode: "HTML" } : {}),
+    ...noPreview,
+    ...replyMarkup(opts),
+  });
+  try {
+    await callWithRetry(creds, "editMessageText", payload(html, true), opts);
+    return "ok";
+  } catch (e) {
+    const outcome = editOutcomeOf(e);
+    if (outcome) return outcome;
+    if (!isPermanentSendError(e)) throw e;
+    console.warn(
+      `[telegram] permanent edit failure with parse_mode=HTML — downgrading to plain text once: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    try {
+      await callWithRetry(
+        creds,
+        "editMessageText",
+        payload(stripHtml(html), false),
+        opts,
+      );
+      return "ok";
+    } catch (e2) {
+      const again = editOutcomeOf(e2);
+      if (again) return again;
+      if (!isPermanentSendError(e2)) throw e2;
+      throw new TelegramPermanentError(
+        `telegram edit failed even after plain-text downgrade: ${e2 instanceof Error ? e2.message : String(e2)}`,
+      );
+    }
   }
 }

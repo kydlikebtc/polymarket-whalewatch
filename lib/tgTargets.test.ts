@@ -8,7 +8,9 @@ import {
   listTargets,
   markSendResult,
   makeKindSender,
+  makeOrderSender,
   migrateEnvTargets,
+  orderTargetKey,
   resolveTargets,
   setPaused,
   TgKindsPatch,
@@ -16,6 +18,7 @@ import {
   type TgKind,
 } from "./tgTargets";
 import { setPlan, setStatus, upsertUserByTgChat } from "./users";
+import { TelegramPermanentError, type TgEditOutcome } from "./telegram";
 
 const NOW = 1_800_000_000;
 const ENV = {
@@ -532,5 +535,110 @@ describe("多租户:owner 过滤", () => {
     setPaused(db, row.id, true);
     expect(resolveTargets(db)).toHaveLength(0);
     void u;
+  });
+});
+
+// 合单推送（拆单聚合 S11）的发送器：发出去拿回编号，之后原地编辑。
+describe("makeOrderSender", () => {
+  let eventId = 0;
+  const insertMsg = (db: DB, targetKey: string, chatId: string, messageId: string) =>
+    Number(
+      db
+        .prepare(
+          `INSERT INTO order_messages (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev, state, created_at)
+           VALUES (1, ?, 'tg', ?, ?, ?, 'root', 1, 'live', ?)`,
+        )
+        .run(++eventId, targetKey, chatId, messageId, NOW).lastInsertRowid,
+    );
+  const stateOf = (db: DB, id: number) =>
+    (db.prepare("SELECT state FROM order_messages WHERE id = ?").get(id) as { state: string }).state;
+
+  it("一个目标都没有时是 undefined", () => {
+    expect(makeOrderSender(openDb(":memory:"))).toBeUndefined();
+  });
+
+  it("只发给订阅了大额的目标，返回每个目标的消息编号；回复按目标给编号", async () => {
+    const db = openDb(":memory:");
+    const a = seed(db);
+    const b = seed(db, { label: "共识频道", chatId: "@chan2", kinds: { large: false, consensus: true } });
+    const c = seed(db, { label: "私聊", chatId: "777" });
+    const calls: { chatId: string; replyTo?: number }[] = [];
+    let next = 41;
+    const sender = makeOrderSender(db, {
+      sender: async (creds, _html, o) => {
+        calls.push({ chatId: creds.chatId, replyTo: o.replyTo });
+        return next++;
+      },
+      nowSec: () => NOW,
+    })!;
+    const posted = await sender.post("<b>x</b>", new Map([[orderTargetKey(a), 9]]));
+    expect(calls).toEqual([{ chatId: "@chan1", replyTo: 9 }, { chatId: "777", replyTo: undefined }]);
+    expect(posted).toEqual([
+      { targetKey: `tg:${a}`, targetId: a, chatId: "@chan1", messageId: 41 },
+      { targetKey: `tg:${c}`, targetId: c, chatId: "777", messageId: 42 },
+    ]);
+    void b;
+  });
+
+  it("部分失败算成功（失败的目标记下错误）；全部失败抛第一个错误", async () => {
+    const db = openDb(":memory:");
+    const a = seed(db);
+    seed(db, { label: "私聊", chatId: "777" });
+    const boom = new Error("telegram sendMessage failed (status 502)");
+    const sender = makeOrderSender(db, {
+      sender: async (creds) => {
+        if (creds.chatId === "@chan1") throw boom;
+        return 5;
+      },
+      nowSec: () => NOW,
+    })!;
+    expect(await sender.post("x")).toHaveLength(1);
+    const row = listTargets(db).find((t) => t.id === a)!;
+    expect(row.consecutiveFailures).toBe(1);
+    const allFail = makeOrderSender(db, {
+      sender: async () => {
+        throw boom;
+      },
+      nowSec: () => NOW,
+    })!;
+    await expect(allFail.post("x")).rejects.toBe(boom);
+  });
+
+  it("编辑：改的是登记时的那个对话；gone 和永久失败标 dead，瞬时失败给 failed，不再订阅的目标跳过", async () => {
+    const db = openDb(":memory:");
+    const a = seed(db);
+    const b = seed(db, { label: "私聊", chatId: "777" });
+    const ok = insertMsg(db, orderTargetKey(a), "@old-chat", "100");
+    const gone = insertMsg(db, orderTargetKey(b), "777", "101");
+    const poison = insertMsg(db, orderTargetKey(a), "@chan1", "102");
+    const flaky = insertMsg(db, orderTargetKey(a), "@chan1", "103");
+    const orphan = insertMsg(db, "tg:999", "@x", "104");
+    const bad = insertMsg(db, orderTargetKey(a), "@chan1", "not-a-number");
+    const seen: { botToken: string; chatId: string; id: number }[] = [];
+    const sender = makeOrderSender(db, {
+      editor: async (creds, id): Promise<TgEditOutcome> => {
+        seen.push({ botToken: creds.botToken, chatId: creds.chatId, id });
+        if (id === 101) return "gone";
+        if (id === 102) throw new TelegramPermanentError("telegram edit failed even after plain-text downgrade");
+        if (id === 103) throw new Error("telegram editMessageText failed (status 502)");
+        return "ok";
+      },
+      nowSec: () => NOW,
+    })!;
+    const refs = (db.prepare("SELECT id, target_key AS targetKey, chat_id AS chatId, message_id AS messageId FROM order_messages ORDER BY id").all() as { id: number; targetKey: string; chatId: string; messageId: string }[]);
+    const out = await sender.edit(refs, "<b>y</b>");
+    expect(Object.fromEntries(out)).toEqual({
+      [ok]: "ok",
+      [gone]: "gone",
+      [poison]: "gone",
+      [flaky]: "failed",
+      [orphan]: "skipped",
+      [bad]: "skipped",
+    });
+    expect(seen[0]).toEqual({ botToken: "bot1:AAA", chatId: "@old-chat", id: 100 });
+    expect(stateOf(db, gone)).toBe("dead");
+    expect(stateOf(db, poison)).toBe("dead");
+    expect(stateOf(db, flaky)).toBe("live");
+    expect(stateOf(db, ok)).toBe("live");
   });
 });

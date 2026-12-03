@@ -27,7 +27,7 @@ afterAll(() => {
 
 const { GET, POST } = await import("./route");
 const { openDb } = await import("../../../../lib/db");
-const { ORDER_ENGINE_KEY, ORDER_ENGINE_SINCE_KEY } =
+const { ORDER_ENGINE_KEY, ORDER_ENGINE_SINCE_KEY, ORDER_PUSH_PERIODS_KEY } =
   await import("../../../../lib/orders/config");
 
 const ADMIN = { "x-admin-token": "test-admin-secret" };
@@ -84,7 +84,8 @@ describe("/api/admin/order-engine", () => {
       { gapSec: 5 },
       { floorUsd: 2000.5 },
       { enabled: "no" },
-      { push: "on" },
+      { push: "yes" },
+      { push: true },
       { gapSec: 300, maxSpanSec: 200 },
     ]) {
       const res = await post(bad);
@@ -134,6 +135,57 @@ describe("/api/admin/order-engine", () => {
       }
     })();
     expect(hist.n).toBe(3);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("合单推送：只在这里翻动；开着时 pushSince 是这一段的起点，关上收尾；页面的表单不带 push，保存不动它", async () => {
+    const empty = await (
+      await GET(new Request(URL_, { headers: ADMIN }))
+    ).json();
+    expect(empty.config.push).toBe("off");
+    expect(empty.status.pushSince).toBeNull();
+
+    const before = Math.floor(Date.now() / 1000);
+    const on = await (await post({ push: "on" })).json();
+    expect(on.config.push).toBe("on");
+    expect(on.status.pushSince).toBeGreaterThanOrEqual(before);
+    const periods = JSON.parse(configRow(ORDER_PUSH_PERIODS_KEY) as string);
+    expect(periods).toEqual([[on.status.pushSince, null]]);
+
+    // 页面保存只带开关、间隔、最长时长、抓取下限：push 原样留着，时段不动。
+    const page = await (
+      await post({
+        enabled: true,
+        gapSec: 100,
+        maxSpanSec: 600,
+        floorUsd: 2000,
+      })
+    ).json();
+    expect(page.config).toMatchObject({ push: "on", gapSec: 100 });
+    expect(page.status.pushSince).toBe(on.status.pushSince);
+
+    // 关掉引擎也就关掉了合单推送：时段收尾，pushSince 回到 null，push 这一项原样存着。
+    const engineOff = await (await post({ enabled: false })).json();
+    expect(engineOff.config.push).toBe("on");
+    expect(engineOff.status.pushSince).toBeNull();
+    const closed = JSON.parse(configRow(ORDER_PUSH_PERIODS_KEY) as string);
+    expect(closed).toHaveLength(1);
+    expect(closed[0][1]).toBeGreaterThanOrEqual(on.status.pushSince);
+
+    // 再打开引擎：新开一段；push 关上：这一段收尾。
+    const again = await (await post({ enabled: true })).json();
+    expect(again.status.pushSince).toBeGreaterThanOrEqual(before);
+    expect(
+      JSON.parse(configRow(ORDER_PUSH_PERIODS_KEY) as string),
+    ).toHaveLength(2);
+    const off = await (await post({ push: "off" })).json();
+    expect(off.config.push).toBe("off");
+    expect(off.status.pushSince).toBeNull();
+    expect(
+      JSON.parse(configRow(ORDER_PUSH_PERIODS_KEY) as string).every(
+        ([, to]: [number, number | null]) => to != null,
+      ),
+    ).toBe(true);
     expect(upstream).not.toHaveBeenCalled();
   });
 });

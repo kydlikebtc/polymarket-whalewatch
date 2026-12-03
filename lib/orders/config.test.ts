@@ -3,9 +3,14 @@ import { openDb } from "../db";
 import {
   DEFAULT_ORDER_ENGINE,
   getOrderEngineConfig,
+  inPushPeriod,
   normalizeOrderEngineConfig,
   ORDER_ENGINE_KEY,
+  ORDER_PUSH_PERIODS_KEY,
   orderFetchFloor,
+  orderPushLive,
+  pushSince,
+  readPushPeriods,
   setOrderEngineConfig,
 } from "./config";
 import { DEFAULT_TIERS_USD } from "./tiers";
@@ -158,5 +163,67 @@ describe("orderFetchFloor", () => {
     expect(orderFetchFloor(10_000, { enabled: false, floorUsd: 2_000 })).toBe(
       10_000,
     );
+  });
+});
+
+describe("合单推送的时段（S11）", () => {
+  const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+  const off = { ...DEFAULT_ORDER_ENGINE, push: "off" as const };
+
+  it("推送开着 = 引擎开着并且 push 是 on", () => {
+    expect(orderPushLive(on)).toBe(true);
+    expect(orderPushLive(off)).toBe(false);
+    expect(orderPushLive({ ...on, enabled: false })).toBe(false);
+  });
+
+  it("从关到开记一段的起点，从开到关收尾；关掉引擎也算推送关上", () => {
+    const db = openDb(":memory:");
+    expect(readPushPeriods(db)).toEqual([]);
+    setOrderEngineConfig(db, off, 1_000);
+    expect(readPushPeriods(db)).toEqual([]);
+    setOrderEngineConfig(db, on, 2_000);
+    expect(readPushPeriods(db)).toEqual([[2_000, null]]);
+    expect(pushSince(readPushPeriods(db))).toBe(2_000);
+    // 改别的配置项不动时段。
+    setOrderEngineConfig(db, { ...on, gapSec: 90 }, 2_500);
+    expect(readPushPeriods(db)).toEqual([[2_000, null]]);
+    setOrderEngineConfig(db, { ...on, gapSec: 90, enabled: false }, 3_000);
+    expect(readPushPeriods(db)).toEqual([[2_000, 3_000]]);
+    expect(pushSince(readPushPeriods(db))).toBeNull();
+    setOrderEngineConfig(db, on, 4_000);
+    setOrderEngineConfig(db, off, 5_000);
+    const periods = readPushPeriods(db);
+    expect(periods).toEqual([
+      [2_000, 3_000],
+      [4_000, 5_000],
+    ]);
+    expect(inPushPeriod(periods, 1_999)).toBe(false);
+    expect(inPushPeriod(periods, 2_000)).toBe(true);
+    expect(inPushPeriod(periods, 2_999)).toBe(true);
+    expect(inPushPeriod(periods, 3_000)).toBe(false);
+    expect(inPushPeriod(periods, 4_500)).toBe(true);
+    expect(inPushPeriod([[6_000, null]], 9_999_999)).toBe(true);
+  });
+
+  it("收尾超过 8 天的时段在下一次翻动时清掉；坏的一行当没有", () => {
+    const db = openDb(":memory:");
+    setOrderEngineConfig(db, on, 1_000);
+    setOrderEngineConfig(db, off, 2_000);
+    const later = 2_000 + 8 * 86_400 + 1;
+    setOrderEngineConfig(db, on, later);
+    expect(readPushPeriods(db)).toEqual([[later, null]]);
+    db.prepare("UPDATE config SET value = ? WHERE key = ?").run(
+      "not json",
+      ORDER_PUSH_PERIODS_KEY,
+    );
+    expect(readPushPeriods(db)).toEqual([]);
+    db.prepare("UPDATE config SET value = ? WHERE key = ?").run(
+      JSON.stringify([[1, 2], "x", [3], ["a", null], [5, null]]),
+      ORDER_PUSH_PERIODS_KEY,
+    );
+    expect(readPushPeriods(db)).toEqual([
+      [1, 2],
+      [5, null],
+    ]);
   });
 });

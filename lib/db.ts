@@ -1161,7 +1161,10 @@ export function openDb(path = "data.sqlite") {
   // - order_events:开单、收单这些该让读者知道的变化,(root_id, kind, seq) 唯一;影子运行时
   //   push_state 留空。永久。
   // - order_params:触发条件的快照,按内容的哈希去重。永久。
-  // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字。
+  // - order_messages(S11):一条合单消息在一个出口(tg、discord)里的消息编号,原地编辑用。
+  //   (event_id, outlet, target_key) 唯一;rendered_rev / rendered_hash 是最近一次发出或编辑时
+  //   链的版本号和正文的哈希,落后于链的才再编辑;编辑不了的标 dead。留 30 天。
+  // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字;合单推送打开后才写 order_messages。
   db.exec(`
     CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, open_key TEXT NOT NULL UNIQUE, root_id INTEGER, seq INTEGER NOT NULL, role TEXT NOT NULL, flip_of INTEGER, wallet TEXT NOT NULL, asset TEXT NOT NULL, side TEXT NOT NULL, condition_id TEXT NOT NULL, outcome TEXT, outcome_index INTEGER, title TEXT, slug TEXT, event_slug TEXT, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, fills INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, shares REAL NOT NULL DEFAULT 0, vwap REAL, min_price REAL, max_price REAL, anchored INTEGER NOT NULL DEFAULT 0, anchored_usd REAL NOT NULL DEFAULT 0, small_only INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', close_reason TEXT, closed_at INTEGER, fired_at INTEGER NOT NULL, mode TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, smart INTEGER NOT NULL DEFAULT 0, params_hash TEXT, rule_version INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_orders_key ON orders(wallet, asset, side, last_ts);
@@ -1178,6 +1181,11 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_order_chains_until ON order_chains(tracking_until);
     CREATE TABLE IF NOT EXISTS order_events (id INTEGER PRIMARY KEY AUTOINCREMENT, root_id INTEGER NOT NULL, order_id INTEGER NOT NULL, kind TEXT NOT NULL, seq INTEGER NOT NULL, usd REAL NOT NULL, anchored_usd REAL NOT NULL, known_before REAL, tier INTEGER, payload TEXT NOT NULL, mode TEXT NOT NULL, push_state TEXT NOT NULL DEFAULT '', claimed_at INTEGER, created_at INTEGER NOT NULL, UNIQUE (root_id, kind, seq));
     CREATE TABLE IF NOT EXISTS order_params (hash TEXT PRIMARY KEY, json TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_order_events_push ON order_events(mode, push_state, kind);
+    CREATE INDEX IF NOT EXISTS idx_order_events_created ON order_events(created_at);
+    CREATE TABLE IF NOT EXISTS order_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, root_id INTEGER NOT NULL, event_id INTEGER NOT NULL, outlet TEXT NOT NULL, target_key TEXT NOT NULL, chat_id TEXT NOT NULL, message_id TEXT NOT NULL, role TEXT NOT NULL, rendered_rev INTEGER NOT NULL, rendered_hash TEXT, state TEXT NOT NULL DEFAULT 'live', created_at INTEGER NOT NULL, edited_at INTEGER, UNIQUE (event_id, outlet, target_key));
+    CREATE INDEX IF NOT EXISTS idx_order_messages_root ON order_messages(root_id, outlet, state);
+    CREATE INDEX IF NOT EXISTS idx_order_messages_created ON order_messages(created_at);
   `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
