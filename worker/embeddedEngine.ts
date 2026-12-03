@@ -35,6 +35,7 @@ import { LEADERBOARD_CATEGORIES } from "../lib/leaderboard";
 import { getMarketMeta } from "../lib/gamma";
 import { runConsensusCycle } from "../lib/consensus";
 import { runAccumCycle } from "../lib/accumAlerts";
+import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
 import {
@@ -801,6 +802,24 @@ export function startAlertEngine(): void {
         );
       }
       beat(db, "outcome_backfill");
+      // 拆单累计提醒的结算结果(拆单聚合 P7,lib/accumOutcomes.ts):骑同一个 10 分钟载波,
+      // 每轮最多查 200 个市场(最多 20 次 gamma 查询,缓存里有的不花);上线以来的行部署后
+      // 几轮补齐。上游一个市场都没取回来的那一轮什么都不写,下一轮再来(accumMetaReader)。
+      // 失败只 warn,不扰回填、心跳和载波节奏。
+      try {
+        const ac = await runAccumOutcomeCycle(db, {
+          getMeta: accumMetaReader(db),
+        });
+        if (ac.markets > 0) {
+          console.log(
+            `[accum-outcomes] ${ac.markets} market(s) checked · ` +
+              `${ac.settled} settled · ${ac.pending} pending` +
+              (ac.unchecked > 0 ? ` · ${ac.unchecked} never checked` : ""),
+          );
+        }
+      } catch (e) {
+        console.error("[accum-outcomes] cycle error", e);
+      }
       // Daily SQLite snapshot rides this 10-minute carrier (same piggyback
       // pattern as the self-check on the alert loop). Fire and forget: the
       // online-backup API never blocks the engine's writes, and a backup

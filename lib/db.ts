@@ -1098,6 +1098,22 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_accum_alerts_key ON accum_alerts(wallet, condition_id, outcome_index, created_at);
     CREATE INDEX IF NOT EXISTS idx_accum_alerts_created ON accum_alerts(created_at);
   `);
+  // accum_alerts 的结算结果(拆单聚合 P7,2026-12-03):resolved(0/1)、这个结果的结算价、按买入
+  // 均价判的输赢(settleWon,平局是 NULL)、上一次查结算的时刻。结果回填循环每轮按预算补
+  // (lib/accumOutcomes.ts),上线以来的行都补,不只是加列之后的;没结算的结算价和输赢一直是
+  // NULL。只给 /manage 的拆单累计评估读,不进推送、战绩和任何已发布的数字。缺列时才写。
+  for (const col of [
+    "resolved INTEGER NOT NULL DEFAULT 0",
+    "resolution_price REAL",
+    "won INTEGER",
+    "checked_at INTEGER",
+  ]) {
+    try {
+      db.prepare(`ALTER TABLE accum_alerts ADD COLUMN ${col}`).run();
+    } catch {
+      // column already present
+    }
+  }
   // 结算口径核对(2026-11-05,第二轮 U16,lib/settlementCrosscheck.ts)。一行 = 一个本站结算过
   // (或还有没结算信号)的市场,在 /v2/resolutions 和 /v2/tokens 上最近一次问到的样子:阶段、
   // 结果、链上结算时刻、token 的结算价和结果名。只是上游答复的缓存,删了引擎会一轮轮重查回来;

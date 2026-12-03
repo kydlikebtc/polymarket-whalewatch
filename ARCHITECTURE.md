@@ -293,7 +293,13 @@ dollar left after the move: 90% and up, 70 to 90, 50 to 70, under 50, the last b
 as 已跑远). Under 30 decided rows a delay gives no hit rate or return. A row whose market had stopped trading by that
 moment is left out of that delay (`closedBy`; the close is the window in a 5- or 15-minute up/down slug, else the
 cached gamma `endDate` from `market_meta`, never for sports, whose `endDate` is the start). It changes no published
-number.
+number. `accumEval.ts` (2026-12-03) is the 拆单累计评估 card (`/api/admin/accum-eval`, zero upstream, read only): every
+split-buy tier crossing in `accum_alerts`, grouped by rule version and tier, with the hit rate (won against the
+wallet's average buy price), the hits the market expected at the alert-time price (`price_at`), the excess and how
+many standard deviations it is (alerts on one outcome of one market count as one draw), and the return per dollar at
+the average price and at `price_at`; under 30 decided alerts a group gives none of these. A closing sentence on the
+current rule version says whether there is an excess and what that means for the stage-4 position layer. It changes no
+published number.
 
 ### C. Smart-money pool and discovery
 
@@ -1246,7 +1252,12 @@ one a round and the rest as one summary; a transient send failure deletes the ro
 a permanent one keeps it. Personal rules read the same rows, and `/api/accumulation/pushes` lists the last 7 days
 under the board. It has its own table rather than `alerts`, so nothing reaches `/record`, the scorecard, the
 signal bus or the readers of the alert ledger. Research reading only: whether it becomes a signal is decided after
-30 days of forward records.
+30 days of forward records. `accumOutcomes.ts` (2026-12-03) settles those records: one step of the outcome
+backfill loop reads the cached gamma metadata for at most 200 markets a round (never-checked rows first, an
+unsettled market again after an hour) and, once a market is closed and not disputed, writes `resolved`,
+`resolution_price`, `won` (`settleWon` against the average buy price) and `checked_at` on its rows, those recorded
+before the columns existed included. A round whose gamma lookups bring back none of the markets they asked for
+writes nothing (`accumMetaReader`: `getMarketMeta` reports upstream errors as missing markets, not by throwing).
 `cycleMetrics.ts` records per-cycle signal density — the only thing that distinguishes "the market cooled
 off" from "our thresholds drifted".
 
@@ -1698,7 +1709,7 @@ herd against the shared upstream budget.
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist. Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades` prune, and 🩺 self-check.                                                                                                       | `alert`            |
 | `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
-| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
+| `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also settles split-buy tier crossings in `accum_alerts` (at most 200 markets a cycle from cached gamma metadata), runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
 | `x broadcast`       | 45s       | 60s (pregame every 10 min, weekly on Mondays) | Consume `alerts` as a post queue; re-resolve X credentials each cycle. Only starts when `X_API_KEY` + `X_API_SECRET` are set.                                                                                                                                                                                                                                                  | `x_broadcast`      |
 | `market daily`      | 150s      | 30 min                                        | Poll "has yesterday been aggregated yet"; at most one deep 24h fetch per UTC day builds `market_daily`, the sole base for /pulse, the conviction index and the daily pulse posts. Beats only on a cycle that did not throw, so repeated aggregation failure turns the loop red instead of failing silently.                                                                    | `market_daily`     |
@@ -1796,7 +1807,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   it on a winners board, with that board and rank, kept 30 days. The upstream boards cover only today and this
   week, so a lost sighting cannot be read back. Display only: losing it can only repeat a personal-rule big-winner
   reading, never change a published number.
-- `accum_alerts` — one row per split-buy tier crossing the engine recorded, with what it saw then, kept 180 days.
+- `accum_alerts` — one row per split-buy tier crossing the engine recorded, with what it saw then and, since
+  2026-12-03, its settlement, kept 180 days.
   The 6-hour window it came from is gone hours later, so a lost row cannot be rebuilt, and these rows are the
   forward record the decision on making it a signal waits on. Display only: losing them empties the card under
   `/accumulation` and can repeat a push, never changes a published number.
