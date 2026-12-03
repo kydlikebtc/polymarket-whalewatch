@@ -581,6 +581,12 @@ export interface OrderPosted {
   messageId: number | null;
 }
 
+/** 回复要挂在哪条消息下面：消息所在的对话和编号（目标换了对话时不挂，发成独立消息）。 */
+export interface OrderReplyRef {
+  chatId: string;
+  messageId: number;
+}
+
 /** 已登记的一条消息（order_messages 的一行）。 */
 export interface OrderMessageRef {
   id: number;
@@ -603,12 +609,13 @@ export interface OrderSender {
    */
   activeKeys(): string[];
   /**
-   * 逐个目标发一条，返回发出去的每一条。replyTo 按目标键给要回复的消息编号；没有的发成独立消息。
-   * 失败隔离和「部分成功算成功」同 makeKindSender：全部失败才抛（抛第一个错误）。
+   * 逐个目标发一条，返回发出去的每一条。replyTo 按目标键给要回复的消息；没有的、或者消息不在目标
+   * 现在的对话里的，发成独立消息。失败隔离和「部分成功算成功」同 makeKindSender：全部失败才抛
+   * （抛第一个错误）。
    */
   post(
     html: string,
-    replyTo?: ReadonlyMap<string, number>,
+    replyTo?: ReadonlyMap<string, OrderReplyRef>,
   ): Promise<OrderPosted[]>;
   /** 逐条编辑，按登记行的 id 返回结果。gone 和永久失败的行标成 dead，以后不再编辑。 */
   edit(
@@ -656,9 +663,10 @@ export function makeOrderSender(
       const errors: unknown[] = [];
       for (const t of largeTargets()) {
         const key = orderTargetKey(t.id);
+        const ref = replyTo?.get(key);
         try {
           const messageId = await send(t.creds, html, {
-            replyTo: replyTo?.get(key),
+            replyTo: ref && ref.chatId === t.chatId ? ref.messageId : undefined,
           });
           out.push({
             targetKey: key,

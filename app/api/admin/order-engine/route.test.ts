@@ -77,6 +77,21 @@ describe("/api/admin/order-engine", () => {
       verdict: "insufficient",
     });
     expect(j.status.lag24h.n).toBe(0);
+    // 推送开关的确认框要的闸门 A 第 1 条，和近 24 小时的投递计数：空库都是没有读数。
+    expect(j.gate1).toEqual({
+      c1: { byCount: null, byUsd: null, gapSec: null, verdict: "insufficient" },
+      fills: 0,
+      reason: "empty",
+      fullDays: 0,
+      days: 7,
+      maxMissing: 0.1,
+    });
+    expect(j.status.push).toEqual({
+      opens: { sent: 0, folded: 0, failed: 0, waiting: 0, held: 0 },
+      replies: { sent: 0, superseded: 0, failed: 0, waiting: 0 },
+      edited: 0,
+      discord: null,
+    });
   });
 
   it("越界、类型不对、多余字段、最长时长短于间隔：400，什么都不写", async () => {

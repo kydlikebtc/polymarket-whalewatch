@@ -2,23 +2,150 @@ import type {
   OrderEngineConfig,
   ORDER_ENGINE_LIMITS,
 } from "../../lib/orders/config";
+import type { GateOneReading } from "../../lib/orders/gapStats";
 import type {
   LagReading,
   OrderEngineStatus,
+  OrderPushStats,
   ShadowDay,
   ShadowGate,
 } from "../../lib/orders/shadow";
 import { count, money, pct } from "./orderCalibrationView";
+import { c1Reading, verdictLabel } from "./orderGapView";
 
 // 「管线」页签合单引擎卡片的纯展示逻辑（拆单聚合 S10；和渲染分开，才测得动）。读数照接口给；
-// null 由调用方画成灰色的「—」，不当 0。
+// null 由调用方画成灰色的「—」，不当 0。S12 起卡片上有合单推送的开关（翻动前二次确认）和
+// 近 24 小时的投递计数。
 
 export interface OrderEnginePayload {
   config: OrderEngineConfig;
   defaults: OrderEngineConfig;
   limits: typeof ORDER_ENGINE_LIMITS;
   status: OrderEngineStatus;
+  /** 闸门 A 第 1 条的读数（推送开关的确认框用）。 */
+  gate1: GateOneReading;
 }
+
+/** 合单推送此刻生效没有：引擎开着、push 是 on（和 lib/orders/config.ts 的 orderPushLive 同一个判断）。 */
+const pushLive = (c: Pick<OrderEngineConfig, "enabled" | "push">): boolean =>
+  c.enabled && c.push === "on";
+
+/** 卡片标题：引擎关着、影子运行，还是合单推送开着。读数还没到时只写「合单引擎」。 */
+export function engineTitle(s: OrderEngineStatus | null): string {
+  if (s == null) return "合单引擎";
+  if (!s.config.enabled) return "合单引擎 · 关着";
+  return pushLive(s.config) ? "合单引擎 · 合单推送开着" : "合单引擎 · 影子运行";
+}
+
+/** 标题下那句说明，跟着引擎和推送的状态走。 */
+export function engineHint(s: OrderEngineStatus | null): string {
+  const head =
+    "同一钱包、同一结果、同一方向的连续成交归并成一张合单，落库、产出事件。";
+  const tail = "改动下一轮（4 秒内）生效。";
+  if (s != null && !s.config.enabled) {
+    return `${head}引擎关着：什么都不合，逐笔提醒照旧。${tail}`;
+  }
+  if (s != null && pushLive(s.config)) {
+    return `${head}合单推送开着：Telegram 和 Discord 的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；逐笔提醒只入库。${tail}`;
+  }
+  return `${head}影子运行：不发任何消息，逐笔提醒照旧。${tail}`;
+}
+
+/** 「合单推送」那一格：现在开没开、从什么时候开着。 */
+export function pushStateText(s: OrderEngineStatus): string {
+  if (s.config.push !== "on") return "关着：影子运行，逐笔推送照旧";
+  if (!s.config.enabled) return "开着，但引擎关着，不生效";
+  return s.pushSince == null ? "开着" : `开着，从 ${utcMinute(s.pushSince)} 起`;
+}
+
+/** 闸门 A 第 1 条没下结论的原因，接在判定后面；下了结论是空串。 */
+function gateOneWhy(g: GateOneReading): string {
+  if (g.c1.verdict !== "insufficient") return "";
+  switch (g.reason) {
+    case "ok":
+      return "";
+    case "empty":
+      return "（还没有读数）";
+    case "under-7-days":
+      return `（还不满 ${g.days} 个记全了的整天，目前 ${g.fullDays} 个）`;
+    case "too-many-gaps":
+      return `（缺口超过 ${Math.round(g.maxMissing * 100)}%）`;
+  }
+}
+
+/**
+ * 翻动合单推送之前的确认框正文（window.confirm，纯文本）。打开时写明闸门 A 第 1、2 条当前的读数
+ * 和判定；两条没有都过也照样能开，只把这一点写明。
+ */
+export function pushConfirmText(
+  p: Pick<OrderEnginePayload, "status" | "gate1">,
+  to: "on" | "off",
+): string {
+  const s = p.status;
+  if (to === "off") {
+    return [
+      "关掉合单推送？",
+      "",
+      "下一轮（4 秒内）起 Telegram 和 Discord 回到逐笔推送，冷却照常从账本算；跟进中的合单链全部结束，不再发加码、撤退、反手。合单引擎接着影子运行。",
+    ].join("\n");
+  }
+  const g1 = p.gate1;
+  const lines = [
+    "打开合单推送？",
+    "",
+    "下一轮（4 秒内）起 Telegram 和 Discord 的大额提醒改由合单推送发：同一张合单先发一条、之后原地编辑，加码、撤退、反手发成回复。逐笔提醒照常写进账本，不再推送；现在的影子链全部结束。",
+    "",
+    "闸门 A 当前的读数：",
+    `第 1 条（合并间隔）：${c1Reading(g1.c1, g1.fills)}。判定：${verdictLabel(g1.c1.verdict)}${gateOneWhy(g1)}`,
+    `第 2 条（影子期通知覆盖率不低于 ${Math.round(s.rules.coverageMin * 100)}%）：${gateReading(s.gate)}，${gateBasis(s.gate, s.rules.gateDays)}。判定：${verdictLabel(s.gate.verdict)}`,
+  ];
+  if (g1.c1.verdict !== "pass" || s.gate.verdict !== "pass") {
+    lines.push("", "这两条没有都过：现在打开，就是在闸门 A 有结论之前开推送。");
+  }
+  if (!s.config.enabled) {
+    lines.push("", "合单引擎现在关着：推送要等引擎打开才生效。");
+  }
+  return lines.join("\n");
+}
+
+/** 近 24 小时投递计数的三行：Telegram 首发、Telegram 回复、编辑和 Discord。 */
+export function pushStatsLines(p: OrderPushStats): [string, string, string] {
+  const o = p.opens;
+  const r = p.replies;
+  const held = o.held > 0 ? ` · 全小单压着 ${count(o.held)}` : "";
+  const d = p.discord;
+  return [
+    `Telegram 首发：发出 ${count(o.sent)} · 进折叠 ${count(o.folded)} · 失败 ${count(o.failed)} · 在等 ${count(o.waiting)}${held}`,
+    `Telegram 回复：发出 ${count(r.sent)} · 被盖过 ${count(r.superseded)} · 失败 ${count(r.failed)} · 在等 ${count(r.waiting)}`,
+    d == null
+      ? `改过 ${count(p.edited)} 条消息 · Discord 没开`
+      : `改过 ${count(p.edited)} 条消息 · Discord 发出 ${count(d.sent)} · 不发 ${count(d.cancelled)} · 失败 ${count(d.failed)} · 在排队 ${count(d.waiting)}`,
+  ];
+}
+
+/** 近 24 小时失败的条数（Telegram 首发、回复，Discord）。 */
+export const pushFailures = (p: OrderPushStats): number =>
+  p.opens.failed + p.replies.failed + (p.discord?.failed ?? 0);
+
+/** 近 24 小时一条都没投递过（推送没开过）：判定那一格画「—」。 */
+export const pushIdle = (p: OrderPushStats): boolean =>
+  p.opens.sent +
+    p.opens.folded +
+    p.opens.failed +
+    p.opens.waiting +
+    p.opens.held +
+    p.replies.sent +
+    p.replies.superseded +
+    p.replies.failed +
+    p.replies.waiting +
+    p.edited ===
+    0 &&
+  (p.discord == null ||
+    p.discord.sent +
+      p.discord.cancelled +
+      p.discord.failed +
+      p.discord.waiting ===
+      0);
 
 /** 表单：数字框里是用户敲的原文，保存时才校验。 */
 export interface EngineForm {

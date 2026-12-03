@@ -1163,7 +1163,8 @@ export function openDb(path = "data.sqlite") {
   // - order_params:触发条件的快照,按内容的哈希去重。永久。
   // - order_messages(S11):一条合单消息在一个出口(tg、discord)里的消息编号,原地编辑用。
   //   (event_id, outlet, target_key) 唯一;rendered_rev / rendered_hash 是最近一次发出或编辑时
-  //   链的版本号和正文的哈希,落后于链的才再编辑;编辑不了的标 dead。留 30 天。
+  //   链的版本号和正文的哈希,落后于链的才再编辑;编辑不了的标 dead。role 是 root(这条链在
+  //   这个出口的根消息,跟着链编辑)或 reply(S12 的加码、撤退、清仓回复,发出后不改)。留 30 天。
   // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字;合单推送打开后才写 order_messages。
   db.exec(`
     CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, open_key TEXT NOT NULL UNIQUE, root_id INTEGER, seq INTEGER NOT NULL, role TEXT NOT NULL, flip_of INTEGER, wallet TEXT NOT NULL, asset TEXT NOT NULL, side TEXT NOT NULL, condition_id TEXT NOT NULL, outcome TEXT, outcome_index INTEGER, title TEXT, slug TEXT, event_slug TEXT, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, fills INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, shares REAL NOT NULL DEFAULT 0, vwap REAL, min_price REAL, max_price REAL, anchored INTEGER NOT NULL DEFAULT 0, anchored_usd REAL NOT NULL DEFAULT 0, small_only INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', close_reason TEXT, closed_at INTEGER, fired_at INTEGER NOT NULL, mode TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, smart INTEGER NOT NULL DEFAULT 0, params_hash TEXT, rule_version INTEGER NOT NULL);

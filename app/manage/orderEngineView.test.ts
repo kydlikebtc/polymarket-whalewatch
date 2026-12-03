@@ -3,9 +3,11 @@ import {
   DEFAULT_ORDER_ENGINE,
   ORDER_ENGINE_LIMITS,
 } from "../../lib/orders/config";
+import type { GateOneReading } from "../../lib/orders/gapStats";
 import {
   lagReading,
   type OrderEngineStatus,
+  type OrderPushStats,
   type ShadowDay,
   type ShadowGate,
 } from "../../lib/orders/shadow";
@@ -14,6 +16,8 @@ import {
   dayCoverageLines,
   dayLabel,
   engineHeadline,
+  engineHint,
+  engineTitle,
   formFromConfig,
   gateBasis,
   gateReading,
@@ -22,6 +26,11 @@ import {
   lagText,
   lastRoundText,
   parseEngineForm,
+  pushConfirmText,
+  pushFailures,
+  pushIdle,
+  pushStateText,
+  pushStatsLines,
   utcMinute,
 } from "./orderEngineView";
 
@@ -75,6 +84,12 @@ const status = (over: Partial<OrderEngineStatus> = {}): OrderEngineStatus => ({
     day("2026-12-10", { full: false, orders: 26, opens: 23, smallOnly: 1 }),
   ],
   lag24h: lagReading([6, 6, 8]),
+  push: {
+    opens: { sent: 0, folded: 0, failed: 0, waiting: 0, held: 0 },
+    replies: { sent: 0, superseded: 0, failed: 0, waiting: 0 },
+    edited: 0,
+    discord: null,
+  },
   gate: gate(),
   rules: {
     gateDays: 7,
@@ -258,5 +273,206 @@ describe("状态卡", () => {
     expect(lastRoundText(status({ config: off, lastBeat: null }))).toBe(
       "从没跑过",
     );
+  });
+});
+
+describe("合单推送（S12）", () => {
+  const LIVE = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+  const OFF = { ...DEFAULT_ORDER_ENGINE, enabled: false };
+  const gate1 = (over: Partial<GateOneReading> = {}): GateOneReading => ({
+    c1: { byCount: 120, byUsd: 90, gapSec: 120, verdict: "pass" },
+    fills: 4_210,
+    reason: "ok",
+    fullDays: 7,
+    days: 7,
+    maxMissing: 0.1,
+    ...over,
+  });
+  const stats = (over: Partial<OrderPushStats> = {}): OrderPushStats => ({
+    opens: { sent: 21, folded: 2, failed: 0, waiting: 1, held: 0 },
+    replies: { sent: 6, superseded: 1, failed: 0, waiting: 0 },
+    edited: 17,
+    discord: { sent: 28, cancelled: 3, failed: 0, waiting: 0 },
+    ...over,
+  });
+
+  it("标题和说明跟着引擎、推送的状态走；读数没到时只写「合单引擎」", () => {
+    expect(engineTitle(null)).toBe("合单引擎");
+    expect(engineTitle(status())).toBe("合单引擎 · 影子运行");
+    expect(engineTitle(status({ config: LIVE }))).toBe(
+      "合单引擎 · 合单推送开着",
+    );
+    expect(engineTitle(status({ config: OFF }))).toBe("合单引擎 · 关着");
+    // push 存着 on、引擎关着：推送不生效，标题写关着。
+    expect(engineTitle(status({ config: { ...LIVE, enabled: false } }))).toBe(
+      "合单引擎 · 关着",
+    );
+    expect(engineHint(null)).toMatch(/影子运行：不发任何消息，逐笔提醒照旧。/);
+    expect(engineHint(status({ config: LIVE }))).toMatch(
+      /合单推送开着：Telegram 和 Discord 的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；逐笔提醒只入库。/,
+    );
+    expect(engineHint(status({ config: OFF }))).toMatch(
+      /引擎关着：什么都不合，逐笔提醒照旧。/,
+    );
+  });
+
+  it("「合单推送」那一格：关着、开着从什么时候起、存着 on 但引擎关着", () => {
+    expect(pushStateText(status())).toBe("关着：影子运行，逐笔推送照旧");
+    expect(
+      pushStateText(
+        status({
+          config: LIVE,
+          pushSince: Date.parse("2026-12-09T02:00:00Z") / 1000,
+        }),
+      ),
+    ).toBe("开着，从 2026-12-09 02:00 UTC 起");
+    expect(pushStateText(status({ config: LIVE }))).toBe("开着");
+    expect(pushStateText(status({ config: { ...LIVE, enabled: false } }))).toBe(
+      "开着，但引擎关着，不生效",
+    );
+  });
+
+  it("打开前的确认框写明闸门 A 第 1、2 条当前的读数和判定", () => {
+    expect(
+      pushConfirmText({ status: status(), gate1: gate1() }, "on").split("\n"),
+    ).toEqual([
+      "打开合单推送？",
+      "",
+      "下一轮（4 秒内）起 Telegram 和 Discord 的大额提醒改由合单推送发：同一张合单先发一条、之后原地编辑，加码、撤退、反手发成回复。逐笔提醒照常写进账本，不再推送；现在的影子链全部结束。",
+      "",
+      "闸门 A 当前的读数：",
+      "第 1 条（合并间隔）：按笔数 120 秒，按金额 90 秒，取 120 秒。判定：过",
+      "第 2 条（影子期通知覆盖率不低于 90%）：95.8%（通知写到 $890,765 / 账本 $929,592），读 12-03 到 12-09（UTC）7 个整天。判定：过",
+    ]);
+  });
+
+  it("没有都过也能开，确认框写明；数据不足写出原因；引擎关着写明不生效", () => {
+    const text = pushConfirmText(
+      {
+        status: status({
+          config: OFF,
+          gate: gate({
+            window: "partial",
+            days: ["2026-12-09", "2026-12-10"],
+            fullDays: 1,
+            verdict: "insufficient",
+          }),
+        }),
+        gate1: gate1({
+          c1: {
+            byCount: 120,
+            byUsd: null,
+            gapSec: null,
+            verdict: "insufficient",
+          },
+          reason: "under-7-days",
+          fullDays: 3,
+        }),
+      },
+      "on",
+    ).split("\n");
+    expect(text.slice(5)).toEqual([
+      "第 1 条（合并间隔）：按笔数 120 秒，按金额 四个都不满足。判定：数据不足（还不满 7 个记全了的整天，目前 3 个）",
+      "第 2 条（影子期通知覆盖率不低于 90%）：95.8%（通知写到 $890,765 / 账本 $929,592），影子期还不满 7 个整天（目前 1 个），先读 12-09 到 12-10（UTC）。判定：数据不足",
+      "",
+      "这两条没有都过：现在打开，就是在闸门 A 有结论之前开推送。",
+      "",
+      "合单引擎现在关着：推送要等引擎打开才生效。",
+    ]);
+    const empty = pushConfirmText(
+      {
+        status: status(),
+        gate1: gate1({
+          c1: {
+            byCount: null,
+            byUsd: null,
+            gapSec: null,
+            verdict: "insufficient",
+          },
+          fills: 0,
+          reason: "empty",
+          fullDays: 0,
+        }),
+      },
+      "on",
+    );
+    expect(empty).toContain(
+      "第 1 条（合并间隔）：还没有成交。判定：数据不足（还没有读数）",
+    );
+    expect(
+      pushConfirmText(
+        {
+          status: status(),
+          gate1: gate1({
+            c1: {
+              byCount: 120,
+              byUsd: 120,
+              gapSec: 120,
+              verdict: "insufficient",
+            },
+            reason: "too-many-gaps",
+          }),
+        },
+        "on",
+      ),
+    ).toContain("判定：数据不足（缺口超过 10%）");
+    // 第 1 条不过（四个都不满足）：判定写不过，不写原因。
+    expect(
+      pushConfirmText(
+        {
+          status: status(),
+          gate1: gate1({
+            c1: { byCount: null, byUsd: null, gapSec: null, verdict: "fail" },
+          }),
+        },
+        "on",
+      ),
+    ).toContain(
+      "第 1 条（合并间隔）：按笔数 四个都不满足，按金额 四个都不满足。判定：不过\n",
+    );
+  });
+
+  it("关掉前的确认框：回到逐笔推送，跟进中的链结束", () => {
+    expect(
+      pushConfirmText(
+        { status: status({ config: LIVE }), gate1: gate1() },
+        "off",
+      ),
+    ).toBe(
+      "关掉合单推送？\n\n下一轮（4 秒内）起 Telegram 和 Discord 回到逐笔推送，冷却照常从账本算；跟进中的合单链全部结束，不再发加码、撤退、反手。合单引擎接着影子运行。",
+    );
+  });
+
+  it("近 24 小时的投递计数：三行；失败合计；一条都没投递过时判定画「—」", () => {
+    expect(pushStatsLines(stats())).toEqual([
+      "Telegram 首发：发出 21 · 进折叠 2 · 失败 0 · 在等 1",
+      "Telegram 回复：发出 6 · 被盖过 1 · 失败 0 · 在等 0",
+      "改过 17 条消息 · Discord 发出 28 · 不发 3 · 失败 0 · 在排队 0",
+    ]);
+    const failing = stats({
+      opens: { sent: 3, folded: 0, failed: 1, waiting: 0, held: 2 },
+      replies: { sent: 1, superseded: 0, failed: 2, waiting: 1 },
+      discord: null,
+    });
+    expect(pushStatsLines(failing)).toEqual([
+      "Telegram 首发：发出 3 · 进折叠 0 · 失败 1 · 在等 0 · 全小单压着 2",
+      "Telegram 回复：发出 1 · 被盖过 0 · 失败 2 · 在等 1",
+      "改过 17 条消息 · Discord 没开",
+    ]);
+    expect(pushFailures(failing)).toBe(3);
+    expect(pushFailures(stats())).toBe(0);
+    expect(
+      pushFailures(
+        stats({ discord: { sent: 0, cancelled: 0, failed: 4, waiting: 0 } }),
+      ),
+    ).toBe(4);
+    expect(pushIdle(stats())).toBe(false);
+    expect(pushIdle(status().push)).toBe(true);
+    expect(
+      pushIdle({
+        ...status().push,
+        discord: { sent: 0, cancelled: 1, failed: 0, waiting: 0 },
+      }),
+    ).toBe(false);
   });
 });

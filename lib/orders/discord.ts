@@ -15,8 +15,11 @@ import {
 } from "../discordConfig";
 import {
   composeDiscordOrder,
+  composeDiscordOrderAdd,
+  composeDiscordOrderExit,
   type DiscordMessageContext,
 } from "../discordMessages";
+import { getSmartTags } from "../smartWallets";
 import { getOrderEngineConfig } from "./config";
 import { isSingleFill, renderedHash } from "./format";
 import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
@@ -31,6 +34,11 @@ import { cachedOrderMessageExtras, loadOrderChainView } from "./view";
 //   数字。投递成功后把消息编号登记进 order_messages（outlet = discord）。
 // - 编辑：投递循环每轮多做一步，链最近 30 分钟里有变化、消息上的版本落后的，原地改。有延迟的路由
 //   不改（投递时的数字就是它该看到的，编辑会把实时的数字带进延迟频道）。单笔合单不改。
+// - 跟进（S12）：反手链的首发（flip）回复在旧链在本频道的根消息下面。加码、撤退、清仓（add、
+//   exit）按频道看：这条链在本频道还没有根消息（首发没过这条路由的最小金额，链长大以后才过）时，
+//   发一张链此刻的全貌，登记成根消息，之后照常编辑；有根消息时发成它的回复，内容是事件那一刻的
+//   快照，发出后不改。根消息是在事件之后才发的、或者同一条链后面又有了新的撤退，这条不发
+//   （投递记 cancelled）。
 
 /** 链最近一次变化之后多久内还去改它的 Discord 消息。 */
 export const ORDER_DISCORD_EDIT_WINDOW_SEC = 30 * 60;
@@ -60,8 +68,9 @@ export interface LiveOrderEvent {
 }
 
 /**
- * 正式模式的合单事件，按事件时刻落在 [since, now] 里的。这一版只有 open（之后的改动加 add、exit、
- * flip）；全小单压着的首发（held）不出，放出来之后照常出。
+ * 正式模式的合单事件，按事件时刻落在 [since, now] 里的：首发（open、反手的 flip）和跟进（add、
+ * exit）。全小单压着的首发（held）不出，放出来之后照常出。Telegram 那边的投递状态不影响这里（两个
+ * 出口各自判断有没有被根消息盖过去）。
  */
 export function listLiveOrderEvents(
   db: DB,
@@ -74,7 +83,8 @@ export function listLiveOrderEvents(
               o.wallet, o.side, o.condition_id, o.outcome, o.title, o.event_slug, o.smart
          FROM order_events e JOIN orders o ON o.id = e.root_id
         WHERE e.created_at >= ? AND e.created_at <= ?
-          AND e.mode = 'live' AND e.kind = 'open' AND e.push_state != 'held'
+          AND e.mode = 'live' AND e.kind IN ('open', 'flip', 'add', 'exit')
+          AND e.push_state != 'held'
         ORDER BY e.id`,
     )
     .all(since, now) as {
@@ -144,7 +154,7 @@ export function renderOrderDiscord(
   };
 }
 
-/** 投递成功后登记消息编号（同一事件、同一目标只登记一次）。 */
+/** 投递成功后登记消息编号（同一事件、同一目标只登记一次）。role 默认是根消息。 */
 export function registerDiscordOrderMessage(
   db: DB,
   m: {
@@ -156,23 +166,187 @@ export function registerDiscordOrderMessage(
     rev: number;
     hash: string;
     nowSec: number;
+    role?: "root" | "reply";
   },
 ): void {
   db.prepare(
     `INSERT OR IGNORE INTO order_messages
        (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev,
         rendered_hash, state, created_at)
-     VALUES (?, ?, 'discord', ?, ?, ?, 'root', ?, ?, 'live', ?)`,
+     VALUES (?, ?, 'discord', ?, ?, ?, ?, ?, ?, 'live', ?)`,
   ).run(
     m.rootId,
     m.eventId,
     discordOrderTargetKey(m.targetId),
     m.channelId,
     m.messageId,
+    m.role ?? "root",
     m.rev,
     m.hash,
     m.nowSec,
   );
+}
+
+/** 一条合单事件在一个频道里该发什么。 */
+export type DiscordOrderPlan =
+  | {
+      send: true;
+      content: string;
+      rev: number;
+      hash: string;
+      /** 登记成根消息（之后原地编辑）还是回复（不改）。 */
+      role: "root" | "reply";
+      /** 挂在这条消息下面（回复、反手链的首发）；没有是 null。 */
+      replyTo: string | null;
+    }
+  | { send: false; reason: string };
+
+interface EventRow {
+  kind: string;
+  usd: number;
+  known_before: number | null;
+  payload: string;
+  created_at: number;
+}
+
+const numberOr = (v: unknown, fallback: number): number =>
+  typeof v === "number" && Number.isFinite(v) ? v : fallback;
+
+// 一条链在一个频道里的根消息（最早登记的那条）。
+function rootMessageIn(
+  db: DB,
+  rootId: number,
+  targetId: number,
+): { message_id: string; state: string; created_at: number } | undefined {
+  return db
+    .prepare(
+      `SELECT message_id, state, created_at FROM order_messages
+        WHERE root_id = ? AND outlet = 'discord' AND target_key = ? AND role = 'root'
+        ORDER BY id LIMIT 1`,
+    )
+    .get(rootId, discordOrderTargetKey(targetId)) as
+    | { message_id: string; state: string; created_at: number }
+    | undefined;
+}
+
+/**
+ * 一条合单事件在一个频道里该发什么（见文件头「跟进」一条）。只读库和缓存；链或事件不在库里是
+ * null（调用方退回入队时的正文）。
+ */
+export function planOrderDiscord(
+  db: DB,
+  order: { rootId: number; eventId: number },
+  targetId: number,
+  opts: { nowSec: number; ctx: DiscordMessageContext },
+): DiscordOrderPlan | null {
+  const e = db
+    .prepare(
+      "SELECT kind, usd, known_before, payload, created_at FROM order_events WHERE id = ?",
+    )
+    .get(order.eventId) as EventRow | undefined;
+  if (!e) return null;
+  const root = rootMessageIn(db, order.rootId, targetId);
+  const card = (replyTo: string | null): DiscordOrderPlan | null => {
+    const out = renderOrderDiscord(db, order.rootId, opts);
+    return out
+      ? {
+          send: true,
+          content: out.content,
+          rev: out.rev,
+          hash: out.hash,
+          role: "root",
+          replyTo,
+        }
+      : null;
+  };
+  if (e.kind === "open" || e.kind === "flip") {
+    if (root)
+      return {
+        send: false,
+        reason: "Chain already has a root message in this channel",
+      };
+    let replyTo: string | null = null;
+    if (e.kind === "flip") {
+      const flipOf = numberOr(parsePayload(e.payload).flipOf, NaN);
+      const prev = Number.isSafeInteger(flipOf)
+        ? rootMessageIn(db, flipOf, targetId)
+        : undefined;
+      if (prev?.state === "live") replyTo = prev.message_id;
+    }
+    return card(replyTo);
+  }
+  // 跟进。这个频道还没见过这条链：发一张全貌，当根消息。
+  if (!root) return card(null);
+  if (root.created_at >= e.created_at) {
+    return { send: false, reason: "Superseded by the chain's root message" };
+  }
+  if (
+    e.kind === "exit" &&
+    db
+      .prepare(
+        "SELECT 1 FROM order_events WHERE root_id = ? AND kind = 'exit' AND id > ? LIMIT 1",
+      )
+      .get(order.rootId, order.eventId) != null
+  ) {
+    return { send: false, reason: "Superseded by a later exit on the chain" };
+  }
+  const v = loadOrderChainView(db, order.rootId);
+  if (!v) return null;
+  const p = parsePayload(e.payload);
+  let content: string;
+  if (e.kind === "exit") {
+    content = composeDiscordOrderExit(
+      v,
+      {
+        level: numberOr(p.level, 0),
+        exitUsd: numberOr(p.exitUsd, 0),
+        exitShares: numberOr(p.exitShares, 0),
+        shares: numberOr(p.shares, 0),
+        usd: numberOr(p.usd, e.usd),
+        sinceFirstSec: numberOr(p.sinceFirstSec, 0),
+      },
+      opts.ctx,
+    );
+  } else {
+    let smart = null;
+    try {
+      smart = getSmartTags(db, [v.wallet])[v.wallet] ?? null;
+    } catch {
+      smart = null;
+    }
+    content = composeDiscordOrderAdd(
+      v,
+      {
+        usd: e.usd,
+        knownBefore: e.known_before ?? numberOr(p.knownBefore, 0),
+        shares: numberOr(p.shares, 0),
+        orders: numberOr(p.orders, 1),
+        fills: numberOr(p.fills, 1),
+        sinceFirstSec: numberOr(p.sinceFirstSec, 0),
+      },
+      { smart },
+      opts.ctx,
+    );
+  }
+  return {
+    send: true,
+    content,
+    rev: v.rev,
+    hash: renderedHash(content),
+    role: "reply",
+    replyTo: root.state === "live" ? root.message_id : null,
+  };
+}
+
+function parsePayload(text: string): Record<string, unknown> {
+  try {
+    const p = JSON.parse(text) as unknown;
+    return p && typeof p === "object" && !Array.isArray(p)
+      ? (p as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 // discord_state 的读写（同 lib/discordDelivery.ts：频道级和全局的限流等待）。

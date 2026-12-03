@@ -22,6 +22,10 @@ import { shouldNotifyAdd } from "./tiers";
 // 不进分子。全小单合单（全小单推送关着时不推）开头那张不算通知，链上第一次进来认可过的成交时
 // 才算对读者开口。时间一律用引擎抓到成交的那一轮（order_fills.caught_at），和实时推送的节奏一样。
 //
+// 买入链上的卖出（S12，role = exit 的合单）不进累计，单算：读者在撤退、清仓的回复里被告知了此前的
+// 全部卖出，所以抓到时刻不晚于链上最后一条撤退或清仓事件的那些卖出算覆盖了，之后的、或者链上一直
+// 没卖到一半的不算（根消息上「已卖出 N%」那一行是编辑，不提醒读者）。
+//
 // 影子期从 config 的 order_engine_since 算起（引擎这一次连续开着的起点）；起点之前的成交和账本行
 // 不进覆盖率。整天都在影子期里的 UTC 日才算「记全了」，今天不算。
 
@@ -241,6 +245,40 @@ export interface ShadowGate {
   verdict: GateVerdict;
 }
 
+/** 合单推送近 24 小时的投递计数（正式模式的事件按事件时刻，消息按发出、编辑的时刻）。 */
+export interface OrderPushStats {
+  /**
+   * Telegram 的首发（含反手链的首发）：发出、并进折叠汇总、失败（含太晚没发）、还在等，和全小单
+   * 压着没发的（链上进来锚点成交才发，见 smallOnlyPush）。
+   */
+  opens: {
+    sent: number;
+    folded: number;
+    failed: number;
+    waiting: number;
+    held: number;
+  };
+  /** Telegram 的回复（加码、撤退、清仓）：发出、被根消息或更新的撤退盖过、失败、还在等。 */
+  replies: {
+    sent: number;
+    superseded: number;
+    failed: number;
+    waiting: number;
+  };
+  /** 改过的消息（Telegram 和 Discord 合计，按最近一次编辑的时刻）。 */
+  edited: number;
+  /**
+   * Discord 的合单投递（按排队的时刻）：发出、不发（被盖过、路由不再放行）、失败（含结果不明）、
+   * 还在排队。一个频道也没有、近 24 小时也没排过合单是 null（没开 Discord）。
+   */
+  discord: {
+    sent: number;
+    cancelled: number;
+    failed: number;
+    waiting: number;
+  } | null;
+}
+
 export interface OrderEngineStatus {
   nowSec: number;
   config: OrderEngineConfig;
@@ -260,6 +298,8 @@ export interface OrderEngineStatus {
   days: ShadowDay[];
   /** 近 24 小时的抓取延迟（按成交时间）。 */
   lag24h: LagReading;
+  /** 近 24 小时合单推送的投递计数（推送没开过时全是 0）。 */
+  push: OrderPushStats;
   gate: ShadowGate;
   rules: {
     gateDays: number;
@@ -326,6 +366,8 @@ interface FillRow {
   anchored: number;
   /** 引擎开始抓之前发生的成交是 null（见 EngineFill.caughtAt）。 */
   caughtAt: number | null;
+  /** 买入链上的卖出（所在合单 role = exit）。 */
+  exit: number;
 }
 
 interface ChainInfoRow {
@@ -415,9 +457,11 @@ export function loadOrderEngineStatus(
 
   const fills = db
     .prepare(
-      `SELECT dedup_key AS key, order_id AS orderId, root_id AS rootId, ts, usd, anchored,
-              caught_at AS caughtAt
-         FROM order_fills WHERE root_id IN (${CHAINS_IN})`,
+      `SELECT f.dedup_key AS key, f.order_id AS orderId, f.root_id AS rootId, f.ts, f.usd,
+              f.anchored, f.caught_at AS caughtAt,
+              CASE WHEN o.role = 'exit' THEN 1 ELSE 0 END AS exit
+         FROM order_fills f JOIN orders o ON o.id = f.order_id
+        WHERE f.root_id IN (${CHAINS_IN})`,
     )
     .all(from) as FillRow[];
 
@@ -443,7 +487,8 @@ export function loadOrderEngineStatus(
                   AS smallOnly
            FROM order_chains c
            JOIN orders o ON o.id = c.root_id
-           LEFT JOIN order_events e ON e.root_id = c.root_id AND e.kind = 'open' AND e.seq = 0
+           LEFT JOIN order_events e
+             ON e.root_id = c.root_id AND e.kind IN ('open', 'flip') AND e.seq = 0
           WHERE c.root_id IN (${CHAINS_IN})`,
       )
       .all(from) as ChainInfoRow[];
@@ -455,8 +500,31 @@ export function loadOrderEngineStatus(
       .all(from) as { id: number; closedAt: number | null }[]) {
       closedAt.set(o.id, o.closedAt);
     }
+    // 链上最后一条撤退或清仓事件的时刻（卖出的覆盖见文件头）。
+    const lastExitAt = new Map<number, number>();
+    for (const r of db
+      .prepare(
+        `SELECT root_id AS rootId, MAX(created_at) AS at FROM order_events
+          WHERE kind = 'exit' AND root_id IN (${CHAINS_IN}) GROUP BY root_id`,
+      )
+      .all(from) as { rootId: number; at: number }[]) {
+      lastExitAt.set(r.rootId, r.at);
+    }
     const fillsByRoot = new Map<number, CoverageFill[]>();
     for (const f of fills) {
+      if (f.exit === 1) {
+        const at = lastExitAt.get(f.rootId);
+        if (
+          f.anchored === 1 &&
+          f.ts >= periodFrom &&
+          at != null &&
+          (f.caughtAt ?? f.ts) <= at
+        ) {
+          const d = dayOf(f.ts);
+          if (d) d.coveredUsd += f.usd;
+        }
+        continue;
+      }
       const list = fillsByRoot.get(f.rootId) ?? [];
       list.push({
         key: f.key,
@@ -556,6 +624,7 @@ export function loadOrderEngineStatus(
     },
     days,
     lag24h,
+    push: readOrderPushStats(db, nowSec),
     gate: {
       window,
       days: gateDays.map((d) => d.day),
@@ -568,6 +637,70 @@ export function loadOrderEngineStatus(
     rules,
     declarations: shadowDeclarations(rules),
   };
+}
+
+/** 近 24 小时合单推送的投递计数。只读本地表。 */
+export function readOrderPushStats(db: DB, nowSec: number): OrderPushStats {
+  const from = nowSec - DAY_SEC;
+  const out: OrderPushStats = {
+    opens: { sent: 0, folded: 0, failed: 0, waiting: 0, held: 0 },
+    replies: { sent: 0, superseded: 0, failed: 0, waiting: 0 },
+    edited: 0,
+    discord: null,
+  };
+  for (const r of db
+    .prepare(
+      `SELECT kind, push_state AS state, COUNT(*) AS n FROM order_events
+        WHERE mode = 'live' AND created_at >= ? AND kind IN ('open', 'flip', 'add', 'exit')
+        GROUP BY kind, push_state`,
+    )
+    .all(from) as { kind: string; state: string; n: number }[]) {
+    const opening = r.kind === "open" || r.kind === "flip";
+    if (r.state === "sent") {
+      if (opening) out.opens.sent += r.n;
+      else out.replies.sent += r.n;
+    } else if (r.state === "folded") {
+      if (opening) out.opens.folded += r.n;
+      else out.replies.superseded += r.n;
+    } else if (r.state === "failed") {
+      if (opening) out.opens.failed += r.n;
+      else out.replies.failed += r.n;
+    } else if (r.state === "held") {
+      if (opening) out.opens.held += r.n;
+    } else if (opening) out.opens.waiting += r.n;
+    else out.replies.waiting += r.n;
+  }
+  out.edited = (
+    db
+      .prepare("SELECT COUNT(*) AS n FROM order_messages WHERE edited_at >= ?")
+      .get(from) as { n: number }
+  ).n;
+  try {
+    const rows = db
+      .prepare(
+        `SELECT status, COUNT(*) AS n FROM discord_jobs
+          WHERE event_key LIKE 'order:%' AND created_at >= ? GROUP BY status`,
+      )
+      .all(from) as { status: string; n: number }[];
+    const d = { sent: 0, cancelled: 0, failed: 0, waiting: 0 };
+    for (const r of rows) {
+      if (r.status === "sent") d.sent += r.n;
+      else if (r.status === "cancelled") d.cancelled += r.n;
+      else if (r.status === "failed" || r.status === "uncertain")
+        d.failed += r.n;
+      else d.waiting += r.n;
+    }
+    const targets = (
+      db.prepare("SELECT COUNT(*) AS n FROM discord_targets").get() as {
+        n: number;
+      }
+    ).n;
+    out.discord = targets === 0 && rows.length === 0 ? null : d;
+  } catch {
+    // 老库没有 Discord 的表：当没开。
+    out.discord = null;
+  }
+  return out;
 }
 
 /** 「合单校准」里闸门 A 第 2 条的读数。 */

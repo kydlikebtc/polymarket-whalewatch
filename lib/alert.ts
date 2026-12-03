@@ -319,8 +319,9 @@ export function formatLargeTradeAlert(
 
 // 🔗 links block shared by the large-trade push and the 加码 push: signal card
 // (public deployment only), wallet, market, tx of the given fill. The order
-// messages (拆单聚合 S11) use it too, with the chain's first fill.
-export function linksLine(t: Trade, publicUrl?: string): string {
+// messages (拆单聚合 S11) use it too, with the chain's first fill; their
+// follow-up replies (S12) leave the tx out (withTx false).
+export function linksLine(t: Trade, publicUrl?: string, withTx = true): string {
   const walletHref = publicUrl
     ? `${publicUrl}/wallet/${urlSeg(t.proxyWallet.toLowerCase())}`
     : `https://polymarket.com/profile/${urlSeg(t.proxyWallet)}`;
@@ -334,9 +335,11 @@ export function linksLine(t: Trade, publicUrl?: string): string {
   links.push(
     `<a href="https://polymarket.com/event/${urlSeg(t.eventSlug)}">市场</a>`,
   );
-  links.push(
-    `<a href="https://polygonscan.com/tx/${urlSeg(t.transactionHash)}">tx</a>`,
-  );
+  if (withTx) {
+    links.push(
+      `<a href="https://polygonscan.com/tx/${urlSeg(t.transactionHash)}">tx</a>`,
+    );
+  }
   return `🔗 ${links.join(" · ")}`;
 }
 

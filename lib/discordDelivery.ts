@@ -7,7 +7,7 @@ import { syncDiscordRoles } from "./discordRoles";
 import { processDiscordQueries } from "./discordQueries";
 import { getEngineStart, getHeartbeats } from "./heartbeat";
 import { evaluateHealth } from "./health";
-import { processDiscordOrderEdits, registerDiscordOrderMessage, renderOrderDiscord, type RenderedOrderDiscord } from "./orders/discord";
+import { planOrderDiscord, processDiscordOrderEdits, registerDiscordOrderMessage, type DiscordOrderPlan } from "./orders/discord";
 function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
     value: string;
 } | undefined)?.value ?? 0); }
@@ -116,24 +116,30 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
                 db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Permission changed during delivery' WHERE id=?").run(job.id);
                 continue;
             }
-            // 合单事件（拆单聚合 S11）按链此刻的样子渲染：有延迟的路由拿到的是投递时的数字。渲染不出来
-            // （链不在库里、读库出错）时退回入队时的正文。
-            let order: RenderedOrderDiscord | null = null;
+            // 合单事件（拆单聚合 S11、S12）按链此刻的样子渲染：有延迟的路由拿到的是投递时的数字。跟进
+            // 按频道定：这个频道还没有这条链的根消息时发全貌，有了发成回复，被根消息盖过去的不发
+            // （lib/orders/discord.ts）。渲染不出来（链不在库里、读库出错）时退回入队时的正文。
+            let order: DiscordOrderPlan | null = null;
             if (event.order) {
                 try {
-                    order = renderOrderDiscord(db, event.order.rootId, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() } });
+                    order = planOrderDiscord(db, event.order, target.id, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() } });
                 }
                 catch (e) {
                     console.error("[discord] order render failed, sending the queued text:", e instanceof Error ? e.message : String(e));
                 }
+                if (order && !order.send) {
+                    db.prepare("UPDATE discord_jobs SET status='cancelled',last_error=? WHERE id=? AND status='sending'").run(order.reason, job.id);
+                    continue;
+                }
             }
+            const plan = order?.send ? order : null;
             attemptedPost = true;
-            const msg = await sendDiscordMessage(target.channelId, order?.content ?? event.discordContent ?? event.content, { ...deps, eventKey: event.eventKey });
+            const msg = await sendDiscordMessage(target.channelId, plan?.content ?? event.discordContent ?? event.content, { ...deps, eventKey: event.eventKey, ...(plan?.replyTo ? { replyTo: plan.replyTo } : {}) });
             now = time();
             db.transaction(() => {
                 db.prepare("UPDATE discord_jobs SET status='sent',delivered_at=?,message_id=?,last_error=NULL WHERE id=?").run(now, msg.id, job.id);
-                if (event.order && order)
-                    registerDiscordOrderMessage(db, { rootId: event.order.rootId, eventId: event.order.eventId, targetId: target!.id, channelId: target!.channelId, messageId: msg.id, rev: order.rev, hash: order.hash, nowSec: now });
+                if (event.order && plan)
+                    registerDiscordOrderMessage(db, { rootId: event.order.rootId, eventId: event.order.eventId, targetId: target!.id, channelId: target!.channelId, messageId: msg.id, rev: plan.rev, hash: plan.hash, role: plan.role, nowSec: now });
                 db.prepare("UPDATE discord_targets SET last_ok_at=?,last_error=NULL WHERE id=?").run(now, target!.id);
                 if (event.signalId && event.signalEvent)
                     db.prepare("INSERT INTO signal_deliveries(signal_id,event,channel,delivered_at,status) VALUES(?,?,?,?,'sent') ON CONFLICT(signal_id,event,channel) DO UPDATE SET status='sent',delivered_at=excluded.delivered_at").run(event.signalId, event.signalEvent, `discord:${target!.id}`, now);

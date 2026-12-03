@@ -174,7 +174,7 @@ async function cycle(api: ReturnType<typeof discordApi>, nowSec: number) {
 const content = (r: Req) => String(r.body?.content ?? "");
 
 describe("验收 7 · 同一条链在同一个频道里更新同一条消息", () => {
-  it("推送开着：发一条合单消息，之后原地改到已收单；逐笔事件不再出", async () => {
+  it("推送开着：发一条合单消息，之后原地改到已收单，中间一条加码回复在它下面；逐笔事件不再出", async () => {
     target();
     pushOn(A0 - 100);
     const run = engineRunner({ push: "on" });
@@ -211,22 +211,38 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     expect(last).toContain("4 笔 · 42 秒 · 已收单");
     expect(last).not.toContain("成交于");
     expect(last).not.toContain("若中净赚");
-    expect(api.posts()).toHaveLength(1);
+    // 第 4 笔把累计带过下一档（A0 + 50 那一轮）：一条加码，回复在根消息下面，之后不改。
+    const after = api.posts();
+    expect(after).toHaveLength(2);
+    expect(after[1].body?.message_reference).toEqual({
+      message_id: id.message_id,
+      fail_if_not_exists: false,
+    });
+    expect(content(after[1]).split("\n").slice(0, 3)).toEqual([
+      "🐳 **加码 +$111.4K · 累计 $259.3K**",
+      "**Knicks vs. Bucks**",
+      "Knicks 均价 57¢ · 4 笔 · 距首次提醒 43 秒",
+    ]);
 
     // 列出来的只有合单事件：推送开着的那些轮里记下的大额逐笔行不出事件。
     const keys = listDiscordEvents(db, SINCE, A0 + 401).map((e) => e.eventKey);
-    expect(keys).toEqual([expect.stringMatching(/^order:\d+:open:0$/)]);
+    expect(keys).toEqual([
+      expect.stringMatching(/^order:\d+:open:0$/),
+      expect.stringMatching(/^order:\d+:add:0$/),
+    ]);
     const msg = db
-      .prepare("SELECT outlet, target_key, role, state FROM order_messages")
+      .prepare(
+        "SELECT outlet, target_key, role, state FROM order_messages ORDER BY id",
+      )
       .all();
-    expect(msg).toEqual([
-      {
+    expect(msg).toEqual(
+      ["root", "reply"].map((role) => ({
         outlet: "discord",
         target_key: expect.stringMatching(/^discord:\d+$/),
-        role: "root",
+        role,
         state: "live",
-      },
-    ]);
+      })),
+    );
   });
 
   it("有延迟的路由：投递时按链此刻的样子渲染，之后不再改", async () => {
@@ -246,6 +262,22 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     await run(A0 + 400);
     await cycle(api, A0 + 401);
     expect(api.patches()).toHaveLength(0);
+    // 加码在 A0 + 50 判的，根消息 A0 + 67 才发出去、上面已经是 $259.3K：这条加码不再发。
+    expect(api.posts()).toHaveLength(1);
+    const jobs = db
+      .prepare(
+        "SELECT event_key, status, last_error FROM discord_jobs ORDER BY id",
+      )
+      .all() as {
+      event_key: string;
+      status: string;
+      last_error: string | null;
+    }[];
+    expect(jobs.map((j) => [j.event_key.split(":")[2], j.status])).toEqual([
+      ["open", "sent"],
+      ["add", "cancelled"],
+    ]);
+    expect(jobs[1].last_error).toBe("Superseded by the chain's root message");
   });
 
   it("消息不在了（404）：登记行标 dead，之后不再改", async () => {
@@ -270,15 +302,29 @@ describe("验收 7 · 同一条链在同一个频道里更新同一条消息", (
     ).toBe("dead");
   });
 
-  it("路由的最小金额按事件发生时的链累计比", async () => {
+  it("路由的最小金额按事件发生时的链累计比：首发没过、加码过了，这个频道第一次见到这条链，发全貌", async () => {
     target(0, 200_000);
     pushOn(A0 - 100);
     const run = engineRunner({ push: "on" });
     const api = discordApi();
-    await run(A0 + 400);
-    await cycle(api, A0 + 401);
+    await run(A0 + 46);
+    await cycle(api, A0 + 47);
     // 首发那一刻链上 $147,933，低于这条路由的 $200,000。
     expect(api.posts()).toHaveLength(0);
+    // 加码那一刻 $259,307：发链此刻的全貌（不是回复），登记成根消息，之后照常改。
+    await run(A0 + 400);
+    await cycle(api, A0 + 401);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body?.message_reference).toBeUndefined();
+    expect(content(posts[0]).split("\n").slice(0, 3)).toEqual([
+      "🐳 **买入 $259.3K · Knicks 均价 57¢**",
+      "**Knicks vs. Bucks**",
+      "4 笔 · 42 秒 · 已收单",
+    ]);
+    expect(db.prepare("SELECT role FROM order_messages").all()).toEqual([
+      { role: "root" },
+    ]);
   });
 });
 
@@ -291,7 +337,10 @@ describe("开关翻动那几秒：Discord 和 Telegram 按同一个判断分（�
     pushOn(A0 + 3);
     await run(A0 + 400);
     const keys = listDiscordEvents(db, SINCE, A0 + 401).map((e) => e.eventKey);
-    expect(keys).toEqual([expect.stringMatching(/^order:\d+:open:0$/)]);
+    expect(keys).toEqual([
+      expect.stringMatching(/^order:\d+:open:0$/),
+      expect.stringMatching(/^order:\d+:add:0$/),
+    ]);
   });
 
   it("关之前成交、关之后才记下：Telegram 这一轮逐笔推了，Discord 也出逐笔事件", async () => {
@@ -435,6 +484,9 @@ describe("Discord 客户端：回复引用和原地编辑", () => {
         open: true,
         smallOnly: false,
         fillList: fills,
+        exitUsd: 0,
+        exitShares: 0,
+        flip: null,
       },
       {
         smart: { score: 72, winRate: 0.68, netPnl: 1_200_000 },
@@ -500,6 +552,9 @@ describe("Discord 客户端：回复引用和原地编辑", () => {
         open: false,
         smallOnly: true,
         fillList: fills,
+        exitUsd: 0,
+        exitShares: 0,
+        flip: null,
       },
       { minUsd: 10_000 },
       { emittedAt: A0 + 6, publicUrl: "https://example.com", url: null },
@@ -535,5 +590,93 @@ describe("Discord 客户端：回复引用和原地编辑", () => {
     expect(text).toBe(content(perFill.posts()[0]));
     expect(text.split("\n")[0]).toBe("💰 **买入 $10.3K · Knicks @ 57¢**");
     expect(order.patches()).toHaveLength(0);
+  });
+});
+
+describe("跟进（S12）在 Discord 里", () => {
+  const W = 71;
+  const wallet = fakeWallet(W);
+  const T = A0 + 100;
+  const fill = (o: {
+    n: number;
+    ts: number;
+    usd: number;
+    price: number;
+    side?: "BUY" | "SELL";
+    other?: boolean;
+  }): Trade => ({
+    proxyWallet: wallet,
+    side: o.side ?? "BUY",
+    asset: o.other ? "8071" : "9071",
+    conditionId: "0xc971",
+    size: o.usd / o.price,
+    price: o.price,
+    timestamp: o.ts,
+    title: "Market 71",
+    slug: "m-71",
+    eventSlug: "e-71",
+    outcome: o.other ? "No" : "Yes",
+    outcomeIndex: o.other ? 1 : 0,
+    transactionHash: `0x${String(8800 + o.n).padStart(64, "0")}`,
+  });
+  const feed = [
+    fill({ n: 1, ts: T, usd: 50_000, price: 0.5 }),
+    // 100,000 份里卖出 57,000 份。
+    fill({ n: 2, ts: T + 60, usd: 34_200, price: 0.6, side: "SELL" }),
+    fill({ n: 3, ts: T + 120, usd: 40_000, price: 0.4, other: true }),
+  ];
+
+  it("撤退回复在根消息下面；反手链的根消息回复在旧链的根消息下面，之后各自编辑", async () => {
+    target();
+    pushOn(A0 - 100);
+    const run = engineRunner({ push: "on" }, feed);
+    const api = discordApi();
+    await run(T + 6);
+    await cycle(api, T + 7);
+    const root = api.posts()[0];
+    const rootId = (
+      db.prepare("SELECT message_id FROM discord_jobs").get() as {
+        message_id: string;
+      }
+    ).message_id;
+    // 单笔：和逐笔路径的 Discord 大额提醒一样。
+    expect(content(root).split("\n")[0]).toBe("🐳 **买入 $50K · Yes @ 50¢**");
+
+    await run(T + 66);
+    await cycle(api, T + 67);
+    const exit = api.posts()[1];
+    expect(exit.body?.message_reference).toEqual({
+      message_id: rootId,
+      fail_if_not_exists: false,
+    });
+    expect(content(exit).split("\n").slice(0, 3)).toEqual([
+      "🔴 **撤退 · 已卖出 $34.2K，约占买入份额的 57%**",
+      "**Market 71**",
+      "Yes 卖出均价 60¢，买入均价 50¢ · 距首次提醒 59 秒",
+    ]);
+
+    await run(T + 126);
+    await cycle(api, T + 127);
+    const flip = api.posts()[2];
+    expect(flip.body?.message_reference).toEqual({
+      message_id: rootId,
+      fail_if_not_exists: false,
+    });
+    expect(content(flip).split("\n").slice(0, 3)).toEqual([
+      "💰 **反手买入 $40K · No @ 40¢**",
+      "**Market 71**",
+      "此前买入 Yes $50K，已卖出 57%",
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT m.role, o.asset FROM order_messages m JOIN orders o ON o.id = m.root_id ORDER BY m.id",
+        )
+        .all(),
+    ).toEqual([
+      { role: "root", asset: "9071" },
+      { role: "reply", asset: "9071" },
+      { role: "root", asset: "8071" },
+    ]);
   });
 });

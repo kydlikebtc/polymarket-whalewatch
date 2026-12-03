@@ -38,6 +38,67 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order pushes follow up: adds, exits, flips, and the switch on /manage (合单推送：加码、撤退、反手，开关上管理页)
+
+Item P10 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S12). No new tables or
+config keys. Pushes stay off by default; while they stay off, no push, alert row, score or published number changes,
+and the shadow events now include the follow-ups a live run would send.
+
+- **Follow-ups (`lib/orders/follow.ts`).** After its opening notice a chain notifies readers again for three things
+  only, each a reply to its root message, replacing the per-fill rule's 30-minute cooldown. An `add` event when the
+  chain's same-side total passes `shouldNotifyAdd` (the per-fill path's add test, P1) against `known_usd`, what
+  readers were last told: the chain's first add goes at once, later ones at least `followMinGapSec` (60 seconds) after
+  the previous notice, and a held one (`pending_add`) fires when due or when the chain's orders all close, at the
+  total of that moment. An `exit` event on a buy chain when the shares sold of the same token reach 50% of the shares
+  bought (撤退) or 90% (清仓; a round that jumps past 90% sends only 清仓). 清仓 ends the chain (`closed_out`) and closes its
+  open orders, so a later buy by the wallet opens a new chain. Sells on an active buy chain join it as orders with the
+  role `exit` and grow `exit_usd` and `exit_shares`, not its buy total. A `flip` event is the first event of a chain
+  opened on the other outcome of a market where the wallet's buy chain is still active (`flip_of` on the order,
+  `flip_root_id` and `flip_asset` on the old chain). Each chain is decided in one immediate transaction and
+  `known_usd` moves only from the value read, so two engine processes on one database write one event. Shadow and live
+  use the same decisions.
+- **Telegram replies (`lib/orders/delivery.ts`, `lib/orders/format.ts`).** Adds, exits and flips share the round's 15
+  sends with opens, in event order. A follow-up replies to the chain's live root on each target
+  (`reply_to_message_id`, only in the chat that root is in; standalone where the target has none) and is registered as
+  `role = 'reply'` in `order_messages`, never edited; a flip's root replies to the old chain's root. A follow-up waits
+  while its root is unsent or claimed. It is dropped (`folded`) when the root was not sent (failed, or folded into a
+  summary), when the root went out after the event was decided (it already shows that total), or when a later exit on
+  the chain supersedes it; one older than 30 minutes (by the earlier of the event and its last fill) is given up as
+  `failed`. A transient add failure puts the event back, restores `known_usd` and `last_notify_at` and marks the add
+  pending, so the next round decides again: in live mode an unsent add is redecided against what readers knew before
+  it and refreshed in place (amount, payload, time), and readers get one message with the latest total. A transient
+  exit failure is retried; a permanent failure is recorded. Copy: 「🐳 🟢加码 +$152,640 · 累计 $211,140」 over 「第 3 次出手 ·
+  距首次提醒 26 分钟」 and the return line; 「🔴撤退 · 已卖出 $34,200，约占买入份额的 57%」 with the sell and buy average prices, 「🔴清仓 …」 from
+  90%; 「💰 🟢反手买入 $40,000 · No @ 40¢」 with 「此前买入 Yes $50,000」. A buy chain's root gains an 「已卖出 N%」 line once it has
+  sold (an edit).
+- **Discord (`lib/orders/discord.ts`, `lib/discordDelivery.ts`, `lib/discordMessages.ts`).** Channel routes take the
+  live `add`, `exit` and `flip` events too (key `order:<root>:<kind>:<seq>`, the route minimum against the chain total
+  when the event happened). Per channel: a flip replies to the old chain's root in that channel; an add or exit with
+  no root in that channel (the opening was under the route's minimum) goes out as a full card of the chain and becomes
+  its root, edited from then on; otherwise it is a reply (`message_reference`) with the snapshot of its moment, never
+  edited (「🐳 **加码 +$111.4K · 累计 $259.3K**」). A follow-up whose channel root went out after it, or that a later exit
+  supersedes, is `cancelled` with the reason in `last_error`.
+- **The switch on `/manage`.** The 合单引擎 card (管线 → Telegram) has a 合单推送 button, apart from 保存设置. It asks first:
+  switching on, the confirmation gives gate A's first criterion (the merge gap by count and by dollars, with its
+  verdict, and why there is none yet) and second (the shadow notice coverage, the days it reads, its verdict), and
+  says so when the two have not both passed; switching off, it says per-fill pushes come back and the chains being
+  followed end. It posts only `push`, leaving unsaved form edits alone. `/api/admin/order-engine` returns `gate1` for
+  the confirmation. The card's title and note follow the state (关着, 影子运行, 合单推送开着), and a new row counts the last 24
+  hours (`readOrderPushStats`): Telegram opens sent, folded, failed, waiting and held as all-small; replies sent,
+  superseded, failed and waiting; messages edited; Discord order jobs sent, cancelled, failed and queued, or 没开 with
+  no channel.
+- **Coverage.** The shadow notice coverage leaves a buy chain's sells out of the replay and counts one as covered when
+  it was caught no later than the chain's last exit event (the 撤退 or 清仓 reply told readers of every sell so far); the
+  已卖出 line on the root is an edit and notifies nobody. A flip chain's opening counts as an open. Over the 12-03
+  fixture the notices cover 95.8% of the ledger, shadow or live with delivery, as in P4's replay.
+- **Tests.** P10's eight checks: case C (one 加码 reply at 26 minutes, 第 3 次出手), case A at 4-second rounds (one add to
+  $259,307, nothing more), three crossings in 60 seconds (two follow-ups, the second at the total then), 57% then 91%
+  sold (撤退, 清仓, chain over, a new opening), a flip (reply under the old root, chains linked), the switch both ways
+  (`lib/orders/alertRound.test.ts`: per-fill pushes stop and resume, the cooldown reads the ledger, every fill
+  recorded), a transient reply failure (one reply), and the whole fixture at 95.8%.
+- Rollback: `POST /api/admin/order-engine` with `{"push":"off"}`, or the button. Per-fill pushes resume in the next
+  round and live chains end with the reason `switch`; nothing to migrate.
+
 ### 2026-12-03 — Order pushes: send once, then edit in place (合单推送：先发后改)
 
 Item P9 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S11). One new table and

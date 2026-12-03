@@ -10,16 +10,19 @@ import {
   orderPushLive,
   type OrderEngineConfig,
 } from "./config";
+import { followChain, pendingFollowRoots } from "./follow";
 import { ORDER_CLOSE_GRACE_SEC } from "./replay";
 import { orderKey } from "./sessionize";
 import {
   appendFills,
   closeOrder,
   endOtherModeChains,
+  exitOrderKey,
   fitsWindow,
   knownFillKeys,
   loadLiveState,
   markAnchored,
+  persistExit,
   persistOrder,
   saveParams,
   type CloseReason,
@@ -46,8 +49,13 @@ import {
 // 引擎自己不调用任何发送函数，只写 order_events。合单推送（config.push，S11）关着时 mode 记 shadow、
 // 事件的 push_state 留空；开着时 mode 记 live，由投递（lib/orders/delivery.ts）读事件发送和编辑，
 // 全小单推送关着时全小单根合单的首发记 held。推送开关翻动后的第一轮，另一种模式的活跃链全部结束、
-// 还开着的合单收单，原因记 switch。加码、撤退、反手的判定由之后的改动加上；链上的成交在这一版只做
-// 同向累计。
+// 还开着的合单收单，原因记 switch。
+//
+// 跟进（S12）：买入链上同一代币的卖出（不看提醒条件的方向和价格区间，抓取下限以上都算）挂到链上，
+// 记成卖出合单；同一市场对立结果上的买入照常走候选会话，触发时成为新链的根，用 flip_of 指回旧链。
+// 第 3 步之后判跟进（./follow.ts）：这一轮有新成交、新锚点的链，和压着加码的链，按规则写加码、
+// 撤退、清仓；第 4 步收单之后，刚收了单的链再判一次（压着的加码在收单时补发）。清仓的链结束，
+// 之后同一钱包再买按新的根处理。
 //
 // 起算时刻：进程启动时引擎已开着的，是逐笔规则的回补起点；运行中才打开的，是打开的那一刻。
 // 早于起算时刻的成交只计入合计，不触发。
@@ -90,6 +98,12 @@ export interface OrderRoundResult {
   dropped: number;
   /** 推送开关翻动后结束的链（另一种模式的）。 */
   switched: number;
+  /** 写下的加码、撤退和清仓事件，新开的反手链。 */
+  adds: number;
+  exits: number;
+  flips: number;
+  /** 清仓之后结束的链。 */
+  closedOut: number;
 }
 
 interface Candidate {
@@ -110,6 +124,10 @@ const emptyResult = (): OrderRoundResult => ({
   closed: 0,
   dropped: 0,
   switched: 0,
+  adds: 0,
+  exits: 0,
+  flips: 0,
+  closedOut: 0,
 });
 
 function toFill(
@@ -270,9 +288,15 @@ export class OrderEngine {
       ));
     const smartOf = (wallet: string) =>
       !!this.deps.getSmart?.([wallet])?.[wallet];
+    /** 这一轮有新成交、新锚点的链（第 3 步之后判跟进）。 */
+    const touched = new Set<number>();
 
-    // 落库一组成交（触发、挂链、晚到的锚点），登记成内存里还开着的合单。
-    const persist = (fills: EngineFill[], smallOnly: boolean): boolean => {
+    // 落库一组成交（触发、挂链、晚到的锚点），登记成内存里还开着的合单。chainOnly：只往活跃的链上挂。
+    const persist = (
+      fills: EngineFill[],
+      smallOnly: boolean,
+      chainOnly = false,
+    ): boolean => {
       const res = persistOrder(this.db, {
         fills,
         nowSec,
@@ -282,8 +306,9 @@ export class OrderEngine {
         smallOnly,
         smart: smartOf(fills[0].wallet),
         mode,
-        // 全小单推送关着：全小单根合单先不推，链上进来锚点成交时再当作首发发出。
-        holdOpen: live && smallOnly && !config.smallOnlyPush,
+        // 全小单推送关着：全小单根合单先不对读者开口（正式模式下首发压着），链上进来锚点成交时再开口。
+        holdOpen: smallOnly && !config.smallOnlyPush,
+        chainOnly,
         paramsHash: params(),
         ruleVersion: ORDER_RULE_VERSION,
       });
@@ -291,11 +316,61 @@ export class OrderEngine {
       if (res.created) out.created++;
       else out.appended += res.inserted;
       if (res.opened) out.opened++;
+      if (res.flipOf != null) out.flips++;
       if (res.chain) this.chains.set(res.chain.key, res.chain);
       if (res.open) this.trackOpen(res.order);
+      touched.add(res.order.rootId);
       return true;
     };
 
+    // 买入链上同一代币的卖出：并进链上还开着的卖出合单，或者在链上开一张新的。挂不上（不是卖出、
+    // 没有活跃的买入链、早于起算时刻、低于抓取下限，或者库里那条链已经结束了）返回 false。
+    const exitTo = (f: EngineFill): boolean => {
+      if (f.side !== "SELL" || f.ts < liveStart || f.usd < floorUsd) {
+        return false;
+      }
+      const buyKey = orderKey({ ...f, side: "BUY" });
+      const chain = this.chains.get(buyKey);
+      if (!chain || chain.trackingUntil <= nowSec) return false;
+      const k = exitOrderKey(chain.rootId);
+      const target = [...(this.open.get(k) ?? [])]
+        .reverse()
+        .find((o) => fitsWindow(o, f.ts, gap, span));
+      if (target) {
+        const r = appendFills(this.db, target.id, [f], nowSec);
+        if (r.open && r.order) {
+          target.firstTs = r.order.firstTs;
+          target.lastTs = r.order.lastTs;
+          out.appended += r.inserted;
+          touched.add(chain.rootId);
+          return true;
+        }
+        this.dropOpen(target);
+      }
+      const res = persistExit(this.db, {
+        rootId: chain.rootId,
+        fills: [f],
+        nowSec,
+        gapSec: gap,
+        maxSpanSec: span,
+        mode,
+        smart: smartOf(f.wallet),
+        paramsHash: params(),
+        ruleVersion: ORDER_RULE_VERSION,
+      });
+      if (!res) {
+        this.forgetEndedChain(buyKey, chain.rootId, nowSec);
+        return false;
+      }
+      if (res.created) out.created++;
+      else out.appended += res.inserted;
+      if (res.open) this.trackOpen(res.order);
+      touched.add(chain.rootId);
+      return true;
+    };
+
+    /** 这一轮收了单的链（收单之后再判一次跟进：压着的加码在收单时补发）。 */
+    const closedRoots = new Set<number>();
     const closeWith = (
       o: LiveOrder,
       reason: (o: LiveOrder) => CloseReason | null,
@@ -307,8 +382,33 @@ export class OrderEngine {
         return false;
       }
       this.dropOpen(o);
-      if (r.status === "closed") out.closed++;
+      if (r.status === "closed") {
+        out.closed++;
+        closedRoots.add(o.rootId);
+      }
       return true;
+    };
+
+    // 判一条链的跟进（./follow.ts）；清仓结束的链从内存里拿掉，链上收了单的合单跟着拿掉。
+    const followOpts = {
+      nowSec,
+      tiers: config.tiers,
+      followMinGapSec: config.followMinGapSec,
+    };
+    const follow = (rootId: number) => {
+      const r = followChain(this.db, rootId, followOpts);
+      if (r.addEventId != null) out.adds++;
+      if (r.exit) out.exits++;
+      if (!r.ended) return;
+      out.closedOut++;
+      out.closed += r.closedOrderIds.length;
+      const closedIds = new Set(r.closedOrderIds);
+      for (const list of [...this.open.values()]) {
+        for (const o of [...list]) if (closedIds.has(o.id)) this.dropOpen(o);
+      }
+      for (const [k, c] of this.chains) {
+        if (c.rootId === rootId) this.chains.delete(k);
+      }
     };
     const timedOut = (o: LiveOrder): CloseReason | null => {
       const quiet = nowSec - o.lastTs >= quietSec;
@@ -318,8 +418,11 @@ export class OrderEngine {
       return quiet ? "gap" : "span";
     };
 
-    // 一笔成交该去哪：还开着的合单、活跃的链、候选会话。
-    const route = (f: EngineFill) => {
+    // 一笔成交该去哪：买入链上的卖出合单、还开着的合单、活跃的链、候选会话。normal 是它按提醒条件
+    // 能进合单（或者逐笔规则认可了它）；只因为能挂到买入链上才吃进来的卖出，挂不上就丢掉。
+    const route = (f: EngineFill, normal = true) => {
+      if (exitTo(f)) return;
+      if (!normal) return;
       const k = orderKey(f);
       const opens = this.open.get(k) ?? [];
       // 接不上任何一张还开着的合单时，那几张照样按计时收单（第 4 步：静默超过间隔、或者满最长
@@ -335,6 +438,7 @@ export class OrderEngine {
           target.firstTs = r.order.firstTs;
           target.lastTs = r.order.lastTs;
           out.appended += r.inserted;
+          touched.add(target.rootId);
           return;
         }
         this.dropOpen(target);
@@ -343,7 +447,9 @@ export class OrderEngine {
       if (chain && chain.trackingUntil > nowSec && f.ts >= liveStart) {
         // 活跃的链：起算时刻之后同键的成交一到就落库，不用再过门槛。起算时刻之前的（启动时回看到的）
         // 只进候选会话、计入合计：上一个进程看过它们，没进合单就是没触发，挂上链等于让旧成交触发。
-        if (persist([f], false)) return;
+        // 库里那条链已经结束了（别的进程让它清仓了）就不挂，按候选会话走。
+        if (persist([f], false, true)) return;
+        this.forgetEndedChain(k, chain.rootId, nowSec);
       }
       const list = this.candidates.get(k) ?? [];
       const s = [...list].reverse().find((c) => fitsWindow(c, f.ts, gap, span));
@@ -362,16 +468,29 @@ export class OrderEngine {
       });
     };
 
+    // 买入链上的卖出不看提醒条件的方向和价格区间：同一钱包同一代币有活跃的买入链、抓取下限以上就吃。
+    const exitCandidate = (t: Trade) =>
+      t.side === "SELL" &&
+      notionalUsd(t) >= floorUsd &&
+      this.chains.has(
+        orderKey({ wallet: t.proxyWallet, asset: t.asset, side: "BUY" }),
+      );
+
     // 1. 吃进成交。
     const anchorKeys = new Set(this.anchors.keys());
     let fresh: EngineFill[] = [];
+    /** 只因为能挂到买入链上才吃进来的卖出（挂不上就丢掉）。 */
+    const exitOnly = new Set<string>();
     for (const t of input.trades) {
       if (t.timestamp < horizon) continue;
       const k = dedupKey(t);
       if (this.seen.has(k)) continue;
       this.seen.set(k, t.timestamp);
       const anchored = anchorKeys.has(k);
-      if (!anchored && !eligible(t)) continue;
+      if (!anchored && !eligible(t)) {
+        if (!exitCandidate(t)) continue;
+        exitOnly.add(k);
+      }
       fresh.push(toFill(t, this.caughtAt(t, nowSec), anchored));
     }
     if (fresh.length > 0) {
@@ -384,7 +503,7 @@ export class OrderEngine {
       fresh.sort((a, b) => a.ts - b.ts);
       for (const f of fresh) {
         if (f.anchored) this.anchors.delete(f.key);
-        route(f);
+        route(f, !exitOnly.has(f.key));
       }
       out.ingested = fresh.length;
     }
@@ -404,7 +523,7 @@ export class OrderEngine {
     }
     this.anchors.clear();
     if (lateKeys.length > 0) {
-      out.anchored += markAnchored(this.db, lateKeys, nowSec);
+      out.anchored += markAnchored(this.db, lateKeys, nowSec, touched);
       // 哪里都找不到的（候选会话已经丢了，或者太晚才抓到）：按一笔新成交重新路由，带着锚点。
       const known = knownFillKeys(this.db, lateKeys);
       for (const t of late) {
@@ -434,12 +553,21 @@ export class OrderEngine {
       if (list.length === 0) this.candidates.delete(k);
     }
 
-    // 4. 收单；静默超时的候选会话丢弃。
+    // 跟进：这一轮有新成交、新锚点的链，和压着加码的链（到没到点每轮都要再判）。
+    for (const rootId of new Set([
+      ...touched,
+      ...pendingFollowRoots(this.db, nowSec),
+    ])) {
+      follow(rootId);
+    }
+
+    // 4. 收单；静默超时的候选会话丢弃。收了单的链再判一次跟进（压着的加码在收单时补发）。
     for (const list of [...this.open.values()]) {
       for (const o of [...list]) {
         if (timedOut(o) != null) closeWith(o, timedOut);
       }
     }
+    for (const rootId of closedRoots) follow(rootId);
     for (const [k, list] of this.candidates) {
       const keep = list.filter((s) => nowSec - s.lastTs < quietSec);
       out.dropped += list.length - keep.length;
@@ -474,6 +602,20 @@ export class OrderEngine {
       chains: this.chains.size,
       seen: this.seen.size,
     };
+  }
+
+  // 内存里的活跃链在库里已经结束了（别的进程让它清仓了、开关翻过）：从内存里拿掉。
+  private forgetEndedChain(key: string, rootId: number, nowSec: number): void {
+    const row = this.db
+      .prepare(
+        "SELECT ended_reason, tracking_until FROM order_chains WHERE root_id = ?",
+      )
+      .get(rootId) as
+      | { ended_reason: string | null; tracking_until: number }
+      | undefined;
+    if (!row || row.ended_reason != null || row.tracking_until <= nowSec) {
+      if (this.chains.get(key)?.rootId === rootId) this.chains.delete(key);
+    }
   }
 
   private trackOpen(o: LiveOrder): void {

@@ -13,7 +13,11 @@ import { categoriesForChunked, gamePhaseFromMeta } from "../gamePhaseRead";
 import { formatRecordLine, walletSignalRecord } from "../signalRecord";
 import { getSmartTags } from "../smartWallets";
 import { MARKET_MAKER_MIN_MARKETS } from "../walletStats";
-import type { OrderChainView, OrderMessageExtras } from "./format";
+import type {
+  OrderChainView,
+  OrderFlipInfo,
+  OrderMessageExtras,
+} from "./format";
 
 // 合单消息要的数据（拆单聚合 S11）：一条链此刻的样子（只读库），和排版要的几样资质、语境（查库，
 // 市场信息和钱包年龄可能走上游）。Telegram 的投递和 Discord 的投递时渲染都从这里取，规则和逐笔
@@ -27,6 +31,8 @@ interface ChainRow {
   usd: number;
   shares: number;
   anchored_usd: number;
+  exit_usd: number;
+  exit_shares: number;
 }
 
 interface RootRow {
@@ -42,6 +48,67 @@ interface RootRow {
   first_ts: number;
   last_ts: number;
   vwap: number | null;
+  flip_of: number | null;
+}
+
+// 反手链首条事件（flip）里记下的旧链；读不出来是 null（这时根消息照普通的首发写）。
+function flipInfo(
+  db: DB,
+  rootId: number,
+  flipOf: number,
+): OrderFlipInfo | null {
+  const row = db
+    .prepare(
+      "SELECT payload FROM order_events WHERE root_id = ? AND kind = 'flip' AND seq = 0",
+    )
+    .get(rootId) as { payload: string } | undefined;
+  if (!row) return null;
+  try {
+    const p = JSON.parse(row.payload) as {
+      prev?: {
+        outcome?: string | null;
+        usd?: number;
+        shares?: number;
+        exitShares?: number;
+      };
+    };
+    const prev = p.prev;
+    if (!prev || typeof prev.usd !== "number") return null;
+    return {
+      flipOf,
+      outcome: prev.outcome ?? "",
+      usd: prev.usd,
+      shares: typeof prev.shares === "number" ? prev.shares : 0,
+      exitShares: typeof prev.exitShares === "number" ? prev.exitShares : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 链上计入主金额的成交（买入链上的卖出不算），asOf 给了就只取引擎在那一刻之前看到的（回复的回报行
+ * 按事件那一刻的样子算）。
+ */
+export function chainFills(
+  db: DB,
+  rootId: number,
+  asOf?: number,
+): { ts: number; size: number; price: number; tx: string }[] {
+  return db
+    .prepare(
+      `SELECT f.ts, f.size, f.price, f.tx
+         FROM order_fills f JOIN orders o ON o.id = f.order_id
+        WHERE f.root_id = ? AND f.counted = 1 AND o.role != 'exit'
+          ${asOf == null ? "" : "AND COALESCE(f.caught_at, f.ts) <= ?"}
+        ORDER BY f.ts, f.dedup_key`,
+    )
+    .all(...(asOf == null ? [rootId] : [rootId, asOf])) as {
+    ts: number;
+    size: number;
+    price: number;
+    tx: string;
+  }[];
 }
 
 /** 一条链此刻的样子；链或根合单不在库里是 null。 */
@@ -51,27 +118,24 @@ export function loadOrderChainView(
 ): OrderChainView | null {
   const c = db
     .prepare(
-      "SELECT root_id, rev, orders, fills, usd, shares, anchored_usd FROM order_chains WHERE root_id = ?",
+      "SELECT root_id, rev, orders, fills, usd, shares, anchored_usd, exit_usd, exit_shares FROM order_chains WHERE root_id = ?",
     )
     .get(rootId) as ChainRow | undefined;
   const root = db
     .prepare(
       `SELECT wallet, asset, side, condition_id, outcome, outcome_index, title, slug, event_slug,
-              first_ts, last_ts, vwap
+              first_ts, last_ts, vwap, flip_of
          FROM orders WHERE id = ?`,
     )
     .get(rootId) as RootRow | undefined;
   if (!c || !root) return null;
-  const fills = db
-    .prepare(
-      "SELECT ts, size, price, tx FROM order_fills WHERE root_id = ? AND counted = 1 ORDER BY ts, dedup_key",
-    )
-    .all(rootId) as { ts: number; size: number; price: number; tx: string }[];
+  const fills = chainFills(db, rootId);
+  // 时长和「进行中」只看同向的合单：买入链上的卖出合单不算。
   const span = db
     .prepare(
       `SELECT MIN(first_ts) AS first, MAX(last_ts) AS last,
               SUM(CASE WHEN state = 'open' THEN 1 ELSE 0 END) AS open
-         FROM orders WHERE root_id = ?`,
+         FROM orders WHERE root_id = ? AND role != 'exit'`,
     )
     .get(rootId) as {
     first: number | null;
@@ -109,6 +173,9 @@ export function loadOrderChainView(
     open: (span.open ?? 0) > 0,
     smallOnly: c.anchored_usd <= 0,
     fillList: fills.map((f) => ({ size: f.size, price: f.price })),
+    exitUsd: c.exit_usd,
+    exitShares: c.exit_shares,
+    flip: root.flip_of == null ? null : flipInfo(db, rootId, root.flip_of),
   };
 }
 

@@ -571,7 +571,14 @@ describe("makeOrderSender", () => {
       },
       nowSec: () => NOW,
     })!;
-    const posted = await sender.post("<b>x</b>", new Map([[orderTargetKey(a), 9]]));
+    // 回复挂在消息所在的对话里：目标换过对话（这里是私聊那条记在旧对话 555）的发成独立消息。
+    const posted = await sender.post(
+      "<b>x</b>",
+      new Map([
+        [orderTargetKey(a), { chatId: "@chan1", messageId: 9 }],
+        [orderTargetKey(c), { chatId: "555", messageId: 12 }],
+      ]),
+    );
     expect(calls).toEqual([{ chatId: "@chan1", replyTo: 9 }, { chatId: "777", replyTo: undefined }]);
     expect(posted).toEqual([
       { targetKey: `tg:${a}`, targetId: a, chatId: "@chan1", messageId: 41 },

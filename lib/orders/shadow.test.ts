@@ -8,6 +8,7 @@ import {
   ORDER_ENGINE_SINCE_KEY,
   readOrderEngineSince,
   setOrderEngineConfig,
+  type OrderEngineConfig,
 } from "./config";
 import { OrderEngine } from "./engine";
 import { DEC03_ENGINE_FEED } from "./fixtures/cases";
@@ -17,6 +18,7 @@ import {
   lagReading,
   loadOrderEngineStatus,
   readOrderLag,
+  readOrderPushStats,
   shadowDeclarations,
   type CoverageChain,
   type CoverageFill,
@@ -199,24 +201,37 @@ const dayStartOf = (sec: number) => Math.floor(sec / DAY) * DAY;
 const FIXTURE_DAY = new Date(FIRST * 1000).toISOString().slice(0, 10);
 
 /** 引擎从 START 跑到 END：逐笔规则写 alerts（不推送），每写一行告诉引擎。 */
-async function runFixture(db: DB): Promise<void> {
+async function runFixture(
+  db: DB,
+  config: OrderEngineConfig = DEFAULT_ORDER_ENGINE,
+): Promise<void> {
+  await runFeed(db, DEC03_ENGINE_FEED, START, END, config);
+}
+
+async function runFeed(
+  db: DB,
+  feed: readonly Trade[],
+  start: number,
+  end: number,
+  config: OrderEngineConfig = DEFAULT_ORDER_ENGINE,
+): Promise<void> {
   const engine = new OrderEngine({ db });
-  engine.start(START, DEFAULT_ORDER_ENGINE.maxSpanSec, START);
-  for (let now = START; now <= END; now += STEP) {
-    const trades = visible(DEC03_ENGINE_FEED, now);
+  engine.start(start, DEFAULT_ORDER_ENGINE.maxSpanSec, start);
+  for (let now = start; now <= end; now += STEP) {
+    const trades = visible(feed, now);
     await runAlertCycle({
       db,
       fetchTrades: async () => [...trades],
       conditions: DEFAULT_CONDITIONS,
       getAges: async () => ({}),
-      minTimestamp: START,
+      minTimestamp: start,
       nowSec: now,
       onMatched: engine.noteMatched,
     });
     await engine.runRound({
       trades,
       conditions: DEFAULT_CONDITIONS,
-      config: DEFAULT_ORDER_ENGINE,
+      config,
       nowSec: now,
     });
   }
@@ -373,6 +388,198 @@ describe("loadOrderEngineStatus（12 月 3 日整份夹具）", () => {
       db.prepare("SELECT COUNT(*) AS n FROM order_fills").pluck().get(),
     );
     expect(readOrderLag(db, END + 2 * DAY).n).toBe(0);
+    db.close();
+  });
+});
+
+describe("P10 验收 8 · 整份夹具按跟进规则重放", () => {
+  // 引擎写下的通知（首发、反手、加码事件）各自写到的锚点金额，每条链取最后一条，合起来除以账本。
+  const eventCoverage = (db: DB): number => {
+    const told = db
+      .prepare(
+        `SELECT SUM(m) AS usd FROM (
+           SELECT MAX(anchored_usd) AS m FROM order_events
+            WHERE kind IN ('open', 'flip', 'add') GROUP BY root_id)`,
+      )
+      .get() as { usd: number };
+    const ledger = db
+      .prepare(
+        `SELECT SUM(json_extract(payload, '$.size') * json_extract(payload, '$.price')) AS usd
+           FROM alerts WHERE type IN ('large', 'smart')`,
+      )
+      .get() as { usd: number };
+    return told.usd / ledger.usd;
+  };
+
+  it("影子：23 条首发、几条加码，引擎写下的通知覆盖账本的 95.8%，和 P4 的回放一致", async () => {
+    const push = "off" as const;
+    const db = openDb(":memory:");
+    await runFixture(db, { ...DEFAULT_ORDER_ENGINE, push });
+    const kinds = Object.fromEntries(
+      (
+        db
+          .prepare("SELECT kind, COUNT(*) AS n FROM order_events GROUP BY kind")
+          .all() as { kind: string; n: number }[]
+      ).map((r) => [r.kind, r.n]),
+    );
+    expect(kinds.open).toBe(23);
+    expect(kinds.add).toBeGreaterThan(0);
+    // 夹具里没有买入链上的卖出、也没有反手。
+    expect(kinds.exit ?? 0).toBe(0);
+    expect(kinds.flip ?? 0).toBe(0);
+    expect(eventCoverage(db)).toBeCloseTo(0.958, 3);
+    expect(loadOrderEngineStatus(db, END).days[7].coverage).toBeCloseTo(
+      0.958,
+      3,
+    );
+    db.close();
+  });
+});
+
+describe("买入链上的卖出（S12）在通知覆盖率里", () => {
+  const T = Date.parse("2026-12-05T10:00:00Z") / 1000;
+  const fill = (o: {
+    w: number;
+    n: number;
+    ts: number;
+    usd: number;
+    price: number;
+    side?: "BUY" | "SELL";
+  }): Trade => ({
+    proxyWallet: `0x${String(o.w).padStart(40, "0")}`,
+    side: o.side ?? "BUY",
+    asset: `90${o.w}`,
+    conditionId: `0xc${o.w}`,
+    size: o.usd / o.price,
+    price: o.price,
+    timestamp: o.ts,
+    title: `Market ${o.w}`,
+    slug: `m-${o.w}`,
+    eventSlug: `e-${o.w}`,
+    outcome: "Yes",
+    outcomeIndex: 0,
+    transactionHash: `0x${String(9100 + o.n).padStart(64, "0")}`,
+  });
+
+  it("撤退或清仓回复之前抓到的卖出算覆盖；之后的、链上没卖到一半的不算", async () => {
+    const feed = [
+      // 钱包 61：100,000 份里先卖 57,000 份（撤退），再卖 22,000 份（到 79%，没有新回复）。
+      fill({ w: 61, n: 1, ts: T, usd: 50_000, price: 0.5 }),
+      fill({ w: 61, n: 2, ts: T + 60, usd: 34_200, price: 0.6, side: "SELL" }),
+      fill({ w: 61, n: 3, ts: T + 400, usd: 13_200, price: 0.6, side: "SELL" }),
+      // 钱包 62：80,000 份里只卖 20,000 份（25%），没有撤退回复。
+      fill({ w: 62, n: 4, ts: T + 30, usd: 40_000, price: 0.5 }),
+      fill({ w: 62, n: 5, ts: T + 90, usd: 12_000, price: 0.6, side: "SELL" }),
+    ];
+    const db = openDb(":memory:");
+    await runFeed(db, feed, T - 10, T + 1_200);
+    const kinds = db
+      .prepare(
+        "SELECT o.wallet, e.kind FROM order_events e JOIN orders o ON o.id = e.order_id WHERE e.kind IN ('open', 'exit') ORDER BY e.id",
+      )
+      .all() as { wallet: string; kind: string }[];
+    expect(kinds.map((k) => [k.wallet.slice(-2), k.kind])).toEqual([
+      ["61", "open"],
+      ["62", "open"],
+      ["61", "exit"],
+    ]);
+    const day = loadOrderEngineStatus(db, T + 1_200).days[7];
+    // 五笔都进了账本：$149,400。覆盖 = 两条首发 $90,000 + 撤退之前的卖出 $34,200。
+    expect(day.ledgerUsd).toBeCloseTo(149_400, 6);
+    expect(day.coveredUsd).toBeCloseTo(124_200, 6);
+    db.close();
+  });
+});
+
+describe("readOrderPushStats", () => {
+  const NOW = Date.parse("2026-12-05T12:00:00Z") / 1000;
+  let seq = 0;
+  const event = (
+    db: DB,
+    o: { kind: string; state: string; at: number; mode?: string },
+  ) =>
+    db
+      .prepare(
+        `INSERT INTO order_events (root_id, order_id, kind, seq, usd, anchored_usd, payload, mode, push_state, created_at)
+         VALUES (1, 1, ?, ?, 1, 1, '{}', ?, ?, ?)`,
+      )
+      .run(o.kind, seq++, o.mode ?? "live", o.state, o.at);
+
+  it("近 24 小时、正式模式：首发和回复按投递状态分开数；影子事件和更早的不算；Discord 没开是 null", () => {
+    const db = openDb(":memory:");
+    expect(readOrderPushStats(db, NOW)).toEqual({
+      opens: { sent: 0, folded: 0, failed: 0, waiting: 0, held: 0 },
+      replies: { sent: 0, superseded: 0, failed: 0, waiting: 0 },
+      edited: 0,
+      discord: null,
+    });
+    const at = NOW - 3_600;
+    for (const [kind, state] of [
+      ["open", "sent"],
+      ["open", "sent"],
+      ["flip", "sent"],
+      ["open", "folded"],
+      ["open", "failed"],
+      ["open", ""],
+      ["open", "claimed"],
+      ["open", "held"],
+      ["add", "sent"],
+      ["exit", "sent"],
+      ["add", "folded"],
+      ["add", "failed"],
+      ["exit", ""],
+      // 收单不是推送的事件。
+      ["final", "sent"],
+    ]) {
+      event(db, { kind, state, at });
+    }
+    event(db, { kind: "open", state: "", at, mode: "shadow" });
+    event(db, { kind: "open", state: "sent", at: NOW - 86_401 });
+    db.prepare(
+      `INSERT INTO order_messages (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev, created_at, edited_at)
+       VALUES (1, 1, 'tg', 'a', 'c', '1', 'root', 1, ?, ?), (1, 2, 'tg', 'a', 'c', '2', 'root', 1, ?, NULL),
+              (1, 3, 'discord', 'd', 'c', '3', 'root', 1, ?, ?)`,
+    ).run(at, NOW - 60, at, at, NOW - 90_000);
+    expect(readOrderPushStats(db, NOW)).toEqual({
+      opens: { sent: 3, folded: 1, failed: 1, waiting: 2, held: 1 },
+      replies: { sent: 2, superseded: 1, failed: 1, waiting: 1 },
+      edited: 1,
+      discord: null,
+    });
+
+    // 有了频道：合单排的队按状态数，逐笔的不算。
+    db.prepare(
+      "INSERT INTO discord_targets (label, guild_id, channel_id, audience, created_at) VALUES ('x', 'g', 'c', 'public', ?)",
+    ).run(at);
+    expect(readOrderPushStats(db, NOW).discord).toEqual({
+      sent: 0,
+      cancelled: 0,
+      failed: 0,
+      waiting: 0,
+    });
+    const job = db.prepare(
+      `INSERT INTO discord_jobs (target_id, kind, event_key, event_json, status, due_at, created_at)
+       VALUES (1, ?, ?, '{}', ?, ?, ?)`,
+    );
+    let k = 0;
+    for (const [key, status] of [
+      ["order", "sent"],
+      ["order", "sent"],
+      ["order", "cancelled"],
+      ["order", "failed"],
+      ["order", "uncertain"],
+      ["order", "pending"],
+      ["order", "sending"],
+      ["large", "sent"],
+    ]) {
+      job.run(key, `${key}:${k++}:x`, status, at, at);
+    }
+    expect(readOrderPushStats(db, NOW).discord).toEqual({
+      sent: 2,
+      cancelled: 1,
+      failed: 2,
+      waiting: 2,
+    });
     db.close();
   });
 });

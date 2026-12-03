@@ -109,9 +109,16 @@ export function verdictTone(v: GateVerdict): Tone {
 }
 
 /** 第 1 条的读数：按笔数、按金额各自最小的 g，取较大的那个。 */
-export function c1Text(r: GapStatsReport): string {
-  if (r.gaps.total.n === 0) return "还没有成交";
-  const { byCount, byUsd, gapSec } = r.gateA.c1;
+export const c1Text = (r: GapStatsReport): string =>
+  c1Reading(r.gateA.c1, r.gaps.total.n);
+
+/** 同上，只给第 1 条和成交笔数（合单引擎卡片的推送确认框也用）。 */
+export function c1Reading(
+  c1: GapStatsReport["gateA"]["c1"],
+  fills: number,
+): string {
+  if (fills === 0) return "还没有成交";
+  const { byCount, byUsd, gapSec } = c1;
   const one = (g: number | null) => (g == null ? "四个都不满足" : `${g} 秒`);
   const take = gapSec != null ? `，取 ${gapSec} 秒` : "";
   return `按笔数 ${one(byCount)}，按金额 ${one(byUsd)}${take}`;

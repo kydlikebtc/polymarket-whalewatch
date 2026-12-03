@@ -15,9 +15,14 @@ import { tierOf } from "./tiers";
 // 逐笔规则认可过的成交（锚点）时改回空，由投递当作首发发出。收单让链的版本号加一，原地编辑的
 // 消息据此知道要改成「已收单」。推送开关翻动时，另一种模式的活跃链全部结束、还开着的合单收单，
 // 原因都记 switch（endOtherModeChains）。
+//
+// 跟进（S12）：买入链上同一代币的卖出记成链上的卖出合单（role = exit，persistExit），金额进链的
+// exit_usd、exit_shares，不进同向累计；同一市场对立结果上新开的买入链用 flip_of 指回旧链，首条事件
+// 写 flip（不是 open），两条链互相指向。加码、撤退、清仓的判定在 ./follow.ts。
 
 export type OrderMode = "shadow" | "live";
-export type CloseReason = "gap" | "span" | "restart" | "switch";
+/** 收单原因；closed_out 是清仓之后链结束、链上还开着的合单跟着收（S12）。 */
+export type CloseReason = "gap" | "span" | "restart" | "switch" | "closed_out";
 
 /** 引擎手里的一笔成交（已经过了能不能进合单的判断）。 */
 export interface EngineFill {
@@ -52,7 +57,10 @@ export interface LiveOrder {
   id: number;
   rootId: number;
   seq: number;
-  /** 归并键：小写的钱包、代币、方向（同 sessionize 的 orderKey）。 */
+  /**
+   * 归并键：小写的钱包、代币、方向（同 sessionize 的 orderKey）。买入链上的卖出合单（role = exit）
+   * 用 exitOrderKey(rootId)：它只接这条链上的卖出，和同键的卖出链分开。
+   */
   key: string;
   firstTs: number;
   lastTs: number;
@@ -67,6 +75,9 @@ export interface LiveChain {
 
 const chainKey = (wallet: string, asset: string, side: string) =>
   `${wallet.toLowerCase()}:${asset}:${side}`;
+
+/** 买入链上卖出合单的归并键（内存里还开着的合单按它找）。 */
+export const exitOrderKey = (rootId: number): string => `exit:${rootId}`;
 
 // SQLite 历来一条语句最多 999 个参数；分块查。
 const IN_CHUNK = 900;
@@ -97,10 +108,12 @@ export function saveParams(db: DB, params: unknown, nowSec: number): string {
   return hash;
 }
 
-interface OrderRow {
+export interface OrderRow {
   id: number;
   root_id: number;
   seq: number;
+  role: string;
+  flip_of: number | null;
   wallet: string;
   asset: string;
   side: string;
@@ -121,6 +134,7 @@ interface ChainRow {
   wallet: string;
   asset: string;
   side: string;
+  condition_id: string;
   tracking_until: number;
   orders: number;
   fills: number;
@@ -128,14 +142,20 @@ interface ChainRow {
   shares: number;
   vwap: number | null;
   anchored_usd: number;
+  exit_usd: number;
+  exit_shares: number;
   known_usd: number | null;
+  ended_reason: string | null;
 }
 
 const liveOrder = (r: OrderRow): LiveOrder => ({
   id: r.id,
   rootId: r.root_id,
   seq: r.seq,
-  key: chainKey(r.wallet, r.asset, r.side),
+  key:
+    r.role === "exit"
+      ? exitOrderKey(r.root_id)
+      : chainKey(r.wallet, r.asset, r.side),
   firstTs: r.first_ts,
   lastTs: r.last_ts,
 });
@@ -184,13 +204,16 @@ export function fitsWindow(
   return true;
 }
 
-// 成交写进 order_fills，成功写进的才加进合单和链的合计。在调用方的事务里跑。
+// 成交写进 order_fills，成功写进的才加进合单和链的合计。在调用方的事务里跑。买入链上的卖出合单
+// （exit）的成交只进合单自己的合计和链的卖出累计（exit_usd、exit_shares），不进链的同向累计，也不放出
+// 压着的首发。
 function insertFills(
   db: DB,
   orderId: number,
   rootId: number,
   fills: readonly EngineFill[],
   nowSec: number,
+  exit = false,
 ): number {
   const ins = db.prepare(
     `INSERT OR IGNORE INTO order_fills
@@ -261,6 +284,14 @@ function insertFills(
     maxPrice,
     orderId,
   );
+  if (exit) {
+    db.prepare(
+      `UPDATE order_chains SET
+         exit_usd = exit_usd + ?, exit_shares = exit_shares + ?, rev = rev + 1, updated_at = ?
+       WHERE root_id = ?`,
+    ).run(usd, shares, nowSec, rootId);
+    return n;
+  }
   db.prepare(
     `UPDATE order_chains SET
        fills = fills + ?, usd = usd + ?, shares = shares + ?,
@@ -272,10 +303,10 @@ function insertFills(
   return n;
 }
 
-// 链上进来了锚点成交：压着的全小单首发改回空，下一次投递当作首发发出。
+// 链上进来了锚点成交：压着的全小单首发（open，或者反手链的 flip）改回空，下一次投递当作首发发出。
 function releaseHeld(db: DB, rootId: number): void {
   db.prepare(
-    "UPDATE order_events SET push_state = '' WHERE root_id = ? AND kind = 'open' AND push_state = 'held'",
+    "UPDATE order_events SET push_state = '' WHERE root_id = ? AND kind IN ('open', 'flip') AND push_state = 'held'",
   ).run(rootId);
 }
 
@@ -287,6 +318,16 @@ const getChain = (db: DB, rootId: number) =>
   db.prepare("SELECT * FROM order_chains WHERE root_id = ?").get(rootId) as
     | ChainRow
     | undefined;
+
+// 链上下一张合单的序号（同向的和卖出的共用一个序号）。
+const nextOrderSeq = (db: DB, rootId: number): number =>
+  (
+    db
+      .prepare(
+        "SELECT COALESCE(MAX(seq), -1) + 1 AS n FROM orders WHERE root_id = ?",
+      )
+      .get(rootId) as { n: number }
+  ).n;
 
 const orderSnapshot = (o: OrderRow) => ({
   orderId: o.id,
@@ -314,8 +355,16 @@ export interface PersistInput {
   /** 触发时钱包在聪明钱名单里。 */
   smart: boolean;
   mode: OrderMode;
-  /** 新开链时 open 事件记 held、先不推（正式模式下全小单推送关着时的全小单根合单）。 */
+  /**
+   * 新开链时首条先压着（全小单推送关着时的全小单根合单）：读者已知的金额留空，链上第一次进来锚点
+   * 成交才算对读者开口（./follow.ts）；正式模式下首条事件同时记 held，先不推。
+   */
   holdOpen?: boolean;
+  /**
+   * 只往活跃的链上挂（引擎把成交挂到它内存里的活跃链上时）：库里同键已经没有活跃的链（别的进程刚
+   * 让它清仓结束了）、也没有能接管的合单时什么都不写，返回 null，不拿这笔成交开新链。
+   */
+  chainOnly?: boolean;
   paramsHash: string | null;
   ruleVersion: number;
 }
@@ -332,6 +381,8 @@ export interface PersistResult {
   opened: boolean;
   /** 合单在库里还开着。接管到一张已收单的（同一秒开张的那种）时为 false。 */
   open: boolean;
+  /** 新开的链是反手：旧链的根编号。 */
+  flipOf: number | null;
 }
 
 /**
@@ -339,6 +390,8 @@ export interface PersistResult {
  * 1. 去掉已经在库里的成交；一笔新的都没有时，这些成交所在的合单还开着就接管它，否则什么都不做；
  * 2. 找同键、时间接得上、还开着的合单，有就把成交并进去；
  * 3. 否则同键有活跃的链就作为链上的下一张（role = add），没有就作为根开一条新链，写 open 事件。
+ *    买入的根合单开链时，同一钱包在同一市场的对立结果上有活跃的买入链，就是反手：flip_of 指回那条
+ *    链，首条事件写 flip，旧链记下新链（flip_root_id），两条链互相指向。
  */
 export function persistOrder(
   db: DB,
@@ -373,6 +426,7 @@ export function persistOrder(
           created: false,
           opened: false,
           open: true,
+          flipOf: null,
         };
       }
       let firstTs = Infinity;
@@ -425,6 +479,7 @@ export function persistOrder(
           created: false,
           opened: false,
           open: true,
+          flipOf: null,
         };
       }
 
@@ -488,11 +543,13 @@ export function persistOrder(
           created: false,
           opened: false,
           open: after.state === "open",
+          flipOf: null,
         };
       };
 
       if (chainRow) {
-        const seq = chainRow.orders;
+        // 链上的卖出合单（exit）也占一个序号：final 事件按 (root_id, seq) 唯一。
+        const seq = nextOrderSeq(db, chainRow.root_id);
         const r = insertOrder.run(...orderValues(chainRow.root_id, seq, "add"));
         if (r.changes !== 1) return adoptByOpenKey();
         const id = Number(r.lastInsertRowid);
@@ -508,40 +565,81 @@ export function persistOrder(
           created: true,
           opened: false,
           open: true,
+          flipOf: null,
         };
       }
 
+      if (input.chainOnly) return null;
       const r = insertOrder.run(...orderValues(null, 0, "root"));
       if (r.changes !== 1) return adoptByOpenKey();
       const id = Number(r.lastInsertRowid);
       db.prepare("UPDATE orders SET root_id = id WHERE id = ?").run(id);
       const trackingUntil = nowSec + input.trackHours * 3600;
+      // 反手：同一钱包在同一市场的对立结果上有活跃的买入链（卖出链不算）。
+      const prev =
+        head.side === "BUY"
+          ? (db
+              .prepare(
+                `SELECT * FROM order_chains
+                  WHERE wallet = ? AND condition_id = ? AND asset != ? AND side = 'BUY'
+                    AND ended_reason IS NULL AND tracking_until > ?
+                  ORDER BY root_id DESC LIMIT 1`,
+              )
+              .get(wallet, head.conditionId, head.asset, nowSec) as
+              | ChainRow
+              | undefined)
+          : undefined;
       db.prepare(
-        `INSERT INTO order_chains (root_id, wallet, asset, side, condition_id, orders, tracking_until, mode, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+        `INSERT INTO order_chains (root_id, wallet, asset, side, condition_id, flip_asset, orders, tracking_until, mode, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
       ).run(
         id,
         wallet,
         head.asset,
         head.side,
         head.conditionId,
+        prev?.asset ?? null,
         trackingUntil,
         input.mode,
         nowSec,
       );
       const inserted = insertFills(db, id, id, fresh, nowSec);
       const row = getOrder(db, id)!;
-      // 影子运行时没人收到通知；「读者已知」记的是这一刻按合单规则会写进首条通知的金额。
+      let prevOutcome: string | null = null;
+      if (prev) {
+        db.prepare("UPDATE orders SET flip_of = ? WHERE id = ?").run(
+          prev.root_id,
+          id,
+        );
+        db.prepare(
+          "UPDATE order_chains SET flip_root_id = ?, flipped_at = ?, flip_asset = ? WHERE root_id = ?",
+        ).run(id, nowSec, head.asset, prev.root_id);
+        prevOutcome =
+          (
+            db
+              .prepare("SELECT outcome FROM orders WHERE id = ?")
+              .get(prev.root_id) as { outcome: string | null } | undefined
+          )?.outcome ?? null;
+      }
+      // 影子运行时没人收到通知；「读者已知」记的是这一刻按合单规则会写进首条通知的金额。首条压着的
+      // （全小单推送关着时的全小单链）留空，第一次进来锚点成交时才记（./follow.ts）。
+      const held = !!input.holdOpen && row.anchored === 0;
       db.prepare(
         "UPDATE order_chains SET known_usd = ?, known_tier = ?, last_notify_at = ? WHERE root_id = ?",
-      ).run(row.usd, tierOf(row.usd), nowSec, id);
+      ).run(
+        held ? null : row.usd,
+        held ? null : tierOf(row.usd),
+        held ? null : nowSec,
+        id,
+      );
       db.prepare(
         `INSERT OR IGNORE INTO order_events
            (root_id, order_id, kind, seq, usd, anchored_usd, known_before, tier, payload, mode, push_state, created_at)
-         VALUES (?, ?, 'open', 0, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, 0, ?, ?, NULL, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         id,
+        prev ? "flip" : "open",
         row.usd,
         row.anchored_usd,
         tierOf(row.usd),
@@ -549,9 +647,21 @@ export function persistOrder(
           ...orderSnapshot(row),
           smallOnly: input.smallOnly,
           smart: input.smart,
+          ...(prev
+            ? {
+                flipOf: prev.root_id,
+                prev: {
+                  outcome: prevOutcome,
+                  usd: prev.usd,
+                  shares: prev.shares,
+                  exitUsd: prev.exit_usd,
+                  exitShares: prev.exit_shares,
+                },
+              }
+            : {}),
         }),
         input.mode,
-        input.holdOpen && row.anchored === 0 ? "held" : "",
+        held && input.mode === "live" ? "held" : "",
         nowSec,
       );
       return {
@@ -561,6 +671,7 @@ export function persistOrder(
         created: true,
         opened: true,
         open: true,
+        flipOf: prev?.root_id ?? null,
       };
     })
     .immediate();
@@ -582,7 +693,14 @@ export function appendFills(
       if (!row || row.state !== "open") {
         return { open: false, inserted: 0, order: null };
       }
-      const inserted = insertFills(db, row.id, row.root_id, fills, nowSec);
+      const inserted = insertFills(
+        db,
+        row.id,
+        row.root_id,
+        fills,
+        nowSec,
+        row.role === "exit",
+      );
       return {
         open: true,
         inserted,
@@ -592,21 +710,162 @@ export function appendFills(
     .immediate();
 }
 
+export interface PersistExitInput {
+  /** 买入链的根合单编号。 */
+  rootId: number;
+  /** 这条链的代币上的卖出成交（同一钱包），按成交时间排好。已经在库里的会被跳过。 */
+  fills: readonly EngineFill[];
+  nowSec: number;
+  gapSec: number;
+  maxSpanSec: number;
+  mode: OrderMode;
+  smart: boolean;
+  paramsHash: string | null;
+  ruleVersion: number;
+}
+
+export interface PersistExitResult {
+  order: LiveOrder;
+  inserted: number;
+  /** 新插了一行卖出合单。 */
+  created: boolean;
+  /** 合单在库里还开着。 */
+  open: boolean;
+}
+
+/**
+ * 买入链上同一代币的卖出落库（S12）：并进这条链上还开着、时间接得上的卖出合单，没有就在链上开一张
+ * 新的（role = exit，和同向的合单共用序号）。金额只进这张合单自己的合计和链的卖出累计。库里没有
+ * 这条链、它不是买入链、已经结束或者过了跟进期时什么都不写，返回 null（引擎改走别的路）；成交都
+ * 已经在库里时同样返回 null。
+ */
+export function persistExit(
+  db: DB,
+  input: PersistExitInput,
+): PersistExitResult | null {
+  const { rootId, fills, nowSec, gapSec, maxSpanSec } = input;
+  if (fills.length === 0) return null;
+  return db
+    .transaction((): PersistExitResult | null => {
+      const chain = getChain(db, rootId);
+      if (
+        !chain ||
+        chain.side !== "BUY" ||
+        chain.ended_reason != null ||
+        chain.tracking_until <= nowSec
+      ) {
+        return null;
+      }
+      const known = knownFillKeys(
+        db,
+        fills.map((f) => f.key),
+      );
+      const fresh = fills.filter((f) => !known.has(f.key));
+      if (fresh.length === 0) return null;
+      let firstTs = Infinity;
+      let lastTs = -Infinity;
+      for (const f of fresh) {
+        firstTs = Math.min(firstTs, f.ts);
+        lastTs = Math.max(lastTs, f.ts);
+      }
+      const opens = db
+        .prepare(
+          "SELECT * FROM orders WHERE root_id = ? AND role = 'exit' AND state = 'open' ORDER BY last_ts DESC",
+        )
+        .all(rootId) as OrderRow[];
+      const takeOver = opens.find((o) =>
+        fresh.every((f) =>
+          fitsWindow(
+            { firstTs: o.first_ts, lastTs: o.last_ts },
+            f.ts,
+            gapSec,
+            maxSpanSec,
+          ),
+        ),
+      );
+      const adopt = (row: OrderRow): PersistExitResult => {
+        const inserted = insertFills(db, row.id, rootId, fresh, nowSec, true);
+        const after = getOrder(db, row.id)!;
+        return {
+          order: liveOrder(after),
+          inserted,
+          created: false,
+          open: after.state === "open",
+        };
+      };
+      if (takeOver) return adopt(takeOver);
+
+      const head = fresh[0];
+      const wallet = head.wallet.toLowerCase();
+      const openKey = `${wallet}:${head.asset}:${head.side}:${firstTs}:exit:${rootId}`;
+      const r = db
+        .prepare(
+          `INSERT OR IGNORE INTO orders
+             (open_key, root_id, seq, role, wallet, asset, side, condition_id, outcome, outcome_index,
+              title, slug, event_slug, first_ts, last_ts, small_only, state, fired_at, mode, smart,
+              params_hash, rule_version)
+           VALUES (?, ?, ?, 'exit', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          openKey,
+          rootId,
+          nextOrderSeq(db, rootId),
+          wallet,
+          head.asset,
+          head.side,
+          head.conditionId,
+          head.outcome,
+          head.outcomeIndex,
+          head.title,
+          head.slug,
+          head.eventSlug,
+          firstTs,
+          lastTs,
+          nowSec,
+          input.mode,
+          input.smart ? 1 : 0,
+          input.paramsHash,
+          input.ruleVersion,
+        );
+      if (r.changes !== 1) {
+        // 别的进程刚开了同一张：并进去。
+        return adopt(
+          db
+            .prepare("SELECT * FROM orders WHERE open_key = ?")
+            .get(openKey) as OrderRow,
+        );
+      }
+      const id = Number(r.lastInsertRowid);
+      const inserted = insertFills(db, id, rootId, fresh, nowSec, true);
+      return {
+        order: liveOrder(getOrder(db, id)!),
+        inserted,
+        created: true,
+        open: true,
+      };
+    })
+    .immediate();
+}
+
 /**
  * 逐笔规则晚一轮才认可的成交：库里那一笔标成锚点，合单和链的锚点金额跟着加，合单不再算全小单。
- * 返回真改了的笔数；不在库里、或者早就是锚点的不算。
+ * 买入链上的卖出成交只改它自己的卖出合单，不进链的锚点金额。返回真改了的笔数；不在库里、或者早就
+ * 是锚点的不算。touched 给了就把改到的链的根编号放进去（引擎据此再判一次跟进）。
  */
 export function markAnchored(
   db: DB,
   keys: readonly string[],
   nowSec: number,
+  touched?: Set<number>,
 ): number {
   if (keys.length === 0) return 0;
   return db
     .transaction(() => {
       let n = 0;
       const sel = db.prepare(
-        "SELECT order_id, root_id, usd FROM order_fills WHERE dedup_key = ? AND anchored = 0",
+        `SELECT f.order_id, f.root_id, f.usd, o.role
+           FROM order_fills f JOIN orders o ON o.id = f.order_id
+          WHERE f.dedup_key = ? AND f.anchored = 0`,
       );
       const upFill = db.prepare(
         "UPDATE order_fills SET anchored = 1 WHERE dedup_key = ?",
@@ -619,13 +878,16 @@ export function markAnchored(
       );
       for (const k of keys) {
         const f = sel.get(k) as
-          | { order_id: number; root_id: number; usd: number }
+          | { order_id: number; root_id: number; usd: number; role: string }
           | undefined;
         if (!f) continue;
         upFill.run(k);
         upOrder.run(f.usd, f.order_id);
-        upChain.run(f.usd, nowSec, f.root_id);
-        releaseHeld(db, f.root_id);
+        if (f.role !== "exit") {
+          upChain.run(f.usd, nowSec, f.root_id);
+          releaseHeld(db, f.root_id);
+        }
+        touched?.add(f.root_id);
         n++;
       }
       return n;
@@ -656,15 +918,17 @@ export function closeOrder(
       if (!row || row.state !== "open") return { status: "gone" };
       const reason = decide(liveOrder(row));
       if (reason == null) return { status: "fresh", order: liveOrder(row) };
-      closeRow(db, row, reason, nowSec);
+      closeOrderRow(db, row, reason, nowSec);
       return { status: "closed" };
     })
     .immediate();
 }
 
-// 收掉库里这一行（调用方的事务里跑，已经确认它还开着）：改成 closed，链的版本号加一（原地编辑的
-// 消息据此改成「已收单」），写 final 事件（同一张只写一条）。
-function closeRow(
+/**
+ * 收掉库里这一行（调用方的事务里跑，已经确认它还开着）：改成 closed，链的版本号加一（原地编辑的
+ * 消息据此改成「已收单」），写 final 事件（同一张只写一条）。清仓结束链时（./follow.ts）也用它。
+ */
+export function closeOrderRow(
   db: DB,
   row: OrderRow,
   reason: CloseReason,
@@ -725,7 +989,7 @@ export function endOtherModeChains(
           "SELECT * FROM orders WHERE state = 'open' AND mode != ? ORDER BY id",
         )
         .all(mode) as OrderRow[];
-      for (const r of rows) closeRow(db, r, "switch", nowSec);
+      for (const r of rows) closeOrderRow(db, r, "switch", nowSec);
       const ended = db
         .prepare(
           `UPDATE order_chains

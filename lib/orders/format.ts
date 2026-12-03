@@ -38,6 +38,27 @@ import type { Trade } from "../types";
 //
 // 加粗的是第 1 行的金额和市场标题。全小单的链第 1 行用 🧩 和「拆单买入」，状态行末尾加「每笔都
 // 低于 $10,000」；之后进来一笔过门槛的成交（锚点），图标换回 💰 或 🐳，那句去掉。
+//
+// 跟进（S12）：买入链上有卖出时，语境段多一行「已卖出 12%」。反手链（同一市场对立结果上新开的
+// 买入链）的根消息第 1 行写「🟢反手买入」，状态行之后多一行「此前买入 Suns $211,140，已卖出 57%」
+// （旧链在反手那一刻的样子）；单笔的反手也用这个样子，不和逐笔提醒一样。加码、撤退、清仓是对根
+// 消息的回复，内容是那一刻的快照，发出后不再改：
+//
+//   🐳 🏆 🟢加码 +$152,640 · 累计 $211,140
+//   Kings vs. Suns · Suns 均价 75.7¢
+//   第 3 次出手 · 距首次提醒 26 分钟
+//   投入 $211,140 → 若中净赚 $67,860（+32%）
+//
+//   🔗 🎯 信号卡 · 0x1234…abcd · 市场
+//
+//   🔴撤退 · 已卖出 $128,790，约占买入份额的 57%
+//   Kings vs. Suns · Suns 卖出均价 81¢，买入均价 75.7¢
+//   距首次提醒 3.2 小时
+//
+//   🔗 🎯 信号卡 · 0x1234…abcd · 市场
+//
+// 加号后面是读者上次收到通知以来新增的金额，均价和回报行按链的累计算；卖出链的加码写「🔴继续卖出」，
+// 没有回报行。卖出份额到九成写「🔴清仓」，超过买入份额（钱包在链开始前就有持仓）写「已全部卖出」。
 
 /** 市场标题超过这么多字符时截断（根消息控制在 1,200 字符以内）。 */
 export const ORDER_TITLE_MAX = 120;
@@ -74,6 +95,48 @@ export interface OrderChainView {
   smallOnly: boolean;
   /** 计入主金额的每一笔（回报行用）。 */
   fillList: readonly { size: number; price: number }[];
+  /** 买入链上卖出的累计（S12）；没有卖出是 0。 */
+  exitUsd: number;
+  exitShares: number;
+  /** 反手链：旧链在反手那一刻的样子；不是反手链是 null。 */
+  flip: OrderFlipInfo | null;
+}
+
+/** 反手链的旧链（S12），取自新链首条事件（flip）的快照。 */
+export interface OrderFlipInfo {
+  /** 旧链的根编号。 */
+  flipOf: number;
+  outcome: string;
+  /** 旧链的买入累计。 */
+  usd: number;
+  shares: number;
+  exitShares: number;
+}
+
+/** 加码事件的快照（order_events 的 add 那一行）。 */
+export interface OrderAddSnapshot {
+  /** 这一刻链的同向累计。 */
+  usd: number;
+  /** 读者此前已知的累计；加号后面是两者之差。 */
+  knownBefore: number;
+  shares: number;
+  /** 链上几次出手、几笔。 */
+  orders: number;
+  fills: number;
+  /** 距首次提醒多少秒。 */
+  sinceFirstSec: number;
+}
+
+/** 撤退、清仓事件的快照（order_events 的 exit 那一行）。 */
+export interface OrderExitSnapshot {
+  /** 50 撤退，90 清仓。 */
+  level: number;
+  exitUsd: number;
+  exitShares: number;
+  /** 买入的份额和金额（比例的分母、买入均价）。 */
+  shares: number;
+  usd: number;
+  sinceFirstSec: number;
 }
 
 /** 排版要用、但得查库或上游的几样。 */
@@ -97,6 +160,37 @@ export interface OrderMessageExtras {
 /** 单笔合单：链上只有一张合单、一笔成交。它的消息和逐笔路径的大额提醒逐字相同，之后也不编辑。 */
 export const isSingleFill = (v: OrderChainView): boolean =>
   v.orders === 1 && v.fills === 1;
+
+/**
+ * 卖出占买入份额的比例那句：「已卖出 57%」，超过买入份额写「已全部卖出」；没有卖出是 null。百分比
+ * 往下取整（89.6% 写 89%，不写成清仓那一级的 90%）。
+ */
+export function soldShareText(
+  exitShares: number,
+  boughtShares: number,
+): string | null {
+  if (!(exitShares > 0) || !(boughtShares > 0)) return null;
+  const ratio = exitShares / boughtShares;
+  if (ratio > 1 + 1e-9) return "已全部卖出";
+  return `已卖出 ${Math.floor(ratio * 100 + 1e-6)}%`;
+}
+
+/** 距首次提醒多久：不到一分钟写「42 秒」，之后沿用 durText（「26 分钟」「3.2 小时」）。 */
+export function sinceFirstText(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  return s < 60 ? `${s} 秒` : durText(s);
+}
+
+/** 反手链的那一行：「此前买入 Suns $211,140，已卖出 57%」。 */
+export function flipPrevLine(
+  f: OrderFlipInfo,
+  money: (n: number) => string = usd,
+  label: (s: string) => string = esc,
+): string {
+  const sold = soldShareText(f.exitShares, f.shares);
+  const outcome = f.outcome ? `${label(f.outcome)} ` : "";
+  return `此前买入 ${outcome}${money(f.usd)}${sold ? `，${sold}` : ""}`;
+}
 
 /** 链的首笔成交，按逐笔路径的成交形状给出（单笔文案和链接段用）。 */
 export function firstFillTrade(v: OrderChainView): Trade {
@@ -159,7 +253,7 @@ export function formatOrderRoot(
   x: OrderMessageExtras,
 ): string {
   const t = firstFillTrade(v);
-  if (isSingleFill(v)) {
+  if (isSingleFill(v) && !v.flip) {
     return formatLargeTradeAlert(t, x.smart, x.ctx, {
       publicUrl: x.publicUrl,
       recordLine: x.recordLine,
@@ -173,21 +267,32 @@ export function formatOrderRoot(
   const tag = formatSmartTag(x.smart, x.walletRecord);
   const icon = v.smallOnly ? "🧩" : v.usd >= WHALE_TIER_USD ? "🐳" : "💰";
   const sell = v.side === "SELL";
-  const side = v.smallOnly
-    ? sell
-      ? "🔴拆单卖出"
-      : "🟢拆单买入"
-    : sell
-      ? "🔴卖出"
-      : "🟢买入";
-  const avg = v.shares > 0 ? ` 均价 ${cents(v.usd / v.shares)}` : "";
+  const side = v.flip
+    ? v.smallOnly
+      ? "🟢反手拆单买入"
+      : "🟢反手买入"
+    : v.smallOnly
+      ? sell
+        ? "🔴拆单卖出"
+        : "🟢拆单买入"
+      : sell
+        ? "🔴卖出"
+        : "🟢买入";
+  // 多笔写均价，单笔（只有反手链会走到这里）写「@ 成交价」。
+  const avg =
+    v.fills === 1
+      ? ` @ ${cents(v.first.price)}`
+      : v.shares > 0
+        ? ` 均价 ${cents(v.usd / v.shares)}`
+        : "";
   const blocks: string[] = [];
 
   const head = [
     `${icon} ${tag ? "🏆 " : ""}${side} <b>${usd(v.usd)}</b> · ${esc(v.outcome)}${avg}`,
     `<b>${esc(clip(v.title, ORDER_TITLE_MAX))}</b>`,
-    orderStateLine(v, x.minUsd),
   ];
+  if (!isSingleFill(v)) head.push(orderStateLine(v, x.minUsd));
+  if (v.flip) head.push(flipPrevLine(v.flip));
   if (x.ret && !sell) head.push(formatReturnLine(x.ret));
   blocks.push(head.join("\n"));
 
@@ -208,10 +313,89 @@ export function formatOrderRoot(
   if (phaseLine) context.push(phaseLine);
   const ctxLine = formatMarketCtxLine(x.ctx);
   if (ctxLine) context.push(ctxLine);
+  const sold = sell ? null : soldShareText(v.exitShares, v.shares);
+  if (sold) context.push(sold);
   if (context.length > 0) blocks.push(context.join("\n"));
 
   blocks.push(linksLine(t, x.publicUrl));
   return blocks.join("\n\n");
+}
+
+// 回复的第 1 行图标：按这一刻的累计定，全小单的链用 🧩，聪明钱加 🏆。
+function replyIcon(
+  v: OrderChainView,
+  cumUsd: number,
+  x: OrderMessageExtras,
+): string {
+  const icon = v.smallOnly ? "🧩" : cumUsd >= WHALE_TIER_USD ? "🐳" : "💰";
+  return `${icon} ${formatSmartTag(x.smart, x.walletRecord) ? "🏆 " : ""}`;
+}
+
+/**
+ * 「加码」回复（Telegram HTML）。e 是事件的快照；ret 是按这一刻链上的成交算的回报（只对买入）。
+ * 卖出链写「🔴继续卖出」。
+ */
+export function formatOrderAdd(
+  v: OrderChainView,
+  e: OrderAddSnapshot,
+  x: OrderMessageExtras,
+): string {
+  const sell = v.side === "SELL";
+  const plus = Math.max(0, e.usd - e.knownBefore);
+  const avg = e.shares > 0 ? ` 均价 ${cents(e.usd / e.shares)}` : "";
+  const head = [
+    `${replyIcon(v, e.usd, x)}${sell ? "🔴继续卖出" : "🟢加码"} <b>+${usd(plus)}</b> · 累计 ${usd(e.usd)}`,
+    `<b>${esc(clip(v.title, ORDER_TITLE_MAX))}</b> · ${esc(v.outcome)}${avg}`,
+    `${e.orders > 1 ? `第 ${e.orders} 次出手` : `${e.fills} 笔`} · 距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`,
+  ];
+  if (x.ret && !sell) head.push(formatReturnLine(x.ret));
+  return [
+    head.join("\n"),
+    linksLine(firstFillTrade(v), x.publicUrl, false),
+  ].join("\n\n");
+}
+
+/** 撤退、清仓那句：「🔴撤退 · 已卖出 $128,790，约占买入份额的 57%」。 */
+export function exitHeadText(
+  e: OrderExitSnapshot,
+  money: (n: number) => string,
+): { label: string; amount: string; share: string | null } {
+  const label = e.level >= 90 ? "清仓" : "撤退";
+  const ratio = e.shares > 0 ? e.exitShares / e.shares : null;
+  if (ratio != null && ratio > 1 + 1e-9) {
+    return { label, amount: `已全部卖出 ${money(e.exitUsd)}`, share: null };
+  }
+  return {
+    label,
+    amount: `已卖出 ${money(e.exitUsd)}`,
+    share:
+      ratio == null
+        ? null
+        : `约占买入份额的 ${Math.floor(ratio * 100 + 1e-6)}%`,
+  };
+}
+
+/** 「撤退」「清仓」回复（Telegram HTML）。 */
+export function formatOrderExit(
+  v: OrderChainView,
+  e: OrderExitSnapshot,
+  x: Pick<OrderMessageExtras, "publicUrl">,
+): string {
+  const h = exitHeadText(e, usd);
+  const amount = h.amount.replace(/\$[\d,.]+$/, (m) => `<b>${m}</b>`);
+  const sellAvg =
+    e.exitShares > 0 ? `卖出均价 ${cents(e.exitUsd / e.exitShares)}` : null;
+  const buyAvg = e.shares > 0 ? `买入均价 ${cents(e.usd / e.shares)}` : null;
+  const avgs = [sellAvg, buyAvg].filter(Boolean).join("，");
+  const head = [
+    `🔴${h.label} · ${amount}${h.share ? `，${h.share}` : ""}`,
+    `<b>${esc(clip(v.title, ORDER_TITLE_MAX))}</b> · ${esc(v.outcome)}${avgs ? ` ${avgs}` : ""}`,
+    `距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`,
+  ];
+  return [
+    head.join("\n"),
+    linksLine(firstFillTrade(v), x.publicUrl, false),
+  ].join("\n\n");
 }
 
 /** 消息正文的哈希（各出口都按不带「成交于」的那个样子记），内容没变就不调编辑接口。 */

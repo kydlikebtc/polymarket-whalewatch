@@ -7,18 +7,25 @@ import {
   ORDER_ENGINE_LIMITS,
   setOrderEngineConfig,
 } from "../../../../lib/orders/config";
+import {
+  buildGapStatsReport,
+  gateOneReading,
+  readGapStatsRows,
+} from "../../../../lib/orders/gapStats";
 import { loadOrderEngineStatus } from "../../../../lib/orders/shadow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // /manage「管线」页签的合单引擎（拆单聚合 S10；ADMIN_TOKEN 后，非公开 API）：
-//   GET   当前配置、默认值、可改范围，和状态卡的读数（零上游：读合单的几张表和 alerts）
+//   GET   当前配置、默认值、可改范围，状态卡的读数（零上游：读合单的几张表、alerts 和
+//         discord_jobs），和闸门 A 第 1 条的读数（gate1，推送开关的确认框用）
 //   POST  改开关、合单推送（push）、间隔、最长时长、抓取下限；其余配置项原样保留。引擎每轮热读，
 //         下一轮生效
 //
-// 合单推送（S11）只能在这里翻动，页面上还没有按钮（S12 加上，带二次确认），默认仍是影子。推送开着
-// 的时段记在 order_push_periods 里，状态卡的 pushSince 是现在这一段的起点。
+// 合单推送（S11）默认关着（影子）。页面上的按钮（S12）翻动前要二次确认，确认框里写明闸门 A
+// 第 1、2 条当前的读数；接口本身不拦。推送开着的时段记在 order_push_periods 里，状态卡的
+// pushSince 是现在这一段的起点。
 
 const L = ORDER_ENGINE_LIMITS;
 const Body = z
@@ -40,11 +47,20 @@ function openDash() {
 
 function payload(db: ReturnType<typeof openDash>, nowSec: number) {
   const config = getOrderEngineConfig(db);
+  const status = loadOrderEngineStatus(db, nowSec, config);
   return {
     config,
     defaults: DEFAULT_ORDER_ENGINE,
     limits: ORDER_ENGINE_LIMITS,
-    status: loadOrderEngineStatus(db, nowSec, config),
+    status,
+    // 第 2 条就是状态卡上的 gate，不再重放一遍。
+    gate1: gateOneReading(
+      buildGapStatsReport({
+        rows: readGapStatsRows(db, nowSec),
+        nowSec,
+        shadow: status.gate,
+      }),
+    ),
   };
 }
 

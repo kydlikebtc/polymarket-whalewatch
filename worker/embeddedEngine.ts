@@ -614,9 +614,9 @@ export function startAlertEngine(): void {
         console.error("[orders] round error", round.orders.error);
       } else if (round.orders.status === "ok") {
         const r = round.orders.result;
-        if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0) {
+        if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0 || r.adds > 0 || r.exits > 0) {
           console.log(
-            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.dropped} candidate(s) dropped, ${r.switched} chain(s) ended by the push switch`,
+            `[orders] round: ${r.ingested} fill(s) in, ${r.created} order(s) written (${r.opened} new chain(s), ${r.flips} flip(s)), ${r.appended} appended, ${r.anchored} anchor(s), ${r.closed} closed, ${r.adds} add(s), ${r.exits} exit(s) (${r.closedOut} closed out), ${r.dropped} candidate(s) dropped, ${r.switched} chain(s) ended by the push switch`,
           );
         }
       }
@@ -625,7 +625,7 @@ export function startAlertEngine(): void {
       } else if (round.delivery.status === "ok" && round.delivery.result.calls > 0) {
         const d = round.delivery.result;
         console.log(
-          `[orders] delivery: ${d.sent} sent, ${d.folded} folded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s)`,
+          `[orders] delivery: ${d.sent} sent, ${d.replies} repl${d.replies === 1 ? "y" : "ies"}, ${d.folded} folded, ${d.superseded} superseded, ${d.failed} failed, ${d.expired} expired, ${d.finals} final(s), ${d.edits} edit(s), ${d.calls} Telegram call(s)`,
         );
       }
       if (roundBeats(round).orders) beat(db, "orders");

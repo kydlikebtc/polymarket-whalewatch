@@ -788,6 +788,28 @@ export function readGapStatsRows(db: DB, nowSec: number): StatRow[] {
     .all(from) as StatRow[];
 }
 
+/**
+ * 闸门 A 第 1 条的读数，合单引擎卡片的推送开关确认框用（S12）：第 1 条的结论，成交笔数（0 是还
+ * 没有成交），和读数不够下结论的原因。
+ */
+export interface GateOneReading {
+  c1: GapStatsReport["gateA"]["c1"];
+  fills: number;
+  reason: GapStatsReport["gateA"]["reason"];
+  fullDays: number;
+  days: number;
+  maxMissing: number;
+}
+
+export const gateOneReading = (r: GapStatsReport): GateOneReading => ({
+  c1: r.gateA.c1,
+  fills: r.gaps.total.n,
+  reason: r.gateA.reason,
+  fullDays: r.coverage.fullDays,
+  days: r.rules.days,
+  maxMissing: r.rules.maxMissing,
+});
+
 /** 管理接口用。 */
 export function loadGapStatsReport(db: DB, nowSec: number): GapStatsReport {
   return buildGapStatsReport({
