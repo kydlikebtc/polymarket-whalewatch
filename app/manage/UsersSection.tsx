@@ -464,47 +464,49 @@ export default function UsersSection({ token }: { token: string }) {
               key、付费 5 把、端点 5）。仓位历史留空 = 全量；匿名 0 = 不给数组。
             </p>
             {ent ? (
-              <table className="ds-table ds-table--compact">
-                <thead>
-                  <tr>
-                    <th>档位</th>
-                    {ENT_FIELDS.map((f) => (
-                      <th key={f.key}>{f.label}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {TIER_ROWS.map((row) => (
-                    <tr key={row.tier}>
-                      <td>{row.label}</td>
+              <div className="ds-table-wrap">
+                <table className="ds-table ds-table--compact">
+                  <thead>
+                    <tr>
+                      <th>档位</th>
                       {ENT_FIELDS.map((f) => (
-                        <td key={f.key}>
-                          <input
-                            className="ds-input"
-                            type="number"
-                            step={f.key === "budgetMultiplier" ? 0.1 : 1}
-                            value={ent[row.tier][f.key] ?? ""}
-                            disabled={busy}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const v =
-                                raw === ""
-                                  ? f.nullable
-                                    ? null
-                                    : 0
-                                  : Number(raw);
-                              setEnt({
-                                ...ent,
-                                [row.tier]: { ...ent[row.tier], [f.key]: v },
-                              });
-                            }}
-                          />
-                        </td>
+                        <th key={f.key}>{f.label}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {TIER_ROWS.map((row) => (
+                      <tr key={row.tier}>
+                        <td>{row.label}</td>
+                        {ENT_FIELDS.map((f) => (
+                          <td key={f.key}>
+                            <input
+                              className="ds-input"
+                              type="number"
+                              step={f.key === "budgetMultiplier" ? 0.1 : 1}
+                              value={ent[row.tier][f.key] ?? ""}
+                              disabled={busy}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const v =
+                                  raw === ""
+                                    ? f.nullable
+                                      ? null
+                                      : 0
+                                    : Number(raw);
+                                setEnt({
+                                  ...ent,
+                                  [row.tier]: { ...ent[row.tier], [f.key]: v },
+                                });
+                              }}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : null}
             <button
               className="ds-btn ds-btn--sm"
