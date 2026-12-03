@@ -1,5 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { formatAddAlert, formatLargeTradeAlert, formatSmartTag } from "./alert";
+import {
+  buyReturn,
+  formatAddAlert,
+  formatLagLine,
+  formatLargeTradeAlert,
+  formatReturnLine,
+  formatSmartTag,
+  LAG_NOTE_AFTER_SEC,
+  type MarketFees,
+} from "./alert";
+import { takerFeeUsd, type FeeSchedule } from "./fees";
 const t = {
   proxyWallet: "0x1234567890abcdef",
   side: "BUY",
@@ -279,5 +289,213 @@ describe("S2 冷却期内的加码", () => {
       "<b>Trump &amp; &lt;Biden&gt;</b> · &lt;Yes&gt; 均价 75.7¢",
     );
     expect(html.split("\n")[2]).toBe("距上一笔 2.5 小时");
+  });
+});
+
+describe("S3 回报换算（buyReturn、formatReturnLine）", () => {
+  const noFees: MarketFees = { feesEnabled: false, feeSchedule: null };
+  const sched: FeeSchedule = {
+    exponent: 1,
+    rate: 0.05,
+    takerOnly: true,
+    rebateRate: 0.2,
+  };
+  const withFees: MarketFees = { feesEnabled: true, feeSchedule: sched };
+  const line = (
+    fills: { size: number; price: number }[],
+    fees: MarketFees | null | undefined,
+  ) => {
+    const r = buyReturn(fills, fees);
+    return r ? formatReturnLine(r) : null;
+  };
+
+  it("验收 1：57¢ 买入 $147,933、不收手续费的市场", () => {
+    // 259,531 份 × 57¢ = $147,932.67，净赚 259,531 − 147,932.67 = $111,598.33。
+    expect(line([{ size: 259_531, price: 0.57 }], noFees)).toBe(
+      "投入 $147,933 → 若中净赚 $111,598（+75%）",
+    );
+  });
+
+  it("验收 2：收手续费且费率表已知，净赚减去按 takerFeeUsd 算出的手续费", () => {
+    // $5,000 买 1 万份 50¢：手续费 5,000 × 0.05 × 0.5 = $125。
+    const r = buyReturn([{ size: 10_000, price: 0.5 }], withFees)!;
+    expect(r.feeCounted).toBe(true);
+    const fee = takerFeeUsd({
+      sizeUsd: 5_000,
+      price: 0.5,
+      feesEnabled: true,
+      schedule: sched,
+    })!;
+    expect(fee).toBeCloseTo(125, 9);
+    expect(r.netUsd).toBeCloseTo(10_000 - 5_000 - fee, 9);
+    expect(formatReturnLine(r)).toBe("投入 $5,000 → 若中净赚 $4,875（+98%）");
+  });
+
+  it("同轮合计：投入和份额按整组加，手续费按每一笔的价格分别算再相加", () => {
+    // 40¢ 和 60¢ 各 1,000 份：每笔手续费 400 × 0.05 × 0.6 = 12、600 × 0.05 × 0.4 = 12。
+    // 用均价 50¢ 一次算会得到 25，差 1 美元。
+    const r = buyReturn(
+      [
+        { size: 1_000, price: 0.4 },
+        { size: 1_000, price: 0.6 },
+      ],
+      withFees,
+    )!;
+    expect(r.costUsd).toBeCloseTo(1_000, 9);
+    expect(r.netUsd).toBeCloseTo(2_000 - 1_000 - 24, 9);
+    expect(formatReturnLine(r)).toBe("投入 $1,000 → 若中净赚 $976（+98%）");
+  });
+
+  it("验收 3：费率资料缺失时照写，行尾有「未计手续费」", () => {
+    const fills = [{ size: 10_000, price: 0.5 }];
+    const want = "投入 $5,000 → 若中净赚 $5,000（+100%） · 未计手续费";
+    // 收手续费但费率表取不到。
+    expect(line(fills, { feesEnabled: true, feeSchedule: null })).toBe(want);
+    // 费率表是没见过的形状（exponent 不是 1）。
+    expect(
+      line(fills, {
+        feesEnabled: true,
+        feeSchedule: { ...sched, exponent: 2 },
+      }),
+    ).toBe(want);
+    // 市场资料没查到。
+    expect(line(fills, null)).toBe(want);
+    expect(line(fills, undefined)).toBe(want);
+    // 一组里只要有一笔算不出手续费，整组都不减。
+    const r = buyReturn(
+      [
+        { size: 1_000, price: 0.5 },
+        { size: 1_000, price: 1 },
+      ],
+      withFees,
+    )!;
+    expect(r.feeCounted).toBe(false);
+    expect(r.netUsd).toBeCloseTo(2_000 - 1_500, 9);
+  });
+
+  it("验收 4：95¢ 买入的回报率写一位小数", () => {
+    // 1 万份 × 95¢ = $9,500，净赚 $500，500 ÷ 9,500 = 5.26%。
+    expect(line([{ size: 10_000, price: 0.95 }], noFees)).toBe(
+      "投入 $9,500 → 若中净赚 $500（+5.3%）",
+    );
+  });
+
+  it.each([
+    [100, "+10%"], // 刚好 10%：取整数
+    [99.9, "+10%"], // 9.99% 按一位小数进到 10.0，写整数
+    [99.4, "+9.9%"],
+    [5.26, "+0.5%"],
+    [0, "+0.0%"],
+    [755, "+76%"], // 75.5% 四舍五入
+  ])("净回报率的写法：投入 $1,000、净赚 $%s →「%s」", (net, pct) => {
+    expect(
+      formatReturnLine({ costUsd: 1_000, netUsd: net, feeCounted: true }),
+    ).toContain(`（${pct}）`);
+  });
+
+  it("价格在 0 和 1 的边上", () => {
+    // 1 美元成交：份额等于投入，净赚 0；不收手续费时照写。
+    expect(line([{ size: 1_000, price: 1 }], noFees)).toBe(
+      "投入 $1,000 → 若中净赚 $0（+0.0%）",
+    );
+    // 0.1¢ 成交：一百万份只花 $1,000。
+    expect(line([{ size: 1_000_000, price: 0.001 }], noFees)).toBe(
+      "投入 $1,000 → 若中净赚 $999,000（+99900%）",
+    );
+  });
+
+  it("0 份额的成交跳过；整组没有投入或者有坏数据时不写这一行", () => {
+    expect(
+      line(
+        [
+          { size: 0, price: 0.5 },
+          { size: 100, price: 0.5 },
+        ],
+        noFees,
+      ),
+    ).toBe("投入 $50 → 若中净赚 $50（+100%）");
+    expect(buyReturn([], noFees)).toBeNull();
+    expect(buyReturn([{ size: 0, price: 0.5 }], noFees)).toBeNull();
+    expect(buyReturn([{ size: 100, price: 0 }], noFees)).toBeNull();
+    expect(buyReturn([{ size: 100, price: 1.2 }], noFees)).toBeNull();
+    expect(buyReturn([{ size: -5, price: 0.5 }], noFees)).toBeNull();
+    expect(buyReturn([{ size: Number.NaN, price: 0.5 }], noFees)).toBeNull();
+  });
+});
+
+describe("S3 回报行和成交距今在推送里的位置", () => {
+  const ret = buyReturn([{ size: 100_000, price: 0.5 }], {
+    feesEnabled: false,
+    feeSchedule: null,
+  });
+
+  it("回报行紧跟市场标题；卖出即使传了也不写", () => {
+    const buy = formatLargeTradeAlert(t, null, null, { ret });
+    expect(buy.split("\n").slice(0, 3)).toEqual([
+      "🐳 🟢买入 <b>$50,000</b> · Yes @ 50¢",
+      "<b>Trump &amp; &lt;Biden&gt;</b>",
+      "投入 $50,000 → 若中净赚 $50,000（+100%）",
+    ]);
+    const sell = formatLargeTradeAlert({ ...t, side: "SELL" }, null, null, {
+      ret,
+    });
+    expect(sell).not.toContain("投入");
+    expect(sell).toBe(formatLargeTradeAlert({ ...t, side: "SELL" }));
+  });
+
+  it("不传回报、成交距今不超过 60 秒时，和改动前逐字相同", () => {
+    expect(
+      formatLargeTradeAlert(t, null, null, {
+        ret: null,
+        lagSec: LAG_NOTE_AFTER_SEC,
+      }),
+    ).toBe(formatLargeTradeAlert(t));
+  });
+
+  it("验收 5：离成交 3 分钟写「成交于 3 分钟前」，单独成段，在资质段和语境段之间", () => {
+    const html = formatLargeTradeAlert(
+      t,
+      { score: 72, winRate: 0.68, netPnl: 1_200_000 },
+      {
+        impact24h: 0.18,
+        liquidity: 229073,
+        hoursToEnd: 5,
+        liquidityShare: null,
+        volume24hr: null,
+        category: null,
+      },
+      { ret, lagSec: 180 },
+    );
+    const blocks = html.split("\n\n");
+    expect(blocks).toHaveLength(5);
+    expect(blocks[0].split("\n")[2]).toBe(
+      "投入 $50,000 → 若中净赚 $50,000（+100%）",
+    );
+    expect(blocks[1]).toBe("🏆 聪明钱 72分 · 胜率68% · 盈$1.2M");
+    expect(blocks[2]).toBe("成交于 3 分钟前");
+    expect(blocks[3]).toBe("占24h量 18% · 流动性 $229K · 距结算 5h");
+    expect(blocks[4].startsWith("🔗 ")).toBe(true);
+  });
+
+  it("没有资质段时，成交距今紧跟第一段", () => {
+    const blocks = formatLargeTradeAlert(t, null, null, {
+      lagSec: 2.5 * 3600,
+    }).split("\n\n");
+    expect(blocks[1]).toBe("成交于 2.5 小时前");
+    expect(blocks[2].startsWith("🔗 ")).toBe(true);
+  });
+
+  it.each([
+    [0, null],
+    [59, null],
+    [60, null], // 刚好 60 秒：不写
+    [61, "成交于 1 分钟前"],
+    [180, "成交于 3 分钟前"],
+    [3599, "成交于 60 分钟前"],
+    [3600, "成交于 1 小时前"],
+    [-5, null], // 时钟回拨
+    [Number.NaN, null],
+  ])("formatLagLine(%s) → %s", (sec, want) => {
+    expect(formatLagLine(sec)).toBe(want);
   });
 });

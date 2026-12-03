@@ -3,7 +3,7 @@
 // 用法: npx tsx scripts/push-samples.ts <chat_id> <标签前缀>
 import "dotenv/config";
 import { sendMessage } from "../lib/telegram";
-import { formatLargeTradeAlert } from "../lib/alert";
+import { buyReturn, formatLargeTradeAlert } from "../lib/alert";
 import { formatConsensusAlert, type ConsensusGroup } from "../lib/consensus";
 import { formatRecordLine } from "../lib/signalRecord";
 import type { Trade } from "../lib/types";
@@ -50,14 +50,24 @@ async function main() {
     excess: 3,
     sd: Math.sqrt(18 * 0.25),
   });
-  const m1 = formatLargeTradeAlert(trade({}), null, {
+  // 回报行按收手续费的市场算（费率 0.05）；成交距今按 3 分钟演示。
+  const t1 = trade({});
+  const m1 = formatLargeTradeAlert(t1, null, {
     impact24h: 0.18,
     liquidity: 229073,
     hoursToEnd: 5,
     liquidityShare: null,
     volume24hr: null,
     category: null,
-  }, { publicUrl: PUB, recordLine: rec1 ?? undefined });
+  }, {
+    publicUrl: PUB,
+    recordLine: rec1 ?? undefined,
+    ret: buyReturn([t1], {
+      feesEnabled: true,
+      feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 },
+    }),
+    lagSec: 180,
+  });
 
   // 2) 🐳 巨鲸卖出（聪明钱标注 + 冷却折叠后缀）
   const rec2 = formatRecordLine("该钱包", {
