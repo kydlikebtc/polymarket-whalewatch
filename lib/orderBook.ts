@@ -57,6 +57,45 @@ export async function fetchAskBook(tokenId: string): Promise<AskBook | null> {
   return parseAskBook(await res.json());
 }
 
+// 两边的簿(拆单聚合 S13:合单推送的现价段要卖一价和买一价)。asks 升序、bids 降序,
+// 两边都是最优档在前。空数组 = 有效但那一边没人挂单。
+export interface Book {
+  asks: BookLevel[];
+  bids: BookLevel[];
+}
+
+/**
+ * /book 响应 → 两边的簿。每一边和 parseAskBook 一样数字化、剔除非法档,再按最优在前
+ * 无条件重排(asks 升序、bids 降序):文件头的实测说的是 asks,bids 的来路顺序同样
+ * 不信任。任何一边缺失或不是数组返回 null;空数组保留空的那一边。
+ */
+export function parseBook(raw: unknown): Book | null {
+  if (!raw || typeof raw !== "object") return null;
+  const asks = parseAskBook(raw);
+  const bids = parseAskBook({ asks: (raw as { bids?: unknown }).bids });
+  if (!asks || !bids) return null;
+  return { asks: asks.asks, bids: bids.asks.reverse() };
+}
+
+/**
+ * 拉某 token 的两边的簿(合单推送的现价段用)。timeoutMs 到了中止(抛出),非 ok 状态码
+ * throw,形状不对返回 null。fetchAskBook 不变,纸面跟单那边不受影响。
+ */
+export async function fetchBook(
+  tokenId: string,
+  timeoutMs = 10_000,
+): Promise<Book | null> {
+  const res = await fetch(
+    `${CLOB_API}/book?token_id=${encodeURIComponent(tokenId)}`,
+    {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "User-Agent": "polymarket-monitor" },
+    },
+  );
+  if (!res.ok) throw new Error(`fetchBook ${res.status}`);
+  return parseBook(await res.json());
+}
+
 /**
  * 容量标尺(带内深度):自最优档起,累计所有 price ≤ bestAsk + bandCents/100
  * 档位的美元名义额 —— 即「跟随资金在把成交价推出该带之前最多能吃多少钱」。

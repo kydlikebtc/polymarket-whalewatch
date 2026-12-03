@@ -1,5 +1,12 @@
-import { describe, it, expect } from "vitest";
-import { parseAskBook, simulateBookBuy, bookCapacityUsd } from "./orderBook";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import {
+  fetchAskBook,
+  fetchBook,
+  parseAskBook,
+  parseBook,
+  simulateBookBuy,
+  bookCapacityUsd,
+} from "./orderBook";
 
 // 实测事实(2026-07-31 live curl):CLOB GET /book 返回的 bids/asks 是
 // {price:string,size:string}[],且**由外向内排序 —— 最优档在数组末尾**
@@ -51,6 +58,100 @@ describe("parseAskBook", () => {
 
   it("asks 为空数组 → 保留空簿(由模拟层判定不可成交)", () => {
     expect(parseAskBook({ asks: [] })!.asks).toEqual([]);
+  });
+});
+
+// 和文件头的实测同一个形状:两边都由外向内,最优档在数组末尾(asks 从 0.99 降到 0.61,
+// bids 从 0.01 升到 0.59)。
+const LIVE_SHAPE = {
+  market: "0xc0ffee",
+  asset_id: "61872865",
+  bids: [
+    { price: "0.01", size: "120000" },
+    { price: "0.5", size: "3000" },
+    { price: "0.59", size: "812.5" },
+  ],
+  asks: [
+    { price: "0.99", size: "565005" },
+    { price: "0.98", size: "756198.62" },
+    { price: "0.61", size: "5808.64" },
+  ],
+  last_trade_price: "0.6",
+  tick_size: "0.01",
+};
+
+describe("parseBook", () => {
+  it("两边都数字化、剔除坏档,并按最优在前无条件重排:asks 升序、bids 降序", () => {
+    const book = parseBook(LIVE_SHAPE)!;
+    expect(book.asks.map((l) => l.price)).toEqual([0.61, 0.98, 0.99]);
+    expect(book.bids.map((l) => l.price)).toEqual([0.59, 0.5, 0.01]);
+    expect(book.bids[0].size).toBeCloseTo(812.5);
+    // 来路顺序反过来也一样。
+    const flipped = parseBook({
+      bids: [...LIVE_SHAPE.bids].reverse(),
+      asks: [...LIVE_SHAPE.asks].reverse(),
+    })!;
+    expect(flipped).toEqual(book);
+    expect(parseBook({ bids: [{ price: "x", size: "1" }], asks: [] })).toEqual({
+      asks: [],
+      bids: [],
+    });
+  });
+
+  it("asks 和 parseAskBook 读出来的一样", () => {
+    expect(parseBook(LIVE_SHAPE)!.asks).toEqual(parseAskBook(LIVE_SHAPE)!.asks);
+  });
+
+  it("任何一边缺失或不是数组 → null;空数组保留空的那一边", () => {
+    expect(parseBook(null)).toBeNull();
+    expect(parseBook({ asks: [] })).toBeNull();
+    expect(parseBook({ bids: [] })).toBeNull();
+    expect(parseBook({ bids: "no", asks: [] })).toBeNull();
+    expect(parseBook({ bids: [], asks: [] })).toEqual({ asks: [], bids: [] });
+  });
+});
+
+describe("fetchAskBook 和 fetchBook", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const stubFetch = (status: number, body: unknown) => {
+    const fn = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(JSON.stringify(body), { status }),
+    );
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  };
+
+  it("fetchAskBook 的行为和改动前相同:同一个地址、请求头,只解析卖盘,非 ok 抛错", async () => {
+    const fn = stubFetch(200, LIVE_SHAPE);
+    const book = await fetchAskBook("61872865");
+    expect(book).toEqual(parseAskBook(LIVE_SHAPE));
+    expect(book).not.toHaveProperty("bids");
+    expect(fn).toHaveBeenCalledTimes(1);
+    const [url, init] = fn.mock.calls[0];
+    expect(url).toBe("https://clob.polymarket.com/book?token_id=61872865");
+    expect(init?.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    stubFetch(200, { asks: "nope" });
+    expect(await fetchAskBook("61872865")).toBeNull();
+    stubFetch(404, { error: "No orderbook exists for the requested token id" });
+    await expect(fetchAskBook("61872865")).rejects.toThrow("fetchAskBook 404");
+  });
+
+  it("fetchBook:同一个地址,两边都解析;非 ok 抛错,形状不对是 null", async () => {
+    const fn = stubFetch(200, LIVE_SHAPE);
+    expect(await fetchBook("61872865", 1500)).toEqual(parseBook(LIVE_SHAPE));
+    const [url, init] = fn.mock.calls[0];
+    expect(url).toBe("https://clob.polymarket.com/book?token_id=61872865");
+    expect(init?.headers).toEqual({ "User-Agent": "polymarket-monitor" });
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    stubFetch(200, { asks: [] });
+    expect(await fetchBook("61872865")).toBeNull();
+    stubFetch(404, { error: "No orderbook exists for the requested token id" });
+    await expect(fetchBook("61872865")).rejects.toThrow("fetchBook 404");
   });
 });
 

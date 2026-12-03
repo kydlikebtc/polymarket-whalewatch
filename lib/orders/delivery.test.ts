@@ -20,6 +20,8 @@ import {
   DEC03_ENGINE_FEED,
 } from "./fixtures/cases";
 import { fakeTxHash, fakeWallet } from "./fixtures/dec03";
+import type { Book } from "../orderBook";
+import type { BookReader } from "./quotes";
 
 // 合单推送的 Telegram 投递（拆单聚合 S11）的验收，跑在假 Telegram 上：发送返回递增的消息编号，
 // 编辑按队列给结果；时钟是假的，只在限速器等待时往前走，每一轮开始时对齐到这一轮的时刻。
@@ -78,6 +80,10 @@ interface HarnessOpts {
   getMarketMeta?: (ids: string[]) => Promise<Record<string, MarketMeta>>;
   getAges?: (ws: string[]) => Promise<Record<string, number | null>>;
   publicUrl?: string;
+  /** 现价段（S13）的盘口；没给就不读。 */
+  getBook?: BookReader;
+  quoteWaitMs?: number;
+  quoteReads?: number;
 }
 
 function harness(startTs: number, opts: HarnessOpts = {}) {
@@ -147,6 +153,9 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     getMarketMeta: opts.getMarketMeta,
     getAges: opts.getAges ?? (async () => ({})),
     publicUrl: opts.publicUrl,
+    getBook: opts.getBook,
+    quoteWaitMs: opts.quoteWaitMs,
+    quoteReads: opts.quoteReads,
   });
   let config: OrderEngineConfig = {
     ...DEFAULT_ORDER_ENGINE,
@@ -178,6 +187,8 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
       nowSec: now,
       minUsd: DEFAULT_CONDITIONS.minUsd,
       editMinGapSec: config.editMinGapSec,
+      quoteAfterSec: config.quoteAfterSec,
+      staleRetention: config.staleRetention,
     });
     results.push(r);
     return r;
@@ -984,5 +995,327 @@ describe("P10 验收 8 · 整份夹具，推送开着、真的投递", () => {
       pushStates(h.db, "open").length + replies.length,
     );
     expect(minGap(h.calls)).toBeGreaterThanOrEqual(GAP_MS);
+  });
+});
+
+// 现价段（拆单聚合 S13）：假盘口按代币给簿，记下每次读取（代币、假时钟的时刻）。
+interface BookCall {
+  asset: string;
+  atMs: number;
+}
+
+function fakeBooks(
+  clock: { ms: number } | null,
+  books: Record<string, Book | "hang"> = {},
+  fallback: Book = {
+    asks: [{ price: 0.52, size: 100_000 }],
+    bids: [{ price: 0.49, size: 100_000 }],
+  },
+) {
+  const calls: BookCall[] = [];
+  const holder = { clock };
+  const getBook: BookReader = async (asset) => {
+    calls.push({ asset, atMs: holder.clock?.ms ?? 0 });
+    const b = books[asset] ?? fallback;
+    if (b === "hang") return new Promise<Book | null>(() => {});
+    return b;
+  };
+  return { calls, getBook, holder };
+}
+
+const quoteRows = (db: DB) =>
+  db
+    .prepare(
+      `SELECT root_id, event_id, kind, status, at, last_fill_ts, vwap, best_ask, best_bid, ask_100,
+              retention, stale
+         FROM order_quotes ORDER BY id`,
+    )
+    .all() as {
+    root_id: number;
+    event_id: number;
+    kind: string;
+    status: string;
+    at: number;
+    last_fill_ts: number;
+    vwap: number | null;
+    best_ask: number | null;
+    best_bid: number | null;
+    ask_100: number | null;
+    retention: number | null;
+    stale: number;
+  }[];
+
+const eventId = (db: DB, kind: string, rootId?: number) =>
+  (
+    db
+      .prepare(
+        `SELECT id FROM order_events WHERE kind = ? ${rootId == null ? "" : "AND root_id = ?"} ORDER BY id LIMIT 1`,
+      )
+      .get(...(rootId == null ? [kind] : [kind, rootId])) as { id: number }
+  ).id;
+
+const Q0 = 1_801_200_000;
+
+describe("P11 验收 2 · 首发离成交不超过 60 秒", () => {
+  it("消息没有现价段；发完之后在后台读一次，order_quotes 多一行 post 读数", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    books.holder.clock = h.clock;
+    const feed = [trade({ n: 1, wallet: 60, ts: Q0, usd: 50_000 })];
+    await h.run(feed, Q0 - 10, Q0 + 30);
+    const sends = h.sends();
+    expect(sends).toHaveLength(1);
+    expect(sends[0].text).not.toContain("现价");
+    expect(sends[0].text).not.toContain("成交于");
+    // 后台那一次在发完之后（同一轮的最后）。
+    expect(books.calls).toEqual([{ asset: "960", atMs: expect.any(Number) }]);
+    expect(books.calls[0].atMs).toBeGreaterThanOrEqual(sends[0].at);
+    expect(quoteRows(h.db)).toEqual([
+      {
+        root_id: 1,
+        event_id: eventId(h.db, "open"),
+        kind: "post",
+        status: "ok",
+        at: Q0 + 6,
+        last_fill_ts: Q0,
+        vwap: 0.5,
+        best_ask: 0.52,
+        best_bid: 0.49,
+        ask_100: 0.52,
+        retention: expect.closeTo(0.48 / 0.52 / 1, 9),
+        stale: 0,
+      },
+    ]);
+    expect(h.results.reduce((n, r) => n + r.quotes, 0)).toBe(1);
+  });
+
+  it("没给盘口读取：不读、不记，消息和改动前一样", async () => {
+    const h = harness(Q0 - 10);
+    const feed = [trade({ n: 2, wallet: 61, ts: Q0, usd: 50_000 })];
+    await h.round(feed, Q0 + 70);
+    expect(h.sends()[0].text).toContain("成交于 1 分钟前");
+    expect(h.sends()[0].text).not.toContain("现价");
+    expect(quoteRows(h.db)).toEqual([]);
+  });
+});
+
+describe("P11 验收 3 · 盘口 1.5 秒内没有返回", () => {
+  it("消息照发，不带价格行（「成交于」照旧）；读数行的价格列是空值", async () => {
+    const books = fakeBooks(null, { "962": "hang" });
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const feed = [trade({ n: 3, wallet: 62, ts: Q0, usd: 50_000 })];
+    const started = Date.now();
+    await h.round(feed, Q0 + 70);
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(1_400);
+    expect(waited).toBeLessThan(4_000);
+    const sends = h.sends();
+    expect(sends).toHaveLength(1);
+    expect(sends[0].text).toContain("成交于 1 分钟前");
+    expect(sends[0].text).not.toContain("现价");
+    expect(books.calls).toHaveLength(1);
+    expect(quoteRows(h.db)).toEqual([
+      expect.objectContaining({
+        kind: "post",
+        status: "timeout",
+        best_ask: null,
+        best_bid: null,
+        ask_100: null,
+        retention: null,
+        stale: 0,
+      }),
+    ]);
+  });
+});
+
+describe("P11 验收 4 · 一轮最多读 8 次，同一代币 30 秒内只读一次", () => {
+  it("10 条晚到的首发：前 8 条发之前读，后 2 条照发不带价格行、排着；下一轮在后台补读", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    books.holder.clock = h.clock;
+    const feed = Array.from({ length: 10 }, (_, i) =>
+      trade({ n: 10 + i, wallet: 63 + i, ts: Q0 + i, usd: 50_000 }),
+    );
+    await h.round(feed, Q0 + 75);
+    const sends = h.sends();
+    expect(sends).toHaveLength(10);
+    expect(sends.filter((c) => c.text.includes("现价 52¢"))).toHaveLength(8);
+    expect(sends.every((c) => /成交于 \d 分钟前/.test(c.text))).toBe(true);
+    expect(books.calls).toHaveLength(8);
+    expect(h.results[0].quotes).toBe(8);
+    const after1 = quoteRows(h.db);
+    expect(after1.map((r) => r.status)).toEqual([
+      ...Array(8).fill("ok"),
+      "pending",
+      "pending",
+    ]);
+    await h.round(feed, Q0 + 79);
+    expect(books.calls).toHaveLength(10);
+    expect(h.results[1].quotes).toBe(2);
+    expect(quoteRows(h.db).every((r) => r.status === "ok")).toBe(true);
+  });
+
+  it("两个钱包买同一个代币、同一轮晚到：只读一次，两行 post 是同一次读数", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const same = (n: number, wallet: number): Trade => ({
+      ...trade({ n, wallet, ts: Q0, usd: 50_000 }),
+      asset: "777",
+    });
+    await h.round([same(30, 80), same(31, 81)], Q0 + 70);
+    expect(h.sends()).toHaveLength(2);
+    expect(h.sends().every((c) => c.text.includes("现价 52¢"))).toBe(true);
+    expect(books.calls.map((c) => c.asset)).toEqual(["777"]);
+    const rows = quoteRows(h.db);
+    expect(rows).toHaveLength(2);
+    expect(rows[1].at).toBe(rows[0].at);
+  });
+});
+
+describe("P11 验收 5 · 保留率低于 0.5", () => {
+  it("消息带「已跑远」，合单照常入库，逐笔规则照常记账", async () => {
+    const books = fakeBooks(null, {
+      "982": {
+        asks: [{ price: 0.8, size: 100_000 }],
+        bids: [{ price: 0.78, size: 100_000 }],
+      },
+    });
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const feed = [trade({ n: 40, wallet: 82, ts: Q0, usd: 50_000 })];
+    await h.round(feed, Q0 + 70);
+    const text = h.sends()[0].text;
+    expect(text.split("\n\n")[1].split("\n")).toEqual([
+      "成交于 1 分钟前",
+      "现价 80¢ · 比其均价贵 30¢ · 回报保留 25% · 已跑远",
+      "现在跟 $100 → 若中净赚 $25 · 未计手续费",
+    ]);
+    expect(
+      h.db
+        .prepare("SELECT role, usd, fills FROM orders WHERE wallet = ?")
+        .all(fakeWallet(82)),
+    ).toEqual([{ role: "root", usd: 50_000, fills: 1 }]);
+    expect(
+      (h.db.prepare("SELECT COUNT(*) AS n FROM alerts").get() as { n: number })
+        .n,
+    ).toBe(1);
+    expect(quoteRows(h.db)[0]).toMatchObject({
+      kind: "post",
+      status: "ok",
+      best_ask: 0.8,
+      retention: expect.closeTo(0.25, 9),
+      stale: 1,
+    });
+  });
+});
+
+describe("P11 · 定稿和回复", () => {
+  it("案例 A：首发、加码回复不读；收单时定稿编辑之前读一次，带价格行（编辑不带「成交于」）", async () => {
+    const books = fakeBooks(null, {
+      [A_FEED[0].asset]: {
+        asks: [{ price: 0.59, size: 100_000 }],
+        bids: [{ price: 0.56, size: 100_000 }],
+      },
+    });
+    const h = harness(A0 - 10, { getBook: books.getBook });
+    await h.run(A_FEED, A0 - 10, A0 + 400);
+    const sends = h.sends();
+    expect(sends).toHaveLength(2);
+    expect(sends.some((c) => c.text.includes("现价"))).toBe(false);
+    const edits = h.edits();
+    const last = edits[edits.length - 1].text;
+    expect(last.split("\n")[2]).toBe("4 笔 · 42 秒 · 已收单");
+    expect(last).not.toContain("成交于");
+    expect(last).toContain(
+      "现价 59¢ · 比其均价贵 2¢ · 回报保留 92%\n现在跟 $100 → 若中净赚 $69 · 未计手续费",
+    );
+    // 进行中的编辑离末笔成交都不到 60 秒，不带价格行。
+    expect(edits.slice(0, -1).some((e) => e.text.includes("现价"))).toBe(false);
+    // 读了两次：首发之后的后台读数和定稿之前那一次。
+    expect(books.calls).toHaveLength(2);
+    expect(quoteRows(h.db).map((r) => [r.kind, r.status])).toEqual([
+      ["post", "ok"],
+      ["final", "ok"],
+    ]);
+    const final = quoteRows(h.db)[1];
+    expect(final.event_id).toBe(eventId(h.db, "final"));
+    expect(final.last_fill_ts).toBe(A0 + 42);
+    expect(final.vwap).toBeCloseTo(0.57, 9);
+  });
+
+  const W = 84;
+  const buyThenSell = (sellTs: number) => [
+    trade({ n: 50, wallet: W, ts: Q0, usd: 50_000 }),
+    trade({
+      n: 51,
+      wallet: W,
+      ts: sellTs,
+      usd: 34_200,
+      price: 0.6,
+      side: "SELL",
+    }),
+  ];
+
+  it("撤退回复离那笔卖出超过 60 秒：发之前读，按卖出均价比买一价；根消息的编辑用上这次读数", async () => {
+    const books = fakeBooks(null, {
+      [`9${W}`]: {
+        asks: [{ price: 0.57, size: 100_000 }],
+        bids: [{ price: 0.55, size: 100_000 }],
+      },
+    });
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    const feed = buyThenSell(Q0 + 300);
+    // 卖出那一笔晚到：+370 秒那一轮才看得到。
+    await h.run(feed.slice(0, 1), Q0 - 10, Q0 + 366);
+    await h.round(feed, Q0 + 370);
+    const reply = h.sends().find((c) => c.replyTo != null)!;
+    expect(reply.text.split("\n")[0]).toBe(
+      "🔴撤退 · 已卖出 <b>$34,200</b>，约占买入份额的 57%",
+    );
+    expect(reply.text.split("\n\n")[1].split("\n")).toEqual([
+      "成交于 1 分钟前",
+      "现价 55¢ · 比其卖出均价低 5¢",
+    ]);
+    const rootEdit = h.edits()[h.edits().length - 1].text;
+    expect(rootEdit).toContain("已卖出 57%");
+    expect(rootEdit).toContain("现价 57¢ · 比其均价贵 7¢ · 回报保留 75%");
+    expect(rootEdit).not.toContain("成交于");
+    // 首发之后后台一次，回复之前一次；根消息的编辑复用回复那一次。
+    expect(books.calls).toHaveLength(2);
+    const follow = quoteRows(h.db)[1];
+    expect(follow).toMatchObject({
+      kind: "follow",
+      status: "ok",
+      event_id: eventId(h.db, "exit"),
+      last_fill_ts: Q0 + 300,
+      best_bid: 0.55,
+      retention: null,
+      stale: 0,
+    });
+    expect(follow.vwap).toBeCloseTo(0.6, 9);
+  });
+
+  it("回复离成交不到 60 秒不读；进行中的编辑也不读，没有 30 秒内的读数就不带价格行", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook });
+    await h.run(buyThenSell(Q0 + 300), Q0 - 10, Q0 + 320);
+    const reply = h.sends().find((c) => c.replyTo != null)!;
+    expect(reply.text).not.toContain("现价");
+    const rootEdit = h.edits()[h.edits().length - 1].text;
+    expect(rootEdit).toContain("已卖出 57%");
+    expect(rootEdit).not.toContain("现价");
+    expect(books.calls).toHaveLength(1);
+    expect(quoteRows(h.db).map((r) => r.kind)).toEqual(["post"]);
+  });
+
+  it("后台读数一直轮不到（预算是 0）：5 分钟后放弃，记 expired；消息不受影响", async () => {
+    const books = fakeBooks(null);
+    const h = harness(Q0 - 10, { getBook: books.getBook, quoteReads: 0 });
+    const feed = [trade({ n: 60, wallet: 85, ts: Q0, usd: 50_000 })];
+    await h.run(feed, Q0 - 10, Q0 + 200);
+    expect(quoteRows(h.db).map((r) => r.status)).toEqual(["pending"]);
+    await h.run(feed, Q0 + 204, Q0 + 320);
+    expect(quoteRows(h.db).map((r) => r.status)).toEqual(["expired"]);
+    expect(books.calls).toHaveLength(0);
+    expect(h.sends()).toHaveLength(1);
   });
 });

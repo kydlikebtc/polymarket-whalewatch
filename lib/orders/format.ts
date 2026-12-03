@@ -9,6 +9,7 @@ import {
   linksLine,
   WHALE_TIER_USD,
   type BuyReturn,
+  type MarketFees,
   type SmartTagLabel,
   type WalletRecordLabel,
 } from "../alert";
@@ -16,6 +17,7 @@ import type { TradeMarketContext } from "../gamma";
 import { gamePhaseLine } from "../gamePhase";
 import { cents, durText, esc, usd } from "../tgFormat";
 import type { Trade } from "../types";
+import { quoteLines, type QuoteFigures } from "./quotes";
 
 // 合单消息的文案（拆单聚合 S11，规格见设计文档「文案规格」）。纯函数：数据由调用方取好
 // （lib/orders/view.ts），这里只排版。
@@ -30,7 +32,10 @@ import type { Trade } from "../types";
 //
 //   资质段（聪明钱标签、📐 战绩行、🆕 新钱包行）
 //
-//   成交于 3 分钟前（只在发送时、离末笔成交超过 60 秒才有）
+//   现价段（S13，离末笔成交超过 60 秒才有；价格行见 ./quotes.ts）：
+//   成交于 3 分钟前（只在发送时有，编辑不带）
+//   现价 59¢ · 比其均价贵 2¢ · 回报保留 92%
+//   现在跟 $100 → 若中净赚 $69
 //
 //   语境段（赛前赛中、占 24h 量按链的累计算、流动性、距结算）
 //
@@ -59,6 +64,8 @@ import type { Trade } from "../types";
 //
 // 加号后面是读者上次收到通知以来新增的金额，均价和回报行按链的累计算；卖出链的加码写「🔴继续卖出」，
 // 没有回报行。卖出份额到九成写「🔴清仓」，超过买入份额（钱包在链开始前就有持仓）写「已全部卖出」。
+// 回复离末笔成交超过 60 秒、又读到了盘口时，链接段前面多一段现价（「成交于 N 前」加价格行，加码按
+// 这一刻的均价比，撤退、清仓和继续卖出按卖出均价比买一价）；没读到就没有这一段。
 
 /** 市场标题超过这么多字符时截断（根消息控制在 1,200 字符以内）。 */
 export const ORDER_TITLE_MAX = 120;
@@ -152,6 +159,12 @@ export interface OrderMessageExtras {
   ret?: BuyReturn | null;
   /** 发送时刻减末笔成交时间；只在发送时给，编辑时不给（编辑不提醒读者，这一行会过时）。 */
   lagSec?: number;
+  /** 现价段的价格行（S13）；没给、没读到，或者市场已经关了，就没有价格行。 */
+  quote?: QuoteFigures | null;
+  /** 市场的手续费（「现在跟 $100」用）；null 是市场资料没查到。 */
+  fees?: MarketFees | null;
+  /** 市场已经关了（已结算或停止交易）：不写现价段。 */
+  marketClosed?: boolean;
   publicUrl?: string;
   /** 逐笔规则的门槛，全小单那句「每笔都低于 $10,000」用。 */
   minUsd: number;
@@ -261,6 +274,23 @@ export function orderStateLine(
   return parts.join(" · ");
 }
 
+/** 现价段的价格行：市场已经关了、没读到的都是空的。 */
+const priceLines = (
+  x: Pick<OrderMessageExtras, "quote" | "marketClosed">,
+): string[] => (x.marketClosed ? [] : quoteLines(x.quote));
+
+/**
+ * 回复的现价段：读到了才有，「成交于 N 前」在最前面（回复都是发送，lagSec 由调用方给）。
+ */
+function replyPriceBlock(
+  x: Pick<OrderMessageExtras, "quote" | "marketClosed" | "lagSec">,
+): string | null {
+  const lines = priceLines(x);
+  if (lines.length === 0) return null;
+  const lag = x.lagSec == null ? null : formatLagLine(x.lagSec);
+  return [...(lag ? [lag] : []), ...lines].join("\n");
+}
+
 /** 一条链的根消息（Telegram HTML）。 */
 export function formatOrderRoot(
   v: OrderChainView,
@@ -278,6 +308,7 @@ export function formatOrderRoot(
       walletRecord: x.walletRecord,
       walletAgeDays: x.walletAgeDays,
       burstNote: sold ?? undefined,
+      quoteLines: priceLines(x),
     });
   }
 
@@ -321,9 +352,10 @@ export function formatOrderRoot(
   if (newWallet) cred.push(newWallet);
   if (cred.length > 0) blocks.push(cred.join("\n"));
 
-  // 现价段的位置：这一版只有「成交于 N 前」。
+  // 现价段：「成交于 N 前」（只在发送时）和价格行（S13）。
   const lagLine = x.lagSec == null ? null : formatLagLine(x.lagSec);
-  if (lagLine) blocks.push(lagLine);
+  const price = [...(lagLine ? [lagLine] : []), ...priceLines(x)];
+  if (price.length > 0) blocks.push(price.join("\n"));
 
   const context: string[] = [];
   const phaseLine = gamePhaseLine(x.ctx?.gamePhase, v.first.ts);
@@ -365,8 +397,10 @@ export function formatOrderAdd(
     `${e.orders > 1 ? `第 ${e.orders} 次出手` : `${e.fills} 笔`} · 距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`,
   ];
   if (x.ret && !sell) head.push(formatReturnLine(x.ret));
+  const price = replyPriceBlock(x);
   return [
     head.join("\n"),
+    ...(price ? [price] : []),
     linksLine(firstFillTrade(v), x.publicUrl, false),
   ].join("\n\n");
 }
@@ -391,11 +425,14 @@ export function exitHeadText(
   };
 }
 
-/** 「撤退」「清仓」回复（Telegram HTML）。 */
+/** 「撤退」「清仓」回复（Telegram HTML）；现价段按卖出均价比买一价。 */
 export function formatOrderExit(
   v: OrderChainView,
   e: OrderExitSnapshot,
-  x: Pick<OrderMessageExtras, "publicUrl">,
+  x: Pick<
+    OrderMessageExtras,
+    "publicUrl" | "quote" | "marketClosed" | "lagSec"
+  >,
 ): string {
   const h = exitHeadText(e, usd);
   const amount = h.amount.replace(/\$[\d,.]+$/, (m) => `<b>${m}</b>`);
@@ -408,8 +445,10 @@ export function formatOrderExit(
     `<b>${esc(clip(v.title, ORDER_TITLE_MAX))}</b> · ${esc(v.outcome)}${avgs ? ` ${avgs}` : ""}`,
     `距首次提醒 ${sinceFirstText(e.sinceFirstSec)}`,
   ];
+  const price = replyPriceBlock(x);
   return [
     head.join("\n"),
+    ...(price ? [price] : []),
     linksLine(firstFillTrade(v), x.publicUrl, false),
   ].join("\n\n");
 }

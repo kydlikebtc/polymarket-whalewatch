@@ -283,6 +283,9 @@ function assembleExtras(
     walletAgeDays: got.walletAgeDays,
     ctx,
     ret: v.side === "SELL" ? null : buyReturn(v.fillList, meta),
+    // 现价段（S13）：「现在跟 $100」的手续费，和市场关了就不写现价段。
+    fees: meta ?? null,
+    marketClosed: meta?.closed === true,
     lagSec: opts.lagSec,
     publicUrl: opts.publicUrl,
     minUsd: opts.minUsd,

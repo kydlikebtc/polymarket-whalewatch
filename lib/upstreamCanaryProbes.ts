@@ -57,7 +57,7 @@ import {
   type TopMarketsRead,
 } from "./marketSnapshot";
 import { fetchOiValue } from "./oiSnapshot";
-import { fetchAskBook } from "./orderBook";
+import { fetchAskBook, fetchBook } from "./orderBook";
 import { getLargeTrades, tradesPageUrl } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
 import {
@@ -2074,10 +2074,22 @@ const clobMinuteHistoryProbe: Probe = {
   },
 };
 
+// 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
+function rawSideOrder(levels: unknown): string {
+  if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
+  const p = levels.map((l) => Number((l as { price?: unknown })?.price));
+  if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return "价格读不出";
+  return p[0] < p[1]
+    ? `由低到高(${p[0]}、${p[1]}…)`
+    : p[0] > p[1]
+      ? `由高到低(${p[0]}、${p[1]}…)`
+      : `前两档同价(${p[0]})`;
+}
+
 const clobBookProbe: Probe = {
   id: "clob-book",
   group: "clob",
-  label: "GET /book · 盘口",
+  label: "GET /book · 盘口(卖盘给纸面跟单,两边给合单推送的现价段)",
   needs: ["updownToken"],
   async run(c) {
     const book = await fetchAskBook(c.fx.updownToken!);
@@ -2090,6 +2102,38 @@ const clobBookProbe: Probe = {
       c.warn("book_empty", "当前涨跌盘的卖盘是空的");
     } else {
       c.info(`卖盘 ${book.asks.length} 档,最优 ${book.asks[0].price}`);
+    }
+    // 合单推送的现价段(拆单聚合 S13)读两边:fetchBook 解析后买盘降序、卖盘升序,最优在前。
+    // 原始顺序记下来(解析层无条件重排,不靠它;夹具照它写)。
+    const raw = c.firstRow("/book");
+    if (raw) {
+      c.info(
+        `原始顺序:买盘${rawSideOrder(raw.bids)},卖盘${rawSideOrder(raw.asks)}`,
+      );
+    }
+    const both = await fetchBook(c.fx.updownToken!);
+    if (both == null) {
+      if (c.exchanges.some((e) => e.status === 200)) {
+        c.fail(
+          "book_sides_shape",
+          "/book 的 bids 或 asks 不是数组:合单推送的现价段会读不出",
+        );
+      }
+      return;
+    }
+    const bid = both.bids[0]?.price ?? null;
+    const ask = both.asks[0]?.price ?? null;
+    if (bid == null || ask == null) {
+      c.warn(
+        "book_side_empty",
+        `当前涨跌盘有一边是空的(买盘 ${both.bids.length} 档,卖盘 ${both.asks.length} 档)`,
+      );
+    } else if (bid >= ask) {
+      c.warn("book_crossed", `买一 ${bid} 不低于卖一 ${ask}:盘口交叉`);
+    } else {
+      c.info(
+        `两边:买盘 ${both.bids.length} 档、买一 ${bid},卖盘 ${both.asks.length} 档、卖一 ${ask}`,
+      );
     }
   },
 };

@@ -6,8 +6,8 @@ import { DEFAULT_TIERS_USD } from "./tiers";
 // 因为这一行坏了而停。
 //
 // 引擎用到 enabled、push、gapSec、maxSpanSec、floorUsd、trackHours、tiers 和 smallOnlyPush；状态卡的
-// 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec。
-// quoteAfterSec、staleRetention、rereadOnFire 先按规格的默认值存着，由之后的改动接上。
+// 通知覆盖率按 tiers、followMinGapSec、smallOnlyPush 重放；合单推送（S11）用 editMinGapSec，它的
+// 现价段（S13）用 quoteAfterSec 和 staleRetention。rereadOnFire 先按规格的默认值存着，由 S15 接上。
 
 export const ORDER_ENGINE_KEY = "order_engine";
 

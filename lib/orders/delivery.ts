@@ -1,7 +1,9 @@
+import type { MarketFees } from "../alert";
 import { MAX_PUSHES_PER_CYCLE, SEND_MIN_GAP_MS } from "../alertEngine";
 import type { DB } from "../db";
 import { isPermanentSendError } from "../telegram";
 import type { OrderMessageRef, OrderReplyRef, OrderSender } from "../tgTargets";
+import { DEFAULT_ORDER_ENGINE } from "./config";
 import { lastNotifyBeforeOf } from "./follow";
 import {
   formatOrderAdd,
@@ -13,6 +15,22 @@ import {
   type OrderChainView,
   type OrderMessageExtras,
 } from "./format";
+import {
+  completeQuote,
+  OrderQuoteReader,
+  QUOTE_BACKGROUND_WAIT_MS,
+  QUOTE_GIVE_UP_SEC,
+  QUOTE_WAIT_MS,
+  queueQuote,
+  quoteFigures,
+  recordQuote,
+  takePendingQuotes,
+  type BookReader,
+  type BookReading,
+  type PendingQuote,
+  type QuoteFigures,
+  type QuoteRef,
+} from "./quotes";
 import { tierOf } from "./tiers";
 import {
   chainFills,
@@ -47,6 +65,14 @@ import {
 // 一个这样的目标都没有时和 Telegram 整体没配置一样，这一轮什么都不做，事件留着：之后有了目标，
 // 链上末笔还在 30 分钟内的首发照发，更早的不再发，定稿同样 30 分钟后放弃。
 //
+// 现价段（S13，./quotes.ts）：发送、定稿编辑、回复的那一刻离末笔成交超过 quoteAfterSec（60 秒）时，
+// 消息里多一段现价（成交于 N 前、现价比均价贵多少、回报保留率、现在跟 $100）。首发和回复在发之前
+// 读盘口（最多等 1.5 秒，超时照发、不带价格行），定稿在编辑之前读（这一轮的预算用完了就留到下一
+// 轮，收单 5 分钟后不再等），进行中的编辑不读、30 秒内读过的才用上。每条发出去的首发都在
+// order_quotes 留一行 post 读数：发之前读了的就记那一次，没读的排着，这一轮最后用剩下的预算在后台
+// 补读，5 分钟没轮到的放弃。每轮最多读 8 次，同一个代币 30 秒内复用同一次读数。没给 getBook 时不读、
+// 不记，消息和改动前一样。
+//
 // 限速：发送、编辑、汇总共用一个限速器，任意两次调用至少隔 3.2 秒（同 SEND_MIN_GAP_MS），
 // 状态跨轮保留。一次调用是一个动作：发给全部目标、或者改全部目标里的同一条，和逐笔路径一样
 // 逐个目标紧接着发。编辑不带「成交于」那一行（编辑不提醒读者，这一行会过时）；消息正文按
@@ -75,6 +101,17 @@ export interface OrderDeliveryDeps extends Omit<OrderRenderDeps, "db"> {
   /** 毫秒时钟（限速和「成交于」用），默认 Date.now。 */
   clockMs?: () => number;
   budgets?: Partial<OrderDeliveryBudgets>;
+  /**
+   * 读一个代币的两边的簿（现价段，S13；worker 传 lib/orderBook.ts 的 fetchBook）。没给就不读：消息
+   * 里没有价格行，也不记 order_quotes。
+   */
+  getBook?: BookReader;
+  /** 发送、定稿、回复之前最多等盘口多久（毫秒），默认 QUOTE_WAIT_MS（1.5 秒）。 */
+  quoteWaitMs?: number;
+  /** 后台补读最多等多久（毫秒），默认 QUOTE_BACKGROUND_WAIT_MS。 */
+  quoteBackgroundWaitMs?: number;
+  /** 每轮最多读几次盘口，默认 QUOTE_READS_PER_ROUND（8）。 */
+  quoteReads?: number;
 }
 
 export interface OrderDeliveryBudgets {
@@ -90,6 +127,10 @@ export interface OrderDeliveryInput {
   minUsd: number;
   /** 同一条消息两次编辑至少隔多少秒（合单配置的 editMinGapSec）。 */
   editMinGapSec: number;
+  /** 离末笔成交超过多少秒的发送、编辑带现价段（合单配置的 quoteAfterSec），默认 60。 */
+  quoteAfterSec?: number;
+  /** 回报保留率低于它标「已跑远」（合单配置的 staleRetention），默认 0.5。 */
+  staleRetention?: number;
 }
 
 export interface OrderDeliveryResult {
@@ -111,6 +152,8 @@ export interface OrderDeliveryResult {
   edits: number;
   /** 这一轮调了几次 Telegram（发送、编辑、汇总）。 */
   calls: number;
+  /** 这一轮读了几次盘口（复用的不算）。 */
+  quotes: number;
   /** 首发或回复瞬时失败、这一轮提前停下时的错误。 */
   error?: unknown;
 }
@@ -125,11 +168,13 @@ const emptyResult = (): OrderDeliveryResult => ({
   finals: 0,
   edits: 0,
   calls: 0,
+  quotes: 0,
 });
 
 interface EventRow {
   id: number;
   root_id: number;
+  order_id: number;
   kind: string;
   usd: number;
   known_before: number | null;
@@ -153,6 +198,10 @@ function parsePayload(text: string): Record<string, unknown> {
 const num = (v: unknown, fallback = 0): number =>
   typeof v === "number" && Number.isFinite(v) ? v : fallback;
 
+/** 链的均价（现价段和它比）；份额是 0 时退回首笔的价格。 */
+const chainVwap = (v: OrderChainView): number =>
+  v.shares > 0 ? v.usd / v.shares : v.first.price;
+
 interface MessageRow extends OrderMessageRef {
   renderedRev: number;
   renderedHash: string | null;
@@ -168,6 +217,10 @@ export class OrderDelivery {
   private readonly budgets: OrderDeliveryBudgets;
   /** 上一次调用结束的时刻（毫秒）；跨轮保留。 */
   private lastCallAtMs: number | null = null;
+  /** 盘口读取（预算、30 秒复用）；没给 getBook 是 null。缓存跨轮保留。 */
+  private readonly quotes: OrderQuoteReader | null;
+  private readonly quoteWaitMs: number;
+  private readonly quoteBackgroundWaitMs: number;
 
   constructor(private readonly deps: OrderDeliveryDeps) {
     this.db = deps.db;
@@ -180,6 +233,12 @@ export class OrderDelivery {
       finals: deps.budgets?.finals ?? ORDER_FINAL_EDITS_PER_ROUND,
       edits: deps.budgets?.edits ?? ORDER_LIVE_EDITS_PER_ROUND,
     };
+    this.quotes = deps.getBook
+      ? new OrderQuoteReader(deps.getBook, { readsPerRound: deps.quoteReads })
+      : null;
+    this.quoteWaitMs = deps.quoteWaitMs ?? QUOTE_WAIT_MS;
+    this.quoteBackgroundWaitMs =
+      deps.quoteBackgroundWaitMs ?? QUOTE_BACKGROUND_WAIT_MS;
   }
 
   /** 一轮投递。没有正式模式的事件时只是几次带索引的查询。 */
@@ -193,11 +252,45 @@ export class OrderDelivery {
       input.nowSec + Math.max(0, Math.floor((this.clock() - started) / 1000));
     const active: ReadonlySet<string> = new Set(sender.activeKeys());
     if (active.size === 0) return out;
+    this.quotes?.beginRound(input.nowSec);
     const stopped = await this.sends(sender, input, sendNowSec, out);
-    if (stopped) return out;
-    const pendingFinals = await this.finals(sender, active, input, out);
-    await this.liveEdits(sender, active, input, pendingFinals, out);
+    if (!stopped) {
+      const pendingFinals = await this.finals(sender, active, input, out);
+      await this.liveEdits(sender, active, input, pendingFinals, out);
+      await this.backgroundQuotes(input, sendNowSec);
+    }
+    out.quotes = this.quotes?.reads ?? 0;
     return out;
+  }
+
+  // 离末笔成交超过 quoteAfterSec：这次发送或编辑要带现价段。
+  private wantsQuote(
+    input: OrderDeliveryInput,
+    atSec: number,
+    lastFillTs: number,
+  ): boolean {
+    return (
+      this.quotes != null &&
+      atSec - lastFillTs >
+        (input.quoteAfterSec ?? DEFAULT_ORDER_ENGINE.quoteAfterSec)
+    );
+  }
+
+  private figures(
+    read: BookReading,
+    side: "BUY" | "SELL",
+    vwap: number,
+    fees: MarketFees | null | undefined,
+    input: OrderDeliveryInput,
+  ): QuoteFigures {
+    return quoteFigures({
+      reading: read,
+      side,
+      vwap,
+      fees,
+      staleRetention:
+        input.staleRetention ?? DEFAULT_ORDER_ENGINE.staleRetention,
+    });
   }
 
   // 限速器：离上一次调用结束不到 minGapMs 就先等；调用结束（成功或失败）记下时刻。
@@ -303,6 +396,7 @@ export class OrderDelivery {
     msgs: readonly MessageRow[],
     input: OrderDeliveryInput,
     out: OrderDeliveryResult,
+    read: BookReading | null = null,
   ): Promise<{ called: boolean; transient: boolean }> {
     const behind = msgs.filter((m) => m.renderedRev < v.rev);
     if (behind.length === 0) return { called: false, transient: false };
@@ -316,7 +410,11 @@ export class OrderDelivery {
       );
       return { called: false, transient: false };
     }
-    const html = formatOrderRoot(v, await this.extras(v, input));
+    const x = await this.extras(v, input);
+    const quote = read
+      ? this.figures(read, v.side, chainVwap(v), x.fees, input)
+      : null;
+    const html = formatOrderRoot(v, { ...x, quote });
     const hash = renderedHash(html);
     const same = behind.filter((m) => m.renderedHash === hash);
     this.markRendered(
@@ -405,7 +503,7 @@ export class OrderDelivery {
   ): Promise<boolean> {
     const rows = this.db
       .prepare(
-        `SELECT id, root_id, kind, usd, known_before, payload, created_at FROM order_events
+        `SELECT id, root_id, order_id, kind, usd, known_before, payload, created_at FROM order_events
           WHERE mode = 'live' AND push_state = '' AND kind IN ('open', 'flip', 'add', 'exit')
           ORDER BY id`,
       )
@@ -423,7 +521,7 @@ export class OrderDelivery {
             folded,
             budget,
           )
-        : await this.sendReply(sender, e, input, out, budget);
+        : await this.sendReply(sender, e, input, sendNowSec, out, budget);
       if (stop) return true;
     }
     if (folded.length > 0) {
@@ -484,17 +582,33 @@ export class OrderDelivery {
       ? this.replyRefs(flipOf)
       : undefined;
     try {
-      // 资质和语境先查（钱包年龄最多等 1.5 秒，和限速的等待叠在一起），发送那一刻才定「成交于」。
+      // 资质和语境先查（钱包年龄最多等 1.5 秒，和限速的等待叠在一起），发送那一刻才定「成交于」和
+      // 要不要现价段：离末笔成交超过 quoteAfterSec 就先读盘口（最多等 1.5 秒，30 秒内读过的复用）。
       const x = await this.extras(v, input);
-      const editForm = formatOrderRoot(v, x);
-      const posted = await this.call(out, () =>
-        this.post(
+      const vwap = chainVwap(v);
+      const got: { read: BookReading | null } = { read: null };
+      const quoteOf = () =>
+        got.read ? this.figures(got.read, v.side, vwap, x.fees, input) : null;
+      const posted = await this.call(out, async () => {
+        if (this.quotes && this.wantsQuote(input, sendNowSec(), v.lastTs)) {
+          got.read = await this.quotes.read(
+            v.asset,
+            sendNowSec(),
+            this.quoteWaitMs,
+          );
+        }
+        return this.post(
           sender,
-          formatOrderRoot(v, { ...x, lagSec: sendNowSec() - v.lastTs }),
+          formatOrderRoot(v, {
+            ...x,
+            quote: quoteOf(),
+            lagSec: sendNowSec() - v.lastTs,
+          }),
           replyTo,
-        ),
-      );
-      const hash = renderedHash(editForm);
+        );
+      });
+      const quote = quoteOf();
+      const hash = renderedHash(formatOrderRoot(v, { ...x, quote }));
       this.db.transaction(() => {
         this.register(e, posted, "root", v.rev, hash, input.nowSec);
         this.db
@@ -508,6 +622,20 @@ export class OrderDelivery {
             "UPDATE order_chains SET known_usd = ?, known_tier = ?, last_notify_at = ? WHERE root_id = ?",
           )
           .run(v.usd, tierOf(v.usd), input.nowSec, e.root_id);
+        // 每条发出去的首发留一行 post 读数：发之前读了的记那一次；没读的（离成交不到 quoteAfterSec，
+        // 或者这一轮的预算用完了）排着，等后台补读。
+        if (this.quotes) {
+          const ref: QuoteRef = {
+            rootId: e.root_id,
+            orderId: e.order_id,
+            eventId: e.id,
+            kind: "post",
+            lastFillTs: v.lastTs,
+            vwap,
+          };
+          if (got.read && quote) recordQuote(this.db, ref, got.read, quote);
+          else queueQuote(this.db, ref, input.nowSec);
+        }
       })();
       out.sent++;
       return false;
@@ -542,6 +670,7 @@ export class OrderDelivery {
     sender: OrderSender,
     row: EventRow,
     input: OrderDeliveryInput,
+    sendNowSec: () => number,
     out: OrderDeliveryResult,
     budget: { used: number },
   ): Promise<boolean> {
@@ -612,23 +741,61 @@ export class OrderDelivery {
     // 抢到之后再读一次：引擎可能刚把这条加码原地换成了新的累计。
     const e = this.db
       .prepare(
-        "SELECT id, root_id, kind, usd, known_before, payload, created_at FROM order_events WHERE id = ?",
+        "SELECT id, root_id, order_id, kind, usd, known_before, payload, created_at FROM order_events WHERE id = ?",
       )
       .get(row.id) as EventRow;
     try {
-      const html = await this.renderReply(v, e, input);
-      const posted = await this.call(out, () =>
-        this.post(sender, html, this.replyRefs(e.root_id)),
-      );
+      // 现价段：发送那一刻离引起它的那笔成交超过 quoteAfterSec 才读盘口，读到了才写。
+      const got: {
+        read: BookReading | null;
+        reply: {
+          html: string;
+          quote: QuoteFigures | null;
+          vwap: number;
+        } | null;
+      } = { read: null, reply: null };
+      const posted = await this.call(out, async () => {
+        if (this.quotes && this.wantsQuote(input, sendNowSec(), lastFillTs)) {
+          got.read = await this.quotes.read(
+            v.asset,
+            sendNowSec(),
+            this.quoteWaitMs,
+          );
+        }
+        got.reply = await this.renderReply(
+          v,
+          e,
+          input,
+          got.read,
+          sendNowSec() - lastFillTs,
+        );
+        return this.post(sender, got.reply.html, this.replyRefs(e.root_id));
+      });
+      const reply = got.reply!;
       this.db.transaction(() => {
         this.register(
           e,
           posted,
           "reply",
           v.rev,
-          renderedHash(html),
+          renderedHash(reply.html),
           input.nowSec,
         );
+        if (got.read && reply.quote) {
+          recordQuote(
+            this.db,
+            {
+              rootId: e.root_id,
+              orderId: e.order_id,
+              eventId: e.id,
+              kind: "follow",
+              lastFillTs,
+              vwap: reply.vwap,
+            },
+            got.read,
+            reply.quote,
+          );
+        }
         this.db
           .prepare(
             "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",
@@ -698,26 +865,34 @@ export class OrderDelivery {
   }
 
   // 回复的正文：事件那一刻的快照。加码的回报行按引擎在那一刻看到的成交算（不调上游以外的东西）。
+  // read 是发之前读到的盘口（没读是 null）：加码按这一刻的均价比（卖出链比买一价），撤退、清仓按
+  // 卖出均价比买一价。
   private async renderReply(
     v: OrderChainView,
     e: EventRow,
     input: OrderDeliveryInput,
-  ): Promise<string> {
+    read: BookReading | null,
+    lagSec: number,
+  ): Promise<{ html: string; quote: QuoteFigures | null; vwap: number }> {
     const p = parsePayload(e.payload);
     const { publicUrl } = this.deps;
     if (e.kind === "exit") {
-      return formatOrderExit(
-        v,
-        {
-          level: num(p.level),
-          exitUsd: num(p.exitUsd),
-          exitShares: num(p.exitShares),
-          shares: num(p.shares),
-          usd: num(p.usd, e.usd),
-          sinceFirstSec: num(p.sinceFirstSec),
-        },
-        { publicUrl },
-      );
+      const snap = {
+        level: num(p.level),
+        exitUsd: num(p.exitUsd),
+        exitShares: num(p.exitShares),
+        shares: num(p.shares),
+        usd: num(p.usd, e.usd),
+        sinceFirstSec: num(p.sinceFirstSec),
+      };
+      const vwap = snap.exitShares > 0 ? snap.exitUsd / snap.exitShares : 0;
+      const quote =
+        read && vwap > 0 ? this.figures(read, "SELL", vwap, null, input) : null;
+      return {
+        html: formatOrderExit(v, snap, { publicUrl, quote, lagSec }),
+        quote,
+        vwap,
+      };
     }
     const asOf: OrderChainView = {
       ...v,
@@ -733,18 +908,25 @@ export class OrderDelivery {
       asOf,
       { nowSec: input.nowSec, minUsd: input.minUsd },
     );
-    return formatOrderAdd(
-      v,
-      {
-        usd: e.usd,
-        knownBefore: e.known_before ?? num(p.knownBefore),
-        shares: num(p.shares),
-        orders: num(p.orders, 1),
-        fills: num(p.fills, 1),
-        sinceFirstSec: num(p.sinceFirstSec),
-      },
-      x,
-    );
+    const shares = num(p.shares);
+    const vwap = shares > 0 ? e.usd / shares : chainVwap(v);
+    const quote = read ? this.figures(read, v.side, vwap, x.fees, input) : null;
+    return {
+      html: formatOrderAdd(
+        v,
+        {
+          usd: e.usd,
+          knownBefore: e.known_before ?? num(p.knownBefore),
+          shares,
+          orders: num(p.orders, 1),
+          fills: num(p.fills, 1),
+          sinceFirstSec: num(p.sinceFirstSec),
+        },
+        { ...x, quote, lagSec },
+      ),
+      quote,
+      vwap,
+    };
   }
 
   // 2. 定稿编辑。返回还留着没做的定稿属于哪些链（进行中的编辑不碰它们）。
@@ -756,7 +938,7 @@ export class OrderDelivery {
   ): Promise<Set<number>> {
     const rows = this.db
       .prepare(
-        `SELECT id, root_id, created_at FROM order_events
+        `SELECT id, root_id, order_id, created_at FROM order_events
           WHERE mode = 'live' AND push_state = '' AND kind = 'final'
           ORDER BY id`,
       )
@@ -804,8 +986,40 @@ export class OrderDelivery {
         pending.add(rootId);
         continue;
       }
+      // 现价段：收单时离末笔成交超过 quoteAfterSec，定稿编辑之前读一次盘口。这一轮的预算用完了就
+      // 留到下一轮，收单 5 分钟后不再等，照常改（不带价格行）。
+      let read: BookReading | null = null;
+      if (
+        this.quotes &&
+        behind &&
+        !isStaticRoot(v) &&
+        this.wantsQuote(input, input.nowSec, v.lastTs)
+      ) {
+        read = await this.quotes.read(v.asset, input.nowSec, this.quoteWaitMs);
+        if (!read && input.nowSec - latest < QUOTE_GIVE_UP_SEC) {
+          pending.add(rootId);
+          continue;
+        }
+      }
       try {
-        const r = await this.renderEdit(sender, v, msgs, input, out);
+        const r = await this.renderEdit(sender, v, msgs, input, out, read);
+        if (read) {
+          const last = events.reduce((a, b) => (b.id > a.id ? b : a));
+          const vwap = chainVwap(v);
+          recordQuote(
+            this.db,
+            {
+              rootId,
+              orderId: last.order_id,
+              eventId: last.id,
+              kind: "final",
+              lastFillTs: v.lastTs,
+              vwap,
+            },
+            read,
+            this.figures(read, v.side, vwap, null, input),
+          );
+        }
         if (r.called) used++;
         if (r.transient) {
           pending.add(rootId);
@@ -860,8 +1074,13 @@ export class OrderDelivery {
         (m) => m.renderedRev < v.rev && m.lastAt <= input.nowSec - gapSec,
       );
       if (msgs.length === 0) continue;
+      // 进行中的编辑不读盘口：离末笔成交超过 quoteAfterSec 时，30 秒内读过的才用上。
+      const read =
+        this.quotes && this.wantsQuote(input, input.nowSec, v.lastTs)
+          ? this.quotes.cached(v.asset, input.nowSec)
+          : null;
       try {
-        const r = await this.renderEdit(sender, v, msgs, input, out);
+        const r = await this.renderEdit(sender, v, msgs, input, out, read);
         if (r.called) {
           used++;
           out.edits++;
@@ -870,5 +1089,46 @@ export class OrderDelivery {
         console.error(`[orders] edit failed for chain #${rootId}:`, err);
       }
     }
+  }
+
+  // 4. 后台读数（S13）：发出去的首发排着的 post 读数，用这一轮剩下的预算补上（同一个代币一次），
+  // 轮不到的留到下一轮；排了 5 分钟还没读的放弃（expired）。几个代币一起读，最多等 5 秒。
+  private async backgroundQuotes(
+    input: OrderDeliveryInput,
+    nowSec: () => number,
+  ): Promise<void> {
+    const quotes = this.quotes;
+    if (!quotes) return;
+    const { pending, expired } = takePendingQuotes(this.db, input.nowSec);
+    if (expired > 0) {
+      console.warn(
+        `[orders] ${expired} post quote(s) given up: no read within ${QUOTE_GIVE_UP_SEC}s`,
+      );
+    }
+    if (pending.length === 0) return;
+    const byAsset = new Map<string, PendingQuote[]>();
+    for (const q of pending) {
+      const list = byAsset.get(q.asset);
+      if (list) list.push(q);
+      else byAsset.set(q.asset, [q]);
+    }
+    await Promise.all(
+      [...byAsset].map(async ([asset, rows]) => {
+        const read = await quotes.read(
+          asset,
+          nowSec(),
+          this.quoteBackgroundWaitMs,
+        );
+        if (!read) return;
+        for (const q of rows) {
+          completeQuote(
+            this.db,
+            q.id,
+            read,
+            this.figures(read, q.side, q.vwap ?? 0, null, input),
+          );
+        }
+      }),
+    );
   }
 }

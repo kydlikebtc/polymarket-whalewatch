@@ -25,6 +25,7 @@ import {
   type OrderChainView,
   type OrderMessageExtras,
 } from "./format";
+import { quoteFigures, type BookReading } from "./quotes";
 
 // 合单消息的文案（拆单聚合 S11，「文案规格」）。案例 A 的数字取自夹具：同一秒的两笔
 // 18,090.09 + 241,441.19 份（$147,933），之后 22,900.21 和 172,492.67 份，四笔都是 57¢，
@@ -533,5 +534,157 @@ describe("formatOrderRoot · 跟进", () => {
         ret: buyReturn(single.fillList, NO_FEES),
       }),
     );
+  });
+});
+
+describe("现价段（S13）", () => {
+  const book = (
+    asks: { price: number; size: number }[],
+    bids: { price: number; size: number }[] = [],
+    status: BookReading["status"] = "ok",
+  ): BookReading => ({ asset: "61872865", at: T0, status, asks, bids });
+  const QUOTE = quoteFigures({
+    reading: book(
+      [{ price: 0.59, size: 10_000 }],
+      [{ price: 0.56, size: 10_000 }],
+    ),
+    side: "BUY",
+    vwap: 0.57,
+    fees: NO_FEES,
+    staleRetention: 0.5,
+  });
+  const PRICE = [
+    "现价 59¢ · 比其均价贵 2¢ · 回报保留 92%",
+    "现在跟 $100 → 若中净赚 $69",
+  ];
+
+  it("根消息：资质段和语境段之间，「成交于」在最前面；编辑不带「成交于」，价格行照写", () => {
+    const v = view({ fillList: FINAL_FILLS, open: false, lastTs: T0 + 42 });
+    const sent = formatOrderRoot(v, extras(v, { lagSec: 185, quote: QUOTE }));
+    const blocks = sent.split(BLOCK);
+    expect(blocks[2].split(NL)).toEqual(["成交于 3 分钟前", ...PRICE]);
+    expect(blocks[3]).toBe("占24h量 18% · 流动性 $229K · 距结算 5h");
+    const edit = formatOrderRoot(v, extras(v, { quote: QUOTE })).split(BLOCK);
+    expect(edit[2].split(NL)).toEqual(PRICE);
+  });
+
+  it("单笔：逐笔提醒的样子，价格行跟在「成交于」后面；没有现价段时和逐笔提醒逐字相同", () => {
+    const v = view({ fillList: [fill(241_441.19)] });
+    const x = extras(v, { lagSec: 120, quote: QUOTE });
+    const html = formatOrderRoot(v, x);
+    expect(html).toBe(
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        ret: x.ret,
+        lagSec: x.lagSec,
+        walletRecord: x.walletRecord,
+        quoteLines: PRICE,
+      }),
+    );
+    expect(html.split(BLOCK)[2].split(NL)).toEqual([
+      "成交于 2 分钟前",
+      ...PRICE,
+    ]);
+    // 逐笔路径不传价格行：和改动前一样。
+    expect(
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        ret: x.ret,
+        lagSec: 120,
+        walletRecord: x.walletRecord,
+        quoteLines: [],
+      }),
+    ).toBe(
+      formatLargeTradeAlert(firstFillTrade(v), x.smart, x.ctx, {
+        ret: x.ret,
+        lagSec: 120,
+        walletRecord: x.walletRecord,
+      }),
+    );
+  });
+
+  it("市场已经关了、或者读数失败：没有价格行（「成交于」照旧）", () => {
+    const v = view({ fillList: FINAL_FILLS });
+    const closed = formatOrderRoot(
+      v,
+      extras(v, { lagSec: 185, quote: QUOTE, marketClosed: true }),
+    );
+    expect(closed).toContain("成交于 3 分钟前");
+    expect(closed).not.toContain("现价");
+    const failed = quoteFigures({
+      reading: book([], [], "timeout"),
+      side: "BUY",
+      vwap: 0.57,
+      fees: NO_FEES,
+      staleRetention: 0.5,
+    });
+    const timedOut = formatOrderRoot(
+      v,
+      extras(v, { lagSec: 185, quote: failed }),
+    );
+    expect(timedOut).toBe(formatOrderRoot(v, extras(v, { lagSec: 185 })));
+  });
+
+  it("加码回复：读到了才有现价段，在链接段前面，「成交于」在最前面", () => {
+    const v = view({ fillList: FINAL_FILLS, orders: 2 });
+    const snap = {
+      usd: v.usd,
+      knownBefore: 147_933,
+      shares: v.shares,
+      orders: 2,
+      fills: 4,
+      sinceFirstSec: 300,
+    };
+    const html = formatOrderAdd(
+      v,
+      snap,
+      extras(v, { lagSec: 75, quote: QUOTE }),
+    );
+    const blocks = html.split(BLOCK);
+    expect(blocks).toHaveLength(3);
+    expect(blocks[1].split(NL)).toEqual(["成交于 1 分钟前", ...PRICE]);
+    expect(blocks[2]).toMatch(/^🔗 /);
+    // 没读、或者没读到：没有这一段，也不写「成交于」。
+    const plain = formatOrderAdd(v, snap, extras(v, { lagSec: 75 }));
+    expect(plain.split(BLOCK)).toHaveLength(2);
+    expect(plain).not.toContain("成交于");
+    const failed = quoteFigures({
+      reading: book([], [], "error"),
+      side: "BUY",
+      vwap: 0.57,
+      fees: NO_FEES,
+      staleRetention: 0.5,
+    });
+    expect(
+      formatOrderAdd(v, snap, extras(v, { lagSec: 75, quote: failed })),
+    ).toBe(plain);
+  });
+
+  it("撤退回复：按卖出均价比买一价，只写一行", () => {
+    const v = view();
+    const sellQuote = quoteFigures({
+      reading: book(
+        [{ price: 0.57, size: 1_000 }],
+        [{ price: 0.55, size: 1_000 }],
+      ),
+      side: "SELL",
+      vwap: 0.6,
+      fees: null,
+      staleRetention: 0.5,
+    });
+    const html = formatOrderExit(
+      v,
+      {
+        level: 50,
+        exitUsd: 34_200,
+        exitShares: 57_000,
+        shares: 100_000,
+        usd: 50_000,
+        sinceFirstSec: 370,
+      },
+      { lagSec: 70, quote: sellQuote },
+    );
+    expect(html.split(BLOCK)[1].split(NL)).toEqual([
+      "成交于 1 分钟前",
+      "现价 55¢ · 比其卖出均价低 5¢",
+    ]);
   });
 });

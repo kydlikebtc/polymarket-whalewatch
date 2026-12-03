@@ -356,6 +356,18 @@ channel's root job is still queued, which goes out showing the chain as it stand
 snapshot of their moment. The 合单引擎 card carries the push switch, behind a confirmation giving gate A's
 first two readings, and the last 24 hours of deliveries (`readOrderPushStats`); the notice coverage counts a buy
 chain's sells as covered when caught no later than its last exit event.
+`quotes.ts` (2026-12-03, S13) adds the price block: a send or edit more than `quoteAfterSec` (60 seconds) after the
+chain's last fill shows the best ask now, how much dearer than the chain's average, the return retained
+(`((1 − p) / p) ÷ ((1 − avg) / avg)`, 「已跑远」 under `staleRetention`, a marker only) and what $100 would net now,
+walking the asks with the taker fee per level; exits compare the best bid with the sell average. `delivery.ts` reads
+CLOB `/book` (`fetchBook` in `lib/orderBook.ts`, both sides, best first) through one `OrderQuoteReader`: at most 8
+reads a round, a token reused for 30 seconds (failures too), 1.5 seconds of waiting before a send, a closing edit or a
+reply, after which the message goes without price lines. A late opening reads before sending; a closing edit reads
+before editing and waits for a round with reads left, up to 5 minutes; replies read only when late; in-progress edits
+only reuse a cached reading. Every opening sent leaves one `post` row in `order_quotes`: the reading it used, or a
+`pending` row read at the end of the round from the reads left (later rounds when none are; `expired` after 5
+minutes). Closing edits and replies that read leave `final` and `follow` rows. Readings never change what is stored,
+triggered or scored.
 
 ### C. Smart-money pool and discovery
 
@@ -1887,6 +1899,12 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   chain version and text hash it last showed, kept 30 days, pruned once a UTC day by the alert loop. Only the
   outlet knew the id, so it cannot be rebuilt. Losing it stops the edits of messages already sent (they keep the
   numbers they last showed) and changes no published number.
+- `order_quotes` — one reading of an order book per row, taken for an order push's price block: an opening's (`post`,
+  one for every opening sent), a closing edit's (`final`) or a reply's (`follow`), with its status (`ok`,
+  `timeout`, `error`, `pending`, `expired`), the best ask and bid, the price of following $100, the retention and the
+  已跑远 flag; prices are null when a side was empty or the read failed. Kept for good: a past book cannot be read
+  again, and the followability statistics planned later (S26) read it. Losing it changes no message already sent
+  and no published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.
