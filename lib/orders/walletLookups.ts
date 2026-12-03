@@ -5,7 +5,8 @@ import { hasFreshWalletStats, WALLET_STATS_TTL_SEC } from "../walletStats";
 // 不在聪明钱名单里、wallet_stats 里又没有它 24 小时内查过的一行，就把它排上；投递每轮看一次队列：
 //
 // - 同一时刻最多查 1 个钱包，每 5 分钟最多开始 20 个。排了 30 分钟还没轮到的放弃，等这个钱包下次
-//   出手（下一条首发）再排。
+//   出手（下一条首发）再排。轮到谁：先挑首发没带这一行、等着补的（按排上的先后），只刷新缓存的（首发
+//   已经带了）排在后面，额度先给规格要的那部分。
 // - 查用 getWalletStats（worker 传进来）：结果写回 wallet_stats，24 小时内不重查。轮到时那一行已经
 //   新鲜了（别处刚查过）就不查、不占额度，直接当查到。
 // - 查不到（返回没有、抛错，或者 2 分钟没回来）这一行就不出现，不写「未知」，也不重试，等它下次
@@ -16,7 +17,8 @@ import { hasFreshWalletStats, WALLET_STATS_TTL_SEC } from "../walletStats";
 // - 首发渲染以后、排队之前那一行刚写上（别处刚查过、或者这个钱包上一次查询刚回来）：不再查，直接把
 //   链交回。
 //
-// 队列只在内存里：重启丢了只是少补几行，等钱包下次出手再查。
+// 队列只在内存里：重启丢了只是少补几行，等钱包下次出手再查。合单推送关掉时投递调 clear()：排着的
+// 不再查，查着的那个回来以后也不交回。
 
 /** 每个窗口里最多开始查几个钱包。 */
 export const WALLET_LOOKUPS_PER_WINDOW = 20;
@@ -119,6 +121,16 @@ export class WalletLookupQueue {
     return true;
   }
 
+  /**
+   * 合单推送关掉时清空：排着的不再查，查到了还没取走的不交回，正在查的那个回来以后也不交回（它写回
+   * wallet_stats 照旧）。窗口里开始过的记录留着，再打开时额度照算。
+   */
+  clear(): void {
+    this.queue.clear();
+    this.found = [];
+    this.running?.entry.roots.clear();
+  }
+
   /** 查到了的钱包和它们的链，取走就清空。 */
   takeFound(): WalletLookupFound[] {
     const out = this.found;
@@ -138,8 +150,9 @@ export class WalletLookupQueue {
 
   /**
    * 每轮一次：丢掉排了 30 分钟的；正在查的超过 2 分钟没回来就不等了；没在查、窗口里开始的又不到
-   * 20 个时，开始查下一个（不等它查完，查完的下一轮由 takeFound 取走）。轮到的钱包那一行已经新鲜
-   * 的直接当查到，接着看下一个。nowSec 可以带小数：投递传查询真正开始的时刻，额度的窗口按它算。
+   * 20 个时，开始查下一个（不等它查完，查完的下一轮由 takeFound 取走）：等着补这一行的先查，只刷新
+   * 缓存的排在后面。轮到的钱包那一行已经新鲜的直接当查到，接着看下一个。nowSec 可以带小数：投递传查询
+   * 真正开始的时刻，额度的窗口按它算。
    */
   tick(nowSec: number): WalletLookupTick {
     let expired = 0;
@@ -163,7 +176,7 @@ export class WalletLookupQueue {
     }
     let started = 0;
     while (!this.running && this.queue.size > 0) {
-      const [w, entry] = this.queue.entries().next().value as [string, Entry];
+      const [w, entry] = this.next();
       if (hasFreshWalletStats(this.db, w, nowSec, this.freshSec)) {
         this.queue.delete(w);
         this.hand(w, entry);
@@ -176,6 +189,14 @@ export class WalletLookupQueue {
       this.start(w, entry, nowSec);
     }
     return { started, expired };
+  }
+
+  // 下一个轮到的：首发没带这一行、等着补的先（按排上的先后），都没有时才轮到只刷新缓存的。
+  private next(): [string, Entry] {
+    for (const kv of this.queue) {
+      if (kv[1].roots.size > 0) return kv;
+    }
+    return this.queue.entries().next().value as [string, Entry];
   }
 
   private start(wallet: string, entry: Entry, nowSec: number): void {

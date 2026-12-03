@@ -40,7 +40,7 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
-import { getOrderEngineConfig, markPushAlertIds } from "../lib/orders/config";
+import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
@@ -611,6 +611,8 @@ export function startAlertEngine(): void {
         deliver: () =>
           orderDelivery.runRound({
             nowSec: Math.floor(Date.now() / 1000),
+            // 推送关着时，名单外钱包的后台查询和静默编辑（S14）都停：排着的清掉。
+            walletLookups: orderPushLive(orderConfig),
             minUsd: conditions.minUsd,
             editMinGapSec: orderConfig.editMinGapSec,
             quoteAfterSec: orderConfig.quoteAfterSec,

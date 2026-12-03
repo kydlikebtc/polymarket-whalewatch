@@ -118,12 +118,13 @@ function walletRecordWinSegment(r: WalletRecordLabel): string | null {
 }
 
 // 名单外钱包战绩行的盈亏金额，照规格带一位小数：「$32.7K」「$1.2M」（聪明钱标签的 usdCompact 把 K
-// 取整，这一行写的是一个钱包的总盈亏，取整太粗）。正负由前面的「盈」「亏」写出。
+// 取整，这一行写的是一个钱包的总盈亏，取整太粗）。正负由前面的「盈」「亏」写出。分界取会进位的那一
+// 点：$999.5 起写「$1K」，$999,950 起写「$1M」，不会写出「$1000」「$1000K」。
 function pnlAmount(n: number): string {
   const abs = Math.abs(n);
   const one = (x: number) => x.toFixed(1).replace(/\.0$/, "");
   if (abs >= 999_950) return `$${one(abs / 1_000_000)}M`;
-  if (abs >= 1_000) return `$${one(abs / 1_000)}K`;
+  if (abs >= 999.5) return `$${one(abs / 1_000)}K`;
   return `$${Math.round(abs)}`;
 }
 

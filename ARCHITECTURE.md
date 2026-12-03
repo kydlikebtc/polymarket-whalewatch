@@ -375,12 +375,13 @@ has traded at least 1,000 markets, 「做过 N 个市场，疑似做市」 (`wal
 `readWalletRecordLabel`). The per-fill path reads the table only. With order pushes on, an opening sent for an off-list
 wallet with no row from the last 24 hours queues the wallet in `WalletLookupQueue`, in memory: one lookup at a time
 (`getWalletStats`, which writes the row), started at the end of a delivery round, at most 20 started per 5 minutes, a
-wallet queued for 30 minutes dropped, a lookup not back in 2 minutes passed over. A wallet found moves every chain whose
-opening went out without the line up one `rev`, so an order still open shows the line at its next edit; a closed order
-or a static root gets one silent edit, which shares the round's 5 closing edits and reads the book as a closing edit
-does, without an `order_quotes` row. A row that lands while the opening is being sent hands the chain back without a
-lookup; a row older than 24 hours is shown and refreshed without an edit, unless it gave no record line. A failed lookup
-is not retried. No row means no line, never 「未知」.
+wallet queued for 30 minutes dropped, a lookup not back in 2 minutes passed over, a wallet waiting for the line ahead of
+a refresh; the queue and the pending silent edits are dropped once pushes are off. A wallet found moves every chain
+whose opening went out without the line up one `rev`, so an order still open shows the line at its next edit; a closed
+order or a static root gets one silent edit, which shares the round's 5 closing edits and reads the book as a closing
+edit does, without an `order_quotes` row. A row that lands while the opening is being sent hands the chain back without
+a lookup; a row older than 24 hours is shown and refreshed without an edit, unless it gave no record line. A failed
+lookup is not retried. No row means no line, never 「未知」.
 
 ### C. Smart-money pool and discovery
 

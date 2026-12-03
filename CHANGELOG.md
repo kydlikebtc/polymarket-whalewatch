@@ -58,25 +58,29 @@ published number changes.
   an opening goes out for an off-list wallet with no row from the last 24 hours, the wallet is looked up in the
   background with `getWalletStats` (the result is written to `wallet_stats`, which the next 24 hours reuse): one wallet
   at a time, started at the end of a delivery round, at most 20 started per 5 minutes, and one queued for 30 minutes is
-  dropped until the wallet's next opening. A lookup not back in 2 minutes gives up its place. Once found, every chain
-  whose opening went out without the line moves up one version, so an order still in progress shows the line at its next
-  edit and at its close. An order already closed, or a root that never changes (one fill, nothing sold), gets one silent
-  edit, which shares the 5 closing edits a round and, like a closing edit, reads the book first when the last fill is
-  more than 60 seconds old (no `order_quotes` row). A row that lands between the opening's render and its send (a wallet
-  page, or the wallet's previous lookup) is used at once, without a lookup. A row older than 24 hours is shown on the
-  opening and refreshed in the background; that refresh edits no message, unless the old row gave no record line (a
-  market maker whose P/L was unknown). A lookup that fails, comes back empty or throws changes nothing and is not
-  retried. The delivery log line counts the lookups started and the silent edits.
+  dropped until the wallet's next opening. A wallet whose opening went out without the line goes before one that is only
+  being refreshed. A lookup not back in 2 minutes gives up its place. Once found, every chain whose opening went out
+  without the line moves up one version, so an order still in progress shows the line at its next edit and at its close.
+  An order already closed, or a root that never changes (one fill, nothing sold), gets one silent edit, which shares the
+  5 closing edits a round and, like a closing edit, reads the book first when the last fill is more than 60 seconds old
+  (no `order_quotes` row). A row that lands between the opening's render and its send (a wallet page, or the wallet's
+  previous lookup) is used at once, without a lookup. A row older than 24 hours is shown on the opening and refreshed in
+  the background; that refresh edits no message, unless the old row gave no record line (a market maker whose P/L was
+  unknown). A lookup that fails, comes back empty or throws changes nothing and is not retried. The delivery log line
+  counts the lookups started and the silent edits.
 - **Tests.** P12's five checks: a cached record on the opening, no row (the opening without it, the lookup after the
   send, then the next edit of an order in progress, or one silent edit of a closed order or of a one-fill root), the
   budget (one at a time, 20 per 5 minutes, dropped after 30 minutes), the list wallet without the line and the
   1,240-market wallet with the market-maker line, and a failed lookup (the push unchanged, no 「未知」). Also: the silent
   edit waits a round when the closing edits used the budget, a late one-fill opening keeps its price lines and loses
   「成交于」 on that edit, a row written while the opening was being sent still reaches the message, a refresh of a row older
-  than 24 hours edits nothing, one whose old row gave no record line adds it with one silent edit, and the 5-minute
-  window counts from the moment a lookup starts (the end of a round).
-- Rollback: switch pushes off for the lookups and the silent edits; the lines on large alerts go with a revert of this
-  change. Nothing to migrate: the rows written to `wallet_stats` are the same as a wallet page writes.
+  than 24 hours edits nothing, one whose old row gave no record line adds it with one silent edit, the 5-minute window
+  counts from the moment a lookup starts (the end of a round), a wallet waiting for the line goes before a refresh, and
+  switching pushes off drops the queue and the pending silent edits.
+- Rollback: switch pushes off for the lookups and the silent edits (from the next round nothing new starts, the queue
+  and the pending silent edits are dropped, and a lookup in flight changes no message); the lines on large alerts go
+  with a revert of this change. Nothing to migrate: the rows written to `wallet_stats` are the same as a wallet page
+  writes.
 
 ### 2026-12-03 — Order pushes show the price now (合单推送：现价、追价成本和「已跑远」)
 

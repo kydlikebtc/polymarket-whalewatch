@@ -83,7 +83,8 @@ import {
 // （一次一个，每 5 分钟最多 20 个，排 30 分钟没轮到的放弃）。查到以后，这段时间里首发没带这一行的链
 // rev 加一：进行中的合单下一次编辑自然带上这一行；已经收单、或者根消息定型（单笔）的补一次静默编辑，
 // 和定稿编辑共用每轮的预算，离末笔成交超过 quoteAfterSec 时也和定稿一样先读盘口。首发已经带了这一行
-// （那一行过了 24 小时）的只刷新缓存，不改消息。查不到的不写这一行。没给 lookupWalletStats 时不查。
+// （那一行过了 24 小时）的只刷新缓存，不改消息，排在等着补的后面。查不到的不写这一行。合单推送关掉时
+// 不查也不补，排着的、等着补的都清掉。没给 lookupWalletStats 时不查。
 //
 // 限速：发送、编辑、汇总共用一个限速器，任意两次调用至少隔 3.2 秒（同 SEND_MIN_GAP_MS），
 // 状态跨轮保留。一次调用是一个动作：发给全部目标、或者改全部目标里的同一条，和逐笔路径一样
@@ -148,6 +149,11 @@ export interface OrderDeliveryInput {
   quoteAfterSec?: number;
   /** 回报保留率低于它标「已跑远」（合单配置的 staleRetention），默认 0.5。 */
   staleRetention?: number;
+  /**
+   * 这一轮合单推送开着没有（orderPushLive）。名单外钱包的后台查询和静默编辑（S14）只在开着时做：
+   * false 时排着的查询、等着补的静默编辑都清掉，正在查的那个回来以后也不补。没给当作开着。
+   */
+  walletLookups?: boolean;
 }
 
 export interface OrderDeliveryResult {
@@ -275,6 +281,9 @@ export class OrderDelivery {
   /** 一轮投递。没有正式模式的事件时只是几次带索引的查询。 */
   async runRound(input: OrderDeliveryInput): Promise<OrderDeliveryResult> {
     const out = emptyResult();
+    const lookupsOn = input.walletLookups !== false;
+    // 合单推送关着（S14）：不查名单外钱包，也不补静默编辑；排着的、等着补的都清掉。
+    if (!lookupsOn) this.dropLookups();
     const sender = this.deps.sender();
     if (!sender) return out;
     const started = this.clock();
@@ -312,8 +321,16 @@ export class OrderDelivery {
     out.quotes = this.quotes?.reads ?? 0;
     // 查询在这一轮的最后才开始：额度的窗口按这一刻的真实时刻算，不取整（一轮发得多时，比这一轮开始的
     // 时刻晚几十秒；按整秒的走表算会早一两秒放进第 21 个）。
-    out.lookups = this.lookups?.tick(this.clock() / 1000).started ?? 0;
+    out.lookups = lookupsOn
+      ? (this.lookups?.tick(this.clock() / 1000).started ?? 0)
+      : 0;
     return out;
+  }
+
+  // 合单推送关掉（S14）：排着的查询、等着补的静默编辑都不做了（回退时说停就停）。
+  private dropLookups(): void {
+    this.lookups?.clear();
+    this.refresh.clear();
   }
 
   // 查到了的名单外钱包（S14）：首发没带这一行的链 rev 加一，进行中的合单下一次编辑自然带上那一行；

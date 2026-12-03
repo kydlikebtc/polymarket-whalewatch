@@ -239,6 +239,65 @@ describe("WalletLookupQueue", () => {
     expect(q.takeFound()).toEqual([{ wallet: "0xs", roots: [9] }]);
   });
 
+  it("等着补这一行的先查：只刷新缓存的（首发已经带了）排在后面，各自按排上的先后", async () => {
+    const db = openDb(":memory:");
+    const f = fakeLookup(db);
+    const q = new WalletLookupQueue(db, f.lookup);
+    statsRow(db, "0xs1", T - 90_000);
+    statsRow(db, "0xs2", T - 90_000);
+    expect(q.enqueue("0xs1", null, T)).toBe(true);
+    expect(q.enqueue("0xm1", 1, T + 1)).toBe(true);
+    expect(q.enqueue("0xs2", null, T + 2)).toBe(true);
+    expect(q.enqueue("0xm2", 2, T + 3)).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      q.tick(T + 4 + i);
+      await flush();
+    }
+    expect(f.calls).toEqual(["0xm1", "0xm2", "0xs1", "0xs2"]);
+    expect(q.takeFound()).toEqual([
+      { wallet: "0xm1", roots: [1] },
+      { wallet: "0xm2", roots: [2] },
+    ]);
+  });
+
+  it("关掉推送时清空：排着的不再查，查着的回来以后不交回；额度的记录留着", async () => {
+    const db = openDb(":memory:");
+    let release: () => void = () => {};
+    const calls: string[] = [];
+    const q = new WalletLookupQueue(
+      db,
+      (w) => {
+        calls.push(w);
+        return new Promise<boolean>((r) => {
+          release = () => {
+            statsRow(db, w, T);
+            r(true);
+          };
+        });
+      },
+      { perWindow: 2 },
+    );
+    q.enqueue("0xa", 1, T);
+    q.enqueue("0xb", 2, T);
+    q.tick(T);
+    expect(calls).toEqual(["0xa"]);
+    q.clear();
+    expect(q.queued).toBe(0);
+    release();
+    await flush();
+    expect(q.takeFound()).toEqual([]);
+    expect(q.inFlight).toBeNull();
+    // 再打开：新排的照常查，但这 5 分钟里已经开始过一个，只剩一个名额。
+    q.enqueue("0xc", 3, T + 10);
+    q.enqueue("0xd", 4, T + 10);
+    q.tick(T + 10);
+    release();
+    await flush();
+    q.tick(T + 14);
+    expect(calls).toEqual(["0xa", "0xc"]);
+    expect(q.takeFound()).toEqual([{ wallet: "0xc", roots: [3] }]);
+  });
+
   it("轮到时那一行已经新鲜了（别处刚查过）：不查、不占额度，直接交回", async () => {
     const db = openDb(":memory:");
     const f = fakeLookup(db);

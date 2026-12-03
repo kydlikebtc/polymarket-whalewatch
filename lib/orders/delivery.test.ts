@@ -11,7 +11,11 @@ import {
   updateTarget,
 } from "../tgTargets";
 import type { Trade } from "../types";
-import { DEFAULT_ORDER_ENGINE, type OrderEngineConfig } from "./config";
+import {
+  DEFAULT_ORDER_ENGINE,
+  orderPushLive,
+  type OrderEngineConfig,
+} from "./config";
 import { OrderDelivery, type OrderDeliveryResult } from "./delivery";
 import { OrderEngine } from "./engine";
 import {
@@ -196,6 +200,7 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
     });
     const r = await delivery.runRound({
       nowSec: now,
+      walletLookups: orderPushLive(config),
       minUsd: DEFAULT_CONDITIONS.minUsd,
       editMinGapSec: config.editMinGapSec,
       quoteAfterSec: config.quoteAfterSec,
@@ -1934,6 +1939,36 @@ describe("P12 验收（S14 名单外钱包的质量行）", () => {
     for (let i = 0; i + 2 < at.length; i++) {
       expect(at[i + 2] - at[i]).toBeGreaterThanOrEqual(60_000);
     }
+  });
+
+  it("关掉合单推送：排着的不再查，查着的回来以后不补编辑；再打开推送也不补", async () => {
+    const wa = fakeWallet(71).toLowerCase();
+    const wb = fakeWallet(72).toLowerCase();
+    const stats = fakeStats({
+      [wa]: "hold",
+      [`${wa}:later`]: SPEC_ROW,
+      [wb]: SPEC_ROW,
+    });
+    const h = harness(P0 - 10, { lookupWalletStats: stats.lookup });
+    stats.box.db = h.db;
+    stats.box.clock = h.clock;
+    const feed = [
+      trade({ n: 21, wallet: 71, ts: P0, usd: 30_000 }),
+      trade({ n: 22, wallet: 72, ts: P0, usd: 30_000 }),
+    ];
+    await h.run(feed, P0 - 10, P0 + 22);
+    expect(h.sends()).toHaveLength(2);
+    // 第一个查着（挂起），第二个排着。
+    expect(stats.calls.map((c) => c.wallet)).toEqual([wa]);
+    h.setConfig({ push: "off" });
+    await h.run(feed, P0 + 26, P0 + 62);
+    stats.release(wa);
+    await h.run(feed, P0 + 66, P0 + 122);
+    h.setConfig({ push: "on" });
+    await h.run(feed, P0 + 126, P0 + 400);
+    expect(stats.calls.map((c) => c.wallet)).toEqual([wa]);
+    expect(h.edits().filter((e) => e.text.includes("钱包战绩"))).toEqual([]);
+    expect(h.results.map((r) => r.refreshed).reduce((a, b) => a + b)).toBe(0);
   });
 
   it("验收 5：查询失败不影响推送，也不写「未知」；之后不再重试", async () => {
