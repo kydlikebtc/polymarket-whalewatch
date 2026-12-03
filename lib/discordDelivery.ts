@@ -1,13 +1,14 @@
 import type { DB } from "./db";
 import { discordCredentials, discordPublicDelaySec, discordPublicUrl, DiscordSnowflake, getDiscordSettings, listDiscordRoutes, listDiscordTargets, type DiscordTarget } from "./discordConfig";
-import { discordRouteMatches, listDiscordEvents, type DiscordEvent } from "./discordEvents";
+import { discordDueAt, discordRouteMatches, listDiscordEvents, type DiscordEvent } from "./discordEvents";
 import { DiscordApiError, safeDiscordError, sendDiscordMessage, type DiscordClientDeps } from "./discordClient";
 import { assertDiscordTargetAccess } from "./discordSetup";
 import { syncDiscordRoles } from "./discordRoles";
 import { processDiscordQueries } from "./discordQueries";
 import { getEngineStart, getHeartbeats } from "./heartbeat";
 import { evaluateHealth } from "./health";
-import { planOrderDiscord, processDiscordOrderEdits, registerDiscordOrderMessage, type DiscordOrderPlan } from "./orders/discord";
+import { markOrderDelayedSince, planDelayedOrderDiscord, planOrderDiscord, processDiscordOrderEdits, registerDiscordOrderMessage, type DiscordOrderPlan } from "./orders/discord";
+import type { OrderQuoteReader } from "./orders/quotes";
 function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
     value: string;
 } | undefined)?.value ?? 0); }
@@ -24,7 +25,7 @@ export function enqueueDiscordEvents(db: DB, events: DiscordEvent[], nowSec = Ma
             for (const event of events) {
                 if (event.emittedAt < Math.max(target.createdAt, route.createdAt) || !discordRouteMatches(route, event))
                     continue;
-                inserted += stmt.run(target.id, route.id, event.kind, event.eventKey, JSON.stringify(event), event.emittedAt + route.delaySec, nowSec).changes;
+                inserted += stmt.run(target.id, route.id, event.kind, event.eventKey, JSON.stringify(event), discordDueAt(event, route), nowSec).changes;
             }
         }
         return inserted;
@@ -56,8 +57,8 @@ function authorized(db: DB, job: Job, event: DiscordEvent, now: number): Discord
         if (strategy?.push_enabled !== 1)
             return null;
     }
-    if (event.emittedAt + route.delaySec > now) {
-        db.prepare("UPDATE discord_jobs SET due_at=? WHERE id=?").run(event.emittedAt + route.delaySec, job.id);
+    if (discordDueAt(event, route) > now) {
+        db.prepare("UPDATE discord_jobs SET due_at=? WHERE id=?").run(discordDueAt(event, route), job.id);
         return null;
     }
     return target;
@@ -66,6 +67,9 @@ function authorized(db: DB, job: Job, event: DiscordEvent, now: number): Discord
 export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps & {
     nowSec?: number;
     clock?: () => number;
+    /** 有延迟的路由的合单卡片（S16）渲染之前读盘口；没给就不读（卡片上只有「成交于」那一行）。 */
+    quotes?: OrderQuoteReader | null;
+    quoteWaitMs?: number;
 } = {}): Promise<number> {
     const time = deps.clock ?? (() => deps.nowSec ?? Math.floor(Date.now() / 1000));
     const now = time();
@@ -119,16 +123,25 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
             // 合单事件（拆单聚合 S11、S12）按链此刻的样子渲染：有延迟的路由拿到的是投递时的数字。跟进
             // 按频道定：这个频道还没有这条链的根消息时发全貌，有了发成回复，被根消息盖过去的不发
             // （lib/orders/discord.ts）。渲染不出来（链不在库里、读库出错）时退回入队时的正文。
+            // 有延迟的路由的合单卡片（S16）：按那张合单收单时的定稿渲染，渲染之前读盘口（等这一轮读数预算的，
+            // 任务退回排队，下一轮再来）；不登记、不编辑、不回复。
             let order: DiscordOrderPlan | null = null;
             if (event.order) {
                 try {
-                    order = planOrderDiscord(db, event.order, target.id, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() } });
+                    const route = listDiscordRoutes(db).find(r => r.id === job.route_id);
+                    order = event.order.delayed
+                        ? await planDelayedOrderDiscord(db, event.order, { nowSec: now, dueAt: route ? discordDueAt(event, route) : now, quotes: deps.quotes, quoteWaitMs: deps.quoteWaitMs, ctx: { emittedAt: event.order.delayed.firedAt, url: event.url, publicUrl: discordPublicUrl() } })
+                        : planOrderDiscord(db, event.order, target.id, { nowSec: now, ctx: { emittedAt: event.emittedAt, url: event.url, publicUrl: discordPublicUrl() } });
                 }
                 catch (e) {
                     console.error("[discord] order render failed, sending the queued text:", e instanceof Error ? e.message : String(e));
                 }
+                now = time();
                 if (order && !order.send) {
-                    db.prepare("UPDATE discord_jobs SET status='cancelled',last_error=? WHERE id=? AND status='sending'").run(order.reason, job.id);
+                    if (order.retry)
+                        db.prepare("UPDATE discord_jobs SET status='pending',attempts=MAX(0,attempts-1),last_error=? WHERE id=? AND status='sending'").run(order.reason, job.id);
+                    else
+                        db.prepare("UPDATE discord_jobs SET status='cancelled',last_error=? WHERE id=? AND status='sending'").run(order.reason, job.id);
                     continue;
                 }
             }
@@ -138,7 +151,7 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
             now = time();
             db.transaction(() => {
                 db.prepare("UPDATE discord_jobs SET status='sent',delivered_at=?,message_id=?,last_error=NULL WHERE id=?").run(now, msg.id, job.id);
-                if (event.order && plan)
+                if (event.order && plan && !event.order.delayed)
                     registerDiscordOrderMessage(db, { rootId: event.order.rootId, eventId: event.order.eventId, targetId: target!.id, channelId: target!.channelId, messageId: msg.id, rev: plan.rev, hash: plan.hash, role: plan.role, nowSec: now });
                 db.prepare("UPDATE discord_targets SET last_ok_at=?,last_error=NULL WHERE id=?").run(now, target!.id);
                 if (event.signalId && event.signalEvent)
@@ -174,6 +187,9 @@ export function retryDiscordJob(db: DB, id: number, nowSec = Math.floor(Date.now
 export async function runDiscordCycle(db: DB, deps: {
     nowSec?: number;
     fetchFn?: typeof fetch;
+    /** 有延迟的路由的合单卡片读盘口（S16）：worker 建一个跨轮保留缓存的，每轮开头清预算。 */
+    quotes?: OrderQuoteReader | null;
+    quoteWaitMs?: number;
 } = {}) {
     const now = deps.nowSec ?? Math.floor(Date.now() / 1000);
     const c = discordCredentials();
@@ -184,12 +200,15 @@ export async function runDiscordCycle(db: DB, deps: {
         return { ...disabled, reason: "not_configured" };
     if (state(db, "global_retry_at") > now)
         return { enabled: true, sent: 0, queued: 0, queries: 0, roles: 0, rateLimited: true };
+    // 有延迟的路由改收合单卡片（S16）从这一版第一次跑到这里起算，按链分：之前开的链整条照老办法。
+    markOrderDelayedSince(db, now);
+    deps.quotes?.beginRound(now);
     const cursor = state(db, "events_cursor") || now;
     // Event time can precede DB insertion (backfill, slow enrichment, settlement repair).
     // Reconcile the bounded retention window once per minute; durable event keys and
     // target/route creation boundaries prevent historical replay and duplicate sends.
     const reconcile = now - state(db, "events_reconciled_at") >= 60;
-    const events = listDiscordEvents(db, reconcile ? now - 7 * 86400 : Math.max(cursor - 120, now - 7 * 86400), now);
+    const events = listDiscordEvents(db, reconcile ? now - 7 * 86400 : Math.max(cursor - 120, now - 7 * 86400), now, { delayedCards: true });
     const queued = db.transaction(() => {
         const n = enqueueDiscordEvents(db, events, now);
         setState(db, "events_cursor", now);

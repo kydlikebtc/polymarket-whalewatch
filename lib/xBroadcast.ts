@@ -13,6 +13,15 @@
 //       瞬态(429/5xx/网络) → DELETE claim + rethrow,本轮终止下轮重试
 //         (at-least-once;崩溃在 claim 与发帖之间会留下占预算的孤儿 claim,
 //         方向是"少发",可接受 —— 见 xQuota 台账口径)
+//
+// 合单推送(拆单聚合 S16)开着的那些轮里逐笔规则记下的大额行(编号落在
+// order_push_alert_ids 的范围里,和 Telegram、Discord 同一个判断)按合单播报:
+// 一条链只发一条,等链开口的那张合单(lib/orders/opening.ts,一般是根合单)
+// 收单,金额写到它为止的合计、价格写均价。这张合单里的几条提醒合成一条帖,
+// 台账行记在编号最小的那条上,其余几条和链上后续出手的提醒落 skipped。配额、
+// 同市场去重、30 分钟时效都不变:合单最长 600 秒,收单远早于时效。提醒的那笔
+// 成交还没进合单、开口的那张还没收单时这一轮先不动它(不落台账,下一轮再看)。
+// 推送关着那些轮里记下的行和改动前一样逐笔发。
 import type { DB } from "./db";
 import type { XClient } from "./xPublisher";
 import { isPermanentXError } from "./xPublisher";
@@ -25,6 +34,9 @@ import { readEventCategories } from "./gamma";
 import { costOf, quotaDecision } from "./xQuota";
 import { notionalUsd } from "./trades";
 import { getSmartTags } from "./smartWallets";
+import { inRanges, readPushAlertIds } from "./orders/config";
+import { chainOpening, orderOfAlert, orderSeenByX } from "./orders/opening";
+import { loadOrderChainView } from "./orders/view";
 
 // 新鲜度窗口:宕机重启后不补发陈旧大单(读者视角一条 30 分钟前的大单
 // 已是旧闻,补发只烧预算)—— 与引擎 BACKFILL_CAP_SEC 同一哲学。
@@ -122,6 +134,11 @@ interface Candidate {
    * 抢占失败 = 同市场本小时已有帖 或 另一进程先到 —— 两种都该落 skipped。
    */
   dedup: string;
+  /**
+   * 按合单播报(S16)时同一条帖合进来的其他几条提醒:这条帖有了结果(发出、永久失败、
+   * 被配额或去重拒掉)之后各落一行 skipped。瞬态失败时不落,下一轮整组重来。
+   */
+  siblings?: number[];
 }
 
 // 赛道标签的唯一来源:本地 event_category 表(只读,绝不触发上游请求)。
@@ -314,6 +331,134 @@ function parseWhaleCandidate(
   };
 }
 
+// 合单推送开着那些轮里的一条大额提醒该怎么办(S16,见文件头):wait 这一轮先不动,
+// skip 落 skipped(链上后续出手的提醒、这条链已经处理过),chain 归到这条链开口的
+// 那张合单下面一起发。
+type ChainRoute =
+  | { route: "wait" }
+  | { route: "skip"; reason: string }
+  | { route: "chain"; rootId: number; orderId: number; seq: number };
+
+function routeChainAlert(db: DB, row: AlertRow): ChainRoute {
+  const o = orderOfAlert(db, row.dedup_key);
+  if (!o) return { route: "wait" };
+  const opening = chainOpening(db, o.rootId);
+  if (!opening) return { route: "wait" };
+  if (o.orderId !== opening.orderId) {
+    return {
+      route: "skip",
+      reason: "a later order on a chain already broadcast once",
+    };
+  }
+  if (orderSeenByX(db, opening.orderId, row.created_at - X_POST_MAX_AGE_SEC)) {
+    return { route: "skip", reason: "chain already handled" };
+  }
+  if (opening.closedAt == null) return { route: "wait" };
+  return {
+    route: "chain",
+    rootId: o.rootId,
+    orderId: opening.orderId,
+    seq: opening.seq,
+  };
+}
+
+/**
+ * 这条提醒的帖是不是按合单发的(S16):提醒记在合单推送开着的那些轮里,它那笔成交在它那条链开口的那张
+ * 合单里。是的话返回那张合单到它为止的均价(¢,和帖子里写的同一个算法),结算战报(xSettled)的入场价
+ * 用它,和原帖对得上;不是返回 null。
+ */
+export function chainPostPriceCents(
+  db: DB,
+  alert: { id: number; type: string; dedupKey: string },
+): number | null {
+  if (alert.type !== "large" && alert.type !== "smart") return null;
+  if (!inRanges(readPushAlertIds(db), alert.id)) return null;
+  const o = orderOfAlert(db, alert.dedupKey);
+  if (!o) return null;
+  const opening = chainOpening(db, o.rootId);
+  if (!opening || opening.orderId !== o.orderId) return null;
+  const v = loadOrderChainView(db, o.rootId, { throughSeq: opening.seq });
+  return v && v.shares > 0 ? Math.round((v.usd / v.shares) * 100) : null;
+}
+
+// 一条链开口的那张合单 → 候选:金额是链上到它为止的合计,价格是均价;市场语境取编号
+// 最小那条提醒的载荷(占 24h 量按合计重算),聪明钱凭证看这几条里有没有 type='smart'。
+// 返回 null = 链读不出来(记 skipped)。
+function parseChainCandidate(
+  db: DB,
+  rows: AlertRow[],
+  chain: { rootId: number; seq: number },
+  opts: ParseOpts,
+): Candidate | null | "below_floor" {
+  const v = loadOrderChainView(db, chain.rootId, { throughSeq: chain.seq });
+  if (!v || !(v.usd > 0) || !(v.shares > 0)) return null;
+  const sorted = [...rows].sort((a, b) => a.id - b.id);
+  const head = sorted[0];
+  let p: Record<string, unknown> = {};
+  try {
+    p = JSON.parse(head.payload) as Record<string, unknown>;
+  } catch {
+    p = {};
+  }
+  const usd = v.usd;
+  if (usd < opts.minTradeUsd) return "below_floor";
+  const ctx = (p.marketCtx ?? null) as
+    | (WhaleMarketCtx & { volume24hr?: number | null })
+    | null;
+  const alertUsd =
+    typeof p.size === "number" && typeof p.price === "number"
+      ? notionalUsd({ size: p.size, price: p.price })
+      : null;
+  const vol24h =
+    ctx?.volume24hr != null && ctx.volume24hr > 0
+      ? ctx.volume24hr
+      : ctx?.impact24h != null && ctx.impact24h > 0 && alertUsd != null
+        ? alertUsd / ctx.impact24h
+        : null;
+  const hoursToEnd = ctx?.hoursToEnd ?? null;
+  const priceCents = Math.round((v.usd / v.shares) * 100);
+  const smartRow = sorted.find((r) => r.type === "smart");
+  const smart = smartRow
+    ? smartCredential(db, "smart", {
+        ...p,
+        proxyWallet:
+          typeof p.proxyWallet === "string" ? p.proxyWallet : v.wallet,
+      })
+    : null;
+  return {
+    alertId: head.id,
+    kind: "whale",
+    usd,
+    siblings: sorted.slice(1).map((r) => r.id),
+    dedup:
+      marketDedupKey({
+        conditionId: v.conditionId,
+        outcome: v.outcome,
+        priceCents,
+        side: v.side,
+        nowSec: opts.nowSec,
+      }) ?? `alert:${head.id}`,
+    text: composeWhalePost({
+      usd,
+      side: v.side,
+      outcome: v.outcome,
+      title: v.title,
+      priceCents,
+      pct24h: vol24h != null ? (usd / vol24h) * 100 : null,
+      liquidityUsd: ctx?.liquidity ?? null,
+      hoursToEnd,
+      smart,
+      promiseSettled:
+        opts.settledOn &&
+        hoursToEnd != null &&
+        hoursToEnd <= SETTLE_PROMISE_MAX_H,
+      sirenUsd: opts.sirenUsd,
+      template: opts.whaleTemplate,
+      ...taxonomyOf(db, p.eventSlug ?? p.slug ?? v.eventSlug),
+    }),
+  };
+}
+
 // 容错解析一行告警 → 候选。返回 null = 结构不可用(记 skipped,原因进日志)。
 function parseCandidate(
   db: DB,
@@ -368,6 +513,12 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
   // 解析并排序:consensus 独家信号优先,再按金额降序 —— 配额吃紧时大新闻先走。
   const candidates: Candidate[] = [];
   let skipped = 0;
+  // 合单推送开着那些轮里的大额行按链归组(S16,见文件头)。
+  const pushIds = readPushAlertIds(d.db);
+  const chains = new Map<
+    number,
+    { chain: { rootId: number; seq: number }; rows: AlertRow[] }
+  >();
   const parseOpts: ParseOpts = {
     minTradeUsd: d.minTradeUsd,
     // settledOn:结算战报功能是否开着(承诺行双闸门之一,见 SETTLE_PROMISE_MAX_H)。
@@ -378,6 +529,24 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
     nowSec,
   };
   for (const row of rows) {
+    if (
+      (row.type === "large" || row.type === "smart") &&
+      inRanges(pushIds, row.id)
+    ) {
+      const r = routeChainAlert(d.db, row);
+      if (r.route === "skip") {
+        skip.run("whale", `alert:${row.id}`, row.id, "", nowSec);
+        skipped++;
+      } else if (r.route === "chain") {
+        const g = chains.get(r.rootId) ?? {
+          chain: { rootId: r.rootId, seq: r.seq },
+          rows: [],
+        };
+        g.rows.push(row);
+        chains.set(r.rootId, g);
+      }
+      continue;
+    }
     const c = parseCandidate(d.db, row, parseOpts);
     const dedup = `alert:${row.id}`;
     if (c === null) {
@@ -408,11 +577,34 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
     }
     candidates.push(c);
   }
+  for (const g of chains.values()) {
+    const c = parseChainCandidate(d.db, g.rows, g.chain, parseOpts);
+    if (c === null || c === "below_floor" || d.kinds?.whale === false) {
+      for (const row of g.rows) {
+        skip.run("whale", `alert:${row.id}`, row.id, "", nowSec);
+        skipped++;
+      }
+      if (c === null) {
+        console.warn(
+          `[xBroadcast] chain #${g.chain.rootId} could not be read — skipped`,
+        );
+      }
+      continue;
+    }
+    candidates.push(c);
+  }
   candidates.sort((a, b) =>
     a.kind === b.kind ? b.usd - a.usd : a.kind === "consensus" ? -1 : 1,
   );
 
   let posted = 0;
+  // 按合单播报时合进同一条帖的其他几条提醒:这条帖有了结果才落 skipped。
+  const settleSiblings = (c: Candidate) => {
+    for (const id of c.siblings ?? []) {
+      skip.run(c.kind, `alert:${id}`, id, "", nowSec);
+      skipped++;
+    }
+  };
   for (const c of candidates) {
     const dedup = c.dedup;
     const decision = quotaDecision(d.db, {
@@ -431,6 +623,7 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
     if (!decision.ok) {
       skip.run(c.kind, alertKey, c.alertId, c.text, nowSec);
       skipped++;
+      settleSiblings(c);
       console.log(
         `[xBroadcast] quota rejected alert=${c.alertId} kind=${c.kind}: ${decision.reason}`,
       );
@@ -444,6 +637,7 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
       // 两种情形都要落台账,否则这条告警会在 30 分钟窗口内每轮重扫。
       skip.run(c.kind, alertKey, c.alertId, c.text, nowSec);
       skipped++;
+      settleSiblings(c);
       console.log(
         `[xBroadcast] skip alert=${c.alertId} kind=${c.kind}: dedup '${dedup}' already claimed (same market this hour, or another process)`,
       );
@@ -453,9 +647,11 @@ export async function runXBroadcastCycle(d: XBroadcastDeps): Promise<number> {
       const xPostId = await d.client.postText(c.text);
       settle.run("posted", xPostId, c.kind, dedup);
       posted++;
+      settleSiblings(c);
     } catch (e) {
       if (isPermanentXError(e)) {
         settle.run("failed", null, c.kind, dedup);
+        settleSiblings(c);
         console.error(
           `[xBroadcast] permanent post failure alert=${c.alertId} — marked failed, queue moves on:`,
           e,

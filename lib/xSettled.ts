@@ -22,6 +22,7 @@ import { isPermanentXError } from "./xPublisher";
 import { composeSettlementPost } from "./xComposer";
 import { readEventCategories } from "./gamma";
 import { costOf, quotaDecision } from "./xQuota";
+import { chainPostPriceCents } from "./xBroadcast";
 
 /**
  * 战报的时效窗口:原帖太老就不再补了。
@@ -57,6 +58,8 @@ export interface XSettledDeps {
 
 interface Row {
   alert_id: number;
+  alert_type: string;
+  dedup_key: string;
   x_post_id: string;
   kind: string;
   payload: string;
@@ -71,7 +74,7 @@ export async function runSettledCycle(d: XSettledDeps): Promise<number> {
   // 判定,与 xBroadcast 的台账语义一致。
   const rows = d.db
     .prepare(
-      `SELECT x.alert_id, x.x_post_id, x.kind, a.payload, o.won, x.created_at AS posted_at
+      `SELECT x.alert_id, a.type AS alert_type, a.dedup_key, x.x_post_id, x.kind, a.payload, o.won, x.created_at AS posted_at
          FROM x_posts x
          JOIN alerts a          ON a.id = x.alert_id
          JOIN alert_outcomes o  ON o.alert_id = x.alert_id
@@ -121,12 +124,23 @@ export async function runSettledCycle(d: XSettledDeps): Promise<number> {
       continue;
     }
     // 入场价:大单取成交价,共识取聚钱加权均价 —— 与各自原帖里公布的
-    // 那个价格严格一致,否则读者对照 thread 会发现两个数对不上。
+    // 那个价格严格一致,否则读者对照 thread 会发现两个数对不上。按合单发的
+    // 大单帖(拆单聚合 S16)写的是那张合单的均价,这里也取它。
     const raw = r.kind === "consensus" ? p.avgBuyPrice : p.price;
-    const entryCents =
-      typeof raw === "number" && raw > 0 && raw < 1
-        ? Math.round(raw * 100)
+    const chainCents =
+      r.kind === "whale"
+        ? chainPostPriceCents(d.db, {
+            id: r.alert_id,
+            type: r.alert_type,
+            dedupKey: r.dedup_key,
+          })
         : null;
+    const entryCents =
+      chainCents != null && chainCents > 0 && chainCents < 100
+        ? chainCents
+        : typeof raw === "number" && raw > 0 && raw < 1
+          ? Math.round(raw * 100)
+          : null;
     const slug = p.eventSlug ?? p.slug;
     const t =
       typeof slug === "string" && slug

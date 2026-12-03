@@ -45,6 +45,7 @@ import { OrderEngine } from "../lib/orders/engine";
 import { rereadVia } from "../lib/orders/reread";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
+import { OrderQuoteReader } from "../lib/orders/quotes";
 import { maybePruneOrderFills, maybePruneOrderMessages } from "../lib/orders/store";
 import {
   backfillEvidenceMarketContext,
@@ -276,8 +277,11 @@ export function startAlertEngine(): void {
     catch { console.error("[membership] reconciliation failed; inspect billing audit"); }
     setTimeout(membershipLoop, 30_000);
   }
+  // 有延迟的 Discord 路由的合单卡片（拆单聚合 S16）渲染之前读 CLOB 的盘口：这个循环自己一个读取器
+  // （每轮最多 8 次，同一个代币 30 秒内复用），只在有卡片到期时读。
+  const discordQuotes = new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs));
   async function discordLoop() {
-    try { await runDiscordCycle(db); }
+    try { await runDiscordCycle(db, { quotes: discordQuotes }); }
     catch { console.error("[discord] cycle failed; inspect Discord delivery status"); }
     setTimeout(discordLoop, 5_000);
   }

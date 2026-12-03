@@ -107,6 +107,65 @@ describe("loadOrderChainView", () => {
   it("链不在库里是 null", () => {
     expect(loadOrderChainView(openDb(":memory:"), 99)).toBeNull();
   });
+
+  it("到第几次出手为止（S16 的延迟卡片和 X 用）：案例 C 的三张合单逐张累加，后面开着的合单不算进来", async () => {
+    const db = openDb(":memory:");
+    const C_FEED = CASE_TAKER_FEED.filter(
+      (t) => t.proxyWallet === fakeWallet(3),
+    );
+    const C0 = C_FEED[0].timestamp;
+    const engine = new OrderEngine({ db });
+    engine.start(C0 - 10, DEFAULT_ORDER_ENGINE.maxSpanSec, C0 - 10);
+    const runTo = async (until: number, from: number) => {
+      for (let now = from; now <= until; now += 4) {
+        const trades: Trade[] = C_FEED.filter(
+          (t) => t.timestamp + 5 <= now,
+        ).sort((a, b) => b.timestamp - a.timestamp);
+        await runAlertCycle({
+          db,
+          fetchTrades: async () => [...trades],
+          conditions: DEFAULT_CONDITIONS,
+          getAges: async () => ({}),
+          minTimestamp: C0 - 10,
+          nowSec: now,
+          onMatched: engine.noteMatched,
+        });
+        await engine.runRound({
+          trades,
+          conditions: DEFAULT_CONDITIONS,
+          config: DEFAULT_ORDER_ENGINE,
+          nowSec: now,
+        });
+      }
+    };
+    const third = C_FEED[C_FEED.length - 1].timestamp;
+    // 第三次出手刚触发、还开着（成交流晚 5 秒，4 秒一轮）。
+    await runTo(third + 8, C0 - 10);
+    const root = (
+      db.prepare("SELECT id FROM orders WHERE seq = 0").get() as { id: number }
+    ).id;
+    const at0 = loadOrderChainView(db, root, { throughSeq: 0 })!;
+    expect(at0).toMatchObject({ orders: 1, fills: 1, open: false });
+    expect(Math.round(at0.usd)).toBe(CASE_EXPECTED.C.orders[0]);
+    expect(at0.lastTs).toBe(C0);
+    expect(at0.fillList).toHaveLength(1);
+    const at1 = loadOrderChainView(db, root, { throughSeq: 1 })!;
+    expect(at1).toMatchObject({ orders: 2, open: false });
+    expect(Math.round(at1.usd)).toBe(
+      CASE_EXPECTED.C.orders[0] + CASE_EXPECTED.C.orders[1],
+    );
+    const at2 = loadOrderChainView(db, root, { throughSeq: 2 })!;
+    expect(at2).toMatchObject({ orders: 3, open: true, lastTs: third });
+    await runTo(third + 600, third + 10);
+    const all = loadOrderChainView(db, root)!;
+    expect(loadOrderChainView(db, root, { throughSeq: 2 })).toEqual(all);
+    expect(Math.round(all.usd)).toBe(CASE_EXPECTED.C.chainUsd);
+    // 前面几张的样子不随后面的合单变。
+    expect(loadOrderChainView(db, root, { throughSeq: 0 })).toEqual({
+      ...at0,
+      rev: all.rev,
+    });
+  });
 });
 
 describe("orderMessageExtras", () => {

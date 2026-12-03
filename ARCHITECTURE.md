@@ -403,6 +403,27 @@ for an add, and at the end of the round starts at most 6, close rereads first, n
 queue is dropped. A saved config holds every key at the default of when it was saved, so `normalizeOrderEngineConfig`
 reads `rereadOnFire` only when `rereadSet` says the admin API set it. The shadow coverage replays counted fills only,
 and the capture lag feed fills only.
+`opening.ts` (2026-12-03, S16) decides what the outlets that cannot follow a chain are told. A Discord route with a
+delay gets one card per order, after the order closes: `discordEvents.ts` lists the `final` events of live orders as
+cards (`order:<root>:final:<seq>`, `routes: "delayed"`), due at the later of the trigger time plus the delay and the
+close (`discordDueAt`), while the live events (`routes: "live"`) go to undelayed routes only. A chain's opening order
+(`chainOpening`: the root, or for a small-only chain whose first event was held, the first order with an anchor fill)
+gets the opening card; a later buy order gets a card only when it had an `add` event, in the add style with the chain
+total (the plus measured from the chain's previous card, which a route with a minimum may not have had); sell orders and
+orders before the opening get none. The route's minimum is compared with the chain total the
+card shows. Cards render from `loadOrderChainView(db, root, { throughSeq })`, the chain as of that order, so a card
+sent 30 minutes late shows the order's final numbers, with a price block (`discordPriceBlock`): the lag line and, when
+the last fill is more than 60 seconds old and the market is open, a book read through the Discord loop's own
+`OrderQuoteReader`, kept as a `delayed` row in `order_quotes` (one per order: the first route to send its card). With no reads left in the round the job waits, at most 5
+minutes past due, then goes with the lag line only. Cards are never registered in `order_messages`, edited or sent as
+replies. `order_delayed_since` in `discord_state`, set by the first Discord cycle of this version, splits by chain: a
+chain whose root fired before it stays on the old path to its end (its events go to every route, no cards), so a deploy
+sends no burst of old cards and a chain running across the deploy is neither repeated nor cut short. Personal rules and the inbox never see cards. X
+(`xBroadcast.ts`) posts a chain once: large and smart rows recorded in push rounds wait until their chain's opening
+order closes; then that order's rows make one post with the chain total through it and its average price (the
+ledger row on the lowest alert id, the others `skipped` once the post has an outcome), and rows of later orders are
+skipped. Quota, the same-market dedup and the 30-minute window are unchanged. `xSettled` takes the entry price of such
+a post from the same average (`chainPostPriceCents`). Rows recorded with pushes off go out per fill as before.
 
 ### C. Smart-money pool and discovery
 
@@ -1936,7 +1957,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   outlet knew the id, so it cannot be rebuilt. Losing it stops the edits of messages already sent (they keep the
   numbers they last showed) and changes no published number.
 - `order_quotes` — one reading of an order book per row, taken for an order push's price block: an opening's (`post`,
-  one for every opening sent), a closing edit's (`final`) or a reply's (`follow`), with its status (`ok`,
+  one for every opening sent), a closing edit's (`final`), a reply's (`follow`) or a delayed Discord card's
+  (`delayed`, S16), with its status (`ok`,
   `timeout`, `error`, `pending`, `expired`), the best ask and bid, the price of following $100, the retention and the
   已跑远 flag; prices are null when a side was empty or the read failed. Kept for good: a past book cannot be read
   again, and the followability statistics planned later (S26) read it. Losing it changes no message already sent
