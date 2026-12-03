@@ -12,6 +12,7 @@ import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
+import { GAP_KEEP_DAYS } from "./orders/gapStats";
 import { PRUNE_RETENTION_SEC as SEEN_KEEP_SEC } from "./seen";
 import {
   SERIES_1H_KEEP_DAYS,
@@ -164,6 +165,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: ACCUM_RULES.keepDays,
     archive: false,
     what: "拆单累计过档的前向记录",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "order_gap_stats",
+    column: "day",
+    unit: "day",
+    keepDays: GAP_KEEP_DAYS,
+    archive: false,
+    what: "成交间隔的每日计数（合单校准）",
     prunedBy: "聪明钱共识 + 策略跟单",
   },
   {

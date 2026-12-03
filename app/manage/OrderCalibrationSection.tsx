@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrderReplayReport } from "../../lib/orders/replay";
 import { Foldable, SectionHead } from "./bits";
+import OrderGapCard from "./OrderGapCard";
 import {
   bucketsText,
   durationBucketLabel,
@@ -23,8 +24,9 @@ import { sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
 
 // 「阈值重推」页的「合单校准」分区（拆单聚合 S6 起）。合单推送打开之前，用现有数据校准
-// 合单的规则：第一张卡片是账本回放（lib/orders/replay.ts），之后的成交间隔实测、可跟性
-// 报告、拆单累计评估也放在这个分区。这里只读，报告不改任何已发布的数字。
+// 合单的规则：第一张卡片是账本回放（lib/orders/replay.ts），第二张是成交间隔的七天实测
+// （OrderGapCard，S7），之后的可跟性报告、拆单累计评估也放在这个分区。这里只读，报告不改
+// 任何已发布的数字。
 
 const dash = <span className="faint">—</span>;
 
@@ -321,6 +323,8 @@ export default function OrderCalibrationSection({ token }: { token: string }) {
           </Foldable>
         </section>
       )}
+
+      <OrderGapCard token={token} />
     </>
   );
 }

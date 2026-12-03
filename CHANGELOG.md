@@ -38,6 +38,34 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Order calibration: the 7-day gap measurement (「合单校准」「成交间隔」)
+
+Item P5 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S7). One new table of
+daily counts and one new config key; no push, score or published number changes.
+
+- **Daily counts from the consensus window (`lib/orders/gapStats.ts`).** The consensus loop's 6-hour, $2,000-floor
+  window gets one more consumer, with its own try/catch and no extra request. Fills that could enter an order (side
+  and price band as in the alert conditions) are keyed by wallet, outcome token and side. Each round takes the fills
+  from where the last round stopped (`order_gap_through` in `config`) to 10 minutes before the window was fetched, so
+  every fill counts once, and records per UTC day how far each fill sits from the previous fill of its key (`gap`: 15
+  buckets from the same second to over an hour, plus no earlier fill in the window) and the orders that gaps of 60,
+  90, 120 and 180 seconds cut (`sess60` to `sess180`), each counted once, in the round its close falls in: all orders,
+  those whose total reaches the alert threshold, of those how many hold a fill that reaches it alone and how many are
+  all small fills, and the alertable fills inside them. A fill is counted only with 13 minutes of window before it
+  (the 600-second span plus the largest candidate); a stretch the window cannot cover, because it was truncated, lost
+  one side or the engine stopped for longer than the window, is recorded as a gap (`cover`), never as zero. Counts
+  only, no fills stored, kept 400 days in `order_gap_stats` (registered in the storage ledger). The spec's 181 to 300
+  and 301 to 600 second buckets are each split in two, so the share between g and 2g is exact at 120 and 180 seconds.
+- **The 「成交间隔」 card in 合单校准 (`/api/admin/order-gaps`, admin only).** It reads the 7 UTC days before today once each is
+  fully recorded (processed plus gap at least a day less 30 minutes), and until then the days it has, saying so. Gate
+  A criterion 1: the smallest candidate g for which fills more than g and at most 2g after the previous one are under
+  5%, by count and by dollars, taking the larger. Criterion 3: all-small orders over orders holding an above-threshold
+  fill at that g (120 seconds when criterion 1 has no result), passing at 30% or less. Criterion 2 waits for the order
+  engine. With under 7 full days, or gaps over 10% of the time, criteria 1 and 3 read 「数据不足」. The card also lists the
+  days with gaps, the share of fills within each candidate gap, the order counts per candidate, the whole spread and
+  the rules behind the numbers; an empty table shows 「还没有数据」, not zeros.
+- No switch: rollback is a revert (the table and the config key stay behind, unused).
+
 ### 2026-12-03 — Order calibration: the ledger replayed as orders (「合单校准」「账本回放」)
 
 Item P4 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S6). A read-only report:
