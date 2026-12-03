@@ -125,8 +125,10 @@ export function c1Reading(
 }
 
 /** 第 3 条的读数：全小单合单 / 含过门槛单笔的合单。 */
-export function c3Text(r: GapStatsReport): string {
-  const c3 = r.gateA.c3;
+export const c3Text = (r: GapStatsReport): string => c3Reading(r.gateA.c3);
+
+/** 同上，只给第 3 条（合单引擎卡片的全小单推送确认框也用）。 */
+export function c3Reading(c3: GapStatsReport["gateA"]["c3"]): string {
   const ratio = c3.ratio != null ? ` = ${pct(c3.ratio)}` : "，算不出比例";
   return `按 ${c3.gapSec} 秒：全小单 ${count(c3.smallOnly)} 张，含过门槛单笔 ${count(c3.anchored)} 张${ratio}`;
 }

@@ -130,6 +130,8 @@ export interface OrderRow {
   vwap: number | null;
   anchored: number;
   anchored_usd: number;
+  /** 没有一笔单独过门槛、合计过门槛触发的，之后也没进来锚点成交（S17）。 */
+  small_only: number;
   mode: string;
 }
 
@@ -1065,8 +1067,10 @@ export function closeOrder(
 }
 
 /**
- * 收掉库里这一行（调用方的事务里跑，已经确认它还开着）：改成 closed，链的版本号加一（原地编辑的
- * 消息据此改成「已收单」），写 final 事件（同一张只写一条）。清仓结束链时（./follow.ts）也用它。
+ * 收掉库里这一行（调用方的事务里跑，已经确认它还开着，row 是刚读的）：改成 closed，链的版本号加一
+ * （原地编辑的消息据此改成「已收单」），写 final 事件（同一张只写一条）。清仓结束链时（./follow.ts）
+ * 也用它。收单时还是全小单的根合单在 order_outcomes 里记一行（S17），结果回填循环补结算结果；战绩
+ * 归属以收单这一刻为准，之后才进来的锚点不把它挪出去。
  */
 export function closeOrderRow(
   db: DB,
@@ -1077,6 +1081,11 @@ export function closeOrderRow(
   db.prepare(
     "UPDATE orders SET state = 'closed', close_reason = ?, closed_at = ?, rev = rev + 1 WHERE id = ? AND state = 'open'",
   ).run(reason, nowSec, row.id);
+  if (row.role === "root" && row.small_only === 1) {
+    db.prepare(
+      "INSERT OR IGNORE INTO order_outcomes (order_id) VALUES (?)",
+    ).run(row.id);
+  }
   db.prepare(
     "UPDATE order_chains SET rev = rev + 1, updated_at = ? WHERE root_id = ?",
   ).run(nowSec, row.root_id);

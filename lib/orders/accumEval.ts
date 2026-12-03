@@ -159,21 +159,37 @@ const validPrice = (p: number | null): p is number =>
 const evaluable = (r: AccumEvalRow): r is AccumEvalRow & { priceAt: number } =>
   validPrice(r.avgBuyPrice) && validPrice(r.priceAt);
 
-const resolutionOf = (r: AccumEvalRow): number | null =>
+const resolutionOf = (
+  r: Pick<AccumEvalRow, "resolved" | "resolutionPrice">,
+): number | null =>
   r.resolved && r.resolutionPrice != null && Number.isFinite(r.resolutionPrice)
     ? r.resolutionPrice
     : null;
 
+/**
+ * 超额读数用到的几样。priceAt 是按市场价格这一条该中的概率（拆单累计是提醒时的价格；全小单合单
+ * 的战绩卡片 ./smallOnlyRecord.ts 也用它）。
+ */
+export type ExcessRow = Pick<
+  AccumEvalRow,
+  | "conditionId"
+  | "outcomeIndex"
+  | "priceAt"
+  | "resolved"
+  | "resolutionPrice"
+  | "won"
+>;
+
 /** 一批行的超额读数。纯函数。 */
 export function excessReading(
-  rows: readonly AccumEvalRow[],
+  rows: readonly ExcessRow[],
   rules: Pick<
     AccumEvalRules,
     "minSample" | "significanceSd"
   > = DEFAULT_ACCUM_EVAL_RULES,
 ): ExcessReading {
   const decided = rows.filter(
-    (r): r is AccumEvalRow & { priceAt: number } =>
+    (r): r is ExcessRow & { priceAt: number } =>
       resolutionOf(r) != null && r.won != null && validPrice(r.priceAt),
   );
   const n = decided.length;

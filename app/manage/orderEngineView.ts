@@ -2,7 +2,10 @@ import type {
   OrderEngineConfig,
   ORDER_ENGINE_LIMITS,
 } from "../../lib/orders/config";
-import type { GateOneReading } from "../../lib/orders/gapStats";
+import type {
+  GateOneReading,
+  GateThreeReading,
+} from "../../lib/orders/gapStats";
 import type {
   LagReading,
   OrderEngineStatus,
@@ -11,11 +14,11 @@ import type {
   ShadowGate,
 } from "../../lib/orders/shadow";
 import { count, money, pct } from "./orderCalibrationView";
-import { c1Reading, verdictLabel } from "./orderGapView";
+import { c1Reading, c3Reading, verdictLabel } from "./orderGapView";
 
 // 「管线」页签合单引擎卡片的纯展示逻辑（拆单聚合 S10；和渲染分开，才测得动）。读数照接口给；
 // null 由调用方画成灰色的「—」，不当 0。S12 起卡片上有合单推送的开关（翻动前二次确认）和
-// 近 24 小时的投递计数。
+// 近 24 小时的投递计数；S17 起多一个全小单推送的开关（翻动前二次确认，写明闸门 A 第 3 条）。
 
 export interface OrderEnginePayload {
   config: OrderEngineConfig;
@@ -24,6 +27,8 @@ export interface OrderEnginePayload {
   status: OrderEngineStatus;
   /** 闸门 A 第 1 条的读数（推送开关的确认框用）。 */
   gate1: GateOneReading;
+  /** 闸门 A 第 3 条的读数（全小单推送开关的确认框用，S17）。 */
+  gate3: GateThreeReading;
 }
 
 /** 合单推送此刻生效没有：引擎开着、push 是 on（和 lib/orders/config.ts 的 orderPushLive 同一个判断）。 */
@@ -104,6 +109,72 @@ export function pushConfirmText(
   }
   if (!s.config.enabled) {
     lines.push("", "合单引擎现在关着：推送要等引擎打开才生效。");
+  }
+  return lines.join("\n");
+}
+
+/** 「全小单推送」那一格：现在开没开，开着的时候生不生效。 */
+export function smallOnlyStateText(s: OrderEngineStatus): string {
+  if (!s.config.smallOnlyPush) {
+    return "关着：全小单合单只落库，首发压着，进来锚点成交才开口";
+  }
+  if (!s.config.enabled) return "开着，但引擎关着，不生效";
+  if (s.config.push !== "on") return "开着，但合单推送关着，不生效";
+  return "开着：全小单合单按合单推送发出，标题行用 🧩";
+}
+
+/** 闸门 A 第 3 条没下结论的原因，接在判定后面；下了结论是空串。 */
+function gateThreeWhy(g: GateThreeReading): string {
+  if (g.c3.verdict !== "insufficient") return "";
+  switch (g.reason) {
+    case "ok":
+      return "";
+    case "empty":
+      return "（还没有读数）";
+    case "under-7-days":
+      return `（还不满 ${g.days} 个记全了的整天，目前 ${g.fullDays} 个）`;
+    case "too-many-gaps":
+      return `（缺口超过 ${Math.round(g.maxMissing * 100)}%）`;
+  }
+}
+
+/**
+ * 翻动全小单推送之前的确认框正文（window.confirm，纯文本，S17）。打开时写明闸门 A 第 3 条当前的
+ * 读数和判定；没过也照样能开，只把这一点写明。合单推送或者引擎关着时，写明要等它们打开才生效。
+ */
+export function smallOnlyConfirmText(
+  p: Pick<OrderEnginePayload, "status" | "gate3">,
+  to: boolean,
+): string {
+  const s = p.status;
+  if (!to) {
+    return [
+      "关掉全小单推送？",
+      "",
+      "下一轮（4 秒内）起新触发的全小单合单只落库，首发压着，链上进来锚点成交时才开口。已经发出去的全小单合单照常原地编辑和跟进；战绩照常记。",
+    ].join("\n");
+  }
+  const g = p.gate3;
+  const basis = g.c1Pass
+    ? "间隔取第 1 条的结果"
+    : `第 1 条没有结论，间隔按默认的 ${g.defaultGapSec} 秒`;
+  const lines = [
+    "打开全小单推送？",
+    "",
+    "下一轮（4 秒内）起，没有一笔单独过门槛、合计过了门槛的全小单合单也按合单推送发出：标题行是 🧩，状态行末尾写明每笔都低于门槛；中途进来一笔过门槛的成交，原地改回 💰 或 🐳。已经压着的全小单链照旧压着。全小单合单的战绩单独记，不进逐笔和合单两种口径的战绩。",
+    "",
+    `闸门 A 第 3 条（全小单合单不超过含过门槛单笔合单的 ${Math.round(g.smallOnlyMax * 100)}%）：${c3Reading(g.c3)}，${basis}。判定：${verdictLabel(g.c3.verdict)}${gateThreeWhy(g)}`,
+  ];
+  if (g.c3.verdict !== "pass") {
+    lines.push(
+      "",
+      "这一条没有过：现在打开，就是在闸门 A 第 3 条通过之前开全小单推送。",
+    );
+  }
+  if (!s.config.enabled) {
+    lines.push("", "合单引擎现在关着：全小单推送要等引擎打开才生效。");
+  } else if (s.config.push !== "on") {
+    lines.push("", "合单推送现在关着：全小单推送要等合单推送打开才生效。");
   }
   return lines.join("\n");
 }

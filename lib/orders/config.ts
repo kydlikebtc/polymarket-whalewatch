@@ -61,6 +61,11 @@ export interface OrderEngineConfig {
   trackHours: number;
   followMinGapSec: number;
   editMinGapSec: number;
+  /**
+   * 全小单推送（S17）：没有一笔单独过门槛、合计过门槛的合单推不推。关着时它们照常落库，正式模式下
+   * 首发压着（push_state 是 held），链上进来锚点成交时才开口；开着时按普通合单推，标题行用 🧩。
+   * 默认关，等闸门 A 第 3 条过了再开；管理页的按钮翻动前二次确认。
+   */
   smallOnlyPush: boolean;
   quoteAfterSec: number;
   staleRetention: number;

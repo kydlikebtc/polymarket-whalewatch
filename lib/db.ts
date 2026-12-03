@@ -1175,6 +1175,10 @@ export function openDb(path = "data.sqlite") {
   //   (首笔到末笔之后一个合并间隔);added、added_usd 是计入合计的小单,maker、maker_usd 是落库
   //   但不计入的挂单成交;truncated 是上游的页数用完了还有(这时不写挂单成交)。补读写进 order_fills
   //   的行 source 是 reread,挂单成交 taker 和 counted 都是 0。留 90 天,和 order_fills 一起清。
+  // - order_outcomes(S17):全小单合单的结算结果。收单时还是全小单的根合单(small_only = 1,没有
+  //   alerts 行)收单那一刻记一行(resolved = 0),结果回填循环补 resolved、resolution_price、
+  //   won、checked_at(lib/orders/outcomes.ts)。战绩归属以收单时的状态为准:收单之后才进来锚点的
+  //   合单照样留着。单独记,不进逐笔和合单两种口径的战绩。永久。
   // 影子运行只落库,不推送,不动 alerts 和任何已发布的数字;合单推送打开后才写 order_messages
   // 和 order_quotes。
   db.exec(`
@@ -1204,6 +1208,8 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_order_quotes_pending ON order_quotes(id) WHERE status = 'pending';
     CREATE TABLE IF NOT EXISTS order_rereads (order_id INTEGER NOT NULL, kind TEXT NOT NULL, root_id INTEGER NOT NULL, status TEXT NOT NULL, at INTEGER NOT NULL, done_at INTEGER, start_ts INTEGER NOT NULL, end_ts INTEGER NOT NULL, taker_rows INTEGER, all_rows INTEGER, added INTEGER NOT NULL DEFAULT 0, added_usd REAL NOT NULL DEFAULT 0, maker INTEGER NOT NULL DEFAULT 0, maker_usd REAL NOT NULL DEFAULT 0, truncated INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (order_id, kind));
     CREATE INDEX IF NOT EXISTS idx_order_rereads_at ON order_rereads(at);
+    CREATE TABLE IF NOT EXISTS order_outcomes (order_id INTEGER PRIMARY KEY, resolved INTEGER NOT NULL DEFAULT 0, resolution_price REAL, won INTEGER, checked_at INTEGER);
+    CREATE INDEX IF NOT EXISTS idx_order_outcomes_pending ON order_outcomes(checked_at) WHERE resolved = 0;
   `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条

@@ -23,6 +23,8 @@ import {
   pushIdle,
   pushStateText,
   pushStatsLines,
+  smallOnlyConfirmText,
+  smallOnlyStateText,
   type EngineForm,
   type OrderEnginePayload,
 } from "./orderEngineView";
@@ -36,7 +38,8 @@ import { authHeaders } from "./shared";
 //
 // 合单推送（S12）单独一个按钮，不跟「保存设置」走：翻动前弹确认框，打开时写明闸门 A 第 1、2 条
 // 当前的读数；确认了才只提交 push 这一项，表单里没保存的改动原样留着。状态卡多一行近 24 小时的
-// 投递计数（首发、回复、编辑、失败）。
+// 投递计数（首发、回复、编辑、失败）。全小单推送（S17）同样单独一个按钮，确认框写明闸门 A 第 3 条
+// 的读数，只提交 smallOnlyPush 这一项。
 
 const ON_OFF = [
   { value: 1, label: "开" },
@@ -75,6 +78,7 @@ export default function OrderEngineSection({ token }: { token: string }) {
   const [saving, setSaving] = useState(false);
   const [flipping, setFlipping] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [smallMsg, setSmallMsg] = useState<string | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -166,6 +170,39 @@ export default function OrderEngineSection({ token }: { token: string }) {
       );
     } catch (e) {
       setPushMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFlipping(false);
+    }
+  };
+
+  // 只提交 smallOnlyPush 这一项（S17）；和合单推送的按钮共用「提交中」的状态，两个不同时翻。
+  const flipSmallOnly = async () => {
+    if (!data) return;
+    const to = !data.config.smallOnlyPush;
+    if (!window.confirm(smallOnlyConfirmText(data, to))) return;
+    setFlipping(true);
+    setSmallMsg(null);
+    try {
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ smallOnlyPush: to }),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setSmallMsg(`没改成：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setSmallMsg(
+        to
+          ? "已打开，下一轮（4 秒内）起新触发的全小单合单按合单推送发出"
+          : "已关掉，下一轮（4 秒内）起新触发的全小单合单首发压着",
+      );
+    } catch (e) {
+      setSmallMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setFlipping(false);
     }
@@ -306,6 +343,32 @@ export default function OrderEngineSection({ token }: { token: string }) {
                 打开后 Telegram 和 Discord
                 的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；翻动前会弹出确认框，写明闸门
                 A 第 1、2 条当前的读数
+              </div>
+              <div
+                className="ds-label"
+                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
+              >
+                全小单推送
+              </div>
+              <div className="filter-row">
+                <span>{smallOnlyStateText(s)}</span>
+                <button
+                  className="ds-btn"
+                  disabled={flipping}
+                  onClick={flipSmallOnly}
+                >
+                  {flipping
+                    ? "提交中…"
+                    : ready.config.smallOnlyPush
+                      ? "关掉全小单推送"
+                      : "打开全小单推送"}
+                </button>
+                {smallMsg && <span className="ds-hint">{smallMsg}</span>}
+              </div>
+              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+                每笔都低于门槛、合计过了门槛的合单推不推，默认关；打开后按合单推送发出，标题行用
+                🧩，要合单推送也开着才生效。战绩单独记在「合单校准」的全小单战绩卡片里。翻动前会弹出确认框，写明闸门
+                A 第 3 条当前的读数
               </div>
             </div>
 

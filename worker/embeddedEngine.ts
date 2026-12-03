@@ -46,6 +46,7 @@ import { rereadVia } from "../lib/orders/reread";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
 import { OrderQuoteReader } from "../lib/orders/quotes";
+import { runOrderOutcomeCycle } from "../lib/orders/outcomes";
 import { maybePruneOrderFills, maybePruneOrderMessages } from "../lib/orders/store";
 import {
   backfillEvidenceMarketContext,
@@ -953,6 +954,24 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[accum-outcomes] cycle error", e);
+      }
+      // 全小单合单的结算结果(拆单聚合 P15,lib/orders/outcomes.ts):同一个载波、同一套办法,
+      // order_outcomes 里没结算的合单每轮最多查 200 个市场;第一次跑时补上线之前收单的全小单
+      // 根合单。失败只 warn。
+      try {
+        const oc = await runOrderOutcomeCycle(db, {
+          getMeta: accumMetaReader(db),
+        });
+        if (oc.markets > 0 || oc.seeded > 0) {
+          console.log(
+            `[order-outcomes] ${oc.markets} market(s) checked · ` +
+              `${oc.settled} settled · ${oc.pending} pending` +
+              (oc.unchecked > 0 ? ` · ${oc.unchecked} never checked` : "") +
+              (oc.seeded > 0 ? ` · ${oc.seeded} seeded` : ""),
+          );
+        }
+      } catch (e) {
+        console.error("[order-outcomes] cycle error", e);
       }
       // Daily SQLite snapshot rides this 10-minute carrier (same piggyback
       // pattern as the self-check on the alert loop). Fire and forget: the
