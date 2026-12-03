@@ -88,7 +88,7 @@ async function main() {
     {
       publicUrl: PUB,
       recordLine: rec2 ?? undefined,
-      burstNote: "⏳ 该钱包本轮在此市场共 3 笔，冷却 30 分钟内其余仅入库",
+      burstNote: "⏳ 该钱包本轮在此市场另有 2 笔，冷却 30 分钟内仅入库",
     },
   );
 

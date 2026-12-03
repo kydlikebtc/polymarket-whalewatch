@@ -2,7 +2,15 @@ import type { Trade } from "./types";
 import type { TradeMarketContext } from "./gamma";
 import { gamePhaseLine } from "./gamePhase";
 import { notionalUsd } from "./trades";
-import { cents, esc, short, urlSeg, usd, usdCompact } from "./tgFormat";
+import {
+  cents,
+  durText,
+  esc,
+  short,
+  urlSeg,
+  usd,
+  usdCompact,
+} from "./tgFormat";
 
 // FIXED notional tier for the leading emoji: the first character of the
 // message must encode trade SIZE, not configuration. (The old `tier` param
@@ -65,6 +73,14 @@ export function formatMarketCtxLine(
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+// S1 同轮合计：同一轮抓到的、同一钱包同一结果同一方向的几笔成交合成一条推送。
+// 标题行写合计金额、均价（合计金额 ÷ 合计份额）和笔数，图标按合计判断。
+export interface TradeGroupTotals {
+  fills: number; // 笔数；不到 2 笔时标题行和单笔完全一样
+  usd: number; // 合计金额（各笔 size × price 之和）
+  shares: number; // 合计份额
+}
+
 // Sectioned layout, same principles as the bot's 🎯 card (blank lines are
 // Telegram's only grouping primitive; one fact per line; bold anchors):
 //   block 1  decision head + title (lock-screen preview reads line 1 alone)
@@ -72,20 +88,35 @@ export function formatMarketCtxLine(
 //   block 3  market context + operational notes (burst folding)
 //   block 4  🔗 links — signal card + dossier deep links when a public
 //            deployment URL is configured, polymarket profile as fallback
+// With `opts.group` (S1, two fills or more) `t` is the group's FIRST fill: its
+// timestamp judges 赛前/赛中 and its tx is the one linked; the head carries
+// the group's total, average price and fill count instead of one fill's.
 export function formatLargeTradeAlert(
   t: Trade,
   smart?: SmartTagLabel | null,
   ctx?: TradeMarketContext | null,
-  opts: { publicUrl?: string; recordLine?: string; burstNote?: string } = {},
+  opts: {
+    publicUrl?: string;
+    recordLine?: string;
+    burstNote?: string;
+    group?: TradeGroupTotals;
+  } = {},
 ): string {
-  const n = notionalUsd(t);
+  const group =
+    opts.group && opts.group.fills > 1 && opts.group.shares > 0
+      ? opts.group
+      : null;
+  const n = group ? group.usd : notionalUsd(t);
   const tag = formatSmartTag(smart);
   const whale = n >= WHALE_TIER_USD ? "🐳" : "💰";
   const side = t.side === "SELL" ? "🔴卖出" : "🟢买入";
+  const price = group
+    ? `均价 ${cents(group.usd / group.shares)} · ${group.fills} 笔`
+    : `@ ${cents(t.price)}`;
   const blocks: string[] = [];
 
   blocks.push(
-    `${whale} ${tag ? "🏆 " : ""}${side} <b>${usd(n)}</b> · ${esc(t.outcome)} @ ${cents(t.price)}\n` +
+    `${whale} ${tag ? "🏆 " : ""}${side} <b>${usd(n)}</b> · ${esc(t.outcome)} ${price}\n` +
       `<b>${esc(t.title)}</b>`,
   );
 
@@ -104,13 +135,21 @@ export function formatLargeTradeAlert(
   if (opts.burstNote) context.push(opts.burstNote);
   if (context.length > 0) blocks.push(context.join("\n"));
 
-  const walletHref = opts.publicUrl
-    ? `${opts.publicUrl}/wallet/${urlSeg(t.proxyWallet.toLowerCase())}`
+  blocks.push(linksLine(t, opts.publicUrl));
+
+  return blocks.join("\n\n");
+}
+
+// 🔗 links block shared by the large-trade push and the 加码 push: signal card
+// (public deployment only), wallet, market, tx of the given fill.
+function linksLine(t: Trade, publicUrl?: string): string {
+  const walletHref = publicUrl
+    ? `${publicUrl}/wallet/${urlSeg(t.proxyWallet.toLowerCase())}`
     : `https://polymarket.com/profile/${urlSeg(t.proxyWallet)}`;
   const links: string[] = [];
-  if (opts.publicUrl) {
+  if (publicUrl) {
     links.push(
-      `<a href="${opts.publicUrl}/market/${urlSeg(t.conditionId)}">🎯 信号卡</a>`,
+      `<a href="${publicUrl}/market/${urlSeg(t.conditionId)}">🎯 信号卡</a>`,
     );
   }
   links.push(`<a href="${walletHref}">${short(t.proxyWallet)}</a>`);
@@ -120,7 +159,40 @@ export function formatLargeTradeAlert(
   links.push(
     `<a href="https://polygonscan.com/tx/${urlSeg(t.transactionHash)}">tx</a>`,
   );
-  blocks.push(`🔗 ${links.join(" · ")}`);
+  return `🔗 ${links.join(" · ")}`;
+}
 
-  return blocks.join("\n\n");
+// S2 冷却期内的加码：一组成交被冷却压住、但同键（钱包、结果代币、方向）近几小时的
+// 累计跨过了下一档时，补发的一条独立消息。这时还没有消息编号，不能回复。
+export interface AddAlertInput {
+  t: Trade; // 本轮这一组的首笔：市场、结果、方向、钱包和 tx 链接都取它
+  addUsd: number; // 加号后面的数：本轮这一组的合计
+  cumUsd: number; // 同键窗口内的账本行加上这一组
+  cumShares: number; // cumUsd 对应的份额，均价 = cumUsd ÷ cumShares
+  sincePrevSec: number; // 这一组的首笔离同键上一笔多久
+  windowHours: number; // 「近 N 小时累计」的 N
+  smart: boolean; // 聪明钱加 🏆
+}
+
+//   🐳 🏆 🟢加码 +$143,640 · 近 6 小时累计 $202,140
+//   Kings vs. Suns · Suns 均价 75.7¢
+//   距上一笔 26 分钟
+//
+//   🔗 🎯 信号卡 · 0x1234…abcd · 市场 · tx
+// 卖出的组第 1 行写「🔴继续卖出」。图标和均价都按累计算；加粗的是加号金额和市场标题。
+export function formatAddAlert(
+  a: AddAlertInput,
+  opts: { publicUrl?: string } = {},
+): string {
+  const whale = a.cumUsd >= WHALE_TIER_USD ? "🐳" : "💰";
+  const side = a.t.side === "SELL" ? "🔴继续卖出" : "🟢加码";
+  const avg =
+    a.cumShares > 0
+      ? ` · ${esc(a.t.outcome)} 均价 ${cents(a.cumUsd / a.cumShares)}`
+      : "";
+  const head =
+    `${whale} ${a.smart ? "🏆 " : ""}${side} <b>+${usd(a.addUsd)}</b> · 近 ${a.windowHours} 小时累计 ${usd(a.cumUsd)}\n` +
+    `<b>${esc(a.t.title)}</b>${avg}\n` +
+    `距上一笔 ${durText(a.sincePrevSec)}`;
+  return [head, linksLine(a.t, opts.publicUrl)].join("\n\n");
 }

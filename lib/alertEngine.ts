@@ -1,4 +1,4 @@
-import type { DB } from "./db";
+import { ALERT_MARKET_EXPR, type DB } from "./db";
 import type { Trade } from "./types";
 import type { AlertConditions } from "./alertConditions";
 import type { MarketMeta } from "./gamma";
@@ -7,7 +7,13 @@ import type { EventCategory } from "./eventCategory";
 import { categoriesForChunked, gamePhaseFromMeta } from "./gamePhaseRead";
 import { selectNewTrades } from "./poll";
 import { dedupKey, notionalUsd } from "./trades";
-import { formatLargeTradeAlert, type SmartTagLabel } from "./alert";
+import {
+  formatAddAlert,
+  formatLargeTradeAlert,
+  type AddAlertInput,
+  type SmartTagLabel,
+} from "./alert";
+import { replayKnownUsd, shouldNotifyAdd } from "./orders/tiers";
 import { esc, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
 import { formatRecordLine, walletSignalRecord } from "./signalRecord";
@@ -32,6 +38,10 @@ export const MAX_AGE_LOOKUP_CYCLES = 5;
 // lost, only the individual push.
 export const SEND_MIN_GAP_MS = 3200;
 export const MAX_PUSHES_PER_CYCLE = 15;
+
+// S2: how far back a cooldown-suppressed group looks for its key's earlier
+// fills (same wallet, outcome token, side) when deciding on a 加码 push.
+export const ADD_WINDOW_HOURS = 6;
 
 // Cross-cycle retry ledger for the age-deferred path: dedupKey -> consecutive
 // cycles the wallet-age lookup has failed. Module-level because runAlertCycle
@@ -90,17 +100,22 @@ export interface EngineDeps {
  *     wallets are dropped; FAILED lookups (absent) are DEFERRED — excluded from
  *     this cycle and the seen sweep, retried next cycle, given up with a warn
  *     after MAX_AGE_LOOKUP_CYCLES consecutive failures.
- *  5. for each match (oldest-first): CLAIM via markSeen (cross-process lock),
- *     then push to Telegram; a TRANSIENT send failure (5xx/network/429
- *     exhausted) rolls the claim back and rethrows so the trade retries next
- *     cycle (at-least-once), while a PERMANENT failure (non-429 4xx even after
- *     the plain-text downgrade) KEEPS the claim and records without a push so
- *     a poison message can't jam the pipeline. A lost claim skips the push —
- *     the other process owns it. With a cooldown configured, repeat matches
- *     for the same (wallet, market) inside the window are recorded WITHOUT a
- *     push (the first push of a same-cycle burst carries a "共 N 笔" summary).
- *     Pushes are throttled (SEND_MIN_GAP_MS apart, at most MAX_PUSHES_PER_CYCLE
- *     per cycle); over-cap matches fold into one summary push.
+ *  5. group the matches by (wallet, outcome token, side) — one group per key
+ *     per cycle, ordered by first fill (S1). For each group: CLAIM every fill
+ *     via markSeen (cross-process lock; a lost claim leaves that fill to the
+ *     other process), then push ONE message carrying the group's total,
+ *     average price and fill count; each fill still records its own alerts
+ *     row. A TRANSIENT send failure (5xx/network/429 exhausted) rolls back
+ *     the whole group's claims and rethrows so it retries next cycle as one
+ *     push (at-least-once), while a PERMANENT failure (non-429 4xx even after
+ *     the plain-text downgrade) KEEPS the claims and records without a push so
+ *     a poison message can't jam the pipeline. With a cooldown configured, a
+ *     group for a (wallet, market) that already pushed inside the window is
+ *     recorded WITHOUT a push; if the key's running total over the last
+ *     ADD_WINDOW_HOURS crosses the next tier, a standalone 加码 goes out
+ *     instead (S2, best effort). Pushes are throttled (SEND_MIN_GAP_MS apart,
+ *     at most MAX_PUSHES_PER_CYCLE messages per cycle); over-cap groups fold
+ *     into one summary push.
  *  6. mark EVERY evaluated `fresh` trade seen (one transaction) so it isn't
  *     re-evaluated next cycle.
  *
@@ -266,7 +281,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
 
   // --- Per-(wallet, market) push cooldown --------------------------------
   // Production-measured noise: one wallet re-firing on one market was 14.2%
-  // of all pushes. Inside the cooldown window only the FIRST match pushes;
+  // of all pushes. Inside the cooldown window only the FIRST push goes out;
   // later matches are still claimed + recorded (they ARE alerts), just not
   // sent. The recent-alert probe walks the created_at index over the small
   // window and matches wallet/market via json_extract — payload has no
@@ -276,8 +291,9 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   const cooldownActive = cooldownSec > 0 && !!send;
   const cooldownKey = (t: Trade) =>
     `${t.proxyWallet.toLowerCase()}:${t.conditionId}`;
-  // Burst size per key among THIS cycle's matches: the one pushed message
-  // carries a "共 N 笔" summary for the siblings suppressed below it.
+  // Matches per cooldown key among THIS cycle's survivors: a pushed group's
+  // note counts the ones outside the group (other outcome or side on the same
+  // market), which the cooldown records without a push.
   const burstCount = new Map<string, number>();
   if (cooldownActive) {
     for (const t of survivors) {
@@ -294,19 +310,38 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
             AND json_extract(payload, '$.conditionId') = ?`,
       )
     : null;
+  // S2 (加码 inside the cooldown): the group key's ledger rows inside the add
+  // window — same wallet, outcome token and side. Walks idx_alerts_market
+  // (ALERT_MARKET_EXPR must match the index verbatim) for the one market and
+  // filters on the payload; only read for suppressed groups.
+  const addLedgerStmt = cooldownActive
+    ? db.prepare(
+        `SELECT created_at AS ts,
+                json_extract(payload, '$.size') AS size,
+                json_extract(payload, '$.price') AS price
+           FROM alerts
+          WHERE ${ALERT_MARKET_EXPR} = ?
+            AND created_at >= ?
+            AND type IN ('large','smart')
+            AND lower(json_extract(payload, '$.proxyWallet')) = ?
+            AND json_extract(payload, '$.asset') = ?
+            AND json_extract(payload, '$.side') = ?`,
+      )
+    : null;
   const pushedThisCycle = new Set<string>();
   let suppressedCount = 0;
 
   // --- Push throttle state (one cycle's scope) ----------------------------
   // Attempts (not just successes) are what consume Telegram API budget, so the
-  // cap counts every push try. The gap sleep sits between claim and send —
-  // the claim rollback on transient failure still works; the documented
-  // crash-between-claim-and-send tradeoff merely widens by the gap. The final
-  // markSeenBatch sweep runs after the loop regardless (transient send errors
-  // rethrow, everything else falls through).
+  // cap counts every push try — one per message, however many fills a group
+  // carries. The gap sleep sits between claim and send — the claim rollback on
+  // transient failure still works; the documented crash-between-claim-and-send
+  // tradeoff merely widens by the gap. The final markSeenBatch sweep runs
+  // after the loop regardless (transient send errors rethrow, everything else
+  // falls through).
   let lastPushAtMs = 0;
   let pushAttempts = 0;
-  const overflow: { usd: number; title: string }[] = [];
+  const overflow: { usd: number; title: string; fills: number }[] = [];
   const throttledSend = async (html: string) => {
     if (!send) return;
     const wait =
@@ -333,16 +368,12 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
       console.warn("[alertEngine] event category read failed:", e);
     }
   }
-
-  // Fire alerts for the final matches (already oldest-first from selectNewTrades).
-  let fired = 0;
-  for (const t of survivors) {
-    const k = dedupKey(t);
-    const n = notionalUsd(t);
-    const smart = smartTags[t.proxyWallet.toLowerCase()];
+  // Market context for an amount on a fill's market; 赛前 / 赛中 judged at that
+  // fill's own trade time, never the push time.
+  const contextFor = (t: Trade, amountUsd: number) => {
     const meta = metaByCid[t.conditionId];
-    const base = tradeMarketContext(n, meta, nowSec);
-    const ctx = base
+    const base = tradeMarketContext(amountUsd, meta, nowSec);
+    return base
       ? {
           ...base,
           gamePhase: gamePhaseFromMeta(
@@ -352,120 +383,273 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           ),
         }
       : null;
+  };
+
+  // --- S1: one push per same-cycle group ----------------------------------
+  // One decision is often split across transactions (the 12-03 sample: 35
+  // alertable fills were 25 orders). Fills caught in the same cycle for the
+  // same wallet, outcome token and side push as ONE message carrying the
+  // total, the average price and the fill count. Each fill still claims and
+  // records its own alerts row with an unchanged payload, so ledger readers
+  // see no difference; only the push is shared. conditionId sits in the key
+  // so a group can never span two cooldown keys (a token has one market).
+  // survivors are oldest-first, so groups come out ordered by first fill.
+  const groups = new Map<string, Trade[]>();
+  for (const t of survivors) {
+    const gk = `${t.proxyWallet.toLowerCase()}:${t.conditionId}:${t.asset}:${t.side}`;
+    const members = groups.get(gk);
+    if (members) members.push(t);
+    else groups.set(gk, [t]);
+  }
+
+  let fired = 0;
+  for (const members of groups.values()) {
     // Claim-then-send: markSeen's INSERT OR IGNORE is the cross-process
     // preemption lock — with the embedded engine AND the standalone worker on
     // one db, both pass their seen check for the same trade and would each
-    // push without it. changes === 0 → the other process claimed first.
-    if (markSeen(db, k, t.timestamp).changes === 0) {
-      console.log(`[alertEngine] skip ${k}: claimed by another process`);
-      continue;
+    // push without it. changes === 0 → the other process claimed first, and
+    // that fill is its to push and record. Every fill is claimed before the
+    // group's one push.
+    const claimed: Trade[] = [];
+    for (const t of members) {
+      const k = dedupKey(t);
+      if (markSeen(db, k, t.timestamp).changes === 0) {
+        console.log(`[alertEngine] skip ${k}: claimed by another process`);
+        continue;
+      }
+      claimed.push(t);
     }
-    // Cooldown disposition BEFORE the push: a suppressed match is recorded
-    // below exactly like a pushed one — only the Telegram send is skipped.
+    if (claimed.length === 0) continue;
+    const first = claimed[0];
+    const head = dedupKey(first);
+    const wallet = first.proxyWallet.toLowerCase();
+    const smart = smartTags[wallet];
+    const ck = cooldownKey(first);
+    let groupUsd = 0;
+    let groupShares = 0;
+    for (const t of claimed) {
+      groupUsd += notionalUsd(t);
+      groupShares += t.size;
+    }
+
+    // Cooldown disposition BEFORE the push, once per group (every fill shares
+    // the key): a suppressed group is recorded below exactly like a pushed
+    // one — only the Telegram send is skipped.
     let suppress = false;
     if (recentAlertStmt) {
-      const ck = cooldownKey(t);
       if (pushedThisCycle.has(ck)) {
         suppress = true;
       } else {
         const { n } = recentAlertStmt.get(
           nowSec - cooldownSec,
-          t.proxyWallet.toLowerCase(),
-          t.conditionId,
+          wallet,
+          first.conditionId,
         ) as { n: number };
         suppress = n > 0;
       }
       if (suppress) {
-        suppressedCount++;
+        suppressedCount += claimed.length;
         console.log(
-          `[alertEngine] cooldown: record-only for ${k} (wallet=${t.proxyWallet.toLowerCase()} market=${t.conditionId} window=${conditions.cooldownMinutes}min)`,
+          `[alertEngine] cooldown: record-only for ${claimed.length} fill(s) from ${head} (wallet=${wallet} market=${first.conditionId} window=${conditions.cooldownMinutes}min)`,
         );
       }
     }
     if (send && !suppress) {
       if (pushAttempts >= maxPushesPerCycle) {
-        // Cap hit: fold into the one summary push below. The match is still
-        // claimed + recorded like every other — only the individual push is
-        // replaced.
-        overflow.push({ usd: n, title: t.title });
+        // Cap hit: fold into the one summary push below. The group is still
+        // claimed + recorded like every other — only its push is replaced.
+        overflow.push({
+          usd: groupUsd,
+          title: first.title,
+          fills: claimed.length,
+        });
       } else {
         try {
           // Engine-composed extras (need db/cycle state), placed by the
           // formatter in their proper sections: the wallet's 📐 record joins
-          // the credentials block, the burst note joins the context block.
-          const burst = burstCount.get(cooldownKey(t)) ?? 1;
-          const html = formatLargeTradeAlert(t, smart, ctx, {
-            publicUrl,
-            recordLine:
-              formatRecordLine(
-                "该钱包",
-                walletSignalRecord(db, t.proxyWallet, { nowSec }),
-              ) ?? undefined,
-            burstNote:
-              burst > 1
-                ? `⏳ 该钱包本轮在此市场共 ${burst} 笔，冷却 ${conditions.cooldownMinutes} 分钟内其余仅入库`
-                : undefined,
-          });
+          // the credentials block, the cooldown note the context block. The
+          // note counts only this wallet's other fills on the market.
+          const others =
+            (burstCount.get(ck) ?? members.length) - members.length;
+          const html = formatLargeTradeAlert(
+            first,
+            smart,
+            contextFor(first, groupUsd),
+            {
+              publicUrl,
+              recordLine:
+                formatRecordLine(
+                  "该钱包",
+                  walletSignalRecord(db, first.proxyWallet, { nowSec }),
+                ) ?? undefined,
+              burstNote:
+                others > 0
+                  ? `⏳ 该钱包本轮在此市场另有 ${others} 笔，冷却 ${conditions.cooldownMinutes} 分钟内仅入库`
+                  : undefined,
+              group: {
+                fills: claimed.length,
+                usd: groupUsd,
+                shares: groupShares,
+              },
+            },
+          );
           await throttledSend(html);
-          pushedThisCycle.add(cooldownKey(t));
+          pushedThisCycle.add(ck);
         } catch (e) {
           if (isPermanentSendError(e)) {
             // Poison message (Telegram 4xx after the plain-text downgrade):
-            // retrying can never succeed, so KEEP the claim, record the alert
-            // below and keep the pipeline moving — rolling back would pin this
-            // oldest-first head trade in front of every later alert forever.
+            // retrying can never succeed, so KEEP the claims, record the
+            // group below and keep the pipeline moving — rolling back would
+            // pin this oldest-first head group in front of every later alert.
             console.error(
-              `[alertEngine] permanent send failure for ${k} — keeping claim, recorded without push:`,
+              `[alertEngine] permanent send failure for ${head} (${claimed.length} fill(s)) — keeping claims, recorded without push:`,
               e,
             );
           } else {
-            // Transient (5xx/network/429 exhausted): roll back the claim so
-            // the trade retries next cycle (at-least-once). Known tradeoff: a
-            // crash BETWEEN claim and send loses that one push.
-            unmarkSeen(db, k);
+            // Transient (5xx/network/429 exhausted): roll back the whole
+            // group's claims so it retries next cycle as one push
+            // (at-least-once). Known tradeoff: a crash BETWEEN claim and send
+            // loses that one push.
+            for (const t of claimed) unmarkSeen(db, dedupKey(t));
             throw e;
           }
         }
       }
     }
-    recordAlert(
-      db,
-      smart ? "smart" : "large",
-      k,
-      // params (P0.3): freeze the conditions that produced this alert —
-      // without the snapshot, every threshold tweak silently re-contextualizes
-      // the whole alert history and hit-rate stats become unattributable.
-      JSON.stringify({
-        ...(ctx ? { ...t, marketCtx: ctx } : t),
-        params: conditions,
-      }),
-      t.timestamp,
+
+    // S2: a suppressed group whose key's running total crossed the next tier
+    // gets a standalone 加码. Decided BEFORE the group's own rows land, so
+    // the replay sees only earlier fills. The group is already claimed here,
+    // so a failed ledger read must not abort the cycle before its rows are
+    // recorded: best effort, like the add push itself.
+    let add: AddAlertInput | null = null;
+    if (suppress) {
+      try {
+        add = addAlertFor(first, groupUsd, groupShares, !!smart);
+      } catch (e) {
+        console.error(
+          `[alertEngine] 加码 check failed for ${head} (skipped, group still recorded):`,
+          e,
+        );
+      }
+    }
+
+    for (const t of claimed) {
+      // Each fill's row keeps its own amount in marketCtx: the ledger is per
+      // fill, exactly as before the grouping.
+      const ctx = contextFor(t, notionalUsd(t));
+      recordAlert(
+        db,
+        smart ? "smart" : "large",
+        dedupKey(t),
+        // params (P0.3): freeze the conditions that produced this alert —
+        // without the snapshot, every threshold tweak silently
+        // re-contextualizes the whole alert history and hit-rate stats become
+        // unattributable.
+        JSON.stringify({
+          ...(ctx ? { ...t, marketCtx: ctx } : t),
+          params: conditions,
+        }),
+        t.timestamp,
+      );
+      fired++;
+    }
+
+    if (add) {
+      // Best effort: the group is claimed + recorded above, so a failed add is
+      // logged and dropped — never rolled back, never retried. It takes a
+      // slot of the push cap; with the cap used up it is dropped, not folded.
+      if (pushAttempts >= maxPushesPerCycle) {
+        console.log(
+          `[alertEngine] push cap ${maxPushesPerCycle} used up — 加码 for ${head} dropped (all recorded)`,
+        );
+      } else {
+        try {
+          await throttledSend(formatAddAlert(add, { publicUrl }));
+        } catch (e) {
+          console.error(
+            `[alertEngine] 加码 send failed for ${head} (best effort, nothing rolled back):`,
+            e,
+          );
+        }
+      }
+    }
+  }
+
+  // The standalone 加码 for a cooldown-suppressed group (S2), or null. The
+  // per-fill path keeps no record of which rows were pushed, so what the
+  // reader already knows is replayed from the key's ledger rows (see
+  // replayKnownUsd); the printed amounts come straight from the ledger. No
+  // rows for the key in the window → no add, the group is only recorded.
+  function addAlertFor(
+    first: Trade,
+    groupUsd: number,
+    groupShares: number,
+    isSmart: boolean,
+  ): AddAlertInput | null {
+    if (!addLedgerStmt) return null;
+    const rows = (
+      addLedgerStmt.all(
+        first.conditionId.toLowerCase(),
+        nowSec - ADD_WINDOW_HOURS * 3600,
+        first.proxyWallet.toLowerCase(),
+        first.asset,
+        first.side,
+      ) as { ts: number; size: unknown; price: unknown }[]
+    ).flatMap((r) =>
+      typeof r.size === "number" &&
+      typeof r.price === "number" &&
+      Number.isFinite(r.size * r.price)
+        ? [{ ts: r.ts, size: r.size, usd: r.size * r.price }]
+        : [],
     );
-    fired++;
+    const replay = replayKnownUsd(rows);
+    if (!replay || !shouldNotifyAdd(replay.known, replay.cum + groupUsd)) {
+      return null;
+    }
+    let ledgerShares = 0;
+    let prevTs: number | null = null;
+    for (const r of rows) {
+      ledgerShares += r.size;
+      if (r.ts <= first.timestamp && (prevTs == null || r.ts > prevTs)) {
+        prevTs = r.ts;
+      }
+    }
+    return {
+      t: first,
+      addUsd: groupUsd,
+      cumUsd: replay.cum + groupUsd,
+      cumShares: ledgerShares + groupShares,
+      sincePrevSec: prevTs == null ? 0 : first.timestamp - prevTs,
+      windowHours: ADD_WINDOW_HOURS,
+      smart: isSmart,
+    };
   }
 
   if (suppressedCount > 0) {
     console.log(
-      `[alertEngine] cooldown suppressed ${suppressedCount}/${survivors.length} push(es) this cycle (window=${conditions.cooldownMinutes}min) — all recorded to alerts`,
+      `[alertEngine] cooldown suppressed ${suppressedCount}/${survivors.length} fill(s) this cycle (window=${conditions.cooldownMinutes}min) — all recorded to alerts`,
     );
   }
 
-  // Over-cap matches collapse into ONE summary push (details are all in the
-  // alerts table already). Best-effort: every folded match is claimed +
-  // recorded above, so a failed summary is logged and dropped — it must never
-  // roll anything back or block the seen sweep below.
+  // Over-cap groups collapse into ONE summary push (details are all in the
+  // alerts table already): the count is fills, the max is a group's total.
+  // Best-effort: every folded fill is claimed + recorded above, so a failed
+  // summary is logged and dropped — it must never roll anything back or block
+  // the seen sweep below.
   if (overflow.length > 0) {
     const top = overflow.reduce((a, b) => (b.usd > a.usd ? b : a));
+    const foldedFills = overflow.reduce((sum, o) => sum + o.fills, 0);
     console.log(
-      `[alertEngine] push cap ${maxPushesPerCycle} hit — folding ${overflow.length} push(es) into one summary (max ${Math.round(top.usd)})`,
+      `[alertEngine] push cap ${maxPushesPerCycle} hit — folding ${overflow.length} push(es) (${foldedFills} fill(s)) into one summary (max ${Math.round(top.usd)})`,
     );
     try {
       await throttledSend(
-        `📦 本轮另有 ${overflow.length} 笔 ≥${usd(conditions.minUsd)} 成交，最大 ${usd(top.usd)}（${esc(top.title)}），明细已全部入库`,
+        `📦 本轮另有 ${foldedFills} 笔 ≥${usd(conditions.minUsd)} 成交，最大 ${usd(top.usd)}（${esc(top.title)}），明细已全部入库`,
       );
     } catch (e) {
       console.error(
-        `[alertEngine] overflow summary send failed (${overflow.length} folded, all recorded):`,
+        `[alertEngine] overflow summary send failed (${foldedFills} folded, all recorded):`,
         e,
       );
     }
