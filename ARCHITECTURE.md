@@ -1527,7 +1527,8 @@ Since 2026-12-04 (P23 of the split-order plan, S25) a 26th row is the shadow tie
 (`whale_follow_order_shadow`, seed version 6) with a ninth detector, `heavy_order` (`detectHeavyOrderCandidates` in
 `sourceHeavy.ts`): the window's whitelist buys pass the whale tier's gate, are grouped into orders under the order
 engine's rule (`ctx.orderRule`, read from its config once a cycle) and open at the fill where one order's running total
-reaches `minOrderUsd` ($50,000), with the order's average price up to that fill as the reference price.
+reaches `minOrderUsd` ($50,000), with the order's average price up to that fill as the reference price. The
+strategy window only carries fills of $2,000 and up, so an order's total there is a lower bound.
 `detectHeavyCandidates` is untouched and confluence's reference families do not include it. `params.shadow === true`
 marks a shadow tier (`shadowStrategy.ts`: `isShadowParams` in code, `shadowSql` and `pushableSql` in queries). It opens,
 settles and is scored like any other tier, but nothing goes out: `/api/admin/signals` answers 400 to turning its push

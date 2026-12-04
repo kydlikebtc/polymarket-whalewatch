@@ -83,6 +83,14 @@ candidates, the evidence table and admission are what they were, and the style t
   a $30k buy in five fills that passes by fill, fails by order and is listed under 「只有按单笔才过」), every outlet's
   gate (seven tests fail when the gates are removed), the compare table's sticky flags, stats and pruning, and both
   cards' readings and endpoints. The registry tests now count 26 tiers.
+- Rollback: before reverting the code, save `/manage` → 策略中心展示 → 逐档露出 as an explicit list (untick and
+  retick any tier, then save; that list has no shadow tier). Code from before this change takes the shadow row for an
+  ordinary tier: with the default 「全部露出」 it would list it, paper record and all, on the public `/follow` and in
+  the weekly report (Telegram, X, Discord and the share image), and its admin page would offer a working push switch
+  for it, which should stay off. The row also enters that code's parameter fingerprint, so the first daily digest
+  after a rollback records a parameter change and the first one after rolling forward again records another; only
+  deleting the row would avoid that. The old strategy loop cannot parse `heavy_order` and skips the tier, whose paper
+  rows stay; older code does not read `discovery_order_compare`. After rolling forward, press 「全部露出」 there again.
 
 ### 2026-12-04 — Large trades by size and money flow by order (资金流分档按合单)
 
