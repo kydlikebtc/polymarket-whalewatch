@@ -65,7 +65,9 @@ the fields on parse and the rules keep working.
   unread price still notifies, with 「现价未读到」. A price is kept per event for 10 minutes, so the loop's two-minute
   overlap neither reads again nor flips a decision.
 - **Stake line.** Buys only, on full and per-fill notices: 「按你的单注 $50 → 若中净赚 $38」 at the read price, else at
-  the average price with 「按其均价」, and 「未计手续费」 when the market's fee terms are unknown.
+  the average price with 「按其均价」, and 「未计手续费」 when the market's fee terms are unknown. With an inbox delay a
+  per-fill notice keeps its delay and its chase check at enqueue, so its price and stake lines read 「当时现价 …」 and
+  「按当时现价」: the reading is from when the fill came in, not from when the notice shows.
 - **Delayed tiers.** With an inbox delay (free: 30 minutes) a by-order rule gets one notice per chain, key
   `order:<rootId>`, timed at the first matched event. It stays out of the inbox and delivery until due (a new nullable
   column `user_notifications.render_due`), is then rendered once as the chain stands (total, average, entries, fills,

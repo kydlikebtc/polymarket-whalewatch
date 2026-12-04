@@ -990,3 +990,192 @@ describe("几样纯函数的边界", () => {
     expect(withNoticeLines(e, [])).toBe(e);
   });
 });
+
+describe("验收第一轮", () => {
+  it("F1 有延迟的档位：逐笔通知的现价行和单注行写明是当时读的（露出来时已经过了延迟）", async () => {
+    const rule = {
+      name: "免费按合单",
+      kinds: ["large"],
+      matchOn: "order",
+      maxChaseCents: 3,
+      stakeUsd: 50,
+      channels: ["inbox"],
+    };
+    const free = user("601", [rule], { paid: false, at: A0 - 100 });
+    const paid = user("602", [rule], { at: A0 - 100 });
+    const books = fakeBooks({ [A_FEED[0].asset]: 0.59 });
+    // 推送关着：按合单的规则按成交匹配，案例 A 的四笔大额成交各一条。
+    await runPersonal(db, {
+      feed: A_FEED,
+      start: A0 - 10,
+      until: A0 + 400,
+      push: "off",
+      cycle: cycleWith(books.prices),
+    });
+    const tail = (r: Row) => {
+      const lines = r.event.content.split("\n");
+      const at = lines.findIndex((l) => l.startsWith("事件时间 "));
+      return lines.slice(at - 2, at);
+    };
+    expect(rows(free)).toHaveLength(4);
+    for (const r of rows(free)) {
+      expect(r.available_at).toBe(r.emitted_at + 1800);
+      expect(tail(r)).toEqual([
+        "当时现价 59¢ · 比其均价贵 2¢ · 回报保留 92%",
+        "按你的单注 $50 → 若中净赚 $35 · 按当时现价 · 未计手续费",
+      ]);
+    }
+    // 没有延迟的照旧写「现价」。
+    expect(rows(paid)).toHaveLength(4);
+    for (const r of rows(paid)) {
+      expect(tail(r)).toEqual([
+        "现价 59¢ · 比其均价贵 2¢ · 回报保留 92%",
+        "按你的单注 $50 → 若中净赚 $35 · 未计手续费",
+      ]);
+    }
+    // 两个用户读的是同一份（按事件记下的），没有多读。
+    expect(books.reads.length).toBeLessThan(4);
+  });
+
+  it("F1 纯函数：当时的写法（卖盘空的写「当时没有卖单」，没读到还是「现价未读到」）", () => {
+    const o = { wantRead: true, staleRetention: 0.5, then: true };
+    const read = (ask: number | null) => ({
+      ok: true as const,
+      ask,
+      bid: null,
+      at: 0,
+    });
+    expect(priceLine(read(0.59), 0.57, o)).toBe(
+      "当时现价 59¢ · 比其均价贵 2¢ · 回报保留 92%",
+    );
+    expect(priceLine(read(null), 0.57, o)).toBe("当时没有卖单");
+    expect(priceLine(read(0.6), null, o)).toBe("当时现价 60¢");
+    expect(priceLine({ ok: false }, 0.57, o)).toBe("现价未读到");
+    expect(stakeLine(50, 0.59, false, null, true)).toBe(
+      "按你的单注 $50 → 若中净赚 $35 · 按当时现价 · 未计手续费",
+    );
+    // 按均价算的不是读数，不写「当时」。
+    expect(stakeLine(50, 0.57, true, null, true)).toBe(
+      "按你的单注 $50 → 若中净赚 $38 · 按其均价 · 未计手续费",
+    );
+  });
+
+  // 第一次匹配在链的半路上：规则在那之前刚建好（onCycle 里建），之前的事件都不算。
+  async function firstMatchAt(chatId: string, afterSec: number) {
+    let id = 0;
+    await runPersonal(db, {
+      feed: ORDER_EVENTS_FEED,
+      start: ORDER_EVENTS_T - 10,
+      until: ORDER_EVENTS_END,
+      push: "on",
+      onCycle: (now) => {
+        if (id === 0 && now >= ORDER_EVENTS_T + afterSec) {
+          id = user(
+            chatId,
+            [
+              {
+                name: "按合单",
+                kinds: ["large"],
+                matchOn: "order",
+                channels: ["inbox"],
+              },
+            ],
+            { at: now },
+          );
+        }
+      },
+    });
+    return rows(id).filter((r) => r.event.content.includes("Order market 1"));
+  }
+  const body = (r: Row) => r.event.content.split("\n事件时间 ")[0];
+
+  it("F2 第一次匹配在撤退上：完整通知，写累计、出手次数和「撤退：已卖出 53%」", async () => {
+    const got = await firstMatchAt("611", 600);
+    expect(got.map((r) => r.event_key.replace(/\d+/, "R"))).toEqual([
+      "order:R:exit:0",
+      "order:R:flip:0",
+    ]);
+    expect(body(got[0])).toBe(
+      [
+        "**大额合单** · Order market 1",
+        "买入 Yes · 均价 50.0¢",
+        "累计 $140,000 · 2 次出手 · 3 笔 · 6 分 40 秒",
+        "撤退：已卖出 53%",
+        `钱包 ${fakeWallet(61)}`,
+      ].join("\n"),
+    );
+    // 反手看旧链：收到过撤退那条，所以是一行。
+    expect(body(got[1])).toBe(
+      "**合单跟进** · Order market 1\n反手到 No，买入 $40,000",
+    );
+  });
+
+  it("F2 第一次匹配在反手上：完整通知，写「反手买入」和此前那条链", async () => {
+    const got = await firstMatchAt("612", 1000);
+    expect(got.map((r) => r.event_key.replace(/\d+/, "R"))).toEqual([
+      "order:R:flip:0",
+    ]);
+    expect(body(got[0])).toBe(
+      [
+        "**大额合单** · Order market 1",
+        "反手买入 No · 成交价 50.0¢",
+        "累计 $40,000 · 1 笔",
+        "此前买入 Yes $140,000，已卖出 53%",
+        `钱包 ${fakeWallet(61)}`,
+      ].join("\n"),
+    );
+  });
+
+  it("F2 卖出过九成：简短跟进写「清仓：已卖出 95%」", async () => {
+    const T = ORDER_EVENTS_T;
+    const w = fakeWallet(62);
+    const fill = (
+      n: number,
+      ts: number,
+      usd: number,
+      price: number,
+      side: "BUY" | "SELL",
+    ) => ({
+      proxyWallet: w,
+      side,
+      asset: "81",
+      conditionId: "0xc81",
+      size: usd / price,
+      price,
+      timestamp: ts,
+      title: "Close market",
+      slug: "cm",
+      eventSlug: "ce",
+      outcome: "Yes",
+      outcomeIndex: 0,
+      transactionHash: `0x${(8100 + n).toString(16).padStart(64, "0")}`,
+    });
+    const id = user(
+      "613",
+      [
+        {
+          name: "按合单",
+          kinds: ["large"],
+          matchOn: "order",
+          channels: ["inbox"],
+        },
+      ],
+      { at: T - 100 },
+    );
+    await runPersonal(db, {
+      feed: [
+        fill(1, T, 50_000, 0.5, "BUY"),
+        fill(2, T + 600, 57_000, 0.6, "SELL"),
+      ],
+      start: T - 10,
+      until: T + 900,
+      push: "on",
+    });
+    const got = rows(id);
+    expect(got.map((r) => r.event_key.replace(/\d+/, "R"))).toEqual([
+      "order:R:open:0",
+      "order:R:exit:0",
+    ]);
+    expect(body(got[1])).toBe("**合单跟进** · Close market\n清仓：已卖出 95%");
+  });
+});

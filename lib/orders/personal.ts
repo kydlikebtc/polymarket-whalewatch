@@ -47,6 +47,8 @@ import { cachedMarketMeta, loadOrderChainView } from "./view";
 // - 单注（stakeUsd）：买入的完整通知和逐笔通知多一行「按你的单注 $50 → 若中净赚 $38」。价格用读到的现价，
 //   没读到（或者卖盘是空的）用均价并写「按其均价」；净赚按回报行的纯函数算（lib/alert.ts 的 buyReturn），
 //   手续费只读 market_meta 缓存，取不到时行尾加「未计手续费」。简短跟进只有一行，不写单注。
+// - 有延迟的档位里，逐笔通知按成交入队、照常延迟，追价在入队那一刻判；露出来时已经过了延迟，所以现价行和
+//   单注行写成「当时现价 59¢ …」「按当时现价」。合单的延迟通知到点才读现价，照旧写「现价」。
 // - 延迟档（免费档默认 30 分钟）：按合单的规则一条链只出一条通知，事件键 order:<rootId>，时刻是这条链第一次
 //   匹配到的事件。入队时先存一份那一刻的完整通知（回退到之前的代码时照这份露出来），render_due 记到点的
 //   时刻；到点时 renderDueOrderNotices 按链在那一刻的样子渲染一次（累计、均价、笔数、加码撤退反手、
@@ -285,13 +287,15 @@ export function chaseAllows(
 
 /**
  * 单注换算行：「按你的单注 $50 → 若中净赚 $38」。按 price 买 stake 美元的份额，净赚按回报行的算法（逐笔的
- * 吃单手续费）；byAvg 是没读到现价、按均价算的；手续费取不到时行尾加「未计手续费」。价格不合法时是 null。
+ * 吃单手续费）；byAvg 是没读到现价、按均价算的；then 是按入队那一刻读到的现价算、露出来时已经过了延迟的，
+ * 写「按当时现价」；手续费取不到时行尾加「未计手续费」。价格不合法时是 null。
  */
 export function stakeLine(
   stakeUsd: number,
   price: number,
   byAvg: boolean,
   fees: MarketFees | null | undefined,
+  then = false,
 ): string | null {
   if (!(price > 0 && price <= 1)) return null;
   const r = buyReturn([{ size: stakeUsd / price, price }], fees);
@@ -302,7 +306,7 @@ export function stakeLine(
       : usd(Math.max(0, r.netUsd));
   return [
     `按你的单注 ${usd(stakeUsd)} → 若中净赚 ${net}`,
-    byAvg ? "按其均价" : null,
+    byAvg ? "按其均价" : then ? "按当时现价" : null,
     r.feeCounted ? null : "未计手续费",
   ]
     .filter(Boolean)
@@ -311,25 +315,32 @@ export function stakeLine(
 
 /**
  * 现价那一行：读到了写合单消息现价段的第 1 行（「现价 59¢ · 比其均价贵 2¢ · 回报保留 92%」，卖盘空的写
- * 「现在没有卖单」）；没读到、又有规则设了最大追价时写「现价未读到」；别的情况不写。
+ * 「现在没有卖单」）；没读到、又有规则设了最大追价时写「现价未读到」；别的情况不写。then 是入队那一刻读的、
+ * 露出来时已经过了延迟（延迟档的逐笔通知）：写成「当时现价 59¢ …」「当时没有卖单」。
  */
 export function priceLine(
   price: NoticePrice | undefined,
   vwap: number | null,
-  o: { wantRead: boolean; staleRetention: number },
+  o: { wantRead: boolean; staleRetention: number; then?: boolean },
 ): string | null {
   if (!price?.ok) return o.wantRead ? "现价未读到" : null;
+  let line: string | null;
   if (vwap == null || !(vwap > 0)) {
-    return price.ask == null ? "现在没有卖单" : `现价 ${cents(price.ask)}`;
+    line = price.ask == null ? "现在没有卖单" : `现价 ${cents(price.ask)}`;
+  } else {
+    const q = quoteFiguresAt({
+      ask: price.ask,
+      bid: price.bid,
+      side: "BUY",
+      vwap,
+      staleRetention: o.staleRetention,
+    });
+    line = quoteLines(q)[0] ?? null;
   }
-  const q = quoteFiguresAt({
-    ask: price.ask,
-    bid: price.bid,
-    side: "BUY",
-    vwap,
-    staleRetention: o.staleRetention,
-  });
-  return quoteLines(q)[0] ?? null;
+  if (!o.then || line == null) return line;
+  return line === "现在没有卖单"
+    ? "当时没有卖单"
+    : line.replace(/^现价 /, "当时现价 ");
 }
 
 /** 完整通知要的链的样子（事件那一刻的快照，或者到点时库里的样子）。 */
@@ -506,17 +517,18 @@ export function userKnowsChain(
   return false;
 }
 
-/** 按用户写的几行里的单注行：匹配到的规则里第一条设了单注的（规则按编号排）。 */
+/** 按用户写的几行里的单注行：匹配到的规则里第一条设了单注的（规则按编号排）。then 见 stakeLine。 */
 function stakeFor(
   matches: readonly WatchRule[],
   facts: NoticeFacts | null,
   price: NoticePrice | undefined,
   fees: MarketFees | null | undefined,
+  then = false,
 ): string | null {
   const rule = matches.find((r) => r.stakeUsd != null);
   if (!rule || !facts || facts.side !== "BUY") return null;
   const ask = price?.ok ? price.ask : null;
-  if (ask != null) return stakeLine(rule.stakeUsd!, ask, false, fees);
+  if (ask != null) return stakeLine(rule.stakeUsd!, ask, false, fees, then);
   return facts.price != null
     ? stakeLine(rule.stakeUsd!, facts.price, true, fees)
     : null;
@@ -554,15 +566,24 @@ export function noticePersonalizer(
       const wantRead = buy && matches.some((r) => r.maxChaseCents != null);
       const f = book.order(event);
       if (!f) {
-        // 逐笔事件（或者读不到的合单事件）：只在规则设了最大追价、单注时多写几行。
+        // 逐笔事件（或者读不到的合单事件）：只在规则设了最大追价、单注时多写几行。有延迟的档位里这几行是
+        // 入队那一刻读的，露出来时已经过了延迟，写成「当时现价」「按当时现价」（追价也是在那一刻判的）。
+        const then = o.delaySec > 0;
         const lines = [
           wantRead
             ? priceLine(price, facts?.price ?? null, {
                 wantRead,
                 staleRetention,
+                then,
               })
             : null,
-          stakeFor(matches, facts, price, feesOf(facts?.conditionId ?? null)),
+          stakeFor(
+            matches,
+            facts,
+            price,
+            feesOf(facts?.conditionId ?? null),
+            then,
+          ),
         ].filter((l): l is string => !!l);
         return { ...same, event: withNoticeLines(event, lines) };
       }
