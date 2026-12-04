@@ -30,9 +30,10 @@ export function smallOnlyLedgerText(r: SmallOnlyRecordReport): string {
       ? `还有 ${count(all.unchecked)} 张没查过结算，结果回填循环每 10 分钟补一轮。`
       : "";
   const took = r.elapsedMs != null ? `这次算了 ${tookText(r.elapsedMs)}。` : "";
+  // 市场数跟着合单数走（是全部合单落在的市场），不接在「已结算」后面。
   return (
-    `全小单合单 ${count(all.orders)} 张${span}，其中推送了 ${count(pushed.orders)} 张；` +
-    `已结算 ${count(all.settled)} 张，落在 ${count(all.markets)} 个市场。${unchecked}${took}`
+    `全小单合单 ${count(all.orders)} 张，落在 ${count(all.markets)} 个市场${span}，` +
+    `其中推送了 ${count(pushed.orders)} 张；已结算 ${count(all.settled)} 张。${unchecked}${took}`
   );
 }
 
