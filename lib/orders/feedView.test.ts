@@ -2,8 +2,6 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { DEFAULT_CONDITIONS } from "../alertConditions";
-import { runAlertCycle } from "../alertEngine";
 import { openDb, type DB } from "../db";
 import { FEED_KINDS } from "../overviewRules";
 import { dedupKey } from "../trades";
@@ -11,10 +9,10 @@ import type { Trade } from "../types";
 import { readWhaleFeed, type FeedItem } from "../whaleFeed";
 import { WhaleStreamHub, type StreamSink } from "../whaleStream";
 import { DEFAULT_ORDER_ENGINE, setOrderEngineConfig } from "./config";
-import { OrderEngine } from "./engine";
 import { groupTrades, ORDER_ROW_FILLS, readFeedOrders } from "./feedOrders";
 import { CASE_EXPECTED, DEC03_ENGINE_FEED } from "./fixtures/cases";
 import { fakeWallet } from "./fixtures/dec03";
+import { CASE_A_FIRST, DEC03_END, runDec03 } from "./fixtures/dec03Run";
 import {
   FEED_VIEW_NOW,
   FEED_VIEW_QUERIES,
@@ -329,41 +327,8 @@ describe("两个接口（种子库，此刻 2026-12-03 12:00 UTC）", () => {
 
 // ------------------------------------------------------------------ 12 月 3 日整份夹具
 
-const LAG = 5;
-const STEP = 4;
-const visible = (feed: readonly Trade[], nowSec: number): Trade[] =>
-  feed
-    .filter((t) => t.timestamp + LAG <= nowSec && t.timestamp >= nowSec - 3600)
-    .sort((a, b) => b.timestamp - a.timestamp);
-const FIRST = DEC03_ENGINE_FEED[0].timestamp;
-const LAST = DEC03_ENGINE_FEED[DEC03_ENGINE_FEED.length - 1].timestamp;
-const START = FIRST - 10;
-const END = LAST + 300;
-const CASE_A_FIRST = 1_796_264_212;
-
-/** 逐笔规则从 START 跑到 END（不推送）；engine 为真时合单引擎跟着跑（影子期）。 */
-async function runFixture(db: DB, engine: boolean): Promise<void> {
-  const eng = engine ? new OrderEngine({ db }) : null;
-  eng?.start(START, DEFAULT_ORDER_ENGINE.maxSpanSec, START);
-  for (let now = START; now <= END; now += STEP) {
-    const trades = visible(DEC03_ENGINE_FEED, now);
-    await runAlertCycle({
-      db,
-      fetchTrades: async () => [...trades],
-      conditions: DEFAULT_CONDITIONS,
-      getAges: async () => ({}),
-      minTimestamp: START,
-      nowSec: now,
-      onMatched: eng?.noteMatched,
-    });
-    await eng?.runRound({
-      trades,
-      conditions: DEFAULT_CONDITIONS,
-      config: DEFAULT_ORDER_ENGINE,
-      nowSec: now,
-    });
-  }
-}
+const END = DEC03_END;
+const runFixture = runDec03;
 
 const orderView = (db: DB) =>
   readWhaleFeed(db, END, {

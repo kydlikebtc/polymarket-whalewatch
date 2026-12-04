@@ -5,6 +5,10 @@ import {
 import { toMarketReplay, VIEW_NOTICE } from "../../../../../lib/contractViews";
 import { openDb } from "../../../../../lib/db";
 import {
+  DEFAULT_MARKER_MODE,
+  parseMarkersParam,
+} from "../../../../../lib/markerModeRules";
+import {
   buildMarketReplay,
   limitsForView,
   type ReplayView,
@@ -24,6 +28,10 @@ export const dynamic = "force-dynamic";
 //
 // markers[] 是本站告警的**视图**(画在图上的点),不是事件:没有 id、不推送,
 // 与 §9 视图同一条纪律,不受事件范围约束。
+//
+// markers=fill|order(拆单聚合 S19,2026-12-04):不带是逐笔,响应和加这个参数之前逐字节相同;
+// order 时大额和聪明钱的告警一张合单一个标记,每个标记多出 fills、durationSec、orderId 三项。
+// 非法值和 view 一样静默回落默认。
 
 export async function GET(
   req: Request,
@@ -34,9 +42,13 @@ export async function GET(
     return Response.json({ error: "invalid conditionId" }, { status: 400 });
   }
   const conditionId = String(raw).toLowerCase();
-  const viewRaw = new URL(req.url).searchParams.get("view");
+  const url = new URL(req.url);
+  const viewRaw = url.searchParams.get("view");
   const asked: ReplayView | null =
     viewRaw === "7d" || viewRaw === "full" ? viewRaw : null;
+  // 参数名写成字面量:OpenAPI 的用例从路由源码里认读了哪些查询参数,和文档逐个核对。
+  const markers =
+    parseMarkersParam(url.searchParams.get("markers")) ?? DEFAULT_MARKER_MODE;
   try {
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
@@ -49,7 +61,7 @@ export async function GET(
       const nowSec = Math.floor(Date.now() / 1000);
       let out;
       try {
-        out = await buildMarketReplay(db, conditionId, asked, nowSec);
+        out = await buildMarketReplay(db, conditionId, asked, nowSec, markers);
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         console.warn("[/api/market-card/replay] upstream failed:", message);

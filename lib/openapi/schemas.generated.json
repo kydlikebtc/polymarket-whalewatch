@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-11-13",
+  "contractDate": "2026-12-04",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -8023,6 +8023,24 @@
         },
         "mappedFromOtherSide": {
           "type": "boolean"
+        },
+        "fills": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "durationSec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "orderId": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [

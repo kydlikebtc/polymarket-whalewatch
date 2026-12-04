@@ -98,6 +98,8 @@ export const EVENT_SLUG_PATTERN = "^[A-Za-z0-9][A-Za-z0-9-]{0,199}$";
 export const SIGNAL_WINDOW_CHOICES = [6, 12, 24, 48];
 /** 与 lib/bigWinners 的 WINNERS_PERIODS / WINNERS_CATEGORIES 同一份(测试钉着)。 */
 export const WINNER_PERIOD_CHOICES = ["day", "week"];
+/** 复盘的标记画法(拆单聚合 S19),和 lib/markerModeRules.ts 的 MARKER_MODES 一致(用例看住)。 */
+export const MARKER_MODE_CHOICES = ["fill", "order"];
 export const WINNER_CATEGORY_CHOICES = ["overall", "esports", "combos"];
 
 const choice = (
@@ -282,6 +284,13 @@ export const OPERATIONS: OperationSpec[] = [
         description:
           "7d = 近 7 天(1 分钟曲线 + 大额成交);full = 全程。默认 7d,收盘早于 7 天前的市场直接给 full;非法值回落默认,实际给的是哪种看响应里的 view。",
         schema: { type: "string", enum: ["7d", "full"] },
+      },
+      {
+        name: "markers",
+        in: "query",
+        description:
+          "fill = 每条告警一个标记(默认,和以前一样);order = 大单和聪明钱的告警按合单归并,一张合单一个标记,每个标记多出 fills、durationSec、orderId。非法值回落默认。",
+        schema: { type: "string", enum: MARKER_MODE_CHOICES },
       },
     ],
     ok: "MarketReplayResponse",

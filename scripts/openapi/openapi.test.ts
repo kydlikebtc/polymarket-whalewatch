@@ -6,6 +6,7 @@ import { WINNERS_CATEGORIES, WINNERS_PERIODS } from "../../lib/bigWinners";
 import { ADDRESS_RE, CONDITION_ID_RE } from "../../lib/contractAccess";
 import { EVENT_SLUG_RE } from "../../lib/eventView";
 import { parseMarkdownDoc, type DocBlock } from "../../lib/markdownDoc";
+import { MARKER_MODES } from "../../lib/markerModeRules";
 import {
   buildOpenApiDocument,
   CONTRACT_DATE,
@@ -19,6 +20,7 @@ import {
   WEBHOOKS,
   WINNER_CATEGORY_CHOICES,
   WINNER_PERIOD_CHOICES,
+  MARKER_MODE_CHOICES,
 } from "../../lib/openapi/operations";
 import { siteBase } from "../../lib/seo";
 import { SIGNAL_WINDOW_HOURS } from "../../lib/signalFeed";
@@ -211,6 +213,7 @@ describe("路径表与路由文件", () => {
   it("写成字面量的取值集合与格式,与路由用的常量一致", () => {
     expect(SIGNAL_WINDOW_CHOICES).toEqual([...SIGNAL_WINDOW_HOURS]);
     expect(WINNER_PERIOD_CHOICES).toEqual([...WINNERS_PERIODS]);
+    expect(MARKER_MODE_CHOICES).toEqual([...MARKER_MODES]);
     expect(WINNER_CATEGORY_CHOICES).toEqual([...WINNERS_CATEGORIES]);
     expect(CONDITION_ID_PATTERN).toBe(CONDITION_ID_RE.source);
     expect(ADDRESS_PATTERN).toBe(ADDRESS_RE.source);

@@ -1265,6 +1265,16 @@ A read is a few milliseconds (90 daily candles are about 2,200 point reads of th
 packed response per interval and market for 60 seconds (256 at most) behind the market card's per-subject limiter
 (60 / 600), cacheable for 60 seconds. With a week of split track, about 72 KB (13 KB gzipped) for 168 hourly
 candles, 19 KB (4 KB) for 5-minute and 56 KB (12 KB) for daily. Display only.
+Since 2026-12-04 (P17 of the split-order plan) the replay and the candle view take `markers=order`
+(`markerModeRules.ts`; the market card asks for it by default, the endpoints still default to one marker per alert).
+Large and smart alerts are then merged by order (`marketReplay.mergeOrderMarkers`): each row finds its order through
+`order_fills.dedup_key` and the marker takes the order's total, average price, fill count, span and id; rows the engine
+never recorded are grouped with `sessionize()` and the engine's gap and span, as a lower bound with a null `orderId`.
+A marker sits at the first fill, and other kinds pass through with the three fields null. The readers fetch up to ten
+times the marker cap of alert rows, merge, then cap at the same 200 and 300, so the capped flags cover both limits and
+the replay's `earlierMarkers` counts merged markers. Without `markers` both answer as before; by order the internal
+responses add `orderRule`, which the contract projection drops, so the public replay adds only `fills`,
+`durationSec` and `orderId` per marker. The K-line cache keys on the mode.
 `volumeHistory.ts` (2026-11-11) is the read layer of the volume history (G13 of the plan): one bar a UTC day of the
 fills of $2,000 or more, for the site on `/pulse`, for a category on `/category/[slug]` and for one market in the
 market card's section 09. It reads `market_daily` only, the deep-window roll-up `/pulse` is built on, which has no

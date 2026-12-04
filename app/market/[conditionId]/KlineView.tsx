@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   flowAtTier,
   flowLower,
@@ -14,6 +21,12 @@ import {
   type MarketKline,
 } from "../../../lib/marketKlineRules";
 import type { ReplayMarker } from "../../../lib/marketReplay";
+import {
+  DEFAULT_MARKER_MODE,
+  MARKER_MODES,
+  MARKERS_PARAM,
+  type MarkerMode,
+} from "../../../lib/markerModeRules";
 import { ChartLegend, type LegendItem } from "../../charts/ChartLegend";
 import { lastPointIn } from "../../charts/timePanesGeometry";
 import { TimePanes, type TimePane } from "../../charts/TimePanes";
@@ -26,6 +39,7 @@ import {
 } from "../../format";
 import { useLang } from "../../i18n";
 import { Toned } from "../../markets/marketColumns";
+import { orderRuleLabel } from "../../orderRowView";
 import { InlineLoadError, Segmented } from "../../ui";
 import { useElementWidth } from "../../useElementWidth";
 import {
@@ -37,11 +51,12 @@ import {
   type KlineSlot,
 } from "./klineView";
 import {
-  MARKER_COLOR,
-  MARKER_FALLBACK,
-  MARKER_RADIUS,
-  MARKER_RADIUS_FALLBACK,
-} from "./replayMarks";
+  markDrawOrder,
+  markRadius,
+  orderMarkLine,
+  orderMarkLower,
+} from "./orderMarks";
+import { MARKER_COLOR, MARKER_FALLBACK, MARKER_RADIUS } from "./replayMarks";
 
 // 市场卡 01 复盘的「K 线」视图(图表化 V8,2026-11-13)。数据在 /api/market/[cid]/kline
 // (lib/marketKline.ts,只读本站存的行情快照、小时线、日线和大单流向,零上游),所以和 04、09
@@ -55,7 +70,8 @@ import {
 //   - 分歧轨迹(聪明钱押第一个结果的占比,50% 一条虚线)和聪明钱持仓(两边的市值),和价格
 //     曲线下面那两条窄带同一份读数(lib/replayOverlay.ts),这段时间没有就不画这一格。
 // 蜡烛上叠本站告警和拆单累计过档(颜色、半径和价格曲线那边一样,./replayMarks),UMA 结算
-// 进度变化是一条竖虚线。5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛
+// 进度变化是一条竖虚线。大单和聪明钱默认按合单画(拆单聚合 S19):一张合单一个点,大小按合计,
+// 多笔的提示框里多一句笔数、均价和时长(./orderMarks);开关在 01 段顶上,和价格曲线共用。5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛
 // 不到 4 像素时只画最近的几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
 
 const REFRESH_MS = 5 * 60_000;
@@ -66,26 +82,35 @@ const FLAT_USD = 0.5;
 
 type T = ReturnType<typeof useLang>["t"];
 
-/** 三种粒度的数据各拉各的、各留一份;选中的那种每 5 分钟重拉一次(标签页在后台时不拉)。 */
-export function useMarketKline(conditionId: string) {
+/** 一份 K 线数据的键:粒度 × 标记画法。 */
+const dataKey = (iv: KlineInterval, mk: MarkerMode): string => `${iv}:${mk}`;
+
+/**
+ * 三种粒度、两种标记画法的数据各拉各的、各留一份;选中的那种每 5 分钟重拉一次(标签页在后台时
+ * 不拉)。markers 为 null = 画法还没从本机读出来,先不拉(免得按默认白拉一次)。
+ */
+export function useMarketKline(
+  conditionId: string,
+  markers: MarkerMode | null,
+) {
   const [interval, pick] = useState<KlineInterval>(KLINE_DEFAULT_INTERVAL);
-  const [data, setData] = useState<Partial<Record<KlineInterval, MarketKline>>>(
-    {},
-  );
+  const [data, setData] = useState<Partial<Record<string, MarketKline>>>({});
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
 
   const load = useCallback(
-    async (iv: KlineInterval) => {
+    async (iv: KlineInterval, mk: MarkerMode) => {
       const mine = ++seq.current;
       try {
+        // 逐笔是接口的默认,不带参数(请求和改动之前一样)。
+        const qs = mk === DEFAULT_MARKER_MODE ? "" : `&${MARKERS_PARAM}=${mk}`;
         const res = await fetch(
-          `/api/market/${conditionId}/kline?interval=${iv}`,
+          `/api/market/${conditionId}/kline?interval=${iv}${qs}`,
         );
         const j = (await res.json()) as MarketKline & { error?: string };
         if (!res.ok || j.error)
           throw new Error(j.error ?? `HTTP ${res.status}`);
-        setData((d) => ({ ...d, [iv]: j }));
+        setData((d) => ({ ...d, [dataKey(iv, mk)]: j }));
         if (mine === seq.current) setError(null);
       } catch (e) {
         // 留着上一份,只把错误挂出来。
@@ -97,14 +122,21 @@ export function useMarketKline(conditionId: string) {
   );
 
   useEffect(() => {
-    void load(interval);
+    if (markers == null) return;
+    void load(interval, markers);
     const id = setInterval(() => {
-      if (!document.hidden) void load(interval);
+      if (!document.hidden) void load(interval, markers);
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [load, interval]);
+  }, [load, interval, markers]);
 
-  const k = data[interval] ?? null;
+  // 刚换了画法、这一种还没拉到:先接着画另一种(只差蜡烛上的点),不整块闪成「加载中」。
+  const k =
+    markers == null
+      ? null
+      : (data[dataKey(interval, markers)] ??
+        MARKER_MODES.map((mk) => data[dataKey(interval, mk)]).find(Boolean) ??
+        null);
   const any = k ?? Object.values(data)[0] ?? null;
   return {
     interval,
@@ -113,7 +145,9 @@ export function useMarketKline(conditionId: string) {
     /** none = 没进过行情快照;还没拉到是 null。 */
     status: any?.status ?? null,
     error,
-    retry: () => void load(interval),
+    retry: () => {
+      if (markers != null) void load(interval, markers);
+    },
   };
 }
 
@@ -146,7 +180,7 @@ function markLabel(type: string, t: T): string {
 const umaWarn = (u: KlineUma): boolean =>
   u.phase === "challenged" || u.phase === "disputed";
 
-/** 提示框里一行告警的值:买 / 卖哪一边、多少钱。 */
+/** 提示框里一行告警的值:买 / 卖哪一边、多少钱(现切的多笔组合计是下限,带「≥」)。 */
 function markText(mk: ReplayMarker, t: T): string {
   const verb =
     mk.type === "accum"
@@ -154,7 +188,8 @@ function markText(mk: ReplayMarker, t: T): string {
       : mk.side === "BUY"
         ? t("买入")
         : t("卖出");
-  return [verb, mk.outcome, usdShort(mk.usd)].filter(Boolean).join(" ");
+  const usd = orderMarkLower(mk) ? `≥ ${usdShort(mk.usd)}` : usdShort(mk.usd);
+  return [verb, mk.outcome, usd].filter(Boolean).join(" ");
 }
 
 export function KlineView({
@@ -217,6 +252,11 @@ export function KlineView({
   }
 
   const o0 = k.outcome0 ?? t("第一个结果");
+  // 这一份是按合单画的(看数据,不看开关:刚切换、新的一份还没到时画的还是上一种)。
+  const rule = k.orderRule ?? null;
+  const orderSized =
+    rule != null &&
+    m.marks.some((mk) => mk.fills != null && mk.type !== "accum");
   const o1 = k.outcome1 ?? t("第二个结果");
   const read = m.slots.some((s) => s.bar.n > 0);
   const hasOi = m.oi.some((p) => p != null);
@@ -280,11 +320,12 @@ export function KlineView({
       axis: (v) => `${+v.toFixed(1)}¢`,
       candles: m.candles,
       max: 100,
-      marks: m.marks.map((mk) => ({
+      // 按合单画时大的先画,挨得近的小点压在上面。
+      marks: markDrawOrder(m.marks).map((mk) => ({
         t: mk.ts,
         v: toCents(mk.price),
         color: MARKER_COLOR[mk.type] ?? MARKER_FALLBACK,
-        r: MARKER_RADIUS[mk.type] ?? MARKER_RADIUS_FALLBACK,
+        r: markRadius(mk),
       })),
       flags: m.uma.map((u) => ({
         t: u.ts,
@@ -630,25 +671,32 @@ export function KlineView({
                       </b>
                     </div>
                   ) : null}
-                  {here.slice(-TIP_MARKS).map((mk, j) => (
-                    <div className="tp-tip__row" key={`m${j}`}>
-                      <span className="kline-tip-key">
-                        <span
-                          className="kline-tip-dot"
-                          style={{
-                            background:
-                              MARKER_COLOR[mk.type] ?? MARKER_FALLBACK,
-                          }}
-                          aria-hidden
-                        />
-                        {markLabel(mk.type, t)}
-                      </span>
-                      <b>
-                        {markText(mk, t)}
-                        {mk.mappedFromOtherSide ? " ↔" : ""}
-                      </b>
-                    </div>
-                  ))}
+                  {here.slice(-TIP_MARKS).map((mk, j) => {
+                    // 多笔合单在它那一行下面多一句「4 笔 · 均价 57¢ · 42 秒」。
+                    const line = orderMarkLine(mk, t);
+                    return (
+                      <Fragment key={`m${j}`}>
+                        <div className="tp-tip__row">
+                          <span className="kline-tip-key">
+                            <span
+                              className="kline-tip-dot"
+                              style={{
+                                background:
+                                  MARKER_COLOR[mk.type] ?? MARKER_FALLBACK,
+                              }}
+                              aria-hidden
+                            />
+                            {markLabel(mk.type, t)}
+                          </span>
+                          <b>
+                            {markText(mk, t)}
+                            {mk.mappedFromOtherSide ? " ↔" : ""}
+                          </b>
+                        </div>
+                        {line ? <div className="faint">{line}</div> : null}
+                      </Fragment>
+                    );
+                  })}
                   {here.length > TIP_MARKS ? (
                     <div className="faint">
                       {t("还有 {n} 条更早的", { n: here.length - TIP_MARKS })}
@@ -676,7 +724,16 @@ export function KlineView({
               );
             }}
           />
-          {legend.length > 0 ? <ChartLegend items={legend} /> : null}
+          {legend.length > 0 ? (
+            <ChartLegend
+              items={legend}
+              note={
+                orderSized
+                  ? t("大单、聪明钱：一张合单一个点，大小按合计")
+                  : null
+              }
+            />
+          ) : null}
         </>
       )}
       <div className="note-strip" style={{ marginTop: "var(--s-3)" }}>
@@ -727,6 +784,22 @@ export function KlineView({
                 )}`
               : ""}
           </div>
+        ) : null}
+        {orderSized && rule ? (
+          <>
+            <div>
+              {t(
+                "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。",
+              )}
+              {m.marks.some(orderMarkLower)
+                ? ` ${t(
+                    "引擎还没收单的成交（引擎上线之前、关着的时段、最新几笔）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。",
+                  )}`
+                : ""}
+            </div>
+            {/* 口径标签单独一行(和鲸鱼动态按订单时一样),间隔读合单引擎的配置。 */}
+            <div>{orderRuleLabel(rule.gapSec, t)}</div>
+          </>
         ) : null}
         {ov && (m.tilt || m.holdings) ? (
           <div>
