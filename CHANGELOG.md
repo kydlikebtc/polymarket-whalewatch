@@ -38,6 +38,40 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Large trades by size and money flow by order (资金流分档按合单)
+
+Item P22 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S24). The hourly whale-flow
+buckets also count the hour's large trades by order, and the size tiers on `/whales` and the large-trade readings on
+`/flow` get a 「按单笔、按合单」 switch, by fill by default. Every per-fill column is written byte for byte as before,
+both endpoints answer byte for byte as before without the new parameter, and the existing tests pass untouched.
+
+- **Order columns (`lib/flowBuckets.ts`, `lib/seriesSchema.ts`).** Thirteen `ord_*` columns on `series_flow_hour`: the
+  orders started in the hour and their dollars, the same four lines as the per-fill columns ($10k, $50k, $100k, $1M, by
+  order total) and the buys of three of them. Each round groups the whole 6-hour window once with the order engine's
+  rule and files an order whole under the hour of its first fill. An hour the window may have cut an order's head off
+  (starting before the window's start plus the longest span) gets NULL, not 0. Older files get the columns appended;
+  the first round after the upgrade fills them for the final hours its window covers (about five hours back), touching
+  nothing else in those rows. A 52-round replay against a fixed stream of fake fills, captured on the code before this
+  change, proves the per-fill columns and the per-market rows unchanged.
+- **`basis` on `/api/whales` and `/api/flow` (`lib/flowBasisRules.ts`).** `fill` or `order`, default `fill`; anything
+  else answers 400. `order` adds one block and changes nothing else: `flow.order` on `/api/whales` (the rule, the first
+  hour split by order, the five tiers by order total for each window) and `order` on `/api/flow` (the window's site-wide
+  large trades by order total on the chosen minimum, and hourly and daily cells aligned to the per-fill ones). Hours not
+  split by order are counted under before or missing, so the pages print lower bounds and say from which hour.
+- **Pages.** `/whales`: the size-tier panel gets the switch at its top right; by order its columns read order size and
+  orders, and the foot of the panel gives the basis label 「合单：…间隔不超过 N 秒；合单按首笔归到小时」. `/flow`: the switch
+  sits above the figures strip; by order the first two cards (large trades bought and sold, buy share) and the chart's
+  large-trade layer use the order figures, counts read as orders, and the smart-money and fresh-wallet layers, the
+  category table and the market table stay per fill. The hours grid on `/whales` has no order basis. The choice is one
+  for the site, kept in the address (`basis=order`) and on the device (`ww.basis`), the same way as the site filter.
+- **Guide and docs** for `/whales` and `/flow` (zh and en).
+- Tests: the five acceptance items (the per-fill replay; NULL before the upgrade and for the truncated hour, a value
+  once the window covers it; four $30k fills in one order are out of the $50k line by fill and in it by order, end to
+  end from the buckets to both readers; an order starting at 59:30 counts whole in its starting hour and stays the same
+  after the hour is final; both endpoints byte-identical without `basis`), the catch-up (only the order columns, once,
+  not inside the truncation margin, the log line), the rule from the engine config, the readers' before and missing
+  hours and line choice, and the switch's address and device storage.
+
 ### 2026-12-04 — The alert record side by side by fill, by order and by market (战绩按合单并排)
 
 Item P21 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S23), the first of its

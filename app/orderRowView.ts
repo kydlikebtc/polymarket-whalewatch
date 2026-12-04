@@ -1,4 +1,5 @@
 import type { FeedView } from "../lib/feedViewRules";
+import type { FlowBasis } from "../lib/flowBasisRules";
 import { usdShort } from "./format";
 import type { TFn } from "./markets/marketColumns";
 
@@ -39,4 +40,19 @@ export function feedViewOptions(t: TFn): { label: string; value: FeedView }[] {
     { label: t("按成交"), value: "fill" },
     { label: t("按订单"), value: "order" },
   ];
+}
+
+/** 大单资金流「按单笔、按合单」切换的两项（拆单聚合 S24，P22）。 */
+export function flowBasisOptions(
+  t: TFn,
+): { label: string; value: FlowBasis }[] {
+  return [
+    { label: t("按单笔"), value: "fill" },
+    { label: t("按合单"), value: "order" },
+  ];
+}
+
+/** 大单资金流按合单时表头写的口径：合单怎么归并，再加一句「合单按首笔归到小时」。 */
+export function flowBasisLabel(gapSec: number, t: TFn): string {
+  return t("{rule}；合单按首笔归到小时", { rule: orderRuleLabel(gapSec, t) });
 }

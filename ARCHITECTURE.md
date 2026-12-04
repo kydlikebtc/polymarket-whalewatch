@@ -1165,6 +1165,34 @@ parameters and serves one 30-second packed response; its ETag leaves out the tim
 polls get 304s until a board, a stats reading or the holdings snapshot changes. Display and research data only:
 nothing here writes candidates, touches admission or reaches the score, the signals or a push.
 
+Since 2026-12-04 (P22 of the split-order plan, S24) `series_flow_hour` also keeps the hour's large trades by order,
+thirteen `ord_*` columns written by the same recomputation and in the same `INSERT OR REPLACE` (the statement replaces
+the whole row, so a column left out of it would be wiped to NULL). Each round groups the whole window once with
+`sessionize()` under the order engine's rule (`orderRuleOf`: gap and longest span from its config), keyed by lower-case
+wallet, asset and side, without reading the `orders` table, so orders that never triggered count too. An order is
+filed whole under the hour of its first fill, also when later fills land in the next hour, so one hour's total can
+differ between the two bases; `ord_n` and `ord_usd` count all orders, `ord_n_*` and `ord_usd_*` the orders whose
+total reaches $10,000, $50,000, $100,000 and $1,000,000 (an order is the sum of its fills of $2,000 or more, the only
+fills the window holds), and `ord_buy`, `ord_buy_10k` and `ord_buy_50k` their buys (sells are the line minus its buys,
+as for fills). The hour becomes final 10 minutes past its end like the rest of the row, when every order it started
+is closed (the longest span is 10 minutes by default). Fills before the window's start are not seen, so an order
+starting within one longest span after `effectiveSinceSec` may have lost its head: hours starting before that point
+get NULL order columns while the per-fill columns are written as usual. NULL means not split by order, never 0. An
+older file gets the columns appended in place (NULL for every stored hour); the first round after the upgrade fills
+them for the final hours its window covers fully and past that margin, with an `UPDATE` of the order columns only
+(`updated_at` and the per-fill columns untouched, `WHERE ord_n IS NULL` so a second engine does not fill twice), which
+reaches about five hours back; older hours stay NULL. The same catch-up heals an hour left NULL by a truncated window.
+One limit is known: a continuous stream of one wallet's same-side fills, spaced within the gap for longer than the
+window reaches back, is cut into orders from where the window starts, so its cut points can shift between rounds until
+the hour is final. A replay (`lib/orders/fixtures/flowRun.ts`, 52 rounds) proves the per-fill columns byte-identical to
+the code before. The readers pick the columns by `basis`: `whaleFlow.ts` adds `flow.order` (the rule, the first hour
+split by order and the five-tier windows from the order lines, an unsplit hour under `before` or `missing` as for the
+$100,000 and $1,000,000 lines) and `flowBoard.ts` adds `order` (the window's site-wide large trades by order on the
+chosen line, and hourly and daily cells aligned to the per-fill ones), only when `/api/whales` or `/api/flow` is asked
+with `basis=order` (`lib/flowBasisRules.ts`; anything but `fill` or `order` answers 400, and without the parameter the
+responses are byte-identical). Everything else, the hours grid, the overlays, the category and market tables, stays
+per fill. Display and research only.
+
 `whaleFlow.ts` (2026-11-11) is the read layer of the two large-trade panels at the top of `/whales` (G22 and G9 of
 the plan), and `whalesBoard.ts` hands its result on as `flow`. It reads at most 672 rows of `series_flow_hour` and no
 other table: site-wide totals, every market included (the ones outside the dictionary and the short-window ones
@@ -2083,7 +2111,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   published number.
 - `series_flow_1h`, `series_flow_hour` — the hourly whale-flow buckets (kept 400 days) and the record of how far
   each hour was read, with the site-wide lines above $10,000, $50,000, $100,000 and $1,000,000, the taker buys of the
-  three filter lines and the smart-money and fresh-wallet totals. The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
+  three filter lines, the smart-money and fresh-wallet totals and, since P22, the same lines by order (`ord_*`). The trade window they are computed from reaches back 6 hours at most, so an older hour cannot
   be computed again. Display and research only: losing them empties what is drawn from them and changes no
   published number.
 - `settle_wipeout`, `settle_wipeout_loser` — the settlement wipe-out record: one row per settled market with what

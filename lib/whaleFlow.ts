@@ -1,5 +1,7 @@
 import type { DB } from "./db";
+import { DEFAULT_FLOW_BASIS, type FlowBasis } from "./flowBasisRules";
 import { FLOW_FLOOR_USD, FLOW_HOUR_LINES } from "./flowBuckets";
+import { orderRuleOf } from "./orders/feedOrders";
 import { HOUR_SEC } from "./seriesRollup";
 import {
   FILTER_MIN_USD_CHOICES,
@@ -35,6 +37,11 @@ export { WHALE_FLOW_STALE_SEC, WHALE_GRID_HOURS, WHALE_TIER_FLOORS };
 //   - 分五档要 $100k、$1M 两条线:这两条是 ⑥b 才开始记的,更早的小时(补列时只补得出
 //     $10k、$50k)不算进分档,算在 before 里,页面说本站从哪个小时起才分。热力格只要
 //     $2k、$10k、$50k 三条线,老的小时也都有。
+//   - 按合单(拆单聚合 S24,P22,只在 basis=order 时多给一块 order):同一钱包、同一结果、
+//     同一方向的几笔并成一张,按合计分五档,整张归到首笔所在的小时(series_flow_hour 的
+//     ord_* 列)。只算读全了、分过合单的整点小时;ord_* 是 NULL 的小时(P22 上线以前,
+//     或者那一轮成交窗口截断了)在「本站从哪个小时起按合单分」以前的算 before,以后的算
+//     missing,两样都让数成为下限,和上一条的 $100k、$1M 两条线同一个写法。热力格不分口径。
 //
 // 只是展示和研究读数:不进告警、战绩、评分、信号和推送。
 
@@ -69,6 +76,22 @@ export interface WhaleFlowHours {
   byFloor: (number | null)[][];
 }
 
+/** 按合单的大单金额分档(只在 basis=order 时有)。 */
+export interface WhaleFlowOrder {
+  /**
+   * 合单的归并规则:合单引擎此刻的配置(页面的口径标签写间隔)。小时桶是按当时的配置切的,
+   * 中途改过配置的话,更早的小时用的是旧的那一份。
+   */
+  rule: { gapSec: number; maxSpanSec: number };
+  /** 本站从哪个小时起按合单分;null = 还没有。 */
+  since: number | null;
+  /**
+   * 每个时间窗一份,形状和 windows 一样,只是这里的 fills 是合单张数、一档按合单的合计分,
+   * before 是 since 以前的小时。end 是 null 时是 null。
+   */
+  windows: Record<FilterWindow, WhaleTierWindow> | null;
+}
+
 export interface WhaleFlow {
   /** 最近一个读全了的整点小时的结束时刻;null = 还没有读全的小时。 */
   end: number | null;
@@ -82,6 +105,8 @@ export interface WhaleFlow {
   windows: Record<FilterWindow, WhaleTierWindow> | null;
   /** 鲸鱼时段热力:end 往前 4 周,一小时一格;end 是 null 时是 null。 */
   hours: WhaleFlowHours | null;
+  /** 按合单的分档:只在 basis=order 时有,不带 basis 的响应里没有这一项。 */
+  order?: WhaleFlowOrder;
 }
 
 interface HourRow {
@@ -135,7 +160,11 @@ export function tiersOfLines(lines: WhaleTierSum[]): WhaleTierSum[] {
   });
 }
 
-export function readWhaleFlow(db: DB, nowSec: number): WhaleFlow {
+export function readWhaleFlow(
+  db: DB,
+  nowSec: number,
+  basis: FlowBasis = DEFAULT_FLOW_BASIS,
+): WhaleFlow {
   const head = db
     .prepare(
       `SELECT ts FROM series_flow_hour WHERE through >= ts + ${HOUR_SEC}
@@ -163,6 +192,7 @@ export function readWhaleFlow(db: DB, nowSec: number): WhaleFlow {
       tiersSince,
       windows: null,
       hours: null,
+      ...(basis === "order" ? { order: readWhaleFlowOrder(db, null) } : {}),
     };
   }
   const end = head.ts + HOUR_SEC;
@@ -176,35 +206,14 @@ export function readWhaleFlow(db: DB, nowSec: number): WhaleFlow {
     .all(from, end) as HourRow[];
   const byTs = new Map(rows.map((r) => [r.ts, r]));
 
-  const windows = {} as Record<FilterWindow, WhaleTierWindow>;
-  for (const win of FILTER_WINDOWS) {
-    const n = FILTER_WINDOW_HOURS[win];
-    const w: WhaleTierWindow = {
-      hours: n,
-      read: 0,
-      before: 0,
-      missing: 0,
-      tiers: WHALE_TIER_FLOORS.map(() => ({ fills: 0, usd: 0 })),
-      total: { fills: 0, usd: 0 },
-    };
-    for (let h = end - n * HOUR_SEC; h < end; h += HOUR_SEC) {
+  const windows = tierWindows(
+    end,
+    (h) => {
       const r = byTs.get(h);
-      const lines = r && isWhole(r) ? linesOf(r) : null;
-      if (!lines) {
-        if (tiersSince == null || h < tiersSince) w.before += 1;
-        else w.missing += 1;
-        continue;
-      }
-      w.read += 1;
-      tiersOfLines(lines).forEach((t, i) => {
-        w.tiers[i].fills += t.fills;
-        w.tiers[i].usd += t.usd;
-      });
-      w.total.fills += lines[0].fills;
-      w.total.usd += lines[0].usd;
-    }
-    windows[win] = w;
-  }
+      return r && isWhole(r) ? linesOf(r) : null;
+    },
+    tiersSince,
+  );
 
   const byFloor = FILTER_MIN_USD_CHOICES.map((floor) => {
     const out: (number | null)[] = [];
@@ -222,5 +231,114 @@ export function readWhaleFlow(db: DB, nowSec: number): WhaleFlow {
     tiersSince,
     windows,
     hours: { from, byFloor },
+    ...(basis === "order" ? { order: readWhaleFlowOrder(db, end) } : {}),
+  };
+}
+
+/**
+ * 每个时间窗一份分档。linesAt(h) 是这一小时的五条线,没读全、没分档是 null;since 以前的
+ * 这种小时算 before,以后的算 missing。
+ */
+function tierWindows(
+  end: number,
+  linesAt: (h: number) => WhaleTierSum[] | null,
+  since: number | null,
+): Record<FilterWindow, WhaleTierWindow> {
+  const windows = {} as Record<FilterWindow, WhaleTierWindow>;
+  for (const win of FILTER_WINDOWS) {
+    const n = FILTER_WINDOW_HOURS[win];
+    const w: WhaleTierWindow = {
+      hours: n,
+      read: 0,
+      before: 0,
+      missing: 0,
+      tiers: WHALE_TIER_FLOORS.map(() => ({ fills: 0, usd: 0 })),
+      total: { fills: 0, usd: 0 },
+    };
+    for (let h = end - n * HOUR_SEC; h < end; h += HOUR_SEC) {
+      const lines = linesAt(h);
+      if (!lines) {
+        if (since == null || h < since) w.before += 1;
+        else w.missing += 1;
+        continue;
+      }
+      w.read += 1;
+      tiersOfLines(lines).forEach((t, i) => {
+        w.tiers[i].fills += t.fills;
+        w.tiers[i].usd += t.usd;
+      });
+      w.total.fills += lines[0].fills;
+      w.total.usd += lines[0].usd;
+    }
+    windows[win] = w;
+  }
+  return windows;
+}
+
+interface OrderHourRow {
+  ts: number;
+  through: number;
+  ord_n: number | null;
+  ord_usd: number | null;
+  ord_n_10k: number | null;
+  ord_usd_10k: number | null;
+  ord_n_50k: number | null;
+  ord_usd_50k: number | null;
+  ord_n_100k: number | null;
+  ord_usd_100k: number | null;
+  ord_n_1m: number | null;
+  ord_usd_1m: number | null;
+}
+
+/** 一小时按合单的五条线:[张数, 金额];没读全、或者这一小时没按合单分(NULL)是 null。 */
+function orderLinesOf(r: OrderHourRow): WhaleTierSum[] | null {
+  if (r.through < r.ts + HOUR_SEC || r.ord_n == null || r.ord_usd == null) {
+    return null;
+  }
+  const out: WhaleTierSum[] = [{ fills: r.ord_n, usd: r.ord_usd }];
+  for (const l of FLOW_HOUR_LINES) {
+    const fills = r[`ord_n_${l.key}`];
+    const usd = r[`ord_usd_${l.key}`];
+    if (fills == null || usd == null) return null;
+    out.push({ fills, usd });
+  }
+  return out;
+}
+
+/** 按合单的分档:end 是最近一个读全了的整点小时的结束时刻(null = 还没有)。 */
+export function readWhaleFlowOrder(db: DB, end: number | null): WhaleFlowOrder {
+  const rule = orderRuleOf(db);
+  const since = (
+    db
+      .prepare(
+        "SELECT MIN(ts) AS t FROM series_flow_hour WHERE ord_n IS NOT NULL",
+      )
+      .get() as { t: number | null }
+  ).t;
+  if (end == null) {
+    return { rule: { ...rule }, since, windows: null };
+  }
+  const longest = Math.max(
+    ...FILTER_WINDOWS.map((w) => FILTER_WINDOW_HOURS[w]),
+  );
+  const rows = db
+    .prepare(
+      `SELECT ts, through, ord_n, ord_usd, ord_n_10k, ord_usd_10k, ord_n_50k, ord_usd_50k,
+              ord_n_100k, ord_usd_100k, ord_n_1m, ord_usd_1m
+         FROM series_flow_hour WHERE ts >= ? AND ts < ?`,
+    )
+    .all(end - longest * HOUR_SEC, end) as OrderHourRow[];
+  const byTs = new Map(rows.map((r) => [r.ts, r]));
+  return {
+    rule: { ...rule },
+    since,
+    windows: tierWindows(
+      end,
+      (h) => {
+        const r = byTs.get(h);
+        return r ? orderLinesOf(r) : null;
+      },
+      since,
+    ),
   };
 }

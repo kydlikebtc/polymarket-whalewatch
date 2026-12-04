@@ -6330,6 +6330,11 @@ button.heat__group-head:focus-visible {
   box-shadow: inset 0 1px 0 var(--ww-border);
   font-weight: 500;
 }
+/* 分档表标题条右边:按单笔 / 按合单的切换(拆单聚合 P22)和时间窗,窄的时候换行靠右。 */
+.wh-tiers-panel .ov-panel__tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 @media (min-width: 641px) {
   .hgrid--week .hgrid__row {
     grid-template-columns: 44px minmax(0, 1fr) 76px;
@@ -6456,6 +6461,22 @@ button.heat__group-head:focus-visible {
 }
 .fl-views {
   margin-bottom: var(--s-4);
+}
+/* 指标条上面的「按单笔、按合单」(拆单聚合 P22):标签、切换,按合单时后面跟一句口径,
+   窄了折行。 */
+.fl-basis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-3);
+}
+.fl-basis__label {
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  color: var(--ww-text-muted);
 }
 @media (max-width: 640px) {
   .fl-chart,

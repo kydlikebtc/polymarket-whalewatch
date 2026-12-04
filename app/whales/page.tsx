@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { basisEntry } from "../../lib/flowBasisRules";
 import { BOARD_PERIODS, type BoardPeriod } from "../../lib/officialBoards";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { isoTime } from "../../lib/tableCsv";
@@ -19,6 +20,7 @@ import type {
 } from "../../lib/whalesBoard";
 import { FilterBar } from "../filters/FilterBar";
 import { Sparkline } from "../charts/Sparkline";
+import { useFlowBasis } from "../filters/flowBasisStore";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, pctChange, signedUsdShort, usdShort } from "../format";
 import { shortWallet } from "../home/overviewView";
@@ -210,13 +212,17 @@ export default function WhalesPage() {
     patch: patchFilter,
     clear: clearFilter,
   } = useSiteFilter(DIMS);
+  // 大单金额分档按单笔还是按合单(拆单聚合 S24):全站一份,地址栏的 basis 优先,本机记着
+  // (和资金流向页共用)。认领之前不拉、不回写地址栏;换了就带着 basis 重拉。
+  const { ready: basisReady, basis, setBasis } = useFlowBasis();
   const seq = useRef(0);
 
+  const url = `/api/whales${buildQueryString([basisEntry(basis)])}`;
   const load = useCallback(async () => {
     const mine = ++seq.current;
     setLoading(true);
     try {
-      const res = await fetch("/api/whales");
+      const res = await fetch(url);
       const j = (await res.json()) as WhalesBoard & { error?: string };
       if (!res.ok || j.error) throw new Error(j.error ?? `HTTP ${res.status}`);
       if (mine !== seq.current) return;
@@ -230,36 +236,37 @@ export default function WhalesPage() {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [locale]);
+  }, [url, locale]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (basisReady) void load();
+  }, [load, basisReady]);
 
   // 官方榜 10 分钟一轮、持仓一小时一拍,接口缓存半分钟:一分钟拉一次足够。标签页在后台
   // 时不拉。
   useEffect(() => {
-    if (!auto) return;
+    if (!auto || !basisReady) return;
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [auto, load]);
+  }, [auto, load, basisReady]);
 
   useEffect(() => {
     setQuery(parseWhalesQuery(window.location.search));
     setHydrated(true);
   }, []);
-  // 这一页自己的参数在前,全局筛选的在后;等于默认的都不写。
+  // 这一页自己的参数在前,口径和全局筛选的在后;等于默认的都不写。
   useEffect(() => {
-    if (!hydrated || !ready) return;
+    if (!hydrated || !ready || !basisReady) return;
     replaceUrlQuery(
       buildQueryString([
         ...whalesQueryEntries(query),
+        basisEntry(basis),
         ...siteFilterEntries(filter, DIMS),
       ]),
     );
-  }, [query, filter, hydrated, ready]);
+  }, [query, filter, basis, hydrated, ready, basisReady]);
 
   const patch = useCallback(
     (p: Partial<WhalesQuery>) => setQuery((q) => ({ ...q, ...p })),
@@ -966,6 +973,8 @@ export default function WhalesPage() {
               flow={board.flow}
               win={filter.win}
               min={filter.min}
+              basis={basis}
+              onBasis={setBasis}
               locale={locale}
             />
             <WalletScatter

@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { DEFAULT_FLOW_BASIS, type FlowBasis } from "./flowBasisRules";
 import {
   FLOW_BUCKET,
   FLOW_LARGE_USD,
@@ -10,6 +11,7 @@ import type { FlowCatDaily } from "./flowCatDaily";
 import { FLOW_PAGE_HOURLY_DAYS, FLOW_PAGE_STALE_SEC } from "./flowRules";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import { readBoardSmart, type BoardSmart } from "./marketsBoard";
+import { orderRuleOf } from "./orders/feedOrders";
 import { DAY_SEC, HOUR_SEC } from "./seriesRollup";
 import {
   DEFAULT_FILTER_MIN_USD,
@@ -45,6 +47,12 @@ export { FLOW_PAGE_HOURLY_DAYS, FLOW_PAGE_STALE_SEC };
 //   - 买、卖是吃单一方做了什么(窗口只有吃单一方的成交)。买第一个结果、卖第二个结果算
 //     流向第一个结果,反过来算流向第二个结果(和全市场总表的大单净流同一个口径)。
 //   - 聪明钱、新钱包是叠在金额档上面的两层,同一笔成交也在金额档里:三层不能相加。
+//   - 按合单(拆单聚合 S24,P22,只在 basis=order 时多给一块 order,别的一样不动):全站
+//     大单那一层另按合单算一份。同一钱包、同一结果、同一方向的几笔并成一张,合计不小于
+//     最小金额的合单算进来,整张归到首笔所在的小时(series_flow_hour 的 ord_* 列)。只有
+//     全站合计和走势按合单;聪明钱、新钱包两层,市场表、品类表都还是按单笔(小时桶里只有
+//     全站一行有合单列)。只算读全了、分过合单的整点小时;ord_* 是 NULL 的小时在「本站从
+//     哪个小时起按合单分」以前的算 before,以后的算 missing。
 //
 // 时间窗和最小金额由调用方给(接口的 win、min 参数);品类、「只看自选」由页面在浏览器里筛
 // (自选的市场 id 不上传)。只是展示和研究读数:不写 alerts,不进战绩、评分、信号总线和推送。
@@ -151,6 +159,42 @@ export interface FlowBoard {
   /** 这一段有成交、或者有聪明钱持仓的市场,按成交排名。 */
   markets: FlowMarketRow[];
   others: { unlisted: FlowGroup; outside: FlowGroup; short: FlowGroup };
+  /** 按合单的全站大单:只在 basis=order 时有,不带 basis 的响应里没有这一项。 */
+  order?: FlowOrderBlock;
+}
+
+/** 按合单的全站大单,时间窗的合计。fills 在这里是合单张数。 */
+export interface FlowOrderSite {
+  hours: number;
+  read: number;
+  /** 本站开始按合单分以前的小时。 */
+  before: number;
+  /** 开始按合单分以后没读全、没分的小时:有它们时数是下限。 */
+  missing: number;
+  whale: FlowSums;
+}
+
+/**
+ * 按合单的大单走势:格子和按单笔的那一份(hourly、daily)对齐,t0、step、格数都一样;
+ * read[i] 是这一格里读全了、分过合单的小时数。whaleFills 是合单张数。
+ */
+export type FlowOrderSeries = Pick<
+  FlowSeries,
+  "t0" | "step" | "read" | "whaleBuy" | "whaleSell" | "whaleFills"
+>;
+
+export interface FlowOrderBlock {
+  /**
+   * 合单的归并规则:合单引擎此刻的配置(页面的口径标签写间隔)。小时桶是按当时的配置切的,
+   * 中途改过配置的话,更早的小时用的是旧的那一份。
+   */
+  rule: { gapSec: number; maxSpanSec: number };
+  /** 本站从哪个小时起按合单分;null = 还没有。 */
+  since: number | null;
+  /** 时间窗的合计;end 是 null 时是 null。 */
+  site: FlowOrderSite | null;
+  hourly: FlowOrderSeries | null;
+  daily: FlowOrderSeries | null;
 }
 
 /** /api/flow 的响应:资金流向页再加页尾按品类的每天净流(路由另缓存,lib/flowCatDaily.ts)。 */
@@ -159,6 +203,8 @@ export type FlowResponse = FlowBoard & { cats: FlowCatDaily | null };
 export interface FlowBoardOptions {
   win?: FilterWindow;
   min?: FilterMinUsd;
+  /** 默认按单笔;按合单时多给一块 order。 */
+  basis?: FlowBasis;
 }
 
 const zeroSums = (): FlowSums => ({ buy: 0, sell: 0, fills: 0 });
@@ -193,6 +239,36 @@ function lineColumns(min: number): {
   }
   return { fills: "fills", usd: "usd", buy: "buy" };
 }
+
+/** 按合单的那条线:合计不小于 min 的合单的张数、金额、买入三列。同样只从这三组里挑。 */
+function orderLineColumns(min: number): {
+  fills: string;
+  usd: string;
+  buy: string;
+} {
+  if (min >= FLOW_LARGE_USD) {
+    return { fills: "ord_n_50k", usd: "ord_usd_50k", buy: "ord_buy_50k" };
+  }
+  if (min >= FLOW_MID_USD) {
+    return { fills: "ord_n_10k", usd: "ord_usd_10k", buy: "ord_buy_10k" };
+  }
+  return { fills: "ord_n", usd: "ord_usd", buy: "ord_buy" };
+}
+
+/** 全部历史按 UTC 日的那一份从哪一天起:本站最早的一个大单小时所在的那一天。 */
+const dayFromOf = (since: number | null, end: number): number =>
+  Math.floor((since ?? end) / DAY_SEC) * DAY_SEC;
+
+/** 按小时的走势从哪个小时起:end 往前 30 天,本站开始记录以前的格子不给。 */
+const hourlyFromOf = (since: number | null, end: number): number =>
+  Math.max(
+    end - FLOW_PAGE_HOURLY_DAYS * 24 * HOUR_SEC,
+    Math.floor((since ?? end) / HOUR_SEC) * HOUR_SEC,
+  );
+
+/** 按 UTC 日的走势到哪一天为止(不含):最后一天只到 end。 */
+const dayEndOf = (end: number): number =>
+  Math.floor((end - 1) / DAY_SEC) * DAY_SEC + DAY_SEC;
 
 interface HourDbRow {
   ts: number;
@@ -311,7 +387,7 @@ export function readFlowSite(
   const end = head.ts + HOUR_SEC;
   const col = lineColumns(opts.minUsd);
   // 全部历史一次读出来(一小时一行,留 400 天也不到一万行),三份都从这一份里加。
-  const dayFrom = Math.floor((since ?? end) / DAY_SEC) * DAY_SEC;
+  const dayFrom = dayFromOf(since, end);
   const byTs = new Map<number, FlowLayers>();
   for (const r of db
     .prepare(
@@ -343,17 +419,14 @@ export function readFlowSite(
   }
 
   // 按小时的走势:end 往前 30 天,本站开始记录以前的格子不给。
-  const hourlyFrom = Math.max(
-    end - FLOW_PAGE_HOURLY_DAYS * 24 * HOUR_SEC,
-    Math.floor((since ?? end) / HOUR_SEC) * HOUR_SEC,
-  );
+  const hourlyFrom = hourlyFromOf(since, end);
   const hourly = emptySeries(
     hourlyFrom,
     HOUR_SEC,
     Math.max(0, (end - hourlyFrom) / HOUR_SEC),
   );
   // 全部历史按 UTC 日:每一天读全了几个小时、合计多少。最后一天只到 end。
-  const dayEnd = Math.floor((end - 1) / DAY_SEC) * DAY_SEC + DAY_SEC;
+  const dayEnd = dayEndOf(end);
   const daily = emptySeries(dayFrom, DAY_SEC, (dayEnd - dayFrom) / DAY_SEC);
   for (const [ts, l] of byTs) {
     if (ts >= hourlyFrom) addToSeries(hourly, (ts - hourlyFrom) / HOUR_SEC, l);
@@ -368,6 +441,122 @@ export function readFlowSite(
     hourly,
     daily,
   };
+}
+
+interface OrderHourDbRow {
+  ts: number;
+  through: number;
+  n: number | null;
+  usd: number | null;
+  buy: number | null;
+}
+
+function emptyOrderSeries(
+  t0: number,
+  step: number,
+  n: number,
+): FlowOrderSeries {
+  const z = () => new Array<number>(n).fill(0);
+  return {
+    t0,
+    step,
+    read: z(),
+    whaleBuy: z(),
+    whaleSell: z(),
+    whaleFills: z(),
+  };
+}
+
+function addToOrderSeries(s: FlowOrderSeries, i: number, w: FlowSums): void {
+  s.read[i] += 1;
+  s.whaleBuy[i] += w.buy;
+  s.whaleSell[i] += w.sell;
+  s.whaleFills[i] += w.fills;
+}
+
+/**
+ * 按合单的全站大单。end、since 是按单笔那一份的(readFlowSite):走势的格子和它对齐,本站
+ * 开始按合单分以前的格子 read 是 0。
+ */
+export function readFlowOrder(
+  db: DB,
+  opts: {
+    end: number | null;
+    since: number | null;
+    windowHours: number;
+    minUsd: number;
+  },
+): FlowOrderBlock {
+  const rule = orderRuleOf(db);
+  const orderSince = (
+    db
+      .prepare(
+        "SELECT MIN(ts) AS t FROM series_flow_hour WHERE ord_n IS NOT NULL",
+      )
+      .get() as { t: number | null }
+  ).t;
+  const { end, since } = opts;
+  if (end == null) {
+    return {
+      rule: { ...rule },
+      since: orderSince,
+      site: null,
+      hourly: null,
+      daily: null,
+    };
+  }
+  const col = orderLineColumns(opts.minUsd);
+  const dayFrom = dayFromOf(since, end);
+  const byTs = new Map<number, FlowSums>();
+  for (const r of db
+    .prepare(
+      `SELECT ts, through, ${col.fills} AS n, ${col.usd} AS usd, ${col.buy} AS buy
+         FROM series_flow_hour WHERE ts >= ? AND ts < ?`,
+    )
+    .all(dayFrom, end) as OrderHourDbRow[]) {
+    if (r.through < r.ts + HOUR_SEC) continue;
+    if (r.n == null || r.usd == null || r.buy == null) continue;
+    byTs.set(r.ts, { buy: r.buy, sell: sellOf(r.usd, r.buy), fills: r.n });
+  }
+
+  const winFrom = end - opts.windowHours * HOUR_SEC;
+  const site: FlowOrderSite = {
+    hours: opts.windowHours,
+    read: 0,
+    before: 0,
+    missing: 0,
+    whale: zeroSums(),
+  };
+  for (let h = winFrom; h < end; h += HOUR_SEC) {
+    const w = byTs.get(h);
+    if (w) {
+      site.read += 1;
+      site.whale.buy += w.buy;
+      site.whale.sell += w.sell;
+      site.whale.fills += w.fills;
+    } else if (orderSince == null || h < orderSince) site.before += 1;
+    else site.missing += 1;
+  }
+
+  const hourlyFrom = hourlyFromOf(since, end);
+  const hourly = emptyOrderSeries(
+    hourlyFrom,
+    HOUR_SEC,
+    Math.max(0, (end - hourlyFrom) / HOUR_SEC),
+  );
+  const daily = emptyOrderSeries(
+    dayFrom,
+    DAY_SEC,
+    (dayEndOf(end) - dayFrom) / DAY_SEC,
+  );
+  for (const [ts, w] of byTs) {
+    if (ts >= hourlyFrom) {
+      addToOrderSeries(hourly, (ts - hourlyFrom) / HOUR_SEC, w);
+    }
+    addToOrderSeries(daily, Math.floor((ts - dayFrom) / DAY_SEC), w);
+  }
+
+  return { rule: { ...rule }, since: orderSince, site, hourly, daily };
 }
 
 interface LatestDbRow {
@@ -561,7 +750,10 @@ export function readFlowMarkets(
   return { asOf, smartAt: smart?.at ?? null, markets, others };
 }
 
-/** 资金流向页。时间窗、最小金额是全局筛选那几档;认不出来的回到默认(接口先验过参数)。 */
+/**
+ * 资金流向页。时间窗、最小金额是全局筛选那几档,basis 是按单笔还是按合单;认不出来的回到
+ * 默认(接口先验过参数)。
+ */
 export function readFlowBoard(
   db: DB,
   nowSec: number,
@@ -569,6 +761,7 @@ export function readFlowBoard(
 ): FlowBoard {
   const windowHours = FILTER_WINDOW_HOURS[opts.win ?? DEFAULT_FILTER_WINDOW];
   const minUsd: number = opts.min ?? DEFAULT_FILTER_MIN_USD;
+  const basis = opts.basis ?? DEFAULT_FLOW_BASIS;
   const site = readFlowSite(db, nowSec, { windowHours, minUsd });
   return {
     nowSec,
@@ -576,5 +769,15 @@ export function readFlowBoard(
     minUsd,
     ...site,
     ...readFlowMarkets(db, nowSec, site.end, { windowHours, minUsd }),
+    ...(basis === "order"
+      ? {
+          order: readFlowOrder(db, {
+            end: site.end,
+            since: site.since,
+            windowHours,
+            minUsd,
+          }),
+        }
+      : {}),
   };
 }

@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState, type CSSProperties } from "react";
+import type { FlowBasis } from "../../lib/flowBasisRules";
 import type { FilterMinUsd, FilterWindow } from "../../lib/siteFilterRules";
 import type { WhaleFlow } from "../../lib/whaleFlow";
 import { count, usdShort } from "../format";
 import { HeatGrid, type HeatGridLine } from "../heatmap/HeatGrid";
+import { flowBasisLabel, flowBasisOptions } from "../orderRowView";
 import { floorIndex, gridInk } from "../heatmap/heatmapView";
 import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
@@ -25,6 +27,11 @@ import {
 //     全局筛选的最小金额),按访客自己的时区折。
 // 数来自 /api/whales 里的 flow(lib/whaleFlow.ts):全站所有市场,只算读全了的整点小时。
 // 两块都不分品类,和钱包也无关。
+//
+// 大单金额分档可以切成按合单(拆单聚合 S24,P22):同一钱包、同一结果、同一方向的几笔并成
+// 一张,按合计分档、数张数,整张记在首笔所在的小时。切换是全站一份(地址栏 basis=order、
+// 本机记着),页面换了口径会带着 basis 重拉 /api/whales,按合单的读数在 flow.order 里。
+// 鲸鱼时段热力不分口径。
 
 /** 图例的几格深浅(和热力图页同一套)。 */
 const LEGEND = [0, 1 / 3, 2 / 3, 1];
@@ -42,6 +49,8 @@ export function FlowPanels({
   flow,
   win,
   min,
+  basis,
+  onBasis,
   locale,
 }: {
   flow: WhaleFlow;
@@ -49,11 +58,20 @@ export function FlowPanels({
   win: FilterWindow;
   /** 全局筛选的最小金额:管鲸鱼时段热力。 */
   min: FilterMinUsd;
+  /** 大单金额分档按单笔还是按合单。 */
+  basis: FlowBasis;
+  onBasis: (b: FlowBasis) => void;
   locale: string;
 }) {
   return (
     <div className="wh-flow">
-      <TierPanel flow={flow} win={win} locale={locale} />
+      <TierPanel
+        flow={flow}
+        win={win}
+        basis={basis}
+        onBasis={onBasis}
+        locale={locale}
+      />
       <HoursPanel flow={flow} min={min} locale={locale} />
     </div>
   );
@@ -84,10 +102,14 @@ function useClock(locale: string) {
 function TierPanel({
   flow,
   win,
+  basis,
+  onBasis,
   locale,
 }: {
   flow: WhaleFlow;
   win: FilterWindow;
+  basis: FlowBasis;
+  onBasis: (b: FlowBasis) => void;
   locale: string;
 }) {
   const { t } = useLang();
@@ -99,7 +121,14 @@ function TierPanel({
     "24h": t("最近 24 个整点小时"),
     "7d": t("最近 7 天"),
   };
-  const w = flow.windows?.[win] ?? null;
+  const byOrder = basis === "order";
+  // 刚切到按合单、带 basis 的那一份还没回来:先空着,不拿按单笔的数冒充。
+  const order = flow.order ?? null;
+  const pending = byOrder && order == null;
+  const w = byOrder
+    ? (order?.windows?.[win] ?? null)
+    : (flow.windows?.[win] ?? null);
+  const since = byOrder ? (order?.since ?? null) : flow.tiersSince;
   const table = w ? tierTable(w) : null;
   const lb = table?.lowerBound ? "≥" : "";
   const usd = (v: number) => lb + usdShort(v);
@@ -114,20 +143,33 @@ function TierPanel({
             n: count(w.hours),
           })}
         </div>
-        {w.before > 0 && flow.tiersSince != null ? (
+        {byOrder && order ? (
+          <div>{flowBasisLabel(order.rule.gapSec, t)}</div>
+        ) : null}
+        {w.before > 0 && since != null ? (
           <div>
-            {t(
-              "本站从 {time} 起才分这五档，这一段里更早的 {n} 个小时不在表里，数是下限。",
-              { time: clock.at(flow.tiersSince, true), n: count(w.before) },
-            )}
+            {byOrder
+              ? t(
+                  "本站从 {time} 起才按合单分，这一段里更早的 {n} 个小时不在表里，数是下限。",
+                  { time: clock.at(since, true), n: count(w.before) },
+                )
+              : t(
+                  "本站从 {time} 起才分这五档，这一段里更早的 {n} 个小时不在表里，数是下限。",
+                  { time: clock.at(since, true), n: count(w.before) },
+                )}
           </div>
         ) : null}
         {w.missing > 0 ? (
           <div>
-            {t(
-              "有 {n} 个小时没读全（引擎停过，或者成交太密、窗口没盖住），数是下限。",
-              { n: count(w.missing) },
-            )}
+            {byOrder
+              ? t(
+                  "有 {n} 个小时没读全或没按合单分（引擎停过，或者成交太密、窗口没盖住），数是下限。",
+                  { n: count(w.missing) },
+                )
+              : t(
+                  "有 {n} 个小时没读全（引擎停过，或者成交太密、窗口没盖住），数是下限。",
+                  { n: count(w.missing) },
+                )}
           </div>
         ) : null}
       </>
@@ -136,7 +178,18 @@ function TierPanel({
   return (
     <Panel
       title={t("大单金额分档")}
-      tools={<span className="muted">{winName[win]}</span>}
+      className="wh-tiers-panel"
+      tools={
+        <>
+          <Segmented<FlowBasis>
+            ariaLabel={t("按单笔还是按合单")}
+            options={flowBasisOptions(t)}
+            value={basis}
+            onChange={onBasis}
+          />
+          <span className="muted">{winName[win]}</span>
+        </>
+      }
       caveat={
         <>
           <p>
@@ -154,11 +207,18 @@ function TierPanel({
               "时间窗跟着顶上筛选条走。这张表不分品类，也不跟最小金额走：五档总是全列。",
             )}
           </p>
+          <p>
+            {t(
+              "右上角可以换成按合单：同一钱包、同一结果、同一方向、相邻间隔不超过合单引擎配置（默认 120 秒，一张最长 10 分钟）的几笔并成一张，按合计分档、数张数。合单只由单笔 $2,000 以上的成交拼成，整张记在第一笔所在的小时，后面几笔落在下一个小时也一样，所以同一个小时两个口径的合计不一定相等。本站从上线这个功能前后才开始按合单分，更早的小时只有按单笔的读数。鲸鱼时段热力不分口径。",
+            )}
+          </p>
         </>
       }
       note={note}
     >
-      {flow.end == null || !w ? (
+      {pending ? (
+        <PanelEmpty>{t("加载中…")}</PanelEmpty>
+      ) : flow.end == null || !w ? (
         <PanelEmpty>
           {t(
             "还没有大单读数。引擎跑起来以后，每个整点过后几分钟就有上一个小时的。",
@@ -166,17 +226,23 @@ function TierPanel({
         </PanelEmpty>
       ) : w.read === 0 || !table ? (
         <PanelEmpty>
-          {flow.tiersSince == null
-            ? t("还没有分好档的整点小时：下一个整点过后几分钟就有。")
-            : t("这个时间窗里没有读全的整点小时。")}
+          {byOrder
+            ? since == null
+              ? t(
+                  "还没有按合单分过的整点小时：引擎换上这一版以后的第一轮就补上最近几个小时。",
+                )
+              : t("这个时间窗里没有按合单分过的整点小时。")
+            : since == null
+              ? t("还没有分好档的整点小时：下一个整点过后几分钟就有。")
+              : t("这个时间窗里没有读全的整点小时。")}
         </PanelEmpty>
       ) : (
         <table className="cat-table wh-tiers">
           <thead>
             <tr>
-              <th scope="col">{t("单笔金额")}</th>
+              <th scope="col">{byOrder ? t("合单金额") : t("单笔金额")}</th>
               <th scope="col" className="is-right">
-                {t("笔数")}
+                {byOrder ? t("张数") : t("笔数")}
               </th>
               <th scope="col" className="is-right">
                 {t("金额")}
@@ -213,7 +279,9 @@ function TierPanel({
           </tbody>
           <tfoot>
             <tr className="wh-tiers__total">
-              <td>{t("合计（单笔 ≥ $2K）")}</td>
+              <td>
+                {byOrder ? t("合计（全部合单）") : t("合计（单笔 ≥ $2K）")}
+              </td>
               <td className="is-right">{fills(table.total.fills)}</td>
               <td className="is-right">{usd(table.total.usd)}</td>
               <td className="is-right" />

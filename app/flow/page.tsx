@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { basisEntry, type FlowBasis } from "../../lib/flowBasisRules";
 import type { FlowResponse, FlowSums } from "../../lib/flowBoard";
 import { FLOW_LAYER_FLOOR_USD } from "../../lib/flowRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { SplitKey } from "../charts/Bars";
 import { FilterBar } from "../filters/FilterBar";
+import { useFlowBasis } from "../filters/flowBasisStore";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, priceCents, signedUsdShort, usdShort } from "../format";
 import { useLang } from "../i18n";
@@ -18,6 +20,7 @@ import {
   Toned,
   usdPlain,
 } from "../markets/marketColumns";
+import { flowBasisLabel, flowBasisOptions } from "../orderRowView";
 import { DataTable, type DataColumn } from "../table/DataTable";
 import {
   CaveatChip,
@@ -77,6 +80,12 @@ import {
 // 最小金额是接口参数(管指标条、品类表、市场表;最小金额还管走势图的大单那一层),品类和
 // 「只看自选」只管市场表,在浏览器里筛,自选不上传。
 //
+// 指标条上面有一个「按单笔、按合单」的切换(拆单聚合 S24,P22;和鲸鱼排行页的大单金额分档
+// 共用一份选择,地址栏 basis=order):按合单时,指标条前两张(大单买卖、大单买入占比)和
+// 走势图的大单那一层换成按合单的读数(/api/flow?basis=order 多给的 order 一块),合计不小于
+// 最小金额的合单才算,整张记在首笔所在的小时。聪明钱、新钱包两层,品类表和市场表还是按单笔
+// (小时桶里只有全站一行有合单列)。
+//
 // 只展示:这里的数不进告警、战绩、评分或信号总线。
 
 const REFRESH_MS = 60_000;
@@ -117,10 +126,16 @@ export default function FlowPage() {
   const watch = useWatchlist();
   const { has: isWatched, toggle: toggleWatch } = watch;
   const holders = useHolders();
-  // 换了时间窗或最小金额之后,晚到的上一组的响应不要盖掉新的。
+  // 大单按单笔还是按合单:全站一份,地址栏的 basis 优先,本机记着(和鲸鱼排行页共用)。
+  // 认领之前不拉、不回写地址栏。
+  const { ready: basisReady, basis, setBasis } = useFlowBasis();
+  // 换了时间窗、最小金额或口径之后,晚到的上一组的响应不要盖掉新的。
   const seq = useRef(0);
 
-  const url = `/api/flow${buildQueryString(siteFilterEntries(filter, API_DIMS))}`;
+  const url = `/api/flow${buildQueryString([
+    ...siteFilterEntries(filter, API_DIMS),
+    basisEntry(basis),
+  ])}`;
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
@@ -142,34 +157,36 @@ export default function FlowPage() {
     }
   }, [url, locale]);
 
-  // 全局筛选认领过了才拉:否则先按默认值白拉一次。之后时间窗、最小金额一变就重拉。
+  // 全局筛选和口径认领过了才拉:否则先按默认值白拉一次。之后时间窗、最小金额、口径一变
+  // 就重拉。
   useEffect(() => {
-    if (ready) void load();
-  }, [load, ready]);
+    if (ready && basisReady) void load();
+  }, [load, ready, basisReady]);
 
   // 小时桶 5 分钟重算一次,接口缓存半分钟:一分钟拉一次足够。标签页在后台时不拉。
   useEffect(() => {
-    if (!auto || !ready) return;
+    if (!auto || !ready || !basisReady) return;
     const id = setInterval(() => {
       if (!document.hidden) void load();
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [auto, load, ready]);
+  }, [auto, load, ready, basisReady]);
 
   useEffect(() => {
     setQuery(parseFlowQuery(window.location.search));
     setHydrated(true);
   }, []);
-  // 这一页自己的参数在前,全局筛选的在后;等于默认的都不写。
+  // 这一页自己的参数在前,口径和全局筛选的在后;等于默认的都不写。
   useEffect(() => {
-    if (!hydrated || !ready) return;
+    if (!hydrated || !ready || !basisReady) return;
     replaceUrlQuery(
       buildQueryString([
         ...flowQueryEntries(query),
+        basisEntry(basis),
         ...siteFilterEntries(filter, DIMS),
       ]),
     );
-  }, [query, filter, hydrated, ready]);
+  }, [query, filter, basis, hydrated, ready, basisReady]);
 
   const patch = useCallback(
     (p: Partial<FlowQuery>) => setQuery((q) => ({ ...q, ...p })),
@@ -731,6 +748,28 @@ export default function FlowPage() {
   const site = board?.site ?? null;
   const lower = site != null && site.missing > 0;
   const ge = lower ? "≥ " : "";
+  // 指标条前两张和走势图的大单那一层:按合单时换成 order 那一块。刚切过去、带 basis 的那一份
+  // 还没回来时先空着,不拿按单笔的数冒充。按合单分得比按单笔晚,时间窗里有没分过的小时就是
+  // 下限。
+  const byOrder = basis === "order";
+  const order = board?.order ?? null;
+  const orderPending = byOrder && board != null && order == null;
+  const orderSite = order?.site ?? null;
+  const whale: FlowSums | null = byOrder
+    ? orderSite != null && orderSite.read > 0
+      ? orderSite.whale
+      : null
+    : (site?.whale ?? null);
+  const whaleGe = byOrder
+    ? orderSite != null && orderSite.read < orderSite.hours
+      ? "≥ "
+      : ""
+    : ge;
+  const whaleEmpty = byOrder
+    ? orderPending
+      ? t("加载中…")
+      : t("还没有按合单分过的小时")
+    : t("还没有读全的小时");
 
   const layerCard = (label: string, s: FlowSums | undefined) => (
     <StatCard label={label}>
@@ -929,6 +968,52 @@ export default function FlowPage() {
                 )}
               </div>
             ) : null}
+            {byOrder && orderSite && orderSite.missing > 0 ? (
+              <div
+                className="ds-callout ds-callout--warn"
+                style={{ marginBottom: "var(--s-4)" }}
+              >
+                {t(
+                  "按合单：这个时间窗里有 {m} 个整点小时没读全或没按合单分，前两张卡和走势图的大单那一层只算其余 {r} 个小时，是下限。",
+                  { m: orderSite.missing, r: orderSite.read },
+                )}
+              </div>
+            ) : null}
+            {byOrder &&
+            orderSite &&
+            orderSite.before > 0 &&
+            orderSite.missing === 0 ? (
+              <div
+                className="ds-callout"
+                style={{ marginBottom: "var(--s-4)" }}
+              >
+                {order?.since != null
+                  ? t(
+                      "本站从 {time} 起按合单分，这个时间窗里只有 {r} 个小时按合单分过，前两张卡是这几个小时的，是下限。",
+                      { time: dateTime(order.since), r: orderSite.read },
+                    )
+                  : t(
+                      "还没有按合单分过的小时：引擎换上这一版以后的第一轮就补上最近几个小时。",
+                    )}
+              </div>
+            ) : null}
+
+            <div className="fl-basis">
+              <span className="filter-row__label">{t("大单口径")}</span>
+              <Segmented<FlowBasis>
+                ariaLabel={t("按单笔还是按合单")}
+                options={flowBasisOptions(t)}
+                value={basis}
+                onChange={setBasis}
+              />
+              {byOrder && order ? (
+                <span className="fl-basis__label">
+                  {t("{label}。聪明钱、新钱包、品类表和市场表仍按单笔。", {
+                    label: flowBasisLabel(order.rule.gapSec, t),
+                  })}
+                </span>
+              ) : null}
+            </div>
 
             <section
               className="kpi kpi--four"
@@ -937,34 +1022,39 @@ export default function FlowPage() {
             >
               <StatCard label={t("大单买卖 {w}", { w: winLabel })}>
                 <div className="kpi-value">
-                  {site ? ge + usdShort(grossOf(site.whale)) : <Dash />}
+                  {whale ? whaleGe + usdShort(grossOf(whale)) : <Dash />}
                 </div>
                 <div className="kpi-sub">
-                  {site
-                    ? t("单笔 ≥ {usd} · {n} 笔", {
-                        usd,
-                        n: count(site.whale.fills),
-                      })
-                    : t("还没有读全的小时")}
+                  {whale
+                    ? byOrder
+                      ? t("合单合计 ≥ {usd} · {n} 张", {
+                          usd,
+                          n: count(whale.fills),
+                        })
+                      : t("单笔 ≥ {usd} · {n} 笔", {
+                          usd,
+                          n: count(whale.fills),
+                        })
+                    : whaleEmpty}
                 </div>
               </StatCard>
               <StatCard label={t("大单买入占比 {w}", { w: winLabel })}>
                 <div className="kpi-value">
-                  {site && grossOf(site.whale) > 0 ? (
-                    sharePct(shareOf(site.whale.buy, site.whale.sell))
+                  {whale && grossOf(whale) > 0 ? (
+                    sharePct(shareOf(whale.buy, whale.sell))
                   ) : (
                     <Dash />
                   )}
                 </div>
                 <div className="kpi-sub">
-                  {site ? balanceText(site.whale, t) : t("还没有读全的小时")}
+                  {whale ? balanceText(whale, t) : whaleEmpty}
                 </div>
               </StatCard>
               {layerCard(t("聪明钱净买入 {w}", { w: winLabel }), site?.smart)}
               {layerCard(t("新钱包净买入 {w}", { w: winLabel }), site?.fresh)}
             </section>
 
-            <FlowChart board={board} locale={locale} />
+            <FlowChart board={board} basis={basis} locale={locale} />
 
             <FlowCategoryPanel
               rows={cats}

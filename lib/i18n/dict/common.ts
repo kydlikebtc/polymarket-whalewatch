@@ -139,4 +139,11 @@ export const DICT_COMMON: Record<string, string> = {
   "1 笔": "1 fill",
   展开每一笔: "Show each fill",
   收起每一笔: "Hide the fills",
+
+  // 大单资金流按单笔、按合单(拆单聚合 S24):鲸鱼排行页和资金流向页共用
+  按单笔: "By fill",
+  按合单: "By order",
+  按单笔还是按合单: "By fill or by order",
+  "{rule}；合单按首笔归到小时":
+    "{rule}; each order counts in the hour of its first fill",
 };

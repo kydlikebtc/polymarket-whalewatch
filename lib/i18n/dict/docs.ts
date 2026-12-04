@@ -1193,4 +1193,13 @@ export const DICT_DOCS: Record<string, string> = {
     "“Large alert record · three layers side by side” below the strategy cards: this site's large-trade and smart-money alerts over the last 30 days, scored once for each of three sample units (per fill, per order, per market). It is the record of the alerts, not of the strategy signals above.",
   "三层并排里逐笔那一行就是推送里用的数，合单、市场两层只在这里看；拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
     "In the three layers side by side, the per-fill row is the number pushes use, and the order and market layers are shown here only; an entry split into several fills counts several times per fill and once per order.",
+  // 大单资金流按单笔、按合单(拆单聚合 S24,P22)
+  "指标条上面切「按单笔」或「按合单」：按合单时前两格和走势图的大单那一层换成按合单的读数，聪明钱、新钱包、品类表和市场表不变。":
+    "Switch “By fill” or “By order” above the figures strip: by order, the first two cards and the chart's large-trade layer use by-order figures; smart money, fresh wallets, the category table and the market table stay the same.",
+  "按单笔还是按合单也写在网址里（basis=order），还记在这台设备上；鲸鱼排行页的大单金额分档跟着同一个选择。":
+    "By fill or by order is kept in the URL too (basis=order) and remembered on this device; large trades by size on the whale rankings page follows the same choice.",
+  "大单金额分档右上角切「按单笔」或「按合单」：按合单时同一钱包、同一结果、同一方向挨着的几笔并成一张，按合计分档、数张数；表下面写着合单的口径。":
+    "Switch “By fill” or “By order” at the top right of large trades by size: by order, back-to-back fills from the same wallet on the same outcome and side become one order, sorted and counted by its total; the order basis is written under the table.",
+  "按合单时一张合单整张记在第一笔所在的小时；按合单分是本站换上这一版前后才有的，更早的小时不在表里，页面写着从哪个小时起。":
+    "By order, a whole order counts in the hour of its first fill. Splitting by order only starts around when this site shipped this version; earlier hours are not in the table, and the page says from which hour.",
 };
