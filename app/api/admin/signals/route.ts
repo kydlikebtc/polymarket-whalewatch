@@ -13,6 +13,8 @@ import {
   listBusDefs,
   updateBusDef,
 } from "../../../../lib/busDefs";
+import { WEBHOOK_TYPES } from "../../../../lib/keyScopes";
+import { getOrderEngineConfig } from "../../../../lib/orders/config";
 import { getXKindSwitches } from "../../../../lib/xSettings";
 import { listTargets, type TgKind } from "../../../../lib/tgTargets";
 import {
@@ -109,15 +111,21 @@ function buildRouting(db: ReturnType<typeof openDash>) {
   }
   const webhookTypeCount: Record<string, number> = {};
   for (const ep of listActiveWebhooks(db)) {
-    for (const ty of ["strategy", "large", "consensus", "discovery"]) {
+    for (const ty of WEBHOOK_TYPES) {
       if (webhookWantsType(ep, ty)) {
         webhookTypeCount[ty] = (webhookTypeCount[ty] ?? 0) + 1;
       }
     }
   }
+  const orderEngine = getOrderEngineConfig(db);
   return {
     /** ①→TG 告警频道的总开关(alert-config.enabled)。 */
     alertPush: getAlertConditions(db).enabled,
+    /**
+     * 合单推送开着(引擎开着、push = on):Telegram 改由合单推送发。和总线的 order 类型
+     * 互相独立(拆单聚合 S21)。
+     */
+    orderPush: orderEngine.enabled && orderEngine.push === "on",
     /** 𝕏 各内容类型开关(whale/consensus/pregame/weekly/settled)。 */
     xKinds: getXKindSwitches(db),
     /** 未暂停 tg_targets 里勾了各 kind 的目标数。 */

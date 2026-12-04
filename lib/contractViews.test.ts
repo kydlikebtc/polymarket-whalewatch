@@ -21,12 +21,16 @@ import {
   toMarketReplay,
   toMarketResolution,
   toOiHistory,
+  toOrderFill,
+  toOrderQuote,
+  toOrderView,
   toStreamItem,
   toWalletPnl,
   toWalletReading,
   VIEW_NOTICE,
 } from "./contractViews";
 import type { EventView } from "./eventView";
+import type { OrderFillRow, OrderQuoteRow, OrderStateRow } from "./orders/api";
 import type { HoldersResult } from "./holdersService";
 import type { OiHistory } from "./oiHistory";
 import type {
@@ -1646,5 +1650,172 @@ describe("toStreamItem", () => {
       toStreamItem(feedItem(), { seenAt: 1, category: null, local: undefined })
         .reading?.poolStatus,
     ).toBe("none");
+  });
+});
+
+describe("合单状态查询投影(§25)", () => {
+  const row = (over: Partial<OrderStateRow> = {}): OrderStateRow => ({
+    id: 3,
+    root_id: 1,
+    role: "exit",
+    flip_of: null,
+    wallet: "0xab00000000000000000000000000000000000001",
+    asset: "61",
+    condition_id: "0x" + "1".repeat(64),
+    outcome: "Yes",
+    outcome_index: 0,
+    title: "Will it rain?",
+    slug: "rain-dec",
+    event_slug: "rain",
+    first_ts: 1_802_700_900,
+    last_ts: 1_802_700_900,
+    fills: 1,
+    usd: 90_000,
+    shares: 150_000,
+    vwap: 0.6,
+    small_only: 0,
+    state: "closed",
+    closed_at: 1_802_701_200,
+    fired_at: 1_802_700_906,
+    mode: "shadow",
+    rule_version: 1,
+    chain_side: "BUY",
+    chain_orders: 2,
+    chain_fills: 3,
+    chain_usd: 140_000,
+    chain_shares: 280_000,
+    chain_vwap: 0.5,
+    chain_exit_usd: 90_000,
+    chain_exit_shares: 150_000,
+    chain_first_ts: 1_802_700_000,
+    chain_last_ts: 1_802_700_400,
+    ...over,
+  });
+
+  it("一张合单:键集金样;market、chain、order 和合单事件同形;方向是链的方向", () => {
+    const out = toOrderView({ ...row(), [LEAK]: 1 } as OrderStateRow);
+    expect(sorted(out)).toEqual(
+      [
+        "id",
+        "rootId",
+        "role",
+        "firedAt",
+        "closedAt",
+        "mode",
+        "ruleVersion",
+        "wallet",
+        "side",
+        "market",
+        "chain",
+        "order",
+        "flipOf",
+      ].sort(),
+    );
+    expect(out).toEqual({
+      id: 3,
+      rootId: 1,
+      role: "exit",
+      firedAt: 1_802_700_906,
+      closedAt: 1_802_701_200,
+      mode: "shadow",
+      ruleVersion: 1,
+      wallet: "0xab00000000000000000000000000000000000001",
+      side: "BUY",
+      market: {
+        conditionId: "0x" + "1".repeat(64),
+        title: "Will it rain?",
+        slug: "rain-dec",
+        eventSlug: "rain",
+        outcome: "Yes",
+        outcomeIndex: 0,
+        asset: "61",
+      },
+      chain: {
+        usd: 140_000,
+        shares: 280_000,
+        vwap: 0.5,
+        orders: 2,
+        fills: 3,
+        exitUsd: 90_000,
+        exitShares: 150_000,
+        firstTs: 1_802_700_000,
+        lastTs: 1_802_700_400,
+      },
+      order: {
+        usd: 90_000,
+        shares: 150_000,
+        vwap: 0.6,
+        fills: 1,
+        firstTs: 1_802_700_900,
+        lastTs: 1_802_700_900,
+        role: "exit",
+        state: "closed",
+        smallOnly: false,
+      },
+      flipOf: null,
+    });
+    expectNoLeak(out, ["chain_side", "small_only", "anchored", "rev", "smart"]);
+    expect(toOrderView(row({ small_only: 1 })).order.smallOnly).toBe(true);
+  });
+
+  it("一笔成交:键集金样;size → shares,taker、counted 换成布尔", () => {
+    const fill: OrderFillRow = {
+      ts: 1_802_700_000,
+      usd: 50_000,
+      size: 100_000,
+      price: 0.5,
+      tx: "0xfa4e" + "0".repeat(60),
+      taker: 1,
+      counted: 1,
+      source: "feed",
+    };
+    const out = toOrderFill({ ...fill, [LEAK]: 1 } as OrderFillRow);
+    expect(out).toEqual({
+      ts: 1_802_700_000,
+      usd: 50_000,
+      shares: 100_000,
+      price: 0.5,
+      tx: "0xfa4e" + "0".repeat(60),
+      taker: true,
+      counted: true,
+      source: "feed",
+    });
+    expectNoLeak(out, ["size", "dedup_key", "caught_at", "anchored"]);
+    expect(
+      toOrderFill({ ...fill, taker: 0, counted: 0, source: "reread" }),
+    ).toMatchObject({ taker: false, counted: false, source: "reread" });
+  });
+
+  it("一次盘口读数:键集金样;对应的事件写种类和序号,stale 换成布尔", () => {
+    const quote: OrderQuoteRow = {
+      kind: "post",
+      status: "ok",
+      at: 1_802_700_007,
+      last_fill_ts: 1_802_700_000,
+      vwap: 0.5,
+      best_ask: 0.56,
+      best_bid: 0.54,
+      ask_100: 0.565,
+      retention: 0.7857,
+      stale: 1,
+      event_kind: "open",
+      event_seq: 0,
+    };
+    const out = toOrderQuote({ ...quote, [LEAK]: 1 } as OrderQuoteRow);
+    expect(out).toEqual({
+      event: "open",
+      seq: 0,
+      kind: "post",
+      status: "ok",
+      at: 1_802_700_007,
+      lastFillTs: 1_802_700_000,
+      vwap: 0.5,
+      bestAsk: 0.56,
+      bestBid: 0.54,
+      ask100: 0.565,
+      retention: 0.7857,
+      stale: true,
+    });
+    expectNoLeak(out, ["event_id", "root_id", "order_id", "event_kind"]);
   });
 });

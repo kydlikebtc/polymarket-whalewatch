@@ -272,6 +272,25 @@ function busSummary(
       .filter(Boolean)
       .join(" · ");
   }
+  if (sourceType === "order") {
+    // 载荷是合单对象(lib/orders/object.ts):事件、事件那一刻的链累计、方向。
+    const rec = (v: unknown): Record<string, unknown> =>
+      typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+    const usd = num(rec(payload.chain).usd);
+    const money = [
+      usd != null ? `$${Math.round(usd).toLocaleString()}` : null,
+      str(payload.side),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return [
+      str(payload.event),
+      money || null,
+      rec(payload.order).smallOnly === true ? "全小单" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   return "";
 }
 

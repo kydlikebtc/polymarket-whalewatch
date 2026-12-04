@@ -12,10 +12,23 @@ import {
   DATA_WHALES_MAX_LIMIT,
   type DataInterval,
 } from "../dataApiRules";
+import {
+  ORDER_DETAIL_MAX_FILLS,
+  ORDER_RATE,
+  ORDER_STATE_FILTERS,
+  ORDERS_DEFAULT_LIMIT,
+  ORDERS_DEFAULT_MIN_USD,
+  ORDERS_DEFAULT_SINCE_SEC,
+  ORDERS_MAX_BACK_SEC,
+  ORDERS_MAX_LIMIT,
+  ORDERS_MAX_MIN_USD,
+  ORDERS_RATE,
+} from "../orders/apiRules";
 import { FEED_KINDS } from "../overviewRules";
 import {
   STREAM_BUFFER_SEC,
   STREAM_FLOOR_USD,
+  STREAM_KINDS,
   STREAM_MAX_MIN_USD,
 } from "../streamRules";
 import {
@@ -48,6 +61,7 @@ export type OperationTag =
   | "readings"
   | "data"
   | "stream"
+  | "orders"
   | "public";
 
 /** 除 200 外,一个端点可能回的状态码。 */
@@ -564,20 +578,20 @@ export const OPERATIONS: OperationSpec[] = [
     operationId: "getStream",
     tag: "stream",
     summary: "实时流:大单和鲸鱼动作(Server-Sent Events)",
-    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}首页「鲸鱼动作」那一栏的同一份:服务端每 5 秒看一次本地表,有新的就推。大单(trade)要 large 范围、共识(consensus)要 consensus 范围,其余四类不看范围。key 只认请求头;断线重连带 Last-Event-ID 请求头,同一轮里按序号接着补,不然按时间补(按 key 去重)。全站 50 条连接、每把 key 2 条,每条最长 60 分钟。不保证送达:要保证送达用 webhook。`,
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}首页「鲸鱼动作」那一栏的同一份:服务端每 5 秒看一次本地表,有新的就推。大单(trade)要 large 范围、共识(consensus)要 consensus 范围,其余四类不看范围。合单事件(order,拆单聚合,§25)发 order 事件,data 是合单对象(和 bus[]、webhook、/api/orders/{id} 的 events[] 同一个形状),要点名才推、要 large 范围。key 只认请求头;断线重连带 Last-Event-ID 请求头,同一轮里按序号接着补,不然按时间补(按 key 去重)。全站 50 条连接、每把 key 2 条,每条最长 60 分钟。不保证送达:要保证送达用 webhook。`,
     anchor: "get-apistream",
     auth: "key",
     params: [
       {
         name: "kind",
         in: "query",
-        description: `all(默认),或者逗号隔开的几类:${FEED_KINDS.join(", ")}。认不出来回 400;点名要了 key 没有范围的那一类回 403。`,
+        description: `all(默认),或者逗号隔开的几类:${STREAM_KINDS.join(", ")}。all 是鲸鱼动作那六类(${FEED_KINDS.join(", ")}),不含合单事件 order:要它就点名。认不出来回 400;点名要了 key 没有范围的那一类回 403。`,
         schema: { type: "string", default: "all" },
       },
       {
         name: "minUsd",
         in: "query",
-        description: `金额不小于它才推(美元)。${STREAM_FLOOR_USD} 到 ${STREAM_MAX_MIN_USD},超出回 400。`,
+        description: `金额不小于它才推(美元;合单事件比的是事件那一刻的链累计)。${STREAM_FLOOR_USD} 到 ${STREAM_MAX_MIN_USD},超出回 400。`,
         schema: {
           type: "number",
           minimum: STREAM_FLOOR_USD,
@@ -603,6 +617,7 @@ export const OPERATIONS: OperationSpec[] = [
     events: {
       hello: "StreamHello",
       item: "StreamItem",
+      order: "OrderEvent",
       status: "StreamStatus",
       bye: "StreamBye",
     },
@@ -610,8 +625,103 @@ export const OPERATIONS: OperationSpec[] = [
     retryAfter: true,
     errorNotes: {
       400: "参数不对(kind、minUsd、since 认不出来),一律回 400,不静默回落默认值。",
-      403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade 要 large,consensus 要 consensus)。error 写明是哪一条。",
+      403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade、order 要 large,consensus 要 consensus)。error 写明是哪一条。",
       429: "连接满了:这把 key 已经开着 2 条,或者全站 50 条。关掉一条,或者按 Retry-After 退避。",
+    },
+  },
+
+  // ---------------------------------------------------------------- 合单
+  {
+    path: "/api/orders",
+    operationId: "listOrders",
+    tag: "orders",
+    summary: "合单列表:每张合单现在的样子",
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}要 large 范围。按触发时刻倒序,游标翻页;影子期的合单也在,mode 写明。合单事件(刚发生了什么)在 bus[]、webhook 和实时流里,这里回答现在是什么样。每把 key 每分钟 ${ORDERS_RATE.perIp} 次。`,
+    anchor: "get-apiorders",
+    auth: "key",
+    params: [
+      {
+        name: "since",
+        in: "query",
+        description: `触发时刻的下限(unix 秒)。默认 ${ORDERS_DEFAULT_SINCE_SEC / 3600} 小时前,最早往回 ${ORDERS_MAX_BACK_SEC / 86_400} 天(更早的截到这里,实际生效的在响应的 since 里回显)。在未来(比如写成了毫秒)回 400。`,
+        schema: { type: "integer", minimum: 0 },
+      },
+      {
+        name: "minUsd",
+        in: "query",
+        description: `这条链此刻的同向累计不低于它(美元)。0 到 ${ORDERS_MAX_MIN_USD},超出回 400。`,
+        schema: {
+          type: "number",
+          minimum: 0,
+          maximum: ORDERS_MAX_MIN_USD,
+          default: ORDERS_DEFAULT_MIN_USD,
+        },
+      },
+      walletQuery("只看这个钱包的合单。"),
+      cidQuery("只看这个市场的合单。"),
+      {
+        name: "state",
+        in: "query",
+        description: "open 还在合、closed 已收单、all 不筛。认不出来回 400。",
+        schema: {
+          type: "string",
+          enum: [...ORDER_STATE_FILTERS],
+          default: "all",
+        },
+      },
+      {
+        name: "limit",
+        in: "query",
+        description: `一页几行。不是 1–${ORDERS_MAX_LIMIT} 的整数回 400。`,
+        schema: {
+          type: "integer",
+          minimum: 1,
+          maximum: ORDERS_MAX_LIMIT,
+          default: ORDERS_DEFAULT_LIMIT,
+        },
+      },
+      {
+        name: "cursor",
+        in: "query",
+        description:
+          "上一页响应里的 nextCursor,原样带回来(别拼它),连同第一页回显的 since 一起带:不带 since 的话每一页各按自己的时刻算默认窗口,翻得慢了窗口往后挪,最早那头的会翻不到。认不出来回 400。",
+        schema: { type: "string" },
+      },
+    ],
+    ok: "OrdersResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "参数不对。这条端点的参数非法时一律回 400,不静默回落默认值。",
+      403: "feed 未开放、这条端点要 realtime tier,或者 key 没有 large 范围。error 写明是哪一条。",
+      429: `超了这把 key 的每分钟预算(${ORDERS_RATE.perIp} 次)。按 Retry-After 退避。`,
+    },
+  },
+  {
+    path: "/api/orders/{id}",
+    operationId: "getOrder",
+    tag: "orders",
+    summary: "一张合单:成交明细、这条链的事件和盘口读数",
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}要 large 范围。events[] 是这张合单所在那条链的全部事件,和 bus[]、webhook、实时流里的同一个事件逐字段相同。成交明细只留 90 天:第一笔过了 90 天 fills 是 null;最多给 ${ORDER_DETAIL_MAX_FILLS} 笔。每把 key 每分钟 ${ORDER_RATE.perIp} 次。`,
+    anchor: "get-apiordersid",
+    auth: "key",
+    params: [
+      {
+        name: "id",
+        in: "path",
+        description:
+          "合单编号:/api/orders 的 id,或者合单事件里的 rootId、orderId。不是正整数回 400。",
+        schema: { type: "integer", minimum: 1 },
+      },
+    ],
+    ok: "OrderResponse",
+    errors: [400, 401, 403, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "id 不是正整数。",
+      403: "feed 未开放、这条端点要 realtime tier,或者 key 没有 large 范围。error 写明是哪一条。",
+      404: "没有这张合单。",
+      429: `超了这把 key 的每分钟预算(${ORDER_RATE.perIp} 次)。按 Retry-After 退避。`,
     },
   },
 

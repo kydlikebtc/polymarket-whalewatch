@@ -317,6 +317,37 @@ describe("buildBusLedger —— 总线台账的运营视图", () => {
     ]);
   });
 
+  it("合单事件:事件、链累计、方向和全小单", () => {
+    const db = openDb(":memory:");
+    seedBus(db, {
+      sourceType: "order",
+      payload: {
+        event: "add",
+        side: "BUY",
+        chain: { usd: 140000, vwap: 0.5 },
+        order: { smallOnly: false },
+      },
+      emittedAt: NOW - 2,
+    });
+    seedBus(db, {
+      sourceType: "order",
+      payload: {
+        event: "open",
+        side: "BUY",
+        chain: { usd: 12000 },
+        order: { smallOnly: true },
+      },
+      emittedAt: NOW - 1,
+    });
+    // 坏载荷降级成能读的部分,不抛。
+    seedBus(db, { sourceType: "order", payload: { event: 3 }, emittedAt: NOW });
+    expect(buildBusLedger(db).map((r) => r.summary)).toEqual([
+      "",
+      "open · $12,000 BUY · 全小单",
+      "add · $140,000 BUY",
+    ]);
+  });
+
   it("带上逐通道投递状态(bus_deliveries)", () => {
     const db = openDb(":memory:");
     const id = seedBus(db);

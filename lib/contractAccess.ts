@@ -16,7 +16,9 @@ import { checkFeedAccess, type FeedAccess } from "./feedAuth";
 //   1. 鉴权 —— 与 /api/signals 同一个 checkFeedAccess,401/403 的响应体同为
 //      `{error}`,订阅方不必为新端点准备第二套鉴权处理;
 //   2. 范围 —— 只有按需查询类(会现打上游)要范围:market 或 wallet。零上游的
-//      读物不受范围约束,与 §4「视图字段不受范围约束」同一条纪律;
+//      读物不受范围约束,与 §4「视图字段不受范围约束」同一条纪律。合单状态查询
+//      (§25)例外,要 large:合单和大额成交是同一类事实,和 bus[]、webhook 里的合单
+//      事件同一道范围边界,没有 large 的 key 哪条路径都看不到合单;
 //   3. tier —— 新端点一律 realtime 专属。它们都是**此刻的快照**(每小时一张的
 //      持仓、每分钟收的组合单、现查的持有人/结算/曲线/盈亏),汇总只看最新那份,
 //      回不到 30 分钟前。延迟档的承诺是「整份数据以 now − 30 分钟为基准」,做不到
@@ -24,7 +26,9 @@ import { checkFeedAccess, type FeedAccess } from "./feedAuth";
 //   4. 限流 —— 只给会打上游的端点。按 key 计主体预算,全站上限与站内同一条路由
 //      **共用同一个桶**:上游配额本来就是同一份,分两个桶只是把同一个天花板切成
 //      两半(与 lib/marketCardService 文件头同一条理由)。超限回 429 + Retry-After,
-//      与市场深度卡的背压语义一致。
+//      与市场深度卡的背压语义一致。合单状态查询零上游,也按 key 限流(全站不设
+//      上限,lib/orders/apiRules.ts):翻页和逐张查明细是订阅方程序里的循环,写错了
+//      会一直打。
 
 export type ContractAccess = Extract<FeedAccess, { ok: true }>;
 
@@ -38,8 +42,8 @@ export const CONTRACT_RETRY_AFTER_SEC = 60;
 export interface ContractGateOpts {
   /** 端点的中文名,写进 403 的说明里(「持仓榜」「钱包卡」)。 */
   what: string;
-  /** 需要的能力范围;零上游的读物不传。 */
-  scope?: "market" | "wallet";
+  /** 需要的能力范围;零上游的读物不传(合单状态查询要 large)。 */
+  scope?: "market" | "wallet" | "large";
   /**
    * 会打上游的端点才传。`route` 填站内同一条路由在 guardExpensive 里的名字,
    * 两边就共用全站上限;`limits.perIp` 在这里是**每把 key** 的每分钟预算。

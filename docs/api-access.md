@@ -27,6 +27,8 @@
 | `/api/data/categories`           | `GET`                 | 可选 API key  | 60s   | 数据接口：分品类合计（§23）                   |
 | `/api/data/whales`               | `GET`                 | 可选 API key  | 60s   | 数据接口：聪明钱池与官方盈利榜（§23）         |
 | `/api/stream`                    | `GET`                 | API key       | 无    | 实时流：大单和鲸鱼动作（SSE，§24）            |
+| `/api/orders`                    | `GET`                 | API key       | 无    | 合单列表：每张合单现在的样子（§25）           |
+| `/api/orders/{id}`               | `GET`                 | API key       | 无    | 一张合单：明细、链上事件、盘口（§25）         |
 | `/api/record`                    | `GET`                 | 无（公开）    | 60s   | 已公开发布信号的战绩与逐日存证链（§13）       |
 | `/api/health`                    | `GET`                 | 无（公开）    | 无    | 引擎存活探针（200 / 503）                     |
 | `/api/continuity`                | `GET`                 | 无（公开）    | 无    | 数据连续性 · 30 天起算时钟（§13）             |
@@ -57,6 +59,7 @@
 | **读物**         | `/api/holdings-board`、`/api/holdings-moves`、`/api/combo-radar`、`/api/oi-history/{cid}`                                                   | **零上游调用**——读引擎定时拍下的本地快照；数据可以旧（看 `stale`），请求不会失败于上游抖动；不是信号     |
 | **数据**         | `/api/data/markets`、`/api/data/markets/{cid}/history`、`/api/data/site`、`/api/data/categories`、`/api/data/whales`                        | **零上游调用**——读本站自己攒的行情序列；key 可带可不带，带了按会员档给更深的历史；不是信号               |
 | **实时流**       | `/api/stream`                                                                                                                               | **零上游调用**——每 5 秒读一次本地表，有新的就推；断线最多补 1 小时，**不保证送达**；不是信号             |
+| **合单**         | `/api/orders`、`/api/orders/{id}`                                                                                                           | **零上游调用**——读本地的合单表，回答每张合单现在的样子；事件本身走 `bus[]`、webhook 和实时流；不是信号   |
 | **共享缓存转述** | `/api/big-winners`、`/api/upstream`、`/api/record/radar`                                                                                    | 上游数据经**全站一份**短缓存转述，订阅方再多上游开销也不涨；最多晚一个缓存周期，上游出错时按各节说明降级 |
 | **按需查询**     | `/api/market-card/{cid}`、`/api/market-card/{cid}/*`、`/api/wallet-card/{address}/pnl`、`/api/event-card/{slug}`                            | **按需向 Polymarket 取数**——会背压（`429`），也会受上游波动影响                                          |
 | **账号**         | `/api/auth/login`、`/api/auth/telegram`、`/api/auth/logout`、`/api/me/*`                                                                    | **零上游调用**——只读写本地会话/订阅表；不返回任何信号数据                                                |
@@ -66,7 +69,8 @@
 （§18–§22）一律 **`realtime` 专属**：它们都是此刻的快照，回不到 30 分钟前。
 2026-11-12 起的数据接口（§23）是另一回事：key 可带可不带，按会员档给历史深度，不分 tier。
 同一天的实时流（§24）和 §18–§22 一样 `realtime` 专属，把首页「鲸鱼动作」那一栏推给你；
-要保证送达的推送用 webhook。
+要保证送达的推送用 webhook。2026-12-04 起的合单（§25）：同一个钱包拆成好几笔的成交合成一张，合单事件
+从 `bus[]`、webhook、实时流送出，两个状态查询端点 `realtime` 专属，都要 `large` 范围。
 
 一条跨类别的恒定承诺：
 
@@ -160,7 +164,7 @@ key 回 `401`，不会悄悄降成免费档。
 | 类型        | 对应的信号                    | 出现在                                                                                      |
 | ----------- | ----------------------------- | ------------------------------------------------------------------------------------------- |
 | `strategy`  | ② 策略事件                    | `strategies` 段 + webhook                                                                   |
-| `large`     | ① 大额成交事件                | `bus[]` + webhook（勾选）                                                                   |
+| `large`     | ① 大额成交事件；① 合单事件    | `bus[]` + webhook（勾选）；合单另有实时流和 `/api/orders`（§25）                            |
 | `consensus` | ① 聪明钱共识事件              | `bus[]` + webhook（勾选）                                                                   |
 | `discovery` | ① 钱包发现事件                | `bus[]` + webhook（勾选）                                                                   |
 | `market`    | —（非事件，属**按需查询**类） | `/api/market-card/{cid}` 及其子段、`/api/event-card/{slug}`，仅 `realtime`（§14、§19、§22） |
@@ -170,8 +174,10 @@ key 回 `401`，不会悄悄降成免费档。
 - key 不含 `strategy` 时 `strategies` 段是空结构（形状不变，不必判空）。
 - 视图字段（`active[]`/`settled[]`/`record30d`，§9）**不受范围约束**，任何
   有效 key 都能拿到。§18、§20、§21 的读物同理，不需要范围（但要 `realtime`）。
-- 实时流（§24）跟着这张表走：大单要 `large`、共识要 `consensus`；另外四类（持仓变动、组合单、
-  拆单过档、大赢家）是读物，不需要范围。
+- 实时流（§24）跟着这张表走：大单和合单事件（`order`）要 `large`、共识要 `consensus`；另外四类
+  （持仓变动、组合单、拆单过档、大赢家）是读物，不需要范围。
+- 合单（§25）不是新的范围：`bus[]` 和 webhook 里的 `order` 类型、实时流的 `order`、两个合单状态查询
+  端点都按 `large` 放行。
 - `market` 不顶替 `wallet`，反之亦然：钱包不是市场，两项分开授予。
 
 **当前开放状态**（本页渲染时按运营开关实时生成）：
@@ -220,7 +226,7 @@ key 回 `401`，不会悄悄降成免费档。
 | 字段                | 说明                                                                                                                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `bus[].type`        | 与 `bus[]` 条目的 `sourceType` 同值                                                                                                              |
-| `bus[].threshold`   | 该档下限；语义随类型：`large`=USD，`consensus`=钱包数，`discovery`=评分                                                                          |
+| `bus[].threshold`   | 该档下限；语义随类型：`large`=USD，`consensus`=钱包数，`discovery`=评分，`order`=链累计 USD                                                      |
 | `strategy[].code`   | 档位码，认档用它（§8.3）；`null` = 运营手工建、未登记码                                                                                          |
 | `strategy[].source` | 检测器族（§8.3）                                                                                                                                 |
 | `strategy[].events` | 该档会发出的事件种类，当前为买入 `entry` 与兑现 `settle`。**开放集**：新动作种类（如卖出）上线前会先出现在这里——按值分发、未知值跳过（§8.4/§10） |
@@ -327,7 +333,7 @@ key 回 `401`，不会悄悄降成免费档。
 ```typescript
 interface BusSignal {
   id: number; // 幂等键的一半（配合 event="bus"）
-  sourceType: "large" | "consensus" | "discovery";
+  sourceType: "large" | "consensus" | "discovery" | "order"; // 开放集
   dedupKey: string;
 
   // ——— 市场身份（discovery 无市场，一律 null）———
@@ -344,9 +350,9 @@ interface BusSignal {
   asset: string | null; // CLOB token id
 
   // ——— 金额（跨类型同名同义）———
-  netUsd: number | null; // large=名义额，consensus=总净买
-  avgPrice: number | null; // 成本基准：large=成交价，consensus=组级 USD 加权均价
-  walletCount: number | null; // large 恒 1（一笔成交=一个钱包）
+  netUsd: number | null; // large=名义额，consensus=总净买，order=事件那一刻的链累计
+  avgPrice: number | null; // 成本基准：large=成交价，consensus=组级 USD 加权均价，order=链均价
+  walletCount: number | null; // large、order 恒 1（一笔成交、一条链都是一个钱包）
   // ——— 谁买的（与 walletCount 同源，数字与列表不打架）———
   wallets: { wallet: string; netUsd: number; avgPrice: number }[] | null;
 
@@ -369,6 +375,7 @@ interface BusSignal {
 | `large`      | 单元素——一笔成交就是一个钱包，金额/价即该笔的名义额与成交价 |
 | `consensus`  | 全量参与钱包，**按净买降序**（顺序即信息，勿重排）          |
 | `discovery`  | `null`——没有仓位，地址在 `payload.address`                  |
+| `order`      | 单元素——这条链的钱包，金额/价是事件那一刻的链累计与链均价   |
 
 > `null` 而非 `[]`：空数组会把「不知道」谎报成「零个钱包」。2026-08-21 之前
 > 入账的 `consensus` 事件载荷里没有这份明细，同样为 `null`——与
@@ -381,6 +388,7 @@ interface BusSignal {
 | `large`      | 单笔大额成交（含白名单与非白名单） | `usd` 名义额 · `side` 买卖向（`"BUY"\|"SELL"\|null`）· `outcome` 方向 · `outcomeIndex` · `asset` · `price` 成交价 · `wallet` 钱包 · `slug`/`eventSlug`                                           |
 | `consensus`  | ≥N 个白名单钱包同向共识            | `outcome` 方向 · `outcomeIndex` · `asset` · `walletCount` 钱包数 · `totalNetUsd` 总净买 · `avgBuyPrice` 组级加权均价 · `wallets` 钱包明细（`wallet`/`netUsd`/`avgBuyPrice`）· `slug`/`eventSlug` |
 | `discovery`  | 新钱包通过准入进白名单池           | `address` 地址 · `score` 评分(0-100) · `source` 发现渠道                                                                                                                                         |
+| `order`      | 合单事件（拆单聚合，§25）          | 合单对象（§25）：`rootId` · `orderId` · `event` · `seq` · `at` · `mode` · `ruleVersion` · `wallet` · `side` · `market` · `chain` · `order` · `knownBefore` · `tier` · `flipOf`                   |
 
 > `payload.usd`（large）与 `payload.totalNetUsd`（consensus）是同一语义的两个
 > 历史名字，顶层的 `netUsd` 已统一；`payload.price`（large）与
@@ -420,6 +428,10 @@ interface BusSignal {
 - `large` **不等于聪明钱**：它是流水，不带判断；白名单身份不在 payload 里。
 - `discovery.source` 取值：`leaderboard` 全球榜 / `category:<分类>` 分类榜 /
   `discovered:echo|splitter|insider|early_winner` 四条发现渠道。
+- `order`（2026-12-04 起，§25）一个合单事件一行，`dedupKey` 是 `order:<rootId>:<event>:<seq>`，
+  `payload` 是合单对象。默认关，运营者打开后才有；门槛比的是事件那一刻的链累计（默认 $100,000）。
+  和 `large` 互相独立：两类都订的，同一次出手会同时收到逐笔事件和合单事件。延迟档的 key 按自己的
+  基准时刻看到（晚于基准时刻的事件不可见）。
 
 ---
 
@@ -689,7 +701,8 @@ interface StrategyFeed {
 由运营者代为登记你的端点：接收 URL + ≥16 字符 HMAC secret + 勾选的推送
 类型。规则：
 
-- 不勾 = 仅 ② 策略事件（历史默认）；① 各类型须显式勾选；
+- 不勾 = 仅 ② 策略事件（历史默认）；① 各类型须显式勾选：`large`、`consensus`、`discovery`，
+  以及合单事件 `order`（§25，要 `large` 范围）；
 - ① 类型可**按定义细分**订阅（如只订「巨额 ≥$500k」档），事件体不变、
   只是子集；
 - 勾选须在 key 订阅范围内，越界登记当场被拒；
@@ -1473,6 +1486,16 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-12-04** 新增**合单**（§25，拆单聚合）：同一个钱包在同一个市场的同一边拆成好几笔的成交合成一张
+  合单，加码、撤退、反手连成一条跟进链。一个合单事件只有一种形状（合单对象 `OrderEvent`），四条路径
+  逐字段相同：`bus[]` 新类型 `order`（默认关，门槛比链累计，§7）、webhook 可勾选 `order`（§10）、实时流
+  `kind=order` 发 `order` 事件（§24，`kind=all` 不含它，已有的连接收到的不变）、新端点
+  `GET /api/orders/{id}` 的 `events[]`。另一个新端点 `GET /api/orders` 列出合单现在的样子。不新增订阅
+  范围，一律按 `large` 放行；两个端点 `realtime` 专属、按 key 限流、零上游。`GET /api/signals` 的
+  `bus[]` 补上上界：延迟档的 key 不再看到晚于自己基准时刻的事件（§3 一直这么写，之前没做到）。
+  additive，既有字段的名字、类型和含义零变更，不升版本号；`event`、`mode`、`role`、`source`、
+  `kind`、`status` 是开放集。MCP server 加两个只读工具 `get_orders`、`get_order`（0.3.10）。
 
 - **2026-12-04** `GET /api/market-card/{cid}/replay` 加参数 `markers`（§19）：`order` 时大单和聪明钱的
   告警按合单归并，一张合单一个标记，每个标记多出 `fills`、`durationSec`、`orderId` 三项（引擎没记过、
@@ -3222,16 +3245,17 @@ interface WhaleBoard {
 2026-11-12 新增：首页「鲸鱼动作」那一栏的同一份数据（大单、共识、持仓变动、组合单、拆单过档、
 大赢家），用 Server-Sent Events 推给 `realtime` 档的 key，补在 webhook 旁边。服务端每 5 秒读一次
 本地表，有新的就推，**零上游**。不是信号：这里的大单和共识是首页那一栏的读数，没有事件 id、不进
-战绩；要签名、失败重试、按事件 id 去重的推送，用 webhook（§10）。
+战绩；要签名、失败重试、按事件 id 去重的推送，用 webhook（§10）。2026-12-04 起还能点名要合单事件
+（`kind=order`，见下面「合单事件」和 §25）。
 
-| 规则     | 说明                                                                                                                                                                                                                                       |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 鉴权     | API key（§2），**只认请求头**（`X-Feed-Token` 或 `Authorization: Bearer`），不认查询参数：key 不进地址栏、访问日志和浏览器历史。所以浏览器里原生的 `EventSource` 连不上（它带不了请求头），请从你的服务端连                                |
-| tier     | **`realtime` 专属**，延迟档 `403`：推的是此刻，没有「晚 30 分钟的流」                                                                                                                                                                      |
-| 范围     | 大单要 `large`、共识要 `consensus`，和 `bus[]`、webhook 同一道边界（§4）；另外四类是读物，不需要范围。不点名（`kind=all`）时没有范围的那两类不推，`hello.kinds` 写着实际推哪几类；点名要了没有范围的那一类回 `403`，`error` 写明缺哪个范围 |
-| 参数     | 认不出来回 `400`，不悄悄换成默认值：流一开就是一个小时，筛错了不容易发现                                                                                                                                                                   |
-| 连接     | 全站最多 50 条、每把 key 最多 2 条，超了回 `429` + `Retry-After: 60`；每条最长 60 分钟，到点发 `bye` 再关，带上 `Last-Event-ID` 重连就接上                                                                                                 |
-| 钱包读数 | 有钱包的每条带 `reading`（§18 同形）；共识是一批钱包，`reading` 是 `null`                                                                                                                                                                  |
+| 规则     | 说明                                                                                                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 鉴权     | API key（§2），**只认请求头**（`X-Feed-Token` 或 `Authorization: Bearer`），不认查询参数：key 不进地址栏、访问日志和浏览器历史。所以浏览器里原生的 `EventSource` 连不上（它带不了请求头），请从你的服务端连                                          |
+| tier     | **`realtime` 专属**，延迟档 `403`：推的是此刻，没有「晚 30 分钟的流」                                                                                                                                                                                |
+| 范围     | 大单和合单事件要 `large`、共识要 `consensus`，和 `bus[]`、webhook 同一道边界（§4）；另外四类是读物，不需要范围。不点名（`kind=all`）时没有范围的那几类不推，`hello.kinds` 写着实际推哪几类；点名要了没有范围的那一类回 `403`，`error` 写明缺哪个范围 |
+| 参数     | 认不出来回 `400`，不悄悄换成默认值：流一开就是一个小时，筛错了不容易发现                                                                                                                                                                             |
+| 连接     | 全站最多 50 条、每把 key 最多 2 条，超了回 `429` + `Retry-After: 60`；每条最长 60 分钟，到点发 `bye` 再关，带上 `Last-Event-ID` 重连就接上                                                                                                           |
+| 钱包读数 | 有钱包的每条带 `reading`（§18 同形）；共识是一批钱包，`reading` 是 `null`                                                                                                                                                                            |
 
 ```bash
 # -N：来一行显示一行，不攒
@@ -3241,12 +3265,12 @@ curl -N -H "x-feed-token: $WHALEWATCH_KEY" \
 
 ### `GET /api/stream`
 
-| 参数     | 取值                                                                      | 默认   | 说明                                                                  |
-| -------- | ------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------- |
-| `kind`   | `all`，或逗号隔开的几类：`trade` `consensus` `move` `combo` `accum` `win` | `all`  | 只推这几类                                                            |
-| `minUsd` | `2000`–`100000000`                                                        | `2000` | 金额不小于它（美元；每一类的金额是什么见下表）                        |
-| `cat`    | 一个品类名，或 `other`                                                    | 全部   | 只推这个品类的市场上的；不带、空的、`all` 是全部                      |
-| `since`  | unix 秒                                                                   | —      | 连上时先补这个时刻以后的，最多往回 1 小时；写成毫秒（在未来）回 `400` |
+| 参数     | 取值                                                                              | 默认   | 说明                                                                             |
+| -------- | --------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------- |
+| `kind`   | `all`，或逗号隔开的几类：`trade` `consensus` `move` `combo` `accum` `win` `order` | `all`  | 只推这几类；`all` 是前六类，合单事件 `order` 要点名                              |
+| `minUsd` | `2000`–`100000000`                                                                | `2000` | 金额不小于它（美元；每一类的金额是什么见下表；合单事件比的是事件那一刻的链累计） |
+| `cat`    | 一个品类名，或 `other`                                                            | 全部   | 只推这个品类的市场上的；不带、空的、`all` 是全部                                 |
+| `since`  | unix 秒                                                                           | —      | 连上时先补这个时刻以后的，最多往回 1 小时；写成毫秒（在未来）回 `400`            |
 
 - **品类**和首页、`/markets` 的筛选同一个写法，来自行情快照（近 24 小时成交前 1,000 的市场）。不在
   快照里的市场说不出是哪个品类，选了品类就不推；组合单跨好几个市场，选了品类也不推。`other` 是在快照
@@ -3254,7 +3278,7 @@ curl -N -H "x-feed-token: $WHALEWATCH_KEY" \
 - 错误都是 `{error}` JSON，连接没开起来：`400` 参数不对，`401` 没带 key 或 key 不对，`403` 延迟档或
   缺范围，`429` 连接满了，`500` 服务端读库失败。
 
-六类（`kind` 是开放集，认不得的跳过）：
+`item` 的六类（`kind` 是开放集，认不得的跳过；合单事件不是 `item`，见下面「合单事件」）：
 
 | `kind`      | 是什么                                                                                                                          | `ts`             | `usd`                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------- |
@@ -3285,7 +3309,7 @@ data: {"key":"trade:…","kind":"trade","ts":1794463211,"seenAt":1794463215,"usd
 
 - 连上先是 `retry: 5000`（断了 5 秒后重连）、一条 `hello`、补发的几条 `item`、一条 `status`，然后有
   新的就推。每帧的 `data` 是一行 JSON。
-- 只有 `item` 带 `id`：`Last-Event-ID` 总是指着你收到的最后一条。
+- 只有 `item` 和 `order` 带 `id`：`Last-Event-ID` 总是指着你收到的最后一条。
 - 15 秒没有别的东西就写一行 `: ping` 注释（标准客户端会忽略），每 60 秒一条 `status`。
 - `bye` 是服务端要关这条连接了：`reason` 是 `max_age`（满 60 分钟）或 `access_changed`（每 5 分钟
   重新核一次 key：吊销了、主人会员到期了、不再是 `realtime`、范围变了）。开放集。`access_changed`
@@ -3318,7 +3342,7 @@ interface StreamItem {
 interface StreamHello {
   run: string; // 服务端这一轮的编号（见续传）
   nowSec: number;
-  kinds: string[]; // 实际推哪几类：kind=all 时去掉了没有范围的
+  kinds: string[]; // 实际推哪几类：kind=all 时去掉了没有范围的；order 要点名才在里面
   minUsd: number; // 回显
   cat: string | null;
   backlog: {
@@ -3346,7 +3370,7 @@ interface StreamStatus {
   staleLoops: string[]; // 心跳过期的循环
   movesAt: number | null; // 持仓变动最近一次比过的快照时刻；null = 还没比过
   movesStale: boolean; // 持仓快照超过 3 小时没更新：这段时间的持仓变动还没有
-  lastItemAt: number | null; // 服务端这一轮最后一条的 seenAt（不分过滤条件）
+  lastItemAt: number | null; // 服务端这一轮最后一条 item 的 seenAt（不分过滤条件；合单事件不算）
 }
 
 interface StreamBye {
@@ -3354,6 +3378,25 @@ interface StreamBye {
   nowSec: number;
 }
 ```
+
+#### 合单事件（`order`）
+
+2026-12-04 起，`kind` 里点名 `order` 的连接还会收到 `order` 事件：`data` 是合单对象（§25），和 `bus[]`、
+webhook、`/api/orders/{id}` 的 `events[]` 里的同一个事件逐字段相同（推送开着时原地换掉的加码是例外，
+见 §25）。`kind=all` 不含它，已有的连接收到的东西不变。
+
+```text
+id: k3x9a0qz.421.1794463230
+event: order
+data: {"rootId":8123,"orderId":8131,"event":"add","seq":1,"at":1794463228,"mode":"live",…}
+```
+
+- 要 `large` 范围；`minUsd` 比的是事件那一刻的链累计（`chain.usd`），`cat` 比的是这个市场的品类。
+- 服务端每 5 秒按事件的写入顺序往后读，五种事件（`open`、`add`、`exit`、`flip`、`final`，开放集）都推，
+  影子期的也推（`mode` 写明）。按 `rootId`、`event`、`seq` 去重。
+- 续传和 `item` 同一套：同一个 `id` 序列，断线带 `Last-Event-ID` 按序号接着补；服务端另外留最近 1 小时、
+  最多 3,000 条合单事件，不和 `item` 挤。
+- `status.lastItemAt` 只看 `item`，`backlog.items` 数的是补了几帧（`item` 和 `order` 都算）。
 
 一段时间没有 `item` 不等于坏了，看 `status`：`healthy` 是 `true`、`polledAt` 是新的，就是这段时间没有
 够你门槛的鲸鱼动作；`polledAt` 老了是服务端读库出错；`healthy` 是 `false` 是引擎停了，表里没有新东西。
@@ -3381,8 +3424,8 @@ interface StreamBye {
   重连就补上。
 - **中间有代理的**：确认它不攒包（响应头带了 `X-Accel-Buffering: no`，nginx 认这个），读超时不短于 60 秒
   （服务端至少每 15 秒写一行）。
-- 机读版（§1）里这条的 `200` 是 `text/event-stream`，`x-sse-events` 把四种事件分别指到 `StreamHello`、
-  `StreamItem`、`StreamStatus`、`StreamBye`。
+- 机读版（§1）里这条的 `200` 是 `text/event-stream`，`x-sse-events` 把五种事件分别指到 `StreamHello`、
+  `StreamItem`、`OrderEvent`、`StreamStatus`、`StreamBye`。
 
 Node 18 以上，不用装包：
 
@@ -3430,3 +3473,214 @@ for (;;) {
   await new Promise((r) => setTimeout(r, 5_000));
 }
 ```
+
+---
+
+## 25. 合单：事件与状态查询
+
+2026-12-04 新增（拆单聚合）：同一个钱包在同一个市场的同一边、几分钟里拆成好几笔的成交，本站合成一张
+**合单**；之后这个钱包在这一边的加码、撤退（买入之后卖出）和反手（转去买同一个市场的另一边），连成
+一条**跟进链**。逐笔的事件、字段和端点全部保留，大额成交仍然一笔一行；合单是新增的对象和事件。
+
+一个合单事件只有一种形状（合单对象，OpenAPI 里叫 `OrderEvent`），从四条路径送出去：
+
+| 路径     | 怎么拿                                                                               | 谁能用                                   |
+| -------- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
+| 拉取     | `GET /api/signals` 的 `bus[]`：`sourceType` 是 `order`，`payload` 就是合单对象（§7） | `large` 范围；延迟档按自己的基准时刻晚到 |
+| 推送     | webhook 勾选 `order`：事件体还是 `BusEventV1`，`bus.payload` 就是合单对象（§10）     | `realtime` + `large` 范围                |
+| 实时流   | `GET /api/stream?kind=order`：SSE 事件 `order`，`data` 就是合单对象（§24）           | `realtime` + `large` 范围                |
+| 状态查询 | `GET /api/orders/{id}` 的 `events[]`（下面两个端点）                                 | `realtime` + `large` 范围                |
+
+- **不新增订阅范围。** 合单和大额成交是同一类事实，有 `large` 范围的 key 直接能用；没有 `large` 的
+  key 哪条路径都看不到合单（点名要了回 `403`）。
+- **同一个事件，四处逐字段相同。** 四条路径读的是同一条事件记录。`rootId`、`event`、`seq` 三个合起来
+  是幂等键，`bus[]` 和 webhook 里的 `dedupKey` 就是 `order:<rootId>:<event>:<seq>`。投递至少一次，
+  按它去重。
+- **`bus[]` 和 webhook 默认没有。** 总线的 `order` 类型和其他类型一样，由运营者打开（§4 的状态表），
+  门槛比的是事件那一刻的链累计（默认 $100,000）；只看最近一小时，不回灌历史。实时流和状态查询不看
+  这个开关。两类都订的，同一次出手会同时收到逐笔的 `large` 和合单的 `order`。
+- **影子期的合单也在。** 合单推送（Telegram、Discord）打开之前引擎也在合，`mode` 是 `shadow`；
+  打开之后写下的是 `live`。全小单（没有一笔单独过门槛、合计才过的）的链也送，`order.smallOnly` 写明。
+- **一个例外。** 推送开着时，一条加码事件还没推出去、累计又涨过一档，它会原地换成新的累计，幂等键
+  不变，读者只收到一条。跟着换的是 `at`、`orderId`（记到这条链最新的那张合单上，`ruleVersion` 跟着
+  它读）、`chain`、`order` 和 `tier`；`knownBefore` 不变，还是读者在这条加码之前已知的累计。推送的
+  三条路径各自送第一次读到的那份，之后不再改：实时流几秒内就读到，`bus[]` 和 webhook 在下一次投影时
+  读（大约每 5 分钟一次），所以同一个幂等键在实时流和 `bus[]` 里可能各是一份。`/api/orders/{id}` 的
+  `events[]` 是最新的。
+
+### 合单对象
+
+```typescript
+interface OrderEvent {
+  rootId: number; // 这条链的根合单编号（开链那张）
+  orderId: number; // 引起这次事件的那张合单
+  event: string; // open / add / exit / flip / final —— 开放集，认不得的跳过
+  seq: number; // 同一条链上同一种事件的序号，从 0 数起
+  at: number; // 事件写下的时刻（unix 秒）
+  mode: string; // shadow = 只记录、没有推送；live = 推送开着 —— 开放集
+  ruleVersion: number | null; // 合单规则的版本，规则的含义变了就加一，可以按它分开统计
+  wallet: string | null; // 小写
+  side: string | null; // 这条链的方向：BUY / SELL。买入链上的卖出（exit）也写 BUY
+  market: {
+    conditionId: string | null;
+    title: string | null;
+    slug: string | null;
+    eventSlug: string | null;
+    outcome: string | null; // 买卖的那一边
+    outcomeIndex: number | null;
+    asset: string | null; // 那一边的代币 id
+  };
+  chain: {
+    // 这条链在事件那一刻的合计；usd、shares、vwap、orders、fills 只算同向的成交
+    usd: number | null;
+    shares: number | null;
+    vwap: number | null; // 均价，按份额加权
+    orders: number | null; // 同向合单几张（根合单算一张）
+    fills: number | null; // 同向成交几笔
+    exitUsd: number | null; // 买入链上卖出的累计金额
+    exitShares: number | null;
+    firstTs: number | null; // 同向合单里最早、最晚一笔成交的时刻
+    lastTs: number | null;
+  };
+  order: {
+    // 引起这次事件的那张合单在事件那一刻的样子
+    usd: number | null;
+    shares: number | null;
+    vwap: number | null;
+    fills: number | null;
+    firstTs: number | null;
+    lastTs: number | null;
+    role: string | null; // root 开链那张 / add 同向跟进 / exit 买入链上的卖出 —— 开放集
+    state: string | null; // open 还在合 / closed 已收单
+    smallOnly: boolean | null; // 全小单
+  };
+  knownBefore: number | null; // 加码：读者此前已知的链累计
+  tier: number | null; // 加码：链累计到了哪一档（这一档的门槛金额，美元）
+  flipOf: number | null; // 反手：原来那条链的 rootId
+}
+```
+
+| `event` | 什么时候                                                                                                                 | `orderId` 是   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| `open`  | 一条链的第一张合单过了门槛                                                                                               | 根合单         |
+| `add`   | 同向跟进让链累计比读者已知的多到值得再说一次：跨过下一档，或者翻倍且多出 $25,000；两次之间有最短间隔，压住的那次到点再发 | 这次跟进的那张 |
+| `exit`  | 买入链上，同一边卖出的份额到了买入份额的 50%（撤退）或 90%（清仓）；清仓之后这条链结束                                   | 卖出的那张     |
+| `flip`  | 有一条活跃的买入链时，同一个钱包转去买同一个市场的另一边：新开一条链，`flipOf` 指回原来那条                              | 新链的根合单   |
+| `final` | 一张合单收单（合并的时间窗关了），数字定稿                                                                               | 收单的那张     |
+
+- **档位**是 $25,000、$50,000、$100,000、$250,000、$500,000、$1,000,000，再往上每翻一倍一档；`tier` 是
+  加码那一刻链累计所在那一档的门槛，不到第一档是 `null`。2026-12-04 之前写下的加码事件没有这个数，也是
+  `null`。
+- **取不到的一律是 `null`**，不用 0 代替。2026-12-04 之前写下的事件没有记下事件那一刻的 `chain` 和
+  `order`，有的照给，缺的是 `null`，不按现在的库补算（现在的样子问 `/api/orders/{id}`）。
+- `knownBefore`、`tier` 只有 `add` 有值，`flipOf` 只有 `flip` 有值。
+
+### `GET /api/orders`
+
+合单列表，按触发时刻倒序：事件说的是刚发生了什么，这里是每张合单现在的样子。**零上游**，读本地表；
+`realtime` 专属、要 `large` 范围；每把 key 每分钟 60 次，超了 `429` + `Retry-After: 60`。
+
+| 参数          | 取值                  | 默认      | 说明                                                                     |
+| ------------- | --------------------- | --------- | ------------------------------------------------------------------------ |
+| `since`       | unix 秒               | 24 小时前 | 触发时刻的下限；最早往回 30 天，更早的截到 30 天（回显）。在未来回 `400` |
+| `minUsd`      | `0`–`100000000`       | `10000`   | 这条链此刻的同向累计不低于它（美元）                                     |
+| `wallet`      | `0x` + 40 位十六进制  | —         | 只看这个钱包                                                             |
+| `conditionId` | `0x` + 64 位十六进制  | —         | 只看这个市场                                                             |
+| `state`       | `open` `closed` `all` | `all`     | 还在合的、已收单的                                                       |
+| `limit`       | `1`–`200`             | `50`      | 一页几行                                                                 |
+| `cursor`      | 上一页的 `nextCursor` | —         | 原样带回来接着翻，连同第一页回显的 `since`；别拼它                       |
+
+- 参数认不出来一律回 `400`，不悄悄换成默认值（带了就要对，空字符串也算带了）。实际生效的参数在响应里
+  回显。
+- `minUsd` 比的是**链**的累计，所以一张小的加码单、撤退单会跟着它的链出现。
+- 触发时刻是引擎看到这张合单过门槛的时刻，同一秒的按编号倒序。翻页时把第一页回显的 `since` 和
+  `nextCursor` 一起带上，就不丢不重；不带 `since` 的话每一页各按自己的时刻算「24 小时前」，翻得慢了
+  窗口往后挪，最早那头的几张会翻不到。
+
+```jsonc
+{
+  "updatedAt": 1796262600,
+  "since": 1796176200, // 回显（截过的话是截过之后的）
+  "minUsd": 10000,
+  "wallet": null,
+  "conditionId": null,
+  "state": "all",
+  "limit": 50,
+  "cursor": null,
+  "orders": [
+    {
+      "id": 8131, // GET /api/orders/{id} 查它
+      "rootId": 8123,
+      "role": "add", // root / add / exit —— 开放集
+      "firedAt": 1796262572, // 触发时刻
+      "closedAt": null, // 还在合
+      "mode": "live",
+      "ruleVersion": 1,
+      "wallet": "0x1234…abcd",
+      "side": "BUY", // 链的方向
+      "market": { "conditionId": "0x…", "title": "Kings vs. Suns", "outcome": "Suns", … },
+      "chain": { "usd": 211140, "orders": 3, "fills": 4, "exitUsd": 0, … }, // 链现在的合计
+      "order": { "usd": 143640, "fills": 2, "role": "add", "state": "open", "smallOnly": false, … },
+      "flipOf": null
+    }
+  ],
+  "nextCursor": "1796262401.8127", // 没有下一页是 null
+  "rules": { "defaultSinceHours": 24, "maxBackDays": 30, "defaultMinUsd": 10000, "maxLimit": 200 },
+  "notice": "…"
+}
+```
+
+`market`、`chain`、`order` 和合单对象里的同名字段同一个形状，只是读的是现在：`chain` 是这条链此刻的
+合计（撤退之后 `exitUsd` 跟着涨），`order.state` 收单之后是 `closed`。
+
+### `GET /api/orders/{id}`
+
+一张合单现在的样子，外加它的成交明细、它所在那条链的全部事件和它的盘口读数。`id` 是 `/api/orders` 的
+`id`，或者合单事件里的 `rootId`、`orderId`。门和上面一样，每把 key 每分钟 120 次。`id` 不是正整数回
+`400`，没有这张合单回 `404`。
+
+```jsonc
+{
+  "updatedAt": 1796262600,
+  "order": { … }, // 和 /api/orders 的一行同形
+  "fills": [
+    {
+      "ts": 1796262568, // 成交时刻
+      "usd": 71820,
+      "shares": 94500,
+      "price": 0.76,
+      "tx": "0x…", // 读不到是 null
+      "taker": true, // 吃单；挂单成交只在点名补读时记下，不计入合计
+      "counted": true, // 计没计入这张合单的合计
+      "source": "feed" // feed 逐笔成交流 / reread 点名补读 —— 开放集
+    }
+  ],
+  "fillsTruncated": false,
+  "events": [ … ], // 这条链的全部事件（合单对象），按写下的先后
+  "quotes": [
+    {
+      "event": "add", // 为哪个事件读的，和 events[] 的 event、seq 对得上
+      "seq": 0,
+      "kind": "follow", // post 首发 / final 收单定稿 / follow 加码撤退清仓 / delayed 延迟出口定稿 —— 开放集
+      "status": "ok", // ok / timeout / error / pending / expired —— 开放集
+      "at": 1796262575,
+      "lastFillTs": 1796262568,
+      "vwap": 0.7568, // 拿来比的均价
+      "bestAsk": 0.78,
+      "bestBid": 0.77,
+      "ask100": 0.7805, // 按卖盘吃 $100 的均价
+      "retention": 0.874, // 回报保留率，只对买入有
+      "stale": false // 「已跑远」
+    }
+  ],
+  "rules": { "fillsKeepDays": 90, "maxFills": 1000 },
+  "notice": "…"
+}
+```
+
+- **成交明细只留 90 天。** 这张合单的第一笔过了 90 天，`fills` 是 `null`（明细可能已经清掉了一部分，
+  不给一份残缺的）；合单和链的合计、事件一直在。明细最多给 1,000 笔，按成交时刻从早到晚，多了
+  `fillsTruncated` 是 `true`。
+- `events[]` 是这条链的，不只是这张合单的：一条链上的几张合单查到的是同一份。反手开出的新链只有它自己的
+  事件，`flipOf` 指回原来那条。
+- `quotes[]` 是合单推送读盘口的记录，推送打开之前没有。读不到的价格是 `null`。

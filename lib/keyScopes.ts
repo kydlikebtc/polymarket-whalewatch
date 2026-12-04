@@ -53,6 +53,30 @@ export const PUSHABLE_TYPES: readonly string[] = PUSHABLE_SCOPES.map(
   (s) => s.type,
 );
 
+/**
+ * 不单开范围的事件类型 → 放行它的范围。合单事件(order,拆单聚合 S21)和大额成交是同一类
+ * 事实,有 large 范围的 key 直接能收:它不进 PUSHABLE_SCOPES —— 那份同时是 key 的范围和自助
+ * 开 key 的范围,加进去就成了一个新范围。
+ */
+export const EVENT_SCOPE: Readonly<Record<string, string>> = { order: "large" };
+
+/** 某个事件类型要 key 的哪个范围(多数类型就是它自己)。 */
+export const scopeForEvent = (type: string): string =>
+  EVENT_SCOPE[type] ?? type;
+
+/**
+ * webhook 端点可勾选的事件类型 = 可推送的范围 + 不单开范围的事件类型。顺序即 UI 展示顺序。
+ */
+export const WEBHOOK_TYPE_SCOPES: readonly ScopeMeta[] = [
+  ...PUSHABLE_SCOPES,
+  { type: "order", label: "① 🧩 合单事件" },
+];
+
+export const WEBHOOK_TYPES: readonly string[] = WEBHOOK_TYPE_SCOPES.map(
+  (s) => s.type,
+);
+
 /** 展示名;未知类型回落成裸 key(不该发生,但不值得为它抛错)。 */
 export const scopeLabel = (type: string): string =>
-  ALL_SCOPES.find((s) => s.type === type)?.label ?? type;
+  [...ALL_SCOPES, ...WEBHOOK_TYPE_SCOPES].find((s) => s.type === type)?.label ??
+  type;

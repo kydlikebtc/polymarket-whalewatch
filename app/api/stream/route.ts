@@ -16,12 +16,16 @@ export const dynamic = "force-dynamic";
 // 推给 realtime 档的 key,补在 webhook 旁边。零上游:服务端每 5 秒看一次本地表,有新的就推
 // (lib/whaleStream.ts)。
 //
-// 门:和 §18–§22 的读物一样 realtime 专属(gateContract,延迟档 403)。大单、共识两类和信号
-// 总线同一道范围边界(要 large、consensus);点名要了 key 没有范围的那一类回 403。
+// 合单事件(拆单聚合 S21,§25)是第七类 order:发 `order` 事件,data 是合单对象(和 bus[]、
+// webhook、/api/orders/{id} 的 events[] 同一个形状)。要点名(kind=order)才推,kind=all 不含它。
+//
+// 门:和 §18–§22 的读物一样 realtime 专属(gateContract,延迟档 403)。大单、共识、合单事件三类
+// 和信号总线同一道范围边界(要 large、consensus、large);点名要了 key 没有范围的那一类回 403。
 //
 // 参数(认不出来答 400,不悄悄换成默认值):
-//   kind    all,或者逗号隔开的几类(trade, consensus, move, combo, accum, win)。
-//   minUsd  金额不小于它(美元,2000 起)。
+//   kind    all,或者逗号隔开的几类(trade, consensus, move, combo, accum, win, order)。
+//           all 是前六类,不含 order。
+//   minUsd  金额不小于它(美元,2000 起;合单事件比的是事件那一刻的链累计)。
 //   cat     只推这个品类的市场上的;不带、空的、all 是全部。
 //   since   连上时先补这个时刻(unix 秒)以后的,最多往回 1 小时。
 // 断线重连带 Last-Event-ID 请求头(EventSource 会自己带),从断的地方接着补。

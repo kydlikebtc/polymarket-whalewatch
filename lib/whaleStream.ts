@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { getApiKeyAccessById } from "./apiKeys";
 import { lookupWallets } from "./bigWinners";
 import type {
+  OrderEvent,
   StreamBacklog,
   StreamBye,
   StreamHello,
@@ -12,7 +13,13 @@ import { toStreamItem } from "./contractViews";
 import { openDb, type DB } from "./db";
 import { evaluateHealth } from "./health";
 import { getEngineStart, getHeartbeats } from "./heartbeat";
-import type { FeedKind } from "./overviewRules";
+import {
+  ORDER_EVENT_COLUMNS,
+  orderEventKey,
+  orderObjects,
+  type OrderEventRow,
+  type OrderObject,
+} from "./orders/object";
 import {
   formatEventId,
   parseEventId,
@@ -32,6 +39,7 @@ import {
   STREAM_MAX_CONNECTIONS,
   STREAM_MAX_PER_KEY,
   STREAM_NOTICE,
+  STREAM_ORDER_BUFFER_MAX,
   STREAM_PING_SEC,
   STREAM_POLL_SEC,
   STREAM_RECHECK_SEC,
@@ -40,6 +48,7 @@ import {
   STREAM_STATUS_SEC,
   streamMatches,
   type StreamByeReason,
+  type StreamKind,
   type StreamMatchable,
 } from "./streamRules";
 import { readWhaleFeed, type FeedItem } from "./whaleFeed";
@@ -51,6 +60,13 @@ import { readWhaleFeed, type FeedItem } from "./whaleFeed";
 // (readWhaleFeed,往回 10 分钟,全部六类),每分钟再单读一次持仓变动(往回 3 小时:它的时刻
 // 是快照的时刻,入库晚;清仓要等下一次快照确认)。按 key 比,没见过的就是新的,按时刻从早到晚
 // 编上序号,推给过滤条件对得上的每一条连接。一条只读一次库、只编一次码,连接再多也一样。
+//
+// 合单事件(拆单聚合 S21,kind=order):每一轮再按 order_events.id 往后读新写下的事件,发
+// `order` 事件,data 是合单对象(lib/orders/object.ts)。它们和 item 用同一套序号、同一个缓存
+// 和同一套续传,只在缓存里另算条数(STREAM_ORDER_BUFFER_MAX),不挤掉 item。开的时候把最近
+// 1 小时的合单事件补进缓存、记下读到的最大编号,之后只推编号比它大的。按编号读,不按时刻:
+// 推送开着时一条还没推出去的加码会被原地换成更新的累计(编号不变、时刻往后挪),流里只推
+// 第一次读到的那一份,不重复推。
 //
 // 读的全是本地表,零上游。这里不写任何表。
 //
@@ -85,7 +101,7 @@ export interface StreamOpen {
   keyId: number | null;
   /** 连上时这把 key 的订阅范围;重新核的时候范围变了就断开。 */
   busTypes: string[] | null;
-  kinds: FeedKind[];
+  kinds: StreamKind[];
   minUsd: number;
   cat: string | null;
   since: number | null;
@@ -110,6 +126,11 @@ interface Entry {
   match: StreamMatchable;
   frame: Uint8Array;
 }
+
+/** 一轮里新读到的东西:鲸鱼动作那六类的一条,或者一个合单事件。 */
+type Source =
+  | { ts: number; key: string; item: FeedItem; order?: undefined }
+  | { ts: number; key: string; order: OrderObject; item?: undefined };
 
 interface Sub {
   id: number;
@@ -162,6 +183,8 @@ export class WhaleStreamHub {
   private coveredFrom = 0;
   /** 见过的 key → 它的时刻(读的窗口滑过去了就忘掉)。 */
   private readonly seen = new Map<string, number>();
+  /** 合单事件读到了哪一个编号(order_events.id):下一轮只读比它大的。 */
+  private orderMark = 0;
   private readonly subs = new Set<Sub>();
   /**
    * 读得太慢被断开、但客户端那头的连接还没真关的。推送层不再往里写,可它的套接字还开着(路由
@@ -294,10 +317,12 @@ export class WhaleStreamHub {
         items = items.concat(this.readLate(db, now));
         this.lastLateAt = now;
       }
+      const orders = this.readNewOrders(db);
       this.polledAt = now;
       this.movesAt = fresh.movesAt;
       this.movesStale = fresh.movesStale;
-      const entries = this.makeEntries(db, items, now, true);
+      const entries = this.makeEntries(db, items, orders.objects, now, true);
+      this.orderMark = orders.mark;
       this.buffer.push(...entries);
       for (const e of entries) {
         for (const sub of this.subs) {
@@ -364,11 +389,19 @@ export class WhaleStreamHub {
         windowSec: STREAM_BUFFER_SEC,
       });
       const late = this.readLate(db, now);
+      const recentOrders = this.readRecentOrders(db, now);
       this.run = (this.deps.newRun ?? randomRun)();
       this.seq = 0;
       this.seen.clear();
       this.lastItemAt = null;
-      this.buffer = this.makeEntries(db, recent.items, now, false);
+      this.buffer = this.makeEntries(
+        db,
+        recent.items,
+        recentOrders.objects,
+        now,
+        false,
+      );
+      this.orderMark = recentOrders.mark;
       // 最近 1 小时以外、还没确认的清仓那些:记成见过,别等它们出现在读的窗口里当成新的推出去。
       for (const it of late) {
         if (!this.seen.has(it.key)) this.seen.set(it.key, it.ts);
@@ -376,6 +409,11 @@ export class WhaleStreamHub {
       const oldest = recent.items.at(-1);
       this.coveredFrom =
         recent.more && oldest ? oldest.ts + 1 : now - STREAM_BUFFER_SEC;
+      // 最近 1 小时的合单事件比缓存装得下的多:比留下的最早那一条还早的补不了。
+      const oldestOrder = recentOrders.objects[0];
+      if (recentOrders.more && oldestOrder) {
+        this.coveredFrom = Math.max(this.coveredFrom, oldestOrder.at + 1);
+      }
       this.lastLateAt = now;
       this.polledAt = now;
       this.movesAt = recent.movesAt;
@@ -386,6 +424,7 @@ export class WhaleStreamHub {
       this.run = null;
       this.buffer = [];
       this.seen.clear();
+      this.orderMark = 0;
       throw error;
     } finally {
       db.close();
@@ -418,18 +457,72 @@ export class WhaleStreamHub {
     }).items;
   }
 
-  /** 没见过的那些按时刻从早到晚编号、编码。live = 现在才看到的(seenAt 是此刻)。 */
+  /**
+   * 开的时候:最近 1 小时写下的合单事件(最多 STREAM_ORDER_BUFFER_MAX 条,留最新的),和此刻
+   * 读到的最大编号(之后只推比它大的)。
+   */
+  private readRecentOrders(
+    db: DB,
+    now: number,
+  ): { objects: OrderObject[]; mark: number; more: boolean } {
+    const mark = (
+      db
+        .prepare("SELECT COALESCE(MAX(id), 0) AS m FROM order_events")
+        .get() as {
+        m: number;
+      }
+    ).m;
+    const rows = (
+      db
+        .prepare(
+          `SELECT ${ORDER_EVENT_COLUMNS} FROM order_events
+            WHERE created_at >= ? AND id <= ?
+            ORDER BY id DESC LIMIT ?`,
+        )
+        .all(
+          now - STREAM_BUFFER_SEC,
+          mark,
+          STREAM_ORDER_BUFFER_MAX + 1,
+        ) as OrderEventRow[]
+    ).reverse();
+    const more = rows.length > STREAM_ORDER_BUFFER_MAX;
+    const kept = more ? rows.slice(1) : rows;
+    return { objects: orderObjects(db, kept), mark, more };
+  }
+
+  /** 每一轮:编号比上次读到的大的合单事件,按编号从小到大。一轮最多 STREAM_SCAN_LIMIT 条。 */
+  private readNewOrders(db: DB): { objects: OrderObject[]; mark: number } {
+    const rows = db
+      .prepare(
+        `SELECT ${ORDER_EVENT_COLUMNS} FROM order_events
+          WHERE id > ? ORDER BY id LIMIT ?`,
+      )
+      .all(this.orderMark, STREAM_SCAN_LIMIT) as OrderEventRow[];
+    return {
+      objects: orderObjects(db, rows),
+      mark: rows.at(-1)?.id ?? this.orderMark,
+    };
+  }
+
+  /**
+   * 没见过的那些按时刻从早到晚编号、编码。live = 现在才看到的(seenAt 是此刻)。合单事件按
+   * 编号读,读到的都是新的,时刻是入库的时刻(at)。
+   */
   private makeEntries(
     db: DB,
     items: FeedItem[],
+    orders: OrderObject[],
     now: number,
     live: boolean,
   ): Entry[] {
-    const fresh: FeedItem[] = [];
+    const fresh: Source[] = [];
     for (const it of items) {
       if (this.seen.has(it.key)) continue;
       this.seen.set(it.key, it.ts);
-      fresh.push(it);
+      fresh.push({ ts: it.ts, key: it.key, item: it });
+    }
+    for (const o of orders) {
+      fresh.push({ ts: o.at, key: orderEventKey(o), order: o });
     }
     if (fresh.length === 0) return [];
     fresh.sort(
@@ -437,24 +530,49 @@ export class WhaleStreamHub {
     );
     const cats = readCategories(
       db,
-      fresh.flatMap((i) => (i.conditionId ? [i.conditionId] : [])),
+      fresh.flatMap((s) => {
+        const c = s.item ? s.item.conditionId : s.order.market.conditionId;
+        return c ? [c] : [];
+      }),
     );
     const locals = lookupWallets(
       db,
-      fresh.flatMap((i) => (i.wallet ? [i.wallet] : [])),
+      fresh.flatMap((s) => (s.item?.wallet ? [s.item.wallet] : [])),
       now,
     );
-    const entries = fresh.map((it) => {
+    let lastItem: number | null = null;
+    const entries = fresh.map((s): Entry => {
       const seq = ++this.seq;
-      const seenAt = live ? now : Math.min(it.ts, now);
-      const inSnapshot = it.conditionId != null && cats.has(it.conditionId);
-      const category = inSnapshot ? (cats.get(it.conditionId!) ?? null) : null;
+      const seenAt = live ? now : Math.min(s.ts, now);
+      const id = formatEventId({ run: this.run!, seq, seenAt });
+      const conditionId = s.item
+        ? s.item.conditionId
+        : s.order.market.conditionId;
+      const inSnapshot = conditionId != null && cats.has(conditionId);
+      const category = inSnapshot ? (cats.get(conditionId!) ?? null) : null;
+      if (s.order) {
+        // 合单事件:data 就是合单对象;金额门槛比事件那一刻的链累计。
+        return {
+          seq,
+          seenAt,
+          match: {
+            kind: "order",
+            usd: s.order.chain.usd ?? 0,
+            category,
+            inSnapshot,
+          },
+          frame: encoder.encode(
+            sseFrame("order", s.order satisfies OrderEvent, id),
+          ),
+        };
+      }
+      const it = s.item;
+      lastItem = seenAt;
       const item = toStreamItem(it, {
         seenAt,
         category,
         local: it.wallet ? locals.get(it.wallet) : null,
       }) satisfies StreamItem;
-      const id = formatEventId({ run: this.run!, seq, seenAt });
       return {
         seq,
         seenAt,
@@ -462,7 +580,10 @@ export class WhaleStreamHub {
         frame: encoder.encode(sseFrame("item", item, id)),
       };
     });
-    this.lastItemAt = Math.max(this.lastItemAt ?? 0, entries.at(-1)!.seenAt);
+    // status 的 lastItemAt 只看 item(kind=all 的连接收到的 status 和以前一样)。
+    if (lastItem != null) {
+      this.lastItemAt = Math.max(this.lastItemAt ?? 0, lastItem);
+    }
     return entries;
   }
 
@@ -632,15 +753,25 @@ export class WhaleStreamHub {
     }
   }
 
-  /** 缓存只留最近 1 小时、最多 3,000 条;见过的 key 滑出读的窗口就忘掉。 */
+  /**
+   * 缓存只留最近 1 小时、item 最多 3,000 条(合单事件另算,最多 STREAM_ORDER_BUFFER_MAX 条);
+   * 见过的 key 滑出读的窗口就忘掉。只从最早的那头丢,缓存里的序号一直是连着的(续传靠它)。
+   */
   private prune(now: number): void {
     const ageCut = now - STREAM_BUFFER_SEC;
+    let orderCount = 0;
+    for (const e of this.buffer) if (e.match.kind === "order") orderCount++;
+    let itemCount = this.buffer.length - orderCount;
     let drop = 0;
-    while (
-      drop < this.buffer.length &&
-      (this.buffer.length - drop > STREAM_BUFFER_MAX ||
-        this.buffer[drop].seenAt < ageCut)
-    ) {
+    while (drop < this.buffer.length) {
+      const e = this.buffer[drop];
+      const isOrder = e.match.kind === "order";
+      const over = isOrder
+        ? orderCount > STREAM_ORDER_BUFFER_MAX
+        : itemCount > STREAM_BUFFER_MAX;
+      if (!over && e.seenAt >= ageCut) break;
+      if (isOrder) orderCount--;
+      else itemCount--;
       drop++;
     }
     if (drop > 0) {

@@ -6,8 +6,9 @@ export const authHeaders = (token: string): Record<string, string> =>
 // 事件类型 / key 范围的定义在 lib/keyScopes(零依赖,服务端与本页共用一份)。
 // 此前这里手抄了一份,新增 `market` 时立刻分叉:API 认得它而发 key 的 UI 里没有,
 // 范围存在却没人能授予。再导出是为了不改各组件的既有 import 路径。
+// SUBSCRIBABLE 是 webhook 端点可勾选的类型:可推送的范围,加上不单开范围的合单事件(order)。
 export {
-  PUSHABLE_SCOPES as SUBSCRIBABLE,
+  WEBHOOK_TYPE_SCOPES as SUBSCRIBABLE,
   ALL_SCOPES as KEY_SCOPES,
   scopeLabel,
 } from "../../lib/keyScopes";

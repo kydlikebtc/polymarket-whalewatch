@@ -36,14 +36,22 @@ export interface BusTypeStatus {
 export interface ApiDocsStatus {
   /** push_enabled=1 的档位,按 id 升序。空数组 = 当前没有任何档位对外发布。 */
   strategies: PublishedStrategy[];
-  /** 三个可订阅的总线类型各自的开关。 */
+  /** 可订阅的总线类型各自的开关。 */
   busTypes: BusTypeStatus[];
   /** 最近一次存证 digest 的 UTC 日期;null = 尚未生成过。 */
   digestDay: string | null;
 }
 
-/** 只有这三类可被 key 订阅(其余 BUS_TYPES 尚未落库,不出现在对外文档里)。 */
-const SUBSCRIBABLE_BUS: BusSourceType[] = ["large", "consensus", "discovery"];
+/**
+ * 只有这几类可被 key 订阅(其余 BUS_TYPES 尚未落库,不出现在对外文档里)。合单事件 order
+ * (拆单聚合 S21)不单开范围,有 large 范围的 key 就能收。
+ */
+const SUBSCRIBABLE_BUS: BusSourceType[] = [
+  "large",
+  "consensus",
+  "discovery",
+  "order",
+];
 
 export function buildApiDocsStatus(db: DB): ApiDocsStatus {
   const rows = db

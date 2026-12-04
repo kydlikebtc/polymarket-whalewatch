@@ -8,7 +8,12 @@ import { generateSchemas, type JsonSchema } from "./schemaGen";
 
 export const ENTRY = "lib/contractResponses.ts";
 /** JSDoc 写给订阅方看的文件:只有这里的注释进 description(schemaGen describeFrom)。 */
-export const DESCRIBED = [ENTRY, "lib/contractViews.ts", "lib/dataApi.ts"];
+export const DESCRIBED = [
+  ENTRY,
+  "lib/contractViews.ts",
+  "lib/dataApi.ts",
+  "lib/orders/object.ts",
+];
 export const GENERATED = "lib/openapi/schemas.generated.json";
 export const API_DOC = "docs/api-access.md";
 

@@ -2,6 +2,7 @@
 // 不了 "node:" scheme,裸内置名在 webpack 与 turbopack 都工作。
 import { createHash, randomBytes } from "crypto";
 import type { DB } from "./db";
+import { scopeForEvent } from "./keyScopes";
 import { ensureDevUser, getUser, type Plan } from "./users";
 import { effectiveTierFor, entitlementFor } from "./planEntitlements";
 
@@ -181,12 +182,24 @@ export function keyAllows(
   return listAllows(scopes, scope);
 }
 
-/** 这个 webhook 端点是否推送某个事件类型(域见 PUSHABLE_TYPES)。 */
+/**
+ * 这把 key 的范围是否放行某个**事件类型**(域见 WEBHOOK_TYPES)。不单开范围的类型按放行
+ * 它的那个范围判:合单事件 order 按 large(lib/keyScopes.ts 的 EVENT_SCOPE)。bus[]、
+ * webhook、信号名录和端点登记的范围核对都走这里,一处口径。
+ */
+export function keyAllowsEvent(
+  scopes: string[] | null | undefined,
+  type: string,
+): boolean {
+  return listAllows(scopes, scopeForEvent(type));
+}
+
+/** 这个 webhook 端点是否推送某个事件类型(域见 WEBHOOK_TYPES)。 */
 export function endpointPushes(
   types: string[] | null | undefined,
   type: string,
 ): boolean {
-  return listAllows(types, type);
+  return listAllows(types, scopeForEvent(type));
 }
 
 /** 吊销(软删,revoked_at 时间戳即审计)。已吊销/未知 id 返回 false。 */

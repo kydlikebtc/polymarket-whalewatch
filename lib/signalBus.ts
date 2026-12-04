@@ -14,12 +14,19 @@ import type { DB } from "./db";
 import { categoriesFor } from "./eventCategory";
 import { listBusDefs, projectionFloor } from "./busDefs";
 import { readGamePhases } from "./gamePhaseRead";
+import {
+  ORDER_EVENT_COLUMNS,
+  orderEventKey,
+  orderObjects,
+  type OrderEventRow,
+} from "./orders/object";
 import { notionalUsd } from "./trades";
 
 export type BusSourceType =
   | "large"
   | "consensus"
   | "discovery"
+  | "order"
   | "disagreement"
   | "accumulation"
   | "pregame"
@@ -58,6 +65,13 @@ export const BUS_TYPES: BusTypeMeta[] = [
     threshold: { key: "minScore", label: "最低评分", unit: "分" },
   },
   {
+    type: "order",
+    label: "🧩 合单事件",
+    hint: "一个钱包在一个结果上的一次出手(拆单合成的一张单)从开链、加码、撤退、反手到收单,一个事件一条,载荷是合单对象。门槛比的是事件那一刻的链累计;和 Telegram 的合单推送开关互相独立",
+    available: true,
+    threshold: { key: "minUsd", label: "链累计不低于", unit: "USD" },
+  },
+  {
     type: "disagreement",
     label: "⚖️ 聪明钱分歧",
     hint: "对立结果上都有聪明钱。当前为页面级实时计算,尚未落库(待接入)",
@@ -94,6 +108,7 @@ export const DEFAULT_BUS_SETTINGS: BusSettings = {
   large: { enabled: false, minUsd: 100_000 },
   consensus: { enabled: false, minWallets: 2 },
   discovery: { enabled: false, minScore: 60 },
+  order: { enabled: false, minUsd: 100_000 },
   disagreement: { enabled: false },
   accumulation: { enabled: false },
   pregame: { enabled: false },
@@ -272,11 +287,13 @@ export function getBusSignals(
   const rows = (
     db
       .prepare(
+        // 上界 nowSec:延迟档按 now − 延迟构建,晚于这个基准的事件不可见(docs/api-access.md
+        // §3)。2026-12-04(拆单聚合 S21)之前没有这道上界,延迟档能看到基准之后入账的行。
         `SELECT id, source_type, dedup_key, condition_id, title, payload, emitted_at
-           FROM bus_signals WHERE emitted_at >= ?
+           FROM bus_signals WHERE emitted_at >= ? AND emitted_at <= ?
           ORDER BY emitted_at DESC LIMIT ?`,
       )
-      .all(opts.nowSec - windowSec, opts.limit ?? 200) as {
+      .all(opts.nowSec - windowSec, opts.nowSec, opts.limit ?? 200) as {
       id: number;
       source_type: string;
       dedup_key: string;
@@ -292,7 +309,7 @@ export function getBusSignals(
     } catch {
       // 坏载荷不该让整个 feed 崩,留空对象并保留其余字段。
     }
-    return { row: r, payload };
+    return { row: r, payload, fields: busFieldsOf(r.source_type, payload) };
   });
 
   // 分类要按 eventSlug 批量补 —— 一次 IN 查询,不是每行点查一次。
@@ -300,62 +317,124 @@ export function getBusSignals(
   // 可能给出不同分类,那种不一致最难被发现。
   const cats = categoriesFor(
     db,
-    rows.map(({ payload }) => str(payload.eventSlug)),
+    rows.map(({ fields }) => fields.eventSlug),
   );
   // 体育相位同一份分类,按事件时刻 emittedAt 判;只读本地 market_meta。
   const phases = readGamePhases(
     db,
-    rows.map(({ row, payload }) => ({
+    rows.map(({ row, fields }) => ({
       conditionId: row.condition_id,
-      eventSlug: str(payload.eventSlug),
+      eventSlug: fields.eventSlug,
       ts: row.emitted_at,
     })),
     { cats },
   );
 
-  return rows.map(({ row: r, payload }, i) => {
-    const eventSlug = str(payload.eventSlug);
-    const cat = (eventSlug ? cats[eventSlug] : null) ?? {
+  return rows.map(({ row: r, payload, fields }, i) => {
+    const cat = (fields.eventSlug ? cats[fields.eventSlug] : null) ?? {
       category: null,
       subcategory: null,
     };
-    // 归一命名:large 写 usd、consensus 写 totalNetUsd,同一个语义两个名字
-    // 逼着消费方先 switch(sourceType) 才知道读哪个键。
-    const netUsd = num(payload.usd) ?? num(payload.totalNetUsd);
-    // 同一个「成本基准」也是两个历史名:large 写 price(单笔成交价)、consensus
-    // 写 avgBuyPrice(组级 USD 加权均价)。此前只认前者 → consensus 的 avgPrice
-    // 恒为 null,而 active[] 的 foldConsensus 一直有值(lib/signalFeed.ts):
-    // 「一套解析器吃两个 feed」在这一格上是断的。
-    //
-    // 不让消费方自己从 wallets[] 重算:源侧那个数是 USD 加权(按份额),不是算术
-    // 平均,重算极易分叉 —— 而 avgPrice 正是追高闸门的分母(docs/signals-api.md),
-    // 分叉直接变成跟单决策的偏差。
-    const avgPrice = num(payload.price) ?? num(payload.avgBuyPrice);
     return {
       id: r.id,
       sourceType: r.source_type,
       dedupKey: r.dedup_key,
       conditionId: r.condition_id,
       title: r.title,
-      slug: str(payload.slug),
-      eventSlug,
+      slug: fields.slug,
+      eventSlug: fields.eventSlug,
       category: cat.category,
       subcategory: cat.subcategory,
-      outcome: str(payload.outcome),
-      outcomeIndex: num(payload.outcomeIndex),
-      asset: str(payload.asset),
-      netUsd,
-      avgPrice,
-      // 一笔成交就是一个钱包 —— 给 1 而不是 null,消费方不必为 large 写特例。
-      walletCount:
-        num(payload.walletCount) ?? (r.source_type === "large" ? 1 : null),
-      wallets: walletsOf(r.source_type, payload, netUsd, avgPrice),
+      outcome: fields.outcome,
+      outcomeIndex: fields.outcomeIndex,
+      asset: fields.asset,
+      netUsd: fields.netUsd,
+      avgPrice: fields.avgPrice,
+      walletCount: fields.walletCount,
+      wallets: fields.wallets,
       payload,
       emittedAt: r.emitted_at,
       gamePhase: phases[i]?.phase ?? null,
       gameStartTs: phases[i]?.startTs ?? null,
     };
   });
+}
+
+const rec = (v: unknown): Record<string, unknown> | null =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+
+/** bus[] 单条里从载荷归一出来的那些字段。 */
+type BusFields = Pick<
+  BusSignalRow,
+  | "slug"
+  | "eventSlug"
+  | "outcome"
+  | "outcomeIndex"
+  | "asset"
+  | "netUsd"
+  | "avgPrice"
+  | "walletCount"
+  | "wallets"
+>;
+
+/**
+ * 从载荷归一出顶层字段。合单事件(order,拆单聚合 S21)的载荷是合单对象(lib/orders/object.ts):
+ * 市场字段在 market 里,金额和均价是事件那一刻的链累计和链均价(chain),一个钱包;其余类型的
+ * 载荷是平的。
+ */
+function busFieldsOf(
+  sourceType: string,
+  payload: Record<string, unknown>,
+): BusFields {
+  if (sourceType === "order") {
+    const m = rec(payload.market) ?? {};
+    const c = rec(payload.chain) ?? {};
+    const netUsd = num(c.usd);
+    const avgPrice = num(c.vwap);
+    const wallet = str(payload.wallet);
+    return {
+      slug: str(m.slug),
+      eventSlug: str(m.eventSlug),
+      outcome: str(m.outcome),
+      outcomeIndex: num(m.outcomeIndex),
+      asset: str(m.asset),
+      netUsd,
+      avgPrice,
+      walletCount: 1,
+      // 取不到金额或均价就不合成明细:0 会被当成真实读数。
+      wallets:
+        wallet && netUsd != null && avgPrice != null
+          ? [{ wallet, netUsd, avgPrice }]
+          : null,
+    };
+  }
+  // 归一命名:large 写 usd、consensus 写 totalNetUsd,同一个语义两个名字
+  // 逼着消费方先 switch(sourceType) 才知道读哪个键。
+  const netUsd = num(payload.usd) ?? num(payload.totalNetUsd);
+  // 同一个「成本基准」也是两个历史名:large 写 price(单笔成交价)、consensus
+  // 写 avgBuyPrice(组级 USD 加权均价)。此前只认前者 → consensus 的 avgPrice
+  // 恒为 null,而 active[] 的 foldConsensus 一直有值(lib/signalFeed.ts):
+  // 「一套解析器吃两个 feed」在这一格上是断的。
+  //
+  // 不让消费方自己从 wallets[] 重算:源侧那个数是 USD 加权(按份额),不是算术
+  // 平均,重算极易分叉 —— 而 avgPrice 正是追高闸门的分母(docs/signals-api.md),
+  // 分叉直接变成跟单决策的偏差。
+  const avgPrice = num(payload.price) ?? num(payload.avgBuyPrice);
+  return {
+    slug: str(payload.slug),
+    eventSlug: str(payload.eventSlug),
+    outcome: str(payload.outcome),
+    outcomeIndex: num(payload.outcomeIndex),
+    asset: str(payload.asset),
+    netUsd,
+    avgPrice,
+    // 一笔成交就是一个钱包 —— 给 1 而不是 null,消费方不必为 large 写特例。
+    walletCount:
+      num(payload.walletCount) ?? (sourceType === "large" ? 1 : null),
+    wallets: walletsOf(sourceType, payload, netUsd, avgPrice),
+  };
 }
 
 /**
@@ -396,6 +475,7 @@ export function projectBusSignals(
   const largeFloor = projectionFloor(defs, "large");
   const consensusFloor = projectionFloor(defs, "consensus");
   const discoveryFloor = projectionFloor(defs, "discovery");
+  const orderFloor = projectionFloor(defs, "order");
   const since = nowSec - PROJECT_WINDOW_SEC;
   const byType: Record<string, number> = {};
   let written = 0;
@@ -536,6 +616,29 @@ export function projectBusSignals(
         null,
         { address: r.address, score: r.score, source: r.source },
         r.updated_at,
+      );
+    }
+  }
+
+  // ---- 合单事件(拆单聚合 S21):order_events 一个事件一行,载荷就是合单对象 ----
+  // 门槛比事件那一刻的链累计(事件行的 usd 列,也就是对象的 chain.usd)。影子和正式都进,
+  // 全小单的链也进;和 Telegram 的合单推送开关互相独立。去重键是对外的幂等键。
+  if (orderFloor != null) {
+    const rows = db
+      .prepare(
+        `SELECT ${ORDER_EVENT_COLUMNS} FROM order_events
+          WHERE created_at >= ? AND created_at <= ? AND usd >= ?
+          ORDER BY id`,
+      )
+      .all(since, nowSec, orderFloor) as OrderEventRow[];
+    for (const o of orderObjects(db, rows)) {
+      emit(
+        "order",
+        orderEventKey(o),
+        o.market.conditionId,
+        o.market.title,
+        o,
+        o.at,
       );
     }
   }

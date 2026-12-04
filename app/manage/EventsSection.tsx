@@ -50,6 +50,7 @@ interface EventLedgerRow {
 
 interface RoutingState {
   alertPush: boolean;
+  orderPush?: boolean;
   xKinds: Record<string, boolean>;
   tgTargetKinds: Record<string, number>;
   webhookTypes: Record<string, number>;
@@ -109,6 +110,22 @@ function pipeCells(
       {
         pipe: "webhook",
         state: `总线${on(busOn)} · 端点 ${wh("discovery")}`,
+        owner: "本区开关 + 🅑 端点勾选",
+      },
+      { pipe: "API bus[]", state: on(busOn), owner: "本区开关" },
+    ];
+  }
+  if (type === "order") {
+    // 合单事件(拆单聚合 S21):本区开关只管总线和 webhook,Telegram 的合单推送另有开关。
+    return [
+      {
+        pipe: "TG 合单推送",
+        state: on(r.orderPush === true),
+        owner: "合单引擎的推送开关(与本区互相独立)",
+      },
+      {
+        pipe: "webhook",
+        state: `总线${on(busOn)} · 端点 ${wh("order")}`,
         owner: "本区开关 + 🅑 端点勾选",
       },
       { pipe: "API bus[]", state: on(busOn), owner: "本区开关" },

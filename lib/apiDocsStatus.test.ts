@@ -53,7 +53,7 @@ describe("buildApiDocsStatus", () => {
     }
   });
 
-  it("总线三类默认全关", () => {
+  it("总线四类默认全关(合单事件 order 是第四类,拆单聚合 S21)", () => {
     const db = freshDb();
     try {
       const s = buildApiDocsStatus(db);
@@ -61,6 +61,7 @@ describe("buildApiDocsStatus", () => {
         "large",
         "consensus",
         "discovery",
+        "order",
       ]);
       expect(s.busTypes.every((b) => !b.enabled)).toBe(true);
     } finally {

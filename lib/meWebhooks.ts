@@ -1,5 +1,5 @@
 import type { DB } from "./db";
-import { parseBusTypes, keyAllows } from "./apiKeys";
+import { parseBusTypes, keyAllowsEvent } from "./apiKeys";
 
 // 「我的 webhook 端点」的归属层(2026-09-15)。
 //
@@ -127,5 +127,6 @@ export function scopeConflict(
   keyScopes: string[] | null,
   requested: string[] | null | undefined,
 ): string[] {
-  return (requested ?? []).filter((t) => !keyAllows(keyScopes, t));
+  // 合单事件(order)不单开范围:key 有 large 范围就能勾(lib/keyScopes.ts 的 EVENT_SCOPE)。
+  return (requested ?? []).filter((t) => !keyAllowsEvent(keyScopes, t));
 }

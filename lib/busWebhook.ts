@@ -40,8 +40,16 @@ export const BUS_WEBHOOK_MAX_AGE_SEC = 3600;
 /** 每端点每轮投递上限;超出顺延下轮(30s)。 */
 export const BUS_MAX_SENDS_PER_CYCLE = 10;
 
-/** 端点可勾选的 bus 类型(strategy 走既有策略投递,不在此列)。 */
-export const BUS_WEBHOOK_TYPES = ["large", "consensus", "discovery"] as const;
+/**
+ * 端点可勾选的 bus 类型(strategy 走既有策略投递,不在此列)。order 是合单事件(拆单聚合
+ * S21):不单开范围,key 有 large 范围就能订(lib/keyScopes.ts 的 EVENT_SCOPE)。
+ */
+export const BUS_WEBHOOK_TYPES = [
+  "large",
+  "consensus",
+  "discovery",
+  "order",
+] as const;
 
 export const BusEventV1Schema = z.object({
   v: z.literal(1),
