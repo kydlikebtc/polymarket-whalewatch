@@ -55,6 +55,7 @@ import {
   markRadius,
   orderMarkLine,
   orderMarkLower,
+  orderMarksNote,
 } from "./orderMarks";
 import { MARKER_COLOR, MARKER_FALLBACK, MARKER_RADIUS } from "./replayMarks";
 
@@ -71,8 +72,9 @@ import { MARKER_COLOR, MARKER_FALLBACK, MARKER_RADIUS } from "./replayMarks";
 //     曲线下面那两条窄带同一份读数(lib/replayOverlay.ts),这段时间没有就不画这一格。
 // 蜡烛上叠本站告警和拆单累计过档(颜色、半径和价格曲线那边一样,./replayMarks),UMA 结算
 // 进度变化是一条竖虚线。大单和聪明钱默认按合单画(拆单聚合 S19):一张合单一个点,大小按合计,
-// 多笔的提示框里多一句笔数、均价和时长(./orderMarks);开关在 01 段顶上,和价格曲线共用。5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛
-// 不到 4 像素时只画最近的几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
+// 多笔的提示框里多一句笔数、均价和时长(./orderMarks);开关在 01 段顶上,和价格曲线共用。
+// 5 分钟 / 1 小时 / 1 天是这一块自己的状态,不进地址栏。窄屏一根蜡烛不到 4 像素时只画最近的
+// 几根。图模型在 ./klineView.ts(有测试)。只是展示,不进信号与战绩。
 
 const REFRESH_MS = 5 * 60_000;
 /** 价格差不到 0.5¢ 算持平(全站同一个死区)。 */
@@ -787,16 +789,7 @@ export function KlineView({
         ) : null}
         {orderSized && rule ? (
           <>
-            <div>
-              {t(
-                "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。",
-              )}
-              {m.marks.some(orderMarkLower)
-                ? ` ${t(
-                    "引擎还没收单的成交（引擎上线之前、关着的时段、最新几笔）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。",
-                  )}`
-                : ""}
-            </div>
+            <div>{orderMarksNote(t, m.marks.some(orderMarkLower))}</div>
             {/* 口径标签单独一行(和鲸鱼动态按订单时一样),间隔读合单引擎的配置。 */}
             <div>{orderRuleLabel(rule.gapSec, t)}</div>
           </>

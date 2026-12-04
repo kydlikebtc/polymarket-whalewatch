@@ -43,6 +43,21 @@ export function orderMarkLower(m: ReplayMarker): boolean {
   return m.fills != null && m.fills > 1 && m.orderId == null;
 }
 
+/**
+ * 说明条里按合单画的那一段（K 线和价格曲线共用）。lower：图上有现切的多笔组，多一句「≥」的来由。
+ * 提醒行和合单表是同一轮写的（lib/orders/alertRound.ts：逐笔规则跑完，引擎紧接着用同一批成交跑），
+ * 所以现切的只有引擎上线之前、关着或出错的时段，和成交页、鲸鱼动态的说法一致。
+ */
+export function orderMarksNote(t: TFn, lower: boolean): string {
+  const head = t(
+    "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。",
+  );
+  if (!lower) return head;
+  return `${head} ${t(
+    "引擎没记过的成交（引擎上线之前、关着或出错的时段）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。",
+  )}`;
+}
+
 /** 按合单画时，大额和聪明钱标记的半径：$10K 及以下 4，金额每翻十倍大 2（$100K 是 6，$1M 是 8），最大 9。 */
 export function orderMarkRadius(usd: number): number {
   if (!(usd > 10_000)) return 4;

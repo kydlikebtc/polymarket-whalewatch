@@ -30,6 +30,7 @@ import {
   markRadius,
   orderMarkLine,
   orderMarkLower,
+  orderMarksNote,
 } from "./orderMarks";
 import { MARKER_COLOR, MARKER_FALLBACK, MarkerKey } from "./replayMarks";
 import { OiTrendSection } from "./OiTrendSection";
@@ -1491,14 +1492,7 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                 ) && (
                   <>
                     <div>
-                      {t(
-                        "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。",
-                      )}
-                      {d.markers.some(orderMarkLower)
-                        ? ` ${t(
-                            "引擎还没收单的成交（引擎上线之前、关着的时段、最新几笔）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。",
-                          )}`
-                        : ""}
+                      {orderMarksNote(t, d.markers.some(orderMarkLower))}
                     </div>
                     {/* 口径标签单独一行(和鲸鱼动态按订单时一样),间隔读合单引擎的配置。 */}
                     <div>{orderRuleLabel(d.orderRule.gapSec, t)}</div>

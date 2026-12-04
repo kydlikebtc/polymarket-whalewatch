@@ -9,6 +9,7 @@ import {
   orderMarkLine,
   orderMarkLower,
   orderMarkRadius,
+  orderMarksNote,
 } from "./orderMarks";
 import { MARKER_RADIUS } from "./replayMarks";
 
@@ -129,6 +130,25 @@ describe("先画哪个", () => {
     const c = { ...base, ts: 3, type: "cohort", fills: null, orderId: null };
     const d = { ...base, ts: 4, usd: 9_000, fills: 1, orderId: null };
     expect(markDrawOrder([a, b, c, d]).map((m) => m.ts)).toEqual([2, 1, 3, 4]);
+  });
+});
+
+describe("说明条里按合单画的那一段（K 线和价格曲线共用）", () => {
+  const head =
+    "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。";
+
+  it("图上没有现切的组：只有读法那一句", () => {
+    expect(orderMarksNote(zh, false)).toBe(head);
+  });
+
+  it("有现切的组：多一句「≥」的来由，说的是引擎上线之前、关着或出错的时段（提醒行和合单表同一轮写，最新的成交不会落在现切里）", () => {
+    expect(orderMarksNote(zh, true)).toBe(
+      `${head} 引擎没记过的成交（引擎上线之前、关着或出错的时段）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。`,
+    );
+    expect(orderMarksNote(en, true)).toBe(
+      "Large-trade and smart-money marks are drawn by order: one dot per order, at the time of its first fill and at its average price, sized by its total; hovering a multi-fill order adds its fill count, average price and duration. Fills the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts, which only see fills above the threshold, so those totals carry a ≥.",
+    );
+    expect(orderMarksNote(zh, true)).not.toContain("最新");
   });
 });
 

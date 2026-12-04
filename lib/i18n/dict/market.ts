@@ -538,8 +538,8 @@ export const DICT_MARKET: Record<string, string> = {
     "Large trades, smart money: one dot per order, sized by total",
   "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。":
     "Large-trade and smart-money marks are drawn by order: one dot per order, at the time of its first fill and at its average price, sized by its total; hovering a multi-fill order adds its fill count, average price and duration.",
-  "引擎还没收单的成交（引擎上线之前、关着的时段、最新几笔）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。":
-    "Fills the order engine has not collected (before it went live, while it was off, the latest few) are grouped on the spot from this site's alerts, which only see fills above the threshold, so those totals carry a ≥.",
+  "引擎没记过的成交（引擎上线之前、关着或出错的时段）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。":
+    "Fills the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts, which only see fills above the threshold, so those totals carry a ≥.",
   "另有 {n} 个更早的标记，切到「全程」看":
     "{n} earlier marks: switch to All to see them",
   "标记只画了最近 {n} 个": "Only the latest {n} marks are drawn",
