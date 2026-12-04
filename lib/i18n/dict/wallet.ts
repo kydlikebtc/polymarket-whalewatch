@@ -363,4 +363,31 @@ export const DICT_WALLET: Record<string, string> = {
     "Order hit rate: the share of settled buy orders that won, one sample per order, pushes excluded; under {n} orders it reads small sample. It sits beside this site's alert record and is not part of it.",
   "只列最近的 {n} 行，汇总也只算这些。":
     "Only the latest {n} rows are listed, and the summary covers only those.",
+  // 三层战绩（拆单聚合 S23，P21）：表格和判词钱包页与 /record 共用，键只放这一个分片
+  样本单位: "Sample unit",
+  样本: "Samples",
+  市场同价位预期: "Expected at market price",
+  超额: "Excess",
+  判词: "Verdict",
+  逐笔: "Per fill",
+  "一笔提醒一个样本；推送里用的就是这个数":
+    "One sample per alerted fill; this is the number pushes use",
+  "一张合单一个样本，按合单的均价判":
+    "One sample per order, judged at the order's average price",
+  "一个钱包在一个市场上一个样本，取最早那张合单":
+    "One sample per wallet per market, taken from its earliest order",
+  还没有结算的样本: "No settled samples yet",
+  已超运气范围: "Beyond the range of luck",
+  仍在运气范围内: "Still within the range of luck",
+  "三层战绩这次没读到，刷新页面再试。":
+    "The three-layer record did not load this time; refresh the page to try again.",
+  "三层战绩 · 近 {d} 天": "Three-layer record · last {d} days",
+  "同一批提醒（本站对这个钱包的大额和聪明钱提醒，近 {d} 天，已结算的）按三种样本单位各打一次分：逐笔一笔一个，合单一张一个，市场一个市场一个。命中数旁边是按成交价算的市场同价位预期，超额超过 2 倍运气尺度才写「已超运气范围」。":
+    "The same alerts (this site's large and smart-money alerts on this wallet over the last {d} days, settled ones only) are scored once for each of three sample units: per fill counts each fill, per order counts each order, per market counts each market once. Next to the hits is what the market expected at the same prices, from the fill prices; only an excess above 2× the luck scale reads “Beyond the range of luck”.",
+  "合单、市场两层只在这里并排看，不进推送，也不改评分。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。":
+    "The order and market layers are shown side by side here only; they do not go into pushes and do not change the score. Alerts the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from the alerts, so only fills above the threshold are visible.",
+  "合单、市场两层只在这里并排看，不进推送，也不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。":
+    "The order and market layers are shown side by side here only, starting {date}; they do not go into pushes and do not change the score. Alerts the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from the alerts, so only fills above the threshold are visible.",
+  "它和出手记录里的合单命中率不是一个数：那里是近 90 天列出来的买入，命中率不按价格调整；这里是近 {d} 天、按成交价调整的战绩。":
+    "This is not the same number as the order hit rate under Entries: that one covers the buys listed over the last 90 days and is not adjusted for price; this is the record over the last {d} days, adjusted for the fill prices.",
 };

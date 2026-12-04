@@ -56,12 +56,13 @@ const SIGNIFICANCE_SD = 2;
 // large/smart carry the fill price directly; consensus carries the group's
 // usd-weighted average buy price under a different key (same "entry" the
 // validation loop measures against — see app/api/alerts). Verified present on
-// 100% of rows of all three types.
-const ENTRY_PRICE_SQL = `COALESCE(json_extract(a.payload, '$.price'), json_extract(a.payload, '$.avgBuyPrice'))`;
+// 100% of rows of all three types. Exported (拆单聚合 S23) so the order-layer
+// record (lib/orders/recordLayers.ts) reads price and side the same way.
+export const ENTRY_PRICE_SQL = `COALESCE(json_extract(a.payload, '$.price'), json_extract(a.payload, '$.avgBuyPrice'))`;
 
 // Consensus payloads carry no `side` — a consensus IS net buying, so the
 // absent key defaults to BUY rather than dropping the row.
-const SIDE_SQL = `COALESCE(json_extract(a.payload, '$.side'), 'BUY')`;
+export const SIDE_SQL = `COALESCE(json_extract(a.payload, '$.side'), 'BUY')`;
 
 // Escalation fold key. A consensus re-alerts as it escalates — the dedup_key
 // is `consensus:<cid>:<outcome>:<walletCount>` (consensus.ts), so a group going

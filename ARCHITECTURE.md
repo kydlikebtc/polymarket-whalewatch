@@ -1602,6 +1602,24 @@ same published, settled signals (`PUSHED_EXISTS`) and sums, per tier and per UTC
 paper P&L (`realized_pnl ÷ size_usd × $100`; rows missing either are counted in `skipped`), plus per UTC settlement
 month the `gradeRows` record (last 12 months). Tiers stay separate: nothing sums across them.
 
+`orders/recordLayers.ts` (2026-12-04, P21 of the split-order plan, S23) scores the large and smart alert rows of the
+last 30 days three ways for the three-layer record. The per-fill layer calls the existing functions unchanged
+(`walletSignalRecord` for the dossier, `typeSignalRecord('large' | 'smart')` for `/record`), so it is the number in
+pushes. The order layer is one sample per order: rows the order engine recorded (`order_fills.dedup_key`) take the
+order's `vwap` (sub-floor taker fills and reread fills in, maker fills out); the rest are deduplicated by dedup key
+(a fill alerted as both large and smart counts once) and grouped with `sessionize()` under the engine's rule, and a
+loose group within the gap and span of an engine order of the same wallet, asset and side joins it, at the combined
+dollars ÷ shares. Won or lost is judged again with `settleWon` against that average and the alert's settlement price;
+pushes leave the denominator. The market layer is the earliest graded order per wallet and market, the same principle
+as the consensus escalation fold. Rows are read from 30 days plus the longest order span back (the `created_at` index
+with `+a.type`, malformed payloads skipped by `json_valid`), and a sample counts when any of its rows is inside the 30
+days. Gate B (`loadGateB`, `/api/admin/orders/gate-b`) reads the days since `order_record_since` in `config` (written
+once by `openDb`, read first so a steady-state open writes nothing), the distinct markets among graded order samples,
+and the 20 wallets whose two layers' excess differs most, each explainable when every fill sample lands in a graded
+order sample with the same result. The dossier block and the `/record` panel read the page endpoints
+`/api/wallet/[address]/record` and `/api/record/alerts` (not in the contract, cached 60 seconds, zero upstream).
+Display only: nothing reaches pushes, the score or the signal bus.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

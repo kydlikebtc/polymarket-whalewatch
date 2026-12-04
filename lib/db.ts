@@ -1211,6 +1211,16 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS order_outcomes (order_id INTEGER PRIMARY KEY, resolved INTEGER NOT NULL DEFAULT 0, resolution_price REAL, won INTEGER, checked_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_order_outcomes_pending ON order_outcomes(checked_at) WHERE resolved = 0;
   `);
+  // 合单口径战绩开始并排的时刻(拆单聚合 S23,P21;键名即 lib/orders/recordLayers.ts 的
+  // ORDER_RECORD_SINCE_KEY):这一版第一次打开库时写一次,之后不改,写法和 outcome_minute_since
+  // 一样。管理页闸门 B 的「并排天数」从它算。先读后写:稳态下打开库不写任何东西。
+  if (
+    !db.prepare("SELECT 1 FROM config WHERE key = 'order_record_since'").get()
+  ) {
+    db.prepare(
+      "INSERT OR IGNORE INTO config (key, value) VALUES ('order_record_since', ?)",
+    ).run(String(Math.floor(Date.now() / 1000)));
+  }
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

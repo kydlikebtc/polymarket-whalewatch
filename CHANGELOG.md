@@ -38,6 +38,46 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — The alert record side by side by fill, by order and by market (战绩按合单并排)
+
+Item P21 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S23), the first of its
+phase 3. The record of large-trade and smart-money alerts is scored three ways from the same rows: per fill, per order
+and per market. Every published per-fill reading is unchanged (the record line in pushes and Discord, the P12 quality
+line, the consensus type record, the strategy cards on `/record`), and the existing tests pass untouched.
+
+- **Three layers (`lib/orders/recordLayers.ts`).** The large and smart rows created in the last 30 days, joined to their
+  settled outcomes. Per fill calls the existing functions as they are (`walletSignalRecord` for a wallet,
+  `typeSignalRecord('large' | 'smart')` for `/record`; only their price and side SQL is now exported for reuse). Per
+  order is one sample per order: an order the engine recorded at its average price (`orders.vwap`, with fills under
+  the fetch floor and reread fills, without maker fills), the rest grouped on the spot from the alert rows, a fill
+  alerted as both large and smart counted once. Won or lost is judged again with `settleWon` at that average; pushes
+  leave the denominator. Per market is one sample per wallet per market, its earliest order, the principle the
+  consensus escalation fold already uses. An order with any row inside the 30 days counts, at the whole order's
+  average.
+- **Before and after the engine started.** Rows the engine never recorded are grouped with the engine's own rule, and
+  a group that lies within the gap and the longest span of an engine order of the same wallet, outcome and side joins
+  it, so one entry with two fills before the engine started and two after is one sample.
+- **Wallet dossier.** A three-row table at the top of 「本工具历史命中」: sample unit, samples, hits, what the market
+  expected at the same prices, excess and verdict; the per-fill row says it is the number pushes use. Its own page
+  endpoint `GET /api/wallet/[address]/record` (cached 60 seconds, zero upstream); `/api/wallet` is unchanged.
+- **`/record`.** A panel 「大额提醒战绩 · 三层并排」 after the strategy cards and before the settlement radar, one table
+  each for large-trade and smart-money alerts, with a 口径 chip: alerts, not strategy signals; the last 30 days; the
+  per-fill row is the number pushes use. It shows whenever the window holds alerts, published strategy signals or not.
+  Its own page endpoint `GET /api/record/alerts` (cached 60 seconds, zero upstream).
+- **Gate B (`/manage` → 阈值重推 → 合单校准, `GET /api/admin/orders/gate-b`).** Three criteria, each with its reading and
+  passed or not: 30 days side by side, counted from `order_record_since` (a new `config` key written once when this
+  version first opens the database); at least 100 distinct settled markets on the order layer; and the 20 wallets whose
+  two layers' excess differs most all explainable (every fill sample lands in a graded order with the same result), the
+  ones that are not listed. All three passing only says the order layer could serve as the main measure; switching is
+  the operator's call and is not in this version. The report downloads as JSON; an empty database reads 「还没有数据」.
+- **Glossary and docs.** 「三层战绩」 in the glossary; the wallet and record sections of `/guide` and `/docs` (zh and
+  en).
+- Tests: the six acceptance items (case A's wallet: 4 samples per fill, 1 per order, 1 per market; an entry straddling
+  the engine start is one sample; three orders on one market are 3 samples per order and 1 per market at the first
+  order's price; the push record line unchanged; gate B's readings, each criterion failing alone, and the empty
+  database), the joining rule's limits, malformed payloads, the three endpoints' caches, address check and admin gate,
+  and the table and card texts.
+
 ### 2026-12-04 — Personal rules can match large trades by order (个人规则按合单)
 
 Item P20 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S22). A personal

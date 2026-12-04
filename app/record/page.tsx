@@ -11,6 +11,7 @@ import {
   StatCard,
   Tag,
 } from "../ui";
+import AlertLayersPanel from "./AlertLayersPanel";
 import { RecordCurve } from "./RecordCurve";
 import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
@@ -410,6 +411,10 @@ export default function RecordPage() {
       {feed?.strategies.map((s) => (
         <StrategyCard key={s.id} s={s} />
       ))}
+
+      {/* 大额提醒战绩 · 三层并排(拆单聚合 S23):提醒的战绩,不是策略信号;不管上面「尚无公开发布的
+          信号」的空态,有提醒就显示。自己单独取数,失败只影响这一块。 */}
+      {(feed != null || error != null) && <AlertLayersPanel />}
 
       {/* 结算雷达 —— 战绩只算已结算的,这张卡交代还没结算的那些走到了哪一步。
           自己单独取数(要打上游),失败只影响这一张卡。 */}
