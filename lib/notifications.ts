@@ -30,6 +30,14 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
  * 几个市场的事件(组合单的各条腿):规则填的市场 ID 碰到其中一个就算。
  */
 export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number };
+/**
+ * 大额事件按什么匹配（拆单聚合 S22）：fill 按成交（每条大额账本行一条逐笔事件），order 按合单（和 Discord
+ * 频道同一套：合单推送开着时是合单事件，关着时还是逐笔事件）。
+ */
+export const MATCH_ON = ["fill", "order"] as const;
+export type MatchOn = (typeof MATCH_ON)[number];
+/** 最大追价（美分，整数）和单注（美元）的范围。 */
+export const CHASE_CENTS_MIN = 1, CHASE_CENTS_MAX = 99, STAKE_USD_MIN = 1, STAKE_USD_MAX = 1_000_000;
 export const WatchRuleInput = z.object({
   id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(80),
   kinds: z.array(z.enum(NOTIFICATION_KINDS)).min(1).max(NOTIFICATION_KINDS.length),
@@ -52,6 +60,11 @@ export const WatchRuleInput = z.object({
   oiHours: z.union([z.literal(1), z.literal(4), z.literal(24)]).default(OI_HOURS_DEFAULT),
   oiPct: z.number().finite().min(OI_PCT_MIN).max(OI_PCT_MAX).default(OI_PCT_DEFAULT),
   oiDirection: z.enum(ALERT_DIRECTIONS).default("either"),
+  // 合单（拆单聚合 S22）：只对大额事件生效。老规则没有这几项，按默认值读（按成交、不限追价、没有单注），
+  // 行为不变；回退到之前的代码，解析时这几项被丢掉，规则照常工作。
+  matchOn: z.enum(MATCH_ON).default("fill"),
+  maxChaseCents: z.number().int().min(CHASE_CENTS_MIN).max(CHASE_CENTS_MAX).nullable().default(null),
+  stakeUsd: z.number().finite().min(STAKE_USD_MIN).max(STAKE_USD_MAX).nullable().default(null),
 });
 export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
 export type NotificationChannel = WatchRule["channels"][number];
@@ -71,6 +84,11 @@ export function initializeNotificationsSchema(db: DB) {
     CREATE TABLE IF NOT EXISTS market_alert_state(rule_id INTEGER NOT NULL, kind TEXT NOT NULL, condition_id TEXT NOT NULL, on_line INTEGER NOT NULL, fired_at INTEGER, value REAL, at INTEGER NOT NULL, PRIMARY KEY(rule_id,kind,condition_id)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS market_alert_quotes(condition_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL, title TEXT, slug TEXT, event_slug TEXT, outcome0 TEXT, outcome1 TEXT, price REAL, price1 REAL, ch1h REAL, vol24 REAL, vol1w REAL, vol_total REAL, short_window INTEGER NOT NULL DEFAULT 0);
   `);
+  // 延迟档按合单的通知（拆单聚合 S22）：render_due 不为空是还没按链到点的样子渲染，收件箱和投递都先不露出来
+  // （lib/orders/personal.ts 的 renderDueOrderNotices 渲染完置空）。先只读地看一眼，稳态库上不取写锁。
+  const columns = db.prepare("PRAGMA table_info(user_notifications)").all() as { name: string }[];
+  if (!columns.some(c => c.name === "render_due")) db.prepare("ALTER TABLE user_notifications ADD COLUMN render_due INTEGER").run();
+  db.exec("CREATE INDEX IF NOT EXISTS idx_user_notifications_render ON user_notifications(render_due) WHERE render_due IS NOT NULL");
 }
 
 /** Separate from legacy API quotas so existing deployment overrides remain intact. */
@@ -123,6 +141,9 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   if (!rule.active || event.emittedAt <= rule.startsAt || !rule.kinds.includes(event.kind)) return false;
   // 行情提醒按规则自己的门槛算出来,只给算出它的那一条:品类、金额、市场在算的时候已经用过。
   if (event.ruleId != null || isMarketAlertKind(event.kind)) return event.ruleId === rule.id;
+  // 大额事件分两路(拆单聚合 S22):标了 fill 的只给按成交的规则,标了 order 的(合单事件)只给按合单的规则,
+  // 没标的两边都给。
+  if (event.kind === "large" && event.stream && event.stream !== rule.matchOn) return false;
   if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;
@@ -136,26 +157,56 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   return true;
 }
 
-export function enqueueNotifications(db: DB, events: NotificationEvent[], nowSec = nowSeconds()) {
+/** 有生效规则、账户正常的用户:各自的限额,和会员档条数以内的生效规则(入队和 S22 的盘口读数是同一个口径)。 */
+export function activeRuleSets(db: DB, nowSec = nowSeconds()) {
   const owners = db.prepare("SELECT DISTINCT owner_user_id AS id FROM watch_rules WHERE active=1").all() as { id: number }[];
+  const out: { userId: number; limits: ReturnType<typeof notificationLimits>; rules: WatchRule[] }[] = [];
+  for (const { id } of owners) {
+    const user = getUser(db, id);
+    if (!user || user.status !== "active") continue;
+    const limits = notificationLimits(db, id, nowSec);
+    out.push({ userId: id, limits, rules: listWatchRules(db, id).filter(r => r.active).slice(0, limits.rules) });
+  }
+  return out;
+}
+
+/** 一个用户的一条通知存成什么样(拆单聚合 S22):事件键、存下来的事件、到点渲染的时刻(不用渲染是 null)。 */
+export interface PersonalNotice { key: string; event: NotificationEvent; renderDue: number | null }
+/**
+ * 个人规则里按用户写的那一部分(拆单聚合 S22,lib/orders/personal.ts):最大追价放不放行、合单通知的完整和
+ * 简短两种正文、单注换算行、延迟档一条链一条。没有时和改动前一样。
+ */
+export interface NoticePersonalizer {
+  /** matchWatchRule 已经过了的规则,这一刻按最大追价放不放行。 */
+  allows(rule: WatchRule, event: NotificationEvent, o: { userId: number; delaySec: number }): boolean;
+  notice(event: NotificationEvent, matches: readonly WatchRule[], o: { userId: number; delaySec: number; nowSec: number }): PersonalNotice;
+}
+
+export function enqueueNotifications(db: DB, events: NotificationEvent[], nowSec = nowSeconds(), opts: { personalize?: NoticePersonalizer } = {}) {
+  const p = opts.personalize;
   return db.transaction(() => {
     let queued = 0;
-    for (const { id } of owners) {
-      const user = getUser(db, id);
-      if (!user || user.status !== "active") continue;
-      const limits = notificationLimits(db, id, nowSec);
-      const rules = listWatchRules(db, id).filter(r => r.active).slice(0, limits.rules);
+    for (const { userId: id, limits, rules } of activeRuleSets(db, nowSec)) {
       for (const event of events) {
         if (event.emittedAt > nowSec || event.emittedAt < nowSec - 7 * 86400) continue;
-        const matches = rules.filter(r => matchWatchRule(r, event));
+        let matches = rules.filter(r => matchWatchRule(r, event));
+        if (p) matches = matches.filter(r => p.allows(r, event, { userId: id, delaySec: limits.delaySec }));
         if (!matches.length) continue;
-        const due = event.emittedAt + limits.delaySec;
-        queued += db.prepare("INSERT OR IGNORE INTO user_notifications(owner_user_id,event_key,kind,event_json,emitted_at,available_at) VALUES(?,?,?,?,?,?)").run(id, event.eventKey, event.kind, JSON.stringify(event), event.emittedAt, due).changes;
-        const notice = db.prepare("SELECT id FROM user_notifications WHERE owner_user_id=? AND event_key=?").get(id, event.eventKey) as { id: number };
+        const n = p ? p.notice(event, matches, { userId: id, delaySec: limits.delaySec, nowSec }) : null;
+        const key = n?.key ?? event.eventKey;
+        // 两路的标记(stream)和逐笔事件那一笔(trade)只在入队时用,不进库:存下来的事件和改动前逐字节相同
+        // (投递前重新核对规则时不分两路,只会更宽)。
+        const { trade: _trade, stream: _stream, ...stored } = n?.event ?? event;
+        const due = stored.emittedAt + limits.delaySec;
+        const inserted = db.prepare("INSERT OR IGNORE INTO user_notifications(owner_user_id,event_key,kind,event_json,emitted_at,available_at,render_due) VALUES(?,?,?,?,?,?,?)").run(id, key, stored.kind, JSON.stringify(stored), stored.emittedAt, due, n?.renderDue ?? null).changes;
+        queued += inserted;
+        const notice = db.prepare("SELECT id,available_at,render_due FROM user_notifications WHERE owner_user_id=? AND event_key=?").get(id, key) as { id: number; available_at: number; render_due: number | null };
+        // 延迟档一条链一条(S22):已经渲染定稿的那条,后来匹配上的规则不再加渠道;还没渲染的,渠道跟着那一条到期。
+        if (!inserted && n?.renderDue != null && notice.render_due == null) continue;
         const channels = new Set(matches.flatMap(r => r.channels));
         if (limits.privateChannels) for (const channel of channels) {
           if (channel === "inbox") continue;
-          db.prepare("INSERT OR IGNORE INTO notification_jobs(notification_id,channel,due_at) VALUES(?,?,?)").run(notice.id, channel, due);
+          db.prepare("INSERT OR IGNORE INTO notification_jobs(notification_id,channel,due_at) VALUES(?,?,?)").run(notice.id, channel, notice.available_at);
         }
       }
     }
@@ -164,11 +215,11 @@ export function enqueueNotifications(db: DB, events: NotificationEvent[], nowSec
 }
 export function listNotifications(db: DB, userId: number, nowSec = nowSeconds()): Notice[] {
   const delay = notificationLimits(db, userId, nowSec).delaySec;
-  const rows = db.prepare("SELECT * FROM user_notifications WHERE owner_user_id=? AND available_at<=? AND emitted_at<=? ORDER BY emitted_at DESC,id DESC LIMIT 100").all(userId, nowSec, nowSec - delay) as { id: number; event_key: string; kind: string; event_json: string; emitted_at: number; available_at: number; read_at: number | null }[];
+  const rows = db.prepare("SELECT * FROM user_notifications WHERE owner_user_id=? AND available_at<=? AND emitted_at<=? AND render_due IS NULL ORDER BY emitted_at DESC,id DESC LIMIT 100").all(userId, nowSec, nowSec - delay) as { id: number; event_key: string; kind: string; event_json: string; emitted_at: number; available_at: number; read_at: number | null }[];
   return rows.map(r => { const e = JSON.parse(r.event_json) as NotificationEvent; return { id: r.id, eventKey: r.event_key, kind: r.kind, title: e.title, content: e.content, url: e.url, emittedAt: r.emitted_at, availableAt: r.available_at, readAt: r.read_at }; });
 }
 export function markNotificationRead(db: DB, userId: number, id: number, nowSec = nowSeconds()) {
-  return db.prepare("UPDATE user_notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND owner_user_id=? AND available_at<=?").run(nowSec, id, userId, nowSec).changes > 0;
+  return db.prepare("UPDATE user_notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND owner_user_id=? AND available_at<=? AND render_due IS NULL").run(nowSec, id, userId, nowSec).changes > 0;
 }
 
 function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord", event: NotificationEvent, at: number): string | null {
@@ -186,7 +237,7 @@ export async function drainNotificationJobs(db: DB, send: (channel: "telegram" |
   const startedAt = clock();
   db.prepare("UPDATE notification_jobs SET status='uncertain',lease_until=NULL,last_error='Delivery outcome unknown; inspect destination before resending' WHERE status='sending' AND lease_until<=?").run(startedAt);
   if (!enabledChannels.length) return { sent: 0 };
-  const jobs = db.prepare(`SELECT j.*,n.owner_user_id,n.event_json FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE j.status='pending' AND j.due_at<=? AND j.channel IN (${enabledChannels.map(()=>"?").join(",")}) ORDER BY j.id LIMIT 20`).all(startedAt,...enabledChannels) as { id: number; channel: "telegram" | "discord"; owner_user_id: number; event_json: string; attempts: number }[];
+  const jobs = db.prepare(`SELECT j.*,n.owner_user_id,n.event_json FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE j.status='pending' AND j.due_at<=? AND n.render_due IS NULL AND j.channel IN (${enabledChannels.map(()=>"?").join(",")}) ORDER BY j.id LIMIT 20`).all(startedAt,...enabledChannels) as { id: number; channel: "telegram" | "discord"; owner_user_id: number; event_json: string; attempts: number }[];
   let sent = 0;
   for (const job of jobs) {
     const nowSec = clock();

@@ -46,6 +46,7 @@ import { rereadVia } from "../lib/orders/reread";
 import { roundBeats, runAlertRound } from "../lib/orders/alertRound";
 import { OrderDelivery } from "../lib/orders/delivery";
 import { OrderQuoteReader } from "../lib/orders/quotes";
+import { NoticePrices } from "../lib/orders/personal";
 import { runOrderOutcomeCycle } from "../lib/orders/outcomes";
 import { maybePruneOrderFills, maybePruneOrderMessages } from "../lib/orders/store";
 import {
@@ -286,8 +287,11 @@ export function startAlertEngine(): void {
     catch { console.error("[discord] cycle failed; inspect Discord delivery status"); }
     setTimeout(discordLoop, 5_000);
   }
+  // 个人规则的最大追价(拆单聚合 S22):通知循环自己一个盘口读取器(每轮最多 8 次,同一个代币 30 秒内复用,
+  // 1.5 秒超时),只在有规则设了最大追价、别的条件都匹配时才读;同一个事件只判一次。
+  const notifyPrices = new NoticePrices(new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)));
   async function notificationsLoop() {
-    try { await runNotificationsCycle(db); }
+    try { await runNotificationsCycle(db, { prices: notifyPrices }); }
     catch { console.error("[notifications] cycle failed; inspect delivery status"); }
     setTimeout(notificationsLoop, 30_000);
   }

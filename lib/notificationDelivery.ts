@@ -6,6 +6,7 @@ import { enqueueNotifications, drainNotificationJobs, type NotificationEvent } f
 import { listPersonalEvents } from "./personalEvents";
 import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
+import { NoticeFactsBook, NoticePrices, noticePersonalizer, readNoticePrices, renderDueOrderNotices } from "./orders/personal";
 
 /** Telegram sends once; ambiguous transport failures go to operator review instead of blind retries. */
 async function sendTelegramNotification(chatId: string, event: NotificationEvent, fetchFn: typeof fetch) {
@@ -18,21 +19,39 @@ async function sendTelegramNotification(chatId: string, event: NotificationEvent
   if (!r.ok || !body.ok) throw Object.assign(new Error("Telegram delivery refused"), { status: body.error_code || r.status, retryAfterSec: body.parameters?.retry_after, uncertain: r.status >= 500 });
 }
 
-export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fetchFn?: typeof fetch; healthy?: boolean } = {}) {
+/**
+ * prices:个人规则按合单(拆单聚合 S22)的现价,worker 建一个跨轮保留的(带通知循环自己的盘口读取器,
+ * 每轮最多 8 次);没给时只看 order_quotes 里 60 秒内的读数、不读上游。
+ */
+export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fetchFn?: typeof fetch; healthy?: boolean; prices?: NoticePrices } = {}) {
   const now = deps.nowSec ?? Math.floor(Date.now() / 1000);
   const first = db.prepare("SELECT MIN(starts_at) AS ts FROM watch_rules WHERE active=1").get() as { ts: number | null };
-  if (first.ts == null) return { queued: 0, sent: 0 };
+  if (first.ts == null) {
+    // 规则都停了:延迟档里还没渲染的合单通知照样到点渲染、露出来(S22)。
+    const r = await renderDueOrderNotices(db, now, deps.prices ?? new NoticePrices());
+    return { queued: 0, sent: 0, ...(r.rendered || r.dropped ? r : {}) };
+  }
   const previous = db.prepare("SELECT value FROM config WHERE key='notifications_cursor'").get() as { value: string } | undefined;
   const since = Math.max(first.ts, previous ? Number(previous.value) - 120 : now - 120, now - 7 * 86400);
-  // 频道那一套事件,加上只给个人规则的研究读数(持仓变动、结算进度、组合单、大赢家)。
-  const events: NotificationEvent[] = [...listDiscordEvents(db, since, now), ...listPersonalEvents(db, since, now)];
+  // 频道那一套事件,加上只给个人规则的研究读数(持仓变动、结算进度、组合单、大赢家)。大额事件分按成交和
+  // 按合单两路(S22,fillStream):合单推送开着时逐笔规则记下的那些行也列,只给按成交的规则。
+  const events: NotificationEvent[] = [...listDiscordEvents(db, since, now, { fillStream: true }), ...listPersonalEvents(db, since, now)];
+  // 按合单的通知、最大追价和单注(S22):入队之前把要用的现价读好(这一步可能读上游,不在写事务里)。
+  const prices = deps.prices ?? new NoticePrices();
+  prices.beginRound(now);
+  const book = new NoticeFactsBook(db, events);
+  await readNoticePrices(db, events, now, prices, book);
+  const personalize = noticePersonalizer(db, book, prices);
   const queued = db.transaction(() => {
-    const count = enqueueNotifications(db, events, now);
+    const count = enqueueNotifications(db, events, now, { personalize });
     db.prepare("INSERT INTO config(key,value) VALUES('notifications_cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(now));
     return count;
   })();
+  // 延迟档按合单的通知到点按链那一刻的样子渲染(S22),渲染完才露出来、才投递。
+  const { rendered, dropped } = await renderDueOrderNotices(db, now, prices);
+  const extra = rendered || dropped ? { rendered, dropped } : {};
   const healthy = deps.healthy ?? evaluateHealth(getHeartbeats(db), now, getEngineStart(db)).ok;
-  if (!healthy) return { queued, sent: 0, paused: "engine_unhealthy" };
+  if (!healthy) return { queued, sent: 0, paused: "engine_unhealthy", ...extra };
   const channels: string[] = [];
   if (process.env.TELEGRAM_BOT_TOKEN?.trim()) channels.push("telegram");
   if (getDiscordSettings(db).enabled && discordCredentials().botToken) channels.push("discord");
@@ -57,5 +76,5 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
     beforeSend();
     await sendTelegramNotification(id, event, deps.fetchFn ?? fetch);
   }, deps.nowSec ?? (() => Math.floor(Date.now()/1000)), channels);
-  return { queued, sent };
+  return { queued, sent, ...extra };
 }
