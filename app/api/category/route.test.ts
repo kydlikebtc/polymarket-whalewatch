@@ -193,6 +193,9 @@ describe("GET /api/category", () => {
 
   it("ETag 不看生成时刻:隔一会儿重算,内容没变还是同一个,答 304", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    // 钉在整点后一分钟再往后拨:小倍图按整点切小时网格、看板的 24 小时前对照点四舍五入到整点,
+    // 用真时钟时,整点前 31 秒内(或半点前)开跑,拨过去内容就变了,ETag 跟着变(阶段 2 收尾验收时撞上过)。
+    vi.setSystemTime(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 60_000);
     try {
       seed(1, "Politics");
       const first = await call("?slug=politics");
