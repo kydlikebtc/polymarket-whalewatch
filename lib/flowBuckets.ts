@@ -1,5 +1,7 @@
 import { readCachedAges } from "./cohortBirth";
 import type { DB } from "./db";
+import { orderRuleOf, type OrderRule } from "./orders/feedOrders";
+import { sessionize } from "./orders/sessionize";
 import { DAY_SEC, HOUR_SEC, hourOf } from "./seriesRollup";
 import type { SmartTag } from "./smartWallets";
 import { notionalUsd } from "./trades";
@@ -56,6 +58,20 @@ import { parseSlug } from "./updown/slugs";
 // 「现在」用的是窗口开始抓的那一刻,不是这段代码跑到的时刻:共识循环里它排在好几个
 // 消费者后面,中间可能隔了几十秒,而窗口只看得到开始抓之前的成交。
 //
+// 拆单聚合 S24(P22)又加了一组按合单分档的列(ord_*,见 FLOW_ORDER_COLUMNS),也是全站一小时
+// 一个数,和逐笔的几列同一次重算、写在同一条语句里:
+//   - 每一轮在整个窗口上按合单的规则现切一次(sessionize(),同一钱包、同一结果代币、同一方向,
+//     间隔和最长时长读合单引擎的配置),不读 orders 表,所以没触发提醒的合单也分得进档。窗口
+//     只看得到单笔 $2,000 以上的成交,合单的合计就是这些成交的和。
+//   - 合单按首笔成交归到它开始的那个小时,金额全算在这个小时,后面几笔落在下一个小时也一样;
+//     所以同一个小时里两种口径的总额不一定相等。定稿和逐笔列一样在整点后 600 秒:合单最长
+//     600 秒(默认),到那时这个小时开始的合单都收完了。
+//   - 窗口起点之前的成交看不到,起点之后一个最长时长以内开始的合单可能少算了开头:开始时刻
+//     早于「窗口起点 + 最长时长」的小时,合单列写 NULL,逐笔列照常写。
+//   - 上线之前的小时是 NULL。上线后第一轮把窗口完整覆盖、已经定稿的那几个小时补上合单列
+//     (只更新这几列,原有的列和 updated_at 不动),更早的一直是 NULL。NULL 是「没按合单分过」,
+//     不是 0。
+//
 // 只是展示和研究读数:不写 alerts,不进战绩、评分、信号总线和任何推送。
 
 export const FLOW_KEEP_DAYS = 400;
@@ -86,6 +102,23 @@ export const FLOW_HOUR_LINES = [
 export const FLOW_HOUR_BUY_LINES = ["10k", "50k"] as const;
 /** series_flow_hour 里另记全站合计的两层(第三期 ⑧):<层>_fills / _usd / _buy。 */
 export const FLOW_HOUR_LAYERS = ["smart", "fresh"] as const;
+
+/**
+ * series_flow_hour 里按合单分档的列(拆单聚合 S24,P22),写入时就是这个顺序:
+ *   - ord_n、ord_usd:这一小时开始的全部合单有几张、合计多少钱;
+ *   - ord_n_<key>、ord_usd_<key>:其中合计不小于 FLOW_HOUR_LINES 那条线的;
+ *   - ord_buy、ord_buy_<key>:其中买入合单的金额,线同 FLOW_HOUR_BUY_LINES。卖出 = 那条线的
+ *     金额 − 买入,和逐笔列同一个办法。
+ * NULL = 这个小时没按合单分过。lib/seriesSchema.ts 补列时用的单子写死了一份(那边不能 import
+ * 这里),测试对着这一份。
+ */
+export const FLOW_ORDER_COLUMNS: readonly string[] = [
+  "ord_n",
+  "ord_usd",
+  ...FLOW_HOUR_LINES.flatMap((l) => [`ord_n_${l.key}`, `ord_usd_${l.key}`]),
+  "ord_buy",
+  ...FLOW_HOUR_BUY_LINES.map((k) => `ord_buy_${k}`),
+];
 
 export const FLOW_BUCKET = {
   small: 1,
@@ -239,6 +272,97 @@ export function aggregateHourFlows(
   return out;
 }
 
+/** 一批合单的合计:几张、合计金额(美元),其中买入合单的金额。 */
+export interface OrderTotal {
+  n: number;
+  usd: number;
+  buy: number;
+}
+
+/** 一个小时开始的合单:全部,以及合计不小于 FLOW_HOUR_LINES 每一条线的(顺序同 FLOW_HOUR_LINES)。 */
+export interface OrderHourFlows {
+  all: OrderTotal;
+  lines: OrderTotal[];
+}
+
+const zeroOrderHour = (): OrderHourFlows => ({
+  all: { n: 0, usd: 0, buy: 0 },
+  lines: FLOW_HOUR_LINES.map(() => ({ n: 0, usd: 0, buy: 0 })),
+});
+
+/**
+ * 按合单分档(P22):把窗口里 before 之前的成交按合单的规则切开(sessionize(),归并键是钱包、
+ * 结果代币、方向),按首笔成交归到它开始的那个小时,一张合单的金额全算在这个小时。纯函数,
+ * trades 不必排序。金额不是正数、结果序号不是 0 / 1 的成交不进合单(逐笔那边也跳过它们)。
+ * 返回有合单开始的那些小时;没有的小时不在里面。
+ */
+export function orderHourFlows(
+  trades: readonly Trade[],
+  rule: OrderRule,
+  before: number,
+): Map<number, OrderHourFlows> {
+  const fills: {
+    wallet: string;
+    asset: string;
+    side: "BUY" | "SELL";
+    ts: number;
+    usd: number;
+  }[] = [];
+  for (const t of trades) {
+    if (t.timestamp >= before) continue;
+    const usd = notionalUsd(t);
+    if (
+      !Number.isFinite(usd) ||
+      usd <= 0 ||
+      (t.outcomeIndex !== 0 && t.outcomeIndex !== 1)
+    ) {
+      continue;
+    }
+    fills.push({
+      wallet: t.proxyWallet,
+      asset: t.asset,
+      side: t.side,
+      ts: t.timestamp,
+      usd,
+    });
+  }
+  const out = new Map<number, OrderHourFlows>();
+  const tally = (tot: OrderTotal, usd: number, buy: boolean): void => {
+    tot.n++;
+    tot.usd += usd;
+    if (buy) tot.buy += usd;
+  };
+  for (const s of sessionize(fills, rule)) {
+    const hour = hourOf(s.firstTs);
+    let h = out.get(hour);
+    if (!h) {
+      h = zeroOrderHour();
+      out.set(hour, h);
+    }
+    const usd = s.fills.reduce((sum, f) => sum + f.usd, 0);
+    const buy = s.fills[0].side === "BUY";
+    tally(h.all, usd, buy);
+    FLOW_HOUR_LINES.forEach((line, i) => {
+      if (usd >= line.usd) tally(h.lines[i], usd, buy);
+    });
+  }
+  return out;
+}
+
+/** 合单列一小时的值,顺序同 FLOW_ORDER_COLUMNS(整美元);null 是这个小时不按合单分。 */
+function orderColumnValues(h: OrderHourFlows | null): (number | null)[] {
+  if (h == null) return FLOW_ORDER_COLUMNS.map(() => null);
+  return [
+    h.all.n,
+    Math.round(h.all.usd),
+    ...h.lines.flatMap((l) => [l.n, Math.round(l.usd)]),
+    Math.round(h.all.buy),
+    ...FLOW_HOUR_BUY_LINES.map((k) =>
+      Math.round(h.lines[FLOW_HOUR_LINES.findIndex((l) => l.key === k)].buy),
+    ),
+  ];
+}
+
 /** 成交 → 字典 id 的查法:先认短周期盘的 slug,再查总表和字典。一轮之内缓存。 */
 export function marketResolver(db: DB): (t: Trade) => number {
   const latest = db.prepare(
@@ -301,6 +425,8 @@ export interface FlowRunResult {
   pruned: number;
   /** 窗口缺了一边,这一轮什么都没写。 */
   skipped: boolean;
+  /** 这一轮补上合单列的老小时(已经定稿的,开始时刻);没有就不带。 */
+  orderFilled?: number[];
 }
 
 /**
@@ -332,22 +458,32 @@ export async function runFlowBuckets(
   const firstFull = Math.ceil(deps.effectiveSinceSec / HOUR_SEC) * HOUR_SEC;
   if (firstFull > curHour) return result;
 
-  const updatedAt = new Map(
+  const written = new Map(
     (
       db
         .prepare(
-          "SELECT ts, updated_at AS updatedAt FROM series_flow_hour WHERE ts >= ?",
+          "SELECT ts, updated_at AS updatedAt, ord_n IS NULL AS ordNull FROM series_flow_hour WHERE ts >= ?",
         )
-        .all(firstFull) as { ts: number; updatedAt: number }[]
-    ).map((r) => [r.ts, r.updatedAt]),
+        .all(firstFull) as { ts: number; updatedAt: number; ordNull: number }[]
+    ).map((r) => [r.ts, r]),
   );
+  // 合单(P22):窗口起点之后一个最长时长以内开始的合单可能少算了开头,开始得比这更早的小时
+  // 合单列写 NULL。
+  const rule = orderRuleOf(db);
+  const orderFrom = deps.effectiveSinceSec + rule.maxSpanSec;
   const todo: number[] = [];
+  // 已经定稿、合单列还空着(上线之前写的,或者当时窗口没盖住)、这一轮的窗口又盖得住的小时:
+  // 补上合单列。
+  const fill: number[] = [];
   for (let h = firstFull; h <= curHour; h += HOUR_SEC) {
-    const last = updatedAt.get(h);
-    if (last != null && last >= h + HOUR_SEC + FLOW_SETTLE_SEC) continue;
+    const last = written.get(h);
+    if (last != null && last.updatedAt >= h + HOUR_SEC + FLOW_SETTLE_SEC) {
+      if (last.ordNull === 1 && h >= orderFrom) fill.push(h);
+      continue;
+    }
     todo.push(h);
   }
-  if (todo.length === 0) return result;
+  if (todo.length === 0 && fill.length === 0) return result;
 
   // 钱包一律用小写去查:wallet_age 的键是小写,聪明钱池的查法和共识检测一样。
   const wallets = new Set<string>();
@@ -376,19 +512,27 @@ export async function runFlowBuckets(
   const layerCols = FLOW_HOUR_LAYERS.map(
     (l) => `${l}_fills, ${l}_usd, ${l}_buy`,
   ).join(", ");
+  const ordCols = FLOW_ORDER_COLUMNS.join(", ");
   const extra =
     2 * FLOW_HOUR_LINES.length +
     1 +
     FLOW_HOUR_BUY_LINES.length +
-    3 * FLOW_HOUR_LAYERS.length;
+    3 * FLOW_HOUR_LAYERS.length +
+    FLOW_ORDER_COLUMNS.length;
+  // 整行覆盖写:合单列也在这一条里,不在里面就会被冲成 NULL。
   const mark = db.prepare(
     `INSERT OR REPLACE INTO series_flow_hour
-       (ts, through, fills, usd, updated_at, ${lineCols}, buy, ${buyCols}, ${layerCols})
+       (ts, through, fills, usd, updated_at, ${lineCols}, buy, ${buyCols}, ${layerCols}, ${ordCols})
      VALUES (?, ?, ?, ?, ?${", ?".repeat(extra)})`,
   );
   const buyLineAt = FLOW_HOUR_BUY_LINES.map((k) =>
     FLOW_HOUR_LINES.findIndex((l) => l.key === k),
   );
+  const orders = orderHourFlows(trades, rule, now);
+  const orderValues = (hour: number): (number | null)[] =>
+    orderColumnValues(
+      hour < orderFrom ? null : (orders.get(hour) ?? zeroOrderHour()),
+    );
   const writeHour = db.transaction(
     (hour: number, through: number, flows: HourFlows) => {
       del.run(hour);
@@ -418,6 +562,7 @@ export async function runFlowBuckets(
           Math.round(flows[l].usd),
           Math.round(flows[l].buy),
         ]),
+        ...orderValues(hour),
       );
     },
   );
@@ -431,6 +576,23 @@ export async function runFlowBuckets(
     result.fills += flows.fills;
     if (now >= hour + HOUR_SEC + FLOW_SETTLE_SEC) result.settled.push(hour);
     await pause();
+  }
+
+  // 补合单列:只更新这几列,原有的列和 updated_at 不动;别的进程先补了就不再写。
+  if (fill.length > 0) {
+    const fillOrder = db.prepare(
+      `UPDATE series_flow_hour SET ${FLOW_ORDER_COLUMNS.map((c) => `${c} = ?`).join(", ")}
+        WHERE ts = ? AND ord_n IS NULL`,
+    );
+    const filled: number[] = [];
+    db.transaction(() => {
+      for (const hour of fill) {
+        if (fillOrder.run(...orderValues(hour), hour).changes > 0) {
+          filled.push(hour);
+        }
+      }
+    })();
+    if (filled.length > 0) result.orderFilled = filled;
   }
 
   // 清理挂在定稿了一个小时的那一轮上(一小时一次):从表头删,一次最多一天的量。
@@ -457,16 +619,24 @@ export function pruneFlows(db: DB, nowSec: number): number {
   return removed;
 }
 
-/** 引擎日志里的一行;只在定稿了小时的那一轮打(一小时一行),别的轮次是 null。 */
+/**
+ * 引擎日志里的一行;只在定稿了小时的那一轮打(一小时一行),别的轮次是 null。补了合单列的
+ * 那一轮(上线后第一轮)也打一行。
+ */
 export function flowLogLine(r: FlowRunResult): string | null {
-  if (r.settled.length === 0) return null;
+  const filled = r.orderFilled ?? [];
+  if (r.settled.length === 0 && filled.length === 0) return null;
   const at = (h: number) => new Date(h * 1000).toISOString().slice(0, 13);
-  const span =
-    r.settled.length === 1
-      ? `${at(r.settled[0])}h`
-      : `${at(r.settled[0])}h … ${at(r.settled[r.settled.length - 1])}h`;
+  const spanOf = (hs: number[]): string =>
+    hs.length === 1
+      ? `${at(hs[0])}h`
+      : `${at(hs[0])}h … ${at(hs[hs.length - 1])}h`;
+  const fillText =
+    filled.length > 0 ? `order columns filled ${spanOf(filled)}` : "";
+  if (r.settled.length === 0) return `[flow] ${fillText}`;
   return (
-    `[flow] settled ${span} · ${r.hours.length} hour(s) recomputed · ${r.rows} rows · ${r.fills} fills` +
-    (r.pruned > 0 ? ` · pruned ${r.pruned}` : "")
+    `[flow] settled ${spanOf(r.settled)} · ${r.hours.length} hour(s) recomputed · ${r.rows} rows · ${r.fills} fills` +
+    (r.pruned > 0 ? ` · pruned ${r.pruned}` : "") +
+    (fillText ? ` · ${fillText}` : "")
   );
 }

@@ -252,4 +252,18 @@ export const DICT_WHALES: Record<string, string> = {
   "近 30 天的累计净盈亏，一天一个点，和战绩同一次读数（最后一个点是那次读到的最新一天）。线的首尾比：高了绿、低了红。每行各按自己的高低画，只看形状，不能拿两行的线比大小。战绩缓存里还没存这条曲线的钱包是「—」，下一次刷新补上。":
     'Cumulative net P/L over the last 30 days, one point a day, from the same read as the track record (the last point is the newest day of that read). Green when the line ends higher than it starts, red when lower. Each row has its own scale, so read the shape only and do not compare two rows\' lines by height. Wallets whose curve is not in the track-record cache yet show "—" until the next refresh.',
   "近 30 天净盈亏走势": "Net P/L over the last 30 days",
+  // 大单金额分档按合单(拆单聚合 S24,P22)
+  合单金额: "Order size",
+  张数: "Orders",
+  "合计（全部合单）": "Total (all orders)",
+  "本站从 {time} 起才按合单分，这一段里更早的 {n} 个小时不在表里，数是下限。":
+    "This site has split by order since {time}; the {n} earlier hours of this span are not in the table, so figures are lower bounds.",
+  "有 {n} 个小时没读全或没按合单分（引擎停过，或者成交太密、窗口没盖住），数是下限。":
+    "{n} hours were not read in full or not split by order (the engine stopped, or fills were too dense for the window), so figures are lower bounds.",
+  "还没有按合单分过的整点小时：引擎换上这一版以后的第一轮就补上最近几个小时。":
+    "No clock hours split by order yet: the first engine round on this version fills in the last few hours.",
+  "这个时间窗里没有按合单分过的整点小时。":
+    "No clock hours in this window were split by order.",
+  "右上角可以换成按合单：同一钱包、同一结果、同一方向、相邻间隔不超过合单引擎配置（默认 120 秒，一张最长 10 分钟）的几笔并成一张，按合计分档、数张数。合单只由单笔 $2,000 以上的成交拼成，整张记在第一笔所在的小时，后面几笔落在下一个小时也一样，所以同一个小时两个口径的合计不一定相等。本站从上线这个功能前后才开始按合单分，更早的小时只有按单笔的读数。鲸鱼时段热力不分口径。":
+    "Switch to By order at the top right: fills from the same wallet on the same outcome and side, no further apart than the order engine's setting (120 s by default, 10 minutes at most per order), are merged into one order, and the tiers sort and count orders by their totals. Orders are built only from fills of $2,000 or more, and a whole order counts in the hour of its first fill even when later fills land in the next hour, so the two bases can total differently for the same hour. This site started splitting by order around when this feature shipped; earlier hours only have per-fill figures. The whale hours grid has no order basis.",
 };

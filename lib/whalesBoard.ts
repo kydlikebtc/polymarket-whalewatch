@@ -1,5 +1,6 @@
 import { lookupWallets, displayName, type PoolStatus } from "./bigWinners";
 import type { DB } from "./db";
+import { DEFAULT_FLOW_BASIS, type FlowBasis } from "./flowBasisRules";
 import {
   BOARD_PERIODS,
   BOARDS_STALE_AFTER_SEC,
@@ -237,6 +238,7 @@ const round4 = (v: number | null): number | null =>
 export function readWhalesBoard(
   db: DB,
   nowSec: number = Math.floor(Date.now() / 1000),
+  basis: FlowBasis = DEFAULT_FLOW_BASIS,
 ): WhalesBoard {
   const poolRows = db
     .prepare(
@@ -420,6 +422,6 @@ export function readWhalesBoard(
     holdingsStale:
       holdings.at != null && nowSec - holdings.at > STALE_AFTER_SEC,
     boardsOkAt: readBoardsRun(db)?.lastOkAt ?? null,
-    flow: readWhaleFlow(db, nowSec),
+    flow: readWhaleFlow(db, nowSec, basis),
   };
 }

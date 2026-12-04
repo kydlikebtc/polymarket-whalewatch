@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import type { FlowBasis } from "../../lib/flowBasisRules";
 import type { FlowBoard } from "../../lib/flowBoard";
 import { FLOW_LAYER_FLOOR_USD } from "../../lib/flowRules";
 import { lastPointIn } from "../charts/timePanesGeometry";
@@ -10,6 +11,7 @@ import { Panel, PanelEmpty } from "../home/Panel";
 import { useLang } from "../i18n";
 import { usdPlain } from "../markets/marketColumns";
 import { browserDays } from "../oi/oiView";
+import { flowBasisLabel } from "../orderRowView";
 import { Segmented } from "../ui";
 import {
   cumulativeNet,
@@ -36,6 +38,10 @@ import {
 // 柱下面一格是这一段的累计净买入(图表化 V18,2026-11-13;Coinglass「主动买卖」下面那条累计
 // 线):从区间的第一根起一路加买入减卖出,对着 0 的虚线,看的是这一段钱整体往哪边走、在哪儿
 // 拐的头。两格共用一条竖条(TimePanes 的 updown 格加一条线)。
+//
+// 页面切到按合单(拆单聚合 S24,P22)时,大单那一层画按合单的读数(board.order 的走势,格子
+// 和按单笔的对齐):合计不小于最小金额的合单,整张记在首笔所在的小时;本站开始按合单分以前的
+// 格子算「还没开始记」。聪明钱、新钱包两层不分口径。
 
 type T = (zh: string, params?: Record<string, string | number>) => string;
 
@@ -62,9 +68,12 @@ function balanceText(buy: number, sell: number, t: T): string {
 
 export function FlowChart({
   board,
+  basis = "fill",
   locale,
 }: {
   board: FlowBoard;
+  /** 大单那一层按单笔还是按合单(页面的切换)。 */
+  basis?: FlowBasis;
   locale: string;
 }) {
   const { t } = useLang();
@@ -74,10 +83,25 @@ export function FlowChart({
   const [picked, setPicked] = useState<FlowChartRange | null>(null);
   const fallback = defaultFlowRange(board.since, board.end);
   const range = picked != null && ranges.includes(picked) ? picked : fallback;
-  const model = useMemo(
-    () => flowChartModel(board, layer, range, browserDays),
-    [board, layer, range],
-  );
+  // 按合单只换大单那一层;带 basis 的那一份还没回来时先空着,不拿按单笔的数冒充。
+  const byOrder = basis === "order" && layer === "whale";
+  const order = board.order ?? null;
+  const orderPending = byOrder && order == null;
+  const model = useMemo(() => {
+    if (!byOrder) return flowChartModel(board, layer, range, browserDays);
+    if (!order) return null;
+    const src = {
+      end: board.end,
+      since: order.since,
+      hourly:
+        board.hourly && order.hourly
+          ? { ...board.hourly, ...order.hourly }
+          : null,
+      daily:
+        board.daily && order.daily ? { ...board.daily, ...order.daily } : null,
+    };
+    return flowChartModel(src, layer, range, browserDays);
+  }, [board, byOrder, order, layer, range]);
   const tz = useMemo(() => {
     try {
       return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
@@ -119,7 +143,11 @@ export function FlowChart({
       ? t("聪明钱的主动买卖（单笔 ≥ {usd}）", { usd: floor })
       : layer === "fresh"
         ? t("新钱包的主动买卖（单笔 ≥ {usd}）", { usd: floor })
-        : t("大单的主动买卖（单笔 ≥ {usd}）", { usd: floor });
+        : byOrder
+          ? t("大单合单的主动买卖（合单合计 ≥ {usd}）", { usd: floor })
+          : t("大单的主动买卖（单笔 ≥ {usd}）", { usd: floor });
+  const countText = (n: number | null): string =>
+    byOrder ? t("{n} 张合单", { n: count(n) }) : t("{n} 笔", { n: count(n) });
 
   const caveat = (
     <>
@@ -132,6 +160,11 @@ export function FlowChart({
         {t(
           "大单那一层跟着顶上筛选条的最小金额走；聪明钱、新钱包两层一直按单笔 ≥ {usd} 算。三层是叠着的：聪明钱、新钱包的成交也在大单里，不能相加。",
           { usd: usdPlain(FLOW_LAYER_FLOOR_USD) },
+        )}
+      </p>
+      <p>
+        {t(
+          "指标条上面可以换成按合单：大单那一层换成同一钱包、同一结果、同一方向的几笔并成的合单，合计不小于最小金额的才算，整张记在第一笔所在的小时，柱下的数是张数。本站开始按合单分以前的小时这一层空着；聪明钱、新钱包两层不分口径。",
         )}
       </p>
       <p>
@@ -176,9 +209,11 @@ export function FlowChart({
         </div>
         <Panel title={title} caveat={caveat}>
           <PanelEmpty>
-            {t(
-              "还没有读全的整点小时。引擎每 5 分钟读一次大单成交，整点过后的下一轮读全上一小时，这里就有柱了。",
-            )}
+            {orderPending
+              ? t("加载中…")
+              : t(
+                  "还没有读全的整点小时。引擎每 5 分钟读一次大单成交，整点过后的下一轮读全上一小时，这里就有柱了。",
+                )}
           </PanelEmpty>
         </Panel>
       </section>
@@ -189,12 +224,17 @@ export function FlowChart({
   const unit = model.unit;
   const hasBars = model.periods.some((p) => p.buy != null);
   const anyPartial = model.periods.some(isPartial);
-  const since = board.since;
+  const since = byOrder ? (order?.since ?? null) : board.since;
   const sinceNote =
     since != null && since > model.from
-      ? t("本站从 {date} 起记录，更早的成交没有存。", {
-          date: `${shortDate(since)} ${hourText(since)}`,
-        })
+      ? byOrder
+        ? t(
+            "本站从 {date} 起按合单分，更早的小时这一层空着（按单笔的读数还在）。",
+            { date: `${shortDate(since)} ${hourText(since)}` },
+          )
+        : t("本站从 {date} 起记录，更早的成交没有存。", {
+            date: `${shortDate(since)} ${hourText(since)}`,
+          })
       : null;
   const tzNote =
     unit === "day" && tz ? t("按这台设备的时区（{tz}）分日子。", { tz }) : null;
@@ -258,6 +298,9 @@ export function FlowChart({
           hasBars ? (
             <>
               <div>{legend}</div>
+              {byOrder && order ? (
+                <div>{flowBasisLabel(order.rule.gapSec, t)}</div>
+              ) : null}
               {sinceNote ? <div>{sinceNote}</div> : null}
               {tzNote ? <div>{tzNote}</div> : null}
             </>
@@ -277,10 +320,15 @@ export function FlowChart({
                     s: usdShort(s.sell),
                   })}
                 </b>{" "}
-                {t("（买入占 {p}，{n} 笔）", {
-                  p: sharePct(shareOf(s.buy, s.sell)),
-                  n: count(s.fills),
-                })}
+                {byOrder
+                  ? t("（买入占 {p}，{n} 张）", {
+                      p: sharePct(shareOf(s.buy, s.sell)),
+                      n: count(s.fills),
+                    })
+                  : t("（买入占 {p}，{n} 笔）", {
+                      p: sharePct(shareOf(s.buy, s.sell)),
+                      n: count(s.fills),
+                    })}
               </span>
               <span>{balanceText(s.buy, s.sell, t)}</span>
               {s.up + s.down > 0 ? (
@@ -339,7 +387,9 @@ export function FlowChart({
                     {p.buy == null || p.sell == null ? (
                       <div className="ds-hint">
                         {p.span === 0 && p.before > 0
-                          ? t("本站这时候还没开始记录")
+                          ? byOrder
+                            ? t("本站这时候还没按合单分")
+                            : t("本站这时候还没开始记录")
                           : unit === "hour"
                             ? t("这一小时没读全，不知道")
                             : t("这一天的小时都没读全，不知道")}
@@ -360,7 +410,7 @@ export function FlowChart({
                             p: sharePct(shareOf(p.buy, p.sell)),
                           })}
                           {" · "}
-                          {t("{n} 笔", { n: count(p.fills) })}
+                          {countText(p.fills)}
                         </div>
                         {cum ? (
                           <div className="ds-hint">
@@ -379,9 +429,13 @@ export function FlowChart({
                         ) : null}
                         {p.before > 0 && since != null ? (
                           <div className="ds-hint">
-                            {t("本站 {time} 才开始记录", {
-                              time: `${shortDate(since)} ${hourText(since)}`,
-                            })}
+                            {byOrder
+                              ? t("本站 {time} 才开始按合单分", {
+                                  time: `${shortDate(since)} ${hourText(since)}`,
+                                })
+                              : t("本站 {time} 才开始记录", {
+                                  time: `${shortDate(since)} ${hourText(since)}`,
+                                })}
                           </div>
                         ) : null}
                       </>

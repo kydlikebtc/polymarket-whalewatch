@@ -212,4 +212,27 @@ export const DICT_FLOW: Record<string, string> = {
   "大单每天净买入按品类的正负堆叠柱，近 {n} 个 UTC 日，一天一根。用左右方向键逐天查看。":
     "Daily large-trade net buying by category as stacked bars above and below zero, the last {n} UTC days, one bar per day. Use the left and right arrow keys to step through the days.",
   "读全了 {h} / 24 小时，是下限": "{h} of 24 hours read in full, a lower bound",
+  // 全站大单按合单(拆单聚合 S24,P22)
+  大单口径: "Large-trade basis",
+  "{label}。聪明钱、新钱包、品类表和市场表仍按单笔。":
+    "{label}. Smart money, fresh wallets, the category table and the market table stay per fill.",
+  还没有按合单分过的小时: "No hours split by order yet",
+  "合单合计 ≥ {usd} · {n} 张": "Orders ≥ {usd} · {n} orders",
+  "按合单：这个时间窗里有 {m} 个整点小时没读全或没按合单分，前两张卡和走势图的大单那一层只算其余 {r} 个小时，是下限。":
+    "By order: {m} clock hours in this window were not read in full or not split by order, so the first two cards and the chart's large-trade layer count only the other {r} hours and are lower bounds.",
+  "本站从 {time} 起按合单分，这个时间窗里只有 {r} 个小时按合单分过，前两张卡是这几个小时的，是下限。":
+    "This site has split by order since {time}; only {r} hours of this window were split by order, so the first two cards cover just those hours and are lower bounds.",
+  "还没有按合单分过的小时：引擎换上这一版以后的第一轮就补上最近几个小时。":
+    "No hours split by order yet: the first engine round on this version fills in the last few hours.",
+  "大单合单的主动买卖（合单合计 ≥ {usd}）":
+    "Taker buys and sells of large orders (order total ≥ {usd})",
+  "{n} 张合单": "{n} orders",
+  "（买入占 {p}，{n} 张）": "({p} buys, {n} orders)",
+  "指标条上面可以换成按合单：大单那一层换成同一钱包、同一结果、同一方向的几笔并成的合单，合计不小于最小金额的才算，整张记在第一笔所在的小时，柱下的数是张数。本站开始按合单分以前的小时这一层空着；聪明钱、新钱包两层不分口径。":
+    "Above the figures strip you can switch to By order: the large-trade layer then shows orders, fills from the same wallet on the same outcome and side merged into one, counting those whose total is at least the minimum size; a whole order counts in the hour of its first fill, and counts are orders. Hours before this site started splitting by order are empty in this layer; the smart-money and fresh-wallet layers have no order basis.",
+  "本站从 {date} 起按合单分，更早的小时这一层空着（按单笔的读数还在）。":
+    "This site has split by order since {date}; earlier hours are empty in this layer (the per-fill figures are still there).",
+  本站这时候还没按合单分: "This site was not splitting by order yet",
+  "本站 {time} 才开始按合单分":
+    "This site started splitting by order at {time}",
 };

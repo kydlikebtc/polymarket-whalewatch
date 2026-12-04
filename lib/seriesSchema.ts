@@ -58,7 +58,11 @@ import type { DB } from "./db";
 //     $1,000,000 那时候没分,是 NULL(不知道,不是 0)。buy、buy_10k、buy_50k(第三期 ⑧)是
 //     $2,000、$10,000、$50,000 三条线里主动买入的金额,卖出 = 那条线的金额 − 买入;
 //     smart_* / fresh_* 是聪明钱、新钱包两层(4、5 档)的全站笔数、金额和其中的买入。这几列
-//     补列时从逐市场的行一次算齐(同一批成交),所以老行也有。
+//     补列时从逐市场的行一次算齐(同一批成交),所以老行也有。ord_*(拆单聚合 S24,P22)是
+//     按合单分档的一组:这一小时开始的合单几张、多少钱,合计不小于 $10,000 到 $1,000,000
+//     四条线的,以及 $2,000、$10,000、$50,000 三条线里买入合单的金额(lib/flowBuckets.ts 的
+//     FLOW_ORDER_COLUMNS)。NULL = 这个小时没按合单分过:上线之前的小时、窗口没盖住开头的
+//     小时都是 NULL,补列时不补。
 //   - settle_wipeout 是结算清零记录(lib/settleWipeout.ts):一个结算了的市场一行,记输的
 //     一侧(结算价为 0 的那个结果)在上游按份额排的前 100 名持有人里有多少人、多少份额、
 //     多少建仓成本归了零。标题这些自己带着(结算的市场不一定进过字典),market_id 是
@@ -241,6 +245,19 @@ export function initializeSeriesSchema(db: DB): void {
       fills INTEGER NOT NULL,
       usd INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
+      ord_n INTEGER,
+      ord_usd INTEGER,
+      ord_n_10k INTEGER,
+      ord_usd_10k INTEGER,
+      ord_n_50k INTEGER,
+      ord_usd_50k INTEGER,
+      ord_n_100k INTEGER,
+      ord_usd_100k INTEGER,
+      ord_n_1m INTEGER,
+      ord_usd_1m INTEGER,
+      ord_buy INTEGER,
+      ord_buy_10k INTEGER,
+      ord_buy_50k INTEGER,
       fills_10k INTEGER,
       usd_10k INTEGER,
       fills_50k INTEGER,
@@ -371,7 +388,38 @@ export function initializeSeriesSchema(db: DB): void {
       if (flowMissing.includes("buy")) backfillFlowSides(db);
     })();
   }
+  // 拆单聚合 S24(P22)按合单分档的几列,老库补上;不补数:已经存下的小时没按合单分过,留 NULL。
+  // 同样先看表结构,稳态下只读。
+  const orderMissing = FLOW_HOUR_ORDER_COLUMNS.filter((c) => !flowHave.has(c));
+  if (orderMissing.length > 0) {
+    db.transaction(() => {
+      for (const name of orderMissing) {
+        db.exec(`ALTER TABLE series_flow_hour ADD COLUMN ${name} INTEGER`);
+      }
+    })();
+  }
 }
+
+/**
+ * 拆单聚合 S24(P22)以后才有的 series_flow_hour 列,按合单分档(lib/flowBuckets.ts 的
+ * FLOW_ORDER_COLUMNS,这里不 import 它,理由同上;测试对着它)。建表语句里排在 ⑥b 那几列前面,
+ * 老库补列时加在表尾:列的先后不碍事,写和读都按列名。
+ */
+export const FLOW_HOUR_ORDER_COLUMNS: readonly string[] = [
+  "ord_n",
+  "ord_usd",
+  "ord_n_10k",
+  "ord_usd_10k",
+  "ord_n_50k",
+  "ord_usd_50k",
+  "ord_n_100k",
+  "ord_usd_100k",
+  "ord_n_1m",
+  "ord_usd_1m",
+  "ord_buy",
+  "ord_buy_10k",
+  "ord_buy_50k",
+];
 
 /** 第三期 ⑥b(2026-11-11)以后才有的 series_flow_hour 列:建表语句里有,老库靠补列。 */
 export const FLOW_HOUR_ADDED_COLUMNS: readonly string[] = [
