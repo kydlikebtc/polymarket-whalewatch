@@ -92,8 +92,8 @@ describe("fitPost", () => {
 });
 
 describe("STRATEGY_EN", () => {
-  it("covers all 25 seed tiers and falls back to the original name", () => {
-    expect(Object.keys(STRATEGY_EN)).toHaveLength(25);
+  it("covers all 26 seed tiers and falls back to the original name", () => {
+    expect(Object.keys(STRATEGY_EN)).toHaveLength(26);
     expect(strategyEn("反巨鲸")).toBe("Inverse Whale");
     expect(strategyEn("一边倒分歧")).toBe("Lopsided Majority");
     expect(strategyEn("未知新档")).toBe("未知新档");

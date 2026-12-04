@@ -9,6 +9,7 @@ import { getEngineStart, getHeartbeats } from "./heartbeat";
 import { evaluateHealth } from "./health";
 import { markOrderDelayedSince, planDelayedOrderDiscord, planOrderDiscord, processDiscordOrderEdits, registerDiscordOrderMessage, type DiscordOrderPlan } from "./orders/discord";
 import type { OrderQuoteReader } from "./orders/quotes";
+import { isShadowParams } from "./shadowStrategy";
 function state(db: DB, key: string): number { return Number((db.prepare("SELECT value FROM discord_state WHERE key=?").get(key) as {
     value: string;
 } | undefined)?.value ?? 0); }
@@ -51,10 +52,12 @@ function authorized(db: DB, job: Job, event: DiscordEvent, now: number): Discord
     if (target.audience === "public" && !["pulse", "scorecard", "weekly", "strategy_settle"].includes(event.kind) && route.delaySec < discordPublicDelaySec())
         return null;
     if (event.strategyId) {
-        const strategy = db.prepare("SELECT push_enabled FROM follow_strategies WHERE id=?").get(event.strategyId) as {
+        const strategy = db.prepare("SELECT push_enabled, params_json FROM follow_strategies WHERE id=?").get(event.strategyId) as {
             push_enabled: number;
+            params_json: string | null;
         } | undefined;
-        if (strategy?.push_enabled !== 1)
+        // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
+        if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json))
             return null;
     }
     if (discordDueAt(event, route) > now) {

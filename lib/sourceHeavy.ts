@@ -3,6 +3,8 @@ import type {
   FollowCandidate,
   StrategyParams,
 } from "./followCandidate";
+import { DEFAULT_ORDER_ENGINE } from "./orders/config";
+import { sessionize } from "./orders/sessionize";
 import { dedupKey, notionalUsd } from "./trades";
 import type { Trade } from "./types";
 
@@ -129,4 +131,123 @@ export function detectHeavyCandidates(
     formationTs:
       firstQualifiedTs.get(`${c.conditionId}|${c.outcome}`) ?? c.formationTs,
   }));
+}
+
+/**
+ * 拆单聚合 P23:「巨鲸（合单影子）」的判据 —— 巨鲸档按合单的版本,只给影子档用。
+ * detectHeavyCandidates 一个字节不动;信号共振也不调这个函数。
+ *
+ *  - 白名单钱包的买入:在聪明钱池里、不是做市商,minWalletScore 有就照判 —— 和巨鲸档同一道闸,
+ *    同一个先后(先过闸,再按 dedupKey 去重)。
+ *  - 在策略循环读的那个窗口上按归并键(钱包、结果代币、方向)现切成合单,间隔和最长时长读
+ *    ctx.orderRule(缺失时用合单引擎的默认值)。不读 orders 表。
+ *  - 一张合单从首笔往后累加,加到某一笔时合计不少于 minOrderUsd,这一笔就是过线的那一笔。
+ *    formationTs = 过线那一笔的成交时间;referencePrice = 首笔到这一笔的金额加权均价
+ *    (Σ金额 ÷ Σ股数);新鲜度按 formationTs 判。
+ *  - 同一个(市场、方向)有几张过线的合单,取合计最大的一张(合计相同取先开张的),和巨鲸档取
+ *    金额最大那一笔同一个思路。totalNetUsd 和 wallets[0].netUsd 记这张合单在窗口里的合计。
+ *  - 窗口只看得到 $2,000 以上的成交,合计是下限;一笔就过线的合单和巨鲸档那一笔是同一个候选。
+ */
+export function detectHeavyOrderCandidates(
+  trades: Trade[],
+  params: StrategyParams,
+  ctx: DetectorCtx,
+): FollowCandidate[] {
+  const floor = params.minOrderUsd;
+  if (floor == null || floor <= 0) {
+    console.warn(
+      `[follow] strategy ${params.id} (heavy_order) minOrderUsd 缺失或非正,本策略本轮无候选`,
+    );
+    return [];
+  }
+  const rule = ctx.orderRule ?? {
+    gapSec: DEFAULT_ORDER_ENGINE.gapSec,
+    maxSpanSec: DEFAULT_ORDER_ENGINE.maxSpanSec,
+  };
+  const seen = new Set<string>();
+  type Fill = {
+    wallet: string;
+    asset: string;
+    side: "BUY" | "SELL";
+    ts: number;
+    trade: Trade;
+    usd: number;
+    score: number | null;
+  };
+  const fills: Fill[] = [];
+  let scoreGated = 0;
+  for (const t of trades) {
+    if (t.side !== "BUY") continue;
+    const wallet = t.proxyWallet.toLowerCase();
+    const tag = ctx.smart.get(wallet);
+    if (!tag || tag.isMarketMaker) continue;
+    if (
+      params.minWalletScore != null &&
+      (tag.score == null || tag.score < params.minWalletScore)
+    ) {
+      scoreGated++;
+      continue;
+    }
+    const dk = dedupKey(t);
+    if (seen.has(dk)) continue;
+    seen.add(dk);
+    fills.push({
+      wallet,
+      asset: t.asset,
+      side: t.side,
+      ts: t.timestamp,
+      trade: t,
+      usd: notionalUsd(t),
+      score: tag.score,
+    });
+  }
+  if (scoreGated > 0) {
+    console.log(
+      `[follow] strategy ${params.id} (heavy_order) 质量门槛:剔除 ${scoreGated} 笔` +
+        `(score>=${params.minWalletScore} 不达标)`,
+    );
+  }
+
+  const byKey = new Map<string, FollowCandidate>();
+  for (const order of sessionize(fills, rule)) {
+    let cumUsd = 0;
+    let cumShares = 0;
+    let crossing: Fill | null = null;
+    let crossingUsd = 0;
+    let crossingShares = 0;
+    for (const f of order.fills) {
+      cumUsd += f.usd;
+      cumShares += f.trade.size;
+      if (crossing == null && cumUsd >= floor) {
+        crossing = f;
+        crossingUsd = cumUsd;
+        crossingShares = cumShares;
+      }
+    }
+    if (crossing == null) continue;
+    if (ctx.nowSec - crossing.ts > params.freshSec) continue;
+    const t = crossing.trade;
+    const key = `${t.conditionId}|${t.outcome}`;
+    const prev = byKey.get(key);
+    if (prev && prev.totalNetUsd >= cumUsd) continue;
+    byKey.set(key, {
+      conditionId: t.conditionId,
+      outcome: t.outcome,
+      outcomeIndex: t.outcomeIndex,
+      asset: t.asset,
+      title: t.title,
+      slug: t.slug,
+      eventSlug: t.eventSlug,
+      formationTs: crossing.ts,
+      referencePrice:
+        crossingShares > 0 ? crossingUsd / crossingShares : t.price,
+      sourceKind: "heavy_order",
+      walletCount: 1,
+      totalNetUsd: cumUsd,
+      wallets: [
+        { wallet: crossing.wallet, netUsd: cumUsd, score: crossing.score },
+      ],
+    });
+  }
+  return [...byKey.values()];
 }

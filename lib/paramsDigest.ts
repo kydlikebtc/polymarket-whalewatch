@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import type { DB } from "./db";
+import { shadowSql } from "./shadowStrategy";
 
 // 参数指纹 —— 存证链的第二条腿(2026-09-07)。
 //
@@ -70,10 +71,12 @@ function stableStringify(v: unknown): string {
  */
 export function buildParamsSnapshot(db: DB): ParamsEntry[] {
   const out: ParamsEntry[] = [];
+  // 影子档(拆单聚合 P23)不进指纹:它只做纸面记录,不产生任何对外信号,不是「信号为什么会
+  // 长成这样」的一部分;加一个影子档,已发布的参数指纹也不变。
   const strategies = db
     .prepare(
       `SELECT id, name, params_json, enabled, push_enabled
-         FROM follow_strategies ORDER BY id ASC`,
+         FROM follow_strategies st WHERE ${shadowSql("st")} = 0 ORDER BY id ASC`,
     )
     .all() as {
     id: number;

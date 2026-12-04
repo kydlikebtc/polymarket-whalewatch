@@ -1,4 +1,6 @@
 import type { DB } from "./db";
+import { orderRuleOf, type OrderRule } from "./orders/feedOrders";
+import { readFoldedOrders } from "./orders/recordLayers";
 
 // 行为指纹 · 限池内(第二梯队八件套,2026-08-28,设计
 // docs/plans/2026-08-28-tier2-octet-design.md §四):池内钱包的交易风格,
@@ -122,6 +124,130 @@ export function buildPoolStyles(
     });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 按合单的并列读数(拆单聚合 S25,P23)
+//
+// 读 buildPoolStyles 的同一批行(池内钱包近 90 天的大额、聪明钱提醒,载荷里有价格和数量),按
+// P21 的折叠规则折成合单(lib/orders/recordLayers.ts 的 readFoldedOrders:引擎记的按合单、归不到
+// 的现切、首尾相接的并进引擎的合单),记合单数和合单金额的中位数。只给 /manage「合单校准」的对照
+// 卡片看:风格标签(「重锤」照旧按单笔的中位数判)、buildPoolStyles 和 /api/wallet 都不变。
+
+/** 一个池内钱包两种口径的读数。只列风格表里有的钱包(提醒数够 STYLE_MIN_ALERTS 的)。 */
+export interface PoolOrderStyle {
+  wallet: string;
+  /** 风格表的提醒数(buildPoolStyles 的 alerts:同一笔成交的大额、聪明钱两条行各算一条)。 */
+  alerts: number;
+  /** 同一批行折成的合单数。 */
+  orders: number;
+  /** 风格表的金额中位数(按单笔)。 */
+  medUsd: number;
+  /** 合单金额的中位数。 */
+  medOrderUsd: number;
+  /** 「重锤」按单笔判(风格表照旧用的就是这个)。 */
+  hammerByFill: boolean;
+  /** 「重锤」按合单判。 */
+  hammerByOrder: boolean;
+}
+
+/** 池内钱包两种口径的读数(键 = lowercase 地址)。只读,零上游。 */
+export function buildPoolOrderStyles(
+  db: DB,
+  opts: { nowSec?: number; days?: number } = {},
+): Map<string, PoolOrderStyle> {
+  const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
+  const days = opts.days ?? WINDOW_DAYS;
+  const styles = buildPoolStyles(db, { nowSec, days });
+  if (styles.size === 0) return new Map();
+  const usds = new Map<string, number[]>();
+  for (const o of readFoldedOrders(db, nowSec, {
+    days,
+    keep: (r) =>
+      r.wallet != null &&
+      styles.has(r.wallet) &&
+      r.price != null &&
+      r.size != null,
+  })) {
+    const list = usds.get(o.wallet);
+    if (list) list.push(o.usd);
+    else usds.set(o.wallet, [o.usd]);
+  }
+  const out = new Map<string, PoolOrderStyle>();
+  for (const [wallet, st] of styles) {
+    const list = usds.get(wallet) ?? [];
+    const medOrderUsd = median(list) ?? 0;
+    out.set(wallet, {
+      wallet,
+      alerts: st.alerts,
+      orders: list.length,
+      medUsd: st.medUsd,
+      medOrderUsd,
+      hammerByFill: st.tags.includes("hammer"),
+      hammerByOrder: medOrderUsd >= HAMMER_MIN_USD,
+    });
+  }
+  return out;
+}
+
+/** 对照卡片两张表各列几行。 */
+export const STYLE_COMPARE_TOP = 20;
+
+/** /manage「合单校准」的风格标签对照卡片。 */
+export interface StyleCompareReport {
+  windowDays: number;
+  minAlerts: number;
+  hammerUsd: number;
+  /** 现在的合单规则(现切的段按它切)。 */
+  rule: OrderRule;
+  /** 风格表里的钱包数。 */
+  wallets: number;
+  /** 「重锤」两种口径各判了几个、两种都判的几个。 */
+  hammer: { byFill: number; byOrder: number; both: number };
+  /** 两种口径下「重锤」判得不一样的钱包一共几个。 */
+  differs: number;
+  /** 判得不一样的钱包,两个中位数差得最多的在前。 */
+  hammerDiffers: PoolOrderStyle[];
+  /** 合单数比提醒数少得最多的钱包。 */
+  topDrops: PoolOrderStyle[];
+}
+
+export function readStyleCompareReport(
+  db: DB,
+  nowSec: number,
+): StyleCompareReport {
+  const rows = [...buildPoolOrderStyles(db, { nowSec }).values()];
+  const differs = rows
+    .filter((r) => r.hammerByFill !== r.hammerByOrder)
+    .sort(
+      (a, b) =>
+        Math.abs(b.medOrderUsd - b.medUsd) -
+          Math.abs(a.medOrderUsd - a.medUsd) || (a.wallet < b.wallet ? -1 : 1),
+    );
+  const topDrops = rows
+    .filter((r) => r.alerts > r.orders)
+    .sort(
+      (a, b) =>
+        b.alerts - b.orders - (a.alerts - a.orders) ||
+        b.alerts - a.alerts ||
+        (a.wallet < b.wallet ? -1 : 1),
+    )
+    .slice(0, STYLE_COMPARE_TOP);
+  return {
+    windowDays: WINDOW_DAYS,
+    minAlerts: STYLE_MIN_ALERTS,
+    hammerUsd: HAMMER_MIN_USD,
+    rule: orderRuleOf(db),
+    wallets: rows.length,
+    hammer: {
+      byFill: rows.filter((r) => r.hammerByFill).length,
+      byOrder: rows.filter((r) => r.hammerByOrder).length,
+      both: rows.filter((r) => r.hammerByFill && r.hammerByOrder).length,
+    },
+    differs: differs.length,
+    hammerDiffers: differs.slice(0, STYLE_COMPARE_TOP),
+    topDrops,
+  };
 }
 
 export interface SimilarWallet {

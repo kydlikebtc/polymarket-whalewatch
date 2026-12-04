@@ -12,6 +12,8 @@ import { excludeContestedFromConsensus } from "./marketSignals";
 import { aggregate } from "./accumulate";
 import { dedupKey, notionalUsd } from "./trades";
 import { getWalletAges } from "./walletAge";
+import { getOrderEngineConfig } from "./orders/config";
+import { sessionize, type SessionizeOpts } from "./orders/sessionize";
 import {
   fetchGammaPage,
   KEYSET_MAX_LIMIT,
@@ -281,6 +283,396 @@ export function detectInsiderPending(
   return [...best.values()];
 }
 
+/* ------------------------------------------ 按合单的并列读数(拆单聚合 P23) */
+
+// 拆单、内幕两条通道各判两次:按单笔(现有判据,和上面两个检测器同一套)和按合单(同一个窗口
+// 按合单的归并规则现切)。只做记录,写 discovery_order_compare,给 /manage「合单校准」的对照
+// 卡片看:证据表 wallet_candidates 和入池判定都不动,按合单判过也不新增证据行。
+//
+//   拆单  按单笔:至少 3 笔买入、每笔低于 $10,000、净买(留存成本)至少 $5,000。
+//         按合单:至少 3 张买入合单、每张合计低于 $10,000,净买的条件不变。对冲、做市嫌疑、
+//         均价 95¢ 以上这几条两种判法共用。按合单判过的一定按单笔也判过(张数不多于笔数,
+//         每张不小于其中任何一笔),所以拆单通道只会有「只有按单笔才过」。
+//   内幕  按单笔:名单外钱包的一笔买入不少于 $5,000、价格在 50¢–90¢。
+//         按合单:名单外钱包的一张买入合单合计不少于 $5,000、合单均价在 50¢–90¢。只比金额这
+//         一条,两种判法都不查钱包年龄(年龄照旧由写证据那一步查,并列读数不多花一次上游调用)。
+
+export type CompareChannel = "splitter" | "insider";
+
+/** 一个(钱包、通道、市场)两种判法的读数。 */
+export interface DiscoveryOrderCompare {
+  address: string; // lowercased
+  channel: CompareChannel;
+  conditionId: string;
+  byFill: boolean;
+  byOrder: boolean;
+  /** 窗口里这个钱包在这里的买入笔数(去重之后)。 */
+  fills: number;
+  /** 同一批买入按合单切出来的张数。 */
+  orders: number;
+  avgFillUsd: number;
+  avgOrderUsd: number;
+  /** 最后一笔买入的成交时间。 */
+  ts: number;
+  title: string | null;
+  slug: string | null;
+  outcome: string | null;
+}
+
+interface BuyFill {
+  wallet: string;
+  asset: string;
+  side: "BUY";
+  ts: number;
+  usd: number;
+  price: number;
+  trade: Trade;
+}
+
+/** 一张合单的合计和均价。 */
+const orderTotals = (fills: readonly { usd: number; trade: Trade }[]) => {
+  let usd = 0;
+  let size = 0;
+  for (const f of fills) {
+    usd += f.usd;
+    size += f.trade.size;
+  }
+  return { usd, vwap: size > 0 ? usd / size : 0 };
+};
+
+/**
+ * 拆单通道的两种判法。按单笔的那一半和 detectSplitterEvidence 逐条相同(同一个 aggregate、
+ * 同一套过滤);按合单把同一组买入按 rule 切成合单再判张数和每张合计。只返回至少一种判过的。
+ */
+export function compareSplitterByOrder(
+  trades: Trade[],
+  rule: SessionizeOpts,
+  opts: typeof SPLITTER_OPTS = SPLITTER_OPTS,
+): DiscoveryOrderCompare[] {
+  // 放宽笔数和单笔上限取全部候选组;净买、买卖一致性、对冲和做市嫌疑和原判法同一份计算。
+  const groups = aggregate(trades, {
+    ...opts,
+    minBuyCount: 1,
+    splitCeiling: Number.POSITIVE_INFINITY,
+  });
+  const out = new Map<string, DiscoveryOrderCompare>();
+  for (const g of groups) {
+    if (g.hedgeSuspect || g.mmSuspect) continue;
+    if (g.avgBuyPrice > EVIDENCE_MAX_PRICE) continue;
+    const byFill =
+      g.buyCount >= opts.minBuyCount && g.maxSingleBuyUsd < opts.splitCeiling;
+    const sessions = sessionize(
+      g.buys.map((b) => ({
+        wallet: g.wallet,
+        asset: g.outcome,
+        side: "BUY" as const,
+        ts: b.ts,
+        usd: b.usd,
+      })),
+      rule,
+    );
+    const maxOrderUsd = Math.max(
+      0,
+      ...sessions.map((s) => s.fills.reduce((a, f) => a + f.usd, 0)),
+    );
+    const byOrder =
+      sessions.length >= opts.minBuyCount && maxOrderUsd < opts.splitCeiling;
+    if (!byFill && !byOrder) continue;
+    const address = g.wallet.toLowerCase();
+    const key = `${address}:${g.conditionId}`;
+    const prev = out.get(key);
+    if (prev) {
+      // 同一个钱包同一个市场两个结果都过:对冲那一条已经挡掉,这里只为不丢旗子。
+      prev.byFill ||= byFill;
+      prev.byOrder ||= byOrder;
+      continue;
+    }
+    out.set(key, {
+      address,
+      channel: "splitter",
+      conditionId: g.conditionId,
+      byFill,
+      byOrder,
+      fills: g.buyCount,
+      orders: sessions.length,
+      avgFillUsd: g.buyCount > 0 ? g.buyUsd / g.buyCount : 0,
+      avgOrderUsd: sessions.length > 0 ? g.buyUsd / sessions.length : 0,
+      ts: g.lastTs,
+      title: g.title,
+      slug: g.slug,
+      outcome: g.outcome,
+    });
+  }
+  return [...out.values()];
+}
+
+/**
+ * 内幕通道的两种判法。按单笔的那一半和 detectInsiderPending 的(钱包、市场)集合相同;按合单
+ * 把名单外钱包的全部买入(不论价格)按 rule 切成合单,一张合计过线、均价在价带里就算过。
+ * 只返回至少一种判过的。读数里的笔数、张数、均额是这个钱包在这个市场的全部买入。
+ */
+export function compareInsiderByOrder(
+  trades: Trade[],
+  smartTags: Map<string, SmartTag>,
+  rule: SessionizeOpts,
+  opts: { minUsd?: number; minPrice?: number; maxPrice?: number } = {},
+): DiscoveryOrderCompare[] {
+  const {
+    minUsd = INSIDER_MIN_USD,
+    minPrice = INSIDER_MIN_PRICE,
+    maxPrice = INSIDER_MAX_PRICE,
+  } = opts;
+  const seen = new Set<string>();
+  const fills: BuyFill[] = [];
+  for (const t of trades) {
+    if (t.side !== "BUY") continue;
+    const wallet = t.proxyWallet.toLowerCase();
+    if (smartTags.has(wallet)) continue;
+    const dk = dedupKey(t);
+    if (seen.has(dk)) continue;
+    seen.add(dk);
+    fills.push({
+      wallet,
+      asset: t.asset,
+      side: "BUY",
+      ts: t.timestamp,
+      usd: notionalUsd(t),
+      price: t.price,
+      trade: t,
+    });
+  }
+  interface Acc {
+    fills: number;
+    orders: number;
+    usd: number;
+    ts: number;
+    byFill: boolean;
+    byOrder: boolean;
+    /** 过线的那一笔或那一张里金额最大的,读数的标题和结果取它。 */
+    best: { usd: number; trade: Trade } | null;
+  }
+  const acc = new Map<string, Acc>();
+  const accOf = (wallet: string, cid: string): Acc => {
+    const key = `${wallet}:${cid}`;
+    let a = acc.get(key);
+    if (!a) {
+      a = {
+        fills: 0,
+        orders: 0,
+        usd: 0,
+        ts: 0,
+        byFill: false,
+        byOrder: false,
+        best: null,
+      };
+      acc.set(key, a);
+    }
+    return a;
+  };
+  const inBand = (p: number) => p >= minPrice && p <= maxPrice;
+  for (const f of fills) {
+    const a = accOf(f.wallet, f.trade.conditionId);
+    a.fills += 1;
+    a.usd += f.usd;
+    if (f.ts > a.ts) a.ts = f.ts;
+    if (f.usd >= minUsd && inBand(f.price)) {
+      a.byFill = true;
+      if (!a.best || f.usd > a.best.usd)
+        a.best = { usd: f.usd, trade: f.trade };
+    }
+  }
+  for (const s of sessionize(fills, rule)) {
+    const head = s.fills[0];
+    const a = accOf(head.wallet, head.trade.conditionId);
+    a.orders += 1;
+    const o = orderTotals(s.fills);
+    if (o.usd >= minUsd && inBand(o.vwap)) {
+      a.byOrder = true;
+      if (!a.best || o.usd > a.best.usd)
+        a.best = { usd: o.usd, trade: head.trade };
+    }
+  }
+  const out: DiscoveryOrderCompare[] = [];
+  for (const [key, a] of acc) {
+    if (!a.byFill && !a.byOrder) continue;
+    const t = a.best!.trade;
+    out.push({
+      address: key.slice(0, key.indexOf(":")),
+      channel: "insider",
+      conditionId: t.conditionId,
+      byFill: a.byFill,
+      byOrder: a.byOrder,
+      fills: a.fills,
+      orders: a.orders,
+      avgFillUsd: a.fills > 0 ? a.usd / a.fills : 0,
+      avgOrderUsd: a.orders > 0 ? a.usd / a.orders : 0,
+      ts: a.ts,
+      title: t.title ?? null,
+      slug: t.slug ?? null,
+      outcome: t.outcome ?? null,
+    });
+  }
+  return out;
+}
+
+/** 并列读数留多少天(按最后一笔买入的时间算,和证据表的 30 天窗口同一个口径)。 */
+export const ORDER_COMPARE_KEEP_DAYS = 30;
+
+/**
+ * 写并列读数。主键(钱包、通道、市场):两种判法的旗子只升不降(哪一轮判过就记过,和证据行
+ * 「哪一轮看到就有」同一个意思);笔数、张数和均额跟严格更新的观察走(窗口往后滑、老成交滑
+ * 出去时读数不倒退)。顺手清掉 30 天以前的行。返回写了几行。
+ */
+export function recordOrderCompare(
+  db: DB,
+  rows: DiscoveryOrderCompare[],
+  nowSec: number,
+): number {
+  const ins = db.prepare(
+    `INSERT INTO discovery_order_compare
+       (address, channel, condition_id, by_fill, by_order, fills, orders,
+        avg_fill_usd, avg_order_usd, evidence_ts, title, slug, outcome,
+        first_seen, last_seen)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(address, channel, condition_id) DO UPDATE SET
+       by_fill = MAX(discovery_order_compare.by_fill, excluded.by_fill),
+       by_order = MAX(discovery_order_compare.by_order, excluded.by_order),
+       fills = CASE WHEN excluded.evidence_ts > discovery_order_compare.evidence_ts
+                    THEN excluded.fills ELSE discovery_order_compare.fills END,
+       orders = CASE WHEN excluded.evidence_ts > discovery_order_compare.evidence_ts
+                     THEN excluded.orders ELSE discovery_order_compare.orders END,
+       avg_fill_usd = CASE WHEN excluded.evidence_ts > discovery_order_compare.evidence_ts
+                           THEN excluded.avg_fill_usd ELSE discovery_order_compare.avg_fill_usd END,
+       avg_order_usd = CASE WHEN excluded.evidence_ts > discovery_order_compare.evidence_ts
+                            THEN excluded.avg_order_usd ELSE discovery_order_compare.avg_order_usd END,
+       evidence_ts = MAX(discovery_order_compare.evidence_ts, excluded.evidence_ts),
+       title = COALESCE(excluded.title, discovery_order_compare.title),
+       slug = COALESCE(excluded.slug, discovery_order_compare.slug),
+       outcome = COALESCE(excluded.outcome, discovery_order_compare.outcome),
+       last_seen = excluded.last_seen`,
+  );
+  let written = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      written += ins.run(
+        r.address,
+        r.channel,
+        r.conditionId,
+        r.byFill ? 1 : 0,
+        r.byOrder ? 1 : 0,
+        r.fills,
+        r.orders,
+        r.avgFillUsd,
+        r.avgOrderUsd,
+        r.ts,
+        r.title,
+        r.slug,
+        r.outcome,
+        nowSec,
+        nowSec,
+      ).changes;
+    }
+    db.prepare("DELETE FROM discovery_order_compare WHERE evidence_ts < ?").run(
+      nowSec - ORDER_COMPARE_KEEP_DAYS * 86_400,
+    );
+  })();
+  return written;
+}
+
+/** 对照卡片列几行「只有按单笔才过」。 */
+export const ORDER_COMPARE_TOP = 20;
+
+/** /manage「合单校准」的发现通道对照卡片。 */
+export interface OrderCompareReport {
+  nowSec: number;
+  windowDays: number;
+  /** 现在的合单规则(读数按写的那一轮的规则切,规则改过的话老行是按老规则切的)。 */
+  rule: SessionizeOpts;
+  /** 表里最早一行写进来的时刻;空表是 null。不满 windowDays 天时卡片照实说。 */
+  since: number | null;
+  /** 每条通道三个数:按单笔判过、按合单判过、两种都过的(钱包、市场)个数。 */
+  channels: {
+    channel: CompareChannel;
+    byFill: number;
+    byOrder: number;
+    both: number;
+  }[];
+  /** 只有按单笔才过的,笔数比张数多得最多的在前。 */
+  fillOnly: {
+    address: string;
+    channel: CompareChannel;
+    conditionId: string;
+    title: string | null;
+    slug: string | null;
+    outcome: string | null;
+    fills: number;
+    orders: number;
+    avgFillUsd: number;
+    avgOrderUsd: number;
+    ts: number;
+  }[];
+}
+
+/** 读对照卡片:近 30 天(按最后一笔买入的时间)。只读。 */
+export function readOrderCompareReport(
+  db: DB,
+  nowSec: number,
+): OrderCompareReport {
+  const from = nowSec - ORDER_COMPARE_KEEP_DAYS * 86_400;
+  const counts = db
+    .prepare(
+      `SELECT channel,
+              SUM(by_fill) AS byFill,
+              SUM(by_order) AS byOrder,
+              SUM(CASE WHEN by_fill = 1 AND by_order = 1 THEN 1 ELSE 0 END) AS both
+         FROM discovery_order_compare
+        WHERE evidence_ts >= ?
+        GROUP BY channel`,
+    )
+    .all(from) as {
+    channel: string;
+    byFill: number;
+    byOrder: number;
+    both: number;
+  }[];
+  const channels = (["splitter", "insider"] as const).map((channel) => {
+    const c = counts.find((r) => r.channel === channel);
+    return {
+      channel,
+      byFill: c?.byFill ?? 0,
+      byOrder: c?.byOrder ?? 0,
+      both: c?.both ?? 0,
+    };
+  });
+  const fillOnly = (
+    db
+      .prepare(
+        `SELECT address, channel, condition_id AS conditionId, title, slug, outcome,
+                fills, orders, avg_fill_usd AS avgFillUsd, avg_order_usd AS avgOrderUsd,
+                evidence_ts AS ts
+           FROM discovery_order_compare
+          WHERE evidence_ts >= ? AND by_fill = 1 AND by_order = 0
+          ORDER BY fills - orders DESC, evidence_ts DESC, address, channel, condition_id
+          LIMIT ?`,
+      )
+      .all(from, ORDER_COMPARE_TOP) as OrderCompareReport["fillOnly"]
+  ).map((r) => ({ ...r, channel: r.channel as CompareChannel }));
+  const since = (
+    db
+      .prepare("SELECT MIN(first_seen) AS t FROM discovery_order_compare")
+      .get() as { t: number | null }
+  ).t;
+  const cfg = getOrderEngineConfig(db);
+  return {
+    nowSec,
+    windowDays: ORDER_COMPARE_KEEP_DAYS,
+    rule: { gapSec: cfg.gapSec, maxSpanSec: cfg.maxSpanSec },
+    since,
+    channels,
+    fillOnly,
+  };
+}
+
 /**
  * Persist evidence rows. The PK dedups per (wallet, channel, market), but a
  * strictly NEWER observation of the same behavior refreshes the row
@@ -494,6 +886,8 @@ export async function collectFirehoseEvidence(
     agesFetcher?: typeof getWalletAges;
     maxAgeLookups?: number;
     insiderMaxAgeDays?: number;
+    /** 并列读数切合单用的规则;缺省读合单引擎的配置(间隔、最长跨度)。 */
+    orderRule?: SessionizeOpts;
   } = {},
 ): Promise<FirehoseResult> {
   const {
@@ -558,6 +952,25 @@ export async function collectFirehoseEvidence(
 
   const all = [...echo, ...splitter, ...insider];
   const inserted = recordEvidence(db, all, nowSec);
+  // 按合单的并列读数(拆单聚合 P23):同一个窗口,只记录,不进证据表。放在证据写完之后、自己
+  // 兜底:这一步出错不影响证据,也不影响这一轮的返回值。
+  try {
+    const rule =
+      opts.orderRule ??
+      (({ gapSec, maxSpanSec }) => ({ gapSec, maxSpanSec }))(
+        getOrderEngineConfig(db),
+      );
+    recordOrderCompare(
+      db,
+      [
+        ...compareSplitterByOrder(trades, rule),
+        ...compareInsiderByOrder(trades, smartTags, rule),
+      ],
+      nowSec,
+    );
+  } catch (e) {
+    console.error("[discovery] order compare failed", e);
+  }
   if (all.length > 0) {
     console.log(
       `[discovery] firehose evidence: echo ${echo.length} · splitter ${splitter.length} · insider ${insider.length} — ${inserted} new/refreshed row(s)`,

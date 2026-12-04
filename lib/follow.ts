@@ -37,6 +37,7 @@ import {
   reconcileSignalSettlements,
   recordStrategySignal,
 } from "./strategySignals";
+import { getOrderEngineConfig } from "./orders/config";
 import { latestPriceByAsset } from "./trades";
 import type { Trade } from "./types";
 
@@ -508,6 +509,10 @@ function parseStrategy(
     minTotalNetUsd: numOr(p.minTotalNetUsd) ?? undefined,
     minWalletScore: numOr(p.minWalletScore) ?? undefined,
     minSingleFillUsd: numOr(p.minSingleFillUsd) ?? undefined,
+    // 拆单聚合 P23:heavy_order 的合单合计门槛;影子档只有明确写成 true 才算(既有 25 档
+    // 都没有这两个字段,解析结果里它们是 undefined,和改动前一样)。
+    minOrderUsd: numOr(p.minOrderUsd) ?? undefined,
+    shadow: p.shadow === true ? true : undefined,
     minTiltPct: numOr(p.minTiltPct) ?? undefined,
     minPerSideUsd: numOr(p.minPerSideUsd) ?? undefined,
     side: sideValid ? (p.side as "lead" | "minor") : "lead",
@@ -814,6 +819,15 @@ export async function runFollowCycle(
     } catch (e) {
       console.warn("[follow] 钱包年龄预取失败,cohort_follow 本轮无候选:", e);
     }
+    // 合单的归并规则(拆单聚合 P23,heavy_order 用):每轮读一次合单引擎的配置。读不到时留空,
+    // detector 退回合单引擎的默认值;其余 detector 不读它。
+    let orderRule: DetectorCtx["orderRule"];
+    try {
+      const oc = getOrderEngineConfig(db);
+      orderRule = { gapSec: oc.gapSec, maxSpanSec: oc.maxSpanSec };
+    } catch (e) {
+      console.warn("[follow] 合单引擎配置读取失败,heavy_order 本轮用默认归并规则:", e);
+    }
     const ctx: DetectorCtx = {
       smart,
       nowSec,
@@ -822,6 +836,7 @@ export async function runFollowCycle(
       prevTilt,
       skillSmart,
       walletAges,
+      orderRule,
     };
     for (const s of strategies) {
       // pool=skill:只把聪明钱标签表换成技能池子表,detector 零改动(设计 §4.3)。
@@ -1901,6 +1916,13 @@ export interface FollowStrategyView {
     minSingleFillUsd?: number;
     minTiltPct?: number;
     minNetUsd?: number;
+    /** heavy_order 的合单合计门槛(拆单聚合 P23)。 */
+    minOrderUsd?: number;
+    /**
+     * 影子档(拆单聚合 P23):只有 params_json 里明确写成 true 才有这个键,其余档没有
+     * (序列化后的字节和改动前一样)。公开读数整档剔除影子档,只有带令牌的管理视图看得到。
+     */
+    shadow?: true;
     /**
      * 反向对照档标记(2026-08-13):true = 该档对每个信号买对面 outcome
      * (lib/reverse.ts)。展示层靠它画「反向对照」Tag 与参数提示的反向前缀。
@@ -2026,6 +2048,8 @@ function parseParamsView(
     minSingleFillUsd: numOrUndef(p.minSingleFillUsd),
     minTiltPct: numOrUndef(p.minTiltPct),
     minNetUsd: numOrUndef(p.minNetUsd),
+    minOrderUsd: numOrUndef(p.minOrderUsd),
+    shadow: p.shadow === true ? true : undefined,
     // 严格 === true:方向开关被脏值悄悄置真会把整档展示成反向,展示与开仓
     // (parseStrategy 的 reverse 消毒)必须落到同一个答案。
     reverse: p.reverse === true,

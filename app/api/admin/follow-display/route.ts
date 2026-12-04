@@ -7,6 +7,7 @@ import {
   setFollowDisplaySettings,
   strategyKey,
 } from "../../../../lib/followDisplaySettings";
+import { isShadowParams } from "../../../../lib/shadowStrategy";
 import { strategyCode } from "../../../../lib/strategyCodes";
 
 export const runtime = "nodejs";
@@ -40,16 +41,29 @@ function openDash() {
   return openDb(process.env.DASH_DB ?? "data.sqlite");
 }
 
-type StrategyRow = { name: string; enabled: number };
+type StrategyRow = {
+  name: string;
+  enabled: number;
+  params_json: string | null;
+};
 
-/** 档位清单:档名 · 冻结档位码 · 白名单键 · 当前是否露出。 */
+/**
+ * 档位清单:档名 · 冻结档位码 · 白名单键 · 当前是否露出。
+ *
+ * 影子档(拆单聚合 P23)不在这张清单里:公开页不管白名单怎么配都不列它
+ * (lib/followPublicView),列出来让运营勾选,勾了也露不出来。
+ */
 function listStrategies(
   db: ReturnType<typeof openDash>,
   visibleCodes: string[] | null,
 ) {
-  const rows = db
-    .prepare("SELECT name, enabled FROM follow_strategies ORDER BY id")
-    .all() as StrategyRow[];
+  const rows = (
+    db
+      .prepare(
+        "SELECT name, enabled, params_json FROM follow_strategies ORDER BY id",
+      )
+      .all() as StrategyRow[]
+  ).filter((r) => !isShadowParams(r.params_json));
   return rows.map((r) => ({
     name: r.name,
     // null 是诚实的:运营手工建的档没有对外码(见 lib/strategyCodes)。

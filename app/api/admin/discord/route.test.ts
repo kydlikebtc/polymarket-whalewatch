@@ -70,3 +70,8 @@ it("saves a protected destination and can pause it even when Discord is unreacha
   expect((await POST(request({action:"upsert-target",id,label:"会员大单",guildId:GUILD,channelId:PRIVATE,audience:"member",paused:true}))).status).toBe(200);
   const db=openDb(process.env.DASH_DB); expect(db.prepare("SELECT paused FROM discord_targets WHERE id=?").get(id)).toEqual({paused:1}); db.close();
 });
+it("leaves the order shadow tier out of the route strategy picker because it never pushes",async()=>{
+  const body=await (await GET(request())).json();
+  expect(body.strategies).toHaveLength(25);
+  expect(body.strategies.map((s:{name:string})=>s.name)).not.toContain("巨鲸（合单影子）");
+});

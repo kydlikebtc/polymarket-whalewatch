@@ -13,6 +13,27 @@ export {
   scopeLabel,
 } from "../../lib/keyScopes";
 
+/**
+ * 「推送中 N / M 档」的分子分母(拆单聚合 P23):影子档只做纸面记录、推送接口不接受放开,
+ * 不算可推送的档,分子分母都不含它;库里就算被手工改成 push_enabled = 1 也不算推送中。
+ */
+export function pushTally(
+  strategies: readonly { pushEnabled: boolean; shadow?: true }[],
+): { pushed: number; total: number; shadow: number } {
+  let pushed = 0;
+  let total = 0;
+  let shadow = 0;
+  for (const s of strategies) {
+    if (s.shadow) {
+      shadow++;
+      continue;
+    }
+    total++;
+    if (s.pushEnabled) pushed++;
+  }
+  return { pushed, total, shadow };
+}
+
 export const cents = (p: number | null | undefined): string =>
   p == null ? "—" : `${(p * 100).toFixed(1).replace(/\.0$/, "")}¢`;
 

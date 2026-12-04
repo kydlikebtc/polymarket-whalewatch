@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import { listBusDefs } from "./busDefs";
 import { BUS_TYPES, type BusSourceType } from "./signalBus";
+import { pushableSql } from "./shadowStrategy";
 import { DIGEST_DAY_KEY } from "./signalDigest";
 import { strategyCode } from "./strategyCodes";
 
@@ -56,7 +57,7 @@ const SUBSCRIBABLE_BUS: BusSourceType[] = [
 export function buildApiDocsStatus(db: DB): ApiDocsStatus {
   const rows = db
     .prepare(
-      "SELECT id, name FROM follow_strategies WHERE push_enabled = 1 ORDER BY id",
+      `SELECT id, name FROM follow_strategies st WHERE ${pushableSql("st")} ORDER BY id`,
     )
     .all() as { id: number; name: string }[];
   const strategies: PublishedStrategy[] = rows.map((r) => ({

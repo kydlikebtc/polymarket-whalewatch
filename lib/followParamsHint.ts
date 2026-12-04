@@ -44,6 +44,8 @@ export type ParamsView = {
   minSingleFillUsd?: number;
   minTiltPct?: number;
   minNetUsd?: number;
+  /** heavy_order 的合单合计门槛(拆单聚合 P23)。 */
+  minOrderUsd?: number;
   reverse?: boolean;
   // 第五批(设计 §4):phase/pool 是档位身份(见 lib/follow.ts
   // FollowStrategyView.params 同名字段注释),这里用宽类型 string 而不是字面量
@@ -139,6 +141,15 @@ function sourceCoreHintBase(p: ParamsView, source: string, t: TFn): string {
         parts.push(
           t("占 24h 成交量 ≥{pct}%", { pct: Math.round(p.minImpact24h * 100) }),
         );
+      return parts.join(" · ");
+    }
+    case "heavy_order": {
+      // 拆单聚合 P23:巨鲸档按合单 —— 同一钱包、同一结果、同一方向的成交并成一张,合计过线。
+      const parts = [
+        t("一张合单合计 ≥${v}", { v: fmtUsd0(p.minOrderUsd ?? 0) }),
+      ];
+      if (p.minWalletScore != null)
+        parts.push(t("钱包评分≥{n}", { n: p.minWalletScore }));
       return parts.join(" · ");
     }
     case "lopsided": {

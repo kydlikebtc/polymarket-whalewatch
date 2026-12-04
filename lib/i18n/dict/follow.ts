@@ -508,4 +508,8 @@ export const DICT_FOLLOW: Record<string, string> = {
   "这一档在这段时间里没有能评的结算。":
     "This tier has no gradeable settlements in this range.",
   "{n} 条信号": "{n} signals",
+  // 拆单聚合 P23:影子档(只做纸面记录、不推送),只在带令牌的管理视图出现。
+  影子档: "Shadow tier",
+  "巨鲸（合单影子）": "Whale Follow (Order Shadow)",
+  "一张合单合计 ≥${v}": "one order totals ≥${v}",
 };

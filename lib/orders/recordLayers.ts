@@ -314,15 +314,15 @@ const marketOf = (conditionId: string | null, asset: string): string =>
   conditionId ?? `asset:${asset}`;
 
 /**
- * 把行折成合单层的样本：引擎记的按合单，归不到的现切，再按衔接规则并进引擎的合单。只返回窗口里
- * （有一行入库时间不早于 since）、已结算、算得出均价的样本；rowSample 是每一行落在哪个样本里。
+ * 把行折成合单：引擎记的按合单，归不到的现切，再按衔接规则并进引擎的合单。不筛窗口和结算（样本、
+ * 风格表的并列读数各自筛）；rowSample 是每一行落在哪张里。
  */
-function buildOrderSamples(
+function foldOrders(
   db: DB,
   rows: readonly LayerRow[],
   since: number,
   rule: OrderRule,
-): { samples: OrderSample[]; rowSample: Map<number, string> } {
+): { building: Map<string, Building>; rowSample: Map<number, string> } {
   const building = new Map<string, Building>();
   const rowSample = new Map<number, string>();
   const orderById = db.prepare(
@@ -473,6 +473,20 @@ function buildOrderSamples(
     for (const f of s.fills) for (const r of f.rows) take(own, r);
   }
 
+  return { building, rowSample };
+}
+
+/**
+ * 把行折成合单层的样本（foldOrders）。只返回窗口里（有一行入库时间不早于 since）、已结算、算得出
+ * 均价的样本；rowSample 是每一行落在哪个样本里。
+ */
+function buildOrderSamples(
+  db: DB,
+  rows: readonly LayerRow[],
+  since: number,
+  rule: OrderRule,
+): { samples: OrderSample[]; rowSample: Map<number, string> } {
+  const { building, rowSample } = foldOrders(db, rows, since, rule);
   const samples: OrderSample[] = [];
   for (const b of building.values()) {
     if (!b.inWindow || b.rp == null || b.vwap == null) continue;
@@ -574,6 +588,68 @@ export function readOrderSamples(
     opts.wallet?.toLowerCase() ?? null,
   );
   return buildOrderSamples(db, rows, since, rule).samples;
+}
+
+/** 折出来的一张合单（不按结算筛），池内钱包风格表的并列读数用（拆单聚合 P23）。 */
+export interface FoldedOrder {
+  /** order:<合单编号> 或 alerts:<最早一行的去重键>，和合单层样本的 key 同一个写法。 */
+  key: string;
+  wallet: string;
+  side: Side;
+  firstTs: number;
+  /**
+   * 合单合计：引擎记的是 orders.usd（门槛以下的成交、点名补读补上的都算，挂单成交不算），并进了
+   * 现切的段的再加上那几行；现切的是这几行的金额。
+   */
+  usd: number;
+  /** 落在这张里的提醒行数（同一笔成交的大额、聪明钱两条行各算一行）。 */
+  alerts: number;
+}
+
+/**
+ * 近 days 天的大额、聪明钱提醒按合单层的规则折成合单（引擎记的按合单、归不到的现切、首尾相接的
+ * 并进引擎的合单），不按结算筛，有一行在窗口里就算。keep 给了只留它说要的行（钱包风格表只要池内
+ * 钱包、载荷里有价格和数量的行，和 buildPoolStyles 读的是同一批）。只读。
+ */
+export function readFoldedOrders(
+  db: DB,
+  nowSec: number,
+  opts: {
+    days: number;
+    keep?: (row: {
+      wallet: string | null;
+      price: number | null;
+      size: number | null;
+    }) => boolean;
+  },
+): FoldedOrder[] {
+  const rule = orderRuleOf(db);
+  const since = nowSec - opts.days * 86_400;
+  const all = readRows(db, since - rule.maxSpanSec, ["large", "smart"], null);
+  const rows = opts.keep ? all.filter((r) => opts.keep!(r)) : all;
+  const { building } = foldOrders(db, rows, since, rule);
+  const out: FoldedOrder[] = [];
+  for (const b of building.values()) {
+    if (!b.inWindow) continue;
+    out.push({
+      key: b.key,
+      wallet: b.wallet,
+      side: b.side,
+      firstTs: b.firstTs,
+      usd: b.usd,
+      alerts: b.rowIds.length,
+    });
+  }
+  out.sort((a, b) =>
+    a.firstTs !== b.firstTs
+      ? a.firstTs - b.firstTs
+      : a.key < b.key
+        ? -1
+        : a.key > b.key
+          ? 1
+          : 0,
+  );
+  return out;
 }
 
 /** 钱包页的三层战绩。读失败时抛错，调用方（钱包页的接口）答 500。 */

@@ -2,6 +2,7 @@ import type { DB } from "./db";
 import type { SignalRecord } from "./signalRecord";
 import { strategyCode } from "./strategyCodes";
 import { strategyRecord30d } from "./strategySignals";
+import { pushableSql } from "./shadowStrategy";
 import { buildSignalEvent, type SignalEventV1 } from "./webhookDelivery";
 
 // 对外信号批次 2:/api/signals 的 strategies 段。
@@ -151,7 +152,7 @@ export function buildStrategyFeed(
   const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
   const strategies = db
     .prepare(
-      "SELECT id, name, params_json, push_enabled FROM follow_strategies WHERE push_enabled = 1",
+      `SELECT id, name, params_json, push_enabled FROM follow_strategies st WHERE ${pushableSql("st")}`,
     )
     .all() as {
     id: number;

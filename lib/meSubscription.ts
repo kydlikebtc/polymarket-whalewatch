@@ -8,6 +8,7 @@ import {
   type TgKinds,
 } from "./tgTargets";
 import { strategyKey } from "./followDisplaySettings";
+import { pushableSql } from "./shadowStrategy";
 
 // 「我的订阅」的纯逻辑层(2026-09-15 批次 3)。路由只做 HTTP 的事,判断全在这里
 // —— 于是越权与白名单这两条红线可以被单测直接钉住,不必起服务器。
@@ -63,7 +64,7 @@ export function listAvailableStrategies(db: DB): StrategyOption[] {
   return (
     db
       .prepare(
-        "SELECT name FROM follow_strategies WHERE push_enabled = 1 ORDER BY id",
+        `SELECT name FROM follow_strategies st WHERE ${pushableSql("st")} ORDER BY id`,
       )
       .all() as { name: string }[]
   ).map((r) => ({ key: strategyKey(r.name), name: r.name }));

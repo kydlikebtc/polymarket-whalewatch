@@ -9,6 +9,7 @@ import { sourceOf } from "./strategyFeed";
 import { strategyRecord30d } from "./strategySignals";
 import { strategyKey } from "./followDisplaySettings";
 import { isPermanentSendError } from "./telegram";
+import { pushableSql } from "./shadowStrategy";
 
 // 对外信号批次 1:投递总线(第七个 worker 循环的循环体)。
 // 消费 strategy_signals 台账、按通道扇出,信号侧(detector/开仓)对通道零感知。
@@ -232,7 +233,7 @@ export async function runDeliveryCycle(
         .prepare(
           `SELECT s.*, st.name AS strategy_name FROM strategy_signals s
          JOIN follow_strategies st ON st.id = s.strategy_id
-         WHERE st.push_enabled = 1
+         WHERE ${pushableSql("st")}
            AND NOT EXISTS (SELECT 1 FROM signal_deliveries d
                            WHERE d.signal_id = s.id AND d.event = 'entry' AND d.channel = ?)
          ORDER BY s.emitted_at ASC`,
@@ -317,7 +318,7 @@ export async function runDeliveryCycle(
          JOIN follow_strategies st ON st.id = s.strategy_id
          JOIN signal_deliveries de ON de.signal_id = s.id
               AND de.event = 'entry' AND de.channel = ? AND de.status = 'sent'
-         WHERE st.push_enabled = 1 AND s.settled = 1
+         WHERE ${pushableSql("st")} AND s.settled = 1
            AND NOT EXISTS (SELECT 1 FROM signal_deliveries d
                            WHERE d.signal_id = s.id AND d.event = 'settle' AND d.channel = ?)
          ORDER BY s.settled_ts ASC`,

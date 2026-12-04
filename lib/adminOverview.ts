@@ -3,6 +3,7 @@ import { readOrderLag, type LagReading } from "./orders/shadow";
 import { ENTRY_MAX_AGE_SEC } from "./signalDelivery";
 import { DIGEST_DAY_KEY, DIGEST_PREV_KEY } from "./signalDigest";
 import type { SignalRecord } from "./signalRecord";
+import { isShadowParams, pushableSql } from "./shadowStrategy";
 import { readSkillPoolMeta, SKILL_MAX_AGE_SEC } from "./skillPool";
 import { strategyCode } from "./strategyCodes";
 import { sourceOf } from "./strategyFeed";
@@ -33,6 +34,11 @@ export interface StrategyPushRow {
   };
   /** 已发送的 entry 投递计数(按通道)。 */
   deliveries: { sentPaid: number; sentPublic: number };
+  /**
+   * 影子档(拆单聚合 P23):只做纸面记录,不推送。只有影子档这一行有这个键,页面写
+   * 「影子档 · 只做纸面记录」、不放推送开关;其余行的字节和改动前一样。
+   */
+  shadow?: true;
 }
 
 export interface RecentSignalRow {
@@ -488,6 +494,7 @@ export function buildAdminSignalOverview(
         sentPaid: sentBy("tg_paid"),
         sentPublic: sentBy("tg_public"),
       },
+      ...(isShadowParams(st.params_json) ? { shadow: true as const } : {}),
     };
   });
 
@@ -538,7 +545,7 @@ export function buildAdminSignalOverview(
   const pendingStmt = db.prepare(
     `SELECT COUNT(*) AS n FROM strategy_signals s
      JOIN follow_strategies st ON st.id = s.strategy_id
-     WHERE st.push_enabled = 1
+     WHERE ${pushableSql("st")}
        AND s.emitted_at <= ? AND s.emitted_at > ?
        AND NOT EXISTS (SELECT 1 FROM signal_deliveries d
                        WHERE d.signal_id = s.id AND d.event = 'entry' AND d.channel = ?)`,

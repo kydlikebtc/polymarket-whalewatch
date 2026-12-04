@@ -73,12 +73,16 @@ function stripParams(params: Record<string, unknown>): PublicParams {
  * 未露出的档**整条剔除**而不是只藏它的卡片:净值曲线、优势矩阵、仓位明细
  * 全都是从 strategies[] 派生的,源头拿掉才不会出现「卡片没了但曲线里还有
  * 它那条线」这种自相矛盾的页面。
+ *
+ * 影子档(拆单聚合 P23,params.shadow === true)不管白名单怎么配都整条剔除:它只做
+ * 纸面记录,公开读数里没有它;带令牌的管理视图不走这个函数,照列。
  */
 export function toPublicFollowStrategies<T extends StrategyLike>(
   strategies: T[],
   settings: FollowDisplaySettings,
 ): PublicFollowStrategy<T>[] {
   return strategies
+    .filter((s) => s.params.shadow !== true)
     .filter((s) => isStrategyVisible(s.name, settings.visibleCodes))
     .map((s) => ({
       ...s,

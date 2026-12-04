@@ -6,13 +6,14 @@ import {
 } from "./followCandidate";
 
 describe("FollowCandidate 契约", () => {
-  it("八个 source kind 全部登记", () => {
+  it("九个 source kind 全部登记", () => {
     expect([...FOLLOW_SOURCE_KINDS].sort()).toEqual([
       "cohort_follow",
       "confluence",
       "consensus",
       "early_winner",
       "heavy",
+      "heavy_order", // 拆单聚合 P23:只给影子档用
       "lone_wolf",
       "lopsided",
       "resolved",

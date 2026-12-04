@@ -7,6 +7,7 @@ import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
+import { ORDER_COMPARE_KEEP_DAYS } from "./discovery";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
@@ -169,6 +170,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: ACCUM_RULES.keepDays,
     archive: false,
     what: "拆单累计过档的前向记录",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "discovery_order_compare",
+    column: "evidence_ts",
+    unit: "sec",
+    keepDays: ORDER_COMPARE_KEEP_DAYS,
+    archive: false,
+    what: "发现通道按单笔、按合单的并列读数（合单校准）",
     prunedBy: "聪明钱共识 + 策略跟单",
   },
   {
