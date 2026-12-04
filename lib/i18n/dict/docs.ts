@@ -1184,4 +1184,13 @@ export const DICT_DOCS: Record<string, string> = {
     "“Marks” at the top of Replay defaults to “By order”: large trades and smart money get one dot per order, bigger for a larger total, and hovering shows the fill count, average price and duration; switch to “By fill” for one dot per fill again, and this device remembers it.",
   "按订单画时，金额前带「≥」的点是本站在告警上现切的合单，只看得到过告警门槛的成交，合计是下限。":
     "Drawn by order, a dot whose amount starts with “≥” is an order this site grouped on the fly from its alerts, which only see fills that passed the alert threshold, so its total is a lower bound.",
+  // 拆单聚合 P21 三层战绩（钱包档案、信号战绩）
+  "「本工具历史命中」顶上是三层战绩：近 30 天本站对这个钱包的大额和聪明钱提醒，按逐笔、合单、市场三种样本单位各打一次分，写出样本、命中、市场同价位预期、超额和判词。逐笔那一行就是推送里的数。":
+    "At the top of “This tool's past hits” is the three-layer record: this site's large-trade and smart-money alerts on the wallet over the last 30 days, scored once for each of three sample units (per fill, per order, per market), with samples, hits, what the market expected at the same prices, excess and verdict. The per-fill row is the number in pushes.",
+  "三层战绩里逐笔和合单两层差得多，多半是这个钱包常把一次出手拆成好几笔：逐笔里算几次，合单里只算一次。合单、市场两层只并排看，不进推送，也不改评分；它和出手记录的合单命中率也不是一个数。":
+    "When the per-fill and per-order layers differ a lot, the wallet usually splits one entry into several fills: it counts several times per fill and once per order. The order and market layers are side by side only, do not go into pushes and do not change the score; they are not the same number as the order hit rate under Entries either.",
+  "策略卡下面的「大额提醒战绩 · 三层并排」：本站近 30 天的大额和聪明钱提醒，按逐笔、合单、市场三种样本单位各打一次分。它是提醒的战绩，不是上面那些策略信号的。":
+    "“Large alert record · three layers side by side” below the strategy cards: this site's large-trade and smart-money alerts over the last 30 days, scored once for each of three sample units (per fill, per order, per market). It is the record of the alerts, not of the strategy signals above.",
+  "三层并排里逐笔那一行就是推送里用的数，合单、市场两层只在这里看；拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
+    "In the three layers side by side, the per-fill row is the number pushes use, and the order and market layers are shown here only; an entry split into several fills counts several times per fill and once per order.",
 };

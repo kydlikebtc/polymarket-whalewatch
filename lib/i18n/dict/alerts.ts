@@ -197,4 +197,19 @@ export const DICT_ALERTS: Record<string, string> = {
   "虚线 = 50%": "Dashed = 50%",
   "各类告警 10 分钟、1 小时、24 小时后的方向命中率":
     "Direction hit rate of each alert type 10 minutes, 1 hour and 24 hours later",
+  // /record「大额提醒战绩 · 三层并排」（拆单聚合 S23，P21）；表格的键在 wallet 分片
+  大额提醒: "Large-trade alerts",
+  聪明钱提醒: "Smart-money alerts",
+  "大额提醒战绩 · 三层并排": "Large alert record · three layers side by side",
+  "提醒，不是策略信号 · 近 {d} 天":
+    "Alerts, not strategy signals · last {d} days",
+  这块数字怎么读: "How to read these numbers",
+  "这是本站大额和聪明钱提醒的战绩，不是上面那些策略信号的战绩；提醒照常推送，不经过信号通道。":
+    "This is the record of this site's large-trade and smart-money alerts, not of the strategy signals above; alerts are pushed as usual and do not go through the signal channel.",
+  "只算近 {d} 天入库、已经结算的提醒。":
+    "Only alerts stored in the last {d} days that have settled are counted.",
+  "逐笔那一行就是推送里用的数；合单、市场两层只在这里并排看，不进推送。":
+    "The per-fill row is the number pushes use; the order and market layers are shown side by side here only and do not go into pushes.",
+  "同一批提醒按三种样本单位各打一次分：逐笔一笔一个，合单一张一个（按合单的均价判），市场是一个钱包在一个市场上一个（取最早那张合单）。拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
+    "The same alerts are scored once for each of three sample units: per fill counts each fill, per order counts each order (judged at its average price), per market counts each wallet on each market once (its earliest order). An entry split into several fills counts several times per fill and once per order.",
 };
