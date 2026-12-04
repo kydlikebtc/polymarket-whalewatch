@@ -1,5 +1,6 @@
 import { guardExpensive } from "../../../lib/apiGuard";
 import { openDb } from "../../../lib/db";
+import { FEED_VIEW_PARAM, parseViewParam } from "../../../lib/feedViewRules";
 import {
   packJson,
   packedResponse,
@@ -36,7 +37,9 @@ export const dynamic = "force-dynamic";
 //   cat     只列这个品类的市场上的动作;不带、空的、「all」都是全部。
 //   wide    带 1 的时候多给一些(FEED_WIDE_LIMIT 条):「只看自选」时页面自己从里面挑,
 //           自选的市场 id 不上传。
-// kind、minUsd、win、wide 认不出来答 400,不悄悄换成默认值;没有的品类是一条空的流。
+//   view    大单按成交(fill,默认)还是按订单(order,一行一张合单,拆单聚合 S18)。不带时
+//           响应和加这个参数之前逐字节相同。
+// kind、minUsd、win、wide、view 认不出来答 400,不悄悄换成默认值;没有的品类是一条空的流。
 //
 // 结果按参数在进程里缓存 15 秒,最多留 64 份。缓存里放的是序列化、gzip 过的字节
 // (lib/packedJson.ts 写了为什么路由自己压),带弱 ETag:半分钟拉一次,没有新动作的
@@ -65,6 +68,10 @@ export async function GET(req: Request) {
       { status: 400 },
     );
   }
+  const view = parseViewParam(search.get(FEED_VIEW_PARAM));
+  if (view == null) {
+    return Response.json({ error: "bad view" }, { status: 400 });
+  }
   const kind = kindRaw as FeedKindFilter;
   const cat = parseFilterCat(search.get(FILTER_PARAM.cat));
   const limit = wideRaw === "1" ? FEED_WIDE_LIMIT : FEED_LIMIT;
@@ -77,7 +84,7 @@ export async function GET(req: Request) {
   if (limited) return limited;
   try {
     const packed = await cache(
-      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}`,
+      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}:${view}`,
       async () => {
         const db = openDb(process.env.DASH_DB ?? "data.sqlite");
         try {
@@ -87,6 +94,7 @@ export async function GET(req: Request) {
             limit,
             cat,
             windowSec: FILTER_WINDOW_HOURS[win] * 3600,
+            view,
           });
           const { nowSec: _nowSec, since: _since, ...content } = feed;
           return packJson(feed, content);

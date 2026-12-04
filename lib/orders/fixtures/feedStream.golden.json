@@ -1,0 +1,38 @@
+[
+ {
+  "id": "run00001.1.1796296200",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000004:tok-2:0xfeed000000000000000000000000000000000002:SELL:18181.818182\",\"kind\":\"trade\",\"ts\":1796296200,\"seenAt\":1796296200,\"usd\":12000.00000012,\"wallet\":\"0xfeed000000000000000000000000000000000002\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 2?\",\"outcome\":\"No\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000002\",\"eventSlug\":\"ev-2\",\"category\":null,\"side\":\"SELL\",\"price\":0.66,\"smart\":true,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.2.1796297400",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000001:tok-1:0xfeed000000000000000000000000000000000001:BUY:36585.365854\",\"kind\":\"trade\",\"ts\":1796297400,\"seenAt\":1796297400,\"usd\":15000.00000014,\"wallet\":\"0xfeed000000000000000000000000000000000001\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 1?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000001\",\"eventSlug\":\"ev-1\",\"category\":null,\"side\":\"BUY\",\"price\":0.41,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.3.1796297440",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000002:tok-1:0xfeed000000000000000000000000000000000001:BUY:47619.047619\",\"kind\":\"trade\",\"ts\":1796297440,\"seenAt\":1796297440,\"usd\":19999.99999998,\"wallet\":\"0xfeed000000000000000000000000000000000001\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 1?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000001\",\"eventSlug\":\"ev-1\",\"category\":null,\"side\":\"BUY\",\"price\":0.42,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.4.1796297470",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000003:tok-1:0xfeed000000000000000000000000000000000001:BUY:42857.142857\",\"kind\":\"trade\",\"ts\":1796297470,\"seenAt\":1796297470,\"usd\":17999.99999994,\"wallet\":\"0xfeed000000000000000000000000000000000001\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 1?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000001\",\"eventSlug\":\"ev-1\",\"category\":null,\"side\":\"BUY\",\"price\":0.42,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.5.1796298000",
+  "data": "{\"key\":\"group:consensus:0xc0de000000000000000000000000000000000000000000000000000000000001:0:3\",\"kind\":\"consensus\",\"ts\":1796298000,\"seenAt\":1796298000,\"usd\":25000,\"wallet\":null,\"name\":null,\"reading\":null,\"title\":\"Seed market 1?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000001\",\"eventSlug\":\"ev-1\",\"category\":null,\"side\":null,\"price\":0.42,\"smart\":false,\"move\":null,\"wallets\":3,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.6.1796298600",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000005:tok-3:0xfeed000000000000000000000000000000000003:BUY:36666.666667\",\"kind\":\"trade\",\"ts\":1796298600,\"seenAt\":1796298600,\"usd\":11000.000000099999,\"wallet\":\"0xfeed000000000000000000000000000000000003\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 3?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000003\",\"eventSlug\":\"ev-3\",\"category\":null,\"side\":\"BUY\",\"price\":0.3,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.7.1796298610",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000006:tok-3:0xfeed000000000000000000000000000000000003:BUY:96774.193548\",\"kind\":\"trade\",\"ts\":1796298610,\"seenAt\":1796298610,\"usd\":29999.999999879998,\"wallet\":\"0xfeed000000000000000000000000000000000003\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 3?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000003\",\"eventSlug\":\"ev-3\",\"category\":null,\"side\":\"BUY\",\"price\":0.31,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.8.1796298800",
+  "data": "{\"key\":\"combo:combo-1\",\"kind\":\"combo\",\"ts\":1796298800,\"seenAt\":1796298800,\"usd\":9000,\"wallet\":\"0xfeed000000000000000000000000000000000008\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Leg A + Leg B\",\"outcome\":null,\"conditionId\":null,\"eventSlug\":null,\"category\":null,\"side\":\"BUY\",\"price\":0.3,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ },
+ {
+  "id": "run00001.9.1796299210",
+  "data": "{\"key\":\"trade:0xfeed000000000000000000000000000000000000000000000000000000000013:tok-3:0xfeed000000000000000000000000000000000003:BUY:65625\",\"kind\":\"trade\",\"ts\":1796299205,\"seenAt\":1796299210,\"usd\":21000,\"wallet\":\"0xfeed000000000000000000000000000000000003\",\"name\":null,\"reading\":{\"poolStatus\":\"none\",\"scoreBand\":null,\"winRate\":null,\"isMarketMaker\":false},\"title\":\"Seed market 3?\",\"outcome\":\"Yes\",\"conditionId\":\"0xc0de000000000000000000000000000000000000000000000000000000000003\",\"eventSlug\":\"ev-3\",\"category\":null,\"side\":\"BUY\",\"price\":0.32,\"smart\":false,\"move\":null,\"wallets\":null,\"cohort\":false,\"tierUsd\":null}"
+ }
+]

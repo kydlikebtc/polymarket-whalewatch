@@ -94,3 +94,21 @@ describe("钱包标签词条", () => {
     expect(DICT[INCENTIVE_TAG.label]).toBe("💸 Mostly rebates & rewards");
   });
 });
+
+describe("拆单聚合的六个词（S18）", () => {
+  it("合单、加码、撤退、反手、已跑远、回报保留率都在名词表里，名称和定义都有英文", () => {
+    for (const term of [
+      "合单",
+      "加码",
+      "撤退",
+      "反手",
+      "已跑远",
+      "回报保留率",
+    ]) {
+      const d = termDetail(term);
+      expect(d, term).not.toBe("");
+      expect(DICT[term], term).toBeDefined();
+      expect(DICT[d], term).toBeDefined();
+    }
+  });
+});

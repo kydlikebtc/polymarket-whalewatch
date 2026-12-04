@@ -17,7 +17,9 @@ import {
   siteFilterEntries,
   type FilterDim,
 } from "../../lib/siteFilterRules";
+import { viewEntry } from "../../lib/feedViewRules";
 import { FilterBar } from "../filters/FilterBar";
+import { useFeedView } from "../filters/feedViewStore";
 import { useSiteFilter } from "../filters/siteFilterStore";
 import { count, DASH, pctChange, signedUsdShort, usdShort } from "../format";
 import { useLang } from "../i18n";
@@ -100,6 +102,8 @@ export function Dashboard() {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const { ready, filter, patch, clear } = useSiteFilter(DIMS);
+  // 鲸鱼动作流的「按成交、按订单」(拆单聚合 S18):和成交页共用一份,地址栏的 view 优先。
+  const feedView = useFeedView();
   const watch = useWatchlist();
   const watchSet = useMemo(() => new Set(watch.list), [watch.list]);
   const [o, setO] = useState<Overview | null>(null);
@@ -155,9 +159,14 @@ export function Dashboard() {
 
   // 筛选写进地址栏:发出去的链接打开是同一个视图。等于默认的不写。
   useEffect(() => {
-    if (!ready) return;
-    replaceUrlQuery(buildQueryString(siteFilterEntries(filter, DIMS)));
-  }, [filter, ready]);
+    if (!ready || !feedView.ready) return;
+    replaceUrlQuery(
+      buildQueryString([
+        ...siteFilterEntries(filter, DIMS),
+        viewEntry(feedView.view),
+      ]),
+    );
+  }, [filter, ready, feedView.ready, feedView.view]);
 
   // 跟着筛选走的那几块读这一份。「只看自选」时从整张总表里自己排;总表还没到,先摆着
   // 手上那一份(调暗)。
@@ -655,7 +664,9 @@ export function Dashboard() {
               />
               <WhaleFeedPanel
                 filter={filter}
-                ready={ready}
+                ready={ready && feedView.ready}
+                view={feedView.view}
+                onView={feedView.setView}
                 watch={watchSet}
                 locale={locale}
               />

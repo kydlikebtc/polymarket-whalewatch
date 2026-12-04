@@ -38,6 +38,48 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Large trades and the whale feed can show orders instead of fills (「按订单」视图)
+
+Item P16 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S18), the first of
+phase 2. `/trades` and the whale feed (home and category pages) get a 按成交 / 按订单 switch, by fill by default. By
+order, a row is one order: consecutive fills by one wallet on one outcome in one direction, no more than 120 seconds
+apart (the order engine's own setting, read from its config). Display only: nothing is written, no push, score or
+published figure changes, and without `view` both endpoints answer byte for byte as before.
+
+- **The switch (`lib/feedViewRules.ts`, `app/filters/feedViewStore.ts`).** 视图 on the `/trades` filter bar and
+  按成交 / 按订单 beside the whale feed's type picker. One choice for both, kept in the address (`view=order`; the
+  default is not written) and in this browser (`ww.view`). The address wins; a value that cannot be read means by
+  fill.
+- **`/api/whale-feed?view=order` (`lib/orders/feedOrders.ts`).** Reads every large and smart alert row in the window,
+  including those under the minimum amount (at most 20,000; past that `more` is set), and finds each row's order
+  through `order_fills.dedup_key`. A row is then the order's own total, average price, fill count and first and last
+  fill: fills under the fetch floor and fills the targeted reread added count, maker fills do not, as in the pushes.
+  Rows the engine never recorded (before it ran, while it was off or failing) are grouped on the spot with
+  `sessionize()` and the engine's gap and span; they only see fills that passed the alert threshold, so their total is
+  a lower bound (`atLeast`, shown 「≥」). The minimum amount is compared with the total, rows sort by their last fill,
+  and each carries up to 30 fills (`order.items`, with `order.more` for the rest). The response adds `view` and
+  `orderRule`. Other kinds are unchanged. An unknown `view` answers 400, and the 15-second cache keys on it.
+- **`/api/scan?view=order`.** Same scan floor as before (the smaller of the minimum amount and $10K, on its ladder),
+  filtered by side, then grouped per request with the same rule and never stored. Totals count only fills at or above
+  the floor, which the response gives as `floorUsd`; the minimum amount is compared with the total. A row's amount is
+  the total, its price the average, its time the last fill, and `order` carries its fills with their transaction
+  hashes.
+- **`/trades`.** By order: two more columns, 笔数 and 时长; 「N 笔」 opens the fills under the row (time, amount, price,
+  Polygonscan link); the summary counts orders and names the largest, with the rule and 「合计只含 $10K 以上的成交」
+  under it; the bubble strip draws one bubble per order, sized by its total. A one-fill order reads like a fill: its
+  duration is blank and phone cards leave out both cells.
+- **Whale feed.** By order: 「N 笔 · 42 秒」 under a multi-fill row opens its fills; a lower-bound total reads
+  「≥$41K」; the rule line under the picker gives the gap.
+- **Glossary and guides.** Six terms (合单, 加码, 撤退, 反手, 已跑远, 回报保留率); the overview and `/trades` sections of
+  the guide and the how-to page, in both languages.
+- **Tests.** P16's six checks: without `view`, and with `view=fill`, both endpoints answer byte for byte what the code
+  before this change answered on a seeded database (golden file recorded from it); case A of the Dec 3 fixture, run
+  through the engine, is one row of $259,307, 4 fills and 42 seconds that opens to its four fills; an order of fills
+  each under $50K that add up to more shows at a $50K minimum, on both endpoints; rows from before the engine group
+  exactly as `sessionize()` groups them and read 「≥」; the choice survives a reload and an unknown `view` answers 400;
+  the live stream's `item` events match a golden file recorded before this change.
+- Rollback: revert. Nothing was stored.
+
 ### 2026-12-04 — Switching the order engine off while order pushes are on ends the live chains (阶段 1 验收 F1)
 
 Found by the phase-1 stage run of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-implementation.md`,

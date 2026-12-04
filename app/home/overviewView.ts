@@ -1,5 +1,6 @@
 import { buildBoardLists, rowChange } from "../../lib/boardLists";
 import type { BoardRow, MarketsBoard } from "../../lib/marketsBoard";
+import type { FeedView } from "../../lib/feedViewRules";
 import type { CategoryShare, MiniPath, Overview } from "../../lib/overview";
 import { FLAT_PRICE_DIFF, type FeedKind } from "../../lib/overviewRules";
 import {
@@ -302,16 +303,19 @@ export interface FeedWant {
   cat: string | null;
   windowSec: number;
   limit: number;
+  /** 大单按成交还是按订单(拆单聚合 S18)。 */
+  view: FeedView;
 }
 
-/** 手上这一份动作流是不是页面现在想要的那一份(换了筛选、新的还没回来时不是)。 */
+/** 手上这一份动作流是不是页面现在想要的那一份(换了筛选、视图,新的还没回来时不是)。 */
 export function feedMatches(feed: WhaleFeed, want: FeedWant): boolean {
   return (
     feed.kind === want.kind &&
     feed.minUsd === want.minUsd &&
     feed.cat === want.cat &&
     feed.nowSec - feed.since === want.windowSec &&
-    feed.limit === want.limit
+    feed.limit === want.limit &&
+    (feed.view ?? "fill") === want.view
   );
 }
 

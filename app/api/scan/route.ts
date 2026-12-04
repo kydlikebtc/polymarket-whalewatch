@@ -2,8 +2,16 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { quantizeFloor } from "../../../lib/scanFloor";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
 import { openDb } from "../../../lib/db";
+import { FEED_VIEW_PARAM, parseViewParam } from "../../../lib/feedViewRules";
 import type { GamePhaseFact } from "../../../lib/gamePhase";
 import { readGamePhases } from "../../../lib/gamePhaseRead";
+import {
+  groupTrades,
+  ORDER_ROW_FILLS,
+  orderRuleOf,
+  type OrderRule,
+  type TradeOrder,
+} from "../../../lib/orders/feedOrders";
 import { getScanWindow, SCAN_SAFE_FLOOR } from "../../../lib/scanWindow";
 import { notionalUsd } from "../../../lib/trades";
 import type { Trade } from "../../../lib/types";
@@ -32,6 +40,18 @@ type ScanTrade = {
   // 电竞、且本地缓存里有这个市场的开赛时刻才有值。只读本地缓存,不为它打 gamma。
   gamePhase: string | null;
   gameStartTs: number | null;
+  // 按订单时才有(拆单聚合 S18):这张合单的标识、笔数、首末时刻和每一笔。这时 usd 是合计、
+  // price 是均价、ts 是最后一笔的时刻;不止一笔时 txHash 是空串(每一笔的在 items 里)。
+  order?: ScanOrder;
+};
+
+type ScanOrder = {
+  key: string;
+  fills: number;
+  firstTs: number;
+  lastTs: number;
+  items: { ts: number; usd: number; price: number; txHash: string }[];
+  more: number;
 };
 
 type ScanStats = {
@@ -52,6 +72,10 @@ type ScanResponse = {
   sinceSec?: number;
   coveredFrom?: number;
   trades: ScanTrade[];
+  // 按订单时才有:视图、合计算到的底线(只含这个数以上的成交)、现切用的间隔和最长时长。
+  view?: "order";
+  floorUsd?: number;
+  orderRule?: OrderRule;
   error?: string;
 };
 
@@ -76,6 +100,11 @@ const EMPTY_STATS: ScanStats = {
 // hammer the API; promise-cached, so a cold cache under concurrent requests
 // collapses to ONE in-flight deep fetch. The event page (/api/event) reads the
 // same window, so the two never pull it twice.
+//
+// 按订单(view=order,拆单聚合 S18):同一个底线窗口,先按方向筛,再用 sessionize() 在
+// 服务端现切(同一钱包、同一结果、同一方向,间隔和最长时长读合单引擎的配置),不落库。合计
+// 只算底线以上的成交(floorUsd),最小金额比的是合计。不带 view 时响应和加这个参数之前逐字节
+// 相同;认不出来答 400。
 
 const ALLOWED_HOURS = new Set([1, 6, 24]);
 
@@ -117,6 +146,36 @@ function toScanTrade(
   };
 }
 
+/** 一张现切的合单摆成一行:身份取最后一笔,金额是合计,价格是均价。 */
+function toScanOrder(
+  o: TradeOrder,
+  categories: Record<string, EventTaxonomy>,
+  phase: GamePhaseFact | null,
+): ScanTrade {
+  const last = o.fills[o.fills.length - 1];
+  const items = o.fills.slice(0, ORDER_ROW_FILLS).map((f) => ({
+    ts: f.timestamp,
+    usd: notionalUsd(f),
+    price: f.price,
+    txHash: f.transactionHash,
+  }));
+  return {
+    ...toScanTrade(last, categories, phase),
+    usd: o.usd,
+    price: o.shares > 0 ? o.usd / o.shares : last.price,
+    txHash: o.fills.length === 1 ? last.transactionHash : "",
+    ts: o.lastTs,
+    order: {
+      key: o.key,
+      fills: o.fills.length,
+      firstTs: o.firstTs,
+      lastTs: o.lastTs,
+      items,
+      more: o.fills.length - items.length,
+    },
+  };
+}
+
 function computeStats(trades: ScanTrade[]): ScanStats {
   let totalUsd = 0;
   let buyUsd = 0;
@@ -137,6 +196,13 @@ export async function GET(req: Request) {
   const side = parseSide(url.searchParams.get("side"));
   const hours = clampHours(url.searchParams.get("hours"));
   const filters = { minUsd, side, hours };
+  const view = parseViewParam(url.searchParams.get(FEED_VIEW_PARAM));
+  if (view == null) {
+    return Response.json({ error: "bad view" }, { status: 400 });
+  }
+  const byOrder = view === "order";
+  // 按订单时响应里多一个 view,失败、限流的也带上:页面据此认出是哪一个视图的结果。
+  const viewMark = byOrder ? { view: "order" as const } : {};
 
   // Fetch at a fast floor; never ask the origin for a slow high-amount query.
   // Quantized so the cache-key space (and therefore the number of distinct
@@ -151,6 +217,7 @@ export async function GET(req: Request) {
     stats: EMPTY_STATS,
     truncated: false,
     trades: [],
+    ...viewMark,
   } satisfies Omit<ScanResponse, "error">);
   if (limited) return limited;
 
@@ -162,25 +229,56 @@ export async function GET(req: Request) {
     // 体育相位(U13)只读本地 market_meta,与分类同一个连接、同一份分类;
     // 只给筛完剩下的行判。
     let filtered: ScanTrade[];
+    // 按订单时多出来的三项;按成交时是空的,响应和加 view 之前逐字节相同。
+    let orderMeta: Pick<ScanResponse, "view" | "floorUsd" | "orderRule"> = {};
     const db = openDb(process.env.DASH_DB ?? "data.sqlite");
     try {
       const categories = await getEventCategories(
         db,
         base.trades.map((t) => t.eventSlug),
       );
-      const kept = base.trades.filter(
-        (t) => notionalUsd(t) >= minUsd && (side === "ALL" || t.side === side),
-      );
-      const phases = readGamePhases(
-        db,
-        kept.map((t) => ({
-          conditionId: t.conditionId,
-          eventSlug: t.eventSlug,
-          ts: t.timestamp,
-        })),
-        { cats: categories },
-      );
-      filtered = kept.map((t, i) => toScanTrade(t, categories, phases[i]));
+      if (byOrder) {
+        const rule = orderRuleOf(db);
+        const sided = base.trades.filter(
+          (t) =>
+            notionalUsd(t) >= baseFloor && (side === "ALL" || t.side === side),
+        );
+        const orders = groupTrades(sided, rule)
+          .filter((o) => o.usd >= minUsd)
+          .sort(
+            (a, b) =>
+              b.lastTs - a.lastTs || b.usd - a.usd || (a.key < b.key ? -1 : 1),
+          );
+        const phases = readGamePhases(
+          db,
+          orders.map((o) => {
+            const last = o.fills[o.fills.length - 1];
+            return {
+              conditionId: last.conditionId,
+              eventSlug: last.eventSlug,
+              ts: o.lastTs,
+            };
+          }),
+          { cats: categories },
+        );
+        filtered = orders.map((o, i) => toScanOrder(o, categories, phases[i]));
+        orderMeta = { view: "order", floorUsd: baseFloor, orderRule: rule };
+      } else {
+        const kept = base.trades.filter(
+          (t) =>
+            notionalUsd(t) >= minUsd && (side === "ALL" || t.side === side),
+        );
+        const phases = readGamePhases(
+          db,
+          kept.map((t) => ({
+            conditionId: t.conditionId,
+            eventSlug: t.eventSlug,
+            ts: t.timestamp,
+          })),
+          { cats: categories },
+        );
+        filtered = kept.map((t, i) => toScanTrade(t, categories, phases[i]));
+      }
     } finally {
       db.close();
     }
@@ -192,6 +290,7 @@ export async function GET(req: Request) {
       sinceSec: base.sinceSec,
       coveredFrom: base.effectiveSinceSec,
       trades: filtered,
+      ...orderMeta,
     };
     return Response.json(body);
   } catch (error) {
@@ -203,6 +302,7 @@ export async function GET(req: Request) {
       stats: EMPTY_STATS,
       truncated: false,
       trades: [],
+      ...viewMark,
       error: message,
     };
     return Response.json(body);

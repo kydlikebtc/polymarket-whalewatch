@@ -945,6 +945,15 @@ threshold adds other kinds of action, not smaller fills, and the panel says so. 
 page. `/api/whale-feed` takes only the listed kinds, floors, windows and `wide=1` (anything else is a 400, not a
 silent default) and caches each combination for 15 seconds, at most 64 of them, as packed bytes with a weak ETag
 (`packedJson.ts`).
+Since 2026-12-04 (P16 of the split-order plan) `view=order` on `/api/whale-feed` and `/api/scan` shows large trades
+as orders, one row per wallet, outcome and direction run of fills (`lib/orders/feedOrders.ts`, rules in
+`feedViewRules.ts`). The feed reads every large and smart row in the window, under the floor too (at most 20,000), and
+matches each to its order through `order_fills.dedup_key`, taking the order's own total, average, fill count and span
+(sub-floor and reread fills in, maker fills out); rows the engine never recorded are grouped on the spot with
+`sessionize()` and the engine's gap and span, and flagged as lower bounds. The scanner groups its window per request
+the same way from the same 20-second window cache and counts only fills at or above its floor. Both compare the
+minimum amount with the total and write nothing; the feed's 15-second cache keys on the view, and without `view`
+both answer exactly as before.
 `siteSearch.ts` (2026-11-10) is the read layer of the top-bar search. `buildSearchIndex` reads the latest round of
 `market_latest` (the 1,000 markets of the 5-minute snapshot), groups those markets by event, and lists the wallets
 a search by the start of an address may name: the pool (`smart_wallets`, by score), then the candidates with

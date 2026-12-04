@@ -9,7 +9,9 @@ import {
   FILTER_CAT_OTHER,
   siteFilterEntries,
 } from "../../../lib/siteFilterRules";
+import { viewEntry } from "../../../lib/feedViewRules";
 import { FilterBar } from "../../filters/FilterBar";
+import { useFeedView } from "../../filters/feedViewStore";
 import { useSiteFilter } from "../../filters/siteFilterStore";
 import { count, DASH, pctChange, usdShort } from "../../format";
 import { CalendarPanel } from "../../home/CalendarPanel";
@@ -84,6 +86,8 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const { ready, filter, patch, clear } = useSiteFilter(CATEGORY_PAGE_DIMS);
+  // 鲸鱼动作流的「按成交、按订单」(拆单聚合 S18):和首页、成交页共用一份。
+  const feedView = useFeedView();
   const watch = useWatchlist();
   const watchSet = useMemo(() => new Set(watch.list), [watch.list]);
   const [page, setPage] = useState<CategoryPage | null>(null);
@@ -140,11 +144,14 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
 
   // 时间窗和最小金额写进地址栏:发出去的链接打开是同一个视图。等于默认的不写。
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !feedView.ready) return;
     replaceUrlQuery(
-      buildQueryString(siteFilterEntries(filter, CATEGORY_PAGE_DIMS)),
+      buildQueryString([
+        ...siteFilterEntries(filter, CATEGORY_PAGE_DIMS),
+        viewEntry(feedView.view),
+      ]),
     );
-  }, [filter, ready]);
+  }, [filter, ready, feedView.ready, feedView.view]);
 
   const detail = page?.detail ?? null;
   const key = detail?.key ?? null;
@@ -602,7 +609,9 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                   />
                   <WhaleFeedPanel
                     filter={feedFilter}
-                    ready={ready}
+                    ready={ready && feedView.ready}
+                    view={feedView.view}
+                    onView={feedView.setView}
                     watch={watchSet}
                     locale={locale}
                     scope={scope}
