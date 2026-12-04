@@ -4,6 +4,7 @@ import {
   replayKnownUsd,
   shouldNotifyAdd,
   tierOf,
+  tierUsdOf,
 } from "./tiers";
 
 describe("tierOf", () => {
@@ -42,6 +43,43 @@ describe("tierOf", () => {
     expect(tierOf(20_000, [10_000, 20_000])).toBe(2);
     expect(tierOf(40_000, [10_000, 20_000])).toBe(3);
     expect(tierOf(40_000, [])).toBe(0);
+  });
+});
+
+describe("tierUsdOf", () => {
+  it.each([
+    [0, null],
+    [1, 25_000],
+    [3, 100_000],
+    [6, 1_000_000],
+    [7, 2_000_000],
+    [9, 8_000_000],
+  ])("第 %s 档的门槛是 %s", (tier, usd) => {
+    expect(tierUsdOf(tier)).toBe(usd);
+  });
+
+  it("档位编号不是正整数时没有门槛", () => {
+    expect(tierUsdOf(-1)).toBeNull();
+    expect(tierUsdOf(1.5)).toBeNull();
+    expect(tierUsdOf(Number.NaN)).toBeNull();
+    expect(tierUsdOf(3, [])).toBeNull();
+  });
+
+  it("金额所在那一档的门槛不超过金额本身，换一套档位也一样", () => {
+    for (const tiers of [DEFAULT_TIERS_USD, [10_000, 20_000]]) {
+      for (const usd of [
+        10_000, 19_999, 20_000, 39_999, 40_000, 140_000, 2_500_000,
+      ]) {
+        const t = tierOf(usd, tiers);
+        const floor = tierUsdOf(t, tiers);
+        if (t === 0) expect(floor).toBeNull();
+        else {
+          expect(floor).not.toBeNull();
+          expect(floor!).toBeLessThanOrEqual(usd);
+          expect(tierOf(floor!, tiers)).toBe(t);
+        }
+      }
+    }
   });
 });
 

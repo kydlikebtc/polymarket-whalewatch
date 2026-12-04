@@ -33,6 +33,19 @@ export function tierOf(
 }
 
 /**
+ * 第几档的门槛金额（tierOf 的反过来）：1 档是第一个档位，过了最后一档之后每档翻一倍。
+ * 0 档（还没到第一档）和不是正整数的编号没有门槛，返回 null。
+ */
+export function tierUsdOf(
+  tier: number,
+  tiers: readonly number[] = DEFAULT_TIERS_USD,
+): number | null {
+  if (!Number.isInteger(tier) || tier <= 0 || tiers.length === 0) return null;
+  if (tier <= tiers.length) return tiers[tier - 1];
+  return tiers[tiers.length - 1] * 2 ** (tier - tiers.length);
+}
+
+/**
  * 读者上次收到通知时的累计是 known，现在累计到 cum，要不要再通知一次：
  *
  *   cum >= 1.25 × known

@@ -348,6 +348,80 @@ const orderSnapshot = (o: OrderRow) => ({
   durationSec: o.last_ts - o.first_ts,
 });
 
+// 合单对象（拆单聚合 S21，./object.ts）要的两份快照：每个事件写下时一起记进载荷的 chain 和 order，
+// 对外的四条路径都从这里读事件那一刻的样子。之前写下的事件没有它们，读的时候缺的写 null，不按现在
+// 的库现算。
+
+/** 链在事件那一刻的合计：同向的合单数、笔数、金额、份额、均价和首末笔，买入链上卖出的金额和份额。 */
+export interface EventChainSnapshot {
+  orders: number;
+  fills: number;
+  usd: number;
+  shares: number;
+  vwap: number | null;
+  exitUsd: number;
+  exitShares: number;
+  /** 同向合单（不含买入链上的卖出）里最早一笔、最晚一笔的成交时刻。 */
+  firstTs: number | null;
+  lastTs: number | null;
+}
+
+/** 引起这次事件的那张合单在那一刻的样子。 */
+export interface EventOrderSnapshot {
+  usd: number;
+  shares: number;
+  vwap: number | null;
+  fills: number;
+  firstTs: number;
+  lastTs: number;
+  state: string;
+  smallOnly: boolean;
+}
+
+/** 在调用方的事务里读；链不在库里是 null。 */
+export function eventChainSnapshot(
+  db: DB,
+  rootId: number,
+): EventChainSnapshot | null {
+  const c = getChain(db, rootId);
+  if (!c) return null;
+  const span = db
+    .prepare(
+      "SELECT MIN(first_ts) AS f, MAX(last_ts) AS l FROM orders WHERE root_id = ? AND role != 'exit'",
+    )
+    .get(rootId) as { f: number | null; l: number | null };
+  return {
+    orders: c.orders,
+    fills: c.fills,
+    usd: c.usd,
+    shares: c.shares,
+    vwap: c.vwap,
+    exitUsd: c.exit_usd,
+    exitShares: c.exit_shares,
+    firstTs: span.f,
+    lastTs: span.l,
+  };
+}
+
+/** 在调用方的事务里读；合单不在库里是 null。 */
+export function eventOrderSnapshot(
+  db: DB,
+  orderId: number,
+): EventOrderSnapshot | null {
+  const o = getOrder(db, orderId);
+  if (!o) return null;
+  return {
+    usd: o.usd,
+    shares: o.shares,
+    vwap: o.vwap,
+    fills: o.fills,
+    firstTs: o.first_ts,
+    lastTs: o.last_ts,
+    state: o.state,
+    smallOnly: o.small_only === 1,
+  };
+}
+
 export interface PersistInput {
   /** 这张合单的成交，按成交时间排好。已经在库里的会被跳过。 */
   fills: readonly EngineFill[];
@@ -651,6 +725,9 @@ export function persistOrder(
         tierOf(row.usd),
         JSON.stringify({
           ...orderSnapshot(row),
+          // 合单对象（S21）：开链这一刻的链就是这张根合单。
+          chain: eventChainSnapshot(db, id),
+          order: eventOrderSnapshot(db, id),
           smallOnly: input.smallOnly,
           smart: input.smart,
           // 首条压着（S16 的延迟出口和 X 据此找链对读者开口的那张合单：压着的链放出来时是第一张
@@ -1106,15 +1183,9 @@ export function closeOrderRow(
     JSON.stringify({
       ...orderSnapshot(row),
       reason,
-      chain: chain
-        ? {
-            orders: chain.orders,
-            fills: chain.fills,
-            usd: chain.usd,
-            shares: chain.shares,
-            vwap: chain.vwap,
-          }
-        : null,
+      // 合单对象（S21）：链和这张刚收单的合单在这一刻的样子。
+      chain: eventChainSnapshot(db, row.root_id),
+      order: eventOrderSnapshot(db, row.id),
     }),
     row.mode,
     nowSec,

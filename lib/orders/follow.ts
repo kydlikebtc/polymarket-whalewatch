@@ -1,6 +1,11 @@
 import type { DB } from "../db";
-import { closeOrderRow, type OrderMode } from "./store";
-import { shouldNotifyAdd, tierOf } from "./tiers";
+import {
+  closeOrderRow,
+  eventChainSnapshot,
+  eventOrderSnapshot,
+  type OrderMode,
+} from "./store";
+import { shouldNotifyAdd, tierOf, tierUsdOf } from "./tiers";
 
 // 跟进链的通知（拆单聚合 S12，设计文档「跟进链」「事件」）。一条链开出来以后，读者只在三种时候
 // 再收到一次提醒（回复根消息）：
@@ -270,6 +275,8 @@ export function followChain(
           ).run(rootId);
         }
       } else if (decision === "fire") {
+        const orderId = latestOrderId(db, rootId);
+        const tier = tierOf(c.usd, opts.tiers);
         const payload = JSON.stringify({
           orders: c.orders,
           fills: c.fills,
@@ -282,9 +289,12 @@ export function followChain(
           firstNotifyAt: firstAt,
           sinceFirstSec,
           exitShares: c.exit_shares,
+          // 合单对象（S21）：这次到达的档位按金额记（tier 列记的是档位编号，档位能在管理页改，
+          // 事后换不回金额），链和事件记在的那张合单在这一刻的样子。
+          tierUsd: tierUsdOf(tier, opts.tiers),
+          chain: eventChainSnapshot(db, rootId),
+          order: eventOrderSnapshot(db, orderId),
         });
-        const tier = tierOf(c.usd, opts.tiers);
-        const orderId = latestOrderId(db, rootId);
         let eventId: number | null = null;
         if (unsent) {
           const r = db
@@ -337,6 +347,7 @@ export function followChain(
         const level = exitLevelOf(c.exit_shares, c.shares);
         if (level > c.exit_level) {
           const seq = nextSeq(db, rootId, "exit");
+          const exitOrderId = latestOrderId(db, rootId, true);
           const r = db
             .prepare(
               `INSERT OR IGNORE INTO order_events
@@ -345,7 +356,7 @@ export function followChain(
             )
             .run(
               rootId,
-              latestOrderId(db, rootId, true),
+              exitOrderId,
               seq,
               c.usd,
               c.anchored_usd,
@@ -363,6 +374,9 @@ export function followChain(
                 ratio: c.shares > 0 ? c.exit_shares / c.shares : null,
                 firstNotifyAt: firstAt,
                 sinceFirstSec,
+                // 合单对象（S21）：链和这张卖出合单在这一刻的样子。
+                chain: eventChainSnapshot(db, rootId),
+                order: eventOrderSnapshot(db, exitOrderId),
               }),
               mode,
               now,
