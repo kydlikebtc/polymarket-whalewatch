@@ -1,5 +1,7 @@
+import { interpolate } from "../../lib/i18n/core";
 import type { GateBReport, GateBWallet } from "../../lib/orders/recordLayers";
 import type { SignalRecord } from "../../lib/signalRecord";
+import { orderRuleLabel } from "../orderRowView";
 import { count, utcStamp } from "./orderCalibrationView";
 
 // 「合单校准」分区「闸门 B」卡片的纯展示逻辑（拆单聚合 S23，P21；和渲染分开，才测得动）。三条标准
@@ -56,6 +58,13 @@ export function gateBCriteria(r: GateBReport): GateBCriterion[] {
     },
   ];
 }
+
+/**
+ * 口径标签，写在合单口径的读数旁边：和成交页、钱包页、/record 同一句（orderRowView 的 orderRuleLabel），
+ * 间隔读这份报告带的合单规则，跟着合单引擎的配置。管理页只有中文，模板原样填数。
+ */
+export const gateBRuleLabel = (r: GateBReport): string =>
+  orderRuleLabel(r.rules.gapSec, interpolate);
 
 /** 卡片上的结论。 */
 export function gateBVerdict(r: GateBReport): string {

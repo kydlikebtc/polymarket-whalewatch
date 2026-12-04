@@ -7,6 +7,7 @@ import {
   gateBCriteria,
   gateBDeclarations,
   gateBEmptyText,
+  gateBRuleLabel,
   gateBVerdict,
   layerBrief,
   shortWallet,
@@ -147,5 +148,17 @@ describe("钱包表", () => {
     expect(d.join("")).toContain("120 秒");
     expect(d.join("")).toContain("10 分钟");
     expect(d[d.length - 1]).toContain("默认不切");
+  });
+});
+
+describe("口径标签", () => {
+  it("和成交页、钱包页、/record 同一句，间隔读报告带的合单规则（跟着合单引擎的配置）", () => {
+    expect(gateBRuleLabel(report())).toBe(
+      "合单：同一钱包、同一结果、同一方向，相邻成交间隔不超过 120 秒",
+    );
+    const r = report();
+    expect(gateBRuleLabel({ ...r, rules: { ...r.rules, gapSec: 90 } })).toBe(
+      "合单：同一钱包、同一结果、同一方向，相邻成交间隔不超过 90 秒",
+    );
   });
 });

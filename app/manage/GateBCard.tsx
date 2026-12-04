@@ -10,6 +10,7 @@ import {
   gateBCriteria,
   gateBDeclarations,
   gateBEmptyText,
+  gateBRuleLabel,
   gateBVerdict,
   layerBrief,
   shortWallet,
@@ -171,6 +172,10 @@ export default function GateBCard({ token }: { token: string }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+            {/* 口径标签：市场数和下面那张表的合单一列都是合单口径的读数。 */}
+            <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
+              {gateBRuleLabel(ready)}
             </div>
             <div className="ds-callout" style={{ marginTop: "var(--s-3)" }}>
               {ready.empty ? gateBEmptyText() : gateBVerdict(ready)}
