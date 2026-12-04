@@ -424,6 +424,20 @@ order closes; then that order's rows make one post with the chain total through 
 ledger row on the lowest alert id, the others `skipped` once the post has an outcome), and rows of later orders are
 skipped. Quota, the same-market dedup and the 30-minute window are unchanged. `xSettled` takes the entry price of such
 a post from the same average (`chainPostPriceCents`). Rows recorded with pushes off go out per fill as before.
+Small-only orders (S17, 2026-12-03) are the ones no single fill triggered: every fill under the alert threshold, the
+total over it. `smallOnlyPush` in `order_engine` (off by default; the 合单引擎 card flips it after a confirmation that
+quotes gate A's third criterion, `gateThreeReading` in `gapStats.ts`) decides whether they are pushed. Off, they are
+stored and their first event is held, so the chain opens only when an anchor fill joins; on, they go through the
+normal order pipeline as `large`, headed 🧩 with 「每笔都低于 $10,000」 ending the status line, and an anchor fill
+joining mid-order turns the message back to 💰 or 🐳 on the next edit. They have no `alerts` row, so their record is
+kept apart: `closeOrderRow` writes an `order_outcomes` row for a root order still small-only when it closes (the
+attribution is fixed at that moment), and `outcomes.ts` settles them on the outcome backfill loop the way
+`accumOutcomes.ts` settles split-buy crossings (gamma metadata from the local cache, at most 200 markets a round,
+won against the order's average price, buy and sell each in its own direction); its first run adds the small-only
+roots closed before this version. `smallOnlyRecord.ts` is the 全小单战绩 card (`/api/admin/small-only-record`,
+zero upstream, read only): orders, settled, hit rate and the hits the market expected at the average price, for all
+of them and for the pushed ones; under 30 decided orders it says 「样本不足」. The record stays out of the per-fill
+and per-order records, `/record` and the record line in pushes.
 
 ### C. Smart-money pool and discovery
 
@@ -1968,6 +1982,11 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   as maker fills; kept 90 days like `order_fills`, pruned once a UTC day by the alert loop. It is the claim that keeps
   two processes from reading one order twice, and the record of what the reads added. Losing it changes no order
   (the fills it added stay in `order_fills` as `source = 'reread'`) and no published number.
+- `order_outcomes` — the settlement of each small-only order (S17): one row per root order still small-only when it
+  closed, written at the close, with `resolved`, `resolution_price`, `won` (against the order's average price, null
+  for a push) and `checked_at` filled by the outcome backfill loop. Kept for good. The settlement itself could be read
+  again, but which orders were small-only at the close could not (a later anchor clears `small_only`). Losing it
+  empties the 全小单战绩 card and changes no published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.

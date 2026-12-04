@@ -3,7 +3,10 @@ import {
   DEFAULT_ORDER_ENGINE,
   ORDER_ENGINE_LIMITS,
 } from "../../lib/orders/config";
-import type { GateOneReading } from "../../lib/orders/gapStats";
+import type {
+  GateOneReading,
+  GateThreeReading,
+} from "../../lib/orders/gapStats";
 import {
   lagReading,
   type OrderEngineStatus,
@@ -31,6 +34,8 @@ import {
   pushIdle,
   pushStateText,
   pushStatsLines,
+  smallOnlyConfirmText,
+  smallOnlyStateText,
   utcMinute,
 } from "./orderEngineView";
 
@@ -474,5 +479,129 @@ describe("合单推送（S12）", () => {
         discord: { sent: 0, cancelled: 1, failed: 0, waiting: 0 },
       }),
     ).toBe(false);
+  });
+});
+
+describe("全小单推送（S17 验收 4）", () => {
+  const LIVE = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+  const gate3 = (over: Partial<GateThreeReading> = {}): GateThreeReading => ({
+    c3: {
+      gapSec: 120,
+      smallOnly: 312,
+      anchored: 1_484,
+      ratio: 312 / 1_484,
+      verdict: "pass",
+    },
+    c1Pass: true,
+    defaultGapSec: 120,
+    smallOnlyMax: 0.3,
+    reason: "ok",
+    fullDays: 7,
+    days: 7,
+    maxMissing: 0.1,
+    ...over,
+  });
+
+  it("默认关；「全小单推送」那一格跟着两个开关走", () => {
+    expect(DEFAULT_ORDER_ENGINE.smallOnlyPush).toBe(false);
+    expect(smallOnlyStateText(status())).toBe(
+      "关着：全小单合单只落库，首发压着，进来锚点成交才开口",
+    );
+    const on = { ...LIVE, smallOnlyPush: true };
+    expect(smallOnlyStateText(status({ config: on }))).toBe(
+      "开着：全小单合单按合单推送发出，标题行用 🧩",
+    );
+    expect(smallOnlyStateText(status({ config: { ...on, push: "off" } }))).toBe(
+      "开着，但合单推送关着，不生效",
+    );
+    expect(
+      smallOnlyStateText(status({ config: { ...on, enabled: false } })),
+    ).toBe("开着，但引擎关着，不生效");
+  });
+
+  it("打开前的确认框写明闸门 A 第 3 条的读数和判定", () => {
+    expect(
+      smallOnlyConfirmText(
+        { status: status({ config: LIVE }), gate3: gate3() },
+        true,
+      ).split("\n"),
+    ).toEqual([
+      "打开全小单推送？",
+      "",
+      "下一轮（4 秒内）起，没有一笔单独过门槛、合计过了门槛的全小单合单也按合单推送发出：标题行是 🧩，状态行末尾写明每笔都低于门槛；中途进来一笔过门槛的成交，原地改回 💰 或 🐳。已经压着的全小单链照旧压着。全小单合单的战绩单独记，不进逐笔和合单两种口径的战绩。",
+      "",
+      "闸门 A 第 3 条（全小单合单不超过含过门槛单笔合单的 30%）：按 120 秒：全小单 312 张，含过门槛单笔 1,484 张 = 21.0%，间隔取第 1 条的结果。判定：过",
+    ]);
+  });
+
+  it("没过、数据不足也能开，确认框写明；合单推送或引擎关着写明不生效", () => {
+    const fail = smallOnlyConfirmText(
+      {
+        status: status({ config: LIVE }),
+        gate3: gate3({
+          c3: {
+            gapSec: 120,
+            smallOnly: 600,
+            anchored: 1_000,
+            ratio: 0.6,
+            verdict: "fail",
+          },
+        }),
+      },
+      true,
+    ).split("\n");
+    expect(fail.slice(4)).toEqual([
+      "闸门 A 第 3 条（全小单合单不超过含过门槛单笔合单的 30%）：按 120 秒：全小单 600 张，含过门槛单笔 1,000 张 = 60.0%，间隔取第 1 条的结果。判定：不过",
+      "",
+      "这一条没有过：现在打开，就是在闸门 A 第 3 条通过之前开全小单推送。",
+    ]);
+    const thin = smallOnlyConfirmText(
+      {
+        status: status(),
+        gate3: gate3({
+          c3: {
+            gapSec: 120,
+            smallOnly: 0,
+            anchored: 0,
+            ratio: null,
+            verdict: "insufficient",
+          },
+          c1Pass: false,
+          reason: "under-7-days",
+          fullDays: 2,
+        }),
+      },
+      true,
+    ).split("\n");
+    expect(thin.slice(4)).toEqual([
+      "闸门 A 第 3 条（全小单合单不超过含过门槛单笔合单的 30%）：按 120 秒：全小单 0 张，含过门槛单笔 0 张，算不出比例，第 1 条没有结论，间隔按默认的 120 秒。判定：数据不足（还不满 7 个记全了的整天，目前 2 个）",
+      "",
+      "这一条没有过：现在打开，就是在闸门 A 第 3 条通过之前开全小单推送。",
+      "",
+      "合单推送现在关着：全小单推送要等合单推送打开才生效。",
+    ]);
+    expect(
+      smallOnlyConfirmText(
+        {
+          status: status({ config: { ...LIVE, enabled: false } }),
+          gate3: gate3(),
+        },
+        true,
+      ),
+    ).toContain("合单引擎现在关着：全小单推送要等引擎打开才生效。");
+  });
+
+  it("关掉前的确认框：新触发的首发压着，已经发出去的照常跟进", () => {
+    expect(
+      smallOnlyConfirmText(
+        {
+          status: status({ config: { ...LIVE, smallOnlyPush: true } }),
+          gate3: gate3(),
+        },
+        false,
+      ),
+    ).toBe(
+      "关掉全小单推送？\n\n下一轮（4 秒内）起新触发的全小单合单只落库，首发压着，链上进来锚点成交时才开口。已经发出去的全小单合单照常原地编辑和跟进；战绩照常记。",
+    );
   });
 });

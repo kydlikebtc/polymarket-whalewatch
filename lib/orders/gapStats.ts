@@ -810,6 +810,34 @@ export const gateOneReading = (r: GapStatsReport): GateOneReading => ({
   maxMissing: r.rules.maxMissing,
 });
 
+/**
+ * 闸门 A 第 3 条的读数，合单引擎卡片的全小单推送开关确认框用（S17）：第 3 条的读数和结论，按哪个
+ * 间隔算的（第 1 条过了用它的结果，否则按默认间隔），门槛，和读数不够下结论的原因。
+ */
+export interface GateThreeReading {
+  c3: GapStatsReport["gateA"]["c3"];
+  /** 第 1 条有没有结论（有就按它取的间隔算，没有按默认间隔）。 */
+  c1Pass: boolean;
+  defaultGapSec: number;
+  /** 全小单合单 / 含过门槛单笔的合单，不超过它算过。 */
+  smallOnlyMax: number;
+  reason: GapStatsReport["gateA"]["reason"];
+  fullDays: number;
+  days: number;
+  maxMissing: number;
+}
+
+export const gateThreeReading = (r: GapStatsReport): GateThreeReading => ({
+  c3: r.gateA.c3,
+  c1Pass: r.gateA.c1.verdict === "pass",
+  defaultGapSec: r.rules.defaultGapSec,
+  smallOnlyMax: r.rules.smallOnlyMax,
+  reason: r.gateA.reason,
+  fullDays: r.coverage.fullDays,
+  days: r.rules.days,
+  maxMissing: r.rules.maxMissing,
+});
+
 /** 管理接口用。 */
 export function loadGapStatsReport(db: DB, nowSec: number): GapStatsReport {
   return buildGapStatsReport({

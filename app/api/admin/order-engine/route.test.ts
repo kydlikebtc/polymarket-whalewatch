@@ -67,6 +67,8 @@ describe("/api/admin/order-engine", () => {
       gapSec: 120,
       maxSpanSec: 600,
       floorUsd: 2000,
+      // 全小单推送默认关（S17 验收 4）。
+      smallOnlyPush: false,
     });
     expect(j.limits.gapSec).toEqual([10, 600]);
     expect(j.status.since).toBeNull();
@@ -81,6 +83,23 @@ describe("/api/admin/order-engine", () => {
     expect(j.gate1).toEqual({
       c1: { byCount: null, byUsd: null, gapSec: null, verdict: "insufficient" },
       fills: 0,
+      reason: "empty",
+      fullDays: 0,
+      days: 7,
+      maxMissing: 0.1,
+    });
+    // 全小单推送开关的确认框要的闸门 A 第 3 条：空库没有读数，按默认间隔算。
+    expect(j.gate3).toEqual({
+      c3: {
+        gapSec: 120,
+        smallOnly: 0,
+        anchored: 0,
+        ratio: null,
+        verdict: "insufficient",
+      },
+      c1Pass: false,
+      defaultGapSec: 120,
+      smallOnlyMax: 0.3,
       reason: "empty",
       fullDays: 0,
       days: 7,
@@ -103,6 +122,8 @@ describe("/api/admin/order-engine", () => {
       { push: true },
       { rereadOnFire: "on" },
       { rereadSet: true },
+      { smallOnlyPush: "on" },
+      { smallOnlyPush: 1 },
       { gapSec: 300, maxSpanSec: 200 },
     ]) {
       const res = await post(bad);
@@ -239,5 +260,28 @@ describe("/api/admin/order-engine", () => {
       ),
     ).toBe(true);
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("全小单推送（S17）：只提交这一项就只改这一项；页面保存不带它，原样留着", async () => {
+    const before = await (
+      await GET(new Request(URL_, { headers: ADMIN }))
+    ).json();
+    const on = await (await post({ smallOnlyPush: true })).json();
+    expect(on.config).toEqual({ ...before.config, smallOnlyPush: true });
+    expect(on.gate3.c3.gapSec).toBe(120);
+    const page = await (
+      await post({
+        enabled: true,
+        gapSec: 120,
+        maxSpanSec: 600,
+        floorUsd: 2000,
+      })
+    ).json();
+    expect(page.config.smallOnlyPush).toBe(true);
+    const off = await (await post({ smallOnlyPush: false })).json();
+    expect(off.config).toEqual({ ...page.config, smallOnlyPush: false });
+    expect(
+      JSON.parse(configRow(ORDER_ENGINE_KEY) as string).smallOnlyPush,
+    ).toBe(false);
   });
 });

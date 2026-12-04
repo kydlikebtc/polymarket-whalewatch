@@ -2039,3 +2039,78 @@ describe("P12 验收（S14 名单外钱包的质量行）", () => {
     expect(pushStates(h.db, "open")).toEqual(["sent", "sent"]);
   });
 });
+
+describe("P15 验收（S17 全小单合单开推送）", () => {
+  const T = 1_800_710_000;
+  // 钱包 43：三笔 4,000 美元，合计 1.2 万美元，全小单触发。
+  const small = [
+    trade({ n: 1, wallet: 43, ts: T, usd: 4_000 }),
+    trade({ n: 2, wallet: 43, ts: T + 20, usd: 4_000 }),
+    trade({ n: 3, wallet: 43, ts: T + 40, usd: 4_000 }),
+  ];
+  const rows = (db: DB) =>
+    db
+      .prepare(
+        "SELECT o.id, o.small_only, o.state, x.order_id AS outcome FROM orders o LEFT JOIN order_outcomes x ON x.order_id = o.id ORDER BY o.id",
+      )
+      .all() as {
+      id: number;
+      small_only: number;
+      state: string;
+      outcome: number | null;
+    }[];
+
+  it("验收 1 · 开关关：全小单合单落库，首发压着，一条都不发；收单后记进 order_outcomes", async () => {
+    const h = harness(T - 10);
+    await h.run(small, T - 10, T + 400);
+    expect(h.calls).toHaveLength(0);
+    expect(pushStates(h.db, "open")).toEqual(["held"]);
+    const [o] = rows(h.db);
+    expect(o).toMatchObject({ small_only: 1, state: "closed", outcome: o.id });
+  });
+
+  it("验收 1 · 开关开：按合单推送发出，标题行是 🧩，状态行末尾是「每笔都低于 $10,000」，定稿也是", async () => {
+    const h = harness(T - 10, { config: { smallOnlyPush: true } });
+    await h.run(small, T - 10, T + 400);
+    const sends = h.sends();
+    expect(sends).toHaveLength(1);
+    const lines = sends[0].text.split("\n");
+    expect(lines[0]).toBe("🧩 🟢拆单买入 <b>$12,000</b> · Yes 均价 50¢");
+    expect(lines[2]).toBe("3 笔 · 40 秒 · 进行中 · 每笔都低于 $10,000");
+    const last = h.edits().at(-1)!.text.split("\n");
+    expect(last[0]).toBe("🧩 🟢拆单买入 <b>$12,000</b> · Yes 均价 50¢");
+    expect(last[2]).toBe("3 笔 · 40 秒 · 已收单 · 每笔都低于 $10,000");
+    expect(pushStates(h.db, "open")).toEqual(["sent"]);
+    expect(pushStates(h.db, "final")).toEqual(["sent"]);
+    const [o] = rows(h.db);
+    expect(o).toMatchObject({ small_only: 1, state: "closed", outcome: o.id });
+  });
+
+  it("验收 2 · 中途并进一笔过门槛的成交：原地改成 💰，状态行末尾那句去掉；收单时 small_only 是 0，order_outcomes 不收", async () => {
+    const feed = [
+      ...small,
+      trade({ n: 4, wallet: 43, ts: T + 60, usd: 15_000 }),
+    ];
+    const h = harness(T - 10, { config: { smallOnlyPush: true } });
+    await h.run(feed, T - 10, T + 58);
+    expect(h.sends()).toHaveLength(1);
+    expect(h.sends()[0].text.split("\n")[0]).toBe(
+      "🧩 🟢拆单买入 <b>$12,000</b> · Yes 均价 50¢",
+    );
+    await h.run(feed, T + 62, T + 400);
+    const root = h.edits().filter((e) => e.messageId === 500);
+    const after = root.map((e) => e.text.split("\n"));
+    // 锚点进来以后的每一次编辑都是 💰，状态行不再带门槛那句。
+    expect(after.length).toBeGreaterThan(0);
+    for (const lines of after) {
+      expect(lines[0]).toBe("💰 🟢买入 <b>$27,000</b> · Yes 均价 50¢");
+      expect(lines[2]).not.toContain("每笔都低于");
+    }
+    expect(after.at(-1)![2]).toBe("4 笔 · 1 分 · 已收单");
+    const [o] = rows(h.db);
+    expect(o).toMatchObject({ small_only: 0, state: "closed", outcome: null });
+    expect(
+      h.db.prepare("SELECT COUNT(*) AS n FROM order_outcomes").get(),
+    ).toEqual({ n: 0 });
+  });
+});

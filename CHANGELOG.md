@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-03 — Small-only orders can be pushed, with a record of their own (全小单合单开推送)
+
+Item P15 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S17). One new table
+(`order_outcomes`), one new config key (`order_outcomes_seeded`, the moment the first run added the small-only orders
+closed before this version) and one new admin endpoint (`/api/admin/small-only-record`). `smallOnlyPush` has been in
+`order_engine` since P8; it now has a switch on `/manage` and stays off by default, so nothing a reader sees changes
+until it is turned on. No alert row, score or `/record` figure changes.
+
+- **The switch (`app/manage/OrderEngineSection.tsx`, `app/api/admin/order-engine/route.ts`).** Under 合单推送 on the
+  合单引擎 card: 全小单推送 with its state and a button. Flipping it asks first; turning it on quotes gate A's third
+  criterion (small-only orders against orders with an over-threshold fill, at most 30%) with its reading, the gap it
+  used and the verdict, and says so when it has not passed or when order pushes or the engine are off (the switch
+  only takes effect with both on). The admin API takes `smallOnlyPush` alone and returns `gate3` for the dialog.
+- **What turning it on changes.** Small-only orders (every fill under the alert threshold, the total over it) go
+  through the order push like any other order, kind `large`: headed 🧩, with 「每笔都低于 $10,000」 ending the status
+  line, on Telegram and Discord. An over-threshold fill joining mid-order turns the message back to 💰 or 🐳 on the
+  next edit and drops that line. Off, they are stored and their first event held, as since P9. Chains already held stay
+  held when it is turned on; small-only orders already sent keep their edits and replies when it is turned off. X
+  never posts them (they have no alert row).
+- **Their record (`lib/orders/outcomes.ts`, `lib/orders/store.ts`).** A root order still small-only when it closes
+  gets an `order_outcomes` row at that moment; one whose small-only flag was cleared before the close does not, and
+  one cleared after the close stays (the attribution is fixed at the close). The outcome backfill loop settles them
+  the way it settles split-buy crossings: the cached gamma metadata, at most 200 markets a round, rechecking open
+  markets hourly, won against the order's average price (a sell wins when the outcome settles below it), a 50/50
+  settlement a push. Its first run adds the small-only orders closed before this version, by their current flag.
+- **The 全小单战绩 card (`lib/orders/smallOnlyRecord.ts`, `app/manage/SmallOnlyRecordCard.tsx`).** In 合单校准, after
+  拆单累计评估: for all small-only orders and for the pushed ones (triggered with both switches on), the orders, how
+  many settled, the hit rate with its 95% band by market, the hits the market expected at the average price (one
+  minus it for sells) and the excess. Under 30 decided orders a row reads 「样本不足」. Pushed or not, every small-only
+  order counts, shadow runs included; the record stays out of the per-fill and per-order records, `/record` and the
+  record line in pushes.
+- **Tests.** P15's four checks: with the switch off a small-only order is stored and held, with it on it is sent
+  headed 🧩 and ending 「每笔都低于 $10,000」 through the final edit; an over-threshold fill joining edits it to 💰, drops
+  the line, leaves `small_only` 0 and keeps it out of `order_outcomes`; settled small-only orders get their result
+  (buy, sell, push, open, disputed, an upstream failure, the market budget, the one-time seed) and the card gives the
+  sample and hit rate or 「样本不足」; the switch defaults to off and its dialog quotes criterion 3.
+- Rollback: the switch off returns small-only orders to held from the next round. Reverting the code needs no
+  migration; `order_outcomes` and the config key are then ignored.
+
 ### 2026-12-03 — Delayed outlets send final orders only (延迟出口只发定稿)
 
 Item P14 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S16). No new tables or

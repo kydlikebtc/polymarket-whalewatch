@@ -24,11 +24,13 @@ import {
 } from "./orderCalibrationView";
 import { sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
+import SmallOnlyRecordCard from "./SmallOnlyRecordCard";
 
 // 「阈值重推」页的「合单校准」分区（拆单聚合 S6 起）。合单推送打开之前，用现有数据校准
 // 合单的规则：第一张卡片是账本回放（lib/orders/replay.ts），第二张是成交间隔的七天实测
 // （OrderGapCard，S7），第三张是可跟性报告（OrderFollowCard，S8），第四张是拆单累计评估
-// （AccumEvalCard，S9）。这里只读，报告不改任何已发布的数字。
+// （AccumEvalCard，S9），第五张是全小单战绩（SmallOnlyRecordCard，S17）。这里只读，报告不改任何
+// 已发布的数字。
 
 const dash = <span className="faint">—</span>;
 
@@ -329,6 +331,7 @@ export default function OrderCalibrationSection({ token }: { token: string }) {
       <OrderGapCard token={token} />
       <OrderFollowCard token={token} />
       <AccumEvalCard token={token} />
+      <SmallOnlyRecordCard token={token} />
     </>
   );
 }
