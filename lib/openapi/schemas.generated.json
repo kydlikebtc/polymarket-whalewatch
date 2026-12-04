@@ -7615,6 +7615,59 @@
       ],
       "description": "引起这次事件的那张合单在事件那一刻的样子。"
     },
+    "OrderFill": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "number",
+          "description": "成交时刻(unix 秒)。"
+        },
+        "usd": {
+          "type": "number",
+          "description": "金额(美元):份额 × 价格。"
+        },
+        "shares": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "tx": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "交易哈希;读不到是 null。"
+        },
+        "taker": {
+          "type": "boolean",
+          "description": "是不是吃单。挂单成交只在点名补读时记下,不计入合计。"
+        },
+        "counted": {
+          "type": "boolean",
+          "description": "计没计入这张合单的合计。"
+        },
+        "source": {
+          "type": "string",
+          "x-extensible-enum": [
+            "feed",
+            "reread"
+          ],
+          "description": "从哪来:feed 是逐笔成交流,reread 是点名补读(补齐门槛以下的小单)。开放集。"
+        }
+      },
+      "required": [
+        "ts",
+        "usd",
+        "shares",
+        "price",
+        "tx",
+        "taker",
+        "counted",
+        "source"
+      ],
+      "description": "合单的一笔成交(GET /api/orders/{id} 的 fills[])。"
+    },
     "OrderMarket": {
       "type": "object",
       "properties": {
@@ -7678,6 +7731,391 @@
         "asset"
       ],
       "description": "这条链的根合单在哪个市场的哪一边。一条链只在一个市场的一边上。"
+    },
+    "OrderQuote": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "add",
+            "exit",
+            "final",
+            "flip",
+            "open"
+          ],
+          "description": "为哪个事件读的,和合单事件的 event、seq 对得上;对不上是 null。"
+        },
+        "seq": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "x-extensible-enum": [
+            "delayed",
+            "final",
+            "follow",
+            "post"
+          ],
+          "description": "post 首发、final 收单定稿、follow 加码撤退清仓的回复、delayed 延迟出口的定稿。开放集。"
+        },
+        "status": {
+          "type": "string",
+          "x-extensible-enum": [
+            "error",
+            "expired",
+            "ok",
+            "pending",
+            "timeout"
+          ],
+          "description": "ok 读到了;timeout、error 没读到;pending 排着等读;expired 排太久放弃了。开放集。"
+        },
+        "at": {
+          "type": "number",
+          "description": "读的时刻(unix 秒);还没读的是排上的时刻。"
+        },
+        "lastFillTs": {
+          "type": "number",
+          "description": "读的时候这张合单最后一笔成交的时刻。"
+        },
+        "vwap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "拿来比的均价:买入是链的均价,卖出是卖出均价。"
+        },
+        "bestAsk": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "卖一价;没读到或者卖盘是空的是 null。"
+        },
+        "bestBid": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "买一价;没读到或者买盘是空的是 null。"
+        },
+        "ask100": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "按卖盘吃 100 美元的均价;卖盘不够吃 100 美元是 null。"
+        },
+        "retention": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "回报保留率:((1 − 现价) / 现价) ÷ ((1 − 均价) / 均价),只对买入有。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "标了「已跑远」:现价比均价贵,保留率低于门槛。"
+        }
+      },
+      "required": [
+        "event",
+        "seq",
+        "kind",
+        "status",
+        "at",
+        "lastFillTs",
+        "vwap",
+        "bestAsk",
+        "bestBid",
+        "ask100",
+        "retention",
+        "stale"
+      ],
+      "description": "合单推送时读的一次盘口(GET /api/orders/{id} 的 quotes[])。合单推送打开之前没有。"
+    },
+    "OrderResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "order": {
+          "$ref": "#/components/schemas/OrderView"
+        },
+        "fills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/OrderFill"
+          },
+          "description": "成交明细,按成交时刻从早到晚。只留 90 天:第一笔过了 90 天是 null(合单本身的合计一直在)。"
+        },
+        "fillsTruncated": {
+          "type": "boolean",
+          "description": "明细超过 maxFills 笔,后面的没给。"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OrderEvent"
+          },
+          "description": "这条链的全部事件(合单对象),按写下的先后;和 bus[]、webhook、实时流里的同一个事件逐字段相同。"
+        },
+        "quotes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OrderQuote"
+          },
+          "description": "这张合单的盘口读数,按读的时刻;合单推送打开之前没有。"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/OrderRules"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "order",
+        "fills",
+        "fillsTruncated",
+        "events",
+        "quotes",
+        "rules",
+        "notice"
+      ],
+      "description": "GET /api/orders/{id} 的响应体(§25):一张合单现在的样子,外加它的成交明细、它所在那条链的全部事件和它的盘口读数。"
+    },
+    "OrderRules": {
+      "type": "object",
+      "properties": {
+        "fillsKeepDays": {
+          "type": "number",
+          "description": "成交明细留几天;第一笔过了这么久,fills 是 null。"
+        },
+        "maxFills": {
+          "type": "number",
+          "description": "fills 最多给几笔。"
+        }
+      },
+      "required": [
+        "fillsKeepDays",
+        "maxFills"
+      ],
+      "description": "一张合单的口径数字(§25)。"
+    },
+    "OrderView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number",
+          "description": "合单编号:GET /api/orders/{id} 查它。"
+        },
+        "rootId": {
+          "type": "number",
+          "description": "所在链的根合单编号(根合单是它自己),和合单事件的 rootId 对得上。"
+        },
+        "role": {
+          "type": "string",
+          "x-extensible-enum": [
+            "add",
+            "exit",
+            "root"
+          ],
+          "description": "在链上的身份:root 开链那张、add 同向跟进、exit 买入链上的卖出。开放集。"
+        },
+        "firedAt": {
+          "type": "number",
+          "description": "触发时刻(unix 秒):引擎看到这张合单过门槛的时刻。列表按它倒序。"
+        },
+        "closedAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "收单时刻(unix 秒);还在合是 null。"
+        },
+        "mode": {
+          "type": "string",
+          "x-extensible-enum": [
+            "live",
+            "shadow"
+          ],
+          "description": "合单记下时推送的模式:shadow 只记录、没有推送;live 推送开着。"
+        },
+        "ruleVersion": {
+          "type": "number",
+          "description": "合出这张合单的规则版本(管理页改合单规则时加一)。"
+        },
+        "wallet": {
+          "type": "string",
+          "description": "钱包地址(小写)。"
+        },
+        "side": {
+          "type": "string",
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ],
+          "description": "这条链的方向。买入链上的卖出(exit)也写 BUY。"
+        },
+        "market": {
+          "$ref": "#/components/schemas/OrderMarket"
+        },
+        "chain": {
+          "$ref": "#/components/schemas/OrderChainFigures",
+          "description": "这条链此刻的合计。"
+        },
+        "order": {
+          "$ref": "#/components/schemas/OrderFigures",
+          "description": "这张合单此刻的样子。"
+        },
+        "flipOf": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "反手开出的链的根合单:原来那条链的 rootId;别的是 null。"
+        }
+      },
+      "required": [
+        "id",
+        "rootId",
+        "role",
+        "firedAt",
+        "closedAt",
+        "mode",
+        "ruleVersion",
+        "wallet",
+        "side",
+        "market",
+        "chain",
+        "order",
+        "flipOf"
+      ],
+      "description": "一张合单此刻的样子:GET /api/orders 的一行、GET /api/orders/{id} 的 order。合单事件(OrderEvent)说的是事件那一刻,这里是现在;chain、order、market 和合单事件里的同名字段同一个形状。"
+    },
+    "OrdersResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "since": {
+          "type": "number",
+          "description": "回显:实际生效的触发时刻下限(unix 秒;早于 30 天的截到 30 天)。"
+        },
+        "minUsd": {
+          "type": "number",
+          "description": "回显:实际生效的链累计下限(美元)。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按钱包筛时的地址(小写),不筛为 null。"
+        },
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:按市场筛时的 conditionId(小写),不筛为 null。"
+        },
+        "state": {
+          "type": "string",
+          "x-extensible-enum": [
+            "all",
+            "closed",
+            "open"
+          ],
+          "description": "回显:按状态筛,all 是不筛。"
+        },
+        "limit": {
+          "type": "number",
+          "description": "回显:这一页最多几行。"
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:这一页从哪里接着翻;第一页是 null。"
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OrderView"
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "下一页的游标,原样放进 cursor 参数;没有下一页是 null。"
+        },
+        "rules": {
+          "$ref": "#/components/schemas/OrdersRules"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "since",
+        "minUsd",
+        "wallet",
+        "conditionId",
+        "state",
+        "limit",
+        "cursor",
+        "orders",
+        "nextCursor",
+        "rules",
+        "notice"
+      ],
+      "description": "GET /api/orders 的响应体(§25):合单列表,按触发时刻倒序。事件(bus[]、webhook、实时流)说的是刚发生了什么,这里是每张合单现在的样子。"
+    },
+    "OrdersRules": {
+      "type": "object",
+      "properties": {
+        "defaultSinceHours": {
+          "type": "number",
+          "description": "不带 since 时往回几小时。"
+        },
+        "maxBackDays": {
+          "type": "number",
+          "description": "since 最早往回几天;更早的截到这里。"
+        },
+        "defaultMinUsd": {
+          "type": "number",
+          "description": "不带 minUsd 时的链累计下限(美元)。"
+        },
+        "maxLimit": {
+          "type": "number",
+          "description": "limit 的上限。"
+        }
+      },
+      "required": [
+        "defaultSinceHours",
+        "maxBackDays",
+        "defaultMinUsd",
+        "maxLimit"
+      ],
+      "description": "合单列表的口径数字(§25)。"
     },
     "PnlLatest": {
       "type": "object",

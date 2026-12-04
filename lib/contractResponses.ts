@@ -28,6 +28,9 @@ import type {
   MarketReplay,
   MarketResolution,
   OiHistoryBody,
+  OrderFill,
+  OrderQuote,
+  OrderView,
   WalletPnlBody,
 } from "./contractViews";
 import type { ConvictionReport } from "./convictionIndex";
@@ -36,6 +39,8 @@ import type { eventRules } from "./eventView";
 import type { HealthReport } from "./health";
 import type { MoveKindFilter } from "./holdingsRules";
 import type { MarketCard } from "./marketCard";
+import type { OrderStateFilter } from "./orders/apiRules";
+import type { OrderObject } from "./orders/object";
 import type { PulseReport } from "./marketPulse";
 import type { OiBoardReport } from "./oiSnapshot";
 import type { RecordFeed } from "./recordFeed";
@@ -62,6 +67,8 @@ export type {
   OrderChainFigures,
   OrderFigures,
 } from "./orders/object";
+// 合单状态查询(§25)里一张合单、一笔成交、一次盘口读数的形状。
+export type { OrderFill, OrderQuote, OrderView } from "./contractViews";
 
 // 对外契约(docs/api-access.md)每个端点的响应体,一个端点一个类型。
 //
@@ -419,6 +426,76 @@ export type DataWhalesResponse = DataEnvelope &
     /** 回显:池子和每张榜最多给几行。 */
     limit: number;
   };
+
+// ------------------------------------------------------------------ 合单状态查询(§25)
+
+/** 合单列表的口径数字(§25)。 */
+export interface OrdersRules {
+  /** 不带 since 时往回几小时。 */
+  defaultSinceHours: number;
+  /** since 最早往回几天;更早的截到这里。 */
+  maxBackDays: number;
+  /** 不带 minUsd 时的链累计下限(美元)。 */
+  defaultMinUsd: number;
+  /** limit 的上限。 */
+  maxLimit: number;
+}
+
+/**
+ * GET /api/orders 的响应体(§25):合单列表,按触发时刻倒序。事件(bus[]、webhook、实时流)说的是
+ * 刚发生了什么,这里是每张合单现在的样子。
+ */
+export interface OrdersResponse {
+  updatedAt: number;
+  /** 回显:实际生效的触发时刻下限(unix 秒;早于 30 天的截到 30 天)。 */
+  since: number;
+  /** 回显:实际生效的链累计下限(美元)。 */
+  minUsd: number;
+  /** 回显:按钱包筛时的地址(小写),不筛为 null。 */
+  wallet: string | null;
+  /** 回显:按市场筛时的 conditionId(小写),不筛为 null。 */
+  conditionId: string | null;
+  /** 回显:按状态筛,all 是不筛。 */
+  state: OrderStateFilter;
+  /** 回显:这一页最多几行。 */
+  limit: number;
+  /** 回显:这一页从哪里接着翻;第一页是 null。 */
+  cursor: string | null;
+  orders: OrderView[];
+  /** 下一页的游标,原样放进 cursor 参数;没有下一页是 null。 */
+  nextCursor: string | null;
+  rules: OrdersRules;
+  notice: string;
+}
+
+/** 一张合单的口径数字(§25)。 */
+export interface OrderRules {
+  /** 成交明细留几天;第一笔过了这么久,fills 是 null。 */
+  fillsKeepDays: number;
+  /** fills 最多给几笔。 */
+  maxFills: number;
+}
+
+/**
+ * GET /api/orders/{id} 的响应体(§25):一张合单现在的样子,外加它的成交明细、它所在那条链的全部
+ * 事件和它的盘口读数。
+ */
+export interface OrderResponse {
+  updatedAt: number;
+  order: OrderView;
+  /**
+   * 成交明细,按成交时刻从早到晚。只留 90 天:第一笔过了 90 天是 null(合单本身的合计一直在)。
+   */
+  fills: OrderFill[] | null;
+  /** 明细超过 maxFills 笔,后面的没给。 */
+  fillsTruncated: boolean;
+  /** 这条链的全部事件(合单对象),按写下的先后;和 bus[]、webhook、实时流里的同一个事件逐字段相同。 */
+  events: OrderObject[];
+  /** 这张合单的盘口读数,按读的时刻;合单推送打开之前没有。 */
+  quotes: OrderQuote[];
+  rules: OrderRules;
+  notice: string;
+}
 
 // ------------------------------------------------------------------ 实时流(§24)
 //

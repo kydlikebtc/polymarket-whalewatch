@@ -12,7 +12,7 @@ import {
 } from "vitest";
 
 // 2026-11-03 批次的七个对外端点、2026-11-04 的持仓变动流与未平仓量走势、
-// 2026-11-05 的事件卡,同一张表走一遍「门」:
+// 2026-11-05 的事件卡、2026-12-04 的两个合单状态查询(§25,要 large 范围),同一张表走一遍「门」:
 // 公开部署 + 真库 + 真 key,只 mock 网络边界。逐路由的响应形状在各自的
 // route.test.ts 里;这里钉的是这些路由**一致**的那部分 —— 鉴权、tier、范围、限流、
 // 免责声明、不被 CDN 公开缓存、不漏原始评分。哪条路由忘了过 gateContract,这里
@@ -120,12 +120,15 @@ import { GET as marketHolders } from "../app/api/market-card/[conditionId]/holde
 import { GET as marketReplay } from "../app/api/market-card/[conditionId]/replay/route";
 import { GET as marketResolution } from "../app/api/market-card/[conditionId]/resolution/route";
 import { GET as oiHistory } from "../app/api/oi-history/[conditionId]/route";
+import { GET as orderDetail } from "../app/api/orders/[id]/route";
+import { GET as ordersList } from "../app/api/orders/route";
 import { GET as walletPnl } from "../app/api/wallet-card/[address]/pnl/route";
 import { contractErrors } from "../scripts/openapi/contractCheck";
 import { resetRateLimiter } from "./apiGuard";
 import { issueApiKey } from "./apiKeys";
 import { VIEW_NOTICE } from "./contractViews";
 import { openDb } from "./db";
+import { runOrderEvents } from "./orders/fixtures/orderEvents";
 import { ensureDevUser } from "./users";
 
 const saved = {
@@ -146,6 +149,15 @@ afterAll(() => {
   if (saved.feedToken == null) delete process.env.SIGNAL_FEED_TOKEN;
   else process.env.SIGNAL_FEED_TOKEN = saved.feedToken;
   rmSync(dir, { recursive: true, force: true });
+});
+// 合单状态查询要查得到一张合单(没有的是 404):灌一个钱包的七张合单。
+beforeAll(async () => {
+  const db = openDb(process.env.DASH_DB!);
+  try {
+    await runOrderEvents(db);
+  } finally {
+    db.close();
+  }
 });
 beforeEach(() => resetRateLimiter());
 
@@ -171,7 +183,7 @@ const get = (path: string, token?: string) =>
     headers: token ? { "x-feed-token": token } : {},
   });
 
-type Scope = "market" | "wallet" | null;
+type Scope = "market" | "wallet" | "large" | null;
 const ROUTES: {
   name: string;
   scope: Scope;
@@ -245,6 +257,20 @@ const ROUTES: {
     call: (t) =>
       eventCard(get("/api/event-card/contract-event", t), {
         params: Promise.resolve({ slug: "contract-event" }),
+      }),
+  },
+  {
+    // 合单状态查询(§25):零上游,但合单和大额成交是同一类事实,和 bus[] 同一道边界,要 large。
+    name: "/api/orders",
+    scope: "large",
+    call: (t) => ordersList(get("/api/orders", t)),
+  },
+  {
+    name: "/api/orders/{id}",
+    scope: "large",
+    call: (t) =>
+      orderDetail(get("/api/orders/1", t), {
+        params: Promise.resolve({ id: "1" }),
       }),
   },
 ];
@@ -329,6 +355,24 @@ describe("2026-11-03 起的对外端点的门(公开部署)", () => {
       contractErrors(openApiPath(pnl.name), 429, await res.json()),
     ).toEqual([]);
     expect((await pnl.call(key("realtime"))).status).toBe(200);
+  });
+
+  it("合单状态查询零上游,也按 key 限流:列表每分钟 60 次、明细 120 次;换一把 key 照常", async () => {
+    for (const [name, budget] of [
+      ["/api/orders", 60],
+      ["/api/orders/{id}", 120],
+    ] as const) {
+      const r = ROUTES.find((x) => x.name === name)!;
+      const a = key("realtime");
+      for (let i = 0; i < budget; i++) {
+        expect((await r.call(a)).status, `${name} #${i + 1}`).toBe(200);
+      }
+      const res = await r.call(a);
+      expect(res.status, name).toBe(429);
+      expect(res.headers.get("retry-after")).toBe("60");
+      expect(contractErrors(name, 429, await res.json())).toEqual([]);
+      expect((await r.call(key("realtime"))).status, name).toBe(200);
+    }
   });
 
   it("零上游的四份读物不限流", async () => {

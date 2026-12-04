@@ -52,6 +52,11 @@ const TAGS: Record<OperationTag, { name: string; description: string }> = {
     description:
       "大单和鲸鱼动作的推流(§24):Server-Sent Events,realtime 专属;零上游;连接数有上限;不是信号,也不保证送达(要保证送达用 webhook)。",
   },
+  orders: {
+    name: "合单",
+    description:
+      "合单的状态查询(§25):一张合单现在的样子、它的成交明细和它所在那条链的事件。realtime 专属、要 large 范围;零上游。合单事件本身在 bus[]、webhook 和实时流里。",
+  },
   public: {
     name: "公开端点",
     description: "无需 key(§13)。限流按 IP。",

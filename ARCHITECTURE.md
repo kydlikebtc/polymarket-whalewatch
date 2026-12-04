@@ -590,6 +590,18 @@ reached `order_fills` are read the way the dossier's alert history reads them (t
 probe on the payload, at most 2,000, then an exact wallet match) and grouped with `sessionize()` as lower bounds. The
 summary is computed from the listed rows. No upstream calls and nothing written; `/api/wallet/[address]` turns a
 failed read into `orders: null`.
+`orders/object.ts` (2026-12-04, P19 of the split-order plan, api-access §25) turns `order_events` rows into the
+order object every outside path sends: the signal bus's `order` type and the webhooks that carry it, the live stream's
+`order` kind and `events[]` of `/api/orders/{id}` all call `orderObjects()` on the same rows, so one event is the same
+object field for field everywhere, keyed by `order:<rootId>:<event>:<seq>`. Since P19 each event's payload records the
+chain's and the order's figures at that moment (`chain`, `order`, and an add's `tierUsd`); the object reads those and
+the order's identity only, never today's totals, so an event written before then has `null` where it recorded nothing.
+`orders/api.ts` reads `orders` joined to `order_chains` for the two state lookups: `/api/orders` walks
+`idx_orders_fired` newest first with a `firedAt.id` keyset cursor and the chain's same-side total as the floor (a
+closed-state filter must not use `idx_orders_state`, which is nearly the whole table); `/api/orders/{id}` adds the
+order's fills while its first fill is inside the 90 days `order_fills` keeps (at most 1,000), the chain's events, and
+its `order_quotes` (by `idx_order_quotes_root`) with the event each was read for. `orders/apiRules.ts` parses their
+parameters and holds their limits. Zero upstream and nothing written.
 `holdingsValidation.ts` is the validation that archive was kept for: evidence for deciding whether the board
 becomes a signal.
 Each market side's first day in `smart_positions_daily` (completed UTC days only) is one event, entered at
@@ -1403,7 +1415,13 @@ which does not touch `last_used_at`; revoked, lapsed, no longer realtime or a di
 dropped that way keeps its slot until its socket really closes (the route sees the request's abort signal), and at
 most until 60 minutes after it opened: the route cannot close the socket itself, since `next start` waits for the
 client to drain what was already written, and without the slot a client that connects and never reads could pile up
-open sockets. Local tables only, zero upstream; it writes nothing. Display only: no signal-bus event ids, nothing reaches `/record`, the scorecard or a
+open sockets. Since 2026-12-04 (P19 of the split-order plan) each round also reads the `order_events` rows past the
+last id it read and sends each as an `order` event whose data is the order object (`orders/object.ts`), only to
+connections that named `kind=order`; `kind=all` stays the six item kinds. Order events share the item numbering, the
+buffer and the resume rules, and are counted apart in the buffer (`STREAM_ORDER_BUFFER_MAX`, 3,000), so they never
+push items out; a start primes the last hour of them. Read by id rather than time, an unsent add rewritten in place
+(same id, later time) goes out once, as first read. `status.lastItemAt` still counts items only. Local tables only,
+zero upstream; it writes nothing. Display only: no signal-bus event ids, nothing reaches `/record`, the scorecard or a
 signal.
 
 `accumAlerts.ts` (2026-11-05) is the engine's half of `/accumulation`. Each consensus round it runs
@@ -1549,6 +1567,11 @@ idempotency primary key and a per-channel `minEmitAgeSec` that implements the fr
 _delay_, not a field-stripped payload. Webhooks are HMAC-SHA256 signed and trip a circuit breaker after 10
 consecutive failures. `apiKeys` stores only a sha256 of each key with a `realtime | delayed` tier and an
 optional bus-type subscription scope.
+The `order` type (2026-12-04, P19 of the split-order plan) projects `order_events` rows of the last hour whose chain
+total at that moment reaches its floor (default $100,000), shadow and live alike, with the order object as payload and
+the outside idempotency key as dedup key; it is off by default and independent of the order push switch, and the
+`large` scope covers it. A delayed key reads the bus at its own lagged moment, so `getBusSignals` bounds
+`emitted_at` from above as well as below.
 
 `signalDigest.ts` is the credibility artifact: once per UTC day it chains a sha256 over the previous day's
 _published_ signals — previous digest included — and posts the digest to the public Telegram channel.
@@ -2223,8 +2246,10 @@ no read. Responses say `Cache-Control: private, max-age=60` and vary on `Authori
 the body follows the plan; their ETag leaves out `updatedAt`, so an unchanged body is a 304.
 
 The live stream (`/api/stream`, §24) passes `gateContract` like the reads (realtime only, delayed is a 403), then the
-signal bus's scope boundary per kind: trade items need `large` and consensus items `consensus`; a kind named without
-its scope is a 403 and `kind=all` leaves it out. Bad parameters are a 400 and a full house a 429 with Retry-After. The
+signal bus's scope boundary per kind: trade items and order events need `large` and consensus items `consensus`; a
+kind named without its scope is a 403 and `kind=all` leaves it out. The two order lookups (`/api/orders`,
+`/api/orders/{id}`) take the same gate with the `large` scope and a per-key rate limit (60 and 120 a minute, no site
+cap). Bad parameters are a 400 and a full house a 429 with Retry-After. The
 key is read from the headers only, never the query string, so it stays out of URLs and logs, and a browser
 `EventSource`, which cannot set headers, cannot connect. `next start` passes the response through as it is written,
 uncompressed and with backpressure: on the built app the first frames arrive with the headers, a new item within one

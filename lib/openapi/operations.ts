@@ -12,6 +12,18 @@ import {
   DATA_WHALES_MAX_LIMIT,
   type DataInterval,
 } from "../dataApiRules";
+import {
+  ORDER_DETAIL_MAX_FILLS,
+  ORDER_RATE,
+  ORDER_STATE_FILTERS,
+  ORDERS_DEFAULT_LIMIT,
+  ORDERS_DEFAULT_MIN_USD,
+  ORDERS_DEFAULT_SINCE_SEC,
+  ORDERS_MAX_BACK_SEC,
+  ORDERS_MAX_LIMIT,
+  ORDERS_MAX_MIN_USD,
+  ORDERS_RATE,
+} from "../orders/apiRules";
 import { FEED_KINDS } from "../overviewRules";
 import {
   STREAM_BUFFER_SEC,
@@ -49,6 +61,7 @@ export type OperationTag =
   | "readings"
   | "data"
   | "stream"
+  | "orders"
   | "public";
 
 /** 除 200 外,一个端点可能回的状态码。 */
@@ -614,6 +627,101 @@ export const OPERATIONS: OperationSpec[] = [
       400: "参数不对(kind、minUsd、since 认不出来),一律回 400,不静默回落默认值。",
       403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade、order 要 large,consensus 要 consensus)。error 写明是哪一条。",
       429: "连接满了:这把 key 已经开着 2 条,或者全站 50 条。关掉一条,或者按 Retry-After 退避。",
+    },
+  },
+
+  // ---------------------------------------------------------------- 合单
+  {
+    path: "/api/orders",
+    operationId: "listOrders",
+    tag: "orders",
+    summary: "合单列表:每张合单现在的样子",
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}要 large 范围。按触发时刻倒序,游标翻页;影子期的合单也在,mode 写明。合单事件(刚发生了什么)在 bus[]、webhook 和实时流里,这里回答现在是什么样。每把 key 每分钟 ${ORDERS_RATE.perIp} 次。`,
+    anchor: "get-apiorders",
+    auth: "key",
+    params: [
+      {
+        name: "since",
+        in: "query",
+        description: `触发时刻的下限(unix 秒)。默认 ${ORDERS_DEFAULT_SINCE_SEC / 3600} 小时前,最早往回 ${ORDERS_MAX_BACK_SEC / 86_400} 天(更早的截到这里,实际生效的在响应的 since 里回显)。在未来(比如写成了毫秒)回 400。`,
+        schema: { type: "integer", minimum: 0 },
+      },
+      {
+        name: "minUsd",
+        in: "query",
+        description: `这条链此刻的同向累计不低于它(美元)。0 到 ${ORDERS_MAX_MIN_USD},超出回 400。`,
+        schema: {
+          type: "number",
+          minimum: 0,
+          maximum: ORDERS_MAX_MIN_USD,
+          default: ORDERS_DEFAULT_MIN_USD,
+        },
+      },
+      walletQuery("只看这个钱包的合单。"),
+      cidQuery("只看这个市场的合单。"),
+      {
+        name: "state",
+        in: "query",
+        description: "open 还在合、closed 已收单、all 不筛。认不出来回 400。",
+        schema: {
+          type: "string",
+          enum: [...ORDER_STATE_FILTERS],
+          default: "all",
+        },
+      },
+      {
+        name: "limit",
+        in: "query",
+        description: `一页几行。不是 1–${ORDERS_MAX_LIMIT} 的整数回 400。`,
+        schema: {
+          type: "integer",
+          minimum: 1,
+          maximum: ORDERS_MAX_LIMIT,
+          default: ORDERS_DEFAULT_LIMIT,
+        },
+      },
+      {
+        name: "cursor",
+        in: "query",
+        description:
+          "上一页响应里的 nextCursor,原样带回来(别拼它)。认不出来回 400。",
+        schema: { type: "string" },
+      },
+    ],
+    ok: "OrdersResponse",
+    errors: [400, 401, 403, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "参数不对。这条端点的参数非法时一律回 400,不静默回落默认值。",
+      403: "feed 未开放、这条端点要 realtime tier,或者 key 没有 large 范围。error 写明是哪一条。",
+      429: `超了这把 key 的每分钟预算(${ORDERS_RATE.perIp} 次)。按 Retry-After 退避。`,
+    },
+  },
+  {
+    path: "/api/orders/{id}",
+    operationId: "getOrder",
+    tag: "orders",
+    summary: "一张合单:成交明细、这条链的事件和盘口读数",
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}要 large 范围。events[] 是这张合单所在那条链的全部事件,和 bus[]、webhook、实时流里的同一个事件逐字段相同。成交明细只留 90 天:第一笔过了 90 天 fills 是 null;最多给 ${ORDER_DETAIL_MAX_FILLS} 笔。每把 key 每分钟 ${ORDER_RATE.perIp} 次。`,
+    anchor: "get-apiordersid",
+    auth: "key",
+    params: [
+      {
+        name: "id",
+        in: "path",
+        description:
+          "合单编号:/api/orders 的 id,或者合单事件里的 rootId、orderId。不是正整数回 400。",
+        schema: { type: "integer", minimum: 1 },
+      },
+    ],
+    ok: "OrderResponse",
+    errors: [400, 401, 403, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      400: "id 不是正整数。",
+      403: "feed 未开放、这条端点要 realtime tier,或者 key 没有 large 范围。error 写明是哪一条。",
+      404: "没有这张合单。",
+      429: `超了这把 key 的每分钟预算(${ORDER_RATE.perIp} 次)。按 Retry-After 退避。`,
     },
   },
 

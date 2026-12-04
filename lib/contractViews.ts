@@ -17,6 +17,13 @@ import type {
 } from "./holdingsSettlement";
 import type { HolderView } from "./marketHolders";
 import type { FeedKind } from "./overviewRules";
+import type { OrderFillRow, OrderQuoteRow, OrderStateRow } from "./orders/api";
+import type {
+  OrderChainFigures,
+  OrderEventKind,
+  OrderFigures,
+  OrderMarket,
+} from "./orders/object";
 import type { MoveSummary, MoveTally, MoveView } from "./positionMoves";
 import type { OiHistory } from "./oiHistory";
 import type { OiTrendSummary } from "./oiTrend";
@@ -489,6 +496,161 @@ export function toStreamItem(
     wallets: item.wallets,
     cohort: item.cohort,
     tierUsd: item.tierUsd,
+  };
+}
+
+// ---------------------------------------------------------------- 合单(§25)
+
+/**
+ * 一张合单此刻的样子:GET /api/orders 的一行、GET /api/orders/{id} 的 order。合单事件(OrderEvent)
+ * 说的是事件那一刻,这里是现在;chain、order、market 和合单事件里的同名字段同一个形状。
+ */
+export interface OrderView {
+  /** 合单编号:GET /api/orders/{id} 查它。 */
+  id: number;
+  /** 所在链的根合单编号(根合单是它自己),和合单事件的 rootId 对得上。 */
+  rootId: number;
+  /** 在链上的身份:root 开链那张、add 同向跟进、exit 买入链上的卖出。开放集。 */
+  role: "root" | "add" | "exit";
+  /** 触发时刻(unix 秒):引擎看到这张合单过门槛的时刻。列表按它倒序。 */
+  firedAt: number;
+  /** 收单时刻(unix 秒);还在合是 null。 */
+  closedAt: number | null;
+  /** 合单记下时推送的模式:shadow 只记录、没有推送;live 推送开着。 */
+  mode: "shadow" | "live";
+  /** 合出这张合单的规则版本(管理页改合单规则时加一)。 */
+  ruleVersion: number;
+  /** 钱包地址(小写)。 */
+  wallet: string;
+  /** 这条链的方向。买入链上的卖出(exit)也写 BUY。 */
+  side: "BUY" | "SELL";
+  market: OrderMarket;
+  /** 这条链此刻的合计。 */
+  chain: OrderChainFigures;
+  /** 这张合单此刻的样子。 */
+  order: OrderFigures;
+  /** 反手开出的链的根合单:原来那条链的 rootId;别的是 null。 */
+  flipOf: number | null;
+}
+
+export function toOrderView(r: OrderStateRow): OrderView {
+  return {
+    id: r.id,
+    rootId: r.root_id,
+    role: r.role,
+    firedAt: r.fired_at,
+    closedAt: r.closed_at,
+    mode: r.mode,
+    ruleVersion: r.rule_version,
+    wallet: r.wallet,
+    side: r.chain_side,
+    market: {
+      conditionId: r.condition_id,
+      title: r.title,
+      slug: r.slug,
+      eventSlug: r.event_slug,
+      outcome: r.outcome,
+      outcomeIndex: r.outcome_index,
+      asset: r.asset,
+    },
+    chain: {
+      usd: r.chain_usd,
+      shares: r.chain_shares,
+      vwap: r.chain_vwap,
+      orders: r.chain_orders,
+      fills: r.chain_fills,
+      exitUsd: r.chain_exit_usd,
+      exitShares: r.chain_exit_shares,
+      firstTs: r.chain_first_ts,
+      lastTs: r.chain_last_ts,
+    },
+    order: {
+      usd: r.usd,
+      shares: r.shares,
+      vwap: r.vwap,
+      fills: r.fills,
+      firstTs: r.first_ts,
+      lastTs: r.last_ts,
+      role: r.role,
+      state: r.state,
+      smallOnly: r.small_only === 1,
+    },
+    flipOf: r.flip_of,
+  };
+}
+
+/** 合单的一笔成交(GET /api/orders/{id} 的 fills[])。 */
+export interface OrderFill {
+  /** 成交时刻(unix 秒)。 */
+  ts: number;
+  /** 金额(美元):份额 × 价格。 */
+  usd: number;
+  shares: number;
+  price: number;
+  /** 交易哈希;读不到是 null。 */
+  tx: string | null;
+  /** 是不是吃单。挂单成交只在点名补读时记下,不计入合计。 */
+  taker: boolean;
+  /** 计没计入这张合单的合计。 */
+  counted: boolean;
+  /** 从哪来:feed 是逐笔成交流,reread 是点名补读(补齐门槛以下的小单)。开放集。 */
+  source: "feed" | "reread";
+}
+
+export function toOrderFill(f: OrderFillRow): OrderFill {
+  return {
+    ts: f.ts,
+    usd: f.usd,
+    shares: f.size,
+    price: f.price,
+    tx: f.tx,
+    taker: f.taker === 1,
+    counted: f.counted === 1,
+    source: f.source,
+  };
+}
+
+/** 合单推送时读的一次盘口(GET /api/orders/{id} 的 quotes[])。合单推送打开之前没有。 */
+export interface OrderQuote {
+  /** 为哪个事件读的,和合单事件的 event、seq 对得上;对不上是 null。 */
+  event: OrderEventKind | null;
+  seq: number | null;
+  /** post 首发、final 收单定稿、follow 加码撤退清仓的回复、delayed 延迟出口的定稿。开放集。 */
+  kind: "post" | "final" | "follow" | "delayed";
+  /** ok 读到了;timeout、error 没读到;pending 排着等读;expired 排太久放弃了。开放集。 */
+  status: "ok" | "timeout" | "error" | "pending" | "expired";
+  /** 读的时刻(unix 秒);还没读的是排上的时刻。 */
+  at: number;
+  /** 读的时候这张合单最后一笔成交的时刻。 */
+  lastFillTs: number;
+  /** 拿来比的均价:买入是链的均价,卖出是卖出均价。 */
+  vwap: number | null;
+  /** 卖一价;没读到或者卖盘是空的是 null。 */
+  bestAsk: number | null;
+  /** 买一价;没读到或者买盘是空的是 null。 */
+  bestBid: number | null;
+  /** 按卖盘吃 100 美元的均价;卖盘不够吃 100 美元是 null。 */
+  ask100: number | null;
+  /** 回报保留率:((1 − 现价) / 现价) ÷ ((1 − 均价) / 均价),只对买入有。 */
+  retention: number | null;
+  /** 标了「已跑远」:现价比均价贵,保留率低于门槛。 */
+  stale: boolean;
+}
+
+export function toOrderQuote(q: OrderQuoteRow): OrderQuote {
+  return {
+    event: q.event_kind,
+    seq: q.event_seq,
+    kind: q.kind,
+    status: q.status,
+    at: q.at,
+    lastFillTs: q.last_fill_ts,
+    vwap: q.vwap,
+    bestAsk: q.best_ask,
+    bestBid: q.best_bid,
+    ask100: q.ask_100,
+    retention: q.retention,
+    stale: q.stale === 1,
   };
 }
 

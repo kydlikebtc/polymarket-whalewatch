@@ -4,9 +4,9 @@ MCP (Model Context Protocol) server for **[WhaleWatch](https://whalewatch.wired.
 Polymarket whale & smart-money monitor with a public, hash-chained track record.
 
 Gives any MCP client (Claude Code, Claude Desktop, or your own agent) direct tools over the
-WhaleWatch read-only API: live whale fills, smart-money consensus, per-strategy paper records,
-the data-continuity clock, what the smart-money pool is holding, large combo (parlay) fills,
-the biggest winners, and on-demand market and wallet cards.
+WhaleWatch read-only API: live whale fills and the orders they merge into, smart-money consensus,
+per-strategy paper records, the data-continuity clock, what the smart-money pool is holding, large
+combo (parlay) fills, the biggest winners, and on-demand market and wallet cards.
 
 ## Quick start
 
@@ -38,6 +38,8 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_combo_radar`       | yes, realtime       | Large combo (parlay) fills of the last 7 days with legs and results, plus a settled record |
 | `get_market_oi_history` | yes, realtime       | One market's daily open interest over 30 days: day changes, streaks, the biggest day       |
 | `get_big_winners`       | yes, realtime       | Biggest single-position winners + profit leaderboard, tagged with our reading              |
+| `get_orders`            | yes, `large` scope  | Orders (one wallet's split fills merged into one) and their chains as they stand now       |
+| `get_order`             | yes, `large` scope  | One order: its fills, every event of its chain (the bus[] / webhook / stream object)       |
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
 | `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
 | `get_market_resolution` | yes, `market` scope | Where one market stands in UMA resolution                                                  |
@@ -46,7 +48,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 
 Keyed tools without a key answer with instructions instead of disappearing — "you lack the
 key" and "the capability does not exist" are different facts. The holdings / combo / winners /
-open-interest reads and the market, event and wallet tools serve realtime-tier keys only; a delayed key gets a 403
+open-interest reads and the order, market, event and wallet tools serve realtime-tier keys only; a delayed key gets a 403
 explaining why. The market-replay endpoint (`/api/market-card/{cid}/replay`) and the 24-hour
 upstream-lag curve (`/api/upstream/history`) are large chart series and are deliberately not tools.
 
@@ -64,6 +66,11 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.10: `get_orders` and `get_order`, the order lookups. This site merges one wallet's fills on the same
+  side of one market within a few minutes into one order and links its later adds, exits and flips into a
+  chain; `get_order` also returns the fills (kept 90 days), every event of the chain (the same object that
+  `bus[]` events of sourceType `order`, webhooks and the live stream carry) and the order-book readings.
+  Both need a realtime key with the `large` scope. `get_signals` describes the `order` events on `bus[]`.
 - 0.3.9: no tool changes. `get_display_loops` describes the fifth loop, `market_snapshot`: the 5-minute
   snapshot of the top 1,000 markets by 24-hour volume behind the site's all-markets table.
 - 0.3.8: no tool changes. `package.json` carries `mcpName` (`io.github.kydlikebtc/whalewatch`) and

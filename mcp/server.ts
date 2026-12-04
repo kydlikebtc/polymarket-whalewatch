@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.9" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.10" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -151,7 +151,7 @@ server.registerTool(
   {
     title: "Signal feed",
     description:
-      "Main machine feed: raw bus[] events, folded active[] view, settled list, and per-strategy data — strategies.events[] is the action stream (paper entry AND settle/redeem as symmetric first-class events, mirroring webhook payloads) plus 30d records. Sports and esports bus[] events also carry gamePhase (pregame or inplay: emittedAt before or after kickoff; in-play includes after the final whistle until settlement; open set) and gameStartTs (kickoff, unix seconds); both null elsewhere and not on active[]. Requires an API key; delayed-tier keys see a time-shifted world.",
+      "Main machine feed: raw bus[] events, folded active[] view, settled list, and per-strategy data — strategies.events[] is the action stream (paper entry AND settle/redeem as symmetric first-class events, mirroring webhook payloads) plus 30d records. Sports and esports bus[] events also carry gamePhase (pregame or inplay: emittedAt before or after kickoff; in-play includes after the final whistle until settlement; open set) and gameStartTs (kickoff, unix seconds); both null elsewhere and not on active[]. bus[] events with sourceType `order` (keys with the `large` scope, once the operator enables that type) carry an order object as payload: one wallet's split fills merged into one order and linked into a chain (open / add / exit / flip / final), the same object get_order returns in events[]. Requires an API key; delayed-tier keys see a time-shifted world.",
     inputSchema: {
       // 与 §5 同一组取值:服务端对别的数静默回落 24,这里直接挡掉,免得 agent
       // 以为自己要到了 7 小时的窗口。
@@ -308,6 +308,76 @@ server.registerTool(
     },
   },
   (args) => callApi("/api/big-winners", args, true),
+);
+
+// ---- 合单(需 key + large 范围,realtime 专属,零上游) --------------------------
+
+server.registerTool(
+  "get_orders",
+  {
+    title: "Orders (merged split fills)",
+    description:
+      "Orders as they stand now, newest trigger first (zero upstream). This site merges one wallet's fills on the same side of the same market within a few minutes into one ORDER, and links that wallet's later adds, exits (selling after buying) and flips (buying the other side of the same market) into a CHAIN. Each row: the market, the chain's same-side totals right now (usd, shares, vwap, orders, fills, exitUsd), the order's own figures, its role (root / add / exit) and state (open = still merging, closed). minUsd filters on the chain's total, so small adds and exits show up with their chain. Page with nextCursor. A bad parameter gets a 400 naming it, never a silent default. Display only, not a signal. Needs a realtime key with the `large` scope; 60 calls a minute per key, 429 = back off per Retry-After.",
+    inputSchema: {
+      since: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          "Unix seconds (not milliseconds): orders that fired at or after this; default 24 hours ago, anything earlier than 30 days is cut to 30 days",
+        ),
+      minUsd: z
+        .number()
+        .min(0)
+        .max(100_000_000)
+        .optional()
+        .describe(
+          "The chain's same-side total right now is at least this, in USD (default 10000)",
+        ),
+      wallet: ADDRESS.optional().describe("Only this wallet's orders"),
+      conditionId: CONDITION_ID.optional().describe(
+        "Only orders on this market",
+      ),
+      state: z
+        .enum(["all", "open", "closed"])
+        .optional()
+        .describe("open = still merging, closed = done (default all)"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe("Rows per page (default 50)"),
+      cursor: z
+        .string()
+        .regex(/^\d{1,15}\.\d{1,15}$/)
+        .optional()
+        .describe("nextCursor from the previous page, passed back as is"),
+    },
+  },
+  (args) => callApi("/api/orders", args, true),
+);
+
+server.registerTool(
+  "get_order",
+  {
+    title: "One order",
+    description:
+      "ONE order as it stands now (zero upstream), plus its fills (kept 90 days: null once the first fill is older; at most 1,000, fillsTruncated says when cut), every event of its chain (open / add / exit / flip / final, each the same order object that bus[] events of sourceType `order`, webhooks and the live stream carry; rootId + event + seq is the idempotency key) and the order-book readings taken for its pushes (`quotes`, none before pushes were turned on). Display only, not a signal. Needs a realtime key with the `large` scope; 404 = no such order; 120 calls a minute per key.",
+    inputSchema: {
+      id: z
+        .number()
+        .int()
+        .min(1)
+        .max(Number.MAX_SAFE_INTEGER)
+        .describe(
+          "Order id: an `id` from get_orders, or `rootId` / `orderId` from an order event",
+        ),
+    },
+  },
+  ({ id }) => callApi(`/api/orders/${id}`, undefined, true),
 );
 
 // ---- 按需查询(需 key + 范围,realtime 专属,会打上游) ------------------------

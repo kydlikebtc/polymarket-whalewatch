@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Order events reach the bus, webhooks and the live stream; two order lookups (合单事件)
+
+Item P19 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S21; `docs/api-access.md`
+§25). An order event (open, add, exit, flip, final) now leaves the site as one object, field for field the same on four
+paths: `bus[]` of `/api/signals`, webhooks, the live stream and the new `/api/orders/{id}`. No new scope: the `large`
+scope covers orders, and a key without it sees them on no path. Per-fill events, fields and endpoints are unchanged.
+
+- **The order object (`lib/orders/object.ts`, `OrderEvent` in OpenAPI).** `rootId`, `orderId`, `event`, `seq`, `at`,
+  `mode` (shadow or live), `ruleVersion`, `wallet`, `side` (the chain's side, so an exit on a buy chain says BUY),
+  `market`, `chain` and `order` (their figures at the event's moment), `knownBefore` and `tier` (adds, the tier as its
+  dollar threshold), `flipOf` (flips). `order:<rootId>:<event>:<seq>` is the idempotency key. Each event's payload now
+  records the chain's and the order's figures at that moment and an add's tier in dollars (`tierUsd`); an event written
+  before then gives `null` for what it did not record, never today's figures.
+- **Signal bus and webhooks.** A new bus type `order`, off by default and switched on in `/manage` like the others, with
+  a floor on the chain total at the event (default $100,000); shadow and live events alike, small-only chains included,
+  the last hour only, no backfill. Webhooks can subscribe to it, the body still `BusEventV1` with the object as
+  `bus.payload`; the admin and `/me` subscription checks know the type. Fix for every type: a delayed key could see bus
+  rows emitted after its own lagged moment, because `getBusSignals` had no upper bound on `emitted_at`; it has one now.
+- **Live stream.** `kind=order` sends an `order` event whose data is the object, only when named (`kind=all` is the six
+  item kinds as before; `all,order` is a 400). Order events share the item numbering, buffer and resume rules, are
+  counted apart in the buffer (3,000) so they never push items out, and are read by id, so an unsent add rewritten in
+  place goes out once. `status.lastItemAt` still counts items only.
+- **State lookups (`app/api/orders/route.ts`, `app/api/orders/[id]/route.ts`, `lib/orders/api.ts`,
+  `lib/orders/apiRules.ts`).** `GET /api/orders` lists orders as they stand now, newest trigger first, filtered by
+  `since` (default 24 hours, at most 30 days back, clamped and echoed), `minUsd` on the chain's total (default $10,000),
+  `wallet`, `conditionId` and `state`, paged by a `nextCursor`; `GET /api/orders/{id}` gives one order with its fills
+  (kept 90 days, `null` after; at most 1,000 with `fillsTruncated`), every event of its chain and its order-book
+  readings. Realtime keys with the `large` scope; rate-limited per key (60 and 120 a minute, no site cap); any bad
+  parameter is a 400, never a silent default; zero upstream. Both are in the OpenAPI document (tag 合单).
+- **MCP server 0.3.10.** `get_orders` and `get_order`; `get_signals` describes the `order` events on `bus[]`.
+- **Docs.** `docs/api-access.md` gains §25 (the four paths, the object, the event table, both endpoints) and the
+  overview rows, the `large` scope's line, the bus type and its threshold (§4, §4.1, §7), the webhook types (§10), the
+  stream's `order` event (§24) and a change-log line (§16).
+- Tests: the object from each event kind and from events written before the snapshots; the bus type's floor, scope,
+  dedup key and delay; webhook subscription and delivery of the type; the stream's `kind=order` (named only, buffer
+  count, resume, `kind=all` unchanged); every parameter rule of both endpoints, paging without loss or repeats across a
+  same-second tie, the 90-day and 1,000-fill rules, quotes joined to their events; the contract gate for both routes
+  (tier, scope, rate limit), the OpenAPI and MCP pins; and that every lookup query walks an index.
+
 ### 2026-12-04 — The wallet dossier lists the wallet's entries by order (出手记录)
 
 Item P18 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S20). The wallet dossier
