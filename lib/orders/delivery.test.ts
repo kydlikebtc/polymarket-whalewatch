@@ -192,12 +192,17 @@ function harness(startTs: number, opts: HarnessOpts = {}) {
       nowSec: now,
       onMatched: engine.noteMatched,
     });
-    await engine.runRound({
-      trades,
-      conditions: DEFAULT_CONDITIONS,
-      config,
-      nowSec: now,
-    });
+    // 和 lib/orders/alertRound.ts 一样：配置里关掉引擎的那一轮停下、收掉正式链。
+    if (config.enabled) {
+      await engine.runRound({
+        trades,
+        conditions: DEFAULT_CONDITIONS,
+        config,
+        nowSec: now,
+      });
+    } else {
+      engine.disable(now);
+    }
     const r = await delivery.runRound({
       nowSec: now,
       walletLookups: orderPushLive(config),
@@ -597,6 +602,26 @@ describe("全小单和推送开关", () => {
     const last = h.edits().at(-1)!;
     expect(last.text.split("\n")[2]).toBe("2 笔 · 同一秒 · 已收单");
     expect(pushStates(h.db, "final")).toEqual(["sent"]);
+  });
+
+  it("推送开着时关掉引擎（阶段 1 验收 F1）：正式链结束，已发出的消息改成已收单", async () => {
+    const h = harness(A0 - 10);
+    await h.run(A_FEED, A0 - 10, A0 + 34);
+    expect(h.sends()).toHaveLength(1);
+    h.setConfig({ enabled: false });
+    await h.round(A_FEED, A0 + 38);
+    const o = h.db.prepare("SELECT state, close_reason FROM orders").get() as {
+      state: string;
+      close_reason: string;
+    };
+    expect(o).toEqual({ state: "closed", close_reason: "switch" });
+    const last = h.edits().at(-1)!;
+    expect(last.text.split("\n")[2]).toBe("2 笔 · 同一秒 · 已收单");
+    expect(pushStates(h.db, "final")).toEqual(["sent"]);
+    // 之后关着的轮次：不再编辑。
+    const calls = h.calls.length;
+    await h.run(A_FEED, A0 + 42, A0 + 400);
+    expect(h.calls).toHaveLength(calls);
   });
 
   it("目标不再订阅大额：发不出去，也不编辑它的旧消息，也不进限速器", async () => {

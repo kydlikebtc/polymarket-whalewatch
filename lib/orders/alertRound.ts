@@ -21,6 +21,9 @@ import type { OrderEngine, OrderRoundResult } from "./engine";
 //   轮次的事件照样要发、要改）；投递出错同样只回报。推送关着时逐笔规则和改动前完全一样。
 // - 逐笔规则开跑之前先告诉调用方这一轮推不推（notePushMode），调用方记下这一轮写的提醒行属于
 //   哪一边（markPushAlertIds）。Discord 按它分逐笔事件和合单事件，和 Telegram 是同一个判断。
+// - 配置里关掉引擎的那一轮（阶段 1 验收 F1）：引擎停下，正式链全部结束、还开着的正式合单收单，
+//   原因记 switch，和合单推送从开到关一样；投递照常在后面跑，根消息改到定稿，有延迟的路由按
+//   收单时刻发定稿卡片。之后关着的轮次什么都不读不写。收单出错只回报，逐笔规则照跑。
 // 心跳由调用方打（worker/embeddedEngine.ts 里的 beat 调用是循环登记表的判据）。
 
 export interface AlertRoundInput {
@@ -53,8 +56,11 @@ export interface AlertRoundInput {
 }
 
 export type AlertRoundOrders =
-  /** 引擎关着：这一轮什么都不读不写。 */
-  | { status: "disabled" }
+  /**
+   * 引擎关着：这一轮什么都不读不写。刚关掉的那一轮收掉了正式链时带 switched（收单的合单数、
+   * 结束的链数）。
+   */
+  | { status: "disabled"; switched?: { closed: number; ended: number } }
   /** 抓取失败，没有成交可吃，引擎这一轮不跑。 */
   | { status: "no-fetch" }
   | { status: "ok"; result: OrderRoundResult }
@@ -82,11 +88,21 @@ export async function runAlertRound(
   input: AlertRoundInput,
 ): Promise<AlertRoundResult> {
   const { engine, conditions, orderConfig, nowSec } = input;
+  // 关着的轮次：引擎这一步的结果在这里就定了（停下、收掉正式链，见 OrderEngine.disable）。
+  let off: AlertRoundOrders | null = null;
   if (orderConfig.enabled && !engine.running) {
     const { startTs, lookbackSec } = input.startAt();
     engine.start(startTs, lookbackSec, nowSec);
-  } else if (!orderConfig.enabled && engine.running) {
-    engine.stop();
+  } else if (!orderConfig.enabled) {
+    try {
+      const r = engine.disable(nowSec);
+      off =
+        r.closed > 0 || r.ended > 0
+          ? { status: "disabled", switched: r }
+          : { status: "disabled" };
+    } catch (error) {
+      off = { status: "error", error };
+    }
   }
 
   const floorUsd = orderFetchFloor(input.baseFloorUsd, orderConfig);
@@ -119,7 +135,8 @@ export async function runAlertRound(
   let orders: AlertRoundOrders;
   const trades: readonly Trade[] | null =
     box.trades ?? (conditions.enabled ? null : []);
-  if (!engine.running) orders = { status: "disabled" };
+  if (off) orders = off;
+  else if (!engine.running) orders = { status: "disabled" };
   else if (trades == null) orders = { status: "no-fetch" };
   else {
     try {

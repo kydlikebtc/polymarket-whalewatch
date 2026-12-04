@@ -409,3 +409,158 @@ describe("P10 验收 6 · 合单推送开关两个方向翻动", () => {
     db.close();
   });
 });
+
+describe("阶段 1 验收 F1 · 合单推送开着时关掉引擎", () => {
+  const on = { ...DEFAULT_ORDER_ENGINE, push: "on" as const };
+  const off = { ...on, enabled: false };
+  const orderStates = (db: DB) =>
+    (
+      db
+        .prepare(
+          "SELECT mode, state, close_reason, closed_at FROM orders ORDER BY id",
+        )
+        .all() as {
+        mode: string;
+        state: string;
+        close_reason: string | null;
+        closed_at: number | null;
+      }[]
+    ).map((o) => [o.mode, o.state, o.close_reason, o.closed_at]);
+  const chainStates = (db: DB) =>
+    (
+      db
+        .prepare("SELECT mode, ended_reason FROM order_chains ORDER BY root_id")
+        .all() as { mode: string; ended_reason: string | null }[]
+    ).map((c) => [c.mode, c.ended_reason]);
+  const finals = (db: DB) =>
+    (
+      db
+        .prepare(
+          "SELECT mode, json_extract(payload, '$.reason') AS reason FROM order_events WHERE kind = 'final' ORDER BY id",
+        )
+        .all() as { mode: string; reason: string }[]
+    ).map((e) => [e.mode, e.reason]);
+
+  it("关掉的那一轮：正式链全部结束、还开着的合单收单，原因记 switch，写下定稿事件；逐笔推送恢复", async () => {
+    const send = vi.fn(async () => {});
+    const feed: Trade[] = [trade(1, T - 30, 25_000)];
+    const { db, input, engine } = setup({ send, feed, config: on });
+    let r = await runAlertRound(input(T));
+    expect(r.perFillPush).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(orderStates(db)).toEqual([["live", "open", null, null]]);
+
+    r = await runAlertRound(input(T + 4, { orderConfig: off }));
+    expect(engine.running).toBe(false);
+    expect(r.orders).toEqual({
+      status: "disabled",
+      switched: { closed: 1, ended: 1 },
+    });
+    expect(roundBeats(r)).toEqual({ alert: true, orders: true });
+    expect(orderStates(db)).toEqual([["live", "closed", "switch", T + 4]]);
+    expect(chainStates(db)).toEqual([["live", "switch"]]);
+    // 定稿事件照常写下：根消息改到已收单、有延迟的路由发定稿卡片都靠它（投递在这之后跑）。
+    expect(finals(db)).toEqual([["live", "switch"]]);
+    expect(r.perFillPush).toBe(true);
+
+    // 之后关着的轮次什么都不读不写；新成交按逐笔规则推送。
+    const before = ORDER_TABLES.map((t) => rows(db, t));
+    feed.push(trade(2, T + 5, 30_000));
+    r = await runAlertRound(input(T + 8, { orderConfig: off }));
+    expect(r.orders).toEqual({ status: "disabled" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0] as unknown[])[0]).toContain("$30,000");
+    expect(ORDER_TABLES.map((t) => rows(db, t))).toEqual(before);
+    db.close();
+  });
+
+  it("进程启动时就关着、库里留着正式链（上一个进程停在推送开着的时候）：第一轮收掉，之后不再扫；再打开、再关掉，再收一遍", async () => {
+    const feed: Trade[] = [trade(1, T - 30, 25_000)];
+    const { db, input } = setup({ feed, config: on });
+    await runAlertRound(input(T));
+    expect(orderStates(db)).toEqual([["live", "open", null, null]]);
+
+    // 新进程：引擎没启动过，配置里关着。
+    const fresh = new OrderEngine({ db });
+    let r = await runAlertRound({
+      ...input(T + 4, { orderConfig: off }),
+      engine: fresh,
+    });
+    expect(fresh.running).toBe(false);
+    expect(r.orders).toEqual({
+      status: "disabled",
+      switched: { closed: 1, ended: 1 },
+    });
+    expect(orderStates(db)).toEqual([["live", "closed", "switch", T + 4]]);
+    r = await runAlertRound({
+      ...input(T + 8, { orderConfig: off }),
+      engine: fresh,
+    });
+    expect(r.orders).toEqual({ status: "disabled" });
+
+    // 再打开（从打开那一刻起算），新成交开新链；再关掉，这条也收掉。
+    feed.push(trade(2, T + 10, 30_000));
+    r = await runAlertRound({
+      ...input(T + 12, { orderConfig: on }),
+      engine: fresh,
+      startAt: () => ({ startTs: T + 9, lookbackSec: 0 }),
+    });
+    expect(r.orders).toMatchObject({ status: "ok", result: { created: 1 } });
+    r = await runAlertRound({
+      ...input(T + 16, { orderConfig: off }),
+      engine: fresh,
+    });
+    expect(r.orders).toEqual({
+      status: "disabled",
+      switched: { closed: 1, ended: 1 },
+    });
+    expect(orderStates(db)).toEqual([
+      ["live", "closed", "switch", T + 4],
+      ["live", "closed", "switch", T + 16],
+    ]);
+    db.close();
+  });
+
+  it("收单出错只回报：逐笔规则照常跑完、照常推送，orders 心跳不打；下一轮再收", async () => {
+    const send = vi.fn(async () => {});
+    const feed: Trade[] = [trade(1, T - 30, 25_000)];
+    const { db, input, engine } = setup({ send, feed, config: on });
+    await runAlertRound(input(T));
+    const spy = vi.spyOn(engine, "disable").mockImplementationOnce(() => {
+      throw new Error("database is locked");
+    });
+    feed.push(trade(2, T + 1, 30_000));
+    let r = await runAlertRound(input(T + 4, { orderConfig: off }));
+    expect(r.alert).toEqual({ ok: true, fired: 1 });
+    expect(r.perFillPush).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(r.orders).toMatchObject({ status: "error" });
+    expect(roundBeats(r)).toEqual({ alert: true, orders: false });
+    expect(orderStates(db)).toEqual([["live", "open", null, null]]);
+
+    r = await runAlertRound(input(T + 8, { orderConfig: off }));
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(r.orders).toEqual({
+      status: "disabled",
+      switched: { closed: 1, ended: 1 },
+    });
+    expect(engine.running).toBe(false);
+    db.close();
+  });
+
+  it("推送关着（影子）时关掉：库里的不动，和以前一样（下次启动按重启收单）", async () => {
+    const { db, input, engine } = setup({});
+    await runAlertRound(input(T));
+    const before = ORDER_TABLES.map((t) => rows(db, t));
+    const r = await runAlertRound(
+      input(T + 4, {
+        orderConfig: { ...DEFAULT_ORDER_ENGINE, enabled: false },
+      }),
+    );
+    expect(engine.running).toBe(false);
+    expect(r.orders).toEqual({ status: "disabled" });
+    expect(ORDER_TABLES.map((t) => rows(db, t))).toEqual(before);
+    expect(orderStates(db).every((o) => o[1] === "open")).toBe(true);
+    db.close();
+  });
+});

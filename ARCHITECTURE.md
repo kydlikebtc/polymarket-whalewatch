@@ -327,7 +327,9 @@ same period (from `order_engine_since` in `config`), so it never exceeds 100%. I
 `delivery.ts` (2026-12-03, S11) sends order pushes, off by default (`push` in `order_engine`, set on the
 合单引擎 card or through `/api/admin/order-engine`). While the engine is on and `push` is `on`, the
 engine writes chains in `live` mode and `alertRound.ts` hands the per-fill rule no push function, so it records
-alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`,
+alerts without sending; the round after a flip ends the other mode's active chains with the reason `switch`, and so
+does the first round with the engine switched off for the live ones (`OrderEngine.disable`: open live orders close
+and their `final` events still go out, while shadow chains are left for the next start to close as `restart`),
 `order_push_periods` in `config` keeps the times it was live, and `order_push_alert_ids` the `alerts` ids recorded
 in rounds that did not push (written before each per-fill round, `markPushAlertIds`). After the engine's step each round, `delivery.ts`
 claims the new `open` events, sends each to every Telegram target that takes large alerts now (`makeOrderSender`;

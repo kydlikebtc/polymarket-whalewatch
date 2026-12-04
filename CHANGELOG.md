@@ -38,6 +38,28 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Switching the order engine off while order pushes are on ends the live chains (阶段 1 验收 F1)
+
+Found by the phase-1 stage run of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-implementation.md`,
+阶段验收: three engines side by side against the fake upstream). Switching `order_engine.enabled` off stopped the
+engine and left the database alone. That is right in shadow mode, but with order pushes on the open live orders never
+closed: their Telegram root messages stayed at 进行中, and delayed Discord routes, which send one final card per order
+once it closes (P14), never got one. Switching the engine off now ends the live chains in that round, the way switching
+order pushes off does: open live orders close with the reason `switch`, the delivery that runs after the engine step
+edits their roots to 已收单, delayed routes get their card at the later of fire time plus delay and close time, and
+per-fill pushes resume in the same round. Shadow chains are still left for the next start to close as `restart`. A
+process that starts with the engine off and finds live chains left by one that stopped with pushes on closes them in
+its first round. No schema or config change.
+
+- **`OrderEngine.disable(nowSec)` (`lib/orders/engine.ts`).** Stops the engine if it runs, then, once per spell of
+  being off, `endOtherModeChains(db, "shadow", now)`. A failure throws and the next round tries again.
+- **`runAlertRound` (`lib/orders/alertRound.ts`).** Every round with the engine off calls it. The round's `orders` is
+  `{ status: "disabled", switched }` when it ended something and `{ status: "error" }` when it threw; the per-fill
+  rule runs either way and the `orders` heartbeat skips an error round. `worker/embeddedEngine.ts` logs
+  `[orders] engine switched off: …`.
+- Tests for the round, a process that starts with the engine off, a failing close, the Telegram edit to 已收单 and the
+  delayed Discord card; two READMEs and `ARCHITECTURE.md`.
+
 ### 2026-12-03 — Small-only orders can be pushed, with a record of their own (全小单合单开推送)
 
 Item P15 of the split-order plan (`docs/plans/2026-12-03-split-order-aggregation-design.md`, S17). One new table

@@ -632,6 +632,12 @@ export function startAlertEngine(): void {
       // 抓取失败、引擎没跑的那一轮不打（roundBeats）。
       if (round.orders.status === "error") {
         console.error("[orders] round error", round.orders.error);
+      } else if (round.orders.status === "disabled" && round.orders.switched) {
+        // 关掉引擎的那一轮收掉了正式链（推送开着时关的）：根消息接着改到定稿。
+        const s = round.orders.switched;
+        console.log(
+          `[orders] engine switched off: ${s.ended} live chain(s) ended, ${s.closed} open order(s) closed`,
+        );
       } else if (round.orders.status === "ok") {
         const r = round.orders.result;
         if (r.created > 0 || r.closed > 0 || r.anchored > 0 || r.switched > 0 || r.adds > 0 || r.exits > 0 || r.rereads > 0 || r.rereadsDone > 0) {
