@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -94,6 +94,36 @@ describe("GET /api/orders", () => {
       expect((await call(qs)).body.cursor).toBe(body.nextCursor);
     }
     expect(seen).toEqual([7, 6, 5, 4, 3, 2, 1]);
+  });
+
+  it("翻页隔了一会儿:不带 since 的话 24 小时的窗口跟着时钟往后挪,最早那头的翻不到;带上第一页回显的 since 就接得上", async () => {
+    const all = (await call("?minUsd=0")).body.orders as {
+      id: number;
+      firedAt: number;
+    }[];
+    const first = all.find((o) => o.id === 1)!.firedAt;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 第一页读的时候，最早那张正好在窗口的起点上。
+      vi.setSystemTime((first + 24 * 3600) * 1000);
+      const p1 = (await call("?limit=4")).body;
+      expect(p1.since).toBe(first);
+      expect(p1.orders.map((o: { id: number }) => o.id)).toEqual([7, 6, 5, 4]);
+      const cursor = encodeURIComponent(p1.nextCursor);
+
+      // 两分钟之后翻第二页。
+      vi.setSystemTime((first + 24 * 3600 + 120) * 1000);
+      const drifted = (await call(`?limit=4&cursor=${cursor}`)).body;
+      expect(drifted.since).toBe(first + 120);
+      expect(drifted.orders.map((o: { id: number }) => o.id)).toEqual([3, 2]);
+      const kept = (await call(`?limit=4&cursor=${cursor}&since=${p1.since}`))
+        .body;
+      expect(kept.since).toBe(first);
+      expect(kept.orders.map((o: { id: number }) => o.id)).toEqual([3, 2, 1]);
+      expect(kept.nextCursor).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("筛选:链累计下限、钱包(大写转小写回显)、状态", async () => {

@@ -15,7 +15,9 @@ import type { DB } from "../db";
 //   tier 是这次到达那一档的门槛金额（美元），读载荷里的 tierUsd。事件行的 tier 列是档位编号，档位
 //   能在管理页改，事后换不回金额，所以之前写下的加码事件没有 tierUsd 就是 null。
 // - at 是事件入库的时刻（order_events.created_at）。正式模式下一条还没推出去的加码被原地换成更新的
-//   累计时（lib/orders/follow.ts），它的 at 和快照跟着换，幂等键（rootId、event、seq）不变。
+//   累计时（lib/orders/follow.ts），它的 at、orderId（记到链上最新那张合单，规则版本跟着它读）、
+//   chain、order 和 tier 跟着换，knownBefore（known_before 列）不动，幂等键（rootId、event、seq）不变。
+//   ./paths.test.ts 末尾那组看住这几项。
 
 // 下面四个类型是对外契约（docs/api-access.md §25，lib/contractResponses.ts 按 OrderEvent 等名字导出），
 // 字段上的 JSDoc 原样进 /api-docs/openapi.json 的 description，是写给订阅方的。

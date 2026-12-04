@@ -684,7 +684,7 @@ export const OPERATIONS: OperationSpec[] = [
         name: "cursor",
         in: "query",
         description:
-          "上一页响应里的 nextCursor,原样带回来(别拼它)。认不出来回 400。",
+          "上一页响应里的 nextCursor,原样带回来(别拼它),连同第一页回显的 since 一起带:不带 since 的话每一页各按自己的时刻算默认窗口,翻得慢了窗口往后挪,最早那头的会翻不到。认不出来回 400。",
         schema: { type: "string" },
       },
     ],

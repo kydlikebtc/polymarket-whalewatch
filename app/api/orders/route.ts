@@ -29,7 +29,8 @@ export const dynamic = "force-dynamic";
 //   conditionId  只看这个市场。
 //   state        open 还在合、closed 已收单、all(默认)。
 //   limit        一页几行,默认 50,最多 200。
-//   cursor       上一页的 nextCursor,原样带回来。
+//   cursor       上一页的 nextCursor,原样带回来;翻页时连同第一页回显的 since 一起带,不然每一页
+//                各按自己的时刻算 24 小时前,窗口往后挪。
 // 按触发时刻倒序;影子期的合单也在,mode 写明。
 
 export async function GET(req: Request) {

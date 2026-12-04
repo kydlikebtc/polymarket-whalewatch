@@ -44,6 +44,8 @@ const { replaceStreamHub } = await import("../whaleStream");
 const {
   ORDER_EVENTS_END: END,
   ORDER_EVENTS_T: T,
+  ORDER_REWRITE_END,
+  ORDER_REWRITE_FEED,
   runOrderEvents,
 } = await import("./fixtures/orderEvents");
 const { orderEventKey } = await import("./object");
@@ -239,7 +241,12 @@ interface Run {
 
 let runNo = 0;
 
-async function run(opts: { live: boolean; orderBus: boolean }): Promise<Run> {
+async function run(opts: {
+  live: boolean;
+  orderBus: boolean;
+  /** 换成加码事件原地换掉的那段成交流（fixtures/orderEvents.ts 的 ORDER_REWRITE_FEED）。 */
+  rewrite?: boolean;
+}): Promise<Run> {
   runNo++;
   process.env.DASH_DB = join(dir, `run${runNo}.sqlite`);
   const signals = signalsWith(await freshSignalsRoute());
@@ -321,6 +328,9 @@ async function run(opts: { live: boolean; orderBus: boolean }): Promise<Run> {
   try {
     await runOrderEvents(db, {
       live: opts.live,
+      ...(opts.rewrite
+        ? { feed: ORDER_REWRITE_FEED, until: ORDER_REWRITE_END }
+        : {}),
       onRound: async (now) => {
         setClock(now);
         projectBusSignals(db, now);
@@ -392,7 +402,7 @@ async function run(opts: { live: boolean; orderBus: boolean }): Promise<Run> {
 
 /** 同样的配置只跑一次（影子运行那一次也是验收 5 里「开着」的那一次）。 */
 const runs = new Map<string, Run>();
-async function runOnce(opts: { live: boolean; orderBus: boolean }) {
+async function runOnce(opts: Parameters<typeof run>[0]) {
   const k = JSON.stringify(opts);
   if (!runs.has(k)) runs.set(k, await run(opts));
   return runs.get(k)!;
@@ -555,6 +565,72 @@ describe("P19 验收", () => {
       expect(sorted(off.stream)).toEqual(sorted(on.stream));
       expect(sorted(off.detail)).toEqual(sorted(on.detail));
       expect(off.stream.size).toBeGreaterThan(0);
+    });
+  });
+
+  // 文档 §25 写下的例外：推送开着时，一条还没推出去的加码在链又跨了一档时原地换成此刻的累计（同一个
+  // 编号、同一个幂等键，lib/orders/follow.ts）。推送的三条路径送出去的是第一次读到的那份，状态查询
+  // 读的是换之后的。
+  describe("例外：推送开着时还没发出去的加码原地换掉", () => {
+    let r: Run;
+    beforeAll(async () => {
+      r = await runOnce({ live: true, orderBus: true, rewrite: true });
+    }, RUN_TIMEOUT_MS);
+
+    const ADD = orderEventKey({ rootId: 1, event: "add", seq: 0 });
+
+    it("只有一条加码；bus[]、Webhook、实时流是换之前那份，/api/orders/{id} 是换之后的", () => {
+      const keys = sorted(r.detail);
+      expect(keys.filter((k) => k.includes(":add:"))).toEqual([ADD]);
+      expect(sorted(r.bus)).toEqual(keys);
+      expect(sorted(r.hooks)).toEqual(keys);
+      expect(sorted(r.stream)).toEqual(keys);
+      const before = r.stream.get(ADD)!;
+      expect(r.bus.get(ADD)!.payload).toStrictEqual(before);
+      expect(r.hooks.get(ADD), ADD).toStrictEqual(r.bus.get(ADD));
+      // 别的事件没有换过：四条路径逐字段相同。
+      for (const k of keys.filter((k) => k !== ADD)) {
+        const o = r.detail.get(k)!;
+        expect(r.stream.get(k), k).toStrictEqual(o);
+        expect(r.bus.get(k)!.payload, k).toStrictEqual(o);
+        expect(r.hooks.get(k), k).toStrictEqual(r.bus.get(k));
+      }
+
+      const after = r.detail.get(ADD)!;
+      expect(before).toMatchObject({
+        orderId: 2,
+        tier: 25_000,
+        knownBefore: 20_000,
+        chain: { usd: 30_000, orders: 2, fills: 2 },
+        order: { usd: 10_000, role: "add" },
+      });
+      expect(after).toMatchObject({
+        orderId: 3,
+        tier: 50_000,
+        knownBefore: 20_000,
+        chain: { usd: 90_000, orders: 3, fills: 3 },
+        order: { usd: 60_000, role: "add" },
+      });
+      expect(after.at).toBeGreaterThan(before.at);
+      // 换掉的只有这几项；此前已知（knownBefore）沿用第一次的，规则版本读记在的那张合单（这里两张
+      // 一样，所以没变）。
+      const changed = (Object.keys(after) as (keyof OrderObject)[]).filter(
+        (f) => JSON.stringify(after[f]) !== JSON.stringify(before[f]),
+      );
+      expect(changed.sort()).toEqual([
+        "at",
+        "chain",
+        "order",
+        "orderId",
+        "tier",
+      ]);
+      expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+      // 实时流没有补发换之后的那份（bus[]、Webhook 有第二行的话 run() 里就报了）。
+      expect(
+        orderFrames(r.ordFrames).filter(
+          (f) => orderEventKey(f.data as OrderObject) === ADD,
+        ),
+      ).toHaveLength(1);
     });
   });
 });

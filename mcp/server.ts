@@ -354,7 +354,9 @@ server.registerTool(
         .string()
         .regex(/^\d{1,15}\.\d{1,15}$/)
         .optional()
-        .describe("nextCursor from the previous page, passed back as is"),
+        .describe(
+          "nextCursor from the previous page, passed back as is, together with the `since` the first page echoed (without it each page counts its own 24 hours back, so a slow walk loses the oldest rows)",
+        ),
     },
   },
   (args) => callApi("/api/orders", args, true),

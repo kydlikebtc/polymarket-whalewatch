@@ -65,14 +65,29 @@ export const ORDER_EVENTS_FEED: readonly Trade[] = [
 ];
 
 /**
+ * 另一段成交流（市场 5，三张买入合单，相隔都超过合单的间隔）：推送开着时加码事件原地换掉的场景。
+ * $20,000 开链；$10,000 的加码单让链到 $30,000，过 $25,000 档，写一条加码（记在第 2 张）；没有投递，
+ * 这条一直待发，$60,000 那张进来时链到 $90,000，过 $50,000 档，同一条原地换成此刻的累计，记在
+ * 第 3 张（lib/orders/follow.ts）。
+ */
+export const ORDER_REWRITE_FEED: readonly Trade[] = [
+  trade({ n: 21, m: 5, ts: T, usd: 20_000 }),
+  trade({ n: 22, m: 5, ts: T + 150, usd: 10_000 }),
+  trade({ n: 23, m: 5, ts: T + 300, usd: 60_000 }),
+];
+export const ORDER_REWRITE_END = T + 600;
+
+/**
  * 逐笔规则和合单引擎按轮跑这段成交流（不推送）。live 为真时合单推送开着（mode 记 live；没有投递，
  * 事件都停在待发）。onRound 在每一轮引擎跑完之后调，给测试在中途读库（实时流按轮读新事件）。
+ * feed 换一段成交流（默认 ORDER_EVENTS_FEED）。
  */
 export async function runOrderEvents(
   db: DB,
   opts: {
     live?: boolean;
     until?: number;
+    feed?: readonly Trade[];
     onRound?: (nowSec: number) => void | Promise<void>;
   } = {},
 ): Promise<void> {
@@ -83,10 +98,11 @@ export async function runOrderEvents(
     push: opts.live ? ("on" as const) : ("off" as const),
   };
   const end = opts.until ?? ORDER_EVENTS_END;
+  const feed = opts.feed ?? ORDER_EVENTS_FEED;
   for (let now = T - 10; now <= end; now += STEP) {
-    const trades = ORDER_EVENTS_FEED.filter(
-      (t) => t.timestamp + LAG <= now && t.timestamp >= now - 3600,
-    ).sort((a, b) => b.timestamp - a.timestamp);
+    const trades = feed
+      .filter((t) => t.timestamp + LAG <= now && t.timestamp >= now - 3600)
+      .sort((a, b) => b.timestamp - a.timestamp);
     await runAlertCycle({
       db,
       fetchTrades: async () => [...trades],

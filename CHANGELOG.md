@@ -63,7 +63,8 @@ scope covers orders, and a key without it sees them on no path. Per-fill events,
 - **State lookups (`app/api/orders/route.ts`, `app/api/orders/[id]/route.ts`, `lib/orders/api.ts`,
   `lib/orders/apiRules.ts`).** `GET /api/orders` lists orders as they stand now, newest trigger first, filtered by
   `since` (default 24 hours, at most 30 days back, clamped and echoed), `minUsd` on the chain's total (default $10,000),
-  `wallet`, `conditionId` and `state`, paged by a `nextCursor`; `GET /api/orders/{id}` gives one order with its fills
+  `wallet`, `conditionId` and `state`, paged by a `nextCursor` (with the first page's echoed `since` passed along, or
+  the default window moves between pages); `GET /api/orders/{id}` gives one order with its fills
   (kept 90 days, `null` after; at most 1,000 with `fillsTruncated`), every event of its chain and its order-book
   readings. Realtime keys with the `large` scope; rate-limited per key (60 and 120 a minute, no site cap); any bad
   parameter is a 400, never a silent default; zero upstream. Both are in the OpenAPI document (tag 合单).
