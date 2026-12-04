@@ -256,7 +256,7 @@ describe("结算", () => {
 describe("每一次出手", () => {
   const clock = (sec: number) => `t${sec - 1_796_261_000}`;
 
-  it("首发、加码、加单、卖出，各写时刻、金额、笔数和均价", () => {
+  it("首发、加单、卖出，各写时刻、金额、笔数和均价；发出加码提醒的那一次标「加码」", () => {
     const r = {
       ...chain,
       steps: [
@@ -273,7 +273,8 @@ describe("每一次出手", () => {
         },
       ],
     };
-    // 加码提醒发在第三次出手上：第二次（$9,000，没跨档）写「加单」，和「加码 1 次」对得上。
+    // 身份一格只写这张合单是什么（首发、加单、卖出），宽度一样，金额那一列对得齐；加码提醒发在第三次
+    // 出手上，标在那一行后面，和过程列的「加码 1 次」对得上。
     expect(stepLines(r, zh, clock)).toEqual([
       {
         role: "首发",
@@ -281,6 +282,7 @@ describe("每一次出手", () => {
         amount: "$58,500",
         fills: "1 笔",
         avg: "75.0¢",
+        mark: null,
       },
       {
         role: "加单",
@@ -288,13 +290,15 @@ describe("每一次出手", () => {
         amount: "$9,000",
         fills: "1 笔",
         avg: "75.0¢",
+        mark: null,
       },
       {
-        role: "加码",
+        role: "加单",
         when: "t1568",
         amount: "$143,640",
         fills: "2 笔",
         avg: "76.0¢",
+        mark: { label: "加码", variant: "up" },
       },
       {
         role: "卖出",
@@ -302,16 +306,24 @@ describe("每一次出手", () => {
         amount: "$20,000",
         fills: "1 笔",
         avg: "80.0¢",
+        mark: null,
       },
     ]);
-    expect(stepLines(r, en, clock).map((s) => s.role)).toEqual([
+    const enLines = stepLines(r, en, clock);
+    expect(enLines.map((s) => s.role)).toEqual([
       "Opening",
-      "Top-up",
-      "Adding",
+      "Add-on",
+      "Add-on",
       "Sell",
     ]);
+    expect(enLines.map((s) => s.mark?.label ?? null)).toEqual([
+      null,
+      null,
+      "Adding",
+      null,
+    ]);
     // 英文没有复数规则：一笔单独写成「1 fill」（截图验收时发现的「1 fills」）。
-    expect(stepLines(r, en, clock).map((s) => s.fills)).toEqual([
+    expect(enLines.map((s) => s.fills)).toEqual([
       "1 fill",
       "1 fill",
       "2 fills",
@@ -320,19 +332,22 @@ describe("每一次出手", () => {
   });
 
   // 验收第一轮 F1：加码提醒发在首发那一张上（首发还在成交时累计就大出一截），首发那一次也标出来。
-  it("加码提醒发在首发上：写「首发 · 加码」", () => {
+  // 标记不并进身份那一格：写成「首发 · 加码」那一格就变宽，英文那一行的金额会往右错开（验收复查）。
+  it("加码提醒发在首发上：首发那一行标「加码」，卖出链的标记是红的", () => {
     const r = {
       ...chain,
       steps: [{ ...chain.steps[0], alerted: true }, chain.steps[1]],
     };
-    expect(stepLines(r, zh, clock).map((s) => s.role)).toEqual([
-      "首发 · 加码",
-      "加单",
+    const zhLines = stepLines(r, zh, clock);
+    expect(zhLines.map((s) => s.role)).toEqual(["首发", "加单"]);
+    expect(zhLines.map((s) => s.mark)).toEqual([
+      { label: "加码", variant: "up" },
+      null,
     ]);
-    expect(stepLines(r, en, clock).map((s) => s.role)).toEqual([
-      "Opening · Adding",
-      "Top-up",
-    ]);
+    expect(stepLines({ ...r, side: "SELL" }, zh, clock)[0].mark).toEqual({
+      label: "加码",
+      variant: "down",
+    });
   });
 
   it("没列出来的给个数", () => {

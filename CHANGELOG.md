@@ -50,10 +50,11 @@ or published figure changes, and the wallet-card contract endpoint is unchanged.
   adds (the chain's `add` events, so a small top-up that never met the add rule counts as an entry but not as an add),
   retreat at 50% and close-out at 90% sold (`exit_level`), and the outcome it flipped to (`flip_root_id`). Each entry is
   listed in sequence, exits included, at most 20, marked when one of the chain's add alerts went out on it (the event
-  names the chain's newest order at that moment). Settlement comes from the `alert_outcomes` of the alert rows behind the
-  chain's anchored fills, or from `order_outcomes` for an all-small root. A buy shows its profit if right while
-  unsettled (shares still held + what selling brought back − the total) and its realized result once settled (hit,
-  miss or push by `settleWon`), all before fees; a sell shows only the amount sold. The wallet's large and smart alert
+  names the chain's newest non-exit order at that moment, often the opening order while it is still filling).
+  Settlement comes from the `alert_outcomes` of the alert rows behind the chain's anchored fills, or from
+  `order_outcomes` for an all-small root. A buy shows its profit if right while unsettled (shares still held + what
+  selling brought back − the total) and its realized result once settled (hit, miss or push by `settleWon`), all before
+  fees; a sell shows only the amount sold. The wallet's large and smart alert
   rows that never reached `order_fills` (before the engine, or while it was off or failing) are grouped with
   `sessionize()` and the engine's gap and span, one row per order with size and settlement only, as lower bounds; a
   trade's large and smart rows count once. The summary (entries, the order hit rate per settled buy order, the average
@@ -62,9 +63,9 @@ or published figure changes, and the wallet-card contract endpoint is unchanged.
   and the rest of the dossier is unchanged. The order engine's start (`order_engine_since`) comes along as `since`.
 - **Page (`app/wallet/[address]/WalletOrdersBlock.tsx`, `walletOrdersView.ts`).** A line at the top says from which day
   the records are complete (or that the engine is off); then the summary line and a table of market, size (a row with
-  several entries opens to list them: 首发, 加码 for an entry that carried an add alert, 加单 for one that did not, 卖出),
-  follow-up and settlement. The order hit rate reads small sample under 10 orders
-  and carries 「并排口径，不进战绩」. An empty wallet gets an empty state; the section nav gains 「出手记录」.
+  several entries opens to list them as 首发, 加单 or 卖出, with a 加码 mark on each entry that carried an add
+  alert), follow-up and settlement. The order hit rate reads small sample under 10 orders and carries
+  「并排口径，不进战绩」. An empty wallet gets an empty state; the section nav gains 「出手记录」.
 - Guide and getting-started paragraphs for the dossier, Chinese and English.
 - Tests: the spec's five acceptance items (case C's wallet from the Dec 3 fixture is one row of three entries,
   $211,140, with the add marked; the summary reconciles with the rows of an engine run that has an add, a retreat, a

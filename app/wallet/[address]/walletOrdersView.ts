@@ -133,12 +133,17 @@ export function resultCell(r: WalletOrderRow, t: TFn): ResultCell {
 }
 
 export interface StepLine {
-  /** 首发（发过加码提醒的写「首发 · 加码」）、加码（带了加码提醒）、加单（没带）、卖出（撤退单）。 */
+  /** 这张合单是什么：首发、加单（之后同向的合单）、卖出（撤退单）。 */
   role: string;
   when: string;
   amount: string;
   fills: string;
   avg: string;
+  /**
+   * 加码提醒发在这一次上（可能是还在成交的首发）：标「加码」，颜色和过程列的「加码 N 次」一样。
+   * 没有是 null。
+   */
+  mark: Chip | null;
 }
 
 /** 点开一行看到的每一次出手；时刻的写法由页面给。 */
@@ -147,24 +152,20 @@ export function stepLines(
   t: TFn,
   clock: (sec: number) => string,
 ): StepLine[] {
+  // 标记不进身份那一格：那一格宽度一样，金额那一列才对得齐。
+  const mark: Chip = {
+    label: t("加码"),
+    variant: r.side === "SELL" ? "down" : "up",
+  };
   return r.steps.map((s) => ({
-    // 加码提醒发在哪一次上就标在哪一次（和过程列「加码 N 次」对得上）：首发还在成交时就发了的写
-    // 「首发 · 加码」；加码单没带提醒的写「加单」。
     role:
-      s.role === "root"
-        ? s.alerted
-          ? t("首发 · 加码")
-          : t("首发")
-        : s.role === "exit"
-          ? t("卖出")
-          : s.alerted
-            ? t("加码")
-            : t("加单"),
+      s.role === "root" ? t("首发") : s.role === "exit" ? t("卖出") : t("加单"),
     when: clock(s.firstTs),
     amount: usdExact(s.usd),
     // 英文没有复数规则，一笔单独一个键（和成交页的「1 笔」一样）。
     fills: s.fills === 1 ? t("1 笔") : t("{n} 笔", { n: s.fills }),
     avg: priceCents(s.vwap),
+    mark: s.alerted ? mark : null,
   }));
 }
 

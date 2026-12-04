@@ -199,8 +199,13 @@ function OrderRow({
                   <span className="order-fills__ts">{s.when}</span>
                   <span className="order-steps__role">{s.role}</span>
                   <span className="order-fills__usd">{s.amount}</span>
-                  <span className="muted">
-                    {s.fills} · {s.avg}
+                  <span className="order-steps__tail">
+                    <span className="muted">
+                      {s.fills} · {s.avg}
+                    </span>
+                    {s.mark ? (
+                      <Tag variant={s.mark.variant}>{s.mark.label}</Tag>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -333,7 +338,7 @@ export default function WalletOrdersBlock({
           <div>{orderRuleLabel(rules.gapSec, t)}</div>
           <div>
             {t(
-              "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时就大出一截的也算（明细里写「首发 · 加码」）；没到这一步的加单只算进出手次数，明细里写「加单」。",
+              "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时也会记；没跨过这一截的加单只算进出手次数。点开的明细里，发出加码提醒的那一次后面标着「加码」。",
             )}
           </div>
           <div>

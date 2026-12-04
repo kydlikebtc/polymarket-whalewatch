@@ -354,10 +354,9 @@ export const DICT_WALLET: Record<string, string> = {
     "Orders the engine never recorded only have size and settlement; there is no record of adds, retreats or flips.",
   "一行是一条跟进：同一钱包在同一结果、同一方向上的首发，和之后的加码、撤退、反手；点开看每一次出手。":
     "Each row is one follow chain: the wallet's opening order on one outcome and side, then its adds, retreats and flip; open a row to see each entry.",
-  "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时就大出一截的也算（明细里写「首发 · 加码」）；没到这一步的加单只算进出手次数，明细里写「加单」。":
-    "Adds are counted by the add-alert rule: one is recorded each time the running total grows well past the last alert, including while the opening order is still filling (shown as “Opening · Adding” in the details); smaller top-ups count as entries only and show as “Top-up”.",
-  加单: "Top-up",
-  "首发 · 加码": "Opening · Adding",
+  "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时也会记；没跨过这一截的加单只算进出手次数。点开的明细里，发出加码提醒的那一次后面标着「加码」。":
+    "Adds are counted by the add-alert rule: one is recorded each time the running total grows well past the last alert, including while the opening order is still filling; add-on orders that stay below that count as entries only. In the details, the entry that carried an add alert is marked “Adding”.",
+  加单: "Add-on",
   "盈亏都不减手续费。买入没结算写若中净赚：剩下的份额按 $1 兑付，加上卖出拿回的钱，减去买入的累计；结算了写已实现。卖出不知道当初的买入成本，只写卖出金额。":
     "P&L is before fees. An unsettled buy shows its profit if right: the shares still held paid out at $1, plus what selling brought back, minus the total bought; once settled it shows the realized result. A sell has no known cost basis, so only the amount sold is shown.",
   "合单命中率：已结算的买入合单里命中的比例，一张合单一个样本，平局不算；少于 {n} 张写样本不足。和本站告警战绩并排看，不进战绩。":
