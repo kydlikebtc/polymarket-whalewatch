@@ -1474,6 +1474,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-12-04** `GET /api/market-card/{cid}/replay` 加参数 `markers`（§19）：`order` 时大单和聪明钱的
+  告警按合单归并，一张合单一个标记，每个标记多出 `fills`、`durationSec`、`orderId` 三项（引擎没记过、
+  在告警上现切的组 `orderId` 为 `null`；不是合单的标记三项都是 `null`）；`earlierMarkers` 数归并后的
+  标记。不带或 `fill` 时响应逐字节不变，非法值回落 `fill`。additive，既有字段的名字、类型和含义零变更，
+  不升版本号。MCP server 这次不改（复盘不是 MCP 工具）。
+
 - **2026-11-13** `GET /api/pulse` 的 `conviction` 追加 `site`（§13）：全站确信指数，品类那份的同一个
   公式把所有品类并成一桶，带最近 ≤90 个有日聚合的日子的逐日 `series`；最新日全站不过 $10k 门槛时为
   `null`。additive，既有字段（品类那份的 30 天窗口、门槛、排序）零变更，不升版本号。MCP server 这次
@@ -2293,11 +2299,12 @@ interface MarketResolutionResponse {
 复盘：价格曲线 + 本站在这个市场上发过的告警 +（近 7 天视图）大额成交，就是市场卡上
 那张复盘图的数据。
 
-| 参数   | 取值          | 默认                                                      |
-| ------ | ------------- | --------------------------------------------------------- |
-| `view` | `7d` / `full` | `7d`；收盘早于 7 天前的市场没有 1 分钟数据，直接给 `full` |
+| 参数      | 取值             | 默认                                                      |
+| --------- | ---------------- | --------------------------------------------------------- |
+| `view`    | `7d` / `full`    | `7d`；收盘早于 7 天前的市场没有 1 分钟数据，直接给 `full` |
+| `markers` | `fill` / `order` | `fill`：每条告警一个标记，和以前一样                      |
 
-非法值回落默认；实际给的是哪种看响应里的 `view`。
+非法值回落默认；实际给的是哪种视图看响应里的 `view`。
 
 ```typescript
 interface MarketReplay {
@@ -2323,8 +2330,12 @@ interface MarketReplay {
     usd: number;
     outcome: string | null;
     mappedFromOtherSide: boolean; // 二元市场另一边按 1 − p 映射过来的
+    // 下面三项只在 markers=order 时有：
+    fills?: number | null; // 这张合单的笔数；不是合单的标记（共识、同批新钱包等）为 null
+    durationSec?: number | null; // 首末两笔相隔几秒
+    orderId?: number | null; // 合单引擎里的编号；引擎没记过、在告警上现切的组为 null
   }[];
-  earlierMarkers: number; // 近 7 天视图：比窗口更早、没画出来的告警条数
+  earlierMarkers: number; // 近 7 天视图：比窗口更早、没画出来的标记个数
   markersCapped: boolean;
   trades: {
     ts: number;
@@ -2342,6 +2353,18 @@ interface MarketReplay {
   notice: string;
 }
 ```
+
+**按合单画**（`markers=order`）：大单（`large`）和聪明钱（`smart`）的告警按合单归并，一张合单一个
+标记。合单是同一钱包、同一结果、同一方向的连续成交，相邻两笔相隔不超过合单引擎配置的间隔（默认
+120 秒），从首笔起最长不超过配置的时长（默认 600 秒）。合单引擎记过的，用它的合计（含抓取下限以下的
+小单和点名补读补上的成交，不含挂单成交）、均价、笔数和首末时刻，`orderId` 是它的编号；引擎没记过的
+（引擎上线之前、关着或出错的时段）在告警上现切，只看得到过告警门槛的成交，合计是下限，`orderId`
+为 `null`。标记画在首笔成交的时刻，`price` 是按份额加权的均价（照旧换到 outcomeIndex 0 的坐标），
+`usd` 是合计；有一笔来自聪明钱，`type` 就是 `smart`。`side`、`outcome`、`mappedFromOtherSide` 的含义
+不变。只有一笔的合单和逐笔时那个标记相同，只多出三项（`fills` 为 1，`durationSec` 为 0）。别的类型的
+告警不归并，三项都是 `null`。标记上限不变（200 个）：先读至多 2,000 行告警归并，再截断，读满了
+`markersCapped` 为真；`earlierMarkers` 数的是归并后的标记。不带 `markers` 或 `markers=fill` 时，响应
+和以前逐字节相同。
 
 `markers[]` 是本站告警的**视图**（画在图上的点），不是事件：没有 id、不推送，与 §9
 视图同一条纪律，不受事件范围约束。`404` = 拿不到这个市场的 token 元数据。曲线只用于

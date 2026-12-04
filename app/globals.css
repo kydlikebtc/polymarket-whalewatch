@@ -3833,6 +3833,13 @@ tr:hover .copy-btn,
   gap: var(--s-2);
   padding: 0 var(--s-4);
 }
+/* 01 复盘的标记画法开关(拆单聚合 S19):K 线和价格曲线共用,靠右;窄屏折到下一行。 */
+.replay-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+}
 /* 事件页结果走势(图表化 V9):左边现价横条兼图例(点一行挑出那条线),右边线图;窄屏上下排。 */
 .ev-trend {
   display: grid;

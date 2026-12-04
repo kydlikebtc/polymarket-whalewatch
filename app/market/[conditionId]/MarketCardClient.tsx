@@ -3,7 +3,7 @@ import { WatchButton } from "../../WatchButton";
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   fmtSignedUsdCompact,
@@ -23,13 +23,16 @@ import { BookSection } from "./BookSection";
 import { CostDistributionBlock } from "./CostDistribution";
 import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
+import { useMarkerMode } from "./markerModeStore";
 import {
-  MARKER_COLOR,
-  MARKER_FALLBACK,
-  MARKER_RADIUS,
-  MARKER_RADIUS_FALLBACK,
-  MarkerKey,
-} from "./replayMarks";
+  markDrawOrder,
+  markerModeOptions,
+  markRadius,
+  orderMarkLine,
+  orderMarkLower,
+  orderMarksNote,
+} from "./orderMarks";
+import { MARKER_COLOR, MARKER_FALLBACK, MarkerKey } from "./replayMarks";
 import { OiTrendSection } from "./OiTrendSection";
 import { ReplayLanes } from "./ReplayLanes";
 import {
@@ -49,6 +52,13 @@ import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import type { PulseBoardTag } from "../../../lib/marketPulse";
 import type { ReplayOverlay } from "../../../lib/replayOverlay";
 import type { ResolutionState, Verdict } from "../../../lib/resolutions";
+import {
+  DEFAULT_MARKER_MODE,
+  MARKERS_PARAM,
+  type MarkerMode,
+} from "../../../lib/markerModeRules";
+import type { OrderRule } from "../../../lib/orders/feedOrders";
+import { orderRuleLabel } from "../../orderRowView";
 
 // 市场脉搏标签条(2026-08-31)。与 /pulse 的榜单行同一套视觉语言,刻意不另起
 // 一套:分类用 --brand、本站的判断用 --warn、涨跌色 --up/--down 谁都不占。
@@ -1065,6 +1075,10 @@ type ReplayMarkerView = {
   usd: number;
   outcome: string | null;
   mappedFromOtherSide: boolean;
+  /** 按合单画时才有:笔数、首末两笔相隔几秒、合单编号(现切的组是 null)。 */
+  fills?: number | null;
+  durationSec?: number | null;
+  orderId?: number | null;
 };
 // 一笔大额成交(近 7 天视图的空心圈)。price 已映射到曲线那一侧的坐标。
 type ReplayTradeView = {
@@ -1103,8 +1117,14 @@ type ReplayData = {
   tradeTiersUsd: number[] | null;
   /** 叠层(分歧轨迹、聪明钱持仓、未平仓量);读失败为 null。 */
   overlay: ReplayOverlay | null;
+  /** 按合单画时才有:合单怎么归并(口径标签用)。有它就说明这一份是按合单画的。 */
+  orderRule?: OrderRule;
   error?: string;
 };
+
+/** 这一份复盘是按哪种画法拉的(看响应本身:按合单的带 orderRule)。 */
+const markersOf = (d: ReplayData): MarkerMode =>
+  d.orderRule ? "order" : "fill";
 
 // 大额成交的空心圈(2026-11-03):这段时间该市场的全部大额成交,不论本站
 // 有没有为它告警。它们是背景,本站告警是前景 —— 所以用最淡的中性灰、只描边、
@@ -1148,9 +1168,16 @@ function RingKey({ r, label }: { r: number; label: string }) {
 
 function ReplaySection({ conditionId }: { conditionId: string }) {
   const { t, lang } = useLang();
+  // 大单和聪明钱的标记默认按合单画(拆单聚合 S19),K 线和价格曲线共用一个开关;选回逐笔记在
+  // 这台设备上(./markerModeStore)。从本机读出来之前两张图都先不拉。
+  const {
+    ready: markersReady,
+    mode: markerMode,
+    setMode: setMarkerMode,
+  } = useMarkerMode();
   // K 线(图表化 V8):读本站存的快照,打开就读;进过行情快照的市场默认看它,没进过的
   // (status none)只有下面的价格曲线。拉到之前先不摆价格曲线,免得闪一下。
-  const kl = useMarketKline(conditionId);
+  const kl = useMarketKline(conditionId, markersReady ? markerMode : null);
   const [mode, setMode] = useState<"kline" | "line" | null>(null);
   const klineOk = kl.status === "ok";
   const showKline = klineOk && (mode ?? "kline") === "kline";
@@ -1164,15 +1191,27 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
   // 价格图和下面三条窄带共用的一条竖线(时刻);null = 没在看某一时刻。
   const [cursor, setCursor] = useState<number | null>(null);
 
+  // 最近一次 load 的编号:换了画法重拉时,上一种画法晚回来的响应不要。
+  const loadSeq = useRef(0);
   // want 为 null = 让服务端挑(有近 7 天就给近 7 天)。近 7 天的曲线没取到时
   // 服务端退回全程并带上原因,所以落到哪个视图以响应里的 view 为准。
-  const load = async (want: ReplayView | null, then: ReplayRange) => {
+  const load = async (
+    want: ReplayView | null,
+    then: ReplayRange,
+    mk: MarkerMode = markerMode,
+  ) => {
+    const mine = ++loadSeq.current;
     setLoading(true);
     setError(null);
     try {
-      const qs = want ? `?view=${want}` : "";
+      const q = new URLSearchParams();
+      if (want) q.set("view", want);
+      // 逐笔是接口的默认,不带参数(请求和改动之前一样)。
+      if (mk !== DEFAULT_MARKER_MODE) q.set(MARKERS_PARAM, mk);
+      const qs = q.toString() ? `?${q.toString()}` : "";
       const res = await fetch(`/api/market/${conditionId}/replay${qs}`);
       const json = (await res.json()) as ReplayData;
+      if (mine !== loadSeq.current) return;
       if (!res.ok || json.error) {
         setError(json.error ?? `HTTP ${res.status}`);
         return;
@@ -1189,21 +1228,30 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
       );
       setRange(json.view === "7d" ? (then === "full" ? "7d" : then) : "full");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (mine === loadSeq.current)
+        setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (mine === loadSeq.current) setLoading(false);
     }
   };
 
   const pick = (r: ReplayRange) => {
     setCursor(null);
     const need: ReplayView = r === "full" ? "full" : "7d";
-    if (views[need]) setRange(r);
+    const have = views[need];
+    // 手里那一份是另一种画法拉的(切过开关),要重拉。
+    if (have && markersOf(have) === markerMode) setRange(r);
     else if (!loading) void load(need, r); // 正在拉的时候再点,不叠第二个请求
   };
 
   const view: ReplayView | null =
     range == null ? null : range === "full" ? "full" : "7d";
+  // 换画法:K 线跟着开关自己重拉;价格曲线拉过的话,重拉正在看的那一档(新的到之前先画旧的)。
+  const pickMarkers = (mk: MarkerMode) => {
+    if (mk === markerMode) return;
+    setMarkerMode(mk);
+    if (view != null && range != null) void load(view, range, mk);
+  };
   const d = view ? (views[view] ?? null) : null;
   const fine = views["7d"];
   const fineSpan = fine ? fine.endTs - fine.startTs : Infinity;
@@ -1242,33 +1290,44 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
               : t("价格曲线 × 本站告警 × 大额成交 × 结算")
           }
         />
-        {klineOk && (
+        {!deciding && (
           <div className="replay-mode">
-            <Segmented<"kline" | "line">
-              options={[
-                { value: "kline", label: t("K 线") },
-                { value: "line", label: t("价格曲线") },
-              ]}
-              value={showKline ? "kline" : "line"}
-              onChange={(v) => {
-                setCursor(null);
-                setMode(v);
-              }}
-              ariaLabel={t("复盘视图")}
-            />
-            <span className="ds-hint">
-              {showKline
-                ? t("本站存的快照，打开就画")
-                : t("价格曲线点一下才向上游拉")}
-            </span>
-          </div>
-        )}
-        {kl.status === "none" && (
-          <div className="replay-mode">
-            <span className="ds-hint">
-              {t(
-                "这个市场没进过行情快照（成交最大的 1,000 个），没有 K 线，只有价格曲线。",
-              )}
+            {klineOk ? (
+              <>
+                <Segmented<"kline" | "line">
+                  options={[
+                    { value: "kline", label: t("K 线") },
+                    { value: "line", label: t("价格曲线") },
+                  ]}
+                  value={showKline ? "kline" : "line"}
+                  onChange={(v) => {
+                    setCursor(null);
+                    setMode(v);
+                  }}
+                  ariaLabel={t("复盘视图")}
+                />
+                <span className="ds-hint">
+                  {showKline
+                    ? t("本站存的快照，打开就画")
+                    : t("价格曲线点一下才向上游拉")}
+                </span>
+              </>
+            ) : kl.status === "none" ? (
+              <span className="ds-hint">
+                {t(
+                  "这个市场没进过行情快照（成交最大的 1,000 个），没有 K 线，只有价格曲线。",
+                )}
+              </span>
+            ) : null}
+            {/* 标记画法(拆单聚合 S19):K 线和价格曲线共用一个开关。 */}
+            <span className="replay-marks">
+              <span className="ds-label">{t("标记画法")}</span>
+              <Segmented<MarkerMode>
+                options={markerModeOptions(t)}
+                value={markerMode}
+                onChange={pickMarkers}
+                ariaLabel={t("标记画法")}
+              />
             </span>
           </div>
         )}
@@ -1297,7 +1356,7 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
             <button
               className="ds-btn ds-btn--primary"
               disabled={loading}
-              onClick={() => void load(null, "7d")}
+              onClick={() => void load(null, "7d", markerMode)}
             >
               {loading ? t("加载中…") : t("拉一次价格曲线")}
             </button>
@@ -1424,13 +1483,34 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   )}
                 </div>
               )}
+              {/* 按合单画时的读法和口径(拆单聚合 S19);逐笔画法没有这一段。 */}
+              {d.orderRule &&
+                d.markers.some(
+                  (m) =>
+                    m.fills != null &&
+                    (m.type === "large" || m.type === "smart"),
+                ) && (
+                  <>
+                    <div>
+                      {orderMarksNote(t, d.markers.some(orderMarkLower))}
+                    </div>
+                    {/* 口径标签单独一行(和鲸鱼动态按订单时一样),间隔读合单引擎的配置。 */}
+                    <div>{orderRuleLabel(d.orderRule.gapSec, t)}</div>
+                  </>
+                )}
               {d.view === "7d" && d.earlierMarkers > 0 && (
                 <div>
-                  {t("另有 {n} 条更早的本站告警，切到「全程」看", {
-                    n: d.markersCapped
-                      ? `${d.earlierMarkers}+`
-                      : d.earlierMarkers,
-                  })}
+                  {d.orderRule
+                    ? t("另有 {n} 个更早的标记，切到「全程」看", {
+                        n: d.markersCapped
+                          ? `${d.earlierMarkers}+`
+                          : d.earlierMarkers,
+                      })
+                    : t("另有 {n} 条更早的本站告警，切到「全程」看", {
+                        n: d.markersCapped
+                          ? `${d.earlierMarkers}+`
+                          : d.earlierMarkers,
+                      })}
                 </div>
               )}
               {/* 下面几条是运行时异常(没取到、取不全),琥珀色,与读法说明分开。 */}
@@ -1452,9 +1532,17 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
               {d.markersCapped &&
                 !(d.view === "7d" && d.earlierMarkers > 0) && (
                   <div style={warn}>
-                    {d.view === "7d"
-                      ? t("本站告警只标了最近 {n} 条", { n: d.markers.length })
-                      : t("本站告警只标了最早 {n} 条", { n: d.markers.length })}
+                    {d.orderRule
+                      ? d.view === "7d"
+                        ? t("标记只画了最近 {n} 个", { n: d.markers.length })
+                        : t("标记只画了最早 {n} 个", { n: d.markers.length })
+                      : d.view === "7d"
+                        ? t("本站告警只标了最近 {n} 条", {
+                            n: d.markers.length,
+                          })
+                        : t("本站告警只标了最早 {n} 条", {
+                            n: d.markers.length,
+                          })}
                   </div>
                 )}
               {d.tradesError && (
@@ -1489,6 +1577,11 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   <MarkerKey type="smart" label={t("聪明钱")} />
                   <MarkerKey type="consensus" label={t("共识")} />
                   <MarkerKey type="cohort" label={t("同批新钱包")} />
+                  {d.orderRule ? (
+                    <span className="muted">
+                      {t("大单、聪明钱：一张合单一个点，大小按合计")}
+                    </span>
+                  ) : null}
                 </div>
               )}
               {d.series.length > 0 &&
@@ -1711,21 +1804,25 @@ function ReplayChart({
           opacity={0.85}
           clipPath="url(#replay-plot)"
         />
-        {markers.map((m, i) => (
-          <circle
-            key={i}
-            cx={x(m.ts)}
-            cy={y(m.price)}
-            r={MARKER_RADIUS[m.type] ?? MARKER_RADIUS_FALLBACK}
-            fill={MARKER_COLOR[m.type] ?? MARKER_FALLBACK}
-            stroke="var(--ww-surface)"
-            strokeWidth={1}
-          >
-            <title>
-              {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · $${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""} · ${timeLabel(m.ts)}`}
-            </title>
-          </circle>
-        ))}
+        {/* 按合单画时大的先画,挨得近的小点压在上面;逐笔画法照时刻(和改动之前一样)。 */}
+        {markDrawOrder(markers).map((m, i) => {
+          const line = orderMarkLine(m, t);
+          return (
+            <circle
+              key={i}
+              cx={x(m.ts)}
+              cy={y(m.price)}
+              r={markRadius(m)}
+              fill={MARKER_COLOR[m.type] ?? MARKER_FALLBACK}
+              stroke="var(--ww-surface)"
+              strokeWidth={1}
+            >
+              <title>
+                {`${m.type} · ${m.side} · ${(m.price * 100).toFixed(1)}¢ · ${orderMarkLower(m) ? "≥ " : ""}$${Math.round(m.usd).toLocaleString("en-US")}${m.mappedFromOtherSide ? " · ↔" : ""} · ${timeLabel(m.ts)}${line ? ` · ${line}` : ""}`}
+              </title>
+            </circle>
+          );
+        })}
         {/* 和下面窄带同一条竖线;点落在那一刻的价格上。 */}
         {cursor != null && (
           <g pointerEvents="none">

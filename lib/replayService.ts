@@ -4,6 +4,7 @@ import type { DB } from "./db";
 import { getMarketMeta } from "./gamma";
 import { fetchMarketWindow } from "./marketBrief";
 import {
+  collectOrderMarkers,
   collectReplayMarkers,
   fineRange,
   MARKER_CAP,
@@ -12,6 +13,8 @@ import {
   type ReplayMarker,
   type ReplayTrade,
 } from "./marketReplay";
+import { DEFAULT_MARKER_MODE, type MarkerMode } from "./markerModeRules";
+import type { OrderRule } from "./orders/feedOrders";
 import { fetchPriceSeries } from "./priceHistory";
 import {
   FINE_BUCKET_SEC,
@@ -38,6 +41,9 @@ import { loadReplayOverlay, type ReplayOverlay } from "./replayOverlay";
 // 存档、未平仓量,lib/replayOverlay),按这一份的时间窗切好放进 overlay,零上游。
 // 读失败只缺叠层,不影响曲线。对外投影(lib/contractViews toMarketReplay)逐字段抄,
 // 不带它。
+//
+// 标记的两种画法(拆单聚合 S19,lib/markerModeRules.ts):不带参数是逐笔,和改动之前逐字节相同;
+// 按合单(markers=order)读 10 倍的告警,先归并再截断到同样的上限,「更早的标记」也按归并后的数。
 
 export type ReplayView = "7d" | "full";
 
@@ -127,6 +133,11 @@ export interface MarketReplayBody {
   tradeTiersUsd: number[] | null;
   /** 叠层(分歧轨迹、聪明钱持仓、未平仓量);读失败为 null。站内专用。 */
   overlay: ReplayOverlay | null;
+  /**
+   * 按合单画(markers=order)时才有:合单怎么归并(间隔读合单引擎的配置),页面的口径标签用。
+   * 站内专用,对外投影不带。
+   */
+  orderRule?: OrderRule;
 }
 
 export type ReplayResult =
@@ -138,12 +149,29 @@ export type ReplayResult =
     }
   | { ok: false; status: 404; error: string };
 
-/** 一次复盘。cid 已校验过格式;asked = null 表示没带 view 参数。 */
+/**
+ * 两种画法的标记:逐笔是改动之前那一套(上限按读出来的条数判断),按合单见 collectOrderMarkers。
+ */
+function markersFor(
+  db: DB,
+  conditionId: string,
+  opts: { nowSec: number; outcomeCount: number; newest?: boolean },
+  mode: MarkerMode,
+): { markers: ReplayMarker[]; capped: boolean; rule: OrderRule | null } {
+  if (mode === "order") return collectOrderMarkers(db, conditionId, opts);
+  const markers = collectReplayMarkers(db, conditionId, opts);
+  return { markers, capped: markers.length >= MARKER_CAP, rule: null };
+}
+
+/**
+ * 一次复盘。cid 已校验过格式;asked = null 表示没带 view 参数;markers 是标记的画法(默认逐笔)。
+ */
 export async function buildMarketReplay(
   db: DB,
   conditionId: string,
   asked: ReplayView | null,
   nowSec: number,
+  markerMode: MarkerMode = DEFAULT_MARKER_MODE,
 ): Promise<ReplayResult> {
   const meta = (await getMarketMeta(db, [conditionId]))[conditionId];
   const token = meta?.clobTokenIds?.[0] ?? null;
@@ -203,11 +231,16 @@ export async function buildMarketReplay(
       const inWin = (ts: number) => ts >= win.startTs && ts <= win.endTs;
       // 最新的 MARKER_CAP 条里分出窗口内的和更早的:更早的只报个数,页面
       // 提示去全程看。
-      const all = collectReplayMarkers(db, conditionId, {
-        nowSec,
-        outcomeCount,
-        newest: true,
-      });
+      const {
+        markers: all,
+        capped,
+        rule,
+      } = markersFor(
+        db,
+        conditionId,
+        { nowSec, outcomeCount, newest: true },
+        markerMode,
+      );
       const markers = all.filter((m) => inWin(m.ts));
       const trades =
         tradesR.status === "fulfilled"
@@ -241,7 +274,7 @@ export async function buildMarketReplay(
           seriesTruncated: win.truncated,
           markers,
           earlierMarkers: all.filter((m) => m.ts < win.startTs).length,
-          markersCapped: all.length >= MARKER_CAP,
+          markersCapped: capped,
           trades,
           tradesTruncated:
             tradesR.status === "fulfilled" && tradesR.value.truncated,
@@ -259,6 +292,8 @@ export async function buildMarketReplay(
               binary: base.binary,
             },
           ),
+          // 逐笔画法不带这一项:响应和改动之前逐字节相同。
+          ...(rule ? { orderRule: rule } : {}),
         },
       };
     }
@@ -266,10 +301,12 @@ export async function buildMarketReplay(
     console.warn(`[replay] fine series failed, serving full: ${fineError}`);
   }
 
-  const markers = collectReplayMarkers(db, conditionId, {
-    nowSec,
-    outcomeCount,
-  });
+  const { markers, capped, rule } = markersFor(
+    db,
+    conditionId,
+    { nowSec, outcomeCount },
+    markerMode,
+  );
   const { startTs, endTs } = replayRange(markers, nowSec, {
     closed,
     endDateSec,
@@ -291,7 +328,7 @@ export async function buildMarketReplay(
       seriesTruncated: false,
       markers,
       earlierMarkers: 0,
-      markersCapped: markers.length >= MARKER_CAP,
+      markersCapped: capped,
       trades: null,
       tradesTruncated: false,
       tradesError: null,
@@ -307,6 +344,7 @@ export async function buildMarketReplay(
           binary: base.binary,
         },
       ),
+      ...(rule ? { orderRule: rule } : {}),
     },
   };
 }

@@ -531,6 +531,20 @@ export const DICT_MARKET: Record<string, string> = {
   "叠层（分歧轨迹、持仓、每天一读的未平仓量）没读出来，这里没画。":
     "The overlays (split track, holdings, daily open interest) could not be read, so they are not drawn.",
 
+  // -------- 01 复盘的标记按合单画(拆单聚合 S19,orderMarks.ts):K 线和价格曲线共用
+  标记画法: "Marks",
+  "{n} 笔 · 均价 {p} · {dur}": "{n} fills · avg {p} · {dur}",
+  "大单、聪明钱：一张合单一个点，大小按合计":
+    "Large trades, smart money: one dot per order, sized by total",
+  "大单和聪明钱按合单画：一张合单一个点，画在首笔成交的时刻，价格是均价，点的大小按合计金额；多笔的悬停时多一句笔数、均价和时长。":
+    "Large-trade and smart-money marks are drawn by order: one dot per order, at the time of its first fill and at its average price, sized by its total; hovering a multi-fill order adds its fill count, average price and duration.",
+  "引擎没记过的成交（引擎上线之前、关着或出错的时段）按本站告警现切，只看得到过门槛的成交，合计前带「≥」。":
+    "Fills the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts, which only see fills above the threshold, so those totals carry a ≥.",
+  "另有 {n} 个更早的标记，切到「全程」看":
+    "{n} earlier marks: switch to All to see them",
+  "标记只画了最近 {n} 个": "Only the latest {n} marks are drawn",
+  "标记只画了最早 {n} 个": "Only the earliest {n} marks are drawn",
+
   // -------- 两边对比和集中度(图表化 V10,HolderConcentration.tsx)
   两边对比和集中度: "Both sides and concentration",
   "每边前 {n} 名；集中度是前 k 名占这一边名单份额的多少":

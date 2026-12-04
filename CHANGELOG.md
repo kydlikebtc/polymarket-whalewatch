@@ -38,6 +38,47 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — The market card draws large-trade and smart-money marks by order (标记按合单画)
+
+Item P17 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S19). On the market card's
+replay, both the candles and the price curve, large-trade and smart-money alerts are drawn one dot per order by
+default: consecutive fills by one wallet on one outcome in one direction, no more than 120 seconds apart (the order
+engine's own setting). A switch at the top of the replay, 「标记画法」 按成交 / 按订单, turns it back to one dot per
+alert. Display only: nothing is written, no push, score or published figure changes, and without `markers` the two
+internal endpoints and the public replay answer byte for byte as before.
+
+- **Merging (`lib/marketReplay.ts` `mergeOrderMarkers`, `collectOrderMarkers`).** Large and smart alert rows find their
+  order through `order_fills.dedup_key`, and the marker takes the order's own total (fills under the fetch floor and
+  reread fills in, maker fills out), average price, fill count, span and id. Rows the engine never recorded are grouped
+  with `sessionize()` and the engine's gap and span; their total is a lower bound and `orderId` is null. A marker sits
+  at the order's first fill with the average price, mapped to the first outcome as before (the second outcome of a
+  binary market at 1 − p, other outcomes of a multi-outcome market still dropped); it is `smart` when any fill came
+  from smart money. A one-fill order is the fill's own marker plus the three fields. Consensus, same-batch fresh
+  wallet and accumulation marks are unchanged and carry the three fields as null.
+- **Caps (`lib/replayService.ts`, `lib/marketKline.ts`).** Unchanged at 200 on the replay and 300 on the candles. The
+  readers fetch up to ten times as many alert rows (`MARKER_READ_FACTOR`), merge, then cap, so the same cap covers a
+  longer stretch; reading the full ten times sets `markersCapped` / `marksCapped`. The replay's `earlierMarkers`
+  counts merged markers.
+- **Endpoints.** `/api/market/[cid]/replay` and `/kline` take `markers=fill|order` (an unknown value answers 400; the
+  K-line cache keys on it) and add `orderRule` when drawing by order. The public `GET /api/market-card/{cid}/replay`
+  takes the same parameter (an unknown value falls back to `fill`, as `view` does); by order each marker adds
+  `fills`, `durationSec` and `orderId`, and nothing else changes. OpenAPI regenerated, contract date 2026-12-04,
+  `docs/api-access.md` §19 and §16. MCP unchanged (the replay is not an MCP tool).
+- **Page (`app/market/[conditionId]/orderMarks.ts`, `markerModeStore.ts`).** By order is the page default (S19's
+  intent); choosing by fill is remembered in this browser (`ww.markers`), never in the address. By order, a dot's size
+  follows its total (radius 4 at $10K and under, 2 more per tenfold, at most 9) and bigger dots are drawn first;
+  hovering a multi-fill order adds 「4 笔 · 均价 57¢ · 42 秒」 with the order's own-side average; a grouped lower-bound
+  total reads 「≥」. The legend and the reading notes say so and give the rule; one-fill hovers read as before.
+- **Guides.** The market card sections of the guide and the how-to page, in both languages.
+- **Tests.** P17's five checks: case A of the Dec 3 fixture, run through the engine, is one 5-minute candle mark of 4
+  fills, 57¢ and 42 seconds with that hover line (four marks by fill); by fill, the K-line reader at all three
+  intervals, both internal endpoints and the public replay answer byte for byte what the code before this change
+  answered on a seeded database (golden file recorded from it); the caps hold with ten times the rows and
+  `earlierMarkers` drops from 2 to 1 on the seed; by order the public replay adds exactly the three fields per marker
+  and the OpenAPI file is current; with the engine off, marks equal `sessionize()` over the same rows. Plus the merge's
+  edge cases, the gap following the engine's config, the browser store and the hover, radius and draw order rules.
+- Rollback: revert. Nothing was stored.
+
 ### 2026-12-04 — Large trades and the whale feed can show orders instead of fills (「按订单」视图)
 
 Item P16 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S18), the first of

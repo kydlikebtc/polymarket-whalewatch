@@ -19,7 +19,19 @@ import {
   SWEEP_STEP_SEC,
   sweepSlot,
 } from "./marketSnapshot";
-import { alertToMarker, type ReplayMarker } from "./marketReplay";
+import {
+  alertToMarker,
+  mergeOrderMarkers,
+  NOT_AN_ORDER,
+  type MarkerAlertRow,
+  type ReplayMarker,
+} from "./marketReplay";
+import {
+  DEFAULT_MARKER_MODE,
+  MARKER_READ_FACTOR,
+  type MarkerMode,
+} from "./markerModeRules";
+import { orderRuleOf, type OrderRule } from "./orders/feedOrders";
 import { loadReplayOverlay } from "./replayOverlay";
 import {
   aggregateHour,
@@ -48,7 +60,9 @@ import {
 //   - 本站告警:alerts 按市场的表达式索引(idx_alerts_market)读,换成复盘的标记
 //     (lib/marketReplay.ts 的 alertToMarker:价格换到第一个结果那一侧);拆单累计过档
 //     (accum_alerts,按写入时刻的索引读)也换成标记,价格是过档那一刻那一边的价。两样
-//     合起来最新的 KLINE_MARK_CAP 条。
+//     合起来最新的 KLINE_MARK_CAP 条。按合单画时(markers=order,拆单聚合 S19)大额和聪明钱的告警
+//     一张合单一个标记(lib/marketReplay.ts 的 mergeOrderMarkers):告警读到上限的 10 倍,先归并,
+//     再和拆单累计合起来截断到同样的上限。
 //   - UMA 结算进度:settlement_changes(按市场的索引),只有持仓榜前列的市场有;时刻是
 //     本站查到的那一轮。
 //   - 复盘的三条叠层(分歧轨迹、聪明钱持仓、每天一读的未平仓量):lib/replayOverlay.ts,
@@ -327,6 +341,36 @@ function readFlows(
 }
 
 /**
+ * 按合单画时的告警标记:最新的 KLINE_MARK_CAP × MARKER_READ_FACTOR 行告警先归并,再按标记自己的
+ * 时刻(首笔成交)筛进 [from, to)。读满了 capped。
+ */
+function readOrderMarks(
+  db: DB,
+  cid: string,
+  from: number,
+  to: number,
+  rule: OrderRule,
+): { marks: ReplayMarker[]; capped: boolean } {
+  const readCap = KLINE_MARK_CAP * MARKER_READ_FACTOR;
+  const rows = db
+    .prepare(
+      `SELECT type, payload, created_at, dedup_key FROM alerts
+        WHERE ${ALERT_MARKET_EXPR} = ? AND created_at >= ? AND created_at < ?
+        ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(cid, from, to + HOUR_SEC, readCap + 1) as MarkerAlertRow[];
+  const capped = rows.length > readCap;
+  const marks = mergeOrderMarkers(
+    db,
+    rows.slice(0, readCap),
+    cid,
+    2,
+    rule,
+  ).filter((m) => m.ts >= from && m.ts < to);
+  return { marks, capped };
+}
+
+/**
  * 本站在这个市场上的告警,时刻落在 [from, to) 里的,最新的 KLINE_MARK_CAP 条(升序)。告警
  * 的写入时刻比成交晚几分钟(组告警是这一组最后一笔),所以按写入时刻往后多读一小时再按
  * 标记自己的时刻筛。
@@ -441,6 +485,7 @@ export function readMarketKline(
   conditionId: string,
   interval: KlineInterval,
   nowSec: number,
+  markerMode: MarkerMode = DEFAULT_MARKER_MODE,
 ): MarketKline {
   const cid = conditionId.toLowerCase();
   const step = KLINE_STEP_SEC[interval];
@@ -539,12 +584,19 @@ export function readMarketKline(
     });
   }
   const binary = market.outcome1 != null;
-  const alertMarks = readMarks(db, cid, from, to);
+  const rule = markerMode === "order" ? orderRuleOf(db) : null;
+  const byOrder = rule != null;
+  const alertMarks = rule
+    ? readOrderMarks(db, cid, from, to, rule)
+    : readMarks(db, cid, from, to);
   const accum = readAccumMarks(db, cid, from, to, binary);
-  // 两样合起来按时刻排,超过上限留最新的。
-  const merged = [...alertMarks.marks, ...accum.marks].sort(
-    (a, b) => a.ts - b.ts,
-  );
+  // 两样合起来按时刻排,超过上限留最新的。按合单画时拆单累计不是一张合单,多出的三项是 null。
+  const merged = [
+    ...alertMarks.marks,
+    ...(byOrder
+      ? accum.marks.map((m) => ({ ...m, ...NOT_AN_ORDER }))
+      : accum.marks),
+  ].sort((a, b) => a.ts - b.ts);
   const marks = merged.slice(-KLINE_MARK_CAP);
   const capped =
     alertMarks.capped || accum.capped || merged.length > KLINE_MARK_CAP;
@@ -584,5 +636,7 @@ export function readMarketKline(
       oi: ov.oi,
       oiNegRisk: ov.oiNegRisk,
     },
+    // 逐笔画法不带这一项:响应和改动之前逐字节相同。
+    ...(rule ? { orderRule: rule } : {}),
   };
 }

@@ -1171,4 +1171,9 @@ export const DICT_DOCS: Record<string, string> = {
     "To see one wallet's large trade split into several fills as one, pick “By order” under “View”: one row per order, the amount is the total and the price the average, with extra “Fills” and “Duration” columns; click “N fills” to expand each fill.",
   "按订单时合计只算 $10,000 以上的成交（最低金额选得更低时跟着降），表头写着；最低金额比的是合计，所以几笔各不到 $50k、加起来超过的合单也在「$50k」里。":
     "By order, totals only count fills of $10,000 or more (lower when you pick a lower minimum), as the header says; the minimum is compared with the total, so an order of several fills each under $50k that add up to more is in “$50k”.",
+  // 拆单聚合 P17 市场卡的标记按合单画
+  "复盘顶上的「标记画法」默认是「按订单」：大单和聪明钱一张合单一个点，合计越多点越大，悬停看笔数、均价和时长；切到「按成交」变回每笔一个点，这台设备会记住。":
+    "“Marks” at the top of Replay defaults to “By order”: large trades and smart money get one dot per order, bigger for a larger total, and hovering shows the fill count, average price and duration; switch to “By fill” for one dot per fill again, and this device remembers it.",
+  "按订单画时，金额前带「≥」的点是本站在告警上现切的合单，只看得到过告警门槛的成交，合计是下限。":
+    "Drawn by order, a dot whose amount starts with “≥” is an order this site grouped on the fly from its alerts, which only see fills that passed the alert threshold, so its total is a lower bound.",
 };

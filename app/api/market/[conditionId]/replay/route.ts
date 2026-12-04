@@ -2,6 +2,10 @@ import { guardExpensive } from "../../../../../lib/apiGuard";
 import { subjectFor } from "../../../../../lib/actorGuard";
 import { openDb } from "../../../../../lib/db";
 import {
+  MARKERS_PARAM,
+  parseMarkersParam,
+} from "../../../../../lib/markerModeRules";
+import {
   buildMarketReplay,
   limitsForView,
   type ReplayView,
@@ -16,6 +20,9 @@ export const dynamic = "force-dynamic";
 // 两种视图(2026-11-03),?view= 选,不带参数 = 近 7 天(有的话);取数、缓存与
 // 降级规则在 lib/replayService(与对外的 /api/market-card/[cid]/replay 共用)。
 // 两种都只用于展示,告警成绩仍按 CLOB 价格算。
+//
+// ?markers=fill|order:标记逐笔画(默认,和改动之前逐字节相同)还是一张合单一个(拆单聚合 S19,
+// lib/markerModeRules.ts);认不出的答 400。
 
 const CID_RE = /^0x[0-9a-fA-F]{64}$/;
 
@@ -28,9 +35,14 @@ export async function GET(
   if (!CID_RE.test(conditionId)) {
     return Response.json({ error: "bad conditionId" }, { status: 400 });
   }
-  const asked = new URL(req.url).searchParams.get("view");
+  const search = new URL(req.url).searchParams;
+  const asked = search.get("view");
   if (asked != null && asked !== "7d" && asked !== "full") {
     return Response.json({ error: "bad view" }, { status: 400 });
+  }
+  const markers = parseMarkersParam(search.get(MARKERS_PARAM));
+  if (markers == null) {
+    return Response.json({ error: "bad markers" }, { status: 400 });
   }
   const limits = limitsForView(asked as ReplayView | null);
   // guard 前置需要 db(subjectFor 要查 sessions 表定身份),所以 openDb 与
@@ -55,6 +67,7 @@ export async function GET(
         conditionId,
         asked as ReplayView | null,
         Math.floor(Date.now() / 1000),
+        markers,
       );
       if (!out.ok) {
         return Response.json({ error: out.error }, { status: out.status });

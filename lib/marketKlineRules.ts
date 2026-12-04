@@ -1,4 +1,5 @@
 import type { ReplayMarker } from "./marketReplay";
+import type { OrderRule } from "./orders/feedOrders";
 import type { ReplayOverlay, TiltPoint } from "./replayOverlay";
 
 // 市场卡 K 线(图表化 V8,2026-11-13)的常量、类型和几条读法。浏览器和服务端共用,不碰数据库;
@@ -135,6 +136,11 @@ export interface MarketKline {
     | null;
   /** 这个市场第一次进行情快照的时刻。 */
   firstSeen: number | null;
+  /**
+   * 按合单画(markers=order,拆单聚合 S19)时才有:合单怎么归并(间隔读合单引擎的配置),页面的
+   * 口径标签用。逐笔画法不带,响应和改动之前逐字节相同。
+   */
+  orderRule?: OrderRule;
 }
 
 /** 选了第 tier 档(≥ KLINE_FLOW_TIERS[tier])时这一根的流入、流出、净流入、笔数。 */

@@ -993,8 +993,9 @@ export function toMarketResolution(
 
 // ---------------------------------------------------------------- 市场卡 · 复盘
 
-// 叠层(overlay,第二轮 U10)是站内专用的,对外的形状不带它。
-export type MarketReplay = Omit<MarketReplayBody, "overlay">;
+// 叠层(overlay,第二轮 U10)和按合单画时的口径(orderRule,拆单聚合 S19)是站内专用的,对外的
+// 形状不带。
+export type MarketReplay = Omit<MarketReplayBody, "overlay" | "orderRule">;
 
 /** 复盘的对外形状与站内同名同义,这里逐字段抄一遍,站内再长字段也不外泄。 */
 export function toMarketReplay(b: MarketReplayBody): MarketReplay {
@@ -1020,6 +1021,14 @@ export function toMarketReplay(b: MarketReplayBody): MarketReplay {
       usd: m.usd,
       outcome: m.outcome,
       mappedFromOtherSide: m.mappedFromOtherSide,
+      // 按合单画(markers=order)时才有这三项;逐笔画法里没有,响应和以前逐字节相同。
+      ...(m.fills !== undefined
+        ? {
+            fills: m.fills,
+            durationSec: m.durationSec ?? null,
+            orderId: m.orderId ?? null,
+          }
+        : {}),
     })),
     earlierMarkers: b.earlierMarkers,
     markersCapped: b.markersCapped,
