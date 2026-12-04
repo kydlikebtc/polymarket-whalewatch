@@ -228,6 +228,8 @@ export class OrderEngine {
   private restartIds = new Set<number>();
   /** 上一次按哪种模式（shadow / live）清过另一种模式的活跃链；启动后还没清过是 null。 */
   private sweptMode: OrderMode | null = null;
+  /** 关着的这一段里正式链收过没有（disable）；每次 start 清掉。 */
+  private offSwept = false;
   /** 点名补读（S15）；没给 rereadTrades 是 null。 */
   private readonly rereads: OrderRereads | null;
 
@@ -254,6 +256,7 @@ export class OrderEngine {
    */
   start(startTs: number, lookbackSec: number, nowSec: number): void {
     this.stop();
+    this.offSwept = false;
     this.startTs = startTs;
     this.ingestFloorTs = startTs - Math.max(0, lookbackSec);
     this.liveFrom = nowSec;
@@ -270,6 +273,23 @@ export class OrderEngine {
     const state = loadLiveState(this.db, nowSec);
     for (const o of state.orders) push(this.open, o.key, o);
     for (const c of state.chains) this.chains.set(c.key, c);
+  }
+
+  /**
+   * 配置里关掉了引擎（每个关着的轮次都调，提醒循环 lib/orders/alertRound.ts）：在跑就停下；
+   * 这一段关着的时间里第一次调用时，正式模式的活跃链全部结束、链上还开着的合单收单，原因记
+   * switch，和合单推送从开到关的那一轮一样（关掉引擎，合单推送也就停了）。不收的话，已发出的
+   * 根消息一直停在「进行中」，有延迟的 Discord 路由也永远等不到收单、发不出定稿卡片（阶段 1
+   * 验收 F1）。影子的链不动：下次启动时按重启收单，和以前一样。进程启动时就关着、库里留着
+   * 正式链的（上一个进程停在推送开着的时候），第一轮同样收掉。收单出错往外抛，下一轮再收。
+   * 返回收掉的合单数和结束的链数，之后的轮次都是 0。
+   */
+  disable(nowSec: number): { closed: number; ended: number } {
+    if (this.startTs != null) this.stop();
+    if (this.offSwept) return { closed: 0, ended: 0 };
+    const r = endOtherModeChains(this.db, "shadow", nowSec);
+    this.offSwept = true;
+    return r;
   }
 
   /** 停下：内存里的东西全部丢掉，库里的不动（还开着的合单下次启动时按重启收单）。 */

@@ -702,6 +702,46 @@ describe("P14 · 有延迟的路由只收定稿", () => {
     ).toEqual(["final:1"]);
   });
 
+  it("推送开着时关掉引擎（阶段 1 验收 F1）：还开着的合单当轮收单，有延迟的路由到点收到定稿卡片；之后的成交照逐笔走", async () => {
+    target(90);
+    pushOn(A0 - 100);
+    const api = discordApi();
+    await cycle(api, A0 - 20);
+    const run = engineRunner();
+    // 案例 A 前三笔进来了（A0 两笔、A0+30 一笔），合单还开着。
+    await run(A0 + 38);
+    let [root] = orderRows();
+    expect(root.closed_at).toBeNull();
+    setOrderEngineConfig(
+      db,
+      { ...getOrderEngineConfig(db), enabled: false },
+      A0 + 40,
+    );
+    // A0+42 那一笔在关掉之后才进来：不进合单，按逐笔规则入账、出逐笔事件。
+    await run(A0 + 50);
+    [root] = orderRows();
+    expect(root.closed_at).toBe(A0 + 42);
+    expect(orderRows()).toHaveLength(1);
+    for (const at of [A0 + 51, root.fired_at + 89]) await cycle(api, at);
+    expect(api.posts()).toHaveLength(0);
+    const due = Object.fromEntries(
+      jobs().map((j) => [
+        j.event_key.startsWith("order:")
+          ? j.event_key.split(":")[2]
+          : j.event_key.split(":")[0],
+        j.due_at,
+      ]),
+    );
+    // 逐笔事件照旧按成交时刻加延迟到期。
+    expect(due).toEqual({ final: root.fired_at + 90, large: A0 + 42 + 90 });
+    await cycle(api, root.fired_at + 90);
+    const posts = api.posts();
+    expect(posts).toHaveLength(1);
+    expect(blocks(posts[0])[0].split("\n")[2]).toBe("3 笔 · 30 秒 · 已收单");
+    await cycle(api, A0 + 42 + 90);
+    expect(api.posts()).toHaveLength(2);
+  });
+
   it("推送关着：有延迟的路由和改动前一样收逐笔事件，没有卡片", async () => {
     target(60);
     const api = discordApi();
