@@ -15,6 +15,7 @@ import { isPermanentXError } from "./xPublisher";
 import { composeWeeklyPost, strategyEn } from "./xComposer";
 import { costOf, quotaDecision } from "./xQuota";
 import { utcWeekStart } from "./followAnalysis";
+import { shadowSql } from "./shadowStrategy";
 import {
   getFollowDisplaySettings,
   isStrategyVisible,
@@ -71,6 +72,8 @@ function dayLabel(sec: number): string {
  * (OG 图卡、TG 周报、X 周报)都是公开的,按「真剥离」处理 —— 未露出的档在
  * 周报里不存在:行里没有,结算数/胜负/盈亏合计里也没有。否则会出现「Best:
  * 某隐藏档」再配一条点进去看不到该档的 /follow 链接(终审 I-2)。
+ *
+ * 影子档(拆单聚合 P23)只做纸面记录,公开页不列它,周报里也没有它(不论白名单)。
  */
 export function buildWeeklyReport(db: DB, nowSec: number): WeeklyReport {
   const from = nowSec - WEEK_SEC;
@@ -86,6 +89,7 @@ export function buildWeeklyReport(db: DB, nowSec: number): WeeklyReport {
          FROM follow_positions p
          JOIN follow_strategies s ON s.id = p.strategy_id
         WHERE p.status = 'settled' AND p.exit_ts >= ? AND p.exit_ts < ?
+          AND ${shadowSql("s")} = 0
         GROUP BY p.strategy_id
         ORDER BY pnl DESC`,
     )

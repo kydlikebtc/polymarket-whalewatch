@@ -9,8 +9,12 @@ import type { SmartTag } from "./smartWallets";
 // 与值导入,复查时会把这类单向类型依赖也报成"环",那是工具局限,不是运行时事实。
 import { detectConsensusCandidates } from "./sourceConsensus";
 // 值导入,同上方 sourceConsensus 的单向值依赖论证:sourceHeavy.ts 顶部对本文件
-// 的 import 全部是 `import type`,不构成运行时环。
-import { detectHeavyCandidates } from "./sourceHeavy";
+// 的 import 全部是 `import type`,不构成运行时环。heavy_order(拆单聚合 P23)
+// 与 heavy 同住这个文件,一行 import 拿两个函数。
+import {
+  detectHeavyCandidates,
+  detectHeavyOrderCandidates,
+} from "./sourceHeavy";
 // 值导入,同上方 sourceConsensus/sourceHeavy 的单向值依赖论证:sourceLopsided.ts
 // 顶部对本文件的 import 全部是 `import type`,不构成运行时环。
 import { detectLopsidedCandidates } from "./sourceLopsided";
@@ -49,6 +53,7 @@ export const FOLLOW_SOURCE_KINDS = [
   "early_winner", // D2:early_winner 渠道钱包
   "cohort_follow", // 第五批:同批新钱包(复用 cohortBirth 检测)
   "confluence", // 第五批:信号共振(≥2 检测族 + ≥2 不同钱包)
+  "heavy_order", // 拆单聚合 P23:单个钱包一张合单合计巨额(只给影子档用)
 ] as const;
 
 export type FollowSourceKind = (typeof FOLLOW_SOURCE_KINDS)[number];
@@ -136,6 +141,12 @@ export interface DetectorCtx {
    * 43% 且不随机,年龄未知的钱包不进同批集合。
    */
   walletAges: Record<string, number>;
+  /**
+   * 合单的归并规则(拆单聚合 P23,heavy_order 用):相邻成交间隔和一张合单的最长时长,
+   * runFollowCycle 每轮读一次合单引擎的配置填进来。缺失时 heavy_order 用合单引擎的默认值;
+   * 其余 detector 不读这个字段。
+   */
+  orderRule?: { gapSec: number; maxSpanSec: number };
 }
 
 /** 一个市场在某一时刻的分歧快照(落在 market_tilt_history 表)。 */
@@ -186,6 +197,14 @@ export interface StrategyParams {
   minWalletScore?: number;
   // heavy 专属
   minSingleFillUsd?: number;
+  // heavy_order 专属(拆单聚合 P23):一张合单从首笔累加到不少于它的那一笔就是过线
+  minOrderUsd?: number;
+  /**
+   * 影子档(拆单聚合 P23):true = 只做纸面记录,不推送、不进 /record 和 /follow 的公开读数。
+   * detector 不读它;推送的闸和公开读数的过滤读 params_json(lib/shadowStrategy.ts)。
+   * 只有明确写成 true 才是影子档,缺失与其它值都不是 —— 既有 25 档的 params_json 都没有它。
+   */
+  shadow?: boolean;
   // lopsided / resolved 专属
   minTiltPct?: number;
   minPerSideUsd?: number;
@@ -258,4 +277,6 @@ export const DETECTORS: Record<FollowSourceKind, Detector> = {
   early_winner: detectEarlyWinnerCandidates,
   cohort_follow: detectCohortFollowCandidates,
   confluence: detectConfluenceCandidates,
+  // 只给影子档「巨鲸（合单影子）」用;信号共振不调它(CONFLUENCE_REFERENCE 里没有这一族)。
+  heavy_order: detectHeavyOrderCandidates,
 };

@@ -4,6 +4,7 @@ import type { DiscordEvent } from "./discordEvents";
 import { getUser } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
+import { isShadowParams } from "./shadowStrategy";
 import {
   ALERT_DIRECTIONS, CROSS_CENTS_MAX, CROSS_CENTS_MIN, isMarketAlertKind, MARKET_ALERT_KINDS, marketAlertProblem,
   MOVE_PP_DEFAULT, MOVE_PP_MAX, MOVE_PP_MIN, OI_HOURS_DEFAULT, OI_PCT_DEFAULT, OI_PCT_MAX, OI_PCT_MIN,
@@ -226,8 +227,9 @@ function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord
   const user = getUser(db, userId), limits = notificationLimits(db, userId, at);
   if (!user || user.status !== "active" || !limits.privateChannels || event.emittedAt < at - 86400) return null;
   if (event.strategyId != null) {
-    const strategy = db.prepare("SELECT push_enabled FROM follow_strategies WHERE id=?").get(event.strategyId) as { push_enabled: number } | undefined;
-    if (strategy?.push_enabled !== 1) return null;
+    const strategy = db.prepare("SELECT push_enabled, params_json FROM follow_strategies WHERE id=?").get(event.strategyId) as { push_enabled: number; params_json: string | null } | undefined;
+    // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
+    if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json)) return null;
   }
   if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>r.channels.includes(channel)&&matchWatchRule(r,event))) return null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;

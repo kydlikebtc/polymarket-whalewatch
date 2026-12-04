@@ -4,6 +4,7 @@ import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { Tag } from "../ui";
 import type { ReactNode } from "react";
 import { busTypeEnabled, type BusDefLike } from "./routing";
+import { pushTally } from "./shared";
 
 // Overview tables live on dedicated submenu pages; their content stays visible.
 function OverviewPanel({
@@ -36,9 +37,10 @@ export function SignalLinesOverview({
   /** 当前展开的子 tab —— 表里高亮对应行,让地图和视口互相咬合。 */
   active?: string;
 }) {
-  const pushed =
-    overview?.strategies.filter((s) => s.pushEnabled).length ?? null;
-  const total = overview?.strategies.length ?? null;
+  // 影子档(拆单聚合 P23)不算可推送的档,分子分母都不含它。
+  const tally = overview ? pushTally(overview.strategies) : null;
+  const pushed = tally?.pushed ?? null;
+  const total = tally?.total ?? null;
   const lines = [
     {
       no: "①",
@@ -53,7 +55,7 @@ export function SignalLinesOverview({
     {
       no: "②",
       name: "策略信号",
-      what: "25 档纸面策略的买入/结算事件(strategy_signals 台账)",
+      what: "25 档纸面策略的买入/结算事件(strategy_signals 台账),另有 1 个只记台账、不推送的影子档",
       manage: "逐档推送开关(默认全关,按战绩放开)",
       dest: "TG 信号频道(付费+公开延迟) · API strategies 段 · webhook · 𝕏 战报",
       status:

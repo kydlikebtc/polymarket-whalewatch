@@ -5,7 +5,7 @@ import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { formatRecordLine } from "../../lib/signalRecord";
 import { Tag } from "../ui";
 import { SectionHead } from "./bits";
-import { agoText, authHeaders, cents, timeText } from "./shared";
+import { agoText, authHeaders, cents, pushTally, timeText } from "./shared";
 
 // 区块:可推送信号的呈现与管理。
 // 上半:全部档位(含未放开)—— 放开哪档要看它的台账表现,pushEnabled 开关
@@ -21,6 +21,7 @@ const SOURCE_LABEL: Record<string, string> = {
   early_winner: "早期赢家",
   confluence: "信号共振",
   cohort_follow: "同批新钱包",
+  heavy_order: "巨鲸合单",
 };
 
 const CH_LABEL: Record<string, string> = {
@@ -125,8 +126,8 @@ export default function SignalsSection({
     }
   };
 
-  const pushedCount =
-    overview?.strategies.filter((s) => s.pushEnabled).length ?? 0;
+  // 影子档(拆单聚合 P23)不算可推送的档,「推送中 N / M 档」的分子分母都不含它。
+  const tally = overview ? pushTally(overview.strategies) : null;
 
   return (
     <section
@@ -139,11 +140,11 @@ export default function SignalsSection({
       }}
     >
       <SectionHead
-        title="② 策略信号（25 档 · 买入/结算事件）"
+        title="② 策略信号（25 档 + 1 个影子档 · 买入/结算事件）"
         aside={
-          overview && (
+          tally && (
             <span className="ds-hint">
-              推送中 {pushedCount} / {overview.strategies.length} 档
+              推送中 {tally.pushed} / {tally.total} 档
             </span>
           )
         }
@@ -238,27 +239,37 @@ export default function SignalsSection({
                         </span>
                       </td>
                       <td data-label="推送">
-                        <button
-                          className={
-                            s.pushEnabled
-                              ? "ds-btn ds-btn--sm ds-btn--active"
-                              : "ds-btn ds-btn--sm"
-                          }
-                          disabled={busyId === s.id}
-                          aria-pressed={s.pushEnabled}
-                          onClick={() => toggle(s.id, !s.pushEnabled)}
-                          title={
-                            s.pushEnabled
-                              ? "点击关闭对外推送"
-                              : "点击放开对外推送"
-                          }
-                        >
-                          {busyId === s.id
-                            ? "…"
-                            : s.pushEnabled
-                              ? "推送中"
-                              : "已关"}
-                        </button>
+                        {/* 影子档只记台账,推送接口也不接受放开,这里不放开关。 */}
+                        {s.shadow ? (
+                          <span
+                            className="ds-hint"
+                            title="影子档只做纸面记录:进台账、算战绩,任何出口都不发,推送接口也不接受放开"
+                          >
+                            影子档 · 只做纸面记录
+                          </span>
+                        ) : (
+                          <button
+                            className={
+                              s.pushEnabled
+                                ? "ds-btn ds-btn--sm ds-btn--active"
+                                : "ds-btn ds-btn--sm"
+                            }
+                            disabled={busyId === s.id}
+                            aria-pressed={s.pushEnabled}
+                            onClick={() => toggle(s.id, !s.pushEnabled)}
+                            title={
+                              s.pushEnabled
+                                ? "点击关闭对外推送"
+                                : "点击放开对外推送"
+                            }
+                          >
+                            {busyId === s.id
+                              ? "…"
+                              : s.pushEnabled
+                                ? "推送中"
+                                : "已关"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -367,7 +378,9 @@ export default function SignalsSection({
                 </tbody>
               </table>
               <div className="note-strip">
-                {"「未投递」= 该档推送开关关着,或事件早于端点登记(不回灌)。"}
+                {
+                  "「未投递」= 该档推送开关关着,或事件早于端点登记(不回灌);影子档的信号一条都不投递。"
+                }
               </div>
             </div>
           )}

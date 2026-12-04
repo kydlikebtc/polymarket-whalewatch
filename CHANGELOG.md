@@ -38,6 +38,52 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — The whale tier by order as a shadow tier, discovery and style side by side (巨鲸合单影子档、发现通道和风格并列读数)
+
+Item P23 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S25). Three readings by
+order beside the per-fill ones, none of which changes a published number: a 26th strategy tier that judges the whale
+tier by order and only keeps a paper record, the splitter and insider discovery channels judged a second time by order,
+and the pool's 重锤 style tag judged a second time by order. The whale tiers and confluence produce the same
+candidates, the evidence table and admission are what they were, and the style tags and `/api/wallet` do not move.
+
+- **Shadow tier 「巨鲸（合单影子）」 (`lib/sourceHeavy.ts`, `lib/shadowStrategy.ts`, seed version 6).** Code
+  `whale_follow_order_shadow`, source `heavy_order`, a ninth detector: the strategy window's whitelist buys (the whale
+  tier's gate: in the pool, not a market maker, the score floor when set) are grouped into orders with the order
+  engine's rule, and the fill at which one order's running total reaches $50,000 opens a $500 paper position, with the
+  order's average price up to that fill as the reference price. `detectHeavyCandidates` is untouched and confluence does not call the new
+  detector. `params.shadow === true` makes a tier a shadow tier: it opens, settles and is scored like any other, but
+  `/api/admin/signals` answers 400 to turning its push on, and every outlet checks again before it sends (the Telegram
+  signal channels and webhooks, Discord, personal notifications, the X weekly), so a row edited by hand to
+  `push_enabled = 1` still sends nothing. It is left out of `/record` (only signals with a sent delivery count), the
+  public `/follow` reading, the `strategies` segment of `/api/signals`, the signal catalog, the docs status table, the
+  subscription choices, the follow-display list and the Discord route picker. The admin views list it with a 「影子档」
+  tag; the strategy table reads 「影子档 · 只做纸面记录」 instead of a push switch, and the push counts leave it out.
+- **Discovery channels by order (`lib/discovery.ts`, table `discovery_order_compare`).** Each firehose round, after
+  the evidence is written, the splitter and insider channels are judged again on the same 6-hour window: by fill as
+  before (both halves equal the existing detectors round by round) and by order (splitter: at least 3 orders each under
+  $10,000 and the same net-buy floor; insider: one order totalling at least $5,000 at an average price of 50–90¢;
+  neither checks wallet age). Every (wallet, channel, market) that passes at least one way is upserted: the flags only
+  rise, the fill and order counts and average sizes follow a strictly newer observation, and rows whose last buy is
+  older than 30 days are pruned in the same transaction. The step has its own try/catch, and nothing in evidence or
+  admission reads the table; a 31-row golden replay captured on the code before this change pins the evidence table.
+- **Style tags by order (`lib/walletFingerprint.ts`, `lib/orders/recordLayers.ts`).** `buildPoolOrderStyles` folds the
+  rows the style table reads (pool wallets, 90 days, large and smart alerts) into orders with the three-layer record's
+  fold (`foldOrders`, now shared through `readFoldedOrders`: engine orders at their recorded total, loose rows cut on
+  the spot and joined to an engine order they touch) and judges 重锤 (a median of $50,000 or more) by order beside the
+  per-fill tag, which stays as it was.
+- **Two cards under `/manage` → 阈值重推 → 合单校准**, read from `/api/admin/discovery-compare` and
+  `/api/admin/style-compare` (admin only, zero upstream, `?download=1` for the JSON): per channel the (wallet, market)
+  pairs passed by fill, by order and both, with the 20 that pass only by fill and split the most; and 重锤 by fill and
+  by order, the wallets judged differently and the wallets whose alerts fold into the fewest orders.
+- **Glossary** gains 「影子档」 (zh and en); `docs/api-access.md` §8.3 lists the shadow code and says it never appears in
+  a response.
+- Tests: the five acceptance items (the whale tiers and confluence give the same candidates, round by round, on a
+  fixed window captured before the change; three $20k buys inside the order gap open only the shadow tier; the shadow tier's push API answers
+  400 and nothing is sent even with push forced on; the style tags and `/api/wallet` unchanged; the evidence golden, and
+  a $30k buy in five fills that passes by fill, fails by order and is listed under 「只有按单笔才过」), every outlet's
+  gate (seven tests fail when the gates are removed), the compare table's sticky flags, stats and pruning, and both
+  cards' readings and endpoints. The registry tests now count 26 tiers.
+
 ### 2026-12-04 — Large trades by size and money flow by order (资金流分档按合单)
 
 Item P22 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S24). The hourly whale-flow

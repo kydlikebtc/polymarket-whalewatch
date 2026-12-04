@@ -204,6 +204,10 @@ type FollowStrategyView = {
     // parseParamsView 恒有值(缺失/脏值 → false),类型可选仅为兼容旧响应,
     // 展示按 === true 判断(方向开关绝不能被脏值悄悄置真)。
     reverse?: boolean;
+    // 拆单聚合 P23:heavy_order 的合单合计门槛,和影子档标记(只有影子档有这个键;
+    // 公开响应里没有影子档,只有带令牌的管理视图会出现)。
+    minOrderUsd?: number;
+    shadow?: true;
     // 第五批(lib/follow.ts FollowStrategyView.params 同步镜像,见本文件顶部
     // 注释「这份镜像是刻意重复」):phase/pool 是档位身份,公开面也保留
     // (D3);其余七个是阈值,showParams=false 时公开响应里整个键都不存在。
@@ -531,6 +535,8 @@ function familyOf(source: string): FamilyKey {
     case "consensus":
       return "consensus";
     case "heavy":
+    // 拆单聚合 P23:巨鲸档按合单的影子档,和巨鲸族画在一起。
+    case "heavy_order":
       return "heavy";
     case "lopsided":
     case "resolved":
@@ -615,6 +621,9 @@ const STRATEGY_EMOJI: Record<string, string> = {
   赛前巨鲸: "🌅",
   滚球巨鲸: "📺",
   技能共识: "🎓",
+  // 拆单聚合 P23:🪢 绳结 = 把同一钱包拆开的几笔系成一张合单(全站未用过;🧩 已是
+  // 「全小单合单」的标记,不复用)。
+  "巨鲸（合单影子）": "🪢",
 };
 // 兜底:未来加新档、来不及补映射时不能让页面报 undefined 或崩掉——退回
 // 空字符串(不显示图标,而不是显示一个可能撞语义的占位符号)。
@@ -1613,6 +1622,9 @@ function StrategyCard({
         {/* 反向对照标记:紧跟名字,先于状态类标签 —— 它是档位的身份属性
             (这一档永远买对面),不是会变的运行状态,故用灰底名称标签。 */}
         {s.params.reverse === true ? <Tag>{t("反向对照")}</Tag> : null}
+        {/* 影子档(拆单聚合 P23):只做纸面记录、不推送。公开读数里没有它,只有带令牌的
+            管理视图看得到这个标签。 */}
+        {s.params.shadow === true ? <Tag>{t("影子档")}</Tag> : null}
         {leading ? <Tag variant="up">{t("本窗口领先")}</Tag> : null}
         {/* 样本不足:读数存在,但 Wilson 区间宽到不该据此下判断 —— 琥珀是
             「需留神的口径」,不是错误。 */}
@@ -3028,6 +3040,7 @@ function StrategyDetailDialog({
           </span>
           <span>{t("{name} · 策略详情", { name: t(s.name) })}</span>
           {s.params.reverse === true ? <Tag>{t("反向对照")}</Tag> : null}
+          {s.params.shadow === true ? <Tag>{t("影子档")}</Tag> : null}
           {/* 与卡片/列表同一套:两态都走琥珀,灰底只留给名称标签。 */}
           {s.decay?.state === "degraded" ? (
             <Tag variant="warn">{t("⚠ 疑似衰变")}</Tag>
@@ -3500,6 +3513,7 @@ function StrategyListRow({
           {/* 与卡片视图同一判定(=== true):反向档在列表里同样一眼可辨,
               正/反成对读战绩是这批档位存在的意义。 */}
           {s.params.reverse === true ? <Tag>{t("反向对照")}</Tag> : null}
+          {s.params.shadow === true ? <Tag>{t("影子档")}</Tag> : null}
           {leading ? <Tag variant="brand">{t("领先")}</Tag> : null}
           {/* 空档行六个战绩列全是「—」,这枚标签就是那六个「—」的成因,
               少了它读者会以为这一档跑了但一分钱没赚。 */}

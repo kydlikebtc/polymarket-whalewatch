@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import { listBusDefs } from "./busDefs";
 import { keyAllows, keyAllowsEvent } from "./apiKeys";
+import { pushableSql } from "./shadowStrategy";
 import { sourceOf } from "./strategyFeed";
 import { strategyCode } from "./strategyCodes";
 
@@ -79,7 +80,7 @@ export function buildSignalCatalog(
     ? (
         db
           .prepare(
-            "SELECT name, params_json FROM follow_strategies WHERE push_enabled = 1",
+            `SELECT name, params_json FROM follow_strategies st WHERE ${pushableSql("st")}`,
           )
           .all() as { name: string; params_json: string | null }[]
       )

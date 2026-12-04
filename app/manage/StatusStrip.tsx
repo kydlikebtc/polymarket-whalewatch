@@ -3,6 +3,7 @@
 import type { AdminSignalOverview } from "../../lib/adminOverview";
 import { StatCard } from "../ui";
 import type { HealthReport } from "./HealthSection";
+import { pushTally } from "./shared";
 
 // 运营总览的运行状态与业务读数，点击卡片进入对应管理模块。
 
@@ -54,8 +55,9 @@ export default function StatusStrip({
   const ops = overview?.ops ?? null;
   const pendingTotal =
     ops?.channels.reduce((s, c) => s + c.pendingEntries, 0) ?? 0;
-  const pushedCount =
-    overview?.strategies.filter((s) => s.pushEnabled).length ?? 0;
+  // 影子档(拆单聚合 P23)不算可推送的档,分子分母都不含它。
+  const tally = pushTally(overview?.strategies ?? []);
+  const pushedCount = tally.pushed;
   const uptimeDays =
     ops?.engineStartedAt != null
       ? Math.max(
@@ -170,7 +172,7 @@ export default function StatusStrip({
             ) : (
               <>
                 {pushedCount}
-                <span className="muted"> / {overview.strategies.length}</span>
+                <span className="muted"> / {tally.total}</span>
               </>
             )
           }

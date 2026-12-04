@@ -10,6 +10,7 @@ import { DISCORD_SERVICES } from "../../../../lib/discordServices";
 import { safeDiscordError, sendDiscordMessage } from "../../../../lib/discordClient";
 import { syncDiscordRoles } from "../../../../lib/discordRoles";
 import { retryDiscordJob } from "../../../../lib/discordDelivery";
+import { shadowSql } from "../../../../lib/shadowStrategy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const Id = z.number().int().positive();
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
     try {
         if (!requireAdmin(req, db))
             return Response.json({ error: "admin required" }, { status: 403 });
-        return Response.json({ status: discordStatus(db), settings: getDiscordSettings(db), targets: listDiscordTargets(db), routes: listDiscordRoutes(db), strategies: db.prepare("SELECT id,name,push_enabled AS pushEnabled FROM follow_strategies ORDER BY id").all(), deliverySummary: db.prepare("SELECT status,COUNT(*) AS count FROM discord_jobs GROUP BY status").all(), engineHealth: evaluateHealth(getHeartbeats(db), Math.floor(Date.now()/1000), getEngineStart(db)), deliveries: db.prepare("SELECT id,kind,target_id AS targetId,event_key AS eventKey,json_extract(event_json,'$.title') AS title,message_id AS messageId,status,attempts,due_at AS dueAt,last_error AS lastError,created_at AS createdAt,delivered_at AS deliveredAt FROM discord_jobs ORDER BY id DESC LIMIT 100").all(), roleSync: db.prepare("SELECT discord_user_id AS discordUserId,desired_tier AS desiredTier,status,last_synced_at AS lastSyncedAt,last_error AS lastError FROM discord_role_sync ORDER BY next_attempt_at LIMIT 100").all(), kinds: DISCORD_KINDS, commands: DISCORD_COMMANDS, services: DISCORD_SERVICES, queries: db.prepare("SELECT command,status,COUNT(*) AS count FROM discord_queries GROUP BY command,status").all() });
+        return Response.json({ status: discordStatus(db), settings: getDiscordSettings(db), targets: listDiscordTargets(db), routes: listDiscordRoutes(db), strategies: db.prepare(`SELECT id,name,push_enabled AS pushEnabled FROM follow_strategies st WHERE ${shadowSql("st")} = 0 ORDER BY id`).all(), deliverySummary: db.prepare("SELECT status,COUNT(*) AS count FROM discord_jobs GROUP BY status").all(), engineHealth: evaluateHealth(getHeartbeats(db), Math.floor(Date.now()/1000), getEngineStart(db)), deliveries: db.prepare("SELECT id,kind,target_id AS targetId,event_key AS eventKey,json_extract(event_json,'$.title') AS title,message_id AS messageId,status,attempts,due_at AS dueAt,last_error AS lastError,created_at AS createdAt,delivered_at AS deliveredAt FROM discord_jobs ORDER BY id DESC LIMIT 100").all(), roleSync: db.prepare("SELECT discord_user_id AS discordUserId,desired_tier AS desiredTier,status,last_synced_at AS lastSyncedAt,last_error AS lastError FROM discord_role_sync ORDER BY next_attempt_at LIMIT 100").all(), kinds: DISCORD_KINDS, commands: DISCORD_COMMANDS, services: DISCORD_SERVICES, queries: db.prepare("SELECT command,status,COUNT(*) AS count FROM discord_queries GROUP BY command,status").all() });
     }
     finally {
         db.close();

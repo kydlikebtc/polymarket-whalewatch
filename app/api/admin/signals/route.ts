@@ -15,6 +15,7 @@ import {
 } from "../../../../lib/busDefs";
 import { WEBHOOK_TYPES } from "../../../../lib/keyScopes";
 import { getOrderEngineConfig } from "../../../../lib/orders/config";
+import { isShadowParams } from "../../../../lib/shadowStrategy";
 import { getXKindSwitches } from "../../../../lib/xSettings";
 import { listTargets, type TgKind } from "../../../../lib/tgTargets";
 import {
@@ -329,6 +330,19 @@ export async function POST(req: Request) {
   }
   const db = openDash();
   try {
+    // 影子档(拆单聚合 P23)只做纸面记录:拒绝打开推送。关推送照常放行 —— 手工改成 1 的库
+    // 要能从这里改回去(各出口在发之前也会再判一次,开关是 1 也不发)。
+    if (body.pushEnabled) {
+      const row = db
+        .prepare("SELECT params_json FROM follow_strategies WHERE id = ?")
+        .get(body.strategyId) as { params_json: string | null } | undefined;
+      if (row && isShadowParams(row.params_json)) {
+        return Response.json(
+          { error: "影子档只做纸面记录,不能打开推送" },
+          { status: 400 },
+        );
+      }
+    }
     const updated = setStrategyPush(db, body.strategyId, body.pushEnabled);
     if (!updated) {
       return Response.json(

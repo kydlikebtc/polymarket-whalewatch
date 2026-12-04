@@ -627,7 +627,14 @@ export function openDb(path = "data.sqlite") {
   // 不变:v5 只 INSERT 这 6 条,既有 19 条一个字段都不动;INSERT 不带
   // push_enabled → 表默认 0(推送关),enabled 默认 1。
   //
-  // 门控条件从 !== "2" 改成 !== "3" 再到 !== "4" 再到 !== "5"(单个 if 块
+  // v6(拆单聚合 P23,2026-12-04,规格见 docs/plans/2026-12-04-split-order-
+  // aggregation-phase3.md):新增影子档「巨鲸（合单影子）」—— heavy_order source(巨鲸档
+  // 按合单的版本,lib/sourceHeavy.ts detectHeavyOrderCandidates),参数带 shadow:true:
+  // 只做纸面记录,不推送、不进 /record 和 /follow 的公开读数(lib/shadowStrategy.ts)。
+  // 红线不变:v6 只 INSERT 这 1 条,既有 25 条一个字段都不动;INSERT 不带 push_enabled
+  // → 表默认 0。
+  //
+  // 门控条件从 !== "2" 改成 !== "3" 再到 !== "4" 再到 !== "5" 再到 !== "6"(单个 if 块
   // 继续整体加宽,与 v1→v2 同一手法),而不是在这个 if 块后面另开一个并列的
   // `if (!== "3")`:
   //   1. 并列写法会有两个问题 —— 语法上 `ins` 是块作用域 const,第二个 if 块
@@ -642,23 +649,26 @@ export function openDb(path = "data.sqlite") {
   //      no-op —— INSERT OR IGNORE + name 的 UNIQUE 约束保证:名字已存在时,
   //      SQLite 连新值都不看就跳过整条 INSERT,既有行(含 params_json)不会
   //      被触碰,更不会被覆盖。这也是下面几条路径都成立的原因:
-  //        - 全新库(marker 不存在):表是空的,25 条(v1 的 2 条 + v2 的
-  //          10 条 + v3 的 1 条 + v4 的 6 条 + v5 的 6 条)全部真实插入。
+  //        - 全新库(marker 不存在):表是空的,26 条(v1 的 2 条 + v2 的
+  //          10 条 + v3 的 1 条 + v4 的 6 条 + v5 的 6 条 + v6 的 1 条)全部
+  //          真实插入。
   //        - 既有 v1 库(marker="1",只有保守/激进):这两条 INSERT 命中
   //          UNIQUE 静默跳过;其余 23 条全部真实插入。
   //        - 既有 v2 库(marker="2",已有 12 条):前 12 条静默跳过,v3+v4+v5
   //          共 13 条真实插入。
   //        - 既有 v3 库(marker="3",已有 13 条):前 13 条静默跳过,v4+v5
   //          共 12 条真实插入。
-  //        - 既有 v4 库(marker="4",已有 19 条):前 19 条静默跳过,只有 v5
-  //          的 6 条真实插入 —— 这是当前生产库会走的路径。
+  //        - 既有 v4 库(marker="4",已有 19 条):前 19 条静默跳过,v5 的 6 条
+  //          和 v6 的 1 条真实插入。
+  //        - 既有 v5 库(marker="5",已有 25 条):前 25 条静默跳过,只有 v6
+  //          的 1 条真实插入 —— 这是当前生产库会走的路径。
   //   同样的 OR IGNORE 语义也覆盖了另一种情况:如果运维手工改过某条策略的
   //   名字、或手工加过同名策略,这里会静默跳过 —— 这是期望行为(不覆盖用户
   //   的手工修改),不是 bug。
   const followVer = db
     .prepare("SELECT value FROM config WHERE key = 'follow_seed_v'")
     .get() as { value: string | null } | undefined;
-  if (followVer?.value !== "5") {
+  if (followVer?.value !== "6") {
     const ins = db.prepare(
       "INSERT OR IGNORE INTO follow_strategies (name, enabled, params_json, created_at) VALUES (?,1,?,?)",
     );
@@ -943,12 +953,24 @@ export function openDb(path = "data.sqlite") {
           sizeUsd: 500,
         },
       ],
+      // v6(拆单聚合 P23):影子档「巨鲸（合单影子）」。门槛照抄「巨鲸」(5 万、$500/信号,
+      // 新鲜度和偏离护栏走默认值),只把「单笔」换成「一张合单的合计」。shadow:true 让它
+      // 只做纸面记录:管理接口拒绝打开推送,各个出口在发之前再判一次。
+      [
+        "巨鲸（合单影子）",
+        {
+          source: "heavy_order",
+          minOrderUsd: 50000,
+          sizeUsd: 500,
+          shadow: true,
+        },
+      ],
     ];
     for (const [name, params] of seeds) {
       ins.run(name, JSON.stringify(params), now);
     }
     db.prepare(
-      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '5')",
+      "INSERT OR REPLACE INTO config (key, value) VALUES ('follow_seed_v', '6')",
     ).run();
   }
   // 聪明钱持仓榜(2026-11-03,lib/smartPositions.ts)。smart_positions 是最新一次
@@ -1221,6 +1243,14 @@ export function openDb(path = "data.sqlite") {
       "INSERT OR IGNORE INTO config (key, value) VALUES ('order_record_since', ?)",
     ).run(String(Math.floor(Date.now() / 1000)));
   }
+  // 发现通道按合单的并列读数(拆单聚合 S25,P23,lib/discovery.ts 的 recordOrderCompare)。一行 =
+  // 一个(钱包、通道、市场)在拆单或内幕通道上按单笔、按合单两种判法各过没过(只升不降),以及
+  // 笔数、张数、平均每笔和平均每张的金额(跟最新的观察走)。只给 /manage「合单校准」的对照卡片
+  // 看:证据表 wallet_candidates 和入池判定都不读它。按最后一笔买入的时间留 30 天,写的时候顺手清。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS discovery_order_compare (address TEXT NOT NULL, channel TEXT NOT NULL, condition_id TEXT NOT NULL, by_fill INTEGER NOT NULL, by_order INTEGER NOT NULL, fills INTEGER NOT NULL, orders INTEGER NOT NULL, avg_fill_usd REAL NOT NULL, avg_order_usd REAL NOT NULL, evidence_ts INTEGER NOT NULL, title TEXT, slug TEXT, outcome TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY (address, channel, condition_id));
+    CREATE INDEX IF NOT EXISTS idx_discovery_order_compare_ts ON discovery_order_compare(evidence_ts);
+  `);
   // 每个初始化器在稳态库上必须只读(建表 IF NOT EXISTS 已存在时不取锁;补种 /
   // 回填先用只读探针确认有活再写)。openDb 每个请求、每个 tick 都跑一遍,而一条
   // 0 行的 INSERT 或 BEGIN IMMEDIATE 照样抢 WAL 写锁,撞上别的写者就等满 5 s

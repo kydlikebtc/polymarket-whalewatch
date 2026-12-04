@@ -2,6 +2,7 @@ import { openDb } from "../../../../lib/db";
 import { readSessionCookie } from "../../../../lib/actor";
 import { verifySession } from "../../../../lib/sessions";
 import { listWatchRules, listNotifications, notificationLimits, notificationDeliveryStatus, NOTIFICATION_KINDS, saveWatchRule, markNotificationRead, removeWatchRule } from "../../../../lib/notifications";
+import { pushableSql } from "../../../../lib/shadowStrategy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
     const user = verifySession(db, readSessionCookie(req), Math.floor(Date.now() / 1000));
     if (!user) return Response.json({ error: "未登录" }, { status: 401 });
     return Response.json({ rules: listWatchRules(db, user.id), notifications: listNotifications(db, user.id), limits: notificationLimits(db, user.id), delivery: notificationDeliveryStatus(db, user.id), kinds: NOTIFICATION_KINDS,
-      strategies: db.prepare("SELECT id,name FROM follow_strategies WHERE enabled=1 AND push_enabled=1 ORDER BY id").all(),
+      strategies: db.prepare(`SELECT id,name FROM follow_strategies st WHERE st.enabled=1 AND ${pushableSql("st")} ORDER BY id`).all(),
     });
   } finally { db.close(); }
 }

@@ -454,6 +454,16 @@ bought early and cheap; category-board specialists). Candidates then face
 (win rate ≥0.55 with ≥10 settled, or ROI ≥0.05 with ≥5 settled, and positive net P&L). A wallet with
 ≥1000 markets traded is classified as a market maker and rejected — its flow is inventory, not an opinion.
 
+Since 2026-12-04 (P23 of the split-order plan, S25) each firehose round, after `recordEvidence`, judges the splitter
+and insider channels a second time on the same window, by order (`compareSplitterByOrder`, `compareInsiderByOrder`,
+grouped with `sessionize()` under the order engine's rule): splitter by order needs at least 3 orders each under
+$10,000 and the same net-buy floor, insider by order one order totalling at least $5,000 at an average price of 50–90¢,
+and neither half checks wallet age. Every (wallet, channel, market) that passes at least one way is upserted into
+`discovery_order_compare` (flags only rise, counts and averages follow a strictly newer observation, rows whose last
+buy is older than 30 days go in the same transaction). The step has its own try/catch and nothing in evidence or
+admission reads the table, so `wallet_candidates` is what it was; `/api/admin/discovery-compare` serves the 发现通道
+card under 合单校准.
+
 `bigWinners.ts` backs the big-winners view on `/discovery` and is deliberately **not** an entrance. It reads
 Data API v2 `/v2/biggest-winners` (the largest single-position wins settled in the last day or week, overall,
 esports or combos) and the same period's profit board through `leaderboard.ts`, and joins each wallet with
@@ -1492,10 +1502,11 @@ off" from "our thresholds drifted".
 `sourceResolved.ts` · `sourceWallet.ts` · `reverse.ts` · `followAnalysis.ts` · `followInsights.ts` ·
 `followCardView.ts` · `exitCounterfactual.ts` · `fees.ts`
 
-The largest subsystem, and the one the README under-describes. 25 seeded strategies open paper positions
-when their detector fires and hold to settlement. `followCandidate.DETECTORS` is a registry mapping a
-strategy's `source` field to one of eight pure detector functions (`consensus`, `heavy`, `lopsided`,
-`resolved`, `lone_wolf`, `early_winner`, `confluence`, `cohort_follow`); adding a signal source is one
+The largest subsystem, and the one the README under-describes. 26 seeded strategies (25 tiers and, since P23 of the
+split-order plan, one shadow tier) open paper positions when their detector fires and hold to settlement.
+`followCandidate.DETECTORS` is a registry mapping a strategy's `source` field to one of nine pure detector functions
+(`consensus`, `heavy`, `lopsided`, `resolved`, `lone_wolf`, `early_winner`, `confluence`, `cohort_follow` and, for
+the shadow tier only, `heavy_order`); adding a signal source is one
 function plus one registry line, with zero changes to the entry/guard/fee/execution code. Six of the 25
 are **reverse controls**: `reverse.ts` flips a candidate to the opposite binary outcome (using
 `MarketMeta.clobTokenIds`) so a negative-EV tier gets a same-signal, buy-the-other-side mirror. That
@@ -1511,6 +1522,20 @@ the daily skill-pool snapshot (`lib/skillPool.ts`, table `skill_pool_daily`: cur
 fee-adjusted, price-calibrated edge survives shrinkage). `confluence` re-runs the other families'
 detectors with frozen reference params instead of reading `strategy_signals`, because signals blocked by
 a tier's own guards never reach that table.
+
+Since 2026-12-04 (P23 of the split-order plan, S25) a 26th row is the shadow tier 「巨鲸（合单影子）」
+(`whale_follow_order_shadow`, seed version 6) with a ninth detector, `heavy_order` (`detectHeavyOrderCandidates` in
+`sourceHeavy.ts`): the window's whitelist buys pass the whale tier's gate, are grouped into orders under the order
+engine's rule (`ctx.orderRule`, read from its config once a cycle) and open at the fill where one order's running total
+reaches `minOrderUsd` ($50,000), with the order's average price up to that fill as the reference price.
+`detectHeavyCandidates` is untouched and confluence's reference families do not include it. `params.shadow === true`
+marks a shadow tier (`shadowStrategy.ts`: `isShadowParams` in code, `shadowSql` and `pushableSql` in queries). It opens,
+settles and is scored like any other tier, but nothing goes out: `/api/admin/signals` answers 400 to turning its push
+on, and every outlet checks again before sending (signal delivery to the Telegram channels and webhooks, Discord
+strategy events, personal notifications, the X weekly), so a row edited by hand to `push_enabled = 1` still sends
+nothing. Public readings drop it (`/record`, which only counts signals with a sent delivery, the public `/follow`
+reading, the strategy feed, the signal catalog, the docs status table, subscription choices), and so do the admin
+follow-display list and the Discord route picker; the admin overview lists it with `shadow: true`.
 
 `fees.ts` is where an early assumption got falsified. "Polymarket has no fees" was true when this project
 started and is not true now — verified live against gamma on the top 100 markets by 24h volume: 72 carry
@@ -1647,6 +1672,11 @@ and the 20 wallets whose two layers' excess differs most, each explainable when 
 order sample with the same result. The dossier block and the `/record` panel read the page endpoints
 `/api/wallet/[address]/record` and `/api/record/alerts` (not in the contract, cached 60 seconds, zero upstream).
 Display only: nothing reaches pushes, the score or the signal bus.
+
+Since P23 the fold itself is `foldOrders`, and `readFoldedOrders` gives it to the style comparison:
+`walletFingerprint.buildPoolOrderStyles` folds the rows `buildPoolStyles` reads (pool wallets, 90 days, large and smart
+alerts) into orders and judges 重锤 (a median of $50,000 or more) by order beside the per-fill tag, which stays as it
+was; `/api/admin/style-compare` serves the 风格标签 card under 合单校准. Read only, zero upstream.
 
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
@@ -1959,7 +1989,7 @@ herd against the shared upstream budget.
 | Loop                | First run | Cadence                                       | Responsibility                                                                                                                                                                                                                                                                                                                                                                 | Heartbeat          |
 | :------------------ | :-------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `alert`             | immediate | `POLL_INTERVAL_MS`, default 4s (min 1s)       | Fetch `/trades` at `min(minUsd, $10k)` (with the order engine on, at most `floorUsd`, $2,000) — 250 rows × up to 4 pages, stopping early once a page contains already-seen rows — run `runAlertCycle`, push, persist; hand the same fills to the order engine (heartbeat `orders`), then send and edit order pushes when they are on (`lib/orders/delivery.ts`; the per-fill rule then pushes nothing). Also carries the day-gated daily leaderboard seed, discovery run, `seen_trades`, `order_fills` and `order_messages` prune, and 🩺 self-check.                                                                                                       | `alert`            |
-| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection, `runFollowCycle` (all 25 strategies open/settle), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
+| `consensus`         | 30s       | 5 min                                         | One 6-hour, $2k-floor deep trade window shared by seven consumers: consensus detection + push, firehose evidence collection (and, since P23, the order comparison in `discovery_order_compare`), `runFollowCycle` (all 26 strategies open/settle, the shadow tier included), `runCohortCycle` (new-wallet cohorts), `runAccumCycle` (split-buy tier crossings, `accum_alerts`), `runFlowBuckets` (hourly whale-flow buckets in `series_flow_1h`, display only) and `runGapStats` (daily fill-gap counts in `order_gap_stats`, calibration only); then `projectBusSignals`.                                                                                         | `consensus`        |
 | `evidence backfill` | 60s       | 6 h                                           | Fill in gamma market context for candidate evidence rows written before the columns existed. A free no-op in steady state; the slow cadence exists only to retry transient gamma failures.                                                                                                                                                                                     | none               |
 | `outcome backfill`  | 90s       | 10 min                                        | Rotate through non-terminal alerts filling 10-minute, 1h and 24h follow-through and settlement, and for buy alerts of the large and smart kinds since 2026-12-03 the 1, 5 and 15-minute prices (one request for the three). Same carrier also settles split-buy tier crossings in `accum_alerts` (at most 200 markets a cycle from cached gamma metadata), runs the exit-counterfactual backfill (≤5 upstream calls per cycle) and the daily SQLite snapshot.                                                                                                                                                                          | `outcome_backfill` |
 | `bot`               | 10s       | 2s gap (20s long-poll)                        | Telegram `getUpdates`; replies to a pasted link/slug/conditionId with a market card. Only starts when Telegram creds are present. Single-consumer per bot token.                                                                                                                                                                                                               | none               |
@@ -2030,7 +2060,7 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   subscriber assets. Losing them means re-issuing to every subscriber and re-authorizing every X account.
 - `config` — user-edited settings plus day-gate markers plus migration version markers; `config_history`
   is the change audit trail that makes "the thresholds were not quietly moved mid-record" checkable.
-- `follow_strategies` — the 25 strategy definitions. Seeds are version-gated and only ever `INSERT`, never
+- `follow_strategies` — the 26 strategy definitions (since P23, one of them the shadow tier). Seeds are version-gated and only ever `INSERT`, never
   `UPDATE`, because each tier's historical record is bound to the exact parameters that produced it.
 - `skill_pool_daily` — one row per (UTC day, wallet) of the skill-pool snapshot; append-only.
 - `smart_positions_daily` — one row per (UTC day, market, side) of the pool's holdings, kept 180 days. Past
@@ -2097,6 +2127,11 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   for a push) and `checked_at` filled by the outcome backfill loop. Kept for good. The settlement itself could be read
   again, but which orders were small-only at the close could not (a later anchor clears `small_only`). Losing it
   empties the 全小单战绩 card and changes no published number.
+- `discovery_order_compare` — the splitter and insider discovery channels judged by fill and by order (S25): one row
+  per (wallet, channel, market) that passed at least one way, with both flags, the fill and order counts and average
+  sizes, kept 30 days by the last buy and pruned by the firehose round that writes it. The window it came from is gone
+  hours later, so a lost row cannot be rebuilt. Calibration only: losing it empties the 发现通道 card under 合单校准
+  and changes no evidence, admission or published number.
 - `storage_ledger`, `storage_ledger_runs` — one measurement per UTC day of each table's rows and bytes, and of the
   file, WAL, backups and disk, kept 90 days. A past size cannot be measured again. Display only: losing them restarts
   the growth figures on the `/manage` health tab, nothing else.
