@@ -86,6 +86,21 @@ describe("验收 1 · 案例 C 的钱包", () => {
     expect(loadWalletOrders(db, upper, DEC03_END).rows).toHaveLength(1);
     db.close();
   });
+
+  // 验收第一轮 F1：加码提醒常发在首发那一张还在成交的时候（事件记的是发出那一刻链上最新的合单，
+  // 也就是根合单）。案例 A：一张 4 笔，首发时看到 $147,933，长到 $259,307 时发了一次加码。
+  it("加码提醒发在首发那一张上：一次出手、加码 1 次，首发那一次标出来", async () => {
+    const db = openDb(":memory:");
+    await runDec03(db, true);
+    const w = loadWalletOrders(db, fakeWallet(5), DEC03_END);
+    // 这个钱包当天还有一张 $55,738 的单笔（另一个市场，没有加码）。
+    const r = w.rows.find((x) => x.title === "Knicks vs. Bucks");
+    if (!r) throw new Error("案例 A 那一行没读到");
+    expect(r).toMatchObject({ orders: 1, fills: 4, adds: 1 });
+    expect(Math.round(r.usd)).toBe(CASE_EXPECTED.A.usd);
+    expect(r.steps.map((s) => [s.role, s.alerted])).toEqual([["root", true]]);
+    db.close();
+  });
 });
 
 // ---------------------------------------------------------------------------

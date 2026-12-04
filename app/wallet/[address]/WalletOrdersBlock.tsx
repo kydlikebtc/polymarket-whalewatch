@@ -15,6 +15,7 @@ import type { TFn } from "../../markets/marketColumns";
 import { orderRuleLabel } from "../../orderRowView";
 import { MarketSlugActions, SideTag, Tag } from "../../ui";
 import {
+  cappedNote,
   moreStepsText,
   processChips,
   resultCell,
@@ -318,7 +319,7 @@ export default function WalletOrdersBlock({
                   borderTop: "1px solid var(--ww-border)",
                 }}
               >
-                {t("只列最近的 {n} 行。", { n: rows.length })}
+                {cappedNote(rows.length, t)}
               </div>
             ) : null}
           </>
@@ -332,7 +333,7 @@ export default function WalletOrdersBlock({
           <div>{orderRuleLabel(rules.gapSec, t)}</div>
           <div>
             {t(
-              "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次；没到这一步的加单只算进出手次数，点开的明细里写「加单」。",
+              "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时就大出一截的也算（明细里写「首发 · 加码」）；没到这一步的加单只算进出手次数，明细里写「加单」。",
             )}
           </div>
           <div>

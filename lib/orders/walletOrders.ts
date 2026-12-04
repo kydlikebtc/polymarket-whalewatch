@@ -51,8 +51,8 @@ export interface WalletOrderStep {
   fills: number;
   vwap: number | null;
   /**
-   * 这条链的加码提醒（`add` 事件）发在这一次出手上：事件记的是发出那一刻链上最新的合单。加码单里
-   * 没带提醒的（累计没大出一截），页面写「加单」。
+   * 这条链的加码提醒（`add` 事件）发在这一次出手上：事件记的是发出那一刻链上最新的非撤退合单，常常
+   * 就是还在成交的首发（累计比首发时大出一截）。加码单里没带提醒的，页面写「加单」。
    */
   alerted: boolean;
 }
@@ -270,7 +270,7 @@ function readChains(
     `SELECT id, role, side, first_ts, last_ts, fills, usd, vwap FROM orders
       WHERE root_id = ? ORDER BY seq, id`,
   );
-  // 加码几次是这条链 add 事件的条数；每条事件记着发出那一刻链上最新的合单。
+  // 加码几次是这条链 add 事件的条数；每条事件记着发出那一刻链上最新的非撤退合单（可能是首发）。
   const addsOf = db.prepare(
     "SELECT order_id FROM order_events WHERE root_id = ? AND kind = 'add'",
   );
@@ -319,7 +319,7 @@ function readChains(
         usd: s.usd,
         fills: s.fills,
         vwap: s.vwap,
-        alerted: s.role === "add" && alertedIds.has(s.id),
+        alerted: s.role !== "exit" && alertedIds.has(s.id),
       }),
     );
     const side = sideOf(c.side);

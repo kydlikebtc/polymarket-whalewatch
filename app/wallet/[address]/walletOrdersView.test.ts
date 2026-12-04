@@ -6,6 +6,7 @@ import type {
   WalletOrders,
 } from "../../../lib/orders/walletOrders";
 import {
+  cappedNote,
   moreStepsText,
   processChips,
   resultCell,
@@ -318,6 +319,22 @@ describe("每一次出手", () => {
     ]);
   });
 
+  // 验收第一轮 F1：加码提醒发在首发那一张上（首发还在成交时累计就大出一截），首发那一次也标出来。
+  it("加码提醒发在首发上：写「首发 · 加码」", () => {
+    const r = {
+      ...chain,
+      steps: [{ ...chain.steps[0], alerted: true }, chain.steps[1]],
+    };
+    expect(stepLines(r, zh, clock).map((s) => s.role)).toEqual([
+      "首发 · 加码",
+      "加单",
+    ]);
+    expect(stepLines(r, en, clock).map((s) => s.role)).toEqual([
+      "Opening · Adding",
+      "Top-up",
+    ]);
+  });
+
   it("没列出来的给个数", () => {
     expect(moreStepsText(0, zh)).toBeNull();
     expect(moreStepsText(1, zh)).toBe("另有 1 次出手");
@@ -429,6 +446,16 @@ describe("验收 3 · 完整记录的起点", () => {
   it("引擎关着：照样说明现切", () => {
     expect(sinceNote(null, zh, date)).toBe(
       "合单引擎现在关着。引擎没记过的大额成交（引擎上线之前、关着或出错的时段）按本站告警现切：只看得到过门槛的成交，只有规模和结算，金额前带「≥」。",
+    );
+  });
+});
+
+// 验收第一轮 F2：列满了只列最近的几行，汇总四个数也只算这些行，提示里说清楚。
+describe("列满了的提示", () => {
+  it("说只列最近的 N 行，汇总也只算这些", () => {
+    expect(cappedNote(100, zh)).toBe("只列最近的 100 行，汇总也只算这些。");
+    expect(cappedNote(100, en)).toBe(
+      "Only the latest 100 rows are listed, and the summary covers only those.",
     );
   });
 });

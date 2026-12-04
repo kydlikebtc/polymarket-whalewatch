@@ -133,7 +133,7 @@ export function resultCell(r: WalletOrderRow, t: TFn): ResultCell {
 }
 
 export interface StepLine {
-  /** 首发、加码（带了加码提醒）、加单（没带）、卖出（撤退单）。 */
+  /** 首发（发过加码提醒的写「首发 · 加码」）、加码（带了加码提醒）、加单（没带）、卖出（撤退单）。 */
   role: string;
   when: string;
   amount: string;
@@ -148,10 +148,13 @@ export function stepLines(
   clock: (sec: number) => string,
 ): StepLine[] {
   return r.steps.map((s) => ({
-    // 加码单带了加码提醒的写「加码」（和过程列「加码 N 次」对得上），没带的写「加单」。
+    // 加码提醒发在哪一次上就标在哪一次（和过程列「加码 N 次」对得上）：首发还在成交时就发了的写
+    // 「首发 · 加码」；加码单没带提醒的写「加单」。
     role:
       s.role === "root"
-        ? t("首发")
+        ? s.alerted
+          ? t("首发 · 加码")
+          : t("首发")
         : s.role === "exit"
           ? t("卖出")
           : s.alerted
@@ -163,6 +166,11 @@ export function stepLines(
     fills: s.fills === 1 ? t("1 笔") : t("{n} 笔", { n: s.fills }),
     avg: priceCents(s.vwap),
   }));
+}
+
+/** 列满了：只列最近的 n 行，汇总四个数也只算这些行。 */
+export function cappedNote(n: number, t: TFn): string {
+  return t("只列最近的 {n} 行，汇总也只算这些。", { n });
 }
 
 /** 没列出来的出手。 */
