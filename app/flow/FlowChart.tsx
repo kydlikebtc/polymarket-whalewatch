@@ -13,6 +13,7 @@ import { usdPlain } from "../markets/marketColumns";
 import { browserDays } from "../oi/oiView";
 import { flowBasisLabel } from "../orderRowView";
 import { Segmented } from "../ui";
+import { flowChartGapText } from "./flowChartText";
 import {
   cumulativeNet,
   dayStartTicks,
@@ -238,11 +239,9 @@ export function FlowChart({
       : null;
   const tzNote =
     unit === "day" && tz ? t("按这台设备的时区（{tz}）分日子。", { tz }) : null;
-  const legend = anyPartial
-    ? t(
-        "绿柱往上是主动买入，红柱往下是主动卖出；浅色的柱子是下限：那一段有小时没读全，或者还没过完。",
-      )
-    : t("绿柱往上是主动买入，红柱往下是主动卖出。");
+  // 说空格和下限的几句:按合单时是「没读全或没按合单分」。
+  const gap = flowChartGapText(byOrder, order?.since ?? null, t);
+  const legend = gap.legend(anyPartial);
 
   const head = (p: FlowChartPeriod): string => {
     const h =
@@ -308,7 +307,7 @@ export function FlowChart({
         }
       >
         {!hasBars ? (
-          <PanelEmpty>{t("这一段本站没有读全的小时。")}</PanelEmpty>
+          <PanelEmpty>{gap.empty}</PanelEmpty>
         ) : (
           <>
             <div className="lag-summary">
@@ -345,9 +344,7 @@ export function FlowChart({
                 </span>
               ) : null}
               {s.read < s.span ? (
-                <span>
-                  {t("有 {m} 个小时没读全，数是下限", { m: s.span - s.read })}
-                </span>
+                <span>{gap.summaryLower(s.span - s.read)}</span>
               ) : null}
             </div>
             <TimePanes
@@ -390,9 +387,7 @@ export function FlowChart({
                           ? byOrder
                             ? t("本站这时候还没按合单分")
                             : t("本站这时候还没开始记录")
-                          : unit === "hour"
-                            ? t("这一小时没读全，不知道")
-                            : t("这一天的小时都没读全，不知道")}
+                          : gap.tipMissing(unit === "hour")}
                       </div>
                     ) : (
                       <>
@@ -421,10 +416,7 @@ export function FlowChart({
                         ) : null}
                         {p.read < p.span ? (
                           <div className="ds-hint">
-                            {t("读全了 {r} / {n} 个小时，数是下限", {
-                              r: p.read,
-                              n: p.span,
-                            })}
+                            {gap.tipLower(p.read, p.span)}
                           </div>
                         ) : null}
                         {p.before > 0 && since != null ? (

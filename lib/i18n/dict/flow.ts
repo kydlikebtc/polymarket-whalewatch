@@ -235,4 +235,15 @@ export const DICT_FLOW: Record<string, string> = {
   本站这时候还没按合单分: "This site was not splitting by order yet",
   "本站 {time} 才开始按合单分":
     "This site started splitting by order at {time}",
+  "这一段没有按合单分过的小时。": "No hour in this span was split by order.",
+  "有 {m} 个小时没读全或没按合单分，数是下限":
+    "Hours not read in full or not split by order: {m}, so this is a lower bound",
+  "这一小时没读全或没按合单分，不知道":
+    "This hour was not read in full or not split by order, so it is unknown",
+  "这一天的小时都没读全或没按合单分，不知道":
+    "No hour of this day was read in full and split by order, so it is unknown",
+  "按合单分了 {r} / {n} 个小时，数是下限":
+    "{r} of {n} hours split by order, so this is a lower bound",
+  "绿柱往上是主动买入，红柱往下是主动卖出；浅色的柱子是下限：那一段有小时没读全或没按合单分，或者还没过完。":
+    "Green bars going up are taker buys, red bars going down are taker sells; a lighter bar is a lower bound: it has hours not read in full or not split by order, or the period is not over yet.",
 };
