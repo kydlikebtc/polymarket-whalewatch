@@ -43,6 +43,17 @@ export interface DiscordEvent {
      * 开的链的合单事件，和改动前一样）。
      */
     routes?: "live" | "delayed";
+    /**
+     * 个人规则的两个事件流（拆单聚合 S22，只在 fillStream 选项下有）：fill 只给按成交的规则（合单推送开着的
+     * 那些轮里逐笔规则记下的大额行），order 只给按合单的规则（合单事件）；没有是两边都给。
+     */
+    stream?: "fill" | "order";
+    /** 逐笔大额事件的那一笔（S22 的最大追价和单注换算用，只在 fillStream 选项下有，不进库）。 */
+    trade?: {
+        side: "BUY" | "SELL" | null;
+        price: number | null;
+        asset: string | null;
+    };
 }
 const str = (v: unknown): string | null => typeof v === "string" && v.length > 0 ? v : null;
 const num = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -67,16 +78,25 @@ function event(db: DB, data: Partial<DiscordEvent> & Pick<DiscordEvent, "eventKe
     if (!out.content)
         out.content = [`**${labels[out.kind]}** · ${clean(title)}`, out.usd == null ? null : `金额 ${money(out.usd)}${out.walletCount == null ? "" : ` · 钱包 ${out.walletCount}`}`, url, SIGNAL_DISCLAIMER].filter(Boolean).join("\n");
     // Preserve the as-of time, canonical link and disclaimer even for a long report.
-    const core = out.content.replaceAll(disclaimer, "").trim();
-    out.content = [core.slice(0, 1400), `事件时间 ${new Date(out.emittedAt * 1000).toISOString()}`, url, disclaimer].filter(Boolean).join("\n");
+    out.content = noticeContent(out.content, out.emittedAt, url, disclaimer);
     if (render) out.discordContent = render({ emittedAt: out.emittedAt, url, publicUrl: discordPublicUrl() });
     return out;
 }
 /**
+ * 通知正文收尾：正文（最多 1,400 字）、事件时间、链接、免责那句。频道事件都这么收尾，个人规则的合单通知
+ * （拆单聚合 S22，lib/orders/personal.ts）也是。
+ */
+export function noticeContent(content: string, emittedAt: number, url: string | null, disclaimer = SIGNAL_DISCLAIMER): string {
+    const core = content.replaceAll(disclaimer, "").trim();
+    return [core.slice(0, 1400), `事件时间 ${new Date(emittedAt * 1000).toISOString()}`, url, disclaimer].filter(Boolean).join("\n");
+}
+/**
  * Shared local projections. Facts honor the time window; today's reports stay eligible until ready.
  * delayedCards：连有延迟的路由的合单卡片一起列（S16，只有 Discord 的投递循环要；站内通知和个人规则不收）。
+ * fillStream：个人规则的两个事件流（S22，只有通知循环要）：合单推送开着的那些轮里逐笔规则记下的大额行也列，
+ * 标成 fill；合单事件标成 order；逐笔大额事件带上那一笔（trade）。别的事件和不带这个选项时一样。
  */
-export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts: { delayedCards?: boolean } = {}): DiscordEvent[] {
+export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts: { delayedCards?: boolean; fillStream?: boolean } = {}): DiscordEvent[] {
     const since = Math.max(Math.floor(sinceSec), nowSec - 7 * 86400);
     if (since > nowSec)
         return [];
@@ -99,7 +119,9 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
     const phases = readGamePhases(db, alerts.map((a, i) => ({ conditionId: str(parsed[i].conditionId), eventSlug: str(parsed[i].eventSlug), ts: a.created_at })));
     for (const [i, a] of alerts.entries()) {
         const p = parsed[i];
-        if ((a.type === "large" || a.type === "smart") && inRanges(pushAlertIds, a.id))
+        // 个人规则按成交的那一路（S22）照收这些行：标成 fill，按合单的规则不收（它们收合单事件）。
+        const pushed = (a.type === "large" || a.type === "smart") && inRanges(pushAlertIds, a.id);
+        if (pushed && !opts.fillStream)
             continue;
         const kind = a.type === "smart" ? "large" : a.type as DiscordKind;
         const size = num(p.size), price = num(p.price);
@@ -115,9 +137,11 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
             ...wallets.slice(0, 3).map(wallet => `钱包 ${clean(wallet)}`),
             wallets.length > 3 ? `另有 ${wallets.length - 3} 个钱包，完整明细见网站。` : null,
         ].filter(Boolean).join("\n");
+        // 个人规则（S22）：哪一路、那一笔的方向成交价和代币（最大追价、单注换算用）。不带 fillStream 时没有。
+        const personal = opts.fillStream && kind === "large" ? { ...(pushed ? { stream: "fill" as const } : {}), trade: { side: p.side === "SELL" ? "SELL" as const : p.side === "BUY" ? "BUY" as const : null, price, asset: str(p.asset) } } : {};
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
-        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content, ...personal }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
     }
     // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
     // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）不收
@@ -132,7 +156,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
     ].join("\n");
     for (const o of listLiveOrderEvents(db, since, nowSec)) {
         const routes = delayedSince > 0 && o.rootFiredAt >= delayedSince ? "live" as const : undefined;
-        add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content: orderContent(o), order: { rootId: o.rootId, eventId: o.id }, ...(routes ? { routes } : {}) }, o.eventSlug));
+        add(event(db, { eventKey: `order:${o.rootId}:${o.kind}:${o.seq}`, kind: "large", emittedAt: o.createdAt, title: o.title ?? "", conditionId: o.conditionId, wallets: [o.wallet], usd: o.usd, walletCount: 1, content: orderContent(o), order: { rootId: o.rootId, eventId: o.id }, ...(routes ? { routes } : {}), ...(opts.fillStream ? { stream: "order" as const } : {}) }, o.eventSlug));
     }
     if (opts.delayedCards && delayedSince > 0) {
         for (const c of listDelayedOrderCards(db, since, nowSec, delayedSince))

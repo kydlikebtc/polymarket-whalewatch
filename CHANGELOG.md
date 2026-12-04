@@ -38,6 +38,52 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Personal rules can match large trades by order (个人规则按合单)
+
+Item P20 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S22). A personal
+monitoring rule gains three optional fields that apply to large trades only: `matchOn` (`fill` or `order`, default
+`fill`), `maxChaseCents` (an integer 1–99) and `stakeUsd` (1–1,000,000). A rule saved before reads as by fill, no chase
+limit, no stake, and receives what it received before, byte for byte, with order pushes off and on. Rolling back drops
+the fields on parse and the rules keep working.
+
+- **Two streams (`listDiscordEvents(…, { fillStream: true })`, `matchWatchRule`).** The notification loop lists both the
+  per-fill large rows, including those inside a push range that the Discord channel leaves to order events (tagged
+  fill), and the order events open, add, exit and flip (tagged order; held ones stay out). A by-fill rule sees fill and
+  untagged rows, a by-order rule order and untagged ones; `minUsd` on an order event is the chain's total at that
+  moment. With order pushes off there are no order events and both kinds of rule get the per-fill events. Correction:
+  since P9 personal rules read the Discord channel's list, so with pushes on an old rule would have got order events
+  instead of fills; pushes have never been on in production and nobody received one. The tags and the trade facts used
+  for matching are stripped before an event is stored.
+- **Full first, short after (`lib/orders/personal.ts`).** The first order notice a user gets on a chain is full: market,
+  side and outcome, running total, average price, entries, fills, span and wallet, plus the current-price line of the
+  order-push quote section when a buy's price was read. Later events on the chain are one line (「加码到 $259,307，4
+  笔」, 「撤退：已卖出 52%」, 「反手到 Suns，买入 $40,000」), judged per user across rules.
+- **Max chase.** Buys only: the ask against the event's average price (the chain's for an order event, the fill price
+  for a per-fill one); dearer by more than `maxChaseCents` at the 0.1¢ display precision drops the match, exactly equal
+  passes. The price comes from this chain's `order_quotes` readings within 60 seconds, else from the loop's own book
+  reader (8 reads a round, 30-second reuse, 1.5-second timeout), read only when a max-chase rule otherwise matches; an
+  unread price still notifies, with 「现价未读到」. A price is kept per event for 10 minutes, so the loop's two-minute
+  overlap neither reads again nor flips a decision.
+- **Stake line.** Buys only, on full and per-fill notices: 「按你的单注 $50 → 若中净赚 $38」 at the read price, else at
+  the average price with 「按其均价」, and 「未计手续费」 when the market's fee terms are unknown. With an inbox delay a
+  per-fill notice keeps its delay and its chase check at enqueue, so its price and stake lines read 「当时现价 …」 and
+  「按当时现价」: the reading is from when the fill came in, not from when the notice shows.
+- **Delayed tiers.** With an inbox delay (free: 30 minutes) a by-order rule gets one notice per chain, key
+  `order:<rootId>`, timed at the first matched event. It stays out of the inbox and delivery until due (a new nullable
+  column `user_notifications.render_due`), is then rendered once as the chain stands (total, average, entries, fills,
+  adds, retreat or close-out, flip, still open or closed, 「截至 …」) and fixed. Max chase is judged then: when every
+  matching rule has one and all are exceeded, the notice and its jobs are deleted. Hourly caps and rule limits are
+  unchanged, and full and short notices both count.
+- **`/me` monitoring and `/docs`.** A rule with large trades shows 按合单 / 按成交 (new rules default to by order), max
+  chase and stake inputs; the rule card gets a two-way switch and the note that order rules match fill by fill until
+  order pushes are switched on. The monitoring section of `/docs` gains a paragraph and a tip (zh and en).
+- Tests: the old-rule scenario recorded on the code before this change (`lib/orders/fixtures/personal-golden.json`:
+  notices, jobs and Telegram messages) and compared byte for byte with pushes off and on; the six acceptance items (case
+  D's $40,515 order is not sent and case A's is; 2¢ passes, 5¢ does not, an unread book notifies; the stake line; the
+  free tier's one notice per chain with the at-due chase check and the hourly cap; with pushes on a by-fill rule gets
+  every fill and a by-order user one full notice per chain); the stream matching matrix; the field bounds; and that the
+  schema check takes no write lock on a database that already has the column.
+
 ### 2026-12-04 — Order events reach the bus, webhooks and the live stream; two order lookups (合单事件)
 
 Item P19 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase2.md`, S21; `docs/api-access.md`

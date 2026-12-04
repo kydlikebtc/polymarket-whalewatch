@@ -347,8 +347,12 @@ export async function orderMessageExtras(
   );
 }
 
-// 只读缓存：market_meta 里这个市场的那一行（形状版本对不上的当没有，不管新旧：只用于展示）。
-function cachedMarketMeta(db: DB, conditionId: string): MarketMeta | undefined {
+// 只读缓存：market_meta 里这个市场的那一行（形状版本对不上的当没有，不管新旧：只用于展示）。个人规则的
+// 单注换算行（S22）也从这里取手续费。
+export function cachedMarketMeta(
+  db: DB,
+  conditionId: string,
+): MarketMeta | undefined {
   try {
     const row = db
       .prepare("SELECT meta_json FROM market_meta WHERE condition_id = ?")

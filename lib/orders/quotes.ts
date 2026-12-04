@@ -138,6 +138,27 @@ const shownTenths = (p: number): number =>
 const tenthsText = (t: number): string =>
   `${t % 10 === 0 ? String(t / 10) : (t / 10).toFixed(1)}¢`;
 
+/**
+ * 现价比均价贵多少，按消息里显示的精度（0.1¢）比，单位是 0.1¢（便宜是负数）。个人规则的最大追价（S22）
+ * 按它判，和读者在价格行里看到的「贵 2¢」对得上。
+ */
+export const dearerTenths = (price: number, vwap: number): number =>
+  shownTenths(price) - shownTenths(vwap);
+
+// 「已跑远」：现价比均价贵（按显示的精度），保留率低于 staleRetention。
+const isStale = (
+  side: "BUY" | "SELL",
+  bestAsk: number | null,
+  vwap: number,
+  retention: number | null,
+  staleRetention: number,
+): boolean =>
+  side === "BUY" &&
+  bestAsk != null &&
+  dearerTenths(bestAsk, vwap) > 0 &&
+  retention != null &&
+  retention < staleRetention - 1e-9;
+
 /** 按一次读数算现价段。fees 是市场的手续费（查不到时「现在跟」那一行写「未计手续费」）。 */
 export function quoteFigures(o: {
   reading: BookReading;
@@ -162,7 +183,6 @@ export function quoteFigures(o: {
   const buy = o.side === "BUY";
   const retention =
     buy && bestAsk != null ? retentionOf(bestAsk, o.vwap) : null;
-  const dearer = bestAsk != null && shownTenths(bestAsk) > shownTenths(o.vwap);
   return {
     ok,
     side: o.side,
@@ -175,8 +195,33 @@ export function quoteFigures(o: {
         ? { shares, filledUsd, ret: buyReturn(taken, o.fees) }
         : null,
     retention,
-    stale:
-      buy && dearer && retention != null && retention < o.staleRetention - 1e-9,
+    stale: isStale(o.side, bestAsk, o.vwap, retention, o.staleRetention),
+  };
+}
+
+/**
+ * 只有卖一价和买一价、没有整个簿时的现价段数字（个人规则的合单通知，S22：价格行只写第 1 行，读数可能来自
+ * order_quotes 里记下的一行）。没有「现在跟 $100」那一行。
+ */
+export function quoteFiguresAt(o: {
+  ask: number | null;
+  bid: number | null;
+  side: "BUY" | "SELL";
+  vwap: number;
+  staleRetention: number;
+}): QuoteFigures {
+  const retention =
+    o.side === "BUY" && o.ask != null ? retentionOf(o.ask, o.vwap) : null;
+  return {
+    ok: true,
+    side: o.side,
+    vwap: o.vwap,
+    bestAsk: o.ask,
+    bestBid: o.bid,
+    ask100: null,
+    follow: null,
+    retention,
+    stale: isStale(o.side, o.ask, o.vwap, retention, o.staleRetention),
   };
 }
 
