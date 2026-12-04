@@ -317,4 +317,49 @@ export const DICT_WALLET: Record<string, string> = {
     "Area is value, colour is unrealized P/L % (green gains, red losses, capped at ±50%); click a tile to open the market card.",
   "只画了市值最大的 {n} 个，其余 {m} 个在下面的表里。":
     "Only the {n} largest are drawn; the other {m} are in the table below.",
+  // 出手记录（拆单聚合 S20，P18）
+  出手记录: "Entries",
+  "出手记录 · 近 {d} 天": "Entries · last {d} days",
+  规模: "Size",
+  过程: "Follow-up",
+  "均价 {p}": "avg {p}",
+  "{n} 次出手 · {f} 笔": "Entries {n} · fills {f}",
+  "{n} 次出手 · 看得到 {f} 笔": "Entries {n} · fills seen {f}",
+  "加码 {n} 次": "Added ×{n}",
+  "反手到 {o}": "Flipped to {o}",
+  失手: "Miss",
+  平局: "Push",
+  "卖出 {usd}": "Sold {usd}",
+  "若中 {v}": "If right {v}",
+  "已实现 {v}": "Realized {v}",
+  首发: "Opening",
+  "另有 1 次出手": "1 more entry",
+  "另有 {n} 次出手": "{n} more entries",
+  "{p}（{n} 张）": "{p} ({n} orders)",
+  "样本不足（{n} 张）": "Small sample ({n} orders)",
+  出手次数: "Entries",
+  合单命中率: "Order hit rate",
+  "并排口径，不进战绩": "Side-by-side measure, not part of the track record",
+  平均每次出手: "Avg per entry",
+  多笔合单占比: "Multi-fill share",
+  "完整记录从 {date} 起，那一刻合单引擎开始记。引擎没记过的大额成交（引擎上线之前、关着或出错的时段）按本站告警现切：只看得到过门槛的成交，只有规模和结算，金额前带「≥」。":
+    "Complete records start {date}, when the order engine began recording. Large fills the engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts: only fills above the threshold are visible, only size and settlement are shown, and amounts carry a ≥.",
+  "合单引擎现在关着。引擎没记过的大额成交（引擎上线之前、关着或出错的时段）按本站告警现切：只看得到过门槛的成交，只有规模和结算，金额前带「≥」。":
+    "The order engine is off right now. Large fills the engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts: only fills above the threshold are visible, only size and settlement are shown, and amounts carry a ≥.",
+  "近 {d} 天没有出手记录": "No entries in the last {d} days",
+  展开每一次出手: "Show each entry",
+  收起每一次出手: "Hide each entry",
+  这条链的每一次出手: "Each entry in this chain",
+  "引擎没记过的合单只有规模和结算，没有加码、撤退、反手的记录。":
+    "Orders the engine never recorded only have size and settlement; there is no record of adds, retreats or flips.",
+  "一行是一条跟进：同一钱包在同一结果、同一方向上的首发，和之后的加码、撤退、反手；点开看每一次出手。":
+    "Each row is one follow chain: the wallet's opening order on one outcome and side, then its adds, retreats and flip; open a row to see each entry.",
+  "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次；没到这一步的加单只算进出手次数，点开的明细里写「加单」。":
+    "Adds are counted by the add-alert rule: one is recorded only when the running total has grown well past the last alert; smaller top-ups count as entries only and show as “Top-up” when a row is opened.",
+  加单: "Top-up",
+  "盈亏都不减手续费。买入没结算写若中净赚：剩下的份额按 $1 兑付，加上卖出拿回的钱，减去买入的累计；结算了写已实现。卖出不知道当初的买入成本，只写卖出金额。":
+    "P&L is before fees. An unsettled buy shows its profit if right: the shares still held paid out at $1, plus what selling brought back, minus the total bought; once settled it shows the realized result. A sell has no known cost basis, so only the amount sold is shown.",
+  "合单命中率：已结算的买入合单里命中的比例，一张合单一个样本，平局不算；少于 {n} 张写样本不足。和本站告警战绩并排看，不进战绩。":
+    "Order hit rate: the share of settled buy orders that won, one sample per order, pushes excluded; under {n} orders it reads small sample. It sits beside this site's alert record and is not part of it.",
+  "只列最近的 {n} 行。": "Only the latest {n} rows are listed.",
 };

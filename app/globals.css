@@ -3062,6 +3062,11 @@ tr:hover .copy-btn,
   color: var(--ww-text);
   text-align: right;
 }
+/* 钱包页「出手记录」点开的每一次出手(拆单聚合 S20):时刻后面多一格首发、加码、卖出。 */
+.order-steps__role {
+  min-width: 56px;
+  color: var(--ww-text);
+}
 /* 成交页:点开的那一行横跨整张表,浅底。 */
 .scan-order-fills > td {
   padding-top: var(--s-2);

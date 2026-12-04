@@ -452,6 +452,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Current-positions table (live value and unrealised P/L), with Polymarket's total value, unfinished combos included, on the Current position card; odds-band histogram, category focus, price-impact verdict, similar wallets, recent trades.",
   "持仓时间线（池内钱包才有）：每小时快照比出的新开、加仓、减仓、清仓，近 30 天；组合单（组合单雷达收录过才有）：押的哪边、各条腿、买卖和结果。":
     "Position timeline (pool wallets only): opens, adds, trims and exits from hourly snapshots over the last 30 days. Combos (only if the combo radar has collected any): the side taken, the legs, buys and sells, and the result.",
+  "出手记录：近 90 天这个钱包的每一次出手，一行是一条跟进，也就是同一结果、同一方向上的首发和之后的加码、撤退、反手（合单引擎记的，影子期也算）。规模写累计金额、均价、出手次数和笔数，点开看每一次出手；结算写未结算、命中或失手，买入没结算写若中净赚，结算了写已实现，卖出只写卖出金额。上面一行汇总出手次数、合单命中率、平均每次出手的金额和多笔合单的占比。":
+    "Entries: every entry this wallet made in the last 90 days. Each row is one follow chain, meaning its opening order on one outcome and side and then its adds, retreats and flip (recorded by the order engine, shadow period included). Size shows the running total, average price, number of entries and fills, and a row opens to show each entry; settlement shows unsettled, hit or miss, with the profit if right for an unsettled buy, the realized result once settled, and only the amount sold for a sell. A line above sums up entries, the order hit rate, the average per entry and the share of multi-fill orders.",
   "底部聪明钱自测判决块（点击加载）。":
     "A click-to-load smart-money self-test verdict block at the bottom.",
   "从任何表格的钱包短地址点入（无独立索引页）；限流或上游故障时自动降级到本地留存数据并倒计时重试。":
@@ -464,6 +466,8 @@ export const DICT_GUIDE: Record<string, string> = {
     '"—" = unjudgeable: a truncated record (only the profit-sorted winner slice was reachable) or an HF market maker (win-rate basis meaningless).',
   "总资产是官方 /v2/value 口径：单一市场的持仓按现价 + 未结束的组合单按成本，不含 PUSD 现金；组合单一块只有雷达收录的（单笔 ≥ $1,000），不是它的全部组合单。两者都只展示，不进评分。":
     "Total value is Polymarket's /v2/value basis: single-market positions at the current price + unfinished combos at cost, PUSD cash not included. The combos block has only what the radar collected (fills of $1,000 or more), not all of the wallet's combos. Both are display only, not part of the score.",
+  "出手记录的盈亏不减手续费。合单命中率是已结算的买入合单里命中的比例，一张合单一个样本，不到 10 张写样本不足；它和告警战绩并排看，不进战绩，也不改评分。加码按加码提醒的规则计次，小额的加单只算进出手次数。合单引擎没记过的大额成交（引擎上线之前、关着或出错的时段）在本站告警上现切，只看得到过门槛的成交，金额前带「≥」，没有加码、撤退的记录；区块顶上写着完整记录从哪天起。":
+    "Entry P&L is before fees. The order hit rate is the share of settled buy orders that won, one sample per order, and reads small sample under 10 orders; it sits beside the alert record, is not part of it and does not change the score. Adds are counted by the add-alert rule, so small top-ups count as entries but not as adds. Large fills the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from this site's alerts: only fills above the threshold are visible, amounts carry a ≥, and there is no record of adds or retreats; the top of the block says from which day the records are complete.",
   "降级横幅出现时你看的是本地缓存快照，不是实时数据——横幅消失前别当最新读。":
     "When the degradation banner shows, you are looking at a local cached snapshot, not live data — don't read it as current until the banner clears.",
 

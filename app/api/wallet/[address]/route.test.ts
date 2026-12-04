@@ -56,6 +56,21 @@ const fetchPortfolioValueMock =
 vi.mock("../../../../lib/portfolioValue", () => ({
   fetchPortfolioValue: (w: string) => fetchPortfolioValueMock(w),
 }));
+// 出手记录(拆单聚合 P18):真读法,boom 打开时抛错,看接口把它降级成 null。
+const walletOrdersBoom = { on: false };
+vi.mock("../../../../lib/orders/walletOrders", async (importOriginal) => {
+  const mod =
+    await importOriginal<
+      typeof import("../../../../lib/orders/walletOrders")
+    >();
+  return {
+    ...mod,
+    loadWalletOrders: (...args: Parameters<typeof mod.loadWalletOrders>) => {
+      if (walletOrdersBoom.on) throw new Error("orders table is gone");
+      return mod.loadWalletOrders(...args);
+    },
+  };
+});
 // 安全网:任何漏网的上游调用(walletStats/walletAge/gamma 的默认 fetcher)
 // 都会撞上这面墙 —— 测试里绝不真打 Polymarket。
 vi.mock("../../../../lib/fetchWithRetry", () => ({
@@ -160,6 +175,17 @@ function seed(address: string, opts: { staleStats?: boolean } = {}) {
 
 type Combos = { combos: number; pendingLegs: number } | null;
 type Timeline = { snapshotAt: number | null; total: number } | null;
+type Orders = {
+  rows: {
+    source: string;
+    side: string;
+    usd: number;
+    orders: number;
+    atLeast: boolean;
+  }[];
+  summary: { orders: number };
+  since: number | null;
+} | null;
 
 beforeAll(() => {
   // 必须是真文件:route 每次自己 openDb,`:memory:` 会让 seed 与被测代码
@@ -251,6 +277,19 @@ describe("正常路径(非公开部署,限流不生效)", () => {
       snapshotAt: NOW - 600,
       total: 1,
     });
+    // 出手记录(拆单聚合 P18):引擎没跑过,台账里那一行大单现切成一张合单,金额是下限。
+    const orders = body.orders as Orders;
+    expect(orders?.since).toBeNull();
+    expect(orders?.rows).toEqual([
+      expect.objectContaining({
+        source: "alerts",
+        side: "BUY",
+        usd: 500,
+        orders: 1,
+        atLeast: true,
+      }),
+    ]);
+    expect(orders?.summary.orders).toBe(1);
   });
 
   it("总资产拿不到:portfolioValue = null,档案照常;失败不缓存,下一次再取", async () => {
@@ -290,6 +329,7 @@ describe("限流降级(公开部署,预算耗尽)", () => {
       expect(body.portfolioValue).toBeNull();
       expect(body.combos as Combos).toMatchObject({ combos: 1 });
       expect(body.timeline as Timeline).toMatchObject({ total: 1 });
+      expect((body.orders as Orders)?.rows).toHaveLength(1);
       // 降级路径没有打过 activity 上游,也没有打 /v2/value。
       expect(fetchRecentTradesMock).not.toHaveBeenCalled();
       expect(fetchPortfolioValueMock).not.toHaveBeenCalled();
@@ -331,5 +371,44 @@ describe("上游故障降级", () => {
     expect(body.profile).toBeNull();
     expect(body.alertHits).toHaveLength(1);
     expect(body.stats?.settledCount).toBe(25);
+  });
+});
+
+describe("出手记录读失败(拆单聚合 P18 验收 5)", () => {
+  it("正常路径:orders = null,档案其余部分照常", async () => {
+    seed(A);
+    walletOrdersBoom.on = true;
+    try {
+      const { res, body } = await get(A);
+      expect(res.status).toBe(200);
+      expect(body.error).toBeUndefined();
+      expect(body.degraded).toBeUndefined();
+      expect(body.orders).toBeNull();
+      expect(body.profile?.tradeCount).toBe(2);
+      expect(body.alertHits).toHaveLength(1);
+      expect(body.combos as Combos).toMatchObject({ combos: 1 });
+      expect(body.timeline as Timeline).toMatchObject({ total: 1 });
+    } finally {
+      walletOrdersBoom.on = false;
+    }
+  });
+
+  it("降级路径:orders = null,本地字段照给", async () => {
+    seed(B, { staleStats: true });
+    process.env.PUBLIC_READONLY = "true";
+    walletOrdersBoom.on = true;
+    try {
+      exhaustBudget();
+      const { res, body } = await get(B);
+      expect(res.status).toBe(200);
+      expect(body.degraded).toBe("rate_limited");
+      expect(body.orders).toBeNull();
+      expect(body.alertHits).toHaveLength(1);
+      expect(body.combos as Combos).toMatchObject({ combos: 1 });
+      expect(body.timeline as Timeline).toMatchObject({ total: 1 });
+    } finally {
+      walletOrdersBoom.on = false;
+      process.env.PUBLIC_READONLY = "false";
+    }
   });
 });
