@@ -21,6 +21,15 @@ import {
 } from "../ui";
 import { useLang } from "../i18n";
 import { GamePhaseTag } from "../GamePhaseTag";
+import { viewEntry, type FeedView } from "../../lib/feedViewRules";
+import { useFeedView } from "../filters/feedViewStore";
+import { OrderFills } from "../OrderFills";
+import {
+  feedViewOptions,
+  orderDurLabel,
+  orderFloorLabel,
+  orderRuleLabel,
+} from "../orderRowView";
 import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
 import { TradeBubbles } from "./TradeBubbles";
@@ -56,6 +65,18 @@ type ScanTrade = {
   // 体育相位(U13):成交在开赛前 / 后;非体育、没缓存开赛时刻的是 null。
   gamePhase?: string | null;
   gameStartTs?: number | null;
+  // 按订单时才有(拆单聚合 S18):这一行是一张合单。usd 是合计、price 是均价、ts 是最后
+  // 一笔的时刻;不止一笔时 txHash 是空串,每一笔的在 items 里。
+  order?: ScanOrder;
+};
+
+type ScanOrder = {
+  key: string;
+  fills: number;
+  firstTs: number;
+  lastTs: number;
+  items: { ts: number; usd: number; price: number; txHash: string }[];
+  more: number;
 };
 
 type ScanStats = {
@@ -74,6 +95,10 @@ type ScanResponse = {
   sinceSec?: number;
   coveredFrom?: number;
   trades: ScanTrade[];
+  // 按订单时才有:视图、合计算到的底线、现切合单用的间隔。
+  view?: "order";
+  floorUsd?: number;
+  orderRule?: { gapSec: number; maxSpanSec: number };
   error?: string;
 };
 
@@ -116,6 +141,12 @@ function fmtClock(sec: number): string {
   return new Date(sec * 1000).toLocaleTimeString("zh-CN", { hour12: false });
 }
 
+const fmtPrice = (p: number): string => p.toFixed(3);
+
+/** 一行的标识:按订单时是合单的,按成交时是成交哈希(没有就是钱包加时刻)。 */
+const rowKey = (t: ScanTrade): string =>
+  t.order?.key ?? (t.txHash || `${t.wallet}-${t.ts}`);
+
 /* ------------------------------------------------------------------ Row */
 
 // One table row, memoized so the lazy age/stats batches (100 / 50 wallets per
@@ -126,127 +157,195 @@ type ScanRowProps = {
   age: number | null | undefined;
   stats: WalletStatsLite | null | undefined;
   smart: SmartInfoLite | null | undefined;
+  /** 这一批是按订单的:多出笔数、时长两列,多笔的合单能点开。 */
+  byOrder: boolean;
+  /** 这一行点开了没有(只有多笔的合单能点开)。 */
+  open: boolean;
+  onToggle: (key: string) => void;
 };
 
-const ScanRow = memo(function ScanRow({ t, age, stats, smart }: ScanRowProps) {
+/** 按订单时表多出两列,点开的那一行横跨全部列。 */
+const ORDER_COLS = 11;
+
+const ScanRow = memo(function ScanRow({
+  t,
+  age,
+  stats,
+  smart,
+  byOrder,
+  open,
+  onToggle,
+}: ScanRowProps) {
   // Prop `t` is the trade, so the translator gets aliased to `tr` here. The
   // memo doesn't block language switches: useLang reads context, and context
   // updates re-render memoized consumers regardless of props.
   const { t: tr } = useLang();
   const whale = t.usd >= 50000;
+  const order = byOrder ? (t.order ?? null) : null;
+  const fillsId = order ? `fills-${order.key}` : undefined;
+  // 只有一笔的合单：笔数淡写、时长空着（「同一秒」读起来像好几笔），窄屏的卡片里这两格不出现
+  // （col-desktop），和按成交时的那一行一样。多笔的合单没有一个交易哈希（每一笔的在展开里），
+  // 卡片里也不留空着的 tx 那一格。
+  const single = !order || order.fills <= 1;
+  const orderCell = single ? "is-right col-desktop" : "is-right";
   return (
-    <tr>
-      <td data-label={tr("时间")}>{fmtClock(t.ts)}</td>
-      {/* 市场名永不截断 —— 换行（.cell-wrap：line-height 1.35 +
+    <>
+      <tr>
+        <td data-label={tr("时间")}>{fmtClock(t.ts)}</td>
+        {/* 市场名永不截断 —— 换行（.cell-wrap：line-height 1.35 +
           overflow-wrap:anywhere），顶对齐。这一格刻意不带 data-label：
           移动端堆叠卡靠「无 label 的格」把它铺满整行当卡头。 */}
-      <td className="cell-wrap" style={{ maxWidth: 420 }}>
-        {t.eventSlug ? (
-          <a
-            href={`https://polymarket.com/event/${t.eventSlug}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t.title}
-          </a>
-        ) : (
-          t.title
-        )}
-        {/* Copy button lives on the (short, single-line) subtitle row so it
+        <td className="cell-wrap" style={{ maxWidth: 420 }}>
+          {t.eventSlug ? (
+            <a
+              href={`https://polymarket.com/event/${t.eventSlug}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.title}
+            </a>
+          ) : (
+            t.title
+          )}
+          {/* Copy button lives on the (short, single-line) subtitle row so it
             can never orphan-wrap under a long title. It copies the MARKET slug
             (the per-market key gamma /markets?slug= takes) — not the event
             slug. */}
-        <div
-          className="kpi-sub"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "var(--s-2)",
-          }}
-        >
-          {/* 结果名走灰底名称标签（Etherscan name tag）—— 灰底不表示状态。
+          <div
+            className="kpi-sub"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "var(--s-2)",
+            }}
+          >
+            {/* 结果名走灰底名称标签（Etherscan name tag）—— 灰底不表示状态。
               .ds-tag 默认 nowrap + 22px 定高；结果名不许截断，所以给超长的
               那几个解开换行（短名视觉零变化：minHeight 仍是 22）。 */}
-          {t.outcome ? (
-            <span
-              className="ds-tag"
-              style={{
-                whiteSpace: "normal",
-                overflowWrap: "anywhere",
-                maxWidth: "100%",
-                height: "auto",
-                minHeight: "var(--h-tag)",
-                lineHeight: 1.35,
-              }}
-            >
-              {t.outcome}
-            </span>
-          ) : null}
-          {/* 「体育·NBA」的合成/去重仍归 catLabelFine 唯一属主；这里只把
+            {t.outcome ? (
+              <span
+                className="ds-tag"
+                style={{
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                  maxWidth: "100%",
+                  height: "auto",
+                  minHeight: "var(--h-tag)",
+                  lineHeight: 1.35,
+                }}
+              >
+                {t.outcome}
+              </span>
+            ) : null}
+            {/* 「体育·NBA」的合成/去重仍归 catLabelFine 唯一属主；这里只把
               合成结果按「·」逐段过字典（段=类别词表单词，词表不含「·」，
               未知标签透传英文原文、缺译回退原样）。 */}
-          {t.category ? (
-            <span>
-              {catLabelFine(t.category, t.subcategory)
-                .split("·")
-                .map((seg) => tr(seg))
-                .join("·")}
-            </span>
-          ) : null}
-          {/* 体育相位紧跟分类:「体育·NBA」后面一枚「赛前 2.5 小时」。 */}
-          <GamePhaseTag phase={t.gamePhase} startTs={t.gameStartTs} ts={t.ts} />
-          <span style={{ display: "inline-flex", alignItems: "center" }}>
-            <MarketSlugActions
-              slug={t.slug}
-              eventSlug={t.eventSlug}
-              conditionId={t.conditionId}
+            {t.category ? (
+              <span>
+                {catLabelFine(t.category, t.subcategory)
+                  .split("·")
+                  .map((seg) => tr(seg))
+                  .join("·")}
+              </span>
+            ) : null}
+            {/* 体育相位紧跟分类:「体育·NBA」后面一枚「赛前 2.5 小时」。 */}
+            <GamePhaseTag
+              phase={t.gamePhase}
+              startTs={t.gameStartTs}
+              ts={t.ts}
             />
-          </span>
-        </div>
-      </td>
-      <td data-label={tr("方向")}>
-        <SideTag side={t.side} />
-      </td>
-      {/* 金额只在巨鲸单上带 🐳 —— 每行都挂一个 💰 等于没挂，emoji 要承担语义 */}
-      <td className="is-right" data-label={tr("金额")}>
-        {whale ? (
+            <span style={{ display: "inline-flex", alignItems: "center" }}>
+              <MarketSlugActions
+                slug={t.slug}
+                eventSlug={t.eventSlug}
+                conditionId={t.conditionId}
+              />
+            </span>
+          </div>
+        </td>
+        <td data-label={tr("方向")}>
+          <SideTag side={t.side} />
+        </td>
+        {/* 金额只在巨鲸单上带 🐳 —— 每行都挂一个 💰 等于没挂，emoji 要承担语义 */}
+        <td className="is-right" data-label={tr("金额")}>
+          {whale ? (
+            <>
+              <Icon s="🐳" />{" "}
+            </>
+          ) : null}
+          ${fmtUsd(t.usd)}
+        </td>
+        <td className="is-right" data-label={tr("价格")}>
+          {fmtPrice(t.price)}
+        </td>
+        {byOrder ? (
           <>
-            <Icon s="🐳" />{" "}
+            <td className={orderCell} data-label={tr("笔数")}>
+              {order && !single ? (
+                <button
+                  type="button"
+                  className="order-toggle"
+                  aria-expanded={open}
+                  aria-controls={open ? fillsId : undefined}
+                  title={open ? tr("收起每一笔") : tr("展开每一笔")}
+                  onClick={() => onToggle(order.key)}
+                >
+                  {tr("{n} 笔", { n: order.fills })}
+                  <span className="ds-btn__caret" aria-hidden />
+                </button>
+              ) : (
+                <span className="muted">{tr("1 笔")}</span>
+              )}
+            </td>
+            <td className={orderCell} data-label={tr("时长")}>
+              {order && !single
+                ? orderDurLabel(order.lastTs - order.firstTs, tr)
+                : ""}
+            </td>
           </>
         ) : null}
-        ${fmtUsd(t.usd)}
-      </td>
-      <td className="is-right" data-label={tr("价格")}>
-        {t.price.toFixed(3)}
-      </td>
-      <td data-label={tr("钱包")}>
-        {/* No explicit title: WalletLink's default is this exact copy, already
+        <td data-label={tr("钱包")}>
+          {/* No explicit title: WalletLink's default is this exact copy, already
             translated via the common dict shard. */}
-        <WalletLink address={t.wallet ?? ""}>
-          {shortWallet(t.wallet)}
-        </WalletLink>
-      </td>
-      <td data-label={tr("地址年龄")}>
-        <AgeBadge ageDays={age} />
-      </td>
-      <td data-label={tr("战绩")}>
-        <WalletStatsBadge stats={stats} smart={smart} />
-      </td>
-      <td data-label="tx">
-        {t.txHash ? (
-          <a
-            href={`https://polygonscan.com/tx/${t.txHash}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            ↗
-          </a>
-        ) : (
-          ""
-        )}
-      </td>
-    </tr>
+          <WalletLink address={t.wallet ?? ""}>
+            {shortWallet(t.wallet)}
+          </WalletLink>
+        </td>
+        <td data-label={tr("地址年龄")}>
+          <AgeBadge ageDays={age} />
+        </td>
+        <td data-label={tr("战绩")}>
+          <WalletStatsBadge stats={stats} smart={smart} />
+        </td>
+        <td data-label="tx" className={t.txHash ? undefined : "col-desktop"}>
+          {t.txHash ? (
+            <a
+              href={`https://polygonscan.com/tx/${t.txHash}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              ↗
+            </a>
+          ) : (
+            ""
+          )}
+        </td>
+      </tr>
+      {order && open ? (
+        <tr className="scan-order-fills">
+          <td colSpan={ORDER_COLS}>
+            <OrderFills
+              id={fillsId}
+              items={order.items}
+              more={order.more}
+              clock={fmtClock}
+              price={fmtPrice}
+            />
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 });
 
@@ -284,6 +383,25 @@ export default function Page() {
   // 「更多筛选」面板(价格区间 / 类型 / 地址年龄)展开与否。默认收起;收起
   // 时生效中的项以标签露出(见下方 filter-chips)。
   const [moreOpen, setMoreOpen] = useState<boolean>(false);
+  // 按成交还是按订单(拆单聚合 S18):全站一份,地址栏的 view 优先,本机记着(和鲸鱼动态
+  // 共用)。认领之前不拉、不回写地址栏。
+  const {
+    ready: viewReady,
+    view: feedView,
+    setView: setFeedView,
+  } = useFeedView();
+  // 点开了的合单(按合单的标识);刷新之后还开着。
+  const [openOrders, setOpenOrders] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleOrder = useCallback((key: string) => {
+    setOpenOrders((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   const activeReq = useRef<number>(0);
 
@@ -317,7 +435,7 @@ export default function Page() {
   // Mirror the filter state back into the URL (replaceState → no history spam)
   // so a tuned view survives refresh and can be shared as a link.
   useEffect(() => {
-    if (!urlReady) return;
+    if (!urlReady || !viewReady) return;
     replaceUrlQuery(
       buildQueryString([
         ["minUsd", minUsd !== DEFAULTS.minUsd ? String(minUsd) : null],
@@ -328,10 +446,13 @@ export default function Page() {
         ["maxAgeDays", maxAgeDays != null ? String(maxAgeDays) : null],
         ["sort", sortKey !== DEFAULTS.sortKey ? sortKey : null],
         ["dir", sortDir !== DEFAULTS.sortDir ? sortDir : null],
+        viewEntry(feedView),
       ]),
     );
   }, [
     urlReady,
+    viewReady,
+    feedView,
     minUsd,
     side,
     hours,
@@ -351,16 +472,20 @@ export default function Page() {
     // 「暂无成交」,读者分不清是没有成交还是没拉到。筛选变了就没有可留的
     // 旧数(那是另一组成交)。留着旧行时 rowCount > 0,一次性自动重试按
     // 原约定不触发(那是「后台刷新失败、表还在」的情形)。
+    // 按订单的响应带 view: "order";按成交的不带。
+    const wantView = feedView === "order" ? ("order" as const) : undefined;
     const failWith = (error: string) =>
       setData((prev) =>
         prev &&
         prev.trades.length > 0 &&
         prev.filters.minUsd === minUsd &&
         prev.filters.side === side &&
-        prev.filters.hours === hours
+        prev.filters.hours === hours &&
+        prev.view === wantView
           ? { ...prev, error }
           : {
               filters: { minUsd, side, hours },
+              view: wantView,
               stats: {
                 count: 0,
                 totalUsd: 0,
@@ -379,6 +504,7 @@ export default function Page() {
         side,
         hours: String(hours),
       });
+      if (wantView) qs.set("view", wantView);
       const res = await fetch(`/api/scan?${qs.toString()}`, {
         cache: "no-store",
       });
@@ -405,14 +531,14 @@ export default function Page() {
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
-  }, [minUsd, side, hours]);
+  }, [minUsd, side, hours, feedView]);
 
   // Refetch whenever a filter changes. The FIRST fetch waits for the URL
   // hydration above so a shared link never fires a throwaway default query.
   useEffect(() => {
-    if (!urlReady) return;
+    if (!urlReady || !viewReady) return;
     load();
-  }, [urlReady, load]);
+  }, [urlReady, viewReady, load]);
 
   // Optional 30s auto-refresh.
   useEffect(() => {
@@ -439,11 +565,12 @@ export default function Page() {
   // Ring when a same-filter refresh brings genuinely new trades (a change of the
   // server filters reseeds the baseline silently). See useNewRecordChime.
   const { soundOn, toggle } = useSoundToggle();
+  // 按订单时一张合单只算一条:长大了不再响。换视图也是换了一个问法,不响。
   useNewRecordChime(
     data
-      ? `${data.filters.minUsd}|${data.filters.side}|${data.filters.hours}`
+      ? `${data.filters.minUsd}|${data.filters.side}|${data.filters.hours}|${data.view ?? "fill"}`
       : null,
-    (data?.trades ?? []).map((t) => t.txHash || `${t.wallet}-${t.ts}`),
+    (data?.trades ?? []).map(rowKey),
     soundOn,
   );
 
@@ -604,6 +731,9 @@ export default function Page() {
   }
 
   const view = tableViewState(data != null, data?.trades.length ?? 0, loading);
+  // 表照着手上这一批画:换了视图、新的一批还没回来时,表和图一起停在上一批的样子。
+  const byOrder = data?.view === "order";
+  const rule = byOrder ? (data?.orderRule ?? null) : null;
 
   return (
     <main className="ds-main">
@@ -621,6 +751,11 @@ export default function Page() {
               <li>
                 {t(
                   "表卡顶上的汇总行只算表里这一批成交：被价格 / 类型 / 地址年龄筛掉的不计入。",
+                )}
+              </li>
+              <li>
+                {t(
+                  "按订单时一行是一张合单：同一钱包、同一结果、同一方向的连续成交，在服务端现切，不落库。合计只算扫描底线以上的成交，最小金额比的是合计。",
                 )}
               </li>
             </ul>
@@ -717,6 +852,16 @@ export default function Page() {
                 label: `${h}h`,
                 value: h,
               }))}
+            />
+          </div>
+          {/* 按订单(拆单聚合 S18):一行一张合单。和首页鲸鱼动态共用一份选择。 */}
+          <div className="filter-row">
+            <span className="filter-row__label">{t("视图")}</span>
+            <Segmented<FeedView>
+              ariaLabel={t("按成交还是按订单")}
+              value={feedView}
+              onChange={setFeedView}
+              options={feedViewOptions(t)}
             />
           </div>
           <button
@@ -915,6 +1060,7 @@ export default function Page() {
           coveredFrom={data.coveredFrom}
           truncated={data.truncated}
           smart={smart}
+          byOrder={byOrder}
         />
       ) : null}
 
@@ -963,7 +1109,9 @@ export default function Page() {
               是同一批成交,不再需要「符合筛选 240 笔」那种副行来圆口径。 */}
           <div className="scan-summary">
             <span className="scan-summary__item">
-              <span className="scan-summary__k">{t("笔数")}</span>
+              <span className="scan-summary__k">
+                {byOrder ? t("合单数") : t("笔数")}
+              </span>
               <span className="scan-summary__v">{fmtUsd(summary.count)}</span>
               {hiddenCount > 0 ? (
                 <span className="muted">
@@ -1015,7 +1163,9 @@ export default function Page() {
             </span>
             {summary.maxTrade ? (
               <span className="scan-summary__item scan-summary__item--grow">
-                <span className="scan-summary__k">{t("最大单")}</span>
+                <span className="scan-summary__k">
+                  {byOrder ? t("最大合单") : t("最大单")}
+                </span>
                 <span className="scan-summary__v">
                   ${fmtUsd(summary.maxTrade.usd)}
                 </span>
@@ -1038,15 +1188,29 @@ export default function Page() {
             {agesStillLoading ? (
               <span className="muted">{t("地址年龄加载中，结果会补全")}</span>
             ) : null}
+            {/* 按订单的口径写在表头:怎么归并(间隔读配置)、合计算到哪个底线。 */}
+            {byOrder ? (
+              <span className="scan-summary__note">
+                {rule ? orderRuleLabel(rule.gapSec, t) : null}
+                {rule && data?.floorUsd != null ? " · " : null}
+                {data?.floorUsd != null
+                  ? orderFloorLabel(data.floorUsd, t)
+                  : null}
+              </span>
+            ) : null}
           </div>
           {displayedTrades.length === 0 ? (
             // 拉到了成交,但「更多筛选」把它们全筛掉了 —— 说清是谁筛掉的,
             // 给一键清除;不画一张只有表头的空表。
             <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
               <div>
-                {t("价格 / 类型 / 地址年龄筛选把这 {n} 笔都筛掉了", {
-                  n: fmtUsd(data?.trades.length ?? 0),
-                })}
+                {byOrder
+                  ? t("价格 / 类型 / 地址年龄筛选把这 {n} 张合单都筛掉了", {
+                      n: fmtUsd(data?.trades.length ?? 0),
+                    })
+                  : t("价格 / 类型 / 地址年龄筛选把这 {n} 笔都筛掉了", {
+                      n: fmtUsd(data?.trades.length ?? 0),
+                    })}
               </div>
               <div style={{ marginTop: "var(--s-2)" }}>
                 <button
@@ -1082,12 +1246,34 @@ export default function Page() {
                   <th
                     className="is-sortable is-right"
                     onClick={() => toggleSort("amount")}
-                    title={t("点击按金额排序")}
+                    title={
+                      byOrder
+                        ? t("合单的合计，点击按合计排序")
+                        : t("点击按金额排序")
+                    }
                   >
                     {t("金额")}
                     {sortArrow("amount")}
                   </th>
-                  <th className="is-right">{t("价格")}</th>
+                  <th
+                    className="is-right"
+                    title={byOrder ? t("金额加权的均价") : undefined}
+                  >
+                    {t("价格")}
+                  </th>
+                  {byOrder ? (
+                    <>
+                      <th
+                        className="is-right"
+                        title={t("这张合单有几笔成交；多笔的点开看每一笔")}
+                      >
+                        {t("笔数")}
+                      </th>
+                      <th className="is-right" title={t("从首笔到末笔")}>
+                        {t("时长")}
+                      </th>
+                    </>
+                  ) : null}
                   <th>{t("钱包")}</th>
                   <th>{t("地址年龄")}</th>
                   <th
@@ -1103,11 +1289,14 @@ export default function Page() {
               <tbody>
                 {visibleTrades.map((t, i) => (
                   <ScanRow
-                    key={`${t.txHash}-${t.wallet}-${i}`}
+                    key={t.order ? t.order.key : `${t.txHash}-${t.wallet}-${i}`}
                     t={t}
                     age={ages[t.wallet?.toLowerCase()]}
                     stats={walletStats[t.wallet?.toLowerCase()]}
                     smart={smart[t.wallet?.toLowerCase()]}
+                    byOrder={byOrder}
+                    open={t.order != null && openOrders.has(t.order.key)}
+                    onToggle={toggleOrder}
                   />
                 ))}
               </tbody>
@@ -1130,9 +1319,13 @@ export default function Page() {
                 {t("显示其余 {n} 行", { n: fmtUsd(hiddenCount) })}
               </button>
               <span>
-                {t("汇总行已包含全部 {n} 笔", {
-                  n: fmtUsd(displayedTrades.length),
-                })}
+                {byOrder
+                  ? t("汇总行已包含全部 {n} 张合单", {
+                      n: fmtUsd(displayedTrades.length),
+                    })
+                  : t("汇总行已包含全部 {n} 笔", {
+                      n: fmtUsd(displayedTrades.length),
+                    })}
               </span>
             </div>
           ) : null}

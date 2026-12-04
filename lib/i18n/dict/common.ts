@@ -121,4 +121,22 @@ export const DICT_COMMON: Record<string, string> = {
   复制嵌入代码: "Copy embed code",
   全屏: "Full screen",
   退出全屏: "Exit full screen",
+
+  // 按成交、按订单(拆单聚合 S18):成交页和首页鲸鱼动作流共用
+  按成交: "By fill",
+  按订单: "By order",
+  按成交还是按订单: "By fill or by order",
+  同一秒: "same second",
+  "{n} 秒": "{n}s",
+  "{m} 分 {s} 秒": "{m} min {s}s",
+  "合单：同一钱包、同一结果、同一方向，相邻成交间隔不超过 {n} 秒":
+    "Orders: same wallet, same outcome, same side, with fills no more than {n}s apart",
+  "合计只含 {usd} 以上的成交": "Totals count only fills of {usd} or more",
+  这张合单的每一笔: "Each fill in this order",
+  "在 Polygonscan 上看这笔成交": "View this fill on Polygonscan",
+  "另有 {n} 笔": "{n} more fills",
+  "另有 1 笔": "1 more fill",
+  "1 笔": "1 fill",
+  展开每一笔: "Show each fill",
+  收起每一笔: "Hide the fills",
 };

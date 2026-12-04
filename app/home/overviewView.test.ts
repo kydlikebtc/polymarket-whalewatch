@@ -461,8 +461,14 @@ describe("鲸鱼动作流", () => {
       cat: "Sports",
       windowSec: 4 * 3600,
       limit: FEED_LIMIT,
+      view: "fill" as const,
     };
     expect(feedMatches(feed, want)).toBe(true);
+    // 按订单(拆单聚合 S18):手上是按成交的那一份,就不能当按订单的用,反过来也一样。
+    expect(feedMatches(feed, { ...want, view: "order" })).toBe(false);
+    const byOrder = { ...feed, view: "order" as const };
+    expect(feedMatches(byOrder, { ...want, view: "order" })).toBe(true);
+    expect(feedMatches(byOrder, want)).toBe(false);
     expect(feedMatches(feed, { ...want, kind: "trade" })).toBe(false);
     expect(feedMatches(feed, { ...want, minUsd: 2000 })).toBe(false);
     expect(feedMatches(feed, { ...want, cat: null })).toBe(false);

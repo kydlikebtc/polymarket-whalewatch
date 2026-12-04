@@ -3004,6 +3004,70 @@ tr:hover .copy-btn,
   overflow-wrap: anywhere;
   line-height: var(--lh-snug);
 }
+/* 按订单时的表头说明(拆单聚合 S18):合单怎么归并、合计算到哪个底线。占汇总行的最后一整行。 */
+.scan-summary__note {
+  flex: 1 1 100%;
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+}
+
+/* 按订单(拆单聚合 S18):「3 笔 ▾」点开、收起一张合单的每一笔。它是表里的一个数,
+   蓝字表示能点,不画成按钮;展开后三角朝上。 */
+.order-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ww-link);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.order-toggle:hover {
+  text-decoration: underline;
+}
+.order-toggle:focus-visible {
+  outline: none;
+  border-radius: var(--r-sm);
+  box-shadow: var(--ring-focus);
+}
+.order-toggle[aria-expanded="true"] .ds-btn__caret {
+  transform: rotate(180deg);
+}
+/* 点开的那张合单的每一笔(app/OrderFills.tsx):时刻、金额、价格一行,等宽数字。 */
+.order-fills {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+  font-variant-numeric: tabular-nums;
+}
+.order-fills__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s-3);
+}
+.order-fills__ts {
+  min-width: 64px;
+  color: var(--ww-text-muted);
+}
+.order-fills__usd {
+  min-width: 76px;
+  color: var(--ww-text);
+  text-align: right;
+}
+/* 成交页:点开的那一行横跨整张表,浅底。 */
+.scan-order-fills > td {
+  padding-top: var(--s-2);
+  padding-bottom: var(--s-3);
+  background: var(--ww-surface-muted);
+}
 @media (max-width: 640px) {
   /* 表卡外框在这一档让给了每行的堆叠卡；汇总行自己补一张卡 */
   .scan-summary {
@@ -5514,6 +5578,24 @@ body:has(.ds-main--wide) {
   white-space: nowrap;
   color: var(--ww-text-muted);
 }
+/* 按订单:多笔的合单多一行「3 笔 · 1 分 10 秒 ▾」,点开是每一笔。 */
+.feed-row__order {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s-1);
+  font-size: var(--t-sm);
+}
+.feed-row__order .order-fills {
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--ww-border);
+}
+/* 按订单的口径标签:子栏下面一行小字。 */
+.feed-rule {
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--ww-border);
+  font-size: var(--t-sm);
+  line-height: var(--lh-snug);
+}
 
 /* 热力图(app/charts/Treemap.tsx):块是绝对定位的链接,位置和大小是组件算好写在行内的。
    底色是涨跌色往卡面色里掺 --heat 那么多(12%–50%,组件给);持平和没有读数的块是灰的
@@ -5869,6 +5951,7 @@ button.heat__group-head:focus-visible {
   }
   .mv-row,
   .feed-row,
+  .feed-rule,
   .cal-row {
     padding-left: var(--s-3);
     padding-right: var(--s-3);

@@ -311,4 +311,10 @@ export const DICT_OVERVIEW: Record<string, string> = {
   "这个品类的 24h 成交，近 7 天每 4 小时一个点（那几个小时里最后一个整点拍下的合计），最后一个点是这一轮的数。只看形状；没拍到的那几个小时断开。":
     "This category's 24-hour volume over the last 7 days, one point every 4 hours (the total captured at the last clock hour in them), with this round's figure as the last point. Only its shape matters; hours that were not captured are gaps.",
   "{cat}近 7 天的 24h 成交走势": "{cat}: 24-hour volume over the last 7 days",
+
+  // 按订单(拆单聚合 S18)
+  "这张合单是在页面上现切的，只看得到过门槛的成交，合计是下限。":
+    "This order was grouped on the page from fills above the alert threshold only, so its total is a lower bound.",
+  "按订单时，大单一行是一张合单：同一钱包、同一结果、同一方向的连续成交。合单引擎记过的，金额是它的合计，含抓取下限以下的小单和点名补读补上的成交，不含挂单成交；引擎没记过的（上线之前、关着或出错的时段）在页面上现切，只看得到过门槛的成交，金额前写「≥」。最小金额比的是合计，一行的时刻是最后一笔成交的时刻。":
+    "In the by-order view each large trade row is one order: consecutive fills by the same wallet on the same outcome and side. For orders the order engine recorded, the amount is its total, including small fills below the fetch floor and fills added by the targeted re-reads, but not maker fills. Orders the engine did not record (before it started, or while it was off or failing) are grouped on the page from fills above the alert threshold only, so their amount is shown with \"≥\". The minimum amount is compared with the total, and a row's time is the time of its last fill.",
 };

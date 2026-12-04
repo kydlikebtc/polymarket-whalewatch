@@ -322,4 +322,24 @@ export const DICT_GLOSSARY: Record<string, string> = {
 
   // 2026-10-30 UI 评审落地:页头动作
   "板块级说明见功能说明书 →": "Section-level explanations live in the feature guide →",
+
+  // 拆单聚合（S18 起）
+  合单: "Order",
+  "同一钱包在同一结果、同一方向上的连续成交并成的一张单：相邻两笔间隔不超过 120 秒，从首笔起最长 10 分钟（两个数运营者可调）。一个大户把一笔大单拆成好几笔吃下去，合单把它们还原成一次出手：金额是合计，价格是金额加权的均价。合单引擎记下的合单含抓取下限以下的小单和点名补读补上的成交，不含挂单成交；引擎没记过的老行在页面上现切，只看得到过门槛的成交，金额前写「≥」。":
+    "Consecutive fills by the same wallet on the same outcome and side, joined into one order: no more than 120 seconds between neighbouring fills and at most 10 minutes from the first fill (the operator can change both). When a whale splits one big order into several fills, the order puts them back together as one move: the amount is the total and the price is the amount-weighted average. Orders recorded by the order engine include small fills below the fetch floor and fills added by targeted re-reads, but not maker fills; older rows the engine never recorded are grouped on the page from fills above the alert threshold only, so their amount is shown with \"≥\".",
+  加码: "Adding",
+  "同一钱包在同一结果、同一方向上接着买，累计比读者上次收到通知时多到一定程度，再提醒一次：累计至少多出 25%，并且跨过下一档（$25K、$50K、$100K、$250K、$500K、$1M，再往上每翻一倍一档），或者翻倍且多出至少 $25K。同一条链两次加码之间至少隔一分钟，被压住的那次之后补发，金额取补发那一刻的累计。":
+    "The same wallet keeps buying the same outcome on the same side, and the running total has grown enough since the reader was last told to send another alert: at least 25% more, and either a new tier crossed ($25K, $50K, $100K, $250K, $500K, $1M, then one tier per doubling) or a doubled total that is at least $25K more. Two add alerts on the same chain are at least a minute apart; one held back by that gap is sent later with the total at that moment.",
+  撤退: "Retreat",
+  "买入之后，同一钱包卖出同一结果的份额。卖出达到买入份额的一半提醒一次撤退，达到九成提醒清仓；清仓之后这一轮跟进结束，同一钱包再买按新的一次出手算。卖出链（一开始就是卖出）不判撤退。":
+    "After buying, the same wallet sells shares of the same outcome. Selling half of the shares bought sends a retreat alert, and selling nine tenths sends a closed-out alert; after that the follow-up ends and a new buy by the same wallet counts as a new move. A chain that started as a sell is never judged for retreats.",
+  反手: "Flip",
+  "同一钱包在一个市场上还在跟进的买入之后，又在这个市场的对立结果上买入：看法反过来了。反手开出一条新的跟进，提醒里写出它此前买了什么、卖出了多少。":
+    "While a wallet's buy in a market is still being followed, it buys the opposite outcome of the same market: it has changed its mind. A flip starts a new follow-up, and the alert says what the wallet bought before and how much of it was sold.",
+  已跑远: "Ran away",
+  "提醒发出时离末笔成交已经超过 60 秒，读到的现价比鲸鱼的均价贵了很多：回报保留率低于 50%（运营者可调）。这时跟进去的赔率比鲸鱼差了一大截。它只是一个标记：提醒照发，合单照常入库，战绩照常算，不会因为跑远了就被筛掉。":
+    "The alert went out more than 60 seconds after the last fill and the current price is far above the whale's average: the return retention is below 50% (the operator can change this). Following now gets much worse odds than the whale did. It is only a flag: the alert is still sent, the order is still recorded and the track record still counts it, so running away never filters anything out.",
+  回报保留率: "Return retention",
+  "现在按卖一价买入，每 1 美元若中的净赚，还剩鲸鱼当时的几成：((1 − 现价) ÷ 现价) ÷ ((1 − 均价) ÷ 均价)。现价等于均价时是 100%，现价越高越低；现价比均价便宜时不写。只用来提醒追价的代价，不参与触发。":
+    "How much of the whale's net win per $1 is left if you buy at the best ask now: ((1 − current price) ÷ current price) ÷ ((1 − average) ÷ average). It is 100% when the current price equals the average and falls as the price rises; it is not shown when the current price is below the average. It only shows the cost of chasing and never triggers anything.",
 };

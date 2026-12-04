@@ -1,5 +1,6 @@
 import { lookupWallets, type PoolStatus } from "./bigWinners";
 import type { DB } from "./db";
+import { DEFAULT_FEED_VIEW, type FeedView } from "./feedViewRules";
 import { MOVE_KINDS, type MoveKind } from "./holdingsRules";
 import { consensusFoldKey } from "./outcomeStats";
 import {
@@ -9,6 +10,13 @@ import {
   type FeedKind,
   type FeedKindFilter,
 } from "./overviewRules";
+import {
+  orderRuleOf,
+  readFeedOrders,
+  type FeedOrderPart,
+  type FeedOrderRow,
+  type OrderRule,
+} from "./orders/feedOrders";
 import { latestComparedAt, tradePriceOf } from "./positionMoves";
 import { FILTER_CAT_OTHER } from "./siteFilterRules";
 import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
@@ -38,6 +46,10 @@ import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
 // 快照里的市场,也就是近 24 小时进过成交前 1,000 的。不在里面的市场说不出是哪个品类,
 // 选了品类就不列;组合单跨好几个市场,没有品类,选了品类也不列。「只看自选」不在这里筛:
 // 自选只存在访客的浏览器里,页面自己从多给的那几百条里挑。
+//
+// 按订单(拆单聚合 S18,P16,view = "order"):大单一行是一张合单,金额是合计、价格是均价,
+// 最小金额比的是合计,时刻是最后一笔成交的时刻;读法在 lib/orders/feedOrders.ts。其余五类
+// 不变。默认的按成交视图(不带 view)和改动之前逐字节相同。
 //
 // 只是展示:这里不写任何表,不进告警、战绩、评分、信号总线和推送。
 // 种类、金额档、时间窗这些常数在 lib/overviewRules.ts(页面也要读)。
@@ -90,6 +102,8 @@ export interface FeedItem {
   cohort: boolean;
   /** 拆单累计:过的是哪一档(美元)。 */
   tierUsd: number | null;
+  /** 按订单时的大单:这张合单的笔数、首末时刻和每一笔;按成交的视图里没有这一项。 */
+  order?: FeedOrderPart;
 }
 
 export interface WhaleFeed {
@@ -110,6 +124,9 @@ export interface WhaleFeed {
   movesAt: number | null;
   /** 持仓快照太旧了(超过 3 小时):这段时间里的持仓变动还没有。 */
   movesStale: boolean;
+  /** 按订单时才有:视图,和现切合单用的间隔、最长时长(口径标签读它)。 */
+  view?: "order";
+  orderRule?: OrderRule;
 }
 
 export interface FeedOptions {
@@ -119,6 +136,8 @@ export interface FeedOptions {
   windowSec?: number;
   /** 只列这个品类的(gamma 的品类名或 "other");null = 全部。 */
   cat?: string | null;
+  /** 大单按成交(默认)还是按订单。 */
+  view?: FeedView;
 }
 
 /**
@@ -146,6 +165,10 @@ function catClause(
 /** 告警表的市场 id 在 payload 里。 */
 const ALERT_CID =
   "(CASE WHEN json_valid(payload) THEN lower(json_extract(payload, '$.conditionId')) END)";
+
+/** 同一个写法，写明是提醒行（a）的载荷：按订单时提醒行和合单表连着查。 */
+const ALERT_CID_A =
+  "(CASE WHEN json_valid(a.payload) THEN lower(json_extract(a.payload, '$.conditionId')) END)";
 
 /** 这个品类在行情快照里有没有市场;没有的话什么都不用读。 */
 function catExists(db: DB, cat: string): boolean {
@@ -259,6 +282,26 @@ function readTrades(
     });
   }
   return out;
+}
+
+/** 按订单时的大单:一行一张合单(lib/orders/feedOrders.ts)。 */
+function orderDrafts(rows: readonly FeedOrderRow[]): Draft[] {
+  return rows.map((r) => ({
+    ...blank,
+    key: r.key,
+    kind: "trade" as const,
+    ts: r.ts,
+    usd: r.usd,
+    wallet: r.wallet,
+    title: r.title,
+    outcome: r.outcome,
+    conditionId: r.conditionId,
+    eventSlug: r.eventSlug,
+    side: r.side,
+    price: unitPrice(r.vwap),
+    smart: r.smart,
+    order: r.order,
+  }));
 }
 
 /** 告警表里的共识和同批新钱包:同一个市场同一边只留最新的一行,再比金额。 */
@@ -507,9 +550,25 @@ export function readWhaleFeed(
     reads && (kind === "all" || kind === k);
   // 每一类各取 limit + 1 条再并:并完的前 limit 条一定是对的,多的那一条用来判断后面还有没有。
   const take = limit + 1;
+  const byOrder = (opts.view ?? DEFAULT_FEED_VIEW) === "order";
+  const rule = byOrder ? orderRuleOf(db) : null;
+  let capped = false;
+  const trades = (): Draft[] => {
+    if (!wants("trade")) return [];
+    if (!rule) return readTrades(db, since, minUsd, take, cat);
+    const r = readFeedOrders(db, {
+      since,
+      minUsd,
+      take,
+      cat: catClause(ALERT_CID_A, cat),
+      rule,
+    });
+    capped = r.capped;
+    return orderDrafts(r.rows);
+  };
 
   const drafts: Draft[] = [
-    ...(wants("trade") ? readTrades(db, since, minUsd, take, cat) : []),
+    ...trades(),
     ...(wants("consensus") ? readGroups(db, since, minUsd, take, cat) : []),
     ...(wants("move") ? readMoves(db, since, minUsd, take, cat) : []),
     // 组合单跨好几个市场,没有品类:选了品类就不列。
@@ -529,7 +588,7 @@ export function readWhaleFeed(
     nowSec,
   );
   const movesAt = latestComparedAt(db);
-  return {
+  const feed: WhaleFeed = {
     nowSec,
     kind,
     minUsd,
@@ -540,8 +599,10 @@ export function readWhaleFeed(
       ...d,
       status: d.wallet ? (locals.get(d.wallet)?.status ?? "none") : null,
     })),
-    more: drafts.length > limit,
+    more: drafts.length > limit || capped,
     movesAt,
     movesStale: movesAt != null && nowSec - movesAt > HOLDINGS_STALE_SEC,
   };
+  // 按成交的视图不加字段:响应和改动之前逐字节相同。
+  return rule ? { ...feed, view: "order", orderRule: rule } : feed;
 }

@@ -1161,4 +1161,14 @@ export const DICT_DOCS: Record<string, string> = {
     "Look at “Combo buys per day” under the stat strip: fills per day on top, money per day below; hover to read a day.",
   "盈亏拆解画成一张瀑布图，一项项加上去看全口径盈亏怎么来的；当前持仓上面有一张方块图，块越大市值越大，绿赚红亏；专攻类别是一根分段条。":
     "The P/L breakdown is drawn as a waterfall, adding item by item to show where the all-in P/L comes from; above current positions is a treemap, bigger tiles for bigger positions, green gains and red losses; focus categories are one segmented bar.",
+
+  // 拆单聚合 P16「按订单」视图
+  "想把拆成好几笔的大单看成一张，在鲸鱼动作流里切到「按订单」：一行一张合单，金额是合计；点「N 笔」看每一笔。":
+    "To see a large trade split into several fills as one, switch the whale feed to “By order”: one row per order, the amount is the total; click “N fills” to see each fill.",
+  "按订单时金额前带「≥」的一行，是本站在页面上现切的合单，只看得到过告警门槛（默认 $10,000）的成交，合计是下限。「按订单」的选择记在网址里和这台设备上，大单流也跟着用。":
+    "By order, a row whose amount starts with “≥” is an order this site grouped on the fly from fills that passed the alert threshold ($10,000 by default), so its total is a lower bound. The “By order” choice is kept in the URL and on this device, and Large trades uses it too.",
+  "想把同一个钱包拆成好几笔的大单看成一张，在「视图」里选「按订单」：一行一张合单，金额是合计、价格是均价，多出「笔数」和「时长」两列；点「N 笔」展开每一笔。":
+    "To see one wallet's large trade split into several fills as one, pick “By order” under “View”: one row per order, the amount is the total and the price the average, with extra “Fills” and “Duration” columns; click “N fills” to expand each fill.",
+  "按订单时合计只算 $10,000 以上的成交（最低金额选得更低时跟着降），表头写着；最低金额比的是合计，所以几笔各不到 $50k、加起来超过的合单也在「$50k」里。":
+    "By order, totals only count fills of $10,000 or more (lower when you pick a lower minimum), as the header says; the minimum is compared with the total, so an order of several fills each under $50k that add up to more is in “$50k”.",
 };

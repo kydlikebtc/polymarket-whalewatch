@@ -176,4 +176,28 @@ export const DICT_HOME: Record<string, string> = {
     "Hover, tap or use the arrow keys to read a fill's time, outcome, price, size and wallet. Click a bubble (tap twice on a phone) to open its market card in a new tab.",
   "大单气泡带：近 {h} 小时 {n} 笔，横轴是成交时间，纵轴是单笔金额（对数），面积和金额成正比。用左右方向键逐笔查看，回车在新标签页打开市场卡。":
     "Large-trade bubbles: {n} fills in the last {h} hours, time across, fill size up (log scale), area proportional to size. Use the left and right arrow keys to step through the fills; Enter opens the market card in a new tab.",
+
+  // 按订单(拆单聚合 S18)
+  "按订单时一行是一张合单：同一钱包、同一结果、同一方向的连续成交，在服务端现切，不落库。合计只算扫描底线以上的成交，最小金额比的是合计。":
+    "In the by-order view each row is one order: consecutive fills by the same wallet on the same outcome and side, grouped on the server for each request and never stored. Totals count only fills at or above the scan floor, and the minimum amount is compared with the total.",
+  合单数: "Orders",
+  最大合单: "Largest order",
+  "价格 / 类型 / 地址年龄筛选把这 {n} 张合单都筛掉了":
+    "The price / type / wallet-age filters removed all {n} orders",
+  "合单的合计，点击按合计排序": "The order's total; click to sort by total",
+  金额加权的均价: "Amount-weighted average price",
+  "这张合单有几笔成交；多笔的点开看每一笔":
+    "How many fills this order has; open a multi-fill order to see each fill",
+  从首笔到末笔: "From the first fill to the last",
+  "汇总行已包含全部 {n} 张合单": "The summary row already includes all {n} orders",
+  "合单合计（对数）": "Order total (log scale)",
+  "泡泡太密：只画了合计最大的 {n} 张合单（≥ {usd}），其余 {m} 张只在下面的表里。":
+    "Too dense to draw them all: only the {n} largest orders (≥ {usd}) are drawn; the other {m} are only in the table below.",
+  "按订单时一个泡泡是一张合单：横轴是它最后一笔成交的时间，纵轴和面积是合计，价格是均价，提示里多一行笔数和时长。":
+    "In the by-order view a bubble is one order: placed at the time of its last fill, with its total as the height and area and its average as the price. The tooltip adds the fill count and duration.",
+  "近 {h} 小时 · 合计 ≥ {usd}": "Last {h}h · order totals ≥ {usd}",
+  "一个泡泡一张合单 · 面积和合计成正比 · 点泡泡打开市场卡":
+    "One bubble per order · area is proportional to the total · click a bubble to open the market card",
+  "大单气泡带：近 {h} 小时 {n} 张合单，横轴是最后一笔的成交时间，纵轴是合计（对数），面积和合计成正比。用左右方向键逐张查看，回车在新标签页打开市场卡。":
+    "Large-trade bubbles: {n} orders in the last {h} hours, time of the last fill across, order total up (log scale), area proportional to the total. Use the left and right arrow keys to step through the orders; Enter opens the market card in a new tab.",
 };

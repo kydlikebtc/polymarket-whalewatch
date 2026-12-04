@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FeedView } from "../../lib/feedViewRules";
 import {
   FEED_KIND_FILTERS,
   FEED_LIMIT,
@@ -19,7 +20,19 @@ import { count, priceCents, signedUsdShort, usdShort } from "../format";
 import { kindName } from "../holdings/moveCells";
 import { useLang } from "../i18n";
 import { agoText, type TFn } from "../markets/marketColumns";
-import { InlineLoadError, SoundToggle, Tag, WalletLink } from "../ui";
+import { OrderFills } from "../OrderFills";
+import {
+  feedViewOptions,
+  orderDurLabel,
+  orderRuleLabel,
+} from "../orderRowView";
+import {
+  InlineLoadError,
+  Segmented,
+  SoundToggle,
+  Tag,
+  WalletLink,
+} from "../ui";
 import { useNewRecordChime } from "../useNewRecordChime";
 import { useSoundToggle } from "../useSound";
 import {
@@ -44,6 +57,10 @@ import { Panel, PanelEmpty } from "./Panel";
 // 最小金额(金额不小于它)、只看自选。前三样是接口的参数;自选只存在访客的浏览器里,
 // 所以「只看自选」时多要一些(wide=1),在这里自己挑,市场 id 不上传。
 // 种类是这一栏自己的筛选,不写进地址栏。
+//
+// 按成交、按订单(拆单聚合 S18):按订单时大单一行是一张合单,金额是合计(现切的写「≥」),
+// 多笔的能点开看每一笔。选择和成交页共用一份(app/filters/feedViewStore.ts),由所在的页面
+// 认领、写进地址栏,这里只管显示和切换。
 
 const REFRESH_MS = 30_000;
 
@@ -139,13 +156,22 @@ function Who({ item, t }: { item: FeedItem; t: TFn }) {
 function FeedRow({
   item,
   nowSec,
+  locale,
+  open,
+  onToggle,
   t,
 }: {
   item: FeedItem;
   nowSec: number;
+  locale: string;
+  /** 按订单时:这张合单点开了没有。 */
+  open: boolean;
+  onToggle: (key: string) => void;
   t: TFn;
 }) {
   const action = feedAction(item);
+  const order = item.order ?? null;
+  const fillsId = order ? `feed-fills-${item.key}` : undefined;
   const tone = feedTone(action);
   const href = feedHref(item);
   const title = item.title || t("未知市场");
@@ -169,9 +195,20 @@ function FeedRow({
         <span className="feed-row__who">
           <Who item={item} t={t} />
         </span>
-        <span className="feed-row__usd">
+        <span
+          className="feed-row__usd"
+          title={
+            order?.atLeast
+              ? t(
+                  "这张合单是在页面上现切的，只看得到过门槛的成交，合计是下限。",
+                )
+              : undefined
+          }
+        >
           {item.kind === "win" ? (
             <span className="up">{signedUsdShort(item.usd)}</span>
+          ) : order?.atLeast ? (
+            `≥${usdShort(item.usd)}`
           ) : (
             usdShort(item.usd)
           )}
@@ -204,6 +241,35 @@ function FeedRow({
       <div className="feed-row__when" title={whenTip}>
         {agoText(item.ts, nowSec, t)}
       </div>
+      {order && order.fills > 1 ? (
+        <div className="feed-row__order">
+          <button
+            type="button"
+            className="order-toggle"
+            aria-expanded={open}
+            aria-controls={open ? fillsId : undefined}
+            title={open ? t("收起每一笔") : t("展开每一笔")}
+            onClick={() => onToggle(item.key)}
+          >
+            {t("{n} 笔", { n: order.fills })} ·{" "}
+            {orderDurLabel(order.lastTs - order.firstTs, t)}
+            <span className="ds-btn__caret" aria-hidden />
+          </button>
+          {open ? (
+            <OrderFills
+              id={fillsId}
+              items={order.items}
+              more={order.more}
+              clock={(sec) =>
+                new Date(sec * 1000).toLocaleTimeString(locale, {
+                  hour12: false,
+                })
+              }
+              price={priceCents}
+            />
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -211,14 +277,19 @@ function FeedRow({
 export function WhaleFeedPanel({
   filter,
   ready,
+  view,
+  onView,
   watch,
   locale,
   scope,
 }: {
   /** 全局筛选。在品类页上,品类是那一页的,「只看自选」是关着的。 */
   filter: SiteFilter;
-  /** 筛选认领过没有;之前不拉(否则先按默认值白拉一次)。 */
+  /** 筛选和视图都认领过没有;之前不拉(否则先按默认值白拉一次)。 */
   ready: boolean;
+  /** 大单按成交还是按订单(所在的页面认领、写进地址栏)。 */
+  view: FeedView;
+  onView: (v: FeedView) => void;
   /** 访客的自选市场。 */
   watch: ReadonlySet<string>;
   locale: string;
@@ -230,6 +301,18 @@ export function WhaleFeedPanel({
   const [feed, setFeed] = useState<WhaleFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { soundOn, toggle } = useSoundToggle();
+  // 点开了的合单;刷新之后还开着。
+  const [openOrders, setOpenOrders] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleOrder = useCallback((key: string) => {
+    setOpenOrders((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
   // 换了筛选之后,晚到的上一组筛选的响应不要盖掉新的。
   const seq = useRef(0);
 
@@ -241,13 +324,15 @@ export function WhaleFeedPanel({
       cat,
       windowSec: FILTER_WINDOW_HOURS[win] * 3600,
       limit: watchOnly ? FEED_WIDE_LIMIT : FEED_LIMIT,
+      view,
     }),
-    [kind, min, cat, win, watchOnly],
+    [kind, min, cat, win, watchOnly, view],
   );
   const url =
     `/api/whale-feed?kind=${kind}&minUsd=${min}&win=${win}` +
     (cat == null ? "" : `&cat=${encodeURIComponent(cat)}`) +
-    (watchOnly ? "&wide=1" : "");
+    (watchOnly ? "&wide=1" : "") +
+    (view === "order" ? "&view=order" : "");
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
@@ -286,10 +371,10 @@ export function WhaleFeedPanel({
     [current, feed, watchOnly, watch],
   );
   // 同一组筛选里来了没见过的才响;换筛选不响(那是换了一个问法,不是来了新的)。加了或
-  // 去了一个自选也算换了问法。
+  // 去了一个自选也算换了问法,换视图也是。按订单时一张合单一个键,长大了不再响。
   useNewRecordChime(
     current
-      ? `${kind}:${min}:${win}:${cat ?? ""}:${watchOnly ? watch.size : "-"}`
+      ? `${kind}:${min}:${win}:${cat ?? ""}:${watchOnly ? watch.size : "-"}:${view}`
       : null,
     items.map((i) => i.key),
     soundOn,
@@ -373,6 +458,11 @@ export function WhaleFeedPanel({
               : t("持仓变动每小时比一次；清仓要等下一次确认了才列。")}
           </p>
           <p>{t("点每一条前面的标签，去那一页看这一类的全部记录。")}</p>
+          <p>
+            {t(
+              "按订单时，大单一行是一张合单：同一钱包、同一结果、同一方向的连续成交。合单引擎记过的，金额是它的合计，含抓取下限以下的小单和点名补读补上的成交，不含挂单成交；引擎没记过的（上线之前、关着或出错的时段）在页面上现切，只看得到过门槛的成交，金额前写「≥」。最小金额比的是合计，一行的时刻是最后一笔成交的时刻。",
+            )}
+          </p>
         </>
       }
       note={
@@ -408,10 +498,22 @@ export function WhaleFeedPanel({
             ))}
           </select>
         </label>
+        <Segmented<FeedView>
+          ariaLabel={t("按成交还是按订单")}
+          value={view}
+          onChange={onView}
+          options={feedViewOptions(t)}
+        />
         <span className="ov-subbar__end muted">
           {t("近 {win} · ≥ {usd}", { win: winName[win], usd: usdShort(min) })}
         </span>
       </div>
+      {/* 按订单的口径标签:间隔读合单引擎的配置(接口带回来的)。 */}
+      {current && feed.orderRule ? (
+        <div className="feed-rule muted">
+          {orderRuleLabel(feed.orderRule.gapSec, t)}
+        </div>
+      ) : null}
       {error ? (
         <InlineLoadError error={error} onRetry={() => void load()} />
       ) : null}
@@ -441,7 +543,15 @@ export function WhaleFeedPanel({
       ) : (
         <ul className="feed-list" aria-label={t("鲸鱼动作流")}>
           {items.map((i) => (
-            <FeedRow key={i.key} item={i} nowSec={nowSec} t={t} />
+            <FeedRow
+              key={i.key}
+              item={i}
+              nowSec={nowSec}
+              locale={locale}
+              open={openOrders.has(i.key)}
+              onToggle={toggleOrder}
+              t={t}
+            />
           ))}
         </ul>
       )}

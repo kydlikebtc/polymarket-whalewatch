@@ -8,6 +8,7 @@ import { count, usdShort } from "../format";
 import { Panel } from "../home/Panel";
 import { useLang } from "../i18n";
 import type { SmartInfoLite } from "../ui";
+import { orderDurLabel } from "../orderRowView";
 import { useElementWidth } from "../useElementWidth";
 import {
   amountAxis,
@@ -27,6 +28,9 @@ import {
 // 悬停、点按、方向键看一笔:时间、方向、结果、价格、金额、市场、钱包(已经知道是聪明钱的
 // 写上)。点一下泡泡(手机上第二下)在新标签页打开它的市场卡,和表里的 🎯 一样不离开这一页
 // (正在盯盘的人丢了这张表的状态,比多一个标签页亏)。
+//
+// 按订单时(拆单聚合 S18)一个泡泡是一张合单:横轴是它最后一笔的时间,纵轴和面积是合计,
+// 价格是均价,提示里多一行笔数和时长。取数和截断照旧(按合计挑最大的)。
 
 export interface BubbleRow {
   title: string;
@@ -37,6 +41,8 @@ export interface BubbleRow {
   wallet: string;
   conditionId: string;
   ts: number;
+  /** 按订单时:这张合单的笔数和首末时刻。 */
+  order?: { fills: number; firstTs: number; lastTs: number };
 }
 
 /** 泡泡的最大半径(窄屏上 ScatterChart 再缩到四分之三)。 */
@@ -56,6 +62,7 @@ export function TradeBubbles({
   coveredFrom,
   truncated,
   smart,
+  byOrder = false,
 }: {
   /** 表里这一批(全部筛选之后)。 */
   trades: readonly BubbleRow[];
@@ -68,6 +75,8 @@ export function TradeBubbles({
   truncated: boolean;
   /** 已经查到的聪明钱(钱包小写 → 信息);查不到、还没查的不在里面。 */
   smart: Record<string, SmartInfoLite | null>;
+  /** 这一批是按订单的:一个泡泡一张合单。 */
+  byOrder?: boolean;
 }) {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
@@ -127,7 +136,7 @@ export function TradeBubbles({
     max: yAxis.max,
     ticks: yAxis.ticks,
     fmt: usdShort,
-    title: t("单笔金额（对数）"),
+    title: byOrder ? t("合单合计（对数）") : t("单笔金额（对数）"),
   };
 
   const legend: LegendItem[] = [];
@@ -140,15 +149,21 @@ export function TradeBubbles({
 
   const notes: string[] = [];
   if (pick.hidden > 0 && pick.cutoff != null) {
+    const v = {
+      n: count(drawn.length),
+      usd: usdShort(pick.cutoff),
+      m: count(pick.hidden),
+    };
     notes.push(
-      t(
-        "泡泡太密：只画了金额最大的 {n} 笔（≥ {usd}），其余 {m} 笔只在下面的表里。",
-        {
-          n: count(drawn.length),
-          usd: usdShort(pick.cutoff),
-          m: count(pick.hidden),
-        },
-      ),
+      byOrder
+        ? t(
+            "泡泡太密：只画了合计最大的 {n} 张合单（≥ {usd}），其余 {m} 张只在下面的表里。",
+            v,
+          )
+        : t(
+            "泡泡太密：只画了金额最大的 {n} 笔（≥ {usd}），其余 {m} 笔只在下面的表里。",
+            v,
+          ),
     );
   }
   if (win.coveredFrom != null) {
@@ -188,6 +203,11 @@ export function TradeBubbles({
           "悬停、点按或用方向键看一笔的时间、结果、价格、金额和钱包；点一下泡泡（手机上点两下）在新标签页打开它的市场卡。",
         )}
       </p>
+      <p>
+        {t(
+          "按订单时一个泡泡是一张合单：横轴是它最后一笔成交的时间，纵轴和面积是合计，价格是均价，提示里多一行笔数和时长。",
+        )}
+      </p>
     </>
   );
 
@@ -199,10 +219,15 @@ export function TradeBubbles({
       caveat={caveat}
       tools={
         <span className="scan-bubbles__scope">
-          {t("近 {h} 小时 · 单笔 ≥ {usd}", {
-            h: hours,
-            usd: usdShort(minUsd),
-          })}
+          {byOrder
+            ? t("近 {h} 小时 · 合计 ≥ {usd}", {
+                h: hours,
+                usd: usdShort(minUsd),
+              })
+            : t("近 {h} 小时 · 单笔 ≥ {usd}", {
+                h: hours,
+                usd: usdShort(minUsd),
+              })}
         </span>
       }
       note={
@@ -218,7 +243,11 @@ export function TradeBubbles({
       <div ref={box}>
         <ChartLegend
           items={legend}
-          note={t("面积和金额成正比 · 点泡泡打开市场卡")}
+          note={
+            byOrder
+              ? t("一个泡泡一张合单 · 面积和合计成正比 · 点泡泡打开市场卡")
+              : t("面积和金额成正比 · 点泡泡打开市场卡")
+          }
         />
         <ScatterChart
           points={points}
@@ -233,10 +262,17 @@ export function TradeBubbles({
               ? { x0: win.from, x1: win.coveredFrom, label: t("没读全") }
               : undefined
           }
-          ariaLabel={t(
-            "大单气泡带：近 {h} 小时 {n} 笔，横轴是成交时间，纵轴是单笔金额（对数），面积和金额成正比。用左右方向键逐笔查看，回车在新标签页打开市场卡。",
-            { h: hours, n: count(drawn.length) },
-          )}
+          ariaLabel={
+            byOrder
+              ? t(
+                  "大单气泡带：近 {h} 小时 {n} 张合单，横轴是最后一笔的成交时间，纵轴是合计（对数），面积和合计成正比。用左右方向键逐张查看，回车在新标签页打开市场卡。",
+                  { h: hours, n: count(drawn.length) },
+                )
+              : t(
+                  "大单气泡带：近 {h} 小时 {n} 笔，横轴是成交时间，纵轴是单笔金额（对数），面积和金额成正比。用左右方向键逐笔查看，回车在新标签页打开市场卡。",
+                  { h: hours, n: count(drawn.length) },
+                )
+          }
           tip={(i) => {
             const r = drawn[i];
             if (!r) return null;
@@ -252,9 +288,24 @@ export function TradeBubbles({
                 </div>
                 <div className="scan-bubbles__market">{r.title}</div>
                 <div className="tp-tip__row">
-                  {t("金额")}
+                  {r.order ? t("合计") : t("金额")}
                   <b>${Math.round(r.usd).toLocaleString("en-US")}</b>
                 </div>
+                {r.order ? (
+                  <div className="tp-tip__row">
+                    {t("笔数")}
+                    <b>
+                      {r.order.fills > 1 ? (
+                        <>
+                          {t("{n} 笔", { n: r.order.fills })} ·{" "}
+                          {orderDurLabel(r.order.lastTs - r.order.firstTs, t)}
+                        </>
+                      ) : (
+                        t("1 笔")
+                      )}
+                    </b>
+                  </div>
+                ) : null}
                 <div className="tp-tip__row">
                   {t("钱包")}
                   <b>
