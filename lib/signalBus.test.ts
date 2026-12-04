@@ -5,6 +5,8 @@ import {
   ORDER_EVENTS_END,
   ORDER_EVENTS_T,
   ORDER_EVENTS_WALLET,
+  ORDER_REWRITE_END,
+  ORDER_REWRITE_FEED,
   runOrderEvents,
 } from "./orders/fixtures/orderEvents";
 import {
@@ -679,5 +681,49 @@ describe("bus[] 的合单事件(order)", () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect(r.emittedAt).toBeLessThanOrEqual(cut);
     expect(rows.map((r) => r.dedupKey)).not.toContain("order:4:flip:0");
+  });
+
+  // 推送开着时还没推出去的加码会原地换成新的累计(lib/orders/follow.ts,§25 的例外)。投影每 5 分钟
+  // 一次,读到的是投影那一刻的样子;投影过之后再换,那一行不跟着变。实时流几秒内就读,所以两边可能
+  // 各是一份。
+  it("原地换掉的加码:投影读投影那一刻的样子,投影过之后再换不跟着变", async () => {
+    const ADD = "order:1:add:0";
+    const run = async (projectAt: number | null) => {
+      const db = openDb(":memory:");
+      createBusDef(db, {
+        sourceType: "order",
+        label: "默认",
+        threshold: 10_000,
+      });
+      let done = false;
+      await runOrderEvents(db, {
+        live: true,
+        feed: ORDER_REWRITE_FEED,
+        until: ORDER_REWRITE_END,
+        onRound: (now) => {
+          if (!done && projectAt != null && now >= projectAt) {
+            projectBusSignals(db, now);
+            done = true;
+          }
+        },
+      });
+      projectBusSignals(db, ORDER_REWRITE_END);
+      const row = getBusSignals(db, { nowSec: ORDER_REWRITE_END }).find(
+        (r) => r.dedupKey === ADD,
+      )!;
+      const now = objects(db).find((o) => orderEventKey(o) === ADD)!;
+      return { row, now };
+    };
+    // 换之前投影过:总线里是换之前那份,库里已经换了。
+    const early = await run(ORDER_EVENTS_T + 200);
+    expect(early.row.payload).toMatchObject({ orderId: 2, tier: 25_000 });
+    expect(early.row.netUsd).toBe(30_000);
+    expect(early.now).toMatchObject({ orderId: 3, tier: 50_000 });
+    expect(early.row.emittedAt).toBeLessThan(early.now.at);
+    // 换之后才投影:总线里就是换之后那份。
+    const late = await run(null);
+    expect(late.row.payload).toEqual(late.now);
+    expect(late.row.netUsd).toBe(90_000);
+    expect(late.row.emittedAt).toBe(late.now.at);
   });
 });

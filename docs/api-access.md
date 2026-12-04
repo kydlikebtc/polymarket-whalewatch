@@ -3382,8 +3382,8 @@ interface StreamBye {
 #### 合单事件（`order`）
 
 2026-12-04 起，`kind` 里点名 `order` 的连接还会收到 `order` 事件：`data` 是合单对象（§25），和 `bus[]`、
-webhook、`/api/orders/{id}` 的 `events[]` 里的同一个事件逐字段相同。`kind=all` 不含它，已有的连接收到
-的东西不变。
+webhook、`/api/orders/{id}` 的 `events[]` 里的同一个事件逐字段相同（推送开着时原地换掉的加码是例外，
+见 §25）。`kind=all` 不含它，已有的连接收到的东西不变。
 
 ```text
 id: k3x9a0qz.421.1794463230
@@ -3503,8 +3503,10 @@ for (;;) {
   打开之后写下的是 `live`。全小单（没有一笔单独过门槛、合计才过的）的链也送，`order.smallOnly` 写明。
 - **一个例外。** 推送开着时，一条加码事件还没推出去、累计又涨过一档，它会原地换成新的累计，幂等键
   不变，读者只收到一条。跟着换的是 `at`、`orderId`（记到这条链最新的那张合单上，`ruleVersion` 跟着
-  它读）、`chain`、`order` 和 `tier`；`knownBefore` 不变，还是读者在这条加码之前已知的累计。`bus[]`、
-  webhook、实时流已经送出去的是换之前的那份，`/api/orders/{id}` 的 `events[]` 是换之后的。
+  它读）、`chain`、`order` 和 `tier`；`knownBefore` 不变，还是读者在这条加码之前已知的累计。推送的
+  三条路径各自送第一次读到的那份，之后不再改：实时流几秒内就读到，`bus[]` 和 webhook 在下一次投影时
+  读（大约每 5 分钟一次），所以同一个幂等键在实时流和 `bus[]` 里可能各是一份。`/api/orders/{id}` 的
+  `events[]` 是最新的。
 
 ### 合单对象
 
