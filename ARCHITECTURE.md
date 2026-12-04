@@ -602,6 +602,17 @@ closed-state filter must not use `idx_orders_state`, which is nearly the whole t
 order's fills while its first fill is inside the 90 days `order_fills` keeps (at most 1,000), the chain's events, and
 its `order_quotes` (by `idx_order_quotes_root`) with the event each was read for. `orders/apiRules.ts` parses their
 parameters and holds their limits. Zero upstream and nothing written.
+`orders/personal.ts` (2026-12-04, P20 of the split-order plan, S22) is what a personal rule does with large trades by
+order. The 30-second notification cycle lists the Discord channel's events with `fillStream`: the per-fill large rows
+inside push ranges come back tagged `fill` (the channel skips them) and the order events tagged `order`, so a rule's
+`matchOn` picks one stream, and rules saved before (by fill) receive what they did before whether pushes are on or off.
+Before the enqueue transaction it reads the prices it needs: for a buy that a max-chase rule otherwise matches, this
+chain's `order_quotes` within 60 seconds, else one CLOB `/book` read through the cycle's own `OrderQuoteReader` (8 a
+round, 30-second reuse, 1.5 seconds; the worker keeps one across rounds), kept per event key for 10 minutes.
+`noticePersonalizer` then writes each user's notice: full the first time the user meets a chain (no `order:<rootId>`
+key of that chain yet), one short line after; on a delayed tier one notice keyed `order:<rootId>` whose `render_due`
+keeps it out of the inbox and delivery until `renderDueOrderNotices` renders it as the chain then stands, or deletes it
+when max chase blocks every matching rule. The tags and trade facts are stripped before `event_json` is written.
 `holdingsValidation.ts` is the validation that archive was kept for: evidence for deciding whether the board
 becomes a signal.
 Each market side's first day in `smart_positions_daily` (completed UTC days only) is one event, entered at
