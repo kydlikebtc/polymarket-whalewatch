@@ -165,6 +165,14 @@ describe("我的 webhook · 范围不越界", () => {
     ]);
   });
 
+  it("合单事件（order）按 large 判：有 large 的 key 能勾，没有的点名报错", () => {
+    expect(scopeConflict(["large"], ["order"])).toEqual([]);
+    expect(
+      scopeConflict(["strategy", "consensus"], ["order", "large"]),
+    ).toEqual(["order", "large"]);
+    expect(scopeConflict(null, ["order"])).toEqual([]);
+  });
+
   it("key 范围为 null（=全部）时任何勾选都放行", () => {
     expect(scopeConflict(null, ["large", "discovery"])).toEqual([]);
   });

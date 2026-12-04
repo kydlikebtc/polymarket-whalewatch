@@ -6,6 +6,11 @@ import { issueApiKey, revokeApiKey } from "./apiKeys";
 import { openDb, type DB } from "./db";
 import { FEED_KINDS, type FeedKind } from "./overviewRules";
 import {
+  ORDER_EVENT_COLUMNS,
+  orderObjects,
+  type OrderEventRow,
+} from "./orders/object";
+import {
   STREAM_BACKLOG_MAX,
   STREAM_BUFFER_SEC,
   STREAM_LATE_SLACK_SEC,
@@ -732,5 +737,227 @@ describe("streamBody(路由的响应体)", () => {
     expect(detached).toBe(1);
     detach();
     expect(detached).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------- 合单事件(拆单聚合 S21)
+
+let orderKey = 0;
+/**
+ * 一个合单事件:先有那张合单(身份),再写事件行,载荷里带链和那张合单此刻的快照(和引擎写的
+ * 一样)。返回事件行的编号。
+ */
+function orderEvent(at: number, n: number, usd: number, kind = "open"): number {
+  return withDb((db) => {
+    const key = `ok-${n}`;
+    db.prepare(
+      `INSERT OR IGNORE INTO orders
+         (open_key, root_id, seq, role, wallet, asset, side, condition_id, outcome, outcome_index,
+          title, slug, event_slug, first_ts, last_ts, fills, usd, shares, vwap, fired_at, mode, rule_version)
+       VALUES (?, NULL, 0, 'root', ?, ?, 'BUY', ?, 'Yes', 0, ?, ?, ?, ?, ?, 1, ?, ?, 0.5, ?, 'shadow', 1)`,
+    ).run(
+      key,
+      wallet(n),
+      `a${n}`,
+      cid(n),
+      `Market ${n}?`,
+      `m-${n}`,
+      `event-${n}`,
+      at,
+      at,
+      usd,
+      usd * 2,
+      at,
+    );
+    const id = (
+      db.prepare("SELECT id FROM orders WHERE open_key = ?").get(key) as {
+        id: number;
+      }
+    ).id;
+    db.prepare("UPDATE orders SET root_id = id WHERE id = ?").run(id);
+    const chain = {
+      orders: 1,
+      fills: 1,
+      usd,
+      shares: usd * 2,
+      vwap: 0.5,
+      exitUsd: 0,
+      exitShares: 0,
+      firstTs: at,
+      lastTs: at,
+    };
+    const order = {
+      usd,
+      shares: usd * 2,
+      vwap: 0.5,
+      fills: 1,
+      firstTs: at,
+      lastTs: at,
+      state: kind === "final" ? "closed" : "open",
+      smallOnly: false,
+    };
+    return Number(
+      db
+        .prepare(
+          `INSERT INTO order_events (root_id, order_id, kind, seq, usd, anchored_usd, payload, mode, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'shadow', ?)`,
+        )
+        .run(
+          id,
+          id,
+          kind,
+          ++orderKey,
+          usd,
+          usd,
+          JSON.stringify({ chain, order }),
+          at,
+        ).lastInsertRowid,
+    );
+  });
+}
+
+const orderFrames = (got: Got[]) => got.filter((g) => g.event === "order");
+
+describe("合单事件(kind=order)", () => {
+  it("要点名才推:kind=all 的连接收到的和以前一样,点名 order 的收到 order 事件", () => {
+    const hub = makeHub();
+    const all = sink();
+    const ord = sink();
+    hub.attach(open(), all);
+    hub.attach(open({ subject: "apikey:2", kinds: ["order"] }), ord);
+    all.take();
+    ord.take();
+    trade(NOW + 1, 1, 9_000);
+    orderEvent(NOW + 2, 2, 50_000);
+    clock = NOW + 5;
+    hub.tick();
+    const gotAll = all.take();
+    expect(orderFrames(gotAll)).toEqual([]);
+    expect(items(gotAll).map((g) => g.data!.title)).toEqual(["Market 1?"]);
+    const gotOrd = ord.take();
+    expect(items(gotOrd)).toEqual([]);
+    const frames = orderFrames(gotOrd);
+    expect(frames).toHaveLength(1);
+    expect(frames[0].id).toMatch(new RegExp(`^[0-9a-z]{8}\\.2\\.${NOW + 5}$`));
+    // data 就是合单对象,和 orderObjects 从库里读出来的逐字段相同。
+    const fromDb = withDb((db) =>
+      orderObjects(
+        db,
+        db
+          .prepare(`SELECT ${ORDER_EVENT_COLUMNS} FROM order_events`)
+          .all() as OrderEventRow[],
+      ),
+    );
+    expect(frames[0].data).toEqual(fromDb[0]);
+    expect(frames[0].data).toMatchObject({
+      event: "open",
+      wallet: wallet(2),
+      chain: { usd: 50_000 },
+      market: { conditionId: cid(2), outcome: "Yes" },
+    });
+    // 同一个事件不再推。
+    clock = NOW + 10;
+    hub.tick();
+    expect(orderFrames(ord.take())).toEqual([]);
+  });
+
+  it("金额门槛比事件那一刻的链累计;品类和大单一个口径", () => {
+    listed(3, "Sports");
+    const hub = makeHub();
+    const big = sink();
+    const sports = sink();
+    hub.attach(open({ kinds: ["order"], minUsd: 100_000 }), big);
+    hub.attach(
+      open({ subject: "apikey:2", kinds: ["order"], cat: "Sports" }),
+      sports,
+    );
+    big.take();
+    sports.take();
+    orderEvent(NOW + 1, 3, 60_000);
+    orderEvent(NOW + 2, 4, 150_000);
+    clock = NOW + 5;
+    hub.tick();
+    expect(orderFrames(big.take()).map((g) => g.data!.rootId)).toHaveLength(1);
+    const s = orderFrames(sports.take());
+    expect(
+      s.map((g) => (g.data!.market as { conditionId: string }).conditionId),
+    ).toEqual([cid(3)]);
+  });
+
+  it("开的时候把最近 1 小时的补进缓存、不当成新的推;since 补得上;续传按编号不丢不重", () => {
+    orderEvent(NOW - 7200, 5, 20_000);
+    orderEvent(NOW - 600, 6, 20_000);
+    const hub = makeHub();
+    const first = sink();
+    const { hello } = hub.attach(
+      open({ kinds: ["order"], since: NOW - 3600 }),
+      first,
+    );
+    expect(hello.kinds).toEqual(["order"]);
+    expect(hello.backlog).toMatchObject({ by: "time", items: 1 });
+    const back = orderFrames(first.take());
+    expect(back.map((g) => g.data!.market)).toMatchObject([
+      { conditionId: cid(6) },
+    ]);
+    orderEvent(NOW + 1, 7, 20_000);
+    orderEvent(NOW + 2, 8, 20_000, "final");
+    clock = NOW + 5;
+    hub.tick();
+    const live = orderFrames(first.take());
+    expect(live.map((g) => g.data!.event)).toEqual(["open", "final"]);
+    // 断在第一条之后:同一轮里按编号接着补,只补第二条。
+    const again = sink();
+    const resumed = hub.attach(
+      open({ subject: "apikey:3", kinds: ["order"], lastEventId: live[0].id }),
+      again,
+    );
+    expect(resumed.hello.backlog).toEqual({
+      by: "id",
+      from: null,
+      items: 1,
+      truncated: false,
+    });
+    expect(orderFrames(again.take()).map((g) => g.id)).toEqual([live[1].id]);
+  });
+
+  it("按编号往后读:时刻往回写的(原地换成新累计的那种)不重推,编号新的照推", () => {
+    const hub = makeHub();
+    const s = sink();
+    hub.attach(open({ kinds: ["order"] }), s);
+    s.take();
+    const id = orderEvent(NOW + 1, 9, 30_000, "add");
+    clock = NOW + 5;
+    hub.tick();
+    expect(orderFrames(s.take())).toHaveLength(1);
+    // 引擎把这条还没推出去的加码原地换成更新的累计:编号不变,时刻往后挪。
+    withDb((db) =>
+      db
+        .prepare(
+          "UPDATE order_events SET usd = 45000, created_at = ? WHERE id = ?",
+        )
+        .run(NOW + 8, id),
+    );
+    orderEvent(NOW + 9, 10, 30_000);
+    clock = NOW + 10;
+    hub.tick();
+    expect(
+      orderFrames(s.take()).map(
+        (g) => (g.data!.market as { conditionId: string }).conditionId,
+      ),
+    ).toEqual([cid(10)]);
+  });
+
+  it("status 的 lastItemAt 只看 item", () => {
+    const hub = makeHub();
+    const s = sink();
+    hub.attach(open(), s);
+    s.take();
+    orderEvent(NOW + 1, 11, 30_000);
+    clock = NOW + 5;
+    hub.tick();
+    clock = NOW + 65;
+    hub.tick();
+    const status = s.take().filter((g) => g.event === "status");
+    expect(status.at(-1)!.data).toMatchObject({ lastItemAt: null });
   });
 });

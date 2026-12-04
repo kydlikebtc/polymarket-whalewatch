@@ -1,6 +1,6 @@
 import type { DB } from "./db";
 import { listBusDefs } from "./busDefs";
-import { keyAllows } from "./apiKeys";
+import { keyAllows, keyAllowsEvent } from "./apiKeys";
 import { sourceOf } from "./strategyFeed";
 import { strategyCode } from "./strategyCodes";
 
@@ -59,9 +59,9 @@ export interface SignalCatalog {
  *
  * @param scopes key 的订阅范围;null / 空 = 不限(见 lib/apiKeys.keyAllows)。
  *
- * 过滤口径必须与 /api/signals 完全一致(两边都走 keyAllows):名录列出了而
- * feed 不投递,等于承诺一份收不到的信号 —— 那比没有名录更糟,订阅方会照着它
- * 写解析分支,然后永远等不到数据。
+ * 过滤口径必须与 /api/signals 完全一致(两边都走 keyAllowsEvent,合单事件按 large
+ * 判):名录列出了而 feed 不投递,等于承诺一份收不到的信号 —— 那比没有名录更糟,
+ * 订阅方会照着它写解析分支,然后永远等不到数据。
  */
 export function buildSignalCatalog(
   db: DB,
@@ -71,7 +71,7 @@ export function buildSignalCatalog(
   // 关掉的类型压根不写入总线(见 lib/signalBus 的「关掉的类型不写入」),
   // 列出来就是骗人。
   const bus: BusCatalogEntry[] = listBusDefs(db)
-    .filter((d) => d.enabled && keyAllows(scopes, d.sourceType))
+    .filter((d) => d.enabled && keyAllowsEvent(scopes, d.sourceType))
     .map((d) => ({ type: d.sourceType, threshold: d.threshold }));
 
   // ② 已放开推送的档位。push_enabled=0 的档只跑纸面履历,不对外发信号。

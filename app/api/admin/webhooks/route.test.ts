@@ -286,6 +286,37 @@ describe("登记时勾选推送类型(2026-08-19)", () => {
     expect(String(body.error)).toContain("large");
   });
 
+  it("合单事件(order)不单开范围:key 有 large 就能勾,只有 strategy 的 key 勾了 → 400", async () => {
+    const db0 = openDb(process.env.DASH_DB!);
+    const large = issueApiKey(
+      db0,
+      { label: "订大单", tier: "realtime", busTypes: ["large"], ownerUserId: 1 },
+      1000,
+    );
+    const strat = issueApiKey(
+      db0,
+      { label: "只订策略2", tier: "realtime", busTypes: ["strategy"], ownerUserId: 1 },
+      1000,
+    );
+    db0.close();
+    const ok = await post({
+      apiKeyId: large.id,
+      url: "https://e.test/hook",
+      secret: "s".repeat(20),
+      busTypes: ["order"],
+    });
+    expect(ok.res.status).toBe(200);
+    expect(ok.body.busTypes).toEqual(["order"]);
+    const no = await post({
+      apiKeyId: strat.id,
+      url: "https://f.test/hook",
+      secret: "s".repeat(20),
+      busTypes: ["order"],
+    });
+    expect(no.res.status).toBe(400);
+    expect(String(no.body.error)).toContain("order");
+  });
+
   it("未知类型名被枚举挡住(400),不静默入库", async () => {
     const db0 = openDb(process.env.DASH_DB!);
     const key = issueApiKey(db0, { label: "订户C", tier: "realtime", ownerUserId: 1 }, 1000);

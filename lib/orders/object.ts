@@ -17,83 +17,121 @@ import type { DB } from "../db";
 // - at 是事件入库的时刻（order_events.created_at）。正式模式下一条还没推出去的加码被原地换成更新的
 //   累计时（lib/orders/follow.ts），它的 at 和快照跟着换，幂等键（rootId、event、seq）不变。
 
+// 下面四个类型是对外契约（docs/api-access.md §25，lib/contractResponses.ts 按 OrderEvent 等名字导出），
+// 字段上的 JSDoc 原样进 /api-docs/openapi.json 的 description，是写给订阅方的。
+
+/** 合单事件的种类：open 开链、add 加码、exit 撤退（买入链上的卖出）、flip 反手、final 定稿（那张合单收单）。 */
+export type OrderEventKind = "open" | "add" | "exit" | "flip" | "final";
+
+/** 这条链的根合单在哪个市场的哪一边。一条链只在一个市场的一边上。 */
 export interface OrderMarket {
+  /** 市场的 conditionId。 */
   conditionId: string | null;
+  /** 市场标题。 */
   title: string | null;
+  /** 市场的 slug。 */
   slug: string | null;
+  /** 所属事件的 slug。 */
   eventSlug: string | null;
+  /** 买卖的那一边（结果名）。 */
   outcome: string | null;
+  /** 那一边在市场里的序号。 */
   outcomeIndex: number | null;
+  /** 那一边的代币 id（position id）。 */
   asset: string | null;
 }
 
 /** 这条跟进链在事件那一刻的合计。usd、shares、vwap、orders、fills 只算同向的成交。 */
 export interface OrderChainFigures {
+  /** 同向成交的累计金额（美元）。 */
   usd: number | null;
+  /** 同向成交的累计份额。 */
   shares: number | null;
+  /** 同向成交的均价（按份额加权）。 */
   vwap: number | null;
+  /** 同向合单的张数（根合单算一张）。 */
   orders: number | null;
+  /** 同向成交的笔数。 */
   fills: number | null;
-  /** 买入链上卖出的金额和份额。 */
+  /** 买入链上卖出的累计金额（美元）。 */
   exitUsd: number | null;
+  /** 买入链上卖出的累计份额。 */
   exitShares: number | null;
-  /** 同向合单里最早、最晚一笔的成交时刻。 */
+  /** 同向合单里最早一笔成交的时刻（unix 秒）。 */
   firstTs: number | null;
+  /** 同向合单里最晚一笔成交的时刻（unix 秒）。 */
   lastTs: number | null;
 }
 
 /** 引起这次事件的那张合单在事件那一刻的样子。 */
 export interface OrderFigures {
+  /** 这张合单的成交金额（美元）。 */
   usd: number | null;
+  /** 这张合单的成交份额。 */
   shares: number | null;
+  /** 这张合单的均价（按份额加权）。 */
   vwap: number | null;
+  /** 这张合单合了几笔成交。 */
   fills: number | null;
+  /** 这张合单最早一笔成交的时刻（unix 秒）。 */
   firstTs: number | null;
+  /** 这张合单最晚一笔成交的时刻（unix 秒）。 */
   lastTs: number | null;
-  /** 这张合单在链上的身份：`root`（开链那张）、`add`（同向跟进）、`exit`（买入链上的卖出）。 */
-  role: string | null;
-  /** `open` 或 `closed`。 */
-  state: string | null;
+  /** 这张合单在链上的身份：root 开链那张、add 同向跟进、exit 买入链上的卖出。 */
+  role: "root" | "add" | "exit" | null;
+  /** open 还在合（窗口没关）；closed 已收单。 */
+  state: "open" | "closed" | null;
   /** 没有一笔单独过门槛、合计过门槛触发的（全小单）。 */
   smallOnly: boolean | null;
 }
 
+/**
+ * 合单事件（拆单聚合，§25）。四条路径是同一个形状，同一个事件逐字段相同：
+ * 信号总线 bus[] 里 order 行的 payload、webhook 的 bus.payload、实时流 order 事件的 data、
+ * /api/orders/{id} 的 events[]。幂等键 `order:{rootId}:{event}:{seq}`。取不到的字段写 null，
+ * 不用 0 代替。
+ */
 export interface OrderObject {
+  /** 这条链的根合单编号（开链那张）；也是 /api/orders/{id} 能查的编号。 */
   rootId: number;
+  /** 引起这次事件的那张合单的编号。 */
   orderId: number;
-  /** `open`、`add`、`exit`、`flip`、`final` 之一；开放集，认不得的值请跳过。 */
-  event: string;
+  /** 事件的种类。开放集，认不得的值请跳过。 */
+  event: OrderEventKind;
+  /** 同一条链上同一种事件的序号（从 0 数起）。 */
   seq: number;
-  /** 事件入库的时刻（unix 秒）。 */
+  /** 事件写下的时刻（unix 秒）。 */
   at: number;
-  /** `shadow` = 只记录、没有推送；`live` = 推送开着。 */
-  mode: string;
+  /** 事件写下时合单推送的模式：shadow 只记录、没有推送；live 推送开着。 */
+  mode: "shadow" | "live";
+  /** 合出这张合单的规则版本（管理页改合单规则时加一）。 */
   ruleVersion: number | null;
+  /** 钱包地址（小写）。 */
   wallet: string | null;
-  /** 这条链的方向（买入链上的卖出事件也写 BUY）。 */
-  side: string | null;
+  /** 这条链的方向。买入链上的卖出（exit）也写 BUY。 */
+  side: "BUY" | "SELL" | null;
   market: OrderMarket;
   chain: OrderChainFigures;
   order: OrderFigures;
-  /** 加码事件：读者此前已知的链累计。 */
+  /** 加码事件：读者此前已知的链累计（美元）；别的事件是 null。 */
   knownBefore: number | null;
-  /** 加码事件：这次到达那一档的门槛金额（美元）。 */
+  /** 加码事件：这次到达那一档的门槛金额（美元）；别的事件是 null。 */
   tier: number | null;
-  /** 反手事件：原来那条链的 rootId。 */
+  /** 反手事件：原来那条链的 rootId；别的事件是 null。 */
   flipOf: number | null;
 }
 
-/** order_events 的一行（读对象要的那几列）。 */
+/** order_events 的一行（读对象要的那几列）。kind、mode 只写下这几个值（lib/orders/store.ts、follow.ts）。 */
 export interface OrderEventRow {
   id: number;
   root_id: number;
   order_id: number;
-  kind: string;
+  kind: OrderEventKind;
   seq: number;
   usd: number;
   known_before: number | null;
   payload: string;
-  mode: string;
+  mode: "shadow" | "live";
   created_at: number;
 }
 
@@ -103,9 +141,9 @@ export const ORDER_EVENT_COLUMNS =
 
 interface IdentityRow {
   id: number;
-  role: string;
+  role: "root" | "add" | "exit";
   wallet: string;
-  side: string;
+  side: "BUY" | "SELL";
   asset: string;
   condition_id: string;
   outcome: string | null;
@@ -232,7 +270,8 @@ function orderOf(
       firstTs: num(snap.firstTs),
       lastTs: num(snap.lastTs),
       role,
-      state: str(snap.state),
+      state:
+        snap.state === "open" || snap.state === "closed" ? snap.state : null,
       smallOnly: bool(snap.smallOnly),
     };
   }

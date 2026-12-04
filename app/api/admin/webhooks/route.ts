@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkWriteAccess, guardExpensive } from "../../../../lib/apiGuard";
-import { keyAllows, parseBusTypes } from "../../../../lib/apiKeys";
+import { keyAllowsEvent, parseBusTypes } from "../../../../lib/apiKeys";
+import { WEBHOOK_TYPES } from "../../../../lib/keyScopes";
 import { listBusDefs } from "../../../../lib/busDefs";
 import { openDb } from "../../../../lib/db";
 import {
@@ -35,10 +36,11 @@ const RegisterBody = z.object({
   // 打错的类型名不会报错,只会让该端点永远收不到那类事件 —— 对运营者配置,
   // 当场拒绝比静默空转仁慈。省略 = 仅策略信号(历史默认)。
   // 2026-08-19:允许 "def:<id>"(信号定义级订阅,类型内的路由细分)。
+  // 类型名取 lib/keyScopes 的 WEBHOOK_TYPES(含合单事件 order),和 /manage 的勾选同一份。
   busTypes: z
     .array(
       z.union([
-        z.enum(["strategy", "large", "consensus", "discovery"]),
+        z.enum(WEBHOOK_TYPES as [string, ...string[]]),
         z.string().regex(/^def:\d+$/),
       ]),
     )
@@ -229,8 +231,9 @@ export async function POST(req: Request) {
         resolved.push({ raw: t, type: t });
       }
     }
+    // 合单事件(order)不单开范围,按 large 判(lib/keyScopes.ts 的 EVENT_SCOPE)。
     const outOfScope = resolved
-      .filter((r) => !keyAllows(keyScope, r.type))
+      .filter((r) => !keyAllowsEvent(keyScope, r.type))
       .map((r) => r.raw);
     if (outOfScope.length > 0) {
       return Response.json(

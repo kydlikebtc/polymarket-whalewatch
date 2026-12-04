@@ -38,14 +38,13 @@ import type { MoveKindFilter } from "./holdingsRules";
 import type { MarketCard } from "./marketCard";
 import type { PulseReport } from "./marketPulse";
 import type { OiBoardReport } from "./oiSnapshot";
-import type { FeedKind } from "./overviewRules";
 import type { RecordFeed } from "./recordFeed";
 import type { SettlementRadar } from "./settlementRadar";
 import type { BusSignalRow } from "./signalBus";
 import type { SignalCatalog } from "./signalCatalog";
 import type { SignalFeed } from "./signalFeed";
 import type { HoldFilter } from "./smartPositions";
-import type { StreamByeReason } from "./streamRules";
+import type { StreamByeReason, StreamKind } from "./streamRules";
 import type { StrategyFeed } from "./strategyFeed";
 import type { UpstreamLagHistory } from "./upstreamLag";
 import type { UpstreamStatusReport } from "./upstreamStatus";
@@ -55,6 +54,14 @@ export type { BusEventV1 } from "./busWebhook";
 export type { SignalEventV1 } from "./webhookDelivery";
 // 实时流(§24)item 事件的 data,按文档里的名字导出。
 export type { StreamItem } from "./contractViews";
+// 合单对象(拆单聚合 S21,§25):bus[] 里 order 行的 payload、webhook 的 bus.payload、实时流
+// order 事件的 data、/api/orders/{id} 的 events[],四条路径同一个形状。
+export type {
+  OrderObject as OrderEvent,
+  OrderMarket,
+  OrderChainFigures,
+  OrderFigures,
+} from "./orders/object";
 
 // 对外契约(docs/api-access.md)每个端点的响应体,一个端点一个类型。
 //
@@ -424,8 +431,11 @@ export interface StreamHello {
   run: string;
   /** 服务端此刻的时间(unix 秒)。 */
   nowSec: number;
-  /** 实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面。 */
-  kinds: FeedKind[];
+  /**
+   * 实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面;
+   * 合单事件(order)要点名才有。
+   */
+  kinds: StreamKind[];
   /** 回显:金额不小于它的才推(美元)。 */
   minUsd: number;
   /** 回显:只推这个品类的;null = 全部。 */
@@ -488,7 +498,10 @@ export interface StreamStatus {
   movesAt: number | null;
   /** 持仓快照超过 3 小时没更新:这段时间的持仓变动还没有。 */
   movesStale: boolean;
-  /** 这一轮里最新的一条(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。 */
+  /**
+   * 这一轮里最新的一条 item(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。
+   * 合单事件(order)不算在内。
+   */
   lastItemAt: number | null;
 }
 

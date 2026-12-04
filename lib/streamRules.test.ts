@@ -6,8 +6,10 @@ import {
   parseStreamParams,
   scopeKinds,
   sseFrame,
+  STREAM_EVENTS,
   STREAM_FLOOR_USD,
   STREAM_KIND_SCOPE,
+  STREAM_KINDS,
   STREAM_RUN_RE,
   streamMatches,
   type StreamMatchable,
@@ -54,9 +56,29 @@ describe("parseStreamParams", () => {
       allKinds: false,
     });
     expect(ok({ kind: "trade,trade" }).kinds).toEqual(["trade"]);
-    for (const kind of ["", "trades", "trade,", "all,trade", "TRADE"]) {
+    for (const kind of [
+      "",
+      "trades",
+      "trade,",
+      "all,trade",
+      "TRADE",
+      "all,order",
+      "orders",
+    ]) {
       expect(bad({ kind }), kind).toMatch(/^bad kind/);
     }
+  });
+
+  it("合单事件(order,拆单聚合 S21)要点名才推:all 不含它,已有的连接收到的东西不变", () => {
+    expect(STREAM_KINDS).toEqual([...FEED_KINDS, "order"]);
+    expect(ok({}).kinds).not.toContain("order");
+    expect(ok({ kind: "all" }).kinds).not.toContain("order");
+    expect(ok({ kind: "order" })).toMatchObject({
+      kinds: ["order"],
+      allKinds: false,
+    });
+    expect(ok({ kind: "order,trade" }).kinds).toEqual(["trade", "order"]);
+    expect(STREAM_EVENTS).toContain("order");
   });
 
   it("minUsd:$2,000 到 $1 亿之间的数;小了、空的、不是数都是 400", () => {
@@ -96,6 +118,7 @@ describe("scopeKinds", () => {
     expect(STREAM_KIND_SCOPE).toEqual({
       trade: "large",
       consensus: "consensus",
+      order: "large",
     });
     expect(
       scopeKinds({ kinds: [...FEED_KINDS], allKinds: true }, none),
@@ -124,6 +147,18 @@ describe("scopeKinds", () => {
     expect(
       scopeKinds({ kinds: ["move", "win"], allKinds: false }, none),
     ).toEqual({ ok: true, kinds: ["move", "win"] });
+  });
+
+  it("合单事件要 large 范围:没有就 403", () => {
+    expect(
+      scopeKinds({ kinds: ["order"], allKinds: false }, only("consensus")),
+    ).toEqual({
+      ok: false,
+      error: "scope 'large' not granted for this key (kind order)",
+    });
+    expect(
+      scopeKinds({ kinds: ["order", "move"], allKinds: false }, only("large")),
+    ).toEqual({ ok: true, kinds: ["order", "move"] });
   });
 });
 

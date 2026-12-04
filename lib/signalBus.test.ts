@@ -1,6 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { openDb, type DB } from "./db";
-import { createBusDef } from "./busDefs";
+import { createBusDef, matchedDefs, listBusDefs } from "./busDefs";
+import {
+  ORDER_EVENTS_END,
+  ORDER_EVENTS_T,
+  ORDER_EVENTS_WALLET,
+  runOrderEvents,
+} from "./orders/fixtures/orderEvents";
+import {
+  ORDER_EVENT_COLUMNS,
+  orderEventKey,
+  orderObjects,
+  type OrderEventRow,
+} from "./orders/object";
 import { recordAlert } from "./seen";
 import {
   BUS_TYPES,
@@ -81,7 +93,7 @@ describe("BUS_TYPES", () => {
   });
   it("已实现的类型标 available,未落库的标为待接入(UI 据此禁用开关)", () => {
     const impl = BUS_TYPES.filter((t) => t.available).map((t) => t.type);
-    expect(impl.sort()).toEqual(["consensus", "discovery", "large"]);
+    expect(impl.sort()).toEqual(["consensus", "discovery", "large", "order"]);
   });
 });
 
@@ -525,5 +537,147 @@ describe("bus[] 的 avgPrice —— consensus 也要有成本基准", () => {
     const db = seedAllTypes();
     expect(pick(db, "discovery").avgPrice).toBeNull();
     db.close();
+  });
+});
+
+// --- 合单事件(order,拆单聚合 S21)--------------------------------------------
+//
+// 一个钱包按轮跑出五种合单事件(lib/orders/fixtures/orderEvents.ts):一个事件一行,载荷
+// 就是合单对象;门槛 minUsd 比的是事件那一刻的链累计。
+
+describe("bus[] 的合单事件(order)", () => {
+  const END = ORDER_EVENTS_END;
+
+  async function orderDb(threshold?: number) {
+    const db = openDb(":memory:");
+    await runOrderEvents(db);
+    if (threshold != null) {
+      createBusDef(db, { sourceType: "order", label: "默认", threshold });
+    }
+    return db;
+  }
+
+  const objects = (db: DB) =>
+    orderObjects(
+      db,
+      db
+        .prepare(`SELECT ${ORDER_EVENT_COLUMNS} FROM order_events ORDER BY id`)
+        .all() as OrderEventRow[],
+    );
+
+  it("默认关:没有启用的 order 定义就不进总线", async () => {
+    const db = await orderDb();
+    expect(projectBusSignals(db, END).written).toBe(0);
+    expect(getBusSignals(db, { nowSec: END })).toEqual([]);
+  });
+
+  it("门槛默认 10 万美元,比的是事件那一刻的链累计", async () => {
+    const db = await orderDb(DEFAULT_BUS_SETTINGS.order.minUsd as number);
+    expect(DEFAULT_BUS_SETTINGS.order).toEqual({
+      enabled: false,
+      minUsd: 100_000,
+    });
+    const r = projectBusSignals(db, END);
+    // 链累计到 14 万之后的四个事件:加码、第二张收单、撤退、卖出那张收单。
+    expect(r.byType).toEqual({ order: 4 });
+    const rows = getBusSignals(db, { nowSec: END }).reverse();
+    expect(rows.map((x) => x.dedupKey)).toEqual([
+      "order:1:add:0",
+      "order:1:final:1",
+      "order:1:exit:0",
+      "order:1:final:2",
+    ]);
+    for (const x of rows) expect(x.netUsd).toBe(140_000);
+  });
+
+  it("一个事件一行:去重键是幂等键,载荷就是合单对象,通用字段照填", async () => {
+    const db = await orderDb(10_000);
+    projectBusSignals(db, END);
+    const all = objects(db);
+    const rows = getBusSignals(db, { nowSec: END }).reverse();
+    expect(rows).toHaveLength(all.length);
+    rows.forEach((row, i) => {
+      const o = all[i];
+      expect(row.sourceType).toBe("order");
+      expect(row.dedupKey).toBe(orderEventKey(o));
+      expect(row.payload).toEqual(o);
+      expect(row.emittedAt).toBe(o.at);
+      expect(row.conditionId).toBe(o.market.conditionId);
+      expect(row.title).toBe(o.market.title);
+      expect(row.slug).toBe(o.market.slug);
+      expect(row.eventSlug).toBe(o.market.eventSlug);
+      expect(row.outcome).toBe(o.market.outcome);
+      expect(row.outcomeIndex).toBe(o.market.outcomeIndex);
+      expect(row.asset).toBe(o.market.asset);
+      expect(row.netUsd).toBe(o.chain.usd);
+      expect(row.avgPrice).toBe(o.chain.vwap);
+      expect(row.walletCount).toBe(1);
+      expect(row.wallets).toEqual([
+        {
+          wallet: ORDER_EVENTS_WALLET,
+          netUsd: o.chain.usd,
+          avgPrice: o.chain.vwap,
+        },
+      ]);
+    });
+    // 全小单的链也进(smallOnly 写在合单对象里)。
+    expect(rows.at(-1)!.payload).toMatchObject({
+      event: "final",
+      order: { smallOnly: true },
+    });
+  });
+
+  it("投影两次只留一行", async () => {
+    const db = await orderDb(10_000);
+    const first = projectBusSignals(db, END).written;
+    expect(first).toBeGreaterThan(0);
+    expect(projectBusSignals(db, END).written).toBe(0);
+  });
+
+  it("只看最近一小时,不把历史一次性灌进总线", async () => {
+    const db = await orderDb(10_000);
+    // 一小时后:只剩最后几分钟写下的事件还在窗口里。
+    const later = ORDER_EVENTS_T + 3600 + 3000;
+    projectBusSignals(db, later);
+    const keys = getBusSignals(db, { nowSec: later }).map((r) => r.dedupKey);
+    expect(keys.sort()).toEqual(["order:7:final:0", "order:7:open:0"]);
+  });
+
+  it("定义级路由:比较值是链累计", async () => {
+    const db = await orderDb(10_000);
+    createBusDef(db, { sourceType: "order", label: "大", threshold: 120_000 });
+    projectBusSignals(db, END);
+    const defs = listBusDefs(db);
+    const big = defs.find((d) => d.label === "大")!;
+    const rows = getBusSignals(db, { nowSec: END });
+    const hits = rows.filter((r) =>
+      matchedDefs(defs, r.sourceType, r.payload).some((d) => d.id === big.id),
+    );
+    expect(hits).toHaveLength(4);
+  });
+
+  it("原有类型不受影响:同一个库里 large 照旧一笔成交一行", async () => {
+    const db = await orderDb(10_000);
+    createBusDef(db, { sourceType: "large", label: "默认", threshold: 10_000 });
+    const r = projectBusSignals(db, END);
+    // 逐笔规则记下的大单(本地成交流里 1 万美元以上、在一小时窗口里的那些)照旧进。
+    expect(r.byType.large).toBeGreaterThan(0);
+    const large = getBusSignals(db, { nowSec: END }).filter(
+      (x) => x.sourceType === "large",
+    );
+    for (const x of large) {
+      expect(x.dedupKey).toMatch(/^alert:\d+$/);
+      expect(x.payload.wallet).toBe(ORDER_EVENTS_WALLET);
+    }
+  });
+
+  it("延迟视图看不到基准时刻之后的事件", async () => {
+    const db = await orderDb(10_000);
+    projectBusSignals(db, END);
+    const cut = ORDER_EVENTS_T + 1000;
+    const rows = getBusSignals(db, { nowSec: cut });
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.emittedAt).toBeLessThanOrEqual(cut);
+    expect(rows.map((r) => r.dedupKey)).not.toContain("order:4:flip:0");
   });
 });

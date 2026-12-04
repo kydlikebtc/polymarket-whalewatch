@@ -4,7 +4,7 @@ import type { DB } from "./db";
 // 反向再值导入就是真 require 环。BusSourceType 用结构化字符串代替类型
 // 导入;seed 迁移自己读 legacy 配置(bus_signal_settings),不借道
 // getBusSettings。
-type BusSourceType = "large" | "consensus" | "discovery" | string;
+type BusSourceType = "large" | "consensus" | "discovery" | "order" | string;
 
 // 信号定义(2026-08-19)—— ① 原始事件线的一等实体。
 //
@@ -44,6 +44,8 @@ export const DEF_THRESHOLD: Record<
   large: { key: "minUsd", fallback: 100_000 },
   consensus: { key: "minWallets", fallback: 2 },
   discovery: { key: "minScore", fallback: 60 },
+  // 合单事件(拆单聚合 S21):比的是事件那一刻的链累计(载荷 chain.usd)。
+  order: { key: "minUsd", fallback: 100_000 },
 };
 
 const SEED_MARK = "bus_defs_seed_v";
@@ -187,6 +189,13 @@ export function eventValue(
   sourceType: string,
   payload: Record<string, unknown>,
 ): number | null {
+  if (sourceType === "order") {
+    // 载荷是合单对象:比事件那一刻的链累计。
+    const chain = payload.chain;
+    if (typeof chain !== "object" || chain === null) return null;
+    const v = (chain as Record<string, unknown>).usd;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  }
   const key =
     sourceType === "large"
       ? "usd"

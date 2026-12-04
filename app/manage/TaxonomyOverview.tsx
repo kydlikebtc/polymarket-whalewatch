@@ -278,6 +278,8 @@ export function PipelinesOverview({
 /** /api/admin/signals GET 附带的路由开关态(见 route 的 buildRouting)。 */
 export interface RoutingState {
   alertPush: boolean;
+  /** 合单推送开着(引擎开着、push = on)。老版本的接口没有这一项。 */
+  orderPush?: boolean;
   xKinds: Record<string, boolean>;
   tgTargetKinds: Record<string, number>;
   webhookTypes: Record<string, number>;
@@ -384,6 +386,27 @@ export function RoutingMatrix({
           jump: "events",
         },
         { text: "不接 𝕏(设计如此)", jump: null },
+      ],
+    },
+    {
+      // 合单事件(拆单聚合 S21):总线的 order 类型和 Telegram 的合单推送开关互相独立。
+      line: "① 合单事件",
+      cells: [
+        {
+          text: `合单推送 ${on(routing.orderPush === true)}`,
+          jump: "order-engine",
+        },
+        { text: `bus[] ${on(busOn("order"))}`, jump: "events" },
+        {
+          text: `总线${on(busOn("order"))} · 端点 ${wh("order")}`,
+          jump: "events",
+        },
+        routing.orderPush === true
+          ? {
+              text: `大单帖按链 ${on(routing.xKinds.whale === true)}`,
+              jump: "x",
+            }
+          : { text: "不接(推送关着时大单帖照逐笔)", jump: null },
       ],
     },
     {

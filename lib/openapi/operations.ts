@@ -16,6 +16,7 @@ import { FEED_KINDS } from "../overviewRules";
 import {
   STREAM_BUFFER_SEC,
   STREAM_FLOOR_USD,
+  STREAM_KINDS,
   STREAM_MAX_MIN_USD,
 } from "../streamRules";
 import {
@@ -564,20 +565,20 @@ export const OPERATIONS: OperationSpec[] = [
     operationId: "getStream",
     tag: "stream",
     summary: "实时流:大单和鲸鱼动作(Server-Sent Events)",
-    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}首页「鲸鱼动作」那一栏的同一份:服务端每 5 秒看一次本地表,有新的就推。大单(trade)要 large 范围、共识(consensus)要 consensus 范围,其余四类不看范围。key 只认请求头;断线重连带 Last-Event-ID 请求头,同一轮里按序号接着补,不然按时间补(按 key 去重)。全站 50 条连接、每把 key 2 条,每条最长 60 分钟。不保证送达:要保证送达用 webhook。`,
+    description: `${ZERO_UPSTREAM}${REALTIME_ONLY}首页「鲸鱼动作」那一栏的同一份:服务端每 5 秒看一次本地表,有新的就推。大单(trade)要 large 范围、共识(consensus)要 consensus 范围,其余四类不看范围。合单事件(order,拆单聚合,§25)发 order 事件,data 是合单对象(和 bus[]、webhook、/api/orders/{id} 的 events[] 同一个形状),要点名才推、要 large 范围。key 只认请求头;断线重连带 Last-Event-ID 请求头,同一轮里按序号接着补,不然按时间补(按 key 去重)。全站 50 条连接、每把 key 2 条,每条最长 60 分钟。不保证送达:要保证送达用 webhook。`,
     anchor: "get-apistream",
     auth: "key",
     params: [
       {
         name: "kind",
         in: "query",
-        description: `all(默认),或者逗号隔开的几类:${FEED_KINDS.join(", ")}。认不出来回 400;点名要了 key 没有范围的那一类回 403。`,
+        description: `all(默认),或者逗号隔开的几类:${STREAM_KINDS.join(", ")}。all 是鲸鱼动作那六类(${FEED_KINDS.join(", ")}),不含合单事件 order:要它就点名。认不出来回 400;点名要了 key 没有范围的那一类回 403。`,
         schema: { type: "string", default: "all" },
       },
       {
         name: "minUsd",
         in: "query",
-        description: `金额不小于它才推(美元)。${STREAM_FLOOR_USD} 到 ${STREAM_MAX_MIN_USD},超出回 400。`,
+        description: `金额不小于它才推(美元;合单事件比的是事件那一刻的链累计)。${STREAM_FLOOR_USD} 到 ${STREAM_MAX_MIN_USD},超出回 400。`,
         schema: {
           type: "number",
           minimum: STREAM_FLOOR_USD,
@@ -603,6 +604,7 @@ export const OPERATIONS: OperationSpec[] = [
     events: {
       hello: "StreamHello",
       item: "StreamItem",
+      order: "OrderEvent",
       status: "StreamStatus",
       bye: "StreamBye",
     },
@@ -610,7 +612,7 @@ export const OPERATIONS: OperationSpec[] = [
     retryAfter: true,
     errorNotes: {
       400: "参数不对(kind、minUsd、since 认不出来),一律回 400,不静默回落默认值。",
-      403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade 要 large,consensus 要 consensus)。error 写明是哪一条。",
+      403: "feed 未开放、这条端点要 realtime tier,或者点名要了 key 没有范围的那一类(trade、order 要 large,consensus 要 consensus)。error 写明是哪一条。",
       429: "连接满了:这把 key 已经开着 2 条,或者全站 50 条。关掉一条,或者按 Retry-After 退避。",
     },
   },

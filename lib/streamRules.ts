@@ -1,4 +1,4 @@
-import { FEED_KINDS, type FeedKind } from "./overviewRules";
+import { FEED_KINDS } from "./overviewRules";
 import {
   DEFAULT_FILTER_MIN_USD,
   FILTER_CAT_OTHER,
@@ -12,6 +12,10 @@ import {
 // 流里是首页「鲸鱼动作」那一栏的同一份数据(lib/whaleFeed.ts,G20):大单、共识、池内
 // 钱包的持仓变动、组合单、拆单过档、大赢家。服务端每 5 秒看一次本地表里有没有新出现的,
 // 有就推。零上游。
+//
+// 合单事件(拆单聚合 S21)是第七类 order,发 `order` 事件(data 是合单对象,lib/orders/object.ts)。
+// 它不是「鲸鱼动作」那一栏里的一类,要点名(kind=order)才推:kind=all 不含它,已有的连接
+// 收到的东西不变。
 //
 // 几个上限都是为了「长连接占内存」(脑暴文档第四期的风险):全站连接数、每把 key 的连接
 // 数、每条连接最长多久、积压多少算读得太慢、补发最多几条、服务端最多留多少条。
@@ -35,6 +39,11 @@ export const STREAM_MAX_MIN_USD = 100_000_000;
 /** 服务端留最近多久、最多几条,给断线续传和 since 补发用。 */
 export const STREAM_BUFFER_SEC = 3600;
 export const STREAM_BUFFER_MAX = 3_000;
+/**
+ * 合单事件(order)在缓存里另算条数,最多这么多:它们不挤掉鲸鱼动作那六类的 3,000 条,
+ * kind=all 的连接能补的和以前一样多。
+ */
+export const STREAM_ORDER_BUFFER_MAX = 3_000;
 /** 一次连接最多补发几条(超了只补最新的这么多条,hello 里写明)。 */
 export const STREAM_BACKLOG_MAX = 500;
 /** 全站最多几条连接、每把 key 最多几条。 */
@@ -62,13 +71,26 @@ export const STREAM_LATE_SLACK_SEC = 300;
  * /api/signals 的 bus 和 webhook 都按 key 的范围在服务端筛,这里也一样。其余四类是零上游
  * 的读物,和 §18、§20 的读物端点一样不看范围。
  */
-export const STREAM_KIND_SCOPE: Readonly<Partial<Record<FeedKind, string>>> = {
-  trade: "large",
-  consensus: "consensus",
-};
+export const STREAM_KIND_SCOPE: Readonly<Partial<Record<StreamKind, string>>> =
+  {
+    trade: "large",
+    consensus: "consensus",
+    // 合单事件和大额成交是同一类事实,和信号总线一样按 large 放行(lib/keyScopes.ts)。
+    order: "large",
+  };
+
+/** 流里能点名的类型:鲸鱼动作那六类,加上合单事件 order(要点名,all 不含它)。 */
+export const STREAM_KINDS = [...FEED_KINDS, "order"] as const;
+export type StreamKind = (typeof STREAM_KINDS)[number];
 
 /** SSE 的 event 字段。开放集:客户端认不得的事件请跳过。 */
-export const STREAM_EVENTS = ["hello", "item", "status", "bye"] as const;
+export const STREAM_EVENTS = [
+  "hello",
+  "item",
+  "order",
+  "status",
+  "bye",
+] as const;
 export type StreamEventName = (typeof STREAM_EVENTS)[number];
 
 /**
@@ -79,7 +101,7 @@ export const STREAM_BYE_REASONS = ["max_age", "access_changed"] as const;
 export type StreamByeReason = (typeof STREAM_BYE_REASONS)[number];
 
 export interface StreamFilter {
-  kinds: FeedKind[];
+  kinds: StreamKind[];
   /** kind 是不是没给(或给的 all):没给的话,key 没有范围的那几类不推,不报错。 */
   allKinds: boolean;
   minUsd: number;
@@ -111,20 +133,21 @@ export function parseStreamParams(
   },
   nowSec: number,
 ): ParsedStreamParams {
-  let kinds: FeedKind[] = [...FEED_KINDS];
+  // all 是鲸鱼动作那六类,不含合单事件 order(要点名)。
+  let kinds: StreamKind[] = [...FEED_KINDS];
   let allKinds = true;
   if (raw.kind != null && raw.kind !== "all") {
     const parts = raw.kind.split(",").map((s) => s.trim());
     const bad = parts.filter(
-      (p) => !(FEED_KINDS as readonly string[]).includes(p),
+      (p) => !(STREAM_KINDS as readonly string[]).includes(p),
     );
     if (parts.length === 0 || bad.length > 0) {
       return {
         ok: false,
-        error: `bad kind: use all or a comma list of ${FEED_KINDS.join(", ")}`,
+        error: `bad kind: use all or a comma list of ${STREAM_KINDS.join(", ")}`,
       };
     }
-    kinds = FEED_KINDS.filter((k) => parts.includes(k));
+    kinds = STREAM_KINDS.filter((k) => parts.includes(k));
     allKinds = false;
   }
   let minUsd = STREAM_FLOOR_USD;
@@ -158,7 +181,7 @@ export function parseStreamParams(
 }
 
 export type ScopedKinds =
-  | { ok: true; kinds: FeedKind[] }
+  | { ok: true; kinds: StreamKind[] }
   | { ok: false; error: string };
 
 /**
@@ -183,9 +206,9 @@ export function scopeKinds(
   return { ok: true, kinds: filter.kinds.filter((k) => !blocked.includes(k)) };
 }
 
-/** 一条要比对的东西:类型、金额、品类(和它在不在行情快照里)。 */
+/** 一条要比对的东西:类型、金额(合单事件是事件那一刻的链累计)、品类(和它在不在行情快照里)。 */
 export interface StreamMatchable {
-  kind: FeedKind;
+  kind: StreamKind;
   usd: number;
   category: string | null;
   /** 这个市场在不在行情快照里:不在的说不出品类,选了品类就不推(组合单也是)。 */

@@ -7329,6 +7329,356 @@
         "topDay"
       ]
     },
+    "OrderChainFigures": {
+      "type": "object",
+      "properties": {
+        "usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向成交的累计金额（美元）。"
+        },
+        "shares": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向成交的累计份额。"
+        },
+        "vwap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向成交的均价（按份额加权）。"
+        },
+        "orders": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向合单的张数（根合单算一张）。"
+        },
+        "fills": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向成交的笔数。"
+        },
+        "exitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "买入链上卖出的累计金额（美元）。"
+        },
+        "exitShares": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "买入链上卖出的累计份额。"
+        },
+        "firstTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向合单里最早一笔成交的时刻（unix 秒）。"
+        },
+        "lastTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "同向合单里最晚一笔成交的时刻（unix 秒）。"
+        }
+      },
+      "required": [
+        "usd",
+        "shares",
+        "vwap",
+        "orders",
+        "fills",
+        "exitUsd",
+        "exitShares",
+        "firstTs",
+        "lastTs"
+      ],
+      "description": "这条跟进链在事件那一刻的合计。usd、shares、vwap、orders、fills 只算同向的成交。"
+    },
+    "OrderEvent": {
+      "type": "object",
+      "properties": {
+        "rootId": {
+          "type": "number",
+          "description": "这条链的根合单编号（开链那张）；也是 /api/orders/{id} 能查的编号。"
+        },
+        "orderId": {
+          "type": "number",
+          "description": "引起这次事件的那张合单的编号。"
+        },
+        "event": {
+          "$ref": "#/components/schemas/OrderEventKind",
+          "description": "事件的种类。开放集，认不得的值请跳过。"
+        },
+        "seq": {
+          "type": "number",
+          "description": "同一条链上同一种事件的序号（从 0 数起）。"
+        },
+        "at": {
+          "type": "number",
+          "description": "事件写下的时刻（unix 秒）。"
+        },
+        "mode": {
+          "type": "string",
+          "x-extensible-enum": [
+            "live",
+            "shadow"
+          ],
+          "description": "事件写下时合单推送的模式：shadow 只记录、没有推送；live 推送开着。"
+        },
+        "ruleVersion": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "合出这张合单的规则版本（管理页改合单规则时加一）。"
+        },
+        "wallet": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "钱包地址（小写）。"
+        },
+        "side": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "BUY",
+            "SELL"
+          ],
+          "description": "这条链的方向。买入链上的卖出（exit）也写 BUY。"
+        },
+        "market": {
+          "$ref": "#/components/schemas/OrderMarket"
+        },
+        "chain": {
+          "$ref": "#/components/schemas/OrderChainFigures"
+        },
+        "order": {
+          "$ref": "#/components/schemas/OrderFigures"
+        },
+        "knownBefore": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "加码事件：读者此前已知的链累计（美元）；别的事件是 null。"
+        },
+        "tier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "加码事件：这次到达那一档的门槛金额（美元）；别的事件是 null。"
+        },
+        "flipOf": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "反手事件：原来那条链的 rootId；别的事件是 null。"
+        }
+      },
+      "required": [
+        "rootId",
+        "orderId",
+        "event",
+        "seq",
+        "at",
+        "mode",
+        "ruleVersion",
+        "wallet",
+        "side",
+        "market",
+        "chain",
+        "order",
+        "knownBefore",
+        "tier",
+        "flipOf"
+      ],
+      "description": "合单事件（拆单聚合，§25）。四条路径是同一个形状，同一个事件逐字段相同：信号总线 bus[] 里 order 行的 payload、webhook 的 bus.payload、实时流 order 事件的 data、/api/orders/{id} 的 events[]。幂等键 `order:{rootId}:{event}:{seq}`。取不到的字段写 null，不用 0 代替。"
+    },
+    "OrderEventKind": {
+      "type": "string",
+      "x-extensible-enum": [
+        "add",
+        "exit",
+        "final",
+        "flip",
+        "open"
+      ],
+      "description": "合单事件的种类：open 开链、add 加码、exit 撤退（买入链上的卖出）、flip 反手、final 定稿（那张合单收单）。"
+    },
+    "OrderFigures": {
+      "type": "object",
+      "properties": {
+        "usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单的成交金额（美元）。"
+        },
+        "shares": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单的成交份额。"
+        },
+        "vwap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单的均价（按份额加权）。"
+        },
+        "fills": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单合了几笔成交。"
+        },
+        "firstTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单最早一笔成交的时刻（unix 秒）。"
+        },
+        "lastTs": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这张合单最晚一笔成交的时刻（unix 秒）。"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "add",
+            "exit",
+            "root"
+          ],
+          "description": "这张合单在链上的身份：root 开链那张、add 同向跟进、exit 买入链上的卖出。"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "closed",
+            "open"
+          ],
+          "description": "open 还在合（窗口没关）；closed 已收单。"
+        },
+        "smallOnly": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "没有一笔单独过门槛、合计过门槛触发的（全小单）。"
+        }
+      },
+      "required": [
+        "usd",
+        "shares",
+        "vwap",
+        "fills",
+        "firstTs",
+        "lastTs",
+        "role",
+        "state",
+        "smallOnly"
+      ],
+      "description": "引起这次事件的那张合单在事件那一刻的样子。"
+    },
+    "OrderMarket": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "市场的 conditionId。"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "市场标题。"
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "市场的 slug。"
+        },
+        "eventSlug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "所属事件的 slug。"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "买卖的那一边（结果名）。"
+        },
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "那一边在市场里的序号。"
+        },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "那一边的代币 id（position id）。"
+        }
+      },
+      "required": [
+        "conditionId",
+        "title",
+        "slug",
+        "eventSlug",
+        "outcome",
+        "outcomeIndex",
+        "asset"
+      ],
+      "description": "这条链的根合单在哪个市场的哪一边。一条链只在一个市场的一边上。"
+    },
     "PnlLatest": {
       "type": "object",
       "properties": {
@@ -9259,11 +9609,12 @@
               "combo",
               "consensus",
               "move",
+              "order",
               "trade",
               "win"
             ]
           },
-          "description": "实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面。"
+          "description": "实际推哪几类。没点名 kind 时,key 没有订阅范围的大单(large)、共识(consensus)不在里面;合单事件(order)要点名才有。"
         },
         "minUsd": {
           "type": "number",
@@ -9543,7 +9894,7 @@
             "number",
             "null"
           ],
-          "description": "这一轮里最新的一条(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。"
+          "description": "这一轮里最新的一条 item(不论类型、你的过滤条件之前)第一次被看到的时刻;null = 还没有。合单事件(order)不算在内。"
         }
       },
       "required": [

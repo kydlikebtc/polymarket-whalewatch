@@ -488,3 +488,73 @@ describe("bus webhook current authorization", () => {
     db.close();
   });
 });
+
+// 合单事件(order,拆单聚合 S21):端点可勾选,不单开范围,key 有 large 就能收。
+describe("runBusWebhookCycle · 合单事件(order)", () => {
+  const orderPayload = {
+    rootId: 1,
+    orderId: 2,
+    event: "add",
+    seq: 0,
+    chain: { usd: 140_000, vwap: 0.5 },
+    market: { conditionId: "0xabc", title: "Market A" },
+    wallet: "0xw",
+  };
+
+  function endpoint(db: DB, busTypes: string[], keyScopes?: string[]) {
+    registerWebhook(
+      db,
+      {
+        apiKeyId: seedKey(db, keyScopes),
+        url: "https://o.example/hook",
+        secret: "s".repeat(16),
+        busTypes,
+      },
+      NOW - 500,
+    );
+  }
+
+  async function run(db: DB) {
+    const bodies: unknown[] = [];
+    const fetchFn = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
+    const r = await runBusWebhookCycle(db, { nowSec: NOW, fetchFn });
+    return { r, bodies: bodies as { bus: { sourceType: string; payload: unknown } }[] };
+  }
+
+  it("勾了 order、key 有 large 范围:收到合单事件,载荷原样是合单对象", async () => {
+    const db = openDb(":memory:");
+    endpoint(db, ["order"], ["large"]);
+    insertBus(db, {
+      sourceType: "order",
+      dedupKey: "order:1:add:0",
+      payload: orderPayload,
+    });
+    insertBus(db); // 逐笔的 large 事件:没勾,不收
+    const { r, bodies } = await run(db);
+    expect(r.sent).toBe(1);
+    expect(bodies[0].bus.sourceType).toBe("order");
+    expect(bodies[0].bus.payload).toEqual(orderPayload);
+    expect(() => BusEventV1Schema.parse(bodies[0])).not.toThrow();
+  });
+
+  it("key 没有 large 范围:勾了 order 也收不到", async () => {
+    const db = openDb(":memory:");
+    endpoint(db, ["order", "consensus"], ["consensus"]);
+    insertBus(db, { sourceType: "order", payload: orderPayload });
+    const { r } = await run(db);
+    expect(r.sent).toBe(0);
+  });
+
+  it("只勾了 large 的端点:照旧一笔成交一条,不收合单事件", async () => {
+    const db = openDb(":memory:");
+    endpoint(db, ["large"], ["large"]);
+    insertBus(db, { sourceType: "order", payload: orderPayload });
+    insertBus(db);
+    const { r, bodies } = await run(db);
+    expect(r.sent).toBe(1);
+    expect(bodies[0].bus.sourceType).toBe("large");
+  });
+});

@@ -289,12 +289,12 @@ function LiveStatus({ status }: { status: ApiDocsStatus | null }) {
         </StatCard>
         <StatCard label="bus[] sourceType">
           <div className="kpi-value">
-            {on.length > 0 ? on.map((b) => b.type).join(" · ") : "三类均未开启"}
+            {on.length > 0 ? on.map((b) => b.type).join(" · ") : "均未开启"}
           </div>
           <div className="kpi-sub">
             {off.length > 0
               ? `${off.map((b) => b.type).join(" · ")} 未开启 —— 该类型不出现在数组里`
-              : "三类全开 —— bus[] 会出现全部 sourceType"}
+              : "全部开启 —— bus[] 会出现全部 sourceType"}
           </div>
         </StatCard>
         <StatCard label="存证链最新一条">

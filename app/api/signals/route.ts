@@ -11,7 +11,7 @@ import { evaluateHealth } from "../../../lib/health";
 import { createPromiseCache } from "../../../lib/promiseCache";
 import { parseConfig } from "../../../lib/config";
 import { getBusSignals } from "../../../lib/signalBus";
-import { keyAllows } from "../../../lib/apiKeys";
+import { keyAllows, keyAllowsEvent } from "../../../lib/apiKeys";
 import type { SignalsResponse } from "../../../lib/contractResponses";
 
 export const runtime = "nodejs";
@@ -101,10 +101,11 @@ export async function GET(req: Request) {
             // 统一信号总线(大单/共识/发现…):既有字段只增不改。
             // **服务端按 key 的订阅范围过滤**——订阅方不必自己筛,也拿不到
             // 没订阅的类型(过滤在服务端才是边界,客户端过滤只是显示)。
+            // 合单事件(order)不单开范围,按 large 判(lib/keyScopes.ts)。
             bus: getBusSignals(db, {
               nowSec,
               windowSec: windowHours * 3600,
-            }).filter((r) => keyAllows(access.busTypes, r.sourceType)),
+            }).filter((r) => keyAllowsEvent(access.busTypes, r.sourceType)),
             delayedMin: delaySec / 60,
             healthy: health.ok,
             staleLoops: health.staleLoops,
