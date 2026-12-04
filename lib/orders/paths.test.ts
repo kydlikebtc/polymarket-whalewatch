@@ -415,7 +415,7 @@ describe("P19 验收", () => {
         expect(
           [...new Set([...r.detail.values()].map((o) => o.event))].sort(),
         ).toEqual(["add", "exit", "final", "flip", "open"]);
-        expect(keys.length).toBeGreaterThanOrEqual(12);
+        expect(keys).toHaveLength(14);
         expect(sorted(r.bus)).toEqual(keys);
         expect(sorted(r.hooks)).toEqual(keys);
         expect(sorted(r.stream)).toEqual(keys);
