@@ -94,7 +94,10 @@ export interface FeedOrdersOptions {
   minUsd: number;
   /** 最多给几行（调用方要 limit + 1 条来判断后面还有没有）。 */
   take: number;
-  /** 「只看这个品类」加在 WHERE 后面的一段（lib/whaleFeed.ts 给），没有就是空串。 */
+  /**
+   * 「只看这个品类」加在 WHERE 后面的一段（lib/whaleFeed.ts 给），没有就是空串。提醒行和合单表连着查，
+   * 这一段里的列要写明是提醒行的（`a.payload`）。
+   */
   cat: { sql: string; args: readonly string[] };
   rule: OrderRule;
 }

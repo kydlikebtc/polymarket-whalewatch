@@ -524,6 +524,65 @@ describe("验收 4：引擎上线之前的老行现切", () => {
   });
 });
 
+describe("品类页：按订单时按品类筛", () => {
+  /** 案例 A 的市场（Knicks vs. Bucks）记成 Crypto，夹具里别的市场都记成 Sports。 */
+  const CASE_A_CID = "0x7544c9c8";
+  function categorize(db: DB): void {
+    const ins = db.prepare(
+      `INSERT INTO market_latest (condition_id, rank, seen_at, title, category)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    const cids = [...new Set(DEC03_ENGINE_FEED.map((t) => t.conditionId))];
+    cids.forEach((c, i) =>
+      ins.run(c, i + 1, END - 60, c, c === CASE_A_CID ? "Crypto" : "Sports"),
+    );
+  }
+  const pick = (db: DB, cat: string) =>
+    readWhaleFeed(db, END, {
+      kind: "trade",
+      minUsd: 2_000,
+      limit: 240,
+      windowSec: 86_400,
+      view: "order",
+      cat,
+    });
+
+  for (const engine of [true, false]) {
+    it(`${engine ? "归到合单的行" : "现切的行"}：只留这个品类的市场，一行和不筛时一样`, async () => {
+      const db = openDb(":memory:");
+      await runFixture(db, engine);
+      categorize(db);
+      const all = orderView(db);
+      expect(all.more).toBe(false);
+      const crypto = pick(db, "Crypto");
+      expect(crypto.items.length).toBeGreaterThan(0);
+      expect(crypto.items.every((i) => (i.order?.id != null) === engine)).toBe(
+        true,
+      );
+      expect(crypto.items).toEqual(
+        all.items.filter((i) => i.conditionId === CASE_A_CID),
+      );
+      expect(pick(db, "Sports").items).toEqual(
+        all.items.filter((i) => i.conditionId !== CASE_A_CID),
+      );
+      db.close();
+    });
+  }
+
+  it("品类那一段认的是提醒行的载荷：合单表哪天也有了 payload 这一列，照样能筛", async () => {
+    const db = openDb(":memory:");
+    await runFixture(db, true);
+    categorize(db);
+    db.exec("ALTER TABLE order_fills ADD COLUMN payload TEXT");
+    expect(pick(db, "Crypto").items.map((i) => i.conditionId)).toEqual(
+      orderView(db)
+        .items.filter((i) => i.conditionId === CASE_A_CID)
+        .map((i) => i.conditionId),
+    );
+    db.close();
+  });
+});
+
 describe("readFeedOrders 的边角", () => {
   it("翻满上限时 capped 为真，接口的 more 跟着为真", () => {
     const db = openDb(":memory:");

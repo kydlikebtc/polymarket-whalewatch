@@ -166,6 +166,10 @@ function catClause(
 const ALERT_CID =
   "(CASE WHEN json_valid(payload) THEN lower(json_extract(payload, '$.conditionId')) END)";
 
+/** 同一个写法，写明是提醒行（a）的载荷：按订单时提醒行和合单表连着查。 */
+const ALERT_CID_A =
+  "(CASE WHEN json_valid(a.payload) THEN lower(json_extract(a.payload, '$.conditionId')) END)";
+
 /** 这个品类在行情快照里有没有市场;没有的话什么都不用读。 */
 function catExists(db: DB, cat: string): boolean {
   const row =
@@ -556,7 +560,7 @@ export function readWhaleFeed(
       since,
       minUsd,
       take,
-      cat: catClause(ALERT_CID, cat),
+      cat: catClause(ALERT_CID_A, cat),
       rule,
     });
     capped = r.capped;
