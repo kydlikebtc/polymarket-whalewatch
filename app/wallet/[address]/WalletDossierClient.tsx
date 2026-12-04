@@ -31,11 +31,13 @@ import PnlBreakdownBlock from "./PnlBreakdownBlock";
 import { CategoryBar, HoldingsMap } from "./WalletCharts";
 import WalletCombosBlock from "./WalletCombosBlock";
 import WalletTimelineBlock from "./WalletTimelineBlock";
+import WalletOrdersBlock from "./WalletOrdersBlock";
 import { subLabel } from "../../../lib/categoryLabel";
 import type { PortfolioValue } from "../../../lib/portfolioValue";
 import type { WalletCombos } from "../../../lib/walletCombos";
 import type { WalletTag } from "../../../lib/walletTags";
 import type { WalletTimeline } from "../../../lib/walletTimeline";
+import type { WalletOrders } from "../../../lib/orders/walletOrders";
 
 type PriceBand = { from: number; to: number; buyUsd: number; buyCount: number };
 type MarketFocus = {
@@ -145,6 +147,9 @@ type WalletResponse = {
   // null/缺失 = 现算降级或旧响应,整块省略。
   combos?: WalletCombos | null;
   timeline?: WalletTimeline | null;
+  // 出手记录(拆单聚合 S20):合单引擎的跟进链 + 引擎没记过的大额行现切的合单;
+  // null = 读失败(整块省略,页面其余部分照常),缺失 = 旧响应。
+  orders?: WalletOrders | null;
   recent: RecentTrade[];
   // 降级标志(见 route.localOnlyDossier):被限流/上游故障时仍回 200 + 本地
   // 档案,客户端按 retryAfterSec 倒计时自动重试实时层。
@@ -673,6 +678,11 @@ export default function WalletPage() {
         id: "wallet-timeline",
         label: `${t("持仓时间线")} ${data.timeline.total}`,
       });
+    if (data.orders)
+      sections.push({
+        id: "wallet-orders",
+        label: `${t("出手记录")} ${data.orders.summary.orders}`,
+      });
     if (data.combos && data.combos.combos > 0)
       sections.push({
         id: "wallet-combos",
@@ -1021,6 +1031,9 @@ export default function WalletPage() {
           {address && data.timeline ? (
             <WalletTimelineBlock address={address} timeline={data.timeline} />
           ) : null}
+
+          {/* 出手记录(拆单聚合 S20):一行一条跟进链,引擎没记过的在告警上现切 */}
+          {data.orders ? <WalletOrdersBlock orders={data.orders} /> : null}
 
           {/* 组合单雷达收录的、这个钱包的组合单(第二轮 U8) */}
           {address && data.combos && data.combos.combos > 0 ? (

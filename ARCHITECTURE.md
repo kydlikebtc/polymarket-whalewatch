@@ -581,6 +581,15 @@ exit only once it is confirmed. It is display only, like the board.
 60 moves of the last 30 days, grouped by snapshot), with the wallet's `smart_positions_wallets` row for when its
 book was last read and whether that read was whole. A wallet with neither gets no block; one that has left the
 pool keeps its moves until they age out. No upstream calls.
+`orders/walletOrders.ts` (2026-12-04, P18 of the split-order plan) reads the order engine's tables by wallet for the
+dossier's entries block: the wallet's `order_chains` whose root fired in the last 90 days (the wallet prefix of
+`idx_order_chains_key`), newest first, at most 100, each with its orders (`idx_orders_root`), its `add` events (how many,
+and which order each went out on), the outcome it flipped to and a settlement price from the alert outcomes of its anchored fills (the alerts'
+`(type, dedup_key)` index) or from `order_outcomes`. The wallet's large and smart rows in the same window that never
+reached `order_fills` are read the way the dossier's alert history reads them (the `created_at` index and a `LIKE`
+probe on the payload, at most 2,000, then an exact wallet match) and grouped with `sessionize()` as lower bounds. The
+summary is computed from the listed rows. No upstream calls and nothing written; `/api/wallet/[address]` turns a
+failed read into `orders: null`.
 `holdingsValidation.ts` is the validation that archive was kept for: evidence for deciding whether the board
 becomes a signal.
 Each market side's first day in `smart_positions_daily` (completed UTC days only) is one event, entered at

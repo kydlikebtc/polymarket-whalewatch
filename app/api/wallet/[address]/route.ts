@@ -42,6 +42,7 @@ import {
 } from "../../../../lib/portfolioValue";
 import { loadWalletCombos } from "../../../../lib/walletCombos";
 import { loadWalletTimeline } from "../../../../lib/walletTimeline";
+import { loadWalletOrders } from "../../../../lib/orders/walletOrders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -162,6 +163,17 @@ function timelineOf(db: DB, address: string) {
     return loadWalletTimeline(db, address, Math.floor(Date.now() / 1000));
   } catch (e) {
     console.warn("[/api/wallet] walletTimeline 读失败,降级 null:", e);
+    return null;
+  }
+}
+
+// 出手记录(拆单聚合 S20,lib/orders/walletOrders):合单引擎的跟进链,加上引擎没记过的
+// 大额行现切的合单。同样纯本地读,两条路径都给;读失败只降级 null,页面其余部分照常。
+function ordersOf(db: DB, address: string) {
+  try {
+    return loadWalletOrders(db, address, Math.floor(Date.now() / 1000));
+  } catch (e) {
+    console.warn("[/api/wallet] walletOrders 读失败,降级 null:", e);
     return null;
   }
 }
@@ -310,6 +322,7 @@ async function localOnlyDossier(
     style: styleOf(db, address),
     combos: combosOf(db, address),
     timeline: timelineOf(db, address),
+    orders: ordersOf(db, address),
     recent: warm?.recent ?? [],
     degraded,
     retryAfterSec,
@@ -410,6 +423,7 @@ export async function GET(
         style: styleOf(db, address),
         combos: combosOf(db, address),
         timeline: timelineOf(db, address),
+        orders: ordersOf(db, address),
         recent,
       });
     } catch (e) {

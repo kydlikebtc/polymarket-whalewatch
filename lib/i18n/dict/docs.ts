@@ -444,8 +444,10 @@ export const DICT_DOCS: Record<string, string> = {
     "A full profile of any wallet: track record, P/L, positions, trading style and the alerts this site has sent about it.",
   "顶部指标：已结算胜率、净盈亏（和 Polymarket 个人主页一致）、链上 PUSD 现金余额、近期告警、当前持仓、近期买入 / 卖出、拆单倾向、初动留存率，以及风格最像的池内钱包。":
     "Top metrics: settled win rate, net P/L (matching the Polymarket profile page), on-chain PUSD cash balance, recent alerts, current positions, recent buys / sells, split-order tendency, initial-move retention, and the pool wallets with the most similar style.",
-  "往下依次是当前持仓、持仓时间线（池内钱包才有）、组合单（组合单雷达收录过才有）、专攻类别、买入赔率分布、本站历史告警、价格影响（告警之后市场有没有保住那波移动）、交易风格和最近成交。":
-    "Further down: current positions, the position timeline (pool wallets only), combos (only if the combo radar has collected any), focus categories, buy-odds distribution, this site's past alerts, price impact (whether the market held the move after an alert), trading style and recent trades.",
+  "往下依次是当前持仓、持仓时间线（池内钱包才有）、出手记录、组合单（组合单雷达收录过才有）、专攻类别、买入赔率分布、本站历史告警、价格影响（告警之后市场有没有保住那波移动）、交易风格和最近成交。":
+    "Further down: current positions, the position timeline (pool wallets only), entries, combos (only if the combo radar has collected any), focus categories, buy-odds distribution, this site's past alerts, price impact (whether the market held the move after an alert), trading style and recent trades.",
+  "「出手记录」是这个钱包近 90 天的每一次出手：一行是一条跟进，首发和之后的加码、撤退、反手都在这一行，写出累计金额、均价、出手次数和笔数，点「N 次出手」看每一次。没结算的买入写若中净赚，结算了写命中或失手和已实现。上面一行汇总出手次数、合单命中率、平均每次出手的金额和多笔合单的占比。":
+    "\"Entries\" lists every entry this wallet made in the last 90 days: each row is one follow chain, with the opening order and its later adds, retreats and flip on the same row, showing the running total, average price, number of entries and fills; click \"Entries N\" to see each one. An unsettled buy shows its profit if right; once settled it shows hit or miss and the realized result. A line above sums up entries, the order hit rate, the average per entry and the share of multi-fill orders.",
   "「盈亏拆解」点一下加载：资金曲线和最大回撤，盈亏里多少来自买卖和持仓、多少来自返佣和奖励，以及手续费、注册日期和最大单笔盈利。":
     "“P/L breakdown” loads on click: the equity curve and maximum drawdown, how much of the P/L came from trading and holding versus rebates and rewards, plus fees, sign-up date and the largest single win.",
   "页底的「聪明钱自测判决」也是点一下加载。":
@@ -462,6 +464,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The total value on the Current position card is Polymarket's own figure: single-market positions at the current price plus unfinished combos at cost, PUSD cash not included. The live-positions line under it counts only the positions listed in the table.",
   "持仓时间线只记单笔 ≥ $1,000 的变动，留 30 天，清仓在这个钱包下一次快照之前可能撤回；组合单一块只有组合单雷达收录到的（单笔 ≥ $1,000），不是它的全部组合单。两块都只展示，不进评分。":
     "The position timeline records only moves of $1,000 or more and keeps them 30 days; an exit can be withdrawn until this wallet's next snapshot. The combos block has only what the combo radar collected (fills of $1,000 or more), not all of the wallet's combos. Both are display only, not part of the score.",
+  "出手记录里金额前带「≥」的一行，是合单引擎没记过的大额成交在本站告警上现切的合单，只看得到过门槛的成交，没有加码、撤退的记录；区块顶上写着完整记录从哪天起。盈亏不减手续费，合单命中率和告警战绩并排看，不进战绩，也不改评分。":
+    "A row in Entries whose amount carries a ≥ is an order grouped on the spot from this site's alerts, for large fills the order engine never recorded: only fills above the threshold are visible and there is no record of adds or retreats; the top of the block says from which day the records are complete. P&L is before fees, and the order hit rate sits beside the alert record, is not part of it and does not change the score.",
   "页面上方出现「先展示本地留存数据」的提示时，你看到的是本站缓存，不是实时数据，倒计时结束会自动重试。":
     "When a notice at the top says locally stored data is being shown first, you're looking at this site's cache rather than live data; it retries automatically when the countdown ends.",
 
