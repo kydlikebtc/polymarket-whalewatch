@@ -1718,6 +1718,23 @@ more (the first accumulation tier) that no alert matched. The card quotes the ac
 230 ms and the card about 740 ms. Read only; nothing reaches pushes, the record, the signal bus or the contract, and
 the accumulation rules, pushes and evaluation are untouched.
 
+`orders/counterparty.ts` (2026-12-05, P26 of the split-order plan, S28) answers who an order filled against. It reads
+upstream only when a visitor opens an engine order: the dossier's 「出手记录」 (the opening order of a recorded chain) and
+the home whale stream by order (a multi-fill engine order). `getMarketTrades` in `polymarket.ts` reads one market's
+`/v2/trades` with `taker_only=false`, which adds the maker side's rows, each with its own wallet and the taker's
+transaction hash (probed on a runner 12-05 in PR #182: 618 maker rows over 3 markets, all with a wallet, all sharing a
+taker's hash). The bare market feed ignores start/end, so the read pages back from the newest row until it passes the
+order's first fill, at most 6 pages of 500 rows; a busy market's page spans about an hour, so an older order there is
+stored as `out_of_reach`. Counterparties are the other wallets' rows on the same market in the transactions of the
+order's own taker fills (`order_fills.taker = 1`, `tx`), summed per wallet (shares × price), top three with shares and
+the rest folded; smart-money list tags come from `smart_wallets` and the market-maker mark from `wallet_stats`
+(`MARKET_MAKER_MIN_MARKETS`), as of the read. The result goes into `order_counterparty_reads` (one row per order) and
+`order_counterparties` (one per wallet), both kept 90 days like the fills, so a second click reads the database. An
+order still filling, one whose fills were pruned, or one with no taker fills is answered without an upstream call.
+`/api/orders/[id]/counterparty` is a page endpoint, not in the contract; upstream reads share a process-wide budget of
+30 requests a minute, reserved per read before it starts, and an empty budget answers 429 「稍后再试」. Pushes, the
+contract, the order object and every published number are unchanged.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

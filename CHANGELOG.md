@@ -38,6 +38,36 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Order counterparties (对手盘读数)
+
+Item P26 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S28). Opening an order now
+shows who it filled against. Display only: pushes, the contract, the order object and every published number are
+unchanged.
+
+- **Probe first (PR #182).** An opt-in canary probe (`CANARY_COUNTERPARTY_PASS`, pull requests only) read three real
+  markets with `/v2/trades?condition=…&taker_only=false`. All three conditions held: the 618 maker rows all carried a
+  wallet, all shared a transaction hash with a taker row, and each picked trade was reached within the page budget (a
+  busy market's 500-row page spans about an hour).
+- **Reading (`lib/orders/counterparty.ts`, `getMarketTrades`).** On first open, the market's fills are read back from the
+  newest until the order's first fill (at most 6 pages); counterparties are the other wallets in the transactions of the
+  order's own taker fills, summed per wallet. The top three show amount and share, the rest fold into 「其他 N 个钱包」,
+  concentration is the top three's share; smart-money list tags and the market-maker mark are as of the read. Orders
+  still filling, with pruned fills (90 days), with no taker fills, or older than the pages reach say so instead.
+- **Storage.** `order_counterparty_reads` and `order_counterparties`, both 90 days in the storage ledger, pruned with the
+  order fills. A second open reads the database, never the upstream.
+- **Endpoint.** `GET /api/orders/{id}/counterparty`, a page endpoint outside the contract. Upstream reads share a
+  site-wide budget of 30 requests a minute; when it is spent the endpoint answers 429 and the page says 「稍后再试」 with a
+  retry button.
+- **Pages.** The dossier's 「出手记录」 gains a 「对手盘」 button on rows the order engine recorded (the chain's opening
+  order); the home whale stream by order shows the block inside an opened multi-fill engine order. `/trades` by order is
+  grouped on the page from the trade feed and carries no engine order id, so it has no counterparty block. Guide and
+  docs describe both.
+- Tests: the probe's pure checks and four failure modes; the reading against a fixture (a three-fill order, two wallets
+  plus a market maker, shares and tags, a row with a foreign hash, another market and the wallet's own maker fill not
+  counted); stored reads not calling the upstream; the budget and the 429; the route's 400, 404 and 502.
+- Rollback: older code ignores the two new tables, which are pruned on their own schedule only by this version; they can
+  be dropped by hand.
+
 ### 2026-12-05 — Position builds (建仓层)
 
 Item P25 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S27), the first of its

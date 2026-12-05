@@ -415,4 +415,8 @@ export const DICT_WALLET: Record<string, string> = {
   "近 {d} 天没有买入建仓": "No buy builds in the last {d} days",
   "合单来自合单引擎（影子和正式都算）和本站大额、聪明钱提醒里引擎没记过的段；有现切的段时金额前带「≥」，是下限。建仓只是展示，不进推送，也不进战绩。":
     "Orders come from the order engine (shadow and live alike) and from stretches of this site's large and smart-money alerts the engine never recorded; when a build includes such a stretch its amount carries a ≥ and is a lower bound. Builds are display only, not part of pushes or the track record.",
+  // 出手记录的对手盘（拆单聚合 S28，P26）
+  收起首发那一张的对手盘: "Hide the opening order's counterparties",
+  看首发那一张是从谁手里成交的: "See who the opening order filled against",
+  首发那一张合单的对手盘: "Counterparties of the opening order",
 };
