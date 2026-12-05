@@ -1034,7 +1034,9 @@ export default function WalletPage() {
           ) : null}
 
           {/* 出手记录(拆单聚合 S20):一行一条跟进链,引擎没记过的在告警上现切 */}
-          {data.orders ? <WalletOrdersBlock orders={data.orders} /> : null}
+          {data.orders ? (
+            <WalletOrdersBlock orders={data.orders} address={address} />
+          ) : null}
 
           {/* 组合单雷达收录的、这个钱包的组合单(第二轮 U8) */}
           {address && data.combos && data.combos.combos > 0 ? (

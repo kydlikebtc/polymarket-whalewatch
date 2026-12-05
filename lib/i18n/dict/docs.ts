@@ -1184,6 +1184,10 @@ export const DICT_DOCS: Record<string, string> = {
     "“Marks” at the top of Replay defaults to “By order”: large trades and smart money get one dot per order, bigger for a larger total, and hovering shows the fill count, average price and duration; switch to “By fill” for one dot per fill again, and this device remembers it.",
   "按订单画时，金额前带「≥」的点是本站在告警上现切的合单，只看得到过告警门槛的成交，合计是下限。":
     "Drawn by order, a dot whose amount starts with “≥” is an order this site grouped on the fly from its alerts, which only see fills that passed the alert threshold, so its total is a lower bound.",
+  "「出手记录」右上角可以切到「按建仓」：同一结果上跨小时、跨天的买入合单串成一次建仓（相邻两张间隔不超过 48 小时、从首笔起不超过 14 天，中间卖出过半就断开），一行写累计金额、均价、次数、首末时间和「还在加」，点「N 次」看包含的每一张合单。":
+    "In “Entries” you can switch to “By position build” at the top right: buy orders on one outcome across hours and days are chained into one position build (consecutive orders at most 48 hours apart and within 14 days of the first fill; selling more than half breaks it), and each row shows the total, average price, number of orders, first and last time and “Still adding”; click “N×” to see each order in it.",
+  "按建仓只是换个分组看同一批合单：金额前带「≥」的建仓里有现切的合单，是下限；建仓不进推送，也不进战绩。":
+    "By position build only regroups the same orders: a build whose amount starts with “≥” includes orders grouped on the spot and is a lower bound; builds do not go into pushes or the track record.",
   // 拆单聚合 P21 三层战绩（钱包档案、信号战绩）
   "「本工具历史命中」顶上是三层战绩：近 30 天本站对这个钱包的大额和聪明钱提醒，按逐笔、合单、市场三种样本单位各打一次分，写出样本、命中、市场同价位预期、超额和判词。逐笔那一行就是推送里的数。":
     "At the top of “This tool's past hits” is the three-layer record: this site's large-trade and smart-money alerts on the wallet over the last 30 days, scored once for each of three sample units (per fill, per order, per market), with samples, hits, what the market expected at the same prices, excess and verdict. The per-fill row is the number in pushes.",

@@ -1695,6 +1695,29 @@ and the difference, the cost of following; four groups by the recorded retention
 contract, cached 60 seconds, zero upstream) and says 「合单推送打开之后才有读数」 until an opening has been sent. Read
 only; nothing reaches pushes, notifications, the signal bus or the contract.
 
+`orders/builds.ts` (2026-12-05, P25 of the split-order plan, S27) is the position-build layer: a wallet's buy orders on
+one outcome token across hours and days, chained into one build. Orders are the engine's `orders` rows (shadow and live)
+plus the loose stretches of large and smart alerts the engine never recorded, folded with the three-layer record's join
+rule (`readWalletFoldedOrders` in `orders/recordLayers.ts`, which now also carries each order's asset, alert rows and
+largest alerted fill); engine orders with no alert rows (small-only roots, exits, sub-floor add-ons) are read from
+`orders` directly (`fired_at` index, then `last_ts`). `buildPositions` is pure: per wallet and token, by first fill, a
+buy joins the current build when its first fill is within `gapSec` (48 hours) of the build's last fill and the build
+stays within `maxSpanSec` (14 days) of its first fill; sells on the same token add to the build's sold shares, and once
+they reach `exitPct` (50%, P10's retreat line) of the shares bought the build is broken and the next buy starts a new
+one. The average is dollars ÷ shares; "still adding" is a last fill within 48 hours and no retreat; a build with a loose
+stretch is a lower bound (`atLeast`). Names come from the newest engine order of that wallet and token
+(`idx_orders_key`), else from one of the build's alert rows by id. The dossier reads `/api/wallet/[address]/builds`
+(90 days by last fill, 100 builds, not in the contract, cached 60 seconds, zero upstream) only when 「出手记录」 is switched
+to 「按建仓」; by order stays the default and `/api/wallet` is unchanged. `loadBuildCompare`
+(`/api/admin/orders/build-compare`, the 合单校准 card 「建仓层和拆单累计」) folds every wallet over 30 days plus 14 + 2
+days back, matches each `accum_alerts` row of the 30 days to the build of the same wallet and outcome (token when
+recorded, else market and outcome index) whose span widened by 48 hours overlaps the alert's window, nearest first fill
+first, and counts mixed builds (a fill of $10,000 or more), small-only builds and no build; then builds of $25,000 or
+more (the first accumulation tier) that no alert matched. The card quotes the accumulation evaluation's conclusion
+(`accumConclusion`) as it stands. At 110k alerts over 91 days, the dossier read of the busiest wallet takes about
+230 ms and the card about 740 ms. Read only; nothing reaches pushes, the record, the signal bus or the contract, and
+the accumulation rules, pushes and evaluation are untouched.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

@@ -4,6 +4,9 @@
 // 首发和之后的加码、撤退、反手；合单引擎没记过的大额成交在告警上现切，一行一张合单，只有规模和
 // 结算。顶部一行注明完整记录从哪一天起（合单引擎的起点），下面一行汇总四个数，表里点开一行看每一次
 // 出手。读法在 lib/orders/walletOrders.ts，每一格写什么在 ./walletOrdersView.ts。零上游，只展示。
+//
+// 有出手记录时表头右边多一个「按合单 / 按建仓」的切换（拆单聚合 S27，P25），默认按合单，和原来一样；
+// 按建仓时一次建仓一行（./WalletBuildsTable.tsx），切过去才去取。
 
 import { useCallback, useState } from "react";
 import type {
@@ -13,7 +16,8 @@ import type {
 import { useLang } from "../../i18n";
 import type { TFn } from "../../markets/marketColumns";
 import { orderRuleLabel } from "../../orderRowView";
-import { MarketSlugActions, SideTag, Tag } from "../../ui";
+import { MarketSlugActions, Segmented, SideTag, Tag } from "../../ui";
+import WalletBuildsTable from "./WalletBuildsTable";
 import {
   cappedNote,
   moreStepsText,
@@ -220,10 +224,14 @@ function OrderRow({
   );
 }
 
+type Grouping = "order" | "build";
+
 export default function WalletOrdersBlock({
   orders,
+  address,
 }: {
   orders: WalletOrders;
+  address: string;
 }) {
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
@@ -238,15 +246,31 @@ export default function WalletOrdersBlock({
     });
   }, []);
   const { rows, rules } = orders;
+  // 按合单还是按建仓；没有出手记录时不放切换。
+  const [grouping, setGrouping] = useState<Grouping>("order");
+  const byBuild = grouping === "build" && rows.length > 0;
 
   return (
     <section id="wallet-orders" style={{ marginBottom: "var(--s-5)" }}>
       <div className="ds-card" style={{ overflow: "hidden" }}>
         <div className="card-bar">
           <span>{t("出手记录 · 近 {d} 天", { d: rules.windowDays })}</span>
+          {rows.length > 0 ? (
+            <Segmented<Grouping>
+              ariaLabel={t("按合单还是按建仓")}
+              value={grouping}
+              onChange={setGrouping}
+              options={[
+                { value: "order", label: t("按合单") },
+                { value: "build", label: t("按建仓") },
+              ]}
+            />
+          ) : null}
         </div>
         <div className="note-strip">{sinceNote(orders.since, t, fmtDate)}</div>
-        {rows.length === 0 ? (
+        {byBuild ? (
+          <WalletBuildsTable address={address} fmtWhen={fmtWhen} />
+        ) : rows.length === 0 ? (
           <div
             className="ds-empty"
             style={{
@@ -329,30 +353,32 @@ export default function WalletOrdersBlock({
             ) : null}
           </>
         )}
-        <div className="note-strip">
-          <div>
-            {t(
-              "一行是一条跟进：同一钱包在同一结果、同一方向上的首发，和之后的加码、撤退、反手；点开看每一次出手。",
-            )}
+        {byBuild ? null : (
+          <div className="note-strip">
+            <div>
+              {t(
+                "一行是一条跟进：同一钱包在同一结果、同一方向上的首发，和之后的加码、撤退、反手；点开看每一次出手。",
+              )}
+            </div>
+            <div>{orderRuleLabel(rules.gapSec, t)}</div>
+            <div>
+              {t(
+                "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时也会记；没跨过这一截的加单只算进出手次数。点开的明细里，发出加码提醒的那一次后面标着「加码」。",
+              )}
+            </div>
+            <div>
+              {t(
+                "盈亏都不减手续费。买入没结算写若中净赚：剩下的份额按 $1 兑付，加上卖出拿回的钱，减去买入的累计；结算了写已实现。卖出不知道当初的买入成本，只写卖出金额。",
+              )}
+            </div>
+            <div>
+              {t(
+                "合单命中率：已结算的买入合单里命中的比例，一张合单一个样本，平局不算；少于 {n} 张写样本不足。和本站告警战绩并排看，不进战绩。",
+                { n: rules.minSamples },
+              )}
+            </div>
           </div>
-          <div>{orderRuleLabel(rules.gapSec, t)}</div>
-          <div>
-            {t(
-              "加码按加码提醒的规则计次：累计比上次提醒时大出一截才记一次，首发那一张还在成交时也会记；没跨过这一截的加单只算进出手次数。点开的明细里，发出加码提醒的那一次后面标着「加码」。",
-            )}
-          </div>
-          <div>
-            {t(
-              "盈亏都不减手续费。买入没结算写若中净赚：剩下的份额按 $1 兑付，加上卖出拿回的钱，减去买入的累计；结算了写已实现。卖出不知道当初的买入成本，只写卖出金额。",
-            )}
-          </div>
-          <div>
-            {t(
-              "合单命中率：已结算的买入合单里命中的比例，一张合单一个样本，平局不算；少于 {n} 张写样本不足。和本站告警战绩并排看，不进战绩。",
-              { n: rules.minSamples },
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </section>
   );
