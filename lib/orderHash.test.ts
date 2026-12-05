@@ -13,6 +13,7 @@ const OTHER = "0xfa4e000000000000000000000000000000003302";
 const EXCHANGE = "0xfa4e0000000000000000000000000000000ee001";
 const SIG = `0x${"d0".repeat(32)}`;
 const MATCHED = `0x${"63".repeat(32)}`;
+const XFER = `0x${"c3".repeat(32)}`;
 const H1 = `0x${"a1".repeat(32)}`;
 const H2 = `0x${"b2".repeat(32)}`;
 
@@ -29,15 +30,23 @@ describe("回执里的订单哈希", () => {
         // 别的形状：三个 topic 的、订单哈希是零的，都不算。
         log([MATCHED, H1, addressTopic(W)]),
         log([SIG, `0x${"0".repeat(64)}`, addressTopic(W), addressTopic(OTHER)]),
+        // ERC-1155 TransferSingle(operator, from, to)：第二个 topic 是地址，不算。
+        log([
+          XFER,
+          addressTopic(EXCHANGE),
+          addressTopic(W),
+          addressTopic(OTHER),
+        ]),
       ],
       W.toUpperCase().replace("0X", "0x"),
     );
     expect(ev).toEqual({
-      logs: 4,
+      logs: 5,
       fillShapes: { [SIG]: 2 },
       ownOrderHashes: [H1],
       asTaker: 1,
       contracts: [EXCHANGE],
+      walletShapes: { [SIG]: 2 },
     });
     expect(topicAddress(addressTopic(W))).toBe(W);
   });

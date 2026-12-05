@@ -16,6 +16,7 @@ export interface ReceiptLog {
 
 const TOPIC_RE = /^0x[0-9a-fA-F]{64}$/;
 const ZERO_TOPIC = `0x${"0".repeat(64)}`;
+const ADDRESS_TOPIC_RE = /^0x0{24}[0-9a-f]{40}$/;
 
 /** 地址补成 32 字节的 topic（小写）。 */
 export const addressTopic = (wallet: string): string =>
@@ -36,6 +37,8 @@ export interface OrderHashEvidence {
   asTaker: number;
   /** 这些日志是哪几个合约发的。 */
   contracts: string[];
+  /** 认出这个钱包的日志按事件签名计数（挂单方、吃单方两格合起来）。 */
+  walletShapes: Record<string, number>;
 }
 
 /** 一笔交易的回执日志里，这个钱包的订单哈希、挂单方、吃单方读不读得到。 */
@@ -48,11 +51,18 @@ export function orderHashEvidence(
   const own = new Set<string>();
   const contracts = new Set<string>();
   let asTaker = 0;
+  const walletShapes: Record<string, number> = {};
   for (const l of logs) {
     const t = (l.topics ?? []).map((x) => String(x).toLowerCase());
     if (t.length !== 4 || !t.every((x) => TOPIC_RE.test(x))) continue;
     if (t[1] === ZERO_TOPIC) continue;
+    // 第二个 topic 是地址（前 12 字节是 0）的不是订单哈希：ERC-1155 的 TransferSingle(operator, from,
+    // to) 也是四个 topic，形状一样（探针第一轮就被它混进来过）。
+    if (ADDRESS_TOPIC_RE.test(t[1])) continue;
     fillShapes[t[0]] = (fillShapes[t[0]] ?? 0) + 1;
+    if (t[2] === me || t[3] === me) {
+      walletShapes[t[0]] = (walletShapes[t[0]] ?? 0) + 1;
+    }
     if (t[2] === me) {
       own.add(t[1]);
       contracts.add(l.address.toLowerCase());
@@ -68,6 +78,7 @@ export function orderHashEvidence(
     ownOrderHashes: [...own],
     asTaker,
     contracts: [...contracts],
+    walletShapes,
   };
 }
 

@@ -2609,6 +2609,7 @@ const orderHashProbe: Probe = {
     let withTaker = 0;
     const shapes: Record<string, number> = {};
     const contracts = new Set<string>();
+    const walletShapes: Record<string, number> = {};
     const errors: string[] = [];
     for (const t of picks) {
       const r = await fetchReceiptLogs(t.transactionHash, DEFAULT_RPCS);
@@ -2626,12 +2627,17 @@ const orderHashProbe: Probe = {
         shapes[k] = (shapes[k] ?? 0) + v;
       }
       for (const a of ev.contracts) contracts.add(a);
+      for (const [k, v] of Object.entries(ev.walletShapes)) {
+        walletShapes[k] = (walletShapes[k] ?? 0) + v;
+      }
       c.info(
         `${who}:${new URL(r.rpc).host} 回执 ${ev.logs} 条日志,成交形状的 ${Object.values(ev.fillShapes).reduce((a, b) => a + b, 0)} 条;这个钱包在挂单方那一格 ${ev.ownOrderHashes.length} 个订单哈希,在吃单方那一格 ${ev.asTaker} 条`,
       );
     }
     c.info(
       `成交形状的事件签名:${Object.entries(shapes)
+        .map(([k, v]) => `${k.slice(0, 10)}… ${v} 条`)
+        .join(",") || "没有"};认出钱包的那几条:${Object.entries(walletShapes)
         .map(([k, v]) => `${k.slice(0, 10)}… ${v} 条`)
         .join(",") || "没有"};发事件的合约:${[...contracts].join(", ") || "没有"}`,
     );
