@@ -123,6 +123,34 @@ export function smallOnlyStateText(s: OrderEngineStatus): string {
   return "开着：全小单合单按合单推送发出，标题行用 🧩";
 }
 
+/** 「同事件合并」那一格（S30）：现在开没开，开着的时候生不生效。 */
+export function eventMergeStateText(s: OrderEngineStatus): string {
+  if (!s.config.eventMerge) {
+    return "关着：同一事件相邻盘口的首发各发一条";
+  }
+  if (!s.config.enabled) return "开着，但引擎关着，不生效";
+  if (s.config.push !== "on") return "开着，但合单推送关着，不生效";
+  return "开着：同一钱包 10 秒内在同一事件买入的几张首发合成一条";
+}
+
+/** 翻动同事件合并之前的确认框正文（window.confirm，纯文本，S30）。 */
+export function eventMergeConfirmText(to: boolean): string {
+  if (!to) {
+    return [
+      "关掉同事件合并？",
+      "",
+      "下一轮（4 秒内）起，同一事件相邻盘口的首发各发一条。已经合在一起的消息照常原地编辑，之后的加码、撤退照常回复在它下面。",
+    ].join("\n");
+  }
+  return [
+    "打开同事件合并？",
+    "",
+    "下一轮（4 秒内）起，同一钱包在同一事件（不是多结果互斥的事件）里 10 秒内买入的首发，第二张起不单独发，改成编辑第一张的消息，多一行盘口；一个事件最多合 3 张。合并的消息标题写钱包和事件，每个盘口一行，合计只写金额。之后的加码、撤退照常回复在合并的那条下面。",
+    "",
+    "只管 Telegram 的合单推送：Discord、延迟出口、X 和个人通知照常按单张发。",
+  ].join("\n");
+}
+
 /** 闸门 A 第 3 条没下结论的原因，接在判定后面；下了结论是空串。 */
 function gateThreeWhy(g: GateThreeReading): string {
   if (g.c3.verdict !== "insufficient") return "";

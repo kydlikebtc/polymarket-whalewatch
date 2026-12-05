@@ -186,7 +186,20 @@ function FeedRow({
         ? t("这是本站第一次在大赢家榜上看到它的时刻，不是结算的时刻。")
         : undefined;
   return (
-    <li className="feed-row">
+    <li
+      className={
+        order?.group && order.group !== item.key
+          ? "feed-row feed-row--merged"
+          : "feed-row"
+      }
+      title={
+        order?.group && order.group !== item.key
+          ? t(
+              "同一钱包 10 秒内在同一事件里买入，和上面那一张算一组（只是页面上缩进，推送是否合并看合单推送的开关）",
+            )
+          : undefined
+      }
+    >
       <div className="feed-row__top">
         <Link
           className="ds-tag ds-tag--brand ds-tag--sm feed-row__kind"
@@ -358,7 +371,7 @@ export function WhaleFeedPanel({
     `/api/whale-feed?kind=${kind}&minUsd=${min}&win=${win}` +
     (cat == null ? "" : `&cat=${encodeURIComponent(cat)}`) +
     (watchOnly ? "&wide=1" : "") +
-    (view === "order" ? "&view=order&relative=1" : "");
+    (view === "order" ? "&view=order&relative=1&merge=1" : "");
 
   const load = useCallback(async () => {
     const mine = ++seq.current;

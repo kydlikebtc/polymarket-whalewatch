@@ -5,10 +5,12 @@ import { isPermanentSendError } from "../telegram";
 import type { OrderMessageRef, OrderReplyRef, OrderSender } from "../tgTargets";
 import { DEFAULT_ORDER_ENGINE } from "./config";
 import { lastNotifyBeforeOf } from "./follow";
+import { findMergeLeader, mergeGroupOf, recordMerge } from "./eventMerge";
 import {
   formatOrderAdd,
   formatOrderExit,
   formatOrderFold,
+  formatOrderMerged,
   formatOrderRoot,
   isStaticRoot,
   renderedHash,
@@ -154,10 +156,15 @@ export interface OrderDeliveryInput {
    * false 时排着的查询、等着补的静默编辑都清掉，正在查的那个回来以后也不补。没给当作开着。
    */
   walletLookups?: boolean;
+  /**
+   * 同事件合并（S30，./eventMerge.ts）：开着时，同一钱包几秒内在同一事件里买入的首发并进先发的那条
+   * 消息（编辑它，多一行盘口），不单独发。没给当作关：投递和改动之前一样。
+   */
+  eventMerge?: boolean;
 }
 
 export interface OrderDeliveryResult {
-  /** 发出的首发（含反手链的首发）。 */
+  /** 发出的首发（含反手链的首发；并进别的消息的也算）。 */
   sent: number;
   /** 发出的回复（加码、撤退、清仓）。 */
   replies: number;
@@ -255,6 +262,8 @@ export class OrderDelivery {
   private readonly refresh = new Map<number, number>();
   /** 这一轮合单推送开着没有（S14）：开着时才看查询的队列。 */
   private lookupsLive = false;
+  /** 这一轮现在收合单推送的目标（同事件合并找先发的那条消息用）。 */
+  private active: ReadonlySet<string> = new Set();
 
   constructor(private readonly deps: OrderDeliveryDeps) {
     this.db = deps.db;
@@ -294,6 +303,7 @@ export class OrderDelivery {
       input.nowSec + Math.max(0, Math.floor((this.clock() - started) / 1000));
     const active: ReadonlySet<string> = new Set(sender.activeKeys());
     if (active.size === 0) return out;
+    this.active = active;
     this.quotes?.beginRound(input.nowSec);
     this.applyLookups(input.nowSec);
     const stopped = await this.sends(sender, input, sendNowSec, out);
@@ -502,6 +512,12 @@ export class OrderDelivery {
       ? [...msgs]
       : msgs.filter((m) => m.renderedRev < v.rev);
     if (behind.length === 0) return { called: false, transient: false };
+    // 同事件合并（S30）：这条链的消息是合并的那一条，按整组改，不按单张。
+    const group = mergeGroupOf(this.db, v.rootId);
+    if (group) {
+      const r = await this.editMerged(sender, group, behind, input, out);
+      return { called: r.called, transient: r.transient };
+    }
     // 定型的根消息（单笔、买入链上没有卖出）和逐笔提醒逐字相同，之后不编辑（静默编辑除外）。
     if (!force && isStaticRoot(v)) {
       this.markRendered(
@@ -675,6 +691,11 @@ export class OrderDelivery {
     }
     if (!this.cas(e.id, "", "claimed", input.nowSec)) return false;
     budget.used++;
+    // 同事件合并（S30）：能并进先发的那条消息就改那一条，不单独发。
+    if (input.eventMerge === true && e.kind === "open") {
+      const merged = await this.mergeOpening(sender, e, v, input, out);
+      if (merged !== null) return merged;
+    }
     // 反手链的首发回复在旧链的根消息下面。
     const flipOf =
       e.kind === "flip"
@@ -774,6 +795,170 @@ export class OrderDelivery {
       );
       return true;
     }
+  }
+
+  // 同事件合并（S30）的整组正文。
+  private async mergedHtml(
+    group: readonly number[],
+    input: OrderDeliveryInput,
+  ): Promise<string | null> {
+    const views = group
+      .map((id) => loadOrderChainView(this.db, id))
+      .filter((v): v is OrderChainView => v != null);
+    if (views.length === 0) return null;
+    const x = await this.extras(views[0], input);
+    const ev = this.db
+      .prepare(
+        "SELECT event_title FROM market_latest WHERE condition_id = ? AND event_title IS NOT NULL",
+      )
+      .get(views[0].conditionId.toLowerCase()) as
+      | { event_title: string }
+      | undefined;
+    return formatOrderMerged(views, x, ev?.event_title ?? null);
+  }
+
+  // 同事件合并（S30）：同一条 Telegram 消息在组里每条链下面各登记了一行，改完以后这条消息的每一行都记成
+  // 这一次的正文、各自链此刻的版本号（不然另一条链下一次会拿旧的哈希再改一遍）。
+  private markMerged(
+    group: readonly number[],
+    m: MessageRow,
+    hash: string,
+    editedAt: number | null,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE order_messages
+            SET rendered_rev = MAX(rendered_rev,
+                  COALESCE((SELECT rev FROM order_chains c WHERE c.root_id = order_messages.root_id), 0)),
+                rendered_hash = ?, edited_at = COALESCE(?, edited_at)
+          WHERE outlet = 'tg' AND role = 'root' AND chat_id = ? AND message_id = ?
+            AND root_id IN (SELECT value FROM json_each(?))`,
+      )
+      .run(hash, editedAt, m.chatId, m.messageId, JSON.stringify(group));
+  }
+
+  // 把合并的那条消息改成整组此刻的样子。ok 是改成了（或者内容没变）的那几条。
+  private async editMerged(
+    sender: OrderSender,
+    group: readonly number[],
+    msgs: readonly MessageRow[],
+    input: OrderDeliveryInput,
+    out: OrderDeliveryResult,
+  ): Promise<{ called: boolean; transient: boolean; ok: MessageRow[] }> {
+    const html = await this.mergedHtml(group, input);
+    if (html == null) return { called: false, transient: false, ok: [] };
+    const hash = renderedHash(html);
+    const ok: MessageRow[] = [];
+    for (const m of msgs) {
+      if (m.renderedHash === hash) {
+        this.markMerged(group, m, hash, null);
+        ok.push(m);
+      }
+    }
+    const todo = msgs.filter((m) => m.renderedHash !== hash);
+    if (todo.length === 0) return { called: false, transient: false, ok };
+    const results = await this.call(out, () => sender.edit(todo, html));
+    let transient = false;
+    for (const m of todo) {
+      const r = results.get(m.id);
+      if (r === "ok" || r === "unchanged") {
+        this.markMerged(group, m, hash, input.nowSec);
+        ok.push(m);
+      } else if (r === "failed") {
+        transient = true;
+      }
+    }
+    return { called: true, transient, ok };
+  }
+
+  // 首发并进同一事件先发的那条消息（S30）。并不进去（没有能并的、那条消息在现在的目标里都不在了、
+  // 改不成）返回 null，照常单独发；瞬时失败返回 true（这一轮到此为止，下一轮重来）；并进去了返回 false。
+  private async mergeOpening(
+    sender: OrderSender,
+    e: EventRow,
+    v: OrderChainView,
+    input: OrderDeliveryInput,
+    out: OrderDeliveryResult,
+  ): Promise<boolean | null> {
+    const leader = findMergeLeader(this.db, {
+      rootId: e.root_id,
+      wallet: v.wallet,
+      side: v.side,
+      conditionId: v.conditionId,
+      eventSlug: v.eventSlug,
+      firstTs: v.firstTs,
+    });
+    if (leader == null) return null;
+    const msgs = this.messages(leader, this.active);
+    if (msgs.length === 0) return null;
+    recordMerge(this.db, e.root_id, leader, input.nowSec);
+    const undo = () =>
+      this.db
+        .prepare("DELETE FROM order_event_merges WHERE root_id = ?")
+        .run(e.root_id);
+    let r: Awaited<ReturnType<OrderDelivery["editMerged"]>>;
+    try {
+      r = await this.editMerged(
+        sender,
+        mergeGroupOf(this.db, leader) ?? [leader, e.root_id],
+        msgs,
+        input,
+        out,
+      );
+    } catch (err) {
+      undo();
+      throw err;
+    }
+    if (r.ok.length === 0) {
+      undo();
+      if (!r.transient) return null;
+      this.db
+        .prepare(
+          "UPDATE order_events SET push_state = '', claimed_at = NULL WHERE id = ? AND push_state = 'claimed'",
+        )
+        .run(e.id);
+      console.error(
+        `[orders] merge edit failed for chain #${e.root_id} into #${leader} — will retry next round`,
+      );
+      return true;
+    }
+    this.db.transaction(() => {
+      // 这条链在合并的那条消息上各目标登记一行：回复挂在它下面，之后的编辑也从这里找到它。
+      const ins = this.db.prepare(
+        `INSERT OR IGNORE INTO order_messages
+           (root_id, event_id, outlet, target_key, chat_id, message_id, role, rendered_rev,
+            rendered_hash, state, created_at, edited_at)
+         SELECT ?, ?, 'tg', target_key, chat_id, message_id, 'root', ?, rendered_hash, 'live', ?, edited_at
+           FROM order_messages WHERE id = ?`,
+      );
+      for (const m of r.ok) ins.run(e.root_id, e.id, v.rev, input.nowSec, m.id);
+      this.db
+        .prepare(
+          "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",
+        )
+        .run(e.id);
+      this.db
+        .prepare(
+          "UPDATE order_chains SET known_usd = ?, known_tier = ?, last_notify_at = ? WHERE root_id = ?",
+        )
+        .run(v.usd, tierOf(v.usd), input.nowSec, e.root_id);
+      if (this.quotes) {
+        queueQuote(
+          this.db,
+          {
+            rootId: e.root_id,
+            orderId: e.order_id,
+            eventId: e.id,
+            kind: "post",
+            lastFillTs: v.lastTs,
+            vwap: chainVwap(v),
+          },
+          input.nowSec,
+        );
+      }
+    })();
+    out.sent++;
+    return false;
   }
 
   // 回复（加码、撤退、清仓）。返回 true 表示瞬时失败、这一轮到此为止。

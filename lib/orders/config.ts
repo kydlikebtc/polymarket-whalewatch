@@ -67,6 +67,11 @@ export interface OrderEngineConfig {
    * 默认关，等闸门 A 第 3 条过了再开；管理页的按钮翻动前二次确认。
    */
   smallOnlyPush: boolean;
+  /**
+   * 同事件合并（S30，P28）：同一钱包几秒内在同一事件的相邻盘口买入，合单推送合成一条（./eventMerge.ts）。
+   * 只管 Telegram 的合单推送；默认关，管理页的按钮翻动前二次确认。关着时推送逐字节不变。
+   */
+  eventMerge: boolean;
   quoteAfterSec: number;
   staleRetention: number;
   /** 点名补读（S15）开不开；没明确设过（rereadSet 不是 true）时是代码里的默认值。 */
@@ -86,6 +91,7 @@ export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   followMinGapSec: 60,
   editMinGapSec: 10,
   smallOnlyPush: false,
+  eventMerge: false,
   quoteAfterSec: 60,
   staleRetention: 0.5,
   rereadOnFire: true,
@@ -172,6 +178,7 @@ export function normalizeOrderEngineConfig(raw: unknown): OrderEngineConfig {
     ),
     editMinGapSec: intIn(b.editMinGapSec, L.editMinGapSec, d.editMinGapSec),
     smallOnlyPush: boolOr(b.smallOnlyPush, d.smallOnlyPush),
+    eventMerge: boolOr(b.eventMerge, d.eventMerge),
     quoteAfterSec: intIn(b.quoteAfterSec, L.quoteAfterSec, d.quoteAfterSec),
     staleRetention: retention,
     rereadOnFire: rereadSet

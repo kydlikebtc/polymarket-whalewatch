@@ -70,6 +70,8 @@ export interface FeedOrderPart {
   more: number;
   /** 带 relative=1 时才有（拆单聚合 S29）：相对钱包、相对市场两个倍数。 */
   relative?: RelativeSize;
+  /** 带 merge=1 时才有（拆单聚合 S30）：能合的几张共用的组键；自己一组的没有。只是页面上缩进。 */
+  group?: string;
 }
 
 /** 鲸鱼动态里的一行合单：lib/whaleFeed.ts 把它摆成一条 trade。 */

@@ -17,6 +17,7 @@ import {
   type FeedOrderRow,
   type OrderRule,
 } from "./orders/feedOrders";
+import { pageMergeKeys } from "./orders/eventMerge";
 import {
   relativeSizes,
   type RelativeInput,
@@ -145,6 +146,8 @@ export interface FeedOptions {
   view?: FeedView;
   /** 按订单时给每张合单算相对大小(拆单聚合 S29,relative=1);按成交时不看它。 */
   relative?: boolean;
+  /** 按订单时给能合的几张合单同一个组键(拆单聚合 S30,merge=1);按成交时不看它。 */
+  merge?: boolean;
 }
 
 /**
@@ -577,6 +580,44 @@ function attachRelative(db: DB, items: FeedItem[], nowSec: number): void {
   });
 }
 
+/** 同事件分组(S30):按订单的大单里能合的几张共用一个组键,只是页面上缩进。读不动库就不分。 */
+function attachGroups(db: DB, items: FeedItem[]): void {
+  const at: number[] = [];
+  items.forEach((it, i) => {
+    if (it.order && it.wallet) at.push(i);
+  });
+  if (at.length < 2) return;
+  let keys: (string | null)[];
+  try {
+    keys = pageMergeKeys(
+      db,
+      at.map((i) => {
+        const it = items[i];
+        return {
+          key: it.key,
+          wallet: it.wallet!,
+          eventSlug: it.eventSlug,
+          side: it.side ?? "",
+          firstTs: it.order!.firstTs,
+          conditionId: it.conditionId,
+        };
+      }),
+    );
+  } catch (error) {
+    console.error(
+      "[whaleFeed] merge groups failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return;
+  }
+  at.forEach((i, k) => {
+    const g = keys[k];
+    if (g == null) return;
+    const it = items[i];
+    items[i] = { ...it, order: { ...it.order!, group: g } };
+  });
+}
+
 export function readWhaleFeed(
   db: DB,
   nowSec: number,
@@ -647,6 +688,7 @@ export function readWhaleFeed(
     movesStale: movesAt != null && nowSec - movesAt > HOLDINGS_STALE_SEC,
   };
   if (rule && opts.relative) attachRelative(db, feed.items, nowSec);
+  if (rule && opts.merge) attachGroups(db, feed.items);
   // 按成交的视图不加字段:响应和改动之前逐字节相同。
   return rule ? { ...feed, view: "order", orderRule: rule } : feed;
 }

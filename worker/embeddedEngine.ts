@@ -630,6 +630,8 @@ export function startAlertEngine(): void {
             editMinGapSec: orderConfig.editMinGapSec,
             quoteAfterSec: orderConfig.quoteAfterSec,
             staleRetention: orderConfig.staleRetention,
+            // 同事件合并（S30）：默认关；关着时投递和改动之前一样。
+            eventMerge: orderConfig.eventMerge,
           }),
       });
       // 合单引擎这一轮：出错只记日志；关着的轮次也打心跳（这一步跑完了，只是什么都不做），

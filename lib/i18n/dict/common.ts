@@ -193,4 +193,8 @@ export const DICT_COMMON: Record<string, string> = {
     "{p} of this market's 24-hour volume (as of the current snapshot).",
   "这张合单是这个钱包近 90 天合单金额中位数的几倍；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。":
     "How many times this wallet's median order over the last 90 days this order is, and its share of the market's 24-hour volume. Display only; not used in alerts or scoring.",
+  // 同事件分组（拆单聚合 S30，P28）
+  "↳ 同事件": "↳ Same event",
+  "同一钱包 10 秒内在同一事件里买入，和上面那一张算一组（只是页面上缩进，推送是否合并看合单推送的开关）":
+    "Same wallet buying in the same event within 10 seconds; grouped with the order above (page layout only; whether pushes merge depends on the order push switch)",
 };

@@ -1271,6 +1271,10 @@ export function maybePruneOrderMessages(db: DB, nowSec: number): number | null {
   const removed = db
     .prepare("DELETE FROM order_messages WHERE created_at < ?")
     .run(nowSec - ORDER_MESSAGES_KEEP_DAYS * 86_400).changes;
+  // 同事件合并的记录（S30）只在消息还能编辑、回复时有用，和消息编号一起清。
+  db.prepare("DELETE FROM order_event_merges WHERE merged_at < ?").run(
+    nowSec - ORDER_MESSAGES_KEEP_DAYS * 86_400,
+  );
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
     MESSAGES_PRUNE_DAY_KEY,
     today,

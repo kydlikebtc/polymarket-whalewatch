@@ -1222,4 +1222,8 @@ export const DICT_DOCS: Record<string, string> = {
     "By order, read the 「相对大小」 column: on top, how many times larger the order is than the wallet's usual order (bold at ten times or more); below, its share of the market's daily volume. Hover a 「—」 to see why it is missing.",
   "「出手记录」的「相对大小」一列：这条跟进合计比这个钱包平时的一张合单大几倍（加粗的是 10 倍以上），下面是占这个市场一天成交的多少；写「—」的，鼠标停上去看原因。":
     "The 「相对大小」 column of 「出手记录」 shows how many times larger the chain's total is than the wallet's usual order (bold at ten times or more), and below it the share of the market's daily volume; hover a 「—」 to see why it is missing.",
+  "同一钱包在同一事件里几乎同时买了几个盘口时，这几张合单排在一起，后面的缩进、左边一条灰线。":
+    "When a wallet buys several markets of one event at almost the same moment, those orders sit together, the later ones indented behind a grey line.",
+  "按订单时，同一钱包在同一事件里几乎同时买的几个盘口排在一起，后面的缩进、写「↳ 同事件」。":
+    "By order, the markets one wallet bought in one event at almost the same moment sit together, the later ones indented with 「↳ 同事件」.",
 };

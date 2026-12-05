@@ -7,6 +7,7 @@ import {
   type PackedJson,
 } from "../../../lib/packedJson";
 import { RELATIVE_PARAM, relativeOn } from "../../../lib/orders/relativeSize";
+import { MERGE_PARAM, mergeOn } from "../../../lib/orders/eventMerge";
 import { createPromiseCache } from "../../../lib/promiseCache";
 import {
   DEFAULT_FILTER_WINDOW,
@@ -40,6 +41,8 @@ export const dynamic = "force-dynamic";
 //           自选的市场 id 不上传。
 //   view    大单按成交(fill,默认)还是按订单(order,一行一张合单,拆单聚合 S18)。不带时
 //           响应和加这个参数之前逐字节相同。
+//   merge   带 1 且按订单时,能合的几张合单多一个 order.group(同一钱包 10 秒内在同一事件里买入,
+//           拆单聚合 S30,只是页面上缩进);别的值、按成交时和不带一样。
 //   relative 带 1 且按订单时,每张合单多一个 order.relative(相对钱包、相对市场两个倍数,
 //           拆单聚合 S29);别的值、按成交时和不带一样。
 // kind、minUsd、win、wide、view 认不出来答 400,不悄悄换成默认值;没有的品类是一条空的流。
@@ -77,6 +80,8 @@ export async function GET(req: Request) {
   }
   // 相对大小(拆单聚合 S29):只有 relative=1 且按订单时才算,别的值和不带一样。
   const relative = view === "order" && relativeOn(search.get(RELATIVE_PARAM));
+  // 同事件分组(拆单聚合 S30):只有 merge=1 且按订单时才分。
+  const merge = view === "order" && mergeOn(search.get(MERGE_PARAM));
   const kind = kindRaw as FeedKindFilter;
   const cat = parseFilterCat(search.get(FILTER_PARAM.cat));
   const limit = wideRaw === "1" ? FEED_WIDE_LIMIT : FEED_LIMIT;
@@ -89,7 +94,7 @@ export async function GET(req: Request) {
   if (limited) return limited;
   try {
     const packed = await cache(
-      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}:${view}${relative ? ":rel" : ""}`,
+      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}:${view}${relative ? ":rel" : ""}${merge ? ":merge" : ""}`,
       async () => {
         const db = openDb(process.env.DASH_DB ?? "data.sqlite");
         try {
@@ -101,6 +106,7 @@ export async function GET(req: Request) {
             windowSec: FILTER_WINDOW_HOURS[win] * 3600,
             view,
             ...(relative ? { relative } : {}),
+            ...(merge ? { merge } : {}),
           });
           const { nowSec: _nowSec, since: _since, ...content } = feed;
           return packJson(feed, content);

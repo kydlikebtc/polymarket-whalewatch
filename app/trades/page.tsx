@@ -38,6 +38,7 @@ import {
   RELATIVE_PARAM,
   type RelativeSize,
 } from "../../lib/orders/relativeSize";
+import { MERGE_PARAM } from "../../lib/orders/eventMerge";
 import { RelativeSizeCell } from "../RelativeSizeCell";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
@@ -84,6 +85,8 @@ type ScanOrder = {
   more: number;
   /** 相对大小（拆单聚合 S29）：页面带 relative=1 时才有；读不动库时没有。 */
   relative?: RelativeSize;
+  /** 同事件分组（拆单聚合 S30）：页面带 merge=1 时，能合的几张共用一个组键（组里第一张的 key）。 */
+  group?: string;
 };
 
 type ScanStats = {
@@ -195,14 +198,27 @@ const ScanRow = memo(function ScanRow({
   // 卡片里也不留空着的 tx 那一格。
   const single = !order || order.fills <= 1;
   const orderCell = single ? "is-right col-desktop" : "is-right";
+  // 同事件分组（S30）：组里第一张以外的几张缩进，市场名前写「↳ 同事件」。
+  const mergedInto =
+    order?.group && order.group !== order.key ? order.group : null;
   return (
     <>
-      <tr>
+      <tr className={mergedInto ? "scan-row--merged" : undefined}>
         <td data-label={tr("时间")}>{fmtClock(t.ts)}</td>
         {/* 市场名永不截断 —— 换行（.cell-wrap：line-height 1.35 +
           overflow-wrap:anywhere），顶对齐。这一格刻意不带 data-label：
           移动端堆叠卡靠「无 label 的格」把它铺满整行当卡头。 */}
         <td className="cell-wrap" style={{ maxWidth: 420 }}>
+          {mergedInto ? (
+            <span
+              className="merge-mark"
+              title={tr(
+                "同一钱包 10 秒内在同一事件里买入，和上面那一张算一组（只是页面上缩进，推送是否合并看合单推送的开关）",
+              )}
+            >
+              {tr("↳ 同事件")}{" "}
+            </span>
+          ) : null}
           {t.eventSlug ? (
             <a
               href={`https://polymarket.com/event/${t.eventSlug}`}
@@ -520,6 +536,8 @@ export default function Page() {
       if (wantView) qs.set("view", wantView);
       // 按订单时顺带要相对大小(拆单聚合 S29);按成交时不带,响应和以前一样。
       if (wantView === "order") qs.set(RELATIVE_PARAM, "1");
+      // 同事件分组（S30）：也只在按订单时要。
+      if (wantView === "order") qs.set(MERGE_PARAM, "1");
       const res = await fetch(`/api/scan?${qs.toString()}`, {
         cache: "no-store",
       });
