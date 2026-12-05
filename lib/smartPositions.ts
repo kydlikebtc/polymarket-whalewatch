@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prunePositionBuilds, recordPositionBuilds } from "./passiveBuilds";
 import { displayName } from "./bigWinners";
 import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import type { DB } from "./db";
@@ -1011,6 +1012,7 @@ export async function runSmartPositionsSnapshot(
     inconsistent: 0,
   };
   const del = db.prepare("DELETE FROM smart_positions WHERE wallet = ?");
+  let builds = 0;
   const delState = db.prepare(
     "DELETE FROM smart_positions_wallets WHERE wallet = ?",
   );
@@ -1053,6 +1055,25 @@ export async function runSmartPositionsSnapshot(
       }
       ok++;
       if (r.book.truncated) truncated++;
+      // 被动建仓（拆单聚合 S32，./passiveBuilds.ts）：替换之前和上一次快照比成本，只写新表；只在这一轮
+      // 本来就比（plan.diff）的钱包上比，出错只记日志，不碰下面原有的写表。
+      if (plan?.diff) {
+        try {
+          builds += recordPositionBuilds(
+            db,
+            r.wallet,
+            prevRows.get(r.wallet) ?? [],
+            plan.diff.prevTs,
+            r.book.positions,
+            finishedAt,
+          );
+        } catch (e) {
+          console.warn(
+            "[smart-positions] position builds not recorded:",
+            e instanceof Error ? e.message : String(e),
+          );
+        }
+      }
       del.run(r.wallet);
       for (const p of r.book.positions) {
         ins.run(
@@ -1127,6 +1148,17 @@ export async function runSmartPositionsSnapshot(
     db.prepare("DELETE FROM smart_position_moves WHERE ts < ?").run(
       finishedAt - MOVES_KEEP_DAYS * 86_400,
     );
+    try {
+      prunePositionBuilds(db, finishedAt);
+    } catch (e) {
+      console.warn(
+        "[smart-positions] position builds not pruned:",
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+    if (builds > 0) {
+      console.log(`[smart-positions] ${builds} position build(s) recorded`);
+    }
     Object.assign(run, {
       ok,
       failed,

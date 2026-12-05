@@ -8,6 +8,7 @@ import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
 import { ORDER_COMPARE_KEEP_DAYS } from "./discovery";
+import { POSITION_BUILD_RULES } from "./passiveBuilds";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
@@ -216,6 +217,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "同事件合并：哪条链的首发并进了哪条消息",
     prunedBy: "大额成交告警（每天一次）",
+  },
+  {
+    table: "position_builds",
+    column: "at",
+    unit: "sec",
+    keepDays: POSITION_BUILD_RULES.keepDays,
+    archive: false,
+    what: "被动建仓：两次持仓快照之间成本涨过 $1 万的仓位和看得到的吃单",
+    prunedBy: "聪明钱持仓快照（每轮）",
   },
   {
     table: "order_rereads",

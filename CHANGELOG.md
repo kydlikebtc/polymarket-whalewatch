@@ -38,6 +38,26 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Passive builds (被动建仓)
+
+Item P30 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S32). A smart-money pool
+wallet whose position cost rose by $10,000 or more between two holdings snapshots, while the trade stream shows less
+than half of that as taker fills, most likely built it with resting orders. Display only: pushes, triggers, scoring,
+the contract and every published number are unchanged.
+
+- **Record (`lib/passiveBuilds.ts`, `POSITION_BUILD_RULES`).** The smart-positions snapshot compares each wallet's
+  (market, outcome) cost with its previous snapshot before replacing it and writes one `position_builds` row per rise of
+  ≥ $10,000, with the visible taker fills (order-engine `order_fills` with `taker = 1` plus `large`/`smart` alerts not
+  already in them) and the maker fills from the targeted reread, both in (previous, this] snapshot. First snapshots are
+  not compared. Kept 90 days, in the storage ledger. A failed write or prune only logs.
+- **Dossier.** A 「被动建仓」 block (90 days, passive only: taker under half the rise) from the page-only
+  `/api/wallet/{address}/passive-builds`; nothing shown when there are none.
+- **`/manage`.** 「合单校准」 gains a 「被动建仓」 card (`GET /api/admin/orders/passive-builds`): 7-day counts, the passive
+  share and up to 50 passive rows by cost rise.
+- Tests: $40,000 with $5,000 taker is passive, with $30,000 is not; the threshold and share boundaries; two snapshot
+  rounds whose existing tables and readings are byte-identical with and without the new table; both routes and the copy.
+- Rollback: older code ignores the table; it is pruned by age.
+
 ### 2026-12-05 — Execution style tags (执行方式标签)
 
 Item P29 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S31). Each order gets a

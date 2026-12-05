@@ -1236,6 +1236,10 @@ export function openDb(path = "data.sqlite") {
     -- 一条链（root_id），leader_root_id 是消息原本属于的那条链。只在开关开着、首发真的合进去时写。
     CREATE TABLE IF NOT EXISTS order_event_merges (root_id INTEGER PRIMARY KEY, leader_root_id INTEGER NOT NULL, merged_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_order_event_merges_leader ON order_event_merges(leader_root_id);
+    -- 被动建仓（2026-12-05，拆单聚合 S32，P30，lib/passiveBuilds.ts）：持仓快照循环替换一个钱包之前，成本比
+    -- 上一次快照涨了 $10,000 以上的（钱包、市场、结果）一行，带两次快照之间看得到的吃单、挂单金额。留 90 天。
+    CREATE TABLE IF NOT EXISTS position_builds (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, event_slug TEXT, prev_at INTEGER NOT NULL, at INTEGER NOT NULL, d_size REAL NOT NULL, d_cost REAL NOT NULL, taker_usd REAL NOT NULL DEFAULT 0, maker_usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (wallet, condition_id, outcome_index, at));
+    CREATE INDEX IF NOT EXISTS idx_position_builds_at ON position_builds(at);
   `);
   // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
   // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。

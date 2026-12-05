@@ -7457,3 +7457,23 @@ button.heat__group-head:focus-visible {
   line-height: var(--lh-note);
   white-space: normal;
 }
+
+/* 钱包页「被动建仓」(拆单聚合 S32):一次一行,标题行加一句金额。 */
+.passive-builds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.passive-builds > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--ww-border);
+}
+.passive-builds__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}

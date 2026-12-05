@@ -1764,6 +1764,14 @@ stored. The dossier gets it behind `exec=1` (`withExecStyles`: the chain's openi
 works it out in the browser from the listed fills, and `/manage` reads a 7-day distribution from
 `/api/admin/orders/exec-styles`.
 
+`passiveBuilds.ts` (2026-12-05, P30 of the split-order plan, S32) records passive builds, display only. Before the
+smart-positions snapshot replaces a wallet, `recordPositionBuilds` compares each (market, outcome) cost with the previous
+snapshot and writes a `position_builds` row (90 days) when it rose by ≥ $10,000, with the taker and maker fills visible
+in (previous, this] snapshot: `order_fills` joined to BUY `orders` (`taker` splits the two) plus `large`/`smart` alerts
+whose dedup key is not among those fills. A wallet's first snapshot is never compared. Passive (taker < half the rise) is
+decided on read. Writes and prune are wrapped so a failure only logs; the loop's own tables and readings are unchanged.
+The dossier reads `/api/wallet/{address}/passive-builds` (page-only); `/manage` reads `/api/admin/orders/passive-builds`.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
