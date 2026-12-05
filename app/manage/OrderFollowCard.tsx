@@ -86,10 +86,12 @@ export default function OrderFollowCard({ token }: { token: string }) {
     };
   }, [load]);
 
-  const download = async () => {
+  // 两份报告各一个下载按钮：这张卡的（价格历史上的价）和看到消息时跟单的（拆单聚合 S26：合单推送首发时
+  // 读到的卖一价，带逐条明细；/record 的面板只给汇总）。
+  const download = async (path: string, fallback: string) => {
     setActionMsg(null);
     try {
-      const res = await fetch("/api/admin/order-follow?download=1", {
+      const res = await fetch(`${path}?download=1`, {
         headers: authHeaders(token),
       });
       if (!res.ok) {
@@ -101,7 +103,7 @@ export default function OrderFollowCard({ token }: { token: string }) {
       const name =
         (res.headers.get("content-disposition") ?? "").match(
           /filename="([^"]+)"/,
-        )?.[1] ?? "order-follow.json";
+        )?.[1] ?? fallback;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -135,9 +137,23 @@ export default function OrderFollowCard({ token }: { token: string }) {
             className="ds-btn"
             disabled={report == null}
             title="七个延迟档、保留率分组的全部读数和口径都在这份 JSON 里"
-            onClick={() => void download()}
+            onClick={() =>
+              void download("/api/admin/order-follow", "order-follow.json")
+            }
           >
             ↓ 下载报告 JSON
+          </button>
+          <button
+            className="ds-btn"
+            title="看到消息时跟单：合单推送首发时读到的卖一价加上结算结果，四组读数、读数覆盖率、逐条明细和口径都在这份 JSON 里（/record 的面板只给汇总）"
+            onClick={() =>
+              void download(
+                "/api/admin/orders/follow-live",
+                "order-follow-live.json",
+              )
+            }
+          >
+            ↓ 下载看到消息时跟单 JSON
           </button>
           {ready && !empty && (
             <span className="ds-hint">{followLedgerText(ready)}</span>

@@ -1679,6 +1679,22 @@ Since P23 the fold itself is `foldOrders`, and `readFoldedOrders` gives it to th
 alerts) into orders and judges 重锤 (a median of $50,000 or more) by order beside the per-fill tag, which stays as it
 was; `/api/admin/style-compare` serves the 风格标签 card under 合单校准. Read only, zero upstream.
 
+`orders/followLive.ts` (2026-12-04, P24 of the split-order plan, S26) is the followability report at the best ask the
+message saw. Its sample is the `post` row each opening sent leaves in `order_quotes`, one per chain, buy chains only
+(joined to the root in `orders`, read through the `(kind, at)` index). A row whose read is `ok` with a best ask enters
+the hit rate; `timeout`, `error`, `expired` and an empty ask side count only toward read coverage (read ÷ all openings,
+leaving out the `pending` rows still queued). The settlement is the alert outcome of the root order's anchored fills
+(`order_fills.anchored` → `alerts` by `(type, dedup_key)` → `alert_outcomes`); once the root's fills are pruned at 90
+days, the large and smart alerts of the root's wallet, token and side between its first and last fill (by
+`idx_alerts_market`); a small-only root reads `order_outcomes`; anything else is unsettled. The four readings follow the
+可跟性 card's rules (`sideReading`: `settleWon`, the return per dollar, no hit rate or return under 30 decided rows,
+intervals clustered by market): at the best ask; the same rows at the chain's average price recorded with the reading,
+and the difference, the cost of following; four groups by the recorded retention; and read coverage on its own line.
+`/api/admin/orders/follow-live` serves the full report with every row and the declarations (the download beside the
+可跟性 card); the `/record` panel 「看到消息时跟单」 reads the summary from `/api/record/follow` (no rows, not in the
+contract, cached 60 seconds, zero upstream) and says 「合单推送打开之后才有读数」 until an opening has been sent. Read
+only; nothing reaches pushes, notifications, the signal bus or the contract.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
@@ -2116,8 +2132,8 @@ system rebuilds itself" **was true early on and is not true now**. The honest sp
   (`delayed`, S16), with its status (`ok`,
   `timeout`, `error`, `pending`, `expired`), the best ask and bid, the price of following $100, the retention and the
   已跑远 flag; prices are null when a side was empty or the read failed. Kept for good: a past book cannot be read
-  again, and the followability statistics planned later (S26) read it. Losing it changes no message already sent
-  and no published number.
+  again, and the followability report (S26, `/record` → 看到消息时跟单) reads its `post` rows. Losing it changes no
+  message already sent; that panel would start over from the next opening.
 - `order_rereads` — one row per reread of an order by wallet (S15: `fire` when the order is written, `close` when it
   is due to close), with its window, status, the rows each answer had, and the fills and dollars it added and stored
   as maker fills; kept 90 days like `order_fills`, pruned once a UTC day by the alert loop. It is the claim that keeps
