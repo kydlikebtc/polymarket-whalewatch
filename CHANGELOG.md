@@ -38,6 +38,30 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Execution style tags (执行方式标签)
+
+Item P29 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S31). Each order gets a
+descriptive tag for how it filled. Display only: pushes, triggers, scoring, the contract and every published number are
+unchanged, and nothing is stored.
+
+- **Rule (`lib/orders/execStyle.ts`, `EXEC_STYLE_RULES`).** Checked in order, first match wins: mostly maker (maker
+  fills found by the wallet reread are over half of taker + maker; orders without a finished reread are never put
+  here), one sweep (at most 2 taker fills, or first and last at most 5 seconds apart), even slices (at least 4 taker
+  fills, coefficient of variation of the amounts at most 0.2 and of the gaps at most 0.5), otherwise mixed. An order
+  whose fills were pruned (90 days) gets no tag.
+- **Dossier.** A new `exec=1` parameter on `/api/wallet/{address}` adds `orders.rows[].exec` (the chain's opening order)
+  and `orders.exec` (shares over the wallet's orders in the last 90 days). The 「出手记录」 tags each engine chain, with a
+  question mark that opens the rules, and writes the shares under the summary. Without the parameter, or with another
+  value, the response is byte-identical.
+- **`/trades` by order.** Opening an order shows its tag, worked out in the browser from the fills listed (taker fills
+  above the floor only, so never mostly maker; not shown when the list is cut short).
+- **`/manage`.** 「合单校准」 gains an 「执行方式分布」 card (`GET /api/admin/orders/exec-styles`): the four counts over all
+  orders in the last 7 days, how many could not be judged, how many had a finished reread, and the thresholds.
+- Tests: case A (4 fills over 42 s, mixed), the first order of case C (1 fill, one sweep), an even five-fill order, an
+  order 70% maker, no reread never maker, a failed reread, the boundaries, the dossier rows and shares, and the card
+  against the fixture table; the admin route and the copy.
+- Rollback: nothing stored; older code ignores the parameter.
+
 ### 2026-12-05 — Same-event merging (同事件合并)
 
 Item P28 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S30). When one wallet buys

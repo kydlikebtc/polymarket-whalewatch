@@ -197,4 +197,26 @@ export const DICT_COMMON: Record<string, string> = {
   "↳ 同事件": "↳ Same event",
   "同一钱包 10 秒内在同一事件里买入，和上面那一张算一组（只是页面上缩进，推送是否合并看合单推送的开关）":
     "Same wallet buying in the same event within 10 seconds; grouped with the order above (page layout only; whether pushes merge depends on the order push switch)",
+  "挂单为主":
+    "Mostly maker",
+  "一口吃完":
+    "One sweep",
+  "均匀拆单":
+    "Even slices",
+  "混合":
+    "Mixed",
+  "挂单为主：点名补读读到的挂单成交占这张合单的一半以上（没有读完的补读不判这一类）。":
+    "Mostly maker: maker fills found by the wallet reread are over half of the order (not judged without a finished reread).",
+  "一口吃完：吃单成交不超过 {n} 笔，或者首末笔相隔不超过 {s} 秒。":
+    "One sweep: at most {n} taker fills, or first and last fill at most {s} seconds apart.",
+  "均匀拆单：吃单成交至少 {n} 笔，每笔金额差不多（变异系数不超过 {u}），间隔也差不多（不超过 {g}）。":
+    "Even slices: at least {n} taker fills of similar size (coefficient of variation at most {u}) at similar intervals (at most {g}).",
+  "混合：都不是。先判前面的，判中就停。只是描述，不进评分和推送。":
+    "Mixed: none of the above. Checked in this order, first match wins. Descriptive only; not used in scoring or pushes.",
+  "执行方式（近 {d} 天 {n} 张合单）：{parts}":
+    "Execution style (last {d} days, {n} orders): {parts}",
+  "执行方式怎么判":
+    "How the execution style is judged",
+  "执行方式（按这里列出的成交）":
+    "Execution style (from the fills listed here)",
 };

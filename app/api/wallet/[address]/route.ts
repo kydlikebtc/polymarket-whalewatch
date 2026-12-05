@@ -46,8 +46,10 @@ import {
   RELATIVE_PARAM,
   relativeOn,
 } from "../../../../lib/orders/relativeSize";
+import { EXEC_PARAM, execOn } from "../../../../lib/orders/execStyle";
 import {
   loadWalletOrders,
+  withExecStyles,
   withRelativeSizes,
 } from "../../../../lib/orders/walletOrders";
 
@@ -177,8 +179,10 @@ function timelineOf(db: DB, address: string) {
 // 出手记录(拆单聚合 S20,lib/orders/walletOrders):合单引擎的跟进链,加上引擎没记过的
 // 大额行现切的合单。同样纯本地读,两条路径都给;读失败只降级 null,页面其余部分照常。
 // 带 relative=1 时(拆单聚合 S29)每一行多一个 relative:链按根合单号去掉整条链,现切的按同市场、
-// 时间重叠去掉引擎合单。算不出来只是没有这一项,出手记录照常给;不带时响应逐字节不变。
-function ordersOf(db: DB, address: string, relative = false) {
+// 时间重叠去掉引擎合单。带 exec=1 时(S31)每一行多一个 exec(链的首发合单的执行方式),出手记录
+// 多一个 exec(近 90 天四种的占比)。算不出来只是没有这一项,出手记录照常给;不带时响应逐字节不变。
+type OrdersExtras = { relative: boolean; exec: boolean };
+function ordersOf(db: DB, address: string, extras: OrdersExtras) {
   const nowSec = Math.floor(Date.now() / 1000);
   let orders: ReturnType<typeof loadWalletOrders>;
   try {
@@ -187,13 +191,21 @@ function ordersOf(db: DB, address: string, relative = false) {
     console.warn("[/api/wallet] walletOrders 读失败,降级 null:", e);
     return null;
   }
-  if (!relative) return orders;
-  try {
-    return withRelativeSizes(db, address, orders, nowSec);
-  } catch (e) {
-    console.warn("[/api/wallet] 相对大小读失败,不带这一项:", e);
-    return orders;
+  if (extras.relative) {
+    try {
+      orders = withRelativeSizes(db, address, orders, nowSec);
+    } catch (e) {
+      console.warn("[/api/wallet] 相对大小读失败,不带这一项:", e);
+    }
   }
+  if (extras.exec) {
+    try {
+      orders = withExecStyles(db, address, orders, nowSec);
+    } catch (e) {
+      console.warn("[/api/wallet] 执行方式读失败,不带这一项:", e);
+    }
+  }
+  return orders;
 }
 
 // Category focus via EVENT TAGS over the top markets — the market-level
@@ -283,7 +295,7 @@ async function localOnlyDossier(
   address: string,
   degraded: "rate_limited" | "upstream_error",
   retryAfterSec: number,
-  relative: boolean,
+  extras: OrdersExtras,
 ) {
   const localOnly = () =>
     Promise.reject(new Error("degraded dossier reads local cache only"));
@@ -341,7 +353,7 @@ async function localOnlyDossier(
     style: styleOf(db, address),
     combos: combosOf(db, address),
     timeline: timelineOf(db, address),
-    orders: ordersOf(db, address, relative),
+    orders: ordersOf(db, address, extras),
     recent: warm?.recent ?? [],
     degraded,
     retryAfterSec,
@@ -360,9 +372,12 @@ export async function GET(
     return Response.json({ error: "invalid address" }, { status: 400 });
   }
   // 出手记录的相对大小(拆单聚合 S29):只有 relative=1 才算,别的值和不带一样。
-  const relative = relativeOn(
-    new URL(req.url).searchParams.get(RELATIVE_PARAM),
-  );
+  // 执行方式(S31)同样只有 exec=1 才算。
+  const sp = new URL(req.url).searchParams;
+  const extras: OrdersExtras = {
+    relative: relativeOn(sp.get(RELATIVE_PARAM)),
+    exec: execOn(sp.get(EXEC_PARAM)),
+  };
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
     // Same getWalletStats fanout as POST /api/wallet-stats (plus activity
@@ -386,7 +401,7 @@ export async function GET(
       // 限流 ≠ 无数据:计费照收(枚举者刷不动上游 —— 他们只能反复拿到
       // 本地缓存),但把本地能给的全给出去,客户端 60s 后自动重试实时层。
       // 窗口定长 1 分钟(lib/apiGuard),retryAfterSec 与之对齐。
-      return await localOnlyDossier(db, address, "rate_limited", 60, relative);
+      return await localOnlyDossier(db, address, "rate_limited", 60, extras);
     }
     try {
       // Still fetched concurrently, but each half now hits its OWN cache and
@@ -446,20 +461,14 @@ export async function GET(
         style: styleOf(db, address),
         combos: combosOf(db, address),
         timeline: timelineOf(db, address),
-        orders: ordersOf(db, address, relative),
+        orders: ordersOf(db, address, extras),
         recent,
       });
     } catch (e) {
       // 上游故障走与限流同一条降级路:本地档案 + 客户端稍后重试。
       // (此前这里直接回 {error},整页跟着变成一条红字。)
       console.error("[/api/wallet] live dossier failed, degrading:", e);
-      return await localOnlyDossier(
-        db,
-        address,
-        "upstream_error",
-        30,
-        relative,
-      );
+      return await localOnlyDossier(db, address, "upstream_error", 30, extras);
     }
   } catch (e) {
     // 连本地组装都失败(SQLite 故障等)才是真·错误,保留旧错误信封。

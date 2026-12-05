@@ -39,6 +39,8 @@ import {
   type RelativeSize,
 } from "../../lib/orders/relativeSize";
 import { MERGE_PARAM } from "../../lib/orders/eventMerge";
+import { ExecStyleTag } from "../ExecStyleTag";
+import { execStyle } from "../../lib/orders/execStyle";
 import { RelativeSizeCell } from "../RelativeSizeCell";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
@@ -364,6 +366,7 @@ const ScanRow = memo(function ScanRow({
       {order && open ? (
         <tr className="scan-order-fills">
           <td colSpan={ORDER_COLS}>
+            {order.more === 0 ? <ExecStyleLine items={order.items} /> : null}
             <OrderFills
               id={fillsId}
               items={order.items}
@@ -377,6 +380,32 @@ const ScanRow = memo(function ScanRow({
     </>
   );
 });
+
+/**
+ * 点开一行以后的执行方式（拆单聚合 S31）：按这里列出来的成交现算（这一页的合单是现切的，只看得到过
+ * 门槛的吃单，没有挂单，所以不会判「挂单为主」）。没列全的不判。
+ */
+function ExecStyleLine({ items }: { items: { ts: number; usd: number }[] }) {
+  const { t: tr } = useLang();
+  const style = execStyle(items, null);
+  if (style == null) return null;
+  return (
+    <div
+      className="muted"
+      style={{
+        fontSize: "var(--t-sm)",
+        marginBottom: "var(--s-2)",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "var(--s-2)",
+      }}
+    >
+      <span>{tr("执行方式（按这里列出的成交）")}</span>
+      <ExecStyleTag style={style} />
+    </div>
+  );
+}
 
 export default function Page() {
   const { t } = useLang();

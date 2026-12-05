@@ -998,4 +998,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "In the whale stream by order, orders the same wallet bought in the same event within 10 seconds of each other (not a neg_risk event, at most 3) sit together, the second and later indented behind a grey line (hover for a note). This only groups them; the numbers are unchanged, and the page groups them whether or not same-event merging of pushes is on.",
   "按订单时，同一钱包在同一事件里 10 秒内先后买入的几张合单（不是 neg_risk 事件，最多 3 张）排在一起，第二张起缩进、写「↳ 同事件」。只是排在一起看，数字不变。":
     "By order, orders the same wallet bought in the same event within 10 seconds of each other (not a neg_risk event, at most 3) sit together, the second and later indented with 「↳ 同事件」. This only groups them; the numbers are unchanged.",
+  "出手记录里引擎记过的链多一个执行方式标签（首发那一张的）：挂单为主（点名补读读到的挂单成交过半）、一口吃完（吃单不超过 2 笔或 5 秒内）、均匀拆单（至少 4 笔，金额和间隔都差不多），都不是写混合；标签旁的问号点开写判法。汇总下面一行写这个钱包近 90 天合单里四种的占比。只是描述，不进推送和评分。":
+    "Engine chains in the trade record carry an execution-style tag (of the opening order): mostly maker (over half maker fills found by the wallet reread), one sweep (at most 2 taker fills or within 5 seconds), even slices (at least 4 fills of similar size and spacing), otherwise mixed; the question mark next to it explains the rules. A line under the summary gives this wallet's share of each style over its orders in the last 90 days. Descriptive only; not used in pushes or scoring.",
+  "按订单时点开一张合单，上面多一行执行方式（一口吃完、均匀拆单或混合），按列出来的成交现算；这一页只看得到过门槛的吃单，所以不判「挂单为主」，没列全的不判。":
+    "By order, opening an order adds a line with its execution style (one sweep, even slices or mixed), worked out from the fills listed; this page only sees taker fills above the floor, so it never says mostly maker, and an order whose fills are not all listed gets no tag.",
 };
