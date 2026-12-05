@@ -7417,3 +7417,43 @@ button.heat__group-head:focus-visible {
 .hd-cat-trend .lag-chart {
   padding-bottom: var(--s-2);
 }
+
+/* 执行方式标签(拆单聚合 S31):标签加一个小问号,点开在下面写判法。 */
+.exec-style {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+}
+.exec-style__help {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--ww-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ww-text-muted);
+  font-size: var(--t-xs);
+  line-height: 16px;
+  cursor: pointer;
+}
+.exec-style__help:hover,
+.exec-style__help[aria-expanded="true"] {
+  color: var(--ww-text);
+  border-color: var(--ww-text-muted);
+}
+.exec-style__help:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+.exec-style__rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  flex-basis: 100%;
+  max-width: 420px;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  line-height: var(--lh-note);
+  white-space: normal;
+}

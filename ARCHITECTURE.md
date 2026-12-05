@@ -1756,6 +1756,14 @@ group's rows. `order_event_merges` records each joined chain and its leader. A f
 opening goes out alone. Discord, delayed outlets, X and personal notices never merge. Pages group the same way for display
 only: `pageMergeKeys` behind `merge=1` on `/api/scan` and `/api/whale-feed` by order, whatever the switch.
 
+`orders/execStyle.ts` (2026-12-05, P29 of the split-order plan, S31) tags each order with how it filled, display only:
+mostly maker (over half maker fills by the finished reread's `maker_usd`, the largest of its `ok` rows), one sweep (≤ 2
+taker fills or ≤ 5 s span), even slices (≥ 4 taker fills, amount CV ≤ 0.2, gap CV ≤ 0.5), else mixed, checked in that
+order (`EXEC_STYLE_RULES`). Taker fills come from `order_fills` (`taker = 1`, reread additions included); nothing is
+stored. The dossier gets it behind `exec=1` (`withExecStyles`: the chain's opening order, plus 90-day shares), `/trades`
+works it out in the browser from the listed fills, and `/manage` reads a 7-day distribution from
+`/api/admin/orders/exec-styles`.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

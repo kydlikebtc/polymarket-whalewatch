@@ -1226,4 +1226,8 @@ export const DICT_DOCS: Record<string, string> = {
     "When a wallet buys several markets of one event at almost the same moment, those orders sit together, the later ones indented behind a grey line.",
   "按订单时，同一钱包在同一事件里几乎同时买的几个盘口排在一起，后面的缩进、写「↳ 同事件」。":
     "By order, the markets one wallet bought in one event at almost the same moment sit together, the later ones indented with 「↳ 同事件」.",
+  "「出手记录」里每条链的执行方式标签说的是它怎么成交的：一口吃完、均匀拆单、挂单为主或混合，点旁边的问号看判法；上面一行是这个钱包平时各种方式的占比。":
+    "In 「出手记录」, each chain's execution-style tag says how it filled: one sweep, even slices, mostly maker or mixed; tap the question mark for the rules. The line above gives how often this wallet trades each way.",
+  "按订单点开一张合单，上面一行写它的执行方式：一口吃完、均匀拆单还是混合。":
+    "By order, opening an order shows its execution style on top: one sweep, even slices or mixed.",
 };

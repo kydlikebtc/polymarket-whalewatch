@@ -9,6 +9,9 @@
 // 按建仓时一次建仓一行（./WalletBuildsTable.tsx），切过去才去取。
 //
 // 引擎记的链多一个「对手盘」按钮（拆单聚合 S28，P26）：点开才去读首发那一张合单的对手（../../CounterpartyPanel.tsx）。
+//
+// 引擎记的链在「过程」一格多一个执行方式标签（拆单聚合 S31，P29，首发那一张的），旁边问号点开写判法；
+// 汇总下面一行写近 90 天四种的占比（../../execStyleView.ts）。
 
 import { useCallback, useState } from "react";
 import type {
@@ -21,6 +24,8 @@ import { orderRuleLabel } from "../../orderRowView";
 import { MarketSlugActions, Segmented, SideTag, Tag } from "../../ui";
 import CounterpartyPanel from "../../CounterpartyPanel";
 import { RelativeSizeCell } from "../../RelativeSizeCell";
+import { ExecStyleTag } from "../../ExecStyleTag";
+import { execSharesLine } from "../../execStyleView";
 import WalletBuildsTable from "./WalletBuildsTable";
 import {
   cappedNote,
@@ -188,6 +193,11 @@ function OrderRow({
           {r.relative ? <RelativeSizeCell r={r.relative} /> : ""}
         </td>
         <td data-label={t("过程")}>
+          {r.exec ? (
+            <div style={{ marginBottom: "var(--s-1)" }}>
+              <ExecStyleTag style={r.exec} />
+            </div>
+          ) : null}
           {chips.length === 0 ? (
             <span
               className="faint"
@@ -311,6 +321,8 @@ export default function WalletOrdersBlock({
   // 按合单还是按建仓；没有出手记录时不放切换。
   const [grouping, setGrouping] = useState<Grouping>("order");
   const byBuild = grouping === "build" && rows.length > 0;
+  // 执行方式（拆单聚合 S31）：接口带 exec=1 时才有，近 90 天四种的占比一行。
+  const execLine = orders.exec ? execSharesLine(orders.exec, t) : null;
 
   return (
     <section id="wallet-orders" style={{ marginBottom: "var(--s-5)" }}>
@@ -370,6 +382,17 @@ export default function WalletOrdersBlock({
                 </span>
               ))}
             </div>
+            {execLine ? (
+              <div
+                className="muted"
+                style={{
+                  padding: "0 var(--s-4) var(--s-3)",
+                  fontSize: "var(--t-sm)",
+                }}
+              >
+                {execLine}
+              </div>
+            ) : null}
             <div
               className="ds-table-wrap"
               style={{

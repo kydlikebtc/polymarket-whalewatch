@@ -3,6 +3,12 @@ import { settleWon } from "../outcomeStats";
 import { readOrderEngineSince } from "./config";
 import { orderRuleOf, type OrderRule } from "./feedOrders";
 import { EXIT_CLOSE_PCT, EXIT_RETREAT_PCT } from "./follow";
+import {
+  execStylesFor,
+  walletExecShares,
+  type ExecStyle,
+  type ExecStyleShares,
+} from "./execStyle";
 import { relativeSizes, type RelativeSize } from "./relativeSize";
 import { sessionize, type SessionFill } from "./sessionize";
 
@@ -116,6 +122,10 @@ export interface WalletOrderRow {
   pnl: number | null;
   /** 带 relative=1 时才有（拆单聚合 S29）：这条链累计金额相对钱包、相对市场的两个倍数。 */
   relative?: RelativeSize;
+  /**
+   * 带 exec=1 时才有（拆单聚合 S31）：链的首发合单的执行方式；现切的行、成交明细已清理的是 null。
+   */
+  exec?: ExecStyle | null;
 }
 
 export interface WalletOrdersSummary {
@@ -147,6 +157,8 @@ export interface WalletOrders {
     maxRows: number;
     minSamples: number;
   } & OrderRule;
+  /** 带 exec=1 时才有（拆单聚合 S31）：这个钱包近 90 天合单里四种执行方式的占比。 */
+  exec?: ExecStyleShares;
 }
 
 /** 汇总行：只由列出来的行算。 */
@@ -617,5 +629,30 @@ export function withRelativeSizes(
   return {
     ...orders,
     rows: orders.rows.map((r, i) => ({ ...r, relative: sizes[i] })),
+  };
+}
+
+/**
+ * 出手记录挂上执行方式（拆单聚合 S31，exec=1）：每一条链取首发那张合单的标签，现切的行没有成交明细
+ * 是 null；另给这个钱包近 90 天全部合单的四种占比。读不动库就抛错，由调用方降级。
+ */
+export function withExecStyles(
+  db: DB,
+  wallet: string,
+  orders: WalletOrders,
+  nowSec: number,
+): WalletOrders {
+  const roots = orders.rows.map((r) => chainRootOf(r.key));
+  const styles = execStylesFor(
+    db,
+    roots.filter((id): id is number => id != null),
+  );
+  return {
+    ...orders,
+    rows: orders.rows.map((r, i) => ({
+      ...r,
+      exec: roots[i] == null ? null : (styles.get(roots[i]!) ?? null),
+    })),
+    exec: walletExecShares(db, wallet, nowSec),
   };
 }

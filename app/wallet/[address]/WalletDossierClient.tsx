@@ -353,8 +353,8 @@ export default function WalletPage() {
       setRetryAt(Date.now() + delay * 1000);
     };
     try {
-      // relative=1:出手记录每一行带上相对大小(拆单聚合 S29)。
-      const res = await fetch(`/api/wallet/${address}?relative=1`, {
+      // relative=1:出手记录每一行带上相对大小(拆单聚合 S29);exec=1:执行方式(S31)。
+      const res = await fetch(`/api/wallet/${address}?relative=1&exec=1`, {
         cache: "no-store",
       });
       const json = (await res.json()) as WalletResponse;
