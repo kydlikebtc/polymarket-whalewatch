@@ -38,6 +38,26 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Wallet sync (多钱包同步)
+
+Item P32 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S34). A research reading on
+`/manage` only: no wallet page, push or public endpoint reads it, and nothing says two wallets are the same person.
+
+- **Record (`lib/orders/walletSync.ts`, `WALLET_SYNC_RULES`).** A new consumer of the consensus loop's trade window (no
+  new upstream calls) records a pair when two different wallets trade the same token in the same direction at most 2
+  seconds apart with amounts within 10%. Market makers are left out. Daily counts per pair and market go to
+  `wallet_sync_pairs` (30 days, in the storage ledger).
+- **Counted once.** A `config` marker (`wallet_sync_through`) is claimed in an immediate transaction, the same way as the
+  gap statistics, and a pair counts in the stretch holding its later fill; overlapping windows and two engine processes
+  on one database do not double count. A window missing one side is skipped.
+- **`/manage`.** 「合单校准」 gains a 「多钱包同步」 card (`GET /api/admin/orders/wallet-sync`): pairs with at least 3 syncs
+  across at least 2 markets in the last 7 days, by count, up to 20, with pool-member marks and a line saying a pair may be
+  one person, copy-trading or chance.
+- Tests: two wallets syncing three times over two markets give one pair, 3 syncs, 2 markets; a 15% gap, 3 seconds apart,
+  opposite sides and market makers do not count; overlapping rounds, a repeated window and a lost claim count nothing
+  twice; card thresholds and pruning; the admin route and the copy.
+- Rollback: older code ignores the table and the marker.
+
 ### 2026-12-05 — Probe radar (试单雷达)
 
 Item P31 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S33). A research reading on

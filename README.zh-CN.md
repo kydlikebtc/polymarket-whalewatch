@@ -369,6 +369,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 执行方式标签（`/api/wallet/[address]` 的 `exec=1`，`/api/admin/orders/exec-styles`，`lib/orders/execStyle.ts`）：拆单聚合计划的第二十六步。每张合单标一口吃完、均匀拆单、挂单为主（按点名补读）或混合，钱包页「出手记录」里每条链一个（另写这个钱包近 90 天的占比），成交页按订单点开时也有；管理页「合单校准」列近 7 天的分布和阈值。只是描述，不存表。
 - [x] 被动建仓（`position_builds`，`/api/wallet/[address]/passive-builds`，`/api/admin/orders/passive-builds`，`lib/passiveBuilds.ts`）：拆单聚合计划的第二十七步。聪明钱池里的钱包，两次持仓快照之间成本涨了 $1 万以上、成交流里看得到的吃单不到一半的，记一次；钱包页列近 90 天的，管理页「合单校准」写近 7 天的次数。最多晚 3 小时，只是展示。
 - [x] 试单雷达（`probe_fills`，`/api/admin/orders/probes`，`lib/orders/probes.ts`）：拆单聚合计划的第二十八步。聪明钱池里的钱包在近 30 天没碰过的市场首发合单时，点名补读往前多读 5 分钟，首笔之前低于 $2,000 的吃单记成试单；管理页「合单校准」写有多少、提前多久。研究读数，只在管理页。
+- [x] 多钱包同步（`wallet_sync_pairs`，`/api/admin/orders/wallet-sync`，`lib/orders/walletSync.ts`）：拆单聚合计划的第二十九步。共识窗口里两个钱包在同一代币、同一方向相隔 2 秒以内、金额差 10% 以内的两笔记一次同步；管理页「合单校准」列近 7 天同步 ≥ 3 次、涉及 ≥ 2 个市场的钱包对。研究读数，不下结论。
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---

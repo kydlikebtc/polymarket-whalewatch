@@ -15,6 +15,7 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
+import { WALLET_SYNC_RULES } from "./orders/walletSync";
 import {
   ORDER_FILLS_KEEP_DAYS,
   ORDER_MESSAGES_KEEP_DAYS,
@@ -189,6 +190,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     keepDays: GAP_KEEP_DAYS,
     archive: false,
     what: "成交间隔的每日计数（合单校准）",
+    prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "wallet_sync_pairs",
+    column: "day",
+    unit: "day",
+    keepDays: WALLET_SYNC_RULES.keepDays,
+    archive: false,
+    what: "多钱包同步：几乎同时、同量出手的钱包对，按天按市场计数（合单校准）",
     prunedBy: "聪明钱共识 + 策略跟单",
   },
   {

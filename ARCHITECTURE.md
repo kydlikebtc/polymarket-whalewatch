@@ -1781,6 +1781,15 @@ timeout. On settle, taker rows of the same wallet, token and side under $2,000 i
 so `order_rereads` and `order_fills` are byte-identical. `/api/admin/orders/probes` gives the 30-day counts, lead-time
 quartiles and the share of opening orders with probes.
 
+`orders/walletSync.ts` (2026-12-05, P32 of the split-order plan, S34) counts wallet pairs that trade together, a
+research reading on `/manage` only. It is the ninth consumer of the consensus loop's 6-hour window (no new upstream
+calls): same token and side, two different wallets, at most 2 s apart, amounts within 10% of the larger, market makers
+(`wallet_stats.markets_traded` at the market-maker line) excluded. The `wallet_sync_through` marker in `config` is
+claimed in a `BEGIN IMMEDIATE` transaction like `order_gap_through`, and a pair counts in the stretch that holds its later
+fill, so overlapping windows and two engines on one database never count twice. `wallet_sync_pairs` holds daily counts
+per pair and market for 30 days; `/api/admin/orders/wallet-sync` lists pairs with ≥ 3 syncs across ≥ 2 markets in the
+last 7 days and never says two wallets are one person.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
