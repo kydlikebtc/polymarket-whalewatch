@@ -219,4 +219,14 @@ export const DICT_COMMON: Record<string, string> = {
     "How the execution style is judged",
   "执行方式（按这里列出的成交）":
     "Execution style (from the fills listed here)",
+  "成本增加 {cost}，其中看得到的吃单 {taker}":
+    "Cost up {cost}, of which visible taker fills {taker}",
+  "点名补读读到的挂单 {usd}":
+    "Maker fills found by the targeted reread: {usd}",
+  "按持仓快照，最多晚 {h} 小时：两次快照之间成本涨了 $10,000 以上，成交流里看得到的吃单不到一半，多半是靠挂单建的仓。只看聪明钱池里的钱包。":
+    "From holdings snapshots, up to {h} hours late: cost rose by $10,000 or more between two snapshots while visible taker fills covered less than half, so the position was most likely built with resting orders. Smart-money pool wallets only.",
+  "被动建仓 · 近 {d} 天 {n} 次":
+    "Passive builds · last {d} days, {n} times",
+  "两次持仓快照：{a} → {b}":
+    "Two holdings snapshots: {a} → {b}",
 };

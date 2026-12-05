@@ -32,6 +32,7 @@ import { CategoryBar, HoldingsMap } from "./WalletCharts";
 import WalletCombosBlock from "./WalletCombosBlock";
 import WalletTimelineBlock from "./WalletTimelineBlock";
 import WalletOrdersBlock from "./WalletOrdersBlock";
+import PassiveBuildsBlock from "./PassiveBuildsBlock";
 import RecordLayersBlock from "./RecordLayersBlock";
 import { subLabel } from "../../../lib/categoryLabel";
 import type { PortfolioValue } from "../../../lib/portfolioValue";
@@ -1038,6 +1039,9 @@ export default function WalletPage() {
           {data.orders ? (
             <WalletOrdersBlock orders={data.orders} address={address} />
           ) : null}
+
+          {/* 被动建仓(拆单聚合 S32):持仓涨了、成交流里看不到吃单的几次;有才显示 */}
+          {address ? <PassiveBuildsBlock address={address} /> : null}
 
           {/* 组合单雷达收录的、这个钱包的组合单(第二轮 U8) */}
           {address && data.combos && data.combos.combos > 0 ? (
