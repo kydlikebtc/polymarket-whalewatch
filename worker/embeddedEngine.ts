@@ -40,6 +40,7 @@ import { runAccumCycle } from "../lib/accumAlerts";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
+import { runWalletSync } from "../lib/orders/walletSync";
 import { getOrderEngineConfig, markPushAlertIds, orderPushLive } from "../lib/orders/config";
 import { OrderEngine } from "../lib/orders/engine";
 import { rereadVia } from "../lib/orders/reread";
@@ -865,6 +866,25 @@ export function startAlertEngine(): void {
         }
       } catch (e) {
         console.error("[engine] order gap stats error", e);
+      }
+      // 多钱包同步(第九个深窗口消费者,2026-12-05,拆单聚合 S34):同一代币、同一方向、两个钱包相隔
+      // ≤ 2 秒、金额相差 ≤ 10% 的两笔记一对(lib/orders/walletSync)。零新增上游,处理到哪里记在 config,
+      // 写库时认领,每笔只算一次。研究读数,只给管理页。自带 try/catch:失败不得扰动共识节奏。
+      try {
+        const sync = runWalletSync({
+          db,
+          trades: win.trades,
+          windowAtSec,
+          effectiveSinceSec: win.effectiveSinceSec,
+          sideFailed: win.sideFailed,
+        });
+        if (sync.claimedElsewhere) {
+          console.log(
+            "[engine] wallet sync: this stretch was already counted by another engine process",
+          );
+        }
+      } catch (e) {
+        console.error("[engine] wallet sync error", e);
       }
       // 市场深度卡的窗口存档清理。存档表**不受内存 LRU 约束** —— 内存工作集
       // 封顶 200 个市场,但库里每个被访问过的市场都会留一行,不清就随访问过的

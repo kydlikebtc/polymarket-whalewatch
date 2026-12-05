@@ -1248,6 +1248,12 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS probe_fills (order_id INTEGER NOT NULL, dedup_key TEXT NOT NULL, root_id INTEGER NOT NULL, wallet TEXT NOT NULL, asset TEXT NOT NULL, condition_id TEXT NOT NULL, ts INTEGER NOT NULL, usd REAL NOT NULL, price REAL NOT NULL, lead_sec INTEGER NOT NULL, found_at INTEGER NOT NULL, PRIMARY KEY (order_id, dedup_key));
     CREATE INDEX IF NOT EXISTS idx_probe_fills_ts ON probe_fills(ts);
   `);
+  // 多钱包同步(2026-12-05,拆单聚合 S34,P32,lib/orders/walletSync.ts):共识窗口里同一代币、同一方向、
+  // 两个钱包相隔 ≤ 2 秒、金额相差 ≤ 10% 的两笔记一次。一行 = 某个 UTC 日、一对钱包(小写、字典序)、
+  // 一个市场;syncs 次数,usd 两笔合计。留 30 天。研究读数,只给管理页看,不说这对钱包是同一个人。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS wallet_sync_pairs (day TEXT NOT NULL, wallet_a TEXT NOT NULL, wallet_b TEXT NOT NULL, condition_id TEXT NOT NULL, syncs INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, wallet_a, wallet_b, condition_id));
+  `);
   // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
   // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。
   // - order_counterparty_reads:这张合单读过了。status 是 ok,或者 out_of_reach(上游往回翻不到它的
