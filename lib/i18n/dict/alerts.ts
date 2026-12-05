@@ -208,6 +208,8 @@ export const DICT_ALERTS: Record<string, string> = {
     "This is the record of this site's large-trade and smart-money alerts, not of the strategy signals above; alerts are pushed as usual and do not go through the signal channel.",
   "只算近 {d} 天入库、已经结算的提醒。":
     "Only alerts stored in the last {d} days that have settled are counted.",
+  "主口径现在是合单：推送里的钱包战绩行按合单算；逐笔、市场两层在这里并排看。":
+    "The main basis is now per order: the wallet record line in pushes is scored per order; the per-fill and market layers are shown side by side here.",
   "逐笔那一行就是推送里用的数；合单、市场两层只在这里并排看，不进推送。":
     "The per-fill row is the number pushes use; the order and market layers are shown side by side here only and do not go into pushes.",
   "同一批提醒按三种样本单位各打一次分：逐笔一笔一个，合单一张一个（按合单的均价判），市场是一个钱包在一个市场上一个（取最早那张合单）。拆成几笔的出手在逐笔里算几次，在合单里只算一次。":

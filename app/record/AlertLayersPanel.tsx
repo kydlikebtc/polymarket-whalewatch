@@ -14,7 +14,9 @@ import { CaveatChip } from "../ui";
 
 export default function AlertLayersPanel() {
   const { t } = useLang();
-  const [data, setData] = useState<AlertRecordLayers | null>(null);
+  const [data, setData] = useState<
+    (AlertRecordLayers & { mainBasis?: "order" }) | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -22,6 +24,7 @@ export default function AlertLayersPanel() {
     fetch("/api/record/alerts")
       .then(async (res) => {
         const body = (await res.json()) as AlertRecordLayers & {
+          mainBasis?: "order";
           error?: string;
         };
         if (!alive) return;
@@ -75,9 +78,13 @@ export default function AlertLayersPanel() {
               })}
             </li>
             <li>
-              {t(
-                "逐笔那一行就是推送里用的数；合单、市场两层只在这里并排看，不进推送。",
-              )}
+              {data?.mainBasis === "order"
+                ? t(
+                    "主口径现在是合单：推送里的钱包战绩行按合单算；逐笔、市场两层在这里并排看。",
+                  )
+                : t(
+                    "逐笔那一行就是推送里用的数；合单、市场两层只在这里并排看，不进推送。",
+                  )}
             </li>
           </ol>
         </CaveatChip>
@@ -100,7 +107,11 @@ export default function AlertLayersPanel() {
             >
               {g.name}
             </div>
-            <RecordLayersTable set={g.set} t={t} />
+            <RecordLayersTable
+              set={g.set}
+              t={t}
+              main={data?.mainBasis ?? "fill"}
+            />
           </div>
         ))
       )}

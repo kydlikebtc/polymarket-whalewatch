@@ -372,6 +372,10 @@ export const DICT_WALLET: Record<string, string> = {
   逐笔: "Per fill",
   "一笔提醒一个样本；推送里用的就是这个数":
     "One sample per alerted fill; this is the number pushes use",
+  一笔提醒一个样本: "One sample per alerted fill",
+  "一张合单一个样本，按合单的均价判；推送里用的就是这个数":
+    "One sample per order, judged at the order's average price; this is the number pushes use",
+  主口径: "Main basis",
   "一张合单一个样本，按合单的均价判":
     "One sample per order, judged at the order's average price",
   "一个钱包在一个市场上一个样本，取最早那张合单":
@@ -384,6 +388,8 @@ export const DICT_WALLET: Record<string, string> = {
   "三层战绩 · 近 {d} 天": "Three-layer record · last {d} days",
   "同一批提醒（本站对这个钱包的大额和聪明钱提醒，近 {d} 天，已结算的）按三种样本单位各打一次分：逐笔一笔一个，合单一张一个，市场一个市场一个。命中数旁边是按成交价算的市场同价位预期，超额超过 2 倍运气尺度才写「已超运气范围」。":
     "The same alerts (this site's large and smart-money alerts on this wallet over the last {d} days, settled ones only) are scored once for each of three sample units: per fill counts each fill, per order counts each order, per market counts each market once. Next to the hits is what the market expected at the same prices, from the fill prices; only an excess above 2× the luck scale reads “Beyond the range of luck”.",
+  "主口径现在是合单：推送里的战绩行用合单那一行，逐笔、市场两层并排看，都不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。":
+    "The main basis is now per order: the record line in pushes uses the order row, and the per-fill and market layers are shown side by side, starting {date}; none of them changes the score. Alerts the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from the alerts, so only fills above the threshold are visible.",
   "合单、市场两层只在这里并排看，不进推送，也不改评分。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。":
     "The order and market layers are shown side by side here only; they do not go into pushes and do not change the score. Alerts the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from the alerts, so only fills above the threshold are visible.",
   "合单、市场两层只在这里并排看，不进推送，也不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。":

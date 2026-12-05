@@ -37,6 +37,8 @@ import {
   smallOnlyConfirmText,
   smallOnlyStateText,
   utcMinute,
+  mainBasisConfirmText,
+  mainBasisStateText,
 } from "./orderEngineView";
 
 // 「管线」页签合单引擎卡片的展示逻辑。
@@ -603,5 +605,45 @@ describe("全小单推送（S17 验收 4）", () => {
     ).toBe(
       "关掉全小单推送？\n\n下一轮（4 秒内）起新触发的全小单合单只落库，首发压着，链上进来锚点成交时才开口。已经发出去的全小单合单照常原地编辑和跟进；战绩照常记。",
     );
+  });
+});
+
+describe("主口径（闸门 B 之后）", () => {
+  const gateB = (allOk: boolean) =>
+    ({
+      nowSec: NOW,
+      windowDays: 30,
+      since: NOW - 31 * 86_400,
+      days: 31,
+      daysOk: true,
+      markets: allOk ? 120 : 80,
+      marketsOk: allOk,
+      wallets: [],
+      walletsOk: true,
+      unexplained: [],
+      allOk,
+      empty: false,
+      rules: { minDays: 30, minMarkets: 100, topWallets: 20 },
+    }) as unknown as Parameters<typeof mainBasisConfirmText>[1];
+
+  it("状态一格写现在用哪种口径", () => {
+    expect(mainBasisStateText(status())).toContain("逐笔");
+    expect(
+      mainBasisStateText(
+        status({ config: { ...DEFAULT_ORDER_ENGINE, mainBasis: "order" } }),
+      ),
+    ).toContain("合单");
+  });
+
+  it("切到合单的确认框写明闸门 B 三条；没全过时建议先别切；读不到时写明", () => {
+    const pass = mainBasisConfirmText("order", gateB(true));
+    expect(pass).toContain("闸门 B：三条都过");
+    expect(pass).toContain("已结算市场 120/100 个：过");
+    expect(pass).not.toContain("先别切");
+    const fail = mainBasisConfirmText("order", gateB(false));
+    expect(fail).toContain("已结算市场 80/100 个：不过");
+    expect(fail).toContain("先别切");
+    expect(mainBasisConfirmText("order", null)).toContain("这次没读到");
+    expect(mainBasisConfirmText("fill", null)).toContain("切回逐笔");
   });
 });

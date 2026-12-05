@@ -27,9 +27,12 @@ import {
   smallOnlyStateText,
   eventMergeConfirmText,
   eventMergeStateText,
+  mainBasisConfirmText,
+  mainBasisStateText,
   type EngineForm,
   type OrderEnginePayload,
 } from "./orderEngineView";
+import type { GateBReport } from "../../lib/orders/recordLayers";
 import { verdictLabel, verdictTone } from "./orderGapView";
 import { sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
@@ -82,6 +85,7 @@ export default function OrderEngineSection({ token }: { token: string }) {
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [smallMsg, setSmallMsg] = useState<string | null>(null);
   const [mergeMsg, setMergeMsg] = useState<string | null>(null);
+  const [basisMsg, setBasisMsg] = useState<string | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -206,6 +210,52 @@ export default function OrderEngineSection({ token }: { token: string }) {
       );
     } catch (e) {
       setMergeMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFlipping(false);
+    }
+  };
+
+  // 只提交 mainBasis 这一项（闸门 B 之后）。确认框写明闸门 B 当前的读数：翻之前现读一次
+  // /api/admin/orders/gate-b，读不到也照样能翻（确认框写明读不到）。
+  const flipMainBasis = async () => {
+    if (!data) return;
+    const to = data.config.mainBasis === "order" ? "fill" : "order";
+    setFlipping(true);
+    setBasisMsg(null);
+    try {
+      let gateB: GateBReport | null = null;
+      if (to === "order") {
+        try {
+          const r = await fetch("/api/admin/orders/gate-b", {
+            headers: authHeaders(token),
+          });
+          const b = (await r.json()) as { report?: GateBReport };
+          gateB = r.ok ? (b.report ?? null) : null;
+        } catch {
+          gateB = null;
+        }
+      }
+      if (!window.confirm(mainBasisConfirmText(to, gateB))) return;
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ mainBasis: to }),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setBasisMsg(`没改成：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setBasisMsg(
+        to === "order"
+          ? "已切到合单，下一条推送起生效"
+          : "已切回逐笔，下一条推送起生效",
+      );
+    } catch (e) {
+      setBasisMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setFlipping(false);
     }
@@ -432,6 +482,33 @@ export default function OrderEngineSection({ token }: { token: string }) {
                 秒内在同一事件（不是多结果互斥的事件）里买入的几张首发，Telegram
                 上合成一条，每个盘口一行，最多 3
                 张；默认关，要合单推送也开着才生效。翻动前会弹出确认框
+              </div>
+              <div
+                className="ds-label"
+                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
+              >
+                主口径
+              </div>
+              <div className="filter-row">
+                <span>{mainBasisStateText(s)}</span>
+                <button
+                  className="ds-btn"
+                  disabled={flipping}
+                  onClick={flipMainBasis}
+                >
+                  {flipping
+                    ? "提交中…"
+                    : ready.config.mainBasis === "order"
+                      ? "切回逐笔"
+                      : "切到合单"}
+                </button>
+                {basisMsg && <span className="ds-hint">{basisMsg}</span>}
+              </div>
+              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+                已发布的战绩用哪种口径：推送里的钱包战绩行，和三层表里哪一行标主口径。默认逐笔，闸门
+                B
+                三条都过再切，随时能切回；对外接口不变。翻动前会弹出确认框，写明闸门
+                B 当前的读数
               </div>
             </div>
 

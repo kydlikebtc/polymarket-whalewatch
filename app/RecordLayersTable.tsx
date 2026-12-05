@@ -13,7 +13,16 @@ import { Dash, type TFn } from "./markets/marketColumns";
 import { LAYER_KEYS, layerCells, layerLabel } from "./recordLayersView";
 import { Tag } from "./ui";
 
-export function RecordLayersTable({ set, t }: { set: LayerSet; t: TFn }) {
+export function RecordLayersTable({
+  set,
+  t,
+  main = "fill",
+}: {
+  set: LayerSet;
+  t: TFn;
+  /** 主口径（lib/orders/mainBasis.ts）。切到合单时合单那一行名字旁边多一个「主口径」标签。 */
+  main?: "fill" | "order";
+}) {
   return (
     <table className="ds-table ds-table--compact">
       <thead>
@@ -36,13 +45,19 @@ export function RecordLayersTable({ set, t }: { set: LayerSet; t: TFn }) {
       </thead>
       <tbody>
         {LAYER_KEYS.map((k) => {
-          const l = layerLabel(k, t);
+          const l = layerLabel(k, t, main);
           const c = layerCells(set[k], t);
           return (
             <tr key={k}>
               <td>
                 <span className="cell-stack cell-stack--start">
-                  <b>{l.name}</b>
+                  {main === "order" && k === "order" ? (
+                    <span>
+                      <b>{l.name}</b> <Tag>{t("主口径")}</Tag>
+                    </span>
+                  ) : (
+                    <b>{l.name}</b>
+                  )}
                   <span className="ds-hint">{l.hint}</span>
                 </span>
               </td>

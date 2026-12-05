@@ -19,7 +19,7 @@ import { readWalletRecordLabel } from "./walletStats";
 import { replayKnownUsd, shouldNotifyAdd } from "./orders/tiers";
 import { esc, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
-import { formatRecordLine, walletSignalRecord } from "./signalRecord";
+import { pushRecordLine } from "./orders/mainBasis";
 import {
   markSeen,
   markSeenBatch,
@@ -563,10 +563,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
               {
                 publicUrl,
                 recordLine:
-                  formatRecordLine(
-                    "该钱包",
-                    walletSignalRecord(db, first.proxyWallet, { nowSec }),
-                  ) ?? undefined,
+                  pushRecordLine(db, first.proxyWallet, nowSec) ?? undefined,
                 burstNote:
                   others > 0
                     ? `⏳ 该钱包本轮在此市场另有 ${others} 笔，冷却 ${conditions.cooldownMinutes} 分钟内仅入库`
