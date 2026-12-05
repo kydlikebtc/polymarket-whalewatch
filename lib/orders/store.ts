@@ -1250,6 +1250,8 @@ export function maybePruneOrderFills(db: DB, nowSec: number): number | null {
     cutoff,
   );
   db.prepare("DELETE FROM order_counterparties WHERE read_at < ?").run(cutoff);
+  // 试单雷达（S33）按试单时刻留 90 天。
+  db.prepare("DELETE FROM probe_fills WHERE ts < ?").run(cutoff);
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
     PRUNE_DAY_KEY,
     today,

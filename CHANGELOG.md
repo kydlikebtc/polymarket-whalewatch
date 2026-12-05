@@ -38,6 +38,26 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Probe radar (试单雷达)
+
+Item P31 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S33). A research reading on
+`/manage` only: pushes, public pages, the guide and the contract are unchanged.
+
+- **Record (`lib/orders/probes.ts`, `PROBE_RULES`).** For an opening order of a smart-money pool wallet in a market it
+  had not touched in the previous 30 days (no alert, no other order), the reread done when the order fires reads 5
+  minutes further back in the same request. Taker fills of the same token and side under $2,000 in those 5 minutes are
+  written to `probe_fills` with how many seconds they came before the order's first fill (90 days, in the storage
+  ledger).
+- **Reread unchanged.** Requests, the per-round budget and the timeout stay as they were; the reread's own rows
+  (`order_rereads`, the fills it counts, the maker fills) only look at the original window and are byte-identical.
+- **`/manage`.** 「合单校准」 gains a 「试单雷达」 card (`GET /api/admin/orders/probes`): 30-day counts, lead-time median and
+  quartiles, the share of opening orders with probes, one row per order, and a note on the bias (only probes followed by
+  a large order can be seen).
+- Tests: the case-E shape priced under 95¢ records two probes 39 s and 13 s ahead; a market touched within 30 days, a
+  wallet outside the pool, a non-opening order and fills of $2,000 or more record nothing; reread rows byte-identical
+  with and without the extra window and without the new table; the admin route and the copy.
+- Rollback: older code ignores the table.
+
 ### 2026-12-05 — Passive builds (被动建仓)
 
 Item P30 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S32). A smart-money pool

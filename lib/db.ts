@@ -1241,6 +1241,13 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS position_builds (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, event_slug TEXT, prev_at INTEGER NOT NULL, at INTEGER NOT NULL, d_size REAL NOT NULL, d_cost REAL NOT NULL, taker_usd REAL NOT NULL DEFAULT 0, maker_usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (wallet, condition_id, outcome_index, at));
     CREATE INDEX IF NOT EXISTS idx_position_builds_at ON position_builds(at);
   `);
+  // 试单雷达(2026-12-05,拆单聚合 S33,P31,lib/orders/probes.ts):首发合单触发时那一次点名补读往前
+  // 多读 5 分钟,同一代币、同一方向、首笔之前、低于 $2,000 的吃单记一行(只看聪明钱池、近 30 天没碰过
+  // 这个市场的)。lead_sec 是比合单首笔早几秒。按 ts 留 90 天,和 order_fills 一起清。只给管理页看。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS probe_fills (order_id INTEGER NOT NULL, dedup_key TEXT NOT NULL, root_id INTEGER NOT NULL, wallet TEXT NOT NULL, asset TEXT NOT NULL, condition_id TEXT NOT NULL, ts INTEGER NOT NULL, usd REAL NOT NULL, price REAL NOT NULL, lead_sec INTEGER NOT NULL, found_at INTEGER NOT NULL, PRIMARY KEY (order_id, dedup_key));
+    CREATE INDEX IF NOT EXISTS idx_probe_fills_ts ON probe_fills(ts);
+  `);
   // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
   // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。
   // - order_counterparty_reads:这张合单读过了。status 是 ok,或者 out_of_reach(上游往回翻不到它的

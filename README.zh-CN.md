@@ -368,6 +368,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 同事件合并（合单引擎配置的 `eventMerge`，`/api/scan`、`/api/whale-feed` 的 `merge=1`，`lib/orders/eventMerge.ts`）：拆单聚合计划的第二十五步。同一钱包 10 秒内在同一事件（不是 neg_risk 的）买入的最多 3 张合单，Telegram 合单推送可以合成一条，每个盘口一行（默认关，在 `/manage` 打开；Discord、延迟出口、X 和个人通知照常按单张发）。按订单的页面不管开没开，都把这几张缩进成一组（成交页写「↳ 同事件」）。
 - [x] 执行方式标签（`/api/wallet/[address]` 的 `exec=1`，`/api/admin/orders/exec-styles`，`lib/orders/execStyle.ts`）：拆单聚合计划的第二十六步。每张合单标一口吃完、均匀拆单、挂单为主（按点名补读）或混合，钱包页「出手记录」里每条链一个（另写这个钱包近 90 天的占比），成交页按订单点开时也有；管理页「合单校准」列近 7 天的分布和阈值。只是描述，不存表。
 - [x] 被动建仓（`position_builds`，`/api/wallet/[address]/passive-builds`，`/api/admin/orders/passive-builds`，`lib/passiveBuilds.ts`）：拆单聚合计划的第二十七步。聪明钱池里的钱包，两次持仓快照之间成本涨了 $1 万以上、成交流里看得到的吃单不到一半的，记一次；钱包页列近 90 天的，管理页「合单校准」写近 7 天的次数。最多晚 3 小时，只是展示。
+- [x] 试单雷达（`probe_fills`，`/api/admin/orders/probes`，`lib/orders/probes.ts`）：拆单聚合计划的第二十八步。聪明钱池里的钱包在近 30 天没碰过的市场首发合单时，点名补读往前多读 5 分钟，首笔之前低于 $2,000 的吃单记成试单；管理页「合单校准」写有多少、提前多久。研究读数，只在管理页。
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---
