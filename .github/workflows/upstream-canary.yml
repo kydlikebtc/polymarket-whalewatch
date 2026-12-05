@@ -77,12 +77,15 @@ jobs:
       # 报告定 alert_outcomes 加不加一分钟那三列用的,结论写进那个 PR 的说明)。
       # CANARY_REREAD_PASS=1 也只在 PR 上:按钱包和时间窗读成交时,时间窗和挂单参数生不生效
       # (合单的点名补读定开关默认值用的,结论写进那个 PR 的说明)。
+      # CANARY_COUNTERPARTY_PASS=1 也只在 PR 上:按市场读成交时挂单方的行带不带钱包、和吃单方是不是
+      # 同一个交易哈希、往回能翻多早(合单的对手盘做不做,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
         env:
           CANARY_KALSHI_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_PRICE_1M_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_REREAD_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_COUNTERPARTY_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: npm run canary --silent
 
   report:

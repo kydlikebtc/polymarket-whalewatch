@@ -1245,6 +1245,11 @@ export function maybePruneOrderFills(db: DB, nowSec: number): number | null {
     .run(cutoff).changes;
   // 点名补读的记录（S15）跟着成交明细留 90 天（按开始读的时刻）。
   db.prepare("DELETE FROM order_rereads WHERE at < ?").run(cutoff);
+  // 合单的对手盘（S28）按读的时刻留 90 天。
+  db.prepare("DELETE FROM order_counterparty_reads WHERE read_at < ?").run(
+    cutoff,
+  );
+  db.prepare("DELETE FROM order_counterparties WHERE read_at < ?").run(cutoff);
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
     PRUNE_DAY_KEY,
     today,

@@ -3,16 +3,19 @@ import type { Trade } from "./types";
 import { canaryStatus, renderReport } from "./upstreamCanary";
 import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
+  COUNTERPARTY_PASS_ENV,
   KALSHI_PASS_ENV,
   MINUTE_PROBE_AGES_DAYS,
   PRICE_1M_PASS_ENV,
   PROBES,
   REREAD_PASS_ENV,
   canonicalField,
+  counterpartyEvidence,
   diffEvents,
   diffFields,
   makerOnlyRows,
   makerSideAgreement,
+  maskTradeRow,
   minuteAgeVerdict,
   minuteReachDays,
   pickMarketFixture,
@@ -617,7 +620,7 @@ describe("runCanary against a fake upstream", () => {
     expect(notPass).toEqual([]);
     // 只在 PR 上跑的(optIn)不在每天这一轮里。
     const daily = PROBES.filter((p) => p.optIn == null);
-    expect(daily.length).toBe(PROBES.length - 4);
+    expect(daily.length).toBe(PROBES.length - 5);
     expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);
@@ -1652,5 +1655,142 @@ describe("data-wallet-trades-reread(合单的点名补读按钱包读成交,只�
     expect(codes(maker.probes[0])).toEqual(["warn:reread_no_maker_evidence"]);
     expect(infos(maker.probes[0]).join("\n")).toContain("近 24 小时、不限市场读到吃单 4 行、连挂单 4 行(多出 0 行)");
     expect(infos(maker.probes[0]).some((l) => l.startsWith("结论"))).toBe(false);
+  });
+});
+
+describe("data-market-trades-counterparty(合单的对手盘按市场读挂单方,只在 PR 上跑)", () => {
+  const only = PROBES.filter((p) => p.id === "data-market-trades-counterparty");
+  const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
+    (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
+  const codes = (p: { findings: { severity: string; code: string }[] } | undefined) =>
+    (p?.findings ?? []).filter((f) => f.severity !== "info").map((f) => `${f.severity}:${f.code}`);
+  const M1 = `0x${"c".repeat(40)}`;
+  const M2 = `0x${"d".repeat(40)}`;
+  // 成交流里那一笔(0xfeed,WALLET 买 10,000 份,NOW - 1200)是吃单;同一笔交易里两个挂单方卖给它。
+  const takers = [
+    tradeRow({ timestamp: NOW - 600, transaction_hash: "0xnew", proxy_wallet: M2 }),
+    tradeRow({}),
+    tradeRow({ timestamp: NOW - 1_300, transaction_hash: "0xold" }),
+  ];
+  const makers = [
+    tradeRow({ proxy_wallet: M1, side: "SELL", size: 6_000, transaction_hash: "0xfeed" }),
+    tradeRow({ proxy_wallet: M2, side: "SELL", size: 4_000, transaction_hash: "0xfeed" }),
+    // 比吃方晚记一秒(同一笔交易):连挂单那份的第一行是它。
+    tradeRow({ proxy_wallet: M1, side: "SELL", timestamp: NOW - 599, transaction_hash: "0xnew" }),
+  ];
+  type Mode = "ok" | "no_maker" | "no_wallet" | "other_tx" | "shallow";
+  function marketFetch(mode: Mode = "ok"): typeof fetch {
+    return (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const q = url.searchParams;
+      if (url.host !== "data-api.polymarket.com" || url.pathname !== "/v2/trades" || !q.get("condition") || q.get("user")) {
+        return fakeFetch(input, init);
+      }
+      if (mode === "shallow") {
+        // 每页都是最近的行,后面永远还有。
+        return json({ data: [tradeRow({ timestamp: NOW - 60, transaction_hash: `0xs${q.get("cursor") ?? 0}` })], pagination: { next_cursor: `${Number(q.get("cursor") ?? 0) + 1}`, has_more: true } });
+      }
+      // 只有 CID 这个市场有行;成交流里另一个市场(CID2)那一笔读不到。
+      let rows = takers.filter((r) => r.condition_id === q.get("condition"));
+      if (q.get("taker_only") === "false" && mode !== "no_maker") {
+        rows = [
+          ...rows,
+          ...makers.filter((r) => r.condition_id === q.get("condition")).map((r) =>
+            mode === "no_wallet" ? { ...r, proxy_wallet: "" } : mode === "other_tx" ? { ...r, transaction_hash: `${r.transaction_hash}x` } : r,
+          ),
+        ].sort((a, b) => b.timestamp - a.timestamp);
+      }
+      return json(page(rows));
+    }) as typeof fetch;
+  }
+  const run = (mode: Mode) =>
+    runCanary({ fetch: marketFetch(mode), probes: only, gapMs: 0, env: { [COUNTERPARTY_PASS_ENV]: "1" } });
+
+  it("counterpartyEvidence:多出来的行是挂单方;只比两份都读到的那一段;那一笔的对手按交易哈希、不含它自己", () => {
+    const t = (over: Partial<Trade>): Trade => ({
+      proxyWallet: WALLET,
+      side: "BUY",
+      asset: "111",
+      conditionId: CID,
+      size: 10,
+      price: 0.5,
+      timestamp: 100,
+      title: "t",
+      slug: "s",
+      eventSlug: "e",
+      outcome: "Yes",
+      outcomeIndex: 0,
+      transactionHash: "0xa",
+      ...over,
+    });
+    const pick = t({});
+    const all = [
+      t({}),
+      t({ proxyWallet: M1, side: "SELL", size: 6 }),
+      t({ proxyWallet: "", side: "SELL", size: 4 }),
+      t({ proxyWallet: M2, transactionHash: "0xz", timestamp: 80 }),
+      // 比只要吃单那份最早的一秒还早:不比。
+      t({ proxyWallet: M2, transactionHash: "0xq", timestamp: 50 }),
+    ];
+    const taker = [t({}), t({ transactionHash: "0xb", timestamp: 60 })];
+    const ev = counterpartyEvidence(
+      { rows: all, pages: 1, oldestTs: 50, truncated: false },
+      { rows: taker, pages: 1, oldestTs: 60, truncated: false },
+      pick,
+    );
+    expect(ev).toMatchObject({ makerRows: 3, makerNoWallet: 1, makerSharedTx: 2, pickReached: true });
+    expect(ev.pickCounterparts.map((r) => r.size)).toEqual([6, 4]);
+    // 页数用完了、还没翻到那一笔(哪一份里没有它都算):没翻到。
+    expect(
+      counterpartyEvidence(
+        { rows: all.slice(0, 1), pages: 4, oldestTs: 120, truncated: true },
+        { rows: taker, pages: 1, oldestTs: 60, truncated: false },
+        t({ transactionHash: "0xgone", timestamp: 100 }),
+      ).pickReached,
+    ).toBe(false);
+  });
+
+  it("maskTradeRow:地址只留头尾,名字和头像换成打码", () => {
+    expect(maskTradeRow({ proxy_wallet: M1, name: "Alice", pseudonym: "x", profile_image: "u", size: 5, transaction_hash: "0xfeed" })).toEqual({
+      proxy_wallet: "0xcccc…cccc",
+      name: "(打码)",
+      pseudonym: "(打码)",
+      profile_image: "(打码)",
+      size: 5,
+      transaction_hash: "0xfeed",
+    });
+  });
+
+  it("不设 CANARY_COUNTERPARTY_PASS 不跑;三件事都成立:通过,结论写明可以做,附打码的原样一行", async () => {
+    const off = await runCanary({ fetch: marketFetch(), probes: only, gapMs: 0, env: {} });
+    expect(off.probes).toEqual([]);
+    const r = await run("ok");
+    expect(r.probes.map((p) => [p.id, p.status])).toEqual([["data-market-trades-counterparty", "pass"]]);
+    const lines = infos(r.probes[0]);
+    expect(lines[0]).toMatch(/^市场 0xaaaaaaaa…\(Will it rain\?\):挑的那一笔是 20 分钟前、\$6,000。/);
+    expect(lines[0]).toContain("多出挂单方 3 行(3 行和吃单方同一笔交易),那一笔翻到了,同一笔交易里别的钱包 2 行");
+    expect(lines.join("\n")).toContain('"proxy_wallet":"0xcccc…cccc"');
+    expect(lines.join("\n")).not.toContain(M1);
+    expect(lines).toContain("一、挂单方的行带钱包:3 行全都有地址");
+    expect(lines[1]).toMatch(/^市场 0x22222222….*连挂单的一行没有;只要吃单的一行没有。多出挂单方 0 行\(0 行和吃单方同一笔交易\),那一笔没翻到/);
+    expect(lines).toContain("二、同一个交易哈希:挂单方 3/3 行和吃单方同一笔交易;挑的 2 笔里 1 笔在同一个交易哈希下读到了对手");
+    expect(lines).toContain("三、翻页深度:挑的 2 笔里 1 笔在 4 页以内翻到了");
+    expect(lines[lines.length - 1]).toBe("结论:三件事都成立,P26 对手盘读数可以做");
+  });
+
+  it("不给挂单方、挂单方没地址、交易哈希对不上、翻不到:各自提醒,没有结论行", async () => {
+    for (const [mode, code] of [
+      ["no_maker", "warn:counterparty_no_maker_rows"],
+      ["no_wallet", "warn:counterparty_maker_no_wallet"],
+      ["other_tx", "warn:counterparty_tx_mismatch"],
+    ] as const) {
+      const r = await run(mode);
+      expect(r.probes[0].status, mode).toBe("warn");
+      expect(codes(r.probes[0]), mode).toEqual([code]);
+      expect(infos(r.probes[0]).some((l) => l.startsWith("结论")), mode).toBe(false);
+    }
+    const shallow = await run("shallow");
+    expect(codes(shallow.probes[0])).toContain("warn:counterparty_shallow");
+    expect(infos(shallow.probes[0]).join("\n")).toContain("读了 4 页 4 行,最早 1 分钟前,页数用完了");
   });
 });

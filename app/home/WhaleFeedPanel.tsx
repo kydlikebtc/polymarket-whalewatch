@@ -20,6 +20,7 @@ import { count, priceCents, signedUsdShort, usdShort } from "../format";
 import { kindName } from "../holdings/moveCells";
 import { useLang } from "../i18n";
 import { agoText, type TFn } from "../markets/marketColumns";
+import CounterpartyPanel from "../CounterpartyPanel";
 import { OrderFills } from "../OrderFills";
 import {
   feedViewOptions,
@@ -266,6 +267,16 @@ function FeedRow({
                 })
               }
               price={priceCents}
+            />
+          ) : null}
+          {open && order.id != null ? (
+            <CounterpartyPanel
+              orderId={order.id}
+              fmtWhen={(sec) =>
+                new Date(sec * 1000).toLocaleString(locale, {
+                  hour12: false,
+                })
+              }
             />
           ) : null}
         </div>

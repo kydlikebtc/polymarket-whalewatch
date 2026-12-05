@@ -1210,4 +1210,9 @@ export const DICT_DOCS: Record<string, string> = {
     "Switch “By fill” or “By order” at the top right of large trades by size: by order, back-to-back fills from the same wallet on the same outcome and side become one order, sorted and counted by its total; the order basis is written under the table.",
   "按合单时一张合单整张记在第一笔所在的小时；按合单分是本站换上这一版前后才有的，更早的小时不在表里，页面写着从哪个小时起。":
     "By order, a whole order counts in the hour of its first fill. Splitting by order only starts around when this site shipped this version; earlier hours are not in the table, and the page says from which hour.",
+  // 合单的对手盘（拆单聚合 S28，P26）
+  "按订单时点开一张多笔的合单，下面还有对手盘：同一笔交易里被它吃掉的挂单方是哪些钱包、各占多少，前三个单列，聪明钱和做市商有标记。":
+    "By order, opening a multi-fill order also shows its counterparties: which wallets' resting orders it filled against in the same transactions and how much each took, the top three listed on their own, with smart-money and market-maker tags.",
+  "「出手记录」里合单引擎记的行可以点「对手盘」，看首发那一张是从谁手里成交的：前三个对手的金额和占比，其余合成一行，聪明钱和做市商有标记。读一次以后就存下，再点不再去读；合单还在成交、太早翻不到的会写原因。":
+    "Rows of 「出手记录」 recorded by the order engine have a 「对手盘」 button showing who the opening order filled against: the top three counterparties with amounts and shares, the rest in one line, with smart-money and market-maker tags. It is read once and stored, so clicking again does not read it again; an order still filling or too old to page back to says why.",
 };

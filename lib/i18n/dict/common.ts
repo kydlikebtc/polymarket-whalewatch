@@ -146,4 +146,31 @@ export const DICT_COMMON: Record<string, string> = {
   按单笔还是按合单: "By fill or by order",
   "{rule}；合单按首笔归到小时":
     "{rule}; each order counts in the hour of its first fill",
+  // 合单的对手盘（拆单聚合 S28，P26）
+  对手盘: "Counterparties",
+  "正在读对手盘…": "Reading counterparties…",
+  "对手盘读得太多了，稍后再试。":
+    "Too many counterparty reads right now; try again shortly.",
+  "对手盘这次没读到，稍后再试。":
+    "The counterparties did not load this time; try again shortly.",
+  再试一次: "Try again",
+  做市商: "Market maker",
+  "合单还在成交，收单以后再看对手盘。":
+    "This order is still filling; check its counterparties once it closes.",
+  "成交明细已清理（只留 {d} 天），读不了对手盘。":
+    "The fill details have been cleared (kept for {d} days), so the counterparties can't be read.",
+  "这张合单里没有这个钱包自己吃单的成交，没有对手可列。":
+    "This order has no fills where this wallet took liquidity, so there are no counterparties to list.",
+  "上游没给这个市场的成交，读不了对手盘。":
+    "The upstream returned no fills for this market, so the counterparties can't be read.",
+  "上游往回最多翻 {p} 页，只翻到 {when}，没翻到这张合单，读不了对手盘。":
+    "The upstream can be paged back at most {p} pages, which only reached {when}, short of this order, so the counterparties can't be read.",
+  "同一笔交易里没读到别的钱包。":
+    "No other wallets were found in the same transactions.",
+  "对手 {n} 个钱包 · 合计 {usd} · 前三占 {p}":
+    "{n} counterparty wallets · {usd} total · top three {p}",
+  "{usd} · 占 {p}": "{usd} · {p}",
+  "其他 {n} 个钱包 · {usd} · 占 {p}": "{n} other wallets · {usd} · {p}",
+  "对手只算和这张合单同一笔交易里被它吃掉的挂单方（{m}/{f} 笔对上）；名单和做市标记是 {when} 读的时候的。只写是谁，不评价好坏。":
+    "Counterparties are the resting orders this order filled against in the same transactions ({m}/{f} fills matched); list and market-maker tags are as of the read at {when}. This shows who they are, not whether they were right.",
 };

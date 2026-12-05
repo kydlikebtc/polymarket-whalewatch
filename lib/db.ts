@@ -1233,6 +1233,20 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS order_outcomes (order_id INTEGER PRIMARY KEY, resolved INTEGER NOT NULL DEFAULT 0, resolution_price REAL, won INTEGER, checked_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_order_outcomes_pending ON order_outcomes(checked_at) WHERE resolved = 0;
   `);
+  // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
+  // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。
+  // - order_counterparty_reads:这张合单读过了。status 是 ok,或者 out_of_reach(上游往回翻不到它的
+  //   首笔);fills 是这个钱包自己吃单的笔数(按交易),matched_fills 是其中找到了对手的;oldest_ts、
+  //   pages 是上游翻到哪里、翻了几页。一张合单一行,读过就不再调上游。
+  // - order_counterparties:每个对手一行,金额(份额 × 成交价)、份额、行数,读的时刻在不在聪明钱
+  //   名单上(smart、smart_label 是名单标签)、是不是做市商(mm)。
+  // 两张都按 read_at 留 90 天(跟成交明细),和 order_fills 一起清。只给页面看,不进推送和契约。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS order_counterparty_reads (order_id INTEGER PRIMARY KEY, read_at INTEGER NOT NULL, status TEXT NOT NULL, fills INTEGER NOT NULL, matched_fills INTEGER NOT NULL, oldest_ts INTEGER, pages INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_order_counterparty_reads_at ON order_counterparty_reads(read_at);
+    CREATE TABLE IF NOT EXISTS order_counterparties (order_id INTEGER NOT NULL, wallet TEXT NOT NULL, usd REAL NOT NULL, shares REAL NOT NULL, rows INTEGER NOT NULL, smart INTEGER NOT NULL DEFAULT 0, smart_label TEXT, mm INTEGER NOT NULL DEFAULT 0, read_at INTEGER NOT NULL, PRIMARY KEY (order_id, wallet));
+    CREATE INDEX IF NOT EXISTS idx_order_counterparties_at ON order_counterparties(read_at);
+  `);
   // 合单口径战绩开始并排的时刻(拆单聚合 S23,P21;键名即 lib/orders/recordLayers.ts 的
   // ORDER_RECORD_SINCE_KEY):这一版第一次打开库时写一次,之后不改,写法和 outcome_minute_since
   // 一样。管理页闸门 B 的「并排天数」从它算。先读后写:稳态下打开库不写任何东西。

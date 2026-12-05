@@ -7,6 +7,8 @@
 //
 // 有出手记录时表头右边多一个「按合单 / 按建仓」的切换（拆单聚合 S27，P25），默认按合单，和原来一样；
 // 按建仓时一次建仓一行（./WalletBuildsTable.tsx），切过去才去取。
+//
+// 引擎记的链多一个「对手盘」按钮（拆单聚合 S28，P26）：点开才去读首发那一张合单的对手（../../CounterpartyPanel.tsx）。
 
 import { useCallback, useState } from "react";
 import type {
@@ -17,6 +19,7 @@ import { useLang } from "../../i18n";
 import type { TFn } from "../../markets/marketColumns";
 import { orderRuleLabel } from "../../orderRowView";
 import { MarketSlugActions, Segmented, SideTag, Tag } from "../../ui";
+import CounterpartyPanel from "../../CounterpartyPanel";
 import WalletBuildsTable from "./WalletBuildsTable";
 import {
   cappedNote,
@@ -45,19 +48,32 @@ function fmtDate(sec: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+/** 引擎记的链的首发合单编号（key 是 chain:编号）；现切的没有。 */
+function rootOrderId(r: WalletOrderRow): number | null {
+  if (r.source !== "chain") return null;
+  const id = Number(r.key.slice("chain:".length));
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 function OrderRow({
   r,
   open,
   onToggle,
+  cpOpen,
+  onCpToggle,
   t,
   locale,
 }: {
   r: WalletOrderRow;
   open: boolean;
   onToggle: (key: string) => void;
+  cpOpen: boolean;
+  onCpToggle: (key: string) => void;
   t: TFn;
   locale: string;
 }) {
+  const rootId = rootOrderId(r);
+  const cpId = `wallet-order-cp-${r.key.replace(/[^\w-]/g, "_")}`;
   const size = sizeCell(r, t);
   const chips = processChips(r, t);
   const res = resultCell(r, t);
@@ -143,6 +159,25 @@ function OrderRow({
                 <span className="muted">{size.count}</span>
               )}
             </div>
+            {rootId != null ? (
+              <div style={{ fontSize: "var(--t-sm)" }}>
+                <button
+                  type="button"
+                  className="order-toggle"
+                  aria-expanded={cpOpen}
+                  aria-controls={cpOpen ? cpId : undefined}
+                  title={
+                    cpOpen
+                      ? t("收起首发那一张的对手盘")
+                      : t("看首发那一张是从谁手里成交的")
+                  }
+                  onClick={() => onCpToggle(r.key)}
+                >
+                  {t("对手盘")}
+                  <span className="ds-btn__caret" aria-hidden />
+                </button>
+              </div>
+            ) : null}
           </div>
         </td>
         <td data-label={t("过程")}>
@@ -220,6 +255,16 @@ function OrderRow({
           </td>
         </tr>
       ) : null}
+      {cpOpen && rootId != null ? (
+        <tr className="scan-order-fills">
+          <td colSpan={COLS} id={cpId}>
+            <div className="muted" style={{ fontSize: "var(--t-sm)" }}>
+              {t("首发那一张合单的对手盘")}
+            </div>
+            <CounterpartyPanel orderId={rootId} fmtWhen={fmtWhen} />
+          </td>
+        </tr>
+      ) : null}
     </>
   );
 }
@@ -239,6 +284,16 @@ export default function WalletOrdersBlock({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = useCallback((key: string) => {
     setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+  // 点开了对手盘的行。
+  const [cpOpen, setCpOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const cpToggle = useCallback((key: string) => {
+    setCpOpen((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -333,6 +388,8 @@ export default function WalletOrdersBlock({
                       r={r}
                       open={open.has(r.key)}
                       onToggle={toggle}
+                      cpOpen={cpOpen.has(r.key)}
+                      onCpToggle={cpToggle}
                       t={t}
                       locale={locale}
                     />
