@@ -205,5 +205,10 @@ describe("各格的写法", () => {
       "Openings with a best ask: 30 of 30",
     );
     expect(windowText(s, en)).toContain("Openings from ");
+    // 出错提示和面板标题、同类面板（三层战绩）一个写法。
+    expect(PANEL).toContain('t("看到消息时跟单这次没读到，刷新页面再试。")');
+    expect(en("看到消息时跟单这次没读到，刷新页面再试。")).toBe(
+      "Following when the message arrives did not load this time; refresh the page to try again.",
+    );
   });
 });

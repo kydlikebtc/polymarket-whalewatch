@@ -225,7 +225,7 @@ export const DICT_ALERTS: Record<string, string> = {
   "一条链只算首发一次，只算买入链；读不到卖一价的首发不进命中率，只算进读数覆盖率。":
     "Each chain counts once, at its opening, and only buy chains count; an opening whose best ask could not be read stays out of the hit rate and only counts toward read coverage.",
   "看到消息时跟单这次没读到，刷新页面再试。":
-    "Following at the message could not be loaded this time; refresh the page to try again.",
+    "Following when the message arrives did not load this time; refresh the page to try again.",
   "合单推送打开之后才有读数。":
     "Readings start once order pushes are switched on.",
   买入价: "Entry price",
