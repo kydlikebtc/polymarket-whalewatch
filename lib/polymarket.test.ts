@@ -1,10 +1,12 @@
 import { it, expect, vi } from "vitest";
 import {
   getLargeTrades,
+  getMarketTrades,
   getTradesWindow,
   getTradesWindowDeep,
   getWalletTrades,
   isUnlabeledTrade,
+  marketTradesUrl,
   parseTradesPage,
   tradesPageUrl,
   walletTradesUrl,
@@ -246,6 +248,77 @@ it("getWalletTrades throws on a non-ok answer instead of returning a partial win
   await expect(
     getWalletTrades({ wallet: "0xw", start: 1, end: 2, takerOnly: false }),
   ).rejects.toThrow("getWalletTrades 400");
+});
+
+// 合单的对手盘（拆单聚合 S28）：按市场读，不带 CASH 下限和 user，taker_only 两边都要能发。
+it("marketTradesUrl asks one market with no CASH floor and an explicit taker_only", () => {
+  const first = marketTradesUrl(
+    { condition: "0xc1", takerOnly: false },
+    null,
+    500,
+  );
+  expect(new URL(first).pathname).toBe("/v2/trades");
+  expect(param(first, "condition")).toBe("0xc1");
+  expect(param(first, "taker_only")).toBe("false");
+  expect(param(first, "filter_type")).toBeNull();
+  expect(param(first, "user")).toBeNull();
+  expect(param(first, "limit")).toBe("500");
+  const next = marketTradesUrl(
+    { condition: "0xc1", takerOnly: true },
+    "c/1",
+    500,
+  );
+  expect(param(next, "taker_only")).toBe("true");
+  expect(param(next, "cursor")).toBe("c/1");
+  expect(param(next, "limit")).toBeNull();
+});
+
+it("getMarketTrades walks back until it passes untilTs, and says when the page budget ran out first", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 300 }), trade({ timestamp: 250 })], "c1"),
+    )
+    .mockResolvedValueOnce(
+      okPage([trade({ timestamp: 200 }), trade({ timestamp: 150 })], "c2"),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  const done = await getMarketTrades(
+    { condition: "0xc", takerOnly: false },
+    { untilTs: 180 },
+  );
+  expect(done).toMatchObject({ pages: 2, oldestTs: 150, truncated: false });
+  expect(done.rows).toHaveLength(4);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(okPage([trade({ timestamp: 300 })], "c1"))
+      .mockResolvedValueOnce(okPage([trade({ timestamp: 290 })], "c2"))
+      .mockResolvedValueOnce(okPage([trade({ timestamp: 280 })], "c3")),
+  );
+  const cut = await getMarketTrades(
+    { condition: "0xc", takerOnly: true },
+    { untilTs: 100, maxPages: 3 },
+  );
+  expect(cut).toMatchObject({ pages: 3, oldestTs: 280, truncated: true });
+
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(okPage([trade()], "c1"))
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({}),
+      }),
+  );
+  await expect(
+    getMarketTrades({ condition: "0xc", takerOnly: false }, { attempts: 1 }),
+  ).rejects.toThrow("getMarketTrades 429");
 });
 
 it("warns when the page budget runs out with more rows behind it", async () => {

@@ -382,6 +382,92 @@ export async function getWalletTrades(
   return { rows, truncated: true };
 }
 
+// ---------------------------------------------------------------- 按市场读成交（连挂单）
+
+// 合单的对手盘（拆单聚合 S28）：一个市场的成交流带 taker_only=false 时多出挂单方的行（每行一个钱包、
+// 一个代币、那个钱包自己的方向，行里没有吃单、挂单的标记）。裸的市场成交流不认 start / end（2026-12-03
+// 探测），只能从最新的往回翻，所以给一个「翻到这一秒以前就停」的界限和页数上限。不带 CASH 下限。
+
+/** 按市场读成交每页多少行。 */
+export const MARKET_TRADES_PAGE_LIMIT = 500;
+/** 按市场读成交最多翻几页。 */
+export const MARKET_TRADES_MAX_PAGES = 4;
+
+export interface MarketTradesQuery {
+  /** 市场（conditionId）。 */
+  condition: string;
+  /** false：连挂单方的行一起；true：只要吃单的行。 */
+  takerOnly: boolean;
+}
+
+/** 按市场读成交的一页。第一页带 limit，之后的页带上一页的游标、同样的条件。 */
+export function marketTradesUrl(
+  q: MarketTradesQuery,
+  cursor: string | null,
+  limit: number,
+): string {
+  const p = new URLSearchParams();
+  p.set("condition", q.condition);
+  p.set("taker_only", q.takerOnly ? "true" : "false");
+  if (cursor != null) p.set("cursor", cursor);
+  else p.set("limit", String(limit));
+  return `${TRADES_V2_URL}?${p.toString()}`;
+}
+
+export interface MarketTradesResult {
+  rows: Trade[];
+  /** 读了几页。 */
+  pages: number;
+  /** 读到的最旧一行的时间（一行都没有是 null）。 */
+  oldestTs: number | null;
+  /** 页数用完了、还没翻到 untilTs 以前，后面还有：rows 不全。 */
+  truncated: boolean;
+}
+
+export interface MarketTradesOpts {
+  limit?: number;
+  maxPages?: number;
+  /** 翻到比这一秒更早的行就停（这一秒本身的行留着，同一秒可能跨页）。 */
+  untilTs?: number;
+  timeoutMs?: number;
+  attempts?: number;
+}
+
+/**
+ * 从最新的往回读一个市场的成交。请求失败（重试完还是错，或者不是 200）就抛错，由调用方当作这次
+ * 没读到；后面的页失败同样抛错（缺了中间的页，同一笔交易的行可能不全）。
+ */
+export async function getMarketTrades(
+  q: MarketTradesQuery,
+  opts: MarketTradesOpts = {},
+): Promise<MarketTradesResult> {
+  const limit = opts.limit ?? MARKET_TRADES_PAGE_LIMIT;
+  const maxPages = opts.maxPages ?? MARKET_TRADES_MAX_PAGES;
+  const rows: Trade[] = [];
+  let cursor: string | null = null;
+  let oldestTs: number | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const res = await fetchWithRetry(marketTradesUrl(q, cursor, limit), {
+      timeoutMs: opts.timeoutMs ?? 8_000,
+      attempts: opts.attempts ?? 2,
+      label: "fetchMarketTrades",
+    });
+    if (!res.ok) throw new Error(`getMarketTrades ${res.status}`);
+    const parsed = parseTradesPage(await res.json(), "getMarketTrades");
+    rows.push(...parsed.rows);
+    for (const t of parsed.rows) {
+      if (oldestTs == null || t.timestamp < oldestTs) oldestTs = t.timestamp;
+    }
+    const done =
+      parsed.nextCursor == null ||
+      parsed.nextCursor === cursor ||
+      (opts.untilTs != null && oldestTs != null && oldestTs < opts.untilTs);
+    if (done) return { rows, pages: page + 1, oldestTs, truncated: false };
+    cursor = parsed.nextCursor;
+  }
+  return { rows, pages: maxPages, oldestTs, truncated: true };
+}
+
 export interface TradesWindowQuery {
   minUsd: number;
   side?: "BUY" | "SELL";

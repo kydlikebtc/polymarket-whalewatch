@@ -61,10 +61,12 @@ import { fetchAskBook, fetchBook } from "./orderBook";
 import { rereadVia } from "./orders/reread";
 import {
   getLargeTrades,
+  getMarketTrades,
   getWalletTrades,
   parseTradesPage,
   tradesPageUrl,
   WALLET_TRADES_PAGE_LIMIT,
+  type MarketTradesResult,
   type WalletTradesResult,
 } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
@@ -2377,6 +2379,198 @@ const rereadProbe: Probe = {
   },
 };
 
+// 合单的对手盘(拆单聚合 S28):一张合单是从谁手里买(卖)到的。规格先探后做:按市场读成交带
+// taker_only=false 时,(1) 挂单方的行带不带钱包地址;(2) 挂单方的行和吃单方的行是不是同一个交易
+// 哈希;(3) 从最新的往回翻,几页能翻到多早(裸的市场成交流不认 start / end,只能往回翻)。三件都成立
+// 才做 P26,结论写进那个 PR 的说明。只在 PR 上跑(工作流设 CANARY_COUNTERPARTY_PASS=1)。
+//
+// 市场从大额成交流里挑:15 分钟以前的、标得出市场的吃单,最多 3 个不同的市场。每个市场连挂单的、
+// 只要吃单的各往回翻到那一笔(最多 4 页):多出来的行是挂单方的;那一笔的交易哈希在连挂单的那份里
+// 应当还有别的钱包的行(它的对手)。打一行原样的挂单行进报告,地址打码。
+export const COUNTERPARTY_PASS_ENV = "CANARY_COUNTERPARTY_PASS";
+/** 最多挑几个市场。 */
+export const COUNTERPARTY_PROBE_MARKETS = 3;
+
+/** 一个市场上两份读数核对出来的东西。 */
+export interface CounterpartyEvidence {
+  /** 连挂单的那份里多出来的行(挂单方)。 */
+  makerRows: number;
+  /** 其中钱包地址读不出的。 */
+  makerNoWallet: number;
+  /** 其中交易哈希在只要吃单的那份里出现过的(和吃单方同一笔交易)。 */
+  makerSharedTx: number;
+  /** 挑的那一笔有没有翻到(两份里都读到了它才算)。 */
+  pickReached: boolean;
+  /** 挑的那一笔同一个交易哈希里别的钱包的行(它的对手)。 */
+  pickCounterparts: Trade[];
+}
+
+/** 一个市场上连挂单的和只要吃单的两份读数,对上挑的那一笔。 */
+export function counterpartyEvidence(
+  all: MarketTradesResult,
+  taker: MarketTradesResult,
+  pick: Trade,
+): CounterpartyEvidence {
+  // 两份各自翻到的最早一秒不一样:只比两份都读全了的那一段(两份最早一秒里较晚的那一秒之后)。
+  const from = Math.max(all.oldestTs ?? -Infinity, taker.oldestTs ?? -Infinity);
+  const takerKeys = new Set(taker.rows.map(dedupKey));
+  const maker = all.rows.filter(
+    (t) => t.timestamp > from && !takerKeys.has(dedupKey(t)),
+  );
+  const takerTx = new Set(taker.rows.map((t) => t.transactionHash.toLowerCase()));
+  const pickKey = dedupKey(pick);
+  const reached = (r: MarketTradesResult) =>
+    r.rows.some((t) => dedupKey(t) === pickKey);
+  const tx = pick.transactionHash.toLowerCase();
+  const w = pick.proxyWallet.toLowerCase();
+  return {
+    makerRows: maker.length,
+    makerNoWallet: maker.filter((t) => !ADDR_RE.test(t.proxyWallet)).length,
+    makerSharedTx: maker.filter((t) => takerTx.has(t.transactionHash.toLowerCase()))
+      .length,
+    pickReached: reached(all) && reached(taker),
+    pickCounterparts: all.rows.filter(
+      (t) =>
+        t.transactionHash.toLowerCase() === tx &&
+        t.proxyWallet.toLowerCase() !== w,
+    ),
+  };
+}
+
+/** 原样的一行打码:地址只留头尾,名字、头像这类个人字段换成「(打码)」。 */
+export function maskTradeRow(row: Record<string, unknown>): Record<string, unknown> {
+  const personal = /^(name|pseudonym|bio|profile_image|profile_image_optimized|display_username_public)$/;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (personal.test(k)) out[k] = "(打码)";
+    else if (typeof v === "string" && ADDR_RE.test(v)) out[k] = shortWallet(v);
+    else out[k] = v;
+  }
+  return out;
+}
+
+const ageText = (sec: number): string =>
+  sec >= 86_400
+    ? `${(sec / 86_400).toFixed(1)} 天`
+    : sec >= 3600
+      ? `${(sec / 3600).toFixed(1)} 小时`
+      : `${Math.max(1, Math.round(sec / 60))} 分钟`;
+
+const counterpartyProbe: Probe = {
+  id: "data-market-trades-counterparty",
+  group: "data-api",
+  label:
+    "GET /v2/trades?condition=&taker_only=false · 按市场读挂单方(合单的对手盘,只在 PR 上跑)",
+  optIn: COUNTERPARTY_PASS_ENV,
+  // 每个市场最多 8 次请求,每次最多试两回、一回 8 秒。
+  timeoutMs: 300_000,
+  async run(c) {
+    const feed = usableTrades(await getLargeTrades(LARGE_TRADE_USD, 100));
+    const picks: Trade[] = [];
+    for (const t of feed) {
+      if (t.timestamp > c.nowSec - FIXTURE_MIN_AGE_SEC) continue;
+      const cid = t.conditionId.toLowerCase();
+      if (picks.some((p) => p.conditionId.toLowerCase() === cid)) continue;
+      picks.push(t);
+      if (picks.length >= COUNTERPARTY_PROBE_MARKETS) break;
+    }
+    if (picks.length === 0) {
+      c.warn(
+        "counterparty_no_market",
+        "大额成交流里没有 15 分钟以前、标得出市场的成交,这一轮没验",
+      );
+      return;
+    }
+    let makerRows = 0;
+    let makerNoWallet = 0;
+    let makerSharedTx = 0;
+    let reached = 0;
+    let pickWithCounterparts = 0;
+    let sample: Trade | null = null;
+    for (const t of picks) {
+      const who = `市场 ${t.conditionId.slice(0, 10)}…(${t.title.slice(0, 40)})`;
+      const opts = { untilTs: t.timestamp };
+      const all = await getMarketTrades(
+        { condition: t.conditionId, takerOnly: false },
+        opts,
+      );
+      const taker = await getMarketTrades(
+        { condition: t.conditionId, takerOnly: true },
+        opts,
+      );
+      const ev = counterpartyEvidence(all, taker, t);
+      makerRows += ev.makerRows;
+      makerNoWallet += ev.makerNoWallet;
+      makerSharedTx += ev.makerSharedTx;
+      if (ev.pickReached) reached++;
+      if (ev.pickCounterparts.length > 0) pickWithCounterparts++;
+      if (sample == null && ev.pickCounterparts.length > 0) {
+        sample = ev.pickCounterparts[0];
+      }
+      const reach = (r: MarketTradesResult) =>
+        r.oldestTs == null
+          ? "一行没有"
+          : `读了 ${r.pages} 页 ${r.rows.length} 行,最早 ${ageText(c.nowSec - r.oldestTs)}前${r.truncated ? ",页数用完了" : ""}`;
+      c.info(
+        `${who}:挑的那一笔是 ${ageText(c.nowSec - t.timestamp)}前、${fmtUsd(t.size * t.price)}。连挂单的${reach(all)};只要吃单的${reach(taker)}。多出挂单方 ${ev.makerRows} 行(${ev.makerSharedTx} 行和吃单方同一笔交易),那一笔${ev.pickReached ? "翻到了" : "没翻到"},同一笔交易里别的钱包 ${ev.pickCounterparts.length} 行`,
+      );
+    }
+    const raw = c.exchanges.find(
+      (e) => e.rawUrl.includes("taker_only=false") && e.firstRow && (e.rawRows ?? 0) > 0,
+    )?.firstRow;
+    if (raw) {
+      c.info(`连挂单那份的第一行(原样,地址打码):${JSON.stringify(maskTradeRow(raw))}`);
+    }
+    if (sample) {
+      c.info(
+        `挑的那一笔的一个对手(解析后,地址打码):${JSON.stringify({
+          ...sample,
+          proxyWallet: shortWallet(sample.proxyWallet),
+        })}`,
+      );
+    }
+    // 一:挂单方的行带不带钱包。
+    if (makerRows === 0) {
+      c.warn(
+        "counterparty_no_maker_rows",
+        `挑的 ${picks.length} 个市场里,连挂单的那份没比只要吃单的多出一行:taker_only=false 在按市场读时没给挂单方,P26 搁置`,
+      );
+    } else if (makerNoWallet > 0) {
+      c.warn(
+        "counterparty_maker_no_wallet",
+        `挂单方的 ${makerRows} 行里有 ${makerNoWallet} 行读不出钱包地址:对手认不出是谁,P26 搁置`,
+      );
+    } else {
+      c.info(`一、挂单方的行带钱包:${makerRows} 行全都有地址`);
+    }
+    // 二:和吃单方是不是同一个交易哈希。
+    if (makerRows > 0) {
+      if (pickWithCounterparts === 0 && makerSharedTx === 0) {
+        c.warn(
+          "counterparty_tx_mismatch",
+          `挂单方的 ${makerRows} 行没有一行和吃单方同一个交易哈希,挑的那几笔交易里也没有别的钱包:对不上是哪一张合单的对手,P26 搁置`,
+        );
+      } else {
+        c.info(
+          `二、同一个交易哈希:挂单方 ${makerSharedTx}/${makerRows} 行和吃单方同一笔交易;挑的 ${picks.length} 笔里 ${pickWithCounterparts} 笔在同一个交易哈希下读到了对手`,
+        );
+      }
+    }
+    // 三:能翻到多早(读到挑的那一笔就够这一轮的判断,能多早写在上面的每个市场里)。
+    if (reached === 0) {
+      c.warn(
+        "counterparty_shallow",
+        `挑的 ${picks.length} 笔(都在 15 分钟以前)在 4 页以内都没翻到:按市场往回翻太浅,点开一张旧合单读不到它的对手,P26 搁置`,
+      );
+    } else {
+      c.info(`三、翻页深度:挑的 ${picks.length} 笔里 ${reached} 笔在 4 页以内翻到了`);
+    }
+    if (!c.findings.some((f) => f.severity !== "info")) {
+      c.info("结论:三件事都成立,P26 对手盘读数可以做");
+    }
+  },
+};
+
 // 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
 function rawSideOrder(levels: unknown): string {
   if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
@@ -3029,6 +3223,8 @@ export const PROBES: Probe[] = [
   clobMinuteHistoryProbe,
   // 只在 CANARY_REREAD_PASS=1 时跑(合单点名补读的 PR 上)。
   rereadProbe,
+  // 只在 CANARY_COUNTERPARTY_PASS=1 时跑(合单对手盘的 PR 上)。
+  counterpartyProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
