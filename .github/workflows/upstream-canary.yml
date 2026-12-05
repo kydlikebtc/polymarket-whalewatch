@@ -29,6 +29,7 @@ on:
       - 'lib/kalshiPairing.ts'
       - 'lib/kalshiSweep.ts'
       - 'lib/compareBoard.ts'
+      - 'lib/orderHash.ts'
 
 # 同一个 ref 同时只跑一轮。新的一轮排队,不取消旧的:旧的那轮可能正在改 issue。
 # 这里只插值 github.workflow 和 github.ref,而且都不进 run: 脚本(与 ci.yml 同一
@@ -79,6 +80,8 @@ jobs:
       # (合单的点名补读定开关默认值用的,结论写进那个 PR 的说明)。
       # CANARY_COUNTERPARTY_PASS=1 也只在 PR 上:按市场读成交时挂单方的行带不带钱包、和吃单方是不是
       # 同一个交易哈希、往回能翻多早(合单的对手盘做不做,结论写进那个 PR 的说明)。
+      # CANARY_ORDER_HASH_PASS=1 也只在 PR 上:Polygon 公共节点上的交易回执里,成交事件带不带订单哈希、
+      # 挂单方、吃单方(链上订单哈希校准做不做,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
         env:
@@ -86,6 +89,7 @@ jobs:
           CANARY_PRICE_1M_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_REREAD_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_COUNTERPARTY_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_ORDER_HASH_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: npm run canary --silent
 
   report:

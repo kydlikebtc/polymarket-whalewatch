@@ -77,6 +77,7 @@ import {
   seriesStep,
 } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
+import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution } from "./resolutions";
 import { fetchGlobalOi } from "./seriesGlobal";
@@ -2571,6 +2572,89 @@ const counterpartyProbe: Probe = {
   },
 };
 
+// 链上订单哈希(拆单聚合 S35,P33):用链上成交事件里的订单哈希当真值核对合单引擎。规格先探后做:按交易
+// 哈希读 Polygon 公共节点上的回执,交易所的成交事件里(1)有没有订单哈希,(2)挂单方、(3)吃单方能不能
+// 认出这个钱包(lib/orderHash.ts 按形状认)。三件都成立才做校准脚本和卡片,结论写进那个 PR 的说明。
+// 只在 PR 上跑(工作流设 CANARY_ORDER_HASH_PASS=1)。
+export const ORDER_HASH_PASS_ENV = "CANARY_ORDER_HASH_PASS";
+/** 最多读几笔。 */
+export const ORDER_HASH_PROBE_TXS = 4;
+
+const orderHashProbe: Probe = {
+  id: "chain-order-hash",
+  group: "chain",
+  label:
+    "eth_getTransactionReceipt · 成交事件里的订单哈希、挂单方、吃单方(链上订单哈希校准,只在 PR 上跑)",
+  optIn: ORDER_HASH_PASS_ENV,
+  timeoutMs: 180_000,
+  async run(c) {
+    const feed = usableTrades(await getLargeTrades(LARGE_TRADE_USD, 100));
+    const picks: Trade[] = [];
+    for (const t of feed) {
+      if (t.timestamp > c.nowSec - FIXTURE_MIN_AGE_SEC) continue;
+      if (!/^0x[0-9a-fA-F]{64}$/.test(t.transactionHash)) continue;
+      if (picks.some((p) => p.transactionHash === t.transactionHash)) continue;
+      picks.push(t);
+      if (picks.length >= ORDER_HASH_PROBE_TXS) break;
+    }
+    if (picks.length === 0) {
+      c.warn(
+        "order_hash_no_tx",
+        "大额成交流里没有 15 分钟以前、带交易哈希的成交,这一轮没验",
+      );
+      return;
+    }
+    let read = 0;
+    let withOwn = 0;
+    let withTaker = 0;
+    const shapes: Record<string, number> = {};
+    const contracts = new Set<string>();
+    const errors: string[] = [];
+    for (const t of picks) {
+      const r = await fetchReceiptLogs(t.transactionHash, DEFAULT_RPCS);
+      const who = `交易 ${t.transactionHash.slice(0, 10)}…(${shortWallet(t.proxyWallet)},${fmtUsd(t.size * t.price)})`;
+      if ("error" in r) {
+        errors.push(r.error);
+        c.info(`${who}:回执没读到,${r.error}`);
+        continue;
+      }
+      read++;
+      const ev = orderHashEvidence(r.logs, t.proxyWallet);
+      if (ev.ownOrderHashes.length > 0) withOwn++;
+      if (ev.asTaker > 0) withTaker++;
+      for (const [k, v] of Object.entries(ev.fillShapes)) {
+        shapes[k] = (shapes[k] ?? 0) + v;
+      }
+      for (const a of ev.contracts) contracts.add(a);
+      c.info(
+        `${who}:${new URL(r.rpc).host} 回执 ${ev.logs} 条日志,成交形状的 ${Object.values(ev.fillShapes).reduce((a, b) => a + b, 0)} 条;这个钱包在挂单方那一格 ${ev.ownOrderHashes.length} 个订单哈希,在吃单方那一格 ${ev.asTaker} 条`,
+      );
+    }
+    c.info(
+      `成交形状的事件签名:${Object.entries(shapes)
+        .map(([k, v]) => `${k.slice(0, 10)}… ${v} 条`)
+        .join(",") || "没有"};发事件的合约:${[...contracts].join(", ") || "没有"}`,
+    );
+    if (read === 0) {
+      c.warn(
+        "order_hash_rpc_unreachable",
+        `${picks.length} 笔的回执一笔都没读到(${errors[0] ?? "原因不明"}):公共节点不让读,P33 搁置`,
+      );
+      return;
+    }
+    if (withOwn === 0) {
+      c.warn(
+        "order_hash_no_own_order",
+        `读到 ${read} 笔回执,没有一笔在成交事件的挂单方那一格认出下单的钱包:订单哈希对不上钱包,P33 搁置`,
+      );
+      return;
+    }
+    c.info(
+      `一、订单哈希和挂单方:${withOwn}/${read} 笔认出了钱包自己那张订单;二、吃单方:${withTaker}/${read} 笔在吃单方那一格认出了它(它吃掉的别人的挂单)`,
+    );
+  },
+};
+
 // 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
 function rawSideOrder(levels: unknown): string {
   if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
@@ -3225,6 +3309,8 @@ export const PROBES: Probe[] = [
   rereadProbe,
   // 只在 CANARY_COUNTERPARTY_PASS=1 时跑(合单对手盘的 PR 上)。
   counterpartyProbe,
+  // 只在 CANARY_ORDER_HASH_PASS=1 时跑(链上订单哈希校准的 PR 上)。
+  orderHashProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
