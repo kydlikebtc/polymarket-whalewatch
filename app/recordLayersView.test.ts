@@ -80,6 +80,16 @@ describe("三行的名字和顺序", () => {
     expect(layerLabel("market", t).hint).toContain("最早那张合单");
   });
 
+  it("主口径切到合单：「推送里用的就是这个数」挪到合单那一行；默认和原来一字不差", () => {
+    expect(layerLabel("fill", t, "fill")).toEqual(layerLabel("fill", t));
+    expect(layerLabel("order", t, "fill")).toEqual(layerLabel("order", t));
+    expect(layerLabel("fill", t, "order").hint).not.toContain("推送");
+    expect(layerLabel("order", t, "order").hint).toContain(
+      "推送里用的就是这个数",
+    );
+    expect(layerLabel("market", t, "order")).toEqual(layerLabel("market", t));
+  });
+
   it("三层都没有样本才算空", () => {
     const z = rec(0, 0, 0, 0);
     const set: LayerSet = { fill: z, order: z, market: z };

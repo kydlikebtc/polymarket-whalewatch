@@ -13,6 +13,7 @@ import type {
   ShadowDay,
   ShadowGate,
 } from "../../lib/orders/shadow";
+import type { GateBReport } from "../../lib/orders/recordLayers";
 import { count, money, pct } from "./orderCalibrationView";
 import { c1Reading, c3Reading, verdictLabel } from "./orderGapView";
 
@@ -148,6 +149,52 @@ export function eventMergeConfirmText(to: boolean): string {
     "下一轮（4 秒内）起，同一钱包在同一事件（不是多结果互斥的事件）里 10 秒内买入的首发，第二张起不单独发，改成编辑第一张的消息，多一行盘口；一个事件最多合 3 张。合并的消息标题写钱包和事件，每个盘口一行，合计只写金额。之后的加码、撤退照常回复在合并的那条下面。",
     "",
     "只管 Telegram 的合单推送：Discord、延迟出口、X 和个人通知照常按单张发。",
+  ].join("\n");
+}
+
+/** 「主口径」那一格（闸门 B 之后，lib/orders/mainBasis.ts）：现在用哪种口径。 */
+export function mainBasisStateText(s: OrderEngineStatus): string {
+  return s.config.mainBasis === "order"
+    ? "合单：推送里的钱包战绩行按合单算，三层表里合单那一行标「主口径」"
+    : "逐笔：推送里的钱包战绩行按逐笔算（和现在一样）";
+}
+
+/** 闸门 B 三条读数，接在主口径确认框里；读不到时写明读不到。 */
+export function gateBConfirmLines(b: GateBReport | null): string[] {
+  if (b == null) return ["闸门 B：这次没读到（看「合单校准」的闸门 B 卡片）。"];
+  if (b.since == null) {
+    return ["闸门 B：还没有开始并排（合单战绩的起点没记下）。"];
+  }
+  const ok = (v: boolean) => (v ? "过" : "不过");
+  return [
+    `闸门 B：${b.allOk ? "三条都过" : "没有全过"}`,
+    `- 并排天数 ${b.days ?? 0}/${b.rules.minDays} 天：${ok(b.daysOk)}`,
+    `- 已结算市场 ${b.markets}/${b.rules.minMarkets} 个：${ok(b.marketsOk)}`,
+    `- 前 ${b.rules.topWallets} 个钱包的差异，解释不了 ${b.unexplained.length} 个：${ok(b.walletsOk)}`,
+  ];
+}
+
+/** 翻动主口径之前的确认框正文（window.confirm，纯文本）。 */
+export function mainBasisConfirmText(
+  to: "fill" | "order",
+  b: GateBReport | null,
+): string {
+  if (to === "fill") {
+    return [
+      "主口径切回逐笔？",
+      "",
+      "下一条推送起，钱包战绩行回到逐笔（一笔提醒一个样本），三层表里「推送里用的就是这个数」回到逐笔那一行。页面上的三层读数照常并排，不受影响。",
+    ].join("\n");
+  }
+  return [
+    "主口径切到合单？",
+    "",
+    "下一条推送起，Telegram、Discord 推送里的「📐 该钱包 30d 信号」行改成按合单算（一张合单一个样本），标签写「该钱包按合单」；钱包页和 /record 的三层表里合单那一行标「主口径」（页面缓存 60 秒）。逐笔、市场两层照常并排，随时能切回。",
+    "",
+    "对外接口（/api/record 等）的命中率、共识推送的类型战绩不变。",
+    "",
+    ...gateBConfirmLines(b),
+    ...(b?.allOk ? [] : ["", "闸门 B 没有全过，开发文档建议先别切。"]),
   ].join("\n");
 }
 

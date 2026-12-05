@@ -10,7 +10,7 @@ import {
   type MarketMeta,
 } from "../gamma";
 import { categoriesForChunked, gamePhaseFromMeta } from "../gamePhaseRead";
-import { formatRecordLine, walletSignalRecord } from "../signalRecord";
+import { pushRecordLine } from "./mainBasis";
 import { getSmartTags } from "../smartWallets";
 import { readWalletRecordLabel } from "../walletStats";
 import type {
@@ -302,11 +302,8 @@ function assembleExtras(
     smart,
     // 名单内外都读：名单内的给聪明钱标签带场数，名单外的写成「钱包战绩 · …」（S14），做市嫌疑行都有。
     walletRecord: walletRecordLabel(db, v.wallet),
-    recordLine:
-      formatRecordLine(
-        "该钱包",
-        walletSignalRecord(db, v.wallet, { nowSec: opts.nowSec }),
-      ) ?? undefined,
+    // 主口径（./mainBasis.ts）：默认逐笔，和原来同一行字；切到合单时写合单层的数。
+    recordLine: pushRecordLine(db, v.wallet, opts.nowSec) ?? undefined,
     walletAgeDays: got.walletAgeDays,
     ctx,
     ret: v.side === "SELL" ? null : buyReturn(v.fillList, meta),

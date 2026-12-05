@@ -20,7 +20,9 @@ function fmtDate(sec: number): string {
 
 export default function RecordLayersBlock({ address }: { address: string }) {
   const { t } = useLang();
-  const [data, setData] = useState<WalletRecordLayers | null>(null);
+  const [data, setData] = useState<
+    (WalletRecordLayers & { mainBasis?: "order" }) | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function RecordLayersBlock({ address }: { address: string }) {
     fetch(`/api/wallet/${address}/record`)
       .then(async (res) => {
         const body = (await res.json()) as WalletRecordLayers & {
+          mainBasis?: "order";
           error?: string;
         };
         if (!alive) return;
@@ -66,7 +69,11 @@ export default function RecordLayersBlock({ address }: { address: string }) {
         </div>
       ) : data == null ? null : (
         <>
-          <RecordLayersTable set={data.layers} t={t} />
+          <RecordLayersTable
+            set={data.layers}
+            t={t}
+            main={data.mainBasis ?? "fill"}
+          />
           <div className="note-strip">
             <div>
               {t(
@@ -76,14 +83,19 @@ export default function RecordLayersBlock({ address }: { address: string }) {
             </div>
             <div>{orderRuleLabel(data.rules.gapSec, t)}</div>
             <div>
-              {data.since == null
+              {data.mainBasis === "order"
                 ? t(
-                    "合单、市场两层只在这里并排看，不进推送，也不改评分。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。",
+                    "主口径现在是合单：推送里的战绩行用合单那一行，逐笔、市场两层并排看，都不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。",
+                    { date: data.since == null ? "—" : fmtDate(data.since) },
                   )
-                : t(
-                    "合单、市场两层只在这里并排看，不进推送，也不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。",
-                    { date: fmtDate(data.since) },
-                  )}
+                : data.since == null
+                  ? t(
+                      "合单、市场两层只在这里并排看，不进推送，也不改评分。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。",
+                    )
+                  : t(
+                      "合单、市场两层只在这里并排看，不进推送，也不改评分；从 {date} 起并排。引擎没记过的提醒（引擎上线之前、关着或出错的时段）按告警现切，只看得到过门槛的成交。",
+                      { date: fmtDate(data.since) },
+                    )}
             </div>
             <div>
               {t(

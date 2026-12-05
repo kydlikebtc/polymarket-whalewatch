@@ -1672,7 +1672,14 @@ once by `openDb`, read first so a steady-state open writes nothing), the distinc
 and the 20 wallets whose two layers' excess differs most, each explainable when every fill sample lands in a graded
 order sample with the same result. The dossier block and the `/record` panel read the page endpoints
 `/api/wallet/[address]/record` and `/api/record/alerts` (not in the contract, cached 60 seconds, zero upstream).
-Display only: nothing reaches pushes, the score or the signal bus.
+Display only: nothing reaches pushes, the score or the signal bus, until the operator flips the main basis.
+
+`orders/mainBasis.ts` (2026-12-05, after the split-order plan) is that switch: `mainBasis` in the order engine config,
+`fill` by default. `pushRecordLine` builds the push footer record line for both the per-fill alert path and the order
+push view: on `fill` it is the old `walletSignalRecord` call verbatim; on `order` it is `walletOrderSignalRecord` (the
+order layer alone) labelled 「该钱包按合单」, falling back to the per-fill line if that read throws. The two page
+endpoints add `mainBasis: "order"` only when switched, so the default responses are byte-identical; the tables then
+move the 「推送里用的就是这个数」 hint to the order row and tag it 主口径. The public contract keeps per-fill.
 
 Since P23 the fold itself is `foldOrders`, and `readFoldedOrders` gives it to the style comparison:
 `walletFingerprint.buildPoolOrderStyles` folds the rows `buildPoolStyles` reads (pool wallets, 90 days, large and smart

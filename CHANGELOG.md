@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Main basis switch (主口径切换)
+
+The last switch of the split-order plan (`docs/plans/2026-12-05-split-order-main-basis.md`): which basis the published
+record uses. The order engine config gains `mainBasis` (`fill` by default, or `order`), flipped on the /manage order
+engine card behind a confirm dialog that quotes the three gate B readings. On `order`, the push footer line
+「📐 该钱包 30d 信号」 (per-fill and order pushes, Telegram and Discord) reads the order layer instead and is labelled
+「该钱包按合单」; the wallet page and /record three-layer tables mark the order row as 主口径. All three layers stay side
+by side and the switch flips back at any time. The public contract (`/api/record` hit rates), the consensus type record
+and the flow pages' default basis are unchanged. With the default `fill`, pushes and both page endpoints are
+byte-identical to before.
+
 ### 2026-12-05 — Weekly gate readings (每周闸门读数)
 
 After the split-order plan: a weekly GitHub workflow (`.github/workflows/gate-readings.yml`, Monday 01:23 UTC, also by

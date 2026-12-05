@@ -72,6 +72,13 @@ export interface OrderEngineConfig {
    * 只管 Telegram 的合单推送；默认关，管理页的按钮翻动前二次确认。关着时推送逐字节不变。
    */
   eventMerge: boolean;
+  /**
+   * 主口径（闸门 B 之后）：已发布的战绩用哪种口径。"fill" 是逐笔（一条提醒一个样本，现在的数），
+   * "order" 是合单（一张合单一个样本，lib/orders/recordLayers.ts）。管的是推送里「该钱包 30d 信号」
+   * 那一行，和钱包页、/record 三层并排表里哪一行标「主口径」；三层照常并排，随时能切回。
+   * 默认逐笔，关着时推送和页面逐字节不变；管理页的按钮翻动前二次确认，确认框写明闸门 B 的读数。
+   */
+  mainBasis: MainBasis;
   quoteAfterSec: number;
   staleRetention: number;
   /** 点名补读（S15）开不开；没明确设过（rereadSet 不是 true）时是代码里的默认值。 */
@@ -79,6 +86,9 @@ export interface OrderEngineConfig {
   /** rereadOnFire 是不是管理接口明确设过的（见文件头）。 */
   rereadSet: boolean;
 }
+
+/** 主口径的两个取值：逐笔、合单。 */
+export type MainBasis = "fill" | "order";
 
 export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   enabled: true,
@@ -92,6 +102,7 @@ export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   editMinGapSec: 10,
   smallOnlyPush: false,
   eventMerge: false,
+  mainBasis: "fill",
   quoteAfterSec: 60,
   staleRetention: 0.5,
   rereadOnFire: true,
@@ -179,6 +190,7 @@ export function normalizeOrderEngineConfig(raw: unknown): OrderEngineConfig {
     editMinGapSec: intIn(b.editMinGapSec, L.editMinGapSec, d.editMinGapSec),
     smallOnlyPush: boolOr(b.smallOnlyPush, d.smallOnlyPush),
     eventMerge: boolOr(b.eventMerge, d.eventMerge),
+    mainBasis: b.mainBasis === "order" ? "order" : "fill",
     quoteAfterSec: intIn(b.quoteAfterSec, L.quoteAfterSec, d.quoteAfterSec),
     staleRetention: retention,
     rereadOnFire: rereadSet

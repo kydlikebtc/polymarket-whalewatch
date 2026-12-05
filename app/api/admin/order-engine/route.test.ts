@@ -69,6 +69,8 @@ describe("/api/admin/order-engine", () => {
       floorUsd: 2000,
       // 全小单推送默认关（S17 验收 4）。
       smallOnlyPush: false,
+      // 主口径默认逐笔（闸门 B 之后的开关）。
+      mainBasis: "fill",
     });
     expect(j.limits.gapSec).toEqual([10, 600]);
     expect(j.status.since).toBeNull();
@@ -124,6 +126,8 @@ describe("/api/admin/order-engine", () => {
       { rereadSet: true },
       { smallOnlyPush: "on" },
       { smallOnlyPush: 1 },
+      { mainBasis: "market" },
+      { mainBasis: true },
       { gapSec: 300, maxSpanSec: 200 },
     ]) {
       const res = await post(bad);
@@ -283,5 +287,16 @@ describe("/api/admin/order-engine", () => {
     expect(
       JSON.parse(configRow(ORDER_ENGINE_KEY) as string).smallOnlyPush,
     ).toBe(false);
+  });
+
+  it("主口径：只认 fill、order，只改这一项，能切回", async () => {
+    const on = await (await post({ mainBasis: "order" })).json();
+    expect(on.config.mainBasis).toBe("order");
+    expect(on.config.push).toBe("off");
+    expect(JSON.parse(configRow(ORDER_ENGINE_KEY) as string).mainBasis).toBe(
+      "order",
+    );
+    const back = await (await post({ mainBasis: "fill" })).json();
+    expect(back.config.mainBasis).toBe("fill");
   });
 });

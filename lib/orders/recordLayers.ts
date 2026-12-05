@@ -34,8 +34,9 @@ import { sessionize, type SessionFill } from "./sessionize";
 // 闸门 B（管理页）：并排天数（从 order_record_since 起）、合单口径下已结算的市场数、两层超额差得
 // 最多的 20 个钱包和它们解释得了解释不了。
 //
-// 只是展示：只读，除了 openDb 写一次的 order_record_since 不写任何表，不碰上游。推送里的战绩行、
-// 质量行、共识推送的类型战绩都不变。
+// 只是展示：只读，除了 openDb 写一次的 order_record_since 不写任何表，不碰上游。推送里的战绩行
+// 默认仍是逐笔；主口径（合单引擎配置的 mainBasis，./mainBasis.ts）切到合单时改用合单层。质量行、
+// 共识推送的类型战绩都不变。
 
 /**
  * 合单口径战绩开始并排的时刻（unix 秒），存在 config 里。openDb 在没有这个键时写一次（这一版第一次
@@ -744,6 +745,26 @@ export function loadWalletRecordLayers(
     since: readOrderRecordSince(db),
     rules: rule,
   };
+}
+
+/**
+ * 一个钱包的合单层战绩（loadWalletRecordLayers 的 layers.order，只算这一层）。主口径切到合单时
+ * 推送里的「该钱包 30d 信号」行用它（./mainBasis.ts）。读失败时抛错。
+ */
+export function walletOrderSignalRecord(
+  db: DB,
+  wallet: string,
+  nowSec: number,
+): SignalRecord {
+  const rule = orderRuleOf(db);
+  const since = windowStart(nowSec);
+  const rows = readRows(
+    db,
+    since - rule.maxSpanSec,
+    ["large", "smart"],
+    wallet.toLowerCase(),
+  );
+  return gradeOrderSamples(buildOrderSamples(db, rows, since, rule).samples);
 }
 
 /** /record 的大额、聪明钱两组三层战绩。 */

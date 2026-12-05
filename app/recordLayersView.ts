@@ -24,21 +24,31 @@ export function layerVerdict(r: SignalRecord): LayerVerdict {
   return line.includes("已超运气范围") ? "beyond" : "within";
 }
 
-/** 一行的口径名和一句说明。 */
+/**
+ * 一行的口径名和一句说明。main 是主口径（lib/orders/mainBasis.ts）：默认逐笔，说明和原来一字不差；
+ * 切到合单时「推送里用的就是这个数」挪到合单那一行。
+ */
 export function layerLabel(
   key: LayerKey,
   t: TFn,
+  main: "fill" | "order" = "fill",
 ): { name: string; hint: string } {
   switch (key) {
     case "fill":
       return {
         name: t("逐笔"),
-        hint: t("一笔提醒一个样本；推送里用的就是这个数"),
+        hint:
+          main === "fill"
+            ? t("一笔提醒一个样本；推送里用的就是这个数")
+            : t("一笔提醒一个样本"),
       };
     case "order":
       return {
         name: t("合单"),
-        hint: t("一张合单一个样本，按合单的均价判"),
+        hint:
+          main === "order"
+            ? t("一张合单一个样本，按合单的均价判；推送里用的就是这个数")
+            : t("一张合单一个样本，按合单的均价判"),
       };
     case "market":
       return {
