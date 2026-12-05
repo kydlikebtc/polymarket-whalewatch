@@ -2,6 +2,7 @@ import type { DB } from "../db";
 import type { WalletTradesQuery, WalletTradesResult } from "../polymarket";
 import { dedupKey, notionalUsd } from "../trades";
 import type { Trade } from "../types";
+import { pickProbeFills, probeFrom, recordProbeFills } from "./probes";
 import { appendRereadFills, type EngineFill } from "./store";
 
 // 点名补读（拆单聚合 S15，设计文档「P13 · S15 点名补读」）。成交流只给抓取下限以上的吃单成交，
@@ -27,6 +28,8 @@ import { appendRereadFills, type EngineFill } from "./store";
 //   不发；关掉的那一刻，排着的不再读，读着的回来以后也不落库（记 dropped）。
 // - 两个进程对着同一个库：order_rereads 的主键挡住同一次补读读两遍；另一个进程正在读（running、
 //   不到 45 秒）的，这边收单也等它。
+// - 试单雷达（S33，./probes.ts）：首发那一张触发时那一次，符合条件的往前多读 5 分钟，算在同一次读里
+//   （请求数、每轮上限、超时不变）；原有的读数只看原来的时间窗。
 
 /** 每轮最多开始几次补读；同时在读的也不超过这么多。 */
 export const REREADS_PER_ROUND = 6;
@@ -167,6 +170,18 @@ export function pickRereadFills(
   return { counted, maker };
 }
 
+/**
+ * 往前多读了的那一次，原有的读数只看原来的时间窗：首笔之前的行去掉（上游按起点筛过，原来读回来的
+ * 本来就没有它们）。截断照旧：多读的几分钟让页数用完的，这一次和原来一样不写挂单成交。
+ */
+function withinWindow(a: RereadAnswer, start: number): RereadAnswer {
+  return {
+    taker: a.taker.filter((t) => t.timestamp >= start),
+    all: a.all.filter((t) => t.timestamp >= start),
+    truncated: a.truncated,
+  };
+}
+
 /** 一轮里补读读完、落库的结果（引擎的计数和日志用）。 */
 export interface RereadSettled {
   /** 有新成交写进去的链（引擎据此再判一次跟进）。 */
@@ -207,6 +222,8 @@ interface Job {
   settled: boolean;
   answer?: RereadAnswer;
   error?: unknown;
+  /** 试单雷达（S33）往前多读的起点；没多读是 null。 */
+  probeFrom: number | null;
 }
 
 const jobKey = (orderId: number, kind: RereadKind) => `${orderId}:${kind}`;
@@ -295,7 +312,11 @@ export class OrderRereads {
         );
         continue;
       }
-      const picked = pickRereadFills(job.window, answer, nowSec);
+      // 往前多读了（试单雷达，./probes.ts）：原有的读数只看原来的时间窗，多读的那几行另记。
+      const own =
+        job.probeFrom == null ? answer : withinWindow(answer, job.window.start);
+      if (job.probeFrom != null) this.recordProbes(job, answer, nowSec);
+      const picked = pickRereadFills(job.window, own, nowSec);
       const w = appendRereadFills(
         this.db,
         job.window.orderId,
@@ -304,13 +325,13 @@ export class OrderRereads {
         nowSec,
       );
       this.finish(job, "ok", nowSec, {
-        takerRows: answer.taker.length,
-        allRows: answer.all.length,
+        takerRows: own.taker.length,
+        allRows: own.all.length,
         added: w.added,
         addedUsd: w.addedUsd,
         maker: w.maker,
         makerUsd: w.makerUsd,
-        truncated: answer.truncated,
+        truncated: own.truncated,
       });
       out.added += w.added;
       out.addedUsd += w.addedUsd;
@@ -436,7 +457,23 @@ export class OrderRereads {
         )
         .run(o.id, kind, o.root_id, nowSec, w.start, w.end).changes === 1;
     if (!claimed) return false;
-    const job: Job = { kind, window: w, startedAt: nowSec, settled: false };
+    // 试单雷达：首发那一张触发时那一次，聪明钱池里的钱包、近 30 天没碰过这个市场的，往前多读 5 分钟。
+    // 判断出错就不多读，补读照常。
+    let from: number | null = null;
+    if (kind === "fire") {
+      try {
+        from = probeFrom(this.db, o);
+      } catch (e) {
+        console.warn("[orders] probe check failed:", e);
+      }
+    }
+    const job: Job = {
+      kind,
+      window: w,
+      startedAt: nowSec,
+      settled: false,
+      probeFrom: from,
+    };
     this.jobs.set(jobKey(orderId, kind), job);
     let p: Promise<RereadAnswer>;
     try {
@@ -445,7 +482,7 @@ export class OrderRereads {
           wallet: w.wallet,
           conditionId: w.conditionId,
           side: w.side,
-          start: w.start,
+          start: from ?? w.start,
           end: w.end,
         }),
       );
@@ -463,6 +500,27 @@ export class OrderRereads {
       },
     );
     return true;
+  }
+
+  // 多读的 5 分钟里挑试单记下；写表出错只记一行日志，补读照常落库。
+  private recordProbes(job: Job, answer: RereadAnswer, nowSec: number): void {
+    try {
+      const w = job.window;
+      recordProbeFills(
+        this.db,
+        {
+          orderId: w.orderId,
+          rootId: w.rootId,
+          wallet: w.wallet,
+          asset: w.asset,
+          conditionId: w.conditionId,
+        },
+        pickProbeFills(w, answer.taker),
+        nowSec,
+      );
+    } catch (e) {
+      console.warn("[orders] probe fills not recorded:", e);
+    }
   }
 
   // 一次补读有了结论：只改还是 running 的那一行（别的进程不会碰这一行，这里防的是重复收尾）。

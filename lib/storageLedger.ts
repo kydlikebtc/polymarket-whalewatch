@@ -255,6 +255,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "大额成交告警（每天一次）",
   },
   {
+    table: "probe_fills",
+    column: "ts",
+    unit: "sec",
+    keepDays: ORDER_FILLS_KEEP_DAYS,
+    archive: false,
+    what: "试单雷达：首发合单之前 5 分钟以内的小额吃单",
+    prunedBy: "大额成交告警（每天一次）",
+  },
+  {
     table: "big_win_sightings",
     column: "first_seen_at",
     unit: "sec",

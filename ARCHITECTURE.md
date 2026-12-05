@@ -1772,6 +1772,15 @@ whose dedup key is not among those fills. A wallet's first snapshot is never com
 decided on read. Writes and prune are wrapped so a failure only logs; the loop's own tables and readings are unchanged.
 The dossier reads `/api/wallet/{address}/passive-builds` (page-only); `/manage` reads `/api/admin/orders/passive-builds`.
 
+`orders/probes.ts` (2026-12-05, P31 of the split-order plan, S33) is the probe radar, a research reading on `/manage`
+only. When the targeted reread starts the `fire` read of an opening order (`role = 'root'`) whose wallet is in
+`smart_wallets` and has touched the market in the 30 days before (no alert whose payload timestamp is earlier, no other
+order), `probeFrom` moves the query start 5 minutes earlier. It is still one read: same requests, per-round budget and
+timeout. On settle, taker rows of the same wallet, token and side under $2,000 in those 5 minutes go to `probe_fills`
+(pruned with `order_fills`); everything else the reread records is computed from the rows inside the original window,
+so `order_rereads` and `order_fills` are byte-identical. `/api/admin/orders/probes` gives the 30-day counts, lead-time
+quartiles and the share of opening orders with probes.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
