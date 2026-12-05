@@ -34,6 +34,11 @@ import { useSoundToggle } from "../useSound";
 import { useNewRecordChime } from "../useNewRecordChime";
 import { TradeBubbles } from "./TradeBubbles";
 import { useAutoRetryOnError } from "../autoRetry";
+import {
+  RELATIVE_PARAM,
+  type RelativeSize,
+} from "../../lib/orders/relativeSize";
+import { RelativeSizeCell } from "../RelativeSizeCell";
 import { useWalletIntel } from "../useWalletIntel";
 import { useWalletAges } from "../useWalletAges";
 import { capRows, tableViewState } from "../tableView";
@@ -77,6 +82,8 @@ type ScanOrder = {
   lastTs: number;
   items: { ts: number; usd: number; price: number; txHash: string }[];
   more: number;
+  /** 相对大小（拆单聚合 S29）：页面带 relative=1 时才有；读不动库时没有。 */
+  relative?: RelativeSize;
 };
 
 type ScanStats = {
@@ -164,8 +171,8 @@ type ScanRowProps = {
   onToggle: (key: string) => void;
 };
 
-/** 按订单时表多出两列,点开的那一行横跨全部列。 */
-const ORDER_COLS = 11;
+/** 按订单时表多出三列(笔数、时长、相对大小),点开的那一行横跨全部列。 */
+const ORDER_COLS = 12;
 
 const ScanRow = memo(function ScanRow({
   t,
@@ -302,6 +309,12 @@ const ScanRow = memo(function ScanRow({
               {order && !single
                 ? orderDurLabel(order.lastTs - order.firstTs, tr)
                 : ""}
+            </td>
+            <td
+              className={order?.relative ? "is-right" : "is-right col-desktop"}
+              data-label={tr("相对大小")}
+            >
+              {order?.relative ? <RelativeSizeCell r={order.relative} /> : ""}
             </td>
           </>
         ) : null}
@@ -505,6 +518,8 @@ export default function Page() {
         hours: String(hours),
       });
       if (wantView) qs.set("view", wantView);
+      // 按订单时顺带要相对大小(拆单聚合 S29);按成交时不带,响应和以前一样。
+      if (wantView === "order") qs.set(RELATIVE_PARAM, "1");
       const res = await fetch(`/api/scan?${qs.toString()}`, {
         cache: "no-store",
       });
@@ -1271,6 +1286,14 @@ export default function Page() {
                       </th>
                       <th className="is-right" title={t("从首笔到末笔")}>
                         {t("时长")}
+                      </th>
+                      <th
+                        className="is-right"
+                        title={t(
+                          "这张合单是这个钱包近 90 天合单金额中位数的几倍；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。",
+                        )}
+                      >
+                        {t("相对大小")}
                       </th>
                     </>
                   ) : null}

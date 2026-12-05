@@ -419,4 +419,7 @@ export const DICT_WALLET: Record<string, string> = {
   收起首发那一张的对手盘: "Hide the opening order's counterparties",
   看首发那一张是从谁手里成交的: "See who the opening order filled against",
   首发那一张合单的对手盘: "Counterparties of the opening order",
+  // 出手记录的相对大小（拆单聚合 S29，P27）
+  "这条链的累计金额是这个钱包近 90 天合单金额中位数的几倍（不含这条链）；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。":
+    "How many times this wallet's median order over the last 90 days this chain's running total is (not counting the chain), and its share of the market's 24-hour volume. Display only; not used in alerts or scoring.",
 };

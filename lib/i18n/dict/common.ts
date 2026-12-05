@@ -173,4 +173,22 @@ export const DICT_COMMON: Record<string, string> = {
   "其他 {n} 个钱包 · {usd} · 占 {p}": "{n} other wallets · {usd} · {p}",
   "对手只算和这张合单同一笔交易里被它吃掉的挂单方（{m}/{f} 笔对上）；名单和做市标记是 {when} 读的时候的。只写是谁，不评价好坏。":
     "Counterparties are the resting orders this order filled against in the same transactions ({m}/{f} fills matched); list and market-maker tags are as of the read at {when}. This shows who they are, not whether they were right.",
+  // 合单的相对大小（拆单聚合 S29，P27）
+  相对大小: "Relative size",
+  "钱包 —": "Wallet —",
+  "钱包 {x}": "Wallet {x}",
+  "市场 —": "Market —",
+  "市场 {p}": "Market {p}",
+  "近 {d} 天合单不到 {n} 张（有 {k} 张），不算倍数。":
+    "Fewer than {n} orders in the last {d} days ({k}), so no multiple.",
+  "是这个钱包近 {d} 天合单金额中位数的 {x}（{k} 张，不含这张）。":
+    "{x} this wallet's median order size over the last {d} days ({k} orders, not counting this one).",
+  "行情快照超过 30 分钟，不算占比。":
+    "The market snapshot is more than 30 minutes old, so no share.",
+  "行情快照里没有这个市场，不算占比。":
+    "This market is not in the market snapshot, so no share.",
+  "占这个市场 24 小时成交量的 {p}（按现在的快照）。":
+    "{p} of this market's 24-hour volume (as of the current snapshot).",
+  "这张合单是这个钱包近 90 天合单金额中位数的几倍；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。":
+    "How many times this wallet's median order over the last 90 days this order is, and its share of the market's 24-hour volume. Display only; not used in alerts or scoring.",
 };

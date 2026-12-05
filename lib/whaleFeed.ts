@@ -17,6 +17,11 @@ import {
   type FeedOrderRow,
   type OrderRule,
 } from "./orders/feedOrders";
+import {
+  relativeSizes,
+  type RelativeInput,
+  type RelativeSize,
+} from "./orders/relativeSize";
 import { latestComparedAt, tradePriceOf } from "./positionMoves";
 import { FILTER_CAT_OTHER } from "./siteFilterRules";
 import { STALE_AFTER_SEC as HOLDINGS_STALE_SEC } from "./smartPositions";
@@ -138,6 +143,8 @@ export interface FeedOptions {
   cat?: string | null;
   /** 大单按成交(默认)还是按订单。 */
   view?: FeedView;
+  /** 按订单时给每张合单算相对大小(拆单聚合 S29,relative=1);按成交时不看它。 */
+  relative?: boolean;
 }
 
 /**
@@ -534,6 +541,42 @@ function readWins(
 }
 
 /** 读一条流。nowSec 由调用方给,便于测试。 */
+/**
+ * 相对大小(S29):给按订单的每一行大单挂上两个倍数。引擎合单按合单号去掉自己,现切的按同市场、
+ * 时间重叠去掉。读不动库时整批不挂,流照常出。
+ */
+function attachRelative(db: DB, items: FeedItem[], nowSec: number): void {
+  const at: number[] = [];
+  const inputs: RelativeInput[] = [];
+  items.forEach((it, i) => {
+    if (!it.order || !it.wallet) return;
+    at.push(i);
+    inputs.push({
+      wallet: it.wallet,
+      conditionId: it.conditionId,
+      usd: it.usd,
+      firstTs: it.order.firstTs,
+      lastTs: it.order.lastTs,
+      orderId: it.order.id,
+    });
+  });
+  if (inputs.length === 0) return;
+  let sizes: RelativeSize[];
+  try {
+    sizes = relativeSizes(db, inputs, nowSec);
+  } catch (error) {
+    console.error(
+      "[whaleFeed] relative sizes failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return;
+  }
+  at.forEach((i, k) => {
+    const it = items[i];
+    items[i] = { ...it, order: { ...it.order!, relative: sizes[k] } };
+  });
+}
+
 export function readWhaleFeed(
   db: DB,
   nowSec: number,
@@ -603,6 +646,7 @@ export function readWhaleFeed(
     movesAt,
     movesStale: movesAt != null && nowSec - movesAt > HOLDINGS_STALE_SEC,
   };
+  if (rule && opts.relative) attachRelative(db, feed.items, nowSec);
   // 按成交的视图不加字段:响应和改动之前逐字节相同。
   return rule ? { ...feed, view: "order", orderRule: rule } : feed;
 }

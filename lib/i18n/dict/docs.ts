@@ -1215,4 +1215,11 @@ export const DICT_DOCS: Record<string, string> = {
     "By order, opening a multi-fill order also shows its counterparties: which wallets' resting orders it filled against in the same transactions and how much each took, the top three listed on their own, with smart-money and market-maker tags.",
   "「出手记录」里合单引擎记的行可以点「对手盘」，看首发那一张是从谁手里成交的：前三个对手的金额和占比，其余合成一行，聪明钱和做市商有标记。读一次以后就存下，再点不再去读；合单还在成交、太早翻不到的会写原因。":
     "Rows of 「出手记录」 recorded by the order engine have a 「对手盘」 button showing who the opening order filled against: the top three counterparties with amounts and shares, the rest in one line, with smart-money and market-maker tags. It is read once and stored, so clicking again does not read it again; an order still filling or too old to page back to says why.",
+  // 合单的相对大小（拆单聚合 S29，P27）
+  "按订单时每张合单下面有一行「钱包 3.2× · 市场 0.4%」：前一个是这张合单比这个钱包平时的合单大几倍，后一个是占这个市场一天成交的多少。加粗的是 10 倍以上；写「—」的，鼠标停上去看原因。":
+    "By order, each order has a line like 「钱包 3.2× · 市场 0.4%」: how many times larger it is than the wallet's usual order, and its share of the market's daily volume. Bold means ten times or more; hover a 「—」 to see why it is missing.",
+  "按订单时看「相对大小」一列：上面是这张合单比这个钱包平时的合单大几倍（加粗的是 10 倍以上），下面是占这个市场一天成交的多少。写「—」的，鼠标停上去看原因。":
+    "By order, read the 「相对大小」 column: on top, how many times larger the order is than the wallet's usual order (bold at ten times or more); below, its share of the market's daily volume. Hover a 「—」 to see why it is missing.",
+  "「出手记录」的「相对大小」一列：这条跟进合计比这个钱包平时的一张合单大几倍（加粗的是 10 倍以上），下面是占这个市场一天成交的多少；写「—」的，鼠标停上去看原因。":
+    "The 「相对大小」 column of 「出手记录」 shows how many times larger the chain's total is than the wallet's usual order (bold at ten times or more), and below it the share of the market's daily volume; hover a 「—」 to see why it is missing.",
 };

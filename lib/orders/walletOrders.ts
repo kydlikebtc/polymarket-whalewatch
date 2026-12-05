@@ -3,6 +3,7 @@ import { settleWon } from "../outcomeStats";
 import { readOrderEngineSince } from "./config";
 import { orderRuleOf, type OrderRule } from "./feedOrders";
 import { EXIT_CLOSE_PCT, EXIT_RETREAT_PCT } from "./follow";
+import { relativeSizes, type RelativeSize } from "./relativeSize";
 import { sessionize, type SessionFill } from "./sessionize";
 
 // 钱包页的出手记录（拆单聚合 S20，P18）。一行是这个钱包的一次出手，也就是一条跟进链：
@@ -113,6 +114,8 @@ export interface WalletOrderRow {
    * 下限，失手是上限，平局不给）。卖出是 null。
    */
   pnl: number | null;
+  /** 带 relative=1 时才有（拆单聚合 S29）：这条链累计金额相对钱包、相对市场的两个倍数。 */
+  relative?: RelativeSize;
 }
 
 export interface WalletOrdersSummary {
@@ -579,5 +582,40 @@ export function loadWalletOrders(
       gapSec: rule.gapSec,
       maxSpanSec: rule.maxSpanSec,
     },
+  };
+}
+
+/** 链的行 key 是 chain:根合单编号；现切的不是链，null。 */
+function chainRootOf(key: string): number | null {
+  const m = /^chain:(\d+)$/.exec(key);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * 出手记录每一行挂上相对大小（拆单聚合 S29，relative=1）：一行是一条跟进链，金额是同向累计，
+ * 「不含这张」去掉整条链；现切的行去掉同市场、时间重叠的引擎合单。读不动库就抛错，由调用方降级。
+ */
+export function withRelativeSizes(
+  db: DB,
+  wallet: string,
+  orders: WalletOrders,
+  nowSec: number,
+): WalletOrders {
+  if (orders.rows.length === 0) return orders;
+  const sizes = relativeSizes(
+    db,
+    orders.rows.map((r) => ({
+      wallet,
+      conditionId: r.conditionId,
+      usd: r.usd,
+      firstTs: r.firstTs,
+      lastTs: r.lastTs,
+      rootId: chainRootOf(r.key),
+    })),
+    nowSec,
+  );
+  return {
+    ...orders,
+    rows: orders.rows.map((r, i) => ({ ...r, relative: sizes[i] })),
   };
 }

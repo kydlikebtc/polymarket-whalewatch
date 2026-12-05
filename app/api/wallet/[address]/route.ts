@@ -42,7 +42,14 @@ import {
 } from "../../../../lib/portfolioValue";
 import { loadWalletCombos } from "../../../../lib/walletCombos";
 import { loadWalletTimeline } from "../../../../lib/walletTimeline";
-import { loadWalletOrders } from "../../../../lib/orders/walletOrders";
+import {
+  RELATIVE_PARAM,
+  relativeOn,
+} from "../../../../lib/orders/relativeSize";
+import {
+  loadWalletOrders,
+  withRelativeSizes,
+} from "../../../../lib/orders/walletOrders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,12 +176,23 @@ function timelineOf(db: DB, address: string) {
 
 // 出手记录(拆单聚合 S20,lib/orders/walletOrders):合单引擎的跟进链,加上引擎没记过的
 // 大额行现切的合单。同样纯本地读,两条路径都给;读失败只降级 null,页面其余部分照常。
-function ordersOf(db: DB, address: string) {
+// 带 relative=1 时(拆单聚合 S29)每一行多一个 relative:链按根合单号去掉整条链,现切的按同市场、
+// 时间重叠去掉引擎合单。算不出来只是没有这一项,出手记录照常给;不带时响应逐字节不变。
+function ordersOf(db: DB, address: string, relative = false) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let orders: ReturnType<typeof loadWalletOrders>;
   try {
-    return loadWalletOrders(db, address, Math.floor(Date.now() / 1000));
+    orders = loadWalletOrders(db, address, nowSec);
   } catch (e) {
     console.warn("[/api/wallet] walletOrders 读失败,降级 null:", e);
     return null;
+  }
+  if (!relative) return orders;
+  try {
+    return withRelativeSizes(db, address, orders, nowSec);
+  } catch (e) {
+    console.warn("[/api/wallet] 相对大小读失败,不带这一项:", e);
+    return orders;
   }
 }
 
@@ -265,6 +283,7 @@ async function localOnlyDossier(
   address: string,
   degraded: "rate_limited" | "upstream_error",
   retryAfterSec: number,
+  relative: boolean,
 ) {
   const localOnly = () =>
     Promise.reject(new Error("degraded dossier reads local cache only"));
@@ -322,7 +341,7 @@ async function localOnlyDossier(
     style: styleOf(db, address),
     combos: combosOf(db, address),
     timeline: timelineOf(db, address),
-    orders: ordersOf(db, address),
+    orders: ordersOf(db, address, relative),
     recent: warm?.recent ?? [],
     degraded,
     retryAfterSec,
@@ -340,6 +359,10 @@ export async function GET(
   if (!ADDRESS_RE.test(address)) {
     return Response.json({ error: "invalid address" }, { status: 400 });
   }
+  // 出手记录的相对大小(拆单聚合 S29):只有 relative=1 才算,别的值和不带一样。
+  const relative = relativeOn(
+    new URL(req.url).searchParams.get(RELATIVE_PARAM),
+  );
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   try {
     // Same getWalletStats fanout as POST /api/wallet-stats (plus activity
@@ -363,7 +386,7 @@ export async function GET(
       // 限流 ≠ 无数据:计费照收(枚举者刷不动上游 —— 他们只能反复拿到
       // 本地缓存),但把本地能给的全给出去,客户端 60s 后自动重试实时层。
       // 窗口定长 1 分钟(lib/apiGuard),retryAfterSec 与之对齐。
-      return await localOnlyDossier(db, address, "rate_limited", 60);
+      return await localOnlyDossier(db, address, "rate_limited", 60, relative);
     }
     try {
       // Still fetched concurrently, but each half now hits its OWN cache and
@@ -423,14 +446,20 @@ export async function GET(
         style: styleOf(db, address),
         combos: combosOf(db, address),
         timeline: timelineOf(db, address),
-        orders: ordersOf(db, address),
+        orders: ordersOf(db, address, relative),
         recent,
       });
     } catch (e) {
       // 上游故障走与限流同一条降级路:本地档案 + 客户端稍后重试。
       // (此前这里直接回 {error},整页跟着变成一条红字。)
       console.error("[/api/wallet] live dossier failed, degrading:", e);
-      return await localOnlyDossier(db, address, "upstream_error", 30);
+      return await localOnlyDossier(
+        db,
+        address,
+        "upstream_error",
+        30,
+        relative,
+      );
     }
   } catch (e) {
     // 连本地组装都失败(SQLite 故障等)才是真·错误,保留旧错误信封。

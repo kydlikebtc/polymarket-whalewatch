@@ -20,6 +20,7 @@ import type { TFn } from "../../markets/marketColumns";
 import { orderRuleLabel } from "../../orderRowView";
 import { MarketSlugActions, Segmented, SideTag, Tag } from "../../ui";
 import CounterpartyPanel from "../../CounterpartyPanel";
+import { RelativeSizeCell } from "../../RelativeSizeCell";
 import WalletBuildsTable from "./WalletBuildsTable";
 import {
   cappedNote,
@@ -32,7 +33,7 @@ import {
   summaryItems,
 } from "./walletOrdersView";
 
-const COLS = 4;
+const COLS = 5;
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 
@@ -179,6 +180,12 @@ function OrderRow({
               </div>
             ) : null}
           </div>
+        </td>
+        <td
+          className={r.relative ? "is-right" : "is-right col-desktop"}
+          data-label={t("相对大小")}
+        >
+          {r.relative ? <RelativeSizeCell r={r.relative} /> : ""}
         </td>
         <td data-label={t("过程")}>
           {chips.length === 0 ? (
@@ -377,6 +384,14 @@ export default function WalletOrdersBlock({
                   <tr>
                     <th>{t("市场")}</th>
                     <th className="is-right">{t("规模")}</th>
+                    <th
+                      className="is-right"
+                      title={t(
+                        "这条链的累计金额是这个钱包近 90 天合单金额中位数的几倍（不含这条链）；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。",
+                      )}
+                    >
+                      {t("相对大小")}
+                    </th>
                     <th>{t("过程")}</th>
                     <th>{t("结算")}</th>
                   </tr>

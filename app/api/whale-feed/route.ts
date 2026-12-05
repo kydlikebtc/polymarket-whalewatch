@@ -6,6 +6,7 @@ import {
   packedResponse,
   type PackedJson,
 } from "../../../lib/packedJson";
+import { RELATIVE_PARAM, relativeOn } from "../../../lib/orders/relativeSize";
 import { createPromiseCache } from "../../../lib/promiseCache";
 import {
   DEFAULT_FILTER_WINDOW,
@@ -39,6 +40,8 @@ export const dynamic = "force-dynamic";
 //           自选的市场 id 不上传。
 //   view    大单按成交(fill,默认)还是按订单(order,一行一张合单,拆单聚合 S18)。不带时
 //           响应和加这个参数之前逐字节相同。
+//   relative 带 1 且按订单时,每张合单多一个 order.relative(相对钱包、相对市场两个倍数,
+//           拆单聚合 S29);别的值、按成交时和不带一样。
 // kind、minUsd、win、wide、view 认不出来答 400,不悄悄换成默认值;没有的品类是一条空的流。
 //
 // 结果按参数在进程里缓存 15 秒,最多留 64 份。缓存里放的是序列化、gzip 过的字节
@@ -72,6 +75,8 @@ export async function GET(req: Request) {
   if (view == null) {
     return Response.json({ error: "bad view" }, { status: 400 });
   }
+  // 相对大小(拆单聚合 S29):只有 relative=1 且按订单时才算,别的值和不带一样。
+  const relative = view === "order" && relativeOn(search.get(RELATIVE_PARAM));
   const kind = kindRaw as FeedKindFilter;
   const cat = parseFilterCat(search.get(FILTER_PARAM.cat));
   const limit = wideRaw === "1" ? FEED_WIDE_LIMIT : FEED_LIMIT;
@@ -84,7 +89,7 @@ export async function GET(req: Request) {
   if (limited) return limited;
   try {
     const packed = await cache(
-      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}:${view}`,
+      `${kind}:${minUsd}:${win}:${limit}:${cat ?? ""}:${view}${relative ? ":rel" : ""}`,
       async () => {
         const db = openDb(process.env.DASH_DB ?? "data.sqlite");
         try {
@@ -95,6 +100,7 @@ export async function GET(req: Request) {
             cat,
             windowSec: FILTER_WINDOW_HOURS[win] * 3600,
             view,
+            ...(relative ? { relative } : {}),
           });
           const { nowSec: _nowSec, since: _since, ...content } = feed;
           return packJson(feed, content);
