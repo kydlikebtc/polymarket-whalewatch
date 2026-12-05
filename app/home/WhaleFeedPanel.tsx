@@ -15,6 +15,7 @@ import {
   type FilterWindow,
   type SiteFilter,
 } from "../../lib/siteFilterRules";
+import type { RelativeSize } from "../../lib/orders/relativeSize";
 import type { FeedItem, WhaleFeed } from "../../lib/whaleFeed";
 import { count, priceCents, signedUsdShort, usdShort } from "../format";
 import { kindName } from "../holdings/moveCells";
@@ -22,6 +23,7 @@ import { useLang } from "../i18n";
 import { agoText, type TFn } from "../markets/marketColumns";
 import CounterpartyPanel from "../CounterpartyPanel";
 import { OrderFills } from "../OrderFills";
+import { relativeCell } from "../relativeSizeView";
 import {
   feedViewOptions,
   orderDurLabel,
@@ -242,6 +244,7 @@ function FeedRow({
       <div className="feed-row__when" title={whenTip}>
         {agoText(item.ts, nowSec, t)}
       </div>
+      {order?.relative ? <FeedRelative r={order.relative} t={t} /> : null}
       {order && order.fills > 1 ? (
         <div className="feed-row__order">
           <button
@@ -282,6 +285,18 @@ function FeedRow({
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** 按订单时一张合单的相对大小（拆单聚合 S29）：一行小字，到 10 倍加粗，「—」的原因在悬停提示里。 */
+function FeedRelative({ r, t }: { r: RelativeSize; t: TFn }) {
+  const c = relativeCell(r, t);
+  return (
+    <div className="feed-row__rel" title={c.title}>
+      {c.bold ? <strong>{c.wallet}</strong> : c.wallet}
+      {c.walletNote ? t("（{note}）", { note: c.walletNote }) : null} ·{" "}
+      {c.market}
+    </div>
   );
 }
 
@@ -343,7 +358,7 @@ export function WhaleFeedPanel({
     `/api/whale-feed?kind=${kind}&minUsd=${min}&win=${win}` +
     (cat == null ? "" : `&cat=${encodeURIComponent(cat)}`) +
     (watchOnly ? "&wide=1" : "") +
-    (view === "order" ? "&view=order" : "");
+    (view === "order" ? "&view=order&relative=1" : "");
 
   const load = useCallback(async () => {
     const mine = ++seq.current;

@@ -1735,6 +1735,16 @@ order still filling, one whose fills were pruned, or one with no taker fills is 
 30 requests a minute, reserved per read before it starts, and an empty budget answers 429 「稍后再试」. Pushes, the
 contract, the order object and every published number are unchanged.
 
+`orders/relativeSize.ts` (2026-12-05, P27 of the split-order plan, S29) gives each order two display-only multiples.
+Relative to the wallet: the amount over the median of the wallet's `orders` rows in the last 90 days (shadow and live,
+both sides), leaving out the order itself (by id), the whole chain on the dossier (by root) or, for orders grouped on
+`/trades`, the engine orders on the same market that overlap it in time; fewer than 5 left is 「—」. Relative to the
+market: the amount over `market_latest.vol24`, 「—」 when the snapshot row is older than 30 minutes or missing. No table:
+a wallet's order amounts are read with one indexed query (`idx_orders_key` starts with the wallet) and cached in the
+process for 10 minutes, at most 2,000 wallets. Order-book depth is left out on purpose, since only pushed orders have a
+book read. The three readers attach it only behind `relative=1` (`/api/scan` and `/api/whale-feed` by order,
+`/api/wallet/{address}`), so responses without it stay byte-identical; a failed read drops the field, not the response.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

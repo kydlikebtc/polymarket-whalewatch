@@ -2,6 +2,12 @@ import { guardExpensive } from "../../../lib/apiGuard";
 import { quantizeFloor } from "../../../lib/scanFloor";
 import { getEventCategories, type EventTaxonomy } from "../../../lib/gamma";
 import { openDb } from "../../../lib/db";
+import {
+  RELATIVE_PARAM,
+  relativeOn,
+  relativeSizes,
+  type RelativeSize,
+} from "../../../lib/orders/relativeSize";
 import { FEED_VIEW_PARAM, parseViewParam } from "../../../lib/feedViewRules";
 import type { GamePhaseFact } from "../../../lib/gamePhase";
 import { readGamePhases } from "../../../lib/gamePhaseRead";
@@ -52,6 +58,8 @@ type ScanOrder = {
   lastTs: number;
   items: { ts: number; usd: number; price: number; txHash: string }[];
   more: number;
+  // 带 relative=1 时才有(拆单聚合 S29):相对钱包、相对市场两个倍数。读不动库时没有。
+  relative?: RelativeSize;
 };
 
 type ScanStats = {
@@ -176,6 +184,40 @@ function toScanOrder(
   };
 }
 
+/** 相对大小(S29):页面上现切的合单没有合单号,「不含这张」按同市场、时间重叠去掉引擎合单。 */
+function attachRelative(
+  db: ReturnType<typeof openDb>,
+  orders: TradeOrder[],
+  rows: ScanTrade[],
+): void {
+  let sizes: RelativeSize[];
+  try {
+    sizes = relativeSizes(
+      db,
+      orders.map((o) => {
+        const last = o.fills[o.fills.length - 1];
+        return {
+          wallet: last.proxyWallet,
+          conditionId: last.conditionId,
+          usd: o.usd,
+          firstTs: o.firstTs,
+          lastTs: o.lastTs,
+        };
+      }),
+      Math.floor(Date.now() / 1000),
+    );
+  } catch (error) {
+    console.error(
+      "[/api/scan] relative sizes failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return;
+  }
+  rows.forEach((r, i) => {
+    if (r.order) r.order.relative = sizes[i];
+  });
+}
+
 function computeStats(trades: ScanTrade[]): ScanStats {
   let totalUsd = 0;
   let buyUsd = 0;
@@ -201,6 +243,7 @@ export async function GET(req: Request) {
     return Response.json({ error: "bad view" }, { status: 400 });
   }
   const byOrder = view === "order";
+  const relative = byOrder && relativeOn(url.searchParams.get(RELATIVE_PARAM));
   // 按订单时响应里多一个 view,失败、限流的也带上:页面据此认出是哪一个视图的结果。
   const viewMark = byOrder ? { view: "order" as const } : {};
 
@@ -262,6 +305,7 @@ export async function GET(req: Request) {
           { cats: categories },
         );
         filtered = orders.map((o, i) => toScanOrder(o, categories, phases[i]));
+        if (relative) attachRelative(db, orders, filtered);
         orderMeta = { view: "order", floorUsd: baseFloor, orderRule: rule };
       } else {
         const kept = base.trades.filter(

@@ -2,6 +2,7 @@ import type { DB } from "../db";
 import { notionalUsd } from "../trades";
 import type { Trade } from "../types";
 import { getOrderEngineConfig } from "./config";
+import type { RelativeSize } from "./relativeSize";
 import { sessionize, type SessionFill } from "./sessionize";
 
 // 「按订单」视图的读法（拆单聚合 S18，P16）。成交页和鲸鱼动态在按订单时一行是一张合单；默认的按成交
@@ -67,6 +68,8 @@ export interface FeedOrderPart {
   items: FeedOrderFill[];
   /** 没列出来的笔数。 */
   more: number;
+  /** 带 relative=1 时才有（拆单聚合 S29）：相对钱包、相对市场两个倍数。 */
+  relative?: RelativeSize;
 }
 
 /** 鲸鱼动态里的一行合单：lib/whaleFeed.ts 把它摆成一条 trade。 */

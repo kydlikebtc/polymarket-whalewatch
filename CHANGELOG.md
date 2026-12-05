@@ -38,6 +38,32 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Relative order size (相对大小)
+
+Item P27 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S29). Each order now shows
+how big it is for this wallet and for this market. Display only: pushes, triggers, scoring, the contract and every
+published number are unchanged.
+
+- **Reading (`lib/orders/relativeSize.ts`).** Two multiples per order. Relative to the wallet: the order's amount over
+  the median of the wallet's order-engine orders in the last 90 days (shadow and live, buys and sells), not counting
+  this one; under 5 such orders it is 「—」. 「Not counting this one」 drops the order by its id, a whole chain on the
+  dossier, and, for orders grouped on the page (`/trades`), the engine orders on the same market that overlap it in time.
+  Relative to the market: the amount over `market_latest.vol24`, written as a percent (「< 0.1%」 below 0.1%); a
+  snapshot older than 30 minutes or a market missing from it is 「—」. Bold at ten times or more, no colour. Order-book
+  depth is not used (only pushed orders have a book read). No new table: a wallet's order amounts are read on demand and
+  cached in the process for 10 minutes.
+- **Endpoints.** A new `relative=1` parameter on `/api/scan` and `/api/whale-feed` (by order only) and on
+  `/api/wallet/{address}` adds `order.relative` / `orders.rows[].relative`. Without it, with another value, or by
+  fill, the responses are byte-identical to before. A failed read leaves the field out and the rest of the response
+  as it was.
+- **Pages.** `/trades` by order and the dossier's 「出手记录」 gain a 「相对大小」 column (wallet multiple on top, market
+  share below; a labelled cell on narrow screens); the home whale stream by order shows one small line per order. The
+  reason for each 「—」 is in the tooltip. Guide and docs describe all three.
+- Tests: the pure functions (median, fewer than five, exclusion by id, root and overlap, stale and missing snapshots,
+  below 0.1%), the three endpoints with and without the parameter on the seeded feed database, the 10-minute cache and
+  the cell text.
+- Rollback: nothing stored; older code ignores the parameter.
+
 ### 2026-12-05 — Order counterparties (对手盘读数)
 
 Item P26 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S28). Opening an order now

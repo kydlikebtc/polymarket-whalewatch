@@ -5601,6 +5601,16 @@ body:has(.ds-main--wide) {
   white-space: nowrap;
   color: var(--ww-text-muted);
 }
+/* 按订单:合单的相对大小(拆单聚合 S29)一行小字,「钱包 3.2× · 市场 0.4%」。 */
+.feed-row__rel {
+  grid-column: 1 / -1;
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--ww-text-muted);
+}
+.feed-row__rel strong {
+  color: var(--ww-text);
+}
 /* 按订单:多笔的合单多一行「3 笔 · 1 分 10 秒 ▾」,点开是每一笔。 */
 .feed-row__order {
   grid-column: 1 / -1;
