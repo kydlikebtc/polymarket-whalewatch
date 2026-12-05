@@ -390,4 +390,29 @@ export const DICT_WALLET: Record<string, string> = {
     "The order and market layers are shown side by side here only, starting {date}; they do not go into pushes and do not change the score. Alerts the order engine never recorded (before it went live, or while it was off or failing) are grouped on the spot from the alerts, so only fills above the threshold are visible.",
   "它和出手记录里的合单命中率不是一个数：那里是近 90 天列出来的买入，命中率不按价格调整；这里是近 {d} 天、按成交价调整的战绩。":
     "This is not the same number as the order hit rate under Entries: that one covers the buys listed over the last 90 days and is not adjusted for price; this is the record over the last {d} days, adjusted for the fill prices.",
+  // 出手记录按建仓（拆单聚合 S27，P25）
+  按建仓: "By position build",
+  按合单还是按建仓: "By order or by position build",
+  "{n} 次": "{n}×",
+  "{d} 天 {h} 小时": "{d} d {h} h",
+  "{h} 小时": "{h} h",
+  "{m} 分钟": "{m} min",
+  "卖出 {p} 的份额": "Sold {p} of the shares",
+  还在加: "Still adding",
+  停了: "Stopped",
+  "还有 {n} 张更早的合单没列出": "{n} earlier orders not listed",
+  "只列最近的 {n} 次建仓。": "Only the latest {n} builds are listed.",
+  "一行是一次建仓：同一钱包在同一结果上的买入合单，相邻两张间隔不超过 {h} 小时、从首笔起不超过 {d} 天就串在一起；中间卖出到买入份额的 {p}% 以上算撤退，后面的买入另起一次。最后一张在 {h} 小时以内、没撤退的写「还在加」。均价按金额加权。":
+    "Each row is one position build: the wallet's buy orders on one outcome, chained while consecutive orders are at most {h} hours apart and within {d} days of the first fill; selling {p}% or more of the shares bought counts as a retreat, and later buys start a new build. A build whose last order is within {h} hours and has no retreat reads “Still adding”. The average price is weighted by amount.",
+  "这次建仓里有在页面上现切的合单，只看得到过门槛的成交，合计是下限。":
+    "This build includes orders grouped on the spot on this page; only fills above the threshold are visible, so the total is a lower bound.",
+  收起每一张合单: "Hide each order",
+  展开每一张合单: "Show each order",
+  这次建仓的每一张合单: "Each order in this build",
+  "建仓这次没读到，刷新页面再试。":
+    "The position builds did not load this time; refresh the page to try again.",
+  "正在串建仓…": "Chaining position builds…",
+  "近 {d} 天没有买入建仓": "No buy builds in the last {d} days",
+  "合单来自合单引擎（影子和正式都算）和本站大额、聪明钱提醒里引擎没记过的段；有现切的段时金额前带「≥」，是下限。建仓只是展示，不进推送，也不进战绩。":
+    "Orders come from the order engine (shadow and live alike) and from stretches of this site's large and smart-money alerts the engine never recorded; when a build includes such a stretch its amount carries a ≥ and is a lower bound. Builds are display only, not part of pushes or the track record.",
 };

@@ -38,6 +38,41 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Position builds (建仓层)
+
+Item P25 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S27), the first of its
+phase 4. An order is one entry over a few minutes; a build is one position taken over days. The wallet page can now
+show a wallet's buy orders chained into builds, and `/manage` compares builds with the split-accumulation alerts.
+Display only: the accumulation rules, pushes and evaluation card, `/api/wallet` and every published number are
+unchanged.
+
+- **Rule (`lib/orders/builds.ts`, `BUILD_RULES`).** Same wallet, same outcome token, buys only. Consecutive orders
+  chain while the next order's first fill is at most 48 hours after the previous order's last fill and the build stays
+  within 14 days of its first fill. Sells on the token count toward the build, and once they reach 50% of the shares
+  bought (P10's retreat line) the build ends there and later buys start a new one. The average is dollars ÷ shares;
+  「还在加」 is a last order within 48 hours and no retreat. Orders are the engine's (shadow and live, with or without
+  alert rows) plus stretches of large and smart alerts the engine never recorded, cut with the three-layer record's join
+  rule; a build with such a stretch is a lower bound and carries 「≥」.
+- **Wallet page.** 「出手记录」 gains a switch 「按合单 / 按建仓」 at the top right, shown only when there are entries.
+  By order is the default and renders as before. By build reads `GET /api/wallet/{address}/builds` (90 days by last
+  fill, at most 100 builds, cached 60 seconds, zero upstream, not in the contract) on first switch and lists one build
+  per row: market and outcome, total, average and number of orders (click to see each order), first and last time with
+  the span, and the state (还在加, 停了, 撤退 with the share sold).
+- **`/manage` → 阈值重推 → 合单校准: 「建仓层和拆单累计」**, right after the accumulation evaluation card, from
+  `GET /api/admin/orders/build-compare` (admin only, zero upstream, with a JSON download). Each accumulation alert of
+  the last 30 days is matched to the build of the same wallet and outcome whose span, widened by 48 hours, overlaps
+  the alert's window, and counted as mixed (the build has a fill of $10,000 or more), small-only or no build; then the
+  builds of $25,000 or more that no alert matched. The evaluation card's conclusion is quoted beside it as it stands.
+- **`lib/orders/recordLayers.ts`.** `readWalletFoldedOrders` exposes the existing fold (engine orders, loose stretches,
+  the join rule) with each order's token, alert rows and largest alerted fill; the three-layer readings are unchanged.
+- **Guide, docs and glossary.** The wallet sections of `/guide` and `/docs` describe the switch; the glossary gains
+  「建仓」 (zh and en).
+- Tests: the acceptance items (case C as one build of $211,140 at 75.7¢ over 3 orders, split in two by a 60% sale and
+  not by 40%; a 49-hour gap and a 15-day span break, 48 hours joins; the comparison counts against a fixture table;
+  the engine-off case as a lower bound), both endpoints and the card and page texts in zh and en. At 110k alerts over 91
+  days the busiest wallet reads in about 230 ms and the card in about 740 ms.
+- Rollback: nothing to undo. No table, column or `config` key was added; older code has no switch, endpoint or card.
+
 ### 2026-12-04 — Following at the best ask the message saw (看到消息时跟单)
 
 Item P24 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S26), the last of its

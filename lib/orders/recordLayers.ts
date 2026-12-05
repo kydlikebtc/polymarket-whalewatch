@@ -289,6 +289,8 @@ interface Building {
   key: string;
   source: OrderSample["source"];
   wallet: string;
+  /** 结果代币；现切时载荷里缺了代币是 row:<行号>。 */
+  asset: string;
   market: string;
   side: Side;
   firstTs: number;
@@ -333,6 +335,7 @@ function foldOrders(
     key: `order:${o.id}`,
     source: "engine",
     wallet: o.wallet.toLowerCase(),
+    asset: o.asset,
     market: marketOf(o.condition_id?.toLowerCase() ?? null, o.asset),
     side: o.side === "SELL" ? "SELL" : "BUY",
     firstTs: o.first_ts,
@@ -454,6 +457,7 @@ function foldOrders(
       key: `alerts:${first.dedupKey ?? first.id}`,
       source: "alerts",
       wallet: head.wallet,
+      asset: head.asset,
       market: marketOf(
         s.fills.flatMap((f) => f.rows).find((r) => r.conditionId != null)
           ?.conditionId ?? null,
@@ -649,6 +653,71 @@ export function readFoldedOrders(
           ? 1
           : 0,
   );
+  return out;
+}
+
+/** 折出来的一张合单，带上组成它的提醒行（建仓层用，拆单聚合 P25）。 */
+export interface WalletFoldedOrder {
+  /** order:<合单编号> 或 alerts:<最早一行的去重键>。 */
+  key: string;
+  source: OrderSample["source"];
+  /** 引擎记的合单编号；现切的是 null。 */
+  orderId: number | null;
+  wallet: string;
+  /** 结果代币；现切时载荷里缺了代币是 row:<行号>。 */
+  asset: string;
+  side: Side;
+  firstTs: number;
+  lastTs: number;
+  usd: number;
+  shares: number;
+  /** 落在这张里的提醒行（按行号升序）。 */
+  rowIds: number[];
+  /** 这些提醒行里最大的一笔（份额 × 成交价）；没有算得出的是 0。 */
+  maxRowUsd: number;
+}
+
+/**
+ * 入库时间不早于 from 的大额、聪明钱提醒，按合单层的规则折成合单（引擎记的按合单、归不到的现切、
+ * 首尾相接的并进引擎的合单），不按结算和窗口筛。wallet 给了只读这个钱包的。只读。
+ */
+export function readWalletFoldedOrders(
+  db: DB,
+  wallet: string | null,
+  from: number,
+): WalletFoldedOrder[] {
+  const rule = orderRuleOf(db);
+  const rows = readRows(
+    db,
+    from,
+    ["large", "smart"],
+    wallet == null ? null : wallet.toLowerCase(),
+  );
+  const rowUsd = new Map<number, number>();
+  for (const r of rows) {
+    if (r.size != null && r.price != null) rowUsd.set(r.id, r.size * r.price);
+  }
+  const { building } = foldOrders(db, rows, from, rule);
+  const out: WalletFoldedOrder[] = [];
+  for (const b of building.values()) {
+    let maxRowUsd = 0;
+    for (const id of b.rowIds)
+      maxRowUsd = Math.max(maxRowUsd, rowUsd.get(id) ?? 0);
+    out.push({
+      key: b.key,
+      source: b.source,
+      orderId: b.key.startsWith("order:") ? Number(b.key.slice(6)) : null,
+      wallet: b.wallet,
+      asset: b.asset,
+      side: b.side,
+      firstTs: b.firstTs,
+      lastTs: b.lastTs,
+      usd: b.usd,
+      shares: b.shares,
+      rowIds: [...b.rowIds].sort((x, y) => x - y),
+      maxRowUsd,
+    });
+  }
   return out;
 }
 
