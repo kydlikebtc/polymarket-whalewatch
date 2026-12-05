@@ -16,6 +16,7 @@
     "openapi": "tsx scripts/gen-openapi.ts",
     "canary": "tsx scripts/upstream-canary.ts",
     "order-hash-calibrate": "tsx scripts/order-hash-calibrate.ts",
+    "gate-readings": "tsx scripts/gate-readings.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

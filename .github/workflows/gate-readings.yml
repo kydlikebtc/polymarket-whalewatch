@@ -1,0 +1,71 @@
+name: Gate readings
+
+# 每周闸门读数和链上订单哈希校准（拆单聚合收尾之后）。从线上站点的管理员接口读闸门 A、闸门 B，
+# 写进运行摘要并给出开不开开关的建议（lib/orders/gateReadings.ts）；再跑一轮链上订单哈希校准
+# （scripts/order-hash-calibrate.ts：取样本、读 Polygon 回执、把计数写回管理页的卡片）。
+# 读链在这里而不是生产服务器上：规格要求生产服务器不读链，runner 连得上 Polygon 的公共节点。
+#
+# 要两个仓库密钥（Settings → Secrets and variables → Actions）：
+#   WHALEWATCH_URL          站点地址，比如 https://example.com（不带结尾的 /）
+#   WHALEWATCH_ADMIN_TOKEN  生产 .env 里的 ADMIN_TOKEN
+# 没配的时候这一轮只在摘要里写一句「没配」，照样是绿的。这里只读闸门、只写校准卡片，不碰任何开关。
+
+on:
+  schedule:
+    # 周一 01:23 UTC = 新加坡 09:23。避开整点。
+    - cron: '23 1 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: read gates and calibrate order hashes
+    runs-on: ubuntu-latest
+    # 校准一轮最多 200 张合单、一千来笔交易的回执，4 路并发，十几分钟内跑完。
+    timeout-minutes: 30
+    env:
+      WW_BASE_URL: ${{ secrets.WHALEWATCH_URL }}
+      ADMIN_TOKEN: ${{ secrets.WHALEWATCH_ADMIN_TOKEN }}
+    steps:
+      - name: Check secrets
+        id: cfg
+        run: |
+          if [ -z "${WW_BASE_URL:-}" ] || [ -z "${ADMIN_TOKEN:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "## 闸门读数：没配" >> "$GITHUB_STEP_SUMMARY"
+            echo "仓库密钥 WHALEWATCH_URL、WHALEWATCH_ADMIN_TOKEN 还没加，这一轮什么都没读。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 版本与 ci.yml 保持一致。
+      - name: Checkout
+        if: steps.cfg.outputs.configured == 'true'
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        if: steps.cfg.outputs.configured == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.cfg.outputs.configured == 'true'
+        run: npm ci
+
+      - name: Read the gates
+        if: steps.cfg.outputs.configured == 'true'
+        run: npm run gate-readings --silent
+
+      # 校准失败（节点不让读、站点暂时连不上）不影响上面的读数。
+      - name: Calibrate order hashes
+        if: steps.cfg.outputs.configured == 'true'
+        continue-on-error: true
+        run: npm run order-hash-calibrate --silent

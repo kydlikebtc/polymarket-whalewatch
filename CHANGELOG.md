@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Weekly gate readings (每周闸门读数)
+
+After the split-order plan: a weekly GitHub workflow (`.github/workflows/gate-readings.yml`, Monday 01:23 UTC, also by
+hand) reads gate A (`/api/admin/order-gaps`) and gate B (`/api/admin/orders/gate-b`) from the live site, writes them to
+the run summary with advice on which switch may be turned on (`lib/orders/gateReadings.ts`, `npm run gate-readings`),
+then runs the order hash calibration so the chain is read on the runner, not the server. Needs two repository secrets,
+`WHALEWATCH_URL` and `WHALEWATCH_ADMIN_TOKEN`; without them the run only says so. Read-only for the gates: it never flips
+a switch. Advice follows the gate rules: order push after gate A criteria 1 and 2, small-only push after 3 as well,
+same-event merge after order push is on, main basis after all three gate B checks.
+
 ### 2026-12-05 — On-chain order hash calibration (链上订单哈希校准)
 
 Item P33 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S35). A research reading on
