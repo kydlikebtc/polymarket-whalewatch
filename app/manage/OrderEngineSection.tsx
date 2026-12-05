@@ -25,6 +25,8 @@ import {
   pushStatsLines,
   smallOnlyConfirmText,
   smallOnlyStateText,
+  eventMergeConfirmText,
+  eventMergeStateText,
   type EngineForm,
   type OrderEnginePayload,
 } from "./orderEngineView";
@@ -79,6 +81,7 @@ export default function OrderEngineSection({ token }: { token: string }) {
   const [flipping, setFlipping] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [smallMsg, setSmallMsg] = useState<string | null>(null);
+  const [mergeMsg, setMergeMsg] = useState<string | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -170,6 +173,39 @@ export default function OrderEngineSection({ token }: { token: string }) {
       );
     } catch (e) {
       setPushMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFlipping(false);
+    }
+  };
+
+  // 只提交 eventMerge 这一项（S30）；和别的推送按钮共用「提交中」的状态。
+  const flipEventMerge = async () => {
+    if (!data) return;
+    const to = !data.config.eventMerge;
+    if (!window.confirm(eventMergeConfirmText(to))) return;
+    setFlipping(true);
+    setMergeMsg(null);
+    try {
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ eventMerge: to }),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setMergeMsg(`没改成：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setMergeMsg(
+        to
+          ? "已打开，下一轮（4 秒内）起同一事件相邻盘口的首发合成一条"
+          : "已关掉，下一轮（4 秒内）起每张首发各发一条",
+      );
+    } catch (e) {
+      setMergeMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setFlipping(false);
     }
@@ -369,6 +405,33 @@ export default function OrderEngineSection({ token }: { token: string }) {
                 每笔都低于门槛、合计过了门槛的合单推不推，默认关；打开后按合单推送发出，标题行用
                 🧩，要合单推送也开着才生效。战绩单独记在「合单校准」的全小单战绩卡片里。翻动前会弹出确认框，写明闸门
                 A 第 3 条当前的读数
+              </div>
+              <div
+                className="ds-label"
+                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
+              >
+                同事件合并
+              </div>
+              <div className="filter-row">
+                <span>{eventMergeStateText(s)}</span>
+                <button
+                  className="ds-btn"
+                  disabled={flipping}
+                  onClick={flipEventMerge}
+                >
+                  {flipping
+                    ? "提交中…"
+                    : ready.config.eventMerge
+                      ? "关掉同事件合并"
+                      : "打开同事件合并"}
+                </button>
+                {mergeMsg && <span className="ds-hint">{mergeMsg}</span>}
+              </div>
+              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
+                同一钱包 10
+                秒内在同一事件（不是多结果互斥的事件）里买入的几张首发，Telegram
+                上合成一条，每个盘口一行，最多 3
+                张；默认关，要合单推送也开着才生效。翻动前会弹出确认框
               </div>
             </div>
 

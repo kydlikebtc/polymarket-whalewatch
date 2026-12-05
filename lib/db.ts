@@ -1232,6 +1232,10 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_order_rereads_at ON order_rereads(at);
     CREATE TABLE IF NOT EXISTS order_outcomes (order_id INTEGER PRIMARY KEY, resolved INTEGER NOT NULL DEFAULT 0, resolution_price REAL, won INTEGER, checked_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_order_outcomes_pending ON order_outcomes(checked_at) WHERE resolved = 0;
+    -- 同事件合并（2026-12-05，拆单聚合 S30，P28，lib/orders/eventMerge.ts）：一行是并进别的链那条消息的
+    -- 一条链（root_id），leader_root_id 是消息原本属于的那条链。只在开关开着、首发真的合进去时写。
+    CREATE TABLE IF NOT EXISTS order_event_merges (root_id INTEGER PRIMARY KEY, leader_root_id INTEGER NOT NULL, merged_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_order_event_merges_leader ON order_event_merges(leader_root_id);
   `);
   // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
   // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。

@@ -5601,6 +5601,21 @@ body:has(.ds-main--wide) {
   white-space: nowrap;
   color: var(--ww-text-muted);
 }
+/* 按订单:同事件分组(拆单聚合 S30),组里第一张以外的几张往里缩一档,左边一条灰线。 */
+.feed-row--merged {
+  margin-left: var(--s-4);
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--ww-border);
+}
+.scan-row--merged > td:nth-child(2) {
+  padding-left: var(--s-5);
+}
+.merge-mark {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--ww-text-muted);
+  white-space: nowrap;
+}
 /* 按订单:合单的相对大小(拆单聚合 S29)一行小字,「钱包 3.2× · 市场 0.4%」。 */
 .feed-row__rel {
   grid-column: 1 / -1;

@@ -1745,6 +1745,17 @@ process for 10 minutes, at most 2,000 wallets. Order-book depth is left out on p
 book read. The three readers attach it only behind `relative=1` (`/api/scan` and `/api/whale-feed` by order,
 `/api/wallet/{address}`), so responses without it stay byte-identical; a failed read drops the field, not the response.
 
+`orders/eventMerge.ts` (2026-12-05, P28 of the split-order plan, S30) merges one wallet's openings in one event into one
+Telegram order push. Off by default (`eventMerge` in the order-engine config). Two orders join when they share the wallet
+and a non-empty `event_slug`, both buy, their first fills are at most 10 seconds apart and neither market is `neg_risk` in
+`market_latest` (missing counts as no); at most 3 per event, openings only. In `orders/delivery.ts` a joining opening is
+claimed and budgeted like any other, then `mergeOpening` edits the leader's message instead of sending: the joined chain
+gets copies of the leader's `order_messages` rows (same chat and message id), so replies, finals and live edits keep
+working per chain, and every edit of a merged message re-renders the whole group (`formatOrderMerged`) and stamps all the
+group's rows. `order_event_merges` records each joined chain and its leader. A failed edit undoes the merge and the
+opening goes out alone. Discord, delayed outlets, X and personal notices never merge. Pages group the same way for display
+only: `pageMergeKeys` behind `merge=1` on `/api/scan` and `/api/whale-feed` by order, whatever the switch.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per

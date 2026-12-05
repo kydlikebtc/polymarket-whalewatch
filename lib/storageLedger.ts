@@ -209,6 +209,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "大额成交告警（每天一次）",
   },
   {
+    table: "order_event_merges",
+    column: "merged_at",
+    unit: "sec",
+    keepDays: ORDER_MESSAGES_KEEP_DAYS,
+    archive: false,
+    what: "同事件合并：哪条链的首发并进了哪条消息",
+    prunedBy: "大额成交告警（每天一次）",
+  },
+  {
     table: "order_rereads",
     column: "at",
     unit: "sec",

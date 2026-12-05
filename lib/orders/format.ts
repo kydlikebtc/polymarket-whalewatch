@@ -494,3 +494,47 @@ export function formatOrderFold(
   const top = folded.reduce((a, b) => (b.usd > a.usd ? b : a));
   return `📦 本轮另有 ${folded.length} 张合单 ≥${usd(minUsd)}，最大 ${usd(top.usd)}（${esc(clip(top.title, ORDER_TITLE_MAX))}），明细已全部入库`;
 }
+
+/**
+ * 同事件合并（S30，P28）的根消息：同一钱包几秒内在同一事件里买入的几张首发合成一条。标题写钱包和事件，
+ * 下面每个盘口一行（结果、市场、金额、均价、状态）；合计只写金额，不写合计的均价（不同盘口的价格不能
+ * 加权）。资质段取第一条链的（同一个钱包）；没有价格段和市场语境（几个市场各不相同），链接取第一条链的
+ * 首笔。legs 按合进来的先后，第一条是消息原本属于的那条链。
+ */
+export function formatOrderMerged(
+  legs: readonly OrderChainView[],
+  x: OrderMessageExtras,
+  eventTitle: string | null,
+): string {
+  const lead = legs[0];
+  const total = legs.reduce((s, v) => s + v.usd, 0);
+  const tag = formatSmartTag(x.smart, x.walletRecord);
+  const icon = total >= WHALE_TIER_USD ? "🐳" : "💰";
+  const open = legs.some((v) => v.open);
+  const head = [
+    `${icon} ${tag ? "🏆 " : ""}🟢同事件买入 <b>${usd(total)}</b> · ${legs.length} 个盘口 · ${open ? "进行中" : "已收单"}`,
+    `<b>${esc(clip(eventTitle || lead.title, ORDER_TITLE_MAX))}</b>`,
+  ];
+  const lines = legs.map((v) => {
+    const avg =
+      v.fills === 1
+        ? ` @ ${cents(v.first.price)}`
+        : v.shares > 0
+          ? ` 均价 ${cents(v.usd / v.shares)}`
+          : "";
+    const state = isSingleFill(v)
+      ? ""
+      : ` · ${v.fills} 笔${v.open ? " · 进行中" : ""}`;
+    return `• ${esc(v.outcome)} · ${esc(clip(v.title, ORDER_TITLE_MAX))} · <b>${usd(v.usd)}</b>${avg}${state}`;
+  });
+  const blocks = [head.join("\n"), lines.join("\n")];
+  const cred: string[] = [];
+  if (tag) cred.push(tag);
+  if (x.recordLine) cred.push(x.recordLine);
+  const newWallet = formatNewWalletLine(x.walletAgeDays);
+  if (newWallet) cred.push(newWallet);
+  cred.push(...walletQualityLines(x.walletRecord, x.smart != null));
+  if (cred.length > 0) blocks.push(cred.join("\n"));
+  blocks.push(linksLine(firstFillTrade(lead), x.publicUrl));
+  return blocks.join("\n\n");
+}

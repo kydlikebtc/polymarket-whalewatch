@@ -38,6 +38,34 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — Same-event merging (同事件合并)
+
+Item P28 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S30). When one wallet buys
+two or three neighbouring markets of one event within seconds (two spread lines of one match, or a spread and a total),
+the Telegram order push can now send them as one message. Off by default: with the switch off, pushes, Discord, X and
+personal notices are byte-identical to before.
+
+- **Rule (`lib/orders/eventMerge.ts`).** Orders join when all hold: same wallet, same non-empty `event_slug`, both buys,
+  first fills at most 10 seconds apart, neither market `neg_risk` in the market snapshot (a market missing from the
+  snapshot does not join), at most 3 per event. Only openings join; a flip's opening does not. Multi-outcome events
+  are left out because buying 「A wins」 and 「B wins」 are opposite bets.
+- **Push.** With the switch on, the second and third openings are not sent on their own: the first message is edited
+  into the merged copy (title: wallet and event, then one line per market, the total in dollars only). Each chain
+  keeps its own adds, exits and finals; their replies go under the merged message, and later edits re-render the
+  whole group. A failed edit sends nothing and leaves the opening to go out alone. Scope is the Telegram order push
+  only: Discord, delayed outlets, X and personal notices stay one card per order. New table `order_event_merges`
+  (one row per joined chain, kept 30 days like `order_messages`).
+- **Switch.** `eventMerge` in the order-engine config, flipped on `/manage` 「同事件合并」 with a confirmation, or
+  through `POST /api/admin/order-engine`. It only takes effect while the engine and the order push are on.
+- **Pages.** A new `merge=1` parameter on `/api/scan` and `/api/whale-feed` (by order only) adds `group` (the key of the
+  group's first order) to orders that would merge; `/trades` and the home whale stream by order send it and indent the
+  group (「↳ 同事件」 on `/trades`, a grey line in the stream), whatever the switch. Without it, with another value, or by fill, responses are byte-identical.
+- Tests: case D merged with the switch on and two messages with it off (byte-identical to no flag), 11 seconds apart,
+  `neg_risk`, a missing snapshot, the fourth order sent alone, the second chain's add replying under the merged
+  message, the final edit, the pure rules, the config, and both endpoints with and without the parameter. A
+  fake-Telegram engine run with the switch off and on (`run-p28-live.sh` in the build kit).
+- Rollback: older code ignores `eventMerge` and the table; merged messages stay as they are.
+
 ### 2026-12-05 — Relative order size (相对大小)
 
 Item P27 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S29). Each order now shows

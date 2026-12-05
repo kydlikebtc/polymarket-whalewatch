@@ -8,6 +8,11 @@ import {
   relativeSizes,
   type RelativeSize,
 } from "../../../lib/orders/relativeSize";
+import {
+  MERGE_PARAM,
+  mergeOn,
+  pageMergeKeys,
+} from "../../../lib/orders/eventMerge";
 import { FEED_VIEW_PARAM, parseViewParam } from "../../../lib/feedViewRules";
 import type { GamePhaseFact } from "../../../lib/gamePhase";
 import { readGamePhases } from "../../../lib/gamePhaseRead";
@@ -60,6 +65,9 @@ type ScanOrder = {
   more: number;
   // 带 relative=1 时才有(拆单聚合 S29):相对钱包、相对市场两个倍数。读不动库时没有。
   relative?: RelativeSize;
+  // 带 merge=1 时才有(拆单聚合 S30):同一钱包 10 秒内在同一事件里买入、能合的几张合单共用的组键
+  // (组里首笔最早那一张的 key);自己一组的没有这一项。只是页面上缩进成一组。
+  group?: string;
 };
 
 type ScanStats = {
@@ -218,6 +226,31 @@ function attachRelative(
   });
 }
 
+/** 同事件分组(S30):只是页面上缩进,读不动库就不分。 */
+function attachGroups(db: ReturnType<typeof openDb>, rows: ScanTrade[]): void {
+  try {
+    const keys = pageMergeKeys(
+      db,
+      rows.map((r) => ({
+        key: r.order?.key ?? "",
+        wallet: r.wallet,
+        eventSlug: r.eventSlug,
+        side: r.side,
+        firstTs: r.order?.firstTs ?? r.ts,
+        conditionId: r.conditionId,
+      })),
+    );
+    rows.forEach((r, i) => {
+      if (r.order && keys[i] != null) r.order.group = keys[i]!;
+    });
+  } catch (error) {
+    console.error(
+      "[/api/scan] merge groups failed:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 function computeStats(trades: ScanTrade[]): ScanStats {
   let totalUsd = 0;
   let buyUsd = 0;
@@ -244,6 +277,7 @@ export async function GET(req: Request) {
   }
   const byOrder = view === "order";
   const relative = byOrder && relativeOn(url.searchParams.get(RELATIVE_PARAM));
+  const merge = byOrder && mergeOn(url.searchParams.get(MERGE_PARAM));
   // 按订单时响应里多一个 view,失败、限流的也带上:页面据此认出是哪一个视图的结果。
   const viewMark = byOrder ? { view: "order" as const } : {};
 
@@ -306,6 +340,7 @@ export async function GET(req: Request) {
         );
         filtered = orders.map((o, i) => toScanOrder(o, categories, phases[i]));
         if (relative) attachRelative(db, orders, filtered);
+        if (merge) attachGroups(db, filtered);
         orderMeta = { view: "order", floorUsd: baseFloor, orderRule: rule };
       } else {
         const kept = base.trades.filter(
