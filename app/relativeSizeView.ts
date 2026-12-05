@@ -23,6 +23,8 @@ export function fmtShare(f: number): string {
 export interface RelativeCell {
   /** 「钱包 3.2×」或「钱包 —」。 */
   wallet: string;
+  /** 「—」时写在格子里的原因（触屏上看不到悬停提示）；有倍数是 null。 */
+  walletNote: string | null;
   /** 到 10 倍加粗。 */
   bold: boolean;
   /** 「市场 0.4%」或「市场 —」。 */
@@ -61,6 +63,13 @@ export function relativeCell(r: RelativeSize, t: TFn): RelativeCell {
           });
   return {
     wallet,
+    walletNote:
+      r.wallet == null
+        ? t("近 {d} 天合单不到 {n} 张", {
+            d: RELATIVE_RULES.windowDays,
+            n: RELATIVE_RULES.minOrders,
+          })
+        : null,
     bold: r.wallet != null && r.wallet >= RELATIVE_RULES.boldX,
     market,
     title: `${walletWhy}\n${marketWhy}`,

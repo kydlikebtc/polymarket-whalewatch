@@ -293,7 +293,9 @@ function FeedRelative({ r, t }: { r: RelativeSize; t: TFn }) {
   const c = relativeCell(r, t);
   return (
     <div className="feed-row__rel" title={c.title}>
-      {c.bold ? <strong>{c.wallet}</strong> : c.wallet} · {c.market}
+      {c.bold ? <strong>{c.wallet}</strong> : c.wallet}
+      {c.walletNote ? t("（{note}）", { note: c.walletNote }) : null} ·{" "}
+      {c.market}
     </div>
   );
 }

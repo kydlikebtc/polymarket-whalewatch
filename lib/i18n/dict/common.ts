@@ -176,6 +176,8 @@ export const DICT_COMMON: Record<string, string> = {
   // 合单的相对大小（拆单聚合 S29，P27）
   相对大小: "Relative size",
   "钱包 —": "Wallet —",
+  "近 {d} 天合单不到 {n} 张": "Under {n} orders in {d} days",
+  "（{note}）": " ({note})",
   "钱包 {x}": "Wallet {x}",
   "市场 —": "Market —",
   "市场 {p}": "Market {p}",

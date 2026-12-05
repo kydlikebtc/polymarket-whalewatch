@@ -28,6 +28,7 @@ describe("相对大小那一格", () => {
     );
     expect(c).toMatchObject({
       wallet: "钱包 12×",
+      walletNote: null,
       bold: true,
       market: "市场 4.3%",
     });
@@ -47,6 +48,7 @@ describe("相对大小那一格", () => {
     );
     expect(stale).toMatchObject({
       wallet: "钱包 —",
+      walletNote: "近 90 天合单不到 5 张",
       bold: false,
       market: "市场 —",
     });

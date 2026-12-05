@@ -24,6 +24,7 @@ export function RelativeSizeCell({
       <span className="num">
         {c.bold ? <strong>{c.wallet}</strong> : c.wallet}
       </span>
+      {c.walletNote ? <span className="cell-sub">{c.walletNote}</span> : null}
       <span className="cell-sub num">{c.market}</span>
     </span>
   );
