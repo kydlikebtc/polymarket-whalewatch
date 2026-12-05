@@ -370,6 +370,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 被动建仓（`position_builds`，`/api/wallet/[address]/passive-builds`，`/api/admin/orders/passive-builds`，`lib/passiveBuilds.ts`）：拆单聚合计划的第二十七步。聪明钱池里的钱包，两次持仓快照之间成本涨了 $1 万以上、成交流里看得到的吃单不到一半的，记一次；钱包页列近 90 天的，管理页「合单校准」写近 7 天的次数。最多晚 3 小时，只是展示。
 - [x] 试单雷达（`probe_fills`，`/api/admin/orders/probes`，`lib/orders/probes.ts`）：拆单聚合计划的第二十八步。聪明钱池里的钱包在近 30 天没碰过的市场首发合单时，点名补读往前多读 5 分钟，首笔之前低于 $2,000 的吃单记成试单；管理页「合单校准」写有多少、提前多久。研究读数，只在管理页。
 - [x] 多钱包同步（`wallet_sync_pairs`，`/api/admin/orders/wallet-sync`，`lib/orders/walletSync.ts`）：拆单聚合计划的第二十九步。共识窗口里两个钱包在同一代币、同一方向相隔 2 秒以内、金额差 10% 以内的两笔记一次同步；管理页「合单校准」列近 7 天同步 ≥ 3 次、涉及 ≥ 2 个市场的钱包对。研究读数，不下结论。
+- [x] 链上订单哈希校准（`order_hash_calibration`，`/api/admin/orders/hash-calibration`，`lib/orders/hashCalibration.ts`，`scripts/order-hash-calibrate.ts`）：拆单聚合计划的第三十步。研究脚本在运行器或自己的电脑上读 Polygon 回执，用成交事件里的订单哈希核对合单引擎「同一张订单」的判定，按一致、拆开、合并、认不出计数后写回；管理页「合单校准」列最近 10 次。
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---

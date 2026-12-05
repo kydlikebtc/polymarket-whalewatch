@@ -1790,6 +1790,14 @@ fill, so overlapping windows and two engines on one database never count twice. 
 per pair and market for 30 days; `/api/admin/orders/wallet-sync` lists pairs with ≥ 3 syncs across ≥ 2 markets in the
 last 7 days and never says two wallets are one person.
 
+`orderHash.ts` and `orders/hashCalibration.ts` (2026-12-05, P33 of the split-order plan, S35) check the order engine
+against on-chain order hashes. The exchange's fill event carries the order hash, maker and taker as indexed topics; for a
+wallet's taker fill its own order is the event that names it as maker. Reading the chain is not done on the server: the
+research script `scripts/order-hash-calibrate.ts` pulls a sample from `/api/admin/orders/hash-calibration?sample=1`
+(≤ 200 closed orders from the last 7 days with their taker fills), reads receipts from public Polygon nodes, counts orders
+that are consistent, split across orders of the same wallet and token, merged from several order hashes, or unknown, and
+posts the counts back into `order_hash_calibration` (one row per run, 90 days) for a `/manage` card.
+
 `marketBook.ts` (2026-11-14, charting item V11) is the market card's section 10, order book depth
 (`/api/market/[conditionId]/book?outcome=i`, page-only, not in the contract). Like section 03 it reads upstream only
 when the visitor clicks: one CLOB `/book` for that outcome's token (looked up in `market_meta`), cached 15 seconds per
