@@ -1254,6 +1254,11 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS wallet_sync_pairs (day TEXT NOT NULL, wallet_a TEXT NOT NULL, wallet_b TEXT NOT NULL, condition_id TEXT NOT NULL, syncs INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, wallet_a, wallet_b, condition_id));
   `);
+  // 链上订单哈希校准(2026-12-05,拆单聚合 S35,P33,lib/orders/hashCalibration.ts):研究脚本在运行器或
+  // 自己的电脑上读 Polygon 回执,按订单哈希核对合单的分组,结果经管理员接口写回来。一次一行,留 90 天。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS order_hash_calibration (run_at INTEGER PRIMARY KEY, since INTEGER NOT NULL, orders INTEGER NOT NULL, consistent INTEGER NOT NULL, split INTEGER NOT NULL, merged INTEGER NOT NULL, unknown INTEGER NOT NULL, txs INTEGER NOT NULL, tx_errors INTEGER NOT NULL);
+  `);
   // 合单的对手盘(2026-12-05,拆单聚合 S28,P26,lib/orders/counterparty.ts):页面上点开一张合单时
   // 按市场读一次成交(连挂单方),同一笔交易里被它吃掉的挂单方按钱包合计。
   // - order_counterparty_reads:这张合单读过了。status 是 ok,或者 out_of_reach(上游往回翻不到它的

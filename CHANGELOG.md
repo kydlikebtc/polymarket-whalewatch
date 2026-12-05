@@ -38,6 +38,33 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-05 — On-chain order hash calibration (链上订单哈希校准)
+
+Item P33 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S35). A research reading on
+`/manage` only.
+
+- **Probe first (`lib/orderHash.ts`, canary probe `chain-order-hash`, PR-only opt-in `CANARY_ORDER_HASH_PASS`).** On a
+  GitHub runner, four known large fills were read back with `eth_getTransactionReceipt` from the public Polygon nodes.
+  The exchange's fill event has four indexed topics (signature, order hash, maker, taker); ERC-1155 `TransferSingle` has
+  the same shape and is told apart by its second topic being an address. Result: 4/4 receipts read, one fill-event
+  signature left (`0xd543adfd…`, 40 events, emitted by `0xe1111800…` and `0xe3333700…`), and in 4/4 the wallet's own
+  order hash sits in the maker slot while the resting orders it took name it in the taker slot. The probe held, so the
+  calibration was built.
+- **Calibration (`lib/orders/hashCalibration.ts`, `scripts/order-hash-calibrate.ts`).** The research script runs on a
+  runner or a laptop, never on the production server: it takes a sample from `GET
+  /api/admin/orders/hash-calibration?sample=1` (closed orders from the last 7 days, newest first, at most 200, with their
+  taker fills and transaction hashes), reads each receipt, groups fills by the wallet's own order hash and posts the
+  counts back. An order is consistent when all its fills carry one hash and no other order of the same wallet and token
+  carries it; split when its hash shows up on another such order; merged when it carries two or more hashes; unknown when
+  a receipt is missing or names no order of the wallet. One order can be both split and merged.
+- **`/manage`.** 「合单校准」 gains a 「链上订单哈希校准」 card listing the last 10 runs (`order_hash_calibration`, one row per
+  run, kept 90 days), shares out of the orders that could be read. Orders outside the sample are not seen, so split is a
+  lower bound.
+- Tests: the three cases on a fixture (consistent, split, merged) plus an unreadable receipt, a receipt with only the
+  orders it took, an order both split and merged, the sample query (7 days, closed only, taker fills with a hash,
+  lowercase), the admin route (token, sample, POST checks) and the card copy.
+- Rollback: older code ignores the table; the script and route go away with it.
+
 ### 2026-12-05 — Wallet sync (多钱包同步)
 
 Item P32 of the split-order plan (`docs/plans/2026-12-05-split-order-aggregation-phase4.md`, S34). A research reading on
