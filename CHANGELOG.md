@@ -38,6 +38,45 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-04 — Following at the best ask the message saw (看到消息时跟单)
+
+Item P24 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S26), the last of its
+phase 3. Each opening an order push sends has read the order book once since P11 and kept the reading as a `post` row
+in `order_quotes`; this report buys at that best ask and holds to settlement. It is a new reading on `/record` and a
+download under `/manage`; nothing published before changes, and order pushes are still off in production, so the panel
+says so until they are switched on.
+
+- **Report (`lib/orders/followLive.ts`).** The sample is one `post` row per chain, buy chains only. A row whose read
+  came back `ok` with a best ask enters the hit rate; a timeout, an error, an expired queue or an empty ask side counts
+  only toward read coverage, and a row still queued for its background read counts toward neither. The settlement is
+  the alert outcome of the root order's anchored fills (`order_fills` → `alerts` → `alert_outcomes`); after the root's
+  fills are pruned at 90 days, the large and smart alerts of the root's wallet, token and side between its first and
+  last fill are read instead; a small-only root reads `order_outcomes`; anything else is unsettled. Four readings, with
+  the 可跟性 card's rules (`settleWon`, return per dollar = settlement ÷ entry − 1, no hit rate or return under 30
+  decided rows, intervals clustered by market): at the best ask; the same rows at the chain's average price recorded
+  with the reading, and the difference, the cost of following; four groups by the retention recorded with the reading
+  (90% and up, 70 to 90, 50 to 70, under 50); and read coverage, read openings over all openings. The window is every
+  `post` row; the first and last are named. The 可跟性 card's `sideReading` and its entry type are exported for this,
+  unchanged.
+- **`/record` panel 「看到消息时跟单」**, after the three-layer panel and before the settlement radar: the three price
+  rows (best ask, the whale's average, the cost of following), the four retention groups, read coverage with the
+  reasons a read failed, and a note that it is bought at the best ask when the message went out, before fees and
+  slippage, and counts only openings since order pushes were switched on. With no opening yet it says 「合单推送打开之后
+  才有读数」. Its own page endpoint `GET /api/record/follow` (the summary only, no rows; cached 60 seconds, zero
+  upstream, not in the contract), answering 200 on an empty database.
+- **`/manage` → 阈值重推 → 合单校准**: a 「↓ 下载看到消息时跟单 JSON」 button beside the 可跟性 card's download, from
+  `GET /api/admin/orders/follow-live` (admin only, zero upstream; the full report with every opening, why it was or was
+  not read, its group, its settlement and where that came from, and the declarations).
+- **Guide and docs.** The record sections of `/guide` and `/docs` say what the panel reads and what it leaves out (zh
+  and en).
+- Tests: the five acceptance items (each of the four readings, coverage kept out of the hit-rate denominator, 「样本不足」
+  under 30 decided rows in any group, the panel's basis note, and the empty database answering 200 with
+  「合单推送打开之后才有读数」), the settlement lookups (anchor alert, small-only root, pruned fills, unsettled, sell
+  chains and non-`post` rows left out, one row per chain), the query plans, both endpoints and the panel's texts in zh
+  and en.
+- Rollback: nothing to undo. No table, column or `config` key was added; older code simply has no panel, endpoint or
+  button.
+
 ### 2026-12-04 — The whale tier by order as a shadow tier, discovery and style side by side (巨鲸合单影子档、发现通道和风格并列读数)
 
 Item P23 of the split-order plan (`docs/plans/2026-12-04-split-order-aggregation-phase3.md`, S25). Three readings by

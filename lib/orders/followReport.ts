@@ -223,8 +223,11 @@ export interface FollowReport {
   declarations: string[];
 }
 
-/** 一档里的一行：买入价、鲸鱼价、结算价（没结算是 null）、市场。 */
-interface Entry {
+/**
+ * 一档里的一行：买入价、鲸鱼价、结算价（没结算是 null）、市场。看到消息时跟单的报告
+ * （./followLive.ts，S26）也按这个形状算。
+ */
+export interface FollowEntry {
   conditionId: string;
   entry: number;
   whale: number;
@@ -243,10 +246,13 @@ const median = (xs: number[]): number | null => {
   return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-/** 按 pick 取的价格买入：命中率（样本不足时不给）和每 1 美元的平均回报。 */
-function sideReading(
-  entries: readonly Entry[],
-  pick: (e: Entry) => number,
+/**
+ * 按 pick 取的价格买入：命中率（样本不足时不给）和每 1 美元的平均回报。看到消息时跟单的报告
+ * （./followLive.ts）也用它。
+ */
+export function sideReading(
+  entries: readonly FollowEntry[],
+  pick: (e: FollowEntry) => number,
   minSample: number,
 ): FollowSide {
   const hit = tallyHitRate(
@@ -277,7 +283,7 @@ export function followTier(
   rows: readonly FollowRow[],
   rules: FollowRules = DEFAULT_FOLLOW_RULES,
 ): FollowTierReading {
-  const entries: Entry[] = [];
+  const entries: FollowEntry[] = [];
   let afterClose = 0;
   for (const r of rows) {
     if (!(r.price > 0 && r.price < 1)) continue;
@@ -306,7 +312,7 @@ export function followTier(
       medianRetention: null,
     };
   }
-  const groups = new Map<RetentionKey, Entry[]>(
+  const groups = new Map<RetentionKey, FollowEntry[]>(
     RETENTION_GROUPS.map((g) => [g.key, []]),
   );
   const ratios: number[] = [];

@@ -1193,6 +1193,10 @@ export const DICT_DOCS: Record<string, string> = {
     "“Large alert record · three layers side by side” below the strategy cards: this site's large-trade and smart-money alerts over the last 30 days, scored once for each of three sample units (per fill, per order, per market). It is the record of the alerts, not of the strategy signals above.",
   "三层并排里逐笔那一行就是推送里用的数，合单、市场两层只在这里看；拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
     "In the three layers side by side, the per-fill row is the number pushes use, and the order and market layers are shown here only; an entry split into several fills counts several times per fill and once per order.",
+  "三层并排下面的「看到消息时跟单」：合单推送每条首发读到的卖一价加上结算结果，算读者看到消息时按卖一价买入的命中率和回报，并排给出按鲸鱼均价的读数、两者之差、按回报保留率分的四组和读数覆盖率。":
+    "Below the three layers, “Following when the message arrives”: the best ask each opening of an order push read, plus the settlement, gives the hit rate and return of a reader buying at the best ask on seeing the message, side by side with the readings at the whale's average price, the difference, four groups by return retention and read coverage.",
+  "看到消息时跟单不算手续费和滑点：卖一价只是盘口第一档，跟大额要吃到更贵的档。合单推送打开之前这一块只写「合单推送打开之后才有读数」。":
+    "Following when the message arrives leaves out fees and slippage: the best ask is only the top of the book, and following with size eats into dearer levels. Until order pushes are switched on the panel only says “Readings start once order pushes are switched on.”",
   // 大单资金流按单笔、按合单(拆单聚合 S24,P22)
   "指标条上面切「按单笔」或「按合单」：按合单时前两格和走势图的大单那一层换成按合单的读数，聪明钱、新钱包、品类表和市场表不变。":
     "Switch “By fill” or “By order” above the figures strip: by order, the first two cards and the chart's large-trade layer use by-order figures; smart money, fresh wallets, the category table and the market table stay the same.",

@@ -12,6 +12,7 @@ import {
   Tag,
 } from "../ui";
 import AlertLayersPanel from "./AlertLayersPanel";
+import FollowLivePanel from "./FollowLivePanel";
 import { RecordCurve } from "./RecordCurve";
 import SettlementRadarCard from "./SettlementRadar";
 import VerifyBlock from "./VerifyBlock";
@@ -415,6 +416,10 @@ export default function RecordPage() {
       {/* 大额提醒战绩 · 三层并排(拆单聚合 S23):提醒的战绩,不是策略信号;不管上面「尚无公开发布的
           信号」的空态,有提醒就显示。自己单独取数,失败只影响这一块。 */}
       {(feed != null || error != null) && <AlertLayersPanel />}
+
+      {/* 看到消息时跟单(拆单聚合 S26):按合单推送首发时读到的卖一价买入的命中率和回报。也不管上面的
+          空态,合单推送没开过时只写一句话。自己单独取数,失败只影响这一块。 */}
+      {(feed != null || error != null) && <FollowLivePanel />}
 
       {/* 结算雷达 —— 战绩只算已结算的,这张卡交代还没结算的那些走到了哪一步。
           自己单独取数(要打上游),失败只影响这一张卡。 */}

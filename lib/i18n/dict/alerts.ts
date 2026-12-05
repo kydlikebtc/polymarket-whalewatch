@@ -212,4 +212,61 @@ export const DICT_ALERTS: Record<string, string> = {
     "The per-fill row is the number pushes use; the order and market layers are shown side by side here only and do not go into pushes.",
   "同一批提醒按三种样本单位各打一次分：逐笔一笔一个，合单一张一个（按合单的均价判），市场是一个钱包在一个市场上一个（取最早那张合单）。拆成几笔的出手在逐笔里算几次，在合单里只算一次。":
     "The same alerts are scored once for each of three sample units: per fill counts each fill, per order counts each order (judged at its average price), per market counts each wallet on each market once (its earliest order). An entry split into several fills counts several times per fill and once per order.",
+  // /record「看到消息时跟单」（拆单聚合 S26，P24）
+  看到消息时跟单: "Following when the message arrives",
+  "按消息发出时的卖一价 · 不算手续费和滑点":
+    "At the best ask when the message went out · before fees and slippage",
+  "合单推送每条首发都读一次盘口，记下卖一价，就是读者看到消息时去买要付的价。按这个价买入、拿到结算，算命中率和每 1 美元的回报。":
+    "Each opening message of an order push reads the order book once and records the best ask, the price a reader pays to buy on seeing the message. Buying at that price and holding to settlement gives the hit rate and the return per $1.",
+  "同一批首发按鲸鱼的均价（消息里写的均价）再算一遍，两者之差就是跟单成本。":
+    "The same openings are scored again at the whale's average price (the one the message shows); the difference is the cost of following.",
+  "不算手续费和滑点：卖一价只是盘口第一档，跟大额要吃到更贵的档。":
+    "Fees and slippage are left out: the best ask is only the top of the book, and following with size eats into dearer levels.",
+  "一条链只算首发一次，只算买入链；读不到卖一价的首发不进命中率，只算进读数覆盖率。":
+    "Each chain counts once, at its opening, and only buy chains count; an opening whose best ask could not be read stays out of the hit rate and only counts toward read coverage.",
+  "看到消息时跟单这次没读到，刷新页面再试。":
+    "Following at the message could not be loaded this time; refresh the page to try again.",
+  "合单推送打开之后才有读数。":
+    "Readings start once order pushes are switched on.",
+  买入价: "Entry price",
+  首发数: "Openings",
+  命中率: "Hit rate",
+  "每 $1 回报": "Return per $1",
+  消息发出时的卖一价: "Best ask when the message went out",
+  读者看到消息时能买到的最好的价:
+    "The best price a reader could buy at on seeing the message",
+  鲸鱼均价: "Whale's average price",
+  "同一批首发，按消息里写的均价":
+    "Same openings, at the average price in the message",
+  跟单成本: "Cost of following",
+  卖一价减鲸鱼均价: "Best ask minus the whale's average price",
+  "按回报保留率分组（按卖一价买入）":
+    "By return retention (bought at the best ask)",
+  "不低于 90%": "90% or more",
+  "70% 到 90%": "70% to 90%",
+  "50% 到 70%": "50% to 70%",
+  "低于 50%": "Below 50%",
+  "另有 {n} 条首发没有保留率，不进分组。":
+    "Not grouped for lack of a retention reading: {n} more.",
+  读数覆盖率: "Read coverage",
+  "读到卖一价的首发 {read} 条，全部首发 {total} 条":
+    "Openings with a best ask: {read} of {total}",
+  "读不到的：超时 {timeout} · 出错 {error} · 过期 {expired} · 卖一为空 {empty}":
+    "Not read: timed out {timeout} · error {error} · expired {expired} · no asks {empty}",
+  "另有 {n} 条还在读，不算进来": "{n} more still being read, not counted",
+  "读到的里面推送标了「已跑远」的 {n} 条":
+    "Flagged “ran away” in the push, of those read: {n}",
+  "另有 {n} 条首发的均价不对，没算进命中率":
+    "Left out of the hit rate for an unusable average price: {n} more",
+  "首发从 {from} 到 {to}（UTC），一条链一行，只算买入链；分出输赢的不到 {n} 条写「样本不足」，区间按市场数算。":
+    "Openings from {from} to {to} (UTC), one row per chain, buy chains only; fewer than {n} decided reads “small sample”, and intervals are computed over markets.",
+  "按消息发出时的卖一价买入；不算手续费和滑点；只算合单推送打开以后的首发。":
+    "Bought at the best ask when the message went out; before fees and slippage; only openings since order pushes were switched on.",
+  没有差别: "No difference",
+  "{v} 个百分点": "{v} pp",
+  "还在等结算 {n} 条": "{n} awaiting settlement",
+  还没有结算的: "Nothing settled yet",
+  "{n} 条 · {m} 个市场": "{n} · {m} markets",
+  "分出输赢的 {s}": "Decided: {s}",
+  "区间 {lo}–{hi}": "Range {lo}–{hi}",
 };
