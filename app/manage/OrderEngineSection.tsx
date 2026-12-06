@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Segmented } from "../ui";
+import { Segmented, Tag } from "../ui";
 import { Dot, Foldable, SectionHead } from "./bits";
 import { count } from "./orderCalibrationView";
 import {
@@ -72,6 +72,46 @@ function Stack({
         </span>
       ))}
     </span>
+  );
+}
+
+/** 一个推送开关：名字和当前状态、一句现在的效果、按钮、说明。管理页上四个排成格子（2026-12-06）。 */
+function SwitchBox({
+  title,
+  badge,
+  on,
+  state,
+  hint,
+  button,
+  busy,
+  onClick,
+  msg,
+}: {
+  title: string;
+  badge: string;
+  on: boolean;
+  state: string;
+  hint: string;
+  button: string;
+  busy: boolean;
+  onClick: () => void;
+  msg: string | null;
+}) {
+  return (
+    <div className="manage-switch" data-on={on}>
+      <div className="manage-switch__head">
+        <span className="ds-label">{title}</span>
+        <Tag variant={on ? "up" : "default"}>{badge}</Tag>
+      </div>
+      <div className="manage-switch__state">{state}</div>
+      <div className="ds-hint">{hint}</div>
+      <div className="manage-switch__actions">
+        <button className="ds-btn" disabled={busy} onClick={onClick}>
+          {busy ? "提交中…" : button}
+        </button>
+        {msg && <span className="ds-hint">{msg}</span>}
+      </div>
+    </div>
   );
 }
 
@@ -407,108 +447,63 @@ export default function OrderEngineSection({ token }: { token: string }) {
                 borderTop: "1px solid var(--ww-border)",
               }}
             >
-              <div className="ds-label" style={{ marginBottom: "var(--s-1)" }}>
-                合单推送
-              </div>
-              <div className="filter-row">
-                <span>{pushStateText(s)}</span>
-                <button
-                  className="ds-btn"
-                  disabled={flipping}
+              <div className="manage-switch-grid">
+                <SwitchBox
+                  title="合单推送"
+                  badge={ready.config.push === "on" ? "开" : "关"}
+                  on={ready.config.push === "on"}
+                  state={pushStateText(s)}
+                  hint="打开后 Telegram 和 Discord 的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；翻动前会弹出确认框，写明闸门 A 第 1、2 条当前的读数"
+                  button={
+                    ready.config.push === "on" ? "关掉合单推送" : "打开合单推送"
+                  }
+                  busy={flipping}
                   onClick={flipPush}
-                >
-                  {flipping
-                    ? "提交中…"
-                    : ready.config.push === "on"
-                      ? "关掉合单推送"
-                      : "打开合单推送"}
-                </button>
-                {pushMsg && <span className="ds-hint">{pushMsg}</span>}
-              </div>
-              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
-                打开后 Telegram 和 Discord
-                的大额提醒由合单发，先发后改，加码、撤退、反手发成回复；翻动前会弹出确认框，写明闸门
-                A 第 1、2 条当前的读数
-              </div>
-              <div
-                className="ds-label"
-                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
-              >
-                全小单推送
-              </div>
-              <div className="filter-row">
-                <span>{smallOnlyStateText(s)}</span>
-                <button
-                  className="ds-btn"
-                  disabled={flipping}
-                  onClick={flipSmallOnly}
-                >
-                  {flipping
-                    ? "提交中…"
-                    : ready.config.smallOnlyPush
+                  msg={pushMsg}
+                />
+                <SwitchBox
+                  title="全小单推送"
+                  badge={ready.config.smallOnlyPush ? "开" : "关"}
+                  on={ready.config.smallOnlyPush}
+                  state={smallOnlyStateText(s)}
+                  hint="每笔都低于门槛、合计过了门槛的合单推不推，默认关；打开后按合单推送发出，标题行用 🧩，要合单推送也开着才生效。战绩单独记在「合单校准 · 推送效果」的全小单战绩卡片里。翻动前会弹出确认框，写明闸门 A 第 3 条当前的读数"
+                  button={
+                    ready.config.smallOnlyPush
                       ? "关掉全小单推送"
-                      : "打开全小单推送"}
-                </button>
-                {smallMsg && <span className="ds-hint">{smallMsg}</span>}
-              </div>
-              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
-                每笔都低于门槛、合计过了门槛的合单推不推，默认关；打开后按合单推送发出，标题行用
-                🧩，要合单推送也开着才生效。战绩单独记在「合单校准」的全小单战绩卡片里。翻动前会弹出确认框，写明闸门
-                A 第 3 条当前的读数
-              </div>
-              <div
-                className="ds-label"
-                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
-              >
-                同事件合并
-              </div>
-              <div className="filter-row">
-                <span>{eventMergeStateText(s)}</span>
-                <button
-                  className="ds-btn"
-                  disabled={flipping}
-                  onClick={flipEventMerge}
-                >
-                  {flipping
-                    ? "提交中…"
-                    : ready.config.eventMerge
+                      : "打开全小单推送"
+                  }
+                  busy={flipping}
+                  onClick={flipSmallOnly}
+                  msg={smallMsg}
+                />
+                <SwitchBox
+                  title="同事件合并"
+                  badge={ready.config.eventMerge ? "开" : "关"}
+                  on={ready.config.eventMerge}
+                  state={eventMergeStateText(s)}
+                  hint="同一钱包 10 秒内在同一事件（不是多结果互斥的事件）里买入的几张首发，Telegram 上合成一条，每个盘口一行，最多 3 张；默认关，要合单推送也开着才生效。翻动前会弹出确认框"
+                  button={
+                    ready.config.eventMerge
                       ? "关掉同事件合并"
-                      : "打开同事件合并"}
-                </button>
-                {mergeMsg && <span className="ds-hint">{mergeMsg}</span>}
-              </div>
-              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
-                同一钱包 10
-                秒内在同一事件（不是多结果互斥的事件）里买入的几张首发，Telegram
-                上合成一条，每个盘口一行，最多 3
-                张；默认关，要合单推送也开着才生效。翻动前会弹出确认框
-              </div>
-              <div
-                className="ds-label"
-                style={{ margin: "var(--s-4) 0 var(--s-1)" }}
-              >
-                主口径
-              </div>
-              <div className="filter-row">
-                <span>{mainBasisStateText(s)}</span>
-                <button
-                  className="ds-btn"
-                  disabled={flipping}
+                      : "打开同事件合并"
+                  }
+                  busy={flipping}
+                  onClick={flipEventMerge}
+                  msg={mergeMsg}
+                />
+                <SwitchBox
+                  title="主口径"
+                  badge={ready.config.mainBasis === "order" ? "合单" : "逐笔"}
+                  on={ready.config.mainBasis === "order"}
+                  state={mainBasisStateText(s)}
+                  hint="已发布的战绩用哪种口径：推送里的钱包战绩行，和三层表里哪一行标主口径。默认逐笔，闸门 B 三条都过再切，随时能切回；对外接口不变。翻动前会弹出确认框，写明闸门 B 当前的读数"
+                  button={
+                    ready.config.mainBasis === "order" ? "切回逐笔" : "切到合单"
+                  }
+                  busy={flipping}
                   onClick={flipMainBasis}
-                >
-                  {flipping
-                    ? "提交中…"
-                    : ready.config.mainBasis === "order"
-                      ? "切回逐笔"
-                      : "切到合单"}
-                </button>
-                {basisMsg && <span className="ds-hint">{basisMsg}</span>}
-              </div>
-              <div className="ds-hint" style={{ marginTop: "var(--s-1)" }}>
-                已发布的战绩用哪种口径：推送里的钱包战绩行，和三层表里哪一行标主口径。默认逐笔，闸门
-                B
-                三条都过再切，随时能切回；对外接口不变。翻动前会弹出确认框，写明闸门
-                B 当前的读数
+                  msg={basisMsg}
+                />
               </div>
             </div>
 

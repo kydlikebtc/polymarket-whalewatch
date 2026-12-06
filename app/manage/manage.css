@@ -563,3 +563,60 @@
     transition: none;
   }
 }
+
+/* 合单引擎卡片的四个推送开关（2026-12-06）：原来一行一行往下排，现在排成 2 × 2 的格子，窄屏一列。 */
+.manage-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.manage-switch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--ww-border);
+  border-radius: 9px;
+  background: var(--ww-surface-muted);
+}
+
+.manage-switch__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.manage-switch__state {
+  color: var(--ww-text);
+  font-weight: 600;
+}
+
+.manage-switch__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: auto;
+  padding-top: var(--s-1);
+}
+
+/* 内容较多的表单区块在宽屏上两列排（𝕏 文案模板等，2026-12-06）。 */
+.manage-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: var(--s-3) var(--s-4);
+}
+
+@media (max-width: 760px) {
+  .manage-switch-grid,
+  .manage-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.manage-two-col--top {
+  align-items: start;
+}
