@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-06 — /manage layout (管理页排版)
+
+Long admin pages no longer run straight down. 阈值重推 (one 11,500-pixel column of about twenty cards) is split into
+seven sub-tabs in the sidebar: backtest, holdings check, settlement check, markout check, and the order calibration in
+three groups (gates: gate A, gate B, ledger replay; push effect; research readings). 健康度 gets three sub-tabs
+(engine and delivery, market series, storage ledger). The order engine has its own 合单引擎 sub-tab under 下游管线
+instead of sitting under the Telegram rules, and its four switches (order push, small-only push, same-event merge,
+main basis) are a 2 × 2 grid of boxes, one column on a phone. The 𝕏 copy templates and Discord's add-channel form and
+channel list sit two across on wide screens. Saved sub-tab choices carry over; no reading or behaviour changes.
+
 ### 2026-12-05 — Main basis switch (主口径切换)
 
 The last switch of the split-order plan (`docs/plans/2026-12-05-split-order-main-basis.md`): which basis the published

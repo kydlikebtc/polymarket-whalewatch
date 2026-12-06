@@ -58,23 +58,65 @@ export const PIPE_SUBS = [
   { id: "pipe-overview", label: "管线总览" },
   { id: "routing", label: "路由矩阵" },
   { id: "tg", label: "Telegram" },
+  { id: "order-engine", label: "合单引擎" },
   { id: "discord", label: "Discord" },
   { id: "keys", label: "API key / Webhook" },
   { id: "x", label: "𝕏 播报" },
   { id: "card", label: "市场深度卡" },
 ] as const;
 
+// 「阈值重推」「健康度」原来是一长页一路往下排（阈值重推满屏十几张卡片），2026-12-06 拆成子页签，
+// 每次只挂一个子模块。合单校准按用途分三组：开开关前看的闸门、推送效果、研究读数。
+export const WF_SUBS = [
+  { id: "wf-backtest", label: "阈值回测" },
+  { id: "holdings-check", label: "持仓信号验证" },
+  { id: "settlement-check", label: "结算口径核对" },
+  { id: "markout-check", label: "markout 价格核对" },
+  { id: "order-gates", label: "合单 · 闸门" },
+  { id: "order-effect", label: "合单 · 推送效果" },
+  { id: "order-research", label: "合单 · 研究读数" },
+] as const;
+
+export const HEALTH_SUBS = [
+  { id: "health-engine", label: "引擎与投递" },
+  { id: "series", label: "行情序列" },
+  { id: "storage", label: "存储台账" },
+] as const;
+
 export type TabId = (typeof TABS)[number]["id"];
 export type LineSub = (typeof LINE_SUBS)[number]["id"];
 export type PipeSub = (typeof PIPE_SUBS)[number]["id"];
+export type WfSub = (typeof WF_SUBS)[number]["id"];
+export type HealthSub = (typeof HEALTH_SUBS)[number]["id"];
+
+/** 有子页签的大 tab 和它的子页签；没有子页签的 tab 不在这里。 */
+export const SUBS = {
+  lines: LINE_SUBS,
+  pipes: PIPE_SUBS,
+  wf: WF_SUBS,
+  health: HEALTH_SUBS,
+} as const;
+
+export type SubTab = keyof typeof SUBS;
+
+/** 每个有子页签的 tab 默认打开哪一个。 */
+export const DEFAULT_SUBS: { [K in SubTab]: (typeof SUBS)[K][number]["id"] } = {
+  lines: "line-overview",
+  pipes: "pipe-overview",
+  wf: "wf-backtest",
+  health: "health-engine",
+};
+
+export const hasSubs = (id: TabId): id is SubTab => id in SUBS;
 
 // Status cards and overview tables navigate by section, including legacy IDs.
 export const SECTION_TAB: Record<string, TabId> = {
   ...Object.fromEntries(LINE_SUBS.map(({ id }) => [id, "lines" as const])),
   ...Object.fromEntries(PIPE_SUBS.map(({ id }) => [id, "pipes" as const])),
+  ...Object.fromEntries(WF_SUBS.map(({ id }) => [id, "wf" as const])),
+  ...Object.fromEntries(HEALTH_SUBS.map(({ id }) => [id, "health" as const])),
   ...Object.fromEntries(TABS.map(({ id }) => [id, id])),
   bus: "lines",
   moves: "lines",
   rules: "pipes",
-  "order-engine": "pipes",
 };

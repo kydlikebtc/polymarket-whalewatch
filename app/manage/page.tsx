@@ -29,12 +29,12 @@ import BillingSection from "./BillingSection";
 import StatusStrip from "./StatusStrip";
 import ManageNavigation, { ManageIcon } from "./ManageNavigation";
 import {
-  LINE_SUBS,
-  PIPE_SUBS,
+  DEFAULT_SUBS,
   SECTION_TAB,
+  SUBS,
   TABS,
-  type LineSub,
-  type PipeSub,
+  hasSubs,
+  type SubTab,
   type TabId,
 } from "./navigation";
 import "./manage.css";
@@ -85,6 +85,14 @@ const SUB_STORAGE_KEY = "manageSubTabs";
 
 const TAB_STORAGE_KEY = "manageTab";
 
+// 子页签记在 manageSubTabs 里的键（line、pipe 是原来就有的键，沿用）。
+const STORE_KEY: Record<SubTab, string> = {
+  lines: "line",
+  pipes: "pipe",
+  wf: "wf",
+  health: "health",
+};
+
 export default function ManagePage() {
   const [token, setToken] = useState("");
   // 防抖后的令牌 —— 只有它变化才发探针。
@@ -104,8 +112,14 @@ export default function ManagePage() {
   const hydrated = useRef(false);
 
   const [tab, setTab] = useState<TabId>("overview");
-  const [lineSub, setLineSub] = useState<LineSub>("line-overview");
-  const [pipeSub, setPipeSub] = useState<PipeSub>("pipe-overview");
+  // 每个有子页签的 tab 当前开着哪一个（./navigation.ts 的 SUBS）。
+  const [subs, setSubs] = useState<Record<SubTab, string>>({
+    ...DEFAULT_SUBS,
+  });
+  const lineSub = subs.lines;
+  const pipeSub = subs.pipes;
+  const wfSub = subs.wf;
+  const healthSub = subs.health;
   // 解锁后令牌框收起 —— 此时它唯一的用途是「换令牌」,却占着首屏一整张卡。
   // 锁定态不受这个开关影响(那时它是页面主角)。
   const [tokenOpen, setTokenOpen] = useState(false);
@@ -125,7 +139,7 @@ export default function ManagePage() {
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [tab, lineSub, pipeSub]);
+  }, [tab, subs]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("adminToken") ?? "";
@@ -138,15 +152,15 @@ export default function ManagePage() {
     }
     // 子 tab 同样跨刷新记忆(运营页常开不关,回到上次看的子模块)。
     try {
-      const subs = JSON.parse(
+      const saved = JSON.parse(
         window.localStorage.getItem(SUB_STORAGE_KEY) ?? "{}",
-      ) as { line?: string; pipe?: string };
-      if (LINE_SUBS.some((x) => x.id === subs.line)) {
-        setLineSub(subs.line as LineSub);
+      ) as Record<string, string>;
+      const next = { ...DEFAULT_SUBS } as Record<SubTab, string>;
+      for (const k of Object.keys(SUBS) as SubTab[]) {
+        const v = saved[STORE_KEY[k]];
+        if (SUBS[k].some((x) => x.id === v)) next[k] = v;
       }
-      if (PIPE_SUBS.some((x) => x.id === subs.pipe)) {
-        setPipeSub(subs.pipe as PipeSub);
-      }
+      setSubs(next);
     } catch {
       // 坏存储:保持默认,不抛。
     }
@@ -228,38 +242,38 @@ export default function ManagePage() {
   const message = gateMessage(probe, probeToken !== "");
 
   // 状态条上的 chip 点击:切到承载该区块的 tab(切完区块就在首屏,不必再滚动)。
-  const persistSubs = (next: { line?: LineSub; pipe?: PipeSub }) => {
+  const persistSub = (k: SubTab, id: string) => {
     try {
       const cur = JSON.parse(
         window.localStorage.getItem(SUB_STORAGE_KEY) ?? "{}",
       ) as Record<string, string>;
       window.localStorage.setItem(
         SUB_STORAGE_KEY,
-        JSON.stringify({ ...cur, ...next }),
+        JSON.stringify({ ...cur, [STORE_KEY[k]]: id }),
       );
     } catch {
-      window.localStorage.setItem(SUB_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(
+        SUB_STORAGE_KEY,
+        JSON.stringify({ [STORE_KEY[k]]: id }),
+      );
     }
   };
-  const selectLineSub = (id: LineSub) => {
-    if (id !== lineSub) navigationChanged.current = true;
-    setLineSub(id);
-    persistSubs({ line: id });
-  };
-  const selectPipeSub = (id: PipeSub) => {
-    if (id !== pipeSub) navigationChanged.current = true;
-    setPipeSub(id);
-    persistSubs({ pipe: id });
+  const selectSub = (k: SubTab, id: string) => {
+    if (id !== subs[k]) navigationChanged.current = true;
+    setSubs((cur) => ({ ...cur, [k]: id }));
+    persistSub(k, id);
   };
 
   // 区块 id → 大 tab + 子 tab。每次只挂载一个子模块,切完即在首屏,无需滚动。
   const jump = (id: string) => {
     selectTab(SECTION_TAB[id] ?? "lines");
-    if (LINE_SUBS.some((x) => x.id === id)) selectLineSub(id as LineSub);
-    if (PIPE_SUBS.some((x) => x.id === id)) selectPipeSub(id as PipeSub);
-    // 告警条件和合单引擎住在 🅐 里
-    if (id === "rules" || id === "order-engine") selectPipeSub("tg");
-    if (id === "bus" || id === "moves") selectLineSub("events"); // 旧 id 兼容
+    for (const k of Object.keys(SUBS) as SubTab[]) {
+      if (SUBS[k].some((x) => x.id === id)) selectSub(k, id);
+    }
+    // 告警条件住在 Telegram 子页签里
+    if (id === "rules") selectSub("pipes", "tg");
+    if (id === "health") selectSub("health", "health-engine");
+    if (id === "bus" || id === "moves") selectSub("lines", "events"); // 旧 id 兼容
   };
 
   const tokenField = (
@@ -344,12 +358,11 @@ export default function ManagePage() {
   }
 
   const currentTab = TABS.find((item) => item.id === tab)!;
-  const currentSub =
-    tab === "lines"
-      ? LINE_SUBS.find((item) => item.id === lineSub)
-      : tab === "pipes"
-        ? PIPE_SUBS.find((item) => item.id === pipeSub)
-        : null;
+  const currentSub = hasSubs(tab)
+    ? (SUBS[tab] as readonly { id: string; label: string }[]).find(
+        (item) => item.id === subs[tab],
+      )
+    : null;
 
   return (
     <main className="manage-shell">
@@ -358,11 +371,9 @@ export default function ManagePage() {
       </a>
       <ManageNavigation
         tab={tab}
-        lineSub={lineSub}
-        pipeSub={pipeSub}
+        subs={subs}
         onTab={selectTab}
-        onLineSub={selectLineSub}
-        onPipeSub={selectPipeSub}
+        onSub={selectSub}
       />
       <div className="manage-workspace">
         <header className="manage-toolbar">
@@ -516,8 +527,10 @@ export default function ManagePage() {
                 <>
                   <TgTargetsSection token={token} />
                   <AlertRulesSection token={token} />
-                  <OrderEngineSection token={token} />
                 </>
+              )}
+              {pipeSub === "order-engine" && (
+                <OrderEngineSection token={token} />
               )}
               {pipeSub === "keys" && <KeysSection token={token} />}
               {pipeSub === "x" && <XAccountsSection token={token} />}
@@ -527,18 +540,36 @@ export default function ManagePage() {
           {tab === "billing" && <BillingSection token={token} />}
           {tab === "wf" && (
             <>
-              <WalkforwardSection token={token} />
-              <HoldingsValidationSection token={token} />
-              <SettlementCrosscheckSection token={token} />
-              <MarkoutCrosscheckSection token={token} />
-              <OrderCalibrationSection token={token} />
+              {wfSub === "wf-backtest" && <WalkforwardSection token={token} />}
+              {wfSub === "holdings-check" && (
+                <HoldingsValidationSection token={token} />
+              )}
+              {wfSub === "settlement-check" && (
+                <SettlementCrosscheckSection token={token} />
+              )}
+              {wfSub === "markout-check" && (
+                <MarkoutCrosscheckSection token={token} />
+              )}
+              {wfSub === "order-gates" && (
+                <OrderCalibrationSection token={token} group="gates" />
+              )}
+              {wfSub === "order-effect" && (
+                <OrderCalibrationSection token={token} group="effect" />
+              )}
+              {wfSub === "order-research" && (
+                <OrderCalibrationSection token={token} group="research" />
+              )}
             </>
           )}
           {tab === "health" && (
             <>
-              <HealthSection health={health} ops={overview?.ops ?? null} />
-              <SeriesSection token={token} />
-              <StorageLedgerSection token={token} />
+              {healthSub === "health-engine" && (
+                <HealthSection health={health} ops={overview?.ops ?? null} />
+              )}
+              {healthSub === "series" && <SeriesSection token={token} />}
+              {healthSub === "storage" && (
+                <StorageLedgerSection token={token} />
+              )}
             </>
           )}
         </div>

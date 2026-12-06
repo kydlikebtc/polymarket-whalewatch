@@ -769,7 +769,7 @@ export default function XAccountsSection({ token }: { token: string }) {
               }
             />
             {tplForm ? (
-              <div style={{ display: "grid", gap: "var(--s-3)" }}>
+              <div className="manage-two-col">
                 {TEMPLATE_KINDS.map((k) => (
                   <div key={k.kind} style={{ display: "grid", gap: 4 }}>
                     <span

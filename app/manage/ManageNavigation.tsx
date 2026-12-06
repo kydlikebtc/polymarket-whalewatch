@@ -2,14 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import {
-  LINE_SUBS,
-  PIPE_SUBS,
-  TABS,
-  type LineSub,
-  type PipeSub,
-  type TabId,
-} from "./navigation";
+import { SUBS, TABS, hasSubs, type SubTab, type TabId } from "./navigation";
 
 const ICON_PATHS: Record<TabId, string> = {
   overview: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
@@ -42,29 +35,26 @@ export function ManageIcon({ name }: { name: TabId }) {
 
 export default function ManageNavigation({
   tab,
-  lineSub,
-  pipeSub,
+  subs,
   onTab,
-  onLineSub,
-  onPipeSub,
+  onSub,
 }: {
   tab: TabId;
-  lineSub: LineSub;
-  pipeSub: PipeSub;
+  subs: Record<SubTab, string>;
   onTab: (id: TabId, focusContent?: boolean) => void;
-  onLineSub: (id: LineSub) => void;
-  onPipeSub: (id: PipeSub) => void;
+  onSub: (tab: SubTab, id: string) => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [closedGroup, setClosedGroup] = useState<TabId | null>(null);
-  useEffect(() => setClosedGroup(null), [tab, lineSub, pipeSub]);
+  useEffect(() => setClosedGroup(null), [tab, subs]);
   const currentTab = TABS.find((item) => item.id === tab)!;
-  const currentSub =
-    tab === "lines"
-      ? LINE_SUBS.find((item) => item.id === lineSub)
-      : tab === "pipes"
-        ? PIPE_SUBS.find((item) => item.id === pipeSub)
-        : null;
+  const subsOf = (
+    id: TabId,
+  ): readonly { id: string; label: string }[] | null =>
+    hasSubs(id) ? SUBS[id] : null;
+  const currentSub = hasSubs(tab)
+    ? subsOf(tab)!.find((item) => item.id === subs[tab])
+    : null;
 
   return (
     <aside className="manage-sidebar" aria-label="管理后台导航">
@@ -106,12 +96,7 @@ export default function ManageNavigation({
               <ul className="manage-nav-list">
                 {TABS.filter((item) => item.group === group).map((item) => {
                   const active = tab === item.id;
-                  const children =
-                    item.id === "lines"
-                      ? LINE_SUBS
-                      : item.id === "pipes"
-                        ? PIPE_SUBS
-                        : null;
+                  const children = subsOf(item.id);
                   const expanded = active && closedGroup !== item.id;
                   return (
                     <li key={item.id}>
@@ -165,15 +150,14 @@ export default function ManageNavigation({
                                 type="button"
                                 aria-current={
                                   active &&
-                                  (item.id === "lines" ? lineSub : pipeSub) ===
-                                    child.id
+                                  hasSubs(item.id) &&
+                                  subs[item.id] === child.id
                                     ? "page"
                                     : undefined
                                 }
                                 onClick={() => {
-                                  if (item.id === "lines")
-                                    onLineSub(child.id as LineSub);
-                                  else onPipeSub(child.id as PipeSub);
+                                  if (hasSubs(item.id))
+                                    onSub(item.id, child.id);
                                   setMobileOpen(false);
                                 }}
                               >

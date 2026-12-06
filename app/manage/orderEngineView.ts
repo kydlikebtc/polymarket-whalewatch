@@ -161,7 +161,10 @@ export function mainBasisStateText(s: OrderEngineStatus): string {
 
 /** 闸门 B 三条读数，接在主口径确认框里；读不到时写明读不到。 */
 export function gateBConfirmLines(b: GateBReport | null): string[] {
-  if (b == null) return ["闸门 B：这次没读到（看「合单校准」的闸门 B 卡片）。"];
+  if (b == null)
+    return [
+      "闸门 B：这次没读到（看「阈值重推 → 合单 · 闸门」的闸门 B 卡片）。",
+    ];
   if (b.since == null) {
     return ["闸门 B：还没有开始并排（合单战绩的起点没记下）。"];
   }

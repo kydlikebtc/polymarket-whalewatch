@@ -98,6 +98,8 @@ export default function DiscordSection({token}:{token:string}) {
       <p className="ds-hint">频道推送可独立使用，无需先配置 Discord 登录或指令回调。配置只接收创建后的新信号；策略类推送还须在策略管理中开启。</p>
       {!data.engineHealth.ok&&<div className="ds-callout ds-callout--warn">采集引擎暂无健康心跳，实时信号会等待恢复；报告与结算不受此暂停影响，频道测试仍可使用。</div>}
 
+      {/* 添加频道的表单和已有频道并排（2026-12-06），原来上下排。 */}
+      <div className="manage-two-col manage-two-col--top">
       <form className="ds-card service-form" onSubmit={e=>{e.preventDefault();void act({action:"upsert-target",...target,guildId:data.status.guildId},"推送频道已添加").then(ok=>{if(ok)setTarget({label:"",channelId:"",audience:"member"});});}}>
         <div className="service-row"><div><h3>添加推送频道</h3><p className="ds-hint">选择服务器中的文字频道，保存时核验 Bot 发送权限和会员可见范围。</p></div><button type="button" className="ds-btn" disabled={busy||loadingChannels||!data.status.pushConfigured} onClick={()=>void loadChannels()}>{loadingChannels?"读取中…":"重新读取频道"}</button></div>
         {channelError&&<p className="ds-callout ds-callout--warn" role="alert">{channelError}</p>}
@@ -112,6 +114,7 @@ export default function DiscordSection({token}:{token:string}) {
         <div className="service-links"><button className="ds-btn ds-btn--sm" disabled={busy} onClick={()=>void act({action:"upsert-target",id:t.id,label:t.label,guildId:t.guildId,channelId:t.channelId,audience:t.audience,paused:!t.paused})}>{t.paused?"恢复频道":"暂停频道"}</button><button className="ds-btn ds-btn--sm" disabled={busy} onClick={()=>void act({action:"test",targetId:t.id},`测试消息已发送至 #${t.label}`)}>发送测试消息</button><button className="ds-btn ds-btn--sm" disabled={busy} onClick={()=>void act({action:"delete-target",id:t.id},"投递配置已移除，Discord 频道仍保留")}>移除配置</button></div>
       </article>)}</div>
 
+      </div>
       <form id="discord-route-editor" className="ds-card service-form" onSubmit={e=>{e.preventDefault();void act({action:"upsert-route",...route,categories:route.categories.map(c=>c.trim()).filter(Boolean)},"推送规则已保存").then(ok=>{if(ok)setRoute(emptyRoute());});}}>
         <h3>{route.id?"编辑推送规则":"添加推送规则"}</h3><div className="service-grid">
           <label>信号类型<select className="ds-input" value={route.kind} disabled={!!route.id} onChange={e=>setRoute({...route,kind:e.target.value,strategyIds:[]})}>{data.kinds.map(k=><option key={k} value={k}>{LABELS[k]||k}</option>)}</select></label>
