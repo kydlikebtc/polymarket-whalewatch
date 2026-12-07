@@ -179,3 +179,26 @@ export function accumConclusion(r: AccumEvalReport): string {
       : "";
   return `看不出超额：${facts}，还在运气范围内${need}；按计划，建仓层先只做展示，样本再多些可以再看。`;
 }
+
+/**
+ * 建仓层并进来的那些（开关 buildAccum 打开后才有）单写一句：当前规则版本的全部档有没有超额。
+ * 不下「并不并」的结论，开关怎么翻看上面那句。
+ */
+export function buildAccumEvalLine(r: AccumEvalReport): string {
+  const g = currentTotal(r);
+  if (g == null || g.rows === 0) return "建仓层并进来的：还没有。";
+  const e = g.excess;
+  const head = `建仓层并进来的 ${count(g.rows)} 条`;
+  if (
+    e.verdict === "none" ||
+    e.verdict === "insufficient" ||
+    e.expected == null ||
+    e.excess == null ||
+    e.excessRate == null
+  ) {
+    return `${head}：分出输赢的 ${count(e.n)} 条，样本不足（至少 ${r.rules.minSample} 条），还看不出超额。`;
+  }
+  const sd = e.z != null ? `，${oneDecimal(Math.abs(e.z))} 个标准差` : "";
+  const range = e.verdict === "beyond" ? "超出运气范围" : "在运气范围内";
+  return `${head}：分出输赢的 ${count(e.n)} 条中了 ${count(e.hits)} 条，按提醒时的价格市场预期中 ${oneDecimal(e.expected)} 条，${excessCountText(e.excess)}（${ppText(e.excessRate) ?? "—"}${sd}），${range}。`;
+}

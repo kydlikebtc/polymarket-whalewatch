@@ -134,6 +134,44 @@ export function eventMergeStateText(s: OrderEngineStatus): string {
   return "开着：同一钱包 10 秒内在同一事件买入的几张首发合成一条";
 }
 
+/** 「建仓层并进拆单累计」那一格（S27 留下的那一半）：现在开没开，开着的时候生不生效。 */
+export function buildAccumStateText(s: OrderEngineStatus): string {
+  if (!s.config.buildAccum) {
+    return "关着：拆单累计只看近 6 小时窗口里的拆单，建仓层只在钱包页和对照卡片上";
+  }
+  if (!s.config.enabled) return "开着，但引擎关着，不生效";
+  return "开着：拆单累计每一轮也看跨小时、跨天的建仓，过档就记一条、推一条（标「跨天建仓」）";
+}
+
+/**
+ * 翻动建仓层并进拆单累计之前的确认框正文（window.confirm，纯文本）。conclusion 是拆单累计评估
+ * 卡片的结论原文（翻之前现读一次），读不到是 null。
+ */
+export function buildAccumConfirmText(
+  to: boolean,
+  conclusion: string | null,
+): string {
+  if (!to) {
+    return [
+      "关掉建仓层并进拆单累计？",
+      "",
+      "下一轮（5 分钟内）起，拆单累计回到只看近 6 小时窗口里的拆单。已经记下的跨天建仓留在推送记录里，评估卡片照常单写一句。",
+    ].join("\n");
+  }
+  return [
+    "打开建仓层并进拆单累计？",
+    "",
+    "下一轮（5 分钟内）起，拆单累计每一轮再看一遍刚有买入的跨小时、跨天建仓：至少 2 张买入合单、首笔到末笔长过 6 小时、里面没有单笔 ≥ $10,000 的成交、还在加，留存成本过了拆单累计的档，就按拆单累计记一条，推给开了「拆单累计」的 Telegram 目标和订了它的个人规则，标「跨天建仓」。同一钱包、市场、结果 24 小时内只在升档时再推，和窗口里的那一种共用。",
+    "",
+    "它们不算进拆单累计评估（评估卡片底下单写一句），不进战绩和任何已发布的数字。要合单引擎开着才生效。",
+    "",
+    `拆单累计评估的结论：${conclusion ?? "这次没读到（看「合单 · 推送效果」的拆单累计评估卡片）。"}`,
+    ...(conclusion != null && !conclusion.startsWith("有超额")
+      ? ["", "评估还没有说「有超额」，开发文档建议先别开。"]
+      : []),
+  ].join("\n");
+}
+
 /** 翻动同事件合并之前的确认框正文（window.confirm，纯文本，S30）。 */
 export function eventMergeConfirmText(to: boolean): string {
   if (!to) {

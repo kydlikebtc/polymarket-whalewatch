@@ -141,6 +141,8 @@ export const DICT_GUIDE: Record<string, string> = {
     'To get pushes, click "Subscribe" in the page header to start a personal rule for split-buy accumulation, or have the operator turn on "🧩 Split-buy accumulation" for a Telegram target in /manage (off by default). The same wallet, market and outcome is pushed again within 24 hours only when it moves up a tier.',
   "口径是 NET 净买入（买减卖），同钱包对倒不会虚增仓位。":
     "The basis is NET buy-in (buys minus sells) — self-matching by the same wallet cannot inflate a position.",
+  "运营者打开「建仓层并进拆单累计」以后，跨小时、跨天的建仓（同一钱包同一结果的合单前后相隔不超过 48 小时串成一次，至少 2 张、单笔都不到 $10k）过档也记一条，表里标「跨天建仓」，买入笔数那一格是合单张数。":
+    "Once the operator turns on the build-layer switch, builds that span hours or days (one wallet's orders on one outcome no more than 48 hours apart, at least two, no single fill reaching $10k) are recorded when they cross a tier too, tagged Multi-day build, with the number of orders in the buy-count column.",
   "拆单是行为形态不是罪名——做市商与量化钱包也会小单执行；结合 🏆/🆕 徽章与战绩再定性。":
     "Splitting is a behaviour shape, not an accusation — market makers and quant wallets also execute small; qualify it with the 🏆/🆕 badges and the record.",
   "推送和页底那张卡是研究读数，不是信号：不进战绩，攒满 30 天前向记录再决定进不进 /record。上面的榜按你的筛选现算，那张卡是引擎当时记下的，两边数字对不上是常态。":

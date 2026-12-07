@@ -79,6 +79,13 @@ export interface OrderEngineConfig {
    * 默认逐笔，关着时推送和页面逐字节不变；管理页的按钮翻动前二次确认，确认框写明闸门 B 的读数。
    */
   mainBasis: MainBasis;
+  /**
+   * 建仓层并进拆单累计（S27 留下的那一半，2026-12-07，./buildAccum.ts）：拆单累计每一轮再看一遍刚有
+   * 动静的跨小时、跨天建仓，过档就按拆单累计记一条、推一条（标「跨天建仓」）。默认关，等拆单累计评估
+   * 的结论；关着时拆单累计的记录和推送逐字节不变。管理页的按钮翻动前二次确认，确认框写明评估的结论。
+   * 要引擎开着才生效（建仓层读的是引擎记的合单）。
+   */
+  buildAccum: boolean;
   quoteAfterSec: number;
   staleRetention: number;
   /** 点名补读（S15）开不开；没明确设过（rereadSet 不是 true）时是代码里的默认值。 */
@@ -103,6 +110,7 @@ export const DEFAULT_ORDER_ENGINE: OrderEngineConfig = {
   smallOnlyPush: false,
   eventMerge: false,
   mainBasis: "fill",
+  buildAccum: false,
   quoteAfterSec: 60,
   staleRetention: 0.5,
   rereadOnFire: true,
@@ -191,6 +199,7 @@ export function normalizeOrderEngineConfig(raw: unknown): OrderEngineConfig {
     smallOnlyPush: boolOr(b.smallOnlyPush, d.smallOnlyPush),
     eventMerge: boolOr(b.eventMerge, d.eventMerge),
     mainBasis: b.mainBasis === "order" ? "order" : "fill",
+    buildAccum: boolOr(b.buildAccum, d.buildAccum),
     quoteAfterSec: intIn(b.quoteAfterSec, L.quoteAfterSec, d.quoteAfterSec),
     staleRetention: retention,
     rereadOnFire: rereadSet

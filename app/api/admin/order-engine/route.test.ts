@@ -71,6 +71,8 @@ describe("/api/admin/order-engine", () => {
       smallOnlyPush: false,
       // 主口径默认逐笔（闸门 B 之后的开关）。
       mainBasis: "fill",
+      // 建仓层并进拆单累计默认关。
+      buildAccum: false,
     });
     expect(j.limits.gapSec).toEqual([10, 600]);
     expect(j.status.since).toBeNull();
@@ -128,6 +130,7 @@ describe("/api/admin/order-engine", () => {
       { smallOnlyPush: 1 },
       { mainBasis: "market" },
       { mainBasis: true },
+      { buildAccum: "on" },
       { gapSec: 300, maxSpanSec: 200 },
     ]) {
       const res = await post(bad);
@@ -298,5 +301,16 @@ describe("/api/admin/order-engine", () => {
     );
     const back = await (await post({ mainBasis: "fill" })).json();
     expect(back.config.mainBasis).toBe("fill");
+  });
+
+  it("建仓层并进拆单累计：只认 true、false，只改这一项，能关回去", async () => {
+    const on = await (await post({ buildAccum: true })).json();
+    expect(on.config.buildAccum).toBe(true);
+    expect(on.config.push).toBe("off");
+    expect(JSON.parse(configRow(ORDER_ENGINE_KEY) as string).buildAccum).toBe(
+      true,
+    );
+    const off = await (await post({ buildAccum: false })).json();
+    expect(off.config.buildAccum).toBe(false);
   });
 });

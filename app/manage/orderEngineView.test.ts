@@ -39,6 +39,8 @@ import {
   utcMinute,
   mainBasisConfirmText,
   mainBasisStateText,
+  buildAccumConfirmText,
+  buildAccumStateText,
 } from "./orderEngineView";
 
 // 「管线」页签合单引擎卡片的展示逻辑。
@@ -645,5 +647,34 @@ describe("主口径（闸门 B 之后）", () => {
     expect(fail).toContain("先别切");
     expect(mainBasisConfirmText("order", null)).toContain("这次没读到");
     expect(mainBasisConfirmText("fill", null)).toContain("切回逐笔");
+  });
+});
+
+describe("建仓层并进拆单累计", () => {
+  it("状态一格：关着、开着、引擎关着", () => {
+    expect(buildAccumStateText(status())).toContain("关着");
+    expect(
+      buildAccumStateText(
+        status({ config: { ...DEFAULT_ORDER_ENGINE, buildAccum: true } }),
+      ),
+    ).toContain("跨天建仓");
+    expect(
+      buildAccumStateText(
+        status({
+          config: { ...DEFAULT_ORDER_ENGINE, buildAccum: true, enabled: false },
+        }),
+      ),
+    ).toContain("不生效");
+  });
+
+  it("打开的确认框原样引用评估的结论；没说有超额时建议先别开；读不到时写明", () => {
+    const yes = buildAccumConfirmText(true, "有超额：……");
+    expect(yes).toContain("拆单累计评估的结论：有超额：……");
+    expect(yes).not.toContain("先别开");
+    expect(buildAccumConfirmText(true, "样本不足，还下不了结论")).toContain(
+      "先别开",
+    );
+    expect(buildAccumConfirmText(true, null)).toContain("这次没读到");
+    expect(buildAccumConfirmText(false, null)).toContain("关掉");
   });
 });

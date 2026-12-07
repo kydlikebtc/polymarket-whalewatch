@@ -1129,6 +1129,10 @@ export function openDb(path = "data.sqlite") {
     "resolution_price REAL",
     "won INTEGER",
     "checked_at INTEGER",
+    // 这一条从哪来(2026-12-07,建仓层并进拆单累计):'window' 是近 6 小时窗口里的拆单(原来的
+    // 那一种,旧行都是它),'build' 是建仓层(lib/orders/buildAccum.ts)跨小时、跨天串起来的。
+    // 拆单累计评估和建仓层对照只读 'window'。
+    "source TEXT NOT NULL DEFAULT 'window'",
   ]) {
     try {
       db.prepare(`ALTER TABLE accum_alerts ADD COLUMN ${col}`).run();

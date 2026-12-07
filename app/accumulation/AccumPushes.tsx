@@ -171,6 +171,14 @@ export default function AccumPushes() {
                         {" "}
                         · {p.outcome}
                       </span>
+                      {p.source === "build" ? (
+                        <>
+                          {" "}
+                          <span className="ds-tag ds-tag--sm">
+                            {t("跨天建仓")}
+                          </span>
+                        </>
+                      ) : null}
                     </td>
                     <td className="is-right num" data-label={t("过档")}>
                       {usdTier(p.tierUsd)}
@@ -179,7 +187,9 @@ export default function AccumPushes() {
                       {usd(p.exposureUsd)}
                     </td>
                     <td className="is-right num" data-label={t("买入笔数")}>
-                      {p.buyCount}
+                      {p.source === "build"
+                        ? t("{n} 张合单", { n: p.buyCount })
+                        : p.buyCount}
                     </td>
                     <td
                       className="is-right num"
@@ -209,6 +219,14 @@ export default function AccumPushes() {
             {t(
               "这是研究读数，不是信号：不进战绩，攒满 30 天前向记录再决定进不进 /record。上面的榜按你的筛选现算，这里是引擎当时记下的，两边数字不一定一样。",
             )}
+            {data?.pushes.some((p) => p.source === "build") ? (
+              <>
+                {" "}
+                {t(
+                  "标「跨天建仓」的是建仓层并进来的：同一钱包同一结果的合单前后相隔不超过 48 小时串成一次，最长 14 天，卖出过半断开；买入笔数那一格是合单张数。",
+                )}
+              </>
+            ) : null}
           </div>
         ) : null}
       </section>
