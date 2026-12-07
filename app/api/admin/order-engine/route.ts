@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 // /manage「管线」页签的合单引擎（拆单聚合 S10；ADMIN_TOKEN 后，非公开 API）：
 //   GET   当前配置、默认值、可改范围，状态卡的读数（零上游：读合单的几张表、alerts 和
 //         discord_jobs），和闸门 A 第 1、3 条的读数（gate1、gate3，两个推送开关的确认框用）
-//   POST  改开关、合单推送（push）、全小单推送（smallOnlyPush，S17）、同事件合并（eventMerge，S30）、主口径（mainBasis，闸门 B 之后）、间隔、最长时长、抓取下限、
+//   POST  改开关、合单推送（push）、全小单推送（smallOnlyPush，S17）、同事件合并（eventMerge，S30）、主口径（mainBasis，闸门 B 之后）、建仓层并进拆单累计（buildAccum）、间隔、最长时长、抓取下限、
 //         点名补读（rereadOnFire，S15）；其余配置项原样保留。引擎每轮热读，下一轮生效。给了
 //         rereadOnFire 就记下是明确设过的（rereadSet），之后不再跟着代码里的默认值走
 //         （lib/orders/config.ts）
@@ -42,6 +42,7 @@ const Body = z
     smallOnlyPush: z.boolean(),
     eventMerge: z.boolean(),
     mainBasis: z.enum(["fill", "order"]),
+    buildAccum: z.boolean(),
     rereadOnFire: z.boolean(),
   })
   .partial()
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
   } catch {
     return Response.json(
       {
-        error: `参数不对：推送只能是 off 或 on，全小单推送、同事件合并和点名补读只能是 true 或 false，主口径只能是 fill 或 order，间隔 ${L.gapSec[0]}–${L.gapSec[1]} 秒，最长时长 ${L.maxSpanSec[0]}–${L.maxSpanSec[1]} 秒，抓取下限 ${L.floorUsd[0]}–${L.floorUsd[1]} 美元，都是整数`,
+        error: `参数不对：推送只能是 off 或 on，全小单推送、同事件合并、建仓层并进拆单累计和点名补读只能是 true 或 false，主口径只能是 fill 或 order，间隔 ${L.gapSec[0]}–${L.gapSec[1]} 秒，最长时长 ${L.maxSpanSec[0]}–${L.maxSpanSec[1]} 秒，抓取下限 ${L.floorUsd[0]}–${L.floorUsd[1]} 美元，都是整数`,
       },
       { status: 400 },
     );

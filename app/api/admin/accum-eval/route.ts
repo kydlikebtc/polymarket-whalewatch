@@ -26,16 +26,19 @@ export async function GET(req: Request) {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
     const nowSec = Math.floor(Date.now() / 1000);
     const report = loadAccumEvalReport(db, nowSec);
+    // 建仓层并进来的另算一份（开关 buildAccum 打开后才有行）；没有行时不带这个字段。
+    const build = loadAccumEvalReport(db, nowSec, "build");
+    const extra = build.ledger.rows > 0 ? { build } : {};
     if (new URL(req.url).searchParams.get("download") != null) {
       const day = new Date(nowSec * 1000).toISOString().slice(0, 10);
-      return new Response(JSON.stringify(report, null, 2), {
+      return new Response(JSON.stringify({ ...report, ...extra }, null, 2), {
         headers: {
           "Content-Type": "application/json; charset=utf-8",
           "Content-Disposition": `attachment; filename="accum-eval-${day}.json"`,
         },
       });
     }
-    return Response.json({ report });
+    return Response.json({ report, ...extra });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[/api/admin/accum-eval] failed:", message);

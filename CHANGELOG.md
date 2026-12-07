@@ -48,6 +48,19 @@ instead of sitting under the Telegram rules, and its four switches (order push, 
 main basis) are a 2 × 2 grid of boxes, one column on a phone. The 𝕏 copy templates and Discord's add-channel form and
 channel list sit two across on wide screens. Saved sub-tab choices carry over; no reading or behaviour changes.
 
+### 2026-12-07 — Build layer into accumulation pushes (建仓层并进拆单累计)
+
+The item P25 left for the operator (`docs/plans/2026-12-07-split-order-build-accum.md`): a switch `buildAccum` in the
+order engine config, off by default, flipped on the /manage order engine page behind a confirm dialog that quotes the
+accumulation evaluation's conclusion. When on, each 5-minute accumulation round also looks at wallets with an engine
+buy order in the last 30 minutes and chains their builds (48-hour gaps, 14 days, broken by selling half): a build of at
+least two orders, longer than the 6-hour window, with no single fill of $10,000 or more, still adding, whose retained
+cost crosses an accumulation tier is recorded and pushed like a window accumulation (same tiers, rearm, market-maker
+filter and push cap), tagged 「跨天建仓」. `accum_alerts` gains `source` (`window` or `build`); the accumulation
+evaluation and the build comparison card read window rows only, and build rows get their own line under the
+evaluation's conclusion. `/accumulation` tags such rows. With the switch off, records, pushes and the page endpoint are
+byte-identical to before.
+
 ### 2026-12-05 — Main basis switch (主口径切换)
 
 The last switch of the split-order plan (`docs/plans/2026-12-05-split-order-main-basis.md`): which basis the published

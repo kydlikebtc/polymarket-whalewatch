@@ -6,6 +6,7 @@ import {
 } from "../../lib/orders/accumEval";
 import {
   accumConclusion,
+  buildAccumEvalLine,
   accumEmptyText,
   accumExcessLines,
   accumExpectedLines,
@@ -203,5 +204,17 @@ describe("概况和空表", () => {
     expect(isEmptyAccumEval(r)).toBe(true);
     expect(accumEmptyText()).toContain("还没有拆单累计的提醒");
     expect(isEmptyAccumEval(report([mk()]))).toBe(false);
+  });
+});
+
+describe("建仓层并进来的那一句", () => {
+  it("没有、样本不足、够了：只说有没有超额，不下并不并的结论", () => {
+    expect(buildAccumEvalLine(report([]))).toBe("建仓层并进来的：还没有。");
+    expect(buildAccumEvalLine(report([settled(true), mk()]))).toBe(
+      "建仓层并进来的 2 条：分出输赢的 1 条，样本不足（至少 30 条），还看不出超额。",
+    );
+    expect(buildAccumEvalLine(report(many(30, (i) => settled(i < 23))))).toBe(
+      "建仓层并进来的 30 条：分出输赢的 30 条中了 23 条，按提醒时的价格市场预期中 15.0 条，多中 8.0 条（+26.7 个百分点，2.9 个标准差），超出运气范围。",
+    );
   });
 });

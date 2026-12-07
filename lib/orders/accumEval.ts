@@ -369,18 +369,29 @@ export function currentTotal(r: AccumEvalReport): AccumEvalGroup | null {
   );
 }
 
-/** 读全部行的查询（表不大，留 180 天）。 */
+/**
+ * 读一种来源全部行的查询（表不大，留 180 天），参数是来源。评估默认只读近 6 小时窗口的那一种：
+ * 建仓层并进来的（source = 'build'，开关 buildAccum 打开后才有）不算进去，评估的结论正是要不要
+ * 并进来的依据；它们另算一份，管理页卡片底下单写一句。
+ */
 export const ACCUM_EVAL_SQL = `SELECT id, condition_id, outcome_index, tier_usd, rule_version,
               avg_buy_price, price_at, created_at, resolved, resolution_price, won, checked_at
          FROM accum_alerts
+        WHERE source = ?
         ORDER BY created_at, id`;
 
 const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
 
-/** 读 accum_alerts 的全部行。 */
-export function readAccumEvalRows(db: DB): AccumEvalRow[] {
-  const rows = db.prepare(ACCUM_EVAL_SQL).all() as {
+/** 拆单累计的两种来源：近 6 小时窗口（评估默认读它）和建仓层并进来的。 */
+export type AccumSource = "window" | "build";
+
+/** 读 accum_alerts 里一种来源的全部行。 */
+export function readAccumEvalRows(
+  db: DB,
+  source: AccumSource = "window",
+): AccumEvalRow[] {
+  const rows = db.prepare(ACCUM_EVAL_SQL).all(source) as {
     id: number;
     condition_id: string;
     outcome_index: number;
@@ -411,9 +422,16 @@ export function readAccumEvalRows(db: DB): AccumEvalRow[] {
 }
 
 /** 管理接口用：读行、算报告、量用时。 */
-export function loadAccumEvalReport(db: DB, nowSec: number): AccumEvalReport {
+export function loadAccumEvalReport(
+  db: DB,
+  nowSec: number,
+  source: AccumSource = "window",
+): AccumEvalReport {
   const t0 = performance.now();
-  const report = buildAccumEvalReport({ rows: readAccumEvalRows(db), nowSec });
+  const report = buildAccumEvalReport({
+    rows: readAccumEvalRows(db, source),
+    nowSec,
+  });
   report.elapsedMs = Math.round(performance.now() - t0);
   return report;
 }

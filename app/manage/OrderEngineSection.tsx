@@ -29,10 +29,14 @@ import {
   eventMergeStateText,
   mainBasisConfirmText,
   mainBasisStateText,
+  buildAccumConfirmText,
+  buildAccumStateText,
   type EngineForm,
   type OrderEnginePayload,
 } from "./orderEngineView";
 import type { GateBReport } from "../../lib/orders/recordLayers";
+import type { AccumEvalReport } from "../../lib/orders/accumEval";
+import { accumConclusion } from "./accumEvalView";
 import { verdictLabel, verdictTone } from "./orderGapView";
 import { sectionView } from "./sectionGate";
 import { authHeaders } from "./shared";
@@ -126,6 +130,7 @@ export default function OrderEngineSection({ token }: { token: string }) {
   const [smallMsg, setSmallMsg] = useState<string | null>(null);
   const [mergeMsg, setMergeMsg] = useState<string | null>(null);
   const [basisMsg, setBasisMsg] = useState<string | null>(null);
+  const [buildMsg, setBuildMsg] = useState<string | null>(null);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
@@ -250,6 +255,52 @@ export default function OrderEngineSection({ token }: { token: string }) {
       );
     } catch (e) {
       setMergeMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setFlipping(false);
+    }
+  };
+
+  // 只提交 buildAccum 这一项（建仓层并进拆单累计）。确认框写明拆单累计评估的结论：打开之前现读
+  // 一次 /api/admin/accum-eval，读不到也照样能翻（确认框写明读不到）。
+  const flipBuildAccum = async () => {
+    if (!data) return;
+    const to = !data.config.buildAccum;
+    setFlipping(true);
+    setBuildMsg(null);
+    try {
+      let conclusion: string | null = null;
+      if (to) {
+        try {
+          const r = await fetch("/api/admin/accum-eval", {
+            headers: authHeaders(token),
+          });
+          const b = (await r.json()) as { report?: AccumEvalReport };
+          conclusion = r.ok && b.report ? accumConclusion(b.report) : null;
+        } catch {
+          conclusion = null;
+        }
+      }
+      if (!window.confirm(buildAccumConfirmText(to, conclusion))) return;
+      const res = await fetch("/api/admin/order-engine", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders(token) },
+        body: JSON.stringify({ buildAccum: to }),
+      });
+      const body = (await res.json()) as Partial<OrderEnginePayload> & {
+        error?: string;
+      };
+      if (!res.ok || !body.status || !body.config) {
+        setBuildMsg(`没改成：${body.error ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      setData(body as OrderEnginePayload);
+      setBuildMsg(
+        to
+          ? "已打开，下一轮（5 分钟内）起拆单累计也看跨天建仓"
+          : "已关掉，下一轮（5 分钟内）起拆单累计只看近 6 小时窗口",
+      );
+    } catch (e) {
+      setBuildMsg(`没改成：${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setFlipping(false);
     }
@@ -503,6 +554,21 @@ export default function OrderEngineSection({ token }: { token: string }) {
                   busy={flipping}
                   onClick={flipMainBasis}
                   msg={basisMsg}
+                />
+                <SwitchBox
+                  title="建仓层并进拆单累计"
+                  badge={ready.config.buildAccum ? "开" : "关"}
+                  on={ready.config.buildAccum}
+                  state={buildAccumStateText(s)}
+                  hint="拆单累计要不要也看跨小时、跨天的建仓（钱包页「按建仓」那一层）。默认关，等「合单 · 推送效果」的拆单累计评估说有超额再开；并进来的单独标「跨天建仓」，不算进评估，随时能关。翻动前会弹出确认框，写明评估的结论"
+                  button={
+                    ready.config.buildAccum
+                      ? "关掉建仓层并进"
+                      : "打开建仓层并进"
+                  }
+                  busy={flipping}
+                  onClick={flipBuildAccum}
+                  msg={buildMsg}
                 />
               </div>
             </div>

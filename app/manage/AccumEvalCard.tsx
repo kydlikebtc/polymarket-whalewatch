@@ -5,6 +5,7 @@ import type { AccumEvalReport } from "../../lib/orders/accumEval";
 import {
   accumConclusion,
   accumEmptyText,
+  buildAccumEvalLine,
   accumExcessLines,
   accumExpectedLines,
   accumHitLines,
@@ -58,6 +59,8 @@ function Stack({
 
 export default function AccumEvalCard({ token }: { token: string }) {
   const [report, setReport] = useState<AccumEvalReport | null>(null);
+  // 建仓层并进来的那份（没有行时接口不带）。
+  const [build, setBuild] = useState<AccumEvalReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const alive = useRef(true);
@@ -69,6 +72,7 @@ export default function AccumEvalCard({ token }: { token: string }) {
       });
       const body = (await res.json()) as {
         report?: AccumEvalReport;
+        build?: AccumEvalReport;
         error?: string;
       };
       if (!alive.current) return;
@@ -77,6 +81,7 @@ export default function AccumEvalCard({ token }: { token: string }) {
         return;
       }
       setReport(body.report);
+      setBuild(body.build ?? null);
       setError(null);
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : String(e));
@@ -241,6 +246,17 @@ export default function AccumEvalCard({ token }: { token: string }) {
               <b>结论：</b>
               {accumConclusion(ready)}
             </p>
+            {build && (
+              <p
+                className="ds-hint"
+                style={{
+                  margin: "var(--s-2) 0 0",
+                  lineHeight: "var(--lh-snug)",
+                }}
+              >
+                {buildAccumEvalLine(build)}
+              </p>
+            )}
           </>
         )}
       </section>

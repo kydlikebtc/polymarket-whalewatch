@@ -36,7 +36,8 @@ import {
 import { LEADERBOARD_CATEGORIES } from "../lib/leaderboard";
 import { getMarketMeta } from "../lib/gamma";
 import { runConsensusCycle } from "../lib/consensus";
-import { runAccumCycle } from "../lib/accumAlerts";
+import { runAccumCycle, type BuildAccumCandidate } from "../lib/accumAlerts";
+import { detectBuildAccumCandidates } from "../lib/orders/buildAccum";
 import { accumMetaReader, runAccumOutcomeCycle } from "../lib/accumOutcomes";
 import { flowLogLine, runFlowBuckets } from "../lib/flowBuckets";
 import { runGapStats } from "../lib/orders/gapStats";
@@ -796,9 +797,25 @@ export function startAlertEngine(): void {
       // 上游 —— 成交用本轮已抓的 win.trades,钱包读数只读本地表。自带 try/catch:失败
       // 不得扰动共识节奏(与同批出生同款隔离)。
       try {
+        // 建仓层并进拆单累计(2026-12-07,lib/orders/buildAccum.ts):合单引擎开着、buildAccum
+        // 开着才读;关着时不传,拆单累计逐字节不变。读失败只丢这一部分,窗口里的照常判。
+        let buildCandidates: BuildAccumCandidate[] | undefined;
+        const oc = getOrderEngineConfig(db);
+        if (oc.enabled && oc.buildAccum) {
+          try {
+            buildCandidates = detectBuildAccumCandidates(
+              db,
+              Math.floor(Date.now() / 1000),
+              { windowSec: CONSENSUS_WINDOW_SEC },
+            );
+          } catch (e) {
+            console.error("[engine] build accumulation read error", e);
+          }
+        }
         const accum = await runAccumCycle({
           db,
           trades: win.trades,
+          buildCandidates,
           truncated: win.truncated,
           effectiveSinceSec: win.effectiveSinceSec,
           windowSec: CONSENSUS_WINDOW_SEC,

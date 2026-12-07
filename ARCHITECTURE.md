@@ -1725,6 +1725,19 @@ more (the first accumulation tier) that no alert matched. The card quotes the ac
 230 ms and the card about 740 ms. Read only; nothing reaches pushes, the record, the signal bus or the contract, and
 the accumulation rules, pushes and evaluation are untouched.
 
+`orders/buildAccum.ts` (2026-12-07) merges that layer into accumulation pushes behind `buildAccum` in the order engine
+config (off by default; the /manage confirm quotes `accumConclusion`). When on, the engine's accumulation step passes
+`detectBuildAccumCandidates` to `runAccumCycle`: wallets with an engine buy order whose last fill is within 30 minutes
+(100 a round, newest first), each folded with `readBuildOrders` and `buildPositions`; a build counts when it is still
+adding, has at least two orders, spans longer than the 6-hour consensus window, has no fill of $10,000 or more, has no
+overlapping build on another outcome of the same market (hedge), and its retained cost ((shares bought − shares sold
+before the break) × vwap) reaches an accumulation tier. The candidates are judged after the window ones with the same
+rearm, market-maker filter, claim-then-send and push cap, and are written with `accum_alerts.source = 'build'`
+(`buy_count` = orders, `window_sec` = span). Copy says 「跨天建仓」. The accumulation evaluation and the build comparison
+read `source = 'window'` only; `/api/admin/accum-eval` adds a separate `build` report when such rows exist, and
+`/api/accumulation/pushes` adds `source: "build"` only on those rows, so with the switch off every output is
+byte-identical.
+
 `orders/counterparty.ts` (2026-12-05, P26 of the split-order plan, S28) answers who an order filled against. It reads
 upstream only when a visitor opens an engine order: the dossier's 「出手记录」 (the opening order of a recorded chain) and
 the home whale stream by order (a multi-fill engine order). `getMarketTrades` in `polymarket.ts` reads one market's

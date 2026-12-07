@@ -98,4 +98,26 @@ describe("/api/admin/accum-eval", () => {
     expect((await dl.json()).ledger.rows).toBe(3);
     expect(upstream).not.toHaveBeenCalled();
   });
+
+  it("建仓层并进来的行不进报告；有这种行时另给一份 build，没有时不带这个字段", async () => {
+    const first = await (
+      await GET(new Request(URL_, { headers: ADMIN }))
+    ).json();
+    expect(first.build).toBeUndefined();
+    const at = Math.floor(Date.now() / 1000) - 600;
+    const db = openDb(process.env.DASH_DB as string);
+    try {
+      db.prepare(
+        `INSERT INTO accum_alerts (wallet, condition_id, outcome_index, outcome, tier_usd, exposure_usd,
+           buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts,
+           window_sec, floor_usd, rule_version, created_at, source)
+         VALUES (?, '0xb1', 0, 'Yes', 25000, 30000, 30000, 0, 3, 6000, 0.4, 0.45, ?, ?, 90000, 2000, 1, ?, 'build')`,
+      ).run(fakeWallet(9).toLowerCase(), at - 90_000, at, at);
+    } finally {
+      db.close();
+    }
+    const j = await (await GET(new Request(URL_, { headers: ADMIN }))).json();
+    expect(j.report.ledger.rows).toBe(3);
+    expect(j.build.ledger.rows).toBe(1);
+  });
 });

@@ -167,4 +167,8 @@ export const DICT_ACCUMULATION: Record<string, string> = {
     "Tier crossings over time: {n} in the last {d} days, across is when each was recorded, up is the retained cost (log), area proportional to it. Use the left and right arrow keys to step through them; Enter opens the market card in a new tab.",
   "过 {tier} 档": "passed {tier}",
   都不是: "None of these",
+  跨天建仓: "Multi-day build",
+  "{n} 张合单": "{n} orders",
+  "标「跨天建仓」的是建仓层并进来的：同一钱包同一结果的合单前后相隔不超过 48 小时串成一次，最长 14 天，卖出过半断开；买入笔数那一格是合单张数。":
+    "Rows tagged Multi-day build come from the build layer: one wallet's orders on one outcome no more than 48 hours apart chain into one build, 14 days at most, broken by selling more than half; the buy count there is the number of orders.",
 };

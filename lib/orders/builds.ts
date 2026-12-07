@@ -204,7 +204,7 @@ interface EngineOrderDbRow {
  * 读合单：提醒行折出来的（含衔接），加上引擎记的、没有提醒行的合单。wallet 是 null 时读全站。
  * from 是最早的末笔时刻。
  */
-function readBuildOrders(
+export function readBuildOrders(
   db: DB,
   wallet: string | null,
   from: number,
@@ -274,7 +274,7 @@ function readBuildOrders(
 }
 
 /** 一个结果代币的名字和市场。 */
-interface AssetMeta {
+export interface AssetMeta {
   title: string;
   outcome: string | null;
   outcomeIndex: number | null;
@@ -287,7 +287,7 @@ const str = (v: unknown): string | null =>
   typeof v === "string" && v.trim() !== "" ? v : null;
 
 /** 代币的名字：先看引擎记的合单，再看这次建仓里一行提醒的载荷（按行号取）。 */
-function assetMetaReader(db: DB): (b: PositionBuild) => AssetMeta {
+export function assetMetaReader(db: DB): (b: PositionBuild) => AssetMeta {
   const fromOrders = db.prepare(
     `SELECT title, outcome, outcome_index, condition_id, slug, event_slug
        FROM orders WHERE wallet = ? AND asset = ? ORDER BY id DESC LIMIT 1`,
@@ -544,7 +544,8 @@ export function loadBuildCompare(db: DB, nowSec: number): BuildCompareReport {
   const accum = db
     .prepare(
       `SELECT id, wallet, condition_id, outcome_index, asset, first_ts, last_ts
-         FROM accum_alerts WHERE created_at >= ? ORDER BY created_at, id`,
+         FROM accum_alerts WHERE created_at >= ? AND source = 'window'
+        ORDER BY created_at, id`,
     )
     .all(since) as AccumDbRow[];
   const orders = readBuildOrders(

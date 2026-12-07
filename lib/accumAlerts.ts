@@ -88,6 +88,12 @@ export interface AccumCandidate {
   avgBuyPrice: number;
   firstTs: number;
   lastTs: number;
+  /**
+   * 从哪来:不写是近 6 小时窗口里的拆单(原来的那一种);"build" 是建仓层跨小时、跨天串起来的
+   * (lib/orders/buildAccum.ts,开关 buildAccum 打开才有)。那时 buyCount 是合单张数,windowSec
+   * 是首笔到末笔的时长。
+   */
+  source?: "build";
 }
 
 /**
@@ -134,6 +140,12 @@ export function detectAccumCandidates(trades: Trade[]): AccumCandidate[] {
   return out;
 }
 
+/** 建仓层串起来的候选:windowSec 是首笔到末笔的时长。 */
+export interface BuildAccumCandidate extends AccumCandidate {
+  source: "build";
+  windowSec: number;
+}
+
 /** accum_alerts 的一行。 */
 export interface AccumAlert extends AccumCandidate {
   id: number;
@@ -174,6 +186,7 @@ interface Row {
   floor_usd: number;
   rule_version: number;
   created_at: number;
+  source: string | null;
 }
 
 const STATUSES: ReadonlySet<string> = new Set([
@@ -212,11 +225,13 @@ function fromRow(r: Row): AccumAlert {
     floorUsd: r.floor_usd,
     ruleVersion: r.rule_version,
     createdAt: r.created_at,
+    // 窗口里的那一种不带这个字段:开关关着时页面接口逐字节不变。
+    ...(r.source === "build" ? { source: "build" as const } : {}),
   };
 }
 
 const COLUMNS =
-  "id, wallet, condition_id, outcome_index, outcome, asset, title, slug, event_slug, tier_usd, exposure_usd, buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts, wallet_status, covered_sec, window_sec, floor_usd, rule_version, created_at";
+  "id, wallet, condition_id, outcome_index, outcome, asset, title, slug, event_slug, tier_usd, exposure_usd, buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts, wallet_status, covered_sec, window_sec, floor_usd, rule_version, created_at, source";
 
 /** 记录时刻落在 [sinceSec, nowSec] 里的行,按时刻排好(个人规则的事件从这里取)。 */
 export function listAccumAlerts(
@@ -364,10 +379,38 @@ const hoursText = (sec: number): string => {
   return Number.isInteger(h) ? String(h) : h.toFixed(1);
 };
 
+/** 建仓层那一条的时长:两天以内按小时,再长按天(一位小数)。 */
+export function buildSpanText(sec: number): string {
+  if (sec < 48 * 3600) {
+    return `${hoursText(Math.max(1, Math.round(sec / 360)) * 360)} 小时`;
+  }
+  const d = sec / 86_400;
+  return `${Number.isInteger(+d.toFixed(1)) ? Math.round(d) : d.toFixed(1)} 天`;
+}
+
+/** 建仓层那一条的规则说明(推送和个人规则的结尾都用它)。 */
+export const BUILD_ACCUM_NOTE =
+  "跨天建仓：同一钱包同一结果的合单前后相隔不超过 48 小时就串成一次，最长 14 天，卖出过半就断开；只看得到引擎记下的合单（单张合计过门槛的）。";
+
+function buildPlainLines(a: AccumAlert): string[] {
+  const lines = [
+    `${short(a.wallet)} 近 ${buildSpanText(a.windowSec)}分 ${a.buyCount} 张合单买入 ${a.outcome || "这个结果"}，单笔都不到 ${usd(ACCUM_RULES.splitCeilingUsd)}（最大一笔 ${usd(a.maxBuyUsd)}）`,
+    `留存成本约 ${usd(a.exposureUsd)}，过了 ${usdCompact(a.tierUsd)} 这一档 · 买入均价 ${cents(a.avgBuyPrice)}${a.priceAt != null ? ` · 现价约 ${cents(a.priceAt)}` : ""}${a.sellUsd > 0 ? ` · 期间卖出 ${usd(a.sellUsd)}` : ""}`,
+  ];
+  const status = STATUS_TEXT[a.walletStatus];
+  if (status) lines.push(status);
+  lines.push(`钱包 ${a.wallet}`);
+  lines.push(
+    `${BUILD_ACCUM_NOTE}同一钱包、市场、结果 ${ACCUM_RULES.rearmHours} 小时内只在升档时再推。`,
+  );
+  return lines;
+}
+
 /**
  * 纯文本那几行(个人规则的收件箱、Telegram 私信、Discord 私信都用它;那边自己加头尾)。
  */
 export function accumPlainLines(a: AccumAlert): string[] {
+  if (a.source === "build") return buildPlainLines(a);
   const lines = [
     `${short(a.wallet)} 近 ${hoursText(a.windowSec)} 小时拆成 ${a.buyCount} 笔买入 ${a.outcome || "这个结果"}，单笔都不到 ${usd(ACCUM_RULES.splitCeilingUsd)}（最大一笔 ${usd(a.maxBuyUsd)}）`,
     `留存成本约 ${usd(a.exposureUsd)}，过了 ${usdCompact(a.tierUsd)} 这一档 · 买入均价 ${cents(a.avgBuyPrice)}${a.priceAt != null ? ` · 现价约 ${cents(a.priceAt)}` : ""}${a.sellUsd > 0 ? ` · 期间卖出 ${usd(a.sellUsd)}` : ""}`,
@@ -397,12 +440,15 @@ export function formatAccumAlert(
   } = {},
 ): string {
   const lines: string[] = [];
+  const build = a.source === "build";
   lines.push(
-    `🧩 <b>拆单累计过 ${usdCompact(a.tierUsd)}</b> · ${esc(RESEARCH_LABEL)}`,
+    `🧩 <b>拆单累计过 ${usdCompact(a.tierUsd)}</b>${build ? " · 跨天建仓" : ""} · ${esc(RESEARCH_LABEL)}`,
   );
   lines.push(`<b>${esc(a.title)}</b> · ${esc(a.outcome)}`);
   lines.push(
-    `${short(a.wallet)} 近 ${hoursText(a.windowSec)} 小时 <b>${a.buyCount}</b> 笔买入，单笔都不到 ${usd(ACCUM_RULES.splitCeilingUsd)}（最大 ${usd(a.maxBuyUsd)}）`,
+    build
+      ? `${short(a.wallet)} 近 ${buildSpanText(a.windowSec)}分 <b>${a.buyCount}</b> 张合单买入，单笔都不到 ${usd(ACCUM_RULES.splitCeilingUsd)}（最大 ${usd(a.maxBuyUsd)}）`
+      : `${short(a.wallet)} 近 ${hoursText(a.windowSec)} 小时 <b>${a.buyCount}</b> 笔买入，单笔都不到 ${usd(ACCUM_RULES.splitCeilingUsd)}（最大 ${usd(a.maxBuyUsd)}）`,
   );
   lines.push(
     `留存成本 <b>${usd(a.exposureUsd)}</b> · 买入均价 ${cents(a.avgBuyPrice)}${a.priceAt != null ? ` · 现价约 ${cents(a.priceAt)}` : ""}${a.sellUsd > 0 ? ` · 期间卖出 ${usd(a.sellUsd)}` : ""}`,
@@ -426,7 +472,9 @@ export function formatAccumAlert(
     );
   }
   lines.push(
-    `<i>只看得到单笔 ≥${usd(a.floorUsd)} 的成交，更小的卖出看不到，留存成本可能偏高。${esc(RESEARCH_FOOTER)}</i>`,
+    build
+      ? `<i>${esc(BUILD_ACCUM_NOTE)}${esc(RESEARCH_FOOTER)}</i>`
+      : `<i>只看得到单笔 ≥${usd(a.floorUsd)} 的成交，更小的卖出看不到，留存成本可能偏高。${esc(RESEARCH_FOOTER)}</i>`,
   );
   return lines.join("\n");
 }
@@ -466,6 +514,11 @@ export interface AccumCycleDeps {
   send?: (html: string) => Promise<void>;
   nowSec?: number;
   publicUrl?: string;
+  /**
+   * 建仓层串起来的候选(lib/orders/buildAccum.ts;开关 buildAccum 关着时不传)。排在窗口里的
+   * 候选后面判,过档去重和窗口里的共用一套(同一钱包、市场、结果)。
+   */
+  buildCandidates?: BuildAccumCandidate[];
 }
 
 export interface AccumCycleResult {
@@ -504,8 +557,12 @@ export async function runAccumCycle(
     overflow: 0,
     pruned: pruneAccumAlerts(db, nowSec),
   };
-  if (trades.length === 0) return result;
-  const found = detectAccumCandidates(trades);
+  const builds = deps.buildCandidates ?? [];
+  if (trades.length === 0 && builds.length === 0) return result;
+  const found = [
+    ...(trades.length > 0 ? detectAccumCandidates(trades) : []),
+    ...builds,
+  ];
   if (found.length === 0) return result;
   const local = lookupWallets(
     db,
@@ -528,35 +585,41 @@ export async function runAccumCycle(
       ORDER BY created_at DESC, id DESC LIMIT 1`,
   );
   const ins = db.prepare(
-    `INSERT INTO accum_alerts (wallet, condition_id, outcome_index, outcome, asset, title, slug, event_slug, tier_usd, exposure_usd, buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts, wallet_status, covered_sec, window_sec, floor_usd, rule_version, created_at)
-     VALUES (@wallet, @conditionId, @outcomeIndex, @outcome, @asset, @title, @slug, @eventSlug, @tierUsd, @exposureUsd, @buyUsd, @sellUsd, @buyCount, @maxBuyUsd, @avgBuyPrice, @priceAt, @firstTs, @lastTs, @walletStatus, @coveredSec, @windowSec, @floorUsd, @ruleVersion, @createdAt)`,
+    `INSERT INTO accum_alerts (wallet, condition_id, outcome_index, outcome, asset, title, slug, event_slug, tier_usd, exposure_usd, buy_usd, sell_usd, buy_count, max_buy_usd, avg_buy_price, price_at, first_ts, last_ts, wallet_status, covered_sec, window_sec, floor_usd, rule_version, created_at, source)
+     VALUES (@wallet, @conditionId, @outcomeIndex, @outcome, @asset, @title, @slug, @eventSlug, @tierUsd, @exposureUsd, @buyUsd, @sellUsd, @buyCount, @maxBuyUsd, @avgBuyPrice, @priceAt, @firstTs, @lastTs, @walletStatus, @coveredSec, @windowSec, @floorUsd, @ruleVersion, @createdAt, @source)`,
   );
   const del = db.prepare("DELETE FROM accum_alerts WHERE id = ?");
   // 判断与写入同一个 IMMEDIATE 事务:另一个进程同一轮也在判,后到的那个看得见先到的那行。
-  const claim = db.transaction((c: AccumCandidate): AccumAlert | null => {
-    const last = selLast.get(c.wallet, c.conditionId, c.outcomeIndex) as
-      | { tier_usd: number; created_at: number }
-      | undefined;
-    if (
-      last &&
-      nowSec - last.created_at <= rearmSec &&
-      c.tierUsd <= last.tier_usd
-    ) {
-      return null;
-    }
-    const row: Omit<AccumAlert, "id"> = {
-      ...c,
-      priceAt: c.asset != null ? (prices.get(c.asset) ?? null) : null,
-      walletStatus: local.get(c.wallet)?.status ?? "none",
-      coveredSec,
-      windowSec,
-      floorUsd,
-      ruleVersion: ACCUM_RULES.version,
-      createdAt: nowSec,
-    };
-    const id = Number(ins.run(row).lastInsertRowid);
-    return { id, ...row };
-  });
+  const claim = db.transaction(
+    (c: AccumCandidate & { windowSec?: number }): AccumAlert | null => {
+      const last = selLast.get(c.wallet, c.conditionId, c.outcomeIndex) as
+        | { tier_usd: number; created_at: number }
+        | undefined;
+      if (
+        last &&
+        nowSec - last.created_at <= rearmSec &&
+        c.tierUsd <= last.tier_usd
+      ) {
+        return null;
+      }
+      const row: Omit<AccumAlert, "id"> = {
+        ...c,
+        priceAt: c.asset != null ? (prices.get(c.asset) ?? null) : null,
+        walletStatus: local.get(c.wallet)?.status ?? "none",
+        // 建仓层那一条的窗口是它自己的时长,覆盖不看深窗口。
+        coveredSec: c.source === "build" ? null : coveredSec,
+        windowSec:
+          c.source === "build" ? (c.windowSec ?? windowSec) : windowSec,
+        floorUsd,
+        ruleVersion: ACCUM_RULES.version,
+        createdAt: nowSec,
+      };
+      const id = Number(
+        ins.run({ ...row, source: c.source ?? "window" }).lastInsertRowid,
+      );
+      return { id, ...row };
+    },
+  );
 
   const overflow: AccumAlert[] = [];
   for (const c of candidates) {
