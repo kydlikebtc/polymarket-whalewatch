@@ -223,6 +223,40 @@ describe("nextCheckAt / 变化判定", () => {
       false,
     );
     expect(moved.phaseSince).toBe(NOW);
+    // 新版市场(W4):挑战期截止只在挑战期里存,别的阶段是 null。
+    const umaRound = {
+      state: "proposed",
+      cycle: 1,
+      requestedAt: NOW - 600,
+      proposalCount: 1,
+      disputeCount: 0,
+      proposed: { kind: "outcome" as const, index: 0 as const },
+      proposer: null,
+      proposedAt: NOW - 300,
+      challengeEndsAt: NOW + 7200,
+      disputer: null,
+      disputedAt: null,
+      settled: null,
+    };
+    expect(
+      toStoredSettlement(
+        cid(1),
+        state(1, { phase: "proposed", status: "active", uma: umaRound }),
+        prev,
+        NOW,
+        false,
+      ).challengeEndsAt,
+    ).toBe(NOW + 7200);
+    expect(
+      toStoredSettlement(
+        cid(1),
+        state(1, { phase: "challenged", status: "active", uma: { ...umaRound, state: "disputed" } }),
+        prev,
+        NOW,
+        false,
+      ).challengeEndsAt,
+    ).toBeNull();
+    expect(same.challengeEndsAt).toBeNull();
     const missing = toStoredSettlement(cid(1), null, undefined, NOW, false);
     expect(missing).toMatchObject({
       phase: "missing",
@@ -283,6 +317,20 @@ describe("runSettlementWatch", () => {
               status: "proposed",
               verdict: { kind: "outcome", index: 0 },
               expectedAt: NOW + 7200,
+              uma: {
+                state: "proposed",
+                cycle: 1,
+                requestedAt: NOW - 600,
+                proposalCount: 1,
+                disputeCount: 0,
+                proposed: { kind: "outcome", index: 0 },
+                proposer: null,
+                proposedAt: NOW - 300,
+                challengeEndsAt: NOW + 7000,
+                disputer: null,
+                disputedAt: null,
+                settled: null,
+              },
             })
           : state(2);
       },
@@ -303,8 +351,10 @@ describe("runSettlementWatch", () => {
       phase: "proposed",
       verdict: { kind: "outcome", index: 0 },
       expectedAt: NOW + 7200,
+      challengeEndsAt: NOW + 7000,
       nextCheckAt: NOW + TICK,
     });
+    expect(s.get(cid(2))?.challengeEndsAt).toBeNull();
     // 已过结束时间的待提议:每轮查
     expect(s.get(cid(2))).toMatchObject({ phase: "pending", nextCheckAt: NOW + TICK });
     expect(changes()).toEqual([

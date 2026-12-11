@@ -277,6 +277,9 @@ export const DICT_MARKET: Record<string, string> = {
   "还有 {n} 条更早的说明": "{n} earlier clarification(s)",
   "原文以 Polymarket 市场页为准；本站只是转述，结算判定和战绩不看它。":
     "Polymarket's market page has the authoritative text; this is a copy, and neither settlement here nor the record reads it.",
+  "挑战期到 {t}": "challenge window ends {t}",
+  "UMA 第 {n} 轮": "UMA round {n}",
+  "提议 {p} 次 · 质疑 {d} 次": "{p} proposal(s) · {d} dispute(s)",
   "结算进度没查到，稍后再试":
     "Couldn't load the resolution status. Try again shortly.",
   上游没有这个市场的结算记录: "No resolution record upstream for this market",

@@ -183,6 +183,31 @@ const TOP_LIST: Row[] = Array.from({ length: 150 }, (_, i) => topRow(i));
 
 const FEED_PAGE_1 = [closedFeedRow(`0x${"f".repeat(64)}`, 3_600)];
 const FEED_PAGE_2 = [closedFeedRow(`0x${"7".repeat(64)}`, 7_200)];
+/** 新版(V2)市场走 UMA 结算的一行(字段按 2026-12 的 Get resolution state 文档)。 */
+const UMA_ROW = {
+  condition_id: `0x${"f".repeat(64)}`,
+  status: "resolved",
+  payouts: [1, 0],
+  uma: {
+    state: "settled",
+    cycle: 1,
+    requested_at: iso(NOW - 4 * 3600),
+    proposal_count: 1,
+    dispute_count: 0,
+    proposal: {
+      proposer: `0x${"9".repeat(40)}`,
+      price: "1000000000000000000",
+      proposed_at: iso(NOW - 3 * 3600),
+      expires_at: iso(NOW - 3600),
+      transaction_hash: `0x${"8".repeat(64)}`,
+      log_index: 3,
+    },
+    dispute: null,
+    request_transaction_hash: `0x${"7".repeat(64)}`,
+    request_log_index: 1,
+    settled_price: "1000000000000000000",
+  },
+};
 
 // 结算清零记录读的那份列表(累计成交 $100,000 以上):一个刚结算的(探针不拿它判)、
 // 一个结算满一小时的,第二个结果赢。
@@ -524,6 +549,10 @@ function route(url: URL, init?: RequestInit): unknown {
       }
       if (p === "/v2/value") return { data: { proxy_wallet: q.get("user"), value: 250_000 } };
       if (p === "/v2/resolutions") {
+        // 近一天结算的那个(新结算列表的第一行)是走 UMA 的新版市场:行上带 uma 对象。
+        if (q.get("condition") === FEED_PAGE_1[0].conditionId) {
+          return { data: [UMA_ROW] };
+        }
         return { data: [{ condition_id: RESOLVED, status: "resolved", payouts: [1, 0] }] };
       }
       if (p === "/v2/prices-history") {
@@ -579,7 +608,12 @@ const isKeysetGamma = (url: URL) =>
  * 假上游。`gamma` 可以改写 gamma 的回答(返回 undefined 照常答),用来造「keyset
  * 挂了」「旧路由关了」「两边对不上」。
  */
-function makeFetch(opts: { gamma?: (url: URL) => Response | undefined } = {}): typeof fetch {
+function makeFetch(
+  opts: {
+    gamma?: (url: URL) => Response | undefined;
+    data?: (url: URL) => Response | undefined;
+  } = {},
+): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     if (url.host === "docs.polymarket.com" && url.pathname === "/changelog.md") {
@@ -593,6 +627,10 @@ function makeFetch(opts: { gamma?: (url: URL) => Response | undefined } = {}): t
     }
     if (url.host === "gamma-api.polymarket.com" && opts.gamma) {
       const r = opts.gamma(url);
+      if (r) return r;
+    }
+    if (url.host === "data-api.polymarket.com" && opts.data) {
+      const r = opts.data(url);
       if (r) return r;
     }
     const body = route(url, init);
@@ -932,8 +970,11 @@ describe("gamma: keyset first, legacy only as a fallback", () => {
     "gamma-slug",
     "gamma-updown",
   ];
-  const runWith = async (gamma: (url: URL) => Response | undefined) => {
-    const run = await runCanary({ fetch: makeFetch({ gamma }), wsFactory: bookSocket, gapMs: 0 });
+  const runWith = async (
+    gamma: (url: URL) => Response | undefined,
+    data?: (url: URL) => Response | undefined,
+  ) => {
+    const run = await runCanary({ fetch: makeFetch({ gamma, data }), wsFactory: bookSocket, gapMs: 0 });
     const byId = new Map(run.probes.map((p) => [p.id, p]));
     const codes = (id: string) =>
       byId.get(id)!.findings.filter((f) => f.severity !== "info").map((f) => f.code);
@@ -1029,6 +1070,29 @@ describe("gamma: keyset first, legacy only as a fallback", () => {
     });
     expect(codes("market-clarifications")).toEqual(
       expect.arrayContaining(["clarify_order", "clarify_lookup"]),
+    );
+  });
+
+  it("resolutions-uma reads the uma object of a new-version market", async () => {
+    const { byId } = await runWith(() => undefined);
+    const p = byId.get("resolutions-uma");
+    expect(p?.status).toBe("pass");
+    const note = p!.findings.find((f) => f.code === "info")?.message ?? "";
+    expect(note).toContain("问了 1 个,1 个带 uma(state:settled 1)");
+    expect(note).toContain("proposal{expires_at,log_index,price,proposed_at,proposer,transaction_hash}");
+  });
+
+  it("resolutions-uma fails when the uma object loses the fields the site reads", async () => {
+    const { codes } = await runWith(() => undefined, (u) =>
+      u.pathname === "/v2/resolutions"
+        ? json({ data: [{ ...UMA_ROW, uma: { cycle: 1 } }] })
+        : undefined,
+    );
+    expect(codes("resolutions-uma")).toEqual(
+      expect.arrayContaining([
+        "missing:uma.state,uma.proposal_count,uma.dispute_count,uma.proposal",
+        "uma_unparsed",
+      ]),
     );
   });
 

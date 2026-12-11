@@ -82,6 +82,11 @@ export interface StoredSettlement {
   updatedAt: number | null;
   resolvedAt: number | null;
   wasArbitrated: boolean | null;
+  /**
+   * 挑战期到几点(V2 市场 UMA 这一轮提议的 expires_at,W4):只在挑战期里有,别的阶段和
+   * 不走 UMA 的市场是 null(老行、老测试里没有这一项也按 null 读)。
+   */
+  challengeEndsAt?: number | null;
   /** 本站第一次看到这个状态(阶段、提议、是否被质疑过)的那一轮。 */
   phaseSince: number;
   checkedAt: number;
@@ -227,6 +232,7 @@ export function toStoredSettlement(
           updatedAt: null,
           resolvedAt: null,
           wasArbitrated: null,
+          challengeEndsAt: null,
         }
       : {
           phase: state.phase as SettlePhase,
@@ -238,6 +244,10 @@ export function toStoredSettlement(
           updatedAt: state.updatedAt,
           resolvedAt: state.resolvedAt,
           wasArbitrated: state.wasArbitrated,
+          challengeEndsAt:
+            state.phase === "proposed"
+              ? (state.uma?.challengeEndsAt ?? null)
+              : null,
         };
   const changed = !prev || stateKey(prev) !== stateKey(base);
   return {
@@ -253,7 +263,7 @@ export function toStoredSettlement(
 
 const COLS = `condition_id, phase, status, verdict, contested, extended_review,
   expected_at, updated_at, resolved_at, was_arbitrated, phase_since, checked_at,
-  next_check_at`;
+  next_check_at, challenge_ends_at`;
 
 type WatchRow = {
   condition_id: string;
@@ -269,6 +279,7 @@ type WatchRow = {
   phase_since: number;
   checked_at: number;
   next_check_at: number | null;
+  challenge_ends_at: number | null;
 };
 
 function fromRow(r: WatchRow): StoredSettlement {
@@ -286,6 +297,7 @@ function fromRow(r: WatchRow): StoredSettlement {
     phaseSince: r.phase_since,
     checkedAt: r.checked_at,
     nextCheckAt: r.next_check_at,
+    challengeEndsAt: r.challenge_ends_at,
   };
 }
 
@@ -401,14 +413,15 @@ export async function runSettlementWatch(
   const failed = new Set(batch.failed.map((c) => c.toLowerCase()));
 
   const upsert = db.prepare(
-    `INSERT INTO settlement_watch (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO settlement_watch (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(condition_id) DO UPDATE SET phase = excluded.phase,
        status = excluded.status, verdict = excluded.verdict,
        contested = excluded.contested, extended_review = excluded.extended_review,
        expected_at = excluded.expected_at, updated_at = excluded.updated_at,
        resolved_at = excluded.resolved_at, was_arbitrated = excluded.was_arbitrated,
        phase_since = excluded.phase_since, checked_at = excluded.checked_at,
-       next_check_at = excluded.next_check_at`,
+       next_check_at = excluded.next_check_at,
+       challenge_ends_at = excluded.challenge_ends_at`,
   );
   const logChange = db.prepare(
     `INSERT INTO settlement_changes (condition_id, at, from_phase, to_phase, verdict, contested, title)
@@ -454,6 +467,7 @@ export async function runSettlementWatch(
         next.phaseSince,
         next.checkedAt,
         next.nextCheckAt,
+        next.challengeEndsAt ?? null,
       );
     }
     db.prepare("DELETE FROM settlement_changes WHERE at < ?").run(

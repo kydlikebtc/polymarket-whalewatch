@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — UMA rounds of new-version markets (V2 市场结算进度)
+
+Since 12-04 `/v2/resolutions` rows of Protocol V2 markets that resolve through UMA carry a `uma` object for the
+current round (`state` requested / proposed / disputed / settled, `cycle`, proposal and dispute counts, the open
+`proposal` with `expires_at`, the open `dispute`, `settled_price`), while the top-level `status` stays the market's own
+state (`active` and the like) until UMA settles. The site read only `status`, so a V2 market in its challenge window
+showed as 「待提议」 on the market card, the holdings board marks, the calendar and the resolution radar, and personal
+rules never heard of its proposal. `lib/resolutions.ts` now parses the object (`ResolutionState.uma`) and, when the
+top-level status says nothing yet (pending or unknown), takes the phase and proposal from it: proposed → 挑战期
+(contested from round 2), disputed → 被质疑 or, at two disputes, UMA 投票, requested after a dispute → 被质疑,
+settled → 已结算 at the settled price. A top-level `resolved` or `arbitration` still wins. The challenge window's end
+is stored on `settlement_watch` (`challenge_ends_at`) and shown on the market card's resolution line, with the round
+and the proposal and dispute counts once disputed, and in the calendar's settling table. The docs list no bond field,
+so none is shown. A daily canary probe (`resolutions-uma`) asks for up to 12 markets settled in the last day and checks
+the object still parses. Display only: settlement and the record still follow gamma; contract endpoints keep their
+fields (their phases get more accurate for V2 markets).
+
 ### 2026-12-11 — Resolution clarifications (结算说明提醒)
 
 Since 11-25 gamma lists the notes Polymarket posts on a market after trading starts to spell out how it settles

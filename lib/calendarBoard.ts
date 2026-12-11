@@ -85,6 +85,11 @@ export interface SettlingMarket {
   verdict: 0 | 1 | "split" | null;
   /** 上游预计的结算时刻(上游原话:不是保证的截止时间);只有 resolutions 有。 */
   expectedAt: number | null;
+  /**
+   * 挑战期到几点(V2 市场 UMA 这一轮提议的 expires_at,W4):过了没人质疑就结清。只有挑战期里、
+   * 走 UMA 的 V2 市场有。
+   */
+  challengeEndsAt: number | null;
   /** 本站第一次看到这个阶段的时刻;只有 resolutions 有。 */
   since: number | null;
   endTs: number | null;
@@ -222,6 +227,7 @@ export function calendarFromRows(
         source: settle.stored ? "resolutions" : "gamma",
         verdict: verdictOf(settle.stored),
         expectedAt: settle.stored?.expectedAt ?? null,
+        challengeEndsAt: settle.stored?.challengeEndsAt ?? null,
         since: settle.stored?.phaseSince ?? null,
         endTs: r.endTs,
         vol24: roundOrNull(r.vol24),
