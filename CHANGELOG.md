@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Daily one-minute retention check (一分钟价保留期每天验)
+
+Since price history moved to the Data API's `/v2/prices-history` (PR #194), two things assume v2 keeps the one-minute
+grid for 7 days, as its docs say: the 1/5/15-minute marks of result backfill retry until 7 days after the fill, and
+`V2_PRICE_GRIDS` picks the one-minute grid for windows inside 7 days. Only the PR-only probe measured that. The daily
+upstream canary now runs `prices-history-1m-retention`: three requests (the market snapshot's first page to pick an
+older market, then the one hour 6.75 days back on the one- and ten-minute grids) and warns `minute_retention_short`
+when that hour is no longer at one-minute grain, so a shorter retention shows in that day's canary issue instead of as
+marks that quietly stay empty. An hour with no points on either grid is only noted. Canary only: no site change.
+
 ### 2026-12-11 — Permanent tables in the storage ledger (存储台账登记永久表)
 
 The order engine keeps six tables for good by design (`orders`, `order_chains`, `order_events`, `order_quotes`,

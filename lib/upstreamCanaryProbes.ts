@@ -2107,6 +2107,61 @@ const minuteHistoryProbe: Probe = {
   },
 };
 
+// 一分钟价格的保留期,每天轻量验一次(下一轮脑暴 W13,2026-12-11)。上面那个探针只在 PR 上跑、
+// 8 档 16 次请求;这里每天只问 3 次:全市场快照第一页挑老市场(1 次),6.75 天前那一小时按
+// 1 分钟网格、10 分钟网格各一次(2 次)。结果回填的 1/5/15 分钟价在成交后 7 天内重试
+// (MINUTE_RETRY_HORIZON_SEC),取价按 v2 文档的 1 分钟网格留 7 天挑粒度(V2_PRICE_GRIDS):
+// v2 哪天把一分钟数据留得更短,这一档先变成「比一分钟粗」,当天的金丝雀 issue 就报,不用等读数
+// 悄悄空掉。那一小时两档都没点(市场那时没成交)不算,只记一行。
+/** 每天验的那一档离现在几天(留出 7 天保留期前的余量,不卡在边上)。 */
+export const MINUTE_RETENTION_PROBE_DAYS = 6.75;
+
+const minuteRetentionProbe: Probe = {
+  id: "prices-history-1m-retention",
+  group: "data-api",
+  label: `GET /v2/prices-history bucket_seconds=60 · ${MINUTE_RETENTION_PROBE_DAYS} 天前还是一分钟粒度(1/5/15 分钟价重试 7 天靠它)`,
+  // 3 次请求,每次最多 15 秒。
+  timeoutMs: 60_000,
+  async run(c) {
+    const top = await readTopMarkets({ maxPages: 1 });
+    const old = pickOldMarket(top.rows);
+    const token = old?.token0 ?? c.fx.market?.tokenId ?? null;
+    if (!token) {
+      c.warn(
+        "minute_retention_no_market",
+        "全市场快照和取样市场都没给出 token,这一轮没验一分钟保留期",
+      );
+      return;
+    }
+    const end = Math.round(c.nowSec - MINUTE_RETENTION_PROBE_DAYS * 86_400);
+    const start = end - MINUTE_PROBE_SPAN_SEC;
+    const minute = seriesStep(
+      await fetchGridWindow(token, start, end, 60),
+      start,
+      end,
+    );
+    const tenMin = seriesStep(
+      await fetchGridWindow(token, start, end, 600),
+      start,
+      end,
+    );
+    const verdict = minuteAgeVerdict(minute, tenMin);
+    const step =
+      minute.medianStepSec == null
+        ? ""
+        : `,间隔中位数 ${minute.medianStepSec} 秒`;
+    c.info(
+      `${old ? `「${old.title ?? old.conditionId}」` : "取样市场"} ${MINUTE_RETENTION_PROBE_DAYS} 天前(${isoMinute(start)} 起):一分钟档 ${minute.points} 个点${step};十分钟档 ${tenMin.points} 个点 → ${MINUTE_VERDICT_TEXT[verdict]}`,
+    );
+    if (verdict === "coarse") {
+      c.warn(
+        "minute_retention_short",
+        `${MINUTE_RETENTION_PROBE_DAYS} 天前已经取不到一分钟粒度:v2 的一分钟数据留不到 7 天了。结果回填的 1/5/15 分钟价重试 7 天会有一截白跑,lib/priceHistory.ts 的 V2_PRICE_GRIDS 也要跟着改`,
+      );
+    }
+  },
+};
+
 // 点名补读(拆单聚合 S15)按钱包和时间窗读成交:/v2/trades 带 user、condition、side、start、end 和
 // taker_only(lib/polymarket.ts 的 getWalletTrades,引擎用 rereadVia 拼成一次补读)。规格的做法是
 // 先探后开:这个探针在 PR 上确认时间窗生效、taker_only=false 多给了钱包自己的挂单成交,才把
@@ -3306,6 +3361,7 @@ export const PROBES: Probe[] = [
   globalOiProbe,
   resolutionsProbe,
   fineSeriesProbe,
+  minuteRetentionProbe,
   priceAtProbe,
   combosProbe,
   gammaMarketProbe,
