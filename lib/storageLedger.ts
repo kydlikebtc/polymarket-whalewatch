@@ -422,6 +422,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "合单触发条件的快照，按内容的哈希去重",
     why: "每张单记着按哪套参数合的；只有几十行",
   },
+  {
+    table: "weekly_reports",
+    what: "每周一冻结的上一周周报成绩单（下一轮脑暴 W15）",
+    why: "公开页 /weekly/<日期> 是固定地址，发出去的链接要一直打得开；一周一行",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

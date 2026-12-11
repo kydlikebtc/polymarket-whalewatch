@@ -1082,6 +1082,25 @@ export const DOCS_SECTIONS: DocsSection[] = [
     guideId: "record",
   },
   {
+    id: "weekly",
+    group: "signals",
+    title: "周报",
+    href: "/weekly",
+    lead: "本站纸面策略每一周的成绩单：每周一冻结上一周，一周一个固定地址，可以分享。",
+    what: [
+      "每一周一页：结算笔数、胜率和纸面盈亏，按策略分开的一张表，和这一周盈亏最大的 10 笔。",
+      "Telegram 频道和 X 上的周一周报说的是同一份数，链接指到这一页。",
+    ],
+    steps: [
+      "打开 /weekly 看所有冻结过的周，点一周进去；页底可以翻到上一周、下一周。",
+      "想分享就直接发这一页的地址，聊天软件和 X 上会带出这一周的成绩单图。",
+    ],
+    tips: [
+      "一周按 UTC 算，周一 01:00 冻结，之后不再改。纸面模拟，不是投资建议。",
+    ],
+    guideId: "weekly",
+  },
+  {
     id: "calibration",
     group: "signals",
     title: "市场校准",

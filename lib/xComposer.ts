@@ -814,6 +814,8 @@ export interface WeeklyPostInput {
   bestName: string;
   bestRoiPct: number;
   url: string;
+  /** 链接前那几个字:省略 = 「Full verified record」;链到那一周的周报页时是「Full week」(W15)。 */
+  urlLabel?: string;
   /** 自定义文案模板(/manage 可配):null/省略 = 内置文案。 */
   template?: string | null;
 }
@@ -863,7 +865,7 @@ export function composeWeeklyPost(i: WeeklyPostInput): string {
     `${settledLine}\n` +
     `💰 PnL ${pnl}\n` +
     `🏆 Best: ${strategyEn(i.bestName)} ${roi} ROI\n\n` +
-    `Full verified record: ${i.url}\n\n` +
+    `${i.urlLabel ?? "Full verified record"}: ${i.url}\n\n` +
     // 周报没有赛道可言(全站汇总),用品类标签代替;#SmartMoney 与其它模板
     // 一同去掉,理由见 buildTags 上方注释。
     `#Polymarket #PredictionMarkets`

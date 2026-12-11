@@ -2038,7 +2038,7 @@ against the per-cycle card cap like a market card; `/holdings` does not.
 ### I. X (Twitter) broadcast
 
 `xBroadcast.ts` · `xComposer.ts` · `xPublisher.ts` · `xOauth.ts` · `xAccounts.ts` · `xQuota.ts` ·
-`xSettings.ts` · `xPregame.ts` · `xSettled.ts` · `xWeekly.ts`
+`xSettings.ts` · `xPregame.ts` · `xSettled.ts` · `xWeekly.ts` · `weeklyArchive.ts`
 
 A pure _consumer_ of the `alerts` table, physically isolated from the Telegram path — any X failure is
 logged and dropped, never propagated. `xComposer` is template-only and enforces two hard invariants: ≤280
@@ -2050,6 +2050,16 @@ effect within 60s and never requires a restart. `xSettled` replies to the projec
 posts with the settled result — wins and losses both. The weekly post can carry a second image, the seven-day
 smart-money digest (`weeklyMoves`, off by default), fetched after the report card: a 204 (nothing that week) or
 a failure posts the report card alone, and either way it is one post at the same cost.
+
+`weeklyArchive.ts` (2026-12-11, W15) freezes each Monday-to-Sunday (UTC) week of the weekly report into
+`weekly_reports` (one row a week, permanent) after Monday 01:00 UTC, on the engine's 30-second delivery loop; the
+first run backfills eight weeks, weeks with nothing settled get no row, and a frozen week is never rewritten. Each
+row holds the same scorecard as the Telegram and X weekly posts plus the week's ten biggest settled positions by
+absolute P&L, both limited to tiers shown on the strategy center and never shadow tiers. `/weekly` lists the weeks
+and `/weekly/<Monday's date>` shows one (server-rendered, in the sitemap); `/api/og/weekly?week=<date>` draws its
+share image and answers 404 for a week that is not frozen. The Telegram and X weekly posts read the frozen week when
+it exists, so all three outlets show the same numbers, and link its page; without it they compute the past seven
+days as before.
 
 ### J. Operations and hardening
 

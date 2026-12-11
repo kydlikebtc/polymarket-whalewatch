@@ -38,6 +38,13 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Weekly report pages (周报公开页 + 分享图)
+
+Every Monday at 01:00 UTC the past week's paper-strategy scorecard is frozen, and each week gets its own page at
+`/weekly/<Monday's date>`: settled count, win rate, paper P&L, the per-strategy table and the ten biggest trades, with
+a share image. `/weekly` lists the weeks (the first run fills in the last eight). The Telegram and X weekly posts now
+use the frozen week, so the numbers match the page, and link to it. A frozen week is never changed afterwards.
+
 ### 2026-12-11 — Three steps for first visits (首访三步引导)
 
 The home page shows new visitors a 「三步用起来」 card above the strip: add markets to the watchlist, create a personal rule,

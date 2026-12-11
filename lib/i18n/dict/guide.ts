@@ -1029,4 +1029,18 @@ export const DICT_GUIDE: Record<string, string> = {
     "“Holding rewards” (below the endgame table): markets with holding rewards. Polymarket samples each position's value at the midpoint once an hour and pays 5% a year (since 2026-12-09, paid daily). Each row shows the price, the bid-ask spread and, for each outcome, how many days of rewards it takes to earn back a round trip bought at the best ask and sold at the best bid. The endgame table gains a “Holding rewards” column, with the line below adding it to the endgame annualized return.",
   "持仓奖励是按 Polymarket 公布的规则估的，不是实际到账；年化 5% 是官方 12-09 起的数，官方会调。哪些市场开了看 Polymarket 自己给的标记，只列行情快照里的市场（24 小时成交最大的 1,000 个）。价格越低的那一边，同样的钱领的奖励越少，抵掉价差要的天数越多。":
     "Holding rewards are estimates from Polymarket's published rules, not payouts; 5% a year is the official rate since 12-09 and Polymarket adjusts it. Which markets qualify comes from Polymarket's own flag, and only markets in the snapshot (the 1,000 with the most 24h volume) are listed. The cheaper side earns less on the same money, so it takes more days to earn back the spread.",
+  // 周报(W15,/weekly)
+  周报: "Weekly reports",
+  "本站纸面策略每一周的成绩单，每周一冻结上一周，一周一页。":
+    "The weekly scorecard of this site's paper strategies: each Monday the past week is frozen into a page of its own.",
+  "每一周一页：结算了几笔、胜率、纸面盈亏，按策略分开的结算数、盈亏和 ROI，和这一周盈亏最大的 10 笔（市场、策略、进场价到结算价、本金、盈亏）。":
+    "One page per week: positions settled, win rate and paper P&L; settlements, P&L and ROI per strategy; and the week's 10 biggest trades by P&L (market, strategy, entry to settlement price, stake, P&L).",
+  "Telegram 和 X 的周一周报读的是同一份，链接指到这一页；分享出去的图也是这一周的。":
+    "The Monday reports on Telegram and X read the same frozen copy and link to this page; the shared image is of the same week.",
+  "从 /weekly 的列表挑一周；页底有上一周、下一周，和策略中心、信号战绩的入口。":
+    "Pick a week from the list at /weekly; the bottom of each page links to the weeks before and after and to the strategy center and the signal record.",
+  "一周是周一 0 点到下周一 0 点（UTC），按仓位结算的时刻归周；周一 01:00 冻结，之后晚到的结算和公开档位的调整都不回头改。":
+    "A week runs from Monday 00:00 to the next Monday 00:00 (UTC) and positions count in the week they settled; it is frozen on Monday at 01:00, and later settlements or changes to the public tiers never rewrite it.",
+  "口径：全部是纸面模拟、零真实资金，不是投资建议；只算策略中心公开展示的策略。没有结算的周没有页面。":
+    "Basis: everything is paper-simulated with no real money and is not financial advice; only strategies shown on the strategy center count. A week with no settlements has no page.",
 };

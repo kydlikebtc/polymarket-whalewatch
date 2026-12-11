@@ -6,6 +6,7 @@ import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
 import { initializeOnboardingSchema } from "./onboarding";
+import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
 import { initializeSeriesSchema } from "./seriesSchema";
 
@@ -1381,6 +1382,8 @@ export function openDb(path = "data.sqlite") {
   initializeWebPushSchema(db);
   // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
   initializeOnboardingSchema(db);
+  // 周报存档(下一轮脑暴 W15,lib/weeklyArchive.ts):每周一冻一份上一周的成绩单。
+  initializeWeeklyArchiveSchema(db);
   initializeUpdownSchema(db);
   initializeSeriesSchema(db);
   return db;

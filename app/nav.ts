@@ -71,6 +71,7 @@ export const NAV: NavEntry[] = [
       { href: "/alerts", label: "实时告警" },
       { href: "/follow", label: "策略中心" },
       { href: "/record", label: "信号战绩" },
+      { href: "/weekly", label: "周报" },
       { href: "/calibration", label: "市场校准" },
     ],
   },

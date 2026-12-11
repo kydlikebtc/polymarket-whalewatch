@@ -8,6 +8,7 @@ import {
   pickTgScorecardRows,
   runTgContentCycle,
 } from "./tgContent";
+import { freezeWeeklyReports, weekSlug } from "./weeklyArchive";
 
 const PUBLIC_URL = "https://example.test";
 // 第 200 天 00:00 UTC 起算;+14h 过内容帖时刻闸。
@@ -203,6 +204,23 @@ describe("composeWeeklyMessage", () => {
     expect(html).toContain("纸面模拟,零真实资金");
     expect(html).toContain(`${PUBLIC_URL}/follow`);
     expect(html).toContain("−12.3%");
+    expect(html).not.toContain("本周周报页");
+  });
+
+  it("有周报存档(W15)时链接那一周的公开页", () => {
+    const html = composeWeeklyMessage({
+      weekLabel: "Aug 10–Aug 16",
+      settled: 1,
+      wins: 1,
+      losses: 0,
+      winRatePct: 100,
+      pnlUsd: 100,
+      rows: [{ name: "巨鲸", settled: 1, pnlUsd: 100, roiPct: 20 }],
+      publicUrl: PUBLIC_URL,
+      weekPath: "/weekly/2026-08-10",
+    });
+    expect(html).toContain(`<a href="${PUBLIC_URL}/weekly/2026-08-10">本周周报页 →</a>`);
+    expect(html).toContain(`${PUBLIC_URL}/record`);
   });
 });
 
@@ -401,6 +419,8 @@ describe("runTgContentCycle", () => {
       }),
     ).toBe(1);
     expect(sent[0]).toContain("周报成绩单");
+    // 没有存档(没跑过冻结):照旧往回数 7 天现算,不带周报页链接。
+    expect(sent[0]).not.toContain("/weekly/");
     // 周二不再发。
     expect(
       await runTgContentCycle({
@@ -410,6 +430,45 @@ describe("runTgContentCycle", () => {
         nowSec: monday + 86_400 + 14 * 3600,
       }),
     ).toBe(0);
+    db.close();
+  });
+
+  it("周报存档(W15):周一读冻好的上一周,链接那一周的公开页", async () => {
+    const db = openDb(":memory:");
+    const sent: string[] = [];
+    let monday = DAY0;
+    while (new Date(monday * 1000).getUTCDay() !== 1) monday += 86_400;
+    const sid = (
+      db
+        .prepare("SELECT id FROM follow_strategies WHERE name = '巨鲸'")
+        .get() as { id: number }
+    ).id;
+    // 上一周周三结算一笔;冻结以后(周一早上)再到一笔,不进这一期。
+    const insert = db.prepare(
+      `INSERT INTO follow_positions
+         (strategy_id, condition_id, outcome, status, exit_ts, realized_pnl, size_usd)
+       VALUES (?, ?, 'Yes', 'settled', ?, ?, 500)`,
+    );
+    insert.run(sid, "0xa", monday - 5 * 86_400, 120);
+    freezeWeeklyReports(db, monday + 3600);
+    insert.run(sid, "0xb", monday + 2 * 3600, 900);
+    expect(
+      await runTgContentCycle({
+        db,
+        senders: {
+          weekly: async (h: string) => {
+            sent.push(h);
+          },
+        },
+        publicUrl: PUBLIC_URL,
+        nowSec: monday + 14 * 3600,
+      }),
+    ).toBe(1);
+    const slug = weekSlug(monday - 7 * 86_400);
+    expect(sent[0]).toContain(`${PUBLIC_URL}/weekly/${slug}`);
+    expect(sent[0]).toContain("1 笔结算");
+    expect(sent[0]).toContain("纸面盈亏 $120");
+    expect(sent[0]).not.toContain("$1,020");
     db.close();
   });
 });

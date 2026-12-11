@@ -27,6 +27,7 @@ export const DISCORD_SERVICES = [
     { command: "selftest", label: "聪明钱自测", path: "/selftest", mode: "cache", detail: "提供地址读取缓存判决；完整刷新在网页" },
     { command: "strategy", label: "策略中心", path: "/follow", mode: "summary", detail: "公开策略动态；参数、回测与研究在网页" },
     { command: "record", label: "信号战绩", path: "/record", mode: "summary", detail: "已公开发布信号的结果" },
+    { command: "services", label: "周报", path: "/weekly", mode: "link", detail: "页面入口" },
     { command: "help", label: "说明与术语", path: "/glossary", mode: "link", detail: "页面入口" },
     { command: "help", label: "使用指南", path: "/docs", mode: "link", detail: "页面入口" },
     { command: "help", label: "功能说明书", path: "/guide", mode: "link", detail: "页面入口" },
