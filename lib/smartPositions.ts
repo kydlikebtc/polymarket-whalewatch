@@ -128,6 +128,8 @@ const RowSchema = z.object({
   title: optStr,
   slug: optStr,
   event_slug: optStr,
+  event_title: optStr,
+  group_item_title: optStr,
   end_date: optStr,
   name: optStr,
   current_size: num,
@@ -151,6 +153,13 @@ export interface SmartPosition {
   title: string;
   slug: string;
   eventSlug: string;
+  /**
+   * 事件名和这一档的短名(2026-12-04 起 /v2/positions 的行带 event_title、group_item_title;
+   * 下一轮脑暴 W6)。多结果事件(负风险盘)里一个市场是一档,表里写「档名 + 事件名」比整句
+   * 问题好认。上游没给是空串;老行(加列之前存的)读出来也是空串。
+   */
+  eventTitle?: string;
+  groupItemTitle?: string;
   endDate: string | null;
   name: string | null;
   size: number; // 股数
@@ -204,6 +213,8 @@ export function parsePositions(
       title: (r.title ?? "").trim(),
       slug: r.slug ?? "",
       eventSlug: r.event_slug ?? "",
+      eventTitle: (r.event_title ?? "").trim(),
+      groupItemTitle: (r.group_item_title ?? "").trim(),
       endDate: r.end_date || null,
       name: displayName(r.name),
       size: r.current_size,
@@ -355,6 +366,9 @@ export interface HoldingMarket {
   title: string;
   slug: string;
   eventSlug: string;
+  /** 事件名、这一档的短名(多结果事件才有,见 SmartPosition);没有是空串。 */
+  eventTitle: string;
+  groupItemTitle: string;
   endDate: string | null;
   /** 有人头的一边,人多的在前(同人数比市值);至少一边。 */
   sides: HoldingSide[];
@@ -547,6 +561,8 @@ export function aggregateHoldings(rows: StoredPosition[]): HoldingMarket[] {
       title: m.head.title || conditionId,
       slug: m.head.slug,
       eventSlug: m.head.eventSlug,
+      eventTitle: m.head.eventTitle ?? "",
+      groupItemTitle: m.head.groupItemTitle ?? "",
       endDate: m.head.endDate,
       sides,
       hedged,
@@ -604,7 +620,9 @@ export function filterHoldings(
     (m) =>
       (needle === "" ||
         m.title.toLowerCase().includes(needle) ||
-        m.slug.toLowerCase().includes(needle)) &&
+        m.slug.toLowerCase().includes(needle) ||
+        m.eventTitle.toLowerCase().includes(needle) ||
+        m.groupItemTitle.toLowerCase().includes(needle)) &&
       m.sides.some(
         (s) =>
           s.walletCount >= opts.minWallets &&
@@ -657,11 +675,16 @@ export interface HoldingsResponse {
 
 // ---------------------------------------------------------------- 存取
 
-const SELECT_COLS = `wallet, condition_id, outcome_index, outcome, title, slug,
+/** smart_positions 和低价埋伏的 smart_cheap_positions 同一组列(./cheapPositions.ts 也用)。 */
+export const SELECT_COLS = `wallet, condition_id, outcome_index, outcome, title, slug,
   event_slug, end_date, name, size, cost_usd, cur_price, value_usd,
-  first_entry_at, last_event_at, mergeable, fetched_at`;
+  first_entry_at, last_event_at, mergeable, fetched_at, event_title, group_item_title`;
 
-type DbRow = {
+export const SELECT_PLACEHOLDERS = SELECT_COLS.split(",")
+  .map(() => "?")
+  .join(", ");
+
+export type DbRow = {
   wallet: string;
   condition_id: string;
   outcome_index: number;
@@ -679,9 +702,11 @@ type DbRow = {
   last_event_at: number | null;
   mergeable: number;
   fetched_at: number;
+  event_title: string | null;
+  group_item_title: string | null;
 };
 
-function fromDb(r: DbRow): StoredPosition {
+export function fromDb(r: DbRow): StoredPosition {
   return {
     wallet: r.wallet,
     conditionId: r.condition_id,
@@ -690,6 +715,8 @@ function fromDb(r: DbRow): StoredPosition {
     title: r.title ?? "",
     slug: r.slug ?? "",
     eventSlug: r.event_slug ?? "",
+    eventTitle: r.event_title ?? "",
+    groupItemTitle: r.group_item_title ?? "",
     endDate: r.end_date,
     name: r.name,
     size: r.size,
@@ -819,7 +846,8 @@ export function readLastRun(db: DB): SnapshotRun | null {
   }
 }
 
-function loadPool(db: DB): { wallets: string[]; skippedMm: number } {
+/** 快照的池子:白名单里不是做市机器人的钱包(低价埋伏 ./cheapPositions.ts 也用这一份)。 */
+export function loadPool(db: DB): { wallets: string[]; skippedMm: number } {
   // 与共识同一个池子、同一条做市判定(getAllSmartTags):没有 wallet_stats 的
   // 钱包照算 —— 判做市要证据,不能靠缺数据。库里的地址有混合大小写的(手工
   // 加的白名单),wallet_stats 的键是小写,所以按 lower() 连。
@@ -1018,7 +1046,7 @@ export async function runSmartPositionsSnapshot(
   );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO smart_positions (${SELECT_COLS})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (${SELECT_PLACEHOLDERS})`,
   );
   const run: SnapshotRun = {
     startedAt,
@@ -1094,6 +1122,8 @@ export async function runSmartPositionsSnapshot(
           p.lastEventAt,
           p.mergeable ? 1 : 0,
           finishedAt,
+          p.eventTitle ?? "",
+          p.groupItemTitle ?? "",
         );
         written++;
       }

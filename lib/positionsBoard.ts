@@ -115,6 +115,9 @@ export interface PositionMarket {
   title: string;
   slug: string;
   eventSlug: string;
+  /** 事件名、这一档的短名(多结果事件才有,lib/smartPositions.ts 的 SmartPosition);没有是空串。 */
+  eventTitle: string;
+  groupItemTitle: string;
   endDate: string | null;
   /** 事件的品类;没查到是 null(筛选里算「其他」)。 */
   category: string | null;
@@ -197,6 +200,8 @@ export function packPositions(
         title: "",
         slug: "",
         eventSlug: "",
+        eventTitle: "",
+        groupItemTitle: "",
         endDate: null,
         category: cat?.category || null,
         subcategory: cat?.subcategory || null,
@@ -209,6 +214,8 @@ export function packPositions(
       market.title = r.title || r.conditionId;
       market.slug = r.slug;
       market.eventSlug = r.eventSlug;
+      market.eventTitle = r.eventTitle ?? "";
+      market.groupItemTitle = r.groupItemTitle ?? "";
       market.endDate = r.endDate;
     }
     if (r.outcome && !market.outcomes[r.outcomeIndex]) {
@@ -250,14 +257,30 @@ export function packPositions(
   return { markets, wallets, positions };
 }
 
-/** GET /api/holdings/positions 的响应(页面与路由共用)。 */
+/**
+ * 页脚那一行用到的上一轮读数。「按仓位」是每小时的快照(SnapshotRun 去掉错误和变动统计),
+ * 「低价埋伏」是自己那一遍(lib/cheapPositions.ts 的 CheapRun),两边都有这几样。
+ */
+export type PositionsRun = Pick<
+  SnapshotRun,
+  | "startedAt"
+  | "finishedAt"
+  | "pool"
+  | "skippedMm"
+  | "ok"
+  | "failed"
+  | "truncated"
+  | "rows"
+>;
+
+/** GET /api/holdings/positions(和 /api/holdings/cheap)的响应(页面与路由共用)。 */
 export interface PositionsBoard {
   /** 最近一次成功快照的时刻;null = 还没拍过。 */
   snapshotAt: number | null;
   /** 最近一次快照比 STALE_AFTER_SEC 还旧。 */
   stale: boolean;
   /** 上一轮快照的统计(取到几个钱包、几个没取到、几个只取了一部分);null = 引擎还没跑过。 */
-  run: Omit<SnapshotRun, "firstError"> | null;
+  run: PositionsRun | null;
   /** 这一档的金额下限。 */
   minUsd: number;
   /** 过了下限的仓的总数;positions 最多 POSITIONS_MAX_ROWS 行(金额最大的那些)。 */

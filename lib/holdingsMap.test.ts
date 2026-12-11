@@ -60,6 +60,8 @@ const market = (
   title: `Market ${cid}`,
   slug: cid,
   eventSlug,
+  eventTitle: "",
+  groupItemTitle: "",
   endDate: null,
   sides,
   hedged: [],
@@ -148,6 +150,23 @@ describe("buildHoldingsMap", () => {
     expect(m.byWallet[0].tiles).toHaveLength(MAP_PER_WALLET);
     expect(m.byWallet[0].positions).toBeGreaterThan(MAP_PER_WALLET);
     expect(m.wallets).toBe(MAP_WALLETS + 3);
+  });
+
+  it("writes a multi-outcome market's option name on its tile, the full question stays in title", () => {
+    const [first, ...rest] = markets;
+    const m = buildHoldingsMap(
+      [
+        { ...first, eventTitle: "Who wins?", groupItemTitle: "Option A" },
+        ...rest,
+      ],
+      cat,
+    );
+    const tiles = m.byCat.flatMap((g) => g.tiles);
+    const t = tiles.find((x) => x.conditionId === first.conditionId)!;
+    expect(t.short).toBe("Option A");
+    expect(t.title).toBe(first.title);
+    const other = tiles.find((x) => x.conditionId !== first.conditionId)!;
+    expect(other.short).toBe(other.title);
   });
 
   it("is empty without a snapshot", () => {

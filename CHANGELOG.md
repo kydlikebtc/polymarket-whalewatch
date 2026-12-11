@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Multi-outcome market names and the Longshots view (多结果市场名 + 低价埋伏)
+
+Since 12-04 `/v2/positions` rows carry `event_title` and `group_item_title`. The hourly holdings snapshot now keeps
+both (`smart_positions` gains two columns), and the `/holdings` tables (By market, By position and the new view) show
+a market inside a multi-outcome event as its option's short name with the event name below, the full question on
+hover; search matches both. A fourth view, 「低价埋伏」 (Longshots), lists pool wallets' positions bought at an
+average of 5¢ or less: the snapshot keeps only each wallet's 200 largest positions by value and misses most of
+them, so `lib/cheapPositions.ts` asks every pool wallet again every 3 hours with `sort_by=AVG_PRICE` (lowest first,
+at least 10,000 shares, stop at the first row above 5¢, three pages at most) and stores positions costing at least
+$500 in `smart_cheap_positions`. The view reuses the By position table: cost floors $500 / $2k / $10k, biggest stake
+first, a 「押中能拿」 (pays if right) total of shares. `GET /api/holdings/cheap` serves it (site only). A daily
+canary probe (`positions-cheap`) checks the sort is still ascending and the title fields are still there. Display
+only: nothing is pushed and no record changes.
+
 ### 2026-12-11 — UMA rounds of new-version markets (V2 市场结算进度)
 
 Since 12-04 `/v2/resolutions` rows of Protocol V2 markets that resolve through UMA carry a `uma` object for the

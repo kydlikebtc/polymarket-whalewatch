@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { PositionsBoard, PositionRow } from "../../lib/positionsBoard";
 import {
   DEFAULT_POSITIONS_QUERY,
+  defaultPositionsQuery,
   filterPositions,
   heldDays,
   holdMatches,
   joinPositions,
+  marketLabel,
   parsePositionsQuery,
   positionCategoryOptions,
   positionKpis,
@@ -50,6 +52,8 @@ function board(positions: PositionRow[]): PositionsBoard {
         title: "Fed cuts in December?",
         slug: "fed-dec",
         eventSlug: "fed-december",
+        eventTitle: "Fed decision in December",
+        groupItemTitle: "25 bps cut",
         endDate: "2026-12-10",
         category: "Economy",
         subcategory: null,
@@ -60,6 +64,8 @@ function board(positions: PositionRow[]): PositionsBoard {
         title: "Lakers win the title?",
         slug: "lakers-title",
         eventSlug: "nba-champion",
+        eventTitle: "",
+        groupItemTitle: "",
         endDate: null,
         category: null,
         subcategory: null,
@@ -215,6 +221,8 @@ describe("positionKpis", () => {
       freshUsd: 7_000.3,
       hedged: 1,
     });
+    // 押中能拿 = 股数合计(一股 $1):三个仓各 10,000 股
+    expect(k.payoutUsd).toBe(30_000);
     expect(k.pnlUsd).toBeCloseTo(-999.7, 6);
     expect(positionKpis([])).toMatchObject({
       positions: 0,
@@ -282,5 +290,87 @@ describe("地址栏", () => {
       ["sort", "value"],
       ["dir", "asc"],
     ]);
+  });
+});
+
+describe("低价埋伏(mode=cheap)", () => {
+  it("档位、默认一档和默认排序都是自己的;不是默认的才写", () => {
+    expect(defaultPositionsQuery("cheap")).toEqual({
+      ...DEFAULT_POSITIONS_QUERY,
+      minUsd: 500,
+    });
+    expect(parsePositionsQuery("?view=cheap", "cheap")).toEqual(
+      defaultPositionsQuery("cheap"),
+    );
+    expect(parsePositionsQuery("?usd=2000", "cheap").minUsd).toBe(2_000);
+    // 「按仓位」的档位在这里不认
+    expect(parsePositionsQuery("?usd=100000", "cheap").minUsd).toBe(500);
+    expect(
+      positionsQueryEntries(
+        {
+          ...defaultPositionsQuery("cheap"),
+          sort: { key: "cost", dir: "desc" },
+        },
+        "cheap",
+      ),
+    ).toEqual([
+      ["usd", null],
+      ["hold", null],
+      ["q", null],
+      ["sort", null],
+      ["dir", null],
+    ]);
+    // 在「低价埋伏」里按市值排要写
+    expect(
+      positionsQueryEntries(
+        {
+          ...defaultPositionsQuery("cheap"),
+          sort: { key: "value", dir: "desc" },
+        },
+        "cheap",
+      ).slice(3),
+    ).toEqual([
+      ["sort", "value"],
+      ["dir", null],
+    ]);
+  });
+});
+
+describe("marketLabel", () => {
+  const base = {
+    title: "Will Gavin Newsom win the 2028 Democratic presidential nomination?",
+    slug: "newsom-2028",
+    conditionId: "0xabc",
+    eventTitle: "Democratic Presidential Nominee 2028",
+    groupItemTitle: "Gavin Newsom",
+  };
+  it("多结果事件:写档名,第二行写事件名,整句问题留给悬停", () => {
+    expect(marketLabel(base)).toEqual({
+      main: "Gavin Newsom",
+      event: "Democratic Presidential Nominee 2028",
+      full: base.title,
+    });
+  });
+  it("没有档名:照旧写问题;事件名和问题不同才写第二行", () => {
+    expect(marketLabel({ ...base, groupItemTitle: "" })).toEqual({
+      main: base.title,
+      event: "Democratic Presidential Nominee 2028",
+      full: null,
+    });
+    expect(
+      marketLabel({ ...base, groupItemTitle: "", eventTitle: base.title }),
+    ).toEqual({ main: base.title, event: null, full: null });
+    expect(
+      marketLabel({ ...base, groupItemTitle: " ", eventTitle: "" }),
+    ).toEqual({ main: base.title, event: null, full: null });
+    expect(
+      marketLabel({ ...base, title: "", groupItemTitle: "", eventTitle: "" })
+        .main,
+    ).toBe("newsom-2028");
+  });
+  it("搜索也认事件名和档名", () => {
+    const [r] = joinPositions(board([pos({ w: 0, m: 0 })]));
+    expect(positionMatches(r, ["december"])).toBe(true);
+    expect(positionMatches(r, ["25", "bps"])).toBe(true);
   });
 });

@@ -23,12 +23,24 @@ export interface MapTile {
   conditionId: string;
   outcomeIndex: 0 | 1;
   title: string;
+  /**
+   * 块上写的短名:多结果事件里的市场写档名(group_item_title,下一轮脑暴 W6),别的同 title。
+   * 悬停照旧给整句问题。
+   */
+  short: string;
   outcome: string;
   valueUsd: number;
   costUsd: number;
   unrealizedUsd: number;
   /** 这一边算了几个钱包的人头(按钱包分时是 1)。 */
   wallets: number;
+}
+
+/** 块上的短名:有档名、有事件名、事件名和问题不同才用档名。 */
+function shortTitle(m: HoldingMarket): string {
+  const item = (m.groupItemTitle ?? "").trim();
+  const event = (m.eventTitle ?? "").trim();
+  return item && event && event !== m.title ? item : m.title;
 }
 
 export interface MapCatGroup {
@@ -83,6 +95,7 @@ export function buildHoldingsMap(
         conditionId: m.conditionId,
         outcomeIndex: s.outcomeIndex,
         title: m.title,
+        short: shortTitle(m),
         outcome: s.outcome,
         valueUsd: round2(s.valueUsd),
         costUsd: round2(s.costUsd),
@@ -114,6 +127,7 @@ export function buildHoldingsMap(
             conditionId: m.conditionId,
             outcomeIndex: s.outcomeIndex,
             title: m.title,
+            short: shortTitle(m),
             outcome: s.outcome,
             valueUsd: round2(w.valueUsd),
             costUsd: round2(w.costUsd),

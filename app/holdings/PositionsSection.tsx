@@ -9,10 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import {
+  CHEAP_EVERY_HOURS,
+  CHEAP_MAX_AVG_PRICE,
+  CHEAP_MAX_PAGES,
+  CHEAP_PAGE_ROWS,
+  CHEAP_STALE_AFTER_HOURS,
   FRESH_DAYS,
   HEDGE_RATIO,
   LONG_DAYS,
-  POSITION_MIN_USD_CHOICES,
   ROWS_PER_WALLET,
   STALE_AFTER_HOURS,
   type HoldFilter,
@@ -52,17 +56,20 @@ import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { useWatchlist } from "../watchlist";
 import { ago, shares } from "./moveCells";
 import {
-  DEFAULT_POSITIONS_QUERY,
-  DEFAULT_POSITIONS_SORT,
+  defaultPositionsQuery,
+  defaultSort,
   filterPositions,
   FLAT_USD,
   heldDays,
   joinPositions,
+  marketLabel,
+  minUsdChoices,
   parsePositionsQuery,
   positionCategoryOptions,
   positionKpis,
   positionsQueryEntries,
   QUERY_MAX_LEN,
+  type PositionsMode,
   type PositionsQuery,
   type PositionView,
 } from "./positionsView";
@@ -75,21 +82,33 @@ import {
 // 地址栏(view=positions 加 usd、hold、q、sort、dir)。顶上的全局筛选条这一视图读两样:品类和
 // 只看自选,都在浏览器里筛(自选从不发给服务器)。「按市场」「变动」两个视图不读全局筛选。
 //
+// 「低价埋伏」视图(mode="cheap",下一轮脑暴 W6)用同一个组件:读 /api/holdings/cheap
+// (lib/cheapPositions.ts,池内钱包均价 ≤ 5¢ 的仓,每 3 小时取一遍),金额下限按成本算,默认按
+// 成本排,第四格是「押中能拿」。不同的只有说明文字、档位和页脚那几行。
+//
 // 只展示:不发信号、不进战绩。
 
 /** 这一视图读全局筛选的哪几样。 */
 const DIMS: readonly FilterDim[] = ["cat", "watch"];
 /** 收益率在 ±0.05% 以内显示成「0.0%」,颜色也跟着持平(和未平仓量变化同一条)。 */
 const FLAT_ROI = 0.0005;
-const MIN_FLOOR = Math.min(...POSITION_MIN_USD_CHOICES);
-/** 金额下限的写法:≥$1k / ≥$10k(和「变动」视图的金额门槛同一个写法;usdShort 是读数用的)。 */
-const floorLabel = (n: number): string => `≥$${n / 1000}k`;
+/**
+ * 金额下限的写法:≥$1k / ≥$10k(和「变动」视图的金额门槛同一个写法;usdShort 是读数用的),
+ * 不到 $1k 的写整数。
+ */
+const floorLabel = (n: number): string =>
+  n < 1000 ? `≥$${n}` : `≥$${n / 1000}k`;
 
 export default function PositionsSection({
   viewSwitch,
+  mode = "positions",
 }: {
   viewSwitch: ReactNode;
+  mode?: PositionsMode;
 }) {
+  const cheap = mode === "cheap";
+  const floorChoices = minUsdChoices(mode);
+  const MIN_FLOOR = Math.min(...floorChoices);
   const { t, lang } = useLang();
   const locale = lang === "en" ? "en-US" : "zh-CN";
   const {
@@ -100,7 +119,9 @@ export default function PositionsSection({
   } = useSiteFilter(DIMS);
   const watch = useWatchlist();
   const { has: isWatched, toggle: toggleWatch } = watch;
-  const [query, setQuery] = useState<PositionsQuery>(DEFAULT_POSITIONS_QUERY);
+  const [query, setQuery] = useState<PositionsQuery>(() =>
+    defaultPositionsQuery(mode),
+  );
   const [hydrated, setHydrated] = useState(false);
   const [board, setBoard] = useState<PositionsBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,20 +130,20 @@ export default function PositionsSection({
 
   // 这一视图的参数只在挂载后从地址栏读一次(与这一页另外两个视图同一约定)。
   useEffect(() => {
-    setQuery(parsePositionsQuery(window.location.search));
+    setQuery(parsePositionsQuery(window.location.search, mode));
     setHydrated(true);
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     if (!hydrated || !ready) return;
     replaceUrlQuery(
       buildQueryString([
-        ["view", "positions"],
-        ...positionsQueryEntries(query),
+        ["view", mode],
+        ...positionsQueryEntries(query, mode),
         ...siteFilterEntries(filter, DIMS),
       ]),
     );
-  }, [hydrated, ready, query, filter]);
+  }, [hydrated, ready, query, filter, mode]);
 
   const patch = useCallback(
     (p: Partial<PositionsQuery>) => setQuery((q) => ({ ...q, ...p })),
@@ -134,7 +155,9 @@ export default function PositionsSection({
     const reqId = ++activeReq.current;
     setLoading(true);
     try {
-      const res = await fetch(`/api/holdings/positions?min=${minUsd}`);
+      const res = await fetch(
+        `/api/holdings/${cheap ? "cheap" : "positions"}?min=${minUsd}`,
+      );
       const json = (await res.json()) as PositionsBoard & { error?: string };
       if (reqId !== activeReq.current) return;
       if (!res.ok || json.error) {
@@ -150,7 +173,7 @@ export default function PositionsSection({
     } finally {
       if (reqId === activeReq.current) setLoading(false);
     }
-  }, [minUsd]);
+  }, [minUsd, cheap]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -175,7 +198,7 @@ export default function PositionsSection({
     [board, rows],
   );
   const k = useMemo(() => positionKpis(shown), [shown]);
-  const sort: SortState = query.sort ?? DEFAULT_POSITIONS_SORT;
+  const sort: SortState = query.sort ?? defaultSort(mode);
 
   const snapshotAt = board?.snapshotAt ?? null;
   const run = board?.run ?? null;
@@ -214,10 +237,13 @@ export default function PositionsSection({
             value: (r) => r.title || r.slug || r.conditionId,
           },
           { label: "conditionId", value: (r) => r.conditionId },
+          { label: t("事件"), value: (r) => r.eventTitle || null },
+          { label: t("档名"), value: (r) => r.groupItemTitle || null },
           { label: t("结束日期"), value: (r) => r.endDate },
         ],
         render: (r) => {
           const watched = isWatched(r.conditionId);
+          const label = marketLabel(r);
           return (
             <div className="mk-cell">
               <button
@@ -237,12 +263,29 @@ export default function PositionsSection({
                   href={`/market/${r.conditionId}`}
                   target="_blank"
                   rel="noreferrer"
-                  title={t("新标签打开市场卡")}
+                  title={
+                    label.full
+                      ? `${label.full} · ${t("新标签打开市场卡")}`
+                      : t("新标签打开市场卡")
+                  }
                 >
-                  {r.title || r.slug || r.conditionId}
+                  {label.main}
                 </a>
                 {/* 各项之间的 {" "} 是折行的地方(见 globals.css 的 .mk-cell__sub)。 */}
                 <div className="mk-cell__sub">
+                  {label.event && r.eventSlug ? (
+                    <>
+                      <a
+                        className="mk-cell__event"
+                        href={`/event/${r.eventSlug}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={t("新标签打开事件页")}
+                      >
+                        {label.event}
+                      </a>{" "}
+                    </>
+                  ) : null}
                   <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
                   {r.endDate ? (
                     <>
@@ -344,11 +387,20 @@ export default function PositionsSection({
             {r.carriedAt != null ? (
               <span
                 className="cell-sub"
-                title={t(
-                  "这个钱包这一轮没取到，这一行沿用它上一次取到的那张快照（最多 3 小时前）。",
-                )}
+                title={
+                  cheap
+                    ? t(
+                        "这个钱包这一遍没取到，这一行沿用它上一次取到的那一遍（最多 {h} 小时前）。",
+                        { h: 2 * CHEAP_EVERY_HOURS + 1 },
+                      )
+                    : t(
+                        "这个钱包这一轮没取到，这一行沿用它上一次取到的那张快照（最多 3 小时前）。",
+                      )
+                }
               >
-                {t("沿用 {ago}的快照", { ago: ago(r.carriedAt, t) })}
+                {cheap
+                  ? t("沿用 {ago}那一遍", { ago: ago(r.carriedAt, t) })
+                  : t("沿用 {ago}的快照", { ago: ago(r.carriedAt, t) })}
               </span>
             ) : null}
           </span>
@@ -491,7 +543,7 @@ export default function PositionsSection({
     ],
     // nowSec 每次渲染都换,只给「最近动作」那一格用,不值得为它重建列。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, isWatched, toggleWatch],
+    [t, isWatched, toggleWatch, cheap],
   );
 
   const filtersOn =
@@ -507,7 +559,11 @@ export default function PositionsSection({
     board != null && board.total === 0 ? (
       <>
         <div>
-          {t("快照里没有 {label} 的仓。", { label: floorLabel(minUsd) })}
+          {cheap
+            ? t("池内钱包眼下没有成本 {label} 的低价仓。", {
+                label: floorLabel(minUsd),
+              })
+            : t("快照里没有 {label} 的仓。", { label: floorLabel(minUsd) })}
         </div>
         {minUsd > MIN_FLOOR ? (
           <button
@@ -594,47 +650,87 @@ export default function PositionsSection({
         }
       />
       <main className="ds-main ds-main--wide">
-        <PageHead
-          title={t("聪明钱持仓榜")}
-          aside={
-            <CaveatChip
-              label={t("仓位快照 · 只展示")}
-              heading={t("这张表怎么读")}
-            >
-              <p>
-                {t(
-                  "和「按市场」同一张每小时的持仓快照，只是不加起来：每个钱包在每个市场每一边的仓各占一行。它不是信号，也不进任何战绩。",
-                )}
-              </p>
-              <p>
-                {t(
-                  "金额 = 成本和现值取大的，不到下限的仓不列；最低一档 {floor} 就是「按市场」算人头的门槛。做市机器人不拍。",
-                  { floor: usdPlain(MIN_FLOOR) },
-                )}
-              </p>
-              <p>
-                {t(
-                  "均价 = 成本 ÷ 股数，浮盈亏 = 现值 − 成本，收益率 = 浮盈亏 ÷ 成本，同一个成本口径（不含手续费）。现价和现值是快照拍下时的。",
-                )}
-              </p>
-              <p>
-                {t(
-                  "同一个钱包两边都有仓的，行里写着另一边的现值；大的一边不到小的一边 {k} 倍算对冲，照列、标出来（「按市场」不把它算人头）。",
-                  { k: HEDGE_RATIO },
-                )}
-              </p>
-              <p>
-                {t(
-                  "持有时长从首次建仓算到快照时刻；「刚建仓」是 {fresh} 天以内，「拿了很久」是 {long} 天以上。",
-                  { fresh: FRESH_DAYS, long: LONG_DAYS },
-                )}
-              </p>
-            </CaveatChip>
-          }
-          desc={t(
-            "白名单钱包的每一个仓：谁、押在哪个市场哪一边、多少钱、均价对比现价、浮盈亏、拿了多久。「按市场」看的是加起来的，这里一个仓一行，大的在前。",
-          )}
-        />
+        {cheap ? (
+          <PageHead
+            title={t("聪明钱持仓榜")}
+            aside={
+              <CaveatChip
+                label={t("低价埋伏 · 只展示")}
+                heading={t("这张表怎么读")}
+              >
+                <p>
+                  {t(
+                    "白名单钱包建仓均价不超过 {cents}¢ 的仓：押冷门、押小概率，押中了一股兑 $1。它不是信号，也不进任何战绩。",
+                    { cents: Math.round(CHEAP_MAX_AVG_PRICE * 100) },
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "每小时的持仓快照只取每个钱包市值最大的 {rows} 个仓，低价仓市值小，常常排不进去；所以引擎每 {h} 小时按均价从低到高把每个钱包单独问一遍。做市机器人不问。",
+                    { rows: ROWS_PER_WALLET, h: CHEAP_EVERY_HOURS },
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "下限按成本算（押了多少钱，不含手续费），最低一档 {floor}；均价 = 成本 ÷ 股数。「押中能拿」是股数合计，按结算时一股 $1 算，没扣成本。现价和现值是取的那一刻的。",
+                    { floor: usdPlain(MIN_FLOOR) },
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "这一视图只问低价那一头，同一个钱包另一边的仓不在这里；要看两边，去「按仓位」。",
+                  )}
+                </p>
+              </CaveatChip>
+            }
+            desc={t(
+              "白名单钱包押在冷门结果上的仓：均价 ≤ {cents}¢、押了多少、押中能拿多少、现在涨到几分。押得多的在前。",
+              { cents: Math.round(CHEAP_MAX_AVG_PRICE * 100) },
+            )}
+          />
+        ) : (
+          <PageHead
+            title={t("聪明钱持仓榜")}
+            aside={
+              <CaveatChip
+                label={t("仓位快照 · 只展示")}
+                heading={t("这张表怎么读")}
+              >
+                <p>
+                  {t(
+                    "和「按市场」同一张每小时的持仓快照，只是不加起来：每个钱包在每个市场每一边的仓各占一行。它不是信号，也不进任何战绩。",
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "金额 = 成本和现值取大的，不到下限的仓不列；最低一档 {floor} 就是「按市场」算人头的门槛。做市机器人不拍。",
+                    { floor: usdPlain(MIN_FLOOR) },
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "均价 = 成本 ÷ 股数，浮盈亏 = 现值 − 成本，收益率 = 浮盈亏 ÷ 成本，同一个成本口径（不含手续费）。现价和现值是快照拍下时的。",
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "同一个钱包两边都有仓的，行里写着另一边的现值；大的一边不到小的一边 {k} 倍算对冲，照列、标出来（「按市场」不把它算人头）。",
+                    { k: HEDGE_RATIO },
+                  )}
+                </p>
+                <p>
+                  {t(
+                    "持有时长从首次建仓算到快照时刻；「刚建仓」是 {fresh} 天以内，「拿了很久」是 {long} 天以上。",
+                    { fresh: FRESH_DAYS, long: LONG_DAYS },
+                  )}
+                </p>
+              </CaveatChip>
+            }
+            desc={t(
+              "白名单钱包的每一个仓：谁、押在哪个市场哪一边、多少钱、均价对比现价、浮盈亏、拿了多久。「按市场」看的是加起来的，这里一个仓一行，大的在前。",
+            )}
+          />
+        )}
 
         <div className="filter-bar filter-bar--groups">
           {viewSwitch}
@@ -672,15 +768,19 @@ export default function PositionsSection({
           <div className="filter-row">
             <span
               className="filter-row__label"
-              title={t("一个仓的成本和现值取大的，不到这个数不列。")}
+              title={
+                cheap
+                  ? t("一个仓的成本（押了多少钱）不到这个数不列。")
+                  : t("一个仓的成本和现值取大的，不到这个数不列。")
+              }
             >
-              {t("金额")}
+              {cheap ? t("成本") : t("金额")}
             </span>
             <Segmented<number>
-              ariaLabel={t("金额下限")}
+              ariaLabel={cheap ? t("成本下限") : t("金额下限")}
               value={minUsd}
               onChange={(n) => patch({ minUsd: n })}
-              options={POSITION_MIN_USD_CHOICES.map((n) => ({
+              options={floorChoices.map((n) => ({
                 label: floorLabel(n),
                 value: n,
               }))}
@@ -703,10 +803,15 @@ export default function PositionsSection({
             className="ds-callout ds-callout--warn"
             style={{ marginBottom: "var(--s-4)" }}
           >
-            {t(
-              "最近一次快照在 {ago}，超过 {h} 小时没有新的：引擎或上游可能出了问题，下面是那时候的持仓。",
-              { ago: ago(snapshotAt, t), h: STALE_AFTER_HOURS },
-            )}
+            {cheap
+              ? t(
+                  "最近一遍在 {ago}，超过 {h} 小时没有新的：引擎或上游可能出了问题，下面是那时候的低价仓。",
+                  { ago: ago(snapshotAt, t), h: CHEAP_STALE_AFTER_HOURS },
+                )
+              : t(
+                  "最近一次快照在 {ago}，超过 {h} 小时没有新的：引擎或上游可能出了问题，下面是那时候的持仓。",
+                  { ago: ago(snapshotAt, t), h: STALE_AFTER_HOURS },
+                )}
           </div>
         ) : null}
 
@@ -717,14 +822,22 @@ export default function PositionsSection({
             </div>
           )
         ) : snapshotAt == null ? (
-          <StateBlock title={t("还没有持仓快照")}>
+          <StateBlock
+            title={cheap ? t("还没有取过低价仓") : t("还没有持仓快照")}
+          >
             {run == null
-              ? t("引擎启动后约 3 分钟拍第一张，之后每小时一次。")
+              ? cheap
+                ? t("引擎启动后约 25 分钟取第一遍，之后每 {h} 小时一次。", {
+                    h: CHEAP_EVERY_HOURS,
+                  })
+                : t("引擎启动后约 3 分钟拍第一张，之后每小时一次。")
               : run.pool === 0
                 ? t(
                     "聪明钱白名单还是空的：引擎每天从官方盈利榜播种，播完的下一轮快照就有了。",
                   )
-                : t("上一轮快照一个钱包的持仓都没取到，10 分钟后自动重试。")}
+                : cheap
+                  ? t("上一遍一个钱包都没取到，30 分钟后自动重试。")
+                  : t("上一轮快照一个钱包的持仓都没取到，10 分钟后自动重试。")}
           </StateBlock>
         ) : (
           <div style={{ opacity: loading ? 0.6 : 1 }}>
@@ -770,14 +883,28 @@ export default function PositionsSection({
                   })}
                 </div>
               </StatCard>
-              <StatCard label={t("{n} 天内建仓", { n: FRESH_DAYS })}>
-                <div className="kpi-value">{count(k.fresh)}</div>
-                <div className="kpi-sub">
-                  {t("市值：{usd}", {
-                    usd: k.fresh === 0 ? DASH : usdShort(k.freshUsd),
-                  })}
-                </div>
-              </StatCard>
+              {cheap ? (
+                <StatCard label={t("押中能拿")}>
+                  <div className="kpi-value">
+                    {k.positions === 0 ? DASH : usdShort(k.payoutUsd)}
+                  </div>
+                  <div className="kpi-sub">
+                    {t("股数合计，一股 $1 · {n} 天内建仓 {fresh} 个", {
+                      n: FRESH_DAYS,
+                      fresh: count(k.fresh),
+                    })}
+                  </div>
+                </StatCard>
+              ) : (
+                <StatCard label={t("{n} 天内建仓", { n: FRESH_DAYS })}>
+                  <div className="kpi-value">{count(k.fresh)}</div>
+                  <div className="kpi-sub">
+                    {t("市值：{usd}", {
+                      usd: k.fresh === 0 ? DASH : usdShort(k.freshUsd),
+                    })}
+                  </div>
+                </StatCard>
+              )}
             </section>
 
             <DataTable<PositionView>
@@ -808,14 +935,32 @@ export default function PositionsSection({
                   ) : null}
                   {run && run.failed > 0 ? (
                     <div className="note-strip note-strip--warn">
-                      {t(
-                        "上一轮快照有 {n} 个钱包没取到，沿用它们最近 3 小时内的持仓。",
-                        { n: run.failed },
-                      )}
+                      {cheap
+                        ? t(
+                            "上一遍有 {n} 个钱包没取到，沿用它们前一两遍取到的低价仓。",
+                            { n: run.failed },
+                          )
+                        : t(
+                            "上一轮快照有 {n} 个钱包没取到，沿用它们最近 3 小时内的持仓。",
+                            { n: run.failed },
+                          )}
                     </div>
                   ) : null}
                   <div className="note-strip">
-                    {run && snapTime ? (
+                    {run && snapTime && cheap ? (
+                      <div>
+                        {t(
+                          "{time} 取的一遍（每 {h} 小时一次）· 取到 {ok}/{pool} 个白名单钱包 · 做市机器人 {mm} 个不问",
+                          {
+                            time: snapTime,
+                            h: CHEAP_EVERY_HOURS,
+                            ok: run.ok,
+                            pool: run.pool,
+                            mm: run.skippedMm,
+                          },
+                        )}
+                      </div>
+                    ) : run && snapTime ? (
                       <div>
                         {t(
                           "{time} 的快照（每小时一次）· 取到 {ok}/{pool} 个白名单钱包 · 做市机器人 {mm} 个不拍",
@@ -834,17 +979,29 @@ export default function PositionsSection({
                     ) : null}
                     {run && run.truncated > 0 ? (
                       <div>
-                        {t(
-                          "{n} 个钱包的仓位多于 {rows} 个，只取了市值最大的 {rows} 个，更小的仓可能没算上。",
-                          { n: run.truncated, rows: ROWS_PER_WALLET },
-                        )}
+                        {cheap
+                          ? t(
+                              "{n} 个钱包的低价仓多于 {rows} 行，只取了均价最低的 {rows} 行，均价更高一点的可能没算上。",
+                              {
+                                n: run.truncated,
+                                rows: CHEAP_PAGE_ROWS * CHEAP_MAX_PAGES,
+                              },
+                            )
+                          : t(
+                              "{n} 个钱包的仓位多于 {rows} 个，只取了市值最大的 {rows} 个，更小的仓可能没算上。",
+                              { n: run.truncated, rows: ROWS_PER_WALLET },
+                            )}
                       </div>
                     ) : null}
                     {anyCarried ? (
                       <div>
-                        {t(
-                          "写着「沿用」的行：那个钱包这一轮没取到，用的是它上一次取到的快照。",
-                        )}
+                        {cheap
+                          ? t(
+                              "写着「沿用」的行：那个钱包这一遍没取到，用的是它上一次取到的那一遍。",
+                            )
+                          : t(
+                              "写着「沿用」的行：那个钱包这一轮没取到，用的是它上一次取到的快照。",
+                            )}
                       </div>
                     ) : null}
                     {anyMissing ? (

@@ -138,6 +138,8 @@ function holdingMarket(walletCount: number): HoldingMarket {
   return {
     conditionId: `0x${"1".repeat(64)}`,
     title: "Fed cuts in December?",
+    eventTitle: "Fed decision in December",
+    groupItemTitle: "25 bps cut",
     slug: "fed-dec",
     eventSlug: "fed",
     endDate: "2026-12-10",

@@ -1033,6 +1033,22 @@ export function openDb(path = "data.sqlite") {
   } catch {
     // column already present
   }
+  // 持仓快照带上事件名和档名(2026-12-11,下一轮脑暴 W6):/v2/positions 的行 12-04 起带
+  // event_title、group_item_title,持仓表拿它把多结果事件写成「档名 + 事件名」。老行是 NULL,
+  // 下一轮快照(一小时内)整本替换后就有了。smart_cheap_positions 是「低价埋伏」视图的那张表
+  // (lib/cheapPositions.ts):池内钱包均价 ≤ 5¢、成本 ≥ $500 的仓,每 3 小时按均价从低到高取
+  // 一遍,每个钱包整本替换;和 smart_positions 同一组列。可以重建(丢了等下一遍)。
+  for (const col of ["event_title", "group_item_title"]) {
+    try {
+      db.prepare(`ALTER TABLE smart_positions ADD COLUMN ${col} TEXT`).run();
+    } catch {
+      // column already present
+    }
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS smart_cheap_positions (wallet TEXT NOT NULL, condition_id TEXT NOT NULL, outcome_index INTEGER NOT NULL, outcome TEXT, title TEXT, slug TEXT, event_slug TEXT, end_date TEXT, name TEXT, size REAL NOT NULL, cost_usd REAL NOT NULL, cur_price REAL, value_usd REAL NOT NULL, first_entry_at INTEGER, last_event_at INTEGER, mergeable INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL, event_title TEXT, group_item_title TEXT, PRIMARY KEY (wallet, condition_id, outcome_index));
+    CREATE INDEX IF NOT EXISTS idx_smart_cheap_positions_fetched ON smart_cheap_positions(fetched_at);
+  `);
   // 持仓信号验证(2026-11-04,lib/holdingsValidation.ts)。一行 = 按天存档里一边
   // 第一次出现(≥ 2 个池内钱包)的那天,以及之后取到的入场价、1/3/7 天标记和结算价;
   // censored = 存档第一天就有、不算事件的边(留着是为了它不会重新「第一次出现」)。

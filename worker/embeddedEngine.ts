@@ -72,6 +72,7 @@ import {
 } from "../lib/marketDaily";
 import { createUpdownRunner } from "../lib/updown/loop";
 import { maybeSnapshotSmartPositions } from "../lib/smartPositions";
+import { cheapLogLine, maybeRunCheapPass } from "../lib/cheapPositions";
 import { runComboPass } from "../lib/comboFills";
 import { runOiSnapshot } from "../lib/oiSnapshot";
 import {
@@ -1147,6 +1148,28 @@ export function startAlertEngine(): void {
   }
   // 200s 首跑:排在每日市场聚合(150s)之后,启动时不和它抢上游。
   setTimeout(smartPositionsLoop, 200_000);
+
+  // --- 低价埋伏(/holdings「低价埋伏」视图,2026-12-11,下一轮脑暴 W6) ------------
+  // 每 10 分钟问一次「到点没有」:离上一遍开始满 3 小时差 5 分钟才真取(整遍失败 30 分钟后
+  // 重试)。一遍 = 池子里每个非做市钱包按均价从低到高问 /v2/positions,2 路并发,一般一页
+  // (lib/cheapPositions.ts)。和持仓快照同一个理由不打心跳;时刻存在 config
+  // (cheap_positions_run),页面超过 8 小时没新的自己标琥珀。
+  const CHEAP_POSITIONS_TICK_MS = 10 * 60_000;
+  async function cheapPositionsLoop() {
+    try {
+      const r = await maybeRunCheapPass(db);
+      if (r) {
+        const line = cheapLogLine(r);
+        if (r.failed > 0) console.warn(line);
+        else console.log(line);
+      }
+    } catch (e) {
+      console.error("[engine] cheap-positions pass failed", e);
+    }
+    setTimeout(cheapPositionsLoop, CHEAP_POSITIONS_TICK_MS);
+  }
+  // 25 分钟首跑:等第一张持仓快照(200s 起,几百个钱包一分钟上下)拍完,不和它抢同一个路由的额度。
+  setTimeout(cheapPositionsLoop, 1_500_000);
 
   // --- 组合单雷达(/combos,2026-11-03) ---------------------------------
   // 每分钟读一次成交流里新出现的组合单成交(≥ $1,000;主告警一直跳过它们),

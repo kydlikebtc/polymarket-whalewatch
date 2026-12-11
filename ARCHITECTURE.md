@@ -580,6 +580,15 @@ Rows are sorted by that amount once per snapshot (memoised like the board's aggr
 prefix; a response carries at most 5,000 rows plus the floor's total, with markets and wallets listed once and
 referenced by index. Average price, P&L, holding time, category, watchlist and search are worked out in the page.
 Display only.
+Since 2026-12-11 (W6) snapshot rows also keep `/v2/positions`' `event_title` and `group_item_title`, so the board,
+By position and Longshots tables show a market inside a multi-outcome event as its option's short name with the
+event below (the full question on hover). `cheapPositions.ts` feeds the Longshots view (`/api/holdings/cheap`, site
+only, same response shape as By position): every 3 hours it asks each pool wallet for its open positions sorted by
+average price, lowest first (`sort_by=AVG_PRICE`, at least 10,000 shares), stops at the first row above 5¢ (three
+pages at most, else the wallet counts as truncated) and keeps positions at 5¢ or less that cost at least $500 in
+`smart_cheap_positions`, replacing each wallet's rows when it is read. The hourly snapshot cannot stand in for it:
+it keeps only each wallet's 200 largest positions by value, and cheap positions are small. Rows of a wallet missed
+in a pass are carried for up to 7 hours and purged after 24. Display only.
 `positionMoves.ts` turns consecutive snapshots into a feed of moves for the Moves view of `/holdings`
 (`/api/holdings/moves`, and `/api/holdings-moves` in the contract). Before a wallet's rows are replaced,
 its new read is compared with the previous one and each open, add, trim or exit of at least $1,000 goes into
@@ -2350,7 +2359,7 @@ read for the curve is separate). `/api/markets` reads local tables only as well 
 per IP, 600 globally): it is the largest response on the site, and the limiter bounds the bandwidth a loop of
 uncached requests could take. The dashboard's two routes are the same kind, local tables only with a limiter for
 bandwidth: `/api/overview` (60 / 600) and `/api/whale-feed` (120 / 1,200, because the page reads it twice as
-often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts`, `/api/volume`, `/api/holdings/positions`, `/api/compare` and `/api/site-trend` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
+often). `/api/calendar`, `/api/category`, `/api/heatmap`, `/api/yield`, `/api/events`, `/api/whales`, `/api/oi`, `/api/flow`, `/api/wipeouts`, `/api/volume`, `/api/holdings/positions`, `/api/holdings/cheap`, `/api/compare` and `/api/site-trend` are the same kind again (60 / 600 each). `/api/search` is local too and its responses are
 small, but one visitor typing sends a request at every pause, so its limiter is wider: 240 a minute per IP, 2,400
 globally.
 
