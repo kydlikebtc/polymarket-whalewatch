@@ -76,6 +76,7 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
   v2("activity/combos", "组合单的腿"),
   v2("positions", "持仓快照、钱包在一个市场的仓、已平仓、已结算未赎回"),
   v2("positions/combos", "组合单的腿"),
+  v2("positions/snapshot", "钱包页的持仓日历(某个已收盘 UTC 日的仓)"),
   v2("user-stats", "交易过的市场数(做市商判定)"),
   v2("user-pnl", "盈亏曲线和净盈亏(评分)"),
   v2("value", "钱包总资产(档案)"),
