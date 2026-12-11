@@ -824,6 +824,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Three panels in the middle: Movers (the markets whose price changed most, with a switch to Volume surge), Money by category (which categories the money sits in) and the Whale feed (large trades, consensus, position changes, combos, accumulation and big winners in one timeline).",
   "再下面是未来 24 小时的日历，最后是全市场总表里 24 小时成交最大的 50 个市场。":
     "Further down is the calendar for the next 24 hours, and last the 50 markets with the largest 24-hour volume from All markets.",
+  "第一次来，指标条上面会有一张「三步用起来」：把想盯的市场加进自选、建一条个人规则、接通推送（Telegram 或浏览器推送）。做完的步骤会划掉，三步都做完或者点「不再显示」以后就不再出现。":
+    "On your first visits a “Get started in three steps” card sits above the strip: add the markets you follow to your watchlist, create a personal rule, and connect a push channel (Telegram or browser push). Finished steps are crossed out, and the card goes away once all three are done or you click “Don't show again”.",
   "先扫一眼指标条：场内的钱比昨天多了还是少了，涨的市场多还是跌的多。":
     "Glance at the figures strip first: is there more or less money in play than yesterday, and are more markets up or down?",
   "在筛选条上选时间窗（1h / 4h / 24h / 7 日）：异动榜、热力图和动作流一起换。异动榜自己还有 5 分和 30 分两档；点「放量」看 24 小时成交是 7 日日均几倍的市场。点市场名打开它的市场卡。":

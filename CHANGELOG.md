@@ -38,6 +38,14 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Three steps for first visits (首访三步引导)
+
+The home page shows new visitors a 「三步用起来」 card above the strip: add markets to the watchlist, create a personal rule,
+connect Telegram or browser push. Each step links to where it is done and is crossed out once done; the card goes away
+after all three or on 「不再显示」. `/manage → 订阅者` gains an activation card: per signup cohort and for accounts that saw
+the card, the share that created a rule, connected a push channel, did both, and set a rule to push outside the site.
+Only signed-in accounts are counted; nothing is recorded for anonymous visitors.
+
 ### 2026-12-11 — Browser push and home-screen install (浏览器推送 + PWA)
 
 Personal rules gain a third private channel next to Telegram and Discord DMs: browser push. A member turns it on per

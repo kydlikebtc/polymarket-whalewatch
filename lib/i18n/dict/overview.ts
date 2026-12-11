@@ -317,4 +317,41 @@ export const DICT_OVERVIEW: Record<string, string> = {
     "This order was grouped on the page from fills above the alert threshold only, so its total is a lower bound.",
   "按订单时，大单一行是一张合单：同一钱包、同一结果、同一方向的连续成交。合单引擎记过的，金额是它的合计，含抓取下限以下的小单和点名补读补上的成交，不含挂单成交；引擎没记过的（上线之前、关着或出错的时段）在页面上现切，只看得到过门槛的成交，金额前写「≥」。最小金额比的是合计，一行的时刻是最后一笔成交的时刻。":
     "In the by-order view each large trade row is one order: consecutive fills by the same wallet on the same outcome and side. For orders the order engine recorded, the amount is its total, including small fills below the fetch floor and fills added by the targeted re-reads, but not maker fills. Orders the engine did not record (before it started, or while it was off or failing) are grouped on the page from fills above the alert threshold only, so their amount is shown with \"≥\". The minimum amount is compared with the total, and a row's time is the time of its last fill.",
+  // 首页三步引导(W17,app/home/OnboardingCard.tsx)
+  "把想盯的市场加进自选":
+    "Add the markets you follow to your watchlist",
+  "建一条个人规则":
+    "Create a personal rule",
+  "接通推送":
+    "Connect a push channel",
+  "在市场总表点市场名前面的 ☆。首页和各个榜单的「只看自选」就只列它们；自选只存在这台浏览器里。":
+    "On the Markets table, click the ☆ before a market's name. “Watchlist only” on the home page and the boards then lists just those markets; the watchlist is kept in this browser only.",
+  "盯住一个钱包、一个市场或者一类信号，命中了就通知你。也可以在钱包页、市场卡上点「关注」，条件会带好。":
+    "Follow a wallet, a market or a kind of signal and get notified when it matches. You can also click “Watch” on a wallet page or a market card, and the conditions are filled in for you.",
+  "绑定 Telegram 或者开启浏览器推送，规则命中时推到手机或电脑。不接也能在「通知中心」看。":
+    "Link Telegram or turn on browser push, and matches are pushed to your phone or computer. Without one, they still show up in your Inbox.",
+  "去市场总表":
+    "Go to Markets",
+  "登录后继续":
+    "Sign in to continue",
+  "新建规则":
+    "New rule",
+  "去账号连接":
+    "Go to Connections",
+  "三步都做完了":
+    "All three steps done",
+  "三步用起来":
+    "Get started in three steps",
+  "规则命中时会推给你。规则在「我的 → 监控规则」里随时改。":
+    "Matches will be pushed to you. You can change your rules any time under “My account → Monitoring”.",
+  "已完成 {done}/3。做完以后，你关心的钱包和市场一有动静就会推给你。":
+    "{done}/3 done. Once you finish, you are told as soon as the wallets and markets you care about move.",
+  "关闭":
+    "Close",
+  "不再显示":
+    "Don't show again",
+  "（已完成）":
+    " (done)",
+  "Telegram、Discord 私信和浏览器推送要会员；免费账户的通知进「通知中心」，有延迟。":
+    "Telegram, Discord DMs and browser push need a membership; a free account's notifications go to the Inbox, with a delay.",
 };

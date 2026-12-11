@@ -7477,3 +7477,109 @@ button.heat__group-head:focus-visible {
   align-items: center;
   gap: var(--s-2);
 }
+
+/* 首页三步引导(下一轮脑暴 W17,app/home/OnboardingCard.tsx)。做完的步骤变灰,按钮是链接色;
+   绿色留给涨、买、盈利和健康,不拿来表示「做完了」。 */
+.onboard {
+  margin-bottom: var(--s-4);
+  padding: var(--s-4);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  background: var(--ww-surface);
+}
+.onboard__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.onboard__title {
+  margin: 0;
+  font-size: var(--t-lg);
+  color: var(--ww-text);
+}
+.onboard__lead {
+  margin: 4px 0 0;
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+}
+.onboard__close {
+  flex: 0 0 auto;
+}
+.onboard__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.onboard__step {
+  display: flex;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--ww-border);
+  border-radius: var(--r-md);
+  background: var(--ww-surface-muted);
+}
+.onboard__num {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--ww-border);
+  border-radius: 50%;
+  background: var(--ww-surface);
+  color: var(--ww-text);
+  font-weight: 600;
+  font-size: var(--t-base);
+}
+.onboard__body {
+  min-width: 0;
+}
+.onboard__body strong {
+  color: var(--ww-text);
+}
+.onboard__body p {
+  margin: 4px 0 6px;
+  color: var(--ww-text-muted);
+  font-size: var(--t-base);
+  line-height: var(--lh-note);
+}
+.onboard__action {
+  font-size: var(--t-base);
+  font-weight: 600;
+}
+.onboard__step--done {
+  background: var(--ww-surface);
+}
+.onboard__step--done .onboard__num {
+  background: var(--ww-surface-sunken);
+  color: var(--ww-text-muted);
+}
+.onboard__step--done strong {
+  color: var(--ww-text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ww-text-faint);
+}
+.onboard__foot {
+  margin: var(--s-3) 0 0;
+  color: var(--ww-text-faint);
+  font-size: var(--t-base);
+}
+.onboard__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .onboard__steps {
+    grid-template-columns: 1fr;
+  }
+}

@@ -5,6 +5,7 @@ import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
+import { initializeOnboardingSchema } from "./onboarding";
 import { initializeUpdownSchema } from "./updown/schema";
 import { initializeSeriesSchema } from "./seriesSchema";
 
@@ -1378,6 +1379,8 @@ export function openDb(path = "data.sqlite") {
   initializeNotificationsSchema(db);
   // 浏览器推送的订阅(下一轮脑暴 W14,lib/webPush.ts)。
   initializeWebPushSchema(db);
+  // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
+  initializeOnboardingSchema(db);
   initializeUpdownSchema(db);
   initializeSeriesSchema(db);
   return db;
