@@ -1368,14 +1368,23 @@ const clarificationsProbe: Probe = {
       c.warn("clarify_no_market_id", "第一页没有一条带 marketId:说明对不上市场");
       return;
     }
-    const found = await lookupMarketIds(marketIds);
+    const eventOf = new Map<number, number>();
+    for (const r of rows) {
+      if (r.marketId != null && r.eventId != null) eventOf.set(r.marketId, r.eventId);
+    }
+    const byId = await lookupMarketIds(marketIds);
+    const found =
+      byId.size < marketIds.length ? await lookupMarketIds(marketIds, eventOf) : byId;
     if (found.size === 0) {
       c.warn(
         "clarify_lookup",
-        `按 id 问 gamma /markets(${marketIds.join(", ")})一个都没查到:不在行情快照里的市场对不上`,
+        `按 id 问 gamma /markets(${marketIds.join(", ")})一个都没查到,按事件 id 问 /events 也没有:不在行情快照里的市场对不上`,
       );
     } else {
-      c.info(`按 id 问 gamma /markets:${marketIds.length} 个里查到 ${found.size} 个`);
+      c.info(
+        `按 id 问 gamma /markets:${marketIds.length} 个里查到 ${byId.size} 个` +
+          (found.size > byId.size ? `,按事件 id 问 /events 又补到 ${found.size - byId.size} 个` : ""),
+      );
     }
   },
 };

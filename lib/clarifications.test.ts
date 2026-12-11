@@ -214,7 +214,7 @@ describe("runClarifyPass", () => {
     ]);
   });
 
-  it("maps unmatched markets through the id lookup, and gives up after three tries", async () => {
+  it("maps unmatched markets through the id lookup; after three tries asks every 6 hours", async () => {
     const up = upstream(() => [raw(1), raw(2)]);
     const lookup = vi.fn(async (ids: number[]) => {
       const m = new Map<number, string>();
@@ -222,7 +222,14 @@ describe("runClarifyPass", () => {
       return m;
     });
     await runClarifyPass(db, { ...clock(NOW), fetcher: up.fetcher, lookup });
-    expect(lookup).toHaveBeenLastCalledWith([502, 501]);
+    // 市场 id 和说明上写的事件 id 一起交给查找(按市场 id 查不到的再按事件找)。
+    expect(lookup).toHaveBeenLastCalledWith(
+      [502, 501],
+      new Map([
+        [502, 900],
+        [501, 900],
+      ]),
+    );
     expect(readMarketClarifications(db, cid(11))).toHaveLength(1);
     await runClarifyPass(db, {
       ...clock(NOW + 600),
@@ -241,6 +248,27 @@ describe("runClarifyPass", () => {
       lookup,
     });
     expect(lookup).toHaveBeenCalledTimes(3);
+    // 上一次问是 NOW + 1200:满 6 小时再问一次,只问还对不上的那个。
+    await runClarifyPass(db, {
+      ...clock(NOW + 1200 + 6 * 3600 - 600),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(3);
+    await runClarifyPass(db, {
+      ...clock(NOW + 1200 + 6 * 3600),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(4);
+    expect(lookup.mock.calls[3][0]).toEqual([502]);
+    // 第一次看到满 7 天以后不再问。
+    await runClarifyPass(db, {
+      ...clock(NOW + 7 * 86_400 + 60),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(4);
   });
 
   it("keeps the last good reading when the upstream fails, and prunes old rows", async () => {
@@ -331,5 +359,53 @@ describe("clarification personal events", () => {
     expect(e.content).toContain("【结算说明 · 研究读数，不是信号】");
     expect(e.content).toContain("Note 1.\nSecond paragraph.");
     expect(e.content).toContain("本站只是转述");
+  });
+});
+
+describe("lookupMarketIds", () => {
+  it("falls back to the events a note names when /markets has no row for the id", async () => {
+    const { lookupMarketIds } = await import("./clarifications");
+    const calls: string[] = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const u = new URL(String(input));
+      calls.push(`${u.pathname}?${u.searchParams.toString()}`);
+      if (u.pathname.endsWith("/events/keyset")) {
+        const open = u.searchParams.get("closed") !== "true";
+        return Response.json({
+          events: open
+            ? [
+                {
+                  id: 900,
+                  markets: [
+                    {
+                      id: 701,
+                      conditionId: cid(21).toUpperCase().replace("0X", "0x"),
+                    },
+                    { id: 799, conditionId: cid(29) },
+                  ],
+                },
+              ]
+            : [],
+        });
+      }
+      // /markets/keyset: nothing for these ids, open or closed
+      return Response.json({ markets: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const out = await lookupMarketIds(
+        [701, 702],
+        new Map([
+          [701, 900],
+          [702, 901],
+        ]),
+      );
+      expect([...out]).toEqual([[701, cid(21)]]);
+      expect(calls.filter((c) => c.startsWith("/events/keyset"))).toHaveLength(
+        2,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
