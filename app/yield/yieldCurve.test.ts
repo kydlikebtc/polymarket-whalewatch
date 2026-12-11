@@ -23,6 +23,8 @@ const tail = (over: Partial<TailRow> = {}): TailRow => ({
   liq: 5000,
   settle: null,
   book: null,
+  holdingRewards: null,
+  reward: null,
   ...over,
 });
 

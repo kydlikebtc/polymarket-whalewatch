@@ -1232,4 +1232,7 @@ export const DICT_DOCS: Record<string, string> = {
     "By order, opening an order shows its execution style on top: one sweep, even slices or mixed.",
   "被动建仓：聪明钱池里的钱包，两次持仓快照之间某个市场成本涨了 $1 万以上、成交流里却看不到一半的吃单，钱包页多一块「被动建仓」，一次一行，多半是靠挂单建的仓。按持仓快照，最多晚 3 小时。":
     "Passive builds: when a smart-money pool wallet's cost in a market rises by $10k or more between two holdings snapshots while the trade stream shows less than half of it as taker fills, the dossier adds a 「被动建仓」 block, one line per time; the position was most likely built with resting orders. From holdings snapshots, up to 3 hours late.",
+  // -------- 持仓奖励(/yield,下一轮脑暴 W5,2026-12-11)。
+  "「持仓奖励」：开了持仓奖励的市场，拿着仓位按年化领的奖励，和一来一回的买卖成本要拿几天奖励才抵掉。":
+    "“Holding rewards”: markets with holding rewards, what a position earns a year, and how many days of rewards a round trip's buy-sell cost takes to earn back.",
 };

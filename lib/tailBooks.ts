@@ -65,6 +65,8 @@ export interface TailDbRow {
   book_ask: number | null;
   book_ask_usd: number | null;
   book_depth_usd: number | null;
+  /** 开没开持仓奖励:1 / 0;NULL = 快照那一行看不出来。 */
+  holding_rewards: number | null;
 }
 
 // 领先一边到了 90¢、在收单、不是短周期盘、写明了截止时间的市场。价格条件在库里先粗筛
@@ -73,7 +75,8 @@ const TAIL_SQL = `
   SELECT condition_id, title, event_slug, event_title, category, subcategory,
          outcome0, outcome1, price, price1, bid, ask, end_ts, accepting, short_window,
          neg_risk, fees_enabled, fee_rate, fee_exponent, vol24, liq, uma_status,
-         token0, token1, book_at, book_side, book_ask, book_ask_usd, book_depth_usd
+         token0, token1, book_at, book_side, book_ask, book_ask_usd, book_depth_usd,
+         holding_rewards
     FROM market_latest
    WHERE seen_at >= ? AND short_window = 0 AND accepting = 1 AND end_ts IS NOT NULL
      AND (price >= ? OR price <= ?)`;
@@ -97,6 +100,7 @@ export function tailInputOf(r: TailDbRow): TailInput {
     feesEnabled: r.fees_enabled === 1,
     feeRate: r.fee_rate,
     feeExponent: r.fee_exponent,
+    holdingRewards: r.holding_rewards == null ? null : r.holding_rewards === 1,
   };
 }
 

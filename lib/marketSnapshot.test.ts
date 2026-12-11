@@ -172,6 +172,7 @@ describe("parseSnapshotRow", () => {
       umaStatus: "",
       token0: "70011",
       token1: "70012",
+      holdingRewards: null,
     });
   });
 
@@ -210,6 +211,16 @@ describe("parseSnapshotRow", () => {
     expect(r.umaStatus).toBeNull();
     expect(r.eventSlug).toBeNull();
     expect(r.eventOi).toBeNull();
+  });
+
+  it("持仓奖励:只认布尔值,别的写法和没有都是 null", () => {
+    const of = (v: unknown) =>
+      parseSnapshotRow(gammaRow(1, { holdingRewardsEnabled: v }))!
+        .holdingRewards;
+    expect(of(true)).toBe(true);
+    expect(of(false)).toBe(false);
+    expect(of(undefined)).toBeNull();
+    expect(of("true")).toBeNull();
   });
 
   it("价格取 outcomePrices 的第一个;没有就退到最近成交价;出了 0–1 不认", () => {
@@ -815,6 +826,38 @@ describe("runMarketSweep", () => {
         book_depth_usd: 5400,
       },
     ]);
+    db.close();
+  });
+
+  it("持仓奖励的标记跟着每一轮写:true / false 存 1 / 0,行里没有存 NULL", async () => {
+    const db = openDb(":memory:");
+    await sweep(
+      db,
+      fakeList(
+        [
+          [
+            gammaRow(1, { holdingRewardsEnabled: true }),
+            gammaRow(2, { holdingRewardsEnabled: false }),
+            gammaRow(3),
+          ],
+        ],
+        false,
+      ),
+      T0 + 25,
+    );
+    const read = () =>
+      all(
+        db,
+        "SELECT condition_id, holding_rewards FROM market_latest ORDER BY rank",
+      );
+    expect(read()).toEqual([
+      { condition_id: cid(1), holding_rewards: 1 },
+      { condition_id: cid(2), holding_rewards: 0 },
+      { condition_id: cid(3), holding_rewards: null },
+    ]);
+    // 下一轮上游不给了:跟着变成 NULL(看不出来),不留旧值。
+    await sweep(db, fakeList([[gammaRow(1)]], false), T0 + 325);
+    expect(read()[0]).toEqual({ condition_id: cid(1), holding_rewards: null });
     db.close();
   });
 

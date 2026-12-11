@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Holding rewards on /yield (尾盘年化计入持仓奖励)
+
+Since 12-09 Polymarket pays 5% a year on positions in markets with Holding Rewards (sampled hourly at the midpoint,
+paid daily). `/yield` now reads which markets qualify from gamma's `holdingRewardsEnabled` (stored by the market
+snapshot in `market_latest.holding_rewards`). The endgame table gains a 「持仓奖励」 column, the reward rate taken on
+the entry price with the total under it, and a new 「持仓奖励」 table lists the qualifying markets of the snapshot with
+their price, spread and, for each outcome, how many days of rewards a round trip (spread plus taker fees) takes to
+earn back. The daily canary warns if the flag disappears from gamma's rows. Estimates from the published rules, not
+payouts; display only.
+
 ### 2026-12-11 — Holdings by day on the wallet page (钱包持仓日历)
 
 Since 12-04 Polymarket's `/v2/positions/snapshot` answers what a wallet held at the close of any closed UTC day from

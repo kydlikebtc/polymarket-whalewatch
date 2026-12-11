@@ -20,6 +20,9 @@ interface Seed {
   umaStatus?: string | null;
   category?: string | null;
   vol24?: number;
+  /** 持仓奖励:undefined / null = 行里看不出来。 */
+  holding?: boolean | null;
+  accepting?: boolean;
   book?: {
     at: number;
     side: number;
@@ -34,8 +37,8 @@ function seed(db: DB, rows: Seed[]): void {
     `INSERT INTO market_latest
        (condition_id, rank, seen_at, title, event_slug, event_title, category, subcategory,
         outcome0, outcome1, price, price1, bid, ask, end_ts, neg_risk, vol24, liq, uma_status,
-        book_at, book_side, book_ask, book_ask_usd, book_depth_usd)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Yes', 'No', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        book_at, book_side, book_ask, book_ask_usd, book_depth_usd, holding_rewards, accepting)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Yes', 'No', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const r of rows) {
     ins.run(
@@ -61,6 +64,8 @@ function seed(db: DB, rows: Seed[]): void {
       r.book?.ask ?? null,
       r.book?.askUsd ?? null,
       r.book?.depthUsd ?? null,
+      r.holding == null ? null : r.holding ? 1 : 0,
+      r.accepting === false ? 0 : 1,
     );
   }
   db.prepare(
@@ -219,6 +224,72 @@ describe("readYieldBoard:尾盘表", () => {
     expect(
       readYieldBoard(db, NOW - 60 + YIELD_STALE_AFTER_SEC + 1).passStale,
     ).toBe(true);
+    db.close();
+  });
+});
+
+describe("readYieldBoard:持仓奖励", () => {
+  it("开了奖励的在收单市场按 24h 成交从大到小;两边各算奖励年化和回本天数", () => {
+    const db = openDb(":memory:");
+    seed(db, [
+      { n: 1, price: 0.3, bid: 0.29, ask: 0.31, holding: true, vol24: 500 },
+      { n: 2, price: 0.6, bid: 0.59, ask: 0.61, holding: true, vol24: 9000 },
+      { n: 3, price: 0.5, bid: 0.49, ask: 0.51, holding: false },
+      { n: 4, price: 0.5, bid: 0.49, ask: 0.51 },
+      { n: 5, price: 0.5, holding: true, accepting: false },
+      { n: 6, price: 0.5, holding: true, bid: null, ask: 0.52, vol24: 100 },
+    ]);
+    const b = readYieldBoard(db, NOW);
+    expect(b.rewardKnown).toBe(true);
+    expect(b.rewardRate).toEqual({ rate: 0.05, since: "2026-12-09" });
+    expect(b.rewards.map((r) => r.conditionId)).toEqual([
+      cid(2),
+      cid(1),
+      cid(6),
+    ]);
+    const [yes, no] = b.rewards[1].sides;
+    // Yes:按 31¢ 买、29¢ 卖,中间价 30¢;No:按 71¢ 买、69¢ 卖,中间价 70¢。不收费。
+    expect(yes).toMatchObject({ mid: 0.3, buy: 0.31, sell: 0.29, fees: 0 });
+    expect(yes!.apr).toBeCloseTo((0.05 * 0.3) / 0.31, 9);
+    expect(yes!.payback).toBeCloseTo(0.02 / ((0.05 * 0.3) / 365), 6);
+    expect(no).toMatchObject({ mid: 0.7, buy: 0.71, sell: 0.69, fees: 0 });
+    expect(no!.payback).toBeCloseTo(0.02 / ((0.05 * 0.7) / 365), 6);
+    // 缺买一:两边都算不出。
+    expect(b.rewards[2].sides).toEqual([null, null]);
+    db.close();
+  });
+
+  it("尾盘表的行带奖励年化:开了的按领先价 ÷ 买进价;没开、看不出来是 null", () => {
+    const db = openDb(":memory:");
+    seed(db, [
+      { n: 1, price: 0.95, bid: 0.94, ask: 0.96, holding: true },
+      { n: 2, price: 0.95, bid: 0.94, ask: 0.96, holding: false },
+      { n: 3, price: 0.95, bid: 0.94, ask: 0.96 },
+    ]);
+    const b = readYieldBoard(db, NOW);
+    const by = new Map(b.tail.map((r) => [r.conditionId, r]));
+    expect(by.get(cid(1))!.holdingRewards).toBe(true);
+    expect(by.get(cid(1))!.reward).toBeCloseTo((0.05 * 0.95) / 0.96, 9);
+    expect(by.get(cid(2))).toMatchObject({
+      holdingRewards: false,
+      reward: null,
+    });
+    expect(by.get(cid(3))).toMatchObject({
+      holdingRewards: null,
+      reward: null,
+    });
+    db.close();
+  });
+
+  it("最近一轮快照没有一行看得出开没开:rewardKnown 是 false", () => {
+    const db = openDb(":memory:");
+    seed(db, [
+      { n: 1, price: 0.5, bid: 0.49, ask: 0.51 },
+      { n: 2, price: 0.5, holding: true, seenAt: NOW - 3 * 3600 },
+    ]);
+    const b = readYieldBoard(db, NOW);
+    expect(b.rewardKnown).toBe(false);
+    expect(b.rewards).toEqual([]);
     db.close();
   });
 });

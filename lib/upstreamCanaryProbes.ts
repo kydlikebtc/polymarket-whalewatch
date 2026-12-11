@@ -1677,6 +1677,16 @@ export function topListFindings(read: TopMarketsRead): Finding[] {
       );
     }
   }
+  // 持仓奖励(下一轮脑暴 W5):/yield 的持仓奖励表和尾盘表的奖励一列靠 holdingRewardsEnabled。
+  const rewardKnown = share((r) => r.holdingRewards != null);
+  const rewarded = rows.filter((r) => r.holdingRewards === true).length;
+  if (rewardKnown < 0.5) {
+    add(
+      "warn",
+      "top_list_field:holding_rewards",
+      `只有 ${pct(rewardKnown)} 的行带持仓奖励标记(holdingRewardsEnabled):/yield 的持仓奖励表会是空的`,
+    );
+  }
   const withFees = rows.filter((r) => r.feesEnabled);
   const priced = withFees.filter((r) => r.feeRate != null).length;
   if (withFees.length > 0 && priced < withFees.length * 0.9) {
@@ -1693,7 +1703,8 @@ export function topListFindings(read: TopMarketsRead): Finding[] {
     "info",
     `前 ${n} 个开着的市场(${read.pages} 页):24h 成交第 1 名 ${first == null ? "—" : fmtUsd(first)},` +
       `第 ${n} 名 ${last == null ? "—" : fmtUsd(last)};${rows.filter((r) => r.shortWindow).length} 个短周期盘,` +
-      `${withFees.length} 个收费,${rows.filter((r) => r.eventOi != null).length} 个带事件未平仓量`,
+      `${withFees.length} 个收费,${rows.filter((r) => r.eventOi != null).length} 个带事件未平仓量,` +
+      `${rewarded} 个开了持仓奖励`,
   );
   return out;
 }

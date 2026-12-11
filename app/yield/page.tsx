@@ -5,8 +5,12 @@ import type { SettlingPhase } from "../../lib/calendarRules";
 import { siteFilterEntries, type FilterDim } from "../../lib/siteFilterRules";
 import { isoTime } from "../../lib/tableCsv";
 import {
+  HOLDING_REWARD_RATE,
+  HOLDING_REWARD_RATE_SINCE,
   sumEdges,
   TAIL_DEPTH_CENTS,
+  type RewardRow,
+  type RewardSide,
   type SumRow,
   type TailRow,
   type TailSpan,
@@ -33,16 +37,21 @@ import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { useWatchlist } from "../watchlist";
 import {
   bestSide,
+  DEFAULT_REWARD_SORT,
   DEFAULT_SUM_SORT,
   DEFAULT_TAIL_SORT,
   DEFAULT_YIELD_QUERY,
   edgeCents,
+  fastestPayback,
   feeCents,
+  inRewardScope,
   inSumScope,
   inTailScope,
   inTailSpan,
   parseYieldQuery,
+  paybackText,
   pctText,
+  rewardSpread,
   yieldCategoryOptions,
   yieldKpis,
   yieldQueryEntries,
@@ -63,9 +72,15 @@ import { YieldCurve } from "./YieldCurve";
 // 加总、盘口现算,零上游。顶上的全局筛选条这一页只读品类和「只看自选」;自选只管尾盘表
 // (加总是按事件的),两样都在浏览器里筛,自选的市场 id 不上传。
 //
+// 中间一张是持仓奖励(下一轮脑暴 W5,2026-12-11):开了 Holding Rewards 的市场,拿着仓位按
+// 年化 5% 领奖励;每行写两边按卖一买、买一卖一来一回的成本要拿几天奖励才抵掉。尾盘表多一列
+// 「持仓奖励」,下面一行是和尾盘年化加起来。
+//
 // 只展示:这里的数不是建议,不进告警、战绩、评分或信号总线。
 
 const REFRESH_MS = 60_000;
+/** 持仓奖励的年化写法(「5%」)和起始日,文案里照抄。 */
+const RATE_TEXT = `${Math.round(HOLDING_REWARD_RATE * 1000) / 10}%`;
 /** 这一页读全局筛选的哪几样。 */
 const DIMS: readonly FilterDim[] = ["cat", "watch"];
 
@@ -194,9 +209,23 @@ export default function YieldPage() {
     () => (board ? board.sums.filter((s) => inSumScope(s, scope)) : []),
     [board, scope],
   );
+  const rewards = useMemo(
+    () =>
+      board?.rewards
+        ? board.rewards.filter((r) => inRewardScope(r, scope))
+        : [],
+    [board, scope],
+  );
   const cats = useMemo(
     () =>
-      board ? yieldCategoryOptions(board.tail, board.sums, query.end) : null,
+      board
+        ? yieldCategoryOptions(
+            board.tail,
+            board.sums,
+            query.end,
+            board.rewards ?? [],
+          )
+        : null,
     [board, query.end],
   );
   const kpis = useMemo(() => yieldKpis(tail, sums), [tail, sums]);
@@ -217,6 +246,7 @@ export default function YieldPage() {
 
   const sort: SortState = query.sort ?? DEFAULT_TAIL_SORT;
   const sumSort: SortState = query.sumSort ?? DEFAULT_SUM_SORT;
+  const rewardSort: SortState = query.rewardSort ?? DEFAULT_REWARD_SORT;
 
   const tailColumns = useMemo<DataColumn<TailRow>[]>(
     () => [
@@ -383,6 +413,46 @@ export default function YieldPage() {
           ),
       },
       {
+        key: "reward",
+        label: t("持仓奖励"),
+        tip: t(
+          "开了持仓奖励的市场：拿着仓位，Polymarket 每小时抽一次持仓市值（按中间价），按年化 {rate} 发奖励（{since} 起，官方会调）。这里按买进价买、按领先一边的展示价拿着折成年化；下面一行是和尾盘年化加起来。",
+          { rate: RATE_TEXT, since: HOLDING_REWARD_RATE_SINCE },
+        ),
+        align: "right",
+        sortValue: (r) => r.reward,
+        csv: [
+          { label: t("持仓奖励"), value: (r) => r.reward },
+          {
+            label: t("开了持仓奖励"),
+            value: (r) =>
+              r.holdingRewards == null ? null : r.holdingRewards ? 1 : 0,
+          },
+        ],
+        render: (r) => {
+          if (r.reward != null) {
+            return (
+              <span className="cell-stack">
+                <span>+{pctText(r.reward)}</span>
+                {r.apr != null ? (
+                  <span className="cell-sub">
+                    {t("合计 {pct}", { pct: pctText(r.apr + r.reward) })}
+                  </span>
+                ) : null}
+              </span>
+            );
+          }
+          if (r.holdingRewards === false) {
+            return <span className="yd-faint">{t("没开")}</span>;
+          }
+          return (
+            <span title={t("行情快照看不出这个市场开没开持仓奖励。")}>
+              <Dash />
+            </span>
+          );
+        },
+      },
+      {
         key: "depth",
         label: t("卖一深度"),
         tip: t(
@@ -438,6 +508,179 @@ export default function YieldPage() {
       },
     ],
     // dateTime 只读 nowSec、locale。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t, nowSec, locale],
+  );
+
+  const sideLine = (name: string | null, side: RewardSide | null, k: 0 | 1) => (
+    <span
+      className={k === 0 ? undefined : "cell-sub"}
+      title={
+        side
+          ? t(
+              "按 {buy} 买、{sell} 卖，一来一回的成本 {cost}/股；按中间价 {mid} 拿着，奖励年化 {apr}。",
+              {
+                buy: priceCents(side.buy),
+                sell: priceCents(side.sell),
+                cost: feeCents(side.buy - side.sell + (side.fees ?? 0)),
+                mid: priceCents(side.mid),
+                apr: pctText(side.apr),
+              },
+            )
+          : t("缺买一或卖一，算不出来。")
+      }
+    >
+      {name ?? (k === 0 ? "Yes" : "No")} {paybackText(side?.payback, t)}
+    </span>
+  );
+
+  const rewardColumns = useMemo<DataColumn<RewardRow>[]>(
+    () => [
+      {
+        key: "title",
+        label: t("市场"),
+        locked: true,
+        card: "head",
+        wrap: true,
+        minWidth: 260,
+        firstDir: "asc",
+        sortValue: (r) => r.title,
+        csv: [
+          { label: t("市场"), value: (r) => r.title || r.conditionId },
+          { label: "conditionId", value: (r) => r.conditionId },
+          { label: t("品类"), value: (r) => r.category },
+          { label: t("事件"), value: (r) => r.eventTitle },
+          { label: t("负风险盘"), value: (r) => (r.negRisk ? 1 : 0) },
+        ],
+        render: (r) => (
+          <div className="mk-cell__body">
+            <a
+              href={`/market/${r.conditionId}`}
+              target="_blank"
+              rel="noreferrer"
+              title={t("新标签打开市场卡")}
+            >
+              {r.title || r.conditionId}
+            </a>
+            <div className="mk-cell__sub">
+              <span>{catLabelFineT(t, r.category, r.subcategory)}</span>{" "}
+              {r.eventSlug && r.eventTitle && r.eventTitle !== r.title ? (
+                <>
+                  <a
+                    className="mk-cell__event"
+                    href={`/event/${encodeURIComponent(r.eventSlug)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={t("新标签打开事件页")}
+                  >
+                    {r.eventTitle}
+                  </a>{" "}
+                </>
+              ) : null}
+              {r.negRisk ? <Tag>{t("负风险")}</Tag> : null}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: "price",
+        label: t("价格"),
+        tip: t("第一个结果的展示价（Polymarket 页面上的那个价）。"),
+        align: "right",
+        sortValue: (r) => r.price,
+        csv: [
+          { label: t("价格"), value: (r) => r.price },
+          { label: t("结果"), value: (r) => r.outcome0 },
+        ],
+        render: (r) => (
+          <span className="cell-stack">
+            <span>{num(priceCents(r.price))}</span>
+            {r.outcome0 ? (
+              <span className="cell-sub yd-lead" title={r.outcome0}>
+                {r.outcome0}
+              </span>
+            ) : null}
+          </span>
+        ),
+      },
+      {
+        key: "spread",
+        label: t("买卖价差"),
+        tip: t("第一个结果的卖一减买一；两个结果的价差一样。"),
+        align: "right",
+        firstDir: "asc",
+        sortValue: (r) => rewardSpread(r),
+        csv: [
+          { label: t("买一"), value: (r) => r.bid },
+          { label: t("卖一"), value: (r) => r.ask },
+        ],
+        render: (r) => {
+          const sp = rewardSpread(r);
+          return sp == null ? (
+            <span title={t("缺买一或卖一。")}>
+              <Dash />
+            </span>
+          ) : (
+            num(priceCents(sp))
+          );
+        },
+      },
+      {
+        key: "payback",
+        label: t("奖励抵掉价差"),
+        tip: t(
+          "按卖一买进、按买一卖掉一来一回的成本（价差加两边的吃单手续费），要拿多少天奖励才抵得掉；两个结果各一行。按现在的中间价算：价格越低的那一边，同样的钱拿到的奖励越少，要的天数越多。",
+        ),
+        align: "right",
+        wrap: true,
+        minWidth: 150,
+        firstDir: "asc",
+        sortValue: (r) => fastestPayback(r),
+        csv: [
+          {
+            label: t("回本天数（第一个结果）"),
+            value: (r) => r.sides[0]?.payback,
+          },
+          {
+            label: t("回本天数（第二个结果）"),
+            value: (r) => r.sides[1]?.payback,
+          },
+          { label: t("奖励年化（第一个结果）"), value: (r) => r.sides[0]?.apr },
+          { label: t("奖励年化（第二个结果）"), value: (r) => r.sides[1]?.apr },
+        ],
+        render: (r) => (
+          <span className="cell-stack">
+            {sideLine(r.outcome0, r.sides[0], 0)}
+            {sideLine(r.outcome1, r.sides[1], 1)}
+          </span>
+        ),
+      },
+      {
+        key: "vol24",
+        label: t("24h 成交"),
+        align: "right",
+        sortValue: (r) => r.vol24,
+        render: (r) => (r.vol24 == null ? <Dash /> : num(usdShort(r.vol24))),
+      },
+      {
+        key: "liq",
+        label: t("流动性"),
+        align: "right",
+        minor: true,
+        sortValue: (r) => r.liq,
+        render: (r) => (r.liq == null ? <Dash /> : num(usdShort(r.liq))),
+      },
+      {
+        key: "endTs",
+        label: t("截止"),
+        minor: true,
+        firstDir: "asc",
+        sortValue: (r) => r.endTs,
+        csv: (r) => isoTime(r.endTs),
+        render: (r) => (r.endTs == null ? <Dash /> : dateTime(r.endTs)),
+      },
+    ],
+    // dateTime 只读 nowSec、locale;sideLine 只读 t。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [t, nowSec, locale],
   );
@@ -685,6 +928,26 @@ export default function YieldPage() {
   ) : (
     <div>{t("表里现在没有领先一边到了 90¢、还有卖一的市场。")}</div>
   );
+  const rewardEmpty = !board?.rewardKnown ? (
+    <div>
+      {t(
+        "行情快照里还看不出哪些市场开了持仓奖励：部署以后下一轮快照（5 分钟内）就有；一直没有，是 Polymarket 不再给这个标记了。",
+      )}
+    </div>
+  ) : scoped ? (
+    <>
+      <div>{t("筛出来的市场里没有开了持仓奖励的。")}</div>
+      <button
+        type="button"
+        className="ds-btn ds-btn--sm"
+        onClick={() => patchFilter({ cat: null, watch: false })}
+      >
+        {t("清除筛选")}
+      </button>
+    </>
+  ) : (
+    <div>{t("行情快照里现在没有开了持仓奖励的市场。")}</div>
+  );
   const sumEmpty =
     board?.passAt == null ? (
       <div>
@@ -801,6 +1064,12 @@ export default function YieldPage() {
                 <li>
                   {t(
                     "加总偏离：负风险事件（结果互斥、至多一个是 Yes）里每个结果的 Yes 按卖一买齐要花多少、按买一卖齐能收多少，和 $1 差多少，扣过手续费。只看最优价，那一档的量可能很少；能不能真按这个价成交，这一页不管。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "持仓奖励：开了 Holding Rewards 的市场，拿着仓位按年化 {rate} 领奖励（{since} 起，官方会调）。这里按公开的规则估，不是实际到账；奖励表写一来一回的成本要拿几天奖励才抵掉。",
+                    { rate: RATE_TEXT, since: HOLDING_REWARD_RATE_SINCE },
                   )}
                 </li>
                 <li>
@@ -963,6 +1232,54 @@ export default function YieldPage() {
                       </div>
                     ) : null}
                     {passLine("books")}
+                  </div>
+                }
+              />
+            </section>
+
+            <section className="yd-section">
+              <DataTable<RewardRow>
+                id="yield-rewards"
+                ariaLabel={t("持仓奖励")}
+                columns={rewardColumns}
+                rows={rewards}
+                rowKey={(r) => r.conditionId}
+                sort={rewardSort}
+                onSort={(s) => patch({ rewardSort: s })}
+                empty={rewardEmpty}
+                cap={50}
+                capNarrow={20}
+                toolbar={
+                  <>
+                    <h2 className="ov-panel__title">{t("持仓奖励")}</h2>
+                    <CaveatChip label={t("口径")}>
+                      <p>
+                        {t(
+                          "开了持仓奖励（Holding Rewards）的市场：拿着仓位，Polymarket 每小时随机抽一次持仓市值（按中间价），按年化 {rate} 发奖励（{since} 起；之前是 3.25%，官方会调），每天发一次，没有门槛。哪些市场开了，看 Polymarket 给的标记，本站行情快照每 5 分钟读一次。",
+                          { rate: RATE_TEXT, since: HOLDING_REWARD_RATE_SINCE },
+                        )}
+                      </p>
+                      <p>
+                        {t(
+                          "「奖励抵掉价差」：按卖一买进、按买一卖掉一来一回的成本（价差加两边的吃单手续费），要拿多少天奖励才抵得掉，两个结果各一行。按现在的中间价算；价格越低的那一边奖励越少，要的天数越多。",
+                        )}
+                      </p>
+                      <p>
+                        {t(
+                          "只列行情快照里的市场（24 小时成交最大的 1,000 个），冷门的选项不在里面。奖励是 Polymarket 发的，这里只按公开的规则估，不是实际到账。",
+                        )}
+                      </p>
+                    </CaveatChip>
+                  </>
+                }
+                footer={
+                  <div className="note-strip">
+                    <div>
+                      {t(
+                        "年化 {rate}（{since} 起）是 Polymarket 公布的，会调；尾盘表的「持仓奖励」一列是同一个数折到买进价上。",
+                        { rate: RATE_TEXT, since: HOLDING_REWARD_RATE_SINCE },
+                      )}
+                    </div>
                   </div>
                 }
               />

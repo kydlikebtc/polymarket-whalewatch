@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { DAY_SEC, type SumRow, type TailRow } from "../../lib/yieldRules";
+import {
+  DAY_SEC,
+  type RewardRow,
+  type SumRow,
+  type TailRow,
+} from "../../lib/yieldRules";
 import {
   bestSide,
+  fastestPayback,
+  inRewardScope,
+  paybackText,
+  rewardSpread,
   DEFAULT_YIELD_QUERY,
   edgeCents,
   feeCents,
@@ -36,6 +45,8 @@ const tail = (over: Partial<TailRow> = {}): TailRow => ({
   liq: 5000,
   settle: null,
   book: null,
+  holdingRewards: null,
+  reward: null,
   ...over,
 });
 
@@ -157,13 +168,16 @@ describe("地址栏", () => {
   it("读:认得的才收,认不出来的回到默认", () => {
     expect(parseYieldQuery("")).toEqual(DEFAULT_YIELD_QUERY);
     expect(
-      parseYieldQuery("?end=7d&sort=ret&dir=asc&ssort=vol24&sdir=desc"),
+      parseYieldQuery(
+        "?end=7d&sort=ret&dir=asc&ssort=vol24&sdir=desc&rsort=payback&rdir=asc",
+      ),
     ).toEqual({
       end: "7d",
       sort: { key: "ret", dir: "asc" },
       sumSort: { key: "vol24", dir: "desc" },
+      rewardSort: { key: "payback", dir: "asc" },
     });
-    expect(parseYieldQuery("?end=2d&sort=nope&ssort=apr")).toEqual(
+    expect(parseYieldQuery("?end=2d&sort=nope&ssort=apr&rsort=apr")).toEqual(
       DEFAULT_YIELD_QUERY,
     );
   });
@@ -173,12 +187,14 @@ describe("地址栏", () => {
         end: "1d",
         sort: { key: "apr", dir: "desc" },
         sumSort: { key: "best", dir: "desc" },
+        rewardSort: { key: "vol24", dir: "desc" },
       }).filter(([, v]) => v != null),
     ).toEqual([]);
     const q = {
       end: "all" as const,
-      sort: { key: "secs", dir: "asc" as const },
+      sort: { key: "reward", dir: "asc" as const },
       sumSort: { key: "ask", dir: "asc" as const },
+      rewardSort: { key: "spread", dir: "asc" as const },
     };
     const qs = new URLSearchParams(
       yieldQueryEntries(q).filter((e): e is [string, string] => e[1] != null),
@@ -196,5 +212,72 @@ describe("bestSide", () => {
     expect(
       bestSide(sum({ ask: null, bid: null, feeAsk: null, feeBid: null })),
     ).toBeNull();
+  });
+});
+
+const reward = (over: Partial<RewardRow> = {}): RewardRow => ({
+  conditionId: "0xr",
+  title: "Election",
+  eventSlug: "presidential-election-winner-2028",
+  eventTitle: "Presidential Election Winner 2028",
+  category: "Politics",
+  subcategory: null,
+  outcome0: "Yes",
+  outcome1: "No",
+  price: 0.3,
+  bid: 0.29,
+  ask: 0.31,
+  sides: [null, null],
+  endTs: 1_900_000_000,
+  negRisk: true,
+  vol24: 50_000,
+  liq: 200_000,
+  ...over,
+});
+const side = (payback: number | null) => ({
+  mid: 0.5,
+  buy: 0.51,
+  sell: 0.49,
+  fees: 0,
+  apr: 0.049,
+  payback,
+});
+const tt = (zh: string, p?: Record<string, string | number>) =>
+  p ? zh.replace("{n}", String(p.n)) : zh;
+
+describe("持仓奖励表", () => {
+  it("回本天数的写法", () => {
+    expect(paybackText(null, tt)).toBe("—");
+    expect(paybackText(0.4, tt)).toBe("<1 天");
+    expect(paybackText(77.4, tt)).toBe("77 天");
+    expect(paybackText(1460, tt)).toBe("1,460 天");
+    expect(paybackText(4000, tt)).toBe(">10 年");
+  });
+  it("最快抵掉的那一边;都算不出是 null", () => {
+    expect(fastestPayback(reward({ sides: [side(300), side(80)] }))).toBe(80);
+    expect(fastestPayback(reward({ sides: [null, side(120)] }))).toBe(120);
+    expect(fastestPayback(reward({ sides: [side(null), null] }))).toBeNull();
+  });
+  it("价差缺一边是 null", () => {
+    expect(rewardSpread(reward())).toBeCloseTo(0.02, 9);
+    expect(rewardSpread(reward({ bid: null }))).toBeNull();
+  });
+  it("品类和自选都管", () => {
+    const r = reward();
+    expect(inRewardScope(r, { cat: null, watch: null })).toBe(true);
+    expect(inRewardScope(r, { cat: "Sports", watch: null })).toBe(false);
+    expect(inRewardScope(r, { cat: null, watch: new Set(["0xr"]) })).toBe(true);
+    expect(inRewardScope(r, { cat: null, watch: new Set(["0x1"]) })).toBe(
+      false,
+    );
+  });
+  it("品类下拉也数奖励表的市场", () => {
+    const opts = yieldCategoryOptions([], [], "1d", [
+      reward(),
+      reward({ conditionId: "0xs", category: "Crypto" }),
+      reward({ conditionId: "0xt" }),
+    ]);
+    expect(opts[0]).toEqual({ key: "Politics", markets: 2 });
+    expect(opts).toHaveLength(2);
   });
 });

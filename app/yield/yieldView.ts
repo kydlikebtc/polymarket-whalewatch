@@ -1,5 +1,5 @@
 // 尾盘年化与加总偏离(/yield)的页面模型:纯函数,有测试(./yieldView.test.ts)。
-// 读取层是 lib/yieldBoard.ts;这里只做页面的事:离截止多久的筛选、品类和自选、两张表的
+// 读取层是 lib/yieldBoard.ts;这里只做页面的事:离截止多久的筛选、品类和自选、三张表的
 // 指标、地址栏里这一页自己的参数、几种数的写法。
 
 import { DASH } from "../format";
@@ -10,6 +10,7 @@ import {
   TAIL_SPAN_SEC,
   TAIL_SPANS,
   YIELD_PARAM,
+  type RewardRow,
   type SumQuotes,
   type SumRow,
   type TailRow,
@@ -51,6 +52,36 @@ export function feeCents(v: number | null | undefined): string {
   return `${cents < 1 ? cents.toFixed(2) : cents.toFixed(1)}¢`;
 }
 
+/**
+ * 奖励抵掉一来一回成本要的天数 →「12 天」「1,460 天」;不到 1 天写「<1 天」,十年以上写
+ * 「>10 年」(拿不到那么久)。t 由页面传进来。
+ */
+export function paybackText(
+  days: number | null | undefined,
+  t: (zh: string, params?: Record<string, string | number>) => string,
+): string {
+  if (days == null || !Number.isFinite(days)) return DASH;
+  if (days < 1) return t("<1 天");
+  if (days > 3650) return t(">10 年");
+  return t("{n} 天", { n: Math.round(days).toLocaleString("en-US") });
+}
+
+/** 奖励表一行两边里,一来一回的成本最快抵掉的那一边要的天数;两边都算不出是 null。 */
+export function fastestPayback(r: Pick<RewardRow, "sides">): number | null {
+  let best: number | null = null;
+  for (const s of r.sides) {
+    if (s?.payback != null && (best == null || s.payback < best)) {
+      best = s.payback;
+    }
+  }
+  return best;
+}
+
+/** 第一个结果的买卖价差(卖一 − 买一);缺一个是 null。 */
+export const rewardSpread = (
+  r: Pick<RewardRow, "bid" | "ask">,
+): number | null => (r.bid == null || r.ask == null ? null : r.ask - r.bid);
+
 /* ---------------------------------------------------------------- 筛选 */
 
 /** 尾盘表只列离截止至少这么久的;all 连已过截止、在等结算的也列。 */
@@ -73,14 +104,21 @@ export function inSumScope(r: SumRow, scope: YieldScope): boolean {
   return matchesFilterCat(r.category, scope.cat);
 }
 
+/** 持仓奖励表和尾盘表一样:品类、自选都管(都是一个个市场)。 */
+export function inRewardScope(r: RewardRow, scope: YieldScope): boolean {
+  if (scope.watch && !scope.watch.has(r.conditionId)) return false;
+  return matchesFilterCat(r.category, scope.cat);
+}
+
 /**
- * 筛选条品类下拉的选项:这一页列得出来的(这个离截止范围里的尾盘市场,加上负风险事件
- * 的加总),按个数从多到少。
+ * 筛选条品类下拉的选项:这一页列得出来的(这个离截止范围里的尾盘市场、负风险事件的加总、
+ * 开了持仓奖励的市场),按个数从多到少。
  */
 export function yieldCategoryOptions(
   tail: readonly TailRow[],
   sums: readonly SumRow[],
   span: TailSpan,
+  rewards: readonly RewardRow[] = [],
 ): { key: string; markets: number }[] {
   const by = new Map<string, number>();
   const add = (category: string | null) => {
@@ -89,6 +127,7 @@ export function yieldCategoryOptions(
   };
   for (const r of tail) if (inTailSpan(r, span)) add(r.category);
   for (const s of sums) add(s.category);
+  for (const r of rewards) add(r.category);
   return [...by.entries()]
     .map(([key, n]) => ({ key, markets: n }))
     .sort((a, b) => b.markets - a.markets || a.key.localeCompare(b.key));
@@ -147,12 +186,15 @@ export interface YieldQuery {
   sort: SortState | null;
   /** null = 加总表的默认排序(扣费后的偏离从大到小)。 */
   sumSort: SortState | null;
+  /** null = 持仓奖励表的默认排序(24h 成交从大到小)。 */
+  rewardSort: SortState | null;
 }
 
 export const DEFAULT_YIELD_QUERY: YieldQuery = {
   end: DEFAULT_TAIL_SPAN,
   sort: null,
   sumSort: null,
+  rewardSort: null,
 };
 
 export const TAIL_SORT_KEYS = [
@@ -162,6 +204,7 @@ export const TAIL_SORT_KEYS = [
   "ret",
   "secs",
   "apr",
+  "reward",
   "depth",
   "vol24",
   "liq",
@@ -180,6 +223,17 @@ export const SUM_SORT_KEYS = [
   "endTs",
 ] as const;
 export const DEFAULT_SUM_SORT: SortState = { key: "best", dir: "desc" };
+
+export const REWARD_SORT_KEYS = [
+  "title",
+  "price",
+  "spread",
+  "payback",
+  "vol24",
+  "liq",
+  "endTs",
+] as const;
+export const DEFAULT_REWARD_SORT: SortState = { key: "vol24", dir: "desc" };
 
 function parseSort(
   p: URLSearchParams,
@@ -208,6 +262,12 @@ export function parseYieldQuery(search: string): YieldQuery {
       YIELD_PARAM.sumDir,
       SUM_SORT_KEYS,
     ),
+    rewardSort: parseSort(
+      p,
+      YIELD_PARAM.rewardSort,
+      YIELD_PARAM.rewardDir,
+      REWARD_SORT_KEYS,
+    ),
   };
 }
 
@@ -219,12 +279,18 @@ export function yieldQueryEntries(q: YieldQuery): [string, string | null][] {
   const sort = q.sort && !sameSort(q.sort, DEFAULT_TAIL_SORT) ? q.sort : null;
   const sumSort =
     q.sumSort && !sameSort(q.sumSort, DEFAULT_SUM_SORT) ? q.sumSort : null;
+  const rewardSort =
+    q.rewardSort && !sameSort(q.rewardSort, DEFAULT_REWARD_SORT)
+      ? q.rewardSort
+      : null;
   return [
     [YIELD_PARAM.end, q.end === DEFAULT_TAIL_SPAN ? null : q.end],
     [YIELD_PARAM.sort, sort?.key ?? null],
     [YIELD_PARAM.dir, sort?.dir ?? null],
     [YIELD_PARAM.sumSort, sumSort?.key ?? null],
     [YIELD_PARAM.sumDir, sumSort?.dir ?? null],
+    [YIELD_PARAM.rewardSort, rewardSort?.key ?? null],
+    [YIELD_PARAM.rewardDir, rewardSort?.dir ?? null],
   ];
 }
 
