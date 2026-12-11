@@ -324,7 +324,7 @@ function RecordTable({
               <tr key={key}>
                 <td title={label.hint}>
                   {label.name}
-                  {data.mainBasis === key ? (
+                  {data.mainBasis === "order" && key === "order" ? (
                     <>
                       {" "}
                       <Tag variant="brand">{t("主口径")}</Tag>
@@ -343,7 +343,7 @@ function RecordTable({
                   const c = layerCells(w.record[key], t);
                   return (
                     <td key={w.address} className="num" data-label={names[i]}>
-                      <div className="cell-stack">
+                      <div className="cell-stack cell-stack--start">
                         <span>
                           {c.wins} / {c.samples}
                           {c.excess != null ? ` · ${c.excess}` : ""}
@@ -430,7 +430,7 @@ function OverlapSection({
                       ) : s.length === 0 ? (
                         DASH
                       ) : (
-                        <div className="cell-stack">
+                        <div className="cell-stack cell-stack--start">
                           {s.map((x) => (
                             <span key={x.outcome}>{sideText(x, t)}</span>
                           ))}
@@ -509,7 +509,7 @@ function LeadsSection({
                     {e == null ? (
                       DASH
                     ) : (
-                      <div className="cell-stack">
+                      <div className="cell-stack cell-stack--start">
                         <span>
                           {r.first === i ? (
                             <>

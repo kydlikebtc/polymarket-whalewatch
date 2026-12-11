@@ -527,8 +527,8 @@ export const DICT_WALLET: Record<string, string> = {
   "{a} 和 {b}：共同持有 {n} 个市场，同边 {same}、反向 {opp}、对冲 {hedged}":
     "{a} and {b}: {n} markets in common, {same} same side, {opp} opposite, {hedged} hedged",
   "{a} 和 {b} 近期没有都大额买过的市场": "{a} and {b} have not both bought big in any market recently",
-  "{who} 先 0 次": "{who} first 0 times",
-  "{who} 先 {n} 次（中位领先 {d}）": "{who} first {n} times (median lead {d})",
+  "{who} 先 0 次": "{who} first in none",
+  "{who} 先 {n} 次（中位领先 {d}）": "{who} first in {n} (median lead {d})",
   "{a} 和 {b}：都买过 {n} 个市场": "{a} and {b}: both bought in {n} markets",
-  "同一秒买进 {n} 次": "same second {n} times",
+  "同一秒买进 {n} 次": "same second in {n}",
 };
