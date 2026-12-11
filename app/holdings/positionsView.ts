@@ -2,8 +2,13 @@
 // (./positionsView.test.ts)。读取层是 lib/positionsBoard.ts;这里做页面的事:把下标接回成
 // 一行一行(均价、浮盈亏、持有时长在这里算),持有时长、品类、自选、搜索词的筛选,表上方的
 // 指标,品类下拉的选项,地址栏里这一页自己的参数。
+//
+// 「低价埋伏」视图(下一轮脑暴 W6,lib/cheapPositions.ts)和「按仓位」同一个形状、同一套筛选,
+// 只是金额下限按成本算、档位不同、默认按成本排:两边的不同都在 PositionsMode 上。
 
 import {
+  CHEAP_MIN_COST_CHOICES,
+  DEFAULT_CHEAP_MIN_COST,
   DEFAULT_POSITION_MIN_USD,
   FRESH_DAYS,
   HOLD_FILTERS,
@@ -22,6 +27,42 @@ const DAY = 86_400;
 /** 四舍五入到整美元以后是 0 的浮盈亏算持平(和鲸鱼排行、总表的净流同一条)。 */
 export const FLAT_USD = 0.5;
 
+/** 「按仓位」还是「低价埋伏」。 */
+export type PositionsMode = "positions" | "cheap";
+
+/** 这一视图金额下限的几档和默认那一档。 */
+export function minUsdChoices(mode: PositionsMode): readonly number[] {
+  return mode === "cheap" ? CHEAP_MIN_COST_CHOICES : POSITION_MIN_USD_CHOICES;
+}
+export function defaultMinUsd(mode: PositionsMode): number {
+  return mode === "cheap" ? DEFAULT_CHEAP_MIN_COST : DEFAULT_POSITION_MIN_USD;
+}
+
+/**
+ * 市场格子里写什么(纯函数)。多结果事件(负风险盘)里一个市场是一档:问题整句又长又重复,
+ * 写档名(group_item_title),事件名放在第二行;单一市场、或上游没给档名的,照旧写问题。
+ * event = null 时第二行不写事件。
+ */
+export function marketLabel(m: {
+  title: string;
+  slug: string;
+  conditionId: string;
+  eventTitle: string;
+  groupItemTitle: string;
+}): { main: string; event: string | null; full: string | null } {
+  const title = m.title || m.slug || m.conditionId;
+  const event = m.eventTitle.trim();
+  const item = m.groupItemTitle.trim();
+  if (item && event && event !== title) {
+    return { main: item, event, full: title };
+  }
+  return {
+    main: title,
+    event: event && event !== title ? event : null,
+    full: null,
+  };
+}
+
 /** 表里的一行:一个钱包在一个市场一边的仓。 */
 export interface PositionView {
   /** 钱包:市场:哪一边,一行一个。 */
@@ -34,6 +75,9 @@ export interface PositionView {
   title: string;
   slug: string;
   eventSlug: string;
+  /** 事件名、这一档的短名(多结果事件才有);没有是空串。 */
+  eventTitle: string;
+  groupItemTitle: string;
   endDate: string | null;
   category: string | null;
   subcategory: string | null;
@@ -77,6 +121,8 @@ export function joinPositions(board: PositionsBoard): PositionView[] {
       title: m.title,
       slug: m.slug,
       eventSlug: m.eventSlug,
+      eventTitle: m.eventTitle ?? "",
+      groupItemTitle: m.groupItemTitle ?? "",
       endDate: m.endDate,
       category: m.category,
       subcategory: m.subcategory,
@@ -131,7 +177,14 @@ export function positionMatches(
   tokens: readonly string[],
 ): boolean {
   if (tokens.length === 0) return true;
-  const text = [r.title, r.slug, r.outcome, r.name ?? ""]
+  const text = [
+    r.title,
+    r.slug,
+    r.eventTitle,
+    r.groupItemTitle,
+    r.outcome,
+    r.name ?? "",
+  ]
     .join("\n")
     .toLowerCase();
   return tokens.every((tok) =>
@@ -195,6 +248,8 @@ export interface PositionKpis {
   fresh: number;
   freshUsd: number;
   hedged: number;
+  /** 押中能拿多少:股数合计(一股兑 $1)。「低价埋伏」的第四格。 */
+  payoutUsd: number;
 }
 
 /** 表上方的指标:对表里显示的这一批算,和下面的表永远是同一批。 */
@@ -213,6 +268,7 @@ export function positionKpis(rows: readonly PositionView[]): PositionKpis {
     fresh: 0,
     freshUsd: 0,
     hedged: 0,
+    payoutUsd: 0,
   };
   for (const r of rows) {
     wallets.add(r.wallet);
@@ -227,6 +283,7 @@ export function positionKpis(rows: readonly PositionView[]): PositionKpis {
       k.freshUsd += r.valueUsd;
     }
     if (r.hedged) k.hedged += 1;
+    k.payoutUsd += r.size;
   }
   k.wallets = wallets.size;
   k.markets = markets.size;
@@ -271,17 +328,29 @@ export const POSITION_SORT_KEYS = [
 ] as const;
 
 export const DEFAULT_POSITIONS_SORT: SortState = { key: "value", dir: "desc" };
+/** 「低价埋伏」默认按成本从大到小:押了多少钱。 */
+export const DEFAULT_CHEAP_SORT: SortState = { key: "cost", dir: "desc" };
+
+export function defaultSort(mode: PositionsMode): SortState {
+  return mode === "cheap" ? DEFAULT_CHEAP_SORT : DEFAULT_POSITIONS_SORT;
+}
+
+export function defaultPositionsQuery(mode: PositionsMode): PositionsQuery {
+  return { ...DEFAULT_POSITIONS_QUERY, minUsd: defaultMinUsd(mode) };
+}
 
 /**
  * 读地址栏里这一视图自己的那几样(view=positions 由页面认);每个参数都验过,认不出来的回到
  * 默认。金额下限在地址栏里叫 usd(min 是「按市场」视图的最少钱包数)。
  */
-export function parsePositionsQuery(search: string): PositionsQuery {
+export function parsePositionsQuery(
+  search: string,
+  mode: PositionsMode = "positions",
+): PositionsQuery {
   const p = new URLSearchParams(search);
   const usd = p.get("usd");
   const minUsd =
-    POSITION_MIN_USD_CHOICES.find((n) => String(n) === usd) ??
-    DEFAULT_POSITION_MIN_USD;
+    minUsdChoices(mode).find((n) => String(n) === usd) ?? defaultMinUsd(mode);
   const holdRaw = p.get("hold");
   const hold: HoldFilter = (HOLD_FILTERS as readonly string[]).includes(
     holdRaw ?? "",
@@ -304,14 +373,15 @@ export function parsePositionsQuery(search: string): PositionsQuery {
 /** 写回地址栏的那几样(页面把 view 写在前面、全局筛选的接在后面);等于默认的不写。 */
 export function positionsQueryEntries(
   q: PositionsQuery,
+  mode: PositionsMode = "positions",
 ): [string, string | null][] {
-  const def = DEFAULT_POSITIONS_SORT;
+  const def = defaultSort(mode);
   const sort =
     q.sort && !(q.sort.key === def.key && q.sort.dir === def.dir)
       ? q.sort
       : null;
   return [
-    ["usd", q.minUsd === DEFAULT_POSITION_MIN_USD ? null : String(q.minUsd)],
+    ["usd", q.minUsd === defaultMinUsd(mode) ? null : String(q.minUsd)],
     ["hold", q.hold === "all" ? null : q.hold],
     ["q", q.q.trim() === "" ? null : q.q.trim()],
     ["sort", sort?.key ?? null],

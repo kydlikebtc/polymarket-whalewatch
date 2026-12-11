@@ -287,4 +287,46 @@ export const DICT_HOLDINGS: Record<string, string> = {
   "聪明钱敞口按品类的堆叠面积，一天一格。用左右方向键逐格查看。":
     "Stacked area of smart-money exposure by category, one cell per day. Use the left and right arrow keys to step through the days.",
   那天没有存档: "No archive that day",
+  // 「低价埋伏」视图 + 多结果市场的档名(下一轮脑暴 W6,app/holdings/PositionsSection.tsx)
+  档名: "Option",
+  低价埋伏: "Longshots",
+  "池内钱包均价 ≤ {cents}¢ 的仓：押冷门、押小概率":
+    "Pool wallets' positions bought at {cents}¢ or less on average: bets on long shots",
+  "低价埋伏 · 只展示": "Longshots · display only",
+  "白名单钱包建仓均价不超过 {cents}¢ 的仓：押冷门、押小概率，押中了一股兑 $1。它不是信号，也不进任何战绩。":
+    "Whitelisted wallets' positions with an average entry price of {cents}¢ or less: bets on long shots that pay $1 a share if they win. It is not a signal and feeds no record.",
+  "每小时的持仓快照只取每个钱包市值最大的 {rows} 个仓，低价仓市值小，常常排不进去；所以引擎每 {h} 小时按均价从低到高把每个钱包单独问一遍。做市机器人不问。":
+    "The hourly holdings snapshot takes only each wallet's {rows} largest positions by value, and cheap positions are small, so they often miss the cut; the engine therefore asks every wallet again every {h} hours, lowest average price first. Market-making bots are skipped.",
+  "下限按成本算（押了多少钱，不含手续费），最低一档 {floor}；均价 = 成本 ÷ 股数。「押中能拿」是股数合计，按结算时一股 $1 算，没扣成本。现价和现值是取的那一刻的。":
+    'The floor is on cost (what was staked, before fees), lowest tier {floor}; average price = cost ÷ shares. "Pays if right" is the total shares at $1 each on settlement, before subtracting cost. Price and value are as of the read.',
+  "这一视图只问低价那一头，同一个钱包另一边的仓不在这里；要看两边，去「按仓位」。":
+    "This view asks only for the cheap end, so the same wallet's position on the other side is not here; for both sides, use By position.",
+  "白名单钱包押在冷门结果上的仓：均价 ≤ {cents}¢、押了多少、押中能拿多少、现在涨到几分。押得多的在前。":
+    "Whitelisted wallets' bets on long shots: an average price of {cents}¢ or less, how much was staked, what it pays if right, and where the price is now. Biggest stakes first.",
+  "一个仓的成本（押了多少钱）不到这个数不列。":
+    "A position whose cost (what was staked) is below this is not listed.",
+  成本下限: "Cost floor",
+  "池内钱包眼下没有成本 {label} 的低价仓。":
+    "Pool wallets hold no long-shot position costing {label} right now.",
+  "最近一遍在 {ago}，超过 {h} 小时没有新的：引擎或上游可能出了问题，下面是那时候的低价仓。":
+    "The last pass was {ago}, with nothing newer for over {h} hours: the engine or the upstream may be in trouble. Below are the long shots as of then.",
+  还没有取过低价仓: "No long-shot pass yet",
+  "引擎启动后约 25 分钟取第一遍，之后每 {h} 小时一次。":
+    "The engine runs the first pass about 25 minutes after it starts, then every {h} hours.",
+  "上一遍一个钱包都没取到，30 分钟后自动重试。":
+    "The last pass read no wallet; it retries in 30 minutes.",
+  押中能拿: "Pays if right",
+  "沿用 {ago}那一遍": "From the pass {ago}",
+  "股数合计，一股 $1 · {n} 天内建仓 {fresh} 个":
+    "Total shares at $1 each · {fresh} opened in the last {n} days",
+  "上一遍有 {n} 个钱包没取到，沿用它们前一两遍取到的低价仓。":
+    "{n} wallets were not read in the last pass; their long shots from the pass or two before are shown.",
+  "{time} 取的一遍（每 {h} 小时一次）· 取到 {ok}/{pool} 个白名单钱包 · 做市机器人 {mm} 个不问":
+    "Pass at {time} (every {h} hours) · {ok}/{pool} whitelisted wallets read · {mm} market-making bots skipped",
+  "{n} 个钱包的低价仓多于 {rows} 行，只取了均价最低的 {rows} 行，均价更高一点的可能没算上。":
+    "{n} wallets have more than {rows} cheap rows; only the {rows} with the lowest average price were read, so slightly dearer ones may be missing.",
+  "写着「沿用」的行：那个钱包这一遍没取到，用的是它上一次取到的那一遍。":
+    'Rows marked "carried": that wallet was not read in this pass, so its last pass is shown.',
+  "这个钱包这一遍没取到，这一行沿用它上一次取到的那一遍（最多 {h} 小时前）。":
+    "This wallet was not read in this pass; this row comes from its last pass (at most {h} hours ago).",
 };

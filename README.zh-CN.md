@@ -381,6 +381,7 @@ docs/           接口契约、设计与实现文档、截图  → docs/README.m
 - [x] 每周运行周报（`lib/weeklyOps.ts`，`scripts/weekly-ops.ts`）：每周一那轮闸门读数最后开一个「运行周报」issue（标签 `weekly-ops`），写健康度、上游调用、存储、闸门读数和金丝雀 issue 的现状，每节先写要看的，上一周的关掉。和闸门读数要同样两个仓库密钥，没配时 issue 里写明。只动运维
 - [x] 结算说明提醒（`lib/clarifications.ts`）：引擎每 10 分钟读一次 Polymarket 在市场开盘以后贴的说明（gamma `/market-clarifications`）；市场卡页头下面显示，个人规则多一类「结算说明」，只推本站关注的市场（行情快照里的、持仓榜上的、规则点了名的）。研究读数，不是信号
 - [x] 新版（V2）市场的 UMA 结算进度（`lib/resolutions.ts`）：V2 市场的 `/v2/resolutions` 行带 `uma` 对象，顶层 status 要等 UMA 结清才变；本站的结算阶段改从 `uma` 推，挑战期截止显示在市场卡和日历上。只是展示
+- [x] 低价埋伏与多结果市场名（`lib/cheapPositions.ts`，`/api/holdings/cheap`）：`/holdings` 第四个视图列池内钱包均价 ≤ 5¢ 的仓，引擎每 3 小时按均价从低到高把每个钱包问一遍（`/v2/positions` `sort_by=AVG_PRICE`），成本下限 $500 / $2k / $10k，写着押中能拿多少；持仓表里多结果事件的市场写档名、下一行写事件名（`event_title`、`group_item_title`）。只展示
 - [ ] 盘口大单墙（按价位挂着的大额挂单）：行情方案里唯一没做的一项——实时盯盘口要单独一个进程，而这一轮定的是一台机器、一个进程、一个 SQLite 文件
 
 ---

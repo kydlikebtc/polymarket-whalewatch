@@ -45,6 +45,24 @@ export const DEFAULT_POSITION_MIN_USD = 10_000;
 /** 一次最多给多少个仓(按金额从大到小);这一档的仓比这还多,页面写明只列了前这么多个。 */
 export const POSITIONS_MAX_ROWS = 5_000;
 
+// ---------------------------------------------------------------- 低价埋伏(「低价埋伏」视图)
+
+/**
+ * 低价埋伏(2026-12-11,下一轮脑暴 W6):池内钱包均价不超过这个价(0–1)的仓。引擎按均价从低到高
+ * 单独取一遍(/v2/positions sort_by=AVG_PRICE),不受每小时快照「只取市值最大的
+ * ROWS_PER_WALLET 行」的限制 —— 低价仓市值小,常排不进那 200 行。
+ */
+export const CHEAP_MAX_AVG_PRICE = 0.05;
+/** 成本下限的几档(美元):按成本算,押了多少钱;最低一档就是引擎存的门槛。 */
+export const CHEAP_MIN_COST_CHOICES = [500, 2_000, 10_000] as const;
+export const DEFAULT_CHEAP_MIN_COST = 500;
+/** 引擎多久取一遍;页面上最近一遍比 CHEAP_STALE_AFTER_HOURS 还旧就标琥珀。 */
+export const CHEAP_EVERY_HOURS = 3;
+export const CHEAP_STALE_AFTER_HOURS = 8;
+/** 每个钱包每遍最多取几页、每页几行(均价从低到高);还没取完就算「只取了一部分」。 */
+export const CHEAP_PAGE_ROWS = 200;
+export const CHEAP_MAX_PAGES = 3;
+
 // ---------------------------------------------------------------- 持仓变动流
 
 /**

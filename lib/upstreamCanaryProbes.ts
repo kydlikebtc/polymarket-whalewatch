@@ -1,4 +1,5 @@
 import { fetchBiggestWinners } from "./bigWinners";
+import { CHEAP_MIN_TOKENS, fetchCheapBook } from "./cheapPositions";
 import { fetchComboDetail, parseComboRows } from "./comboFills";
 import { COMBO_MIN_USD } from "./comboRules";
 import { readV2Page } from "./dataApiV2";
@@ -785,6 +786,67 @@ const closedPositionsProbe: Probe = {
     });
     c.requireKeys(c.firstRow(), CLOSED_POSITION_KEYS, "已平仓的行");
     c.expectRows(positions.length, "已平仓");
+  },
+};
+
+/**
+ * 低价埋伏(下一轮脑暴 W6,lib/cheapPositions.ts):按均价从低到高要一个钱包的仓。本站读到均价
+ * 超过 5¢ 的行就停,所以上游不认 sort_by=AVG_PRICE(排序乱了)会漏仓 —— 只提醒,不失败(页面
+ * 照样能用,只是少了)。12-04 起行里带 event_title / group_item_title(持仓表拿它写多结果市场),
+ * 不在了也只提醒:没有它们,表里照旧写整句问题。
+ */
+const cheapPositionsProbe: Probe = {
+  id: "positions-cheap",
+  group: "data-api",
+  label: "GET /v2/positions sort_by=AVG_PRICE · 低价埋伏",
+  needs: ["lbWallet"],
+  async run(c) {
+    const book = await fetchCheapBook(c.fx.lbWallet!, cacheBust());
+    const row = c.firstRow("/v2/positions");
+    c.requireKeys(row, OPEN_POSITION_KEYS, "/v2/positions 的行");
+    if (row) {
+      const miss = ["event_title", "group_item_title"].filter(
+        (k) => !(k in row),
+      );
+      if (miss.length > 0) {
+        c.warn(
+          `titles_missing:${miss.join(",")}`,
+          `/v2/positions 的行没有 ${miss.join("、")}:持仓表写不出多结果市场的档名,退回整句问题`,
+        );
+      }
+    }
+    const avgs = book.rawAvgs;
+    let flips = 0;
+    for (let i = 1; i < avgs.length; i++) {
+      if (avgs[i] < avgs[i - 1] - 1e-9) flips++;
+    }
+    if (flips > 0) {
+      c.warn(
+        "avg_sort_order",
+        `按均价从低到高要的 ${avgs.length} 行里有 ${flips} 处倒序:上游可能不认 sort_by=AVG_PRICE,低价埋伏会漏仓`,
+      );
+    }
+    const range =
+      avgs.length > 0
+        ? `,均价 ${(Math.min(...avgs) * 100).toFixed(1)}–${(Math.max(...avgs) * 100).toFixed(1)}¢`
+        : "";
+    const sample = book.positions.find((p) => p.groupItemTitle);
+    c.info(
+      `${book.pages} 页 ${avgs.length} 行(≥ ${CHEAP_MIN_TOKENS.toLocaleString("en-US")} 股)${range};` +
+        `均价 ≤ 5¢、成本 ≥ $500 的 ${book.positions.length} 个` +
+        (book.truncated ? ",没读到头" : "") +
+        (sample
+          ? `;例:「${sample.groupItemTitle}」/「${sample.eventTitle}」`
+          : ""),
+    );
+    if (row) {
+      const ev = typeof row.event_title === "string" ? row.event_title : "";
+      const gi =
+        typeof row.group_item_title === "string" ? row.group_item_title : "";
+      c.info(
+        `第一行 event_title「${ev.slice(0, 60)}」 group_item_title「${gi.slice(0, 40)}」`,
+      );
+    }
   },
 };
 
@@ -3509,6 +3571,7 @@ export const PROBES: Probe[] = [
   positionsMarketProbe,
   closedPositionsProbe,
   resolvedOpenProbe,
+  cheapPositionsProbe,
   userStatsProbe,
   userPnlProbe,
   valueProbe,

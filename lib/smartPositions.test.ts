@@ -257,6 +257,9 @@ describe("parsePositions", () => {
         "Will Manchester City win the 2026-27 English Premier League (EPL) Championship?",
       slug: LIVE_BTB_MANCITY_NO.slug,
       eventSlug: "epl-2027-champion-20260701200428749",
+      // 11-03 的原样行还没有 event_title / group_item_title(12-04 才加):读成空串。
+      eventTitle: "",
+      groupItemTitle: "",
       endDate: "2027-05-30",
       name: "BreakTheBank",
       size: 454675.9778,

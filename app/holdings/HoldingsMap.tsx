@@ -70,7 +70,7 @@ export function HoldingsMap({ map }: { map: MapData | null | undefined }) {
         pct: ink,
         href: `/market/${x.conditionId}`,
         title: `${side}\n${facts.join(" · ")}`,
-        label: tileLabel(x.title, x.outcome),
+        label: tileLabel(x.short || x.title, x.outcome),
         sub: pctText(pct),
       };
     },

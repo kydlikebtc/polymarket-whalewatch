@@ -75,6 +75,8 @@ const POSITION = {
   title: "Will it rain?",
   slug: "will-it-rain",
   event_slug: "rain",
+  event_title: "Rain this week",
+  group_item_title: "",
   current_size: 10_000,
   avg_price: 0.6,
   entry_cost_usdc: 6_000,
@@ -1070,6 +1072,42 @@ describe("gamma: keyset first, legacy only as a fallback", () => {
     });
     expect(codes("market-clarifications")).toEqual(
       expect.arrayContaining(["clarify_order", "clarify_lookup"]),
+    );
+  });
+
+  it("positions-cheap asks by average price, low first, and notes the title fields", async () => {
+    const { byId } = await runWith(() => undefined, (u) =>
+      u.pathname === "/v2/positions" && u.searchParams.get("sort_by") === "AVG_PRICE"
+        ? json({
+            data: [
+              { ...POSITION, condition_id: `0x${"c".repeat(64)}`, avg_price: 0.02, current_size: 50_000, entry_cost_usdc: 1_000, event_title: "Who wins?", group_item_title: "Long Shot" },
+              { ...POSITION, avg_price: 0.6 },
+            ],
+            pagination: { next_cursor: "c2", has_more: true },
+          })
+        : undefined,
+    );
+    const p = byId.get("positions-cheap")!;
+    expect(p.status).toBe("pass");
+    const url = new URL(p.exchanges[0].rawUrl);
+    expect(url.searchParams.get("sort_by")).toBe("AVG_PRICE");
+    expect(url.searchParams.get("sort_direction")).toBe("ASC");
+    expect(p.exchanges).toHaveLength(1); // 读到 60¢ 那一行就停,不翻页
+    const notes = p.findings.filter((f) => f.code === "info").map((f) => f.message);
+    expect(notes[0]).toContain("1 页 2 行");
+    expect(notes[0]).toContain("均价 ≤ 5¢、成本 ≥ $500 的 1 个");
+    expect(notes[0]).toContain("「Long Shot」/「Who wins?」");
+  });
+
+  it("positions-cheap warns when the order is not ascending or the title fields are gone", async () => {
+    const { event_title: _e, group_item_title: _g, ...bare } = POSITION;
+    const { codes } = await runWith(() => undefined, (u) =>
+      u.pathname === "/v2/positions" && u.searchParams.get("sort_by") === "AVG_PRICE"
+        ? json({ data: [{ ...bare, avg_price: 0.6 }, { ...bare, avg_price: 0.01 }] })
+        : undefined,
+    );
+    expect(codes("positions-cheap")).toEqual(
+      expect.arrayContaining(["titles_missing:event_title,group_item_title", "avg_sort_order"]),
     );
   });
 

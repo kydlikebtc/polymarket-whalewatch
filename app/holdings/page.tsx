@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  CHEAP_MAX_AVG_PRICE,
   DEFAULT_MIN_WALLETS,
   FRESH_DAYS,
   HEDGE_RATIO,
@@ -55,6 +56,7 @@ import { CatTrendPanel } from "./CatTrendPanel";
 import { HoldingsMap } from "./HoldingsMap";
 import MovesSection from "./MovesSection";
 import PositionsSection from "./PositionsSection";
+import { marketLabel } from "./positionsView";
 import { SettlementMark, SettlementNote } from "./SettlementMark";
 import { majorSideIndex } from "../../lib/settlementAlign";
 
@@ -360,8 +362,13 @@ const HOLD_SET: readonly HoldFilter[] = HOLD_FILTERS;
 const MIN_SET: readonly number[] = MIN_WALLET_CHOICES;
 const SETTLE_SET: readonly SettleFilter[] = SETTLE_FILTERS;
 
-type HoldingsView = "board" | "positions" | "moves";
-const VIEW_SET: readonly HoldingsView[] = ["board", "positions", "moves"];
+type HoldingsView = "board" | "positions" | "cheap" | "moves";
+const VIEW_SET: readonly HoldingsView[] = [
+  "board",
+  "positions",
+  "cheap",
+  "moves",
+];
 
 export default function HoldingsPage() {
   const { t, lang } = useLang();
@@ -477,14 +484,27 @@ export default function HoldingsPage() {
         options={[
           { label: t("按市场"), value: "board" },
           { label: t("按仓位"), value: "positions" },
+          {
+            label: (
+              <span
+                title={t("池内钱包均价 ≤ {cents}¢ 的仓：押冷门、押小概率", {
+                  cents: Math.round(CHEAP_MAX_AVG_PRICE * 100),
+                })}
+              >
+                {t("低价埋伏")}
+              </span>
+            ),
+            value: "cheap",
+          },
           { label: t("变动"), value: "moves" },
         ]}
       />
     </div>
   );
 
-  if (view === "positions") {
-    return <PositionsSection viewSwitch={viewSwitch} />;
+  if (view === "positions" || view === "cheap") {
+    // key:两个视图各自从地址栏读一次自己的参数,切换时重新挂载。
+    return <PositionsSection key={view} viewSwitch={viewSwitch} mode={view} />;
   }
 
   if (view === "moves") {
@@ -773,6 +793,7 @@ export default function HoldingsPage() {
               <tbody>
                 {markets.map((m) => {
                   const open = expanded.has(m.conditionId);
+                  const label = marketLabel(m);
                   return (
                     <Fragment key={m.conditionId}>
                       <tr
@@ -799,12 +820,15 @@ export default function HoldingsPage() {
                                 href={`https://polymarket.com/event/${m.eventSlug}`}
                                 target="_blank"
                                 rel="noreferrer"
+                                title={label.full ?? undefined}
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                {m.title}
+                                {label.main}
                               </a>
                             ) : (
-                              m.title
+                              <span title={label.full ?? undefined}>
+                                {label.main}
+                              </span>
                             )}
                             <div
                               style={{
@@ -817,6 +841,7 @@ export default function HoldingsPage() {
                                 color: "var(--ww-text-muted)",
                               }}
                             >
+                              {label.event ? <span>{label.event}</span> : null}
                               {m.settlement && (
                                 <SettlementMark
                                   s={m.settlement}
