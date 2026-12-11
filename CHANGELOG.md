@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Permanent tables in the storage ledger (存储台账登记永久表)
+
+The order engine keeps six tables for good by design (`orders`, `order_chains`, `order_events`, `order_quotes`,
+`order_outcomes`, `order_params`): the three-layer record, gate B, follow-on-sight and the small-only record read their
+whole history, and each grows by a few hundred to a few thousand rows a day. The storage ledger treated them like
+tables nobody had registered, so "kept on purpose" and "forgot the retention" looked the same. They are now listed in
+`PERMANENT_TABLES` (each with what it holds and who reads all of it; a test keeps the list disjoint from the retention
+rules and checks every table exists). /manage's storage ledger (健康度 → 存储台账) adds a table of them with rows,
+size, growth over the ledger's window and a rough size a year out at that pace, and the all-tables list marks them
+「有意永久」. Ledger readings only: nothing is pruned or kept differently.
+
 ### 2026-12-11 — No-trade rows on the official boards (官方榜未交易行)
 
 Since 12-10 the top of Polymarket's week profit board is mostly wallets that traded nothing that week (13 of the top

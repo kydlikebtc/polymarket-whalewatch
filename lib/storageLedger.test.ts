@@ -17,6 +17,8 @@ import {
   STALE_AFTER_SEC,
   diskAlertText,
   loadStorageReport,
+  PERMANENT_TABLES,
+  permanentLine,
   maybeDiskAlert,
   maybeMeasureStorage,
   measureStorage,
@@ -330,6 +332,12 @@ describe("loadStorageReport", () => {
       });
       expect(r.retention).toHaveLength(RETENTION_RULES.length);
       expect(r.retention.every((l) => l.verdict === "unmeasured")).toBe(true);
+      expect(r.permanent.map((l) => l.table)).toEqual(
+        PERMANENT_TABLES.map((p) => p.table),
+      );
+      expect(
+        r.permanent.every((l) => l.rows == null && l.yearBytes == null),
+      ).toBe(true);
     } finally {
       db.close();
     }
@@ -360,6 +368,8 @@ describe("loadStorageReport", () => {
       putRow(db, D0, "seen_trades", 0, 4096, null);
       putRow(db, D0, "upstream_lag", null, null, null);
       putRow(db, D0, "sqlite_schema", 95, 12_288);
+      putRow(db, D0, "orders", 70, 14_000);
+      putRow(db, "2026-10-30", "orders", 0, 0);
 
       putRow(db, "2026-10-30", "alerts", 900, 380_000);
       putRow(db, "2026-10-30", "combo_fills", 25, 36_000);
@@ -386,6 +396,7 @@ describe("loadStorageReport", () => {
         "alerts",
         "smart_positions_daily",
         "combo_fills",
+        "orders",
         "sqlite_schema",
         "brand_new",
         "market_oi",
@@ -400,7 +411,8 @@ describe("loadStorageReport", () => {
         archive: false,
         internal: false,
       });
-      const total = 400_000 + 8192 + 120_000 + 40_000 + 8192 + 4096 + 12_288;
+      const total =
+        400_000 + 8192 + 120_000 + 40_000 + 8192 + 4096 + 12_288 + 14_000;
       expect(t.get("alerts")?.share).toBeCloseTo(400_000 / total, 10);
       expect(t.get("brand_new")).toMatchObject({
         rowsDelta: 5,
@@ -419,6 +431,26 @@ describe("loadStorageReport", () => {
         rowsDelta: null,
       });
       expect(t.get("sqlite_schema")?.internal).toBe(true);
+      // 有意永久的表(W12):不判新旧,按 7 天的增速推一年。
+      expect(t.get("orders")).toMatchObject({
+        keepDays: null,
+        permanent: true,
+      });
+      expect(t.get("alerts")?.permanent).toBe(false);
+      const perm = new Map(r.permanent.map((x) => [x.table, x]));
+      expect(perm.get("orders")).toMatchObject({
+        rows: 70,
+        bytes: 14_000,
+        rowsDelta: 70,
+        bytesDelta: 14_000,
+        yearBytes: Math.round((14_000 / 7) * 365),
+      });
+      // 这一次没量到的(库里还没有这张表)是空,不是 0。
+      expect(perm.get("order_params")).toMatchObject({
+        rows: null,
+        bytes: null,
+        yearBytes: null,
+      });
 
       const v = new Map(r.retention.map((x) => [x.table, x]));
       expect(r.retention.slice(0, 3).map((x) => x.table)).toEqual([
@@ -528,6 +560,51 @@ describe("retentionLine", () => {
       projectedBytes: null,
     });
     expect(retentionLine(rule, row(OI_KEEP_DAYS * 0.96)).verdict).toBe("full");
+  });
+});
+
+describe("PERMANENT_TABLES", () => {
+  it("合单那六张表都登记了,都在库里,和保留期登记不重叠(W12)", () => {
+    expect(PERMANENT_TABLES.map((p) => p.table)).toEqual([
+      "orders",
+      "order_chains",
+      "order_events",
+      "order_quotes",
+      "order_outcomes",
+      "order_params",
+    ]);
+    const db = openDb(":memory:");
+    try {
+      const retention = new Set(RETENTION_RULES.map((r) => r.table));
+      for (const p of PERMANENT_TABLES) {
+        expect(retention.has(p.table), p.table).toBe(false);
+        const cols = db.prepare(`PRAGMA table_info("${p.table}")`).all();
+        expect(cols.length, p.table).toBeGreaterThan(0);
+        expect(p.what.length, p.table).toBeGreaterThan(0);
+        expect(p.why.length, p.table).toBeGreaterThan(0);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("一年约长:增速不到一天、台账不够比、量不到都不推;缩了按 0", () => {
+    const p = PERMANENT_TABLES[0];
+    const t = { rows: 10, bytes: 4096, rowsDelta: 5, bytesDelta: 2048 };
+    expect(permanentLine(p, t, { days: 2 }).yearBytes).toBe((2048 * 365) / 2);
+    expect(permanentLine(p, t, { days: 0.6 }).yearBytes).toBeNull();
+    expect(permanentLine(p, t, null).yearBytes).toBeNull();
+    expect(
+      permanentLine(p, { ...t, bytesDelta: null }, { days: 7 }).yearBytes,
+    ).toBeNull();
+    expect(
+      permanentLine(p, { ...t, bytesDelta: -4096 }, { days: 7 }).yearBytes,
+    ).toBe(0);
+    expect(permanentLine(p, undefined, { days: 7 })).toMatchObject({
+      rows: null,
+      bytes: null,
+      yearBytes: null,
+    });
   });
 });
 

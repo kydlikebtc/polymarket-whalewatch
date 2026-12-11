@@ -356,6 +356,54 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
   },
 ];
 
+/**
+ * 有意永久留着的表(下一轮脑暴 W12,2026-12-11):不清,也不该清。登记在这里,存储页才分得清
+ * 「设计上就是永久」和「忘了登记保留期」。读数和别的表一样量,额外按近 7 天的增速推一年大约
+ * 长多少;不判新旧。拆单聚合的合单、链、事件、盘口、全小单结果和参数快照都是:三层战绩、
+ * Gate B、看到消息时跟单、全小单战绩和推送效果复盘按单读全部历史,量级是每天几百到几千行。
+ * 和 RETENTION_RULES 互斥(测试守着)。
+ */
+export interface PermanentTable {
+  table: string;
+  /** 存的是什么,一句话。 */
+  what: string;
+  /** 为什么不清:谁读全部历史。 */
+  why: string;
+}
+
+export const PERMANENT_TABLES: readonly PermanentTable[] = [
+  {
+    table: "orders",
+    what: "合单：同一钱包、同一结果、同一方向、间隔不超过合并间隔的成交并成的一张单",
+    why: "三层战绩、Gate B、看到消息时跟单按单读全部历史",
+  },
+  {
+    table: "order_chains",
+    what: "合单的跟进链：同一钱包、同一代币、同一方向的首发、加单和卖出",
+    why: "钱包页「出手记录」和战绩按链归属，链的根要一直在",
+  },
+  {
+    table: "order_events",
+    what: "合单事件：开单、收单、加码、撤退、翻向（推送、Webhook、/api/orders 读它）",
+    why: "/api/orders 和事件流按编号翻页，旧编号要能回放",
+  },
+  {
+    table: "order_quotes",
+    what: "合单推送那一刻读到的盘口（现价段、延迟出口的定稿）",
+    why: "推送效果复盘按它算看到消息时的追价，补不回来",
+  },
+  {
+    table: "order_outcomes",
+    what: "全小单合单的结算结果",
+    why: "全小单战绩卡读全部历史；收单那一刻是不是全小单事后补不回来",
+  },
+  {
+    table: "order_params",
+    what: "合单触发条件的快照，按内容的哈希去重",
+    why: "每张单记着按哪套参数合的；只有几十行",
+  },
+];
+
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */
 export function oldestToSec(
   value: unknown,
@@ -722,6 +770,8 @@ export interface TableLine {
   /** 登记过的保留期;没登记 null。 */
   keepDays: number | null;
   archive: boolean;
+  /** 登记成有意永久的表(PERMANENT_TABLES,W12)。 */
+  permanent: boolean;
   /** SQLite 自己的表(sqlite_schema、sqlite_sequence、sqlite_stat*)。 */
   internal: boolean;
 }
@@ -754,6 +804,21 @@ export interface RetentionLine {
   overdueDays: number | null;
 }
 
+/** 有意永久的表这一次的读数(W12)。 */
+export interface PermanentLine {
+  table: string;
+  what: string;
+  why: string;
+  /** 这一次没量到(或者库里没有这张表)是 null。 */
+  rows: number | null;
+  bytes: number | null;
+  /** 和增速基准那天比的变化,同 TableLine。 */
+  bytesDelta: number | null;
+  rowsDelta: number | null;
+  /** 按这段增速推一年大约长多少字节;台账还不够比、或者增速不到一天是 null。 */
+  yearBytes: number | null;
+}
+
 export interface StorageReport {
   nowSec: number;
   /** 最近一次测量;一次都还没量过 null。 */
@@ -767,6 +832,8 @@ export interface StorageReport {
   tables: TableLine[];
   /** 登记了保留期的表,登记顺序(存档表在前)。 */
   retention: RetentionLine[];
+  /** 登记成有意永久的表,登记顺序(W12)。 */
+  permanent: PermanentLine[];
 }
 
 interface RunRow {
@@ -912,6 +979,7 @@ export function loadStorageReport(db: DB, nowSec: number): StorageReport {
       growth: null,
       tables: [],
       retention: RETENTION_RULES.map((rule) => retentionLine(rule, undefined)),
+      permanent: PERMANENT_TABLES.map((p) => permanentLine(p, undefined, null)),
     };
   }
   const rowsOf = (day: string): LedgerRow[] =>
@@ -939,6 +1007,7 @@ export function loadStorageReport(db: DB, nowSec: number): StorageReport {
     ? new Map(rowsOf(base.day).map((r) => [r.name, r]))
     : null;
   const rules = new Map(RETENTION_RULES.map((r) => [r.table, r]));
+  const permanentNames = new Set(PERMANENT_TABLES.map((p) => p.table));
   const totalBytes = current.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
   const delta = (
     now: number | null,
@@ -965,6 +1034,7 @@ export function loadStorageReport(db: DB, nowSec: number): StorageReport {
         bytesDelta: delta(r.bytes, then, (x) => x.bytes),
         keepDays: rule?.keepDays ?? null,
         archive: rule?.archive ?? false,
+        permanent: permanentNames.has(r.name),
         internal: r.name.startsWith("sqlite_"),
       };
     })
@@ -983,6 +1053,32 @@ export function loadStorageReport(db: DB, nowSec: number): StorageReport {
     retention: RETENTION_RULES.map((rule) =>
       retentionLine(rule, byName.get(rule.table)),
     ),
+    permanent: PERMANENT_TABLES.map((p) => {
+      const line = tables.find((t) => t.name === p.table);
+      return permanentLine(p, line, growth);
+    }),
+  };
+}
+
+/** 一张有意永久的表的读数行(W12)。纯函数。 */
+export function permanentLine(
+  p: PermanentTable,
+  t: Pick<TableLine, "rows" | "bytes" | "rowsDelta" | "bytesDelta"> | undefined,
+  growth: Pick<StorageGrowth, "days"> | null,
+): PermanentLine {
+  const bytesDelta = t?.bytesDelta ?? null;
+  return {
+    table: p.table,
+    what: p.what,
+    why: p.why,
+    rows: t?.rows ?? null,
+    bytes: t?.bytes ?? null,
+    rowsDelta: t?.rowsDelta ?? null,
+    bytesDelta,
+    yearBytes:
+      bytesDelta != null && growth != null && growth.days >= 1
+        ? Math.round((Math.max(0, bytesDelta) / growth.days) * 365)
+        : null,
   };
 }
 
