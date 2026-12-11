@@ -38,6 +38,14 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Possible hedge tag (可能是对冲腿)
+
+On `/alerts`, a large or smart-money buy gets an amber 「可能是对冲腿」 tag when the same wallet had already bet the
+opposite leg: the other side of the same market, or the Yes of another option in the same mutually exclusive event,
+from its large buys of the previous 7 days or the smart pool's current holdings, at least $1,000. The tooltip names
+the leg. `/manage → 推送管道 → Telegram` gains a card with a switch that adds the line to Telegram large alerts (off
+by default) and a sample of how many of the week's latest 300 buys it would tag. Display only.
+
 ### 2026-12-11 — Wallet compare (钱包对比)
 
 `/wallet/compare` puts two or three wallets side by side: the markets they hold in common now (same side, opposite

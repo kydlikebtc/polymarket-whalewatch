@@ -400,6 +400,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "Alert conditions (size, side, price band, address age, category, smart-only, and more) are set by the operator on the ops page; this page only shows the results.",
   "体育和电竞的告警带同样的赛前 / 赛中标签，Telegram 和 Discord 推送里是单独一行「🏟 赛前 2.5 小时 · 开赛 …」：大额按成交时刻判，共识和同批出生按发现的那一轮判。只是标签，不筛告警，也不进战绩。":
     'Sports and esports alerts carry the same pre-game / in-play tag, and Telegram and Discord pushes give it a line of its own ("🏟 赛前 2.5 小时 · 开赛 …"): large fills are judged at the fill time, consensus and cohort alerts at the round that found them. It is only a tag: it filters no alert and stays out of the record.',
+  "大额和聪明钱的买入，如果同一个钱包之前已经押了反向腿（同一市场的另一边，或同一个互斥事件里别的选项的 Yes；之前 7 天本站记下的买入或聪明钱池现在的持仓，至少 $1,000），会带琥珀色的「可能是对冲腿」标签，悬停看是哪条腿。只是标签，不改评分、不进战绩；Telegram 推送里加不加这一行由运营者在运营页决定，默认不加。":
+    "Large and smart-money buys get an amber “Possible hedge” tag when the same wallet already bet the opposite leg (the other side of the same market, or the Yes of another option in the same mutually exclusive event; from its buys this site recorded in the 7 days before, or the smart pool's current holdings, at least $1,000); hover it to see which leg. It is only a tag: it changes no score and stays out of the record. The operator decides on the ops page whether Telegram pushes carry the line; by default they don't.",
   "运营者在运营页改条件，引擎下一轮（几秒内）生效，每次改动写入可审计的配置历史；Telegram 凭证可选——不配也全量落库，配了才推送。":
     "The operator changes conditions on the ops page and the engine applies them on its next round (within seconds), with every change written to the auditable config history; Telegram credentials are optional — without them everything still lands in the ledger, with them it also pushes.",
   "验证列用来复盘：先看命中率区间再决定信不信这类信号。":

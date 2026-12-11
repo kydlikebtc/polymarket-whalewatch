@@ -20,6 +20,7 @@ import { replayKnownUsd, shouldNotifyAdd } from "./orders/tiers";
 import { esc, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
 import { pushRecordLine } from "./orders/mainBasis";
+import { detectHedgeLeg, getHedgeTagPush, hedgeNoteLine } from "./hedgeLegs";
 import {
   markSeen,
   markSeenBatch,
@@ -554,6 +555,8 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           // lookup starts now and runs through the throttle gap.
           const walletRecord = walletRecordFor(wallet);
           const age = ageFor(wallet);
+          // W20:/manage 打开「对冲腿」开关时,买入前已经押了反向腿的加一行(默认关)。
+          const hedgeNote = hedgeNoteFor(db, first);
           await throttledSend(async () => {
             const walletAgeDays = await age;
             return formatLargeTradeAlert(
@@ -577,6 +580,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
                 lagSec: sendNowSec() - lastTs,
                 walletRecord,
                 walletAgeDays,
+                hedgeNote,
               },
             );
           });
@@ -760,4 +764,28 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   );
 
   return fired;
+}
+
+/**
+ * 大额推送里的「可能是对冲腿」一行(下一轮脑暴 W20,lib/hedgeLegs.ts):开关关着、卖出、没找到反向腿
+ * 都是 undefined。查失败只打日志,推送照发。
+ */
+export function hedgeNoteFor(db: DB, t: Trade): string | undefined {
+  if (t.side !== "BUY") return undefined;
+  try {
+    if (!getHedgeTagPush(db)) return undefined;
+    const leg = detectHedgeLeg(db, {
+      wallet: t.proxyWallet,
+      conditionId: t.conditionId,
+      outcomeIndex: t.outcomeIndex,
+      ts: t.timestamp,
+    });
+    return leg ? hedgeNoteLine(leg, t.timestamp) : undefined;
+  } catch (e) {
+    console.warn(
+      "[alertEngine] hedge lookup failed:",
+      e instanceof Error ? e.message : e,
+    );
+    return undefined;
+  }
 }

@@ -350,6 +350,8 @@ export function formatLargeTradeAlert(
     walletRecord?: WalletRecordLabel | null;
     walletAgeDays?: number | null;
     quoteLines?: readonly string[];
+    /** 「可能是对冲腿」一行(W20,lib/hedgeLegs.ts 的 hedgeNoteLine);开关关着时不给。 */
+    hedgeNote?: string;
   } = {},
 ): string {
   const group =
@@ -398,6 +400,7 @@ export function formatLargeTradeAlert(
   const ctxLine = formatMarketCtxLine(ctx);
   if (ctxLine) context.push(ctxLine);
   if (opts.burstNote) context.push(opts.burstNote);
+  if (opts.hedgeNote) context.push(opts.hedgeNote);
   if (context.length > 0) blocks.push(context.join("\n"));
 
   blocks.push(linksLine(t, opts.publicUrl));
