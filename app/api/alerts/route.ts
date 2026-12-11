@@ -3,6 +3,8 @@ import { consensusFoldKey } from "../../../lib/outcomeStats";
 import { readGamePhases } from "../../../lib/gamePhaseRead";
 import { getSmartPoolStatus } from "../../../lib/smartWallets";
 import { getTelegramHealth } from "../../../lib/telegramHealth";
+import { createBoundedCache } from "../../../lib/boundedCache";
+import { detectHedgeLeg, type HedgeLeg } from "../../../lib/hedgeLegs";
 
 // Node runtime is required: better-sqlite3 is a native module and cannot run on
 // the Edge runtime. force-dynamic disables caching so each poll reads fresh rows.
@@ -29,6 +31,7 @@ type TradePayload = {
   outcome?: string;
   outcomeIndex?: number;
   transactionHash?: string;
+  timestamp?: number;
 };
 
 type AlertView = {
@@ -60,10 +63,28 @@ type AlertView = {
   // 其余 null。只读本地缓存,见 lib/gamePhaseRead.ts。
   gamePhase: string | null;
   gameStartTs: number | null;
+  // 「可能是对冲腿」(下一轮脑暴 W20,lib/hedgeLegs.ts):这个钱包之前已经押了这笔的反向腿
+  // (同一市场的另一边,或同一互斥事件里别的选项的 Yes)。只对大额、聪明钱的买入问,别的是 null。
+  hedge: HedgeLeg | null;
 };
 
 // 投影那一步还不带相位:相位要整批查一次本地缓存,投影完再补。
-type AlertBase = Omit<AlertView, "gamePhase" | "gameStartTs">;
+type AlertBase = Omit<AlertView, "gamePhase" | "gameStartTs" | "hedge">;
+
+// 对冲腿按提醒 id 记 10 分钟:页面 5 秒一轮,一百行每轮重算不值;新进来的行只算一次。
+// 判定只看这笔之前的提醒和持仓快照,10 分钟里变的只有快照,够用。
+const hedgeCache = createBoundedCache<{ leg: HedgeLeg | null }>(
+  10 * 60_000,
+  2_000,
+);
+
+type HedgeAsk = {
+  id: number;
+  wallet: string;
+  conditionId: string;
+  outcomeIndex: number;
+  ts: number;
+} | null;
 
 const DB_PATH = process.env.DASH_DB ?? "data.sqlite";
 
@@ -79,6 +100,7 @@ export async function GET() {
         )
         .all() as AlertRow[];
 
+      const asks: HedgeAsk[] = [];
       const views: AlertBase[] = rows.map((row) => {
         let p: TradePayload & { totalNetUsd?: number; avgBuyPrice?: number } =
           {};
@@ -96,6 +118,26 @@ export async function GET() {
         // Consensus/cohort payloads are group aggregates, not single fills —
         // cohort(同批出生,2026-08-28)的 payload 字段名与 ConsensusGroup 对齐,
         // 投影分支完全共用;fold 键同样剥掉尾段 walletCount(升级行折叠)。
+        const canHedge =
+          (type === "large" || type === "smart") &&
+          p.side === "BUY" &&
+          typeof p.proxyWallet === "string" &&
+          typeof p.conditionId === "string" &&
+          typeof p.outcomeIndex === "number";
+        asks.push(
+          canHedge
+            ? {
+                id: row.id,
+                wallet: p.proxyWallet!,
+                conditionId: p.conditionId!,
+                outcomeIndex: p.outcomeIndex!,
+                ts:
+                  typeof p.timestamp === "number"
+                    ? p.timestamp
+                    : (row.created_at ?? 0),
+              }
+            : null,
+        );
         if (type === "consensus" || type === "cohort") {
           return {
             id: row.id,
@@ -148,10 +190,29 @@ export async function GET() {
           ts: v.createdAt,
         })),
       );
+      const hedges = asks.map((a) => {
+        if (!a) return null;
+        const key = String(a.id);
+        const hit = hedgeCache.get(key);
+        if (hit) return hit.leg;
+        let leg: HedgeLeg | null = null;
+        try {
+          leg = detectHedgeLeg(db, { ...a, alertId: a.id });
+        } catch (e) {
+          // 老库缺表(market_latest / smart_positions)时只是不标,别的照常。
+          console.warn(
+            "[/api/alerts] hedge lookup failed:",
+            e instanceof Error ? e.message : e,
+          );
+        }
+        hedgeCache.set(key, { leg });
+        return leg;
+      });
       const alerts: AlertView[] = views.map((v, i) => ({
         ...v,
         gamePhase: phases[i]?.phase ?? null,
         gameStartTs: phases[i]?.startTs ?? null,
+        hedge: hedges[i],
       }));
 
       // smartOnly feedback for the ConditionsPanel: whitelist size + 24h 🏆

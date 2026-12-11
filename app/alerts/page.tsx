@@ -18,6 +18,8 @@ import {
 import { iconTip, termDetail, firstSentence } from "../glossary";
 import { useLang } from "../i18n";
 import { GamePhaseTag } from "../GamePhaseTag";
+import { HedgeTag } from "../HedgeTag";
+import type { HedgeLeg } from "../../lib/hedgeLegs";
 import { playBubble } from "../sound";
 import { useSoundToggle } from "../useSound";
 import {
@@ -60,6 +62,8 @@ type AlertView = {
   // 可选:老版本接口不带这两个键。
   gamePhase?: string | null;
   gameStartTs?: number | null;
+  // 「可能是对冲腿」(W20):可选,老版本接口不带。
+  hedge?: HedgeLeg | null;
 };
 
 // Push-channel health from /api/alerts (engine-written counters in the config
@@ -782,6 +786,7 @@ export default function Page() {
                             startTs={a.gameStartTs}
                             ts={a.createdAt}
                           />
+                          <HedgeTag leg={a.hedge} ts={a.createdAt} />
                         </div>
                       </td>
                       <td data-label={t("结果")}>

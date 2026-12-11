@@ -10,6 +10,7 @@ import ViewsSection from "./ViewsSection";
 import HealthSection, { type HealthReport } from "./HealthSection";
 import KeysSection from "./KeysSection";
 import ActivationCard from "./ActivationCard";
+import HedgeTagCard from "./HedgeTagCard";
 import UsersSection from "./UsersSection";
 import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
@@ -529,6 +530,7 @@ export default function ManagePage() {
                 <>
                   <TgTargetsSection token={token} />
                   <AlertRulesSection token={token} />
+                  <HedgeTagCard token={token} />
                 </>
               )}
               {pipeSub === "order-engine" && (

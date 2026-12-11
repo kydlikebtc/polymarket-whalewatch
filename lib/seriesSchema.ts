@@ -371,6 +371,13 @@ export function initializeSeriesSchema(db: DB): void {
       db.exec(`ALTER TABLE market_latest ADD COLUMN ${name} ${type}`);
     }
   }
+  // 跨市场对冲识别(下一轮脑暴 W20)按事件找互斥事件里的别的选项。建在补列之后:测试里的老库可能
+  // 只建了几列,没有 event_slug 就不建(真库建表语句里一直有)。
+  if (have.has("event_slug")) {
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS idx_market_latest_event ON market_latest(event_slug)",
+    );
+  }
   // 第三期 ⑥b 给 series_flow_hour 加的四条线,老库补上。同样先看表结构,稳态下只读。
   const flowHave = new Set(
     (

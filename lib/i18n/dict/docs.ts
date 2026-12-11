@@ -480,6 +480,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The top of the page sums up these alerts' direction hit rate and settled win rate, each with a 95% interval.",
   "「推送通道」一格显示 Telegram 推送是否正常；推送出问题时，新告警照样记录。体育和电竞的告警同样带赛前 / 赛中标签。":
     "The “Push channel” box shows whether Telegram delivery is working; if delivery runs into problems, new alerts are still recorded. Sports and esports alerts carry the same pre-game / in-play tags.",
+  "大额和聪明钱的买入如果带「可能是对冲腿」，说明同一个钱包之前已经押了反向腿（同一市场的另一边，或同一个互斥事件里别的选项）；把鼠标停在标签上看是哪一条。这样的买入不一定是在看方向。":
+    "A large or smart-money buy tagged “Possible hedge” means the same wallet already bet the opposite leg (the other side of the same market, or another option in the same mutually exclusive event); hover the tag to see which one. Such a buy is not necessarily a view on direction.",
   "开着页面就行：切到别的标签页会暂停刷新，切回来立刻补拉。":
     "Just leave the page open: refreshing pauses while you're in another tab and catches up as soon as you come back.",
   "先看命中率和它的区间，再决定信不信这类信号；「…」表示还在补算。":

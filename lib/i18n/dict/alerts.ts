@@ -271,4 +271,12 @@ export const DICT_ALERTS: Record<string, string> = {
   "{n} 条 · {m} 个市场": "{n} · {m} markets",
   "分出输赢的 {s}": "Decided: {s}",
   "区间 {lo}–{hi}": "Range {lo}–{hi}",
+  // 「可能是对冲腿」标签(下一轮脑暴 W20,app/HedgeTag.tsx)。
+  可能是对冲腿: "Possible hedge",
+  "同一市场的另一边「{o}」": "the other side of this market (“{o}”)",
+  "同一互斥事件的「{m}」{o}": "“{m}” {o} in the same mutually exclusive event",
+  "这个钱包还持有{where}（成本 {usd}），这笔可能是在对冲。":
+    "This wallet still holds {where} (cost {usd}); this buy may be a hedge.",
+  "这个钱包 {when}买过{where} {usd}，这笔可能是在对冲。":
+    "This wallet bought {where} for {usd} {when}; this buy may be a hedge.",
 };

@@ -250,7 +250,7 @@ The clients also carry the field-tested facts that are easy to get wrong:
 ### B. Alert engine
 
 `alertEngine.ts` · `alertConditions.ts` · `alert.ts` · `alertHits.ts` · `poll.ts` · `seen.ts` ·
-`trades.ts` · `types.ts` · `gamePhase.ts` · `gamePhaseRead.ts` · `orders/`
+`trades.ts` · `types.ts` · `gamePhase.ts` · `gamePhaseRead.ts` · `hedgeLegs.ts` · `orders/`
 
 The original product. Every cycle re-reads the user-editable conditions from the `config` table (so an
 edit takes effect on the next 4-second tick), selects unseen trades, claims them in `seen_trades`, renders
@@ -276,6 +276,19 @@ judges from the meta the engine has just fetched; consensus, cohort, Discord, `/
 bus read the local cache when they run and never call upstream for it, so an uncached market gets no tag. On the
 bus it is computed on read and never stored (`gamePhase` and `gameStartTs`, api-access §7), so the immutable
 ledger is unchanged. Display only: it filters nothing and reaches no score, strategy or record.
+
+`hedgeLegs.ts` (2026-12-11, W20) tags a large or smart BUY 「可能是对冲腿」 (possible hedge) when the same wallet
+already bet the opposite leg before it. Only two kinds count: the other outcome of the same market, and the Yes of
+another option in the same neg-risk event (both legs Yes; options are found in `market_latest` by `event_slug` with
+`neg_risk = 1`, so a market never snapshotted only gets the same-market check). Earlier legs come from the wallet's
+large and smart BUY alerts in the 7 days before the fill (`idx_alerts_market`, LIKE probe, exact `proxyWallet` check,
+fill time from the payload) and from `smart_positions` rows still held whose first entry came before it; a leg needs
+at least $1,000 (alert notional or holding cost) and the largest wins. `/api/alerts` computes it on read per row
+(`hedge`, cached 10 minutes by alert id) and `/alerts` shows an amber tag with the leg in its tooltip. The Telegram
+large alert adds a 「⚖️ 可能是对冲腿」 line only when the `hedge_tag_push` config switch is on (default off; `/manage →
+推送管道 → Telegram`, `/api/admin/hedge-tag`, which also samples the latest 300 buys of the week). The switch is not
+part of `AlertConditions`, so the frozen params snapshot and its digest are unchanged. Display only: it filters
+nothing and reaches no score, strategy or record.
 
 `orders/` holds the split-order plan's order layer (`docs/plans/2026-12-03-split-order-aggregation-design.md`).
 `tiers.ts` decides when a running total deserves another notice (`shouldNotifyAdd`: at least 25% more and the next
