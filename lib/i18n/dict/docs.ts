@@ -577,6 +577,8 @@ export const DICT_DOCS: Record<string, string> = {
     "Large trades can match by order or by fill. By order treats a wallet's back-to-back fills on the same outcome and side as one order, and the minimum amount is compared with the chain's running total at that moment; the first notice you get for a chain (the opening order and its later adds, exits and flips) is a full one, and after that each move arrives as one short line. By fill sends every large fill that meets the rule on its own. New rules default to by order, existing rules stay as they are, and each rule card has a switch between the two.",
   "匹配到的事件进「通知中心」（站内通知）；会员还可以选 Telegram 私信和 Discord 私信。":
     "Matching events go to the “Inbox” (on-site notifications); members can also choose Telegram and Discord direct messages.",
+  "会员也可以选浏览器推送，不用绑 Telegram 或 Discord：在「我的 → 账号连接」的「浏览器推送」卡片点「在这台浏览器上开启」，浏览器问要不要允许通知时点允许，再给规则勾上「浏览器推送」。手机和电脑可以各开一个，一个账户最多 10 台设备，命中时每台都会弹。":
+    "Members can also choose browser push, with no Telegram or Discord needed: on the “Browser push” card under “My account → Connections” click “Turn on in this browser”, allow notifications when the browser asks, then tick “Browser push” on a rule. You can turn it on in your phone and your computer; an account holds up to 10 devices, and every one of them pops up when a rule matches.",
   "最快的方法：在钱包档案点「关注钱包」，在市场卡点「关注市场」，在共识或发现页点「订阅通知」，会自动带好条件跳到新建规则。":
     "The quickest way: click “Watch wallet” on a wallet dossier, “Watch market” on a market card, or “Subscribe” on the consensus or discovery page; you land on a new rule with the conditions already filled in.",
   "要在价格到某条线时收到通知：在市场卡点「价格提醒」，会带好市场 ID 跳到新建规则，填上价格线、选好看哪个结果和方向再保存。":
@@ -589,6 +591,8 @@ export const DICT_DOCS: Record<string, string> = {
     "You can edit, pause, resume or delete a rule at any time; notifications you receive are in the “Inbox”, where you can mark them as read.",
   "规则只匹配保存之后的新事件，不会补发以前的。":
     "Rules only match new events after you save them; earlier events are never sent retroactively.",
+  "iPhone 和 iPad 要先在 Safari 里把网站「添加到主屏幕」，再从主屏幕打开网站，才能开浏览器推送（iOS 16.4 及以上）。":
+    "On an iPhone or iPad, first use Safari's “Add to Home Screen”, then open the site from the home screen; only then can browser push be turned on (iOS 16.4 or later).",
   "规则条数、站内通知的延迟和每小时的推送上限随会员档不同，页面顶部写着你当前的额度。免费账户默认 3 条规则、站内通知延迟 30 分钟、不能用私信推送。":
     "The number of rules, the inbox delay and the hourly message cap depend on your plan, and the top of the page shows your current allowance. By default a free account gets 3 rules, a 30-minute inbox delay and no direct-message delivery.",
   "持仓变动、结算进度、组合单、大赢家、拆单累计是研究读数，不是信号：每条消息都会注明，也不进战绩。清仓要等下一张快照确认，所以会晚一小时左右。":

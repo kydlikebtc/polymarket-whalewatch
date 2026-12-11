@@ -1978,6 +1978,20 @@ reads (the top 500) have one: negative-risk and short-window markets are skipped
 counts, and a market a rule names outside the top 500 has no reading. Gamma's market rows carry no open interest,
 so a rule with only this kind causes no by-id lookups. A message about several markets links to `/oi`.
 
+`webPush.ts` (2026-12-11, W14 of the 12-11 brainstorm) is the third private channel, next to Telegram and Discord DMs:
+browser push. A member turns it on per browser under `/me → 账号连接` (`WebPushCard.tsx` registers `/sw.js` and
+subscribes with the server's VAPID public key; `/api/me/push` stores the subscription in `push_subscriptions`, up to 10
+devices an account, endpoints only on the push services' own https hosts, so the server can never be pointed at an
+internal address). A rule opts in with its own `webPush` boolean, not a `channels` value, so code from before this
+change still parses every rule (it drops the field and keeps the rule's other channels). `enqueueNotifications` adds a
+`webpush` job when a matching rule has it; the drain's recipient is the user id, and `sendWebPushToUser` encrypts the
+payload per device (RFC 8291 aes128gcm; the module matches the RFC's appendix A vector byte for byte) and signs a
+VAPID ES256 token (RFC 8292). No npm dependency. One device accepting counts as sent; 404/410 deletes that device,
+three 401/403 in a row delete it too (the server's keys changed), 429/5xx retry on the push service's `retry-after`.
+A repeated push shows once: the notification's `tag` is the event key. Off unless `WEB_PUSH_PUBLIC_KEY` and
+`WEB_PUSH_PRIVATE_KEY` are set (`npm run web-push-keys`). The Docker runner copies no `public/`, so the worker
+(`/sw.js`, source in `webPushWorker.ts`), the manifest (`app/manifest.ts`) and the icons (`/api/pwa-icon`) are routes.
+
 ### H. Telegram
 
 `telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts` · `botWallet.ts` ·

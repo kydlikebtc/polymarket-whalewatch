@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLang } from "../i18n";
 import PlatformIcon from "../PlatformIcon";
+import WebPushCard from "./WebPushCard";
 import { accountErrorMessage } from "../../lib/accountMessages";
 import "./connections.css";
 
@@ -138,6 +139,7 @@ export default function ConnectionsPanel() {
             <p className="connection-copy">{text("授权完成后自动返回。仅读取 Discord 账号身份。", "You will return here after authorization. Only your Discord account identity is requested.")}</p>
           </>}
         </article>
+        <WebPushCard />
       </div>
       <p className="connection-footnote">{text("同一个平台账号只能绑定一个 WhaleWatch 账户。若你已经分别注册了两个账户，请先联系管理员核对归属，再处理合并。", "Each platform identity can belong to one WhaleWatch account. If you already have two separate accounts, contact an administrator to verify ownership before merging.")}</p>
     </>}

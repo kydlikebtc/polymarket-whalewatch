@@ -8,6 +8,20 @@ import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
 import { NoticeFactsBook, NoticePrices, noticePersonalizer, readNoticePrices, renderDueOrderNotices } from "./orders/personal";
 import { annotateFollowable } from "./walletFollow";
+import { pushText, sendWebPushToUser, webPushConfig } from "./webPush";
+
+/**
+ * 浏览器推送(下一轮脑暴 W14):发给这个用户开过推送的每台设备。至少一台收下就算发了;一台都没有了
+ * (都失效删掉)是永久失败;推送服务 429 / 5xx 按它给的 retry-after 再试。
+ */
+async function sendWebPushNotification(db: DB, userId: string, event: NotificationEvent, fetchFn: typeof fetch | undefined, nowSec: number) {
+  const cfg = webPushConfig();
+  if (!cfg) throw Object.assign(new Error("Notification channel paused"), { paused: true });
+  const r = await sendWebPushToUser(db, Number(userId), { title: event.title, body: pushText(event.content), url: event.url, tag: event.eventKey }, cfg, { nowSec, fetchFn });
+  if (r.delivered > 0) return;
+  if (r.failed === 0) throw Object.assign(new Error("No browser subscription left"), { permanent: true });
+  throw Object.assign(new Error("Browser push refused"), { status: r.lastStatus ?? undefined, retryAfterSec: r.retryAfterSec });
+}
 
 /** Telegram sends once; ambiguous transport failures go to operator review instead of blind retries. */
 async function sendTelegramNotification(chatId: string, event: NotificationEvent, fetchFn: typeof fetch) {
@@ -58,14 +72,16 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
   const channels: string[] = [];
   if (process.env.TELEGRAM_BOT_TOKEN?.trim()) channels.push("telegram");
   if (getDiscordSettings(db).enabled && discordCredentials().botToken) channels.push("discord");
+  if (webPushConfig()) channels.push("webpush");
   const { sent } = await drainNotificationJobs(db, async (channel, id, event, authorize) => {
     const beforeSend = () => {
-      const enabled = channel === "discord" ? getDiscordSettings(db).enabled && !!discordCredentials().botToken : !!process.env.TELEGRAM_BOT_TOKEN?.trim();
+      const enabled = channel === "discord" ? getDiscordSettings(db).enabled && !!discordCredentials().botToken : channel === "webpush" ? !!webPushConfig() : !!process.env.TELEGRAM_BOT_TOKEN?.trim();
       if (!enabled) throw Object.assign(new Error("Notification channel paused"), { paused: true });
       if (!authorize()) throw Object.assign(new Error("Notification permission changed"), { permanent: true });
     };
     beforeSend();
     if (channel === "discord") { await sendDiscordDirectMessage(id, event.discordContent ?? event.content, { fetchFn: deps.fetchFn, eventKey: event.eventKey, beforeSend }); return; }
+    if (channel === "webpush") { await sendWebPushNotification(db, id, event, deps.fetchFn, deps.nowSec ?? Math.floor(Date.now() / 1000)); return; }
     // Existing Telegram strategy delivery owns this event when that subscription is active.
     // Let its original ledger handle retries, avoiding duplicate messages across old and new subscriptions.
     if (event.signalId && event.signalEvent) {

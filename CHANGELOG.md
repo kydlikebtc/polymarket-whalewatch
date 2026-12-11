@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Browser push and home-screen install (浏览器推送 + PWA)
+
+Personal rules gain a third private channel next to Telegram and Discord DMs: browser push. A member turns it on per
+browser under `/me → 账号连接` (phones too; iPhone and iPad after adding the site to the home screen) and ticks
+「浏览器推送」 on a rule; every device that turned it on pops up when the rule matches, even with the browser closed.
+The site gains a web app manifest and icons, so 「添加到主屏幕」 opens it like an app. Encryption (RFC 8291) and the
+server identity (VAPID, RFC 8292) are built in with no new dependency; the encryption matches the RFC's test vector byte
+for byte. Members only, like the other private channels. Off until the operator sets `WEB_PUSH_PUBLIC_KEY` and
+`WEB_PUSH_PRIVATE_KEY` (`npm run web-push-keys`).
+
 ### 2026-12-11 — Holding rewards on /yield (尾盘年化计入持仓奖励)
 
 Since 12-09 Polymarket pays 5% a year on positions in markets with Holding Rewards (sampled hourly at the midpoint,

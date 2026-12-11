@@ -5,6 +5,7 @@ import { getUser } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { getDiscordIdentity } from "./userIdentities";
 import { isShadowParams } from "./shadowStrategy";
+import { countPushDevices, webPushConfig } from "./webPush";
 import {
   ALERT_DIRECTIONS, CROSS_CENTS_MAX, CROSS_CENTS_MIN, isMarketAlertKind, MARKET_ALERT_KINDS, marketAlertProblem,
   MOVE_PP_DEFAULT, MOVE_PP_MAX, MOVE_PP_MIN, OI_HOURS_DEFAULT, OI_PCT_DEFAULT, OI_PCT_MAX, OI_PCT_MIN,
@@ -70,6 +71,9 @@ export const WatchRuleInput = z.object({
   // 只推跟得上的钱包(下一轮脑暴 W7,lib/walletFollow.ts):只对大额事件生效,钱包的「跟得上」结论是跟得上才放行。
   // 老规则没有这一项,按不限读;回退到之前的代码,解析时这一项被丢掉,规则照常工作(变宽)。
   followableOnly: z.boolean().default(false),
+  // 浏览器推送(下一轮脑暴 W14,lib/webPush.ts):推到用户开过推送的每台浏览器。不放进 channels:回退到之前的代码时
+  // 解析会把这一项丢掉,规则照常按 channels 工作(渠道的枚举里多一个值,旧代码读这条规则就会整条报错)。
+  webPush: z.boolean().default(false),
 });
 export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
 export type NotificationChannel = WatchRule["channels"][number];
@@ -129,6 +133,11 @@ export function saveWatchRule(db: DB, userId: number, input: unknown, nowSec = n
   if (value.active && value.channels.some(c => c !== "inbox") && !limits.privateChannels) throw new Error("个人外部推送需要有效会员");
   if (value.active && value.channels.includes("telegram") && !user.tgChatId) throw new Error("请先绑定 Telegram");
   if (value.active && value.channels.includes("discord") && !getDiscordIdentity(db, userId)) throw new Error("请先绑定 Discord");
+  if (value.active && value.webPush) {
+    if (!limits.privateChannels) throw new Error("个人外部推送需要有效会员");
+    if (!webPushConfig()) throw new Error("浏览器推送还没开通");
+    if (!countPushDevices(db, userId)) throw new Error("请先在「账号连接」里开启浏览器推送");
+  }
   const rules = listWatchRules(db, userId);
   const previous = value.id ? rules.find(r => r.id === value.id) : null;
   if (value.id && !previous) throw new Error("订阅不存在");
@@ -210,7 +219,8 @@ export function enqueueNotifications(db: DB, events: NotificationEvent[], nowSec
         const notice = db.prepare("SELECT id,available_at,render_due FROM user_notifications WHERE owner_user_id=? AND event_key=?").get(id, key) as { id: number; available_at: number; render_due: number | null };
         // 延迟档一条链一条(S22):已经渲染定稿的那条,后来匹配上的规则不再加渠道;还没渲染的,渠道跟着那一条到期。
         if (!inserted && n?.renderDue != null && notice.render_due == null) continue;
-        const channels = new Set(matches.flatMap(r => r.channels));
+        const channels = new Set<string>(matches.flatMap(r => r.channels));
+        if (matches.some(r => r.webPush)) channels.add("webpush");
         if (limits.privateChannels) for (const channel of channels) {
           if (channel === "inbox") continue;
           db.prepare("INSERT OR IGNORE INTO notification_jobs(notification_id,channel,due_at) VALUES(?,?,?)").run(notice.id, channel, notice.available_at);
@@ -229,7 +239,9 @@ export function markNotificationRead(db: DB, userId: number, id: number, nowSec 
   return db.prepare("UPDATE user_notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND owner_user_id=? AND available_at<=? AND render_due IS NULL").run(nowSec, id, userId, nowSec).changes > 0;
 }
 
-function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord", event: NotificationEvent, at: number): string | null {
+/** 投递的外部渠道;webpush 是规则的 webPush 一项(不在 channels 里),收件人是用户编号(发给他的每台设备)。 */
+export type DeliveryChannel = "telegram" | "discord" | "webpush";
+function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, event: NotificationEvent, at: number): string | null {
   const user = getUser(db, userId), limits = notificationLimits(db, userId, at);
   if (!user || user.status !== "active" || !limits.privateChannels || event.emittedAt < at - 86400) return null;
   if (event.strategyId != null) {
@@ -237,15 +249,16 @@ function currentRecipient(db: DB, userId: number, channel: "telegram" | "discord
     // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
     if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json)) return null;
   }
-  if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>r.channels.includes(channel)&&matchWatchRule(r,event))) return null;
+  if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>(channel === "webpush" ? r.webPush : r.channels.includes(channel))&&matchWatchRule(r,event))) return null;
+  if (channel === "webpush") return countPushDevices(db, userId) > 0 ? String(userId) : null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
 }
-export async function drainNotificationJobs(db: DB, send: (channel: "telegram" | "discord", recipientId: string, event: NotificationEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
+export async function drainNotificationJobs(db: DB, send: (channel: DeliveryChannel, recipientId: string, event: NotificationEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
   const clock = typeof time === "function" ? time : () => time;
   const startedAt = clock();
   db.prepare("UPDATE notification_jobs SET status='uncertain',lease_until=NULL,last_error='Delivery outcome unknown; inspect destination before resending' WHERE status='sending' AND lease_until<=?").run(startedAt);
   if (!enabledChannels.length) return { sent: 0 };
-  const jobs = db.prepare(`SELECT j.*,n.owner_user_id,n.event_json FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE j.status='pending' AND j.due_at<=? AND n.render_due IS NULL AND j.channel IN (${enabledChannels.map(()=>"?").join(",")}) ORDER BY j.id LIMIT 20`).all(startedAt,...enabledChannels) as { id: number; channel: "telegram" | "discord"; owner_user_id: number; event_json: string; attempts: number }[];
+  const jobs = db.prepare(`SELECT j.*,n.owner_user_id,n.event_json FROM notification_jobs j JOIN user_notifications n ON n.id=j.notification_id WHERE j.status='pending' AND j.due_at<=? AND n.render_due IS NULL AND j.channel IN (${enabledChannels.map(()=>"?").join(",")}) ORDER BY j.id LIMIT 20`).all(startedAt,...enabledChannels) as { id: number; channel: DeliveryChannel; owner_user_id: number; event_json: string; attempts: number }[];
   let sent = 0;
   for (const job of jobs) {
     const nowSec = clock();
