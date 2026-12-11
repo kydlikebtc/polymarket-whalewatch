@@ -1,3 +1,9 @@
+import {
+  CLARIFY_LABEL,
+  CLARIFY_STALE_AFTER_SEC,
+  readClarifyRun,
+  type ClarifyRun,
+} from "./clarifications";
 import type { DB } from "./db";
 import { FLOW_SETTLE_SEC } from "./flowBuckets";
 import {
@@ -213,6 +219,10 @@ export interface SeriesStatus {
   boardsRun: BoardsRun | null;
   /** 读到过,但超过 40 分钟没有再读到一张榜。 */
   boardsStale: boolean;
+  /** 结算说明那条循环(W3)的最近一轮;null = 还没跑过。 */
+  clarifyRun: ClarifyRun | null;
+  /** 读到过,但超过 40 分钟没有再读到一页。 */
+  clarifyStale: boolean;
   /** 跨平台价差那条循环(Kalshi)的最近一轮;null = 还没跑过。 */
   kalshiRun: KalshiRun | null;
   /** 读到过报价,但超过 40 分钟没有再读到。 */
@@ -330,31 +340,33 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
         "SELECT ts, oi, pusd, read_at AS readAt FROM series_global ORDER BY ts DESC LIMIT 1",
       )
       .get() as SeriesStatus["global"] | undefined) ?? null;
+  const upstreamLabels = [
+    SWEEP_LABEL,
+    GLOBAL_OI_LABEL,
+    HOURLY_OI_LABEL,
+    WIPEOUT_LIST_LABEL,
+    WIPEOUT_HOLDERS_LABEL,
+    ...YIELD_LABELS,
+    BOARDS_LABEL,
+    CLARIFY_LABEL,
+    ...KALSHI_LABELS,
+  ];
   const upstream = db
     .prepare(
       `SELECT label, COALESCE(SUM(calls), 0) AS calls,
                 COALESCE(SUM(rate_limited), 0) AS rateLimited,
                 COALESCE(SUM(errors), 0) AS errors
            FROM upstream_calls
-          WHERE bucket >= ? AND label IN (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          WHERE bucket >= ? AND label IN (${upstreamLabels.map(() => "?").join(", ")})
           GROUP BY label ORDER BY label`,
     )
-    .all(
-      nowSec - 24 * 3600,
-      SWEEP_LABEL,
-      GLOBAL_OI_LABEL,
-      HOURLY_OI_LABEL,
-      WIPEOUT_LIST_LABEL,
-      WIPEOUT_HOLDERS_LABEL,
-      ...YIELD_LABELS,
-      BOARDS_LABEL,
-      ...KALSHI_LABELS,
-    ) as SeriesStatus["upstream"];
+    .all(nowSec - 24 * 3600, ...upstreamLabels) as SeriesStatus["upstream"];
   const oi = readOiStatus(db, nowSec);
   const flow = readFlowStatus(db, nowSec);
   const wipeout = readWipeoutStatus(db, nowSec);
   const yieldRun = readYieldRun(db);
   const boardsRun = readBoardsRun(db);
+  const clarifyRun = readClarifyRun(db);
   const kalshiRun = readKalshiRun(db);
   const recentSweeps = (
     db
@@ -420,6 +432,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     boardsStale:
       boardsRun?.lastOkAt != null &&
       nowSec - boardsRun.lastOkAt > BOARDS_STALE_AFTER_SEC,
+    clarifyRun,
+    clarifyStale:
+      clarifyRun?.lastOkAt != null &&
+      nowSec - clarifyRun.lastOkAt > CLARIFY_STALE_AFTER_SEC,
     kalshiRun,
     kalshiStale:
       kalshiRun?.lastOkAt != null &&

@@ -9,6 +9,7 @@ import { authHeaders } from "./shared";
 import {
   agoText,
   boardsLine,
+  clarifyLine,
   flowLine,
   gateView,
   kalshiLine,
@@ -212,6 +213,17 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           这个标签是不是一直在出错。/whales 的官方榜会一直标着旧。
         </div>
       )}
+      {status.clarifyStale && status.clarifyRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          结算说明超过 40 分钟没有读到一页（平时每 10 分钟一轮），上一次是{" "}
+          {utcStamp(status.clarifyRun.lastOkAt)} UTC。看一下引擎日志里的
+          [clarifications] 行，或者上面「上游调用」里 clarifications
+          这个标签是不是一直在出错。这段时间贴的说明下一轮读到时补上，个人规则照推。
+        </div>
+      )}
       {status.kalshiStale && status.kalshiRun?.lastOkAt != null && (
         <div
           className="ds-callout ds-callout--warn"
@@ -344,6 +356,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {boardsLine(status.boardsRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {clarifyLine(status.clarifyRun, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {kalshiLine(status.kalshiRun, status.nowSec)}

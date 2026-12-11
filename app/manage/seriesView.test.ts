@@ -12,6 +12,7 @@ import {
 import {
   agoText,
   boardsLine,
+  clarifyLine,
   durationText,
   flowLine,
   gateView,
@@ -494,6 +495,80 @@ describe("boardsLine", () => {
 
   it("还没跑过", () => {
     expect(boardsLine(null, NOW)).toBe(
+      `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
+    );
+  });
+});
+
+describe("clarifyLine", () => {
+  const NOW = Date.UTC(2026, 11, 11, 9, 10, 0) / 1000;
+  type Run = NonNullable<SeriesStatus["clarifyRun"]>;
+  const run = (over: Partial<Run> = {}): Run => ({
+    startedAt: NOW - 240,
+    ms: 640,
+    pages: 1,
+    read: 100,
+    added: 2,
+    fresh: 2,
+    updated: 0,
+    mapped: 2,
+    lookedUp: 0,
+    pruned: 0,
+    primed: false,
+    error: null,
+    lastOkAt: NOW - 240,
+    ...over,
+  });
+  const HEAD = "结算说明（gamma 上市场贴的说明，每 10 分钟一轮）：";
+  const WHEN = "最近一轮 12-11 09:06 UTC（4 分钟前），花了 640 毫秒；";
+
+  it("平常一轮:读了几条、新存几条、对上几条", () => {
+    expect(clarifyLine(run(), NOW)).toBe(
+      `${HEAD}${WHEN}读了 1 页 100 条，新存 2 条（其中刚贴的 2 条）；新对上市场 2 条。`,
+    );
+  });
+
+  it("铺底那一轮、按 id 问了 gamma、状态变了的", () => {
+    expect(
+      clarifyLine(
+        run({
+          pages: 5,
+          read: 500,
+          added: 500,
+          fresh: 0,
+          primed: true,
+          updated: 0,
+          mapped: 380,
+          lookedUp: 20,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}${WHEN}读了 5 页 500 条，新存 500 条（第一轮铺底，都不推）；新对上市场 380 条（按 id 问了 gamma 20 个市场）。`,
+    );
+    expect(
+      clarifyLine(run({ added: 0, fresh: 0, updated: 3, mapped: 0 }), NOW),
+    ).toBe(`${HEAD}${WHEN}读了 1 页 100 条，新存 0 条，状态或正文变了 3 条。`);
+  });
+
+  it("没读到:报错和上一次读到的时刻", () => {
+    expect(
+      clarifyLine(
+        run({
+          pages: 0,
+          read: 0,
+          added: 0,
+          fresh: 0,
+          mapped: 0,
+          error: "page 1: HTTP 503",
+          lastOkAt: NOW - 3600,
+        }),
+        NOW,
+      ),
+    ).toBe(
+      `${HEAD}${WHEN}一页都没读到；出错：page 1: HTTP 503。上一次读到是 12-11 08:10 UTC。`,
+    );
+    expect(clarifyLine(null, NOW)).toBe(
       `${HEAD}还没跑过。引擎启动后十来分钟内跑第一轮。`,
     );
   });

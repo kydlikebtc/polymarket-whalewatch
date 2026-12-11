@@ -1123,6 +1123,18 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_settlement_changes_at ON settlement_changes(at);
     CREATE INDEX IF NOT EXISTS idx_settlement_changes_condition ON settlement_changes(condition_id, at);
   `);
+  // 结算说明(2026-12-11,下一轮脑暴 W3,lib/clarifications.ts)。一行 = gamma
+  // /market-clarifications 的一条说明:市场开始交易以后贴上去的「这个市场按什么结算」。market_id
+  // 是 gamma 的数字 id,condition_id 是本站对上的(对不上是 NULL,lookup_tries 记按 id 问过几轮);
+  // visible_at 是本站看到它贴出来(state success 或没给、showInFrontend 不是 false)的时刻,
+  // primed = 1 是铺底或晚补读到的旧说明,不出事件。按 first_seen_at 留 365 天;上游有全部历史,
+  // 删了可以重读。只喂市场卡和个人规则的研究读数,不进告警、信号和战绩。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS market_clarifications (id INTEGER PRIMARY KEY, market_id INTEGER, event_id INTEGER, question_id TEXT, condition_id TEXT, content TEXT NOT NULL, state TEXT, show INTEGER, tx_hash TEXT, created_at INTEGER, tx_at INTEGER, first_seen_at INTEGER NOT NULL, visible_at INTEGER, primed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, lookup_tries INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS idx_market_clarifications_condition ON market_clarifications(condition_id);
+    CREATE INDEX IF NOT EXISTS idx_market_clarifications_visible ON market_clarifications(visible_at);
+    CREATE INDEX IF NOT EXISTS idx_market_clarifications_seen ON market_clarifications(first_seen_at);
+  `);
   // 拆单累计过档(2026-11-05,第二轮 U12,lib/accumAlerts.ts)。一行 = 引擎看到一个钱包在
   // 一个市场一个结果上拆单买入、留存成本过了一档(或升了一档)的那一刻:当时的金额、买入
   // 均价、窗口里最后一笔的价格、钱包在不在池子里。Telegram 的「拆单累计」和个人规则的

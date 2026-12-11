@@ -25,6 +25,11 @@ import { fetchWalletMarketPositions } from "./holdings";
 import { fetchLeaderboard } from "./leaderboard";
 import { fetchMarketWindow } from "./marketBrief";
 import { resolveMarketInput } from "./marketCard";
+import {
+  fetchClarificationsPage,
+  isVisible,
+  lookupMarketIds,
+} from "./clarifications";
 import { readCompareBoard } from "./compareBoard";
 import {
   bothTwoSided,
@@ -1157,6 +1162,71 @@ const combosProbe: Probe = {
         return;
       }
       throw e;
+    }
+  },
+};
+
+// 结算说明(下一轮脑暴 W3,2026-12-11):引擎每 10 分钟按 id 从新到旧读 gamma
+// /market-clarifications 的第一页(lib/clarifications.ts),对不上市场的按 id 问 gamma /markets。
+// 这里每天验一遍:字段还在、order=id&ascending=false 真的从新到旧、按 id 查市场查得到,
+// 顺带记下最近一天、一周贴了多少条和 state 的分布(推送量就看它)。
+const CLARIFY_KEYS = ["id", "marketId", "content"] as const;
+
+const clarificationsProbe: Probe = {
+  id: "market-clarifications",
+  group: "gamma",
+  label: "GET /market-clarifications · 结算说明(市场卡、个人规则)",
+  async run(c) {
+    const rows = await fetchClarificationsPage(0);
+    c.requireKeys(c.firstRow(), CLARIFY_KEYS, "gamma /market-clarifications 的行");
+    c.expectRows(rows.length, "结算说明");
+    if (rows.length === 0) return;
+    const ids = rows.map((r) => r.id);
+    const sorted = ids.every((id, i) => i === 0 || ids[i - 1] > id);
+    if (!sorted) {
+      c.warn(
+        "clarify_order",
+        `order=id&ascending=false 没按 id 从新到旧排(前几条 id:${ids.slice(0, 5).join(", ")}):引擎「碰到存过的就停」会漏读`,
+      );
+    }
+    const states = new Map<string, number>();
+    for (const r of rows) {
+      const k = r.state ?? "(没给)";
+      states.set(k, (states.get(k) ?? 0) + 1);
+    }
+    const posted = (r: (typeof rows)[number]) => r.txAt ?? r.createdAt;
+    const within = (sec: number) =>
+      rows.filter((r) => {
+        const t = posted(r);
+        return t != null && t >= c.nowSec - sec;
+      }).length;
+    const newest = rows
+      .map(posted)
+      .filter((t): t is number => t != null)
+      .reduce((a, b) => Math.max(a, b), 0);
+    const hidden = rows.filter((r) => r.showInFrontend === false).length;
+    const visible = rows.filter(isVisible).length;
+    const withMarket = rows.filter((r) => r.marketId != null).length;
+    c.info(
+      `第一页 ${rows.length} 条(id ${ids[ids.length - 1]}–${ids[0]}${sorted ? ",从新到旧" : ""}),最新一条贴于 ${newest > 0 ? isoMinute(newest) : "未知"};近 24 小时 ${within(86_400)} 条,近 7 天 ${within(7 * 86_400)} 条;state:${[...states].map(([k, n]) => `${k} ${n}`).join("、")};showInFrontend=false ${hidden} 条;本站算看得见的 ${visible} 条;带 marketId 的 ${withMarket} 条`,
+    );
+    const marketIds = [
+      ...new Set(
+        rows.map((r) => r.marketId).filter((v): v is number => v != null),
+      ),
+    ].slice(0, 5);
+    if (marketIds.length === 0) {
+      c.warn("clarify_no_market_id", "第一页没有一条带 marketId:说明对不上市场");
+      return;
+    }
+    const found = await lookupMarketIds(marketIds);
+    if (found.size === 0) {
+      c.warn(
+        "clarify_lookup",
+        `按 id 问 gamma /markets(${marketIds.join(", ")})一个都没查到:不在行情快照里的市场对不上`,
+      );
+    } else {
+      c.info(`按 id 问 gamma /markets:${marketIds.length} 个里查到 ${found.size} 个`);
     }
   },
 };
@@ -3365,6 +3435,7 @@ export const PROBES: Probe[] = [
   priceAtProbe,
   combosProbe,
   gammaMarketProbe,
+  clarificationsProbe,
   gammaClosedProbe,
   gammaNegRiskProbe,
   gammaTopListProbe,

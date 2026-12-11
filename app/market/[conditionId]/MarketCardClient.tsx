@@ -20,6 +20,7 @@ import { EmbedSnippet } from "../../EmbedSnippet";
 import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { BookSection } from "./BookSection";
+import { ClarificationsNote } from "./ClarificationsNote";
 import { CostDistributionBlock } from "./CostDistribution";
 import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
@@ -447,6 +448,9 @@ export default function MarketCard() {
           )}
         </div>
       </PageHead>
+
+      {/* 结算说明(W3):市场上贴过说明才出现,最新的一条整段显示。 */}
+      <ClarificationsNote conditionId={data.conditionId} />
 
       {/* 统计声明放数据前面(§5 口径条),不放脚注 */}
       {win.truncated && (

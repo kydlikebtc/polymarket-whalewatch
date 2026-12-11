@@ -269,6 +269,14 @@ export const DICT_MARKET: Record<string, string> = {
   "查询中…": "Checking…",
   "只展示 UMA 结算走到哪一步，不改本站的结算判定 · 点一下查 1 次上游":
     "Shows how far UMA resolution has got. Display only: it does not change how this site settles anything · one upstream request per click",
+  // -------- 结算说明(W3)
+  "结算说明 · Polymarket 在这个市场上贴的，讲清楚按什么结算":
+    "Resolution clarification · posted by Polymarket on this market to spell out how it settles",
+  "{t} 贴出": "Posted {t}",
+  收起更早的说明: "Hide earlier clarifications",
+  "还有 {n} 条更早的说明": "{n} earlier clarification(s)",
+  "原文以 Polymarket 市场页为准；本站只是转述，结算判定和战绩不看它。":
+    "Polymarket's market page has the authoritative text; this is a copy, and neither settlement here nor the record reads it.",
   "结算进度没查到，稍后再试":
     "Couldn't load the resolution status. Try again shortly.",
   上游没有这个市场的结算记录: "No resolution record upstream for this market",
