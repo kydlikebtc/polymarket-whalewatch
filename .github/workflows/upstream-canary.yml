@@ -88,8 +88,8 @@ jobs:
       # 最早能问哪天、连问十几天要多久(持仓日历按它定一屏问几天,结论写进那个 PR 的说明)。
       # CANARY_HOLDING_PASS=1 也只在 PR 上:持仓奖励那 18 个事件还在不在、gamma 有没有字段标出开了奖励
       # (/yield 的持仓奖励按它定读字段还是按单子,结论写进那个 PR 的说明)。
-      # CANARY_ENTITY_PASS=1 也只在 PR 上:钱包第一笔入金是谁打的、最近转出去给谁、公共节点的 eth_getLogs
-      # 一次认多少块(疑似同一人的链上证据按它定,结论写进那个 PR 的说明)。
+      # CANARY_ENTITY_PASS=1 也只在 PR 上:公共节点往回能读几天的 eth_getLogs、新钱包第一笔入金是谁打的
+      # (疑似同一人的链上证据按它定,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
         env:
