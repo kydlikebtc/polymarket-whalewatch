@@ -47,6 +47,7 @@ import {
   WhaleSpark,
 } from "./KpiSparks";
 import { MoversPanel } from "./MoversPanel";
+import { OnboardingCard } from "./OnboardingCard";
 import { listsMatch, listsOfBoard, listsOfOverview } from "./overviewView";
 import { SiteTrendPanel } from "./SiteTrendPanel";
 import { TopTable } from "./TopTable";
@@ -326,6 +327,8 @@ export function Dashboard() {
             />
           }
         />
+
+        <OnboardingCard />
 
         {error ? (
           <LoadError

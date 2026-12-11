@@ -1992,6 +1992,16 @@ A repeated push shows once: the notification's `tag` is the event key. Off unles
 `WEB_PUSH_PRIVATE_KEY` are set (`npm run web-push-keys`). The Docker runner copies no `public/`, so the worker
 (`/sw.js`, source in `webPushWorker.ts`), the manifest (`app/manifest.ts`) and the icons (`/api/pwa-icon`) are routes.
 
+`onboarding.ts` (2026-12-11, W17) backs the home page's 「三步用起来」 card (`app/home/OnboardingCard.tsx`, rules in
+`onboardingView.ts`): add a market to the watchlist, create a personal rule, connect a push channel. Step one is read in
+the browser (the watchlist never leaves it); steps two and three come from `/api/me/onboarding` (rules on the account;
+Telegram linked, a Discord identity or a browser-push device). The card hides once dismissed or after showing 「都做完了」
+once (`ww.onboarding` in localStorage). Nothing is recorded for visitors who are not signed in. For signed-in accounts
+the card records, once each, that it was shown, that the browser had a watchlist, and a dismissal (`user_onboarding`, one
+row per account, account state). `/manage → 订阅者` reads the activation rates from that table and the account tables
+(`/api/admin/activation`): per signup cohort (7 days, 30 days, all) and for accounts that saw the card, how many created
+a rule, connected a channel, did both (activated), and have an active rule that pushes outside the site.
+
 ### H. Telegram
 
 `telegram.ts` · `tgFormat.ts` · `tgTargets.ts` · `telegramHealth.ts` · `botCommands.ts` · `botWallet.ts` ·

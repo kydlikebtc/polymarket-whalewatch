@@ -9,6 +9,7 @@ import EventsSection from "./EventsSection";
 import ViewsSection from "./ViewsSection";
 import HealthSection, { type HealthReport } from "./HealthSection";
 import KeysSection from "./KeysSection";
+import ActivationCard from "./ActivationCard";
 import UsersSection from "./UsersSection";
 import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
@@ -537,7 +538,12 @@ export default function ManagePage() {
               {pipeSub === "x" && <XAccountsSection token={token} />}
             </>
           )}
-          {tab === "users" && <UsersSection token={token} />}
+          {tab === "users" && (
+            <>
+              <ActivationCard token={token} />
+              <UsersSection token={token} />
+            </>
+          )}
           {tab === "billing" && <BillingSection token={token} />}
           {tab === "wf" && (
             <>
