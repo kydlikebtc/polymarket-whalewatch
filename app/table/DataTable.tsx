@@ -25,6 +25,7 @@ import {
   nextSort,
   parseColumnPrefs,
   parseDensity,
+  sinkRows,
   sortRows,
   toggleColumn,
   visibleKeys,
@@ -384,6 +385,7 @@ export function DataTable<R>({
   rowKey,
   sort,
   onSort,
+  sinkRow,
   toolbar,
   empty,
   footer,
@@ -403,6 +405,8 @@ export function DataTable<R>({
   rowKey: (row: R) => string;
   sort: SortState;
   onSort: (next: SortState) => void;
+  /** 这些行不管按哪一列排都放在最后(组内照样按当前排序)。不给就不沉底。 */
+  sinkRow?: (row: R) => boolean;
   /** 工具条左边:页面自己的筛选。 */
   toolbar?: ReactNode;
   /** 一行都没有的时候放什么。必须有话说,不能是空的。 */
@@ -498,8 +502,11 @@ export function DataTable<R>({
   );
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sort.key);
-    return col?.sortValue ? sortRows(rows, col.sortValue, sort.dir) : [...rows];
-  }, [rows, columns, sort]);
+    const ordered = col?.sortValue
+      ? sortRows(rows, col.sortValue, sort.dir)
+      : [...rows];
+    return sinkRow ? sinkRows(ordered, sinkRow) : ordered;
+  }, [rows, columns, sort, sinkRow]);
   // 单元格图的刻度:按全部的行算,换排序、点「显示其余」都不改条的长短。
   const barScales = useMemo(() => {
     const m = new Map<string, number>();

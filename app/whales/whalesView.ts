@@ -76,6 +76,15 @@ export function filterPool(
   });
 }
 
+/**
+ * 这段时间没有成交的官方榜行(下一轮脑暴 W1,2026-12-11):榜上给的成交是 0,盈利来自赎回旧仓
+ * 或者转入(12-10 起周榜前 20 里有 13 行是这种,第一名 $7,035,000,仓位是 2021–23 年的、
+ * 均价 0)。成交不知道(null)的不算。页面默认把它们排到最后,标「未交易(赎回或转入)」。
+ */
+export function isIdleBoardRow(r: Pick<BoardWhaleRow, "volume">): boolean {
+  return r.volume === 0;
+}
+
 /** 官方榜这一档显示哪些行。官方榜是全站的榜,不分品类,只按搜索词筛。 */
 export function filterBoard(
   rows: readonly BoardWhaleRow[],
@@ -189,6 +198,8 @@ export interface BoardKpis {
   candidates: number;
   /** 榜上这些钱包这段时间的盈利加起来;一行都没有是 null。 */
   pnlSum: number | null;
+  /** 其中这段时间没有成交的(isIdleBoardRow)。 */
+  idle: number;
 }
 
 export function boardKpis(rows: readonly BoardWhaleRow[]): BoardKpis {
@@ -198,8 +209,10 @@ export function boardKpis(rows: readonly BoardWhaleRow[]): BoardKpis {
     whitelist: 0,
     candidates: 0,
     pnlSum: null,
+    idle: 0,
   };
   for (const r of rows) {
+    if (isIdleBoardRow(r)) k.idle += 1;
     if (r.status === "pool" || r.status === "whitelist") k.inPool += 1;
     if (r.status === "whitelist") k.whitelist += 1;
     if (r.status === "candidate") k.candidates += 1;
@@ -216,12 +229,18 @@ export interface WhalesQuery {
   q: string;
   /** null = 这一档的默认排序。 */
   sort: SortState | null;
+  /**
+   * 官方榜上没有成交的行跟别的行一起按名次排(W1);默认 false = 排到最后。地址栏 idle=rank。
+   * 只管官方榜那几档。
+   */
+  idleInRank: boolean;
 }
 
 export const DEFAULT_WHALES_QUERY: WhalesQuery = {
   view: "pool",
   q: "",
   sort: null,
+  idleInRank: false,
 };
 
 export const POOL_SORT_KEYS = [
@@ -274,6 +293,7 @@ export function parseWhalesQuery(search: string): WhalesQuery {
     view,
     q: (p.get("q") ?? "").trim().slice(0, QUERY_MAX_LEN),
     sort,
+    idleInRank: p.get("idle") === "rank",
   };
 }
 
@@ -289,5 +309,6 @@ export function whalesQueryEntries(q: WhalesQuery): [string, string | null][] {
     ["q", q.q.trim() === "" ? null : q.q.trim()],
     ["sort", sort?.key ?? null],
     ["dir", sort && sort.dir === "asc" ? "asc" : null],
+    ["idle", q.idleInRank && isBoardView(q.view) ? "rank" : null],
   ];
 }

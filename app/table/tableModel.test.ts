@@ -6,12 +6,33 @@ import {
   nextSort,
   parseColumnPrefs,
   parseDensity,
+  sinkRows,
   sortRows,
   toggleColumn,
   visibleKeys,
   type ColumnChoice,
   type CsvColumnLike,
 } from "./tableModel";
+
+describe("sinkRows", () => {
+  const rows = [
+    { id: "a", idle: true },
+    { id: "b", idle: false },
+    { id: "c", idle: true },
+    { id: "d", idle: false },
+  ];
+  const ids = (out: { id: string }[]) => out.map((r) => r.id).join("");
+
+  it("沉底的行放到最后,两组各自保持原先后", () => {
+    expect(ids(sinkRows(rows, (r) => r.idle))).toBe("bdac");
+  });
+
+  it("不给 sink 原样返回(新数组)", () => {
+    const out = sinkRows(rows, undefined);
+    expect(ids(out)).toBe("abcd");
+    expect(out).not.toBe(rows);
+  });
+});
 
 describe("sortRows", () => {
   const rows = [

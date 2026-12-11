@@ -8,6 +8,7 @@ import {
   defaultSort,
   filterBoard,
   filterPool,
+  isIdleBoardRow,
   parseWhalesQuery,
   poolCategoryOptions,
   poolKpis,
@@ -208,8 +209,26 @@ describe("boardKpis", () => {
       whitelist: 1,
       candidates: 1,
       pnlSum: 1700,
+      idle: 0,
     });
     expect(boardKpis([]).pnlSum).toBeNull();
+  });
+
+  it("counts the rows that traded nothing this period (W1)", () => {
+    const k = boardKpis([
+      board(1, { volume: 0 }),
+      board(2, { volume: null }),
+      board(3, { volume: 120 }),
+    ]);
+    expect(k.idle).toBe(1);
+  });
+});
+
+describe("isIdleBoardRow", () => {
+  it("is a known zero volume only, not an unknown one", () => {
+    expect(isIdleBoardRow({ volume: 0 })).toBe(true);
+    expect(isIdleBoardRow({ volume: null })).toBe(false);
+    expect(isIdleBoardRow({ volume: 0.5 })).toBe(false);
   });
 });
 
@@ -225,7 +244,10 @@ describe("parseWhalesQuery / whalesQueryEntries", () => {
       view: "week",
       q: "theo",
       sort: { key: "pnl", dir: "desc" },
+      idleInRank: false,
     });
+    expect(parseWhalesQuery("?v=week&idle=rank").idleInRank).toBe(true);
+    expect(parseWhalesQuery("?v=week&idle=1").idleInRank).toBe(false);
     // A pool-only sort on a board view falls back to the default.
     expect(parseWhalesQuery("?v=day&sort=pnl7d").sort).toBeNull();
     expect(parseWhalesQuery("?v=year").view).toBe("pool");
@@ -241,24 +263,32 @@ describe("parseWhalesQuery / whalesQueryEntries", () => {
       ["q", null],
       ["sort", null],
       ["dir", null],
+      ["idle", null],
     ]);
+    // The idle switch is only written on a board view.
+    expect(
+      whalesQueryEntries({ ...DEFAULT_WHALES_QUERY, idleInRank: true }).at(-1),
+    ).toEqual(["idle", null]);
     // A board sorted by rank, ascending, is the board's default.
     expect(
       whalesQueryEntries({
         view: "month",
         q: "",
         sort: { key: "rank", dir: "asc" },
+        idleInRank: false,
       }),
     ).toEqual([
       ["v", "month"],
       ["q", null],
       ["sort", null],
       ["dir", null],
+      ["idle", null],
     ]);
     const q = {
       view: "all" as const,
       q: "whale",
       sort: { key: "rank", dir: "desc" as const },
+      idleInRank: true,
     };
     const qs = new URLSearchParams(
       whalesQueryEntries(q).filter((e): e is [string, string] => e[1] != null),
