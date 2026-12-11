@@ -80,7 +80,7 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
   v2("user-stats", "交易过的市场数(做市商判定)"),
   v2("user-pnl", "盈亏曲线和净盈亏(评分)"),
   v2("value", "钱包总资产(档案)"),
-  v2("holders", "市场持有人、结算清零记录、持仓成本分布"),
+  v2("holders", "市场持有人、结算清零记录、持仓成本分布、做市商库存"),
   v2("oi", "未平仓量(每个市场和全站)"),
   v2("resolutions", "结算进度、结算口径核对"),
   v2("tokens", "结算口径核对"),

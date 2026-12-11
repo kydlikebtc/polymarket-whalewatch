@@ -108,6 +108,8 @@ describe("readSeriesStatus", () => {
       boardsStale: false,
       clarifyRun: null,
       clarifyStale: false,
+      mmRun: null,
+      mmStale: false,
       kalshiRun: null,
       kalshiStale: false,
       gateA: {

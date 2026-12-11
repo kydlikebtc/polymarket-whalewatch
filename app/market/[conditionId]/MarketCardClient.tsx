@@ -21,6 +21,7 @@ import { useLang } from "../../i18n";
 import { CombosSection } from "./CombosSection";
 import { BookSection } from "./BookSection";
 import { ClarificationsNote } from "./ClarificationsNote";
+import { MmSkewNote } from "./MmSkewNote";
 import { CostDistributionBlock } from "./CostDistribution";
 import { HolderConcentration } from "./HolderConcentration";
 import { KlineView, useMarketKline } from "./KlineView";
@@ -767,6 +768,10 @@ export default function MarketCard() {
       {/* 03 持仓透视 —— 官方持仓快照,与 02 的「24h 成交推出来的留存」互补。
           与 01 同一条纪律:点一下才打上游(/v2/holders + /v2/oi 各 1 次)。 */}
       <HoldersSection conditionId={conditionId} />
+
+      {/* 做市商库存(W19):成交前 50 名的市场,引擎每小时数一次前 100 名持有人里已识别做市商
+          两边各持多少股。零上游,打开就读;没读过或没认出做市商就不画。 */}
+      <MmSkewNote conditionId={conditionId} />
 
       {/* 04 未平仓量走势(第二轮 U5)—— 读引擎每天攒的快照,零上游,打开就读。
           03 是此刻的持仓快照(谁拿着),这里是近 7–30 天这个市场的钱进出。 */}

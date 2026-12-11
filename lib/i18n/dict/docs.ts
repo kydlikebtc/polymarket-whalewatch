@@ -226,6 +226,8 @@ export const DICT_DOCS: Record<string, string> = {
     "A candle's high and low come only from this site's 5-minute snapshots, so a spike between two snapshots does not show; markets never in the market snapshot (the 1,000 largest by volume) have no candles, only the price curve.",
   "持仓透视看谁还拿着，留存敞口看最近谁在买，两者对不上很正常。":
     "Holders show who is still holding; retained exposure shows who has been buying lately. It's normal for the two to disagree.",
+  "做市商库存只在成交前 50 名的市场上有，每小时读一次；做市商的库存多半是被动成交堆出来的，不代表它看好那一边。":
+    "Market-maker inventory is only kept for the 50 largest markets by volume, read once an hour; a market maker's inventory mostly piles up from passive fills and is not a view on that side.",
   "成本分布只算名单里有成本价的人，水下占比是每边前 100 名里的，不是全市场的；预测市场没有杠杆，水下不会被强平。":
     "The cost distribution counts only listed holders with a cost basis, so the underwater share is the top 100's on each side, not the whole market's; prediction markets have no leverage, so nobody underwater gets liquidated.",
   "复盘加载后，在价格图或下面的窄带上悬停、点按，或点一下读数那一行再按左右方向键，几条线会对齐到同一时刻显示读数；「逐日读数」按钮展开每天一行的表。":

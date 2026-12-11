@@ -20,6 +20,7 @@ import FollowDisplaySection from "./FollowDisplaySection";
 import UpdownSection from "./UpdownSection";
 import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
+import MmLeadCard from "./MmLeadCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
 import SignalHealthSection from "./SignalHealthSection";
@@ -551,7 +552,10 @@ export default function ManagePage() {
             <>
               {wfSub === "wf-backtest" && <WalkforwardSection token={token} />}
               {wfSub === "holdings-check" && (
-                <HoldingsValidationSection token={token} />
+                <>
+                  <HoldingsValidationSection token={token} />
+                  <MmLeadCard token={token} />
+                </>
               )}
               {wfSub === "settlement-check" && (
                 <SettlementCrosscheckSection token={token} />

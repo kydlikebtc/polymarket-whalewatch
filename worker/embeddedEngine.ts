@@ -129,6 +129,12 @@ import {
   clarifyNeedsWarn,
   runClarifyPass,
 } from "../lib/clarifications";
+import {
+  MM_INV_STEP_SEC,
+  mmInventoryLogLine,
+  mmInventoryNeedsWarn,
+  runMmInventoryPass,
+} from "../lib/mmInventory";
 import { maybeRunWalletFollowPass } from "../lib/walletFollow";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
@@ -1750,6 +1756,45 @@ export function startAlertEngine(): void {
     setTimeout(clarifyLoop, untilNextClarifyPass());
   }
   setTimeout(clarifyLoop, untilNextClarifyPass(120_000));
+
+  // --- 做市商库存偏斜(下一轮脑暴 W19,2026-12-11) ------------------------------------
+  // 成交前 50 名的市场每小时各问一次 /v2/holders,数出前 100 名持有人里已识别做市商两边各持
+  // 多少股,存进 mm_inventory(lib/mmInventory.ts)。每 10 分钟一轮,一轮最多 25 个这一小时
+  // 还没读的市场,平时整点后头两轮读完。市场卡的「做市商库存」和 /manage 的回看卡读它。
+  //
+  // 排在每个 10 分钟格的第 390 秒:结算说明(第 250 秒)、结算清零(第 270 秒)、尾盘年化(第
+  // 350 秒起)平时都完了,跨平台价差(第 500 秒)还没开始。首轮等到启动 150 秒之后的第一个这样
+  // 的时刻:行情快照的第一轮已经写完,有市场可读。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:有失败、收手了的轮次一行警告;读到东西的每个整点后的第一轮一行。
+  const MM_INV_OFFSET_MS = 390_000;
+  const untilNextMmPass = (notBeforeMs = 0) => {
+    const step = MM_INV_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < MM_INV_OFFSET_MS
+        ? MM_INV_OFFSET_MS - ms
+        : step - ms + MM_INV_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastMmLogHour = -1;
+  async function mmInventoryLoop() {
+    try {
+      const r = await runMmInventoryPass(db);
+      if (mmInventoryNeedsWarn(r)) {
+        console.warn(mmInventoryLogLine(r));
+      } else if (r.stored > 0 && r.hour !== lastMmLogHour) {
+        lastMmLogHour = r.hour;
+        console.log(mmInventoryLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] mm inventory pass failed", e);
+    }
+    setTimeout(mmInventoryLoop, untilNextMmPass());
+  }
+  setTimeout(mmInventoryLoop, untilNextMmPass(150_000));
 
   // --- 钱包「跟得上」评分(下一轮脑暴 W7,2026-12-11) ----------------------------------
   // 每 30 分钟问一次,离上一次满 6 小时才真算(lib/walletFollow.ts):近 90 天买入大额提醒晚 1、5、15

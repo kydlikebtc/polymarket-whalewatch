@@ -608,4 +608,21 @@ export const DICT_MARKET: Record<string, string> = {
     "The book is read once, at the moment you click; it is not stored and feeds no alerts or records. Orders can be pulled at any time, so a wall on the chart may never fill. Values use each level's own price, before fees.",
   "买卖两边各自从最优价往外加：横轴上某个价，买单那条的高度是出价不低于它的买单一共多少钱，卖单那条是要价不高于它的卖单一共多少钱。":
     "Each side adds up outward from its best price: at a price on the axis, the bid line is the total value of bids at that price or higher, and the ask line is the total value of asks at that price or lower.",
+  // 市场卡「做市商库存」(下一轮脑暴 W19,app/market/[conditionId]/MmSkewNote.tsx)。
+  做市商库存: "Market-maker inventory",
+  "{t} 读的": "read {t}",
+  "24 小时前：{x}": "24 h ago: {x}",
+  "前 100 名里没有认出做市商": "no market maker recognised in the top 100",
+  大致持平: "roughly flat",
+  "已识别做市商 {n} 个，两边大致持平（净差不到 $1,000）":
+    "{n} recognised market makers, roughly flat (net under $1,000)",
+  "净多「{o}」{s} 股（约 {usd}）": "net long “{o}” {s} shares (about {usd})",
+  "已识别做市商 {n} 个，合计净多「{o}」{s} 股（约 {usd}）":
+    "{n} recognised market makers, together net long “{o}” {s} shares (about {usd})",
+  "{w} 两边持平": "{w} flat",
+  "{w} 净多「{o}」{usd}": "{w} net long “{o}” {usd}",
+  "回看最近 {d} 天（{m} 个市场）：做市商净多超过 {min} 以后 24 小时，价格往它多的那边走的占 {p}（95% 区间 {lo}–{hi}），其余往反方向走（没动的不算）。":
+    "Looking back {d} days ({m} markets): 24 h after market makers were net long by more than {min}, the price moved toward their side {p} of the time (95% interval {lo}–{hi}) and against it otherwise (no-move cases left out).",
+  "做市商的库存多半是被动成交堆出来的：别人卖给它，它就多了，不代表它看好那一边。只数每边前 100 名持有人里做过 1,000 个以上市场的钱包，是下限。":
+    "Market-maker inventory mostly piles up from passive fills: when others sell to them they hold more, which is not a view on that side. Only wallets that have traded 1,000+ markets among the top 100 holders on each side are counted, so this is a lower bound.",
 };

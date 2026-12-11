@@ -38,6 +38,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Market-maker inventory (做市商库存偏斜)
+
+For the 50 largest markets, the engine reads the official holder list once an hour and counts how many shares
+the recognised market makers among the top 100 on each side hold. The market card gets a 「做市商库存」 box below
+Holders: which side they are net long, by how many shares and roughly how much money, the same a day earlier, and
+the market makers with the largest net positions. `/manage → 阈值重推 → 持仓信号验证` gains a lookback card: over
+the last 30 days, after market makers leaned one way, did the price move toward their side within 24 hours or
+against it. Display and research only.
+
 ### 2026-12-11 — Possible hedge tag (可能是对冲腿)
 
 On `/alerts`, a large or smart-money buy gets an amber 「可能是对冲腿」 tag when the same wallet had already bet the
