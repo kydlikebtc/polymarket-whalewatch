@@ -106,6 +106,8 @@ describe("readSeriesStatus", () => {
       yieldStale: false,
       boardsRun: null,
       boardsStale: false,
+      clarifyRun: null,
+      clarifyStale: false,
       kalshiRun: null,
       kalshiStale: false,
       gateA: {

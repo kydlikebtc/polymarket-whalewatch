@@ -122,6 +122,12 @@ import {
   boardsNeedWarn,
   runBoardsPass,
 } from "../lib/officialBoards";
+import {
+  CLARIFY_STEP_SEC,
+  clarifyLogLine,
+  clarifyNeedsWarn,
+  runClarifyPass,
+} from "../lib/clarifications";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1653,6 +1659,46 @@ export function startAlertEngine(): void {
     setTimeout(boardsLoop, untilNextBoardsPass());
   }
   setTimeout(boardsLoop, untilNextBoardsPass(60_000));
+
+  // --- 结算说明(下一轮脑暴 W3,2026-12-11) ------------------------------------------
+  // gamma /market-clarifications 最新的说明,每 10 分钟读一轮(lib/clarifications.ts):按 id
+  // 从新到旧一页 100 条,碰到存过的就停,平时一次请求;对不上市场的按 id 问 gamma(每轮最多
+  // 20 个 id,开着的、已关的各一次)。市场卡的「结算说明」和个人规则的同名事件读它存下的表。
+  //
+  // 排在每个 10 分钟格的第 250 秒:行情快照的第一轮(第 20 秒起)和官方榜(第 100 秒)早完了,
+  // 逐小时未平仓量(第 150 秒)平时也完了,尾盘年化(第 350 秒)还没开始。首轮等到启动 120 秒
+  // 之后的第一个这样的时刻:行情快照的第一轮已经写完,说明能对上市场。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:出错的轮次一行警告;别的每个整点后的第一轮一行。
+  const CLARIFY_OFFSET_MS = 250_000;
+  const untilNextClarifyPass = (notBeforeMs = 0) => {
+    const step = CLARIFY_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < CLARIFY_OFFSET_MS
+        ? CLARIFY_OFFSET_MS - ms
+        : step - ms + CLARIFY_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastClarifyLogHour = -1;
+  async function clarifyLoop() {
+    try {
+      const r = await runClarifyPass(db);
+      const hour = seriesHourOf(r.startedAt);
+      if (clarifyNeedsWarn(r)) {
+        console.warn(clarifyLogLine(r));
+      } else if (hour !== lastClarifyLogHour) {
+        lastClarifyLogHour = hour;
+        console.log(clarifyLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] clarifications pass failed", e);
+    }
+    setTimeout(clarifyLoop, untilNextClarifyPass());
+  }
+  setTimeout(clarifyLoop, untilNextClarifyPass(120_000));
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件

@@ -113,6 +113,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
   },
   {
+    route: `${GAMMA}/market-clarifications`,
+    usedBy: "结算说明(市场卡、个人规则,W3)",
+    state: "current",
+    migration: "n/a",
+    note: "2026-11-25 上线;offset 翻页,按 id 从新到旧",
+  },
+  {
     route: `${GAMMA}/markets`,
     usedBy: "keyset 失败时的兜底、金丝雀的并排比对",
     state: "deprecated",

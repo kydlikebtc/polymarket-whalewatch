@@ -275,6 +275,45 @@ export function boardsLine(
   return `${head}${when}；${read}${failed}。${ok}`;
 }
 
+/** 结算说明那条循环(W3,市场卡和个人规则的「结算说明」)最近一轮读到了什么。 */
+export function clarifyLine(
+  r: SeriesStatus["clarifyRun"],
+  nowSec: number,
+): string {
+  const head = "结算说明（gamma 上市场贴的说明，每 10 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const read =
+    r.pages > 0
+      ? `读了 ${count(r.pages)} 页 ${count(r.read)} 条，新存 ${count(r.added)} 条` +
+        (r.primed
+          ? "（第一轮铺底，都不推）"
+          : r.fresh > 0
+            ? `（其中刚贴的 ${count(r.fresh)} 条）`
+            : "") +
+        (r.updated > 0 ? `，状态或正文变了 ${count(r.updated)} 条` : "")
+      : "一页都没读到";
+  const mapped =
+    r.mapped > 0 || r.lookedUp > 0
+      ? `；新对上市场 ${count(r.mapped)} 条` +
+        (r.lookedUp > 0
+          ? `（按 id 问了 gamma ${count(r.lookedUp)} 个市场）`
+          : "")
+      : "";
+  const error = r.error ? `；出错：${r.error}` : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读到过。"
+      : r.lastOkAt !== r.startedAt
+        ? `上一次读到是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${read}${mapped}${error}。${ok}`;
+}
+
 /** 目录还没翻完一遍的那一句:进程刚起来的头一两轮都是它,和「还没开始配对」说的是一回事。 */
 const KALSHI_LISTING_NOTE = "目录还没翻完一遍";
 

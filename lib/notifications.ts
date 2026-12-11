@@ -17,7 +17,8 @@ import {
  * 不进 /record、不算战绩;事件从本地表来(lib/personalEvents.ts),频道路由不收它们。
  */
 // accumulation(拆单累计过档,第二轮 U12,2026-11-05)也是研究读数:同样只进个人规则,频道路由不收。
-export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner", "accumulation"] as const;
+// clarification(结算说明,下一轮脑暴 W3,2026-12-11,lib/clarifications.ts)同样。
+export const RESEARCH_KINDS = ["holding_move", "settlement", "combo", "big_winner", "accumulation", "clarification"] as const;
 export type ResearchKind = (typeof RESEARCH_KINDS)[number];
 // moves(每日聪明钱动向,2026-11-04)是频道那一套里的第十类,个人规则也能订。overview(全站总览,G29,
 // 2026-11-12,每 4 小时一条)是第十一类,同样。

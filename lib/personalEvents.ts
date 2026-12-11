@@ -1,5 +1,6 @@
 import { accumPlainLines, listAccumAlerts } from "./accumAlerts";
 import { loadBigWinSightings } from "./bigWinSightings";
+import { readFreshClarifications } from "./clarifications";
 import { comboPick } from "./comboFills";
 import type { DB } from "./db";
 import { discordPublicUrl } from "./discordConfig";
@@ -42,6 +43,7 @@ const LABELS: Record<ResearchKind, string> = {
   combo: "组合单",
   big_winner: "大赢家",
   accumulation: "拆单累计",
+  clarification: "结算说明",
 };
 
 const MOVE_LABELS: Record<MoveKind, string> = {
@@ -339,6 +341,109 @@ function settlementEvents(
   });
 }
 
+// ---------------------------------------------------------------- 结算说明
+
+/** 行情快照里这么近看到过的市场算「在快照里」(快照每 5 分钟一轮,前 1,000 个)。 */
+const SNAPSHOT_RECENT_SEC = 3600;
+/** 一条结算说明的正文在消息里最多放多长。 */
+const CLARIFY_TEXT_MAX = 600;
+
+interface LatestBits {
+  title: string | null;
+  event_slug: string | null;
+  seen_at: number;
+}
+
+/** 生效规则点了名的市场(小写 condition id)。 */
+function ruleNamedMarkets(db: DB): Set<string> {
+  const out = new Set<string>();
+  const rows = db
+    .prepare("SELECT definition FROM watch_rules WHERE active = 1")
+    .all() as { definition: string }[];
+  for (const r of rows) {
+    try {
+      const cid = (JSON.parse(r.definition) as { conditionId?: unknown }).conditionId;
+      if (typeof cid === "string" && cid.trim() !== "") out.add(cid.trim().toLowerCase());
+    } catch {
+      // 坏规则不影响别的
+    }
+  }
+  return out;
+}
+
+/**
+ * 结算说明(W3):本站看到贴出来的时刻落在窗口里的说明,只给本站关注的市场 —— 最近一小时
+ * 行情快照里有的、持仓榜上的、或者有生效规则点了名的。金额按持仓榜上的持仓算(和结算进度
+ * 一样),不在持仓榜上的是 null。
+ */
+function clarificationEvents(
+  db: DB,
+  since: number,
+  now: number,
+  base: string,
+  categoryOf: (slug: string | null) => string | null,
+): NotificationEvent[] {
+  const rows = readFreshClarifications(db, since, now);
+  if (rows.length === 0) return [];
+  const board = new Map(
+    loadHoldingsAggregate(db).markets.map((m) => [m.conditionId.toLowerCase(), m]),
+  );
+  const named = ruleNamedMarkets(db);
+  const latest = db.prepare(
+    "SELECT title, event_slug, seen_at FROM market_latest WHERE condition_id = ?",
+  );
+  const out: NotificationEvent[] = [];
+  for (const c of rows) {
+    const cid = (c.conditionId ?? "").toLowerCase();
+    if (!cid) continue;
+    const l = latest.get(cid) as LatestBits | undefined;
+    const m = board.get(cid) ?? null;
+    const inSnapshot = l != null && l.seen_at >= now - SNAPSHOT_RECENT_SEC;
+    if (!inSnapshot && !m && !named.has(cid)) continue;
+    const title = l?.title ?? m?.title ?? "";
+    const text =
+      c.content.length > CLARIFY_TEXT_MAX
+        ? `${c.content.slice(0, CLARIFY_TEXT_MAX)}…`
+        : c.content;
+    out.push(
+      researchEvent(base, {
+        eventKey: `clarification:${c.id}`,
+        kind: "clarification",
+        emittedAt: c.visibleAt,
+        title,
+        url: marketUrl(base, cid),
+        conditionId: cid,
+        wallets: m
+          ? [
+              ...new Set([
+                ...m.sides.flatMap((s) => s.wallets.map((w) => w.wallet)),
+                ...m.hedged.map((h) => h.wallet),
+              ]),
+            ]
+          : [],
+        category: categoryOf(l?.event_slug ?? m?.eventSlug ?? null),
+        usd: m ? m.sides.reduce((a, s) => a + s.valueUsd, 0) : null,
+        walletCount: m ? m.sides.reduce((a, s) => a + s.walletCount, 0) : null,
+        headline: clean(title || "未知市场"),
+        linkLabel: "查看市场",
+        lines: [
+          "Polymarket 给这个市场贴了一条结算说明（怎么才算哪边赢）：",
+          // 正文可以分段:每段单独压空白、去控制字符,不整体截到 240 字。
+          text
+            .split("\n")
+            .map((p) => p.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .join("\n"),
+          `上游记的贴出时间 ${utc(c.postedAt)}`,
+          m ? boardLine(m) : null,
+          "说明以 Polymarket 市场页上的原文为准；本站只是转述，不改战绩和结算判定。",
+        ],
+      }),
+    );
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- 组合单
 
 interface ComboRow {
@@ -534,6 +639,7 @@ export function listPersonalEvents(
     ["combo", comboEvents],
     ["big_winner", bigWinnerEvents],
     ["accumulation", accumulationEvents],
+    ["clarification", clarificationEvents],
   ];
   for (const [kind, build] of sources) {
     try {

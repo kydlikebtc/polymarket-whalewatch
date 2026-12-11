@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { ACCUM_RULES } from "./accumAlerts";
 import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
+import { CLARIFY_KEEP_DAYS } from "./clarifications";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
@@ -164,6 +165,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "重仓市场结算进度的变化",
     prunedBy: "重仓市场结算进度",
+  },
+  {
+    table: "market_clarifications",
+    column: "first_seen_at",
+    unit: "sec",
+    keepDays: CLARIFY_KEEP_DAYS,
+    archive: false,
+    what: "市场的结算说明（gamma 上贴的），市场卡和个人规则读它",
+    prunedBy: "结算说明",
   },
   {
     table: "accum_alerts",

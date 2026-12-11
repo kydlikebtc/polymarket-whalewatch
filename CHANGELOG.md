@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Resolution clarifications (结算说明提醒)
+
+Since 11-25 gamma lists the notes Polymarket posts on a market after trading starts to spell out how it settles
+(`GET /market-clarifications`, no auth). A note can change what counts as a win, and holders should hear of it first.
+The engine now reads the newest notes every 10 minutes (`lib/clarifications.ts`: newest first by id, 100 a page, stops
+at the first page with nothing new, usually one request) into `market_clarifications`. Gamma's numeric market id is
+matched to a condition id through the market snapshot, and the rest by id on gamma `/markets` (at most 20 a round,
+three tries). The first round only primes: notes posted before the site started reading are stored but never pushed,
+and so are late arrivals with an id below the newest one. A note counts once its state is `success` (or missing)
+and `showInFrontend` is not false. Where it shows: the market card gets a 「结算说明」 box under the header when the
+market has notes (`/api/market/[cid]/clarifications`, local read only); personal rules gain the research kind
+「结算说明」 (`clarification`), pushed only for markets the site follows (in the market snapshot within the hour, on the
+holdings board, or named by an active rule), and on by default when a rule is started from a market page; /manage's
+market-snapshot card gets a status line and an amber note after 40 minutes without a reading. Kept 365 days. The daily
+canary checks the route (fields, newest-first order, the id lookup) and logs how many notes a day are posted. Research
+reading only: no alert, signal, record or settlement change. Rolling back to older code makes rules that include this
+kind unreadable (the same as every new rule kind): remove the kind from those rules first.
 ### 2026-12-11 — Weekly ops issue (每周运行周报)
 
 The readings an operator should look at once a week were spread over /manage's tabs, the canary issue and the Gate

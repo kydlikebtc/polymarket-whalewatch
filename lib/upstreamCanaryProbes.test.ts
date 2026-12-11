@@ -268,6 +268,15 @@ function gammaRows(
     return { rows: FEED_PAGE_1, next: keyset ? "feed-p2" : undefined };
   }
   const closed = q.get("closed") === "true";
+  // 结算说明按 gamma 数字 id 查市场(lib/clarifications.ts lookupMarketIds):只认 12345。
+  const byId = q.getAll("id");
+  if (byId.length > 0) {
+    return {
+      rows: !closed && byId.includes(String(CLARIFY_MARKET_ID))
+        ? [{ ...OPEN_MARKETS[CID], id: String(CLARIFY_MARKET_ID) }]
+        : [],
+    };
+  }
   const slug = q.get("slug");
   if (slug) {
     return { rows: closed ? [] : Object.values(OPEN_MARKETS).filter((m) => m.slug === slug) };
@@ -277,7 +286,29 @@ function gammaRows(
   return { rows: ids.map((id) => OPEN_MARKETS[id]).filter((m) => m != null) };
 }
 
+// 结算说明(gamma /market-clarifications):一页裸数组,从新到旧。
+const CLARIFY_MARKET_ID = 12345;
+const CLARIFICATIONS = [902, 901].map((id) => ({
+  id,
+  marketId: CLARIFY_MARKET_ID,
+  eventId: 77,
+  questionId: `0x${"c".repeat(64)}`,
+  content: `Clarification ${id}: a postponed game resolves to No.`,
+  state: "success",
+  clearBook: false,
+  notifyDiscord: true,
+  showInFrontend: true,
+  adapterAddress: null,
+  negRiskRequestId: null,
+  txHash: `0x${"d".repeat(64)}`,
+  createdAt: iso(NOW - 3600 * (903 - id)),
+  queuedAt: null,
+  scheduledFor: null,
+  txTimestamp: iso(NOW - 3600 * (903 - id) + 60),
+}));
+
 function gammaRoute(url: URL): unknown {
+  if (url.pathname === "/market-clarifications") return CLARIFICATIONS;
   const m = /^\/(markets|events)(\/keyset)?$/.exec(url.pathname);
   if (!m) return undefined;
   const kind = m[1] as "markets" | "events";
@@ -974,6 +1005,31 @@ describe("gamma: keyset first, legacy only as a fallback", () => {
     );
     const note = byId.get("gamma-keyset-diff")!.findings.find((f) => f.code === "info")?.message;
     expect(note).toContain("旧路由有请求没答上来");
+  });
+
+  it("market-clarifications reads the page, the volume and the id lookup", async () => {
+    const { byId } = await runWith(() => undefined);
+    const p = byId.get("market-clarifications");
+    expect(p?.status).toBe("pass");
+    const notes = p!.findings.filter((f) => f.code === "info").map((f) => f.message);
+    expect(notes[0]).toContain("第一页 2 条(id 901–902,从新到旧)");
+    expect(notes[0]).toContain("近 24 小时 2 条");
+    expect(notes[0]).toContain("state:success 2");
+    expect(notes[1]).toBe("按 id 问 gamma /markets:1 个里查到 1 个");
+  });
+
+  it("market-clarifications warns when the list is not newest first or ids do not resolve", async () => {
+    const { codes } = await runWith((u) => {
+      if (u.pathname === "/market-clarifications") {
+        return json(
+          [901, 902].map((id) => ({ id, marketId: 999, content: `Note ${id}`, state: "success" })),
+        );
+      }
+      return undefined;
+    });
+    expect(codes("market-clarifications")).toEqual(
+      expect.arrayContaining(["clarify_order", "clarify_lookup"]),
+    );
   });
 
   it("fails when keyset drops ids from a multi-id lookup (a single-id probe would not see it)", async () => {
