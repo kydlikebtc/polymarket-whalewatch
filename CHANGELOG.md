@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Weekly ops issue (每周运行周报)
+
+The readings an operator should look at once a week were spread over /manage's tabs, the canary issue and the Gate
+readings job summary. The weekly Gate readings run (Monday 01:23 UTC) now ends by opening a 「运行周报 YYYY-MM-DD」
+issue labelled `weekly-ops` and closing last week's: health and stale loops, the last 24 hours of upstream calls (with
+429 and 4xx counts, and each call site the 4xx alarm has flagged), storage (file size, growth, disk room, tables past retention, the permanent
+order tables), the gate A/B readings with the same advice the job summary gives, and the state of the open canary
+issue (`lib/weeklyOps.ts`, `scripts/weekly-ops.ts`, `npm run weekly-ops`). Each section starts with what needs a look.
+Without the two repository secrets it still opens the issue, with the canary section and a line saying the secrets are
+missing. Only runs on `main` touch issues. Reads the admin API only; changes no setting.
+
 ### 2026-12-11 — Upstream sunset registry (上游停用登记)
 
 Two upstream retirements caught the site off guard in different ways: CLOB's price history had a successor announced

@@ -9,6 +9,11 @@ name: Gate readings
 #   WHALEWATCH_URL          站点地址，比如 https://example.com（不带结尾的 /）
 #   WHALEWATCH_ADMIN_TOKEN  生产 .env 里的 ADMIN_TOKEN
 # 没配的时候这一轮只在摘要里写一句「没配」，照样是绿的。这里只读闸门、只写校准卡片，不碰任何开关。
+#
+# 运行周报（下一轮脑暴 W11，lib/weeklyOps.ts、scripts/weekly-ops.ts）：同一轮最后再读健康度、上游
+# 调用、存储台账和闸门，带上金丝雀 issue 的现状，开一个「运行周报」issue（标签 weekly-ops），上一周
+# 开着的那个关掉。密钥没配也开：正文只有金丝雀一节和一句「没配」，提醒去加密钥。只在 main 上
+# （定时任务或者在 main 上手动跑）碰 issue。
 
 on:
   schedule:
@@ -27,6 +32,13 @@ jobs:
   readings:
     name: read gates and calibrate order hashes
     runs-on: ubuntu-latest
+    # 读金丝雀 issue 要 issues: read(工作流默认只给 contents: read)。
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      report_b64: ${{ steps.weekly.outputs.report_b64 }}
+      title: ${{ steps.weekly.outputs.title }}
     # 校准一轮最多 200 张合单、一千来笔交易的回执，4 路并发，十几分钟内跑完。
     timeout-minutes: 30
     env:
@@ -46,18 +58,16 @@ jobs:
 
       # 版本与 ci.yml 保持一致。
       - name: Checkout
-        if: steps.cfg.outputs.configured == 'true'
         uses: actions/checkout@v7
 
       - name: Set up Node
-        if: steps.cfg.outputs.configured == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
 
+      # 周报不管密钥配没配都要跑(没配时只写金丝雀一节),所以依赖总是装。
       - name: Install dependencies
-        if: steps.cfg.outputs.configured == 'true'
         run: npm ci
 
       - name: Read the gates
@@ -69,3 +79,62 @@ jobs:
         if: steps.cfg.outputs.configured == 'true'
         continue-on-error: true
         run: npm run order-hash-calibrate --silent
+
+      # 金丝雀 issue 的现状(没有开着的是 null),给周报的最后一节。只读 issue。
+      - name: Look up the canary issue
+        id: canary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          json=$(gh issue list --label upstream-canary --state open --limit 1 --json number,title,url,body --jq '.[0] // null' || echo '')
+          {
+            echo "json<<CANARY_EOF"
+            printf '%s\n' "$json"
+            echo "CANARY_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Write the weekly report
+        id: weekly
+        env:
+          CANARY_ISSUE: ${{ steps.canary.outputs.json }}
+          WEEKLY_OPS_OUT: weekly-ops.md
+        run: |
+          set -euo pipefail
+          npm run weekly-ops --silent > /dev/null
+          echo "report_b64=$(base64 -w0 weekly-ops.md)" >> "$GITHUB_OUTPUT"
+          echo "title=运行周报 $(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+  report:
+    name: open the weekly ops issue
+    needs: readings
+    # 只有 main 上的一轮才碰 issue(和金丝雀同一条规矩)。
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.readings.outputs.report_b64 != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # 开这一周的,再把别的开着的周报 issue 关掉(留一句指向新的)。
+      - name: Open this week's issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT_B64: ${{ needs.readings.outputs.report_b64 }}
+          TITLE: ${{ needs.readings.outputs.title }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label=weekly-ops
+          gh label create "$label" --color 0E8A16 --description "每周运行周报" >/dev/null 2>&1 || true
+          printf '%s' "$REPORT_B64" | base64 -d > report.md
+          printf '\n运行记录:%s\n' "$RUN_URL" >> report.md
+          url=$(gh issue create --title "$TITLE" --label "$label" --body-file report.md)
+          new=${url##*/}
+          for n in $(gh issue list --label "$label" --state open --limit 20 --json number --jq '.[].number'); do
+            if [ "$n" != "$new" ]; then
+              gh issue close "$n" --comment "新的一周:#$new" --reason completed
+            fi
+          done

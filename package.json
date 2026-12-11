@@ -17,6 +17,7 @@
     "canary": "tsx scripts/upstream-canary.ts",
     "order-hash-calibrate": "tsx scripts/order-hash-calibrate.ts",
     "gate-readings": "tsx scripts/gate-readings.ts",
+    "weekly-ops": "tsx scripts/weekly-ops.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
