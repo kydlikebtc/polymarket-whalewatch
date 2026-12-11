@@ -91,6 +91,17 @@ import {
   seriesStep,
 } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
+import {
+  blockAt,
+  createChainRpc,
+  isContract,
+  latestBlock,
+  receiptTransfers,
+  sentCount,
+  transferLogs,
+  txEnds,
+  ZERO_ADDRESS,
+} from "./chainFunding";
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution, parseResolutionRows } from "./resolutions";
@@ -3060,6 +3071,126 @@ const orderHashProbe: Probe = {
   },
 };
 
+// 同一实体钱包(下一轮脑暴 W18「疑似同一人」):链上入金来源、提现去向。规格先探后做:在运行器上读几个
+// 大额成交钱包(云端开发容器连不上 Polygon),看(1)第一笔活动前后转进来的抵押币读不读得到、是谁打的
+// (转账的 from、交易发起人、是不是合约、发过几笔交易),(2)最近几天转出去的抵押币去了哪,(3)公共节点
+// 的 eth_getLogs 一次认多少块、一个钱包要几次请求。只在 PR 上跑(工作流设 CANARY_ENTITY_PASS=1)。
+export const ENTITY_PASS_ENV = "CANARY_ENTITY_PASS";
+/** 最多看几个钱包。 */
+export const ENTITY_PROBE_WALLETS = 3;
+/** 每段扫描最多几次 eth_getLogs。 */
+const ENTITY_SCAN_CALLS = 40;
+
+const addrKind = (code: boolean | null): string =>
+  code == null ? "没读到" : code ? "合约" : "普通地址";
+
+const walletFundingProbe: Probe = {
+  id: "chain-wallet-funding",
+  group: "chain",
+  label:
+    "eth_getLogs · 钱包第一笔入金从哪来、最近转出去给谁(疑似同一人,只在 PR 上跑)",
+  optIn: ENTITY_PASS_ENV,
+  timeoutMs: 420_000,
+  async run(c) {
+    const feed = usableTrades(await getLargeTrades(LARGE_TRADE_USD, 100));
+    const wallets: string[] = [];
+    for (const t of feed) {
+      const w = t.proxyWallet.toLowerCase();
+      if (!wallets.includes(w)) wallets.push(w);
+      if (wallets.length >= ENTITY_PROBE_WALLETS) break;
+    }
+    if (wallets.length === 0) {
+      c.warn("entity_no_wallet", "大额成交流里没有钱包,这一轮没验");
+      return;
+    }
+    const rpc = createChainRpc();
+    const head = await latestBlock(rpc);
+    if (!head) {
+      c.warn(
+        "entity_rpc_unreachable",
+        "最新块都没读到:公共节点不让读,W18 的链上证据搁置",
+      );
+      return;
+    }
+    c.info(`最新块 ${head.number}(${isoMinute(head.ts)})`);
+    let funded = 0;
+    let withOut = 0;
+    for (const w of wallets) {
+      const before = rpc.calls;
+      const first = await fetchFirstActivityTs(w).catch(() => null);
+      const code = await isContract(rpc, w);
+      if (first == null) {
+        c.info(`${shortWallet(w)}:第一笔活动没读到`);
+        continue;
+      }
+      const fromB = await blockAt(rpc, first - 2 * 86_400, head);
+      const toB = await blockAt(rpc, first + 3_600, head);
+      if (fromB == null || toB == null) {
+        c.info(`${shortWallet(w)}:第一笔活动 ${isoMinute(first)} 附近的块号没读到`);
+        continue;
+      }
+      const t0 = Date.now();
+      const inbound = await transferLogs(rpc, { to: w }, fromB, toB, ENTITY_SCAN_CALLS);
+      let line = `${shortWallet(w)}(${addrKind(code)},第一笔活动 ${isoMinute(first)}):块 ${fromB}–${toB} 扫了 ${inbound.calls} 次、${Date.now() - t0} ms,转进来 ${inbound.logs.length} 笔${inbound.complete ? "" : `(没扫完:${inbound.error ?? "预算用完"})`}`;
+      const firstIn = inbound.logs[0];
+      if (firstIn) {
+        funded++;
+        const ends = await txEnds(rpc, firstIn.tx);
+        const fromCode =
+          firstIn.from === ZERO_ADDRESS ? null : await isContract(rpc, firstIn.from);
+        const senderCode = ends ? await isContract(rpc, ends.from) : null;
+        const senderNonce = ends ? await sentCount(rpc, ends.from) : null;
+        const steps = await receiptTransfers(rpc, firstIn.tx);
+        line += `;第一笔 ${firstIn.symbol} ${fmtUsd(firstIn.usd)},转账 from ${firstIn.from === ZERO_ADDRESS ? "0x0(铸出来的)" : `${firstIn.from}(${addrKind(fromCode)})`};交易发起人 ${ends ? `${ends.from}(${addrKind(senderCode)},发过 ${senderNonce ?? "?"} 笔)→ ${ends.to ?? "?"}` : "没读到"};这笔交易里的抵押币转账:${steps ? steps.map((s) => `${s.symbol} ${shortWallet(s.from)}→${shortWallet(s.to)} ${fmtUsd(s.usd)}`).join(" / ") || "没有" : "回执没读到"};前 5 笔转进来的 from:${inbound.logs
+          .slice(0, 5)
+          .map((l) => `${shortWallet(l.from)} ${l.symbol} ${fmtUsd(l.usd)}`)
+          .join(",")}`;
+      }
+      c.info(line);
+      const outFrom = await blockAt(rpc, c.nowSec - 3 * 86_400, head);
+      if (outFrom != null) {
+        const out = await transferLogs(rpc, { from: w }, outFrom, head.number, ENTITY_SCAN_CALLS);
+        const dests = new Map<string, { usd: number; n: number; tx: string }>();
+        for (const l of out.logs) {
+          const d = dests.get(l.to) ?? { usd: 0, n: 0, tx: l.tx };
+          d.usd += l.usd;
+          d.n++;
+          dests.set(l.to, d);
+        }
+        const top = [...dests.entries()].sort((a, b) => b[1].usd - a[1].usd).slice(0, 4);
+        const parts: string[] = [];
+        for (const [to, d] of top) {
+          const k = to === ZERO_ADDRESS ? "0x0(烧掉)" : addrKind(await isContract(rpc, to));
+          parts.push(`${to}(${k})${d.n} 笔 ${fmtUsd(d.usd)}`);
+        }
+        let outLine = `${shortWallet(w)} 最近 3 天转出 ${out.logs.length} 笔、去向 ${dests.size} 个,扫了 ${out.calls} 次${out.complete ? "" : `(没扫完:${out.error ?? "预算用完"})`}:${parts.join(";") || "没有"}`;
+        if (out.logs.length > 0) {
+          withOut++;
+          // 最大一笔转出所在交易的全部抵押币转账:提现在链上走了哪几步。
+          const big = [...out.logs].sort((a, b) => b.usd - a.usd)[0];
+          const steps = await receiptTransfers(rpc, big.tx);
+          const ends = await txEnds(rpc, big.tx);
+          outLine += `;最大一笔所在交易(发起人 ${ends ? `${shortWallet(ends.from)} → ${ends.to ? shortWallet(ends.to) : "?"}` : "没读到"}):${steps ? steps.map((s) => `${s.symbol} ${shortWallet(s.from)}→${shortWallet(s.to)} ${fmtUsd(s.usd)}`).join(" / ") || "没有" : "回执没读到"}`;
+        }
+        c.info(outLine);
+      }
+      c.info(`${shortWallet(w)} 一共 ${rpc.calls - before} 次请求`);
+    }
+    c.info(
+      `各节点认的 eth_getLogs 块数:${[...rpc.logRange].map(([h, n]) => `${h} ${n}`).join(",") || "一次都没成功"};一共 ${rpc.calls} 次请求`,
+    );
+    if (funded === 0) {
+      c.warn(
+        "entity_no_funding",
+        `${wallets.length} 个钱包都没在第一笔活动前 2 天到后 1 小时找到转进来的抵押币:入金来源读不出`,
+      );
+    }
+    if (withOut === 0) {
+      c.info(`${wallets.length} 个钱包最近 3 天都没有转出`);
+    }
+  },
+};
+
 // 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
 function rawSideOrder(levels: unknown): string {
   if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
@@ -3943,6 +4074,8 @@ export const PROBES: Probe[] = [
   snapshotShapeProbe,
   // 只在 CANARY_HOLDING_PASS=1 时跑(持仓奖励的 PR 上)。
   holdingShapeProbe,
+  // 只在 CANARY_ENTITY_PASS=1 时跑(疑似同一人的 PR 上)。
+  walletFundingProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
