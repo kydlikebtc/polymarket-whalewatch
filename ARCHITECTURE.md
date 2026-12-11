@@ -1618,7 +1618,7 @@ the immutable price paths of already-settled positions.
 ### F. Validation loop and statistics
 
 `alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts` ·
-`markoutCrosscheck.ts` · `signalHealth.ts`
+`markoutCrosscheck.ts` · `signalHealth.ts` · `freshLongshots.ts`
 
 The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 10-minute, 1h and 24h
 follow-through prices and the final settlement for each alert; because historical prices are immutable, results are
@@ -1653,6 +1653,16 @@ a kind drops, a reminder every 7 days while it stays down, and one when it recov
 (`/api/admin/signal-health`) shows the table with the red rows and a threshold card: the last 90 days of settled large
 alerts by fill size and by price band, suggesting a higher minimum or a price bound only when the lowest tiers or an
 edge band are significantly negative. It suggests; it never changes `alert_conditions`.
+
+`freshLongshots.ts` (2026-12-11, W21) is the "did someone know before the news" lookback. It takes the last 90 days
+of large and smart BUY alerts at 20 cents or less and splits them by wallet as of the fill: new or short-history (first
+activity in `wallet_age` under 7 days before the fill, or at most 5 markets in `wallet_stats.markets_traded`, which
+only grows), seasoned (age or market count read and neither), and unknown. For each group it counts bets, markets and
+wallets, the jump rate (the `alert_outcomes` 1-hour or 24-hour price at least 15 cents above the fill, only for fills
+at least a day old), the win rate among settled bets and its excess over the average fill price, both with
+market-clustered intervals and a 20-market floor, plus the new group's weekly counts and its largest bets that jumped
+or won. `/manage` 阈值重推 → 信号健康度 shows it (`/api/admin/fresh-longshots`, cached 10 minutes). It looks back
+only: no alert, push or public page names anyone in real time.
 
 `outcomeStats.ts` is the single source of truth for win/loss and for uncertainty. It carries an
 `OUTCOME_EPSILON = 0.005` dead zone, settles against the executed price rather than a fixed 0.5, and

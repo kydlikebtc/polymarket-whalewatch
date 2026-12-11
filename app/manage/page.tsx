@@ -21,6 +21,7 @@ import UpdownSection from "./UpdownSection";
 import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import MmLeadCard from "./MmLeadCard";
+import FreshLongshotCard from "./FreshLongshotCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
 import SignalHealthSection from "./SignalHealthSection";
@@ -564,7 +565,10 @@ export default function ManagePage() {
                 <MarkoutCrosscheckSection token={token} />
               )}
               {wfSub === "signal-health" && (
-                <SignalHealthSection token={token} />
+                <>
+                  <SignalHealthSection token={token} />
+                  <FreshLongshotCard token={token} />
+                </>
               )}
               {wfSub === "order-gates" && (
                 <OrderCalibrationSection token={token} group="gates" />
