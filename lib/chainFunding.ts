@@ -1,11 +1,10 @@
-// 钱包的链上资金进出（下一轮脑暴 W18「疑似同一人」，2026-12-11）。
+// 钱包的链上入金（下一轮脑暴 W18「疑似同一人」，2026-12-11）。
 //
-// 读 Polygon 公共节点（和 PUSD 余额同一组，lib/pusdBalance.ts）：
-//   - 入金：钱包第一笔活动前后，抵押币（PUSD、USDC.e、USDC）转进这个钱包的 Transfer 日志，第一笔是谁打的；
-//   - 提现：最近几天从这个钱包转出去的抵押币，转给了谁。
-// 公共节点的 eth_getLogs 一次能扫的块数有上限（各家不同，报错文字也不同），这里从大往小试，记住每个节点
-// 认的大小；每次调用都计数，调用方按预算停。云端开发容器连不上 Polygon，形状先在 PR 金丝雀上探
-// （lib/upstreamCanaryProbes.ts 的 chain-wallet-funding）。
+// 读 Polygon 节点（默认和 PUSD 余额同一组公共节点，lib/pusdBalance.ts）：钱包第一笔活动前后，抵押币
+// （PUSD、USDC.e、USDC）转进这个钱包的 Transfer 日志，第一笔是谁打的。
+// 节点的 eth_getLogs 一次能扫的块数有上限（各家不同，报错文字也不同），这里从大往小试，记住每个节点认的大小；
+// 每次调用都计数，调用方按预算停。云端开发容器连不上 Polygon，形状在 PR 金丝雀上探
+// （lib/upstreamCanaryProbes.ts 的 chain-wallet-funding，12-11 三轮的结论写在 lib/sameEntityChain.ts）。
 
 import { DEFAULT_RPCS } from "./pusdBalance";
 
@@ -213,6 +212,8 @@ export async function transferLogs(
 ): Promise<{
   logs: TransferLog[];
   complete: boolean;
+  /** 扫完了的最后一个块（一段都没扫完是 fromBlock − 1）。 */
+  through: number;
   error?: string;
   calls: number;
 }> {
@@ -231,6 +232,7 @@ export async function transferLogs(
       return {
         logs: sortLogs(out),
         complete: false,
+        through: at - 1,
         error: lastError,
         calls: rpc.calls - start,
       };
@@ -253,6 +255,7 @@ export async function transferLogs(
       return {
         logs: sortLogs(out),
         complete: false,
+        through: at - 1,
         error: r.error,
         calls: rpc.calls - start,
       };
@@ -261,6 +264,7 @@ export async function transferLogs(
       return {
         logs: sortLogs(out),
         complete: false,
+        through: at - 1,
         error: `${new URL(r.rpc).host}: 日志不是数组`,
         calls: rpc.calls - start,
       };
@@ -273,7 +277,12 @@ export async function transferLogs(
     }
     at = end + 1;
   }
-  return { logs: sortLogs(out), complete: true, calls: rpc.calls - start };
+  return {
+    logs: sortLogs(out),
+    complete: true,
+    through: toBlock,
+    calls: rpc.calls - start,
+  };
 }
 
 const sortLogs = (l: TransferLog[]): TransferLog[] =>

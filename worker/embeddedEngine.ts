@@ -135,6 +135,11 @@ import {
   mmInventoryNeedsWarn,
   runMmInventoryPass,
 } from "../lib/mmInventory";
+import {
+  ENTITY_CHAIN,
+  entityChainLogLine,
+  runEntityChainPass,
+} from "../lib/sameEntityChain";
 import { maybeRunWalletFollowPass } from "../lib/walletFollow";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
@@ -1795,6 +1800,44 @@ export function startAlertEngine(): void {
     setTimeout(mmInventoryLoop, untilNextMmPass());
   }
   setTimeout(mmInventoryLoop, untilNextMmPass(150_000));
+
+  // --- 疑似同一人的链上读数(下一轮脑暴 W18,2026-12-11) ---------------------------------
+  // 每 10 分钟一轮,按 Polygon 节点的调用预算(一轮最多 60 次、2 分钟)读一批候选钱包的第一笔入金是谁打
+  // 的,存进 wallet_chain、chain_addresses(lib/sameEntityChain.ts)。候选 = 同步出手够格的钱包对两边 +
+  // 近 7 天大额、聪明钱成交最多的 300 个。默认用公共节点,只读新钱包;设了 ENTITY_RPC_URLS 不限。
+  // 管理页「疑似同一人」卡片和(开关打开后)钱包页读它。
+  //
+  // 排在每个 10 分钟格的第 450 秒:做市商库存(第 390 秒)平时已经读完,跨平台价差(第 500 秒)用的是别的
+  // 上游。首轮等到启动 200 秒之后。**刻意不打心跳**:只是研究读数,读不到不影响别的。
+  // 日志:有错的轮次一行警告;读到东西的一天一行。
+  const ENTITY_OFFSET_MS = 450_000;
+  const untilNextEntityPass = (notBeforeMs = 0) => {
+    const step = ENTITY_CHAIN.stepSec * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < ENTITY_OFFSET_MS
+        ? ENTITY_OFFSET_MS - ms
+        : step - ms + ENTITY_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastEntityLogDay = "";
+  async function entityChainLoop() {
+    try {
+      const r = await runEntityChainPass(db);
+      const day = new Date(r.at * 1000).toISOString().slice(0, 10);
+      if (r.errors > 0) {
+        console.warn(entityChainLogLine(r));
+      } else if (r.funding > 0 && day !== lastEntityLogDay) {
+        lastEntityLogDay = day;
+        console.log(entityChainLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] same-entity chain pass failed", e);
+    }
+    setTimeout(entityChainLoop, untilNextEntityPass());
+  }
+  setTimeout(entityChainLoop, untilNextEntityPass(200_000));
 
   // --- 钱包「跟得上」评分(下一轮脑暴 W7,2026-12-11) ----------------------------------
   // 每 30 分钟问一次,离上一次满 6 小时才真算(lib/walletFollow.ts):近 90 天买入大额提醒晚 1、5、15

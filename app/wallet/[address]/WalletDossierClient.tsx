@@ -27,6 +27,7 @@ import {
 import { useLang } from "../../i18n";
 import { WalletTagChips } from "../../walletTagChips";
 import SelfTestBlock from "./SelfTestBlock";
+import EntityBlock from "./EntityBlock";
 import PnlBreakdownBlock from "./PnlBreakdownBlock";
 import { CategoryBar, HoldingsMap } from "./WalletCharts";
 import WalletCombosBlock from "./WalletCombosBlock";
@@ -901,6 +902,9 @@ export default function WalletPage() {
               </div>
             </nav>
           ) : null}
+
+          {/* 疑似同一人(W18):管理页开关打开、这个钱包在某一组里才画 */}
+          {address ? <EntityBlock address={address} /> : null}
 
           {/* 盈亏拆解:点了才取(两个上游请求),拆开上面那个「净盈亏」 */}
           {address ? <PnlBreakdownBlock address={address} /> : null}

@@ -8,6 +8,7 @@ import ExecStyleCard from "./ExecStyleCard";
 import PassiveBuildCard from "./PassiveBuildCard";
 import ProbeCard from "./ProbeCard";
 import WalletSyncCard from "./WalletSyncCard";
+import SameEntityCard from "./SameEntityCard";
 import HashCalibrationCard from "./HashCalibrationCard";
 import DiscoveryCompareCard from "./DiscoveryCompareCard";
 import GateBCard from "./GateBCard";
@@ -40,7 +41,7 @@ import StyleCompareCard from "./StyleCompareCard";
 // 下面是各张卡片的来历。合单推送打开之前，用现有数据校准
 // 合单的规则：第一张卡片是账本回放（lib/orders/replay.ts），第二张是成交间隔的七天实测
 // （OrderGapCard，S7），第三张是可跟性报告（OrderFollowCard，S8），第四张是拆单累计评估
-// （AccumEvalCard，S9），紧跟着是建仓层和拆单累计的对照（BuildCompareCard，S27）和执行方式分布（ExecStyleCard，S31）、被动建仓（PassiveBuildCard，S32）、试单雷达（ProbeCard，S33）、多钱包同步（WalletSyncCard，S34）、链上订单哈希校准（HashCalibrationCard，S35），第五张是全小单战绩（SmallOnlyRecordCard，S17），第六张是闸门 B
+// （AccumEvalCard，S9），紧跟着是建仓层和拆单累计的对照（BuildCompareCard，S27）和执行方式分布（ExecStyleCard，S31）、被动建仓（PassiveBuildCard，S32）、试单雷达（ProbeCard，S33）、多钱包同步（WalletSyncCard，S34）、疑似同一人（SameEntityCard，W18）、链上订单哈希校准（HashCalibrationCard，S35），第五张是全小单战绩（SmallOnlyRecordCard，S17），第六张是闸门 B
 // （GateBCard，S23），第七、八张是发现通道和风格标签按单笔、按合单的对照（DiscoveryCompareCard、
 // StyleCompareCard，S25）。这里只读，报告不改任何已发布的数字。
 
@@ -397,6 +398,7 @@ export default function OrderCalibrationSection({
           <PassiveBuildCard token={token} />
           <ProbeCard token={token} />
           <WalletSyncCard token={token} />
+          <SameEntityCard token={token} />
           <HashCalibrationCard token={token} />
           <DiscoveryCompareCard token={token} />
           <StyleCompareCard token={token} />

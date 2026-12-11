@@ -12,6 +12,7 @@ import { ORDER_COMPARE_KEEP_DAYS } from "./discovery";
 import { POSITION_BUILD_RULES } from "./passiveBuilds";
 import { SNAPSHOT_KEEP_DAYS } from "./positionSnapshot";
 import { MM_INV_KEEP_DAYS } from "./mmInventory";
+import { ENTITY_CHAIN } from "./sameEntityChain";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
@@ -185,6 +186,24 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "钱包页「持仓日历」读过的日子（上游某天收盘的仓，可以再读）",
     prunedBy: "持仓日历（读到新的一天时顺手清）",
+  },
+  {
+    table: "wallet_chain",
+    column: "read_at",
+    unit: "sec",
+    keepDays: ENTITY_CHAIN.chainKeepDays,
+    archive: false,
+    what: "疑似同一人：钱包第一笔入金是谁打的",
+    prunedBy: "疑似同一人（链上读数）",
+  },
+  {
+    table: "chain_addresses",
+    column: "read_at",
+    unit: "sec",
+    keepDays: ENTITY_CHAIN.addressKeepDays,
+    archive: false,
+    what: "疑似同一人：链上地址是不是合约、发过几笔交易",
+    prunedBy: "疑似同一人（链上读数）",
   },
   {
     table: "mm_inventory",

@@ -1157,6 +1157,16 @@ export function openDb(path = "data.sqlite") {
     -- 已识别做市商两边各持多少股。ts = 整点小时;top_json = 净持仓最大的几个做市商。存 90 天。
     CREATE TABLE IF NOT EXISTS mm_inventory (condition_id TEXT NOT NULL, ts INTEGER NOT NULL, read_at INTEGER NOT NULL, outcome0 TEXT, outcome1 TEXT, price0 REAL, price1 REAL, holders0 INTEGER NOT NULL, holders1 INTEGER NOT NULL, mm_wallets INTEGER NOT NULL, shares0 REAL NOT NULL, shares1 REAL NOT NULL, top_json TEXT, PRIMARY KEY (condition_id, ts));
     CREATE INDEX IF NOT EXISTS idx_mm_inventory_ts ON mm_inventory(ts);
+    -- 疑似同一人(下一轮脑暴 W18,lib/sameEntity.ts、lib/sameEntityChain.ts):从 Polygon 节点读的钱包入金。
+    -- - wallet_chain:一个钱包一行。第一笔活动前后转进来的第一笔抵押币是谁打的(funder;via = transfer 转账
+    --   本身 / receipt 同一笔交易里 / sender 交易发起人),funding_status = ok | nofunder | none | partial |
+    --   old(太老,公共节点读不到) | noage | error。按 read_at 留 365 天。
+    -- - chain_addresses:地址是不是合约、发过几笔交易(热钱包、中继发过成千上万笔)。按 read_at 留 30 天。
+    -- 只给管理页和(开关打开后)钱包页的「疑似同一人」读,不进告警、推送和战绩。
+    CREATE TABLE IF NOT EXISTS wallet_chain (wallet TEXT PRIMARY KEY, read_at INTEGER NOT NULL, first_ts INTEGER, funding_status TEXT NOT NULL, funder TEXT, via TEXT, fund_tx TEXT, fund_usd REAL, fund_symbol TEXT, error TEXT);
+    CREATE INDEX IF NOT EXISTS idx_wallet_chain_funder ON wallet_chain(funder);
+    CREATE INDEX IF NOT EXISTS idx_wallet_chain_read ON wallet_chain(read_at);
+    CREATE TABLE IF NOT EXISTS chain_addresses (address TEXT PRIMARY KEY, contract INTEGER, sent INTEGER, read_at INTEGER NOT NULL);
   `);
   // 结算说明上一次按 id 问 gamma 的时刻(W3 补查):试满三轮以后每 6 小时再问一次。老行是 NULL。
   try {
