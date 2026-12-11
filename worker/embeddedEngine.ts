@@ -145,6 +145,7 @@ import {
   maybeDailySelfCheck,
 } from "../lib/heartbeat";
 import { maybeUpstreamAlarm } from "../lib/upstreamAlarm";
+import { maybeRunSignalHealth } from "../lib/signalHealth";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
@@ -1451,6 +1452,31 @@ export function startAlertEngine(): void {
   }
   // 10 分钟首跑:计量每分钟落盘,启动后先攒一段,不拿刚启动那几分钟的零星失败判定。
   setTimeout(upstreamAlarmLoop, 600_000);
+
+  // --- 信号健康度(下一轮脑暴 W8,2026-12-11) ----------------------------------------
+  // 每 30 分钟问一次,离上一次满 6 小时才真判(lib/signalHealth.ts):各类告警近 30 天按成交价调整
+  // 的超额和 1 小时 markout,和前 90 天比;掉到基线以下给运维出口推一条,恢复了再推一条。只读本地
+  // 表,不调上游,不改任何门槛。不打心跳:它停了不该让 /api/health 503;读数在 /manage「阈值重推
+  // → 信号健康度」。
+  async function signalHealthLoop() {
+    try {
+      const r = await maybeRunSignalHealth(
+        db,
+        sendOps,
+        Math.floor(Date.now() / 1000),
+      );
+      if (r) {
+        console.log(
+          `[signal-health] ${r.below.length ? `below baseline: ${r.below.join(", ")}` : "all at or above baseline"} · sent ${r.sent} · ${r.ms} ms`,
+        );
+      }
+    } catch (e) {
+      console.error("[engine] signal health failed", e);
+    }
+    setTimeout(signalHealthLoop, 30 * 60_000);
+  }
+  // 15 分钟首跑:排在上游故障告警(10 分钟)之后。
+  setTimeout(signalHealthLoop, 900_000);
 
   // --- 行情快照(Coinglass 方向第一期,2026-11-10) ------------------------------
   // 每 5 分钟把 gamma 上按 24h 成交排前 1,000 的开着的市场读一遍(10 次请求),存进

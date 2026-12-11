@@ -33,6 +33,7 @@ describe("管理页导航", () => {
       "holdings-check",
       "settlement-check",
       "markout-check",
+      "signal-health",
       "order-gates",
       "order-effect",
       "order-research",

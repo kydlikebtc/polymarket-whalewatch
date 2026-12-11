@@ -72,6 +72,7 @@ export const WF_SUBS = [
   { id: "holdings-check", label: "持仓信号验证" },
   { id: "settlement-check", label: "结算口径核对" },
   { id: "markout-check", label: "markout 价格核对" },
+  { id: "signal-health", label: "信号健康度" },
   { id: "order-gates", label: "合单 · 闸门" },
   { id: "order-effect", label: "合单 · 推送效果" },
   { id: "order-research", label: "合单 · 研究读数" },

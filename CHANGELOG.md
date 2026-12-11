@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Signal health and threshold suggestions (信号健康度和阈值建议)
+
+Nothing told the operator when a kind of alert quietly stopped working. `lib/signalHealth.ts` grades each alert kind
+(large, smart, consensus, cohort) over the last 30 days with the push footer's price-adjusted record and the
+directional 1-hour markout, and compares it with the 90 days before. A kind turns red when it is at least 2 luck-SDs
+below the market's own pricing, or when its per-signal excess or its markout drops more than 2 standard errors below
+its baseline; fewer than 30 rows decide nothing. The engine judges every 6 hours and sends the ops route one message
+when a kind drops (a reminder every 7 days while it stays down) and one when it recovers. `/manage` gains 阈值重推 →
+信号健康度 (`/api/admin/signal-health`): the table, plus a threshold card that splits the last 90 days of settled large
+alerts by fill size and by price and suggests a higher minimum or a price bound only when the lowest tiers or an edge
+band are significantly negative. It suggests; no setting changes.
+
 ### 2026-12-11 — Followable wallets (钱包「跟得上」评分)
 
 A wallet with a great record is only worth following if a follower who sees its buy a few minutes later still makes
