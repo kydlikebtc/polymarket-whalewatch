@@ -1578,7 +1578,10 @@ missing mark is retried every 6 hours until 7 days after the fill, and the backf
 only within those 7 days. That is one extra request per qualifying alert, from whichever lookup gets there first (the
 backfill loop or `/api/alert-outcomes`, each at most 4 at a time; the backfill loop's reads go through the paced
 lane). A PR-only canary probe (`clob-prices-history-1m`, now `prices-history-1m` on v2) checked on 2026-12-03 that
-CLOB's one-minute history reached back at least 90 days; on v2 it measures how far the one-minute grid reaches.
+CLOB's one-minute history reached back at least 90 days; on v2 it measures how far the one-minute grid reaches. Since
+2026-12-11 the daily canary also checks the one hour 6.75 days back on the one- and ten-minute grids
+(`prices-history-1m-retention`, three requests with the market pick) and warns when it is no longer at one-minute
+grain, since both this retry window and `V2_PRICE_GRIDS` assume v2 keeps 7 days of it.
 
 `outcomeStats.ts` is the single source of truth for win/loss and for uncertainty. It carries an
 `OUTCOME_EPSILON = 0.005` dead zone, settles against the executed price rather than a fixed 0.5, and

@@ -6,6 +6,7 @@ import {
   COUNTERPARTY_PASS_ENV,
   KALSHI_PASS_ENV,
   MINUTE_PROBE_AGES_DAYS,
+  MINUTE_RETENTION_PROBE_DAYS,
   PRICE_1M_PASS_ENV,
   PROBES,
   REREAD_PASS_ENV,
@@ -1502,6 +1503,54 @@ describe("prices-history-1m(可跟性报告要的一分钟价格,只在 PR 上�
     expect(run.probes[0].findings.filter((f) => f.severity === "warn").map((f) => f.code)).toEqual([
       "minute_history_unavailable",
     ]);
+  });
+});
+
+describe("prices-history-1m-retention(每天验一分钟价格的保留期,W13)", () => {
+  const only = PROBES.filter((p) => p.id === "prices-history-1m-retention");
+  /** 假的 v2 价格历史:一分钟数据留 keepDays 天,更早按 10 分钟给;idle 时那一小时一点都没有。 */
+  const v2 = (keepDays: number, idle = false, asked: URLSearchParams[] = []) =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.host !== "data-api.polymarket.com" || url.pathname !== "/v2/prices-history") {
+        return fakeFetch(input, init);
+      }
+      asked.push(url.searchParams);
+      const start = Number(url.searchParams.get("start"));
+      const end = Number(url.searchParams.get("end"));
+      const bucket = Number(url.searchParams.get("bucket_seconds"));
+      const step = bucket === 60 && NOW - end <= keepDays * 86_400 ? 60 : 600;
+      const rows: { timestamp: number; price: number; resolution_seconds: number }[] = [];
+      if (!idle) for (let t = start; t <= end; t += step) rows.push({ timestamp: t, price: 0.5, resolution_seconds: step });
+      return json({ data: rows, pagination: { has_more: false, limit: 10_000, next_cursor: null } });
+    }) as typeof fetch;
+
+  it("每天都跑:按 1 分钟、10 分钟网格各问一次 6.75 天前那一小时,还是一分钟粒度就过", async () => {
+    expect(only).toHaveLength(1);
+    expect(only[0].optIn).toBeUndefined();
+    const asked: URLSearchParams[] = [];
+    const run = await runCanary({ fetch: v2(7, false, asked), probes: only, gapMs: 0, env: {} });
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([["prices-history-1m-retention", "pass"]]);
+    expect(asked.map((q) => q.get("bucket_seconds"))).toEqual(["60", "600"]);
+    const end = Number(asked[0].get("end"));
+    expect(Math.abs(end - (NOW - MINUTE_RETENTION_PROBE_DAYS * 86_400))).toBeLessThanOrEqual(5);
+    expect(Number(asked[0].get("start"))).toBe(end - 3_600);
+    const info = run.probes[0].findings.filter((f) => f.severity === "info").map((f) => f.message);
+    expect(info[0]).toMatch(/6\.75 天前.*一分钟档 61 个点,间隔中位数 60 秒;十分钟档 7 个点 → 一分钟粒度$/);
+  });
+
+  it("6.75 天前已经比一分钟粗:提醒保留期短了", async () => {
+    const run = await runCanary({ fetch: v2(5), probes: only, gapMs: 0, env: {} });
+    expect(run.probes[0].status).toBe("warn");
+    expect(run.probes[0].findings.filter((f) => f.severity === "warn").map((f) => f.code)).toEqual([
+      "minute_retention_short",
+    ]);
+  });
+
+  it("那一小时两档都没点(市场那时没成交):不算,不提醒", async () => {
+    const run = await runCanary({ fetch: v2(7, true), probes: only, gapMs: 0, env: {} });
+    expect(run.probes[0].status).toBe("pass");
+    expect(run.probes[0].findings.some((f) => /那时没成交,不算$/.test(f.message))).toBe(true);
   });
 });
 
