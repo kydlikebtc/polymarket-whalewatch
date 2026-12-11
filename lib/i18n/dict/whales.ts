@@ -266,4 +266,17 @@ export const DICT_WHALES: Record<string, string> = {
     "No clock hours in this window were split by order.",
   "右上角可以换成按合单：同一钱包、同一结果、同一方向、相邻间隔不超过合单引擎配置（默认 120 秒，一张最长 10 分钟）的几笔并成一张，按合计分档、数张数。合单只由单笔 $2,000 以上的成交拼成，整张记在第一笔所在的小时，后面几笔落在下一个小时也一样，所以同一个小时两个口径的合计不一定相等。本站从上线这个功能前后才开始按合单分，更早的小时只有按单笔的读数。鲸鱼时段热力不分口径。":
     "Switch to By order at the top right: fills from the same wallet on the same outcome and side, no further apart than the order engine's setting (120 s by default, 10 minutes at most per order), are merged into one order, and the tiers sort and count orders by their totals. Orders are built only from fills of $2,000 or more, and a whole order counts in the hour of its first fill even when later fills land in the next hour, so the two bases can total differently for the same hour. This site started splitting by order around when this feature shipped; earlier hours only have per-fill figures. The whale hours grid has no order basis.",
+  "这段时间一笔都没成交（Polymarket 榜上的成交是 0）：盈利来自赎回早先的仓位或者转入，不是这段时间押对了。默认排在最后。":
+    "Traded nothing this period (Polymarket's board shows a volume of 0): the profit comes from redeeming earlier positions or from transfers in, not from calls made this period. Listed last by default.",
+  "未交易（赎回或转入）": "No trades (redeemed or transferred)",
+  "这段时间没有成交的行默认排在最后；按下就和别的行一起按名次排。":
+    "Rows that traded nothing this period are listed last by default; press to rank them with the rest.",
+  未交易的按名次排: "Rank no-trade rows too",
+  "其中 {n} 行这段时间没有成交": "{n} of them traded nothing this period",
+  "标「未交易（赎回或转入）」的 {n} 行这段时间一笔都没成交，盈利来自赎回早先的仓位或者转入；现在和别的行一起按名次排。":
+    "The {n} rows marked “No trades (redeemed or transferred)” made no trades this period: their profit comes from redeeming earlier positions or from transfers in. They are ranked with the rest.",
+  "标「未交易（赎回或转入）」的 {n} 行这段时间一笔都没成交，盈利来自赎回早先的仓位或者转入，排在最后；工具条上「未交易的按名次排」切回官方顺序。":
+    "The {n} rows marked “No trades (redeemed or transferred)” made no trades this period: their profit comes from redeeming earlier positions or from transfers in, so they are listed last. “Rank no-trade rows too” in the toolbar restores the official order.",
+  "官方榜上成交是 0 的行标「未交易（赎回或转入）」，默认排在最后：这段时间没有买卖，盈利来自赎回早先的仓位或者转入。":
+    "Official-board rows with a volume of 0 are marked “No trades (redeemed or transferred)” and listed last by default: they made no trades this period, and the profit comes from redeeming earlier positions or from transfers in.",
 };

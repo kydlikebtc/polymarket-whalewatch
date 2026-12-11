@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — No-trade rows on the official boards (官方榜未交易行)
+
+Since 12-10 the top of Polymarket's week profit board is mostly wallets that traded nothing that week (13 of the top
+20 have volume 0; the first shows $7,035,000 from positions bought in 2021–23 at an average price of 0): the profit is
+redemptions or transfers in, not calls made that week. `/whales` listed them first, so they read as the week's biggest
+whales. On the day, week, month and all-time boards a row whose volume is 0 (not unknown) is now tagged 「未交易（赎回或
+转入）」 and listed after the rows that traded, whatever the sort; within each group the chosen sort still applies.
+「未交易的按名次排」 in the toolbar (shown only when the board has such rows; `idle=rank` in the address) restores the
+official order. The board's first figure says how many rows traded nothing, and a footer line explains the tag. The
+shared table gets a `sinkRow` option for this. Pool seeding already skipped these rows; the stored board, the API and
+the scatter are unchanged.
+
 ### 2026-12-11 — Upstream 4xx alarm (上游故障告警)
 
 The engine now notices on its own when Polymarket changes or retires a route it calls. The 12-11 price-history

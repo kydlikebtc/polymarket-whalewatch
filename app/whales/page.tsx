@@ -52,6 +52,7 @@ import {
   filterPool,
   FLAT_USD,
   isBoardView,
+  isIdleBoardRow,
   parseWhalesQuery,
   poolCategoryOptions,
   poolKpis,
@@ -393,6 +394,10 @@ export default function WhalesPage() {
   const noExposureTip = t(
     "持仓快照里没有这个钱包：做市商不拍，刚进池子的钱包要等下一拍。",
   );
+  // 官方榜上这段时间没有成交的行(W1):盈利来自赎回旧仓或转入,不是这段时间押对了。
+  const idleTip = t(
+    "这段时间一笔都没成交（Polymarket 榜上的成交是 0）：盈利来自赎回早先的仓位或者转入，不是这段时间押对了。默认排在最后。",
+  );
 
   const poolColumns = useMemo<DataColumn<PoolWhaleRow>[]>(
     () => [
@@ -654,12 +659,24 @@ export default function WhalesPage() {
             address={r.address}
             name={r.name}
             sub={
-              r.isMarketMaker ? (
-                <span
-                  title={t("交易过 1,000 个以上的市场：做市，不是方向判断。")}
-                >
-                  <Tag variant="warn">{t("做市")}</Tag>
-                </span>
+              r.isMarketMaker || isIdleBoardRow(r) ? (
+                <>
+                  {r.isMarketMaker ? (
+                    <span
+                      title={t(
+                        "交易过 1,000 个以上的市场：做市，不是方向判断。",
+                      )}
+                    >
+                      <Tag variant="warn">{t("做市")}</Tag>
+                    </span>
+                  ) : null}
+                  {r.isMarketMaker && isIdleBoardRow(r) ? " " : null}
+                  {isIdleBoardRow(r) ? (
+                    <span title={idleTip}>
+                      <Tag>{t("未交易（赎回或转入）")}</Tag>
+                    </span>
+                  ) : null}
+                </>
               ) : null
             }
           />
@@ -754,7 +771,7 @@ export default function WhalesPage() {
           catCell(r.mainCat, null, r.exposure != null && r.exposure > 0),
       },
     ],
-    // exposureCell / catCell 只读 t。
+    // exposureCell / catCell 只读 t;idleTip 只随 t 变。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [t, period, noExposureTip],
   );
@@ -914,6 +931,11 @@ export default function WhalesPage() {
                 <li>
                   {t(
                     "官方榜：Polymarket 自己的日、周、月、总盈利榜前 100 名，本站每 10 分钟读一次。",
+                  )}
+                </li>
+                <li>
+                  {t(
+                    "官方榜上成交是 0 的行标「未交易（赎回或转入）」，默认排在最后：这段时间没有买卖，盈利来自赎回早先的仓位或者转入。",
                   )}
                 </li>
                 <li>
@@ -1095,6 +1117,13 @@ export default function WhalesPage() {
                     <div className="kpi-sub">
                       {t("Polymarket 这张榜的前 100 名")}
                     </div>
+                    {bk.idle > 0 ? (
+                      <div className="kpi-sub" title={idleTip}>
+                        {t("其中 {n} 行这段时间没有成交", {
+                          n: count(bk.idle),
+                        })}
+                      </div>
+                    ) : null}
                   </StatCard>
                   <StatCard label={t("在本站池子里")}>
                     <div className="kpi-value">{boardCount(bk.inPool)}</div>
@@ -1124,12 +1153,32 @@ export default function WhalesPage() {
                   rowKey={(r) => r.address}
                   sort={sort}
                   onSort={(s) => patch({ sort: s })}
+                  sinkRow={query.idleInRank ? undefined : isIdleBoardRow}
                   empty={boardEmpty}
                   cap={100}
                   capNarrow={30}
                   toolbar={
                     <>
                       {searchBox}
+                      {bk.idle > 0 ? (
+                        <button
+                          type="button"
+                          className={
+                            query.idleInRank
+                              ? "ds-btn ds-btn--sm ds-btn--active"
+                              : "ds-btn ds-btn--sm"
+                          }
+                          aria-pressed={query.idleInRank}
+                          title={t(
+                            "这段时间没有成交的行默认排在最后；按下就和别的行一起按名次排。",
+                          )}
+                          onClick={() =>
+                            patch({ idleInRank: !query.idleInRank })
+                          }
+                        >
+                          {t("未交易的按名次排")}
+                        </button>
+                      ) : null}
                       {filter.cat != null ? (
                         <span className="ds-hint">
                           {t("官方榜不分品类，品类筛选只管池内钱包。")}
@@ -1140,6 +1189,19 @@ export default function WhalesPage() {
                   footer={
                     <div className="note-strip">
                       <div>{pnlCaveat}</div>
+                      {bk.idle > 0 ? (
+                        <div>
+                          {query.idleInRank
+                            ? t(
+                                "标「未交易（赎回或转入）」的 {n} 行这段时间一笔都没成交，盈利来自赎回早先的仓位或者转入；现在和别的行一起按名次排。",
+                                { n: count(bk.idle) },
+                              )
+                            : t(
+                                "标「未交易（赎回或转入）」的 {n} 行这段时间一笔都没成交，盈利来自赎回早先的仓位或者转入，排在最后；工具条上「未交易的按名次排」切回官方顺序。",
+                                { n: count(bk.idle) },
+                              )}
+                        </div>
+                      ) : null}
                       {boardTable?.readAt != null ? (
                         <div>
                           {t("这张榜 {time}（{ago}）读到，每 10 分钟读一轮。", {

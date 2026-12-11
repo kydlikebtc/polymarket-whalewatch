@@ -41,6 +41,21 @@ export function sortRows<R>(
   return keyed.map((k) => k.row);
 }
 
+/**
+ * 沉底:sink 为真的行放到其余行后面,两组各自保持传进来的顺序(先排序,再沉底)。不给
+ * sink 原样返回。/whales 官方榜用它把这段时间没有成交的行(赎回或转入的账面盈利)放到最后。
+ */
+export function sinkRows<R>(
+  rows: readonly R[],
+  sink?: ((row: R) => boolean) | null,
+): R[] {
+  if (!sink) return [...rows];
+  const top: R[] = [];
+  const bottom: R[] = [];
+  for (const r of rows) (sink(r) ? bottom : top).push(r);
+  return top.concat(bottom);
+}
+
 /** 点表头:换一列时用那一列的默认方向,同一列再点就反过来。 */
 export function nextSort(
   current: SortState,
