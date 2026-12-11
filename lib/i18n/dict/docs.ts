@@ -1256,4 +1256,7 @@ export const DICT_DOCS: Record<string, string> = {
     "To share, send the page's address; chat apps and X show the week's scorecard image with it.",
   "一周按 UTC 算，周一 01:00 冻结，之后不再改。纸面模拟，不是投资建议。":
     "Weeks are in UTC and frozen on Monday at 01:00, never changed afterwards. Paper simulation, not financial advice.",
+  // 钱包对比(W16,/wallet/compare)
+  "点「对比」打开 /wallet/compare，把这个钱包带过去，再补一两个地址：三个钱包以内并排看现在的持仓哪里重叠（同边、反向还是对冲）、近 30 天三层战绩，和近 90 天在都买过的市场里谁先大额买进、领先多久。":
+    "Press Compare to open /wallet/compare with this wallet and add one or two more addresses: up to three wallets side by side, showing where their current positions overlap (same side, opposite or hedged), their 30-day record at three levels, and, in markets they all bought, who bought big first over 90 days and by how long.",
 };

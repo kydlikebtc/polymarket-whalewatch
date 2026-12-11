@@ -507,7 +507,7 @@ they are a sample, not a census.
 
 `consensus.ts` · `disagreement.ts` · `marketSignals.ts` · `netPosition.ts` · `accumulate.ts` · `accumAlerts.ts` ·
 `marketBrief.ts` · `marketCard.ts` · `marketHolders.ts` · `marketReplay.ts` · `replayOverlay.ts` ·
-`marketCombos.ts` · `smartPositions.ts` · `positionsBoard.ts` · `walletTimeline.ts` ·
+`marketCombos.ts` · `smartPositions.ts` · `positionsBoard.ts` · `walletTimeline.ts` · `walletCompare.ts` ·
 `holdingsRules.ts` · `holdingsSettlement.ts` · `settlementAlign.ts` · `comboFills.ts` · `comboRules.ts` ·
 `comboRecord.ts` · `walletCombos.ts` · `oiSnapshot.ts` · `oiRules.ts` · `oiTrend.ts` · `oiHistory.ts` · `cycleMetrics.ts` ·
 `seriesSchema.ts` · `marketSnapshot.ts` · `seriesRollup.ts` · `seriesGlobal.ts` · `seriesOi.ts` ·
@@ -608,6 +608,16 @@ exit only once it is confirmed. It is display only, like the board.
 60 moves of the last 30 days, grouped by snapshot), with the wallet's `smart_positions_wallets` row for when its
 book was last read and whether that read was whole. A wallet with neither gets no block; one that has left the
 pool keeps its moves until they age out. No upstream calls.
+`walletCompare.ts` (2026-12-11, W16) backs `/wallet/compare?w=<2–3 addresses>` (`/api/wallet-compare`, a page endpoint
+outside the contract; the dossier's 「对比」 button opens it with that wallet filled in). It lines up the wallets' live
+positions by market (same `fetchCurrentHoldings` read as the dossier, 60-second cache) and lists markets at least two
+of them hold, as same side, opposite, or hedged when one wallet holds both outcomes; puts their 30-day three-level
+records side by side (`loadWalletRecordLayers`); and, from the wallets' large and smart BUY alerts of the last 90 days
+(LIKE probe on the payload above `idx_alerts_created_at`, then an exact `proxyWallet` check), takes each wallet's
+earliest buy per market and says who bought first and by how long, with buys in the same second counted as
+together. It is "who bought big first": fills under the alert floors are not seen. The endpoint shares the dossier's
+`wallet-profile` budget at one dossier per wallet; when that is spent it reads no upstream and returns positions as
+null and the stats from cache.
 `orders/walletOrders.ts` (2026-12-04, P18 of the split-order plan) reads the order engine's tables by wallet for the
 dossier's entries block: the wallet's `order_chains` whose root fired in the last 90 days (the wallet prefix of
 `idx_order_chains_key`), newest first, at most 100, each with its orders (`idx_orders_root`), its `add` events (how many,
