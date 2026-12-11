@@ -196,6 +196,18 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
     note: "12-11 金丝雀读总量超时过一次,本站会退到下一个",
   },
+  {
+    route: "polygon.drpc.org/",
+    usedBy: "金丝雀探针:老块的 eth_getLogs 再试一个节点(疑似同一人,只在 PR 上)",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "polygon.blockscout.com/api",
+    usedBy: "金丝雀探针:钱包按时间正序的头几笔代币转账(疑似同一人,只在 PR 上)",
+    state: "current",
+    migration: "n/a",
+  },
 
   // ---- 官方文档(金丝雀读变更日志) ----
   {
