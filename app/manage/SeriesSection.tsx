@@ -10,6 +10,7 @@ import {
   agoText,
   boardsLine,
   clarifyLine,
+  mmLine,
   flowLine,
   gateView,
   kalshiLine,
@@ -224,6 +225,17 @@ function Snapshot({ status }: { status: SeriesStatus }) {
           这个标签是不是一直在出错。这段时间贴的说明下一轮读到时补上，个人规则照推。
         </div>
       )}
+      {status.mmStale && status.mmRun?.lastOkAt != null && (
+        <div
+          className="ds-callout ds-callout--warn"
+          style={{ marginBottom: "var(--s-3)" }}
+        >
+          做市商库存超过 2 小时没有存下一行（平时每小时读一次），上一次是{" "}
+          {utcStamp(status.mmRun.lastOkAt)} UTC。看一下引擎日志里的
+          [mmInventory] 行，或者上面「上游调用」里 mmInventory
+          这个标签是不是一直在出错。市场卡的「做市商库存」超过 3 小时就不显示。
+        </div>
+      )}
       {status.kalshiStale && status.kalshiRun?.lastOkAt != null && (
         <div
           className="ds-callout ds-callout--warn"
@@ -359,6 +371,9 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {clarifyLine(status.clarifyRun, status.nowSec)}
+      </p>
+      <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
+        {mmLine(status.mmRun, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {kalshiLine(status.kalshiRun, status.nowSec)}

@@ -1153,6 +1153,10 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_condition ON market_clarifications(condition_id);
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_visible ON market_clarifications(visible_at);
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_seen ON market_clarifications(first_seen_at);
+    -- 做市商库存偏斜(下一轮脑暴 W19,lib/mmInventory.ts):成交前 50 名的市场每小时一行,前 100 名持有人里
+    -- 已识别做市商两边各持多少股。ts = 整点小时;top_json = 净持仓最大的几个做市商。存 90 天。
+    CREATE TABLE IF NOT EXISTS mm_inventory (condition_id TEXT NOT NULL, ts INTEGER NOT NULL, read_at INTEGER NOT NULL, outcome0 TEXT, outcome1 TEXT, price0 REAL, price1 REAL, holders0 INTEGER NOT NULL, holders1 INTEGER NOT NULL, mm_wallets INTEGER NOT NULL, shares0 REAL NOT NULL, shares1 REAL NOT NULL, top_json TEXT, PRIMARY KEY (condition_id, ts));
+    CREATE INDEX IF NOT EXISTS idx_mm_inventory_ts ON mm_inventory(ts);
   `);
   // 结算说明上一次按 id 问 gamma 的时刻(W3 补查):试满三轮以后每 6 小时再问一次。老行是 NULL。
   try {

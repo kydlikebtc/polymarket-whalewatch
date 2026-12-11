@@ -11,6 +11,7 @@ import { deriveBackupDir, listSnapshots } from "./dbBackup";
 import { ORDER_COMPARE_KEEP_DAYS } from "./discovery";
 import { POSITION_BUILD_RULES } from "./passiveBuilds";
 import { SNAPSHOT_KEEP_DAYS } from "./positionSnapshot";
+import { MM_INV_KEEP_DAYS } from "./mmInventory";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
@@ -184,6 +185,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "钱包页「持仓日历」读过的日子（上游某天收盘的仓，可以再读）",
     prunedBy: "持仓日历（读到新的一天时顺手清）",
+  },
+  {
+    table: "mm_inventory",
+    column: "ts",
+    unit: "sec",
+    keepDays: MM_INV_KEEP_DAYS,
+    archive: false,
+    what: "成交前 50 名市场每小时的做市商库存（市场卡和回看卡读它）",
+    prunedBy: "做市商库存",
   },
   {
     table: "accum_alerts",

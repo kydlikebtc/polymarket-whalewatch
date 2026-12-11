@@ -532,7 +532,7 @@ they are a sample, not a census.
 `officialBoards.ts` · `whalesBoard.ts` · `whaleFlowRules.ts` · `whaleFlow.ts` · `oiBoard.ts` · `flowRules.ts` ·
 `flowBoard.ts` · `wipeoutRules.ts` · `wipeoutBoard.ts` · `volumeHistoryRules.ts` · `volumeHistory.ts` ·
 `dataApiRules.ts` · `dataApi.ts` · `dataRoute.ts` · `kalshi.ts` · `kalshiPairing.ts` · `kalshiSweep.ts` ·
-`compareRules.ts` · `compareBoard.ts`
+`compareRules.ts` · `compareBoard.ts` · `mmInventory.ts`
 
 One deep trade window feeds three detectors. Consensus is _N_ whitelisted wallets net-buying the same
 outcome; disagreement is smart money on both sides, quality-weighted by pool score;
@@ -549,6 +549,19 @@ value ÷ shares across the list), which the internal route returns and the contr
 card draws that list as a cost distribution (step G8, 2026-11-11): `app/market/[conditionId]/costDistribution.ts`
 buckets each side's shares by average entry (0.1¢ to 2¢ wide, at most 50 buckets), splits them at the price into
 above and under water, and answers "what if the price got to this bucket" in the browser, with no new request.
+`mmInventory.ts` (2026-12-11, W19) reads the same holder list once an hour for the 50 largest markets by 24-hour
+volume (fresh in `market_latest`, not short-window; 25 a pass every ten minutes, two in flight, a market at most
+twice an hour, a pass gives up after four failures) and stores one `mm_inventory` row per market and hour: how
+many shares the recognised market makers among the top 100 on each side hold, where a market maker is a wallet
+whose `wallet_stats.markets_traded` reached `MARKET_MAKER_MIN_MARKETS` (1,000), so wallets this site never
+profiled are not counted and the figure is a lower bound. A market with none still gets a row. Net is outcome-0
+shares minus outcome-1 shares (a Yes and a No together are $1), valued at the long side's price; under $1,000 it
+reads as flat. The market card shows the latest reading of the last three hours against the hour a day earlier
+(`/api/market/[conditionId]/mm-skew`, a page endpoint); `/manage → 阈值重推 → 持仓信号验证` looks back 30 days
+(`/api/admin/mm-lead`): per market and UTC day the first hour with at least $5,000 net and a price between 3¢ and
+97¢, and whether the price 24 hours later moved toward the market makers' side, against it, or stayed within
+0.5¢, with a market-clustered interval. The loop reports on the series card, keeps rows 90 days and never
+heartbeats. Display and research only.
 `marketReplay.ts` builds the market card's click-to-load replay (`/api/market/[conditionId]/replay`). The
 default view is the last seven days from `priceHistoryV2.ts` with every large fill on the market as a ring
 (`fetchMarketWindow` at the site's large-trade floor, taker side) under this site's alert dots; the other

@@ -368,3 +368,30 @@ export function upstreamLine(u: SeriesStatus["upstream"]): string {
     `被限流 ${count(sum((x) => x.rateLimited))} 次，出错 ${count(sum((x) => x.errors))} 次。`
   );
 }
+
+/** 做市商库存那条循环(W19,市场卡的「做市商库存」和回看卡)最近一轮读到了什么。 */
+export function mmLine(r: SeriesStatus["mmRun"], nowSec: number): string {
+  const head = "做市商库存（成交前 50 名市场的持有人，每小时一次）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后十来分钟内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const read =
+    r.due === 0
+      ? `这一小时 ${count(r.scope)} 个市场都读过了`
+      : `这一小时还有 ${count(r.due)} 个没读，这一轮问了 ${count(r.asked)} 个，存下 ${count(r.stored)} 个` +
+        (r.stored > 0 ? `（有已识别做市商的 ${count(r.withMm)} 个）` : "");
+  const failed =
+    r.failed > 0
+      ? `；失败 ${count(r.failed)} 次${r.aborted ? "，收手了" : ""}${r.error ? `（${r.error}）` : ""}`
+      : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没存下过。"
+      : r.lastOkAt !== r.startedAt
+        ? `上一次存下是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${read}${failed}。${ok}`;
+}

@@ -4,6 +4,12 @@ import {
   readClarifyRun,
   type ClarifyRun,
 } from "./clarifications";
+import {
+  MM_INV_LABEL,
+  MM_INV_STALE_AFTER_SEC,
+  readMmInventoryRun,
+  type MmInventoryRun,
+} from "./mmInventory";
 import type { DB } from "./db";
 import { FLOW_SETTLE_SEC } from "./flowBuckets";
 import {
@@ -223,6 +229,10 @@ export interface SeriesStatus {
   clarifyRun: ClarifyRun | null;
   /** 读到过,但超过 40 分钟没有再读到一页。 */
   clarifyStale: boolean;
+  /** 做市商库存那条循环(W19)的最近一轮;null = 还没跑过。 */
+  mmRun: MmInventoryRun | null;
+  /** 读到过,但超过 2 小时没有再存下一行。 */
+  mmStale: boolean;
   /** 跨平台价差那条循环(Kalshi)的最近一轮;null = 还没跑过。 */
   kalshiRun: KalshiRun | null;
   /** 读到过报价,但超过 40 分钟没有再读到。 */
@@ -349,6 +359,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     ...YIELD_LABELS,
     BOARDS_LABEL,
     CLARIFY_LABEL,
+    MM_INV_LABEL,
     ...KALSHI_LABELS,
   ];
   const upstream = db
@@ -367,6 +378,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
   const yieldRun = readYieldRun(db);
   const boardsRun = readBoardsRun(db);
   const clarifyRun = readClarifyRun(db);
+  const mmRun = readMmInventoryRun(db);
   const kalshiRun = readKalshiRun(db);
   const recentSweeps = (
     db
@@ -436,6 +448,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     clarifyStale:
       clarifyRun?.lastOkAt != null &&
       nowSec - clarifyRun.lastOkAt > CLARIFY_STALE_AFTER_SEC,
+    mmRun,
+    mmStale:
+      mmRun?.lastOkAt != null &&
+      nowSec - mmRun.lastOkAt > MM_INV_STALE_AFTER_SEC,
     kalshiRun,
     kalshiStale:
       kalshiRun?.lastOkAt != null &&
