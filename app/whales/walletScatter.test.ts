@@ -37,6 +37,7 @@ const pool = (n: number, over: Partial<PoolWhaleRow> = {}): PoolWhaleRow => ({
   mainCatShare: 0.7,
   tags: [],
   ranks: {},
+  follow: null,
   ...over,
 });
 

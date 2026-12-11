@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Followable wallets (钱包「跟得上」评分)
+
+A wallet with a great record is only worth following if a follower who sees its buy a few minutes later still makes
+money. `lib/walletFollow.ts` answers that per wallet from readings the site already keeps: its large and smart buy
+alerts of the last 90 days that have settled, bought at the prices recorded 1, 5 and 15 minutes after the fill (P6),
+and, once order pushes are on, at the best ask read when the push went out (P24). Each is charged the market's taker
+fee (rows in markets that charge at an unknown rate are left out and counted). The verdict is 跟得上 (the follower's
+average return after fees is positive), 跟不上 (the wallet made money, the follower did not), 本身不赚 or 样本不够 (under
+10 alerts or 5 markets). The engine rebuilds `wallet_follow_scores` every 6 hours. `/whales` gains a 「跟得上」 column,
+the wallet page a 「跟得上吗」 block with each delay (`/api/wallet/{address}/follow`, site only), and personal rules a
+「只推跟得上的钱包」 option for large trades, off by default and read as off for existing rules. Display only: the
+score, signals, channel pushes and the record do not change.
+
 ### 2026-12-11 — Clarifications reach markets the id lookup misses (结算说明对市场补查)
 
 The live canary on 12-11 found that the newest clarifications name gamma market ids that `/markets` does not return

@@ -41,6 +41,14 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { tagLabel, WalletTagChips } from "../walletTagChips";
+import {
+  followSortValue,
+  followSub,
+  retText,
+  verdictLabel,
+  verdictTag,
+  verdictTip,
+} from "../walletFollowView";
 import { FlowPanels } from "./FlowPanels";
 import { WalletScatter } from "./WalletScatter";
 import {
@@ -540,6 +548,51 @@ export default function WhalesPage() {
           ),
       },
       {
+        key: "follow",
+        label: t("跟得上"),
+        minWidth: 170,
+        tip: t(
+          "看到它的大额买入晚几分钟再跟进去、扣掉吃单手续费，近 90 天平均每 1 美元赚多少（已结算的买入提醒）。合单推送打开、推送那一刻的读数够了以后按推送那一刻，之前按晚 5 分钟。跟不上 = 它自己赚、跟进去就不赚了；本身不赚 = 它自己也不赚。不到 10 条或不到 5 个市场不下结论。只是参考，不改评分。",
+        ),
+        align: "right",
+        sortValue: (r) => followSortValue(r.follow),
+        csv: [
+          {
+            label: t("跟得上"),
+            value: (r) => (r.follow ? verdictLabel(r.follow.verdict, t) : null),
+          },
+          {
+            label: t("跟单扣费后每 1 美元回报"),
+            value: (r) => r.follow?.followRet ?? null,
+          },
+          { label: t("跟单样本条数"), value: (r) => r.follow?.n ?? null },
+        ],
+        render: (r) => {
+          const f = r.follow;
+          if (!f) return <Dash />;
+          const tag = verdictTag(f.verdict);
+          return (
+            <span className="cell-stack" title={verdictTip(f.verdict, t)}>
+              <span>
+                {tag ? (
+                  <Tag variant={tag}>{verdictLabel(f.verdict, t)}</Tag>
+                ) : (
+                  <span className="faint">{verdictLabel(f.verdict, t)}</span>
+                )}{" "}
+                {f.verdict === "thin" ? null : (
+                  <Toned
+                    value={f.followRet}
+                    dead={0}
+                    text={retText(f.followRet)}
+                  />
+                )}
+              </span>
+              <span className="cell-sub">{followSub(f, t)}</span>
+            </span>
+          );
+        },
+      },
+      {
         key: "roi",
         label: "ROI",
         tip: t("已结算市场上的盈亏除以投入的成本。"),
@@ -862,6 +915,30 @@ export default function WhalesPage() {
       </div>
     );
   })();
+  // 「跟得上」那一列(W7)算于什么时候:每 6 小时重算,13 小时没算标琥珀。
+  const followLine = (() => {
+    if (!board) return null;
+    if (board.followAt == null) {
+      return (
+        <div>
+          {t(
+            "「跟得上」还没算过：引擎启动几分钟后第一次算，之后每 6 小时一次。",
+          )}
+        </div>
+      );
+    }
+    const line = t("「跟得上」算于 {time}（{ago}），每 6 小时一次。", {
+      time: dateTime(board.followAt),
+      ago: agoText(board.followAt, nowSec, t),
+    });
+    return board.followStale ? (
+      <div>
+        <Tag variant="warn">{t("没按时重算")}</Tag> {line}
+      </div>
+    ) : (
+      <div>{line}</div>
+    );
+  })();
 
   const pnlCaveat =
     period === "all"
@@ -1103,7 +1180,12 @@ export default function WhalesPage() {
                   cap={100}
                   capNarrow={30}
                   toolbar={searchBox}
-                  footer={<div className="note-strip">{holdingsLine}</div>}
+                  footer={
+                    <div className="note-strip">
+                      {holdingsLine}
+                      {followLine}
+                    </div>
+                  }
                 />
               </>
             ) : (

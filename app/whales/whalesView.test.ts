@@ -44,6 +44,7 @@ const pool = (n: number, over: Partial<PoolWhaleRow> = {}): PoolWhaleRow => ({
   mainCatShare: null,
   tags: [],
   ranks: {},
+  follow: null,
   ...over,
 });
 
@@ -254,6 +255,11 @@ describe("parseWhalesQuery / whalesQueryEntries", () => {
     expect(parseWhalesQuery("?sort=exposure&dir=asc").sort).toEqual({
       key: "exposure",
       dir: "asc",
+    });
+    // 「跟得上」那一列(W7)能排序,也记在地址里。
+    expect(parseWhalesQuery("?sort=follow").sort).toEqual({
+      key: "follow",
+      dir: "desc",
     });
   });
 

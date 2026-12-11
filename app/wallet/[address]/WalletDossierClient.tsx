@@ -34,6 +34,7 @@ import WalletTimelineBlock from "./WalletTimelineBlock";
 import WalletOrdersBlock from "./WalletOrdersBlock";
 import PassiveBuildsBlock from "./PassiveBuildsBlock";
 import RecordLayersBlock from "./RecordLayersBlock";
+import WalletFollowBlock from "./WalletFollowBlock";
 import { subLabel } from "../../../lib/categoryLabel";
 import type { PortfolioValue } from "../../../lib/portfolioValue";
 import type { WalletCombos } from "../../../lib/walletCombos";
@@ -1197,6 +1198,8 @@ export default function WalletPage() {
           <section id="wallet-hits" style={{ marginBottom: "var(--s-5)" }}>
             {/* 三层战绩(拆单聚合 S23):逐笔、合单、市场三种样本单位并排打分,自己单独取数 */}
             {address ? <RecordLayersBlock address={address} /> : null}
+            {/* 跟得上吗(W7):晚几分钟跟进去、扣费后还赚不赚,自己单独取数 */}
+            {address ? <WalletFollowBlock address={address} /> : null}
             <div className="ds-table-wrap">
               <div className="card-bar">
                 {t("本工具历史命中 · 近 {d} 天 {n} 条", {

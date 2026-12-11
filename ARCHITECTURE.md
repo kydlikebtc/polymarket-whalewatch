@@ -1724,6 +1724,22 @@ and the difference, the cost of following; four groups by the recorded retention
 contract, cached 60 seconds, zero upstream) and says 「合单推送打开之后才有读数」 until an opening has been sent. Read
 only; nothing reaches pushes, notifications, the signal bus or the contract.
 
+`walletFollow.ts` (2026-12-11, item W7 of the 12-11 brainstorm) turns those two readings into a per-wallet verdict: can a
+follower still make money after seeing this wallet's large buys? Its rows are the wallet's large and smart buy alerts of
+the last 90 days that have settled and carry at least one of the P6 minute marks (`alert_outcomes.price_1m/5m/15m`, read
+through the `created_at` index like the P6 report), plus the P24 `post` readings at the best ask once order pushes are
+on. Each row is bought at each delay's price and pays `resolution ÷ entry − 1` per dollar, minus the taker fee
+`rate × (1 − entry)` from the cached `market_meta` (`feesEnabled` false is 0; a market that charges at an unknown rate is
+left out and counted); a delay that falls after the market stopped trading (`closedBy`) is left out of that delay. The
+verdict uses the push reading once it has 10 rows across 5 markets, otherwise 5 minutes later: followable (the
+follower's average after fees is above 0), runs away (the wallet's own average at its fill price is above 0, the
+follower's is not), not profitable, or too few samples. The engine rebuilds `wallet_follow_scores` every 6 hours (a
+display loop without a heartbeat; the run sits in `config` as `wallet_follow_run`); `/whales` adds a column from it,
+the wallet page a block (`/api/wallet/{address}/follow`, site only, cached 60 seconds), and a personal rule can tick
+「只推跟得上的钱包」 (`followableOnly`, default off): the notification cycle marks large events whose wallet is
+followable, only when some active rule asks for it, and the mark is stored with the notice so the check before delivery
+sees it. Nothing reaches the score, signals, channel pushes or the record.
+
 `orders/builds.ts` (2026-12-05, P25 of the split-order plan, S27) is the position-build layer: a wallet's buy orders on
 one outcome token across hours and days, chained into one build. Orders are the engine's `orders` rows (shadow and live)
 plus the loose stretches of large and smart alerts the engine never recorded, folded with the three-layer record's join

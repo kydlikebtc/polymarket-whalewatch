@@ -7,6 +7,7 @@ import { listPersonalEvents } from "./personalEvents";
 import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
 import { NoticeFactsBook, NoticePrices, noticePersonalizer, readNoticePrices, renderDueOrderNotices } from "./orders/personal";
+import { annotateFollowable } from "./walletFollow";
 
 /** Telegram sends once; ambiguous transport failures go to operator review instead of blind retries. */
 async function sendTelegramNotification(chatId: string, event: NotificationEvent, fetchFn: typeof fetch) {
@@ -36,6 +37,8 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
   // 频道那一套事件,加上只给个人规则的研究读数(持仓变动、结算进度、组合单、大赢家)。大额事件分按成交和
   // 按合单两路(S22,fillStream):合单推送开着时逐笔规则记下的那些行也列,只给按成交的规则。
   const events: NotificationEvent[] = [...listDiscordEvents(db, since, now, { fillStream: true }), ...listPersonalEvents(db, since, now)];
+  // 只推跟得上的钱包(下一轮脑暴 W7):有规则开了这一项才标,读的是本地的评分表。
+  annotateFollowable(db, events, now);
   // 按合单的通知、最大追价和单注(S22):入队之前把要用的现价读好(这一步可能读上游,不在写事务里)。
   const prices = deps.prices ?? new NoticePrices();
   prices.beginRound(now);

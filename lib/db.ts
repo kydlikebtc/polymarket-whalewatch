@@ -1159,6 +1159,12 @@ export function openDb(path = "data.sqlite") {
   } catch {
     // column already present
   }
+  // 钱包「跟得上」评分(2026-12-11,下一轮脑暴 W7,lib/walletFollow.ts)。一行 = 一个钱包近 90 天
+  // 买入大额提醒晚 1、5、15 分钟(和合单推送那一刻)跟进去、扣吃单费后的回报和结论。引擎每 6 小时
+  // 整张表重算一遍,可以随时重建,不登记保留期。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS wallet_follow_scores (wallet TEXT PRIMARY KEY, verdict TEXT NOT NULL, basis TEXT NOT NULL, legs_json TEXT NOT NULL, fee_unknown INTEGER NOT NULL DEFAULT 0, after_close INTEGER NOT NULL DEFAULT 0, computed_at INTEGER NOT NULL);
+  `);
   // 挑战期到几点(2026-12-11,下一轮脑暴 W4):V2 市场 UMA 这一轮提议的 expires_at,只在挑战期里
   // 有值。老行是 NULL,下一轮查到就补上。
   try {

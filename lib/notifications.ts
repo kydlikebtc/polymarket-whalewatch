@@ -31,7 +31,7 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
  * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉
  * 几个市场的事件(组合单的各条腿):规则填的市场 ID 碰到其中一个就算。
  */
-export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number };
+export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number; followable?: boolean };
 /**
  * 大额事件按什么匹配（拆单聚合 S22）：fill 按成交（每条大额账本行一条逐笔事件），order 按合单（和 Discord
  * 频道同一套：合单推送开着时是合单事件，关着时还是逐笔事件）。
@@ -67,6 +67,9 @@ export const WatchRuleInput = z.object({
   matchOn: z.enum(MATCH_ON).default("fill"),
   maxChaseCents: z.number().int().min(CHASE_CENTS_MIN).max(CHASE_CENTS_MAX).nullable().default(null),
   stakeUsd: z.number().finite().min(STAKE_USD_MIN).max(STAKE_USD_MAX).nullable().default(null),
+  // 只推跟得上的钱包(下一轮脑暴 W7,lib/walletFollow.ts):只对大额事件生效,钱包的「跟得上」结论是跟得上才放行。
+  // 老规则没有这一项,按不限读;回退到之前的代码,解析时这一项被丢掉,规则照常工作(变宽)。
+  followableOnly: z.boolean().default(false),
 });
 export type WatchRule = z.output<typeof WatchRuleInput> & { id: number; ownerUserId: number; createdAt: number; startsAt: number };
 export type NotificationChannel = WatchRule["channels"][number];
@@ -146,6 +149,8 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   // 大额事件分两路(拆单聚合 S22):标了 fill 的只给按成交的规则,标了 order 的(合单事件)只给按合单的规则,
   // 没标的两边都给。
   if (event.kind === "large" && event.stream && event.stream !== rule.matchOn) return false;
+  // 只推跟得上的钱包(W7):事件里的钱包有一个结论是跟得上才算;没标(没有规则要它、或者算不出来)当不是。
+  if (rule.followableOnly && event.kind === "large" && event.followable !== true) return false;
   if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;
