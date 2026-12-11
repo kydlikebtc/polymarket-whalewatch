@@ -147,10 +147,18 @@ curve a profile page draws) because the legacy host `user-pnl-api.polymarket.com
 with a client error (when it stopped is not known: the 2026-10-12 date first recorded here came through a
 probe tool that serves cached copies). It carries a `_cb` cache-buster like the activity reads, so every
 request is a URL no cache has seen. The rest were
-checked and left alone: CLOB `/prices-history` still
-serves full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
-start-only window at 15 days, so switching could shift published markouts and needs a side-by-side check
+checked and left alone at the time: CLOB `/prices-history` still
+served full history (its documented successor, `/v2/prices-history`, buckets prices on its own grid and caps a
+start-only window at 15 days, so switching could shift published markouts and needed a side-by-side check
 first; `markoutCrosscheck.ts`, under F below, is that check), and CLOB `/book`, the market WebSocket and the PUSD contract are unchanged.
+On 2026-12-11 Polymarket retired CLOB `/prices-history` and `/batch-prices-history` (HTTP 410), so `priceHistory.ts`
+now reads `/v2/prices-history` with the same functions and pick rules. It picks the finest grid v2 still keeps for
+the window (1 minute within 7 days, 5 minutes within 60, 30 minutes within 90, else the permanent 3 hours), splits
+explicit windows into pieces of at most 15 days (up to 8; longer series take the whole 3-hour history in one
+`interval=max` request), and asks the 3-hour grid once more before calling a series empty, because an empty path is
+written as a permanent tombstone by the exit simulation. The route allows 200 requests per 10 seconds against
+CLOB's 1,000, so the background backfills (alert outcomes, exit simulation, holdings check) share one paced lane of
+at most one request every 120 ms (`createPriceReaders`); replay, current price and paper follow are not paced.
 
 Every gamma list read goes through `gammaClient.ts`. Its first live run (2026-11-04) showed the canary that
 every `/markets` and `/events` response carries `Deprecation: true`, `Sunset: Fri, 01 May 2026` and
@@ -182,8 +190,8 @@ days, five-minute rows for 60 and thirty-minute rows for 90). Seven days is 10,0
 10,000-row page, and the cursor follow-up could not be probed, so the window goes out as four parallel
 requests of at most two days. A request that still reports another page follows the cursor with the same
 filters, up to three pages, and is marked incomplete otherwise. Only the last row of the whole series may be
-the off-grid latest trade (`resolution_seconds: 0`). Markouts and every published price still come from CLOB
-through `priceHistory.ts`, for the reason given above.
+the off-grid latest trade (`resolution_seconds: 0`). Markouts and every published price come from
+`priceHistory.ts`, CLOB until 2026-12-11 and `/v2/prices-history` since, as given above.
 
 The clients also carry the field-tested facts that are easy to get wrong:
 
@@ -1562,14 +1570,15 @@ the ones somebody happened to open.
 Since 2026-12-03 (split-order plan P6, for the 可跟性 card) it also stores the prices 1, 5 and 15 minutes after the
 fill (`price_1m`, `price_5m`, `price_15m`), only for buy alerts of the large and smart kinds created after the columns
 were added (`outcome_minute_since` in `config`, written once by the migration); older rows stay empty, nothing is
-filled backwards. The three come from one CLOB `prices-history` request at one-minute fidelity (`fetchMinuteMarks`),
+filled backwards. The three come from one price-history request on the one-minute grid (`fetchMinuteMarks`; CLOB
+until 2026-12-11, `/v2/prices-history` since, which keeps one-minute rows at least 7 days: the retry window below),
 made once the 15-minute mark is 5 minutes past: each mark takes the last point at or before it and at most 2 minutes
 old, and all three stay empty when that stretch is not at one-minute grain, so a coarser candle never stands in. A
 missing mark is retried every 6 hours until 7 days after the fill, and the backfill counts such a row as unfinished
 only within those 7 days. That is one extra request per qualifying alert, from whichever lookup gets there first (the
-backfill loop or `/api/alert-outcomes`, each at most 4 at a time), far under CLOB's 1,000 requests per 10 seconds on
-that route. A PR-only canary probe (`clob-prices-history-1m`) checked on 2026-12-03 that one-minute history reaches
-back at least 90 days.
+backfill loop or `/api/alert-outcomes`, each at most 4 at a time; the backfill loop's reads go through the paced
+lane). A PR-only canary probe (`clob-prices-history-1m`, now `prices-history-1m` on v2) checked on 2026-12-03 that
+CLOB's one-minute history reached back at least 90 days; on v2 it measures how far the one-minute grid reaches.
 
 `outcomeStats.ts` is the single source of truth for win/loss and for uncertainty. It carries an
 `OUTCOME_EPSILON = 0.005` dead zone, settles against the executed price rather than a fixed 0.5, and
@@ -1595,9 +1604,10 @@ signal. Gamma metadata for open markets is cached for an hour, so up to about 65
 own cadence. It changes no published number: whether to switch the settlement source is decided from it by a
 person (the round-two plan's Gate 2).
 
-`markoutCrosscheck.ts` (2026-11-05) does the same for the price source behind every published markout. All of them
-come from CLOB `/prices-history` through `fetchPriceAt` (the point nearest the target within ±30 minutes, on
-CLOB's grid of roughly 10 minutes): an alert outcome's 10-minute, 1-hour and 24-hour prices (read by the hit rates
+`markoutCrosscheck.ts` (2026-11-05) does the same for the price source behind every published markout. Until
+2026-12-11 all of them came from CLOB `/prices-history` through `fetchPriceAt` (the point nearest the target within
+±30 minutes, on CLOB's grid of roughly 10 minutes; since then the same rule on v2's grid, so later readings share the
+cross-check's source): an alert outcome's 10-minute, 1-hour and 24-hour prices (read by the hit rates
 on `/alerts`, the price impact on wallet pages and the bot's market card) and a follow position's formation price
 (only points at or before the target, so nothing looks ahead) and its 30-minute and 2-hour markouts (read by the
 delay cost and markout on `/follow`). Polymarket names `/v2/prices-history` as the successor. Every 10 minutes the

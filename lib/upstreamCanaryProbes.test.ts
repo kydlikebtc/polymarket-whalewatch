@@ -506,9 +506,7 @@ function route(url: URL, init?: RequestInit): unknown {
     case "api.elections.kalshi.com":
       return kalshiRoute(url);
     case "clob.polymarket.com":
-      if (p === "/prices-history") {
-        return { history: [{ t: NOW - 3_600, p: 0.6 }, { t: NOW - 1_800, p: 0.61 }] };
-      }
+      // /prices-history 2026-12-11 下线(410),本站不再问:这里不答,误打过去会露出来。
       if (p === "/book") {
         return { asset_id: "901", bids: [{ price: "0.5", size: "10" }], asks: [{ price: "0.52", size: "10" }] };
       }
@@ -728,6 +726,46 @@ describe("user-pnl(/whales 的近 7 天、近 30 天靠的一个月窗口)", () 
     const p = await run(withPoints([{ trade_pnl: 5, economic_pnl: 6 }]));
     expect(p.status).toBe("warn");
     expect(p.findings.map((f) => f.code)).toEqual(["info", "user_pnl_untimed"]);
+  });
+});
+
+describe("leaderboard 的取样钱包(钱包类探针都问它)", () => {
+  const probes = PROBES.filter((p) => p.id === "leaderboard" || p.id === "user-stats");
+  const ZERO = `0x${"9".repeat(40)}`;
+  /** 假上游,但周榜换一组行;user-stats 只认有成交的 LB。 */
+  const withBoard = (rows: unknown[]): typeof fetch =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/v2/leaderboard") return json({ data: rows, pagination: { has_more: false, next_cursor: null } });
+      if (url.pathname === "/v2/user-stats") {
+        return json({ data: url.searchParams.get("user") === LB ? { trades: 42 } : null });
+      }
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+  const run = async (f: typeof fetch) => (await runCanary({ fetch: f, probes, gapMs: 0 })).probes;
+
+  it("前几名成交量是 0(转入、赎回出来的盈亏):跳过,钱包探针问第一个有成交的", async () => {
+    const [lb, stats] = await run(
+      withBoard([
+        { rank: 1, user_id: ZERO, user_name: ZERO, volume: 0, pnl: 7_035_000 },
+        { rank: 2, user_id: LB, user_name: "lb", volume: 12, pnl: 50_000 },
+      ]),
+    );
+    expect(lb.status).toBe("pass");
+    expect(lb.findings[0].message).toBe(
+      "读到 2 行,第一名本周 $7,035,000;前 1 名成交量是 0(转入或赎回出来的盈亏),钱包探针改用第 2 名",
+    );
+    expect(stats.status).toBe("pass");
+    expect(new URL(stats.exchanges[0].rawUrl).searchParams.get("user")).toBe(LB);
+  });
+
+  it("一行有成交的都没有:只能用第一名,提醒结果可能是假警报", async () => {
+    const [lb, stats] = await run(
+      withBoard([{ rank: 1, user_id: ZERO, user_name: ZERO, volume: 0, pnl: 7_035_000 }]),
+    );
+    expect(lb.status).toBe("warn");
+    expect(lb.findings.map((f) => f.code)).toEqual(["info", "leaderboard_no_volume"]);
+    expect(stats.status).toBe("fail");
   });
 });
 
@@ -1356,8 +1394,8 @@ describe("topListFindings(全市场快照读的那份列表)", () => {
   });
 });
 
-describe("clob-prices-history-1m(可跟性报告要的一分钟价格,只在 PR 上跑)", () => {
-  const minuteOnly = PROBES.filter((p) => p.id === "clob-prices-history-1m");
+describe("prices-history-1m(可跟性报告要的一分钟价格,只在 PR 上跑)", () => {
+  const minuteOnly = PROBES.filter((p) => p.id === "prices-history-1m");
   const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
     (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
 
@@ -1395,29 +1433,32 @@ describe("clob-prices-history-1m(可跟性报告要的一分钟价格,只在 PR 
     expect(minuteReachDays([v(0, "idle"), v(1, "idle")])).toBeNull();
   });
 
-  it("不设 CANARY_PRICE_1M_PASS 不跑;设了按一分钟、十分钟各问一次,报出能回看到几天前", async () => {
+  it("不设 CANARY_PRICE_1M_PASS 不跑;设了按 1 分钟、10 分钟网格各问一次,报出能回看到几天前", async () => {
     const off = await runCanary({ fetch: fakeFetch, probes: minuteOnly, gapMs: 0, env: {} });
     expect(off.probes).toEqual([]);
 
-    // 假上游:一分钟的数据留 8 天,十分钟的留 70 天(再早那时还没开);每次都在 endTs 之后补一个现价点。
+    // 假上游(v2 /v2/prices-history):一分钟的数据留 8 天,更早只给稀疏的 10 分钟一行;十分钟的留
+    // 70 天(再早那时还没开);末尾补一行 resolution_seconds = 0 的现价点(窗口之外,不算)。
     const asked: URLSearchParams[] = [];
     const minuteFetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      if (url.host !== "clob.polymarket.com" || url.pathname !== "/prices-history") {
+      if (url.host !== "data-api.polymarket.com" || url.pathname !== "/v2/prices-history") {
         return fakeFetch(input, init);
       }
       asked.push(url.searchParams);
-      const start = Number(url.searchParams.get("startTs"));
-      const end = Number(url.searchParams.get("endTs"));
-      const fidelity = Number(url.searchParams.get("fidelity"));
+      const start = Number(url.searchParams.get("start"));
+      const end = Number(url.searchParams.get("end"));
+      const bucket = Number(url.searchParams.get("bucket_seconds"));
       const age = NOW - end;
-      const step = fidelity === 1 && age <= 8 * 86_400 ? 60 : 600;
-      const history: { t: number; p: number }[] = [];
+      const step = bucket === 60 && age <= 8 * 86_400 ? 60 : 600;
+      const rows: { timestamp: number; price: number; resolution_seconds: number }[] = [];
       if (age <= 70 * 86_400) {
-        for (let t = start; t <= end; t += step) history.push({ t, p: 0.5 });
+        for (let t = start; t <= end; t += step) {
+          rows.push({ timestamp: t, price: 0.5, resolution_seconds: step });
+        }
       }
-      history.push({ t: NOW, p: 0.55 });
-      return json({ history });
+      rows.push({ timestamp: NOW, price: 0.55, resolution_seconds: 0 });
+      return json({ data: rows, pagination: { has_more: false, limit: 10_000, next_cursor: null } });
     }) as typeof fetch;
     const run = await runCanary({
       fetch: minuteFetch,
@@ -1425,11 +1466,11 @@ describe("clob-prices-history-1m(可跟性报告要的一分钟价格,只在 PR 
       gapMs: 0,
       env: { [PRICE_1M_PASS_ENV]: "1" },
     });
-    expect(run.probes.map((p) => [p.id, p.status])).toEqual([["clob-prices-history-1m", "pass"]]);
-    // 每档两次:fidelity=1 和 fidelity=10,窗口一小时。
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([["prices-history-1m", "pass"]]);
+    // 每档两次:1 分钟网格和 10 分钟网格,窗口一小时。
     expect(asked).toHaveLength(MINUTE_PROBE_AGES_DAYS.length * 2);
-    expect(asked.map((q) => q.get("fidelity"))).toEqual(MINUTE_PROBE_AGES_DAYS.flatMap(() => ["1", "10"]));
-    expect(asked.every((q) => Number(q.get("endTs")) - Number(q.get("startTs")) === 3_600)).toBe(true);
+    expect(asked.map((q) => q.get("bucket_seconds"))).toEqual(MINUTE_PROBE_AGES_DAYS.flatMap(() => ["60", "600"]));
+    expect(asked.every((q) => Number(q.get("end")) - Number(q.get("start")) === 3_600)).toBe(true);
     const lines = infos(run.probes[0]);
     expect(lines[0]).toMatch(/^市场:「Top market 0\?」/);
     expect(lines[1]).toMatch(/^近 1 小时\(.+ 起\):一分钟档 61 个点,间隔中位数 60 秒;十分钟档 7 个点 → 一分钟粒度$/);
@@ -1442,14 +1483,14 @@ describe("clob-prices-history-1m(可跟性报告要的一分钟价格,只在 PR 
   it("近 1 小时就不是一分钟:提醒,报告只用现有的三列", async () => {
     const coarse = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      if (url.host !== "clob.polymarket.com" || url.pathname !== "/prices-history") {
+      if (url.host !== "data-api.polymarket.com" || url.pathname !== "/v2/prices-history") {
         return fakeFetch(input, init);
       }
-      const start = Number(url.searchParams.get("startTs"));
-      const end = Number(url.searchParams.get("endTs"));
-      const history: { t: number; p: number }[] = [];
-      for (let t = start; t <= end; t += 600) history.push({ t, p: 0.5 });
-      return json({ history });
+      const start = Number(url.searchParams.get("start"));
+      const end = Number(url.searchParams.get("end"));
+      const rows: { timestamp: number; price: number; resolution_seconds: number }[] = [];
+      for (let t = start; t <= end; t += 600) rows.push({ timestamp: t, price: 0.5, resolution_seconds: 600 });
+      return json({ data: rows, pagination: { has_more: false, limit: 10_000, next_cursor: null } });
     }) as typeof fetch;
     const run = await runCanary({
       fetch: coarse,

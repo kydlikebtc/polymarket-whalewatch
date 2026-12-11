@@ -18,8 +18,10 @@ import type { Trade } from "./types";
 //   - 近 7 天(默认):Data API 的 1 分钟曲线(lib/priceHistoryV2),叠上本站告警
 //     和这段时间该市场的全部大额成交(空心圈)。1 分钟数据上游只保留 7 天左右,
 //     所以收盘早于 7 天前的市场没有这个视图(fineRange 返回 null)。
-//   - 全程:CLOB 的 10 分钟曲线,从首条告警前 4h 起(replayRange),只标本站告警。
-// 两种都只用于展示;告警成绩始终按 CLOB 价格算。
+//   - 全程:10 分钟到 3 小时一个点的曲线(越早越粗),从首条告警前 4h 起(replayRange),
+//     只标本站告警。2026-12-11 之前取自 CLOB /prices-history,之后取自 Data API 的
+//     /v2/prices-history(lib/priceHistory.ts 的 fetchPriceSeries)。
+// 两种都只用于展示;告警成绩按 lib/priceHistory.ts 取的历史价算。
 //
 // 标记的两种画法(拆单聚合 S19,P17,规则在 lib/markerModeRules.ts):逐笔(默认,和改动之前
 // 一样)每行告警一个标记;按合单(markers=order)大额和聪明钱的告警一张合单一个标记

@@ -38,6 +38,30 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Price history moves to Data API v2 (价格历史迁到 v2)
+
+Polymarket retired CLOB's price history on 2026-12-11 (`GET /prices-history` and `POST /batch-prices-history` answer
+410 and point to Data API `/v2/prices-history`; the daily upstream canary passed on 12-10 10:52 UTC and failed on
+12-11 11:49 UTC). Everything that read it went dark or fell back: an alert's 10-minute, 1-hour and 24-hour prices and
+the 1-, 5- and 15-minute prices of the followability card stayed empty, paper follow opened at the window's last trade
+instead of the price history's point and checked the entry guard against the smart-money average instead of the
+formation price, follow markouts, the 持仓中 「当前价」 column, the exit simulation, the holdings check and the market card's
+All replay view failed. `lib/priceHistory.ts` now reads `/v2/prices-history` with the same functions and pick rules
+(nearest point within 30 minutes either side, formation price only at or before): the finest grid v2 still keeps for
+the window (1 minute within 7 days, 5 within 60, 30 within 90, else the permanent 3 hours), explicit windows in pieces
+of at most 15 days (up to 8, else the whole 3-hour history in one request), and a second ask on the 3-hour grid before
+a series is called empty. The background backfills share one paced lane (at most one request every 120 ms; the route
+allows 200 per 10 seconds, CLOB allowed 1,000). Missed readings come back on the next lookups: the 1-, 5- and
+15-minute prices and follow markouts are retried for 7 days after the fill, so alerts and positions from 12-10 onward
+recover only if this is deployed before about 12-17; the other marks have no deadline. Within 7 days an alert's prices
+now come from 1-minute points instead of CLOB's 10-minute grid. The replay's All view keeps reporting `bucketSec` 600
+(nominal: a curve that starts more than 60 days back comes at 30 minutes or 3 hours). `/api/current-price` asks 4
+tokens at a time instead of 6, since the new route's limit is a fifth of CLOB's. The method notes of the holdings
+check, the followability card and the markout cross-check say which source a reading came from. The canary's price
+probes now test the v2 path, and its wallet probes sample the first leaderboard row that traded: since 12-10 the week
+board's top rows have volume 0 (pnl from transfers or redemptions) and `/v2/user-stats` knows nothing of them, which
+read as a broken route.
+
 ### 2026-12-06 — /manage layout (管理页排版)
 
 Long admin pages no longer run straight down. 阈值重推 (one 11,500-pixel column of about twenty cards) is split into

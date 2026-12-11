@@ -39,7 +39,7 @@ import { authHeaders, timeText } from "./shared";
 
 // 「阈值重推」tab 里的 markout 价格源核对报告(第二轮 U17,2026-11-05,lib/markoutCrosscheck.ts)。
 //
-// 回答一件事:本站发布的 markout(CLOB 取的价)和 Polymarket v2 的 /v2/prices-history 按同一条
+// 回答一件事:本站发布的 markout(2026-12-11 之前是 CLOB 取的价)和 Polymarket v2 的 /v2/prices-history 按同一条
 // 规矩重算的,是不是一个数、会不会改判定 —— 这是将来换价格源的前提(规划里的关口二)。卡顶
 // 一句话是核对到的结论;下面是按格数、差多少、命中率两边各算一遍、跟单仓的两个平均,和逐条
 // 的清单。v2 的读数由引擎每 10 分钟补一轮,这里只读;报告不改任何已发布的数字。
@@ -57,7 +57,7 @@ function MarkTable({ lines }: { lines: MarkLine[] }) {
           <tr>
             <th>读数</th>
             <th>目标时刻</th>
-            <th className="is-right">本站（CLOB）</th>
+            <th className="is-right">本站</th>
             <th className="is-right">v2</th>
             <th className="is-right">差</th>
             <th>v2 附近的价</th>
@@ -76,7 +76,7 @@ function MarkTable({ lines }: { lines: MarkLine[] }) {
                 </div>
               </td>
               <td data-label="目标时刻">{timeText(l.targetTs)}</td>
-              <td className="is-right" data-label="本站（CLOB）">
+              <td className="is-right" data-label="本站">
                 {l.stored == null ? "没取到" : priceText(l.stored)}
               </td>
               {/* 读数和小字包在一个 div 里:手机卡片的格是 flex,散着放会左右排开。 */}
@@ -197,7 +197,7 @@ export default function MarkoutCrosscheckSection({ token }: { token: string }) {
       >
         <SectionHead
           title="📐 markout 价格源核对"
-          hint="本站发布的 markout（CLOB 取的价），和 /v2/prices-history 按同一条规矩重算的逐个比。只给读数，换不换价格源由人看了再定。"
+          hint="本站发布的 markout，和 /v2/prices-history 按同一条规矩重算的逐个比。2026-12-11 之前本站取的是 CLOB 的价；那天 CLOB 的价格历史下线，本站改从 v2 取，之后的读数两边同源。"
         />
         <div className="filter-bar">
           <button

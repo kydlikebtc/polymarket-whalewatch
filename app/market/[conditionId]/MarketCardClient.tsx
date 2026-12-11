@@ -1456,13 +1456,14 @@ function ReplaySection({ conditionId }: { conditionId: string }) {
                   ? ` · ${t("虚线为结算价")}`
                   : ""}
               </div>
-              {/* 曲线从哪来、多细:近 7 天那条只用于展示,告警成绩不读它。 */}
+              {/* 曲线从哪来、多细。2026-12-11 CLOB 的价格历史下线,全程视图也改取 Data API:
+                  越早的段落网格越粗(lib/priceHistory.ts pickGrid)。 */}
               <div>
                 {d.view === "7d"
-                  ? t(
-                      "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算",
-                    )
-                  : t("曲线：CLOB，10 分钟一个点")}
+                  ? t("曲线：Polymarket Data API，1 分钟一个点 · 只用于展示")
+                  : t(
+                      "曲线：Polymarket Data API，10 分钟到 3 小时一个点（越早越粗）",
+                    )}
               </div>
               {d.view === "full" && !d.fineAvailable && (
                 <div>

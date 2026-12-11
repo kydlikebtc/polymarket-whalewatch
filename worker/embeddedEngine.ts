@@ -60,7 +60,10 @@ import { stampWinnerLeads } from "../lib/winnerLeads";
 import { runFollowCycle, type FollowCycleResult } from "../lib/follow";
 import { maybeComputeSkillPool } from "../lib/skillPool";
 import { fetchAskBook, fetchBook } from "../lib/orderBook";
-import { fetchPriceAt, fetchPriceSeries } from "../lib/priceHistory";
+import {
+  createPriceReaders,
+  fetchPriceAt,
+} from "../lib/priceHistory";
 import { runExitSimBackfill } from "../lib/exitCounterfactual";
 import {
   MARKET_DAILY_MAX_DEPTH,
@@ -968,12 +971,20 @@ export function startAlertEngine(): void {
   // computeAlertOutcomes' own semantics (immutable-price caching, 6h
   // null-retry backoff, cached gamma meta); the cycle only picks candidates.
   const OUTCOME_BACKFILL_INTERVAL_MS = 10 * 60_000;
+  // 后台补数的历史价(结果回填、反事实退出、持仓核对)共用一条节拍:/v2/prices-history 限流
+  // 200 次 / 10 秒,这三条循环合计最多约 83 次,积压再大也不挤占复盘图、跟单现价这些要即时答
+  // 的读数(lib/priceHistory.ts createPriceReaders)。
+  const backgroundPrices = createPriceReaders();
   const outcomeBackfillState = createBackfillState();
   const backupState = createBackupState();
   async function outcomeBackfillLoop() {
     try {
       const r = await runOutcomeBackfillCycle(db, outcomeBackfillState, {
-        outcomes: { getMeta: (cids) => getMarketMeta(db, cids) },
+        outcomes: {
+          getMeta: (cids) => getMarketMeta(db, cids),
+          fetchPrice: backgroundPrices.fetchPriceAt,
+          fetchMinute: backgroundPrices.fetchMinuteMarks,
+        },
       });
       if (r.processed > 0) {
         console.log(
@@ -1030,7 +1041,7 @@ export function startAlertEngine(): void {
       // 请求;存量排空后稳态 ≈ 每天新结算的几仓。失败只 warn,不扰载波节奏。
       try {
         const es = await runExitSimBackfill(db, {
-          fetchSeries: fetchPriceSeries,
+          fetchSeries: backgroundPrices.fetchPriceSeries,
         });
         if (es.processed > 0 || es.failed > 0) {
           console.log(
@@ -1200,7 +1211,9 @@ export function startAlertEngine(): void {
   const HOLDINGS_VALIDATION_TICK_MS = VALIDATION_EVERY_MIN * 60_000;
   async function holdingsValidationLoop() {
     try {
-      const r = await runHoldingsValidation(db);
+      const r = await runHoldingsValidation(db, {
+        fetchSeries: backgroundPrices.fetchPriceSeries,
+      });
       if (
         r.newEvents > 0 ||
         r.newCensored > 0 ||

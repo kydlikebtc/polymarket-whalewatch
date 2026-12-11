@@ -74,8 +74,9 @@ jobs:
       # 报告进运行摘要;每次交换的明细(report.json)折叠在这一步的日志里。
       # CANARY_KALSHI_PASS=1 打开只在 PR 上跑的两个 Kalshi 探针(lib/upstreamCanaryProbes.ts
       # 的 optIn):定时任务、手动触发都不跑,一天一轮不去翻 Kalshi 的整个目录。
-      # CANARY_PRICE_1M_PASS=1 同样只在 PR 上:CLOB 价格历史的一分钟粒度能回看多久(可跟性
-      # 报告定 alert_outcomes 加不加一分钟那三列用的,结论写进那个 PR 的说明)。
+      # CANARY_PRICE_1M_PASS=1 同样只在 PR 上:价格历史的一分钟粒度能回看多久(可跟性
+      # 报告定 alert_outcomes 加不加一分钟那三列用的,结论写进那个 PR 的说明;当初量的是 CLOB,
+      # 2026-12-11 那个接口下线后量 Data API 的 /v2/prices-history,结果回填的一分钟标记靠它的保留期)。
       # CANARY_REREAD_PASS=1 也只在 PR 上:按钱包和时间窗读成交时,时间窗和挂单参数生不生效
       # (合单的点名补读定开关默认值用的,结论写进那个 PR 的说明)。
       # CANARY_COUNTERPARTY_PASS=1 也只在 PR 上:按市场读成交时挂单方的行带不带钱包、和吃单方是不是

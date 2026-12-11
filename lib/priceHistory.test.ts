@@ -1,83 +1,262 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  createPriceReaders,
+  fetchGridWindow,
   fetchMinuteMarks,
   fetchPriceAt,
   fetchPriceSeries,
+  MAX_SERIES_CHUNKS,
   MINUTE_MARKS_SEC,
+  PERMANENT_GRID_SEC,
+  pickGrid,
   pickMinuteMarks,
+  planChunks,
   seriesStep,
 } from "./priceHistory";
 
-// CLOB prices-history 桩:{history:[{t,p}]}(实测形状,见 priceHistory.ts 注释)。
-const stubHistory = (points: { t: number; p: number }[]) => {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ history: points }),
-  });
+// /v2/prices-history 桩(2026-12-11 起本站的历史价都从这里读;CLOB 的 /prices-history 已下线):
+// { data: [{timestamp, price, resolution_seconds}], pagination }。
+const DAY = 86_400;
+const row = (t: number, p: number, rps = 60) => ({
+  timestamp: t,
+  price: p,
+  resolution_seconds: rps,
+});
+const page = (rows: unknown[], next: string | null = null) => ({
+  data: rows,
+  pagination: { has_more: next != null, limit: 10_000, next_cursor: next },
+});
+const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const stubRows = (rows: ReturnType<typeof row>[]) => {
+  const fetchMock = vi.fn().mockResolvedValue(ok(page(rows)));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 };
+const asked = (fetchMock: ReturnType<typeof vi.fn>) =>
+  fetchMock.mock.calls.map((c) => new URL(String(c[0])).searchParams);
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// 「现在」离目标一天:窗口在 7 天内,走 1 分钟网格,带 end。
+const NOW = 2_000_000_000;
+const T = NOW - DAY;
+
+describe("pickGrid(按窗口多老挑 v2 还留着的最细网格)", () => {
+  it("要 1 分钟:7 天内 1 分钟,60 天内 5 分钟,90 天内 30 分钟,再早 3 小时", () => {
+    expect(pickGrid(60, NOW - 3_600, NOW)).toBe(60);
+    expect(pickGrid(60, NOW - 7 * DAY, NOW)).toBe(60);
+    expect(pickGrid(60, NOW - 7 * DAY - 1, NOW)).toBe(300);
+    expect(pickGrid(60, NOW - 60 * DAY, NOW)).toBe(300);
+    expect(pickGrid(60, NOW - 61 * DAY, NOW)).toBe(1_800);
+    expect(pickGrid(60, NOW - 91 * DAY, NOW)).toBe(PERMANENT_GRID_SEC);
+  });
+
+  it("要 10 分钟:不会挑得比要的更细;窗口在未来按 0 天算", () => {
+    expect(pickGrid(600, NOW - DAY, NOW)).toBe(600);
+    expect(pickGrid(600, NOW - 70 * DAY, NOW)).toBe(1_800);
+    expect(pickGrid(600, NOW + 3_600, NOW)).toBe(600);
+    expect(pickGrid(86_400, NOW, NOW)).toBe(86_400);
+  });
+});
+
+describe("planChunks(显式窗口每次最多 15 天,也不超过半页行数)", () => {
+  it("短窗口一段;尾巴到现在的那段不带 end", () => {
+    expect(planChunks(NOW - 6 * 3_600, NOW - 3_600, 600, NOW)).toEqual([
+      { start: NOW - 6 * 3_600, end: NOW - 3_600 },
+    ]);
+    expect(planChunks(NOW - 6 * 3_600, NOW, 600, NOW)).toEqual([{ start: NOW - 6 * 3_600, end: null }]);
+    expect(planChunks(NOW - 6 * 3_600, NOW + 3_600, 600, NOW)).toEqual([{ start: NOW - 6 * 3_600, end: null }]);
+  });
+
+  it("40 天、30 分钟网格切三段(15 + 15 + 10 天);1 分钟网格每段 5000 行", () => {
+    const s = NOW - 50 * DAY;
+    expect(planChunks(s, s + 40 * DAY, 1_800, NOW)).toEqual([
+      { start: s, end: s + 15 * DAY },
+      { start: s + 15 * DAY, end: s + 30 * DAY },
+      { start: s + 30 * DAY, end: s + 40 * DAY },
+    ]);
+    const m = planChunks(NOW - 7 * DAY, NOW - DAY, 60, NOW)!;
+    expect(m.map((c) => (c.end ?? NOW) - c.start)).toEqual([300_000, 218_400]);
+  });
+
+  it("段数超过上限给 null(改用永久网格一次拿全程);空窗口、未来的窗口给空数组", () => {
+    expect(planChunks(NOW - 200 * DAY, NOW, 1_800, NOW)).toBeNull();
+    expect(MAX_SERIES_CHUNKS).toBe(8);
+    expect(planChunks(NOW - DAY, NOW - DAY, 600, NOW)).toEqual([]);
+    expect(planChunks(NOW + 10, NOW + 3_600, 600, NOW)).toEqual([]);
+  });
+});
+
 describe("fetchPriceAt", () => {
-  it("默认取距 targetTs 最近的点(可以在 targetTs 之后)——现有行为不变", async () => {
-    stubHistory([
-      { t: 980, p: 0.4 },
-      { t: 1010, p: 0.6 }, // 距离 10 < 20 → 最近
-    ]);
-    expect(await fetchPriceAt("tok", 1000)).toBe(0.6);
+  it("问 v2:token_id、目标前后 30 分钟、1 分钟网格(窗口在 7 天内)", async () => {
+    const fetchMock = stubRows([row(T, 0.5)]);
+    await fetchPriceAt("tok", T, { nowSec: NOW });
+    const url = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(`${url.host}${url.pathname}`).toBe("data-api.polymarket.com/v2/prices-history");
+    expect(url.searchParams.get("token_id")).toBe("tok");
+    expect(url.searchParams.get("start")).toBe(String(T - 1_800));
+    expect(url.searchParams.get("end")).toBe(String(T + 1_800));
+    expect(url.searchParams.get("bucket_seconds")).toBe("60");
   });
 
-  it("atOrBefore:只在 t <= targetTs 的点里取最近的(防前视偏差)", async () => {
-    // 形成后价格通常朝进场方向移动:取"之后的最近点"会系统性低估延迟成本。
-    stubHistory([
-      { t: 950, p: 0.35 },
-      { t: 980, p: 0.4 }, // ≤1000 中最近 → 应选它
-      { t: 1010, p: 0.6 }, // 之后的点更近,但必须被排除
-    ]);
-    expect(await fetchPriceAt("tok", 1000, { atOrBefore: true })).toBe(0.4);
+  it("窗口越老网格越粗:10 天前 5 分钟,70 天前 30 分钟,120 天前 3 小时", async () => {
+    const fetchMock = stubRows([]);
+    for (const days of [10, 70, 120]) await fetchPriceAt("tok", NOW - days * DAY, { nowSec: NOW });
+    expect(asked(fetchMock).map((q) => q.get("bucket_seconds"))).toEqual(["300", "1800", "10800"]);
   });
 
-  it("atOrBefore:t == targetTs 的点可用(≤ 含等号)", async () => {
-    stubHistory([
-      { t: 1000, p: 0.55 },
-      { t: 1010, p: 0.6 },
-    ]);
-    expect(await fetchPriceAt("tok", 1000, { atOrBefore: true })).toBe(0.55);
+  it("取现价(窗口的尾巴在现在之后):不带 end,末尾那行最新成交点参赛", async () => {
+    const fetchMock = stubRows([row(NOW - 120, 0.4), row(NOW - 60, 0.41), row(NOW - 5, 0.47, 0)]);
+    expect(await fetchPriceAt("tok", NOW, { nowSec: NOW })).toBe(0.47);
+    expect(asked(fetchMock)[0].has("end")).toBe(false);
+    expect(asked(fetchMock)[0].get("start")).toBe(String(NOW - 1_800));
+  });
+
+  it("默认取距 targetTs 最近的点(可以在 targetTs 之后)", async () => {
+    stubRows([row(T - 20, 0.4), row(T + 10, 0.6)]);
+    expect(await fetchPriceAt("tok", T, { nowSec: NOW })).toBe(0.6);
+  });
+
+  it("atOrBefore:只在 t <= targetTs 的点里取最近的(防前视偏差);t == targetTs 可用", async () => {
+    stubRows([row(T - 50, 0.35), row(T - 20, 0.4), row(T + 10, 0.6)]);
+    expect(await fetchPriceAt("tok", T, { atOrBefore: true, nowSec: NOW })).toBe(0.4);
+    stubRows([row(T, 0.55), row(T + 10, 0.6)]);
+    expect(await fetchPriceAt("tok", T, { atOrBefore: true, nowSec: NOW })).toBe(0.55);
   });
 
   it("atOrBefore:全部点都在 targetTs 之后 → null(默认行为则仍取最近点)", async () => {
-    const points = [
-      { t: 1010, p: 0.6 },
-      { t: 1020, p: 0.7 },
-    ];
-    stubHistory(points);
-    expect(await fetchPriceAt("tok", 1000, { atOrBefore: true })).toBeNull();
-    stubHistory(points);
-    expect(await fetchPriceAt("tok", 1000)).toBe(0.6);
+    const rows = [row(T + 10, 0.6), row(T + 20, 0.7)];
+    stubRows(rows);
+    expect(await fetchPriceAt("tok", T, { atOrBefore: true, nowSec: NOW })).toBeNull();
+    stubRows(rows);
+    expect(await fetchPriceAt("tok", T, { nowSec: NOW })).toBe(0.6);
   });
 
-  it("坏点(p 非有限数/字段缺失)照旧被跳过", async () => {
-    stubHistory([
-      { t: 990, p: Number.NaN },
-      { t: 960, p: 0.42 },
+  it("坏行(价格不是有限数、不在 0–1、缺字段)跳过;窗口外的点不参赛;没点是 null", async () => {
+    stubRows([
+      { timestamp: T - 10, price: Number.NaN, resolution_seconds: 60 },
+      row(T - 15, 1.4),
+      { timestamp: T - 5 } as ReturnType<typeof row>,
+      row(T - 1_900, 0.9),
+      row(T - 40, 0.42),
     ]);
-    expect(await fetchPriceAt("tok", 1000, { atOrBefore: true })).toBe(0.42);
+    expect(await fetchPriceAt("tok", T, { atOrBefore: true, nowSec: NOW })).toBe(0.42);
+    stubRows([]);
+    expect(await fetchPriceAt("tok", T, { nowSec: NOW })).toBeNull();
+  });
+
+  it("上游非 2xx 抛错(调用方都兜住、下轮再试),错误里带状态码", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 410, json: async () => ({}) }));
+    await expect(fetchPriceAt("tok", T, { nowSec: NOW })).rejects.toThrow("fetchPriceAt 410");
+  });
+
+  it("有下一页就跟 cursor(同样的参数),cursor 卡住当没取到", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page([row(T - 60, 0.3)], "c1")))
+      .mockResolvedValueOnce(ok(page([row(T + 5, 0.31)])));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchPriceAt("tok", T, { nowSec: NOW })).toBe(0.31);
+    expect(asked(fetchMock)[1].get("cursor")).toBe("c1");
+    expect(asked(fetchMock)[1].get("token_id")).toBe("tok");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok(page([row(T, 0.3)], "stuck"))));
+    await expect(fetchPriceAt("tok", T, { nowSec: NOW })).rejects.toThrow("paging did not finish");
   });
 });
 
 describe("fetchPriceSeries", () => {
-  it("默认按 10 分钟一个点问;给 fidelityMin 就按它问", async () => {
-    const fetchMock = stubHistory([{ t: 1000, p: 0.5 }]);
-    await fetchPriceSeries("tok", 1000, 4600);
-    await fetchPriceSeries("tok", 1000, 4600, 1);
-    const urls = fetchMock.mock.calls.map((c) => new URL(String(c[0])));
-    expect(urls.map((u) => u.searchParams.get("fidelity"))).toEqual(["10", "1"]);
-    expect(urls[1].searchParams.get("startTs")).toBe("1000");
-    expect(urls[1].searchParams.get("endTs")).toBe("4600");
+  it("默认 10 分钟网格;给 fidelityMin 就按它挑;点按时间升序", async () => {
+    const fetchMock = stubRows([row(NOW - 3_000, 0.52, 600), row(NOW - 3_600, 0.5, 600)]);
+    const pts = await fetchPriceSeries("tok", NOW - 6 * 3_600, NOW - 600, 10, { nowSec: NOW });
+    await fetchPriceSeries("tok", NOW - 6 * 3_600, NOW - 600, 1, { nowSec: NOW });
+    expect(asked(fetchMock).map((q) => q.get("bucket_seconds"))).toEqual(["600", "60"]);
+    expect(asked(fetchMock)[0].get("start")).toBe(String(NOW - 6 * 3_600));
+    expect(asked(fetchMock)[0].get("end")).toBe(String(NOW - 600));
+    expect(pts).toEqual([
+      { t: NOW - 3_600, p: 0.5 },
+      { t: NOW - 3_000, p: 0.52 },
+    ]);
+  });
+
+  it("长于 15 天的窗口切段并拼起来;段太多改用 3 小时网格一次拿全程(interval=max),只留窗口里的", async () => {
+    // 窗口起点 70 天前:10 分钟网格保留期够不着,挑 30 分钟。
+    const s = NOW - 70 * DAY;
+    const fetchMock = vi.fn(async (u: string) => {
+      const q = new URL(u).searchParams;
+      return ok(page([row(Number(q.get("start")), 0.5, 1_800)]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const pts = await fetchPriceSeries("tok", s, s + 40 * DAY, 10, { nowSec: NOW });
+    expect(asked(fetchMock).map((q) => [q.get("bucket_seconds"), q.get("start")])).toEqual([
+      ["1800", String(s)],
+      ["1800", String(s + 15 * DAY)],
+      ["1800", String(s + 30 * DAY)],
+    ]);
+    expect(pts.map((p) => p.t)).toEqual([s, s + 15 * DAY, s + 30 * DAY]);
+
+    const old = NOW - 400 * DAY;
+    const maxMock = stubRows([row(old - DAY, 0.1, 10_800), row(old + DAY, 0.2, 10_800), row(NOW - DAY, 0.9, 10_800)]);
+    const long = await fetchPriceSeries("tok", old, NOW - 30 * DAY, 10, { nowSec: NOW });
+    expect(maxMock).toHaveBeenCalledTimes(1);
+    expect(asked(maxMock)[0].get("interval")).toBe("max");
+    expect(asked(maxMock)[0].get("bucket_seconds")).toBe("10800");
+    expect(asked(maxMock)[0].has("start")).toBe(false);
+    expect(long).toEqual([{ t: old + DAY, p: 0.2 }]);
+  });
+
+  it("细网格一个点都没有:再用 3 小时网格问一次,不把「这个粒度没了」读成「没成交」", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(ok(page([])))
+      .mockResolvedValueOnce(ok(page([row(NOW - 5 * DAY, 0.7, 10_800)])));
+    vi.stubGlobal("fetch", fetchMock);
+    const pts = await fetchPriceSeries("tok", NOW - 6 * DAY, NOW - 4 * DAY, 10, { nowSec: NOW });
+    expect(asked(fetchMock).map((q) => q.get("bucket_seconds"))).toEqual(["600", "10800"]);
+    expect(pts).toEqual([{ t: NOW - 5 * DAY, p: 0.7 }]);
+    // 两次都没有:空数组(调用方据此写墓碑)
+    stubRows([]);
+    expect(await fetchPriceSeries("tok", NOW - 6 * DAY, NOW - 4 * DAY, 10, { nowSec: NOW })).toEqual([]);
+  });
+
+  it("空窗口、整个在现在之后的窗口:不花请求,给空数组", async () => {
+    const fetchMock = stubRows([row(NOW, 0.5)]);
+    expect(await fetchPriceSeries("tok", NOW - 10, NOW - 10, 10, { nowSec: NOW })).toEqual([]);
+    expect(await fetchPriceSeries("tok", NOW + 60, NOW + 600, 10, { nowSec: NOW })).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetchGridWindow:按给的网格问,不挑、不退回", async () => {
+    const fetchMock = stubRows([]);
+    expect(await fetchGridWindow("tok", NOW - 90 * DAY - 3_600, NOW - 90 * DAY, 60, { nowSec: NOW })).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(asked(fetchMock)[0].get("bucket_seconds")).toBe("60");
+  });
+});
+
+describe("createPriceReaders(后台补数共用一条节拍)", () => {
+  it("几路并发合计,请求开始时刻至少隔 gapMs", async () => {
+    const starts: number[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        starts.push(Date.now());
+        return ok(page([row(T, 0.5)]));
+      }),
+    );
+    const readers = createPriceReaders(40);
+    // 读的是真时钟:目标放在一天前。
+    const t = Math.floor(Date.now() / 1000) - DAY;
+    await Promise.all([
+      readers.fetchPriceAt("a", t),
+      readers.fetchPriceAt("b", t),
+      readers.fetchPriceSeries("c", t - 3_600, t),
+    ]);
+    expect(starts).toHaveLength(3);
+    const sorted = [...starts].sort((x, y) => x - y);
+    expect(sorted[1] - sorted[0]).toBeGreaterThanOrEqual(35);
+    expect(sorted[2] - sorted[1]).toBeGreaterThanOrEqual(35);
   });
 });
 
@@ -162,17 +341,27 @@ describe("pickMinuteMarks(成交后 1、5、15 分钟的价格,可跟性报告)"
     expect(pickMinuteMarks(zero, FILL)[0]).toBe(grid().find((x) => x.t === FILL - 30)?.p);
   });
 
-  it("fetchMinuteMarks:一次请求,fidelity=1,从成交前 2 分钟到最后一个标记后 1 分钟", async () => {
-    const fetchMock = stubHistory(grid());
-    const out = await fetchMinuteMarks("tok", FILL);
+  it("fetchMinuteMarks:一次请求,1 分钟网格,从成交前 2 分钟到最后一个标记后 1 分钟", async () => {
+    const fetchMock = stubRows(grid().map(({ t, p }) => row(t, p)));
+    const out = await fetchMinuteMarks("tok", FILL, { nowSec: FILL + 3_600 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = new URL(String(fetchMock.mock.calls[0][0]));
-    expect(url.pathname).toBe("/prices-history");
-    expect(url.searchParams.get("market")).toBe("tok");
-    expect(url.searchParams.get("fidelity")).toBe("1");
-    expect(url.searchParams.get("startTs")).toBe(String(FILL - 120));
-    expect(url.searchParams.get("endTs")).toBe(String(FILL + 960));
+    expect(url.host).toBe("data-api.polymarket.com");
+    expect(url.pathname).toBe("/v2/prices-history");
+    expect(url.searchParams.get("token_id")).toBe("tok");
+    expect(url.searchParams.get("bucket_seconds")).toBe("60");
+    expect(url.searchParams.get("start")).toBe(String(FILL - 120));
+    expect(url.searchParams.get("end")).toBe(String(FILL + 960));
     expect(out).toEqual(pickMinuteMarks(grid(), FILL));
     expect(out.every((p) => typeof p === "number")).toBe(true);
+  });
+
+  it("成交满 7 天以后 v2 不保证 1 分钟网格:改问 5 分钟,三个标记全部留空(不拿粗点冒充)", async () => {
+    const coarse: ReturnType<typeof row>[] = [];
+    for (let t = FILL - 300; t <= FILL + 1_200; t += 300) coarse.push(row(t, 0.5, 300));
+    const fetchMock = stubRows(coarse);
+    const out = await fetchMinuteMarks("tok", FILL, { nowSec: FILL + 8 * DAY });
+    expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get("bucket_seconds")).toBe("300");
+    expect(out).toEqual([null, null, null]);
   });
 });
