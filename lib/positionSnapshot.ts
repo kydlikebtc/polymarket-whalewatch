@@ -13,7 +13,10 @@ import { fetchWithRetry, retryAfterMs } from "./fetchWithRetry";
 //   - summary:date, cut(截止时刻), closed_block, positions(仓数), value, cost_basis,
 //     value_by_source {settlement, mark, basis}。
 //   - 早于 2025-12-31 或今天:400 "date must be a closed UTC day between 2025-12-31 and …"。
-//   - 限流很紧:第一次 7 秒(现算),连问两次就 429,retry-after 16 秒。
+//   - 限流很紧:第一次 7 秒(现算),连问两次就 429,retry-after 16 秒。PR 金丝雀 2026-12-11
+//     隔 3 / 6 / 12 秒各问 5 天:15 次里 4 次 200,其余 429,retry-after 倒着数(10→7→4→1),
+//     一次 200 之后下一次大约要等 25–30 秒:全站大约 30 秒一次。答一次 4–6 秒。一页 1,000 行
+//     约 520 KB,行不按市值排;样本钱包一天 82,679 个仓。
 //
 // 所以全站只按需读:钱包页有人点开某一天才排队去问,一次只跑一个,两次请求之间至少隔
 // SNAPSHOT_GAP_MS,上游给了 retry-after 就等够;读到的一天整份存进 wallet_snapshot_days(只留市值
@@ -29,12 +32,12 @@ export const SNAPSHOT_PAGE_LIMIT = 1000;
 export const SNAPSHOT_MAX_PAGES = 3;
 /** 存下几个仓:市值最大的这么多个。 */
 export const SNAPSHOT_KEEP_ROWS = 500;
-/** 两次上游请求之间至少隔这么久(金丝雀:连问两次就 429,retry-after 16 秒)。 */
-export const SNAPSHOT_GAP_MS = 9_000;
+/** 两次上游请求之间至少隔这么久(金丝雀 2026-12-11:大约 30 秒才放一次)。 */
+export const SNAPSHOT_GAP_MS = 30_000;
 /** 上游让等的时间最多等这么久;更久就这一单先失败,让人过会儿再点。 */
 export const SNAPSHOT_RETRY_AFTER_MAX_MS = 60_000;
-/** 排队最多几单(全站)。 */
-export const SNAPSHOT_QUEUE_MAX = 20;
+/** 排队最多几单(全站;30 秒一次,排满要等五分钟以上)。 */
+export const SNAPSHOT_QUEUE_MAX = 10;
 /** 读失败的一单记多久(这段时间里再点直接说失败了,不再排队)。 */
 export const SNAPSHOT_FAILED_TTL_MS = 5 * 60_000;
 /** 缓存表留多久(按读到的时刻)。 */

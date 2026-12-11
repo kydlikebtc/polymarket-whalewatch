@@ -346,13 +346,14 @@ describe("SnapshotQueue", () => {
     const { q, sleeps, tick } = setup(async (wallet, date, deps) => {
       await deps?.beforeCall?.();
       calls += 1;
-      deps?.afterCall?.(16_000);
-      throw new SnapshotHttpError(429, 16_000, "HTTP 429: Too Many Requests");
+      deps?.afterCall?.(45_000);
+      throw new SnapshotHttpError(429, 45_000, "HTTP 429: Too Many Requests");
     });
     q.enqueue(W, "2026-12-10");
     for (let i = 0; i < 5; i++) await flush();
     expect(calls).toBe(2);
-    expect(sleeps).toEqual([16_000]);
+    // 等的是 retry-after 和最小间隔里长的那个。
+    expect(sleeps).toEqual([45_000]);
     expect(q.state(W, "2026-12-10")).toEqual({
       state: "failed",
       error: "HTTP 429: Too Many Requests",

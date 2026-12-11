@@ -25,9 +25,9 @@ import {
 /** 表里先列几个仓(再多点「全部」)。 */
 const FIRST_ROWS = 20;
 /** 读到之前每隔多久再问一次本站。 */
-const POLL_MS = 4_000;
-/** 等这么久还没读到就不再自动问了(页面写「还在排队」,可以再点)。 */
-const POLL_MAX_MS = 3 * 60_000;
+const POLL_MS = 5_000;
+/** 等这么久还没读到就不再自动问了(页面写「还在排队」,可以再点)。上游大约 30 秒放一次,排满 10 单要五分钟以上。 */
+const POLL_MAX_MS = 8 * 60_000;
 
 export default function WalletSnapshotBlock({ address }: { address: string }) {
   const { t } = useLang();

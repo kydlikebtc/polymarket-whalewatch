@@ -44,8 +44,8 @@ Since 12-04 Polymarket's `/v2/positions/snapshot` answers what a wallet held at 
 2025-12-31. The wallet page gains a 「持仓日历」 block: pick a day to see the wallet's positions, value, cost and
 unrealized P&L that day (value split by closing price, settlement price and cost), its largest positions, and with
 「和前一天比」 what it opened, added to, reduced or closed since the day before. The PR canary found the route tightly
-rate-limited (a 429 after two calls), so the page never reads it on its own: a day is read when someone clicks, one at
-a time across the site with at least 9 seconds between calls (`lib/positionSnapshot.ts`), and stored in
+rate-limited (about one call per 30 seconds), so the page never reads it on its own: a day is read when someone clicks,
+one at a time across the site with at least 30 seconds between calls (`lib/positionSnapshot.ts`), and stored in
 `wallet_snapshot_days` for 30 days (500 largest positions plus Polymarket's totals). A daily canary probe guards the
 row and summary fields; a PR-only probe measures page size, order and the rate limit. Display only.
 

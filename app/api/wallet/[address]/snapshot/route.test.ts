@@ -143,8 +143,8 @@ describe("GET /api/wallet/[address]/snapshot", () => {
       "2026-12-10",
     ]);
 
-    // 和前一天比:前一天没有,排队去读(本地已有的那天不再问)。两次上游请求之间至少隔 9 秒:钟拨过去。
-    vi.setSystemTime(Date.now() + 10_000);
+    // 和前一天比:前一天没有,排队去读(本地已有的那天不再问)。两次上游请求之间至少隔 30 秒:钟拨过去。
+    vi.setSystemTime(Date.now() + 31_000);
     await call("?date=2026-12-10&compare=1&fetch=1");
     await waitFor(
       async () => (await call("?date=2026-12-10&compare=1")).body.prev != null,
