@@ -29,6 +29,7 @@ const zh = (s: string, v?: Record<string, string | number>) =>
 /** 列多少组。 */
 const SHOW = 30;
 const WRAP = { whiteSpace: "normal", minWidth: 220 } as const;
+const LEFT = { textAlign: "left" } as const;
 
 export default function SameEntityCard({ token }: { token: string }) {
   const [data, setData] = useState<SameEntityAdminResponse | null>(null);
@@ -168,10 +169,14 @@ export default function SameEntityCard({ token }: { token: string }) {
                   {shown.map((c) => (
                     <tr key={c.wallets.join(",")}>
                       <td data-label="组">
-                        <Tag variant={c.strong ? "warn" : "default"}>
-                          {groupKind(c, zh)}
-                        </Tag>
-                        <div className="ds-hint">{c.wallets.length} 个钱包</div>
+                        <div className="cell-stack cell-stack--start">
+                          <Tag variant={c.strong ? "warn" : "default"}>
+                            {groupKind(c, zh)}
+                          </Tag>
+                          <span className="ds-hint">
+                            {c.wallets.length} 个钱包
+                          </span>
+                        </div>
                       </td>
                       <td className="num" data-label="钱包">
                         <div className="cell-stack cell-stack--start">
@@ -183,22 +188,28 @@ export default function SameEntityCard({ token }: { token: string }) {
                         </div>
                       </td>
                       <td style={WRAP} data-label="线索">
-                        {c.evidence.map((e, i) => {
-                          const x = evidenceText(e, zh);
-                          return (
-                            <div key={i} style={{ marginBottom: "var(--s-2)" }}>
-                              <div>{x.head}</div>
-                              {x.lines.map((l) => (
-                                <div key={l} className="ds-hint">
-                                  {l}
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })}
+                        {/* 包一层：手机上一格折成 flex 的一行，几条线索要上下排、靠左。 */}
+                        <div style={LEFT}>
+                          {c.evidence.map((e, i) => {
+                            const x = evidenceText(e, zh);
+                            return (
+                              <div
+                                key={i}
+                                style={{ marginBottom: "var(--s-2)" }}
+                              >
+                                <div>{x.head}</div>
+                                {x.lines.map((l) => (
+                                  <div key={l} className="ds-hint">
+                                    {l}
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </td>
                       <td style={WRAP} data-label="合计">
-                        <span className="ds-hint">
+                        <span className="ds-hint" style={LEFT}>
                           {totalsText(c.totals, c.wallets.length, zh)}
                         </span>
                       </td>
