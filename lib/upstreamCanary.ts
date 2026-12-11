@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { attentionRoutes, findRoute, routeLine } from "./upstreamRoutes";
 
 // 上游契约金丝雀(第二轮规划 U14,2026-11-04)的纯函数部分:记下每一次上游
 // 交换、把结果判成「失败 / 提醒 / 通过」、解析官方变更日志、写报告。
@@ -742,6 +743,43 @@ export function collectNotices(
   return out;
 }
 
+/**
+ * 报告的「停用登记」一节(下一轮脑暴 W10,lib/upstreamRoutes.ts):登记里要人看的行(公告了
+ * 停用、本站还没完全迁走),响应头带弃用提示、登记里却标着现行的路由,这一轮碰到、登记里
+ * 没有的路由。三样都没有就不出这一节。
+ */
+export function registryReport(
+  run: Pick<CanaryRun, "probes" | "finishedAt">,
+  notices: Map<string, { notices: string[]; probes: number }>,
+): string[] {
+  const nowSec = Math.floor(run.finishedAt / 1000);
+  const out: string[] = [];
+  for (const r of attentionRoutes()) {
+    out.push(`- 要人看:${sanitizeInline(routeLine(r, nowSec))}`);
+  }
+  const unmarked = [...notices.keys()].filter(
+    (route) => findRoute(route)?.state === "current",
+  );
+  for (const route of unmarked) {
+    out.push(
+      `- \`${route}\` 的响应头带弃用提示,登记里还标着现行:去 lib/upstreamRoutes.ts 改登记`,
+    );
+  }
+  const seen = new Set<string>();
+  for (const p of run.probes) {
+    for (const ex of p.exchanges) {
+      const route = routeOf(ex.rawUrl);
+      if (!findRoute(route)) seen.add(route);
+    }
+  }
+  for (const route of [...seen].sort()) {
+    out.push(
+      `- \`${sanitizeInline(route)}\` 这一轮碰到了,登记里没有:去 lib/upstreamRoutes.ts 加一行`,
+    );
+  }
+  return out;
+}
+
 /** Markdown 报告:进 Actions 的运行摘要,也是 issue 的正文。 */
 export function renderReport(run: CanaryRun): string {
   const status = canaryStatus(run.probes);
@@ -805,6 +843,14 @@ export function renderReport(run: CanaryRun): string {
         .join(";");
       lines.push(`- \`${route}\`(${n.probes} 个探针碰到):${text}`);
     }
+  }
+
+  const reg = registryReport(run, notices);
+  if (reg.length > 0) {
+    lines.push("");
+    lines.push("### 停用登记");
+    lines.push("");
+    for (const l of reg) lines.push(l);
   }
 
   const docs = run.probes.filter((p) => p.group === "docs");

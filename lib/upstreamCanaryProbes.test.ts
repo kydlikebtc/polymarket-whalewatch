@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Trade } from "./types";
-import { canaryStatus, renderReport } from "./upstreamCanary";
+import { canaryStatus, registryReport, renderReport, routeOf } from "./upstreamCanary";
+import { findRoute } from "./upstreamRoutes";
 import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
   COUNTERPARTY_PASS_ENV,
@@ -611,6 +612,17 @@ afterEach(() => {
 });
 
 describe("runCanary against a fake upstream", () => {
+  it("every route the canary touches is in the stop registry (W10, lib/upstreamRoutes.ts)", async () => {
+    // 每天那一轮加上只在 PR 上跑的几个:碰到的每条路由都要登记过。新接一条上游路由先登记。
+    const env = Object.fromEntries(PROBES.filter((p) => p.optIn).map((p) => [p.optIn!, "1"]));
+    const run = await runCanary({ fetch: fakeFetch, wsFactory: bookSocket, gapMs: 0, env });
+    const routes = new Set(run.probes.flatMap((p) => p.exchanges.map((ex) => routeOf(ex.rawUrl))));
+    expect(routes.size).toBeGreaterThan(20);
+    const missing = [...routes].filter((r) => findRoute(r) == null).sort();
+    expect(missing).toEqual([]);
+    expect(registryReport(run, new Map()).filter((l) => l.includes("登记里没有"))).toEqual([]);
+  });
+
   it("passes every probe when each route answers in the shape the parsers read", async () => {
     const run = await runCanary({ fetch: fakeFetch, wsFactory: bookSocket, gapMs: 0, env: {} });
     const notPass = run.probes

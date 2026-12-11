@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Upstream sunset registry (上游停用登记)
+
+Two upstream retirements caught the site off guard in different ways: CLOB's price history had a successor announced
+on 09-04 with no date and answered 410 on 12-11, migrated the same day (#194); gamma's old `/markets` and `/events`
+have answered with `Sunset: 2026-05-01` for over 200 days and are still the fallback. Who had announced what, and what
+was still unmigrated, lived only in code comments and canary issues. `lib/upstreamRoutes.ts` now registers every
+upstream route the site calls (and the `hash` field of the CLOB market websocket, blank from 12-29): who uses it, its
+state (current / deprecated / retired), whether the site has migrated (done / fallback only / pending), the successor,
+and the announcement and sunset days. The daily canary report gains a 「停用登记」 section listing the rows that need a
+look, deprecation notices seen on routes the registry calls current, and routes the run hit that are not registered.
+/manage's health tab adds a card with the rows that need a look (today: gamma's old `/markets` and `/events`, kept as
+fallback, sunset passed). A test runs the canary against the fake upstream and requires every route it touches to be
+registered. Ops only: nothing is fetched differently.
+
 ### 2026-12-11 — Daily one-minute retention check (一分钟价保留期每天验)
 
 Since price history moved to the Data API's `/v2/prices-history` (PR #194), two things assume v2 keeps the one-minute

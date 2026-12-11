@@ -18,6 +18,7 @@ import {
   noticeHeaders,
   parseChangelog,
   parseChangelogDate,
+  registryReport,
   renderReport,
   tailLines,
   reportJson,
@@ -503,6 +504,35 @@ describe("verdict, fingerprint and report", () => {
     const json = reportJson(run) as { status: string; probes: unknown[] };
     expect(json.status).toBe("fail");
     expect(json.probes).toHaveLength(3);
+  });
+
+  it("停用登记一节:要人看的行、响应头带弃用提示却登记成现行的、登记里没有的路由(W10)", () => {
+    const hit = (url: string) => ex({ rawUrl: url, url });
+    const p = probe({
+      exchanges: [
+        hit("https://data-api.polymarket.com/v2/trades?limit=5"),
+        hit("https://data-api.polymarket.com/v2/brand-new?x=1"),
+        hit("https://gamma-api.polymarket.com/markets/keyset?limit=1"),
+      ],
+    });
+    const run = { startedAt: 0, finishedAt: Date.UTC(2026, 11, 11, 12), probes: [p], requests: 3 };
+    const notices = new Map([
+      ["gamma-api.polymarket.com/markets/keyset", { notices: ["deprecation: true"], probes: 1 }],
+    ]);
+    const lines = registryReport(run, notices);
+    expect(lines[0]).toBe(
+      "- 要人看:gamma-api.polymarket.com/markets · 已公告停用 · 只做兜底 · 继任者 gamma-api.polymarket.com/markets/keyset · 停用日 2026-05-01(已过 224 天)",
+    );
+    expect(lines).toContain(
+      "- `gamma-api.polymarket.com/markets/keyset` 的响应头带弃用提示,登记里还标着现行:去 lib/upstreamRoutes.ts 改登记",
+    );
+    expect(lines).toContain(
+      "- `data-api.polymarket.com/v2/brand-new` 这一轮碰到了,登记里没有:去 lib/upstreamRoutes.ts 加一行",
+    );
+    expect(lines.some((l) => l.includes("/v2/trades"))).toBe(false);
+    const md = renderReport(run);
+    expect(md).toContain("### 停用登记");
+    expect(md).toContain("- 要人看:gamma-api.polymarket.com/events");
   });
 
   it("gives each flagged probe one row, failures first", () => {

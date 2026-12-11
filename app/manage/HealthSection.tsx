@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import type { AdminSignalOverview } from "../../lib/adminOverview";
+import {
+  attentionRoutes,
+  routeLine,
+  UPSTREAM_ROUTES,
+} from "../../lib/upstreamRoutes";
 import { loopMeta } from "../loopMeta";
 import { StatCard, Tag } from "../ui";
 import { Dot, SectionHead } from "./bits";
@@ -55,6 +60,10 @@ export default function HealthSection({
 }) {
   // 结算对账卡的色/句由纯函数决定(./reconcileView,有测试);这里只负责摆。
   const reconcile = ops ? reconcileCardView(ops.settlementReconcile) : null;
+  // 上游停用登记(W10):要人看的路由各一行(纯数据,不读接口)。
+  const routeAlerts = attentionRoutes().map((r) =>
+    routeLine(r, Math.floor(Date.now() / 1000)),
+  );
   // 上游故障告警(W9):出事的调用点各一行,卡的数值染红。
   const alarmLines = ops
     ? upstreamAlarmLines(ops.upstreamAlarms, Math.floor(Date.now() / 1000))
@@ -433,6 +442,33 @@ export default function HealthSection({
                 )}
               </>
             )}
+          </StatCard>
+          {/* 上游停用登记(W10,lib/upstreamRoutes.ts):公告了停用、本站还没完全迁走的路由。
+              登记是代码里的一张表,金丝雀每天拿实际碰到的路由和弃用响应头核对它。 */}
+          <StatCard label="上游停用登记">
+            <div
+              className="kpi-value"
+              style={
+                routeAlerts.length > 0 ? { color: "var(--ww-warn)" } : undefined
+              }
+            >
+              {routeAlerts.length}
+              <span className="muted" style={{ fontSize: "0.72em" }}>
+                {" 条要看"}
+              </span>
+            </div>
+            {routeAlerts.map((line) => (
+              <div
+                key={line}
+                className="kpi-sub"
+                style={{ overflowWrap: "anywhere" }}
+              >
+                {line}
+              </div>
+            ))}
+            <div className="kpi-sub">
+              {`共登记 ${UPSTREAM_ROUTES.length} 条，金丝雀每天核对`}
+            </div>
           </StatCard>
           {/* 合单引擎的抓取延迟(拆单聚合 S10):收单只在间隔之外等 15 秒,超过它的
               成交多了就该加大宽限。「—」= 近 24 小时没有成交进合单,不是 0 秒。 */}
