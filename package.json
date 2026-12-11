@@ -18,6 +18,7 @@
     "order-hash-calibrate": "tsx scripts/order-hash-calibrate.ts",
     "gate-readings": "tsx scripts/gate-readings.ts",
     "weekly-ops": "tsx scripts/weekly-ops.ts",
+    "web-push-keys": "tsx scripts/web-push-keys.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

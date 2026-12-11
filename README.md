@@ -197,6 +197,22 @@ npx tsx scripts/test-telegram.ts   # send a test message
 
 Leave both blank to run in record-only mode — matches still land in SQLite and on `/alerts`.
 
+### Enable browser push (optional)
+
+Members can get their personal-rule notifications as browser push, with no Telegram or Discord account (on iPhone and
+iPad after adding the site to the home screen, iOS 16.4+). It stays off until both keys are set:
+
+```bash
+npm run web-push-keys      # prints a VAPID key pair
+# in .env:
+#   WEB_PUSH_PUBLIC_KEY=...
+#   WEB_PUSH_PRIVATE_KEY=...
+#   WEB_PUSH_SUBJECT=mailto:you@example.com   # optional; defaults to PUBLIC_URL
+```
+
+Then each member turns it on per browser under `/me → Connections → Browser push` and ticks “Browser push” on a rule.
+If you change the keys, browsers that had push on must turn it on again.
+
 ### Enable 𝕏 auto-broadcast (optional)
 
 Only the **app-level** key pair is required; the posting account is authorized separately through `/manage → 𝕏 播报账号` (3-legged OAuth, multiple accounts, one active at a time, switching takes effect within a cycle without a restart). Register `<PUBLIC_URL>/api/x-callback` as the app's callback URI first.
@@ -252,7 +268,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 5547 tests across 435 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (123 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (135 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
