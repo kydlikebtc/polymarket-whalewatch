@@ -2393,7 +2393,9 @@ function ResolutionProgress({
     case "proposed":
       tag = <Tag>{t("结算：挑战期")}</Tag>;
       if (v) bits.push(t("提议 {o}", { o: v }));
-      if (st.expectedAt != null) {
+      if (st.uma?.challengeEndsAt != null) {
+        bits.push(t("挑战期到 {t}", { t: when(st.uma.challengeEndsAt) }));
+      } else if (st.expectedAt != null) {
         bits.push(t("预计 {t}", { t: when(st.expectedAt) }));
       }
       break;
@@ -2418,6 +2420,20 @@ function ResolutionProgress({
       break;
     default:
       tag = <Tag>{t("结算状态 {s}", { s: st.status })}</Tag>;
+  }
+  // 新版(V2)市场走 UMA 的(W4):第几轮、一共提议 / 质疑过几次。第一轮、没人质疑过就不写。
+  if (st.uma && st.phase !== "resolved") {
+    if ((st.uma.cycle ?? 1) > 1) {
+      bits.push(t("UMA 第 {n} 轮", { n: st.uma.cycle ?? 1 }));
+    }
+    if (st.uma.disputeCount > 0) {
+      bits.push(
+        t("提议 {p} 次 · 质疑 {d} 次", {
+          p: st.uma.proposalCount,
+          d: st.uma.disputeCount,
+        }),
+      );
+    }
   }
   return (
     <>

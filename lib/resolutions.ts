@@ -98,6 +98,72 @@ export function parseResolutionTs(v: unknown): number | null {
 
 const optStr = z.string().nullable().optional().catch(null);
 const optBool = z.boolean().nullable().optional().catch(null);
+const optInt = z.number().int().nullable().optional().catch(null);
+
+// Protocol V2 走 UMA 结算的市场(2026-12-04 起,下一轮脑暴 W4):行上多一个 uma 对象,写当前这一轮
+// (cycle,从 1 数;每次质疑开新的一轮)的请求、提议和质疑。文档(Get resolution state,12-11 读):
+//   - state:requested / proposed / disputed / settled;
+//   - proposal:proposer、price(1e18 刻度的数字串)、proposed_at、expires_at(挑战期结束)、
+//     transaction_hash、log_index;dispute:disputer、disputed_at、…;都可以是 null;
+//   - proposal_count、dispute_count:所有轮加起来;settled_price:settled 时才有。
+// 顶层 status 是市场自己的结算状态(V2 的 initialized / active / arbitration / resolved),
+// **UMA 结清之前不动** —— 所以这类市场光看 status 一直是「待提议」,阶段要从 uma 推(toState)。
+// 文档没有保证金(bond)字段,本站也不猜。
+const UmaProposalSchema = z
+  .object({
+    proposer: optStr,
+    price: optStr,
+    proposed_at: optStr,
+    expires_at: optStr,
+  })
+  .nullable()
+  .optional()
+  .catch(null);
+const UmaDisputeSchema = z
+  .object({
+    disputer: optStr,
+    disputed_at: optStr,
+  })
+  .nullable()
+  .optional()
+  .catch(null);
+const UmaSchema = z
+  .object({
+    state: z.string().min(1),
+    cycle: optInt,
+    requested_at: optStr,
+    proposal_count: optInt,
+    dispute_count: optInt,
+    proposal: UmaProposalSchema,
+    dispute: UmaDisputeSchema,
+    settled_price: optStr,
+  })
+  .nullable()
+  .optional()
+  .catch(null);
+
+/** V2 市场 UMA 结算的当前这一轮(uma 对象);不走 UMA 的市场是 null。 */
+export interface UmaRound {
+  /** requested / proposed / disputed / settled(小写,开放集)。 */
+  state: string;
+  /** 第几轮(从 1 数;每次质疑开新的一轮);上游没给 null。 */
+  cycle: number | null;
+  requestedAt: number | null;
+  /** 所有轮加起来的提议、质疑次数。 */
+  proposalCount: number;
+  disputeCount: number;
+  /** 这一轮的提议:落在哪边、谁提的、什么时候、挑战期到几点。没有提议全是 null。 */
+  proposed: Verdict | null;
+  proposer: string | null;
+  proposedAt: number | null;
+  /** 挑战期结束(过了没人质疑就结清)。 */
+  challengeEndsAt: number | null;
+  /** 这一轮的质疑。 */
+  disputer: string | null;
+  disputedAt: number | null;
+  /** UMA 结清的价格(settled 时才有)。 */
+  settled: Verdict | null;
+}
 
 const RowSchema = z.object({
   condition_id: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
@@ -112,6 +178,7 @@ const RowSchema = z.object({
   expected_settlement_time: optStr,
   last_update_timestamp: z.unknown().optional(),
   resolved_at: optStr,
+  uma: UmaSchema,
 });
 
 export interface ResolutionState {
@@ -139,6 +206,8 @@ export interface ResolutionState {
   /** 链上结算时刻(秒),只有终局行有。 */
   resolvedAt: number | null;
   wasArbitrated: boolean | null;
+  /** V2 市场的 UMA 这一轮(W4);不走 UMA、或者上游没给是 null。 */
+  uma?: UmaRound | null;
 }
 
 const CONTESTED_STATUSES = new Set([
@@ -148,8 +217,82 @@ const CONTESTED_STATUSES = new Set([
   "arbitration",
 ]);
 
+const lowerAddr = (v: string | null | undefined): string | null =>
+  v && /^0x[0-9a-fA-F]{40}$/.test(v.trim()) ? v.trim().toLowerCase() : null;
+
+function toUma(u: NonNullable<z.infer<typeof UmaSchema>>): UmaRound {
+  const p = u.proposal ?? null;
+  const d = u.dispute ?? null;
+  return {
+    state: u.state.trim().toLowerCase(),
+    cycle: u.cycle != null && u.cycle > 0 ? u.cycle : null,
+    requestedAt: parseResolutionTs(u.requested_at),
+    proposalCount: Math.max(0, u.proposal_count ?? 0),
+    disputeCount: Math.max(0, u.dispute_count ?? 0),
+    proposed: verdictFromPrice(p?.price),
+    proposer: lowerAddr(p?.proposer),
+    proposedAt: parseResolutionTs(p?.proposed_at),
+    challengeEndsAt: parseResolutionTs(p?.expires_at),
+    disputer: lowerAddr(d?.disputer),
+    disputedAt: parseResolutionTs(d?.disputed_at),
+    settled: verdictFromPrice(u.settled_price),
+  };
+}
+
+/**
+ * V2 的 UMA 这一轮 → 本站的阶段和提议。只在顶层 status 还说不出(待提议、没见过的状态)时用:
+ * 顶层已经是已结算或仲裁中,就听顶层的。
+ *   - settled:已结算,结果是 UMA 结清的价;
+ *   - proposed:挑战期;不是第一轮(前面被质疑过)就是重新提议;
+ *   - disputed:这一轮的提议被质疑了 —— 质疑满两次交 UMA 投票,不然等重新提议;
+ *   - requested:等人提议;前面被质疑过(第二轮起)算「被质疑,等重新提议」。
+ */
+export function umaPhase(
+  u: UmaRound,
+): { phase: ResolutionPhase; verdict: Verdict | null } | null {
+  const retried = (u.cycle ?? 1) > 1 || u.disputeCount > 0;
+  switch (u.state) {
+    case "settled":
+      return { phase: "resolved", verdict: u.settled ?? u.proposed };
+    case "proposed":
+      return { phase: "proposed", verdict: u.proposed };
+    case "disputed":
+      return {
+        phase: u.disputeCount >= 2 ? "disputed" : "challenged",
+        verdict: u.proposed,
+      };
+    case "requested":
+      return { phase: retried ? "challenged" : "pending", verdict: null };
+    default:
+      return null;
+  }
+}
+
 function toState(r: z.infer<typeof RowSchema>): ResolutionState {
   const status = r.status.trim().toLowerCase();
+  const uma = r.uma ? toUma(r.uma) : null;
+  const fromUma =
+    uma && (phaseOf(status) === "pending" || phaseOf(status) === "unknown")
+      ? umaPhase(uma)
+      : null;
+  if (fromUma) {
+    return {
+      conditionId: r.condition_id.toLowerCase(),
+      status,
+      phase: fromUma.phase,
+      verdict: fromUma.verdict,
+      contested:
+        r.was_disputed === true ||
+        uma!.disputeCount > 0 ||
+        (uma!.cycle ?? 1) > 1,
+      extendedReview: r.extended_review === true,
+      expectedAt: parseResolutionTs(r.expected_settlement_time),
+      updatedAt: parseResolutionTs(r.last_update_timestamp),
+      resolvedAt: parseResolutionTs(r.resolved_at),
+      wasArbitrated: r.was_arbitrated ?? null,
+      uma,
+    };
+  }
   const phase = phaseOf(status);
   const proposed = verdictFromPrice(r.proposed_price);
   const reproposed = verdictFromPrice(r.reproposed_price);
@@ -177,6 +320,7 @@ function toState(r: z.infer<typeof RowSchema>): ResolutionState {
     updatedAt: parseResolutionTs(r.last_update_timestamp),
     resolvedAt: parseResolutionTs(r.resolved_at),
     wasArbitrated: r.was_arbitrated ?? null,
+    uma,
   };
 }
 

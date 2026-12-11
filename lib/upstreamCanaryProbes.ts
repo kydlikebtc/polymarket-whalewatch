@@ -3,6 +3,7 @@ import { fetchComboDetail, parseComboRows } from "./comboFills";
 import { COMBO_MIN_USD } from "./comboRules";
 import { readV2Page } from "./dataApiV2";
 import { EW_MIN_MARKET_VOLUME, fetchRecentlyClosedMarkets } from "./earlyWinner";
+import { dataApiV2Url } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 import {
   fetchEventCategories,
@@ -85,7 +86,7 @@ import {
 import { fetchFineSeries } from "./priceHistoryV2";
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
-import { fetchResolution } from "./resolutions";
+import { fetchResolution, parseResolutionRows } from "./resolutions";
 import { fetchGlobalOi } from "./seriesGlobal";
 import {
   fetchClosedHolders,
@@ -1098,6 +1099,92 @@ const resolutionsProbe: Probe = {
     } else {
       c.info(`已结算(${st.status})`);
     }
+  },
+};
+
+// V2 市场走 UMA 结算的那一段(下一轮脑暴 W4,2026-12-11):/v2/resolutions 的行上多一个 uma 对象
+// (当前这一轮的请求、提议、质疑,lib/resolutions.ts toUma)。新版市场的顶层 status 在 UMA 结清前
+// 不动,本站的阶段要从 uma 推,挑战期截止读 uma.proposal.expires_at。每天验一遍:近一天结算的
+// 市场里(涨跌盘走 Chainlink,不看)挑最多 12 个逐个问,带 uma 的看字段还在不在、本站读不读得出。
+const UMA_PROBE_MAX = 12;
+const UMA_KEYS = ["state", "proposal_count", "dispute_count", "proposal"] as const;
+
+const resolutionsUmaProbe: Probe = {
+  id: "resolutions-uma",
+  group: "data-api",
+  label: "GET /v2/resolutions · 新版市场的 UMA 一轮(结算进度、日历的挑战期截止)",
+  timeoutMs: 120_000,
+  async run(c) {
+    const closed = await fetchRecentlyClosedMarkets({
+      sinceSec: c.nowSec - 86_400,
+      maxMarkets: 100,
+      pageSize: 100,
+      maxPages: 1,
+    });
+    const picks = closed
+      .filter((m) => !/up or down/i.test(m.title))
+      .slice(0, UMA_PROBE_MAX);
+    if (picks.length === 0) {
+      c.info("近一天没有新结算的市场(涨跌盘除外),这一轮没验");
+      return;
+    }
+    let withUma = 0;
+    const states = new Map<string, number>();
+    let sample: string | null = null;
+    for (const m of picks) {
+      const res = await fetchWithRetry(
+        dataApiV2Url("/resolutions", { condition: m.conditionId }),
+        {
+          attempts: 2,
+          timeoutMs: 10_000,
+          headers: { "User-Agent": "polymarket-monitor" },
+          label: "canary",
+        },
+      );
+      if (!res.ok) continue; // 请求层发现会报
+      const body = (await res.json()) as { data?: Record<string, unknown>[] };
+      const row = Array.isArray(body?.data) ? body.data[0] : undefined;
+      const uma = row?.uma;
+      if (uma == null || typeof uma !== "object") continue;
+      withUma += 1;
+      const u = uma as Record<string, unknown>;
+      const state = typeof u.state === "string" ? u.state : "(没给)";
+      states.set(state, (states.get(state) ?? 0) + 1);
+      if (sample == null) {
+        const keys = (o: unknown) =>
+          o && typeof o === "object" ? Object.keys(o).sort().join(",") : String(o);
+        sample = `「${m.title}」status ${String(row?.status)}:uma{${keys(u)}};proposal{${keys(u.proposal)}};dispute{${keys(u.dispute)}}`;
+        const miss = UMA_KEYS.filter((k) => !(k in u));
+        if (miss.length > 0) {
+          c.fail(
+            `missing:uma.${miss.join(",uma.")}`,
+            `uma 对象缺字段 ${miss.join("、")}:本站的阶段和挑战期截止要读它们`,
+          );
+        }
+      }
+      const parsed = parseResolutionRows(body).get(m.conditionId.toLowerCase());
+      if (!parsed?.uma) {
+        c.fail(
+          "uma_unparsed",
+          `「${m.title}」上游给了 uma 对象,本站读出来是空的:字段形状可能变了`,
+        );
+        break;
+      }
+      const p = u.proposal as Record<string, unknown> | null | undefined;
+      if (p && p.expires_at != null && parsed.uma.challengeEndsAt == null) {
+        c.warn(
+          "uma_expiry_unread",
+          `「${m.title}」提议带 expires_at(${String(p.expires_at)}),本站读不出挑战期截止`,
+        );
+      }
+    }
+    c.info(
+      `近一天结算的 ${closed.length} 个市场里问了 ${picks.length} 个,${withUma} 个带 uma${
+        withUma > 0
+          ? `(state:${[...states].map(([k, n]) => `${k} ${n}`).join("、")})`
+          : ""
+      }${sample ? `;${sample}` : ""}`,
+    );
   },
 };
 
@@ -3430,6 +3517,7 @@ export const PROBES: Probe[] = [
   oiProbe,
   globalOiProbe,
   resolutionsProbe,
+  resolutionsUmaProbe,
   fineSeriesProbe,
   minuteRetentionProbe,
   priceAtProbe,

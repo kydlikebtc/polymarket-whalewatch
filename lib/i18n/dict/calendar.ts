@@ -81,8 +81,10 @@ export const DICT_CALENDAR: Record<string, string> = {
   "挑战期内的那份提议；重新提议过的取最新一份。提议不是结果，挑战期内可被质疑。只有本站跟踪结算进度的市场有。":
     "The proposal in the challenge window, or the latest one if it was proposed again. A proposal is not the result and can be challenged during the window. Only markets whose resolution this site tracks have one.",
   预计结算: "Expected resolution",
-  "上游给的预计结算时刻：估计，不是保证。只有本站跟踪结算进度的市场有。":
-    "The expected resolution time from upstream: an estimate, not a guarantee. Only markets whose resolution this site tracks have one.",
+  "上游给的预计结算时刻：估计，不是保证。只有本站跟踪结算进度的市场有。走 UMA 的新版（V2）市场在挑战期里还写着挑战期到几点：过了没人质疑就结清。":
+    "The upstream estimate of when it settles: an estimate, not a promise. Only markets this site tracks resolution for have it. New (V2) markets resolving through UMA also show when the challenge window ends during it: if nobody disputes by then, it settles.",
+  "挑战期到 {t}": "challenge window ends {t}",
+  挑战期截止: "End of the challenge window",
   "事件的未平仓量（Polymarket 给的）；没有就是这个市场的，负风险盘的市场读数不算。":
     "Open interest of the event, as Polymarket reports it; without that, this market's own, which is left out for neg-risk markets.",
   "筛出来的市场里，现在没有在挑战期或被质疑的。":

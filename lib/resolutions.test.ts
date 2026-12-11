@@ -6,6 +6,7 @@ import {
   parseResolutionRows,
   parseResolutionTs,
   phaseOf,
+  umaPhase,
   verdictFromPayouts,
   verdictFromPrice,
   type ResolutionState,
@@ -200,6 +201,7 @@ describe("parseResolutionRows(线上原样行)", () => {
       updatedAt: 1752267880,
       resolvedAt: null,
       wasArbitrated: null,
+      uma: null,
     });
   });
 
@@ -292,6 +294,183 @@ describe("parseResolutionRows(线上原样行)", () => {
     for (const body of [null, [], "x", { data: "x" }, {}]) {
       expect(parseResolutionRows(body).size).toBe(0);
     }
+  });
+});
+
+// 新版(Protocol V2)市场走 UMA 的行(字段按 2026-12 的 Get resolution state 文档):顶层 status 是
+// 市场自己的状态,UMA 结清前不动;这一轮的请求、提议、质疑在 uma 里。
+const V2_CID = `0x${"ab".repeat(32)}`;
+const v2Row = (uma: Record<string, unknown> | null, status = "active") => ({
+  condition_id: V2_CID,
+  status,
+  extended_review: false,
+  was_disputed: false,
+  transaction_hash: `0x${"1".repeat(64)}`,
+  log_index: "4",
+  last_update_timestamp: "2026-12-10T08:00:00Z",
+  uma,
+});
+const proposal = (price: string, expires = "2026-12-10T10:00:00Z") => ({
+  proposer: `0x${"AB".repeat(20)}`,
+  price,
+  proposed_at: "2026-12-10T08:00:00Z",
+  expires_at: expires,
+  transaction_hash: `0x${"2".repeat(64)}`,
+  log_index: 7,
+});
+const ts = (iso: string) => Date.parse(iso) / 1000;
+
+describe("新版市场的 uma 对象(W4)", () => {
+  it("挑战期:阶段和提议从 uma 来,挑战期截止读 expires_at", () => {
+    const st = one(
+      v2Row({
+        state: "proposed",
+        cycle: 1,
+        requested_at: "2026-12-10T07:00:00Z",
+        proposal_count: 1,
+        dispute_count: 0,
+        proposal: proposal("0"),
+        dispute: null,
+      }),
+    );
+    expect(st.status).toBe("active");
+    expect(st.phase).toBe("proposed");
+    expect(st.verdict).toEqual({ kind: "outcome", index: 1 });
+    expect(st.contested).toBe(false);
+    expect(st.uma).toEqual({
+      state: "proposed",
+      cycle: 1,
+      requestedAt: ts("2026-12-10T07:00:00Z"),
+      proposalCount: 1,
+      disputeCount: 0,
+      proposed: { kind: "outcome", index: 1 },
+      proposer: `0x${"ab".repeat(20)}`,
+      proposedAt: ts("2026-12-10T08:00:00Z"),
+      challengeEndsAt: ts("2026-12-10T10:00:00Z"),
+      disputer: null,
+      disputedAt: null,
+      settled: null,
+    });
+  });
+
+  it("被质疑一次等重新提议、第二轮挑战期、质疑满两次交投票、结清", () => {
+    const disputed1 = one(
+      v2Row({
+        state: "disputed",
+        cycle: 1,
+        proposal_count: 1,
+        dispute_count: 1,
+        proposal: proposal("1000000000000000000"),
+        dispute: {
+          disputer: `0x${"cd".repeat(20)}`,
+          disputed_at: "2026-12-10T09:00:00Z",
+        },
+      }),
+    );
+    expect([disputed1.phase, disputed1.contested]).toEqual([
+      "challenged",
+      true,
+    ]);
+    expect(disputed1.verdict).toEqual({ kind: "outcome", index: 0 });
+    expect(disputed1.uma?.disputedAt).toBe(ts("2026-12-10T09:00:00Z"));
+
+    const requested2 = one(
+      v2Row({
+        state: "requested",
+        cycle: 2,
+        proposal_count: 1,
+        dispute_count: 1,
+        proposal: null,
+        dispute: null,
+      }),
+    );
+    expect([
+      requested2.phase,
+      requested2.verdict,
+      requested2.contested,
+    ]).toEqual(["challenged", null, true]);
+
+    const proposed2 = one(
+      v2Row({
+        state: "proposed",
+        cycle: 2,
+        proposal_count: 2,
+        dispute_count: 1,
+        proposal: proposal("0"),
+        dispute: null,
+      }),
+    );
+    expect([proposed2.phase, proposed2.contested]).toEqual(["proposed", true]);
+
+    const vote = one(
+      v2Row({
+        state: "disputed",
+        cycle: 2,
+        proposal_count: 2,
+        dispute_count: 2,
+        proposal: proposal("0"),
+        dispute: null,
+      }),
+    );
+    expect(vote.phase).toBe("disputed");
+
+    const settled = one(
+      v2Row({
+        state: "settled",
+        cycle: 1,
+        proposal_count: 1,
+        dispute_count: 0,
+        proposal: proposal("500000000000000000"),
+        settled_price: "500000000000000000",
+      }),
+    );
+    expect([settled.phase, settled.verdict]).toEqual([
+      "resolved",
+      { kind: "split" },
+    ]);
+  });
+
+  it("等人提议的第一轮是待提议;顶层已经结算或仲裁就听顶层的", () => {
+    expect(
+      one(
+        v2Row({
+          state: "requested",
+          cycle: 1,
+          proposal_count: 0,
+          dispute_count: 0,
+        }),
+      ).phase,
+    ).toBe("pending");
+    const top = one({
+      ...v2Row(
+        {
+          state: "proposed",
+          cycle: 1,
+          proposal_count: 1,
+          dispute_count: 0,
+          proposal: proposal("0"),
+        },
+        "resolved",
+      ),
+      payouts: [1, 0],
+    });
+    expect([top.phase, top.verdict]).toEqual([
+      "resolved",
+      { kind: "outcome", index: 0 },
+    ]);
+    expect(top.uma?.state).toBe("proposed");
+    expect(
+      one(v2Row({ state: "proposed", proposal: proposal("0") }, "arbitration"))
+        .phase,
+    ).toBe("disputed");
+  });
+
+  it("uma 坏了不连累整行;没见过的 uma 状态不改阶段", () => {
+    const bad = one(v2Row({ cycle: 1 } as Record<string, unknown>));
+    expect([bad.phase, bad.uma]).toEqual(["pending", null]);
+    const odd = one(v2Row({ state: "Expired", cycle: 1 }));
+    expect([odd.phase, odd.uma?.state]).toEqual(["pending", "expired"]);
+    expect(umaPhase({ ...odd.uma!, state: "expired" })).toBeNull();
   });
 });
 

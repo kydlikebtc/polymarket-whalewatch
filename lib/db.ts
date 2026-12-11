@@ -1135,6 +1135,15 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_visible ON market_clarifications(visible_at);
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_seen ON market_clarifications(first_seen_at);
   `);
+  // 挑战期到几点(2026-12-11,下一轮脑暴 W4):V2 市场 UMA 这一轮提议的 expires_at,只在挑战期里
+  // 有值。老行是 NULL,下一轮查到就补上。
+  try {
+    db.prepare(
+      "ALTER TABLE settlement_watch ADD COLUMN challenge_ends_at INTEGER",
+    ).run();
+  } catch {
+    // column already present
+  }
   // 拆单累计过档(2026-11-05,第二轮 U12,lib/accumAlerts.ts)。一行 = 引擎看到一个钱包在
   // 一个市场一个结果上拆单买入、留存成本过了一档(或升了一档)的那一刻:当时的金额、买入
   // 均价、窗口里最后一笔的价格、钱包在不在池子里。Telegram 的「拆单累计」和个人规则的

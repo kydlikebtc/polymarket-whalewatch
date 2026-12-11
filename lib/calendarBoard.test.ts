@@ -367,9 +367,21 @@ describe("readCalendarBoard:从库里读", () => {
         phase: "disputed",
         source: "resolutions",
         expectedAt: NOW + DAY,
+        challengeEndsAt: null,
         since: NOW - 2 * HOUR,
       });
       expect(cal.settleCheckedAt).toBe(NOW - 120);
+      // 新版市场在挑战期里(W4):挑战期截止跟着 settlement_watch 走。
+      db.prepare(
+        "UPDATE settlement_watch SET phase = 'proposed', status = 'active', challenge_ends_at = ? WHERE condition_id = ?",
+      ).run(NOW + 3 * HOUR, cid(2));
+      db.prepare(
+        "UPDATE market_latest SET uma_status = 'proposed' WHERE condition_id = ?",
+      ).run(cid(2));
+      expect(readCalendarBoard(db, NOW).settling[0]).toMatchObject({
+        phase: "proposed",
+        challengeEndsAt: NOW + 3 * HOUR,
+      });
       expect(cal.settleStale).toBe(false);
     } finally {
       db.close();

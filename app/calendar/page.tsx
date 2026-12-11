@@ -508,21 +508,29 @@ export default function CalendarPage() {
         key: "expectedAt",
         label: t("预计结算"),
         tip: t(
-          "上游给的预计结算时刻：估计，不是保证。只有本站跟踪结算进度的市场有。",
+          "上游给的预计结算时刻：估计，不是保证。只有本站跟踪结算进度的市场有。走 UMA 的新版（V2）市场在挑战期里还写着挑战期到几点：过了没人质疑就结清。",
         ),
         firstDir: "asc",
-        sortValue: (s) => s.expectedAt,
-        csv: (s) => isoTime(s.expectedAt),
+        sortValue: (s) => s.expectedAt ?? s.challengeEndsAt,
+        csv: (s) => isoTime(s.expectedAt ?? s.challengeEndsAt),
         render: (s) => {
-          if (s.expectedAt == null) return <Dash />;
-          const u = untilText(s.expectedAt, nowSec, t);
+          const at = s.expectedAt ?? s.challengeEndsAt;
+          if (at == null) return <Dash />;
+          const u = untilText(at, nowSec, t);
           return (
             <span className="cell-stack cell-stack--start">
-              <span>{dateTime(s.expectedAt)}</span>
+              <span>{dateTime(at)}</span>
               {u ? (
                 <span className="cell-sub">
                   {u.past ? u.text : t("{span}后", { span: u.text })}
                 </span>
+              ) : null}
+              {s.challengeEndsAt != null && s.challengeEndsAt !== at ? (
+                <span className="cell-sub">
+                  {t("挑战期到 {t}", { t: dateTime(s.challengeEndsAt) })}
+                </span>
+              ) : s.challengeEndsAt != null ? (
+                <span className="cell-sub">{t("挑战期截止")}</span>
               ) : null}
             </span>
           );

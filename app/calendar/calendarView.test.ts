@@ -61,6 +61,7 @@ const s = (over: Partial<SettlingMarket> = {}): SettlingMarket => ({
   source: "gamma",
   verdict: null,
   expectedAt: null,
+  challengeEndsAt: null,
   since: null,
   endTs: NOW - DAY,
   vol24: 1000,
