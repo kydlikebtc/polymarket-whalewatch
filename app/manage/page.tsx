@@ -20,6 +20,7 @@ import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
+import SignalHealthSection from "./SignalHealthSection";
 import OrderCalibrationSection from "./OrderCalibrationSection";
 import OrderEngineSection from "./OrderEngineSection";
 import SeriesSection from "./SeriesSection";
@@ -549,6 +550,9 @@ export default function ManagePage() {
               )}
               {wfSub === "markout-check" && (
                 <MarkoutCrosscheckSection token={token} />
+              )}
+              {wfSub === "signal-health" && (
+                <SignalHealthSection token={token} />
               )}
               {wfSub === "order-gates" && (
                 <OrderCalibrationSection token={token} group="gates" />

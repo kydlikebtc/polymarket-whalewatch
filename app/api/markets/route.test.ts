@@ -187,6 +187,9 @@ describe("GET /api/markets", () => {
 
   it("ETag 不看生成时刻:隔一会儿重算,内容没变还是同一个;表变了才换", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    // 钉在整点后一分钟再往后拨:看板按整点取 24 小时前的对照点,用真时钟时整点前 31 秒内开跑,拨过去
+    // 内容就变了,ETag 跟着变(2026-12-11 CI 在 18:00 前撞上过;和 /api/category 那个用例同一个坑)。
+    vi.setSystemTime(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 60_000);
     try {
       seed(1, 90_000);
       const first = await call();

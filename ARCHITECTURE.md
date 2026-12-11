@@ -1568,7 +1568,7 @@ the immutable price paths of already-settled positions.
 ### F. Validation loop and statistics
 
 `alertOutcomes.ts` · `outcomeBackfill.ts` · `outcomeStats.ts` · `signalRecord.ts` · `settlementCrosscheck.ts` ·
-`markoutCrosscheck.ts`
+`markoutCrosscheck.ts` · `signalHealth.ts`
 
 The subsystem that lets the project make falsifiable claims. `alertOutcomes` fetches 10-minute, 1h and 24h
 follow-through prices and the final settlement for each alert; because historical prices are immutable, results are
@@ -1591,6 +1591,18 @@ CLOB's one-minute history reached back at least 90 days; on v2 it measures how f
 2026-12-11 the daily canary also checks the one hour 6.75 days back on the one- and ten-minute grids
 (`prices-history-1m-retention`, three requests with the market pick) and warns when it is no longer at one-minute
 grain, since both this retry window and `V2_PRICE_GRIDS` assume v2 keeps 7 days of it.
+
+`signalHealth.ts` (2026-12-11, item W8 of the 12-11 brainstorm) watches the loop's own output. For each alert kind
+(large, smart, consensus, cohort) it grades the last 30 days with `gradeRows` (the push footer's price-adjusted record,
+consensus escalations folded) and averages the directional 1-hour markout, then compares both with the 90 days before.
+A kind is "below baseline" when its excess is at least 2 luck-SDs below the market's own pricing, or its per-signal
+excess or its markout is more than 2 standard errors below its baseline (30 settled or 30 marked rows each side, fixed
+in `HEALTH_RULES`); too few rows decide nothing and leave the state alone. The engine judges every 6 hours (a display
+loop without a heartbeat), keeps the state in `config` (`signal_health_state`) and sends the ops route one message when
+a kind drops, a reminder every 7 days while it stays down, and one when it recovers. `/manage` 阈值重推 → 信号健康度
+(`/api/admin/signal-health`) shows the table with the red rows and a threshold card: the last 90 days of settled large
+alerts by fill size and by price band, suggesting a higher minimum or a price bound only when the lowest tiers or an
+edge band are significantly negative. It suggests; it never changes `alert_conditions`.
 
 `outcomeStats.ts` is the single source of truth for win/loss and for uncertainty. It carries an
 `OUTCOME_EPSILON = 0.005` dead zone, settles against the executed price rather than a fixed 0.5, and

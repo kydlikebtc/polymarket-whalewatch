@@ -68,7 +68,7 @@ describe("findRoute", () => {
   });
   it("data-api 上没登记的新路由认不出来(v1 那一行不是通配)", () => {
     expect(
-      findRoute("data-api.polymarket.com/v2/positions/snapshot"),
+      findRoute("data-api.polymarket.com/v2/positions/history"),
     ).toBeNull();
     expect(findRoute("data-api.polymarket.com/trades")).toBeNull();
     expect(findRoute("example.com/x")).toBeNull();

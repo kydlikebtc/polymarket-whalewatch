@@ -14,6 +14,7 @@ import {
   type MarketMeta,
 } from "./gamma";
 import {
+  fetchGammaPage,
   KEYSET_MAX_LIMIT,
   keysetUrl,
   legacyUrl,
@@ -3234,6 +3235,278 @@ const changelogProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- 持仓日历(W2)
+
+/**
+ * 持仓日历(下一轮脑暴 W2):/v2/positions/snapshot 一个钱包某个已收盘 UTC 日的仓。只在 PR 上跑的
+ * 这一个量形状和边界:第一页的顶层字段(当日合计在哪)、行字段、翻页、最早能问哪天(文档说
+ * 2025-12-31)、今天问不问得到、连问十几天要多久。边界上故意问会被拒的日子,所以是 soft。
+ */
+export const SNAPSHOT_PASS_ENV = "CANARY_SNAPSHOT_PASS";
+
+/** UTC 日期 YYYY-MM-DD:往回 back 天(0 = 今天)。 */
+export function utcDay(nowSec: number, back: number): string {
+  return new Date((nowSec - back * 86_400) * 1000).toISOString().slice(0, 10);
+}
+
+const keysOf = (o: unknown): string =>
+  o && typeof o === "object" && !Array.isArray(o)
+    ? Object.keys(o as Record<string, unknown>).sort().join(",")
+    : Array.isArray(o)
+      ? `[${o.length}]`
+      : String(o);
+
+const brief = (v: unknown): string => {
+  const s = typeof v === "string" ? v : JSON.stringify(v);
+  return s == null ? "undefined" : s.length > 60 ? `${s.slice(0, 60)}…` : s;
+};
+
+const snapshotShapeProbe: Probe = {
+  id: "positions-snapshot-shape",
+  group: "data-api",
+  label:
+    "GET /v2/positions/snapshot · 钱包某天收盘的仓:形状、翻页、能回看多早(持仓日历,只在 PR 上跑)",
+  optIn: SNAPSHOT_PASS_ENV,
+  soft: true,
+  timeoutMs: 240_000,
+  async run(c) {
+    const wallets = [c.fx.lbWallet, c.fx.wallet].filter(
+      (w): w is string => typeof w === "string",
+    );
+    if (wallets.length === 0) {
+      c.info("没有取样钱包,这一轮没验");
+      return;
+    }
+    const ask = async (
+      params: Record<string, string | number>,
+    ): Promise<{ status: number; ms: number; body: unknown; headers: string }> => {
+      const t0 = Date.now();
+      const res = await fetchWithRetry(dataApiV2Url("/positions/snapshot", params), {
+        attempts: 1,
+        timeoutMs: 15_000,
+        headers: { "User-Agent": "polymarket-monitor" },
+        label: "canary",
+      });
+      const ms = Date.now() - t0;
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      const hs: string[] = [];
+      res.headers.forEach((v, k) => {
+        if (/rate|limit|retry|cache|age/i.test(k)) hs.push(`${k}=${v}`);
+      });
+      return { status: res.status, ms, body, headers: hs.join(" ") };
+    };
+    const yday = utcDay(c.nowSec, 1);
+    for (const w of wallets) {
+      const first = await ask({ user: w, date: yday, limit: 3 });
+      const b = first.body as Record<string, unknown> | null;
+      c.info(
+        `${shortWallet(w)} ${yday} limit=3:HTTP ${first.status} ${first.ms} ms;顶层 {${keysOf(b)}}` +
+          (first.headers ? `;头 ${first.headers}` : ""),
+      );
+      if (!b || typeof b !== "object") continue;
+      for (const [k, v] of Object.entries(b)) {
+        if (Array.isArray(v)) {
+          c.info(`  ${k}: ${v.length} 行;第一行 {${keysOf(v[0])}}`);
+          const row = v[0] as Record<string, unknown> | undefined;
+          if (row && typeof row === "object") {
+            c.info(
+              `  第一行取值:` +
+                Object.entries(row)
+                  .map(([rk, rv]) => `${rk}=${brief(rv)}`)
+                  .join(" "),
+            );
+          }
+        } else if (v && typeof v === "object") {
+          c.info(`  ${k}: {${keysOf(v)}} = ${brief(v).slice(0, 400)}`);
+          for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) {
+            if (Array.isArray(vv) && vv.length > 0) {
+              c.info(`  ${k}.${kk}: ${vv.length} 行;第一行 {${keysOf(vv[0])}}`);
+              c.info(
+                `  ${k}.${kk}[0] 取值:` +
+                  Object.entries((vv[0] ?? {}) as Record<string, unknown>)
+                    .map(([rk, rv]) => `${rk}=${brief(rv)}`)
+                    .join(" "),
+              );
+            } else if (vv && typeof vv === "object") {
+              c.info(`  ${k}.${kk}: ${brief(vv).slice(0, 400)}`);
+            }
+          }
+        } else {
+          c.info(`  ${k} = ${brief(v)}`);
+        }
+      }
+      // 第二页:合计还在不在、游标长什么样。
+      const pag = (b.pagination ?? null) as Record<string, unknown> | null;
+      const cursor = typeof pag?.next_cursor === "string" ? pag.next_cursor : null;
+      if (cursor) {
+        const second = await ask({ user: w, date: yday, cursor });
+        c.info(
+          `  第二页:HTTP ${second.status} 顶层 {${keysOf(second.body)}}` +
+            ` data ${keysOf((second.body as Record<string, unknown> | null)?.data)}`,
+        );
+      }
+      // 一页最多给多少:limit=1000。
+      const big = await ask({ user: w, date: yday, limit: 1000 });
+      const bb = big.body as Record<string, unknown> | null;
+      const rowsBig = Array.isArray(bb?.data)
+        ? bb!.data.length
+        : Array.isArray((bb?.data as Record<string, unknown> | undefined)?.positions)
+          ? ((bb!.data as Record<string, unknown>).positions as unknown[]).length
+          : null;
+      c.info(
+        `  limit=1000:HTTP ${big.status} ${big.ms} ms,${rowsBig ?? "?"} 行,${JSON.stringify(big.body)?.length ?? 0} 字节,` +
+          `有下一页 ${String(Boolean((bb?.pagination as Record<string, unknown> | undefined)?.next_cursor))}`,
+      );
+    }
+    // 边界:最早那天、再早一天、今天、30/90/180 天前,和一个不合法的日期。
+    const w = wallets[0];
+    const days: [string, string][] = [
+      ["2025-12-31", "文档说的第一天"],
+      ["2025-12-30", "再早一天"],
+      [utcDay(c.nowSec, 0), "今天"],
+      [utcDay(c.nowSec, 30), "30 天前"],
+      [utcDay(c.nowSec, 90), "90 天前"],
+      [utcDay(c.nowSec, 180), "180 天前"],
+    ];
+    for (const [d, what] of days) {
+      const r = await ask({ user: w, date: d, limit: 1 });
+      const body = r.body as Record<string, unknown> | null;
+      const rows = Array.isArray(body?.data) ? body!.data.length : keysOf(body?.data);
+      c.info(
+        `${what} ${d}:HTTP ${r.status} ${r.ms} ms,data ${String(rows)}` +
+          (r.status >= 300 ? `;${brief(r.body).slice(0, 200)}` : ""),
+      );
+    }
+    // 连问 14 天(合计,limit=1):一个钱包的日历一屏要多久、会不会 429。
+    const t0 = Date.now();
+    const statuses = new Map<number, number>();
+    for (let back = 1; back <= 14; back++) {
+      const r = await ask({ user: w, date: utcDay(c.nowSec, back), limit: 1 });
+      statuses.set(r.status, (statuses.get(r.status) ?? 0) + 1);
+    }
+    c.info(
+      `连问 14 天:${Date.now() - t0} ms;状态 ${[...statuses].map(([s, n]) => `${s}×${n}`).join(" ")}`,
+    );
+  },
+};
+
+// ------------------------------------------------------------- 持仓奖励(W5)
+
+/**
+ * 持仓奖励(下一轮脑暴 W5):帮助中心那篇文章列的 18 个事件(2026-12-11 读)。只在 PR 上跑的这一个
+ * 看 gamma 有没有字段说「这个市场开了持仓奖励」:把这些事件和一个不在单子上的事件的行里名字带
+ * reward / hold 的键全列出来对比;也看单子上的事件还在不在、开着没有。
+ */
+export const HOLDING_PASS_ENV = "CANARY_HOLDING_PASS";
+
+export const HOLDING_ARTICLE_SLUGS: readonly string[] = [
+  "presidential-election-winner-2028",
+  "republican-presidential-nominee-2028",
+  "democratic-presidential-nominee-2028",
+  "which-party-wins-2028-us-presidential-election",
+  "balance-of-power-2026-midterms",
+  "which-party-will-win-the-senate-in-2026",
+  "which-party-will-win-the-house-in-2026",
+  "erdoan-out-before-2027",
+  "zelenskyy-out-as-ukraine-president-before-2027",
+  "netanyahu-out-before-2027",
+  "xi-jinping-out-before-2027",
+  "putin-out-before-2027",
+  "russia-x-ukraine-ceasefire-before-2027",
+  "what-price-will-bitcoin-hit-before-2027",
+  "what-price-will-ethereum-hit-before-2027",
+  "what-price-will-hyperliquid-hit-before-2027",
+  "what-price-will-solana-hit-before-2027",
+  "what-price-will-xrp-hit-before-2027",
+];
+
+const REWARD_KEY = /reward|hold|incentive|yield|apy|apr/i;
+
+function rewardKeys(o: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!o || typeof o !== "object") return out;
+  for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+    if (REWARD_KEY.test(k)) out.set(k, brief(v));
+  }
+  return out;
+}
+
+const holdingShapeProbe: Probe = {
+  id: "holding-rewards-shape",
+  group: "gamma",
+  label:
+    "gamma /events?slug= · 持仓奖励的事件还在不在、有没有字段标出开了奖励(/yield,只在 PR 上跑)",
+  optIn: HOLDING_PASS_ENV,
+  soft: true,
+  timeoutMs: 120_000,
+  async run(c) {
+    const found = new Map<string, GammaRow>();
+    for (let i = 0; i < HOLDING_ARTICLE_SLUGS.length; i += 10) {
+      const chunk = HOLDING_ARTICLE_SLUGS.slice(i, i + 10);
+      const { rows } = await fetchGammaPage(
+        "events",
+        { slug: [...chunk], limit: KEYSET_MAX_LIMIT },
+        { label: "canary", timeoutMs: 20_000 },
+      );
+      for (const r of rows) {
+        if (typeof r.slug === "string") found.set(r.slug, r);
+      }
+    }
+    const missing = HOLDING_ARTICLE_SLUGS.filter((s) => !found.has(s));
+    let markets = 0;
+    let open = 0;
+    const evKeys = new Map<string, Set<string>>();
+    const mkKeys = new Map<string, Set<string>>();
+    const add = (m: Map<string, Set<string>>, k: string, v: string) => {
+      const set = m.get(k) ?? new Set<string>();
+      if (set.size < 4) set.add(v);
+      m.set(k, set);
+    };
+    for (const ev of found.values()) {
+      for (const [k, v] of rewardKeys(ev)) add(evKeys, k, v);
+      const ms = Array.isArray(ev.markets) ? (ev.markets as unknown[]) : [];
+      for (const m of ms) {
+        markets++;
+        const mo = m as Record<string, unknown>;
+        if (mo.closed !== true && mo.active !== false) open++;
+        for (const [k, v] of rewardKeys(mo)) add(mkKeys, k, v);
+      }
+    }
+    const fmt = (m: Map<string, Set<string>>) =>
+      [...m].map(([k, vs]) => `${k}=${[...vs].join("|")}`).join(" ") || "(没有)";
+    c.info(
+      `单子上 ${HOLDING_ARTICLE_SLUGS.length} 个事件,找到 ${found.size} 个,${markets} 个市场,${open} 个开着` +
+        (missing.length > 0 ? `;没找到:${missing.join("、")}` : ""),
+    );
+    c.info(`单子上的事件行里带 reward/hold 的键:${fmt(evKeys)}`);
+    c.info(`单子上的市场行里带 reward/hold 的键:${fmt(mkKeys)}`);
+    // 对照:取样市场所在的事件(多半不在单子上)。
+    const other = c.fx.market?.eventSlug;
+    if (other && !HOLDING_ARTICLE_SLUGS.includes(other)) {
+      const { rows } = await fetchGammaPage(
+        "events",
+        { slug: [other], limit: 5 },
+        { label: "canary", timeoutMs: 20_000 },
+      );
+      const ev = rows.find((r) => r.slug === other);
+      if (ev) {
+        const ek = new Map<string, Set<string>>();
+        const mk = new Map<string, Set<string>>();
+        for (const [k, v] of rewardKeys(ev)) add(ek, k, v);
+        for (const m of Array.isArray(ev.markets) ? (ev.markets as unknown[]) : []) {
+          for (const [k, v] of rewardKeys(m)) add(mk, k, v);
+        }
+        c.info(`对照事件 ${other}:事件 ${fmt(ek)};市场 ${fmt(mk)}`);
+      }
+    }
+  },
+};
+
 // ------------------------------------------------------------- Kalshi(跨平台价差)
 
 // 门 C(脑暴文档第五期的前置,2026-11-12 过了)用这几个探针从真实客户端探了一次 Kalshi。
@@ -3625,6 +3898,10 @@ export const PROBES: Probe[] = [
   counterpartyProbe,
   // 只在 CANARY_ORDER_HASH_PASS=1 时跑(链上订单哈希校准的 PR 上)。
   orderHashProbe,
+  // 只在 CANARY_SNAPSHOT_PASS=1 时跑(持仓日历的 PR 上)。
+  snapshotShapeProbe,
+  // 只在 CANARY_HOLDING_PASS=1 时跑(持仓奖励的 PR 上)。
+  holdingShapeProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

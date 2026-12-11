@@ -83,6 +83,10 @@ jobs:
       # 同一个交易哈希、往回能翻多早(合单的对手盘做不做,结论写进那个 PR 的说明)。
       # CANARY_ORDER_HASH_PASS=1 也只在 PR 上:Polygon 公共节点上的交易回执里,成交事件带不带订单哈希、
       # 挂单方、吃单方(链上订单哈希校准做不做,结论写进那个 PR 的说明)。
+      # CANARY_SNAPSHOT_PASS=1 也只在 PR 上:钱包某天收盘的仓(/v2/positions/snapshot)的形状、翻页、
+      # 最早能问哪天、连问十几天要多久(持仓日历按它定一屏问几天,结论写进那个 PR 的说明)。
+      # CANARY_HOLDING_PASS=1 也只在 PR 上:持仓奖励那 18 个事件还在不在、gamma 有没有字段标出开了奖励
+      # (/yield 的持仓奖励按它定读字段还是按单子,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
         env:
@@ -91,6 +95,8 @@ jobs:
           CANARY_REREAD_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_COUNTERPARTY_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_ORDER_HASH_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_SNAPSHOT_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_HOLDING_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: npm run canary --silent
 
   report:
