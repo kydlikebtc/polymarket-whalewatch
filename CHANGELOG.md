@@ -38,6 +38,13 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Longshots by new wallets, looked back (事件前异常押注回看)
+
+`/manage → 阈值重推 → 信号健康度` gains a lookback card: of the last 90 days' large and smart-money buys at 20 cents
+or less, how many came from new or short-history wallets, and how often those were followed by a price jump of 15
+cents or more or won at settlement, next to seasoned wallets and the price the market gave, with market-clustered
+intervals and the largest examples. It only looks back; nothing names a wallet in real time.
+
 ### 2026-12-11 — Market-maker inventory (做市商库存偏斜)
 
 For the 50 largest markets, the engine reads the official holder list once an hour and counts how many shares
