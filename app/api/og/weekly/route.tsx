@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { openDb } from "../../../../lib/db";
-import { buildWeeklyReport } from "../../../../lib/xWeekly";
+import { getWeeklyArchive, parseWeekSlug } from "../../../../lib/weeklyArchive";
+import { buildWeeklyReport, type WeeklyReport } from "../../../../lib/xWeekly";
 import { usdCompact } from "../../../../lib/xComposer";
 
 export const runtime = "nodejs";
@@ -30,9 +31,24 @@ function signed(n: number): string {
   return `${n >= 0 ? "+" : ""}${usdCompact(n)}`;
 }
 
-export async function GET() {
+// ?week=YYYY-MM-DD(下一轮脑暴 W15):读那一周冻好的存档(lib/weeklyArchive),给 /weekly/<日期> 当分享图、
+// 给周一的 X 周报当配图;那一周没有存档答 404。不带参数照旧往回数 7 天现算。
+export async function GET(req: Request) {
+  const week = new URL(req.url).searchParams.get("week");
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
-  const r = buildWeeklyReport(db, Math.floor(Date.now() / 1000));
+  let r: WeeklyReport;
+  try {
+    if (week != null) {
+      const start = parseWeekSlug(week);
+      const archived = start == null ? null : getWeeklyArchive(db, start);
+      if (!archived) return new Response("no such week", { status: 404 });
+      r = archived.report;
+    } else {
+      r = buildWeeklyReport(db, Math.floor(Date.now() / 1000));
+    }
+  } finally {
+    db.close();
+  }
   const top = r.rows.slice(0, 5);
   return new ImageResponse(
     <div
@@ -175,6 +191,13 @@ export async function GET() {
         <div style={{ display: "flex" }}>Not financial advice</div>
       </div>
     </div>,
-    { width: 1200, height: 675 },
+    {
+      width: 1200,
+      height: 675,
+      // 冻好的那一周不会再变:可以缓存一天。
+      ...(week != null
+        ? { headers: { "cache-control": "public, max-age=86400" } }
+        : {}),
+    },
   );
 }

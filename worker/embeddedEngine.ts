@@ -150,6 +150,7 @@ import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
+import { freezeWeeklyReports } from "../lib/weeklyArchive";
 import { createBackupState, maybeDailyBackup } from "../lib/dbBackup";
 import { evaluateHealth } from "../lib/health";
 import { runDeliveryCycle, type DeliveryChannel } from "../lib/signalDelivery";
@@ -2243,6 +2244,14 @@ export function startAlertEngine(): void {
         // forget。**放在 channels 判空之外**——内容三类走的是自己的 kind
         // sender,与「有没有策略投递通道」无关;放里面等于让一个不相干的
         // 条件把它们关掉(存证 digest 至今就吃着这个亏)。
+        // 周报存档(下一轮脑暴 W15):周一 01:00 UTC 以后冻上一周,放在 TG 周报之前,让它读得到。
+        // 平时只读一个标记就返回;出错只打日志,周报照旧现算。
+        try {
+          const frozen = freezeWeeklyReports(db, Math.floor(Date.now() / 1000));
+          if (frozen > 0) console.log(`[weeklyArchive] 冻结了 ${frozen} 周的周报`);
+        } catch (e) {
+          console.error("[weeklyArchive] 冻结失败", e);
+        }
         runTgContentCycle({
           db,
           senders: {

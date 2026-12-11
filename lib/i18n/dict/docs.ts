@@ -1241,4 +1241,19 @@ export const DICT_DOCS: Record<string, string> = {
   // -------- 持仓奖励(/yield,下一轮脑暴 W5,2026-12-11)。
   "「持仓奖励」：开了持仓奖励的市场，拿着仓位按年化领的奖励，和一来一回的买卖成本要拿几天奖励才抵掉。":
     "“Holding rewards”: markets with holding rewards, what a position earns a year, and how many days of rewards a round trip's buy-sell cost takes to earn back.",
+  // 周报(W15,/weekly)
+  "周报":
+    "Weekly reports",
+  "本站纸面策略每一周的成绩单：每周一冻结上一周，一周一个固定地址，可以分享。":
+    "The weekly scorecard of this site's paper strategies: each Monday the past week is frozen at an address of its own that you can share.",
+  "每一周一页：结算笔数、胜率和纸面盈亏，按策略分开的一张表，和这一周盈亏最大的 10 笔。":
+    "One page per week: settlements, win rate and paper P&L, a table per strategy, and the week's 10 biggest trades.",
+  "Telegram 频道和 X 上的周一周报说的是同一份数，链接指到这一页。":
+    "The Monday reports on the Telegram channel and on X carry the same numbers and link to this page.",
+  "打开 /weekly 看所有冻结过的周，点一周进去；页底可以翻到上一周、下一周。":
+    "Open /weekly to see every frozen week and click one; the bottom of the page moves to the week before or after.",
+  "想分享就直接发这一页的地址，聊天软件和 X 上会带出这一周的成绩单图。":
+    "To share, send the page's address; chat apps and X show the week's scorecard image with it.",
+  "一周按 UTC 算，周一 01:00 冻结，之后不再改。纸面模拟，不是投资建议。":
+    "Weeks are in UTC and frozen on Monday at 01:00, never changed afterwards. Paper simulation, not financial advice.",
 };

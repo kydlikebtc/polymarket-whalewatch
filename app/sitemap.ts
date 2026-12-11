@@ -5,6 +5,7 @@ import {
   sitemapMarketEntries,
   sitemapWalletEntries,
 } from "../lib/seo";
+import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
 
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
 export const dynamic = "force-dynamic";
@@ -48,6 +49,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/calibration", priority: 0.6 },
   { path: "/alerts", priority: 0.6 },
   { path: "/glossary", priority: 0.6 },
+  // 周报(下一轮脑暴 W15):冻结过的每一周一页,一周一页的 /weekly/<日期> 在下面按存档列。
+  { path: "/weekly", priority: 0.6 },
   // 使用指南:面向第一次来的人,讲每页怎么用(app/docs.ts)。
   { path: "/docs", priority: 0.6 },
   // /status 不列入:它已从导航撤下,主动请搜索引擎收录一个不对外推的运维页
@@ -60,6 +63,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const db = openDb(process.env.DASH_DB ?? "data.sqlite");
   const wallets = sitemapWalletEntries(db, base, nowSec);
   const markets = sitemapMarketEntries(db, base, nowSec);
+  const weeks = listWeeklyArchives(db);
   return [
     ...STATIC_PAGES.map((p) => ({
       url: `${base}${p.path === "/" ? "" : p.path}` || base,
@@ -75,6 +79,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       ...e,
       changeFrequency: "daily" as const,
       priority: 0.4,
+    })),
+    // 冻结了就不再变。
+    ...weeks.map((w) => ({
+      url: `${base}/weekly/${weekSlug(w.weekStart)}`,
+      lastModified: new Date((w.weekStart + 7 * 86_400 + 3600) * 1000),
+      changeFrequency: "yearly" as const,
+      priority: 0.5,
     })),
   ];
 }

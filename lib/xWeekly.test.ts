@@ -6,6 +6,7 @@ import {
 } from "./followDisplaySettings";
 import { buildWeeklyReport, maybeWeeklyPost } from "./xWeekly";
 import type { XClient } from "./xPublisher";
+import { freezeWeeklyReports } from "./weeklyArchive";
 
 // 2026-08-17 是周一;13:05 UTC 过了发帖闸。
 const MONDAY_13 = Math.floor(Date.UTC(2026, 7, 17, 13, 5) / 1000);
@@ -329,5 +330,29 @@ describe("maybeWeeklyPost 第二张图「聪明钱本周动向」(开关 weeklyM
     expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: impl, movesCard: true }))).toBe(false);
     expect(urls).toEqual(["http://127.0.0.1:3000/api/og/weekly"]);
     expect(client.pngPosts).toHaveLength(0);
+  });
+});
+
+describe("maybeWeeklyPost 读周报存档(下一轮脑暴 W15)", () => {
+  it("有上一周的存档:用冻好的成绩单,图带 ?week=,链接到那一周的公开页", async () => {
+    const db = openDb(":memory:");
+    const lastMonday = MONDAY_13 - 13 * 3600 - 5 * 60 - 7 * 86400; // 2026-08-10 00:00
+    seedPosition(db, "巨鲸", 100, lastMonday + 86400);
+    freezeWeeklyReports(db, MONDAY_13);
+    // 冻结以后才到的一笔(上周日深夜结算,周一中午才入账)不进这一期。
+    seedPosition(db, "巨鲸", 900, MONDAY_13 - 3600);
+    const client = fakeClient();
+    const urls: string[] = [];
+    const impl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as typeof fetch;
+    expect(await maybeWeeklyPost(deps(db, client, { fetchImpl: impl }))).toBe(true);
+    expect(urls).toEqual(["http://127.0.0.1:3000/api/og/weekly?week=2026-08-10"]);
+    const text = client.pngPosts[0].text;
+    expect(text).toContain("WEEKLY REPORT · Aug 10–Aug 16");
+    expect(text).toContain("✅ 1 settled");
+    expect(text).toContain("Full week: https://whalewatch.wired.fund/weekly/2026-08-10?utm_source=x");
+    expect(text).not.toContain("/follow?utm_source=x");
   });
 });

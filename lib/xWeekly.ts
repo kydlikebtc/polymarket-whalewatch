@@ -20,6 +20,7 @@ import {
   getFollowDisplaySettings,
   isStrategyVisible,
 } from "./followDisplaySettings";
+import { archiveForPost, weekSlug } from "./weeklyArchive";
 
 const WEEK_SEC = 7 * 86400;
 // 周一 13:00 UTC ≈ 美东早 9 点/欧洲下午 —— 英文受众的高峰时段前沿。
@@ -195,7 +196,10 @@ export async function maybeWeeklyPost(d: WeeklyPostDeps): Promise<boolean> {
     return false;
   }
 
-  const report = buildWeeklyReport(d.db, nowSec);
+  // 周报存档(W15):有就用冻好的上一周(周一到周日),图和链接都指向那一周的公开页。
+  const archived = archiveForPost(d.db, nowSec);
+  const slug = archived ? weekSlug(archived.weekStart) : null;
+  const report = archived?.report ?? buildWeeklyReport(d.db, nowSec);
   // 空周不发:「Settled 0 positions」的成绩单比沉默更伤可信度。
   if (report.settled === 0 || report.rows.length === 0) {
     console.log("[xWeekly] empty week (0 settled) — skipping the report post");
@@ -218,7 +222,8 @@ export async function maybeWeeklyPost(d: WeeklyPostDeps): Promise<boolean> {
   // 先取图,失败零副作用(见文件头)。
   let png: Buffer;
   try {
-    const res = await fetchImpl(`${d.ogOrigin}/api/og/weekly`, {
+    const ogPath = slug ? `/api/og/weekly?week=${slug}` : "/api/og/weekly";
+    const res = await fetchImpl(`${d.ogOrigin}${ogPath}`, {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`og fetch ${res.status}`);
@@ -244,7 +249,11 @@ export async function maybeWeeklyPost(d: WeeklyPostDeps): Promise<boolean> {
     pnlUsd: report.pnlUsd,
     bestName: best.name,
     bestRoiPct: best.roiPct ?? 0,
-    url: `${d.publicUrl}/follow?utm_source=x`,
+    // 有存档就链那一周的公开页(页上再链策略中心和公开战绩)。
+    url: slug
+      ? `${d.publicUrl}/weekly/${slug}?utm_source=x`
+      : `${d.publicUrl}/follow?utm_source=x`,
+    urlLabel: slug ? "Full week" : undefined,
     template: d.template,
   });
 

@@ -7,6 +7,7 @@ import {
 } from "./smartMoneyDigest";
 import { composeOverviewMessage, currentOverviewDigest } from "./overviewDigest";
 import { buildWeeklyReport } from "./xWeekly";
+import { archiveForPost, weekSlug } from "./weeklyArchive";
 import { utcWeekStart } from "./followAnalysis";
 import { cents, esc, usd, usdCompact } from "./tgFormat";
 
@@ -200,6 +201,8 @@ export function composeWeeklyMessage(opts: {
   pnlUsd: number;
   rows: { name: string; settled: number; pnlUsd: number; roiPct: number | null }[];
   publicUrl: string;
+  /** 这一周的公开页(周报存档,W15);没有存档就不加这条链接。 */
+  weekPath?: string | null;
 }): string {
   const lines: string[] = [
     `📊 <b>周报成绩单 ${opts.weekLabel}</b>`,
@@ -213,7 +216,8 @@ export function composeWeeklyMessage(opts: {
   lines.push(
     "",
     "口径:纸面模拟,零真实资金;含协议 taker 费与订单簿滑点建模",
-    `<a href="${opts.publicUrl}/follow">策略中心 →</a> · <a href="${opts.publicUrl}/record">公开战绩 →</a>`,
+    (opts.weekPath ? `<a href="${opts.publicUrl}${opts.weekPath}">本周周报页 →</a> · ` : "") +
+      `<a href="${opts.publicUrl}/follow">策略中心 →</a> · <a href="${opts.publicUrl}/record">公开战绩 →</a>`,
   );
   return lines.join("\n");
 }
@@ -369,7 +373,10 @@ export async function runTgContentCycle(d: TgContentDeps): Promise<number> {
   // ③ 周报(周一)
   if (d.senders.weekly && now.getUTCDay() === 1 && hour >= weeklyHour) {
     const weekKey = String(utcWeekStart(nowSec));
-    const report = buildWeeklyReport(d.db, nowSec);
+    // 周报存档(W15):周一 01:00 冻好的上一周(周一到周日)。没有存档(比如发帖时刻配在 01:00 之前)
+    // 就照旧往回数 7 天现算。
+    const archived = archiveForPost(d.db, nowSec);
+    const report = archived?.report ?? buildWeeklyReport(d.db, nowSec);
     // 空周不发(与 xWeekly 同一条):「Settled 0」的成绩单比沉默更伤可信度。
     if (report.settled > 0 && report.rows.length > 0) {
       if (claimDay(d.db, "weekly", weekKey)) {
@@ -382,6 +389,7 @@ export async function runTgContentCycle(d: TgContentDeps): Promise<number> {
           pnlUsd: report.pnlUsd,
           rows: report.rows,
           publicUrl: d.publicUrl,
+          weekPath: archived ? `/weekly/${weekSlug(archived.weekStart)}` : null,
         });
         try {
           await d.senders.weekly(html);
