@@ -129,6 +129,7 @@ import {
   clarifyNeedsWarn,
   runClarifyPass,
 } from "../lib/clarifications";
+import { maybeRunWalletFollowPass } from "../lib/walletFollow";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1722,6 +1723,31 @@ export function startAlertEngine(): void {
     setTimeout(clarifyLoop, untilNextClarifyPass());
   }
   setTimeout(clarifyLoop, untilNextClarifyPass(120_000));
+
+  // --- 钱包「跟得上」评分(下一轮脑暴 W7,2026-12-11) ----------------------------------
+  // 每 30 分钟问一次,离上一次满 6 小时才真算(lib/walletFollow.ts):近 90 天买入大额提醒晚 1、5、15
+  // 分钟的价和合单推送那一刻的卖一价,扣吃单费,按钱包整张表重算。只读本地表,不调上游。/whales
+  // 的「跟得上」列、钱包页的同名一块和个人规则「只推跟得上的钱包」读它。
+  //
+  // **刻意不打心跳**:只是展示和一个默认关的规则过滤,停了不该让 /api/health 变红。上一次算的时刻
+  // 存在 config(wallet_follow_run),页面上旧了标琥珀。
+  async function walletFollowLoop() {
+    try {
+      const r = maybeRunWalletFollowPass(db, Math.floor(Date.now() / 1000));
+      if (r) {
+        console.log(
+          `[wallet-follow] ${r.wallets} wallets from ${r.rows} alerts + ${r.pushRows} pushes in ${r.ms} ms · ` +
+            `${r.verdicts.followable} followable, ${r.verdicts.runsAway} runs away, ` +
+            `${r.verdicts.unprofitable} unprofitable, ${r.verdicts.thin} thin`,
+        );
+      }
+    } catch (e) {
+      console.error("[engine] wallet follow pass failed", e);
+    }
+    setTimeout(walletFollowLoop, 30 * 60_000);
+  }
+  // 420s 首跑:排在大赢家出现记录(300s)、结算核对(320s 起)之后,本地表都已经开好。
+  setTimeout(walletFollowLoop, 420_000);
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件

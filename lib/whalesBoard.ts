@@ -19,6 +19,12 @@ import {
   type PnlCurve,
 } from "./walletStats";
 import { getWalletTagsBatch, type WalletTag } from "./walletTags";
+import {
+  readWalletFollowCells,
+  readWalletFollowRun,
+  WALLET_FOLLOW_STALE_AFTER_SEC,
+  type WalletFollowCell,
+} from "./walletFollow";
 import { readWhaleFlow, type WhaleFlow } from "./whaleFlow";
 
 // 鲸鱼排行(Coinglass 方向第三期 ⑥ G19,2026-11-11):/whales 的读取层,只读本地表。
@@ -76,6 +82,11 @@ export interface PoolWhaleRow {
   tags: WalletTag[];
   /** 在官方榜上的名次(只列在榜上的那几张)。 */
   ranks: Partial<Record<BoardPeriod, number>>;
+  /**
+   * 「跟得上」评分(下一轮脑暴 W7,lib/walletFollow.ts):看到它的大额买入晚几分钟再跟、扣吃单费后
+   * 的结论和那一档的读数;近 90 天没有已结算、带分钟价的买入提醒是 null。
+   */
+  follow: WalletFollowCell | null;
 }
 
 export type WhaleLocalStatus = PoolStatus;
@@ -123,6 +134,10 @@ export interface WhalesBoard {
   boardsOkAt: number | null;
   /** 大单金额分档和鲸鱼时段热力(lib/whaleFlow.ts)。 */
   flow: WhaleFlow;
+  /** 「跟得上」评分上一次重算的时刻;null = 还没算过。 */
+  followAt: number | null;
+  /** 上一次重算比 13 小时还旧(每 6 小时一次,连着两次没算)。 */
+  followStale: boolean;
 }
 
 interface Holding {
@@ -321,6 +336,7 @@ export function readWhalesBoard(
     };
   };
 
+  const follow = readWalletFollowCells(db);
   const pool: PoolWhaleRow[] = poolList.map((r) => {
     const address = r.address.toLowerCase();
     const hasStats = r.fetched_at != null;
@@ -350,6 +366,7 @@ export function readWhalesBoard(
       mainCatShare: held.mainCatShare,
       tags: tags.get(address) ?? [],
       ranks: ranks.get(address) ?? {},
+      follow: follow.get(address) ?? null,
     };
   });
   pool.sort(
@@ -414,6 +431,7 @@ export function readWhalesBoard(
     };
   }
 
+  const followAt = readWalletFollowRun(db)?.at ?? null;
   return {
     nowSec,
     pool,
@@ -423,5 +441,8 @@ export function readWhalesBoard(
       holdings.at != null && nowSec - holdings.at > STALE_AFTER_SEC,
     boardsOkAt: readBoardsRun(db)?.lastOkAt ?? null,
     flow: readWhaleFlow(db, nowSec, basis),
+    followAt,
+    followStale:
+      followAt != null && nowSec - followAt > WALLET_FOLLOW_STALE_AFTER_SEC,
   };
 }

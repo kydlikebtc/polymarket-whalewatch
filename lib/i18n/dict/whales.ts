@@ -279,4 +279,57 @@ export const DICT_WHALES: Record<string, string> = {
     "The {n} rows marked “No trades (redeemed or transferred)” made no trades this period: their profit comes from redeeming earlier positions or from transfers in, so they are listed last. “Rank no-trade rows too” in the toolbar restores the official order.",
   "官方榜上成交是 0 的行标「未交易（赎回或转入）」，默认排在最后：这段时间没有买卖，盈利来自赎回早先的仓位或者转入。":
     "Official-board rows with a volume of 0 are marked “No trades (redeemed or transferred)” and listed last by default: they made no trades this period, and the profit comes from redeeming earlier positions or from transfers in.",
+  // 钱包「跟得上」评分(下一轮脑暴 W7):/whales 的一列和钱包页的一块共用这些键。
+  跟得上: "Followable",
+  跟不上: "Runs away",
+  本身不赚: "Not profitable",
+  样本不够: "Too few samples",
+  "看到它的大额买入再跟进去，扣掉吃单手续费，平均每 1 美元还是赚的。":
+    "Buying after seeing its large buys, after taker fees, still made money per $1 on average.",
+  "它自己按成交价是赚的，晚几分钟再跟、扣掉吃单手续费就不赚了：价格先跑了。":
+    "It made money at its own fill prices, but buying a few minutes later and paying taker fees did not: the price moved first.",
+  "它自己按成交价买也不赚，跟不跟得上都没意义。":
+    "It did not make money even at its own fill prices, so following it fast or slow makes no difference.",
+  "已结算的买入提醒不到 10 条、或者不到 5 个市场，不下结论。":
+    "Fewer than 10 settled buy alerts, or fewer than 5 markets: no verdict.",
+  推送那一刻: "At the push",
+  "晚 1 分钟": "1 min later",
+  "晚 5 分钟": "5 min later",
+  "晚 15 分钟": "15 min later",
+  "{basis} · {n} 条 · {m} 个市场": "{basis} · {n} alerts · {m} markets",
+  "看到它的大额买入晚几分钟再跟进去、扣掉吃单手续费，近 90 天平均每 1 美元赚多少（已结算的买入提醒）。合单推送打开、推送那一刻的读数够了以后按推送那一刻，之前按晚 5 分钟。跟不上 = 它自己赚、跟进去就不赚了；本身不赚 = 它自己也不赚。不到 10 条或不到 5 个市场不下结论。只是参考，不改评分。":
+    "What buying a few minutes after its large buys, after taker fees, made per $1 on average over the last 90 days (settled buy alerts). Once order pushes are on and there are enough readings taken at the push, the verdict uses those; until then it uses 5 minutes later. Runs away = it made money, following did not; not profitable = it did not make money either. No verdict under 10 alerts or 5 markets. For reference only; the score does not change.",
+  "跟单扣费后每 1 美元回报": "Follower return per $1 after fees",
+  跟单样本条数: "Follow sample size",
+  "「跟得上」还没算过：引擎启动几分钟后第一次算，之后每 6 小时一次。":
+    "“Followable” has not been computed yet: the first pass runs a few minutes after the engine starts, then every 6 hours.",
+  "「跟得上」算于 {time}（{ago}），每 6 小时一次。":
+    "“Followable” computed {time} ({ago}), every 6 hours.",
+  没按时重算: "Overdue",
+  "跟得上吗 · 近 {d} 天": "Can you follow it? · last {d} days",
+  "「跟得上」这次没读到，刷新页面再试。":
+    "Could not load “Followable” this time. Reload the page to try again.",
+  "（按{basis}：扣费后每 1 美元 {ret}）": "({basis}: {ret} per $1 after fees)",
+  什么时候跟进去: "When you buy",
+  条数: "Alerts",
+  "同一批提醒按它自己的成交价买入，每 1 美元平均回报，不扣费。":
+    "The same alerts bought at the wallet's own fill prices: average return per $1, before fees.",
+  它自己: "The wallet",
+  "按这一刻的价买入、扣掉吃单手续费后，每 1 美元平均回报。":
+    "Bought at the price at that moment, after taker fees: average return per $1.",
+  "跟进去（扣费后）": "Follower (after fees)",
+  "跟进去还剩它自己那份赔率的几成（中位数，不扣费）：100% 是一点没跑，50% 是赔率少了一半。":
+    "How much of the wallet's own odds a follower keeps (median, before fees): 100% means the price had not moved, 50% means the odds were cut in half.",
+  回报保留: "Return kept",
+  "· 结论按这一档": "· verdict uses this row",
+  "本站对这个钱包的大额和聪明钱买入提醒，近 {d} 天、已经结算、记到了成交后 1、5、15 分钟的价的那些：按那一刻的价买入，赢了每 1 美元拿回 1 ÷ 价，再扣吃单手续费。合单推送打开以后另有「推送那一刻」读到的卖一价，够 {rows} 条、{mkts} 个市场就按它下结论，不够按晚 5 分钟。":
+    "This site's large and smart-money buy alerts for this wallet over the last {d} days that have settled and have prices recorded 1, 5 and 15 minutes after the fill: buy at that moment's price, a win pays 1 ÷ price per $1, then subtract the taker fee. Once order pushes are on there is also the ask read at the push; with {rows} alerts across {mkts} markets the verdict uses it, otherwise 5 minutes later.",
+  "平均回报对冷门结果很敏感：1¢ 买中一次就是 +9,900%，样本少的时候读数抖得厉害，看条数和市场数再看结论。只是参考，不改评分、信号和战绩；个人规则可以选「只推跟得上的钱包」。":
+    "Average returns are sensitive to longshots: one win bought at 1¢ is +9,900%, so small samples swing hard. Check the counts before the verdict. For reference only: the score, signals and the track record do not change. Personal rules can choose “Only followable wallets”.",
+  "算于 {ago}，每 6 小时一次。": "Computed {ago}, every 6 hours.",
+  市场数: "Markets",
+  "没算进去：市场收手续费但费率不知道的 {n} 条。":
+    "Left out: {n} alerts in markets that charge fees at an unknown rate.",
+  "没算进晚 5、15 分钟：到那一刻市场已经停止交易、跟不了的 {n} 条。":
+    "Left out of 5 and 15 minutes later: {n} alerts whose market had stopped trading by then.",
 };

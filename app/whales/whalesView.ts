@@ -251,6 +251,7 @@ export const POOL_SORT_KEYS = [
   "netPnl",
   "economicPnl",
   "winRate",
+  "follow",
   "roi",
   "exposure",
   "mainCat",
