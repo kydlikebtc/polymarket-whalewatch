@@ -490,6 +490,38 @@ function route(url: URL, init?: RequestInit): unknown {
           { combo_condition_id: COMBO, legs: [{ leg_index: 0, leg_position_id: "1", leg_condition_id: CID }] },
         ]);
       }
+      if (p === "/v2/positions/snapshot") {
+        // 持仓日历(W2):12-11 PR 金丝雀量到的形状,第一页带 summary。
+        return {
+          data: [
+            {
+              asset: "1",
+              avg_price: 0.4,
+              condition_id: CID,
+              cost_basis: 4_000,
+              event_slug: "rain",
+              module: 0,
+              outcome: "Yes",
+              price: 0.6,
+              price_source: "mark",
+              size: 10_000,
+              slug: "will-it-rain",
+              title: "Will it rain?",
+              value: 6_000,
+            },
+          ],
+          pagination: { limit: 5, offset: 0, has_more: false, next_cursor: null },
+          summary: {
+            date: q.get("date"),
+            cut: "x",
+            closed_block: 1,
+            positions: 1,
+            value: 6_000,
+            cost_basis: 4_000,
+            value_by_source: { settlement: 0, mark: 6_000, basis: 0 },
+          },
+        };
+      }
       if (p === "/v2/positions/combos") {
         return page([
           { combo_condition_id: COMBO, combo_position_id: "888", outcome_index: 0, legs: [{ leg_index: 0, leg_position_id: "1" }] },
@@ -1108,6 +1140,32 @@ describe("gamma: keyset first, legacy only as a fallback", () => {
     );
     expect(codes("positions-cheap")).toEqual(
       expect.arrayContaining(["titles_missing:event_title,group_item_title", "avg_sort_order"]),
+    );
+  });
+
+  it("positions-snapshot reads yesterday's close once and notes the totals (W2)", async () => {
+    const { byId } = await runWith(() => undefined);
+    const p = byId.get("positions-snapshot")!;
+    expect(p.status).toBe("pass");
+    expect(p.exchanges).toHaveLength(1);
+    const url = new URL(p.exchanges[0].rawUrl);
+    expect(url.searchParams.get("limit")).toBe("5");
+    expect(url.searchParams.get("date")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const note = p.findings.find((f) => f.code === "info")?.message ?? "";
+    expect(note).toContain("收盘 1 个仓,市值 $6,000");
+  });
+
+  it("positions-snapshot fails when the summary or a row field is gone (W2)", async () => {
+    const { codes } = await runWith(() => undefined, (u) =>
+      u.pathname === "/v2/positions/snapshot"
+        ? json({
+            data: [{ asset: "1", condition_id: "0xc", size: 1, value: 1, outcome: "Yes", title: "T", avg_price: 0.5, cost_basis: 0.5, price: 1 }],
+            pagination: { has_more: false, next_cursor: null },
+          })
+        : undefined,
+    );
+    expect(codes("positions-snapshot")).toEqual(
+      expect.arrayContaining(["missing:price_source", "summary_missing"]),
     );
   });
 

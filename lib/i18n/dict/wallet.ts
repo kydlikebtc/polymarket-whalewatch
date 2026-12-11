@@ -428,4 +428,51 @@ export const DICT_WALLET: Record<string, string> = {
   // 出手记录的相对大小（拆单聚合 S29，P27）
   "这条链的累计金额是这个钱包近 90 天合单金额中位数的几倍（不含这条链）；占这个市场 24 小时成交量的多少。只显示，不进推送和评分。":
     "How many times this wallet's median order over the last 90 days this chain's running total is (not counting the chain), and its share of the market's 24-hour volume. Display only; not used in alerts or scoring.",
+  // 持仓日历(下一轮脑暴 W2)
+  "持仓日历": "Holdings by day",
+  "持仓日历这次没读到，刷新页面再试。":
+    "Holdings by day did not load this time. Refresh the page to try again.",
+  "持仓日历 · 某天收盘时拿着什么": "Holdings by day · what it held at a day's close",
+  "前一天": "Previous day",
+  "哪一天（UTC）": "Which day (UTC)",
+  "后一天": "Next day",
+  "和前一天比": "Compare with the day before",
+  "读这两天": "Load these two days",
+  "读这一天": "Load this day",
+  "还在排队，过一会儿再点一次。": "Still queued. Click again in a while.",
+  "现在排队的人太多，过几分钟再点。":
+    "The queue is full right now. Try again in a few minutes.",
+  "{d} 收盘": "Close of {d}",
+  "{n} 个仓": "{n} positions",
+  "成本": "Cost",
+  "浮盈": "Unrealized P&L",
+  "估值：收盘价 {m} · 结算价 {st} · 按成本 {b}":
+    "Valued at: closing price {m} · settlement price {st} · cost {b}",
+  "那天的价": "Price that day",
+  "只看前 {n} 个": "Show the top {n} only",
+  "看全部 {n} 个": "Show all {n}",
+  "和前一天（{d}）比": "Compared with the day before ({d})",
+  "市值 {a} → {b}": "Value {a} → {b}",
+  "两天的仓没有变化（份额变动不到 1% 的不算）。":
+    "No change between the two days (share changes under 1% are ignored).",
+  "变化": "Change",
+  "份额（前 → 后）": "Shares (before → after)",
+  "约合": "About",
+  "这个钱包仓太多，只比了两天各自市值最大的 {n} 个：小仓掉出前 {n} 会显示成清仓。":
+    "This wallet holds too many positions, so only each day's {n} largest by value are compared: a small position that drops out of the top {n} shows as closed.",
+  "读过的日子": "Days loaded",
+  "Polymarket 按 UTC 天存的收盘持仓（2025-12-31 起，到昨天），一天定了不再变；估值按那天的收盘价，已结算的按结算价，没有价的按成本。上游限流很紧：点了才去读，全站排队一次一单，读到的本站存 30 天。只展示，不进评分、信号和战绩。":
+    "Polymarket's end-of-day holdings by UTC day (from 2025-12-31 to yesterday); a closed day never changes. Positions are valued at that day's closing price, settled ones at the settlement price, and ones with no price at cost. The upstream route is tightly rate-limited: a day is loaded only when you click, one at a time across the site, and kept here for 30 days. Display only; not used in scoring, signals or the record.",
+  "这一天读到 {n} 个仓，存下市值最大的 {k} 个；合计照 Polymarket 的。":
+    "{n} positions read for this day; the {k} largest by value are kept. Totals are Polymarket's.",
+  "收盘价": "Closing price",
+  "结算价": "Settlement price",
+  "按成本": "At cost",
+  "排队中，下一个就是它": "Queued, next in line",
+  "排队中，前面还有 {n} 单": "Queued, {n} ahead",
+  "正在向 Polymarket 读这一天（一天要十几秒到半分钟）":
+    "Loading this day from Polymarket (10 to 30 seconds per day)",
+  "Polymarket 这会儿限流，没读到；过几分钟再点一次。":
+    "Polymarket is rate-limiting right now and the day did not load. Click again in a few minutes.",
+  "没读到：{e}": "Did not load: {e}",
 };

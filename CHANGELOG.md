@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Holdings by day on the wallet page (钱包持仓日历)
+
+Since 12-04 Polymarket's `/v2/positions/snapshot` answers what a wallet held at the close of any closed UTC day from
+2025-12-31. The wallet page gains a 「持仓日历」 block: pick a day to see the wallet's positions, value, cost and
+unrealized P&L that day (value split by closing price, settlement price and cost), its largest positions, and with
+「和前一天比」 what it opened, added to, reduced or closed since the day before. The PR canary found the route tightly
+rate-limited (a 429 after two calls), so the page never reads it on its own: a day is read when someone clicks, one at
+a time across the site with at least 9 seconds between calls (`lib/positionSnapshot.ts`), and stored in
+`wallet_snapshot_days` for 30 days (500 largest positions plus Polymarket's totals). A daily canary probe guards the
+row and summary fields; a PR-only probe measures page size, order and the rate limit. Display only.
+
 ### 2026-12-11 — Signal health and threshold suggestions (信号健康度和阈值建议)
 
 Nothing told the operator when a kind of alert quietly stopped working. `lib/signalHealth.ts` grades each alert kind

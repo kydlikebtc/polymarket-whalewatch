@@ -35,6 +35,7 @@ import WalletOrdersBlock from "./WalletOrdersBlock";
 import PassiveBuildsBlock from "./PassiveBuildsBlock";
 import RecordLayersBlock from "./RecordLayersBlock";
 import WalletFollowBlock from "./WalletFollowBlock";
+import WalletSnapshotBlock from "./WalletSnapshotBlock";
 import { subLabel } from "../../../lib/categoryLabel";
 import type { PortfolioValue } from "../../../lib/portfolioValue";
 import type { WalletCombos } from "../../../lib/walletCombos";
@@ -1030,6 +1031,9 @@ export default function WalletPage() {
               </div>
             </section>
           ) : null}
+
+          {/* 持仓日历(W2):某天收盘时拿着什么、和前一天比;点了才去读上游,自己单独取数 */}
+          {address ? <WalletSnapshotBlock address={address} /> : null}
 
           {/* 池内钱包的持仓时间线(第二轮 U8) */}
           {address && data.timeline ? (

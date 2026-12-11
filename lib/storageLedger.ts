@@ -10,6 +10,7 @@ import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
 import { ORDER_COMPARE_KEEP_DAYS } from "./discovery";
 import { POSITION_BUILD_RULES } from "./passiveBuilds";
+import { SNAPSHOT_KEEP_DAYS } from "./positionSnapshot";
 import { FLOW_KEEP_DAYS } from "./flowBuckets";
 import { TILT_HISTORY_RETENTION_SEC } from "./follow";
 import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
@@ -174,6 +175,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "市场的结算说明（gamma 上贴的），市场卡和个人规则读它",
     prunedBy: "结算说明",
+  },
+  {
+    table: "wallet_snapshot_days",
+    column: "fetched_at",
+    unit: "sec",
+    keepDays: SNAPSHOT_KEEP_DAYS,
+    archive: false,
+    what: "钱包页「持仓日历」读过的日子（上游某天收盘的仓，可以再读）",
+    prunedBy: "持仓日历（读到新的一天时顺手清）",
   },
   {
     table: "accum_alerts",

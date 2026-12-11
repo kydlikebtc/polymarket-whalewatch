@@ -79,6 +79,11 @@ import {
 } from "./polymarket";
 import { fetchPortfolioValue } from "./portfolioValue";
 import {
+  lastClosedDay,
+  parseSnapshotPage,
+  SNAPSHOT_PAGE_LIMIT,
+} from "./positionSnapshot";
+import {
   MINUTE_STEP_MAX_SEC,
   fetchGridWindow,
   fetchPriceAt,
@@ -269,6 +274,8 @@ export interface ProbeEnv {
   wsFactory: WsFactory;
   /** WebSocket 等第一份盘口快照的时限。 */
   wsTimeoutMs: number;
+  /** 探针自己要等的时候用它(量限流的那种);测试里是立刻返回。 */
+  pause: (ms: number) => Promise<void>;
 }
 
 /** 一个探针跑的时候手里的东西。 */
@@ -846,6 +853,82 @@ const cheapPositionsProbe: Probe = {
         typeof row.group_item_title === "string" ? row.group_item_title : "";
       c.info(
         `第一行 event_title「${ev.slice(0, 60)}」 group_item_title「${gi.slice(0, 40)}」`,
+      );
+    }
+  },
+};
+
+/**
+ * 持仓日历(下一轮脑暴 W2,lib/positionSnapshot.ts):取样钱包昨天收盘的仓,一次请求、5 行。本站要读
+ * 的行字段和当日合计不在了 → 失败(钱包页的持仓日历读不出来)。限流很紧,只问这一次。
+ */
+export const SNAPSHOT_ROW_KEYS = [
+  "condition_id",
+  "asset",
+  "outcome",
+  "title",
+  "size",
+  "avg_price",
+  "cost_basis",
+  "price",
+  "price_source",
+  "value",
+] as const;
+export const SNAPSHOT_SUMMARY_KEYS = [
+  "date",
+  "positions",
+  "value",
+  "cost_basis",
+  "value_by_source",
+] as const;
+
+const snapshotProbe: Probe = {
+  id: "positions-snapshot",
+  group: "data-api",
+  label: "GET /v2/positions/snapshot · 钱包某天收盘的仓(持仓日历)",
+  needs: ["lbWallet"],
+  async run(c) {
+    const date = lastClosedDay(c.nowSec);
+    const res = await fetchWithRetry(
+      dataApiV2Url("/positions/snapshot", {
+        user: c.fx.lbWallet!,
+        date,
+        limit: 5,
+      }),
+      {
+        attempts: 1,
+        timeoutMs: 20_000,
+        headers: { "User-Agent": "polymarket-monitor" },
+        label: "canary",
+      },
+    );
+    if (!res.ok) return; // 请求层发现会报
+    const body = (await res.json()) as Record<string, unknown>;
+    c.requireKeys(c.firstRow("/positions/snapshot"), SNAPSHOT_ROW_KEYS, "持仓日历的行");
+    const summary = body?.summary;
+    if (!summary || typeof summary !== "object") {
+      c.fail("summary_missing", "第一页没有 summary:持仓日历的当日合计读不出来");
+    } else {
+      const miss = missingKeys(
+        summary as Record<string, unknown>,
+        SNAPSHOT_SUMMARY_KEYS,
+      );
+      if (miss.length > 0) {
+        c.fail(
+          `missing:summary.${miss.join(",summary.")}`,
+          `summary 缺字段 ${miss.join("、")}:持仓日历的当日合计要读它们`,
+        );
+      }
+    }
+    const page = parseSnapshotPage(body);
+    c.expectRows(page.rows.length, "某天收盘的仓", { match: "/positions/snapshot" });
+    if (page.summary) {
+      const s = page.summary;
+      c.info(
+        `${date} 收盘 ${s.positions ?? "?"} 个仓,市值 ${s.value != null ? fmtUsd(s.value) : "?"}` +
+          `(收盘价 ${s.bySource.mark != null ? fmtUsd(s.bySource.mark) : "?"}、结算价 ${
+            s.bySource.settlement != null ? fmtUsd(s.bySource.settlement) : "?"
+          }、按成本 ${s.bySource.basis != null ? fmtUsd(s.bySource.basis) : "?"})`,
       );
     }
   },
@@ -3238,9 +3321,10 @@ const changelogProbe: Probe = {
 // ------------------------------------------------------------- 持仓日历(W2)
 
 /**
- * 持仓日历(下一轮脑暴 W2):/v2/positions/snapshot 一个钱包某个已收盘 UTC 日的仓。只在 PR 上跑的
- * 这一个量形状和边界:第一页的顶层字段(当日合计在哪)、行字段、翻页、最早能问哪天(文档说
- * 2025-12-31)、今天问不问得到、连问十几天要多久。边界上故意问会被拒的日子,所以是 soft。
+ * 持仓日历(下一轮脑暴 W2,lib/positionSnapshot.ts):/v2/positions/snapshot 一个钱包某个已收盘 UTC 日
+ * 的仓。形状 12-11 量过(每天跑的 positions-snapshot 守着);只在 PR 上跑的这一个量一页 1,000 行
+ * 多大、按什么排,和限流多紧(隔 3、6、12 秒各问 5 天):本站队里两次请求隔多久按它定。会故意
+ * 撞 429,所以是 soft。
  */
 export const SNAPSHOT_PASS_ENV = "CANARY_SNAPSHOT_PASS";
 
@@ -3265,133 +3349,78 @@ const snapshotShapeProbe: Probe = {
   id: "positions-snapshot-shape",
   group: "data-api",
   label:
-    "GET /v2/positions/snapshot · 钱包某天收盘的仓:形状、翻页、能回看多早(持仓日历,只在 PR 上跑)",
+    "GET /v2/positions/snapshot · 钱包某天收盘的仓:一页多大、怎么排、限流多紧(持仓日历,只在 PR 上跑)",
   optIn: SNAPSHOT_PASS_ENV,
   soft: true,
-  timeoutMs: 240_000,
+  timeoutMs: 330_000,
   async run(c) {
-    const wallets = [c.fx.lbWallet, c.fx.wallet].filter(
-      (w): w is string => typeof w === "string",
-    );
-    if (wallets.length === 0) {
+    const w = c.fx.lbWallet ?? c.fx.wallet;
+    if (!w) {
       c.info("没有取样钱包,这一轮没验");
       return;
     }
-    const ask = async (
-      params: Record<string, string | number>,
-    ): Promise<{ status: number; ms: number; body: unknown; headers: string }> => {
+    const sleep = c.env.pause;
+    const ask = async (date: string, limit: number) => {
       const t0 = Date.now();
-      const res = await fetchWithRetry(dataApiV2Url("/positions/snapshot", params), {
-        attempts: 1,
-        timeoutMs: 15_000,
-        headers: { "User-Agent": "polymarket-monitor" },
-        label: "canary",
-      });
+      const res = await fetchWithRetry(
+        dataApiV2Url("/positions/snapshot", { user: w, date, limit }),
+        {
+          attempts: 1,
+          timeoutMs: 20_000,
+          headers: { "User-Agent": "polymarket-monitor" },
+          label: "canary",
+        },
+      );
       const ms = Date.now() - t0;
+      const ra = res.headers.get("retry-after");
       let body: unknown = null;
       try {
         body = await res.json();
       } catch {
         body = null;
       }
-      const hs: string[] = [];
-      res.headers.forEach((v, k) => {
-        if (/rate|limit|retry|cache|age/i.test(k)) hs.push(`${k}=${v}`);
-      });
-      return { status: res.status, ms, body, headers: hs.join(" ") };
+      return { status: res.status, ms, ra, body };
     };
-    const yday = utcDay(c.nowSec, 1);
-    for (const w of wallets) {
-      const first = await ask({ user: w, date: yday, limit: 3 });
-      const b = first.body as Record<string, unknown> | null;
-      c.info(
-        `${shortWallet(w)} ${yday} limit=3:HTTP ${first.status} ${first.ms} ms;顶层 {${keysOf(b)}}` +
-          (first.headers ? `;头 ${first.headers}` : ""),
-      );
-      if (!b || typeof b !== "object") continue;
-      for (const [k, v] of Object.entries(b)) {
-        if (Array.isArray(v)) {
-          c.info(`  ${k}: ${v.length} 行;第一行 {${keysOf(v[0])}}`);
-          const row = v[0] as Record<string, unknown> | undefined;
-          if (row && typeof row === "object") {
-            c.info(
-              `  第一行取值:` +
-                Object.entries(row)
-                  .map(([rk, rv]) => `${rk}=${brief(rv)}`)
-                  .join(" "),
-            );
-          }
-        } else if (v && typeof v === "object") {
-          c.info(`  ${k}: {${keysOf(v)}} = ${brief(v).slice(0, 400)}`);
-          for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) {
-            if (Array.isArray(vv) && vv.length > 0) {
-              c.info(`  ${k}.${kk}: ${vv.length} 行;第一行 {${keysOf(vv[0])}}`);
-              c.info(
-                `  ${k}.${kk}[0] 取值:` +
-                  Object.entries((vv[0] ?? {}) as Record<string, unknown>)
-                    .map(([rk, rv]) => `${rk}=${brief(rv)}`)
-                    .join(" "),
-              );
-            } else if (vv && typeof vv === "object") {
-              c.info(`  ${k}.${kk}: ${brief(vv).slice(0, 400)}`);
-            }
-          }
-        } else {
-          c.info(`  ${k} = ${brief(v)}`);
-        }
+    // 上一个探针刚问过一次:先等一个窗口。
+    await sleep(20_000);
+    // 一页 1,000 行:多大、多久、按什么排。
+    const big = await ask(utcDay(c.nowSec, 1), SNAPSHOT_PAGE_LIMIT);
+    if (big.status === 200) {
+      const page = parseSnapshotPage(big.body);
+      const values = page.rows.map((r) => r.value);
+      let desc = 0;
+      let asc = 0;
+      for (let i = 1; i < values.length; i++) {
+        if (values[i] <= values[i - 1]) desc++;
+        if (values[i] >= values[i - 1]) asc++;
       }
-      // 第二页:合计还在不在、游标长什么样。
-      const pag = (b.pagination ?? null) as Record<string, unknown> | null;
-      const cursor = typeof pag?.next_cursor === "string" ? pag.next_cursor : null;
-      if (cursor) {
-        const second = await ask({ user: w, date: yday, cursor });
-        c.info(
-          `  第二页:HTTP ${second.status} 顶层 {${keysOf(second.body)}}` +
-            ` data ${keysOf((second.body as Record<string, unknown> | null)?.data)}`,
+      c.info(
+        `limit=${SNAPSHOT_PAGE_LIMIT}:${big.ms} ms,${page.rawRows} 行,${JSON.stringify(big.body).length} 字节,` +
+          `还有下一页 ${page.nextCursor ? "是" : "否"};合计 ${page.summary?.positions ?? "?"} 个仓;` +
+          `市值从大到小的相邻对 ${desc}/${Math.max(0, values.length - 1)},从小到大 ${asc};前 5 个市值 ${values
+            .slice(0, 5)
+            .map((v) => v.toFixed(2))
+            .join(", ")}`,
+      );
+    } else {
+      c.info(`limit=${SNAPSHOT_PAGE_LIMIT}:HTTP ${big.status}(retry-after ${big.ra ?? "无"})`);
+    }
+    // 限流:不同的日子(每个网址都不一样,不吃缓存),隔 3、6、12 秒各问 5 次,中间各等 20 秒。
+    let back = 2;
+    for (const gap of [3_000, 6_000, 12_000]) {
+      await sleep(20_000);
+      const seen: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const r = await ask(utcDay(c.nowSec, back++), 1);
+        seen.push(
+          r.status === 200
+            ? `200(${(r.ms / 1000).toFixed(1)}s)`
+            : `${r.status}${r.ra ? `/ra${r.ra}` : ""}`,
         );
+        await sleep(gap);
       }
-      // 一页最多给多少:limit=1000。
-      const big = await ask({ user: w, date: yday, limit: 1000 });
-      const bb = big.body as Record<string, unknown> | null;
-      const rowsBig = Array.isArray(bb?.data)
-        ? bb!.data.length
-        : Array.isArray((bb?.data as Record<string, unknown> | undefined)?.positions)
-          ? ((bb!.data as Record<string, unknown>).positions as unknown[]).length
-          : null;
-      c.info(
-        `  limit=1000:HTTP ${big.status} ${big.ms} ms,${rowsBig ?? "?"} 行,${JSON.stringify(big.body)?.length ?? 0} 字节,` +
-          `有下一页 ${String(Boolean((bb?.pagination as Record<string, unknown> | undefined)?.next_cursor))}`,
-      );
+      c.info(`隔 ${gap / 1000} 秒问 5 天:${seen.join(" ")}`);
     }
-    // 边界:最早那天、再早一天、今天、30/90/180 天前,和一个不合法的日期。
-    const w = wallets[0];
-    const days: [string, string][] = [
-      ["2025-12-31", "文档说的第一天"],
-      ["2025-12-30", "再早一天"],
-      [utcDay(c.nowSec, 0), "今天"],
-      [utcDay(c.nowSec, 30), "30 天前"],
-      [utcDay(c.nowSec, 90), "90 天前"],
-      [utcDay(c.nowSec, 180), "180 天前"],
-    ];
-    for (const [d, what] of days) {
-      const r = await ask({ user: w, date: d, limit: 1 });
-      const body = r.body as Record<string, unknown> | null;
-      const rows = Array.isArray(body?.data) ? body!.data.length : keysOf(body?.data);
-      c.info(
-        `${what} ${d}:HTTP ${r.status} ${r.ms} ms,data ${String(rows)}` +
-          (r.status >= 300 ? `;${brief(r.body).slice(0, 200)}` : ""),
-      );
-    }
-    // 连问 14 天(合计,limit=1):一个钱包的日历一屏要多久、会不会 429。
-    const t0 = Date.now();
-    const statuses = new Map<number, number>();
-    for (let back = 1; back <= 14; back++) {
-      const r = await ask({ user: w, date: utcDay(c.nowSec, back), limit: 1 });
-      statuses.set(r.status, (statuses.get(r.status) ?? 0) + 1);
-    }
-    c.info(
-      `连问 14 天:${Date.now() - t0} ms;状态 ${[...statuses].map(([s, n]) => `${s}×${n}`).join(" ")}`,
-    );
   },
 };
 
@@ -3854,6 +3883,7 @@ export const PROBES: Probe[] = [
   closedPositionsProbe,
   resolvedOpenProbe,
   cheapPositionsProbe,
+  snapshotProbe,
   userStatsProbe,
   userPnlProbe,
   valueProbe,
@@ -3940,6 +3970,8 @@ export interface CanaryDeps {
   probeTimeoutMs?: number;
   wsTimeoutMs?: number;
   gapMs?: number;
+  /** 探针自己的等待;缺省是真等,gapMs 为 0(测试)时不等。 */
+  pause?: (ms: number) => Promise<void>;
   probes?: Probe[];
   log?: (line: string) => void;
 }
@@ -3955,6 +3987,11 @@ export async function runCanary(deps: CanaryDeps = {}): Promise<CanaryRun> {
   const env: ProbeEnv = {
     wsFactory: deps.wsFactory ?? defaultWsFactory,
     wsTimeoutMs: deps.wsTimeoutMs ?? 20_000,
+    pause:
+      deps.pause ??
+      (gapMs === 0
+        ? async () => undefined
+        : (ms) => new Promise((r) => setTimeout(r, ms))),
   };
   const optedIn = deps.env ?? process.env;
   const probes = (deps.probes ?? PROBES).filter(
