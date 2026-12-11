@@ -82,7 +82,7 @@ export function WeeklyIndexView({ weeks }: { weeks: WeeklySummary[] }) {
             <tbody>
               {weeks.map((w) => (
                 <tr key={w.weekStart}>
-                  <td data-label={t("哪一周")}>
+                  <td>
                     <Link href={`/weekly/${day(w.weekStart)}`}>
                       {day(w.weekStart)} · {w.label}
                     </Link>
@@ -115,10 +115,13 @@ export function WeeklyWeekView({
   archive,
   prev,
   next,
+  topLimit,
 }: {
   archive: WeeklyArchive;
   prev: number | null;
   next: number | null;
+  /** 存档最多列几笔(lib/weeklyArchive 的 TOP_POSITIONS,服务端传进来)。 */
+  topLimit: number;
 }) {
   const { t, lang } = useLang();
   const r = archive.report;
@@ -134,7 +137,7 @@ export function WeeklyWeekView({
           frozen: day(archive.frozenAt),
         })}
       />
-      <section className="kpi" aria-label={t("这一周")}>
+      <section className="kpi kpi--fill-odd" aria-label={t("这一周")}>
         <StatCard label={t("结算笔数")}>
           <div className="kpi-value num">{r.settled}</div>
           <div className="kpi-sub">
@@ -174,9 +177,7 @@ export function WeeklyWeekView({
           <tbody>
             {r.rows.map((row) => (
               <tr key={row.name}>
-                <td data-label={t("策略")}>
-                  {lang === "en" ? row.nameEn : row.name}
-                </td>
+                <td>{lang === "en" ? row.nameEn : row.name}</td>
                 <td className="is-right num" data-label={t("结算笔数")}>
                   {row.settled}
                 </td>
@@ -207,7 +208,7 @@ export function WeeklyWeekView({
             <span className="ds-label">{t("盈亏最大的几笔")}</span>
             <span className="ds-hint">
               {t("按盈亏的绝对值排，最多 {n} 笔", {
-                n: archive.positions.length,
+                n: topLimit,
               })}
             </span>
           </div>
@@ -224,7 +225,7 @@ export function WeeklyWeekView({
             <tbody>
               {archive.positions.map((p, i) => (
                 <tr key={`${p.conditionId}-${p.strategy}-${i}`}>
-                  <td className="cell-wrap" data-label={t("市场")}>
+                  <td className="cell-wrap">
                     <Link href={`/market/${p.conditionId}`}>
                       {p.title || p.conditionId.slice(0, 10)}
                     </Link>

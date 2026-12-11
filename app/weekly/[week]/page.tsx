@@ -5,6 +5,7 @@ import {
   getWeeklyArchive,
   listWeeklyArchives,
   parseWeekSlug,
+  TOP_POSITIONS,
   type WeeklyArchive,
 } from "../../../lib/weeklyArchive";
 import { WeeklyWeekView } from "../WeeklyView";
@@ -69,6 +70,7 @@ export default async function Page({ params }: Props) {
       archive={found.archive}
       prev={found.prev}
       next={found.next}
+      topLimit={TOP_POSITIONS}
     />
   );
 }
