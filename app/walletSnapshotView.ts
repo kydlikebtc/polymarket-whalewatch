@@ -65,6 +65,11 @@ export function stateText(s: JobState | null, t: T): string | null {
   }
 }
 
+/** 盈亏的颜色:正绿负红,0 和没有读数不上色。 */
+export function pnlClass(v: number | null): string {
+  return v == null || v === 0 ? "" : v > 0 ? "up" : "down";
+}
+
 /** 还在等:排队或正在读。 */
 export const isPending = (s: JobState | null): boolean =>
   s != null && (s.state === "queued" || s.state === "running");
@@ -85,6 +90,7 @@ export function shiftDay(
 /** 份额:整数位加千分位,不到 10 的留两位小数。 */
 export function sharesText(n: number): string {
   if (!Number.isFinite(n)) return "—";
+  if (n === 0) return "0";
   return Math.abs(n) < 10
     ? n.toFixed(2)
     : Math.round(n).toLocaleString("en-US");

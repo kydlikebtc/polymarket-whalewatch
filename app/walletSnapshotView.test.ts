@@ -3,6 +3,7 @@ import {
   changeLabel,
   changeTag,
   isPending,
+  pnlClass,
   sharesText,
   shiftDay,
   sourceLabel,
@@ -72,5 +73,10 @@ describe("walletSnapshotView", () => {
     expect(shiftDay("2025-12-31", -1, "2025-12-31", "2026-12-10")).toBeNull();
     expect(sharesText(1234567.8)).toBe("1,234,568");
     expect(sharesText(3.456)).toBe("3.46");
+    expect(sharesText(0)).toBe("0");
+    expect(pnlClass(0)).toBe("");
+    expect(pnlClass(null)).toBe("");
+    expect(pnlClass(-1)).toBe("down");
+    expect(pnlClass(2)).toBe("up");
   });
 });

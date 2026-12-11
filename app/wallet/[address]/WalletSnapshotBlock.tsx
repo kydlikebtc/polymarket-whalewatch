@@ -14,6 +14,7 @@ import {
   changeLabel,
   changeTag,
   isPending,
+  pnlClass,
   sharesText,
   shiftDay,
   sourceLabel,
@@ -253,9 +254,7 @@ export default function WalletSnapshotBlock({ address }: { address: string }) {
               </span>
               <span>
                 {t("浮盈")}{" "}
-                <span className={pnl == null ? "" : pnl >= 0 ? "up" : "down"}>
-                  {signedUsdShort(pnl)}
-                </span>
+                <span className={pnlClass(pnl)}>{signedUsdShort(pnl)}</span>
                 {pnl != null && s?.costBasis ? (
                   <span className="faint">
                     {" "}
@@ -331,11 +330,7 @@ export default function WalletSnapshotBlock({ address }: { address: string }) {
                             {usdShort(r.costBasis)}
                           </td>
                           <td className="is-right" data-label={t("浮盈")}>
-                            <span
-                              className={
-                                p == null ? "" : p >= 0 ? "up" : "down"
-                              }
-                            >
+                            <span className={pnlClass(p)}>
                               {signedUsdShort(p)}
                             </span>
                           </td>
