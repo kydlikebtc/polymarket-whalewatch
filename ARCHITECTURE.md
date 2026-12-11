@@ -1752,6 +1752,19 @@ the wallet page a block (`/api/wallet/{address}/follow`, site only, cached 60 se
 followable, only when some active rule asks for it, and the mark is stored with the notice so the check before delivery
 sees it. Nothing reaches the score, signals, channel pushes or the record.
 
+`positionSnapshot.ts` (2026-12-11, W2 of the next brainstorm) is the wallet page's holdings by day. Polymarket's
+`/v2/positions/snapshot` (since 12-04) answers a wallet's positions at the close of one closed UTC day (2025-12-31 to
+yesterday; a closed day never changes): the first page carries `summary` (positions, value, cost basis, value by price
+source: settlement, mark, basis), rows are not ordered by value, and the PR canary on 12-11 measured about one call
+per 30 seconds (a 429 with a counting-down `retry-after` otherwise; 4–6 seconds an answer). So nothing reads it on its own: the page endpoint
+(`/api/wallet/{address}/snapshot`, site only) reads only the local table unless asked with `fetch=1`, and then puts the
+day (and, when comparing, the day before) on one in-process queue for the whole site (`SnapshotQueue`: one job at a
+time, at least 30 seconds between upstream calls or the `retry-after` hint if longer, one retry after a 429, failures
+remembered for 5 minutes, at most 10 jobs). A job reads up to 3 pages of 1,000 rows, keeps the 500 largest positions by
+value with Polymarket's own totals, and stores them in `wallet_snapshot_days`, a cache cleared 30 days after it was read
+(on write). `diffSnapshotDays` matches two days by outcome token into opened, added, reduced and closed (a share change
+under 1% is ignored; `partial` when either day was cut to its top 500). Display only.
+
 `orders/builds.ts` (2026-12-05, P25 of the split-order plan, S27) is the position-build layer: a wallet's buy orders on
 one outcome token across hours and days, chained into one build. Orders are the engine's `orders` rows (shadow and live)
 plus the loose stretches of large and smart alerts the engine never recorded, folded with the three-layer record's join
