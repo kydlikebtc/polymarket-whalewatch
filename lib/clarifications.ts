@@ -43,6 +43,12 @@ export const CLARIFY_KEEP_DAYS = 365;
 export const CLARIFY_LOOKUP_MAX = 20;
 export const CLARIFY_LOOKUP_DAYS = 7;
 export const CLARIFY_LOOKUP_TRIES = 3;
+/**
+ * 试满三轮还对不上的,之后每 6 小时再问一次,直到第一次看到满 7 天:12-11 的金丝雀看到最新的几条说明
+ * 指着 gamma 按 id、按事件都还查不到的市场,而同一批 id 早一点的那一轮查到过一部分,像是 gamma 晚一些
+ * 才收录;三轮(半小时)就放弃会把这些说明永远挂在没有市场的状态。
+ */
+export const CLARIFY_LOOKUP_RETRY_SEC = 6 * 3600;
 /** 上一轮成功的读数比这还旧(连着三轮没读到):/manage 标琥珀。 */
 export const CLARIFY_STALE_AFTER_SEC = 40 * 60;
 export const CLARIFY_RUN_KEY = "clarifications_run";
@@ -446,13 +452,15 @@ export async function runClarifyPass(
     .prepare(
       `SELECT market_id AS id, MAX(event_id) AS eventId FROM market_clarifications
        WHERE condition_id IS NULL AND market_id IS NOT NULL
-         AND first_seen_at >= ? AND lookup_tries < ?
+         AND first_seen_at >= ?
+         AND (lookup_tries < ? OR lookup_at IS NULL OR lookup_at <= ?)
        GROUP BY market_id
-       ORDER BY market_id DESC LIMIT ?`,
+       ORDER BY MIN(lookup_tries) ASC, market_id DESC LIMIT ?`,
     )
     .all(
       startedAt - CLARIFY_LOOKUP_DAYS * 86_400,
       CLARIFY_LOOKUP_TRIES,
+      startedAt - CLARIFY_LOOKUP_RETRY_SEC,
       CLARIFY_LOOKUP_MAX,
     ) as { id: number; eventId: number | null }[];
   if (pending.length > 0) {
@@ -467,13 +475,13 @@ export async function runClarifyPass(
         "UPDATE market_clarifications SET condition_id = ? WHERE market_id = ? AND condition_id IS NULL",
       );
       const tried = db.prepare(
-        "UPDATE market_clarifications SET lookup_tries = lookup_tries + 1 WHERE market_id = ? AND condition_id IS NULL",
+        "UPDATE market_clarifications SET lookup_tries = lookup_tries + 1, lookup_at = ? WHERE market_id = ? AND condition_id IS NULL",
       );
       db.transaction(() => {
         for (const id of ids) {
           const cid = found.get(id);
           if (cid) run.mapped += set.run(cid, id).changes;
-          else tried.run(id);
+          else tried.run(startedAt, id);
         }
       })();
     } catch (e) {

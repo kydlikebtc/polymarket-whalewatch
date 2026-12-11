@@ -43,7 +43,10 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 The live canary on 12-11 found that the newest clarifications name gamma market ids that `/markets` does not return
 by id, open or closed (0 of 5), so those notes never reached a market card or a rule. `lookupMarketIds` now asks
 gamma `/events` for the event id the note carries (open, then closed) and takes the market from the event's own
-market list. The canary probe reports how many came from each path.
+market list. The canary probe reports how many came from each path. The same run found nothing through `/events`
+either, while an earlier run had found some of the same ids, so gamma seems to list new markets late: a note still
+unmatched after its first three tries (half an hour) is now asked about again every 6 hours for its first 7 days
+(`market_clarifications.lookup_at`) instead of being given up on.
 
 ### 2026-12-11 — Multi-outcome market names and the Longshots view (多结果市场名 + 低价埋伏)
 

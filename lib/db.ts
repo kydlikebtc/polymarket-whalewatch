@@ -1151,6 +1151,14 @@ export function openDb(path = "data.sqlite") {
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_visible ON market_clarifications(visible_at);
     CREATE INDEX IF NOT EXISTS idx_market_clarifications_seen ON market_clarifications(first_seen_at);
   `);
+  // 结算说明上一次按 id 问 gamma 的时刻(W3 补查):试满三轮以后每 6 小时再问一次。老行是 NULL。
+  try {
+    db.prepare(
+      "ALTER TABLE market_clarifications ADD COLUMN lookup_at INTEGER",
+    ).run();
+  } catch {
+    // column already present
+  }
   // 挑战期到几点(2026-12-11,下一轮脑暴 W4):V2 市场 UMA 这一轮提议的 expires_at,只在挑战期里
   // 有值。老行是 NULL,下一轮查到就补上。
   try {

@@ -214,7 +214,7 @@ describe("runClarifyPass", () => {
     ]);
   });
 
-  it("maps unmatched markets through the id lookup, and gives up after three tries", async () => {
+  it("maps unmatched markets through the id lookup; after three tries asks every 6 hours", async () => {
     const up = upstream(() => [raw(1), raw(2)]);
     const lookup = vi.fn(async (ids: number[]) => {
       const m = new Map<number, string>();
@@ -248,6 +248,27 @@ describe("runClarifyPass", () => {
       lookup,
     });
     expect(lookup).toHaveBeenCalledTimes(3);
+    // 上一次问是 NOW + 1200:满 6 小时再问一次,只问还对不上的那个。
+    await runClarifyPass(db, {
+      ...clock(NOW + 1200 + 6 * 3600 - 600),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(3);
+    await runClarifyPass(db, {
+      ...clock(NOW + 1200 + 6 * 3600),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(4);
+    expect(lookup.mock.calls[3][0]).toEqual([502]);
+    // 第一次看到满 7 天以后不再问。
+    await runClarifyPass(db, {
+      ...clock(NOW + 7 * 86_400 + 60),
+      fetcher: up.fetcher,
+      lookup,
+    });
+    expect(lookup).toHaveBeenCalledTimes(4);
   });
 
   it("keeps the last good reading when the upstream fails, and prunes old rows", async () => {
