@@ -270,6 +270,54 @@ function Ledger({
         </table>
       </div>
 
+      {/* 有意永久的表(W12):不清,登记在这里才和「忘了登记保留期」分得开。旧接口没有这个字段。 */}
+      {(report.permanent ?? []).length > 0 && (
+        <div className="ds-table-wrap" style={{ marginTop: "var(--s-4)" }}>
+          <table className="ds-table ds-table--compact">
+            <thead>
+              <tr>
+                <th>有意永久保留的表</th>
+                <th>为什么不清</th>
+                <th className="is-right">行数</th>
+                <th className="is-right">体积</th>
+                <th className="is-right">{win}体积</th>
+                <th
+                  className="is-right"
+                  title={`按${win}的增速推算，一年大约再长多少；台账不满一天时不推`}
+                >
+                  一年约长
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(report.permanent ?? []).map((l) => (
+                <tr key={l.table}>
+                  <td className="cell-wrap">
+                    <span style={nowrap}>{l.table}</span> <Tag>永久</Tag>
+                    <div className="ds-hint">{l.what}</div>
+                  </td>
+                  <td className="cell-wrap" data-label="为什么不清">
+                    {l.why}
+                  </td>
+                  <td className="is-right" data-label="行数">
+                    {rowsText(l.rows)}
+                  </td>
+                  <td className="is-right" data-label="体积">
+                    {bytesText(l.bytes)}
+                  </td>
+                  <td className="is-right" data-label={`${win}体积`}>
+                    {signedBytes(l.bytesDelta)}
+                  </td>
+                  <td className="is-right" data-label="一年约长">
+                    {l.yearBytes == null ? "—" : `+${bytesText(l.yearBytes)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <div className="ds-table-wrap" style={{ marginTop: "var(--s-4)" }}>
         <table className="ds-table ds-table--compact">
           <thead>
@@ -288,13 +336,15 @@ function Ledger({
               <tr key={t.name}>
                 <td className="cell-wrap">
                   <span style={nowrap}>{t.name}</span>
-                  {(t.keepDays != null || t.internal) && (
+                  {(t.keepDays != null || t.internal || t.permanent) && (
                     <span className="muted">
                       {" "}
                       ·{" "}
                       {t.internal
                         ? "SQLite 自己的"
-                        : `留 ${keepText(t.keepDays!)}`}
+                        : t.permanent
+                          ? "有意永久"
+                          : `留 ${keepText(t.keepDays!)}`}
                     </span>
                   )}
                 </td>
