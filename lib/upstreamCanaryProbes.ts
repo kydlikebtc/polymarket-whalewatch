@@ -72,6 +72,7 @@ import {
 import { fetchPortfolioValue } from "./portfolioValue";
 import {
   MINUTE_STEP_MAX_SEC,
+  fetchGridWindow,
   fetchPriceAt,
   fetchPriceSeries,
   seriesStep,
@@ -230,7 +231,10 @@ export interface Fixtures {
   openCids?: string[];
   /** 那笔买单的钱包。 */
   wallet?: string;
-  /** 周盈利榜第一:老钱包,平仓、盈亏曲线都有。 */
+  /**
+   * 周盈利榜上第一个有成交的钱包:老钱包,平仓、盈亏曲线都有。成交量是 0 的行(转入、赎回
+   * 出来的盈亏,2026-12-10 起周榜前几名都是这种)跳过,和聪明钱池的入池规矩一样。
+   */
   lbWallet?: string;
   /** 大赢家榜上一个已结算的真市场。 */
   resolved?: { conditionId: string; resolvedAt: number; title: string };
@@ -246,7 +250,7 @@ const FIXTURE_LABEL: Record<keyof Fixtures, string> = {
   market: "取样市场",
   openCids: "取样市场列表",
   wallet: "取样钱包",
-  lbWallet: "周盈利榜钱包",
+  lbWallet: "周盈利榜取样钱包",
   resolved: "已结算市场",
   updownToken: "涨跌盘 token",
   kalshiEvents: "Kalshi 开着的事件",
@@ -581,8 +585,21 @@ const leaderboardProbe: Probe = {
       );
     }
     if (rows[0]) {
-      c.fx.lbWallet = rows[0].proxyWallet;
-      c.info(`读到 ${rows.length} 行,第一名本周 ${fmtUsd(rows[0].pnl)}`);
+      // 钱包类探针的取样:第一个有成交的(lib/smartWallets 入池也跳过成交量为 0 的行)。
+      // 2026-12-10 周榜前五都是成交量 0、整数盈亏的钱包(user-stats 回 null、盈亏曲线只有
+      // 一行),拿它去探 user-stats 会把「这个钱包没交易过」报成「接口坏了」。
+      const traded = rows.find((r) => r.vol > 0);
+      const skipped = traded ? rows.indexOf(traded) : rows.length;
+      c.fx.lbWallet = (traded ?? rows[0]).proxyWallet;
+      c.info(
+        `读到 ${rows.length} 行,第一名本周 ${fmtUsd(rows[0].pnl)}` +
+          (skipped > 0
+            ? `;前 ${skipped} 名成交量是 0(转入或赎回出来的盈亏),钱包探针改用第 ${skipped + 1} 名`
+            : ""),
+      );
+      if (!traded) {
+        c.warn("leaderboard_no_volume", "这一页没有一行有成交量:钱包探针只能用第一名,结果可能是假警报");
+      }
     }
   },
 };
@@ -789,7 +806,7 @@ const userStatsProbe: Probe = {
         "读不出 data.trades:做市商判定会失效",
       );
     } else if (n <= 0) {
-      c.warn("user_stats_zero", "周盈利榜第一的钱包交易过的市场数是 0");
+      c.warn("user_stats_zero", "周盈利榜取样钱包交易过的市场数是 0");
     } else {
       c.info(`交易过 ${n} 个市场`);
     }
@@ -808,7 +825,7 @@ const userPnlProbe: Probe = {
       if (c.rawRows() > 0) {
         c.fail("trade_pnl_null", "曲线有点,但读不出 trade_pnl:评分和准入会停在旧值");
       } else {
-        c.warn("user_pnl_empty", "周盈利榜第一的钱包没有盈亏曲线");
+        c.warn("user_pnl_empty", "周盈利榜取样钱包没有盈亏曲线");
       }
     } else {
       c.info(`trade_pnl ${fmtUsd(p.tradePnl)}`);
@@ -860,10 +877,10 @@ const valueProbe: Probe = {
           "有返回,但读不出这个钱包的 value(或回的不是问的那个钱包):档案的总资产会退回活仓市值",
         );
       } else {
-        c.warn("value_empty", "周盈利榜第一的钱包查不到总资产");
+        c.warn("value_empty", "周盈利榜取样钱包查不到总资产");
       }
     } else if (value <= 0) {
-      c.warn("value_zero", "周盈利榜第一的钱包总资产读成 0");
+      c.warn("value_zero", "周盈利榜取样钱包总资产读成 0");
     } else {
       c.info(`总资产 ${fmtUsd(value)}`);
     }
@@ -1913,37 +1930,41 @@ const gammaKeysetDiffProbe: Probe = {
   },
 };
 
-const clobHistoryProbe: Probe = {
-  id: "clob-prices-history",
-  group: "clob",
-  label: "GET /prices-history · 告警价格与 markout",
+// 告警成绩、跟单现价与 markout、反事实退出、持仓核对、复盘全程读的历史价(lib/priceHistory.ts)。
+// 2026-12-11 以前走 CLOB 的 /prices-history,那天 Polymarket 把它下线了(410),改走 v2。
+const priceAtProbe: Probe = {
+  id: "price-at",
+  group: "data-api",
+  label: "GET /v2/prices-history · 告警价格与 markout(取点、序列)",
   needs: ["market"],
   async run(c) {
     const token = c.fx.market!.tokenId;
     const points = await fetchPriceSeries(token, c.nowSec - 6 * 3600, c.nowSec);
-    c.requireKeys(c.firstRow(), ["t", "p"], "CLOB /prices-history 的点");
+    c.requireKeys(c.firstRow(), ["timestamp", "price"], "/v2/prices-history 的行");
     c.expectRows(points.length, "价格点");
     const bad = points.filter(
       (p) => !isEpochSec(p.t, c.nowSec) || p.p < 0 || p.p > 1,
     );
     if (bad.length > 0) {
       c.fail(
-        "clob_history_units",
+        "price_history_units",
         `${bad.length}/${points.length} 个点的时间或价格不对(例:t ${bad[0].t}、p ${bad[0].p})`,
       );
     }
     const at = await fetchPriceAt(token, c.nowSec - 3600);
     if (at == null) {
-      c.warn("clob_price_at_null", "取不到一小时前的价格:markout 回看会空");
+      c.warn("price_at_null", "取不到一小时前的价格:markout 回看会空");
     } else if (!(at >= 0 && at <= 1)) {
-      c.fail("clob_price_at_units", `一小时前的价格读成 ${at}`);
+      c.fail("price_at_units", `一小时前的价格读成 ${at}`);
     }
   },
 };
 
-// 可跟性报告(拆单聚合 S8)要的一分钟价格:CLOB /prices-history 带 fidelity=1 给不给一分钟
-// 一个点、能往回看多久。规格的做法是先探后做:取得到,alert_outcomes 才加 price_1m、price_5m、
-// price_15m 三列并回填;取不到,报告只用现有的 10 分钟、1 小时、24 小时三列。只在 PR 上跑
+// 可跟性报告(拆单聚合 S8)要的一分钟价格能往回看多久。当初探的是 CLOB /prices-history 带
+// fidelity=1(2026-12-03 量到至少 90 天),alert_outcomes 因此加了 price_1m、price_5m、price_15m
+// 三列。2026-12-11 CLOB 那个接口下线,改走 v2 的 /v2/prices-history:每档直接按 1 分钟网格和
+// 10 分钟网格各问一次(fetchGridWindow,不挑粒度),量 v2 的 1 分钟数据实际留多久 —— 结果回填
+// 的一分钟标记在成交后 7 天内重试,靠的就是这个保留期(文档说至少 7 天)。只在 PR 上跑
 // (工作流设 CANARY_PRICE_1M_PASS=1):结论写进那个 PR 的说明,每天那一轮不跑。
 //
 // 每档往回看一小时,同一小时再按 10 分钟一个点要一次做对照:十分钟档有点、一分钟档稀了,
@@ -2020,11 +2041,11 @@ const MINUTE_VERDICT_TEXT: Record<MinuteAgeVerdict, string> = {
   idle: "那时没成交,不算",
 };
 
-const clobMinuteHistoryProbe: Probe = {
-  id: "clob-prices-history-1m",
-  group: "clob",
+const minuteHistoryProbe: Probe = {
+  id: "prices-history-1m",
+  group: "data-api",
   label:
-    "GET /prices-history?fidelity=1 · 一分钟价格能回看多久(可跟性报告,只在 PR 上跑)",
+    "GET /v2/prices-history bucket_seconds=60 · 一分钟价格能回看多久(可跟性报告,只在 PR 上跑)",
   optIn: PRICE_1M_PASS_ENV,
   // 8 档、每档两次,每次最多 15 秒。
   timeoutMs: 300_000,
@@ -2050,12 +2071,12 @@ const clobMinuteHistoryProbe: Probe = {
       const end = c.nowSec - days * 86_400 - (days === 0 ? 300 : 0);
       const start = end - MINUTE_PROBE_SPAN_SEC;
       const minute = seriesStep(
-        await fetchPriceSeries(token, start, end, 1),
+        await fetchGridWindow(token, start, end, 60),
         start,
         end,
       );
       const tenMin = seriesStep(
-        await fetchPriceSeries(token, start, end, 10),
+        await fetchGridWindow(token, start, end, 600),
         start,
         end,
       );
@@ -3285,6 +3306,7 @@ export const PROBES: Probe[] = [
   globalOiProbe,
   resolutionsProbe,
   fineSeriesProbe,
+  priceAtProbe,
   combosProbe,
   gammaMarketProbe,
   gammaClosedProbe,
@@ -3295,7 +3317,6 @@ export const PROBES: Probe[] = [
   gammaSlugProbe,
   gammaUpdownProbe,
   gammaKeysetDiffProbe,
-  clobHistoryProbe,
   clobBookProbe,
   clobWsProbe,
   rpcProbe,
@@ -3310,7 +3331,7 @@ export const PROBES: Probe[] = [
   kalshiLinkProbe,
   kalshiSweepProbe,
   // 只在 CANARY_PRICE_1M_PASS=1 时跑(可跟性报告的 PR 上)。
-  clobMinuteHistoryProbe,
+  minuteHistoryProbe,
   // 只在 CANARY_REREAD_PASS=1 时跑(合单点名补读的 PR 上)。
   rereadProbe,
   // 只在 CANARY_COUNTERPARTY_PASS=1 时跑(合单对手盘的 PR 上)。

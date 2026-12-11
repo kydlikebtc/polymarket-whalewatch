@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 //
 // 两种视图(2026-11-03),?view= 选,不带参数 = 近 7 天(有的话);取数、缓存与
 // 降级规则在 lib/replayService(与对外的 /api/market-card/[cid]/replay 共用)。
-// 两种都只用于展示,告警成绩仍按 CLOB 价格算。
+// 两种都只用于展示。告警成绩按 lib/priceHistory 的取点规矩另取(2026-12-11 起也走 v2)。
 //
 // ?markers=fill|order:标记逐笔画(默认,和改动之前逐字节相同)还是一张合单一个(拆单聚合 S19,
 // lib/markerModeRules.ts);认不出的答 400。

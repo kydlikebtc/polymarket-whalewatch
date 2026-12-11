@@ -5,21 +5,21 @@ import { guardExpensive } from "../../../lib/apiGuard";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// 持仓中列表「当前价」列的批量取价(见 app/useCurrentPrices.ts)。CLOB
-// /prices-history 没有批量端点,只能逐个 token 请求——MAX 是单次请求的硬
-// 上限(12 档并行后持仓数不是个位数,但按 asset 去重、且远达不到这个量级,
-// 纯防御性上界,不是按真实用量倒推的紧凑值)。
+// 持仓中列表「当前价」列的批量取价(见 app/useCurrentPrices.ts)。价格历史
+// (2026-12-11 起是 Data API 的 /v2/prices-history,见 lib/priceHistory.ts)没有批量
+// 端点,只能逐个 token 请求——MAX 是单次请求的硬上限(12 档并行后持仓数不是个位数,
+// 但按 asset 去重、且远达不到这个量级,纯防御性上界,不是按真实用量倒推的紧凑值)。
 const MAX = 200;
 
 // 60s TTL:这一列是"当前市价快照,仅供参考",不进任何战绩口径(见 OpenTable
-// 列头 title),不需要跟 CLOB 一样实时——量级对齐 /api/positions 的现价
+// 列头 title),不需要跟盘口一样实时——量级对齐 /api/positions 的现价
 // 缓存(同一种"惰性加载 + 短 TTL 服务端缓存"结构),缓存命中时前端重复
 // 请求(例如切换持有中/已结算 tab 来回)不产生新的上游调用。
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX = 2000;
 
 // 公开部署防滥用预算(见 lib/apiGuard.ts 顶部注释):按 asset 数计费而不是
-// 按请求数——这条路由每个 asset 恰好 1 次上游 CLOB 调用(不像 wallet-stats
+// 按请求数——这条路由每个 asset 恰好 1 次上游调用(不像 wallet-stats
 // 单钱包可能扇出到 81 次),量级与 /api/wallet-age 的"单钱包 1 次上游调用"
 // 同档,借用它的预算数字。价格不能像钱包年龄那样"缓存到天荒地老"(60s TTL,
 // 见上),真实浏览会比 wallet-age 更频繁地重新计费,但请求成本本身也低了
@@ -27,7 +27,7 @@ const CACHE_MAX = 2000;
 const LIMITS = { perIp: 600, global: 3000 };
 
 // asset(CLOB token id)→ 缓存的价格快照。null 与"未缓存"是两种不同的状态:
-// null = 已经问过 CLOB、明确取不到(mock token、太新太冷的市场);未缓存 =
+// null = 已经问过上游、明确取不到(mock token、太新太冷的市场);未缓存 =
 // 这次请求需要真的去问一次。
 const cache = new Map<string, { at: number; price: number | null }>();
 
@@ -56,8 +56,9 @@ async function getCached(
 //
 // 持仓中列表「当前价」列的惰性批量取价(app/useCurrentPrices.ts 挂载时
 // 才发起,不随 /api/follow 同步返回)。按 asset 去重(12 档持仓大面积
-// 重叠,见设计文档 §9.1)后用 mapLimit 控制并发——不对 CLOB 一次甩几十个
-// 请求。取价失败/该 token 无行情数据(mock 数据、太新太冷的市场)记
+// 重叠,见设计文档 §9.1)后用 mapLimit 控制并发——不对上游一次甩几十个
+// 请求。并发 4(CLOB 时代是 6):/v2/prices-history 限流 200 次 / 10 秒,只有 CLOB
+// 的五分之一,冷缓存的一大批 asset 不能独占这份额度,后台补数(结果回填等)也在用它。取价失败/该 token 无行情数据(mock 数据、太新太冷的市场)记
 // null,不是 0、不是把整条请求判失败:调用方据此逐行显示「—」而不是把
 // "不知道"误读成"跌到 0"。
 export async function POST(req: Request) {
@@ -84,7 +85,7 @@ export async function POST(req: Request) {
 
   try {
     const nowSec = Math.floor(Date.now() / 1000);
-    const results = await mapLimit(assets, 6, async (asset) => ({
+    const results = await mapLimit(assets, 4, async (asset) => ({
       asset,
       price: await getCached(asset, nowSec),
     }));

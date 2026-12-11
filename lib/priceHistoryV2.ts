@@ -3,8 +3,8 @@ import { dataApiV2PageUrl, readV2Page } from "./dataApiV2";
 import { fetchWithRetry } from "./fetchWithRetry";
 
 // 复盘图的 1 分钟曲线(2026-11-03)。**只用于展示**:告警成绩(1h / 24h 市价、
-// markout、反事实退出)仍走 lib/priceHistory.ts 的 CLOB 曲线,本模块不碰任何
-// 已公布的数。
+// markout、反事实退出)走 lib/priceHistory.ts(2026-12-11 CLOB 的价格历史下线后也改走
+// /v2/prices-history,按自己的取点规矩,行的解析和拼接借用本模块),本模块不碰任何已公布的数。
 //
 // 接口 /v2/prices-history(Data API v2,限流 200 次 / 10 秒)。文档 + 11-03 实测:
 //   - token_id = 某个结果的 CLOB token;start 含、end 不含,end 必须带 start,

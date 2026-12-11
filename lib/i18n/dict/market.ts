@@ -206,9 +206,10 @@ export const DICT_MARKET: Record<string, string> = {
     "price curve × this site's alerts × large fills × settlement",
   "默认近 7 天 · 1 分钟一个点 · 叠上这段时间的全部大额成交":
     "Last 7 days by default · one point a minute · every large fill in that time overlaid",
-  "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示，告警成绩仍按 CLOB 价格算":
-    "Curve: Polymarket Data API, one point a minute · for display only; alert scores still use CLOB prices",
-  "曲线：CLOB，10 分钟一个点": "Curve: CLOB, one point every 10 minutes",
+  "曲线：Polymarket Data API，1 分钟一个点 · 只用于展示":
+    "Curve: Polymarket Data API, one point a minute · for display only",
+  "曲线：Polymarket Data API，10 分钟到 3 小时一个点（越早越粗）":
+    "Curve: Polymarket Data API, one point every 10 minutes to 3 hours (coarser further back)",
   "1 分钟价格上游只留 7 天，这个市场收盘更早，只有全程":
     "Upstream keeps 1-minute prices for 7 days only; this market closed earlier, so only All is available",
   "另有 {n} 条更早的本站告警，切到「全程」看":

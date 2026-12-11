@@ -2353,7 +2353,7 @@ interface MarketReplay {
   fineAvailable: boolean; // 这个市场有没有近 7 天的 1 分钟数据
   view: "7d" | "full";
   fineError: string | null; // 要的近 7 天、但 1 分钟曲线没取到而退回全程时的原因
-  bucketSec: number; // 60（近 7 天）或 600（全程）
+  bucketSec: number; // 60（近 7 天）或 600（全程；名义值，见下）
   startTs: number;
   endTs: number;
   series: { t: number; p: number }[]; // p 一律是 outcomeIndex 0 的价格
@@ -2404,7 +2404,12 @@ interface MarketReplay {
 
 `markers[]` 是本站告警的**视图**（画在图上的点），不是事件：没有 id、不推送，与 §9
 视图同一条纪律，不受事件范围约束。`404` = 拿不到这个市场的 token 元数据。曲线只用于
-展示，告警成绩仍按 CLOB 价格算。
+展示，告警成绩按本站另取的历史价算。
+
+全程曲线 2026-12-11 之前取自 CLOB 的价格历史（10 分钟一个点）。那天 Polymarket 下线了这个接口，
+之后取自 Data API 的 `/v2/prices-history`：曲线起点在 60 天以内时 10 分钟一个点，起点更早时整条
+曲线 30 分钟（90 天以内）或 3 小时一个点（上游只把细粒度留这么久）。`bucketSec` 仍是 600，是要的
+粒度，不一定是实际粒度；按 `series` 里相邻两点的间隔读实际粒度。
 
 ### `GET /api/wallet-card/{address}/pnl`
 
