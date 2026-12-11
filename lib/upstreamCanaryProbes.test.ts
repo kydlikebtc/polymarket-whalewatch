@@ -5,6 +5,7 @@ import { findRoute } from "./upstreamRoutes";
 import { parseSnapshotRow, type TopMarketsRead } from "./marketSnapshot";
 import {
   COUNTERPARTY_PASS_ENV,
+  ENTITY_PASS_ENV,
   KALSHI_PASS_ENV,
   MINUTE_PROBE_AGES_DAYS,
   MINUTE_RETENTION_PROBE_DAYS,
@@ -735,7 +736,7 @@ describe("runCanary against a fake upstream", () => {
     expect(notPass).toEqual([]);
     // 只在 PR 上跑的(optIn)不在每天这一轮里。
     const daily = PROBES.filter((p) => p.optIn == null);
-    expect(daily.length).toBe(PROBES.length - 8);
+    expect(daily.length).toBe(PROBES.length - 9);
     expect(run.probes.map((p) => p.id)).toEqual(daily.map((p) => p.id));
     expect(canaryStatus(run.probes)).toBe("pass");
     expect(run.requests).toBeGreaterThan(PROBES.length);
@@ -2115,5 +2116,42 @@ describe("data-market-trades-counterparty(合单的对手盘按市场读挂单�
     const shallow = await run("shallow");
     expect(codes(shallow.probes[0])).toContain("warn:counterparty_shallow");
     expect(infos(shallow.probes[0]).join("\n")).toContain("读了 4 页 4 行,最早 1 分钟前,页数用完了");
+  });
+});
+
+describe("chain-wallet-funding (W18, only with CANARY_ENTITY_PASS)", () => {
+  const entityOnly = PROBES.filter((p) => p.id === "chain-wallet-funding");
+  const infos = (p: { findings: { severity: string; message: string }[] } | undefined) =>
+    (p?.findings ?? []).filter((f) => f.severity === "info").map((f) => f.message);
+  const HEAD = 98_000_000;
+  const HEAD_TS = Math.floor(Date.now() / 1000);
+  // publicnode 照块号答时刻(两秒一块),日志一律空;别的上游交给 fakeFetch。
+  const chainFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.host !== "polygon-bor-rpc.publicnode.com") return fakeFetch(input, init);
+    const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: unknown[] };
+    const ok = (result: unknown) => json({ jsonrpc: "2.0", id: 1, result });
+    if (method === "eth_getBlockByNumber") {
+      const tag = params[0] as string;
+      const n = tag === "latest" ? HEAD : Number.parseInt(tag, 16);
+      return ok({ number: `0x${n.toString(16)}`, timestamp: `0x${(HEAD_TS - (HEAD - n) * 2).toString(16)}` });
+    }
+    if (method === "eth_getLogs") return ok([]);
+    return json({ jsonrpc: "2.0", id: 1, error: { message: "unexpected" } });
+  }) as typeof fetch;
+
+  it("不设 CANARY_ENTITY_PASS 不跑;设了报出 publicnode 往回能读几天", async () => {
+    const off = await runCanary({ fetch: chainFetch, probes: entityOnly, gapMs: 0, env: {} });
+    expect(off.probes).toEqual([]);
+    const run = await runCanary({
+      fetch: chainFetch,
+      probes: entityOnly,
+      gapMs: 0,
+      env: { [ENTITY_PASS_ENV]: "1" },
+    });
+    expect(run.probes.map((p) => [p.id, p.status])).toEqual([["chain-wallet-funding", "pass"]]);
+    const lines = infos(run.probes[0]);
+    expect(lines).toContain("publicnode 往回读日志:1 天 能;2 天 能;3 天 能;4 天 能;5 天 能;7 天 能;10 天 能;14 天 能");
+    expect(lines.at(-1)).toMatch(/往回最多读到 14 天$/);
   });
 });

@@ -213,6 +213,13 @@ npm run web-push-keys      # prints a VAPID key pair
 Then each member turns it on per browser under `/me → Connections → Browser push` and ticks “Browser push” on a rule.
 If you change the keys, browsers that had push on must turn it on again.
 
+### Older wallets in “possibly the same person” (optional)
+
+The engine reads who made a wallet's first deposit from public Polygon nodes, which keep only a few weeks of logs, so
+only wallets that started trading in the last 12 days are read. Set `ENTITY_RPC_URLS` (comma-separated https URLs of
+nodes that serve older logs) to read older wallets too. The groups show under `/manage → 阈值重推 → 合单 · 研究读数`;
+the wallet page shows them only after you turn on the switch there.
+
 ### Enable 𝕏 auto-broadcast (optional)
 
 Only the **app-level** key pair is required; the posting account is authorized separately through `/manage → 𝕏 播报账号` (3-legged OAuth, multiple accounts, one active at a time, switching takes effect within a cycle without a restart). Register `<PUBLIC_URL>/api/x-callback` as the app's callback URI first.
@@ -268,7 +275,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 5547 tests across 435 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (138 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (140 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 

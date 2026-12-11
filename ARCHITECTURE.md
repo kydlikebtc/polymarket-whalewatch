@@ -94,7 +94,7 @@ the suite runs 2114 tests across 163 files in about three seconds with no networ
 
 `polymarket.ts` · `gamma.ts` · `gammaClient.ts` · `leaderboard.ts` · `priceHistory.ts` · `priceHistoryV2.ts` · `orderBook.ts` ·
 `holdings.ts` · `walletProfile.ts` · `walletAge.ts` · `walletStats.ts` · `walletPnl.ts` · `pusdBalance.ts` ·
-`portfolioValue.ts` · `upstreamStatus.ts` · `fetchWithRetry.ts`
+`chainFunding.ts` · `portfolioValue.ts` · `upstreamStatus.ts` · `fetchWithRetry.ts`
 
 Every outbound request goes through here. `fetchWithRetry` owns the single backoff policy
 (`TRANSIENT_STATUS` = 408/425/429/500/502/503/504) so no caller invents its own, and it waits out a
@@ -240,6 +240,12 @@ The clients also carry the field-tested facts that are easy to get wrong:
 - `pusdBalance.ts` is the only non-Polymarket upstream: an `eth_call` of `balanceOf` on the PUSD
   collateral token via public Polygon RPCs, for the "idle cash" figure on the wallet dossier, and since
   2026-11-10 of `totalSupply` for the site-wide PUSD line the market snapshots keep.
+- `chainFunding.ts` (2026-12-11, W18) reads collateral `Transfer` logs (PUSD, USDC.e, USDC) into a wallet through
+  the same public Polygon RPCs, plus the helpers that resolve who sent the first one (block by time, contract or
+  plain address, transactions sent, transaction sender, the receipt's collateral transfers). `eth_getLogs` starts at
+  50,000 blocks and halves on a range error, remembering what each node accepted; every call is counted so callers
+  stop on a budget. Measured by the PR canary on 12-11: publicnode serves logs 14 days back (HTTP 403 two months
+  back) and accepts 1,000 to 6,250 blocks; 1rpc.io takes 50.
 - `portfolioValue.ts` (2026-11-06) reads `/v2/value` for the dossier's current-holdings card: single-market
   positions at the current price plus unfinished combos at cost, one wallet per request, PUSD cash not
   included. The live-positions sum beside it leaves combos out. A comma-separated `user` still answers 200,
@@ -1932,6 +1938,24 @@ claimed in a `BEGIN IMMEDIATE` transaction like `order_gap_through`, and a pair 
 fill, so overlapping windows and two engines on one database never count twice. `wallet_sync_pairs` holds daily counts
 per pair and market for 30 days; `/api/admin/orders/wallet-sync` lists pairs with ≥ 3 syncs across ≥ 2 markets in the
 last 7 days and never says two wallets are one person.
+
+`sameEntity.ts` and `sameEntityChain.ts` (2026-12-11, W18) group wallets that may be one person and show the evidence,
+never a verdict. Evidence is either a shared first-deposit address or synced trades (`wallet_sync_pairs`, ≥ 3 syncs
+across ≥ 2 markets in 30 days, weak on its own). The engine's ten-minute pass (offset 450 s, at most 60 RPC calls and
+two minutes, no heartbeat) reads the first deposit of candidate wallets (both sides of qualifying sync pairs, then the
+300 wallets with the most large or smart-money volume in 7 days): the first collateral transfer in from one day before
+the wallet's first activity to an hour after; its sender if that is a plain address, else a plain-address sender of
+another collateral transfer in the same transaction, else the transaction sender. Rows go to `wallet_chain` (365 days)
+and `chain_addresses` (contract flag and transactions sent, 30 days). With the public nodes only wallets whose first
+activity is within 12 days are read; older ones are marked `old` without a call. `ENTITY_RPC_URLS` (comma-separated
+https nodes that serve old logs) lifts that limit and re-reads `old` rows. A funder counts only if it is a plain
+address with at most 2,000 transactions sent and funded at most 8 of the wallets read (more is a service: exchange,
+bridge, relayer). Wallets join by connected components; groups over 12 wallets are not shown. Transfers out were
+dropped: the canary saw every destination was a contract (exchanges, proxies, the withdrawal bridge). `/manage →
+阈值重推 → 合单 · 研究读数` lists the groups with evidence and totals (`/api/admin/same-entity`) and holds the
+`same_entity_public` switch, off by default; when on, the wallet dossier shows the wallet's group above the PnL
+breakdown (`/api/wallet/[address]/entity`, a page endpoint, groups cached ten minutes). Nothing reaches alerts,
+pushes or records.
 
 `orderHash.ts` and `orders/hashCalibration.ts` (2026-12-05, P33 of the split-order plan, S35) check the order engine
 against on-chain order hashes. The exchange's fill event carries the order hash, maker and taker as indexed topics; for a

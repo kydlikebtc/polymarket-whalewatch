@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Wallets that may be one person (疑似同一人)
+
+`/manage → 阈值重推 → 合单 · 研究读数` gains a card that groups wallets which may belong to one person, with the
+evidence: their first deposit came from the same plain address, or they traded the same outcome within two seconds at
+least three times across two markets in 30 days (synced trades alone are a weak lead). The engine reads first deposits
+from public Polygon nodes on a small budget; those keep a few weeks of logs, so only wallets that started trading in
+the last 12 days are read unless `ENTITY_RPC_URLS` points at a node with older logs. A switch on the card, off by
+default, shows the group on the wallet page too. Where money is sent out is not used: withdrawals go through a bridge
+contract, so the recipient never shows on Polygon.
+
 ### 2026-12-11 — Longshots by new wallets, looked back (事件前异常押注回看)
 
 `/manage → 阈值重推 → 信号健康度` gains a lookback card: of the last 90 days' large and smart-money buys at 20 cents

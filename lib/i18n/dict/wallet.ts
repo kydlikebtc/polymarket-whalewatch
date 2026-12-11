@@ -531,4 +531,28 @@ export const DICT_WALLET: Record<string, string> = {
   "{who} 先 {n} 次（中位领先 {d}）": "{who} first in {n} (median lead {d})",
   "{a} 和 {b}：都买过 {n} 个市场": "{a} and {b}: both bought in {n} markets",
   "同一秒买进 {n} 次": "same second in {n}",
+  // 疑似同一人(下一轮脑暴 W18):钱包档案上方那一块,app/sameEntityView.ts + EntityBlock.tsx
+  "疑似同一人 · {kind}": "Possibly the same person · {kind}",
+  "下面这些钱包和这个钱包可能是同一个人在用。只是线索，不是结论：共用一个地址也可能是同一家机构、朋友之间转账，同步出手也可能是跟单。":
+    "These wallets may be used by the same person as this one. It is a lead, not a conclusion: a shared address can also mean the same firm or friends sending money, and synced trades can be copy trading.",
+  "同组钱包：": "Same group: ",
+  并排对比: "Compare side by side",
+  同一个入金地址: "Same deposit address",
+  只有同步出手: "Synced trades only",
+  这个钱包: "this wallet",
+  "同步出手：{a} 和 {b}": "Synced trades: {a} and {b}",
+  "近 30 天 {n} 次几乎同时（2 秒内）、同量、同方向，{m} 个市场，合计 {usd}":
+    "{n} near-simultaneous trades (within 2 s), same size and side, in the last 30 days, {m} markets, {usd} in total",
+  "第一笔入金来自同一个普通地址 {addr}": "First deposit from the same plain address {addr}",
+  "第一笔入金来自同一个普通地址 {addr}（发过 {n} 笔交易）":
+    "First deposit from the same plain address {addr} ({n} transactions sent)",
+  "{who}：第一笔入金 {usd}（{day} 前后）": "{who}: first deposit {usd} (around {day})",
+  "{who}：第一笔入金来自它": "{who}: first deposit came from it",
+  "已结算盈亏 {v}": "Settled PnL {v}",
+  "近 30 天 {v}": "Last 30 days {v}",
+  "近 30 天本站记下的大额买入 {n} 笔、{usd}": "{n} large buys recorded here in the last 30 days, {usd}",
+  "近 30 天本站没记下大额买入": "No large buys recorded here in the last 30 days",
+  "{n} 个钱包合计": "{n} wallets combined",
+  "（{k} 个钱包有档案）": " ({k} with a profile)",
+  "{head}{note}：{parts}": "{head}{note}: {parts}",
 };

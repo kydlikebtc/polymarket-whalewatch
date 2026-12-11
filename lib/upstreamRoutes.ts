@@ -185,13 +185,15 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
   // ---- Polygon 公共节点(PUSD 余额和总量) ----
   {
     route: "polygon-bor-rpc.publicnode.com/",
-    usedBy: "PUSD 余额和总量(首选节点)",
+    usedBy:
+      "PUSD 余额和总量(首选节点);疑似同一人的入金(eth_getLogs,往回 14 天能读)",
     state: "current",
     migration: "n/a",
   },
   {
     route: "1rpc.io/matic",
-    usedBy: "PUSD 余额和总量(第二个节点)",
+    usedBy:
+      "PUSD 余额和总量(第二个节点);疑似同一人的入金(eth_getLogs 一次只认 50 块,只是兜底)",
     state: "current",
     migration: "n/a",
     note: "12-11 金丝雀读总量超时过一次,本站会退到下一个",

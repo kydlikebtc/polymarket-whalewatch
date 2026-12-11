@@ -91,6 +91,17 @@ import {
   seriesStep,
 } from "./priceHistory";
 import { fetchFineSeries } from "./priceHistoryV2";
+import {
+  blockAt,
+  createChainRpc,
+  isContract,
+  latestBlock,
+  receiptTransfers,
+  sentCount,
+  transferLogs,
+  txEnds,
+  ZERO_ADDRESS,
+} from "./chainFunding";
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution, parseResolutionRows } from "./resolutions";
@@ -3060,6 +3071,115 @@ const orderHashProbe: Probe = {
   },
 };
 
+// 同一实体钱包(下一轮脑暴 W18「疑似同一人」):链上入金来源。规格先探后做,前两轮(12-11)看到:
+// publicnode 对几周前的块一律 HTTP 403(不给老日志),1rpc.io 一次只认 50 块,Blockscout 对运行器 403;
+// 最近 3 天的块 publicnode 一次认 6,250 块;转出的去向全是合约(交易所、代理钱包、提现走的跨链合约)。
+// 这一轮看(1)publicnode 往回能读几天的日志,(2)第一笔活动就在这几天里的新钱包,第一笔入金是谁打的。
+// 只在 PR 上跑(工作流设 CANARY_ENTITY_PASS=1)。
+export const ENTITY_PASS_ENV = "CANARY_ENTITY_PASS";
+/** 最多看几个新钱包。 */
+export const ENTITY_PROBE_WALLETS = 3;
+/** 往回试这些天数。 */
+const ENTITY_RETENTION_DAYS = [1, 2, 3, 4, 5, 7, 10, 14];
+/** 新钱包:第一笔活动在这么多天以内。 */
+const ENTITY_NEW_DAYS = 4;
+/** 最多问几个钱包的第一笔活动。 */
+const ENTITY_AGE_LOOKUPS = 40;
+
+const addrKind = (code: boolean | null): string =>
+  code == null ? "没读到" : code ? "合约" : "普通地址";
+
+const walletFundingProbe: Probe = {
+  id: "chain-wallet-funding",
+  group: "chain",
+  label:
+    "eth_getLogs · 公共节点能往回读几天、新钱包第一笔入金从哪来(疑似同一人,只在 PR 上跑)",
+  optIn: ENTITY_PASS_ENV,
+  timeoutMs: 420_000,
+  async run(c) {
+    const rpc = createChainRpc({ rpcs: [DEFAULT_RPCS[0]] });
+    const head = await latestBlock(rpc);
+    if (!head) {
+      c.warn(
+        "entity_rpc_unreachable",
+        "最新块都没读到:公共节点不让读,W18 的链上证据搁置",
+      );
+      return;
+    }
+    c.info(`最新块 ${head.number}(${isoMinute(head.ts)})`);
+    // 一、往回能读几天:每个天数读 1,000 块(抵押币转进某个地址的,结果多半是空的,看答不答)。
+    const probeAddr = "0x0000000000000000000000000000000000000001";
+    const ret: string[] = [];
+    let reach = 0;
+    for (const d of ENTITY_RETENTION_DAYS) {
+      const b = await blockAt(rpc, c.nowSec - d * 86_400, head);
+      if (b == null) {
+        ret.push(`${d} 天 块号没读到`);
+        continue;
+      }
+      const r = await transferLogs(rpc, { to: probeAddr }, b, b + 999, 1);
+      ret.push(`${d} 天 ${r.complete ? "能" : `不能(${(r.error ?? "?").slice(0, 60)})`}`);
+      if (r.complete) reach = d;
+    }
+    c.info(`publicnode 往回读日志:${ret.join(";")}`);
+    // 二、新钱包的第一笔入金。
+    const feed = usableTrades(await getLargeTrades(LARGE_TRADE_USD, 100));
+    const seen = new Set<string>();
+    const fresh: { wallet: string; first: number }[] = [];
+    let asked = 0;
+    for (const t of feed) {
+      const w = t.proxyWallet.toLowerCase();
+      if (seen.has(w)) continue;
+      seen.add(w);
+      if (asked >= ENTITY_AGE_LOOKUPS || fresh.length >= ENTITY_PROBE_WALLETS) break;
+      asked++;
+      const first = await fetchFirstActivityTs(w).catch(() => null);
+      if (first != null && first >= c.nowSec - ENTITY_NEW_DAYS * 86_400) {
+        fresh.push({ wallet: w, first });
+      }
+    }
+    c.info(
+      `问了 ${asked} 个大额成交钱包的第一笔活动,${fresh.length} 个在 ${ENTITY_NEW_DAYS} 天以内`,
+    );
+    let funded = 0;
+    for (const { wallet: w, first } of fresh) {
+      const before = rpc.calls;
+      const fromB = await blockAt(rpc, first - 86_400, head);
+      const toB = await blockAt(rpc, first + 3_600, head);
+      if (fromB == null || toB == null) continue;
+      const inbound = await transferLogs(rpc, { to: w }, fromB, toB, 20);
+      let line = `${shortWallet(w)}(第一笔活动 ${isoMinute(first)}):块 ${fromB}–${toB} 扫了 ${inbound.calls} 次,转进来 ${inbound.logs.length} 笔${inbound.complete ? "" : `(没扫完:${(inbound.error ?? "预算用完").slice(0, 80)})`}`;
+      const firstIn = inbound.logs[0];
+      if (firstIn) {
+        funded++;
+        const ends = await txEnds(rpc, firstIn.tx);
+        const fromCode =
+          firstIn.from === ZERO_ADDRESS ? null : await isContract(rpc, firstIn.from);
+        const fromSent = fromCode === false ? await sentCount(rpc, firstIn.from) : null;
+        const senderCode = ends ? await isContract(rpc, ends.from) : null;
+        const senderSent = senderCode === false && ends ? await sentCount(rpc, ends.from) : null;
+        const steps = await receiptTransfers(rpc, firstIn.tx);
+        line += `;第一笔 ${firstIn.symbol} ${fmtUsd(firstIn.usd)},转账 from ${firstIn.from === ZERO_ADDRESS ? "0x0(铸出来的)" : `${firstIn.from}(${addrKind(fromCode)}${fromSent != null ? `,发过 ${fromSent} 笔` : ""})`};交易发起人 ${ends ? `${ends.from}(${addrKind(senderCode)}${senderSent != null ? `,发过 ${senderSent} 笔` : ""})→ ${ends.to ?? "?"}` : "没读到"};这笔交易里的抵押币转账:${steps ? steps.map((s) => `${s.symbol} ${shortWallet(s.from)}→${shortWallet(s.to)} ${fmtUsd(s.usd)}`).join(" / ") || "没有" : "回执没读到"};前 5 笔转进来的 from:${inbound.logs
+          .slice(0, 5)
+          .map((l) => `${shortWallet(l.from)} ${l.symbol} ${fmtUsd(l.usd)}`)
+          .join(",")}`;
+      }
+      c.info(`${line};${rpc.calls - before} 次请求`);
+    }
+    c.info(
+      `publicnode 认的 eth_getLogs 块数:${rpc.logRange.get(new URL(DEFAULT_RPCS[0]).host) ?? "没成功过"};一共 ${rpc.calls} 次请求;往回最多读到 ${reach} 天`,
+    );
+    if (reach === 0) {
+      c.warn("entity_no_history", "publicnode 一天前的日志都读不到:入金来源读不出");
+    } else if (fresh.length > 0 && funded === 0) {
+      c.warn(
+        "entity_no_funding",
+        `${fresh.length} 个新钱包都没在第一笔活动前 1 天到后 1 小时找到转进来的抵押币`,
+      );
+    }
+  },
+};
+
 // 原始响应里一边的前两档是怎么排的(firstRow 只留每个数组的前两个元素)。
 function rawSideOrder(levels: unknown): string {
   if (!Array.isArray(levels) || levels.length < 2) return "不到两档,看不出";
@@ -3943,6 +4063,8 @@ export const PROBES: Probe[] = [
   snapshotShapeProbe,
   // 只在 CANARY_HOLDING_PASS=1 时跑(持仓奖励的 PR 上)。
   holdingShapeProbe,
+  // 只在 CANARY_ENTITY_PASS=1 时跑(疑似同一人的 PR 上)。
+  walletFundingProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
