@@ -41,13 +41,25 @@ export interface UpstreamCounters {
   transient: number;
   rateLimited: number;
   errors: number;
+  /**
+   * 答 4xx(429 除外)的次数(2026-12-11,下一轮脑暴 W9)。这类答复不重试,也不算出错:
+   * 是上游明确拒绝了这个请求,路径、参数改了或者接口下线(12-11 CLOB 价格历史答 410)。
+   * 上游故障告警(lib/upstreamAlarm.ts)看它。
+   */
+  clientErrors: number;
   ms: number;
 }
 
 interface PendingRow extends UpstreamCounters {
   bucket: number;
   label: string;
+  /** 这一分钟里最后一次 4xx(429 除外)的状态码;没有是 null。 */
+  lastClientStatus: number | null;
 }
+
+/** 4xx 里除 429 以外的(429 是限流,另记)。 */
+export const isClientError = (status: number | null): boolean =>
+  status != null && status >= 400 && status < 500 && status !== 429;
 
 const pending = new Map<string, PendingRow>();
 let overflowWarned = false;
@@ -92,7 +104,9 @@ export function recordUpstreamCall(s: {
         transient: 0,
         rateLimited: 0,
         errors: 0,
+        clientErrors: 0,
         ms: 0,
+        lastClientStatus: null,
       };
       pending.set(key, row);
     }
@@ -100,6 +114,10 @@ export function recordUpstreamCall(s: {
     row.ms += Math.max(0, Math.round(s.ms));
     if (s.status == null) row.errors++;
     if (s.status === 429) row.rateLimited++;
+    if (isClientError(s.status)) {
+      row.clientErrors++;
+      row.lastClientStatus = s.status;
+    }
     if (s.transient) row.transient++;
   } catch {
     // 计量永不影响被计量的请求。这里连日志都不打 —— 热路径上的日志本身
@@ -136,14 +154,16 @@ export function flushUpstreamMeter(
   overflowWarned = false;
   try {
     const ins = db.prepare(
-      `INSERT INTO upstream_calls (bucket, label, calls, transient, rate_limited, errors, ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO upstream_calls (bucket, label, calls, transient, rate_limited, errors, client_errors, last_client_status, ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(bucket, label) DO UPDATE SET
-         calls        = calls + excluded.calls,
-         transient    = transient + excluded.transient,
-         rate_limited = rate_limited + excluded.rate_limited,
-         errors       = errors + excluded.errors,
-         ms           = ms + excluded.ms`,
+         calls         = calls + excluded.calls,
+         transient     = transient + excluded.transient,
+         rate_limited  = rate_limited + excluded.rate_limited,
+         errors        = errors + excluded.errors,
+         client_errors = client_errors + excluded.client_errors,
+         last_client_status = COALESCE(excluded.last_client_status, last_client_status),
+         ms            = ms + excluded.ms`,
     );
     const writeAll = db.transaction((list: PendingRow[]) => {
       for (const r of list) {
@@ -154,6 +174,8 @@ export function flushUpstreamMeter(
           r.transient,
           r.rateLimited,
           r.errors,
+          r.clientErrors,
+          r.lastClientStatus,
           r.ms,
         );
       }
@@ -227,6 +249,7 @@ const EMPTY: UpstreamCounters = {
   transient: 0,
   rateLimited: 0,
   errors: 0,
+  clientErrors: 0,
   ms: 0,
 };
 
@@ -237,6 +260,7 @@ function sumSince(db: DB, sinceSec: number): UpstreamCounters {
               COALESCE(SUM(transient),0) AS transient,
               COALESCE(SUM(rate_limited),0) AS rate_limited,
               COALESCE(SUM(errors),0) AS errors,
+              COALESCE(SUM(client_errors),0) AS client_errors,
               COALESCE(SUM(ms),0) AS ms
          FROM upstream_calls WHERE bucket >= ?`,
     )
@@ -245,6 +269,7 @@ function sumSince(db: DB, sinceSec: number): UpstreamCounters {
     transient: number;
     rate_limited: number;
     errors: number;
+    client_errors: number;
     ms: number;
   };
   return {
@@ -252,6 +277,7 @@ function sumSince(db: DB, sinceSec: number): UpstreamCounters {
     transient: r.transient,
     rateLimited: r.rate_limited,
     errors: r.errors,
+    clientErrors: r.client_errors,
     ms: r.ms,
   };
 }
@@ -278,7 +304,7 @@ export function readUpstreamStats(
         `SELECT label,
                 SUM(calls) AS calls, SUM(transient) AS transient,
                 SUM(rate_limited) AS rate_limited, SUM(errors) AS errors,
-                SUM(ms) AS ms
+                SUM(client_errors) AS client_errors, SUM(ms) AS ms
            FROM upstream_calls WHERE bucket >= ?
           GROUP BY label ORDER BY calls DESC, label ASC LIMIT ${TOP_LABELS}`,
       )
@@ -288,6 +314,7 @@ export function readUpstreamStats(
       transient: number;
       rate_limited: number;
       errors: number;
+      client_errors: number;
       ms: number;
     }[]
   ).map((r) => ({
@@ -296,6 +323,7 @@ export function readUpstreamStats(
     transient: r.transient,
     rateLimited: r.rate_limited,
     errors: r.errors,
+    clientErrors: r.client_errors,
     ms: r.ms,
   }));
   const latest = db

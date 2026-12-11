@@ -107,6 +107,19 @@ export function openDb(path = "data.sqlite") {
     CREATE TABLE IF NOT EXISTS tg_link_codes (code TEXT PRIMARY KEY, tg_chat_id TEXT NOT NULL, tg_username TEXT, created_at INTEGER NOT NULL, consumed_at INTEGER);
     CREATE INDEX IF NOT EXISTS idx_link_codes_created ON tg_link_codes(created_at);
   `);
+  // 上游调用计量的 4xx 计数(2026-12-11,下一轮脑暴 W9,lib/upstreamAlarm.ts):答 4xx(429 除外)
+  // 的次数和这一分钟里最后一个这样的状态码。旧行是 0 和 NULL(那时没数),计量表只留 24 小时,
+  // 一天以后全是新行。
+  for (const col of [
+    "client_errors INTEGER NOT NULL DEFAULT 0",
+    "last_client_status INTEGER",
+  ]) {
+    try {
+      db.prepare(`ALTER TABLE upstream_calls ADD COLUMN ${col}`).run();
+    } catch {
+      // column already present
+    }
+  }
   // 用户体系三表(2026-09-15,docs/plans/2026-09-15-user-system-design.md)。
   // 两处列约束是设计结论而非笔误,改之前请先读设计文档:
   //
