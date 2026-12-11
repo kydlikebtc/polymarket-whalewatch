@@ -136,6 +136,7 @@ import {
   markEngineStart,
   maybeDailySelfCheck,
 } from "../lib/heartbeat";
+import { maybeUpstreamAlarm } from "../lib/upstreamAlarm";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
@@ -1395,6 +1396,31 @@ export function startAlertEngine(): void {
   }
   // 360s 首跑:排在 markout 价格源核对(340s)之后。
   setTimeout(storageLedgerLoop, 360_000);
+
+  // --- 上游故障告警(下一轮脑暴 W9,2026-12-11) ---------------------------------
+  // 每 5 分钟读一遍上游调用计量的近一小时(本地表,零上游):某个调用点的请求大半答 4xx
+  // (429 除外),推一条运维通知,恢复了再推一条(规则见 lib/upstreamAlarm.ts)。不打心跳:
+  // 它停了不该让 /api/health 503;状态在 /manage 健康度的上游调用卡上。
+  const UPSTREAM_ALARM_TICK_MS = 5 * 60_000;
+  async function upstreamAlarmLoop() {
+    try {
+      const r = await maybeUpstreamAlarm(
+        db,
+        sendOps,
+        Math.floor(Date.now() / 1000),
+      );
+      if (r.sent > 0 || r.failed > 0) {
+        console.warn(
+          `[upstreamAlarm] sent ${r.sent}, failed ${r.failed} · active ${r.active.join(", ") || "none"}`,
+        );
+      }
+    } catch (e) {
+      console.error("[engine] upstream alarm failed", e);
+    }
+    setTimeout(upstreamAlarmLoop, UPSTREAM_ALARM_TICK_MS);
+  }
+  // 10 分钟首跑:计量每分钟落盘,启动后先攒一段,不拿刚启动那几分钟的零星失败判定。
+  setTimeout(upstreamAlarmLoop, 600_000);
 
   // --- 行情快照(Coinglass 方向第一期,2026-11-10) ------------------------------
   // 每 5 分钟把 gamma 上按 24h 成交排前 1,000 的开着的市场读一遍(10 次请求),存进

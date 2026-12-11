@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs from "node:fs";
 import Database from "better-sqlite3";
 import { openDb, type DB } from "./db";
 import {
@@ -6,6 +7,7 @@ import {
   MAX_PENDING,
   RETENTION_SEC,
   flushUpstreamMeter,
+  isClientError,
   maybeFlushUpstreamMeter,
   pendingUpstreamRows,
   readUpstreamStats,
@@ -59,6 +61,68 @@ describe("upstreamMeter 记录侧", () => {
     expect(s.window.transient).toBe(2);
     expect(s.window.ms).toBe(12);
     db.close();
+  });
+
+  it("4xx(429 除外)计入 clientErrors,记下这一分钟最后一个状态码(W9)", () => {
+    const db = memDb();
+    recordUpstreamCall({ label: "x", ms: 1, status: 404, transient: false, nowSec: T0 });
+    recordUpstreamCall({ label: "x", ms: 1, status: 410, transient: false, nowSec: T0 });
+    recordUpstreamCall({ label: "x", ms: 1, status: 429, transient: true, nowSec: T0 });
+    recordUpstreamCall({ label: "x", ms: 1, status: 500, transient: true, nowSec: T0 });
+    recordUpstreamCall({ label: "x", ms: 1, status: 200, transient: false, nowSec: T0 });
+    flushUpstreamMeter(db, T0);
+    // 同一桶再落一次:没有 4xx 的那批不把状态码冲成 NULL。
+    recordUpstreamCall({ label: "x", ms: 1, status: 200, transient: false, nowSec: T0 });
+    flushUpstreamMeter(db, T0);
+    const s = readUpstreamStats(db, { nowSec: T0 });
+    expect(s.window.calls).toBe(6);
+    expect(s.window.clientErrors).toBe(2);
+    expect(s.window.rateLimited).toBe(1);
+    expect(s.topLabels[0].clientErrors).toBe(2);
+    const row = db
+      .prepare("SELECT client_errors, last_client_status FROM upstream_calls WHERE label = 'x'")
+      .get() as { client_errors: number; last_client_status: number | null };
+    expect(row).toEqual({ client_errors: 2, last_client_status: 410 });
+    db.close();
+  });
+
+  it("isClientError:400–499 除 429;null 和 5xx 不算", () => {
+    expect(isClientError(400)).toBe(true);
+    expect(isClientError(410)).toBe(true);
+    expect(isClientError(499)).toBe(true);
+    expect(isClientError(429)).toBe(false);
+    expect(isClientError(500)).toBe(false);
+    expect(isClientError(200)).toBe(false);
+    expect(isClientError(null)).toBe(false);
+  });
+
+  it("旧库(计量表没有 4xx 两列)打开时补上列,旧行读成 0", () => {
+    const file = `/tmp/upstream-meter-migrate-${process.pid}-${Date.now()}.sqlite`;
+    const raw = new Database(file);
+    raw.exec(
+      "CREATE TABLE upstream_calls (bucket INTEGER NOT NULL, label TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, transient INTEGER NOT NULL DEFAULT 0, rate_limited INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, label))",
+    );
+    raw
+      .prepare("INSERT INTO upstream_calls (bucket, label, calls, ms) VALUES (?, 'old', 3, 9)")
+      .run(Math.floor(T0 / BUCKET_SEC) * BUCKET_SEC);
+    raw.close();
+    const db = openDb(file) as unknown as DB;
+    try {
+      recordUpstreamCall({ label: "old", ms: 1, status: 403, transient: false, nowSec: T0 });
+      flushUpstreamMeter(db, T0);
+      const s = readUpstreamStats(db, { nowSec: T0 });
+      expect(s.window.calls).toBe(4);
+      expect(s.window.clientErrors).toBe(1);
+    } finally {
+      db.close();
+      for (const ext of ["", "-wal", "-shm"]) {
+        try {
+          fs.unlinkSync(file + ext);
+        } catch {
+          // already gone
+        }
+      }
+    }
   });
 
   it("空标签落到 unlabeled,超长标签截断而不是丢弃", () => {

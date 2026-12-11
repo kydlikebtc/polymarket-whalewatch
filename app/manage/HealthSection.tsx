@@ -7,6 +7,7 @@ import { StatCard, Tag } from "../ui";
 import { Dot, SectionHead } from "./bits";
 import { lagIsSlow, lagOverText, lagText } from "./orderEngineView";
 import { reconcileCardView } from "./reconcileView";
+import { upstreamAlarmLines } from "./upstreamAlarmView";
 import { agoText } from "./shared";
 
 // 区块:健康度。引擎循环心跳(/api/health,页面统一拉取后传入 —— 与状态条
@@ -54,6 +55,10 @@ export default function HealthSection({
 }) {
   // 结算对账卡的色/句由纯函数决定(./reconcileView,有测试);这里只负责摆。
   const reconcile = ops ? reconcileCardView(ops.settlementReconcile) : null;
+  // 上游故障告警(W9):出事的调用点各一行,卡的数值染红。
+  const alarmLines = ops
+    ? upstreamAlarmLines(ops.upstreamAlarms, Math.floor(Date.now() / 1000))
+    : [];
   return (
     <section
       id="health"
@@ -383,11 +388,12 @@ export default function HealthSection({
               </>
             ) : (
               <>
-                {/* 429 有值就染红:被限流意味着已经在花别人的配额。 */}
+                {/* 429 有值就染红:被限流意味着已经在花别人的配额。有调用点判为出事
+                    (请求大半答 4xx,W9)也染红。 */}
                 <div
                   className="kpi-value"
                   style={
-                    ops.upstream.window.rateLimited > 0
+                    ops.upstream.window.rateLimited > 0 || alarmLines.length > 0
                       ? { color: "var(--ww-down)" }
                       : undefined
                   }
@@ -398,8 +404,20 @@ export default function HealthSection({
                   </span>
                 </div>
                 <div className="kpi-sub">
-                  {`合计 ${ops.upstream.window.calls.toLocaleString("en-US")} · 429 ${ops.upstream.window.rateLimited} · 重试 ${ops.upstream.window.transient} · 出错 ${ops.upstream.window.errors}`}
+                  {`合计 ${ops.upstream.window.calls.toLocaleString("en-US")} · 429 ${ops.upstream.window.rateLimited} · 4xx ${ops.upstream.window.clientErrors ?? 0} · 重试 ${ops.upstream.window.transient} · 出错 ${ops.upstream.window.errors}`}
                 </div>
+                {alarmLines.map((line) => (
+                  <div
+                    key={line}
+                    className="kpi-sub"
+                    style={{
+                      color: "var(--ww-down)",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {`⚠ ${line}`}
+                  </div>
+                ))}
                 <div className="kpi-sub">
                   {`近 24h ${ops.upstream.day.calls.toLocaleString("en-US")} 次 · 均耗 ${avgMs(ops.upstream.day)}`}
                 </div>

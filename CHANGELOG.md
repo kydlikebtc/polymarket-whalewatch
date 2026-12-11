@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Upstream 4xx alarm (上游故障告警)
+
+The engine now notices on its own when Polymarket changes or retires a route it calls. The 12-11 price-history
+retirement answered every request with 410 and the engine stayed quiet (warnings in the log, empty readings that
+looked like a backfill still to come); the GitHub canary reported it the next day. The upstream meter now counts 4xx
+answers other than 429 per call site and minute (`client_errors`, plus the last such status), and a new engine loop
+reads the last 60 minutes every 5 minutes (first run 10 minutes after start; local table only, no upstream calls). A
+call site with at least 10 such answers making up at least half its requests is marked failing: one ops notice lists
+every call site that turned failing that round (requests, 4xx count and share, the last status), a reminder follows
+every 24 hours while it lasts, and one notice when it recovers (at least 5 requests in the window, under a fifth of
+them 4xx). Too few requests changes nothing either way, since callers back off after errors. Without an ops route the
+state is still kept, so /manage shows it, and the first notice goes out once a route is configured. /manage's
+upstream card (健康度) shows the hour's 4xx count, a red line per failing call site, and turns red while any is
+failing. Sporadic 404s (a book pulled from a market that just settled) stay far under the share line.
+
 ### 2026-12-11 — Price history moves to Data API v2 (价格历史迁到 v2)
 
 Polymarket retired CLOB's price history on 2026-12-11 (`GET /prices-history` and `POST /batch-prices-history` answer
