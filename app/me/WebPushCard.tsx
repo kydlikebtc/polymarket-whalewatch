@@ -168,12 +168,7 @@ export default function WebPushCard() {
         await old.unsubscribe();
         old = null;
       }
-      const sub =
-        old ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: key,
-        }));
+      const sub = old ?? (await register(reg, key));
       setEndpoint(sub.endpoint);
       setState(await call({ action: "subscribe", subscription: sub.toJSON() }));
       setNotice(
@@ -183,6 +178,34 @@ export default function WebPushCard() {
         ),
       );
     });
+
+  /** 向浏览器的推送服务登记;失败或 30 秒没回音都给一句能照着做的话(浏览器原本的报错是英文技术语)。 */
+  async function register(
+    reg: ServiceWorkerRegistration,
+    key: Uint8Array<ArrayBuffer>,
+  ): Promise<PushSubscription> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), 30_000);
+        }),
+      ]);
+    } catch {
+      throw new Error(
+        text(
+          "浏览器没能向它的推送服务登记。无痕 / 隐私窗口不支持推送；换普通窗口，或者看看网络能不能连上浏览器的推送服务，再试一次。",
+          "The browser could not register with its push service. Private windows do not support push; use a normal window, or check that the network can reach the browser's push service, then try again.",
+        ),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   const disable = () =>
     act(async () => {

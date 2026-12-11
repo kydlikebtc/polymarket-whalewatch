@@ -65,11 +65,15 @@ export function webPushConfig(
   const publicKey = env.WEB_PUSH_PUBLIC_KEY?.trim();
   const privateKey = env.WEB_PUSH_PRIVATE_KEY?.trim();
   if (!publicKey || !privateKey) return null;
+  // 推送服务联系谁:写了 WEB_PUSH_SUBJECT 就得是 https 或 mailto(写错了整个关着,免得悄悄用别的);
+  // 没写就用 PUBLIC_URL,它不是 https(本地跑)时用本站的默认地址。
+  const contact = /^(https:\/\/|mailto:)/;
+  const explicit = env.WEB_PUSH_SUBJECT?.trim();
+  if (explicit && !contact.test(explicit)) return null;
+  const site = env.PUBLIC_URL?.trim();
   const subject =
-    env.WEB_PUSH_SUBJECT?.trim() ||
-    env.PUBLIC_URL?.trim() ||
-    "https://whalewatch.wired.fund";
-  if (!/^(https:\/\/|mailto:)/.test(subject)) return null;
+    explicit ||
+    (site && contact.test(site) ? site : "https://whalewatch.wired.fund");
   try {
     const ecdh = createECDH("prime256v1");
     ecdh.setPrivateKey(fromB64u(privateKey));

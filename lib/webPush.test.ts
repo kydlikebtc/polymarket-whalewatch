@@ -186,6 +186,14 @@ describe("VAPID", () => {
         PUBLIC_URL: "https://ww.example",
       }),
     ).toEqual({ ...keys, subject: "https://ww.example" });
+    // 本地跑(PUBLIC_URL 是 http):用默认地址,不因此关掉。
+    expect(
+      webPushConfig({
+        WEB_PUSH_PUBLIC_KEY: keys.publicKey,
+        WEB_PUSH_PRIVATE_KEY: keys.privateKey,
+        PUBLIC_URL: "http://127.0.0.1:3000",
+      })?.subject,
+    ).toBe("https://whalewatch.wired.fund");
     expect(
       webPushConfig({
         WEB_PUSH_PUBLIC_KEY: keys.publicKey,
