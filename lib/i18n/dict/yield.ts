@@ -185,4 +185,49 @@ export const DICT_YIELD: Record<string, string> = {
   没读到盘口: "No book read",
   "结算有争议，或者提议的是另一边":
     "Settlement disputed, or proposed for the other side",
+  // -------- 持仓奖励(下一轮脑暴 W5,2026-12-11)。
+  持仓奖励: "Holding rewards",
+  "开了持仓奖励的市场：拿着仓位，Polymarket 每小时抽一次持仓市值（按中间价），按年化 {rate} 发奖励（{since} 起，官方会调）。这里按买进价买、按领先一边的展示价拿着折成年化；下面一行是和尾盘年化加起来。":
+    "In markets with holding rewards, Polymarket samples position value (at the midpoint) once an hour and pays {rate} a year (since {since}; Polymarket adjusts it). Here it is annualized on the entry price, holding at the leading side's displayed price; the line below adds it to the endgame annualized return.",
+  开了持仓奖励: "Holding rewards on",
+  "合计 {pct}": "Total {pct}",
+  没开: "Off",
+  "行情快照看不出这个市场开没开持仓奖励。":
+    "The market snapshot does not show whether this market has holding rewards.",
+  "按 {buy} 买、{sell} 卖，一来一回的成本 {cost}/股；按中间价 {mid} 拿着，奖励年化 {apr}。":
+    "Buy at {buy}, sell at {sell}: a round trip costs {cost} a share; held at the {mid} midpoint, rewards come to {apr} a year.",
+  "缺买一或卖一，算不出来。": "No best bid or ask, so it cannot be worked out.",
+  "第一个结果的展示价（Polymarket 页面上的那个价）。":
+    "The first outcome's displayed price (the one on Polymarket's page).",
+  买卖价差: "Bid-ask spread",
+  "第一个结果的卖一减买一；两个结果的价差一样。":
+    "The first outcome's best ask minus its best bid; both outcomes have the same spread.",
+  买一: "Best bid",
+  卖一: "Best ask",
+  "缺买一或卖一。": "No best bid or ask.",
+  奖励抵掉价差: "Days to earn back the spread",
+  "按卖一买进、按买一卖掉一来一回的成本（价差加两边的吃单手续费），要拿多少天奖励才抵得掉；两个结果各一行。按现在的中间价算：价格越低的那一边，同样的钱拿到的奖励越少，要的天数越多。":
+    "How many days of rewards it takes to earn back a round trip, buying at the best ask and selling at the best bid (the spread plus taker fees both ways); one line per outcome. Worked out at today's midpoint: the cheaper side earns less on the same money, so it takes more days.",
+  "回本天数（第一个结果）": "Days to earn back (first outcome)",
+  "回本天数（第二个结果）": "Days to earn back (second outcome)",
+  "奖励年化（第一个结果）": "Reward per year (first outcome)",
+  "奖励年化（第二个结果）": "Reward per year (second outcome)",
+  "行情快照里还看不出哪些市场开了持仓奖励：部署以后下一轮快照（5 分钟内）就有；一直没有，是 Polymarket 不再给这个标记了。":
+    "The market snapshot does not show yet which markets have holding rewards: the next snapshot after a deploy (within 5 minutes) will. If it never does, Polymarket has stopped sending the flag.",
+  "筛出来的市场里没有开了持仓奖励的。":
+    "None of the filtered markets has holding rewards.",
+  "行情快照里现在没有开了持仓奖励的市场。":
+    "No market in the snapshot has holding rewards right now.",
+  "持仓奖励：开了 Holding Rewards 的市场，拿着仓位按年化 {rate} 领奖励（{since} 起，官方会调）。这里按公开的规则估，不是实际到账；奖励表写一来一回的成本要拿几天奖励才抵掉。":
+    "Holding rewards: in markets with Holding Rewards, positions earn {rate} a year (since {since}; Polymarket adjusts it). These are estimates from the published rules, not payouts; the rewards table shows how many days of rewards a round trip takes to earn back.",
+  "开了持仓奖励（Holding Rewards）的市场：拿着仓位，Polymarket 每小时随机抽一次持仓市值（按中间价），按年化 {rate} 发奖励（{since} 起；之前是 3.25%，官方会调），每天发一次，没有门槛。哪些市场开了，看 Polymarket 给的标记，本站行情快照每 5 分钟读一次。":
+    "Markets with Holding Rewards: Polymarket samples each position's value (at the midpoint) at a random moment every hour and pays {rate} a year (since {since}; it was 3.25% before, and Polymarket adjusts it), once a day, with no minimum. Which markets qualify comes from Polymarket's own flag, read by this site's market snapshot every 5 minutes.",
+  "「奖励抵掉价差」：按卖一买进、按买一卖掉一来一回的成本（价差加两边的吃单手续费），要拿多少天奖励才抵得掉，两个结果各一行。按现在的中间价算；价格越低的那一边奖励越少，要的天数越多。":
+    "“Days to earn back the spread”: how many days of rewards it takes to cover a round trip, buying at the best ask and selling at the best bid (the spread plus taker fees both ways), one line per outcome. Worked out at today's midpoint; the cheaper side earns less, so it takes more days.",
+  "只列行情快照里的市场（24 小时成交最大的 1,000 个），冷门的选项不在里面。奖励是 Polymarket 发的，这里只按公开的规则估，不是实际到账。":
+    "Only markets in the snapshot (the 1,000 with the most 24h volume) are listed, so thinly traded options are missing. Polymarket pays the rewards; these are estimates from the published rules, not payouts.",
+  "年化 {rate}（{since} 起）是 Polymarket 公布的，会调；尾盘表的「持仓奖励」一列是同一个数折到买进价上。":
+    "The {rate} a year (since {since}) is Polymarket's published rate and can change; the endgame table's “Holding rewards” column is the same rate taken on the entry price.",
+  "<1 天": "<1 d",
+  ">10 年": ">10 yr",
 };

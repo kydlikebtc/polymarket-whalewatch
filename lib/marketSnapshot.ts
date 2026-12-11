@@ -132,6 +132,11 @@ export interface SnapshotRow {
   /** 两个结果在 CLOB 上的 token id(十进制的数字串);认不出是 null。尾盘那条循环拿它读盘口。 */
   token0: string | null;
   token1: string | null;
+  /**
+   * 开没开持仓奖励(gamma 的 holdingRewardsEnabled,2026-12-11 在 PR 金丝雀上看到):
+   * 拿着仓位每小时按中间价抽一次市值、按年化发奖励。null / 没有 = 这一行看不出来。
+   */
+  holdingRewards?: boolean | null;
 }
 
 const text = (v: unknown): string | null =>
@@ -254,6 +259,10 @@ export function parseSnapshotRow(row: GammaRow): SnapshotRow | null {
     // 两个结果、两个 token 才对得上号;形状不对的不认。
     token0: tokens.length === 2 ? tokenId(tokens[0]) : null,
     token1: tokens.length === 2 ? tokenId(tokens[1]) : null,
+    holdingRewards:
+      typeof row.holdingRewardsEnabled === "boolean"
+        ? row.holdingRewardsEnabled
+        : null,
   };
 }
 
@@ -456,6 +465,7 @@ const LATEST_COLUMNS = [
   "uma_status",
   "token0",
   "token1",
+  "holding_rewards",
 ] as const;
 
 // 分类只在这一轮知道的时候才盖掉旧值:分类缓存还没有这个事件时,上一轮(或补查)写下
@@ -661,6 +671,7 @@ export async function runMarketSweep(
         r.umaStatus,
         r.token0,
         r.token1,
+        r.holdingRewards == null ? null : flag(r.holdingRewards),
       );
     }
   });

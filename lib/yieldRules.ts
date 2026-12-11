@@ -42,6 +42,8 @@ export const YIELD_PARAM = {
   dir: "dir",
   sumSort: "ssort",
   sumDir: "sdir",
+  rewardSort: "rsort",
+  rewardDir: "rdir",
 } as const;
 
 /** 尾盘表只列离截止还有多久的:默认 1 天以上(更短的,一点差价就折出几千 % 的年化)。 */
@@ -69,6 +71,8 @@ export interface TailInput {
   feesEnabled: boolean;
   feeRate: number | null;
   feeExponent: number | null;
+  /** 开没开持仓奖励;null / 没有 = 看不出来。 */
+  holdingRewards?: boolean | null;
 }
 
 export interface TailEntry {
@@ -177,6 +181,100 @@ export function tailBookOrder(a: TailEntry, b: TailEntry): number {
 export const tailListable = (e: TailEntry): boolean =>
   e.ret == null || e.ret > 0;
 
+// ---------------------------------------------------------------- 持仓奖励
+
+/**
+ * 持仓奖励(下一轮脑暴 W5,2026-12-11):开了奖励的市场,拿着仓位的人,Polymarket 每小时随机抽
+ * 一次持仓市值(按中间价),按年化发奖励,每天发一次,没有门槛。年化 5% 是 2026-12-09 00:00 UTC
+ * 起的(官方更新日志;之前 3.25%),官方说这个数会变。哪些市场开了,看 gamma 市场行的
+ * holdingRewardsEnabled(行情快照存进 market_latest.holding_rewards)。
+ */
+export const HOLDING_REWARD_RATE = 0.05;
+/** 上面这个年化从哪天起(UTC)。 */
+export const HOLDING_REWARD_RATE_SINCE = "2026-12-09";
+
+/**
+ * 每股花 cost 买进、按中间价 mid 拿着,一年的持仓奖励占买进花的钱多少(年化,单利)。中间价
+ * 会变,这里按现在的算。读不出来是 null。
+ */
+export function holdingRewardApr(mid: number, cost: number): number | null {
+  if (!(mid > 0) || !(cost > 0)) return null;
+  return (HOLDING_REWARD_RATE * mid) / cost;
+}
+
+/**
+ * 一股买进又卖掉一来一回的成本(价差加两边的吃单手续费,美元),按中间价 mid 拿着,要拿多少
+ * 天持仓奖励才抵得掉。
+ */
+export function rewardPaybackDays(
+  roundTrip: number,
+  mid: number,
+): number | null {
+  if (!(roundTrip >= 0) || !(mid > 0)) return null;
+  return roundTrip / ((HOLDING_REWARD_RATE * mid) / 365);
+}
+
+/** 开了持仓奖励的市场的一边:按卖一买进、按买一卖出。 */
+export interface RewardSide {
+  /** 这一边的中间价(展示价)。 */
+  mid: number;
+  /** 买进价(这一边的卖一)、卖出价(这一边的买一)。 */
+  buy: number;
+  sell: number;
+  /** 买进、卖出各一股的吃单手续费合计;null = 费率读不懂。 */
+  fees: number | null;
+  /** 按买进价买、按中间价拿着的奖励年化;fees 是 null 时按不收费算。 */
+  apr: number | null;
+  /** 一来一回的成本要拿多少天奖励才抵掉;fees 是 null 时是 null。 */
+  payback: number | null;
+}
+
+export type RewardQuoteInput = Pick<
+  TailInput,
+  "price" | "price1" | "bid" | "ask" | "feesEnabled" | "feeRate" | "feeExponent"
+>;
+
+const cents4 = (v: number): number => Math.round(v * 10_000) / 10_000;
+
+/**
+ * 两边各自的奖励读数。第一个结果按它的卖一买、买一卖;第二个结果按 1 − 买一买、1 − 卖一卖。
+ * 买一、卖一缺一个,或者中间价读不出来,那一边是 null。
+ */
+export function rewardSides(
+  r: RewardQuoteInput,
+): [RewardSide | null, RewardSide | null] {
+  const side = (
+    mid: number | null,
+    buy: number | null,
+    sell: number | null,
+  ): RewardSide | null => {
+    if (mid == null || buy == null || sell == null) return null;
+    if (!(mid > 0) || !(buy > 0) || buy > 1 || sell < 0 || sell > buy) {
+      return null;
+    }
+    const fb = feePerShare(buy, r);
+    const fs = feePerShare(sell, r);
+    const fees = fb == null || fs == null ? null : fb + fs;
+    return {
+      mid,
+      buy,
+      sell,
+      fees,
+      apr: holdingRewardApr(mid, buy + (fb ?? 0)),
+      payback: fees == null ? null : rewardPaybackDays(buy - sell + fees, mid),
+    };
+  };
+  const { price, price1, bid, ask } = r;
+  return [
+    side(price, ask, bid),
+    side(
+      price1 ?? (price == null ? null : cents4(1 - price)),
+      bid == null ? null : cents4(1 - bid),
+      ask == null ? null : cents4(1 - ask),
+    ),
+  ];
+}
+
 // ---------------------------------------------------------------- 加总偏离
 
 /** 一整套 Yes 的几种加总(1 = $1),来自 neg_risk_sum 的一行。 */
@@ -252,6 +350,33 @@ export interface TailRow extends TailEntry {
   settle: TailSettle | null;
   /** 没读过、读数太旧、或者读的不是现在领先的那一边:null。 */
   book: TailBook | null;
+  /** 开没开持仓奖励;null = 行情快照看不出来。 */
+  holdingRewards: boolean | null;
+  /** 开了持仓奖励:按买进价买、按领先一边的展示价拿着的奖励年化;没开或看不出来是 null。 */
+  reward: number | null;
+}
+
+/** 开了持仓奖励的市场(行情快照最近一轮里的)。 */
+export interface RewardRow {
+  conditionId: string;
+  title: string | null;
+  eventSlug: string | null;
+  eventTitle: string | null;
+  category: string | null;
+  subcategory: string | null;
+  outcome0: string | null;
+  outcome1: string | null;
+  /** 第一个结果的展示价。 */
+  price: number | null;
+  /** 第一个结果的买一、卖一。 */
+  bid: number | null;
+  ask: number | null;
+  /** 两个结果各自的奖励读数(rewardSides)。 */
+  sides: [RewardSide | null, RewardSide | null];
+  endTs: number | null;
+  negRisk: boolean;
+  vol24: number | null;
+  liq: number | null;
 }
 
 export interface SumRow {
@@ -296,6 +421,12 @@ export interface YieldBoard {
   tailNoQuote: number;
   /** 负风险事件的加总,按扣费后的偏离从大到小。 */
   sums: SumRow[];
+  /** 开了持仓奖励的市场,按 24h 成交从大到小。 */
+  rewards: RewardRow[];
+  /** 最近一轮快照里有没有一行看得出开没开奖励(false = 字段还没读到,或者 gamma 不给了)。 */
+  rewardKnown: boolean;
+  /** 持仓奖励的年化和它从哪天起(页面照写,不用自己记)。 */
+  rewardRate: { rate: number; since: string };
   /** 那条循环最近一轮跑成的时刻;null = 还没跑成过。 */
   passAt: number | null;
   /** 跑成过,但已经超过 40 分钟没再跑成。 */

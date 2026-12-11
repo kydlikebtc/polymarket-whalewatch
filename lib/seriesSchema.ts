@@ -225,7 +225,8 @@ export function initializeSeriesSchema(db: DB): void {
       book_side INTEGER,
       book_ask REAL,
       book_ask_usd REAL,
-      book_depth_usd REAL
+      book_depth_usd REAL,
+      holding_rewards INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_market_latest_seen ON market_latest(seen_at);
     CREATE TABLE IF NOT EXISTS series_flow_1h (
@@ -512,4 +513,6 @@ export const LATEST_ADDED_COLUMNS: readonly (readonly [string, string])[] = [
   ["book_ask", "REAL"],
   ["book_ask_usd", "REAL"],
   ["book_depth_usd", "REAL"],
+  // 持仓奖励(下一轮脑暴 W5,2026-12-11):gamma 的 holdingRewardsEnabled,1 / 0;NULL = 行里没有这个字段。
+  ["holding_rewards", "INTEGER"],
 ];

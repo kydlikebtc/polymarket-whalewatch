@@ -179,6 +179,7 @@ const topRow = (i: number): Row => ({
   feeType: "politics_fees",
   feeSchedule: { exponent: 1, rate: 0.05, takerOnly: true, rebateRate: 0.2 },
   umaResolutionStatuses: "[]",
+  holdingRewardsEnabled: i % 10 === 0,
   events: [{ slug: `top-event-${i}`, title: `Top event ${i}`, openInterest: 700_000 }],
 });
 const TOP_LIST: Row[] = Array.from({ length: 150 }, (_, i) => topRow(i));
@@ -1579,6 +1580,7 @@ describe("topListFindings(全市场快照读的那份列表)", () => {
     expect(f[0].severity).toBe("info");
     expect(f[0].message).toContain("前 150 个开着的市场(2 页)");
     expect(f[0].message).toContain("24h 成交第 1 名 $2,000,000");
+    expect(f[0].message).toContain("15 个开了持仓奖励");
   });
 
   it("没读完、回了已关闭的市场、游标没生效、顺序不对:都是失败", () => {
@@ -1612,6 +1614,9 @@ describe("topListFindings(全市场快照读的那份列表)", () => {
       "warn:top_list_fees",
     ]);
     expect(codes(read({ unreadable: 2 }))).toEqual(["warn:top_list_unreadable"]);
+    // 持仓奖励的标记大面积没有:/yield 的持仓奖励表会是空的,提醒。
+    const noReward = TOP_LIST.map((r) => ({ ...r, holdingRewardsEnabled: undefined }));
+    expect(codes(read({}, noReward))).toEqual(["warn:top_list_field:holding_rewards"]);
   });
 
   it("一行都没有:只报没读完(空列表的说法由请求层和 expectRows 给)", () => {

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DAY_SEC,
   feePerShare,
+  HOLDING_REWARD_RATE,
+  holdingRewardApr,
+  rewardPaybackDays,
+  rewardSides,
   sumEdges,
   tailBookOrder,
   tailEntry,
@@ -166,5 +170,74 @@ describe("sumEdges", () => {
     expect(
       sumEdges({ ask: null, bid: null, feeAsk: null, feeBid: null }).best,
     ).toBeNull();
+  });
+});
+
+describe("持仓奖励", () => {
+  it("奖励年化 = 年化 × 中间价 ÷ 买进花的钱;读不出来是 null", () => {
+    expect(HOLDING_REWARD_RATE).toBe(0.05);
+    expect(holdingRewardApr(0.95, 0.96)).toBeCloseTo((0.05 * 0.95) / 0.96, 12);
+    expect(holdingRewardApr(0, 0.5)).toBeNull();
+    expect(holdingRewardApr(0.5, 0)).toBeNull();
+  });
+
+  it("回本天数 = 一来一回的成本 ÷ 每天的奖励", () => {
+    // 1¢ 的价差,中间价 95¢:一天奖励 0.05 × 0.95 / 365 美元一股。
+    expect(rewardPaybackDays(0.01, 0.95)).toBeCloseTo(
+      0.01 / ((0.05 * 0.95) / 365),
+      9,
+    );
+    expect(rewardPaybackDays(0, 0.5)).toBe(0);
+    expect(rewardPaybackDays(0.01, 0)).toBeNull();
+    expect(rewardPaybackDays(-1, 0.5)).toBeNull();
+  });
+
+  it("两边:第一个结果按卖一买、买一卖;第二个按 1 − 买一买、1 − 卖一卖;手续费两头都扣", () => {
+    const [yes, no] = rewardSides({
+      price: 0.4,
+      price1: 0.6,
+      bid: 0.39,
+      ask: 0.41,
+      feesEnabled: true,
+      feeRate: 0.02,
+      feeExponent: 1,
+    });
+    const fee = (p: number) => 0.02 * p * (1 - p);
+    expect(yes!.buy).toBe(0.41);
+    expect(yes!.sell).toBe(0.39);
+    expect(yes!.fees).toBeCloseTo(fee(0.41) + fee(0.39), 12);
+    expect(yes!.apr).toBeCloseTo((0.05 * 0.4) / (0.41 + fee(0.41)), 12);
+    expect(yes!.payback).toBeCloseTo(
+      (0.02 + fee(0.41) + fee(0.39)) / ((0.05 * 0.4) / 365),
+      9,
+    );
+    expect(no!.mid).toBe(0.6);
+    expect(no!.buy).toBe(0.61);
+    expect(no!.sell).toBe(0.59);
+  });
+
+  it("费率读不懂:年化按不收费算,回本天数是 null;缺买一或卖一那一边是 null", () => {
+    const [yes] = rewardSides({
+      price: 0.4,
+      price1: null,
+      bid: 0.39,
+      ask: 0.41,
+      feesEnabled: true,
+      feeRate: null,
+      feeExponent: null,
+    });
+    expect(yes!.fees).toBeNull();
+    expect(yes!.apr).toBeCloseTo((0.05 * 0.4) / 0.41, 12);
+    expect(yes!.payback).toBeNull();
+    const sides = rewardSides({
+      price: 0.4,
+      price1: null,
+      bid: null,
+      ask: 0.41,
+      feesEnabled: false,
+      feeRate: null,
+      feeExponent: null,
+    });
+    expect(sides).toEqual([null, null]);
   });
 });

@@ -1165,6 +1165,20 @@ uses the same token rule as `/markets`. `/api/events` takes no parameters and se
 its ETag leaves out the build time and nothing else moves between snapshot rounds, so the page's 60-second polls get
 304s. Display and research data only.
 
+Holding rewards on `/yield` (2026-12-11, W5 of the next brainstorm): in markets with Holding Rewards, Polymarket
+samples each position's value at the midpoint at a random moment every hour and pays a yearly rate on it, daily, with
+no minimum (5% since 2026-12-09 00:00 UTC per the changelog, 3.25% before; `HOLDING_REWARD_RATE` and
+`HOLDING_REWARD_RATE_SINCE` in `yieldRules.ts`). Which markets qualify comes from gamma's `holdingRewardsEnabled` on
+each market row (seen by the PR canary of #206: true on the 18 events of Polymarket's help article, false on a control),
+stored by the 5-minute snapshot in `market_latest.holding_rewards` (1, 0, or NULL when the row has no such field; a
+later round overwrites it). The endgame rows carry `holdingRewards` and `reward` = rate × leading price ÷ (entry +
+fee), shown beside the annualized rate with their sum. `readRewardRows` lists the accepting markets of the newest
+round that have rewards on, by 24h volume, and `rewardSides` works out each side: buy at its ask, sell at its bid
+(the second outcome at 1 − bid and 1 − ask), taker fees both ways, the reward rate on the entry and the days of
+rewards a round trip takes to earn back (cost ÷ (rate × midpoint ÷ 365)). `rewardKnown` is false while no row of the
+newest round carries the flag, so the page can tell "not read yet" from "none". The daily canary's top-list check warns
+when fewer than half the rows carry the flag. Estimates from the published rules, not payouts; display only.
+
 `officialBoards.ts` and `whalesBoard.ts` (2026-11-11) are the two halves of `/whales`, the whale ranking (G19 of the
 plan). `officialBoards.ts` is the engine's half: every 10 minutes it reads Polymarket's own profit boards from
 `/v2/leaderboard` (site-wide, ordered by P&L) for the day, the week, the month and all time, the first 100 rows of
