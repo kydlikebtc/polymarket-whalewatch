@@ -783,6 +783,9 @@ export default function WalletPage() {
         actions={
           <>
             <WatchButton wallet={address} />
+            <a className="ds-btn" href={`/wallet/compare?w=${address}`}>
+              {t("对比")}
+            </a>
             <a
               className="ds-btn"
               href={`https://polymarket.com/profile/${address}`}

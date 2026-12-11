@@ -38,6 +38,13 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Wallet compare (钱包对比)
+
+`/wallet/compare` puts two or three wallets side by side: the markets they hold in common now (same side, opposite
+or hedged, with each wallet's side, value and average price), their 30-day record at three levels, and, in markets
+they both bought big in over the last 90 days, who bought first and by how long. The wallet page has a 「对比」 button
+that opens it with that wallet filled in. Display only; nothing is stored.
+
 ### 2026-12-11 — Weekly report pages (周报公开页 + 分享图)
 
 Every Monday at 01:00 UTC the past week's paper-strategy scorecard is frozen, and each week gets its own page at

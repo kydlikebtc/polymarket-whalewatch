@@ -475,4 +475,60 @@ export const DICT_WALLET: Record<string, string> = {
   "Polymarket 这会儿限流，没读到；过几分钟再点一次。":
     "Polymarket is rate-limiting right now and the day did not load. Click again in a few minutes.",
   "没读到：{e}": "Did not load: {e}",
+  // -------- 钱包对比(下一轮脑暴 W16,app/wallet/compare/)
+  对比: "Compare",
+  钱包对比: "Wallet compare",
+  "持仓是现在的，和钱包页同一份读数（60 秒缓存）；一个钱包的持仓很多时只读现值最大的那些。":
+    "Positions are current, the same reading as the wallet page (cached 60 seconds); for a wallet with many positions only the largest by value are read.",
+  "三层战绩是近 30 天本站大额、聪明钱提醒的结算结果，和钱包页「本工具历史命中」同一套算法。":
+    "The three-level record is how this site's large and smart-money alerts of the last 30 days settled, computed the same way as the wallet page's record block.",
+  "谁先进场只看近 90 天本站记下的大额买入：低于提醒门槛的小单不在里面，所以是「谁先大额进场」，不是谁的第一笔。同一秒买进算同时。":
+    "Who bought first looks only at large buys this site recorded in the last 90 days. Small fills under the alert floor are not in it, so this is who bought big first, not whose first fill came earlier. Buys in the same second count as together.",
+  "不是钱包地址：{x}": "Not a wallet address: {x}",
+  "最多对比 3 个钱包": "Compare at most 3 wallets",
+  "两三个钱包并排看：现在的持仓哪里重叠、近 30 天三层战绩、近 90 天谁先大额进场。":
+    "Two or three wallets side by side: where their current positions overlap, their 30-day record at three levels, and who bought big first over 90 days.",
+  "钱包地址（2 到 3 个，逗号或空格隔开）":
+    "Wallet addresses (2 or 3, separated by commas or spaces)",
+  填两三个钱包地址开始对比: "Enter two or three wallet addresses to compare",
+  "也可以在钱包页点「对比」，把那个钱包带过来再补一个。":
+    "Or press Compare on a wallet page to bring that wallet here, then add another.",
+  "实时读数被限流（公共接口预算已满）：持仓这次没读，战绩统计用的是缓存。过一分钟再点「对比」。":
+    "Live reads are rate-limited (the public budget is spent): positions were not read this time and the stats come from the cache. Press Compare again in a minute.",
+  "{p}%（结算 {n} 个）": "{p}% ({n} settled)",
+  现在持仓: "Positions now",
+  "{n} 个 · {v}": "{n} · {v}",
+  "（只读了最大的那些）": " (largest only)",
+  和别人重叠: "Shared with others",
+  "{n} 个市场 · {v}": "{n} markets · {v}",
+  "近 90 天大额买过的市场": "Markets bought big, 90 days",
+  "近 {n} 天本站大额、聪明钱提醒 · 命中 / 样本 · 超出市场同价位预期":
+    "Large and smart-money alerts of the last {n} days · hits / samples · above what the market priced",
+  没有提醒: "No alerts",
+  持仓重叠: "Position overlap",
+  "共 {n} 个市场，列出前 {m} 个": "{n} markets, first {m} listed",
+  至少两个钱包现在都持有的市场: "Markets at least two of the wallets hold now",
+  "有钱包的持仓没读到，重叠没法算全。":
+    "A wallet's positions did not load, so the overlap is incomplete.",
+  "现在没有共同持有的市场。": "No market is held by more than one of them right now.",
+  关系: "Relation",
+  谁先进场: "Who bought first",
+  "近 {n} 天本站记下的大额买入，每个钱包每个市场取最早一笔":
+    "Large buys this site recorded in the last {n} days, earliest per wallet per market",
+  "列出最近的 {m} 个": "latest {m} listed",
+  "这几个钱包近期没有都大额买过的市场。":
+    "These wallets have not both bought big in any market recently.",
+  反向: "Opposite",
+  先: "First",
+  同时: "Together",
+  同边: "Same side",
+  "{outcome} · {value} · 均价 {avg}": "{outcome} · {value} · avg {avg}",
+  "{a} 和 {b} 现在没有共同持仓的市场": "{a} and {b} hold no market in common right now",
+  "{a} 和 {b}：共同持有 {n} 个市场，同边 {same}、反向 {opp}、对冲 {hedged}":
+    "{a} and {b}: {n} markets in common, {same} same side, {opp} opposite, {hedged} hedged",
+  "{a} 和 {b} 近期没有都大额买过的市场": "{a} and {b} have not both bought big in any market recently",
+  "{who} 先 0 次": "{who} first 0 times",
+  "{who} 先 {n} 次（中位领先 {d}）": "{who} first {n} times (median lead {d})",
+  "{a} 和 {b}：都买过 {n} 个市场": "{a} and {b}: both bought in {n} markets",
+  "同一秒买进 {n} 次": "same second {n} times",
 };
