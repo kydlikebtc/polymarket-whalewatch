@@ -38,6 +38,13 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-11 — Clarifications reach markets the id lookup misses (结算说明对市场补查)
+
+The live canary on 12-11 found that the newest clarifications name gamma market ids that `/markets` does not return
+by id, open or closed (0 of 5), so those notes never reached a market card or a rule. `lookupMarketIds` now asks
+gamma `/events` for the event id the note carries (open, then closed) and takes the market from the event's own
+market list. The canary probe reports how many came from each path.
+
 ### 2026-12-11 — Multi-outcome market names and the Longshots view (多结果市场名 + 低价埋伏)
 
 Since 12-04 `/v2/positions` rows carry `event_title` and `group_item_title`. The hourly holdings snapshot now keeps

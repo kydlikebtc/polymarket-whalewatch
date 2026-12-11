@@ -169,13 +169,23 @@ export async function fetchClarificationsPage(
   return rows;
 }
 
-/** gamma 数字 id → condition id(小写)。查不到的不在结果里。 */
-export type MarketIdLookup = (ids: number[]) => Promise<Map<number, string>>;
+/**
+ * gamma 数字 id → condition id(小写)。查不到的不在结果里。eventOf 是市场 id → 说明上写的事件 id:
+ * 按市场 id 查不到的,再按事件 id 问一遍,从事件里挂的市场里找。
+ */
+export type MarketIdLookup = (
+  ids: number[],
+  eventOf?: ReadonlyMap<number, number>,
+) => Promise<Map<number, string>>;
 
 const CID_RE = /^0x[0-9a-fA-F]{64}$/;
 
-/** 按 id 问 gamma /markets:先开着的,缺的再 closed=true(和按 condition id 查同一个做法)。 */
-export const lookupMarketIds: MarketIdLookup = async (ids) => {
+/**
+ * 按 id 问 gamma /markets:先开着的,缺的再 closed=true(和按 condition id 查同一个做法)。还缺的,
+ * 按说明上的事件 id 问 gamma /events(同样先开着的、再 closed=true),从事件挂的市场里按 id 找:
+ * 12-11 线上看到最新几条说明的市场 id 按 id 问 /markets 一个都查不到(探针 market-clarifications)。
+ */
+export const lookupMarketIds: MarketIdLookup = async (ids, eventOf) => {
   const out = new Map<number, string>();
   const take = (rows: Record<string, unknown>[]) => {
     for (const r of rows) {
@@ -201,6 +211,43 @@ export const lookupMarketIds: MarketIdLookup = async (ids) => {
       { label: CLARIFY_LABEL },
     );
     take(closed.rows);
+  }
+  const missing = new Set(ids.filter((id) => !out.has(id)));
+  const eventIds = [
+    ...new Set(
+      [...missing]
+        .map((id) => eventOf?.get(id))
+        .filter((v): v is number => v != null),
+    ),
+  ];
+  if (eventIds.length > 0) {
+    const takeEvents = (rows: Record<string, unknown>[]) => {
+      for (const ev of rows) {
+        const markets = Array.isArray(ev.markets) ? ev.markets : [];
+        take(
+          (markets as Record<string, unknown>[]).filter(
+            (m) => m != null && missing.has(Number(m.id)),
+          ),
+        );
+      }
+    };
+    const seen = new Set<number>();
+    const open = await fetchGammaPage(
+      "events",
+      { id: eventIds.map(String), limit: eventIds.length },
+      { label: CLARIFY_LABEL },
+    );
+    for (const ev of open.rows) seen.add(Number(ev.id));
+    takeEvents(open.rows);
+    const restEvents = eventIds.filter((id) => !seen.has(id));
+    if (restEvents.length > 0) {
+      const closed = await fetchGammaPage(
+        "events",
+        { id: restEvents.map(String), closed: true, limit: restEvents.length },
+        { label: CLARIFY_LABEL },
+      );
+      takeEvents(closed.rows);
+    }
   }
   return out;
 };
@@ -397,21 +444,25 @@ export async function runClarifyPass(
     .run().changes;
   const pending = db
     .prepare(
-      `SELECT DISTINCT market_id AS id FROM market_clarifications
+      `SELECT market_id AS id, MAX(event_id) AS eventId FROM market_clarifications
        WHERE condition_id IS NULL AND market_id IS NOT NULL
          AND first_seen_at >= ? AND lookup_tries < ?
+       GROUP BY market_id
        ORDER BY market_id DESC LIMIT ?`,
     )
     .all(
       startedAt - CLARIFY_LOOKUP_DAYS * 86_400,
       CLARIFY_LOOKUP_TRIES,
       CLARIFY_LOOKUP_MAX,
-    ) as { id: number }[];
+    ) as { id: number; eventId: number | null }[];
   if (pending.length > 0) {
     const ids = pending.map((p) => p.id);
+    const eventOf = new Map<number, number>();
+    for (const p of pending)
+      if (p.eventId != null) eventOf.set(p.id, p.eventId);
     run.lookedUp = ids.length;
     try {
-      const found = await lookup(ids);
+      const found = await lookup(ids, eventOf);
       const set = db.prepare(
         "UPDATE market_clarifications SET condition_id = ? WHERE market_id = ? AND condition_id IS NULL",
       );
