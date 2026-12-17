@@ -28,6 +28,11 @@ import {
 } from "./settleRisk";
 import { loadCrosscheckReport } from "./settlementCrosscheck";
 import {
+  getPerpsFundingAlerts,
+  perpsFundingGateText,
+  readPerpsFundingStatus,
+} from "./perps/funding";
+import {
   getMyPositionExit,
   positionExitGateText,
   readPositionExitStatus,
@@ -387,6 +392,17 @@ function readMyPositionExit(ctx: GateCtx): GateResult {
     lastRun: s.lastRun,
   };
   return { verdict: "ready", state, text: positionExitGateText(s), reading };
+}
+
+function readPerpsFunding(ctx: GateCtx): GateResult {
+  const state: GateState = getPerpsFundingAlerts(ctx.db) ? "on" : "off";
+  const s = readPerpsFundingStatus(ctx.db, ctx.nowSec);
+  return {
+    verdict: "ready",
+    state,
+    text: perpsFundingGateText(s),
+    reading: { users: s.users, rules: s.rules, lastRun: s.lastRun },
+  };
 }
 
 function readIndexFresh(ctx: GateCtx): GateResult {
@@ -753,6 +769,21 @@ export const GATES: readonly GateSpec[] = [
     },
     manual: true,
     read: readMyPositionExit,
+  },
+  {
+    id: "perps_funding_alerts",
+    kind: "switch",
+    label: "永续资金费率提醒",
+    changes:
+      "个人页「监控规则」可以开永续资金费率提醒：某个品种每期费率的绝对值超过用户设的门槛就通知，同一品种 6 小时一次",
+    basis: "运营者决定：只读本站的永续行情，不多打上游",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: true,
+    read: readPerpsFunding,
   },
   {
     id: "index_fresh_public",

@@ -116,4 +116,54 @@ export const DICT_PERPS: Record<string, string> = {
   "最近一轮没有读到这个品种的大户仓位。":
     "This instrument's largest positions were not read in the latest round.",
   "大户仓位读于 {ago}。": "Largest positions read {ago}.",
+
+  // ---- 资金费率看板（app/perps/funding/page.tsx，Y7 / T28）
+  资金费率看板: "Funding rates",
+  "看 {name} 的费率曲线": "Show {name}'s funding curve",
+  "{name}：{n} 小时里读到 {read} 小时，绝对值最大的一小时 {peak}":
+    "{name}: {read} of {n} hours read, most extreme hour {peak}",
+  本站没读到: "not read by this site",
+  每期费率: "Rate per period",
+  "资金费率是永续合约多空双方之间定期互付的费用：费率为正时多头付给空头，为负时空头付给多头。Polymarket 永续每小时结算一期，这里的「每期」就是每小时。":
+    "Funding is the payment longs and shorts on a perpetual make to each other at fixed times: when the rate is positive longs pay shorts, when negative shorts pay longs. Polymarket perpetuals settle funding every hour, so “per period” here means per hour.",
+  "排行用上游行情里的当期费率，本站每分钟读一次。热力格和曲线读本站自己记的小时表：每个整点小时记最后一次读到的费率，没读到的小时画成斜线格，不当成 0。":
+    "The rankings use the current rate from upstream's market data, read every minute. The heat grid and the curve read this site's own hourly table: the last rate read in each clock hour; hours not read are hatched, never taken as zero.",
+  "年化是每期费率 × 一年的期数，不算复利，只是换个单位方便比，不是收益承诺。":
+    "Annualized is the rate per period × periods per year, not compounded; it is only a unit for comparison, not a promised return.",
+  "这一页不发告警、不进战绩。资金费率提醒是个人规则，在个人页「监控规则」里设，付费档可用，站点开关默认关。":
+    "This page sends no alerts and feeds no record. The funding-rate alert is a personal rule set under Monitoring on your account page, for the paid tier, and its site switch starts off.",
+  "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的。点热力格左边的品种名看它的曲线。":
+    "Which perpetuals have the most extreme funding rates, and how they moved hour by hour over the last 7 days. Click an instrument name on the left of the grid to see its curve.",
+  正费率最高: "Highest positive funding",
+  "多头付给空头。前 {n} 个。": "Longs pay shorts. Top {n}.",
+  "现在没有正费率的品种。": "No instrument has positive funding right now.",
+  负费率最深: "Deepest negative funding",
+  "空头付给多头。前 {n} 个。": "Shorts pay longs. Top {n}.",
+  "现在没有负费率的品种。": "No instrument has negative funding right now.",
+  每小时费率热力: "Hourly funding heat grid",
+  "近 48 小时": "Last 48 hours",
+  "正（多付空）": "positive (longs pay)",
+  "负（空付多）": "negative (shorts pay)",
+  "颜色越深绝对值越大，到 {cap} 最深。":
+    "Deeper means a larger absolute rate, deepest at {cap}.",
+  "本站记录始于 {time}，更早的小时是斜线格。右边一列是这段时间绝对值最大的一小时。":
+    "This site's record starts at {time}; earlier hours are hatched. The right-hand column is the most extreme hour in the window.",
+  "本站还没有整点小时的读数。": "This site has no clock-hour readings yet.",
+  "还没有品种。": "No instruments yet.",
+  最极端: "Extreme",
+  "各品种每小时资金费率，{n} 小时":
+    "Hourly funding rate per instrument, {n} hours",
+  "{name} 的费率曲线": "{name} funding curve",
+  费率曲线: "Funding curve",
+  品种页: "Instrument page",
+  "近 7 天，每小时一段。本站从 {time} 开始记这个品种。":
+    "Last 7 days, one segment per hour. This site started recording this instrument at {time}.",
+  "还没有费率读数：采集满一个整点小时后出第一段。":
+    "No funding readings yet: the first segment appears after one full clock hour of collection.",
+  "{name} 近 7 天每小时的资金费率，{n} 段里读到 {read} 段。用左右方向键逐段查看。":
+    "{name} hourly funding rate over the last 7 days, {read} of {n} segments read. Use the arrow keys to step through.",
+  "资金费率提醒：费率绝对值超过门槛（默认每小时 {pct}%）时通知你，同一品种 6 小时内只通知一次。在个人页「监控规则」里设。":
+    "Funding-rate alert: you are notified when the absolute rate passes your threshold (by default {pct}% an hour), at most once per instrument every 6 hours. Set it under Monitoring on your account page.",
+  去设置: "Set it up",
+  "行情 {ago}。": "Market data {ago}.",
 };

@@ -5913,6 +5913,23 @@ button.heat__group-head:focus-visible {
     var(--ww-surface)
   );
 }
+/* 有正负的格子(资金费率看板,T28):正的掺涨色、负的掺跌色;没有读数的照旧是斜纹(写在后面,压过这里)。 */
+.hgrid__cell[data-tone="up"],
+.hgrid__swatch[data-tone="up"] {
+  background: color-mix(
+    in srgb,
+    var(--ww-up) var(--ink, 0%),
+    var(--ww-surface)
+  );
+}
+.hgrid__cell[data-tone="down"],
+.hgrid__swatch[data-tone="down"] {
+  background: color-mix(
+    in srgb,
+    var(--ww-down) var(--ink, 0%),
+    var(--ww-surface)
+  );
+}
 .hgrid__cell[data-cover="none"],
 .hgrid__swatch[data-cover="none"] {
   background: repeating-linear-gradient(
@@ -7947,4 +7964,43 @@ button.heat__group-head:focus-visible {
   font-size: var(--t-lg);
   font-weight: 600;
   line-height: var(--lh-tight);
+}
+
+/* 资金费率看板（/perps/funding，T28）：正负两张排行并排，窄屏上下排；下面热力格和曲线各占一整行。
+   热力格一行 168 格，行头收窄一点给格子让地方；选中的品种名加粗。 */
+.pf-rank {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+.pf-heat {
+  margin-bottom: var(--s-4);
+}
+.hgrid--funding .hgrid__row {
+  grid-template-columns: 120px minmax(0, 1fr) 88px;
+}
+.hgrid--funding .hgrid__cells {
+  column-gap: 0;
+}
+.hgrid--funding .hgrid__cell {
+  border-radius: 0;
+}
+.hgrid--funding .hgrid__pick[aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--ww-text);
+}
+.pf-me-instruments {
+  max-height: 220px;
+  overflow-y: auto;
+}
+@media (max-width: 760px) {
+  .pf-rank {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .hgrid--funding .hgrid__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }

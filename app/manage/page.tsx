@@ -28,6 +28,7 @@ import FreshLongshotCard from "./FreshLongshotCard";
 import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
 import MyPositionExitCard from "./MyPositionExitCard";
+import PerpsFundingCard from "./PerpsFundingCard";
 import IndexCard from "./IndexCard";
 import VerdictPushCard from "./VerdictPushCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
@@ -589,6 +590,7 @@ export default function ManagePage() {
                   <FollowVerdictCard token={token} />
                   <SettleRiskCard token={token} />
                   <MyPositionExitCard token={token} />
+                  <PerpsFundingCard token={token} />
                   <IndexCard token={token} />
                 </>
               )}

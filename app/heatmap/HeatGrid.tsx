@@ -23,6 +23,11 @@ export interface HeatGridCell {
   cover: HeatCover;
   /** 悬停说明(已经写好)。 */
   title: string;
+  /**
+   * 有正负的数(永续资金费率看板,T28):正的往涨色里掺、负的往跌色里掺,深浅还是 ink。
+   * 不给就是灰的(只有多少,没有方向)。
+   */
+  tone?: "up" | "down";
 }
 
 export interface HeatGridLine {
@@ -112,6 +117,7 @@ export function HeatGrid({
                   key={i}
                   className="hgrid__cell"
                   data-cover={c.cover}
+                  data-tone={c.tone}
                   style={cs}
                   title={c.title}
                 />

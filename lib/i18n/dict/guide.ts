@@ -1125,6 +1125,23 @@ export const DICT_GUIDE: Record<string, string> = {
     "Changes and the open-interest change compare this site's own minute readings, so an instrument recorded for less than 24 hours shows “—”. 24-hour volume not read for 15 minutes is also “—”, never an old figure.",
   "数全部来自 Polymarket 永续合约公开的行情接口。全部是研究读数，不是信号：这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
     "Everything comes from Polymarket's public perpetuals market data. All of it is research reading, not a signal: this page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  // -------- 资金费率看板(/perps/funding,2026-12-17,Y7)。页面上的字在 perps 分片。
+  "哪些永续品种的资金费率最极端，以及最近 7 天每小时怎么变的；还可以设费率提醒。":
+    "Which perpetuals have the most extreme funding rates and how they moved hour by hour over the last 7 days; you can also set a funding alert.",
+  "上面两张排行：当期资金费率最高的 10 个品种（多头付给空头）和最低的 10 个（空头付给多头），带年化和未平仓。":
+    "Two rankings on top: the 10 instruments with the highest funding rate now (longs pay shorts) and the 10 with the lowest (shorts pay longs), with annualized rate and open interest.",
+  "中间一张热力格：一行一个品种，一列一个小时，最近 7 天（可以切到近 48 小时）。正的画绿、负的画红，越深绝对值越大；本站没读到的小时画斜线格，不当成 0。右边一列是这段时间绝对值最大的一小时。":
+    "A heat grid in the middle: one row per instrument, one column per hour, over the last 7 days (or 48 hours). Positive is green, negative red, deeper for larger absolute rates; hours this site did not read are hatched, never drawn as zero. The right-hand column is the most extreme hour in the window.",
+  "下面是一个品种近 7 天每小时的费率曲线，默认是热力格最上面那个品种。":
+    "Below, one instrument's hourly funding curve over the last 7 days, by default the instrument at the top of the grid.",
+  "点热力格左边的品种名换下面的曲线；时间窗和选中的品种写在地址里（?win=48h、?symbol=），复制链接打开是同一页。":
+    "Click an instrument name on the left of the grid to change the curve below; the window and the picked instrument go into the address (?win=48h, ?symbol=), so a copied link opens the same page.",
+  "想在费率极端的时候收到通知：在个人页「监控规则」里打开「永续资金费率提醒」，设门槛（默认每小时 ±0.05%）和品种，同一品种 6 小时内只通知一次。付费档可用，站点开关默认关。":
+    "To be told when funding gets extreme, switch on the perps funding-rate alert under Monitoring on your account page, with a threshold (±0.05% an hour by default) and instruments; at most one alert per instrument every 6 hours. Paid tier only, and the site switch starts off.",
+  "Polymarket 永续每小时结算一期，所以「每期」就是每小时。年化 = 每期费率 × 一年的期数，不算复利。":
+    "Polymarket perpetuals settle funding every hour, so “per period” means per hour. Annualized = rate per period × periods per year, not compounded.",
+  "热力格和曲线读本站自己记的小时表（每个整点小时记最后一次读到的费率），页上写本站记录始于哪一刻；更早的小时是空格。全部是研究读数，不是信号，不进战绩。":
+    "The grid and the curve read this site's own hourly table (the last rate read in each clock hour), and the page says when that record starts; earlier hours are blank. All of it is research reading, not a signal, and none of it counts toward the record.",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后自动生成的一页复盘：谁赚得最多、谁亏得最多、聪明钱站对了没有、谁在消息出来前进场、本站当时报过什么。":
     "A recap page generated after each big event settles: who won most, who lost most, whether smart money was on the right side, who got in before the news, and what this site flagged at the time.",
