@@ -4,6 +4,7 @@ export const DISCORD_SERVICES = [
     { command: "services", label: "总览", path: "/", mode: "link", detail: "页面入口" },
     { command: "scan", label: "大单流", path: "/trades", mode: "summary", detail: "最近告警台账摘要；全市场筛选在网页" },
     { command: "scan", label: "实时告警", path: "/alerts", mode: "summary", detail: "大额成交与聪明钱告警记录" },
+    { command: "services", label: "机会榜", path: "/opportunities", mode: "link", detail: "页面入口" },
     { command: "services", label: "全市场总表", path: "/markets", mode: "link", detail: "页面入口" },
     { command: "services", label: "事件总表", path: "/events", mode: "link", detail: "页面入口" },
     { command: "services", label: "品类看板", path: "/category", mode: "link", detail: "页面入口" },

@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Opportunities page (机会榜, Y23)
+
+New page `/opportunities` (in the 市场 menu, first): "what to look at today", as four presets with one table each.
+Smart money buying with the price not run: over the last 24 complete hours, pool wallets' taker fills of $2,000 or
+more net toward one side, and that side's price is no more than 3¢ above the smart-money average in the holdings
+snapshot. Smart money vs holders outside the pool: the holdings snapshot's net position and that of the top-100
+holders who are not in the pool point opposite ways, both at least $1,000; the outside figure is a lower bound,
+recorded by the settlement-risk loop when it reads exit depth (two new columns, `settle_risk.out_usd0/out_usd1`,
+added in place on existing databases) and used for 8 hours. High yield near resolution: the `/yield` endgame table
+by annual rate, with high settlement risk removed and tiers shown only while `settle_risk_public` is on. Most
+followable alerts: Follow checks per market over 24 hours. Category, minimum amount (first two tables only) and
+watchlist come from the site-wide filter bar; the preset is in the URL. `GET /api/opportunities` is a page
+endpoint (60-second packed cache, no upstream calls). Guide, docs, sitemap, page metadata and the Discord services
+menu carry the page, in both languages. Display only: no alerts, no record, no pushes.
+
 ### 2026-12-17 — Settlement risk score, admin only until its back-test holds (结算风险分, Y24)
 
 Every 30 minutes the engine scores the 500 open markets with the most open interest low, mid or high for "will

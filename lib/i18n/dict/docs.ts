@@ -1269,4 +1269,24 @@ export const DICT_DOCS: Record<string, string> = {
     "Under the prices, a “Before you trade” row: smart money by side, whale net buying over 24 h, the top-10 holders' share of open interest, the share of each side's holders underwater, book depth within 2¢ and the yield to end, plus a gap cell for markets paired with Kalshi; holders and the book are read only when you tap “Read holders and book”.",
   "「下单前看一眼」只是读数，不是信号；鼠标停在一格上看口径。到期年化只在领先一边到 90¢ 的市场上算，是拿到结算的收益折成的单利，不是保证收益。":
     "“Before you trade” is readings, not a signal; hover a cell for how it is measured. Yield to end is only computed when the leading side is at 90¢ or more; it is the return to resolution as simple interest, not a guaranteed return.",
+
+  // -------- 机会榜(/opportunities,2026-12-17,Y23)。页面上的字在 opportunities 分片。
+  "今天看什么：四个预设各一张表，点市场名去市场卡细看。":
+    "What to look at today: four presets, one table each; click a market to look closer on its card.",
+  "四个预设：聪明钱在买、价格还没走远；聪明钱和池外持有人方向相反；临近结算的高年化；可跟的提醒最多。":
+    "Four presets: smart money buying and the price hasn't run; smart money vs holders outside the pool; high yield near resolution; most followable alerts.",
+  "每个预设一张表，第一列是市场，后面是这个预设用到的读数和口径提示。":
+    "One table per preset: the market first, then the readings the preset uses, each with a hint on how it is measured.",
+  "在页面上方点一个预设，按钮上的数是筛完以后的市场个数。":
+    "Click a preset at the top; the number on each button is how many markets are left after filtering.",
+  "用筛选条上的「品类」「最小金额」「只看自选」缩小范围；最小金额只管前两张表。":
+    "Narrow it down with Category, Minimum amount and Watchlist only on the filter bar; the minimum amount applies to the first two tables only.",
+  "点市场名在新标签页打开市场卡。":
+    "Click a market to open its market card in a new tab.",
+  "「池外持有人」不是散户：是前 100 名持有人里不在聪明钱池子里的钱包，是下限。":
+    "“Holders outside the pool” are not retail: they are top-100 holders not in the smart-money pool, and the figure is a lower bound.",
+  "「—」是没有读数，不是 0。预设写在网址里，复制地址栏发给别人打开是同一张表。":
+    "“—” means no reading, not 0. The preset is kept in the URL, so a copied link opens the same table.",
+  "今天看什么：四个预设各一张表，看聪明钱在买什么、押反了什么，哪些快结算的还值得买。":
+    "What to look at today: four presets, one table each: what smart money is buying, where it disagrees, and what still pays near resolution.",
 };
