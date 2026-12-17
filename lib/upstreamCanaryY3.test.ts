@@ -50,14 +50,12 @@ describe("summarizePositionMetadata", () => {
 });
 
 describe("analyzeWsSeq", () => {
-  it("顶层的 epoch/seq：同一资产 +1、跳号、倒退、换代分别计数；hash 空串计数", () => {
+  it("顶层的 epoch/seq：变化按同一资产 +1、跳号、倒退、换代计数；book 只和上一条变化比；hash 空串计数", () => {
     const s = analyzeWsSeq([
       [
         {
           event_type: "book",
           asset_id: "A",
-          epoch: 1,
-          seq: 10,
           hash: "",
           bids: [1, 2, 3],
         },
@@ -65,27 +63,31 @@ describe("analyzeWsSeq", () => {
       {
         event_type: "price_change",
         asset_id: "A",
-        epoch: 1,
+        epoch: "e1",
         seq: 11,
         hash: "",
       },
+      { event_type: "price_change", asset_id: "A", epoch: "e1", seq: 12 },
       {
         event_type: "price_change",
         asset_id: "A",
-        epoch: 1,
-        seq: 14,
+        epoch: "e1",
+        seq: 15,
         hash: "x",
       },
-      { event_type: "price_change", asset_id: "A", epoch: 1, seq: 12 },
-      { event_type: "book", asset_id: "A", epoch: 2, seq: 0 },
+      { event_type: "price_change", asset_id: "A", epoch: "e1", seq: 13 },
+      { event_type: "book", asset_id: "A", epoch: "e1", seq: 13 },
+      { event_type: "book", asset_id: "A", epoch: "e1", seq: 12 },
+      { event_type: "price_change", asset_id: "A", epoch: "e2", seq: 1 },
     ]);
-    expect(s.messages).toBe(5);
-    expect(s.byType).toEqual({ book: 2, price_change: 3 });
+    expect(s.messages).toBe(8);
+    expect(s.byType).toEqual({ book: 3, price_change: 5 });
     expect(s.where).toEqual({ epoch: ["top"], seq: ["top"], hash: ["top"] });
     expect(s.hashEmpty).toBe(2);
     expect(s.hashSet).toBe(1);
     expect(s.seqSteps).toEqual({ one: 1, gap: 1, back: 1 });
     expect(s.epochChanges).toBe(1);
+    expect(s.bookVsLast).toEqual({ equal: 1, behind: 1, ahead: 0, noSeq: 1 });
     expect((s.samples.book as { bids: unknown[] }).bids).toEqual([1, 2]);
   });
 
@@ -117,10 +119,10 @@ describe("analyzeWsSeq", () => {
 
   it("按市场再比一次：两个资产共用一个市场编号时，按资产看是跳号，按市场看是 +1", () => {
     const s = analyzeWsSeq([
-      { event_type: "book", market: "M", asset_id: "A", epoch: 1, seq: 1 },
-      { event_type: "book", market: "M", asset_id: "B", epoch: 1, seq: 2 },
-      { event_type: "price_change", market: "M", epoch: 1, seq: 3 },
-      { event_type: "book", market: "M", asset_id: "A", epoch: 1, seq: 4 },
+      { event_type: "tick", market: "M", asset_id: "A", epoch: "e", seq: 1 },
+      { event_type: "tick", market: "M", asset_id: "B", epoch: "e", seq: 2 },
+      { event_type: "price_change", market: "M", epoch: "e", seq: 3 },
+      { event_type: "tick", market: "M", asset_id: "A", epoch: "e", seq: 4 },
     ]);
     expect(s.seqStepsByMarket).toEqual({ one: 3, gap: 0, back: 0 });
     expect(s.seqSteps.gap).toBe(1);

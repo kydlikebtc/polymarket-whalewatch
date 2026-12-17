@@ -4088,6 +4088,8 @@ export interface WsSeqSummary {
   epochChanges: number;
   /** 同样的比法,按市场(condition)而不是资产:seq 若按市场编号,这一组才是 +1。 */
   seqStepsByMarket: { one: number; gap: number; back: number };
+  /** book 消息的 seq 和同一资产上一条变化比:相等、落后、超前;没带 seq 的(订阅时的首份快照)。 */
+  bookVsLast: { equal: number; behind: number; ahead: number; noSeq: number };
   /** 每种消息的第一条(原样,数组截短)。 */
   samples: Record<string, unknown>;
 }
@@ -4117,13 +4119,16 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
     seqSteps: { one: 0, gap: 0, back: 0 },
     epochChanges: 0,
     seqStepsByMarket: { one: 0, gap: 0, back: 0 },
+    bookVsLast: { equal: 0, behind: 0, ahead: 0, noSeq: 0 },
     samples: {},
   };
   const mark = (k: "epoch" | "seq" | "hash", at: "top" | "change") => {
     if (!out.where[k].includes(at)) out.where[k].push(at);
   };
-  const last = new Map<string, { epoch: number | null; seq: number }>();
-  const step = (asset: string, epoch: number | null, seq: number | null) => {
+  const epochOf = (v: unknown): string | null =>
+    v == null || v === "" ? null : String(v);
+  const last = new Map<string, { epoch: string | null; seq: number }>();
+  const step = (asset: string, epoch: string | null, seq: number | null) => {
     if (seq == null) return;
     const prev = last.get(asset);
     if (prev) {
@@ -4134,8 +4139,8 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
     }
     last.set(asset, { epoch, seq });
   };
-  const lastByMarket = new Map<string, { epoch: number | null; seq: number }>();
-  const stepMarket = (market: unknown, epoch: number | null, seq: number | null) => {
+  const lastByMarket = new Map<string, { epoch: string | null; seq: number }>();
+  const stepMarket = (market: unknown, epoch: string | null, seq: number | null) => {
     if (seq == null || typeof market !== "string" || !market) return;
     const prev = lastByMarket.get(market);
     if (prev && epoch === prev.epoch) {
@@ -4150,7 +4155,7 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
       const o = asObj(m);
       if (!o) continue;
       out.messages++;
-      if ("seq" in o) stepMarket(o.market, numOf(o.epoch), numOf(o.seq));
+      if ("seq" in o) stepMarket(o.market, epochOf(o.epoch), numOf(o.seq));
       const type = String(o.event_type ?? "?");
       out.byType[type] = (out.byType[type] ?? 0) + 1;
       if (!(type in out.samples)) out.samples[type] = clipSample(o);
@@ -4167,10 +4172,19 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
         for (const k of ["epoch", "seq", "hash"] as const)
           if (k in c) mark(k, "change");
       }
-      if ("seq" in o) {
+      if (type === "book") {
+        const seq = numOf(o.seq);
+        const prev = last.get(String(o.asset_id ?? "?"));
+        if (seq == null) out.bookVsLast.noSeq++;
+        else if (prev && prev.epoch === epochOf(o.epoch)) {
+          if (seq === prev.seq) out.bookVsLast.equal++;
+          else if (seq < prev.seq) out.bookVsLast.behind++;
+          else out.bookVsLast.ahead++;
+        }
+      } else if ("seq" in o) {
         step(
           String(o.asset_id ?? o.market ?? "?"),
-          numOf(o.epoch),
+          epochOf(o.epoch),
           numOf(o.seq),
         );
       } else {
@@ -4179,7 +4193,7 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
           if (c && "seq" in c)
             step(
               String(c.asset_id ?? "?"),
-              numOf(c.epoch ?? o.epoch),
+              epochOf(c.epoch ?? o.epoch),
               numOf(c.seq),
             );
         }
@@ -4353,6 +4367,9 @@ const wsMarketSeqProbe: Probe = {
     );
     c.info(
       `同一资产相邻 seq:+1 的 ${s.seqSteps.one} 次,跳号 ${s.seqSteps.gap} 次,倒退 ${s.seqSteps.back} 次;epoch 变了 ${s.epochChanges} 次;按市场比:+1 的 ${s.seqStepsByMarket.one} 次,跳号 ${s.seqStepsByMarket.gap} 次,倒退 ${s.seqStepsByMarket.back} 次`,
+    );
+    c.info(
+      `book 的 seq 和同一资产上一条变化比:相等 ${s.bookVsLast.equal},落后 ${s.bookVsLast.behind},超前 ${s.bookVsLast.ahead};没带 seq 的 ${s.bookVsLast.noSeq}`,
     );
     for (const [type, sample] of Object.entries(s.samples)) {
       c.info(`${type} 样本:${JSON.stringify(sample).slice(0, 600)}`);
