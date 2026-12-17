@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useLang } from "../i18n";
+import { ruleDraftFromSearch } from "../../lib/savedScreensRules";
 
 type Section = "membership" | "monitoring" | "inbox";
 type Product = { id: string; name: string; amountMinor: number; currency: string; currencyDecimals: number; durationDays: number; plan: string; manualEnabled: boolean; stripeEnabled: boolean };
@@ -62,6 +63,9 @@ export default function ServiceCenter({ section }: { section: Section }) {
   useEffect(() => {
     if (section !== "monitoring") return;
     const params = new URLSearchParams(window.location.search);
+    // 从个人页「保存的筛选」点「变成提醒」进来(Y23 / T14):按那条筛选预填,用户检查后自己点保存。
+    const fromScreen = ruleDraftFromSearch(params, Object.keys(KIND_LABELS));
+    if (fromScreen) { setDraft({ ...freshRule(), name: fromScreen.name, kinds: fromScreen.kinds, categories: fromScreen.categories, minUsd: fromScreen.minUsd, ...(fromScreen.moveDirection ? { moveDirection: fromScreen.moveDirection } : {}) }); setMessage(text("已按保存的筛选预填下面的规则：检查后点「保存」才生效。", "The rule below is prefilled from your saved screen. It takes effect only after you review it and press Save.")); return; }
     const kind = params.get("kind"); const wallet = params.get("wallet"); const market = params.get("market");
     if (kind || wallet || market) setDraft({ ...freshRule(), name: kind === "price_cross" ? "价格提醒" : kind === "oi_change" ? "未平仓量提醒" : wallet ? "钱包关注" : market ? "市场关注" : "信号订阅", kinds: kind && KIND_LABELS[kind] ? [kind] : wallet ? WALLET_KINDS : market ? MARKET_KINDS : ["large", "consensus", "discovery"], wallet, conditionId: market });
   }, [section]);

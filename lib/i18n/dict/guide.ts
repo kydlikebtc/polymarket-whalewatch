@@ -1071,6 +1071,8 @@ export const DICT_GUIDE: Record<string, string> = {
     "The filter bar under the top bar applies category, minimum amount and watchlist only. The minimum amount applies only to the first two tables (smart money net buying and net position); this page has no time window.",
   "点市场名在新标签页打开市场卡，下单前看一眼那里的读数条。页面每 60 秒自己刷新。":
     "Click a market to open its card in a new tab and check the readings strip before trading. The page refreshes itself every 60 seconds.",
+  "登录后可以点「保存这组筛选」，把预设和筛选条存下来（每人最多 10 条），在个人页「保存的筛选」里打开、改名、删除。「聪明钱在买」和「临近结算的高年化」两个预设还能一键预填成监控规则（大额成交加聪明钱共识、1 小时下跌），检查后保存才生效。":
+    "Signed in, press “Save this screen” to keep the preset and the filter bar (up to 10 per person); open, rename or delete them under Saved screens on your account page. The “smart money buying” and “high yield near resolution” presets can also prefill a monitoring rule in one click (large trades plus smart consensus, and 1h drops); it takes effect only after you review and save it.",
   "「池外持有人」是前 100 名持有人里不在聪明钱池子里的钱包，不等于散户。持有人接口只给前 100 名，所以是下限；这一份由结算风险分那条循环读退出深度时顺手记下，未平仓量前 500 的市场大约 6 小时读一次。":
     "“Holders outside the pool” are top-100 holders not in the smart-money pool, which is not the same as retail. The holder API lists only the top 100, so it is a lower bound; the settlement-risk loop records it while reading exit depth, about once every 6 hours for the top 500 markets by open interest.",
   "聪明钱的均价和净持仓来自每小时一张的持仓快照，旧过 3 小时就不用；两边仓位差不多大的对冲钱包不算在任何一边。":
