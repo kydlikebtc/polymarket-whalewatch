@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — On-chain large fill check (链上大额成交对账, Y4)
+
+Answers whether block trades that never touch the order book are missing from the trade feed. Each hour, 10 minutes
+after the hour, the engine reads exchange `OrderFilled` events for one 300-block slice of the previous hour from the
+public Polygon nodes (the slice rotates through 8 positions; a PR-only canary run read 300,000 logs in 2,000 blocks, so a
+whole hour is too heavy for the engine), at most 10 node calls. The V2 event data is [side, token, maker amount, taker
+amount, fee, …]; three BUY fills matched the feed to the cent. Taker fills per transaction and wallet of $10,000 or more
+are checked against `seen_trades`, then up to 5 against `/v2/trades?condition=`. Rows in `chain_fill_check` (90 days),
+`/api/admin/chain-fills`, and a /manage 健康度 card with the 7-day miss rate by amount: above 1% reads 「成交流漏大宗」,
+otherwise 「没有发现漏」, under 24 hours or 20 fills 「样本不足」. A node failure records the hour as `na`. Read-only.
+
 ### 2026-12-17 — Upstream changes: book sequence numbers, 100 ms control, position metadata (Y3)
 
 Three upstream changes, each checked first by a PR-only canary run (`CANARY_Y3_PASS`) because the container cannot reach

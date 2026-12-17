@@ -102,6 +102,13 @@ import {
   txEnds,
   ZERO_ADDRESS,
 } from "./chainFunding";
+import {
+  CHAIN_FILLS,
+  hourBlocks,
+  sampleWindow,
+  scanFills,
+  takerFills,
+} from "./chainFills";
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution, parseResolutionRows } from "./resolutions";
@@ -4381,6 +4388,98 @@ const wsMarketSeqProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Y4 链上大额成交对账
+
+export const Y4_PASS_ENV = "CANARY_Y4_PASS";
+
+/**
+ * 链上大额成交对账(T4)的真实循环:上一个整点小时里交易所合约的成交事件,按预算扫(每小时 10 次节点调用、
+ * 一次 ≤ 2,000 块),认出吃单方 ≥ $10k 的,和 ≥ $10k 的成交流比(交易哈希 + 钱包)。容器连不上 Polygon,
+ * 事件布局、一小时的日志量、吃单方那一格是不是交易所合约,都在这里看。
+ */
+const chainFillsHourProbe: Probe = {
+  id: "chain-fills-hour",
+  group: "chain",
+  label: "eth_getLogs · 上一个整点小时抽一段成交事件和成交流对账(只在 PR 上跑)",
+  optIn: Y4_PASS_ENV,
+  timeoutMs: 240_000,
+  async run(c) {
+    const rpc = createChainRpc();
+    const hour = Math.floor(c.nowSec / 3600) * 3600 - 3600;
+    const range = await hourBlocks(rpc, hour, hour + 3600);
+    if ("error" in range) {
+      c.warn("chain_fills_no_blocks", `块号没读到:${range.error}`);
+      return;
+    }
+    // 生产上每小时抽一段(sampleBlocks);这里抽两段长的量,好看清认法。
+    const win = sampleWindow(range.from, range.to, hour);
+    const to = Math.min(range.to, win.from + 2 * CHAIN_FILLS.sampleBlocks - 1);
+    const scan = await scanFills(rpc, win.from, to, CHAIN_FILLS.callBudget);
+    const total = range.to - range.from + 1;
+    const scanned = Math.max(0, scan.through - win.from + 1);
+    c.info(
+      `${new Date(hour * 1000).toISOString().slice(0, 13)} 时:块 ${range.from}–${range.to}(${total} 块),从 ${win.from} 起扫了 ${scanned} 块,${rpc.calls} 次调用,日志 ${scan.logs} 条,成交形状 ${scan.events.length} 条,认不出金额 ${scan.undecoded} 条${scan.error ? `;最后的错误:${scan.error}` : ""}`,
+    );
+    const sigs: Record<string, number> = {};
+    for (const e of scan.events) sigs[e.sig] = (sigs[e.sig] ?? 0) + 1;
+    c.info(`事件签名(全):${JSON.stringify(sigs)}`);
+    const undecoded = scan.events.filter((e) => e.usd == null).slice(0, 2);
+    for (const e of undecoded) {
+      c.info(
+        `认不出的:交易 ${e.tx.slice(0, 12)}… 挂单方 ${shortWallet(e.maker)} 吃单方 ${shortWallet(e.taker)} 字:${e.words
+          .map((w) => (w === 0n ? "0" : w >= 1n << 128n ? "代币" : w.toString()))
+          .join(",")}`,
+      );
+    }
+    if (scanned === 0) {
+      c.warn("chain_fills_no_scan", "一段都没扫完:节点不给读,T4 的循环在生产上会记 na");
+      return;
+    }
+    const all = takerFills(scan.events);
+    const big = all.filter((f) => f.usd >= CHAIN_FILLS.minUsd);
+    const feed = usableTrades(
+      await getLargeTrades(CHAIN_FILLS.minUsd, 500, { maxPages: 6 }),
+    );
+    const key = (tx: string, w: string) => `${tx.toLowerCase()}:${w.toLowerCase()}`;
+    const byKey = new Map(feed.map((t) => [key(t.transactionHash, t.proxyWallet), t]));
+    const oldest = feed.reduce((m, t) => Math.min(m, t.timestamp), Number.POSITIVE_INFINITY);
+    c.info(
+      `成交流读了 ${feed.length} 笔 ≥ $10k,最早 ${Number.isFinite(oldest) ? new Date(oldest * 1000).toISOString().slice(0, 16) : "—"}${oldest <= hour ? "" : "(没翻到这一小时开头,比对偏少)"}`,
+    );
+    for (const rule of ["own", "sum"] as const) {
+      const set = big.filter((f) => f.rule === rule);
+      const hit = set.filter((f) => byKey.has(key(f.tx, f.wallet)));
+      const usd = set.reduce((a, f) => a + f.usd, 0);
+      const missUsd = set
+        .filter((f) => !byKey.has(key(f.tx, f.wallet)))
+        .reduce((a, f) => a + f.usd, 0);
+      const close = hit.filter((f) => {
+        const t = byKey.get(key(f.tx, f.wallet))!;
+        const u = t.size * t.price;
+        return Math.abs(u - f.usd) <= Math.max(1, 0.01 * u);
+      }).length;
+      c.info(
+        `${rule === "own" ? "按吃单那张订单的事件" : "按挂单成交加总"}认出的 ≥ $10k:${set.length} 笔,${fmtUsd(usd)};成交流里有 ${hit.length} 笔(金额差 1% 以内 ${close} 笔),没有 ${set.length - hit.length} 笔(${fmtUsd(missUsd)})`,
+      );
+      const misses = set
+        .filter((f) => !byKey.has(key(f.tx, f.wallet)))
+        .slice(0, 4)
+        .map((f) => `${f.tx.slice(0, 12)}…(${shortWallet(f.wallet)},${fmtUsd(f.usd)})`);
+      if (misses.length > 0) c.info(`  没对上的:${misses.join(";")}`);
+    }
+    // 反过来:成交流里落在扫过这段时间的 ≥ $10k,链上认出来没有(看认法漏不漏)。
+    const txs = new Set(scan.events.map((e) => e.tx));
+    const feedInScan = feed.filter((t) => txs.has(t.transactionHash.toLowerCase()));
+    const seen = new Set(all.map((f) => key(f.tx, f.wallet)));
+    const found = feedInScan.filter((t) => seen.has(key(t.transactionHash, t.proxyWallet)));
+    c.info(
+      `反查:成交流里交易落在这段的 ${feedInScan.length} 笔,链上按这两种认法认出了 ${found.length} 笔`,
+    );
+    if (big.length === 0 && scan.events.length > 0)
+      c.warn("chain_fills_no_big", "扫到了成交事件,但一笔吃单 ≥ $10k 都没认出来:布局或吃单方的认法不对");
+  },
+};
+
 export const PROBES: Probe[] = [
   tradesProbe,
   tradesMarketProbe,
@@ -4449,6 +4548,7 @@ export const PROBES: Probe[] = [
   positionsMetadataProbe,
   positionsInstrumentProbe,
   wsMarketSeqProbe,
+  chainFillsHourProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
