@@ -4,6 +4,7 @@ import { buildPulse } from "./marketPulse";
 import { buildWeeklyReport } from "./xWeekly";
 import { composePulseMessage, composeScorecardMessage, composeWeeklyMessage, pickTgScorecardRows } from "./tgContent";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
+import { verdictLinesFor } from "./followVerdict";
 import { composeDiscordAlert, composeDiscordDiscovery, composeDiscordStrategy, composeDiscordPulse, composeDiscordScorecard, composeDiscordWeekly, composeDiscordMoves, composeDiscordOverview, type DiscordMessageContext } from "./discordMessages";
 import { RESEARCH_FOOTER, RESEARCH_LABEL } from "./researchCopy";
 import { buildDailyDigest, composeMovesPlain, digestHasContent, digestView, spanNote } from "./smartMoneyDigest";
@@ -118,6 +119,8 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
     const parsed = alerts.map(a => parse(a.payload));
     // 体育相位(U13):一批只读本地缓存,按告警入库时刻判。
     const phases = readGamePhases(db, alerts.map((a, i) => ({ conditionId: str(parsed[i].conditionId), eventSlug: str(parsed[i].eventSlug), ts: a.created_at })));
+    // 结论进推送(Y21 T10):开关开着时,大额 / 聪明钱行已有的结论加一行「🧭 跟单参考」。开关关着什么都不读。
+    const verdicts = verdictLinesFor(db, alerts.filter(a => a.type === "large" || a.type === "smart").map(a => a.id));
     for (const [i, a] of alerts.entries()) {
         const p = parsed[i];
         // 个人规则按成交的那一路（S22）照收这些行：标成 fill，按合单的规则不收（它们收合单事件）。
@@ -142,7 +145,7 @@ export function listDiscordEvents(db: DB, sinceSec: number, nowSec: number, opts
         const personal = opts.fillStream && kind === "large" ? { ...(pushed ? { stream: "fill" as const } : {}), trade: { side: p.side === "SELL" ? "SELL" as const : p.side === "BUY" ? "BUY" as const : null, price, asset: str(p.asset) } } : {};
         // Consensus/cohort producers may delete and reinsert a row after a TG failure.
         // The source identity survives that retry; the SQLite row id does not.
-        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content, ...personal }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i] }, ctx)));
+        add(event(db, { eventKey: `${kind}:${a.dedup_key || a.id}`, kind, emittedAt: a.created_at, title: str(p.title) ?? "", conditionId: str(p.conditionId), wallets, usd, walletCount: count, content, ...personal }, str(p.eventSlug), ctx => composeDiscordAlert(p, { kind: kind as "large" | "consensus" | "cohort", smart: a.type === "smart", usd, walletCount: count, wallets, gamePhase: phases[i], ...(verdicts.has(a.id) ? { verdictLine: verdicts.get(a.id) } : {}) }, ctx)));
     }
     // 合单事件：类别仍是 large，路由的最小金额按事件发生时的链累计比。正文在投递时按链此刻的样子
     // 渲染（lib/orders/discord.ts），这里的 content 只是渲染不出来时的后备。有延迟的路由（S16）不收

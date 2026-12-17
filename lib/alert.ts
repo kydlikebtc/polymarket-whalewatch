@@ -354,6 +354,8 @@ export function formatLargeTradeAlert(
     quoteLines?: readonly string[];
     /** 「可能是对冲腿」一行(W20,lib/hedgeLegs.ts 的 hedgeNoteLine);开关关着时不给。 */
     hedgeNote?: string;
+    /** 「🧭 跟单参考」一行(Y21 T10,lib/followVerdict.ts 的 verdictPushLine);开关关着、没读到时不给。 */
+    verdictLine?: string;
   } = {},
 ): string {
   const group =
@@ -391,6 +393,7 @@ export function formatLargeTradeAlert(
   const priceBlock = [
     ...(lagLine ? [lagLine] : []),
     ...(opts.quoteLines ?? []),
+    ...(opts.verdictLine ? [opts.verdictLine] : []),
   ];
   if (priceBlock.length > 0) blocks.push(priceBlock.join("\n"));
 

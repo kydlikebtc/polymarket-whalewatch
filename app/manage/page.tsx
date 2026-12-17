@@ -25,6 +25,7 @@ import HoldingsValidationSection from "./HoldingsValidationSection";
 import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
 import FollowVerdictCard from "./FollowVerdictCard";
+import VerdictPushCard from "./VerdictPushCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
 import SignalHealthSection from "./SignalHealthSection";
@@ -540,7 +541,10 @@ export default function ManagePage() {
                 </>
               )}
               {pipeSub === "order-engine" && (
-                <OrderEngineSection token={token} />
+                <>
+                  <OrderEngineSection token={token} />
+                  <VerdictPushCard token={token} />
+                </>
               )}
               {pipeSub === "keys" && <KeysSection token={token} />}
               {pipeSub === "x" && <XAccountsSection token={token} />}

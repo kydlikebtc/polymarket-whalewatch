@@ -23,6 +23,11 @@ import { isPermanentSendError } from "./telegram";
 import { pushRecordLine } from "./orders/mainBasis";
 import { detectHedgeLeg, getHedgeTagPush, hedgeNoteLine } from "./hedgeLegs";
 import {
+  verdictPushLine,
+  type FollowVerdictPass,
+  type GroupVerdict,
+} from "./followVerdict";
+import {
   markSeen,
   markSeenBatch,
   recordAlert,
@@ -104,6 +109,10 @@ export interface EngineDeps {
   // order's anchor. Optional; a throwing callback is logged and never
   // affects the cycle.
   onMatched?: (t: Trade, type: "large" | "smart") => void;
+  // 结论进推送(Y21,T10):config verdict_push 开着时由 worker 给(lib/followVerdict.ts 的
+  // FollowVerdictPass)。推送前给买入组下结论,消息多一行「🧭 跟单参考」,结论随提醒行落表;没给(开关关着)
+  // 时这一步不存在,消息逐字节不变。
+  verdicts?: Pick<FollowVerdictPass, "judgeGroup" | "recordGroup">;
 }
 
 /**
@@ -159,6 +168,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
     ageWaitMs = NEW_WALLET_AGE_WAIT_MS,
     onMatched,
+    verdicts,
   } = deps;
   // The push moment on the cycle's clock: nowSec plus the real seconds spent
   // since the cycle began (upstream fetches, enrichment, throttle waits). Only
@@ -514,6 +524,8 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     let suppress = false;
     // 这一组的提醒发出去的时刻（Y25 延迟量测）；没发（冷却、超上限、发送失败）是 null。
     let sentAtSec: number | null = null;
+    // T10:推送前下的结论(开关关着、卖出、没读到都是 null),入库后跟着提醒行落表。
+    let groupVerdict: GroupVerdict | null = null;
     if (recentAlertStmt) {
       if (pushedThisCycle.has(ck)) {
         suppress = true;
@@ -562,8 +574,36 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           const age = ageFor(wallet);
           // W20:/manage 打开「对冲腿」开关时,买入前已经押了反向腿的加一行(默认关)。
           const hedgeNote = hedgeNoteFor(db, first);
+          // T10:读盘口和钱包年龄一样在节流间隔里并行跑;出错当没读到。
+          const verdictP =
+            verdicts && first.side === "BUY" && groupShares > 0
+              ? verdicts
+                  .judgeGroup(
+                    {
+                      kind: smart ? "smart" : "large",
+                      conditionId: first.conditionId,
+                      asset: first.asset,
+                      wallet: wallet.toLowerCase(),
+                      outcomeIndex: first.outcomeIndex,
+                      ts: lastTs,
+                      vwap: groupUsd / groupShares,
+                    },
+                    nowSec,
+                  )
+                  .catch((e: unknown) => {
+                    console.warn(
+                      "[alertEngine] verdict failed:",
+                      e instanceof Error ? e.message : e,
+                    );
+                    return null;
+                  })
+              : null;
           await throttledSend(async () => {
             const walletAgeDays = await age;
+            groupVerdict = verdictP ? await verdictP : null;
+            const verdictLine = groupVerdict
+              ? (verdictPushLine(groupVerdict.result) ?? undefined)
+              : undefined;
             return formatLargeTradeAlert(
               first,
               smart,
@@ -586,6 +626,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
                 walletRecord,
                 walletAgeDays,
                 hedgeNote,
+                verdictLine,
               },
             );
           });
@@ -658,6 +699,27 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
             e,
           );
         }
+      }
+    }
+
+    if (groupVerdict && verdicts) {
+      try {
+        const idOf = db.prepare(
+          "SELECT id FROM alerts WHERE type = ? AND dedup_key = ?",
+        );
+        const fills: { alertId: number; price: number }[] = [];
+        for (const t of claimed) {
+          const row = idOf.get(smart ? "smart" : "large", dedupKey(t)) as
+            | { id: number }
+            | undefined;
+          if (row) fills.push({ alertId: row.id, price: t.price });
+        }
+        verdicts.recordGroup(groupVerdict, fills, nowSec);
+      } catch (e) {
+        console.warn(
+          "[alertEngine] verdict record failed:",
+          e instanceof Error ? e.message : e,
+        );
       }
     }
 

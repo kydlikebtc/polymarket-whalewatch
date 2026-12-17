@@ -1,6 +1,7 @@
 import type { DB } from "./db";
 import {
   REASON_LABEL,
+  VERDICT_LABEL,
   VERDICTS,
   type Verdict,
   type VerdictReason,
@@ -32,6 +33,7 @@ import {
   type BookReading,
   type OrderQuoteReader,
 } from "./orders/quotes";
+import { logSwitch, onOff } from "./switchLog";
 import { readFeeRates, type FollowVerdict } from "./walletFollow";
 
 // 跟单结论（Y21，T9）。每条大额、聪明钱的买入提醒（和推送模式下的合单首发）在入库后不久读一次
@@ -838,11 +840,9 @@ export class FollowVerdictPass {
     }
     if (live.length === 0) return out;
     let rows: CohortRow[] | undefined;
-    const needRows =
-      !readThresholds(this.db) ||
-      !this.cohort ||
-      nowSec - this.cohort.at >= VERDICT_COHORT_CACHE_SEC;
-    if (needRows) rows = readCohortRows(this.db, nowSec);
+    if (!this.cohort || nowSec - this.cohort.at >= VERDICT_COHORT_CACHE_SEC) {
+      rows = readCohortRows(this.db, nowSec);
+    }
     const thresholds = ensureThresholds(this.db, nowSec, rows);
     out.thresholds = thresholds != null;
     const cohorts = this.cohorts(nowSec, rows);
@@ -903,6 +903,242 @@ export class FollowVerdictPass {
     if (this.skip.size > 5_000) this.skip.clear();
     return out;
   }
+
+  /**
+   * 结论进推送（T10，config verdict_push 开着时）：提醒循环在发 Telegram 之前给这一组买入下结论，按
+   * 这一组的均价比。和循环共用一个读取器（每轮 8 次的预算、30 秒的复用）；预算用完、读不到盘口、门槛
+   * 没定、对冲腿都返回 null，这条推送就不带那一行，之后由循环照常补结论。只读门槛，不在这里推导。
+   */
+  async judgeGroup(
+    g: GroupInput,
+    nowSec: number,
+  ): Promise<GroupVerdict | null> {
+    if (g.wallet) {
+      try {
+        if (
+          detectHedgeLeg(this.db, {
+            wallet: g.wallet,
+            conditionId: g.conditionId,
+            outcomeIndex: g.outcomeIndex,
+            ts: g.ts,
+          })
+        ) {
+          return null;
+        }
+      } catch {
+        // 查不了对冲腿就照常判。
+      }
+    }
+    const thresholds = readThresholds(this.db);
+    if (!thresholds) return null;
+    const reading = await this.reader.read(
+      g.asset,
+      nowSec,
+      this.opts.waitMs ?? QUOTE_WAIT_MS,
+    );
+    if (!reading) return null;
+    const { ask, ask100 } = askOf(reading);
+    if (ask == null) return null;
+    const cohorts = this.cohorts(nowSec);
+    const cohort = g.kind === "smart" ? cohorts.smart : cohorts.large;
+    const walletVerdict = walletVerdictOf(this.db, g.wallet);
+    const risk = this.opts.risk
+      ? this.opts.risk({
+          subject: "",
+          kind: g.kind,
+          alertId: null,
+          rootId: null,
+          conditionId: g.conditionId,
+          asset: g.asset,
+          wallet: g.wallet,
+          vwap: g.vwap,
+          outcomeIndex: g.outcomeIndex,
+          ts: g.ts,
+        })
+      : null;
+    const result = judgeVerdict({
+      ask,
+      vwap: g.vwap,
+      wallet: walletVerdict,
+      cohort,
+      risk,
+      thresholds,
+    });
+    return {
+      group: g,
+      ask,
+      ask100,
+      walletVerdict,
+      cohort,
+      risk,
+      thresholds,
+      feeRate:
+        readFeeRates(this.db, [g.conditionId]).get(g.conditionId) ?? null,
+      result,
+    };
+  }
+
+  /**
+   * 推送前下的结论落表：这一组每一笔成交各一行（subject 是它的提醒编号），读数用推送前那一次，追价按
+   * 那一笔自己的成交价算。之后循环看到已有结论就不再读。
+   */
+  recordGroup(
+    j: GroupVerdict,
+    fills: readonly { alertId: number; price: number }[],
+    nowSec: number,
+  ): number {
+    let n = 0;
+    for (const f of fills) {
+      const result = judgeVerdict({
+        ask: j.ask,
+        vwap: f.price,
+        wallet: j.walletVerdict,
+        cohort: j.cohort,
+        risk: j.risk,
+        thresholds: j.thresholds,
+      });
+      const wrote = writeVerdict(
+        this.db,
+        {
+          candidate: {
+            subject: `alert:${f.alertId}`,
+            kind: j.group.kind,
+            alertId: f.alertId,
+            rootId: null,
+            conditionId: j.group.conditionId,
+            asset: j.group.asset,
+            wallet: j.group.wallet,
+            vwap: f.price,
+            outcomeIndex: j.group.outcomeIndex,
+            ts: j.group.ts,
+          },
+          result,
+          ask: j.ask,
+          ask100: j.ask100,
+          walletVerdict: j.walletVerdict,
+          cohortRet: j.cohort.ret,
+          feeRate: j.feeRate,
+        },
+        nowSec,
+      );
+      if (wrote) n++;
+    }
+    return n;
+  }
+}
+
+/** 推送前要判的一组买入（同一个钱包、同一个代币）。 */
+export interface GroupInput {
+  kind: "large" | "smart";
+  conditionId: string;
+  asset: string;
+  wallet: string | null;
+  outcomeIndex: number;
+  ts: number;
+  /** 这一组的均价。 */
+  vwap: number;
+}
+
+export interface GroupVerdict {
+  group: GroupInput;
+  ask: number;
+  ask100: number | null;
+  walletVerdict: FollowVerdict | null;
+  cohort: CohortStat;
+  risk: SettleRisk | null;
+  thresholds: VerdictThresholds;
+  feeRate: number | null;
+  result: VerdictResult;
+}
+
+// ---------------------------------------------------------------------------
+// 结论进推送（T10）
+
+export const VERDICT_PUSH_KEY = "verdict_push";
+
+/** 推送里带不带「跟单参考」一行（/manage 的开关，默认关）。 */
+export function getVerdictPush(db: DB): boolean {
+  try {
+    const row = db
+      .prepare("SELECT value FROM config WHERE key = ?")
+      .get(VERDICT_PUSH_KEY) as { value: string } | undefined;
+    return row?.value === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setVerdictPush(db: DB, on: boolean): void {
+  logSwitch(db, "verdict_push", onOff(getVerdictPush(db)), onOff(on));
+  db.prepare(
+    "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(VERDICT_PUSH_KEY, on ? "1" : "0");
+}
+
+const tenth = (c: number): string => {
+  const a = Math.abs(c);
+  return Number.isInteger(a) ? String(a) : a.toFixed(1);
+};
+
+/**
+ * 推送里的那一行：「🧭 跟单参考：可跟 · 现价比鲸鱼均价贵 1¢」。只陈述档位和读数，不写「建议买入」。
+ * 不评不出这一行。
+ */
+export function verdictPushLine(v: {
+  verdict: Verdict;
+  chaseCents: number | null;
+}): string | null {
+  if (v.verdict === "none") return null;
+  const head = `🧭 跟单参考：${VERDICT_LABEL[v.verdict]}`;
+  const c = v.chaseCents;
+  if (c == null) return head;
+  const diff =
+    c > 0
+      ? `现价比鲸鱼均价贵 ${tenth(c)}¢`
+      : c < 0
+        ? `现价比鲸鱼均价便宜 ${tenth(c)}¢`
+        : "现价与鲸鱼均价持平";
+  return `${head} · ${diff}`;
+}
+
+/** 一个 subject（alert:id、order:rootId）的 v1 结论。表不存在时是 null。 */
+export function readSubjectVerdict(
+  db: DB,
+  subject: string,
+): AlertVerdict | null {
+  try {
+    const r = db
+      .prepare(
+        `SELECT verdict, reasons, ask, vwap, chase_cents FROM follow_verdicts
+          WHERE subject = ? AND version = ?`,
+      )
+      .get(subject, FOLLOW_VERDICT_VERSION) as
+      | {
+          verdict: string;
+          reasons: string | null;
+          ask: number | null;
+          vwap: number;
+          chase_cents: number | null;
+        }
+      | undefined;
+    if (!r || !isVerdict(r.verdict)) return null;
+    return {
+      verdict: r.verdict,
+      reasons: parseReasons(r.reasons),
+      ask: r.ask,
+      vwap: r.vwap,
+      chaseCents: r.chase_cents,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 推送开关开着时，这条链根消息的那一行；没有结论、不评、开关关着都是 undefined。 */
+export function orderVerdictLine(db: DB, rootId: number): string | undefined {
+  if (!getVerdictPush(db)) return undefined;
+  const v = readSubjectVerdict(db, `order:${rootId}`);
+  return (v && verdictPushLine(v)) ?? undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -1135,3 +1371,66 @@ export function readVerdictRecord(db: DB, nowSec: number): VerdictRecord {
     ms: Math.round(performance.now() - t0),
   };
 }
+
+/** 开关开着时，这批提醒里已有结论（不是不评）的那一行，按提醒编号；开关关着、读不了表是空的。 */
+export function verdictLinesFor(
+  db: DB,
+  alertIds: readonly number[],
+): Map<number, string> {
+  const out = new Map<number, string>();
+  if (alertIds.length === 0 || !getVerdictPush(db)) return out;
+  try {
+    for (const [id, v] of readAlertVerdicts(db, alertIds)) {
+      const line = verdictPushLine(v);
+      if (line) out.set(id, line);
+    }
+  } catch {
+    // 老库没有表：不带那一行。
+  }
+  return out;
+}
+
+/**
+ * 个人规则「只收可跟」（T10，verdictFollowOnly）：有生效规则开了这一项、又订了大额成交时，给这一批大额事件
+ * 标上 verdict（逐笔事件按提醒行，合单事件按链）。没有规则要它就什么都不读。结论还没下的不标，规则当不是
+ * 可跟；通知循环每轮回看两分钟，结论下了以后的那一轮还能收进来。
+ */
+export function annotateVerdicts(
+  db: DB,
+  events: {
+    kind: string;
+    eventKey: string;
+    order?: { rootId: number };
+    verdict?: Verdict;
+  }[],
+  wanted: boolean,
+): number {
+  if (!wanted) return 0;
+  const large = events.filter((e) => e.kind === "large");
+  if (large.length === 0) return 0;
+  let n = 0;
+  try {
+    const byKey = db.prepare(
+      "SELECT id FROM alerts WHERE type IN ('large', 'smart') AND dedup_key = ? ORDER BY id DESC LIMIT 1",
+    );
+    for (const e of large) {
+      let v: AlertVerdict | null = null;
+      if (e.order) {
+        v = readSubjectVerdict(db, `order:${e.order.rootId}`);
+      } else {
+        const key = e.eventKey.replace(/^large:/, "");
+        const row = byKey.get(key) as { id: number } | undefined;
+        if (row) v = readSubjectVerdict(db, `alert:${row.id}`);
+      }
+      if (v) {
+        e.verdict = v.verdict;
+        n++;
+      }
+    }
+  } catch {
+    // 读不了就不标。
+  }
+  return n;
+}
+
+export { verdictPushGate, type VerdictPushGate } from "./followVerdictGate";

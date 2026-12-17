@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Follow check in pushes, default off (跟单参考进推送, Y21)
+
+A new switch, config `verdict_push` (default off; flipped on a card under /manage 下游管线 → 合单引擎 via
+`POST /api/admin/follow-verdict`, logged in `switch_log`), adds one line to pushes: 「🧭 跟单参考：可跟 · 现价比鲸鱼均价贵
+1¢」, stating the call and the chase only; 不评 gets no line. Telegram large and smart-money alerts: the alert cycle asks
+the verdict pass for the group (same book reader and budget as the verdict loop, read in parallel with the wallet-age
+wait, so at most 1.5 s more) and records the call for each fill once the alert rows exist; a failed or skipped read
+sends the alert without the line. Order roots: the line comes from the chain's call (`order:<root>`) and is added on
+the next edit of the root message; single-fill roots are never edited, so they stay without it. Discord large cards
+and personal-rule notices (and web push, which renders the same content) carry the line when the alert already has a
+call. Personal rules gain `verdictFollowOnly` (「只收可跟」 on /me): only large events whose call is 可跟 pass; events
+without a call yet don't, and the notification cycle's two-minute look-back picks them up once the call exists. Old
+code ignores the new rule field. The switch board and the daily gate reading gain a row 「跟单参考进推送」: ready when
+the 可跟 group has 30 settled markets and a mean return above 别追. With the switch off every message is byte for byte
+unchanged (all golden files pass untouched), and alert parameters and their digest are unchanged.
+
 ### 2026-12-17 — Follow check on alerts (跟单参考, Y21)
 
 Each large or smart-money buy alert, and each order root sent in push mode, gets one call within 10 minutes of the

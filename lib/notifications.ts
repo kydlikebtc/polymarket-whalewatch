@@ -1,3 +1,4 @@
+import type { Verdict } from "./followVerdictLabels";
 import { z } from "zod";
 import type { DB } from "./db";
 import type { DiscordEvent } from "./discordEvents";
@@ -32,7 +33,7 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
  * 个人规则看到的事件:频道那一套(DiscordEvent),加上研究读数。conditionIds 给一笔牵涉
  * 几个市场的事件(组合单的各条腿):规则填的市场 ID 碰到其中一个就算。
  */
-export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number; followable?: boolean };
+export type NotificationEvent = Omit<DiscordEvent, "kind"> & { kind: NotificationKind; conditionIds?: string[]; ruleId?: number; followable?: boolean; verdict?: Verdict };
 /**
  * 大额事件按什么匹配（拆单聚合 S22）：fill 按成交（每条大额账本行一条逐笔事件），order 按合单（和 Discord
  * 频道同一套：合单推送开着时是合单事件，关着时还是逐笔事件）。
@@ -71,6 +72,9 @@ export const WatchRuleInput = z.object({
   // 只推跟得上的钱包(下一轮脑暴 W7,lib/walletFollow.ts):只对大额事件生效,钱包的「跟得上」结论是跟得上才放行。
   // 老规则没有这一项,按不限读;回退到之前的代码,解析时这一项被丢掉,规则照常工作(变宽)。
   followableOnly: z.boolean().default(false),
+  // 只收「可跟」(Y21 T10,lib/followVerdict.ts):只对大额事件生效,这一笔(或这条链)的跟单结论是可跟才放行;结论还没下当不是。
+  // 老规则没有这一项,按不限读;回退到之前的代码,解析时这一项被丢掉,规则照常工作(变宽)。
+  verdictFollowOnly: z.boolean().default(false),
   // 浏览器推送(下一轮脑暴 W14,lib/webPush.ts):推到用户开过推送的每台浏览器。不放进 channels:回退到之前的代码时
   // 解析会把这一项丢掉,规则照常按 channels 工作(渠道的枚举里多一个值,旧代码读这条规则就会整条报错)。
   webPush: z.boolean().default(false),
@@ -160,6 +164,8 @@ export function matchWatchRule(rule: WatchRule, event: NotificationEvent) {
   if (event.kind === "large" && event.stream && event.stream !== rule.matchOn) return false;
   // 只推跟得上的钱包(W7):事件里的钱包有一个结论是跟得上才算;没标(没有规则要它、或者算不出来)当不是。
   if (rule.followableOnly && event.kind === "large" && event.followable !== true) return false;
+  // 只收可跟(T10):事件上标的结论是可跟才算;没标(没有规则要它、或者结论还没下)当不是。
+  if (rule.verdictFollowOnly && event.kind === "large" && event.verdict !== "follow") return false;
   if (rule.categories.length && (!event.category || !rule.categories.includes(event.category))) return false;
   if (rule.minUsd > 0 && (event.usd == null || event.usd < rule.minUsd)) return false;
   if (rule.minWallets > 0 && (event.walletCount == null || event.walletCount < rule.minWallets)) return false;

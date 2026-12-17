@@ -92,6 +92,8 @@ export function composeDiscordAlert(p: Payload, opts: {
   note?: string | null;
   /** 只对 large:标题那一段之后的现价段(有延迟的路由的合单卡片,S16)。 */
   price?: string | null;
+  /** 只对 large:「🧭 跟单参考」一行(Y21 T10),跟在现价段后面;开关关着、没有结论时不给。 */
+  verdictLine?: string | null;
 }, ctx: DiscordMessageContext): string {
   const outcome = text(p.outcome, 64);
   const amount = money(opts.usd);
@@ -101,7 +103,7 @@ export function composeDiscordAlert(p: Payload, opts: {
     const action = p.side === "SELL" ? "卖出" : p.side === "BUY" ? "买入" : "方向待确认";
     const icon = opts.smart ? "🏆" : (opts.usd ?? 0) >= 50000 ? "🐳" : "💰";
     const head = join([`${opts.smart ? "聪明钱 · " : ""}${action}${amount ? ` ${amount}` : ""}`, outcome ? `${outcome}${quote ? ` @ ${quote}` : ""}` : quote ? `成交价 ${quote}` : null]);
-    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, opts.price ?? "", phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
+    return finish([`${icon} **${head}**\n${title(p.title)}${opts.note ? `\n${opts.note}` : ""}`, opts.price ?? "", opts.verdictLine ?? "", phase, largeFacts(p.marketCtx), opts.wallets[0] ? `钱包 ${wallet(ctx, opts.wallets[0])}` : ""], ctx);
   }
 
   const count = opts.walletCount;
@@ -257,7 +259,7 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
     const note = [maker, sold].filter((s): s is string => s != null).join("\n") || null;
     return composeDiscordAlert(
       { side: v.side, outcome: v.outcome, price: v.first.price, title: v.title, marketCtx: x.ctx ?? undefined },
-      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note, price: priceBlock },
+      { kind: "large", smart, usd: v.usd, walletCount: 1, wallets: [v.wallet], gamePhase: x.ctx?.gamePhase ?? null, note, price: priceBlock, verdictLine: x.verdictLine ?? null },
       { ...ctx, emittedAt: v.first.ts },
     );
   }
@@ -274,7 +276,7 @@ export function composeDiscordOrder(v: OrderChainView, x: OrderMessageExtras, ct
   if (maker) lines.push(maker);
   if (sold) lines.push(sold);
   // 赛前赛中按首笔成交的时刻判（单笔时就是那一笔的成交时刻，和逐笔路径一样）。
-  return finish([lines.join("\n"), priceBlock ?? "", phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
+  return finish([lines.join("\n"), priceBlock ?? "", x.verdictLine ?? "", phaseLine(x.ctx?.gamePhase, v.first.ts), largeFacts(x.ctx), `钱包 ${wallet(ctx, v.wallet)}`], ctx);
 }
 
 // 合单和跟进回复第 1 行的图标：聪明钱 🏆，全小单 🧩，按金额 🐳 或 💰（同大额提醒的分界）。

@@ -2,6 +2,11 @@ import type { DB } from "./db";
 import { listDiscordRoutes } from "./discordConfig";
 import { freshLongshotReport } from "./freshLongshots";
 import { getHedgeTagPush, sampleHedgeTags } from "./hedgeLegs";
+import {
+  getVerdictPush,
+  readVerdictRecord,
+  verdictPushGate,
+} from "./followVerdict";
 import { loadHoldingsValidationReport } from "./holdingsValidation";
 import { loadMarkoutReport } from "./markoutCrosscheck";
 import { mmLeadReport } from "./mmInventory";
@@ -319,6 +324,28 @@ function readAccum(ctx: GateCtx, state: GateState): GateResult {
   return { verdict: "wait", state, text: `还在运气范围内：${facts}`, reading };
 }
 
+function readVerdictPushGate(ctx: GateCtx): GateResult {
+  const state: GateState = getVerdictPush(ctx.db) ? "on" : "off";
+  const rec = readVerdictRecord(ctx.db, ctx.nowSec);
+  const g = verdictPushGate(rec);
+  const follow = rec.groups.find((x) => x.verdict === "follow");
+  const avoid = rec.groups.find((x) => x.verdict === "avoid");
+  return {
+    verdict: g.verdict,
+    state,
+    text: g.text,
+    reading: {
+      thresholds: rec.thresholds
+        ? { lower: rec.thresholds.lower, upper: rec.thresholds.upper }
+        : null,
+      followMarkets: follow?.markets ?? 0,
+      followRet: follow?.ret.ret ?? null,
+      avoidMarkets: avoid?.markets ?? 0,
+      avoidRet: avoid?.ret.ret ?? null,
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 要人看的几项
 
@@ -589,6 +616,17 @@ export const GATES: readonly GateSpec[] = [
     manual: false,
     read: (ctx) =>
       readAccum(ctx, getOrderEngineConfig(ctx.db).buildAccum ? "on" : "off"),
+  },
+  {
+    id: "verdict_push",
+    kind: "switch",
+    label: "跟单参考进推送",
+    changes:
+      "Telegram、Discord 大额推送和个人规则通知加「🧭 跟单参考」一行，规则可只收可跟",
+    basis: "结论战绩：可跟组满 30 个已结算市场，平均回报高于别追组",
+    where: ORDER_ENGINE_WHERE,
+    manual: false,
+    read: readVerdictPushGate,
   },
   {
     id: "hedge_tag",
