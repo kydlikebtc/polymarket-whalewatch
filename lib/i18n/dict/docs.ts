@@ -1310,4 +1310,16 @@ export const DICT_DOCS: Record<string, string> = {
     "Each day is frozen once at a fixed time the next day and never changed; a day with no value is missing, not zero.",
   "结算清零额只数得到前 100 名持有人，是下限。数据按 CC BY 4.0 公开，引用请署名并附链接。":
     "Settlement wipe-out cost counts only the top 100 holders, so it is a lower bound. The data is public under CC BY 4.0: credit it with a link when you cite it.",
+  // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
+  "大事件结算以后定稿的一页：谁赚了、谁亏了、聪明钱站对了没有、本站当时报过什么。":
+    "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",
+  "成交额合计不少于 $500 万的事件，最后一个市场结算满 24 小时后自动生成一页，之后不再改。":
+    "An event with at least $5M in total volume gets a page 24 hours after its last market settles; it never changes after that.",
+  "一页五块：赚得和亏得最多的钱包、聪明钱站对了没有、谁在消息出来前进场、本站当时的提醒和信号、价格走势和关键时点。":
+    "Five parts: the biggest winners and losers, whether smart money was right, who got in before the news, this site's alerts and signals at the time, and the price with key moments.",
+  "打开 /recap 看所有定稿过的事件，点一个进去。": "Open /recap for every frozen event and click one.",
+  "想分享就直接发这一页的地址，聊天软件和 X 上会带出复盘图。":
+    "To share, just send the page's address; chat apps and X show the recap image.",
+  "赚得和亏得最多的名单都是下限：只来自大赢家榜和每个市场前 10 名的清零记录。钱包只显示地址和公开昵称。":
+    "The winner and loser lists are lower bounds, drawn only from the big-winner boards and each market's top 10 wiped-out holders. Wallets show only their address and public name.",
 };

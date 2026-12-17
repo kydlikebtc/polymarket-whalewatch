@@ -550,6 +550,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     why: "指数页、嵌入卡和数据接口给的是全部历史，定稿后不改；一个指数一天几行",
   },
   {
+    table: "event_recaps",
+    what: "大事件的复盘页（Y28）：最后一个市场结算满 24 小时后定稿一次的全部内容",
+    why: "/recap/<事件> 是永久链接，定稿后不改；一周几行",
+  },
+  {
     table: "switch_log",
     what: "开关改动记录：哪个开关、从什么改成什么、什么时候、谁改的（Y2）",
     why: "开关总表的「上次改动」和事后对账要读；只在有人翻开关时才多一行",

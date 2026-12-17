@@ -28,6 +28,7 @@ export const DEFAULT_X_TEMPLATES: XTemplates = {
   scorecard: null,
   pulse: null,
   divergence: null,
+  recap: null,
 };
 
 /**
@@ -161,6 +162,15 @@ const SAMPLE_VARS: Record<XPostKind, Record<string, string>> = {
     whaleUsd: "$473K",
     kicker: "One side is wrong.",
     tags: "#Polymarket #Sports",
+  },
+  recap: {
+    settled: "Dec 15",
+    volume: "$48.2M",
+    winner: "+$1.4M",
+    loser: "−$820K",
+    smart: "Smart money had 72% on the winning side.",
+    early: "9 whale buys on the winner came in 24h+ before it settled.",
+    tags: "#Polymarket #Politics",
   },
 };
 

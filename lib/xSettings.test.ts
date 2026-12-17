@@ -66,6 +66,7 @@ describe("getXKindSwitches", () => {
       scorecard: false,
       pulse: false,
       divergence: false,
+      recap: false,
       weeklyMoves: false,
     });
   });
@@ -90,12 +91,15 @@ describe("getXKindSwitches", () => {
       scorecard: false,
       pulse: false,
       divergence: false,
+      recap: false,
       weeklyMoves: false,
     });
   });
 
   it("周报第二张图默认关;后台写入口的开关校验按清单生成,不剥掉任何一个开关", () => {
     expect(DEFAULT_X_KINDS.weeklyMoves).toBe(false);
+    // 事件复盘帖(Y28)同一条纪律:新能力默认关。
+    expect(DEFAULT_X_KINDS.recap).toBe(false);
     const all = Object.fromEntries(Object.keys(DEFAULT_X_KINDS).map((k) => [k, true]));
     expect(XKindsPatch.parse(all)).toEqual(all);
     expect(XKindsPatch.parse({ weeklyMoves: true, bogus: true })).toEqual({ weeklyMoves: true });

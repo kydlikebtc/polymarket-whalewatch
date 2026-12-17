@@ -89,6 +89,7 @@ const Body = z.discriminatedUnion("action", [
       scorecard: z.string().max(2000).nullable().optional(),
       pulse: z.string().max(2000).nullable().optional(),
       divergence: z.string().max(2000).nullable().optional(),
+      recap: z.string().max(2000).nullable().optional(),
     }),
   }),
 ]);

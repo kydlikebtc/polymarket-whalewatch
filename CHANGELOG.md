@@ -38,6 +38,19 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Event recaps (事件复盘, Y28)
+
+New `/recap` and `/recap/<event>`: once every market of an event with at least $5M of volume (summed over the
+settlement wipe-out record, so a lower bound) has settled, the engine freezes a recap 24 hours after the last one
+(`lib/eventRecap.ts`, checked every 10 minutes, at most 5 a round, events settled in the last 30 days; new table
+`event_recaps`, kept forever, never rewritten). A page holds how each market settled, the 10 biggest winners and
+losers (lower bounds), pool wallets' share of entry cost on the winning side, alerts that bought the winner 24 h+
+before settlement with wallet age, the alerts and public strategy signals sent at the time with that day's
+attestation digest, and the winning side's daily price with key moments. Share image `/api/og/recap?slug=` (no
+emoji, so it renders without fetching a font). New X kind `recap` (off by default, no link, at most 2 a day, only
+recaps frozen in the last 3 days). Registered in nav (信号与战绩 → 事件复盘), guide, docs, sitemap, page metadata and
+the Discord menu; bilingual from day one. The line chart takes an optional `maxValue` so prices stop at 100¢.
+
 ### 2026-12-17 — Daily index pages, API, CSV and embed (每日指数, Y27)
 
 `/indices` lists the public indices, one card each with the latest day, the change from the day before and a

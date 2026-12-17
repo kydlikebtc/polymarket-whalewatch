@@ -127,6 +127,11 @@ const KINDS: { kind: string; label: string; hint: string; noTemplate?: true }[] 
     label: "⚔️ 小单vs鲸鱼分歧",
     hint: "昨日「小单与鲸鱼对立」的市场,每天至多 1 条,无分歧的日子静默;发帖时刻与日榜共用",
   },
+  {
+    kind: "recap",
+    label: "🧾 事件复盘",
+    hint: "大事件的复盘页定稿后发一帖(复盘图,不带链接),每天至多 2 条",
+  },
 ];
 
 // 每张卡片下渲染的参数输入。suffix 是输入框后的单位字;width 给长数字留位。
@@ -154,6 +159,7 @@ const PARAM_FIELDS: Record<
   // 分歧卡 hint 里已写明共用。
   pulse: [{ key: "pulseUtcHour", label: "每日", suffix: "点(UTC)后发" }],
   divergence: [],
+  recap: [],
 };
 
 // 客户端预检的字段名(拦「不是数」;规则校验由服务端 zod 说了算)。

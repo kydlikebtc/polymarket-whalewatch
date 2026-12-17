@@ -29,6 +29,8 @@ export interface LevelLayout {
   padT: number;
   /** 底下写日子那一行的高度。 */
   axisH: number;
+  /** 上沿留白不超过这个读数（价格不画到 $1 以上）；线本身超过它时不管。 */
+  maxValue?: number;
 }
 
 export interface LevelBar {
@@ -99,7 +101,10 @@ export function levelGeometry(
   const padV = (hi - lo) * 0.08;
   // 读数都不为负时下沿不低于 0（未平仓量、价格）；会为负的线（指数的鲸鱼净流入）照常往下留白。
   lo = lo >= 0 ? Math.max(0, lo - padV) : lo - padV;
-  hi += padV;
+  hi =
+    L.maxValue != null && hi <= L.maxValue
+      ? Math.min(L.maxValue, hi + padV)
+      : hi + padV;
   const y = (v: number) => lineBottom - ((v - lo) / (hi - lo)) * L.lineH;
 
   const paths: string[] = [];

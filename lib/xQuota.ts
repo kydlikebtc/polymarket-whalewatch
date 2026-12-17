@@ -30,6 +30,8 @@ export const DAILY_CAP: Record<string, number> = {
   // 战报量天然受"发过多少信号"约束,但开关刚打开时会有历史积压,
   // 加个日 cap 防止一次性刷屏。
   settled: 5,
+  // 事件复盘(Y28):一周三到十页,开关刚打开时可能有积压,一天至多 2 条。
+  recap: 2,
 };
 
 export function costOf(hasLink: boolean): number {
