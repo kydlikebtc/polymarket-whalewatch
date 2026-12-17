@@ -494,3 +494,174 @@ describe("RecorderSession", () => {
     s.stop();
   });
 });
+
+describe("RecorderSession · 盘口编号 epoch + seq(Y3)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    FakeWs.all = [];
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const pc = (asset: string, epoch: string | null, seq: number | null, bestBid = "0.11", price = "0.11") =>
+    JSON.stringify({
+      event_type: "price_change",
+      market: "0xm",
+      timestamp: "1000600",
+      price_changes: [
+        {
+          asset_id: asset,
+          price,
+          size: "3",
+          side: "BUY",
+          best_bid: bestBid,
+          best_ask: "0.13",
+          ...(epoch != null ? { epoch } : {}),
+          ...(seq != null ? { seq } : {}),
+        },
+      ],
+    });
+  const book = (asset: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      event_type: "book",
+      asset_id: asset,
+      market: "0xm",
+      timestamp: "1000500",
+      bids: [{ price: "0.10", size: "10" }],
+      asks: [{ price: "0.13", size: "2" }],
+      ...extra,
+    });
+  const make = () => {
+    const books: { id: string; book: AssetBook }[] = [];
+    const s = new RecorderSession({
+      assets: ["A", "B"],
+      onBook: (id, b) => books.push({ id, book: b }),
+      factory: (url) => new FakeWs(url),
+      backoffMs: [100, 200],
+    });
+    s.start();
+    const ws = FakeWs.all[0];
+    ws.open();
+    return { s, ws, books };
+  };
+  const resubs = (ws: FakeWs) => ws.sent.filter((m) => m.includes('"operation"')).map((m) => JSON.parse(m) as { assets_ids: string[]; operation: string });
+
+  it("正常:首份 book 不带编号,之后同代逐条 +1 全部应用;不重订阅,计数全 0", () => {
+    const { s, ws, books } = make();
+    ws.emit(book("A"));
+    ws.emit(pc("A", "e1", 41));
+    ws.emit(pc("A", "e1", 42, "0.12", "0.12"));
+    ws.emit(pc("A", "e1", 43));
+    ws.emit(book("A", { epoch: "e1", seq: 43 })); // 实时 book:包含到 43
+    ws.emit(pc("A", "e1", 44));
+    expect(books.map((b) => b.id)).toEqual(["A", "A", "A", "A", "A", "A"]);
+    expect(resubs(ws)).toEqual([]);
+    expect(s.status().seq).toMatchObject({ gaps: 0, stale: 0 });
+    expect(s.status().resyncs).toBe(0);
+  });
+
+  it("跳号:41 之后来 43 → 计一次漏更新、丢本地盘口、先退订再订阅;等全量期间的变化忽略;新 book 到了再从它接着跟", () => {
+    const { s, ws, books } = make();
+    ws.emit(pc("A", "e1", 41));
+    expect(s.books.has("A")).toBe(true);
+    vi.setSystemTime(1_000_100);
+    ws.emit(pc("A", "e1", 43));
+    expect(s.books.has("A")).toBe(false);
+    expect(resubs(ws)).toEqual([
+      { assets_ids: ["A"], operation: "unsubscribe" },
+      { assets_ids: ["A"], operation: "subscribe" },
+    ]);
+    const n = books.length;
+    ws.emit(pc("A", "e1", 44)); // 等全量中:忽略
+    ws.emit(pc("B", "e1", 7)); // 别的资产照常
+    expect(books.slice(n).map((b) => b.id)).toEqual(["B"]);
+    vi.setSystemTime(1_000_350);
+    ws.emit(book("A")); // 重订阅回来的全量(不带编号)
+    ws.emit(pc("A", "e1", 50)); // 从这里重新起算
+    ws.emit(pc("A", "e1", 51));
+    expect(books.slice(n).map((b) => b.id)).toEqual(["B", "A", "A", "A"]);
+    expect(s.status().seq).toMatchObject({ gaps: 1, gapSkip: 1, gapEpoch: 0, gapMissing: 0, resyncMs: 250, lastGapMs: 1_000_100 });
+    expect(s.status().resyncs).toBe(1);
+    expect(vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).filter((m) => m.includes("seq gap"))).toHaveLength(1);
+  });
+
+  it("换代:epoch 变了而没先收到全量 → 漏更新(epoch 类);不带编号的变化在跟过编号之后同样算漏(missing 类)", () => {
+    const { s, ws } = make();
+    ws.emit(pc("A", "e1", 41));
+    ws.emit(pc("A", "e2", 1));
+    ws.emit(book("A"));
+    ws.emit(pc("B", "e1", 5));
+    ws.emit(pc("B", null, null));
+    expect(s.status().seq).toMatchObject({ gaps: 2, gapEpoch: 1, gapMissing: 1, gapSkip: 0 });
+    expect(resubs(ws).map((r) => `${r.operation}:${r.assets_ids.join(",")}`)).toEqual([
+      "unsubscribe:A",
+      "subscribe:A",
+      "unsubscribe:B",
+      "subscribe:B",
+    ]);
+  });
+
+  it("过期:同代编号 ≤ 已应用的变化丢掉不应用;落后的实时 book 同样丢掉", () => {
+    const { s, ws, books } = make();
+    ws.emit(pc("A", "e1", 41));
+    ws.emit(pc("A", "e1", 41));
+    ws.emit(pc("A", "e1", 40));
+    ws.emit(book("A", { epoch: "e1", seq: 39 }));
+    expect(books).toHaveLength(1);
+    expect(s.status().seq).toMatchObject({ gaps: 0, stale: 3 });
+  });
+
+  it("预筛跳过的帧(买一 > 0.30)不解析也跟编号:跳过帧里的跳号同样触发重订阅", () => {
+    const { s, ws, books } = make();
+    ws.emit(pc("A", "e1", 41, "0.5", "0.5"));
+    ws.emit(pc("A", "e1", 42, "0.5", "0.5"));
+    ws.emit(pc("A", "e1", 45, "0.5", "0.5"));
+    expect(books).toHaveLength(0);
+    expect(s.status().skipped).toBe(3);
+    expect(s.status().seq).toMatchObject({ gaps: 1, gapSkip: 1 });
+    expect(resubs(ws)).toHaveLength(2);
+  });
+
+  it("等全量超过 RESYNC_RETRY_MS 还没到:ping 节拍重发一次;断线重连整体重来,之前的编号作废", () => {
+    const { s, ws } = make();
+    ws.emit(pc("A", "e1", 41));
+    ws.emit(pc("A", "e1", 43));
+    expect(resubs(ws)).toHaveLength(2);
+    // 期间保持有消息,免得判死
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(1000);
+      ws.emit(pc("B", "e1", 10 + i));
+    }
+    vi.advanceTimersByTime(4000);
+    ws.emit(pc("B", "e1", 16));
+    vi.advanceTimersByTime(1000);
+    expect(resubs(ws)).toHaveLength(4);
+    expect(s.status().resyncs).toBe(2);
+    ws.close({ code: 1006 });
+    vi.advanceTimersByTime(100);
+    const ws2 = FakeWs.all[1];
+    ws2.open();
+    ws2.emit(pc("A", "e9", 1)); // 新连接:不算换代
+    expect(s.status().seq.gaps).toBe(1);
+    expect(resubs(ws2)).toEqual([]);
+  });
+});
+
+describe("scanChangeSeqs", () => {
+  it("逐项取 asset_id / epoch / seq,键序不定;没有编号的项给 null", async () => {
+    const { scanChangeSeqs } = await import("./bookState");
+    const s =
+      '{"market":"0xm","price_changes":[{"seq":7,"asset_id":"A","price":"0.5","epoch":"u-1"},{"asset_id":"B","price":"0.5","epoch":"u-1","seq":8},{"asset_id":"C","price":"0.4"}],"event_type":"price_change"}';
+    expect(scanChangeSeqs(s)).toEqual([
+      { asset: "A", epoch: "u-1", seq: 7 },
+      { asset: "B", epoch: "u-1", seq: 8 },
+      { asset: "C", epoch: null, seq: null },
+    ]);
+    expect(scanChangeSeqs('{"event_type":"book"}')).toEqual([]);
+  });
+});

@@ -43,6 +43,7 @@ class FakeSession implements SessionLike {
   skipped = 0;
   reconnects = 0;
   lastClose: SessionStatus["lastClose"] = null;
+  seq: SessionStatus["seq"] = { gaps: 0, gapSkip: 0, gapEpoch: 0, gapMissing: 0, stale: 0, resyncMs: 0, lastGapMs: null };
   /** 非 null 时 downtimeMsWithin 直接返回它(void 阈值用例)。 */
   downtimeOverrideMs: number | null = null;
   constructor(readonly opts: SessionOpts, private readonly nowMs: () => number) {
@@ -52,7 +53,7 @@ class FakeSession implements SessionLike {
   start() { this.startedAtMs = this.nowMs(); }
   stop() { this.stopped = true; }
   status(): SessionStatus {
-    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: this.reconnects, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: this.lastClose };
+    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: this.reconnects, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: this.lastClose, seq: { ...this.seq }, resyncs: this.seq.gaps };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
     if (this.downtimeOverrideMs != null) return this.downtimeOverrideMs;
@@ -940,14 +941,16 @@ describe("createUpdownRunner", () => {
     await tick(T0 - 20);
     const sess = sessionOf("btc-5m-1800000000-up");
     Object.assign(sess, { msgs: 900, errors: 3, skipped: 12_345, reconnects: 2, lastClose: { code: 1013, reason: "slow consumer" }, downtimeOverrideMs: 1500 });
+    Object.assign(sess.seq, { gaps: 2, gapSkip: 2, stale: 7, resyncMs: 640 });
     const row = () =>
       db
-        .prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error, last_close FROM updown_sessions WHERE condition_id = ?")
+        .prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error, last_close, seq_gaps, seq_stale, resync_ms FROM updown_sessions WHERE condition_id = ?")
         .get("btc-5m-1800000000");
     // 开着的行:计数要到关连接才落库,此刻是建表默认值
     expect(row()).toEqual({
       condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: null, assets: 2,
       msgs: 0, reconnects: 0, downtime_ms: 0, errors: 0, skipped: 0, error: null, last_close: null,
+      seq_gaps: 0, seq_stale: 0, resync_ms: 0,
     });
     await tick(T0 + 315); // 窗口结束、刚到收尾宽限:评估覆盖率(1.5 秒 < 2,有效)后同拍关连接
     expect(sess.stopped).toBe(true);
@@ -955,9 +958,10 @@ describe("createUpdownRunner", () => {
     expect(row()).toEqual({
       condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: T0 + 315, assets: 2,
       msgs: 900, reconnects: 2, downtime_ms: 1500, errors: 3, skipped: 12_345, error: null, last_close: "1013 slow consumer",
+      seq_gaps: 2, seq_stale: 7, resync_ms: 640,
     });
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-      "[updown] session close btc-updown-5m-1800000000 msgs=900 reconnects=2 downtime=1500ms errors=3 skipped=12345 lastClose=1013 slow consumer",
+      "[updown] session close btc-updown-5m-1800000000 msgs=900 reconnects=2 downtime=1500ms errors=3 skipped=12345 seqGaps=2 seqStale=7 lastClose=1013 slow consumer",
     );
     // 同窗口的 15m 市场还没结束:它的连接与会话行都还开着;整段没断过线的连接 lastClose 记为 -
     expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
@@ -967,7 +971,7 @@ describe("createUpdownRunner", () => {
       closed_at: T0 + 915, last_close: null,
     });
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-      "[updown] session close btc-updown-15m-1800000000 msgs=0 reconnects=0 downtime=0ms errors=0 skipped=0 lastClose=-",
+      "[updown] session close btc-updown-15m-1800000000 msgs=0 reconnects=0 downtime=0ms errors=0 skipped=0 seqGaps=0 seqStale=0 lastClose=-",
     );
     db.close();
   });

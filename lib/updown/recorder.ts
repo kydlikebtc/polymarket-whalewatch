@@ -1,10 +1,13 @@
 import {
   EMPTY_BOOK,
+  SeqTracker,
   applyLastTrade,
   applyPriceChange,
   fromSnapshot,
+  scanChangeSeqs,
   type AssetBook,
   type PriceChange,
+  type SeqStats,
 } from "./bookState";
 
 // Polymarket 市场 WebSocket(2026-10-13 实测):订阅 {assets_ids, type:"market"},
@@ -43,6 +46,9 @@ export const DEFAULT_BACKOFF_MS: readonly number[] = Object.freeze([0, 500, 1000
  */
 export const RESET_BACKOFF_AFTER_MS = 5000;
 
+/** 漏更新后发了重订阅、这么久还没等到新的 book:再发一次(每个 ping 节拍检查)。 */
+export const RESYNC_RETRY_MS = 5000;
+
 export interface SessionOpts {
   assets: string[];
   onBook: (assetId: string, book: AssetBook, tsMs: number) => void;
@@ -66,6 +72,10 @@ export interface SessionStatus {
   startedAtMs: number | null;
   /** 最近一次连接关闭的 code / reason(判死为 {code:null, reason:"silent"});服务端 1013「slow consumer」要靠它诊断。 */
   lastClose: { code: number | null; reason: string } | null;
+  /** 盘口编号(epoch + seq)的漏更新与过期计数,见 SeqTracker。 */
+  seq: SeqStats;
+  /** 漏更新后发出的重订阅次数(含超时重发)。 */
+  resyncs: number;
 }
 
 const defaultFactory: WsFactory = (url) => new WebSocket(url) as unknown as WsLike;
@@ -82,6 +92,8 @@ export class RecorderSession {
   private reconnects = 0;
   private errors = 0;
   private lastMsgMs: number | null = null;
+  private resyncs = 0;
+  private readonly seq = new SeqTracker();
   /** 本条连接最近一次收到任何帧的时刻(open 时初始化):判死只看它,首帧之前同样可判死。 */
   private lastRxMs: number | null = null;
   private startedAtMs: number | null = null;
@@ -158,6 +170,8 @@ export class RecorderSession {
       lastMsgMs: this.lastMsgMs,
       startedAtMs: this.startedAtMs,
       lastClose: this.lastClose ? { ...this.lastClose } : null,
+      seq: this.seq.stats(),
+      resyncs: this.resyncs,
     };
   }
 
@@ -198,6 +212,8 @@ export class RecorderSession {
       this.openedAtMs = now;
       this.lastRxMs = now;
       this.markUp(now);
+      // 新连接重新订阅全部资产:之前的编号与等全量都作废。
+      this.seq.reset(now);
       console.log(`[updown] ws open${this.tag} assets=${this.o.assets.length} down=${down}ms reconnects=${this.reconnects}`);
       ws.send(JSON.stringify({ assets_ids: this.o.assets, type: "market" }));
       this.startPing();
@@ -282,6 +298,8 @@ export class RecorderSession {
       } catch {
         this.errors++;
       }
+      const stuck = this.seq.waitingSince(now, RESYNC_RETRY_MS);
+      if (stuck.length > 0) this.resubscribe(stuck, now);
     }, this.o.pingIntervalMs);
   }
 
@@ -322,6 +340,34 @@ export class RecorderSession {
     console.warn(`${line}${tail}`);
   }
 
+  /**
+   * 重建几个资产的盘口:先退订再订阅,上游对 subscribe 总会回一份新的 book(文档 market-channel)。
+   * 发送失败只计错误:等全量的状态不变,下一个 ping 节拍超时重发;断线重连也会整体重来。
+   */
+  private resubscribe(assets: string[], now: number): void {
+    const ws = this.ws;
+    if (!ws || assets.length === 0) return;
+    for (const a of assets) this.seq.touch(a, now);
+    this.resyncs++;
+    try {
+      ws.send(JSON.stringify({ assets_ids: assets, operation: "unsubscribe" }));
+      ws.send(JSON.stringify({ assets_ids: assets, operation: "subscribe" }));
+    } catch {
+      this.errors++;
+    }
+  }
+
+  /** 发现漏更新:丢掉本地盘口(不通知 onBook,模拟器停在最后一份可信盘口上),发重订阅,日志节流。 */
+  private onGap(asset: string, now: number): void {
+    this.books.delete(asset);
+    this.resubscribe([asset], now);
+    const st = this.seq.stats();
+    this.warnThrottled(
+      "seqgap",
+      `[updown] ws seq gap${this.tag} asset=${asset.slice(0, 10)}… gaps=${st.gaps} (skip ${st.gapSkip} / epoch ${st.gapEpoch} / missing ${st.gapMissing}), resubscribing`,
+    );
+  }
+
   private handle(data: unknown): void {
     this.msgs++;
     const now = this.o.nowMs();
@@ -335,6 +381,10 @@ export class RecorderSession {
     if (s === "PONG") return;
     if (s.includes('"event_type":"price_change"') && !PRICE_CHANGE_PARSE_RE.test(s)) {
       this.skipped++;
+      // 不解析也要跟编号:跳过的变化同样算进连续性,漏了照样重建。
+      for (const c of scanChangeSeqs(s)) {
+        if (this.seq.change(c.asset, c.epoch, c.seq, now) === "gap") this.onGap(c.asset, now);
+      }
       return;
     }
     let parsed: unknown;
@@ -365,6 +415,7 @@ export class RecorderSession {
       case "book": {
         const id = String(m.asset_id ?? "");
         if (!id) return;
+        if (this.seq.snapshot(id, m.epoch, m.seq, now) === "stale") return;
         const book = fromSnapshot(
           m as { bids?: unknown; asks?: unknown; timestamp?: unknown },
           this.books.get(id) ?? EMPTY_BOOK,
@@ -380,6 +431,9 @@ export class RecorderSession {
           const c = ch as Record<string, unknown>;
           const id = String(c.asset_id ?? "");
           if (!id) continue;
+          const v = this.seq.change(id, c.epoch, c.seq, now);
+          if (v === "gap") this.onGap(id, now);
+          if (v !== "apply") continue;
           const book = applyPriceChange(this.books.get(id) ?? EMPTY_BOOK, c as unknown as PriceChange, tsMs);
           this.books.set(id, book);
           this.o.onBook(id, book, tsMs);

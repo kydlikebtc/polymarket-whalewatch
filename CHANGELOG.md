@@ -38,6 +38,21 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Upstream changes: book sequence numbers, 100 ms control, position metadata (Y3)
+
+Three upstream changes, each checked first by a PR-only canary run (`CANARY_Y3_PASS`) because the container cannot reach
+the hosts. Market WebSocket messages now carry `epoch` + `seq` on every `price_changes` entry and on live `book`
+messages (the runner saw 25,772 consecutive +1 steps per asset, no gaps, live book seq equal to the last change, the
+subscribe-time book without numbers); `hash` becomes an empty string on 12-29. The up/down recorder follows the numbers
+per asset, prefiltered frames included: a skipped number, a new epoch, or a change without a number after numbered ones
+counts as a missed update, drops that asset's local book and sends unsubscribe + subscribe, ignoring changes until the
+fresh book arrives (retried after 5 s); stale numbers are dropped. Counts are saved per connection
+(`updown_sessions.seq_gaps / seq_stale / resync_ms`) and shown on /manage 涨跌模拟. The up/down simulator also runs a
+control variant `stop10_keep_d100` at the 100 ms crypto taker delay that starts 12-18; it is not primary, so public
+readings and the 250 ms setting are unchanged. `/v2/positions` rows carry `metadata.module` since 12-15; it is read
+only, compared with the existing combo inference, and the mismatch share is shown on /manage 健康度
+(`position_meta_day`, 90 days).
+
 ### 2026-12-17 — Switch board (开关总表)
 
 The first sub-tab of 阈值重推 on /manage (and its default) lists every default-off switch and pending decision from the

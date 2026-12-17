@@ -10,6 +10,7 @@ import { sourceOf } from "./strategyFeed";
 import { countStraySettlements, strategyRecord30d } from "./strategySignals";
 import { getTelegramHealth, type TelegramHealth } from "./telegramHealth";
 import { readActiveAlarms, type ActiveAlarm } from "./upstreamAlarm";
+import { readPositionMeta, type PositionMetaSummary } from "./positionMeta";
 import { readUpstreamStats, type UpstreamStats } from "./upstreamMeter";
 
 // /manage 运营页的数据层(admin 视角,与 /record 的公开口径刻意分开):
@@ -398,6 +399,8 @@ export interface AdminSignalOverview {
      * 请求大半答 4xx)。空 = 没有出事的,或者告警循环还没跑过。
      */
     upstreamAlarms: ActiveAlarm[];
+    /** 持仓行 metadata 和组合单推断的比对,近 7 天(Y3,lib/positionMeta.ts)。 */
+    positionMeta: PositionMetaSummary;
     /**
      * 技能池快照(第五批,lib/skillPool.ts):技能共识靠它计票。null = 从未计算;
      * stale = 超过 48h,此时技能共识 fail-closed 不开仓 —— 运营者要能一眼看见。
@@ -636,6 +639,7 @@ export function buildAdminSignalOverview(
       settlementReconcile,
       upstream: readUpstreamStats(db, { nowSec }),
       upstreamAlarms: readActiveAlarms(db, nowSec),
+      positionMeta: readPositionMeta(db, 7, nowSec * 1000),
       skillPool: (() => {
         const m = readSkillPoolMeta(db);
         return m

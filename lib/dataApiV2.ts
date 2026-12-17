@@ -28,6 +28,8 @@
 //     rows back, so the pure analysis code and its tests did not move.
 // The trade feed (/v2/trades) has its own client in lib/polymarket.ts.
 
+import { notePositionRow } from "./positionMeta";
+
 export const DATA_API_V2 = "https://data-api.polymarket.com/v2";
 
 type QueryValue = string | number | boolean | null | undefined;
@@ -135,6 +137,9 @@ const POSITION_RENAMES: Record<string, string> = {
 };
 
 export function positionRowToV1(row: unknown): Record<string, unknown> | null {
+  // Y3: metadata.module vs the inferred combo check, counted read-only
+  // (lib/positionMeta.ts). `metadata` itself passes through unrenamed.
+  notePositionRow(row);
   return renameKeys(row, POSITION_RENAMES);
 }
 

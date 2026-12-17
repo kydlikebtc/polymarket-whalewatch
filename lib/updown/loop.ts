@@ -358,11 +358,14 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
       skipped: st.skipped,
       error: null,
       lastClose,
+      seqGaps: st.seq?.gaps ?? 0,
+      seqStale: st.seq?.stale ?? 0,
+      resyncMs: st.seq?.resyncMs ?? 0,
     });
     sessions.delete(cid);
     closedDelta += Math.max(0, st.msgs - e.prevMsgs);
     console.log(
-      `[updown] session close ${e.slug} msgs=${st.msgs} reconnects=${st.reconnects} downtime=${Math.round(downtimeMs)}ms errors=${st.errors} skipped=${st.skipped} lastClose=${lastClose ?? "-"}`,
+      `[updown] session close ${e.slug} msgs=${st.msgs} reconnects=${st.reconnects} downtime=${Math.round(downtimeMs)}ms errors=${st.errors} skipped=${st.skipped} seqGaps=${st.seq?.gaps ?? 0} seqStale=${st.seq?.stale ?? 0} lastClose=${lastClose ?? "-"}`,
     );
   }
 

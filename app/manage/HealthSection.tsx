@@ -470,6 +470,63 @@ export default function HealthSection({
               {`共登记 ${UPSTREAM_ROUTES.length} 条，金丝雀每天核对`}
             </div>
           </StatCard>
+          {/* 持仓行 metadata(Y3,lib/positionMeta.ts):上游 12-15 起每行带 module,本站认组合单仍靠推断。
+              只读不用,两种判断不一致的比例在这里看;稳定后另起任务切换。旧版接口没有这一块。 */}
+          {ops.positionMeta && (
+            <StatCard label="持仓元数据比对 · 近 7 天">
+              {ops.positionMeta.withModule === 0 ? (
+                <>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--ww-text-faint)" }}
+                  >
+                    —
+                  </div>
+                  <div className="kpi-sub">
+                    {ops.positionMeta.rows > 0
+                      ? `读了 ${ops.positionMeta.rows.toLocaleString("en-US")} 行持仓，都没带 module`
+                      : "还没有落盘的读数"}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div
+                    className="kpi-value"
+                    style={
+                      ops.positionMeta.mismatch > 0
+                        ? { color: "var(--ww-warn)" }
+                        : undefined
+                    }
+                  >
+                    {`${((ops.positionMeta.mismatchRate ?? 0) * 100).toFixed(2)}%`}
+                    <span className="muted" style={{ fontSize: "0.72em" }}>
+                      {" 不一致"}
+                    </span>
+                  </div>
+                  <div className="kpi-sub">
+                    {`带 module ${ops.positionMeta.withModule.toLocaleString("en-US")} / ${ops.positionMeta.rows.toLocaleString("en-US")} 行 · 不一致 ${ops.positionMeta.mismatch} · 组合单 metadata ${ops.positionMeta.comboByMeta} / 推断 ${ops.positionMeta.comboInferred}`}
+                  </div>
+                  <div className="kpi-sub" style={{ overflowWrap: "anywhere" }}>
+                    {Object.entries(ops.positionMeta.modules)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([k, n]) => `${k} ${n.toLocaleString("en-US")}`)
+                      .join(" · ")}
+                    {ops.positionMeta.withInstrument > 0 &&
+                      ` · 带 instrument ${ops.positionMeta.withInstrument}`}
+                  </div>
+                  {ops.positionMeta.samples.slice(0, 2).map((x) => (
+                    <div
+                      key={`${x.conditionId}-${x.module}`}
+                      className="kpi-sub"
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      {`例：${x.conditionId.slice(0, 10)}… module ${x.module}，outcome_index ${String(x.outcomeIndex)}`}
+                    </div>
+                  ))}
+                </>
+              )}
+            </StatCard>
+          )}
           {/* 合单引擎的抓取延迟(拆单聚合 S10):收单只在间隔之外等 15 秒,超过它的
               成交多了就该加大宽限。「—」= 近 24 小时没有成交进合单,不是 0 秒。 */}
           <StatCard label="合单 · 抓取延迟(近 24 小时)">

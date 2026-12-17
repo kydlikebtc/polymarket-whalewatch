@@ -163,6 +163,7 @@ import {
 import { maybeUpstreamAlarm } from "../lib/upstreamAlarm";
 import { maybeRunSignalHealth } from "../lib/signalHealth";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
+import { maybeFlushPositionMeta } from "../lib/positionMeta";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -706,6 +707,8 @@ export function startAlertEngine(): void {
       // 单开循环:计量的对象就是这条循环打出去的绝大多数请求,它活着计量才
       // 有意义;它死了 /api/health 早就红了。
       maybeFlushUpstreamMeter(db);
+      // 持仓行 metadata 比对(Y3)同样搭这条循环落盘(内部 60 秒节流,自己吞异常)。
+      maybeFlushPositionMeta(db);
       // 开关与闸门的每日读数（Y1）：今天没算过就算一遍（同步，算完才往下走，所以紧接着的自检能读到
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>

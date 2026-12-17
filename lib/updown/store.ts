@@ -518,11 +518,28 @@ export function closeSessionRow(
     skipped: number;
     error: string | null;
     lastClose: string | null;
+    /** 盘口编号的漏更新 / 过期丢弃 / 等全量毫秒(RecorderSession.status().seq);缺省 0。 */
+    seqGaps?: number;
+    seqStale?: number;
+    resyncMs?: number;
   },
 ): void {
   db.prepare(
-    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ?, last_close = ? WHERE id = ?",
-  ).run(p.closedAt, p.msgs, p.reconnects, Math.round(p.downtimeMs), p.errors, p.skipped, p.error, p.lastClose, id);
+    "UPDATE updown_sessions SET closed_at = ?, msgs = ?, reconnects = ?, downtime_ms = ?, errors = ?, skipped = ?, error = ?, last_close = ?, seq_gaps = ?, seq_stale = ?, resync_ms = ? WHERE id = ?",
+  ).run(
+    p.closedAt,
+    p.msgs,
+    p.reconnects,
+    Math.round(p.downtimeMs),
+    p.errors,
+    p.skipped,
+    p.error,
+    p.lastClose,
+    p.seqGaps ?? 0,
+    p.seqStale ?? 0,
+    Math.round(p.resyncMs ?? 0),
+    id,
+  );
 }
 
 /**

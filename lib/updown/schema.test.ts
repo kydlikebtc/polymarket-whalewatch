@@ -43,13 +43,13 @@ describe("updown schema", () => {
     const db = openDb(":memory:");
     expect(columnsOf(db, "updown_markets")).toContain("path_gz");
     expect(columnsOf(db, "updown_markets")).not.toContain("path_json");
-    expect(columnsOf(db, "updown_sessions")).toEqual(expect.arrayContaining(["errors", "skipped", "condition_id", "last_close"]));
+    expect(columnsOf(db, "updown_sessions")).toEqual(expect.arrayContaining(["errors", "skipped", "condition_id", "last_close", "seq_gaps", "seq_stale", "resync_ms"]));
     expect(log.mock.calls.filter(([m]) => String(m).includes("added missing column"))).toEqual([]);
     log.mockRestore();
     db.close();
   });
 
-  it("线上已有的库(会话表有 errors / skipped、没有 condition_id / last_close):补两列,旧行读出 NULL,重跑幂等", () => {
+  it("线上已有的库(会话表有 errors / skipped、没有 condition_id / last_close):补两列(加上后来的三列盘口编号计数),旧行读出 NULL,重跑幂等", () => {
     const db = openDb(":memory:");
     // e25f0a0 线上的会话表:每个 5 分钟窗口一条连接,没有市场列
     db.exec(`DROP TABLE updown_sessions;
@@ -73,6 +73,9 @@ describe("updown schema", () => {
     expect(log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes("added missing column"))).toEqual([
       "[updown] schema: added missing column updown_sessions.condition_id (table predates it)",
       "[updown] schema: added missing column updown_sessions.last_close (table predates it)",
+      "[updown] schema: added missing column updown_sessions.seq_gaps (table predates it)",
+      "[updown] schema: added missing column updown_sessions.seq_stale (table predates it)",
+      "[updown] schema: added missing column updown_sessions.resync_ms (table predates it)",
     ]);
     log.mockRestore();
     db.close();
@@ -133,6 +136,9 @@ describe("updown schema", () => {
       "[updown] schema: added missing column updown_sessions.skipped (table predates it)",
       "[updown] schema: added missing column updown_sessions.condition_id (table predates it)",
       "[updown] schema: added missing column updown_sessions.last_close (table predates it)",
+      "[updown] schema: added missing column updown_sessions.seq_gaps (table predates it)",
+      "[updown] schema: added missing column updown_sessions.seq_stale (table predates it)",
+      "[updown] schema: added missing column updown_sessions.resync_ms (table predates it)",
     ]);
     log.mockRestore();
     db.close();
