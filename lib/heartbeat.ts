@@ -104,7 +104,15 @@ export async function maybeDailySelfCheck(
   db: DB,
   send: ((html: string) => Promise<void>) | undefined,
   nowSec: number = Math.floor(Date.now() / 1000),
-  opts: { publicUrl?: string } = {},
+  opts: {
+    publicUrl?: string;
+    /**
+     * 接在自检后面的一段（开关与闸门的每日读数，lib/gateDaily.ts 的 renderGateSection）。传函数而
+     * 不是直接 import：心跳模块被很多地方引用，不该把十几个读数模块拖进来。返回空串就什么都不接；
+     * 抛错只丢这一段，自检照发。
+     */
+    extra?: () => string;
+  } = {},
 ): Promise<void> {
   if (!send) return;
   const day = utcDay(nowSec);
@@ -126,7 +134,8 @@ export async function maybeDailySelfCheck(
     `告警 ${alerts24h} 条 · 循环最长间隔 ${Math.round(maxGap / 60)} 分钟` +
     (opts.publicUrl
       ? `\n\n🔗 <a href="${opts.publicUrl}/discovery">看板 · 信号密度</a>`
-      : "");
+      : "") +
+    extraSection(opts.extra);
   // Mark BEFORE sending (mirrors the seed's claim-first pattern): a transient
   // send failure costs one digest, never a duplicate storm.
   db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)").run(
@@ -134,4 +143,15 @@ export async function maybeDailySelfCheck(
     day,
   );
   await send(html);
+}
+
+function extraSection(extra: (() => string) | undefined): string {
+  if (!extra) return "";
+  try {
+    const s = extra();
+    return s ? `\n\n${s}` : "";
+  } catch (e) {
+    console.error("[heartbeat] self-check extra section failed", e);
+    return "";
+  }
 }

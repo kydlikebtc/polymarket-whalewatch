@@ -19,6 +19,7 @@ import { MOVES_KEEP_DAYS, SETTLE_CHANGES_KEEP_DAYS } from "./holdingsRules";
 import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
+import { GATE_DAILY_KEEP_DAYS } from "./gateDaily";
 import { WALLET_SYNC_RULES } from "./orders/walletSync";
 import {
   ORDER_FILLS_KEEP_DAYS,
@@ -231,6 +232,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "发现通道按单笔、按合单的并列读数（合单校准）",
     prunedBy: "聪明钱共识 + 策略跟单",
+  },
+  {
+    table: "gate_daily",
+    column: "day",
+    unit: "day",
+    keepDays: GATE_DAILY_KEEP_DAYS,
+    archive: false,
+    what: "开关与闸门的每日读数",
+    prunedBy: "开关与闸门日报（每天一次）",
   },
   {
     table: "order_gap_stats",

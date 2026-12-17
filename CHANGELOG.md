@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Daily switch and gate readings (开关与闸门每日读数)
+
+The weekly Gate readings workflow has skipped every run since 12-07 because its two repository secrets are unset, so
+nobody saw whether the default-off switches could be turned on. The engine now reads them itself once a UTC day
+(`lib/gateDaily.ts`): 13 switches and decisions plus one research line, each from the function its /manage card already
+uses, local tables only, each read on its own (an error or a read over 20 seconds marks that row 读不到 and leaves the
+rest). Rows are kept 400 days in `gate_daily` (`/api/admin/gate-daily`) and appended to the daily 🩺 self-check; a
+switch or decision that becomes ready gets one 「可以开了」 ops message, sent again only if it drops back and returns.
+Items a person has to judge (hedge tag, same owner, web push, overview outlets, winner leads, price source) say
+「读数齐了」 and never send that message. Read-only: no switch changes.
+
 ### 2026-12-11 — Wallets that may be one person (疑似同一人)
 
 `/manage → 阈值重推 → 合单 · 研究读数` gains a card that groups wallets which may belong to one person, with the
