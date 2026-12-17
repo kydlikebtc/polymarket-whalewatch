@@ -12,6 +12,7 @@ export const DESCRIBED = [
   ENTRY,
   "lib/contractViews.ts",
   "lib/dataApi.ts",
+  "lib/indexBoard.ts",
   "lib/marketPretrade.ts",
   "lib/orders/object.ts",
 ];

@@ -415,6 +415,11 @@ function safeParse(s: string): Record<string, unknown> {
   }
 }
 
+/** 定稿游标：处理到了哪一天（含）；还没开始是 null。 */
+export function readIndexCursor(db: DB, id: IndexId): string | null {
+  return cfg(db, INDEX_CURSOR_PREFIX + id);
+}
+
 // ---------------------------------------------------------------- 公开开关
 
 export function getIndexFreshPublic(db: DB): boolean {

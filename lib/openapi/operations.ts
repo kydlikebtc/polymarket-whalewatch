@@ -3,6 +3,7 @@ import {
   DATA_CATEGORY_INTERVALS,
   DATA_CATEGORY_MAX_LEN,
   DATA_DEFAULT_DAYS,
+  DATA_INDEX_INTERVALS,
   DATA_MARKET_INTERVALS,
   DATA_MARKETS_DEFAULT_LIMIT,
   DATA_MARKETS_MAX_LIMIT,
@@ -196,6 +197,12 @@ const dataCategory = (what: string): ParamSpec => ({
   in: "query",
   description: `${what}不分大小写;没有品类的市场叫 other。去掉首尾空白后为空或超过 ${DATA_CATEGORY_MAX_LEN} 个字回 400。`,
   schema: { type: "string", minLength: 1, maxLength: DATA_CATEGORY_MAX_LEN },
+});
+const indexIdPath = (what: string): ParamSpec => ({
+  name: "id",
+  in: "path",
+  description: `指数的短名(不带版本):smart-buy-share、whale-net-inflow、wipeout-cost、fresh-longshot-bets。${what}不认识的短名、还没公开的指数(fresh-longshot-bets 在运营者打开公开开关之前)回 404。`,
+  schema: { type: "string", pattern: "^[a-z0-9-]+(\\.csv)?$" },
 });
 const DATA_ERROR_NOTES: Partial<Record<ErrorStatus, string>> = {
   400: "参数不对。数据接口的参数非法时一律回 400,不静默回落默认值。",
@@ -587,6 +594,31 @@ export const OPERATIONS: OperationSpec[] = [
     errorNotes: DATA_ERROR_NOTES,
   },
 
+  {
+    path: "/api/data/index/{id}",
+    operationId: "getDataIndex",
+    tag: "data",
+    summary: "每日指数:一个指数每天定稿的值",
+    description: `${DATA_NOTE}只有日线:每个 UTC 日一个值,第二天固定时刻定稿一次、之后不改写;窗口最后一天是最晚能定稿的那天。没有值的天是 null,不是 0(frozenThrough 分清「还没定稿」和「没有数」)。60 秒缓存。`,
+    anchor: "get-apidataindexid",
+    auth: "optional",
+    params: [
+      indexIdPath(""),
+      dataInterval(DATA_INDEX_INTERVALS),
+      dataDays,
+      dataCategory(
+        "只对 smart-buy-share:只要这个品类的值,别的指数给了回 400;本站没有过这个品类的值时每天都是 null。",
+      ),
+    ],
+    ok: "DataIndexResponse",
+    errors: [400, 401, 403, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: {
+      ...DATA_ERROR_NOTES,
+      404: "不认识的短名,或者这个指数还没公开。",
+    },
+  },
+
   // ---------------------------------------------------------------- 实时流
   {
     path: "/api/stream",
@@ -799,6 +831,18 @@ export const OPERATIONS: OperationSpec[] = [
     auth: "public",
     ok: "csv",
     errors: [429, 500],
+  },
+  {
+    path: "/api/dataset/index/{id}",
+    operationId: "getIndexCsv",
+    tag: "public",
+    summary: "每日指数全部定稿行 CSV",
+    description: `${ZERO_UPSTREAM}CC BY 4.0。地址可以带 .csv 结尾。300 秒缓存,每 IP 每分钟 6 次(和战绩台账 CSV 共用)。`,
+    anchor: "get-apidatasetindexid-get-embedindexid",
+    auth: "public",
+    params: [indexIdPath("可以带 .csv 结尾。")],
+    ok: "csv",
+    errors: [404, 429, 500],
   },
   {
     path: "/api/pulse",

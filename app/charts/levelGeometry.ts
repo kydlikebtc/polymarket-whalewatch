@@ -97,7 +97,8 @@ export function levelGeometry(
     hi += pad;
   }
   const padV = (hi - lo) * 0.08;
-  lo = Math.max(0, lo - padV);
+  // 读数都不为负时下沿不低于 0（未平仓量、价格）；会为负的线（指数的鲸鱼净流入）照常往下留白。
+  lo = lo >= 0 ? Math.max(0, lo - padV) : lo - padV;
   hi += padV;
   const y = (v: number) => lineBottom - ((v - lo) / (hi - lo)) * L.lineH;
 

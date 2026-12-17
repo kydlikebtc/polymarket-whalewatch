@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Daily index pages, API, CSV and embed (每日指数, Y27)
+
+`/indices` lists the public indices, one card each with the latest day, the change from the day before and a
+30-day sparkline; `/indices/<short name>` has the chart (30 days, 90 days, all, one point per UTC day with the
+day-over-day change below), that day's breakdown, method and version, a CSV of every frozen row
+(`/api/dataset/index/<name>`, CC BY 4.0), an API example, embed code (`/embed/index/<name>`) and a citation line.
+Smart-money buy share switches category with `?category=`. New data endpoint `GET /api/data/index/{id}`: daily
+only, tiered like the other data endpoints (7 days without a key, 90 for paid members, everything for
+developers), a missing day is null, `frozenThrough` tells a day not yet frozen from a day with nothing. The fresh-
+wallet count stays out of every one of these (404, not in the sitemap) while `index_fresh_public` is off. Pages
+are bilingual from day one (names and methods in `lib/indexLabels.ts`, the rest in a new `indices` dictionary
+shard). Contract doc §13 and §23, OpenAPI and MCP 0.3.12 (`get_index`) updated; nav 资金 gains 每日指数. The
+line chart geometry no longer clamps the bottom of a line that goes negative to zero.
+
 ### 2026-12-17 — Four daily indices, engine and admin card (指数引擎, Y27)
 
 Four indices are computed once per UTC day and frozen into the new permanent table `index_daily` (157 tables);

@@ -5,6 +5,7 @@ import {
   sitemapMarketEntries,
   sitemapWalletEntries,
 } from "../lib/seo";
+import { publicIndexDefs } from "../lib/indexBoard";
 import { listWeeklyArchives, weekSlug } from "../lib/weeklyArchive";
 
 // 站点地图从活库生成(质量门见 lib/seo):构建期没有生产库,必须请求时算。
@@ -35,6 +36,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/flow", priority: 0.7 },
   // 结算清零(Coinglass 方向第三期 G26):结算时输的一侧清零了多少建仓成本。
   { path: "/wipeouts", priority: 0.6 },
+  // 指数(Y27):每天定稿的几个读数;每个公开指数的 /indices/<短名> 在下面按定义列。
+  { path: "/indices", priority: 0.7 },
   // 跨平台价差(Coinglass 方向第五期 G18):同一件事在 Polymarket 和 Kalshi 上的价。
   { path: "/compare", priority: 0.6 },
   // 大单流:2026-11-10 之前是首页(首页改成仪表盘之后搬到这里)。
@@ -66,6 +69,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const wallets = sitemapWalletEntries(db, base, nowSec);
   const markets = sitemapMarketEntries(db, base, nowSec);
   const weeks = listWeeklyArchives(db);
+  const indices = publicIndexDefs(db);
   return [
     ...STATIC_PAGES.map((p) => ({
       url: `${base}${p.path === "/" ? "" : p.path}` || base,
@@ -81,6 +85,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       ...e,
       changeFrequency: "daily" as const,
       priority: 0.4,
+    })),
+    // 指数页一天多一个点。没公开的指数(新钱包押冷门数,开关关着)不列。
+    ...indices.map((d) => ({
+      url: `${base}/indices/${d.slug}`,
+      changeFrequency: "daily" as const,
+      priority: 0.6,
     })),
     // 冻结了就不再变。
     ...weeks.map((w) => ({

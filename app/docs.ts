@@ -175,6 +175,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/wipeouts",
       },
       {
+        want: "想引用一个每天定稿、口径不变的数：聪明钱在买还是在卖，鲸鱼净流入多少？",
+        label: "每日指数",
+        href: "/indices",
+      },
+      {
         want: "有没有人把大仓拆成小单悄悄买？",
         label: "拆单累计",
         href: "/accumulation",
@@ -772,6 +777,31 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "未平仓量", href: "/oi" },
     ],
     guideId: "wipeouts",
+  },
+  {
+    id: "indices",
+    group: "money",
+    title: "每日指数",
+    href: "/indices",
+    lead: "每天定稿一次、定稿后不再改写的四个读数，可以引用、嵌入、下载和用接口取数。",
+    what: [
+      "总览：每个指数一张卡，最近一天的值、和前一天比、近 30 天的小走势。",
+      "详情页：走势图、这一天的分项、口径和版本、CSV 下载、接口示例、嵌入代码和引用格式。",
+    ],
+    steps: [
+      "点一个指数的名字进详情页；聪明钱买入占比可以在「范围」里换品类。",
+      "在走势图上面选近 30 天、近 90 天或全部，鼠标放在图上逐天看。",
+      "要自己算就点「下载 CSV」，要嵌到别的网站就展开「把这张图嵌到别的网站」复制代码。",
+    ],
+    tips: [
+      "每天第二天固定时刻定稿一次，之后不再改；没有值的天是缺，不是 0。",
+      "结算清零额只数得到前 100 名持有人，是下限。数据按 CC BY 4.0 公开，引用请署名并附链接。",
+    ],
+    links: [
+      { label: "资金流向", href: "/flow" },
+      { label: "结算清零", href: "/wipeouts" },
+    ],
+    guideId: "indices",
   },
   {
     id: "scan",

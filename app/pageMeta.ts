@@ -70,6 +70,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Where large Polymarket trades send money: site-wide taker buys and sells by hour and day, what smart money and fresh wallets are buying or selling, net flow by category and market, and each market's long/short split by smart-money holdings, large-trade flow and top holders. 全站大单的主动买卖走势,聪明钱和新钱包在买还是卖,各品类、各市场的净流向和多空比。",
   },
+  "/indices": {
+    title: "Daily indices — 每日指数",
+    description:
+      "Daily indices built from this site's own Polymarket readings, each frozen once a day and never rewritten: smart-money buy share, whale net inflow, the entry cost wiped out at settlement. Chart, method, embed, CSV and API. 每天定稿一次、定稿后不再改写的几个指数：聪明钱买入占比、鲸鱼净流入、结算清零额。",
+  },
   "/wipeouts": {
     title: "Settlement wipe-outs — 结算清零",
     description:

@@ -6,6 +6,7 @@ import { GET as categories } from "../app/api/data/categories/route";
 import { GET as history } from "../app/api/data/markets/[conditionId]/history/route";
 import { GET as markets } from "../app/api/data/markets/route";
 import { GET as site } from "../app/api/data/site/route";
+import { GET as indexRoute } from "../app/api/data/index/[id]/route";
 import { GET as whales } from "../app/api/data/whales/route";
 import { contractErrors } from "../scripts/openapi/contractCheck";
 import { resetRateLimiter } from "./apiGuard";
@@ -14,6 +15,8 @@ import { DATA_BAD_KEY_ERROR } from "./contractAccess";
 import { VIEW_NOTICE } from "./contractViews";
 import { openDb, type DB } from "./db";
 import { FLOW_BUCKET } from "./flowBuckets";
+import { INDEX_BY_ID } from "./indexLabels";
+import { lastFreezableDay, setIndexFreshPublic, utcDay } from "./indices";
 import { FIRST_HOUR_KEY, HOUR_SEC, ROLLED_HOUR_KEY } from "./seriesRollup";
 import { ensureDevUser, grantPlan, upsertUserByTgChat } from "./users";
 
@@ -101,6 +104,41 @@ function seed(db: DB): void {
     `INSERT INTO official_board (period, rank, wallet, name, pnl, volume, read_at)
      VALUES ('day', 1, ?, 'One', 50000, 9000, ?)`,
   ).run(wallet(1), NOW - 300);
+  // 每日指数(T17):最晚能定稿那天往前 20 天,中间缺第 3 天(没读全的那天没有行)。
+  const last = lastFreezableDay(INDEX_BY_ID.get("smart_buy_share_v1")!, NOW);
+  const row = db.prepare(
+    `INSERT INTO index_daily (index_id, scope, day, value, parts, version, frozen_at)
+     VALUES (?, ?, ?, ?, ?, 1, ?)`,
+  );
+  for (let k = 0; k < 20; k++) {
+    if (k === 3) continue;
+    const day = utcDay(Date.parse(`${last}T00:00:00Z`) / 1000 - k * 86_400);
+    row.run(
+      "smart_buy_share_v1",
+      "site",
+      day,
+      0.5 + k / 100,
+      JSON.stringify({ buy: 50 + k, total: 100, hours: 24 }),
+      NOW - k * 86_400,
+    );
+    row.run(
+      "smart_buy_share_v1",
+      "cat:Sports",
+      day,
+      0.4,
+      JSON.stringify({ buy: 40, total: 100, markets: 2 }),
+      NOW - k * 86_400,
+    );
+    row.run(
+      "fresh_longshot_bets_v1",
+      "site",
+      day,
+      k,
+      JSON.stringify({ bets: k }),
+      NOW - k * 86_400,
+    );
+  }
+  config.run("index_cursor:smart_buy_share_v1", last);
 }
 
 beforeAll(() => {
@@ -199,7 +237,20 @@ const ROUTES: RouteCase[] = [
     name: "/api/data/whales",
     call: (q = "", h) => whales(get(`/api/data/whales${q}`, h)),
   },
+  {
+    name: "/api/data/index/{id}",
+    call: (q = "", h) => callIndex("smart-buy-share", q, h),
+  },
 ];
+function callIndex(
+  id: string,
+  q = "",
+  h: Record<string, string> = {},
+): Promise<Response> {
+  return indexRoute(get(`/api/data/index/${id}${q}`, h), {
+    params: Promise.resolve({ id }),
+  });
+}
 const route = (name: string) => ROUTES.find((r) => r.name === name)!;
 const HISTORY = route("/api/data/markets/{conditionId}/history");
 
@@ -345,6 +396,8 @@ describe("数据接口的门(公开部署)", () => {
       [route("/api/data/site"), "?interval=5m"],
       [route("/api/data/categories"), "?interval=1h"],
       [route("/api/data/whales"), "?limit=abc"],
+      [route("/api/data/index/{id}"), "?interval=1h"],
+      [route("/api/data/index/{id}"), "?days=-1"],
     ];
     for (const [r, q] of cases) {
       const res = await r.call(q, keyHeaders(devKey()));
@@ -393,6 +446,81 @@ describe("数据接口的门(公开部署)", () => {
     expect((await r.call("", { ...ip, ...keyHeaders(devKey()) })).status).toBe(
       200,
     );
+  });
+
+  describe("每日指数(T17)", () => {
+    const R = () => route("/api/data/index/{id}");
+
+    it("不带 key:7 天日线,一天一项,缺的那天是 null(不是 0);最后一天是最晚能定稿的那天", async () => {
+      const body = await read(R(), await R().call("?days=30"));
+      const last = lastFreezableDay(
+        INDEX_BY_ID.get("smart_buy_share_v1")!,
+        NOW,
+      );
+      expect(body).toMatchObject({
+        plan: "free",
+        interval: "1d",
+        days: 7,
+        maxDays: 7,
+        scope: "site",
+        category: null,
+        frozenThrough: last,
+      });
+      expect(body.window.to).toBe(last);
+      expect(body.points).toHaveLength(7);
+      expect(body.points.at(-1)).toMatchObject({ day: last, value: 0.5 });
+      expect(body.points.at(-4).value).toBeNull();
+      expect(body.points.at(-4).parts).toBeNull();
+      expect(body.points.at(-2).parts).toEqual({
+        buy: 51,
+        total: 100,
+        hours: 24,
+      });
+      expect(body.index).toMatchObject({
+        slug: "smart-buy-share",
+        indexId: "smart_buy_share_v1",
+        version: 1,
+        unit: "share",
+        freezesAtUtc: "00:20",
+      });
+    });
+
+    it("付费 key 90 天;品类不分大小写,对不上的品类每天 null", async () => {
+      const key = keyHeaders(paidKey());
+      const body = await read(R(), await R().call("?days=365", key));
+      expect(body).toMatchObject({ plan: "paid", days: 90 });
+      expect(body.points).toHaveLength(90);
+      expect(body.points.filter((p: any) => p.value != null)).toHaveLength(19);
+      expect(body.recordedSince).toBe(
+        body.points.find((p: any) => p.value != null).day,
+      );
+      const cat = await read(R(), await R().call("?category=sports", key));
+      expect(cat).toMatchObject({ scope: "cat:Sports", category: "sports" });
+      expect(cat.points.at(-1).value).toBe(0.4);
+      const none = await read(R(), await R().call("?category=Golf", key));
+      expect(none.scope).toBe("cat:Golf");
+      expect(none.points.every((p: any) => p.value == null)).toBe(true);
+    });
+
+    it("不认识的短名 404;没有品类值的指数给 category 回 400", async () => {
+      const nope = await callIndex("nope");
+      expect(nope.status).toBe(404);
+      expect(await nope.json()).toEqual({ error: "unknown index: nope" });
+      const bad = await callIndex("whale-net-inflow", "?category=Sports");
+      expect(bad.status).toBe(400);
+    });
+
+    it("新钱包押冷门数:开关关着 404,打开了照常", async () => {
+      expect((await callIndex("fresh-longshot-bets")).status).toBe(404);
+      withDb((db) => setIndexFreshPublic(db, true));
+      try {
+        const res = await callIndex("fresh-longshot-bets");
+        expect(res.status).toBe(200);
+        expect((await res.json()).index.unit).toBe("count");
+      } finally {
+        withDb((db) => setIndexFreshPublic(db, false));
+      }
+    });
   });
 
   it("带 key 按 key 每分钟 120 次,五条端点共用", async () => {

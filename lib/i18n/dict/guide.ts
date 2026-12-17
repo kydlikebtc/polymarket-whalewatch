@@ -1089,4 +1089,21 @@ export const DICT_GUIDE: Record<string, string> = {
     "Once the settlement risk score is public, the third table drops high-risk markets and shows each market's tier; until then nothing is filtered.",
   "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不是买卖建议。":
     "All of it is research reading, not a signal: this page sends no alerts, feeds no record and is not trading advice.",
+  // -------- 每日指数(/indices,2026-12-17,Y27)。页面上的字在 indices 分片。
+  "每天定稿一次、定稿后不再改写的四个读数：口径固定、链接永久，可以引用、嵌入、下载和用接口取数。":
+    "Four readings frozen once a day and never rewritten: a fixed method and a permanent link, to cite, embed, download or pull from the API.",
+  "四个指数，每天（UTC）一个值：聪明钱买入占比（池内钱包单笔 ≥$2,000 的主动成交里买入占多少，另有分品类的值）、鲸鱼净流入（全站单笔 ≥$10,000 的主动成交买入减卖出）、结算清零额（当天结算的市场输的一侧前 100 名持有人的建仓成本，下限）、新钱包押冷门数（这一个开关打开以后才公开）。":
+    "Four indices, one value per UTC day: smart-money buy share (of taker fills of $2,000 or more by wallets in the pool, the share that are buys, also per category), whale net inflow (site-wide taker fills of $10,000 or more, buys minus sells), settlement wipe-out cost (the entry cost of the losing side's top 100 holders in markets settled that day, a lower bound) and fresh-wallet longshot bets (public only once its switch is on).",
+  "总览一页每个指数一张卡：最近一天的值、和前一天比、近 30 天的小走势和一句口径。点名字进详情页：走势图（近 30 天、近 90 天、全部）、和前一天的差、这一天的分项、口径和版本、CSV 下载、接口示例、嵌入代码和引用格式。":
+    "The overview has a card per index: the latest day's value, the change from the day before, a 30-day sparkline and a one-line method. Click a name for its page: the chart (last 30 days, last 90 days, all), the change from the day before, that day's breakdown, method and version, CSV download, an API example, embed code and a citation line.",
+  "详情页的地址是不带版本的短名（比如 /indices/smart-buy-share），可以直接引用；聪明钱买入占比在「范围」里换品类，品类写在地址里（?category=）。":
+    "An index page's address is its short name without a version (for example /indices/smart-buy-share), safe to cite; smart-money buy share switches category under Scope, and the category goes into the address (?category=).",
+  "把鼠标放在走势图上（或者点一下图再按左右方向键）逐天看值和变化。「下载 CSV」拿到全部定稿行；接口 /api/data/index/<短名> 不带 key 给最近 7 天，付费会员 90 天，开发者全部。":
+    "Hover over the chart (or tap it and use the arrow keys) to read each day's value and change. Download CSV gives every frozen row; the API /api/data/index/<short name> gives the last 7 days without a key, 90 days to paid members and everything to developers.",
+  "每个值在第二天固定时刻定稿一次（结算清零额 08:10 UTC，其余 00:20 UTC），定稿后不再改写；口径要改就另起一个版本，旧版本的值留着。":
+    "Each value is frozen once at a fixed time the next day (settlement wipe-out cost at 08:10 UTC, the rest at 00:20 UTC) and never rewritten; a change of method starts a new version and the old version's values stay.",
+  "一天没有值是那一天没读全（比如资金流缺了一个整点小时）或者没有数，不是 0，图上断开。资金流的两个指数从本站开始记资金流的 2026-11-10 起才有。":
+    "A day with no value was not read in full (a clock hour of flow missing, say) or had nothing to count; it is not zero and the chart breaks there. The two flow indices start on 2026-11-10, when this site began recording flow.",
+  "数据按 CC BY 4.0 公开，引用请署名 WhaleWatch 并附页面链接。全部是研究读数，不是信号：不发告警、不进战绩，也不是买卖建议。":
+    "The data is public under CC BY 4.0: credit WhaleWatch with a link to the page when you cite it. All of it is research reading, not a signal: no alerts, no record, not trading advice.",
 };

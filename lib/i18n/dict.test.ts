@@ -38,6 +38,7 @@ import { DICT_WIPEOUT } from "./dict/wipeout";
 import { DICT_VOLUME } from "./dict/volume";
 import { DICT_COMPARE } from "./dict/compare";
 import { DICT_OPPORTUNITIES } from "./dict/opportunities";
+import { DICT_INDICES } from "./dict/indices";
 
 // 字典卫生:四条规则挡住四类真实事故 ——
 //  1. 空译文 → 英文界面出现空洞;
@@ -91,6 +92,7 @@ const SHARDS: [string, Record<string, string>][] = [
   ["volume", DICT_VOLUME],
   ["compare", DICT_COMPARE],
   ["opportunities", DICT_OPPORTUNITIES],
+  ["indices", DICT_INDICES],
 ];
 
 describe("DICT hygiene", () => {

@@ -10,6 +10,7 @@ import type {
   DataWhales,
 } from "./dataApi";
 import type { DataInterval, DataPlan } from "./dataApiRules";
+import type { DataIndexHistory } from "./indexBoard";
 import type {
   BigWinnersBody,
   ComboRadarFill,
@@ -424,6 +425,14 @@ export type DataCategoriesResponse = DataEnvelope &
   DataHistoryEcho &
   DataCategoryHistory & {
     /** 回显:只要了哪个品类;全部是 null。 */
+    category: string | null;
+  };
+
+/** GET /api/data/index/{id} 的响应体(§23):一个指数每天定稿的值。 */
+export type DataIndexResponse = DataEnvelope &
+  DataHistoryEcho &
+  DataIndexHistory & {
+    /** 回显:要了哪个品类;没要(全站)是 null。 */
     category: string | null;
   };
 

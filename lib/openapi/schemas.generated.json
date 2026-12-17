@@ -2208,6 +2208,215 @@
       ],
       "description": "一种成交的买卖(美元)和笔数;net 朝第一个结果。"
     },
+    "DataIndexMeta": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "description": "地址里的短名，比如 smart-buy-share。"
+        },
+        "indexId": {
+          "$ref": "#/components/schemas/IndexId",
+          "description": "带版本的内部 id，比如 smart_buy_share_v1：口径换版本时换 id。"
+        },
+        "version": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nameEn": {
+          "type": "string"
+        },
+        "unit": {
+          "$ref": "#/components/schemas/IndexUnit",
+          "description": "share = 0–1 的比例；usd = 美元；count = 笔数。"
+        },
+        "signed": {
+          "type": "boolean",
+          "description": "usd 带正负号（净流入）。"
+        },
+        "lowerBound": {
+          "type": "boolean",
+          "description": "值是下限（只数得到前 100 名持有人）。"
+        },
+        "byCategory": {
+          "type": "boolean",
+          "description": "有品类值（category 参数）。"
+        },
+        "freezesAtUtc": {
+          "type": "string",
+          "description": "前一天的值在 UTC 几点定稿，「HH:MM」。"
+        },
+        "method": {
+          "type": "string"
+        },
+        "methodEn": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "indexId",
+        "version",
+        "name",
+        "nameEn",
+        "unit",
+        "signed",
+        "lowerBound",
+        "byCategory",
+        "freezesAtUtc",
+        "method",
+        "methodEn"
+      ],
+      "description": "接口里一个指数的说明（§23）。"
+    },
+    "DataIndexPoint": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string",
+          "description": "UTC 日子，YYYY-MM-DD。"
+        },
+        "ts": {
+          "type": "number",
+          "description": "这一天 0 点（UTC，秒）。"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "没有行是 null（不是 0）：没读全、没有数，或者还没到定稿时刻（看 frozenThrough）。"
+        },
+        "parts": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {},
+          "description": "分项，键见 §23 的表；没有行是 null。"
+        },
+        "frozenAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "哪一刻定稿的；没有行是 null。"
+        }
+      },
+      "required": [
+        "day",
+        "ts",
+        "value",
+        "parts",
+        "frozenAt"
+      ]
+    },
+    "DataIndexResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "这份数据生成的时刻(进程里缓存 60 秒,所以最多晚一分钟)。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "dev",
+            "free",
+            "paid"
+          ],
+          "description": "这次按哪一档给的:free = 没带 key / paid / dev —— 开放集。"
+        },
+        "notice": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string",
+          "x-extensible-enum": [
+            "1d",
+            "1h",
+            "5m"
+          ]
+        },
+        "days": {
+          "type": "number",
+          "description": "实际给的天数:要的超过这一档的上限就截到上限。"
+        },
+        "maxDays": {
+          "type": "number",
+          "description": "这一档、这种粒度最多能要几天(也受本站每种粒度留多久限制)。"
+        },
+        "index": {
+          "$ref": "#/components/schemas/DataIndexMeta"
+        },
+        "scope": {
+          "type": "string",
+          "description": "site，或者 cat:<品类>。"
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "description": "这一段的第一天和最后一天（含两头）。最后一天是最晚能定稿的那天。"
+        },
+        "frozenThrough": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "定稿处理到了哪一天（含）；还没开始是 null。比它晚的天是「还没定稿」，不是「没有数」。"
+        },
+        "recordedSince": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "这个范围第一次有值是哪一天；还没有是 null。"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DataIndexPoint"
+          },
+          "description": "一天一项，按日子升序。"
+        },
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "回显:要了哪个品类;没要(全站)是 null。"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "plan",
+        "notice",
+        "interval",
+        "days",
+        "maxDays",
+        "index",
+        "scope",
+        "window",
+        "frozenThrough",
+        "recordedSince",
+        "points",
+        "category"
+      ],
+      "description": "GET /api/data/index/{id} 的响应体(§23):一个指数每天定稿的值。"
+    },
     "DataMarketHistoryResponse": {
       "type": "object",
       "properties": {
@@ -5726,6 +5935,23 @@
       "required": [
         "moves",
         "wallets",
+        "usd"
+      ]
+    },
+    "IndexId": {
+      "type": "string",
+      "x-extensible-enum": [
+        "fresh_longshot_bets_v1",
+        "smart_buy_share_v1",
+        "whale_net_inflow_v1",
+        "wipeout_cost_v1"
+      ]
+    },
+    "IndexUnit": {
+      "type": "string",
+      "x-extensible-enum": [
+        "count",
+        "share",
         "usd"
       ]
     },
