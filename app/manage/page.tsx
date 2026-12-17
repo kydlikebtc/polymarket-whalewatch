@@ -24,6 +24,7 @@ import WalkforwardSection from "./WalkforwardSection";
 import HoldingsValidationSection from "./HoldingsValidationSection";
 import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
+import FollowVerdictCard from "./FollowVerdictCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
 import SignalHealthSection from "./SignalHealthSection";
@@ -574,6 +575,7 @@ export default function ManagePage() {
                 <>
                   <SignalHealthSection token={token} />
                   <FreshLongshotCard token={token} />
+                  <FollowVerdictCard token={token} />
                 </>
               )}
               {wfSub === "order-gates" && (

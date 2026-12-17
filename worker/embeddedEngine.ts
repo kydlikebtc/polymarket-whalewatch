@@ -141,6 +141,11 @@ import {
   runEntityChainPass,
 } from "../lib/sameEntityChain";
 import { maybeRunWalletFollowPass } from "../lib/walletFollow";
+import {
+  FollowVerdictPass,
+  pruneFollowVerdicts,
+  settleFollowVerdicts,
+} from "../lib/followVerdict";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
@@ -1895,6 +1900,43 @@ export function startAlertEngine(): void {
   }
   // 420s 首跑:排在大赢家出现记录(300s)、结算核对(320s 起)之后,本地表都已经开好。
   setTimeout(walletFollowLoop, 420_000);
+
+  // --- 跟单结论(Y21,T9,lib/followVerdict.ts) ---------------------------------------
+  // 每 15 秒一轮:给 10 分钟内入库、还没有结论的大额 / 聪明钱买入(和推送模式的合单首发)读一次卖一价,
+  // 按规则 v1 下结论存进 follow_verdicts。自己一个盘口读取器(每轮最多 8 次,同一个代币 30 秒内复用,
+  // 1.5 秒超时),不占提醒循环的时间。每 10 分钟给已结算的补对错,每小时清 400 天以前的。只在 /alerts
+  // 和 /manage 显示,不进推送、战绩页和对外接口;不打心跳。
+  const verdictPass = new FollowVerdictPass(
+    db,
+    new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)),
+  );
+  let lastVerdictSettle = 0;
+  let lastVerdictPrune = 0;
+  async function followVerdictLoop() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const r = await verdictPass.run(nowSec);
+      if (r.written > 0 || r.deferred > 0) {
+        console.log(
+          `[follow-verdict] ${r.written} written (follow ${r.byVerdict.follow}, pricey ${r.byVerdict.pricey}, ` +
+            `avoid ${r.byVerdict.avoid}, none ${r.byVerdict.none}), ${r.deferred} deferred, ${r.skipped} hedge` +
+            (r.thresholds ? "" : " · thresholds not set"),
+        );
+      }
+      if (nowSec - lastVerdictSettle >= 600) {
+        lastVerdictSettle = nowSec;
+        settleFollowVerdicts(db, nowSec);
+      }
+      if (nowSec - lastVerdictPrune >= 3600) {
+        lastVerdictPrune = nowSec;
+        pruneFollowVerdicts(db, nowSec);
+      }
+    } catch (e) {
+      console.error("[engine] follow verdict pass failed", e);
+    }
+    setTimeout(followVerdictLoop, 15_000);
+  }
+  setTimeout(followVerdictLoop, 45_000);
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件

@@ -484,6 +484,8 @@ export const DICT_DOCS: Record<string, string> = {
     "The “Push channel” box shows whether Telegram delivery is working; if delivery runs into problems, new alerts are still recorded. Sports and esports alerts carry the same pre-game / in-play tags.",
   "大额和聪明钱的买入如果带「可能是对冲腿」，说明同一个钱包之前已经押了反向腿（同一市场的另一边，或同一个互斥事件里别的选项）；把鼠标停在标签上看是哪一条。这样的买入不一定是在看方向。":
     "A large or smart-money buy tagged “Possible hedge” means the same wallet already bet the opposite leg (the other side of the same market, or another option in the same mutually exclusive event); hover the tag to see which one. Such a buy is not necessarily a view on direction.",
+  "大额和聪明钱的买入带一个「跟单参考」标签：提醒入库后不久读到的卖一价比鲸鱼均价贵多少，加上这个钱包跟不跟得上、同类提醒过去 90 天跟了赚不赚，给出可跟、贵了、别追或不评；悬停看理由。只是读数，不是买入建议，结算后会按那个卖一价记对错。":
+    "Large and smart-money buys carry a “Follow check” tag: how much dearer the best ask read shortly after the alert was than the whale's average, plus whether this wallet can be followed and whether similar alerts paid over the last 90 days when followed, give Followable, Pricey, Don't chase or No call; hover it for the reasons. It is a reading, not a buy recommendation, and it is graded at settlement at that ask.",
   "开着页面就行：切到别的标签页会暂停刷新，切回来立刻补拉。":
     "Just leave the page open: refreshing pauses while you're in another tab and catches up as soon as you come back.",
   "先看命中率和它的区间，再决定信不信这类信号；「…」表示还在补算。":

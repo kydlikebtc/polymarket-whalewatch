@@ -136,3 +136,44 @@ describe("GET /api/alerts 的体育相位", () => {
     ]);
   });
 });
+
+describe("GET /api/alerts 的跟单结论", () => {
+  it("有 v1 结论的行带 verdict，别的是 null", async () => {
+    const db = openDb(process.env.DASH_DB as string);
+    let ids: number[] = [];
+    try {
+      const ins = db.prepare(
+        "INSERT INTO alerts (type, dedup_key, payload, created_at) VALUES ('large', ?, ?, ?)",
+      );
+      const payload = JSON.stringify({
+        conditionId: "0xverdict",
+        side: "BUY",
+        size: 1000,
+        price: 0.6,
+        title: "Verdict market",
+      });
+      ids = [
+        Number(ins.run("v-1", payload, 1_900_000_000).lastInsertRowid),
+        Number(ins.run("v-2", payload, 1_900_000_001).lastInsertRowid),
+      ];
+      db.prepare(
+        `INSERT INTO follow_verdicts (subject, version, kind, alert_id, condition_id, asset, verdict, reasons, ask, vwap, chase_cents, created_at)
+         VALUES (?, 1, 'large', ?, '0xverdict', 'tok', 'pricey', '["chase_over_lower"]', 0.62, 0.6, 2, 1900000010)`,
+      ).run(`alert:${ids[0]}`, ids[0]);
+    } finally {
+      db.close();
+    }
+    const body = (await (await GET()).json()) as {
+      alerts: { id: number; verdict: unknown }[];
+    };
+    const byId = new Map(body.alerts.map((a) => [a.id, a.verdict]));
+    expect(byId.get(ids[0])).toEqual({
+      verdict: "pricey",
+      reasons: ["chase_over_lower"],
+      ask: 0.62,
+      vwap: 0.6,
+      chaseCents: 2,
+    });
+    expect(byId.get(ids[1])).toBeNull();
+  });
+});

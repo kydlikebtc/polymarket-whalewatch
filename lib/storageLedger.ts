@@ -2,6 +2,7 @@
 // can't resolve the "node:" scheme in server bundles.
 import { PERPS_1H_KEEP_DAYS, PERPS_1M_KEEP_DAYS } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
+import { VERDICT_KEEP_DAYS } from "./followVerdictSchema";
 import fs from "fs";
 import path from "path";
 import { ACCUM_RULES } from "./accumAlerts";
@@ -290,6 +291,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "每条发出去的提醒从成交到发出用了多久（一条提醒一个出口一行）",
     prunedBy: "提醒延迟量测（引擎每小时清一次）",
+  },
+  {
+    table: "follow_verdicts",
+    column: "created_at",
+    unit: "sec",
+    keepDays: VERDICT_KEEP_DAYS,
+    archive: false,
+    what: "每条大额、聪明钱买入提醒（和推送模式的合单首发）的跟单结论和结算后的对错",
+    prunedBy: "跟单结论（引擎每小时清一次）",
   },
   {
     table: "chain_fill_check",

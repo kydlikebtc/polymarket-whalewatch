@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Follow check on alerts (跟单参考, Y21)
+
+Each large or smart-money buy alert, and each order root sent in push mode, gets one call within 10 minutes of the
+alert: 可跟 (followable), 贵了 (pricey), 别追 (don't chase) or 不评 (no call). A separate engine loop every 15 s reads
+the best ask once (its own book reader: 8 reads a round, 30 s reuse, 1.5 s timeout; a pushed order uses its existing
+post quote) and applies rule v1 (`lib/followVerdict.ts`): no book, no frozen limits, or fewer than 30 markets of
+similar alerts → no call; chase above the upper limit, ask ≥ 97¢, a wallet that runs away or loses when followed, or
+high settlement risk (from T12) → don't chase; chase above the lower limit → pricey; otherwise followable when the
+wallet is followable, or its sample is thin and similar alerts' 90-day net return when followed 5 minutes later is
+positive. The two chase limits are derived once from the last 90 days of alerts (chase = 5-minute price − whale
+price, net of taker fees, buckets of whole cents; upper = the lower edge of the first bucket with ≥ 10 markets and a
+negative mean, lower = the top of the run of buckets above the overall mean) and frozen in config
+`follow_verdict_v1`; until 30 settled markets exist every call is 不评. Sells and possible hedge legs get no call.
+Calls are stored in `follow_verdicts` (400 days) and graded at settlement at the recorded ask, all four kinds. `/alerts`
+shows a 「跟单参考」 tag per row (`/api/alerts` rows gain `verdict`); `/manage` 信号健康度 gains a 「结论战绩」 card
+(`/api/admin/follow-verdict`) with count, win rate, mean return and a market-clustered interval per call, flagging it
+when 别追 out-earns 可跟. Not in pushes, the record page, the evidence chain or the keyed API; alert parameters and
+their digest are unchanged. Database: 151 tables.
+
 ### 2026-12-17 — Perps data collection (永续数据采集, Y5 collection)
 
 The engine now stores Polymarket perps public market data locally, from `api.perpetuals.polymarket.com/v1/info`. Each
