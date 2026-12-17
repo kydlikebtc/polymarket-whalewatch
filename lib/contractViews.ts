@@ -16,6 +16,16 @@ import type {
   SettlementOverview,
 } from "./holdingsSettlement";
 import type { HolderView } from "./marketHolders";
+import type {
+  MarketPretrade,
+  PretradeDepth,
+  PretradeMissing,
+  PretradeSmartMoney,
+  PretradeTopHolders,
+  PretradeUnderwater,
+  PretradeWhaleFlow,
+  PretradeYield,
+} from "./marketPretrade";
 import type { FeedKind } from "./overviewRules";
 import type { OrderFillRow, OrderQuoteRow, OrderStateRow } from "./orders/api";
 import type {
@@ -1101,6 +1111,113 @@ export function toMarketHolders(v: HoldersResult): MarketHoldersBody {
       smartCount: s.smartCount,
       smartValueUsd: s.smartValueUsd,
       holders: s.holders.map(toHolder),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------- 市场卡 · 筹码(T11)
+
+/**
+ * GET /api/market-card/{cid}/pretrade 的主体(§19):下单前的六个读数。每一格读不到是
+ * null,`unavailable` 写是哪一格、为什么;和 Kalshi 的价差不在对外接口里。
+ */
+export interface MarketPretradeBody {
+  conditionId: string;
+  closed: boolean;
+  outcomes: string[];
+  /** 本站聪明钱池最新一张持仓快照里,两边各几个钱包、多少市值。null = 从没拍过快照。 */
+  smartMoney: PretradeSmartMoney | null;
+  /** 近 24 个读全了的整点小时里,单笔 ≥ $10,000 的主动成交押向两边的金额。 */
+  whaleFlow24h: PretradeWhaleFlow | null;
+  /** 前 topN 名持有人(两边合并、按钱包计现值)占未平仓量。 */
+  topHolders: PretradeTopHolders | null;
+  /** 每边前 N 名有成本价的份额里,建仓均价高于现价的占比。已结算的市场是 null。 */
+  underwater: PretradeUnderwater[] | null;
+  /** 第一个结果的盘口在中点上下 range 以内两边各挂了多少美元。 */
+  depth: PretradeDepth | null;
+  /** 领先一边到 90¢ 时,按卖一买进、拿到结算的收益率与单利年化(含吃单手续费)。 */
+  yieldToEnd: PretradeYield | null;
+  unavailable: PretradeMissing[];
+}
+
+export function toMarketPretrade(v: MarketPretrade): MarketPretradeBody {
+  const s = v.smartMoney;
+  const f = v.whaleFlow24h;
+  const t = v.topHolders;
+  const d = v.depth;
+  const y = v.yieldToEnd;
+  return {
+    conditionId: v.conditionId,
+    closed: v.closed,
+    outcomes: v.outcomes.slice(),
+    smartMoney: s
+      ? {
+          snapshotAt: s.snapshotAt,
+          stale: s.stale,
+          sides: s.sides.map((x) => ({
+            outcomeIndex: x.outcomeIndex,
+            outcome: x.outcome,
+            wallets: x.wallets,
+            valueUsd: x.valueUsd,
+          })),
+          valueShare0: s.valueShare0,
+          walletShare0: s.walletShare0,
+          hedged: s.hedged,
+        }
+      : null,
+    whaleFlow24h: f
+      ? {
+          minUsd: f.minUsd,
+          hours: f.hours,
+          toward0Usd: f.toward0Usd,
+          toward1Usd: f.toward1Usd,
+          netUsd: f.netUsd,
+          fills: f.fills,
+        }
+      : null,
+    topHolders: t
+      ? {
+          topN: t.topN,
+          shareOfOi: t.shareOfOi,
+          openInterestUsd: t.openInterestUsd,
+        }
+      : null,
+    underwater: v.underwater
+      ? v.underwater.map((u) => ({
+          outcomeIndex: u.outcomeIndex,
+          outcome: u.outcome,
+          share: u.share,
+          holders: u.holders,
+          capped: u.capped,
+        }))
+      : null,
+    depth: d
+      ? {
+          outcomeIndex: d.outcomeIndex,
+          outcome: d.outcome,
+          range: d.range,
+          mid: d.mid,
+          bestBid: d.bestBid,
+          bestAsk: d.bestAsk,
+          bidUsd: d.bidUsd,
+          askUsd: d.askUsd,
+          fetchedAt: d.fetchedAt,
+        }
+      : null,
+    yieldToEnd: y
+      ? {
+          outcomeIndex: y.outcomeIndex,
+          outcome: y.outcome,
+          entry: y.entry,
+          feePerShare: y.feePerShare,
+          ret: y.ret,
+          apr: y.apr,
+          endTs: y.endTs,
+        }
+      : null,
+    unavailable: v.unavailable.map((m) => ({
+      reading: m.reading,
+      reason: m.reason,
     })),
   };
 }

@@ -25,6 +25,7 @@ import type {
   HoldingsMovesRun,
   HoldingsMovesSummary,
   MarketHoldersBody,
+  MarketPretradeBody,
   MarketReplay,
   MarketResolution,
   OiHistoryBody,
@@ -158,6 +159,12 @@ export interface MarketCardResponse {
 
 /** GET /api/market-card/{cid}/holders 的响应体(§19)。 */
 export type MarketHoldersResponse = MarketHoldersBody & {
+  updatedAt: number;
+  notice: string;
+};
+
+/** GET /api/market-card/{cid}/pretrade 的响应体(§19)。 */
+export type MarketPretradeResponse = MarketPretradeBody & {
   updatedAt: number;
   notice: string;
 };

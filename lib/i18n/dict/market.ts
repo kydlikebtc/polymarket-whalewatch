@@ -625,4 +625,63 @@ export const DICT_MARKET: Record<string, string> = {
     "Looking back {d} days ({m} markets): 24 h after market makers were net long by more than {min}, the price moved toward their side {p} of the time (95% interval {lo}–{hi}) and against it otherwise (no-move cases left out).",
   "做市商的库存多半是被动成交堆出来的：别人卖给它，它就多了，不代表它看好那一边。只数每边前 100 名持有人里做过 1,000 个以上市场的钱包，是下限。":
     "Market-maker inventory mostly piles up from passive fills: when others sell to them they hold more, which is not a view on that side. Only wallets that have traded 1,000+ markets among the top 100 holders on each side are counted, so this is a lower bound.",
+  // 市场卡筹码条(T11,app/market/[conditionId]/PretradeStrip.tsx + pretradeView.ts)。
+  下单前看一眼: "Before you trade",
+  "持有人和盘口 {t} 读的 · 只是读数，不是信号":
+    "holders and book read {t} · readings, not a signal",
+  "只是读数，不是信号": "readings, not a signal",
+  读持有人和盘口: "Read holders and book",
+  还没有聪明钱持仓快照: "no smart-money holdings snapshot yet",
+  这个市场不在资金流记录里: "this market is not in the flow record",
+  "近 24 小时没有完整的记录": "no complete hour in the last 24 h",
+  "点「读持有人和盘口」读一次": "tap “Read holders and book” to read once",
+  "前十大 · 水下 · 盘口": "Top 10 · underwater · book",
+  还没读: "Not read yet",
+  "持有人名单和盘口要向 Polymarket 现读，打开市场卡时不读；点一下读一次，和下面持仓透视、盘口深度两段用同一份缓存。":
+    "Holders and the book are read live from Polymarket, so opening the card does not read them; tap once to read, sharing the cache with the holders and book-depth sections below.",
+  "这次没读到，稍后再读": "could not read this time, try again shortly",
+  未平仓量读不到: "open interest unavailable",
+  不在行情快照里: "not in the market snapshot",
+  "两边都不到 90¢，不算年化": "neither side at 90¢, no yield computed",
+  "已过结束时间，在等结算": "past the end time, awaiting resolution",
+  领先一边没有卖一: "no ask on the leading side",
+  聪明钱两边: "Smart money by side",
+  "本站聪明钱池最新一张持仓快照（每小时一张）：一个钱包只算一边，两边市值差不到 2 倍的算对冲、哪边都不算；仓位不到 $1,000 的不算。":
+    "The latest holdings snapshot of this site's smart-money pool (hourly): each wallet counts on one side only; wallets whose two sides differ by less than 2× are hedged and count on neither; positions under $1,000 are left out.",
+  "快照 {t}": "snapshot {t}",
+  "超过 3 小时没更新": "not updated for over 3 h",
+  池内没人持有: "No pool wallet holds it",
+  "按人数 {a} : {b}": "by wallets {a} : {b}",
+  "鲸鱼 24h 净买入": "Whale net buying 24h",
+  "单笔 ≥ $10,000 的主动成交：买第一个结果和卖第二个结果都算押第一个结果，反过来算押第二个；只算记录完整的整点小时。":
+    "Taker fills of $10,000 or more: buying the first outcome and selling the second both count toward the first outcome, and the reverse toward the second; only complete hours are counted.",
+  "押 {o} {v}": "on {o} {v}",
+  "只有 {h} 小时的记录": "only {h} h on record",
+  没有大单: "No large fills",
+  两边持平: "Even",
+  前十大持有人: "Top-10 holders",
+  "前 10 名持有人（两边合并、按钱包计现值）占未平仓量；名单是持仓透视那一份，2 分钟缓存。":
+    "The top 10 holders (both sides merged, by wallet value) as a share of open interest; the same holder list as the holders section, cached 2 minutes.",
+  "占 {p}": "{p}",
+  "未平仓 {v}": "open interest {v}",
+  持仓在水下: "Holders underwater",
+  "每边前 100 名持有人里有成本价的份额，建仓均价高于这一边现价的占多少（现在卖要亏）；不含手续费。":
+    "Among the top 100 holders on each side with a known cost, the share of shares whose average entry is above that side's current price (selling now would lose); fees excluded.",
+  "{n} 人在水下 · 每边前 100 名": "{n} underwater · top 100 per side",
+  "上下 2¢ 盘口": "Book within 2¢",
+  "第一个结果的盘口，买一卖一的中点上下 2¢ 以内挂了多少钱（价 × 份额）；只在点的那一刻读一次。":
+    "The first outcome's book: how much is resting within 2¢ of the mid between the best bid and ask (price × shares); read once when tapped.",
+  盘口读不到: "Book unavailable",
+  "买 {b} · 卖 {a}": "bids {b} · asks {a}",
+  "{o} 两边都没人挂单": "{o}: no orders on either side",
+  "{o} 中点 {p}": "{o} mid {p}",
+  到期年化: "Yield to end",
+  "和尾盘年化（/yield）同一个算法：领先一边到 90¢ 时，按它的卖一买进、拿到结算的收益率（扣吃单手续费），按剩下的天数折成单利年化。":
+    "Same method as the endgame yield (/yield): when the leading side is at 90¢ or more, the return of buying at its ask and holding to resolution (after taker fees), annualized as simple interest over the days left.",
+  手续费费率读不懂: "fee rate unreadable",
+  "买 {o} {p} · 到期收益 {r}": "buy {o} at {p} · return {r}",
+  "和 Kalshi 的价差": "Gap to Kalshi",
+  "{l}：Kalshi {k} · 本站 {p}": "{l}: Kalshi {k} · here {p}",
+  "Kalshi 减本站，都取买一卖一的中点；30 分钟内读过的报价才算。两边规则可能不完全一样，下单前先核对。":
+    "Kalshi minus this site, both at the mid of best bid and ask; only quotes read in the last 30 minutes. The two venues' rules may differ, so check before trading.",
 };

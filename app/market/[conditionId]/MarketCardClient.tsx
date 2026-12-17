@@ -36,6 +36,7 @@ import {
 } from "./orderMarks";
 import { MARKER_COLOR, MARKER_FALLBACK, MarkerKey } from "./replayMarks";
 import { OiTrendSection } from "./OiTrendSection";
+import { PretradeStrip } from "./PretradeStrip";
 import { ReplayLanes } from "./ReplayLanes";
 import {
   cursorFromPointer,
@@ -521,6 +522,9 @@ export default function MarketCard() {
           )}
         </section>
       )}
+
+      {/* 筹码条(T11):下单前要看的几个读数放在一屏里;持有人和盘口点了才读。 */}
+      <PretradeStrip conditionId={data.conditionId} />
 
       {/* 共识 / 分歧判定条 —— 一张白卡:徽章担语义色,句子担事实,
           右侧灰底名称标签列出参与的钱包与评分。 */}

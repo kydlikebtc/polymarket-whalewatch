@@ -25,7 +25,7 @@ import {
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.10" });
+const server = new McpServer({ name: "whalewatch", version: "0.3.11" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -394,6 +394,18 @@ server.registerTool(
   },
   ({ conditionId }) =>
     callApi(`/api/market-card/${conditionId}/holders`, undefined, true),
+);
+
+server.registerTool(
+  "get_market_pretrade",
+  {
+    title: "Market pre-trade readings",
+    description:
+      "Six readings to check before trading ONE market: smart-money pool holdings on each side (wallets and value, hourly snapshot), whale net buying over the last 24 whole hours (fills ≥$10k), the top-10 holders' share of open interest, the share of each side's holders underwater at the current price, order-book depth within 2¢ of the mid on the first outcome, and the annualized yield to the end date when one side is at 90¢ or more (taker fee included). A reading that could not be read is null and listed in `unavailable` with a reason. Display only, not a signal. Needs a realtime key with the `market` scope. Hits Polymarket upstream for holders and the book: 429 = back off per Retry-After; 404 = unknown market.",
+    inputSchema: { conditionId: CONDITION_ID },
+  },
+  ({ conditionId }) =>
+    callApi(`/api/market-card/${conditionId}/pretrade`, undefined, true),
 );
 
 server.registerTool(

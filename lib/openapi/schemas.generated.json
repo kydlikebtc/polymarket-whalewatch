@@ -1,5 +1,5 @@
 {
-  "contractDate": "2026-12-04",
+  "contractDate": "2026-12-17",
   "schemas": {
     "AccumBuy": {
       "type": "object",
@@ -6354,6 +6354,115 @@
         "eventStartTime"
       ]
     },
+    "MarketPretradeResponse": {
+      "type": "object",
+      "properties": {
+        "conditionId": {
+          "type": "string"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "smartMoney": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PretradeSmartMoney"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "本站聪明钱池最新一张持仓快照里,两边各几个钱包、多少市值。null = 从没拍过快照。"
+        },
+        "whaleFlow24h": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PretradeWhaleFlow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 24 个读全了的整点小时里,单笔 ≥ $10,000 的主动成交押向两边的金额。"
+        },
+        "topHolders": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PretradeTopHolders"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "前 topN 名持有人(两边合并、按钱包计现值)占未平仓量。"
+        },
+        "underwater": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/components/schemas/PretradeUnderwater"
+          },
+          "description": "每边前 N 名有成本价的份额里,建仓均价高于现价的占比。已结算的市场是 null。"
+        },
+        "depth": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PretradeDepth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "第一个结果的盘口在中点上下 range 以内两边各挂了多少美元。"
+        },
+        "yieldToEnd": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/PretradeYield"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "领先一边到 90¢ 时,按卖一买进、拿到结算的收益率与单利年化(含吃单手续费)。"
+        },
+        "unavailable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/PretradeMissing"
+          }
+        },
+        "updatedAt": {
+          "type": "number"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conditionId",
+        "closed",
+        "outcomes",
+        "smartMoney",
+        "whaleFlow24h",
+        "topHolders",
+        "underwater",
+        "depth",
+        "yieldToEnd",
+        "unavailable",
+        "updatedAt",
+        "notice"
+      ],
+      "description": "GET /api/market-card/{cid}/pretrade 的响应体(§19)。"
+    },
     "MarketReplayResponse": {
       "type": "object",
       "properties": {
@@ -8254,6 +8363,314 @@
         "none",
         "pool",
         "whitelist"
+      ]
+    },
+    "PretradeDepth": {
+      "type": "object",
+      "properties": {
+        "outcomeIndex": {
+          "type": "number"
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "range": {
+          "type": "number"
+        },
+        "mid": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "量深度用的中点;两边都没挂单是 null(那时两个金额都是 0)。"
+        },
+        "bestBid": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bestAsk": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bidUsd": {
+          "type": "number"
+        },
+        "askUsd": {
+          "type": "number"
+        },
+        "fetchedAt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "outcomeIndex",
+        "outcome",
+        "range",
+        "mid",
+        "bestBid",
+        "bestAsk",
+        "bidUsd",
+        "askUsd",
+        "fetchedAt"
+      ]
+    },
+    "PretradeMissing": {
+      "type": "object",
+      "properties": {
+        "reading": {
+          "$ref": "#/components/schemas/PretradeReading"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reading",
+        "reason"
+      ],
+      "description": "一格为什么是空的。开放集: no_snapshot     聪明钱持仓从没拍过快照not_tracked     这个市场不在资金流字典里(没进过成交前 1,000) no_whole_hours  近 24 小时一个读全了的整点小时都没有not_read        站内默认不读上游,点一下才读upstream_failed 这次没从上游读到no_open_interest 未平仓量读不到,或和名单对不上settled         已结算not_in_snapshot 不在行情快照里(成交额排不进前 1,000,或者最近两轮没见到) no_end_time     没写结束时间not_tail        两边都不到 90¢,不算尾盘年化past_end        已经过了写明的结束时间,在等结算no_entry        领先一边没有卖一、或者买进价已到 $1"
+    },
+    "PretradeReading": {
+      "type": "string",
+      "x-extensible-enum": [
+        "depth",
+        "smartMoney",
+        "topHolders",
+        "underwater",
+        "whaleFlow24h",
+        "yieldToEnd"
+      ]
+    },
+    "PretradeSmartMoney": {
+      "type": "object",
+      "properties": {
+        "snapshotAt": {
+          "type": "number",
+          "description": "这份读数用的那张快照的时刻。"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "快照比 3 小时还旧。"
+        },
+        "sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/PretradeSmartSide"
+          },
+          "description": "两边各一行(第一个结果在前),没人押的一边是 0。"
+        },
+        "valueShare0": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "第一个结果占两边市值的比例;两边都是 0 时 null。"
+        },
+        "walletShare0": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "第一个结果占两边人数的比例;两边都没人时 null。"
+        },
+        "hedged": {
+          "type": "number",
+          "description": "两边都有仓、算成对冲、哪边都不算的钱包数。"
+        }
+      },
+      "required": [
+        "snapshotAt",
+        "stale",
+        "sides",
+        "valueShare0",
+        "walletShare0",
+        "hedged"
+      ]
+    },
+    "PretradeSmartSide": {
+      "type": "object",
+      "properties": {
+        "outcomeIndex": {
+          "type": "number",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wallets": {
+          "type": "number"
+        },
+        "valueUsd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "outcomeIndex",
+        "outcome",
+        "wallets",
+        "valueUsd"
+      ]
+    },
+    "PretradeTopHolders": {
+      "type": "object",
+      "properties": {
+        "topN": {
+          "type": "number"
+        },
+        "shareOfOi": {
+          "type": "number",
+          "description": "前 topN 名(两边合并、按钱包计现值)占未平仓量。"
+        },
+        "openInterestUsd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "topN",
+        "shareOfOi",
+        "openInterestUsd"
+      ]
+    },
+    "PretradeUnderwater": {
+      "type": "object",
+      "properties": {
+        "outcomeIndex": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "share": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "有成本价的份额里均价高于现价的占比;一个有成本价的都没有、或者没有现价是 null。"
+        },
+        "holders": {
+          "type": "number",
+          "description": "水下的人数。"
+        },
+        "capped": {
+          "type": "boolean",
+          "description": "名单是不是只到前 N 名(上游给满了)。"
+        }
+      },
+      "required": [
+        "outcomeIndex",
+        "outcome",
+        "share",
+        "holders",
+        "capped"
+      ]
+    },
+    "PretradeWhaleFlow": {
+      "type": "object",
+      "properties": {
+        "minUsd": {
+          "type": "number",
+          "description": "单笔下限(美元)。"
+        },
+        "hours": {
+          "type": "number",
+          "description": "算进来的整点小时数(最多 24)。"
+        },
+        "toward0Usd": {
+          "type": "number",
+          "description": "押第一个结果的金额(买第一个 + 卖第二个)、押第二个结果的金额。"
+        },
+        "toward1Usd": {
+          "type": "number"
+        },
+        "netUsd": {
+          "type": "number",
+          "description": "toward0Usd − toward1Usd。"
+        },
+        "fills": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "minUsd",
+        "hours",
+        "toward0Usd",
+        "toward1Usd",
+        "netUsd",
+        "fills"
+      ]
+    },
+    "PretradeYield": {
+      "type": "object",
+      "properties": {
+        "outcomeIndex": {
+          "type": "number",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entry": {
+          "type": "number",
+          "description": "买进价(领先一边的卖一)。"
+        },
+        "feePerShare": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "一股的吃单手续费;开了收费、费率读不懂是 null。"
+        },
+        "ret": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "拿到结算的收益率(扣过手续费)。"
+        },
+        "apr": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "单利年化。"
+        },
+        "endTs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "outcomeIndex",
+        "outcome",
+        "entry",
+        "feePerShare",
+        "ret",
+        "apr",
+        "endTs"
       ]
     },
     "ProfileStats": {

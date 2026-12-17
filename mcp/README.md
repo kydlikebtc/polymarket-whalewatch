@@ -42,6 +42,7 @@ claude mcp add whalewatch -e WHALEWATCH_API_KEY=<your-key> -- npx -y whalewatch-
 | `get_order`             | yes, `large` scope  | One order: its fills, every event of its chain (the bus[] / webhook / stream object)       |
 | `get_market_card`       | yes, `market` scope | On-demand depth snapshot for one market (hits upstream; 429 = retry later)                 |
 | `get_market_holders`    | yes, `market` scope | Top holders on both sides of one market, smart money tagged                                |
+| `get_market_pretrade`   | yes, `market` scope | Six pre-trade readings of one market: smart money, whale flow, holders, depth, yield       |
 | `get_market_resolution` | yes, `market` scope | Where one market stands in UMA resolution                                                  |
 | `get_event_card`        | yes, `market` scope | Every sub-market of one event side by side: price sum, 24h large fills, holdings, alerts   |
 | `get_wallet_pnl`        | yes, `wallet` scope | One wallet's PnL history split into positions vs rebates/rewards, all-in vs profile figure |
@@ -66,6 +67,9 @@ machine-readable OpenAPI 3.1 document: <https://whalewatch.wired.fund/api-docs/o
 
 - Read-only by design: this package holds no keys of its own, places no orders, and every
   tool maps onto exactly one documented endpoint.
+- 0.3.11: `get_market_pretrade`, the six pre-trade readings of one market (smart-money holdings per side,
+  whale net buying over 24 h, top-10 share of open interest, holders underwater, book depth within 2¢,
+  yield to end for markets at 90¢ or more). Needs a realtime key with the `market` scope.
 - 0.3.10: `get_orders` and `get_order`, the order lookups. This site merges one wallet's fills on the same
   side of one market within a few minutes into one order and links its later adds, exits and flips into a
   chain; `get_order` also returns the fills (kept 90 days), every event of the chain (the same object that
