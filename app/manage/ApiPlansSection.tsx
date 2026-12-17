@@ -1,0 +1,248 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  API_PLAN_IDS,
+  API_PLAN_LABEL,
+  type ApiPlan,
+  type ApiPlanId,
+  type ApiPlans,
+} from "../../lib/apiPlans";
+import { authHeaders } from "./shared";
+
+// /manage「会员账单」里的「API 套餐」(Y30,T21)。改五个套餐的限速、深度、能力和显示价位;
+// 给一把 key 直接指定套餐(Business、Enterprise 这类面议客户走这条)。真正的售价是上面
+// 「商品配置」里类别为「API 套餐」的商品。
+
+const BOOLS: [keyof ApiPlan, string][] = [
+  ["realtimeSignals", "实时信号"],
+  ["stream", "实时流"],
+  ["webhook", "Webhook"],
+  ["walletIntel", "钱包情报"],
+  ["commercial", "可商用"],
+  ["attribution", "要求署名"],
+];
+
+export default function ApiPlansSection({ token }: { token: string }) {
+  const [plans, setPlans] = useState<ApiPlans | null>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [keyId, setKeyId] = useState("");
+  const [keyPlan, setKeyPlan] = useState<ApiPlanId | "">("");
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/admin/api-plans", {
+        headers: authHeaders(token),
+        cache: "no-store",
+      });
+      const v = await r.json();
+      if (!r.ok) throw new Error(v.error || "加载失败");
+      setPlans(v.plans);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "加载失败");
+    }
+  }, [token]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function post(body: unknown, done: string) {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      const r = await fetch("/api/admin/api-plans", {
+        method: "POST",
+        headers: { ...authHeaders(token), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const v = await r.json();
+      if (!r.ok) throw new Error(v.error || "操作失败");
+      if (v.plans) setPlans(v.plans);
+      setNote(done);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const edit = (id: ApiPlanId, patch: Partial<ApiPlan>) =>
+    plans && setPlans({ ...plans, [id]: { ...plans[id], ...patch } });
+
+  return (
+    <section className="ds-card" style={{ padding: "var(--s-4)" }}>
+      <h3>API 套餐</h3>
+      <p className="ds-hint">
+        key 没有指定套餐、主人也没买 API
+        套餐时，按老规则走（跟着主人的会员），一个字节都不变。
+      </p>
+      {error && (
+        <div className="ds-callout ds-callout--warn" role="alert">
+          {error}
+        </div>
+      )}
+      {note && <p className="ds-callout">{note}</p>}
+      {plans && (
+        <div className="ds-table-wrap">
+          <table className="ds-table">
+            <thead>
+              <tr>
+                <th>套餐</th>
+                <th className="is-right">每分钟</th>
+                <th>历史深度</th>
+                <th className="is-right">流连接</th>
+                {BOOLS.map(([, label]) => (
+                  <th key={label}>{label}</th>
+                ))}
+                <th className="is-right">显示价位 $/月</th>
+              </tr>
+            </thead>
+            <tbody>
+              {API_PLAN_IDS.map((id) => {
+                const p = plans[id];
+                return (
+                  <tr key={id}>
+                    <td>{API_PLAN_LABEL[id]}</td>
+                    <td className="is-right">
+                      <input
+                        className="ds-input"
+                        style={{ width: 90 }}
+                        type="number"
+                        min={1}
+                        value={p.ratePerMin}
+                        onChange={(e) =>
+                          edit(id, { ratePerMin: Number(e.target.value) })
+                        }
+                      />
+                    </td>
+                    <td>
+                      <select
+                        className="ds-input"
+                        value={p.dataDepth}
+                        onChange={(e) =>
+                          edit(id, {
+                            dataDepth: e.target.value as ApiPlan["dataDepth"],
+                          })
+                        }
+                      >
+                        <option value="free">日线 7 天</option>
+                        <option value="paid">小时线 90 天</option>
+                        <option value="dev">5 分钟线 全部</option>
+                      </select>
+                    </td>
+                    <td className="is-right">
+                      <input
+                        className="ds-input"
+                        style={{ width: 64 }}
+                        type="number"
+                        min={0}
+                        value={p.streamConnections}
+                        onChange={(e) =>
+                          edit(id, {
+                            streamConnections: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </td>
+                    {BOOLS.map(([k, label]) => (
+                      <td key={label}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${API_PLAN_LABEL[id]} ${label}`}
+                          checked={Boolean(p[k])}
+                          onChange={(e) => edit(id, { [k]: e.target.checked })}
+                        />
+                      </td>
+                    ))}
+                    <td className="is-right">
+                      <input
+                        className="ds-input"
+                        style={{ width: 90 }}
+                        type="number"
+                        min={0}
+                        placeholder="面议"
+                        value={p.listPriceUsd ?? ""}
+                        onChange={(e) =>
+                          edit(id, {
+                            listPriceUsd:
+                              e.target.value === ""
+                                ? null
+                                : Number(e.target.value),
+                          })
+                        }
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="service-links" style={{ marginTop: "var(--s-3)" }}>
+        <button
+          className="ds-btn ds-btn--primary"
+          disabled={busy || !plans}
+          onClick={() =>
+            void post({ action: "savePlans", plans }, "套餐已保存")
+          }
+        >
+          保存套餐
+        </button>
+        <button className="ds-btn" disabled={busy} onClick={() => void load()}>
+          放弃改动
+        </button>
+      </div>
+      <form
+        className="service-grid"
+        style={{ marginTop: "var(--s-4)" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void post(
+            {
+              action: "setKeyPlan",
+              keyId: Number(keyId),
+              apiPlan: keyPlan || null,
+            },
+            keyPlan
+              ? `key #${keyId} 指定为 ${API_PLAN_LABEL[keyPlan]}`
+              : `key #${keyId} 的指定已清掉`,
+          );
+        }}
+      >
+        <label>
+          key 编号
+          <input
+            className="ds-input"
+            required
+            type="number"
+            min={1}
+            value={keyId}
+            onChange={(e) => setKeyId(e.target.value)}
+          />
+        </label>
+        <label>
+          指定套餐
+          <select
+            className="ds-input"
+            value={keyPlan}
+            onChange={(e) => setKeyPlan(e.target.value as ApiPlanId | "")}
+          >
+            <option value="">不指定（看购买 / 老规则）</option>
+            {API_PLAN_IDS.map((id) => (
+              <option key={id} value={id}>
+                {API_PLAN_LABEL[id]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="ds-btn" disabled={busy || !keyId}>
+          保存
+        </button>
+      </form>
+    </section>
+  );
+}

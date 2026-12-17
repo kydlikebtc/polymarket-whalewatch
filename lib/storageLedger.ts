@@ -2,6 +2,7 @@
 // can't resolve the "node:" scheme in server bundles.
 import { PERPS_1H_KEEP_DAYS, PERPS_1M_KEEP_DAYS } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
+import { API_USAGE_KEEP_DAYS } from "./apiUsage";
 import { SETTLE_RISK_DAY_KEEP_DAYS } from "./settleRiskSchema";
 import { VERDICT_KEEP_DAYS } from "./followVerdictSchema";
 import fs from "fs";
@@ -285,6 +286,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "永续采集（每写一轮删掉更早的轮）",
   },
   {
+    table: "api_usage_day",
+    column: "day",
+    unit: "day",
+    keepDays: API_USAGE_KEEP_DAYS,
+    archive: false,
+    what: "每把 API key 每天每组接口的调用数（Y30），用量面板和管理页客户表读它",
+    prunedBy: "API 计量（引擎每小时清一次）",
+  },
+  {
     table: "alert_latency",
     column: "sent_at",
     unit: "sec",
@@ -553,6 +563,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     table: "event_recaps",
     what: "大事件的复盘页（Y28）：最后一个市场结算满 24 小时后定稿一次的全部内容",
     why: "/recap/<事件> 是永久链接，定稿后不改；一周几行",
+  },
+  {
+    table: "billing_api_grants",
+    what: "买到的 API 套餐（Y30）：谁、哪个套餐、从哪天到哪天、来自哪笔付款，退款时标撤销",
+    why: "账单记录，和会员授予一样不删；一笔付款一行",
   },
   {
     table: "switch_log",

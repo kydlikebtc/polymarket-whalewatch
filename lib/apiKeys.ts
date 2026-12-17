@@ -5,6 +5,8 @@ import type { DB } from "./db";
 import { scopeForEvent } from "./keyScopes";
 import { ensureDevUser, getUser, type Plan } from "./users";
 import { effectiveTierFor, entitlementFor } from "./planEntitlements";
+import { resolveKeyPlan, type KeyPlan } from "./apiPlanStore";
+import type { ApiPlanId } from "./apiPlans";
 
 // 对外信号批次 2:多租户只读密钥。
 // 与 SIGNAL_FEED_TOKEN(env 单 token)的关系:env token 保留为 mm-mobile
@@ -42,6 +44,8 @@ export function issueApiKey(
      * 都是越权或漏查。
      */
     ownerUserId: number;
+    /** 管理页签发时直接指定的套餐(Y30 / T21);不传 = 不指定。 */
+    apiPlan?: ApiPlanId | null;
   },
   nowSec: number = Math.floor(Date.now() / 1000),
 ): IssuedKey {
@@ -50,7 +54,7 @@ export function issueApiKey(
   const key = `wlk_${randomBytes(24).toString("base64url")}`;
   const res = db
     .prepare(
-      "INSERT INTO api_keys (key_hash, label, tier, created_at, bus_types, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO api_keys (key_hash, label, tier, created_at, bus_types, owner_user_id, api_plan) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       hashKey(key),
@@ -63,6 +67,7 @@ export function issueApiKey(
         ? JSON.stringify(opts.busTypes)
         : null,
       opts.ownerUserId,
+      opts.apiPlan ?? null,
     );
   return { id: Number(res.lastInsertRowid), key };
 }
@@ -73,6 +78,11 @@ export interface ApiKeyInfo {
   tier: ApiKeyTier;
   /** null = 不限(全部类型);数组 = 只订阅这些。 */
   busTypes: string[] | null;
+  /**
+   * API 套餐(Y30 / T21):key 上直接指定的,或主人买到的。老 key 没有这个字段 ——
+   * 不是 null,是整个不出现,老 key 走的每一条路径都看不见它。
+   */
+  apiPlan?: KeyPlan;
 }
 
 /** Read current authorization without mutating audit timestamps. No implicit legacy migration. */
@@ -82,11 +92,23 @@ export function getApiKeyAccessById(
   nowSec: number = Math.floor(Date.now() / 1000),
 ): ApiKeyInfo | null {
   const row = db.prepare(
-    "SELECT id, label, tier, bus_types, owner_user_id FROM api_keys WHERE id = ? AND revoked_at IS NULL",
-  ).get(id) as { id: number; label: string; tier: string; bus_types: string | null; owner_user_id: number | null } | undefined;
+    "SELECT id, label, tier, bus_types, owner_user_id, api_plan FROM api_keys WHERE id = ? AND revoked_at IS NULL",
+  ).get(id) as { id: number; label: string; tier: string; bus_types: string | null; owner_user_id: number | null; api_plan: string | null } | undefined;
   if (!row || row.owner_user_id == null) return null;
   const owner = getUser(db, row.owner_user_id);
   if (!owner || owner.status !== "active") return null;
+  // 有套餐的 key:有效性只看主人正常 + 套餐有效(只买 API、没买会员的客户也能有 key);
+  // 信号实时与否看套餐。没有套餐 = 老 key,往下照旧。
+  const apiPlan = resolveKeyPlan(db, { apiPlan: row.api_plan, ownerUserId: row.owner_user_id }, nowSec);
+  if (apiPlan) {
+    return {
+      id: row.id,
+      label: row.label,
+      tier: row.tier === "realtime" && apiPlan.plan.realtimeSignals ? "realtime" : "delayed",
+      busTypes: parseBusTypes(row.bus_types),
+      apiPlan,
+    };
+  }
   const tier = effectiveTierFor(owner, nowSec);
   if (entitlementFor(db, tier).keyLimit <= 0) return null;
   return {
@@ -224,6 +246,8 @@ export interface ApiKeyRow {
   revokedAt: number | null;
   lastUsedAt: number | null;
   ownerUserId: number | null;
+  /** 管理页直接指定的套餐(Y30 / T21);没指定时整个字段不出现,老返回逐字节不变。 */
+  apiPlan?: string;
 }
 
 /**
@@ -238,7 +262,7 @@ export function listApiKeys(db: DB, ownerUserId?: number): ApiKeyRow[] {
   return (
     db
       .prepare(
-        `SELECT id, label, tier, created_at, revoked_at, last_used_at, bus_types, owner_user_id FROM api_keys${where} ORDER BY id`,
+        `SELECT id, label, tier, created_at, revoked_at, last_used_at, bus_types, owner_user_id, api_plan FROM api_keys${where} ORDER BY id`,
       )
       .all(...args) as {
       id: number;
@@ -249,6 +273,7 @@ export function listApiKeys(db: DB, ownerUserId?: number): ApiKeyRow[] {
       last_used_at: number | null;
       bus_types: string | null;
       owner_user_id: number | null;
+      api_plan: string | null;
     }[]
   ).map((r) => ({
     id: r.id,
@@ -259,6 +284,7 @@ export function listApiKeys(db: DB, ownerUserId?: number): ApiKeyRow[] {
     lastUsedAt: r.last_used_at,
     busTypes: parseBusTypes(r.bus_types),
     ownerUserId: r.owner_user_id,
+    ...(r.api_plan ? { apiPlan: r.api_plan } : {}),
   }));
 }
 

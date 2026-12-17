@@ -5,6 +5,7 @@ import {
   listApiKeys,
   revokeApiKey,
 } from "../../../../lib/apiKeys";
+import { API_PLAN_IDS } from "../../../../lib/apiPlans";
 import { openDb } from "../../../../lib/db";
 import { ensureDevUser } from "../../../../lib/users";
 
@@ -21,6 +22,8 @@ const IssueBody = z.object({
   tier: z.enum(["realtime", "delayed"]).default("delayed"),
   // 订阅范围:该 key 能拿到哪些信号类型。省略/空 = 不限(既有行为)。
   busTypes: z.array(z.string().min(1)).optional(),
+  // API 套餐(Y30 / T21):签发时直接指定。省略 = 不指定(老规则)。
+  apiPlan: z.enum(API_PLAN_IDS).optional(),
 });
 
 const LIMITS = { perIp: 30, global: 60 };
@@ -59,6 +62,7 @@ export async function POST(req: Request) {
       tier: body.tier,
       ownerUserId: owner.id,
       busTypes: body.busTypes?.length ? body.busTypes : null,
+      ...(body.apiPlan ? { apiPlan: body.apiPlan } : {}),
       notice: "明文 key 只显示这一次,库中仅存哈希 — 请立即保存",
     });
   } finally {

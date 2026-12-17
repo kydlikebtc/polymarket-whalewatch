@@ -575,6 +575,7 @@ describe("PERMANENT_TABLES", () => {
       "weekly_reports",
       "index_daily",
       "event_recaps",
+      "billing_api_grants",
       "switch_log",
       "perps_instruments",
       "perps_stats_day",
