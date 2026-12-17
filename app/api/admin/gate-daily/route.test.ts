@@ -42,6 +42,7 @@ describe("/api/admin/gate-daily", () => {
     expect(body.rows).toEqual([]);
     expect(body.gates).toHaveLength(14);
     expect(body.gates[0]).not.toHaveProperty("read");
+    expect(body.lastChanges).toEqual({});
   });
 
   it("算过一天：读到那一天的行和结论用词；?day 不合格式 400；没碰上游", async () => {

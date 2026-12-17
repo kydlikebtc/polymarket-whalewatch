@@ -38,6 +38,15 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Switch board (开关总表)
+
+The first sub-tab of 阈值重推 on /manage (and its default) lists every default-off switch and pending decision from the
+same registry as the daily gate readings: what it changes, the basis, the latest reading and verdict with a 14-day trend,
+the last change, and a button to the card where it is flipped. No flip button on the page. Changes are now recorded in
+`switch_log` (permanent, a few rows) by the writers themselves: order engine config (order push, small-only push,
+same-event merge, main basis, build layer), hedge tag, same owner, and the Telegram targets and Discord routes that make
+up the overview outlets. Changes before this release show 「没有记录」.
+
 ### 2026-12-17 — Daily switch and gate readings (开关与闸门每日读数)
 
 The weekly Gate readings workflow has skipped every run since 12-07 because its two repository secrets are unset, so

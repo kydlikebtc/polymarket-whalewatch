@@ -66,8 +66,10 @@ export const PIPE_SUBS = [
 ] as const;
 
 // 「阈值重推」「健康度」原来是一长页一路往下排（阈值重推满屏十几张卡片），2026-12-06 拆成子页签，
-// 每次只挂一个子模块。合单校准按用途分三组：开开关前看的闸门、推送效果、研究读数。
+// 每次只挂一个子模块。合单校准按用途分三组：开开关前看的闸门、推送效果、研究读数。2026-12-17 起
+// 第一个子页是「开关总表」（Y2）：默认关的开关和待定的决定一页看全，默认打开它。
 export const WF_SUBS = [
+  { id: "switches", label: "开关总表" },
   { id: "wf-backtest", label: "阈值回测" },
   { id: "holdings-check", label: "持仓信号验证" },
   { id: "settlement-check", label: "结算口径核对" },
@@ -104,7 +106,7 @@ export type SubTab = keyof typeof SUBS;
 export const DEFAULT_SUBS: { [K in SubTab]: (typeof SUBS)[K][number]["id"] } = {
   lines: "line-overview",
   pipes: "pipe-overview",
-  wf: "wf-backtest",
+  wf: "switches",
   health: "health-engine",
 };
 

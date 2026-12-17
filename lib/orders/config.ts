@@ -1,4 +1,5 @@
 import type { DB } from "../db";
+import { logSwitch, onOff } from "../switchLog";
 import { DEFAULT_TIERS_USD } from "./tiers";
 
 // 合单引擎的配置（拆单聚合 S10）。存在 config 表的 order_engine 键里，改动记进 config_history，
@@ -263,6 +264,22 @@ export function setOrderEngineConfig(
     }
     const wasLive = orderPushLive(before);
     const isLive = orderPushLive(next);
+    // 开关总表的改动记录（Y2）：只记总表上那几个开关，前后一样的不记。
+    const basisWord = (b: MainBasis) => (b === "order" ? "合单" : "逐笔");
+    const switches: [string, string, string][] = [
+      ["order_push", onOff(wasLive), onOff(isLive)],
+      [
+        "small_only_push",
+        onOff(before.smallOnlyPush),
+        onOff(next.smallOnlyPush),
+      ],
+      ["event_merge", onOff(before.eventMerge), onOff(next.eventMerge)],
+      ["main_basis", basisWord(before.mainBasis), basisWord(next.mainBasis)],
+      ["build_accum", onOff(before.buildAccum), onOff(next.buildAccum)],
+    ];
+    for (const [key, from, to] of switches) {
+      logSwitch(db, key, from, to, undefined, nowSec);
+    }
     if (wasLive !== isLive) {
       const periods = readPushPeriods(db).filter(
         ([, to]) => to == null || to >= nowSec - PUSH_PERIOD_KEEP_SEC,

@@ -5,6 +5,7 @@ import { initializeDiscordSchema } from "./discordSchema";
 import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
+import { initializeSwitchLogSchema } from "./switchLog";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
@@ -1400,6 +1401,8 @@ export function openDb(path = "data.sqlite") {
   initializeNotificationsSchema(db);
   // 浏览器推送的订阅(下一轮脑暴 W14,lib/webPush.ts)。
   initializeWebPushSchema(db);
+  // 开关改动记录(Y2,lib/switchLog.ts):开关总表的「上次改动」。永久,行数很少。
+  initializeSwitchLogSchema(db);
   // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
   initializeOnboardingSchema(db);
   // 周报存档(下一轮脑暴 W15,lib/weeklyArchive.ts):每周一冻一份上一周的成绩单。

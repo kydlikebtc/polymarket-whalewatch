@@ -7617,3 +7617,11 @@ button.heat__group-head:focus-visible {
 .compare-table th:not(:first-child) {
   min-width: 140px;
 }
+
+/* 管理页「开关总表」（Y2）：八列，641–1100 像素之间挤在一屏里每格只剩几个字，给表一个最小宽度、
+   在外层横向滚动；640 像素以下表格本来就改成一行一张卡片，不受影响。 */
+@media (min-width: 641px) {
+  .switch-board-table {
+    min-width: 1040px;
+  }
+}

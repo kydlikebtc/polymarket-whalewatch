@@ -1,4 +1,5 @@
 import type { DB } from "./db";
+import { logSwitch, onOff } from "./switchLog";
 
 // 疑似同一人（下一轮脑暴 W18，2026-12-11）：把可能是同一个人的几个钱包聚在一起，附证据，只展示不下结论。
 //
@@ -376,6 +377,7 @@ export function getEntityPublic(db: DB): boolean {
 }
 
 export function setEntityPublic(db: DB, on: boolean): void {
+  logSwitch(db, "same_entity_public", onOff(getEntityPublic(db)), onOff(on));
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(ENTITY_PUBLIC_KEY, on ? "1" : "0");

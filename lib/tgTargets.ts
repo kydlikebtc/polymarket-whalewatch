@@ -34,6 +34,7 @@
 // 让「不小心渲染到前端」在类型层就不可能。
 import { z } from "zod";
 import type { DB } from "./db";
+import { trackOverviewOutlets } from "./overviewOutlets";
 import {
   editMessageText,
   isPermanentSendError,
@@ -276,7 +277,7 @@ export function listTargets(db: DB): TgTargetRow[] {
   }));
 }
 
-export function addTarget(
+function addTargetRaw(
   db: DB,
   i: {
     label: string;
@@ -304,7 +305,7 @@ export function addTarget(
   return Number(r.lastInsertRowid);
 }
 
-export function updateTarget(
+function updateTargetRaw(
   db: DB,
   id: number,
   patch: { label?: string; kinds?: Partial<TgKinds>; delayMin?: number },
@@ -332,7 +333,7 @@ export function updateTarget(
   );
 }
 
-export function setPaused(db: DB, id: number, paused: boolean): boolean {
+function setPausedRaw(db: DB, id: number, paused: boolean): boolean {
   return (
     db
       .prepare("UPDATE tg_targets SET paused = ? WHERE id = ?")
@@ -340,10 +341,35 @@ export function setPaused(db: DB, id: number, paused: boolean): boolean {
   );
 }
 
-export function deleteTarget(db: DB, id: number): boolean {
+function deleteTargetRaw(db: DB, id: number): boolean {
   return (
     db.prepare("DELETE FROM tg_targets WHERE id = ?").run(id).changes === 1
   );
+}
+
+// 改目标的四个写入都包一层：「全站总览外发」这个开关开没开取决于目标勾没勾 overview、暂没暂停，
+// 前后变了就记进开关改动记录（lib/overviewOutlets.ts，Y2）。
+export function addTarget(
+  db: DB,
+  i: Parameters<typeof addTargetRaw>[1],
+): number {
+  return trackOverviewOutlets(db, () => addTargetRaw(db, i));
+}
+
+export function updateTarget(
+  db: DB,
+  id: number,
+  patch: Parameters<typeof updateTargetRaw>[2],
+): boolean {
+  return trackOverviewOutlets(db, () => updateTargetRaw(db, id, patch));
+}
+
+export function setPaused(db: DB, id: number, paused: boolean): boolean {
+  return trackOverviewOutlets(db, () => setPausedRaw(db, id, paused));
+}
+
+export function deleteTarget(db: DB, id: number): boolean {
+  return trackOverviewOutlets(db, () => deleteTargetRaw(db, id));
 }
 
 /** 发送结果回写:成功清零失败计数,失败累加并留最后一条错误。 */
