@@ -1265,4 +1265,8 @@ export const DICT_DOCS: Record<string, string> = {
   // 钱包对比(W16,/wallet/compare)
   "点「对比」打开 /wallet/compare，把这个钱包带过去，再补一两个地址：三个钱包以内并排看现在的持仓哪里重叠（同边、反向还是对冲）、近 30 天三层战绩，和近 90 天在都买过的市场里谁先大额买进、领先多久。":
     "Press Compare to open /wallet/compare with this wallet and add one or two more addresses: up to three wallets side by side, showing where their current positions overlap (same side, opposite or hedged), their 30-day record at three levels, and, in markets they all bought, who bought big first over 90 days and by how long.",
+  "现价下面一排「下单前看一眼」：聪明钱两边、鲸鱼 24 小时净买入、前十大持有人占未平仓量、每边持仓在水下的占比、上下 2¢ 的盘口深度和到期年化，有 Kalshi 配对的再加一格价差；持有人和盘口点「读持有人和盘口」才读。":
+    "Under the prices, a “Before you trade” row: smart money by side, whale net buying over 24 h, the top-10 holders' share of open interest, the share of each side's holders underwater, book depth within 2¢ and the yield to end, plus a gap cell for markets paired with Kalshi; holders and the book are read only when you tap “Read holders and book”.",
+  "「下单前看一眼」只是读数，不是信号；鼠标停在一格上看口径。到期年化只在领先一边到 90¢ 的市场上算，是拿到结算的收益折成的单利，不是保证收益。":
+    "“Before you trade” is readings, not a signal; hover a cell for how it is measured. Yield to end is only computed when the leading side is at 90¢ or more; it is the return to resolution as simple interest, not a guaranteed return.",
 };

@@ -1973,6 +1973,21 @@ html[lang="en"] .topbar__sep {
   line-height: var(--lh-snug);
 }
 
+/* 格数随市场变的 KPI 条（市场卡筹码条，T11）：用弹性换行代替网格，最后一行的格子撑满，
+   不留灰底空格子；手机上两格一行。 */
+.kpi--flex {
+  display: flex;
+  flex-wrap: wrap;
+}
+.kpi--flex > .kpi-card {
+  flex: 1 1 200px;
+}
+@media (max-width: 640px) {
+  .kpi--flex > .kpi-card {
+    flex-basis: 140px;
+  }
+}
+
 /* 正好四格的 KPI 条（.kpi--four）：平板竖屏那一档宽度一行放不下四格，自动换行会
    摆成 3 + 1、右下留一块灰底；这一档改成 2 × 2。手机（≤640px）本来就是两列。 */
 @media (min-width: 641px) and (max-width: 860px) {

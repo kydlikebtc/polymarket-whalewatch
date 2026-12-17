@@ -13,7 +13,7 @@
 | `/api/signals`                   | `GET`                 | API key       | 30s   | 主 feed：信号（事件）+ 视图                   |
 | `/api/signals/list`              | `GET`                 | API key       | 30s   | 名录：这把 key 实际收得到哪些信号（§4.1）     |
 | `/api/market-card/{cid}`         | `GET`                 | API key       | 30s   | 单市场深度卡（`realtime` + `market` 范围）    |
-| `/api/market-card/{cid}/*`       | `GET`                 | API key       | 见§19 | 深度卡子段：持仓 / 结算 / 复盘（§19）         |
+| `/api/market-card/{cid}/*`       | `GET`                 | API key       | 见§19 | 深度卡子段：持仓 / 结算 / 复盘 / 筹码（§19）  |
 | `/api/wallet-card/{address}/pnl` | `GET`                 | API key       | 600s  | 钱包盈亏拆解（`realtime` + `wallet` 范围）    |
 | `/api/holdings-board`            | `GET`                 | API key       | 无    | 聪明钱持仓榜（读物，每小时一张快照，§18）     |
 | `/api/holdings-moves`            | `GET`                 | API key       | 无    | 持仓变动流（读物，每小时比一次，§20）         |
@@ -1495,6 +1495,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 
 ## 16. 变更记录
 
+- **2026-12-17** 新增 `GET /api/market-card/{cid}/pretrade`（§19，市场卡「筹码」子段）：下单前的六个读数
+  ——聪明钱两边、鲸鱼 24 小时净买入、前十大占未平仓量、每边水下占比、第一个结果上下 2¢ 的盘口深度、尾盘
+  到期年化。范围 `market`，`realtime` 专属，每 key 每分钟 10 次。某一格读不到只空那一格，`unavailable`
+  写原因。和 Kalshi 的价差不在对外接口里。MCP server 加一个只读工具 `get_market_pretrade`（0.3.11）。
+  additive，既有端点和字段零变更。
+
 - **2026-12-04** 策略中心新增一个**影子档**「巨鲸（合单影子）」（`whale_follow_order_shadow`，§8.3，
   拆单聚合）：巨鲸档按合单的版本，只做纸面记录、不推送。本契约内的端点与字段无任何变化：影子档不出现在
   `GET /api/signals`、webhook、`/api-docs` 的实时状态表和 key 的信号目录里；参数指纹（`/api/record` 的
@@ -2229,13 +2235,14 @@ interface BigWinners {
 ## 19. 按需查询：市场卡子段与钱包卡
 
 与 §14 深度卡同一类端点：你点名一个市场或钱包，我们**现打上游**取一份答案
-（2026-11-03 新增）。三个市场卡子段挂在 `/api/market-card/{cid}/` 下，与深度卡同一个
+（2026-11-03 新增；筹码子段 2026-12-17 新增）。四个市场卡子段挂在 `/api/market-card/{cid}/` 下，与深度卡同一个
 范围 `market`；钱包卡单开一个范围 `wallet`（钱包不是市场）。都是 **`realtime` 专属**，
 都与本站网页共用同一份上游缓存——你和网页看同一个市场，上游只打一遍。
 
 | 端点                                | 范围     | 一次的上游开销                           | 缓存                         | 每 key 每分钟             |
 | ----------------------------------- | -------- | ---------------------------------------- | ---------------------------- | ------------------------- |
 | `/api/market-card/{cid}/holders`    | `market` | `/v2/holders` + `/v2/oi`                 | 2 分钟                       | 15 次                     |
+| `/api/market-card/{cid}/pretrade`   | `market` | 同持仓子段 + CLOB `/book` 1 次           | 持有人 2 分钟；盘口 15 秒    | 10 次                     |
 | `/api/market-card/{cid}/resolution` | `market` | `/v2/resolutions` 1 次                   | 按阶段 10 / 5 / 1 分钟       | 30 次                     |
 | `/api/market-card/{cid}/replay`     | `market` | 全程 1 次；近 7 天 4 段曲线 + 1–3 页成交 | 全程 10 分钟；近 7 天 2 分钟 | 全程 30 次，近 7 天 10 次 |
 | `/api/wallet-card/{address}/pnl`    | `wallet` | `/v2/user-pnl` + `/v2/user-stats`        | 10 分钟                      | 15 次                     |
@@ -2298,6 +2305,81 @@ interface MarketHolders {
   notice: string;
 }
 ```
+
+### `GET /api/market-card/{cid}/pretrade`
+
+筹码：下单前要看的六个读数一次给齐（2026-12-17 新增）。四样读本站已有的数据——聪明钱池的
+持仓快照、本站记的大单资金流、行情快照；两样打上游——持有人名单（与持仓子段同一份缓存）和第一个
+结果的盘口。某一格读不到只空那一格，`unavailable` 写是哪一格、为什么，整个响应照常 `200`。
+和 Kalshi 的价差只在网页上，不在这里。只是读数，不是信号。
+
+```typescript
+interface MarketPretrade {
+  updatedAt: number;
+  conditionId: string;
+  closed: boolean;
+  outcomes: string[];
+  smartMoney: {
+    snapshotAt: number; // 用的那张持仓快照的时刻（每小时一张）
+    stale: boolean; // 快照比 3 小时还旧
+    sides: {
+      outcomeIndex: 0 | 1;
+      outcome: string | null;
+      wallets: number; // 一个钱包只算一边；两边市值差不到 2 倍算对冲，哪边都不算
+      valueUsd: number;
+    }[]; // 两边各一行，没人押的一边是 0
+    valueShare0: number | null; // 第一个结果占两边市值；两边都是 0 时 null
+    walletShare0: number | null;
+    hedged: number; // 对冲、没算进两边的钱包数
+  } | null; // null = 从没拍过快照；两边都是 0 = 池里没人持有
+  whaleFlow24h: {
+    minUsd: number; // 单笔下限，10000
+    hours: number; // 算进来的整点小时数（最多 24，只算记录完整的小时）
+    toward0Usd: number; // 押第一个结果：买第一个 + 卖第二个（主动成交一方）
+    toward1Usd: number;
+    netUsd: number; // toward0Usd − toward1Usd
+    fills: number;
+  } | null; // null = 这个市场不在资金流记录里，或近 24 小时没有完整的小时
+  topHolders: {
+    topN: number;
+    shareOfOi: number; // 前 topN 名（两边合并、按钱包计现值）占未平仓量
+    openInterestUsd: number;
+  } | null;
+  underwater: {
+    outcomeIndex: number | null;
+    outcome: string | null;
+    share: number | null; // 有成本价的份额里，建仓均价高于这一边现价的占比（每边前 N 名）
+    holders: number; // 水下的人数
+    capped: boolean; // 名单只到前 N 名
+  }[] | null; // 已结算的市场是 null
+  depth: {
+    outcomeIndex: number; // 读的是第一个结果的盘口
+    outcome: string | null;
+    range: number; // 0.02：中点上下 2¢
+    mid: number | null; // 买一卖一的中点；只有一边有挂单时取那一边的最优价
+    bestBid: number | null;
+    bestAsk: number | null;
+    bidUsd: number; // 价 × 份额
+    askUsd: number;
+    fetchedAt: number;
+  } | null;
+  yieldToEnd: {
+    outcomeIndex: 0 | 1; // 领先的一边（到 90¢）
+    outcome: string | null;
+    entry: number; // 买进价 = 那一边的卖一
+    feePerShare: number | null; // 一股的吃单手续费；费率读不懂时 null
+    ret: number | null; // 拿到结算的收益率，扣过手续费
+    apr: number | null; // 单利年化
+    endTs: number; // 写明的结束时间
+  } | null; // 与 /yield 尾盘表同一个算法；两边都不到 90¢ 时 null
+  unavailable: { reading: string; reason: string }[];
+  notice: string;
+}
+```
+
+`unavailable[].reading` 是上面六个字段名之一；`reason` 是开放集，现有：`no_snapshot`、
+`not_tracked`、`no_whole_hours`、`upstream_failed`、`no_open_interest`、`settled`、
+`not_in_snapshot`、`no_end_time`、`not_tail`、`past_end`、`no_entry`。`404` = 不认识这个市场。
 
 ### `GET /api/market-card/{cid}/resolution`
 

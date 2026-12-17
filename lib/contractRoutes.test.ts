@@ -38,6 +38,22 @@ vi.mock("./gamma", async (importOriginal) => ({
       ]),
     ),
 }));
+// 筹码子段的盘口(T11):一档买一档卖,不打 CLOB。
+vi.mock("./marketBook", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./marketBook")>()),
+  buildMarketBook: async (_db: unknown, cid: string, outcomeIndex: number) => ({
+    conditionId: cid,
+    outcomeIndex,
+    outcome: "Yes",
+    outcomes: ["Yes", "No"],
+    closed: false,
+    bids: [{ price: 0.49, size: 100 }],
+    asks: [{ price: 0.51, size: 100 }],
+    tickSize: 0.01,
+    lastTradePrice: null,
+    fetchedAt: 1,
+  }),
+}));
 vi.mock("./priceHistoryV2", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./priceHistoryV2")>()),
   fetchFineSeries: async () => ({ points: [], truncated: false }),
@@ -117,6 +133,7 @@ import { GET as eventCard } from "../app/api/event-card/[slug]/route";
 import { GET as holdingsBoard } from "../app/api/holdings-board/route";
 import { GET as holdingsMoves } from "../app/api/holdings-moves/route";
 import { GET as marketHolders } from "../app/api/market-card/[conditionId]/holders/route";
+import { GET as marketPretrade } from "../app/api/market-card/[conditionId]/pretrade/route";
 import { GET as marketReplay } from "../app/api/market-card/[conditionId]/replay/route";
 import { GET as marketResolution } from "../app/api/market-card/[conditionId]/resolution/route";
 import { GET as oiHistory } from "../app/api/oi-history/[conditionId]/route";
@@ -223,6 +240,14 @@ const ROUTES: {
     scope: "market",
     call: (t) =>
       marketHolders(get(`/api/market-card/${CID}/holders`, t), {
+        params: Promise.resolve({ conditionId: CID }),
+      }),
+  },
+  {
+    name: "/api/market-card/{cid}/pretrade",
+    scope: "market",
+    call: (t) =>
+      marketPretrade(get(`/api/market-card/${CID}/pretrade`, t), {
         params: Promise.resolve({ conditionId: CID }),
       }),
   },

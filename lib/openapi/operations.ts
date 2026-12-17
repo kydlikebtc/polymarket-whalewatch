@@ -270,6 +270,21 @@ export const OPERATIONS: OperationSpec[] = [
     retryAfter: true,
   },
   {
+    path: "/api/market-card/{conditionId}/pretrade",
+    operationId: "getMarketPretrade",
+    tag: "lookups",
+    summary:
+      "下单前的六个读数:聪明钱两边、鲸鱼净买入、前十大、水下、盘口深度、到期年化",
+    description: `${ON_DEMAND}要 market 范围,${REALTIME_ONLY}持有人名单与盘口与网页共用缓存;某一格读不到只空那一格(unavailable 写原因),不整体失败。`,
+    anchor: "get-apimarket-cardcidpretrade",
+    auth: "key",
+    params: [cidPath],
+    ok: "MarketPretradeResponse",
+    errors: [400, 401, 403, 404, 429, 500],
+    retryAfter: true,
+    errorNotes: { 404: "不认识这个市场(本地和 gamma 都查不到)。" },
+  },
+  {
     path: "/api/market-card/{conditionId}/resolution",
     operationId: "getMarketResolution",
     tag: "lookups",

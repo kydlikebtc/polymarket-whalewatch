@@ -12,6 +12,7 @@ export const DESCRIBED = [
   ENTRY,
   "lib/contractViews.ts",
   "lib/dataApi.ts",
+  "lib/marketPretrade.ts",
   "lib/orders/object.ts",
 ];
 export const GENERATED = "lib/openapi/schemas.generated.json";

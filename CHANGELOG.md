@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Pre-trade readings on the market card (市场筹码, Y22)
+
+The market card gains a strip under the prices, 「下单前看一眼」, with the readings to check before trading: smart money
+by side (wallets and value on each side in the pool's latest hourly holdings snapshot, the holdings board's rules:
+one side per wallet, hedged wallets on neither), whale net buying over the last 24 complete hours (taker fills of
+$10,000 or more from the flow buckets; buying the first outcome and selling the second both count toward the first),
+the top-10 holders' share of open interest, the share of each side's top-100 holders underwater (the cost
+distribution's rule), book depth within 2¢ of the mid on the first outcome, and the yield to end when the leading
+side is at 90¢ or more (the /yield function, taker fee included). Markets paired with Kalshi get one more cell for
+the gap (quotes from the last 30 minutes). Opening the card stays free of upstream calls: holders and the book are
+read only on 「读持有人和盘口」, through the same shared caches as sections 03 and 10. A reading that cannot be read
+shows a dash and the reason, never 0; settled markets show no underwater, depth or yield cells. New keyed endpoint
+`GET /api/market-card/{cid}/pretrade` (scope `market`, realtime only, 10 per key per minute, shared global bucket
+`market-pretrade`) returns the same readings minus Kalshi, with `unavailable` naming each empty reading and why;
+documented in api-access.md §19 and OpenAPI, and MCP server 0.3.11 adds `get_market_pretrade`. No new tables, loops
+or pushes; display only.
+
 ### 2026-12-17 — Follow check in pushes, default off (跟单参考进推送, Y21)
 
 A new switch, config `verdict_push` (default off; flipped on a card under /manage 下游管线 → 合单引擎 via
