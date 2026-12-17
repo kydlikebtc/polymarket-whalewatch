@@ -76,6 +76,13 @@ export function InlineMd({ text }: { text: string }) {
 }
 
 /** 读仓库里的一个文件(示例代码、接口文档);读不到是 null,页面上写「读不到」。 */
+/** /developers 上的三段示例:名字、TypeScript 文件、Python 文件(docs/examples/ 下)。 */
+export const EXAMPLES: [string, string, string][] = [
+  ["拉信号", "typescript/signals.ts", "python/signals.py"],
+  ["按地址查钱包情报", "typescript/wallet-intel.ts", "python/wallet_intel.py"],
+  ["拉每日指数", "typescript/index.ts", "python/index.py"],
+];
+
 export function readRepoFile(...parts: string[]): string | null {
   try {
     return readFileSync(join(process.cwd(), ...parts), "utf8");

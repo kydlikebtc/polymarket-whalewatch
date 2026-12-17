@@ -51,6 +51,9 @@ const routeFile = (p: string) =>
     "route.ts",
   );
 const routeSource = (p: string) => readFileSync(routeFile(p), "utf8");
+/** 路径表里一条端点在文档里的那个操作对象(不写 method 是 get)。 */
+const docOp = (op: { path: string; method?: string }) =>
+  DOC.paths[op.path][op.method ?? "get"];
 
 describe("schema 与契约类型同步", () => {
   it(`${GENERATED} 与 lib/contractResponses.ts 重新生成的一致(不一致:npm run openapi)`, () => {
@@ -131,7 +134,7 @@ describe("文档自身的结构", () => {
 
   it("要 key 的端点带两种鉴权写法,可选 key 的还能不带,公开端点明确不要", () => {
     for (const op of OPERATIONS) {
-      const sec = DOC.paths[op.path].get.security;
+      const sec = docOp(op).security;
       expect(sec, op.path).toEqual(
         op.auth === "key"
           ? [{ feedToken: [] }, { bearer: [] }]
@@ -139,7 +142,7 @@ describe("文档自身的结构", () => {
             ? [{}, { feedToken: [] }, { bearer: [] }]
             : [],
       );
-      const statuses = Object.keys(DOC.paths[op.path].get.responses);
+      const statuses = Object.keys(docOp(op).responses);
       if (op.auth === "key") {
         expect(statuses, op.path).toEqual(
           expect.arrayContaining(["401", "403"]),
@@ -154,17 +157,33 @@ describe("文档自身的结构", () => {
 
   it("按 key 限流的 429 带 Retry-After", () => {
     for (const op of OPERATIONS.filter((o) => o.retryAfter)) {
-      const r429 = DOC.paths[op.path].get.responses["429"];
+      const r429 = docOp(op).responses["429"];
       expect(r429?.headers?.["Retry-After"], op.path).toBeDefined();
     }
   });
 });
 
 describe("路径表与路由文件", () => {
-  it("每条路径都有路由文件,且导出 GET", () => {
+  it("每条路径都有路由文件,且导出文档写的那个方法(不写是 GET)", () => {
     for (const op of OPERATIONS) {
       expect(existsSync(routeFile(op.path)), routeFile(op.path)).toBe(true);
-      expect(routeSource(op.path)).toMatch(/export async function GET\(/);
+      const method = (op.method ?? "get").toUpperCase();
+      expect(routeSource(op.path), op.path).toContain(
+        `export async function ${method}(`,
+      );
+    }
+  });
+
+  it("POST 端点带请求体,请求体的 schema 在;GET 端点不带", () => {
+    for (const op of OPERATIONS) {
+      const body = docOp(op).requestBody;
+      if (op.method === "post") {
+        expect(op.requestBody, op.path).toBeDefined();
+        expect(DOC.components.schemas[op.requestBody!], op.path).toBeDefined();
+        expect(body?.required, op.path).toBe(true);
+      } else {
+        expect(body, op.path).toBeUndefined();
+      }
     }
   });
 
@@ -190,8 +209,7 @@ describe("路径表与路由文件", () => {
         expect(source, `${op.path} ${type}`).toContain(`satisfies ${type}`);
         expect(DOC.components.schemas[type], type).toBeDefined();
       }
-      const media =
-        DOC.paths[op.path].get.responses["200"].content["text/event-stream"];
+      const media = docOp(op).responses["200"].content["text/event-stream"];
       expect(Object.keys(media["x-sse-events"]).sort()).toEqual(
         [...STREAM_EVENTS].sort(),
       );

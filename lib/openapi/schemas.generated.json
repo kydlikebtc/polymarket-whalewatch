@@ -139,6 +139,39 @@
         "error": {
           "type": "string",
           "description": "人读的说明;别按文案做分支,按 HTTP 状态码分支。"
+        },
+        "plan": {
+          "type": "string",
+          "x-extensible-enum": [
+            "business",
+            "enterprise",
+            "free",
+            "hobby",
+            "pro"
+          ],
+          "description": "只在撞到 API 套餐的门时出现(403 / 429,§26):这把 key 此刻的套餐。没有套餐的老 key 撞到的还是只有 error 的正文。"
+        },
+        "requiredPlan": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "business",
+            "enterprise",
+            "free",
+            "hobby",
+            "pro"
+          ],
+          "description": "403 时:最低要哪个套餐才有这项能力;null = 此刻没有任何套餐包含它。"
+        },
+        "limitPerMin": {
+          "type": "number",
+          "description": "429 时:这个套餐每分钟能调几次(所有带 key 的接口合计)。"
+        },
+        "retryAfterSec": {
+          "type": "number",
+          "description": "429 时:多少秒后再试(和 Retry-After 一样)。"
         }
       },
       "required": [
@@ -11238,6 +11271,318 @@
         "error",
         "freshness",
         "thresholds"
+      ]
+    },
+    "WalletIntelEntity": {
+      "type": "object",
+      "properties": {
+        "wallets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "同一组的其他钱包(小写,不含自己)。"
+        },
+        "strong": {
+          "type": "boolean",
+          "description": "true = 有链上资金往来的证据;false = 只是动作时间高度同步。"
+        }
+      },
+      "required": [
+        "wallets",
+        "strong"
+      ],
+      "description": "疑似同一人:和这个钱包被认成同一个人在操作的其他钱包。"
+    },
+    "WalletIntelFollow": {
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "x-extensible-enum": [
+            "followable",
+            "runsAway",
+            "thin",
+            "unprofitable"
+          ],
+          "description": "followable 跟得上 / runsAway 跑得快 / unprofitable 跟了不赚钱 / thin 样本不够。开放集。"
+        },
+        "computedAt": {
+          "type": "number",
+          "description": "这条结论是什么时候算的(Unix 秒;引擎每 6 小时重算)。"
+        }
+      },
+      "required": [
+        "verdict",
+        "computedAt"
+      ],
+      "description": "跟单结论:按这个钱包近 90 天的提醒,晚 5 分钟(或推送那一刻)跟进去还赚不赚。"
+    },
+    "WalletIntelKnown": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "known": {
+          "type": "boolean",
+          "const": true
+        },
+        "stats": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WalletIntelStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "没读过成绩是 null。"
+        },
+        "smartMoney": {
+          "$ref": "#/components/schemas/WalletIntelSmartMoney"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WalletIntelLabel"
+          }
+        },
+        "follow": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WalletIntelFollow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "近 90 天没有进任何一档的提醒是 null。"
+        },
+        "firstActivityAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "第一次在 Polymarket 上有活动的时刻(Unix 秒);没查过是 null。"
+        },
+        "sameEntity": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WalletIntelEntity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "疑似同一人。站点没公开这项时整个字段不出现;公开时不在任何组里是 null。"
+        }
+      },
+      "required": [
+        "address",
+        "known",
+        "stats",
+        "smartMoney",
+        "labels",
+        "follow",
+        "firstActivityAt"
+      ],
+      "description": "本站认识的钱包。"
+    },
+    "WalletIntelLabel": {
+      "type": "string",
+      "x-extensible-enum": [
+        "big_winner",
+        "fresh_wallet",
+        "market_maker",
+        "official_board",
+        "smart_money",
+        "whitelist",
+        "winner_lead"
+      ],
+      "description": "钱包的标签(开放集;将来会多,不认识的请忽略)。"
+    },
+    "WalletIntelRequest": {
+      "type": "object",
+      "properties": {
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "钱包地址(0x + 40 位十六进制),大小写不限;去重后 1–100 个。有一个格式不对整批 400。"
+        }
+      },
+      "required": [
+        "addresses"
+      ],
+      "description": "POST /api/wallets/intel 的请求体(§27)。"
+    },
+    "WalletIntelResponse": {
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number"
+        },
+        "count": {
+          "type": "number",
+          "description": "去重后的地址数(也是这次计量和限速扣的次数)。"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WalletIntelWallet"
+          },
+          "description": "按请求里第一次出现的顺序,一个地址一行(小写)。"
+        },
+        "notice": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "updatedAt",
+        "count",
+        "wallets",
+        "notice"
+      ],
+      "description": "POST /api/wallets/intel 的响应体(§27)。"
+    },
+    "WalletIntelSmartMoney": {
+      "type": "object",
+      "properties": {
+        "inPool": {
+          "type": "boolean",
+          "description": "在不在聪明钱池里(本站按已实现盈亏、胜率、稳定性挑的那一批)。"
+        },
+        "whitelist": {
+          "type": "boolean",
+          "description": "运营者手动加进白名单的。"
+        },
+        "scoreBand": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extensible-enum": [
+            "high",
+            "low",
+            "mid"
+          ],
+          "description": "池里评分的分档(high ≥ 80 / mid ≥ 60 / low,开放集;原始分数不对外);不在池里是 null。"
+        }
+      },
+      "required": [
+        "inPool",
+        "whitelist",
+        "scoreBand"
+      ],
+      "description": "本站聪明钱池里的位置。"
+    },
+    "WalletIntelStats": {
+      "type": "object",
+      "properties": {
+        "pnl": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已实现盈亏(美元,Polymarket 主页口径,手续费前);null = 没读到。"
+        },
+        "economicPnl": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "全口径盈亏(美元,含返佣、奖励、收益);null = 没读到。"
+        },
+        "pnl7d": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "近 7 天盈亏变化(美元);null = 没读到或历史不够。"
+        },
+        "pnl30d": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "近 30 天盈亏变化(美元);null = 没读到或历史不够。"
+        },
+        "winRate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已结算市场里赚钱的比例(0–1);null = 没有已结算的市场。"
+        },
+        "roi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已实现盈亏 ÷ 投入(比例,0.1 = 10%);null = 没读到。"
+        },
+        "settledMarkets": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "已结算的市场数。"
+        },
+        "marketsTraded": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "交易过的市场数;≥ 1,000 会打上 market_maker 标签。"
+        },
+        "fetchedAt": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "这组数字是什么时候读的(Unix 秒)。"
+        }
+      },
+      "required": [
+        "pnl",
+        "economicPnl",
+        "pnl7d",
+        "pnl30d",
+        "winRate",
+        "roi",
+        "settledMarkets",
+        "marketsTraded",
+        "fetchedAt"
+      ],
+      "description": "钱包的成绩(本站定时从 Polymarket 读来存下的,不是这次请求现取的)。"
+    },
+    "WalletIntelUnknown": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "known": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "address",
+        "known"
+      ],
+      "description": "本站不认识的钱包(本地库里什么都没有;不去上游补)。"
+    },
+    "WalletIntelWallet": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/WalletIntelKnown"
+        },
+        {
+          "$ref": "#/components/schemas/WalletIntelUnknown"
+        }
       ]
     },
     "WalletPnlResponse": {

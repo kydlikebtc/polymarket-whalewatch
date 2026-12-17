@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { siteBase } from "../../lib/seo";
 import { PageHead } from "../ui";
-import { DevNav, devLang, readRepoFile } from "./shared";
+import { DevNav, devLang, EXAMPLES, readRepoFile } from "./shared";
 
 // API 介绍页(Y30,T23):给要接数据的人看的第一页 —— 能拿到什么、三步接上、示例代码、去哪看价格和
 // 完整文档。示例代码直接读 docs/examples/(仓库里那一份),不在页面里另抄一份。
@@ -30,12 +30,6 @@ const OFFER: [string, string, string][] = [
     "/api/data/*",
   ],
   ["实时流", "大单和鲸鱼动作的 SSE 实时流，断线按事件编号续传", "/api/stream"],
-];
-
-const EXAMPLES: [string, string, string][] = [
-  ["拉信号", "typescript/signals.ts", "python/signals.py"],
-  ["按地址查钱包情报", "typescript/wallet-intel.ts", "python/wallet_intel.py"],
-  ["拉每日指数", "typescript/index.ts", "python/index.py"],
 ];
 
 export default async function Page() {

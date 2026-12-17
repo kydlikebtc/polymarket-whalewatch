@@ -38,6 +38,20 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Batch wallet intel (批量钱包情报, Y31)
+
+New `POST /api/wallets/intel` (API reference §27): up to 100 addresses per call, deduplicated in lower case. Each
+address gets what the local database already holds: the stored record (realized and all-in PnL, 7- and 30-day change,
+win rate, ROI, market counts), whether it is in the smart-money pool (score as a band only, never the raw score), open-set
+labels (`smart_money`, `whitelist`, `official_board`, `big_winner`, `winner_lead`, `fresh_wallet`, `market_maker`),
+the follow verdict and the first activity time. An address the site has never seen comes back `known: false`; nothing
+is fetched from Polymarket. The 「疑似同一人」 field only appears while the `same_entity_public` switch is on. Needs the
+`wallet` scope and the realtime tier; keys with a plan need Pro or above, keys without one count their owner's
+membership (dev yes, paid no, with a 403 naming Pro). Usage and the plan bucket are charged per address; keys without
+a plan have a 600-addresses-a-minute budget. The OpenAPI document now supports a POST operation with a request body,
+and `ApiError` lists the four optional fields the plan gate has sent since T22 (`plan`, `requiredPlan`,
+`limitPerMin`, `retryAfterSec`).
+
 ### 2026-12-17 — API pages: overview, pricing, changelog, draft terms (API 介绍页, Y30)
 
 New `/developers` (Help menu, "API 与价格"): what the API offers, three steps to connect, and three examples each in

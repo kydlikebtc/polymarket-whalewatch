@@ -86,6 +86,8 @@ export const DICT_API_DOCS: Record<string, string> = {
     "Replay: price curve + this site's alerts + large trades",
   "钱包盈亏拆解:持仓 vs 返佣奖励,全口径 vs 主页口径":
     "Wallet PnL breakdown: positions vs rebates and rewards, all-in vs profile basis",
+  "一批钱包(最多 100 个)的本站读数:成绩、聪明钱池、标签、跟单结论、首次出现":
+    "This site's readings for a batch of up to 100 wallets: record, smart money pool, labels, follow verdict, first activity",
   "事件卡:一个事件的子市场并排": "Event card: an event's markets side by side",
   "聪明钱持仓榜(每小时一张快照)":
     "Smart money holdings board (hourly snapshot)",
@@ -163,4 +165,6 @@ export const DICT_API_DOCS: Record<string, string> = {
   "25. 合单：事件与状态查询": "25. Merged orders: events and status lookups",
   "26. API 套餐：限速、能力与用量":
     "26. API plans: rate limits, capabilities and usage",
+  "27. 钱包情报：一次查一批地址":
+    "27. Wallet intel: look up a batch of addresses",
 };
