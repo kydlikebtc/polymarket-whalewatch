@@ -17,8 +17,8 @@ import { RecorderSession, type SessionOpts, type SessionStatus } from "./recorde
 import { allStrategiesOff, getUpdownSettings, isStrategyEnabled, type UpdownSettings } from "./settings";
 import { DURATIONS, DURATION_SEC, marketTypeKey, slugFor, windowStart } from "./slugs";
 import * as store from "./store";
-import type { FeeInfo, Fill, Side, Trigger } from "./types";
-import { VARIANTS } from "./variants";
+import type { FeeInfo, Fill, Side, Trigger, Variant } from "./types";
+import { VARIANTS, variantExecDelayMs } from "./variants";
 
 export const DOWNTIME_VOID_SEC = 2;
 export const SETTLE_GRACE_SEC = 30;
@@ -85,6 +85,8 @@ export interface RunnerDeps {
   getMeta?: (ids: string[]) => Promise<Record<string, MarketMeta>>;
   createSession?: (opts: SessionOpts) => SessionLike;
   nowMs?: () => number;
+  /** 跑哪些变体;缺省是全部(VARIANTS)。测试只跑主组时传它。 */
+  variants?: readonly Variant[];
 }
 
 export interface TickSummary {
@@ -154,6 +156,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   const getMeta = deps.getMeta ?? ((ids) => getMarketMeta(db, ids, { ttlSec: 30 }));
   const createSession = deps.createSession ?? ((o) => new RecorderSession(o));
   const nowMs = deps.nowMs ?? (() => Date.now());
+  const variants = deps.variants ?? VARIANTS;
 
   /** 在线连接,按市场 condition_id。 */
   const sessions = new Map<string, SessionEntry>();
@@ -383,15 +386,15 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
   function arm(row: store.UpdownMarketRow, settings: UpdownSettings, nowSec: number): void {
     const fee = store.feeInfoOf(row);
     const notional = settings.notional[row.duration];
-    store.openCycles(db, row, VARIANTS, notional, nowSec);
+    store.openCycles(db, row, variants, notional, nowSec);
     store.setMarketLive(db, row.condition_id);
     const states = new Map<string, CycleState>(
-      VARIANTS.map((v) => [
+      variants.map((v) => [
         v.code,
         openCycle({
           variant: v,
           notional,
-          execDelayMs: settings.execDelayMs,
+          execDelayMs: variantExecDelayMs(v, settings.execDelayMs),
           windowStartMs: row.window_start * 1000,
           windowEndMs: row.window_end * 1000,
           fee,
@@ -407,7 +410,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
     });
     assetIndex.set(row.up_token, { cid: row.condition_id, side: "up" });
     assetIndex.set(row.down_token, { cid: row.condition_id, side: "down" });
-    console.log(`[updown] armed ${row.slug} variants=${VARIANTS.length} notional=$${notional}`);
+    console.log(`[updown] armed ${row.slug} variants=${variants.length} notional=$${notional}`);
     // 挂起即开这个市场自己的连接(重启恢复的第 1 步同样经这里)。放在最后:开连接抛错时市场已在 live 里、
     // 没有会话记录,收尾按整窗未覆盖 void;这一拍随之失败,引擎不打心跳。
     openSession(row, nowSec);
@@ -704,7 +707,7 @@ export function createUpdownRunner(db: DB, deps: RunnerDeps = {}): UpdownRunner 
         skipDisabled(row, nowSec);
         continue;
       }
-      store.openCycles(db, row, VARIANTS, settings.notional[row.duration], nowSec);
+      store.openCycles(db, row, variants, settings.notional[row.duration], nowSec);
       store.setMarketLive(db, row.condition_id);
       store.endMarket(db, row.condition_id, { pathJson: null, msgCount: 0, downtimeSec: row.window_end - row.window_start, nowSec, voidReason: "not_recorded" });
       sum.voided++;

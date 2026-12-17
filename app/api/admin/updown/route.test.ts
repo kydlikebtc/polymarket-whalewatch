@@ -27,7 +27,7 @@ describe("/api/admin/updown", () => {
     expect(body.settings.enabled).toBe(false);
     expect(body.defaults.notional).toEqual({ "5m": 20, "15m": 60 });
     expect(body.defaults.pathRetentionDays).toBe(7);
-    expect(body.variants.map((v: { code: string }) => v.code)).toEqual(["stop10_keep"]);
+    expect(body.variants.map((v: { code: string }) => v.code)).toEqual(["stop10_keep", "stop10_keep_d100"]);
     expect(body.status).toBeNull();
     expect(body.overview).toMatchObject({ byStatus: {}, settled24h: 0, void24h: 0, pathBytes: 0, pathMarkets: 0, sessions: [] });
   });

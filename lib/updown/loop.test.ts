@@ -21,7 +21,11 @@ import type { SessionOpts, SessionStatus } from "./recorder";
 import { DEFAULT_UPDOWN_SETTINGS, setUpdownSettings } from "./settings";
 import * as store from "./store";
 import { DURATION_SEC, slugFor } from "./slugs";
+import type { Variant } from "./types";
 import { VARIANTS } from "./variants";
+
+/** 多数用例只看主策略;对照组(execDelayMs 覆盖)单独一条用例验证。 */
+const PRIMARY_ONLY = VARIANTS.filter((v) => v.primary);
 
 const T0 = 1_800_000_000; // 同时是 5m 与 15m 边界
 const FEE = { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 };
@@ -97,12 +101,14 @@ interface SetupOpts {
   metaDelay?: () => Promise<void>;
   /** 替代默认的「窗口结束 60 秒后 Up 胜」;返回 null = gamma 查不到这个市场。 */
   metaFor?: (m: store.UpdownMarketRow, metaNowSec: number) => MarketMeta | null;
+  /** 默认只挂主策略。 */
+  variants?: readonly Variant[];
 }
 
 /** 在库里直接造一个已结束、有一轮 ended 的过去市场(不经 runner;coin 用 settings 之外的币,免得与发现撞车)。 */
 function seedEnded(db: ReturnType<typeof openDb>, coin: string, ws: number, cid = `${coin}-5m-${ws}`): string {
   store.upsertMarket(db, { conditionId: cid, slug: slugFor(coin, "5m", ws), coin, duration: "5m", windowStart: ws, windowEnd: ws + 300, upToken: `${cid}-up`, downToken: `${cid}-down`, feesEnabled: true, feeSchedule: FEE }, ws - 600);
-  store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, ws);
+  store.openCycles(db, store.getMarket(db, cid)!, PRIMARY_ONLY, 20, ws);
   store.endMarket(db, cid, { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: ws + 315, voidReason: null });
   return cid;
 }
@@ -134,6 +140,7 @@ function setup(enabled = true, opts: SetupOpts = {}) {
     getMeta,
     createSession: (o) => new FakeSession(o, nowMs),
     nowMs,
+    variants: opts.variants ?? PRIMARY_ONLY,
   });
   const tick = async (sec: number) => { now = sec; metaNow = sec; return runner.tick(sec); };
   return { db, runner, tick, metaCalls };
@@ -276,6 +283,7 @@ describe("createUpdownRunner", () => {
       getMeta: async () => ({}),
       createSession: (o) => new FakeSession(o, () => now * 1000),
       nowMs: () => now * 1000,
+      variants: PRIMARY_ONLY,
     });
     await fresh.tick(now);
     for (const id of staleIds) {
@@ -335,6 +343,25 @@ describe("createUpdownRunner", () => {
     // 未终局(hold)超时判的 stuck 不是坏缓存:不附 market_meta 处置
     const warn = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).find((m) => m.startsWith("[updown] stuck btc-updown-5m-1800000000"));
     expect(warn).toBe("[updown] stuck btc-updown-5m-1800000000: unresolved after 24h (meta_missing)");
+    db.close();
+  });
+
+  it("Y3 对照组:同一窗口挂两个变体,主组按设置的 250 毫秒、stop10_keep_d100 按自带的 100 毫秒成交", async () => {
+    const { db, tick } = setup(true, { variants: VARIANTS });
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 250 });
+    await tick(T0 - 20);
+    const sess = sessionOf("btc-5m-1800000000-down");
+    const at = (T0 + 100) * 1000;
+    sess.emit("btc-5m-1800000000-down", book(0.05), at); // 两组同时触发
+    sess.emit("btc-5m-1800000000-down", book(0.05), at + 150); // 100 毫秒到期,250 毫秒未到
+    const mid = new Map(store.listCyclesOf(db, "btc-5m-1800000000").map((c) => [c.variant, JSON.parse(c.fills_json) as unknown[]]));
+    expect([...mid.keys()].sort()).toEqual(["stop10_keep", "stop10_keep_d100"]);
+    expect(mid.get("stop10_keep_d100")).toHaveLength(1);
+    expect(mid.get("stop10_keep")).toHaveLength(0);
+    sess.emit("btc-5m-1800000000-down", book(0.05), at + 300);
+    const after = new Map(store.listCyclesOf(db, "btc-5m-1800000000").map((c) => [c.variant, JSON.parse(c.fills_json) as unknown[]]));
+    expect(after.get("stop10_keep")).toHaveLength(1);
+    expect(after.get("stop10_keep_d100")).toHaveLength(1);
     db.close();
   });
 

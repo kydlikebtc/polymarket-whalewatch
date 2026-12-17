@@ -10,7 +10,10 @@ import type { DiscoveredMarket } from "./discovery";
 import { initializeUpdownSchema } from "./schema";
 import * as store from "./store";
 import type { Fill, Side } from "./types";
-import { VARIANTS } from "./variants";
+import { VARIANTS as ALL_VARIANTS } from "./variants";
+
+// 这些测试管的是存取机制,一个市场一轮:只开主组(100 毫秒对照组的并排在 loop.test.ts 里测)。
+const VARIANTS = ALL_VARIANTS.filter((v) => v.primary);
 
 const T0 = 1_800_000_000;
 const market = (over: Partial<DiscoveredMarket> = {}): DiscoveredMarket => ({

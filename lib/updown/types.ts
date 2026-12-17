@@ -19,6 +19,11 @@ export interface Variant {
   policy: SecondStopPolicy;
   /** true = 主组;false = 次要对照组(默认折叠)。 */
   primary: boolean;
+  /**
+   * 这个变体自己的执行延迟(毫秒);不设就用设置里的 execDelayMs(默认 250)。2026-12-18 起加密
+   * 盘吃单延迟降到 100 毫秒,加一个 100 毫秒的对照组并排看(Y3),主组不动。
+   */
+  execDelayMs?: number;
 }
 
 /** 概率价(0-1)与份额。 */

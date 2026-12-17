@@ -90,6 +90,8 @@ jobs:
       # (/yield 的持仓奖励按它定读字段还是按单子,结论写进那个 PR 的说明)。
       # CANARY_ENTITY_PASS=1 也只在 PR 上:公共节点往回能读几天的 eth_getLogs、新钱包第一笔入金是谁打的
       # (疑似同一人的链上证据按它定,结论写进那个 PR 的说明)。
+      # CANARY_Y3_PASS=1 也只在 PR 上:市场 WebSocket 的 epoch、seq、hash 在消息哪一层,持仓行的
+      # metadata.module 和 instrument 长什么样(录制器补漏检测和持仓元数据比对按它写,结论写进那个 PR 的说明)。
       - name: Run the canary
         id: canary
         env:
@@ -101,6 +103,7 @@ jobs:
           CANARY_SNAPSHOT_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_HOLDING_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
           CANARY_ENTITY_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          CANARY_Y3_PASS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: npm run canary --silent
 
   report:

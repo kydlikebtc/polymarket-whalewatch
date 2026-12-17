@@ -660,13 +660,14 @@ export default function UpdownSection({ token }: { token: string }) {
       </div>
 
       <div className="ds-label" style={{ marginBottom: "var(--s-3)" }}>
-        变体(第一阶段固定在代码里)
+        变体(固定在代码里)
       </div>
       <div className="filter-row" style={{ marginBottom: "var(--s-4)" }}>
         {data.variants.map((v) => (
           <Tag key={v.code} variant={v.primary ? "brand" : "default"}>
             {v.code} · 止损 {v.stopPrice} ·{" "}
             {v.policy === "keep" ? "第二止损保留" : "第二止损撤销"}
+            {v.execDelayMs != null && ` · 执行延迟 ${v.execDelayMs} 毫秒(对照)`}
           </Tag>
         ))}
       </div>
