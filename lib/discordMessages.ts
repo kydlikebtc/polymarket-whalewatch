@@ -7,6 +7,7 @@ import { WHALE_TIER_USD } from "./alert";
 import { exitHeadText, flipPrevLine, isSingleFill, makerFillsText, orderStateLine, rootSoldText, sinceFirstText, type OrderAddSnapshot, type OrderChainView, type OrderExitSnapshot, type OrderMessageExtras } from "./orders/format";
 import { quoteLines } from "./orders/quotes";
 import { formatLagLine } from "./alert";
+import { profileUrl } from "./polymarketLinks";
 
 // Discord presentation only. Event identity, routing and the TG/inbox copy stay separate.
 // Fit complete blocks before adding the footer: a long title must never remove the
@@ -53,7 +54,7 @@ function link(label: string, href: string | null): string {
 }
 const market = (ctx: DiscordMessageContext, id: string) => ctx.publicUrl && id ? `${ctx.publicUrl}/market/${encodeURIComponent(id)}` : null;
 const wallet = (ctx: DiscordMessageContext, address: string) => link(text(address.length > 12 ? short(address) : address, 32), ctx.publicUrl
-  ? `${ctx.publicUrl}/wallet/${encodeURIComponent(address)}` : `https://polymarket.com/profile/${encodeURIComponent(address)}`);
+  ? `${ctx.publicUrl}/wallet/${encodeURIComponent(address)}` : profileUrl(address));
 const title = (value: unknown) => `**${text(value) || "未命名市场"}**`;
 
 // 体育相位那一行，at 是判赛前赛中的时刻；开赛时刻用 Discord 的本地时间标记，读者看到的是自己时区。

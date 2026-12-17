@@ -37,6 +37,7 @@ import {
   stepLines,
   summaryItems,
 } from "./walletOrdersView";
+import { marketUrl } from "../../../lib/polymarketLinks";
 
 const COLS = 5;
 
@@ -91,11 +92,7 @@ function OrderRow({
         <td className="cell-wrap" style={{ maxWidth: 380 }}>
           <div>
             {r.eventSlug ? (
-              <a
-                href={`https://polymarket.com/event/${r.eventSlug}`}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <a href={marketUrl(r.eventSlug)} target="_blank" rel="noreferrer">
                 {r.title || r.conditionId}
               </a>
             ) : (

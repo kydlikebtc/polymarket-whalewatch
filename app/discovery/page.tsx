@@ -26,6 +26,7 @@ import type {
 import type { WalletTag } from "../../lib/walletTags";
 import type { WinnersCategory, WinnersPeriod } from "../../lib/bigWinners";
 import WinnersSection from "./WinnersSection";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 // -------------------------------------------------------------- read model
 
@@ -293,7 +294,7 @@ function EvidenceDetailRows({
                       <>
                         {e.eventSlug ? (
                           <a
-                            href={`https://polymarket.com/event/${e.eventSlug}`}
+                            href={marketUrl(e.eventSlug)}
                             target="_blank"
                             rel="noreferrer"
                           >

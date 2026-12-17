@@ -43,6 +43,7 @@ import {
   parseNumParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 type AccumBuy = {
   ts: number;
@@ -293,7 +294,7 @@ const AccumRow = memo(function AccumRow({
         >
           {g.eventSlug ? (
             <a
-              href={`https://polymarket.com/event/${g.eventSlug}`}
+              href={marketUrl(g.eventSlug)}
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}

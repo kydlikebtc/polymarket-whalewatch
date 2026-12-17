@@ -11,6 +11,7 @@ import HealthSection, { type HealthReport } from "./HealthSection";
 import KeysSection from "./KeysSection";
 import ActivationCard from "./ActivationCard";
 import HedgeTagCard from "./HedgeTagCard";
+import ReferralCard from "./ReferralCard";
 import UsersSection from "./UsersSection";
 import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
@@ -509,6 +510,7 @@ export default function ManagePage() {
                   <div className="manage-map">
                     <PipelinesOverview overview={overview} onJump={jump} />
                   </div>
+                  <ReferralCard token={token} />
                 </>
               )}
               {pipeSub === "routing" && (

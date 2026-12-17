@@ -28,6 +28,7 @@ import {
   Tag,
   WalletLink,
 } from "../../ui";
+import { marketUrl } from "../../../lib/polymarketLinks";
 
 // 事件页(第二轮 N3,2026-11-05)。一个事件下的子市场并排:负风险事件的价格加起来
 // 是不是接近 100%、24 小时大额往哪边走(含一个钱包跨几个子市场的合计)、聪明钱池
@@ -916,7 +917,7 @@ export default function EventPageClient() {
             />
             <a
               className="ds-btn"
-              href={`https://polymarket.com/event/${data?.slug ?? slug}`}
+              href={marketUrl(data?.slug ?? slug)}
               target="_blank"
               rel="noreferrer"
               title={t("在 Polymarket 打开这个事件")}

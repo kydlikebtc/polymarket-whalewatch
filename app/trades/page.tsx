@@ -52,6 +52,7 @@ import {
   parseNumParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 type ScanTrade = {
   title: string;
@@ -222,11 +223,7 @@ const ScanRow = memo(function ScanRow({
             </span>
           ) : null}
           {t.eventSlug ? (
-            <a
-              href={`https://polymarket.com/event/${t.eventSlug}`}
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a href={marketUrl(t.eventSlug)} target="_blank" rel="noreferrer">
               {t.title}
             </a>
           ) : (
@@ -1235,7 +1232,7 @@ export default function Page() {
                 <span className="scan-summary__name">
                   {summary.maxTrade.eventSlug ? (
                     <a
-                      href={`https://polymarket.com/event/${summary.maxTrade.eventSlug}`}
+                      href={marketUrl(summary.maxTrade.eventSlug)}
                       target="_blank"
                       rel="noreferrer"
                     >

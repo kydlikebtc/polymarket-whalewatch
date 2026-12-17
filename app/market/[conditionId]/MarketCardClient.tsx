@@ -61,6 +61,7 @@ import {
 } from "../../../lib/markerModeRules";
 import type { OrderRule } from "../../../lib/orders/feedOrders";
 import { orderRuleLabel } from "../../orderRowView";
+import { marketUrl } from "../../../lib/polymarketLinks";
 
 // 市场脉搏标签条(2026-08-31)。与 /pulse 的榜单行同一套视觉语言,刻意不另起
 // 一套:分类用 --brand、本站的判断用 --warn、涨跌色 --up/--down 谁都不占。
@@ -376,7 +377,7 @@ export default function MarketCard() {
             {identity?.eventSlug && (
               <a
                 className="ds-btn"
-                href={`https://polymarket.com/event/${identity.eventSlug}`}
+                href={marketUrl(identity.eventSlug)}
                 target="_blank"
                 rel="noreferrer"
                 title={t("在 Polymarket 打开这个市场")}

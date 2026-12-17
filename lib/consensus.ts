@@ -2,7 +2,7 @@ import type { DB } from "./db";
 import type { Trade } from "./types";
 import type { SmartTag } from "./smartWallets";
 import { dedupKey, latestPriceByAsset, notionalUsd } from "./trades";
-import { cents, durText, esc, short, urlSeg, usd } from "./tgFormat";
+import { cents, durText, esc, escAttr, short, urlSeg, usd } from "./tgFormat";
 import { isPermanentSendError } from "./telegram";
 import { DEFAULT_DISAGREEMENT, detectDisagreement } from "./disagreement";
 import { avgBuyPrice, exposureUsd, netShares } from "./netPosition";
@@ -13,6 +13,7 @@ import { readGamePhases } from "./gamePhaseRead";
 // Runtime-safe despite marketSignals importing FROM this module: that import
 // is type-only (erased at compile), so no require cycle exists.
 import { excludeContestedFromConsensus } from "./marketSignals";
+import { marketUrl, profileUrl } from "./polymarketLinks";
 
 // One smart wallet's aggregated position inside a consensus group.
 export interface ConsensusWallet {
@@ -345,7 +346,7 @@ export function formatConsensusAlert(
     const cred = bits.length > 0 ? ` (${bits.join("·")})` : "";
     const href = meta.publicUrl
       ? `${meta.publicUrl}/wallet/${urlSeg(w.wallet)}`
-      : `https://polymarket.com/profile/${urlSeg(w.wallet)}`;
+      : escAttr(profileUrl(w.wallet));
     walletLines.push(
       `🏆 <a href="${href}">${short(w.wallet)}</a>` +
         ` 净买 ${usd(w.netUsd)} @${cents(w.avgBuyPrice)}${cred}`,
@@ -368,7 +369,7 @@ export function formatConsensusAlert(
     );
   }
   links.push(
-    `<a href="https://polymarket.com/event/${urlSeg(g.eventSlug)}">市场</a>`,
+    `<a href="${escAttr(marketUrl(g.eventSlug))}">市场</a>`,
   );
   tail.push(`🔗 ${links.join(" · ")}`);
   if (meta.coverage) {

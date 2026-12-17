@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Polymarket links from one place, with optional referral parameters (推荐链接, Y26)
+
+Every link to polymarket.com (market and profile links on 18 pages, Telegram alerts, consensus, the bot's market and
+wallet cards, Discord wallet links) now comes from `lib/polymarketLinks.ts` (`marketUrl`, `profileUrl`, `perpsUrl`). A
+「推荐链接」 card on /manage 管线总览 (`/api/admin/referral`) takes a Polymarket share link and keeps only its query
+parameters, one set for prediction markets and one for perps, in config `referral_params`; names and values must be
+letters, digits, `_` or `-`, at most 64 characters, other parameters are dropped, and links with angle brackets,
+quotes, whitespace, another host, `http`, a port or credentials are refused. The engine rereads the setting every 60
+seconds; pages get it from the root layout. With nothing set every message and page link is byte-identical to before
+(the existing message tests pass unchanged); the evidence-chain preimage contains no links. A test fails on any new
+hand-built `polymarket.com/event|profile|perps` link in `lib/`, `app/` or `worker/`.
+
 ### 2026-12-17 — On-chain large fill check (链上大额成交对账, Y4)
 
 Answers whether block trades that never touch the order book are missing from the trade feed. Each hour, 10 minutes

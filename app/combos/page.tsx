@@ -51,6 +51,7 @@ import {
   parseChoiceParam,
   replaceUrlQuery,
 } from "../urlQuery";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 // 组合单雷达(2026-11-03)。组合单是几条腿捆成的一个仓,全中才赔;主扫描一直
 // 跳过它们(没有单一结果)。引擎每分钟把成交流里 ≥ $1,000 的组合单成交收进库、
@@ -321,7 +322,7 @@ function MarketLink({
   if (eventSlug) {
     return (
       <a
-        href={`https://polymarket.com/event/${eventSlug}`}
+        href={marketUrl(eventSlug)}
         target="_blank"
         rel="noreferrer"
         onClick={(e) => e.stopPropagation()}

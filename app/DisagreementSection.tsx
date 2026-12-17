@@ -11,6 +11,7 @@ import {
 import { useLang } from "./i18n";
 import { useMarketPositions } from "./useMarketPositions";
 import { SegmentBar, SplitBar, SplitKey, SplitSwatch } from "./charts/Bars";
+import { marketUrl } from "../lib/polymarketLinks";
 
 export type DisagreementWallet = {
   wallet: string;
@@ -380,7 +381,7 @@ export function DisagreementSection({
                     <td className="cell-wrap" style={{ maxWidth: 320 }}>
                       {m.eventSlug ? (
                         <a
-                          href={`https://polymarket.com/event/${m.eventSlug}`}
+                          href={marketUrl(m.eventSlug)}
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}

@@ -21,6 +21,7 @@ import {
   stateText,
   summaryPnl,
 } from "../../walletSnapshotView";
+import { marketUrl } from "../../../lib/polymarketLinks";
 
 /** 表里先列几个仓(再多点「全部」)。 */
 const FIRST_ROWS = 20;
@@ -298,7 +299,7 @@ export default function WalletSnapshotBlock({ address }: { address: string }) {
                           <td className="cell-wrap" style={{ maxWidth: 380 }}>
                             {r.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${r.eventSlug}`}
+                                href={marketUrl(r.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                               >
