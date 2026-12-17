@@ -9,6 +9,7 @@ import { initializeSwitchLogSchema } from "./switchLog";
 import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
+import { initializePerpsSchema } from "./perps/store";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
@@ -1276,6 +1277,7 @@ export function openDb(path = "data.sqlite") {
   // 的、按市场确认才找到的、漏掉的和样本。只给 /manage 健康度看,不动任何公开数字。留 90 天。
   initializeChainFillsSchema(db);
   initializeAlertLatencySchema(db);
+  initializePerpsSchema(db);
   // 持仓行 metadata 和本站组合单推断的比对(2026-12-17,Y3,lib/positionMeta.ts)。一天一行,只给 /manage
   // 健康度看,不动任何公开数字。留 90 天。
   initializePositionMetaSchema(db);

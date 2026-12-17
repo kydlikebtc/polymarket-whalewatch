@@ -395,3 +395,36 @@ export function mmLine(r: SeriesStatus["mmRun"], nowSec: number): string {
         : "";
   return `${head}${when}；${read}${failed}。${ok}`;
 }
+
+/** 永续采集(Y5,T7)那一行。 */
+export function perpsLine(
+  r: SeriesStatus["perpsRun"],
+  stale: boolean,
+  nowSec: number,
+): string {
+  const head = "永续采集（每分钟行情、每 5 分钟大户仓位，只采集不对外）：";
+  if (r == null) return `${head}还没跑过。引擎启动后两三分钟内跑第一轮。`;
+  const tick =
+    r.tickersOkAt == null
+      ? "行情还没读到过"
+      : `行情 ${count(r.instruments)} 个品种，最近一次 ${utcStamp(r.tickersOkAt)} UTC（${agoText(Math.max(0, nowSec - r.tickersOkAt))}）`;
+  const pos =
+    r.positionsAt == null
+      ? "大户仓位还没跑过一轮"
+      : `大户仓位最近一轮 ${utcStamp(r.positionsAt)} UTC：${count(r.positionInstruments)} 个品种 ${count(r.positionRows)} 行，` +
+        `${count(r.positionsRequests)} 次请求，花了 ${durationText(r.positionsMs)}` +
+        (r.positionsFailed > 0
+          ? `，${count(r.positionsFailed)} 个品种没读到`
+          : "");
+  const stats = r.statsDay ? `；全站统计读到 ${r.statsDay}` : "";
+  const back =
+    r.backoffSec > 0
+      ? `；被限流，退避 ${durationText(r.backoffSec * 1000)}，${utcStamp(r.nextAllowedAt)} UTC 之后再读`
+      : "";
+  const err =
+    r.lastError && r.lastErrorAt != null && nowSec - r.lastErrorAt < 3600
+      ? `；最近的报错：${r.lastError}`
+      : "";
+  const staleNote = stale ? "。行情已经超过 10 分钟没读到，过期了。" : "。";
+  return `${head}${tick}；${pos}${stats}${back}${err}${staleNote}`;
+}

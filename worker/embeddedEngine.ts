@@ -167,6 +167,13 @@ import { maybeFlushPositionMeta } from "../lib/positionMeta";
 import { maybeChainFillCheck } from "../lib/chainFills";
 import { refreshReferralParams } from "../lib/referral";
 import { maybePruneAlertLatency } from "../lib/alertLatency";
+import {
+  PERPS_POSITIONS_SEC,
+  PERPS_TICK_SEC,
+  PerpsCollector,
+  perpsLogLine,
+  readPerpsRun,
+} from "../lib/perps/loop";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -1932,6 +1939,41 @@ export function startAlertEngine(): void {
     setTimeout(kalshiLoop, untilNextKalshiPass());
   }
   setTimeout(kalshiLoop, untilNextKalshiPass(180_000));
+
+  // --- 永续采集(Y5,T7,lib/perps/loop.ts) -------------------------------------------
+  // 每分钟 tickers(对齐到每分钟第 20 秒),每 5 分钟大户仓位一轮(约 50 秒,上一轮没跑完就跳过)。两条共用
+  // 一个请求闸门(两次请求至少隔 250 毫秒)。config perps_collect 写 "0" 就停。只采集,不打心跳,不对外。
+  const perpsCollector = new PerpsCollector(db);
+  let lastPerpsLogHour = -1;
+  const untilPerpsMinute = () => {
+    const ms = Date.now() % 60_000;
+    return ms < 20_000 ? 20_000 - ms : 80_000 - ms;
+  };
+  async function perpsTickLoop() {
+    try {
+      await perpsCollector.tick();
+    } catch (e) {
+      console.error("[engine] perps tick failed", e);
+    }
+    setTimeout(perpsTickLoop, untilPerpsMinute());
+  }
+  async function perpsPositionsLoop() {
+    try {
+      if (await perpsCollector.positions()) {
+        const r = readPerpsRun(db);
+        const hour = Math.floor(Date.now() / 3_600_000);
+        if (r && (r.lastError || hour !== lastPerpsLogHour)) {
+          lastPerpsLogHour = hour;
+          console.log(perpsLogLine(r));
+        }
+      }
+    } catch (e) {
+      console.error("[engine] perps positions failed", e);
+    }
+    setTimeout(perpsPositionsLoop, PERPS_POSITIONS_SEC * 1000);
+  }
+  setTimeout(perpsTickLoop, untilPerpsMinute() + PERPS_TICK_SEC * 1000);
+  setTimeout(perpsPositionsLoop, 150_000);
 
   // --- 上游延迟曲线(/status,2026-11-04) --------------------------------------
   // 每分钟问一次 Polymarket 的 /v2/status,记一行(lib/upstreamLag.ts),/status 画近

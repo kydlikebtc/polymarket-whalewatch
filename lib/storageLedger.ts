@@ -1,5 +1,6 @@
 // Bare specifiers on purpose (same as lib/dbBackup.ts): the webpack dev fallback
 // can't resolve the "node:" scheme in server bundles.
+import { PERPS_1H_KEEP_DAYS, PERPS_1M_KEEP_DAYS } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import fs from "fs";
 import path from "path";
@@ -255,6 +256,33 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "持仓元数据比对落盘（引擎每轮，60 秒节流）",
   },
   {
+    table: "perps_series_1m",
+    column: "minute",
+    unit: "sec",
+    keepDays: PERPS_1M_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 分钟：标记价、未平仓（美元）、资金费率、多空人数",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_series_1h",
+    column: "hour",
+    unit: "sec",
+    keepDays: PERPS_1H_KEEP_DAYS,
+    archive: false,
+    what: "永续品种 × 小时：由分钟表汇总的开高低收、这一小时结算的资金费率",
+    prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "perps_positions",
+    column: "round",
+    unit: "sec",
+    keepDays: 1,
+    archive: false,
+    what: "永续各品种前 1,000 名大户仓位，只留最新一轮和上一轮（每 5 分钟一轮）",
+    prunedBy: "永续采集（每写一轮删掉更早的轮）",
+  },
+  {
     table: "alert_latency",
     column: "sent_at",
     unit: "sec",
@@ -500,6 +528,16 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     table: "switch_log",
     what: "开关改动记录：哪个开关、从什么改成什么、什么时候、谁改的（Y2）",
     why: "开关总表的「上次改动」和事后对账要读；只在有人翻开关时才多一行",
+  },
+  {
+    table: "perps_instruments",
+    what: "永续每个品种的最新行情（一个品种一行，每分钟覆盖）",
+    why: "行数等于品种数，不随时间增长",
+  },
+  {
+    table: "perps_stats_day",
+    what: "永续全站每天的成交额、未平仓、手续费",
+    why: "一天一行，长期走势要全部历史",
   },
 ];
 

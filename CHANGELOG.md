@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Perps data collection (永续数据采集, Y5 collection)
+
+The engine now stores Polymarket perps public market data locally, from `api.perpetuals.polymarket.com/v1/info`. Each
+minute (second 20) it reads `tickers` for every instrument into `perps_instruments` (latest row per instrument) and
+`perps_series_1m` (14 days), and rolls each finished hour into `perps_series_1h` (mark open/high/low/close, open
+interest in USD, funding, long/short counts, minutes seen; 400 days). Every 5 minutes it reads the top positions of
+every instrument (`largest-positions`, 100 per page by offset, up to 1,000) into `perps_positions`, keeping the last
+two rounds. Once a UTC day it reads the previous day's `exchange-stats` into `perps_stats_day` (kept permanently).
+Requests go through one queue 250 ms apart; a 429 stops the round and backs off from 60 s doubling to 30 minutes.
+/manage 健康度 → 行情序列 shows the last round, rows and errors, and turns red after 10 minutes without a ticker read. No page,
+API or push reads these tables yet. Config `perps_collect` = `0` stops collection. Database: 150 tables.
+
 ### 2026-12-17 — Alert latency, measured and published (提醒延迟, Y25)
 
 How long from a trade to the alert leaving this site. Each successful send writes one `alert_latency` row (90 days):
