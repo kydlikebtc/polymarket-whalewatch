@@ -466,6 +466,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "每周一冻结的上一周周报成绩单（下一轮脑暴 W15）",
     why: "公开页 /weekly/<日期> 是固定地址，发出去的链接要一直打得开；一周一行",
   },
+  {
+    table: "switch_log",
+    what: "开关改动记录：哪个开关、从什么改成什么、什么时候、谁改的（Y2）",
+    why: "开关总表的「上次改动」和事后对账要读；只在有人翻开关时才多一行",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

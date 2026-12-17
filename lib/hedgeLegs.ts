@@ -1,5 +1,6 @@
 import { ALERT_MARKET_EXPR, type DB } from "./db";
 import { esc, usdCompact } from "./tgFormat";
+import { logSwitch, onOff } from "./switchLog";
 
 // 跨市场对冲识别(下一轮脑暴 W20):一笔大额买入,同一个钱包之前已经押了它的反向腿,这笔就标
 // 「可能是对冲腿」。只展示:不改评分、不改战绩、不拦推送;大额推送里加不加这一行是 /manage 的开关,
@@ -216,6 +217,7 @@ export function getHedgeTagPush(db: DB): boolean {
 }
 
 export function setHedgeTagPush(db: DB, on: boolean): void {
+  logSwitch(db, "hedge_tag", onOff(getHedgeTagPush(db)), onOff(on));
   db.prepare(
     "INSERT INTO config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(PUSH_KEY, on ? "1" : "0");

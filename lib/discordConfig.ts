@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DB } from "./db";
 import { parseConfig } from "./config";
+import { trackOverviewOutlets } from "./overviewOutlets";
 // moves = 每日聪明钱动向(2026-11-04,第二轮 N2,lib/smartMoneyDigest):研究读数,不是信号。
 // overview = 全站总览(2026-11-12,G29,lib/overviewDigest):每 4 小时一条,行情读数,不是信号。
 export const DISCORD_KINDS = ["large", "consensus", "cohort", "discovery", "strategy_entry", "strategy_settle", "pulse", "scorecard", "weekly", "moves", "overview"] as const;
@@ -112,7 +113,7 @@ export function upsertDiscordTarget(db: DB, input: z.infer<typeof DiscordTargetI
     }
     return Number(db.prepare("INSERT INTO discord_targets(label,guild_id,channel_id,audience,paused,created_at) VALUES(?,?,?,?,?,?)").run(p.label, p.guildId, p.channelId, p.audience, Number(p.paused ?? false), nowSec).lastInsertRowid);
 }
-export function deleteDiscordTarget(db: DB, id: number): boolean {
+function deleteDiscordTargetRaw(db: DB, id: number): boolean {
     return db.transaction(() => {
         db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Target deleted' WHERE target_id=? AND status IN ('pending','sending')").run(id);
         db.prepare("DELETE FROM discord_routes WHERE target_id=?").run(id);
@@ -139,7 +140,7 @@ export function listDiscordRoutes(db: DB): DiscordRoute[] {
         strategy_ids_json: string;
     })[]).map(({ enabled, categories_json, strategy_ids_json, ...r }) => ({ ...r, enabled: enabled === 1, categories: JSON.parse(categories_json), strategyIds: JSON.parse(strategy_ids_json) }));
 }
-export function upsertDiscordRoute(db: DB, input: z.infer<typeof DiscordRouteInput>, nowSec = Math.floor(Date.now() / 1000)): number {
+function upsertDiscordRouteRaw(db: DB, input: z.infer<typeof DiscordRouteInput>, nowSec = Math.floor(Date.now() / 1000)): number {
     const p = DiscordRouteInput.parse(input);
     const target = listDiscordTargets(db).find(t => t.id === p.targetId);
     if (!target)
@@ -157,9 +158,23 @@ export function upsertDiscordRoute(db: DB, input: z.infer<typeof DiscordRouteInp
     }
     return Number(db.prepare("INSERT INTO discord_routes(enabled,delay_sec,min_usd,min_wallets,categories_json,strategy_ids_json,target_id,kind,created_at) VALUES(?,?,?,?,?,?,?,?,?)").run(...args, p.targetId, p.kind, nowSec).lastInsertRowid);
 }
-export function deleteDiscordRoute(db: DB, id: number): boolean {
+function deleteDiscordRouteRaw(db: DB, id: number): boolean {
     return db.transaction(() => {
         db.prepare("UPDATE discord_jobs SET status='cancelled',last_error='Route deleted' WHERE route_id=? AND status='pending'").run(id);
         return db.prepare("DELETE FROM discord_routes WHERE id=?").run(id).changes > 0;
     })();
+}
+
+// 路由和目标的写入包一层：「全站总览外发」开没开取决于 overview 路由，前后变了就记进开关改动记录
+// （lib/overviewOutlets.ts，Y2）。
+export function upsertDiscordRoute(db: DB, input: z.infer<typeof DiscordRouteInput>, nowSec = Math.floor(Date.now() / 1000)): number {
+    return trackOverviewOutlets(db, () => upsertDiscordRouteRaw(db, input, nowSec));
+}
+
+export function deleteDiscordRoute(db: DB, id: number): boolean {
+    return trackOverviewOutlets(db, () => deleteDiscordRouteRaw(db, id));
+}
+
+export function deleteDiscordTarget(db: DB, id: number): boolean {
+    return trackOverviewOutlets(db, () => deleteDiscordTargetRaw(db, id));
 }

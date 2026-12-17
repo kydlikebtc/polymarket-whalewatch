@@ -15,6 +15,7 @@ import UsersSection from "./UsersSection";
 import TgTargetsSection from "./TgTargetsSection";
 import XAccountsSection from "./XAccountsSection";
 import SignalsSection from "./SignalsSection";
+import SwitchBoardSection from "./SwitchBoardSection";
 import MarketCardSection from "./MarketCardSection";
 import FollowDisplaySection from "./FollowDisplaySection";
 import UpdownSection from "./UpdownSection";
@@ -551,6 +552,9 @@ export default function ManagePage() {
           {tab === "billing" && <BillingSection token={token} />}
           {tab === "wf" && (
             <>
+              {wfSub === "switches" && (
+                <SwitchBoardSection token={token} onJump={jump} />
+              )}
               {wfSub === "wf-backtest" && <WalkforwardSection token={token} />}
               {wfSub === "holdings-check" && (
                 <>

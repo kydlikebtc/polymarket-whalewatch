@@ -29,6 +29,7 @@ describe("管理页导航", () => {
     expect(hasSubs("health")).toBe(true);
     expect(hasSubs("users")).toBe(false);
     expect(SUBS.wf.map((x) => x.id)).toEqual([
+      "switches",
       "wf-backtest",
       "holdings-check",
       "settlement-check",
@@ -38,5 +39,11 @@ describe("管理页导航", () => {
       "order-effect",
       "order-research",
     ]);
+  });
+
+  it("开关总表是阈值重推的第一个子页，也是默认打开的那个（Y2）", () => {
+    expect(SUBS.wf[0].id).toBe("switches");
+    expect(DEFAULT_SUBS.wf).toBe("switches");
+    expect(SECTION_TAB.switches).toBe("wf");
   });
 });

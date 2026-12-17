@@ -564,7 +564,7 @@ describe("retentionLine", () => {
 });
 
 describe("PERMANENT_TABLES", () => {
-  it("合单那六张表和周报存档都登记了,都在库里,和保留期登记不重叠(W12、W15)", () => {
+  it("合单那六张表、周报存档和开关改动记录都登记了,都在库里,和保留期登记不重叠(W12、W15)", () => {
     expect(PERMANENT_TABLES.map((p) => p.table)).toEqual([
       "orders",
       "order_chains",
@@ -573,6 +573,7 @@ describe("PERMANENT_TABLES", () => {
       "order_outcomes",
       "order_params",
       "weekly_reports",
+      "switch_log",
     ]);
     const db = openDb(":memory:");
     try {

@@ -6,13 +6,15 @@ import {
   readGateHistory,
   verdictWord,
 } from "../../../../lib/gateDaily";
+import { readLastChanges } from "../../../../lib/switchLog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 开关与闸门的每日读数（Y1，ADMIN_TOKEN 后，非公开 API）：
 //   GET   最新一天（或 ?day=YYYY-MM-DD 那一天）的每个编号：结论、开关状态、一句话读数、原始读数，
-//         加上清单（打开后改变什么、判断依据、去哪翻）和最近 14 天每个编号的结论。
+//         加上清单（打开后改变什么、判断依据、去哪翻）、最近 14 天每个编号的结论，和每个开关最近一次
+//         改动（switch_log，管理页「开关总表」用）。
 //
 // 只读不写，零上游：读引擎每天算好存进 gate_daily 的行（lib/gateDaily.ts），不在请求里现算。
 
@@ -44,6 +46,7 @@ export async function GET(req: Request) {
       })),
       gates: GATES.map(({ read: _read, ...g }) => g),
       history: readGateHistory(db),
+      lastChanges: readLastChanges(db),
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
