@@ -210,6 +210,69 @@ describe("PerpsCollector", () => {
     });
   });
 
+  it("T29：每轮记下每个品种读全没有；读失败的品种不出开平仓，读全的出", async () => {
+    const db = openDb(":memory:");
+    const c = clockAt();
+    const base = fake();
+    let round = 0;
+    const fetcher: PerpsFetcher = async (u) => {
+      const url = new URL(u);
+      if (url.pathname.endsWith("largest-positions")) {
+        const id = Number(url.searchParams.get("instrument_id"));
+        // 第二轮：ETH 读失败；BTC 的 0xA1 多头从 3 加到 6。
+        if (round === 2 && id === 2) return json({}, 500);
+        if (round === 2 && id === 1)
+          return json({
+            instrument_id: 1,
+            total: 2,
+            entries: [
+              {
+                rank: 1,
+                account: "0xA1",
+                side: "long",
+                size: "6",
+                notional: "600",
+              },
+              {
+                rank: 2,
+                account: "0xB1",
+                side: "short",
+                size: "-1",
+                notional: "100",
+              },
+            ],
+          });
+      }
+      return base.fetcher(u);
+    };
+    const col = new PerpsCollector(db, { fetcher, gapMs: 0, clockMs: c.now });
+    await col.tick();
+    round = 1;
+    await col.positions();
+    c.add(300);
+    round = 2;
+    await col.positions();
+    const reads = db
+      .prepare(
+        "SELECT round, instrument_id, ok, total, rows FROM perps_position_reads ORDER BY round, instrument_id",
+      )
+      .all();
+    expect(reads).toEqual([
+      { round: T0 + 20, instrument_id: 1, ok: 1, total: 2, rows: 2 },
+      { round: T0 + 20, instrument_id: 2, ok: 1, total: 2, rows: 2 },
+      { round: T0 + 320, instrument_id: 1, ok: 1, total: 2, rows: 2 },
+      { round: T0 + 320, instrument_id: 2, ok: 0, total: null, rows: 0 },
+    ]);
+    // ETH 的两个仓位这一轮没读到，不算平仓；BTC 的 0xA1 加仓。
+    expect(
+      db.prepare("SELECT symbol, account, type FROM perps_events").all(),
+    ).toEqual([{ symbol: "BTC-USD", account: "0xa1", type: "add" }]);
+    expect(readPerpsRun(db)).toMatchObject({
+      positionEvents: 1,
+      positionsFailed: 1,
+    });
+  });
+
   it("T27：品种信息和周榜人数每天一次，24 小时统计每轮一次；每分钟的行情不抹掉它们", async () => {
     const db = openDb(":memory:");
     const c = clockAt();

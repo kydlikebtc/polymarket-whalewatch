@@ -22,6 +22,7 @@ import {
   writeTickers,
   writeWeekBoardAccounts,
 } from "./store";
+import { detectPerpsEvents } from "./events";
 
 // 永续采集循环（Y5，T7，2026-12-17）。两条节奏共用一个请求闸门（两次请求之间至少 PERPS_GAP_MS）：
 // - 每分钟：tickers 一次 → perps_instruments + perps_series_1m；整点过后把上一小时汇总进 perps_series_1h；
@@ -55,6 +56,8 @@ export interface PerpsRun {
   positionInstruments: number;
   positionsFailed: number;
   positionsRequests: number;
+  /** 这一轮写进 perps_events 的开平仓事件数（T29）。 */
+  positionEvents: number;
   rolledHour: number | null;
   statsDay: string | null;
   /** 品种信息读到的那天（UTC）。 */
@@ -81,6 +84,7 @@ export const EMPTY_PERPS_RUN: PerpsRun = {
   positionInstruments: 0,
   positionsFailed: 0,
   positionsRequests: 0,
+  positionEvents: 0,
   rolledHour: null,
   statsDay: null,
   infoDay: null,
@@ -309,7 +313,11 @@ export class PerpsCollector {
     const reads: {
       instrumentId: number;
       rows: Awaited<ReturnType<typeof fetchPerpsPositionsAll>>["rows"];
+      total: number | null;
     }[] = [];
+    // 这一轮没读全的品种（读失败，或者 429 以后没轮到）：记进 perps_position_reads（ok = 0），事件跳过它们。
+    const missed: number[] = [];
+    let events = 0;
     let failed = 0;
     let stop: unknown = null;
     try {
@@ -336,9 +344,14 @@ export class PerpsCollector {
           const r = await fetchPerpsPositionsAll(instrument_id, {
             fetcher: counted,
           });
-          reads.push({ instrumentId: instrument_id, rows: r.rows });
+          reads.push({
+            instrumentId: instrument_id,
+            rows: r.rows,
+            total: r.total,
+          });
         } catch (e) {
           failed++;
+          missed.push(instrument_id);
           if (e instanceof PerpsRateLimited) {
             stop = e;
             break;
@@ -346,7 +359,17 @@ export class PerpsCollector {
           stop = stop ?? e;
         }
       }
-      const rows = writePositionsRound(db, round, reads);
+      const done = new Set([...reads.map((r) => r.instrumentId), ...missed]);
+      for (const { instrument_id } of ids)
+        if (!done.has(instrument_id)) missed.push(instrument_id);
+      const rows = writePositionsRound(db, round, reads, missed);
+      // 开平仓事件（T29）：只比两轮都读全的品种。出错不挡采集。
+      try {
+        const ev = detectPerpsEvents(db, round);
+        events = ev.events;
+      } catch (e) {
+        console.error("[perps] events failed:", msg(e));
+      }
       const run = this.run();
       run.positionsAt = round;
       run.positionsMs = this.clockMs() - t0;
@@ -358,6 +381,7 @@ export class PerpsCollector {
           ? ids.length - reads.length - failed
           : 0);
       run.positionsRequests = requests;
+      run.positionEvents = events;
       if (stop) this.fail(run, stop, this.nowSec());
       else {
         run.positionsOkAt = round;
@@ -377,6 +401,7 @@ export function perpsLogLine(r: PerpsRun): string {
     `[perps] ${r.instruments} instruments, positions ${r.positionRows} rows / ${r.positionInstruments} instruments` +
     (r.positionsMs != null ? ` in ${(r.positionsMs / 1000).toFixed(1)}s` : "") +
     ` (${r.positionsRequests} requests${r.positionsFailed ? `, ${r.positionsFailed} failed` : ""})` +
+    (r.positionEvents ? `, ${r.positionEvents} position events` : "") +
     (r.backoffSec ? `, backing off ${r.backoffSec}s after 429` : "") +
     (r.lastError ? `, last error: ${r.lastError}` : "")
   );

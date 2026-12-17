@@ -1171,6 +1171,10 @@ The breakpoints were set from these numbers:
   Sign in was cut, and a 12-character name stays whole only from 1096px. At 1111px a signed-in visitor
   with a 12-character name has 47px for the entry's icon. The English bar has no clock: its nav is 137px
   wider than the Chinese one, and the clock does not fit beside it.
+- **No seventh top entry** (2026-12-17, T29). The perpetuals pages were to get their own group once there
+  were three. The English bar's content is capped at 1080px, and at 1111px a signed-in visitor already has
+  only 47px for the search entry, so one more dropdown (Perps, about 70px) fits at no window width. The
+  perpetuals pages sit at the end of 资金 instead.
 
 What gives way, in order: the search entry (long label, short label, short label without the `/` key,
 icon, never under 32px), then the account button. Signed in, that button shows the account name, which

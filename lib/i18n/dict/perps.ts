@@ -166,4 +166,58 @@ export const DICT_PERPS: Record<string, string> = {
     "Funding-rate alert: you are notified when the absolute rate passes your threshold (by default {pct}% an hour), at most once per instrument every 6 hours. Set it under Monitoring on your account page.",
   去设置: "Set it up",
   "行情 {ago}。": "Market data {ago}.",
+
+  // ---- 永续大户仓位（app/perps/whales/page.tsx，Y8 / T29）
+  "上游仓位榜给的杠杆；没给是「—」，按杠杆过滤时不算进去。":
+    "Leverage as given on upstream's position board; “—” when not given, and such positions are left out when filtering by leverage.",
+  开仓价: "Entry",
+  "这个仓位的平均开仓价。下面一行是品种现在的标记价。":
+    "The position's average entry price. Below it, the instrument's current mark price.",
+  "标记 {v}": "mark {v}",
+  "仓位合约数 × 标记价，美元。下面一行是合约数。":
+    "Position contracts × mark price, in USD. Below it, the number of contracts.",
+  "上游给的未实现盈亏，美元。下面一行是占名义价值的比例（不是占保证金的收益率）。":
+    "Unrealized P&L as given upstream, in USD. Below it, its share of notional (not a return on margin).",
+  永续大户仓位: "Perps whale positions",
+  "仓位来自 Polymarket 永续公开的大户仓位榜：本站每 5 分钟把每个品种读一轮，每个品种上游只给前 1,000 仓。这里是最近一轮，全站各品种按名义价值排。":
+    "Positions come from Polymarket perpetuals' public position board: this site reads every instrument once every 5 minutes, and upstream gives the top 1,000 positions per instrument. This is the latest round, all instruments ranked by notional.",
+  "开平仓是拿相邻两轮比出来的：之前没有现在有是开仓，同一方向多了或少了 10% 以上是加仓或减仓，之前有现在没有是平仓，方向变了是反手。":
+    "Opens and closes come from comparing two consecutive rounds: absent before and present now is an open, 10% more or less on the same side is an add or a trim, present before and absent now is a close, and a change of side is a flip.",
+  "防误报：某个品种在这一轮或上一轮没读全，这个品种这一轮不出任何事件；上游的仓位多于 1,000 时，一个仓位挤进或掉出前 1,000 会看起来像开仓或平仓，所以那时开仓、平仓只认名义价值 ≥ $50,000 且 ≥ 第 1,000 名两倍的仓位。":
+    "Against false alarms: an instrument not read in full in this round or the last gets no events this round; when upstream has more than 1,000 positions, moving in or out of the top 1,000 would look like an open or a close, so then only positions of $50,000 or more and at least twice the 1,000th count as opens and closes.",
+  "只陈述动作，不推断意图。这一页不发告警、不进战绩，永续数据也不进数据接口和 CSV 导出。":
+    "It states moves and does not guess intent. This page sends no alerts and feeds no record, and perpetuals data is not in the data API or CSV exports.",
+  "全站永续合约最大的仓位：谁、在哪个品种、多还是空、多少杠杆、浮盈多少，和最近 24 小时的开仓、加仓、减仓、平仓、反手。":
+    "The largest perpetual positions on Polymarket: who, on which instrument, long or short, at what leverage and with what P&L, plus the last 24 hours of opens, adds, trims, closes and flips.",
+  "还没有大户仓位。引擎的永续采集循环每 5 分钟读一轮，第一轮读完以后这里就有。":
+    "No positions yet. The engine's perpetuals collector reads a round every 5 minutes; they appear here after the first.",
+  "大户仓位停在 {ago}，表里是那一轮的数。采集恢复之后这里会自己接上。":
+    "Positions stopped at {ago}; the table shows that round. It picks up again once collection resumes.",
+  "最近一轮 {total} 个品种里有 {n} 个没读全：表里没有它们的仓位，这一轮也不出它们的开平仓事件。":
+    "{n} of {total} instruments were not read in full in the latest round: their positions are not in the table, and they get no opens or closes this round.",
+  "表里列名义价值最大的 {n} 个": "the {n} largest by notional are listed",
+  符合筛选的全部: "all that match the filters",
+  多头名义合计: "Long notional",
+  符合筛选的多头仓位: "long positions matching the filters",
+  空头名义合计: "Short notional",
+  符合筛选的空头仓位: "short positions matching the filters",
+  最近一轮: "Latest round",
+  "{ok} / {n} 个品种读全": "{ok} / {n} instruments read in full",
+  "每 5 分钟一轮": "a round every 5 minutes",
+  "没有符合筛选的仓位。": "No positions match the filters.",
+  任意杠杆: "Any leverage",
+  "最近 24 小时开平仓": "Opens and closes, last 24 hours",
+  "数量是净合约数，多头记正、空头记负；价格是认出事件那一轮的标记价。跟着上面的品种和方向筛选，不跟杠杆。":
+    "Sizes are net contracts, long positive and short negative; the price is the mark in the round the move was found. Follows the instrument and side filters above, not leverage.",
+  "本站从 {time} 开始认开平仓。":
+    "This site started finding opens and closes at {time}.",
+  "要读满两轮大户仓位才有第一批事件。":
+    "The first events need two full rounds of positions.",
+  "最近 24 小时没有符合筛选的开平仓。":
+    "No opens or closes matching the filters in the last 24 hours.",
+  数量变化: "Size change",
+  "「—」是没有读数，不是 0。大户仓位读于 {ago}。":
+    "“—” means no reading, not 0. Positions read {ago}.",
+  开仓: "Open",
+  平仓: "Close",
 };

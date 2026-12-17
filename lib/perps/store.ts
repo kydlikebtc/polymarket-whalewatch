@@ -23,9 +23,15 @@ import type {
 //     risk_tiers（JSON）、funding_interval_sec、isolated_only、close_only、settled、info_at；
 //   - 24 小时统计（info/statistics，每轮仓位一次）：volume_24h、open_24h、stats_at。
 // perps_stats_day 补 week_board_accounts：那天读到的周盈亏榜总人数（指标条第四个数）。
+//
+// T29（Y8）加两张表：
+//   - perps_position_reads：一轮 × 品种一行，这个品种这一轮读全没有（ok）、上游报的仓位总数（total）、
+//     本站存下几行（rows）。和 perps_positions 一样只留最新两轮。开平仓事件只比两轮都读全的品种。
+//   - perps_events：相邻两轮比出来的开仓 / 加仓 / 减仓 / 平仓 / 反手（lib/perps/events.ts），留 90 天。
 
 export const PERPS_1M_KEEP_DAYS = 14;
 export const PERPS_1H_KEEP_DAYS = 400;
+export const PERPS_EVENTS_KEEP_DAYS = 90;
 
 export function initializePerpsSchema(db: DB): void {
   db.exec(`
@@ -37,6 +43,10 @@ export function initializePerpsSchema(db: DB): void {
     CREATE TABLE IF NOT EXISTS perps_positions (round INTEGER NOT NULL, instrument_id INTEGER NOT NULL, account TEXT NOT NULL, side TEXT NOT NULL, rank INTEGER, size REAL, entry_price REAL, notional REAL, unrealized_pnl REAL, leverage REAL, PRIMARY KEY (round, instrument_id, account, side));
     CREATE INDEX IF NOT EXISTS idx_perps_positions_account ON perps_positions (account);
     CREATE TABLE IF NOT EXISTS perps_stats_day (day TEXT PRIMARY KEY, volume REAL, open_interest REAL, fees REAL, read_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS perps_position_reads (round INTEGER NOT NULL, instrument_id INTEGER NOT NULL, ok INTEGER NOT NULL, total INTEGER, rows INTEGER NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY (round, instrument_id));
+    CREATE TABLE IF NOT EXISTS perps_events (round INTEGER NOT NULL, ts INTEGER NOT NULL, instrument_id INTEGER NOT NULL, symbol TEXT NOT NULL, account TEXT NOT NULL, type TEXT NOT NULL, side TEXT NOT NULL, size_before REAL, size_after REAL, notional REAL, price REAL, PRIMARY KEY (round, symbol, account));
+    CREATE INDEX IF NOT EXISTS idx_perps_events_ts ON perps_events (ts);
+    CREATE INDEX IF NOT EXISTS idx_perps_events_account ON perps_events (account);
   `);
   // 稳态库上只读：先看有没有，没有才 ALTER（lib/db.ts「初始化器不抢写锁」）。
   const have = (table: string) =>
@@ -186,12 +196,23 @@ export function rollupHour(db: DB, hour: number): number {
 /**
  * 一轮大户仓位：整轮写进去，然后只留最新一轮和上一轮（上一轮给 T29 做开平仓对比）。只把读全了的品种
  * 写进这一轮；读失败的品种这一轮没有行（读者按「这一轮没有这个品种」处理，不当成清仓）。
+ *
+ * 每个品种还在 perps_position_reads 记一行（T29）：读全了的 ok = 1、带上游报的 total 和存下的行数；
+ * failed 里的（读失败、或者 429 以后这一轮没轮到的）ok = 0。
  */
 export function writePositionsRound(
   db: DB,
   round: number,
-  reads: readonly { instrumentId: number; rows: readonly PerpsPosition[] }[],
+  reads: readonly {
+    instrumentId: number;
+    rows: readonly PerpsPosition[];
+    total?: number | null;
+  }[],
+  failed: readonly number[] = [],
 ): number {
+  const rd = db.prepare(
+    `INSERT OR REPLACE INTO perps_position_reads (round, instrument_id, ok, total, rows, read_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  );
   const ins = db.prepare(
     `INSERT OR REPLACE INTO perps_positions (round, instrument_id, account, side, rank, size, entry_price, notional, unrealized_pnl, leverage)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -214,7 +235,9 @@ export function writePositionsRound(
         );
         n++;
       }
+      rd.run(round, r.instrumentId, 1, r.total ?? null, r.rows.length, round);
     }
+    for (const id of failed) rd.run(round, id, 0, null, 0, round);
     const keep = db
       .prepare(
         "SELECT DISTINCT round FROM perps_positions ORDER BY round DESC LIMIT 2",
@@ -223,6 +246,16 @@ export function writePositionsRound(
     if (keep.length === 2) {
       db.prepare("DELETE FROM perps_positions WHERE round < ?").run(
         keep[1].round,
+      );
+    }
+    const keepReads = db
+      .prepare(
+        "SELECT DISTINCT round FROM perps_position_reads ORDER BY round DESC LIMIT 2",
+      )
+      .all() as { round: number }[];
+    if (keepReads.length === 2) {
+      db.prepare("DELETE FROM perps_position_reads WHERE round < ?").run(
+        keepReads[1].round,
       );
     }
   })();
@@ -317,12 +350,18 @@ export function writeStatsDay(
   ).run(day, s.volume, s.openInterest, s.fees, nowSec);
 }
 
-export function prunePerps(db: DB, nowSec: number): { m1: number; h1: number } {
+export function prunePerps(
+  db: DB,
+  nowSec: number,
+): { m1: number; h1: number; events: number } {
   const m1 = db
     .prepare("DELETE FROM perps_series_1m WHERE minute < ?")
     .run(nowSec - PERPS_1M_KEEP_DAYS * 86_400).changes;
   const h1 = db
     .prepare("DELETE FROM perps_series_1h WHERE hour < ?")
     .run(nowSec - PERPS_1H_KEEP_DAYS * 86_400).changes;
-  return { m1, h1 };
+  const events = db
+    .prepare("DELETE FROM perps_events WHERE ts < ?")
+    .run(nowSec - PERPS_EVENTS_KEEP_DAYS * 86_400).changes;
+  return { m1, h1, events };
 }

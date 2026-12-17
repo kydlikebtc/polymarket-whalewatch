@@ -1343,6 +1343,23 @@ export const DICT_DOCS: Record<string, string> = {
     "The alert threshold is compared per hour, either sign; at most one alert per instrument every 6 hours.",
   "哪些永续品种的资金费率最极端？这几天一直是多头在付钱吗？":
     "Which perpetuals have the most extreme funding? Have longs been paying for days?",
+  // -------- 永续大户仓位(/perps/whales,2026-12-17,Y8)。页面上的字在 perps 分片。
+  "全站永续合约最大的仓位：谁、在哪个品种、多还是空、多少杠杆、浮盈多少，和最近 24 小时的开平仓。":
+    "The largest perpetual positions on Polymarket: who, on which instrument, long or short, at what leverage and with what P&L, plus the last 24 hours of opens and closes.",
+  "仓位表：最近一轮各品种的大户仓位，按名义价值排，可按品种、方向、杠杆筛。":
+    "Positions table: the latest round of largest positions on every instrument, by notional, filterable by instrument, side and leverage.",
+  "开平仓：相邻两轮比出来的开仓、加仓、减仓、平仓、反手，最近 24 小时。":
+    "Opens and closes: opens, adds, trims, closes and flips from comparing consecutive rounds, over the last 24 hours.",
+  "先用表上面的筛选缩到一个品种或一个方向，看谁的仓位最大、杠杆多高。":
+    "Narrow the table to one instrument or one side with the filters above it, and see whose positions are largest and how levered.",
+  "再看下面的开平仓，找最近 24 小时谁在加仓、谁在平仓或反手。":
+    "Then read the opens and closes below for who added, closed or flipped in the last 24 hours.",
+  "某个品种一轮没读全，那一轮就不出它的事件；仓位多于 1,000 的品种只认 $50,000 以上、离第 1,000 名够远的开平仓。":
+    "An instrument not read in full in a round gets no events that round; for instruments with more than 1,000 positions only opens and closes of $50,000 or more, well clear of the 1,000th, count.",
+  "浮盈下面的比例是占名义价值的，不是占保证金的收益率。":
+    "The share under the P&L is of notional, not a return on margin.",
+  "Polymarket 永续上谁的仓位最大？最近谁在开仓、平仓或反手？":
+    "Who holds the biggest perpetual positions on Polymarket? Who opened, closed or flipped lately?",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后定稿的一页：谁赚了、谁亏了、聪明钱站对了没有、本站当时报过什么。":
     "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",

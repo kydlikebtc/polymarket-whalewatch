@@ -206,6 +206,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/perps/funding",
       },
       {
+        want: "Polymarket 永续上谁的仓位最大？最近谁在开仓、平仓或反手？",
+        label: "永续大户仓位",
+        href: "/perps/whales",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -860,6 +865,30 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "监控规则与通知", href: "/me?tab=monitoring" },
     ],
     guideId: "perps-funding",
+  },
+  {
+    id: "perps-whales",
+    group: "money",
+    title: "永续大户仓位",
+    href: "/perps/whales",
+    lead: "全站永续合约最大的仓位：谁、在哪个品种、多还是空、多少杠杆、浮盈多少，和最近 24 小时的开平仓。",
+    what: [
+      "仓位表：最近一轮各品种的大户仓位，按名义价值排，可按品种、方向、杠杆筛。",
+      "开平仓：相邻两轮比出来的开仓、加仓、减仓、平仓、反手，最近 24 小时。",
+    ],
+    steps: [
+      "先用表上面的筛选缩到一个品种或一个方向，看谁的仓位最大、杠杆多高。",
+      "再看下面的开平仓，找最近 24 小时谁在加仓、谁在平仓或反手。",
+    ],
+    tips: [
+      "某个品种一轮没读全，那一轮就不出它的事件；仓位多于 1,000 的品种只认 $50,000 以上、离第 1,000 名够远的开平仓。",
+      "浮盈下面的比例是占名义价值的，不是占保证金的收益率。",
+    ],
+    links: [
+      { label: "永续总表", href: "/perps" },
+      { label: "资金费率看板", href: "/perps/funding" },
+    ],
+    guideId: "perps-whales",
   },
   {
     id: "scan",

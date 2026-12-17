@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Perpetuals whale positions and position events (永续大户仓位, Y8)
+
+New page `/perps/whales` (nav 资金 → 永续大户仓位): the latest round of largest perpetual positions across every
+instrument, largest notional first (up to 300 rows), with account, instrument, side, leverage, entry and mark price,
+notional and contracts, unrealized P&L and its share of notional; filters for instrument, side and minimum leverage
+(≥5×, ≥10×, ≥20×) in the URL, and totals of long and short notional. Below, the last 24 hours of position events. The
+collector now records, for every positions round and instrument, whether it was read in full, upstream's total and
+the rows kept (`perps_position_reads`, latest two rounds), and after each round compares it with the previous one
+into `perps_events` (kept 90 days): open, add (≥10% more on the same side), trim (≥10% less), close and flip (one
+row, no separate close and open), on net contracts per account. An instrument not read in full in either round
+gets no events that round, so a failed read is never taken for a close; when upstream has more positions than were
+kept, opens and closes count only at $50,000 or more and at least twice the last kept position's notional (opens
+against the previous round's edge, closes against this round's). Page API `/api/perps/whales` (60 s per filter,
+zero upstream). The perpetuals pages stay at the end of 资金: a seventh top-bar dropdown does not fit the English
+bar at any width (DESIGN.md).
+
 ### 2026-12-17 — Perpetuals funding board and funding alerts (资金费率看板, Y7)
 
 New page `/perps/funding` (nav 资金 → 资金费率看板): the 10 most positive and 10 most negative perpetual funding rates

@@ -1,6 +1,10 @@
 // Bare specifiers on purpose (same as lib/dbBackup.ts): the webpack dev fallback
 // can't resolve the "node:" scheme in server bundles.
-import { PERPS_1H_KEEP_DAYS, PERPS_1M_KEEP_DAYS } from "./perps/store";
+import {
+  PERPS_1H_KEEP_DAYS,
+  PERPS_1M_KEEP_DAYS,
+  PERPS_EVENTS_KEEP_DAYS,
+} from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import { API_USAGE_KEEP_DAYS } from "./apiUsage";
 import { SETTLE_RISK_DAY_KEEP_DAYS } from "./settleRiskSchema";
@@ -284,6 +288,24 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "永续各品种前 1,000 名大户仓位，只留最新一轮和上一轮（每 5 分钟一轮）",
     prunedBy: "永续采集（每写一轮删掉更早的轮）",
+  },
+  {
+    table: "perps_position_reads",
+    column: "round",
+    unit: "sec",
+    keepDays: 1,
+    archive: false,
+    what: "永续大户仓位每轮每个品种读全没有、上游报的总数、存下几行（T29），只留最新两轮",
+    prunedBy: "永续采集（每写一轮删掉更早的轮）",
+  },
+  {
+    table: "perps_events",
+    column: "ts",
+    unit: "sec",
+    keepDays: PERPS_EVENTS_KEEP_DAYS,
+    archive: false,
+    what: "永续大户相邻两轮比出来的开仓、加仓、减仓、平仓、反手（T29）",
+    prunedBy: "永续采集（每小时清一次）",
   },
   {
     table: "api_usage_day",
