@@ -4086,6 +4086,8 @@ export interface WsSeqSummary {
   seqSteps: { one: number; gap: number; back: number };
   /** 同一资产 epoch 变了几次。 */
   epochChanges: number;
+  /** 同样的比法,按市场(condition)而不是资产:seq 若按市场编号,这一组才是 +1。 */
+  seqStepsByMarket: { one: number; gap: number; back: number };
   /** 每种消息的第一条(原样,数组截短)。 */
   samples: Record<string, unknown>;
 }
@@ -4114,6 +4116,7 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
     hashSet: 0,
     seqSteps: { one: 0, gap: 0, back: 0 },
     epochChanges: 0,
+    seqStepsByMarket: { one: 0, gap: 0, back: 0 },
     samples: {},
   };
   const mark = (k: "epoch" | "seq" | "hash", at: "top" | "change") => {
@@ -4131,11 +4134,23 @@ export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
     }
     last.set(asset, { epoch, seq });
   };
+  const lastByMarket = new Map<string, { epoch: number | null; seq: number }>();
+  const stepMarket = (market: unknown, epoch: number | null, seq: number | null) => {
+    if (seq == null || typeof market !== "string" || !market) return;
+    const prev = lastByMarket.get(market);
+    if (prev && epoch === prev.epoch) {
+      if (seq === prev.seq + 1) out.seqStepsByMarket.one++;
+      else if (seq > prev.seq + 1) out.seqStepsByMarket.gap++;
+      else out.seqStepsByMarket.back++;
+    }
+    lastByMarket.set(market, { epoch, seq });
+  };
   for (const f of frames) {
     for (const m of Array.isArray(f) ? f : [f]) {
       const o = asObj(m);
       if (!o) continue;
       out.messages++;
+      if ("seq" in o) stepMarket(o.market, numOf(o.epoch), numOf(o.seq));
       const type = String(o.event_type ?? "?");
       out.byType[type] = (out.byType[type] ?? 0) + 1;
       if (!(type in out.samples)) out.samples[type] = clipSample(o);
@@ -4251,7 +4266,24 @@ const wsMarketSeqProbe: Probe = {
   needs: ["updownToken"],
   timeoutMs: 60_000,
   async run(c) {
-    const token = c.fx.updownToken!;
+    // 取样时挑的 5 分钟盘到这里多半已经收盘(收盘的盘不再推消息):按现在的时钟重新找当前窗口,
+    // 再加上大额成交流里那个市场,保证这 20 秒里有消息可看。
+    const tokens = new Set<string>();
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const { found } = await discoverMarkets([
+        { coin: "btc", duration: "5m", windowStart: windowStart(nowSec, "5m") },
+      ]);
+      for (const f of found) {
+        tokens.add(f.upToken);
+        tokens.add(f.downToken);
+      }
+    } catch {
+      // 找不到就用取样时的 token
+    }
+    if (tokens.size === 0) tokens.add(c.fx.updownToken!);
+    if (c.fx.market?.tokenId) tokens.add(c.fx.market.tokenId);
+    c.info(`订阅 ${tokens.size} 个 token`);
     const frames: unknown[] = [];
     const ex: Exchange = {
       method: "WS",
@@ -4293,7 +4325,7 @@ const wsMarketSeqProbe: Probe = {
       }
       ws.onopen = () => {
         ex.status = 101;
-        ws?.send(JSON.stringify({ assets_ids: [token], type: "market" }));
+        ws?.send(JSON.stringify({ assets_ids: [...tokens], type: "market" }));
       };
       ws.onmessage = (ev) => {
         const s = typeof ev.data === "string" ? ev.data : String(ev.data);
@@ -4320,7 +4352,7 @@ const wsMarketSeqProbe: Probe = {
       `字段位置:epoch ${s.where.epoch.join("+") || "没有"},seq ${s.where.seq.join("+") || "没有"},hash ${s.where.hash.join("+") || "没有"};顶层 hash 空串 ${s.hashEmpty} 条、非空 ${s.hashSet} 条`,
     );
     c.info(
-      `同一资产相邻 seq:+1 的 ${s.seqSteps.one} 次,跳号 ${s.seqSteps.gap} 次,倒退 ${s.seqSteps.back} 次;epoch 变了 ${s.epochChanges} 次`,
+      `同一资产相邻 seq:+1 的 ${s.seqSteps.one} 次,跳号 ${s.seqSteps.gap} 次,倒退 ${s.seqSteps.back} 次;epoch 变了 ${s.epochChanges} 次;按市场比:+1 的 ${s.seqStepsByMarket.one} 次,跳号 ${s.seqStepsByMarket.gap} 次,倒退 ${s.seqStepsByMarket.back} 次`,
     );
     for (const [type, sample] of Object.entries(s.samples)) {
       c.info(`${type} 样本:${JSON.stringify(sample).slice(0, 600)}`);

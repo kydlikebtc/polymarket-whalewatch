@@ -114,4 +114,15 @@ describe("analyzeWsSeq", () => {
     const s = analyzeWsSeq([{ event_type: "book", asset_id: "A" }]);
     expect(s.where).toEqual({ epoch: [], seq: [], hash: [] });
   });
+
+  it("按市场再比一次：两个资产共用一个市场编号时，按资产看是跳号，按市场看是 +1", () => {
+    const s = analyzeWsSeq([
+      { event_type: "book", market: "M", asset_id: "A", epoch: 1, seq: 1 },
+      { event_type: "book", market: "M", asset_id: "B", epoch: 1, seq: 2 },
+      { event_type: "price_change", market: "M", epoch: 1, seq: 3 },
+      { event_type: "book", market: "M", asset_id: "A", epoch: 1, seq: 4 },
+    ]);
+    expect(s.seqStepsByMarket).toEqual({ one: 3, gap: 0, back: 0 });
+    expect(s.seqSteps.gap).toBe(1);
+  });
 });
