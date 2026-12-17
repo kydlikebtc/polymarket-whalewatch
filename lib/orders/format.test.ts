@@ -734,3 +734,20 @@ describe("现价段（S13）", () => {
     ]);
   });
 });
+
+describe("跟单参考一行（Y21 T10）", () => {
+  const LINE = "🧭 跟单参考：贵了 · 现价比鲸鱼均价贵 2¢";
+  it("多笔根消息：跟在现价段末尾；没给时逐字节不变", () => {
+    const v = view();
+    const off = formatOrderRoot(v, extras(v, { lagSec: 185 }));
+    const on = formatOrderRoot(v, {
+      ...extras(v, { lagSec: 185 }),
+      verdictLine: LINE,
+    });
+    expect(on).toContain(`成交于 3 分钟前\n${LINE}`);
+    expect(on.replace(`\n${LINE}`, "")).toBe(off);
+    expect(formatOrderRoot(v, { ...extras(v), verdictLine: undefined })).toBe(
+      formatOrderRoot(v, extras(v)),
+    );
+  });
+});

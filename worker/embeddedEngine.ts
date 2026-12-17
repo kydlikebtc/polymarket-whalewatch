@@ -143,6 +143,7 @@ import {
 import { maybeRunWalletFollowPass } from "../lib/walletFollow";
 import {
   FollowVerdictPass,
+  getVerdictPush,
   pruneFollowVerdicts,
   settleFollowVerdicts,
 } from "../lib/followVerdict";
@@ -332,6 +333,9 @@ export function startAlertEngine(): void {
   // 有延迟的 Discord 路由的合单卡片（拆单聚合 S16）渲染之前读 CLOB 的盘口：这个循环自己一个读取器
   // （每轮最多 8 次，同一个代币 30 秒内复用），只在有卡片到期时读。
   const discordQuotes = new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs));
+  // 跟单结论(Y21 T9/T10,lib/followVerdict.ts):自己一个盘口读取器(每轮 8 次,30 秒复用)。下面的结论循环
+  // 每 15 秒一轮用它;推送开关(verdict_push)开着时,提醒循环在推送前也用它给买入组下结论,共用同一份预算。
+  const verdictPass = new FollowVerdictPass(db, new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)));
   async function discordLoop() {
     try { await runDiscordCycle(db, { quotes: discordQuotes }); }
     catch { console.error("[discord] cycle failed; inspect Discord delivery status"); }
@@ -657,6 +661,8 @@ export function startAlertEngine(): void {
             minTimestamp,
             publicUrl: cfg.publicUrl,
             onMatched,
+            // 结论进推送(T10):开关关着时不给,这一步不存在。
+            verdicts: getVerdictPush(db) ? verdictPass : undefined,
           }),
         // 记下这一轮逐笔规则写的提醒行推没推（Discord 按它分逐笔事件和合单事件）。
         notePushMode: (live) =>
@@ -1906,10 +1912,6 @@ export function startAlertEngine(): void {
   // 按规则 v1 下结论存进 follow_verdicts。自己一个盘口读取器(每轮最多 8 次,同一个代币 30 秒内复用,
   // 1.5 秒超时),不占提醒循环的时间。每 10 分钟给已结算的补对错,每小时清 400 天以前的。只在 /alerts
   // 和 /manage 显示,不进推送、战绩页和对外接口;不打心跳。
-  const verdictPass = new FollowVerdictPass(
-    db,
-    new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)),
-  );
   let lastVerdictSettle = 0;
   let lastVerdictPrune = 0;
   async function followVerdictLoop() {

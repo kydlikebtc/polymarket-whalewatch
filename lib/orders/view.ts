@@ -1,3 +1,4 @@
+import { orderVerdictLine } from "../followVerdict";
 import {
   buyReturn,
   type SmartTagLabel,
@@ -313,6 +314,8 @@ function assembleExtras(
     lagSec: opts.lagSec,
     publicUrl: opts.publicUrl,
     minUsd: opts.minUsd,
+    // T10：开关关着时是 undefined，消息和以前逐字节一样。
+    verdictLine: orderVerdictLine(db, v.rootId),
   };
 }
 

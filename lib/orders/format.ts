@@ -180,6 +180,11 @@ export interface OrderMessageExtras {
   publicUrl?: string;
   /** 逐笔规则的门槛，全小单那句「每笔都低于 $10,000」用。 */
   minUsd: number;
+  /**
+   * 「🧭 跟单参考」一行（Y21 T10，lib/followVerdict.ts 的 orderVerdictLine）：开关开着、这条链已经有结论时才有。
+   * 首发时结论多半还没下，之后随下一次编辑补上；补不上就一直没有。
+   */
+  verdictLine?: string;
 }
 
 /**
@@ -336,6 +341,7 @@ export function formatOrderRoot(
       walletAgeDays: x.walletAgeDays,
       burstNote: notes.length > 0 ? notes.join("\n") : undefined,
       quoteLines: priceLines(x),
+      verdictLine: x.verdictLine,
     });
   }
 
@@ -382,7 +388,11 @@ export function formatOrderRoot(
 
   // 现价段：「成交于 N 前」（只在发送时）和价格行（S13）。
   const lagLine = x.lagSec == null ? null : formatLagLine(x.lagSec);
-  const price = [...(lagLine ? [lagLine] : []), ...priceLines(x)];
+  const price = [
+    ...(lagLine ? [lagLine] : []),
+    ...priceLines(x),
+    ...(x.verdictLine ? [x.verdictLine] : []),
+  ];
   if (price.length > 0) blocks.push(price.join("\n"));
 
   const context: string[] = [];

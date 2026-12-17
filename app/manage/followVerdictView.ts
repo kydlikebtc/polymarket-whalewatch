@@ -71,3 +71,6 @@ export function invertedLine(rec: VerdictRecord): string | null {
     ? "「别追」组的平均回报比「可跟」组高：规则 v1 判反了，先别开推送（T10），考虑升 v2。"
     : null;
 }
+
+/** 开关卡上的那一句（判法在 lib/followVerdictGate.ts，T1 日报用的同一个）。 */
+export { verdictPushGate as verdictPushReady } from "../../lib/followVerdictGate";

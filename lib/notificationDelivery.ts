@@ -2,12 +2,13 @@ import type { DB } from "./db";
 import { listDiscordEvents } from "./discordEvents";
 import { discordCredentials, getDiscordSettings } from "./discordConfig";
 import { sendDiscordDirectMessage } from "./discordClient";
-import { enqueueNotifications, drainNotificationJobs, type NotificationEvent } from "./notifications";
+import { activeRuleSets, enqueueNotifications, drainNotificationJobs, type NotificationEvent } from "./notifications";
 import { listPersonalEvents } from "./personalEvents";
 import { getHeartbeats, getEngineStart } from "./heartbeat";
 import { evaluateHealth } from "./health";
 import { NoticeFactsBook, NoticePrices, noticePersonalizer, readNoticePrices, renderDueOrderNotices } from "./orders/personal";
 import { annotateFollowable } from "./walletFollow";
+import { annotateVerdicts } from "./followVerdict";
 import { pushText, sendWebPushToUser, webPushConfig } from "./webPush";
 
 /**
@@ -53,6 +54,8 @@ export async function runNotificationsCycle(db: DB, deps: { nowSec?: number; fet
   const events: NotificationEvent[] = [...listDiscordEvents(db, since, now, { fillStream: true }), ...listPersonalEvents(db, since, now)];
   // 只推跟得上的钱包(下一轮脑暴 W7):有规则开了这一项才标,读的是本地的评分表。
   annotateFollowable(db, events, now);
+  // 只收可跟(Y21 T10):有规则开了这一项才读结论表。
+  annotateVerdicts(db, events, activeRuleSets(db, now).some(set => set.rules.some(r => r.verdictFollowOnly && r.kinds.includes("large"))));
   // 按合单的通知、最大追价和单注(S22):入队之前把要用的现价读好(这一步可能读上游,不在写事务里)。
   const prices = deps.prices ?? new NoticePrices();
   prices.beginRound(now);
