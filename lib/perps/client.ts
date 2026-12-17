@@ -10,10 +10,15 @@
 
 export const PERPS_API = "https://api.perpetuals.polymarket.com/v1/info";
 export const PERPS_LABEL = "perps";
-/** largest-positions 一页要多少行（文档说每个品种最多前 1,000 名）。 */
-export const PERPS_POSITIONS_PAGE = 1000;
-/** 一个品种最多翻几页（防止上游的 total 写错把一轮拖死）。 */
-export const PERPS_POSITIONS_MAX_PAGES = 5;
+/** largest-positions 一页要多少行：上游只接受 1–100（运行机 12-17：limit=1000 回 400「limit must be between 1 and 100」）。 */
+export const PERPS_POSITIONS_PAGE = 100;
+/** 一个品种最多翻几页：文档说每个品种只给前 1,000 名，100 一页正好 10 页。 */
+export const PERPS_POSITIONS_MAX_PAGES = 10;
+/**
+ * 两次请求之间的间隔，毫秒。运行机 12-17：不留间隔连发，第 21 个请求（约 3.5 秒内）回 429，响应头只有
+ * retry-after: 1，没有别的限流字段。
+ */
+export const PERPS_GAP_MS = 250;
 
 export type PerpsFetcher = (url: string) => Promise<Response>;
 export type PerpsRow = Record<string, unknown>;
@@ -125,6 +130,8 @@ export function epochSec(v: unknown): number | null {
 }
 
 const ARRAY_KEYS = [
+  // largest-positions 的外层是 {instrument_id, symbol, timestamp, total, entries}（运行机 12-17）。
+  "entries",
   "data",
   "rows",
   "items",

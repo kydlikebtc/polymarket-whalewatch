@@ -4454,35 +4454,37 @@ const perpsLoopProbe: Probe = {
     c.info(
       `largest-positions(${biggest.symbol}, limit=5)外层:${shape(rawPos)};total=${totalOf(rawPos)};第一行:${JSON.stringify(posRows[0] ?? null).slice(0, 500)}`,
     );
-    // 翻页参数:offset=5 的第一行名次是不是 6;不认 offset 的话会和第一页一样。
-    try {
-      const rawNext = await getPerpsJson(
-        perpsApiUrl("largest-positions", { instrument_id: biggest.instrumentId, limit: 5, offset: 5 }),
-        fetcher,
-      );
-      const next = rowsOf(rawNext) ?? [];
-      c.info(
-        `offset=5:${next.length} 行,名次 ${next.map((r) => r.rank).join(",")};第一页名次 ${posRows.map((r) => r.rank).join(",")}`,
-      );
-    } catch (e) {
-      c.warn("perps_offset", `offset 翻页答不上来:${errorMessage(e)}`);
-    }
-    try {
-      const big = await getPerpsJson(
-        perpsApiUrl("largest-positions", { instrument_id: biggest.instrumentId, limit: 1000 }),
-        fetcher,
-      );
-      c.info(`limit=1000:${(rowsOf(big) ?? []).length} 行,total=${totalOf(big)}`);
-    } catch (e) {
-      c.warn("perps_limit_1000", `limit=1000 答不上来:${errorMessage(e)}`);
+    // 翻页参数:offset=5 的第一行名次是不是 6;不认 offset 的话会和第一页一样。page=2 也试一次。
+    for (const extra of [{ offset: 5 }, { page: 2 }, { cursor: 5 }] as const) {
+      try {
+        const rawNext = await getPerpsJson(
+          perpsApiUrl("largest-positions", {
+            instrument_id: biggest.instrumentId,
+            limit: 5,
+            ...extra,
+          }),
+          fetcher,
+        );
+        const next = rowsOf(rawNext) ?? [];
+        c.info(
+          `${JSON.stringify(extra)}:${next.length} 行,名次 ${next.map((r) => r.rank).join(",")};第一页名次 ${posRows.map((r) => r.rank).join(",")}`,
+        );
+      } catch (e) {
+        c.info(`${JSON.stringify(extra)} 答不上来:${errorMessage(e)}`);
+      }
+      await new Promise((r) => setTimeout(r, 300));
     }
     try {
       const lb = await fetchPerpsLeaderboard("week", "pnl", { fetcher });
       c.info(`leaderboard(week, pnl):${lb.rows.length} 行,total=${lb.total};第一行 ${JSON.stringify(lb.rows[0] ?? null)}`);
+      const rawLb = await getPerpsJson(perpsApiUrl("leaderboard", { window: "week", sort_by: "pnl" }), fetcher);
+      c.info(`leaderboard 外层:${shape(rawLb)}`);
     } catch (e) {
       c.warn("perps_leaderboard", `leaderboard 答不上来:${errorMessage(e)}`);
     }
 
+    // 上面几次试探之后先歇 2 秒,再按引擎以后的间隔(PERPS_GAP_MS)跑一整轮。
+    await new Promise((r) => setTimeout(r, 2000));
     const round = await runPerpsRound({ fetcher });
     const gate = judgeGateP1(round);
     c.info(gate.text);

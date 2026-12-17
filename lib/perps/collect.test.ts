@@ -38,8 +38,11 @@ function fakeUpstream(opts: { positions?: number; rateLimitOn?: number } = {}) {
       if (opts.rateLimitOn === id) return json({ error: "rate" }, 429);
       const n = opts.positions ?? 3;
       return json({
+        instrument_id: id,
+        symbol: "X",
+        timestamp: 1797523273897,
         total: n,
-        data: Array.from({ length: n }, (_, i) => ({
+        entries: Array.from({ length: n }, (_, i) => ({
           rank: i + 1,
           account: `0x${id}${i}`,
           side: "short",
@@ -58,7 +61,11 @@ describe("runPerpsRound", () => {
   it("tickers → 每个品种的仓位 → exchange-stats，计数齐全，关口 P1 通过", async () => {
     const { urls, fetcher } = fakeUpstream();
     let t = 1_765_980_000_000;
-    const r = await runPerpsRound({ fetcher, nowMs: () => (t += 10) });
+    const r = await runPerpsRound({
+      fetcher,
+      gapMs: 0,
+      nowMs: () => (t += 10),
+    });
     expect(r.tickers).toHaveLength(3);
     expect(r.positions.map((p) => p.rows.length)).toEqual([3, 3, 3]);
     expect(r.stats?.fees).toBe(3);
@@ -73,7 +80,7 @@ describe("runPerpsRound", () => {
   });
   it("429：这一轮停下，后面的品种不读，stats 不读，关口没过", async () => {
     const { urls, fetcher } = fakeUpstream({ rateLimitOn: 2 });
-    const r = await runPerpsRound({ fetcher });
+    const r = await runPerpsRound({ fetcher, gapMs: 0 });
     expect(r.rateLimited?.route).toBe("largest-positions");
     expect(r.positions).toHaveLength(2);
     expect(r.skipped).toBe(1);
@@ -85,7 +92,7 @@ describe("runPerpsRound", () => {
   });
   it("只读指定品种；预算用完不开新品种", async () => {
     const { fetcher } = fakeUpstream();
-    const r = await runPerpsRound({ fetcher, instrumentIds: [3] });
+    const r = await runPerpsRound({ fetcher, gapMs: 0, instrumentIds: [3] });
     expect(r.positions.map((p) => p.symbol)).toEqual(["C-USD"]);
     let t = 0;
     const slow = await runPerpsRound({
@@ -96,7 +103,10 @@ describe("runPerpsRound", () => {
     expect(slow.skipped).toBeGreaterThan(0);
   });
   it("tickers 都读不到：一轮结束，带原因", async () => {
-    const r = await runPerpsRound({ fetcher: async () => json({}, 503) });
+    const r = await runPerpsRound({
+      fetcher: async () => json({}, 503),
+      gapMs: 0,
+    });
     expect(r.error).toMatch(/^tickers: perps tickers 503/);
     expect(judgeGateP1(r).pass).toBe(false);
   });

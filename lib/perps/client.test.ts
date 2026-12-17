@@ -16,20 +16,21 @@ import {
   type PerpsFetcher,
 } from "./client";
 
-// 样本按 12-17 读到的文档字段写；运行机上的探针 perps-loop 打印出真实第一行后核对。
+// tickers 的第一行是运行机上探针 perps-loop 12-17 读到的原样（外层是 89 行的数组）。仓位行的字段按文档写，
+// 外层按运行机读到的 {instrument_id, symbol, timestamp, total, entries}。
 const TICKER = {
   instrument_id: 1,
   symbol: "SP500-USD",
-  index_price: "6012.4",
-  mark_price: "6013.1",
-  last_price: "6013",
-  mid_price: "6013.05",
-  open_interest: "120.5",
-  long_count: 812,
-  short_count: 403,
-  funding_rate: "0.0000125",
-  next_funding: 1765980000000,
-  timestamp: 1765979000123,
+  index_price: "7127.55861",
+  mark_price: "7133.4",
+  last_price: "7136.7",
+  mid_price: "7134.4",
+  open_interest: "148.31898",
+  long_count: 210,
+  short_count: 80,
+  funding_rate: "0.00002122",
+  next_funding: 1797526800000,
+  timestamp: 1797523273897,
 };
 const POSITION = {
   rank: 1,
@@ -64,6 +65,15 @@ describe("解析", () => {
     expect(rowsOf({ data: [TICKER] })).toHaveLength(1);
     expect(rowsOf({ total: 3, rows: [POSITION] })).toHaveLength(1);
     expect(rowsOf({ data: { positions: [POSITION] } })).toHaveLength(1);
+    const real = {
+      instrument_id: 7,
+      symbol: "BTC-USD",
+      timestamp: 1797523273897,
+      total: 841,
+      entries: [POSITION],
+    };
+    expect(rowsOf(real)).toHaveLength(1);
+    expect(totalOf(real)).toBe(841);
     expect(rowsOf({ ok: true })).toBeNull();
     expect(totalOf({ total: 302, data: [] })).toBe(302);
     expect(totalOf({ data: { total: "7", rows: [] } })).toBe(7);
@@ -72,10 +82,10 @@ describe("解析", () => {
     const t = parseTicker(TICKER)!;
     expect(t.instrumentId).toBe(1);
     expect(t.symbol).toBe("SP500-USD");
-    expect(t.openInterestUsd).toBeCloseTo(120.5 * 6013.1);
-    expect(t.fundingRate).toBe(0.0000125);
-    expect(t.nextFundingSec).toBe(1765980000);
-    expect(t.atSec).toBe(1765979000);
+    expect(t.openInterestUsd).toBeCloseTo(148.31898 * 7133.4);
+    expect(t.fundingRate).toBe(0.00002122);
+    expect(t.nextFundingSec).toBe(1797526800);
+    expect(t.atSec).toBe(1797523273);
     expect(parseTicker({ symbol: "X" })).toBeNull();
     expect(
       parseTicker({ ...TICKER, mark_price: null })!.openInterestUsd,
@@ -162,7 +172,13 @@ describe("请求", () => {
       const offset = Number(q.get("offset") ?? 0);
       // 第二页和第一页重叠一行（翻页期间名次变了）
       const from = offset === 0 ? 0 : offset - 1;
-      return json({ total: 25, data: all.slice(from, from + limit) });
+      return json({
+        instrument_id: 7,
+        symbol: "X",
+        timestamp: 1,
+        total: 25,
+        entries: all.slice(from, from + limit),
+      });
     };
     const r = await fetchPerpsPositionsAll(7, { fetcher, pageSize: 10 });
     expect(urls[0]).toBe(

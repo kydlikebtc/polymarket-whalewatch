@@ -2,6 +2,7 @@ import {
   fetchPerpsExchangeStats,
   fetchPerpsPositionsAll,
   fetchPerpsTickers,
+  PERPS_GAP_MS,
   PerpsRateLimited,
   type PerpsFetcher,
   type PerpsPosition,
@@ -20,7 +21,7 @@ export interface PerpsRoundOpts {
   fetcher?: PerpsFetcher;
   /** 只读这些品种（缺省全部）。 */
   instrumentIds?: readonly number[];
-  /** 两次请求之间的间隔，毫秒。 */
+  /** 两次请求之间的间隔，毫秒（缺省 PERPS_GAP_MS）。 */
   gapMs?: number;
   /** 一个品种一页多少行。 */
   pageSize?: number;
