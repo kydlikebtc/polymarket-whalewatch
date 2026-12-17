@@ -275,7 +275,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 5547 tests across 435 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (145 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (150 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 
@@ -416,6 +416,7 @@ State lives in one SQLite file (145 tables). Most of it is **rebuildable cache**
 - [x] On-chain large fill check (Y4, `lib/chainFills.ts`): each hour the engine reads one rotating 300-block slice of the previous hour's exchange fill events from public Polygon nodes (at most 10 calls), finds taker fills of $10,000 or more, and checks each against the trade feed it already processed, then the market trades endpoint. /manage 健康度 shows the 7-day miss rate by amount; above 1% the verdict is 「成交流漏大宗」.
 - [x] Polymarket links from one place (Y26, `lib/polymarketLinks.ts`): every market and profile link on the site and in Telegram and Discord messages is built by one function; a 「推荐链接」 card on /manage 管线总览 stores referral query parameters from a pasted share link (prediction and perps sets, letters, digits, `_` and `-` only). Nothing set = links exactly as before.
 - [x] Alert latency (Y25, `lib/alertLatency.ts`, `/api/record/latency`): every Telegram and Discord alert that goes out logs its trade time, the moment the engine read it, and the send time (90 days). /record shows the 7-day median and 90th percentile for large, smart-money and order alerts, split into trade→read and read→sent; Discord channels delayed on purpose get their own row. /manage 健康度 splits it by outlet.
+- [x] Perps data collection (`lib/perps/`): the engine reads Polymarket perps public market data into five local tables: every instrument's ticker each minute (mark, index, open interest in USD, long/short counts, funding; minute rows 14 days, hourly bars with open/high/low/close 400 days), the top positions of every instrument every 5 minutes (last two rounds), and the previous UTC day's exchange volume, open interest and fees. Requests are spaced 250 ms apart and back off on a 429. /manage 健康度 → 行情序列 shows the last round. No page and no push yet; config `perps_collect` = 0 stops it.
 - [ ] Order-book walls (large resting orders by price level): the one item of the market-data plan left out, because watching order books live needs its own process, and this round kept one machine, one process and one SQLite file
 
 ---

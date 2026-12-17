@@ -14,6 +14,7 @@ import {
   flowLine,
   gateView,
   kalshiLine,
+  perpsLine,
   oiLine,
   ratioText,
   sweepLine,
@@ -377,6 +378,15 @@ function Snapshot({ status }: { status: SeriesStatus }) {
       </p>
       <p className="ds-hint" style={{ margin: "0 0 var(--s-2)" }}>
         {kalshiLine(status.kalshiRun, status.nowSec)}
+      </p>
+      <p
+        className="ds-hint"
+        style={{
+          margin: "0 0 var(--s-2)",
+          ...(status.perpsStale ? { color: "var(--ww-down)" } : {}),
+        }}
+      >
+        {perpsLine(status.perpsRun, status.perpsStale, status.nowSec)}
       </p>
       <p className="ds-hint" style={{ margin: 0 }}>
         {upstreamLine(status.upstream)}

@@ -1,4 +1,9 @@
 import {
+  PERPS_STALE_AFTER_SEC,
+  readPerpsRun,
+  type PerpsRun,
+} from "./perps/loop";
+import {
   CLARIFY_LABEL,
   CLARIFY_STALE_AFTER_SEC,
   readClarifyRun,
@@ -237,6 +242,10 @@ export interface SeriesStatus {
   kalshiRun: KalshiRun | null;
   /** 读到过报价,但超过 40 分钟没有再读到。 */
   kalshiStale: boolean;
+  /** 永续采集(Y5,lib/perps/loop.ts)最近的状态;没跑过是 null。 */
+  perpsRun: PerpsRun | null;
+  /** tickers 超过 10 分钟没成功(跑过才判)。 */
+  perpsStale: boolean;
   gateA: {
     /** 关卡的两条线:要连续记录多少天、完整的轮次不少于多少。 */
     needDays: number;
@@ -380,6 +389,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
   const clarifyRun = readClarifyRun(db);
   const mmRun = readMmInventoryRun(db);
   const kalshiRun = readKalshiRun(db);
+  const perpsRun = readPerpsRun(db);
   const recentSweeps = (
     db
       .prepare(
@@ -456,6 +466,11 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     kalshiStale:
       kalshiRun?.lastOkAt != null &&
       nowSec - kalshiRun.lastOkAt > KALSHI_STALE_AFTER_SEC,
+    perpsRun,
+    perpsStale:
+      perpsRun?.tickersAt != null &&
+      (perpsRun.tickersOkAt == null ||
+        nowSec - perpsRun.tickersOkAt > PERPS_STALE_AFTER_SEC),
     gateA: {
       needDays: GATE_A_DAYS,
       needRatio: GATE_A_COMPLETE_RATIO,
