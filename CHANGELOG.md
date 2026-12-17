@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Saved screens (保存筛选, Y23)
+
+Signed-in users can save an Opportunities preset with its filter bar (category, minimum amount, watchlist) from a
+"保存这组筛选" button next to the preset tabs; signed out, the button is a link to the login page. New table
+`saved_screens` (154 tables), at most 10 per user (the eleventh is refused with a message), deleted with the account
+by a trigger on `users`; registered as permanent in the storage ledger. `GET/POST /api/me/screens` (session, origin
+and JSON checks as on the monitoring-rule endpoint). The account page gains a 保存的筛选 tab: open, rename, delete,
+and 变成提醒, which opens the monitoring form prefilled from the screen: "smart money buying" maps to large trades
+plus smart consensus, "high yield near resolution" to 1h drops, both with the screen's category and minimum amount;
+nothing is saved until the user presses Save. The other two presets show the button greyed out with the reason.
+
 ### 2026-12-17 — Opportunities page (机会榜, Y23)
 
 New page `/opportunities` (in the 市场 menu, first): "what to look at today", as four presets with one table each.

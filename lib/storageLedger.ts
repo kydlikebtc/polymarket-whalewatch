@@ -564,6 +564,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     what: "结算风险分：范围内每个市场最新的档位和原因（一个市场一行，每 30 分钟覆盖）",
     why: "行数不超过范围（未平仓量前 500），不随时间增长",
   },
+  {
+    table: "saved_screens",
+    what: "用户在机会榜上保存的筛选（预设和筛选条）",
+    why: "每人最多 10 条，账户删掉时一起删，不随时间增长",
+  },
 ];
 
 /** 年龄列里的值 → unix 秒:'YYYY-MM-DD' 取那天 0 点(UTC);认不出来给 null。 */

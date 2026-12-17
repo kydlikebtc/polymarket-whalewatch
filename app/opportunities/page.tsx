@@ -29,6 +29,7 @@ import {
 } from "../ui";
 import { buildQueryString, replaceUrlQuery } from "../urlQuery";
 import { useWatchlist } from "../watchlist";
+import { SaveScreen } from "./SaveScreen";
 import { pctText } from "../yield/yieldView";
 import {
   filterOpp,
@@ -666,7 +667,7 @@ export default function OpportunitiesPage() {
 
         {board && board.asOf != null ? (
           <>
-            <div style={{ marginBottom: "var(--s-4)" }}>
+            <div className="opp-toolbar">
               <Segmented<OppPreset>
                 className="ds-segmented--wrap"
                 ariaLabel={t("预设")}
@@ -685,6 +686,11 @@ export default function OpportunitiesPage() {
                     ? `${presetLabel[p]} · ${count(counts[p])}`
                     : presetLabel[p],
                 }))}
+              />
+              <SaveScreen
+                preset={preset}
+                presetLabel={presetLabel[preset]}
+                filter={filter}
               />
             </div>
             <p className="ds-hint" style={{ margin: "0 0 var(--s-3)" }}>

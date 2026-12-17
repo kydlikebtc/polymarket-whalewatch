@@ -5,6 +5,7 @@ import { useLang } from "../i18n";
 import { PageHead, Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
+import { SavedScreensPanel } from "./SavedScreensPanel";
 import ServiceCenter from "./ServiceCenter";
 import ConnectionsPanel from "./ConnectionsPanel";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -31,7 +32,7 @@ const PLAN_LABEL: Record<Plan, string> = {
 // clampStrategyKeys 管档位 —— 绕过前端提交别的 kind 仍会被裁掉。
 
 /** 分区。免费档只有 signals（其余两块服务端 403，不给空 tab）。 */
-type MeTab = "membership" | "connections" | "monitoring" | "inbox" | "signals" | "keys" | "webhooks";
+type MeTab = "membership" | "connections" | "monitoring" | "inbox" | "screens" | "signals" | "keys" | "webhooks";
 
 interface SubState {
   kinds: TgKinds;
@@ -112,7 +113,7 @@ export default function MeView({
   const [tab, setTab] = useState<MeTab>("membership");
   useEffect(() => {
     const requested = searchParams.get("tab");
-    if (["membership", "connections", "monitoring", "inbox", "signals", "keys", "webhooks"].includes(requested || "")) setTab(requested as MeTab);
+    if (["membership", "connections", "monitoring", "inbox", "screens", "signals", "keys", "webhooks"].includes(requested || "")) setTab(requested as MeTab);
     const refresh = () => router.refresh();
     window.addEventListener("membership-updated", refresh);
     return () => window.removeEventListener("membership-updated", refresh);
@@ -301,6 +302,8 @@ export default function MeView({
     { value: "connections" as const, label: lang === "zh" ? "账号连接" : "Connections" },
     { value: "monitoring" as const, label: lang === "zh" ? "监控规则" : "Monitoring" },
     { value: "inbox" as const, label: lang === "zh" ? "通知中心" : "Inbox" },
+    // 机会榜上保存的筛选(Y23 / T14)。
+    { value: "screens" as const, label: lang === "zh" ? "保存的筛选" : "Saved screens" },
   ];
   const allTabs = [...serviceTabs, ...tabs];
   const activeTab = allTabs.some((x) => x.value === tab) ? tab : "membership";
@@ -368,6 +371,7 @@ export default function MeView({
 
       {activeTab === "connections" && <ConnectionsPanel />}
       {(activeTab === "membership" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
+      {activeTab === "screens" && <SavedScreensPanel />}
 
       {/* ---- 信号订阅 --------------------------------------------------- */}
       {activeTab === "signals" ? (

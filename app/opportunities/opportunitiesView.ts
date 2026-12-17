@@ -4,6 +4,7 @@ import {
   type OppPreset,
   type OpportunitiesBoard,
 } from "../../lib/opportunities";
+import { PRESET_URL_PARAM } from "../../lib/savedScreensRules";
 import { filterCatKey, matchesFilterCat } from "../../lib/siteFilterRules";
 
 // 机会榜(T13)页面的纯函数:地址栏、筛选、品类下拉。有测试。
@@ -11,12 +12,8 @@ import { filterCatKey, matchesFilterCat } from "../../lib/siteFilterRules";
 export const DEFAULT_PRESET: OppPreset = "smartBuying";
 
 /** 地址栏里预设的写法(短、读得懂)。 */
-export const PRESET_PARAM: Record<OppPreset, string> = {
-  smartBuying: "smart-buying",
-  smartVsOutside: "smart-vs-outside",
-  tailYield: "tail-yield",
-  follow: "follow",
-};
+// 和保存的筛选(T14,lib/savedScreensRules.ts)共用一份。
+export const PRESET_PARAM: Record<OppPreset, string> = PRESET_URL_PARAM;
 
 export function parsePreset(search: string): OppPreset {
   const raw = new URLSearchParams(search).get("p");

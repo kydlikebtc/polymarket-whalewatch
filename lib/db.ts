@@ -6,6 +6,7 @@ import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
 import { initializeSwitchLogSchema } from "./switchLog";
+import { initializeSavedScreensSchema } from "./savedScreensSchema";
 import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
@@ -1421,6 +1422,8 @@ export function openDb(path = "data.sqlite") {
   initializeWebPushSchema(db);
   // 开关改动记录(Y2,lib/switchLog.ts):开关总表的「上次改动」。永久,行数很少。
   initializeSwitchLogSchema(db);
+  // 保存的机会榜筛选(Y23 / T14,lib/savedScreens.ts):每人最多 10 条,账户删掉时触发器一起删。
+  initializeSavedScreensSchema(db);
   // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
   initializeOnboardingSchema(db);
   // 周报存档(下一轮脑暴 W15,lib/weeklyArchive.ts):每周一冻一份上一周的成绩单。

@@ -7640,3 +7640,38 @@ button.heat__group-head:focus-visible {
     min-width: 1040px;
   }
 }
+
+/* 机会榜的「保存这组筛选」(T14):和预设标签同一行,窄屏落到下一行。 */
+.opp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  margin-bottom: var(--s-4);
+}
+.save-screen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.save-screen__form {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.save-screen__form > button {
+  flex: none;
+}
+.save-screen__name {
+  height: var(--h-btn-s);
+  width: 20em;
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: var(--t-base);
+}
+.save-screen__error {
+  color: var(--ww-text);
+}

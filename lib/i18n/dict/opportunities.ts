@@ -97,4 +97,16 @@ export const DICT_OPPORTUNITIES: Record<string, string> = {
   "快照 {ago}；聪明钱持仓 {smart}；池外持有人覆盖 {n} 个市场。":
     "Snapshot {ago}; smart-money holdings {smart}; holders outside the pool cover {n} markets.",
   "没有或旧过 3 小时": "missing or older than 3 hours",
+  // 保存这组筛选(T14)
+  登录后保存这组筛选: "Sign in to save this screen",
+  "最多保存 {n} 条筛选，请先在个人页删掉一条":
+    "You can save up to {n} screens. Delete one on your account page first.",
+  "没保存上：{e}": "Not saved: {e}",
+  筛选名称: "Screen name",
+  取消: "Cancel",
+  保存这组筛选: "Save this screen",
+  "已保存。": "Saved.",
+  在个人页查看: "View on your account page",
+  "已存满 {n} 条。": "All {n} slots used.",
+  去个人页管理: "Manage on your account page",
 };
