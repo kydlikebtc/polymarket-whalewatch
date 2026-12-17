@@ -5,9 +5,10 @@ import {
   type ExpensiveLimits,
 } from "./apiGuard";
 import { apiKeyOwnerPlan, keyAllows } from "./apiKeys";
+import { planForbidden, type PlanCapability } from "./apiPlanGate";
 import { DATA_RATE, type DataPlan } from "./dataApiRules";
 import type { DB } from "./db";
-import { checkFeedAccess, type FeedAccess } from "./feedAuth";
+import { checkFeedAccess, feedDenied, type FeedAccess } from "./feedAuth";
 
 // 对外契约里 2026-11-03 新增的带 key 端点(持仓榜、组合单雷达、大赢家、市场卡的
 // 三个子段、钱包卡)共用的一道门。设计见 docs/signals-api.md「v5 增量」。
@@ -49,6 +50,11 @@ export interface ContractGateOpts {
    * 两边就共用全站上限;`limits.perIp` 在这里是**每把 key** 的每分钟预算。
    */
   rateLimit?: { route: string; limits: ExpensiveLimits };
+  /**
+   * 套餐里要哪项能力(Y30 / T22):实时流要 stream,钱包情报要 walletIntel。只对有套餐的
+   * key 生效;老 key 不看(老 key 的实时流照旧只看 realtime)。
+   */
+  capability?: PlanCapability;
 }
 
 export function gateContract(
@@ -58,15 +64,7 @@ export function gateContract(
   env: EnvLike = process.env,
 ): ContractGate {
   const access = checkFeedAccess(req, db, env);
-  if (!access.ok) {
-    return {
-      ok: false,
-      response: Response.json(
-        { error: access.error },
-        { status: access.status },
-      ),
-    };
-  }
+  if (!access.ok) return { ok: false, response: feedDenied(access) };
   if (opts.scope && !keyAllows(access.busTypes, opts.scope)) {
     return {
       ok: false,
@@ -75,6 +73,21 @@ export function gateContract(
         { status: 403 },
       ),
     };
+  }
+  if (access.apiPlan) {
+    // 有套餐的 key(T22):403 正文写明套餐和最低要哪个套餐。
+    if (access.tier !== "realtime") {
+      return {
+        ok: false,
+        response: planForbidden(db, access.apiPlan, "realtimeSignals"),
+      };
+    }
+    if (opts.capability && !access.apiPlan.plan[opts.capability]) {
+      return {
+        ok: false,
+        response: planForbidden(db, access.apiPlan, opts.capability, opts.what),
+      };
+    }
   }
   if (access.tier !== "realtime") {
     return {
@@ -165,9 +178,22 @@ export function gateData(
     response: Response.json({ error: DATA_BAD_KEY_ERROR }, { status: 401 }),
   };
   const access = checkFeedAccess(req, db, env, nowSec);
-  if (!access.ok) return bad;
+  // 套餐总桶满了(T22):回套餐的 429,不能说成 key 不对。
+  if (!access.ok)
+    return access.response ? { ok: false, response: feedDenied(access) } : bad;
   if (access.keyId == null) {
     return { ok: true, caller: { plan: "dev", keyId: null, keyed: true } };
+  }
+  // 有套餐的 key 按套餐给历史深度;老 key 照旧按主人的会员档。
+  if (access.apiPlan) {
+    return {
+      ok: true,
+      caller: {
+        plan: access.apiPlan.plan.dataDepth,
+        keyId: access.keyId,
+        keyed: true,
+      },
+    };
   }
   const plan = apiKeyOwnerPlan(db, access.keyId, nowSec);
   if (plan == null) return bad;

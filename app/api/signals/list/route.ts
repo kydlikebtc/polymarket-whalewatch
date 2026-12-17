@@ -1,5 +1,5 @@
 import { openDb } from "../../../../lib/db";
-import { checkFeedAccess } from "../../../../lib/feedAuth";
+import { checkFeedAccess, feedDenied } from "../../../../lib/feedAuth";
 import { buildSignalCatalog } from "../../../../lib/signalCatalog";
 import { cachedCatalog } from "../../../../lib/signalCatalogCache";
 import type { SignalCatalogResponse } from "../../../../lib/contractResponses";
@@ -32,9 +32,7 @@ export async function GET(req: Request) {
   } finally {
     authDb.close();
   }
-  if (!access.ok) {
-    return Response.json({ error: access.error }, { status: access.status });
-  }
+  if (!access.ok) return feedDenied(access);
   // 从判别式联合里取出来存 const:narrowing 不会跨进下面的异步闭包(access
   // 是 let),而闭包里要用到范围。
   const { tier, busTypes } = access;

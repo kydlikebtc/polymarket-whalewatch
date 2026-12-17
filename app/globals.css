@@ -6787,6 +6787,67 @@ button.heat__group-head:focus-visible {
   max-width: 280px;
 }
 
+/* 个人页 API 用量(app/me/ApiUsagePanel.tsx,Y30 / T22):五组堆叠,前四组用系列色,第五组(实时流)
+   用「其他」的灰。图例借成交额历史的 .vol-legend。 */
+.api-use {
+  margin-top: var(--s-4);
+  padding: var(--s-4);
+}
+.api-use__title {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-md);
+}
+.api-use__legend {
+  padding: 0 0 var(--s-2);
+}
+.api-use-seg--signals {
+  fill: var(--ww-series-1);
+  background: var(--ww-series-1);
+}
+.api-use-seg--market {
+  fill: var(--ww-series-2);
+  background: var(--ww-series-2);
+}
+.api-use-seg--wallet {
+  fill: var(--ww-series-3);
+  background: var(--ww-series-3);
+}
+.api-use-seg--data {
+  fill: var(--ww-series-4);
+  background: var(--ww-series-4);
+}
+.api-use-seg--stream {
+  fill: var(--ww-series-other);
+  background: var(--ww-series-other);
+}
+.api-use-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.api-use__table-wrap {
+  overflow-x: auto;
+  margin: var(--s-3) 0 var(--s-2);
+}
+.api-use__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+.api-use__table th,
+.api-use__table td {
+  padding: var(--s-1) var(--s-2);
+  border-bottom: 1px solid var(--ww-border);
+  text-align: left;
+  white-space: nowrap;
+}
+.api-use__table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* 成交额历史(app/volumeHistory/,Coinglass 方向第三期 G13):市场脉搏页、品类页的一块面板,
    市场卡第 09 段。柱子借资金流向页的 FlowBars(单边、按截堆叠),这里只配三档的颜色、图例和
    提示框。成交额没有涨跌,三档是灰的:字的颜色往卡面色里掺 --ink,越深单笔越大(鲸鱼在最

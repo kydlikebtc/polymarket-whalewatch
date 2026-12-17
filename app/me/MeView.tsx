@@ -5,6 +5,7 @@ import { useLang } from "../i18n";
 import { PageHead, Segmented } from "../ui";
 import type { Plan } from "../../lib/users";
 import type { TgKinds } from "../../lib/tgTargets";
+import { ApiUsagePanel } from "./ApiUsagePanel";
 import { MyPositionsPanel } from "./MyPositionsPanel";
 import { SavedScreensPanel } from "./SavedScreensPanel";
 import ServiceCenter from "./ServiceCenter";
@@ -290,7 +291,8 @@ export default function MeView({
   const tabs = (
     [
       { value: "signals" as const, label: "信号订阅" },
-      ...(keyLimit > 0 ? [{ value: "keys" as const, label: "API key" }] : []),
+      // 只买了 API 套餐、没有会员的客户也有 key(Y30):有 key 就有这一栏,签发表单仍看会员配额。
+      ...(keyLimit > 0 || activeKeys.length > 0 ? [{ value: "keys" as const, label: "API key" }] : []),
       ...(webhookLimit > 0
         ? [{ value: "webhooks" as const, label: "Webhook" }]
         : []),
@@ -461,6 +463,7 @@ export default function MeView({
               <p className="ds-empty">{t("还没有 API key。")}</p>
             )}
 
+            {keyLimit > 0 ? (
             <div style={{ marginTop: "var(--s-3)" }}>
               <input
                 className="ds-input"
@@ -505,7 +508,9 @@ export default function MeView({
                 {t("签发新 key")}
               </button>
             </div>
+            ) : null}
           </div>
+          <ApiUsagePanel />
         </>
       ) : null}
 

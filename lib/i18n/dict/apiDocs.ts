@@ -161,4 +161,6 @@ export const DICT_API_DOCS: Record<string, string> = {
     "23. Data endpoints: markets table · market history · site-wide · categories · whale rankings",
   "24. 实时流：大单和鲸鱼动作": "24. Live stream: large trades and whale moves",
   "25. 合单：事件与状态查询": "25. Merged orders: events and status lookups",
+  "26. API 套餐：限速、能力与用量":
+    "26. API plans: rate limits, capabilities and usage",
 };

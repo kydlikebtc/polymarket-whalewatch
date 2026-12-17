@@ -106,6 +106,8 @@ export interface StreamOpen {
   cat: string | null;
   since: number | null;
   lastEventId: string | null;
+  /** 这把 key 的连接上限(有套餐的 key 按套餐,T22);不传 = 全站的每 key 上限。 */
+  maxPerKey?: number;
 }
 
 export interface HubDeps {
@@ -227,7 +229,7 @@ export class WhaleStreamHub {
   }
 
   /** 能不能再开一条:ok,或者满了的是全站那一道还是这把 key 那一道。 */
-  admission(subject: string): Admission {
+  admission(subject: string, maxPerKey: number = this.maxPerKey): Admission {
     this.releaseLingering(this.now());
     if (this.subs.size + this.lingering.size >= this.maxConnections) {
       return "global";
@@ -236,7 +238,7 @@ export class WhaleStreamHub {
     for (const set of [this.subs, this.lingering]) {
       for (const s of set) if (s.open.subject === subject) mine++;
     }
-    return mine >= this.maxPerKey ? "per_key" : "ok";
+    return mine >= maxPerKey ? "per_key" : "ok";
   }
 
   /** 轮询没在跑就开起来(从库里补满缓存)。读库失败会抛出去,路由回 500。 */
@@ -279,7 +281,7 @@ export class WhaleStreamHub {
         statusSec: STREAM_STATUS_SEC,
         bufferSec: STREAM_BUFFER_SEC,
         backlogMax: STREAM_BACKLOG_MAX,
-        maxConnectionsPerKey: this.maxPerKey,
+        maxConnectionsPerKey: open.maxPerKey ?? this.maxPerKey,
       },
       notice: STREAM_NOTICE,
     } satisfies StreamHello;
@@ -699,6 +701,8 @@ export class WhaleStreamHub {
     return (
       access != null &&
       access.tier === "realtime" &&
+      // 有套餐的 key:套餐里关了实时流(或降到不含实时流的套餐)也断开。
+      (access.apiPlan == null || access.apiPlan.plan.stream) &&
       scopeKey(access.busTypes) === scopeKey(open.busTypes)
     );
   }

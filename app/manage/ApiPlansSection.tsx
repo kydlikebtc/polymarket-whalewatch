@@ -8,6 +8,7 @@ import {
   type ApiPlanId,
   type ApiPlans,
 } from "../../lib/apiPlans";
+import type { ApiCustomerRow, UsagePlanSource } from "../../lib/apiUsageView";
 import { authHeaders } from "./shared";
 
 // /manage「会员账单」里的「API 套餐」(Y30,T21)。改五个套餐的限速、深度、能力和显示价位;
@@ -23,8 +24,15 @@ const BOOLS: [keyof ApiPlan, string][] = [
   ["attribution", "要求署名"],
 ];
 
+const SOURCE_LABEL: Record<UsagePlanSource, string> = {
+  key: "指定",
+  grant: "购买",
+  member: "会员折算",
+};
+
 export default function ApiPlansSection({ token }: { token: string }) {
   const [plans, setPlans] = useState<ApiPlans | null>(null);
+  const [customers, setCustomers] = useState<ApiCustomerRow[] | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,6 +48,7 @@ export default function ApiPlansSection({ token }: { token: string }) {
       const v = await r.json();
       if (!r.ok) throw new Error(v.error || "加载失败");
       setPlans(v.plans);
+      setCustomers(v.customers ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "加载失败");
     }
@@ -243,6 +252,79 @@ export default function ApiPlansSection({ token }: { token: string }) {
           保存
         </button>
       </form>
+      <h3 style={{ marginTop: "var(--s-5)" }}>API 客户</h3>
+      <p className="ds-hint">
+        每把没吊销的 key 一行，30 天调用多的在前。套餐来源：指定 =
+        上面这张表直接给的；购买 = 主人买的 API 套餐；会员折算 = 老 key
+        按主人的会员档折算（只用于钱包情报这类新能力，老接口照旧）。
+        调用数每分钟写一次库。
+      </p>
+      {customers && customers.length === 0 && (
+        <p className="ds-empty">还没有 key。</p>
+      )}
+      {customers && customers.length > 0 && (
+        <div className="ds-table-wrap">
+          <table className="ds-table">
+            <thead>
+              <tr>
+                <th>key</th>
+                <th>主人</th>
+                <th>套餐</th>
+                <th className="num">30 天调用</th>
+                <th>最后使用</th>
+                <th>商用</th>
+                <th>Webhook</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customers.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    #{c.id} <code className="doc-code">{c.label}</code>
+                  </td>
+                  <td>
+                    {c.ownerName ?? "—"}
+                    {c.ownerUserId != null ? (
+                      <span className="ds-hint"> · 用户 {c.ownerUserId}</span>
+                    ) : null}
+                  </td>
+                  <td>
+                    {c.plan ? (
+                      <>
+                        {API_PLAN_LABEL[c.plan.id]}{" "}
+                        <span className="ds-hint">
+                          {SOURCE_LABEL[c.plan.source]}
+                          {c.plan.until != null
+                            ? ` · 到 ${new Date(c.plan.until * 1000).toISOString().slice(0, 10)}`
+                            : ""}
+                        </span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="num">{c.calls30d.toLocaleString("en-US")}</td>
+                  <td>
+                    {c.lastUsedAt != null
+                      ? new Date(c.lastUsedAt * 1000)
+                          .toISOString()
+                          .slice(0, 16)
+                          .replace("T", " ")
+                      : "—"}
+                  </td>
+                  <td>{c.plan?.commercial ? "是" : "否"}</td>
+                  <td>
+                    {c.webhooks > 0 ? c.webhooks : "—"}
+                    {c.webhookBlockedByPlan ? (
+                      <span className="ds-hint"> · 套餐不含，投递时跳过</span>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

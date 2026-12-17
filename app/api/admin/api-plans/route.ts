@@ -6,13 +6,14 @@ import {
   setApiPlans,
   setKeyApiPlan,
 } from "../../../../lib/apiPlanStore";
+import { readApiCustomers } from "../../../../lib/apiUsageView";
 import { openDb } from "../../../../lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // /manage「会员账单」里的「API 套餐」(Y30,T21;ADMIN_TOKEN 后,非公开 API)。
-//   GET:五个套餐此刻的值和出厂默认值。
+//   GET:五个套餐此刻的值和出厂默认值,加 API 客户表(T22:每把没吊销的 key 一行)。
 //   POST {action:"savePlans", plans}:改套餐字段(只交改的那几个也行;坏值回落,记 config_history)。
 //   POST {action:"setKeyPlan", keyId, apiPlan|null}:给一把 key 直接指定套餐,null = 清掉
 //   (回到「看主人买的套餐,没有就是老 key」)。
@@ -30,6 +31,7 @@ export async function GET(req: Request) {
     return Response.json({
       plans: getApiPlans(db),
       defaults: DEFAULT_API_PLANS,
+      customers: readApiCustomers(db, Math.floor(Date.now() / 1000)),
     });
   } finally {
     db.close();
