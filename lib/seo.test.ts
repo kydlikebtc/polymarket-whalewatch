@@ -258,6 +258,8 @@ describe("llmsTxt", () => {
     expect(txt).toContain("https://x.example/follow");
     expect(txt).toContain("https://x.example/glossary");
     expect(txt).toContain("https://x.example/api-docs/openapi.json");
+    expect(txt).toContain("https://x.example/indices");
+    expect(txt).toContain("https://x.example/recap");
     expect(txt).toContain("1 tracked smart-money wallets");
     expect(txt).toContain("Not financial advice");
   });
