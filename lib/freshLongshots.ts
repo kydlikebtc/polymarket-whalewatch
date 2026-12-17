@@ -101,7 +101,7 @@ interface Row {
   won: number | null;
 }
 
-interface Bet {
+export interface LongshotBet {
   id: number;
   at: number;
   wallet: string;
@@ -121,7 +121,7 @@ const num = (v: unknown): number | null => {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 };
 
-function parseBet(r: Row): Bet | null {
+function parseBet(r: Row): LongshotBet | null {
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(r.payload) as Record<string, unknown>;
@@ -173,7 +173,7 @@ function emptyStats(): CohortStats {
   };
 }
 
-const jumpedOf = (b: Bet): boolean | null => {
+const jumpedOf = (b: LongshotBet): boolean | null => {
   const best = Math.max(b.price1h ?? -1, b.price24h ?? -1);
   return best < 0 ? null : best - b.price >= JUMP_MIN;
 };
@@ -194,22 +194,31 @@ function lookupMap<T>(
   return out;
 }
 
-/** /manage 那张卡:最近 90 天低概率大额买入,按钱包分组的跳价率、押中率、超额。只读本地表。 */
-export function freshLongshotReport(
+/** 一笔低概率买入和它当时属于哪一组钱包。 */
+export interface ClassifiedLongshot extends LongshotBet {
+  cohort: LongshotCohort;
+  ageDays: number | null;
+  markets: number | null;
+}
+
+/**
+ * 告警记录时刻在 [sinceSec, untilSec) 里的大额、聪明钱低概率买入（成交价 ≤ 20¢），每笔标上钱包分组。
+ * /manage 的回看卡和指数「新钱包押冷门数」（lib/indices.ts）共用这一份口径。只读本地表。
+ */
+export function readLongshotBets(
   db: DB,
-  nowSec: number,
-  days = LONGSHOT_DAYS,
-): FreshLongshotReport {
-  const since = nowSec - days * 86_400;
+  sinceSec: number,
+  untilSec: number = Number.MAX_SAFE_INTEGER,
+): ClassifiedLongshot[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.created_at, a.payload, o.price_1h, o.price_24h, o.resolved, o.won
          FROM alerts a LEFT JOIN alert_outcomes o ON o.alert_id = a.id
-        WHERE a.created_at >= ? AND a.type IN ('large', 'smart') AND a.payload LIKE '%BUY%'
+        WHERE a.created_at >= ? AND a.created_at < ? AND a.type IN ('large', 'smart') AND a.payload LIKE '%BUY%'
           AND CAST(CASE WHEN json_valid(a.payload) THEN json_extract(a.payload, '$.price') END AS REAL) <= ?`,
     )
-    .all(since, LONGSHOT_MAX_PRICE) as Row[];
-  const bets = rows.map(parseBet).filter((b): b is Bet => b != null);
+    .all(sinceSec, untilSec, LONGSHOT_MAX_PRICE) as Row[];
+  const bets = rows.map(parseBet).filter((b): b is LongshotBet => b != null);
   const wallets = [...new Set(bets.map((b) => b.wallet))];
   const ages = lookupMap<{ first_ts: number | null }>(
     db,
@@ -222,27 +231,29 @@ export function freshLongshotReport(
       `SELECT wallet, markets_traded FROM wallet_stats WHERE wallet IN (${m})`,
     wallets,
   );
-
-  const cohortOf = (
-    b: Bet,
-  ): {
-    cohort: LongshotCohort;
-    ageDays: number | null;
-    markets: number | null;
-  } => {
+  return bets.map((b) => {
     const first = ages.get(b.wallet)?.first_ts ?? null;
     const ageDays = first != null ? Math.max(0, (b.at - first) / 86_400) : null;
     const markets = stats.get(b.wallet)?.markets_traded ?? null;
-    if (
+    const cohort: LongshotCohort =
       (ageDays != null && ageDays < FRESH_AGE_DAYS) ||
       (markets != null && markets <= SHORT_HISTORY_MAX_MARKETS)
-    ) {
-      return { cohort: "fresh", ageDays, markets };
-    }
-    if (ageDays != null || markets != null)
-      return { cohort: "seasoned", ageDays, markets };
-    return { cohort: "unknown", ageDays, markets };
-  };
+        ? "fresh"
+        : ageDays != null || markets != null
+          ? "seasoned"
+          : "unknown";
+    return { ...b, cohort, ageDays, markets };
+  });
+}
+
+/** /manage 那张卡:最近 90 天低概率大额买入,按钱包分组的跳价率、押中率、超额。只读本地表。 */
+export function freshLongshotReport(
+  db: DB,
+  nowSec: number,
+  days = LONGSHOT_DAYS,
+): FreshLongshotReport {
+  const since = nowSec - days * 86_400;
+  const bets = readLongshotBets(db, since);
 
   const acc: Record<
     LongshotCohort,
@@ -291,7 +302,7 @@ export function freshLongshotReport(
   for (let i = 12; i >= 1; i--) weeks.set(thisWeek - i * 7 * 86_400, 0);
 
   for (const b of bets) {
-    const { cohort, ageDays, markets } = cohortOf(b);
+    const { cohort, ageDays, markets } = b;
     const a = acc[cohort];
     a.s.bets++;
     a.s.usd += b.usd;

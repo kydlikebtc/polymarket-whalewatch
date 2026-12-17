@@ -1,0 +1,98 @@
+// 四个指数的名字、单位和口径说明（Y27，T16）。客户端可用（不引 db），T17 的页面、管理页卡片和接口都读这一份，
+// 口径文字和 lib/indices.ts 的算法同步改：改口径就另起一个 index_id（版本号加一），旧的停更保留。
+
+export type IndexId =
+  | "smart_buy_share_v1"
+  | "whale_net_inflow_v1"
+  | "wipeout_cost_v1"
+  | "fresh_longshot_bets_v1";
+
+export type IndexUnit = "share" | "usd" | "count";
+
+export interface IndexDef {
+  id: IndexId;
+  /** 页面地址里的短名（不带版本）。 */
+  slug: string;
+  version: number;
+  name: string;
+  unit: IndexUnit;
+  /** 金额带正负号（净流入）；false = 只会是正数的合计。 */
+  signed: boolean;
+  /** 有品类值（scope = cat:<品类>）。 */
+  byCategory: boolean;
+  /** 数是下限（只数得到前 100 名持有人）。 */
+  lowerBound: boolean;
+  /** 前一天的数在 UTC 几点几分（分钟数）定稿。 */
+  freezeAtMin: number;
+  /** 公开要看的配置键；null = 一直公开。 */
+  publicKey: string | null;
+  /** 一句话口径。 */
+  method: string;
+}
+
+export const INDEX_FRESH_PUBLIC_KEY = "index_fresh_public";
+
+export const INDEX_DEFS: IndexDef[] = [
+  {
+    id: "smart_buy_share_v1",
+    slug: "smart-buy-share",
+    version: 1,
+    name: "聪明钱买入占比",
+    unit: "share",
+    signed: false,
+    byCategory: true,
+    lowerBound: false,
+    freezeAtMin: 20,
+    publicKey: null,
+    method:
+      "当天（UTC）聪明钱池钱包单笔 ≥ $2,000 的主动成交里，买入金额占买卖合计的比例。全站值来自全站小时资金流，品类值按市场所属品类汇总；快照字典外和短周期盘的成交只进全站，所以各品类加起来不等于全站。",
+  },
+  {
+    id: "whale_net_inflow_v1",
+    slug: "whale-net-inflow",
+    version: 1,
+    name: "鲸鱼净流入",
+    unit: "usd",
+    signed: true,
+    byCategory: false,
+    lowerBound: false,
+    freezeAtMin: 20,
+    publicKey: null,
+    method:
+      "当天（UTC）全站单笔 ≥ $10,000 的主动成交，买入金额减卖出金额。买卖是吃单方做的方向；24 个整点小时缺一个就不出这一天的数。",
+  },
+  {
+    id: "wipeout_cost_v1",
+    slug: "wipeout-cost",
+    version: 1,
+    name: "结算清零额",
+    unit: "usd",
+    signed: false,
+    byCategory: false,
+    lowerBound: true,
+    freezeAtMin: 8 * 60 + 10,
+    publicKey: null,
+    method:
+      "当天（UTC）结算的市场（累计成交 ≥ $100,000，不含短周期盘和被仲裁的）里，输的一边前 100 名持有人的买入成本合计。只数得到前 100 名、只算读得到成本的人，所以是下限；结算后要等几个小时才读得全，第二天 08:10 才定稿。",
+  },
+  {
+    id: "fresh_longshot_bets_v1",
+    slug: "fresh-longshot-bets",
+    version: 1,
+    name: "新钱包押冷门数",
+    unit: "count",
+    signed: false,
+    byCategory: false,
+    lowerBound: false,
+    freezeAtMin: 20,
+    publicKey: INDEX_FRESH_PUBLIC_KEY,
+    method:
+      "当天（UTC）本站记下的大额和聪明钱买入里，成交价 ≤ 20¢、钱包第一笔活动离这一笔不到 7 天或一共只做过不超过 5 个市场的笔数。只是计数，不说明谁知道什么。",
+  },
+];
+
+export const INDEX_BY_ID = new Map(INDEX_DEFS.map((d) => [d.id, d]));
+export const INDEX_BY_SLUG = new Map(INDEX_DEFS.map((d) => [d.slug, d]));
+
+export const SITE_SCOPE = "site";
+export const categoryScope = (category: string): string => `cat:${category}`;

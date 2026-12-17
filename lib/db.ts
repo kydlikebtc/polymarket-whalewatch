@@ -8,6 +8,7 @@ import { initializeWebPushSchema } from "./webPush";
 import { initializeSwitchLogSchema } from "./switchLog";
 import { initializeSavedScreensSchema } from "./savedScreensSchema";
 import { initializeMyPositionsSchema } from "./myPositionsSchema";
+import { initializeIndicesSchema } from "./indicesSchema";
 import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
@@ -1427,6 +1428,8 @@ export function openDb(path = "data.sqlite") {
   initializeSavedScreensSchema(db);
   // 我的持仓体检(Y16 / T15,lib/myPositions.ts):用户贴的钱包(每人 3 个)和「聪明钱减仓」提醒(一人一条)。
   initializeMyPositionsSchema(db);
+  // 指数(Y27 / T16,lib/indices.ts):四个指数每天定稿一行,永久保留。
+  initializeIndicesSchema(db);
   // 首访三步引导记到哪一步(下一轮脑暴 W17,lib/onboarding.ts)。
   initializeOnboardingSchema(db);
   // 周报存档(下一轮脑暴 W15,lib/weeklyArchive.ts):每周一冻一份上一周的成绩单。
