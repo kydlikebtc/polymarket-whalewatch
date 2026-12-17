@@ -1,3 +1,4 @@
+import { recordLatency } from "./alertLatency";
 import { ALERT_MARKET_EXPR, type DB } from "./db";
 import type { Trade } from "./types";
 import type { AlertConditions } from "./alertConditions";
@@ -169,6 +170,8 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
   if (!conditions.enabled) return 0;
 
   const fetched = await fetchTrades();
+  // 提醒延迟（Y25）：这一轮读完成交流的时刻 = 「读到」。
+  const seenAtSec = sendNowSec();
   // Batched seen check (one IN(...) query per ~900 keys instead of a point
   // query per row); selectNewTrades then drops seen rows and sorts oldest-first.
   const seenKeys = seenKeySet(
@@ -509,6 +512,8 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
     // the key): a suppressed group is recorded below exactly like a pushed
     // one — only the Telegram send is skipped.
     let suppress = false;
+    // 这一组的提醒发出去的时刻（Y25 延迟量测）；没发（冷却、超上限、发送失败）是 null。
+    let sentAtSec: number | null = null;
     if (recentAlertStmt) {
       if (pushedThisCycle.has(ck)) {
         suppress = true;
@@ -584,6 +589,7 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
               },
             );
           });
+          sentAtSec = sendNowSec();
           pushedThisCycle.add(ck);
         } catch (e) {
           if (isPermanentSendError(e)) {
@@ -653,6 +659,23 @@ export async function runAlertCycle(deps: EngineDeps): Promise<number> {
           );
         }
       }
+    }
+
+    if (sentAtSec != null) {
+      const row = db
+        .prepare(
+          "SELECT id FROM alerts WHERE dedup_key = ? ORDER BY id DESC LIMIT 1",
+        )
+        .get(head) as { id: number } | undefined;
+      recordLatency(db, {
+        alertId: row?.id ?? null,
+        alertKey: head,
+        kind: smart ? "smart" : "large",
+        outlet: "telegram",
+        tradeTs: lastTs,
+        seenAt: seenAtSec,
+        sentAt: sentAtSec,
+      });
     }
 
     if (add) {

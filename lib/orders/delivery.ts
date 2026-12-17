@@ -1,3 +1,4 @@
+import { recordLatency } from "../alertLatency";
 import { formatWalletRecordLine, type MarketFees } from "../alert";
 import { MAX_PUSHES_PER_CYCLE, SEND_MIN_GAP_MS } from "../alertEngine";
 import type { DB } from "../db";
@@ -730,10 +731,22 @@ export class OrderDelivery {
           replyTo,
         );
       });
+      const sentAtSec = sendNowSec();
       const quote = quoteOf();
       const hash = renderedHash(formatOrderRoot(v, { ...x, quote }));
       this.db.transaction(() => {
         this.register(e, posted, "root", v.rev, hash, input.nowSec);
+        // 提醒延迟（Y25）：合单首发，成交时间取发出时的末笔（和消息里「成交于」同一个口径）。
+        if (posted.length > 0) {
+          recordLatency(this.db, {
+            alertKey: `order:${e.root_id}`,
+            kind: "order",
+            outlet: "telegram",
+            tradeTs: v.lastTs,
+            seenAt: input.nowSec,
+            sentAt: sentAtSec,
+          });
+        }
         this.db
           .prepare(
             "UPDATE order_events SET push_state = 'sent' WHERE id = ? AND push_state = 'claimed'",

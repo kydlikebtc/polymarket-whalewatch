@@ -1,5 +1,29 @@
 // alerts 页字典分片 —— 键=中文原文,值=英文译文。由该页改造代理独家填写。
 export const DICT_ALERTS: Record<string, string> = {
+  // 提醒延迟（Y25）
+  "提醒延迟 · 近 7 天": "Alert latency · last 7 days",
+  "成交时间只精确到秒 · 误差 1 秒左右":
+    "Trade times are whole seconds · about 1 s of error",
+  "从成交到提醒发出用了多久：每条发出去的提醒记一笔，取中位数和 90 分位（十条里最慢的那一条左右）。":
+    "How long from the trade to the alert going out: every alert sent is logged, shown as the median and the 90th percentile (roughly the slowest one in ten).",
+  "拆成两段：成交到本站读到（上游和轮询），读到到发出（核对钱包、限速、排队）。":
+    "Split in two: trade to this site reading it (upstream and polling), and reading to sending (wallet checks, rate limits, queueing).",
+  "一组成交合成一条提醒时，成交时间取这一组最后一笔，和消息里「成交于」同一个口径。":
+    "When several fills become one alert, the trade time is the group's last fill, the same basis as the message's \"filled\" line.",
+  "有意延后发的 Discord 频道单独一行，不拉高实时出口的读数。":
+    "Discord channels that are delayed on purpose get their own row and do not raise the real-time figures.",
+  "提醒延迟这次没读到，刷新页面再试。":
+    "Alert latency did not load this time. Refresh the page to try again.",
+  条数: "Alerts",
+  中位数: "Median",
+  "90 分位": "90th pct",
+  "成交→读到 · 读到→发出": "Trade→read · read→sent",
+  还没有样本: "No samples yet",
+  "延迟档（Discord 有意延后的频道）":
+    "Delayed tier (Discord channels delayed on purpose)",
+  "{n} 秒": "{n}s",
+  "{m} 分": "{m}m",
+  "{h} 小时 {m} 分": "{h}h {m}m",
   "告警条件（金额 / 方向 / 赔率 / 地址年龄 / 冷却 / 聪明钱）统一在运营页配置：":
     "Alert conditions (amount / side / odds / wallet age / cooldown / smart money) are configured on the ops page:",
   "近24h {n} 条": "{n} in 24h",

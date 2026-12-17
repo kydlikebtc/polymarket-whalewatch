@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtLatency, LATENCY_LABEL } from "../../lib/alertLatency";
 import Link from "next/link";
 import type { AdminSignalOverview } from "../../lib/adminOverview";
 import {
@@ -531,6 +532,29 @@ export default function HealthSection({
                     </div>
                   ))}
                 </>
+              )}
+            </StatCard>
+          )}
+          {/* 提醒延迟(Y25,lib/alertLatency.ts):从成交到提醒发出,按出口、类别、实时/延迟档拆开,近 7 天。
+              /record 只给三类加延迟档一行;这里按出口看哪一路慢。旧版接口没有这一块。 */}
+          {ops.alertLatency && (
+            <StatCard label="提醒延迟 · 近 7 天(成交 → 发出)">
+              {ops.alertLatency.byOutlet.length === 0 ? (
+                <>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--ww-text-faint)" }}
+                  >
+                    —
+                  </div>
+                  <div className="kpi-sub">还没有样本(每发出一条提醒记一笔)</div>
+                </>
+              ) : (
+                ops.alertLatency.byOutlet.map((o) => (
+                  <div key={`${o.outlet}-${o.kind}-${o.delayed}`} className="kpi-sub">
+                    {`${o.outlet === "telegram" ? "Telegram" : "Discord"} · ${LATENCY_LABEL[o.kind]}${o.delayed ? " · 延迟档" : ""}:${o.n} 条,中位 ${fmtLatency(o.totalP50)},90 分位 ${fmtLatency(o.totalP90)}(读到 ${fmtLatency(o.readP50)} · 发出 ${fmtLatency(o.sendP50)})`}
+                  </div>
+                ))
               )}
             </StatCard>
           )}
