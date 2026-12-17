@@ -31,13 +31,12 @@ const tx = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
 const hash = (n: number) =>
   `0x${(n + 0xabc000).toString(16).padStart(64, "f")}`;
 
-/** CTF 交易所 OrderFilled:[挂单方代币, 吃单方代币, 挂单方数量, 吃单方数量, 手续费]。 */
+/** V2 交易所 OrderFilled:[方向, 代币, 挂单方数量, 吃单方数量, 手续费, 0, 0]。 */
 function fillLog(o: {
   tx: string;
   maker: string;
   taker: string;
-  makerAsset: bigint;
-  takerAsset: bigint;
+  side: bigint;
   makerAmt: number;
   takerAmt: number;
   block?: number;
@@ -46,7 +45,7 @@ function fillLog(o: {
   return {
     address: EX,
     topics: [SIG, hash(o.idx ?? 1), addrTopic(o.maker), addrTopic(o.taker)],
-    data: `0x${word(o.makerAsset)}${word(o.takerAsset)}${word(o.makerAmt)}${word(o.takerAmt)}${word(0)}`,
+    data: `0x${word(o.side)}${word(TOKEN)}${word(o.makerAmt)}${word(o.takerAmt)}${word(0)}${word(0)}${word(0)}`,
     transactionHash: o.tx,
     blockNumber: `0x${(o.block ?? 100).toString(16)}`,
     logIndex: `0x${(o.idx ?? 1).toString(16)}`,
@@ -59,14 +58,22 @@ describe("decode", () => {
     expect(dataWords("0x1234")).toEqual([]);
   });
 
-  it("decodeFillAmounts:买(挂单方给抵押币)取挂单方数量,卖取吃单方数量;两个都不是 0 或数量像代币编号给 null", () => {
+  it("decodeFillAmounts:V2 布局 [方向, 代币, 挂单方数量, 吃单方数量, …];方向 0 取挂单方数量,1 取吃单方数量(运行机样本:1, 代币, 25940000, 12970000);别的给 null", () => {
     expect(
-      decodeFillAmounts([0n, TOKEN, 12_500_000_000n, 25_000_000_000n, 0n]),
+      decodeFillAmounts([
+        0n,
+        TOKEN,
+        12_500_000_000n,
+        25_000_000_000n,
+        0n,
+        0n,
+        0n,
+      ]),
     ).toEqual({ usd: 12_500, asset: TOKEN.toString() });
     expect(
-      decodeFillAmounts([TOKEN, 0n, 25_000_000_000n, 11_000_000_000n]),
-    ).toEqual({ usd: 11_000, asset: TOKEN.toString() });
-    expect(decodeFillAmounts([TOKEN, TOKEN, 1n, 1n])).toBeNull();
+      decodeFillAmounts([1n, TOKEN, 25_940_000n, 12_970_000n, 0n, 0n, 0n]),
+    ).toEqual({ usd: 12.97, asset: TOKEN.toString() });
+    expect(decodeFillAmounts([2n, TOKEN, 1n, 1n])).toBeNull();
     expect(decodeFillAmounts([0n, 1n, 1n, 1n])).toBeNull();
     expect(decodeFillAmounts([0n, TOKEN, TOKEN, 1n])).toBeNull();
     expect(decodeFillAmounts([0n, TOKEN])).toBeNull();
@@ -78,8 +85,7 @@ describe("decode", () => {
         tx: tx(1),
         maker: W1,
         taker: EX,
-        makerAsset: 0n,
-        takerAsset: TOKEN,
+        side: 0n,
         makerAmt: 15_000_000_000,
         takerAmt: 1,
       }),
@@ -98,8 +104,7 @@ describe("decode", () => {
           tx: tx(1),
           maker: W1,
           taker: W2,
-          makerAsset: 0n,
-          takerAsset: TOKEN,
+          side: 0n,
           makerAmt: 1,
           takerAmt: 1,
         }),
@@ -115,8 +120,7 @@ describe("decode", () => {
         tx: tx(1),
         maker: W1,
         taker: EX,
-        makerAsset: 0n,
-        takerAsset: TOKEN,
+        side: 0n,
         makerAmt: 6_000_000_000,
         takerAmt: 1,
         idx: 1,
@@ -125,8 +129,7 @@ describe("decode", () => {
         tx: tx(1),
         maker: W1,
         taker: EX,
-        makerAsset: 0n,
-        takerAsset: TOKEN,
+        side: 0n,
         makerAmt: 5_000_000_000,
         takerAmt: 1,
         idx: 2,
@@ -135,8 +138,7 @@ describe("decode", () => {
         tx: tx(1),
         maker: W2,
         taker: W1,
-        makerAsset: TOKEN,
-        takerAsset: 0n,
+        side: 1n,
         makerAmt: 1,
         takerAmt: 11_000_000_000,
         idx: 3,
@@ -145,8 +147,7 @@ describe("decode", () => {
         tx: tx(2),
         maker: W2,
         taker: EX,
-        makerAsset: TOKEN,
-        takerAsset: TOKEN,
+        side: 2n,
         makerAmt: 1,
         takerAmt: 1,
         idx: 4,
@@ -234,8 +235,7 @@ describe("sampleWindow / sum 认法", () => {
         tx: tx(5),
         maker: W2,
         taker: W1,
-        makerAsset: TOKEN,
-        takerAsset: 0n,
+        side: 1n,
         makerAmt: 1,
         takerAmt: 7_000_000_000,
         idx: 1,
@@ -244,8 +244,7 @@ describe("sampleWindow / sum 认法", () => {
         tx: tx(5),
         maker: W2,
         taker: W1,
-        makerAsset: 0n,
-        takerAsset: TOKEN,
+        side: 0n,
         makerAmt: 4_000_000_000,
         takerAmt: 1,
         idx: 2,
@@ -307,8 +306,7 @@ describe("runChainFillCheck", () => {
       tx: tx(1),
       maker: W1,
       taker: EX,
-      makerAsset: 0n,
-      takerAsset: TOKEN,
+      side: 0n,
       makerAmt: 20_000_000_000,
       takerAmt: 1,
       block: inHour,
@@ -318,8 +316,7 @@ describe("runChainFillCheck", () => {
       tx: tx(2),
       maker: W2,
       taker: EX,
-      makerAsset: 0n,
-      takerAsset: TOKEN,
+      side: 0n,
       makerAmt: 30_000_000_000,
       takerAmt: 1,
       block: inHour,
@@ -329,8 +326,7 @@ describe("runChainFillCheck", () => {
       tx: tx(3),
       maker: W2,
       taker: EX,
-      makerAsset: TOKEN,
-      takerAsset: 0n,
+      side: 1n,
       makerAmt: 1,
       takerAmt: 50_000_000_000,
       block: inHour,
@@ -340,8 +336,7 @@ describe("runChainFillCheck", () => {
       tx: tx(4),
       maker: W1,
       taker: EX,
-      makerAsset: 0n,
-      takerAsset: TOKEN,
+      side: 0n,
       makerAmt: 9_000_000_000,
       takerAmt: 1,
       block: inHour,

@@ -3,7 +3,7 @@
 //
 // 做法：每小时读上一个整点小时里交易所合约的成交事件（OrderFilled：四个 topic =
 // [签名, 订单哈希, 挂单方, 吃单方]，识别方法同 lib/orderHash.ts，PR 金丝雀 12-11 验过），按交易把吃单方
-// 那张订单的成交额加起来，取 ≥ $10,000 的；先按交易哈希 + 钱包对本地 seen_trades（成交流处理过的每一笔，
+// 的成交额加起来（见 takerFills），取 ≥ $10,000 的；先按交易哈希 + 钱包对本地 seen_trades（成交流处理过的每一笔，
 // 键以交易哈希开头），本地没有的，再按市场读一次成交接口确认（最多几次）。
 //
 // 预算：每小时最多 10 次节点调用（换节点重试也算），一次 eth_getLogs 不超过 2,000 块；节点失败就把这一小时
@@ -93,21 +93,23 @@ export function dataWords(data: string): bigint[] {
 }
 
 /**
- * 成交额和结果代币。布局按 CTF 交易所的 OrderFilled：[挂单方给的代币, 吃单方给的代币, 挂单方给的数量,
- * 吃单方给的数量, 手续费…]，代币编号 0 = 抵押币。两个代币里恰好一个是 0、另一个是大数，才认；
- * 抵押币那一边的数量 ÷ 1e6 是美元。别的布局给 null（计入「认不出」，金丝雀会报）。
+ * 成交额和结果代币。V2 交易所的 OrderFilled（PR 金丝雀 12-17 读到，7 个字）：[方向, 代币, 挂单方给的数量,
+ * 吃单方给的数量, 手续费, …]，方向 0 = 挂单方买（给抵押币，美元 = 挂单方给的数量），1 = 挂单方卖（收抵押币，
+ * 美元 = 吃单方给的数量）；三笔 BUY 和成交流的金额分毫不差。数量 ÷ 1e6 是美元。
+ * 认不出的布局给 null（计入「认不出」，金丝雀和管理页会报）。
  */
 export function decodeFillAmounts(
   words: readonly bigint[],
 ): { usd: number; asset: string } | null {
   if (words.length < 4) return null;
-  const [makerAsset, takerAsset, makerAmount, takerAmount] = words;
+  const [side, token, makerAmount, takerAmount] = words;
   if (makerAmount >= ASSET_ID_FLOOR || takerAmount >= ASSET_ID_FLOOR)
     return null;
-  if (makerAsset === 0n && takerAsset >= ASSET_ID_FLOOR)
-    return { usd: Number(makerAmount) / 1e6, asset: takerAsset.toString() };
-  if (takerAsset === 0n && makerAsset >= ASSET_ID_FLOOR)
-    return { usd: Number(takerAmount) / 1e6, asset: makerAsset.toString() };
+  if (token < ASSET_ID_FLOOR) return null;
+  if (side === 0n)
+    return { usd: Number(makerAmount) / 1e6, asset: token.toString() };
+  if (side === 1n)
+    return { usd: Number(takerAmount) / 1e6, asset: token.toString() };
   return null;
 }
 
