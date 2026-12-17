@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RecordHistory } from "../../lib/recordHistory";
 import { MIN_RECORD_SAMPLE } from "../../lib/signalRecord";
+import { strategyEn } from "../../lib/xComposer";
 import { RateBars, type RateBarGroup } from "../charts/RateBars";
 import { TimePanes, type TimePane } from "../charts/TimePanes";
 import { count, DASH, signedUsdShort } from "../format";
@@ -49,10 +50,19 @@ export function RecordCurve() {
     void load();
   }, [load]);
 
-  const m = useMemo(
-    () => (h ? curveModel(h, range, h.updatedAt) : null),
-    [h, range],
-  );
+  // 策略名是中文库值;英文下换成推送里同一套英文档名(strategyEn),图例、
+  // 曲线末端标签、月度命中率标题都从 m.lines 取名,在这一处换掉即可。
+  const m = useMemo(() => {
+    if (!h) return null;
+    const named =
+      lang === "en"
+        ? {
+            ...h,
+            lines: h.lines.map((l) => ({ ...l, name: strategyEn(l.name) })),
+          }
+        : h;
+    return curveModel(named, range, h.updatedAt);
+  }, [h, range, lang]);
   const months = useMemo(
     () => (h && m ? curveMonths(h, pick, m, h.updatedAt) : []),
     [h, m, pick],

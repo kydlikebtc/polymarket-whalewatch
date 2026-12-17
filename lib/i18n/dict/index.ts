@@ -41,6 +41,8 @@ import { DICT_COMPARE } from "./compare";
 import { DICT_OPPORTUNITIES } from "./opportunities";
 import { DICT_INDICES } from "./indices";
 import { DICT_RECAP } from "./recap";
+import { DICT_RECORD_PAGE } from "./recordPage";
+import { DICT_API_DOCS } from "./apiDocs";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -84,4 +86,6 @@ export const DICT: Record<string, string> = {
   ...DICT_OPPORTUNITIES,
   ...DICT_INDICES,
   ...DICT_RECAP,
+  ...DICT_RECORD_PAGE,
+  ...DICT_API_DOCS,
 };

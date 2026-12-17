@@ -4,8 +4,7 @@
 // 拆单累计 / …)复用各页分片的既有键,不在此重复(同键同值纪律)。
 //
 // 译法纪律:引号里的界面名用该页英文界面上的原词(“Auto-refresh”“Watch
-// market”…);/record 与 /api-docs 目前只有中文界面,提到那里的按钮时保留
-// 中文原词并在括号里给英文意思,英文读者才找得到那个按钮。
+// market”…)。
 export const DICT_DOCS: Record<string, string> = {
   // -------- 页面骨架(app/docs/DocsView.tsx 的字面量)
   "使用指南": "User guide",
@@ -539,15 +538,15 @@ export const DICT_DOCS: Record<string, string> = {
   "看每张卡上命中数和市场预期的对比：入场价本身就是市场给的概率，跑赢它才算本事。":
     "Compare each card's hits with the market's expectation: the entry price is itself the market's probability, so only beating it counts as skill.",
   "点「复算最近 N 天」，在你自己的浏览器里拉 CSV、逐日重算哈希，和公布的摘要比对。":
-    "This page is in Chinese for now. Click 复算最近 N 天 (“re-verify the last N days”) to fetch the CSV in your own browser, recompute the hashes day by day and compare them with the published digests.",
+    "Click “Recompute the last N days” to fetch the CSV in your own browser, recompute the hashes day by day and compare them with the published digests.",
   "需要原始数据就点「下载全量 CSV 数据集」；想在别处展示，展开「嵌入此战绩卡」复制代码，地址后加 ?theme=dark 得深色版。":
-    "For the raw data, click 下载全量 CSV 数据集 (“download the full CSV dataset”); to show the card elsewhere, open 嵌入此战绩卡 (“embed this record card”) and copy the code, adding ?theme=dark to the URL for a dark version.",
+    "For the raw data, click “Download the full CSV dataset”; to show the card elsewhere, open “Embed this record card” and copy the code, adding ?theme=dark to the URL for a dark version.",
   "这里只算公开发出过的信号；全量的纸面记录在「策略中心」。":
     "Only signals that were actually published count here; the complete paper record is in “Strategy Center”.",
   "纸面数字，只算已结算，不能跨档相加；样本不足的档位不显示超额。":
     "These are paper numbers, counting settled signals only, and tiers can't be added together; tiers with too small a sample show no excess.",
   "超额后面写着「仍在运气范围内」时，成绩还可能只是运气；写成「已超运气范围」才值得认真看。":
-    "When the excess is followed by 仍在运气范围内 (“still within the range of luck”), the result may be nothing but luck; only 已超运气范围 (“beyond the range of luck”) is worth taking seriously.",
+    "When the excess is followed by “still within the range of luck”, the result may be nothing but luck; only “beyond the range of luck” is worth taking seriously.",
   "雷达上的「提议」不是结果，挑战期内还能被质疑。":
     "A proposal on the radar is not a result; it can still be challenged during the challenge window.",
 
@@ -677,7 +676,7 @@ export const DICT_DOCS: Record<string, string> = {
   "Webhook 把信号用 HMAC 签名推到你的服务器；另有公开的 CSV 数据集（CC BY 4.0），以及给 AI 助手用的 MCP 接口。":
     "Webhooks push signals to your server with an HMAC signature; there is also a public CSV dataset (CC BY 4.0) and an MCP interface for AI assistants.",
   "完整的端点、字段和接入要求都在「订阅方 API」文档页；要直接生成客户端，那一页页头的「OpenAPI 3.1」按钮是同一套接口的机读版。":
-    "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (currently in Chinese); to generate a client directly, the “OpenAPI 3.1” button in that page’s header is the same API in machine-readable form.",
+    "All endpoints, fields and integration requirements are on the “Subscriber API” documentation page (its full reference text is in Chinese, with an English overview and endpoint list on top); to generate a client directly, the “OpenAPI 3.1” button in that page’s header is the same API in machine-readable form.",
   "会员登录后，在「我的 → API key」签发 key（明文只显示一次，马上保存），可以限定范围：策略信号、大额成交、聪明钱共识、聪明钱发现。":
     "Members sign in and issue a key under “My account → API key” (it is shown only once, so save it right away); you can limit its scope to strategy signals, large trades, smart-money consensus and smart-money discovery.",
   "在「我的 → Webhook」选一把 key，填你的接收地址，保存好只显示一次的签名密钥。":
@@ -730,7 +729,7 @@ export const DICT_DOCS: Record<string, string> = {
   "卡片自带署名回链，内容缓存 60 秒。":
     "Each card carries its own attribution link back to this site, and its content is cached for 60 seconds.",
   "在「信号战绩」页底展开「嵌入此战绩卡」，在「系统状态」页复制状态徽章代码，或者在自测判决书上点「复制嵌入卡代码」。":
-    "Open 嵌入此战绩卡 (“embed this record card”) at the bottom of “Signal Record”, copy the status badge code on “System Status”, or click “Copy embed code” on a self-test verdict.",
+    "Open “Embed this record card” at the bottom of “Signal Record”, copy the status badge code on “System Status”, or click “Copy embed code” on a self-test verdict.",
   "走势图卡在市场卡页底和「未平仓量」页的大图下面：展开「……嵌到别的网站」那一栏，复制代码。":
     "The chart cards sit at the bottom of a market card and under the big chart on “Open Interest”: open the “Embed … on another site” bar and copy the code.",
   "把复制的 iframe 代码贴进你的网页；地址后加 ?theme=dark 得深色版，走势图卡加 ?range=1d、7d、30d 或 all 换区间（两个一起用拿 & 连起来）。":

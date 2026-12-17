@@ -240,12 +240,29 @@ export function typeSignalRecord(
 export function formatRecordLine(
   label: string,
   r: SignalRecord,
+  lang: "zh" | "en" = "zh",
 ): string | null {
   if (r.settled === 0) return null;
-  const head = `📐 ${label} 30d 信号:${r.wins}/${r.settled} 中`;
-  if (r.settled < MIN_RECORD_SAMPLE) return `${head}（样本不足）`;
+  const en = lang === "en";
+  const head = en
+    ? `📐 ${label} 30d signals: ${r.wins}/${r.settled} hit`
+    : `📐 ${label} 30d 信号:${r.wins}/${r.settled} 中`;
+  if (r.settled < MIN_RECORD_SAMPLE)
+    return en ? `${head} (sample too small)` : `${head}（样本不足）`;
   const excess = `${r.excess >= 0 ? "+" : "−"}${Math.abs(r.excess).toFixed(1)}`;
   const beyondLuck = r.sd > 0 && Math.abs(r.excess) >= SIGNIFICANCE_SD * r.sd;
+  if (en) {
+    const verdict = beyondLuck
+      ? "beyond the range of luck"
+      : "still within the range of luck";
+    return `${head} · market expected ${r.implied.toFixed(1)} at the same prices · excess ${excess} (${verdict})`;
+  }
   const verdict = beyondLuck ? "已超运气范围" : "仍在运气范围内";
   return `${head} · 市场同价位预期 ${r.implied.toFixed(1)} 中 · 超额 ${excess}（${verdict}）`;
+}
+
+/** 这条战绩行给没给判词(样本够不够):判定只看中文那一句,英文页也照这一句定闸。 */
+export function recordLineGraded(label: string, r: SignalRecord): boolean {
+  const line = formatRecordLine(label, r);
+  return line != null && !line.includes("样本不足");
 }

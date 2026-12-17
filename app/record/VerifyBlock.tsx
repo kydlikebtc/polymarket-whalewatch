@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLang } from "../i18n";
 import {
   parseRecordCsv,
   verifyDigestDays,
@@ -33,6 +34,7 @@ const NOTE: Record<string, string> = {
 };
 
 export default function VerifyBlock({ digests }: { digests: VerifyDigest[] }) {
+  const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<VerifySummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +46,10 @@ export default function VerifyBlock({ digests }: { digests: VerifyDigest[] }) {
     setResult(null);
     try {
       const res = await fetch("/api/dataset/record.csv");
-      if (!res.ok) throw new Error(`拉取 CSV 失败:HTTP ${res.status}`);
+      if (!res.ok)
+        throw new Error(
+          t("拉取 CSV 失败:HTTP {status}", { status: res.status }),
+        );
       const rows = parseRecordCsv(await res.text());
       setRowCount(rows.length);
       setResult(await verifyDigestDays(rows, digests, webcryptoSha256Hex));
@@ -63,19 +68,23 @@ export default function VerifyBlock({ digests }: { digests: VerifyDigest[] }) {
       style={{ marginTop: "var(--s-4)", padding: "var(--s-3) var(--s-4)" }}
     >
       <summary style={{ cursor: "pointer", fontSize: "var(--t-md)" }}>
-        自己验一遍存证链
+        {t("自己验一遍存证链")}
       </summary>
       <div className="ds-hint" style={{ marginTop: "var(--s-2)" }}>
-        {
-          "在你的浏览器里跑:拉公开 CSV,按 id 升序逐日复算 sha256 链,和本页公布的摘要比对。服务端不参与计算 —— 由被验证方跑的验证器证明不了任何事。"
-        }
+        {t(
+          "在你的浏览器里跑:拉公开 CSV,按 id 升序逐日复算 sha256 链,和本页公布的摘要比对。服务端不参与计算 —— 由被验证方跑的验证器证明不了任何事。",
+        )}
       </div>
       <div style={{ marginTop: "var(--s-3)" }}>
         <button className="ds-btn ds-btn--sm" onClick={run} disabled={busy}>
-          {busy ? "复算中…" : `复算最近 ${digests.length} 天`}
+          {busy
+            ? t("复算中…")
+            : digests.length === 1
+              ? t("复算最近 1 天")
+              : t("复算最近 {n} 天", { n: digests.length })}
         </button>
         <span className="ds-hint" style={{ marginLeft: "var(--s-3)" }}>
-          {"或在命令行:"}
+          {t("或在命令行:")}
           <code>npx tsx scripts/verify-digest.ts</code>
         </span>
       </div>
@@ -104,32 +113,47 @@ export default function VerifyBlock({ digests }: { digests: VerifyDigest[] }) {
             }
           >
             {result.allOk
-              ? `✅ ${result.days.length} 天全部相符(导出 ${rowCount} 条已发布信号)`
-              : `相符 ${result.ok} · 内容不符 ${result.tampered} · 导出缺行 ${result.missingRows} · 导出多行 ${result.extraRows} · 断链 ${result.brokenLinks}`}
+              ? `✅ ${t("{n} 天全部相符(导出 {rows} 条已发布信号)", {
+                  n: result.days.length,
+                  rows: rowCount,
+                })}`
+              : t(
+                  "相符 {ok} · 内容不符 {bad} · 导出缺行 {missing} · 导出多行 {extra} · 断链 {broken}",
+                  {
+                    ok: result.ok,
+                    bad: result.tampered,
+                    missing: result.missingRows,
+                    extra: result.extraRows,
+                    broken: result.brokenLinks,
+                  },
+                )}
           </div>
           <div style={{ marginTop: "var(--s-3)", overflowX: "auto" }}>
             <table className="ds-table">
               <thead>
                 <tr>
-                  <th>UTC 日</th>
-                  <th className="is-right" title="该日进入摘要的已发布信号条数">
-                    条数
+                  <th>{t("UTC 日")}</th>
+                  <th
+                    className="is-right"
+                    title={t("该日进入摘要的已发布信号条数")}
+                  >
+                    {t("信号条数")}
                   </th>
-                  <th>结果</th>
+                  <th>{t("核对结果")}</th>
                 </tr>
               </thead>
               <tbody>
                 {result.days.map((d) => (
                   <tr key={d.day}>
                     <td style={{ whiteSpace: "nowrap" }}>{d.day}</td>
-                    <td className="is-right" data-label="条数">
+                    <td className="is-right" data-label={t("信号条数")}>
                       {d.exportCount === d.digestCount
                         ? d.digestCount
                         : `${d.digestCount} / ${d.exportCount}`}
                     </td>
-                    <td data-label="结果">
-                      {ICON[d.status]} {NOTE[d.status]}
-                      {d.linked === false && " · ⛓️‍💥 前链接不上"}
+                    <td data-label={t("核对结果")}>
+                      {ICON[d.status]} {NOTE[d.status] ? t(NOTE[d.status]) : ""}
+                      {d.linked === false && ` · ⛓️‍💥 ${t("前链接不上")}`}
                     </td>
                   </tr>
                 ))}
@@ -139,9 +163,9 @@ export default function VerifyBlock({ digests }: { digests: VerifyDigest[] }) {
         </div>
       )}
       <div className="note-strip" style={{ marginTop: "var(--s-3)" }}>
-        {
-          "「导出多行」通常是良性的:摘要算完之后那条信号才投递成功。摘要自 2026-09-07 起改在 06:00 UTC 结算(过了投递补发窗口,成员集已冻结),此后不该再出现这一类。"
-        }
+        {t(
+          "「导出多行」通常是良性的:摘要算完之后那条信号才投递成功。摘要自 2026-09-07 起改在 06:00 UTC 结算(过了投递补发窗口,成员集已冻结),此后不该再出现这一类。",
+        )}
       </div>
     </details>
   );

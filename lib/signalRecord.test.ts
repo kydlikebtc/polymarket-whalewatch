@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { openDb } from "./db";
 import {
   formatRecordLine,
+  recordLineGraded,
   typeSignalRecord,
   walletSignalRecord,
   type SignalRecord,
@@ -289,5 +290,19 @@ describe("formatRecordLine", () => {
     const line = formatRecordLine("该钱包", rec(20, 16, 0.9))!;
     expect(line).toContain("超额 −2.0");
     expect(line).not.toMatch(/至少/);
+  });
+});
+
+describe("formatRecordLine 英文（公开战绩页，T19）", () => {
+  it("同一套判词规则，英文措辞；样本闸只看中文那一句", () => {
+    expect(formatRecordLine("Elite", rec(3, 2, 0.5), "en")).toBe(
+      "📐 Elite 30d signals: 2/3 hit (sample too small)",
+    );
+    expect(formatRecordLine("Elite", rec(18, 12, 0.5), "en")).toBe(
+      "📐 Elite 30d signals: 12/18 hit · market expected 9.0 at the same prices · excess +3.0 (still within the range of luck)",
+    );
+    expect(formatRecordLine("Elite", rec(0, 0, 0.5), "en")).toBeNull();
+    expect(recordLineGraded("档", rec(3, 2, 0.5))).toBe(false);
+    expect(recordLineGraded("档", rec(18, 12, 0.5))).toBe(true);
   });
 });

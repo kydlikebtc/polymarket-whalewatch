@@ -2,14 +2,18 @@
 
 import { useEffect, useState } from "react";
 import type { RadarRow, SettlementRadar } from "../../lib/settlementRadar";
+import { strategyEn } from "../../lib/xComposer";
+import { useLang } from "../i18n";
 import { Tag } from "../ui";
+
+type T = (zh: string, params?: Record<string, string | number>) => string;
 
 // 结算雷达(2026-11-03,/v2/resolutions)。已发布、还没结算的信号,市场走到 UMA
 // 结算的哪一步。数据走单独的 /api/record/radar:那条要打上游,拆开之后上游慢
 // 或挂只影响这一张卡,上面的战绩照常出。只展示,不改战绩。
 
-const when = (sec: number): string =>
-  new Date(sec * 1000).toLocaleString("zh-CN", {
+const when = (sec: number, lang: string): string =>
+  new Date(sec * 1000).toLocaleString(lang === "en" ? "en-US" : "zh-CN", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -17,18 +21,19 @@ const when = (sec: number): string =>
   });
 
 /** 距预计结算还有多久;已过就直说(挑战期过了还没结,通常在超时复核)。 */
-function untilText(sec: number, nowSec: number): string {
+function untilText(sec: number, nowSec: number, t: T): string {
   const d = sec - nowSec;
-  if (d <= 0) return "已过预计时间";
-  if (d < 3600) return `约 ${Math.max(1, Math.round(d / 60))} 分钟后`;
-  if (d < 48 * 3600) return `约 ${Math.round(d / 3600)} 小时后`;
-  return `约 ${Math.round(d / 86_400)} 天后`;
+  if (d <= 0) return t("已过预计时间");
+  if (d < 3600)
+    return t("约 {n} 分钟后", { n: Math.max(1, Math.round(d / 60)) });
+  if (d < 48 * 3600) return t("约 {n} 小时后", { n: Math.round(d / 3600) });
+  return t("约 {n} 天后", { n: Math.round(d / 86_400) });
 }
 
-function verdictText(r: RadarRow): string {
-  if (r.verdictSplit) return "五五开";
+function verdictText(r: RadarRow, t: T): string {
+  if (r.verdictSplit) return t("五五开");
   if (r.verdictIndex == null) return "—";
-  return r.verdictLabel ?? `第 ${r.verdictIndex + 1} 个结果`;
+  return r.verdictLabel ?? t("第 {n} 个结果", { n: r.verdictIndex + 1 });
 }
 
 const ALIGN: Record<NonNullable<RadarRow["alignment"]>, string> = {
@@ -39,12 +44,15 @@ const ALIGN: Record<NonNullable<RadarRow["alignment"]>, string> = {
 };
 
 function MarketCell({ r }: { r: RadarRow }) {
+  const { t, lang } = useLang();
+  const names = (xs: string[]) =>
+    (lang === "en" ? xs.map(strategyEn) : xs).join(lang === "en" ? ", " : "、");
   return (
     <td className="cell-wrap">
       <a
         href={`/market/${r.conditionId}`}
         style={{ display: "block" }}
-        title="打开市场卡"
+        title={t("打开市场卡")}
       >
         {r.title || r.conditionId}
       </a>
@@ -60,11 +68,13 @@ function MarketCell({ r }: { r: RadarRow }) {
         {r.signals.map((g) => (
           <span
             key={g.outcome}
-            title={`发过信号的档位：${g.strategies.join("、")}`}
+            title={t("发过信号的档位：{names}", { names: names(g.strategies) })}
           >
             <Tag>
               {g.outcome}
-              {g.strategies.length > 1 ? ` · ${g.strategies.length} 档` : ""}
+              {g.strategies.length > 1
+                ? ` · ${t("{n} 档", { n: g.strategies.length })}`
+                : ""}
             </Tag>
           </span>
         ))}
@@ -74,18 +84,19 @@ function MarketCell({ r }: { r: RadarRow }) {
 }
 
 function VerdictCell({ r, label }: { r: RadarRow; label: string }) {
+  const { t } = useLang();
   return (
     <td data-label={label}>
       {/* 一格两行包进一个 div:窄屏下 td 是「标签 | 内容」的 flex 行,
           内容只能有一个子元素,否则两行会被摊成并排的三列。 */}
       <div>
-        <span style={{ display: "block" }}>{verdictText(r)}</span>
+        <span style={{ display: "block" }}>{verdictText(r, t)}</span>
         {r.alignment && (
           <span
             className="muted"
             style={{ display: "block", fontSize: "var(--t-sm)" }}
           >
-            {ALIGN[r.alignment]}
+            {t(ALIGN[r.alignment])}
           </span>
         )}
       </div>
@@ -94,19 +105,26 @@ function VerdictCell({ r, label }: { r: RadarRow; label: string }) {
 }
 
 function UpcomingTable({ rows, nowSec }: { rows: RadarRow[]; nowSec: number }) {
+  const { t, lang } = useLang();
   return (
     <table className="ds-table">
       <thead>
         <tr>
-          <th>市场 / 信号</th>
-          <th title="挑战期内的那份提议;重新提议过的取最新一份。提议不是结果,挑战期内可被质疑">
-            提议
+          <th>{t("市场 / 信号")}</th>
+          <th
+            title={t(
+              "挑战期内的那份提议;重新提议过的取最新一份。提议不是结果,挑战期内可被质疑",
+            )}
+          >
+            {t("提议")}
           </th>
           <th
             className="is-right"
-            title="上游给的预计结算时间(托管提议到期);上游原话:不是保证的截止时间"
+            title={t(
+              "上游给的预计结算时间(托管提议到期);上游原话:不是保证的截止时间",
+            )}
           >
-            预计结算
+            {t("预计结算")}
           </th>
         </tr>
       </thead>
@@ -114,19 +132,19 @@ function UpcomingTable({ rows, nowSec }: { rows: RadarRow[]; nowSec: number }) {
         {rows.map((r) => (
           <tr key={r.conditionId}>
             <MarketCell r={r} />
-            <VerdictCell r={r} label="提议" />
-            <td className="is-right" data-label="预计结算">
+            <VerdictCell r={r} label={t("提议")} />
+            <td className="is-right" data-label={t("预计结算")}>
               <div>
                 {r.expectedAt != null ? (
                   <>
                     <span style={{ display: "block" }}>
-                      {when(r.expectedAt)}
+                      {when(r.expectedAt, lang)}
                     </span>
                     <span
                       className="muted"
                       style={{ display: "block", fontSize: "var(--t-sm)" }}
                     >
-                      {untilText(r.expectedAt, nowSec)}
+                      {untilText(r.expectedAt, nowSec, t)}
                     </span>
                   </>
                 ) : (
@@ -142,8 +160,10 @@ function UpcomingTable({ rows, nowSec }: { rows: RadarRow[]; nowSec: number }) {
                       marginTop: "var(--s-1)",
                     }}
                   >
-                    {r.extendedReview && <Tag variant="warn">超时复核中</Tag>}
-                    {r.contested && <Tag>重新提议</Tag>}
+                    {r.extendedReview && (
+                      <Tag variant="warn">{t("超时复核中")}</Tag>
+                    )}
+                    {r.contested && <Tag>{t("重新提议")}</Tag>}
                   </span>
                 )}
               </div>
@@ -156,20 +176,25 @@ function UpcomingTable({ rows, nowSec }: { rows: RadarRow[]; nowSec: number }) {
 }
 
 function ContestedTable({ rows }: { rows: RadarRow[] }) {
+  const { t, lang } = useLang();
   return (
     <table className="ds-table">
       <thead>
         <tr>
-          <th>市场 / 信号</th>
-          <th title="被质疑:首个提议被质疑,等有人重新提议;UMA 投票:重新提议又被质疑,交给 UMA 投票裁决">
-            阶段
+          <th>{t("市场 / 信号")}</th>
+          <th
+            title={t(
+              "被质疑:首个提议被质疑,等有人重新提议;UMA 投票:重新提议又被质疑,交给 UMA 投票裁决",
+            )}
+          >
+            {t("阶段")}
           </th>
-          <th title="被质疑或交投票的那份提议">提议</th>
+          <th title={t("被质疑或交投票的那份提议")}>{t("提议")}</th>
           <th
             className="is-right"
-            title="这个阶段开始的时间(上游最近一次结算事件)"
+            title={t("这个阶段开始的时间(上游最近一次结算事件)")}
           >
-            始于
+            {t("始于")}
           </th>
         </tr>
       </thead>
@@ -177,14 +202,16 @@ function ContestedTable({ rows }: { rows: RadarRow[] }) {
         {rows.map((r) => (
           <tr key={r.conditionId}>
             <MarketCell r={r} />
-            <td data-label="阶段">
+            <td data-label={t("阶段")}>
               <Tag variant="warn">
-                {r.phase === "disputed" ? "UMA 投票中" : "被质疑 · 等重新提议"}
+                {r.phase === "disputed"
+                  ? t("UMA 投票中")
+                  : t("被质疑 · 等重新提议")}
               </Tag>
             </td>
-            <VerdictCell r={r} label="提议" />
-            <td className="is-right muted" data-label="始于">
-              {r.updatedAt != null ? when(r.updatedAt) : "—"}
+            <VerdictCell r={r} label={t("提议")} />
+            <td className="is-right muted" data-label={t("始于")}>
+              {r.updatedAt != null ? when(r.updatedAt, lang) : "—"}
             </td>
           </tr>
         ))}
@@ -233,6 +260,7 @@ function EmptyLine({ children }: { children: string }) {
 }
 
 export default function SettlementRadarCard() {
+  const { t, lang } = useLang();
   const [radar, setRadar] = useState<SettlementRadar | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 「重试」= 把这个数加一,重跑下面的查询。
@@ -257,14 +285,14 @@ export default function SettlementRadarCard() {
   const c = radar?.counts;
   const summary: [string, number, string][] = c
     ? [
-        ["挑战期", c.proposed, "已有提议,在挑战期内"],
-        ["被质疑", c.challenged, "首个提议被质疑,等重新提议"],
-        ["UMA 投票", c.disputed, "重新提议又被质疑,交 UMA 投票"],
-        ["待提议", c.pending, "还没人提议结果"],
+        [t("挑战期"), c.proposed, t("已有提议,在挑战期内")],
+        [t("被质疑"), c.challenged, t("首个提议被质疑,等重新提议")],
+        [t("UMA 投票"), c.disputed, t("重新提议又被质疑,交 UMA 投票")],
+        [t("待提议"), c.pending, t("还没人提议结果")],
         [
-          "上游已结算",
+          t("上游已结算"),
           c.resolved,
-          "链上已结算,本站战绩回填会跟上(结算判定仍以 gamma 为准)",
+          t("链上已结算,本站战绩回填会跟上(结算判定仍以 gamma 为准)"),
         ],
       ]
     : [];
@@ -273,16 +301,21 @@ export default function SettlementRadarCard() {
       <div className="card-bar">
         <span
           className="ds-label"
-          title="Polymarket 官方结算接口(UMA 结算进度),每个市场一次查询,全站共用 2 分钟缓存"
+          title={t(
+            "Polymarket 官方结算接口(UMA 结算进度),每个市场一次查询,全站共用 2 分钟缓存",
+          )}
         >
-          结算雷达
+          {t("结算雷达")}
         </span>
         <span className="ds-hint">
           {radar
-            ? `已发布、未结算的信号所在的 ${radar.pendingMarkets} 个市场 · ${when(radar.updatedAt)} 查询`
+            ? t("已发布、未结算的信号所在的 {n} 个市场 · {at} 查询", {
+                n: radar.pendingMarkets,
+                at: when(radar.updatedAt, lang),
+              })
             : error
-              ? "查询失败"
-              : "查询中…"}
+              ? t("查询失败")
+              : t("查询中…")}
         </span>
       </div>
       {/* 查不到只影响这一张卡:一句人话 + 「重试」,原始报错收进「技术细节」
@@ -299,9 +332,9 @@ export default function SettlementRadarCard() {
             gap: "var(--s-1) var(--s-3)",
           }}
         >
-          <span>结算进度这次没查到 —— 上面的战绩不受影响。</span>
+          <span>{t("结算进度这次没查到 —— 上面的战绩不受影响。")}</span>
           <details className="load-error__details" style={{ marginTop: 0 }}>
-            <summary>技术细节</summary>
+            <summary>{t("技术细节")}</summary>
             <code>{error}</code>
           </details>
           <button
@@ -313,13 +346,13 @@ export default function SettlementRadarCard() {
               setAttempt((n) => n + 1);
             }}
           >
-            重试
+            {t("重试")}
           </button>
         </div>
       )}
       {radar && radar.pendingMarkets === 0 && (
         <div className="ds-empty" style={{ border: 0, borderRadius: 0 }}>
-          <div>已发布的信号都已结算,雷达上没有待结算的市场。</div>
+          <div>{t("已发布的信号都已结算,雷达上没有待结算的市场。")}</div>
         </div>
       )}
       {radar && radar.pendingMarkets > 0 && c && (
@@ -347,45 +380,52 @@ export default function SettlementRadarCard() {
             >
               {[
                 radar.checkedMarkets < radar.pendingMarkets
-                  ? `这次只查了 ${radar.checkedMarkets} 个(已过结束时间、或已有结算动静的优先)`
+                  ? t("这次只查了 {n} 个(已过结束时间、或已有结算动静的优先)", {
+                      n: radar.checkedMarkets,
+                    })
                   : null,
                 c.failed > 0
-                  ? `${c.failed} 个市场这次没查到,稍后自动重试`
+                  ? t("{n} 个市场这次没查到,稍后自动重试", { n: c.failed })
                   : null,
-                c.missing > 0 ? `${c.missing} 个市场上游没有结算记录` : null,
-                c.unknown > 0 ? `${c.unknown} 个市场是没见过的结算状态` : null,
+                c.missing > 0
+                  ? t("{n} 个市场上游没有结算记录", { n: c.missing })
+                  : null,
+                c.unknown > 0
+                  ? t("{n} 个市场是没见过的结算状态", { n: c.unknown })
+                  : null,
               ]
                 .filter(Boolean)
-                .join(";")}
-              。
+                .join(lang === "en" ? "; " : ";")}
+              {t("。")}
             </div>
           )}
           <ListBar
-            title="即将结算"
+            title={t("即将结算")}
             n={radar.upcoming.length}
-            hint="已有提议,在挑战期内 · 按预计结算时间排"
+            hint={t("已有提议,在挑战期内 · 按预计结算时间排")}
           />
           {radar.upcoming.length > 0 ? (
             <UpcomingTable rows={radar.upcoming} nowSec={radar.updatedAt} />
           ) : (
-            <EmptyLine>眼下没有在挑战期内的提议。</EmptyLine>
+            <EmptyLine>{t("眼下没有在挑战期内的提议。")}</EmptyLine>
           )}
           <ListBar
-            title="争议中"
+            title={t("争议中")}
             n={radar.contested.length}
-            hint="提议被质疑,或已交 UMA 投票"
+            hint={t("提议被质疑,或已交 UMA 投票")}
             divider={radar.upcoming.length > 0}
           />
           {radar.contested.length > 0 ? (
             <ContestedTable rows={radar.contested} />
           ) : (
-            <EmptyLine>没有被质疑或在投票中的市场。</EmptyLine>
+            <EmptyLine>{t("没有被质疑或在投票中的市场。")}</EmptyLine>
           )}
         </>
       )}
       <div className="note-strip">
-        雷达只读 UMA
-        结算进度,不改战绩:提议在挑战期内可被质疑,战绩只在结算回填后记账;预计结算时间是上游估计,不是保证。
+        {t(
+          "雷达只读 UMA 结算进度,不改战绩:提议在挑战期内可被质疑,战绩只在结算回填后记账;预计结算时间是上游估计,不是保证。",
+        )}
       </div>
     </div>
   );

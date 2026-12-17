@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — English for the record page and the API reference (英文化一, Y29)
+
+`/record` is fully bilingual: strategy cards, the record curve (English tier names, same as pushes), settlement
+radar, the self-check block and the 30-day record line (`formatRecordLine(label, r, "en")`; `recordLineGraded` keeps
+the gate on the Chinese line). `/api-docs` picks the language from the `ww_lang` cookie or Accept-Language: the page
+head, status cards, id table, section headings and contents list are translated, and English readers get a "Start
+here" card with the essentials and an endpoint table read from `OPERATIONS` / `WEBHOOKS` (the same list as
+`openapi.json`, which is unchanged). The body (`docs/api-access.md`) stays Chinese by design; field names, paths and
+JSON are the same in both languages. New dictionary shards `recordPage` and `apiDocs`, plus a test that every
+endpoint summary and every section heading has an English value. The guide's English no longer says these pages are
+Chinese-only. Long unbreakable runs like "$25,000、$50,000、…" no longer push `/api-docs` wider than a 390px screen.
+
 ### 2026-12-17 — Event recaps (事件复盘, Y28)
 
 New `/recap` and `/recap/<event>`: once every market of an event with at least $5M of volume (summed over the
