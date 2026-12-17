@@ -3,6 +3,7 @@
 import type { MoveKind } from "../../lib/holdingsRules";
 import type { MoveView } from "../../lib/positionMoves";
 import { fmtSignedUsdCompact, MarketSlugActions, Tag } from "../ui";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 // 持仓变动的格子(/holdings「变动」页和钱包档案的「持仓时间线」共用,2026-11-06 从
 // MovesSection 拆出来)。只认 MoveView 的字段:钱包那一格各页自己画。
@@ -109,11 +110,7 @@ export function MarketCell({ m, t }: { m: MoveView; t: TFn }) {
     <td className="cell-wrap" style={{ maxWidth: 380 }}>
       <div>
         {m.eventSlug ? (
-          <a
-            href={`https://polymarket.com/event/${m.eventSlug}`}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href={marketUrl(m.eventSlug)} target="_blank" rel="noreferrer">
             {m.title || m.conditionId}
           </a>
         ) : (

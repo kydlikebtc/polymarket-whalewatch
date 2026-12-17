@@ -39,6 +39,7 @@ import {
   STALE_AFTER_HOURS,
   WALLET_FLOOR_USD,
 } from "../../lib/holdingsRules";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 type ConsensusWallet = {
   wallet: string;
@@ -848,7 +849,7 @@ export default function ConsensusPage() {
                           <td className="cell-wrap" style={{ maxWidth: 380 }}>
                             {g.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${g.eventSlug}`}
+                                href={marketUrl(g.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                                 onClick={(e) => e.stopPropagation()}

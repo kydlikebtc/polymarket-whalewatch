@@ -1,4 +1,6 @@
 // /updown 的小格式化工具。负号一律 U+2212(与全站一致,不用 ASCII 连字符)。
+import { marketUrl } from "../../lib/polymarketLinks";
+
 export const MINUS = "−";
 
 export const fmtUsd = (n: number, digits = 2): string =>
@@ -41,5 +43,4 @@ export const toneOf = (
 ): "up" | "down" | "faint" =>
   n == null || Math.abs(n) < 0.005 ? "faint" : n > 0 ? "up" : "down";
 
-export const polymarketHref = (slug: string): string =>
-  `https://polymarket.com/event/${slug}`;
+export const polymarketHref = (slug: string): string => marketUrl(slug);

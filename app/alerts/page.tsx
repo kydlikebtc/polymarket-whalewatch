@@ -34,6 +34,7 @@ import {
   type OutcomeStat,
 } from "../../lib/outcomeStats";
 import { AlertHitRates } from "./AlertHitRates";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 type AlertView = {
   id: number;
@@ -754,7 +755,7 @@ export default function Page() {
                       <td className="cell-wrap" style={{ maxWidth: 360 }}>
                         {a.eventSlug ? (
                           <a
-                            href={`https://polymarket.com/event/${a.eventSlug}`}
+                            href={marketUrl(a.eventSlug)}
                             target="_blank"
                             rel="noreferrer"
                           >

@@ -66,6 +66,7 @@ import {
   strokeOverflowCount,
   STRATEGY_STROKES,
 } from "../../lib/followCardView";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 /* ------------------------------------------------------------- API types */
 // 客户端本地类型:镜像 lib/follow 的视图结构,但独立声明,避免把 server 侧
@@ -3672,7 +3673,7 @@ function MarketCell({ p }: { p: FollowPositionRow }) {
     <>
       {p.event_slug ? (
         <a
-          href={`https://polymarket.com/event/${p.event_slug}`}
+          href={marketUrl(p.event_slug)}
           target="_blank"
           rel="noreferrer"
         >

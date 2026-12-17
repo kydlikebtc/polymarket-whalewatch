@@ -9,7 +9,7 @@ import { getEngineStart, getHeartbeats } from "./heartbeat";
 import { fetchCurrentHoldings, type HoldingsSummary } from "./holdings";
 import { effectiveTierFor, entitlementFor } from "./planEntitlements";
 import { ROW_MAX_AGE_SEC } from "./smartPositions";
-import { cents, esc, short, urlSeg, usdCompact } from "./tgFormat";
+import { cents, esc, escAttr, short, urlSeg, usdCompact } from "./tgFormat";
 import { getUser } from "./users";
 import {
   getWalletPnlView,
@@ -21,6 +21,7 @@ import {
   WALLET_PROFILE_LIMITS,
   type WalletStats,
 } from "./walletStats";
+import { profileUrl } from "./polymarketLinks";
 
 // Telegram 钱包卡(第二轮 N4,2026-11-04)。私聊 bot 发一个钱包地址(或它的 Polymarket
 // 主页链接),回一张卡:本站的评分档、已结算战绩、盈亏拆解、当前大仓。
@@ -530,7 +531,7 @@ export function formatWalletCardTg(
   const tail: string[] = [];
   const links: string[] = [];
   if (base) links.push(`<a href="${base}/wallet/${urlSeg(c.address)}">完整档案</a>`);
-  links.push(`<a href="https://polymarket.com/profile/${urlSeg(c.address)}">Polymarket</a>`);
+  links.push(`<a href="${escAttr(profileUrl(c.address))}">Polymarket</a>`);
   tail.push(`🔗 ${links.join(" · ")}`);
   if (c.localOnly === "budget") {
     tail.push("⏳ 查询预算用完：这次只读了本地缓存，一分钟后再发一次地址可以取实时数据");

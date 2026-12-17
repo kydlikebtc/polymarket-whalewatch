@@ -165,6 +165,7 @@ import { maybeRunSignalHealth } from "../lib/signalHealth";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { maybeFlushPositionMeta } from "../lib/positionMeta";
 import { maybeChainFillCheck } from "../lib/chainFills";
+import { refreshReferralParams } from "../lib/referral";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -306,6 +307,8 @@ export function startAlertEngine(): void {
   const cfg = parseConfig(process.env);
   const dbPath = process.env.DASH_DB || "data.sqlite";
   const db: DB = openDb(dbPath);
+  // 推荐参数（Y26）：启动先读一次，之后每轮开头按 60 秒节流重读，推送里的 Polymarket 链接跟着带上。
+  refreshReferralParams(db, { force: true });
   // Membership and new delivery channels have their own loops. Slow provider
   // requests must never hold the collection, Telegram or webhook polling cycle.
   async function membershipLoop() {
@@ -526,6 +529,7 @@ export function startAlertEngine(): void {
 
   async function loop() {
     try {
+      refreshReferralParams(db);
       // Daily (UTC) smart-wallet seeding from the official leaderboards —
       // global boards plus the six category boards (channel ③: specialists
       // the global top-100 structurally misses). Fire and forget: seeding can

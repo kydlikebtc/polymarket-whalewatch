@@ -43,6 +43,7 @@ import type { WalletCombos } from "../../../lib/walletCombos";
 import type { WalletTag } from "../../../lib/walletTags";
 import type { WalletTimeline } from "../../../lib/walletTimeline";
 import type { WalletOrders } from "../../../lib/orders/walletOrders";
+import { marketUrl, profileUrl } from "../../../lib/polymarketLinks";
 
 type PriceBand = { from: number; to: number; buyUsd: number; buyCount: number };
 type MarketFocus = {
@@ -789,7 +790,7 @@ export default function WalletPage() {
             </a>
             <a
               className="ds-btn"
-              href={`https://polymarket.com/profile/${address}`}
+              href={profileUrl(address)}
               target="_blank"
               rel="noreferrer"
             >
@@ -957,7 +958,7 @@ export default function WalletPage() {
                         <td className="cell-wrap" style={{ maxWidth: 360 }}>
                           {h.eventSlug ? (
                             <a
-                              href={`https://polymarket.com/event/${h.eventSlug}`}
+                              href={marketUrl(h.eventSlug)}
                               target="_blank"
                               rel="noreferrer"
                             >
@@ -1026,7 +1027,7 @@ export default function WalletPage() {
                     <div style={{ marginTop: "var(--s-2)" }}>
                       <a
                         className="ds-btn ds-btn--sm"
-                        href={`https://polymarket.com/profile/${address}`}
+                        href={profileUrl(address)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -1162,7 +1163,7 @@ export default function WalletPage() {
                           <td className="cell-wrap" style={{ maxWidth: 360 }}>
                             {m.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${m.eventSlug}`}
+                                href={marketUrl(m.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                               >
@@ -1259,7 +1260,7 @@ export default function WalletPage() {
                           <td className="cell-wrap" style={{ maxWidth: 340 }}>
                             {h.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${h.eventSlug}`}
+                                href={marketUrl(h.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                               >
@@ -1452,7 +1453,7 @@ export default function WalletPage() {
                         <td className="cell-wrap" style={{ maxWidth: 360 }}>
                           {r.eventSlug ? (
                             <a
-                              href={`https://polymarket.com/event/${r.eventSlug}`}
+                              href={marketUrl(r.eventSlug)}
                               target="_blank"
                               rel="noreferrer"
                             >

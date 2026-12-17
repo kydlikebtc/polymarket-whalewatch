@@ -59,6 +59,7 @@ import PositionsSection from "./PositionsSection";
 import { marketLabel } from "./positionsView";
 import { SettlementMark, SettlementNote } from "./SettlementMark";
 import { majorSideIndex } from "../../lib/settlementAlign";
+import { marketUrl } from "../../lib/polymarketLinks";
 
 // 聪明钱持仓榜(2026-11-03)。共识页从窗口内的成交出发(谁刚买),这里从当前持仓
 // 出发(谁押着不放):引擎每小时把白名单钱包的未平仓位拍一次快照(lib/smartPositions),
@@ -817,7 +818,7 @@ export default function HoldingsPage() {
                           <div>
                             {m.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${m.eventSlug}`}
+                                href={marketUrl(m.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                                 title={label.full ?? undefined}

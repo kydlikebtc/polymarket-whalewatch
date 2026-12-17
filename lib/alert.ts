@@ -7,11 +7,13 @@ import {
   cents,
   durText,
   esc,
+  escAttr,
   short,
   urlSeg,
   usd,
   usdCompact,
 } from "./tgFormat";
+import { marketUrl, profileUrl } from "./polymarketLinks";
 
 // FIXED notional tier for the leading emoji: the first character of the
 // message must encode trade SIZE, not configuration. (The old `tier` param
@@ -415,7 +417,7 @@ export function formatLargeTradeAlert(
 export function linksLine(t: Trade, publicUrl?: string, withTx = true): string {
   const walletHref = publicUrl
     ? `${publicUrl}/wallet/${urlSeg(t.proxyWallet.toLowerCase())}`
-    : `https://polymarket.com/profile/${urlSeg(t.proxyWallet)}`;
+    : escAttr(profileUrl(t.proxyWallet));
   const links: string[] = [];
   if (publicUrl) {
     links.push(
@@ -423,9 +425,7 @@ export function linksLine(t: Trade, publicUrl?: string, withTx = true): string {
     );
   }
   links.push(`<a href="${walletHref}">${short(t.proxyWallet)}</a>`);
-  links.push(
-    `<a href="https://polymarket.com/event/${urlSeg(t.eventSlug)}">市场</a>`,
-  );
+  links.push(`<a href="${escAttr(marketUrl(t.eventSlug))}">市场</a>`);
   if (withTx) {
     links.push(
       `<a href="https://polygonscan.com/tx/${urlSeg(t.transactionHash)}">tx</a>`,

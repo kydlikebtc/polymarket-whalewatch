@@ -3,7 +3,7 @@ import { issueLoginCode } from "./linkCodes";
 import { issueTelegramConnectionCode } from "./telegramConnections";
 import type { TgUrlButton } from "./telegram";
 import { foldAlertEscalations } from "./outcomeStats";
-import { cents, esc, usd, urlSeg } from "./tgFormat";
+import { cents, esc, escAttr, usd, urlSeg } from "./tgFormat";
 import type { MarketCard } from "./marketCard";
 import type { ResolveResult } from "./marketCard";
 import { buildBotHoldings, formatBotHoldingsTg } from "./botHoldings";
@@ -15,6 +15,7 @@ import {
   telegramSubject,
   type WalletCard,
 } from "./botWallet";
+import { marketUrl } from "./polymarketLinks";
 
 // Telegram bot 🎯 market-card queries: DM the bot a Polymarket link / market
 // slug / conditionId and get the signal card back as a message. The card
@@ -329,7 +330,7 @@ export function formatMarketCardTg(
   }
   if (card.identity) {
     links.push(
-      `<a href="https://polymarket.com/event/${urlSeg(card.identity.eventSlug)}">Polymarket</a>`,
+      `<a href="${escAttr(marketUrl(card.identity.eventSlug))}">Polymarket</a>`,
     );
   }
   const tail: string[] = [];

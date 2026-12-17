@@ -14,6 +14,9 @@ import { SESSION_COOKIE, verifySession } from "../lib/sessions";
 import { isPublicDeployment } from "../lib/apiGuard";
 import { effectiveTierFor } from "../lib/planEntitlements";
 import { csvExportAllowed } from "../lib/tableCsv";
+import { refreshReferralParams } from "../lib/referral";
+import { NO_REFERRAL, type ReferralParams } from "../lib/polymarketLinks";
+import { ReferralInit } from "./ReferralInit";
 
 const BASE = siteBase();
 
@@ -97,8 +100,11 @@ export default async function RootLayout({
   let signedInAs: string | null = null;
   // 总表能不能导出 CSV(G31):按这个访客此刻的有效档位(到期感知),本地开发一律能。
   let csvExport = !isPublicDeployment();
+  // 去 Polymarket 的链接带的推荐参数（Y26）：60 秒节流从 config 读，交给 <ReferralInit> 带到浏览器。
+  let referral: ReferralParams = NO_REFERRAL;
   try {
     const db = openDb(process.env.DASH_DB || "data.sqlite");
+    referral = refreshReferralParams(db);
     const nowSec = Math.floor(Date.now() / 1000);
     const u = verifySession(db, jar.get(SESSION_COOKIE)?.value ?? "", nowSec);
     signedInAs = u
@@ -138,6 +144,7 @@ export default async function RootLayout({
         <script type="application/ld+json">{JSON_LD}</script>
       </head>
       <body>
+        <ReferralInit params={referral} />
         <SessionProvider identity={signedInAs} csvExport={csvExport}>
           <LangProvider initial={lang}>
             <ThemeProvider initial={theme}>

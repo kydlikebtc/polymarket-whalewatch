@@ -12,6 +12,7 @@ import type { WalletComboRow, WalletCombos } from "../../../lib/walletCombos";
 import { timeLabel, usdShort } from "../../market/[conditionId]/replayLanes";
 import { useLang } from "../../i18n";
 import { Tag } from "../../ui";
+import { marketUrl } from "../../../lib/polymarketLinks";
 
 type T = ReturnType<typeof useLang>["t"];
 
@@ -170,7 +171,7 @@ export default function WalletCombosBlock({
                           <div key={i} style={{ fontSize: "var(--t-sm)" }}>
                             {l.eventSlug ? (
                               <a
-                                href={`https://polymarket.com/event/${l.eventSlug}`}
+                                href={marketUrl(l.eventSlug)}
                                 target="_blank"
                                 rel="noreferrer"
                               >
