@@ -303,4 +303,32 @@ export const DICT_ALERTS: Record<string, string> = {
     "This wallet still holds {where} (cost {usd}); this buy may be a hedge.",
   "这个钱包 {when}买过{where} {usd}，这笔可能是在对冲。":
     "This wallet bought {where} for {usd} {when}; this buy may be a hedge.",
+  // 「跟单参考」标签(Y21,T9,app/VerdictTag.tsx)。
+  "跟单参考：{v}": "Follow check: {v}",
+  可跟: "Followable",
+  贵了: "Pricey",
+  别追: "Don't chase",
+  不评: "No call",
+  读不到盘口: "Order book not read",
+  追价门槛还没定: "Chase thresholds not set yet",
+  同类提醒样本不足: "Too few similar alerts",
+  追价超过上限: "Chase above the upper limit",
+  "现价 ≥ 97¢": "Price ≥ 97¢",
+  钱包跑得快: "Wallet's moves run away",
+  钱包跟了不赚钱: "Following this wallet lost money",
+  结算风险高: "High settlement risk",
+  追价超过下限: "Chase above the lower limit",
+  钱包跟得上: "Wallet is followable",
+  "同类提醒 5 分钟后跟仍为正":
+    "Similar alerts still paid when followed 5 min later",
+  "钱包样本不足，同类提醒跟了不为正":
+    "Wallet sample too small and similar alerts did not pay when followed",
+  "提醒入库后读到的卖一价 {ask}，鲸鱼均价 {vwap}":
+    "Best ask read after the alert {ask}, whale average {vwap}",
+  "贵 {c}¢": "{c}¢ dearer",
+  "便宜 {c}¢": "{c}¢ cheaper",
+  持平: "Even",
+  "理由：{why}": "Why: {why}",
+  "只是读数，不是买入建议；结算后按这个卖一价记对错。":
+    "A reading, not a buy recommendation; graded at settlement at this ask.",
 };

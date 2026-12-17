@@ -5,6 +5,10 @@ import { getSmartPoolStatus } from "../../../lib/smartWallets";
 import { getTelegramHealth } from "../../../lib/telegramHealth";
 import { createBoundedCache } from "../../../lib/boundedCache";
 import { detectHedgeLeg, type HedgeLeg } from "../../../lib/hedgeLegs";
+import {
+  readAlertVerdicts,
+  type AlertVerdict,
+} from "../../../lib/followVerdict";
 
 // Node runtime is required: better-sqlite3 is a native module and cannot run on
 // the Edge runtime. force-dynamic disables caching so each poll reads fresh rows.
@@ -66,10 +70,16 @@ type AlertView = {
   // 「可能是对冲腿」(下一轮脑暴 W20,lib/hedgeLegs.ts):这个钱包之前已经押了这笔的反向腿
   // (同一市场的另一边,或同一互斥事件里别的选项的 Yes)。只对大额、聪明钱的买入问,别的是 null。
   hedge: HedgeLeg | null;
+  // 跟单结论(Y21,T9,lib/followVerdict.ts):引擎在提醒入库后读一次卖一价下的结论,可跟 / 贵了 /
+  // 别追 / 不评。只有大额、聪明钱的买入才可能有;没有这一行(卖出、对冲腿、上线之前的、读晚了的)是 null。
+  verdict: AlertVerdict | null;
 };
 
 // 投影那一步还不带相位:相位要整批查一次本地缓存,投影完再补。
-type AlertBase = Omit<AlertView, "gamePhase" | "gameStartTs" | "hedge">;
+type AlertBase = Omit<
+  AlertView,
+  "gamePhase" | "gameStartTs" | "hedge" | "verdict"
+>;
 
 // 对冲腿按提醒 id 记 10 分钟:页面 5 秒一轮,一百行每轮重算不值;新进来的行只算一次。
 // 判定只看这笔之前的提醒和持仓快照,10 分钟里变的只有快照,够用。
@@ -208,11 +218,25 @@ export async function GET() {
         hedgeCache.set(key, { leg });
         return leg;
       });
+      let verdicts = new Map<number, AlertVerdict>();
+      try {
+        verdicts = readAlertVerdicts(
+          db,
+          views.map((v) => v.id),
+        );
+      } catch (e) {
+        // 老库没有 follow_verdicts 表时只是不带结论。
+        console.warn(
+          "[/api/alerts] verdict lookup failed:",
+          e instanceof Error ? e.message : e,
+        );
+      }
       const alerts: AlertView[] = views.map((v, i) => ({
         ...v,
         gamePhase: phases[i]?.phase ?? null,
         gameStartTs: phases[i]?.startTs ?? null,
         hedge: hedges[i],
+        verdict: verdicts.get(v.id) ?? null,
       }));
 
       // smartOnly feedback for the ConditionsPanel: whitelist size + 24h 🏆

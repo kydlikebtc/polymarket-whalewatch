@@ -19,7 +19,9 @@ import { iconTip, termDetail, firstSentence } from "../glossary";
 import { useLang } from "../i18n";
 import { GamePhaseTag } from "../GamePhaseTag";
 import { HedgeTag } from "../HedgeTag";
+import { VerdictTag } from "../VerdictTag";
 import type { HedgeLeg } from "../../lib/hedgeLegs";
+import type { AlertVerdict } from "../../lib/followVerdict";
 import { playBubble } from "../sound";
 import { useSoundToggle } from "../useSound";
 import {
@@ -65,6 +67,8 @@ type AlertView = {
   gameStartTs?: number | null;
   // 「可能是对冲腿」(W20):可选,老版本接口不带。
   hedge?: HedgeLeg | null;
+  // 跟单结论(Y21,T9):可选,老版本接口不带。
+  verdict?: AlertVerdict | null;
 };
 
 // Push-channel health from /api/alerts (engine-written counters in the config
@@ -788,6 +792,7 @@ export default function Page() {
                             ts={a.createdAt}
                           />
                           <HedgeTag leg={a.hedge} ts={a.createdAt} />
+                          <VerdictTag v={a.verdict} />
                         </div>
                       </td>
                       <td data-label={t("结果")}>
