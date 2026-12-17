@@ -140,6 +140,7 @@ const ARRAY_KEYS = [
   "positions",
   "tickers",
   "instruments",
+  "statistics",
   "leaderboard",
 ] as const;
 
@@ -285,6 +286,108 @@ export function parseStats(body: unknown): PerpsStats {
   };
 }
 
+/**
+ * 品种信息（`info/instruments`，Y6 / T27）。按 docs.polymarket.com 的接口文档写，开发容器和运行机都没实测过
+ * （阶段 4 细化文档）：字段读法和别的解析一样宽松，读不到是 null。
+ */
+export interface PerpsInstrumentInfo {
+  instrumentId: number;
+  symbol: string;
+  /** 上游的品类：equity / commodity / index / crypto（开放集）。 */
+  category: string | null;
+  displaySymbol: string | null;
+  baseAsset: string | null;
+  maxLeverage: number | null;
+  /** 分档最高杠杆：名义价值不低于 lowerBound 的仓位最多 maxLeverage 倍。 */
+  riskTiers: { lowerBound: number; maxLeverage: number }[];
+  /** 资金费率结算间隔（秒），由 "1h" 这样的写法换算；读不到是 null。 */
+  fundingIntervalSec: number | null;
+  isolatedOnly: boolean | null;
+  closeOnly: boolean | null;
+  /** 有结算记录 = 已下架。 */
+  settled: boolean;
+}
+
+/** "1h" / "8h" / "30m" / 3600 → 秒。 */
+export function intervalSec(v: unknown): number | null {
+  const n = num(v);
+  if (n != null) return n > 0 ? n : null;
+  if (typeof v !== "string") return null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([smhd])\s*$/i.exec(v);
+  if (!m) return null;
+  const k = { s: 1, m: 60, h: 3600, d: 86_400 }[
+    m[2].toLowerCase() as "s" | "m" | "h" | "d"
+  ];
+  const sec = Number(m[1]) * k;
+  return sec > 0 ? sec : null;
+}
+
+const boolOf = (v: unknown): boolean | null =>
+  typeof v === "boolean"
+    ? v
+    : v === 1 || v === "true"
+      ? true
+      : v === 0 || v === "false"
+        ? false
+        : null;
+const strOf = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+
+export function parseInstrumentInfo(r: PerpsRow): PerpsInstrumentInfo | null {
+  const id = num(r.instrument_id ?? r.instrumentId ?? r.id);
+  const symbol = strOf(r.symbol ?? r.name);
+  if (id == null || !Number.isInteger(id) || symbol == null) return null;
+  const tiersRaw = r.risk_tiers ?? r.riskTiers;
+  const riskTiers: { lowerBound: number; maxLeverage: number }[] = [];
+  if (Array.isArray(tiersRaw)) {
+    for (const t of tiersRaw) {
+      if (!t || typeof t !== "object") continue;
+      const o = t as PerpsRow;
+      const lb = num(o.lower_bound ?? o.lowerBound);
+      const ml = num(o.max_leverage ?? o.maxLeverage);
+      if (lb != null && ml != null && ml > 0) {
+        riskTiers.push({ lowerBound: lb, maxLeverage: ml });
+      }
+    }
+    riskTiers.sort((a, b) => a.lowerBound - b.lowerBound);
+  }
+  const ml = num(r.max_leverage ?? r.maxLeverage);
+  const settlement = r.settlement;
+  return {
+    instrumentId: id,
+    symbol,
+    category: strOf(r.category)?.toLowerCase() ?? null,
+    displaySymbol: strOf(r.display_symbol ?? r.displaySymbol),
+    baseAsset: strOf(r.base_asset ?? r.baseAsset),
+    maxLeverage: ml != null && ml > 0 ? ml : null,
+    riskTiers,
+    fundingIntervalSec: intervalSec(r.funding_interval ?? r.fundingInterval),
+    isolatedOnly: boolOf(r.isolated_only ?? r.isolatedOnly),
+    closeOnly: boolOf(r.close_only ?? r.closeOnly),
+    settled: settlement != null && typeof settlement === "object",
+  };
+}
+
+/** 单品种 24 小时统计（`info/statistics`，按文档写，未实测）。 */
+export interface PerpsInstrumentStat {
+  instrumentId: number;
+  /** 24 小时成交额（报价币，即美元）。 */
+  volume24h: number | null;
+  /** 24 小时窗口最早一根 K 线的开盘价；上游没有 K 线时给 "0"，这里当 null。 */
+  open24h: number | null;
+}
+
+export function parseInstrumentStat(r: PerpsRow): PerpsInstrumentStat | null {
+  const id = num(r.instrument_id ?? r.instrumentId ?? r.id);
+  if (id == null || !Number.isInteger(id)) return null;
+  const open = num(r.open_price ?? r.openPrice);
+  return {
+    instrumentId: id,
+    volume24h: num(r.volume ?? r.volume_24h ?? r.volume24h),
+    open24h: open != null && open > 0 ? open : null,
+  };
+}
+
 export interface PerpsLeaderRow {
   rank: number | null;
   account: string;
@@ -339,6 +442,24 @@ export async function fetchPerpsTickers(
   return parseList(
     await getPerpsJson(perpsApiUrl("tickers"), deps.fetcher),
     parseTicker,
+  );
+}
+
+export async function fetchPerpsInstruments(
+  deps: PerpsDeps = {},
+): Promise<PerpsList<PerpsInstrumentInfo>> {
+  return parseList(
+    await getPerpsJson(perpsApiUrl("instruments"), deps.fetcher),
+    parseInstrumentInfo,
+  );
+}
+
+export async function fetchPerpsStatistics(
+  deps: PerpsDeps = {},
+): Promise<PerpsList<PerpsInstrumentStat>> {
+  return parseList(
+    await getPerpsJson(perpsApiUrl("statistics"), deps.fetcher),
+    parseInstrumentStat,
   );
 }
 

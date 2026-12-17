@@ -196,6 +196,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
         href: "/pulse",
       },
       {
+        want: "Polymarket 的永续合约现在什么价？资金费率多少，大户偏多还是偏空？",
+        label: "永续总表",
+        href: "/perps",
+      },
+      {
         want: "同一件事在 Kalshi 上是什么价？两边差多少？",
         label: "跨平台价差",
         href: "/compare",
@@ -802,6 +807,30 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "结算清零", href: "/wipeouts" },
     ],
     guideId: "indices",
+  },
+  {
+    id: "perps",
+    group: "money",
+    title: "永续总表",
+    href: "/perps",
+    lead: "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点进去看单个品种的曲线和大户仓位。",
+    what: [
+      "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行。",
+      "品种页：标记价、未平仓、资金费率三格历史曲线，和最近一轮名义价值最大的 20 个大户仓位。",
+    ],
+    steps: [
+      "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。",
+      "点品种名进品种页，在曲线上面选近 7 天、近 30 天或全部，鼠标放在图上逐小时看。",
+    ],
+    tips: [
+      "资金费率正的是多头付给空头；年化是每期费率乘一年的期数，不算复利，带 * 的是按每小时一期算的。",
+      "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。永续数据只在页面上，不进数据接口和 CSV。",
+    ],
+    links: [
+      { label: "未平仓量", href: "/oi" },
+      { label: "资金流向", href: "/flow" },
+    ],
+    guideId: "perps",
   },
   {
     id: "scan",

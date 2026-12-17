@@ -1309,6 +1309,23 @@ export const DICT_DOCS: Record<string, string> = {
     "Each day is frozen once at a fixed time the next day and never changed; a day with no value is missing, not zero.",
   "结算清零额只数得到前 100 名持有人，是下限。数据按 CC BY 4.0 公开，引用请署名并附链接。":
     "Settlement wipe-out cost counts only the top 100 holders, so it is a lower bound. The data is public under CC BY 4.0: credit it with a link when you cite it.",
+  // -------- 永续总表(/perps,2026-12-17,Y6)。页面上的字在 perps 分片。
+  "Polymarket 永续合约的全部品种：价格、涨跌、未平仓、资金费率和大户多空，点进去看单个品种的曲线和大户仓位。":
+    "Every Polymarket perpetual: price, change, open interest, funding and whales long vs short; click through for an instrument's history and largest positions.",
+  "总表：顶上四个数（24 小时成交、未平仓合计、一天手续费、本周盈亏榜账户数），下面一个品种一行。":
+    "The table: four numbers on top (24h volume, total open interest, one day's fees, accounts on the weekly P/L board), then one instrument per row.",
+  "品种页：标记价、未平仓、资金费率三格历史曲线，和最近一轮名义价值最大的 20 个大户仓位。":
+    "Instrument page: mark price, open interest and funding history in three panes, and the 20 largest positions by notional in the latest round.",
+  "用表上面的品类页签只看加密、美股、Pre-IPO、商品或指数；点表头换排序。":
+    "Use the category tabs above the table to see only crypto, US equities, Pre-IPO, commodities or index; click a header to change the sort.",
+  "点品种名进品种页，在曲线上面选近 7 天、近 30 天或全部，鼠标放在图上逐小时看。":
+    "Click an instrument for its page, pick 7 days, 30 days or all above the chart, and hover to read each hour.",
+  "资金费率正的是多头付给空头；年化是每期费率乘一年的期数，不算复利，带 * 的是按每小时一期算的。":
+    "A positive funding rate means longs pay shorts; annualized is the rate per period times periods per year, not compounded, and * means hourly was assumed.",
+  "「—」是没有读数，不是 0：本站开始记录不满 24 小时的品种没有 24 小时涨跌。永续数据只在页面上，不进数据接口和 CSV。":
+    "“—” means no reading, not 0: an instrument recorded for less than 24 hours has no 24h change. Perpetuals data stays on the page, not in the data API or CSV.",
+  "Polymarket 的永续合约现在什么价？资金费率多少，大户偏多还是偏空？":
+    "What are Polymarket's perpetuals trading at? What is funding, and are the whales long or short?",
   // -------- 事件复盘(/recap,2026-12-17,Y28)。页面上的字在 recap 分片。
   "大事件结算以后定稿的一页：谁赚了、谁亏了、聪明钱站对了没有、本站当时报过什么。":
     "A page frozen after each big event settles: who won, who lost, whether smart money was right, and what this site flagged at the time.",

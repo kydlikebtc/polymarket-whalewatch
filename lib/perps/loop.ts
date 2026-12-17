@@ -2,7 +2,10 @@ import type { DB } from "../db";
 import {
   defaultPerpsFetcher,
   fetchPerpsExchangeStats,
+  fetchPerpsInstruments,
+  fetchPerpsLeaderboard,
   fetchPerpsPositionsAll,
+  fetchPerpsStatistics,
   fetchPerpsTickers,
   PERPS_GAP_MS,
   PerpsRateLimited,
@@ -12,9 +15,12 @@ import {
   hourOf,
   prunePerps,
   rollupHour,
+  writeInstrumentInfo,
+  writeInstrumentStats,
   writePositionsRound,
   writeStatsDay,
   writeTickers,
+  writeWeekBoardAccounts,
 } from "./store";
 
 // 永续采集循环（Y5，T7，2026-12-17）。两条节奏共用一个请求闸门（两次请求之间至少 PERPS_GAP_MS）：
@@ -25,6 +31,9 @@ import {
 // 碰到 429：这一步停下，之后的请求都等退避期过去，退避从 60 秒起每次加倍，最多 30 分钟；之后一次成功就
 // 回到正常。开关是 config 的 perps_collect（缺省开，写 "0" 关）；它只采集，不产生任何对外内容。
 // 状态记在 config 的 perps_run（管理页「行情快照」卡读它）。
+// T27（Y6）多读三样，都按官方接口文档写、未实测（阶段 4 细化文档）：每天一次品种信息（instruments）和周盈亏榜
+// 第一页（只要 total）；每轮仓位之前一次 24 小时统计（statistics，一个请求拿全部品种）。读失败只记在状态里，
+// 不挡后面的仓位扫描。
 
 export const PERPS_COLLECT_KEY = "perps_collect";
 export const PERPS_RUN_KEY = "perps_run";
@@ -48,6 +57,12 @@ export interface PerpsRun {
   positionsRequests: number;
   rolledHour: number | null;
   statsDay: string | null;
+  /** 品种信息读到的那天（UTC）。 */
+  infoDay: string | null;
+  /** 周盈亏榜总人数读到的那天（UTC）。 */
+  boardDay: string | null;
+  /** 24 小时统计最近一次读成功的时刻。 */
+  statsOkAt: number | null;
   rateLimitedAt: number | null;
   backoffSec: number;
   nextAllowedAt: number;
@@ -68,6 +83,9 @@ export const EMPTY_PERPS_RUN: PerpsRun = {
   positionsRequests: 0,
   rolledHour: null,
   statsDay: null,
+  infoDay: null,
+  boardDay: null,
+  statsOkAt: null,
   rateLimitedAt: null,
   backoffSec: 0,
   nextAllowedAt: 0,
@@ -236,6 +254,30 @@ export class PerpsCollector {
         this.fail(run, e, now);
       }
     }
+    // 品种信息和周盈亏榜的人数：每天各读一次（今天 UTC），读到就不再读。
+    const today = utcDay(now);
+    if (run.infoDay !== today && run.nextAllowedAt <= now) {
+      try {
+        const info = await fetchPerpsInstruments({ fetcher: this.fetcher });
+        if (info.rows.length > 0) {
+          writeInstrumentInfo(db, info.rows, now);
+          run.infoDay = today;
+        }
+      } catch (e) {
+        this.fail(run, e, now);
+      }
+    }
+    if (run.boardDay !== today && run.nextAllowedAt <= now) {
+      try {
+        const b = await fetchPerpsLeaderboard("week", "pnl", {
+          fetcher: this.fetcher,
+        });
+        writeWeekBoardAccounts(db, today, b.total, now);
+        run.boardDay = today;
+      } catch (e) {
+        this.fail(run, e, now);
+      }
+    }
     const h = hourOf(now);
     if (h !== this.lastPruneHour) {
       this.lastPruneHour = h;
@@ -271,7 +313,25 @@ export class PerpsCollector {
     let failed = 0;
     let stop: unknown = null;
     try {
-      for (const { instrument_id } of ids) {
+      // 24 小时统计：一个请求拿全部品种。失败不挡仓位扫描；429 照常进退避。
+      try {
+        const st = await fetchPerpsStatistics({ fetcher: counted });
+        if (st.rows.length > 0) {
+          writeInstrumentStats(db, st.rows, round);
+          const r0 = this.run();
+          r0.statsOkAt = round;
+          writeRun(db, r0);
+        }
+      } catch (e) {
+        if (e instanceof PerpsRateLimited) stop = e;
+        else {
+          const r0 = this.run();
+          r0.lastError = msg(e);
+          r0.lastErrorAt = round;
+          writeRun(db, r0);
+        }
+      }
+      for (const { instrument_id } of stop ? [] : ids) {
         try {
           const r = await fetchPerpsPositionsAll(instrument_id, {
             fetcher: counted,
