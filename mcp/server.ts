@@ -19,13 +19,14 @@ import {
   authHeaders,
   buildUrl,
   httpGetText,
+  httpPostJson,
   NEED_KEY_HINT,
   readEnv,
 } from "./lib.js";
 
 const env = readEnv(process.env);
 
-const server = new McpServer({ name: "whalewatch", version: "0.3.12" });
+const server = new McpServer({ name: "whalewatch", version: "0.4.0" });
 
 // 路径段参数先在这里挡一道格式:服务端也会回 400,但 agent 拿到 zod 的说明
 // 比拿到一个 HTTP 400 更容易自己改对。
@@ -51,16 +52,20 @@ const textResult = (text: string, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 });
 
+// body 给了就 POST 这个 JSON 体(只有批量钱包情报),否则 GET。
 async function callApi(
   path: string,
   params?: Record<string, string | number | undefined>,
   needsKey = false,
+  body?: unknown,
 ) {
   if (needsKey && !env.apiKey) return textResult(NEED_KEY_HINT, true);
-  const r = await httpGetText(
-    buildUrl(env.baseUrl, path, params),
-    authHeaders(needsKey ? env.apiKey : null),
-  );
+  const url = buildUrl(env.baseUrl, path, params);
+  const headers = authHeaders(needsKey ? env.apiKey : null);
+  const r =
+    body === undefined
+      ? await httpGetText(url, headers)
+      : await httpPostJson(url, headers, body);
   // 非 2xx 也原样透传响应体 —— 上游的错误信息(429 背压/401 指引)本身就是答案。
   return textResult(r.ok ? r.body : `HTTP ${r.status}\n${r.body}`, !r.ok);
 }
@@ -477,6 +482,24 @@ server.registerTool(
     inputSchema: { address: ADDRESS },
   },
   ({ address }) => callApi(`/api/wallet-card/${address}/pnl`, undefined, true),
+);
+
+server.registerTool(
+  "get_wallets_intel",
+  {
+    title: "Batch wallet intel",
+    description:
+      "What this site knows about up to 100 wallets in one call (POST /api/wallets/intel): for each address either {address, known:false} or its stats (pnl = trade PnL, economicPnl all-in, pnl7d, pnl30d, win rate, ROI, settled markets), smart-money pool membership with a score band (high / mid / low; the raw score is never returned), labels (smart_money, whitelist, official_board, big_winner, winner_lead, fresh_wallet, market_maker; an open set), the follow verdict, and same-entity wallets when that view is public. Read from this site's own tables only; nothing is fetched live. Duplicate addresses are merged. Needs a key with the `wallet` scope whose API plan includes wallet intel (Pro or above by default); each address counts as one call against the plan's per-minute limit, so 429 is retryable after retryAfterSec.",
+    inputSchema: {
+      addresses: z
+        .array(ADDRESS)
+        .min(1)
+        .max(100)
+        .describe("1 to 100 wallet (proxy) addresses"),
+    },
+  },
+  ({ addresses }) =>
+    callApi("/api/wallets/intel", undefined, true, { addresses }),
 );
 
 const transport = new StdioServerTransport();

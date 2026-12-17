@@ -1567,7 +1567,8 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
   的成绩、聪明钱池、标签、跟单结论、首次出现时间；本站没见过的地址回 `known: false`，不调上游。要 `wallet`
   范围、`realtime` 专属；有套餐的 key 要 Pro 及以上，没有套餐的 key 按主人的会员档折算（开发者档可用、付费档
   不可用）。计量和限速都按地址数扣。错误正文 `ApiError` 补写了套餐的门（§26）带的 `plan` / `requiredPlan` /
-  `limitPerMin` / `retryAfterSec` 四个可选字段（T22 起就会出现，之前没写进机读描述）。additive，既有端点零变更。
+  `limitPerMin` / `retryAfterSec` 四个可选字段（T22 起就会出现，之前没写进机读描述）。MCP server 加一个只读工具
+  `get_wallets_intel`（0.4.0，第一个发 POST 的工具）。additive，既有端点零变更。
 
 - **2026-12-17** 新增 **API 套餐**（§26）：Free / Hobby / Pro / Business / Enterprise，每把 key 可以属于一个
   套餐（管理页指定，或主人买的 API 套餐）。有套餐的 key：所有带 key 的接口共用一个每分钟的总桶，超了回 `429`

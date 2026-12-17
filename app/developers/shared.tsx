@@ -29,6 +29,7 @@ const TABS = [
   ["/developers/pricing", "价格与套餐"],
   ["/developers/changelog", "更新日志"],
   ["/developers/terms", "条款"],
+  ["/developers/migrate", "从 Nansen 迁移"],
   ["/api-docs", "完整文档"],
 ] as const;
 

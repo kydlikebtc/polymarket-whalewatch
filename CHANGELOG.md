@@ -38,6 +38,17 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — MCP 0.4.0 and the Nansen migration page (Y30)
+
+The MCP server gains `get_wallets_intel`, its first tool that sends a POST: up to 100 wallets per call against
+`POST /api/wallets/intel`, needing a key with the `wallet` scope whose API plan includes wallet intel. Version 0.4.0
+in `mcp/package.json`, `mcp/server.json` and the server itself; publishing it to npm (`cd mcp && npm publish`) is the
+owner's step. New page `/developers/migrate`: the 12 prediction-market endpoints Nansen retired on 2026-12-04, as
+listed in Nansen's own changelog, each next to the closest endpoint here with a link to its section of the reference,
+or a plain "none". Five have an equivalent, two a partial one and five none (event list, full order book, per-market
+PnL leaderboard, position detail, trades by address; the event and order-book rows point at the nearest single-item
+read).
+
 ### 2026-12-17 — Builder partner kit (合作方, Y32)
 
 A new `partners` table lets the operator attach one partner (a trading bot or terminal) to an API key and store the

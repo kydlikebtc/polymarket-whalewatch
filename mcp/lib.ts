@@ -48,7 +48,8 @@ export const NEED_KEY_HINT =
   "(docs/api-access.md) for tiers and scopes: the holdings, combo and " +
   "big-winner reads need a realtime key; get_market_card, get_market_holders " +
   "and get_market_resolution also need the `market` scope, get_wallet_pnl the " +
-  "`wallet` scope. Public tools (get_health, get_continuity, get_record, " +
+  "`wallet` scope, get_wallets_intel a key whose plan includes wallet " +
+  "intel (Pro or above by default). Public tools (get_health, get_continuity, get_record, " +
   "get_pulse, get_upstream_status, get_display_loops, get_settlement_radar) " +
   "work without a key.";
 
@@ -67,9 +68,38 @@ export async function httpGetText(
   headers: Record<string, string>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<HttpResult> {
+  return send(url, { headers }, fetchImpl);
+}
+
+/**
+ * POST 一个 JSON 体(目前只有批量钱包情报 POST /api/wallets/intel 用)。
+ * 其余规则同 httpGetText:原文透传,网络错误变成一段话。
+ */
+export async function httpPostJson(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  fetchImpl: typeof fetch = fetch,
+): Promise<HttpResult> {
+  return send(
+    url,
+    {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    fetchImpl,
+  );
+}
+
+async function send(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+): Promise<HttpResult> {
   try {
     const res = await fetchImpl(url, {
-      headers,
+      ...init,
       signal: AbortSignal.timeout(15_000),
     });
     const body = await res.text();
