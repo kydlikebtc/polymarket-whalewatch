@@ -164,6 +164,7 @@ import { maybeUpstreamAlarm } from "../lib/upstreamAlarm";
 import { maybeRunSignalHealth } from "../lib/signalHealth";
 import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { maybeFlushPositionMeta } from "../lib/positionMeta";
+import { maybeChainFillCheck } from "../lib/chainFills";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -709,6 +710,9 @@ export function startAlertEngine(): void {
       maybeFlushUpstreamMeter(db);
       // 持仓行 metadata 比对(Y3)同样搭这条循环落盘(内部 60 秒节流,自己吞异常)。
       maybeFlushPositionMeta(db);
+      // 链上大额成交对账(Y4):上一个整点小时过了 10 分钟还没读就在后台读一次(每小时 ≤ 10 次节点调用,
+      // 同一时刻只有一个在飞,自己吞异常,不挡这条循环)。
+      void maybeChainFillCheck(db);
       // 开关与闸门的每日读数（Y1）：今天没算过就算一遍（同步，算完才往下走，所以紧接着的自检能读到
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>

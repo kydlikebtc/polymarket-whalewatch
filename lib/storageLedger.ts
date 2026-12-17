@@ -21,6 +21,7 @@ import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
 import { GATE_DAILY_KEEP_DAYS } from "./gateDaily";
 import { POSITION_META_KEEP_DAYS } from "./positionMeta";
+import { CHAIN_FILLS } from "./chainFills";
 import { WALLET_SYNC_RULES } from "./orders/walletSync";
 import {
   ORDER_FILLS_KEEP_DAYS,
@@ -251,6 +252,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "持仓行 metadata 和组合单推断的比对计数",
     prunedBy: "持仓元数据比对落盘（引擎每轮，60 秒节流）",
+  },
+  {
+    table: "chain_fill_check",
+    column: "hour",
+    unit: "sec",
+    keepDays: CHAIN_FILLS.keepDays,
+    archive: false,
+    what: "链上大额成交和成交流的对账（每小时一行）",
+    prunedBy: "链上大额成交对账（每小时一次）",
   },
   {
     table: "order_gap_stats",
