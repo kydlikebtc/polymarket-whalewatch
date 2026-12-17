@@ -223,6 +223,34 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
   },
 
+  // ---- Polymarket 永续(Y5,公开,无鉴权) ----
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/tickers",
+    usedBy: "永续采集:每个品种的指数价、标记价、未平仓、多空人数、资金费率",
+    state: "current",
+    migration: "n/a",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/largest-positions",
+    usedBy: "永续采集:每个品种的前 1,000 名大户仓位",
+    state: "current",
+    migration: "n/a",
+    note: "instrument_id 必填,不带回 client_error",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/exchange-stats",
+    usedBy: "永续采集:全站成交额、未平仓、手续费",
+    state: "current",
+    migration: "n/a",
+    note: "start_timestamp、end_timestamp(毫秒)必填",
+  },
+  {
+    route: "api.perpetuals.polymarket.com/v1/info/leaderboard",
+    usedBy: "永续钱包榜(阶段 4)",
+    state: "current",
+    migration: "n/a",
+  },
+
   // ---- Kalshi(跨平台价差) ----
   {
     route: "external-api.kalshi.com/trade-api/v2/{path}",

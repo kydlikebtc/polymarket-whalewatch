@@ -31,7 +31,8 @@ export type ProbeGroup =
   | "clob"
   | "chain"
   | "docs"
-  | "kalshi";
+  | "kalshi"
+  | "perps";
 
 export interface Finding {
   severity: Severity;
@@ -670,6 +671,7 @@ const GROUP_LABEL: Record<ProbeGroup, string> = {
   chain: "Polygon RPC",
   docs: "官方变更日志",
   kalshi: "Kalshi",
+  perps: "Polymarket 永续",
 };
 
 const STATUS_LABEL: Record<ProbeStatus, string> = {

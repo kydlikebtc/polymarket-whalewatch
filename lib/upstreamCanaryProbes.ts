@@ -144,6 +144,17 @@ import {
   type ProbeResult,
   type Severity,
 } from "./upstreamCanary";
+import {
+  defaultPerpsFetcher,
+  fetchPerpsLeaderboard,
+  getPerpsJson,
+  parseTicker,
+  perpsApiUrl,
+  rowsOf,
+  totalOf,
+  type PerpsFetcher,
+} from "./perps/client";
+import { judgeGateP1, runPerpsRound } from "./perps/collect";
 import { readUpstreamStatus } from "./upstreamStatus";
 import { fetchFirstActivityTs } from "./walletAge";
 import { fetchRecentTrades } from "./walletProfile";
@@ -4388,6 +4399,114 @@ const wsMarketSeqProbe: Probe = {
   },
 };
 
+// ------------------------------------------------------------- Y5 永续一轮采集(关口 P1)
+
+export const PERPS_PASS_ENV = "CANARY_PERPS_PASS";
+
+const RATE_HEADER_RE = /rate|limit|weight|retry|quota|remaining|reset/i;
+
+/**
+ * 永续采集(T6)的真实一轮:tickers 一次、每个品种的大户仓位读到底、exchange-stats 一次,和引擎以后
+ * 跑的是同一个函数(lib/perps/collect.ts 的 runPerpsRound)。容器连不上永续主机,外层形状、翻页参数、
+ * 限流响应头都在这里看。关口 P1 四条:所有品种读到、没有 429、仓位扫描 ≤ 120 秒、仓位行 ≤ 10 万。
+ */
+const perpsLoopProbe: Probe = {
+  id: "perps-loop",
+  group: "perps",
+  label: "永续 · tickers + 每个品种的大户仓位 + exchange-stats 跑一轮(只在 PR 上跑)",
+  optIn: PERPS_PASS_ENV,
+  timeoutMs: 300_000,
+  async run(c) {
+    // 先看原样的外层和第一行,再跑一轮。
+    const headerSeen = new Map<string, string>();
+    const statuses: Record<string, number> = {};
+    const fetcher: PerpsFetcher = async (url) => {
+      const res = await defaultPerpsFetcher(url);
+      statuses[res.status] = (statuses[res.status] ?? 0) + 1;
+      res.headers.forEach((v, k) => {
+        if (RATE_HEADER_RE.test(k) && !headerSeen.has(k)) headerSeen.set(k, v);
+      });
+      return res;
+    };
+    const shape = (body: unknown): string => {
+      if (Array.isArray(body)) return `数组 ${body.length} 行`;
+      if (body && typeof body === "object") {
+        return `对象 {${Object.entries(body as Record<string, unknown>)
+          .map(([k, v]) => `${k}:${Array.isArray(v) ? `数组${v.length}` : typeof v}`)
+          .join(", ")}}`;
+      }
+      return typeof body;
+    };
+    const rawTickers = await getPerpsJson(perpsApiUrl("tickers"), fetcher);
+    const tickerRows = rowsOf(rawTickers) ?? [];
+    c.info(`tickers 外层:${shape(rawTickers)};第一行:${JSON.stringify(tickerRows[0] ?? null).slice(0, 700)}`);
+    const parsedTickers = tickerRows.map(parseTicker).filter((t) => t != null);
+    c.expectRows(parsedTickers.length, "永续品种", { match: "perpetuals" });
+    if (parsedTickers.length === 0) return;
+    const biggest = [...parsedTickers].sort(
+      (a, b) => (b!.openInterestUsd ?? 0) - (a!.openInterestUsd ?? 0),
+    )[0]!;
+    const rawPos = await getPerpsJson(
+      perpsApiUrl("largest-positions", { instrument_id: biggest.instrumentId, limit: 5 }),
+      fetcher,
+    );
+    const posRows = rowsOf(rawPos) ?? [];
+    c.info(
+      `largest-positions(${biggest.symbol}, limit=5)外层:${shape(rawPos)};total=${totalOf(rawPos)};第一行:${JSON.stringify(posRows[0] ?? null).slice(0, 500)}`,
+    );
+    // 翻页参数:offset=5 的第一行名次是不是 6;不认 offset 的话会和第一页一样。page=2 也试一次。
+    for (const extra of [{ offset: 5 }, { page: 2 }, { cursor: 5 }] as const) {
+      try {
+        const rawNext = await getPerpsJson(
+          perpsApiUrl("largest-positions", {
+            instrument_id: biggest.instrumentId,
+            limit: 5,
+            ...extra,
+          }),
+          fetcher,
+        );
+        const next = rowsOf(rawNext) ?? [];
+        c.info(
+          `${JSON.stringify(extra)}:${next.length} 行,名次 ${next.map((r) => r.rank).join(",")};第一页名次 ${posRows.map((r) => r.rank).join(",")}`,
+        );
+      } catch (e) {
+        c.info(`${JSON.stringify(extra)} 答不上来:${errorMessage(e)}`);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    try {
+      const lb = await fetchPerpsLeaderboard("week", "pnl", { fetcher });
+      c.info(`leaderboard(week, pnl):${lb.rows.length} 行,total=${lb.total};第一行 ${JSON.stringify(lb.rows[0] ?? null)}`);
+      const rawLb = await getPerpsJson(perpsApiUrl("leaderboard", { window: "week", sort_by: "pnl" }), fetcher);
+      c.info(`leaderboard 外层:${shape(rawLb)}`);
+    } catch (e) {
+      c.warn("perps_leaderboard", `leaderboard 答不上来:${errorMessage(e)}`);
+    }
+
+    // 上面几次试探之后先歇 2 秒,再按引擎以后的间隔(PERPS_GAP_MS)跑一整轮。
+    await new Promise((r) => setTimeout(r, 2000));
+    const round = await runPerpsRound({ fetcher });
+    const gate = judgeGateP1(round);
+    c.info(gate.text);
+    c.info(
+      `一轮:品种 ${round.tickers.length}(上游给了 ${round.tickerRawRows} 行),总耗时 ${(round.totalMs / 1000).toFixed(1)} 秒;` +
+        `exchange-stats ${round.stats ? JSON.stringify(round.stats.raw).slice(0, 300) : `没读到:${round.statsError}`}`,
+    );
+    const per = round.positions
+      .map((p) => ({ s: p.symbol, n: p.rows.length, t: p.total, pg: p.pages, ms: p.ms, e: p.error }))
+      .sort((a, b) => b.n - a.n);
+    c.info(`仓位行最多的 10 个:${JSON.stringify(per.slice(0, 10))}`);
+    const errs = per.filter((p) => p.e);
+    if (errs.length) c.info(`读失败的品种:${JSON.stringify(errs.slice(0, 10))}`);
+    const truncated = round.positions.filter((p) => p.truncated).length;
+    c.info(
+      `翻页:最多 ${Math.max(0, ...round.positions.map((p) => p.pages))} 页,没读全的品种 ${truncated} 个;最慢一个 ${Math.max(0, ...round.positions.map((p) => p.ms))} 毫秒`,
+    );
+    c.info(`状态码:${JSON.stringify(statuses)};限流相关的响应头:${JSON.stringify(Object.fromEntries(headerSeen))}`);
+    if (!gate.pass) c.warn("perps_gate_p1", gate.text);
+  },
+};
+
 // ------------------------------------------------------------- Y4 链上大额成交对账
 
 export const Y4_PASS_ENV = "CANARY_Y4_PASS";
@@ -4549,6 +4668,8 @@ export const PROBES: Probe[] = [
   positionsInstrumentProbe,
   wsMarketSeqProbe,
   chainFillsHourProbe,
+  // 只在 CANARY_PERPS_PASS=1 时跑(永续采集的 PR 上)。
+  perpsLoopProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮
