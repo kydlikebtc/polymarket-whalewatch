@@ -13,7 +13,7 @@ import { VARIANTS } from "../../../../lib/updown/variants";
 const CONTROL = vi.hoisted(() => ({ code: "stop10_cancel", stopPrice: 0.1, policy: "cancel" as const, primary: false }));
 vi.mock("../../../../lib/updown/variants", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../lib/updown/variants")>();
-  return { ...actual, VARIANTS: Object.freeze([...actual.VARIANTS, CONTROL]) };
+  return { ...actual, VARIANTS: Object.freeze([...actual.VARIANTS.filter((v) => v.primary), CONTROL]) };
 });
 
 // 导出查询透传真实实现;截断用例用 mockImplementationOnce 把行数上限压到 1,钉住路由层的 X-Truncated

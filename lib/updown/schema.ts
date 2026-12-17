@@ -18,6 +18,10 @@ const ADDED_COLUMNS: readonly { table: string; column: string; decl: string }[] 
   // 止损时点统计(2026-10-14):首个触发距窗口起点的秒数,NULL = 未触发。补列之后由
   // store.backfillTriggerOffsets 从 triggers_json 回填旧行。
   { table: "updown_cycles", column: "trigger_offset_sec", decl: "REAL" },
+  // 盘口编号 epoch + seq(Y3,2026-12-17):漏更新次数、丢掉的过期消息、等全量的累计毫秒。旧行为 0。
+  { table: "updown_sessions", column: "seq_gaps", decl: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "updown_sessions", column: "seq_stale", decl: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "updown_sessions", column: "resync_ms", decl: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 function addMissingColumns(db: DB): void {
@@ -72,7 +76,8 @@ export function initializeUpdownSchema(db: DB): void {
       closed_at INTEGER, assets INTEGER NOT NULL, msgs INTEGER NOT NULL DEFAULT 0,
       reconnects INTEGER NOT NULL DEFAULT 0, downtime_ms INTEGER NOT NULL DEFAULT 0, error TEXT,
       errors INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0,
-      condition_id TEXT, last_close TEXT
+      condition_id TEXT, last_close TEXT,
+      seq_gaps INTEGER NOT NULL DEFAULT 0, seq_stale INTEGER NOT NULL DEFAULT 0, resync_ms INTEGER NOT NULL DEFAULT 0
     );
   `);
   addMissingColumns(db);

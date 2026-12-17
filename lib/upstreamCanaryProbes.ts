@@ -4001,6 +4001,386 @@ const kalshiSweepProbe: Probe = {
 };
 
 /** 跑的顺序:先跑取夹具的(成交流、榜单、大赢家、涨跌盘),再跑依赖它们的。 */
+// ------------------------------------------------- Y3:上游三处小变化(只在 PR 上跑)
+//
+// 2026-12 上游的三处变化,写正式代码之前先在运行器上看真实字段(开发环境连不上 Polymarket):
+// - 市场 WebSocket 的盘口消息加了 epoch + seq(12-29 起 hash 变空串)。录制器要按它们判漏更新,
+//   但字段在消息的哪一层(顶层还是 price_changes 的每一项)、seq 是按资产连续还是按连接连续,
+//   文档没写清:ws-market-seq 订阅当前这一轮涨跌盘,收 20 秒消息,把这些原样报出来。
+// - /v2/positions 的行加了 metadata(module、instrument)。positions-metadata 看取样钱包的仓
+//   里有几行带、module 有哪些值;positions-instrument 找 module 不是普通二元的行,把 instrument
+//   的样子打出来(区间、阶梯这类盘的档位字段)。
+// 三个都只在 CANARY_Y3_PASS=1 时跑:结论写进那个 PR 的说明,每天那一轮不跑(字段还没铺开时
+// 每天都会报提醒)。
+export const Y3_PASS_ENV = "CANARY_Y3_PASS";
+/** ws-market-seq 收多久的消息。 */
+export const WS_SEQ_LISTEN_MS = 20_000;
+
+export interface PositionMetaSummary {
+  rows: number;
+  withMetadata: number;
+  withModule: number;
+  modules: Record<string, number>;
+  /** 出现过的 instrument 的键(去重,排好序)。 */
+  instrumentKeys: string[];
+  /** module 不是 binary 的前几行(只留 metadata、标题、结果名)。 */
+  nonBinary: Record<string, unknown>[];
+}
+
+const asObj = (v: unknown): Record<string, unknown> | null =>
+  v != null && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+
+/** 一批持仓行里 metadata 的样子。纯函数。 */
+export function summarizePositionMetadata(
+  rows: readonly unknown[],
+  sampleMax = 3,
+): PositionMetaSummary {
+  const out: PositionMetaSummary = {
+    rows: rows.length,
+    withMetadata: 0,
+    withModule: 0,
+    modules: {},
+    instrumentKeys: [],
+    nonBinary: [],
+  };
+  const keys = new Set<string>();
+  for (const r of rows) {
+    const row = asObj(r);
+    const meta = asObj(row?.metadata);
+    if (!meta) continue;
+    out.withMetadata++;
+    const mod = typeof meta.module === "string" ? meta.module : null;
+    if (mod) {
+      out.withModule++;
+      out.modules[mod] = (out.modules[mod] ?? 0) + 1;
+    }
+    const inst = asObj(meta.instrument);
+    if (inst) for (const k of Object.keys(inst)) keys.add(k);
+    if (
+      mod &&
+      mod.toLowerCase() !== "binary" &&
+      out.nonBinary.length < sampleMax
+    ) {
+      out.nonBinary.push({
+        title: row?.title ?? null,
+        outcome: row?.outcome ?? null,
+        metadata: meta,
+      });
+    }
+  }
+  out.instrumentKeys = [...keys].sort();
+  return out;
+}
+
+export interface WsSeqSummary {
+  messages: number;
+  byType: Record<string, number>;
+  /** epoch / seq / hash 出现在哪一层:顶层("top")、price_changes 的项("change")。 */
+  where: Record<"epoch" | "seq" | "hash", ("top" | "change")[]>;
+  /** 顶层 hash 是空串的消息数、非空的消息数。 */
+  hashEmpty: number;
+  hashSet: number;
+  /** 同一资产、同一 epoch 里相邻两条 seq 的差:1 的、大于 1 的、不增反减的。 */
+  seqSteps: { one: number; gap: number; back: number };
+  /** 同一资产 epoch 变了几次。 */
+  epochChanges: number;
+  /** 同样的比法,按市场(condition)而不是资产:seq 若按市场编号,这一组才是 +1。 */
+  seqStepsByMarket: { one: number; gap: number; back: number };
+  /** book 消息的 seq 和同一资产上一条变化比:相等、落后、超前;没带 seq 的(订阅时的首份快照)。 */
+  bookVsLast: { equal: number; behind: number; ahead: number; noSeq: number };
+  /** 每种消息的第一条(原样,数组截短)。 */
+  samples: Record<string, unknown>;
+}
+
+const clipSample = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.slice(0, 2).map(clipSample);
+  const o = asObj(v);
+  if (!o) return v;
+  return Object.fromEntries(
+    Object.entries(o).map(([k, x]) => [k, clipSample(x)]),
+  );
+};
+
+const numOf = (v: unknown): number | null => {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+};
+
+/** 市场 WebSocket 收到的一串 JSON 帧里 epoch / seq / hash 的样子。纯函数。 */
+export function analyzeWsSeq(frames: readonly unknown[]): WsSeqSummary {
+  const out: WsSeqSummary = {
+    messages: 0,
+    byType: {},
+    where: { epoch: [], seq: [], hash: [] },
+    hashEmpty: 0,
+    hashSet: 0,
+    seqSteps: { one: 0, gap: 0, back: 0 },
+    epochChanges: 0,
+    seqStepsByMarket: { one: 0, gap: 0, back: 0 },
+    bookVsLast: { equal: 0, behind: 0, ahead: 0, noSeq: 0 },
+    samples: {},
+  };
+  const mark = (k: "epoch" | "seq" | "hash", at: "top" | "change") => {
+    if (!out.where[k].includes(at)) out.where[k].push(at);
+  };
+  const epochOf = (v: unknown): string | null =>
+    v == null || v === "" ? null : String(v);
+  const last = new Map<string, { epoch: string | null; seq: number }>();
+  const step = (asset: string, epoch: string | null, seq: number | null) => {
+    if (seq == null) return;
+    const prev = last.get(asset);
+    if (prev) {
+      if (epoch !== prev.epoch) out.epochChanges++;
+      else if (seq === prev.seq + 1) out.seqSteps.one++;
+      else if (seq > prev.seq + 1) out.seqSteps.gap++;
+      else out.seqSteps.back++;
+    }
+    last.set(asset, { epoch, seq });
+  };
+  const lastByMarket = new Map<string, { epoch: string | null; seq: number }>();
+  const stepMarket = (market: unknown, epoch: string | null, seq: number | null) => {
+    if (seq == null || typeof market !== "string" || !market) return;
+    const prev = lastByMarket.get(market);
+    if (prev && epoch === prev.epoch) {
+      if (seq === prev.seq + 1) out.seqStepsByMarket.one++;
+      else if (seq > prev.seq + 1) out.seqStepsByMarket.gap++;
+      else out.seqStepsByMarket.back++;
+    }
+    lastByMarket.set(market, { epoch, seq });
+  };
+  for (const f of frames) {
+    for (const m of Array.isArray(f) ? f : [f]) {
+      const o = asObj(m);
+      if (!o) continue;
+      out.messages++;
+      if ("seq" in o) stepMarket(o.market, epochOf(o.epoch), numOf(o.seq));
+      const type = String(o.event_type ?? "?");
+      out.byType[type] = (out.byType[type] ?? 0) + 1;
+      if (!(type in out.samples)) out.samples[type] = clipSample(o);
+      for (const k of ["epoch", "seq", "hash"] as const)
+        if (k in o) mark(k, "top");
+      if ("hash" in o) {
+        if (o.hash === "" || o.hash == null) out.hashEmpty++;
+        else out.hashSet++;
+      }
+      const changes = Array.isArray(o.price_changes) ? o.price_changes : [];
+      for (const ch of changes) {
+        const c = asObj(ch);
+        if (!c) continue;
+        for (const k of ["epoch", "seq", "hash"] as const)
+          if (k in c) mark(k, "change");
+      }
+      if (type === "book") {
+        const seq = numOf(o.seq);
+        const prev = last.get(String(o.asset_id ?? "?"));
+        if (seq == null) out.bookVsLast.noSeq++;
+        else if (prev && prev.epoch === epochOf(o.epoch)) {
+          if (seq === prev.seq) out.bookVsLast.equal++;
+          else if (seq < prev.seq) out.bookVsLast.behind++;
+          else out.bookVsLast.ahead++;
+        }
+      } else if ("seq" in o) {
+        step(
+          String(o.asset_id ?? o.market ?? "?"),
+          epochOf(o.epoch),
+          numOf(o.seq),
+        );
+      } else {
+        for (const ch of changes) {
+          const c = asObj(ch);
+          if (c && "seq" in c)
+            step(
+              String(c.asset_id ?? "?"),
+              epochOf(c.epoch ?? o.epoch),
+              numOf(c.seq),
+            );
+        }
+      }
+    }
+  }
+  return out;
+}
+
+async function readPositionRows(wallet: string): Promise<unknown[]> {
+  const url = dataApiV2Url("/positions", {
+    user: wallet,
+    status: "OPEN",
+    limit: 100,
+    _cb: cacheBust(),
+  });
+  const res = await fetchWithRetry(url, {
+    timeoutMs: 15_000,
+    headers: { "User-Agent": "polymarket-monitor" },
+    label: "canary-y3",
+  });
+  if (!res.ok) throw new Error(`/v2/positions ${res.status}`);
+  return readV2Page(await res.json()).rows;
+}
+
+const positionsMetadataProbe: Probe = {
+  id: "positions-metadata",
+  group: "data-api",
+  label: "GET /v2/positions · 行里的 metadata.module(只在 PR 上跑)",
+  optIn: Y3_PASS_ENV,
+  needs: ["wallet"],
+  async run(c) {
+    const wallets = [c.fx.wallet, c.fx.lbWallet].filter(
+      (w): w is string => typeof w === "string",
+    );
+    const rows: unknown[] = [];
+    for (const w of wallets) rows.push(...(await readPositionRows(w)));
+    const s = summarizePositionMetadata(rows);
+    c.info(
+      `${wallets.length} 个钱包 ${s.rows} 行仓:带 metadata 的 ${s.withMetadata} 行,带 module 的 ${s.withModule} 行;module 取值 ${JSON.stringify(s.modules)}`,
+    );
+    if (s.rows > 0 && s.withModule === 0) {
+      c.warn(
+        "positions_no_module",
+        "持仓行里都没有 metadata.module:上游还没铺开,或者字段名不一样",
+      );
+    }
+    const first = rows.find((r) => asObj(asObj(r)?.metadata));
+    if (first)
+      c.info(
+        `第一行的 metadata:${JSON.stringify(asObj(first)!.metadata).slice(0, 400)}`,
+      );
+  },
+};
+
+const positionsInstrumentProbe: Probe = {
+  id: "positions-instrument",
+  group: "data-api",
+  label: "GET /v2/positions · 非二元盘的 metadata.instrument(只在 PR 上跑)",
+  optIn: Y3_PASS_ENV,
+  needs: ["wallet"],
+  async run(c) {
+    const wallets = [c.fx.wallet, c.fx.lbWallet].filter(
+      (w): w is string => typeof w === "string",
+    );
+    const rows: unknown[] = [];
+    for (const w of wallets) rows.push(...(await readPositionRows(w)));
+    const s = summarizePositionMetadata(rows, 5);
+    c.info(`instrument 出现过的键:${s.instrumentKeys.join("、") || "(没有)"}`);
+    if (s.nonBinary.length === 0) {
+      c.info("取样钱包的仓里没有 module 不是 binary 的行,这一轮没看到档位字段");
+      return;
+    }
+    for (const r of s.nonBinary)
+      c.info(`非二元行:${JSON.stringify(r).slice(0, 500)}`);
+  },
+};
+
+const wsMarketSeqProbe: Probe = {
+  id: "ws-market-seq",
+  group: "clob",
+  label: "WSS /ws/market · 盘口消息的 epoch、seq、hash(只在 PR 上跑)",
+  optIn: Y3_PASS_ENV,
+  needs: ["updownToken"],
+  timeoutMs: 60_000,
+  async run(c) {
+    // 取样时挑的 5 分钟盘到这里多半已经收盘(收盘的盘不再推消息):按现在的时钟重新找当前窗口,
+    // 再加上大额成交流里那个市场,保证这 20 秒里有消息可看。
+    const tokens = new Set<string>();
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const { found } = await discoverMarkets([
+        { coin: "btc", duration: "5m", windowStart: windowStart(nowSec, "5m") },
+      ]);
+      for (const f of found) {
+        tokens.add(f.upToken);
+        tokens.add(f.downToken);
+      }
+    } catch {
+      // 找不到就用取样时的 token
+    }
+    if (tokens.size === 0) tokens.add(c.fx.updownToken!);
+    if (c.fx.market?.tokenId) tokens.add(c.fx.market.tokenId);
+    c.info(`订阅 ${tokens.size} 个 token`);
+    const frames: unknown[] = [];
+    const ex: Exchange = {
+      method: "WS",
+      rawUrl: MARKET_WS_URL,
+      url: displayUrl(MARKET_WS_URL),
+      status: null,
+      error: null,
+      ms: 0,
+      notices: [],
+      rawRows: null,
+      firstRow: null,
+    };
+    c.exchanges.push(ex);
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      let ws: WsLike | null = null;
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (ws) {
+          ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+          try {
+            ws.close();
+          } catch {
+            // 已经关了
+          }
+        }
+        resolve();
+      };
+      // 收多久走 c.env.pause(测试里立刻返回);连接先断了就提前收尾。
+      void c.env.pause(WS_SEQ_LISTEN_MS).then(done);
+      try {
+        ws = c.env.wsFactory(MARKET_WS_URL);
+      } catch (e) {
+        c.fail("ws_connect", `连不上:${errorMessage(e)}`);
+        done();
+        return;
+      }
+      ws.onopen = () => {
+        ex.status = 101;
+        ws?.send(JSON.stringify({ assets_ids: [...tokens], type: "market" }));
+      };
+      ws.onmessage = (ev) => {
+        const s = typeof ev.data === "string" ? ev.data : String(ev.data);
+        if (s === "PONG") return;
+        try {
+          frames.push(JSON.parse(s));
+        } catch {
+          // 非 JSON 帧不计
+        }
+      };
+      ws.onerror = () => {
+        c.fail("ws_error", "连接出错");
+        done();
+      };
+      ws.onclose = () => done();
+    });
+    ex.ms = Math.round(performance.now() - started);
+    const s = analyzeWsSeq(frames);
+    ex.rawRows = s.messages;
+    c.info(
+      `${Math.round(ex.ms / 1000)} 秒收到 ${s.messages} 条消息:${JSON.stringify(s.byType)}`,
+    );
+    c.info(
+      `字段位置:epoch ${s.where.epoch.join("+") || "没有"},seq ${s.where.seq.join("+") || "没有"},hash ${s.where.hash.join("+") || "没有"};顶层 hash 空串 ${s.hashEmpty} 条、非空 ${s.hashSet} 条`,
+    );
+    c.info(
+      `同一资产相邻 seq:+1 的 ${s.seqSteps.one} 次,跳号 ${s.seqSteps.gap} 次,倒退 ${s.seqSteps.back} 次;epoch 变了 ${s.epochChanges} 次;按市场比:+1 的 ${s.seqStepsByMarket.one} 次,跳号 ${s.seqStepsByMarket.gap} 次,倒退 ${s.seqStepsByMarket.back} 次`,
+    );
+    c.info(
+      `book 的 seq 和同一资产上一条变化比:相等 ${s.bookVsLast.equal},落后 ${s.bookVsLast.behind},超前 ${s.bookVsLast.ahead};没带 seq 的 ${s.bookVsLast.noSeq}`,
+    );
+    for (const [type, sample] of Object.entries(s.samples)) {
+      c.info(`${type} 样本:${JSON.stringify(sample).slice(0, 600)}`);
+    }
+    if (s.messages === 0) c.warn("ws_seq_silent", "这段时间一条消息都没收到");
+    else if (s.where.seq.length === 0) {
+      c.warn("ws_no_seq", "消息里没有 seq:上游还没铺开,或者字段名不一样");
+    }
+  },
+};
+
 export const PROBES: Probe[] = [
   tradesProbe,
   tradesMarketProbe,
@@ -4065,6 +4445,10 @@ export const PROBES: Probe[] = [
   holdingShapeProbe,
   // 只在 CANARY_ENTITY_PASS=1 时跑(疑似同一人的 PR 上)。
   walletFundingProbe,
+  // 只在 CANARY_Y3_PASS=1 时跑(上游三处小变化的 PR 上)。
+  positionsMetadataProbe,
+  positionsInstrumentProbe,
+  wsMarketSeqProbe,
 ];
 
 // ------------------------------------------------------------- 跑一轮

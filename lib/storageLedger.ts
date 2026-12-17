@@ -20,6 +20,7 @@ import { MARKOUT_RULES } from "./markoutCrosscheck";
 import { OI_KEEP_DAYS } from "./oiSnapshot";
 import { GAP_KEEP_DAYS } from "./orders/gapStats";
 import { GATE_DAILY_KEEP_DAYS } from "./gateDaily";
+import { POSITION_META_KEEP_DAYS } from "./positionMeta";
 import { WALLET_SYNC_RULES } from "./orders/walletSync";
 import {
   ORDER_FILLS_KEEP_DAYS,
@@ -241,6 +242,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "开关与闸门的每日读数",
     prunedBy: "开关与闸门日报（每天一次）",
+  },
+  {
+    table: "position_meta_day",
+    column: "day",
+    unit: "day",
+    keepDays: POSITION_META_KEEP_DAYS,
+    archive: false,
+    what: "持仓行 metadata 和组合单推断的比对计数",
+    prunedBy: "持仓元数据比对落盘（引擎每轮，60 秒节流）",
   },
   {
     table: "order_gap_stats",

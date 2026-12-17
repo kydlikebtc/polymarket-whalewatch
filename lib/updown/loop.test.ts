@@ -21,7 +21,11 @@ import type { SessionOpts, SessionStatus } from "./recorder";
 import { DEFAULT_UPDOWN_SETTINGS, setUpdownSettings } from "./settings";
 import * as store from "./store";
 import { DURATION_SEC, slugFor } from "./slugs";
+import type { Variant } from "./types";
 import { VARIANTS } from "./variants";
+
+/** 多数用例只看主策略;对照组(execDelayMs 覆盖)单独一条用例验证。 */
+const PRIMARY_ONLY = VARIANTS.filter((v) => v.primary);
 
 const T0 = 1_800_000_000; // 同时是 5m 与 15m 边界
 const FEE = { exponent: 1, rate: 0.07, takerOnly: true, rebateRate: 0.2 };
@@ -39,6 +43,7 @@ class FakeSession implements SessionLike {
   skipped = 0;
   reconnects = 0;
   lastClose: SessionStatus["lastClose"] = null;
+  seq: SessionStatus["seq"] = { gaps: 0, gapSkip: 0, gapEpoch: 0, gapMissing: 0, stale: 0, resyncMs: 0, lastGapMs: null };
   /** 非 null 时 downtimeMsWithin 直接返回它(void 阈值用例)。 */
   downtimeOverrideMs: number | null = null;
   constructor(readonly opts: SessionOpts, private readonly nowMs: () => number) {
@@ -48,7 +53,7 @@ class FakeSession implements SessionLike {
   start() { this.startedAtMs = this.nowMs(); }
   stop() { this.stopped = true; }
   status(): SessionStatus {
-    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: this.reconnects, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: this.lastClose };
+    return { connected: this.startedAtMs != null && !this.stopped, msgs: this.msgs, parsed: this.msgs, skipped: this.skipped, reconnects: this.reconnects, errors: this.errors, lastMsgMs: null, startedAtMs: this.startedAtMs, lastClose: this.lastClose, seq: { ...this.seq }, resyncs: this.seq.gaps };
   }
   downtimeMsWithin(fromMs: number, toMs: number) {
     if (this.downtimeOverrideMs != null) return this.downtimeOverrideMs;
@@ -97,12 +102,14 @@ interface SetupOpts {
   metaDelay?: () => Promise<void>;
   /** 替代默认的「窗口结束 60 秒后 Up 胜」;返回 null = gamma 查不到这个市场。 */
   metaFor?: (m: store.UpdownMarketRow, metaNowSec: number) => MarketMeta | null;
+  /** 默认只挂主策略。 */
+  variants?: readonly Variant[];
 }
 
 /** 在库里直接造一个已结束、有一轮 ended 的过去市场(不经 runner;coin 用 settings 之外的币,免得与发现撞车)。 */
 function seedEnded(db: ReturnType<typeof openDb>, coin: string, ws: number, cid = `${coin}-5m-${ws}`): string {
   store.upsertMarket(db, { conditionId: cid, slug: slugFor(coin, "5m", ws), coin, duration: "5m", windowStart: ws, windowEnd: ws + 300, upToken: `${cid}-up`, downToken: `${cid}-down`, feesEnabled: true, feeSchedule: FEE }, ws - 600);
-  store.openCycles(db, store.getMarket(db, cid)!, VARIANTS, 20, ws);
+  store.openCycles(db, store.getMarket(db, cid)!, PRIMARY_ONLY, 20, ws);
   store.endMarket(db, cid, { pathJson: null, msgCount: 0, downtimeSec: 0, nowSec: ws + 315, voidReason: null });
   return cid;
 }
@@ -134,6 +141,7 @@ function setup(enabled = true, opts: SetupOpts = {}) {
     getMeta,
     createSession: (o) => new FakeSession(o, nowMs),
     nowMs,
+    variants: opts.variants ?? PRIMARY_ONLY,
   });
   const tick = async (sec: number) => { now = sec; metaNow = sec; return runner.tick(sec); };
   return { db, runner, tick, metaCalls };
@@ -276,6 +284,7 @@ describe("createUpdownRunner", () => {
       getMeta: async () => ({}),
       createSession: (o) => new FakeSession(o, () => now * 1000),
       nowMs: () => now * 1000,
+      variants: PRIMARY_ONLY,
     });
     await fresh.tick(now);
     for (const id of staleIds) {
@@ -335,6 +344,25 @@ describe("createUpdownRunner", () => {
     // 未终局(hold)超时判的 stuck 不是坏缓存:不附 market_meta 处置
     const warn = vi.mocked(console.warn).mock.calls.map(([m]) => String(m)).find((m) => m.startsWith("[updown] stuck btc-updown-5m-1800000000"));
     expect(warn).toBe("[updown] stuck btc-updown-5m-1800000000: unresolved after 24h (meta_missing)");
+    db.close();
+  });
+
+  it("Y3 对照组:同一窗口挂两个变体,主组按设置的 250 毫秒、stop10_keep_d100 按自带的 100 毫秒成交", async () => {
+    const { db, tick } = setup(true, { variants: VARIANTS });
+    setUpdownSettings(db, { ...DEFAULT_UPDOWN_SETTINGS, enabled: true, coins: ["btc"], execDelayMs: 250 });
+    await tick(T0 - 20);
+    const sess = sessionOf("btc-5m-1800000000-down");
+    const at = (T0 + 100) * 1000;
+    sess.emit("btc-5m-1800000000-down", book(0.05), at); // 两组同时触发
+    sess.emit("btc-5m-1800000000-down", book(0.05), at + 150); // 100 毫秒到期,250 毫秒未到
+    const mid = new Map(store.listCyclesOf(db, "btc-5m-1800000000").map((c) => [c.variant, JSON.parse(c.fills_json) as unknown[]]));
+    expect([...mid.keys()].sort()).toEqual(["stop10_keep", "stop10_keep_d100"]);
+    expect(mid.get("stop10_keep_d100")).toHaveLength(1);
+    expect(mid.get("stop10_keep")).toHaveLength(0);
+    sess.emit("btc-5m-1800000000-down", book(0.05), at + 300);
+    const after = new Map(store.listCyclesOf(db, "btc-5m-1800000000").map((c) => [c.variant, JSON.parse(c.fills_json) as unknown[]]));
+    expect(after.get("stop10_keep")).toHaveLength(1);
+    expect(after.get("stop10_keep_d100")).toHaveLength(1);
     db.close();
   });
 
@@ -913,14 +941,16 @@ describe("createUpdownRunner", () => {
     await tick(T0 - 20);
     const sess = sessionOf("btc-5m-1800000000-up");
     Object.assign(sess, { msgs: 900, errors: 3, skipped: 12_345, reconnects: 2, lastClose: { code: 1013, reason: "slow consumer" }, downtimeOverrideMs: 1500 });
+    Object.assign(sess.seq, { gaps: 2, gapSkip: 2, stale: 7, resyncMs: 640 });
     const row = () =>
       db
-        .prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error, last_close FROM updown_sessions WHERE condition_id = ?")
+        .prepare("SELECT condition_id, window_start, opened_at, closed_at, assets, msgs, reconnects, downtime_ms, errors, skipped, error, last_close, seq_gaps, seq_stale, resync_ms FROM updown_sessions WHERE condition_id = ?")
         .get("btc-5m-1800000000");
     // 开着的行:计数要到关连接才落库,此刻是建表默认值
     expect(row()).toEqual({
       condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: null, assets: 2,
       msgs: 0, reconnects: 0, downtime_ms: 0, errors: 0, skipped: 0, error: null, last_close: null,
+      seq_gaps: 0, seq_stale: 0, resync_ms: 0,
     });
     await tick(T0 + 315); // 窗口结束、刚到收尾宽限:评估覆盖率(1.5 秒 < 2,有效)后同拍关连接
     expect(sess.stopped).toBe(true);
@@ -928,9 +958,10 @@ describe("createUpdownRunner", () => {
     expect(row()).toEqual({
       condition_id: "btc-5m-1800000000", window_start: T0, opened_at: T0 - 20, closed_at: T0 + 315, assets: 2,
       msgs: 900, reconnects: 2, downtime_ms: 1500, errors: 3, skipped: 12_345, error: null, last_close: "1013 slow consumer",
+      seq_gaps: 2, seq_stale: 7, resync_ms: 640,
     });
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-      "[updown] session close btc-updown-5m-1800000000 msgs=900 reconnects=2 downtime=1500ms errors=3 skipped=12345 lastClose=1013 slow consumer",
+      "[updown] session close btc-updown-5m-1800000000 msgs=900 reconnects=2 downtime=1500ms errors=3 skipped=12345 seqGaps=2 seqStale=7 lastClose=1013 slow consumer",
     );
     // 同窗口的 15m 市场还没结束:它的连接与会话行都还开着;整段没断过线的连接 lastClose 记为 -
     expect(sessionOf("btc-15m-1800000000-up").stopped).toBe(false);
@@ -940,7 +971,7 @@ describe("createUpdownRunner", () => {
       closed_at: T0 + 915, last_close: null,
     });
     expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-      "[updown] session close btc-updown-15m-1800000000 msgs=0 reconnects=0 downtime=0ms errors=0 skipped=0 lastClose=-",
+      "[updown] session close btc-updown-15m-1800000000 msgs=0 reconnects=0 downtime=0ms errors=0 skipped=0 seqGaps=0 seqStale=0 lastClose=-",
     );
     db.close();
   });

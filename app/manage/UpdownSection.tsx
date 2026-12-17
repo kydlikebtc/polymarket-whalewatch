@@ -50,6 +50,10 @@ interface SessionRow {
   error: string | null;
   /** 最近一次断线「<code> <reason>」(关连接时落库;整段没断过线、旧版行为 null)。 */
   last_close: string | null;
+  /** 盘口编号漏更新 / 丢掉的过期消息 / 等全量毫秒(Y3,关连接时落库;旧行 0)。 */
+  seq_gaps?: number;
+  seq_stale?: number;
+  resync_ms?: number;
 }
 
 interface Payload {
@@ -64,6 +68,8 @@ interface Payload {
     /** 路径 gzip 后的总字节数 / 还存着路径的市场数(/api/admin/updown 的 overview)。 */
     pathBytes: number;
     pathMarkets: number;
+    /** 近 24 小时关掉的连接的盘口编号合计(旧版接口没有)。 */
+    seq24h?: { sessions: number; gaps: number; stale: number; resyncMs: number; gapSessions: number };
     sessions: SessionRow[];
   };
 }
@@ -660,13 +666,14 @@ export default function UpdownSection({ token }: { token: string }) {
       </div>
 
       <div className="ds-label" style={{ marginBottom: "var(--s-3)" }}>
-        变体(第一阶段固定在代码里)
+        变体(固定在代码里)
       </div>
       <div className="filter-row" style={{ marginBottom: "var(--s-4)" }}>
         {data.variants.map((v) => (
           <Tag key={v.code} variant={v.primary ? "brand" : "default"}>
             {v.code} · 止损 {v.stopPrice} ·{" "}
             {v.policy === "keep" ? "第二止损保留" : "第二止损撤销"}
+            {v.execDelayMs != null && ` · 执行延迟 ${v.execDelayMs} 毫秒(对照)`}
           </Tag>
         ))}
       </div>
@@ -772,6 +779,20 @@ export default function UpdownSection({ token }: { token: string }) {
       <div className="ds-label" style={{ marginBottom: "var(--s-3)" }}>
         最近连接会话
       </div>
+      {data.overview.seq24h && (
+        <p className="muted" style={{ marginBottom: "var(--s-3)" }} title="上游盘口消息带 epoch + seq(同一资产逐条 +1)。跳号、换代、或者跟过编号后来了不带编号的消息,都算一次漏更新:丢掉这个资产的本地盘口,退订再订阅,等新的全量 book。等全量期间模拟器停在最后一份可信盘口上">
+          近 24 小时盘口漏更新:{data.overview.seq24h.sessions} 条连接里{" "}
+          {data.overview.seq24h.gaps > 0 ? (
+            <span className="down">
+              {data.overview.seq24h.gapSessions} 条漏过,共 {data.overview.seq24h.gaps} 次
+            </span>
+          ) : (
+            "没有漏过"
+          )}
+          ;等全量合计 {(data.overview.seq24h.resyncMs / 1000).toFixed(1)} 秒;丢掉的过期消息{" "}
+          {data.overview.seq24h.stale} 条
+        </p>
+      )}
       <div className="ds-table-wrap">
         <table className="ds-table">
           <thead>
@@ -790,6 +811,12 @@ export default function UpdownSection({ token }: { token: string }) {
                 title="录制器在这条连接上计的错误数(连接失败、非 JSON 帧、消息处理 / 落库抛错);同类告警日志每 60 秒至多一行,这里是全数。非 0 去日志查 [updown] ws … 行"
               >
                 错误
+              </th>
+              <th
+                className="is-right"
+                title="盘口编号漏更新次数(跳号 / 换代 / 编号缺失),括号里是等全量的毫秒;0 显示灰色"
+              >
+                漏更新
               </th>
               <th title="这条连接最后一次被断开的 code 与原因(1013 = 服务端判定慢消费者,标红;- silent = 静默超过 15 秒判死);整段没断过线为「—」">
                 最近关闭
@@ -841,6 +868,18 @@ export default function UpdownSection({ token }: { token: string }) {
                     unwritten
                   ) : (s.errors ?? 0) > 0 ? (
                     <span className="down">{s.errors}</span>
+                  ) : (
+                    <span className="muted">0</span>
+                  )}
+                </td>
+                <td className="is-right" data-label="漏更新">
+                  {!countsWritten(s) ? (
+                    unwritten
+                  ) : (s.seq_gaps ?? 0) > 0 ? (
+                    <span className="down">
+                      {s.seq_gaps}
+                      <span className="muted"> ({s.resync_ms ?? 0} ms)</span>
+                    </span>
                   ) : (
                     <span className="muted">0</span>
                   )}

@@ -6,6 +6,7 @@ import { initializeBillingSchema } from "./billingSchema";
 import { initializeNotificationsSchema } from "./notifications";
 import { initializeWebPushSchema } from "./webPush";
 import { initializeSwitchLogSchema } from "./switchLog";
+import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
@@ -1269,6 +1270,9 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS gate_daily (day TEXT NOT NULL, gate_id TEXT NOT NULL, verdict TEXT NOT NULL, state TEXT, text TEXT NOT NULL, wait_days INTEGER, reading TEXT NOT NULL, ms INTEGER NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (day, gate_id));
   `);
+  // 持仓行 metadata 和本站组合单推断的比对(2026-12-17,Y3,lib/positionMeta.ts)。一天一行,只给 /manage
+  // 健康度看,不动任何公开数字。留 90 天。
+  initializePositionMetaSchema(db);
   // 合单引擎(2026-12-03,拆单聚合 S10,lib/orders/engine.ts、lib/orders/store.ts)。同一钱包、
   // 同一结果代币、同一方向、间隔不超过 gapSec 的成交并成一张合单,触发了才落库:
   // - orders:一张合单。open_key(钱包、代币、方向、首笔时间)唯一,两个进程抢同一张时兜底;
