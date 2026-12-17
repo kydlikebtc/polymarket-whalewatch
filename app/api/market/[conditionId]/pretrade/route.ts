@@ -8,12 +8,13 @@ import {
   type SitePretradeResponse,
 } from "../../../../../lib/marketPretrade";
 import { buildMarketPretrade } from "../../../../../lib/pretradeService";
+import { readPublicSettleRisk } from "../../../../../lib/settleRisk";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // 市场卡最上面的筹码条(T11,2026-12-17)。默认只给本地读数(聪明钱两边、鲸鱼 24 小时净买入、
-// 到期年化、和 Kalshi 的价差),零上游;带 live=1(点「读持有人和盘口」)才读持有人名单和
+// 到期年化、和 Kalshi 的价差;结算风险分开关开着时加上它),零上游;带 live=1(点「读持有人和盘口」)才读持有人名单和
 // 第一个结果的盘口,按访客限流,全站上限与对外的 /api/market-card/[cid]/pretrade 共用
 // (路由名 market-pretrade)。取数在 lib/pretradeService.ts。
 
@@ -63,10 +64,25 @@ export async function GET(
             readLatestRow(db, conditionId),
             nowSec,
           );
+      // 结算风险分(T12)只在公开开关开着时带;关着时连字段都没有。
+      const risk = result.closed ? null : readPublicSettleRisk(db, conditionId);
       return Response.json(
         {
           ...result,
           kalshi,
+          ...(risk
+            ? {
+                settleRisk: {
+                  tier: risk.tier,
+                  score: risk.score,
+                  factors: risk.reasons.map((x) => ({
+                    factor: x.factor,
+                    points: x.points,
+                  })),
+                  computedAt: risk.computedAt,
+                },
+              }
+            : {}),
           live,
           readAt: nowSec,
         } satisfies SitePretradeResponse,

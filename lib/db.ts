@@ -10,6 +10,7 @@ import { initializePositionMetaSchema } from "./positionMeta";
 import { initializeChainFillsSchema } from "./chainFills";
 import { initializeAlertLatencySchema } from "./alertLatency";
 import { initializePerpsSchema } from "./perps/store";
+import { initializeSettleRiskSchema } from "./settleRiskSchema";
 import { initializeFollowVerdictSchema } from "./followVerdictSchema";
 import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
@@ -1279,6 +1280,9 @@ export function openDb(path = "data.sqlite") {
   initializeChainFillsSchema(db);
   initializeAlertLatencySchema(db);
   initializePerpsSchema(db);
+  // 结算风险分(2026-12-17,Y24,lib/settleRisk.ts)。settle_risk 每个市场最新一行(只留这一轮的范围),
+  // settle_risk_day 每天一份快照、留 400 天给回看。研究读数,开关 settle_risk_public 打开之前不对外。
+  initializeSettleRiskSchema(db);
   initializeFollowVerdictSchema(db);
   // 持仓行 metadata 和本站组合单推断的比对(2026-12-17,Y3,lib/positionMeta.ts)。一天一行,只给 /manage
   // 健康度看,不动任何公开数字。留 90 天。

@@ -202,3 +202,43 @@ describe("筹码条的格子", () => {
     expect(k.sub).toBe("Q?：Kalshi 91.0¢ · 本站 95.0¢");
   });
 });
+
+describe("结算风险格(T12)", () => {
+  it("响应里没有 settleRisk(开关关着)→ 不出这一格", () => {
+    expect(cell(base(), "settleRisk")).toBeUndefined();
+  });
+
+  it("有 → 档位加得分的因素;正在被质疑不写分", () => {
+    const c = cell(
+      base({
+        settleRisk: {
+          tier: "high",
+          score: 2,
+          factors: [
+            { factor: "dispute", points: 0 },
+            { factor: "clarify", points: 2 },
+          ],
+          computedAt: 1_900_000_000,
+        },
+      }),
+      "settleRisk",
+    );
+    expect(c).toMatchObject({
+      label: "结算风险",
+      value: "高",
+      muted: false,
+      sub: "正在被质疑 · 规则澄清过 +2",
+    });
+  });
+
+  it("低档、没有因素得分 → 写「五个因素都没得分」", () => {
+    const c = cell(
+      base({
+        settleRisk: { tier: "low", score: 0, factors: [], computedAt: 1 },
+      }),
+      "settleRisk",
+    );
+    expect(c?.value).toBe("低");
+    expect(c?.sub).toBe("五个因素都没得分");
+  });
+});

@@ -19,6 +19,11 @@ import {
 } from "./orders/gapStats";
 import { loadGateB } from "./orders/recordLayers";
 import { getEntityPublic, readEntityClusters } from "./sameEntity";
+import {
+  getSettleRiskPublic,
+  readSettleRiskBacktest,
+  settleRiskPublicGate,
+} from "./settleRisk";
 import { loadCrosscheckReport } from "./settlementCrosscheck";
 import { listTargets } from "./tgTargets";
 import { webPushConfig } from "./webPush";
@@ -346,6 +351,25 @@ function readVerdictPushGate(ctx: GateCtx): GateResult {
   };
 }
 
+function readSettleRiskGate(ctx: GateCtx): GateResult {
+  const state: GateState = getSettleRiskPublic(ctx.db) ? "on" : "off";
+  const b = readSettleRiskBacktest(ctx.db);
+  const g = settleRiskPublicGate(b);
+  return {
+    verdict: g.verdict,
+    state,
+    text: g.text,
+    reading: {
+      markets: b.markets,
+      troubled: b.troubled,
+      baseRate: b.baseRate,
+      highRate: b.tiers[0]?.rate ?? null,
+      highLift: b.highLift,
+      current: b.current,
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 要人看的几项
 
@@ -627,6 +651,20 @@ export const GATES: readonly GateSpec[] = [
     where: ORDER_ENGINE_WHERE,
     manual: false,
     read: readVerdictPushGate,
+  },
+  {
+    id: "settle_risk_public",
+    kind: "switch",
+    label: "结算风险分公开",
+    changes: "市场卡的读数条和跟单结论带上结算风险低 / 中 / 高",
+    basis: "回看：出事的市场满 30 个，高档出事比例至少是基准的两倍",
+    where: {
+      tab: "wf",
+      sub: "signal-health",
+      label: "阈值重推 → 信号健康度",
+    },
+    manual: false,
+    read: readSettleRiskGate,
   },
   {
     id: "hedge_tag",

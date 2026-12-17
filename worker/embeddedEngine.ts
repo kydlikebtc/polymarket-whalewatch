@@ -147,6 +147,14 @@ import {
   pruneFollowVerdicts,
   settleFollowVerdicts,
 } from "../lib/followVerdict";
+import {
+  getSettleRiskPublic,
+  pruneSettleRisk,
+  readSettleRisk,
+  runSettleRisk,
+  SETTLE_RISK_STEP_SEC,
+  settleRiskLogLine,
+} from "../lib/settleRisk";
 import { SETTLE_TICK_MIN } from "../lib/holdingsRules";
 import { COMBO_POLL_SEC } from "../lib/comboRules";
 import { withSendHealth, wrapSendWithHealth } from "../lib/telegramHealth";
@@ -335,7 +343,15 @@ export function startAlertEngine(): void {
   const discordQuotes = new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs));
   // 跟单结论(Y21 T9/T10,lib/followVerdict.ts):自己一个盘口读取器(每轮 8 次,30 秒复用)。下面的结论循环
   // 每 15 秒一轮用它;推送开关(verdict_push)开着时,提醒循环在推送前也用它给买入组下结论,共用同一份预算。
-  const verdictPass = new FollowVerdictPass(db, new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)));
+  // 结算风险分(T12)公开开关开着时,高风险市场的结论判「别追」;关着时不看风险。
+  const verdictPass = new FollowVerdictPass(
+    db,
+    new OrderQuoteReader((asset, timeoutMs) => fetchBook(asset, timeoutMs)),
+    {
+      risk: (c) =>
+        getSettleRiskPublic(db) ? (readSettleRisk(db, c.conditionId)?.tier ?? null) : null,
+    },
+  );
   async function discordLoop() {
     try { await runDiscordCycle(db, { quotes: discordQuotes }); }
     catch { console.error("[discord] cycle failed; inspect Discord delivery status"); }
@@ -1939,6 +1955,29 @@ export function startAlertEngine(): void {
     setTimeout(followVerdictLoop, 15_000);
   }
   setTimeout(followVerdictLoop, 45_000);
+
+  // --- 结算风险分(Y24,T12,lib/settleRisk.ts) ---------------------------------------
+  // 每 30 分钟一轮:行情快照里未平仓量前 500 的市场按规则 v1 打低 / 中 / 高并写原因,存进 settle_risk,
+  // 每天一份快照进 settle_risk_day。退出深度要读盘口和持有人名单,每轮最多 60 个市场(3 个并发),
+  // 读过的 6 小时内沿用。每天清一次 400 天以前的快照。公开要等开关 settle_risk_public(默认关);
+  // 关着时只在 /manage 的回看卡上看得到。不打心跳。
+  let lastSettleRiskPrune = 0;
+  async function settleRiskLoop() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+      const r = await runSettleRisk(db, { nowSec });
+      console.log(settleRiskLogLine(r));
+      if (nowSec - lastSettleRiskPrune >= 86_400) {
+        lastSettleRiskPrune = nowSec;
+        pruneSettleRisk(db, nowSec);
+      }
+    } catch (e) {
+      console.error("[engine] settle risk pass failed", e);
+    }
+    setTimeout(settleRiskLoop, SETTLE_RISK_STEP_SEC * 1000);
+  }
+  // 首轮在启动 11 分钟后:行情快照(第 620 秒)的第一轮已经写完,有市场可打分。
+  setTimeout(settleRiskLoop, 660_000);
 
   // --- 跨平台价差(Coinglass 方向第五期 G18,2026-11-12) -----------------------------
   // /compare 要的 Kalshi 读数,每 10 分钟一轮(lib/kalshiSweep.ts):翻 Kalshi 开着的事件
