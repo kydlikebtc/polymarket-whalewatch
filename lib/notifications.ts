@@ -255,9 +255,21 @@ function currentRecipient(db: DB, userId: number, channel: DeliveryChannel, even
     // 影子档(拆单聚合 P23)开关被手工改成 1 也不发。
     if (strategy?.push_enabled !== 1 || isShadowParams(strategy.params_json)) return null;
   }
-  if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>(channel === "webpush" ? r.webPush : r.channels.includes(channel))&&matchWatchRule(r,event))) return null;
+  // 聪明钱减仓(Y16 T15,lib/myPositions.ts):规则在 position_exit_rules,不在 watch_rules;那边开着、选了这个渠道才发。
+  if ((event.kind as string) === "my_position_exit") {
+    if (!positionExitAllows(db, userId, channel)) return null;
+  } else if (!listWatchRules(db,userId).filter(r=>r.active).slice(0,limits.rules).some(r=>(channel === "webpush" ? r.webPush : r.channels.includes(channel))&&matchWatchRule(r,event))) return null;
   if (channel === "webpush") return countPushDevices(db, userId) > 0 ? String(userId) : null;
   return channel === "telegram" ? user.tgChatId : getDiscordIdentity(db,userId)?.providerUserId ?? null;
+}
+/** 直接读表,不引 lib/myPositions(那边引这个文件)。表不在(旧库)当没开。 */
+function positionExitAllows(db: DB, userId: number, channel: DeliveryChannel): boolean {
+  try {
+    const r = db.prepare("SELECT channels, active FROM position_exit_rules WHERE user_id=?").get(userId) as { channels: string; active: number } | undefined;
+    if (!r || r.active !== 1) return false;
+    const channels = JSON.parse(r.channels) as unknown;
+    return Array.isArray(channels) && channels.includes(channel);
+  } catch { return false; }
 }
 export async function drainNotificationJobs(db: DB, send: (channel: DeliveryChannel, recipientId: string, event: NotificationEvent, authorize: () => boolean) => Promise<void | "delegated">, time: number | (() => number) = nowSeconds, enabledChannels: readonly string[] = ["telegram", "discord"]) {
   const clock = typeof time === "function" ? time : () => time;

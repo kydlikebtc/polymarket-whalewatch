@@ -276,7 +276,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 5547 tests across 435 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (154 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (156 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 

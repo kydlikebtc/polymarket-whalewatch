@@ -38,6 +38,25 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — My positions check-up (我的持仓体检, Y16)
+
+New 我的持仓 tab on `/me`: a signed-in user pastes up to three wallet addresses (public data only, no signature;
+the page says anyone can look up any address) and sees each open position with readings beside it, stated, not
+advised: which side smart money holds and the 24-hour change in the pool's shares on the user's side (rebuilt from
+recorded moves of $1k or more, confirmed exits only), the 7-day net of taker fills of $10k or more toward the user's
+side, where the user's average sits among the top-100 holders' costs (read for the five largest positions only),
+the settlement-risk tier once public, and time to the end date. Holdings are read on page open, cached 10 minutes,
+and charged to the wallet-profile budget at 3 points a wallet; when rate-limited only cached wallets are shown.
+Smart-money exit alert (`my_position_exit`): notifies when smart money's shares on the side the user holds fall by at
+least the chosen share (default 30%, 10–90) within 24 hours, that side having held at least $1,000; one per market
+side per day; paid tier; inbox, Telegram, Discord. The rule lives in its own table, not in `watch_rules`, so code
+from before this change never sees it and every existing rule still parses; a queued delivery whose rule is gone is
+cancelled. An hourly engine pass reads the wallets of users with the alert on, at most 200 a round, the rest queued in
+the order alerts were switched on. Site switch `my_position_exit` (default off, in the switch table and a card under
+信号健康度): while off the pass does not run and the alert cannot be switched on. New tables `user_wallets` and
+`position_exit_rules` (156 tables), deleted with the account, registered as permanent. Holdings rows now carry
+`outcomeIndex`; the pretrade whale-flow reader takes a window.
+
 ### 2026-12-17 — Saved screens (保存筛选, Y23)
 
 Signed-in users can save an Opportunities preset with its filter bar (category, minimum amount, watchlist) from a

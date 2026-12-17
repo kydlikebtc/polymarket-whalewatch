@@ -26,6 +26,7 @@ import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
 import FollowVerdictCard from "./FollowVerdictCard";
 import SettleRiskCard from "./SettleRiskCard";
+import MyPositionExitCard from "./MyPositionExitCard";
 import VerdictPushCard from "./VerdictPushCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
@@ -582,6 +583,7 @@ export default function ManagePage() {
                   <FreshLongshotCard token={token} />
                   <FollowVerdictCard token={token} />
                   <SettleRiskCard token={token} />
+                  <MyPositionExitCard token={token} />
                 </>
               )}
               {wfSub === "order-gates" && (

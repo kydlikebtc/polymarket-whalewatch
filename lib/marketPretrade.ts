@@ -293,16 +293,14 @@ export function readWhaleFlow(
   db: DB,
   cid: string,
   nowSec: number,
+  windowHours: number = PRETRADE_FLOW_HOURS,
 ): { flow: PretradeWhaleFlow | null; reason: string | null } {
   const m = db
     .prepare("SELECT id, first_seen FROM series_market WHERE condition_id = ?")
     .get(cid) as { id: number; first_seen: number } | undefined;
   if (!m) return { flow: null, reason: "not_tracked" };
   const end = hourOf(nowSec);
-  const start = Math.max(
-    end - PRETRADE_FLOW_HOURS * HOUR_SEC,
-    hourOf(m.first_seen),
-  );
+  const start = Math.max(end - windowHours * HOUR_SEC, hourOf(m.first_seen));
   const hours = (
     db
       .prepare(

@@ -38,6 +38,7 @@ const HoldingRowSchema = z.object({
   percentPnl: z.number(), // % unrealized
   redeemable: z.boolean(), // true = market resolved (decided), awaiting redeem
   endDate: z.string().nullable().optional(),
+  outcomeIndex: z.number().int().nullable().optional(),
 });
 
 export interface Holding {
@@ -53,6 +54,8 @@ export interface Holding {
   cashPnl: number;
   percentPnl: number;
   endDate: string | null;
+  /** 上游给的结果序号(0 / 1;多结果市场的一档也是 0 / 1);没给是 null。 */
+  outcomeIndex?: number | null;
 }
 
 export interface HoldingsSummary {
@@ -93,6 +96,7 @@ export function parseHoldings(
       cashPnl: r.cashPnl,
       percentPnl: r.percentPnl,
       endDate: r.endDate ?? null,
+      outcomeIndex: r.outcomeIndex ?? null,
     });
   }
   holdings.sort((a, b) => b.currentValue - a.currentValue);
