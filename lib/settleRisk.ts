@@ -5,6 +5,7 @@ import { fetchMarketHolders, type RawHolderGroup } from "./marketHolders";
 import { mapLimit } from "./mapLimit";
 import { LATEST_FRESH_SEC } from "./marketSnapshot";
 import { phaseOf } from "./resolutions";
+import { getAllSmartTags } from "./smartWallets";
 import { SETTLE_RISK_DAY_KEEP_DAYS } from "./settleRiskSchema";
 
 export {
@@ -399,6 +400,27 @@ export function exitDepthRatio(
   return Math.round(Math.min(...ratios) * 100) / 100;
 }
 
+/**
+ * 持有人名单里不在聪明钱池子里的钱包,两边各自的市值(美元)。名单只有前 100 名,所以是下限。
+ * 第一个结果的代币是 token0,别的算第二个结果。
+ */
+export function outsideValue(
+  groups: readonly RawHolderGroup[],
+  token0: string,
+  pool: ReadonlySet<string>,
+): [number, number] {
+  const out: [number, number] = [0, 0];
+  for (const g of groups) {
+    const side = g.tokenId === token0 ? 0 : 1;
+    for (const h of g.holders) {
+      if (pool.has(h.wallet.toLowerCase())) continue;
+      if (h.valueUsd != null && Number.isFinite(h.valueUsd))
+        out[side] += h.valueUsd;
+    }
+  }
+  return [Math.round(out[0]), Math.round(out[1])];
+}
+
 // ---------------------------------------------------------------- 一轮
 
 export interface SettleRiskRun {
@@ -416,6 +438,8 @@ export interface SettleRiskRun {
 export interface SettleRiskDeps {
   fetchBook?: (token: string) => Promise<ParsedBook>;
   fetchHolders?: (cid: string) => Promise<RawHolderGroup[]>;
+  /** 聪明钱池子(小写地址);不给就读 getAllSmartTags。 */
+  pool?: ReadonlySet<string>;
   nowSec?: number;
 }
 
@@ -446,11 +470,15 @@ export async function runSettleRisk(
   const prevExit = new Map(
     (
       db
-        .prepare("SELECT condition_id, exit_ratio, exit_at FROM settle_risk")
+        .prepare(
+          "SELECT condition_id, exit_ratio, exit_at, out_usd0, out_usd1 FROM settle_risk",
+        )
         .all() as {
         condition_id: string;
         exit_ratio: number | null;
         exit_at: number | null;
+        out_usd0: number | null;
+        out_usd1: number | null;
       }[]
     ).map((r) => [r.condition_id, r]),
   );
@@ -471,7 +499,13 @@ export async function runSettleRisk(
   const loadBook = deps.fetchBook ?? fetchBook;
   const loadHolders =
     deps.fetchHolders ?? ((cid: string) => fetchMarketHolders(cid));
-  const fresh = new Map<string, number | null>();
+  const fresh = new Map<
+    string,
+    { ratio: number | null; out: [number, number] }
+  >();
+  const pool =
+    deps.pool ??
+    new Set([...getAllSmartTags(db).keys()].map((a) => a.toLowerCase()));
   let exitFailed = 0;
   await mapLimit(due, 3, async (m) => {
     try {
@@ -479,10 +513,10 @@ export async function runSettleRisk(
         loadBook(m.token0!),
         loadHolders(m.condition_id),
       ]);
-      fresh.set(
-        m.condition_id,
-        exitDepthRatio(book, groups, m.token0!, m.price!),
-      );
+      fresh.set(m.condition_id, {
+        ratio: exitDepthRatio(book, groups, m.token0!, m.price!),
+        out: outsideValue(groups, m.token0!, pool),
+      });
     } catch {
       exitFailed += 1;
     }
@@ -497,13 +531,14 @@ export async function runSettleRisk(
   );
   const upsert = db.prepare(
     `INSERT INTO settle_risk (condition_id, version, tier, score, f_clarify, f_dispute, f_category,
-       f_time, f_exit, reasons, exit_ratio, exit_at, lead_side, lead_price, computed_at)
+       f_time, f_exit, reasons, exit_ratio, exit_at, lead_side, lead_price, computed_at, out_usd0, out_usd1)
      VALUES (@cid, @version, @tier, @score, @clarify, @dispute, @category, @time, @exit, @reasons,
-       @exitRatio, @exitAt, @leadSide, @leadPrice, @at)
+       @exitRatio, @exitAt, @leadSide, @leadPrice, @at, @out0, @out1)
      ON CONFLICT(condition_id) DO UPDATE SET version = excluded.version, tier = excluded.tier,
        score = excluded.score, f_clarify = excluded.f_clarify, f_dispute = excluded.f_dispute,
        f_category = excluded.f_category, f_time = excluded.f_time, f_exit = excluded.f_exit,
        reasons = excluded.reasons, exit_ratio = excluded.exit_ratio, exit_at = excluded.exit_at,
+       out_usd0 = excluded.out_usd0, out_usd1 = excluded.out_usd1,
        lead_side = excluded.lead_side, lead_price = excluded.lead_price,
        computed_at = excluded.computed_at`,
   );
@@ -535,13 +570,19 @@ export async function runSettleRisk(
       const cat = categoryRatio(rates, m.category);
       let exitRatio: number | null;
       let exitAt: number | null;
-      if (fresh.has(m.condition_id)) {
-        exitRatio = fresh.get(m.condition_id) ?? null;
+      let out0: number | null;
+      let out1: number | null;
+      const read = fresh.get(m.condition_id);
+      if (read) {
+        exitRatio = read.ratio;
         exitAt = startedAt;
+        [out0, out1] = read.out;
       } else {
         const p = prevExit.get(m.condition_id);
         exitRatio = p?.exit_ratio ?? null;
         exitAt = p?.exit_at ?? null;
+        out0 = p?.out_usd0 ?? null;
+        out1 = p?.out_usd1 ?? null;
       }
       const r = scoreSettleRisk({
         clarifications: (clarifyCount.get(m.condition_id) as { n: number }).n,
@@ -567,6 +608,8 @@ export async function runSettleRisk(
         reasons: JSON.stringify(r.reasons),
         exitRatio,
         exitAt,
+        out0,
+        out1,
         leadSide: lead,
         leadPrice: m.price == null ? null : lead === 0 ? m.price : 1 - m.price,
         at: startedAt,

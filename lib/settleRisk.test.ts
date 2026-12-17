@@ -5,6 +5,7 @@ import type { RawHolderGroup } from "./marketHolders";
 import {
   categoryRatio,
   exitDepthRatio,
+  outsideValue,
   getSettleRiskPublic,
   pruneSettleRisk,
   readCategoryRates,
@@ -150,6 +151,14 @@ describe("退出深度倍数", () => {
   it("没有持有人 → null", () => {
     expect(exitDepthRatio(book, [], "t0", 0.6)).toBeNull();
   });
+
+  it("池外持有人两边市值:池子里的钱包不算,地址大小写不论", () => {
+    const g0 = holders("t0", [50, 100, 300]);
+    g0.holders[2].wallet = "0xPOOL";
+    expect(
+      outsideValue([g0, holders("t1", [10, 20])], "t0", new Set(["0xpool"])),
+    ).toEqual([150, 30]);
+  });
 });
 
 let db: DB;
@@ -249,6 +258,7 @@ describe("一轮", () => {
     let reads = 0;
     const deps = {
       nowSec: NOW,
+      pool: new Set<string>(),
       fetchBook: async () => {
         reads += 1;
         return {
@@ -279,9 +289,18 @@ describe("一轮", () => {
     await runSettleRisk(db, deps);
     const r = readSettleRisk(db, cid(1));
     expect(r?.reasons.map((x) => x.factor)).toEqual(["exit"]);
+    // 读退出深度时顺手记下池外持有人两边的市值(机会榜读);沿用的那几轮不丢。
+    const out = () =>
+      db
+        .prepare(
+          "SELECT out_usd0, out_usd1 FROM settle_risk WHERE condition_id = ?",
+        )
+        .get(cid(1));
+    expect(out()).toEqual({ out_usd0: 1000, out_usd1: 0 });
     expect(r?.score).toBe(2);
     await runSettleRisk(db, { ...deps, nowSec: NOW + 1800 });
     expect(reads).toBe(1);
+    expect(out()).toEqual({ out_usd0: 1000, out_usd1: 0 });
     await runSettleRisk(db, {
       ...deps,
       nowSec: NOW + SETTLE_RISK_RULES.exit.freshSec,

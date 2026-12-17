@@ -125,6 +125,11 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { want: "Polymarket 现在整体在发生什么？", label: "总览", href: "/" },
       { want: "现在谁在下大单？", label: "大单流", href: "/trades" },
       {
+        want: "今天看什么：四个预设各一张表，看聪明钱在买什么、押反了什么，哪些快结算的还值得买。",
+        label: "机会榜",
+        href: "/opportunities",
+      },
+      {
         want: "全场哪些市场成交最大、涨跌最多？",
         label: "全市场总表",
         href: "/markets",
@@ -346,6 +351,31 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { label: "大单流", href: "/trades" },
     ],
     guideId: "overview",
+  },
+  {
+    id: "opportunities",
+    group: "market",
+    title: "机会榜",
+    href: "/opportunities",
+    lead: "今天看什么：四个预设各一张表，点市场名去市场卡细看。",
+    what: [
+      "四个预设：聪明钱在买、价格还没走远；聪明钱和池外持有人方向相反；临近结算的高年化；可跟的提醒最多。",
+      "每个预设一张表，第一列是市场，后面是这个预设用到的读数和口径提示。",
+    ],
+    steps: [
+      "在页面上方点一个预设，按钮上的数是筛完以后的市场个数。",
+      "用筛选条上的「品类」「最小金额」「只看自选」缩小范围；最小金额只管前两张表。",
+      "点市场名在新标签页打开市场卡。",
+    ],
+    tips: [
+      "「池外持有人」不是散户：是前 100 名持有人里不在聪明钱池子里的钱包，是下限。",
+      "「—」是没有读数，不是 0。预设写在网址里，复制地址栏发给别人打开是同一张表。",
+    ],
+    links: [
+      { label: "尾盘年化与加总偏离", href: "/yield" },
+      { label: "资金流向", href: "/flow" },
+    ],
+    guideId: "opportunities",
   },
   {
     id: "markets",

@@ -1053,4 +1053,30 @@ export const DICT_GUIDE: Record<string, string> = {
     "Market-maker inventory mostly piles up from passive fills: when others sell to them they hold more, which is not a view on that side. If the lookback shows the price mostly moving against them, they were mostly the side getting picked off. Only market makers among the top 100 on each side whose profile this site has read are counted, so it is a lower bound. Display only; it reaches no signal or record.",
   "下单前看一眼（筹码条）：页头和现价下面一排读数——聪明钱两边（本站聪明钱池最新一张持仓快照里两边各几个钱包、多少钱）、鲸鱼 24 小时净买入（单笔 ≥ $10,000 的主动成交押向哪边）、前十大持有人占未平仓量、每边持仓在水下的占比、第一个结果上下 2¢ 的盘口深度、领先一边到 90¢ 时的到期年化（和 /yield 同一个算法，含手续费），有 Kalshi 配对的再加一格价差。持有人和盘口点「读持有人和盘口」才读；读不到的格写横线和原因。只是读数，不是信号。":
     "Before you trade (the readings strip): a row of readings under the header and prices: smart money by side (wallets and value on each side in the latest holdings snapshot of this site's smart-money pool), whale net buying over 24 h (which side taker fills of $10,000 or more went to), the top-10 holders' share of open interest, the share of each side's holders underwater, book depth within 2¢ of the mid on the first outcome, and the yield to end when the leading side is at 90¢ or more (same method as /yield, fees included); markets paired with Kalshi get one more cell for the gap. Holders and the book are read only when you tap “Read holders and book”; a cell that cannot be read shows a dash and the reason. Readings only, not a signal.",
+
+  // -------- 机会榜(/opportunities,2026-12-17,Y23)。页面上的字在 opportunities 分片。
+  "今天看什么：四个预设各一张表，都是本站已有读数的组合。":
+    "What to look at today: four presets, one table each, all built from readings the site already has.",
+  "聪明钱在买，价格还没走远：最近 24 个整点小时里，池内钱包单笔 ≥ $2,000 的主动成交净流向一边，而这一边的现价比聪明钱持仓快照里的均价高出不到 3¢。按净买入额排。":
+    "Smart money buying, price hasn't run: over the last 24 complete hours, taker fills of $2,000 or more by pool wallets net toward one side, and that side's price is less than 3¢ above the smart-money average in the holdings snapshot. Sorted by net buying.",
+  "聪明钱和池外持有人方向相反：聪明钱持仓快照两边市值的差，和前 100 名持有人里不在池子里的钱包两边市值的差，押在相反的两边。按聪明钱净持仓排。":
+    "Smart money vs holders outside the pool: the difference between the two sides' value in the smart-money holdings snapshot, and the same difference for top-100 holders not in the pool, point to opposite sides. Sorted by smart money's net position.",
+  "临近结算的高年化：尾盘年化页的同一张表（领先一边到 90¢，按卖一买进拿到结算），按年化从高到低。":
+    "High yield near resolution: the same table as the endgame yield page (leading side at 90¢ or more, buying at the ask and holding to resolution), highest annual rate first.",
+  "可跟的提醒最多：过去 24 小时大额、聪明钱买入提醒的跟单结论里，「可跟」最多的市场。":
+    "Most followable alerts: markets with the most Follow checks among large and smart-money buy alerts over the last 24 hours.",
+  "在页面上方切换四个预设，每个按钮上写着筛完以后有几个市场；选的预设写在地址里。":
+    "Switch between the four presets at the top; each button shows how many markets are left after filtering. The chosen preset is kept in the URL.",
+  "顶栏下面的筛选条读品类、最小金额和只看自选。最小金额只管前两张表的金额（聪明钱净买入、净持仓）；时间窗这一页没有。":
+    "The filter bar under the top bar applies category, minimum amount and watchlist only. The minimum amount applies only to the first two tables (smart money net buying and net position); this page has no time window.",
+  "点市场名在新标签页打开市场卡，下单前看一眼那里的读数条。页面每 60 秒自己刷新。":
+    "Click a market to open its card in a new tab and check the readings strip before trading. The page refreshes itself every 60 seconds.",
+  "「池外持有人」是前 100 名持有人里不在聪明钱池子里的钱包，不等于散户。持有人接口只给前 100 名，所以是下限；这一份由结算风险分那条循环读退出深度时顺手记下，未平仓量前 500 的市场大约 6 小时读一次。":
+    "“Holders outside the pool” are top-100 holders not in the smart-money pool, which is not the same as retail. The holder API lists only the top 100, so it is a lower bound; the settlement-risk loop records it while reading exit depth, about once every 6 hours for the top 500 markets by open interest.",
+  "聪明钱的均价和净持仓来自每小时一张的持仓快照，旧过 3 小时就不用；两边仓位差不多大的对冲钱包不算在任何一边。":
+    "Smart money's average price and net position come from the hourly holdings snapshot and are not used once it is older than 3 hours; hedged wallets with both sides about equal count on neither side.",
+  "结算风险分公开以后，第三张表去掉高风险的市场并标出档位；没公开时不过滤。":
+    "Once the settlement risk score is public, the third table drops high-risk markets and shows each market's tier; until then nothing is filtered.",
+  "全部是研究读数，不是信号：这一页不发告警、不进战绩，也不是买卖建议。":
+    "All of it is research reading, not a signal: this page sends no alerts, feeds no record and is not trading advice.",
 };

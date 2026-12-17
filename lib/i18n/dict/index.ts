@@ -38,6 +38,7 @@ import { DICT_FLOW } from "./flow";
 import { DICT_WIPEOUT } from "./wipeout";
 import { DICT_VOLUME } from "./volume";
 import { DICT_COMPARE } from "./compare";
+import { DICT_OPPORTUNITIES } from "./opportunities";
 
 export const DICT: Record<string, string> = {
   ...DICT_COMMON,
@@ -78,4 +79,5 @@ export const DICT: Record<string, string> = {
   ...DICT_WIPEOUT,
   ...DICT_VOLUME,
   ...DICT_COMPARE,
+  ...DICT_OPPORTUNITIES,
 };
