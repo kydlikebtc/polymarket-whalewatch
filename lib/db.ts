@@ -1262,6 +1262,12 @@ export function openDb(path = "data.sqlite") {
   db.exec(`
     CREATE TABLE IF NOT EXISTS order_gap_stats (day TEXT NOT NULL, kind TEXT NOT NULL, bucket TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, bucket));
   `);
+  // 开关与闸门的每日读数(2026-12-17,Y1,lib/gateDaily.ts)。一行 = 某个 UTC 日的一个编号:结论
+  // (ready/wait/thin/na)、开关当时开没开、一句话读数、原始读数(JSON)和读了多少毫秒。引擎每天算一次,
+  // 接在每日自检后面发运维出口,管理页的开关总表读它。留 400 天;删了只丢以前的读数,不动任何公开数字。
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gate_daily (day TEXT NOT NULL, gate_id TEXT NOT NULL, verdict TEXT NOT NULL, state TEXT, text TEXT NOT NULL, wait_days INTEGER, reading TEXT NOT NULL, ms INTEGER NOT NULL, computed_at INTEGER NOT NULL, PRIMARY KEY (day, gate_id));
+  `);
   // 合单引擎(2026-12-03,拆单聚合 S10,lib/orders/engine.ts、lib/orders/store.ts)。同一钱包、
   // 同一结果代币、同一方向、间隔不超过 gapSec 的成交并成一张合单,触发了才落库:
   // - orders:一张合单。open_key(钱包、代币、方向、首笔时间)唯一,两个进程抢同一张时兜底;
