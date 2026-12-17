@@ -1,3 +1,4 @@
+import { latencyKindOf, recordLatency } from "./alertLatency";
 import type { DB } from "./db";
 import { discordCredentials, discordPublicDelaySec, discordPublicUrl, DiscordSnowflake, getDiscordSettings, listDiscordRoutes, listDiscordTargets, type DiscordTarget } from "./discordConfig";
 import { discordDueAt, discordRouteMatches, listDiscordEvents, type DiscordEvent } from "./discordEvents";
@@ -154,6 +155,12 @@ export async function processDiscordDeliveries(db: DB, deps: DiscordClientDeps &
             now = time();
             db.transaction(() => {
                 db.prepare("UPDATE discord_jobs SET status='sent',delivered_at=?,message_id=?,last_error=NULL WHERE id=?").run(now, msg.id, job.id);
+                // 提醒延迟（Y25）：大额、聪明钱、合单三类记一行；到期时间晚于入队的是有意延后的路由。
+                const latencyKind = latencyKindOf(event);
+                if (latencyKind) {
+                    const due = (db.prepare("SELECT due_at, created_at FROM discord_jobs WHERE id=?").get(job.id) as { due_at: number; created_at: number } | undefined);
+                    recordLatency(db, { alertKey: `${event.eventKey}|${job.target_id}`, kind: latencyKind, outlet: "discord", tradeTs: event.order?.delayed ? event.order.delayed.firedAt : event.emittedAt, seenAt: due?.created_at ?? null, sentAt: now, delayed: due ? due.due_at > due.created_at + 1 : false });
+                }
                 if (event.order && plan && !event.order.delayed)
                     registerDiscordOrderMessage(db, { rootId: event.order.rootId, eventId: event.order.eventId, targetId: target!.id, channelId: target!.channelId, messageId: msg.id, rev: plan.rev, hash: plan.hash, role: plan.role, nowSec: now });
                 db.prepare("UPDATE discord_targets SET last_ok_at=?,last_error=NULL WHERE id=?").run(now, target!.id);

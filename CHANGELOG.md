@@ -38,6 +38,18 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Alert latency, measured and published (提醒延迟, Y25)
+
+How long from a trade to the alert leaving this site. Each successful send writes one `alert_latency` row (90 days):
+Telegram large and smart-money alerts from the alert cycle (trade time = the group's last fill, the same basis as the
+message's 「成交于」 line; read time = when the cycle finished reading the trade feed), Telegram order roots (the
+order's last fill at send time), and Discord large and order jobs (the event's time; read time = when the job was
+queued; a route whose due time is later than its queue time is marked delayed). `/api/record/latency` (public,
+cached 60 s) and a /record card give the 7-day median and 90th percentile per type, split into trade→read and
+read→sent, with the delayed Discord tier on its own row; /manage 健康度 splits the same numbers by outlet. Trade
+times are whole seconds, so figures carry about one second of error. Measurement only: nothing about collection or
+delivery changed.
+
 ### 2026-12-17 — Polymarket links from one place, with optional referral parameters (推荐链接, Y26)
 
 Every link to polymarket.com (market and profile links on 18 pages, Telegram alerts, consensus, the bot's market and

@@ -12,6 +12,7 @@ import { getTelegramHealth, type TelegramHealth } from "./telegramHealth";
 import { readActiveAlarms, type ActiveAlarm } from "./upstreamAlarm";
 import { readPositionMeta, type PositionMetaSummary } from "./positionMeta";
 import { readChainFillSummary, type ChainFillSummary } from "./chainFills";
+import { readLatency, type LatencyReport } from "./alertLatency";
 import { readUpstreamStats, type UpstreamStats } from "./upstreamMeter";
 
 // /manage 运营页的数据层(admin 视角,与 /record 的公开口径刻意分开):
@@ -404,6 +405,8 @@ export interface AdminSignalOverview {
     positionMeta: PositionMetaSummary;
     /** 链上大额成交对账,近 7 天(Y4,lib/chainFills.ts)。 */
     chainFills: ChainFillSummary;
+    /** 提醒延迟,近 7 天,按出口拆开(Y25,lib/alertLatency.ts)。 */
+    alertLatency: LatencyReport;
     /**
      * 技能池快照(第五批,lib/skillPool.ts):技能共识靠它计票。null = 从未计算;
      * stale = 超过 48h,此时技能共识 fail-closed 不开仓 —— 运营者要能一眼看见。
@@ -644,6 +647,7 @@ export function buildAdminSignalOverview(
       upstreamAlarms: readActiveAlarms(db, nowSec),
       positionMeta: readPositionMeta(db, 7, nowSec * 1000),
       chainFills: readChainFillSummary(db, nowSec, 7),
+      alertLatency: readLatency(db, nowSec, 7),
       skillPool: (() => {
         const m = readSkillPoolMeta(db);
         return m

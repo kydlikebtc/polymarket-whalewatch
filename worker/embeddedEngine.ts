@@ -166,6 +166,7 @@ import { maybeFlushUpstreamMeter } from "../lib/upstreamMeter";
 import { maybeFlushPositionMeta } from "../lib/positionMeta";
 import { maybeChainFillCheck } from "../lib/chainFills";
 import { refreshReferralParams } from "../lib/referral";
+import { maybePruneAlertLatency } from "../lib/alertLatency";
 import { recordUpstreamLag } from "../lib/upstreamLag";
 import { readUpstreamStatus } from "../lib/upstreamStatus";
 import { runTgContentCycle } from "../lib/tgContent";
@@ -717,6 +718,8 @@ export function startAlertEngine(): void {
       // 链上大额成交对账(Y4):上一个整点小时过了 10 分钟还没读就在后台读一次(每小时 ≤ 10 次节点调用,
       // 同一时刻只有一个在飞,自己吞异常,不挡这条循环)。
       void maybeChainFillCheck(db);
+      // 提醒延迟量测（Y25）：90 天以前的行一小时清一次。
+      maybePruneAlertLatency(db);
       // 开关与闸门的每日读数（Y1）：今天没算过就算一遍（同步，算完才往下走，所以紧接着的自检能读到
       // 今天的行），刚变成「可以开」的各发一条运维消息。
       maybeGateDaily(db, sendOps).catch((e) =>

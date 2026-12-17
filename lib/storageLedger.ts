@@ -1,5 +1,6 @@
 // Bare specifiers on purpose (same as lib/dbBackup.ts): the webpack dev fallback
 // can't resolve the "node:" scheme in server bundles.
+import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
 import fs from "fs";
 import path from "path";
 import { ACCUM_RULES } from "./accumAlerts";
@@ -252,6 +253,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "持仓行 metadata 和组合单推断的比对计数",
     prunedBy: "持仓元数据比对落盘（引擎每轮，60 秒节流）",
+  },
+  {
+    table: "alert_latency",
+    column: "sent_at",
+    unit: "sec",
+    keepDays: ALERT_LATENCY_KEEP_DAYS,
+    archive: false,
+    what: "每条发出去的提醒从成交到发出用了多久（一条提醒一个出口一行）",
+    prunedBy: "提醒延迟量测（引擎每小时清一次）",
   },
   {
     table: "chain_fill_check",
