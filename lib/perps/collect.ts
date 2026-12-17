@@ -71,8 +71,8 @@ export async function runPerpsRound(
   const base = opts.fetcher;
   const fetcher: PerpsFetcher | undefined = async (url) => {
     requests++;
-    if (opts.gapMs && requests > 1)
-      await new Promise((r) => setTimeout(r, opts.gapMs));
+    const gap = opts.gapMs ?? PERPS_GAP_MS;
+    if (gap > 0 && requests > 1) await new Promise((r) => setTimeout(r, gap));
     return base
       ? base(url)
       : (await import("./client")).defaultPerpsFetcher(url);
