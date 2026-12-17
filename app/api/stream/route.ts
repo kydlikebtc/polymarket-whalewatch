@@ -5,6 +5,7 @@ import {
 } from "../../../lib/contractAccess";
 import type { ApiError } from "../../../lib/contractResponses";
 import { openDb } from "../../../lib/db";
+import { partnerForKey } from "../../../lib/partners";
 import { parseStreamParams, scopeKinds } from "../../../lib/streamRules";
 import { streamBody, streamHub } from "../../../lib/whaleStream";
 
@@ -53,6 +54,7 @@ export async function GET(req: Request) {
   if (!parsed.ok) return error(400, parsed.error);
 
   let gate: ReturnType<typeof gateContract>;
+  let partner: ReturnType<typeof partnerForKey> = null;
   let db: ReturnType<typeof openDb> | null = null;
   try {
     db = openDb(process.env.DASH_DB ?? "data.sqlite");
@@ -60,6 +62,8 @@ export async function GET(req: Request) {
       what: "the live stream",
       capability: "stream",
     });
+    // 合作方(T25):这条连接的 item / order 多一个 links;没有合作方的 key 一切照旧。
+    if (gate.ok) partner = partnerForKey(db, gate.access.keyId ?? null);
   } catch (e) {
     console.error("[/api/stream] gate failed:", e);
     return error(500, e instanceof Error ? e.message : String(e));
@@ -109,6 +113,7 @@ export async function GET(req: Request) {
           since: parsed.params.since,
           lastEventId: req.headers.get("last-event-id"),
           ...(access.apiPlan ? { maxPerKey } : {}),
+          ...(partner ? { partner } : {}),
         },
         sink,
       ).detach,

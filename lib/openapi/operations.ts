@@ -687,7 +687,7 @@ export const OPERATIONS: OperationSpec[] = [
     events: {
       hello: "StreamHello",
       item: "StreamItem",
-      order: "OrderEvent",
+      order: "StreamOrderEvent",
       status: "StreamStatus",
       bye: "StreamBye",
     },

@@ -7,6 +7,7 @@ import {
 } from "./signalBus";
 import { SIGNAL_DISCLAIMER } from "./signalPush";
 import { listBusDefs, matchedDefs } from "./busDefs";
+import { partnerForKey, partnerLinks } from "./partners";
 import {
   postWebhookBody,
   recordWebhookResult,
@@ -63,6 +64,11 @@ export const BusEventV1Schema = z.object({
    */
   bus: BusSignalSchema,
   notice: z.string(),
+  /**
+   * 只在这把 key 有合作方记录时出现(T25,§10):trade 是带合作方自己下单参数的 Polymarket 事件页
+   * 链接,没有事件 slug 时是 null。没有合作方的 key 收到的载荷里根本没有这个字段。
+   */
+  links: z.object({ trade: z.string().nullable() }).optional(),
 });
 export type BusEventV1 = z.infer<typeof BusEventV1Schema>;
 
@@ -147,6 +153,9 @@ export async function runBusWebhookCycle(
       if (claim.run(row.id, channel, nowSec).changes !== 1) continue;
 
       const ev = buildBusEvent(row);
+      // 合作方(T25):多一个 links,只发给它自己;别的 key 的载荷逐字节不变。
+      const partner = partnerForKey(db, current.apiKeyId);
+      if (partner) ev.links = partnerLinks(row.eventSlug, partner);
       const result = await postWebhookBody(
         current,
         JSON.stringify(ev),

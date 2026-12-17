@@ -47,6 +47,7 @@
 | `/embed/market/{cid}`            | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：一个市场的价格（§13）         |
 | `/embed/oi`                      | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：全站未平仓量（§13）           |
 | `/embed/index/{id}`              | `GET`                 | 无（公开）    | 60s   | 可嵌入走势图卡：每日指数（§13）               |
+| `/embed/smart-money/{cid}`       | `GET`                 | 无（公开）    | 60s   | 合作方小组件：聪明钱两边和最近大单（§13）     |
 | `/api/auth/login`                | `GET`                 | 一次性登录码  | 无    | 消费 Telegram bot 签发的登录码，置会话（§17） |
 | `/api/auth/telegram`             | `GET`                 | HMAC 签名验证 | 无    | Telegram Login Widget 回调（§17）             |
 | `/api/auth/logout`               | `POST`                | 会话 cookie   | 无    | 登出：吊销会话并清 cookie（§17）              |
@@ -822,8 +823,14 @@ interface BusEventV1 {
   id: number; // bus_signals.id
   bus: BusSignal; // 与 §7 的 bus[] 单条完全同形
   notice: string;
+  links?: { trade: string | null }; // 只发给挂了合作方的 key（2026-12-17）
 }
 ```
+
+**合作方的 `links`**（2026-12-17）：运营者可以给一把 key 挂一个合作方（下单机器人、交易终端），存它自己的
+下单链接参数（builder 码或推荐参数）。挂了的 key 收到的每条事件多一个 `links.trade`：带它参数的 Polymarket
+事件页链接，这件事没有事件 slug 时是 `null`。**没挂合作方的 key 收到的载荷逐字节不变**，这个字段根本不
+出现。实时流（§24）的 `item`、`order` 同一条规矩。
 
 「完全同形」不是承诺而是事实：推拉两条路径嵌的是**同一份** zod schema
 （`lib/signalBus.ts` 的 `BusSignalSchema`），并有一条从真实数据现算字段集的
@@ -1143,6 +1150,28 @@ HTML、零脚本、60s 缓存、`noindex`，固定携带署名回链。`?theme=d
   style="border:0;max-width:100%"
   loading="lazy"
   title="WhaleWatch · Smart-money buy share"
+></iframe>
+```
+
+### `GET /embed/smart-money/{cid}`
+
+2026-12-17 新增，给合作方（下单机器人、交易终端）嵌进自己页面的小组件：一个市场的聪明钱两边（和市场卡
+「筹码」那一格同一份：本站聪明钱池的持仓快照，一个钱包只算一边，两边都有仓的算对冲、不算），和这个市场近
+7 天最近 5 笔大单。底下一个「Trade on Polymarket」按钮和「Data from WhaleWatch」署名。
+
+- `?partner=<合作方编号>`：按钮带这个合作方自己的下单参数（运营者在管理页登记），署名旁边写它的名字。编号
+  不对、不存在就用本站的链接参数，**不报错**。
+- `?theme=dark` 深色版。其余和走势卡一样：自包含 HTML、零脚本、`noindex`、60s 缓存、署名回链、零上游、同一
+  份限流。本站对这个市场什么读数都没有时给一张说明卡，不画按钮。建议 iframe 宽 420、高 360（宽 320 时高 400）。
+
+```html
+<iframe
+  src="https://whalewatch.wired.fund/embed/smart-money/0x…?partner=3"
+  width="420"
+  height="360"
+  style="border:0;max-width:100%"
+  loading="lazy"
+  title="WhaleWatch · smart money"
 ></iframe>
 ```
 
@@ -1527,6 +1556,12 @@ Polymarket 自己的持仓接口返回空，而按买卖推算出来的敞口是
 ---
 
 ## 16. 变更记录
+
+- **2026-12-17** **合作方**（Builder 合作包）：运营者可以给一把 key 挂一个合作方，存它自己的下单链接参数。
+  挂了的 key 收到的 webhook bus 事件（§10）和实时流的 `item`、`order`（§24）多一个 `links.trade`（带它参数的
+  事件页链接，没有事件 slug 时是 `null`）；**没挂合作方的 key 收到的东西逐字节不变**。实时流 `order` 事件在
+  机读版里改指 `StreamOrderEvent`（合单对象 + 可选的 `links`）。新增合作方小组件 `GET /embed/smart-money/{cid}`
+  （§13）：聪明钱两边和最近大单，`?partner=` 让下单按钮带合作方的参数。
 
 - **2026-12-17** 新增 `POST /api/wallets/intel`（§27，批量钱包情报）：一次最多 100 个地址，回本站本地库里
   的成绩、聪明钱池、标签、跟单结论、首次出现时间；本站没见过的地址回 `known: false`，不调上游。要 `wallet`
@@ -3650,7 +3685,11 @@ data: {"rootId":8123,"orderId":8131,"event":"add","seq":1,"at":1794463228,"mode"
 - **中间有代理的**：确认它不攒包（响应头带了 `X-Accel-Buffering: no`，nginx 认这个），读超时不短于 60 秒
   （服务端至少每 15 秒写一行）。
 - 机读版（§1）里这条的 `200` 是 `text/event-stream`，`x-sse-events` 把五种事件分别指到 `StreamHello`、
-  `StreamItem`、`OrderEvent`、`StreamStatus`、`StreamBye`。
+  `StreamItem`、`StreamOrderEvent`、`StreamStatus`、`StreamBye`（`StreamOrderEvent` 就是合单对象，加上
+  合作方才有的 `links`）。
+- **合作方的 `links`**（2026-12-17）：这把 key 挂了合作方（§10 末尾），`item` 和 `order` 的 data 多一个
+  `links.trade`（带它自己下单参数的事件页链接，没有事件 slug 是 `null`）；补发的那几条也带。连上时读一次
+  合作方的参数，运营者改了参数，重连后生效。没挂合作方的连接收到的和以前一样。
 
 Node 18 以上，不用装包：
 

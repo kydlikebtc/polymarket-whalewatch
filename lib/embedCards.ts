@@ -32,6 +32,9 @@ export const EMBED_PALETTE: Record<
     link: string;
     /** 走势图卡悬停那一段的底色(app/embed/chartCards.ts),淡到不挡线。 */
     hover: string;
+    /** 身份色 1、2(第一个结果、第二个结果),和 globals.css 的 --ww-series-1/2 同值;不表示涨跌。 */
+    series1: string;
+    series2: string;
   }
 > = {
   // light 是站点本体的 Etherscan 风点值(与 app/globals.css 的 --ww-* 一一
@@ -47,6 +50,8 @@ export const EMBED_PALETTE: Record<
     down: "#dc3545",
     link: "#0784c3",
     hover: "rgba(8,29,53,0.06)",
+    series1: "#2a78d6",
+    series2: "#eb6834",
   },
   dark: {
     bg: "#081d35",
@@ -57,6 +62,8 @@ export const EMBED_PALETTE: Record<
     down: "#ff7b86",
     link: "#4db8e8",
     hover: "rgba(255,255,255,0.08)",
+    series1: "#3987e5",
+    series2: "#d95926",
   },
 };
 

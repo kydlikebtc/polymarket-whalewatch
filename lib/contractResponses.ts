@@ -12,6 +12,8 @@ import type {
 } from "./dataApi";
 import type { DataInterval, DataPlan } from "./dataApiRules";
 import type { DataIndexHistory } from "./indexBoard";
+import type { OrderObject as OrderObjectForStream } from "./orders/object";
+import type { PartnerLinks } from "./partners";
 import type { WalletIntelWallet } from "./walletIntel";
 import type {
   BigWinnersBody,
@@ -71,6 +73,13 @@ export type {
   OrderChainFigures,
   OrderFigures,
 } from "./orders/object";
+/**
+ * 实时流 order 事件的 data(§24):合单对象;这把 key 有合作方记录时(T25)多一个 links。
+ */
+export type StreamOrderEvent = OrderObjectForStream & {
+  /** 只在这把 key 有合作方记录时出现:带合作方自己下单参数的链接。 */
+  links?: PartnerLinks;
+};
 // 合单状态查询(§25)里一张合单、一笔成交、一次盘口读数的形状。
 export type { OrderFill, OrderQuote, OrderView } from "./contractViews";
 

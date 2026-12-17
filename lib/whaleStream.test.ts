@@ -977,3 +977,68 @@ describe("合单事件(kind=order)", () => {
     expect(status.at(-1)!.data).toMatchObject({ lastItemAt: null });
   });
 });
+
+describe("合作方(T25):links 只发给它自己的连接", () => {
+  it("两个合作方各带各的参数,互不串;没挂合作方的连接收到的帧和以前一样(没有 links)", () => {
+    const hub = makeHub();
+    const a = sink();
+    const b = sink();
+    const plain = sink();
+    hub.attach(
+      open({ subject: "apikey:11", partner: { params: [["ref", "alpha"]] } }),
+      a,
+    );
+    hub.attach(
+      open({ subject: "apikey:12", partner: { params: [["via", "beta"]] } }),
+      b,
+    );
+    hub.attach(open({ subject: "apikey:13" }), plain);
+    a.take();
+    b.take();
+    plain.take();
+    trade(NOW + 2, 7, 30_000);
+    // 组合单没有事件 slug:合作方收到 links.trade = null。
+    combo(NOW + 3, 8, 30_000);
+    clock = NOW + 5;
+    hub.tick();
+    const gotA = items(a.take());
+    const gotB = items(b.take());
+    const gotPlain = items(plain.take());
+    expect(gotA.map((g) => g.data!.links)).toEqual([
+      { trade: "https://polymarket.com/event/event-7?ref=alpha" },
+      { trade: null },
+    ]);
+    expect(gotB[0].data!.links).toEqual({
+      trade: "https://polymarket.com/event/event-7?via=beta",
+    });
+    for (const g of gotPlain) expect("links" in g.data!).toBe(false);
+    // 除了 links,合作方收到的和别人一模一样(同一个 id、同一份 data)。
+    const { links: _drop, ...rest } = gotA[0].data!;
+    expect(rest).toEqual(gotPlain[0].data);
+    expect(gotA[0].id).toBe(gotPlain[0].id);
+  });
+
+  it("补发也带 links(连上时按 since 补的那几条)", () => {
+    trade(NOW - 60, 7, 30_000);
+    const hub = makeHub();
+    hub.attach(open({ subject: "apikey:20" }), sink());
+    clock = NOW + 5;
+    hub.tick();
+    const s = sink();
+    hub.attach(
+      open({
+        subject: "apikey:21",
+        since: NOW - 3600,
+        partner: { params: [["ref", "alpha"]] },
+      }),
+      s,
+    );
+    const got = items(s.take());
+    expect(got.length).toBeGreaterThan(0);
+    for (const g of got) {
+      expect(g.data!.links).toEqual({
+        trade: "https://polymarket.com/event/event-7?ref=alpha",
+      });
+    }
+  });
+});
