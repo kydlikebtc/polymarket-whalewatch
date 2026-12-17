@@ -470,6 +470,70 @@ export default function HealthSection({
               {`共登记 ${UPSTREAM_ROUTES.length} 条，金丝雀每天核对`}
             </div>
           </StatCard>
+          {/* 链上大额成交对账(Y4,lib/chainFills.ts):链上吃单 ≥ $10k 的,本站成交流有没有漏。
+              按金额算的漏掉比例过 1% 是「成交流漏大宗」(链上补读并入 T44),否则「没有发现漏」。旧版接口没有这一块。 */}
+          {ops.chainFills && (
+            <StatCard label="链上大额成交对账 · 近 7 天">
+              {ops.chainFills.hours === 0 ? (
+                <>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--ww-text-faint)" }}
+                  >
+                    —
+                  </div>
+                  <div className="kpi-sub">还没有读数(引擎每小时读一次上一个整点小时)</div>
+                </>
+              ) : (
+                <>
+                  <div
+                    className="kpi-value"
+                    style={
+                      ops.chainFills.verdict === "missing"
+                        ? { color: "var(--ww-down)" }
+                        : ops.chainFills.verdict === "thin"
+                          ? { color: "var(--ww-text-faint)" }
+                          : undefined
+                    }
+                  >
+                    {ops.chainFills.missRate == null
+                      ? "—"
+                      : `${(ops.chainFills.missRate * 100).toFixed(2)}%`}
+                    <span className="muted" style={{ fontSize: "0.72em" }}>
+                      {ops.chainFills.verdict === "missing"
+                        ? " 成交流漏大宗"
+                        : ops.chainFills.verdict === "clean"
+                          ? " 没有发现漏"
+                          : " 样本不足"}
+                    </span>
+                  </div>
+                  <div className="kpi-sub">
+                    {`链上 ≥ $10k ${ops.chainFills.chainCount} 笔 · 本地对上 ${ops.chainFills.matched} · 接口才有 ${ops.chainFills.apiOnly} · 漏 ${ops.chainFills.missing} · 没查 ${ops.chainFills.unchecked}`}
+                  </div>
+                  <div className="kpi-sub">
+                    {`${ops.chainFills.hours} 个小时:整小时 ${ops.chainFills.okHours} · 只扫了一段 ${ops.chainFills.partialHours} · 节点没读到 ${ops.chainFills.naHours}`}
+                    {ops.chainFills.undecoded > 0 &&
+                      ` · 认不出金额 ${ops.chainFills.undecoded} 条`}
+                  </div>
+                  {ops.chainFills.sample.slice(0, 2).map((tx) => (
+                    <div
+                      key={tx}
+                      className="kpi-sub"
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      <a
+                        href={`https://polygonscan.com/tx/${tx}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {`漏掉的:${tx.slice(0, 14)}…`}
+                      </a>
+                    </div>
+                  ))}
+                </>
+              )}
+            </StatCard>
+          )}
           {/* 持仓行 metadata(Y3,lib/positionMeta.ts):上游 12-15 起每行带 module,本站认组合单仍靠推断。
               只读不用,两种判断不一致的比例在这里看;稳定后另起任务切换。旧版接口没有这一块。 */}
           {ops.positionMeta && (

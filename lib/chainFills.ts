@@ -24,6 +24,12 @@ export const CHAIN_FILLS = {
   callBudget: 10,
   /** 一次 eth_getLogs 最多几块。 */
   maxBlocks: 2_000,
+  /**
+   * 每小时只抽这么多块（约 7.5 分钟，Polygon 现在 1.5 秒一块）：PR 金丝雀 12-17 量的，一小时 2,400 块、
+   * 2,000 块里 30 万条日志，整小时读一遍要几百 MB。抽样按小时轮换起点（8 段轮一圈），漏掉比例按金额算不偏。
+   */
+  sampleBlocks: 300,
+  sampleSlots: 8,
   /** 节点嫌大时减半，最少几块。 */
   minBlocks: 50,
   /** 本地没有的，最多按市场确认几笔。 */
@@ -72,6 +78,8 @@ export interface FillEvent {
   usd: number | null;
   /** 这张订单成交的结果代币（十进制字符串）；认不出为 null。 */
   asset: string | null;
+  /** data 的原始字（认不出时给金丝雀看布局）。 */
+  words: bigint[];
 }
 
 /** 日志的 data 切成 32 字节一个的字。 */
@@ -112,7 +120,8 @@ export function parseFillLog(log: RpcLog): FillEvent | null {
   const tx = String(log.transactionHash ?? "").toLowerCase();
   const block = Number.parseInt(String(log.blockNumber ?? ""), 16);
   if (!TOPIC_RE.test(tx) || !Number.isFinite(block)) return null;
-  const dec = decodeFillAmounts(dataWords(String(log.data ?? "")));
+  const words = dataWords(String(log.data ?? ""));
+  const dec = decodeFillAmounts(words);
   return {
     tx,
     block,
@@ -124,6 +133,7 @@ export function parseFillLog(log: RpcLog): FillEvent | null {
     taker: topicAddress(t[3]),
     usd: dec?.usd ?? null,
     asset: dec?.asset ?? null,
+    words,
   };
 }
 
@@ -133,34 +143,46 @@ export interface TakerFill {
   usd: number;
   asset: string | null;
   block: number;
+  /**
+   * own：吃单那张订单自己的事件（吃单方那一格是交易所合约，挂单方那一格是下单的钱包），金额准；
+   * sum：没有那条事件时，把吃单方那一格是这个钱包的挂单成交加起来（铸造 / 合并撮合时是对手那边的抵押币，近似）。
+   */
+  rule: "own" | "sum";
 }
 
 /**
- * 按交易认吃单方的成交：吃单那张订单的成交事件里，吃单方那一格是交易所合约自己（撮合时交易所替它吃），
- * 挂单方那一格是下单的钱包；同一笔交易、同一个钱包的这种事件加总。认不出金额的不计。
+ * 按交易认吃单方的成交。同一笔交易、同一个钱包：有 own 事件就用 own 的合计；没有就用 sum。
+ * 交易所合约自己、认不出金额的不计。
  */
 export function takerFills(
   events: readonly FillEvent[],
   exchanges: readonly string[] = EXCHANGE_CONTRACTS,
 ): TakerFill[] {
   const ex = new Set(exchanges.map((a) => a.toLowerCase()));
-  const by = new Map<string, TakerFill>();
+  const own = new Map<string, TakerFill>();
+  const sum = new Map<string, TakerFill>();
   for (const e of events) {
     if (e.usd == null) continue;
-    if (!ex.has(e.taker) && e.taker !== e.contract) continue;
-    const k = `${e.tx}:${e.maker}`;
-    const cur = by.get(k);
+    const isOwn = ex.has(e.taker) || e.taker === e.contract;
+    const wallet = isOwn ? e.maker : e.taker;
+    if (ex.has(wallet)) continue;
+    const k = `${e.tx}:${wallet}`;
+    const map = isOwn ? own : sum;
+    const cur = map.get(k);
     if (cur) cur.usd += e.usd;
     else
-      by.set(k, {
+      map.set(k, {
         tx: e.tx,
-        wallet: e.maker,
+        wallet,
         usd: e.usd,
         asset: e.asset,
         block: e.block,
+        rule: isOwn ? "own" : "sum",
       });
   }
-  return [...by.values()];
+  const out = [...own.values()];
+  for (const [k, f] of sum) if (!own.has(k)) out.push(f);
+  return out;
 }
 
 // ------------------------------------------------------------------ 读日志
@@ -206,6 +228,25 @@ export async function hourBlocks(
   const rate = (ht - gt) / (hn - guess); // 秒/块
   const at = (sec: number) => Math.round(guess + (sec - gt) / rate);
   return { from: Math.max(1, at(fromSec)), to: Math.min(hn, at(toSec) - 1) };
+}
+
+/** 这一小时抽哪一段：按小时轮换的第 k 段（一小时分 sampleSlots 段），长 sampleBlocks 块，不出这一小时。 */
+export function sampleWindow(
+  from: number,
+  to: number,
+  hourSec: number,
+): { from: number; to: number } {
+  const total = to - from + 1;
+  if (total <= CHAIN_FILLS.sampleBlocks) return { from, to };
+  const slot = Math.floor(hourSec / 3600) % CHAIN_FILLS.sampleSlots;
+  const step = Math.floor(
+    (total - CHAIN_FILLS.sampleBlocks) / (CHAIN_FILLS.sampleSlots - 1),
+  );
+  const start = from + slot * step;
+  return {
+    from: start,
+    to: Math.min(to, start + CHAIN_FILLS.sampleBlocks - 1),
+  };
 }
 
 /** 扫一段块里交易所合约的成交事件，按预算停。 */
@@ -388,17 +429,18 @@ export async function runChainFillCheck(
       row.error = range.error;
     } else {
       row.blocksTotal = Math.max(0, range.to - range.from + 1);
+      const win = sampleWindow(range.from, range.to, hourSec);
       const scan = await scanFills(
         rpc,
-        range.from,
-        range.to,
+        win.from,
+        win.to,
         CHAIN_FILLS.callBudget - (rpc.calls - start),
       );
-      row.blocksScanned = Math.max(0, scan.through - range.from + 1);
+      row.blocksScanned = Math.max(0, scan.through - win.from + 1);
       row.undecoded = scan.undecoded;
       row.error = scan.error;
       if (row.blocksScanned > 0) {
-        row.status = scan.through >= range.to ? "ok" : "partial";
+        row.status = scan.through >= win.to ? "ok" : "partial";
         const big = takerFills(scan.events).filter(
           (f) => f.usd >= CHAIN_FILLS.minUsd,
         );

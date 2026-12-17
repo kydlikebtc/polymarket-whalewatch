@@ -11,6 +11,7 @@ import {
   readChainFillSummary,
   resetChainFillsForTest,
   runChainFillCheck,
+  sampleWindow,
   scanFills,
   seenLocally,
   takerFills,
@@ -158,6 +159,7 @@ describe("decode", () => {
         usd: 11_000,
         asset: TOKEN.toString(),
         block: 100,
+        rule: "own",
       },
     ]);
   });
@@ -213,6 +215,55 @@ function fakeRpc(
   };
 }
 
+describe("sampleWindow / sum 认法", () => {
+  it("抽样窗口按小时轮换起点,8 段轮一圈,不出这一小时;不到一段长的整段读", () => {
+    const H = 3600 * 800; // 第 0 段
+    expect(sampleWindow(1, 2400, H)).toEqual({ from: 1, to: 300 });
+    expect(sampleWindow(1, 2400, H + 3600)).toEqual({ from: 301, to: 600 });
+    expect(sampleWindow(1, 2400, H + 7 * 3600)).toEqual({
+      from: 2101,
+      to: 2400,
+    });
+    expect(sampleWindow(1, 2400, H + 8 * 3600)).toEqual({ from: 1, to: 300 });
+    expect(sampleWindow(5, 200, H)).toEqual({ from: 5, to: 200 });
+  });
+
+  it("没有吃单那张订单的事件时,把吃单方那一格是这个钱包的挂单成交加起来(rule sum)", () => {
+    const events = [
+      fillLog({
+        tx: tx(5),
+        maker: W2,
+        taker: W1,
+        makerAsset: TOKEN,
+        takerAsset: 0n,
+        makerAmt: 1,
+        takerAmt: 7_000_000_000,
+        idx: 1,
+      }),
+      fillLog({
+        tx: tx(5),
+        maker: W2,
+        taker: W1,
+        makerAsset: 0n,
+        takerAsset: TOKEN,
+        makerAmt: 4_000_000_000,
+        takerAmt: 1,
+        idx: 2,
+      }),
+    ].map((l) => parseFillLog(l)!);
+    expect(takerFills(events)).toEqual([
+      {
+        tx: tx(5),
+        wallet: W1,
+        usd: 11_000,
+        asset: TOKEN.toString(),
+        block: 100,
+        rule: "sum",
+      },
+    ]);
+  });
+});
+
 describe("scanFills", () => {
   it("块数被节点嫌大就减半;预算用完停,through 是扫完的最后一块", async () => {
     const rpc = fakeRpc({ maxRange: 600 });
@@ -248,7 +299,9 @@ describe("runChainFillCheck", () => {
   };
   // 头块时间 = 小时结束后 10 分钟;小时里的块大约在 8,200–9,999 之间。
   const headTs = HOUR + 3600 + 600;
-  const inHour = 9_000;
+  // 小时里的块:头块 10,000 对应 headTs,2 秒一块 → 这一小时是 7,900–9,699;生产只抽其中一段。
+  const win = sampleWindow(7_900, 9_699, HOUR);
+  const inHour = win.from + 10;
   const logs = [
     fillLog({
       tx: tx(1),
