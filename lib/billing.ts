@@ -5,7 +5,7 @@ import { getUser, type Plan } from "./users";
 import { effectiveTierFor } from "./planEntitlements";
 import { initializeBillingSchema } from "./billingSchema";
 import { API_PLAN_IDS, type ApiPlanId } from "./apiPlans";
-import { addApiGrant } from "./apiPlanStore";
+import { addApiGrant, getApiBusinessOpen } from "./apiPlanStore";
 
 export class BillingError extends Error {
   constructor(message: string, public readonly status = 400) { super(message); }
@@ -138,6 +138,10 @@ export function createBillingOrder(db: DB, input: {
     }
     const p = db.prepare("SELECT * FROM billing_products WHERE id=? AND active=1").get(parsed.productId) as ProductRow | undefined;
     if (!p) throw new BillingError("Product unavailable", 404);
+    // 可商用的 Business 套餐跟着条款闸(T23,api_business_open 默认关):关着时只能「联系我们」。
+    if (p.kind === "api" && p.api_plan === "business" && !getApiBusinessOpen(db)) {
+      throw new BillingError("The Business plan is not on sale yet — contact us", 403);
+    }
     const status = getBillingProviderStatus();
     if (!status[parsed.provider].enabled || (parsed.provider === "manual" ? !p.manual_enabled : !p.stripe_price_id)) {
       throw new BillingError("Payment provider disabled or unconfigured", 503);

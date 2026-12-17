@@ -1310,6 +1310,28 @@ export const DOCS_SECTIONS: DocsSection[] = [
     ],
   },
   {
+    id: "developers",
+    group: "account",
+    title: "API 介绍与价格",
+    href: "/developers",
+    lead: "给要接数据的人：先看能拿到什么、挑一个套餐，再照示例接上。",
+    what: [
+      "概览页列出能拿到的五类数据（信号、市场、钱包、数据接口、实时流），三步接上的说明，和 TypeScript、Python 各三段示例代码。",
+      "价格页是五个套餐（Free、Hobby、Pro、Business、Enterprise）的每分钟次数、历史深度、实时与否、实时流、Webhook、钱包情报和能否商用。",
+      "更新日志是接口文档里的变更记录，新的在前；条款页现在是草稿。",
+    ],
+    steps: [
+      "在价格页挑套餐：有购买按钮的点进去下单，付款到账后套餐挂到你账号下所有的 key 上；Business 和 Enterprise 请联系我们。",
+      "在「我的 → API key」看每把 key 的套餐、限速和最近 30 天的调用数。",
+      "照概览页的示例代码调用，被限速时按 Retry-After 等一下再试。",
+    ],
+    tips: [
+      "已有的会员 key 不受影响，没有总限速。",
+      "「领免费 key」开放以后，一个账号能领一把 Free 套餐的 key：信号晚 30 分钟，每分钟 30 次。",
+    ],
+    guideId: "developers",
+  },
+  {
     id: "api",
     group: "account",
     title: "API 与 Webhook",

@@ -85,6 +85,7 @@ export const NAV: NavEntry[] = [
     items: [
       { href: "/docs", label: "使用指南" },
       { href: "/glossary", label: "说明" },
+      { href: "/developers", label: "API 与价格" },
       { href: "/api-docs", label: "API 文档" },
     ],
   },

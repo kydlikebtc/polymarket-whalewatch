@@ -59,6 +59,8 @@ export const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/weekly", priority: 0.6 },
   // 事件复盘(Y28):大事件结算后定稿的一页,/recap/<事件> 在下面按定稿列。
   { path: "/recap", priority: 0.6 },
+  // API 介绍和价格(Y30):给要接数据的人。价格、更新日志从这一页链过去;条款页是草稿,不列。
+  { path: "/developers", priority: 0.5 },
   // 使用指南:面向第一次来的人,讲每页怎么用(app/docs.ts)。
   { path: "/docs", priority: 0.6 },
   // /status 不列入:它已从导航撤下,主动请搜索引擎收录一个不对外推的运维页

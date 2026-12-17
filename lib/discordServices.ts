@@ -34,6 +34,7 @@ export const DISCORD_SERVICES = [
     { command: "help", label: "说明与术语", path: "/glossary", mode: "link", detail: "页面入口" },
     { command: "help", label: "使用指南", path: "/docs", mode: "link", detail: "页面入口" },
     { command: "help", label: "功能说明书", path: "/guide", mode: "link", detail: "页面入口" },
+    { command: "services", label: "API 与价格", path: "/developers", mode: "link", detail: "页面入口" },
     { command: "services", label: "API 与数据接入", path: "/api-docs", mode: "link", detail: "页面入口" },
     { command: "account", label: "账户、会员与监控", path: "/me", mode: "link", detail: "页面入口" },
     { command: "services", label: "系统状态", path: "/status", mode: "link", detail: "页面入口" },

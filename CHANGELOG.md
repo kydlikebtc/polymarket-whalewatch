@@ -38,6 +38,16 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — API pages: overview, pricing, changelog, draft terms (API 介绍页, Y30)
+
+New `/developers` (Help menu, "API 与价格"): what the API offers, three steps to connect, and three examples each in
+TypeScript and Python read live from `docs/examples/`. `/developers/pricing` shows the five plans from the admin plan
+table; a buy button appears only when the matching API product is on sale with a working payment method. Business
+stays "contact us" until the new switch `api_business_open` is on (default off; orders for it are refused
+server-side too), and "Get a free key" (one Free-plan key per account, `POST /api/me/keys/free`) waits for
+`api_free_keys_open` (default off). Both switches are on the switch board (20 rows). `/developers/changelog` reads
+§16 of the API reference; `/developers/terms` is a draft with a banner saying so.
+
 ### 2026-12-17 — Per-plan limits and the usage panel (API 分档与用量面板, Y30)
 
 Keys with an API plan now share one per-minute bucket across every keyed endpoint (the plan's rate); over it they

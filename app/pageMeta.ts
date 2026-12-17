@@ -75,6 +75,11 @@ export const PAGE_META: Record<string, PageMeta> = {
     description:
       "Daily indices built from this site's own Polymarket readings, each frozen once a day and never rewritten: smart-money buy share, whale net inflow, the entry cost wiped out at settlement. Chart, method, embed, CSV and API. 每天定稿一次、定稿后不再改写的几个指数：聪明钱买入占比、鲸鱼净流入、结算清零额。",
   },
+  "/developers": {
+    title: "API for developers — API 介绍与价格",
+    description:
+      "The WhaleWatch API: Polymarket large trades, smart money, market and wallet readings by pull, webhook and live stream. Plans, examples in TypeScript and Python, changelog. 大单、聪明钱、市场和钱包读数的接口：套餐、示例代码、更新日志。",
+  },
   "/recap": {
     title: "Event recaps — 事件复盘",
     description:

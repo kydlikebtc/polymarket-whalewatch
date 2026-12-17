@@ -8,6 +8,7 @@ import {
   type ApiPlans,
 } from "./apiPlans";
 import type { DB } from "./db";
+import { logSwitch, onOff } from "./switchLog";
 
 // API 套餐的读写(Y30,T21)。套餐定义在 lib/apiPlans.ts(纯数据),这里读库:
 //   - 配置 api_plans:运营者改过的字段;
@@ -239,4 +240,92 @@ export function setKeyApiPlan(
       )
       .run(apiPlan, keyId).changes === 1
   );
+}
+
+// ---------------------------------------------------------------- 两个开关(T23)
+//
+// api_business_open:介绍页上 Business 的购买按钮。商用条款是草稿,站点所有者确认之前不卖可商用
+//   的套餐(条款闸)。默认关;关着时 Business 写「联系我们」。
+// api_free_keys_open:介绍页的「领免费 key」。默认关;开了以后登录用户能领一把 Free 套餐的 key
+//   (一人一把)。两个都是开关总表里的人工项。
+
+export const API_BUSINESS_OPEN_KEY = "api_business_open";
+export const API_FREE_KEYS_OPEN_KEY = "api_free_keys_open";
+
+function readFlag(db: DB, key: string): boolean {
+  const r = db.prepare("SELECT value FROM config WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
+  return r?.value === "1";
+}
+
+function writeFlag(db: DB, key: string, open: boolean): void {
+  logSwitch(db, key, onOff(readFlag(db, key)), onOff(open));
+  db.prepare(
+    "INSERT INTO config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ).run(key, open ? "1" : "0");
+}
+
+export function getApiBusinessOpen(db: DB): boolean {
+  return readFlag(db, API_BUSINESS_OPEN_KEY);
+}
+export function setApiBusinessOpen(db: DB, open: boolean): void {
+  writeFlag(db, API_BUSINESS_OPEN_KEY, open);
+}
+export function getApiFreeKeysOpen(db: DB): boolean {
+  return readFlag(db, API_FREE_KEYS_OPEN_KEY);
+}
+export function setApiFreeKeysOpen(db: DB, open: boolean): void {
+  writeFlag(db, API_FREE_KEYS_OPEN_KEY, open);
+}
+
+export type FreeKeyResult =
+  | { ok: true; id: number; key: string; scopes: string[] }
+  | { ok: false; status: 403 | 409; error: string };
+
+/**
+ * 领一把 Free 套餐的 key(T23,介绍页「领免费 key」)。开关关着回 403;这个人已经有一把没吊销的
+ * Free key 回 409(一人一把)。范围是自助可选的全部类型(scopes 由调用方用 clampSelfServeScopes
+ * 算好传进来,不给会打上游的 market / wallet),tier 写 delayed(Free 套餐本来就按延迟档给)。
+ */
+export function issueFreeApiKey(
+  db: DB,
+  userId: number,
+  scopes: string[],
+  issue: (opts: {
+    label: string;
+    tier: "delayed";
+    ownerUserId: number;
+    busTypes: string[];
+    apiPlan: ApiPlanId;
+  }) => { id: number; key: string },
+): FreeKeyResult {
+  if (!getApiFreeKeysOpen(db)) {
+    return { ok: false, status: 403, error: "免费 key 还没开放" };
+  }
+  return db
+    .transaction((): FreeKeyResult => {
+      const has = db
+        .prepare(
+          "SELECT 1 FROM api_keys WHERE owner_user_id = ? AND api_plan = 'free' AND revoked_at IS NULL LIMIT 1",
+        )
+        .get(userId);
+      if (has) {
+        return {
+          ok: false,
+          status: 409,
+          error:
+            "已经有一把免费 key 了（一人一把）；在个人页的 API key 一栏能看到它",
+        };
+      }
+      const k = issue({
+        label: "free",
+        tier: "delayed",
+        ownerUserId: userId,
+        busTypes: scopes,
+        apiPlan: "free",
+      });
+      return { ok: true, id: k.id, key: k.key, scopes };
+    })
+    .immediate();
 }
