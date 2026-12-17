@@ -684,4 +684,16 @@ export const DICT_MARKET: Record<string, string> = {
   "{l}：Kalshi {k} · 本站 {p}": "{l}: Kalshi {k} · here {p}",
   "Kalshi 减本站，都取买一卖一的中点；30 分钟内读过的报价才算。两边规则可能不完全一样，下单前先核对。":
     "Kalshi minus this site, both at the mid of best bid and ask; only quotes read in the last 30 minutes. The two venues' rules may differ, so check before trading.",
+  结算风险: "Settlement risk",
+  高: "High",
+  中: "Mid",
+  低: "Low",
+  五个因素都没得分: "No factor scored",
+  规则澄清过: "Rules clarified",
+  正在被质疑: "Under dispute",
+  同类常被质疑: "Category often disputed",
+  快到结束时间: "Near end time",
+  退出深度薄: "Thin exit depth",
+  "结算时会不会出事：规则被澄清的次数、是否正在被质疑（是就直接高）、同品类历史被质疑的比例、离结束时间多近、现价下方 5¢ 内的买盘够不够持有人退出。合计 0–1 低、2–3 中、4 以上高；每 30 分钟算一次，未平仓量前 500 的市场才有。":
+    "Will settlement go wrong: how often the rules were clarified, whether it is under dispute now (that alone makes it high), how often markets in the same category were disputed, how close the end time is, and whether bids within 5¢ below the price can absorb a typical holder's exit. Total 0–1 low, 2–3 mid, 4+ high; computed every 30 minutes for the top 500 markets by open interest.",
 };

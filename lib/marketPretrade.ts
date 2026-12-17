@@ -189,8 +189,19 @@ export interface MarketPretrade {
 }
 
 /** 站内 /api/market/[cid]/pretrade 的响应:对外那一份加上 Kalshi 价差和这次读没读上游。 */
+/** 结算风险分(T12):只在公开开关 settle_risk_public 开着时出现在站内筹码条。 */
+export interface PretradeSettleRisk {
+  tier: "low" | "mid" | "high";
+  score: number;
+  /** 得分的因素(0 分的不列),factor 是 clarify / dispute / category / time / exit。 */
+  factors: { factor: string; points: number }[];
+  computedAt: number;
+}
+
 export interface SitePretradeResponse extends MarketPretrade {
   kalshi: PretradeKalshi[];
+  /** 开关关着时没有这个字段。 */
+  settleRisk?: PretradeSettleRisk;
   live: boolean;
   readAt: number;
 }

@@ -2,6 +2,7 @@
 // can't resolve the "node:" scheme in server bundles.
 import { PERPS_1H_KEEP_DAYS, PERPS_1M_KEEP_DAYS } from "./perps/store";
 import { ALERT_LATENCY_KEEP_DAYS } from "./alertLatency";
+import { SETTLE_RISK_DAY_KEEP_DAYS } from "./settleRiskSchema";
 import { VERDICT_KEEP_DAYS } from "./followVerdictSchema";
 import fs from "fs";
 import path from "path";
@@ -293,6 +294,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     prunedBy: "提醒延迟量测（引擎每小时清一次）",
   },
   {
+    table: "settle_risk_day",
+    column: "day",
+    unit: "day",
+    keepDays: SETTLE_RISK_DAY_KEEP_DAYS,
+    archive: false,
+    what: "结算风险分每天一份快照：每个市场的档位、五个因素的分、领先一边和它的价",
+    prunedBy: "结算风险分（引擎每天清一次）",
+  },
+  {
     table: "follow_verdicts",
     column: "created_at",
     unit: "sec",
@@ -548,6 +558,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     table: "perps_stats_day",
     what: "永续全站每天的成交额、未平仓、手续费",
     why: "一天一行，长期走势要全部历史",
+  },
+  {
+    table: "settle_risk",
+    what: "结算风险分：范围内每个市场最新的档位和原因（一个市场一行，每 30 分钟覆盖）",
+    why: "行数不超过范围（未平仓量前 500），不随时间增长",
   },
 ];
 

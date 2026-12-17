@@ -38,6 +38,23 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-17 — Settlement risk score, admin only until its back-test holds (结算风险分, Y24)
+
+Every 30 minutes the engine scores the 500 open markets with the most open interest low, mid or high for "will
+settlement go wrong", with the reasons: how often the rules were clarified (0 / 1 / 2 points), whether the market is
+under challenge or dispute now (which makes it high on its own), how often markets in the same category were
+contested since November (1 point at 1.25× the overall rate, 2 at 2×, nothing under 20 settled markets), how close
+the end time is (2 points within 24 hours, 1 within 72), and exit depth — bids within 5¢ below the price on each
+side against that side's median top-100 holder (2 points under 1×, 1 under 5×; read from the book and the holder
+list for at most 60 markets a round, kept for 6 hours). 0–1 is low, 2–3 mid, 4 or more high. The latest score per
+market goes in `settle_risk`, a daily copy in `settle_risk_day` (kept 400 days). A back-test card on /manage
+「阈值重推 → 信号健康度」 takes the scored markets that have since settled and shows, per tier, how many "went wrong"
+(contested, a clarification in the last 24 hours before resolution, or the side at 90¢ or more lost) against the
+overall rate; under 30 such markets it says the sample is too thin. Nothing public changes yet: the score reaches the
+market card's strip and the follow check (high risk → 「别追」) only once the new switch `settle_risk_public`
+(default off, logged in the switch log, one more row in the daily gate reading) is turned on, and with it off the
+site response carries no field for it. The external contract is unchanged. Two new tables (153).
+
 ### 2026-12-17 — Pre-trade readings on the market card (市场筹码, Y22)
 
 The market card gains a strip under the prices, 「下单前看一眼」, with the readings to check before trading: smart money

@@ -10,10 +10,10 @@ import type { TFn } from "../../markets/marketColumns";
 // 文案逐个写成 t("…") 字面量:翻译覆盖率测试只认得字面量。
 //
 // 空值写横线或原因,不写 0。已结算的市场不出水下、盘口、年化三格;没写结束时间的不出
-// 年化格;没有 Kalshi 配对的不出价差格。
+// 年化格;没有 Kalshi 配对的不出价差格。结算风险格只在公开开关开着、这个市场打过分时出(T12)。
 
 export interface PretradeCell {
-  key: PretradeReading | "kalshi";
+  key: PretradeReading | "kalshi" | "settleRisk";
   label: string;
   /** 主读数;读不到是横线或一句短话。 */
   value: string;
@@ -37,6 +37,24 @@ function reasonOf(r: SitePretradeResponse, k: PretradeReading): string | null {
   return (
     r.unavailable.find((m: PretradeMissing) => m.reading === k)?.reason ?? null
   );
+}
+
+/** 结算风险分的因素名。 */
+export function settleFactorText(factor: string, t: TFn): string {
+  switch (factor) {
+    case "clarify":
+      return t("规则澄清过");
+    case "dispute":
+      return t("正在被质疑");
+    case "category":
+      return t("同类常被质疑");
+    case "time":
+      return t("快到结束时间");
+    case "exit":
+      return t("退出深度薄");
+    default:
+      return factor;
+  }
 }
 
 /** 一格读不到时第二行写什么。 */
@@ -301,7 +319,28 @@ export function pretradeCells(
     }
   }
 
-  // ⑦ 和 Kalshi 的价差(有配对才出)
+  // ⑦ 结算风险(T12,公开开关开着、这个市场打过分才出)
+  const sr = r.settleRisk;
+  if (sr) {
+    const tierText =
+      sr.tier === "high" ? t("高") : sr.tier === "mid" ? t("中") : t("低");
+    const parts = sr.factors.map((f) => {
+      const name = settleFactorText(f.factor, t);
+      return f.factor === "dispute" ? name : `${name} +${f.points}`;
+    });
+    cells.push({
+      key: "settleRisk",
+      label: t("结算风险"),
+      value: tierText,
+      muted: false,
+      sub: parts.length > 0 ? parts.join(" · ") : t("五个因素都没得分"),
+      hint: t(
+        "结算时会不会出事：规则被澄清的次数、是否正在被质疑（是就直接高）、同品类历史被质疑的比例、离结束时间多近、现价下方 5¢ 内的买盘够不够持有人退出。合计 0–1 低、2–3 中、4 以上高；每 30 分钟算一次，未平仓量前 500 的市场才有。",
+      ),
+    });
+  }
+
+  // ⑧ 和 Kalshi 的价差(有配对才出)
   for (const k of r.kalshi) {
     cells.push({
       key: "kalshi",

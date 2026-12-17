@@ -25,6 +25,7 @@ import HoldingsValidationSection from "./HoldingsValidationSection";
 import MmLeadCard from "./MmLeadCard";
 import FreshLongshotCard from "./FreshLongshotCard";
 import FollowVerdictCard from "./FollowVerdictCard";
+import SettleRiskCard from "./SettleRiskCard";
 import VerdictPushCard from "./VerdictPushCard";
 import SettlementCrosscheckSection from "./SettlementCrosscheckSection";
 import MarkoutCrosscheckSection from "./MarkoutCrosscheckSection";
@@ -580,6 +581,7 @@ export default function ManagePage() {
                   <SignalHealthSection token={token} />
                   <FreshLongshotCard token={token} />
                   <FollowVerdictCard token={token} />
+                  <SettleRiskCard token={token} />
                 </>
               )}
               {wfSub === "order-gates" && (
