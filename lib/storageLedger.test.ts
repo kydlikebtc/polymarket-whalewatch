@@ -592,6 +592,7 @@ describe("PERMANENT_TABLES", () => {
       "holder_comment_alert_rules",
       "user_wallet_groups",
       "user_wallet_group_members",
+      "rewards_latest",
     ]);
     const db = openDb(":memory:");
     try {

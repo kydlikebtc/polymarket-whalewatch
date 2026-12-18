@@ -163,6 +163,13 @@ export const UPSTREAM_ROUTES: readonly UpstreamRoute[] = [
     migration: "n/a",
   },
   {
+    route: `${CLOB}/rewards/markets/multi`,
+    usedBy: "流动性奖励（Z3）：每 30 分钟按每日奖励从高到低翻一遍有奖励的市场",
+    state: "current",
+    migration: "n/a",
+    note: "page_size 最多 500；next_cursor 是偏移量的 base64，翻到头是 LTE=；列表在变，跨页会重复或漏一两行（12-18）",
+  },
+  {
     route: "ws-subscriptions-clob.polymarket.com/ws/market",
     usedBy: "涨跌盘记录器(实时盘口)",
     state: "current",

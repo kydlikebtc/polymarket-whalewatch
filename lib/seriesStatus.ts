@@ -36,6 +36,12 @@ import {
   readBoardsRun,
   type BoardsRun,
 } from "./officialBoards";
+import {
+  readRewardsRun,
+  REWARDS_LABEL,
+  REWARDS_STALE_AFTER_SEC,
+  type RewardsRun,
+} from "./rewards";
 import { GLOBAL_OI_LABEL } from "./seriesGlobal";
 import { HOURLY_OI_LABEL, HOURLY_OI_TOP } from "./seriesOi";
 import {
@@ -79,6 +85,9 @@ import {
 //
 // 第五期 G18 再加一块:跨平台价差那条循环最近一轮 Kalshi 的目录翻到哪、配上几个事件、读了
 // 几个事件的报价(lib/kalshiSweep.ts),它的上游标签(kalshi)也算进调用数。
+//
+// Z3 再加一块:流动性奖励那条循环最近一轮翻了几页、存下多少个有奖励的市场(lib/rewards.ts),它的上游
+// 标签(rewards)也算进调用数。
 //
 // 全是本地点查和小范围扫描(series_sweep 三天 864 行,总表一两千行,小时线上至多 500
 // 次主键定位,清零记录按结算时刻的索引扫一天的几百行),零上游,不数大表的行数。
@@ -243,6 +252,10 @@ export interface SeriesStatus {
   kalshiRun: KalshiRun | null;
   /** 读到过报价,但超过 40 分钟没有再读到。 */
   kalshiStale: boolean;
+  /** 流动性奖励那条循环(Z3)的最近一轮;null = 还没跑过。 */
+  rewardsRun: RewardsRun | null;
+  /** 读到过,但超过 100 分钟没有再读到一页(连着三轮)。 */
+  rewardsStale: boolean;
   /** 永续采集(Y5,lib/perps/loop.ts)最近的状态;没跑过是 null。 */
   perpsRun: PerpsRun | null;
   /** tickers 超过 10 分钟没成功(跑过才判)。 */
@@ -373,6 +386,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     CLARIFY_LABEL,
     MM_INV_LABEL,
     ...KALSHI_LABELS,
+    REWARDS_LABEL,
   ];
   const upstream = db
     .prepare(
@@ -392,6 +406,7 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
   const clarifyRun = readClarifyRun(db);
   const mmRun = readMmInventoryRun(db);
   const kalshiRun = readKalshiRun(db);
+  const rewardsRun = readRewardsRun(db);
   const perpsRun = readPerpsRun(db);
   const recentSweeps = (
     db
@@ -469,6 +484,10 @@ export function readSeriesStatus(db: DB, nowSec: number): SeriesStatus {
     kalshiStale:
       kalshiRun?.lastOkAt != null &&
       nowSec - kalshiRun.lastOkAt > KALSHI_STALE_AFTER_SEC,
+    rewardsRun,
+    rewardsStale:
+      rewardsRun?.lastOkAt != null &&
+      nowSec - rewardsRun.lastOkAt > REWARDS_STALE_AFTER_SEC,
     perpsRun,
     perpsUncategorized: readPerpsUncategorized(db),
     perpsStale:

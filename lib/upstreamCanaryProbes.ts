@@ -114,6 +114,7 @@ import {
 import { fetchReceiptLogs, orderHashEvidence } from "./orderHash";
 import { DEFAULT_RPCS, fetchPusdBalance, fetchPusdSupply } from "./pusdBalance";
 import { fetchResolution, parseResolutionRows } from "./resolutions";
+import { fetchRewardsPage, parseRewardMarket, REWARDS_MIN_RATE, type RewardMarket } from "./rewards";
 import { fetchGlobalOi } from "./seriesGlobal";
 import {
   fetchClosedHolders,
@@ -3279,6 +3280,52 @@ const clobBookProbe: Probe = {
   },
 };
 
+/** 奖励列表（Z3）一页读几行：只看形状和排序，不必读满 500 行。 */
+const REWARDS_PROBE_PAGE = 50;
+
+const configCount = (r: unknown): number => {
+  const cfg = r != null && typeof r === "object" ? (r as { rewards_config?: unknown }).rewards_config : null;
+  return Array.isArray(cfg) ? cfg.length : 0;
+};
+
+const clobRewardsProbe: Probe = {
+  id: "clob-rewards",
+  group: "clob",
+  label: "GET /rewards/markets/multi · 流动性奖励(按每日奖励从高到低翻页)",
+  async run(c) {
+    const page = await fetchRewardsPage(null, { pageSize: REWARDS_PROBE_PAGE });
+    const row = c.firstRow("/rewards/markets/multi");
+    c.requireKeys(
+      row,
+      ["condition_id", "market_id", "question", "rewards_config", "rewards_max_spread", "rewards_min_size", "market_competitiveness", "tokens", "event_slug", "end_date"],
+      "奖励列表的一行",
+    );
+    const cfg = Array.isArray(row?.rewards_config) ? row.rewards_config[0] : null;
+    if (cfg != null && typeof cfg === "object") {
+      c.requireKeys(cfg as Record<string, unknown>, ["rate_per_day", "start_date", "end_date"], "奖励列表的 rewards_config");
+    }
+    const parsed = page.rows.map(parseRewardMarket).filter((m): m is RewardMarket => m != null);
+    c.expectRows(parsed.length, "有奖励的市场", { match: "/rewards/markets/multi" });
+    if (parsed.length === 0) return;
+    // 循环按「某页最后一行 < $1/天」停：排序不是从高到低，就会停早或停不下来。
+    const outOfOrder = parsed.filter((m, i) => i > 0 && m.rate > parsed[i - 1].rate + 1e-9).length;
+    if (outOfOrder > 0) {
+      c.warn("rewards_order", `${outOfOrder} 行比上一行的每日奖励还高:order_by=rate_per_day&position=DESC 可能不再按奖励降序`);
+    }
+    if (page.rows.length >= REWARDS_PROBE_PAGE && page.nextCursor == null) {
+      c.warn("rewards_cursor", `满页 ${page.rows.length} 行却没有下一页的游标:循环会以为翻到头了`);
+    }
+    const multi = page.rows.filter((r) => configCount(r) > 1).length;
+    const top = parsed[0];
+    c.info(
+      `第一页 ${page.rows.length} 行,解析 ${parsed.length} 行;最高 $${Math.round(top.rate)}/天(最大价差 ${top.maxSpread}¢,最小 ${top.minSize} 份),` +
+        `≥ $${REWARDS_MIN_RATE}/天 ${parsed.filter((m) => m.rate >= REWARDS_MIN_RATE).length} 行` +
+        (multi > 0 ? `;有 ${multi} 行带不止一条奖励配置` : "") +
+        `;下一页游标 ${page.nextCursor ?? "(没有)"}`,
+    );
+  },
+};
+
 const clobWsProbe: Probe = {
   id: "clob-ws",
   group: "clob",
@@ -5225,6 +5272,7 @@ export const PROBES: Probe[] = [
   gammaUpdownProbe,
   gammaKeysetDiffProbe,
   clobBookProbe,
+  clobRewardsProbe,
   clobWsProbe,
   rpcProbe,
   supplyProbe,

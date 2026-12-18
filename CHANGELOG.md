@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — Liquidity rewards data (Z3)
+
+Polymarket pays makers a daily reward per market for resting orders near the midpoint. The engine now reads the CLOB's
+public rewards list (`/rewards/markets/multi`, 500 rows a page, highest daily reward first) every 30 minutes and stops
+after the page whose last row pays under $1 a day: on 12-18 that was 15 pages in under 16 seconds and about 7,250
+markets paying some $94,000 a day. Each market's reward terms (daily amount, maximum spread, minimum size), upstream's
+competitiveness figure, spread, 24-hour volume and both tokens go into `rewards_latest`, one row per market; each UTC
+day's reading per market goes into `rewards_day` (kept 400 days, pruned one slice of condition ids per round).
+
+Upstream's order among markets with the same daily amount is not stable between requests (over 800 markets pay exactly
+$5, over 1,800 exactly $1), so paging by offset repeats or skips a few rows at page edges. Rows are de-duplicated, and a
+market drops out of `rewards_latest` only after two complete rounds without it; a round that fails part-way writes what
+it read and counts no misses. `/manage` shows the loop's last round on the market-snapshot card, and a daily canary
+probe (`clob-rewards`) checks the first page's fields, order and cursor. No page yet: Z4 adds `/rewards`. Phase-B
+refinement: `docs/plans/2026-12-18-z-series-phase-b.md`.
+
 ### 2026-12-18 — Clarifications matched to markets by gamma's id
 
 The clarifications loop (W3, 12-11) first tried to match each note's gamma market id against

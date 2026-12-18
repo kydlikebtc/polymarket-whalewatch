@@ -149,6 +149,12 @@ import {
   runBoardsPass,
 } from "../lib/officialBoards";
 import {
+  REWARDS_STEP_SEC,
+  rewardsLogLine,
+  rewardsNeedWarn,
+  runRewardsPass,
+} from "../lib/rewards";
+import {
   CLARIFY_STEP_SEC,
   clarifyLogLine,
   clarifyNeedsWarn,
@@ -2268,6 +2274,45 @@ export function startAlertEngine(): void {
     setTimeout(kalshiLoop, untilNextKalshiPass());
   }
   setTimeout(kalshiLoop, untilNextKalshiPass(180_000));
+
+  // --- 流动性奖励(Z3,2026-12-18) -------------------------------------------------
+  // /rewards 和市场卡的「流动性奖励」要的读数,每 30 分钟一轮(lib/rewards.ts):按每日奖励从高到低翻 CLOB
+  // 奖励列表(一页 500 行),读到某页最后一行 < $1/天、翻到头或第 20 页就停,存进 rewards_latest 和
+  // rewards_day。12-18 实测 15 页、16 秒上下。
+  //
+  // 排在每个 30 分钟格的第 560 秒(第 9 分 20 秒、第 39 分 20 秒):问的是 CLOB,不和 gamma、data-api 的
+  // 读数抢额度;10 分钟格里第 540 秒以后没有别的循环开跑。首轮等到启动 200 秒之后的第一个这样的时刻。
+  //
+  // **刻意不打心跳**,理由与行情快照相同。读到了多少在 /manage「健康度」页的行情快照卡上。
+  // 日志:要警告的轮次(出错、读满页数上限、一页都没读到)每轮一行警告;别的每个整点后的第一轮一行。
+  const REWARDS_OFFSET_MS = 560_000;
+  const untilNextRewardsPass = (notBeforeMs = 0) => {
+    const step = REWARDS_STEP_SEC * 1000;
+    const ms = Date.now() % step;
+    let wait =
+      ms < REWARDS_OFFSET_MS
+        ? REWARDS_OFFSET_MS - ms
+        : step - ms + REWARDS_OFFSET_MS;
+    while (wait < notBeforeMs) wait += step;
+    return wait;
+  };
+  let lastRewardsLogHour = -1;
+  async function rewardsLoop() {
+    try {
+      const r = await runRewardsPass(db);
+      const hour = seriesHourOf(r.startedAt);
+      if (rewardsNeedWarn(r)) {
+        console.warn(rewardsLogLine(r));
+      } else if (hour !== lastRewardsLogHour) {
+        lastRewardsLogHour = hour;
+        console.log(rewardsLogLine(r));
+      }
+    } catch (e) {
+      console.error("[engine] rewards pass failed", e);
+    }
+    setTimeout(rewardsLoop, untilNextRewardsPass());
+  }
+  setTimeout(rewardsLoop, untilNextRewardsPass(200_000));
 
   // --- 永续采集(Y5,T7,lib/perps/loop.ts) -------------------------------------------
   // 每分钟 tickers(对齐到每分钟第 20 秒),每 5 分钟大户仓位一轮(约 50 秒,上一轮没跑完就跳过)。两条共用

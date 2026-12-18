@@ -181,7 +181,7 @@ docker compose logs -f     # 引擎心跳：[engine] starting · [consensus] win
 npm install
 
 npm run dev            # 看板 + 嵌入式引擎 → http://localhost:3000
-npm run test           # 744 个文件共 8362 个测试，不联网，约 2.5 分钟
+npm run test           # 745 个文件共 8389 个测试，不联网，约 2.5 分钟
 npm run typecheck      # tsc --noEmit
 npm run worker         # 可选：把引擎作为独立进程跑
 
@@ -273,9 +273,9 @@ scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkfo
 docs/           接口契约、设计与实现文档、截图  → docs/README.md
 ```
 
-技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。744 个文件共 8362 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
+技术栈：TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest。745 个文件共 8389 个测试，不联网、不需要 fixture 服务——几乎每个模块都是「纯函数内核 + 注入 I/O」。
 
-状态全部落在一个 SQLite 文件里（178 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
+状态全部落在一个 SQLite 文件里（181 张表）。其中大部分是**可重建的缓存**——删掉它，价格、年龄、市场元数据会自己重新填满。但有一部分**不可重建**：告警台账、已发布信号记录、已签发的 API key（库里只有 sha256）、已授权的 X token、投递目标，删了就永久没了。**请做备份**：引擎已经每日自动快照，但只有拷到主机之外的副本才扛得住主机本身丢失。
 
 ---
 

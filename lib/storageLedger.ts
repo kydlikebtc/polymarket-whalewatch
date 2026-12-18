@@ -17,6 +17,7 @@ import path from "path";
 import { ACCUM_RULES } from "./accumAlerts";
 import { BIG_WIN_KEEP_DAYS } from "./bigWinSightings";
 import { CLARIFY_KEEP_DAYS } from "./clarifications";
+import { REWARDS_DAY_KEEP_DAYS } from "./rewards";
 import { COMBO_KEEP_DAYS } from "./comboRules";
 import type { DB } from "./db";
 import { deriveBackupDir, listSnapshots } from "./dbBackup";
@@ -285,6 +286,15 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     archive: false,
     what: "永续品种 × 小时：由分钟表汇总的开高低收、这一小时结算的资金费率",
     prunedBy: "永续采集（每小时清一次）",
+  },
+  {
+    table: "rewards_day",
+    column: "day",
+    unit: "sec",
+    keepDays: REWARDS_DAY_KEEP_DAYS,
+    archive: false,
+    what: "有流动性奖励的市场 × UTC 日：那天最后读到的每日奖励、最大价差、最小份数（Z3）",
+    prunedBy: "流动性奖励（每轮清一段，8 小时清完一遍）",
   },
   {
     table: "perps_funding_hour",
@@ -748,6 +758,11 @@ export const PERMANENT_TABLES: readonly PermanentTable[] = [
     table: "user_wallet_group_members",
     what: "钱包分组里的钱包（T40）",
     why: "每组最多 50 个，分组删掉时一起删，不随时间增长",
+  },
+  {
+    table: "rewards_latest",
+    what: "每个有流动性奖励（≥ $1/天）的市场现在的奖励条件（一个市场一行，每 30 分钟覆盖，Z3）",
+    why: "行数不超过有奖励的市场数（12-18 是 7 千多），奖励结束的连着两轮没出现就删，不随时间增长",
   },
 ];
 

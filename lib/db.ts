@@ -31,6 +31,7 @@ import { initializeOnboardingSchema } from "./onboarding";
 import { initializeWeeklyArchiveSchema } from "./weeklyArchive";
 import { initializeUpdownSchema } from "./updown/schema";
 import { initializeSeriesSchema } from "./seriesSchema";
+import { initializeRewardsSchema } from "./rewardsSchema";
 
 /**
  * alerts.payload 里的 conditionId(成交告警与组告警都放在顶层),转小写;不是合法
@@ -1469,6 +1470,8 @@ export function openDb(path = "data.sqlite") {
   initializeWeeklyArchiveSchema(db);
   initializeUpdownSchema(db);
   initializeSeriesSchema(db);
+  // 流动性奖励(Z3,lib/rewards.ts):有奖励的市场每个一行(每 30 分钟覆盖),每天的读数留 400 天。
+  initializeRewardsSchema(db);
   return db;
 }
 export type DB = ReturnType<typeof openDb>;

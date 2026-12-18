@@ -401,6 +401,44 @@ export function mmLine(r: SeriesStatus["mmRun"], nowSec: number): string {
   return `${head}${when}；${read}${failed}。${ok}`;
 }
 
+/** 流动性奖励那条循环(Z3,/rewards 和市场卡的「流动性奖励」)最近一轮读到了什么。 */
+export function rewardsLine(
+  r: SeriesStatus["rewardsRun"],
+  nowSec: number,
+): string {
+  const head = "流动性奖励（CLOB 的奖励列表，每 30 分钟一轮）：";
+  if (r == null) {
+    return `${head}还没跑过。引擎启动后半小时内跑第一轮。`;
+  }
+  const when =
+    `最近一轮 ${utcStamp(r.startedAt)} UTC（${agoText(Math.max(0, nowSec - r.startedAt))}），` +
+    `花了 ${durationText(r.ms)}`;
+  const read =
+    r.pages > 0
+      ? `翻了 ${count(r.pages)} 页，每天 ≥ $1 的市场 ${count(r.kept)} 个，合计每天 ${usdCompact(r.totalRate)}；` +
+        `新出现 ${count(r.added)} 个，结束 ${count(r.dropped)} 个` +
+        (r.missing > 0
+          ? `，这一轮没出现、先留着的 ${count(r.missing)} 个`
+          : "") +
+        (r.duplicates > 0 ? `（跨页重复 ${count(r.duplicates)} 行）` : "")
+      : "一页都没读到";
+  const state = r.capped
+    ? "；读满页数上限还没到 $1/天，后面的没读，这一轮不数没出现的"
+    : !r.complete && r.pages > 0
+      ? "；这一轮没读完，不数没出现的"
+      : "";
+  const unreadable =
+    r.unreadable > 0 ? `；形状不对、丢掉 ${count(r.unreadable)} 行` : "";
+  const error = r.error ? `；出错：${r.error}` : "";
+  const ok =
+    r.lastOkAt == null
+      ? "还没读到过。"
+      : r.lastOkAt !== r.startedAt
+        ? `上一次读到是 ${utcStamp(r.lastOkAt)} UTC。`
+        : "";
+  return `${head}${when}；${read}${state}${unreadable}${error}。${ok}`;
+}
+
 /** 永续采集(Y5,T7)那一行。 */
 export function perpsLine(
   r: SeriesStatus["perpsRun"],
