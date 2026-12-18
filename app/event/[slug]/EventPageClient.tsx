@@ -15,6 +15,7 @@ import type {
 import { catLabel, subLabel } from "../../../lib/categoryLabel";
 import { useLang } from "../../i18n";
 import { SectionBar } from "../../market/[conditionId]/SectionBar";
+import { EventLadderSection } from "./EventLadder";
 import { EventTrendSection } from "./EventTrend";
 import {
   CaveatChip,
@@ -996,6 +997,8 @@ export default function EventPageClient() {
           <EventPerpsStrip eventSlug={data.slug} />
           {/* 结果走势(图表化 V9):事件在了再读,gamma 事件行这时是热的。 */}
           <EventTrendSection slug={data.slug} locale={locale} />
+          {/* 阶梯盘的隐含分布（Y12 / T35）：不是阶梯盘就不画。 */}
+          <EventLadderSection slug={data.slug} />
           <MarketsSection data={data} />
           <FlowSection
             data={data}

@@ -109,6 +109,11 @@ import {
   wipeoutWarnLine,
 } from "../lib/settleWipeout";
 import { YIELD_STEP_SEC } from "../lib/yieldRules";
+import {
+  ladderAlertLogLine,
+  recordLadderAlertRun,
+  runLadderAlertPass,
+} from "../lib/ladderAlerts";
 import { runYieldPass, yieldLogLine, yieldNeedsWarn } from "../lib/yieldSweep";
 import {
   createKalshiCatalog,
@@ -1770,6 +1775,17 @@ export function startAlertEngine(): void {
       }
     } catch (e) {
       console.error("[engine] yield pass failed", e);
+    }
+    // 阶梯倒挂提醒(Y12,T35,lib/ladderAlerts.ts):读这一轮刚写的阶梯读数,零上游。站点开关 ladder_alerts
+    // 默认关,关着时只记一行「没跑」。
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const r = runLadderAlertPass(db, nowSec);
+      recordLadderAlertRun(db, r, nowSec);
+      if (!r.skipped && (r.notices > 0 || r.over > 0))
+        console.log(ladderAlertLogLine(r));
+    } catch (e) {
+      console.error("[engine] ladder alert pass failed", e);
     }
     setTimeout(yieldLoop, untilNextYieldPass());
   }

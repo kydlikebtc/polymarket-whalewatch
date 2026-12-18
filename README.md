@@ -271,7 +271,7 @@ lib/            289 modules — upstream clients, alert engine, smart-money scor
                 Telegram/X publishing, ops health
   i18n/         bilingual dictionaries + two test gates (coverage, term conflicts)
 worker/         the engine — self-scheduling loops, embedded in Next or standalone
-app/            Next.js dashboard: 58 pages, 197 route handlers (187 under /api)
+app/            Next.js dashboard: 58 pages, 200 route handlers (190 under /api)
 scripts/        dry-run · edge-audit · verify-digest · settle-audit · walkforward ·
                 upstream-canary · measure-storage · watch · test-telegram · issue-key
 docs/           API contracts, design and implementation documents, screenshots  → docs/README.md
@@ -279,7 +279,7 @@ docs/           API contracts, design and implementation documents, screenshots 
 
 Stack: TypeScript · Next.js 16 · React 19 · better-sqlite3 · zod · vitest. 8132 tests across 712 files, no network and no fixture server — nearly every module is a pure core with I/O injected.
 
-State lives in one SQLite file (168 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
+State lives in one SQLite file (169 tables). Most of it is **rebuildable cache** — delete it and prices, ages and market metadata refill themselves. Some of it is **not**: the alert ledger, published-signal records, issued API keys (stored only as sha256), authorized X tokens and delivery targets are gone for good. Back it up; the engine already snapshots daily, but only off-host copies survive losing the host.
 
 ---
 

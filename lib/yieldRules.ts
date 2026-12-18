@@ -1,3 +1,4 @@
+import type { LadderInversionBoard } from "./ladderBoard";
 import type { SettlingPhase } from "./calendarRules";
 import { takerFeeUsd } from "./fees";
 
@@ -427,6 +428,8 @@ export interface YieldBoard {
   rewardKnown: boolean;
   /** 持仓奖励的年化和它从哪天起(页面照写,不用自己记)。 */
   rewardRate: { rate: number; since: string };
+  /** 阶梯倒挂(T35):30 分钟内读到的阈值阶梯里有倒挂的;读表出错是 null。 */
+  ladders: LadderInversionBoard | null;
   /** 那条循环最近一轮跑成的时刻;null = 还没跑成过。 */
   passAt: number | null;
   /** 跑成过,但已经超过 40 分钟没再跑成。 */

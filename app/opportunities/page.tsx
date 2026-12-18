@@ -178,6 +178,34 @@ export default function OpportunitiesPage() {
     [t],
   );
 
+  // 阶梯倒挂（Y12 / T35）：这个市场是某条阈值阶梯倒挂的一腿时，扣费后每股最大的差额；点开是事件页的隐含分布。
+  const ladderCol = useMemo<DataColumn<OppMarket>>(
+    () => ({
+      key: "ladder",
+      label: t("阶梯倒挂"),
+      tip: t(
+        "这个市场是一条门槛阶梯里盘口倒挂的一腿：更该贵的那格卖一低于更该便宜的那格买一，扣过两边手续费每股还剩多少。细节在 /yield 的阶梯倒挂表和事件页。",
+      ),
+      align: "right",
+      minor: true,
+      sortValue: (r) => r.ladder?.edge ?? null,
+      csv: [{ label: t("阶梯倒挂"), value: (r) => r.ladder?.edge ?? null }],
+      render: (r) =>
+        r.ladder ? (
+          <a
+            href={`/event/${encodeURIComponent(r.ladder.eventSlug)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            +{priceCents(r.ladder.edge)}
+          </a>
+        ) : (
+          <Dash />
+        ),
+    }),
+    [t],
+  );
+
   const sideText = (r: OppMarket, side: 0 | 1): string =>
     (side === 0 ? r.outcome0 : r.outcome1) ?? (side === 0 ? "Yes" : "No");
 
@@ -447,6 +475,23 @@ export default function OpportunitiesPage() {
     [t, marketCol, nowSec],
   );
 
+  const buyingColsL = useMemo(
+    () => [...buyingCols, ladderCol as DataColumn<SmartBuyingRow>],
+    [buyingCols, ladderCol],
+  );
+  const vsColsL = useMemo(
+    () => [...vsCols, ladderCol as DataColumn<SmartVsOutsideRow>],
+    [vsCols, ladderCol],
+  );
+  const tailColsL = useMemo(
+    () => [...tailCols, ladderCol as DataColumn<TailYieldRow>],
+    [tailCols, ladderCol],
+  );
+  const followColsL = useMemo(
+    () => [...followCols, ladderCol as DataColumn<FollowRow>],
+    [followCols, ladderCol],
+  );
+
   const filtersOn = filter.cat != null || filter.watch || filter.min > 2_000;
   const emptyFor = (why: string) =>
     filtersOn ? (
@@ -475,7 +520,7 @@ export default function OpportunitiesPage() {
           <DataTable<SmartBuyingRow>
             id="opp-smart-buying"
             ariaLabel={t("聪明钱在买，价格还没走远")}
-            columns={buyingCols}
+            columns={buyingColsL}
             rows={filterOpp(board.smartBuying, scope, (r) => r.netUsd)}
             rowKey={(r) => r.conditionId}
             sort={sort}
@@ -498,7 +543,7 @@ export default function OpportunitiesPage() {
           <DataTable<SmartVsOutsideRow>
             id="opp-smart-vs-outside"
             ariaLabel={t("聪明钱和池外持有人方向相反")}
-            columns={vsCols}
+            columns={vsColsL}
             rows={filterOpp(board.smartVsOutside, scope, (r) => r.smartNetUsd)}
             rowKey={(r) => r.conditionId}
             sort={sort}
@@ -523,7 +568,7 @@ export default function OpportunitiesPage() {
           <DataTable<TailYieldRow>
             id="opp-tail-yield"
             ariaLabel={t("临近结算的高年化")}
-            columns={tailCols}
+            columns={tailColsL}
             rows={filterOpp(board.tailYield, scope, () => null)}
             rowKey={(r) => r.conditionId}
             sort={sort}
@@ -538,7 +583,7 @@ export default function OpportunitiesPage() {
           <DataTable<FollowRow>
             id="opp-follow"
             ariaLabel={t("可跟的提醒最多")}
-            columns={followCols}
+            columns={followColsL}
             rows={filterOpp(board.follow, scope, () => null)}
             rowKey={(r) => r.conditionId}
             sort={sort}

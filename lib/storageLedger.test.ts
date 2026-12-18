@@ -586,6 +586,7 @@ describe("PERMANENT_TABLES", () => {
       "position_exit_rules",
       "perps_funding_rules",
       "perps_whale_rules",
+      "ladder_alert_rules",
     ]);
     const db = openDb(":memory:");
     try {
