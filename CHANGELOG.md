@@ -38,6 +38,22 @@ Scope: 2026-06-23 → 2026-09-07. Test suite at the end of that range: 2114 test
 
 ## Batches
 
+### 2026-12-18 — My alert record on /me (Z9)
+
+The /me 监控规则 tab gains “My alert record (last 30 days)” under the rule list (`app/me/RuleRecordPanel.tsx`), read
+from the new session endpoint `/api/me/rule-record` (`lib/ruleRecord.ts`). One row per rule: how many notifications it
+sent over the last 30 days (every kind counts) and, for rules that include large trades, smart consensus or new wallet
+cohorts, the median move in cents in the alert's direction 1 hour and 24 hours later, the settled win rate (draws left
+out, the same `settleWon` rule as /record) and, when the rule has a stake, the P&L of following each alert at its price
+with that stake until settlement (fees and slippage left out). The inbox stores one row per event and not which rule
+matched it, so each rule is matched again against the stored events with `matchWatchRule`, the same check delivery
+makes: order notices go only to order rules, per-fill rows from rounds with order pushes on only to fill rules, as at
+enqueue time; the maximum chase cannot be checked again, so a count can be slightly wider than what was received. A rule
+counts from its last save. Grades come from `alert_outcomes`; an order chain counts once, through its first fill that
+has an alert, and a consensus that grows counts its first alert only (folded per cell after picking the gradable rows).
+A cell under 10 samples shows 「样本不足（n 条）」. No new table, zero upstream, cached a minute per user and recomputed
+as soon as the rules change; the block is hidden when the user has no rules.
+
 ### 2026-12-18 — Perps order-book depth chart (Z8)
 
 Each perpetual's page gains “Order-book depth (last 7 days)” (`app/perps/PerpsDepth.tsx`): resting bids (up, green)

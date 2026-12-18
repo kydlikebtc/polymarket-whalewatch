@@ -14,6 +14,7 @@ import { WalletGroupsPanel } from "./WalletGroupsPanel";
 import { PerpsFundingPanel } from "./PerpsFundingPanel";
 import { PerpsWhalePanel } from "./PerpsWhalePanel";
 import { PerpsLiqPanel } from "./PerpsLiqPanel";
+import { RuleRecordPanel } from "./RuleRecordPanel";
 import { SavedScreensPanel } from "./SavedScreensPanel";
 import ServiceCenter from "./ServiceCenter";
 import ConnectionsPanel from "./ConnectionsPanel";
@@ -383,6 +384,7 @@ export default function MeView({
 
       {activeTab === "connections" && <ConnectionsPanel />}
       {(activeTab === "membership" || activeTab === "monitoring" || activeTab === "inbox") && <ServiceCenter section={activeTab} />}
+      {activeTab === "monitoring" && <RuleRecordPanel />}
       {activeTab === "monitoring" && <WalletGroupsPanel />}
       {activeTab === "monitoring" && <PerpsFundingPanel />}
       {activeTab === "monitoring" && <PerpsWhalePanel />}

@@ -598,6 +598,10 @@ export const DICT_DOCS: Record<string, string> = {
     "You can edit, pause, resume or delete a rule at any time; notifications you receive are in the “Inbox”, where you can mark them as read.",
   "规则只匹配保存之后的新事件，不会补发以前的。":
     "Rules only match new events after you save them; earlier events are never sent retroactively.",
+  "规则列表下面是「我的提醒战绩（近 30 天）」：按你现在的每条规则把近 30 天收件箱里的通知重新对一遍，每条规则一行，写推了多少条；大额成交、聪明钱共识、同批新钱包这三类还写推后 1 小时、24 小时价格往提醒方向走了多少（美分，中位数）、已结算的胜率，和按规则里的单注跟到结算的盈亏。":
+    "Below the rule list is My alert record (last 30 days): each of your current rules is matched again against the last 30 days of your inbox, one row per rule with how many notifications it sent; for large trades, smart consensus and new wallet cohorts it also shows how far the price moved in the alert's direction 1 hour and 24 hours later (cents, median), the settled win rate, and the P&L of following at the stake set on the rule until settlement.",
+  "提醒战绩从规则最后一次保存起算（改过、暂停、恢复都算保存）。通知不记是哪条规则命中的，所以是按现在的条件重新对，最大追价这一项对不上，会比当时收到的宽一点。每一格少于 10 条写「样本不足」；按合单的一条链只算一次，共识升档重推只算最早那条；跟单盈亏按提醒价算，不算手续费和滑点。":
+    "The alert record counts from a rule's last save (editing, pausing and resuming all count as saving). A notification does not record which rule matched it, so it is matched again on the current conditions; the maximum chase cannot be checked again, so the count can be a little wider than what you received. A cell with fewer than 10 samples says too few; an order chain counts once and a consensus that grows counts its first alert only; the follow P&L uses the alert price and leaves out fees and slippage.",
   "iPhone 和 iPad 要先在 Safari 里把网站「添加到主屏幕」，再从主屏幕打开网站，才能开浏览器推送（iOS 16.4 及以上）。":
     "On an iPhone or iPad, first use Safari's “Add to Home Screen”, then open the site from the home screen; only then can browser push be turned on (iOS 16.4 or later).",
   "规则条数、站内通知的延迟和每小时的推送上限随会员档不同，页面顶部写着你当前的额度。免费账户默认 3 条规则、站内通知延迟 30 分钟、不能用私信推送。":
